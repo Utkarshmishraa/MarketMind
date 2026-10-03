@@ -30,7 +30,7 @@ systemctl stop "${UNITS[@]}"
 echo "[4/6] Copy runtime data (legacy copy stays untouched)"
 for d in orchestrator/data trade_tracker/data telegram_bot/data athena/data athena/app/ai/data replay_lab/data replay_lab/reports athena/app/app; do
   if [ -d "$LEGACY/$d" ]; then
-    mkdir -p "$APP/$d"; rsync -a "$LEGACY/$d/" "$APP/$d/"
+    mkdir -p "$APP/$d"; rsync -rlt "$LEGACY/$d/" "$APP/$d/"   # no perms: drvfs modes would dirty tracked files
     printf '      %-26s %s\n' "$d" "$(du -sh "$APP/$d" | cut -f1)"
   fi
 done
