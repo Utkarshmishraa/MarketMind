@@ -5,6 +5,7 @@ set -uo pipefail
 PATH="$(printf '%s' "$PATH" | tr ':' '\n' | grep -v '^/mnt/' | paste -sd:)"; export PATH
 SUITE_DIR="$(cd "$(dirname "$(readlink -f "${BASH_SOURCE[0]}")")/.." && pwd)"
 INC=/var/log/marketmind/incidents
+MAINT=/var/lib/marketmind/maintenance
 UNITS=(mia-athena mia-orchestrator mia-tracker mia-client aiad-api aiad-web)
 need_root() { [ "$(id -u)" -eq 0 ] || { echo "Run as root: wsl -u root -- marketmind $1"; exit 1; }; }
 code() { curl -s -o /dev/null -m "${3:-8}" -w '%{http_code}' ${2:+-H "$2"} "$1" 2>/dev/null || echo 000; }
@@ -32,11 +33,16 @@ case "$cmd" in
             if [ -z "$f" ]; then f="$(ls -1t "$INC"/*.md 2>/dev/null | head -1)"; elif [ ! -f "$f" ]; then f="$INC/$f"; fi
             if [ -n "$f" ] && [ -f "$f" ]; then cat "$f"; else echo "No incident file."; fi ;;
   watch)    exec bash "$SUITE_DIR/scripts/watch-stack.sh" "${1:-mia}" ;;
-  start)    need_root start; systemctl start marketmind.target "${UNITS[@]}"; sleep 5; health ;;
-  stop)     need_root stop; systemctl stop marketmind-watchdog.timer "${UNITS[@]}" ;;
+  start)    need_root start; rm -f "$MAINT"; systemctl start marketmind.target "${UNITS[@]}" marketmind-watchdog.timer; sleep 5; health ;;
+  stop)     need_root stop; echo "stopped by operator $(date -Is)" > "$MAINT"; systemctl stop "${UNITS[@]}"
+            echo "Stopped. Watchdog paused (maintenance) until 'marketmind start' or 2 hours pass." ;;
   restart)  need_root restart; systemctl restart "${UNITS[@]}"; sleep 8; health ;;
-  update)   need_root update
+  maintenance) need_root maintenance
+            case "${1:-}" in on) echo "manual $(date -Is)" > "$MAINT"; echo "Watchdog healing paused (max 2 h)." ;;
+                             off) rm -f "$MAINT"; echo "Watchdog healing resumed." ;;
+                             *) [ -f "$MAINT" ] && echo "maintenance: on ($(cat "$MAINT"))" || echo "maintenance: off" ;; esac ;;
+  update)   need_root update; echo "update $(date -Is)" > "$MAINT"
             [ -x /usr/local/bin/mia ] && /usr/local/bin/mia update "${1:-develop}"
-            bash "$SUITE_DIR/scripts/install-suite.sh" --update ;;
-  *) echo "Usage: marketmind {status|health|incidents [N]|incident [file]|watch mia|aiad|start|stop|restart|update [mia-ref]}"; exit 2 ;;
+            bash "$SUITE_DIR/scripts/install-suite.sh" --update; rc=$?; rm -f "$MAINT"; exit $rc ;;
+  *) echo "Usage: marketmind {status|health|incidents [N]|incident [file]|watch mia|aiad|start|stop|restart|maintenance [on|off]|update [mia-ref]}"; exit 2 ;;
 esac

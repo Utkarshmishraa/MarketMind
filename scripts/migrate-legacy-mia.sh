@@ -12,6 +12,9 @@ while [ $# -gt 0 ]; do case "$1" in --legacy) LEGACY="$2"; shift 2 ;; --ref) REF
 [ -d "$LEGACY/orchestrator" ] || { echo "Legacy checkout not found: $LEGACY"; exit 1; }
 LOG=/var/log/marketmind-migrate.log; exec > >(tee -a "$LOG") 2>&1
 echo "=== migrate $(date -Is) from $LEGACY ==="
+# Pause the watchdog: it must not restart services while their databases are being copied.
+mkdir -p /var/lib/marketmind; echo "migration $(date -Is)" > /var/lib/marketmind/maintenance
+trap 'rm -f /var/lib/marketmind/maintenance' EXIT
 UNITS=(mia-athena mia-orchestrator mia-tracker mia-client)
 
 echo "[1/6] Back up current unit files and config"

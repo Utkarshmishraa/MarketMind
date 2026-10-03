@@ -11,6 +11,13 @@ mkdir -p "$STATE" "$INCIDENTS"
 FAIL_LIMIT=3            # consecutive failed HTTP checks (minutes) before a restart
 RESTART_BUDGET=3        # restarts per unit per rolling hour, then hand over to a human
 now=$(date +%s); stamp=$(date +%Y%m%d-%H%M%S)
+# Maintenance (marketmind stop / maintenance on / migrations): deliberate stops are not "failures".
+# The flag expires after 2 hours so self-healing can never stay off by accident.
+MAINT=/var/lib/marketmind/maintenance
+if [ -f "$MAINT" ]; then
+  if [ $((now - $(stat -c %Y "$MAINT"))) -lt 7200 ]; then echo "maintenance mode ($(cat "$MAINT" 2>/dev/null)): healing paused"; exit 0; fi
+  rm -f "$MAINT"; echo "maintenance flag older than 2 h removed; healing resumed"
+fi
 ist_hm=$(TZ=Asia/Kolkata date +%H%M); ist_dow=$(TZ=Asia/Kolkata date +%u)
 
 log() { echo "$*"; }

@@ -16,6 +16,12 @@ Client `:3000/dashboard`, AIAD API `:8766/v1/health` (session token), AIAD Web `
 
 The watchdog never touches broker orders, credentials, trading mode, approvals or trading rules.
 
+**Maintenance mode** — deliberate stops are not failures: `marketmind stop`, `marketmind update`, the
+migration script and `marketmind maintenance on` pause healing (the watchdog logs `healing paused`).
+`marketmind start` / `marketmind maintenance off` resume it, and the flag expires after 2 hours so
+self-healing can never stay off by accident. A plain `systemctl stop <unit>` is treated as a failure and
+undone within a minute — use `marketmind stop` or maintenance mode for planned work.
+
 ## When something is wrong
 
 1. Look at the **MIA servers** / **AIAD servers** terminals: incidents and restarts are printed in red/green.
