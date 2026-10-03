@@ -1,0 +1,10 @@
+[Unit]
+Description=MarketMind watchdog - health checks, self-healing restarts, incident reports
+After=network-online.target
+
+[Service]
+Type=oneshot
+ExecStart=@SUITE_DIR@/scripts/watchdog.sh
+TimeoutStartSec=300
+Nice=5
+SyslogIdentifier=marketmind-watchdog

@@ -1,0 +1,110 @@
+#!/usr/bin/env bash
+# MarketMind watchdog (root, every minute via marketmind-watchdog.timer).
+# Detects -> heals (bounded restarts) -> documents (incident report + local-AI analysis).
+# Never touches broker orders, credentials or trading rules; advisories never restart anything.
+set -uo pipefail
+PATH="$(printf '%s' "$PATH" | tr ':' '\n' | grep -v '^/mnt/' | paste -sd:)"; export PATH
+SUITE_DIR="$(cd "$(dirname "$(readlink -f "${BASH_SOURCE[0]}")")/.." && pwd)"
+STATE=/var/lib/marketmind/watchdog
+INCIDENTS=/var/log/marketmind/incidents
+mkdir -p "$STATE" "$INCIDENTS"
+FAIL_LIMIT=3            # consecutive failed HTTP checks (minutes) before a restart
+RESTART_BUDGET=3        # restarts per unit per rolling hour, then hand over to a human
+now=$(date +%s); stamp=$(date +%Y%m%d-%H%M%S)
+ist_hm=$(TZ=Asia/Kolkata date +%H%M); ist_dow=$(TZ=Asia/Kolkata date +%u)
+
+log() { echo "$*"; }
+redact() {
+  sed -E 's/((access[_-]?token|api[_-]?key|api[_-]?secret|secret|password|authorization|x-aiad-token|bearer|token)["'"'"' :=]+)[^ ,"'"'"'}]+/\1[REDACTED]/Ig'
+}
+http() { curl -s -o /dev/null -m "${3:-8}" -w '%{http_code}' ${2:+-H "$2"} "$1" 2>/dev/null || echo 000; }
+aiad_token() { cat /var/lib/aiad/AIAD/session_token 2>/dev/null; }
+
+incident() { # unit kind summary
+  local unit="$1" kind="$2" summary="$3" file="$INCIDENTS/$stamp-$1-$2.md"
+  {
+    echo "# Incident: $unit — $kind"
+    echo; echo "- When: $(TZ=Asia/Kolkata date '+%Y-%m-%d %H:%M:%S IST')"
+    echo "- Summary: $summary"
+    echo "- Unit state: $(systemctl is-active "$unit" 2>/dev/null) · restarts (systemd): $(systemctl show "$unit" -p NRestarts --value 2>/dev/null)"
+    echo "- Watchdog restarts in the last hour: $(recent_restarts "$unit")"
+    echo; echo '## Health endpoints'; echo '```'
+    for check in "${CHECKS[@]}"; do IFS='|' read -r u url hdr <<<"$check"; printf '%-18s %s\n' "$u" "$(http "$url" "$hdr" 5)"; done
+    curl -s -m 5 http://127.0.0.1:8001/health 2>/dev/null | redact; echo
+    echo '```'; echo; echo '## Listening ports'; echo '```'
+    ss -ltnH 2>/dev/null | awk '{print $4}' | grep -E ':(3000|3100|4173|8000|8001|8002|8003|8766|11434)$' | sort -u
+    echo '```'; echo; echo '## Resources'; echo '```'
+    free -m | head -2; df -h / | tail -1; uptime
+    echo '```'; echo; echo "## Last log lines ($unit)"; echo '```'
+    journalctl -u "$unit" -n 150 --no-pager -o short-iso 2>/dev/null | redact | tail -150
+    echo '```'
+  } > "$file"
+  chmod 644 "$file"   # redacted; readable by the operator's WSL user
+  log "INCIDENT $unit $kind: $summary -> $file"
+  # Local-AI analysis runs as its own transient unit so this check never blocks.
+  systemd-run --quiet --collect --unit="marketmind-ai-$stamp-$unit" -p TimeoutStartSec=240 \
+    "$SUITE_DIR/scripts/ai-diagnose.sh" "$file" >/dev/null 2>&1 || true
+}
+
+recent_restarts() { local f="$STATE/$1.restarts"; [ -f "$f" ] || { echo 0; return; }; awk -v t=$((now-3600)) '$1>t' "$f" | wc -l; }
+heal() { # unit reason
+  local unit="$1" reason="$2"
+  if [ "$(recent_restarts "$unit")" -ge "$RESTART_BUDGET" ]; then
+    if [ ! -f "$STATE/$unit.gaveup" ] || [ $((now - $(cat "$STATE/$unit.gaveup"))) -gt 3600 ]; then
+      echo "$now" > "$STATE/$unit.gaveup"
+      incident "$unit" needs-human "$reason; restart budget ($RESTART_BUDGET/hour) used up — not restarting again. Investigate with the report below."
+    fi
+    return
+  fi
+  incident "$unit" auto-restart "$reason; restarting"
+  systemctl reset-failed "$unit" 2>/dev/null; systemctl restart "$unit"
+  echo "$now" >> "$STATE/$unit.restarts"
+  log "HEALED $unit: restarted ($reason)"
+}
+
+# unit|health URL|optional header
+token="$(aiad_token)"
+CHECKS=(
+  "mia-athena|http://127.0.0.1:8000/health|"
+  "mia-orchestrator|http://127.0.0.1:8001/health|"
+  "mia-tracker|http://127.0.0.1:8002/api/tracker/status|"
+  "mia-client|http://127.0.0.1:3000/dashboard|"
+  "aiad-api|http://127.0.0.1:8766/v1/health|x-aiad-token: $token"
+  "aiad-web|http://127.0.0.1:3100/|"
+)
+
+summary=()
+for check in "${CHECKS[@]}"; do
+  IFS='|' read -r unit url hdr <<<"$check"
+  systemctl list-unit-files "$unit.service" >/dev/null 2>&1 || continue          # not installed here
+  [ "$(systemctl is-enabled "$unit" 2>/dev/null)" = enabled ] || continue         # deliberately off
+  state="$(systemctl is-active "$unit" 2>/dev/null)"
+  if [ "$state" != active ] && [ "$state" != activating ]; then
+    heal "$unit" "service is $state"; summary+=("$unit=$state"); continue
+  fi
+  code="$(http "$url" "$hdr" 10)"
+  if [ "$code" = 200 ]; then rm -f "$STATE/$unit.fails"; summary+=("$unit=ok"); continue; fi
+  fails=$(( $(cat "$STATE/$unit.fails" 2>/dev/null || echo 0) + 1 )); echo "$fails" > "$STATE/$unit.fails"
+  summary+=("$unit=http$code($fails/$FAIL_LIMIT)")
+  if [ "$fails" -ge "$FAIL_LIMIT" ]; then rm -f "$STATE/$unit.fails"; heal "$unit" "health check returned HTTP $code for $FAIL_LIMIT minutes"; fi
+done
+
+# ── Advisories (report once per window, never restart) ───────────────────────
+advise() { # key minimum-seconds-between unit summary
+  local f="$STATE/advice-$1"
+  if [ ! -f "$f" ] || [ $((now - $(cat "$f"))) -ge "$2" ]; then echo "$now" > "$f"; incident "$3" "$1" "$4"; fi
+}
+if [ "$ist_dow" -le 5 ] && [ "$ist_hm" -ge 0800 ] && [ "$ist_hm" -le 1545 ]; then
+  kite="$(curl -s -m 10 http://127.0.0.1:8000/broker/kite/status 2>/dev/null | jq -r 'if .tokenValid then "valid" elif .hasAccessToken then "expired" else "missing" end' 2>/dev/null)"
+  case "$kite" in expired|missing) advise kite-token 3600 mia-athena "Kite session is $kite on a market day: live prices and charts are stale. Log in again: dashboard -> Settings -> Connect Zerodha." ;; esac
+fi
+platform="$(curl -s -m 8 http://127.0.0.1:8001/health 2>/dev/null)"
+degraded="$(echo "$platform" | jq -r 'to_entries | map(select(.value=="degraded" or .value=="unreachable" or .value=="down")) | map(.key) | join(",")' 2>/dev/null)"
+[ -n "$degraded" ] && advise "degraded-$degraded" 3600 mia-orchestrator "Platform health reports degraded/unreachable: $degraded"
+free_gb=$(df -BG --output=avail / | tail -1 | tr -dc 0-9)
+[ "${free_gb:-99}" -lt 3 ] && advise low-disk 21600 mia-orchestrator "Only ${free_gb} GB free on the WSL disk"
+
+printf '{"checked_at":"%s","results":"%s"}\n' "$(date -Is)" "${summary[*]}" > /var/lib/marketmind/status.json
+# Quiet when healthy: one line per run is enough for the log terminal.
+log "check: ${summary[*]}"
+find "$INCIDENTS" -name '*.md' -mtime +30 -delete 2>/dev/null

@@ -1,0 +1,30 @@
+[Unit]
+Description=AIAD Web (:3100)
+After=network-online.target aiad-api.service
+Wants=network-online.target aiad-api.service
+PartOf=marketmind.target
+StartLimitBurst=5
+StartLimitIntervalSec=120
+
+[Service]
+Type=simple
+User=@USER@
+Group=@USER@
+WorkingDirectory=@AIAD_DIR@/apps/web
+Environment=NODE_ENV=production
+Environment=NEXT_TELEMETRY_DISABLED=1
+Environment=AIAD_API_URL=http://127.0.0.1:8766
+# The server-side proxy reads the API session token from @DATA_HOME@/AIAD/session_token.
+Environment=XDG_DATA_HOME=@DATA_HOME@
+ExecStart=@NODE@ node_modules/next/dist/bin/next start -H 127.0.0.1 -p 3100
+Restart=on-failure
+RestartSec=5
+TimeoutStopSec=20
+StandardOutput=journal
+StandardError=journal
+SyslogIdentifier=aiad-web
+PrivateTmp=true
+NoNewPrivileges=true
+
+[Install]
+WantedBy=marketmind.target

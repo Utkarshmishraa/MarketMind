@@ -1,0 +1,29 @@
+[Unit]
+Description=AIAD API (:8766)
+After=network-online.target ollama.service
+Wants=network-online.target
+PartOf=marketmind.target
+StartLimitBurst=5
+StartLimitIntervalSec=120
+
+[Service]
+Type=simple
+User=@USER@
+Group=@USER@
+WorkingDirectory=@AIAD_DIR@
+# Data and the per-run session token live outside the code: @DATA_HOME@/AIAD
+Environment=XDG_DATA_HOME=@DATA_HOME@
+Environment=AIAD_MIA_URL=http://127.0.0.1:8001
+Environment=PYTHONUNBUFFERED=1
+ExecStart=@AIAD_DIR@/.venv/bin/ai-router serve --port 8766
+Restart=on-failure
+RestartSec=5
+TimeoutStopSec=20
+StandardOutput=journal
+StandardError=journal
+SyslogIdentifier=aiad-api
+PrivateTmp=true
+NoNewPrivileges=true
+
+[Install]
+WantedBy=marketmind.target

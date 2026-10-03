@@ -1,0 +1,7 @@
+# Built locally by scripts/Install-DesktopLauncher.ps1 (path-specific), never committed
+*.exe
+# Test-day evidence screenshots stay local; markdown reports are versioned
+evidence/**/*.png
+evidence/**/*.jpg
+evidence/**/*.jpeg
+.vscode/

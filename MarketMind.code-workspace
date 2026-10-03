@@ -1,0 +1,62 @@
+{
+  // One VS Code window (opened inside WSL by the MarketMind launcher) with both projects and exactly two
+  // split terminals that start automatically: MIA servers | AIAD servers. Servers run under systemd
+  // 24x7; the terminals only watch them, so closing VS Code never stops anything.
+  "folders": [
+    { "path": "mia", "name": "MIA" },
+    { "path": "aiad", "name": "AIAD" },
+    { "path": ".", "name": "MarketMind (suite)" }
+  ],
+  "settings": {
+    "terminal.integrated.defaultProfile.linux": "bash",
+    "files.exclude": { "mia": true, "aiad": true },
+    "git.detectSubmodules": true
+  },
+  "tasks": {
+    "version": "2.0.0",
+    "tasks": [
+      {
+        "label": "MarketMind: Watch servers",
+        "dependsOn": ["MIA servers", "AIAD servers"],
+        "dependsOrder": "parallel",
+        "runOptions": { "runOn": "folderOpen" },
+        "problemMatcher": []
+      },
+      {
+        "label": "MIA servers",
+        "type": "shell",
+        "command": "bash \"${workspaceFolder:MarketMind (suite)}/scripts/watch-stack.sh\" mia",
+        "presentation": { "group": "marketmind", "panel": "dedicated", "reveal": "always", "echo": false, "showReuseMessage": false, "clear": true },
+        "problemMatcher": []
+      },
+      {
+        "label": "AIAD servers",
+        "type": "shell",
+        "command": "bash \"${workspaceFolder:MarketMind (suite)}/scripts/watch-stack.sh\" aiad",
+        "presentation": { "group": "marketmind", "panel": "dedicated", "reveal": "always", "echo": false, "showReuseMessage": false, "clear": true },
+        "problemMatcher": []
+      },
+      {
+        "label": "MarketMind: Health check",
+        "type": "shell",
+        "command": "bash \"${workspaceFolder:MarketMind (suite)}/scripts/marketmind.sh\" health",
+        "presentation": { "reveal": "always", "panel": "shared" },
+        "problemMatcher": []
+      },
+      {
+        "label": "MarketMind: Latest incident",
+        "type": "shell",
+        "command": "bash \"${workspaceFolder:MarketMind (suite)}/scripts/marketmind.sh\" incident",
+        "presentation": { "reveal": "always", "panel": "shared" },
+        "problemMatcher": []
+      },
+      {
+        "label": "MarketMind: Restart all servers",
+        "type": "shell",
+        "command": "sudo bash \"${workspaceFolder:MarketMind (suite)}/scripts/marketmind.sh\" restart",
+        "presentation": { "reveal": "always", "panel": "shared" },
+        "problemMatcher": []
+      }
+    ]
+  }
+}

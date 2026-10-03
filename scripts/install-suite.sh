@@ -1,0 +1,121 @@
+#!/usr/bin/env bash
+# MarketMind suite install inside WSL (root). Idempotent; safe to re-run.
+#   AIAD -> /opt/aiad (clone of the aiad submodule, Python 3.11 venv, production web build on :3100)
+#   suite units: marketmind.target, AIAD services, watchdog timer; `marketmind` operator command.
+# MIA itself is installed by mia/scripts/bootstrap-wsl.sh (bootstrap.ps1 runs both).
+set -Eeuo pipefail
+PATH="$(printf '%s' "$PATH" | tr ':' '\n' | grep -v '^/mnt/' | paste -sd:)"; export PATH
+SUITE_DIR="$(cd "$(dirname "$(readlink -f "${BASH_SOURCE[0]}")")/.." && pwd)"
+AIAD_SOURCE="$SUITE_DIR/aiad"; AIAD_REF="claude/market-intelligence-1"
+AIAD_DIR=/opt/aiad; DATA_HOME=/var/lib/aiad; MIA_USER=mia; UPDATE=0
+LOG=/var/log/marketmind-install.log
+while [ $# -gt 0 ]; do
+  case "$1" in
+    --aiad-source) AIAD_SOURCE="$2"; shift 2 ;;
+    --aiad-ref) AIAD_REF="$2"; shift 2 ;;
+    --aiad-dir) AIAD_DIR="$2"; shift 2 ;;
+    --user) MIA_USER="$2"; shift 2 ;;
+    --update) UPDATE=1; shift ;;
+    *) echo "Unknown option $1"; exit 2 ;;
+  esac
+done
+exec 3>&1
+STEP=init
+pass() { printf '\033[32m[PASS]\033[0m %s\n' "$*" | tee -a "$LOG" >&3; }
+info() { printf '       %s\n' "$*" | tee -a "$LOG" >&3; }
+fail() { printf '\033[31m[FAIL]\033[0m %s\n' "$*" | tee -a "$LOG" >&3; exit 1; }
+trap 'printf "\033[31m[FAIL]\033[0m %s (line %s). Details: %s\n" "$STEP" "$LINENO" "$LOG" | tee -a "$LOG" >&3; exit 1' ERR
+as_user() { runuser -u "$MIA_USER" -- env HOME="/var/lib/$MIA_USER" "$@"; }
+trust() { git config --system --get-all safe.directory 2>/dev/null | grep -qxF "$1" || git config --system --add safe.directory "$1"; }
+# A submodule's .git is a file pointing at the real git dir (e.g. ../.git/modules/aiad); trust that too.
+trust_checkout() {
+  trust "$1"; trust "$1/.git"
+  if [ -f "$1/.git" ]; then local gd; gd="$(sed -n 's/^gitdir: //p' "$1/.git")"
+    case "$gd" in /*) ;; *) gd="$(cd "$1" && cd "$gd" && pwd)";; esac; trust "$gd"; fi
+}
+[ "$(id -u)" -eq 0 ] || fail "Run as root."
+echo "=== suite install $(date -Is) aiad=$AIAD_REF ===" >> "$LOG"
+
+STEP="Python 3.11"
+if ! command -v python3.11 >/dev/null 2>&1 || ! dpkg -s python3.11-venv >/dev/null 2>&1; then
+  info "Installing Python 3.11 (deadsnakes PPA; Ubuntu 22.04 ships 3.10)"
+  DEBIAN_FRONTEND=noninteractive apt-get install -y -qq software-properties-common >>"$LOG" 2>&1
+  add-apt-repository -y ppa:deadsnakes/ppa >>"$LOG" 2>&1
+  apt-get update -qq >>"$LOG" 2>&1
+  DEBIAN_FRONTEND=noninteractive apt-get install -y -qq python3.11 python3.11-venv >>"$LOG" 2>&1
+fi
+pass "Python $(python3.11 -V | cut -d' ' -f2)"
+id "$MIA_USER" >/dev/null 2>&1 || useradd --system --create-home --home-dir "/var/lib/$MIA_USER" --shell /usr/sbin/nologin "$MIA_USER"
+
+STEP="AIAD checkout"
+[ -d "$AIAD_SOURCE/.git" ] || [ -f "$AIAD_SOURCE/.git" ] || fail "AIAD source not found at $AIAD_SOURCE (run: git submodule update --init)"
+trust_checkout "$AIAD_SOURCE"; trust "$AIAD_DIR"
+if [ ! -d "$AIAD_DIR/.git" ]; then
+  install -d -o "$MIA_USER" -g "$MIA_USER" "$AIAD_DIR"
+  as_user git clone --quiet --branch "$AIAD_REF" "$AIAD_SOURCE" "$AIAD_DIR" >>"$LOG" 2>&1
+elif [ "$UPDATE" -eq 1 ]; then
+  as_user git -C "$AIAD_DIR" fetch --quiet origin >>"$LOG" 2>&1
+  as_user git -C "$AIAD_DIR" checkout --quiet --detach "origin/$AIAD_REF" >>"$LOG" 2>&1
+fi
+pass "AIAD $AIAD_DIR @ $(as_user git -C "$AIAD_DIR" rev-parse --short HEAD)"
+
+STEP="AIAD Python environment"
+[ -x "$AIAD_DIR/.venv/bin/python" ] || as_user python3.11 -m venv "$AIAD_DIR/.venv"
+head="$(as_user git -C "$AIAD_DIR" rev-parse HEAD)"
+if [ "$(cat "$AIAD_DIR/.venv/.mm-commit" 2>/dev/null || true)" != "$head" ]; then
+  info "pip install AIAD"
+  as_user "$AIAD_DIR/.venv/bin/pip" install --quiet --disable-pip-version-check "$AIAD_DIR" >>"$LOG" 2>&1
+  echo "$head" | as_user tee "$AIAD_DIR/.venv/.mm-commit" >/dev/null
+fi
+[ -x "$AIAD_DIR/.venv/bin/ai-router" ] || fail "ai-router missing after install (see $LOG)"
+pass "AIAD venv (ai-router)"
+
+STEP="AIAD web build"
+cd "$AIAD_DIR/apps/web"
+lock="$(sha256sum package-lock.json | cut -d' ' -f1)"
+if [ ! -d node_modules ] || [ "$(cat node_modules/.mm-lock 2>/dev/null || true)" != "$lock" ]; then
+  info "npm ci (AIAD web)"
+  as_user env PATH="/usr/bin:$PATH" /usr/bin/npm ci --no-audit --no-fund --loglevel=error >>"$LOG" 2>&1
+  echo "$lock" | as_user tee node_modules/.mm-lock >/dev/null
+fi
+if [ "$(cat .next/.mm-commit 2>/dev/null || true)" != "$head" ]; then
+  info "Building AIAD web (production)"
+  rm -rf .next-new
+  as_user env PATH="/usr/bin:$PATH" NEXT_TELEMETRY_DISABLED=1 NEXT_DIST_DIR=.next-new /usr/bin/node node_modules/next/dist/bin/next build >>"$LOG" 2>&1 \
+    || as_user env PATH="/usr/bin:$PATH" NEXT_TELEMETRY_DISABLED=1 /usr/bin/node node_modules/next/dist/bin/next build >>"$LOG" 2>&1
+  if [ -f .next-new/BUILD_ID ]; then rm -rf .next-prev; [ -d .next ] && mv .next .next-prev; mv .next-new .next; fi
+  [ -f .next/BUILD_ID ] || fail "AIAD web build failed (see $LOG)"
+  echo "$head" | as_user tee .next/.mm-commit >/dev/null
+fi
+cd /
+pass "AIAD web build ($(cat "$AIAD_DIR/apps/web/.next/BUILD_ID"))"
+
+STEP="suite units"
+install -d -o "$MIA_USER" -g "$MIA_USER" -m 0750 "$DATA_HOME"
+install -d -m 0755 /var/lib/marketmind /var/log/marketmind /var/log/marketmind/incidents
+render() { sed -e "s#@AIAD_DIR@#$AIAD_DIR#g" -e "s#@USER@#$MIA_USER#g" -e "s#@NODE@#/usr/bin/node#g" -e "s#@DATA_HOME@#$DATA_HOME#g" -e "s#@SUITE_DIR@#$SUITE_DIR#g" "$1"; }
+for unit in aiad-api aiad-web; do render "$SUITE_DIR/deploy/systemd/$unit.service.in" > "/etc/systemd/system/$unit.service"; done
+render "$SUITE_DIR/deploy/systemd/marketmind-watchdog.service" > /etc/systemd/system/marketmind-watchdog.service
+install -m 0644 "$SUITE_DIR/deploy/systemd/marketmind-watchdog.timer" "$SUITE_DIR/deploy/systemd/marketmind.target" /etc/systemd/system/
+install -d /etc/systemd/system/mia.target.d
+printf '[Unit]\nPartOf=marketmind.target\n' > /etc/systemd/system/mia.target.d/marketmind.conf
+chmod 0755 "$SUITE_DIR"/scripts/*.sh 2>/dev/null || true
+ln -sfn "$SUITE_DIR/scripts/marketmind.sh" /usr/local/bin/marketmind
+systemctl daemon-reload
+systemctl enable marketmind.target aiad-api.service aiad-web.service marketmind-watchdog.timer >>"$LOG" 2>&1
+printf 'SUITE_DIR=%s\nAIAD_DIR=%s\nAIAD_REF=%s\n' "$SUITE_DIR" "$AIAD_DIR" "$AIAD_REF" > /etc/mia/marketmind.conf 2>/dev/null || true
+pass "Suite units installed (marketmind.target, AIAD, watchdog timer)"
+
+STEP="start AIAD"
+systemctl restart aiad-api aiad-web
+systemctl start marketmind-watchdog.timer
+code=000
+for _ in $(seq 1 40); do
+  token="$(cat "$DATA_HOME/AIAD/session_token" 2>/dev/null || true)"
+  a=$(curl -s -o /dev/null -m 5 -w '%{http_code}' -H "x-aiad-token: $token" http://127.0.0.1:8766/v1/health || true)
+  code=$(curl -s -o /dev/null -m 5 -w '%{http_code}' http://127.0.0.1:3100/ || true)
+  [ "$a" = 200 ] && [ "$code" = 200 ] && break; sleep 3
+done
+[ "${a:-000}" = 200 ] || fail "AIAD API not healthy (journalctl -u aiad-api)"
+[ "$code" = 200 ] || fail "AIAD web not answering on :3100 (journalctl -u aiad-web)"
+pass "AIAD running: http://127.0.0.1:3100 (API :8766)"

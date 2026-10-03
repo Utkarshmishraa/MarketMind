@@ -1,0 +1,8 @@
+[submodule "mia"]
+	path = mia
+	url = https://github.com/Utkarshmishraa/MIA.git
+	branch = develop
+[submodule "aiad"]
+	path = aiad
+	url = https://github.com/Utkarshmishraa/AIAD.git
+	branch = claude/market-intelligence-1

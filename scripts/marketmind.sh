@@ -1,0 +1,42 @@
+#!/usr/bin/env bash
+# MarketMind operator command (installed as /usr/local/bin/marketmind inside WSL).
+#   marketmind status | health | incidents [N] | incident [file] | watch mia|aiad | start | stop | restart | update
+set -uo pipefail
+PATH="$(printf '%s' "$PATH" | tr ':' '\n' | grep -v '^/mnt/' | paste -sd:)"; export PATH
+SUITE_DIR="$(cd "$(dirname "$(readlink -f "${BASH_SOURCE[0]}")")/.." && pwd)"
+INC=/var/log/marketmind/incidents
+UNITS=(mia-athena mia-orchestrator mia-tracker mia-client aiad-api aiad-web)
+need_root() { [ "$(id -u)" -eq 0 ] || { echo "Run as root: wsl -u root -- marketmind $1"; exit 1; }; }
+code() { curl -s -o /dev/null -m "${3:-8}" -w '%{http_code}' ${2:+-H "$2"} "$1" 2>/dev/null || echo 000; }
+
+health() {
+  local bad=0 line
+  # AIAD's API is checked through its web proxy, which attaches the session token server-side.
+  for line in "MIA Athena|http://127.0.0.1:8000/health|" "MIA Orchestrator|http://127.0.0.1:8001/health|" \
+      "MIA Tracker|http://127.0.0.1:8002/api/tracker/status|" "MIA Dashboard|http://127.0.0.1:3000/dashboard|" \
+      "AIAD API (via web)|http://127.0.0.1:3100/api/aiad/health|" "AIAD Web|http://127.0.0.1:3100/|" \
+      "Ollama (local AI)|http://127.0.0.1:11434/api/version|"; do
+    IFS='|' read -r name url hdr <<<"$line"; c="$(code "$url" "$hdr")"
+    if [ "$c" = 200 ]; then printf '\033[32m[PASS]\033[0m %s\n' "$name"; else printf '\033[31m[FAIL]\033[0m %s (HTTP %s)\n' "$name" "$c"; bad=1; fi
+  done
+  printf 'Watchdog last check: %s\n' "$(jq -r '"\(.checked_at) \(.results)"' /var/lib/marketmind/status.json 2>/dev/null || echo 'not yet run')"
+  return $bad
+}
+
+cmd="${1:-status}"; shift || true
+case "$cmd" in
+  status)   systemctl --no-pager --lines=0 status "${UNITS[@]}" marketmind-watchdog.timer 2>/dev/null | grep -E '●|Active:' ;;
+  health)   health ;;
+  incidents) ls -1t "$INC" 2>/dev/null | head -"${1:-15}" || echo "No incidents recorded." ;;
+  incident) f="${1:-}"
+            if [ -z "$f" ]; then f="$(ls -1t "$INC"/*.md 2>/dev/null | head -1)"; elif [ ! -f "$f" ]; then f="$INC/$f"; fi
+            if [ -n "$f" ] && [ -f "$f" ]; then cat "$f"; else echo "No incident file."; fi ;;
+  watch)    exec bash "$SUITE_DIR/scripts/watch-stack.sh" "${1:-mia}" ;;
+  start)    need_root start; systemctl start marketmind.target "${UNITS[@]}"; sleep 5; health ;;
+  stop)     need_root stop; systemctl stop marketmind-watchdog.timer "${UNITS[@]}" ;;
+  restart)  need_root restart; systemctl restart "${UNITS[@]}"; sleep 8; health ;;
+  update)   need_root update
+            [ -x /usr/local/bin/mia ] && /usr/local/bin/mia update "${1:-develop}"
+            bash "$SUITE_DIR/scripts/install-suite.sh" --update ;;
+  *) echo "Usage: marketmind {status|health|incidents [N]|incident [file]|watch mia|aiad|start|stop|restart|update [mia-ref]}"; exit 2 ;;
+esac

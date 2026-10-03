@@ -1,0 +1,92 @@
+#Requires -Version 5.1
+<#
+  MarketMind launcher (desktop icon / Launch-MarketMind.cmd).
+  First run on a machine: runs bootstrap.ps1 (as administrator) to install everything.
+  Every run: WSL kept alive -> stray Windows copies stopped -> all servers started (systemd) ->
+  ONE VS Code window inside WSL (MarketMind.code-workspace: MIA + AIAD) with two split terminals
+  (MIA servers | AIAD servers) -> dashboards opened. Servers keep running when VS Code closes.
+#>
+[CmdletBinding()]
+param([string]$Distro = 'Ubuntu-22.04', [switch]$NoBrowser)
+$ErrorActionPreference = 'Stop'
+$host.UI.RawUI.WindowTitle = 'MarketMind'
+$root = (Resolve-Path (Join-Path $PSScriptRoot '..')).Path
+
+function Step($m) { Write-Host "  > $m" -ForegroundColor Cyan }
+function Ok($m) { Write-Host "    [OK] $m" -ForegroundColor Green }
+function Note($m) { Write-Host "    [!] $m" -ForegroundColor Yellow }
+function Stop-WithError($m) { Write-Host "`n  [FAILED] $m" -ForegroundColor Red; Write-Host '  Press Enter to close.'; [void](Read-Host); exit 1 }
+function Wsl-Root([string]$cmd) {
+  $b64 = [Convert]::ToBase64String([Text.Encoding]::UTF8.GetBytes($cmd))
+  & wsl.exe -d $Distro -u root -- bash -c "echo $b64 | base64 -d | bash" 2>&1 | Out-Null
+  return $LASTEXITCODE
+}
+
+Write-Host "`n  MarketMind  (MIA + AIAD)`n" -ForegroundColor White
+try {
+  # 0. First run: install everything (needs administrator; a UAC prompt appears once).
+  $distros = @((& wsl.exe --list --quiet 2>$null) -replace "`0", '' | ForEach-Object { $_.Trim() } | Where-Object { $_ })
+  $installed = ($distros -contains $Distro) -and ((Wsl-Root 'systemctl list-unit-files marketmind.target >/dev/null 2>&1 && systemctl list-unit-files mia-athena.service >/dev/null 2>&1') -eq 0)
+  if (-not $installed) {
+    Step 'First run on this machine: installing MarketMind (administrator)'
+    $p = Start-Process powershell.exe -Verb RunAs -Wait -PassThru -ArgumentList @('-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', (Join-Path $root 'bootstrap.ps1'))
+    if ($p.ExitCode -ne 0) { Stop-WithError "Installation did not finish (exit $($p.ExitCode)). If it asked for a reboot or a Linux user, do that and click the launcher again." }
+  }
+
+  Step "WSL ($Distro)"
+  $task = Get-ScheduledTask -TaskName 'MarketInteliAssist-WSL' -ErrorAction SilentlyContinue
+  if ($task) { if ($task.State -ne 'Running') { Start-ScheduledTask -TaskName 'MarketInteliAssist-WSL' }; Ok 'kept alive (logon task)' }
+  else { Start-Process wsl.exe -ArgumentList @('-d', $Distro, '-u', 'root', '--', 'sh', '-c', 'exec sleep infinity') -WindowStyle Hidden; Note 'kept alive for this session only' }
+
+  Step 'Windows copies of the stack (MarketMind runs only inside WSL)'
+  $ports = 3000, 3100, 4173, 8000, 8001, 8002, 8003, 8766
+  $stray = Get-NetTCPConnection -LocalPort $ports -State Listen -ErrorAction SilentlyContinue | ForEach-Object {
+    $proc = Get-CimInstance Win32_Process -Filter "ProcessId=$($_.OwningProcess)" -ErrorAction SilentlyContinue
+    if ($proc -and $proc.Name -ne 'wslrelay.exe') { [pscustomobject]@{ Port = $_.LocalPort; Pid = $proc.ProcessId; Cmd = "$($proc.CommandLine)" } }
+  }
+  foreach ($s in $stray) {
+    # Only processes started from these projects are stopped; anything else is reported, never killed.
+    if ($s.Cmd -match 'Market Inteli Assist|\\AIAD\\|Project insight|MarketMind') {
+      Stop-Process -Id $s.Pid -Force -ErrorAction SilentlyContinue; Ok "stopped Windows process on :$($s.Port) (pid $($s.Pid))"
+    } else { Note "port $($s.Port) is used by another Windows program (pid $($s.Pid)); MarketMind may not be reachable on it" }
+  }
+  if (-not $stray) { Ok 'none' }
+
+  Step 'Servers'
+  if ((Wsl-Root 'systemctl start marketmind.target mia-athena mia-orchestrator mia-tracker mia-client aiad-api aiad-web marketmind-watchdog.timer') -ne 0) {
+    Stop-WithError 'Could not start the services. In WSL run: marketmind status'
+  }
+  $deadline = (Get-Date).AddSeconds(150); $ready = $false
+  while (-not $ready -and (Get-Date) -lt $deadline) {
+    Start-Sleep 3
+    try {
+      $null = Invoke-WebRequest -UseBasicParsing 'http://127.0.0.1:8001/health' -TimeoutSec 5
+      $null = Invoke-WebRequest -UseBasicParsing 'http://127.0.0.1:3000/dashboard' -TimeoutSec 10
+      $null = Invoke-WebRequest -UseBasicParsing 'http://127.0.0.1:3100/' -TimeoutSec 10
+      $ready = $true
+    } catch { }
+  }
+  if ($ready) { Ok 'MIA dashboard, Orchestrator and AIAD responding' } else { Note 'still starting; watch the terminals in VS Code' }
+
+  Step 'VS Code (inside WSL)'
+  $code = (Get-Command code -ErrorAction SilentlyContinue).Source
+  if (-not $code) { $code = Join-Path $env:LOCALAPPDATA 'Programs\Microsoft VS Code\bin\code.cmd' }
+  if (-not (Test-Path $code)) { Stop-WithError 'VS Code is not installed: https://code.visualstudio.com (then click the launcher again).' }
+  if (-not ((& $code --list-extensions) -contains 'ms-vscode-remote.remote-wsl')) { & $code --install-extension ms-vscode-remote.remote-wsl --force | Out-Null; Ok 'installed the VS Code WSL extension' }
+  $settings = Join-Path $env:APPDATA 'Code\User\settings.json'
+  if (-not (Test-Path $settings)) { New-Item -ItemType File -Force -Path $settings -Value "{`n}`n" | Out-Null }
+  $json = Get-Content $settings -Raw
+  if ($json -notmatch '"task\.allowAutomaticTasks"') {
+    Copy-Item $settings "$settings.bak-marketmind" -Force
+    [IO.File]::WriteAllText($settings, ($json -replace '^\s*\{', "{`n    `"task.allowAutomaticTasks`": `"on`","), (New-Object Text.UTF8Encoding($false)))
+    Ok 'enabled automatic tasks (backup: settings.json.bak-marketmind)'
+  }
+  $wslRoot = ((& wsl.exe -d $Distro -- wslpath -a ($root -replace '\\', '/')) | Select-Object -First 1).Trim()
+  & $code --new-window --remote "wsl+$Distro" "$wslRoot/MarketMind.code-workspace"
+  Ok 'one window: MIA + AIAD, terminals: MIA servers | AIAD servers'
+  Note "First time only: if VS Code asks 'Do you trust the authors?', tick the parent-folder option and click Yes."
+
+  if (-not $NoBrowser) { Start-Process 'http://127.0.0.1:3000/dashboard'; Start-Process 'http://127.0.0.1:3100/' }
+  Write-Host "`n  Ready. Servers run 24x7 and heal themselves (watchdog); incidents: wsl -- marketmind incidents`n" -ForegroundColor Green
+  Start-Sleep 6
+} catch { Stop-WithError $_.Exception.Message }
