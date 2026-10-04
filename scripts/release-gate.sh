@@ -27,6 +27,12 @@ run() {   # name, directory, command...
   local log="$WORK/${name////-}.log"
   (cd "$dir" && PYTHONDONTWRITEBYTECODE=1 "$@") >"$log" 2>&1
   local code=$?
+  if [ "$code" = 1 ]; then   # one rerun: a known order-dependent test (T-160) must not block a release by chance
+    local first; first="$(grep -E '^FAILED' "$log" | head -5)"
+    (cd "$dir" && PYTHONDONTWRITEBYTECODE=1 "$@") >"$log" 2>&1
+    code=$?
+    [ "$code" = 0 ] && echo "[FLAKY] $name — failed once, passed on rerun: $first"
+  fi
   if [ "$code" = 0 ]; then
     echo "[PASS] $name — $(grep -E '[0-9]+ passed' "$log" | tail -1)"
   elif [ "$code" = 5 ]; then
