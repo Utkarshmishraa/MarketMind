@@ -50,6 +50,13 @@ async def fetch(client, settings, headers, limiter, token: int, interval: str, s
     return [unique[key] for key in sorted(unique)]
 
 
+def merge_candles(existing: list, fresh: list) -> list:
+    """Union by candle timestamp; a re-fetched candle replaces the stored one. Sorted by time."""
+    merged = {row[0]: row for row in existing}
+    merged.update({row[0]: row for row in fresh})
+    return [merged[key] for key in sorted(merged)]
+
+
 async def main(first: date, last: date, daily_days: int) -> None:
     settings = load_settings()
     if not settings.zerodha_api_key or not settings.zerodha_access_token:
@@ -86,12 +93,23 @@ async def main(first: date, last: date, daily_days: int) -> None:
                 print(f"{symbol}: {type(exc).__name__}", flush=True)
                 continue
             path.parent.mkdir(parents=True, exist_ok=True)
-            path.write_text(json.dumps({"symbol": symbol, "kind": kind, "instrument_token": token, "interval": "minute",
-                                        "from": first.isoformat(), "to": last.isoformat(), "source": "KITE_HISTORICAL",
-                                        "candles": minute}), encoding="utf-8")
+            # Merge with what is already archived: fetching one new day must never shrink a longer history.
+            span_from, span_to = first.isoformat(), last.isoformat()
+            if path.exists():
+                old = json.loads(path.read_text(encoding="utf-8"))
+                minute = merge_candles(old.get("candles") or [], minute)
+                span_from = min(span_from, old.get("from") or span_from)
+                span_to = max(span_to, old.get("to") or span_to)
+            tmp = path.with_suffix(".json.tmp")
+            tmp.write_text(json.dumps({"symbol": symbol, "kind": kind, "instrument_token": token, "interval": "minute",
+                                       "from": span_from, "to": span_to, "source": "KITE_HISTORICAL",
+                                       "candles": minute}), encoding="utf-8")
+            tmp.replace(path)
             if daily is not None:
                 day_path = OUT / "day" / f"{symbol.replace(' ', '_')}.json"
                 day_path.parent.mkdir(parents=True, exist_ok=True)
+                if day_path.exists():
+                    daily = merge_candles(json.loads(day_path.read_text(encoding="utf-8")).get("candles") or [], daily)
                 day_path.write_text(json.dumps({"symbol": symbol, "kind": kind, "instrument_token": token,
                                                 "interval": "day", "source": "KITE_HISTORICAL", "candles": daily}),
                                     encoding="utf-8")

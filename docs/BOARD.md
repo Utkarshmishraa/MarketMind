@@ -13,17 +13,17 @@ history. MIA's **Development** page reads this file.
 **Statuses**: TODO → IN PROGRESS → IN REVIEW → DONE (or BLOCKED with the reason). Work happens on MarketMind `develop`.
 
 <!-- status:start -->
-**Status at a glance** — generated 04 Oct 2026 20:44 IST (after `a6e076a`) by `python scripts/board_summary.py`; do not edit by hand.
+**Status at a glance** — generated 04 Oct 2026 20:53 IST (after `42d3ad3`) by `python scripts/board_summary.py`; do not edit by hand.
 
 | Owner | IN PROGRESS | IN REVIEW | BLOCKED | TODO | BACKLOG | DONE |
 |---|---|---|---|---|---|---|
-| Claude |  | 7 | 2 | 6 | 13 | 6 |
+| Claude |  | 8 | 2 | 5 | 13 | 7 |
 | Codex |  |  |  | 5 | 3 |  |
 | User | 1 |  | 1 | 4 | 2 |  |
 
 **In Progress:** T-120 (User)
 
-**In Review:** T-123 (Claude), T-103 (Claude), T-104 (Claude), T-089 (Claude), T-088 (Claude), T-062 (Claude), T-114 (Claude)
+**In Review:** T-123 (Claude), T-103 (Claude), T-104 (Claude), T-101 (Claude), T-089 (Claude), T-088 (Claude), T-062 (Claude), T-114 (Claude)
 
 **Blocked:** T-113 (User), T-097 (Claude), T-016 (Claude)
 <!-- status:end -->
@@ -34,7 +34,7 @@ history. MIA's **Development** page reads this file.
 |---|---|---|---|---|---|
 | T-105 | Pre-open: log in to Zerodha (MIA → Settings) before 09:15; `wsl -- marketmind health` all PASS; Orchestrator shows SHADOW and forwarding OFF; recorder timer started at 08:50 (`wsl -- systemctl status mia-recorder-20261005`) | User | Claude | TODO | Checklist `docs/MONDAY_RUNBOOK.md` §1–12 done before 09:15 |
 | T-106 | During the session: note anything odd (wrong price, stale pill, missing/duplicate alert, AI status ERROR) with time; screenshots of Liquide alerts as they arrive (with receive time) | User | Claude | TODO | Notes + screenshots in `evidence/daily_trades/2026-10-05/` |
-| T-107 | After the close: archive 1-minute bars, export the day's decisions + `ai_validations`, replay Monday against live events, AIAD validation summary (status counts, latency, failures) | Claude | User | TODO | `evidence/testing/2026-10-05/SESSION_REVIEW.md` with counts and findings |
+| T-107 | After the close: archive 1-minute bars with the fixed merging `fetch_minute_history` (after deploy; never the old deployed copy), export the day's decisions + `ai_validations`, replay Monday against live events, AIAD validation summary (status counts, latency, failures) | Claude | User | TODO (tool ready: `python -m replay_lab.tools.session_review --date 2026-10-05 --out evidence/testing/2026-10-05`) | `evidence/testing/2026-10-05/SESSION_REVIEW.md` with counts and findings |
 | T-123 | Session control page in MIA (`/session`): each user action (Zerodha login, health, SHADOW/forwarding, recorder, notes, Liquide screenshots) with a button and a warning tooltip | Claude | Codex | IN REVIEW | Built and tested on `develop`; first real use Tuesday after deploy |
 
 ## P1 — This week (stabilise and finish the MIA/AIAD split)
@@ -45,7 +45,7 @@ history. MIA's **Development** page reads this file.
 | T-104 | AI out of MIA into AIAD — done on `develop`: AIAD gateway (`text/generate`), knowledge store + API + Knowledge tab, Orchestrator explanations via AIAD, MIA Ollama/GPU/runtime/RAG/chat removed, evidence intake moved to AIAD (`aiad-knowledge-intake` timer, 2 min), daily reference comparison scheduled in WSL (`aiad-reference-daily`, weekdays 16:30 IST), AIAD jobs on MIA's Batch page, Ollama installed by the suite installer | Claude | Codex (T-115) | IN REVIEW | Deploys with T-108. MIA keeps working with AIAD stopped (tests with fake AIAD) |
 | T-108 | Deploy `develop` to this machine after the monorepo migration; import MIA's existing knowledge into AIAD (`ai-router knowledge import-sqlite`); `marketmind health` all PASS | Claude | User | TODO | After T-103; before/after document counts match |
 | T-112 | User approval to migrate this machine (services stop ~2 minutes; data moved, not copied; automatic rollback) | User | — | TODO | Say "migrate" after Monday's close |
-| T-101 | Post-market evaluation: outcomes 5/10/15/30/60 min, MFE/MAE, target/stop reached, AI usefulness by status, alert latency, source disagreements | Claude | User | TODO | Report per session from `decisions` + `ai_validations` + archived bars |
+| T-101 | Post-market review tool `replay_lab/tools/session_review.py` (read-only): decisions by type, top NO_TRADE reasons, AIAD validation statuses/errors/latency, ideas with lifecycle outcome, result % (stock price vs option premium, separately), underlying move at +5/10/15/30/60 min and MFE/MAE 60 min (direction-adjusted), operator notes/screenshots/confirmations; Markdown + JSON | Claude | User | IN REVIEW (4 Oct, develop) | Ran on real 1 Oct replay (424 ideas); test added; Orchestrator 228 pass |
 | T-089 | Security: cross-site guard on every state-changing endpoint of Athena, Orchestrator, Tracker and Notifier (`market_observability/web_guard.py`: foreign Origin or `Sec-Fetch-Site: cross-site` → 403); research document fetch limited to public https hosts, redirects re-checked, 2 MB cap | Claude | Codex | IN REVIEW (4 Oct, develop) | Tests: Orchestrator 223 pass, Athena 284 pass (+4 pre-existing). Deploys with T-108 |
 | T-085 | Same-origin API routing (browser → Next server proxies), fix or remove the invalid Caddyfile | Claude | — | TODO | No browser call to :8000/:8001 directly |
 | T-088 | Health: `/version` on Athena, Orchestrator, Tracker, Notifier (commit, describe, start time); Orchestrator `/health` lists required / optional / deferred and the platform is degraded when any required service is not healthy (was: only Athena); `marketmind health` shows running vs deployed commit and warns when a restart is needed (absorbs T-070) | Claude | — | IN REVIEW (4 Oct, develop) | Orchestrator 224 pass; deploys with T-108 |
@@ -56,7 +56,7 @@ history. MIA's **Development** page reads this file.
 | T-113 | Rotate the Kite API secret after T-083 is deployed (the old one was stored in the browser) | User | — | BLOCKED | Waits for T-083 |
 | T-097 | Re-run the 10-agent test committee (`docs/TESTING_COMMITTEE.md`) after the usage limit resets (7 Oct 21:30 IST) | Claude | User | BLOCKED | GO / NO-GO report |
 | T-114 | AIAD-reported MIA gaps: MIA-T-103 `/ideas?session=YYYY-MM-DD` (AIAD daily comparison uses it + latest ideas for exits); MIA-T-105 provider rows explain role (pass-through vs direct), market session and "closed market, not an outage"; MIA-T-104 already resolved (Insight healthy); MIA-T-102 payload already carries per-source observations — verify on live data in T-107 | Claude | Codex | IN REVIEW (4 Oct, develop) | Orchestrator 226 pass; AIAD 618 pass |
-| T-120 | Install the RTX 5070 Ti analysis machine: `docs/RTX5070TI_SETUP.md` §1 (`bootstrap.ps1 -AnalysisProviders "claude,codex,local" -LocalShadow -InstallCloudCli`) | User | Claude | IN PROGRESS (4 Oct evening) — attempt 2 stopped at "application checkout": git 2.34 "dubious ownership" on the Windows-folder .git; fixed (trust .git too, show clone error); user re-running | Both apps open, `marketmind health` PASS, Qwen 14B pulled |
+| T-120 | Install the RTX 5070 Ti analysis machine: `docs/RTX5070TI_SETUP.md` §1 (`bootstrap.ps1 -AnalysisProviders "claude,codex,local" -LocalShadow -InstallCloudCli`) | User | Claude | IN PROGRESS (4 Oct evening) — attempt 2 stopped at "application checkout": git 2.34 "dubious ownership" on the Windows-folder .git; fixed (trust .git too, show clone error); also: services now run suite scripts from /opt/marketmind (Windows paths with spaces), `cc4f54a`; user re-running | Both apps open, `marketmind health` PASS, Qwen 14B pulled |
 | T-121 | Log the Claude and Codex CLIs in as the service user and run `marketmind ai check` (`docs/RTX5070TI_SETUP.md` §2) | User | Claude | TODO | Both show OK (or RATE_LIMITED when at limit) |
 | T-122 | Weekly review of `marketmind ai compare` + sampled answers; propose the provider order change towards local-only | Claude | User | TODO | Written recommendation with numbers |
 | T-125 | Make `ProviderManager._zerodha_credentials()` public (`zerodha_credentials()`) and use it in `mia/orchestrator/api.py` (3 call sites) and `providers.py`; no behaviour change | Codex | Claude | TODO | `python -m pytest orchestrator/tests -q` passes |
@@ -97,6 +97,7 @@ history. MIA's **Development** page reads this file.
 | ID | Task | Owner | Reviewer | Status | Scope / acceptance |
 |---|---|---|---|---|---|
 | T-099 | Review of Codex's 4 Oct pre-open fixes (credentials, Insight option evidence, chart/replay UI) | Claude | — | DONE (4 Oct) — approved with notes, `docs/reviews/T-099-codex-preopen-fixes.md` | Follow-ups T-125, T-126 |
+| T-127 | `fetch_minute_history` overwrote a symbol's whole stored history when fetching one new day; now merges by timestamp (atomic write); Monday runbooks say not to run the old deployed copy | Claude | — | DONE (4 Oct) | Test added; Orchestrator 227 pass |
 | T-028 | Daily Liquide-vs-MIA reference comparison scheduled in WSL (`aiad-reference-daily`, weekdays 16:30 IST) | Claude | — | DONE (4 Oct, `ab9a959`) | Part of T-104 |
 | T-124 | MIA-T-101: `/api/orchestrator/paper-trades` returned HTTP 500 in production (wrong settings object) | Claude | — | DONE (4 Oct, `de745cd`) | Regression test; Orchestrator 221 pass |
 | T-098 | MIA → AIAD advisory validation of WATCH/ARMED/ALERT decisions, `ai_validations` trace | Claude | — | DONE (4 Oct, deployed `fb7f238`) | E2E: qwen3:8b 52 s, hand-off 10 ms |
