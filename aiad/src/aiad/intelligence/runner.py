@@ -18,7 +18,7 @@ from aiad.core.router import PrivacyMode, Risk, TaskProfile
 from aiad.core.staging import think_options, thinking_available
 from aiad.core.trials import run_trial
 from aiad.hardware.detector import HardwareSnapshot, snapshot
-from aiad.intelligence import market, text
+from aiad.intelligence import market, text, trade_desk
 from aiad.intelligence.contracts import (
     IntelligenceRequest,
     IntelligenceResult,
@@ -32,7 +32,8 @@ from aiad.models.registry import build_registry
 from aiad.providers import cli_agents
 from aiad.providers.ollama_discovery import DEFAULT_ENDPOINT, discover
 
-SUPPORTED = {(market.DOMAIN, market.TASK_EXPLAIN), (text.DOMAIN, text.TASK_GENERATE)}
+SUPPORTED = {(market.DOMAIN, market.TASK_EXPLAIN), (text.DOMAIN, text.TASK_GENERATE),
+             (trade_desk.DOMAIN, trade_desk.TASK_ANSWER)}
 DEFAULT_FAST_ATTEMPTS = 2
 DEFAULT_THINK_ATTEMPTS = 1
 
@@ -71,6 +72,9 @@ def run_intelligence(
         return _rejected(req, f"unsupported domain/task {req.domain}/{req.task}; supported: {known}")
     if req.domain == text.DOMAIN:
         return _run_text(req, conn, max_attempts=max_attempts, endpoint=endpoint, transport=transport,
+                         snap=snap, providers=providers, **run_kw)
+    if (req.domain, req.task) == (trade_desk.DOMAIN, trade_desk.TASK_ANSWER):
+        return _run_desk(req, conn, max_attempts=max_attempts, endpoint=endpoint, transport=transport,
                          snap=snap, providers=providers, **run_kw)
     try:
         check_context(req.context)
@@ -190,17 +194,33 @@ def _run_text(
     transport: httpx.BaseTransport | None,
     snap: HardwareSnapshot | None,
     providers: list[str] | None = None,
+    ctx_override: text.TextContext | None = None,
+    extra_check=None,
     **run_kw: Any,
 ) -> IntelligenceResult:
-    """`text/generate`: the host's own instructions, AIAD's model choice and output validation."""
-    try:
-        check_context(req.context)
-        ctx = text.TextContext.model_validate(req.context)
-    except ContextRejected as exc:
-        return _rejected(req, str(exc))
-    except ValidationError as exc:
-        first = exc.errors()[0]
-        return _rejected(req, "context is not a valid text request: " + ".".join(str(p) for p in first["loc"]) + ": " + first["msg"])
+    """`text/generate`: the host's own instructions, AIAD's model choice and output validation.
+    `ctx_override` + `extra_check` let another capability (trade desk) reuse this path with its own prompt and
+    an additional answer check (grounding); the context is then validated by the caller."""
+    if ctx_override is not None:
+        ctx = ctx_override
+    else:
+        try:
+            check_context(req.context)
+            ctx = text.TextContext.model_validate(req.context)
+        except ContextRejected as exc:
+            return _rejected(req, str(exc))
+        except ValidationError as exc:
+            first = exc.errors()[0]
+            return _rejected(req, "context is not a valid text request: " + ".".join(str(p) for p in first["loc"]) + ": " + first["msg"])
+
+    def checked(answer: str):
+        output, checks, errors = text.validate(answer, ctx)
+        if not errors and extra_check is not None and output is not None:
+            check, more = extra_check(output.get("text", ""))
+            checks = [*checks, check]
+            if more:
+                return None, checks, more
+        return output, checks, errors
 
     base = IntelligenceResult(request_id=req.request_id, domain=req.domain, task=req.task, status="unavailable",
                               data_quality={"purpose": ctx.purpose})
@@ -209,7 +229,7 @@ def _run_text(
     prompt = text.build_prompt(ctx)
 
     def check_text(answer: str):
-        return text.validate(answer, ctx)
+        return checked(answer)
 
     def finish_text(output: dict, checks) -> IntelligenceResult:
         base.status = "ok"
@@ -239,7 +259,7 @@ def _run_text(
     last: dict[str, Any] = {}
 
     def validate(answer: str) -> list[str]:
-        output, checks, errors = text.validate(answer, ctx)
+        output, checks, errors = checked(answer)
         last.update(output=output, checks=checks)
         return errors
 
@@ -268,6 +288,20 @@ def _run_text(
     base.warnings.append("generation unavailable: " + "; ".join((trial.final_errors or [])[:3]))
     won = _cloud_chain(base, after, prompt, check_text)
     return finish_text(*won) if won else base
+
+
+def _run_desk(req: IntelligenceRequest, conn: sqlite3.Connection, **kw: Any) -> IntelligenceResult:
+    """`market/answer_question` (T-178): a question about MIA's trades, answered only from the evidence sent."""
+    try:
+        check_context(req.context)
+        ctx = trade_desk.DeskContext.model_validate(req.context)
+    except ContextRejected as exc:
+        return _rejected(req, str(exc))
+    except ValidationError as exc:
+        first = exc.errors()[0]
+        return _rejected(req, "context is not a valid question: " + ".".join(str(p) for p in first["loc"]) + ": " + first["msg"])
+    text_ctx = text.TextContext(purpose="trade_desk", prompt=trade_desk.build_prompt(ctx)[:12000], max_tokens=700)
+    return _run_text(req, conn, ctx_override=text_ctx, extra_check=lambda answer: trade_desk.grounding_check(answer, ctx), **kw)
 
 
 # ---- provider order: local Qwen and, where a machine allows it, the Claude/Codex command-line tools ----

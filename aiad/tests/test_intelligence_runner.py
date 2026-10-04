@@ -89,7 +89,7 @@ def test_credentials_in_the_context_are_rejected_before_any_model_call(conn):
 def test_unsupported_tasks_and_domains_are_rejected_clearly(conn):
     for domain, task in (("market", "place_trade"), ("sports", "explain_decision"), ("market", "predict_price")):
         r, bodies = run(conn, [GOOD], req=IntelligenceRequest(domain=domain, task=task, context=FIXTURE))
-        assert r.status == "rejected" and "supported: market/explain_decision" in r.warnings[0] and bodies == []
+        assert r.status == "rejected" and "supported: market/answer_question, market/explain_decision" in r.warnings[0] and bodies == []
 
 
 def test_a_context_that_is_not_a_decision_is_rejected(conn):

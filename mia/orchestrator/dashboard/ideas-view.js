@@ -276,7 +276,12 @@
     const explainBtn = el('button', 'btn', 'Explain with local AI');
     reviewBtn.type = explainBtn.type = 'button';
     const reviewOut = el('div', 'idea-review-out');
-    review.append(el('h4', null, 'Trade review'), reviewBtn, explainBtn, reviewOut);
+    // T-178: ask AIAD's Trade desk about this idea (local model, answers only from MIA's evidence; advisory).
+    const askLink = el('a', 'btn', 'Ask AIAD ↗');
+    askLink.href = `${location.protocol}//${location.hostname}:3100/?tab=market&idea=${encodeURIComponent(idea.idea_id)}${mode === 'replay' ? '&mode=replay' : ''}`;
+    askLink.target = '_blank'; askLink.rel = 'noopener';
+    askLink.title = 'Open AIAD and ask the local model about this idea. Advisory only: it explains the evidence recorded by MIA and never approves or places a trade.';
+    review.append(el('h4', null, 'Trade review'), reviewBtn, explainBtn, askLink, reviewOut);
     async function runReview(narrative) {
       reviewOut.textContent = narrative ? 'Asking local Ollama to explain the computed facts…' : 'Computing review…';
       try {

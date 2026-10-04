@@ -13,13 +13,13 @@ export const dynamic = "force-dynamic";
 
 const GET_ALLOWED = new Set([
   "status", "evidence", "trust", "route", "hardware", "models", "health", "projects", "runs",
-  "market/status", "market/decisions", "market/analytics", "reference/status",
+  "market/status", "market/decisions", "market/analytics", "market/desk", "reference/status",
   "data/knowledge/search", "data/knowledge/documents", "data/knowledge/metrics", "data/requests",
 ]);
 // One request's detail: data/requests/<numeric id> (the only GET with a non-alphabetic segment).
 const REQUEST_DETAIL = (segments: string[]) =>
   segments.length === 3 && segments[0] === "data" && segments[1] === "requests" && /^\d{1,12}$/.test(segments[2]);
-const POST_ALLOWED = new Set(["chat", "propose", "apply", "market/explain", "reference/daily"]);
+const POST_ALLOWED = new Set(["chat", "propose", "apply", "market/explain", "market/ask", "reference/daily"]);
 const SEGMENT = /^[a-z][a-z-]*$/;
 const UPSTREAM = process.env.AIAD_API_URL ?? "http://127.0.0.1:8766";
 const LOOPBACK_HOSTS = new Set(["127.0.0.1", "localhost", "[::1]"]);

@@ -10,6 +10,7 @@ import time
 from collections import defaultdict, deque
 from datetime import UTC, datetime
 from pathlib import Path
+from typing import Literal
 
 from fastapi import Depends, FastAPI, Header, HTTPException, Request, Response
 from fastapi.responses import StreamingResponse
@@ -28,7 +29,7 @@ from aiad.core.doctor import run_doctor
 from aiad.core.router import PrivacyMode, Risk, TaskProfile
 from aiad.core.router import route as decide
 from aiad.hardware.detector import snapshot
-from aiad.intelligence import market, request_log
+from aiad.intelligence import market, request_log, trade_desk
 from aiad.intelligence.connectors.mia import ConnectorError, MiaConnector
 from aiad.intelligence.contracts import IntelligenceRequest
 from aiad.intelligence.runner import run_intelligence
@@ -69,6 +70,15 @@ class ApplyRequest(BaseModel):
 
 class MarketExplainRequest(BaseModel):
     decision_id: str | None = Field(default=None, min_length=1, max_length=80)
+
+
+class MarketAskRequest(BaseModel):
+    """T-178: a question about MIA's trades; optionally focused on one idea or decision."""
+    question: str = Field(min_length=3, max_length=500)
+    idea_id: str | None = Field(default=None, min_length=1, max_length=80, pattern=r"^[A-Za-z0-9_.:-]+$")
+    decision_id: str | None = Field(default=None, min_length=1, max_length=80)
+    session: str | None = Field(default=None, pattern=r"^\d{4}-\d{2}-\d{2}$")
+    mode: Literal["live", "replay"] = "live"
 
 
 class ProposeRequest(BaseModel):
@@ -601,6 +611,77 @@ def create_app(
             return reference_daily_job.run_daily(conn, day, connector)
         finally:
             conn.close()
+
+    def desk_material(session: str | None, mode: str) -> tuple[list[dict], list[dict], str]:
+        day = session or datetime.now(UTC).astimezone(reference_compare.IST).date().isoformat()
+        connector = mia()
+        decisions = [d for d in connector.decision_history(200) if str(d.get("created_at", "")).startswith(day)] \
+            if mode == "live" else []
+        ideas = connector.ideas(mode="test" if mode == "replay" else "live", limit=200, session=day)
+        if mode == "live" and not decisions and not ideas:          # weekend/holiday: show the latest session
+            recent = connector.decision_history(200)
+            if recent:
+                day = str(recent[0].get("created_at", ""))[:10] or day
+                decisions = [d for d in recent if str(d.get("created_at", "")).startswith(day)]
+                ideas = connector.ideas(mode="live", limit=200, session=day)
+        return decisions, ideas, day
+
+    @app.get("/v1/market/desk", dependencies=[Depends(guard)])
+    def market_desk(session: str | None = None, mode: str = "live") -> dict:
+        """T-178: the trades, ideas and decisions of one session, compacted for the Trade desk panel."""
+        if mode not in ("live", "replay"):
+            raise HTTPException(status_code=422, detail="mode must be live or replay")
+        decisions, ideas, day = pull(lambda: desk_material(session, mode))
+        evidence = trade_desk.gather(decisions, ideas, None, day)
+        return {"session": day, "mode": mode, "ideas": [trade_desk.compact_idea(i) for i in ideas][:100],
+                "decisions": [trade_desk.compact_decision(d) for d in decisions if d.get("decision") != "NO_TRADE"][:50],
+                "no_trade_summary": evidence["no_trade_summary"], "block_meanings": trade_desk.GLOSSARY}
+
+    @app.post("/v1/market/ask", dependencies=[Depends(guard)])
+    async def market_ask(req: MarketAskRequest, request: Request) -> StreamingResponse:
+        """T-178: answer a question about MIA's trades from MIA's own evidence with the local model (advisory)."""
+        cancel = threading.Event()
+
+        def make_events():
+            def work(emit, cancel_flag):
+                emit({"type": "stage", "stage": "fetching"})
+                connector = mia()
+                decisions, ideas, day = desk_material(req.session, req.mode)
+                focus = None
+                if req.idea_id:
+                    focus = {"idea_review": connector.idea_review(req.idea_id)} if req.mode == "live" else \
+                        {"idea": next((i for i in ideas if i.get("idea_id") == req.idea_id), None)}
+                elif req.decision_id:
+                    found = [d for d in connector.decision_history(200) if d.get("decision_id") == req.decision_id]
+                    focus = {"decision": trade_desk.compact_decision(found[0])} if found else None
+                evidence = trade_desk.gather(decisions, ideas, focus, day)
+                emit({"type": "evidence", "session": day, "ideas": len(evidence["ideas"]),
+                      "decisions": len(evidence["non_no_trade_decisions"]), "no_trade": evidence["no_trade_summary"]["count"],
+                      "focus": bool(focus)})
+                emit({"type": "stage", "stage": "analyzing"})
+                conn = open_db()
+                try:
+                    result = run_intelligence(
+                        IntelligenceRequest(domain=trade_desk.DOMAIN, task=trade_desk.TASK_ANSWER,
+                                            context={"question": req.question, "evidence": evidence}),
+                        conn, cancelled=cancel_flag.is_set,
+                    )
+                finally:
+                    conn.close()
+                emit({"type": "result", **result.model_dump(mode="json"), "evidence_used": evidence})
+
+            def guarded(emit, cancel_flag):
+                try:
+                    work(emit, cancel_flag)
+                except ConnectorError as exc:
+                    emit({"type": "error", "code": "MIA", "message": str(exc)})
+
+            return thread_events(guarded, cancel)
+
+        return StreamingResponse(
+            stream_sync_events(request, inference, make_events, cancel=cancel),
+            media_type="text/event-stream", headers=STREAM_HEADERS,
+        )
 
     @app.post("/v1/market/explain", dependencies=[Depends(guard)])
     async def market_explain(req: MarketExplainRequest, request: Request) -> StreamingResponse:

@@ -19,6 +19,10 @@ _SECRET_KEY = re.compile(
     r"token|secret|passw|api[_-]?key|authorization|cookie|credential|private[_-]?key|session|bearer",
     re.IGNORECASE,
 )
+# Known non-secret keys that the broad rule above would match: MIA's session dates and Kite's public instrument
+# ids. Matching them dropped every live MIA idea (`opened_session`) before it reached AIAD (T-178).
+_NOT_SECRET = frozenset({"opened_session", "session", "session_date", "market_session", "trade_session",
+                         "sessions_held", "warmup_sessions", "sessions", "instrument_token", "exchange_token"})
 
 
 class ContextRejected(ValueError):
@@ -33,7 +37,7 @@ def _walk(value: Any, path: str, depth: int, found: list[str]) -> None:
             here = f"{path}.{key}" if path else str(key)
             # Credentials are strings: a secret-looking key holding a number (max_tokens, session counts) or a
             # container is not one by itself; containers are still walked and every string value is scanned.
-            if _SECRET_KEY.search(str(key)) and isinstance(item, str) and item.strip():
+            if _SECRET_KEY.search(str(key)) and str(key).lower() not in _NOT_SECRET and isinstance(item, str) and item.strip():
                 found.append(here)
             _walk(item, here, depth + 1, found)
     elif isinstance(value, list):

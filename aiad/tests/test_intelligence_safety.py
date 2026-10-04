@@ -126,3 +126,13 @@ def test_numeric_or_structured_values_under_secret_like_keys_are_not_credentials
     for bad in ({"api_key": "abc123"}, {"session": {"token": "xyz"}}, {"auth": {"password": "p"}}):
         with pytest.raises(ContextRejected):
             check_context(bad)
+
+
+def test_mia_session_dates_and_kite_instrument_ids_are_not_credentials():
+    """T-178: `opened_session` made the connector drop every live MIA idea; instrument tokens are public ids."""
+    from aiad.intelligence.safety import check_context
+
+    check_context({"idea": {"opened_session": "2026-10-05", "market_session": "OPEN", "sessions_held": 1,
+                            "contract": {"instrument_token": "12345678", "exchange_token": "48225"}}})
+    with pytest.raises(ContextRejected):
+        check_context({"kite_session": "abc"})
