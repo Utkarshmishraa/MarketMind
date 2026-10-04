@@ -165,6 +165,8 @@ def main() -> int:
         errs = journal_errors(unit, since) if unit else ""
         md += ["", f"## {check}", "", detail, "", f"Recent errors in `journalctl -u {unit}`:", "", "```", errs or "(none in the last 10 minutes)", "```"]
     report.write_text("\n".join(md) + "\n", encoding="utf-8")
+    if failures:   # details on screen too, so the whole window can be copied to the developers
+        print("\n".join(md[6 + len(lines):]))
     print(f"\n{'ALL CHECKS PASSED' if not failures else f'{len(failures)} CHECK(S) FAILED'} — report: {report}")
     return 1 if failures else 0
 
