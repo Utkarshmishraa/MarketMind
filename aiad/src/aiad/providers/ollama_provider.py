@@ -5,6 +5,7 @@ Never loads, pulls or unloads models explicitly; it only sends one chat request.
 from __future__ import annotations
 
 import json
+import os
 import re
 from collections.abc import Iterator, Mapping
 from typing import Any
@@ -57,6 +58,18 @@ def _seconds(value: Any) -> float | None:
     return value / NS if isinstance(value, int) else None
 
 
+def _env_keep_alive() -> str | int | None:
+    """AIAD_KEEP_ALIVE (e.g. '2h', '-1' = until stopped) keeps the model on the GPU between requests.
+    Ollama's own default unloads it after 5 minutes, so an idle dashboard shows an empty GPU."""
+    raw = os.environ.get("AIAD_KEEP_ALIVE", "").strip()
+    if not raw:
+        return None
+    try:
+        return int(raw)
+    except ValueError:
+        return raw
+
+
 def _build_body(
     model: str,
     messages: list[dict[str, str]],
@@ -87,6 +100,8 @@ def _build_body(
     }
     if json_mode:
         body["format"] = "json"
+    if keep_alive is None:
+        keep_alive = _env_keep_alive()
     if keep_alive is not None:
         body["keep_alive"] = keep_alive
     return body

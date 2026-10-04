@@ -230,6 +230,50 @@ def test_pick_model_prefers_resident_local_qwen_and_excludes_cloud():
     assert pick_model([a, b], "qwen3:14b").id == "qwen3:14b"
 
 
+def _cold_models():
+    out = []
+    for tag, gb in (("qwen3:14b", 8.6), ("qwen3-athena:latest", 8.6001), ("qwen3:8b", 4.9),
+                    ("qwen2.5-coder:1.5b-base", 0.9)):
+        m = model(size_gb=gb)
+        m.id = tag
+        m.declared_capabilities = ["text", "coding"]
+        out.append(m)
+    return out
+
+
+@pytest.mark.parametrize(("vram", "expected"), [
+    (12, "qwen3:14b"),   # RTX 5070 Ti: 14B fits; plain tag beats the alias even when the alias is a few bytes larger
+    (8, "qwen3:8b"),     # 14B does not fit 8 GB after reserve, 8B does
+    (6, "qwen3:8b"),     # RTX 2060: nothing fits fully -> smallest instruct Qwen (planned hybrid), never the base
+    (None, "qwen3:8b"),  # CPU only
+])
+def test_pick_model_cold_chooses_from_hardware_and_skips_base_models(monkeypatch, vram, expected):
+    monkeypatch.delenv("AIAD_PREFERRED_LOCAL_MODEL", raising=False)
+    assert pick_model(_cold_models(), snap=snap(vram)).id == expected
+    monkeypatch.setenv("AIAD_PREFERRED_LOCAL_MODEL", "auto")
+    assert pick_model(_cold_models(), snap=snap(vram)).id == expected
+
+
+def test_pick_model_configured_model_and_resident_win(monkeypatch):
+    monkeypatch.setenv("AIAD_PREFERRED_LOCAL_MODEL", "qwen3:8b")
+    assert pick_model(_cold_models(), snap=snap(12)).id == "qwen3:8b"  # explicit setting overrides auto
+    models = _cold_models()
+    models[1].resident = True
+    assert pick_model(models, snap=snap(12)).id == "qwen3-athena:latest"  # a resident model still wins
+
+
+def test_keep_alive_comes_from_env_only_when_not_given(monkeypatch):
+    from aiad.providers.ollama_provider import _build_body
+    kw = dict(max_tokens=8, num_ctx=None, json_mode=False, runtime_options=None, stream=False)
+    monkeypatch.delenv("AIAD_KEEP_ALIVE", raising=False)
+    assert "keep_alive" not in _build_body("m", [], **kw)
+    monkeypatch.setenv("AIAD_KEEP_ALIVE", "2h")
+    assert _build_body("m", [], **kw)["keep_alive"] == "2h"
+    monkeypatch.setenv("AIAD_KEEP_ALIVE", "-1")
+    assert _build_body("m", [], **kw)["keep_alive"] == -1
+    assert _build_body("m", [], **{**kw, "runtime_options": {"keep_alive": "5m"}})["keep_alive"] == "5m"
+
+
 def test_validate_health():
     assert validate_health('{"status": "ok"}')
     assert not validate_health("ok") and not validate_health('{"status": "bad"}')
