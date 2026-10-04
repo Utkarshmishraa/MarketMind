@@ -1,0 +1,61 @@
+"""Orchestrator's on-demand AI text (idea-review narratives, decision explanations) via AIAD.
+
+The Orchestrator never talks to a model runtime: it asks AIAD for a capability and gets validated,
+advisory text back (AIAD refuses trade instructions). Unavailable AIAD raises AiadUnavailable with a
+short reason; deterministic Orchestrator output never depends on it.
+"""
+from __future__ import annotations
+
+import os
+from typing import Any
+from uuid import uuid4
+
+import httpx
+
+
+class AiadUnavailable(RuntimeError):
+    pass
+
+
+def _cfg() -> tuple[str, str]:
+    return (os.getenv("AIAD_URL", "http://127.0.0.1:8766").strip().rstrip("/"),
+            os.getenv("AIAD_CLIENT_TOKEN", "").strip())
+
+
+async def _analyze(body: dict[str, Any], wait: int = 90) -> dict[str, Any]:
+    base, token = _cfg()
+    if not token:
+        raise AiadUnavailable("AIAD not configured (AIAD_CLIENT_TOKEN)")
+    try:
+        async with httpx.AsyncClient(timeout=wait + 15) as client:
+            r = await client.post(f"{base}/v1/intelligence/analyze", params={"wait": wait}, json=body,
+                                  headers={"Authorization": f"Bearer {token}"})
+    except httpx.HTTPError as exc:
+        raise AiadUnavailable(f"AIAD unreachable: {type(exc).__name__}") from exc
+    if r.status_code == 202:
+        raise AiadUnavailable("AIAD still working (timeout); try again shortly")
+    if r.status_code != 200:
+        raise AiadUnavailable(f"AIAD HTTP {r.status_code}")
+    result = r.json().get("result") or {}
+    if result.get("status") != "ok":
+        raise AiadUnavailable("; ".join(result.get("warnings") or [])[:200] or f"AIAD status {result.get('status')}")
+    return result
+
+
+def _model(result: dict[str, Any]) -> str | None:
+    models = [p.get("model_id") for p in result.get("model_path") or [] if p.get("model_id")]
+    return models[-1] if models else None
+
+
+async def generate(prompt: str, purpose: str, max_tokens: int = 600) -> tuple[str, str | None]:
+    result = await _analyze({"request_id": f"orch-{purpose}-{uuid4().hex[:12]}", "domain": "text", "task": "generate",
+                             "context": {"purpose": purpose, "prompt": prompt[:12000], "max_tokens": max_tokens}})
+    return (result.get("result") or {}).get("text") or "", _model(result)
+
+
+async def explain_decision(decision: dict[str, Any]) -> dict[str, Any]:
+    from orchestrator.aiad_validation import build_request
+
+    result = await _analyze(build_request(decision), wait=110)
+    return {"analysis": result.get("result"), "model": _model(result), "data_quality": result.get("data_quality"),
+            "warnings": result.get("warnings") or [], "disclaimer": result.get("disclaimer")}

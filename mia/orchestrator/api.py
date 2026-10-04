@@ -47,24 +47,6 @@ import logging as _logging
 _log = _logging.getLogger(__name__)
 
 
-def _build_explanation_prompt(decision: dict[str, Any]) -> str:
-    token = decision.get("decision", "NO_TRADE")
-    regime = (decision.get("regime") or {}).get("regime", "UNKNOWN")
-    conf = decision.get("data_confidence", "LOW")
-    direction = (decision.get("direction") or {}).get("bias", "NEUTRAL")
-    setup = decision.get("setup") or {}
-    reasons = decision.get("reasons") or []
-    return (
-        f"You are a concise NIFTY F&O market analyst assistant. "
-        f"Explain the following intraday decision in 3–4 plain sentences for a trader, "
-        f"without making predictions or giving investment advice. "
-        f"Decision: {token}. Regime: {regime}. Direction bias: {direction}. "
-        f"Data confidence: {conf}. Setup state: {setup.get('state', 'NO_SETUP')}. "
-        f"Key reasons: {'; '.join(reasons[:3])}. "
-        f"Summarise what the indicators indicate and why this token was issued."
-    )
-
-
 def _build_daily_summary(decisions: list[dict[str, Any]], iso_date: str) -> dict[str, Any]:
     counts: dict[str, int] = {}
     for d in decisions:
@@ -1130,31 +1112,17 @@ def create_app(
 
     @app.get("/api/orchestrator/explanation/{decision_id}/ai")
     async def explanation_ai(decision_id: str) -> dict[str, Any]:
-        """Generate a plain-language explanation via local Ollama (never a remote LLM)."""
+        """Plain-language, evidence-grounded explanation from AIAD (local models, advisory only)."""
+        from orchestrator.aiad_text import AiadUnavailable, explain_decision
         found = repo.decision(decision_id)
         if found is None:
             raise HTTPException(status_code=404, detail="Decision not found")
-        prompt = _build_explanation_prompt(found)
         try:
-            import httpx as _httpx
-            async with _httpx.AsyncClient(timeout=30) as c:
-                resp = await c.post(
-                    f"{config.ollama_base_url}/api/generate",
-                    json={"model": config.ollama_model, "prompt": prompt, "stream": False},
-                )
-                resp.raise_for_status()
-                body = resp.json()
-                return {
-                    "decision_id": decision_id,
-                    "model": config.ollama_model,
-                    "explanation": body.get("response", ""),
-                    "decision": found,
-                }
-        except Exception as exc:
-            raise HTTPException(
-                status_code=503,
-                detail=f"Ollama unavailable ({config.ollama_model}): {exc}",
-            ) from exc
+            out = await explain_decision(found)
+        except AiadUnavailable as exc:
+            raise HTTPException(status_code=503, detail=f"AI explanation unavailable (AIAD): {exc}") from exc
+        return {"decision_id": decision_id, "model": out["model"], "provider": "AIAD",
+                "explanation": (out["analysis"] or {}).get("summary", ""), **out, "decision": found}
 
     @app.post("/api/orchestrator/batch/daily")
     async def daily_batch(
