@@ -13,17 +13,17 @@ history. MIA's **Development** page reads this file.
 **Statuses**: TODO → IN PROGRESS → IN REVIEW → DONE (or BLOCKED with the reason). Work happens on MarketMind `develop`.
 
 <!-- status:start -->
-**Status at a glance** — generated 04 Oct 2026 23:13 IST (after `359a447`) by `python scripts/board_summary.py`; do not edit by hand.
+**Status at a glance** — generated 04 Oct 2026 23:21 IST (after `b24eee3`) by `python scripts/board_summary.py`; do not edit by hand.
 
 | Owner | IN PROGRESS | IN REVIEW | BLOCKED | TODO | BACKLOG | DONE |
 |---|---|---|---|---|---|---|
-| Claude | 1 | 11 | 2 | 3 | 15 | 27 |
+| Claude | 1 | 12 | 2 | 3 | 15 | 27 |
 | Codex |  |  |  | 4 | 2 | 5 |
 | User | 1 |  | 1 | 5 | 2 | 1 |
 
 **In Progress:** T-143 (Claude), T-120 (User)
 
-**In Review:** T-146 (Claude), T-154 (Claude), T-155 (Claude), T-104 (Claude), T-136 (Claude), T-137 (Claude), T-130 (Claude), T-089 (Claude), T-114 (Claude), T-102 (Claude), T-020 (Claude)
+**In Review:** T-146 (Claude), T-154 (Claude), T-155 (Claude), T-157 (Claude), T-104 (Claude), T-136 (Claude), T-137 (Claude), T-130 (Claude), T-089 (Claude), T-114 (Claude), T-102 (Claude), T-020 (Claude)
 
 **Blocked:** T-113 (User), T-097 (Claude), T-016 (Claude)
 <!-- status:end -->
@@ -49,6 +49,7 @@ history. MIA's **Development** page reads this file.
 | T-152 | **Decide:** unit of `max_daily_loss_points` (risk.yaml says underlying points; trades are measured in option premium points). For now the limit is compared with premium points (looser than underlying points at delta < 1). Options: premium points, rupees per day (`daily_loss_rupees` is already computed), or underlying points via recorded spot at entry/exit | User | Claude | TODO | Limits stay UNVALIDATED until decided; no silent conversion |
 | T-154 | 8 of 62 Athena GET routes returned 500 live: null numbers (`finite_or` for 41 reads), 4 wealth tables never created by any migration, `/zerodha/market-state` facade function never existed, `/settings` gpu/npu after T-104 | Claude | Codex | IN REVIEW (4 Oct `9847864`; live sweep: Athena 62, Orchestrator 36, Tracker 7, Insight data 6 GET routes — none return 500) | Athena 299 pass |
 | T-155 | AIAD rejected every MIA text/generate request since T-104: `max_tokens` matched the credential-key rule | Claude | Codex | IN REVIEW (4 Oct; AIAD 622 pass) | Requests tab shows MIA text requests answered after deploy |
+| T-157 | Kite as single source of truth for contract facts (R-068): `/api/instruments/{symbol}` (lot, strike step, tick, expiries, config drift), morning re-fetch of the instrument list, Orchestrator ATM from the Kite strike step, real expiry passed to the expiry-day rules (they never applied before) | Claude | Codex | IN REVIEW (4 Oct; 247 pass) | Next: Orchestrator registry/sizing reads Kite facts at start-up and daily; dashboards show the source |
 |---|---|---|---|---|---|
 | T-104 | AI out of MIA into AIAD — done on `develop`: AIAD gateway (`text/generate`), knowledge store + API + Knowledge tab, Orchestrator explanations via AIAD, MIA Ollama/GPU/runtime/RAG/chat removed, evidence intake moved to AIAD (`aiad-knowledge-intake` timer, 2 min), daily reference comparison scheduled in WSL (`aiad-reference-daily`, weekdays 16:30 IST), AIAD jobs on MIA's Batch page, Ollama installed by the suite installer | Claude | Codex (T-115) | IN REVIEW | Deploys with T-108. MIA keeps working with AIAD stopped (tests with fake AIAD). Client part reviewed by Codex (T-115): no findings; backend review: User on the RTX |
 | T-136 | One-click updates: `Update-MarketMind.cmd` / Desktop "Update MarketMind" (git pull --ff-only + `marketmind update <branch>` + health; asks first during market hours); launcher says when GitHub has newer commits; Desktop "MarketMind Terminal" opens a WSL shell | Claude | User | IN REVIEW — User: run on the RTX (Update MarketMind / Repair MarketMind) and report the result | Icons created and parse-checked on this machine |
@@ -137,6 +138,7 @@ history. MIA's **Development** page reads this file.
 
 | ID | Requirement | Owner | Status | Tasks |
 |---|---|---|---|---|
+| R-068 | Kite is the single source of truth for configuring the application (contracts, lots, strikes, expiries) and data is fetched again as soon as Kite publishes it; config files are fallbacks that report drift | Claude (user) | IN PROGRESS | T-157, T-146, T-143 |
 | R-067 | Dashboards always offer a data-source choice and rebuild derived data from the chosen source; Kite is the source for now (subscription for about one month from 4 Oct 2026) | Claude (user) | BACKLOG | T-150, T-143, T-148 |
 | R-066 | Keep `main` in sync with `develop` after every verified batch so the RTX machine always pulls the latest code (supersedes "main = Monday-stable only") | Claude, Codex (user) | ACTIVE | all |
 | R-065 | Insight may be enhanced by us when data we need is missing (changes the earlier "Insight read-only" rule for this purpose; enhancements recorded on the board and reviewed); offer Kite as an alternative source for option data with a dashboard toggle | Claude (user) | TODO | T-143 |
