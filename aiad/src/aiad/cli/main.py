@@ -605,13 +605,27 @@ def serve(port: int = 8766) -> None:
 
     from aiad.api.app import create_app
 
-    sock = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
-    try:
-        sock.bind(("127.0.0.1", port))
-    except OSError as exc:
-        sock.close()
-        typer.echo(f"Port {port} is not available ({exc.strerror}); choose another with --port.")
-        raise typer.Exit(1) from exc
+    import time
+
+    # A restart must not fail while the previous run's connections sit in TIME_WAIT (5 Oct: aiad-api crashed
+    # in a restart loop after a deploy). SO_REUSEADDR on POSIX still refuses a second *listening* socket;
+    # on Windows SO_EXCLUSIVEADDRUSE keeps another process from taking the port. Bounded wait, then give up.
+    deadline = time.monotonic() + 30
+    while True:
+        sock = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+        if hasattr(socket, "SO_EXCLUSIVEADDRUSE"):
+            sock.setsockopt(socket.SOL_SOCKET, socket.SO_EXCLUSIVEADDRUSE, 1)
+        else:
+            sock.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+        try:
+            sock.bind(("127.0.0.1", port))
+            break
+        except OSError as exc:
+            sock.close()
+            if time.monotonic() >= deadline:
+                typer.echo(f"Port {port} is not available ({exc.strerror}); choose another with --port.")
+                raise typer.Exit(1) from exc
+            time.sleep(1)
     token = secrets.token_urlsafe(32)
     token_file = default_data_dir() / "session_token"
     token_file.parent.mkdir(parents=True, exist_ok=True)
