@@ -102,17 +102,17 @@ def test_unknown_pnl_close_never_resets_the_loss_streak(tmp_path):
     assert state["consecutive_losses"] == 2          # the price-less expiry does not reset the streak
 
 
-def test_daily_loss_limit_is_1500_rupees():
-    """T-152 (user, 5 Oct): max daily loss Rs 1,500 across the day's tracked trades."""
+def test_daily_loss_limit_is_2500_rupees():
+    """T-152 (user, 5 Oct): max daily loss Rs 2,500 across the day's tracked trades."""
     engine = RiskEngine()
-    assert engine._config["trading"]["max_daily_loss_rupees"] == 1500
+    assert engine._config["trading"]["max_daily_loss_rupees"] == 2500
     base = {"trade_date": engine._today(), "trades_taken": 1, "consecutive_losses": 1,
             "daily_loss_premium_points": 20.0, "last_stop_at": None, "last_trade_at": None}
-    engine.sync_daily_state({**base, "daily_loss_rupees": 1499.0})
+    engine.sync_daily_state({**base, "daily_loss_rupees": 2499.0})
     assert "MAX_DAILY_LOSS_REACHED" not in engine.evaluate(_ctx()).blocks
-    engine.sync_daily_state({**base, "daily_loss_rupees": 1500.0})
+    engine.sync_daily_state({**base, "daily_loss_rupees": 2500.0})
     result = engine.evaluate(_ctx())
-    assert "MAX_DAILY_LOSS_REACHED" in result.blocks and any("1,500" in r for r in result.reasons)
+    assert "MAX_DAILY_LOSS_REACHED" in result.blocks and any("2,500" in r for r in result.reasons)
 
 
 def test_non_object_tracker_payload_fails_closed():
