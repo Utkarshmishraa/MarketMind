@@ -113,7 +113,8 @@ def gather(decisions: list[dict], ideas: list[dict], focus: dict | None, session
         "non_no_trade_decisions": traded[:15],
         "no_trade_summary": {"count": len(no_trade), "most_common_blocks": dict(sorted(block_counts.items(), key=lambda kv: -kv[1])[:10]),
                              "latest": no_trade[:3]},
-        "block_meanings": {k: GLOSSARY[k] for k in block_counts if k in GLOSSARY},
+        # A list, not a dict keyed by code: codes like MARKET_SESSION_UNAVAILABLE would look like secret keys.
+        "block_meanings": [{"code": k, "meaning": GLOSSARY[k]} for k in block_counts if k in GLOSSARY],
     }
     for key in ("ideas", "non_no_trade_decisions"):        # trim lists until the evidence fits
         while len(json.dumps(evidence, default=str)) > EVIDENCE_CHARS and evidence[key]:

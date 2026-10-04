@@ -27,7 +27,8 @@ def test_gather_compacts_explains_blocks_and_fits_the_budget():
     ev = trade_desk.gather([BLOCKED, FIXTURE], many, {"idea": IDEA}, DAY)
     assert len(json.dumps(ev, default=str)) <= trade_desk.EVIDENCE_CHARS
     assert ev["no_trade_summary"]["count"] >= 1
-    assert ev["block_meanings"]["OPTION_SPREAD_UNAVAILABLE"].startswith("no fresh bid")
+    meanings = {m["code"]: m["meaning"] for m in ev["block_meanings"]}
+    assert meanings["OPTION_SPREAD_UNAVAILABLE"].startswith("no fresh bid")
     assert ev["focus"]["idea"]["idea_id"] == "idea-1"
 
 
@@ -98,3 +99,10 @@ def test_ask_streams_evidence_then_a_checked_answer_focused_on_an_idea(client):
     req = seen[0]
     assert (req.domain, req.task) == ("market", "answer_question") and req.context["question"].startswith("Why")
     assert c.post("/v1/market/ask", headers=H, json={"question": "x"}).status_code == 422
+
+
+def test_evidence_with_every_block_code_passes_the_credential_filter():
+    """Live test 5 Oct: MARKET_SESSION_UNAVAILABLE as a key made the whole question 'contain credentials'."""
+    from aiad.intelligence.safety import check_context
+    every = {**BLOCKED, "risk": {"reasons": list(trade_desk.GLOSSARY)}}
+    check_context({"question": "Why?", "evidence": trade_desk.gather([every], [IDEA], None, DAY)})

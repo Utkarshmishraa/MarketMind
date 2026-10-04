@@ -453,3 +453,34 @@ async function manualRefresh() {
 
 // ── Boot ──────────────────────────────────────────────────────────────────────
 fetchAll().then(() => startCountdown()).catch(() => startCountdown());
+
+
+// ── Explain with local AI (T-178): AIAD's grounded answer about what the dashboard shows ─────────────────────
+(function initExplainDashboard() {
+  const btn = document.getElementById('explain-dash-btn');
+  const input = document.getElementById('explain-dash-q');
+  const out = document.getElementById('explain-dash-out');
+  if (!btn || !out) return;
+  async function run() {
+    btn.disabled = true;
+    out.textContent = 'Asking AIAD’s local model (it answers only from this dashboard’s data; up to ~2 min)…';
+    try {
+      const q = (input?.value || '').trim();
+      const res = await fetch(`/api/orchestrator/explain/dashboard${q ? `?question=${encodeURIComponent(q)}` : ''}`);
+      const body = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(body.detail || `HTTP ${res.status}`);
+      const failed = (body.checks || []).filter(c => !c.passed).map(c => c.name.replaceAll('_', ' '));
+      out.textContent = `${body.answer || '(no answer)'}
+
+— ${body.model || 'local model'} via AIAD · ${body.seconds ?? '?'} s · ` +
+        (failed.length ? `checks failed: ${failed.join(', ')}` : 'checked: grounded in the dashboard data, no trade instructions') +
+        '. Advisory only.';
+    } catch (e) {
+      out.textContent = `AI explanation unavailable: ${e.message}`;
+    } finally {
+      btn.disabled = false;
+    }
+  }
+  btn.addEventListener('click', run);
+  input?.addEventListener('keydown', e => { if (e.key === 'Enter') run(); });
+})();

@@ -194,6 +194,15 @@
     </div>
   </div>
 
+  <!-- ROW 4b: EXPLAIN WITH LOCAL AI (T-178) -->
+  <div class="health-bar ai-explain-bar">
+    <span class="health-title">AI EXPLAIN</span>
+    <button id="explain-dash-btn" class="btn" type="button"
+      title="AIAD's local model explains what this dashboard shows (mode, alert release, health, latest decision, risk). Answers use only the dashboard's own data and are checked; advisory only — it never changes a decision or places a trade.">Explain with local AI</button>
+    <input id="explain-dash-q" type="text" maxlength="500" placeholder="Optional question about this dashboard…" style="flex:1;min-width:12rem">
+  </div>
+  <div id="explain-dash-out" class="idea-review-out" style="white-space:pre-wrap;margin:0 0 12px"></div>
+
   <!-- ROW 5: DECISION AUDIT TRAIL -->
   <div class="audit-section panel">
     <div class="audit-header">

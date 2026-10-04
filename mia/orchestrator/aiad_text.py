@@ -60,3 +60,14 @@ async def explain_decision(decision: dict[str, Any]) -> dict[str, Any]:
     result = await _analyze(build_request(decision), wait=110)
     return {"analysis": result.get("result"), "model": _model(result), "data_quality": result.get("data_quality"),
             "warnings": result.get("warnings") or [], "disclaimer": result.get("disclaimer")}
+
+
+async def answer(question: str, evidence: dict[str, Any], purpose: str = "dashboard") -> dict[str, Any]:
+    """T-178: AIAD's grounded Q&A (`market/answer_question`): the answer may use only the evidence sent, every
+    figure is checked against it and trade instructions are refused. Advisory; Orchestrator output never depends on it."""
+    result = await _analyze({"request_id": f"orch-ask-{purpose}-{uuid4().hex[:12]}", "domain": "market",
+                             "task": "answer_question", "context": {"question": question[:500], "evidence": evidence},
+                             "constraints": {"priority": "normal"}}, wait=150)
+    return {"answer": (result.get("result") or {}).get("text") or "", "model": _model(result),
+            "checks": (result.get("validation") or {}).get("checks") or [], "warnings": result.get("warnings") or [],
+            "seconds": (result.get("usage") or {}).get("seconds"), "disclaimer": result.get("disclaimer")}

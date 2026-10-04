@@ -146,14 +146,17 @@ def build_router(config, service: IdeasService, live: IdeaStore) -> APIRouter:
         review = review_idea(idea, bars, minutes)
         review["mode"] = mode.upper()
         if narrative:
-            from orchestrator.aiad_text import AiadUnavailable, generate
-            prompt = review_prompt(review, idea["events"][0]["detail"].get("reasons", idea["reasons"]))
+            # T-178: AIAD's grounded Q&A over this idea and its computed review (every figure checked).
+            from orchestrator.aiad_text import AiadUnavailable, answer
+            from orchestrator.explain import idea_evidence
             try:
-                text, model = await generate(prompt, "idea_review")
-                review["narrative"] = text
-                review["narrative_model"] = f"{model} via AIAD (local; explains the computed facts only)"
+                out = await answer("Explain this idea: why it was opened, what happened to it since, and what the "
+                                   "computed review shows. Use plain words.", idea_evidence(idea, review), "idea_review")
+                review["narrative"] = out["answer"]
+                review["narrative_model"] = f"{out['model']} via AIAD (local; answers only from this idea's evidence)"
+                review["narrative_checks"] = out["checks"]
             except AiadUnavailable as exc:
-                review["narrative_error"] = f"AI narrative unavailable (AIAD): {exc}"
+                review["narrative_error"] = f"AI explanation unavailable (AIAD): {exc}"
         return review
 
     @router.get("/api/orchestrator/ideas/{idea_id}/chart")
