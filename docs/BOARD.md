@@ -13,11 +13,11 @@ history. MIA's **Development** page reads this file.
 **Statuses**: TODO → IN PROGRESS → IN REVIEW → DONE (or BLOCKED with the reason). Work happens on MarketMind `develop`.
 
 <!-- status:start -->
-**Status at a glance** — generated 04 Oct 2026 22:43 IST (after `350c248`) by `python scripts/board_summary.py`; do not edit by hand.
+**Status at a glance** — generated 04 Oct 2026 22:48 IST (after `c058d1c`) by `python scripts/board_summary.py`; do not edit by hand.
 
 | Owner | IN PROGRESS | IN REVIEW | BLOCKED | TODO | BACKLOG | DONE |
 |---|---|---|---|---|---|---|
-| Claude | 2 | 26 | 2 | 4 | 14 | 7 |
+| Claude | 2 | 26 | 2 | 4 | 15 | 7 |
 | Codex |  | 3 |  | 2 | 2 | 2 |
 | User | 1 |  | 1 | 4 | 2 | 1 |
 
@@ -96,6 +96,7 @@ history. MIA's **Development** page reads this file.
 
 | ID | Task | Owner | Reviewer | Status | Scope / acceptance |
 |---|---|---|---|---|---|
+| T-150 | Data-source selector on the dashboards (MIA + Insight): the user picks the provider per data type (Kite now; remote Insight / Fyers / NSE / future feeds), every value shows its source, and derived data (option chain, OI analytics, signals, history) is rebuilt from the chosen source through one provider interface in `insight_data`. Must be ready before the Kite subscription ends (~4 Nov 2026) | Claude | Codex | BACKLOG | Selector is a control with a warning tooltip; switching never mixes sources silently; Kite-derived data stays non-independent (T-148); compare tool works for any two sources |
 | T-020 | Risk inputs before any ALERT release: fresh option quotes, bid/ask/spread, account-wide daily loss and cooldown | Claude | Codex | IN PROGRESS (part 1 `ee3a4c0` deployed on this machine 4 Oct 22:01 IST at user request; part 2 next) | Part 2: account-wide daily loss / trade count / cooldown are in memory only and `record_trade_entry/exit` are never called — rebuild them from Tracker outcomes and persist across restarts. Blocks ALERT release |
 | T-021 | Release validation: out-of-sample report with real option outcomes and costs | Claude | User | BACKLOG | Required by the strategy gate |
 | T-011 | Shadow selection score and labelled candidates (absorbs T-015 diagnostics) | Claude | — | BACKLOG | |
@@ -130,6 +131,7 @@ history. MIA's **Development** page reads this file.
 
 | ID | Requirement | Owner | Status | Tasks |
 |---|---|---|---|---|
+| R-067 | Dashboards always offer a data-source choice and rebuild derived data from the chosen source; Kite is the source for now (subscription for about one month from 4 Oct 2026) | Claude (user) | BACKLOG | T-150, T-143, T-148 |
 | R-066 | Keep `main` in sync with `develop` after every verified batch so the RTX machine always pulls the latest code (supersedes "main = Monday-stable only") | Claude, Codex (user) | ACTIVE | all |
 | R-065 | Insight may be enhanced by us when data we need is missing (changes the earlier "Insight read-only" rule for this purpose; enhancements recorded on the board and reviewed); offer Kite as an alternative source for option data with a dashboard toggle | Claude (user) | TODO | T-143 |
 | R-064 | Analysis machine (RTX 5070 Ti): local Qwen 14B plus Claude and Codex CLIs, whichever is not limited answers; measure local vs cloud and move to Qwen 14B only once stable; every user action has a control with a warning tooltip in the app | Claude (user) | IN PROGRESS | T-120–T-123 |
