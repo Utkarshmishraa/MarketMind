@@ -917,26 +917,49 @@ def purge_source_type(source_type: str) -> dict:
     return {"sourceType": source_type, "documents": int(deleted or 0), "chunks": len(ids)}
 
 
-def import_from_sqlite(source_path: str) -> dict:
-    """One-time copy of a host's existing knowledge tables (same schema, e.g. MIA's news.db) into an EMPTY
-    AIAD store. The source is opened read-only and never modified. Revisions, documents and chunks keep
-    their identities and timestamps, so point-in-time answers are unchanged."""
+def import_from_sqlite(source_path: str, *, merge: bool = False) -> dict:
+    """Copy a host's existing knowledge tables (same schema, e.g. MIA's news.db) into the AIAD store.
+    The source is opened read-only and never modified. Without ``merge`` the store must be empty and
+    revisions, documents and chunks keep their identities. With ``merge`` only documents AIAD does not
+    already have (by document id or source key) are added — AIAD's own copy wins, being the newer one —
+    with their revision history; their chunks get new chunk ids so nothing collides. Point-in-time
+    answers for existing documents are unchanged."""
     if not _ensure_db():
         raise RuntimeError("knowledge store is locked")
     with _DB_LOCK, _connect_db() as conn:
-        if conn.execute("SELECT COUNT(1) FROM rag_documents").fetchone()[0]:
-            raise RuntimeError("AIAD knowledge store is not empty; import only into a new store")
+        existing = conn.execute("SELECT COUNT(1) FROM rag_documents").fetchone()[0]
+        if existing and not merge:
+            raise RuntimeError("AIAD knowledge store is not empty; use --merge to add only missing documents")
         conn.execute("ATTACH DATABASE ? AS src", (f"file:{source_path}?mode=ro",))
-        counts = {}
-        for table in ("rag_documents", "rag_revisions", "rag_chunks"):
+
+        def shared(table, drop=()):
             cols = [r[1] for r in conn.execute(f"PRAGMA src.table_info({table})")]
             mine = {r[1] for r in conn.execute(f"PRAGMA main.table_info({table})")}
-            shared = ", ".join(c for c in cols if c in mine)
-            if not shared:
-                counts[table] = 0
-                continue
-            conn.execute(f"INSERT OR IGNORE INTO main.{table} ({shared}) SELECT {shared} FROM src.{table}")
+            return ", ".join(c for c in cols if c in mine and c not in drop)
+
+        counts = {"documents_before": existing}
+        conn.execute("CREATE TEMP TABLE import_ids (document_id TEXT PRIMARY KEY)")
+        conn.execute("""INSERT INTO import_ids SELECT s.document_id FROM src.rag_documents s
+            WHERE NOT EXISTS (SELECT 1 FROM main.rag_documents m
+                              WHERE m.document_id = s.document_id OR m.source_key = s.source_key)""")
+        cols = shared("rag_documents")
+        if cols:
+            conn.execute(f"""INSERT OR IGNORE INTO main.rag_documents ({cols})
+                SELECT {cols} FROM src.rag_documents WHERE document_id IN (SELECT document_id FROM import_ids)""")
+        cols = shared("rag_revisions")
+        if cols:
+            conn.execute(f"""INSERT OR IGNORE INTO main.rag_revisions ({cols})
+                SELECT {cols} FROM src.rag_revisions WHERE document_id IN (SELECT document_id FROM import_ids)""")
+        cols = shared("rag_chunks", drop=() if not existing else ("chunk_id",))
+        if cols:
+            conn.execute(f"""INSERT OR IGNORE INTO main.rag_chunks ({cols})
+                SELECT {cols} FROM src.rag_chunks WHERE document_id IN (SELECT document_id FROM import_ids)
+                ORDER BY {"chunk_id" if "chunk_id" in shared("rag_chunks") else "document_id"}""")
+        counts["documents_added"] = conn.execute("SELECT COUNT(1) FROM import_ids").fetchone()[0]
+        counts["documents_skipped"] = conn.execute("SELECT COUNT(1) FROM src.rag_documents").fetchone()[0] - counts["documents_added"]
+        for table in ("rag_documents", "rag_revisions", "rag_chunks"):
             counts[table] = conn.execute(f"SELECT COUNT(1) FROM main.{table}").fetchone()[0]
+        conn.execute("DROP TABLE import_ids")
         conn.commit()
         conn.execute("DETACH DATABASE src")
         if _FTS_ENABLED:

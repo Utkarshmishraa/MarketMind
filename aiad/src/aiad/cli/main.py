@@ -630,12 +630,12 @@ app.add_typer(knowledge_app, name="knowledge")
 
 
 @knowledge_app.command("import-sqlite")
-def knowledge_import(path: str) -> None:
-    """Copy an existing host knowledge database (same schema, read-only) into an empty AIAD store."""
+def knowledge_import(path: str, merge: bool = typer.Option(False, "--merge", help="Add only documents AIAD does not have yet")) -> None:
+    """Copy an existing host knowledge database (same schema, read-only) into AIAD (empty store, or --merge)."""
     from aiad.knowledge.store import import_from_sqlite
 
     try:
-        counts = import_from_sqlite(path)
+        counts = import_from_sqlite(path, merge=merge)
     except RuntimeError as exc:
         raise typer.BadParameter(str(exc)) from exc
     typer.echo("Imported: " + ", ".join(f"{k}={v}" for k, v in counts.items()))
