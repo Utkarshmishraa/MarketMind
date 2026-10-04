@@ -303,7 +303,12 @@ def _default_analysis(holdings: list[dict]) -> dict:
             }
         )
 
+    # T-154: totals over holdings with unknown price/quantity/P&L are partial, never presented as exact.
+    incomplete = [h.get("symbol") for h in holdings if h.get("dataComplete") is False
+                  or any(h.get(k) is None for k in ("ltp", "quantity", "pnl"))]
     return {
+        "valueStatus": "PARTIAL" if incomplete else "COMPLETE",
+        "incompleteHoldings": incomplete,
         "concentrationRisk": concentration,
         "sectorExposure": sector_exposure,
         "pnlCommentary": "Portfolio is in aggregate profit." if total_pnl >= 0 else "Portfolio is in aggregate drawdown; monitor concentration and stop-loss discipline.",

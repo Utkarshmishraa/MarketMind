@@ -28,8 +28,19 @@ def test_market_ingested_event_persists_and_updates_metrics(monkeypatch, tmp_pat
 
     # This service keeps both values at module scope. Preserve the suite's state and publisher,
     # then let this request own an isolated copy so earlier tests/background refreshes cannot race it.
-    monkeypatch.setattr(market_feed, "_state", copy.deepcopy(market_feed._state))
-    monkeypatch.setattr(market_feed, "_ingestion_event_publisher", market_feed._ingestion_event_publisher)
+    # T-160 (review 5 Oct): start from an EMPTY news state. A copy of the suite's state carried the previous
+    # test's sources (24 stats, 18 ok) and an event built from it reached this log before our refresh did.
+    state = copy.deepcopy(market_feed._state)
+    state.update(items=[], items_by_id={}, source_stats=[], fetch_errors=[], fetched_at=None, is_refreshing=False)
+    monkeypatch.setattr(market_feed, "_state", state)
+    # Refresh threads started by earlier tests (TestClient without `with`) read the module globals when they
+    # finish; let them finish first, then clear the publisher until this test's app sets its own.
+    import threading
+    for thread in threading.enumerate():
+        if thread.name == "market-news-refresh":
+            thread.join(timeout=60)
+            assert not thread.is_alive(), "an earlier test's news refresh is still running after 60 s"
+    monkeypatch.setattr(market_feed, "_ingestion_event_publisher", None)
 
     def fake_list_news(**_kwargs):
         return {
@@ -71,6 +82,9 @@ def test_market_ingested_event_persists_and_updates_metrics(monkeypatch, tmp_pat
         return True
 
     monkeypatch.setattr(market_feed, "start_news_refresh", refresh_inline)
+    # T-160: create_app() starts the ingestion scheduler, whose first pass refreshes (inline here) and publishes a
+    # second event into this log when the flag was left unset by earlier tests. This test publishes exactly one.
+    monkeypatch.setattr(market_feed, "start_news_ingestion_scheduler", lambda: False)
 
     app = create_app()
     client = TestClient(app)

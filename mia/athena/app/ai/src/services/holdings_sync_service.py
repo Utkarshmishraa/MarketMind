@@ -11,6 +11,7 @@ No broker credentials are stored here.
 """
 from __future__ import annotations
 
+import math
 import json
 import subprocess
 import time
@@ -89,6 +90,24 @@ def _call_mcp(mcp_server: str, tool: str, args: dict, timeout: int = 30) -> list
         return None
 
 
+def _known(value) -> float | None:
+    """A finite number, or None when missing/invalid (never a silent 0)."""
+    if value is None or isinstance(value, bool) or value == "":
+        return None
+    try:
+        number = float(value)
+    except (TypeError, ValueError):
+        return None
+    return number if math.isfinite(number) else None
+
+
+def _first(item: dict, *keys):
+    for key in keys:
+        if item.get(key) is not None:
+            return item.get(key)
+    return None
+
+
 def _normalize_holdings(raw: list, broker: str) -> list[dict]:
     out = []
     for item in raw:
@@ -102,10 +121,16 @@ def _normalize_holdings(raw: list, broker: str) -> list[dict]:
             or item.get("ticker")
             or "UNKNOWN"
         )
-        quantity = float(item.get("quantity", 0) or 0)
-        avg_price = float(item.get("average_price") or item.get("avgPrice") or 0)
-        ltp = float(item.get("last_price") or item.get("ltp") or avg_price)
-        pnl = float(item.get("pnl") or ((ltp - avg_price) * quantity))
+        # T-154 (Codex finding, closed 5 Oct): a missing or invalid number stays unknown (None) instead of
+        # becoming 0 or the average price, so totals can say PARTIAL rather than understate silently.
+        quantity = _known(item.get("quantity"))
+        avg_price = _known(_first(item, "average_price", "avgPrice"))
+        ltp = _known(_first(item, "last_price", "ltp"))
+        pnl = _known(item.get("pnl"))
+        if pnl is None and None not in (ltp, avg_price, quantity):
+            pnl = (ltp - avg_price) * quantity
+        missing = [name for name, value in (("quantity", quantity), ("avgPrice", avg_price), ("ltp", ltp),
+                                            ("pnl", pnl)) if value is None]
         day_change_pct = float(
             item.get("day_change_percentage")
             or item.get("dayChangePct")
@@ -123,6 +148,8 @@ def _normalize_holdings(raw: list, broker: str) -> list[dict]:
             "isin": str(item.get("isin") or ""),
             "instrument_token": int(item.get("instrument_token") or 0),
             "broker": broker,
+            "dataComplete": not missing,
+            "missingFields": missing,
         })
     return out
 
