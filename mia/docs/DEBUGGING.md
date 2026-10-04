@@ -55,8 +55,8 @@ sudo chmod 600 /etc/mia/athena.env
 ### Re-install systemd units after changes
 
 ```bash
-sudo cp wsl/units/mia-*.service wsl/units/mia.target /etc/systemd/system/
-sudo systemctl daemon-reload
+# Units are rendered from deploy/systemd/*.service.in by the installer; re-run it instead of copying:
+sudo bash scripts/bootstrap-wsl.sh --app-dir /opt/mia --skip-models
 sudo systemctl restart mia.target
 ```
 
