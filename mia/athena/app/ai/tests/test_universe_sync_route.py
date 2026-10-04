@@ -1,20 +1,21 @@
 """Verify the /tickers/universe/sync endpoint and TickerScanStatusDTO completeness."""
-import os
-import tempfile
-
 import pytest
 
-_tmp = tempfile.mktemp(suffix=".db")
-os.environ.setdefault("DB_PATH", _tmp)
+from fastapi.testclient import TestClient
 
-from src.app_factory import create_app  # noqa: E402
-from fastapi.testclient import TestClient  # noqa: E402
+from src.app_factory import create_app
+from src.services import ticker_intelligence_service
 
 
-@pytest.fixture(scope="module")
-def client():
-    app = create_app()
-    return TestClient(app)
+@pytest.fixture
+def client(tmp_path, monkeypatch):
+    # This service caches schema initialization in module state. Give each test
+    # its own database and reset the flag so the fixture always creates the
+    # ticker_universe table, even when another test initialized a different DB.
+    monkeypatch.setenv("DB_PATH", str(tmp_path / "news.db"))
+    monkeypatch.setattr(ticker_intelligence_service, "_db_initialized", False)
+    ticker_intelligence_service._ensure_db()
+    return TestClient(create_app())
 
 
 def test_universe_sync_route_exists_and_returns_typed_payload(client):
