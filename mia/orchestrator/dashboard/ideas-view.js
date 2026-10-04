@@ -504,7 +504,10 @@
   // T-179 approval card: contract, levels, 1-lot risk against the daily loss limit, reasons, invalidation and
   // the idea chart (entry/stop/targets, EMAs, Supertrend), so a pending item can be judged in one look.
   // Decision support only: the numbers come from the recorded idea; nothing here places or sizes an order.
-  const DAILY_LOSS_LIMIT = 2500;   // mirrors risk config max_daily_loss_rupees (T-152)
+  // Limits come from risk.yaml via /ideas/config (never duplicated here); missing means "not configured".
+  let riskLimits = {};
+  fetch('/api/orchestrator/ideas/config').then(r => r.ok ? r.json() : null)
+    .then(c => { riskLimits = c?.risk_limits || {}; if (lastInbox) renderInbox(lastInbox); }).catch(() => {});
   function approvalBody(row, item) {
     const pay = item.payload || {};
     const idea = lastIdeas.find(i => i.idea_id === pay.idea_id);
@@ -523,18 +526,25 @@
       const kpis = el('div', 'idea-kpis');
       const rr = num(entry) && num(stop) && num(targets[0]) && entry !== stop ? Math.abs(targets[0] - entry) / Math.abs(entry - stop) : null;
       const lotRisk = num(entry) && num(stop) && c?.lot_size ? Math.abs(entry - stop) * c.lot_size : null;
+      const minRR = riskLimits.min_risk_reward;
       for (const [name, value] of [['Entry', num(entry) ? money(entry) : '—'], ['Stop', num(stop) ? money(stop) : '—'],
         ['Targets', targets.map(money).join(' / ') || '—'], ['Reward : risk', rr ? `${rr.toFixed(2)} (T1)` : '—']]) {
         const cell = el('div', 'idea-kpi');
         cell.append(el('span', 'idea-kpi-label', name), el('span', 'idea-kpi-value', value));
+        if (name === 'Reward : risk' && rr && num(minRR) && rr < minRR) {
+          cell.classList.add('is-over');
+          cell.title = `Below the configured minimum ${minRR} (risk.yaml entry.min_risk_reward)`;
+        }
         kpis.appendChild(cell);
       }
       box.appendChild(kpis);
       if (lotRisk != null) {
-        const over = lotRisk > DAILY_LOSS_LIMIT;
-        box.appendChild(el('p', `approval-risk${over ? ' is-over' : ''}`, `1 lot risks ${money(lotRisk)} to the stop`
+        const limit = riskLimits.max_daily_loss_rupees;
+        const over = num(limit) && lotRisk > limit;
+        box.appendChild(el('p', `approval-risk${over || !num(limit) ? ' is-over' : ''}`, `1 lot risks ${money(lotRisk)} to the stop`
           + (num(entry) && c?.lot_size ? ` · capital ${money(entry * c.lot_size)}` : '')
-          + (over ? ` · exceeds the ${money(DAILY_LOSS_LIMIT)} daily loss limit` : ` · within the ${money(DAILY_LOSS_LIMIT)} daily limit`)));
+          + (!num(limit) ? ' · daily loss limit not configured'
+            : over ? ` · exceeds the ${money(limit)} daily loss limit` : ` · within the ${money(limit)} daily limit`)));
       }
     }
     if (typeof pay.bullish_above === 'number') {   // NIFTY levels plan: which CE / PE each level refers to

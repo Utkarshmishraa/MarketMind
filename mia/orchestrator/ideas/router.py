@@ -309,7 +309,17 @@ def build_router(config, service: IdeasService, live: IdeaStore) -> APIRouter:
     @router.get("/api/orchestrator/ideas/config")
     async def ideas_config():
         params = load_params()
+        import yaml
+        from orchestrator.risk import _RISK_CONFIG
+        try:
+            risk = yaml.safe_load(_RISK_CONFIG.read_text(encoding="utf-8")) or {}
+        except (OSError, yaml.YAMLError):
+            risk = {}
+        # Limits the approval cards check against; read from risk.yaml, never duplicated in the dashboard.
+        limits = {"max_daily_loss_rupees": (risk.get("trading") or {}).get("max_daily_loss_rupees"),
+                  "min_risk_reward": (risk.get("entry") or {}).get("min_risk_reward"),
+                  "mode": risk.get("mode")}
         return {"config_version": params["config_version"], "algorithm_version": params["algorithm_version"],
-                "parameters": {k: v for k, v in params.items() if k != "config_version"}}
+                "parameters": {k: v for k, v in params.items() if k != "config_version"}, "risk_limits": limits}
 
     return router

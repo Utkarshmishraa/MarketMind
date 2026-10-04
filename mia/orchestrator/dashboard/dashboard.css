@@ -596,3 +596,5 @@ body,button,input,select { font-family:'Segoe UI',system-ui,sans-serif; }
 .approval-invalid { margin:0; font-size:11.5px; color:var(--muted); }
 .approval-raw > summary { font-size:11px; color:#8fb4ff; cursor:pointer; }
 .inbox-item .idea-chart { margin:6px 0 0; }
+.inbox-item .idea-kpi.is-over { outline:1px solid #b45309; }
+.inbox-item .idea-kpi.is-over .idea-kpi-value { color:#fbbf24; }

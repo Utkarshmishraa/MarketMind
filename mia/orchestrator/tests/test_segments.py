@@ -94,3 +94,15 @@ def test_ideas_and_inbox_endpoints_filter_by_segment(tmp_path: Path):
         assert inbox["pending_by_segment"] == {"STOCK": 1, "FNO": 1}
         top = client.get("/api/orchestrator/ideas/top").json()
         assert top["stocks"] == {"buy": [], "sell": []} and top["fno"] == {"calls": [], "puts": []}
+
+
+def test_ideas_config_serves_the_risk_limits_from_risk_yaml(tmp_path: Path):
+    """Approval cards check 1-lot risk and reward:risk against risk.yaml, not numbers copied into the dashboard."""
+    import yaml
+    from orchestrator.risk import _RISK_CONFIG
+    risk = yaml.safe_load(_RISK_CONFIG.read_text(encoding="utf-8"))
+    settings = make_settings(tmp_path / "orchestrator.sqlite3", insight=False)
+    with TestClient(create_app(settings)) as client:
+        limits = client.get("/api/orchestrator/ideas/config").json()["risk_limits"]
+    assert limits["max_daily_loss_rupees"] == risk["trading"]["max_daily_loss_rupees"]
+    assert limits["min_risk_reward"] == risk["entry"]["min_risk_reward"]
