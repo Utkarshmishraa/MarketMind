@@ -31,7 +31,29 @@ def status(now: datetime | None = None, path: Path = SETTINGS_PATH, session_engi
     active = configured and not forced_off and (not market_live or bool(config.get("allow_during_market_hours")))
     reason = ("DISABLED_IN_SETTINGS" if not configured else "FORCED_OFF_BY_ENVIRONMENT" if forced_off
               else "MARKET_SESSION_LIVE" if not active else "ENABLED")
+    replay = dict(settings.get("replay") or {})
+    if replay.get("default_sessions") in (None, "auto", []):
+        replay["default_sessions"] = last_sessions(now, session_engine, int(replay.get("sessions", 3)))
+        replay["sessions_source"] = "auto: last completed NSE sessions (holiday calendar); candles from Kite historical"
     return {"enabled": configured, "active": active, "reason": reason, "market_session": session,
             "label": config.get("label", "TEST / HISTORICAL REPLAY"),
             "database": str((path.parent / config.get("database", "data/replay.sqlite3")).resolve()),
-            "settings_file": str(path), "replay": settings.get("replay") or {}, "as_of": now.isoformat()}
+            "settings_file": str(path), "replay": replay, "as_of": now.isoformat()}
+
+
+def last_sessions(now: datetime, session_engine=None, count: int = 3) -> list[str]:
+    """The last `count` completed NSE trading sessions before `now` (T-180: replaces fixed dates in settings).
+    Today counts only after the close. Candles for them come from Kite's historical API (fetched on demand)."""
+    from datetime import time, timedelta
+    from orchestrator.session import IST, MarketSessionEngine
+    engine = session_engine if hasattr(session_engine, 'is_market_open_today') else MarketSessionEngine()
+    local = now.astimezone(IST)
+    day = local.date() if local.time() >= time(15, 30) else local.date() - timedelta(days=1)
+    out: list[str] = []
+    for _ in range(30):
+        if engine.is_market_open_today(day):
+            out.append(day.isoformat())
+            if len(out) == count:
+                break
+        day -= timedelta(days=1)
+    return sorted(out)

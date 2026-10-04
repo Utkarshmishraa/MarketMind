@@ -537,7 +537,7 @@
       liveBtn.setAttribute('aria-pressed', String(mode === 'live'));
       replayBtn.setAttribute('aria-pressed', String(mode === 'replay'));
       banner.hidden = mode !== 'replay';
-      banner.textContent = `${testMode.label} — signals replayed from recorded market data (${(testMode.replay?.default_sessions || []).join(', ')}). Not live recommendations; never forwarded. Disable in ${testMode.settings_file}.`;
+      banner.textContent = `${testMode.label} — signals replayed from Kite historical candles (${(testMode.replay?.default_sessions || []).join(', ')}). Not live recommendations; never forwarded. Disable in ${testMode.settings_file}.`;
       const [ideasResponse, inboxResponse, topResponse] = await Promise.all([
         fetch(`/api/orchestrator/ideas?mode=${mode}&limit=400&notified_only=${!trackedBox.checked}`),
         fetch(`/api/orchestrator/inbox?mode=${mode}&limit=500`),

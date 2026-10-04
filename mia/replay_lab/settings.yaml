@@ -13,6 +13,8 @@ test_mode:
 
 replay:
   universe: NIFTY TOTAL MARKET
-  default_sessions: ["2026-09-29", "2026-09-30", "2026-10-01"]
+  # "auto" = the last 3 completed NSE sessions (holiday calendar); candles come from Kite historical (T-180).
+  default_sessions: auto
+  sessions: 3
   equity_interval: 15minute
   option_interval: 5minute

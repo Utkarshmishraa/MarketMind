@@ -18,3 +18,16 @@ def test_fit_keeps_the_important_sections_within_budget():
     ev = explain.dashboard_evidence(big)
     assert len(json.dumps(ev)) <= explain.MAX_CHARS
     assert ev["latest_decision"]["decision"] == "NO_TRADE" and ev["release"]["status"] == "BLOCKED"
+
+
+def test_replay_sessions_follow_the_nse_calendar_not_fixed_dates():
+    """T-180: default replay sessions are the last 3 completed NSE sessions (2 Oct 2026 is a holiday)."""
+    from datetime import datetime, timezone
+
+    from orchestrator.test_mode import last_sessions
+    sunday = datetime(2026, 10, 4, 12, 0, tzinfo=timezone.utc)
+    assert last_sessions(sunday) == ["2026-09-29", "2026-09-30", "2026-10-01"]
+    monday_after_close = datetime(2026, 10, 5, 11, 0, tzinfo=timezone.utc)      # 16:30 IST
+    assert last_sessions(monday_after_close) == ["2026-09-30", "2026-10-01", "2026-10-05"]
+    monday_morning = datetime(2026, 10, 5, 3, 0, tzinfo=timezone.utc)           # 08:30 IST
+    assert last_sessions(monday_morning)[-1] == "2026-10-01"
