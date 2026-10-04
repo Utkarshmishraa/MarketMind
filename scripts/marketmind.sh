@@ -3,7 +3,7 @@
 #   marketmind status | health | incidents [N] | incident [file] | watch mia|aiad | start | stop | restart | update
 set -uo pipefail
 PATH="$(printf '%s' "$PATH" | tr ':' '\n' | grep -v '^/mnt/' | paste -sd:)"; export PATH
-SUITE_DIR="$(cd "$(dirname "$(readlink -f "${BASH_SOURCE[0]}")")/.." && pwd)"
+SUITE_DIR="${MARKETMIND_SUITE_DIR:-$(cd "$(dirname "$(readlink -f "${BASH_SOURCE[0]}")")/.." && pwd)}"
 INC=/var/log/marketmind/incidents
 MAINT=/var/lib/marketmind/maintenance
 UNITS=(mia-athena mia-orchestrator mia-tracker mia-client mia-insight-data aiad-api aiad-web)
@@ -54,6 +54,12 @@ case "$cmd" in
                              off) rm -f "$MAINT"; echo "Watchdog healing resumed." ;;
                              *) [ -f "$MAINT" ] && echo "maintenance: on ($(cat "$MAINT"))" || echo "maintenance: off" ;; esac ;;
   update)   need_root update
+            # The update rewrites this very file (it lives in the deployed tree) while bash is still reading it,
+            # so run the whole update from a private copy (T-172: the first verify-enabled update ran the old text).
+            if [ -z "${MARKETMIND_REEXEC:-}" ]; then
+              tmp="$(mktemp /tmp/marketmind-update.XXXXXX)"; cp "$(readlink -f "${BASH_SOURCE[0]}")" "$tmp"
+              MARKETMIND_REEXEC=1 MARKETMIND_SUITE_DIR="$SUITE_DIR" exec bash "$tmp" update "$@"
+            fi
             if [ ! -L /opt/mia ]; then
               echo "This machine still uses separate MIA/AIAD clones. Switch once (stops services ~2 min):"
               echo "  sudo bash $SUITE_DIR/scripts/migrate-to-monorepo.sh"; exit 1
