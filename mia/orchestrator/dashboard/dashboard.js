@@ -342,7 +342,7 @@ function renderProviders(providerResults) {
     const dotEl = document.getElementById(`dot-${name.toLowerCase()}`);
     const stEl = document.getElementById(`pstatus-${name.toLowerCase()}`);
     const badge = document.getElementById(`provider-${name.toLowerCase()}`);
-    if (!p) { dotEl.className = 'dot dot-grey'; stEl.textContent = 'PENDING'; badge.title = `${name}: no result yet`; return; }
+    if (!p) { dotEl.className = 'dot dot-grey'; stEl.textContent = 'NO DATA YET'; badge.title = `${name}: no market-data check has run yet. Checks run with each decision during market hours (09:15–15:30 IST); this is not a login problem.`; return; }
     const ok = p.status === 'VALID';
     const err = p.status === 'ERROR' || p.status === 'TIMEOUT';
     dotEl.className = `dot ${ok ? 'dot-green' : err ? 'dot-red' : 'dot-amber'}`;
@@ -391,7 +391,8 @@ async function fetchAll() {
     renderSetup(latest?.setup, latest?.decision);
   }
 
-  renderProviders(latest?.provider_results ?? status?.providers ?? []);
+  // A decision with no provider results (e.g. before the first market-hours run) falls back to provider health.
+  renderProviders((latest?.provider_results?.length ? latest.provider_results : null) ?? status?.providers ?? []);
 
   if (latest?.created_at) {
     const ts = new Date(latest.created_at).toLocaleTimeString('en-IN', { timeZone: 'Asia/Kolkata', hour12: false });

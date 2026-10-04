@@ -25,6 +25,18 @@ from pydantic import BaseModel, ConfigDict, Field
 from aiad.tools import PathScope, ToolRequest, ToolRunner
 
 GENERATED = (
+    "node_modules",
+    ".venv",
+    "venv",
+    ".next-new",
+    ".next-prev",
+    "*.png",
+    "*.jpg",
+    "*.jpeg",
+    "*.gif",
+    "*.sqlite3",
+    "*.db",
+    "*.patch",
     ".next",
     "dist",
     "build",
@@ -324,6 +336,7 @@ class RepositoryIndex:
         collected: dict[str, tuple] = {}
         skips: list[SkippedFile] = []
         pending = ["."]
+        visible = _git_visible(Path(project.root))  # honour .gitignore when the root is a git checkout
         count = total_bytes = 0
         try:
             while pending:
@@ -348,6 +361,13 @@ class RepositoryIndex:
                         skips.append(
                             SkippedFile(path=entry.path, reason="GENERATED_PATH")
                         )
+                        continue
+                    rel = Path(entry.path).as_posix().removeprefix("./")
+                    if visible is not None and (
+                        (entry.kind == "directory" and not any(v.startswith(rel + "/") for v in visible))
+                        or (entry.kind != "directory" and rel not in visible)
+                    ):
+                        skips.append(SkippedFile(path=entry.path, reason="GIT_IGNORED"))
                         continue
                     if entry.kind == "directory":
                         pending.append(entry.path)
@@ -505,3 +525,30 @@ class RepositoryIndex:
                 )
             )
         return results
+
+
+def _git_visible(root: Path) -> set[str] | None:
+    """Files git would show (tracked + untracked, minus .gitignore'd), or None when root is not a git checkout.
+
+    Runtime data, virtual environments and build output are ignored by the project's own rules, so they never
+    count against the index limits. A private temporary global config marks the folder safe for this read-only
+    listing (git >= 2.35.2 refuses folders owned by another user otherwise).
+    """
+    import subprocess
+    import tempfile
+
+    if not (root / ".git").exists():
+        return None
+    with tempfile.NamedTemporaryFile("w", suffix=".gitconfig", delete=False) as cfg:
+        cfg.write("[safe]\n\tdirectory = *\n")
+    try:
+        out = subprocess.run(
+            ["git", "-C", str(root), "ls-files", "-z", "--cached", "--others", "--exclude-standard"],
+            capture_output=True, timeout=30, check=True,
+            env={"PATH": "/usr/bin:/bin:/usr/local/bin", "GIT_CONFIG_GLOBAL": cfg.name, "GIT_CONFIG_NOSYSTEM": "1"},
+        ).stdout
+    except (OSError, subprocess.SubprocessError):
+        return None
+    finally:
+        Path(cfg.name).unlink(missing_ok=True)
+    return {p for p in out.decode("utf-8", "replace").split("\0") if p}

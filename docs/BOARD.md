@@ -13,17 +13,17 @@ history. MIA's **Development** page reads this file.
 **Statuses**: TODO → IN PROGRESS → IN REVIEW → DONE (or BLOCKED with the reason). Work happens on MarketMind `develop`.
 
 <!-- status:start -->
-**Status at a glance** — generated 04 Oct 2026 21:01 IST (after `117b47c`) by `python scripts/board_summary.py`; do not edit by hand.
+**Status at a glance** — generated 04 Oct 2026 21:11 IST (after `807203f`) by `python scripts/board_summary.py`; do not edit by hand.
 
 | Owner | IN PROGRESS | IN REVIEW | BLOCKED | TODO | BACKLOG | DONE |
 |---|---|---|---|---|---|---|
-| Claude |  | 12 | 2 | 3 | 15 | 7 |
-| Codex |  |  |  | 5 | 3 |  |
+| Claude |  | 14 | 2 | 3 | 15 | 7 |
+| Codex |  | 1 |  | 4 | 3 |  |
 | User | 1 |  | 1 | 4 | 2 |  |
 
 **In Progress:** T-120 (User)
 
-**In Review:** T-123 (Claude), T-103 (Claude), T-104 (Claude), T-101 (Claude), T-131 (Claude), T-130 (Claude), T-089 (Claude), T-085 (Claude), T-088 (Claude), T-062 (Claude), T-114 (Claude), T-102 (Claude)
+**In Review:** T-123 (Claude), T-103 (Claude), T-104 (Claude), T-101 (Claude), T-131 (Claude), T-132 (Claude), T-133 (Claude), T-130 (Claude), T-089 (Claude), T-085 (Claude), T-088 (Claude), T-062 (Claude), T-087 (Codex), T-114 (Claude), T-102 (Claude)
 
 **Blocked:** T-113 (User), T-097 (Claude), T-016 (Claude)
 <!-- status:end -->
@@ -47,13 +47,15 @@ history. MIA's **Development** page reads this file.
 | T-112 | User approval to migrate this machine (services stop ~2 minutes; data moved, not copied; automatic rollback) | User | — | TODO | Say "migrate" after Monday's close |
 | T-101 | Post-market review tool `replay_lab/tools/session_review.py` (read-only): decisions by type, top NO_TRADE reasons, AIAD validation statuses/errors/latency, ideas with lifecycle outcome, result % (stock price vs option premium, separately), underlying move at +5/10/15/30/60 min and MFE/MAE 60 min (direction-adjusted), operator notes/screenshots/confirmations; Markdown + JSON | Claude | User | IN REVIEW (4 Oct, develop) | Ran on real 1 Oct replay (424 ideas); test added; Orchestrator 228 pass |
 | T-131 | Live-session recorder installed as a permanent weekday timer (`mia-recorder.timer`, 08:50→15:35 IST) instead of a one-off timer on one machine | Claude | — | IN REVIEW (4 Oct, develop) | Fresh installs (RTX 5070 Ti) record from Monday |
+| T-132 | RTX feedback batch 1: Insight option-chain path in the env template was a dead route (404) — now `/api/market/option-chain/{symbol}` (this machine's live env still has the old path: user decision); Orchestrator provider badges say NO DATA YET (not PENDING) with an explanation, fall back to provider health; SHADOW is labelled a status (tooltip, not clickable); live chart widens its window over weekends/holidays; AIAD finds nvidia-smi under WSL (/usr/lib/wsl/lib); two undefined names in the ticker scanner fixed; AIAD lint fixes | Claude | Codex | IN REVIEW (4 Oct, develop) | AIAD 619, Orchestrator 231 pass; news fetch verified with new code (541 items) |
+| T-133 | AIAD Repository tab: `marketmind attach [path]` attaches MarketMind (default) read-only; indexer honours `.gitignore` (git ls-files) and skips node_modules/venvs/images/databases — MarketMind now indexes (806 files) instead of failing INDEX_BYTE_LIMIT; tab instructions updated; 3.8 MB stray `athena_staged_backup.patch` removed | Claude | — | IN REVIEW (4 Oct, develop) | AIAD 619 pass |
 | T-130 | AIAD analysis of live ideas: when a notifiable live idea's entry triggers (ACTIVATED), its evidence (contract, entry/stop/targets, reasons, trigger price/time) goes to AIAD; stored in `ai_validations` as `idea:<id>:<event>`; ideas use rule `mia-aiad-idea-v1` (single-source data may be SUPPORTED, stale may not); session review shows each idea's AI status; queue bound 8 | Claude | Codex | IN REVIEW (4 Oct, develop) | Orchestrator 231 pass; first live use on the RTX 5070 Ti |
 | T-089 | Security: cross-site guard on every state-changing endpoint of Athena, Orchestrator, Tracker and Notifier (`market_observability/web_guard.py`: foreign Origin or `Sec-Fetch-Site: cross-site` → 403); research document fetch limited to public https hosts, redirects re-checked, 2 MB cap | Claude | Codex | IN REVIEW (4 Oct, develop) | Tests: Orchestrator 223 pass, Athena 284 pass (+4 pre-existing). Deploys with T-108 |
 | T-085 | Legacy installer folder `mia/wsl/` (invalid Caddyfile, stale units) and the Windows stack scripts (`start-market-stack.ps1`, `stop-market-stack.ps1`, `start-mia.sh`) removed (`2df6bab`); docs updated. Same-origin routing moved to T-129 (P2: CSRF is covered by T-089) | Claude | — | IN REVIEW (4 Oct, develop) | No code referenced them |
 | T-088 | Health: `/version` on Athena, Orchestrator, Tracker, Notifier (commit, describe, start time); Orchestrator `/health` lists required / optional / deferred and the platform is degraded when any required service is not healthy (was: only Athena); `marketmind health` shows running vs deployed commit and warns when a restart is needed (absorbs T-070) | Claude | — | IN REVIEW (4 Oct, develop) | Orchestrator 224 pass; deploys with T-108 |
 | T-062 | Project Insight dashboard (:4173, embedded by MIA `/insight`): installer now creates `mia-insight` from the repository copy `mia/Project insight` (served as-is, never modified; old hand-made unit replaced with backup); `mia status` includes it; watchdog checks and heals it | Claude | — | IN REVIEW (4 Oct) | Watchdog part live now (`mia-insight=ok`); installer part deploys with T-108 / T-120 |
 | T-083 | Security: keep the Kite API secret out of browser `localStorage` during OAuth. Files: `mia/athena/app/client/app/settings/**`, `mia/athena/app/client/app/kite-callback/**` (find every `localStorage` use of the secret); keep it server-side only | Codex | Claude | TODO | `grep -rn localStorage` shows no secret; login still works; then User rotates the secret (T-113) |
-| T-087 | SQLite rule: add `PRAGMA busy_timeout=30000` wherever a connection is opened without it. Files: `mia/orchestrator/storage.py` (`Repository.connect`), `mia/trade_tracker/` and `mia/telegram_bot/` storage helpers (`grep -rn "sqlite3.connect" mia/orchestrator mia/trade_tracker mia/telegram_bot`) | Codex | Claude | TODO | `python -m pytest orchestrator/tests trade_tracker -q` passes |
+| T-087 | SQLite rule: add `PRAGMA busy_timeout=30000` wherever a connection is opened without it. Files: `mia/orchestrator/storage.py` (`Repository.connect`), `mia/trade_tracker/` and `mia/telegram_bot/` storage helpers (`grep -rn "sqlite3.connect" mia/orchestrator mia/trade_tracker mia/telegram_bot`) | Codex | Claude | IN REVIEW (4 Oct; 231 passed; Claude review pending) | `python -m pytest orchestrator/tests trade_tracker -q` passes |
 | T-110 | Fix 4 long-failing Athena tests (F-020, F-026, F-027): `tests/test_signal_calibration_service.py` (2, missing `strategy_name` column), `tests/test_holding_analysis_backtest_metrics.py`, `tests/test_universe_sync_route.py` (needs `ticker_universe` in its fixture) | Codex | Claude | TODO | `cd mia/athena/app/ai && python -m pytest tests -q -k "not native_windows"` → 0 failed |
 | T-113 | Rotate the Kite API secret after T-083 is deployed (the old one was stored in the browser) | User | — | BLOCKED | Waits for T-083 |
 | T-097 | Re-run the 10-agent test committee (`docs/TESTING_COMMITTEE.md`) after the usage limit resets (7 Oct 21:30 IST) | Claude | User | BLOCKED | GO / NO-GO report |

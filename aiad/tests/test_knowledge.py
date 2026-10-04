@@ -1,6 +1,6 @@
 """Knowledge store (moved from MIA, T-104): revisions, point-in-time search, evaluation, client API."""
 import sqlite3
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 
 import pytest
 from fastapi.testclient import TestClient
@@ -45,7 +45,7 @@ def test_cache_isolation_naive_cutoff_and_freshness_clock(corpus):
     assert rag.search_knowledge("volatility", source_type="evaluation")["count"] == 2
     with pytest.raises(ValueError, match="timezone"):
         rag.search_knowledge("volatility", as_of="2026-10-01T10:00:00")
-    assert rag._freshness_score("2026-10-01T08:00:00Z", datetime(2026, 10, 1, 8, tzinfo=timezone.utc)) == 1
+    assert rag._freshness_score("2026-10-01T08:00:00Z", datetime(2026, 10, 1, 8, tzinfo=UTC)) == 1
 
 
 def test_old_revision_stays_searchable_and_revisions_are_immutable(corpus):

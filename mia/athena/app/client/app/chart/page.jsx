@@ -143,20 +143,28 @@ export default function LiveChartPage() {
     setMeta(null);
     [candleSeriesRef, volumeSeriesRef, ema20Ref, ema50Ref].forEach(ref => ref.current?.setData([]));
     try {
-      const days = DAYS_FOR_INTERVAL[interval] || 2;
-      const res = await fetch(
-        `${ORCHESTRATOR_URL}/api/orchestrator/chart-data?symbol=${symbol}&interval=${interval}&days=${days}`,
-        { cache: 'no-store', signal: controller.signal }
-      );
-      const jsonResponse = res.headers.get('content-type')?.includes('application/json');
-      if (!jsonResponse) throw new Error(`Chart service returned HTTP ${res.status}. Please retry after checking service health.`);
-      const data = await res.json();
-      if (controller.signal.aborted) return;
+      // Weekends and exchange holidays leave short windows empty: widen until the last session is included.
+      let data = null;
+      let res = null;
+      for (const days of [DAYS_FOR_INTERVAL[interval] || 2, (DAYS_FOR_INTERVAL[interval] || 2) * 3 + 4]) {
+        res = await fetch(
+          `${ORCHESTRATOR_URL}/api/orchestrator/chart-data?symbol=${symbol}&interval=${interval}&days=${days}`,
+          { cache: 'no-store', signal: controller.signal }
+        );
+        const jsonResponse = res.headers.get('content-type')?.includes('application/json');
+        if (!jsonResponse) throw new Error(`Chart service returned HTTP ${res.status}. Please retry after checking service health.`);
+        data = await res.json();
+        if (controller.signal.aborted) return;
+        if (!res.ok || (Array.isArray(data.candles) && data.candles.length)) break;
+      }
       if (!res.ok) {
         setError(typeof data.detail === 'string' ? data.detail : `Chart unavailable (HTTP ${res.status})`);
         return;
       }
-      if (!Array.isArray(data.candles) || !data.candles.length) throw new Error('No candles available for this instrument and interval. Check the Kite connection or choose another interval.');
+      if (!Array.isArray(data.candles) || !data.candles.length) {
+        setError('No candles in this window (market closed or holiday). If this persists on a market day, reconnect Zerodha in Settings.');
+        return;
+      }
       candleSeriesRef.current.setData(data.candles);
       volumeSeriesRef.current?.setData(
         data.candles.filter(c => Number.isFinite(c.volume)).map(c => ({ time: c.time, value: c.volume, color: c.close >= c.open ? '#2ecc7140' : '#e74c3c40' }))

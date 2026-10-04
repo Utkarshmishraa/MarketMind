@@ -14,9 +14,8 @@ import os
 import re
 import sqlite3
 import threading
-from datetime import datetime, timezone
-from pathlib import Path
-from typing import Iterable
+from collections.abc import Iterable
+from datetime import UTC, datetime
 
 from aiad.storage.db import default_data_dir
 
@@ -74,7 +73,7 @@ def _is_missing_table_error(exc: Exception) -> bool:
 
 
 def _now_iso() -> str:
-    return datetime.now(timezone.utc).isoformat()
+    return datetime.now(UTC).isoformat()
 
 
 def _normalize_text(value: str) -> str:
@@ -149,8 +148,8 @@ def _freshness_score(published_at: str | None, as_of: datetime | None = None) ->
     except ValueError:
         return 0.0
     if published.tzinfo is None:
-        published = published.replace(tzinfo=timezone.utc)
-    age_days = max(0.0, ((as_of or datetime.now(timezone.utc)) - published).total_seconds() / 86400.0)
+        published = published.replace(tzinfo=UTC)
+    age_days = max(0.0, ((as_of or datetime.now(UTC)) - published).total_seconds() / 86400.0)
     decay = math.exp(-age_days / _FRESHNESS_HALF_LIFE_DAYS)
     return round(max(0.0, min(1.0, decay)), 4)
 
@@ -485,7 +484,7 @@ def _fetch_cached_result(cache_key: str) -> dict | None:
 
 def _store_cached_result(cache_key: str, query_text: str, filters: dict, result: dict) -> None:
     now_iso = _now_iso()
-    expires_at = datetime.fromtimestamp(datetime.now(timezone.utc).timestamp() + _CACHE_TTL_SECONDS, tz=timezone.utc).isoformat()
+    expires_at = datetime.fromtimestamp(datetime.now(UTC).timestamp() + _CACHE_TTL_SECONDS, tz=UTC).isoformat()
     try:
         with _DB_LOCK, _connect_db() as conn:
             conn.execute(
@@ -594,7 +593,7 @@ def _fetch_candidates(query: str, symbol: str | None, source_type: str | None, l
         fts_query = " OR ".join(meaningful) if meaningful else ""
         if fts_query:
             fts_params: list[str] = []
-            fts_where = [f"c.chunk_id IN (SELECT rowid FROM rag_chunks_fts WHERE rag_chunks_fts MATCH ?)"]
+            fts_where = ["c.chunk_id IN (SELECT rowid FROM rag_chunks_fts WHERE rag_chunks_fts MATCH ?)"]
             fts_params.append(fts_query)
             if symbol:
                 fts_where.append("LOWER(c.symbol) = ?")
@@ -661,7 +660,7 @@ def search_knowledge(
         cutoff = as_of if isinstance(as_of, datetime) else datetime.fromisoformat(str(as_of).replace("Z", "+00:00"))
         if cutoff.tzinfo is None or cutoff.utcoffset() is None:
             raise ValueError("as_of requires an explicit timezone")
-        cutoff = cutoff.astimezone(timezone.utc)
+        cutoff = cutoff.astimezone(UTC)
     as_of_iso = cutoff.isoformat() if cutoff else None
     _ensure_db(timeout=_DB_READ_TIMEOUT_SECONDS)
     query = str(query or "").strip()
@@ -895,8 +894,8 @@ def _indexed_age_seconds(value: str | None) -> int | None:
     except ValueError:
         return None
     if indexed_at.tzinfo is None:
-        indexed_at = indexed_at.replace(tzinfo=timezone.utc)
-    return max(0, int((datetime.now(timezone.utc) - indexed_at).total_seconds()))
+        indexed_at = indexed_at.replace(tzinfo=UTC)
+    return max(0, int((datetime.now(UTC) - indexed_at).total_seconds()))
 
 
 def purge_source_type(source_type: str) -> dict:

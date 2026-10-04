@@ -2524,7 +2524,7 @@ def scan_single_ticker(symbol: str, exchange_hint: str = "", force: bool = False
                 }
                 tech["analystCoverage"] = position_intelligence.get("analystCoverage")
         except Exception:
-            log.exception(
+            _LOGGER.exception(
                 "ticker_intelligence: research evidence enrichment failed for %s on %s",
                 sym_up,
                 used_exchange,
@@ -2535,7 +2535,11 @@ def scan_single_ticker(symbol: str, exchange_hint: str = "", force: bool = False
             from src.services.liquidity_service import compute_liquidity
             price_info = tech.get("price") or {}
             data_points = int(tech.get("dataPoints") or 0)
-            if _safe_float(price_info.get("current")) > 0 and data_points >= 20:
+            try:
+                current_price = float(price_info.get("current") or 0)
+            except (TypeError, ValueError):
+                current_price = 0.0
+            if current_price > 0 and data_points >= 20:
                 tech["liquidity"] = compute_liquidity(tech)
             else:
                 tech["liquidity"] = {}
