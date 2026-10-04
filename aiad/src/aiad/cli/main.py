@@ -336,12 +336,18 @@ app.add_typer(client_app, name="client")
 
 
 @client_app.command("add")
-def client_add(name: str) -> None:
+def client_add(
+    name: str,
+    tag: list[str] = typer.Option(None, "--tag", help="Registry tag (repeatable), e.g. market"),  # noqa: B008
+    capability: list[str] = typer.Option(  # noqa: B008
+        None, "--capability", help="Allowed capability (repeatable), e.g. text/generate or market/*; default: all"),
+    description: str = typer.Option(None, "--description", help="Short description shown in the registry"),
+) -> None:
     """Create a client and print its token ONCE. Only a hash is stored."""
     from aiad.security.clients import create_client
 
     try:
-        token = create_client(_db(), name)
+        token = create_client(_db(), name, tags=tag or None, capabilities=capability or None, description=description)
     except ValueError as exc:
         raise typer.BadParameter(str(exc)) from exc
     typer.echo(f"Client {name!r} created. Token (shown once, store it in the client's secret store):")
@@ -358,7 +364,28 @@ def client_list() -> None:
         typer.echo("No clients. Create one with: ai-router client add NAME")
     for r in rows:
         state = "revoked" if r["revoked_at"] else "active"
-        typer.echo(f"{r['name']}  {state}  scopes={r['scopes']}  last used={r['last_used_at'] or 'never'}")
+        caps = ",".join(r["capabilities"]) if r["capabilities"] is not None else "all"
+        typer.echo(f"{r['name']}  {state}  scopes={r['scopes']}  capabilities={caps}  tags={','.join(r['tags']) or '-'}"
+                   f"  last used={r['last_used_at'] or 'never'}")
+
+
+@client_app.command("set")
+def client_set(
+    name: str,
+    tag: list[str] = typer.Option(None, "--tag", help="Replace the tags (repeatable)"),  # noqa: B008
+    capability: list[str] = typer.Option(None, "--capability", help="Replace the allowed capabilities (repeatable)"),  # noqa: B008
+    all_capabilities: bool = typer.Option(False, "--all-capabilities", help="Allow every capability again"),
+    description: str = typer.Option(None, "--description"),
+) -> None:
+    """Change a client's registry metadata (tags, capabilities, description). The token is unchanged."""
+    from aiad.security.clients import update_metadata
+
+    try:
+        changed = update_metadata(_db(), name, tags=tag or None, capabilities=capability or None,
+                                  all_capabilities=all_capabilities, description=description)
+    except ValueError as exc:
+        raise typer.BadParameter(str(exc)) from exc
+    typer.echo("Updated." if changed else f"Nothing changed (unknown client {name!r} or no option given).")
 
 
 @client_app.command("revoke")
@@ -663,6 +690,22 @@ def knowledge_metrics() -> None:
     from aiad.knowledge.store import get_metrics
 
     typer.echo(json.dumps(get_metrics(), indent=2, default=str))
+
+
+@knowledge_app.command("evaluate")
+def knowledge_evaluate(
+    dataset: str = typer.Option("docs/evaluation/knowledge_heldout_v1.json", help="Held-out question set"),
+    embed_model: str = typer.Option("", help="Local Ollama embedding model for the learned arm, e.g. nomic-embed-text:v1.5"),
+    endpoint: str = typer.Option(DEFAULT_ENDPOINT, help="Ollama endpoint (local only)"),
+    compress_budget: int = typer.Option(300, help="Character budget for the context compressor check"),
+) -> None:
+    """T-118: compare BM25, the store's hashed vectors, the production hybrid and (optional) learned embeddings."""
+    import json
+
+    from aiad.knowledge.evaluation import compare_retrievers
+
+    typer.echo(json.dumps(compare_retrievers(dataset, embed_model=embed_model or None, endpoint=endpoint,
+                                               compress_budget=compress_budget), indent=2))
 
 
 @knowledge_app.command("intake")

@@ -94,7 +94,7 @@ def test_redaction():
 
 def test_migrations_idempotent(tmp_path):
     conn = connect(tmp_path / "t.sqlite3")
-    assert migrate(conn) == 30 and migrate(conn) == 30
+    assert migrate(conn) == 33 and migrate(conn) == 33
     conn.execute("SELECT * FROM meta")
     conn.close()
     assert isinstance(sqlite3.sqlite_version, str)

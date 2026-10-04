@@ -3,6 +3,9 @@
 import { useState } from "react";
 import type { RouteDecision, Status, TrustRow } from "@/lib/types";
 import { Badge, Bar, getJSON, gb, trustTone } from "@/lib/ui";
+import Admission from "@/components/Admission";
+import Registry from "@/components/Registry";
+import Storage from "@/components/Storage";
 
 export default function Overview({ status, trust }: { status: Status | null; trust: TrustRow[] }) {
   return (
@@ -76,6 +79,10 @@ export default function Overview({ status, trust }: { status: Status | null; tru
           )}
         </section>
 
+        <Admission />
+
+        <Storage />
+
         <RouteExplorer />
 
         <section className="card wide" aria-labelledby="trust">
@@ -121,6 +128,8 @@ export default function Overview({ status, trust }: { status: Status | null; tru
             blamed on the model.
           </p>
         </section>
+
+        <Registry />
       </div>
   );
 }

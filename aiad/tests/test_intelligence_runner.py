@@ -34,6 +34,7 @@ def test_a_valid_answer_returns_a_validated_advisory_result(conn):
     assert r.status == "ok" and r.advisory is True and "not investment advice" in r.disclaimer.lower()
     assert r.result["drivers"][0]["evidence"] == ["setup.state", "setup.direction"]
     assert r.validation.passed and all(c.passed for c in r.validation.checks)
+    assert r.assessment is not None and r.assessment["rule"].startswith("aiad-market-v1")  # T-128
     assert r.data_quality["level"] == "LIVE_FRESH" and r.warnings == []
     assert [m.mode for m in r.model_path] == ["fast"] and r.usage.attempts == 1
     assert "setup.state" in r.evidence_refs and r.missing_information == ["Breadth data."]
@@ -114,6 +115,7 @@ def test_stale_data_adds_a_warning_and_forces_an_honest_answer(conn):
     honest = {**GOOD, "summary": "Prices are stale, so treat this with caution. " + GOOD["summary"]}
     ok, _ = run(conn, [honest], req=request(raw))
     assert ok.status == "ok" and ok.data_quality["level"] == "STALE" and any("STALE" in w for w in ok.warnings)
+    assert ok.assessment["label"] == "INCONCLUSIVE" and silent.assessment["label"] == "UNAVAILABLE"  # T-128
 
 
 def test_the_freshness_constraint_is_bounded_and_respected(conn):

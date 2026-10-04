@@ -123,6 +123,10 @@ MIGRATIONS: list[tuple[int, str]] = [
         )""",
     ),
     (30, "CREATE INDEX intelligence_requests_created ON intelligence_requests(created_at)"),
+    # T-128 application registry metadata: comma-separated tags; capabilities NULL = every capability (as before).
+    (31, "ALTER TABLE api_clients ADD COLUMN tags TEXT NOT NULL DEFAULT ''"),
+    (32, "ALTER TABLE api_clients ADD COLUMN capabilities TEXT"),
+    (33, "ALTER TABLE api_clients ADD COLUMN description TEXT"),
 ]
 
 

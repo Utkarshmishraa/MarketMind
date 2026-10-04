@@ -17,9 +17,14 @@ interface Row {
   seconds: number | null;
   model_path: Step[] | null;
   warnings: string[];
+  compacted?: boolean;
   context?: unknown;
   result?: unknown;
 }
+
+interface Facets { clients: Record<string, number>; statuses: Record<string, number>; kinds: Record<string, number> }
+interface Retention { value: number; source: string; env_default: number }
+const KIND_LABEL: Record<string, string> = { intelligence: "Intelligence (market)", text: "Text", knowledge: "Knowledge" };
 
 const STATUS_TONE: Record<string, "ok" | "warn" | "bad" | "muted" | "info"> = {
   ok: "ok", unavailable: "warn", rejected: "bad", error: "bad", running: "info",
@@ -34,15 +39,27 @@ export default function Requests() {
   const [rows, setRows] = useState<Row[] | null>(null);
   const [open, setOpen] = useState<Row | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [facets, setFacets] = useState<Facets | null>(null);
+  const [retention, setRetention] = useState<Retention | null>(null);
+  const [kind, setKind] = useState("");
+  const [status, setStatus] = useState("");
+  const [client, setClient] = useState("");
 
   const load = useCallback(async () => {
+    const q = new URLSearchParams({ limit: "100" });
+    if (kind) q.set("kind", kind);
+    if (status) q.set("status", status);
+    if (client) q.set("client", client);
     try {
-      setRows((await getJSON<{ items: Row[] }>("/api/aiad/data/requests?limit=100")).items);
+      const body = await getJSON<{ items: Row[]; facets?: Facets; retention?: Retention }>(`/api/aiad/data/requests?${q}`);
+      setRows(body.items);
+      setFacets(body.facets ?? null);
+      setRetention(body.retention ?? null);
       setError(null);
     } catch (e) {
       setError(e instanceof Error ? e.message : "requests unavailable");
     }
-  }, []);
+  }, [kind, status, client]);
 
   useEffect(() => {
     void load();
@@ -68,8 +85,36 @@ export default function Requests() {
         <p className="muted">
           Each analysis a host application asked for: the capability, which provider and model answered (local Qwen or a
           cloud CLI where this machine allows it), how long it took, and — when opened — the exact evidence sent and the answer.
-          Kept 30 days.
+          Logged: market analyses, text generation, knowledge publish/search/purge from host applications, and analyses
+          asked from this UI (client aiad-ui). Full evidence and answers are kept {retention ? `${retention.value} days` : "for the detail window"}
+          {retention && retention.source === "ui" ? " (set on Overview)" : ""}; older requests are compacted to a summary
+          (change it under Overview → Storage and retention).
         </p>
+        <div className="form" style={{ gridTemplateColumns: "repeat(3, 1fr)" }}>
+          <label>
+            Kind
+            <select value={kind} onChange={(e) => setKind(e.target.value)}>
+              <option value="">All</option>
+              {Object.keys(KIND_LABEL).map((k) => (
+                <option key={k} value={k}>{KIND_LABEL[k]}{facets ? ` (${facets.kinds[k] ?? 0})` : ""}</option>
+              ))}
+            </select>
+          </label>
+          <label>
+            Status
+            <select value={status} onChange={(e) => setStatus(e.target.value)}>
+              <option value="">All</option>
+              {Object.entries(facets?.statuses ?? {}).map(([k, n]) => <option key={k} value={k}>{k} ({n})</option>)}
+            </select>
+          </label>
+          <label>
+            Client
+            <select value={client} onChange={(e) => setClient(e.target.value)}>
+              <option value="">All</option>
+              {Object.entries(facets?.clients ?? {}).map(([k, n]) => <option key={k} value={k}>{k} ({n})</option>)}
+            </select>
+          </label>
+        </div>
         {error && <p className="error">{error}</p>}
         {rows && rows.length === 0 && <p className="muted">No requests yet. They appear when MIA validates a signal or asks for text.</p>}
         {rows && rows.length > 0 && (
@@ -83,7 +128,7 @@ export default function Requests() {
                   <tr key={r.id}>
                     <td>{time(r.created_at)}</td>
                     <td>{r.client}</td>
-                    <td>{r.capability}</td>
+                    <td>{r.capability}{r.compacted && <> <Badge tone="muted">summary only</Badge></>}</td>
                     <td>{r.priority}</td>
                     <td><Badge tone={STATUS_TONE[r.status] ?? "muted"}>{r.status}</Badge></td>
                     <td>{r.model ? `${r.model} (${r.location ?? "local"})` : "—"}</td>
@@ -116,6 +161,9 @@ export default function Requests() {
                 <li key={i}>{s.model_id} ({s.location ?? "local"}): {s.outcome}{s.failure_type ? ` — ${s.failure_type}` : ""}</li>
               ))}
             </ol>
+          )}
+          {open.compacted && (
+            <p className="notice warn small">This request is older than the detail window: its evidence and answer text were compacted; only the summary remains.</p>
           )}
           <h3>Evidence sent</h3>
           <pre className="code">{JSON.stringify(open.context, null, 2)}</pre>

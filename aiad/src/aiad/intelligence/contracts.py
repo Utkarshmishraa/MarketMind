@@ -65,5 +65,7 @@ class IntelligenceResult(BaseModel):
     model_path: list[ModelExecution] = Field(default_factory=list)
     validation: Validation = Field(default_factory=lambda: Validation(passed=False))
     usage: Usage = Field(default_factory=Usage)
+    # T-128: explicit label for market/explain_decision (see intelligence/assessment.py); None for other tasks.
+    assessment: dict[str, Any] | None = None
     advisory: Literal[True] = True
     disclaimer: str = DISCLAIMER

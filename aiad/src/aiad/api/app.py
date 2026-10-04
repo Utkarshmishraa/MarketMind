@@ -8,7 +8,7 @@ import hmac
 import threading
 import time
 from collections import defaultdict, deque
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Literal
 
@@ -43,8 +43,10 @@ from aiad.reference import archive as reference_archive
 from aiad.reference import compare as reference_compare
 from aiad.reference import daily as reference_daily_job
 from aiad.reference import ledger as reference_ledger
+from aiad.security import clients as client_registry
 from aiad.security.clients import verify as verify_client
 from aiad.security.redact import redact
+from aiad.storage import disk, runtime_settings
 from aiad.storage.db import connect, default_data_dir, migrate
 from aiad.storage.observations import categories, recent, summary
 
@@ -79,6 +81,14 @@ class MarketAskRequest(BaseModel):
     decision_id: str | None = Field(default=None, min_length=1, max_length=80)
     session: str | None = Field(default=None, pattern=r"^\d{4}-\d{2}-\d{2}$")
     mode: Literal["live", "replay"] = "live"
+
+
+class RetentionRequest(BaseModel):
+    """T-159: change the request detail window. None = back to the machine default (AIAD_REQUEST_DETAIL_DAYS).
+    Without confirm=true nothing changes; the answer shows what would be compacted."""
+    request_detail_days: int | None = Field(default=None, ge=runtime_settings.REQUEST_DETAIL_RANGE[0],
+                                            le=runtime_settings.REQUEST_DETAIL_RANGE[1])
+    confirm: bool = False
 
 
 class ProposeRequest(BaseModel):
@@ -315,7 +325,18 @@ def create_app(
         window.append(now)
         return name
 
+    def require_capability(client: str, capability: str) -> None:
+        """T-128: a client with a capability allow-list may only use those capabilities (no list = all)."""
+        conn = open_db()
+        try:
+            allowed = client_registry.allowed_capabilities(conn, client)
+        finally:
+            conn.close()
+        if not client_registry.capability_allowed(allowed, capability):
+            raise HTTPException(status_code=403, detail=f"capability {capability} is not granted to client {client}")
+
     def submit_job(req: IntelligenceRequest, client: str) -> str:
+        require_capability(client, f"{req.domain}/{req.task}")
         try:
             deadline = float(req.constraints.get("deadline_seconds", DEFAULT_DEADLINE_SECONDS))
         except (TypeError, ValueError):
@@ -381,9 +402,23 @@ def create_app(
         except ValueError as exc:
             raise HTTPException(status_code=422, detail=str(exc)) from exc
 
+    def log_call(client: str, capability: str, context: dict, result: dict, started: float, status: str = "ok") -> None:
+        """T-117: knowledge calls appear in the Requests tab next to model requests. Never fails the call."""
+        try:
+            conn = open_db()
+            try:
+                request_log.record(conn, client, capability, context, result, status=status,
+                                   seconds=time.monotonic() - started)
+            finally:
+                conn.close()
+        except Exception:  # noqa: BLE001, S110 - logging is best effort
+            pass
+
     @app.post("/v1/knowledge/documents")
     def knowledge_publish(batch: KnowledgeBatch, request: Request, client: str = Depends(client_guard)) -> dict:
         check_size(request)
+        require_capability(client, "knowledge/publish")
+        started = time.monotonic()
         results = []
         for doc in batch.documents:
             try:
@@ -393,12 +428,28 @@ def create_app(
                 continue
             out = knowledge.ingest_document(**doc.model_dump())
             results.append({"sourceKey": doc.source_key, **out})
-        return {"client": client, "accepted": sum(1 for r in results if "rejected" not in r), "results": results}
+        accepted = sum(1 for r in results if "rejected" not in r)
+        # Only document identities are logged, not bodies (the store itself keeps the documents).
+        log_call(client, "knowledge/publish",
+                 {"documents": len(batch.documents),
+                  "source_types": sorted({d.source_type for d in batch.documents}),
+                  "source_keys": [d.source_key for d in batch.documents][:50]},
+                 {"status": "ok", "accepted": accepted, "rejected": [r for r in results if "rejected" in r][:20]},
+                 started, status="ok" if accepted or not results else "rejected")
+        return {"client": client, "accepted": accepted, "results": results}
 
     @app.get("/v1/knowledge/search")
     def knowledge_search_client(q: str = "", symbol: str | None = None, source_type: str | None = None,
                                 limit: int = 5, as_of: str | None = None, client: str = Depends(client_guard)) -> dict:
-        return knowledge_search(q, symbol, source_type, limit, as_of)
+        require_capability(client, "knowledge/search")
+        started = time.monotonic()
+        out = knowledge_search(q, symbol, source_type, limit, as_of)
+        log_call(client, "knowledge/search", {"q": redact(q[:300]), "symbol": symbol, "source_type": source_type,
+                                              "limit": limit, "as_of": as_of},
+                 {"status": "ok", "count": out.get("count"), "cache_hit": (out.get("cache") or {}).get("hit"),
+                  "results": [{"title": r.get("title"), "sourceType": r.get("sourceType"), "score": r.get("score")}
+                              for r in out.get("results") or []]}, started)
+        return out
 
     @app.get("/v1/knowledge/documents")
     def knowledge_documents_client(limit: int = 20, symbol: str | None = None, source_type: str | None = None,
@@ -411,7 +462,11 @@ def create_app(
 
     @app.post("/v1/knowledge/purge")
     def knowledge_purge(body: KnowledgePurge, client: str = Depends(client_guard)) -> dict:
-        return knowledge.purge_source_type(body.source_type)
+        require_capability(client, "knowledge/purge")
+        started = time.monotonic()
+        out = knowledge.purge_source_type(body.source_type)
+        log_call(client, "knowledge/purge", {"source_type": body.source_type}, {"status": "ok", **out}, started)
+        return out
 
     @app.get("/v1/operations/jobs")
     def operations_jobs(client: str = Depends(client_guard)) -> dict:
@@ -440,13 +495,108 @@ def create_app(
         ]}
 
     @app.get("/v1/data/requests", dependencies=[Depends(guard)])
-    def requests_ui(limit: int = 50) -> dict:
-        """Service-client requests for AIAD's Requests tab: capability, model, location, timing, status."""
+    def requests_ui(limit: int = 50, kind: str | None = None, status: str | None = None,
+                    client: str | None = None) -> dict:
+        """Service-client requests for AIAD's Requests tab: capability, model, location, timing, status.
+        Filters (T-117): kind = intelligence | text | knowledge, status, client."""
+        if kind is not None and kind not in request_log.KINDS:
+            raise HTTPException(status_code=422, detail="kind must be intelligence, text or knowledge")
+        for value in (status, client):
+            if value is not None and not (1 <= len(value) <= 40):
+                raise HTTPException(status_code=422, detail="invalid filter")
         conn = open_db()
         try:
-            return {"items": request_log.recent(conn, limit)}
+            return {"items": request_log.recent(conn, limit, kind=kind, status=status, client=client),
+                    "facets": request_log.facets(conn),
+                    "retention": runtime_settings.request_detail_days(conn)}
         finally:
             conn.close()
+
+    # ---- T-159: data size, free disk space and the request detail window ----
+
+    def models_bytes() -> int | None:
+        try:
+            installed = [m for m in build_registry(discover()) if m.installed]
+        except Exception:  # noqa: BLE001 - Ollama down: the size is simply unknown
+            return None
+        return sum(m.size_bytes or 0 for m in installed) if installed else None
+
+    def storage_view(conn) -> dict:
+        from aiad.reference.archive import archive_dir
+
+        out = disk.report(database.parent, conn, knowledge_db=Path(knowledge._db_path()),
+                          archive_dir=archive_dir(), models_bytes=models_bytes())
+        out["retention"] = runtime_settings.request_detail_days(conn)
+        out["mia"] = {"evidence_retention": "managed by MIA",
+                      "detail": "MIA keeps its own decisions, ideas and paper trades; AIAD cannot read or change "
+                                "MIA's retention (no MIA API exposes it)."}
+        return out
+
+    @app.get("/v1/data/storage", dependencies=[Depends(guard)])
+    def storage_ui() -> dict:
+        conn = open_db()
+        try:
+            return storage_view(conn)
+        finally:
+            conn.close()
+
+    @app.post("/v1/settings/retention", dependencies=[Depends(guard)])
+    def retention_ui(body: RetentionRequest) -> dict:
+        """Preview (confirm=false) or apply (confirm=true) a new request detail window. Applying compacts rows
+        older than the new window right away (summary kept, evidence/answer text removed), never silently:
+        the preview lists exactly what will be compacted."""
+        conn = open_db()
+        try:
+            current = runtime_settings.request_detail_days(conn)
+            target = body.request_detail_days if body.request_detail_days is not None else current["env_default"]
+            preview = request_log.compaction_preview(conn, target)
+            if not body.confirm:
+                return {"applied": False, "current": current, "target_days": target, "preview": preview}
+            setting = runtime_settings.set_request_detail_days(conn, body.request_detail_days)
+            compacted = request_log.compact_old(conn, days=setting["value"])
+            conn.commit()
+            return {"applied": True, "current": setting, "target_days": setting["value"], "preview": preview,
+                    "compacted": compacted}
+        except ValueError as exc:
+            raise HTTPException(status_code=422, detail=str(exc)) from exc
+        finally:
+            conn.close()
+
+    # ---- T-117: model/hardware admission and the application registry ----
+
+    @app.get("/v1/admission", dependencies=[Depends(guard)])
+    def admission_ui() -> dict:
+        from aiad.hardware import admission
+
+        conn = open_db()
+        try:
+            return admission.status(snapshot(), build_registry(discover()), conn)
+        finally:
+            conn.close()
+
+    @app.get("/v1/clients", dependencies=[Depends(guard)])
+    def clients_ui() -> dict:
+        """Registered applications (never tokens), their metadata and recent use."""
+        from aiad.intelligence.runner import SUPPORTED
+
+        conn = open_db()
+        try:
+            rows = client_registry.list_clients(conn)
+            since = (datetime.now(UTC) - timedelta(days=7)).isoformat()
+            use: dict[str, list[dict]] = {}
+            for name, cap, state, n in conn.execute(
+                    "SELECT client, capability, status, COUNT(*) FROM intelligence_requests WHERE created_at >= ? "
+                    "GROUP BY client, capability, status", (since,)):
+                use.setdefault(name, []).append({"capability": cap, "status": state, "count": n})
+        finally:
+            conn.close()
+        capabilities = [f"{d}/{t}" for d, t in sorted(SUPPORTED)] + [
+            "knowledge/publish", "knowledge/search", "knowledge/purge"]
+        for r in rows:
+            r["requests_7d"] = use.get(r["name"], [])
+        return {"clients": rows, "capabilities": capabilities,
+                "note": "Clients are added and changed with `ai-router client add|set|revoke` on the server; "
+                        "tokens are shown once at creation and stored only as hashes."}
 
     @app.get("/v1/data/requests/{row_id}", dependencies=[Depends(guard)])
     def request_detail_ui(row_id: int) -> dict:
@@ -536,6 +686,20 @@ def create_app(
             "data_confidence": ctx.data_confidence, "data_quality": quality,
             "reasons": [redact(str(r)) for r in ctx.reasons[:6]],
         }
+
+    def run_ui_logged(req: IntelligenceRequest, cancel_flag: threading.Event):
+        """Analyses asked from AIAD's own UI are logged like service requests (client "aiad-ui", T-117)."""
+        conn = open_db()
+        row = request_log.start(conn, "aiad-ui", req, "normal")
+        try:
+            result = run_intelligence(req, conn, cancelled=cancel_flag.is_set)
+            request_log.finish(conn, row, result.model_dump(mode="json"))
+            return result
+        except Exception:
+            request_log.finish(conn, row, None, "the analysis failed unexpectedly")
+            raise
+        finally:
+            conn.close()
 
     @app.get("/v1/market/status", dependencies=[Depends(guard)])
     def market_status() -> dict:
@@ -659,15 +823,10 @@ def create_app(
                       "decisions": len(evidence["non_no_trade_decisions"]), "no_trade": evidence["no_trade_summary"]["count"],
                       "focus": bool(focus)})
                 emit({"type": "stage", "stage": "analyzing"})
-                conn = open_db()
-                try:
-                    result = run_intelligence(
-                        IntelligenceRequest(domain=trade_desk.DOMAIN, task=trade_desk.TASK_ANSWER,
-                                            context={"question": req.question, "evidence": evidence}),
-                        conn, cancelled=cancel_flag.is_set,
-                    )
-                finally:
-                    conn.close()
+                result = run_ui_logged(
+                    IntelligenceRequest(domain=trade_desk.DOMAIN, task=trade_desk.TASK_ANSWER,
+                                        context={"question": req.question, "evidence": evidence}),
+                    cancel_flag)
                 emit({"type": "result", **result.model_dump(mode="json"), "evidence_used": evidence})
 
             def guarded(emit, cancel_flag):
@@ -701,14 +860,8 @@ def create_app(
                 else:
                     context = connector.latest_decision()
                 emit({"type": "stage", "stage": "analyzing"})
-                conn = open_db()
-                try:
-                    result = run_intelligence(
-                        IntelligenceRequest(domain="market", task="explain_decision", context=context),
-                        conn, cancelled=cancel_flag.is_set,
-                    )
-                finally:
-                    conn.close()
+                result = run_ui_logged(
+                    IntelligenceRequest(domain="market", task="explain_decision", context=context), cancel_flag)
                 emit({"type": "result", **result.model_dump(mode="json")})
 
             def guarded(emit, cancel_flag):

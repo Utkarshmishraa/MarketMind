@@ -18,7 +18,7 @@ from aiad.core.router import PrivacyMode, Risk, TaskProfile
 from aiad.core.staging import think_options, thinking_available
 from aiad.core.trials import run_trial
 from aiad.hardware.detector import HardwareSnapshot, snapshot
-from aiad.intelligence import market, text, trade_desk
+from aiad.intelligence import assessment, market, text, trade_desk
 from aiad.intelligence.contracts import (
     IntelligenceRequest,
     IntelligenceResult,
@@ -54,7 +54,15 @@ def _freshness(constraints: dict[str, Any]) -> float:
         return market.DEFAULT_FRESHNESS_SECONDS
 
 
-def run_intelligence(
+def run_intelligence(req: IntelligenceRequest, conn: sqlite3.Connection, **kw: Any) -> IntelligenceResult:
+    """Run a capability; `market/explain_decision` results also carry an explicit assessment (T-128)."""
+    result = _run_intelligence(req, conn, **kw)
+    if (req.domain, req.task) == (market.DOMAIN, market.TASK_EXPLAIN):
+        result.assessment = assessment.assess(result.model_dump(mode="json"), req.context)
+    return result
+
+
+def _run_intelligence(
     req: IntelligenceRequest,
     conn: sqlite3.Connection,
     *,
