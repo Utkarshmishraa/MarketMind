@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import asyncio
 import json
+import time
 from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any
@@ -203,11 +204,85 @@ def build_router(config, service: IdeasService, live: IdeaStore) -> APIRouter:
         store = store_for(mode)
         if segment is not None and segment.upper() not in SEGMENTS:
             raise HTTPException(422, "segment must be STOCK or FNO")
-        return {"mode": mode.upper(), "test": mode == "replay",
-                "items": store.inbox.items(status, category, limit, segment.upper() if segment else None),
+        items = store.inbox.items(status, category, limit, segment.upper() if segment else None)
+        await annotate_gate(store, items, mode)
+        return {"mode": mode.upper(), "test": mode == "replay", "items": items,
                 "counts": store.inbox.counts(), "pending_by_segment": store.inbox.pending_by_segment(),
                 "forwarding_enabled": forwarding_enabled() and mode == "live",
                 "label": test_mode.status()["label"] if mode == "replay" else None}
+
+    tracker_cache: dict[str, Any] = {"at": None, "state": None}
+
+    async def tracker_day(gate: dict) -> Any:
+        """Tracker /api/tracker/risk-day body (reused for idea_gate.tracker_cache_seconds); None when down."""
+        url = getattr(config, "trade_tracker_url", None)
+        if not url:
+            return None
+        ttl = gate.get("tracker_cache_seconds")
+        now = time.monotonic()
+        if tracker_cache["at"] is None or not isinstance(ttl, (int, float)) or now - tracker_cache["at"] >= ttl:
+            from orchestrator.pipeline import _tracker_day_state
+            tracker_cache["state"], tracker_cache["at"] = await _tracker_day_state(url), now
+        return tracker_cache["state"]
+
+    async def annotate_gate(store: IdeaStore, items: list[dict], mode: str) -> None:
+        """T-181 phase 1: add item["risk_gate"] (PASS / BLOCK / UNAVAILABLE / N/A) to idea items. Never hides one,
+        and a failure here only marks the verdict UNAVAILABLE; the inbox always loads."""
+        import logging
+        from orchestrator.ideas import risk_gate
+        try:
+            risk, version = risk_gate.load_config()
+            gate = risk.get("idea_gate") if isinstance(risk.get("idea_gate"), dict) else {}
+            source = (gate.get("daily_loss_source") or {}).get(mode)
+            day_ideas: dict[date, list[dict] | None] = {}
+            raw_tracker, tracker_read = None, False
+            for item in items:
+                payload = item.get("payload") or {}
+                if not payload.get("idea_id"):
+                    item["risk_gate"] = {"verdict": "N/A", "checks": [], "reasons": ["not an idea event"],
+                                         "config_source": {"file": "config/risk.yaml", "version": version}}
+                    continue
+                try:
+                    at = risk_gate.event_time(item.get("event_at"))
+                    day = at.date() if at else None
+                    if day is not None and day not in day_ideas:
+                        try:
+                            day_ideas[day] = store.ideas(limit=5000, session=day.isoformat())
+                        except Exception:  # the store read failing makes the day-based checks UNAVAILABLE
+                            day_ideas[day] = None
+                    ideas_today = day_ideas.get(day) if day else None
+                    idea = next((i for i in ideas_today or [] if i["idea_id"] == payload["idea_id"]), None)
+                    context = {"idea": idea, "day_ideas": ideas_today, "config_version": version,
+                               "day_state": None, "day_state_reason": None}
+                    subject = risk_gate.subject_from_item(item, idea)
+                    if source == "TRACKER":
+                        if not getattr(config, "trade_tracker_url", None):
+                            context["day_state_reason"] = "Trade Tracker not configured"
+                        elif day != datetime.now(IST).date():
+                            context["day_state_reason"] = "Trade Tracker day state covers today only"
+                        else:
+                            if not tracker_read:
+                                raw_tracker, tracker_read = await tracker_day(gate), True
+                            context["day_state"], context["day_state_reason"] = \
+                                risk_gate.day_state_from_tracker(raw_tracker, day)
+                    elif source == "IDEAS" and ideas_today is not None and day is not None:
+                        loss = risk_gate.realised_loss_from_ideas(subject, context, gate, gate.get("lots") or 1)
+                        if loss is None:
+                            context["day_state_reason"] = "an earlier exit today lacks entry, price or lot size"
+                        else:
+                            context["day_state"] = {"daily_loss_rupees": loss, "source": "recorded idea exits"}
+                    else:
+                        context["day_state_reason"] = (f"idea_gate.daily_loss_source.{mode} not configured"
+                                                       if source is None else "today's realised loss is unknown")
+                    item["risk_gate"] = risk_gate.evaluate(subject, context, risk)
+                except Exception as exc:
+                    item["risk_gate"] = {"verdict": "UNAVAILABLE", "checks": [], "config_source": None,
+                                         "reasons": [f"risk gate could not be evaluated ({type(exc).__name__})"]}
+        except Exception as exc:
+            logging.getLogger(__name__).warning("idea_risk_gate_failed error=%s", type(exc).__name__)
+            for item in items:
+                item.setdefault("risk_gate", {"verdict": "UNAVAILABLE", "checks": [], "config_source": None,
+                                              "reasons": ["risk gate could not be evaluated"]})
 
     @router.post("/api/orchestrator/inbox/events")
     async def accept_event(event: dict = Body(...)):
@@ -309,16 +384,13 @@ def build_router(config, service: IdeasService, live: IdeaStore) -> APIRouter:
     @router.get("/api/orchestrator/ideas/config")
     async def ideas_config():
         params = load_params()
-        import yaml
-        from orchestrator.risk import _RISK_CONFIG
-        try:
-            risk = yaml.safe_load(_RISK_CONFIG.read_text(encoding="utf-8")) or {}
-        except (OSError, yaml.YAMLError):
-            risk = {}
+        from orchestrator.ideas.risk_gate import load_config
+        risk, risk_version = load_config()
         # Limits the approval cards check against; read from risk.yaml, never duplicated in the dashboard.
         limits = {"max_daily_loss_rupees": (risk.get("trading") or {}).get("max_daily_loss_rupees"),
+                  "max_risk_per_trade_rupees": (risk.get("trading") or {}).get("max_risk_per_trade_rupees"),
                   "min_risk_reward": (risk.get("entry") or {}).get("min_risk_reward"),
-                  "mode": risk.get("mode")}
+                  "mode": risk.get("mode"), "idea_gate": risk.get("idea_gate"), "config_version": risk_version}
         return {"config_version": params["config_version"], "algorithm_version": params["algorithm_version"],
                 "parameters": {k: v for k, v in params.items() if k != "config_version"}, "risk_limits": limits}
 

@@ -10,19 +10,22 @@ trading:
   # (premium change x lot size, from the Trade Tracker). Replaces the ambiguous max_daily_loss_points.
   # Set to 1,500 first, raised to 2,500 by the user the same night.
   max_daily_loss_rupees: 2500
-  cooldown_after_stop_minutes: 30 # UNVALIDATED
+  # User decision 5 Oct 2026 (T-181): the most one trade may lose, in rupees, for ONE lot
+  # (|entry premium - stop premium| x lot size). Checked on every idea card by the idea risk gate.
+  max_risk_per_trade_rupees: 1500
+  cooldown_after_stop_minutes: 30 # UNVALIDATED — minutes after a stop hit with no new entry
 
 entry:
-  min_risk_reward: 1.5           # UNVALIDATED — minimum 1.5:1 RR
+  min_risk_reward: 1.5           # UNVALIDATED — minimum 1.5:1 RR (reward to T1 / risk to the stop; a ratio)
   max_entry_distance_percent: 0.3 # UNVALIDATED — price must not have moved >0.3% past trigger
-  max_premium_chase_percent: 10.0 # UNVALIDATED — option premium must not have jumped >10% since watch
+  max_premium_chase_percent: 10.0 # UNVALIDATED — option premium must not have jumped >10% (of the entry premium) since watch
   max_trigger_latency_seconds: 30 # UNVALIDATED — trigger must fire within 30s of condition met
-  last_new_entry_time_ist: "14:45" # no new entries after this time
+  last_new_entry_time_ist: "14:45" # no new entries after this time (HH:MM, IST)
 
 option_quality:
   max_bid_ask_spread_percent: 2.0 # UNVALIDATED — spread as % of option premium
-  min_option_volume: 100          # UNVALIDATED — minimum traded contracts
-  min_option_oi: 500              # UNVALIDATED — minimum open interest
+  min_option_volume: 100          # UNVALIDATED — minimum traded contracts (day volume from the quote)
+  min_option_oi: 500              # UNVALIDATED — minimum open interest (contracts, from the quote)
   min_days_to_expiry: 1           # do not trade on expiry unless configured otherwise
 
 data_quality:
@@ -35,6 +38,32 @@ session_rules:
   opening_session_no_trade_minutes: 15  # no new entries in first 15 min (09:15–09:30)
   # UNVALIDATED — some strategies avoid the opening 30 min
   avoid_expiry_day_until_ist: "11:00"   # UNVALIDATED — caution in first 1h45m on expiry day
+
+# T-181 idea risk gate: every stock / option idea card in the approval inbox is checked against the limits
+# above. Each check reads its limit from this file; a missing limit makes that check UNAVAILABLE (never PASS).
+# Exit and update events (targets, stops, expiry) get verdict N/A.
+idea_gate:
+  # annotate: the verdict (PASS / BLOCK / UNAVAILABLE) and its reasons are shown on the card; nothing is hidden
+  #           and approval routing is unchanged (a BLOCK card's button reads "Approve anyway").
+  # enforce:  phase 2 — only PASS ideas reach approval. NOT implemented in inbox routing yet; behaves as annotate.
+  mode: annotate
+  lots: 1                         # lots assumed for every rupee check (decision support only; no order sizing)
+  market_open_ist: "09:15"        # session start (HH:MM, IST) that opening_session_no_trade_minutes counts from
+  entry_events: [NEW_IDEA, IDEA, ACTIVATED, WATCHLIST]   # events the gate evaluates; every other event gets N/A
+  activation_events: [NEW_IDEA, ACTIVATED]   # events that count as a trade taken (trading.max_trades_per_day)
+  stop_events: [STOP_HIT]         # events that start trading.cooldown_after_stop_minutes
+  count_only_notified: true       # silenced ideas (never shown to the user) do not count as trades, stops or losses
+  # Where today's realised loss comes from for the daily-loss check: TRACKER = Trade Tracker /api/tracker/risk-day
+  # (today only; UNAVAILABLE when the Tracker is down), IDEAS = rebuilt from the day's recorded idea exits.
+  daily_loss_source: {live: TRACKER, replay: IDEAS}
+  tracker_cache_seconds: 30       # seconds one Tracker day-state read is reused across inbox polls
+  checks:                         # which checks apply per idea kind
+    OPTION: [risk_reward, per_trade_risk, daily_loss_remaining, last_entry_time, trades_per_day,
+             cooldown_after_stop, opening_window, bid_ask_spread, option_volume, option_oi, premium_chase]
+    EQUITY: [risk_reward]         # session / trade-count rules above are intraday option-buying rules
+  # Checks that need a live quote at approval (phase 1 fetches none). Their UNAVAILABLE status is listed on the
+  # card but does not make the verdict UNAVAILABLE; a FAIL from them (when a quote is supplied) still blocks.
+  advisory_checks: [bid_ask_spread, option_volume, option_oi, premium_chase]
 
 # Paper/shadow mode
 mode: SHADOW   # SHADOW | PAPER | ALERT

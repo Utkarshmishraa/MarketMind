@@ -505,9 +505,43 @@
   // the idea chart (entry/stop/targets, EMAs, Supertrend), so a pending item can be judged in one look.
   // Decision support only: the numbers come from the recorded idea; nothing here places or sizes an order.
   // Limits come from risk.yaml via /ideas/config (never duplicated here); missing means "not configured".
-  let riskLimits = {};
+  let riskLimits = {}, ideasConfigVersion = null;
   fetch('/api/orchestrator/ideas/config').then(r => r.ok ? r.json() : null)
-    .then(c => { riskLimits = c?.risk_limits || {}; if (lastInbox) renderInbox(lastInbox); }).catch(() => {});
+    .then(c => { riskLimits = c?.risk_limits || {}; ideasConfigVersion = c?.config_version || null; if (lastInbox) renderInbox(lastInbox); }).catch(() => {});
+
+  // T-181 risk gate (phase 1 annotates, never hides): verdict from the server (risk.yaml), failed checks with
+  // value vs limit. Advisory checks (need a live quote) are listed but do not decide the verdict.
+  const gateValue = (v, unit) => v == null ? '—' : unit === 'rupees' ? money(v) : unit === 'percent' ? `${v}%`
+    : unit === 'ratio' && typeof v === 'number' ? v.toFixed(2) : `${typeof v === 'number' ? v.toLocaleString('en-IN') : v}${unit && unit !== 'IST' ? ` ${unit}` : ''}`;
+  function gateBlock(item) {
+    const g = item.risk_gate;
+    if (!g || g.verdict === 'N/A') return null;
+    const box = el('div', `approval-gate gate-${g.verdict === 'BLOCK' ? 'block' : g.verdict === 'PASS' ? 'pass' : 'na'}`);
+    const head = el('div', 'idea-row');
+    head.appendChild(el('span', 'gate-chip', `Risk gate ${g.verdict}`));
+    const checks = g.checks || [];
+    const passed = checks.filter(c => c.status === 'PASS');
+    if (passed.length) head.appendChild(Object.assign(el('span', 'idea-chip', `${passed.length}/${checks.length} checks pass`),
+      {title: passed.map(c => `${c.label}: ${c.reason}`).join('\n')}));
+    const versions = [ideasConfigVersion && `ideas ${ideasConfigVersion}`, g.config_source?.version && `risk ${g.config_source.version}`,
+      g.config_source?.mode && `mode ${g.config_source.mode}`].filter(Boolean).join(' · ');
+    if (versions) head.appendChild(Object.assign(el('span', 'gate-config', versions), {title: 'Config versions this verdict was computed with (config/ideas.yaml, config/risk.yaml idea_gate)'}));
+    box.appendChild(head);
+    const advisory = new Set(riskLimits.idea_gate?.advisory_checks || []);
+    const shown = checks.filter(c => c.status === 'FAIL' || c.status === 'UNAVAILABLE');
+    if (shown.length) {
+      const ul = el('ul', 'gate-checks');
+      shown.forEach(c => {
+        const li = el('li', c.status === 'FAIL' ? 'is-fail' : advisory.has(c.name) ? 'is-advisory' : 'is-unavailable',
+          `${c.status === 'FAIL' ? '✗' : '?'} ${c.label}: ${c.value != null ? `${gateValue(c.value, c.unit)} vs limit ${gateValue(c.limit, c.unit)} · ` : ''}${c.reason}`);
+        ul.appendChild(li);
+      });
+      box.appendChild(ul);
+    } else if (!checks.length && (g.reasons || []).length) {
+      box.appendChild(el('p', 'approval-invalid', g.reasons.join(' · ')));
+    }
+    return box;
+  }
   function approvalBody(row, item) {
     const pay = item.payload || {};
     const idea = lastIdeas.find(i => i.idea_id === pay.idea_id);
@@ -521,6 +555,8 @@
     head.appendChild(el('span', 'idea-chip', (pay.event_type || item.category || '').replaceAll('_', ' ')));
     if (c?.expiry_display) head.appendChild(el('span', 'idea-chip', `exp ${c.expiry_display}${c.lot_size ? ` · lot ${c.lot_size}` : ''}`));
     box.appendChild(head);
+    const gate = gateBlock(item);
+    if (gate) box.appendChild(gate);
     const num = v => typeof v === 'number' && Number.isFinite(v);
     if (num(entry) || num(stop) || targets.length) {
       const kpis = el('div', 'idea-kpis');
@@ -624,7 +660,9 @@
       const actions = el('div', 'inbox-actions');
       actions.appendChild(el('span', 'inbox-state', item.status + (item.forward_status ? ` · ${item.forward_status}` : '')));
       if (item.status === 'PENDING_APPROVAL') {
-        const approve = el('button', 'btn btn-primary', 'Approve');
+        const blocked = item.risk_gate?.verdict === 'BLOCK';
+        const approve = el('button', `btn btn-primary${blocked ? ' gate-override' : ''}`, blocked ? 'Approve anyway' : 'Approve');
+        if (blocked) approve.title = `Risk gate BLOCK:\n${(item.risk_gate.reasons || []).join('\n')}`;
         const reject = el('button', 'btn', 'Reject');
         approve.type = reject.type = 'button';
         approve.addEventListener('click', () => decide(item, 'approve', row));
