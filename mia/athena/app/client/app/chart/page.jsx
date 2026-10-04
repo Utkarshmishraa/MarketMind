@@ -4,6 +4,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import styles from './chart.module.css';
 import PageHeader from '@/components/ui/PageHeader';
 import IconButton from '@/components/ui/IconButton';
+import { OVERLAYS, DEFAULT_ON, overlayData, istTickFormatter } from '@/lib/chartIndicators';
 
 const ORCHESTRATOR_URL =
   process.env.NEXT_PUBLIC_ORCHESTRATOR_URL ||
@@ -42,8 +43,8 @@ export default function LiveChartPage() {
   const chartRef = useRef(null);
   const candleSeriesRef = useRef(null);
   const volumeSeriesRef = useRef(null);
-  const ema20Ref = useRef(null);
-  const ema50Ref = useRef(null);
+  const overlayRefs = useRef({});         // overlay id -> line series (T-174)
+  const candlesRef = useRef([]);
   const requestRef = useRef(null);
   const [ready, setReady] = useState(false);
 
@@ -52,6 +53,14 @@ export default function LiveChartPage() {
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
   const [meta, setMeta] = useState(null);
+  // Overlay on/off per viewer; a display preference only, kept in this browser (no market or account data).
+  const [overlaysOn, setOverlaysOn] = useState(DEFAULT_ON);
+  const prefsLoaded = useRef(false);
+  useEffect(() => {   // after mount, so the server-rendered page and the first client render agree
+    try { setOverlaysOn({ ...DEFAULT_ON, ...JSON.parse(window.localStorage.getItem('mia.chart.overlays') || '{}') }); }
+    catch { /* defaults */ }
+    prefsLoaded.current = true;
+  }, []);
 
   const initChart = useCallback(async (isDisposed) => {
     if (!chartContainerRef.current || isDisposed()) return;
@@ -81,7 +90,7 @@ export default function LiveChartPage() {
       layout: { background: { color: bg }, textColor: text },
       grid: { vertLines: { color: grid }, horzLines: { color: grid } },
       rightPriceScale: { borderColor: grid },
-      timeScale: { borderColor: grid, timeVisible: true, secondsVisible: false },
+      timeScale: { borderColor: grid, timeVisible: true, secondsVisible: false, tickMarkFormatter: istTickFormatter },
       localization: { timeFormatter: time => new Date(Number(time) * 1000).toLocaleString('en-IN', { timeZone: 'Asia/Kolkata' }) },
       crosshair: { mode: 1 },
       width: chartContainerRef.current.clientWidth,
@@ -108,10 +117,10 @@ export default function LiveChartPage() {
     chart.priceScale('volume').applyOptions({ scaleMargins: { top: 0.8, bottom: 0 } });
     volumeSeriesRef.current = volumeSeries;
 
-    const ema20 = chart.addSeries(LineSeries, { color: '#f39c12', lineWidth: 1, title: 'EMA20' });
-    const ema50 = chart.addSeries(LineSeries, { color: '#3498db', lineWidth: 1, title: 'EMA50' });
-    ema20Ref.current = ema20;
-    ema50Ref.current = ema50;
+    overlayRefs.current = Object.fromEntries(OVERLAYS.map(o => [o.id, chart.addSeries(LineSeries, {
+      color: o.color, lineWidth: o.kind === 'supertrend' ? 2 : 1, title: o.label,
+      priceLineVisible: false, lastValueVisible: false, crosshairMarkerVisible: false,
+    })]));
 
     const ro = new ResizeObserver(() => {
       if (chartContainerRef.current) {
@@ -127,11 +136,26 @@ export default function LiveChartPage() {
         chartRef.current = null;
         candleSeriesRef.current = null;
         volumeSeriesRef.current = null;
-        ema20Ref.current = null;
-        ema50Ref.current = null;
+        overlayRefs.current = {};
       }
     };
   }, []);
+
+  const drawOverlays = useCallback((candles) => {
+    OVERLAYS.forEach(o => {
+      const series = overlayRefs.current[o.id];
+      if (!series) return;
+      series.applyOptions({ visible: !!overlaysOn[o.id] });
+      series.setData(overlaysOn[o.id] ? overlayData(o, candles) : []);
+    });
+  }, [overlaysOn]);
+
+  useEffect(() => {
+    if (prefsLoaded.current) {
+      try { window.localStorage.setItem('mia.chart.overlays', JSON.stringify(overlaysOn)); } catch { /* preference only */ }
+    }
+    if (candlesRef.current.length) drawOverlays(candlesRef.current);
+  }, [overlaysOn, drawOverlays]);
 
   const fetchData = useCallback(async () => {
     if (!candleSeriesRef.current) return;
@@ -141,7 +165,8 @@ export default function LiveChartPage() {
     setLoading(true);
     setError('');
     setMeta(null);
-    [candleSeriesRef, volumeSeriesRef, ema20Ref, ema50Ref].forEach(ref => ref.current?.setData([]));
+    [candleSeriesRef, volumeSeriesRef].forEach(ref => ref.current?.setData([]));
+    Object.values(overlayRefs.current).forEach(series => series.setData([]));
     try {
       // Weekends and exchange holidays leave short windows empty: widen until the last session is included.
       let data = null;
@@ -169,8 +194,8 @@ export default function LiveChartPage() {
       volumeSeriesRef.current?.setData(
         data.candles.filter(c => Number.isFinite(c.volume)).map(c => ({ time: c.time, value: c.volume, color: c.close >= c.open ? '#2ecc7140' : '#e74c3c40' }))
       );
-      ema20Ref.current?.setData(data.indicators?.ema20 || []);
-      ema50Ref.current?.setData(data.indicators?.ema50 || []);
+      candlesRef.current = data.candles;
+      drawOverlays(data.candles);
       chartRef.current?.timeScale().fitContent();
       const lastCandle = data.candles.at(-1);
       setMeta({ symbol: data.symbol, interval: data.interval, count: data.candles.length,
@@ -180,7 +205,7 @@ export default function LiveChartPage() {
     } finally {
       if (!controller.signal.aborted) setLoading(false);
     }
-  }, [symbol, interval]);
+  }, [symbol, interval, drawOverlays]);
 
   // Init chart once
   useEffect(() => {
@@ -237,6 +262,31 @@ export default function LiveChartPage() {
           ))}
         </fieldset>
       </div>
+
+      <fieldset className={styles.fieldset}>
+        <legend>Indicators</legend>
+        {OVERLAYS.map(o => (
+          <button
+            key={o.id}
+            type="button"
+            aria-pressed={!!overlaysOn[o.id]}
+            title={`${o.label}: ${overlaysOn[o.id] ? 'shown — click to hide' : 'hidden — click to show'}. Display only; it does not change any signal.`}
+            className={`${styles.pill} ${overlaysOn[o.id] ? styles.active : ''}`}
+            style={{ borderColor: o.color }}
+            onClick={() => setOverlaysOn(prev => ({ ...prev, [o.id]: !prev[o.id] }))}
+          >
+            {o.label}
+          </button>
+        ))}
+        <button
+          type="button"
+          className={styles.pill}
+          title="Hide every indicator (display only)"
+          onClick={() => setOverlaysOn(Object.fromEntries(OVERLAYS.map(o => [o.id, false])))}
+        >
+          All off
+        </button>
+      </fieldset>
 
       {error && <div className={styles.error} role="alert">{error}</div>}
 
