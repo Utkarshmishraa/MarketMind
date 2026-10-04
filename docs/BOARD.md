@@ -13,17 +13,17 @@ history. MIA's **Development** page reads this file.
 **Statuses**: TODO → IN PROGRESS → IN REVIEW → DONE (or BLOCKED with the reason). Work happens on MarketMind `develop`.
 
 <!-- status:start -->
-**Status at a glance** — generated 04 Oct 2026 23:43 IST (after `eba4dac`) by `python scripts/board_summary.py`; do not edit by hand.
+**Status at a glance** — generated 04 Oct 2026 23:47 IST (after `1a2a7cd`) by `python scripts/board_summary.py`; do not edit by hand.
 
 | Owner | IN PROGRESS | IN REVIEW | BLOCKED | TODO | BACKLOG | DONE |
 |---|---|---|---|---|---|---|
-| Claude | 1 | 13 | 2 | 3 | 16 | 27 |
+| Claude | 1 | 12 | 2 | 3 | 16 | 27 |
 | Codex |  |  |  | 4 | 2 | 5 |
 | User | 1 |  | 1 | 5 | 2 | 1 |
 
 **In Progress:** T-143 (Claude), T-120 (User)
 
-**In Review:** T-146 (Claude), T-154 (Claude), T-155 (Claude), T-157 (Claude), T-158 (Claude), T-104 (Claude), T-136 (Claude), T-137 (Claude), T-130 (Claude), T-089 (Claude), T-114 (Claude), T-102 (Claude), T-020 (Claude)
+**In Review:** T-146 (Claude), T-154 (Claude), T-157 (Claude), T-158 (Claude), T-104 (Claude), T-136 (Claude), T-137 (Claude), T-130 (Claude), T-089 (Claude), T-114 (Claude), T-102 (Claude), T-020 (Claude)
 
 **Blocked:** T-113 (User), T-097 (Claude), T-016 (Claude)
 <!-- status:end -->
@@ -48,7 +48,7 @@ history. MIA's **Development** page reads this file.
 | T-148 | **Decide:** independent index-price check. With Insight on Kite, Orchestrator's second price source is still the remote server (`INSIGHT_API_BASE_URL`); Kite-derived data never counts as independent. Keep the remote for that check, or replace it (e.g. an NSE public feed) | User | Claude | TODO | Without an independent source every decision is blocked by PROVIDER_DISAGREEMENT |
 | T-152 | **Decide:** unit of `max_daily_loss_points` (risk.yaml says underlying points; trades are measured in option premium points). For now the limit is compared with premium points (looser than underlying points at delta < 1). Options: premium points, rupees per day (`daily_loss_rupees` is already computed), or underlying points via recorded spot at entry/exit | User | Claude | TODO | Limits stay UNVALIDATED until decided; no silent conversion |
 | T-154 | 8 of 62 Athena GET routes returned 500 live: null numbers (`finite_or` for 41 reads), 4 wealth tables never created by any migration, `/zerodha/market-state` facade function never existed, `/settings` gpu/npu after T-104 | Claude | Codex | IN REVIEW (4 Oct `9847864`; live sweep: Athena 62, Orchestrator 36, Tracker 7, Insight data 6 GET routes — none return 500) | Athena 299 pass |
-| T-155 | AIAD rejected every MIA text/generate request since T-104: `max_tokens` matched the credential-key rule | Claude | Codex | IN REVIEW (4 Oct; AIAD 622 pass) | Requests tab shows MIA text requests answered after deploy |
+| T-155 | AIAD rejected every MIA text/generate request since T-104: `max_tokens` matched the credential-key rule | Claude | Codex | IN REVIEW (4 Oct; AIAD 622 pass)  — APPROVED WITH NOTES (Codex independent review, 4 Oct): focused AIAD safety/text/runner/MIA-connector tests 100 passed; live Requests-tab post-deploy acceptance not rechecked.| Requests tab shows MIA text requests answered after deploy |
 | T-157 | Kite as single source of truth for contract facts (R-068): `/api/instruments/{symbol}` (lot, strike step, tick, expiries, config drift), morning re-fetch of the instrument list, Orchestrator ATM from the Kite strike step, real expiry passed to the expiry-day rules (they never applied before) | Claude | Codex | IN REVIEW (4 Oct; 247 pass) | Next: Orchestrator registry/sizing reads Kite facts at start-up and daily; dashboards show the source |
 | T-158 | Retention per R-070: `AIAD_REQUEST_DETAIL_DAYS` (90 here, installer default 30) with compaction instead of deletion — done; **pending:** move/archive this machine's AIAD data to the external disk once the user attaches it (live SQLite stays on the WSL disk; a nightly copy goes to the external disk, because SQLite WAL is unreliable on Windows-mounted drives) | Claude | Codex | IN REVIEW (4 Oct; `AIAD_REQUEST_DETAIL_DAYS` with compaction — AIAD 624 pass; this machine set to 7 days and verified in the running service; external-disk step dropped by the user) | User attaches the disk and names the drive |
 |---|---|---|---|---|---|
