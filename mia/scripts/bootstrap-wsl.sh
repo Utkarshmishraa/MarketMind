@@ -252,13 +252,18 @@ for unit in "${UNITS[@]}"; do
   fi
   render "$APP_DIR/deploy/systemd/$unit.service.in" > "$dest.tmp" && mv "$dest.tmp" "$dest"
 done
-# Project Insight dashboard (:4173, embedded by MIA's /insight page): served from the repository copy.
-# An older hand-made unit (e.g. serving a Windows folder) is replaced, with a backup.
+# Project Insight dashboard (:4173, embedded by MIA's /insight page): served from the repository copy on new
+# machines. A unit that already serves the user's own Insight folder (WorkingDirectory outside $APP_DIR, e.g.
+# /mnt/d/Projects/Project insight) is kept as it is; --replace-units switches it to the repository copy (backup kept).
 if [ -d "$APP_DIR/Project insight" ]; then
   dest=/etc/systemd/system/mia-insight.service
-  render "$APP_DIR/deploy/systemd/mia-insight.service.in" > "$dest.tmp"
-  if [ -f "$dest" ] && ! cmp -s "$dest" "$dest.tmp"; then cp "$dest" "$dest.bak-$(date +%Y%m%d%H%M%S)"; fi
-  mv "$dest.tmp" "$dest"
+  if [ -f "$dest" ] && ! grep -q "WorkingDirectory=$APP_DIR/" "$dest" && [ "$REPLACE_UNITS" -ne 1 ]; then
+    pass "mia-insight keeps its own Insight folder ($(sed -n 's/^WorkingDirectory=//p' "$dest"))"
+  else
+    render "$APP_DIR/deploy/systemd/mia-insight.service.in" > "$dest.tmp"
+    if [ -f "$dest" ] && ! cmp -s "$dest" "$dest.tmp"; then cp "$dest" "$dest.bak-$(date +%Y%m%d%H%M%S)"; fi
+    mv "$dest.tmp" "$dest"
+  fi
   UNITS+=(mia-insight)
 fi
 # Live-session recorder: every weekday 08:50-15:35 IST (exchange holidays just record an empty session).

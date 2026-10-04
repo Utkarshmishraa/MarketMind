@@ -23,3 +23,6 @@ next-env.d.ts
 .tmp_demo/
 .aiad-run/
 .tmp_pair/
+
+# setuptools build output (pip install rewrites it)
+build/
