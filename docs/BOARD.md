@@ -13,17 +13,17 @@ history. MIA's **Development** page reads this file.
 **Statuses**: TODO → IN PROGRESS → IN REVIEW → DONE (or BLOCKED with the reason). Work happens on MarketMind `develop`.
 
 <!-- status:start -->
-**Status at a glance** — generated 04 Oct 2026 20:27 IST (after `8a7c37f`) by `python scripts/board_summary.py`; do not edit by hand.
+**Status at a glance** — generated 04 Oct 2026 20:30 IST (after `6239f6d`) by `python scripts/board_summary.py`; do not edit by hand.
 
 | Owner | IN PROGRESS | IN REVIEW | BLOCKED | TODO | BACKLOG | DONE |
 |---|---|---|---|---|---|---|
-| Claude |  | 3 | 2 | 10 | 13 | 6 |
+| Claude |  | 4 | 2 | 9 | 13 | 6 |
 | Codex |  |  |  | 5 | 3 |  |
 | User | 1 |  | 1 | 4 | 2 |  |
 
 **In Progress:** T-120 (User)
 
-**In Review:** T-123 (Claude), T-103 (Claude), T-104 (Claude)
+**In Review:** T-123 (Claude), T-103 (Claude), T-104 (Claude), T-089 (Claude)
 
 **Blocked:** T-113 (User), T-097 (Claude), T-016 (Claude)
 <!-- status:end -->
@@ -46,7 +46,7 @@ history. MIA's **Development** page reads this file.
 | T-108 | Deploy `develop` to this machine after the monorepo migration; import MIA's existing knowledge into AIAD (`ai-router knowledge import-sqlite`); `marketmind health` all PASS | Claude | User | TODO | After T-103; before/after document counts match |
 | T-112 | User approval to migrate this machine (services stop ~2 minutes; data moved, not copied; automatic rollback) | User | — | TODO | Say "migrate" after Monday's close |
 | T-101 | Post-market evaluation: outcomes 5/10/15/30/60 min, MFE/MAE, target/stop reached, AI usefulness by status, alert latency, source disagreements | Claude | User | TODO | Report per session from `decisions` + `ai_validations` + archived bars |
-| T-089 | Security: CSRF/local-token protection on mutating endpoints; SSRF allowlist for research document ingest | Claude | Codex | TODO | Cross-origin POST refused; ingest only https public hosts; tests |
+| T-089 | Security: cross-site guard on every state-changing endpoint of Athena, Orchestrator, Tracker and Notifier (`market_observability/web_guard.py`: foreign Origin or `Sec-Fetch-Site: cross-site` → 403); research document fetch limited to public https hosts, redirects re-checked, 2 MB cap | Claude | Codex | IN REVIEW (4 Oct, develop) | Tests: Orchestrator 223 pass, Athena 284 pass (+4 pre-existing). Deploys with T-108 |
 | T-085 | Same-origin API routing (browser → Next server proxies), fix or remove the invalid Caddyfile | Claude | — | TODO | No browser call to :8000/:8001 directly |
 | T-088 | Health: liveness/readiness/dependency + version/commit endpoint per service; required vs deferred services explicit (absorbs T-070) | Claude | — | TODO | `marketmind health` shows versions |
 | T-062 | Decide the `mia-insight` unit: Insight is consumed over its remote API; remove the stale local unit or fix its path | Claude | User | TODO | No failing/unused unit |

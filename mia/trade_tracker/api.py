@@ -77,6 +77,8 @@ def create_app(repo: TradeRepository | None = None) -> FastAPI:
     )
     from market_observability.client import configure, RequestTelemetry
     app.add_middleware(RequestTelemetry, client=configure('TRACKER'))
+    from market_observability.web_guard import install_cross_site_guard
+    install_cross_site_guard(app)
 
     @app.post("/api/trades")
     async def accept_setup(body: TrackedSetup):

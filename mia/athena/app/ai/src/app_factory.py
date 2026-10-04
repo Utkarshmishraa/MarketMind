@@ -236,6 +236,8 @@ def create_app() -> FastAPI:
         allow_methods=["*"],
         allow_headers=["*"],
     )
+    from market_observability.web_guard import install_cross_site_guard
+    install_cross_site_guard(app, allowed_origins)  # T-089
 
     event_bus = EventBus()
 

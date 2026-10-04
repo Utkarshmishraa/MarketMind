@@ -245,6 +245,8 @@ def create_app(
         # Athena's tracedFetch adds correlation headers; without them preflights fail with HTTP 400.
         allow_headers=['Content-Type', 'X-Request-Id', 'X-Correlation-Id', 'X-Client-Page', 'X-Client-Action'])
     app.add_middleware(RequestTelemetry, client=telemetry)
+    from market_observability.web_guard import install_cross_site_guard
+    install_cross_site_guard(app)  # T-089: foreign sites cannot POST to approve, toggle or refresh
 
     @app.middleware("http")
     async def revalidate_dashboard_assets(request, call_next):

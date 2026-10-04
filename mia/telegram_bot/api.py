@@ -166,6 +166,8 @@ def create_app(repository: NotificationRepository | None = None) -> FastAPI:
     )
     from market_observability.client import configure, RequestTelemetry
     app.add_middleware(RequestTelemetry, client=configure('NOTIFIER'))
+    from market_observability.web_guard import install_cross_site_guard
+    install_cross_site_guard(app)
 
     @app.get("/api/telegram/status")
     async def status() -> dict[str, Any]:
