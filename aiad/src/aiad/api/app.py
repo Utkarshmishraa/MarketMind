@@ -352,6 +352,23 @@ def create_app(
     def cancel_job(job_id: str, client: str = Depends(client_guard)) -> dict:
         return {"cancelled": jobs.cancel(job_id, client)}
 
+    @app.get("/v1/intelligence/status")
+    def intelligence_status(client: str = Depends(client_guard)) -> dict:
+        """What a service client may show its users: capabilities, local models, GPU. No paths or secrets."""
+        from aiad.intelligence.runner import SUPPORTED
+
+        snap = snapshot()
+        installed = [m for m in build_registry(discover()) if m.installed]
+        return {
+            "client": client,
+            "capabilities": [f"{d}/{t}" for d, t in sorted(SUPPORTED)],
+            "local_only": True,
+            "models": [{"id": m.id, "parameter_size": m.parameter_size, "resident": m.resident,
+                        "capabilities": m.verified_capabilities or m.declared_capabilities} for m in installed],
+            "gpu": [{"name": g.name, "vram_total": g.vram_total, "vram_free": g.vram_free,
+                     "utilization_percent": g.utilization_percent} for g in snap.gpus],
+        }
+
     @app.post("/v1/intelligence/analyze")
     def analyze(
         req: IntelligenceRequest, request: Request, response: Response, wait: float = 60.0,

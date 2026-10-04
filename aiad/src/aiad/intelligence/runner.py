@@ -18,7 +18,7 @@ from aiad.core.router import PrivacyMode, Risk, TaskProfile
 from aiad.core.staging import think_options, thinking_available
 from aiad.core.trials import run_trial
 from aiad.hardware.detector import HardwareSnapshot, snapshot
-from aiad.intelligence import market
+from aiad.intelligence import market, text
 from aiad.intelligence.contracts import (
     IntelligenceRequest,
     IntelligenceResult,
@@ -31,7 +31,7 @@ from aiad.intelligence.safety import ContextRejected, check_context
 from aiad.models.registry import build_registry
 from aiad.providers.ollama_discovery import DEFAULT_ENDPOINT, discover
 
-SUPPORTED = {(market.DOMAIN, market.TASK_EXPLAIN)}
+SUPPORTED = {(market.DOMAIN, market.TASK_EXPLAIN), (text.DOMAIN, text.TASK_GENERATE)}
 DEFAULT_FAST_ATTEMPTS = 2
 DEFAULT_THINK_ATTEMPTS = 1
 
@@ -67,6 +67,9 @@ def run_intelligence(
     if (req.domain, req.task) not in SUPPORTED:
         known = ", ".join(f"{d}/{t}" for d, t in sorted(SUPPORTED))
         return _rejected(req, f"unsupported domain/task {req.domain}/{req.task}; supported: {known}")
+    if req.domain == text.DOMAIN:
+        return _run_text(req, conn, max_attempts=max_attempts, endpoint=endpoint, transport=transport,
+                         snap=snap, **run_kw)
     try:
         check_context(req.context)
         ctx = market.DecisionContext.model_validate(req.context)
@@ -148,4 +151,72 @@ def run_intelligence(
     base.validation = Validation(passed=False, checks=outcome.checks if outcome else [])
     reasons = trial.final_errors or (outcome.errors if outcome else [])
     base.warnings.append("analysis unavailable: " + "; ".join(reasons[:3]))
+    return base
+
+
+def _run_text(
+    req: IntelligenceRequest,
+    conn: sqlite3.Connection,
+    *,
+    max_attempts: int,
+    endpoint: str,
+    transport: httpx.BaseTransport | None,
+    snap: HardwareSnapshot | None,
+    **run_kw: Any,
+) -> IntelligenceResult:
+    """`text/generate`: the host's own instructions, AIAD's model choice and output validation."""
+    try:
+        check_context(req.context)
+        ctx = text.TextContext.model_validate(req.context)
+    except ContextRejected as exc:
+        return _rejected(req, str(exc))
+    except ValidationError as exc:
+        first = exc.errors()[0]
+        return _rejected(req, "context is not a valid text request: " + ".".join(str(p) for p in first["loc"]) + ": " + first["msg"])
+
+    base = IntelligenceResult(request_id=req.request_id, domain=req.domain, task=req.task, status="unavailable",
+                              data_quality={"purpose": ctx.purpose})
+    snap = snap or snapshot()
+    models = build_registry(discover(endpoint, transport=transport))
+    decision = decide_model(
+        None,
+        TaskProfile(category=text.CATEGORY, risk=Risk.LOW, validation_available=True,
+                    privacy_mode=PrivacyMode.LOCAL_ONLY),
+        models, snap, conn,
+    )
+    if decision.action != "run_local" or decision.model_id is None:
+        base.warnings.append("generation unavailable: " + decision.reason)
+        return base
+
+    last: dict[str, Any] = {}
+
+    def validate(answer: str) -> list[str]:
+        output, checks, errors = text.validate(answer, ctx)
+        last.update(output=output, checks=checks)
+        return errors
+
+    trial = run_trial(
+        conn, text.build_prompt(ctx), validate, category=text.CATEGORY, validator_name="text-generate",
+        max_attempts=max_attempts, max_tokens=ctx.max_tokens, timeout=180.0, model=decision.model_id,
+        json_mode=ctx.format == "json", endpoint=endpoint, transport=transport, snap=snap,
+        repair_suffix="Return the complete corrected answer only.", **run_kw,
+    )
+    usage = Usage(attempts=len(trial.attempts))
+    for a in trial.attempts:
+        base.model_path.append(ModelExecution(model_id=a.model_id or decision.model_id, mode="fast",
+                                              outcome=a.outcome,
+                                              failure_type=a.failure_type.value if a.failure_type else None))
+        if a.result:
+            usage.prompt_tokens += a.result.prompt_tokens or 0
+            usage.completion_tokens += a.result.completion_tokens or 0
+            usage.seconds += a.result.total_seconds or 0.0
+    usage.seconds = round(usage.seconds, 1)
+    base.usage = usage
+    if trial.passed and last.get("output") is not None:
+        base.status = "ok"
+        base.result = last["output"]
+        base.validation = Validation(passed=True, checks=last.get("checks", []))
+        return base
+    base.validation = Validation(passed=False, checks=last.get("checks", []))
+    base.warnings.append("generation unavailable: " + "; ".join((trial.final_errors or [])[:3]))
     return base

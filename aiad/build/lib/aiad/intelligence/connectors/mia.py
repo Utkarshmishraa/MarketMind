@@ -1,0 +1,222 @@
+"""Read-only connector that pulls market evidence from MIA's existing HTTP API.
+
+AIAD owns all AI logic and all validation, so it fetches and checks the data itself; MIA needs no
+changes until its own AI call sites are cleaned up later. The connector can only GET a fixed
+allowlist of MIA endpoints, only talks to loopback or private addresses, caps response size, never
+follows redirects, never sends credentials, and turns every failure into a short safe message.
+Everything returned is validated before AIAD uses it.
+"""
+from __future__ import annotations
+
+import ipaddress
+import json
+import os
+from typing import Any
+from urllib.parse import urlsplit
+
+import httpx
+
+from aiad.analytics.trades import TradeRecord
+from aiad.intelligence.market import DecisionContext
+from aiad.intelligence.safety import ContextRejected, check_context
+
+DEFAULT_URL = "http://127.0.0.1:8001"
+ALLOWED_GET = frozenset({
+    "/health",
+    "/api/orchestrator/decision",
+    "/api/orchestrator/history",
+    "/api/orchestrator/ideas",
+    "/api/orchestrator/paper-trades",
+    "/api/orchestrator/status",
+})
+MAX_RESPONSE_BYTES = 2 * 1024 * 1024
+PAGE = 200
+MAX_PAGES = 5
+
+
+class ConnectorError(Exception):
+    """A short message that is safe to show to a user; never contains response bodies or secrets."""
+
+
+def validate_base_url(url: str) -> str:
+    parts = urlsplit(url)
+    if parts.scheme not in {"http", "https"} or not parts.hostname:
+        raise ConnectorError("MIA URL must be http(s) with a host")
+    if parts.username or parts.password or parts.query or parts.fragment or parts.path.strip("/"):
+        raise ConnectorError("MIA URL must be just scheme://host:port, with no credentials or path")
+    host = parts.hostname
+    if host != "localhost":
+        try:
+            ip = ipaddress.ip_address(host)
+        except ValueError as exc:
+            raise ConnectorError("MIA URL host must be localhost or a private IP address") from exc
+        if not (ip.is_loopback or ip.is_private):
+            raise ConnectorError("MIA URL must point at this machine or a private network, not the internet")
+    return f"{parts.scheme}://{parts.netloc}"
+
+
+class MiaConnector:
+    def __init__(
+        self,
+        base_url: str | None = None,
+        *,
+        timeout: float = 5.0,
+        transport: httpx.BaseTransport | None = None,
+    ) -> None:
+        self.base_url = validate_base_url(base_url or os.environ.get("AIAD_MIA_URL") or DEFAULT_URL)
+        self._timeout = timeout
+        self._transport = transport
+
+    # -- transport --------------------------------------------------------------------------
+
+    def _get(self, path: str, params: dict[str, Any] | None = None) -> Any:
+        if path not in ALLOWED_GET:
+            raise ConnectorError("that MIA endpoint is not allowed")
+        try:
+            with httpx.Client(
+                base_url=self.base_url, timeout=self._timeout, transport=self._transport,
+                follow_redirects=False,
+            ) as client, client.stream("GET", path, params=params) as resp:
+                if resp.status_code != 200:
+                    raise ConnectorError(f"MIA returned HTTP {resp.status_code}")
+                body = bytearray()
+                for chunk in resp.iter_bytes():
+                    body.extend(chunk)
+                    if len(body) > MAX_RESPONSE_BYTES:
+                        raise ConnectorError("MIA response is larger than the allowed size")
+        except httpx.TimeoutException as exc:
+            raise ConnectorError("MIA did not answer in time") from exc
+        except httpx.HTTPError as exc:
+            raise ConnectorError("MIA is not reachable") from exc
+        try:
+            return json.loads(bytes(body))
+        except ValueError as exc:
+            raise ConnectorError("MIA returned something that is not JSON") from exc
+
+    # -- validated reads --------------------------------------------------------------------
+
+    def health(self) -> dict[str, Any]:
+        try:
+            data = self._get("/health")
+        except ConnectorError as exc:
+            return {"reachable": False, "detail": str(exc)}
+        report = data if isinstance(data, dict) else {}
+        # MIA's health reports per-service states under "platform"; older shapes use "status".
+        return {"reachable": True, "status": report.get("status") or report.get("platform")}
+
+    @staticmethod
+    def _decision(raw: Any) -> dict[str, Any]:
+        if not isinstance(raw, dict):
+            raise ConnectorError("MIA decision is not an object")
+        try:
+            check_context(raw)  # credentials or oversized data from MIA are refused, not forwarded
+            DecisionContext.model_validate(raw)
+        except ContextRejected as exc:
+            raise ConnectorError("MIA data was refused: " + str(exc)) from exc
+        except ValueError as exc:
+            raise ConnectorError("MIA data is not a valid decision") from exc
+        return raw
+
+    def latest_decision(self) -> dict[str, Any]:
+        return self._decision(self._get("/api/orchestrator/decision"))
+
+    def decision_history(self, limit: int = 50) -> list[dict[str, Any]]:
+        data = self._get("/api/orchestrator/history", {"limit": max(1, min(limit, PAGE))})
+        items = data.get("items") if isinstance(data, dict) else None
+        if not isinstance(items, list):
+            raise ConnectorError("MIA history has an unexpected shape")
+        out = []
+        for item in items:
+            try:
+                out.append(self._decision(item))
+            except ConnectorError:
+                continue  # one malformed record does not hide the rest
+        return out
+
+    def ideas(self, mode: str = "live", limit: int = 200) -> list[dict[str, Any]]:
+        """MIA's alert ideas with their events, for comparison with reference alerts. Read-only."""
+        if mode not in {"live", "test"}:
+            raise ConnectorError("unsupported ideas mode")
+        data = self._get("/api/orchestrator/ideas", {"mode": mode, "limit": max(1, min(limit, PAGE))})
+        items = data.get("items") if isinstance(data, dict) else None
+        if not isinstance(items, list):
+            raise ConnectorError("MIA ideas have an unexpected shape")
+        out = []
+        for item in items:
+            if not isinstance(item, dict):
+                continue
+            try:
+                check_context(item)
+            except ContextRejected:
+                continue  # a record with credential-like content is dropped, not forwarded
+            out.append(item)
+        return out
+
+    def paper_trades(self, max_records: int = 1000) -> tuple[list[TradeRecord], int]:
+        """Return (trades, skipped). Records that cannot be understood are counted, not guessed."""
+        records: list[TradeRecord] = []
+        skipped = 0
+        for page in range(MAX_PAGES):
+            try:
+                data = self._get("/api/orchestrator/paper-trades", {"limit": PAGE, "offset": page * PAGE})
+            except ConnectorError as exc:
+                raise ConnectorError(f"MIA could not provide paper trades: {exc}") from exc
+            items = data.get("items") if isinstance(data, dict) else None
+            if not isinstance(items, list):
+                raise ConnectorError("MIA trades have an unexpected shape")
+            for i, raw in enumerate(items):
+                trade = normalize_trade(raw, page * PAGE + i)
+                if trade is None:
+                    skipped += 1
+                else:
+                    records.append(trade)
+            if len(items) < PAGE or len(records) >= max_records:
+                break
+        return records[:max_records], skipped
+
+
+def _payload(raw: dict[str, Any]) -> dict[str, Any]:
+    payload = raw.get("payload_json") or raw.get("payload")
+    if isinstance(payload, str):
+        try:
+            payload = json.loads(payload)
+        except ValueError:
+            payload = None
+    return payload if isinstance(payload, dict) else {}
+
+
+def normalize_trade(raw: Any, index: int = 0) -> TradeRecord | None:
+    """Map a Trade Tracker row to a TradeRecord, using only fields that are actually present."""
+    if not isinstance(raw, dict):
+        return None
+    extra = _payload(raw)
+
+    def pick(*keys: str) -> Any:
+        for source in (raw, extra):
+            for key in keys:
+                if source.get(key) is not None:
+                    return source[key]
+        return None
+
+    direction = pick("direction", "option_type")
+    if direction not in ("CE", "PE"):
+        direction = None
+    try:
+        return TradeRecord.model_validate({
+            "trade_id": str(pick("trade_id", "id") or f"row-{index}"),
+            "underlying": str(pick("underlying", "symbol", "instrument") or "NIFTY")[:40],
+            "direction": direction,
+            "state": str(pick("state", "status") or "UNKNOWN"),
+            "mode": pick("mode"),
+            "entry_price": pick("entry_price", "entry"),
+            "exit_price": pick("exit_price"),
+            "pnl_points": pick("pnl_points"),
+            "stop": pick("stop", "stop_loss"),
+            "lot_size": pick("lot_size"),
+            "opened_at": pick("opened_at", "triggered_at", "created_at"),
+            "closed_at": pick("closed_at", "exited_at", "updated_at"),
+            "regime": pick("regime"),
+            "setup_state": pick("setup_state", "setup"),
+        })
+    except ValueError:
+        return None
