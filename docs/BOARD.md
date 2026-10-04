@@ -13,17 +13,17 @@ history. MIA's **Development** page reads this file.
 **Statuses**: TODO → IN PROGRESS → IN REVIEW → DONE (or BLOCKED with the reason). Work happens on MarketMind `develop`.
 
 <!-- status:start -->
-**Status at a glance** — generated 04 Oct 2026 22:20 IST (after `418723c`) by `python scripts/board_summary.py`; do not edit by hand.
+**Status at a glance** — generated 04 Oct 2026 22:22 IST (after `4b637a4`) by `python scripts/board_summary.py`; do not edit by hand.
 
 | Owner | IN PROGRESS | IN REVIEW | BLOCKED | TODO | BACKLOG | DONE |
 |---|---|---|---|---|---|---|
 | Claude | 1 | 25 | 2 | 3 | 14 | 7 |
-| Codex |  | 2 |  | 2 | 2 | 2 |
+| Codex |  | 3 |  | 1 | 2 | 2 |
 | User | 1 |  | 1 | 3 | 2 | 1 |
 
 **In Progress:** T-120 (User), T-020 (Claude)
 
-**In Review:** T-123 (Claude), T-103 (Claude), T-104 (Claude), T-108 (Claude), T-101 (Claude), T-131 (Claude), T-132 (Claude), T-133 (Claude), T-134 (Claude), T-135 (Claude), T-136 (Claude), T-137 (Claude), T-130 (Claude), T-089 (Claude), T-085 (Claude), T-088 (Claude), T-062 (Claude), T-110 (Codex), T-138 (Claude), T-139 (Claude), T-140 (Claude), T-141 (Claude), T-142 (Claude), T-144 (Claude), T-114 (Claude), T-102 (Claude), T-071 (Codex)
+**In Review:** T-123 (Claude), T-103 (Claude), T-104 (Claude), T-108 (Claude), T-101 (Claude), T-131 (Claude), T-132 (Claude), T-133 (Claude), T-134 (Claude), T-135 (Claude), T-136 (Claude), T-137 (Claude), T-130 (Claude), T-089 (Claude), T-085 (Claude), T-088 (Claude), T-062 (Claude), T-110 (Codex), T-138 (Claude), T-139 (Claude), T-140 (Claude), T-141 (Claude), T-142 (Claude), T-144 (Claude), T-114 (Claude), T-125 (Codex), T-102 (Claude), T-071 (Codex)
 
 **Blocked:** T-113 (User), T-097 (Claude), T-016 (Claude)
 <!-- status:end -->
@@ -72,7 +72,7 @@ history. MIA's **Development** page reads this file.
 | T-120 | Install the RTX 5070 Ti analysis machine: `docs/RTX5070TI_SETUP.md` §1 (`bootstrap.ps1 -AnalysisProviders "claude,codex,local" -LocalShadow -InstallCloudCli`) | User | Claude | IN PROGRESS (4 Oct evening) — attempt 2 stopped at "application checkout": git 2.34 "dubious ownership" on the Windows-folder .git; fixed (trust .git too, show clone error); also: services now run suite scripts from /opt/marketmind (Windows paths with spaces), `cc4f54a`; user re-running | Both apps open, `marketmind health` PASS, Qwen 14B pulled |
 | T-121 | Log the Claude and Codex CLIs in as the service user and run `marketmind ai check` (`docs/RTX5070TI_SETUP.md` §2) | User | Claude | TODO | Both show OK (or RATE_LIMITED when at limit) |
 | T-122 | Weekly review of `marketmind ai compare` + sampled answers; propose the provider order change towards local-only | Claude | User | TODO | Written recommendation with numbers |
-| T-125 | Make `ProviderManager._zerodha_credentials()` public (`zerodha_credentials()`) and use it in `mia/orchestrator/api.py` (3 call sites) and `providers.py`; no behaviour change | Codex | Claude | TODO | `python -m pytest orchestrator/tests -q` passes |
+| T-125 | Make `ProviderManager._zerodha_credentials()` public (`zerodha_credentials()`) and use it in `mia/orchestrator/api.py` (3 call sites) and `providers.py`; no behaviour change | Codex | Claude | IN REVIEW (4 Oct; Orchestrator suite 233 passed) | Public accessor now used by all four API call sites and both provider self-calls. A private compatibility wrapper remains for out-of-scope callers in `ideas/service.py`, `watch_market.py`, and existing tests. Validation: Orchestrator 233 passed, 2 deprecation warnings. |
 
 ## P2 — AIAD platform
 

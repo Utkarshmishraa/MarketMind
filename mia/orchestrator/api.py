@@ -373,7 +373,7 @@ def create_app(
             cached = option_chart_cache.get(cache_key)
             if cached and time.monotonic() - cached[0] < 60:
                 return cached[1]
-            key, token = manager._zerodha_credentials()
+            key, token = manager.zerodha_credentials()
             now = datetime.now(timezone.utc)
             days = {'1m':7, '3m':14, '5m':14, '15m':30, '60m':60, 'day':365}[timeframe]
             try:
@@ -459,7 +459,7 @@ def create_app(
             cached=option_chart_cache.get(key)
             if cached and time.monotonic()-cached[0]<60:
                 return cached[1]
-            api_key, access_token = manager._zerodha_credentials()
+            api_key, access_token = manager.zerodha_credentials()
             if not api_key or not access_token:
                 raise HTTPException(503,"Kite historical data credentials unavailable")
             now=datetime.now(timezone.utc)
@@ -567,7 +567,7 @@ def create_app(
         await _asyncio.gather(*probes, return_exceptions=True)
 
         try:
-            key, token = manager._zerodha_credentials()
+            key, token = manager.zerodha_credentials()
             zerodha = "configured" if key and token else "unconfigured"
         except (ProviderError, OSError):
             zerodha = "unavailable"
@@ -732,7 +732,7 @@ def create_app(
         if days < 1 or days > 60:
             raise HTTPException(status_code=422, detail="days must be between 1 and 60")
 
-        api_key, access_token = manager._zerodha_credentials()
+        api_key, access_token = manager.zerodha_credentials()
         if not api_key or not access_token:
             raise HTTPException(status_code=503, detail="Zerodha credentials not configured")
 

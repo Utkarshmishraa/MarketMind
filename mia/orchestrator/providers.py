@@ -118,7 +118,7 @@ class ProviderManager:
                 status=DataStatus.MISSING if configured else DataStatus.UNCONFIGURED,
             )
 
-    def _zerodha_credentials(self) -> tuple[str | None, str | None]:
+    def zerodha_credentials(self) -> tuple[str | None, str | None]:
         try:
             api_key, access_token = current_kite_credentials(self.settings)
         except (ValueError, OSError) as exc:
@@ -127,6 +127,10 @@ class ProviderManager:
             ) from exc
         self._configured[Source.ZERODHA] = bool(api_key and access_token)
         return api_key, access_token
+
+    def _zerodha_credentials(self) -> tuple[str | None, str | None]:
+        """Compatibility wrapper for callers outside the public accessor migration."""
+        return self.zerodha_credentials()
 
     async def _get_json(
         self,
@@ -268,7 +272,7 @@ class ProviderManager:
         }
 
     async def _fetch_zerodha(self) -> CanonicalMarketSnapshot:
-        api_key, access_token = self._zerodha_credentials()
+        api_key, access_token = self.zerodha_credentials()
         if not api_key or not access_token:
             raise ProviderError(
                 "Zerodha credentials are not configured", DataStatus.UNCONFIGURED
@@ -319,7 +323,7 @@ class ProviderManager:
         self,
         instruments: list[str],
     ) -> list[dict[str, Any]]:
-        api_key, access_token = self._zerodha_credentials()
+        api_key, access_token = self.zerodha_credentials()
         if not api_key or not access_token:
             raise ProviderError(
                 "Zerodha credentials are not configured", DataStatus.UNCONFIGURED
