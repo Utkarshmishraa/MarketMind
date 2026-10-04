@@ -701,3 +701,17 @@ export async function askResearch({query, symbol, sourceType, asOf}) {
   if(!response.ok) throw new Error('Research source request failed');
   return response.json();
 }
+
+// ── Session control (operator's daily actions; read-only towards trading) ──
+async function sessionPost(path, body) {
+  const response = await tracedFetch(`${AI_BASE_URL}${path}`, { method: 'POST', cache: 'no-store', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
+  const data = await response.json().catch(() => ({}));
+  if (!response.ok) throw new Error(typeof data.detail === 'string' ? data.detail : `Request failed (${response.status})`);
+  return data;
+}
+export const getSessionToday = () => aiFetch('/session/today');
+export const getSessionNotes = () => aiFetch('/session/notes');
+export const getSessionScreenshots = () => aiFetch('/session/screenshots');
+export const confirmSessionStep = (step, note = '') => sessionPost('/session/confirm', { step, note });
+export const addSessionNote = (text, category = 'observation') => sessionPost('/session/notes', { text, category });
+export const addSessionScreenshot = (payload) => sessionPost('/session/screenshots', payload);

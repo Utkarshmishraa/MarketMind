@@ -18,6 +18,7 @@ const NAV_GROUPS = [
   {
     label: 'Workspace',
     items: [
+      { href: '/session', label: 'Session control' },
       { href: '/dashboard', label: 'Dashboard' },
       { href: '/insight', label: 'Market insights' },
       { href: '/orchestrator', label: 'Orchestrator' },

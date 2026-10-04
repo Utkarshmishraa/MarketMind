@@ -496,6 +496,8 @@ def create_app() -> FastAPI:
     app.include_router(fno_router)
     from src.controllers.development_controller import router as development_router
     app.include_router(development_router)
+    from src.controllers.session_controller import router as session_router
+    app.include_router(session_router)
 
     log.event(
         "application_ready",
