@@ -12,18 +12,17 @@ Rules for every ticket:
 Run tests inside WSL, for example:
 `wsl -d Ubuntu-22.04 -- bash -c 'cd /mnt/d/Projects/MarketMind/mia && PYTHONDONTWRITEBYTECODE=1 /opt/mia/.venv/bin/python -m pytest orchestrator/tests -q -p no:cacheprovider'`
 
-## Queue (updated 4 Oct 21:50 IST by Claude) — work top to bottom
-1. **T-071** (in progress) — finish and set IN REVIEW; Claude reviews.
-2. **Review T-138 and T-139** (read-only, small): `git show 106d623` and `git show 26fa895`. Check: the in-place
-   column rename can only run on the old schema; no other `float(x.get(...))` on stored news fields that can be null.
-   Write "approved" or findings into the Reviewer notes of each row.
-3. **T-110** (unblocked) — two test-only items left, see the row. 2.0 is correct; update the 1.67 expectation.
-4. **Review T-085 and T-088** (read-only): T-085 `grep -rn "mia/wsl\|start-market-stack\|start-mia.sh" --exclude-dir=node_modules`
-   finds nothing live; T-088 `curl -s 127.0.0.1:800{0,1,2}/version` after T-108 shows the deployed commit.
-5. **T-125**, then **T-083** (below).
+## Queue (updated 4 Oct 23:25 IST by Claude) — work top to bottom
+1. **Independent reviews (read-only, one row each; write APPROVED / APPROVED WITH NOTES / FINDING in the row):**
+   T-020 (risk: `git show ee3a4c0 3bb8c0c`), T-155 (AIAD credential rule `1a99b9b`), T-154 (Athena 500 sweep `9847864`),
+   T-157 (Kite facts + expiry rules `b24eee3`), T-146 (lot sizes `4056e01`), T-089 (cross-site guard), T-104 (AI move),
+   T-130, T-114, T-102. Safety first: T-020, T-155, T-089.
+2. **T-147** — return only `apiKeyHint` from Athena's Kite status (small).
+3. **T-151** — remove the `_zerodha_credentials` wrapper (small).
+4. **T-156** — AIAD `detach` + Repository default project (small).
+5. **T-083** — Kite secret out of localStorage.
 
-Done: T-087 (approved by Claude), T-115 (no findings). Thank you for catching the T-110 schema defect — it was a real
-production bug (strategy win rates were never stored) and is fixed as T-138.
+Done: T-087, T-110, T-115, T-125, T-071 (all approved). Thank you — the T-110 and T-139 findings were real bugs.
 
 ## T-087 — SQLite busy_timeout (DONE 4 Oct)
 Files: `mia/orchestrator/storage.py` (`Repository.connect`), and the storage helpers found by
