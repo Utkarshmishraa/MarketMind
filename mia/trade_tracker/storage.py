@@ -26,6 +26,7 @@ class TradeRepository:
     def connect(self) -> Iterator[sqlite3.Connection]:
         self.database_path.parent.mkdir(parents=True, exist_ok=True)
         conn = sqlite3.connect(self.database_path, timeout=10)
+        conn.execute("PRAGMA busy_timeout = 30000")
         conn.row_factory = sqlite3.Row
         conn.execute("PRAGMA journal_mode = WAL")
         try:

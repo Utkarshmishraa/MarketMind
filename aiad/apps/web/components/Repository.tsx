@@ -164,9 +164,10 @@ export default function Repository() {
       {projects === null && <p className="muted">Loading…</p>}
       {projects !== null && projects.length === 0 && (
         <div className="notice warn">
-          <strong>No repository attached yet.</strong> Attach one from a terminal in the AIAD folder, then reload:
-          <pre className="code">.venv/Scripts/ai-router attach D:\path\to\your\repo</pre>
-          AIAD only reads it. The UI cannot attach folders by itself, by design.
+          <strong>No repository attached yet.</strong> Attach MarketMind (or any project) from Windows PowerShell, then reload:
+          <pre className="code">wsl -u root -- marketmind attach</pre>
+          Another project: <code>wsl -u root -- marketmind attach /mnt/d/path/to/repo</code>. AIAD only reads it;
+          the UI cannot attach folders by itself, by design.
         </div>
       )}
 

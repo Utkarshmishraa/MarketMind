@@ -37,6 +37,7 @@ class IdeaStore:
     def connect(self) -> Iterator[sqlite3.Connection]:
         self.database_path.parent.mkdir(parents=True, exist_ok=True)
         connection = sqlite3.connect(self.database_path, timeout=10)
+        connection.execute("PRAGMA busy_timeout = 30000")
         connection.row_factory = sqlite3.Row
         try:
             with connection:
