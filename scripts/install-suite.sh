@@ -175,7 +175,11 @@ STEP="AI machine settings"
 install -d -m 0755 /etc/aiad
 ENVA=/etc/aiad/aiad.env; touch "$ENVA"; chmod 0644 "$ENVA"
 setenv_a() { grep -q "^$1=" "$ENVA" && sed -i "s|^$1=.*|$1=$2|" "$ENVA" || echo "$1=$2" >> "$ENVA"; }
-if ! grep -q '^AIAD_PREFERRED_LOCAL_MODEL=' "$ENVA" && [ "${VRAM_MB:-0}" -ge 10000 ]; then setenv_a AIAD_PREFERRED_LOCAL_MODEL qwen3:14b; fi
+# auto: AIAD picks the largest installed instruct Qwen that fits this GPU fully (qwen3:14b on 12 GB, qwen3:8b
+# otherwise); set a tag here to pin one. Keep-alive holds the model on the GPU between requests (Ollama's own
+# default unloads it after 5 minutes, which looks like "model not on VRAM").
+grep -q '^AIAD_PREFERRED_LOCAL_MODEL=' "$ENVA" || setenv_a AIAD_PREFERRED_LOCAL_MODEL auto
+grep -q '^AIAD_KEEP_ALIVE=' "$ENVA" || setenv_a AIAD_KEEP_ALIVE 2h
 grep -q '^AIAD_ANALYSIS_PROVIDERS=' "$ENVA" || setenv_a AIAD_ANALYSIS_PROVIDERS local
 [ -n "$PROVIDERS" ] && setenv_a AIAD_ANALYSIS_PROVIDERS "$PROVIDERS"
 [ "$LOCAL_SHADOW" -eq 1 ] && setenv_a AIAD_LOCAL_SHADOW 1
@@ -186,7 +190,7 @@ if [ "$CLOUD_CLI" -eq 1 ]; then
   /usr/bin/npm install -g --no-audit --no-fund @anthropic-ai/claude-code @openai/codex >>"$LOG" 2>&1 \
     || warn_ "CLI install failed; cloud providers stay unavailable (local Qwen still answers)"
 fi
-pass "AI settings: $(grep -E '^AIAD_(PREFERRED_LOCAL_MODEL|ANALYSIS_PROVIDERS|LOCAL_SHADOW|REQUEST_DETAIL_DAYS)=' "$ENVA" | tr '\n' ' ')"
+pass "AI settings: $(grep -E '^AIAD_(PREFERRED_LOCAL_MODEL|KEEP_ALIVE|ANALYSIS_PROVIDERS|LOCAL_SHADOW|REQUEST_DETAIL_DAYS)=' "$ENVA" | tr '\n' ' ')"
 
 STEP="start AIAD"
 systemctl restart aiad-api aiad-web

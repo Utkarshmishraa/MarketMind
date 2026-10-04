@@ -8,13 +8,13 @@ reasons only, never model reasoning.
 """
 from __future__ import annotations
 
-import os
 import sqlite3
 from enum import StrEnum
 from typing import Literal
 
 from pydantic import BaseModel, Field
 
+from aiad.core.preferred import auto_model, configured_model_id
 from aiad.core.types import FailureType
 from aiad.hardware.detector import HardwareSnapshot
 from aiad.hardware.planner import ResourcePlan, plan
@@ -162,7 +162,11 @@ def route(
             f"({', '.join(sorted(needed))})",
         )
 
-    scored: list[tuple[tuple[int, int, int, int, int], ModelDefinition, ResourcePlan, TrustLevel]] = []
+    configured_id = configured_model_id()
+    # The hardware pick only chooses among the preferred families; RouterConfig(preferred_families=[]) turns it off.
+    family = [m for m in candidates if any(m.id.lower().startswith(f.lower()) for f in cfg.preferred_families)]
+    auto = None if configured_id else auto_model(family, snap)
+    scored: list[tuple[tuple[int, int, int, int, int, int], ModelDefinition, ResourcePlan, TrustLevel]] = []
     rejected: list[str] = []
     for m in candidates:
         rp = plan(snap, m, num_ctx=num_ctx)
@@ -170,12 +174,16 @@ def route(
             rejected.append(f"{m.id}: {rp.reasons[0]}")
             continue
         level = assess(conn, model_key(m.digest, m.id), profile.category, cfg.trust_policy).level
-        # The machine's preferred model (AIAD_PREFERRED_LOCAL_MODEL, e.g. qwen3:14b on a 12 GB GPU) wins when it
-        # fits; then higher trust, then no-new-memory (resident), then preferred family, then smaller.
+        # A configured preferred model (AIAD_PREFERRED_LOCAL_MODEL) wins when it fits; then higher trust, then
+        # no-new-memory (resident), then the model chosen from the GPU when unset/"auto" (largest instruct Qwen
+        # that fits fully, e.g. qwen3:14b on 12 GB: it never evicts a resident model), then preferred family,
+        # then smaller.
         preferred = any(m.id.lower().startswith(f.lower()) for f in cfg.preferred_families)
-        pinned = m.id == os.environ.get("AIAD_PREFERRED_LOCAL_MODEL", "").strip()
+        pinned = configured_id is not None and m.id == configured_id
+        hardware_pick = auto is not None and m.id == auto.id
         scored.append((
-            (0 if pinned else 1, -_TRUST_RANK[level], 0 if m.resident else 1, 0 if preferred else 1, m.size_bytes or 0),
+            (0 if pinned else 1, -_TRUST_RANK[level], 0 if m.resident else 1, 0 if hardware_pick else 1,
+             0 if preferred else 1, m.size_bytes or 0),
             m, rp, level,
         ))
     if not scored:

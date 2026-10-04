@@ -203,6 +203,17 @@ def test_cpu_busy_blocks_local(conn):
     assert d.action == "blocked" and "CPU load" in d.reason
 
 
+def test_unconfigured_machine_prefers_largest_model_that_fits_its_gpu(conn, monkeypatch):
+    monkeypatch.delenv("AIAD_PREFERRED_LOCAL_MODEL", raising=False)
+    big, small = model("qwen3:14b", "d14", size=8.6), model("qwen3:8b", "d8", size=4.9)
+    assert route(TaskProfile(category="log-analysis"), [small, big], snap(12), conn).model_id == "qwen3:14b"
+    assert route(TaskProfile(category="log-analysis"), [small, big], snap(8), conn).model_id == "qwen3:8b"
+    resident_small = model("qwen3:8b", "d8r", size=4.9, resident=True)
+    assert route(TaskProfile(category="log-analysis"), [resident_small, big], snap(12), conn).model_id == "qwen3:8b"
+    monkeypatch.setenv("AIAD_PREFERRED_LOCAL_MODEL", "qwen3:8b")
+    assert route(TaskProfile(category="log-analysis"), [small, big], snap(12), conn).model_id == "qwen3:8b"
+
+
 def test_preferred_family_breaks_ties_but_never_overrides_trust_or_residency(conn):
     qwen = model("qwen3:8b", "dq", size=4.9)
     llama = model("llama3.1:8b", "dl", size=4.6)  # smaller, which would win on size alone

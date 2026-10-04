@@ -13,6 +13,7 @@ from typing import Any
 import httpx
 from pydantic import BaseModel
 
+from aiad.core.preferred import instruct_qwens, preferred_model_id
 from aiad.core.types import FailureType
 from aiad.hardware.detector import GpuInfo, HardwareSnapshot, snapshot
 from aiad.hardware.planner import ResourcePlan, plan
@@ -51,15 +52,22 @@ def hardware_profile(snap: HardwareSnapshot) -> str:
     return f"{gpu.name}/{gpu.vram_total / GIB:.0f}GB-VRAM/{ram}"
 
 
-def pick_model(models: list[ModelDefinition], requested: str | None = None) -> ModelDefinition | None:
-    """Prefer an explicit choice; else a resident local Qwen (no new memory), else smallest Qwen."""
+def pick_model(models: list[ModelDefinition], requested: str | None = None,
+               snap: HardwareSnapshot | None = None) -> ModelDefinition | None:
+    """Prefer an explicit choice; else a resident local Qwen (no new memory), else the machine's preferred
+    model (configured, or chosen from the GPU: see `aiad.core.preferred`), else the smallest instruct Qwen.
+    Base (completion-only) models are never a default: one answered an 'OK' prompt with unrelated text."""
     local = [m for m in models if m.local_verified and "text" in m.declared_capabilities]
     if requested:
         return next((m for m in local if m.id == requested), None)
-    qwen = [m for m in local if "qwen" in m.id.lower() and "coding" in m.declared_capabilities]
+    qwen = instruct_qwens(local)
     resident = [m for m in qwen if m.resident]
     if resident:
         return resident[0]
+    preferred = preferred_model_id(qwen, snap)
+    pinned = next((m for m in qwen if m.id == preferred), None)
+    if pinned:
+        return pinned
     return min(qwen, key=lambda m: m.size_bytes or 0, default=None)
 
 
@@ -95,7 +103,7 @@ def run_task(
         return RunReport(
             outcome="error", failure_type=FailureType.ENVIRONMENT_FAILURE, message=disc.error
         )
-    chosen = pick_model(build_registry(disc), model)
+    chosen = pick_model(build_registry(disc), model, snap)
     if chosen is None:
         return RunReport(
             outcome="rejected",

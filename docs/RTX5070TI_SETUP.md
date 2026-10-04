@@ -22,7 +22,7 @@ git checkout main        # or develop until the release PR is merged
 ```
 
 The installer sets up WSL + MIA + AIAD + Ollama, pulls `qwen3:8b` and `qwen3:14b` (12 GB GPU), sets
-`AIAD_PREFERRED_LOCAL_MODEL=qwen3:14b`, installs the two CLIs and creates the **MarketMind** desktop icon.
+`AIAD_PREFERRED_LOCAL_MODEL=auto` (AIAD then picks qwen3:14b, the largest model that fits the 12 GB GPU) and `AIAD_KEEP_ALIVE=2h`, installs the two CLIs and creates the **MarketMind** desktop icon.
 Plain `.\Launch-MarketMind.cmd` works too; it installs local-only (no cloud providers).
 
 ## 2. Log the CLIs in (once, as the service user)
@@ -53,7 +53,8 @@ Edit `/etc/aiad/aiad.env` (or re-run `bash scripts/install-suite.sh --analysis-p
 | `AIAD_ANALYSIS_PROVIDERS=local,claude,codex` | Local first; cloud only when local fails validation |
 | `AIAD_ANALYSIS_PROVIDERS=local` | Local only — the end state once `ai compare` is good enough |
 | `AIAD_LOCAL_SHADOW=1` | Local also answers every cloud-answered request (for the comparison) |
-| `AIAD_PREFERRED_LOCAL_MODEL=qwen3:14b` | Local model used when it fits in memory |
+| `AIAD_PREFERRED_LOCAL_MODEL=auto` | `auto`: largest installed instruct Qwen that fits the GPU fully (qwen3:14b on 12 GB, else qwen3:8b); a tag pins one. Used when it fits in free memory |
+| `AIAD_KEEP_ALIVE=2h` | How long Ollama keeps the model on the GPU after a request (Ollama's default is 5 minutes) |
 
 Then `wsl -u root -- systemctl restart aiad-api`.
 
