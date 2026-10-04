@@ -61,9 +61,9 @@ jobs:
     max_retries: 1
 
   - name: scoreboard
-    # Daily selection/outcome scoreboard (module being built by another agent; CLI args to confirm).
+    # Daily outcome scoreboard for the live session (T-182): accuracy, net rupees after costs, vs Liquide.
     module: replay_lab.tools.scoreboard
-    args: []
+    args: ["--sessions", "{session}", "--mode", "live"]
     schedule: {after_close_minutes: 90}      # 17:00 IST, after the archives above
     trading_days_only: true
     catch_up: latest

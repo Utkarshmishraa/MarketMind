@@ -1,0 +1,111 @@
+# Selection model pipeline settings (replay_lab/selection, T-184 / T-188 / T-014).
+# Shadow research only: the pipeline writes a report and a ranking file. It never changes live alerts,
+# never approves a trade and never promotes itself; promotion goes through T-187 + user approval.
+# Every report records this file's version hash. Thresholds below are UNCALIBRATED starting values.
+schema_version: 1
+algorithm_version: selection-v1
+
+data:
+  # Replay cache roots, first existing wins (relative paths are relative to mia/). The deployed WSL stack
+  # keeps the Kite cache under /opt/marketmind; a development checkout normally has none.
+  roots: [replay_lab/data, /opt/marketmind/mia/replay_lab/data]
+  # Replay idea database (IdeaStore, read-only use). Relative to the chosen data root when not absolute.
+  idea_database: replay.sqlite3
+  # Universe catalogue with each member's `industry` (sector for relative strength).
+  catalogue: catalogue/nifty_total_market.json
+  # Idea symbol -> cache symbol (index roots are stored under their index name).
+  symbol_aliases: {NIFTY: "NIFTY 50", BANKNIFTY: "NIFTY BANK"}
+  benchmark: "NIFTY 50"
+  # India VIX daily history in the cache (Kite instrument token 264969, "NSE:INDIA VIX"). The pipeline never
+  # downloads it; fetch with replay_lab.tools.fetch_history before 09:00 IST if it is missing.
+  vix_files: [history/INDIA_VIX_day.json, universe/day/INDIA VIX.json]
+  output_dir: replay_lab/reports/selection
+
+dataset:
+  # Idea families turned into rows. Option families only: the outcome labeller prices option premiums.
+  families: [STAGED_BREAKOUT, STAGED_BREAKDOWN, INTRADAY_BREAKOUT, INTRADAY_BREAKDOWN]
+  # Signal time = the moment the idea is published (decision time for selection); features use data <= it.
+  signal_events: [IDEA, NEW_IDEA]
+  # Entry = activation (staged) or the idea's own entry time (intraday).
+  activation_events: [ACTIVATED, NEW_IDEA]
+  # Bar length of the minute cache (a bar is known at ts + bar_minutes).
+  bar_minutes: 1
+  lots: 1
+
+features:
+  # Model inputs (order is the coefficient order in reports). Remove a name to drop it from the model.
+  model_inputs:
+    - breakout_strength_atr
+    - volume_pace
+    - recent_volume_ratio
+    - vwap_distance_atr
+    - gap_atr
+    - rs_vs_nifty_pct
+    - rs_vs_sector_pct
+    - breadth_above_vwap
+    - breadth_above_prev_close
+    - option_iv
+    - days_to_expiry
+    - moneyness_pct
+    - reward_risk_t1
+    - risk_rupees
+    - minutes_since_open
+    - nifty_trend_aligned
+    - own_trend_aligned
+    - nifty_adx
+    - vix_level
+    - vix_percentile
+    - daily_breadth_above_ema
+    - news_count_short
+    - news_count_long
+  session_open: "09:15"
+  session_minutes: 375
+  recent_volume_minutes: 5        # recent_volume_ratio = mean of last N 1-minute volumes / earlier session mean
+  sector_min_peers: 3             # sector relative strength needs at least this many peers with data
+  breadth_min_symbols: 20         # intraday breadth needs this many symbols with data at the minute, else daily
+  risk_free_rate: 0.065           # IV inversion (same as config/ideas.yaml options.risk_free_rate)
+
+regime:
+  # Trend/range from daily NIFTY bars as of the previous close (never the signal day's own bar).
+  adx_period: 14
+  adx_trend_min: 20               # ADX >= this and a sloping EMA = trend; else RANGE
+  ema_period: 20
+  slope_sessions: 5               # EMA slope measured over this many sessions, in daily ATR
+  slope_min_atr: 0.25
+  # Symbol's own daily trend (Liquide's 30 Sep calls were against the daily trend): close vs EMA fast/slow.
+  own_ema_fast: 20
+  own_ema_slow: 50
+  vix_percentile_lookback: 252
+  vix_high_percentile: 0.8        # label HIGH_VOL at or above this percentile
+  breadth_ema: 20                 # daily breadth = share of universe closing above this EMA (previous close)
+
+news:
+  # Athena news store, opened read-only (never written). First existing path wins.
+  databases: [/opt/marketmind/mia/athena/data/news.db, athena/data/news.db]
+  table: news_history
+  # A story is known at its FIRST capture (captured_at); publishedAt is ignored because MIA could not have
+  # read a story before it captured it. Rows captured after the signal time are never used.
+  known_time_column: captured_at
+  windows_hours: {short: 2, long: 24}
+  # The store keeps `signal` = INFORMATION for every row (news is not a recommendation), so there is no
+  # usable sentiment. Set a column name here only if a real sentiment score is added later.
+  sentiment_column: null
+
+model:
+  type: logistic_l2               # numpy implementation; sklearn is not installed in the deployed venv
+  l2: 1.0                         # ridge penalty on standardised coefficients (intercept unpenalised)
+  max_iter: 100
+  tol: 1.0e-8
+  min_train_rows: 8               # fewer labelled training rows -> no model for that fold (reported)
+  calibration_bins: 5
+
+walk_forward:
+  # Canonical split values live in config/validation.yaml (holdout_fraction, walk_forward_min_train/step).
+  # The CLI --min-train override is for proving the pipeline on tiny samples; such runs are labelled DIAGNOSTIC.
+  compare_top_k: 4                # per test session: model's top-k vs the rule baseline's top-k
+  holdout_ledger: holdout_evaluations.jsonl
+
+publish:
+  # A ranked idea is marked would_publish only above BOTH thresholds. Report-only: no live effect.
+  min_expected_value_rupees: 0.0
+  min_probability: 0.5

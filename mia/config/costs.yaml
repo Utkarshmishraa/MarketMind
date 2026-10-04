@@ -1,0 +1,54 @@
+# Trading costs for NSE equity / index OPTION BUYING (long premium), used by replay_lab/outcomes.py (T-182, T-053).
+# Primary sources and reasoning: docs/research/costs-zerodha-options.md. Re-check every source when a rate
+# changes (Union Budget, NSE circulars, broker tariff) and bump `as_of`; every scoreboard records this file's hash.
+schema_version: 1
+as_of: "2026-10-05"            # date the rates below were read from the sources
+broker: ZERODHA
+segment: NSE_FO_OPTIONS
+
+# All percentages are in percent (0.15 means 0.15 %). Turnover = premium x quantity.
+brokerage:
+  per_executed_order_rupees: 20   # zerodha.com/charges: "Flat Rs. 20 per executed order" (F&O options)
+  orders_per_round_trip: 2        # one buy order + one sell order; partial exits add orders (not modelled)
+
+stt:
+  # Union Budget 2026-27, effective 1 Apr 2026: options STT 0.10 % -> 0.15 % of premium, SELL side only.
+  # Source: zerodha.com/charges ("0.15% on sell side (on premium)"); ICICI Direct / Outlook Money budget notes.
+  sell_side_pct_of_premium: 0.15
+  # Paid by the buyer on intrinsic value if a long option is EXERCISED (held to expiry ITM). MIA exits
+  # `options.exit_days_before_expiry` sessions before expiry, so the labeller does not apply it.
+  exercised_pct_of_intrinsic: 0.15
+
+exchange:
+  # NSE transaction charge on option premium, both sides. zerodha.com/charges: 0.03553 % (on premium);
+  # revised "true to label" rate effective 1 Oct 2024 (NSE circular, Zerodha Z-Connect).
+  nse_txn_pct_of_premium: 0.03553
+  # Investor Protection Fund Trust levy as listed on zerodha.com/charges for options ("Rs 0.01 per crore +
+  # GST of traded value (premium value)"). Negligible; kept for completeness.
+  ipft_rupees_per_crore: 0.01
+
+sebi:
+  turnover_fee_rupees_per_crore: 10   # zerodha.com/charges: "Rs 10 / crore", both sides
+
+stamp_duty:
+  buy_side_pct: 0.003            # zerodha.com/charges: "0.003% or Rs 300 / crore on buy side" (Indian Stamp Act)
+
+gst:
+  pct: 18                         # on brokerage + SEBI fee + exchange transaction charge (+ IPFT)
+  applies_to: [brokerage, exchange, sebi, ipft]
+
+# Execution cost beyond the published price (alerts quote one price; a market/stop-limit fill crosses the spread).
+slippage:
+  # When the bid/ask is known at the decision time (live quote, chain snapshot), pay half the spread per side.
+  use_half_spread_when_quoted: true
+  # Otherwise a fallback per side, as % of the premium at that side. UNCALIBRATED engineering estimate for
+  # liquid monthly stock options (typical quoted spread ~1 % of premium -> half = 0.5 %); replace with the
+  # measured median half-spread from archived chain snapshots (T-164 / T-183) once >= 20 sessions exist.
+  fallback_pct_of_premium_per_side: 0.5
+  # Never less than one tick per side (NSE option tick 0.05) — a fill cannot improve on the quote by less.
+  min_rupees_per_unit_per_side: 0.05
+
+rounding:
+  # Contract notes round each statutory charge to 2 decimals (STT to the rupee on the contract note);
+  # the labeller keeps paise precision — the difference is < Rs 1 per trade.
+  decimals: 2

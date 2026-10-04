@@ -1,0 +1,45 @@
+# Validation and parameter-governance settings (replay_lab/splits.py, replay_lab/tools/promote.py, T-052/T-187).
+# Changing a value here changes how candidates are judged, not how ideas are generated.
+schema_version: 1
+
+split:
+  # User decision T-052 (5 Oct 2026): the most recent 25 % of sessions stay untouched (holdout).
+  # They are used once, for the final promotion check, never for fitting or walk-forward.
+  holdout_fraction: 0.25
+  # Walk-forward over development sessions only (docs/LIQUIDE_PLAN.md, T-187).
+  # min_train: sessions in the first training window; step: sessions per test fold (expanding window).
+  walk_forward_min_train: 10
+  walk_forward_step: 1
+
+minimum_sample:
+  # LIQUIDE_PLAN.md: the selection model and promotion need >= 20 labelled sessions.
+  sessions: 20
+  # Trades (labelled outcomes) per side of the comparison before expectancy is trusted. Rule of thumb from
+  # the central limit theorem (n >= 30) for a mean of per-trade rupees; uncalibrated.
+  development_trades: 30
+  # Holdout covers ~25 % of sessions, so its trade minimum is scaled accordingly; uncalibrated.
+  holdout_trades: 10
+
+promotion:
+  # LIQUIDE_PLAN.md principle 3 / T-187: out-of-sample net expectancy and max drawdown "not worse".
+  # min_expectancy_gain_rupees: candidate expectancy per trade (net, 1 lot) must beat current by at least this.
+  min_expectancy_gain_rupees: 0.0
+  # max_drawdown_tolerance_rupees: candidate max drawdown (1 lot, rupees) may exceed current by at most this.
+  max_drawdown_tolerance_rupees: 0.0
+  # The candidate must also beat current in at least this share of walk-forward folds (robustness, not luck).
+  min_fold_win_share: 0.5
+
+labelling:
+  # User decision T-053 (5 Oct 2026): a bar touching both stop and target counts as a stop unless
+  # finer (1-minute) bars resolve the order. See docs/research/T-053-ambiguous-bars.md.
+  ambiguous_bar_rule: stop_first
+  # Accuracy (user decision 5 Oct): T1 hit before the stop, always reported with net rupees after costs.
+  # Noise: an idea whose max favourable excursion stays below this fraction of its initial risk (R).
+  noise_mfe_r: 0.5
+  # Labelling horizon in trading sessions, counting the entry session as 1. The outcome is NEITHER (time exit at
+  # the last close inside the horizon) when neither T1 nor the stop trades within it. UNCALIBRATED: Liquide's
+  # staged option ideas resolve intraday or next day (NIFTY 22700 CE exited the next session, reference_alerts.json).
+  horizon_sessions: 2
+  # Labelling exit policy (simple, comparable across systems): the whole position exits at T1 or at the stop,
+  # whichever trades first; exit-management variants are T-186 experiments.
+  exit_policy: t1_or_stop
