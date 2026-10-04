@@ -13,15 +13,15 @@ history. MIA's **Development** page reads this file.
 **Statuses**: TODO → IN PROGRESS → IN REVIEW → DONE (or BLOCKED with the reason). Work happens on MarketMind `develop`.
 
 <!-- status:start -->
-**Status at a glance** — generated 04 Oct 2026 23:21 IST (after `b24eee3`) by `python scripts/board_summary.py`; do not edit by hand.
+**Status at a glance** — generated 04 Oct 2026 23:33 IST (after `781b197`) by `python scripts/board_summary.py`; do not edit by hand.
 
 | Owner | IN PROGRESS | IN REVIEW | BLOCKED | TODO | BACKLOG | DONE |
 |---|---|---|---|---|---|---|
-| Claude | 1 | 12 | 2 | 3 | 15 | 27 |
+| Claude | 2 | 12 | 2 | 3 | 15 | 27 |
 | Codex |  |  |  | 4 | 2 | 5 |
 | User | 1 |  | 1 | 5 | 2 | 1 |
 
-**In Progress:** T-143 (Claude), T-120 (User)
+**In Progress:** T-143 (Claude), T-158 (Claude), T-120 (User)
 
 **In Review:** T-146 (Claude), T-154 (Claude), T-155 (Claude), T-157 (Claude), T-104 (Claude), T-136 (Claude), T-137 (Claude), T-130 (Claude), T-089 (Claude), T-114 (Claude), T-102 (Claude), T-020 (Claude)
 
@@ -50,6 +50,7 @@ history. MIA's **Development** page reads this file.
 | T-154 | 8 of 62 Athena GET routes returned 500 live: null numbers (`finite_or` for 41 reads), 4 wealth tables never created by any migration, `/zerodha/market-state` facade function never existed, `/settings` gpu/npu after T-104 | Claude | Codex | IN REVIEW (4 Oct `9847864`; live sweep: Athena 62, Orchestrator 36, Tracker 7, Insight data 6 GET routes — none return 500) | Athena 299 pass |
 | T-155 | AIAD rejected every MIA text/generate request since T-104: `max_tokens` matched the credential-key rule | Claude | Codex | IN REVIEW (4 Oct; AIAD 622 pass) | Requests tab shows MIA text requests answered after deploy |
 | T-157 | Kite as single source of truth for contract facts (R-068): `/api/instruments/{symbol}` (lot, strike step, tick, expiries, config drift), morning re-fetch of the instrument list, Orchestrator ATM from the Kite strike step, real expiry passed to the expiry-day rules (they never applied before) | Claude | Codex | IN REVIEW (4 Oct; 247 pass) | Next: Orchestrator registry/sizing reads Kite facts at start-up and daily; dashboards show the source |
+| T-158 | Retention per R-070: `AIAD_REQUEST_DETAIL_DAYS` (90 here, installer default 30) with compaction instead of deletion — done; **pending:** move/archive this machine's AIAD data to the external disk once the user attaches it (live SQLite stays on the WSL disk; a nightly copy goes to the external disk, because SQLite WAL is unreliable on Windows-mounted drives) | Claude | Codex | IN PROGRESS (4 Oct; AIAD 624 pass) | User attaches the disk and names the drive |
 |---|---|---|---|---|---|
 | T-104 | AI out of MIA into AIAD — done on `develop`: AIAD gateway (`text/generate`), knowledge store + API + Knowledge tab, Orchestrator explanations via AIAD, MIA Ollama/GPU/runtime/RAG/chat removed, evidence intake moved to AIAD (`aiad-knowledge-intake` timer, 2 min), daily reference comparison scheduled in WSL (`aiad-reference-daily`, weekdays 16:30 IST), AIAD jobs on MIA's Batch page, Ollama installed by the suite installer | Claude | Codex (T-115) | IN REVIEW | Deploys with T-108. MIA keeps working with AIAD stopped (tests with fake AIAD). Client part reviewed by Codex (T-115): no findings; backend review: User on the RTX |
 | T-136 | One-click updates: `Update-MarketMind.cmd` / Desktop "Update MarketMind" (git pull --ff-only + `marketmind update <branch>` + health; asks first during market hours); launcher says when GitHub has newer commits; Desktop "MarketMind Terminal" opens a WSL shell | Claude | User | IN REVIEW — User: run on the RTX (Update MarketMind / Repair MarketMind) and report the result | Icons created and parse-checked on this machine |
@@ -138,6 +139,8 @@ history. MIA's **Development** page reads this file.
 
 | ID | Requirement | Owner | Status | Tasks |
 |---|---|---|---|---|
+| R-070 | AIAD retention (user, 4 Oct): request detail 90 days on the RTX 2060 machine, stored on an external hard disk; 30 days on the RTX 5070 Ti; afterwards a compact summary is kept | Claude (user) | IN PROGRESS | T-158 |
+| R-069 | MIA uses AIAD advisory only (user, 4 Oct): AIAD explains and annotates; MIA decisions, signals and alerts never depend on it, and MIA works unchanged when AIAD is down. Moving more MIA AI features into AIAD waits for a later decision | Claude (user) | ACTIVE | T-104, T-130 |
 | R-068 | Kite is the single source of truth for configuring the application (contracts, lots, strikes, expiries) and data is fetched again as soon as Kite publishes it; config files are fallbacks that report drift | Claude (user) | IN PROGRESS | T-157, T-146, T-143 |
 | R-067 | Dashboards always offer a data-source choice and rebuild derived data from the chosen source; Kite is the source for now (subscription for about one month from 4 Oct 2026) | Claude (user) | BACKLOG | T-150, T-143, T-148 |
 | R-066 | Keep `main` in sync with `develop` after every verified batch so the RTX machine always pulls the latest code (supersedes "main = Monday-stable only") | Claude, Codex (user) | ACTIVE | all |
