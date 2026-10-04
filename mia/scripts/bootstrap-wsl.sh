@@ -119,7 +119,31 @@ if [ -d "$SOURCE" ]; then
     trust_repo "$gd"
   fi
 fi
-if [ ! -d "$APP_DIR/.git" ]; then
+# MarketMind monorepo: MIA is the mia/ folder of the suite repository. Production then is one clone of
+# the suite (/opt/marketmind) and APP_DIR a symlink to its mia/ folder, so every path stays /opt/mia.
+MONO_TOP=""
+if [ -d "$SOURCE" ]; then
+  d="$(cd "$SOURCE" && pwd -P)"; src_real="$d"
+  while [ "$d" != / ] && [ ! -e "$d/.git" ]; do d="$(dirname "$d")"; done
+  if [ -d "$d/.git" ] && [ "$d" != "$src_real" ]; then MONO_TOP="$d"; MONO_SUB="${src_real#"$d"/}"; trust_repo "$MONO_TOP"; fi
+fi
+if [ -n "$MONO_TOP" ] && ! git_user -C "$APP_DIR" rev-parse --git-dir >/dev/null 2>&1; then
+  MONO_DIR="${MONO_DIR:-$(dirname "$APP_DIR")/marketmind}"; trust_repo "$MONO_DIR"
+  if [ ! -d "$MONO_DIR/.git" ]; then
+    install -d -o "$MIA_USER" -g "$MIA_USER" "$MONO_DIR"
+    [ -z "$(ls -A "$MONO_DIR")" ] || fail "$MONO_DIR exists, is not a git checkout and is not empty."
+    info "Cloning MarketMind $REF from $MONO_TOP"
+    git_user clone --quiet --branch "$REF" "$MONO_TOP" "$MONO_DIR" >>"$LOG" 2>&1
+    github_url="$(git -C "$MONO_TOP" remote get-url origin 2>/dev/null || true)"
+    [ -n "$github_url" ] && git_user -C "$MONO_DIR" remote add upstream "$github_url" 2>/dev/null || true
+  fi
+  if [ -e "$APP_DIR" ] && [ ! -L "$APP_DIR" ]; then
+    [ -z "$(ls -A "$APP_DIR")" ] || fail "$APP_DIR exists and is not part of $MONO_DIR. Migrate it (MarketMind scripts/migrate-to-monorepo.sh) or choose --app-dir."
+    rmdir "$APP_DIR"
+  fi
+  ln -sfn "$MONO_DIR/$MONO_SUB" "$APP_DIR"
+  info "$APP_DIR -> $MONO_DIR/$MONO_SUB"
+elif ! git_user -C "$APP_DIR" rev-parse --git-dir >/dev/null 2>&1; then
   install -d -o "$MIA_USER" -g "$MIA_USER" "$APP_DIR"
   [ -z "$(ls -A "$APP_DIR")" ] || fail "$APP_DIR exists, is not a git checkout and is not empty. Move it aside or choose --app-dir."
   info "Cloning $REF from $SOURCE"

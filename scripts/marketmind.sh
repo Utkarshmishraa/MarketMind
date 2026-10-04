@@ -41,7 +41,12 @@ case "$cmd" in
             case "${1:-}" in on) echo "manual $(date -Is)" > "$MAINT"; echo "Watchdog healing paused (max 2 h)." ;;
                              off) rm -f "$MAINT"; echo "Watchdog healing resumed." ;;
                              *) [ -f "$MAINT" ] && echo "maintenance: on ($(cat "$MAINT"))" || echo "maintenance: off" ;; esac ;;
-  update)   need_root update; echo "update $(date -Is)" > "$MAINT"
+  update)   need_root update
+            if [ ! -L /opt/mia ]; then
+              echo "This machine still uses separate MIA/AIAD clones. Switch once (stops services ~2 min):"
+              echo "  sudo bash $SUITE_DIR/scripts/migrate-to-monorepo.sh"; exit 1
+            fi
+            echo "update $(date -Is)" > "$MAINT"
             [ -x /usr/local/bin/mia ] && /usr/local/bin/mia update "${1:-develop}"
             bash "$SUITE_DIR/scripts/install-suite.sh" --update; rc=$?; rm -f "$MAINT"; exit $rc ;;
   *) echo "Usage: marketmind {status|health|incidents [N]|incident [file]|watch mia|aiad|start|stop|restart|maintenance [on|off]|update [mia-ref]}"; exit 2 ;;

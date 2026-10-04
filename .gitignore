@@ -5,3 +5,6 @@ evidence/**/*.png
 evidence/**/*.jpg
 evidence/**/*.jpeg
 /.vscode/
+# Side-by-side production builds (installers swap these into .next)
+.next-new/
+.next-prev/

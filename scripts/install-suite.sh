@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # MarketMind suite install inside WSL (root). Idempotent; safe to re-run.
-#   AIAD -> /opt/aiad (clone of the aiad submodule, Python 3.11 venv, production web build on :3100)
+#   AIAD -> /opt/aiad (the aiad/ folder of /opt/marketmind, Python 3.11 venv, production web build on :3100)
 #   suite units: marketmind.target, AIAD services, watchdog timer; `marketmind` operator command.
 # MIA itself is installed by mia/scripts/bootstrap-wsl.sh (bootstrap.ps1 runs both).
 set -Eeuo pipefail
@@ -48,9 +48,24 @@ pass "Python $(python3.11 -V | cut -d' ' -f2)"
 id "$MIA_USER" >/dev/null 2>&1 || useradd --system --create-home --home-dir "/var/lib/$MIA_USER" --shell /usr/sbin/nologin "$MIA_USER"
 
 STEP="AIAD checkout"
-[ -d "$AIAD_SOURCE/.git" ] || [ -f "$AIAD_SOURCE/.git" ] || fail "AIAD source not found at $AIAD_SOURCE (run: git submodule update --init)"
-trust_checkout "$AIAD_SOURCE"; trust "$AIAD_DIR"
-if [ ! -d "$AIAD_DIR/.git" ]; then
+# Monorepo layout: MIA's bootstrap cloned the suite to /opt/marketmind and linked /opt/mia to its mia/
+# folder. AIAD is the aiad/ folder of that same clone (updated together by `mia update`).
+MONO_DIR=""
+[ -L /opt/mia ] && MONO_DIR="$(dirname "$(readlink -f /opt/mia)")"
+if [ -n "$MONO_DIR" ] && [ -d "$MONO_DIR/aiad" ]; then
+  trust "$MONO_DIR"
+  if [ -e "$AIAD_DIR" ] && [ ! -L "$AIAD_DIR" ]; then
+    fail "$AIAD_DIR is a separate checkout; migrate first: sudo bash $SUITE_DIR/scripts/migrate-to-monorepo.sh"
+  fi
+  ln -sfn "$MONO_DIR/aiad" "$AIAD_DIR"
+elif [ -d "$AIAD_SOURCE/.git" ] || [ -f "$AIAD_SOURCE/.git" ]; then
+  trust_checkout "$AIAD_SOURCE"; trust "$AIAD_DIR"
+else
+  fail "Legacy layout ($AIAD_DIR is a separate clone) but $AIAD_SOURCE is no longer a git repository. Migrate: sudo bash $SUITE_DIR/scripts/migrate-to-monorepo.sh"
+fi
+if [ -n "$MONO_DIR" ] && [ -L "$AIAD_DIR" ]; then
+  :
+elif [ ! -d "$AIAD_DIR/.git" ]; then
   install -d -o "$MIA_USER" -g "$MIA_USER" "$AIAD_DIR"
   as_user git clone --quiet --branch "$AIAD_REF" "$AIAD_SOURCE" "$AIAD_DIR" >>"$LOG" 2>&1
 elif [ "$UPDATE" -eq 1 ]; then
@@ -61,7 +76,7 @@ pass "AIAD $AIAD_DIR @ $(as_user git -C "$AIAD_DIR" rev-parse --short HEAD)"
 
 STEP="AIAD Python environment"
 [ -x "$AIAD_DIR/.venv/bin/python" ] || as_user python3.11 -m venv "$AIAD_DIR/.venv"
-head="$(as_user git -C "$AIAD_DIR" rev-parse HEAD)"
+head="$(as_user git -C "$AIAD_DIR" log -1 --format=%H -- .)"   # last commit touching AIAD only
 if [ "$(cat "$AIAD_DIR/.venv/.mm-commit" 2>/dev/null || true)" != "$head" ]; then
   info "pip install AIAD"
   as_user "$AIAD_DIR/.venv/bin/pip" install --quiet --disable-pip-version-check "$AIAD_DIR" >>"$LOG" 2>&1

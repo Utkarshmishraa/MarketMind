@@ -3,13 +3,12 @@
 .SYNOPSIS
   Installs MarketMind (MIA + AIAD) on this Windows machine. Run as administrator; safe to re-run.
   Normally started for you by Launch-MarketMind.cmd / the desktop icon on first use.
-  1. submodules on their branches  2. MIA: WSL2 + Ubuntu 22.04 + systemd + MIA services (mia\bootstrap.ps1)
+  1. branch to deploy (the checkout's current branch)  2. MIA: WSL2 + Ubuntu 22.04 + systemd + MIA services (mia\bootstrap.ps1)
   3. AIAD + watchdog + suite units inside WSL (scripts/install-suite.sh)  4. desktop icon
 #>
 [CmdletBinding()]
 param(
-  [string]$MiaRef = 'develop',
-  [string]$AiadRef = 'claude/market-intelligence-1',
+  [string]$Ref = '',   # branch/tag of this MarketMind checkout to deploy; default: its current branch
   [string]$Distro = 'Ubuntu-22.04',
   [switch]$SkipModels,
   [switch]$ReplaceUnits
@@ -20,19 +19,15 @@ function Pass($m) { Write-Host "[PASS] $m" -ForegroundColor Green }
 function Fail($m) { Write-Host "[FAIL] $m" -ForegroundColor Red; exit 1 }
 function BashQuote([string]$s) { "'" + ($s -replace "'", "'\''") + "'" }
 
-# 1. Projects on real branches (a detached submodule cannot be deployed or developed on).
-& git -C $root submodule update --init --recursive
-if ($LASTEXITCODE -ne 0) { Fail 'git submodule update failed (check GitHub access to MIA and AIAD).' }
-foreach ($pair in @(@('mia', $MiaRef), @('aiad', $AiadRef))) {
-  $path = Join-Path $root $pair[0]; $branch = $pair[1]
-  & git -C $path fetch --quiet origin $branch
-  if (-not (& git -C $path status --porcelain)) { & git -C $path checkout --quiet -B $branch "origin/$branch"; & git -C $path branch --quiet -u "origin/$branch" }
-  else { Write-Host "[WARN] $($pair[0]) has local changes; left on its current branch" -ForegroundColor Yellow }
-}
-Pass "MIA on $MiaRef, AIAD on $AiadRef"
+# 1. MIA and AIAD are folders of this repository; production (/opt/marketmind) clones this checkout.
+if (-not $Ref) { $Ref = (& git -C $root rev-parse --abbrev-ref HEAD).Trim() }
+if ($Ref -eq 'HEAD' -or -not $Ref) { Fail 'This checkout is on a detached HEAD; check out a branch (main or develop) or pass -Ref.' }
+& git -C $root rev-parse --verify --quiet "$Ref^{commit}" *> $null
+if ($LASTEXITCODE -ne 0) { Fail "Branch or tag '$Ref' not found in this checkout (git fetch, then git checkout $Ref)." }
+Pass "Deploying MarketMind $Ref"
 
 # 2. MIA (also installs/verifies WSL, systemd, .wslconfig, keep-alive logon task).
-$miaArgs = @{ Ref = $MiaRef; Distro = $Distro }
+$miaArgs = @{ Ref = $Ref; Distro = $Distro }
 if ($SkipModels) { $miaArgs.SkipModels = $true }
 if ($ReplaceUnits) { $miaArgs.ReplaceUnits = $true }
 & (Join-Path $root 'mia\bootstrap.ps1') @miaArgs
@@ -43,7 +38,7 @@ if ($LASTEXITCODE -ne 0) { Write-Host 'Finish the step above (reboot or Linux us
 
 # 3. AIAD + suite inside WSL.
 $wslRoot = ((& wsl.exe -d $Distro -u root -- wslpath -a ($root -replace '\\', '/')) | Select-Object -First 1).Trim()
-$cmd = 'bash ' + (BashQuote "$wslRoot/scripts/install-suite.sh") + ' --aiad-source ' + (BashQuote "$wslRoot/aiad") + ' --aiad-ref ' + (BashQuote $AiadRef)
+$cmd = 'bash ' + (BashQuote "$wslRoot/scripts/install-suite.sh")
 $b64 = [Convert]::ToBase64String([Text.Encoding]::UTF8.GetBytes($cmd))
 & wsl.exe -d $Distro -u root -- bash -c "echo $b64 | base64 -d | bash"
 if ($LASTEXITCODE -ne 0) { Fail "Suite install failed; details: wsl -d $Distro -u root -- tail -50 /var/log/marketmind-install.log" }
