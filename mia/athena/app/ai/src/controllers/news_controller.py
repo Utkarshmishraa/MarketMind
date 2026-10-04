@@ -35,7 +35,7 @@ from src.services.portfolio_service import delete_portfolio, import_csv_holdings
 from src.services.portfolio_decision_service import build_portfolio_holding_decisions
 from src.services.market_feed import get_news_item, list_news
 from src.services.news_consolidation_service import NewsConsolidationService
-from src.services.rag_repository import search_knowledge
+from src.services.knowledge_client import search_knowledge
 from src.services import broker_config_service
 from src.services import kite_auth_service
 from src.services.finance_service import (

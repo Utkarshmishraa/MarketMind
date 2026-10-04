@@ -553,81 +553,13 @@ def test_reset_ticker_history_clears_persisted_alerts_and_snapshots(monkeypatch,
             VALUES ('2026-07-30T09:00:00+00:00', '2026-07-30T10:00:00+00:00', 1, 1, 'test')
             """
         )
-        conn.execute(
-            """
-            CREATE TABLE IF NOT EXISTS rag_documents (
-                document_id TEXT PRIMARY KEY,
-                source_type TEXT NOT NULL,
-                source_key TEXT NOT NULL UNIQUE,
-                title TEXT NOT NULL,
-                body TEXT NOT NULL,
-                url TEXT NOT NULL DEFAULT '',
-                symbol TEXT NOT NULL DEFAULT '',
-                source_name TEXT NOT NULL DEFAULT '',
-                published_at TEXT NOT NULL DEFAULT '',
-                content_hash TEXT NOT NULL,
-                metadata_json TEXT NOT NULL DEFAULT '{}',
-                chunk_count INTEGER NOT NULL DEFAULT 0,
-                indexed_at TEXT NOT NULL,
-                updated_at TEXT NOT NULL
-            )
-            """
-        )
-        conn.execute(
-            """
-            CREATE TABLE IF NOT EXISTS rag_chunks (
-                chunk_id INTEGER PRIMARY KEY AUTOINCREMENT,
-                document_id TEXT NOT NULL,
-                chunk_index INTEGER NOT NULL,
-                chunk_text TEXT NOT NULL,
-                chunk_hash TEXT NOT NULL,
-                symbol TEXT NOT NULL DEFAULT '',
-                source_type TEXT NOT NULL,
-                source_name TEXT NOT NULL DEFAULT '',
-                url TEXT NOT NULL DEFAULT '',
-                published_at TEXT NOT NULL DEFAULT '',
-                metadata_json TEXT NOT NULL DEFAULT '{}',
-                embedding_json TEXT NOT NULL,
-                token_count INTEGER NOT NULL DEFAULT 0,
-                updated_at TEXT NOT NULL,
-                UNIQUE(document_id, chunk_index)
-            )
-            """
-        )
-        conn.execute(
-            """
-            CREATE TABLE IF NOT EXISTS rag_query_cache (
-                cache_key TEXT PRIMARY KEY,
-                query_text TEXT NOT NULL,
-                filters_json TEXT NOT NULL,
-                result_json TEXT NOT NULL,
-                created_at TEXT NOT NULL,
-                expires_at TEXT NOT NULL
-            )
-            """
-        )
-        conn.execute(
-            """
-            INSERT INTO rag_documents
-            (document_id, source_type, source_key, title, body, content_hash, metadata_json, chunk_count, indexed_at, updated_at)
-            VALUES ('ticker_snapshot:INFY:snapshot:2026-07-30', 'ticker_snapshot', 'INFY:snapshot:2026-07-30', 'INFY snapshot', 'body', 'hash', '{}', 1, '2026-07-30T10:00:00+00:00', '2026-07-30T10:00:00+00:00')
-            """
-        )
-        conn.execute(
-            """
-            INSERT INTO rag_chunks
-            (document_id, chunk_index, chunk_text, chunk_hash, source_type, embedding_json, updated_at)
-            VALUES ('ticker_snapshot:INFY:snapshot:2026-07-30', 0, 'chunk', 'hash', 'ticker_snapshot', '[]', '2026-07-30T10:00:00+00:00')
-            """
-        )
-        conn.execute(
-            """
-            INSERT INTO rag_query_cache
-            (cache_key, query_text, filters_json, result_json, created_at, expires_at)
-            VALUES ('cache1', 'infy', '{}', '{}', '2026-07-30T10:00:00+00:00', '2026-07-31T10:00:00+00:00')
-            """
-        )
         conn.commit()
+
+    from fake_aiad import install
+    fake = install(monkeypatch)
+    from src.services.knowledge_client import ingest_document
+    ingest_document(source_type='ticker_snapshot', source_key='INFY:snapshot:2026-07-30', title='INFY snapshot', body='SIMULATED body', symbol='INFY')
+    ingest_document(source_type='market_news', source_key='n1', title='kept', body='SIMULATED news')
 
     with tis._sse_queue_lock:
         tis._sse_alert_queue[:] = [{"id": 1, "symbol": "INFY"}]
@@ -643,13 +575,12 @@ def test_reset_ticker_history_clears_persisted_alerts_and_snapshots(monkeypatch,
 
     with sqlite3.connect(db_path) as conn:
         alert_count = conn.execute("SELECT COUNT(1) FROM ticker_alerts").fetchone()[0]
-        rag_doc_count = conn.execute("SELECT COUNT(1) FROM rag_documents").fetchone()[0]
         universe_row = conn.execute(
             "SELECT last_signal, last_confidence, last_event_at, current_price, day_change_pct FROM ticker_universe WHERE symbol = 'INFY'"
         ).fetchone()
 
     assert alert_count == 0
-    assert rag_doc_count == 0
+    assert [d["source_type"] for d in fake.documents.values()] == ["market_news"]  # only snapshots purged in AIAD
     assert universe_row == ("", 0.0, None, None, None)
 
 

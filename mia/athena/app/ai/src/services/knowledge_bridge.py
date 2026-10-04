@@ -8,7 +8,7 @@ from urllib.parse import urlparse
 from urllib.parse import quote
 
 import httpx
-from src.services import rag_repository as rag
+from src.services import knowledge_client as rag
 
 _stop = threading.Event()
 _worker = None

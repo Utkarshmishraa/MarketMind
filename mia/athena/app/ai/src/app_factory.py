@@ -43,7 +43,7 @@ from src.services.knowledge_repository import (
     ensure_knowledge_schema,
 )
 
-from src.services.rag_repository import (
+from src.services.knowledge_client import (
     ensure_rag_schema,
 )
 

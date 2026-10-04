@@ -91,7 +91,7 @@ def board_snapshot() -> dict:
 
 
 def batch_snapshot() -> dict:
-    from src.services import market_feed, knowledge_bridge, trade_journal, rag_repository
+    from src.services import market_feed, knowledge_bridge, trade_journal, knowledge_client as rag_repository
     from src.controllers.knowledge_controller import _knowledge_sync_state
     now = datetime.now(timezone.utc).isoformat()
     news = market_feed.news_ingestion_scheduler_state()

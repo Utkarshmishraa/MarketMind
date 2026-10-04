@@ -11,7 +11,7 @@ from typing import Any
 
 import httpx
 
-from src.services.rag_repository import ingest_document, search_knowledge
+from src.services.knowledge_client import ingest_document, search_knowledge
 from src.services.wealth_db import connect_db, db_path as _shared_db_path
 
 
