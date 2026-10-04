@@ -13,7 +13,7 @@ from pathlib import Path
 
 from fastapi import Depends, FastAPI, Header, HTTPException, Request, Response
 from fastapi.responses import StreamingResponse
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, Field
 
 from aiad.analytics.trades import analyze_trades
 from aiad.api.jobs import DEFAULT_DEADLINE_SECONDS, JobManager

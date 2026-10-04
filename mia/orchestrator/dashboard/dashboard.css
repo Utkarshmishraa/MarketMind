@@ -538,3 +538,6 @@ body,button,input,select { font-family:'Segoe UI',system-ui,sans-serif; }
   .embedded-workspace .topbar-tabs { order:0; flex-basis:auto; }
   .embedded-workspace .compact-topbar .provider-badges { display:none; }
 }
+
+/* The mode badge is a status, not a control (users tried clicking it). */
+.mode-badge { cursor: help; user-select: none; }

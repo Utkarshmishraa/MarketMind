@@ -9,9 +9,11 @@ import io
 import os
 import platform
 import re
+import shutil
 import subprocess
 from collections.abc import Callable
 from datetime import UTC, datetime
+from pathlib import Path
 from typing import Literal
 
 import psutil
@@ -61,7 +63,13 @@ class HardwareSnapshot(BaseModel):
     missing: list[str] = Field(default_factory=list)
 
 
+# Under WSL the NVIDIA tools live in /usr/lib/wsl/lib, which is not on a systemd service's PATH.
+_WSL_NVIDIA = Path("/usr/lib/wsl/lib/nvidia-smi")
+
+
 def default_runner(cmd: list[str], timeout: float) -> str:
+    if cmd and cmd[0] == "nvidia-smi" and shutil.which("nvidia-smi") is None and _WSL_NVIDIA.exists():
+        cmd = [str(_WSL_NVIDIA), *cmd[1:]]
     res = subprocess.run(
         cmd, capture_output=True, text=True, timeout=timeout, env=build_child_env(), check=True
     )
