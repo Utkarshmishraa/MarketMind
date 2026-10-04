@@ -54,7 +54,17 @@
         node.charts.forEach((chart,index)=>window.fitMarketChart(chart,[node.price,node.volume,node.rsi][index])); node.fitted=true;
       }
       const last=data.signals.at(-1);
-      node.status.textContent=`${data.mode==='SIMULATED'?'SIMULATED · ':''}Closed candles · RSI ${last?.rsi?.toFixed(1) ?? 'warming up'} · ST ${last?.supertrend_direction===1?'up':'down'} · EMA colors: 7 yellow / 9 pink / 20 blue / 50 purple / 100 orange · ${data.timeframe==='day'?'VWAP requires intraday candles':'VWAP white'}`;
+      // Colour legend instead of the long text (user, 5 Oct): each line's own colour, RSI and Supertrend at a glance.
+      const chip=(text,color)=>{const el=document.createElement('span');el.className='chart-legend-chip';el.textContent=text;if(color)el.style.color=color;return el;};
+      const up=last?.supertrend_direction===1;
+      node.status.replaceChildren(
+        ...(data.mode==='SIMULATED'?[chip('SIMULATED','#f59e0b')]:[]),
+        chip(`RSI ${last?.rsi?.toFixed(1) ?? '…'}`,'#c084fc'),
+        chip(`ST ${up?'▲':'▼'}`,up?'#22c55e':'#ef4444'),
+        ...['7','9','20','50','100'].map((period,i)=>chip(`— EMA ${period}`,colors[i])),
+        ...(data.timeframe==='day'?[]:[chip('— VWAP','#ffffff')]));
+      node.status.title='Closed candles only (no intrabar candle). RSI 14 · Supertrend (7,3) direction · EMA 7/9/20/50/100'
+        +(data.timeframe==='day'?' · VWAP needs intraday candles':' · VWAP');
     } catch (error) { node.status.textContent=`Chart unavailable: ${error.message}`; }
     finally { node.busy=false; }
   }

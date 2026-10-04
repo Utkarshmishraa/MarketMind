@@ -622,3 +622,4 @@ body,button,input,select { font-family:'Segoe UI',system-ui,sans-serif; }
 .approval-backtest .bt-text { font-variant-numeric:tabular-nums; }
 .approval-backtest .bt-text.is-neg { color:#fca5a5; }
 .approval-backtest .bt-family { color:var(--muted); font-size:10.5px; }
+.chart-legend-chip { display:inline-block; margin-right:8px; font-size:12px; font-weight:600; white-space:nowrap; }
