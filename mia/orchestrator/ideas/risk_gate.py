@@ -21,7 +21,7 @@ LABELS = {"risk_reward": "Reward : risk (T1)", "per_trade_risk": "Risk per trade
           "Daily loss left", "last_entry_time": "Last entry time", "trades_per_day": "Trades today",
           "cooldown_after_stop": "Cooldown after stop", "opening_window": "Opening window",
           "bid_ask_spread": "Bid-ask spread", "option_volume": "Option volume", "option_oi": "Open interest",
-          "premium_chase": "Premium chase"}
+          "premium_chase": "Premium chase", "historical_expectancy": "Backtest expectancy"}
 QUOTE_REASON = "needs a live quote at approval"
 
 
@@ -140,8 +140,13 @@ def evaluate(item_or_idea: dict, context: dict | None, config: dict | None) -> d
                 "reasons": [f"no idea_gate checks configured for {subject.get('kind') or 'unknown'} ideas"]}
     checks = [_run(name, subject, context, config, gate) for name in names]
     advisory = set(gate.get("advisory_checks") or [])
-    failed = [c for c in checks if c["status"] == "FAIL"]
-    missing = [c for c in checks if c["status"] == "UNAVAILABLE" and c["name"] not in advisory]
+    # non_blocking_checks (T-190 historical_expectancy, phase 1): shown on the card, never decide the verdict.
+    informational = set(gate.get("non_blocking_checks") or [])
+    for c in checks:
+        if c["name"] in informational:
+            c["non_blocking"] = True
+    failed = [c for c in checks if c["status"] == "FAIL" and c["name"] not in informational]
+    missing = [c for c in checks if c["status"] == "UNAVAILABLE" and c["name"] not in advisory | informational]
     verdict = "BLOCK" if failed else "UNAVAILABLE" if missing else "PASS"
     return {**result, "verdict": verdict, "checks": checks,
             "reasons": [f"{c['label']}: {c['reason']}" for c in failed + missing]}
@@ -336,13 +341,46 @@ def _premium_chase(subject, context, config, gate):
                   f"premium {chase:+g}% from the idea entry vs maximum {limit:g}%")
 
 
+def _historical_expectancy(subject, context, config, gate):
+    """T-190: expectancy (rupees per lot after costs, development sessions) of this idea's symbol + family in the
+    precomputed backtest, from the first layer in `backtest_layer_order` with enough trades. Non-blocking."""
+    min_trades = _num(gate.get("min_backtest_trades"))
+    min_exp = _num(gate.get("min_backtest_expectancy_rupees"))
+    if min_trades is None:
+        return _missing("historical_expectancy", "idea_gate.min_backtest_trades")
+    if min_exp is None:
+        return _missing("historical_expectancy", "idea_gate.min_backtest_expectancy_rupees")
+    backtest = context.get("backtest") if isinstance(context.get("backtest"), dict) else None
+    if not backtest or backtest.get("status") not in {"OK", "STALE"}:
+        return _check("historical_expectancy", "UNAVAILABLE", limit=min_exp, unit="rupees",
+                      reason=(backtest or {}).get("reason") or "no backtest for this idea")
+    layers = backtest.get("layers") or {}
+    order = gate.get("backtest_layer_order") or list(layers)
+    best = None
+    for key in order:
+        dev = ((layers.get(key) or {}).get("symbol") or {}).get("development") or {}
+        n = dev.get("n") or 0
+        if best is None or n > best[1].get("n", 0):
+            best = (key, dev)
+        if n >= min_trades and _num(dev.get("expectancy_rupees")) is not None:
+            value = round(dev["expectancy_rupees"], 2)
+            ok = value >= min_exp
+            return _check("historical_expectancy", "PASS" if ok else "FAIL", value, min_exp, "rupees",
+                          f"{key.replace('|', ' ')}: {n} trades {dev.get('from')}..{dev.get('to')}, T1 rate "
+                          f"{(dev.get('t1_rate') or 0) * 100:.0f}%, Rs {value:,.0f}/lot after costs "
+                          f"{'meets' if ok else 'is below'} the Rs {min_exp:,.0f} minimum (advisory)")
+    n = best[1].get("n", 0) if best else 0
+    return _check("historical_expectancy", "UNAVAILABLE", n, min_trades, "trades",
+                  f"only {n} backtested trades for this symbol and family (minimum {min_trades:g})")
+
+
 CHECKS = {"risk_reward": _risk_reward, "per_trade_risk": _per_trade_risk,
           "daily_loss_remaining": _daily_loss_remaining, "last_entry_time": _last_entry_time,
           "opening_window": _opening_window, "trades_per_day": _trades_per_day,
           "cooldown_after_stop": _cooldown_after_stop, "bid_ask_spread": _bid_ask_spread,
           "option_volume": _minimum("option_volume", "min_option_volume", "volume", "volume"),
           "option_oi": _minimum("option_oi", "min_option_oi", "oi", "open interest"),
-          "premium_chase": _premium_chase}
+          "premium_chase": _premium_chase, "historical_expectancy": _historical_expectancy}
 
 
 def day_state_from_tracker(state: Any, day: date) -> tuple[dict | None, str | None]:

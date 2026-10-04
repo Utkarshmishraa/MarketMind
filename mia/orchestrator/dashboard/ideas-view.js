@@ -532,14 +532,54 @@
     if (shown.length) {
       const ul = el('ul', 'gate-checks');
       shown.forEach(c => {
-        const li = el('li', c.status === 'FAIL' ? 'is-fail' : advisory.has(c.name) ? 'is-advisory' : 'is-unavailable',
+        const li = el('li', c.non_blocking ? 'is-advisory' : c.status === 'FAIL' ? 'is-fail' : advisory.has(c.name) ? 'is-advisory' : 'is-unavailable',
           `${c.status === 'FAIL' ? '✗' : '?'} ${c.label}: ${c.value != null ? `${gateValue(c.value, c.unit)} vs limit ${gateValue(c.limit, c.unit)} · ` : ''}${c.reason}`);
+        if (c.non_blocking) li.title = 'Advisory (risk.yaml idea_gate.non_blocking_checks): shown, never decides the verdict';
         ul.appendChild(li);
       });
       box.appendChild(ul);
     } else if (!checks.length && (g.reasons || []).length) {
       box.appendChild(el('p', 'approval-invalid', g.reasons.join(' · ')));
     }
+    return box;
+  }
+  // T-190 backtest row: precomputed history for this symbol + family (replay_lab/backtest, docs/BACKTEST.md).
+  // REAL_OPTION and MODELLED numbers are never mixed; development sessions shown, holdout in the tooltip.
+  const BT_LAYER = {'REAL_OPTION|minute': 'Real option 1m', 'MODELLED|5minute': 'Modelled 5m', 'MODELLED|minute': 'Modelled 1m'};
+  const btMonth = d => d ? new Date(`${d}T00:00:00`).toLocaleDateString('en-IN', {month: 'short', year: '2-digit'}) : '?';
+  const btStats = s => s && s.n ? `n ${s.n} · T1 ${Math.round(s.t1_rate * 100)}% · ${money(s.expectancy_rupees)}/lot` : 'n 0';
+  function backtestBlock(item) {
+    const b = item.backtest;
+    if (!b) return null;
+    const box = el('div', 'approval-backtest');
+    const key = b.primary || Object.keys(b.layers || {})[0];
+    const layer = key ? b.layers[key] : null;
+    const mine = layer?.symbol?.development, fam = layer?.universe?.development;
+    box.appendChild(el('span', `bt-chip bt-${layer?.layer === 'REAL_OPTION' ? 'real' : layer ? 'model' : 'na'}`,
+      layer ? `Backtest · ${BT_LAYER[key] || key}` : 'Backtest'));
+    if (!layer) {
+      box.appendChild(el('span', 'bt-text', b.reason || 'unavailable'));
+      return box;
+    }
+    const text = mine?.n
+      ? `${btMonth(mine.from)}–${btMonth(mine.to)} · ${btStats(mine)} · worst ${money(mine.worst_trade_rupees)}`
+      : 'no trades for this symbol';
+    const cell = el('span', `bt-text${mine?.n && mine.expectancy_rupees < 0 ? ' is-neg' : ''}`, text);
+    box.appendChild(cell);
+    if (fam?.n) box.appendChild(el('span', 'bt-family', `all ${b.family?.replaceAll('_', ' ').toLowerCase()} ${b.side}: ${btStats(fam)}`));
+    if (b.status === 'STALE') box.appendChild(el('span', 'bt-family', 'stale'));
+    const lines = [`${b.symbol} ${b.family} ${b.side} — 1 lot after costs (config/costs.yaml), T1 or stop first,`,
+      `ambiguous bars count as stops, horizon ${b.horizon_sessions ?? '?'} sessions. Evidence only; it never approves or blocks.`, ''];
+    for (const [k, l] of Object.entries(b.layers || {})) {
+      const d = l.symbol?.development, h = l.symbol?.holdout, u = l.universe?.development;
+      lines.push(`${BT_LAYER[k] || k}${k === key ? ' (shown)' : ''}: ${l.explain || ''}`);
+      lines.push(`  symbol dev  ${d?.n ? `${d.from}..${d.to} ${btStats(d)} · worst ${money(d.worst_trade_rupees)} · worst day ${money(d.worst_day_rupees)} · max DD ${money(d.max_drawdown_rupees)} · T1 in ${d.avg_time_to_t1_minutes ?? '—'} min` : 'n 0'}`);
+      lines.push(`  symbol holdout ${h?.n ? `${h.from}..${h.to} ${btStats(h)}` : 'n 0'}`);
+      lines.push(`  universe dev ${u?.n ? `${btStats(u)} · worst ${money(u.worst_trade_rupees)}` : 'n 0'}`);
+    }
+    lines.push('', 'REAL_OPTION = real Kite option candles (live contracts only; Kite keeps no history for expired contracts).',
+      'MODELLED = the same entry rules on the underlying over a long period with Black-Scholes premiums (IV proxy) — not real prices.');
+    box.title = lines.join('\n');
     return box;
   }
   function approvalBody(row, item) {
@@ -557,6 +597,8 @@
     box.appendChild(head);
     const gate = gateBlock(item);
     if (gate) box.appendChild(gate);
+    const backtest = backtestBlock(item);
+    if (backtest) box.appendChild(backtest);
     const num = v => typeof v === 'number' && Number.isFinite(v);
     if (num(entry) || num(stop) || targets.length) {
       const kpis = el('div', 'idea-kpis');

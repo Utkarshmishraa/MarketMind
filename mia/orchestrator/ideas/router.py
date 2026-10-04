@@ -252,8 +252,9 @@ def build_router(config, service: IdeasService, live: IdeaStore) -> APIRouter:
                             day_ideas[day] = None
                     ideas_today = day_ideas.get(day) if day else None
                     idea = next((i for i in ideas_today or [] if i["idea_id"] == payload["idea_id"]), None)
+                    item["backtest"] = idea_backtest(item, idea)
                     context = {"idea": idea, "day_ideas": ideas_today, "config_version": version,
-                               "day_state": None, "day_state_reason": None}
+                               "day_state": None, "day_state_reason": None, "backtest": item["backtest"]}
                     subject = risk_gate.subject_from_item(item, idea)
                     if source == "TRACKER":
                         if not getattr(config, "trade_tracker_url", None):
@@ -278,11 +279,27 @@ def build_router(config, service: IdeasService, live: IdeaStore) -> APIRouter:
                 except Exception as exc:
                     item["risk_gate"] = {"verdict": "UNAVAILABLE", "checks": [], "config_source": None,
                                          "reasons": [f"risk gate could not be evaluated ({type(exc).__name__})"]}
+                    item.setdefault("backtest", {"status": "UNAVAILABLE", "layers": {}, "primary": None,
+                                                 "reason": "backtest lookup skipped (inbox annotation failed)"})
         except Exception as exc:
             logging.getLogger(__name__).warning("idea_risk_gate_failed error=%s", type(exc).__name__)
             for item in items:
                 item.setdefault("risk_gate", {"verdict": "UNAVAILABLE", "checks": [], "config_source": None,
                                               "reasons": ["risk gate could not be evaluated"]})
+
+    def idea_backtest(item: dict, idea: dict | None) -> dict:
+        """T-190: precomputed historical backtest for this idea's (symbol, family, option side); read-only and fast
+        (a cached JSON read). Evidence for a human: it never approves, blocks or routes. Failure -> UNAVAILABLE."""
+        try:
+            from replay_lab.backtest.lookup import backtest_for
+            pay = item.get("payload") or {}
+            idea = idea or {}
+            contract = pay.get("contract") or idea.get("contract") or {}
+            return backtest_for(idea.get("symbol") or pay.get("symbol"), idea.get("family"),
+                                contract.get("option_type"), pay.get("kind") or idea.get("kind"))
+        except Exception as exc:  # the inbox must always load
+            return {"status": "UNAVAILABLE", "layers": {}, "primary": None,
+                    "reason": f"backtest lookup failed ({type(exc).__name__})"}
 
     @router.post("/api/orchestrator/inbox/events")
     async def accept_event(event: dict = Body(...)):

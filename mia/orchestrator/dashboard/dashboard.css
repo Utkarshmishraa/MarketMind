@@ -613,3 +613,12 @@ body,button,input,select { font-family:'Segoe UI',system-ui,sans-serif; }
 .gate-checks .is-unavailable { color:#fbbf24; }
 .gate-checks .is-advisory { color:var(--muted); }
 .inbox-actions .gate-override { background:#7f1d1d; border-color:#b91c1c; }
+/* T-190 backtest row on the approval card (one line on a 1366x768 laptop; details in the tooltip) */
+.approval-backtest { display:flex; flex-wrap:wrap; align-items:center; gap:3px 7px; padding:3px 7px; border-radius:6px; border:1px dashed #51617d; font-size:11.5px; cursor:help; }
+.approval-backtest .bt-chip { padding:1px 7px; border-radius:999px; font-size:10.5px; font-weight:700; }
+.approval-backtest .bt-real { background:#1e3a5f; color:#bfdbfe; }
+.approval-backtest .bt-model { background:#3b2f5e; color:#ddd6fe; }
+.approval-backtest .bt-na { background:#374151; color:#d1d5db; }
+.approval-backtest .bt-text { font-variant-numeric:tabular-nums; }
+.approval-backtest .bt-text.is-neg { color:#fca5a5; }
+.approval-backtest .bt-family { color:var(--muted); font-size:10.5px; }

@@ -59,11 +59,20 @@ idea_gate:
   tracker_cache_seconds: 30       # seconds one Tracker day-state read is reused across inbox polls
   checks:                         # which checks apply per idea kind
     OPTION: [risk_reward, per_trade_risk, daily_loss_remaining, last_entry_time, trades_per_day,
-             cooldown_after_stop, opening_window, bid_ask_spread, option_volume, option_oi, premium_chase]
+             cooldown_after_stop, opening_window, bid_ask_spread, option_volume, option_oi, premium_chase,
+             historical_expectancy]
     EQUITY: [risk_reward]         # session / trade-count rules above are intraday option-buying rules
   # Checks that need a live quote at approval (phase 1 fetches none). Their UNAVAILABLE status is listed on the
   # card but does not make the verdict UNAVAILABLE; a FAIL from them (when a quote is supplied) still blocks.
   advisory_checks: [bid_ask_spread, option_volume, option_oi, premium_chase]
+  # Shown on the card, never decide the verdict (neither FAIL nor UNAVAILABLE blocks). T-190 phase 1.
+  non_blocking_checks: [historical_expectancy]
+  # T-190 historical_expectancy (docs/BACKTEST.md): the idea's symbol + family in the precomputed backtest
+  # (development sessions only, 1 lot after costs). The first layer below with >= min_backtest_trades decides.
+  # UNCALIBRATED: 30 = the validation.yaml development_trades rule of thumb; 0 = "not losing money on average".
+  min_backtest_trades: 30
+  min_backtest_expectancy_rupees: 0
+  backtest_layer_order: ["REAL_OPTION|minute", "MODELLED|5minute", "MODELLED|minute"]
 
 # Paper/shadow mode
 mode: SHADOW   # SHADOW | PAPER | ALERT

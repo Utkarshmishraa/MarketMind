@@ -69,3 +69,26 @@ jobs:
     catch_up: latest
     timeout_seconds: 1800
     max_retries: 1
+
+  - name: backtest_fetch
+    # T-190: incremental Kite history for the per-trade backtest (underlying day / 5-minute / 1-minute bars of
+    # the F&O universe + live option contracts). Resumable; stops itself inside the 08:45-15:45 IST blackout
+    # (config/backtest.yaml fetch.blackout_ist) and stays below Kite's 3 requests/second.
+    module: replay_lab.backtest.cli
+    args: ["fetch"]
+    schedule: {after_close_minutes: 60}      # 16:30 IST, after minute_history
+    trading_days_only: true
+    catch_up: latest
+    timeout_seconds: 5400
+    max_retries: 1
+
+  - name: backtest_run
+    # T-190: replay the idea families on the cached history and write the statistics the approval card shows
+    # (REAL_OPTION and MODELLED layers, development / holdout separately). No Kite calls.
+    module: replay_lab.backtest.cli
+    args: ["run"]
+    schedule: {after_close_minutes: 95}      # 17:05 IST, after backtest_fetch
+    trading_days_only: true
+    catch_up: latest
+    timeout_seconds: 3600
+    max_retries: 1

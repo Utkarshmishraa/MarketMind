@@ -1,0 +1,46 @@
+"""Per-trade historical backtest evidence (T-190) — see docs/BACKTEST.md.
+
+Two layers, never mixed: REAL_OPTION (the idea family's rules on real Kite option candles of live contracts)
+and MODELLED (the same entry rules on long underlying history with Black-Scholes premiums). Results are
+evidence for a human; nothing here approves, blocks, sizes or routes a trade, and nothing places orders.
+"""
+from __future__ import annotations
+
+import os
+from hashlib import sha256
+from pathlib import Path
+from typing import Any
+
+import yaml
+
+MIA_ROOT = Path(__file__).resolve().parents[2]
+CONFIG_PATH = MIA_ROOT / "config" / "backtest.yaml"
+REAL_OPTION, MODELLED, UNAVAILABLE = "REAL_OPTION", "MODELLED", "UNAVAILABLE"
+
+
+def load_config(path: Path | None = None) -> dict[str, Any]:
+    raw = Path(path or CONFIG_PATH).read_bytes()
+    config = yaml.safe_load(raw) or {}
+    config["config_version"] = sha256(raw).hexdigest()[:12]
+    return config
+
+
+def resolve(path: str | Path, base: Path = MIA_ROOT) -> Path:
+    candidate = Path(path)
+    return candidate if candidate.is_absolute() else base / candidate
+
+
+def data_root(config: dict) -> Path | None:
+    """MIA_BACKTEST_DATA_DIR, else the first configured replay cache root that exists (None when none does)."""
+    override = os.getenv("MIA_BACKTEST_DATA_DIR", "").strip()
+    if override:
+        return Path(override)
+    for root in (config.get("data") or {}).get("roots") or []:
+        path = resolve(root)
+        if path.is_dir():
+            return path
+    return None
+
+
+def file_name(symbol: str) -> str:
+    return symbol.replace(" ", "_").replace("/", "_")

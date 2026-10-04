@@ -1,0 +1,101 @@
+# Per-trade historical backtest evidence (T-190, docs/BACKTEST.md). Read by mia/replay_lab/backtest/.
+#
+# Backtest results are evidence for a human. They never approve, block or route a trade (the risk-gate check
+# `historical_expectancy` is advisory). Every number on the card is labelled with its data layer:
+#   REAL_OPTION - the idea family's rules replayed on real Kite option candles (live contracts only: Kite keeps
+#                 no history for expired contracts, so this covers roughly the last 2-3 months).
+#   MODELLED    - the same entry rules replayed on the underlying over a long period; option premium is
+#                 Black-Scholes-priced from the underlying (IV from the contract when known, else a realised-
+#                 volatility proxy). Never mixed with REAL_OPTION numbers.
+schema_version: 1
+
+data:
+  # Replay cache roots, first existing wins (relative paths are relative to mia/). The deployed stack keeps the
+  # Kite cache under /opt/marketmind; a development checkout normally has none. Env MIA_BACKTEST_DATA_DIR overrides.
+  roots: [replay_lab/data, /opt/marketmind/mia/replay_lab/data]
+  cache_dir: backtest                    # under the data root: <interval>/<SYMBOL>.json, options_minute/<NAME>.json
+  stats_file: backtest/stats.json        # precomputed statistics read by lookup.backtest_for (small JSON)
+  trades_file: backtest/trades.jsonl     # one labelled trade per line (evidence behind the statistics)
+  progress_file: backtest/fetch_progress.json
+  # Existing caches the backtest also reads (never deleted or rewritten by the backtest):
+  existing:
+    day: ["universe/day/{symbol}.json", "minute_history/day/{file}.json", "history/{file}_day.json"]
+    5minute: ["universe/5minute/{symbol}.json", "history/{file}_5minute.json"]
+    minute: ["minute_history/minute/{file}.json", "universe/minute/{symbol}.json", "history/{file}_minute.json"]
+    options_minute: ["universe/options_minute/{name}.json", "history/{name}_minute.json"]
+  # Idea databases used to put symbols/contracts of recent ideas first in the fetch queue (read only; missing = skipped).
+  # Relative paths resolve from the data root.
+  idea_databases: [replay.sqlite3, ../../orchestrator/data/orchestrator.sqlite3]
+
+fetch:
+  # Kite historical API (read only). The live SHADOW scanner shares the same key: no request may run inside the
+  # blackout window on the listed weekdays (0 = Monday). A run stops cleanly at the blackout and resumes next time.
+  blackout_ist: {start: "08:45", end: "15:45"}
+  blackout_weekdays: [0, 1, 2, 3, 4]
+  rate_limit_per_second: 2.0             # Kite allows 3 historical requests/second; stay below it
+  retries: 3
+  retry_backoff_seconds: 2.0
+  request_timeout_seconds: 60
+  max_runtime_minutes: 300               # a single run stops (resumable) after this long
+  min_gap_minutes: 15                    # a cached file is re-fetched only for gaps at least this long
+  # Underlying intervals: how far back (calendar days) and Kite's per-request day limit for each interval.
+  intervals:
+    day: {days: 1100, chunk_days: 1900}
+    5minute: {days: 730, chunk_days: 95}
+    minute: {days: 60, chunk_days: 55}
+  # Order of work: every symbol's daily bars, then 5-minute, then 1-minute, then live option contracts.
+  order: [day, 5minute, minute, options]
+  # NFO underlying name -> NSE index tradingsymbol (indices have no NSE equity row).
+  index_symbols: {NIFTY: "NIFTY 50", BANKNIFTY: "NIFTY BANK", FINNIFTY: "NIFTY FIN SERVICE",
+                  MIDCPNIFTY: "NIFTY MID SELECT", NIFTYNXT50: "NIFTY NEXT 50"}
+  # Recent ideas first: symbols that appeared in ideas over the last N sessions of the idea databases.
+  priority_sessions: 10
+  options:
+    enabled: true
+    interval: minute
+    chunk_days: 55                       # Kite: at most 60 days of 1-minute candles per request
+    days: 100                            # live contracts rarely have more history than this
+    expiries: 2                          # nearest N unexpired expiries per underlying
+    strikes_each_side: 3                 # strikes around the last close, per expiry and side
+    max_contracts_per_run: 600           # cap per run (resumable; the nightly batch continues)
+    refresh_after_days: 1                # re-fetch a cached live contract's tail when older than this
+
+engine:
+  families: [STAGED_BREAKOUT, STAGED_BREAKDOWN, INTRADAY_BREAKOUT, INTRADAY_BREAKDOWN]
+  # MODELLED layer intervals. 5minute = the long period; minute = the finer, shorter period.
+  underlying_intervals: [5minute, minute]
+  # REAL_OPTION layer: the staged engine needs 1-minute premiums; intraday families use 5-minute premiums
+  # (resampled from 1-minute bars when only those exist).
+  real_option: true
+  # Outcome horizon and ambiguous-bar rule come from config/validation.yaml `labelling` (one source of truth);
+  # costs from config/costs.yaml; development / holdout split from validation.yaml `split.holdout_fraction`.
+  lots: 1
+  modelled:
+    risk_free_rate: 0.065
+    # IV for Black-Scholes premiums: the idea contract's IV when known, else this realised-volatility proxy:
+    # annualised close-to-close volatility of the previous N daily closes x multiplier, clipped to [floor, cap].
+    realised_vol_lookback_sessions: 20
+    realised_vol_multiplier: 1.15         # UNCALIBRATED: option IV usually trades above realised volatility
+    iv_floor: 0.10
+    iv_cap: 1.20
+    sessions_per_year: 252
+    # Modelled contract calendar. NSE expiries moved from Thursday to Tuesday on 1 Sep 2025 (weekday 0 = Monday).
+    # Holiday shifts are ignored (an approximation; days-to-expiry may be off by one day).
+    expiry_weekday: [{from: "2000-01-01", weekday: 3}, {from: "2025-09-01", weekday: 1}]
+    weekly_expiry_underlyings: [NIFTY]    # every other underlying uses the last such weekday of the month
+    # Strike grid: the median strike spacing near the money in the current Kite catalogue for that underlying,
+    # scaled by price (step / last close) for older sessions; fallback when the catalogue has none:
+    fallback_strike_step_pct: 1.0
+    strikes_each_side: 15
+    # Lot size from the current Kite catalogue (historical lot sizes changed; rupee figures use today's lot).
+
+stats:
+  # Statistics are computed per (symbol, family, side), per (family, side) across the universe and per
+  # (family, side, NIFTY daily trend) when NIFTY daily history is cached. Sessions are split chronologically:
+  # the most recent validation.yaml split.holdout_fraction is the holdout, reported separately, never tuned on.
+  regime: true
+  regime_benchmark: "NIFTY 50"
+
+lookup:
+  cache_seconds: 60                      # the Orchestrator re-reads stats.json at most this often
+  max_age_days: 7                        # older statistics are still shown, marked STALE
