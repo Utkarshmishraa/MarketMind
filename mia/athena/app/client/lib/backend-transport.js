@@ -5,6 +5,7 @@
 // targets :8000/:8001 directly. Keep these strings in sync with next.config.js.
 export const ATHENA_PROXY_PATH = '/mia-backend/athena';
 export const ORCHESTRATOR_PROXY_PATH = '/mia-backend/orchestrator';
+export const TRACKER_PROXY_PATH = '/mia-backend/tracker';
 
 const trimSlash = (url) => String(url).replace(/\/$/, '');
 const isServer = () => typeof window === 'undefined';
@@ -22,6 +23,12 @@ export function orchestratorBaseUrl() {
   if (process.env.NEXT_PUBLIC_ORCHESTRATOR_URL) return trimSlash(process.env.NEXT_PUBLIC_ORCHESTRATOR_URL);
   if (isServer()) return trimSlash(process.env.ORCHESTRATOR_URL || `http://127.0.0.1:${process.env.ORCHESTRATOR_PORT || '8001'}`);
   return ORCHESTRATOR_PROXY_PATH;
+}
+
+export function trackerBaseUrl() {
+  if (process.env.NEXT_PUBLIC_TRACKER_URL) return trimSlash(process.env.NEXT_PUBLIC_TRACKER_URL);
+  if (isServer()) return trimSlash(process.env.TRACKER_URL || `http://127.0.0.1:${process.env.TRACKER_PORT || '8002'}`);
+  return TRACKER_PROXY_PATH;
 }
 
 // Streams (SSE, WebSocket) stay direct to Athena: the Next proxy times out long-lived connections.

@@ -77,10 +77,17 @@ def create_app(repo: TradeRepository | None = None) -> FastAPI:
     )
     from market_observability.client import configure, RequestTelemetry
     app.add_middleware(RequestTelemetry, client=configure('TRACKER'))
+    from fastapi.middleware.cors import CORSMiddleware
+    # T-166: the Session page posts manual-trade evidence from the browser; same allow-list as Orchestrator.
+    app.add_middleware(CORSMiddleware, allow_origins=['http://127.0.0.1:3000', 'http://localhost:3000'],
+        allow_methods=['GET', 'POST', 'PATCH'],
+        allow_headers=['Content-Type', 'X-Request-Id', 'X-Correlation-Id', 'X-Client-Page', 'X-Client-Action'])
     from market_observability.web_guard import install_cross_site_guard
     install_cross_site_guard(app)
     from market_observability.version import install_version_route
     install_version_route(app, 'tracker')
+    from trade_tracker.manual_trades import manual_trades_router
+    app.include_router(manual_trades_router(_repo))  # T-166: evidence only, never a trading decision
 
     @app.post("/api/trades")
     async def accept_setup(body: TrackedSetup):

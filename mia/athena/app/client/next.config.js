@@ -6,6 +6,8 @@ const ATHENA_INTERNAL_URL = trimSlash(process.env.ATHENA_INTERNAL_URL || process
   || `http://127.0.0.1:${process.env.AI_PORT || '8000'}`);
 const ORCHESTRATOR_INTERNAL_URL = trimSlash(process.env.ORCHESTRATOR_INTERNAL_URL || process.env.ORCHESTRATOR_URL
   || `http://127.0.0.1:${process.env.ORCHESTRATOR_PORT || '8001'}`);
+const TRACKER_INTERNAL_URL = trimSlash(process.env.TRACKER_INTERNAL_URL || process.env.TRACKER_URL
+  || `http://127.0.0.1:${process.env.TRACKER_PORT || '8002'}`);
 
 /** @type {import('next').NextConfig} */
 const nextConfig = {
@@ -19,6 +21,7 @@ const nextConfig = {
     return [
       {source: '/mia-backend/athena/:path*', destination: `${ATHENA_INTERNAL_URL}/:path*`},
       {source: '/mia-backend/orchestrator/:path*', destination: `${ORCHESTRATOR_INTERNAL_URL}/:path*`},
+      {source: '/mia-backend/tracker/:path*', destination: `${TRACKER_INTERNAL_URL}/:path*`},
     ];
   },
   webpack: (config, { dev }) => {

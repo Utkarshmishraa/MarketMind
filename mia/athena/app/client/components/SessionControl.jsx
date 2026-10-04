@@ -1,39 +1,63 @@
 'use client';
 
 import Link from 'next/link';
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { cloneElement, useCallback, useEffect, useId, useRef, useState } from 'react';
 import { addSessionNote, addSessionScreenshot, confirmSessionStep, getSessionNotes, getSessionToday } from '@/lib/api-client';
 import PageHeader from './ui/PageHeader';
 import IconButton from './ui/IconButton';
+import ManualTradeJournal from './ManualTradeJournal';
 import styles from './SessionControl.module.css';
 
 // One place for everything the operator does on a market day. Each action states its warning in a
-// tooltip (hover or keyboard focus) and in plain text, so nothing is clicked without knowing the effect.
+// tooltip (hover or keyboard focus, linked with aria-describedby), so nothing is clicked without knowing the effect.
 const STEPS = [
   {
-    step: 'zerodha_login', check: 'Zerodha session', title: 'Log in to Zerodha', when: 'Before 09:15 IST, every market day',
-    action: { label: 'Open Settings → Connect Zerodha', href: '/settings' },
-    warning: 'Logs in for live market data only. MIA never places, modifies or cancels orders. Never share the login link or token; the token expires every day.',
+    step: 'zerodha_login', check: 'Zerodha session', title: 'Log in to Zerodha', when: 'before 09:15 IST',
+    action: { label: 'Connect', href: '/settings' },
+    warning: 'Opens Settings → Connect Zerodha. Logs in for live market data only. MIA never places, modifies or cancels orders. Never share the login link or token; the token expires every day.',
   },
   {
-    step: 'health_check', check: 'Services', title: 'Run the health check', when: 'Before 09:15 and after any restart',
-    action: { label: 'Re-check now', refresh: true },
+    step: 'health_check', check: 'Services', title: 'Health check', when: 'before 09:15 and after any restart',
+    action: { label: 'Re-check', refresh: true },
     warning: 'Read-only: it only asks each service whether it is running. A FAIL here means wait or restart (wsl -u root -- marketmind restart); do not trade on stale data.',
   },
   {
-    step: 'mode_check', check: ['Trading mode SHADOW', 'Telegram forwarding OFF'], title: 'Confirm SHADOW mode and forwarding OFF', when: 'Before 09:15',
-    action: { label: 'Open Orchestrator', href: '/orchestrator' },
-    warning: 'This page only shows the state; it cannot change it. SHADOW means signals are recorded, nothing is sent or traded. Turning forwarding on sends alerts to Telegram and stays OFF until the strategy is validated.',
+    step: 'mode_check', check: ['Trading mode SHADOW', 'Telegram forwarding OFF'], title: 'SHADOW mode, forwarding OFF', when: 'before 09:15',
+    action: { label: 'Orchestrator', href: '/orchestrator' },
+    warning: 'This page only shows the state; it cannot change it. SHADOW means signals are recorded, nothing is sent or traded. Forwarding stays OFF until the strategy is validated.',
   },
   {
-    step: 'recorder_check', check: 'Session recorder', title: 'Check the session recorder', when: 'From 09:00 (it starts by itself at 08:50)',
-    action: { label: 'Re-check now', refresh: true },
+    step: 'recorder_check', check: 'Session recorder', title: 'Session recorder', when: 'from 09:00 (starts itself at 08:50)',
+    action: { label: 'Re-check', refresh: true },
     warning: 'The recorder only reads the Orchestrator inbox and writes timing evidence. If it shows no recording after 09:15, start it from the runbook (docs/MONDAY_RUNBOOK.md §12); nothing else is affected.',
   },
 ];
 
-const TONE = { PASS: styles.pass, FAIL: styles.fail, UNKNOWN: styles.unknown };
-const istNow = () => new Date().toLocaleTimeString('en-IN', { timeZone: 'Asia/Kolkata', hour: '2-digit', minute: '2-digit' });
+// Header pills: short words per state; the full detail is in the tooltip and the screen-reader text.
+const PILLS = [
+  { check: 'Zerodha session', PASS: 'Zerodha live', FAIL: 'Zerodha login needed', UNKNOWN: 'Zerodha ?' },
+  { check: 'Services', PASS: 'Services OK', FAIL: 'Service down', UNKNOWN: 'Services ?' },
+  { check: 'Trading mode SHADOW', PASS: 'SHADOW', FAIL: null, UNKNOWN: 'Mode ?' },
+  { check: 'Telegram forwarding OFF', PASS: 'Forwarding OFF', FAIL: 'Forwarding ON', UNKNOWN: 'Forwarding ?' },
+  { check: 'Session recorder', PASS: 'Recorder on', FAIL: 'Recorder stale', UNKNOWN: 'Recorder idle' },
+  { check: 'AI analysis (AIAD)', PASS: 'AI ready', FAIL: 'AI off', UNKNOWN: 'AI ?' },
+];
+
+const TONE = { PASS: 'good', FAIL: 'bad', UNKNOWN: 'warn' };
+const IST_TIME = { timeZone: 'Asia/Kolkata', hour: '2-digit', minute: '2-digit', hour12: false };
+const istTime = value => new Date(value).toLocaleTimeString('en-IN', IST_TIME);
+const istNow = () => istTime(Date.now());
+
+// Clock-based NSE session state (holidays are not known here; the Zerodha/recorder pills show the real feed).
+function marketState(now = new Date()) {
+  const ist = new Date(now.getTime() + 5.5 * 3600 * 1000);
+  const day = ist.getUTCDay();
+  const minutes = ist.getUTCHours() * 60 + ist.getUTCMinutes();
+  if (day === 0 || day === 6) return { label: 'Market closed', tone: 'neutral', detail: 'Weekend' };
+  if (minutes >= 9 * 60 && minutes < 9 * 60 + 15) return { label: 'Pre-open', tone: 'warn', detail: '09:00-09:15 IST' };
+  if (minutes >= 9 * 60 + 15 && minutes <= 15 * 60 + 30) return { label: 'Market open', tone: 'good', detail: '09:15-15:30 IST by the clock; holidays not checked' };
+  return { label: 'Market closed', tone: 'neutral', detail: 'Outside 09:15-15:30 IST' };
+}
 
 function localIso(value) {
   // datetime-local has no zone; the operator is in India, so it is IST.
@@ -46,7 +70,11 @@ function nowLocalValue() {
 }
 
 function Warned({ warning, children }) {
-  return <span className={styles.warned} tabIndex={-1}>{children}<span role="tooltip" className={styles.tooltip}>⚠ {warning}</span></span>;
+  const id = useId();
+  return <span className={styles.warned}>
+    {cloneElement(children, { 'aria-describedby': id })}
+    <span id={id} role="tooltip" className={styles.tooltip}>{warning}</span>
+  </span>;
 }
 
 export default function SessionControl() {
@@ -58,6 +86,7 @@ export default function SessionControl() {
   const [noteCategory, setNoteCategory] = useState('observation');
   const [shot, setShot] = useState({ file: null, receivedAt: nowLocalValue(), symbol: '', note: '' });
   const [message, setMessage] = useState('');
+  const [market, setMarket] = useState(() => marketState());
   const fileInput = useRef(null);
 
   const load = useCallback(async () => {
@@ -66,7 +95,7 @@ export default function SessionControl() {
       const [day, list] = await Promise.all([getSessionToday(), getSessionNotes()]);
       setToday(day); setNotes(list.items || []); setError('');
     } catch (e) { setError(e instanceof Error ? e.message : 'Session status unavailable'); }
-    finally { setBusy(false); }
+    finally { setBusy(false); setMarket(marketState()); }
   }, []);
 
   useEffect(() => { load(); const t = setInterval(load, 60000); return () => clearInterval(t); }, [load]);
@@ -75,7 +104,7 @@ export default function SessionControl() {
   const stepStatus = s => {
     const names = Array.isArray(s.check) ? s.check : [s.check];
     const found = names.map(n => checks[n]).filter(Boolean);
-    if (!found.length) return { status: 'UNKNOWN', detail: 'Not checked yet' };
+    if (!found.length) return { status: 'UNKNOWN', detail: today ? 'Not reported' : 'Checking…' };
     const status = found.some(c => c.status === 'FAIL') ? 'FAIL' : found.every(c => c.status === 'PASS') ? 'PASS' : 'UNKNOWN';
     return { status, detail: found.map(c => c.detail).join(' · ') };
   };
@@ -95,13 +124,13 @@ export default function SessionControl() {
   async function saveShot(event) {
     event.preventDefault();
     if (!shot.file) return;
-    const base64 = await new Promise((resolve, reject) => {
-      const reader = new FileReader();
-      reader.onload = () => resolve(String(reader.result));
-      reader.onerror = () => reject(new Error('Could not read the file'));
-      reader.readAsDataURL(shot.file);
-    });
     try {
+      const base64 = await new Promise((resolve, reject) => {
+        const reader = new FileReader();
+        reader.onload = () => resolve(String(reader.result));
+        reader.onerror = () => reject(new Error('Could not read the file'));
+        reader.readAsDataURL(shot.file);
+      });
       const saved = await addSessionScreenshot({ image_base64: base64, filename: shot.file.name.slice(0, 120), received_at: localIso(shot.receivedAt),
         source: 'LIQUIDE', symbol: shot.symbol.trim(), note: shot.note.trim() });
       setMessage(saved.duplicate ? 'Already saved earlier (same image)' : `Screenshot saved (${saved.sha256_prefix})`);
@@ -112,71 +141,107 @@ export default function SessionControl() {
   }
 
   const passCount = (today?.checks || []).filter(c => c.status === 'PASS').length;
+  const meta = today
+    ? `${today.date} · ${passCount}/${today.checks.length} checks pass${today.checked_at ? ` · checked ${istTime(today.checked_at)} IST` : ''}`
+    : 'Loading…';
+
   return <main className={styles.page}>
-    <PageHeader title="Session control" meta={today ? `${today.date} · ${passCount}/${today.checks.length} checks pass` : 'Loading…'}
+    <PageHeader title="Session control" meta={meta}
       actions={<IconButton icon="refresh" label="Re-check everything (read-only)" busy={busy} onClick={load} />} />
-    <p className={styles.notice}>Read-only: never changes mode, approvals or Telegram, never places orders. Hover any button for its warning.</p>
+
+    <div className={styles.strip}>
+      <ul className={styles.pills} aria-label="Session status">
+        <li className={styles.pill} data-tone={market.tone} title={market.detail}>
+          {market.label}<span className={styles.srOnly}>: {market.detail}</span>
+        </li>
+        {PILLS.map(p => {
+          const c = checks[p.check];
+          const status = c?.status || 'UNKNOWN';
+          const label = (status === 'FAIL' && !p.FAIL) ? (c?.detail || 'Mode not SHADOW') : p[status];
+          const detail = c?.detail || (today ? 'Not reported' : 'Checking…');
+          return <li key={p.check} className={styles.pill} data-tone={TONE[status]} title={`${p.check}: ${detail}`}>
+            {label}<span className={styles.srOnly}>: {detail}</span>
+          </li>;
+        })}
+      </ul>
+      <p className={styles.notice}>Read-only: never changes mode, approvals or Telegram; never places orders.</p>
+    </div>
+
     {error && <p role="alert" className={styles.error}>{error}</p>}
     {message && <p role="status" className={styles.message}>{message}</p>}
 
-    <section aria-label="Pre-open checklist" className={styles.steps}>
-      {STEPS.map(s => {
-        const { status, detail } = stepStatus(s);
-        const confirmed = today?.confirmations?.[s.step];
-        return <article key={s.step} className={styles.step}>
-          <header>
-            <span className={`${styles.pill} ${TONE[status]}`}>{status}</span>
-            <h2>{s.title}</h2>
-            <small>{s.when}</small>
-          </header>
-          <p className={styles.detail} title={detail}>{detail}</p>
-          <div className={styles.actions}>
-            <Warned warning={s.warning}>
-              {s.action.href
-                ? <Link className={styles.button} href={s.action.href}>{s.action.label}</Link>
-                : <button type="button" className={styles.button} onClick={load} disabled={busy}>{s.action.label}</button>}
-            </Warned>
-            <Warned warning="Records that you checked this step at the current time. It does not change anything in the system.">
-              <button type="button" className={styles.secondary} onClick={() => confirm(s.step)}>
-                {confirmed ? `Confirmed ${new Date(confirmed.confirmed_at).toLocaleTimeString('en-IN', { timeZone: 'Asia/Kolkata', hour: '2-digit', minute: '2-digit' })}` : 'I have done this'}
-              </button>
-            </Warned>
-          </div>
-        </article>;
-      })}
-    </section>
+    <div className={styles.layout}>
+      <div className={styles.column}>
+        <section aria-labelledby="pre-open-title" className={styles.panel}>
+          <h2 id="pre-open-title" className={styles.panelTitle}>Pre-open checklist</h2>
+          <ol className={styles.checklist}>
+            {STEPS.map(s => {
+              const { status, detail } = stepStatus(s);
+              const confirmed = today?.confirmations?.[s.step];
+              return <li key={s.step} className={styles.row}>
+                <span className={styles.state} data-tone={TONE[status]}>{status === 'UNKNOWN' ? '?' : status}</span>
+                <div className={styles.text}>
+                  <strong>{s.title}</strong>
+                  <span className={styles.desc} title={`${detail} · ${s.when}`}>{detail} <span className={styles.when}>· {s.when}</span></span>
+                </div>
+                <div className={styles.rowActions}>
+                  <Warned warning={s.warning}>
+                    {s.action.href
+                      ? <Link className={styles.button} href={s.action.href}>{s.action.label}</Link>
+                      : <button type="button" className={styles.button} onClick={load} disabled={busy}>{s.action.label}</button>}
+                  </Warned>
+                  <Warned warning="Records that you checked this step at the current time. It does not change anything in the system.">
+                    <button type="button" className={styles.confirm} data-done={confirmed ? 'true' : undefined} onClick={() => confirm(s.step)}>
+                      {confirmed ? `Done ${istTime(confirmed.confirmed_at)}` : 'Mark done'}
+                    </button>
+                  </Warned>
+                </div>
+              </li>;
+            })}
+          </ol>
 
-    <div className={styles.columns}>
-      <section aria-label="Session notes" className={styles.card}>
-        <h2>Note something odd</h2>
-        <p className={styles.hint}>Wrong price, stale pill, missing alert, your manual trade (contract, side, entry/exit time and price)… Time is added for you.</p>
-        <form onSubmit={saveNote} className={styles.form}>
-          <select value={noteCategory} onChange={e => setNoteCategory(e.target.value)} aria-label="Category">
-            {['observation', 'price', 'alert', 'ai', 'system', 'other'].map(c => <option key={c}>{c}</option>)}
-          </select>
-          <textarea rows={2} maxLength={2000} value={noteText} onChange={e => setNoteText(e.target.value)} placeholder="What did you see?" required />
-          <Warned warning="Saved as session evidence for the after-market review. Do not paste passwords, tokens or account numbers.">
-            <button type="submit" className={styles.button}>Save note</button>
-          </Warned>
-        </form>
-        <ol className={styles.list}>
-          {notes.slice().reverse().slice(0, 20).map((n, i) => <li key={i}><time>{new Date(n.recorded_at).toLocaleTimeString('en-IN', { timeZone: 'Asia/Kolkata', hour: '2-digit', minute: '2-digit' })}</time> <b>{n.category}</b> {n.text}</li>)}
-        </ol>
-      </section>
+          <details className={styles.fold}>
+            <summary>
+              <span className={styles.foldTitle}>Notes</span>
+              <span className={styles.foldDesc}>Wrong price, stale pill, missing alert… time is added for you</span>
+              <span className={styles.count}>{notes.length}</span>
+            </summary>
+            <form onSubmit={saveNote} className={styles.inlineForm}>
+              <select value={noteCategory} onChange={e => setNoteCategory(e.target.value)} aria-label="Note category">
+                {['observation', 'price', 'alert', 'ai', 'system', 'other'].map(c => <option key={c}>{c}</option>)}
+              </select>
+              <input aria-label="Note text" maxLength={2000} value={noteText} onChange={e => setNoteText(e.target.value)} placeholder="What did you see?" required />
+              <Warned warning="Saved as session evidence for the after-market review. Do not paste passwords, tokens or account numbers.">
+                <button type="submit" className={styles.button}>Save</button>
+              </Warned>
+            </form>
+            {notes.length > 0 && <ol className={styles.list}>
+              {notes.slice().reverse().slice(0, 20).map((n, i) => <li key={i}><time>{istTime(n.recorded_at)}</time> <b>{n.category}</b> {n.text}</li>)}
+            </ol>}
+          </details>
 
-      <details aria-label="Liquide screenshots" className={styles.card}>
-        <summary><h2 className={styles.inline}>Liquide alert screenshot</h2></summary>
-        <p className={styles.hint}>Save each Liquide alert as soon as it arrives, with the time you received it. {today ? `${today.screenshots} saved today.` : ''}</p>
-        <form onSubmit={saveShot} className={styles.form}>
-          <input ref={fileInput} type="file" accept="image/png,image/jpeg" required onChange={e => setShot(v => ({ ...v, file: e.target.files?.[0] || null }))} />
-          <label>Received at (IST)<input type="datetime-local" value={shot.receivedAt} onChange={e => setShot(v => ({ ...v, receivedAt: e.target.value }))} required /></label>
-          <label>Symbol (optional)<input maxLength={40} value={shot.symbol} onChange={e => setShot(v => ({ ...v, symbol: e.target.value }))} /></label>
-          <label>Note (optional)<input maxLength={1000} value={shot.note} onChange={e => setShot(v => ({ ...v, note: e.target.value }))} /></label>
-          <Warned warning="Stored on this machine only, hashed, as comparison evidence — not a verified trade. Crop out your name, phone number, account or portfolio details before saving.">
-            <button type="submit" className={styles.button}>Save screenshot</button>
-          </Warned>
-        </form>
-      </details>
+          <details className={styles.fold}>
+            <summary>
+              <span className={styles.foldTitle}>Liquide screenshots</span>
+              <span className={styles.foldDesc}>Save each alert as it arrives, with the time received</span>
+              <span className={styles.count}>{today ? today.screenshots : '–'}</span>
+            </summary>
+            <form onSubmit={saveShot} className={styles.shotForm}>
+              <label className={styles.wide}>Image (PNG/JPEG)<input ref={fileInput} type="file" accept="image/png,image/jpeg" required onChange={e => setShot(v => ({ ...v, file: e.target.files?.[0] || null }))} /></label>
+              <label>Received (IST)<input type="datetime-local" value={shot.receivedAt} onChange={e => setShot(v => ({ ...v, receivedAt: e.target.value }))} required /></label>
+              <label>Symbol<input maxLength={40} value={shot.symbol} placeholder="optional" onChange={e => setShot(v => ({ ...v, symbol: e.target.value }))} /></label>
+              <label className={styles.wide}>Note<input maxLength={1000} value={shot.note} placeholder="optional" onChange={e => setShot(v => ({ ...v, note: e.target.value }))} /></label>
+              <Warned warning="Stored on this machine only, hashed, as comparison evidence — not a verified trade. Crop out your name, phone number, account or portfolio details before saving.">
+                <button type="submit" className={styles.button}>Save screenshot</button>
+              </Warned>
+            </form>
+          </details>
+        </section>
+      </div>
+
+      <div className={styles.column}>
+        <ManualTradeJournal session={today?.date} />
+      </div>
     </div>
   </main>;
 }
