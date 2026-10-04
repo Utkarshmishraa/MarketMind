@@ -30,8 +30,18 @@ Step "git pull ($branch)"
 $behind = [int](& git -C $root rev-list --count "HEAD..origin/$branch")
 if ($behind -eq 0) { Write-Host '  Already up to date with GitHub.' }
 else {
-  & git -C $root pull --ff-only --quiet origin $branch
-  if ($LASTEXITCODE -ne 0) { Write-Host '  git pull failed (local changes or a diverged branch). Nothing was deployed.' -ForegroundColor Red; Done 1 }
+  cmd /c "git -C `"$root`" pull --ff-only --quiet origin $branch >nul 2>&1"
+  if ($LASTEXITCODE -ne 0) {
+    # Machines that only run MarketMind never edit code here, so align with GitHub — but keep everything first:
+    # local edits go to a stash and the old commit to a backup branch (nothing is deleted).
+    $stamp = Get-Date -Format 'yyyyMMdd-HHmm'
+    Write-Host "  git pull failed (local changes or a diverged branch). Backing up and aligning with GitHub..." -ForegroundColor Yellow
+    cmd /c "git -C `"$root`" stash push -u -m update-backup-$stamp >nul 2>&1"
+    cmd /c "git -C `"$root`" branch update-backup-$stamp >nul 2>&1"
+    cmd /c "git -C `"$root`" reset --hard --quiet origin/$branch >nul 2>&1"
+    if ($LASTEXITCODE -ne 0) { Write-Host '  Could not align with GitHub. Nothing was deployed. See docs/OPERATIONS.md section 4.' -ForegroundColor Red; Done 1 }
+    Write-Host "  Aligned with GitHub. Your previous state is kept as branch update-backup-$stamp (and 'git stash list')." -ForegroundColor Green
+  }
   Write-Host "  Pulled $behind commit(s): now $((& git -C $root rev-parse --short HEAD).Trim())" -ForegroundColor Green
 }
 

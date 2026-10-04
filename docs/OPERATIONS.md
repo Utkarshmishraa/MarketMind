@@ -67,6 +67,9 @@ per service, then it writes an incident and waits for you).
 | The PC rebooted | Click **MarketMind**, then Connect Zerodha, then health |
 | WSL will not start / everything is down | PowerShell: `wsl --shutdown`, wait 10 s, click **MarketMind** |
 | AI answers are slow or failing | Ignore during the session (advisory only). To switch AI off for MIA: `wsl -u root -- sh -c "echo AIAD_VALIDATION=off >> /etc/mia/orchestrator.env && systemctl restart mia-orchestrator"` |
+| Update says "git pull failed (local changes or a diverged branch)" | Updates after 5 Oct back up and realign by themselves. On an older copy, in PowerShell inside the MarketMind folder: `git stash push -u -m before-update`, `git branch backup-before-update`, `git fetch origin`, `git checkout main`, `git reset --hard origin/main`, then **Update MarketMind** again (your old state stays in the stash and the backup branch) |
+| Update says "Refusing: /opt/mia has local changes" | It now lists the files. Generated `aiad/build` files are discarded automatically; anything else: send the list to the developers |
+| Health shows `AIAD API … HTTP 502` | `wsl -u root -- systemctl reset-failed aiad-api` then `wsl -u root -- systemctl restart aiad-api`; if it keeps failing, run **Update MarketMind** (fix T-168) |
 | Disk getting full | `wsl -- df -h /` and `wsl -u root -- du -sh /var/lib/aiad /var/lib/mia /opt/marketmind`. Retention: AIAD `AIAD_REQUEST_DETAIL_DAYS` in `/etc/aiad/aiad.env`, snapshots `INSIGHT_SNAPSHOT_DAYS` in `/etc/mia/orchestrator.env` (restart the service after changing) |
 
 ## 4. An update broke something — roll back
