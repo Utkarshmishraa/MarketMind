@@ -31,8 +31,10 @@ def task_state(value: str) -> str:
         ('UNKNOWN', 'UNKNOWN'), ('DONE', 'DONE'),
     ):
         if re.match(rf'^{re.escape(prefix)}(?:\b|$)', text):
-            # Author completion awaiting confirmation remains a review task.
-            if state == 'DONE' and re.search(r'\b(?:CONFIRM\w*|REVIEW\w*)\b', text):
+            # Author completion awaiting confirmation remains a review task; a recorded approval or
+            # supersession ("Codex review: approved", "superseded by T-184") is done.
+            if state == 'DONE' and re.search(r'\b(?:CONFIRM\w*|REVIEW\w*)\b', text) \
+                    and not re.search(r"\b(?:APPROVED|SUPERSEDED|NO FINDINGS|AT THE USER'S REQUEST)\b", text):
                 return 'IN REVIEW'
             return state
     return 'UNKNOWN'
