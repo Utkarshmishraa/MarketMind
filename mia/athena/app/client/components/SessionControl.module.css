@@ -33,7 +33,7 @@
 @media (max-width: 600px) { .page { padding: 12px; } .tooltip { position: static; opacity: 1; transform: none; display: none; } }
 
 /* T-179 compact layout: steps in one row, two-line details, slimmer cards */
-.page { gap: 10px; padding: 12px; max-width: 1400px; }
+.page { gap: 10px; padding: 12px; max-width: 1400px; align-content: start; }  /* rows were stretched to the window height */
 .notice { padding: 6px 10px; font-size: 12px; }
 .steps { grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 8px; }
 .step, .card { gap: 6px; padding: 8px 10px; }
