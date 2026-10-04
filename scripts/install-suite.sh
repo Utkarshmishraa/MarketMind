@@ -179,12 +179,14 @@ if ! grep -q '^AIAD_PREFERRED_LOCAL_MODEL=' "$ENVA" && [ "${VRAM_MB:-0}" -ge 100
 grep -q '^AIAD_ANALYSIS_PROVIDERS=' "$ENVA" || setenv_a AIAD_ANALYSIS_PROVIDERS local
 [ -n "$PROVIDERS" ] && setenv_a AIAD_ANALYSIS_PROVIDERS "$PROVIDERS"
 [ "$LOCAL_SHADOW" -eq 1 ] && setenv_a AIAD_LOCAL_SHADOW 1
+# Request detail kept this many days, then compacted to a summary (R-070: 30 by default, 90 on the RTX 2060 machine).
+grep -q '^AIAD_REQUEST_DETAIL_DAYS=' "$ENVA" || setenv_a AIAD_REQUEST_DETAIL_DAYS 30
 if [ "$CLOUD_CLI" -eq 1 ]; then
   info "Installing Claude Code and Codex CLIs (log in once as the service user: see docs/AI_PROVIDERS.md)"
   /usr/bin/npm install -g --no-audit --no-fund @anthropic-ai/claude-code @openai/codex >>"$LOG" 2>&1 \
     || warn_ "CLI install failed; cloud providers stay unavailable (local Qwen still answers)"
 fi
-pass "AI settings: $(grep -E '^AIAD_(PREFERRED_LOCAL_MODEL|ANALYSIS_PROVIDERS|LOCAL_SHADOW)=' "$ENVA" | tr '\n' ' ')"
+pass "AI settings: $(grep -E '^AIAD_(PREFERRED_LOCAL_MODEL|ANALYSIS_PROVIDERS|LOCAL_SHADOW|REQUEST_DETAIL_DAYS)=' "$ENVA" | tr '\n' ' ')"
 
 STEP="start AIAD"
 systemctl restart aiad-api aiad-web
