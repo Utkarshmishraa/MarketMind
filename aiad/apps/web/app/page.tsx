@@ -86,7 +86,11 @@ export default function Workspace() {
       <header className="top">
         <div>
           <h1>AIAD Workspace</h1>
-          <p className="sub">Local first. Free first. Paid only when it is justified.</p>
+          <p className="sub">
+            Local first. Free first. Paid only when it is justified. ·{" "}
+            <a href="http://127.0.0.1:3000/dashboard" target="_blank" rel="noreferrer">MIA ↗</a> ·{" "}
+            <a href="http://127.0.0.1:3000/system" target="_blank" rel="noreferrer">All systems ↗</a>
+          </p>
         </div>
         <div className="top-right">
           {status ? (

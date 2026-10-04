@@ -45,3 +45,51 @@ def ai_status() -> dict:
     from src.services import ai_gateway
 
     return {**ai_gateway.status(), "usage": ai_gateway.usage_snapshot(), "last": ai_gateway.last_telemetry()}
+
+
+# Every part of MarketMind with a link and a live check (board T-135). Checked from the server, so the page
+# works without cross-origin access to each service. 401/403 means "running, needs a token" (AIAD API).
+SYSTEM_LINKS = [
+    ("MIA", "Dashboard", "http://127.0.0.1:3000/dashboard", "http://127.0.0.1:3000/dashboard", "Market overview, heatmap, movers"),
+    ("MIA", "Session control", "http://127.0.0.1:3000/session", "http://127.0.0.1:3000/session", "Daily checklist, notes, Liquide screenshots"),
+    ("MIA", "Orchestrator", "http://127.0.0.1:8001/", "http://127.0.0.1:8001/health", "Decisions, ideas, approval inbox, charts, replay"),
+    ("MIA", "Live chart", "http://127.0.0.1:3000/chart", "http://127.0.0.1:3000/chart", "NIFTY / Bank NIFTY candles"),
+    ("MIA", "Project Insight", "http://127.0.0.1:4173/", "http://127.0.0.1:4173/", "Insight dashboard (read-only)"),
+    ("MIA", "Batch jobs", "http://127.0.0.1:3000/batches", "http://127.0.0.1:3000/batches", "MIA and AIAD scheduled jobs"),
+    ("MIA", "Development board", "http://127.0.0.1:3000/development", "http://127.0.0.1:3000/development", "docs/BOARD.md: tickets and owners"),
+    ("MIA APIs", "Athena API", "http://127.0.0.1:8000/docs", "http://127.0.0.1:8000/health", "Kite session, quotes, news, portfolio (API docs)"),
+    ("MIA APIs", "Orchestrator API", "http://127.0.0.1:8001/docs", "http://127.0.0.1:8001/health", "Decisions, ideas, AI validations (API docs)"),
+    ("MIA APIs", "Trade Tracker API", "http://127.0.0.1:8002/docs", "http://127.0.0.1:8002/api/tracker/status", "Trade lifecycle (API docs)"),
+    ("AIAD", "Chat", "http://127.0.0.1:3100/?tab=chat", "http://127.0.0.1:3100/", "Talk to the local models"),
+    ("AIAD", "Requests", "http://127.0.0.1:3100/?tab=requests", "http://127.0.0.1:3100/", "Every AI analysis: model, timing, evidence, answer"),
+    ("AIAD", "Knowledge", "http://127.0.0.1:3100/?tab=knowledge", "http://127.0.0.1:3100/", "Evidence search (news, events, research)"),
+    ("AIAD", "Market", "http://127.0.0.1:3100/?tab=market", "http://127.0.0.1:3100/", "MIA decisions through AIAD"),
+    ("AIAD", "Repository", "http://127.0.0.1:3100/?tab=repo", "http://127.0.0.1:3100/", "Code context (attach: marketmind attach)"),
+    ("AIAD", "History", "http://127.0.0.1:3100/?tab=history", "http://127.0.0.1:3100/", "Model runs and validation outcomes"),
+    ("AIAD", "Overview", "http://127.0.0.1:3100/?tab=overview", "http://127.0.0.1:3100/", "GPU, models, trust"),
+    ("AIAD", "AIAD API", "http://127.0.0.1:8766/docs", "http://127.0.0.1:8766/v1/health", "AI gateway (needs a token)"),
+    ("Local AI", "Ollama", "http://127.0.0.1:11434/api/tags", "http://127.0.0.1:11434/api/version", "Installed local models"),
+]
+
+
+@router.get("/system/links")
+def system_links() -> dict:
+    import time
+    from concurrent.futures import ThreadPoolExecutor
+
+    import httpx
+
+    def check(probe: str) -> dict:
+        started = time.monotonic()
+        try:
+            code = httpx.get(probe, timeout=3.0, follow_redirects=True).status_code
+        except httpx.HTTPError:
+            return {"status": "DOWN", "http": None, "ms": None}
+        state = "UP" if code < 400 or code in (401, 403) else "DEGRADED"
+        return {"status": state, "http": code, "ms": int((time.monotonic() - started) * 1000)}
+
+    probes = sorted({p for _, _, _, p, _ in SYSTEM_LINKS})
+    with ThreadPoolExecutor(max_workers=8) as pool:
+        results = dict(zip(probes, pool.map(check, probes)))
+    return {"items": [{"group": g, "name": n, "url": u, "description": d, **results[p]}
+                      for g, n, u, p, d in SYSTEM_LINKS]}

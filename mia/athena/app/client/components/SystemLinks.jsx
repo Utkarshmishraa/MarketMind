@@ -1,0 +1,45 @@
+'use client';
+
+import { useCallback, useEffect, useState } from 'react';
+import { getSystemLinks } from '@/lib/api-client';
+import PageHeader from './ui/PageHeader';
+import IconButton from './ui/IconButton';
+import styles from './SystemLinks.module.css';
+
+const TONE = { UP: styles.up, DEGRADED: styles.degraded, DOWN: styles.down };
+
+// Every part of MarketMind in one place, with a live check from MIA's server.
+export default function SystemLinks() {
+  const [items, setItems] = useState(null);
+  const [error, setError] = useState('');
+  const [busy, setBusy] = useState(false);
+
+  const load = useCallback(async () => {
+    setBusy(true);
+    try { setItems((await getSystemLinks()).items || []); setError(''); }
+    catch (e) { setError(e instanceof Error ? e.message : 'System status unavailable'); }
+    finally { setBusy(false); }
+  }, []);
+
+  useEffect(() => { load(); const t = setInterval(load, 30000); return () => clearInterval(t); }, [load]);
+
+  const groups = [...new Set((items || []).map(i => i.group))];
+  const up = (items || []).filter(i => i.status === 'UP').length;
+  return <main className={styles.page}>
+    <PageHeader title="System" meta={items ? `${up}/${items.length} reachable` : 'Checking…'}
+      actions={<IconButton icon="refresh" label="Check again" busy={busy} onClick={load} />} />
+    {error && <p role="alert" className={styles.error}>{error}</p>}
+    {groups.map(group => <section key={group} className={styles.group} aria-label={group}>
+      <h2>{group}</h2>
+      <div className={styles.grid}>
+        {items.filter(i => i.group === group).map(i => <a key={i.name} className={styles.card} href={i.url} target="_blank" rel="noopener noreferrer"
+          title={`${i.url}${i.http ? ` · HTTP ${i.http}` : ''}${i.ms != null ? ` · ${i.ms} ms` : ''}`}>
+          <span className={`${styles.dot} ${TONE[i.status] || styles.down}`} aria-label={i.status} />
+          <span className={styles.name}>{i.name} ↗</span>
+          <span className={styles.status}>{i.status}{i.ms != null ? ` · ${i.ms} ms` : ''}</span>
+          <span className={styles.desc}>{i.description}</span>
+        </a>)}
+      </div>
+    </section>)}
+  </main>;
+}
