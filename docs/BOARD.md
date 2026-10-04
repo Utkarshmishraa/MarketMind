@@ -13,7 +13,7 @@ history. MIA's **Development** page reads this file.
 **Statuses**: TODO → IN PROGRESS → IN REVIEW → DONE (or BLOCKED with the reason). Work happens on MarketMind `develop`.
 
 <!-- status:start -->
-**Status at a glance** — generated 05 Oct 2026 00:07 IST (after `e9f0910`) by `python scripts/board_summary.py`; do not edit by hand.
+**Status at a glance** — generated 05 Oct 2026 00:15 IST (after `c396638`) by `python scripts/board_summary.py`; do not edit by hand.
 
 | Owner | IN PROGRESS | IN REVIEW | BLOCKED | TODO | BACKLOG | DONE |
 |---|---|---|---|---|---|---|
@@ -107,7 +107,7 @@ history. MIA's **Development** page reads this file.
 
 | ID | Task | Owner | Reviewer | Status | Scope / acceptance |
 |---|---|---|---|---|---|
-| T-152 | **Decide:** unit of `max_daily_loss_points` (risk.yaml says underlying points; trades are measured in option premium points). For now the limit is compared with premium points (looser than underlying points at delta < 1). Options: premium points, rupees per day (`daily_loss_rupees` is already computed), or underlying points via recorded spot at entry/exit | User | Claude | DONE (5 Oct, user: max daily loss Rs 1,500 — `max_daily_loss_rupees: 1500`, implemented and deployed in the T-152 commit) | Limits stay UNVALIDATED until decided; no silent conversion |
+| T-152 | **Decide:** unit of `max_daily_loss_points` (risk.yaml says underlying points; trades are measured in option premium points). For now the limit is compared with premium points (looser than underlying points at delta < 1). Options: premium points, rupees per day (`daily_loss_rupees` is already computed), or underlying points via recorded spot at entry/exit | User | Claude | DONE (5 Oct, user: max daily loss Rs 1,500, raised to **Rs 2,500** the same night — `max_daily_loss_rupees: 2500`, implemented and deployed in the T-152 commit) | Limits stay UNVALIDATED until decided; no silent conversion |
 | T-148 | **Decide:** independent index-price check. With Insight on Kite, Orchestrator's second price source is still the remote server (`INSIGHT_API_BASE_URL`); Kite-derived data never counts as independent. Keep the remote for that check, or replace it (e.g. an NSE public feed) | User | Claude | DONE (5 Oct, user: "I will do the price check" — no change for Monday; the remote Insight index prices stay the independent cross-check and the user checks prices themselves) | Without an independent source every decision is blocked by PROVIDER_DISAGREEMENT |
 | T-167 | AIAD release review checkpoint the user relayed (AI-RELEASE-* tickets, 20 AIAD build tickets in REVIEW): the board was not found on this machine — user to say where Codex keeps it; Claude then does the independent review | User | Claude | DONE (5 Oct: Codex found its AIAD release board and is working on it) | Location of that board |
 | T-123 | Session control page in MIA (`/session`): each user action (Zerodha login, health, SHADOW/forwarding, recorder, notes, Liquide screenshots) with a button and a warning tooltip | Claude | Codex | DONE (4 Oct 23:15 IST; verified by Claude at the user's request — UI/live check, not an independent code review): /session on Windows localhost — Zerodha/health/SHADOW checks resolve PASS, recorder UNKNOWN on Sunday as expected; every action shows its warning tooltip on hover | Built and tested on `develop`; first real use Tuesday after deploy |
