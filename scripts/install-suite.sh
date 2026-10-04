@@ -59,7 +59,7 @@ STEP="AIAD checkout"
 MONO_DIR=""
 [ -L /opt/mia ] && MONO_DIR="$(dirname "$(readlink -f /opt/mia)")"
 if [ -n "$MONO_DIR" ] && [ -d "$MONO_DIR/aiad" ]; then
-  trust "$MONO_DIR"
+  trust "$MONO_DIR"; trust "$MONO_DIR/.git"
   if [ -e "$AIAD_DIR" ] && [ ! -L "$AIAD_DIR" ]; then
     fail "$AIAD_DIR is a separate checkout; migrate first: sudo bash $SUITE_DIR/scripts/migrate-to-monorepo.sh"
   fi

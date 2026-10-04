@@ -125,15 +125,23 @@ MONO_TOP=""
 if [ -d "$SOURCE" ]; then
   d="$(cd "$SOURCE" && pwd -P)"; src_real="$d"
   while [ "$d" != / ] && [ ! -e "$d/.git" ]; do d="$(dirname "$d")"; done
-  if [ -d "$d/.git" ] && [ "$d" != "$src_real" ]; then MONO_TOP="$d"; MONO_SUB="${src_real#"$d"/}"; trust_repo "$MONO_TOP"; fi
+  if [ -d "$d/.git" ] && [ "$d" != "$src_real" ]; then
+    MONO_TOP="$d"; MONO_SUB="${src_real#"$d"/}"
+    # Git 2.34 checks both the work tree and its .git directory when cloning from a folder owned by
+    # the Windows user (e.g. /mnt/c/...): trust both, or the clone fails with "dubious ownership".
+    trust_repo "$MONO_TOP"; trust_repo "$MONO_TOP/.git"
+  fi
 fi
 if [ -n "$MONO_TOP" ] && ! git_user -C "$APP_DIR" rev-parse --git-dir >/dev/null 2>&1; then
-  MONO_DIR="${MONO_DIR:-$(dirname "$APP_DIR")/marketmind}"; trust_repo "$MONO_DIR"
+  MONO_DIR="${MONO_DIR:-$(dirname "$APP_DIR")/marketmind}"; trust_repo "$MONO_DIR"; trust_repo "$MONO_DIR/.git"
   if [ ! -d "$MONO_DIR/.git" ]; then
     install -d -o "$MIA_USER" -g "$MIA_USER" "$MONO_DIR"
     [ -z "$(ls -A "$MONO_DIR")" ] || fail "$MONO_DIR exists, is not a git checkout and is not empty."
     info "Cloning MarketMind $REF from $MONO_TOP"
-    git_user clone --quiet --branch "$REF" "$MONO_TOP" "$MONO_DIR" >>"$LOG" 2>&1
+    if ! out="$(git_user clone --quiet --branch "$REF" "$MONO_TOP" "$MONO_DIR" 2>&1)"; then
+      echo "$out" >>"$LOG"
+      fail "Could not clone MarketMind $REF from $MONO_TOP: $(echo "$out" | grep -m1 -E 'fatal|error' || echo "$out" | tail -1)"
+    fi
     github_url="$(git -C "$MONO_TOP" remote get-url origin 2>/dev/null || true)"
     [ -n "$github_url" ] && git_user -C "$MONO_DIR" remote add upstream "$github_url" 2>/dev/null || true
   fi
