@@ -79,6 +79,18 @@ async function updateHealthBar() {
   });
 }
 
+// ── IST time labels for every lightweight chart (T-174): the library shows UTC on the axis by default ──
+window.MIA_IST = {
+  tick(time, type) {
+    const d = new Date(Number(time) * 1000), z = { timeZone: 'Asia/Kolkata' };
+    if (type === 0) return d.toLocaleString('en-IN', { ...z, year: 'numeric' });
+    if (type === 1) return d.toLocaleString('en-IN', { ...z, month: 'short' });
+    if (type === 2) return d.toLocaleString('en-IN', { ...z, day: 'numeric', month: 'short' });
+    return d.toLocaleString('en-IN', { ...z, hour: '2-digit', minute: '2-digit', hour12: false });
+  },
+  time(time) { return new Date(Number(time) * 1000).toLocaleString('en-IN', { timeZone: 'Asia/Kolkata' }) + ' IST'; },
+};
+
 // ── Number formatter ──────────────────────────────────────────────────────────
 const FMT2 = n => (n != null && n !== '' ? Number(n).toFixed(2) : '—');
 const FMT0 = n => (n != null && n !== '' ? Math.round(Number(n)).toLocaleString('en-IN') : '—');

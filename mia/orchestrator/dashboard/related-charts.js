@@ -65,7 +65,7 @@
           const canvas=document.createElement('div');card.appendChild(canvas);
           item.canvases.push(canvas);
           const chart=LightweightCharts.createChart(canvas,{height:210,autoSize:true,
-            layout:{background:{color:'#13131e'},textColor:'#dce6f2'},timeScale:{timeVisible:true},
+            layout:{background:{color:'#13131e'},textColor:'#dce6f2'},timeScale:{timeVisible:true,tickMarkFormatter:window.MIA_IST.tick},
             localization:{locale:'en-IN',timeFormatter:t=>new Date(Number(t)*1000).toLocaleTimeString('en-IN',{timeZone:'Asia/Kolkata',hour12:false})}});
           const series=chart.addCandlestickSeries();item.charts.push(chart);item.series.push(series);
           if(instrument.symbol===contract.underlying || contract.underlying==='NIFTY'&&instrument.symbol==='NIFTY 50'){

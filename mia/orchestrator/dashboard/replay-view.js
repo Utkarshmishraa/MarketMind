@@ -19,8 +19,8 @@
     }
     if(!chart){
       chart=LightweightCharts.createChart(document.getElementById('replay-chart'),{height:340,autoSize:true,
-        layout:{background:{color:'#182235'},textColor:'#dce6f2'},timeScale:{timeVisible:true},
-        localization:{locale:'en-IN'},
+        layout:{background:{color:'#182235'},textColor:'#dce6f2'},timeScale:{timeVisible:true,tickMarkFormatter:window.MIA_IST.tick},
+        localization:{locale:'en-IN',timeFormatter:window.MIA_IST.time},
         grid:{vertLines:{color:'#263044'},horzLines:{color:'#263044'}}});
       series=chart.addCandlestickSeries();
     }
