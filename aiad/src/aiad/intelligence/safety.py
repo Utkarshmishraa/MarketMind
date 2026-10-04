@@ -23,6 +23,9 @@ _SECRET_KEY = re.compile(
 # ids. Matching them dropped every live MIA idea (`opened_session`) before it reached AIAD (T-178).
 _NOT_SECRET = frozenset({"opened_session", "session", "session_date", "market_session", "trade_session",
                          "sessions_held", "warmup_sessions", "sessions", "instrument_token", "exchange_token"})
+# ...but only with values that look like what they are (a date/time/id or a plain state word). An opaque string
+# under one of these keys is still treated as a credential (review 5 Oct: {"session": "<raw token>"}).
+_HARMLESS_VALUE = re.compile(r"^(?:[0-9][0-9:\-T+. ]{0,39}|[A-Za-z][A-Za-z_ ]{0,31})$")
 
 
 class ContextRejected(ValueError):
@@ -37,7 +40,8 @@ def _walk(value: Any, path: str, depth: int, found: list[str]) -> None:
             here = f"{path}.{key}" if path else str(key)
             # Credentials are strings: a secret-looking key holding a number (max_tokens, session counts) or a
             # container is not one by itself; containers are still walked and every string value is scanned.
-            if _SECRET_KEY.search(str(key)) and str(key).lower() not in _NOT_SECRET and isinstance(item, str) and item.strip():
+            if (_SECRET_KEY.search(str(key)) and isinstance(item, str) and item.strip()
+                    and not (str(key).lower() in _NOT_SECRET and _HARMLESS_VALUE.match(item.strip()))):
                 found.append(here)
             _walk(item, here, depth + 1, found)
     elif isinstance(value, list):

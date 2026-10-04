@@ -136,3 +136,11 @@ def test_mia_session_dates_and_kite_instrument_ids_are_not_credentials():
                             "contract": {"instrument_token": "12345678", "exchange_token": "48225"}}})
     with pytest.raises(ContextRejected):
         check_context({"kite_session": "abc"})
+
+
+def test_allowlisted_session_keys_still_reject_opaque_strings():
+    """Review 5 Oct: 'session' is allowed for dates and states, not for a raw token stored under that key."""
+    from aiad.intelligence.safety import ContextRejected, check_context
+    check_context({"session": "2026-10-05", "market_session": "OPEN", "instrument_token": "256265"})
+    with pytest.raises(ContextRejected):
+        check_context({"session": "a8f3kq92lmz0x7v1c4b6n2p9q8r7s5t3"})
