@@ -263,20 +263,29 @@
       ? `BUY ${optionType} · ${optionType === 'PE' ? 'bearish' : 'bullish'}` : 'Option type unavailable')
       : side(idea) === 'BUY' ? 'BUY · stock' : side(idea) === 'SELL' ? 'SELL · stock idea' : 'Stock side unavailable';
     if (optionType === 'PE') details.classList.add('idea-put');
-    summary.append(el('span', 'idea-side', action), el('strong', null, ` ${label} `),
-      el('span', 'idea-status', `${idea.status}${last?.type ? ` · ${last.type.replaceAll('_', ' ')}` : ''}`),
-      el('span', `idea-notify ${notified(idea) ? 'is-notified' : 'is-tracked'}`, notified(idea) ? 'INBOX EVENT' : 'TRACKED ONLY'),
-      el('span', 'idea-when', ` · triggered ${ist(idea.entry_at)}`));
+    // T-179 card layout: clear rows instead of inline text that ran together ("10:05Entry …").
+    const head = el('div', 'idea-row idea-head-row');
+    head.append(el('span', 'idea-side', action), el('strong', 'idea-label', label));
+    const chips = el('div', 'idea-row idea-chips');
+    chips.append(el('span', 'idea-status', `${idea.status}${last?.type ? ` · ${last.type.replaceAll('_', ' ')}` : ''}`),
+      el('span', `idea-notify ${notified(idea) ? 'is-notified' : 'is-tracked'}`, notified(idea) ? 'INBOX EVENT' : 'TRACKED ONLY'));
+    if (idea.horizon) chips.appendChild(el('span', 'idea-chip', idea.horizon.replaceAll('_', ' ')));
     if (targetHit(idea) && !/^TARGET(?:_\d+)?_HIT$/.test(last?.type || '')) {
       const target = idea.events.filter(e => /^TARGET(?:_\d+)?_HIT$/.test(e.type)).at(-1);
-      summary.appendChild(el('span', 'idea-target', `Recorded ${target.type.replaceAll('_', ' ')}`));
+      chips.appendChild(el('span', 'idea-target', `Recorded ${target.type.replaceAll('_', ' ')}`));
     }
-    summary.appendChild(el('span', 'idea-glance', `Entry ${money(idea.entry)} · Stop ${money(idea.stop)} · Targets ${(idea.targets || []).map(money).join(' / ') || 'unavailable'}`));
+    chips.appendChild(el('span', 'idea-when', `Triggered ${ist(idea.entry_at)}`));
+    const kpis = el('div', 'idea-kpis');
+    for (const [name, value] of [['Entry', money(idea.entry)], ['Stop', money(idea.stop)],
+      ['Targets', (idea.targets || []).map(money).join(' / ') || '—'], ['Score', idea.score != null ? String(idea.score) : '—']]) {
+      const cell = el('div', 'idea-kpi');
+      cell.append(el('span', 'idea-kpi-label', name), el('span', 'idea-kpi-value', value));
+      kpis.appendChild(cell);
+    }
     const quote = quoteState(idea);
     details.dataset.quoteFresh = String(Boolean(quote.fresh));
     details.classList.toggle('idea-stop-near', Boolean(quote.near));
-    summary.appendChild(el('span', 'idea-quote', quote.text));
-    summary.appendChild(el('span', 'idea-expand', 'Evidence, lifecycle & charts'));
+    summary.append(head, chips, kpis, el('div', 'idea-quote', quote.text), el('div', 'idea-expand', 'Evidence, lifecycle & charts ›'));
     details.appendChild(summary);
     const identity = el('p', 'idea-identity', `Instrument: ${identityText(idea)}`);
     const opened = idea.events[0]?.detail || {};
@@ -369,12 +378,21 @@
     pendingStrip.appendChild(list);
   }
 
+  let showExpired = false;
   function renderPending(all) {
     if (segment === 'STOCK') { renderApproaching(); return; }
-    const rows = all.filter(i => !triggered(i) && (trackedBox.checked || notified(i)));
-    pendingStrip.replaceChildren(el('h3', null, `F&O watchlist & pending ideas · ${rows.length}`));
-    if (!rows.length) { pendingStrip.appendChild(el('span', 'idea-empty', 'Nothing on watch.')); return; }
+    const all_ = all.filter(i => !triggered(i) && (trackedBox.checked || notified(i)));
+    const expired = all_.filter(i => i.events.at(-1)?.type === 'IDEA_EXPIRED');
+    const rows = showExpired ? all_ : all_.filter(i => !expired.includes(i));
+    pendingStrip.replaceChildren(el('h3', null, `F&O watchlist & pending ideas · ${all_.length - expired.length} open${expired.length ? ` · ${expired.length} expired` : ''}`));
     const list = el('div', 'pending-chips');
+    if (expired.length) {
+      const more = el('button', 'btn pending-more', showExpired ? 'Hide expired' : `Show ${expired.length} expired`);
+      more.type = 'button';
+      more.addEventListener('click', () => { showExpired = !showExpired; renderPending(all); pendingSummary.textContent = pendingStrip.querySelector('h3')?.textContent; });
+      list.appendChild(more);
+    }
+    if (!rows.length) { list.appendChild(el('span', 'idea-empty', 'Nothing open on watch.')); pendingStrip.appendChild(list); return; }
     rows.forEach(idea => {
       const last = idea.events.at(-1);
       const idea_ = idea.events.find(e => e.type === 'IDEA');
@@ -408,6 +426,9 @@
       ? `CE and PE are bought options. Stop approaching: within ${STOP_NEAR_PERCENT}% above the recorded stop, including breaches; verified live quotes ≤60s only. ${unavailable} active idea(s) lack a current quote.`
       : 'Stock sell ideas are separate from options; review existing holdings, not an instruction to open a short. Current stock quote / stop proximity unavailable.'}`;
     monitorNote.title = monitorNote.textContent;
+    monitorNote.textContent = segment === 'FNO'
+      ? `Recorded ideas, not broker executions · bought CE/PE only${unavailable ? ` · ${unavailable} without a current quote` : ''} · hover for details`
+      : 'Recorded ideas, not broker executions · hover for details';
     const empty = mode !== 'live' ? 'No replay triggers in this segment. Run the replay.'
       : segment === 'STOCK' ? 'No stock triggers in this response. Approaching setups are below.'
         : 'No option triggers in this response. Watchlists and pending ideas are below.';
@@ -560,7 +581,10 @@
           const data = await r.json();
           const v = data.validation || {};
           const reproduced = (data.reference_comparison || []).filter(x => x.reproduced).length;
-          report.textContent = `Replay ${data.sessions.join(', ')} · ${data.symbols_with_data} stocks · new ideas per session ${JSON.stringify(data.new_ideas_per_session)} · outcomes ${JSON.stringify(data.outcomes)} · reference alerts reproduced ${reproduced}/${(data.reference_comparison || []).length} · point-in-time problems ${(v.point_in_time_and_ordering_problems || []).length} · duplicates ${(v.duplicate_ideas || []).length} · missed triggers ${(v.missed_triggers || []).length}`;
+          const fmt = obj => Object.entries(obj || {}).sort(([a], [b]) => a.localeCompare(b)).map(([k, n]) => `${k.replaceAll('_', ' ').toLowerCase()} ${n}`).join(' · ');
+          const totalIdeas = Object.values(data.new_ideas_per_session || {}).reduce((a, b) => a + b, 0);
+          report.textContent = `Replay ${data.sessions.join(', ')} · ${data.symbols_with_data} stocks · ${totalIdeas} ideas · reference alerts ${reproduced}/${(data.reference_comparison || []).length} reproduced · missed triggers ${(v.missed_triggers || []).length}`;
+          report.title = `New ideas per session: ${fmt(data.new_ideas_per_session)}\nOutcomes: ${fmt(data.outcomes)}\nPoint-in-time problems ${(v.point_in_time_and_ordering_problems || []).length} · duplicates ${(v.duplicate_ideas || []).length}`;
         }
       }
     } catch (error) {

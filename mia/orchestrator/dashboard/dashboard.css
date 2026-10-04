@@ -558,3 +558,27 @@ body,button,input,select { font-family:'Segoe UI',system-ui,sans-serif; }
 .ideas-watch-details { margin:6px 0; padding:4px 10px; border:1px solid var(--border); border-radius:8px; }
 .ideas-watch-details > summary { cursor:pointer; font-weight:600; font-size:12.5px; }
 .ideas-watch-details .ideas-pending h3 { display:none; }   /* the summary already shows the title and count */
+
+/* T-179 idea card: structured rows, no overlapping text */
+.idea-card > summary { display:block; list-style:none; font-size:13px; line-height:1.35; }
+.idea-card > summary::-webkit-details-marker { display:none; }
+.idea-card .idea-row { display:flex; flex-wrap:wrap; align-items:center; gap:4px 6px; min-width:0; }
+.idea-card .idea-head-row { margin-bottom:3px; }
+.idea-card .idea-label { font-family:Consolas,'Courier New',monospace; font-size:13.5px; overflow-wrap:anywhere; }
+.idea-card .idea-chips { margin-bottom:5px; }
+.idea-card .idea-chips .idea-status, .idea-card .idea-chips .idea-notify { margin-left:0; }
+.idea-card .idea-chip { padding:1px 7px; border-radius:999px; font-size:10.5px; border:1px solid #51617d; color:#dbe4f3; }
+.idea-card .idea-when { font-size:11.5px; }
+.idea-card .idea-kpis { display:grid; grid-template-columns:repeat(4, minmax(0,1fr)); gap:4px; margin:2px 0 5px; }
+.idea-card .idea-kpi { display:flex; flex-direction:column; min-width:0; padding:3px 6px; border-radius:6px; background:rgba(255,255,255,.04); }
+.idea-card .idea-kpi-label { font-size:9.5px; text-transform:uppercase; letter-spacing:.05em; color:var(--muted); }
+.idea-card .idea-kpi-value { font-size:12.5px; font-weight:600; font-variant-numeric:tabular-nums; overflow-wrap:anywhere; }
+.idea-card .idea-quote { font-size:11px; color:var(--muted); }
+.idea-card .idea-expand { font-size:11px; color:#8fb4ff; margin-top:2px; }
+
+/* T-179 space: compact watchlist chips and one-line notes */
+.pending-chips { display:flex; flex-wrap:wrap; gap:4px; }
+.pending-chip { font-size:11.5px; padding:2px 8px; }
+.pending-more { font-size:11px; padding:1px 8px; }
+.ideas-report { font-size:11.5px; color:var(--muted); white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+.ideas-note, .ideas-monitor-note { font-size:11.5px; }

@@ -9,7 +9,6 @@ export default function OrchestratorPage() {
     <main className="insight-embed-page">
       <PageHeader
         title="Orchestrator"
-        meta="Approvals and trade monitoring · bought CE / PE only"
         actions={<IconButton icon="external" label="Open Orchestrator standalone" href={ORCHESTRATOR_URL} />}
       />
       <iframe
