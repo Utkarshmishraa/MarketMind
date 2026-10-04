@@ -93,6 +93,7 @@ class IdeaStore:
     def save_ideas(self, ideas: list[Idea], label: str | None = None) -> list[dict]:
         """Upsert ideas; append unseen events and route each to the approval inbox. Returns new inbox items."""
         created: list[dict] = []
+        triggered: list[tuple[dict, object]] = []  # live ideas whose entry triggered now, for AIAD analysis
         test = self.mode == "REPLAY"
         now = datetime.now(timezone.utc).isoformat()
         with self.connect() as conn:
@@ -114,6 +115,8 @@ class IdeaStore:
                                   _json(event.detail), message))
                     if not idea.notify or event.event_id in idea.silent_events:
                         continue
+                    if not test:
+                        triggered.append((idea_payload(idea), event))
                     category = ("WATCHLIST" if event.type == "WATCHLIST" else
                                 "OPTION_IDEA" if idea.kind == "OPTION" else "STOCK_IDEA")
                     note = f" · {idea.annotations[event.event_id]}" if event.event_id in idea.annotations else ""
@@ -125,6 +128,10 @@ class IdeaStore:
                                  "detail": event.detail, "mode": "TEST" if test else "ALERT", "kind": idea.kind,
                                  "symbol": idea.symbol, "side": idea.side, "contract": idea.contract},
                         symbol=idea.symbol, event_at=event.at.isoformat()))
+        if triggered:
+            from orchestrator import aiad_validation  # advisory only; never affects the idea or its alert
+            for payload, event in triggered:
+                aiad_validation.submit_idea(self, payload, event)
         return created
 
     def ideas(self, status: str | None = None, limit: int = 200, session: str | None = None) -> list[dict]:

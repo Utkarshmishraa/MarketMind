@@ -28,9 +28,14 @@ log = logging.getLogger(__name__)
 
 ACTIONABLE = frozenset({"WATCH_CE", "WATCH_PE", "ARMED_CE", "ARMED_PE", "ALERT_CE", "ALERT_PE"})
 COOLDOWN_SECONDS = 900          # same instrument+decision+forecast is validated once per 15 minutes
-MAX_PENDING = 3                 # beyond this, record RESOURCE_EXHAUSTED instead of queueing
+MAX_PENDING = 8                 # beyond this, record RESOURCE_EXHAUSTED instead of queueing (ideas can trigger together)
 DEADLINE_SECONDS = 600          # give up waiting for AIAD after 10 minutes
 ASSESSMENT_RULE = "mia-aiad-v1: contradictions>0 -> CONTRADICTED; data not LIVE_FRESH or missing info -> INCONCLUSIVE; else SUPPORTED"
+# Ideas come from one source by design (Kite candles), which AIAD honestly rates DEGRADED; that alone must not
+# make every idea INCONCLUSIVE, while stale data or missing information still does.
+IDEA_ASSESSMENT_RULE = ("mia-aiad-idea-v1: contradictions>0 -> CONTRADICTED; data LIVE_FRESH or single-source DEGRADED "
+                        "with no missing info -> SUPPORTED; else INCONCLUSIVE")
+IDEA_EVENTS = frozenset({"ACTIVATED"})
 CONTEXT_FIELDS = ("decision_id", "instrument", "decision", "mode", "data_confidence", "data_conflict", "conflicts",
                   "independent_live_sources", "created_at", "provider_results", "observations", "reasons",
                   "setup", "risk", "regime", "direction")
@@ -104,7 +109,7 @@ def build_request(decision: dict[str, Any]) -> dict[str, Any]:
             "context": context, "constraints": {"priority": "high", "deadline_seconds": DEADLINE_SECONDS}}
 
 
-def assess(result: dict[str, Any]) -> tuple[str, str | None]:
+def assess(result: dict[str, Any], idea: bool = False) -> tuple[str, str | None]:
     """Map AIAD's advisory result to (status, error_code). Deterministic and recorded; no invented confidence."""
     status = result.get("status")
     if status == "rejected":
@@ -117,7 +122,11 @@ def assess(result: dict[str, Any]) -> tuple[str, str | None]:
     out = result["result"]
     if out.get("contradictions"):
         return "CONTRADICTED", None
-    if (result.get("data_quality") or {}).get("level") != "LIVE_FRESH" or out.get("missing_information"):
+    quality = result.get("data_quality") or {}
+    acceptable = quality.get("level") == "LIVE_FRESH" or (
+        idea and quality.get("level") == "DEGRADED"
+        and all("independent live sources" in r for r in quality.get("reasons") or []))
+    if not acceptable or out.get("missing_information"):
         return "INCONCLUSIVE", None
     return "SUPPORTED", None
 
@@ -151,16 +160,17 @@ def _call(cfg: dict[str, Any], payload: dict[str, Any], client: httpx.Client | N
 
 
 def _run(repository, decision: dict[str, Any], payload: dict[str, Any], cfg: dict[str, Any],
-         client: httpx.Client | None = None) -> None:
+         client: httpx.Client | None = None, idea: bool = False) -> None:
     global _pending
     started = time.monotonic()
     row: dict[str, Any] = {"decision_id": decision["decision_id"]}
     try:
         result = _call(cfg, payload, client)
-        status, code = assess(result)
+        status, code = assess(result, idea=idea)
         models = [p.get("model_id") for p in result.get("model_path") or [] if p.get("model_id")]
         row.update(status=status, error_code=code, model_used=models[-1] if models else None,
-                   result_json=json.dumps({**result, "assessment_rule": ASSESSMENT_RULE}, default=str))
+                   result_json=json.dumps({**result, "assessment_rule": IDEA_ASSESSMENT_RULE if idea else ASSESSMENT_RULE},
+                                          default=str))
     except httpx.TimeoutException:
         row.update(status="ERROR", error_code="TIMEOUT")
     except TimeoutError:
@@ -184,12 +194,13 @@ def _run(repository, decision: dict[str, Any], payload: dict[str, Any], cfg: dic
         log.exception("could not store aiad validation for %s", decision["decision_id"])
 
 
-def submit(repository, decision: dict[str, Any]) -> str | None:
-    """Queue validation for a saved decision. Returns the initial status, or None if skipped. Never raises."""
+def submit(repository, decision: dict[str, Any], *, idea: bool = False) -> str | None:
+    """Queue validation for a saved decision (or a live idea event). Returns the initial status, or None if
+    skipped. Never raises."""
     global _pending
     try:
         cfg = settings()
-        if not cfg["enabled"] or decision.get("decision") not in ACTIONABLE:
+        if not cfg["enabled"] or (not idea and decision.get("decision") not in ACTIONABLE):
             return None
         key = (decision.get("instrument"), decision.get("decision"), decision.get("forecast_id"))
         now = time.monotonic()
@@ -209,7 +220,7 @@ def submit(repository, decision: dict[str, Any]) -> str | None:
             return "ERROR"
         try:
             _write(repository, {**base, "status": "PENDING"})
-            _executor.submit(_run, repository, decision, payload, cfg)
+            _executor.submit(_run, repository, decision, payload, cfg, None, idea)
         except Exception:
             with _lock:
                 _pending -= 1
@@ -217,6 +228,37 @@ def submit(repository, decision: dict[str, Any]) -> str | None:
         return "PENDING"
     except Exception:
         log.exception("aiad validation submit failed for %s", decision.get("decision_id"))
+        return None
+
+
+def idea_context(idea: dict[str, Any], event: Any) -> dict[str, Any]:
+    """A live idea event as decision-shaped evidence for AIAD (same capability, no new contract)."""
+    contract = idea.get("contract") or {}
+    option_type = str(contract.get("option_type") or "").upper()
+    at = event.at.isoformat() if hasattr(event.at, "isoformat") else str(event.at)
+    label = f"IDEA_{idea.get('kind')}_{option_type or idea.get('side')}"
+    return {
+        "decision_id": f"idea:{idea['idea_id']}:{event.event_id}", "instrument": idea.get("symbol"), "decision": label,
+        "mode": "LIVE_IDEA", "created_at": at, "forecast_id": idea["idea_id"],
+        "observations": [{"source": "ZERODHA", "instrument": contract.get("tradingsymbol") or idea.get("symbol"),
+                          "observed_at": at, "price": event.price, "mode": "LIVE", "status": "VALID"}],
+        "independent_live_sources": ["ZERODHA"],
+        "reasons": [str(r) for r in (idea.get("reasons") or [])][:8],
+        "setup": {k: idea.get(k) for k in ("kind", "side", "family", "horizon", "entry", "stop", "targets", "score")
+                  if idea.get(k) is not None} | {"contract": {k: contract.get(k) for k in
+                                                              ("tradingsymbol", "option_type", "strike", "expiry") if contract.get(k)}},
+        "direction": {"bias": option_type or idea.get("side")},
+    }
+
+
+def submit_idea(store, idea: dict[str, Any], event: Any) -> str | None:
+    """Advisory AIAD analysis of a live idea when its entry triggers (ACTIVATED). Never raises."""
+    try:
+        if getattr(event, "type", None) not in IDEA_EVENTS:
+            return None
+        return submit(store, idea_context(idea, event), idea=True)
+    except Exception:
+        log.exception("aiad idea validation skipped")
         return None
 
 

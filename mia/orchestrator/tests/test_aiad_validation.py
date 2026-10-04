@@ -115,3 +115,43 @@ def test_queue_bound_records_resource_exhausted(repo, monkeypatch):
     assert av.submit(repo, _decision("SIMULATED-q")) == "ERROR"
     row = av.list_validations(repo, decision_id="SIMULATED-q")[0]
     assert row["error_code"] == "RESOURCE_EXHAUSTED"
+
+
+class _Event:
+    def __init__(self, type_):
+        from datetime import datetime, timezone
+        self.event_id, self.type, self.price = "e1", type_, 15.2
+        self.at = datetime(2026, 10, 5, 4, 0, tzinfo=timezone.utc)
+
+
+IDEA = {"idea_id": "SIMULATED-idea", "kind": "OPTION", "symbol": "HDFCBANK", "side": "BUY", "family": "BREAKOUT",
+        "entry": 15.2, "stop": 12.5, "targets": [17.0], "reasons": ["above previous-day high"],
+        "contract": {"tradingsymbol": "HDFCBANK26OCT730CE", "option_type": "CE", "strike": 730.0}}
+
+
+def test_idea_context_is_decision_shaped_single_source_evidence():
+    ctx = av.idea_context(IDEA, _Event("ACTIVATED"))
+    assert ctx["decision"] == "IDEA_OPTION_CE" and ctx["decision_id"] == "idea:SIMULATED-idea:e1"
+    assert ctx["observations"][0]["price"] == 15.2 and ctx["independent_live_sources"] == ["ZERODHA"]
+    assert ctx["setup"]["contract"]["option_type"] == "CE"
+
+
+def test_single_source_ideas_can_be_supported_but_stale_ones_cannot():
+    single = {"status": "ok", "result": {"contradictions": [], "missing_information": []},
+              "data_quality": {"level": "DEGRADED", "reasons": ["fewer than two independent live sources"]}}
+    assert av.assess(single, idea=True) == ("SUPPORTED", None)
+    assert av.assess(single) == ("INCONCLUSIVE", None)  # decisions keep the strict rule
+    stale = {**single, "data_quality": {"level": "STALE", "reasons": ["observations[0] is 900 seconds old"]}}
+    assert av.assess(stale, idea=True) == ("INCONCLUSIVE", None)
+
+
+def test_only_triggered_live_ideas_are_sent(repo, monkeypatch):
+    monkeypatch.setenv("AIAD_CLIENT_TOKEN", "t")
+    monkeypatch.setattr(av, "_call", lambda *a, **k: {"status": "ok", "model_path": [{"model_id": "qwen3:14b"}],
+                                                       "data_quality": {"level": "DEGRADED", "reasons": ["fewer than two independent live sources"]},
+                                                       "result": {"contradictions": [], "missing_information": []}})
+    assert av.submit_idea(repo, IDEA, _Event("WATCHLIST")) is None
+    assert av.submit_idea(repo, IDEA, _Event("ACTIVATED")) == "PENDING"
+    av._executor.submit(lambda: None).result(timeout=30)
+    row = av.list_validations(repo, decision_id="idea:SIMULATED-idea:e1")[0]
+    assert row["status"] == "SUPPORTED" and "idea-v1" in row["result"]["assessment_rule"]
