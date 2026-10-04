@@ -11,7 +11,9 @@ import json
 import re
 
 ROOT = Path(__file__).resolve().parents[5]
-TRACKER = ROOT / 'docs' / 'PROJECT_TRACKER.md'
+# One board for MIA + AIAD at the MarketMind root (4 Oct 2026); MIA's own tracker is archived history.
+_SUITE_BOARD = ROOT.parent / 'docs' / 'BOARD.md'
+TRACKER = _SUITE_BOARD if _SUITE_BOARD.exists() else ROOT / 'docs' / 'PROJECT_TRACKER.md'
 
 
 def task_state(value: str) -> str:
@@ -25,7 +27,7 @@ def task_state(value: str) -> str:
         ('IN PROGRESS', 'IN PROGRESS'), ('RUNNING', 'IN PROGRESS'),
         ('IN REVIEW', 'IN REVIEW'), ('REVIEWED', 'IN REVIEW'),
         ('FLAG', 'IN REVIEW'), ('CONFIRM', 'IN REVIEW'),
-        ('TODO', 'TODO'), ('OPEN', 'TODO'), ('RULE', 'RULE'),
+        ('TODO', 'TODO'), ('BACKLOG', 'TODO'), ('OPEN', 'TODO'), ('RULE', 'RULE'),
         ('UNKNOWN', 'UNKNOWN'), ('DONE', 'DONE'),
     ):
         if re.match(rf'^{re.escape(prefix)}(?:\b|$)', text):
@@ -67,7 +69,7 @@ def parse_tracker(text: str) -> list[dict]:
                 data.get('Scope / acceptance'), data.get('Links / notes'),
                 data.get('Tasks'), data.get('Notes'),
             ) if value and value != '—')),
-            'source': 'docs/PROJECT_TRACKER.md'}
+            'source': TRACKER.name}
         rows.setdefault(identity, row)
     return list(rows.values())
 
@@ -79,7 +81,7 @@ def _board(path: str, modified: int, size: int) -> dict:
     tasks = [row for row in items if row['category'] in {'TASK', 'REVIEW'}]
     counts = dict(Counter(row['state'] for row in tasks))
     return {'items': items, 'counts': counts, 'task_count': len(tasks),
-        'done_count': counts.get('DONE', 0), 'source': 'docs/PROJECT_TRACKER.md',
+        'done_count': counts.get('DONE', 0), 'source': TRACKER.name,
         'revision': sha256(content.encode()).hexdigest(), 'read_only': True,
         'completion_basis': 'Reported task status; IN REVIEW is not independently accepted completion.',
         'updated_at': datetime.fromtimestamp(modified / 1e9, timezone.utc).isoformat()}

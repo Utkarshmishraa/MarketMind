@@ -1080,7 +1080,7 @@ def create_app(
         limit: int = Query(default=50, ge=1, le=200),
         offset: int = Query(default=0, ge=0),
     ) -> dict[str, Any]:
-        tracker_url = settings.trade_tracker_url
+        tracker_url = config.trade_tracker_url
         if tracker_url:
             import httpx as _httpx
 

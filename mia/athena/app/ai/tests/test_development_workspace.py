@@ -4,12 +4,14 @@ from src.controllers.development_controller import router
 from src.services.development_workspace import parse_tracker
 
 
-def test_shared_tracker_exposes_long_option_guard_for_peer_review():
+def test_development_page_reads_the_single_marketmind_board():
     from src.services.development_workspace import TRACKER
     rows = {row['id']: row for row in parse_tracker(TRACKER.read_text(encoding='utf-8'))}
-    assert 'T-049' in rows
-    assert rows['T-049']['owner'] == 'Claude'
-    assert rows['T-049']['scope']
+    if TRACKER.name == 'BOARD.md':  # MarketMind layout: one board for MIA + AIAD
+        assert rows['T-083']['owner'] == 'Codex' and rows['T-083']['scope']
+        assert {row['owner'] for row in rows.values() if row['category'] == 'TASK'} <= {'Claude', 'Codex', 'User'}
+    else:
+        assert rows
 
 
 def test_tracker_reads_scoped_rows_without_counting_review_as_done():

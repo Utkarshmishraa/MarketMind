@@ -1,5 +1,8 @@
 # Market Inteli Assist — project tracker
 
+> **Archived 4 Oct 2026.** The live board for MIA + AIAD is MarketMind `docs/BOARD.md`. This file is history only; do not add tickets here.
+
+
 The shared source of truth for **who owns what, what the user asked for, what is being done, what needs review, and
 what was decided**. Claude and Codex both read it before starting and update it as they work. Detailed results stay
 in the ledgers (`docs/ENHANCEMENT_REVIEW_AND_TASKS.md`, `docs/MIA_IMPLEMENTATION_PLAN.md`); this file links to them.

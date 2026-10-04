@@ -1,5 +1,8 @@
 # Initial board — proposed work, not execution claims
 
+> **Archived 4 Oct 2026.** The live board for MIA + AIAD is MarketMind `docs/BOARD.md`. This file is history only; do not add tickets here.
+
+
 3 October 2026. P0 is prerequisite/safety work; P1 core delivery; P2 later product work; P3 future integration. All implementation tickets remain BACKLOG until architecture acceptance and dependencies are satisfied. AI-004 is REVIEW (Codex artifact prepared, Claude review pending). AI-002/003/005 are REVIEW REQUESTED with Codex drafts; no Claude completion is claimed. AI-001 awaits remote verification and independent checkout. There are no active parallel agents.
 
 Each row has one proposed owner. Scope is relative to `src/aiad/` unless explicitly a root/docs/tests/apps/gateway scope. Every ticket forbids writes to Athena, Market Inteli Assist, parent Git metadata and unrelated user changes. Later adapters need separate authorization. Reviewer: Claude for architectural/security work and initial onboarding; Codex for low-risk Qwen implementation. Actual validation outputs and review artifacts are required before DONE.
