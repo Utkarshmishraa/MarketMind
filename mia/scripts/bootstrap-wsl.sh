@@ -280,6 +280,8 @@ install -m 0644 "$APP_DIR/deploy/systemd/mia-insight-compare.timer" /etc/systemd
 install -m 0644 "$APP_DIR/deploy/systemd/mia.target" /etc/systemd/system/mia.target
 systemctl daemon-reload
 systemctl enable mia.target "${UNITS[@]/%/.service}" mia-recorder.timer mia-insight-compare.timer >>"$LOG" 2>&1
+# Enabling does not start a timer while mia.target is already active (it only fires at the next boot).
+systemctl start mia-recorder.timer mia-insight-compare.timer >>"$LOG" 2>&1
 install -m 0755 "$APP_DIR/scripts/app.sh" /usr/local/bin/mia
 printf 'APP_DIR=%s\nMIA_USER=%s\nREF=%s\n' "$APP_DIR" "$MIA_USER" "$REF" > /etc/mia/mia.conf
 # Operators run `mia doctor` without root: the directory is traversable and mia.conf (no secrets) readable;
