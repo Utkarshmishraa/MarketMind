@@ -82,3 +82,24 @@ def test_news_list_route_validates_without_ai_model_list(monkeypatch, tmp_path):
         "/news?window_hours=72&region=ALL&large_only=false&include_us_macro=true&min_sources=1&offset=0&limit=18")
     assert response.status_code == 200, response.text[:300]
     assert "items" in response.json()
+
+
+def test_news_list_skips_a_malformed_story_instead_of_failing(monkeypatch):
+    """T-175 (RTX: GET /news 500): one SIMULATED story missing required fields is skipped and counted."""
+    from src.controllers import knowledge_controller
+
+    good = {"id": "ok", "title": "SIMULATED", "description": "", "source": "S", "publishedAt": "2026-10-05T00:00:00Z",
+            "signal": "WATCH", "confidence": None, "tickers": [], "region": "IN", "marketCapBucket": "LARGE",
+            "sectors": [], "macroFactors": [], "rankScore": 1.0, "whyThisCall": "",
+            "verification": {"verified": False, "sources": [], "sourceCount": 1, "clusterSize": 1},
+            "aiPreview": {"model": "none", "runId": "", "keyTakeaways": []}}
+    bad = {**good, "id": "broken", "rankScore": None, "aiPreview": None}
+    payload = {"items": [good, bad], "total": 2, "fetchedAt": None,
+               "page": {"offset": 0, "limit": 18, "returned": 2, "hasMore": False, "nextOffset": None},
+               "marketMood": {"bias": "Neutral", "topFactors": []},
+               "ingestion": {"sourceCount": 1, "totalRawFetched": 2, "dedupeMode": "x", "errors": []}}
+    monkeypatch.setattr(knowledge_controller, "_facade", lambda: type("F", (), {"list_news": staticmethod(lambda **_k: payload)}))
+    response = TestClient(create_app()).get("/news?min_sources=1")
+    assert response.status_code == 200, response.text[:300]
+    body = response.json()
+    assert [i["id"] for i in body["items"]] == ["ok"] and body["skippedInvalid"] == 1

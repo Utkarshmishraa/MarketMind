@@ -146,6 +146,42 @@ def news(
         force=False,
         window_hours=window_hours,
     )
+    return _valid_news_payload(payload)
+
+
+def _valid_news_payload(payload: dict) -> dict:
+    """T-175 (RTX: /news returned 500): validate each story on its own. A story that does not fit the response
+    model is skipped and logged with the exact field errors instead of failing the whole page; the page header
+    reports how many were skipped. Missing top-level blocks get neutral, clearly empty defaults."""
+    import logging
+
+    from pydantic import ValidationError
+
+    from src.dto.news_dto import NewsItem
+
+    log = logging.getLogger(__name__)
+    payload = dict(payload or {})
+    kept, skipped = [], []
+    for item in payload.get("items") or []:
+        try:
+            kept.append(NewsItem.model_validate(item).model_dump())
+        except ValidationError as exc:
+            errors = "; ".join(f"{'.'.join(str(p) for p in e['loc'])}: {e['msg']}" for e in exc.errors()[:5])
+            skipped.append((item or {}).get("id", "?"))
+            log.warning("news story %s skipped: %s", (item or {}).get("id", "?"), errors)
+    payload["items"] = kept
+    payload.setdefault("total", len(kept))
+    payload.setdefault("page", {"offset": 0, "limit": len(kept), "returned": len(kept), "hasMore": False, "nextOffset": None})
+    payload.setdefault("marketMood", {"bias": "UNKNOWN", "topFactors": []})
+    payload.setdefault("fetchedAt", None)
+    if skipped:
+        payload["skippedInvalid"] = len(skipped)
+    try:
+        NewsListResponse.model_validate(payload)
+    except ValidationError as exc:
+        log.error("news list response invalid: %s", "; ".join(f"{'.'.join(str(p) for p in e['loc'])}: {e['msg']}" for e in exc.errors()[:8]))
+        raise HTTPException(500, "News list is malformed: " + "; ".join(
+            f"{'.'.join(str(p) for p in e['loc'])}: {e['msg']}" for e in exc.errors()[:3])) from exc
     return payload
 
 

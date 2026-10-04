@@ -108,6 +108,7 @@ class NewsListResponse(BaseModel):
     ingestion: Ingestion
     supportedModels: List[str] = []  # AI models moved to AIAD (T-104); kept optional for old clients
     fetchedAt: str | None
+    skippedInvalid: int = 0  # T-175: stories that did not fit the model (logged with the field errors)
 
 
 class AiExplain(BaseModel):
