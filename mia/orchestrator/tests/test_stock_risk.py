@@ -32,7 +32,8 @@ def configured_engine():
     # Test-only thresholds; production remains unvalidated and unconfigured.
     engine._config['stock_options']={'calibrated':True,'validation_report_id':'TEST-ONLY',
         'max_risk_per_trade_rupees':5000,'max_daily_loss_rupees':10000,'min_risk_reward':2}
-    return engine
+    from orchestrator.tests.test_risk_entry_evidence import clean_day
+    return clean_day(engine)
 
 
 def test_unvalidated_stock_cannot_inherit_nifty_approval():

@@ -265,9 +265,10 @@ def parse_contract_facts(symbol: str, payload: Any, *, loaded_at: datetime,
         raise ValueError("contract facts are not from the Kite instrument list")
     raw_lot = payload.get("lot_size")
     if isinstance(raw_lot, list):
-        lots = tuple(sorted({_positive_int(v) for v in raw_lot}))
-        if not lots or None in lots:
+        parsed = [_positive_int(v) for v in raw_lot]
+        if not parsed or None in parsed:   # checked before sorting: None cannot be ordered with ints
             raise ValueError("contract facts lot sizes are invalid")
+        lots = tuple(sorted(set(parsed)))
         lot: int | tuple[int, ...] = lots[0] if len(lots) == 1 else lots
     else:
         lot = _positive_int(raw_lot)

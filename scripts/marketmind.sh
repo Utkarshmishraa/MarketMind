@@ -57,6 +57,7 @@ case "$cmd" in
             # The update rewrites this very file (it lives in the deployed tree) while bash is still reading it,
             # so run the whole update from a private copy (T-172: the first verify-enabled update ran the old text).
             if [ -z "${MARKETMIND_REEXEC:-}" ]; then
+              find /tmp -maxdepth 1 -name 'marketmind-update.*' -mmin +60 -delete 2>/dev/null   # earlier private copies
               tmp="$(mktemp /tmp/marketmind-update.XXXXXX)"; cp "$(readlink -f "${BASH_SOURCE[0]}")" "$tmp"
               MARKETMIND_REEXEC=1 MARKETMIND_SUITE_DIR="$SUITE_DIR" exec bash "$tmp" update "$@"
             fi
@@ -76,9 +77,14 @@ case "$cmd" in
             if [ -n "$prev" ] && [ "$prev" != "$(git -C /opt/mia rev-parse HEAD)" ] && [ "${MARKETMIND_NO_ROLLBACK:-0}" != 1 ]; then
               echo; echo "Release check FAILED — rolling back to $(git -C /opt/mia rev-parse --short "$prev") (report above)."
               echo "update-rollback $(date -Is)" > "$MAINT"
-              /usr/local/bin/mia update "$prev" && bash "$SUITE_DIR/scripts/install-suite.sh" --update
+              if ! { /usr/local/bin/mia update "$prev" && bash "$SUITE_DIR/scripts/install-suite.sh" --update; }; then
+                rm -f "$MAINT"
+                echo "ROLLBACK FAILED — services may be broken. Follow docs/OPERATIONS.md (rollback to known-good) and send this window."
+                exit 1
+              fi
               rm -f "$MAINT"
-              python3 "$SUITE_DIR/scripts/verify.py" && echo "Rolled back; the previous release passes. Send the FAIL report to the developers."
+              if python3 "$SUITE_DIR/scripts/verify.py"; then echo "Rolled back; the previous release passes. Send the FAIL report to the developers."
+              else echo "ROLLED BACK, BUT THE PREVIOUS RELEASE ALSO FAILS VERIFY — see docs/OPERATIONS.md and send this window."; fi
             fi
             exit 1 ;;
   verify)   need_root verify; exec python3 "$SUITE_DIR/scripts/verify.py" ;;

@@ -85,7 +85,8 @@ class RiskEngine:
     def __init__(self, config_path: Path = _RISK_CONFIG, contract_facts: ContractFactsStore | None = None) -> None:
         self._config = self._load_config(config_path)
         self._stats = DailyStats(date=self._today())
-        self._day_state_unavailable = False
+        # Fail closed until the first successful sync_daily_state (review 5 Oct): no day state, no ALLOWED.
+        self._day_state_unavailable = True
         # T-189: lot sizes for sizing come only from Kite contract facts (never config/instruments.yaml).
         self._facts = contract_facts if contract_facts is not None else get_contract_facts()
 

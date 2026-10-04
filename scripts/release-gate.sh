@@ -46,6 +46,7 @@ run "athena" "$WORK/mia/athena/app/ai" "$MIA_PY" -m pytest tests -q -p no:cachep
 PYTHONPATH="$WORK/aiad/src" run "aiad" "$WORK/aiad" "$AIAD_PY" -m pytest tests -q -p no:cacheprovider
 
 js_bad=0
+shopt -s nullglob   # no dashboard files means nothing to check, not a false FAIL
 for f in "$WORK"/mia/orchestrator/dashboard/*.js; do node --check "$f" >/dev/null 2>&1 || { echo "[FAIL] node --check $(basename "$f")"; js_bad=1; }; done
 [ "$js_bad" = 0 ] && echo "[PASS] dashboard JS syntax" || failed+=("dashboard-js")
 

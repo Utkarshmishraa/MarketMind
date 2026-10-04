@@ -38,4 +38,11 @@ def test_absent_session_blocks_entry():
 
 
 def test_complete_evidence_passes_existing_gate():
-    assert RiskEngine().evaluate(context()).decision is RiskDecision.ALLOWED
+    assert clean_day(RiskEngine()).evaluate(context()).decision is RiskDecision.ALLOWED
+
+
+def clean_day(engine):
+    """The engine fails closed until it has the Tracker's day state; give it a clean trading day."""
+    engine.sync_daily_state({"trade_date": engine._stats.date, "trades_taken": 0, "consecutive_losses": 0,
+                             "daily_loss_premium_points": 0.0})
+    return engine
