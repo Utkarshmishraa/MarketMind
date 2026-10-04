@@ -32,7 +32,7 @@ CREATE TABLE IF NOT EXISTS backtest_trades (
 CREATE INDEX IF NOT EXISTS backtest_trades_run_id ON backtest_trades(run_id);
 
 CREATE TABLE IF NOT EXISTS strategy_performance (
-    signal_type    TEXT PRIMARY KEY,
+    strategy_name  TEXT PRIMARY KEY,
     total_trades   INTEGER NOT NULL DEFAULT 0,
     winning_trades INTEGER NOT NULL DEFAULT 0,
     win_rate       REAL    NOT NULL DEFAULT 0.0,
@@ -42,3 +42,16 @@ CREATE TABLE IF NOT EXISTS strategy_performance (
     sharpe         REAL    NOT NULL DEFAULT 0.0,
     updated_at     TEXT    NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%SZ','now'))
 );
+
+CREATE TABLE IF NOT EXISTS signal_feedback (
+    id            INTEGER PRIMARY KEY AUTOINCREMENT,
+    signal_id     INTEGER NOT NULL,
+    symbol        TEXT    NOT NULL DEFAULT '',
+    signal_type   TEXT    NOT NULL DEFAULT '',
+    action_taken  TEXT    NOT NULL,
+    outcome_pct   REAL,
+    notes         TEXT    NOT NULL DEFAULT '',
+    created_at    TEXT    NOT NULL
+);
+
+CREATE INDEX IF NOT EXISTS signal_feedback_signal_type ON signal_feedback(signal_type, created_at);

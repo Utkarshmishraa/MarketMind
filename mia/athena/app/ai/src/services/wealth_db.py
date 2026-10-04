@@ -109,5 +109,15 @@ def ensure_wealth_schema() -> None:
                             conn.execute(stmt)
                         except sqlite3.OperationalError:
                             pass
+            _rename_strategy_key(conn)
             conn.commit()
         _migrated = True
+
+
+def _rename_strategy_key(conn: sqlite3.Connection) -> None:
+    """Databases created before 4 Oct keyed strategy_performance on ``signal_type``
+    while every reader and writer uses ``strategy_name`` (so nothing was ever stored).
+    Rename the key column in place; a no-op once renamed or on new databases."""
+    columns = {row[1] for row in conn.execute("PRAGMA table_info(strategy_performance)")}
+    if "signal_type" in columns and "strategy_name" not in columns:
+        conn.execute("ALTER TABLE strategy_performance RENAME COLUMN signal_type TO strategy_name")
