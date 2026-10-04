@@ -72,3 +72,13 @@ def test_news_consolidated_and_deep_dive_contracts(monkeypatch):
     assert deep_ok.status_code == 200
     assert deep_ok.json()["ticker"] == "NIFTY50"
     assert deep_missing.status_code == 404
+
+
+def test_news_list_route_validates_without_ai_model_list(monkeypatch, tmp_path):
+    """The News page calls GET /news; T-104 removed `supportedModels` from the payload but the response model
+    still required it, so every request failed validation (HTTP 500 without CORS headers -> "Failed to fetch")."""
+    monkeypatch.setenv("DB_PATH", str(tmp_path / "news.db"))
+    response = TestClient(create_app()).get(
+        "/news?window_hours=72&region=ALL&large_only=false&include_us_macro=true&min_sources=1&offset=0&limit=18")
+    assert response.status_code == 200, response.text[:300]
+    assert "items" in response.json()

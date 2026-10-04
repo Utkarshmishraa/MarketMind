@@ -106,7 +106,7 @@ class NewsListResponse(BaseModel):
     page: NewsPage
     marketMood: MarketMood
     ingestion: Ingestion
-    supportedModels: List[str]
+    supportedModels: List[str] = []  # AI models moved to AIAD (T-104); kept optional for old clients
     fetchedAt: str | None
 
 
@@ -129,7 +129,7 @@ class FullSpec(BaseModel):
     objective: str
     pipeline: List[str]
     localModel: str
-    supportedModels: List[str]
+    supportedModels: List[str] = []  # AI models moved to AIAD (T-104); kept optional for old clients
     sourceConsensus: Verification
 
 
