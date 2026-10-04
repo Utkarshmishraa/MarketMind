@@ -541,3 +541,16 @@ def test_fno_unusual_activity_and_oi_migration_contracts():
     )
     assert activity.evidence[0] == "UNUSUAL_VOLUME"
     assert migration.current_strike > migration.previous_strike
+
+
+def test_demo_fno_endpoints_never_claim_live_data():
+    """T-176: the fixed example F&O values were served as LIVE; over HTTP they are UNAVAILABLE and labelled DEMO,
+    and the risk gate blocks them on freshness."""
+    from fastapi.testclient import TestClient
+
+    from src.app_factory import create_app
+    client = TestClient(create_app())
+    body = client.get("/fno/analytics").json()
+    assert body["freshness_status"] == "UNAVAILABLE" and body["observations"][0].startswith("DEMO")
+    gate = client.get("/fno/risk-gate").json()
+    assert any("FRESHNESS" in str(flag).upper() for flag in gate.get("flags", gate.get("risk_flags", [])))

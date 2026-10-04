@@ -106,12 +106,23 @@ def _demo_analytics(symbol: str, expiry: str) -> FNOAnalyticsDTO:
     )
 
 
+def _served_demo(symbol: str, expiry: str) -> FNOAnalyticsDTO:
+    """The fixed example values above are a calculation fixture, not market data (T-176: they were served as
+    LIVE). Over HTTP they are marked UNAVAILABLE and say so, so nothing can mistake them for a live reading —
+    the risk gate then blocks on freshness. Real option analytics: the Insight data service (:8004, Kite)."""
+    demo = _demo_analytics(symbol, expiry)
+    return demo.model_copy(update={
+        "freshness_status": FreshnessStatus.UNAVAILABLE,
+        "observations": ["DEMO: fixed example values, not market data. Live option analytics: http://localhost:8004/api/oi/analytics/NIFTY"],
+    })
+
+
 @router.get("/fno/analytics", response_model=FNOAnalyticsDTO)
 def fno_analytics(
     symbol: str = Query(default="NIFTY", min_length=1, max_length=40),
     expiry: str = Query(default="2026-09-26", min_length=10, max_length=40),
 ) -> FNOAnalyticsDTO:
-    return compose_fno_analytics(_demo_analytics(symbol.upper(), expiry))
+    return compose_fno_analytics(_served_demo(symbol.upper(), expiry))
 
 
 @router.get("/fno/risk-gate", response_model=FNORiskGateResult)
@@ -119,5 +130,4 @@ def fno_risk_gate(
     symbol: str = Query(default="NIFTY", min_length=1, max_length=40),
     expiry: str = Query(default="2026-09-26", min_length=10, max_length=40),
 ) -> FNORiskGateResult:
-    analytics = compose_fno_analytics(_demo_analytics(symbol.upper(), expiry))
-    return evaluate_fno_risk(analytics)
+    return evaluate_fno_risk(compose_fno_analytics(_served_demo(symbol.upper(), expiry)))
