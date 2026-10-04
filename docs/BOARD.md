@@ -13,17 +13,17 @@ history. MIA's **Development** page reads this file.
 **Statuses**: TODO → IN PROGRESS → IN REVIEW → DONE (or BLOCKED with the reason). Work happens on MarketMind `develop`.
 
 <!-- status:start -->
-**Status at a glance** — generated 04 Oct 2026 20:33 IST (after `7d7a987`) by `python scripts/board_summary.py`; do not edit by hand.
+**Status at a glance** — generated 04 Oct 2026 20:38 IST (after `afba474`) by `python scripts/board_summary.py`; do not edit by hand.
 
 | Owner | IN PROGRESS | IN REVIEW | BLOCKED | TODO | BACKLOG | DONE |
 |---|---|---|---|---|---|---|
-| Claude |  | 6 | 2 | 7 | 13 | 6 |
+| Claude |  | 7 | 2 | 6 | 13 | 6 |
 | Codex |  |  |  | 5 | 3 |  |
 | User | 1 |  | 1 | 4 | 2 |  |
 
 **In Progress:** T-120 (User)
 
-**In Review:** T-123 (Claude), T-103 (Claude), T-104 (Claude), T-089 (Claude), T-088 (Claude), T-062 (Claude)
+**In Review:** T-123 (Claude), T-103 (Claude), T-104 (Claude), T-089 (Claude), T-088 (Claude), T-062 (Claude), T-114 (Claude)
 
 **Blocked:** T-113 (User), T-097 (Claude), T-016 (Claude)
 <!-- status:end -->
@@ -55,7 +55,7 @@ history. MIA's **Development** page reads this file.
 | T-110 | Fix 4 long-failing Athena tests (F-020, F-026, F-027): `tests/test_signal_calibration_service.py` (2, missing `strategy_name` column), `tests/test_holding_analysis_backtest_metrics.py`, `tests/test_universe_sync_route.py` (needs `ticker_universe` in its fixture) | Codex | Claude | TODO | `cd mia/athena/app/ai && python -m pytest tests -q -k "not native_windows"` → 0 failed |
 | T-113 | Rotate the Kite API secret after T-083 is deployed (the old one was stored in the browser) | User | — | BLOCKED | Waits for T-083 |
 | T-097 | Re-run the 10-agent test committee (`docs/TESTING_COMMITTEE.md`) after the usage limit resets (7 Oct 21:30 IST) | Claude | User | BLOCKED | GO / NO-GO report |
-| T-114 | AIAD-reported MIA gaps: decision payload without per-source prices/timestamps (MIA-T-102); ideas by trading date (MIA-T-103); consistent provider configuration (MIA-T-105) | Claude | Codex | TODO | See `aiad/docs/tickets/MIA_TICKETS.md` |
+| T-114 | AIAD-reported MIA gaps: MIA-T-103 `/ideas?session=YYYY-MM-DD` (AIAD daily comparison uses it + latest ideas for exits); MIA-T-105 provider rows explain role (pass-through vs direct), market session and "closed market, not an outage"; MIA-T-104 already resolved (Insight healthy); MIA-T-102 payload already carries per-source observations — verify on live data in T-107 | Claude | Codex | IN REVIEW (4 Oct, develop) | Orchestrator 226 pass; AIAD 618 pass |
 | T-120 | Install the RTX 5070 Ti analysis machine: `docs/RTX5070TI_SETUP.md` §1 (`bootstrap.ps1 -AnalysisProviders "claude,codex,local" -LocalShadow -InstallCloudCli`) | User | Claude | IN PROGRESS (4 Oct evening, user installing) | Both apps open, `marketmind health` PASS, Qwen 14B pulled |
 | T-121 | Log the Claude and Codex CLIs in as the service user and run `marketmind ai check` (`docs/RTX5070TI_SETUP.md` §2) | User | Claude | TODO | Both show OK (or RATE_LIMITED when at limit) |
 | T-122 | Weekly review of `marketmind ai compare` + sampled answers; propose the provider order change towards local-only | Claude | User | TODO | Written recommendation with numbers |

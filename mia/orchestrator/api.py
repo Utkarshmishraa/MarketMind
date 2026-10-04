@@ -616,6 +616,22 @@ def create_app(
                     row["status"] = "STALE"
             else:
                 row["stale_seconds"] = None
+        # MIA-T-105: say what a row means — pass-through vs direct, and closed market vs a failing provider.
+        from orchestrator.session import MarketSession, MarketSessionEngine
+        session_now = MarketSessionEngine().current_session(now)
+        market_open = session_now in {MarketSession.PRE_MARKET, MarketSession.OPENING, MarketSession.ACTIVE,
+                                      MarketSession.LATE_SESSION, MarketSession.CLOSING}
+        for row in health_rows:
+            upstream = str(row.get("upstream_source") or "")
+            row["role"] = (f"pass-through of {upstream.split('/')[0].strip().title()} ({upstream})" if "/" in upstream
+                           else "direct broker feed (Kite)" if row["source"] == "ZERODHA" else "direct feed")
+            row["market_session"] = session_now.value
+            if row["status"] == "VALID":
+                row["interpretation"] = "Live and fresh"
+            elif not market_open:
+                row["interpretation"] = "Market closed: no fresh quotes are expected (not an outage)"
+            else:
+                row["interpretation"] = "Provider failing during market hours: check the last error"
         return {
             "service": "market-orchestrator",
             "status": "ready",

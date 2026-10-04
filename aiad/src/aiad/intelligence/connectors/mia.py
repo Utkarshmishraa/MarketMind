@@ -136,11 +136,17 @@ class MiaConnector:
                 continue  # one malformed record does not hide the rest
         return out
 
-    def ideas(self, mode: str = "live", limit: int = 200) -> list[dict[str, Any]]:
-        """MIA's alert ideas with their events, for comparison with reference alerts. Read-only."""
+    def ideas(self, mode: str = "live", limit: int = 200, session: str | None = None) -> list[dict[str, Any]]:
+        """MIA's alert ideas with their events, for comparison with reference alerts. Read-only.
+        `session` (YYYY-MM-DD, IST) asks for the ideas opened on that trading day."""
         if mode not in {"live", "test"}:
             raise ConnectorError("unsupported ideas mode")
-        data = self._get("/api/orchestrator/ideas", {"mode": mode, "limit": max(1, min(limit, PAGE))})
+        params: dict[str, Any] = {"mode": mode, "limit": max(1, min(limit, PAGE))}
+        if session is not None:
+            if not re.fullmatch(r"\d{4}-\d{2}-\d{2}", session):
+                raise ConnectorError("session must be YYYY-MM-DD")
+            params["session"] = session
+        data = self._get("/api/orchestrator/ideas", params)
         items = data.get("items") if isinstance(data, dict) else None
         if not isinstance(items, list):
             raise ConnectorError("MIA ideas have an unexpected shape")

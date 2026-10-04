@@ -53,3 +53,17 @@ def test_mia_down_is_recorded_as_degraded_not_a_crash(monkeypatch, tmp_path):
         lambda r: (_ for _ in ()).throw(httpx.ConnectError("refused"))))
     out = intake.run_once(down)
     assert out["status"] == "DEGRADED" and len(out["errors"]) == 3 and out["indexed"] == 0
+
+
+def test_connector_passes_a_validated_session_filter():
+    seen = []
+
+    def handler(request):
+        seen.append(dict(request.url.params))
+        return httpx.Response(200, json={"items": []})
+    connector = MiaConnector("http://127.0.0.1:8001", transport=httpx.MockTransport(handler))
+    connector.ideas("live", 50, session="2026-10-05")
+    assert seen[-1]["session"] == "2026-10-05"
+    from aiad.intelligence.connectors.mia import ConnectorError
+    with pytest.raises(ConnectorError):
+        connector.ideas("live", session="5 Oct")

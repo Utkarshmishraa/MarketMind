@@ -88,12 +88,13 @@ def build_router(config, service: IdeasService, live: IdeaStore) -> APIRouter:
 
     @router.get("/api/orchestrator/ideas")
     async def ideas(mode: str = "live", status: str | None = None, limit: int = Query(default=100, ge=1, le=500),
-                    notified_only: bool = False, segment: str | None = None):
+                    notified_only: bool = False, segment: str | None = None, session: date | None = None):
         store = store_for(mode)
         if segment is not None and segment.upper() not in SEGMENTS:
             raise HTTPException(422, "segment must be STOCK or FNO")
         filtered = notified_only or segment is not None
-        items = store.ideas(status=status, limit=5000 if filtered else limit)
+        items = store.ideas(status=status, limit=5000 if filtered else limit,
+                            session=session.isoformat() if session else None)
         for item in items:
             item["segment"] = idea_segment(item)
         if notified_only:

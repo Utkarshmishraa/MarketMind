@@ -1,5 +1,8 @@
 # Tickets for the MIA project (from AIAD's integration testing)
 
+> Status 4 Oct 2026 (MarketMind board T-114/T-124): MIA-T-101 fixed; MIA-T-103 and MIA-T-105 done; MIA-T-104 resolved;
+> MIA-T-102 to verify on live data (T-107); MIA-T-107 done as T-104. Live board: MarketMind `docs/BOARD.md`.
+
 Raised by Claude on 3 October 2026 after running the real MIA stack beside AIAD. AIAD does not edit MIA (MIA's `AGENTS.md` rules apply), so these are written here for whoever works on MIA. Each lists what was observed, the evidence, and a suggested fix. Priority: P1 broken now, P2 limits a feature, P3 tidy-up.
 
 Everything below was observed against the running stack on `enable-notification` (read-only requests only).

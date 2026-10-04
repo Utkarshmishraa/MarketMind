@@ -26,7 +26,10 @@ def run_daily(conn: sqlite3.Connection, session: date, connector: MiaConnector |
         compare.store_report(conn, report, "MIA_UNAVAILABLE")
         return {"status": "MIA_UNAVAILABLE", "report": report, "cumulative": compare.cumulative(conn)}
     try:
-        ideas = connector.ideas("live")
+        # The session's own ideas (MIA-T-103) plus the latest ones (exits of ideas opened earlier).
+        merged = {i.get("idea_id"): i for i in connector.ideas("live")}
+        merged.update({i.get("idea_id"): i for i in connector.ideas("live", session=session.isoformat())})
+        ideas = list(merged.values())
     except ConnectorError as exc:
         report = {"session": session.isoformat(), "rows": [], "summary": None,
                   "notes": [f"MIA could not provide ideas: {exc}"]}
