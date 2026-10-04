@@ -104,6 +104,25 @@ MIGRATIONS: list[tuple[int, str]] = [
             report_json TEXT NOT NULL
         )""",
     ),
+    (
+        29,
+        """CREATE TABLE intelligence_requests (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            created_at TEXT NOT NULL,
+            finished_at TEXT,
+            client TEXT NOT NULL,
+            request_id TEXT NOT NULL,
+            capability TEXT NOT NULL,
+            priority TEXT NOT NULL,
+            status TEXT NOT NULL,
+            model TEXT,
+            location TEXT,
+            seconds REAL,
+            context_json TEXT NOT NULL,
+            result_json TEXT
+        )""",
+    ),
+    (30, "CREATE INDEX intelligence_requests_created ON intelligence_requests(created_at)"),
 ]
 
 
