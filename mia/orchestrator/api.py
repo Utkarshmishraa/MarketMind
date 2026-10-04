@@ -11,7 +11,7 @@ from fastapi import FastAPI, HTTPException, Query
 from fastapi.responses import FileResponse, JSONResponse
 
 from orchestrator.candles import CandleManager, fetch_zerodha_candles
-from orchestrator.instruments import get_registry
+from orchestrator.instruments import contract_facts_worker, get_contract_facts, get_registry, insight_contract_fetch
 from orchestrator.config import Settings, load_settings
 from orchestrator.engine import DecisionEngine, providers_agree
 from orchestrator.forecast import ForecastEngine
@@ -217,6 +217,9 @@ def create_app(
                  asyncio.create_task(operations.batch()), asyncio.create_task(forward_approved())]
         if os.getenv("IDEAS_WORKER_ENABLED", "true").lower() in {"1", "true", "yes"}:
             tasks.append(asyncio.create_task(ideas_service.worker()))
+        # T-189: Kite contract facts (lot, strike step, expiries) load now and refresh daily / after 08:35 IST.
+        if os.getenv("CONTRACT_FACTS_WORKER_ENABLED", "true").lower() in {"1", "true", "yes"}:
+            tasks.append(asyncio.create_task(contract_facts_worker(insight_contract_fetch(manager))))
         yield
         for task in tasks:
             task.cancel()
@@ -643,6 +646,12 @@ def create_app(
             "providers": health_rows,
             "latest_decision": repo.latest_decision(),
         }
+
+    @app.get("/api/orchestrator/contract-facts")
+    async def contract_facts() -> dict[str, Any]:
+        """T-189: Kite contract facts per option underlying — source, lot, strike step, expiries, fetch times,
+        state (FRESH / CONTRACT_FACTS_MISSING / _STALE / _EARLY), last error and config drift."""
+        return get_contract_facts().status(get_registry().option_roots())
 
     @app.get("/api/orchestrator/providers")
     async def provider_health() -> list[dict[str, Any]]:

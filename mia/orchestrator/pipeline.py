@@ -13,7 +13,7 @@ from orchestrator.providers import ProviderError
 from orchestrator.direction import determine_direction
 from orchestrator.forecast import ForecastEngine
 from orchestrator.indicators import compute_snapshot
-from orchestrator.instruments import get_registry
+from orchestrator.instruments import get_contract_facts, get_registry
 from orchestrator.levels import LevelTracker
 from orchestrator.regime import classify_regime
 from orchestrator.risk import RiskContext, RiskEngine
@@ -241,13 +241,20 @@ async def run_analysis(
     option_spread_pct: float | None = None
     option_evidence = {'status': 'UNAVAILABLE', 'reason': 'Insight option evidence not configured'}
     option_expiry = None
+    option_blocks: list[str] = []
+    option_symbol = "NIFTY"
     if provider_manager is not None and (settings.insight_option_base_url or settings.insight_base_url):
         try:
-            oi_payload = await provider_manager.fetch_insight_options(0)
+            oi_payload = await provider_manager.fetch_insight_options(symbol=option_symbol)
             option_expiry = _iso_date(oi_payload.get('expiry')) if isinstance(oi_payload, dict) else None
-            # R-068: strike step from the Kite instrument list (sent with the chain); config only as fallback.
-            step = _positive((oi_payload or {}).get('strike_step')) or _positive(
-                getattr(get_registry().get("NIFTY"), "strike_step", None)) or 50
+            # R-068 / T-189: strike step, lot and expiry come from today's Kite contract facts (loaded at start-up
+            # and refreshed daily by contract_facts_worker). No config or literal fallback: missing, stale or
+            # pre-08:35 facts block with CONTRACT_FACTS_<reason>.
+            facts, facts_reason = get_contract_facts().fresh(option_symbol, now=now)
+            if facts is None:
+                option_blocks.append(facts_reason)
+                raise ValueError(f'Kite contract facts for {option_symbol} are unavailable: {facts_reason}')
+            step = facts.strike_step
             atm_strike = round(tech.close / step) * step
             if float(atm_strike).is_integer():
                 atm_strike = int(atm_strike)
@@ -255,13 +262,16 @@ async def run_analysis(
             if dir_ev.bias.value not in {'CE_BIAS', 'PE_BIAS'}:
                 raise ValueError('No directional option side selected')
             bias_side = 'CE' if dir_ev.bias.value == 'CE_BIAS' else 'PE'
-            metrics = option_metrics(oi_payload, atm_strike, bias_side, now=now,
-                                     freshness_seconds=settings.freshness_seconds)
+            metrics = option_metrics(oi_payload, atm_strike, bias_side, symbol=option_symbol, now=now,
+                                     freshness_seconds=settings.freshness_seconds, contract_facts=facts,
+                                     atm_window=_payload_atm_window(oi_payload, atm_strike))
             option_oi, option_volume = metrics['open_interest'], metrics['volume']
             option_premium, option_spread_pct = metrics['premium'], metrics['bid_ask_spread_pct']
             option_evidence = {'status': 'VALID', **metrics}
         except (ProviderError, ValueError, TypeError, KeyError) as exc:
             option_evidence = {'status': 'UNAVAILABLE', 'reason': str(exc)}
+            if option_blocks:
+                option_evidence['block'] = option_blocks[0]
 
     forecast = forecast_engine.evaluate(
         close=tech.close,
@@ -321,7 +331,7 @@ async def run_analysis(
     risk_result = risk_engine.evaluate(risk_ctx)
     context = broader_context(closed, now)
     context["15m"]["regime"] = higher_tf_regime
-    context_blocks = []
+    context_blocks = list(option_blocks)   # e.g. CONTRACT_FACTS_EARLY: names why option evidence is missing
     if higher_tf_regime is None:
         context_blocks.append("HIGHER_TIMEFRAME_UNAVAILABLE")
     hourly_trend = context["60m"]["trend"]
@@ -365,6 +375,22 @@ async def run_analysis(
         },
         "mode": "LIVE",
     }
+
+
+def _payload_atm_window(payload, atm_strike) -> int:
+    """ATM±N to verify, N taken from the chain Insight actually served: Insight sends ATM±STRIKES_EACH_SIDE rows
+    (insight_data.chain, 20 today), so N = rows strictly below / above our ATM, whichever side is shorter. No
+    config key exists for N; option_metrics then requires every strike in that window on the Kite grid, once,
+    with both sides, so a chain with gaps, duplicates or one-sided rows fails closed."""
+    rows = payload.get('strikes') or payload.get('chain') if isinstance(payload, dict) else None
+    if not isinstance(rows, list):
+        raise ValueError('Insight option response has no strike rows')
+    strikes = [r.get('strikePrice') for r in rows if isinstance(r, dict)]
+    strikes = [s for s in strikes if not isinstance(s, bool) and isinstance(s, (int, float))]
+    window = min(sum(s < atm_strike for s in strikes), sum(s > atm_strike for s in strikes))
+    if window < 1:
+        raise ValueError('Insight option chain has no strikes on both sides of the ATM strike')
+    return window
 
 
 def _positive(value) -> float | None:

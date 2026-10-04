@@ -7,6 +7,7 @@ from pathlib import Path
 from typing import Any
 
 from orchestrator.contracts import RiskDecision
+from orchestrator.instruments import ContractFactsStore, get_contract_facts
 
 try:
     import yaml
@@ -81,10 +82,23 @@ class RiskResult:
 
 
 class RiskEngine:
-    def __init__(self, config_path: Path = _RISK_CONFIG) -> None:
+    def __init__(self, config_path: Path = _RISK_CONFIG, contract_facts: ContractFactsStore | None = None) -> None:
         self._config = self._load_config(config_path)
         self._stats = DailyStats(date=self._today())
         self._day_state_unavailable = False
+        # T-189: lot sizes for sizing come only from Kite contract facts (never config/instruments.yaml).
+        self._facts = contract_facts if contract_facts is not None else get_contract_facts()
+
+    def position_quantity(self, underlying: str, lots: int, *,
+                          now: datetime | None = None) -> tuple[int | None, str | None]:
+        """Units for `lots` lots using the fresh Kite lot size, or (None, fail-closed reason code):
+        QUANTITY_INVALID, CONTRACT_FACTS_MISSING / _STALE / _EARLY, LOT_SIZE_AMBIGUOUS."""
+        if isinstance(lots, bool) or not isinstance(lots, int) or lots <= 0:
+            return None, "QUANTITY_INVALID"
+        lot, reason = self._facts.lot_size(underlying, now=now)
+        if lot is None:
+            return None, reason
+        return lot * lots, None
 
     def sync_daily_state(self, state: dict[str, Any] | None) -> None:
         """Replace today's counters with the Trade Tracker's account-wide day state (T-020 part 2), so limits
@@ -355,6 +369,13 @@ class RiskEngine:
         if any(isinstance(value, bool) or not isinstance(value, int) or value <= 0
                 for value in (evidence.lot_size, evidence.lots)):
             blocks.append('STOCK_QUANTITY_INVALID')
+        else:
+            # T-189: the evidence lot must be today's Kite lot; missing/stale/early facts block (fail closed).
+            kite_lot, reason = self._facts.lot_size(evidence.underlying, now=ctx.now)
+            if kite_lot is None:
+                blocks.append(f'STOCK_LOT_SIZE_UNVERIFIED_{reason}')
+            elif evidence.lot_size != kite_lot:
+                blocks.append('STOCK_LOT_SIZE_MISMATCH_KITE')
         levels = (evidence.option_stop, ctx.premium, evidence.target_1)
         valid_levels = all(finite(value) for value in levels) and levels[0] < levels[1] < levels[2]
         if not valid_levels:

@@ -3,6 +3,7 @@ from datetime import timedelta
 
 import pytest
 
+from orchestrator.instruments import IST, ContractFactsStore, parse_contract_facts
 from orchestrator.risk import RiskEngine, StockRiskEvidence
 from orchestrator.tests.test_risk_entry_evidence import context
 
@@ -15,8 +16,19 @@ def evidence():
         daily_loss_rupees=0,derivatives_ban_status='CLEAR',event_risk_status='CLEAR')
 
 
+def kite_facts(lot=250):
+    """SIMULATED fresh Kite contract facts for RELIANCE as of the test context (T-189: sizing needs them)."""
+    now=context().now
+    store=ContractFactsStore()
+    expiry=(now+timedelta(days=5)).astimezone(IST).date().isoformat()
+    store.put(parse_contract_facts('RELIANCE',{'symbol':'RELIANCE','source':'KITE','lot_size':lot,
+        'strike_step':10,'tick_size':0.05,'expiries':[expiry],'nearest_expiry':expiry,
+        'fetched_at':(now-timedelta(minutes=1)).isoformat()},loaded_at=now-timedelta(minutes=1)))
+    return store
+
+
 def configured_engine():
-    engine=RiskEngine()
+    engine=RiskEngine(contract_facts=kite_facts())
     # Test-only thresholds; production remains unvalidated and unconfigured.
     engine._config['stock_options']={'calibrated':True,'validation_report_id':'TEST-ONLY',
         'max_risk_per_trade_rupees':5000,'max_daily_loss_rupees':10000,'min_risk_reward':2}

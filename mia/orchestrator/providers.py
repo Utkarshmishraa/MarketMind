@@ -2,11 +2,13 @@ from __future__ import annotations
 
 import asyncio
 import math
+import re
 import time
 from collections.abc import Awaitable, Callable, Mapping
 from dataclasses import replace
 from datetime import datetime, timezone
 from typing import Any
+from urllib.parse import quote as _url_quote
 from zoneinfo import ZoneInfo
 
 import httpx
@@ -235,15 +237,18 @@ class ProviderManager:
             },
         }
 
-    async def fetch_insight_options(self, atm_strike: int) -> dict[str, Any]:
-        """Fetch option chain OI from Insight (Fyers-backed). Returns raw payload on success.
+    async def fetch_insight_options(self, atm_strike: int | None = None, *, symbol: str = "NIFTY") -> dict[str, Any]:
+        """Fetch one underlying's option chain from Insight (Kite-backed data service). Returns the raw payload;
+        orchestrator.insight_options.option_metrics validates it. `atm_strike` is unused (kept for callers).
 
         Raises ProviderError when Insight is not configured or returns invalid data.
         """
+        if not isinstance(symbol, str) or not re.fullmatch(r"[A-Z0-9][A-Z0-9&_-]{0,29}", symbol):
+            raise ValueError("Option symbol is invalid")
         base = self.settings.insight_option_base_url or self.settings.insight_base_url
         if not base:
             raise ProviderError("Insight base URL not configured", DataStatus.UNCONFIGURED)
-        path = self.settings.insight_option_path.replace('{symbol}', 'NIFTY')
+        path = self.settings.insight_option_path.replace("{symbol}", _url_quote(symbol, safe=""))
         if not path.startswith("/") or path.startswith("//"):
             raise ValueError("Insight API paths must be local absolute paths")
         url = f"{base}{path}"
