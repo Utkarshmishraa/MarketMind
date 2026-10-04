@@ -78,8 +78,9 @@ def test_market_ingested_event_persists_and_updates_metrics(monkeypatch, tmp_pat
     response = client.get("/news?refresh=true")
     assert response.status_code == 200
 
-    deadline = time.time() + 3
-    while time.time() < deadline and not log_path.exists():
+    # The sink creates the file before the line is written; wait for content, not just existence (T-160 race).
+    deadline = time.time() + 5
+    while time.time() < deadline and not (log_path.exists() and log_path.read_text(encoding="utf-8").strip()):
         time.sleep(0.01)
     assert os.path.exists(log_path)
     lines = log_path.read_text(encoding="utf-8").strip().splitlines()
