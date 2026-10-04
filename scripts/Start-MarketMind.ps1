@@ -23,6 +23,13 @@ function Wsl-Root([string]$cmd) {
 }
 
 Write-Host "`n  MarketMind  (MIA + AIAD)`n" -ForegroundColor White
+# Tell the user when GitHub has newer code for this branch (never updates by itself).
+try {
+  $branch = (& git -C $root rev-parse --abbrev-ref HEAD 2>$null).Trim()
+  cmd /c "git -C `"$root`" fetch --quiet origin >nul 2>&1"
+  $behind = [int](& git -C $root rev-list --count "HEAD..origin/$branch" 2>$null)
+  if ($behind -gt 0) { Write-Host "  Update available: $behind new commit(s) on $branch. Close this and double-click 'Update MarketMind' (or run Update-MarketMind.cmd).`n" -ForegroundColor Yellow }
+} catch { }
 try {
   # 0. First run: install everything (needs administrator; a UAC prompt appears once).
   $distros = @((& wsl.exe --list --quiet 2>$null) -replace "`0", '' | ForEach-Object { $_.Trim() } | Where-Object { $_ })

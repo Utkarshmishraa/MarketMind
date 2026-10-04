@@ -13,17 +13,17 @@ history. MIA's **Development** page reads this file.
 **Statuses**: TODO → IN PROGRESS → IN REVIEW → DONE (or BLOCKED with the reason). Work happens on MarketMind `develop`.
 
 <!-- status:start -->
-**Status at a glance** — generated 04 Oct 2026 21:21 IST (after `19c5b4e`) by `python scripts/board_summary.py`; do not edit by hand.
+**Status at a glance** — generated 04 Oct 2026 21:25 IST (after `e925324`) by `python scripts/board_summary.py`; do not edit by hand.
 
 | Owner | IN PROGRESS | IN REVIEW | BLOCKED | TODO | BACKLOG | DONE |
 |---|---|---|---|---|---|---|
-| Claude |  | 16 | 2 | 3 | 15 | 7 |
-| Codex |  | 1 | 1 | 3 | 3 |  |
+| Claude |  | 17 | 2 | 3 | 15 | 7 |
+| Codex |  | 2 | 1 | 2 | 3 |  |
 | User | 1 |  | 1 | 4 | 2 |  |
 
 **In Progress:** T-120 (User)
 
-**In Review:** T-123 (Claude), T-103 (Claude), T-104 (Claude), T-101 (Claude), T-131 (Claude), T-132 (Claude), T-133 (Claude), T-134 (Claude), T-135 (Claude), T-130 (Claude), T-089 (Claude), T-085 (Claude), T-088 (Claude), T-062 (Claude), T-087 (Codex), T-114 (Claude), T-102 (Claude)
+**In Review:** T-123 (Claude), T-103 (Claude), T-104 (Claude), T-101 (Claude), T-131 (Claude), T-132 (Claude), T-133 (Claude), T-134 (Claude), T-135 (Claude), T-136 (Claude), T-130 (Claude), T-089 (Claude), T-085 (Claude), T-088 (Claude), T-062 (Claude), T-087 (Codex), T-114 (Claude), T-115 (Codex), T-102 (Claude)
 
 **Blocked:** T-110 (Codex), T-113 (User), T-097 (Claude), T-016 (Claude)
 <!-- status:end -->
@@ -51,6 +51,7 @@ history. MIA's **Development** page reads this file.
 | T-133 | AIAD Repository tab: `marketmind attach [path]` attaches MarketMind (default) read-only; indexer honours `.gitignore` (git ls-files) and skips node_modules/venvs/images/databases — MarketMind now indexes (806 files) instead of failing INDEX_BYTE_LIMIT; tab instructions updated; 3.8 MB stray `athena_staged_backup.patch` removed | Claude | — | IN REVIEW (4 Oct, develop) | AIAD 619 pass |
 | T-134 | AIAD Requests tab: every service-client request logged (30 days) with capability, priority, status, provider/model and location (local/cloud), seconds, attempts, and on Details the exact evidence sent and the full answer; deep links `/?tab=<any tab>` | Claude | Codex | IN REVIEW (4 Oct, develop) | AIAD 620 pass; tsc clean |
 | T-135 | System links: MIA `/system` page (sidebar "System links") lists every part of MarketMind — MIA pages, Orchestrator, Insight, Athena/Orchestrator/Tracker API docs, every AIAD tab, AIAD API, Ollama — with a live UP/DEGRADED/DOWN check from the server and an Open link; AIAD header links to MIA and to All systems | Claude | Codex | IN REVIEW (4 Oct, develop) | Test added; client build passes |
+| T-136 | One-click updates: `Update-MarketMind.cmd` / Desktop "Update MarketMind" (git pull --ff-only + `marketmind update <branch>` + health; asks first during market hours); launcher says when GitHub has newer commits; Desktop "MarketMind Terminal" opens a WSL shell | Claude | — | IN REVIEW (4 Oct) | Icons created and parse-checked on this machine |
 | T-130 | AIAD analysis of live ideas: when a notifiable live idea's entry triggers (ACTIVATED), its evidence (contract, entry/stop/targets, reasons, trigger price/time) goes to AIAD; stored in `ai_validations` as `idea:<id>:<event>`; ideas use rule `mia-aiad-idea-v1` (single-source data may be SUPPORTED, stale may not); session review shows each idea's AI status; queue bound 8 | Claude | Codex | IN REVIEW (4 Oct, develop) | Orchestrator 231 pass; first live use on the RTX 5070 Ti |
 | T-089 | Security: cross-site guard on every state-changing endpoint of Athena, Orchestrator, Tracker and Notifier (`market_observability/web_guard.py`: foreign Origin or `Sec-Fetch-Site: cross-site` → 403); research document fetch limited to public https hosts, redirects re-checked, 2 MB cap | Claude | Codex | IN REVIEW (4 Oct, develop) | Tests: Orchestrator 223 pass, Athena 284 pass (+4 pre-existing). Deploys with T-108 |
 | T-085 | Legacy installer folder `mia/wsl/` (invalid Caddyfile, stale units) and the Windows stack scripts (`start-market-stack.ps1`, `stop-market-stack.ps1`, `start-mia.sh`) removed (`2df6bab`); docs updated. Same-origin routing moved to T-129 (P2: CSRF is covered by T-089) | Claude | — | IN REVIEW (4 Oct, develop) | No code referenced them |
@@ -66,7 +67,7 @@ history. MIA's **Development** page reads this file.
 | T-121 | Log the Claude and Codex CLIs in as the service user and run `marketmind ai check` (`docs/RTX5070TI_SETUP.md` §2) | User | Claude | TODO | Both show OK (or RATE_LIMITED when at limit) |
 | T-122 | Weekly review of `marketmind ai compare` + sampled answers; propose the provider order change towards local-only | Claude | User | TODO | Written recommendation with numbers |
 | T-125 | Make `ProviderManager._zerodha_credentials()` public (`zerodha_credentials()`) and use it in `mia/orchestrator/api.py` (3 call sites) and `providers.py`; no behaviour change | Codex | Claude | TODO | `python -m pytest orchestrator/tests -q` passes |
-| T-115 | Review Claude's T-104 web-client changes (read-only): `components/ResearchWorkspace.jsx`, `components/MarketResearchPanel.jsx`, `app/chat/page.jsx`, `lib/aiad.js`, `lib/api-client.js` | Codex | — | TODO | Review notes: broken links, dead imports, accessibility |
+| T-115 | Review Claude's T-104 web-client changes (read-only): `components/ResearchWorkspace.jsx`, `components/MarketResearchPanel.jsx`, `app/chat/page.jsx`, `lib/aiad.js`, `lib/api-client.js` | Codex | — | IN REVIEW (4 Oct; read-only review complete) | No findings: no dead imports/state, broken links, keyboard blockers, or removed-route calls found |
 
 ## P2 — AIAD platform
 

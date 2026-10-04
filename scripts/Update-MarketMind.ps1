@@ -1,0 +1,48 @@
+#Requires -Version 5.1
+<#
+.SYNOPSIS
+  Update MarketMind to the latest code of this checkout's branch and deploy it inside WSL.
+  1. git pull (fast-forward only; refuses if you have local changes)
+  2. wsl -u root -- marketmind update <branch>   (MIA + AIAD rebuilt, services restarted, rolls back if unhealthy)
+  3. marketmind health
+  Safe to run any time outside market hours; during market hours it asks first.
+#>
+[CmdletBinding()]
+param([string]$Distro = 'Ubuntu-22.04', [switch]$Yes)
+$ErrorActionPreference = 'Continue'
+$root = (Resolve-Path (Join-Path $PSScriptRoot '..')).Path
+function Step($m) { Write-Host "`n> $m" -ForegroundColor Cyan }
+function Done($code) { Write-Host ''; if (-not $Yes) { [void](Read-Host 'Press Enter to close') }; exit $code }
+
+Write-Host "`n  MarketMind update`n" -ForegroundColor White
+$branch = (& git -C $root rev-parse --abbrev-ref HEAD).Trim()
+if ($branch -eq 'HEAD' -or -not $branch) { Write-Host '  Detached checkout: git checkout main, then run this again.' -ForegroundColor Red; Done 1 }
+
+$ist = [TimeZoneInfo]::ConvertTimeBySystemTimeZoneId([DateTime]::UtcNow, 'India Standard Time')
+$marketHours = $ist.DayOfWeek -notin 'Saturday', 'Sunday' -and $ist.TimeOfDay -ge [TimeSpan]'09:00' -and $ist.TimeOfDay -le [TimeSpan]'15:35'
+if ($marketHours -and -not $Yes) {
+  Write-Host '  Market hours: updating restarts the servers for 1-3 minutes.' -ForegroundColor Yellow
+  if ((Read-Host '  Update now anyway? (y/N)') -notmatch '^[yY]') { Done 0 }
+}
+
+Step "git pull ($branch)"
+& git -C $root fetch --quiet origin
+$behind = [int](& git -C $root rev-list --count "HEAD..origin/$branch")
+if ($behind -eq 0) { Write-Host '  Already up to date with GitHub.' }
+else {
+  & git -C $root pull --ff-only --quiet origin $branch
+  if ($LASTEXITCODE -ne 0) { Write-Host '  git pull failed (local changes or a diverged branch). Nothing was deployed.' -ForegroundColor Red; Done 1 }
+  Write-Host "  Pulled $behind commit(s): now $((& git -C $root rev-parse --short HEAD).Trim())" -ForegroundColor Green
+}
+
+Step "Deploy inside WSL (marketmind update $branch)"
+& wsl.exe -d $Distro -u root -- marketmind update $branch
+$code = $LASTEXITCODE
+if ($code -ne 0) {
+  Write-Host "  Update did not complete (exit $code). Details: wsl -d $Distro -u root -- tail -60 /var/log/marketmind-install.log" -ForegroundColor Red
+  Done $code
+}
+
+Step 'Health'
+& wsl.exe -d $Distro -- marketmind health
+Done 0

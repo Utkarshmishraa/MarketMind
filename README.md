@@ -40,6 +40,12 @@ with mirrored networking); otherwise it is installed inside WSL with `qwen3` mod
 **Analysis machine (RTX 5070 Ti, Qwen 14B + optional Claude/Codex):** see [docs/RTX5070TI_SETUP.md](docs/RTX5070TI_SETUP.md).
 Daily operator actions (Zerodha login, health, SHADOW check, notes, Liquide screenshots) are on MIA's **Session control** page.
 
+## Update
+
+Double-click **Update MarketMind** on the Desktop (or run `Update-MarketMind.cmd`): it pulls the latest code of
+this checkout's branch from GitHub, deploys it inside WSL (MIA + AIAD, rolls back if unhealthy) and shows health.
+The MarketMind launcher tells you when an update is available. **MarketMind Terminal** opens a Linux shell in WSL.
+
 ## Operate
 
 ```powershell

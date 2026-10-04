@@ -18,3 +18,21 @@ $exe = Join-Path $Destination 'MarketMind.exe'
 if ($LASTEXITCODE -ne 0) { throw "Compilation failed ($LASTEXITCODE)." }
 Remove-Item $tmp -Force
 Write-Host "[OK] $exe -> $root\scripts\Start-MarketMind.ps1" -ForegroundColor Green
+
+# Second icon: "Update MarketMind" (git pull + deploy inside WSL + health).
+$shell = New-Object -ComObject WScript.Shell
+$lnk = $shell.CreateShortcut((Join-Path $Destination 'Update MarketMind.lnk'))
+$lnk.TargetPath = Join-Path $root 'Update-MarketMind.cmd'
+$lnk.WorkingDirectory = $root
+$lnk.Description = 'Pull the latest MarketMind code and deploy it inside WSL'
+$lnk.IconLocation = "$env:WINDIR\System32\shell32.dll,238"
+$lnk.Save()
+Write-Host "[OK] $(Join-Path $Destination 'Update MarketMind.lnk')" -ForegroundColor Green
+
+# Third icon: "MarketMind Terminal" opens a Linux shell in the WSL distribution (no Windows Terminal profile needed).
+$term = $shell.CreateShortcut((Join-Path $Destination 'MarketMind Terminal.lnk'))
+$term.TargetPath = Join-Path $env:WINDIR 'System32\wsl.exe'
+$term.Arguments = '-d Ubuntu-22.04 --cd ~'
+$term.Description = 'Linux terminal inside WSL (marketmind health, marketmind incidents, mia doctor...)'
+$term.Save()
+Write-Host "[OK] $(Join-Path $Destination 'MarketMind Terminal.lnk')" -ForegroundColor Green
