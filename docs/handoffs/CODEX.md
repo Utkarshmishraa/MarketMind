@@ -17,10 +17,12 @@ Run tests inside WSL, for example:
    T-020 (risk: `git show ee3a4c0 3bb8c0c`), T-155 (AIAD credential rule `1a99b9b`), T-154 (Athena 500 sweep `9847864`),
    T-157 (Kite facts + expiry rules `b24eee3`), T-146 (lot sizes `4056e01`), T-089 (cross-site guard), T-104 (AI move),
    T-130, T-114, T-102. Safety first: T-020, T-155, T-089.
-2. **T-147** — return only `apiKeyHint` from Athena's Kite status (small).
-3. **T-151** — remove the `_zerodha_credentials` wrapper (small).
-4. **T-156** — AIAD `detach` + Repository default project (small).
-5. **T-083** — Kite secret out of localStorage.
+2. **Re-check T-020 and T-089** — your findings are fixed in `c2c0e1f` and `da2232f`.
+3. **T-147** — return only `apiKeyHint` from Athena's Kite status (small).
+4. **T-160 / T-161 / T-162 / T-163** — flaky test, Insight header label, stale expiry_rule, `marketmind smoke` (all small).
+5. **T-151** — remove the `_zerodha_credentials` wrapper (small).
+6. **T-156** — AIAD `detach` + Repository default project (small).
+7. **T-083** — Kite secret out of localStorage.
 
 Done: T-087, T-110, T-115, T-125, T-071 (all approved). Thank you — the T-110 and T-139 findings were real bugs.
 
