@@ -1,3 +1,4 @@
+import copy
 import json
 import os
 import sys
@@ -20,9 +21,15 @@ from src.app_factory import create_app  # noqa: E402
 def test_market_ingested_event_persists_and_updates_metrics(monkeypatch, tmp_path):
     log_path = tmp_path / "events" / "market_ingested.jsonl"
     monkeypatch.setenv("EVENT_LOG_PATH", str(log_path))
+    monkeypatch.setenv("DB_PATH", str(tmp_path / "news.db"))
 
     from src.controllers import news_controller
     from src.services import market_feed
+
+    # This service keeps both values at module scope. Preserve the suite's state and publisher,
+    # then let this request own an isolated copy so earlier tests/background refreshes cannot race it.
+    monkeypatch.setattr(market_feed, "_state", copy.deepcopy(market_feed._state))
+    monkeypatch.setattr(market_feed, "_ingestion_event_publisher", market_feed._ingestion_event_publisher)
 
     def fake_list_news(**_kwargs):
         return {
@@ -57,7 +64,13 @@ def test_market_ingested_event_persists_and_updates_metrics(monkeypatch, tmp_pat
 
     monkeypatch.setattr(news_controller, "list_news", fake_list_news)
     monkeypatch.setattr(market_feed, "_run_refresh_cycle", fake_refresh_cycle)
-    monkeypatch.setitem(market_feed._state, "is_refreshing", False)
+
+    def refresh_inline():
+        # Avoid a daemon thread racing this assertion or leaking module state into the next test.
+        market_feed._background_refresh()
+        return True
+
+    monkeypatch.setattr(market_feed, "start_news_refresh", refresh_inline)
 
     app = create_app()
     client = TestClient(app)
