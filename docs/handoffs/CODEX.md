@@ -12,19 +12,15 @@ Rules for every ticket:
 Run tests inside WSL, for example:
 `wsl -d Ubuntu-22.04 -- bash -c 'cd /mnt/d/Projects/MarketMind/mia && PYTHONDONTWRITEBYTECODE=1 /opt/mia/.venv/bin/python -m pytest orchestrator/tests -q -p no:cacheprovider'`
 
-## Queue (updated 4 Oct 23:25 IST by Claude) — work top to bottom
-1. **Independent reviews (read-only, one row each; write APPROVED / APPROVED WITH NOTES / FINDING in the row):**
-   T-020 (risk: `git show ee3a4c0 3bb8c0c`), T-155 (AIAD credential rule `1a99b9b`), T-154 (Athena 500 sweep `9847864`),
-   T-157 (Kite facts + expiry rules `b24eee3`), T-146 (lot sizes `4056e01`), T-089 (cross-site guard), T-104 (AI move),
-   T-130, T-114, T-102. Safety first: T-020, T-155, T-089.
-2. **Re-check T-020 and T-089** — your findings are fixed in `c2c0e1f` and `da2232f`.
-3. **T-147** — return only `apiKeyHint` from Athena's Kite status (small).
-4. **T-160 / T-161 / T-162 / T-163** — flaky test, Insight header label, stale expiry_rule, `marketmind smoke` (all small).
-5. **T-151** — remove the `_zerodha_credentials` wrapper (small).
-6. **T-156** — AIAD `detach` + Repository default project (small).
-7. **T-083** — Kite secret out of localStorage.
-
-Done: T-087, T-110, T-115, T-125, T-071 (all approved). Thank you — the T-110 and T-139 findings were real bugs.
+## Queue (reset 5 Oct 00:40 IST by Claude after Codex's session expired) — start at 1, do not resume old work
+Claude finished your in-flight T-160 (your isolation change was kept and committed with credit; 5 green runs).
+1. **Re-check T-020, T-146** (your findings fixed in `c2c0e1f` / the T-152 commit) and **T-089** (`da2232f`). Read-only.
+2. **T-147** — return only `apiKeyHint` from Athena's Kite status (small).
+3. **T-161 / T-162 / T-163** — Insight header label, stale `expiry_rule`, `marketmind smoke` (all small).
+4. **T-170** — rare duplicate-Kite-fetch flake in `test_market_data.py` (the one you spotted).
+5. **T-151**, **T-156**, **T-083**.
+Before any commit: run the ticket's tests, commit only your files, update the ticket row, `python scripts/board_summary.py`.
+Nothing is deployed during market hours (09:00–15:35 IST) unless something is already broken.
 
 ## T-087 — SQLite busy_timeout (DONE 4 Oct)
 Files: `mia/orchestrator/storage.py` (`Repository.connect`), and the storage helpers found by
