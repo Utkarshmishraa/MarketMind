@@ -74,5 +74,6 @@ MIA keeps running regardless. Look at `ai-validations` `error_code`:
 2. Copy the DB for analysis: `sqlite3 /opt/mia/orchestrator/data/orchestrator.sqlite3 ".backup /tmp/orchestrator-2026-10-05.sqlite3"`.
 3. Per signal: `SELECT d.created_at, d.decision, v.status, v.error_code, v.latency_ms FROM decisions d LEFT JOIN ai_validations v ON v.decision_id=d.id WHERE d.created_at LIKE '2026-10-05%' AND d.decision!='NO_TRADE';`
    Evidence for any row: `GET /api/orchestrator/evidence/{decision_id}/image` or `decision_evidence`.
-4. Outcomes at 5/10/15/30/60 min, MFE/MAE, target/stop: compute from the archived bars (automation is ticket T-101).
+4. Outcomes at 5/10/15/30/60 min, MFE/MAE, target/stop: `python -m replay_lab.tools.session_review --date 2026-10-05 --out evidence/testing/2026-10-05`
+   (from the MarketMind checkout after deploy; read-only). Claude runs this in T-107.
 5. Re-run the test committee after the usage limit resets (T-097).
