@@ -6,7 +6,8 @@ Rules for every ticket:
 - Change only the files named in the ticket. If something else seems needed, stop and write a note on the board instead.
 - Never call `place_order` / `modify_order` / `cancel_order`; never print or commit secrets.
 - Run the ticket's test command; paste the last lines of output into the board row; set the status to IN REVIEW.
-- One commit per ticket, message starting with the ticket ID. Claude reviews.
+- One commit per ticket, message starting with the ticket ID; in the same commit update the ticket row in
+  `docs/BOARD.md` and run `python scripts/board_summary.py`. Claude reviews.
 
 Run tests inside WSL, for example:
 `wsl -d Ubuntu-22.04 -- bash -c 'cd /mnt/d/Projects/MarketMind/mia && PYTHONDONTWRITEBYTECODE=1 /opt/mia/.venv/bin/python -m pytest orchestrator/tests -q -p no:cacheprovider'`

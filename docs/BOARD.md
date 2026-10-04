@@ -12,6 +12,22 @@ history. MIA's **Development** page reads this file.
 
 **Statuses**: TODO → IN PROGRESS → IN REVIEW → DONE (or BLOCKED with the reason). Work happens on MarketMind `develop`.
 
+<!-- status:start -->
+**Status at a glance** — generated 04 Oct 2026 20:26 IST (after `e574068`) by `python scripts/board_summary.py`; do not edit by hand.
+
+| Owner | IN PROGRESS | IN REVIEW | BLOCKED | TODO | BACKLOG | DONE |
+|---|---|---|---|---|---|---|
+| Claude |  | 3 | 2 | 11 | 12 | 5 |
+| Codex |  |  |  | 4 | 3 |  |
+| User | 1 |  | 1 | 4 | 2 |  |
+
+**In Progress:** T-120 (User)
+
+**In Review:** T-123 (Claude), T-103 (Claude), T-104 (Claude)
+
+**Blocked:** T-113 (User), T-097 (Claude), T-016 (Claude)
+<!-- status:end -->
+
 ## P0 — Monday 5 Oct live session (SHADOW observation)
 
 | ID | Task | Owner | Reviewer | Status | Scope / acceptance |
@@ -29,7 +45,6 @@ history. MIA's **Development** page reads this file.
 | T-103 | Single repository: MIA + AIAD as folders of MarketMind; installers clone `/opt/marketmind`; `scripts/migrate-to-monorepo.sh` | Claude | User | IN REVIEW | Code on `develop`. Run the migration on this machine Tuesday (needs T-112) |
 | T-104 | AI out of MIA into AIAD — done on `develop`: AIAD gateway (`text/generate`), knowledge store + API + Knowledge tab, Orchestrator explanations via AIAD, MIA Ollama/GPU/runtime/RAG/chat removed, evidence intake moved to AIAD (`aiad-knowledge-intake` timer, 2 min), daily reference comparison scheduled in WSL (`aiad-reference-daily`, weekdays 16:30 IST), AIAD jobs on MIA's Batch page, Ollama installed by the suite installer | Claude | Codex (T-115) | IN REVIEW | Deploys with T-108. MIA keeps working with AIAD stopped (tests with fake AIAD) |
 | T-108 | Deploy `develop` to this machine after the monorepo migration; import MIA's existing knowledge into AIAD (`ai-router knowledge import-sqlite`); `marketmind health` all PASS | Claude | User | TODO | After T-103; before/after document counts match |
-| T-109 | Fresh install on the RTX 5070 Ti machine from `develop` (`git clone …MarketMind.git`, `Launch-MarketMind.cmd`); send the installer output if anything fails | User | Claude | TODO | Both apps open; `marketmind health` PASS; then `main` moves to `develop` |
 | T-112 | User approval to migrate this machine (services stop ~2 minutes; data moved, not copied; automatic rollback) | User | — | TODO | Say "migrate" after Monday's close |
 | T-101 | Post-market evaluation: outcomes 5/10/15/30/60 min, MFE/MAE, target/stop reached, AI usefulness by status, alert latency, source disagreements | Claude | User | TODO | Report per session from `decisions` + `ai_validations` + archived bars |
 | T-089 | Security: CSRF/local-token protection on mutating endpoints; SSRF allowlist for research document ingest | Claude | Codex | TODO | Cross-origin POST refused; ingest only https public hosts; tests |
@@ -42,7 +57,7 @@ history. MIA's **Development** page reads this file.
 | T-113 | Rotate the Kite API secret after T-083 is deployed (the old one was stored in the browser) | User | — | BLOCKED | Waits for T-083 |
 | T-097 | Re-run the 10-agent test committee (`docs/TESTING_COMMITTEE.md`) after the usage limit resets (7 Oct 21:30 IST) | Claude | User | BLOCKED | GO / NO-GO report |
 | T-114 | AIAD-reported MIA gaps: decision payload without per-source prices/timestamps (MIA-T-102); ideas by trading date (MIA-T-103); consistent provider configuration (MIA-T-105) | Claude | Codex | TODO | See `aiad/docs/tickets/MIA_TICKETS.md` |
-| T-120 | Install the RTX 5070 Ti analysis machine: `docs/RTX5070TI_SETUP.md` §1 (`bootstrap.ps1 -AnalysisProviders "claude,codex,local" -LocalShadow -InstallCloudCli`) | User | Claude | TODO | Both apps open, `marketmind health` PASS, Qwen 14B pulled |
+| T-120 | Install the RTX 5070 Ti analysis machine: `docs/RTX5070TI_SETUP.md` §1 (`bootstrap.ps1 -AnalysisProviders "claude,codex,local" -LocalShadow -InstallCloudCli`) | User | Claude | IN PROGRESS (4 Oct evening, user installing) | Both apps open, `marketmind health` PASS, Qwen 14B pulled |
 | T-121 | Log the Claude and Codex CLIs in as the service user and run `marketmind ai check` (`docs/RTX5070TI_SETUP.md` §2) | User | Claude | TODO | Both show OK (or RATE_LIMITED when at limit) |
 | T-122 | Weekly review of `marketmind ai compare` + sampled answers; propose the provider order change towards local-only | Claude | User | TODO | Written recommendation with numbers |
 | T-115 | Review Claude's T-104 web-client changes (read-only): `components/ResearchWorkspace.jsx`, `components/MarketResearchPanel.jsx`, `app/chat/page.jsx`, `lib/aiad.js`, `lib/api-client.js` | Codex | — | TODO | Review notes: broken links, dead imports, accessibility |
@@ -72,10 +87,19 @@ history. MIA's **Development** page reads this file.
 | T-018 | Stock cards show sector and market-cap bucket | Codex | Claude | BACKLOG | Needs NIFTY 100 / Midcap 150 membership data |
 | T-024 | Exchange-aware daily batch scheduler with missed-job recovery (MIA batches) | Claude | — | BACKLOG | |
 | T-025 | Datasets: SelectionExample writer and leakage tests (with T-026 contract metadata, T-029 reviewed dataset) | Claude | — | BACKLOG | |
-| T-028 | Daily external-reference comparison (AIAD job) with recorded receive times (MIA-T-106) | Claude | User | BACKLOG | Timer comes with T-104 |
 | T-052 | Decide: separate model-selection and untouched chronological test periods | User | Claude | BACKLOG | Decision needed before T-021 |
 | T-053 | Decide: replay gap, cost and ambiguous-bar handling | User | Claude | BACKLOG | |
 | T-119 | Option-selling analysis (explicitly out of scope until buying is validated) | Claude | User | BACKLOG | |
+
+## Done (most recent first; history before 4 Oct is in the archived boards)
+
+| ID | Task | Owner | Reviewer | Status | Scope / acceptance |
+|---|---|---|---|---|---|
+| T-028 | Daily Liquide-vs-MIA reference comparison scheduled in WSL (`aiad-reference-daily`, weekdays 16:30 IST) | Claude | — | DONE (4 Oct, `ab9a959`) | Part of T-104 |
+| T-124 | MIA-T-101: `/api/orchestrator/paper-trades` returned HTTP 500 in production (wrong settings object) | Claude | — | DONE (4 Oct, `de745cd`) | Regression test; Orchestrator 221 pass |
+| T-098 | MIA → AIAD advisory validation of WATCH/ARMED/ALERT decisions, `ai_validations` trace | Claude | — | DONE (4 Oct, deployed `fb7f238`) | E2E: qwen3:8b 52 s, hand-off 10 ms |
+| T-096 | This machine moved from the Windows-folder runtime to `/opt/mia` (data copied, integrity checked) | Claude | — | DONE (4 Oct) | Legacy folder untouched; rollback script |
+| T-094 | Self-healing watchdog with incident reports and AI analysis | Claude | — | DONE (4 Oct) | Fault drill: restart in 65 s |
 
 ## Active requirements
 
