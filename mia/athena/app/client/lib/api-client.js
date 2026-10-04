@@ -217,33 +217,8 @@ export async function getStockDeepDive(ticker, model) {
   return response.json();
 }
 
-export async function getKnowledgeMetrics() {
-  const response = await tracedFetch('/api/knowledge/metrics', { cache: 'no-store' });
-  if (!response.ok) throw new Error('Failed to fetch knowledge metrics');
-  return response.json();
-}
 
-export async function getKnowledgeDocuments({ symbol = '', sourceType = '', limit = 20 } = {}) {
-  const params = new URLSearchParams();
-  if (symbol) params.set('symbol', symbol);
-  if (sourceType) params.set('source_type', sourceType);
-  params.set('limit', String(limit || 20));
-  const response = await tracedFetch('/api/knowledge/documents?' + params.toString(), { cache: 'no-store' });
-  if (!response.ok) throw new Error('Failed to fetch knowledge documents');
-  return response.json();
-}
 
-export async function searchKnowledge({ q = '', symbol = '', sourceType = '', limit = 5, asOf = '' } = {}) {
-  const params = new URLSearchParams();
-  if (q) params.set('q', q);
-  if (symbol) params.set('symbol', symbol);
-  if (sourceType) params.set('source_type', sourceType);
-  if (asOf) params.set('as_of', asOf);
-  params.set('limit', String(limit || 5));
-  const response = await tracedFetch('/api/knowledge/search?' + params.toString(), { cache: 'no-store' });
-  if (!response.ok) throw new Error('Failed to search knowledge');
-  return response.json();
-}
 
 export async function syncKnowledge() {
   const response = await tracedFetch('/api/knowledge/sync', { method: 'POST', cache: 'no-store' });

@@ -16,7 +16,6 @@ test.beforeEach(async ({page}) => {
 const pages = [
   ['/', 'Dashboard'], ['/dashboard', 'Dashboard'], ['/news', 'Market news'],
   ['/portfolio', 'Portfolio'], ['/backtesting', 'Research lab'],
-  ['/chat', 'Research lab'],
   ['/settings', 'Settings'], ['/batches', 'Batch jobs'],
   ['/development', 'Development board'], ['/chart', 'Live chart'],
   ['/finance', 'Finance'], ['/orchestrator', 'Orchestrator'],

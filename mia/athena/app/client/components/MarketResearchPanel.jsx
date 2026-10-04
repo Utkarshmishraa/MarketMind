@@ -1,6 +1,7 @@
 'use client';
 import {useEffect, useRef, useState} from 'react';
 import {askResearch} from '@/lib/api-client';
+import {aiadKnowledgeUrl} from '@/lib/aiad';
 import styles from './MarketResearchPanel.module.css';
 
 function sourceUrl(value) {try{const url=new URL(value);return ['http:','https:'].includes(url.protocol)?url.href:null;}catch{return null;}}
@@ -35,7 +36,7 @@ export default function MarketResearchPanel({symbol, selectedItem, indexName, me
     let active=true;setData(null);setError('');
     askResearch({query:`Reported news and research for ${symbol}`,symbol})
       .then(result=>{if(active)setData(result);})
-      .catch(()=>{if(active)setError('Research evidence unavailable. Try again from AI / Research.');});
+      .catch(()=>{if(active)setError('Research evidence unavailable. Try again in AIAD Knowledge.');});
     return()=>{active=false;};
   },[symbol]);
   const item=selectedItem?.symbol===symbol?selectedItem:null;
@@ -80,7 +81,7 @@ export default function MarketResearchPanel({symbol, selectedItem, indexName, me
         </section>}
         <details className={styles.limits}><summary>Evidence & interpretation limits</summary><ul><li>Daily movement describes a quote; retrieved news does not establish what caused it.</li><li>Publication time and indexing time are different. Older evidence may remain relevant but does not confirm current conditions.</li>{data?.limitations?.map((text,index)=><li key={index}>{text}</li>)}<li>Research evidence does not supply trade approval or validated risk checks.</li></ul></details>
       </div>
-      <footer className={styles.footer}><span>Continue with a specific question and its sources</span><a href={`/chat?symbol=${encodeURIComponent(symbol)}`}>Ask a follow-up in Research</a></footer>
+      <footer className={styles.footer}><span>Continue with a specific question and its sources</span><a href={aiadKnowledgeUrl(symbol)} target="_blank" rel="noopener noreferrer">Ask a follow-up in AIAD ↗</a></footer>
     </div>
   </dialog>;
 }

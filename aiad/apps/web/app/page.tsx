@@ -3,17 +3,19 @@
 import { useCallback, useEffect, useState } from "react";
 import Chat from "@/components/Chat";
 import History from "@/components/History";
+import Knowledge from "@/components/Knowledge";
 import Market from "@/components/Market";
 import Overview from "@/components/Overview";
 import Repository from "@/components/Repository";
 import type { Status, TrustRow } from "@/lib/types";
 import { Badge, getJSON, gb } from "@/lib/ui";
 
-type Tab = "chat" | "repo" | "market" | "history" | "overview";
+type Tab = "chat" | "repo" | "market" | "knowledge" | "history" | "overview";
 const TABS: { id: Tab; label: string }[] = [
   { id: "chat", label: "Chat" },
   { id: "repo", label: "Repository" },
   { id: "market", label: "Market" },
+  { id: "knowledge", label: "Knowledge" },
   { id: "history", label: "History" },
   { id: "overview", label: "Overview" },
 ];
@@ -24,11 +26,20 @@ export default function Workspace() {
   const [trust, setTrust] = useState<TrustRow[]>([]);
   const [error, setError] = useState<string | null>(null);
   const [updated, setUpdated] = useState<Date | null>(null);
+  const [seedSymbol, setSeedSymbol] = useState("");
 
   useEffect(() => {
+    // Deep link from MIA: /?tab=knowledge&symbol=INFY
+    const params = new URLSearchParams(window.location.search);
+    const symbol = params.get("symbol") ?? "";
+    if (params.get("tab") === "knowledge") {
+      setSeedSymbol(/^[A-Za-z0-9 .&_-]{1,40}$/.test(symbol) ? symbol.toUpperCase() : "");
+      setTab("knowledge");
+      return;
+    }
     try {
       const saved = window.localStorage.getItem("aiad-tab");
-      if (saved === "chat" || saved === "repo" || saved === "market" || saved === "history" || saved === "overview") setTab(saved);
+      if (saved === "chat" || saved === "repo" || saved === "market" || saved === "knowledge" || saved === "history" || saved === "overview") setTab(saved);
     } catch {
       /* storage may be unavailable; the default tab is fine */
     }
@@ -129,6 +140,7 @@ export default function Workspace() {
       {tab === "chat" && <Chat />}
       {tab === "repo" && <Repository />}
       {tab === "market" && <Market />}
+      {tab === "knowledge" && <Knowledge initialSymbol={seedSymbol} />}
       {tab === "history" && <History />}
       {tab === "overview" && <Overview status={status} trust={trust} />}
 

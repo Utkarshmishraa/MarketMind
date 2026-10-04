@@ -1,11 +1,11 @@
 'use client';
 
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { askResearch, backendFetch, getBacktestRuns, getKnowledgeMetrics, runBacktest, syncKnowledge } from '@/lib/api-client';
+import { backendFetch, getBacktestRuns, runBacktest, syncKnowledge } from '@/lib/api-client';
+import { aiadKnowledgeUrl } from '@/lib/aiad';
 import styles from './ResearchWorkspace.module.css';
 import PageHeader from './ui/PageHeader';
 
-const DEFAULT_QUERY = 'latest market catalysts and earnings updates';
 const message = (error, fallback) => error instanceof Error ? error.message : fallback;
 const list = value => Array.isArray(value) ? value : [];
 const present = value => value == null ? 'Unavailable' : typeof value === 'object' ? JSON.stringify(value) : String(value);
@@ -25,16 +25,7 @@ function Metrics({ run }) {
   </dl>;
 }
 
-function Citations({ citations }) {
-  return list(citations).map((citation, index) => <div className={styles.citation} key={`${citation.chunkId || 'citation'}-${index}`}>
-    {citation.excerpt && <p>{citation.excerpt}</p>}
-    <small>{citation.sourceName || 'Indexed evidence'} · Published {citation.publishedAt || 'unknown'} · Indexed {citation.indexedAt || 'unknown'}</small>
-    {/^https?:\/\//i.test(citation.url || '') && <a href={citation.url} target="_blank" rel="noopener noreferrer">Open source ↗</a>}
-  </div>);
-}
-
-export default function ResearchWorkspace({ initialFocus = 'backtesting' }) {
-  const [activePane, setActivePane] = useState(initialFocus);
+export default function ResearchWorkspace() {
   const [symbol, setSymbol] = useState('RELIANCE');
   const [strategy, setStrategy] = useState('default');
   const [startDate, setStartDate] = useState('');
@@ -49,22 +40,9 @@ export default function ResearchWorkspace({ initialFocus = 'backtesting' }) {
   const [historyError, setHistoryError] = useState('');
   const [opening, setOpening] = useState(null);
   const historyRequest = useRef(0);
-  const [query, setQuery] = useState(DEFAULT_QUERY);
-  const [researchSymbol, setResearchSymbol] = useState('');
-  const [sourceType, setSourceType] = useState('');
-  const [asOf, setAsOf] = useState('');
-  const [answer, setAnswer] = useState(null);
-  const [asked, setAsked] = useState(null);
-  const [searching, setSearching] = useState(false);
-  const [researchError, setResearchError] = useState('');
-  const [metrics, setMetrics] = useState(null);
-  const [metricsError, setMetricsError] = useState('');
-  const [metricsLoading, setMetricsLoading] = useState(false);
   const [syncing, setSyncing] = useState(false);
   const [syncResponse, setSyncResponse] = useState(null);
   const [syncError, setSyncError] = useState('');
-  const researchRequest = useRef(0);
-  const questionInput = useRef(null);
 
   const loadHistory = useCallback(async () => {
     const request = ++historyRequest.current;
@@ -87,47 +65,6 @@ export default function ResearchWorkspace({ initialFocus = 'backtesting' }) {
     const timer = setTimeout(loadHistory, 250);
     return () => { clearTimeout(timer); historyRequest.current += 1; };
   }, [loadHistory]);
-
-  async function refreshKnowledge() {
-    setMetricsLoading(true);
-    setMetricsError('');
-    try { setMetrics(await getKnowledgeMetrics()); }
-    catch (error) { setMetrics(null); setMetricsError(message(error, 'Knowledge status unavailable')); }
-    finally { setMetricsLoading(false); }
-  }
-
-  async function search(question = query, ticker = researchSymbol) {
-    const scope = { query: question.trim(), symbol: ticker.trim(), sourceType, asOf };
-    if (!scope.query) return;
-    const request = ++researchRequest.current;
-    setSearching(true);
-    setResearchError('');
-    setAnswer(null);
-    setAsked(scope);
-    try {
-      const data = await askResearch({ ...scope, asOf: scope.asOf ? new Date(scope.asOf).toISOString() : undefined });
-      if (request === researchRequest.current) setAnswer(data);
-    } catch (error) {
-      if (request === researchRequest.current) setResearchError(message(error, 'Research source request failed'));
-    } finally {
-      if (request === researchRequest.current) setSearching(false);
-    }
-  }
-
-  useEffect(() => {
-    const seed = new URLSearchParams(window.location.search).get('symbol');
-    const validSeed = seed && /^[A-Z0-9 .&_-]{1,40}$/.test(seed) ? seed : '';
-    if (validSeed) {
-      setSymbol(validSeed);
-      setResearchSymbol(validSeed);
-      setQuery(`Reported news and research for ${validSeed}`);
-    }
-    if (initialFocus === 'chat') search(validSeed ? `Reported news and research for ${validSeed}` : DEFAULT_QUERY, validSeed);
-    refreshKnowledge();
-    return () => { researchRequest.current += 1; };
-    // Route seeds are read once. Editing either form never submits research.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
 
   async function handleRun(event) {
     event.preventDefault();
@@ -164,29 +101,16 @@ export default function ResearchWorkspace({ initialFocus = 'backtesting' }) {
     setSyncing(true);
     setSyncError('');
     setSyncResponse(null);
-    try {
-      setSyncResponse(await syncKnowledge());
-      await refreshKnowledge();
-      await search();
-    } catch (error) { setSyncError(message(error, 'Knowledge sync request failed')); }
+    try { setSyncResponse(await syncKnowledge()); }
+    catch (error) { setSyncError(message(error, 'Publishing to AIAD failed')); }
     finally { setSyncing(false); }
   }
 
-  function researchTicker(ticker) {
-    setResearchSymbol(ticker || '');
-    setActivePane('chat');
-    requestAnimationFrame(() => questionInput.current?.focus({ preventScroll: false }));
-  }
-
-  const items = list(answer?.results ?? answer?.items);
   return <main className={styles.workspace}>
-    <PageHeader title="Research lab" meta="Backtests and cited evidence, side by side"
-      actions={<nav className={styles.switcher} aria-label="Workspace panes">
-        <button type="button" aria-pressed={activePane === 'backtesting'} aria-controls="backtesting-pane" onClick={() => setActivePane('backtesting')}>Backtesting</button>
-        <button type="button" aria-pressed={activePane === 'chat'} aria-controls="research-pane" onClick={() => setActivePane('chat')}>Chat & evidence</button>
-      </nav>} />
+    <PageHeader title="Research lab" meta="Backtests here; evidence search and AI in AIAD"
+      actions={<a className={styles.primary} href={aiadKnowledgeUrl(symbol)} target="_blank" rel="noopener noreferrer">Evidence in AIAD ↗</a>} />
     <div className={styles.panes}>
-      <section id="backtesting-pane" className={styles.pane} data-active={activePane === 'backtesting'} aria-label="Backtesting">
+      <section id="backtesting-pane" className={styles.pane} data-active aria-label="Backtesting">
         <header className={styles.paneHeading}><h2>Backtesting</h2><span>Historical simulation</span></header>
         <div className={styles.scroll}>
           <form aria-label="Run a backtest" onSubmit={handleRun} className={styles.block}>
@@ -202,7 +126,7 @@ export default function ResearchWorkspace({ initialFocus = 'backtesting' }) {
                 <p className={styles.hint}>The strategy label names the saved run. The existing engine uses daily candles; configuration accepts horizon_days and signal_params.</p>
                 <label>Configuration (JSON)<textarea rows={3} value={configText} spellCheck={false} onChange={event => setConfigText(event.target.value)} /></label>
               </details>
-              <div className={styles.actions}><button className={styles.primary} type="submit">{running ? 'Running…' : 'Run backtest'}</button><button type="button" disabled={!symbol.trim()} onClick={() => researchTicker(symbol.trim())}>Research this symbol</button></div>
+              <div className={styles.actions}><button className={styles.primary} type="submit">{running ? 'Running…' : 'Run backtest'}</button><a href={aiadKnowledgeUrl(symbol.trim())} target="_blank" rel="noopener noreferrer">Research this symbol in AIAD ↗</a></div>
             </fieldset>
             <p className={styles.hint}>Inspect sample coverage and costs before interpreting results. This run does not approve a trade.</p>
           </form>
@@ -231,50 +155,17 @@ export default function ResearchWorkspace({ initialFocus = 'backtesting' }) {
           </section>
         </div>
       </section>
-      <section id="research-pane" className={styles.pane} data-active={activePane === 'chat'} aria-label="Chat and evidence">
-        <header className={styles.paneHeading}><h2>Chat & evidence</h2><span>Grounded research</span></header>
+      <section className={styles.pane} data-active aria-label="Knowledge publishing">
+        <header className={styles.paneHeading}><h2>Knowledge</h2><span>Managed by AIAD</span></header>
         <div className={styles.scroll}>
-          <form aria-label="Ask a question" className={styles.block} onSubmit={event => { event.preventDefault(); search(); }}>
-            <label>Research question<textarea ref={questionInput} rows={3} required maxLength={4000} value={query} onChange={event => setQuery(event.target.value)} placeholder="Ask about a symbol, sector or catalyst" /></label>
-            <div className={styles.fields}>
-              <label>Research symbol<input placeholder="All symbols" maxLength={40} value={researchSymbol} onChange={event => setResearchSymbol(event.target.value)} /></label>
-              <label>Source type<input placeholder="All source types" maxLength={80} value={sourceType} onChange={event => setSourceType(event.target.value)} /></label>
+          <section className={styles.block}>
+            <p className={styles.hint}>MIA publishes its news, market events, ticker snapshots, research documents and Orchestrator evidence to AIAD, which stores and searches them (with point-in-time cut-offs). Ask questions and browse evidence in AIAD.</p>
+            <div className={styles.actions}>
+              <a className={styles.primary} href={aiadKnowledgeUrl(symbol)} target="_blank" rel="noopener noreferrer">Open AIAD Knowledge ↗</a>
+              <button type="button" onClick={requestSync} disabled={syncing}>{syncing ? 'Publishing…' : 'Publish MIA data to AIAD now'}</button>
             </div>
-            <label>Evidence known by (your local timezone)<input type="datetime-local" value={asOf} onChange={event => setAsOf(event.target.value)} /></label>
-            <div className={styles.actions}><button type="submit" className={styles.primary} disabled={searching || syncing || !query.trim()}>{searching ? 'Searching…' : 'Ask with evidence'}</button></div>
-            <p className={styles.hint}>Questions use indexed evidence and existing read-only tools. Backtest results and previous answers are not sent to chat. A performance answer may describe decision counts, not the run beside it.</p>
-            {asOf && <p className={styles.hint}>Historical searches exclude evidence indexed or revised after this cutoff. Only captured historical revisions can be reconstructed.</p>}
-          </form>
-          {researchError && <p role="alert" className={styles.error}>{researchError}</p>}
-          {searching && <p role="status" className={styles.hint}>Checking recorded evidence…</p>}
-          {answer && <section className={styles.block} aria-label="Grounded answer">
-            <h3>{answer.status?.replaceAll('_', ' ') || 'Status unavailable'} · {answer.intent?.replaceAll('_', ' ') || 'Intent unavailable'}</h3>
-            <p className={styles.hint}>Question: {asked?.query}<br />Symbol: {asked?.symbol || 'All'} · Source: {asked?.sourceType || 'All'} · Cutoff: {asked?.asOf || 'Current evidence'}<br />Answered: {answer.answered_at || 'Time unavailable'}</p>
-            <p className={styles.answer}>{answer.answer || 'No answer text returned.'}</p>
-            {list(answer.facts).map((fact, index) => <div className={styles.fact} key={index}><strong>{fact.label}: </strong>{present(fact.value)}<small>{fact.source || 'Source unavailable'} · {fact.timestamp || 'Source time unavailable'}</small></div>)}
-            {list(answer.limitations).map((note, index) => <p className={styles.hint} key={index}>{note}</p>)}
-            <Citations citations={answer.citations} />
-          </section>}
-          <section className={styles.block} aria-label="Source evidence">
-            <h3>Source evidence{answer ? ` · ${items.length}` : ''}</h3>
-            {!answer && !searching && <p className={styles.hint}>Ask a question to see its supporting sources.</p>}
-            {answer && items.length === 0 && !searching && <p className={styles.hint}>{answer.intent === 'research' || !answer.intent ? 'No knowledge returned. Try a broader query or leave source type blank. You can sync knowledge below.' : 'No document citations returned. Review the fact sources and limitations above.'}</p>}
-            {items.map((item, index) => <article className={styles.evidence} key={item.id || index}>
-              <h4>{item.title || item.symbol || `Result ${index + 1}`}</h4>
-              <small>{item.sourceType || item.source_type || 'Unknown source type'} · {item.symbol || 'General'}</small>
-              {!item.citations?.length && <p>{item.snippet || item.summary || item.content || 'No snippet provided.'}</p>}
-              <Citations citations={item.citations} />
-            </article>)}
-          </section>
-          <section className={styles.block} aria-label="Knowledge status">
-            <div className={styles.row}><h3>Knowledge status</h3><button type="button" disabled={metricsLoading || syncing} onClick={refreshKnowledge}>{metricsLoading ? 'Refreshing…' : 'Refresh status'}</button></div>
-            {metricsError && <p role="alert" className={styles.error}>{metricsError}</p>}
-            {metrics && <p className={styles.hint}>Status: {metrics.offline ? 'Offline' : metrics.locked ? 'Locked' : metrics.status || 'Unknown'} · Indexed documents: {present(metrics.documents?.count)}<br />Latest index activity: {metrics.documents?.latestIndexedAt || 'Unknown'}</p>}
-            <p className={styles.hint}>Index counts do not establish market coverage or source freshness. Sync indexes ticker snapshots in the background.</p>
-            <button type="button" onClick={requestSync} disabled={syncing || searching}>{syncing ? 'Requesting sync…' : 'Sync knowledge'}</button>
             {syncError && <p role="alert" className={styles.error}>{syncError}</p>}
-            {syncResponse && <div role="status"><p className={styles.hint}>Sync request: {syncResponse.status || 'Status unavailable'}. Acceptance does not confirm indexing is complete; refresh status and ask again after indexing.</p><details className={styles.details}><summary>Sync response</summary><pre>{JSON.stringify(syncResponse, null, 2)}</pre></details></div>}
-            {metrics && <details className={styles.details}><summary>Index and intake details</summary><pre>{JSON.stringify(metrics, null, 2)}</pre></details>}
+            {syncResponse && <p role="status" className={styles.hint}>Publish: {syncResponse.status || 'unknown'} · accepted {present(syncResponse.published)} · rejected {present(syncResponse.rejected)}. AIAD indexes them for search.</p>}
           </section>
         </div>
       </section>
