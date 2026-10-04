@@ -13,17 +13,17 @@ history. MIA's **Development** page reads this file.
 **Statuses**: TODO → IN PROGRESS → IN REVIEW → DONE (or BLOCKED with the reason). Work happens on MarketMind `develop`.
 
 <!-- status:start -->
-**Status at a glance** — generated 05 Oct 2026 00:30 IST (after `7657a93`) by `python scripts/board_summary.py`; do not edit by hand.
+**Status at a glance** — generated 05 Oct 2026 00:37 IST (after `f936682`) by `python scripts/board_summary.py`; do not edit by hand.
 
 | Owner | IN PROGRESS | IN REVIEW | BLOCKED | TODO | BACKLOG | DONE |
 |---|---|---|---|---|---|---|
-| Claude | 1 | 16 | 2 | 3 | 17 | 27 |
+| Claude | 1 | 17 | 2 | 3 | 17 | 27 |
 | Codex |  |  |  | 8 | 2 | 5 |
 | User | 1 |  | 1 | 3 | 2 | 4 |
 
 **In Progress:** T-143 (Claude), T-120 (User)
 
-**In Review:** T-164 (Claude), T-165 (Claude), T-168 (Claude), T-169 (Claude), T-146 (Claude), T-160 (Claude), T-157 (Claude), T-158 (Claude), T-104 (Claude), T-136 (Claude), T-137 (Claude), T-130 (Claude), T-089 (Claude), T-114 (Claude), T-102 (Claude), T-020 (Claude)
+**In Review:** T-164 (Claude), T-165 (Claude), T-168 (Claude), T-169 (Claude), T-171 (Claude), T-146 (Claude), T-160 (Claude), T-157 (Claude), T-158 (Claude), T-104 (Claude), T-136 (Claude), T-137 (Claude), T-130 (Claude), T-089 (Claude), T-114 (Claude), T-102 (Claude), T-020 (Claude)
 
 **Blocked:** T-113 (User), T-097 (Claude), T-016 (Claude)
 <!-- status:end -->
@@ -35,6 +35,7 @@ history. MIA's **Development** page reads this file.
 | T-165 | Monday runbook for tonight's changes: Insight data :8004, Insight original :4174, compare reports, DAILY_RISK_STATE_UNAVAILABLE meaning, Kite login order, where the snapshots and comparisons land | Claude | User | IN REVIEW (4 Oct: runbook updated — services, Kite order of steps, risk block meanings, manual trade note, new data locations) | `docs/MONDAY_RUNBOOK.md` |
 | T-168 | AIAD API crashed in a restart loop after the 5 Oct 00:16 deploy: its own port pre-check bound without SO_REUSEADDR, so a restart failed while old connections were in TIME_WAIT (systemd gave up after 5 tries; health FAIL until a manual reset-failed). Now SO_REUSEADDR (POSIX) / SO_EXCLUSIVEADDRUSE (Windows) and a bounded 30 s retry | Claude | Codex | IN REVIEW (5 Oct; AIAD 624 pass; two back-to-back restarts under load both healthy, NRestarts 0. Residual: during the deploy one start waited the full 30 s on a live listener and systemd's next try 5 s later succeeded — worst case now ~35 s of AI unavailability instead of a permanent FAIL; cause of that hold not yet identified) | Two restarts in a row both healthy |
 | T-169 | Operator guide for when nobody can help: `docs/OPERATIONS.md` (icons, morning steps, every command, symptom → fix, rollback to `known-good-2026-10-05`, ports, data locations) and the README Operate section | Claude | User | IN REVIEW (5 Oct) | User can follow it without help |
+| T-171 | RTX field report: Update failed "git pull failed (local changes or a diverged branch)" and health showed AIAD API HTTP 502. Update now backs up (stash + `update-backup-<time>` branch) and realigns with GitHub; `mia update` discards generated aiad/build changes; OPERATIONS.md has the one-time manual commands for the RTX | Claude | User | IN REVIEW (5 Oct; simulated on a diverged clone) | User runs the manual commands once on the RTX, then Update MarketMind succeeds and health is PASS |
 |---|---|---|---|---|---|
 | T-105 | Pre-open: log in to Zerodha (MIA → Settings) before 09:15; `wsl -- marketmind health` all PASS; Orchestrator shows SHADOW and forwarding OFF; recorder timer started at 08:50 (`wsl -- systemctl status mia-recorder-20261005`) | User | Claude | TODO | Checklist `docs/MONDAY_RUNBOOK.md` §1–12 done before 09:15 |
 | T-106 | During the session: note anything odd (wrong price, stale pill, missing/duplicate alert, AI status ERROR) with time; screenshots of Liquide alerts as they arrive (with receive time) | User | Claude | TODO | Notes + screenshots in `evidence/daily_trades/2026-10-05/` |
