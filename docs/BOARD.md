@@ -13,17 +13,17 @@ history. MIA's **Development** page reads this file.
 **Statuses**: TODO → IN PROGRESS → IN REVIEW → DONE (or BLOCKED with the reason). Work happens on MarketMind `develop`.
 
 <!-- status:start -->
-**Status at a glance** — generated 04 Oct 2026 22:56 IST (after `4056e01`) by `python scripts/board_summary.py`; do not edit by hand.
+**Status at a glance** — generated 04 Oct 2026 23:10 IST (after `1a99b9b`) by `python scripts/board_summary.py`; do not edit by hand.
 
 | Owner | IN PROGRESS | IN REVIEW | BLOCKED | TODO | BACKLOG | DONE |
 |---|---|---|---|---|---|---|
-| Claude | 1 | 25 | 2 | 3 | 15 | 10 |
+| Claude | 1 | 28 | 2 | 3 | 15 | 10 |
 | Codex |  |  |  | 3 | 2 | 5 |
 | User | 1 |  | 1 | 5 | 2 | 1 |
 
 **In Progress:** T-143 (Claude), T-120 (User)
 
-**In Review:** T-123 (Claude), T-146 (Claude), T-149 (Claude), T-103 (Claude), T-104 (Claude), T-108 (Claude), T-101 (Claude), T-131 (Claude), T-132 (Claude), T-133 (Claude), T-134 (Claude), T-135 (Claude), T-136 (Claude), T-137 (Claude), T-130 (Claude), T-089 (Claude), T-062 (Claude), T-139 (Claude), T-140 (Claude), T-141 (Claude), T-142 (Claude), T-144 (Claude), T-114 (Claude), T-102 (Claude), T-020 (Claude)
+**In Review:** T-123 (Claude), T-146 (Claude), T-153 (Claude), T-154 (Claude), T-155 (Claude), T-149 (Claude), T-103 (Claude), T-104 (Claude), T-108 (Claude), T-101 (Claude), T-131 (Claude), T-132 (Claude), T-133 (Claude), T-134 (Claude), T-135 (Claude), T-136 (Claude), T-137 (Claude), T-130 (Claude), T-089 (Claude), T-062 (Claude), T-139 (Claude), T-140 (Claude), T-141 (Claude), T-142 (Claude), T-144 (Claude), T-114 (Claude), T-102 (Claude), T-020 (Claude)
 
 **Blocked:** T-113 (User), T-097 (Claude), T-016 (Claude)
 <!-- status:end -->
@@ -47,6 +47,9 @@ history. MIA's **Development** page reads this file.
 | T-151 | Remove `ProviderManager._zerodha_credentials()` compatibility wrapper: move `ideas/service.py`, `watch_market.py` and tests to `zerodha_credentials()` | Codex | Claude | TODO | Small; `python -m pytest orchestrator/tests -q` passes |
 | T-148 | **Decide:** independent index-price check. With Insight on Kite, Orchestrator's second price source is still the remote server (`INSIGHT_API_BASE_URL`); Kite-derived data never counts as independent. Keep the remote for that check, or replace it (e.g. an NSE public feed) | User | Claude | TODO | Without an independent source every decision is blocked by PROVIDER_DISAGREEMENT |
 | T-152 | **Decide:** unit of `max_daily_loss_points` (risk.yaml says underlying points; trades are measured in option premium points). For now the limit is compared with premium points (looser than underlying points at delta < 1). Options: premium points, rupees per day (`daily_loss_rupees` is already computed), or underlying points via recorded spot at entry/exit | User | Claude | TODO | Limits stay UNVALIDATED until decided; no silent conversion |
+| T-153 | News page "Failed to fetch" (the user's report): GET /news failed response validation (`supportedModels` still required after T-104) -> 500 without CORS headers. T-139 had fixed /news/consolidated, which was what I verified | Claude | Codex | IN REVIEW (4 Oct `beebb7a`; News page shows 18 stories on Windows localhost) | Route-level test fails without the fix |
+| T-154 | 8 of 62 Athena GET routes returned 500 live: null numbers (`finite_or` for 41 reads), 4 wealth tables never created by any migration, `/zerodha/market-state` facade function never existed, `/settings` gpu/npu after T-104 | Claude | Codex | IN REVIEW (4 Oct `9847864`; live sweep: Athena 62, Orchestrator 36, Tracker 7, Insight data 6 GET routes — none return 500) | Athena 299 pass |
+| T-155 | AIAD rejected every MIA text/generate request since T-104: `max_tokens` matched the credential-key rule | Claude | Codex | IN REVIEW (4 Oct; AIAD 622 pass) | Requests tab shows MIA text requests answered after deploy |
 | T-149 | Timers were enabled but never started on an already-running machine (`mia-recorder.timer` inactive — Monday 08:50 recording would not have run here); installer now starts them; started on this machine (next: Mon 08:50 recorder, 09:20 compare) | Claude | Codex | IN REVIEW (4 Oct, develop) | `systemctl list-timers` shows both |
 |---|---|---|---|---|---|
 | T-103 | Single repository: MIA + AIAD as folders of MarketMind; installers clone `/opt/marketmind`; `scripts/migrate-to-monorepo.sh` | Claude | User | IN REVIEW | Code on `develop`. Run the migration on this machine Tuesday (needs T-112) |
