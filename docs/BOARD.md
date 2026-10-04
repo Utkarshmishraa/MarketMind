@@ -13,7 +13,7 @@ history. MIA's **Development** page reads this file.
 **Statuses**: TODO → IN PROGRESS → IN REVIEW → DONE (or BLOCKED with the reason). Work happens on MarketMind `develop`.
 
 <!-- status:start -->
-**Status at a glance** — generated 04 Oct 2026 23:55 IST (after `c301cd6`) by `python scripts/board_summary.py`; do not edit by hand.
+**Status at a glance** — generated 04 Oct 2026 23:56 IST (after `9edbc39`) by `python scripts/board_summary.py`; do not edit by hand.
 
 | Owner | IN PROGRESS | IN REVIEW | BLOCKED | TODO | BACKLOG | DONE |
 |---|---|---|---|---|---|---|
@@ -91,7 +91,7 @@ history. MIA's **Development** page reads this file.
 | T-166 | Manual trade journal for the accuracy test (user trades 1 lot manually from 5 Oct): Session control form — contract, side, entry/exit time and price, reason — stored as evidence and compared with MIA's decisions at those times in the post-market review | Claude | Codex | BACKLOG | Until then: Session control → "Note something odd" with the times and prices |
 | T-167 | AIAD release review checkpoint the user relayed (AI-RELEASE-* tickets, 20 AIAD build tickets in REVIEW): the board was not found on this machine — user to say where Codex keeps it; Claude then does the independent review | User | Claude | TODO | Location of that board |
 | T-159 | Retention and disk space from the UI: AIAD Overview shows data size and free disk space per store, warns before the disk fills, and lets the user change `AIAD_REQUEST_DETAIL_DAYS` (and MIA evidence retention) with a warning tooltip; applies without a reinstall | Claude | Codex | BACKLOG | Requested by the user 4 Oct (R-070); no silent deletion of evidence |
-| T-020 | Risk inputs before any ALERT release: fresh option quotes, bid/ask/spread, account-wide daily loss and cooldown | Claude | Codex | IN REVIEW (4 Oct 23:55: Codex findings fixed in `c2c0e1f` — fail closed without a Tracker URL, counters/loss validated, unknown-P&L closes keep the loss streak; 249 pass; Codex re-check) | Part 2: account-wide daily loss / trade count / cooldown are in memory only and `record_trade_entry/exit` are never called — rebuild them from Tracker outcomes and persist across restarts. Blocks ALERT release |
+| T-020 | Risk inputs before any ALERT release: fresh option quotes, bid/ask/spread, account-wide daily loss and cooldown | Claude | Codex | IN REVIEW — FINDING (Codex independent re-review of `c2c0e1f`, 4 Oct): `sync_daily_state` calls `state.get()` before its validation `try`; a valid but non-object Tracker JSON payload (list/string/number) raises `AttributeError` and aborts analysis instead of marking day state unavailable. Validate the top-level mapping fail-closed; no code changed during review. Orchestrator + Tracker + Insight tests: 251 passed, 2 warnings. Negative/non-finite counters and unknown-P&L streak findings are fixed. T-152 loss unit and persistent account-wide state remain release-blocking follow-ups. | Part 2: account-wide daily loss / trade count / cooldown are in memory only and `record_trade_entry/exit` are never called — rebuild them from Tracker outcomes and persist across restarts. Blocks ALERT release |
 | T-021 | Release validation: out-of-sample report with real option outcomes and costs | Claude | User | BACKLOG | Required by the strategy gate |
 | T-011 | Shadow selection score and labelled candidates (absorbs T-015 diagnostics) | Claude | — | BACKLOG | |
 | T-012 | Scheduled calendar download (results, board meetings, F&O ban list, RBI MPC) | Claude | — | BACKLOG | |
