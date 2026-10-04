@@ -13,7 +13,7 @@ history. MIA's **Development** page reads this file.
 **Statuses**: TODO → IN PROGRESS → IN REVIEW → DONE (or BLOCKED with the reason). Work happens on MarketMind `develop`.
 
 <!-- status:start -->
-**Status at a glance** — generated 04 Oct 2026 20:38 IST (after `afba474`) by `python scripts/board_summary.py`; do not edit by hand.
+**Status at a glance** — generated 04 Oct 2026 20:40 IST (after `eb74a05`) by `python scripts/board_summary.py`; do not edit by hand.
 
 | Owner | IN PROGRESS | IN REVIEW | BLOCKED | TODO | BACKLOG | DONE |
 |---|---|---|---|---|---|---|
@@ -56,7 +56,7 @@ history. MIA's **Development** page reads this file.
 | T-113 | Rotate the Kite API secret after T-083 is deployed (the old one was stored in the browser) | User | — | BLOCKED | Waits for T-083 |
 | T-097 | Re-run the 10-agent test committee (`docs/TESTING_COMMITTEE.md`) after the usage limit resets (7 Oct 21:30 IST) | Claude | User | BLOCKED | GO / NO-GO report |
 | T-114 | AIAD-reported MIA gaps: MIA-T-103 `/ideas?session=YYYY-MM-DD` (AIAD daily comparison uses it + latest ideas for exits); MIA-T-105 provider rows explain role (pass-through vs direct), market session and "closed market, not an outage"; MIA-T-104 already resolved (Insight healthy); MIA-T-102 payload already carries per-source observations — verify on live data in T-107 | Claude | Codex | IN REVIEW (4 Oct, develop) | Orchestrator 226 pass; AIAD 618 pass |
-| T-120 | Install the RTX 5070 Ti analysis machine: `docs/RTX5070TI_SETUP.md` §1 (`bootstrap.ps1 -AnalysisProviders "claude,codex,local" -LocalShadow -InstallCloudCli`) | User | Claude | IN PROGRESS (4 Oct evening, user installing) | Both apps open, `marketmind health` PASS, Qwen 14B pulled |
+| T-120 | Install the RTX 5070 Ti analysis machine: `docs/RTX5070TI_SETUP.md` §1 (`bootstrap.ps1 -AnalysisProviders "claude,codex,local" -LocalShadow -InstallCloudCli`) | User | Claude | IN PROGRESS (4 Oct evening) — first attempt stopped with exit 1 after the WSL reboot; installer fixed in this commit (WSL detection loop, wsl stderr under PowerShell 5.1, log + pause on failure); user re-running | Both apps open, `marketmind health` PASS, Qwen 14B pulled |
 | T-121 | Log the Claude and Codex CLIs in as the service user and run `marketmind ai check` (`docs/RTX5070TI_SETUP.md` §2) | User | Claude | TODO | Both show OK (or RATE_LIMITED when at limit) |
 | T-122 | Weekly review of `marketmind ai compare` + sampled answers; propose the provider order change towards local-only | Claude | User | TODO | Written recommendation with numbers |
 | T-125 | Make `ProviderManager._zerodha_credentials()` public (`zerodha_credentials()`) and use it in `mia/orchestrator/api.py` (3 call sites) and `providers.py`; no behaviour change | Codex | Claude | TODO | `python -m pytest orchestrator/tests -q` passes |

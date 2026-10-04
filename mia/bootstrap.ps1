@@ -52,7 +52,11 @@ if ($nvsmi) {
 } else { Warn 'No NVIDIA driver found: local AI will run on CPU. Install the Windows NVIDIA driver for GPU acceleration.' }
 
 # ── 2. WSL and the distribution ──────────────────────────────────────────────
-& wsl.exe --status *> $null
+# `wsl --version` succeeds once WSL is installed, even before any Linux distribution exists (`wsl --status`
+# does not, which made fresh machines loop on "reboot"). cmd /c keeps wsl.exe's stderr away from
+# PowerShell 5.1, which would otherwise turn it into a terminating error under ErrorActionPreference=Stop.
+cmd /c "wsl.exe --version >nul 2>&1"
+if ($LASTEXITCODE -ne 0) { cmd /c "wsl.exe --status >nul 2>&1" }
 if ($LASTEXITCODE -ne 0) {
   Info 'Installing WSL (requires a reboot)...'
   & wsl.exe --install --no-distribution
@@ -60,7 +64,7 @@ if ($LASTEXITCODE -ne 0) {
   Write-Host 'WSL was installed. Reboot Windows, then run .\bootstrap.ps1 again from an elevated PowerShell.' -ForegroundColor Yellow
   exit 3010
 }
-& wsl.exe --set-default-version 2 *> $null
+cmd /c "wsl.exe --set-default-version 2 >nul 2>&1"
 $distros = (& wsl.exe --list --quiet) -replace "`0", '' | Where-Object { $_.Trim() } | ForEach-Object { $_.Trim() }
 if ($distros -notcontains $Distro) {
   Info "Installing $Distro. A window will ask you to create a Linux username and password;"

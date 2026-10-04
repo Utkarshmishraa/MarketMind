@@ -29,8 +29,15 @@ try {
   $installed = ($distros -contains $Distro) -and ((Wsl-Root 'systemctl list-unit-files marketmind.target >/dev/null 2>&1 && systemctl list-unit-files mia-athena.service >/dev/null 2>&1') -eq 0)
   if (-not $installed) {
     Step 'First run on this machine: installing MarketMind (administrator)'
-    $p = Start-Process powershell.exe -Verb RunAs -Wait -PassThru -ArgumentList @('-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', (Join-Path $root 'bootstrap.ps1'))
-    if ($p.ExitCode -ne 0) { Stop-WithError "Installation did not finish (exit $($p.ExitCode)). If it asked for a reboot or a Linux user, do that and click the launcher again." }
+    $p = Start-Process powershell.exe -Verb RunAs -Wait -PassThru -ArgumentList @('-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', (Join-Path $root 'bootstrap.ps1'), '-PauseOnExit')
+    if ($p.ExitCode -ne 0) {
+      $log = Join-Path $env:LOCALAPPDATA 'MarketMind\install.log'
+      if (Test-Path $log) { Write-Host "`n  Last lines of $log :" -ForegroundColor Yellow; Get-Content $log -Tail 25 | ForEach-Object { Write-Host "  $_" } }
+      $why = switch ($p.ExitCode) { 3010 { 'WSL was installed: reboot Windows, then click the launcher again.' }
+                                    3 { 'Create the Linux user in the Ubuntu window (or reboot), then click the launcher again.' }
+                                    default { "Installation stopped (exit $($p.ExitCode)). Send the lines above (or the whole log) for help." } }
+      Stop-WithError $why
+    }
   }
 
   Step "WSL ($Distro)"

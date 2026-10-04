@@ -14,12 +14,23 @@ param(
   [switch]$ReplaceUnits,
   [string]$AnalysisProviders = '',   # e.g. 'claude,codex,local' on the analysis machine (cloud CLIs are opt-in)
   [switch]$LocalShadow,              # local Qwen also answers cloud-answered requests, for the cut-over decision
-  [switch]$InstallCloudCli           # install Claude Code + Codex CLIs for the service user (log in once afterwards)
+  [switch]$InstallCloudCli,          # install Claude Code + Codex CLIs for the service user (log in once afterwards)
+  [switch]$PauseOnExit               # keep the window open on failure (the launcher passes this)
 )
 $ErrorActionPreference = 'Stop'
 $root = $PSScriptRoot
+# Everything shown is also written to %LOCALAPPDATA%\MarketMind\install.log, so a failure can be read afterwards.
+$logDir = Join-Path $env:LOCALAPPDATA 'MarketMind'; New-Item -ItemType Directory -Force $logDir | Out-Null
+$log = Join-Path $logDir 'install.log'
+try { Start-Transcript -Path $log -Append | Out-Null } catch { }
+function Finish([int]$code) {
+  try { Stop-Transcript | Out-Null } catch { }
+  if ($PauseOnExit -and $code -ne 0) { Write-Host "`nFull log: $log"; [void](Read-Host 'Press Enter to close') }
+  exit $code
+}
+trap { Write-Host "[FAIL] Unexpected error: $_" -ForegroundColor Red; Write-Host "       at: $($_.InvocationInfo.PositionMessage)"; Finish 1 }
 function Pass($m) { Write-Host "[PASS] $m" -ForegroundColor Green }
-function Fail($m) { Write-Host "[FAIL] $m" -ForegroundColor Red; exit 1 }
+function Fail($m) { Write-Host "[FAIL] $m" -ForegroundColor Red; Finish 1 }
 function BashQuote([string]$s) { "'" + ($s -replace "'", "'\''") + "'" }
 
 # 1. MIA and AIAD are folders of this repository; production (/opt/marketmind) clones this checkout.
@@ -34,10 +45,11 @@ $miaArgs = @{ Ref = $Ref; Distro = $Distro }
 if ($SkipModels) { $miaArgs.SkipModels = $true }
 if ($ReplaceUnits) { $miaArgs.ReplaceUnits = $true }
 & (Join-Path $root 'mia\bootstrap.ps1') @miaArgs
-if ($LASTEXITCODE -and $LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+if ($LASTEXITCODE -eq 3010) { Write-Host 'WSL was installed: reboot Windows, then click the MarketMind launcher again.' -ForegroundColor Yellow; Finish 3010 }
+if ($LASTEXITCODE -and $LASTEXITCODE -ne 0) { Finish $LASTEXITCODE }
 # MIA's bootstrap stops early (exit 0) after installing WSL/Ubuntu and asks for a re-run.
-& wsl.exe -d $Distro -u root -- systemctl list-unit-files mia-athena.service *> $null
-if ($LASTEXITCODE -ne 0) { Write-Host 'Finish the step above (reboot or Linux user), then run the launcher again.' -ForegroundColor Yellow; exit 3 }
+cmd /c "wsl.exe -d $Distro -u root -- systemctl cat mia-athena.service >nul 2>&1"
+if ($LASTEXITCODE -ne 0) { Write-Host 'Finish the step above (create the Linux user in the Ubuntu window, or reboot), then run the launcher again.' -ForegroundColor Yellow; Finish 3 }
 
 # 3. AIAD + local AI runtime (Ollama, models) + suite inside WSL.
 $wslRoot = ((& wsl.exe -d $Distro -u root -- wslpath -a ($root -replace '\\', '/')) | Select-Object -First 1).Trim()
@@ -56,4 +68,4 @@ if ($LASTEXITCODE -ne 0) { Fail "Suite install failed; details: wsl -d $Distro -
 # 4. Desktop icon.
 & powershell.exe -NoProfile -ExecutionPolicy Bypass -File (Join-Path $root 'scripts\Install-DesktopLauncher.ps1')
 Pass 'MarketMind installed. Use the MarketMind icon on the Desktop.'
-exit 0
+Finish 0
