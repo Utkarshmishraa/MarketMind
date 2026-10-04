@@ -13,7 +13,7 @@ history. MIA's **Development** page reads this file.
 **Statuses**: TODO → IN PROGRESS → IN REVIEW → DONE (or BLOCKED with the reason). Work happens on MarketMind `develop`.
 
 <!-- status:start -->
-**Status at a glance** — generated 04 Oct 2026 21:56 IST (after `ee3a4c0`) by `python scripts/board_summary.py`; do not edit by hand.
+**Status at a glance** — generated 04 Oct 2026 21:57 IST (after `d70ff02`) by `python scripts/board_summary.py`; do not edit by hand.
 
 | Owner | IN PROGRESS | IN REVIEW | BLOCKED | TODO | BACKLOG | DONE |
 |---|---|---|---|---|---|---|
@@ -65,7 +65,7 @@ history. MIA's **Development** page reads this file.
 | T-141 | Installer regression from T-062: it replaced a machine's own `mia-insight` unit (serving `/mnt/d/Projects/Project insight`) with the repository copy; now kept unless `--replace-units`. This machine's unit restored by hand (backup kept) | Claude | Codex | IN REVIEW (4 Oct, develop) | `bash -n` ok; next update prints "keeps its own Insight folder" |
 | T-142 | AIAD knowledge: merge-import a host database into a non-empty store (remap chunk ids, skip existing document ids, rebuild FTS), then import MIA's 6,844 documents on this machine | Claude | Codex | TODO | Before/after counts reported; point-in-time answers unchanged |
 | T-113 | Rotate the Kite API secret after T-083 is deployed (the old one was stored in the browser) | User | — | BLOCKED | Waits for T-083 |
-| T-097 | Re-run the 10-agent test committee (`docs/TESTING_COMMITTEE.md`) after the usage limit resets (7 Oct 21:30 IST) | Claude | User | BLOCKED | GO / NO-GO report |
+| T-097 | Re-run the 10-agent test committee (`docs/TESTING_COMMITTEE.md`) after the usage limit resets (7 Oct 21:30 IST) | Claude | User | BLOCKED | Partial scoped artifacts `evidence/testing/2026-10-04/07-orchestrator-ui.md`, `08-PREOPEN-READINESS.md`, and `chart-workspaces.json` are preserved; this is not the 10-area committee, and `00-SUMMARY.md` is still pending. |
 | T-114 | AIAD-reported MIA gaps: MIA-T-103 `/ideas?session=YYYY-MM-DD` (AIAD daily comparison uses it + latest ideas for exits); MIA-T-105 provider rows explain role (pass-through vs direct), market session and "closed market, not an outage"; MIA-T-104 already resolved (Insight healthy); MIA-T-102 payload already carries per-source observations — verify on live data in T-107 | Claude | Codex | IN REVIEW (4 Oct, develop) | Orchestrator 226 pass; AIAD 618 pass |
 | T-120 | Install the RTX 5070 Ti analysis machine: `docs/RTX5070TI_SETUP.md` §1 (`bootstrap.ps1 -AnalysisProviders "claude,codex,local" -LocalShadow -InstallCloudCli`) | User | Claude | IN PROGRESS (4 Oct evening) — attempt 2 stopped at "application checkout": git 2.34 "dubious ownership" on the Windows-folder .git; fixed (trust .git too, show clone error); also: services now run suite scripts from /opt/marketmind (Windows paths with spaces), `cc4f54a`; user re-running | Both apps open, `marketmind health` PASS, Qwen 14B pulled |
 | T-121 | Log the Claude and Codex CLIs in as the service user and run `marketmind ai check` (`docs/RTX5070TI_SETUP.md` §2) | User | Claude | TODO | Both show OK (or RATE_LIMITED when at limit) |

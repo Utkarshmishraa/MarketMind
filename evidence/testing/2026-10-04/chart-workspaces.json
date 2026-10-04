@@ -1,0 +1,34 @@
+[
+  {
+    "name": "desktop",
+    "contract": "NIFTY26O0622400CE",
+    "canvases": 84,
+    "contractText": "WATCH_ONLY · MANUAL WATCH · NFO:NIFTY26O0622400CE · No trade approval\nRemove watch\n\nNIFTY trigger: unavailable | Underlying invalidation: unavailable | CE · strike 22400 · expiry 2026-10-06\n\n1m\n3m\n5m\n15m\n1h\n1D\n\nClosed candles · RSI 54.8 · ST up · EMA colors: 7 yellow / 9 pink / 20 blue / 50 purple / 100 orange · VWAP white\n\n\t\n\t\n\n\t\n\t\n\t\n\t\n\n\t\n\t\n\t\n\t\n\n\t\n\t\n1m\n3m\n5m\n15m\n1h\n1D\n\nClosed candles · RSI 39.1 · ST down · EMA colors: 7 yellow / 9 pink / 20 blue / 50 purple / 100 orange · VWAP white\n\n\t\n\t\n\n\t\n\t\n\t\n\t\n\n\t\n\t\n\t\n\t\n\n\t\n\t\n1m\n3m\n5m\n15m\n1h\n1D\n\nClosed candles · RSI 26.3 · ST down · EMA colors: 7 yellow / 9 pink / 20 blue / 50 purple / 100 orange · VWAP white\n\n\t\n\t\n\n\t\n\t\n\t\n\t\n\n\t\n\t\n\t\n\t\n\n\t\n\t\n1m\n3m\n5m\n15m\n1h\n1D\n\nClosed candles · RSI 0.0 · ST down · EMA colors: 7 yellow / 9 pink / 20 blue / 50 purple / 100 orange · VWAP requires intraday candles\n\n\t\n\t\n\n\t\n\t\n\t\n\t\n\n\t\n\t\n\t\n\t\n\n\t\n\t",
+    "replayText": "2026-10-01 · 75 candles · 0 recorded alerts. Scroll to zoom, drag to pan. Underlying-only diagnostics; no option P&L or proven missed trades. Trade eligibility and latency attribution require original point-in-time evidence. Current deterministic indicator/regime code is used; historical rule versions are not reconstructed.",
+    "replayDownload": true,
+    "readiness": "Session testing & alert release\n\nSHADOW observation: ENABLED · SHADOW monitoring can run while alert release is blocked. Verify broker quotes, candles and independent provider freshness at market open; this status does not approve an entry or notification.\n\nAlert release: BLOCKED · CLOSED\nBlocked: STRATEGY VALIDATION REPORT MISSING — Reviewed historical option outcomes, independent validation and matching configuration are required.\nBlocked: LIVE PROVIDER AGREEMENT — Latest decision must contain independent fresh live provider evidence.\nBlocked: COMPLETE APPROVED PLAN — Verified contract, premium, spread, stop, targets, expiry and risk approval.\n✓ IMMUTABLE TRIGGER CANDLES — Chart rendering must use frozen decision-time candles.\n✓ EXCHANGE CALENDAR — Versioned exchange calendar; uncertain special sessions remain blocked.\n\nUI tests and operational regression counts do not establish trading accuracy. Samples never create trades or Telegram events.",
+    "errors": [],
+    "failures": [
+      {
+        "path": "/api/orchestrator/replay/kite",
+        "status": 422
+      }
+    ]
+  },
+  {
+    "name": "mobile",
+    "contract": "NIFTY26O0622400CE",
+    "canvases": 84,
+    "contractText": "WATCH_ONLY · MANUAL WATCH · NFO:NIFTY26O0622400CE · No trade approval\nRemove watch\n\nNIFTY trigger: unavailable | Underlying invalidation: unavailable | CE · strike 22400 · expiry 2026-10-06\n\n1m\n3m\n5m\n15m\n1h\n1D\n\nClosed candles · RSI 54.8 · ST up · EMA colors: 7 yellow / 9 pink / 20 blue / 50 purple / 100 orange · VWAP white\n\n\t\n\t\n\n\t\n\t\n\t\n\t\n\n\t\n\t\n\t\n\t\n\n\t\n\t\n1m\n3m\n5m\n15m\n1h\n1D\n\nClosed candles · RSI 39.1 · ST down · EMA colors: 7 yellow / 9 pink / 20 blue / 50 purple / 100 orange · VWAP white\n\n\t\n\t\n\n\t\n\t\n\t\n\t\n\n\t\n\t\n\t\n\t\n\n\t\n\t\n1m\n3m\n5m\n15m\n1h\n1D\n\nClosed candles · RSI 26.3 · ST down · EMA colors: 7 yellow / 9 pink / 20 blue / 50 purple / 100 orange · VWAP white\n\n\t\n\t\n\n\t\n\t\n\t\n\t\n\n\t\n\t\n\t\n\t\n\n\t\n\t\n1m\n3m\n5m\n15m\n1h\n1D\n\nClosed candles · RSI 0.0 · ST down · EMA colors: 7 yellow / 9 pink / 20 blue / 50 purple / 100 orange · VWAP requires intraday candles\n\n\t\n\t\n\n\t\n\t\n\t\n\t\n\n\t\n\t\n\t\n\t\n\n\t\n\t",
+    "replayText": "2026-10-01 · 75 candles · 0 recorded alerts. Scroll to zoom, drag to pan. Underlying-only diagnostics; no option P&L or proven missed trades. Trade eligibility and latency attribution require original point-in-time evidence. Current deterministic indicator/regime code is used; historical rule versions are not reconstructed.",
+    "replayDownload": true,
+    "readiness": "Session testing & alert release\n\nSHADOW observation: ENABLED · SHADOW monitoring can run while alert release is blocked. Verify broker quotes, candles and independent provider freshness at market open; this status does not approve an entry or notification.\n\nAlert release: BLOCKED · CLOSED\nBlocked: STRATEGY VALIDATION REPORT MISSING — Reviewed historical option outcomes, independent validation and matching configuration are required.\nBlocked: LIVE PROVIDER AGREEMENT — Latest decision must contain independent fresh live provider evidence.\nBlocked: COMPLETE APPROVED PLAN — Verified contract, premium, spread, stop, targets, expiry and risk approval.\n✓ IMMUTABLE TRIGGER CANDLES — Chart rendering must use frozen decision-time candles.\n✓ EXCHANGE CALENDAR — Versioned exchange calendar; uncertain special sessions remain blocked.\n\nUI tests and operational regression counts do not establish trading accuracy. Samples never create trades or Telegram events.",
+    "errors": [],
+    "failures": [
+      {
+        "path": "/api/orchestrator/replay/kite",
+        "status": 422
+      }
+    ]
+  }
+]
