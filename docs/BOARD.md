@@ -13,17 +13,17 @@ history. MIA's **Development** page reads this file.
 **Statuses**: TODO → IN PROGRESS → IN REVIEW → DONE (or BLOCKED with the reason). Work happens on MarketMind `develop`.
 
 <!-- status:start -->
-**Status at a glance** — generated 05 Oct 2026 03:47 IST (after `dada4f3`) by `python scripts/board_summary.py`; do not edit by hand.
+**Status at a glance** — generated 05 Oct 2026 03:56 IST (after `4278332`) by `python scripts/board_summary.py`; do not edit by hand.
 
 | Owner | IN PROGRESS | IN REVIEW | BLOCKED | TODO | BACKLOG | DONE |
 |---|---|---|---|---|---|---|
-| Claude | 2 | 12 | 5 | 9 |  | 65 |
+| Claude | 2 | 11 | 5 | 9 |  | 66 |
 | Codex |  |  |  | 8 | 2 | 6 |
 | User |  |  | 1 | 4 |  | 7 |
 
 **In Progress:** T-173 (Claude), T-143 (Claude)
 
-**In Review:** T-175 (Claude), T-164 (Claude), T-104 (Claude), T-130 (Claude), T-122 (Claude), T-183 (Claude), T-184 (Claude), T-185 (Claude), T-186 (Claude), T-188 (Claude), T-190 (Claude), T-014 (Claude)
+**In Review:** T-175 (Claude), T-164 (Claude), T-104 (Claude), T-130 (Claude), T-122 (Claude), T-183 (Claude), T-184 (Claude), T-185 (Claude), T-186 (Claude), T-188 (Claude), T-014 (Claude)
 
 **Blocked:** T-160 (Claude), T-113 (User), T-097 (Claude), T-197 (Claude), T-016 (Claude), T-119 (Claude)
 <!-- status:end -->
@@ -60,7 +60,7 @@ history. MIA's **Development** page reads this file.
 | T-162 | `config/instruments.yaml` `expiry_rule` is stale (weekly_thursday; NIFTY weeklies are Tuesday and holiday-shifted) and nothing should infer expiries any more (T-157 uses Kite dates): remove the field and its registry attribute | Codex | Claude | TODO | Small; Orchestrator tests pass |
 | T-170 | Rare duplicate-Kite-fetch assertion in `mia/athena/app/ai/tests/test_market_data.py` (seen by Codex in a full run, not reproduced in 5 runs on 5 Oct): find the shared state and isolate it | Codex | Claude | TODO | Small; 10 consecutive full Athena runs green |
 | T-177 | Leftover AI-model parameters in the MIA client (`selectedAiModel`, `supportedModels`, `ai_model=maximum_accuracy` in `hooks/useDashboardData.js`, `lib/api-client.js`) and Athena query defaults: no picker is shown and AIAD chooses the model, so remove the parameters (client and server) without changing behaviour | Codex | Claude | TODO | Small; client build + Athena tests pass |
-| T-154 | 8 of 62 Athena GET routes returned 500 live: null numbers (`finite_or` for 41 reads), 4 wealth tables never created by any migration, `/zerodha/market-state` facade function never existed, `/settings` gpu/npu after T-104 | Claude | Claude review agent (reassigned from Codex by the user, 5 Oct) | IN REVIEW (5 Oct 03:45: review BLOCKED the Codex finding as unfixed; fixed in `dada4f3` — unknown holding numbers stay None, dataComplete/missingFields, portfolio valueStatus PARTIAL; re-review running)
+| T-154 | 8 of 62 Athena GET routes returned 500 live: null numbers (`finite_or` for 41 reads), 4 wealth tables never created by any migration, `/zerodha/market-state` facade function never existed, `/settings` gpu/npu after T-104 | Claude | Claude review agent (reassigned from Codex by the user, 5 Oct) | DONE (5 Oct 04:05: Codex finding fixed and re-reviewed — unknown holding numbers stay None through live sync, the saved snapshot and CSV imports; portfolio valueStatus PARTIAL with the incomplete symbols; round-trip test; per-holding insight weights for unknown rows still show 0 (minor, noted))
 | T-155 | AIAD rejected every MIA text/generate request since T-104: `max_tokens` matched the credential-key rule | Claude | Codex | IN REVIEW (4 Oct; AIAD 622 pass)  — APPROVED WITH NOTES (Codex independent review, 4 Oct): focused AIAD safety/text/runner/MIA-connector tests 100 passed; live Requests-tab post-deploy acceptance not rechecked.| Requests tab shows MIA text requests answered after deploy |
 |---|---|---|---|---|---|
 | T-104 | AI out of MIA into AIAD — done on `develop`: AIAD gateway (`text/generate`), knowledge store + API + Knowledge tab, Orchestrator explanations via AIAD, MIA Ollama/GPU/runtime/RAG/chat removed, evidence intake moved to AIAD (`aiad-knowledge-intake` timer, 2 min), daily reference comparison scheduled in WSL (`aiad-reference-daily`, weekdays 16:30 IST), AIAD jobs on MIA's Batch page, Ollama installed by the suite installer | Claude | Claude review agent (reassigned from Codex by the user, 5 Oct) | IN REVIEW — code APPROVED WITH NOTES (MIA keeps working with AIAD down)  — acceptance: backend check by the user on the RTX (T-197); independent review by a Claude review agent (user reassigned Codex reviews, 5 Oct 03:20) | Deploys with T-108. MIA keeps working with AIAD stopped (tests with fake AIAD). Client part reviewed by Codex (T-115): no findings; backend review: User on the RTX |
@@ -92,7 +92,7 @@ history. MIA's **Development** page reads this file.
 
 | ID | Task | Owner | Reviewer | Status | Scope / acceptance |
 |---|---|---|---|---|---|
-| T-190 | **Every trade reaching the Orchestrator is backtested on the largest Kite history** (user, 5 Oct): REAL_OPTION layer where live contracts have candles; UNDERLYING + MODELLED premium layer over years of 5-minute/1-minute bars (expired options have no Kite history); stats per symbol/family/side and universe, after costs, holdout separate; shown on every approval card; nightly incremental fetch outside 08:45-15:45 IST | Claude | Codex | IN REVIEW (5 Oct `fe047ae`: built; first run on cached 1 Jul-1 Oct, 16,257 trades; 2-year Kite fetch runs in the nightly batch as the service user (an agent could not and must not read the Kite session file); independent review running) | Card shows layer, period, n, T1 rate, expectancy after costs, worst trade |
+| T-190 | **Every trade reaching the Orchestrator is backtested on the largest Kite history** (user, 5 Oct): REAL_OPTION layer where live contracts have candles; UNDERLYING + MODELLED premium layer over years of 5-minute/1-minute bars (expired options have no Kite history); stats per symbol/family/side and universe, after costs, holdout separate; shown on every approval card; nightly incremental fetch outside 08:45-15:45 IST | Claude | Claude review agent (reassigned from Codex by the user, 5 Oct) | DONE (5 Oct 04:05: APPROVED WITH NOTES by a Claude review agent; live inbox cards carry REAL_OPTION and MODELLED backtest stats (e.g. ONGC STAGED_BREAKDOWN PE); 2-year history fetch runs in tonight's batch at 16:30 as the service user) | Card shows layer, period, n, T1 rate, expectancy after costs, worst trade |
 | T-191 | insight_data `/api/instruments/<stock>` fails (config only knows index symbols): resolve stock option roots from Kite so stock contract facts load (T-189 item 5) | Claude | Codex | TODO | Stock facts FRESH for F&O stocks |
 | T-192 | T-150 phase 2: data-source selector UI (F&O dashboard + Settings) with warning tooltip and a provider badge on every panel; Insight-data proxy route | Claude | User | TODO (before ~4 Nov) | Switching is explicit and visible |
 | T-193 | MIA `aiad_validation.assess()` uses AIAD's explicit `assessment` (T-128) with the current rule as fallback; store `assessment_rule` | Claude | Codex | TODO | Same labels on the 10 rule cases |

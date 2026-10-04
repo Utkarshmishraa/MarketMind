@@ -1,4 +1,5 @@
 import json
+import math
 import os
 from datetime import datetime, timezone
 from pathlib import Path
@@ -115,6 +116,17 @@ def _normalize_mutual_funds(raw: list) -> list[dict]:
     return out
 
 
+def _known(value) -> float | None:
+    """A finite number, or None when missing/invalid (T-154: never a silent 0)."""
+    if value is None or isinstance(value, bool) or value == "":
+        return None
+    try:
+        number = float(value)
+    except (TypeError, ValueError):
+        return None
+    return number if math.isfinite(number) else None
+
+
 def _load_snapshot_holdings() -> list[dict]:
     path = _snapshot_path()
     if not path.exists():
@@ -134,10 +146,15 @@ def _load_snapshot_holdings() -> list[dict]:
         out.append(
             {
                 "symbol": str(item.get("symbol", "UNKNOWN")),
-                "quantity": float(item.get("quantity", 0) or 0),
-                "avgPrice": float(item.get("avgPrice", 0) or 0),
-                "ltp": float(item.get("ltp", 0) or 0),
-                "pnl": float(item.get("pnl", 0) or 0),
+                # T-154: unknown numbers stay None (never a silent 0) and the snapshot's completeness flags
+                # travel with the holding, so the analysis can report PARTIAL totals.
+                "quantity": _known(item.get("quantity")),
+                "avgPrice": _known(item.get("avgPrice")),
+                "ltp": _known(item.get("ltp")),
+                "pnl": _known(item.get("pnl")),
+                "dataComplete": item.get("dataComplete", all(_known(item.get(k)) is not None
+                                                             for k in ("quantity", "avgPrice", "ltp", "pnl"))),
+                "missingFields": list(item.get("missingFields") or []),
                 "dayChangePct": float(item.get("dayChangePct", 0) or 0),
                 "sector": str(item.get("sector", "Unknown") or "Unknown"),
                 "exchange": str(item.get("exchange", "") or ""),
@@ -163,20 +180,19 @@ def _load_snapshot_analysis() -> dict | None:
 
 
 def _normalize_holding(item: dict) -> dict:
+    # T-154: CSV and snapshot-fallback holdings follow the same rule as live ones — unknown stays None.
     if {"symbol", "avgPrice", "ltp"}.issubset(item.keys()):
-        quantity = float(item.get("quantity", 0) or 0)
-        avg_price = float(item.get("avgPrice", 0) or 0)
-        ltp = float(item.get("ltp", 0) or 0)
-        pnl = float(item.get("pnl", (ltp - avg_price) * quantity) or 0)
+        quantity, avg_price, ltp = _known(item.get("quantity")), _known(item.get("avgPrice")), _known(item.get("ltp"))
         day_change_pct = float(item.get("dayChangePct", 0) or 0)
         symbol = item.get("symbol") or "UNKNOWN"
     else:
-        quantity = float(item.get("quantity", 0) or 0)
-        avg_price = float(item.get("average_price", 0) or 0)
-        ltp = float(item.get("last_price", 0) or 0)
-        pnl = float(item.get("pnl", (ltp - avg_price) * quantity) or 0)
+        quantity = _known(item.get("quantity"))
+        avg_price, ltp = _known(item.get("average_price")), _known(item.get("last_price"))
         day_change_pct = float(item.get("day_change_percentage", 0) or 0)
         symbol = item.get("tradingsymbol") or item.get("instrument_token") or "UNKNOWN"
+    pnl = _known(item.get("pnl"))
+    if pnl is None and None not in (ltp, avg_price, quantity):
+        pnl = (ltp - avg_price) * quantity
 
     return {
         "symbol": str(symbol),
@@ -184,6 +200,9 @@ def _normalize_holding(item: dict) -> dict:
         "avgPrice": avg_price,
         "ltp": ltp,
         "pnl": pnl,
+        "dataComplete": None not in (quantity, avg_price, ltp, pnl),
+        "missingFields": [k for k, v in (("quantity", quantity), ("avgPrice", avg_price), ("ltp", ltp), ("pnl", pnl))
+                          if v is None],
         "dayChangePct": day_change_pct,
         "sector": str(item.get("sector", "Unknown") or "Unknown"),
         "exchange": str(item.get("exchange", "") or ""),

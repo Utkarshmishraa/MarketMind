@@ -23,3 +23,21 @@ def test_zero_pnl_is_a_real_value_and_totals_flag_partial():
     assert rows[1]["quantity"] is None and rows[1]["dataComplete"] is False
     analysis = _default_analysis(rows)
     assert analysis["valueStatus"] == "PARTIAL" and analysis["incompleteHoldings"] == ["CCC"]
+
+
+def test_snapshot_round_trip_keeps_unknowns_and_reports_partial(tmp_path, monkeypatch):
+    """Review 5 Oct: the production path reads holdings back from the snapshot file."""
+    import json
+    from src.services import zerodha_service
+    snap = tmp_path / "holdings_snapshot.json"
+    snap.write_text(json.dumps({"holdings": _normalize_holdings([
+        {"tradingsymbol": "AAA", "quantity": 10, "average_price": 100, "last_price": None},
+        {"tradingsymbol": "BBB", "quantity": 5, "average_price": 50, "last_price": 60},
+    ], "zerodha")}), encoding="utf-8")
+    monkeypatch.setattr(zerodha_service, "_snapshot_path", lambda: snap)
+    rows = zerodha_service._load_snapshot_holdings()
+    assert rows[0]["ltp"] is None and rows[0]["dataComplete"] is False and rows[1]["dataComplete"] is True
+    assert _default_analysis(rows)["valueStatus"] == "PARTIAL"
+    csv_row = zerodha_service._normalize_holding({"symbol": "CCC", "avgPrice": 10, "ltp": None, "quantity": 3})
+    assert csv_row["ltp"] is None and csv_row["pnl"] is None and csv_row["dataComplete"] is False
+
