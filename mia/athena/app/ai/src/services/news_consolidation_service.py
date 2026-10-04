@@ -1,6 +1,7 @@
 from collections import Counter
 from datetime import datetime, timezone
 from hashlib import sha1
+import math
 import re
 
 from src.dto.news_consolidated_dto import ConsolidatedNewsCardDTO, StockDeepDiveDTO
@@ -9,12 +10,13 @@ from src.services.market_feed import list_news, refresh_cache
 
 
 def _num(value, default: float) -> float:
-    """Numeric field from a stored story; missing, null or malformed values use the default
+    """Numeric field from a stored story; missing, null, malformed or non-finite values use the default
     (one story with ``confidence: null`` used to fail the whole consolidated feed)."""
     try:
-        return float(value) if value is not None else float(default)
+        number = float(value) if value is not None else float(default)
     except (TypeError, ValueError):
         return float(default)
+    return number if math.isfinite(number) else float(default)  # "NaN"/"Infinity" would break JSON
 
 
 def _signal_to_sentiment(signal: str) -> str:

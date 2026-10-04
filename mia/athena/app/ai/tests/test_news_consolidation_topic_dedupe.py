@@ -165,3 +165,10 @@ def test_consolidated_cards_tolerate_null_confidence_and_rank(monkeypatch):
     )
 
     assert cards and all(card["confidence"] == 0.5 for card in cards)
+
+
+def test_num_rejects_non_finite_values():
+    """Codex review of T-139: float() accepts "NaN"/"Infinity", which then fail JSON serialisation."""
+    from src.services.news_consolidation_service import _num
+
+    assert [_num(v, 0.5) for v in ("NaN", "Infinity", "-inf", float("nan"), None, "x", "0.7")] == [0.5] * 6 + [0.7]
