@@ -746,7 +746,8 @@ def create_app(
 
         api_key, access_token = manager.zerodha_credentials()
         if not api_key or not access_token:
-            raise HTTPException(status_code=503, detail="Zerodha credentials not configured")
+            raise HTTPException(status_code=503, detail="Kite is not logged in on this machine today — "
+                                                        "MIA → Settings → Connect Zerodha (each machine logs in daily)")
 
         # Resolve instrument token
         registry = get_registry()
@@ -788,6 +789,10 @@ def create_app(
                 to_dt=now,
             )
         except Exception as exc:
+            text = str(exc)
+            if "403" in text or "TokenException" in text or "access_token" in text.lower():
+                raise HTTPException(status_code=503, detail="Kite session expired or not logged in on this machine "
+                                                            "today — MIA → Settings → Connect Zerodha") from exc
             raise HTTPException(status_code=502, detail=f"Zerodha fetch failed: {exc}") from exc
 
         # Convert to lightweight-charts compatible format

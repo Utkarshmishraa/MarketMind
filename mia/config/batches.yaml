@@ -41,6 +41,17 @@ jobs:
     timeout_seconds: 600
     max_retries: 2
 
+  - name: replay_universe
+    # T-201/T-206: daily + 15-minute bars of the replay universe (needs the catalogue above). Makes replay work on
+    # every machine from its own Kite data instead of a copy from another machine.
+    module: replay_lab.tools.fetch_universe
+    args: ["--end-date", "{session}"]
+    schedule: {after_close_minutes: 40}      # 16:10 IST
+    trading_days_only: true
+    catch_up: latest
+    timeout_seconds: 5400
+    max_retries: 1
+
   - name: market_events
     # T-012: NSE results/board meetings, F&O ban list (pushed to the Orchestrator), RBI MPC, Kite expiries.
     module: market_events.cli

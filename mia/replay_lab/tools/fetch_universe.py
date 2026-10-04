@@ -94,9 +94,16 @@ async def main(intraday_from: str, end_date: str, daily_days: int, minute_from: 
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser()
-    parser.add_argument("--intraday-from", default="2026-09-15")
-    parser.add_argument("--end-date", default="2026-10-01")
+    from datetime import date, timedelta
+    parser = argparse.ArgumentParser()
+    # Defaults follow the calendar (were fixed dates, so a new machine fetched a stale window): the end is the
+    # given session or yesterday, intraday bars cover the --intraday-days before it.
+    parser.add_argument("--end-date", default=None, help="last session (YYYY-MM-DD); default yesterday")
+    parser.add_argument("--intraday-from", default=None, help="first intraday session; default end - --intraday-days")
+    parser.add_argument("--intraday-days", type=int, default=21)
     parser.add_argument("--daily-days", type=int, default=450)
     parser.add_argument("--minute-from", help="Also fetch 1-minute candles for F&O stocks from this date")
     args = parser.parse_args()
-    asyncio.run(main(args.intraday_from, args.end_date, args.daily_days, args.minute_from))
+    end = args.end_date or (date.today() - timedelta(days=1)).isoformat()
+    start = args.intraday_from or (date.fromisoformat(end) - timedelta(days=args.intraday_days)).isoformat()
+    asyncio.run(main(start, end, args.daily_days, args.minute_from))

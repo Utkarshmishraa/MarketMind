@@ -166,3 +166,17 @@ Full Monday procedure: [`MONDAY_RUNBOOK.md`](MONDAY_RUNBOOK.md). Tickets and own
 | Manual trade journal (T-166) | MIA Session control → Manual trades; records are evidence only | Never changes MIA's risk or notifications |
 | AIAD model admission (T-117) | AIAD → Overview → Model admission: why a model is allowed or refused (VRAM/RAM after reserves) | A refusal means the model is not loaded at all — see the reason shown |
 
+## 9. Why one machine works and another does not (same code)
+
+Each machine keeps its own state that is never in git: the daily Kite login, replay data (stock list and bars),
+1-minute history, backtest stats, the news cache and the loaded AI model. `wsl -u root -- marketmind verify` now
+ends with **Machine readiness**: every missing piece is a WARN line with the exact fix.
+
+```powershell
+wsl -u root -- marketmind data status                 # what this machine has
+wsl -u root -- marketmind data bootstrap              # build it from this machine's Kite login (after 15:45)
+wsl -u root -- marketmind data export /mnt/c/Users/Public/mia-data.tgz   # on the machine that has it
+wsl -u root -- marketmind data import /mnt/c/Users/Public/mia-data.tgz   # on the new machine
+```
+Export/import never includes databases, `.env` files or tokens; each machine still logs in to Kite itself.
+

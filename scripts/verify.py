@@ -155,19 +155,82 @@ def main() -> int:
         # 200 = replayed; 422/503 = a stated reason (holiday, Kite not logged in) — only 500/no answer is a failure
         record(code in (200, 422, 503), f"orchestrator replay {day.isoformat()}", f"HTTP {code} {text}".strip(), "mia-orchestrator")
 
+    # 7. Machine readiness (WARN only — never fails the release or rolls back). Everything here is per machine and
+    # never in git, which is why two machines on the same commit can behave differently; each line names the fix.
+    warns: list[str] = []
+    data = Path("/opt/marketmind/mia/replay_lab/data")
+
+    def warn(ok: bool, check: str, detail: str, fix: str):
+        print(("\033[32m[OK]\033[0m   " if ok else "\033[33m[WARN]\033[0m ") + check + ("" if ok else f" — {detail} → {fix}"))
+        if not ok:
+            warns.append(f"| WARN | {check} | {detail} → {fix} |")
+
+    def age_days(path: Path) -> float | None:
+        return (time.time() - path.stat().st_mtime) / 86400 if path.exists() else None
+
+    def newest(folder: Path) -> tuple[int, float | None]:
+        files = list(folder.glob("*.json")) if folder.exists() else []
+        return len(files), (min(age_days(f) for f in files) if files else None)
+
+    print("\nMachine readiness (per machine, not in git):")
+    code, _, body = get("http://127.0.0.1:8000/broker/kite/status", 10)
+    try:
+        kite_ok = code == 200 and json.loads(body).get("tokenValid") is True
+    except ValueError:
+        kite_ok = False
+    warn(kite_ok, "Kite logged in on this machine today", "no valid token", "MIA → Settings → Connect Zerodha (daily, after 06:00)")
+    code, _, body = get("http://127.0.0.1:8001/api/orchestrator/contract-facts", 10)
+    try:
+        state = json.loads(body)["symbols"]["NIFTY"]["state"] if code == 200 else f"HTTP {code}"
+    except (ValueError, KeyError, TypeError):
+        state = "unknown"
+    warn(state == "FRESH", "Kite contract facts (NIFTY)", f"state {state}", "log in to Kite; facts reload within 2 minutes")
+    for name in ("nifty_total_market.json", "nfo_options.json"):
+        a = age_days(data / "catalogue" / name)
+        warn(a is not None and a < 7, f"replay catalogue {name}", "missing" if a is None else f"{a:.0f} days old",
+             "wsl -u root -- marketmind data bootstrap   (or: marketmind data import <file> from another machine)")
+    for interval in ("day", "15minute"):
+        n, a = newest(data / "universe" / interval)
+        warn(n > 100 and a is not None and a < 4, f"replay universe bars ({interval})",
+             f"{n} symbols" + ("" if a is None else f", newest {a:.0f} days old"),
+             "wsl -u root -- marketmind data bootstrap (outside 08:45-15:45)")
+    n, a = newest(data / "minute_history" / "minute")
+    warn(n > 0 and a is not None and a < 4, "1-minute history (scoreboard, backtest)",
+         f"{n} files" + ("" if a is None else f", newest {a:.0f} days old"), "runs nightly (mia-batches); or marketmind data bootstrap")
+    a = age_days(data / "backtest" / "stats.json")
+    warn(a is not None and a < 4, "historical backtest stats (approval cards)", "missing" if a is None else f"{a:.0f} days old",
+         "runs nightly at 17:05 (mia-batches); or marketmind data bootstrap")
+    code, _, body = get("http://127.0.0.1:8000" + NEWS.format(h=72), 60)
+    try:
+        items = len(json.loads(body).get("items") or []) if code == 200 else 0
+    except ValueError:
+        items = 0
+    warn(items > 0, "news stories cached", f"HTTP {code}, {items} stories", "a new machine needs a few minutes for its first news refresh")
+    code, _, body = get("http://127.0.0.1:3100/api/aiad/admission", 20)
+    try:
+        loaded = [m.get("name") or m.get("id") for m in (json.loads(body).get("loaded") or [])] if code == 200 else []
+    except (ValueError, AttributeError):
+        loaded = []
+    session = started.weekday() < 5 and "08:55" <= started.strftime("%H:%M") <= "15:45"
+    warn(bool(loaded) or not session, "local AI model loaded (market session)", "none loaded",
+         "wsl -u root -- systemctl start aiad-warm   (loads it for the session)")
+
     # 6. report
     REPORT_DIR.mkdir(parents=True, exist_ok=True)
     commit = subprocess.run(["git", "-C", "/opt/mia", "rev-parse", "--short", "HEAD"], capture_output=True, text=True).stdout.strip()
     report = REPORT_DIR / f"{started.strftime('%Y%m%d-%H%M%S')}.md"
     md = [f"# MarketMind verify — {started.isoformat(timespec='seconds')} — commit {commit or '?'}", "",
-          f"**{'PASS' if not failures else f'FAIL ({len(failures)})'}**", "", "| Result | Check | Detail |", "|---|---|---|", *lines]
+          f"**{'PASS' if not failures else f'FAIL ({len(failures)})'}**", "", "| Result | Check | Detail |", "|---|---|---|", *lines,
+          *(["", "## Machine readiness (per machine; warnings never fail the release)", "", "| Result | Check | Detail → fix |",
+             "|---|---|---|", *warns] if warns else [])]
     for check, detail, unit in failures:
         errs = journal_errors(unit, since) if unit else ""
         md += ["", f"## {check}", "", detail, "", f"Recent errors in `journalctl -u {unit}`:", "", "```", errs or "(none in the last 10 minutes)", "```"]
     report.write_text("\n".join(md) + "\n", encoding="utf-8")
     if failures:   # details on screen too, so the whole window can be copied to the developers
         print("\n".join(md[6 + len(lines):]))
-    print(f"\n{'ALL CHECKS PASSED' if not failures else f'{len(failures)} CHECK(S) FAILED'} — report: {report}")
+    print(f"\n{'ALL CHECKS PASSED' if not failures else f'{len(failures)} CHECK(S) FAILED'}"
+          f"{f' · {len(warns)} machine readiness warning(s)' if warns else ''} — report: {report}")
     return 1 if failures else 0
 
 
