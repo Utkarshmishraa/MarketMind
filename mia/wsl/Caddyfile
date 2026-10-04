@@ -1,0 +1,86 @@
+# Market Inteli Assist — Caddy reverse proxy
+# Serves everything under one URL (no port numbers needed).
+#
+# Local:  http://localhost      → Athena Client (Next.js)
+# LAN:    http://<LAN-IP>       → same
+# mia.local also works after adding the hosts file entry (see README.md).
+#
+# Route map:
+#   /api/*           → Athena API         :8000
+#   /broker/*        → Athena API         :8000  (Kite broker endpoints)
+#   /orchestrator/*  → Orchestrator API   :8001
+#   /orch/*          → Orchestrator API   :8001  (short alias)
+#   /tracker/*       → Trade Tracker      :8002
+#   /health          → Orchestrator /health (aggregated)
+#   /insight/*       → Project Insight    :4173  (read-only, never modified)
+#   /*               → Athena Client      :3000
+
+# Accessible at http://localhost and http://mia.local from Windows
+# (WSL2 localhostForwarding=true forwards port 80 to Windows automatically)
+
+:80 {
+    # ── Athena API (:8000) ────────────────────────────────────────────────────
+    handle /api/* {
+        reverse_proxy localhost:8000
+    }
+    handle /broker/* {
+        reverse_proxy localhost:8000
+    }
+    handle /zerodha/* {
+        reverse_proxy localhost:8000
+    }
+    handle /kite/* {
+        reverse_proxy localhost:8000
+    }
+
+    # ── Orchestrator (:8001) ──────────────────────────────────────────────────
+    handle /orchestrator/* {
+        reverse_proxy localhost:8001
+    }
+    handle /orch/* {
+        uri strip_prefix /orch
+        reverse_proxy localhost:8001
+    }
+
+    # ── Aggregated health (served directly from Orchestrator) ─────────────────
+    handle /health {
+        reverse_proxy localhost:8001/health
+    }
+
+    # ── Trade Tracker (:8002) ────────────────────────────────────────────────
+    handle /tracker/* {
+        reverse_proxy localhost:8002
+    }
+
+    # ── Project Insight (:4173) — read-only, never modify ────────────────────
+    handle /insight/* {
+        uri strip_prefix /insight
+        reverse_proxy localhost:4173
+    }
+
+    # ── Athena Client (Next.js, :3000) — everything else ─────────────────────
+    handle {
+        reverse_proxy localhost:3000
+    }
+
+    # Compression and access log
+    encode gzip
+    log {
+        output file /var/log/caddy/mia-access.log {
+            roll_size 50mb
+            roll_keep 7
+        }
+    }
+}
+
+# Named local alias — add "127.0.0.1 mia.local" to Windows hosts file
+# by running scripts\setup-network-access.ps1 as Administrator
+mia.local {
+    reverse_proxy localhost:3000
+    handle /api/* { reverse_proxy localhost:8000 }
+    handle /broker/* { reverse_proxy localhost:8000 }
+    handle /orchestrator/* { reverse_proxy localhost:8001 }
+    handle /tracker/* { reverse_proxy localhost:8002 }
+    handle /health { reverse_proxy localhost:8001/health }
+    handle /insight/* { uri strip_prefix /insight; reverse_proxy localhost:4173 }
+}

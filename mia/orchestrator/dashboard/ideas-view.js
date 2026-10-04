@@ -1,0 +1,543 @@
+"use strict";
+(() => {
+  const host = document.getElementById('triggered-ideas');
+  if (!host) return;
+  let mode = 'live';
+  try { mode = localStorage.getItem('ideas-mode') === 'replay' ? 'replay' : 'live'; } catch {}
+  let testMode = null;
+  const charts = new Map();
+
+  const el = (tag, cls, text) => {
+    const node = document.createElement(tag);
+    if (cls) node.className = cls;
+    if (text !== undefined) node.textContent = text;
+    return node;
+  };
+  const money = v => (typeof v === 'number' && Number.isFinite(v)) ? `₹${v.toLocaleString('en-IN', {maximumFractionDigits: 2})}` : '—';
+  const ist = iso => new Date(iso).toLocaleString('en-IN', {timeZone: 'Asia/Kolkata', day: '2-digit', month: 'short', hour: '2-digit', minute: '2-digit', hour12: false});
+
+  const header = el('div', 'ideas-header');
+  const title = el('h2', null, 'Trade monitor');
+  const toggle = el('div', 'ideas-mode');
+  const liveBtn = el('button', 'btn', 'Live');
+  const replayBtn = el('button', 'btn', 'Replay');
+  replayBtn.title = 'TEST / HISTORICAL REPLAY — recorded sessions only, never forwarded';
+  const runBtn = el('button', 'btn btn-primary icon-btn', '▶');
+  runBtn.title = 'Run historical replay';
+  runBtn.setAttribute('aria-label', runBtn.title);
+  const trackedLabel = el('label', 'ideas-tracked');
+  trackedLabel.title = 'Also show triggered ideas not yet sent to the Trade Tracker';
+  const trackedBox = el('input');
+  trackedBox.type = 'checkbox';
+  trackedLabel.append(trackedBox, document.createTextNode(' Untracked'));
+  trackedBox.addEventListener('change', () => refresh());
+  liveBtn.type = replayBtn.type = runBtn.type = 'button';
+  toggle.append(liveBtn, replayBtn, runBtn, trackedLabel);
+  header.append(title, toggle);
+
+  // Stocks (cash equity) and F&O (stock and index options) never share a column or an inbox list.
+  // The old preference defaulted to STOCK without recording user intent. Migrate once
+  // to F&O; subsequent explicit selections survive reloads under the versioned key.
+  let segment = 'FNO';
+  try { segment = localStorage.getItem('ideas-segment-v2') === 'STOCK' ? 'STOCK' : 'FNO'; } catch {}
+  const SEGMENT_TEXT = {STOCK: ['Stocks', 'Cash equity · Flash and Short Term ideas'],
+    FNO: ['F&O', 'Stock and index options · watchlist → idea → activated']};
+  const segBar = el('div', 'ideas-segments');
+  segBar.setAttribute('role', 'group');
+  segBar.setAttribute('aria-label', 'Instrument segment');
+  const segButtons = {};
+  for (const key of ['FNO', 'STOCK']) {
+    const button = el('button', `segment-btn segment-${key.toLowerCase()}`);
+    button.type = 'button';
+    button.title = SEGMENT_TEXT[key][1];
+    button.append(el('strong', null, SEGMENT_TEXT[key][0]), el('span', 'segment-count', '…'));
+    button.addEventListener('click', () => {
+      if (segment === key) return;
+      segment = key;
+      inboxCategory = 'ALL';
+      try { localStorage.setItem('ideas-segment-v2', key); } catch {}
+      render();
+    });
+    segButtons[key] = button;
+    segBar.appendChild(button);
+  }
+  const ideaSegment = idea => idea.segment || (idea.kind === 'OPTION' ? 'FNO' : 'STOCK');
+  const itemSegment = item => item.segment || (item.category === 'STOCK_IDEA' ? 'STOCK' : 'FNO');
+  const banner = el('div', 'ideas-banner');
+  const report = el('div', 'ideas-report');
+  const pendingDetails = el('details', 'ideas-watch-details');
+  const pendingSummary = el('summary', null, 'Watchlist & pending setups');
+  const pendingStrip = el('div', 'ideas-pending');
+  pendingDetails.append(pendingSummary, pendingStrip);
+  const filters = el('div', 'ideas-filters');
+  filters.setAttribute('role', 'group');
+  filters.setAttribute('aria-label', 'Trade lifecycle filter');
+  const monitorNote = el('p', 'ideas-monitor-note');
+  let lifecycleFilter = 'ALL';
+  const filterButtons = {};
+  for (const [key, name] of [['ALL', 'Priority view'], ['ACTIVE', 'Active'], ['TARGET', 'Target hits'],
+    ['STOP', 'Stop approaching'], ['CLOSED', 'Closed / other']]) {
+    const button = el('button', 'btn idea-filter', name);
+    button.type = 'button';
+    button.addEventListener('click', () => { lifecycleFilter = key; render(); });
+    filterButtons[key] = {button, name};
+    filters.appendChild(button);
+  }
+  const layout = el('div', 'ideas-layout');
+  const columns = el('div', 'ideas-groups');
+  const inbox = el('aside', 'ideas-inbox');
+  layout.append(columns, inbox);
+  header.replaceChildren(title, segBar, filters, toggle);
+  host.replaceChildren(header, banner, monitorNote, report, layout, pendingDetails);
+
+  function setMode(next) {
+    mode = next;
+    lastIdeas = []; lastTop = null; lastInbox = null; quotes.clear();
+    columns.replaceChildren(el('p', 'idea-empty', 'Loading ideas…'));
+    inbox.replaceChildren(el('p', 'idea-empty', 'Loading approval inbox…'));
+    pendingStrip.replaceChildren();
+    try { localStorage.setItem('ideas-mode', mode); } catch {}
+    charts.forEach(list => list.forEach(chart => chart.remove()));
+    charts.clear();
+    refresh();
+  }
+  liveBtn.addEventListener('click', () => setMode('live'));
+  replayBtn.addEventListener('click', () => setMode('replay'));
+  runBtn.addEventListener('click', async () => {
+    runBtn.disabled = true;
+    runBtn.textContent = 'Replaying…';
+    try {
+      const sessions = testMode?.replay?.default_sessions || [];
+      const response = await fetch('/api/orchestrator/replay/ideas', {method: 'POST', headers: {'Content-Type': 'application/json'},
+        body: JSON.stringify({sessions})});
+      const data = await window.readMarketJson(response);
+      if (!response.ok) throw new Error(data.detail || 'Replay failed');
+      setMode('replay');
+    } catch (error) { banner.textContent = `Replay failed: ${error.message}`; }
+    finally { runBtn.disabled = false; runBtn.textContent = 'Run replay'; }
+  });
+
+  function side(idea) {
+    if (idea.kind === 'OPTION') return 'BUY';
+    return idea.side || 'UNKNOWN';
+  }
+
+  // Display-only proximity, never a lifecycle transition or approval/risk rule.
+  const STOP_NEAR_PERCENT = 5;
+  const quotes = new Map();
+  const active = idea => idea.status === 'ACTIVE';
+  const targetHit = idea => (idea.events || []).some(e => /^TARGET(?:_\d+)?_HIT$/.test(e.type));
+  function quoteState(idea, now = Date.now()) {
+    if (idea.kind !== 'OPTION') return {text: 'Current stock quote unavailable · stop proximity unavailable'};
+    if (!active(idea)) return {text: 'Closed idea · current premium not monitored'};
+    if (mode !== 'live') return {text: 'Historical replay · current premium / stop proximity unavailable'};
+    const q = quotes.get(idea.idea_id), c = idea.contract;
+    const stamp = q?.observed_at;
+    const age = now - Date.parse(stamp);
+    const valid = c && q?.quality === 'VALID' && q.mode === 'LIVE'
+      && String(q.instrument_token) === String(c.instrument_token)
+      && q.provider_symbol === `NFO:${c.tradingsymbol}` && q.underlying === c.underlying
+      && typeof stamp === 'string' && /(?:Z|[+-]\d{2}:\d{2})$/.test(stamp)
+      && age >= 0 && age <= 60000 && Date.parse(stamp) >= Date.parse(idea.entry_at)
+      && typeof q.premium === 'number' && Number.isFinite(q.premium) && q.premium > 0;
+    if (!valid) return {text: 'Current premium unavailable · stop proximity unavailable (missing, stale or unverified quote)'};
+    const prefix = `Premium ${money(q.premium)} · quote ${ist(stamp)}`;
+    if (typeof idea.stop !== 'number' || !Number.isFinite(idea.stop) || idea.stop <= 0)
+      return {fresh: true, text: `${prefix} · stop unavailable`};
+    const distance = (q.premium - idea.stop) / idea.stop * 100;
+    const near = distance <= STOP_NEAR_PERCENT;
+    return {fresh: true, near, distance, text: `${prefix} · ${distance <= 0
+      ? 'at / below recorded stop — lifecycle confirmation pending'
+      : `${distance.toFixed(1)}% above stop${near ? ' · STOP APPROACHING' : ''}`}`};
+  }
+
+  async function refreshQuotes(ideas, requestedMode, generation) {
+    const pending = ideas.filter(i => i.kind === 'OPTION' && active(i) && triggered(i));
+    const next = new Map();
+    if (requestedMode === 'live') await Promise.all(Array.from({length: Math.min(4, pending.length)}, async () => {
+      while (pending.length && generation === refreshGeneration) {
+        const idea = pending.shift(), c = idea.contract;
+        if (!c?.instrument_token || !c.tradingsymbol || !c.underlying || !c.expiry || !['CE', 'PE'].includes(c.option_type)) continue;
+        try {
+          const params = new URLSearchParams({instrument_token: c.instrument_token, provider_symbol: `NFO:${c.tradingsymbol}`,
+            underlying: c.underlying, option_type: c.option_type, expiry: c.expiry});
+          const response = await fetch(`/api/orchestrator/tracker-quote?${params}`, {signal: AbortSignal.timeout(8000)});
+          if (response.ok) next.set(idea.idea_id, await window.readMarketJson(response));
+        } catch { /* Missing evidence is rendered as unavailable, never replaced by an entry or candle price. */ }
+      }
+    }));
+    if (generation !== refreshGeneration || mode !== requestedMode) return;
+    quotes.clear(); next.forEach((value, key) => quotes.set(key, value));
+    render();
+  }
+
+  function identityText(idea) {
+    const c = idea.contract;
+    if (c) return `NFO:${c.tradingsymbol} · underlying ${c.underlying} · expiry ${c.expiry_display} · strike ${c.strike_display} · ${c.option_type} · lot ${c.lot_size}`;
+    return `NSE:${idea.symbol} · cash equity · ${idea.horizon === 'SHORT_TERM' ? 'Short Term (1-3 months)' : 'Flash Trade (0-10 days)'}`;
+  }
+
+  function invalidationText(idea) {
+    if (idea.kind === 'OPTION') {
+      const pe = idea.contract?.option_type === 'PE';
+      const initial = idea.events[0]?.detail?.stop ?? idea.stop;
+      return `${idea.symbol} trading ${pe ? 'back above' : 'back below'} ${money(idea.underlying_invalidation)}, or the premium falling to the stop ${money(initial)}. After Target 1 the stop moves to cost; after Target 2 to Target 1.`;
+    }
+    return `${idea.side === 'BUY' ? 'A trade below' : 'A trade above'} ${money(idea.stop)} (current stop). A flash trade converts to Short Term only while the daily trend holds; the flash loss is then recorded.`;
+  }
+
+  function chartBox(card, idea, instrument, caption) {
+    const chartMode = mode;
+    const box = el('figure', 'idea-chart');
+    const cap = el('figcaption', null, caption);
+    const area = el('div', 'idea-chart-area');
+    const status = el('div', 'idea-chart-status', 'Loading chart…');
+    box.append(cap, area, status);
+    card.appendChild(box);
+    (async () => {
+      try {
+        const response = await fetch(`/api/orchestrator/ideas/${encodeURIComponent(idea.idea_id)}/chart?mode=${chartMode}&instrument=${instrument}&timeframe=${instrument === 'contract' ? '5m' : '15m'}`);
+        const data = await window.readMarketJson(response);
+        if (!card.isConnected || chartMode !== mode) return;
+        if (!response.ok) throw new Error(data.detail || 'unavailable');
+        if (!window.LightweightCharts) throw new Error('chart library unavailable');
+        const chart = LightweightCharts.createChart(area, {height: 260, autoSize: true,
+          layout: {background: {color: '#13131e'}, textColor: '#dce6f2'},
+          grid: {vertLines: {color: '#263044'}, horzLines: {color: '#263044'}},
+          timeScale: {timeVisible: true, secondsVisible: false},
+          localization: {locale: 'en-IN', timeFormatter: t => new Date(Number(t) * 1000).toLocaleString('en-IN', {timeZone: 'Asia/Kolkata', hour12: false})}});
+        const list = charts.get(idea.idea_id) || [];
+        list.push(chart);
+        charts.set(idea.idea_id, list);
+        const series = chart.addCandlestickSeries();
+        series.setData(data.candles);
+        const vwap = chart.addLineSeries({color: '#ffffff', lineWidth: 1, priceLineVisible: false, lastValueVisible: false});
+        vwap.setData(data.vwap);
+        const levels = data.premium_levels || data.price_levels || {};
+        Object.entries(levels).forEach(([key, value]) => {
+          if (typeof value === 'number' && Number.isFinite(value)) series.createPriceLine({price: value, lineWidth: 2,
+            color: ['trailing_stop', 'current_stop'].includes(key) ? '#f59e0b' : key.includes('stop') ? '#ef4444'
+              : key === 'initial_target' ? '#64748b' : key.includes('target') ? '#22c55e' : '#38bdf8',
+            title: key.replaceAll('_', ' ').toUpperCase(), axisLabelVisible: true});
+        });
+        if (instrument === 'underlying' && idea.underlying_invalidation) series.createPriceLine({price: idea.underlying_invalidation,
+          color: '#f59e0b', lineWidth: 2, lineStyle: 2, title: 'INVALIDATION', axisLabelVisible: true});
+        if (instrument !== 'underlying') series.setMarkers(data.markers.map(m => ({time: m.time, position: 'aboveBar',
+          color: m.type.includes('STOP') ? '#ef4444' : m.type === 'NEW_IDEA' ? '#38bdf8' : '#22c55e', shape: 'arrowDown',
+          text: m.type.replace('_HIT', '').replace('NEW_IDEA', 'ENTRY')})));
+        chart.timeScale().fitContent();
+        status.textContent = `${data.mode === 'REPLAY' ? 'TEST / HISTORICAL REPLAY · ' : ''}${data.timeframe} closed candles · ${data.price_axis === 'OPTION_PREMIUM' ? 'option premium axis' : 'underlying price axis'}`;
+      } catch (error) { status.textContent = `Chart unavailable: ${error.message}`; }
+    })();
+  }
+
+  function ideaCard(idea) {
+    const details = el('details', `idea-card idea-${side(idea).toLowerCase()} idea-${idea.status.toLowerCase()}`);
+    details.dataset.id = idea.idea_id;
+    const last = idea.events.at(-1);
+    const label = idea.contract ? idea.contract.label : idea.symbol;
+    const summary = el('summary');
+    const optionType = idea.contract?.option_type;
+    const action = idea.kind === 'OPTION' ? (['CE', 'PE'].includes(optionType)
+      ? `BUY ${optionType} · ${optionType === 'PE' ? 'bearish' : 'bullish'}` : 'Option type unavailable')
+      : side(idea) === 'BUY' ? 'BUY · stock' : side(idea) === 'SELL' ? 'SELL · stock idea' : 'Stock side unavailable';
+    if (optionType === 'PE') details.classList.add('idea-put');
+    summary.append(el('span', 'idea-side', action), el('strong', null, ` ${label} `),
+      el('span', 'idea-status', `${idea.status}${last?.type ? ` · ${last.type.replaceAll('_', ' ')}` : ''}`),
+      el('span', `idea-notify ${notified(idea) ? 'is-notified' : 'is-tracked'}`, notified(idea) ? 'INBOX EVENT' : 'TRACKED ONLY'),
+      el('span', 'idea-when', ` · triggered ${ist(idea.entry_at)}`));
+    if (targetHit(idea) && !/^TARGET(?:_\d+)?_HIT$/.test(last?.type || '')) {
+      const target = idea.events.filter(e => /^TARGET(?:_\d+)?_HIT$/.test(e.type)).at(-1);
+      summary.appendChild(el('span', 'idea-target', `Recorded ${target.type.replaceAll('_', ' ')}`));
+    }
+    summary.appendChild(el('span', 'idea-glance', `Entry ${money(idea.entry)} · Stop ${money(idea.stop)} · Targets ${(idea.targets || []).map(money).join(' / ') || 'unavailable'}`));
+    const quote = quoteState(idea);
+    details.dataset.quoteFresh = String(Boolean(quote.fresh));
+    details.classList.toggle('idea-stop-near', Boolean(quote.near));
+    summary.appendChild(el('span', 'idea-quote', quote.text));
+    summary.appendChild(el('span', 'idea-expand', 'Evidence, lifecycle & charts'));
+    details.appendChild(summary);
+    const identity = el('p', 'idea-identity', `Instrument: ${identityText(idea)}`);
+    const opened = idea.events[0]?.detail || {};
+    const initialStop = opened.stop ?? idea.stop;
+    const stopText = initialStop === idea.stop ? money(idea.stop) : `${money(initialStop)} (now ${money(idea.stop)})`;
+    const targets = (idea.horizon === 'SHORT_TERM' && opened.targets) ? `${opened.targets.map(money).join(' / ')} → revised ${idea.targets.map(money).join(' / ')}` : idea.targets.map(money).join(' / ');
+    const levels = el('p', 'idea-levels', `Entry ${money(idea.entry)} · Stop ${stopText} · Target${idea.targets.length > 1 ? 's' : ''} ${targets}`);
+    const why = el('div', 'idea-commentary');
+    why.append(el('h4', null, 'Why it triggered'));
+    const reasons = el('ul');
+    (idea.events[0]?.detail?.reasons || idea.reasons).forEach(r => reasons.appendChild(el('li', null, r)));
+    why.append(reasons, el('h4', null, 'What invalidates it'), el('p', null, invalidationText(idea)), el('h4', null, 'Lifecycle'));
+    const timeline = el('ol', 'idea-timeline');
+    idea.events.forEach(e => timeline.appendChild(el('li', null, `${ist(e.at)} · ${e.type.replaceAll('_', ' ')} at ${money(e.price)}`)));
+    why.appendChild(timeline);
+    const review = el('div', 'idea-review');
+    const reviewBtn = el('button', 'btn', 'Review this idea');
+    const explainBtn = el('button', 'btn', 'Explain with local AI');
+    reviewBtn.type = explainBtn.type = 'button';
+    const reviewOut = el('div', 'idea-review-out');
+    review.append(el('h4', null, 'Trade review'), reviewBtn, explainBtn, reviewOut);
+    async function runReview(narrative) {
+      reviewOut.textContent = narrative ? 'Asking local Ollama to explain the computed facts…' : 'Computing review…';
+      try {
+        const response = await fetch(`/api/orchestrator/ideas/${encodeURIComponent(idea.idea_id)}/review?mode=${mode}&narrative=${narrative}`);
+        const r = await window.readMarketJson(response);
+        if (!response.ok) throw new Error(r.detail || 'Review unavailable');
+        if (['NOT_ENTERED', 'INSUFFICIENT_EVIDENCE'].includes(r.outcome)) {
+          reviewOut.replaceChildren(el('p', null, r.outcome === 'NOT_ENTERED'
+            ? 'Not entered · no recorded trade activation. Returns and risk are not calculated.'
+            : 'Review unavailable · recorded trade evidence is incomplete.'));
+          (r.flags || []).forEach(flag => reviewOut.appendChild(el('p', null, flag)));
+          return;
+        }
+        const pct = v => (typeof v === 'number' ? `${v > 0 ? '+' : ''}${v}%` : '—');
+        const lines = [`Outcome ${r.outcome.replaceAll('_', ' ')}${r.result_pct != null ? ` (${pct(r.result_pct)})` : ''}`,
+          `Best move ${pct(r.max_favourable_excursion_pct)} · worst move ${pct(r.max_adverse_excursion_pct)} · initial risk ${r.initial_risk_pct}%`,
+          r.minutes_in_trade != null ? `Time in trade ${r.minutes_in_trade} min` : 'Still open',
+          r.converted ? `Converted: legs ${r.realised_legs.map(l => `${l.horizon} ${pct(l.return_pct)}`).join(', ')}` : null];
+        reviewOut.replaceChildren(...lines.filter(Boolean).map(t => el('p', null, t)));
+        const flags = el('ul', 'idea-flags');
+        (r.flags.length ? r.flags : ['No avoidable-failure flags from the deterministic checks.']).forEach(f => flags.appendChild(el('li', null, f)));
+        reviewOut.appendChild(flags);
+        if (r.narrative) reviewOut.append(el('p', 'idea-narrative', r.narrative), el('small', null, r.narrative_model));
+        if (r.narrative_error) reviewOut.appendChild(el('p', 'idea-narrative', r.narrative_error));
+      } catch (error) { reviewOut.textContent = `Review unavailable: ${error.message}`; }
+    }
+    reviewBtn.addEventListener('click', () => runReview(false));
+    explainBtn.addEventListener('click', () => runReview(true));
+    details.append(identity, levels, why, review);
+    let loaded = false;
+    details.addEventListener('toggle', () => {
+      if (!details.open || loaded) return;
+      loaded = true;
+      if (idea.kind === 'OPTION') {
+        chartBox(details, idea, 'contract', `Option premium · NFO:${idea.contract.tradingsymbol} (${idea.contract.label}) · 5m`);
+        chartBox(details, idea, 'underlying', `Underlying · NSE:${idea.symbol} · 15m · invalidation ${money(idea.underlying_invalidation)}`);
+      } else {
+        chartBox(details, idea, 'underlying', `Equity · NSE:${idea.symbol} · 15m`);
+      }
+    });
+    return details;
+  }
+
+  const triggered = idea => (idea.events || []).some(e => e.type === 'ACTIVATED' || e.type === 'NEW_IDEA');
+  // Mirrors /ideas?notified_only: an inbox event is not proof of Telegram delivery.
+  const notified = idea => idea.notify !== false && (idea.events || []).some(e => !(idea.silent_events || []).includes(e.event_id));
+
+  function renderApproaching() {
+    const rows = ['buy', 'sell'].flatMap(key => (lastTop?.stocks?.[key] || []).filter(r => r.status === 'APPROACHING'));
+    pendingStrip.replaceChildren(el('h3', null, `Approaching stock setups (not triggered) · ${mode === 'live' ? rows.length : '—'}`));
+    if (mode !== 'live') {
+      pendingStrip.appendChild(el('span', 'idea-empty', 'Approaching setups come from the live daily scan; the replay lists triggered ideas only.'));
+      return;
+    }
+    if (!rows.length) {
+      pendingStrip.appendChild(el('span', 'idea-empty', lastTop ? 'No approaching setups in the last daily scan.' : 'Daily scan unavailable.'));
+      return;
+    }
+    const list = el('div', 'pending-chips');
+    rows.forEach(r => {
+      const buy = r.side === 'BUY';
+      const chip = el('span', `pending-chip is-watch ${buy ? 'is-buy' : 'is-sell'}`,
+        `${buy ? '▲ BUY' : '▼ SELL'} ${r.symbol} ${buy ? 'above' : 'below'} ${money(r.trigger)} · ${r.distance_atr} ATR away`);
+      chip.title = [r.company, r.industry, `scan ${r.as_of}`, ...(r.reasons || [])].filter(Boolean).join(' · ');
+      list.appendChild(chip);
+    });
+    pendingStrip.appendChild(list);
+  }
+
+  function renderPending(all) {
+    if (segment === 'STOCK') { renderApproaching(); return; }
+    const rows = all.filter(i => !triggered(i) && (trackedBox.checked || notified(i)));
+    pendingStrip.replaceChildren(el('h3', null, `F&O watchlist & pending ideas · ${rows.length}`));
+    if (!rows.length) { pendingStrip.appendChild(el('span', 'idea-empty', 'Nothing on watch.')); return; }
+    const list = el('div', 'pending-chips');
+    rows.forEach(idea => {
+      const last = idea.events.at(-1);
+      const idea_ = idea.events.find(e => e.type === 'IDEA');
+      const when = ist(idea.events[0].at);
+      const text = idea_ ? `${idea.contract.label} · BUY ${idea_.detail.condition || 'above'} ${money(idea_.price)}`
+        + (last.type === 'IDEA_EXPIRED' ? ' · expired' : ' · pending') : `${idea.contract.label} · watch since ${when}`;
+      const chip = el('span', `pending-chip ${last.type === 'IDEA_EXPIRED' ? 'is-expired' : idea_ ? 'is-pending' : 'is-watch'}`, text);
+      chip.title = (idea.events[0].detail.reasons || idea.reasons || []).join(' · ');
+      list.appendChild(chip);
+    });
+    pendingStrip.appendChild(list);
+  }
+
+  function renderColumns(source) {
+    renderPending(source);
+    pendingSummary.textContent = pendingStrip.querySelector('h3')?.textContent || 'Watchlist & pending setups';
+    const all = source.filter(triggered);
+    const items = trackedBox.checked ? all : all.filter(notified);
+    trackedLabel.lastChild.textContent = ` Untracked (${all.filter(i => !notified(i)).length})`;
+    const matches = {ALL: () => true, ACTIVE: active, TARGET: targetHit,
+      STOP: i => active(i) && Boolean(quoteState(i).near), CLOSED: i => !active(i)};
+    for (const [key, {button, name}] of Object.entries(filterButtons)) {
+      button.textContent = `${name} · ${items.filter(matches[key]).length}`;
+      button.setAttribute('aria-pressed', String(lifecycleFilter === key));
+    }
+    const unavailable = items.filter(i => active(i) && !quoteState(i).fresh).length;
+    monitorNote.textContent = `Recorded ideas, not broker executions. ${segment === 'FNO'
+      ? `CE and PE are bought options. Stop approaching: within ${STOP_NEAR_PERCENT}% above the recorded stop, including breaches; verified live quotes ≤60s only. ${unavailable} active idea(s) lack a current quote.`
+      : 'Stock sell ideas are separate from options; review existing holdings, not an instruction to open a short. Current stock quote / stop proximity unavailable.'}`;
+    monitorNote.title = monitorNote.textContent;
+    const empty = mode !== 'live' ? 'No replay triggers in this segment. Run the replay.'
+      : segment === 'STOCK' ? 'No stock triggers in this response. Approaching setups are below.'
+        : 'No option triggers in this response. Watchlists and pending ideas are below.';
+    columns.dataset.segment = segment;
+    columns.dataset.priority = String(lifecycleFilter === 'ALL');
+    columns.replaceChildren();
+    const selected = items.filter(matches[lifecycleFilter]);
+    const groups = lifecycleFilter === 'ALL'
+      ? [['Stop approaching', i => active(i) && Boolean(quoteState(i).near)],
+        ['Active trades', i => active(i) && !quoteState(i).near && !targetHit(i)],
+        ['Target hits', i => targetHit(i) && !(active(i) && quoteState(i).near)],
+        ['Other recorded outcomes', i => !active(i) && !targetHit(i)]]
+      : [[filterButtons[lifecycleFilter].name, () => true]];
+    for (const [name, match] of groups) {
+      const rows = selected.filter(match).sort((a, b) => Number(Boolean(quoteState(b).near)) - Number(Boolean(quoteState(a).near))
+        || (Date.parse(b.events.at(-1)?.at) || 0) - (Date.parse(a.events.at(-1)?.at) || 0));
+      if (!rows.length && name === 'Other recorded outcomes') continue;
+      const group = el('section', 'idea-group');
+      group.appendChild(el('h3', null, `${name} · ${rows.length}`));
+      const grid = el('div', 'ideas-columns');
+      rows.forEach(idea => grid.appendChild(ideaCard(idea)));
+      group.appendChild(grid);
+      columns.appendChild(group);
+      if (!rows.length) {
+        const message = name === 'Stop approaching'
+          ? 'None verified · stale quotes cannot show proximity'
+          : name === 'Active trades' || name === 'Target hits' ? 'None'
+          : !items.length ? empty : 'No recorded ideas match this filter.';
+        group.appendChild(el('p', 'idea-empty', message));
+      }
+    }
+  }
+
+  let lastIdeas = [], lastTop = null;
+
+  function render() {
+    for (const [key, button] of Object.entries(segButtons)) {
+      button.setAttribute('aria-pressed', String(segment === key));
+      const live = lastIdeas.filter(i => ideaSegment(i) === key && triggered(i) && (trackedBox.checked || notified(i)));
+      const pending = lastInbox?.pending_by_segment?.[key]
+        ?? (lastInbox?.items || []).filter(i => itemSegment(i) === key && i.status === 'PENDING_APPROVAL').length;
+      button.querySelector('.segment-count').textContent = `${live.length} live · ${pending} to approve`;
+      button.classList.toggle('has-pending', pending > 0);
+    }
+    const openIds = new Set([...host.querySelectorAll('details.idea-card[open]')].map(d => d.dataset.id));
+    charts.forEach(list => list.forEach(chart => chart.remove()));
+    charts.clear();
+    renderColumns(lastIdeas.filter(i => ideaSegment(i) === segment));
+    host.querySelectorAll('details.idea-card').forEach(d => { if (openIds.has(d.dataset.id)) d.open = true; });
+    if (lastInbox) renderInbox(lastInbox);
+  }
+
+  async function decide(item, action, row) {
+    try {
+    const response = await fetch(`/api/orchestrator/inbox/${encodeURIComponent(item.event_id)}/${action}?mode=${mode}`,
+      {method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify({note: ''})});
+    const data = await window.readMarketJson(response);
+    row.querySelector('.inbox-state').textContent = response.ok ? data.status + (data.forward_status ? ` · ${data.forward_status}` : '') : (data.detail || 'failed');
+    if (response.ok) row.querySelectorAll('button').forEach(b => { b.disabled = true; });
+    } catch (error) {
+      row.querySelector('.inbox-state').textContent = `Request failed: ${error.message}. You can retry.`;
+    }
+  }
+
+  let inboxCategory = 'ALL', inboxOrder = mode === 'replay' ? 'timeline' : 'newest', lastInbox = null;
+  const CATEGORIES = [['ALL', 'All'], ['INDEX_PLAN', 'Index plan'], ['WATCHLIST', 'Watchlist'],
+    ['OPTION_IDEA', 'Option ideas'], ['STOCK_IDEA', 'Stock ideas'], ['TRADE', 'Trades'], ['MATCH', 'Matches external']];
+
+  function renderInbox(data) {
+    lastInbox = data;
+    const items = data.items.filter(i => itemSegment(i) === segment);
+    const pending = data.pending_by_segment?.[segment] ?? items.filter(i => i.status === 'PENDING_APPROVAL').length;
+    const controls = el('div', 'inbox-controls');
+    CATEGORIES.forEach(([key, text]) => {
+      const count = key === 'ALL' ? items.length : key === 'MATCH'
+        ? items.filter(i => i.title.includes('matches external')).length
+        : items.filter(i => i.category === key).length;
+      if (!count && key !== 'ALL') return;
+      const chip = el('button', `btn inbox-filter${inboxCategory === key ? ' is-on' : ''}`, `${text} ${count}`);
+      chip.type = 'button';
+      chip.addEventListener('click', () => { inboxCategory = key; renderInbox(lastInbox); });
+      controls.appendChild(chip);
+    });
+    const order = el('button', 'btn inbox-filter', inboxOrder === 'timeline' ? '↕ Timeline' : '↕ Newest');
+    order.type = 'button';
+    order.title = inboxOrder === 'timeline' ? 'Ordered by session timeline · click for newest first' : 'Newest first · click for session timeline';
+    order.addEventListener('click', () => { inboxOrder = inboxOrder === 'timeline' ? 'newest' : 'timeline'; renderInbox(lastInbox); });
+    controls.appendChild(order);
+    inbox.replaceChildren(el('h3', null, `${segment === 'STOCK' ? 'Stock' : 'F&O'} approval inbox · ${pending} pending`),
+      Object.assign(el('p', 'inbox-note', mode === 'replay' ? 'TEST · never forwarded'
+        : data.forwarding_enabled ? 'Telegram forwarding ON' : 'Telegram forwarding OFF · approval recorded only'), {
+        title: mode === 'replay' ? 'TEST items can be approved for review but are never forwarded to Telegram.'
+          : data.forwarding_enabled ? 'Approved items are forwarded to the Telegram notifier.'
+            : 'Forwarding is controlled by NOTIFICATION_FORWARDING_ENABLED and is OFF.'}), controls);
+    const chosen = items.filter(i => inboxCategory === 'ALL' || (inboxCategory === 'MATCH'
+      ? i.title.includes('matches external') : i.category === inboxCategory));
+    if (!chosen.length) inbox.appendChild(el('p', 'idea-empty', segment === 'STOCK'
+      ? 'No stock notifications yet.' : 'No F&O notifications yet.'));
+    const stamp = i => i.event_at || i.received_at;
+    chosen.sort((a, b) => inboxOrder === 'timeline' ? stamp(a).localeCompare(stamp(b)) : stamp(b).localeCompare(stamp(a)));
+    chosen.slice(0, 150).forEach(item => {
+      const row = el('details', `inbox-item inbox-${item.status.toLowerCase()}`);
+      row.open = item.status === 'PENDING_APPROVAL' && inbox.querySelectorAll('details[open]').length < 3;
+      const when = item.event_at ? `${ist(item.event_at)} · ` : '';
+      row.append(el('summary', null, `${when}${item.title}`), el('pre', 'inbox-message', item.message));
+      const actions = el('div', 'inbox-actions');
+      actions.appendChild(el('span', 'inbox-state', item.status + (item.forward_status ? ` · ${item.forward_status}` : '')));
+      if (item.status === 'PENDING_APPROVAL') {
+        const approve = el('button', 'btn btn-primary', 'Approve');
+        const reject = el('button', 'btn', 'Reject');
+        approve.type = reject.type = 'button';
+        approve.addEventListener('click', () => decide(item, 'approve', row));
+        reject.addEventListener('click', () => decide(item, 'reject', row));
+        actions.append(approve, reject);
+      }
+      row.appendChild(actions);
+      inbox.appendChild(row);
+    });
+  }
+
+  async function refresh() {
+    try {
+      testMode = await (await fetch('/api/orchestrator/test-mode')).json();
+      if (!testMode.enabled && mode === 'replay') mode = 'live';
+      replayBtn.hidden = !testMode.enabled;
+      runBtn.hidden = mode !== 'replay' || !testMode.active;
+      liveBtn.setAttribute('aria-pressed', String(mode === 'live'));
+      replayBtn.setAttribute('aria-pressed', String(mode === 'replay'));
+      banner.hidden = mode !== 'replay';
+      banner.textContent = `${testMode.label} — signals replayed from recorded market data (${(testMode.replay?.default_sessions || []).join(', ')}). Not live recommendations; never forwarded. Disable in ${testMode.settings_file}.`;
+      const [ideasResponse, inboxResponse, topResponse] = await Promise.all([
+        fetch(`/api/orchestrator/ideas?mode=${mode}&limit=400&notified_only=${!trackedBox.checked}`),
+        fetch(`/api/orchestrator/inbox?mode=${mode}&limit=500`),
+        mode === 'live' ? fetch('/api/orchestrator/ideas/top?n=10').catch(() => null) : Promise.resolve(null)]);
+      const ideas = await ideasResponse.json();
+      if (!ideasResponse.ok) throw new Error(ideas.detail || 'Ideas unavailable');
+      lastIdeas = ideas.items;
+      lastTop = topResponse && topResponse.ok ? await topResponse.json() : null;
+      lastInbox = inboxResponse.ok ? await inboxResponse.json() : null;
+      if (!lastInbox) inbox.replaceChildren(el('p', 'idea-empty', 'Approval inbox unavailable.'));
+      render();
+      report.replaceChildren();
+      if (mode === 'replay') {
+        const r = await fetch('/api/orchestrator/replay/ideas/report');
+        if (r.ok) {
+          const data = await r.json();
+          const v = data.validation || {};
+          const reproduced = (data.reference_comparison || []).filter(x => x.reproduced).length;
+          report.textContent = `Replay ${data.sessions.join(', ')} · ${data.symbols_with_data} stocks · new ideas per session ${JSON.stringify(data.new_ideas_per_session)} · outcomes ${JSON.stringify(data.outcomes)} · reference alerts reproduced ${reproduced}/${(data.reference_comparison || []).length} · point-in-time problems ${(v.point_in_time_and_ordering_problems || []).length} · duplicates ${(v.duplicate_ideas || []).length} · missed triggers ${(v.missed_triggers || []).length}`;
+        }
+      }
+    } catch (error) {
+      columns.replaceChildren(el('p', 'idea-empty', `Ideas unavailable: ${error.message}. Retry when the service is available.`));
+      inbox.replaceChildren(el('p', 'idea-empty', 'Approval inbox unavailable. No approval status is inferred.'));
+    }
+  }
+  refresh();
+  setInterval(() => { if (!document.hidden && !host.hidden) refresh(); }, 60000);
+})();

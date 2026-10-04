@@ -1,0 +1,99 @@
+"""Read-only catalogue and chart watch; never creates a strategy decision."""
+import asyncio
+import csv
+import io
+import math
+import time
+from datetime import date
+
+
+def parse_instruments(text, today=None):
+    today = today or date.today()
+    rows = []
+    for raw in csv.DictReader(io.StringIO(text)):
+        try:
+            token = int(raw['instrument_token'])
+            if token <= 0:
+                continue
+            exchange = raw.get('exchange', '')
+            segment = raw.get('segment', '')
+            side = raw.get('instrument_type', '')
+            expiry = raw.get('expiry', '')
+            strike = float(raw.get('strike') or 0)
+            if exchange == 'NFO':
+                if segment != 'NFO-OPT' or side not in {'CE', 'PE'}:
+                    continue
+                if date.fromisoformat(expiry) < today or not math.isfinite(strike) or strike <= 0:
+                    continue
+            elif exchange != 'NSE' or segment not in {'INDICES', 'NSE'}:
+                continue
+            rows.append({'instrument_token': token, 'provider_symbol': f"{exchange}:{raw['tradingsymbol']}",
+                'display_name': raw.get('name') or raw['tradingsymbol'],
+                'underlying': raw.get('name') or raw['tradingsymbol'],
+                'symbol': raw['tradingsymbol'], 'exchange': exchange, 'segment': segment,
+                'option_type': side if exchange == 'NFO' else None, 'expiry': expiry or None,
+                'strike': strike if exchange == 'NFO' else None,
+                'lot_size': int(raw.get('lot_size') or 1)})
+        except (ValueError, KeyError, TypeError):
+            continue
+    return rows
+
+
+class WatchMarket:
+    def __init__(self, manager):
+        self.manager = manager
+        self.rows = []
+        self.loaded_at = 0
+        self.lock = asyncio.Lock()
+
+    async def catalogue(self):
+        from zoneinfo import ZoneInfo
+        from datetime import datetime
+        async with self.lock:
+            if self.rows and time.monotonic() - self.loaded_at < 3600:
+                return self.rows
+            key, token = self.manager._zerodha_credentials()
+            if not key or not token:
+                raise ValueError('Kite credentials unavailable; contract discovery cannot be fabricated')
+            rows = []
+            for exchange in ('NSE', 'NFO'):
+                import httpx
+                try:
+                    response = await self.manager.client.get(
+                        f'{self.manager.settings.zerodha_api_base_url}/instruments/{exchange}',
+                        headers={'X-Kite-Version': '3', 'Authorization': f'token {key}:{token}'})
+                except httpx.HTTPError as exc:
+                    raise ValueError(f'Kite catalogue network failure ({type(exc).__name__})') from exc
+                if response.status_code != 200:
+                    raise ValueError(f'Kite instrument catalogue unavailable ({response.status_code})')
+                rows.extend(await asyncio.to_thread(parse_instruments, response.text,
+                    datetime.now(ZoneInfo('Asia/Kolkata')).date()))
+            if not rows:
+                raise ValueError('Kite returned no supported instruments')
+            self.rows, self.loaded_at = rows, time.monotonic()
+            return rows
+
+    async def resolve(self, token):
+        matches = [r for r in await self.catalogue() if r['instrument_token'] == token]
+        if len(matches) != 1:
+            raise ValueError('Instrument must match exactly one current catalogue entry')
+        return matches[0]
+
+
+def related_instruments(selected, rows):
+    """Explicit broker roots. Stocks show their own underlying and NIFTY benchmark."""
+    names = {'NIFTY': 'NIFTY 50', 'BANKNIFTY': 'NIFTY BANK',
+        'FINNIFTY': 'NIFTY FIN SERVICE', 'MIDCPNIFTY': 'NIFTY MID SELECT',
+        'NIFTYNXT50': 'NIFTY NEXT 50'}
+    root = selected['underlying']
+    wanted = names.get(root, root)
+    matches = [r for r in rows if r['exchange'] == 'NSE' and r['symbol'] == wanted]
+    if selected['exchange'] == 'NSE':
+        matches = [selected]
+    # Never guess a sector/index mapping from partial symbol matches.
+    benchmark = [r for r in rows if r['segment'] == 'INDICES' and r['symbol'] == 'NIFTY 50']
+    result = []
+    for row in matches + benchmark:
+        if row['instrument_token'] not in {r['instrument_token'] for r in result}:
+            result.append(row)
+    return result

@@ -1,0 +1,766 @@
+{
+  "mode": "REAL_CACHED_NEWS",
+  "dataset_sha256": "bc33f17c4141aaafcf14e78c2026ee4825b8bb16c6e6f8e8fb7ef2922de18589",
+  "document_count": 287,
+  "query_count": 20,
+  "label_method": "Agent-authored provisional title-derived labels; not independent human judgement.",
+  "generated_at": "2026-10-02T13:51:27.140882+00:00",
+  "embedding_model": "nomic-embed-text:v1.5",
+  "embedding_digest": "0a109f422b47e3a30ba2b10eca18548e944e8a23073ee3f3e947efcf3c45e59f",
+  "dimension": 768,
+  "document_indexing_ms": 16424.65059999813,
+  "results": {
+    "hash_lexical": {
+      "k": 5,
+      "case_count": 20,
+      "answerable_count": 20,
+      "unanswerable_count": 0,
+      "mean_recall_at_k": 0.8,
+      "mean_reciprocal_rank": 0.7125,
+      "unanswerable_false_result_rate": null,
+      "p50_ms": 16.335299995262176,
+      "p95_ms": 31.785600003786385,
+      "cases": [
+        {
+          "case_id": "real-0",
+          "category": "real_news",
+          "expected": [
+            "market_news:raw-0de0381c71168f47"
+          ],
+          "returned": [
+            "market_news:raw-5d745e5951bc8cff",
+            "market_news:raw-f591b0ea282276dd",
+            "market_news:raw-fc30ff5426530d39",
+            "market_news:raw-6f55ff9948bf7bb2",
+            "market_news:raw-82a94ffcf097a54c"
+          ],
+          "recall_at_k": 0.0,
+          "reciprocal_rank": 0,
+          "unexpected_result_on_unanswerable": null,
+          "latency_ms": 19.93899999797577
+        },
+        {
+          "case_id": "real-1",
+          "category": "real_news",
+          "expected": [
+            "market_news:raw-fb30ff55d081b8e7"
+          ],
+          "returned": [
+            "market_news:raw-605dfb0af74c5295",
+            "market_news:raw-8c34fc65b9b5f637",
+            "market_news:raw-e0e78c615cccbeed",
+            "market_news:raw-fb30ff55d081b8e7",
+            "market_news:raw-6f316097b1e7f640"
+          ],
+          "recall_at_k": 1.0,
+          "reciprocal_rank": 0.25,
+          "unexpected_result_on_unanswerable": null,
+          "latency_ms": 17.567000002600253
+        },
+        {
+          "case_id": "real-3",
+          "category": "real_news",
+          "expected": [
+            "market_news:raw-971435e34a33e9ac"
+          ],
+          "returned": [
+            "market_news:raw-fc30ff5426530d39",
+            "market_news:raw-6f55ff9948bf7bb2",
+            "market_news:raw-82a94ffcf097a54c",
+            "market_news:raw-0de0381c71168f47",
+            "market_news:raw-3c6579f7dfc8e969"
+          ],
+          "recall_at_k": 0.0,
+          "reciprocal_rank": 0,
+          "unexpected_result_on_unanswerable": null,
+          "latency_ms": 7.595899995067157
+        },
+        {
+          "case_id": "real-5",
+          "category": "real_news",
+          "expected": [
+            "market_news:raw-8831ff4637efa5ad"
+          ],
+          "returned": [
+            "market_news:raw-e178d03e6e3b8e3f",
+            "market_news:raw-82f63e3fa2bf11ef",
+            "market_news:raw-f0c9d064745b2897",
+            "market_news:raw-5573f84d0c60ffc6",
+            "market_news:raw-9bec27422bb09c4d"
+          ],
+          "recall_at_k": 0.0,
+          "reciprocal_rank": 0,
+          "unexpected_result_on_unanswerable": null,
+          "latency_ms": 13.082999998005107
+        },
+        {
+          "case_id": "real-6",
+          "category": "real_news",
+          "expected": [
+            "market_news:raw-8a740e5f237f4cb0"
+          ],
+          "returned": [
+            "market_news:raw-8a740e5f237f4cb0",
+            "market_news:raw-36521a0d656669d0",
+            "market_news:raw-3a837dd6552f6fd0",
+            "market_news:raw-0a9a57608606c5ca",
+            "market_news:raw-66cba23925c3d39b"
+          ],
+          "recall_at_k": 1.0,
+          "reciprocal_rank": 1.0,
+          "unexpected_result_on_unanswerable": null,
+          "latency_ms": 31.785600003786385
+        },
+        {
+          "case_id": "real-7",
+          "category": "real_news",
+          "expected": [
+            "market_news:raw-43c79812e6b9206c"
+          ],
+          "returned": [
+            "market_news:raw-43c79812e6b9206c",
+            "market_news:raw-b9f8a37b9d4623ca",
+            "market_news:raw-d63278486438e215",
+            "market_news:raw-3e538f0c0263eb8a",
+            "market_news:raw-69b3f30380dd4938"
+          ],
+          "recall_at_k": 1.0,
+          "reciprocal_rank": 1.0,
+          "unexpected_result_on_unanswerable": null,
+          "latency_ms": 10.32340000529075
+        },
+        {
+          "case_id": "real-10",
+          "category": "real_news",
+          "expected": [
+            "market_news:raw-34e97bbb69d190e0"
+          ],
+          "returned": [
+            "market_news:raw-34e97bbb69d190e0",
+            "market_news:raw-43c79812e6b9206c",
+            "market_news:raw-91c47ec5b134892b",
+            "market_news:raw-418c8b601d7c94df",
+            "market_news:raw-8c17e35538108abb"
+          ],
+          "recall_at_k": 1.0,
+          "reciprocal_rank": 1.0,
+          "unexpected_result_on_unanswerable": null,
+          "latency_ms": 17.167599995445926
+        },
+        {
+          "case_id": "real-12",
+          "category": "real_news",
+          "expected": [
+            "market_news:raw-093a22fc4823f96c"
+          ],
+          "returned": [
+            "market_news:raw-5d745e5951bc8cff",
+            "market_news:raw-f591b0ea282276dd",
+            "market_news:raw-605dfb0af74c5295",
+            "market_news:raw-e2b27f3d67040aac",
+            "market_news:raw-1ad63f9095d04cfa"
+          ],
+          "recall_at_k": 0.0,
+          "reciprocal_rank": 0,
+          "unexpected_result_on_unanswerable": null,
+          "latency_ms": 23.29250000184402
+        },
+        {
+          "case_id": "real-15",
+          "category": "real_news",
+          "expected": [
+            "market_news:raw-227e0335fd2ecfb4"
+          ],
+          "returned": [
+            "market_news:raw-573919acb03bea96",
+            "market_news:raw-227e0335fd2ecfb4",
+            "market_news:raw-5573f84d0c60ffc6",
+            "market_news:raw-9bec27422bb09c4d",
+            "market_news:raw-d147885b642d8eda"
+          ],
+          "recall_at_k": 1.0,
+          "reciprocal_rank": 0.5,
+          "unexpected_result_on_unanswerable": null,
+          "latency_ms": 14.292899999418296
+        },
+        {
+          "case_id": "real-16",
+          "category": "real_news",
+          "expected": [
+            "market_news:raw-1584e14c414ba04e"
+          ],
+          "returned": [
+            "market_news:raw-1584e14c414ba04e",
+            "market_news:raw-43c79812e6b9206c",
+            "market_news:raw-c2a96d10aedc2a2e",
+            "market_news:raw-bd29ba8f81e2e013",
+            "market_news:raw-dec7dc4a596de9a7"
+          ],
+          "recall_at_k": 1.0,
+          "reciprocal_rank": 1.0,
+          "unexpected_result_on_unanswerable": null,
+          "latency_ms": 16.335299995262176
+        },
+        {
+          "case_id": "real-17",
+          "category": "real_news",
+          "expected": [
+            "market_news:raw-28ddf9ea93390777"
+          ],
+          "returned": [
+            "market_news:raw-28ddf9ea93390777",
+            "market_news:raw-e9d2b803a0bc0bc4",
+            "market_news:raw-d485fa0fde73c4b7",
+            "market_news:raw-5d745e5951bc8cff",
+            "market_news:raw-f591b0ea282276dd"
+          ],
+          "recall_at_k": 1.0,
+          "reciprocal_rank": 1.0,
+          "unexpected_result_on_unanswerable": null,
+          "latency_ms": 15.39030000276398
+        },
+        {
+          "case_id": "real-18",
+          "category": "real_news",
+          "expected": [
+            "market_news:raw-d485fa0fde73c4b7"
+          ],
+          "returned": [
+            "market_news:raw-36521a0d656669d0",
+            "market_news:raw-d485fa0fde73c4b7",
+            "market_news:raw-f0c9d064745b2897",
+            "market_news:raw-80e809db41d13f54",
+            "market_news:raw-0a9a57608606c5ca"
+          ],
+          "recall_at_k": 1.0,
+          "reciprocal_rank": 0.5,
+          "unexpected_result_on_unanswerable": null,
+          "latency_ms": 31.510799999523442
+        },
+        {
+          "case_id": "real-21",
+          "category": "real_news",
+          "expected": [
+            "market_news:raw-87911110aa1bddbc"
+          ],
+          "returned": [
+            "market_news:raw-87911110aa1bddbc",
+            "market_news:raw-c2a96d10aedc2a2e",
+            "market_news:raw-a7139420fd58af07",
+            "market_news:raw-0a9a57608606c5ca",
+            "market_news:raw-36521a0d656669d0"
+          ],
+          "recall_at_k": 1.0,
+          "reciprocal_rank": 1.0,
+          "unexpected_result_on_unanswerable": null,
+          "latency_ms": 31.764599996677134
+        },
+        {
+          "case_id": "real-23",
+          "category": "real_news",
+          "expected": [
+            "market_news:raw-66cba23925c3d39b"
+          ],
+          "returned": [
+            "market_news:raw-66cba23925c3d39b",
+            "market_news:raw-e178d03e6e3b8e3f",
+            "market_news:raw-82f63e3fa2bf11ef",
+            "market_news:raw-3a837dd6552f6fd0",
+            "market_news:raw-f6a7e0e813945f92"
+          ],
+          "recall_at_k": 1.0,
+          "reciprocal_rank": 1.0,
+          "unexpected_result_on_unanswerable": null,
+          "latency_ms": 14.61600000038743
+        },
+        {
+          "case_id": "real-28",
+          "category": "real_news",
+          "expected": [
+            "market_news:raw-53882071054a3929"
+          ],
+          "returned": [
+            "market_news:raw-53882071054a3929",
+            "market_news:raw-e96c06d549276bed",
+            "market_news:raw-794df3e088f0545d",
+            "market_news:raw-27de1ae22628825f",
+            "market_news:raw-82f63e3fa2bf11ef"
+          ],
+          "recall_at_k": 1.0,
+          "reciprocal_rank": 1.0,
+          "unexpected_result_on_unanswerable": null,
+          "latency_ms": 7.830099995771889
+        },
+        {
+          "case_id": "real-29",
+          "category": "real_news",
+          "expected": [
+            "market_news:raw-0773b4561a162f6a"
+          ],
+          "returned": [
+            "market_news:raw-0773b4561a162f6a",
+            "market_news:raw-cb60ba52bf78fcf7",
+            "market_news:raw-f6a7e0e813945f92",
+            "market_news:raw-fefb84797848ef5c",
+            "market_news:raw-645c75f8c3a3bd68"
+          ],
+          "recall_at_k": 1.0,
+          "reciprocal_rank": 1.0,
+          "unexpected_result_on_unanswerable": null,
+          "latency_ms": 31.776099996932317
+        },
+        {
+          "case_id": "real-40",
+          "category": "real_news",
+          "expected": [
+            "market_news:raw-e57d8821984bc6c4"
+          ],
+          "returned": [
+            "market_news:raw-e57d8821984bc6c4",
+            "market_news:raw-636bce42f24b0faa",
+            "market_news:raw-4dcb9e4b50736383",
+            "market_news:raw-b4e36b5203d8b38a",
+            "market_news:raw-331dadb8fa4fef32"
+          ],
+          "recall_at_k": 1.0,
+          "reciprocal_rank": 1.0,
+          "unexpected_result_on_unanswerable": null,
+          "latency_ms": 10.447799999383278
+        },
+        {
+          "case_id": "real-41",
+          "category": "real_news",
+          "expected": [
+            "market_news:raw-1332988e80c5b7e9"
+          ],
+          "returned": [
+            "market_news:raw-1332988e80c5b7e9",
+            "market_news:raw-c5b7de810e5a23c5",
+            "market_news:raw-0a9a57608606c5ca",
+            "market_news:raw-0cf69ee9e1545c56",
+            "market_news:raw-fc30ff5426530d39"
+          ],
+          "recall_at_k": 1.0,
+          "reciprocal_rank": 1.0,
+          "unexpected_result_on_unanswerable": null,
+          "latency_ms": 31.90389999508625
+        },
+        {
+          "case_id": "real-42",
+          "category": "real_news",
+          "expected": [
+            "market_news:raw-97af5b88b7c3cfe6"
+          ],
+          "returned": [
+            "market_news:raw-97af5b88b7c3cfe6",
+            "market_news:raw-418c8b601d7c94df",
+            "market_news:raw-d3f3dc62ab492553",
+            "market_news:raw-4dcb9e4b50736383",
+            "market_news:raw-eb78c202dd7f2970"
+          ],
+          "recall_at_k": 1.0,
+          "reciprocal_rank": 1.0,
+          "unexpected_result_on_unanswerable": null,
+          "latency_ms": 12.204900005599484
+        },
+        {
+          "case_id": "real-53",
+          "category": "real_news",
+          "expected": [
+            "market_news:raw-3c6579f7dfc8e969"
+          ],
+          "returned": [
+            "market_news:raw-3c6579f7dfc8e969",
+            "market_news:raw-0a6c1c03fcac173a",
+            "market_news:raw-ca10575abcdb7364",
+            "market_news:raw-e9d2b803a0bc0bc4",
+            "market_news:raw-e75484eeb9051545"
+          ],
+          "recall_at_k": 1.0,
+          "reciprocal_rank": 1.0,
+          "unexpected_result_on_unanswerable": null,
+          "latency_ms": 22.908600003574975
+        }
+      ]
+    },
+    "learned_cosine": {
+      "k": 5,
+      "case_count": 20,
+      "answerable_count": 20,
+      "unanswerable_count": 0,
+      "mean_recall_at_k": 1.0,
+      "mean_reciprocal_rank": 0.8391666666666667,
+      "unanswerable_false_result_rate": null,
+      "p50_ms": 35.91739999683341,
+      "p95_ms": 1855.0926000025356,
+      "cases": [
+        {
+          "case_id": "real-0",
+          "category": "real_news",
+          "expected": [
+            "market_news:raw-0de0381c71168f47"
+          ],
+          "returned": [
+            "market_news:raw-fc30ff5426530d39",
+            "market_news:raw-6f55ff9948bf7bb2",
+            "market_news:raw-82a94ffcf097a54c",
+            "market_news:raw-0de0381c71168f47",
+            "market_news:raw-573919acb03bea96"
+          ],
+          "recall_at_k": 1.0,
+          "reciprocal_rank": 0.25,
+          "unexpected_result_on_unanswerable": null,
+          "latency_ms": 36.895999997796025
+        },
+        {
+          "case_id": "real-1",
+          "category": "real_news",
+          "expected": [
+            "market_news:raw-fb30ff55d081b8e7"
+          ],
+          "returned": [
+            "market_news:raw-6f316097b1e7f640",
+            "market_news:raw-b22d6aee6ed66da1",
+            "market_news:raw-8c34fc65b9b5f637",
+            "market_news:raw-e0e78c615cccbeed",
+            "market_news:raw-fb30ff55d081b8e7"
+          ],
+          "recall_at_k": 1.0,
+          "reciprocal_rank": 0.2,
+          "unexpected_result_on_unanswerable": null,
+          "latency_ms": 35.148700000718236
+        },
+        {
+          "case_id": "real-3",
+          "category": "real_news",
+          "expected": [
+            "market_news:raw-971435e34a33e9ac"
+          ],
+          "returned": [
+            "market_news:raw-fefb84797848ef5c",
+            "market_news:raw-645c75f8c3a3bd68",
+            "market_news:raw-971435e34a33e9ac",
+            "market_news:raw-3c6579f7dfc8e969",
+            "market_news:raw-689d71b62a757f51"
+          ],
+          "recall_at_k": 1.0,
+          "reciprocal_rank": 0.3333333333333333,
+          "unexpected_result_on_unanswerable": null,
+          "latency_ms": 35.55459999915911
+        },
+        {
+          "case_id": "real-5",
+          "category": "real_news",
+          "expected": [
+            "market_news:raw-8831ff4637efa5ad"
+          ],
+          "returned": [
+            "market_news:raw-8831ff4637efa5ad",
+            "market_news:raw-f0c9d064745b2897",
+            "market_news:raw-d3cdd439b90fa202",
+            "market_news:raw-7c866ab35cc13e90",
+            "market_news:raw-d369d7a6cbe725bd"
+          ],
+          "recall_at_k": 1.0,
+          "reciprocal_rank": 1.0,
+          "unexpected_result_on_unanswerable": null,
+          "latency_ms": 34.92969999933848
+        },
+        {
+          "case_id": "real-6",
+          "category": "real_news",
+          "expected": [
+            "market_news:raw-8a740e5f237f4cb0"
+          ],
+          "returned": [
+            "market_news:raw-8a740e5f237f4cb0",
+            "market_news:raw-3a837dd6552f6fd0",
+            "market_news:raw-d485fa0fde73c4b7",
+            "market_news:raw-36521a0d656669d0",
+            "market_news:raw-9f96d267685bd370"
+          ],
+          "recall_at_k": 1.0,
+          "reciprocal_rank": 1.0,
+          "unexpected_result_on_unanswerable": null,
+          "latency_ms": 36.05719999904977
+        },
+        {
+          "case_id": "real-7",
+          "category": "real_news",
+          "expected": [
+            "market_news:raw-43c79812e6b9206c"
+          ],
+          "returned": [
+            "market_news:raw-43c79812e6b9206c",
+            "market_news:raw-34e97bbb69d190e0",
+            "market_news:raw-cb60ba52bf78fcf7",
+            "market_news:raw-87911110aa1bddbc",
+            "market_news:raw-1b8d088070959f18"
+          ],
+          "recall_at_k": 1.0,
+          "reciprocal_rank": 1.0,
+          "unexpected_result_on_unanswerable": null,
+          "latency_ms": 35.84910000063246
+        },
+        {
+          "case_id": "real-10",
+          "category": "real_news",
+          "expected": [
+            "market_news:raw-34e97bbb69d190e0"
+          ],
+          "returned": [
+            "market_news:raw-34e97bbb69d190e0",
+            "market_news:raw-0773b4561a162f6a",
+            "market_news:raw-22edba758282f79b",
+            "market_news:raw-ca10575abcdb7364",
+            "market_news:raw-8c17e35538108abb"
+          ],
+          "recall_at_k": 1.0,
+          "reciprocal_rank": 1.0,
+          "unexpected_result_on_unanswerable": null,
+          "latency_ms": 35.84789999877103
+        },
+        {
+          "case_id": "real-12",
+          "category": "real_news",
+          "expected": [
+            "market_news:raw-093a22fc4823f96c"
+          ],
+          "returned": [
+            "market_news:raw-093a22fc4823f96c",
+            "market_news:raw-e3e2134a3828257f",
+            "market_news:raw-d7c91e3bd2fd02e8",
+            "market_news:raw-885840265f65e2b1",
+            "market_news:raw-1a2c03dd5dbbef0c"
+          ],
+          "recall_at_k": 1.0,
+          "reciprocal_rank": 1.0,
+          "unexpected_result_on_unanswerable": null,
+          "latency_ms": 5896.1011999999755
+        },
+        {
+          "case_id": "real-15",
+          "category": "real_news",
+          "expected": [
+            "market_news:raw-227e0335fd2ecfb4"
+          ],
+          "returned": [
+            "market_news:raw-573919acb03bea96",
+            "market_news:raw-227e0335fd2ecfb4",
+            "market_news:raw-965196e672cfcb81",
+            "market_news:raw-ec465d7dc711184d",
+            "market_news:raw-fc30ff5426530d39"
+          ],
+          "recall_at_k": 1.0,
+          "reciprocal_rank": 0.5,
+          "unexpected_result_on_unanswerable": null,
+          "latency_ms": 1855.0926000025356
+        },
+        {
+          "case_id": "real-16",
+          "category": "real_news",
+          "expected": [
+            "market_news:raw-1584e14c414ba04e"
+          ],
+          "returned": [
+            "market_news:raw-1584e14c414ba04e",
+            "market_news:raw-cdd79de34937d8ee",
+            "market_news:raw-28ddf9ea93390777",
+            "market_news:raw-f0c9d064745b2897",
+            "market_news:raw-66cba23925c3d39b"
+          ],
+          "recall_at_k": 1.0,
+          "reciprocal_rank": 1.0,
+          "unexpected_result_on_unanswerable": null,
+          "latency_ms": 36.066199994820636
+        },
+        {
+          "case_id": "real-17",
+          "category": "real_news",
+          "expected": [
+            "market_news:raw-28ddf9ea93390777"
+          ],
+          "returned": [
+            "market_news:raw-28ddf9ea93390777",
+            "market_news:raw-3a837dd6552f6fd0",
+            "market_news:raw-d485fa0fde73c4b7",
+            "market_news:raw-87911110aa1bddbc",
+            "market_news:raw-36521a0d656669d0"
+          ],
+          "recall_at_k": 1.0,
+          "reciprocal_rank": 1.0,
+          "unexpected_result_on_unanswerable": null,
+          "latency_ms": 35.82119999919087
+        },
+        {
+          "case_id": "real-18",
+          "category": "real_news",
+          "expected": [
+            "market_news:raw-d485fa0fde73c4b7"
+          ],
+          "returned": [
+            "market_news:raw-d485fa0fde73c4b7",
+            "market_news:raw-36521a0d656669d0",
+            "market_news:raw-3a837dd6552f6fd0",
+            "market_news:raw-87911110aa1bddbc",
+            "market_news:raw-28ddf9ea93390777"
+          ],
+          "recall_at_k": 1.0,
+          "reciprocal_rank": 1.0,
+          "unexpected_result_on_unanswerable": null,
+          "latency_ms": 35.91739999683341
+        },
+        {
+          "case_id": "real-21",
+          "category": "real_news",
+          "expected": [
+            "market_news:raw-87911110aa1bddbc"
+          ],
+          "returned": [
+            "market_news:raw-87911110aa1bddbc",
+            "market_news:raw-c2a96d10aedc2a2e",
+            "market_news:raw-9f96d267685bd370",
+            "market_news:raw-28ddf9ea93390777",
+            "market_news:raw-3a837dd6552f6fd0"
+          ],
+          "recall_at_k": 1.0,
+          "reciprocal_rank": 1.0,
+          "unexpected_result_on_unanswerable": null,
+          "latency_ms": 37.25119999580784
+        },
+        {
+          "case_id": "real-23",
+          "category": "real_news",
+          "expected": [
+            "market_news:raw-66cba23925c3d39b"
+          ],
+          "returned": [
+            "market_news:raw-66cba23925c3d39b",
+            "market_news:raw-cdd79de34937d8ee",
+            "market_news:raw-87911110aa1bddbc",
+            "market_news:raw-28ddf9ea93390777",
+            "market_news:raw-c2a96d10aedc2a2e"
+          ],
+          "recall_at_k": 1.0,
+          "reciprocal_rank": 1.0,
+          "unexpected_result_on_unanswerable": null,
+          "latency_ms": 36.888499998894986
+        },
+        {
+          "case_id": "real-28",
+          "category": "real_news",
+          "expected": [
+            "market_news:raw-53882071054a3929"
+          ],
+          "returned": [
+            "market_news:raw-e96c06d549276bed",
+            "market_news:raw-53882071054a3929",
+            "market_news:raw-794df3e088f0545d",
+            "market_news:raw-27de1ae22628825f",
+            "market_news:raw-c17fd8fda425edf2"
+          ],
+          "recall_at_k": 1.0,
+          "reciprocal_rank": 0.5,
+          "unexpected_result_on_unanswerable": null,
+          "latency_ms": 35.32269999413984
+        },
+        {
+          "case_id": "real-29",
+          "category": "real_news",
+          "expected": [
+            "market_news:raw-0773b4561a162f6a"
+          ],
+          "returned": [
+            "market_news:raw-0773b4561a162f6a",
+            "market_news:raw-e7537a465558aa74",
+            "market_news:raw-cb60ba52bf78fcf7",
+            "market_news:raw-ce2799bb0e0664ba",
+            "market_news:raw-f6a7e0e813945f92"
+          ],
+          "recall_at_k": 1.0,
+          "reciprocal_rank": 1.0,
+          "unexpected_result_on_unanswerable": null,
+          "latency_ms": 36.46610000578221
+        },
+        {
+          "case_id": "real-40",
+          "category": "real_news",
+          "expected": [
+            "market_news:raw-e57d8821984bc6c4"
+          ],
+          "returned": [
+            "market_news:raw-e57d8821984bc6c4",
+            "market_news:raw-eb78c202dd7f2970",
+            "market_news:raw-5c24c072bbdbf11d",
+            "market_news:raw-66fa2f5d377e4186",
+            "market_news:raw-39fd9fa8eaa20caa"
+          ],
+          "recall_at_k": 1.0,
+          "reciprocal_rank": 1.0,
+          "unexpected_result_on_unanswerable": null,
+          "latency_ms": 33.9860999956727
+        },
+        {
+          "case_id": "real-41",
+          "category": "real_news",
+          "expected": [
+            "market_news:raw-1332988e80c5b7e9"
+          ],
+          "returned": [
+            "market_news:raw-1332988e80c5b7e9",
+            "market_news:raw-c5b7de810e5a23c5",
+            "market_news:raw-e3df92c100531355",
+            "market_news:raw-39e01e3002194653",
+            "market_news:raw-796f871b905342a7"
+          ],
+          "recall_at_k": 1.0,
+          "reciprocal_rank": 1.0,
+          "unexpected_result_on_unanswerable": null,
+          "latency_ms": 34.36409999994794
+        },
+        {
+          "case_id": "real-42",
+          "category": "real_news",
+          "expected": [
+            "market_news:raw-97af5b88b7c3cfe6"
+          ],
+          "returned": [
+            "market_news:raw-97af5b88b7c3cfe6",
+            "market_news:raw-2eb041251550f139",
+            "market_news:raw-8a7a7579e818dc62",
+            "market_news:raw-4afbb1fe30b3fc0b",
+            "market_news:raw-3169efc665755e31"
+          ],
+          "recall_at_k": 1.0,
+          "reciprocal_rank": 1.0,
+          "unexpected_result_on_unanswerable": null,
+          "latency_ms": 45.605800005432684
+        },
+        {
+          "case_id": "real-53",
+          "category": "real_news",
+          "expected": [
+            "market_news:raw-3c6579f7dfc8e969"
+          ],
+          "returned": [
+            "market_news:raw-3c6579f7dfc8e969",
+            "market_news:raw-fefb84797848ef5c",
+            "market_news:raw-645c75f8c3a3bd68",
+            "market_news:raw-971435e34a33e9ac",
+            "market_news:raw-5039b20794018c63"
+          ],
+          "recall_at_k": 1.0,
+          "reciprocal_rank": 1.0,
+          "unexpected_result_on_unanswerable": null,
+          "latency_ms": 36.90240000287304
+        }
+      ]
+    }
+  },
+  "limitations": [
+    "Agent labels derived from titles, not an independent held-out benchmark.",
+    "Hash comparator is a corpus-wide simplified lexical/hash baseline, not the full production FTS pipeline.",
+    "Learned cosine always ranks candidates; no abstention calibration and no automatic promotion.",
+    "News is reported source content, not independently verified financial facts."
+  ]
+}

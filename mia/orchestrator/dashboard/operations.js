@@ -1,0 +1,21 @@
+"use strict";
+(() => {
+  const section=document.createElement('section');section.className='panel operations-report';
+  section.innerHTML='<h2>Service performance</h2><p>Reachability probes every minute. Request timings measure application work, not strategy accuracy.</p><button class="btn" type="button">Run performance batch</button><div class="service-performance-table"></div><details><summary>Recent centralized request / response records</summary><pre></pre></details>';
+  document.querySelector('.health-bar').after(section);
+  const target=section.querySelector('div'),records=section.querySelector('pre'),button=section.querySelector('button');
+  async function refresh(){
+    try{
+      const [summary,events]=await Promise.all([fetch('/api/operations/summary'),fetch('/api/operations/events')]);
+      if(!summary.ok||!events.ok)throw new Error('Telemetry unavailable');
+      const data=await summary.json();target.replaceChildren();
+      for(const service of data.latest_batch?.services||[]){
+        const metric=data.request_metrics[service.service];const row=document.createElement('p');
+        row.textContent=`${service.service} · ${service.status} · probe ${service.probe_ms}ms · RAM ${service.runtime?.working_set_bytes?Math.round(service.runtime.working_set_bytes/1048576)+'MB':'unmeasured'} · CPU ${service.cpu_percent_one_core??'—'}% of one core · requests ${metric?.sample_size||0} · p50 ${metric?.p50_ms??'—'}ms · p95 ${metric?.p95_ms??'—'}ms · p99 ${metric?.p99_ms??'—'}ms · server errors ${metric?.errors??'—'}`;target.appendChild(row);
+      }
+      records.textContent=JSON.stringify((await events.json()).items.slice(0,15),null,2);
+    }catch(error){target.textContent=error.message;}
+  }
+  button.addEventListener('click',async()=>{button.disabled=true;try{await fetch('/api/operations/batch',{method:'POST'});await refresh();}finally{button.disabled=false;}});
+  refresh();setInterval(()=>{if(!document.hidden)refresh();},15000);
+})();

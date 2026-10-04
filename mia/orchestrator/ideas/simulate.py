@@ -1,0 +1,163 @@
+"""Drive the idea engine through bars in time order (shared by live scanning and historical replay).
+
+Each session is processed in sequence: existing ideas advance through that session's bars, new
+triggers use only the previous close's context plus bars up to the trigger bar's close.
+"""
+from __future__ import annotations
+
+from collections import defaultdict
+from dataclasses import dataclass
+from datetime import date, datetime, time, timedelta
+
+from orchestrator.ideas.equity import daily_contexts, find_setups, find_trigger, flash_levels
+from orchestrator.ideas.lifecycle import (Idea, close_session_equity, expiry_exit, open_idea, stable_id,
+                                          step_equity, step_option)
+from orchestrator.ideas.options import Contract, choose_contract, find_intraday_signal, premium_levels
+from orchestrator.ideas.series import IST, Bar
+
+SESSION_CLOSE = time(15, 30)
+
+
+@dataclass(frozen=True)
+class Note:
+    symbol: str
+    session: date
+    code: str
+    detail: str
+
+
+def by_session(bars: list[Bar]) -> dict[date, list[Bar]]:
+    grouped: dict[date, list[Bar]] = defaultdict(list)
+    for bar in bars:
+        grouped[bar.session].append(bar)
+    return grouped
+
+
+def prior_context(contexts, session: date):
+    earlier = [c for c in contexts if c.session < session]
+    return earlier[-1] if earlier else None
+
+
+def active_at(idea: Idea, moment: datetime) -> bool:
+    closing = [e for e in idea.events if e.type in {"TARGET_HIT", "STOP_HIT", "TRAILING_STOP_HIT", "TIME_EXIT",
+                                                     "EXPIRY_EXIT"} or (e.type.startswith("TARGET_") and e.detail.get("final"))]
+    return idea.entry_at <= moment and not any(e.at <= moment for e in closing)
+
+
+def simulate_equity(symbol: str, daily_bars: list[Bar], intraday_bars: list[Bar], bar_minutes: int,
+                    sessions: list[date], params: dict, notes: list[Note] | None = None,
+                    contexts=None) -> list[Idea]:
+    notes = notes if notes is not None else []
+    contexts = contexts if contexts is not None else daily_contexts(symbol, daily_bars)
+    today_ctx = {c.session: c for c in contexts}
+    intraday = by_session(intraday_bars)
+    ideas: list[Idea] = []
+    for session in sessions:
+        bars, prev = intraday.get(session) or [], prior_context(contexts, session)
+        if not bars or prev is None:
+            continue
+        opened: dict[str, int] = {}
+
+        def short_term_free(idea: Idea) -> bool:
+            return not any(o is not idea and o.status == "ACTIVE" and o.horizon == "SHORT_TERM" for o in ideas)
+
+        for setup in find_setups(prev, params):
+            if any(i.status == "ACTIVE" and i.horizon == "FLASH" for i in ideas):
+                continue
+            result = find_trigger(setup, bars, params, bar_minutes)
+            if isinstance(result, str):
+                notes.append(Note(symbol, session, result, f"{setup.side} {setup.family} trigger {setup.trigger}"))
+                continue
+            if result is None:
+                continue
+            target, stop = flash_levels(setup.side, result.entry, prev, params)
+            reasons = list(setup.reasons)
+            if result.volume_pace is not None:
+                reasons.append(f"session volume pace {result.volume_pace:.1f}x normal at trigger")
+            idea = open_idea(idea_id=stable_id("EQUITY", symbol, setup.side, setup.family, session), kind="EQUITY",
+                             symbol=symbol, side=setup.side, family=setup.family, horizon="FLASH",
+                             entry=result.entry, entry_at=result.bar.ts + timedelta(minutes=bar_minutes), stop=stop,
+                             targets=[target], reasons=reasons, opened_session=session, score=setup.score)
+            ideas.append(idea)
+            opened[idea.idea_id] = bars.index(result.bar) + 1
+        for idea in ideas:
+            for bar in bars[opened.get(idea.idea_id, 0):]:
+                if idea.status != "ACTIVE":
+                    break
+                step_equity(idea, bar, bar_minutes, prev, params, can_convert=short_term_free(idea))
+        if session in today_ctx:
+            for idea in ideas:
+                close_session_equity(idea, today_ctx[session], datetime.combine(session, SESSION_CLOSE, IST), params,
+                                     can_convert=short_term_free(idea))
+    return ideas
+
+
+def contract_payload(contract: Contract) -> dict:
+    strike = int(contract.strike) if contract.strike == int(contract.strike) else contract.strike
+    return {"tradingsymbol": contract.tradingsymbol, "instrument_token": contract.instrument_token,
+            "underlying": contract.underlying, "expiry": contract.expiry.isoformat(),
+            "expiry_display": contract.expiry.strftime("%d %b %Y"), "strike": contract.strike,
+            "strike_display": str(strike), "option_type": contract.option_type, "lot_size": contract.lot_size,
+            "exchange": "NFO", "label": contract.label}
+
+
+def simulate_options(symbol: str, daily_bars: list[Bar], underlying_5m: list[Bar], sessions: list[date],
+                     contracts: list[Contract], option_bars: dict[int, list[Bar]], params: dict,
+                     notes: list[Note] | None = None, contexts=None) -> list[Idea]:
+    notes = notes if notes is not None else []
+    contexts = contexts if contexts is not None else daily_contexts(symbol, daily_bars)
+    underlying = by_session(underlying_5m)
+    ideas: list[Idea] = []
+    exit_gap = timedelta(days=params["options"]["exit_days_before_expiry"])
+
+    def advance(idea: Idea, session: date, after: datetime) -> None:
+        series = [b for b in option_bars.get(idea.contract["instrument_token"], []) if b.session == session
+                  and b.ts >= after]
+        exit_day = date.fromisoformat(idea.contract["expiry"]) - exit_gap
+        for bar in series:
+            if idea.status != "ACTIVE":
+                return
+            step_option(idea, bar, 5, params)
+        if idea.status == "ACTIVE" and session >= exit_day and series:
+            expiry_exit(idea, series[-1], 5)
+
+    for session in sessions:
+        for idea in ideas:
+            if idea.status == "ACTIVE" and idea.opened_session < session:
+                advance(idea, session, datetime.combine(session, time(0, 0), IST))
+        bars, prev = underlying.get(session) or [], prior_context(contexts, session)
+        if not bars or prev is None:
+            continue
+        signal = find_intraday_signal(prev, bars, params)
+        if signal is None:
+            continue
+        at = signal.confirmed_at
+        if any(active_at(i, at) for i in ideas):
+            notes.append(Note(symbol, session, "ACTIVE_IDEA_EXISTS", f"{signal.side} signal at {at.isoformat()}"))
+            continue
+        contract = choose_contract(contracts, signal.spot, signal.side, session, params)
+        if contract is None:
+            notes.append(Note(symbol, session, "NO_ELIGIBLE_CONTRACT", f"{signal.side} spot {signal.spot}"))
+            continue
+        series = option_bars.get(contract.instrument_token)
+        if not series:
+            notes.append(Note(symbol, session, "OPTION_HISTORY_MISSING", contract.tradingsymbol))
+            continue
+        known = [b for b in series if b.ts + timedelta(minutes=5) <= at]
+        if not known or at - (known[-1].ts + timedelta(minutes=5)) > timedelta(minutes=15):
+            notes.append(Note(symbol, session, "STALE_OPTION_PREMIUM", contract.tradingsymbol))
+            continue
+        levels = premium_levels(known[-1].close, signal.spot, signal.invalidation, contract, at, params)
+        if levels is None:
+            notes.append(Note(symbol, session, "PREMIUM_LEVELS_UNAVAILABLE", contract.tradingsymbol))
+            continue
+        family = "INTRADAY_BREAKDOWN" if signal.side == "PE" else "INTRADAY_BREAKOUT"
+        idea = open_idea(idea_id=stable_id("OPTION", symbol, signal.side, session), kind="OPTION", symbol=symbol,
+                         side="BUY", family=family, horizon="OPTION", entry=levels.entry, entry_at=at,
+                         stop=levels.stop, targets=list(levels.targets),
+                         reasons=list(signal.reasons) + [f"IV {levels.implied_vol * 100:.0f}%, delta {levels.delta}"],
+                         opened_session=session, contract=contract_payload(contract),
+                         underlying_invalidation=signal.invalidation)
+        ideas.append(idea)
+        advance(idea, session, at)
+    return ideas

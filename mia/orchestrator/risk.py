@@ -1,0 +1,342 @@
+from __future__ import annotations
+
+import math
+from dataclasses import dataclass, field
+from datetime import datetime, timedelta, timezone
+from pathlib import Path
+from typing import Any
+
+from orchestrator.contracts import RiskDecision
+
+try:
+    import yaml
+    _YAML = True
+except ImportError:
+    _YAML = False
+
+_RISK_CONFIG = Path(__file__).resolve().parent.parent / "config" / "risk.yaml"
+_IST = timezone(timedelta(hours=5, minutes=30))
+_SOFT_CODES = frozenset({"HIGH_VOLATILITY_CAUTION", "EXPIRY_DAY_CAUTION"})
+
+
+@dataclass(frozen=True)
+class StockRiskEvidence:
+    underlying: str
+    membership_version: str
+    membership_fresh: bool
+    contract_identity_verified: bool
+    option_mode: str
+    expiry: datetime
+    exit_before: datetime
+    lot_size: int
+    lots: int
+    option_stop: float
+    target_1: float
+    daily_loss_rupees: float
+    derivatives_ban_status: str
+    event_risk_status: str
+
+
+@dataclass(frozen=True)
+class RiskContext:
+    instrument: str
+    direction: str
+    regime: str
+    regime_confidence: str
+    direction_strength: str
+    data_confidence: str
+    provider_agreement: bool
+    bid_ask_spread_pct: float | None
+    option_volume: int | None
+    option_oi: int | None
+    premium: float | None
+    entry_trigger_level: float | None
+    current_price: float
+    vwap: float | None
+    atr: float | None
+    is_opening_period: bool
+    is_expiry_day: bool
+    minutes_to_close: float | None
+    now: datetime = field(default_factory=lambda: datetime.now(timezone.utc))
+    stock_evidence: StockRiskEvidence | None = None
+
+
+@dataclass
+class DailyStats:
+    date: str
+    trades_taken: int = 0
+    consecutive_losses: int = 0
+    daily_loss_points: float = 0.0
+    last_stop_at: datetime | None = None
+    last_trade_at: datetime | None = None
+
+
+@dataclass(frozen=True)
+class RiskResult:
+    decision: RiskDecision
+    blocks: list[str]
+    reasons: list[str]
+    warnings: list[str]
+
+
+class RiskEngine:
+    def __init__(self, config_path: Path = _RISK_CONFIG) -> None:
+        self._config = self._load_config(config_path)
+        self._stats = DailyStats(date=self._today())
+
+    def _load_config(self, path: Path) -> dict[str, Any]:
+        if path.exists() and _YAML:
+            with path.open() as fh:
+                return yaml.safe_load(fh) or {}
+        return {}
+
+    def _today(self) -> str:
+        return datetime.now(_IST).strftime("%Y-%m-%d")
+
+    def _reset_if_new_day(self) -> None:
+        today = self._today()
+        if self._stats.date != today:
+            self._stats = DailyStats(date=today)
+
+    def evaluate(self, ctx: RiskContext) -> RiskResult:
+        self._reset_if_new_day()
+        cfg = self._config
+        trading = cfg.get("trading", {})
+        entry = cfg.get("entry", {})
+        option = cfg.get("option_quality", {})
+        session = cfg.get("session_rules", {})
+
+        issues: list[str] = []
+        human: list[str] = []
+
+        if ctx.instrument != 'NIFTY':
+            stock_blocks = self._stock_blocks(ctx)
+            issues.extend(stock_blocks)
+            human.extend(f'Stock-specific hard gate: {code}' for code in stock_blocks)
+
+        # Missing mandatory contract evidence is a block, never an exemption.
+        required = (
+            ("OPTION_PREMIUM_UNAVAILABLE", ctx.premium, True),
+            ("OPTION_SPREAD_UNAVAILABLE", ctx.bid_ask_spread_pct, False),
+            ("OPTION_VOLUME_UNAVAILABLE", ctx.option_volume, False),
+            ("OPTION_OI_UNAVAILABLE", ctx.option_oi, False),
+            ("ENTRY_TRIGGER_UNAVAILABLE", ctx.entry_trigger_level, True),
+        )
+        for code, value, positive in required:
+            if (isinstance(value, bool) or not isinstance(value, (int, float))
+                    or not math.isfinite(value)
+                    or (value <= 0 if positive else value < 0)):
+                issues.append(code)
+                human.append(f"Mandatory entry evidence missing or invalid: {code}")
+        if ctx.minutes_to_close is None:
+            issues.append("MARKET_SESSION_UNAVAILABLE")
+            human.append("No active market session available for a new entry")
+
+        if ctx.data_confidence == "LOW":
+            issues.append("LOW_DATA_CONFIDENCE")
+            human.append("Data confidence is LOW — insufficient signal quality for a trade")
+        if not ctx.provider_agreement:
+            issues.append("PROVIDER_DISAGREEMENT")
+            human.append("Independent price providers disagree beyond configured threshold")
+        if ctx.direction_strength == "WEAK":
+            issues.append("WEAK_DIRECTION_SIGNAL")
+            human.append("Directional signal strength is WEAK — no edge identified")
+        if ctx.regime_confidence == "WEAK":
+            issues.append("WEAK_REGIME_CONFIDENCE")
+            human.append("Regime confidence is WEAK — market structure unclear")
+
+        opening_minutes = session.get("opening_session_no_trade_minutes", 15)
+        if ctx.is_opening_period:
+            issues.append("OPENING_SESSION_NO_TRADE")
+            human.append(
+                f"Within the first {opening_minutes} minutes of the session — no entries allowed"
+            )
+
+        if ctx.minutes_to_close is not None:
+            if ctx.minutes_to_close < 15:
+                issues.append("LAST_15_MINUTES")
+                human.append("Fewer than 15 minutes to market close — no new entries")
+            elif ctx.minutes_to_close < 30:
+                issues.append("TOO_CLOSE_TO_MARKET_CLOSE")
+                human.append("Fewer than 30 minutes to market close — entry window closed")
+
+        cutoff_str: str = entry.get("last_new_entry_time_ist", "14:45")
+        now_ist = ctx.now.astimezone(_IST)
+        try:
+            ch, cm = map(int, cutoff_str.split(":"))
+            cutoff_dt = now_ist.replace(hour=ch, minute=cm, second=0, microsecond=0)
+            if now_ist > cutoff_dt:
+                issues.append("PAST_ENTRY_CUTOFF")
+                human.append(f"Current IST time is past the last entry cutoff of {cutoff_str}")
+        except ValueError:
+            pass
+
+        max_trades: int = trading.get("max_trades_per_day", 2)
+        if self._stats.trades_taken >= max_trades:
+            issues.append("MAX_TRADES_PER_DAY_REACHED")
+            human.append(
+                f"Daily trade limit reached ({self._stats.trades_taken}/{max_trades})"
+            )
+
+        max_consec: int = trading.get("max_consecutive_losses", 2)
+        if self._stats.consecutive_losses >= max_consec:
+            issues.append("MAX_CONSECUTIVE_LOSSES_REACHED")
+            human.append(
+                f"Consecutive loss limit reached ({self._stats.consecutive_losses}) — session paused"
+            )
+
+        max_daily_loss: float = trading.get("max_daily_loss_points", 150.0)
+        if self._stats.daily_loss_points >= max_daily_loss:
+            issues.append("MAX_DAILY_LOSS_REACHED")
+            human.append(
+                f"Daily loss limit of {max_daily_loss} points reached — no further entries"
+            )
+
+        cooldown: float = trading.get("cooldown_after_stop_minutes", 30.0)
+        if self._stats.last_stop_at is not None:
+            elapsed = (
+                ctx.now - self._stats.last_stop_at.astimezone(timezone.utc)
+            ).total_seconds() / 60.0
+            if elapsed < cooldown:
+                remaining = round(cooldown - elapsed, 1)
+                issues.append("COOLDOWN_ACTIVE")
+                human.append(
+                    f"Cooldown after stop-loss: {remaining} minutes remaining"
+                )
+
+        if ctx.bid_ask_spread_pct is not None:
+            max_spread: float = option.get("max_bid_ask_spread_percent", 2.0)
+            if ctx.bid_ask_spread_pct > max_spread:
+                issues.append("EXCESSIVE_BID_ASK_SPREAD")
+                human.append(
+                    f"Bid-ask spread {ctx.bid_ask_spread_pct:.2f}% exceeds max {max_spread}%"
+                )
+
+        if ctx.option_volume is not None:
+            min_vol: int = option.get("min_option_volume", 100)
+            if ctx.option_volume < min_vol:
+                issues.append("INSUFFICIENT_OPTION_VOLUME")
+                human.append(
+                    f"Option volume {ctx.option_volume} below minimum {min_vol}"
+                )
+
+        if ctx.option_oi is not None:
+            min_oi: int = option.get("min_option_oi", 500)
+            if ctx.option_oi < min_oi:
+                issues.append("INSUFFICIENT_OPTION_OI")
+                human.append(
+                    f"Option open interest {ctx.option_oi} below minimum {min_oi}"
+                )
+
+        if ctx.regime in ("RANGE_BOUND", "UNCERTAIN", "LOW_VOLATILITY"):
+            issues.append("UNFAVORABLE_REGIME")
+            human.append(f"Regime '{ctx.regime}' does not support directional option buying")
+
+        if ctx.regime == "HIGH_VOLATILITY":
+            issues.append("HIGH_VOLATILITY_CAUTION")
+            human.append("High-volatility regime — premium is elevated; size and stops with care")
+
+        if ctx.is_expiry_day:
+            avoid_until_str: str = session.get("avoid_expiry_day_until_ist", "11:00")
+            try:
+                eh, em = map(int, avoid_until_str.split(":"))
+                avoid_until = now_ist.replace(hour=eh, minute=em, second=0, microsecond=0)
+                if now_ist < avoid_until:
+                    issues.append("EXPIRY_DAY_EARLY_BLOCK")
+                    human.append(
+                        f"Expiry day: entries blocked before {avoid_until_str} IST"
+                    )
+                else:
+                    issues.append("EXPIRY_DAY_CAUTION")
+                    human.append("Expiry day — gamma risk is elevated; use reduced size")
+            except ValueError:
+                issues.append("EXPIRY_DAY_CAUTION")
+                human.append("Expiry day — proceed with elevated caution")
+
+        hard_blocks = [c for c in issues if c not in _SOFT_CODES]
+        soft_warnings = [c for c in issues if c in _SOFT_CODES]
+        warn_messages = [
+            msg for code, msg in zip(issues, human) if code in _SOFT_CODES
+        ]
+        block_messages = [
+            msg for code, msg in zip(issues, human) if code not in _SOFT_CODES
+        ]
+
+        if not hard_blocks and not soft_warnings:
+            decision = RiskDecision.ALLOWED
+        elif not hard_blocks:
+            decision = RiskDecision.WAIT
+        else:
+            decision = RiskDecision.BLOCKED
+
+        return RiskResult(
+            decision=decision,
+            blocks=hard_blocks,
+            reasons=block_messages,
+            warnings=warn_messages,
+        )
+
+    def _stock_blocks(self, ctx: RiskContext) -> list[str]:
+        cfg = self._config.get('stock_options', {})
+        blocks = []
+        if cfg.get('calibrated') is not True or not cfg.get('validation_report_id'):
+            blocks.append('STOCK_STRATEGY_UNVALIDATED')
+        evidence = ctx.stock_evidence
+        if evidence is None:
+            return blocks + ['STOCK_RISK_EVIDENCE_MISSING']
+        if evidence.underlying != ctx.instrument:
+            blocks.append('STOCK_UNDERLYING_MISMATCH')
+        if not evidence.membership_version or evidence.membership_fresh is not True:
+            blocks.append('STOCK_MEMBERSHIP_UNVERIFIED')
+        if evidence.contract_identity_verified is not True or evidence.option_mode != 'LIVE':
+            blocks.append('STOCK_CONTRACT_UNVERIFIED')
+        if evidence.derivatives_ban_status != 'CLEAR':
+            blocks.append('STOCK_DERIVATIVES_BAN_UNKNOWN_OR_ACTIVE')
+        if evidence.event_risk_status != 'CLEAR':
+            blocks.append('STOCK_EVENT_RISK_UNKNOWN_OR_ACTIVE')
+        timestamps = (evidence.expiry, evidence.exit_before, ctx.now)
+        if any(not isinstance(t, datetime) or t.tzinfo is None or t.utcoffset() is None for t in timestamps):
+            blocks.append('STOCK_EXPIRY_POLICY_INVALID')
+        elif not ctx.now < evidence.exit_before < evidence.expiry:
+            blocks.append('STOCK_EXPIRY_EXIT_CUTOFF')
+        def finite(value, positive=True):
+            return (not isinstance(value, bool) and isinstance(value, (int, float))
+                and math.isfinite(value) and (value > 0 if positive else value >= 0))
+        if any(isinstance(value, bool) or not isinstance(value, int) or value <= 0
+                for value in (evidence.lot_size, evidence.lots)):
+            blocks.append('STOCK_QUANTITY_INVALID')
+        levels = (evidence.option_stop, ctx.premium, evidence.target_1)
+        valid_levels = all(finite(value) for value in levels) and levels[0] < levels[1] < levels[2]
+        if not valid_levels:
+            blocks.append('STOCK_PREMIUM_LEVELS_INVALID')
+        limits = [cfg.get(name) for name in ('max_risk_per_trade_rupees', 'max_daily_loss_rupees', 'min_risk_reward')]
+        if not all(finite(value) for value in limits):
+            blocks.append('STOCK_CASH_RISK_LIMITS_UNCONFIGURED')
+        elif valid_levels and 'STOCK_QUANTITY_INVALID' not in blocks:
+            planned_risk = (ctx.premium - evidence.option_stop) * evidence.lot_size * evidence.lots
+            if planned_risk > limits[0]:
+                blocks.append('STOCK_MAX_CASH_RISK_EXCEEDED')
+            if (evidence.target_1 - ctx.premium)/(ctx.premium - evidence.option_stop) < limits[2]:
+                blocks.append('STOCK_RISK_REWARD_INSUFFICIENT')
+            if not finite(evidence.daily_loss_rupees, False):
+                blocks.append('STOCK_DAILY_LOSS_UNKNOWN')
+            elif evidence.daily_loss_rupees + planned_risk > limits[1]:
+                blocks.append('STOCK_DAILY_CASH_RISK_EXCEEDED')
+        return blocks
+
+    def record_trade_entry(self, direction: str) -> None:
+        self._reset_if_new_day()
+        self._stats.trades_taken += 1
+        self._stats.last_trade_at = datetime.now(timezone.utc)
+
+    def record_trade_exit(self, pnl_points: float) -> None:
+        if pnl_points < 0:
+            self._stats.consecutive_losses += 1
+            self._stats.daily_loss_points += abs(pnl_points)
+            self._stats.last_stop_at = datetime.now(timezone.utc)
+        else:
+            self._stats.consecutive_losses = 0
+
+    def daily_stats(self) -> DailyStats:
+        self._reset_if_new_day()
+        return self._stats

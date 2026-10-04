@@ -1,0 +1,28 @@
+name: Workflow gate
+on:
+  pull_request:
+    branches: [develop, main]
+permissions:
+  contents: read
+jobs:
+  governance:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Validate with trusted base checker
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+        run: |
+          if git cat-file -e "$BASE_SHA:scripts/check_workflow.py"; then
+            git show "$BASE_SHA:scripts/check_workflow.py" > "$RUNNER_TEMP/check_workflow.py"
+          else
+            echo "Governance bootstrap: base has no checker; owner must review this initial checker."
+            cp scripts/check_workflow.py "$RUNNER_TEMP/check_workflow.py"
+          fi
+          python "$RUNNER_TEMP/check_workflow.py" --base "$BASE_SHA" --ci

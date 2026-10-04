@@ -1,0 +1,28 @@
+[Unit]
+PartOf=mia.target
+Description=MIA Athena API (:8000)
+After=network.target
+StartLimitBurst=5
+StartLimitIntervalSec=60s
+
+[Service]
+Type=simple
+WorkingDirectory=/mnt/d/Projects/Market Inteli Assist/athena/app/ai
+EnvironmentFile=/etc/mia/athena.env
+Environment="PYTHONPATH=/mnt/d/Projects/Market Inteli Assist/athena:/mnt/d/Projects/Market Inteli Assist/athena/app/ai"
+# Single worker: background loops are singletons, and uvicorn's multi-worker supervisor
+# kills workers whose event loop blocks >5s, which dropped user requests (T-081).
+ExecStart=/opt/mia-venv/bin/uvicorn src.app_factory:create_app --factory --host 127.0.0.1 --port 8000
+Restart=on-failure
+RestartSec=5s
+TimeoutStopSec=20s
+StandardOutput=journal
+StandardError=journal
+SyslogIdentifier=mia-athena
+
+# Prevent credential leakage in core dumps
+PrivateTmp=true
+NoNewPrivileges=true
+
+[Install]
+WantedBy=mia.target

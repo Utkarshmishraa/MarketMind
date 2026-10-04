@@ -1,0 +1,175 @@
+from __future__ import annotations
+
+import os
+import asyncio
+import httpx
+from contextlib import asynccontextmanager
+from datetime import datetime, timezone
+from pathlib import Path
+from typing import Any
+from uuid import uuid4
+
+from fastapi import FastAPI, HTTPException, Query
+
+from trade_tracker.storage import TradeRepository
+from trade_tracker.lifecycle import TrackedSetup, PriceObservation
+
+_DEFAULT_DB = Path(__file__).resolve().parent / "data" / "tracker.sqlite3"
+
+
+def create_app(repo: TradeRepository | None = None) -> FastAPI:
+    _repo = repo or TradeRepository(
+        Path(os.getenv("TRACKER_DB_PATH", str(_DEFAULT_DB))).expanduser()
+    )
+
+    async def deliver_events():
+        """Lifecycle events go to the Orchestrator approval inbox, never straight to Telegram."""
+        url = os.getenv("APPROVAL_INBOX_URL", "http://127.0.0.1:8001/api/orchestrator/inbox/events").strip()
+        async with httpx.AsyncClient(timeout=5) as client:
+            while True:
+                if url:
+                    for event in _repo.pending_notifications():
+                        try:
+                            response = await client.post(url, json=event)
+                            response.raise_for_status()
+                            if response.json().get("status") == "accepted":
+                                _repo.mark_notification_accepted(event["event_id"])
+                        except (httpx.HTTPError, ValueError):
+                            break
+                await asyncio.sleep(2)
+
+    async def monitor_quotes():
+        from trade_tracker.monitor import poll_once, poll_equity_once
+        base=os.getenv('ORCHESTRATOR_API_BASE_URL','http://127.0.0.1:8001').rstrip('/')
+        async with httpx.AsyncClient(timeout=4) as client:
+            while True:
+                try:
+                    await poll_once(_repo,client,base)
+                except Exception as error:
+                    import logging
+                    logging.getLogger(__name__).warning('tracker_monitor_failed',extra={'error_class':type(error).__name__})
+                try:
+                    await poll_equity_once(_repo,client,base)
+                except Exception as error:
+                    import logging
+                    logging.getLogger(__name__).warning('equity_monitor_failed',extra={'error_class':type(error).__name__})
+                await asyncio.sleep(2)
+
+    @asynccontextmanager
+    async def lifespan(_: FastAPI):
+        _repo.initialize()
+        worker = asyncio.create_task(deliver_events())
+        monitor = asyncio.create_task(monitor_quotes())
+        yield
+        monitor.cancel()
+        worker.cancel()
+        await asyncio.gather(monitor, return_exceptions=True)
+        try:
+            await worker
+        except asyncio.CancelledError:
+            pass
+
+    app = FastAPI(
+        title="Trade Tracker",
+        version="0.1.0",
+        description="Paper trade log and P&L for Market Inteli Assist.",
+        lifespan=lifespan,
+    )
+    from market_observability.client import configure, RequestTelemetry
+    app.add_middleware(RequestTelemetry, client=configure('TRACKER'))
+
+    @app.post("/api/trades")
+    async def accept_setup(body: TrackedSetup):
+        try:
+            _repo.accept_setup(body)
+        except ValueError as exc:
+            raise HTTPException(409, str(exc)) from exc
+        return {"status": "accepted", "trade_id": body.trade_id}
+
+    @app.post("/api/equity-ideas")
+    async def accept_equity_idea(body: dict[str, Any]):
+        """Receive an approved equity idea from the Orchestrator for lifecycle monitoring."""
+        from market_contracts.trades import EquityIdea
+        try:
+            idea = EquityIdea.model_validate(body)
+        except Exception as exc:
+            raise HTTPException(422, f"Invalid equity idea: {exc}") from exc
+        accepted = _repo.accept_equity_idea(idea)
+        return {"status": "accepted" if accepted else "already_tracked", "idea_id": idea.idea_id}
+
+    @app.get("/api/equity-ideas/active")
+    async def active_equity_ideas():
+        terminal = {"TARGET_HIT", "STOP_HIT", "CLOSED"}
+        return {"items": [row for row in _repo.tracked_equity_setups() if row["state"] not in terminal]}
+
+    @app.get("/api/trades/active")
+    async def active_trades():
+        terminal = {"TARGET_2_HIT", "STOP_HIT", "INVALIDATED", "EXPIRED"}
+        return {"items": [row for row in _repo.tracked_trades() if row["state"] not in terminal]}
+
+    @app.post("/api/trades/{trade_id}/observations")
+    async def observe(trade_id: str, body: PriceObservation):
+        try:
+            return _repo.observe(trade_id, body, datetime.now(timezone.utc))
+        except KeyError as exc:
+            raise HTTPException(404, "Trade not found") from exc
+        except ValueError as exc:
+            raise HTTPException(422, str(exc)) from exc
+
+    @app.get("/api/tracker/status")
+    async def status() -> dict[str, str]:
+        return {"service": "trade-tracker", "status": "ok"}
+
+    @app.post("/api/tracker/trades")
+    async def log_trade(body: dict[str, Any]) -> dict[str, Any]:
+        """Log a paper trade from a decision token.
+
+        Expected body: {decision_id, instrument, direction, state, entry_price?,
+                        exit_price?, pnl_points?, lot_size?, notes?}
+        state: OPEN | CLOSED | INVALIDATED | CANCELLED
+        """
+        trade_id = body.get("id") or str(uuid4())
+        trade = {
+            "id": trade_id,
+            "created_at": body.get("created_at") or datetime.now(timezone.utc).isoformat(),
+            "instrument": body.get("instrument", "NIFTY"),
+            "direction": body.get("direction", "UNKNOWN"),
+            "state": body.get("state", "OPEN"),
+            "entry_price": body.get("entry_price"),
+            "exit_price": body.get("exit_price"),
+            "pnl_points": body.get("pnl_points"),
+            "lot_size": int(body.get("lot_size", 25)),
+            "decision_id": body.get("decision_id"),
+            "notes": body.get("notes", ""),
+        }
+        if trade["state"] == "CLOSED" and trade.get("entry_price") and trade.get("exit_price"):
+            ep = float(trade["entry_price"])
+            xp = float(trade["exit_price"])
+            # Both CE and PE paper positions represent purchased option premiums.
+            trade["pnl_points"] = round(xp - ep, 2)
+        _repo.log_trade(trade)
+        return {"status": "logged", "trade": trade}
+
+    @app.get("/api/tracker/trades")
+    async def list_trades(
+        limit: int = Query(default=50, ge=1, le=200),
+        offset: int = Query(default=0, ge=0),
+        date: str | None = Query(default=None, description="ISO date YYYY-MM-DD"),
+    ) -> dict[str, Any]:
+        trades = _repo.list_trades(limit=limit, offset=offset, trade_date=date)
+        return {"items": trades, "count": len(trades), "limit": limit, "offset": offset}
+
+    @app.get("/api/tracker/performance")
+    async def performance(
+        date: str | None = Query(default=None, description="ISO date YYYY-MM-DD, defaults to today"),
+    ) -> dict[str, Any]:
+        return _repo.daily_performance(date)
+
+    @app.get("/api/tracker/performance/history")
+    async def performance_history(
+        limit: int = Query(default=30, ge=1, le=90),
+    ) -> dict[str, Any]:
+        summaries = _repo.list_summaries(limit)
+        return {"items": summaries, "count": len(summaries)}
+
+    return app

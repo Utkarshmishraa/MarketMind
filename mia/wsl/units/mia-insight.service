@@ -1,0 +1,21 @@
+[Unit]
+PartOf=mia.target
+Description=MIA Project Insight — read-only (:4173)
+After=network.target
+StartLimitBurst=3
+StartLimitIntervalSec=60s
+
+[Service]
+Type=simple
+WorkingDirectory=/mnt/d/Projects/Project insight
+# Never modify Insight's source files — consume via HTTP API only
+ExecStart=/usr/local/bin/node server.cjs
+Restart=on-failure
+RestartSec=10s
+TimeoutStopSec=20s
+StandardOutput=journal
+StandardError=journal
+SyslogIdentifier=mia-insight
+
+[Install]
+WantedBy=mia.target

@@ -1,0 +1,18 @@
+# ─────────────────────────────────────────────────────────────────────────────
+#  CENTRAL TEST-MODE SWITCH — set `enabled: false` before live-market operation.
+#  (Environment variable MIA_TEST_MODE=0 also forces it off; it can never force it on.)
+# ─────────────────────────────────────────────────────────────────────────────
+test_mode:
+  enabled: true
+  label: "TEST / HISTORICAL REPLAY"
+  # Replay is refused while NSE is in session so test events cannot interleave with live ones.
+  allow_during_market_hours: false
+  # Replay ideas, events and approval inbox live here — never in the live Orchestrator database.
+  database: data/replay.sqlite3
+  # Approved TEST items are never forwarded to the Telegram notifier.
+
+replay:
+  universe: NIFTY TOTAL MARKET
+  default_sessions: ["2026-09-29", "2026-09-30", "2026-10-01"]
+  equity_interval: 15minute
+  option_interval: 5minute

@@ -1,0 +1,85 @@
+.section {
+  min-width: 0;
+  padding: 14px;
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  background: var(--surface);
+  color: var(--text);
+  font-size: 13px;
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+}
+
+.section :global(.panel-title) {
+  font-size: 16px;
+  line-height: 1.4;
+  color: var(--text);
+}
+
+.section :global(.panel-sub) {
+  max-width: 80ch;
+  font-size: 13px;
+  line-height: 1.6;
+  color: var(--muted);
+}
+
+.section :is(input, select, textarea) {
+  box-sizing: border-box;
+  min-width: 0;
+  max-width: 100%;
+  min-height: 36px;
+}
+
+.section :is(button, summary) {
+  min-height: 32px;
+}
+
+.section :is(button, input, select, textarea, summary, a):focus-visible,
+.refreshBar button:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 3px;
+}
+
+.section table {
+  width: 100%;
+  table-layout: fixed;
+}
+
+.section :is(th, td) {
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+
+.section pre {
+  max-width: 100%;
+}
+
+.refreshBar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-bottom: 10px;
+  font-size: 12px;
+  color: var(--muted);
+}
+
+.refreshBar button {
+  padding: 7px 12px;
+  border: 1px solid var(--border-strong);
+  border-radius: 8px;
+  background: var(--surface-soft);
+  color: var(--text);
+  font: inherit;
+  cursor: pointer;
+}
+
+.refreshBar button:disabled {
+  opacity: .6;
+  cursor: wait;
+}
+
+@media (max-width: 600px) {
+  .section { padding: 10px; }
+}

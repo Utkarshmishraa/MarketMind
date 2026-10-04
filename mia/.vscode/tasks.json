@@ -1,0 +1,71 @@
+{
+  // Operating rule: MIA is opened through the MarketMind workspace inside WSL (desktop launcher); that
+  // workspace starts the two log terminals. These per-service tasks are optional (Terminal > Run Task).
+  // Servers run under systemd 24x7; terminals only watch, so closing VS Code never stops a server.
+  // Opened on plain Windows, every task only prints the rule: the Windows stack is not used.
+  "version": "2.0.0",
+  "tasks": [
+    {
+      "label": "MIA: Watch each server separately",
+      "dependsOn": ["Status", "Athena :8000", "Orchestrator :8001", "Tracker :8002", "Client :3000"],
+      "dependsOrder": "parallel",
+      "problemMatcher": []
+    },
+    {
+      "label": "Status",
+      "type": "shell",
+      "command": "bash scripts/dev/status-loop.sh",
+      "windows": {"command": "echo 'MIA runs only inside WSL: start it with the desktop MIA Launcher.'"},
+      "presentation": {"group": "mia-servers", "panel": "dedicated", "reveal": "always", "echo": false, "showReuseMessage": false, "clear": true},
+      "problemMatcher": []
+    },
+    {
+      "label": "Athena :8000",
+      "type": "shell",
+      "command": "bash scripts/dev/watch-service.sh athena 8000",
+      "windows": {"command": "echo 'MIA runs only inside WSL.'"},
+      "presentation": {"group": "mia-servers", "panel": "dedicated", "reveal": "always", "echo": false, "showReuseMessage": false, "clear": true},
+      "problemMatcher": []
+    },
+    {
+      "label": "Orchestrator :8001",
+      "type": "shell",
+      "command": "bash scripts/dev/watch-service.sh orchestrator 8001",
+      "windows": {"command": "echo 'MIA runs only inside WSL.'"},
+      "presentation": {"group": "mia-servers", "panel": "dedicated", "reveal": "always", "echo": false, "showReuseMessage": false, "clear": true},
+      "problemMatcher": []
+    },
+    {
+      "label": "Tracker :8002",
+      "type": "shell",
+      "command": "bash scripts/dev/watch-service.sh tracker 8002",
+      "windows": {"command": "echo 'MIA runs only inside WSL.'"},
+      "presentation": {"group": "mia-servers", "panel": "dedicated", "reveal": "always", "echo": false, "showReuseMessage": false, "clear": true},
+      "problemMatcher": []
+    },
+    {
+      "label": "Client :3000",
+      "type": "shell",
+      "command": "bash scripts/dev/watch-service.sh client 3000",
+      "windows": {"command": "echo 'MIA runs only inside WSL.'"},
+      "presentation": {"group": "mia-servers", "panel": "dedicated", "reveal": "always", "echo": false, "showReuseMessage": false, "clear": true},
+      "problemMatcher": []
+    },
+    {
+      "label": "MIA: Rebuild & deploy web client",
+      "type": "shell",
+      "command": "bash scripts/dev/deploy-client.sh",
+      "windows": {"command": "echo 'MIA runs only inside WSL.'"},
+      "presentation": {"reveal": "always", "panel": "shared"},
+      "problemMatcher": []
+    },
+    {
+      "label": "MIA: Restart all servers",
+      "type": "shell",
+      "command": "sudo systemctl restart mia-athena mia-orchestrator mia-tracker mia-client && echo restarted",
+      "windows": {"command": "echo 'MIA runs only inside WSL.'"},
+      "presentation": {"reveal": "always", "panel": "shared"},
+      "problemMatcher": []
+    }
+  ]
+}

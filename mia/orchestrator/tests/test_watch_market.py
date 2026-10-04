@@ -1,0 +1,47 @@
+from datetime import date
+import pytest
+from orchestrator.watch_market import parse_instruments
+
+HEADER = 'instrument_token,tradingsymbol,name,expiry,strike,lot_size,instrument_type,segment,exchange\n'
+
+def test_index_discovery_and_contract_identity():
+    rows = parse_instruments(HEADER +
+        '10,NIFTY NEXT 50,NIFTY NEXT 50,,0,1,EQ,INDICES,NSE\n'
+        '11,RELIANCE26OCT2400CE,RELIANCE,2026-10-27,2400,250,CE,NFO-OPT,NFO\n'
+        '12,RELIANCE26OCT2400PE,RELIANCE,2026-10-27,2400,250,PE,NFO-OPT,NFO\n', date(2026,10,2))
+    assert rows[0]['segment'] == 'INDICES'
+    assert rows[0]['option_type'] is None
+    assert {row['option_type'] for row in rows[1:]} == {'CE','PE'}
+    assert rows[1]['underlying'] == 'RELIANCE'
+    assert rows[1]['instrument_token'] != rows[2]['instrument_token']
+
+@pytest.mark.parametrize('row', [
+    '11,EXPIRED,NIFTY,2026-09-01,23000,25,CE,NFO-OPT,NFO',
+    '11,BAD,NIFTY,2026-10-27,nan,25,CE,NFO-OPT,NFO',
+    '11,FUT,NIFTY,2026-10-27,0,25,FUT,NFO-FUT,NFO',
+    '0,BAD,NIFTY,2026-10-27,23000,25,CE,NFO-OPT,NFO',
+])
+def test_invalid_or_expired_contract_rejected(row):
+    assert parse_instruments(HEADER + row + '\n', date(2026,10,2)) == []
+
+
+@pytest.mark.asyncio
+async def test_catalogue_cache_and_exact_resolution():
+    import httpx
+    from types import SimpleNamespace
+    from orchestrator.watch_market import WatchMarket
+    calls=[]
+    def respond(request):
+        calls.append(request.url.path)
+        return httpx.Response(200, text=HEADER + ('10,NIFTY NEXT 50,NIFTY NEXT 50,,0,1,EQ,INDICES,NSE\n'
+            if request.url.path.endswith('NSE') else '11,RELIANCECE,RELIANCE,2099-10-27,2400,250,CE,NFO-OPT,NFO\n'))
+    async with httpx.AsyncClient(transport=httpx.MockTransport(respond)) as client:
+        manager=SimpleNamespace(client=client, settings=SimpleNamespace(zerodha_api_base_url='http://kite.test'),
+            _zerodha_credentials=lambda:('key','token'))
+        market=WatchMarket(manager)
+        assert (await market.resolve(10))['option_type'] is None
+        assert (await market.resolve(11))['underlying'] == 'RELIANCE'
+        await market.catalogue()
+        assert calls == ['/instruments/NSE','/instruments/NFO']
+        with pytest.raises(ValueError):
+            await market.resolve(99)

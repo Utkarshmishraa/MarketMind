@@ -1,0 +1,284 @@
+{
+  "schema_version": 1,
+  "mode": "SIMULATED_EVALUATION",
+  "dataset_version": "mia-rag-dev-v1",
+  "dataset_sha256": "e4e24208b7c074cbd7774b3bda0849334eec960743bf83801997982e8872bb3b",
+  "generated_at": "2026-10-02T13:43:26.782756+00:00",
+  "python": "3.14.0",
+  "retrieval_version": "time-aware-v2",
+  "cache": "cold unique queries",
+  "results": {
+    "full_text_hash": {
+      "k": 5,
+      "case_count": 9,
+      "answerable_count": 7,
+      "unanswerable_count": 2,
+      "mean_recall_at_k": 1.0,
+      "mean_reciprocal_rank": 1.0,
+      "unanswerable_false_result_rate": 0.0,
+      "p50_ms": 9.806,
+      "p95_ms": 19.987,
+      "cases": [
+        {
+          "case_id": "oil",
+          "category": "macro",
+          "expected": [
+            "evaluation:oil"
+          ],
+          "returned": [
+            "evaluation:oil"
+          ],
+          "recall_at_k": 1.0,
+          "reciprocal_rank": 1.0,
+          "unexpected_result_on_unanswerable": null,
+          "latency_ms": 9.496
+        },
+        {
+          "case_id": "rates",
+          "category": "sector",
+          "expected": [
+            "evaluation:rates"
+          ],
+          "returned": [
+            "evaluation:rates"
+          ],
+          "recall_at_k": 1.0,
+          "reciprocal_rank": 1.0,
+          "unexpected_result_on_unanswerable": null,
+          "latency_ms": 9.145
+        },
+        {
+          "case_id": "earnings",
+          "category": "company",
+          "expected": [
+            "evaluation:earnings"
+          ],
+          "returned": [
+            "evaluation:earnings"
+          ],
+          "recall_at_k": 1.0,
+          "reciprocal_rank": 1.0,
+          "unexpected_result_on_unanswerable": null,
+          "latency_ms": 12.147
+        },
+        {
+          "case_id": "breadth",
+          "category": "market",
+          "expected": [
+            "evaluation:breadth"
+          ],
+          "returned": [
+            "evaluation:breadth",
+            "evaluation:stop",
+            "evaluation:provider"
+          ],
+          "recall_at_k": 1.0,
+          "reciprocal_rank": 1.0,
+          "unexpected_result_on_unanswerable": null,
+          "latency_ms": 11.789
+        },
+        {
+          "case_id": "provider",
+          "category": "quality",
+          "expected": [
+            "evaluation:provider"
+          ],
+          "returned": [
+            "evaluation:provider"
+          ],
+          "recall_at_k": 1.0,
+          "reciprocal_rank": 1.0,
+          "unexpected_result_on_unanswerable": null,
+          "latency_ms": 9.694
+        },
+        {
+          "case_id": "stop",
+          "category": "outcome",
+          "expected": [
+            "evaluation:stop"
+          ],
+          "returned": [
+            "evaluation:stop"
+          ],
+          "recall_at_k": 1.0,
+          "reciprocal_rank": 1.0,
+          "unexpected_result_on_unanswerable": null,
+          "latency_ms": 19.987
+        },
+        {
+          "case_id": "paraphrase",
+          "category": "paraphrase",
+          "expected": [
+            "evaluation:oil"
+          ],
+          "returned": [
+            "evaluation:oil"
+          ],
+          "recall_at_k": 1.0,
+          "reciprocal_rank": 1.0,
+          "unexpected_result_on_unanswerable": null,
+          "latency_ms": 9.806
+        },
+        {
+          "case_id": "unsupported",
+          "category": "unanswerable",
+          "expected": [],
+          "returned": [],
+          "recall_at_k": null,
+          "reciprocal_rank": null,
+          "unexpected_result_on_unanswerable": false,
+          "latency_ms": 8.913
+        },
+        {
+          "case_id": "before-ingest",
+          "category": "temporal",
+          "expected": [],
+          "returned": [],
+          "recall_at_k": null,
+          "reciprocal_rank": null,
+          "unexpected_result_on_unanswerable": false,
+          "latency_ms": 10.245
+        }
+      ]
+    },
+    "hash_fallback": {
+      "k": 5,
+      "case_count": 9,
+      "answerable_count": 7,
+      "unanswerable_count": 2,
+      "mean_recall_at_k": 1.0,
+      "mean_reciprocal_rank": 1.0,
+      "unanswerable_false_result_rate": 0.0,
+      "p50_ms": 9.942,
+      "p95_ms": 18.854,
+      "cases": [
+        {
+          "case_id": "oil",
+          "category": "macro",
+          "expected": [
+            "evaluation:oil"
+          ],
+          "returned": [
+            "evaluation:oil"
+          ],
+          "recall_at_k": 1.0,
+          "reciprocal_rank": 1.0,
+          "unexpected_result_on_unanswerable": null,
+          "latency_ms": 9.204
+        },
+        {
+          "case_id": "rates",
+          "category": "sector",
+          "expected": [
+            "evaluation:rates"
+          ],
+          "returned": [
+            "evaluation:rates"
+          ],
+          "recall_at_k": 1.0,
+          "reciprocal_rank": 1.0,
+          "unexpected_result_on_unanswerable": null,
+          "latency_ms": 9.845
+        },
+        {
+          "case_id": "earnings",
+          "category": "company",
+          "expected": [
+            "evaluation:earnings"
+          ],
+          "returned": [
+            "evaluation:earnings"
+          ],
+          "recall_at_k": 1.0,
+          "reciprocal_rank": 1.0,
+          "unexpected_result_on_unanswerable": null,
+          "latency_ms": 10.431
+        },
+        {
+          "case_id": "breadth",
+          "category": "market",
+          "expected": [
+            "evaluation:breadth"
+          ],
+          "returned": [
+            "evaluation:breadth",
+            "evaluation:stop",
+            "evaluation:provider"
+          ],
+          "recall_at_k": 1.0,
+          "reciprocal_rank": 1.0,
+          "unexpected_result_on_unanswerable": null,
+          "latency_ms": 9.942
+        },
+        {
+          "case_id": "provider",
+          "category": "quality",
+          "expected": [
+            "evaluation:provider"
+          ],
+          "returned": [
+            "evaluation:provider"
+          ],
+          "recall_at_k": 1.0,
+          "reciprocal_rank": 1.0,
+          "unexpected_result_on_unanswerable": null,
+          "latency_ms": 10.658
+        },
+        {
+          "case_id": "stop",
+          "category": "outcome",
+          "expected": [
+            "evaluation:stop"
+          ],
+          "returned": [
+            "evaluation:stop"
+          ],
+          "recall_at_k": 1.0,
+          "reciprocal_rank": 1.0,
+          "unexpected_result_on_unanswerable": null,
+          "latency_ms": 18.854
+        },
+        {
+          "case_id": "paraphrase",
+          "category": "paraphrase",
+          "expected": [
+            "evaluation:oil"
+          ],
+          "returned": [
+            "evaluation:oil"
+          ],
+          "recall_at_k": 1.0,
+          "reciprocal_rank": 1.0,
+          "unexpected_result_on_unanswerable": null,
+          "latency_ms": 10.361
+        },
+        {
+          "case_id": "unsupported",
+          "category": "unanswerable",
+          "expected": [],
+          "returned": [],
+          "recall_at_k": null,
+          "reciprocal_rank": null,
+          "unexpected_result_on_unanswerable": false,
+          "latency_ms": 9.273
+        },
+        {
+          "case_id": "before-ingest",
+          "category": "temporal",
+          "expected": [],
+          "returned": [],
+          "recall_at_k": null,
+          "reciprocal_rank": null,
+          "unexpected_result_on_unanswerable": false,
+          "latency_ms": 8.87
+        }
+      ]
+    }
+  },
+  "limitations": [
+    "Small hand-authored development corpus, not production quality validation.",
+    "Hash vectors are not learned semantic embeddings; no embedding model comparison performed.",
+    "Latency includes local SQLite work and is not a production service SLO.",
+    "Retrieval metrics do not measure trading accuracy or authorize live release."
+  ]
+}

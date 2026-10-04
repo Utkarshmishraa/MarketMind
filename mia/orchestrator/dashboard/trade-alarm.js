@@ -1,0 +1,56 @@
+"use strict";
+(() => {
+  // The banner only appears when alerts await acknowledgement; otherwise sound is one topbar icon.
+  const panel=document.createElement('aside');panel.className='trade-alarm panel';panel.setAttribute('role','alert');panel.hidden=true;
+  const message=document.createElement('strong');
+  const enable=document.createElement('button');enable.className='icon-btn sound-btn';enable.type='button';
+  const speaker=on=>`<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 10v4h3l4 4V6L8 10H5Z"/>${on?'<path d="M16 9a4 4 0 0 1 0 6"/><path d="M18.5 6.5a7.5 7.5 0 0 1 0 11"/>':'<path d="m16 10 4 4M20 10l-4 4"/>'}</svg>`;
+  enable.innerHTML=speaker(false);enable.title='Enable trade sound (browser audio is off)';enable.setAttribute('aria-label',enable.title);
+  const acknowledge=document.createElement('button');acknowledge.className='btn';acknowledge.textContent='Acknowledge / stop sound';
+  panel.append(message,acknowledge);
+  document.getElementById('app').querySelector('.topbar')?.after(panel);
+  document.getElementById('refresh-btn')?.before(enable);
+  let audio=null,enabled=false,timer=null,busy=false;
+  const pending=new Map();let acknowledged=new Set();
+  try{acknowledged=new Set(JSON.parse(localStorage.getItem('acknowledged-trade-events')||'[]'));}catch{}
+  function tone(){
+    if(!audio||!enabled||!pending.size)return;
+    if(audio.state!=='running'){message.textContent=`${pending.size} unacknowledged trade alert(s). Browser audio paused; enable sound.`;return;}
+    const oscillator=audio.createOscillator(),gain=audio.createGain();
+    oscillator.connect(gain);gain.connect(audio.destination);oscillator.frequency.value=880;
+    gain.gain.setValueAtTime(0,audio.currentTime);gain.gain.linearRampToValueAtTime(.12,audio.currentTime+.02);gain.gain.linearRampToValueAtTime(0,audio.currentTime+.35);
+    oscillator.start();oscillator.stop(audio.currentTime+.4);
+  }
+  function render(){
+    panel.hidden=!pending.size;
+    if(pending.size){panel.classList.add('alarm-active');message.textContent=`${pending.size} trade alert(s) awaiting acknowledgement · ${[...pending.values()].map(v=>v.instrument||v.underlying||'Contract').join(', ')}${enabled?'':' · SOUND DISABLED'}`;
+      if(!timer){tone();timer=setInterval(tone,1500);}
+    }else{panel.classList.remove('alarm-active');if(timer)clearInterval(timer);timer=null;}
+  }
+  enable.addEventListener('click',async()=>{
+    audio=audio||new (window.AudioContext||window.webkitAudioContext)();await audio.resume();enabled=true;
+    enable.innerHTML=speaker(true);enable.title='Trade sound on · waiting for approved entries';enable.setAttribute('aria-label',enable.title);enable.setAttribute('aria-pressed','true');render();
+  });
+  acknowledge.addEventListener('click',()=>{
+    pending.forEach((_,id)=>acknowledged.add(id));pending.clear();
+    try{localStorage.setItem('acknowledged-trade-events',JSON.stringify([...acknowledged].slice(-1000)));}catch{}
+    render();
+  });
+  function accept(event){
+    if(!['ALERT_CE','ALERT_PE'].includes(event.decision)||!['PAPER','ALERT'].includes(event.mode)
+      ||event.risk?.status!=='ALLOWED'||!event.trade_setup||!event.decision_id||acknowledged.has(event.decision_id))return;
+    pending.set(event.decision_id,event);render();
+  }
+  window.addEventListener('orchestrator-entry',event=>accept(event.detail));
+  const stream=new EventSource('/api/orchestrator/events');
+  stream.addEventListener('decision',event=>{
+    try{const decision=JSON.parse(event.data);accept(decision);window.dispatchEvent(new CustomEvent('orchestrator-entry',{detail:decision}));}catch{}
+  });
+  async function poll(){
+    if(busy)return;busy=true;
+    try{const response=await fetch('/api/orchestrator/history?limit=200');if(response.ok)(await response.json()).items.forEach(accept);}
+    catch{}finally{busy=false;}
+  }
+  // Polling also recovers unacknowledged entries after a disconnect or reload.
+  poll();setInterval(poll,2000);
+})();

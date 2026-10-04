@@ -1,0 +1,40 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta name="theme-color" content="#06080d" />
+    <title>Project Insight | mybullandbear</title>
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=JetBrains+Mono:wght@400;500;600;700;800&display=swap" rel="stylesheet" />
+    <link rel="stylesheet" href="fonts.css" />
+    <link rel="stylesheet" href="source/terminal.css" />
+  </head>
+  <body>
+    <div class="app-container">
+      <div id="header-mount"></div>
+      <main class="main-content">
+        <div id="ticker-mount"></div>
+        <nav class="terminal-tabs" aria-label="Market analysis">
+          <button class="tab-btn active" data-tab="atm-signals"><span>⚡</span> LIVE ATM ± 2 SIGNALS &amp; MATRIX</button>
+          <button class="tab-btn" data-tab="option-confluence"><span>🎯</span> OPTION CONFLUENCE (ATM ± 2)</button>
+          <button class="tab-btn" data-tab="index-chart"><span>📈</span> INDEX PINESCRIPT CHART</button>
+          <button class="tab-btn" data-tab="option-chart"><span>🕯️</span> OPTION PINESCRIPT CHART</button>
+          <button class="tab-btn" data-tab="signals"><span>🎯</span> SIGNAL RADAR &amp; TRADE GUIDE</button>
+          <button class="tab-btn" data-tab="trade-tracker"><span>🤖</span> SMART TRADE BOT</button>
+          <button class="tab-btn" data-tab="oi-analytics"><span>📊</span> CALL vs PUT OI ANALYTICS</button>
+          <button class="tab-btn" data-tab="strike-lab"><span>🪐</span> STRIKE BUILDUP LAB</button>
+          <button class="tab-btn" data-tab="price-vs-oi"><span>⚡</span> PRICE vs OI MATRIX</button>
+          <button class="tab-btn" data-tab="smart-oi"><span>📈</span> SMART OI TRENDS</button>
+          <button class="tab-btn" data-tab="chain"><span>⛓️</span> OPTION CHAIN MATRIX</button>
+          <button class="tab-btn" data-tab="smart-money"><span>🌊</span> SMART MONEY &amp; WALLS</button>
+        </nav>
+        <section id="content-mount" aria-live="polite"></section>
+      </main>
+      <div id="modal-mount"></div>
+    </div>
+    <script src="lightweight-charts.js"></script>
+    <script type="module" src="source/app.js"></script>
+  </body>
+</html>

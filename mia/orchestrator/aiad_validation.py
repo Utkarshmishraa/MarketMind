@@ -1,0 +1,246 @@
+"""Independent AI validation of Orchestrator signals by AIAD (MarketMind AI platform).
+
+MIA's deterministic pipeline stays authoritative. For meaningful signals (WATCH/ARMED/ALERT, never every
+tick) this module asks AIAD's capability API (`market/explain_decision`) to analyse the decision's own
+evidence. It runs on one background worker with a small bounded queue, so AIAD being down, slow, or
+returning garbage can never block, delay or change a decision. Every attempt — including failures —
+is stored in `ai_validations`, keyed by decision_id, for post-market review.
+
+Configuration (environment, /etc/mia/orchestrator.env):
+  AIAD_CLIENT_TOKEN   bearer token from `ai-router client add mia` (absent = feature off)
+  AIAD_URL            default http://127.0.0.1:8766
+  AIAD_VALIDATION     "off" disables without removing the token
+"""
+from __future__ import annotations
+
+import json
+import logging
+import os
+import threading
+import time
+from concurrent.futures import ThreadPoolExecutor
+from datetime import datetime, timezone
+from typing import Any
+
+import httpx
+
+log = logging.getLogger(__name__)
+
+ACTIONABLE = frozenset({"WATCH_CE", "WATCH_PE", "ARMED_CE", "ARMED_PE", "ALERT_CE", "ALERT_PE"})
+COOLDOWN_SECONDS = 900          # same instrument+decision+forecast is validated once per 15 minutes
+MAX_PENDING = 3                 # beyond this, record RESOURCE_EXHAUSTED instead of queueing
+DEADLINE_SECONDS = 600          # give up waiting for AIAD after 10 minutes
+ASSESSMENT_RULE = "mia-aiad-v1: contradictions>0 -> CONTRADICTED; data not LIVE_FRESH or missing info -> INCONCLUSIVE; else SUPPORTED"
+CONTEXT_FIELDS = ("decision_id", "instrument", "decision", "mode", "data_confidence", "data_conflict", "conflicts",
+                  "independent_live_sources", "created_at", "provider_results", "observations", "reasons",
+                  "setup", "risk", "regime", "direction")
+
+SCHEMA = """
+CREATE TABLE IF NOT EXISTS ai_validations (
+    decision_id TEXT PRIMARY KEY,
+    requested_at TEXT NOT NULL,
+    completed_at TEXT,
+    instrument TEXT NOT NULL,
+    decision TEXT NOT NULL,
+    status TEXT NOT NULL,
+    error_code TEXT,
+    model_used TEXT,
+    latency_ms INTEGER,
+    request_json TEXT NOT NULL,
+    result_json TEXT
+);
+CREATE INDEX IF NOT EXISTS idx_ai_validations_requested ON ai_validations(requested_at DESC);
+"""
+
+_executor = ThreadPoolExecutor(max_workers=1, thread_name_prefix="aiad-validation")
+_lock = threading.Lock()
+_pending = 0
+_recent: dict[tuple, float] = {}
+_schema_ready: set[str] = set()
+
+
+def _now() -> str:
+    return datetime.now(timezone.utc).isoformat()
+
+
+def settings() -> dict[str, Any]:
+    token = os.getenv("AIAD_CLIENT_TOKEN", "").strip()
+    return {
+        "enabled": bool(token) and os.getenv("AIAD_VALIDATION", "on").strip().lower() != "off",
+        "url": os.getenv("AIAD_URL", "http://127.0.0.1:8766").strip().rstrip("/"),
+        "token": token,
+    }
+
+
+def _ensure_schema(repository) -> None:
+    key = str(repository.database_path)
+    if key in _schema_ready:
+        return
+    with repository.connect() as connection:
+        connection.executescript(SCHEMA)
+    _schema_ready.add(key)
+
+
+def _write(repository, row: dict[str, Any]) -> None:
+    _ensure_schema(repository)
+    cols = ", ".join(row)
+    with repository.connect() as connection:
+        if "requested_at" not in row:  # completion of an existing PENDING row
+            sets = ", ".join(f"{c}=?" for c in row if c != "decision_id")
+            values = [v for c, v in row.items() if c != "decision_id"]
+            connection.execute(f"UPDATE ai_validations SET {sets} WHERE decision_id=?", (*values, row["decision_id"]))
+            return
+        connection.execute(
+            f"INSERT INTO ai_validations ({cols}) VALUES ({', '.join('?' * len(row))}) "
+            f"ON CONFLICT(decision_id) DO UPDATE SET " + ", ".join(f"{c}=excluded.{c}" for c in row if c != "decision_id"),
+            tuple(row.values()),
+        )
+
+
+def build_request(decision: dict[str, Any]) -> dict[str, Any]:
+    """Small, relevant evidence only: the decision's own fields, never raw market history."""
+    context = {k: decision[k] for k in CONTEXT_FIELDS if decision.get(k) is not None}
+    return {"request_id": decision["decision_id"][:80], "domain": "market", "task": "explain_decision",
+            "context": context, "constraints": {"priority": "high", "deadline_seconds": DEADLINE_SECONDS}}
+
+
+def assess(result: dict[str, Any]) -> tuple[str, str | None]:
+    """Map AIAD's advisory result to (status, error_code). Deterministic and recorded; no invented confidence."""
+    status = result.get("status")
+    if status == "rejected":
+        return "ERROR", "CONTEXT_ERROR"
+    if status != "ok" or not result.get("result"):
+        failures = [p.get("failure_type") for p in result.get("model_path") or [] if p.get("failure_type")]
+        if not result.get("model_path"):
+            return "UNAVAILABLE", "MODEL_UNAVAILABLE"
+        return "UNAVAILABLE", ("TIMEOUT" if any("timeout" in str(f).lower() for f in failures) else "INVALID_RESPONSE")
+    out = result["result"]
+    if out.get("contradictions"):
+        return "CONTRADICTED", None
+    if (result.get("data_quality") or {}).get("level") != "LIVE_FRESH" or out.get("missing_information"):
+        return "INCONCLUSIVE", None
+    return "SUPPORTED", None
+
+
+def _call(cfg: dict[str, Any], payload: dict[str, Any], client: httpx.Client | None = None) -> dict[str, Any]:
+    headers = {"Authorization": f"Bearer {cfg['token']}"}
+    own = client is None
+    client = client or httpx.Client(base_url=cfg["url"], timeout=130.0)
+    try:
+        response = client.post("/v1/intelligence/analyze", params={"wait": 120}, json=payload, headers=headers)
+        if response.status_code == 202:
+            job_id = response.json()["job_id"]
+            deadline = time.monotonic() + DEADLINE_SECONDS
+            while time.monotonic() < deadline:
+                time.sleep(5)
+                response = client.get(f"/v1/intelligence/jobs/{job_id}", headers=headers)
+                response.raise_for_status()
+                if response.json().get("status") not in {"queued", "running"}:
+                    break
+            else:
+                client.delete(f"/v1/intelligence/jobs/{job_id}", headers=headers)
+                raise TimeoutError("AIAD job exceeded deadline")
+        response.raise_for_status()
+        body = response.json()
+        if "result" not in body:
+            raise RuntimeError(f"AIAD job ended without a result: {body.get('error') or body.get('status')}")
+        return body["result"]
+    finally:
+        if own:
+            client.close()
+
+
+def _run(repository, decision: dict[str, Any], payload: dict[str, Any], cfg: dict[str, Any],
+         client: httpx.Client | None = None) -> None:
+    global _pending
+    started = time.monotonic()
+    row: dict[str, Any] = {"decision_id": decision["decision_id"]}
+    try:
+        result = _call(cfg, payload, client)
+        status, code = assess(result)
+        models = [p.get("model_id") for p in result.get("model_path") or [] if p.get("model_id")]
+        row.update(status=status, error_code=code, model_used=models[-1] if models else None,
+                   result_json=json.dumps({**result, "assessment_rule": ASSESSMENT_RULE}, default=str))
+    except httpx.TimeoutException:
+        row.update(status="ERROR", error_code="TIMEOUT")
+    except TimeoutError:
+        row.update(status="ERROR", error_code="TIMEOUT")
+    except httpx.ConnectError:
+        row.update(status="UNAVAILABLE", error_code="AIAD_UNAVAILABLE")
+    except httpx.HTTPStatusError as exc:
+        code = {401: "AUTH_FAILED", 403: "AUTH_FAILED", 429: "RESOURCE_EXHAUSTED"}.get(exc.response.status_code, "AIAD_ERROR")
+        row.update(status="ERROR", error_code=code, result_json=json.dumps({"http_status": exc.response.status_code}))
+    except Exception as exc:  # never propagate: AI is advisory
+        row.update(status="ERROR", error_code="AIAD_ERROR", result_json=json.dumps({"error": type(exc).__name__}))
+    finally:
+        with _lock:
+            _pending -= 1
+    row.update(completed_at=_now(), latency_ms=int((time.monotonic() - started) * 1000))
+    try:
+        _write(repository, row)
+        log.info("aiad validation %s %s -> %s %s (%d ms)", decision["decision_id"], decision.get("decision"),
+                 row["status"], row.get("error_code") or "", row["latency_ms"])
+    except Exception:
+        log.exception("could not store aiad validation for %s", decision["decision_id"])
+
+
+def submit(repository, decision: dict[str, Any]) -> str | None:
+    """Queue validation for a saved decision. Returns the initial status, or None if skipped. Never raises."""
+    global _pending
+    try:
+        cfg = settings()
+        if not cfg["enabled"] or decision.get("decision") not in ACTIONABLE:
+            return None
+        key = (decision.get("instrument"), decision.get("decision"), decision.get("forecast_id"))
+        now = time.monotonic()
+        with _lock:
+            if now - _recent.get(key, -1e9) < COOLDOWN_SECONDS:
+                return None
+            _recent[key] = now
+            full = _pending >= MAX_PENDING
+            if not full:
+                _pending += 1
+        payload = build_request(decision)
+        base = {"decision_id": decision["decision_id"], "requested_at": _now(),
+                "instrument": decision.get("instrument") or "", "decision": decision["decision"],
+                "request_json": json.dumps(payload, default=str)}
+        if full:
+            _write(repository, {**base, "status": "ERROR", "error_code": "RESOURCE_EXHAUSTED", "completed_at": _now()})
+            return "ERROR"
+        try:
+            _write(repository, {**base, "status": "PENDING"})
+            _executor.submit(_run, repository, decision, payload, cfg)
+        except Exception:
+            with _lock:
+                _pending -= 1
+            raise
+        return "PENDING"
+    except Exception:
+        log.exception("aiad validation submit failed for %s", decision.get("decision_id"))
+        return None
+
+
+def list_validations(repository, limit: int = 50, decision_id: str | None = None) -> list[dict[str, Any]]:
+    _ensure_schema(repository)
+    with repository.connect() as connection:
+        if decision_id:
+            rows = connection.execute("SELECT * FROM ai_validations WHERE decision_id=?", (decision_id,)).fetchall()
+        else:
+            rows = connection.execute("SELECT * FROM ai_validations ORDER BY requested_at DESC LIMIT ?", (limit,)).fetchall()
+    out = []
+    for row in rows:
+        item = dict(row)
+        for field in ("request_json", "result_json"):
+            raw = item.pop(field, None)
+            item[field[:-5]] = json.loads(raw) if raw else None
+        out.append(item)
+    return out
+
+
+def summary(repository) -> dict[str, Any]:
+    cfg = settings()
+    _ensure_schema(repository)
+    with repository.connect() as connection:
+        counts = {r[0]: r[1] for r in connection.execute("SELECT status, COUNT(*) FROM ai_validations GROUP BY status")}
+    return {"enabled": cfg["enabled"], "aiad_url": cfg["url"], "pending": _pending, "counts": counts,
+            "assessment_rule": ASSESSMENT_RULE}

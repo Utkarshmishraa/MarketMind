@@ -1,0 +1,30 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "aiad"
+version = "0.1.0"
+description = "Local-first AI orchestration and intelligence platform"
+requires-python = ">=3.11"
+dependencies = ["fastapi>=0.111", "httpx>=0.27", "pydantic>=2.7", "psutil>=5.9", "typer>=0.12", "uvicorn>=0.30"]
+
+[project.optional-dependencies]
+dev = ["pytest>=8", "ruff>=0.5"]
+
+[project.scripts]
+ai-router = "aiad.cli.main:app"
+
+[tool.setuptools.packages.find]
+where = ["src"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+# Fixture repos contain deliberately failing tests; they are run only by the bug-fix trial.
+norecursedirs = ["tests/fixtures", ".venv", "node_modules"]
+
+[tool.ruff]
+# Fixture repos are deliberately buggy or minimal; linters must not rewrite them.
+extend-exclude = ["tests/fixtures"]
+line-length = 100
+src = ["src", "tests"]

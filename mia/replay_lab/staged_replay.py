@@ -1,0 +1,338 @@
+"""Staged-alert replay (WATCHLIST → IDEA → ACTIVATED → exits) at 1-minute resolution, compared with the
+external reference alerts, plus parameter calibration ("training") on those references.
+
+    python -m replay_lab.staged_replay --sessions 2026-09-30 2026-10-01               # universe replay → TEST inbox
+    python -m replay_lab.staged_replay --calibrate                                     # fit parameters on references
+"""
+from __future__ import annotations
+
+import argparse
+import itertools
+import json
+import time as clock
+from datetime import date, datetime, time, timedelta, timezone
+from pathlib import Path
+
+import httpx
+
+from orchestrator.ideas.equity import daily_contexts
+from orchestrator.ideas.messages import render
+from orchestrator.ideas.options import Contract
+from orchestrator.ideas.series import IST, Bar, bars_from_kite
+from orchestrator.ideas.staged import index_levels, simulate_staged, staged_defaults
+from orchestrator.ideas.store import IdeaStore
+from orchestrator.test_mode import status as test_mode_status
+from replay_lab.tools.catalogue import load_contracts, option_underlyings
+
+ROOT = Path(__file__).resolve().parent
+DATA = ROOT / "data"
+HISTORY = DATA / "history"
+UNIVERSE = DATA / "universe"
+OPTION_MINUTES = UNIVERSE / "options_minute"
+REPORTS = ROOT / "reports"
+REFERENCE_SYMBOLS = ["NIFTY 50", "TMPV", "APLAPOLLO", "INDHOTEL", "UNOMINDA", "TVSMOTOR", "AXISBANK", "SHRIRAMFIN"]
+
+
+def _load(path: Path) -> list[Bar]:
+    return bars_from_kite(json.loads(path.read_text(encoding="utf-8"))["candles"]) if path.exists() else []
+
+
+def underlying_minutes(symbol: str) -> list[Bar]:
+    return _load(HISTORY / "NIFTY_50_minute.json") if symbol == "NIFTY 50" else _load(UNIVERSE / "minute" / f"{symbol}.json")
+
+
+def underlying_daily(symbol: str) -> list[Bar]:
+    return _load(HISTORY / "NIFTY_50_day.json") if symbol == "NIFTY 50" else _load(UNIVERSE / "day" / f"{symbol}.json")
+
+
+class OptionMinutes:
+    """Option 1-minute history from cache, fetched read-only from Kite when missing."""
+
+    def __init__(self, start: date, end: date, fetch: bool = True) -> None:
+        self.start, self.end, self.fetch, self.memory, self.fetched = start, end, fetch, {}, 0
+
+    def __call__(self, contract: Contract) -> list[Bar]:
+        name = contract.tradingsymbol
+        if name in self.memory:
+            return self.memory[name]
+        bars = _load(HISTORY / f"{name}_minute.json") or _load(OPTION_MINUTES / f"{name}.json")
+        if not bars and self.fetch:
+            bars = self._download(contract)
+        bars = [b for b in bars if self.start <= b.session <= self.end]
+        self.memory[name] = bars
+        return bars
+
+    def _download(self, contract: Contract) -> list[Bar]:
+        from orchestrator.config import load_settings
+        settings = load_settings()
+        headers = {"X-Kite-Version": "3",
+                   "Authorization": f"token {settings.zerodha_api_key}:{settings.zerodha_access_token}"}
+        response = httpx.get(f"{settings.zerodha_api_base_url}/instruments/historical/{contract.instrument_token}/minute",
+                             headers=headers, timeout=60,
+                             params={"from": f"{self.start} 09:15:00", "to": f"{self.end} 15:30:00"})
+        clock.sleep(0.4)
+        if response.status_code != 200:
+            return []
+        candles = response.json()["data"]["candles"]
+        OPTION_MINUTES.mkdir(parents=True, exist_ok=True)
+        (OPTION_MINUTES / f"{contract.tradingsymbol}.json").write_text(json.dumps(
+            {"symbol": contract.tradingsymbol, "interval": "minute", "candles": candles}), encoding="utf-8")
+        self.fetched += 1
+        return bars_from_kite(candles)
+
+
+def run(sessions: list[date], symbols: list[str], params: dict, options: OptionMinutes) -> tuple[list, list]:
+    ideas, levels = [], []
+    for symbol in symbols:
+        daily, minutes = underlying_daily(symbol), underlying_minutes(symbol)
+        if not daily or not minutes:
+            continue
+        contexts = daily_contexts(symbol, daily)
+        contracts = load_contracts("NIFTY" if symbol == "NIFTY 50" else symbol)
+        for session in sessions:
+            prev = [c for c in contexts if c.session < session]
+            bars = [b for b in minutes if b.session == session]
+            if not prev or not bars:
+                continue
+            if symbol == "NIFTY 50":
+                opening = [b for b in bars if b.ts.astimezone(IST).time() < time(9, 30)]
+                levels.append({"session": session.isoformat(), **index_levels("NIFTY", prev[-1], opening, params)})
+            ideas += simulate_staged(symbol, prev[-1], bars, contracts, options, params)
+    return ideas, levels
+
+
+def compare(ideas, levels, reference: list[dict]) -> list[dict]:
+    rows = []
+    for ref in reference:
+        row = {"id": ref["id"], "stage": ref["stage"], "symbol": ref["symbol"], "session": ref["session"],
+               "theirs_time": ref.get("time"), "matched": False}
+        if ref["stage"] == "INDEX_LEVELS":
+            ours = next((l for l in levels if l["session"] == ref["session"]), None)
+            if ours:
+                pub = ref["published"]
+                row.update(matched=True, ours=ours, level_error=max(
+                    abs(ours["bullish_above"] - pub["bullish_above"]), abs(ours["bearish_below"] - pub["bearish_below"]),
+                    *[abs(a - b) for a, b in zip(ours["upside"], pub["upside"])]))
+            rows.append(row)
+            continue
+        c = ref["contract"]
+        stage = {"EXIT": "STOP_HIT"}.get(ref["stage"], ref["stage"])
+        candidates = []
+        for idea in ideas:
+            if idea.symbol != ref["symbol"] or idea.contract["option_type"] != c["option_type"]:
+                continue
+            for event in idea.events:
+                if event.type != stage and not (stage == "STOP_HIT" and event.type == "TRAILING_STOP_HIT"):
+                    continue
+                if event.at.astimezone(IST).date().isoformat() != ref["session"] and stage != "STOP_HIT":
+                    continue
+                candidates.append((idea, event))
+        if not candidates:
+            rows.append(row)
+            continue
+        if ref.get("time"):
+            target = datetime.combine(date.fromisoformat(ref["session"]), time.fromisoformat(ref["time"]), IST)
+            idea, event = min(candidates, key=lambda ie: abs((ie[1].at - target).total_seconds()))
+            row["time_error_min"] = round((event.at - target).total_seconds() / 60)
+        else:
+            entry = (ref.get("published") or {}).get("entry")
+            idea, event = min(candidates, key=lambda ie: abs(ie[0].entry - entry) if entry else 0)
+        posted = next((e for e in idea.events if e.type == "IDEA"), None)
+        targets = posted.detail["targets"] if posted else []
+        stop = posted.detail["stop"] if posted else None
+        row.update(idea_id=idea.idea_id, event_id=event.event_id)
+        row.update(matched=True, ours_time=event.at.astimezone(IST).strftime("%Y-%m-%d %H:%M"),
+                   contract_match=(idea.contract["strike"] == c["strike"] and idea.contract["expiry"] == c["expiry"]),
+                   ours_contract=idea.contract["label"], ours_entry=idea.entry or None,
+                   ours_targets=targets, ours_stop=stop)
+        pub = ref.get("published") or {}
+        if pub.get("entry") and idea.entry:
+            row["entry_error_pct"] = round((idea.entry - pub["entry"]) / pub["entry"] * 100, 1)
+        if pub.get("targets") and targets:
+            row["target_error_pct"] = [round((a - b) / b * 100, 1) for a, b in zip(targets, pub["targets"])]
+            row["stop_error_pct"] = round((stop - pub["stop"]) / pub["stop"] * 100, 1)
+        rows.append(row)
+    return rows
+
+
+def score(rows: list[dict]) -> float:
+    total = 0.0
+    for row in rows:
+        if row["stage"] in {"INDEX_LEVELS", "EXIT"}:
+            continue
+        if not row["matched"]:
+            total += 4
+            continue
+        total += 0 if row.get("contract_match", True) else 1.5
+        total += min(abs(row.get("time_error_min") or 0), 60) / 30
+        total += min(abs(row.get("entry_error_pct") or 0), 25) / 10
+        total += sum(min(abs(e), 30) for e in row.get("target_error_pct", [])) / 45
+        total += min(abs(row.get("stop_error_pct") or 0), 30) / 15
+    return round(total, 3)
+
+
+GRID = {"watch_hold_minutes": [1, 5, 15], "entry_rule": ["last_5m_high", "recent_minutes_high", "session_high"],
+        "pullback_pct": [3.0, 6.0], "strike_rule": ["first_otm", "atr_target"], "gap_level": ["prev_day", "opening_range"],
+        "earliest": ["09:30", "09:45"]}
+
+
+def calibrate(sessions: list[date], reference: list[dict], options: OptionMinutes) -> dict:
+    results = []
+    for values in itertools.product(*GRID.values()):
+        params = {**staged_defaults(), **dict(zip(GRID, values))}
+        ideas, levels = run(sessions, REFERENCE_SYMBOLS, params, options)
+        rows = compare(ideas, levels, reference)
+        results.append((score(rows), dict(zip(GRID, values)), rows))
+    results.sort(key=lambda r: r[0])
+    best_score, best, rows = results[0]
+    held_out = []
+    for ref in reference:
+        if ref["stage"] in {"INDEX_LEVELS", "EXIT"}:
+            continue
+        rest = [r for r in reference if r is not ref]
+        fitted = min(results, key=lambda r: score([x for x in r[2] if x["id"] != ref["id"]]))
+        held_out.append({"held_out": ref["id"], "chosen": fitted[1],
+                         "its_row": next(x for x in fitted[2] if x["id"] == ref["id"])})
+    return {"best_score": best_score, "best_params": best, "rows": rows, "leave_one_out": held_out,
+            "variants_tested": len(results), "top5": [(s, p) for s, p, _ in results[:5]]}
+
+
+def replay_universe(sessions: list[date], reference: list[dict], options: OptionMinutes,
+                    symbols: list[str] | None = None, persist: bool = True) -> dict:
+    """Staged replay across NIFTY + every F&O stock with minute data; budgeted events go to the TEST inbox."""
+    from orchestrator.ideas.messages import render_index_levels
+    from orchestrator.ideas.params import load_params
+    from orchestrator.ideas.policy import STAGED_FAMILIES, apply_staged_budget
+    gate = test_mode_status()
+    if persist and not gate["active"]:
+        raise SystemExit(f"Test mode is not active ({gate['reason']}); see {gate['settings_file']}")
+    params = load_params()
+    universe = symbols or (["NIFTY 50"] + sorted(p.stem for p in (UNIVERSE / "minute").glob("*.json")
+                                                  if p.stem in option_underlyings()))
+    started = clock.perf_counter()
+    ideas, levels = run(sessions, universe, params["staged"], options)
+    sectors = {r["symbol"]: r["industry"] for r in json.loads((DATA / "catalogue" / "nifty_total_market.json")
+                                                                .read_text(encoding="utf-8"))["rows"]}
+    apply_staged_budget(ideas, params, sectors)
+    rows = compare(ideas, levels, reference)
+    by_id = {i.idea_id: i for i in ideas}
+    for row in rows:
+        idea = by_id.get(row.get("idea_id"))
+        if not idea:
+            continue
+        row["selected_by_budget"] = row["event_id"] not in idea.silent_events
+        idea.silent_events.discard(row["event_id"])
+        if row["stage"] == "IDEA":
+            idea.silent_events.difference_update(e.event_id for e in idea.events)
+        idea.annotations[row["event_id"]] = (f"matches external {row['stage'].lower()}"
+                                             + (f" @ {row['theirs_time']}" if row.get("theirs_time") else ""))
+    counts: dict = {}
+    for idea in ideas:
+        for event in idea.events:
+            key = f"{event.at.astimezone(IST).date()} {event.type}"
+            counts.setdefault(key, [0, 0])
+            counts[key][0] += 1
+            counts[key][1] += event.event_id not in idea.silent_events
+    report = {"generated_at": datetime.now(timezone.utc).isoformat(), "mode": "REPLAY", "label": gate["label"],
+              "sessions": [s.isoformat() for s in sessions], "symbols": len(universe),
+              "config_version": params["config_version"], "parameters": params["staged"],
+              "budget": {k: v for k, v in params["notifications"].items() if k.startswith("staged")},
+              "event_counts": {k: {"generated": v[0], "notified": v[1]} for k, v in sorted(counts.items())},
+              "option_histories_fetched": options.fetched, "seconds": round(clock.perf_counter() - started, 1),
+              "index_levels": levels, "comparison": rows,
+              "reference_matched": sum(r["matched"] for r in rows), "reference_total": len(rows)}
+    if persist:
+        store = IdeaStore(Path(gate["database"]), "REPLAY")
+        store.initialize()
+        store.clear_replay(STAGED_FAMILIES, {"INDEX_PLAN"})
+        report["inbox_items_created"] = len(store.save_ideas(ideas, label=gate["label"]))
+        for plan in levels:
+            at = datetime.combine(date.fromisoformat(plan["session"]), time(9, 30), IST)
+            store.inbox.accept(event_id=f"INDEX_PLAN:{plan['symbol']}:{plan['session']}", source="REPLAY",
+                               category="INDEX_PLAN", title=f"[{gate['label']}] INTRADAY LEVELS · {plan['symbol']}",
+                               message=render_index_levels(plan, at, test=True), payload=plan,
+                               symbol=plan["symbol"], event_at=at.isoformat())
+    name = f"staged_replay_{min(sessions)}_{max(sessions)}.json"
+    (REPORTS / name).write_text(json.dumps(report, indent=1, default=str), encoding="utf-8")
+    return report
+
+
+LEVEL_CASES = [  # (minute file, symbol, session, minute, strike, side, expiry, entry, targets, stop) — published ideas
+    ("NIFTY_50", "NIFTY", "2026-09-30", "10:21", 22700, "CE", "2026-10-06", 210, (245, 265, 295), 170),
+    ("APLAPOLLO", "APLAPOLLO", "2026-09-30", "10:07", 2240, "CE", "2026-10-27", 65.7, (72, 77, 83), 55),
+    ("TMPV", "TMPV", "2026-09-30", "13:01", 290, "CE", "2026-10-27", 8.1, (9.8, 11.2, 13.5), 6.3),
+    ("SHRIRAMFIN", "SHRIRAMFIN", "2026-10-01", "10:56", 960, "PE", "2026-10-27", 26, (29, 32, 35), 21.2),
+    ("AXISBANK", "AXISBANK", "2026-10-01", "09:59", 1260, "CE", "2026-10-27", 22.5, (27.5, 31, 35), 16.2),
+    ("APLAPOLLO", "APLAPOLLO", "2026-10-01", "10:50", 2140, "PE", "2026-10-27", 51, (60, 65, 72), 42)]
+
+
+def fit_levels() -> dict:
+    """Least-error ATR multiples for targets and stop over the published ideas, with leave-one-out error."""
+    from orchestrator.ideas.staged import staged_levels
+    from replay_lab.tools.locate_alerts import minutes
+    prepared = []
+    for mfile, sym, day, hm, strike, side, expiry, entry, targets, stop in LEVEL_CASES:
+        daily = bars_from_kite(json.loads((HISTORY / f"{mfile}_day.json").read_text(encoding="utf-8"))["candles"])
+        prev = [c for c in daily_contexts(sym, daily) if c.session.isoformat() < day][-1]
+        at = datetime.combine(date.fromisoformat(day), time.fromisoformat(hm), IST)
+        prepared.append((sym, entry, minutes(mfile)[day][hm][4], Contract("X", 1, sym, date.fromisoformat(expiry),
+                         float(strike), side, 1), at, prev.atr, targets, stop))
+
+    def errors(multiples, cases):
+        t1, t2, t3, sl = multiples
+        params = {**staged_defaults(), "target_atr": [t1, t2, t3], "stop_atr": sl, "min_risk_pct": 0.0}
+        out = []
+        for sym, entry, spot, contract, at, atr, targets, stop in cases:
+            levels = staged_levels(entry, spot, contract, at, atr, params)
+            if levels is None:
+                out.append(100.0)
+                continue
+            ours = list(levels[1]) + [levels[0]]
+            out.append(sum(abs(a - b) / b * 100 for a, b in zip(ours, list(targets) + [stop])) / 4)
+        return out
+
+    grid = [(t1 / 100, t2 / 100, t3 / 100, sl / 100) for t1 in range(22, 43, 2) for t2 in range(40, 71, 3)
+            for t3 in range(60, 111, 4) for sl in range(32, 64, 3) if t1 < t2 < t3]
+    scored = sorted(grid, key=lambda m: sum(errors(m, prepared)))
+    best = scored[0]
+    loo = []
+    for i, case in enumerate(prepared):
+        rest = prepared[:i] + prepared[i + 1:]
+        fitted = min(scored[:400], key=lambda m: sum(errors(m, rest)))
+        loo.append({"held_out": case[0], "multiples": fitted, "error_pct": round(errors(fitted, [case])[0], 1)})
+    return {"target_atr": list(best[:3]), "stop_atr": best[3],
+            "in_sample_mean_error_pct": round(sum(errors(best, prepared)) / len(prepared), 2),
+            "per_idea_error_pct": dict(zip([c[0] for c in prepared], [round(e, 1) for e in errors(best, prepared)])),
+            "leave_one_out": loo,
+            "leave_one_out_mean_error_pct": round(sum(x["error_pct"] for x in loo) / len(loo), 2)}
+
+
+def main() -> None:
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--sessions", nargs="+", default=["2026-09-30", "2026-10-01"])
+    parser.add_argument("--calibrate", action="store_true")
+    parser.add_argument("--symbols", nargs="*")
+    args = parser.parse_args()
+    sessions = [date.fromisoformat(s) for s in args.sessions]
+    reference = json.loads((ROOT / "reference_alerts.json").read_text(encoding="utf-8"))["staged_alerts"]
+    reference = [r for r in reference if r["session"] in {s.isoformat() for s in sessions}]
+    options = OptionMinutes(min(sessions), max(sessions) + timedelta(days=1))
+    REPORTS.mkdir(parents=True, exist_ok=True)
+    if args.calibrate:
+        result = calibrate(sessions, reference, options)
+        result["levels"] = fit_levels()
+        result["note"] = ("Grid search over trigger rules and least-error fit of ATR level multiples on the "
+                          "reference events; leave-one-out shows how well each held-out event is predicted.")
+        (REPORTS / "staged_calibration.json").write_text(json.dumps(result, indent=1, default=str), encoding="utf-8")
+        print(json.dumps({k: result[k] for k in ("best_score", "best_params", "variants_tested")}, indent=1))
+        print(json.dumps({k: v for k, v in result["levels"].items() if k != "leave_one_out"}, indent=1))
+        return
+    report = replay_universe(sessions, reference, options, symbols=args.symbols)
+    print(json.dumps({k: v for k, v in report.items() if k not in {"comparison", "events_by_symbol"}}, indent=1,
+                     default=str))
+    for row in report["comparison"]:
+        print(json.dumps(row, default=str))
+
+
+if __name__ == "__main__":
+    main()

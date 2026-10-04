@@ -1,0 +1,748 @@
+import { backendUrl, createReadTransport } from './backend-transport';
+import { recordRequest } from './telemetry';
+const DEFAULT_MODELS = ['maximum_accuracy', 'qwen3:14b', 'balanced', 'fast'];
+
+export async function getDashboardMarket(path, params = '') {
+  const response = await tracedFetch(`/api/broker/kite/dashboard/${path}${params ? `?${params}` : ''}`);
+  if (!response.ok) throw new Error('Dashboard market source unavailable');
+  return response.json();
+}
+
+export async function getTradeJournal(sessionDate = '') {
+  const response = await tracedFetch(`/api/broker/kite/trade-journal${sessionDate?`?session_date=${encodeURIComponent(sessionDate)}`:''}`);
+  if (!response.ok) throw new Error('Trade journal unavailable');
+  return response.json();
+}
+export async function saveTradeReview(tradeId, review) {
+  const response = await tracedFetch(`/api/broker/kite/trade-journal/${encodeURIComponent(tradeId)}/review`, {method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(review)});
+  if (!response.ok) throw new Error('Review unavailable');
+  return response.json();
+}
+
+const browserAiBase = typeof window === 'undefined'
+  ? 'http://127.0.0.1:8000'
+  : `${window.location.protocol}//${window.location.hostname}:8000`;
+const AI_BASE_URL = (process.env.NEXT_PUBLIC_AI_BASE_URL || browserAiBase).replace(/\/$/, '');
+
+const _bootstrapFetch = typeof globalThis.fetch === 'function'
+  ? globalThis.fetch.bind(globalThis)
+  : null;
+
+function _resolveFetch() {
+  if (typeof globalThis.fetch === 'function') return globalThis.fetch.bind(globalThis);
+  if (_bootstrapFetch) return _bootstrapFetch;
+  throw new Error('Fetch API is unavailable');
+}
+
+function _requestId() {
+  if (typeof crypto !== 'undefined' && crypto.randomUUID) return crypto.randomUUID();
+  return `${Date.now()}-${Math.random().toString(16).slice(2)}`;
+}
+
+function _pageName() {
+  if (typeof window === 'undefined') return 'server';
+  return window.location?.pathname || 'unknown';
+}
+
+const directTransport = createReadTransport((input, init) => _resolveFetch()(input, init));
+
+async function tracedFetch(input, init = {}) {
+  const method = (init?.method || 'GET').toUpperCase();
+  const url = backendUrl(typeof input === 'string' ? input : String(input?.url || ''), AI_BASE_URL);
+  const rid = _requestId();
+  const cid = rid;
+  const started = Date.now();
+  const headers = new Headers(init?.headers || {});
+  if (!headers.get('x-request-id')) headers.set('x-request-id', rid);
+  if (!headers.get('x-correlation-id')) headers.set('x-correlation-id', cid);
+  if (!headers.get('x-client-page')) headers.set('x-client-page', _pageName());
+  if (!headers.get('x-client-action')) headers.set('x-client-action', `${method} ${url}`);
+
+  try {
+    const res = await directTransport(url, { ...init, headers });
+    const elapsed = Date.now() - started;
+    recordRequest({path:url,method,status:res.status,duration_ms:elapsed,request_id:rid});
+    return res;
+  } catch (err) {
+    const elapsed = Date.now() - started;
+    recordRequest({path:url,method,status:0,duration_ms:elapsed,request_id:rid});
+    throw err;
+  }
+}
+
+async function aiFetch(path) {
+  const response = await tracedFetch(`${AI_BASE_URL}${path}`, { cache: 'no-store' });
+  if (!response.ok) throw new Error(`Failed to fetch ${path}`);
+  return response.json();
+}
+
+export async function getNews(queryString) {
+  return aiFetch('/news?' + queryString);
+}
+
+export async function getMarketNews({ offset = 0, limit = 60, refresh = false, windowHours = 72, signal } = {}) {
+  const params = new URLSearchParams({
+    window_hours: String(windowHours),
+    region: 'ALL',
+    large_only: 'false',
+    include_us_macro: 'true',
+    min_sources: '1',
+    offset: String(Math.max(0, Number(offset) || 0)),
+    limit: String(Math.max(1, Math.min(60, Number(limit) || 60))),
+    refresh: String(Boolean(refresh)),
+  });
+  const response = await tracedFetch(`/api/news?${params.toString()}`, { cache: 'no-store', signal });
+  const data = await response.json();
+  if (!response.ok) {
+    throw new Error(data?.detail || data?.message || 'Failed to fetch market news');
+  }
+  return data;
+}
+
+export async function getDetail(id, model) {
+  return aiFetch('/news/' + encodeURIComponent(id) + '?ai_model=' + encodeURIComponent(model));
+}
+
+export async function getMetrics() {
+  const response = await tracedFetch('/api/ai/metrics');
+  if (!response.ok) throw new Error('Failed to fetch AI metrics');
+  return response.json();
+}
+
+export async function getSources() {
+  return aiFetch('/sources');
+}
+
+export async function getDevelopmentBoard() {
+  return aiFetch('/development/board');
+}
+
+export async function getBatchOverview() {
+  return aiFetch('/operations/batches');
+}
+
+export async function getDailyDecisionReports() {
+  const base=(process.env.NEXT_PUBLIC_ORCHESTRATOR_URL || `${typeof window==='undefined'?'http:':window.location.protocol}//${typeof window==='undefined'?'127.0.0.1':window.location.hostname}:8001`).replace(/\/$/,'');
+  const controller=new AbortController();const timer=setTimeout(()=>controller.abort(),8000);
+  try {
+    const response=await tracedFetch(`${base}/api/orchestrator/batch/daily?limit=20`,{signal:controller.signal});
+    if(!response.ok)throw new Error('Orchestrator daily reports unavailable');
+    return response.json();
+  } finally {clearTimeout(timer);}
+}
+
+export async function getLedgerMaintenance() {
+  const response = await tracedFetch('/api/ledger-maintenance');
+  if (!response.ok) throw new Error('Failed to fetch ledger maintenance data');
+  return response.json();
+}
+
+export async function getOrdersView() {
+  const response = await tracedFetch('/api/orders');
+  if (!response.ok) throw new Error('Failed to fetch orders data');
+  return response.json();
+}
+
+export async function getPortfolioView() {
+  const response = await tracedFetch('/api/portfolio');
+  if (!response.ok) throw new Error('Failed to fetch portfolio data');
+  return response.json();
+}
+
+export async function getAuditView() {
+  const response = await tracedFetch('/api/audit');
+  if (!response.ok) throw new Error('Failed to fetch audit data');
+  return response.json();
+}
+
+export async function getSettingsView() {
+  const response = await tracedFetch('/api/settings');
+  if (!response.ok) throw new Error('Failed to fetch settings data');
+  return response.json();
+}
+
+export async function getFinanceAccounts() {
+  const response = await tracedFetch('/api/finance/accounts');
+  if (!response.ok) throw new Error('Failed to fetch finance accounts');
+  return response.json();
+}
+
+export async function createFinanceAccount(payload) {
+  const response = await tracedFetch('/api/finance/accounts', {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify(payload),
+  });
+  if (!response.ok) throw new Error('Failed to create finance account');
+  return response.json();
+}
+
+export async function getFinanceTransactions(accountId) {
+  const suffix = accountId ? '?account_id=' + encodeURIComponent(accountId) : '';
+  const response = await tracedFetch('/api/finance/transactions' + suffix);
+  if (!response.ok) throw new Error('Failed to fetch finance transactions');
+  return response.json();
+}
+
+export async function createFinanceTransaction(payload) {
+  const response = await tracedFetch('/api/finance/transactions', {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify(payload),
+  });
+  if (!response.ok) throw new Error('Failed to create finance transaction');
+  return response.json();
+}
+
+export async function runSalaryCredit(payload) {
+  const response = await tracedFetch('/api/finance/salary-credit', {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify(payload),
+  });
+  if (!response.ok) throw new Error('Failed to run salary credit');
+  return response.json();
+}
+
+export async function getFinanceForecast() {
+  const response = await tracedFetch('/api/finance/forecast');
+  if (!response.ok) throw new Error('Failed to fetch finance forecast');
+  return response.json();
+}
+
+export async function getConsolidatedNews(queryString) {
+  const response = await tracedFetch('/api/news/consolidated?' + queryString);
+  if (!response.ok) throw new Error('Failed to fetch consolidated news');
+  return response.json();
+}
+
+export async function getStockDeepDive(ticker, model) {
+  const response = await tracedFetch('/api/stocks/' + encodeURIComponent(ticker) + '/deep-dive?ai_model=' + encodeURIComponent(model));
+  if (!response.ok) throw new Error('Failed to fetch stock deep dive');
+  return response.json();
+}
+
+export async function getKnowledgeMetrics() {
+  const response = await tracedFetch('/api/knowledge/metrics', { cache: 'no-store' });
+  if (!response.ok) throw new Error('Failed to fetch knowledge metrics');
+  return response.json();
+}
+
+export async function getKnowledgeDocuments({ symbol = '', sourceType = '', limit = 20 } = {}) {
+  const params = new URLSearchParams();
+  if (symbol) params.set('symbol', symbol);
+  if (sourceType) params.set('source_type', sourceType);
+  params.set('limit', String(limit || 20));
+  const response = await tracedFetch('/api/knowledge/documents?' + params.toString(), { cache: 'no-store' });
+  if (!response.ok) throw new Error('Failed to fetch knowledge documents');
+  return response.json();
+}
+
+export async function searchKnowledge({ q = '', symbol = '', sourceType = '', limit = 5, asOf = '' } = {}) {
+  const params = new URLSearchParams();
+  if (q) params.set('q', q);
+  if (symbol) params.set('symbol', symbol);
+  if (sourceType) params.set('source_type', sourceType);
+  if (asOf) params.set('as_of', asOf);
+  params.set('limit', String(limit || 5));
+  const response = await tracedFetch('/api/knowledge/search?' + params.toString(), { cache: 'no-store' });
+  if (!response.ok) throw new Error('Failed to search knowledge');
+  return response.json();
+}
+
+export async function syncKnowledge() {
+  const response = await tracedFetch('/api/knowledge/sync', { method: 'POST', cache: 'no-store' });
+  if (!response.ok) throw new Error('Failed to sync knowledge');
+  return response.json();
+}
+
+export async function getCandleStorageReport() {
+  const response = await tracedFetch('/api/zerodha/candles/report', { cache: 'no-store' });
+  if (!response.ok) throw new Error('Failed to fetch candle storage report');
+  return response.json();
+}
+
+export async function getOfflineDataStatus() {
+  const response = await tracedFetch('/api/zerodha/offline-data/status', { cache: 'no-store' });
+  if (!response.ok) throw new Error('Failed to fetch offline data status');
+  return response.json();
+}
+
+export async function getZerodhaHoldings(portfolioId = 'utkarsh') {
+  const response = await tracedFetch(`/api/zerodha/holdings?portfolio=${encodeURIComponent(portfolioId)}`, { cache: 'no-store' });
+  if (!response.ok) {
+    return [];
+  }
+  const holdings = await response.json();
+  // Attach data-source metadata so the UI can show live vs cached banner
+  const source = response.headers.get('X-Holdings-Source') || 'live';
+  const syncedAt = response.headers.get('X-Holdings-Synced-At') || '';
+  if (Array.isArray(holdings)) {
+    holdings._source = source;
+    holdings._syncedAt = syncedAt;
+  }
+  return holdings;
+}
+
+export async function getZerodhaPortfolioAnalysis(model, portfolioId = 'utkarsh') {
+  const params = new URLSearchParams({ ai_model: model || 'maximum_accuracy', portfolio: portfolioId });
+  const response = await tracedFetch('/api/zerodha/portfolio-analysis?' + params.toString());
+  if (!response.ok) {
+    return {
+      concentrationRisk: 'unknown',
+      sectorExposure: [],
+      pnlCommentary: 'Live portfolio analysis is temporarily unavailable. Showing fallback state.',
+      insights: [],
+      holdingInsights: [],
+      mutualFunds: [],
+      mutualFundInsights: [],
+      activeBroker: '',
+      activeAccount: '',
+      generatedAt: new Date().toISOString(),
+    };
+  }
+  return response.json();
+}
+
+export async function getPortfolios() {
+  const response = await tracedFetch('/api/zerodha/portfolios', { cache: 'no-store' });
+  if (!response.ok) return [];
+  return response.json();
+}
+
+export async function importPortfolioCsv(portfolioId, csvText, portfolioName) {
+  const response = await tracedFetch(`/api/zerodha/portfolio/${encodeURIComponent(portfolioId)}/import-csv`, {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({ csv: csvText, name: portfolioName || portfolioId }),
+  });
+  const data = await response.json().catch(() => ({}));
+  if (!response.ok) throw new Error(data?.detail || 'CSV import failed');
+  return data;
+}
+
+export function deletePortfolio(portfolioId) {
+  return tracedFetch(`/api/zerodha/portfolio/${encodeURIComponent(portfolioId)}`, { method: 'DELETE' })
+    .then(r => r.json().catch(() => ({})))
+    .then(data => { if (data?.detail) throw new Error(data.detail); return data; });
+}
+
+/**
+ * Subscribe to the live prices SSE stream.
+ * @param {(payload: object) => void} onPrice  called on each price update
+ * @param {string[]=}                 symbols  optional symbol filter
+ * @returns {{ close: () => void }}  call .close() to unsubscribe
+ */
+export function subscribeLivePricesStream(onPrice, symbols) {
+  const qs = symbols?.length ? `?symbols=${symbols.map(encodeURIComponent).join(',')}` : '';
+  const es = new EventSource(`${AI_BASE_URL}/zerodha/prices/stream${qs}`);
+  es.onmessage = (evt) => {
+    try { onPrice(JSON.parse(evt.data)); } catch { /* ignore parse errors */ }
+  };
+  return { close: () => es.close() };
+}
+
+/**
+ * Subscribe to the server WebSocket that pushes combined { holdings, prices }
+ * state every 5s. Connects directly to the AI backend (Next.js route handlers
+ * cannot proxy WebSocket upgrades). Auto-reconnects with backoff on drop, and
+ * calls onStatus('connected'|'reconnecting'|'closed') so the UI can show a
+ * clear live/stale indicator instead of silently going blank.
+ * @param {string}   portfolioId
+ * @param {(payload: object) => void} onMessage
+ * @param {(status: string) => void=} onStatus
+ * @returns {{ close: () => void }}
+ */
+export function subscribePortfolioSocket(portfolioId, onMessage, onStatus) {
+  let ws = null;
+  let closedByCaller = false;
+  let retryMs = 1000;
+  let retryTimer = null;
+
+  const wsBase = AI_BASE_URL.replace(/^http/, 'ws');
+
+  const connect = () => {
+    if (closedByCaller) return;
+    try {
+      ws = new WebSocket(`${wsBase}/ws/portfolio?portfolio=${encodeURIComponent(portfolioId)}`);
+    } catch {
+      onStatus?.('closed');
+      return;
+    }
+    ws.onopen = () => {
+      if (closedByCaller) {
+        ws.close();
+        return;
+      }
+      retryMs = 1000;
+      onStatus?.('connected');
+    };
+    ws.onmessage = (evt) => {
+      try { onMessage(JSON.parse(evt.data)); } catch { /* ignore parse errors */ }
+    };
+    ws.onerror = () => { /* onclose follows; handled there */ };
+    ws.onclose = () => {
+      if (closedByCaller) return;
+      onStatus?.('reconnecting');
+      retryTimer = setTimeout(connect, retryMs);
+      retryMs = Math.min(retryMs * 2, 15000);
+    };
+  };
+
+  connect();
+
+  return {
+    close: () => {
+      closedByCaller = true;
+      if (retryTimer) clearTimeout(retryTimer);
+      if (ws && ws.readyState === 1) ws.close();
+      onStatus?.('closed');
+    },
+  };
+}
+
+/**
+ * Subscribe to the server WebSocket that pushes ticker scan status every 2s.
+ * Replaces HTTP polling of /tickers/scan/status. Same auto-reconnect pattern
+ * as subscribePortfolioSocket.
+ * @param {(status: object) => void} onMessage
+ * @param {(status: string) => void=} onStatus
+ * @returns {{ close: () => void }}
+ */
+export function subscribeScanStatusSocket(onMessage, onStatus) {
+  let ws = null;
+  let closedByCaller = false;
+  let retryMs = 1000;
+  let retryTimer = null;
+
+  const wsBase = AI_BASE_URL.replace(/^http/, 'ws');
+
+  const connect = () => {
+    if (closedByCaller) return;
+    try {
+      ws = new WebSocket(`${wsBase}/ws/scan-status`);
+    } catch {
+      onStatus?.('closed');
+      return;
+    }
+    ws.onopen = () => {
+      if (closedByCaller) {
+        ws.close();
+        return;
+      }
+      retryMs = 1000;
+      onStatus?.('connected');
+    };
+    ws.onmessage = (evt) => {
+      try {
+        const payload = JSON.parse(evt.data);
+        if (payload?.type === 'status') onMessage(payload.status);
+      } catch { /* ignore parse errors */ }
+    };
+    ws.onerror = () => { /* onclose follows; handled there */ };
+    ws.onclose = () => {
+      if (closedByCaller) return;
+      onStatus?.('reconnecting');
+      retryTimer = setTimeout(connect, retryMs);
+      retryMs = Math.min(retryMs * 2, 15000);
+    };
+  };
+
+  connect();
+
+  return {
+    close: () => {
+      closedByCaller = true;
+      if (retryTimer) clearTimeout(retryTimer);
+      if (ws && ws.readyState === 1) ws.close();
+      onStatus?.('closed');
+    },
+  };
+}
+
+export function getSupportedModels(models) {
+  return Array.isArray(models) && models.length ? models : DEFAULT_MODELS;
+}
+export async function getGpuStats() {
+  const response = await tracedFetch('/api/ai/gpu-stats', { cache: 'no-store' });
+  if (!response.ok) throw new Error('Failed to fetch GPU stats');
+  return response.json();
+}
+
+export async function getLlmStatus() {
+  const response = await tracedFetch('/api/ai/llm-status', { cache: 'no-store' });
+  if (!response.ok) throw new Error('Failed to fetch LLM status');
+  return response.json();
+}
+
+export async function getAiUsage() {
+  const response = await tracedFetch('/api/ai/usage', { cache: 'no-store' });
+  if (!response.ok) throw new Error('Failed to fetch AI usage');
+  return response.json();
+}
+
+export async function getTickerUniverse({ query = '', signal = '', exchange = '', relevantOnly = true, offset = 0, limit = 200, tradabilityClass = '' } = {}) {
+  const params = new URLSearchParams();
+  if (query) params.set('query', query);
+  if (signal) params.set('signal', signal);
+  if (exchange && exchange !== 'ALL') params.set('exchange', exchange);
+  params.set('relevant_only', relevantOnly ? 'true' : 'false');
+  params.set('offset', String(Math.max(0, Number(offset) || 0)));
+  params.set('limit', String(Math.max(1, Number(limit) || 200)));
+  if (tradabilityClass) params.set('tradability_class', tradabilityClass);
+  const response = await tracedFetch('/api/tickers/universe?' + params.toString(), { cache: 'no-store' });
+  if (!response.ok) throw new Error('Failed to fetch ticker universe');
+  return response.json();
+}
+
+export async function getTickerScanStatus() {
+  const response = await tracedFetch('/api/tickers/scan/status', { cache: 'no-store' });
+  if (!response.ok) throw new Error('Failed to fetch ticker scan status');
+  return response.json();
+}
+
+export async function triggerTickerScan(payload = {}) {
+  const response = await tracedFetch('/api/tickers/scan/run', {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify(payload),
+  });
+  if (!response.ok) {
+    let message = 'Failed to trigger ticker scan';
+    try {
+      const body = await response.json();
+      if (body?.detail) message = body.detail;
+      else if (body?.message) message = body.message;
+    } catch {}
+    throw new Error(message);
+  }
+  return response.json();
+}
+
+export async function syncTickerUniverse(forceRefresh = true) {
+  const response = await tracedFetch('/api/tickers/universe', {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({ forceRefresh: forceRefresh !== false }),
+  });
+  if (!response.ok) {
+    let message = 'Failed to sync ticker universe';
+    try {
+      const body = await response.json();
+      if (body?.detail) message = body.detail;
+      else if (body?.message) message = body.message;
+    } catch {}
+    throw new Error(message);
+  }
+  return response.json();
+}
+
+export async function getTickerAnalysis(symbol, exchange = '', sizing = null, force = false) {
+  const params = new URLSearchParams();
+  if (exchange) params.set('exchange', exchange);
+  if (sizing?.accountValue != null) params.set('account_value', String(sizing.accountValue));
+  if (sizing?.riskPercent != null) params.set('risk_percent', String(sizing.riskPercent));
+  if (force) params.set('force', 'true');
+  const query = params.toString();
+  const response = await tracedFetch(`/api/tickers/${encodeURIComponent(symbol)}/analysis${query ? `?${query}` : ''}`, { cache: 'no-store' });
+  if (!response.ok) {
+    let message = `Failed to fetch analysis for ${symbol}`;
+    try {
+      const body = await response.json();
+      if (body?.detail) message = body.detail;
+      else if (body?.message) message = body.message;
+    } catch {}
+    throw new Error(message);
+  }
+  return response.json();
+}
+
+export async function getBacktestRuns({ symbol = '', limit = 20 } = {}) {
+  const params = new URLSearchParams();
+  if (symbol) params.set('symbol', symbol);
+  params.set('limit', String(Math.max(1, Number(limit) || 20)));
+  const response = await tracedFetch('/api/backtest/runs?' + params.toString(), { cache: 'no-store' });
+  if (!response.ok) throw new Error('Failed to fetch backtest runs');
+  return response.json();
+}
+
+export async function runBacktest(payload) {
+  const response = await tracedFetch('/api/backtest/run', {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify(payload || {}),
+  });
+  if (!response.ok) {
+    let message = 'Failed to run backtest';
+    try {
+      const body = await response.json();
+      if (body?.detail) message = body.detail;
+      else if (body?.message) message = body.message;
+    } catch {}
+    throw new Error(message);
+  }
+  return response.json();
+}
+
+// ── Broker account management ─────────────────────────────────────────────────
+export async function getBrokerAccounts() {
+  const res = await tracedFetch('/api/broker/accounts', { cache: 'no-store' });
+  if (!res.ok) throw new Error('Failed to fetch broker accounts');
+  return res.json();
+}
+
+export async function addBrokerAccount(payload) {
+  const res = await tracedFetch('/api/broker/accounts', {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify(payload),
+  });
+  if (!res.ok) {
+    const err = await res.json().catch(() => ({}));
+    throw new Error(err?.detail || 'Failed to add broker account');
+  }
+  return res.json();
+}
+
+export async function activateBrokerAccount(id) {
+  const res = await tracedFetch(`/api/broker/accounts/${encodeURIComponent(id)}/activate`, {
+    method: 'PUT',
+  });
+  if (!res.ok) throw new Error('Failed to activate broker account');
+  return res.json();
+}
+
+export async function updateBrokerAccount(id, fields) {
+  const res = await tracedFetch(`/api/broker/accounts/${encodeURIComponent(id)}`, {
+    method: 'PATCH',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify(fields),
+  });
+  if (!res.ok) throw new Error('Failed to update broker account');
+  return res.json();
+}
+
+export async function removeBrokerAccount(id) {
+  const res = await tracedFetch(`/api/broker/accounts/${encodeURIComponent(id)}`, {
+    method: 'DELETE',
+  });
+  if (!res.ok) throw new Error('Failed to remove broker account');
+  return res.json();
+}
+
+export async function getActiveBroker() {
+  const res = await tracedFetch('/api/broker/active', { cache: 'no-store' });
+  if (!res.ok) return { id: null, nickname: 'No account connected', broker: 'zerodha' };
+  return res.json();
+}
+
+export async function syncHoldingsFromMcp(accountId) {
+  const suffix = accountId ? `?account_id=${encodeURIComponent(accountId)}` : '';
+  const res = await tracedFetch(`/api/zerodha/holdings/sync${suffix}`, { method: 'POST' });
+  return res.json();
+}
+
+export async function importHoldingsManual(holdings, broker = 'zerodha', account = 'manual') {
+  const res = await tracedFetch('/api/zerodha/holdings/import', {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({ holdings, broker, account }),
+  });
+  if (!res.ok) {
+    const err = await res.json().catch(() => ({}));
+    throw new Error(err?.detail || 'Import failed');
+  }
+  return res.json();
+}
+
+export async function getHoldingsSyncStatus() {
+  const res = await tracedFetch('/api/zerodha/holdings/sync', { cache: 'no-store' });
+  if (!res.ok) return { exists: false, synced: 0, symbols: [], syncedAt: null };
+  return res.json();
+}
+
+// ---------------------------------------------------------------------------
+// Kite OAuth connect
+// ---------------------------------------------------------------------------
+
+export async function getKiteStatus() {
+  const res = await tracedFetch('/api/broker/kite/status', { cache: 'no-store' });
+  if (!res.ok) return { connected: false, hasApiKey: false, hasAccessToken: false, apiKeyHint: '' };
+  return res.json();
+}
+
+export async function getKiteDiagnostics() {
+  const res = await tracedFetch('/api/broker/kite/diagnostics', { cache: 'no-store' });
+  if (!res.ok) return { connected: false, checks: [], message: 'Diagnostics unavailable' };
+  return res.json();
+}
+
+export async function connectKiteAccount({ api_key, api_secret, request_token }) {
+  const res = await tracedFetch('/api/broker/kite/connect', {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({ api_key, api_secret, request_token }),
+  });
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) throw new Error(data?.detail || 'Token exchange failed');
+  return data;
+}
+
+export async function completeKiteWithSavedSecret(request_token) {
+  const res = await tracedFetch('/api/broker/kite/complete', {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({ request_token }),
+  });
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) throw new Error(data?.detail || 'Token exchange with saved credentials failed');
+  return data;
+}
+
+export async function disconnectKite() {
+  const res = await tracedFetch('/api/broker/kite/disconnect', { method: 'POST' });
+  if (!res.ok) throw new Error('Disconnect failed');
+  return res.json();
+}
+
+export async function getPortfolioInsights(holdings) {
+  const res = await tracedFetch('/api/zerodha/portfolio/insights', {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({ holdings }),
+  });
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) throw new Error(data?.error || 'Failed to fetch portfolio insights');
+  if (data?.error) throw new Error(data.error);
+  return data;
+}
+
+// ---------------------------------------------------------------------------
+// Live prices (Kite LTP cross-verification)
+// ---------------------------------------------------------------------------
+
+export async function getLivePrices(symbols = []) {
+  const qs = symbols.length ? `?symbols=${encodeURIComponent(symbols.join(','))}` : '';
+  const res = await tracedFetch(`/api/zerodha/live-prices${qs}`, { cache: 'no-store' });
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) throw new Error(data?.detail || data?.error || 'Failed to fetch live prices');
+  return data;
+}
+
+export async function refreshSnapshotLtp() {
+  const res = await tracedFetch('/api/zerodha/live-prices/refresh-snapshot', {
+    method: 'POST',
+    cache: 'no-store',
+  });
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) throw new Error(data?.detail || data?.error || 'Failed to refresh live prices');
+  return data;
+}
+
+export const backendFetch = tracedFetch;
+
+export async function askResearch({query, symbol, sourceType, asOf}) {
+  const response = await tracedFetch('/api/knowledge/ask', {method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify({query,symbol:symbol || null,source_type:sourceType || null,as_of:asOf || null})});
+  if(!response.ok) throw new Error('Research source request failed');
+  return response.json();
+}

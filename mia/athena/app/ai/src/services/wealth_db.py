@@ -1,0 +1,113 @@
+"""
+Shared DB helper used by all wealth-enhancement services.
+
+Reads DB_PATH from the environment (same default as knowledge_repository.py
+and ticker_intelligence_service.py) and runs the 001_add_wealth_features.sql
+migration once on first import.
+"""
+
+from __future__ import annotations
+
+import os
+import re
+import sqlite3
+import threading
+from pathlib import Path
+
+from src.services.platform_service import get_db_path as _platform_db_path
+
+_AI_ROOT = Path(__file__).resolve().parents[2]    # athena/app/ai/
+_MIGRATION_SQL = _AI_ROOT / "data" / "migrations" / "001_add_wealth_features.sql"
+_APP_ROOT = Path(__file__).resolve().parents[4]   # project root: athena-clean/
+_migrated = False
+
+# Global write lock — shared by all services that write to the same SQLite DB.
+# Prevents "database is locked" when multiple threads write simultaneously.
+DB_WRITE_LOCK = threading.Lock()
+
+
+def resolve_db_path(configured: str | None = None) -> str:
+    """Return the absolute path to the SQLite database as a string.
+
+    Resolution order:
+      1. ``configured`` argument (if provided).
+      2. ``DB_PATH`` environment variable.
+      3. Default from platform_service (``<project>/data/news.db``).
+
+    On Linux/WSL: a Windows-style path (``C:\\...``) in the env var is
+    automatically converted to its ``/mnt/<drive>/...`` mount point so that
+    data previously stored via WSL remains accessible without manual edits.
+    On Windows (``os.name == 'nt'``) the path is used as-is.
+    """
+    raw = str(configured or os.environ.get("DB_PATH") or "").strip()
+    if not raw:
+        return _platform_db_path().as_posix()
+
+    # On Linux/WSL: convert a Windows-style absolute path to its mount point.
+    if os.name != "nt" and re.match(r"^[A-Za-z]:[\\/]", raw):
+        drive = raw[0].lower()
+        remainder = raw[2:].replace("\\", "/").lstrip("/")
+        return f"/mnt/{drive}/{remainder}"
+
+    path = Path(raw)
+    if not path.is_absolute():
+        path = (_APP_ROOT / path).resolve()
+    return path.as_posix()
+
+
+def db_path() -> str:
+    return resolve_db_path()
+
+
+def apply_preferred_sqlite_pragmas(conn: sqlite3.Connection) -> None:
+    try:
+        conn.execute("PRAGMA journal_mode=WAL")
+    except sqlite3.OperationalError:
+        try:
+            conn.execute("PRAGMA journal_mode=DELETE")
+        except sqlite3.OperationalError:
+            pass
+    try:
+        # Let SQLite retry internally for up to 30s instead of raising
+        # "database is locked" immediately — WAL already lets readers proceed
+        # concurrently with a writer, this just covers writer-vs-writer waits.
+        conn.execute("PRAGMA busy_timeout=30000")
+    except sqlite3.OperationalError:
+        pass
+
+
+def connect_db(path: str | None = None, timeout: float = 30) -> sqlite3.Connection:
+    """
+    Single entry point for opening the shared news.db connection with the
+    pragmas that make concurrent reads/writes safe (WAL + busy_timeout).
+    Use this instead of a bare sqlite3.connect(db_path()) anywhere in the
+    codebase — a connection opened without these pragmas can hold (or get
+    stuck behind) a rollback-journal write lock and block unrelated reads
+    such as /settings for the full request timeout.
+    """
+    conn = sqlite3.connect(path or db_path(), timeout=timeout)
+    apply_preferred_sqlite_pragmas(conn)
+    return conn
+
+
+def ensure_wealth_schema() -> None:
+    global _migrated
+    if _migrated:
+        return
+    with DB_WRITE_LOCK:
+        if _migrated:
+            return
+        path = db_path()
+        os.makedirs(os.path.dirname(path), exist_ok=True)
+        sql = _MIGRATION_SQL.read_text(encoding="utf-8") if _MIGRATION_SQL.exists() else ""
+        with connect_db(path) as conn:
+            if sql:
+                for stmt in sql.split(";"):
+                    stmt = stmt.strip()
+                    if stmt:
+                        try:
+                            conn.execute(stmt)
+                        except sqlite3.OperationalError:
+                            pass
+            conn.commit()
+        _migrated = True

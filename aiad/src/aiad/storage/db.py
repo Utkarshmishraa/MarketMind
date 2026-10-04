@@ -1,0 +1,139 @@
+"""SQLite foundation (AI-001): data dir, connection factory, forward-only migrations.
+
+Tables are added by the ticket that needs them; none are created speculatively.
+"""
+from __future__ import annotations
+
+import os
+import sqlite3
+from pathlib import Path
+
+MIGRATIONS: list[tuple[int, str]] = [
+    (1, "CREATE TABLE meta (key TEXT PRIMARY KEY, value TEXT NOT NULL)"),
+    (
+        2,
+        """CREATE TABLE capability_observations (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            observed_at TEXT NOT NULL,
+            model_id TEXT NOT NULL,
+            model_digest TEXT,
+            runtime_version TEXT,
+            hardware_profile TEXT,
+            task_category TEXT NOT NULL,
+            num_ctx INTEGER,
+            strategy TEXT,
+            outcome TEXT NOT NULL,          -- pass | fail | completed | error
+            validator TEXT,                 -- null when output was not validated
+            failure_type TEXT,
+            latency_seconds REAL,
+            tokens_per_second REAL,
+            prompt_tokens INTEGER,
+            completion_tokens INTEGER,
+            observed_vram_fraction REAL     -- size_vram/size from /api/ps after the run
+        )""",
+    ),
+    # 20-29 reserved for Claude (see docs/handoffs/CODEX_HANDOFF_001.md); Codex uses 10-19.
+    (
+        20,
+        """CREATE TABLE observation_reviews (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            observation_id INTEGER NOT NULL REFERENCES capability_observations(id),
+            reviewed_at TEXT NOT NULL,
+            reviewer TEXT NOT NULL,
+            decision TEXT NOT NULL CHECK (decision IN ('pass', 'fail')),
+            note TEXT
+        )""",
+    ),
+    (
+        21,
+        """CREATE TABLE category_signoffs (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            signed_at TEXT NOT NULL,
+            model_key TEXT NOT NULL,        -- model digest when known, else the model id
+            task_category TEXT NOT NULL,
+            signed_by TEXT NOT NULL,
+            note TEXT,
+            revoked_at TEXT
+        )""",
+    ),
+    (22, "ALTER TABLE capability_observations ADD COLUMN peak_vram_bytes INTEGER"),
+    (23, "ALTER TABLE capability_observations ADD COLUMN peak_gpu_util_percent REAL"),
+    # fast = thinking off, think = deeper reasoning; a different capability, so it is recorded.
+    (24, "ALTER TABLE capability_observations ADD COLUMN mode TEXT"),
+    (
+        25,
+        """CREATE TABLE api_clients (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            name TEXT NOT NULL UNIQUE,
+            token_hash TEXT NOT NULL UNIQUE,   -- SHA-256 of the token; the token itself is never stored
+            scopes TEXT NOT NULL,
+            created_at TEXT NOT NULL,
+            last_used_at TEXT,
+            revoked_at TEXT
+        )""",
+    ),
+    (
+        26,
+        """CREATE TABLE reference_alerts (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            alert_uid TEXT NOT NULL UNIQUE,    -- hash of the content, so a repeat is recognised and not stored twice
+            source TEXT NOT NULL,
+            external_id TEXT,
+            symbol TEXT,
+            kind TEXT,
+            horizon TEXT,
+            session TEXT,                      -- trading date, YYYY-MM-DD
+            event TEXT,
+            alert_at TEXT,                     -- timezone-aware ISO time when known, else NULL
+            published_json TEXT NOT NULL DEFAULT '{}',
+            provenance TEXT NOT NULL,
+            status TEXT NOT NULL,              -- TRANSCRIBED or PENDING_TRANSCRIPTION
+            image_sha256 TEXT,
+            image_path TEXT,                   -- where the archived screenshot lives, if archived
+            received_at TEXT NOT NULL
+        )""",
+    ),
+    (27, "CREATE INDEX reference_alerts_session ON reference_alerts(session)"),
+    (
+        28,
+        """CREATE TABLE reference_reports (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            session TEXT NOT NULL,
+            created_at TEXT NOT NULL,
+            status TEXT NOT NULL,
+            report_json TEXT NOT NULL
+        )""",
+    ),
+]
+
+
+def default_data_dir() -> Path:
+    override = os.environ.get("AIAD_DATA_DIR")
+    if override:
+        return Path(override)
+    base = os.environ.get("LOCALAPPDATA") or os.environ.get("XDG_DATA_HOME")
+    return Path(base) / "AIAD" if base else Path.home() / ".local" / "share" / "AIAD"
+
+
+def connect(path: Path) -> sqlite3.Connection:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    conn = sqlite3.connect(path, timeout=5.0)
+    conn.execute("PRAGMA foreign_keys = ON")
+    conn.execute("PRAGMA busy_timeout = 5000")
+    try:
+        conn.execute("PRAGMA journal_mode = WAL")
+    except sqlite3.DatabaseError:
+        pass  # some filesystems reject WAL; keep default journaling
+    return conn
+
+
+def migrate(conn: sqlite3.Connection) -> int:
+    conn.execute("CREATE TABLE IF NOT EXISTS schema_migrations (version INTEGER PRIMARY KEY)")
+    done = {r[0] for r in conn.execute("SELECT version FROM schema_migrations")}
+    for version, sql in MIGRATIONS:
+        if version in done:
+            continue
+        with conn:
+            conn.execute(sql)
+            conn.execute("INSERT INTO schema_migrations(version) VALUES (?)", (version,))
+    return max(r[0] for r in conn.execute("SELECT version FROM schema_migrations"))

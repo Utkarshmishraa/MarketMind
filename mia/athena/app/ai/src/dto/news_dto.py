@@ -1,0 +1,139 @@
+from typing import Any, Dict, List
+
+from pydantic import BaseModel
+
+
+class Story(BaseModel):
+    id: str
+    title: str
+    description: str = ""
+    source: str = ""
+    publishedAt: str = ""
+
+
+class DedupeRequest(BaseModel):
+    stories: List[Story]
+    title_similarity_threshold: float = 0.72
+
+
+class DedupeCluster(BaseModel):
+    clusterId: str
+    representativeId: str
+    storyIds: List[str]
+    sourceCount: int
+
+
+class DedupeResponse(BaseModel):
+    clusters: List[DedupeCluster]
+
+
+class Recommendation(BaseModel):
+    priority: str
+    reason: str
+    confidence: float
+    risk: str
+    financial_impact: str
+    suggested_action: str
+    deadline: str
+
+
+class Verification(BaseModel):
+    verified: bool
+    sources: List[str]
+    sourceCount: int
+    clusterSize: int
+
+
+class AiPreview(BaseModel):
+    model: str
+    runId: str
+    keyTakeaways: List[str]
+
+
+class NewsItem(BaseModel):
+    id: str
+    title: str
+    description: str
+    source: str
+    url: str | None = None
+    publishedAt: str
+    signal: str
+    confidence: float | None = None
+    indiaImpact: List[Dict[str, str]] = []
+    tickers: List[str]
+    region: str
+    marketCapBucket: str
+    sectors: List[str]
+    macroFactors: List[str]
+    verification: Verification
+    rankScore: float
+    whyThisCall: str
+    aiPreview: AiPreview
+
+
+class NewsPage(BaseModel):
+    offset: int
+    limit: int
+    returned: int
+    hasMore: bool
+    nextOffset: int | None
+
+
+class MarketMoodFactor(BaseModel):
+    factor: str
+    count: int
+
+
+class MarketMood(BaseModel):
+    bias: str
+    topFactors: List[MarketMoodFactor]
+
+
+class Ingestion(BaseModel):
+    sourceCount: int
+    totalRawFetched: int
+    dedupeMode: str
+    errors: List[Dict[str, Any]]
+    refreshing: bool = False
+    activeSources: int = 0
+    sourcesCompleted: int = 0
+    refreshElapsedSeconds: float = 0
+
+
+class NewsListResponse(BaseModel):
+    items: List[NewsItem]
+    total: int
+    page: NewsPage
+    marketMood: MarketMood
+    ingestion: Ingestion
+    supportedModels: List[str]
+    fetchedAt: str | None
+
+
+class AiExplain(BaseModel):
+    inSimpleWords: str
+    whyThisSuggestion: str
+
+
+class AiAnalysis(BaseModel):
+    model: str
+    runId: str
+    thesis: str
+    confidenceRationale: str
+    keyTakeaways: List[str]
+    riskFlags: List[str]
+    explain: AiExplain
+
+
+class FullSpec(BaseModel):
+    objective: str
+    pipeline: List[str]
+    localModel: str
+    supportedModels: List[str]
+    sourceConsensus: Verification
+
+
+class NewsDetailResponse(NewsItem):
+    aiAnalysis: AiAnalysis
+    fullSpec: FullSpec
+    recommendation: Recommendation

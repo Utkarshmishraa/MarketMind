@@ -1,0 +1,14 @@
+# Save this as %USERPROFILE%\.wslconfig  (e.g. C:\Users\<you>\.wslconfig)
+# Then restart WSL2:  wsl --shutdown
+#
+# REQUIRED for MIA:
+#   systemd=true          enables systemd inside WSL2 (Ubuntu 22.04+)
+#   localhostForwarding=true  forwards WSL2 ports to Windows localhost
+#                             so http://localhost and http://mia.local work
+
+[wsl2]
+systemd=true
+localhostForwarding=true
+memory=6GB
+processors=4
+swap=2GB

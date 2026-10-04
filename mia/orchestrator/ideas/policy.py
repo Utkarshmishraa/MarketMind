@@ -1,0 +1,79 @@
+"""Daily notification budget: which triggered ideas may enter the approval inbox.
+
+Decided in time order within each session, so an idea's eligibility never depends on later ideas.
+"""
+from __future__ import annotations
+
+from collections import Counter, defaultdict
+
+from orchestrator.ideas.lifecycle import Idea
+
+
+STAGED_FAMILIES = {"STAGED_BREAKOUT", "STAGED_BREAKDOWN"}
+
+
+def apply_staged_budget(ideas: list[Idea], params: dict, sectors: dict[str, str] | None = None) -> None:
+    """Point-in-time selection of which staged events reach the inbox, spread through the day.
+
+    In time order (ties: stronger breakout first) an event is notified while its session cap, its
+    15-minute-window cap (one per stage) and one-per-sector rule allow. Indices are always notified.
+    A silenced IDEA also silences that idea's later events; everything stays tracked.
+    """
+    from orchestrator.ideas.series import IST
+    budget = params["notifications"]
+    caps = {"WATCHLIST": budget["staged_watchlists_per_session"], "IDEA": budget["staged_ideas_per_session"]}
+    queue = []
+    for idea in ideas:
+        if idea.family not in STAGED_FAMILIES:
+            continue
+        for event in idea.events:
+            if event.type in caps:
+                level, spot = event.detail.get("level"), event.detail.get("spot")
+                strength = abs(spot - level) / level if level and spot else 0.0
+                queue.append((event.at, -strength, idea.symbol, idea, event))
+    used: Counter = Counter()
+    windows: set = set()
+    sectors_used: set = set()
+    for at, _, _, idea, event in sorted(queue, key=lambda row: row[:3]):
+        local = at.astimezone(IST)
+        session = local.date()
+        sector = (sectors or {}).get(idea.symbol, idea.symbol)
+        window = (session, event.type, local.hour, local.minute // 15)
+        allowed = idea.symbol == "NIFTY" or (used[(session, event.type)] < caps[event.type] and window not in windows
+                                             and (session, event.type, sector) not in sectors_used)
+        if allowed:
+            used[(session, event.type)] += 1
+            windows.add(window)
+            sectors_used.add((session, event.type, sector))
+            continue
+        idea.silent_events.add(event.event_id)
+        if event.type == "IDEA":
+            idea.silent_events.update(e.event_id for e in idea.events if e.at >= event.at)
+
+
+def silence_duplicate_options(ideas: list[Idea]) -> None:
+    """One notified option idea per underlying, option type and session: the earliest wins."""
+    first: dict = {}
+    for idea in sorted((i for i in ideas if i.kind == "OPTION" and i.contract), key=lambda i: i.events[0].at):
+        key = (idea.symbol, idea.contract["option_type"], idea.opened_session)
+        owner = first.setdefault(key, idea)
+        if owner is not idea and owner.family != idea.family:
+            idea.silent_events.update(e.event_id for e in idea.events)
+
+
+def apply_notification_budget(ideas: list[Idea], params: dict) -> None:
+    budget = params["notifications"]
+    sessions: dict = defaultdict(list)
+    for idea in ideas:
+        sessions[idea.opened_session].append(idea)
+    for items in sessions.values():
+        used: Counter = Counter()
+        for idea in sorted(items, key=lambda i: (i.entry_at, -(i.score or 0), i.symbol)):
+            if idea.kind == "OPTION":
+                key, cap, qualifies = "OPTION", budget["options_per_session"], True
+            else:
+                key, cap = idea.side, budget["equity_per_side_per_session"]
+                qualifies = (idea.score or 0) >= budget["min_equity_score"]
+            idea.notify = qualifies and used[key] < cap
+            if idea.notify:
+                used[key] += 1

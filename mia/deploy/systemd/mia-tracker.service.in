@@ -1,0 +1,28 @@
+[Unit]
+Description=MIA Trade Tracker (:8002)
+After=network-online.target mia-orchestrator.service
+Wants=network-online.target
+PartOf=mia.target
+StartLimitBurst=5
+StartLimitIntervalSec=120
+
+[Service]
+Type=simple
+User=@USER@
+Group=@USER@
+WorkingDirectory=@APP_DIR@
+EnvironmentFile=-/etc/mia/orchestrator.env
+Environment=PYTHONPATH=@APP_DIR@
+Environment=PYTHONUNBUFFERED=1
+ExecStart=@APP_DIR@/.venv/bin/uvicorn trade_tracker.api:create_app --factory --host 127.0.0.1 --port 8002
+Restart=on-failure
+RestartSec=5
+TimeoutStopSec=20
+StandardOutput=journal
+StandardError=journal
+SyslogIdentifier=mia-tracker
+PrivateTmp=true
+NoNewPrivileges=true
+
+[Install]
+WantedBy=mia.target

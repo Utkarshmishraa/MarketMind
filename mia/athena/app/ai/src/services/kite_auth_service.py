@@ -1,0 +1,267 @@
+"""
+Zerodha Kite Connect OAuth helper.
+Handles login URL generation, request_token exchange, and credential persistence.
+No secrets are logged — access tokens are written to .env.local only.
+"""
+from __future__ import annotations
+
+import hashlib
+import os
+import time as _time
+import tempfile
+from pathlib import Path
+
+import httpx
+
+_KITE_LOGIN_URL = "https://kite.zerodha.com/connect/login"
+_KITE_TOKEN_URL = "https://api.kite.trade/session/token"
+_KITE_PROFILE_URL = "https://api.kite.trade/user/profile"
+
+# Save to app/ai/.env.local (two levels up from src/services/)
+_ENV_LOCAL = Path(__file__).resolve().parents[2] / ".env.local"
+
+# Token validity cache — avoid hammering the Kite API on every status call.
+# TTL of 5 minutes: fresh enough for the UI, cheap enough to not rate-limit.
+_TOKEN_VALIDITY_CACHE: dict = {"valid": None, "at": 0.0}
+_TOKEN_VALIDITY_CACHE["fingerprint"] = ""
+_TOKEN_VALIDITY_TTL = 300  # seconds
+
+
+# ---------------------------------------------------------------------------
+# Public helpers
+# ---------------------------------------------------------------------------
+
+def verify_token() -> bool:
+    """Return True if the stored access token is currently accepted by Kite.
+
+    Result is cached for _TOKEN_VALIDITY_TTL seconds so frequent calls
+    (e.g. page refreshes) don't burn API rate limits.
+    """
+    now = _time.time()
+    api_key = _read_env("ZERODHA_API_KEY") or _read_env("KITE_API_KEY")
+    access_token = _read_env("ZERODHA_ACCESS_TOKEN") or _read_env("KITE_ACCESS_TOKEN")
+    fingerprint = _credential_fingerprint(api_key, access_token)
+    if (
+        _TOKEN_VALIDITY_CACHE["valid"] is not None
+        and (now - _TOKEN_VALIDITY_CACHE["at"]) < _TOKEN_VALIDITY_TTL
+        and _TOKEN_VALIDITY_CACHE.get("fingerprint") == fingerprint
+    ):
+        return bool(_TOKEN_VALIDITY_CACHE["valid"])
+
+    if not api_key or not access_token:
+        _TOKEN_VALIDITY_CACHE["valid"] = False
+        _TOKEN_VALIDITY_CACHE["at"] = _time.time()
+        _TOKEN_VALIDITY_CACHE["fingerprint"] = ""
+        return False
+
+    try:
+        resp = httpx.get(
+            _KITE_PROFILE_URL,
+            headers={
+                "Authorization": f"token {api_key}:{access_token}",
+                "X-Kite-Version": "3",
+            },
+            timeout=5,
+        )
+        valid = resp.status_code == 200 and resp.json().get("status") == "success"
+    except Exception:
+        # Network failure: don't cache (token might still be valid)
+        return False
+
+    _TOKEN_VALIDITY_CACHE["valid"] = valid
+    _TOKEN_VALIDITY_CACHE["at"] = _time.time()
+    _TOKEN_VALIDITY_CACHE["fingerprint"] = fingerprint
+    return valid
+
+
+def _invalidate_token_cache() -> None:
+    """Reset the token validity cache (call after saving new credentials)."""
+    _TOKEN_VALIDITY_CACHE["valid"] = None
+    _TOKEN_VALIDITY_CACHE["at"] = 0.0
+    _TOKEN_VALIDITY_CACHE["fingerprint"] = ""
+
+
+def get_login_url(api_key: str) -> str:
+    """Return the Kite login URL the user should open in their browser."""
+    return f"{_KITE_LOGIN_URL}?api_key={api_key.strip()}&v=3"
+
+
+def exchange_request_token(api_key: str, api_secret: str, request_token: str) -> dict:
+    """
+    Exchange a one-time request_token for a persistent access_token.
+    Saves the credentials to .env.local and sets them in the live process env.
+    Returns {"access_token": "...", "user_id": "...", "user_name": "..."}
+    """
+    api_key = api_key.strip()
+    api_secret = api_secret.strip()
+    request_token = request_token.strip()
+
+    stored_api_key = (_read_env("ZERODHA_API_KEY") or _read_env("KITE_API_KEY")).strip()
+    if stored_api_key == api_key and verify_token():
+        status = get_status()
+        status.update({
+            "connected": True,
+            "already_connected": True,
+            "user_id": status.get("user_id", ""),
+            "user_name": status.get("user_name", ""),
+            "message": "Kite is already connected; reusing the existing token.",
+        })
+        return status
+
+    checksum = hashlib.sha256(
+        f"{api_key}{request_token}{api_secret}".encode()
+    ).hexdigest()
+
+    try:
+        resp = httpx.post(
+            _KITE_TOKEN_URL,
+            data={"api_key": api_key, "request_token": request_token, "checksum": checksum},
+            headers={"X-Kite-Version": "3"},
+            timeout=15,
+        )
+    except httpx.RequestError as exc:
+        raise ValueError(f"Network error contacting Kite API: {exc}") from exc
+
+    if resp.status_code != 200:
+        try:
+            msg = resp.json().get("message", resp.text)
+        except Exception:
+            msg = resp.text
+        raise ValueError(f"Kite API returned {resp.status_code}: {msg}")
+
+    body = resp.json()
+    if body.get("status") != "success":
+        raise ValueError(body.get("message", "Token exchange failed"))
+
+    data = body["data"]
+    # The access token is persisted server-side only; it is never returned to the browser.
+    result = {
+        "user_id": data.get("user_id", ""),
+        "user_name": data.get("user_name", ""),
+        "connected": True,
+        "already_connected": False,
+    }
+    _save_credentials(api_key, data["access_token"], api_secret=api_secret)
+    return result
+
+
+def exchange_request_token_with_saved_secret(request_token: str) -> dict:
+    """
+    Exchange request_token using saved ZERODHA_API_KEY + ZERODHA_API_SECRET.
+    Useful for callback auto-complete without re-entering credentials.
+    """
+    api_key = (_read_env("ZERODHA_API_KEY") or _read_env("KITE_API_KEY")).strip()
+    api_secret = (_read_env("ZERODHA_API_SECRET") or _read_env("KITE_API_SECRET")).strip()
+    if not api_key or not api_secret:
+        raise ValueError("Saved Kite API key/secret not found. Enter credentials once in Settings.")
+    return exchange_request_token(api_key, api_secret, request_token)
+
+
+def get_status() -> dict:
+    """Return whether Kite credentials are currently configured and valid.
+
+    Performs a lightweight live token check (cached 5 min) so the UI can
+    distinguish 'credentials present but expired' from 'connected and working'.
+    """
+    api_key = _read_env("ZERODHA_API_KEY") or _read_env("KITE_API_KEY")
+    access_token = _read_env("ZERODHA_ACCESS_TOKEN") or _read_env("KITE_ACCESS_TOKEN")
+    api_secret = _read_env("ZERODHA_API_SECRET") or _read_env("KITE_API_SECRET")
+
+    has_credentials = bool(api_key and access_token)
+    token_valid = verify_token() if has_credentials else False
+    token_expired = has_credentials and not token_valid
+
+    return {
+        # True when credentials exist AND token passes a live Kite check.
+        "connected": token_valid,
+        # True when credentials exist (even if the token is expired).
+        "hasCredentials": has_credentials,
+        "hasApiKey": bool(api_key),
+        "hasApiSecret": bool(api_secret),
+        "hasAccessToken": bool(access_token),
+        # Token is present but rejected by Kite (expired or revoked).
+        "tokenExpired": token_expired,
+        # Convenience: true only when the live check passed.
+        "tokenValid": token_valid,
+        "apiKeyHint": f"{api_key[:4]}…{api_key[-2:]}" if len(api_key) >= 6 else api_key,
+        # Return the full API key so the Settings form can pre-fill it on reconnect.
+        "apiKey": api_key,
+    }
+
+
+def disconnect() -> None:
+    """Remove Kite credentials from .env.local and process env."""
+    for key in ("ZERODHA_API_KEY", "ZERODHA_API_SECRET", "ZERODHA_ACCESS_TOKEN", "KITE_API_KEY", "KITE_API_SECRET", "KITE_ACCESS_TOKEN"):
+        os.environ.pop(key, None)
+    _remove_from_env_local(["ZERODHA_API_KEY", "ZERODHA_API_SECRET", "ZERODHA_ACCESS_TOKEN", "KITE_API_KEY", "KITE_API_SECRET", "KITE_ACCESS_TOKEN"])
+    _invalidate_token_cache()
+
+
+# ---------------------------------------------------------------------------
+# Internal helpers
+# ---------------------------------------------------------------------------
+
+def _read_env(name: str) -> str:
+    # Reconnect persists atomically, but updates only the handling worker's env.
+    # Every worker must observe the persisted value before its startup snapshot.
+    if _ENV_LOCAL.exists():
+        for line in _ENV_LOCAL.read_text(encoding="utf-8").splitlines():
+            line = line.strip()
+            if line.startswith(f"{name}="):
+                return line.split("=", 1)[1].strip().strip('"').strip("'")
+    return os.environ.get(name, "")
+
+
+def _credential_fingerprint(api_key: str, access_token: str) -> str:
+    if not api_key or not access_token:
+        return ""
+    return hashlib.sha256(f"{api_key}:{access_token}".encode()).hexdigest()
+
+
+def _save_credentials(api_key: str, access_token: str, api_secret: str | None = None) -> None:
+    """Write Kite credentials to .env.local and os.environ."""
+    existing: dict[str, str] = {}
+    if _ENV_LOCAL.exists():
+        for line in _ENV_LOCAL.read_text(encoding="utf-8").splitlines():
+            line = line.strip()
+            if not line or line.startswith("#") or "=" not in line:
+                continue
+            k, v = line.split("=", 1)
+            existing[k.strip()] = v.strip()
+    # Always overwrite these two; remove stale aliases
+    existing["ZERODHA_API_KEY"] = api_key
+    if api_secret:
+        existing["ZERODHA_API_SECRET"] = api_secret
+    existing["ZERODHA_ACCESS_TOKEN"] = access_token
+    existing.pop("KITE_API_KEY", None)
+    existing.pop("KITE_API_SECRET", None)
+    existing.pop("KITE_ACCESS_TOKEN", None)
+    _ENV_LOCAL.parent.mkdir(parents=True, exist_ok=True)
+    lines = "\n".join(f"{k}={v}" for k, v in existing.items() if k and v)
+    payload = lines + "\n"
+    current = _ENV_LOCAL.read_text(encoding="utf-8") if _ENV_LOCAL.exists() else None
+    if current != payload:
+        with tempfile.NamedTemporaryFile("w", delete=False, encoding="utf-8", dir=str(_ENV_LOCAL.parent), prefix=".kite-env-", suffix=".tmp") as tmp:
+            tmp.write(payload)
+            tmp_path = Path(tmp.name)
+        tmp_path.replace(_ENV_LOCAL)
+    # Verify write succeeded
+    if _ENV_LOCAL.stat().st_size < 10:
+        raise RuntimeError(f"Credential file write failed or produced empty output at {_ENV_LOCAL}")
+    # Apply to running process immediately (survives until next restart)
+    os.environ["ZERODHA_API_KEY"] = api_key
+    if api_secret:
+        os.environ["ZERODHA_API_SECRET"] = api_secret
+    os.environ["ZERODHA_ACCESS_TOKEN"] = access_token
+    # Bust the token validity cache so the next status check uses the new token.
+    _invalidate_token_cache()
+
+
+def _remove_from_env_local(keys: list[str]) -> None:
+    if not _ENV_LOCAL.exists():
+        return
+    lines = [
+        line for line in _ENV_LOCAL.read_text(encoding="utf-8").splitlines()
+        if not any(line.strip().startswith(f"{k}=") for k in keys)
+    ]
+    _ENV_LOCAL.write_text("\n".join(lines) + "\n", encoding="utf-8")

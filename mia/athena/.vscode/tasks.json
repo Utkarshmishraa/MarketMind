@@ -1,0 +1,60 @@
+{
+    "version":  "2.0.0",
+    "tasks":  [
+                  {
+                      "label":  "Athena: Check Storage (Windows)",
+                      "type":  "shell",
+                      "command":  "powershell",
+                      "args":  [
+                                   "-ExecutionPolicy",
+                                   "Bypass",
+                                   "-File",
+                                   "${workspaceFolder}/scripts/storage-check.ps1"
+                               ],
+                      "presentation":  {
+                                           "reveal":  "always",
+                                           "panel":  "shared"
+                                       },
+                      "problemMatcher":  [
+
+                                         ]
+                  },
+                  {
+                      "label":  "Athena: Download Model (Windows)",
+                      "type":  "shell",
+                      "command":  "powershell",
+                      "args":  [
+                                   "-ExecutionPolicy",
+                                   "Bypass",
+                                   "-File",
+                                   "${workspaceFolder}/scripts/seed-models.ps1"
+                               ],
+                      "presentation":  {
+                                           "reveal":  "always",
+                                           "panel":  "new"
+                                       },
+                      "problemMatcher":  [
+
+                                         ]
+                  },
+                  {
+                      "label":  "Athena: Run AI Tests",
+                      "type":  "shell",
+                      "command":  "powershell",
+                      "args":  [
+                                   "-ExecutionPolicy",
+                                   "Bypass",
+                                   "-Command",
+                                   "cd \u0027${workspaceFolder}/app/ai\u0027; .venv\\Scripts\\python.exe -m pytest tests/ -v"
+                               ],
+                      "group":  "test",
+                      "presentation":  {
+                                           "reveal":  "always",
+                                           "panel":  "new"
+                                       },
+                      "problemMatcher":  [
+
+                                         ]
+                  }
+              ]
+}

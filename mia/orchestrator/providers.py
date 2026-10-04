@@ -1,0 +1,603 @@
+from __future__ import annotations
+
+import asyncio
+import math
+import time
+from collections.abc import Awaitable, Callable, Mapping
+from dataclasses import replace
+from datetime import datetime, timezone
+from typing import Any
+from zoneinfo import ZoneInfo
+
+import httpx
+
+from orchestrator.adapters import (
+    InsightAdapter,
+    ZerodhaAdapter,
+)
+from orchestrator.config import Settings, current_kite_credentials
+from orchestrator.contracts import (
+    CanonicalMarketSnapshot,
+    DataMode,
+    DataStatus,
+    Source,
+)
+from orchestrator.storage import Repository, utc_iso
+
+
+class ProviderError(RuntimeError):
+    def __init__(
+        self, message: str, status: DataStatus = DataStatus.DISCONNECTED
+    ) -> None:
+        super().__init__(message)
+        self.status = status
+
+
+def _aware_provider_time(value: object, *, local_exchange_time: bool = False) -> str:
+    if isinstance(value, datetime):
+        parsed = value
+    elif isinstance(value, str):
+        text = value.strip()
+        if text.isdigit():
+            parsed = datetime.fromtimestamp(int(text), timezone.utc)
+        else:
+            try:
+                parsed = datetime.fromisoformat(text.replace("Z", "+00:00"))
+            except (TypeError, ValueError) as exc:
+                raise ProviderError(
+                    "Provider returned an invalid quote timestamp", DataStatus.INVALID
+                ) from exc
+    elif isinstance(value, (int, float)) and not isinstance(value, bool):
+        parsed = datetime.fromtimestamp(value, timezone.utc)
+    else:
+        raise ProviderError("Provider quote timestamp is missing", DataStatus.MISSING)
+    if parsed.tzinfo is None or parsed.utcoffset() is None:
+        if not local_exchange_time:
+            raise ProviderError(
+                "Provider quote timestamp has no timezone", DataStatus.INVALID
+            )
+        parsed = parsed.replace(tzinfo=ZoneInfo("Asia/Kolkata"))
+    return parsed.isoformat()
+
+
+def _first(mapping: Mapping[str, Any], *keys: str) -> Any:
+    for key in keys:
+        value = mapping.get(key)
+        if value is not None:
+            return value
+    return None
+
+
+def _quote_number(
+    value: object, field: str, *, allow_negative: bool = False
+) -> float | None:
+    if value is None:
+        return None
+    if isinstance(value, bool) or not isinstance(value, (int, float)):
+        raise TypeError(f"{field} must be a number")
+    number = float(value)
+    if not math.isfinite(number) or (not allow_negative and number < 0):
+        raise ValueError(f"{field} is outside the supported range")
+    return number
+
+
+class ProviderManager:
+    def __init__(
+        self,
+        settings: Settings,
+        repository: Repository,
+        client: httpx.AsyncClient | None = None,
+    ) -> None:
+        self.settings = settings
+        self.repository = repository
+        self.client = client or httpx.AsyncClient(
+            timeout=settings.request_timeout_seconds,
+            follow_redirects=False,
+        )
+        self._owns_client = client is None
+        self.adapters = {
+            Source.INSIGHT: InsightAdapter(),
+            Source.ZERODHA: ZerodhaAdapter(),
+        }
+        self._configured = {
+            Source.FYERS: settings.insight_base_url is not None,
+            Source.ZERODHA: bool(
+                settings.zerodha_api_key and settings.zerodha_access_token
+            ),
+        }
+
+    async def close(self) -> None:
+        if self._owns_client:
+            await self.client.aclose()
+
+    def initialize_health(self) -> None:
+        for source, configured in self._configured.items():
+            self.repository.initialize_provider_health(
+                source,
+                configured=configured,
+                status=DataStatus.MISSING if configured else DataStatus.UNCONFIGURED,
+            )
+
+    def _zerodha_credentials(self) -> tuple[str | None, str | None]:
+        try:
+            api_key, access_token = current_kite_credentials(self.settings)
+        except (ValueError, OSError) as exc:
+            raise ProviderError(
+                "Zerodha credentials are incomplete", DataStatus.INVALID
+            ) from exc
+        self._configured[Source.ZERODHA] = bool(api_key and access_token)
+        return api_key, access_token
+
+    async def _get_json(
+        self,
+        url: str,
+        *,
+        params: list[tuple[str, str]] | dict[str, str] | None = None,
+        headers: dict[str, str] | None = None,
+    ) -> Mapping[str, Any]:
+        try:
+            response = await self.client.get(url, params=params, headers=headers)
+        except httpx.TimeoutException as exc:
+            raise ProviderError(
+                "Provider request timed out", DataStatus.DISCONNECTED
+            ) from exc
+        except httpx.RequestError as exc:
+            raise ProviderError(
+                "Provider request failed", DataStatus.DISCONNECTED
+            ) from exc
+        if response.is_redirect:
+            raise ProviderError(
+                "Provider returned an unexpected redirect", DataStatus.INVALID
+            )
+        if response.status_code in (401, 403):
+            raise ProviderError(
+                "Provider authentication failed", DataStatus.DISCONNECTED
+            )
+        if response.status_code == 429:
+            raise ProviderError("Provider rate limit reached", DataStatus.DELAYED)
+        if response.status_code < 200 or response.status_code >= 300:
+            raise ProviderError(
+                f"Provider returned HTTP {response.status_code}",
+                DataStatus.DISCONNECTED,
+            )
+        try:
+            payload = response.json()
+        except ValueError as exc:
+            raise ProviderError(
+                "Provider returned invalid JSON", DataStatus.INVALID
+            ) from exc
+        if not isinstance(payload, Mapping):
+            raise ProviderError(
+                "Provider response must be a JSON object", DataStatus.INVALID
+            )
+        return payload
+
+    def _insight_url(self, path: str) -> str:
+        if not self.settings.insight_base_url:
+            raise ProviderError(
+                "Insight API base URL is not configured", DataStatus.UNCONFIGURED
+            )
+        if not path.startswith("/") or path.startswith("//"):
+            raise ValueError("Insight API paths must be local absolute paths")
+        return f"{self.settings.insight_base_url}{path}"
+
+    async def fetch_fyers_indices(self) -> Mapping[str, Any]:
+        payload = await self._get_json(
+            self._insight_url(self.settings.insight_market_path)
+        )
+        try:
+            snapshot = self.adapters[Source.INSIGHT].normalize_market(payload)
+        except (ValueError, TypeError, KeyError) as exc:
+            raise ProviderError(
+                f"Insight market payload rejected: {exc}", DataStatus.INVALID
+            ) from exc
+        upstream = snapshot.metadata.upstream_source or ""
+        if not upstream.upper().endswith("_LIVE"):
+            raise ProviderError(
+                f"Insight market source '{upstream}' is not a live feed",
+                DataStatus.INVALID,
+            )
+        age = (
+            datetime.now(timezone.utc)
+            - snapshot.metadata.observed_at.astimezone(timezone.utc)
+        ).total_seconds()
+        status = snapshot.metadata.status
+        if snapshot.metadata.mode is not DataMode.LIVE:
+            status = DataStatus.DELAYED
+        elif age > self.settings.freshness_seconds:
+            status = DataStatus.STALE
+        elif age < -5:
+            status = DataStatus.INVALID
+        normalized_payload: dict[str, Any] = {}
+        for key in (
+            "source",
+            "indices",
+            "vix",
+            "breadth",
+            "timestamp",
+            "updatedAt",
+            "as_of",
+        ):
+            if key in payload:
+                normalized_payload[key] = payload[key]
+        return {
+            **normalized_payload,
+            "orchestrator": {
+                "provider": Source.FYERS.value,
+                "status": status.value,
+                "mode": snapshot.metadata.mode.value,
+                "observed_at": utc_iso(snapshot.metadata.observed_at),
+                "upstream": "INSIGHT / " + upstream,
+            },
+        }
+
+    async def fetch_insight_options(self, atm_strike: int) -> dict[str, Any]:
+        """Fetch option chain OI from Insight (Fyers-backed). Returns raw payload on success.
+
+        Raises ProviderError when Insight is not configured or returns invalid data.
+        """
+        if not self.settings.insight_base_url:
+            raise ProviderError("Insight base URL not configured", DataStatus.UNCONFIGURED)
+        path = self.settings.insight_option_path.replace('{symbol}', 'NIFTY')
+        url = self._insight_url(path)
+        try:
+            payload = await self._get_json(url)
+        except Exception as exc:
+            raise ProviderError(f"Insight option chain failed: {exc}", DataStatus.DELAYED) from exc
+        return payload
+
+    async def fetch_fyers_status(self) -> dict[str, Any]:
+        if not self.settings.insight_fyers_status_path:
+            raise ProviderError(
+                "Insight FYERS status path is not configured", DataStatus.UNCONFIGURED
+            )
+        payload = await self._get_json(
+            self._insight_url(self.settings.insight_fyers_status_path)
+        )
+        token_valid = payload.get("token_valid")
+        return {
+            "provider": Source.FYERS.value,
+            "configured": bool(
+                payload.get("is_configured", payload.get("configured", False))
+            ),
+            "has_token": bool(
+                payload.get("has_token", payload.get("token_present", False))
+            ),
+            "token_valid": token_valid if isinstance(token_valid, bool) else None,
+            "upstream": "INSIGHT",
+        }
+
+    async def _fetch_zerodha(self) -> CanonicalMarketSnapshot:
+        api_key, access_token = self._zerodha_credentials()
+        if not api_key or not access_token:
+            raise ProviderError(
+                "Zerodha credentials are not configured", DataStatus.UNCONFIGURED
+            )
+        response = await self._get_json(
+            f"{self.settings.zerodha_api_base_url}/quote",
+            params=[("i", self.settings.zerodha_instrument)],
+            headers={
+                "X-Kite-Version": "3",
+                "Authorization": f"token {api_key}:{access_token}",
+            },
+        )
+        data = response.get("data")
+        instrument = self.settings.zerodha_instrument
+        if not isinstance(data, Mapping) or not isinstance(
+            data.get(instrument), Mapping
+        ):
+            raise ProviderError(
+                "Zerodha response has no configured instrument", DataStatus.MISSING
+            )
+        quote_data = data[instrument]
+        ohlc = quote_data.get("ohlc")
+        if not isinstance(ohlc, Mapping):
+            ohlc = {}
+        timestamp = _first(
+            quote_data,
+            "exchange_timestamp",
+            "last_trade_time",
+            "timestamp",
+        )
+        normalized = {
+            "tradingsymbol": instrument.split(":")[-1],
+            "timestamp": _aware_provider_time(timestamp, local_exchange_time=True),
+            "last_price": quote_data.get("last_price"),
+            "open": ohlc.get("open"),
+            "high": ohlc.get("high"),
+            "low": ohlc.get("low"),
+            "previous_close": ohlc.get("close"),
+            "volume": quote_data.get("volume"),
+            "mode": DataMode.LIVE.value,
+            "status": DataStatus.VALID.value,
+            "source": "KITE_API",
+            "event_id": str(timestamp) if timestamp is not None else None,
+        }
+        return self.adapters[Source.ZERODHA].normalize_market(normalized)
+
+    async def fetch_zerodha_quotes(
+        self,
+        instruments: list[str],
+    ) -> list[dict[str, Any]]:
+        api_key, access_token = self._zerodha_credentials()
+        if not api_key or not access_token:
+            raise ProviderError(
+                "Zerodha credentials are not configured", DataStatus.UNCONFIGURED
+            )
+        response = await self._get_json(
+            f"{self.settings.zerodha_api_base_url}/quote",
+            params=[("i", instrument) for instrument in instruments],
+            headers={
+                "X-Kite-Version": "3",
+                "Authorization": f"token {api_key}:{access_token}",
+            },
+        )
+        rows = response.get("data")
+        if not isinstance(rows, Mapping):
+            raise ProviderError(
+                "Zerodha response has no quote data object", DataStatus.INVALID
+            )
+
+        now = datetime.now(timezone.utc)
+        quotes: list[dict[str, Any]] = []
+        for instrument in instruments:
+            quote = rows.get(instrument)
+            symbol = instrument.split(":", 1)[-1]
+            if not isinstance(quote, Mapping):
+                quotes.append(
+                    {
+                        "source": Source.ZERODHA.value,
+                        "instrument": instrument,
+                        "symbol": symbol,
+                        "status": DataStatus.MISSING.value,
+                        "error": "Quote missing from Zerodha response",
+                    }
+                )
+                continue
+
+            last_price = quote.get("last_price")
+            if (
+                isinstance(last_price, bool)
+                or not isinstance(last_price, (int, float))
+                or not math.isfinite(float(last_price))
+                or float(last_price) <= 0
+            ):
+                quotes.append(
+                    {
+                        "source": Source.ZERODHA.value,
+                        "instrument": instrument,
+                        "symbol": symbol,
+                        "status": DataStatus.INVALID.value,
+                        "error": "Zerodha returned an invalid last price",
+                    }
+                )
+                continue
+
+            timestamp = _first(
+                quote,
+                "exchange_timestamp",
+                "last_trade_time",
+                "timestamp",
+            )
+            try:
+                observed_at = datetime.fromisoformat(
+                    _aware_provider_time(timestamp, local_exchange_time=True)
+                )
+            except ProviderError as exc:
+                quotes.append(
+                    {
+                        "source": Source.ZERODHA.value,
+                        "instrument": instrument,
+                        "symbol": symbol,
+                        "status": exc.status.value,
+                        "error": str(exc),
+                    }
+                )
+                continue
+
+            age = (now - observed_at.astimezone(timezone.utc)).total_seconds()
+            status = DataStatus.VALID
+            error = None
+            if age > self.settings.freshness_seconds:
+                status = DataStatus.STALE
+                error = "Quote is older than the configured freshness limit"
+            elif age < -5:
+                status = DataStatus.INVALID
+                error = "Quote timestamp is unexpectedly in the future"
+
+            ohlc = quote.get("ohlc")
+            if not isinstance(ohlc, Mapping):
+                ohlc = {}
+            depth = quote.get("depth")
+            buy = depth.get("buy") if isinstance(depth, Mapping) else None
+            sell = depth.get("sell") if isinstance(depth, Mapping) else None
+            bid_raw = (
+                buy[0].get("price")
+                if isinstance(buy, list) and buy and isinstance(buy[0], Mapping)
+                else None
+            )
+            ask_raw = (
+                sell[0].get("price")
+                if isinstance(sell, list) and sell and isinstance(sell[0], Mapping)
+                else None
+            )
+            try:
+                bid = _quote_number(bid_raw, "bid")
+                ask = _quote_number(ask_raw, "ask")
+                open_price = _quote_number(ohlc.get("open"), "open")
+                high = _quote_number(ohlc.get("high"), "high")
+                low = _quote_number(ohlc.get("low"), "low")
+                close = _quote_number(ohlc.get("close"), "close")
+                volume_raw = quote.get("volume")
+                if volume_raw is not None and (
+                    isinstance(volume_raw, bool)
+                    or not isinstance(volume_raw, int)
+                    or volume_raw < 0
+                ):
+                    raise ValueError("volume must be a nonnegative integer")
+                net_change = _quote_number(
+                    quote.get("net_change"),
+                    "net_change",
+                    allow_negative=True,
+                )
+                change = _quote_number(
+                    quote.get("change"),
+                    "change",
+                    allow_negative=True,
+                )
+                if bid is not None and ask is not None and bid > ask:
+                    raise ValueError("bid must not exceed ask")
+            except (TypeError, ValueError) as exc:
+                quotes.append(
+                    {
+                        "source": Source.ZERODHA.value,
+                        "instrument": instrument,
+                        "symbol": symbol,
+                        "status": DataStatus.INVALID.value,
+                        "error": str(exc),
+                    }
+                )
+                continue
+            quotes.append(
+                {
+                    "source": Source.ZERODHA.value,
+                    "instrument": instrument,
+                    "symbol": symbol,
+                    "exchange": instrument.split(":", 1)[0],
+                    "last_price": float(last_price),
+                    "bid": bid,
+                    "ask": ask,
+                    "open": open_price,
+                    "high": high,
+                    "low": low,
+                    "close": close,
+                    "volume": volume_raw,
+                    "net_change": net_change,
+                    "change": change,
+                    "timestamp": observed_at.isoformat(),
+                    "status": status.value,
+                    "error": error,
+                }
+            )
+            snapshot = self.adapters[Source.ZERODHA].normalize_market(
+                {
+                    "tradingsymbol": symbol,
+                    "timestamp": observed_at.isoformat(),
+                    "last_price": float(last_price),
+                    "bid": bid,
+                    "ask": ask,
+                    "open": open_price,
+                    "high": high,
+                    "low": low,
+                    "previous_close": close,
+                    "volume": volume_raw,
+                    "mode": DataMode.LIVE.value,
+                    "status": status.value,
+                    "source": "KITE_API",
+                    "event_id": f"{instrument}|{observed_at.isoformat()}|{last_price}",
+                }
+            )
+            self.repository.record_observation(snapshot)
+        return quotes
+
+    async def _fetch_fyers(self) -> CanonicalMarketSnapshot:
+        # fetch_fyers_indices() already validates that upstream source ends with _LIVE.
+        # Project Insight's API reports "NSE_LIVE" (not "FYERS_LIVE"), so we accept any
+        # *_LIVE label — the live-feed check in fetch_fyers_indices is authoritative.
+        payload = await self.fetch_fyers_indices()
+        try:
+            snapshot = self.adapters[Source.INSIGHT].normalize_market(payload)
+        except (ValueError, TypeError, KeyError) as exc:
+            raise ProviderError(
+                f"Insight market payload rejected: {exc}", DataStatus.INVALID
+            ) from exc
+        upstream = snapshot.metadata.upstream_source or ""
+        if not upstream.upper().endswith("_LIVE"):
+            raise ProviderError(
+                f"Insight market source '{upstream}' is not a live feed",
+                DataStatus.INVALID,
+            )
+        metadata = replace(
+            snapshot.metadata,
+            source=Source.FYERS,
+            upstream_source=f"INSIGHT / {upstream}",
+        )
+        return replace(snapshot, metadata=metadata)
+
+    async def _fetch_one(
+        self,
+        source: Source,
+        fetcher: Callable[[], Awaitable[CanonicalMarketSnapshot]],
+    ) -> dict[str, Any]:
+        started = time.perf_counter()
+        snapshot = None
+        error: str | None = None
+        status = DataStatus.DISCONNECTED
+        try:
+            snapshot = await fetcher()
+            status = snapshot.metadata.status
+            if snapshot.metadata.mode is not DataMode.LIVE:
+                status = DataStatus.DELAYED
+                snapshot = None
+                error = "Source did not return a verified live quote"
+            elif (
+                datetime.now(timezone.utc)
+                - snapshot.metadata.observed_at.astimezone(timezone.utc)
+            ).total_seconds() > self.settings.freshness_seconds:
+                status = DataStatus.STALE
+                snapshot = None
+                error = "Source quote is older than the configured freshness limit"
+            elif (
+                snapshot.metadata.observed_at.astimezone(timezone.utc)
+                - datetime.now(timezone.utc)
+            ).total_seconds() > 5:
+                status = DataStatus.INVALID
+                snapshot = None
+                error = "Source quote timestamp is unexpectedly in the future"
+        except ProviderError as exc:
+            status = exc.status
+            error = str(exc)
+        except (ValueError, KeyError, TypeError, OverflowError) as exc:
+            status = DataStatus.INVALID
+            error = f"Source payload rejected: {exc}"
+
+        latency_ms = round((time.perf_counter() - started) * 1000, 2)
+        attempted_at = datetime.now(timezone.utc)
+        if snapshot:
+            snapshot = replace(
+                snapshot,
+                metadata=replace(snapshot.metadata, latency_ms=latency_ms),
+            )
+        self.repository.set_provider_health(
+            source,
+            configured=self._configured[source],
+            status=status,
+            attempted_at=attempted_at,
+            succeeded_at=attempted_at if snapshot else None,
+            latency_ms=latency_ms,
+            error_count=0 if snapshot or status is DataStatus.UNCONFIGURED else 1,
+            last_error=error,
+            upstream_source=(snapshot.metadata.upstream_source if snapshot else None),
+        )
+        if snapshot:
+            self.repository.record_observation(snapshot)
+        return {
+            "source": source.value,
+            "status": status.value,
+            "latency_ms": latency_ms,
+            "error": error,
+            "snapshot": snapshot,
+        }
+
+    async def refresh(self) -> list[dict[str, Any]]:
+        fetchers = {
+            Source.ZERODHA: self._fetch_zerodha,
+            Source.FYERS: self._fetch_fyers,
+        }
+        results = await asyncio.gather(
+            *(self._fetch_one(source, fetcher) for source, fetcher in fetchers.items())
+        )
+        return [
+            {key: value for key, value in result.items() if key != "attempted_at"}
+            for result in results
+        ]

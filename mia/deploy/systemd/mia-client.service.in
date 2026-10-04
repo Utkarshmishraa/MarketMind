@@ -1,0 +1,28 @@
+[Unit]
+Description=MIA Athena Client - Next.js production (:3000)
+After=network-online.target mia-athena.service
+Wants=network-online.target
+PartOf=mia.target
+StartLimitBurst=5
+StartLimitIntervalSec=120
+
+[Service]
+Type=simple
+User=@USER@
+Group=@USER@
+WorkingDirectory=@APP_DIR@/athena/app/client
+Environment=NODE_ENV=production
+Environment=NEXT_TELEMETRY_DISABLED=1
+# Production build only (scripts/app.sh build); never `next dev` on the always-on machine.
+ExecStart=@NODE@ node_modules/next/dist/bin/next start -H 127.0.0.1 -p 3000
+Restart=on-failure
+RestartSec=5
+TimeoutStopSec=20
+StandardOutput=journal
+StandardError=journal
+SyslogIdentifier=mia-client
+PrivateTmp=true
+NoNewPrivileges=true
+
+[Install]
+WantedBy=mia.target

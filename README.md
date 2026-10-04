@@ -7,13 +7,14 @@ Market Minds Intelli Assist — one bundle for two projects that run together on
 | **MIA** — Market Inteli Assist (`mia/`) | Market dashboard, Orchestrator (ideas, risk gates, approval inbox), Trade Tracker. Decision support only — **never places orders**. | <http://127.0.0.1:3000> |
 | **AIAD** (`aiad/`) | The AI system: local models, AI runtime, chat, research/data views, market intelligence over MIA's API | <http://127.0.0.1:3100> |
 
-Both are git submodules with their own history and branches; this repository pins the versions that run
-together and holds the launcher, installer, watchdog and the single VS Code workspace.
+Both live in this one repository as normal folders (moved in 4 Oct 2026; earlier history stays in the archived
+`Utkarshmishraa/MIA` and `Utkarshmishraa/AIAD` repositories), together with the launcher, installer, watchdog
+and the single VS Code workspace. `main` is the tested release, `develop` the integration branch.
 
 ## Run it (any Windows 10/11 machine)
 
 ```powershell
-git clone --recurse-submodules https://github.com/Utkarshmishraa/MarketMind.git
+git clone https://github.com/Utkarshmishraa/MarketMind.git
 cd MarketMind
 .\Launch-MarketMind.cmd
 ```
@@ -44,13 +45,13 @@ wsl -- marketmind status
 wsl -- marketmind incidents          # self-healing and advisory reports, newest first
 wsl -- marketmind incident           # the latest report, with the local-AI analysis
 wsl -u root -- marketmind restart
-wsl -u root -- marketmind update     # deploy MIA develop + AIAD branch from this checkout (rolls back if unhealthy)
+wsl -u root -- marketmind update     # deploy this checkout's branch (MIA + AIAD together; rolls back if unhealthy)
 wsl -- mia doctor                    # deep MIA diagnostics (never prints secrets)
 ```
 
 Self-healing: [docs/RUNBOOK.md](docs/RUNBOOK.md). Testing: [docs/TESTING_COMMITTEE.md](docs/TESTING_COMMITTEE.md).
-Developing: edit in the VS Code window, commit/push in `mia/` or `aiad/` on their branches, then `git pull`
-here and `marketmind update`.
+Developing: edit in the VS Code window, commit/push on `develop` in this repository, then
+`marketmind update` deploys it.
 
 ## Layout
 
@@ -61,10 +62,11 @@ MarketMind.code-workspace   one VS Code window, two log terminals
 scripts/                    launcher, installer, watchdog, AI incident analysis, `marketmind` command
 deploy/systemd/             AIAD services, marketmind.target, watchdog timer
 docs/                       runbook, test committee, AI migration plan, Liquide benchmark plan
-mia/  aiad/                 the two projects (submodules)
+mia/  aiad/                 the two projects
 ```
 
-Installed inside WSL: MIA in `/opt/mia`, AIAD in `/opt/aiad`, data in `/opt/mia/*/data` and
+Installed inside WSL: one clone of this repository in `/opt/marketmind`; `/opt/mia` and `/opt/aiad` point
+to its folders. Data in `/opt/mia/*/data` and
 `/var/lib/aiad`, incidents in `/var/log/marketmind/incidents`. Nothing runs from the Windows folders.
 
 ## Rules that always apply

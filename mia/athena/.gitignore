@@ -1,0 +1,15 @@
+node_modules/
+/data/
+app/ai/data/
+!app/ai/data/migrations/
+!app/ai/data/migrations/*.sql
+app/data/
+__pycache__/
+.venv/
+.env
+.next/
+dist/
+*.log
+app/client/.next/
+app/client/.next-dev/
+.env.local

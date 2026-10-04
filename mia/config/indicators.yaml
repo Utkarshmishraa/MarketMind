@@ -1,0 +1,126 @@
+# Canonical indicator specification
+# Timeframes: 1m (intraday noise filter), 5m (primary), 15m (context/trend)
+# Each indicator has a role: CONTEXT | FORECAST | CONFIRMATION | TRIGGER | RISK | EXIT_CONTEXT
+
+indicators:
+  - name: VWAP
+    enabled: true
+    timeframe: session  # resets at 09:15 IST daily
+    parameters:
+      bands: [1.0, 2.0]   # standard deviation band multipliers
+    role: CONTEXT
+    bullish_interpretation: price above VWAP — intraday buyers in control
+    bearish_interpretation: price below VWAP — intraday sellers in control
+    neutral_interpretation: price at VWAP — contested zone, wait for resolution
+    notes: Session-based. Weight heavily for intraday direction.
+
+  - name: EMA_20
+    enabled: true
+    timeframe: 5m
+    parameters:
+      period: 20
+    role: FORECAST
+    bullish_interpretation: price above EMA20 and EMA20 sloping up
+    bearish_interpretation: price below EMA20 and EMA20 sloping down
+    neutral_interpretation: price at EMA20 or EMA20 flat
+
+  - name: EMA_44
+    enabled: true
+    timeframe: 5m
+    parameters:
+      period: 44
+    role: CONTEXT
+    bullish_interpretation: EMA20 above EMA44 — short trend bullish
+    bearish_interpretation: EMA20 below EMA44 — short trend bearish
+    neutral_interpretation: EMAs crossed or converging
+
+  - name: EMA_200
+    enabled: true
+    timeframe: 5m
+    parameters:
+      period: 200
+    role: CONTEXT
+    bullish_interpretation: price above EMA200 — macro trend bullish
+    bearish_interpretation: price below EMA200 — macro trend bearish
+    neutral_interpretation: price at EMA200
+
+  - name: SUPERTREND
+    enabled: true
+    timeframe: 5m
+    parameters:
+      atr_period: 7
+      multiplier: 3.0
+    role: TRIGGER
+    bullish_interpretation: Supertrend below price — trend bullish
+    bearish_interpretation: Supertrend above price — trend bearish
+    neutral_interpretation: recent crossover — wait for confirmation
+    notes: >
+      Most reliable when combined with EMA alignment.
+      A Supertrend crossover without EMA alignment is low confidence.
+
+  - name: RSI
+    enabled: true
+    timeframe: 5m
+    parameters:
+      period: 14
+      overbought: 70
+      oversold: 30
+      midline: 50
+    role: CONFIRMATION
+    bullish_interpretation: RSI > 50 and rising — momentum bullish
+    bearish_interpretation: RSI < 50 and falling — momentum bearish
+    neutral_interpretation: RSI near 50 or diverging
+
+  - name: ATR
+    enabled: true
+    timeframe: 5m
+    parameters:
+      period: 14
+    role: RISK
+    bullish_interpretation: n/a (volatility measure only)
+    bearish_interpretation: n/a
+    neutral_interpretation: n/a
+    notes: Used for stop-loss distance and regime volatility classification.
+
+  - name: BOLLINGER_BANDS
+    enabled: true
+    timeframe: 5m
+    parameters:
+      period: 20
+      std_dev: 2.0
+    role: EXIT_CONTEXT
+    bullish_interpretation: price near lower band with RSI oversold — potential long
+    bearish_interpretation: price near upper band with RSI overbought — potential short
+    neutral_interpretation: price in middle band
+
+# Correlated indicators — do NOT count these as independent votes
+# They react to the same underlying price movement
+correlation_groups:
+  - name: trend_momentum_correlation
+    members: [EMA_20, EMA_44, SUPERTREND]
+    note: >
+      All three react to the same price trend. A bullish EMA alignment
+      with bullish Supertrend counts as ONE trend confirmation, not three.
+
+  - name: momentum_correlation
+    members: [RSI, BOLLINGER_BANDS]
+    note: Both are momentum oscillators derived from price. Count as one momentum vote.
+
+# Evidence weighting — percentage contribution to directional score
+# Total must sum to 100
+evidence_weights:
+  VWAP: 20
+  EMA_ALIGNMENT: 20    # EMA20 vs EMA44 vs EMA200 together
+  SUPERTREND: 20
+  RSI: 10
+  BREADTH: 15          # market breadth from MarketBreadthEngine
+  OI: 15               # open interest / change-in-OI from derivatives engine
+
+# Minimum candles required before indicators are trusted
+minimum_candles:
+  EMA_20: 40           # 2x period for stability
+  EMA_44: 88
+  EMA_200: 200         # full period required
+  SUPERTREND: 14       # 2x ATR period
+  RSI: 28              # 2x period
+  BOLLINGER_BANDS: 40
