@@ -116,3 +116,13 @@ def test_fraction_to_percent_form_and_trivial_counts_are_allowed():
 
 def test_each_invented_figure_is_reported_once():
     assert ungrounded(["24,650 then 24,650 again"], EVIDENCE) == ["24,650"]
+
+
+def test_numeric_or_structured_values_under_secret_like_keys_are_not_credentials():
+    """T-155: `max_tokens` made every MIA text/generate request "contain credentials" (rejected, 0 attempts)."""
+    from aiad.intelligence.safety import check_context
+
+    check_context({"prompt": "Explain the setup", "max_tokens": 400, "session": {"state": "OPEN", "minutes_left": 120}})
+    for bad in ({"api_key": "abc123"}, {"session": {"token": "xyz"}}, {"auth": {"password": "p"}}):
+        with pytest.raises(ContextRejected):
+            check_context(bad)

@@ -31,7 +31,9 @@ def _walk(value: Any, path: str, depth: int, found: list[str]) -> None:
     if isinstance(value, dict):
         for key, item in value.items():
             here = f"{path}.{key}" if path else str(key)
-            if _SECRET_KEY.search(str(key)):
+            # Credentials are strings: a secret-looking key holding a number (max_tokens, session counts) or a
+            # container is not one by itself; containers are still walked and every string value is scanned.
+            if _SECRET_KEY.search(str(key)) and isinstance(item, str) and item.strip():
                 found.append(here)
             _walk(item, here, depth + 1, found)
     elif isinstance(value, list):
