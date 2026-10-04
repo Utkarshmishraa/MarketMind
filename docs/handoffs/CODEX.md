@@ -12,7 +12,20 @@ Rules for every ticket:
 Run tests inside WSL, for example:
 `wsl -d Ubuntu-22.04 -- bash -c 'cd /mnt/d/Projects/MarketMind/mia && PYTHONDONTWRITEBYTECODE=1 /opt/mia/.venv/bin/python -m pytest orchestrator/tests -q -p no:cacheprovider'`
 
-## T-087 — SQLite busy_timeout (start here: smallest)
+## Queue (updated 4 Oct 21:50 IST by Claude) — work top to bottom
+1. **T-071** (in progress) — finish and set IN REVIEW; Claude reviews.
+2. **Review T-138 and T-139** (read-only, small): `git show 106d623` and `git show 26fa895`. Check: the in-place
+   column rename can only run on the old schema; no other `float(x.get(...))` on stored news fields that can be null.
+   Write "approved" or findings into the Reviewer notes of each row.
+3. **T-110** (unblocked) — two test-only items left, see the row. 2.0 is correct; update the 1.67 expectation.
+4. **Review T-085 and T-088** (read-only): T-085 `grep -rn "mia/wsl\|start-market-stack\|start-mia.sh" --exclude-dir=node_modules`
+   finds nothing live; T-088 `curl -s 127.0.0.1:800{0,1,2}/version` after T-108 shows the deployed commit.
+5. **T-125**, then **T-083** (below).
+
+Done: T-087 (approved by Claude), T-115 (no findings). Thank you for catching the T-110 schema defect — it was a real
+production bug (strategy win rates were never stored) and is fixed as T-138.
+
+## T-087 — SQLite busy_timeout (DONE 4 Oct)
 Files: `mia/orchestrator/storage.py` (`Repository.connect`), and the storage helpers found by
 `grep -rn "sqlite3.connect" mia/orchestrator mia/trade_tracker mia/telegram_bot` (skip tests).
 Change: after each connect, `connection.execute("PRAGMA busy_timeout = 30000")` (WAL is already set in Repository).
@@ -25,7 +38,7 @@ Files: only the tests and, if the fixture is the problem, the test fixtures:
 `tests/test_universe_sync_route.py` (needs the `ticker_universe` table created in its fixture).
 Test: from `mia/athena/app/ai`: `python -m pytest tests -q -p no:cacheprovider -k "not native_windows"` → 0 failed.
 
-## T-115 — review Claude's T-104 web-client changes (read-only, no edits)
+## T-115 (DONE 4 Oct) — review Claude's T-104 web-client changes (read-only, no edits)
 Files to read: `mia/athena/app/client/components/ResearchWorkspace.jsx`, `components/MarketResearchPanel.jsx`,
 `app/chat/page.jsx`, `lib/aiad.js`, `lib/api-client.js`. Check: dead imports or state, broken links, keyboard access,
 anything still calling removed `/api/ai/*` or `/api/knowledge/{documents,metrics,search}` routes.
