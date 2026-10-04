@@ -237,6 +237,8 @@ async def run_analysis(
     # Fetch ATM option OI from Insight (optional — graceful fallback to None)
     option_oi: float | None = None
     option_volume: float | None = None
+    option_premium: float | None = None
+    option_spread_pct: float | None = None
     option_evidence = {'status': 'UNAVAILABLE', 'reason': 'Insight option evidence not configured'}
     if provider_manager is not None and settings.insight_base_url:
         try:
@@ -249,6 +251,7 @@ async def run_analysis(
             metrics = option_metrics(oi_payload, atm_strike, bias_side, now=now,
                                      freshness_seconds=settings.freshness_seconds)
             option_oi, option_volume = metrics['open_interest'], metrics['volume']
+            option_premium, option_spread_pct = metrics['premium'], metrics['bid_ask_spread_pct']
             option_evidence = {'status': 'VALID', **metrics}
         except (ProviderError, ValueError, TypeError, KeyError) as exc:
             option_evidence = {'status': 'UNAVAILABLE', 'reason': str(exc)}
@@ -293,10 +296,10 @@ async def run_analysis(
         direction_strength=dir_ev.strength,
         data_confidence=dir_ev.data_confidence,
         provider_agreement=provider_agreement,
-        bid_ask_spread_pct=None,
+        bid_ask_spread_pct=option_spread_pct,
         option_volume=option_volume,
         option_oi=option_oi,
-        premium=None,
+        premium=option_premium,
         entry_trigger_level=forecast.entry_trigger_level,
         current_price=tech.close,
         vwap=tech.vwap,

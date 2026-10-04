@@ -1,4 +1,4 @@
-"""Validate Insight option evidence without fabricating time, expiry or ATM rows."""
+"""Validate Insight option evidence (OI, volume, premium, bid/ask) without fabricating time, expiry, ATM rows or quotes."""
 from datetime import date, datetime, timezone
 import math
 from collections.abc import Mapping
@@ -51,7 +51,21 @@ def option_metrics(payload, strike, side, *, now=None, freshness_seconds=60):
             raise ValueError('Insight option OI and volume must be finite nonnegative numbers')
         return value
 
+    def quote(*keys):
+        # Premium and bid/ask are optional evidence: None (never 0 or a guess) when absent or invalid,
+        # so the risk engine blocks with OPTION_PREMIUM_UNAVAILABLE / OPTION_SPREAD_UNAVAILABLE.
+        value = next((values[k] for k in keys if values.get(k) is not None), None)
+        if isinstance(value, bool) or not isinstance(value, (int, float)) or not math.isfinite(value) or value <= 0:
+            return None
+        return float(value)
+
+    premium = quote('lastPrice', 'ltp')
+    bid, ask = quote('bidprice', 'bidPrice', 'bid'), quote('askPrice', 'askprice', 'ask')
+    spread_pct = None
+    if bid is not None and ask is not None and ask >= bid:
+        spread_pct = round((ask - bid) / ((ask + bid) / 2) * 100, 3)
     return {'open_interest': number('openInterest', 'oi'),
             'volume': number('totalTradedVolume', 'volume', 'vol'),
+            'premium': premium, 'bid': bid, 'ask': ask, 'bid_ask_spread_pct': spread_pct,
             'source': payload['source'], 'observed_at': stamp.isoformat(),
             'strike': strike, 'side': side, 'expiry': expiry.isoformat()}

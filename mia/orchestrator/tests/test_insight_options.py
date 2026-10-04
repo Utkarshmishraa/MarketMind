@@ -86,3 +86,23 @@ async def test_insight_request_uses_published_symbol_route(tmp_path):
         manager=ProviderManager(settings,Repository(settings.database_path),client)
         assert (await manager.fetch_insight_options(22400))['strikes']
     assert seen == ['/api/market/option-chain/NIFTY']
+
+
+def test_premium_and_spread_from_live_quote():
+    data = payload()
+    data['strikes'][0]['CE'].update({'lastPrice': 136.32, 'bidprice': 135.82, 'askPrice': 136.82})
+    result = option_metrics(data, 22400, 'CE', now=NOW)
+    assert result['premium'] == 136.32
+    assert (result['bid'], result['ask']) == (135.82, 136.82)
+    assert result['bid_ask_spread_pct'] == round(1.0 / 136.32 * 100, 3)
+
+
+def test_missing_or_invalid_quotes_are_none_never_guessed():
+    result = option_metrics(payload(), 22400, 'PE', now=NOW)  # no quote fields at all
+    assert result['premium'] is result['bid'] is result['ask'] is result['bid_ask_spread_pct'] is None
+    data = payload()
+    data['strikes'][0]['CE'].update({'lastPrice': 0, 'bidprice': 0, 'askPrice': 5.0})  # no bid: no spread
+    result = option_metrics(data, 22400, 'CE', now=NOW)
+    assert result['premium'] is None and result['bid_ask_spread_pct'] is None
+    data['strikes'][0]['CE'].update({'lastPrice': 5.0, 'bidprice': 6.0, 'askPrice': 5.0})  # crossed quote
+    assert option_metrics(data, 22400, 'CE', now=NOW)['bid_ask_spread_pct'] is None
