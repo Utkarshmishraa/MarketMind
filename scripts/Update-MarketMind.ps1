@@ -25,6 +25,13 @@ if ($marketHours -and -not $Yes) {
   if ((Read-Host '  Update now anyway? (y/N)') -notmatch '^[yY]') { Done 0 }
 }
 
+$lock = Join-Path $root '.git\index.lock'
+if (Test-Path $lock) {
+  # A crashed git (or an interrupted update) leaves this behind and blocks every git command.
+  if (Get-Process git -ErrorAction SilentlyContinue) { Write-Host '  Git is busy (close VS Code / other Git windows) and run Update again.' -ForegroundColor Red; Done 1 }
+  Remove-Item $lock -Force; Write-Host '  Removed a stale .git\index.lock (no Git was running).' -ForegroundColor Yellow
+}
+
 Step "git pull ($branch)"
 & git -C $root fetch --quiet origin
 $behind = [int](& git -C $root rev-list --count "HEAD..origin/$branch")
