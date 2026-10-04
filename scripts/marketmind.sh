@@ -59,7 +59,9 @@ case "$cmd" in
               echo "  sudo bash $SUITE_DIR/scripts/migrate-to-monorepo.sh"; exit 1
             fi
             echo "update $(date -Is)" > "$MAINT"
-            [ -x /usr/local/bin/mia ] && /usr/local/bin/mia update "${1:-develop}"
+            if [ -x /usr/local/bin/mia ] && ! /usr/local/bin/mia update "${1:-develop}"; then
+              rm -f "$MAINT"; echo "MIA update failed (see above); AIAD left unchanged. Nothing new is running."; exit 1
+            fi
             bash "$SUITE_DIR/scripts/install-suite.sh" --update; rc=$?; rm -f "$MAINT"; exit $rc ;;
   attach)   need_root attach   # let AIAD's Repository tab read a project (read-only), default: this MarketMind
             target="${1:-$SUITE_DIR}"
