@@ -99,3 +99,13 @@ def test_chain_from_simulated_kite(monkeypatch):
     assert atm["CE"]["bidprice"] == 99.5 and second["provider"] == "KITE"
     with pytest.raises(KiteError):
         asyncio.run(data.option_chain("NOPE"))
+
+
+def test_instrument_facts_come_from_kite_and_report_config_drift(monkeypatch):
+    monkeypatch.setattr(chain_mod, "datetime", type("D", (datetime,), {"now": staticmethod(lambda tz=None: NOW)}))
+    data = InsightData(FakeKite(), ttl=0)
+    data.symbols["NIFTY"] = {**data.symbols["NIFTY"], "lot_size": 25}        # stale config value
+    facts = asyncio.run(data.instrument_facts("NIFTY"))
+    assert facts["source"] == "KITE" and facts["lot_size"] == 65 and facts["strike_step"] == 50.0
+    assert facts["nearest_expiry"] == "2026-10-06" and facts["expiry_weekdays"] == ["Tuesday"]
+    assert facts["config_mismatch"]["lot_size"] == {"kite": 65, "config": 25}

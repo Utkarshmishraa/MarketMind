@@ -143,6 +143,29 @@ class InsightData:
         expiries = sorted({date.fromisoformat(r["expiry"]) for r in rows if r.get("expiry")} - set(), key=lambda d: d)
         return [e for e in expiries if e >= today], rows
 
+    async def instrument_facts(self, symbol: str) -> dict:
+        """Contract facts for one underlying straight from Kite's instrument list (R-068: Kite is the source
+        of truth; config/instruments.yaml is only a fallback): lot size, strike step, tick size, expiries."""
+        cfg = self.config(symbol)
+        expiries, rows = await self.contracts(symbol)
+        if not expiries:
+            raise KiteError(f"No unexpired {symbol} option contracts in the Kite instrument list", "MISSING")
+        near = [r for r in rows if r["expiry"] == expiries[0].isoformat()]
+        strikes = sorted({float(r["strike"]) for r in near})
+        gaps = [round(b - a, 2) for a, b in zip(strikes, strikes[1:]) if b > a]
+        step = max(set(gaps), key=gaps.count) if gaps else None    # most common gap = listed strike step
+        lots = {int(r["lot_size"]) for r in near if r.get("lot_size")}
+        ticks = {float(r["tick_size"]) for r in near if r.get("tick_size")}
+        weekdays = sorted({e.strftime("%A") for e in expiries[:6]})
+        mismatch = {k: {"kite": v, "config": cfg.get(k)} for k, v in (("lot_size", min(lots) if lots else None),
+                                                                        ("strike_step", step))
+                    if v is not None and cfg.get(k) is not None and float(cfg.get(k)) != float(v)}
+        return {"symbol": symbol.upper(), "source": "KITE", "fetched_at": getattr(self.kite, "instruments_fetched_at", None),
+                "lot_size": min(lots) if len(lots) == 1 else (sorted(lots) if lots else None),
+                "strike_step": step, "tick_size": min(ticks) if ticks else None,
+                "expiries": [e.isoformat() for e in expiries[:8]], "nearest_expiry": expiries[0].isoformat(),
+                "expiry_weekdays": weekdays, "contracts": len(rows), "config_mismatch": mismatch}
+
     async def option_chain(self, symbol: str, expiry: str | None = None) -> dict:
         return await self._cached(f"chain:{symbol.upper()}:{expiry or ''}", lambda: self._build_chain(symbol.upper(), expiry))
 
@@ -156,8 +179,8 @@ class InsightData:
             raise KiteError(f"{symbol} has no contracts expiring {chosen}", "INVALID")
         contracts = [r for r in rows if r["expiry"] == chosen.isoformat()]
         strikes = sorted({float(r["strike"]) for r in contracts})
-        steps = sorted({round(b - a, 2) for a, b in zip(strikes, strikes[1:]) if b > a})
-        step = float(cfg.get("strike_step") or (steps[0] if steps else 50))
+        gaps = [round(b - a, 2) for a, b in zip(strikes, strikes[1:]) if b > a]
+        step = float(max(set(gaps), key=gaps.count) if gaps else (cfg.get("strike_step") or 50))  # Kite first (R-068)
         index_q = (await self.kite.quote([cfg["zerodha_symbol"]])).get(cfg["zerodha_symbol"]) or {}
         spot = index_q.get("last_price")
         if not spot:

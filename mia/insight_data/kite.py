@@ -11,7 +11,7 @@ import csv
 import io
 import os
 import time
-from datetime import date, datetime
+from datetime import datetime, time as dtime, timedelta, timezone
 from pathlib import Path
 
 import httpx
@@ -19,6 +19,8 @@ import httpx
 KITE_BASE = os.getenv("ZERODHA_API_BASE_URL", "https://api.kite.trade").rstrip("/")
 QUOTE_BATCH = 400          # Kite allows up to 500 instruments per /quote call
 MIN_INTERVAL = 0.35        # seconds between Kite calls (~3/s, inside Kite's per-endpoint limits)
+IST = timezone(timedelta(hours=5, minutes=30))
+INSTRUMENTS_READY = dtime(8, 35)  # Kite's daily instrument dump is available by ~08:30 IST
 
 
 class KiteError(RuntimeError):
@@ -54,7 +56,8 @@ class KiteClient:
         self.client = client or httpx.AsyncClient(timeout=15.0)
         self._lock = asyncio.Lock()
         self._last_call = 0.0
-        self._instruments: dict[str, tuple[str, list[dict]]] = {}
+        self._instruments: dict[str, tuple[str, list[dict], bool]] = {}
+        self.instruments_fetched_at: str | None = None
         self.last_error: str | None = None
         self.last_ok_at: float | None = None
 
@@ -96,23 +99,32 @@ class KiteClient:
         return out
 
     async def instruments(self, exchange: str = "NFO") -> list[dict]:
-        """Instrument master for one exchange, downloaded once per day and cached on disk."""
-        today = date.today().isoformat()
+        """Kite instrument master (lots, strikes, expiries) — the source of truth for contract facts (R-068).
+        Kite publishes the day's list early morning; a copy fetched before INSTRUMENTS_READY on a trading day
+        is replaced once that time passes, and a new IST day always refetches."""
+        now = datetime.now(IST)
+        today = now.date().isoformat()
+        ready = now.time() >= INSTRUMENTS_READY
         cached = self._instruments.get(exchange)
-        if cached and cached[0] == today:
+        if cached and cached[0] == today and (cached[2] or not ready):
             return cached[1]
-        path = self.cache_dir / f"instruments-{exchange}-{today}.csv"
-        if path.is_file():
-            text = path.read_text(encoding="utf-8")
+        final = self.cache_dir / f"instruments-{exchange}-{today}.csv"
+        early = self.cache_dir / f"instruments-{exchange}-{today}-early.csv"
+        if final.is_file():
+            text, complete = final.read_text(encoding="utf-8"), True
+        elif early.is_file() and not ready:
+            text, complete = early.read_text(encoding="utf-8"), False
         else:
-            text = await self._get(f"/instruments/{exchange}", raw=True)
+            text, complete = await self._get(f"/instruments/{exchange}", raw=True), ready
             self.cache_dir.mkdir(parents=True, exist_ok=True)
-            path.write_text(text, encoding="utf-8")
+            (final if complete else early).write_text(text, encoding="utf-8")
+            keep = final if complete else early
             for old in self.cache_dir.glob(f"instruments-{exchange}-*.csv"):
-                if old != path:
+                if old != keep:
                     old.unlink(missing_ok=True)
         rows = list(csv.DictReader(io.StringIO(text)))
-        self._instruments[exchange] = (today, rows)
+        self.instruments_fetched_at = now.isoformat()
+        self._instruments[exchange] = (today, rows, complete)
         return rows
 
     async def historical(self, token: int | str, interval: str, start: datetime, end: datetime, oi: bool = True) -> list[list]:

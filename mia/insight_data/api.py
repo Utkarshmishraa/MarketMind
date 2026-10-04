@@ -65,6 +65,11 @@ def create_app(data: InsightData | None = None) -> FastAPI:
         chain = await data.option_chain(symbol, expiry)
         return {k: v for k, v in chain.items() if not k.startswith("_")}
 
+    @app.get("/api/instruments/{symbol}")
+    async def instrument_facts(symbol: str):
+        """Lot size, strike step, tick size and expiries from Kite (R-068 source of truth)."""
+        return await data.instrument_facts(symbol)
+
     @app.get("/api/oi/analytics/{symbol}")
     async def oi_analytics(symbol: str):
         return await data.oi_analytics(symbol)

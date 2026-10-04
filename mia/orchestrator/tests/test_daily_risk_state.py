@@ -62,3 +62,12 @@ def test_risk_engine_fails_closed_without_tracker_state_and_applies_it_when_pres
     blocks = engine.evaluate(_ctx()).blocks
     assert "DAILY_RISK_STATE_UNAVAILABLE" not in blocks
     assert {"MAX_TRADES_PER_DAY_REACHED", "MAX_CONSECUTIVE_LOSSES_REACHED", "COOLDOWN_ACTIVE"} <= set(blocks)
+
+
+def test_pipeline_helpers_take_kite_facts_and_ignore_labels():
+    from datetime import date
+
+    from orchestrator.pipeline import _iso_date, _positive
+    assert _iso_date("2026-10-06") == date(2026, 10, 6)
+    assert _iso_date("CURRENT") is None and _iso_date(None) is None      # remote label is not an expiry
+    assert _positive(50.0) == 50.0 and _positive(0) is None and _positive(True) is None and _positive("50") is None

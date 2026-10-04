@@ -240,10 +240,17 @@ async def run_analysis(
     option_premium: float | None = None
     option_spread_pct: float | None = None
     option_evidence = {'status': 'UNAVAILABLE', 'reason': 'Insight option evidence not configured'}
+    option_expiry = None
     if provider_manager is not None and (settings.insight_option_base_url or settings.insight_base_url):
         try:
-            atm_strike = round(tech.close / 50) * 50  # NIFTY strike step = 50
-            oi_payload = await provider_manager.fetch_insight_options(atm_strike)
+            oi_payload = await provider_manager.fetch_insight_options(0)
+            option_expiry = _iso_date(oi_payload.get('expiry')) if isinstance(oi_payload, dict) else None
+            # R-068: strike step from the Kite instrument list (sent with the chain); config only as fallback.
+            step = _positive((oi_payload or {}).get('strike_step')) or _positive(
+                getattr(get_registry().get("NIFTY"), "strike_step", None)) or 50
+            atm_strike = round(tech.close / step) * step
+            if float(atm_strike).is_integer():
+                atm_strike = int(atm_strike)
             from orchestrator.insight_options import option_metrics
             if dir_ev.bias.value not in {'CE_BIAS', 'PE_BIAS'}:
                 raise ValueError('No directional option side selected')
@@ -305,7 +312,8 @@ async def run_analysis(
         vwap=tech.vwap,
         atr=tech.atr,
         is_opening_period=sess.is_opening_period(),
-        is_expiry_day=sess.is_expiry_caution_period(),
+        # The contract's real expiry (Kite); without it the expiry-day rules could never apply (T-157).
+        is_expiry_day=sess.is_expiry_caution_period(expiry_date=option_expiry),
         minutes_to_close=sess.minutes_to_close(),
     )
     if settings.trade_tracker_url:
@@ -357,6 +365,18 @@ async def run_analysis(
         },
         "mode": "LIVE",
     }
+
+
+def _positive(value) -> float | None:
+    return float(value) if isinstance(value, (int, float)) and not isinstance(value, bool) and value > 0 else None
+
+
+def _iso_date(value):
+    from datetime import date as _date
+    try:
+        return _date.fromisoformat(str(value)) if value else None
+    except ValueError:
+        return None  # e.g. the remote server's "CURRENT" label is not a date
 
 
 async def _tracker_day_state(base_url: str) -> dict[str, Any] | None:
