@@ -16,7 +16,7 @@ def test_backtest_exposes_extended_validation_metrics():
     assert result["wins"] == 1
     assert result["losses"] == 1
     assert result["totalReturnPct"] == 5.0
-    assert result["profitFactor"] == 1.67
+    assert result["profitFactor"] == 2.0
     assert result["avgWinnerPct"] == 10.0
     assert result["avgLoserPct"] == -5.0
     assert result["expectancyPct"] == 2.5

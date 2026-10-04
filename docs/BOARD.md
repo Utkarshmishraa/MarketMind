@@ -13,17 +13,17 @@ history. MIA's **Development** page reads this file.
 **Statuses**: TODO → IN PROGRESS → IN REVIEW → DONE (or BLOCKED with the reason). Work happens on MarketMind `develop`.
 
 <!-- status:start -->
-**Status at a glance** — generated 04 Oct 2026 22:09 IST (after `97cfda2`) by `python scripts/board_summary.py`; do not edit by hand.
+**Status at a glance** — generated 04 Oct 2026 22:16 IST (after `28a1610`) by `python scripts/board_summary.py`; do not edit by hand.
 
 | Owner | IN PROGRESS | IN REVIEW | BLOCKED | TODO | BACKLOG | DONE |
 |---|---|---|---|---|---|---|
 | Claude | 1 | 25 | 2 | 3 | 14 | 7 |
-| Codex | 1 | 1 |  | 2 | 2 | 2 |
+| Codex |  | 2 |  | 2 | 2 | 2 |
 | User | 1 |  | 1 | 3 | 2 | 1 |
 
-**In Progress:** T-110 (Codex), T-120 (User), T-020 (Claude)
+**In Progress:** T-120 (User), T-020 (Claude)
 
-**In Review:** T-123 (Claude), T-103 (Claude), T-104 (Claude), T-108 (Claude), T-101 (Claude), T-131 (Claude), T-132 (Claude), T-133 (Claude), T-134 (Claude), T-135 (Claude), T-136 (Claude), T-137 (Claude), T-130 (Claude), T-089 (Claude), T-085 (Claude), T-088 (Claude), T-062 (Claude), T-138 (Claude), T-139 (Claude), T-140 (Claude), T-141 (Claude), T-142 (Claude), T-144 (Claude), T-114 (Claude), T-102 (Claude), T-071 (Codex)
+**In Review:** T-123 (Claude), T-103 (Claude), T-104 (Claude), T-108 (Claude), T-101 (Claude), T-131 (Claude), T-132 (Claude), T-133 (Claude), T-134 (Claude), T-135 (Claude), T-136 (Claude), T-137 (Claude), T-130 (Claude), T-089 (Claude), T-085 (Claude), T-088 (Claude), T-062 (Claude), T-110 (Codex), T-138 (Claude), T-139 (Claude), T-140 (Claude), T-141 (Claude), T-142 (Claude), T-144 (Claude), T-114 (Claude), T-102 (Claude), T-071 (Codex)
 
 **Blocked:** T-113 (User), T-097 (Claude), T-016 (Claude)
 <!-- status:end -->
@@ -59,7 +59,7 @@ history. MIA's **Development** page reads this file.
 | T-088 | Health: `/version` on Athena, Orchestrator, Tracker, Notifier (commit, describe, start time); Orchestrator `/health` lists required / optional / deferred and the platform is degraded when any required service is not healthy (was: only Athena); `marketmind health` shows running vs deployed commit and warns when a restart is needed (absorbs T-070) | Claude | Codex | IN REVIEW (4 Oct, develop) | Orchestrator 224 pass; deploys with T-108 |
 | T-062 | Project Insight dashboard (:4173, embedded by MIA `/insight`): installer now creates `mia-insight` from the repository copy `mia/Project insight` (served as-is, never modified; old hand-made unit replaced with backup); `mia status` includes it; watchdog checks and heals it | Claude | User | IN REVIEW (4 Oct) | Watchdog part live now (`mia-insight=ok`); installer part deploys with T-108 / T-120 |
 | T-083 | Security: keep the Kite API secret out of browser `localStorage` during OAuth. Files: `mia/athena/app/client/app/settings/**`, `mia/athena/app/client/app/kite-callback/**` (find every `localStorage` use of the secret); keep it server-side only | Codex | Claude | TODO | `grep -rn localStorage` shows no secret; login still works; then User rotates the secret (T-113) |
-| T-110 | Fix 4 long-failing Athena tests (F-020, F-026, F-027): `tests/test_signal_calibration_service.py` (2, missing `strategy_name` column), `tests/test_holding_analysis_backtest_metrics.py`, `tests/test_universe_sync_route.py` (needs `ticker_universe` in its fixture) | Codex | Claude | IN PROGRESS (4 Oct; two remaining test-only fixes) | T-138 fixed the schema prerequisite. Remaining: correct stale `profitFactor` expectation from 1.67 to 2.0; make universe-sync fixture create `ticker_universe` and isolate/reset module state. |
+| T-110 | Fix 4 long-failing Athena tests (F-020, F-026, F-027): `tests/test_signal_calibration_service.py` (2, missing `strategy_name` column), `tests/test_holding_analysis_backtest_metrics.py`, `tests/test_universe_sync_route.py` (needs `ticker_universe` in its fixture) | Codex | Claude | IN REVIEW (4 Oct; Athena suite 290 passed, 1 deselected) | T-138 fixed the schema prerequisite. Updated stale `profitFactor` expectation to 2.0; isolated `DB_PATH` per route test, reset `_db_initialized`, and initialize its schema. Focused tests: 3 passed. Full documented suite: 290 passed, 1 deselected (`native_windows`), 2 warnings. |
 | T-138 | `strategy_performance` keyed on `strategy_name` (migration created `signal_type`; every reader/writer used `strategy_name`, so no win rate was ever stored — live table 0 rows); missing `signal_feedback` table created; existing databases renamed in place (`106d623`). Found by Codex in T-110 | Claude | Codex | IN REVIEW (Codex review 4 Oct: approved) | APPROVED — the in-place rename runs only when the legacy schema has `signal_type` and lacks `strategy_name`; focused migration tests: 2 passed. |
 | T-139 | News page "failed to fetch" for every window: one stored story with `confidence: null` made `/news/consolidated` return 500; numeric fields now default safely (`26fa895`) | Claude | Codex | IN REVIEW (Codex review 4 Oct: finding) | FINDING — `_num()` still returns non-finite values for `NaN`/`Infinity` strings (`float()` accepts them); reject non-finite results and add regression coverage so API serialization cannot fail. Existing focused regression suite: 3 passed. |
 | T-140 | AIAD `build/lib` (setuptools output) was committed, so every deploy reported a "-dirty" tree; untracked and ignored | Claude | Codex | IN REVIEW (4 Oct, develop) | `git status` clean in /opt/marketmind after the next update |
