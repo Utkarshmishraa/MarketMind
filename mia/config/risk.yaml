@@ -6,7 +6,9 @@ trading:
   max_trades_per_day: 2          # UNVALIDATED
   max_open_trades: 1             # one trade at a time for option buying
   max_consecutive_losses: 2      # UNVALIDATED — pause after 2 stops in a row
-  max_daily_loss_points: 150     # UNVALIDATED — in underlying points
+  # User decision 5 Oct 2026 (T-152): the daily loss limit is in rupees across all tracked trades of the day
+  # (premium change x lot size, from the Trade Tracker). Replaces the ambiguous max_daily_loss_points.
+  max_daily_loss_rupees: 1500
   cooldown_after_stop_minutes: 30 # UNVALIDATED
 
 entry:

@@ -122,6 +122,7 @@ def test_paper_trade_log_requires_the_contract_lot(tmp_path):
     with TestClient(tracker_app(TradeRepository(tmp_path / "tracker.db"))) as client:
         assert client.post("/api/tracker/trades", json={"direction": "CE", "state": "OPEN"}).status_code == 422
         assert client.post("/api/tracker/trades", json={"direction": "CE", "lot_size": 0}).status_code == 422
+        assert client.post("/api/tracker/trades", json={"direction": "CE", "lot_size": True}).status_code == 422
 
 
 def test_shadow_telegram_never_sends(monkeypatch):

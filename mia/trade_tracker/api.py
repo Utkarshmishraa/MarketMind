@@ -139,7 +139,7 @@ def create_app(repo: TradeRepository | None = None) -> FastAPI:
                         exit_price?, pnl_points?, notes?}
         state: OPEN | CLOSED | INVALIDATED | CANCELLED
         """
-        if not isinstance(body.get("lot_size"), int) or body["lot_size"] <= 0:
+        if type(body.get("lot_size")) is not int or body["lot_size"] <= 0:  # bool is an int subclass (Codex, T-146)
             # T-146: no silent default lot (it was 25; NIFTY's lot is 65) — rupee P&L would be wrong.
             raise HTTPException(422, "lot_size (contract lot from the instrument list) is required")
         trade_id = body.get("id") or str(uuid4())

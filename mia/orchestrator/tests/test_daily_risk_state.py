@@ -100,3 +100,24 @@ def test_unknown_pnl_close_never_resets_the_loss_streak(tmp_path):
     state = repo.risk_day(day)
     assert state["trades_closed"] == 2 and state["closes_with_unknown_pnl"] == 1
     assert state["consecutive_losses"] == 2          # the price-less expiry does not reset the streak
+
+
+def test_daily_loss_limit_is_1500_rupees():
+    """T-152 (user, 5 Oct): max daily loss Rs 1,500 across the day's tracked trades."""
+    engine = RiskEngine()
+    assert engine._config["trading"]["max_daily_loss_rupees"] == 1500
+    base = {"trade_date": engine._today(), "trades_taken": 1, "consecutive_losses": 1,
+            "daily_loss_premium_points": 20.0, "last_stop_at": None, "last_trade_at": None}
+    engine.sync_daily_state({**base, "daily_loss_rupees": 1499.0})
+    assert "MAX_DAILY_LOSS_REACHED" not in engine.evaluate(_ctx()).blocks
+    engine.sync_daily_state({**base, "daily_loss_rupees": 1500.0})
+    result = engine.evaluate(_ctx())
+    assert "MAX_DAILY_LOSS_REACHED" in result.blocks and any("1,500" in r for r in result.reasons)
+
+
+def test_non_object_tracker_payload_fails_closed():
+    """Codex re-review of T-020: list/string/number JSON must not crash the analysis."""
+    engine = RiskEngine()
+    for payload in ([], "x", 3, None):
+        engine.sync_daily_state(payload)
+        assert "DAILY_RISK_STATE_UNAVAILABLE" in engine.evaluate(_ctx()).blocks

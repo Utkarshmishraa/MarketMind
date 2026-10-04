@@ -67,6 +67,7 @@ class DailyStats:
     trades_taken: int = 0
     consecutive_losses: int = 0
     daily_loss_points: float = 0.0
+    daily_loss_rupees: float = 0.0
     last_stop_at: datetime | None = None
     last_trade_at: datetime | None = None
 
@@ -90,7 +91,8 @@ class RiskEngine:
         survive restarts and count every tracked trade. None = the Tracker could not be read: entries block
         with DAILY_RISK_STATE_UNAVAILABLE until it can (fail closed, never assume a clean day)."""
         self._reset_if_new_day()
-        if state is None or state.get("trade_date") != self._stats.date:
+        # Codex re-review of T-020: anything but a JSON object (list, string, number) is unavailable, not a crash.
+        if not isinstance(state, dict) or state.get("trade_date") != self._stats.date:
             self._day_state_unavailable = True
             return
         def stamp(value):
@@ -102,8 +104,10 @@ class RiskEngine:
         try:
             trades, losses = count(state["trades_taken"]), count(state["consecutive_losses"])
             loss = state["daily_loss_premium_points"]
-            if isinstance(loss, bool) or not isinstance(loss, (int, float)) or not math.isfinite(loss) or loss < 0:
-                raise ValueError("daily loss must be a finite non-negative number")
+            rupees = state.get("daily_loss_rupees", 0.0)
+            for value in (loss, rupees):
+                if isinstance(value, bool) or not isinstance(value, (int, float)) or not math.isfinite(value) or value < 0:
+                    raise ValueError("daily loss must be a finite non-negative number")
             last_stop, last_trade = stamp(state.get("last_stop_at")), stamp(state.get("last_trade_at"))
             if any(t is not None and t.tzinfo is None for t in (last_stop, last_trade)):
                 raise ValueError("timestamps need a timezone")
@@ -113,6 +117,7 @@ class RiskEngine:
         self._stats.trades_taken, self._stats.consecutive_losses = trades, losses
         # Option premium points (the Tracker records premiums); the configured limit's unit is pending (T-152).
         self._stats.daily_loss_points = float(loss)
+        self._stats.daily_loss_rupees = float(rupees)
         self._stats.last_stop_at, self._stats.last_trade_at = last_stop, last_trade
         self._day_state_unavailable = False
 
@@ -221,12 +226,21 @@ class RiskEngine:
                 f"Consecutive loss limit reached ({self._stats.consecutive_losses}) — session paused"
             )
 
-        max_daily_loss: float = trading.get("max_daily_loss_points", 150.0)
-        if self._stats.daily_loss_points >= max_daily_loss:
-            issues.append("MAX_DAILY_LOSS_REACHED")
-            human.append(
-                f"Daily loss limit of {max_daily_loss} points reached — no further entries"
-            )
+        # T-152 (user, 5 Oct): the daily loss limit is in rupees. A config that still uses the old points key is
+        # honoured only as a fallback; with neither key the engine fails closed rather than allowing unlimited loss.
+        max_rupees = trading.get("max_daily_loss_rupees")
+        max_points = trading.get("max_daily_loss_points")
+        if max_rupees is not None:
+            if self._stats.daily_loss_rupees >= float(max_rupees):
+                issues.append("MAX_DAILY_LOSS_REACHED")
+                human.append(f"Daily loss of Rs {self._stats.daily_loss_rupees:,.0f} reached the Rs {float(max_rupees):,.0f} limit — no further entries")
+        elif max_points is not None:
+            if self._stats.daily_loss_points >= float(max_points):
+                issues.append("MAX_DAILY_LOSS_REACHED")
+                human.append(f"Daily loss limit of {max_points} points reached — no further entries")
+        else:
+            issues.append("DAILY_LOSS_LIMIT_UNCONFIGURED")
+            human.append("No daily loss limit is configured (risk.yaml trading.max_daily_loss_rupees)")
 
         cooldown: float = trading.get("cooldown_after_stop_minutes", 30.0)
         if self._stats.last_stop_at is not None:
