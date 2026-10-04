@@ -7,6 +7,9 @@ Market Minds Intelli Assist — one bundle for two projects that run together on
 | **MIA** — Market Inteli Assist (`mia/`) | Market dashboard, Orchestrator (ideas, risk gates, approval inbox), Trade Tracker. Decision support only — **never places orders**. | <http://127.0.0.1:3000> |
 | **AIAD** (`aiad/`) | The AI system: local models, AI runtime, chat, research/data views, market intelligence over MIA's API | <http://127.0.0.1:3100> |
 
+> **Something broken and nobody around to help?** Follow [docs/OPERATIONS.md](docs/OPERATIONS.md) — every command,
+> symptom → fix, and how to roll back. The essentials are in [Operate](#operate) below.
+
 Both live in this one repository as normal folders (moved in 4 Oct 2026; earlier history stays in the archived
 `Utkarshmishraa/MIA` and `Utkarshmishraa/AIAD` repositories), together with the launcher, installer, watchdog
 and the single VS Code workspace. `main` is the tested release, `develop` the integration branch.
@@ -50,15 +53,31 @@ Ollama and models, the VS Code WSL extension, a Windows Terminal "MarketMind (WS
 
 ## Operate
 
+Every market morning, before 09:15 IST: click **MarketMind** → MIA **Settings → Connect Zerodha** →
+`wsl -- marketmind health` (all PASS) → MIA **Session control** (all checks PASS).
+
 ```powershell
 wsl -- marketmind health             # every server, AIAD and local AI: PASS/FAIL
-wsl -- marketmind status
+wsl -- marketmind status             # which services run
 wsl -- marketmind incidents          # self-healing and advisory reports, newest first
 wsl -- marketmind incident           # the latest report, with the local-AI analysis
-wsl -u root -- marketmind restart
-wsl -u root -- marketmind update     # deploy this checkout's branch (MIA + AIAD together; rolls back if unhealthy)
+wsl -- marketmind watch mia          # live logs (also: watch aiad)
+wsl -u root -- marketmind restart    # restart everything (~1 min, data is safe)
+wsl -u root -- marketmind stop       # stop everything (pauses the watchdog); start: marketmind start
+wsl -u root -- systemctl reset-failed aiad-api; wsl -u root -- systemctl restart aiad-api   # one service stuck in FAIL
+wsl -u root -- journalctl -u mia-orchestrator -n 100 --no-pager                         # last log lines of one service
+wsl -u root -- marketmind update     # deploy this checkout's branch (MIA + AIAD; rolls back if the install fails)
+wsl -u root -- marketmind update known-good-2026-10-05   # go back to the last verified version
+wsl -- tail -5 /var/log/mia-deploy.log                   # deploy history (old -> new commit)
 wsl -- mia doctor                    # deep MIA diagnostics (never prints secrets)
+wsl --shutdown                       # last resort when WSL hangs; then click MarketMind
 ```
+
+Quick checks: Kite `curl.exe -s http://localhost:8000/broker/kite/status` · mode must be SHADOW
+`curl.exe -s http://localhost:8001/api/orchestrator/status` · Telegram must be off
+`curl.exe -s http://localhost:8001/api/orchestrator/inbox` · today's risk state
+`curl.exe -s http://localhost:8002/api/tracker/risk-day` · Kite snapshots `curl.exe -s http://localhost:8004/api/snapshots/status`.
+Symptom → fix table, ports and data locations: [docs/OPERATIONS.md](docs/OPERATIONS.md).
 
 Self-healing: [docs/RUNBOOK.md](docs/RUNBOOK.md). Testing: [docs/TESTING_COMMITTEE.md](docs/TESTING_COMMITTEE.md).
 Developing: edit in the VS Code window, commit/push on `develop` in this repository, then
