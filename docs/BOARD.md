@@ -13,17 +13,17 @@ history. MIA's **Development** page reads this file.
 **Statuses**: TODO → IN PROGRESS → IN REVIEW → DONE (or BLOCKED with the reason). Work happens on MarketMind `develop`.
 
 <!-- status:start -->
-**Status at a glance** — generated 04 Oct 2026 22:50 IST (after `0c492ed`) by `python scripts/board_summary.py`; do not edit by hand.
+**Status at a glance** — generated 04 Oct 2026 22:56 IST (after `4056e01`) by `python scripts/board_summary.py`; do not edit by hand.
 
 | Owner | IN PROGRESS | IN REVIEW | BLOCKED | TODO | BACKLOG | DONE |
 |---|---|---|---|---|---|---|
-| Claude | 2 | 23 | 2 | 4 | 15 | 10 |
+| Claude | 1 | 25 | 2 | 3 | 15 | 10 |
 | Codex |  |  |  | 3 | 2 | 5 |
-| User | 1 |  | 1 | 4 | 2 | 1 |
+| User | 1 |  | 1 | 5 | 2 | 1 |
 
-**In Progress:** T-143 (Claude), T-120 (User), T-020 (Claude)
+**In Progress:** T-143 (Claude), T-120 (User)
 
-**In Review:** T-123 (Claude), T-149 (Claude), T-103 (Claude), T-104 (Claude), T-108 (Claude), T-101 (Claude), T-131 (Claude), T-132 (Claude), T-133 (Claude), T-134 (Claude), T-135 (Claude), T-136 (Claude), T-137 (Claude), T-130 (Claude), T-089 (Claude), T-062 (Claude), T-139 (Claude), T-140 (Claude), T-141 (Claude), T-142 (Claude), T-144 (Claude), T-114 (Claude), T-102 (Claude)
+**In Review:** T-123 (Claude), T-146 (Claude), T-149 (Claude), T-103 (Claude), T-104 (Claude), T-108 (Claude), T-101 (Claude), T-131 (Claude), T-132 (Claude), T-133 (Claude), T-134 (Claude), T-135 (Claude), T-136 (Claude), T-137 (Claude), T-130 (Claude), T-089 (Claude), T-062 (Claude), T-139 (Claude), T-140 (Claude), T-141 (Claude), T-142 (Claude), T-144 (Claude), T-114 (Claude), T-102 (Claude), T-020 (Claude)
 
 **Blocked:** T-113 (User), T-097 (Claude), T-016 (Claude)
 <!-- status:end -->
@@ -42,10 +42,11 @@ history. MIA's **Development** page reads this file.
 | ID | Task | Owner | Reviewer | Status | Scope / acceptance |
 | T-143 | **NEXT for Claude (priority, parked 4 Oct by user).** Option data source toggle: build the option evidence Orchestrator needs (ATM±N strikes: last price, bid/ask depth, OI, volume, change in OI, expiry, lot size, timestamp) directly from Kite (`/instruments/NFO` + `/quote`, already used by Orchestrator) and let the dashboard choose Kite or Insight per data type, with source shown on every value. Insight-only fields (IV, PCR, max pain, buildup) computed from Kite data or kept from Insight. Then review which Insight data is missing and enhance Insight where needed (R-065) | Claude | Codex | IN PROGRESS (4 Oct 22:40 IST phase A deployed on this machine at `350c248`: :8004 + :4173 Kite, :4174 original, Orchestrator option evidence from :8004, compare timer Mon–Fri 09:20/09:45/10:15–15:15. Phase B: history-based analytics) | Design note first; toggle is a control with a warning tooltip; same freshness and no-guess rules as `insight_options.option_metrics`; SHADOW evidence records the source |
 | T-145 | Remote Insight data check (from the T-143 comparison, 4 Oct closed market): remote option chain centred on spot 23,240.8 while the index (remote and Kite) is 22,421.95; expiry label `CURRENT` (never passed Orchestrator's validator, so remote option evidence never qualified); OI apparently in lots; placeholder-looking analytics rows. Confirm or clear with Monday's market-hours comparisons | Claude | User | TODO | `evidence/insight-reference/compare-*` from the 09:20–15:15 timer runs |
-| T-146 | `config/instruments.yaml` lot sizes are stale (NIFTY 25; Kite instrument list says 65): risk sizing and display must use Kite's lot size or a reviewed config | Claude | Codex | TODO | Trading config change — reviewed, not silently tuned |
+| T-146 | `config/instruments.yaml` lot sizes are stale (NIFTY 25; Kite instrument list says 65): risk sizing and display must use Kite's lot size or a reviewed config | Claude | Codex | IN REVIEW (4 Oct `4056e01`: lot sizes from the Kite NFO list — NIFTY 65, BANKNIFTY 30, FINNIFTY 60, MIDCPNIFTY 120; registry fallback 65; Tracker paper-trade log requires the contract lot (422 otherwise); 245 pass. Note: `expiry_rule: weekly_thursday` is also stale — NIFTY weeklies expire Tuesday — but nothing reads it) | Trading config change — reviewed, not silently tuned |
 | T-147 | Athena `/broker/kite/status` returns the full Kite API key to the browser (`apiKey`); return only `apiKeyHint` | Codex | Claude | TODO | Small: `mia/athena/app/ai/src` Kite status route + client use of `apiKey`; tests pass |
 | T-151 | Remove `ProviderManager._zerodha_credentials()` compatibility wrapper: move `ideas/service.py`, `watch_market.py` and tests to `zerodha_credentials()` | Codex | Claude | TODO | Small; `python -m pytest orchestrator/tests -q` passes |
 | T-148 | **Decide:** independent index-price check. With Insight on Kite, Orchestrator's second price source is still the remote server (`INSIGHT_API_BASE_URL`); Kite-derived data never counts as independent. Keep the remote for that check, or replace it (e.g. an NSE public feed) | User | Claude | TODO | Without an independent source every decision is blocked by PROVIDER_DISAGREEMENT |
+| T-152 | **Decide:** unit of `max_daily_loss_points` (risk.yaml says underlying points; trades are measured in option premium points). For now the limit is compared with premium points (looser than underlying points at delta < 1). Options: premium points, rupees per day (`daily_loss_rupees` is already computed), or underlying points via recorded spot at entry/exit | User | Claude | TODO | Limits stay UNVALIDATED until decided; no silent conversion |
 | T-149 | Timers were enabled but never started on an already-running machine (`mia-recorder.timer` inactive — Monday 08:50 recording would not have run here); installer now starts them; started on this machine (next: Mon 08:50 recorder, 09:20 compare) | Claude | Codex | IN REVIEW (4 Oct, develop) | `systemctl list-timers` shows both |
 |---|---|---|---|---|---|
 | T-103 | Single repository: MIA + AIAD as folders of MarketMind; installers clone `/opt/marketmind`; `scripts/migrate-to-monorepo.sh` | Claude | User | IN REVIEW | Code on `develop`. Run the migration on this machine Tuesday (needs T-112) |
@@ -92,7 +93,7 @@ history. MIA's **Development** page reads this file.
 | ID | Task | Owner | Reviewer | Status | Scope / acceptance |
 |---|---|---|---|---|---|
 | T-150 | Data-source selector on the dashboards (MIA + Insight): the user picks the provider per data type (Kite now; remote Insight / Fyers / NSE / future feeds), every value shows its source, and derived data (option chain, OI analytics, signals, history) is rebuilt from the chosen source through one provider interface in `insight_data`. Must be ready before the Kite subscription ends (~4 Nov 2026) | Claude | Codex | BACKLOG | Selector is a control with a warning tooltip; switching never mixes sources silently; Kite-derived data stays non-independent (T-148); compare tool works for any two sources |
-| T-020 | Risk inputs before any ALERT release: fresh option quotes, bid/ask/spread, account-wide daily loss and cooldown | Claude | Codex | IN PROGRESS (part 1 `ee3a4c0` deployed on this machine 4 Oct 22:01 IST at user request; part 2 next) | Part 2: account-wide daily loss / trade count / cooldown are in memory only and `record_trade_entry/exit` are never called — rebuild them from Tracker outcomes and persist across restarts. Blocks ALERT release |
+| T-020 | Risk inputs before any ALERT release: fresh option quotes, bid/ask/spread, account-wide daily loss and cooldown | Claude | Codex | IN REVIEW (4 Oct: part 1 `ee3a4c0` live premium + spread; part 2 `3bb8c0c` daily limits rebuilt from the Tracker (`/api/tracker/risk-day`), fail closed with DAILY_RISK_STATE_UNAVAILABLE; 244 pass) | Part 2: account-wide daily loss / trade count / cooldown are in memory only and `record_trade_entry/exit` are never called — rebuild them from Tracker outcomes and persist across restarts. Blocks ALERT release |
 | T-021 | Release validation: out-of-sample report with real option outcomes and costs | Claude | User | BACKLOG | Required by the strategy gate |
 | T-011 | Shadow selection score and labelled candidates (absorbs T-015 diagnostics) | Claude | — | BACKLOG | |
 | T-012 | Scheduled calendar download (results, board meetings, F&O ban list, RBI MPC) | Claude | — | BACKLOG | |
