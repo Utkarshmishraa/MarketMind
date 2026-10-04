@@ -9,7 +9,7 @@ export default function InsightPage() {
     <main className="insight-embed-page">
       <PageHeader
         title="Market insights"
-        meta="FYERS workspace · supplied by the independent Insight application"
+        meta="Option chain and OI workspace · market data from Kite via MIA (original remote Insight: System links → Insight original)"
         actions={<IconButton icon="external" label="Open Insight standalone" href={INSIGHT_URL} />}
       />
       <iframe
