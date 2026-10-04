@@ -35,7 +35,7 @@ undone within a minute — use `marketmind stop` or maintenance mode for planned
 | Quotes STALE / `403 Kite` / "Quotes stale" pill | daily Kite token expired | MIA → Settings → Connect Zerodha |
 | Fyers/Insight DELAYED off-market | Insight sends no source time when closed | expected; LIVE during market hours |
 | `needs-human` incident | repeated crash after restarts | read the report's log lines + AI analysis; `marketmind restart` after fixing |
-| Dashboard shows an old UI | a Windows process on :3000 | launcher stops it; never run `start-market-stack.ps1` |
+| Dashboard shows an old UI | a Windows process on :3000 | launcher stops it; never start servers from Windows |
 | AIAD answers 401 | API restarted, token rotated; web proxy re-reads it | `systemctl restart aiad-web` |
 | No AI analysis in reports | Ollama not reachable | `curl 127.0.0.1:11434/api/version`; start Ollama (Windows app or `systemctl start ollama`) |
 

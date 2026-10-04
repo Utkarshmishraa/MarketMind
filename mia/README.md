@@ -20,8 +20,8 @@ The Orchestrator consumes Athena and Insight over HTTP. Every alert needs Orches
 
 **MIA runs only inside WSL and is installed and operated through the MarketMind bundle**
 (<https://github.com/Utkarshmishraa/MarketMind>: MIA + AIAD, one launcher, one VS Code workspace).
-Never start servers from a Windows terminal (`start-market-stack.ps1` refuses while the WSL stack is up):
-a Windows copy on the same ports shadows the real servers and shows an old build.
+Never start servers from a Windows terminal: a Windows copy on the same ports shadows the real servers and
+shows an old build (the old Windows stack scripts were removed on 4 Oct 2026).
 
 Daily start: double-click **MarketMind** on the Desktop — it starts every server, opens one VS Code window
 inside WSL with two split terminals (MIA servers · AIAD servers) and opens the dashboard at
@@ -88,14 +88,10 @@ Edit code in the VS Code window the launcher opens (it runs inside WSL), then fr
 On machines installed with `bootstrap.ps1` the servers run a released copy in `/opt/mia`: commit and push,
 then `wsl -d Ubuntu-22.04 -u root -- mia update develop`.
 
-The Windows-only stack (`start-market-stack.ps1` / `stop-market-stack.ps1`) is kept for machines
-without WSL and refuses to start while the WSL stack is running.
+### 5. Existing machines with separate MIA/AIAD clones
 
-### 5. Existing WSL machine with the legacy layout
-
-The first development machine still runs the original `wsl/setup.sh` + `wsl/units/` layout from the
-Windows checkout. Inside WSL: `bash start-mia.sh [start|stop|status|logs]`. It will move to the
-`/opt/mia` layout with `.\bootstrap.ps1 -ReplaceUnits` (tracker T-086); see [wsl/README.md](wsl/README.md).
+Switch once to the single-repository layout: `sudo bash scripts/migrate-to-monorepo.sh` from the MarketMind
+checkout (data moved, automatic rollback). The old `wsl/setup.sh` layout and `start-mia.sh` were removed.
 
 ### 6. Run the tests
 

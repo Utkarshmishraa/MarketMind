@@ -111,7 +111,7 @@ This release focused on scanner reliability, tracked-symbol workflows, and UI co
 
 Athena runs as part of the full Market Inteli Assist stack. Use the commands in the
 [repository README](../README.md#how-to-run): `bootstrap.ps1` on a new machine, `mia` on an installed
-machine, or `start-market-stack.ps1` for the Windows development stack. The old Athena-only
+machine (there is no Windows stack any more). The old Athena-only
 launchers and Docker files were removed (they bound services to `0.0.0.0`).
 
 Important:
