@@ -13,17 +13,17 @@ history. MIA's **Development** page reads this file.
 **Statuses**: TODO → IN PROGRESS → IN REVIEW → DONE (or BLOCKED with the reason). Work happens on MarketMind `develop`.
 
 <!-- status:start -->
-**Status at a glance** — generated 04 Oct 2026 21:50 IST (after `e750102`) by `python scripts/board_summary.py`; do not edit by hand.
+**Status at a glance** — generated 04 Oct 2026 21:56 IST (after `ee3a4c0`) by `python scripts/board_summary.py`; do not edit by hand.
 
 | Owner | IN PROGRESS | IN REVIEW | BLOCKED | TODO | BACKLOG | DONE |
 |---|---|---|---|---|---|---|
-| Claude | 1 | 20 | 2 | 3 | 14 | 7 |
+| Claude | 1 | 23 | 2 | 3 | 14 | 7 |
 | Codex |  | 1 |  | 3 | 2 | 2 |
 | User | 1 |  | 1 | 3 | 2 | 1 |
 
-**In Progress:** T-108 (Claude), T-120 (User)
+**In Progress:** T-120 (User), T-020 (Claude)
 
-**In Review:** T-123 (Claude), T-103 (Claude), T-104 (Claude), T-101 (Claude), T-131 (Claude), T-132 (Claude), T-133 (Claude), T-134 (Claude), T-135 (Claude), T-136 (Claude), T-137 (Claude), T-130 (Claude), T-089 (Claude), T-085 (Claude), T-088 (Claude), T-062 (Claude), T-138 (Claude), T-139 (Claude), T-114 (Claude), T-102 (Claude), T-071 (Codex)
+**In Review:** T-123 (Claude), T-103 (Claude), T-104 (Claude), T-108 (Claude), T-101 (Claude), T-131 (Claude), T-132 (Claude), T-133 (Claude), T-134 (Claude), T-135 (Claude), T-136 (Claude), T-137 (Claude), T-130 (Claude), T-089 (Claude), T-085 (Claude), T-088 (Claude), T-062 (Claude), T-138 (Claude), T-139 (Claude), T-140 (Claude), T-141 (Claude), T-114 (Claude), T-102 (Claude), T-071 (Codex)
 
 **Blocked:** T-113 (User), T-097 (Claude), T-016 (Claude)
 <!-- status:end -->
@@ -43,7 +43,7 @@ history. MIA's **Development** page reads this file.
 |---|---|---|---|---|---|
 | T-103 | Single repository: MIA + AIAD as folders of MarketMind; installers clone `/opt/marketmind`; `scripts/migrate-to-monorepo.sh` | Claude | User | IN REVIEW | Code on `develop`. Run the migration on this machine Tuesday (needs T-112) |
 | T-104 | AI out of MIA into AIAD — done on `develop`: AIAD gateway (`text/generate`), knowledge store + API + Knowledge tab, Orchestrator explanations via AIAD, MIA Ollama/GPU/runtime/RAG/chat removed, evidence intake moved to AIAD (`aiad-knowledge-intake` timer, 2 min), daily reference comparison scheduled in WSL (`aiad-reference-daily`, weekdays 16:30 IST), AIAD jobs on MIA's Batch page, Ollama installed by the suite installer | Claude | Codex (T-115) | IN REVIEW | Deploys with T-108. MIA keeps working with AIAD stopped (tests with fake AIAD). Client part reviewed by Codex (T-115): no findings; backend review: User on the RTX |
-| T-108 | Deploy `develop` to this machine after the monorepo migration; import MIA's existing knowledge into AIAD (`ai-router knowledge import-sqlite`); `marketmind health` all PASS | Claude | User | IN PROGRESS (4 Oct, approved by T-112) | After T-103; before/after document counts match |
+| T-108 | Deploy `develop` to this machine after the monorepo migration; import MIA's existing knowledge into AIAD (`ai-router knowledge import-sqlite`); `marketmind health` all PASS | Claude | User | IN REVIEW (4 Oct 21:55 IST: migrated + `marketmind update develop`; health 7/7, all services on `e750102`, News 200 on Windows localhost) | Knowledge import not run: AIAD already holds 376 documents and the importer only fills an empty store (chunk ids would collide) → T-142 |
 | T-101 | Post-market review tool `replay_lab/tools/session_review.py` (read-only): decisions by type, top NO_TRADE reasons, AIAD validation statuses/errors/latency, ideas with lifecycle outcome, result % (stock price vs option premium, separately), underlying move at +5/10/15/30/60 min and MFE/MAE 60 min (direction-adjusted), operator notes/screenshots/confirmations; Markdown + JSON | Claude | User | IN REVIEW (4 Oct, develop) | Ran on real 1 Oct replay (424 ideas); test added; Orchestrator 228 pass |
 | T-131 | Live-session recorder installed as a permanent weekday timer (`mia-recorder.timer`, 08:50→15:35 IST) instead of a one-off timer on one machine | Claude | User | IN REVIEW (4 Oct, develop) | Fresh installs (RTX 5070 Ti) record from Monday |
 | T-132 | RTX feedback batch 1: Insight option-chain path in the env template was a dead route (404) — now `/api/market/option-chain/{symbol}` (this machine's live env fixed 4 Oct 21:18 with user approval; backup kept; Orchestrator restarted, health 7/7); Orchestrator provider badges say NO DATA YET (not PENDING) with an explanation, fall back to provider health; SHADOW is labelled a status (tooltip, not clickable); live chart widens its window over weekends/holidays; AIAD finds nvidia-smi under WSL (/usr/lib/wsl/lib); two undefined names in the ticker scanner fixed; AIAD lint fixes | Claude | Codex | IN REVIEW (4 Oct, develop) | AIAD 619, Orchestrator 231 pass; news fetch verified with new code (541 items) |
@@ -61,6 +61,9 @@ history. MIA's **Development** page reads this file.
 | T-110 | Fix 4 long-failing Athena tests (F-020, F-026, F-027): `tests/test_signal_calibration_service.py` (2, missing `strategy_name` column), `tests/test_holding_analysis_backtest_metrics.py`, `tests/test_universe_sync_route.py` (needs `ticker_universe` in its fixture) | Codex | Claude | TODO (4 Oct: schema part fixed by Claude in T-138 — Codex, thank you) | Left (test-only): `test_holding_analysis_backtest_metrics.py` — Codex's analysis accepted, 2.0 is correct for +10%/-5%, update the stale 1.67; `test_universe_sync_route.py` — passes alone, fails in the full suite: make its fixture create `ticker_universe` / reset module state. Test: Athena suite 0 failed (now 288 passed, 2 failed) |
 | T-138 | `strategy_performance` keyed on `strategy_name` (migration created `signal_type`; every reader/writer used `strategy_name`, so no win rate was ever stored — live table 0 rows); missing `signal_feedback` table created; existing databases renamed in place (`106d623`). Found by Codex in T-110 | Claude | Codex | IN REVIEW (4 Oct, develop) | `tests/test_wealth_db_strategy_key.py`; Athena 286 → 288 pass |
 | T-139 | News page "failed to fetch" for every window: one stored story with `confidence: null` made `/news/consolidated` return 500; numeric fields now default safely (`26fa895`) | Claude | Codex | IN REVIEW (4 Oct, develop) | Regression test fails without the fix; live check after T-108 |
+| T-140 | AIAD `build/lib` (setuptools output) was committed, so every deploy reported a "-dirty" tree; untracked and ignored | Claude | Codex | IN REVIEW (4 Oct, develop) | `git status` clean in /opt/marketmind after the next update |
+| T-141 | Installer regression from T-062: it replaced a machine's own `mia-insight` unit (serving `/mnt/d/Projects/Project insight`) with the repository copy; now kept unless `--replace-units`. This machine's unit restored by hand (backup kept) | Claude | Codex | IN REVIEW (4 Oct, develop) | `bash -n` ok; next update prints "keeps its own Insight folder" |
+| T-142 | AIAD knowledge: merge-import a host database into a non-empty store (remap chunk ids, skip existing document ids, rebuild FTS), then import MIA's 6,844 documents on this machine | Claude | Codex | TODO | Before/after counts reported; point-in-time answers unchanged |
 | T-113 | Rotate the Kite API secret after T-083 is deployed (the old one was stored in the browser) | User | — | BLOCKED | Waits for T-083 |
 | T-097 | Re-run the 10-agent test committee (`docs/TESTING_COMMITTEE.md`) after the usage limit resets (7 Oct 21:30 IST) | Claude | User | BLOCKED | GO / NO-GO report |
 | T-114 | AIAD-reported MIA gaps: MIA-T-103 `/ideas?session=YYYY-MM-DD` (AIAD daily comparison uses it + latest ideas for exits); MIA-T-105 provider rows explain role (pass-through vs direct), market session and "closed market, not an outage"; MIA-T-104 already resolved (Insight healthy); MIA-T-102 payload already carries per-source observations — verify on live data in T-107 | Claude | Codex | IN REVIEW (4 Oct, develop) | Orchestrator 226 pass; AIAD 618 pass |
@@ -86,7 +89,7 @@ history. MIA's **Development** page reads this file.
 
 | ID | Task | Owner | Reviewer | Status | Scope / acceptance |
 |---|---|---|---|---|---|
-| T-020 | Risk inputs before any ALERT release: fresh option quotes, bid/ask/spread, account-wide daily loss and cooldown | Claude | Codex | TODO (Claude's next big task, after T-108) | Blocks ALERT release |
+| T-020 | Risk inputs before any ALERT release: fresh option quotes, bid/ask/spread, account-wide daily loss and cooldown | Claude | Codex | IN PROGRESS (4 Oct: part 1 `ee3a4c0` — premium + bid/ask spread from Insight now reach the risk engine; not yet deployed) | Part 2: account-wide daily loss / trade count / cooldown are in memory only and `record_trade_entry/exit` are never called — rebuild them from Tracker outcomes and persist across restarts. Blocks ALERT release |
 | T-021 | Release validation: out-of-sample report with real option outcomes and costs | Claude | User | BACKLOG | Required by the strategy gate |
 | T-011 | Shadow selection score and labelled candidates (absorbs T-015 diagnostics) | Claude | — | BACKLOG | |
 | T-012 | Scheduled calendar download (results, board meetings, F&O ban list, RBI MPC) | Claude | — | BACKLOG | |
