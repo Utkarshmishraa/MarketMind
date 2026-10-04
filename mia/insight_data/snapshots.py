@@ -1,0 +1,165 @@
+"""Kite intraday snapshot recorder (T-164).
+
+Every minute while the NSE session is OPEN, the option chains (ATM±20, both legs) and indices are stored in
+SQLite, so a session's OI and price history survives for the post-market review, accuracy checks and the
+history-based Insight analytics (OI timeline, PCR trend, buildup, price-vs-OI). Read-only towards trading: it
+reads Kite through the same cached InsightData object the API uses and writes only its own database.
+"""
+from __future__ import annotations
+
+import asyncio
+import logging
+import os
+import sqlite3
+from datetime import datetime, timedelta
+from pathlib import Path
+
+from insight_data.chain import InsightData, market_session
+from insight_data.kite import KiteError
+from insight_data.options import IST
+
+log = logging.getLogger(__name__)
+SYMBOLS = tuple(s.strip().upper() for s in os.getenv("INSIGHT_SNAPSHOT_SYMBOLS", "NIFTY,BANKNIFTY").split(",") if s.strip())
+
+SCHEMA = """
+CREATE TABLE IF NOT EXISTS chain_snapshots (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    captured_at TEXT NOT NULL,            -- IST, minute the snapshot belongs to
+    quote_time TEXT,                      -- latest exchange timestamp in the quotes
+    symbol TEXT NOT NULL, expiry TEXT NOT NULL, source TEXT NOT NULL,
+    spot REAL, atm REAL, pcr REAL, pcr_atm_5 REAL, max_pain REAL,
+    total_ce_oi INTEGER, total_pe_oi INTEGER,
+    UNIQUE(symbol, captured_at)
+);
+CREATE TABLE IF NOT EXISTS chain_rows (
+    snapshot_id INTEGER NOT NULL REFERENCES chain_snapshots(id) ON DELETE CASCADE,
+    strike REAL NOT NULL, side TEXT NOT NULL,
+    ltp REAL, bid REAL, ask REAL, oi INTEGER, oi_change INTEGER, volume REAL, iv REAL,
+    PRIMARY KEY (snapshot_id, strike, side)
+);
+CREATE TABLE IF NOT EXISTS index_snapshots (
+    captured_at TEXT NOT NULL, symbol TEXT NOT NULL, last REAL, change REAL, percent_change REAL,
+    source TEXT NOT NULL, PRIMARY KEY (symbol, captured_at)
+);
+CREATE INDEX IF NOT EXISTS chain_snapshots_day ON chain_snapshots(symbol, captured_at);
+"""
+
+
+def keep_days() -> int:
+    try:
+        return max(1, int(os.getenv("INSIGHT_SNAPSHOT_DAYS", "30")))
+    except ValueError:
+        return 30
+
+
+class SnapshotStore:
+    def __init__(self, path: Path):
+        self.path = path
+
+    def connect(self) -> sqlite3.Connection:
+        self.path.parent.mkdir(parents=True, exist_ok=True)
+        conn = sqlite3.connect(self.path, timeout=30)
+        conn.execute("PRAGMA journal_mode=WAL")          # project SQLite rule: WAL + busy_timeout
+        conn.execute("PRAGMA busy_timeout=30000")
+        conn.execute("PRAGMA foreign_keys=ON")
+        conn.executescript(SCHEMA)
+        return conn
+
+    def save_chain(self, minute: datetime, chain: dict) -> bool:
+        with self.connect() as conn:
+            cur = conn.execute(
+                "INSERT OR IGNORE INTO chain_snapshots (captured_at, quote_time, symbol, expiry, source, spot, atm, pcr, "
+                "pcr_atm_5, max_pain, total_ce_oi, total_pe_oi) VALUES (?,?,?,?,?,?,?,?,?,?,?,?)",
+                (minute.isoformat(), chain.get("timestamp"), chain["symbol"], chain["expiry"], chain["source"],
+                 chain.get("spot_price"), chain.get("atm_strike"), chain.get("pcr"), chain.get("pcr_atm_5"),
+                 chain.get("max_pain"), chain.get("total_ce_oi"), chain.get("total_pe_oi")))
+            if not cur.rowcount:
+                return False                              # this minute is already recorded
+            sid = cur.lastrowid
+            conn.executemany(
+                "INSERT INTO chain_rows VALUES (?,?,?,?,?,?,?,?,?,?)",
+                [(sid, row["strikePrice"], side, row[side]["lastPrice"], row[side]["bidprice"], row[side]["askPrice"],
+                  row[side]["openInterest"], row[side]["changeinOpenInterest"], row[side]["totalTradedVolume"],
+                  row[side]["impliedVolatility"]) for row in chain.get("strikes", []) for side in ("CE", "PE")])
+        return True
+
+    def save_indices(self, minute: datetime, indices: dict) -> None:
+        with self.connect() as conn:
+            conn.executemany(
+                "INSERT OR IGNORE INTO index_snapshots VALUES (?,?,?,?,?,?)",
+                [(minute.isoformat(), i["symbol"], i.get("last"), i.get("change"), i.get("percent_change"),
+                  indices.get("source", "KITE")) for i in indices.get("indices", [])])
+
+    def prune(self, now: datetime) -> int:
+        cutoff = (now - timedelta(days=keep_days())).isoformat()
+        with self.connect() as conn:
+            n = conn.execute("DELETE FROM chain_snapshots WHERE captured_at < ?", (cutoff,)).rowcount
+            conn.execute("DELETE FROM index_snapshots WHERE captured_at < ?", (cutoff,))
+        return n
+
+    def timeline(self, symbol: str, day: str) -> list[dict]:
+        """Per-minute OI totals for one IST day, in the remote Insight `timeline` shape."""
+        with self.connect() as conn:
+            rows = conn.execute(
+                "SELECT s.captured_at, s.spot, s.total_ce_oi, s.total_pe_oi, s.pcr, "
+                "SUM(CASE WHEN r.side='CE' THEN r.oi_change END), SUM(CASE WHEN r.side='PE' THEN r.oi_change END) "
+                "FROM chain_snapshots s LEFT JOIN chain_rows r ON r.snapshot_id = s.id "
+                "WHERE s.symbol = ? AND s.captured_at LIKE ? GROUP BY s.id ORDER BY s.captured_at",
+                (symbol.upper(), f"{day}%")).fetchall()
+        out = []
+        for at, spot, ce, pe, pcr, ce_chg, pe_chg in rows:
+            out.append({"time": at[11:16], "timestamp": at, "spot": spot, "ce_oi": ce, "pe_oi": pe,
+                        "ce_oi_chg": ce_chg, "pe_oi_chg": pe_chg,
+                        "diff_oi": (ce - pe) if ce is not None and pe is not None else None, "pcr": pcr})
+        return out
+
+    def summary(self, day: str) -> dict:
+        with self.connect() as conn:
+            rows = conn.execute("SELECT symbol, COUNT(*), MIN(captured_at), MAX(captured_at) FROM chain_snapshots "
+                                "WHERE captured_at LIKE ? GROUP BY symbol", (f"{day}%",)).fetchall()
+        return {"date": day, "keep_days": keep_days(), "path": str(self.path),
+                "symbols": {s: {"snapshots": n, "first": a, "last": b} for s, n, a, b in rows}}
+
+
+class Recorder:
+    """Background loop: one snapshot per symbol per minute while the session is OPEN; failures are logged
+    and skipped (the API and live decisions are never affected)."""
+
+    def __init__(self, data: InsightData, store: SnapshotStore):
+        self.data, self.store = data, store
+        self.last_error: str | None = None
+        self.last_minute: str | None = None
+
+    async def record_once(self, now: datetime | None = None) -> int:
+        now = (now or datetime.now(IST)).astimezone(IST)
+        if not market_session(now)["is_market_open"]:
+            return 0
+        minute = now.replace(second=0, microsecond=0)
+        saved = 0
+        for symbol in SYMBOLS:
+            try:
+                chain = await self.data.option_chain(symbol)
+                saved += await asyncio.to_thread(self.store.save_chain, minute, chain)
+            except (KiteError, KeyError, sqlite3.Error) as exc:
+                self.last_error = f"{symbol}: {type(exc).__name__}: {exc}"[:200]
+                log.warning("snapshot %s failed: %s", symbol, self.last_error)
+        try:
+            await asyncio.to_thread(self.store.save_indices, minute, await self.data.indices())
+        except (KiteError, KeyError, sqlite3.Error) as exc:
+            self.last_error = f"indices: {type(exc).__name__}"
+        self.last_minute = minute.isoformat()
+        return saved
+
+    async def run(self) -> None:
+        pruned_on = None
+        while True:
+            now = datetime.now(IST)
+            try:
+                await self.record_once(now)
+                if pruned_on != now.date():
+                    await asyncio.to_thread(self.store.prune, now)
+                    pruned_on = now.date()
+            except Exception as exc:  # noqa: BLE001 — the loop must survive anything and keep recording
+                self.last_error = f"{type(exc).__name__}: {exc}"[:200]
+                log.exception("snapshot loop error")
+            await asyncio.sleep(60 - datetime.now(IST).second + 2)   # a couple of seconds into each minute

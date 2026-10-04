@@ -16,6 +16,8 @@ from fastapi.responses import JSONResponse
 
 from insight_data.chain import InsightData, market_session
 from insight_data.kite import KiteClient, KiteError, credentials
+from insight_data.options import IST
+from insight_data.snapshots import Recorder, SnapshotStore
 
 PHASE_B = ("/api/signals/decision/{symbol}", "/api/signals/atm-signals", "/api/confluence/{symbol}",
            "/api/signals/smart-money/{symbol}", "/api/smart-oi/trend/{symbol}", "/api/smart-oi/dates/{symbol}",
@@ -24,11 +26,28 @@ PHASE_B = ("/api/signals/decision/{symbol}", "/api/signals/atm-signals", "/api/c
 _STATUS_HTTP = {"UNCONFIGURED": 503, "TOKEN_EXPIRED": 503, "DISCONNECTED": 503, "MISSING": 404, "INVALID": 400}
 
 
-def create_app(data: InsightData | None = None) -> FastAPI:
-    app = FastAPI(title="MIA Insight data (Kite)")
+def create_app(data: InsightData | None = None, store: SnapshotStore | None = None, record: bool | None = None) -> FastAPI:
+    from contextlib import asynccontextmanager
+    from datetime import datetime
+
     cache_dir = Path(os.getenv("INSIGHT_DATA_CACHE", str(Path(__file__).resolve().parent / ".cache")))
     data = data or InsightData(KiteClient(cache_dir))
-    app.state.data = data
+    store = store or SnapshotStore(cache_dir / "snapshots.db")
+    recorder = Recorder(data, store)
+    if record is None:
+        record = os.getenv("INSIGHT_RECORD", "on").strip().lower() != "off"
+
+    @asynccontextmanager
+    async def lifespan(_app):
+        task = asyncio.create_task(recorder.run()) if record else None   # T-164: minute snapshots in session
+        try:
+            yield
+        finally:
+            if task:
+                task.cancel()
+
+    app = FastAPI(title="MIA Insight data (Kite)", lifespan=lifespan)
+    app.state.data, app.state.store, app.state.recorder = data, store, recorder
 
     from fastapi.middleware.cors import CORSMiddleware
     app.add_middleware(CORSMiddleware, allow_origins=["http://127.0.0.1:4173", "http://localhost:4173",
@@ -72,7 +91,18 @@ def create_app(data: InsightData | None = None) -> FastAPI:
 
     @app.get("/api/oi/analytics/{symbol}")
     async def oi_analytics(symbol: str):
-        return await data.oi_analytics(symbol)
+        result = await data.oi_analytics(symbol)
+        day = (result.get("timestamp") or datetime.now(IST).isoformat())[:10]
+        result["timeline"] = await asyncio.to_thread(store.timeline, symbol, day)   # from recorded snapshots
+        return result
+
+    @app.get("/api/snapshots/status")
+    async def snapshot_status(date: str | None = Query(default=None, pattern=r"^\d{4}-\d{2}-\d{2}$")):
+        """What the T-164 recorder has stored for a day, and its last error."""
+        day = date or datetime.now(IST).date().isoformat()
+        return {**await asyncio.to_thread(store.summary, day), "recording": record,
+                "last_minute": recorder.last_minute, "last_error": recorder.last_error,
+                "session": market_session()["session_state"]}
 
     @app.get("/api/option-chart/active-strikes/{symbol}")
     async def active_strikes(symbol: str):

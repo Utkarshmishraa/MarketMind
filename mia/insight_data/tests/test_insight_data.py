@@ -109,3 +109,37 @@ def test_instrument_facts_come_from_kite_and_report_config_drift(monkeypatch):
     assert facts["source"] == "KITE" and facts["lot_size"] == 65 and facts["strike_step"] == 50.0
     assert facts["nearest_expiry"] == "2026-10-06" and facts["expiry_weekdays"] == ["Tuesday"]
     assert facts["config_mismatch"]["lot_size"] == {"kite": 65, "config": 25}
+
+
+def test_recorder_stores_one_snapshot_per_minute_only_in_session(monkeypatch, tmp_path):
+    """T-164: SIMULATED Kite; Monday 11:00 IST is in session, Sunday is not."""
+    from insight_data import snapshots
+    monkeypatch.setattr(chain_mod, "datetime", type("D", (datetime,), {"now": staticmethod(lambda tz=None: NOW)}))
+    monkeypatch.setattr(snapshots, "SYMBOLS", ("NIFTY",))
+    store = snapshots.SnapshotStore(tmp_path / "snapshots.db")
+    recorder = snapshots.Recorder(InsightData(FakeKite(), ttl=0), store)
+
+    async def indices():
+        return {"source": "KITE_LIVE", "indices": [{"symbol": "NIFTY", "last": 22421.95, "change": 1.0, "percent_change": 0.1}]}
+    recorder.data.indices = indices
+
+    assert asyncio.run(recorder.record_once(NOW)) == 1
+    assert asyncio.run(recorder.record_once(NOW.replace(second=40))) == 0          # same minute: not duplicated
+    assert asyncio.run(recorder.record_once(datetime(2026, 10, 4, 11, 0, tzinfo=IST))) == 0   # Sunday
+    summary = store.summary("2026-10-05")
+    assert summary["symbols"]["NIFTY"]["snapshots"] == 1
+    line = store.timeline("NIFTY", "2026-10-05")
+    assert len(line) == 1 and line[0]["time"] == "11:00" and line[0]["ce_oi"] == 10000 and line[0]["pcr"] == 1.0
+    with store.connect() as conn:
+        assert conn.execute("SELECT COUNT(*) FROM chain_rows").fetchone()[0] == 4
+        assert conn.execute("PRAGMA journal_mode").fetchone()[0] == "wal"
+
+
+def test_snapshot_status_route(tmp_path):
+    from fastapi.testclient import TestClient
+
+    from insight_data.api import create_app
+    from insight_data.snapshots import SnapshotStore
+    app = create_app(data=InsightData(FakeKite(), ttl=0), store=SnapshotStore(tmp_path / "s.db"), record=False)
+    body = TestClient(app).get("/api/snapshots/status?date=2026-10-05").json()
+    assert body["recording"] is False and body["symbols"] == {} and body["keep_days"] == 30
