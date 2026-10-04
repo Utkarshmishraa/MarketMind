@@ -1,9 +1,11 @@
 /**
  * API Client & Resilient WebSocket Streaming Manager
+ * T-143: same-origin — server.cjs proxies /api and /ws to MIA's Kite-backed Insight data service (:8004).
+ * The original (remote server) version is kept in mia/insight-reference for comparison.
  */
 
 export const ApiClient = {
-  baseUrl: 'http://137.23.42.11:8000',
+  baseUrl: '',
 
   async get(endpoint) {
     try {
@@ -124,16 +126,13 @@ export const ApiClient = {
     return this.get('/api/fyers/status');
   },
 
-  saveFyersToken(token) {
-    return this.post('/api/fyers/token', { access_token: token });
+  // Credentials are never entered in Insight: the Kite session is managed in MIA Settings (T-143).
+  saveFyersToken() {
+    return Promise.reject(new Error('Kite login is in MIA Settings'));
   },
 
-  saveFyersCredentials(clientId, secretKey, redirectUri) {
-    return this.post('/api/fyers/credentials', {
-      client_id: clientId,
-      secret_key: secretKey,
-      redirect_uri: redirectUri
-    });
+  saveFyersCredentials() {
+    return Promise.reject(new Error('Kite login is in MIA Settings'));
   }
 };
 
@@ -151,7 +150,7 @@ export class StreamClient {
 
   connect() {
     const proto = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
-    const wsUrl = `${proto}//137.23.42.11:8000/ws/live`;
+    const wsUrl = `${proto}//${window.location.host}/ws/live`;
 
     try {
       this.ws = new WebSocket(wsUrl);

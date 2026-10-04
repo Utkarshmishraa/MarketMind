@@ -1,0 +1,279 @@
+"""Builds Insight-shaped market data (session, indices, option chain, OI analytics) from Kite (T-143)."""
+from __future__ import annotations
+
+import asyncio
+import json
+import re
+import time
+from datetime import date, datetime, time as dtime, timedelta
+from pathlib import Path
+
+import yaml
+
+from insight_data.kite import KiteClient, KiteError
+from insight_data.options import IST, analytics, atm_strike, option_side
+
+CONFIG_DIR = Path(__file__).resolve().parent.parent / "config"
+STRIKES_EACH_SIDE = 20
+VIX = "NSE:INDIA VIX"
+
+
+def _instrument_config() -> tuple[dict[str, dict], list[str]]:
+    data = yaml.safe_load((CONFIG_DIR / "instruments.yaml").read_text(encoding="utf-8")) or {}
+    symbols = {i["instrument_id"]: i for i in data.get("instruments", []) if i.get("option_root")}
+    return symbols, list(data.get("nifty50_constituents") or [])
+
+
+def _holidays() -> set[str]:
+    try:
+        return set(json.loads((CONFIG_DIR / "market_calendar.json").read_text(encoding="utf-8")).get("holidays", []))
+    except (OSError, ValueError):
+        return set()
+
+
+def market_session(now: datetime | None = None) -> dict:
+    now = (now or datetime.now(IST)).astimezone(IST)
+    t, day = now.time(), now.date()
+    if now.weekday() >= 5:
+        state = "WEEKEND CLOSED"
+    elif day.isoformat() in _holidays():
+        state = "HOLIDAY CLOSED"
+    elif dtime(9, 0) <= t < dtime(9, 15):
+        state = "PRE-OPEN"
+    elif dtime(9, 15) <= t <= dtime(15, 30):
+        state = "OPEN"
+    elif t > dtime(15, 30):
+        state = "POST-CLOSE"
+    else:
+        state = "CLOSED"
+    return {"session_state": state, "is_market_open": state == "OPEN",
+            "current_time_ist": now.strftime("%H:%M:%S"), "current_date_ist": day.isoformat(),
+            "timestamp_iso": now.isoformat(), "weekday": now.strftime("%A"), "provider": "KITE"}
+
+
+def kite_time(value) -> datetime | None:
+    """Kite sends exchange timestamps as naive IST strings."""
+    if not value:
+        return None
+    text = re.sub(r"([+-]\d{2})(\d{2})$", r"\1:\2", str(value).replace("Z", "+00:00"))  # candles use +0530
+    try:
+        stamp = datetime.fromisoformat(text)
+    except ValueError:
+        return None
+    return stamp if stamp.tzinfo else stamp.replace(tzinfo=IST)
+
+
+class InsightData:
+    def __init__(self, kite: KiteClient, ttl: float = 3.0):
+        self.kite = kite
+        self.ttl = ttl
+        self.symbols, self.constituents = _instrument_config()
+        self._cache: dict[str, tuple[float, object]] = {}
+        self._locks: dict[str, asyncio.Lock] = {}
+        self._prev_oi: dict[tuple[str, str], int | None] = {}   # (session_date, token) -> previous session's closing OI
+        self._prev_oi_tasks: dict[str, asyncio.Task] = {}
+
+    async def _cached(self, key: str, build):
+        hit = self._cache.get(key)
+        if hit and time.monotonic() - hit[0] < self.ttl:
+            return hit[1]
+        lock = self._locks.setdefault(key, asyncio.Lock())
+        async with lock:
+            hit = self._cache.get(key)
+            if hit and time.monotonic() - hit[0] < self.ttl:
+                return hit[1]
+            value = await build()
+            self._cache[key] = (time.monotonic(), value)
+            return value
+
+    def config(self, symbol: str) -> dict:
+        cfg = self.symbols.get(symbol.upper())
+        if not cfg:
+            raise KiteError(f"Unknown symbol {symbol}", "INVALID")
+        return cfg
+
+    # ── indices ────────────────────────────────────────────────────────────
+    async def indices(self) -> dict:
+        return await self._cached("indices", self._build_indices)
+
+    async def _build_indices(self) -> dict:
+        names = {cfg["zerodha_symbol"]: (sym, cfg.get("display_name", sym)) for sym, cfg in self.symbols.items()}
+        quotes = await self.kite.quote(list(names) + [VIX] + self.constituents)
+        rows, stamps = [], []
+        for inst, (sym, display) in names.items():
+            q = quotes.get(inst) or {}
+            last, prev = q.get("last_price"), (q.get("ohlc") or {}).get("close")
+            ts = kite_time(q.get("timestamp") or q.get("last_trade_time"))
+            stamps.append(ts)
+            change = round(last - prev, 2) if last is not None and prev else None
+            rows.append({"symbol": sym, "name": display, "last": last, "change": change,
+                         "percent_change": round(change / prev * 100, 2) if change is not None else None,
+                         "open": (q.get("ohlc") or {}).get("open"), "high": (q.get("ohlc") or {}).get("high"),
+                         "low": (q.get("ohlc") or {}).get("low"), "previous_close": prev,
+                         "timestamp": ts.isoformat() if ts else ""})
+        v = quotes.get(VIX) or {}
+        v_last, v_prev = v.get("last_price"), (v.get("ohlc") or {}).get("close")
+        v_chg = round(v_last - v_prev, 2) if v_last is not None and v_prev else None
+        adv = dec = 0
+        for inst in self.constituents:
+            q = quotes.get(inst) or {}
+            last, prev = q.get("last_price"), (q.get("ohlc") or {}).get("close")
+            if last is not None and prev:
+                adv += last > prev
+                dec += last < prev
+        return {"source": self._source(stamps), "provider": "KITE", "indices": rows,
+                "vix": {"current": v_last, "change": v_chg,
+                        "percent_change": round(v_chg / v_prev * 100, 2) if v_chg is not None else None},
+                "breadth": {"advances": adv, "declines": dec, "ratio": round(adv / dec, 2) if dec else None,
+                            "constituents_quoted": sum(1 for i in self.constituents if i in quotes)}}
+
+    def _source(self, stamps) -> str:
+        live = market_session()["is_market_open"]
+        fresh = [s for s in stamps if s]
+        if live and fresh and (datetime.now(IST) - max(fresh)).total_seconds() <= 120:
+            return "KITE_LIVE"
+        return "KITE_CLOSED"
+
+    # ── option chain ───────────────────────────────────────────────────────
+    async def contracts(self, symbol: str) -> tuple[list[date], list[dict]]:
+        root = self.config(symbol)["option_root"]
+        rows = [r for r in await self.kite.instruments("NFO")
+                if r.get("name") == root and r.get("instrument_type") in ("CE", "PE") and r.get("segment") == "NFO-OPT"]
+        today = datetime.now(IST).date()
+        expiries = sorted({date.fromisoformat(r["expiry"]) for r in rows if r.get("expiry")} - set(), key=lambda d: d)
+        return [e for e in expiries if e >= today], rows
+
+    async def option_chain(self, symbol: str, expiry: str | None = None) -> dict:
+        return await self._cached(f"chain:{symbol.upper()}:{expiry or ''}", lambda: self._build_chain(symbol.upper(), expiry))
+
+    async def _build_chain(self, symbol: str, expiry: str | None) -> dict:
+        cfg = self.config(symbol)
+        expiries, rows = await self.contracts(symbol)
+        if not expiries:
+            raise KiteError(f"No unexpired {symbol} option contracts in the Kite instrument list", "MISSING")
+        chosen = date.fromisoformat(expiry) if expiry and expiry[:1].isdigit() else expiries[0]
+        if chosen not in expiries:
+            raise KiteError(f"{symbol} has no contracts expiring {chosen}", "INVALID")
+        contracts = [r for r in rows if r["expiry"] == chosen.isoformat()]
+        strikes = sorted({float(r["strike"]) for r in contracts})
+        steps = sorted({round(b - a, 2) for a, b in zip(strikes, strikes[1:]) if b > a})
+        step = float(cfg.get("strike_step") or (steps[0] if steps else 50))
+        index_q = (await self.kite.quote([cfg["zerodha_symbol"]])).get(cfg["zerodha_symbol"]) or {}
+        spot = index_q.get("last_price")
+        if not spot:
+            raise KiteError(f"No Kite price for {cfg['zerodha_symbol']}", "MISSING")
+        atm = atm_strike(spot, step)
+        nearest = min(strikes, key=lambda s: abs(s - atm))
+        idx = strikes.index(nearest)
+        window = strikes[max(0, idx - STRIKES_EACH_SIDE): idx + STRIKES_EACH_SIDE + 1]
+        by_key = {(float(r["strike"]), r["instrument_type"]): r for r in contracts if float(r["strike"]) in window}
+        names = [f"NFO:{r['tradingsymbol']}" for r in by_key.values()]
+        quotes = await self.kite.quote(names)
+        stamps = [kite_time(q.get("timestamp") or q.get("last_trade_time")) for q in quotes.values()]
+        stamps = [s for s in stamps if s]
+        as_of = max(stamps) if stamps else datetime.now(IST)
+        session_day = as_of.date().isoformat()
+        self._ensure_prev_oi(session_day, [r["instrument_token"] for r in by_key.values()], as_of.date())
+        prev_ready = all((session_day, r["instrument_token"]) in self._prev_oi for r in by_key.values())
+        chain_rows = []
+        for strike in window:
+            row = {"strikePrice": strike, "expiryDate": chosen.isoformat()}
+            for side in ("CE", "PE"):
+                inst = by_key.get((strike, side))
+                q = dict(quotes.get(f"NFO:{inst['tradingsymbol']}") or {}) if inst else {}
+                if inst:
+                    q["_tradingsymbol"] = inst["tradingsymbol"]
+                prev = self._prev_oi.get((session_day, inst["instrument_token"])) if inst else None
+                row[side] = option_side(q, strike=strike, expiry=chosen, spot=spot, now=as_of, call=side == "CE", prev_oi=prev)
+            chain_rows.append(row)
+        stats = analytics(chain_rows, spot, atm, step)
+        lot = next((int(r["lot_size"]) for r in contracts if r.get("lot_size")), None)
+        return {"symbol": symbol, "spot_price": spot, "atm_strike": atm, "strike_step": step, "lot_size": lot,
+                "expiry": chosen.isoformat(), "expiry_list": [e.isoformat() for e in expiries[:6]],
+                "pcr": stats["pcr"], "pcr_atm_5": stats["pcr_atm_5"], "max_pain": stats["max_pain"],
+                "total_ce_oi": stats["total_ce_oi"], "total_pe_oi": stats["total_pe_oi"],
+                "strikes": chain_rows, "source": self._source(stamps), "provider": "KITE",
+                "timestamp": as_of.isoformat(),
+                "oi_change_status": "READY" if prev_ready else "LOADING (previous-session OI is being fetched)",
+                "_analytics": stats}
+
+    def _ensure_prev_oi(self, session_day: str, tokens: list[str], day: date) -> None:
+        missing = [t for t in tokens if (session_day, t) not in self._prev_oi]
+        if not missing or (session_day in self._prev_oi_tasks and not self._prev_oi_tasks[session_day].done()):
+            return
+        self._prev_oi_tasks[session_day] = asyncio.create_task(self._load_prev_oi(session_day, missing, day))
+
+    async def _load_prev_oi(self, session_day: str, tokens: list[str], day: date) -> None:
+        """Previous session's closing OI per contract from Kite daily candles (one call per contract, cached)."""
+        start = datetime.combine(day - timedelta(days=10), dtime(9, 0))
+        end = datetime.combine(day - timedelta(days=1), dtime(23, 59))
+        for token in tokens:
+            try:
+                candles = await self.kite.historical(token, "day", start, end, oi=True)
+                self._prev_oi[(session_day, token)] = int(candles[-1][6]) if candles and len(candles[-1]) > 6 else None
+            except KiteError:
+                return  # retried on the next chain request
+
+    # ── OI analytics / active strikes / candles ────────────────────────────
+    async def oi_analytics(self, symbol: str) -> dict:
+        chain = await self.option_chain(symbol)
+        stats = chain["_analytics"]
+        return {"symbol": chain["symbol"], "spot_price": chain["spot_price"], "atm_strike": chain["atm_strike"],
+                "pcr": stats["pcr"], "pcr_atm_5": stats["pcr_atm_5"], "max_pain": stats["max_pain"],
+                "walls": stats["walls"], "pressure": stats["pressure"], "straddle": stats["straddle"],
+                "timeline": [], "strike_comparison": stats["strike_comparison"], "expiry": chain["expiry"],
+                "source": chain["source"], "provider": "KITE", "timestamp": chain["timestamp"],
+                "oi_change_status": chain["oi_change_status"]}
+
+    async def active_strikes(self, symbol: str) -> dict:
+        chain = await self.option_chain(symbol)
+        step, atm = chain["strike_step"], chain["atm_strike"]
+        contracts, matrix = [], []
+        for row in chain["strikes"]:
+            offset = round((row["strikePrice"] - atm) / step)
+            if abs(offset) > 2:
+                continue
+            tag = "ATM" if offset == 0 else f"ATM{offset:+d}"
+            entry = {"strike": row["strikePrice"], "tag": tag, "label": f"{int(row['strikePrice'])} [{tag}]"}
+            for side in ("CE", "PE"):
+                s = row[side]
+                contracts.append({"strike": row["strikePrice"], "strike_tag": tag, "option_type": side,
+                                  "label": f"{int(row['strikePrice'])} {side} [{tag}]", "ltp": s["lastPrice"],
+                                  "oi": s["openInterest"], "oi_chg": s["changeinOpenInterest"], "pChange": s["pChange"],
+                                  "buildup": s["buildup"], "bid": s["bidprice"], "ask": s["askPrice"],
+                                  "iv": s["impliedVolatility"], "tradingsymbol": s["tradingsymbol"]})
+                entry[side.lower()] = {"ltp": s["lastPrice"], "oi": s["openInterest"], "oi_chg": s["changeinOpenInterest"],
+                                       "pChange": s["pChange"], "volume": s["totalTradedVolume"], "buildup": s["buildup"]}
+            ce, pe = row["CE"]["openInterest"], row["PE"]["openInterest"]
+            entry["oi_difference"] = pe - ce if ce is not None and pe is not None else None
+            entry["strike_pcr"] = round(pe / ce, 2) if ce and pe is not None else None
+            matrix.append(entry)
+        return {"success": True, "symbol": chain["symbol"], "spot_price": chain["spot_price"], "atm_strike": atm,
+                "strike_step": step, "expiry": chain["expiry"], "active_contracts": contracts,
+                "atm_2_matrix": {"symbol": chain["symbol"], "spot": chain["spot_price"], "atm": atm, "step": step,
+                                 "strikes": matrix},
+                "source": chain["source"], "provider": "KITE", "timestamp": chain["timestamp"]}
+
+    async def option_candles(self, symbol: str, strike: float | None, option_type: str, interval: str = "5minute") -> dict:
+        chain = await self.option_chain(symbol)
+        strike = float(strike) if strike else chain["atm_strike"]
+        side = option_type.upper()
+        expiries, rows = await self.contracts(symbol)
+        inst = next((r for r in rows if r["expiry"] == chain["expiry"] and float(r["strike"]) == strike
+                     and r["instrument_type"] == side), None)
+        if not inst:
+            raise KiteError(f"No {symbol} {strike:g} {side} contract for {chain['expiry']}", "MISSING")
+        as_of = datetime.fromisoformat(chain["timestamp"])
+        start = datetime.combine(as_of.date(), dtime(9, 15))
+        candles = await self.kite.historical(inst["instrument_token"], interval, start, as_of.replace(tzinfo=None), oi=True)
+        out = []
+        for c in candles:
+            stamp = kite_time(c[0])
+            out.append({"time": stamp.strftime("%H:%M") if stamp else str(c[0]), "timestamp": stamp.isoformat() if stamp else None,
+                        "open": c[1], "high": c[2], "low": c[3], "close": c[4], "volume": c[5],
+                        "oi": c[6] if len(c) > 6 else None})
+        return {"success": True, "data": {"symbol": symbol, "strike": strike, "option_type": side,
+                                          "contract_key": f"{symbol}_{int(strike)}_{side}", "tradingsymbol": inst["tradingsymbol"],
+                                          "timeframe": interval.replace("minute", "m"), "candles": out,
+                                          "indicators": {}, "signals": [], "current_state": {},
+                                          "source": chain["source"], "provider": "KITE"}}

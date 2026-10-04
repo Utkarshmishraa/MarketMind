@@ -38,7 +38,9 @@ def independence_key(snapshot: CanonicalMarketSnapshot) -> str:
     upstream = (snapshot.metadata.upstream_source or "").strip().upper()
     if "FYERS" in upstream:
         return Source.FYERS.value
-    if upstream in {"KITE_API", "KITE", "MCP", "ZERODHA"}:
+    # Anything derived from Kite (including "INSIGHT / KITE_LIVE" from MIA's Kite-backed Insight data
+    # service, T-143) is the same source as Zerodha and must never count as independent confirmation.
+    if upstream in {"KITE_API", "MCP"} or "KITE" in upstream or "ZERODHA" in upstream:
         return Source.ZERODHA.value
     return snapshot.metadata.source.value
 

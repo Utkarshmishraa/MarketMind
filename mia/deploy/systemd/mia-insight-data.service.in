@@ -1,0 +1,29 @@
+[Unit]
+Description=MIA Insight data from Kite (:8004, read-only market data; T-143)
+After=network-online.target mia-athena.service
+Wants=network-online.target
+PartOf=mia.target
+StartLimitBurst=5
+StartLimitIntervalSec=120
+
+[Service]
+Type=simple
+User=@USER@
+Group=@USER@
+WorkingDirectory=@APP_DIR@
+EnvironmentFile=-/etc/mia/orchestrator.env
+Environment=PYTHONPATH=@APP_DIR@
+Environment=PYTHONUNBUFFERED=1
+Environment=INSIGHT_DATA_CACHE=/var/lib/mia/insight-data
+ExecStart=@APP_DIR@/.venv/bin/uvicorn insight_data.api:create_app --factory --host 127.0.0.1 --port 8004
+Restart=on-failure
+RestartSec=5
+TimeoutStopSec=20
+StandardOutput=journal
+StandardError=journal
+SyslogIdentifier=mia-insight-data
+PrivateTmp=true
+NoNewPrivileges=true
+
+[Install]
+WantedBy=mia.target

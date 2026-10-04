@@ -1,0 +1,125 @@
+"""Insight data service (:8004) — the Insight API built from Kite instead of the remote Insight server (T-143).
+
+Same paths and response shapes as the remote server for the endpoints the Insight UI and Orchestrator use.
+Analytics that need recorded intraday history (signals, confluence, smart money, smart-OI, buildup lab,
+price-vs-OI) answer 501 until phase B records Kite snapshots; nothing is invented in their place.
+Read-only: market-data GETs only; no order endpoint exists.
+"""
+from __future__ import annotations
+
+import asyncio
+import os
+from pathlib import Path
+
+from fastapi import FastAPI, Query, WebSocket, WebSocketDisconnect
+from fastapi.responses import JSONResponse
+
+from insight_data.chain import InsightData, market_session
+from insight_data.kite import KiteClient, KiteError, credentials
+
+PHASE_B = ("/api/signals/decision/{symbol}", "/api/signals/atm-signals", "/api/confluence/{symbol}",
+           "/api/signals/smart-money/{symbol}", "/api/smart-oi/trend/{symbol}", "/api/smart-oi/dates/{symbol}",
+           "/api/buildup-lab/strikes/{symbol}", "/api/buildup-lab/timeline/{symbol}", "/api/buildup-lab/dates/{symbol}",
+           "/api/price-vs-oi/data/{symbol}", "/api/price-vs-oi/dates/{symbol}")
+_STATUS_HTTP = {"UNCONFIGURED": 503, "TOKEN_EXPIRED": 503, "DISCONNECTED": 503, "MISSING": 404, "INVALID": 400}
+
+
+def create_app(data: InsightData | None = None) -> FastAPI:
+    app = FastAPI(title="MIA Insight data (Kite)")
+    cache_dir = Path(os.getenv("INSIGHT_DATA_CACHE", str(Path(__file__).resolve().parent / ".cache")))
+    data = data or InsightData(KiteClient(cache_dir))
+    app.state.data = data
+
+    from fastapi.middleware.cors import CORSMiddleware
+    app.add_middleware(CORSMiddleware, allow_origins=["http://127.0.0.1:4173", "http://localhost:4173",
+                                                      "http://127.0.0.1:3000", "http://localhost:3000"],
+                       allow_methods=["GET"], allow_headers=["Content-Type"])
+    from market_observability.client import configure, RequestTelemetry
+    app.add_middleware(RequestTelemetry, client=configure("INSIGHT_DATA"))
+    from market_observability.web_guard import install_cross_site_guard
+    install_cross_site_guard(app)
+    from market_observability.version import install_version_route
+    install_version_route(app, "insight-data")
+
+    @app.exception_handler(KiteError)
+    async def kite_error(_request, exc: KiteError):
+        return JSONResponse(status_code=_STATUS_HTTP.get(exc.status, 502),
+                            content={"detail": str(exc), "status": exc.status, "provider": "KITE"})
+
+    @app.get("/health")
+    async def health():
+        api_key, token = credentials()
+        return {"status": "ok", "service": "insight-data", "provider": "KITE",
+                "kite_logged_in": bool(api_key and token), "last_error": data.kite.last_error}
+
+    @app.get("/api/market/session")
+    async def session():
+        return market_session()
+
+    @app.get("/api/market/indices")
+    async def indices():
+        return await data.indices()
+
+    @app.get("/api/market/option-chain/{symbol}")
+    async def option_chain(symbol: str, expiry: str | None = None):
+        chain = await data.option_chain(symbol, expiry)
+        return {k: v for k, v in chain.items() if not k.startswith("_")}
+
+    @app.get("/api/oi/analytics/{symbol}")
+    async def oi_analytics(symbol: str):
+        return await data.oi_analytics(symbol)
+
+    @app.get("/api/option-chart/active-strikes/{symbol}")
+    async def active_strikes(symbol: str):
+        return await data.active_strikes(symbol)
+
+    @app.get("/api/option-chart/candles/{symbol}")
+    async def option_candles(symbol: str, option_type: str = "CE", strike: float | None = None,
+                             interval: str = Query("5minute", pattern="^(minute|3minute|5minute|15minute|30minute|60minute)$")):
+        return await data.option_candles(symbol, strike, option_type, interval)
+
+    async def provider_status() -> dict:
+        """Kite session state in the shape the UI and Orchestrator read from /api/fyers/status."""
+        api_key, token = credentials()
+        valid = None
+        if api_key and token:
+            try:
+                await data.indices()
+                valid = True
+            except KiteError as exc:
+                valid = False if exc.status == "TOKEN_EXPIRED" else None
+        return {"provider": "KITE", "is_configured": bool(api_key), "has_token": bool(token),
+                "token_valid": valid, "has_secret": None, "last_error": data.kite.last_error,
+                "note": "Kite replaces Fyers as this Insight's data source (T-143); log in from MIA Settings"}
+
+    @app.get("/api/fyers/status")
+    async def fyers_status():
+        return await provider_status()
+
+    @app.get("/api/provider/status")
+    async def kite_status():
+        return await provider_status()
+
+    for path in PHASE_B:
+        app.add_api_route(path, _not_yet, methods=["GET"])
+
+    @app.websocket("/ws/live")
+    async def live(ws: WebSocket):
+        await ws.accept()
+        try:
+            while True:
+                api_key, token = credentials()
+                await ws.send_json({"type": "heartbeat", "session": market_session(), "provider": "KITE",
+                                    "fyers_active": bool(api_key and token and not data.kite.last_error)})
+                await asyncio.sleep(5)
+        except (WebSocketDisconnect, RuntimeError):
+            return
+
+    return app
+
+
+async def _not_yet():
+    return JSONResponse(status_code=501, content={
+        "status": "NOT_IMPLEMENTED", "provider": "KITE",
+        "detail": "Computed from recorded intraday Kite snapshots in phase B (T-143); compare with the reference "
+                  "capture in evidence/insight-reference"})

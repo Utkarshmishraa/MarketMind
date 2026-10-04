@@ -240,10 +240,13 @@ class ProviderManager:
 
         Raises ProviderError when Insight is not configured or returns invalid data.
         """
-        if not self.settings.insight_base_url:
+        base = self.settings.insight_option_base_url or self.settings.insight_base_url
+        if not base:
             raise ProviderError("Insight base URL not configured", DataStatus.UNCONFIGURED)
         path = self.settings.insight_option_path.replace('{symbol}', 'NIFTY')
-        url = self._insight_url(path)
+        if not path.startswith("/") or path.startswith("//"):
+            raise ValueError("Insight API paths must be local absolute paths")
+        url = f"{base}{path}"
         try:
             payload = await self._get_json(url)
         except Exception as exc:

@@ -240,7 +240,7 @@ async def run_analysis(
     option_premium: float | None = None
     option_spread_pct: float | None = None
     option_evidence = {'status': 'UNAVAILABLE', 'reason': 'Insight option evidence not configured'}
-    if provider_manager is not None and settings.insight_base_url:
+    if provider_manager is not None and (settings.insight_option_base_url or settings.insight_base_url):
         try:
             atm_strike = round(tech.close / 50) * 50  # NIFTY strike step = 50
             oi_payload = await provider_manager.fetch_insight_options(atm_strike)

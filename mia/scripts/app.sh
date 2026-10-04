@@ -13,6 +13,7 @@ APP_DIR=""; MIA_USER="mia"; REF="develop"
 APP_DIR="${APP_DIR:-$(cd "$(dirname "$(readlink -f "${BASH_SOURCE[0]}")")/.." && pwd)}"
 UNITS=(mia-athena mia-orchestrator mia-tracker mia-client)
 systemctl list-unit-files mia-insight.service >/dev/null 2>&1 && UNITS+=(mia-insight)
+systemctl list-unit-files mia-insight-data.service >/dev/null 2>&1 && UNITS+=(mia-insight-data)
 
 G='\033[32m'; Y='\033[33m'; R='\033[31m'; N='\033[0m'
 PASSES=0; WARNS=0; FAILS=0

@@ -208,6 +208,11 @@ for name in athena orchestrator; do
   fi
   chown root:"$MIA_USER" "/etc/mia/$name.env"; chmod 0640 "/etc/mia/$name.env"
 done
+# T-143: existing machines get the Kite-backed option source once (a value set by hand is kept).
+if ! grep -q '^INSIGHT_OPTION_BASE_URL=' /etc/mia/orchestrator.env; then
+  printf '%s\n' '# T-143: option evidence from the Kite-backed Insight data service' \
+    'INSIGHT_OPTION_BASE_URL=http://127.0.0.1:8004' >> /etc/mia/orchestrator.env
+fi
 CREDS="$APP_DIR/athena/app/ai/.env.local"
 if [ ! -f "$CREDS" ]; then
   printf '# Kite credentials — written by the in-app Kite login (Settings). Never commit.\n' > "$CREDS"
@@ -243,7 +248,7 @@ pass "Client production build ($(cat "$CLIENT/.next/BUILD_ID"))"
 
 # ── 10. systemd units ────────────────────────────────────────────────────────
 STEP="systemd units"
-UNITS=(mia-athena mia-orchestrator mia-tracker mia-client)
+UNITS=(mia-athena mia-orchestrator mia-tracker mia-client mia-insight-data)
 for unit in "${UNITS[@]}"; do
   dest="/etc/systemd/system/$unit.service"
   if [ -f "$dest" ] && ! grep -q "$APP_DIR" "$dest"; then
@@ -252,26 +257,29 @@ for unit in "${UNITS[@]}"; do
   fi
   render "$APP_DIR/deploy/systemd/$unit.service.in" > "$dest.tmp" && mv "$dest.tmp" "$dest"
 done
-# Project Insight dashboard (:4173, embedded by MIA's /insight page): served from the repository copy on new
-# machines. A unit that already serves the user's own Insight folder (WorkingDirectory outside $APP_DIR, e.g.
-# /mnt/d/Projects/Project insight) is kept as it is; --replace-units switches it to the repository copy (backup kept).
+# Project Insight (T-143). :4173 (embedded by MIA's /insight page) serves the repository copy, which reads market
+# data from Kite through mia-insight-data (:8004). :4174 serves mia/insight-reference, the frozen original that
+# still talks to the remote Insight server, kept for side-by-side comparison. A hand-made unit that served
+# another folder is backed up and replaced (that folder's content is the same original as insight-reference).
 if [ -d "$APP_DIR/Project insight" ]; then
-  dest=/etc/systemd/system/mia-insight.service
-  if [ -f "$dest" ] && ! grep -q "WorkingDirectory=$APP_DIR/" "$dest" && [ "$REPLACE_UNITS" -ne 1 ]; then
-    pass "mia-insight keeps its own Insight folder ($(sed -n 's/^WorkingDirectory=//p' "$dest"))"
-  else
-    render "$APP_DIR/deploy/systemd/mia-insight.service.in" > "$dest.tmp"
+  for pair in "mia-insight|mia-insight.service.in" "mia-insight-reference|mia-insight-reference.service.in"; do
+    unit="${pair%%|*}"; dest="/etc/systemd/system/$unit.service"
+    [ -f "$APP_DIR/deploy/systemd/${pair#*|}" ] || continue
+    render "$APP_DIR/deploy/systemd/${pair#*|}" > "$dest.tmp"
     if [ -f "$dest" ] && ! cmp -s "$dest" "$dest.tmp"; then cp "$dest" "$dest.bak-$(date +%Y%m%d%H%M%S)"; fi
     mv "$dest.tmp" "$dest"
-  fi
-  UNITS+=(mia-insight)
+    UNITS+=("$unit")
+  done
+  pass "Insight :4173 (Kite data) and :4174 (original, for comparison)"
 fi
 # Live-session recorder: every weekday 08:50-15:35 IST (exchange holidays just record an empty session).
 render "$APP_DIR/deploy/systemd/mia-recorder.service.in" > /etc/systemd/system/mia-recorder.service
 install -m 0644 "$APP_DIR/deploy/systemd/mia-recorder.timer" /etc/systemd/system/mia-recorder.timer
+render "$APP_DIR/deploy/systemd/mia-insight-compare.service.in" > /etc/systemd/system/mia-insight-compare.service
+install -m 0644 "$APP_DIR/deploy/systemd/mia-insight-compare.timer" /etc/systemd/system/mia-insight-compare.timer
 install -m 0644 "$APP_DIR/deploy/systemd/mia.target" /etc/systemd/system/mia.target
 systemctl daemon-reload
-systemctl enable mia.target "${UNITS[@]/%/.service}" mia-recorder.timer >>"$LOG" 2>&1
+systemctl enable mia.target "${UNITS[@]/%/.service}" mia-recorder.timer mia-insight-compare.timer >>"$LOG" 2>&1
 install -m 0755 "$APP_DIR/scripts/app.sh" /usr/local/bin/mia
 printf 'APP_DIR=%s\nMIA_USER=%s\nREF=%s\n' "$APP_DIR" "$MIA_USER" "$REF" > /etc/mia/mia.conf
 # Operators run `mia doctor` without root: the directory is traversable and mia.conf (no secrets) readable;

@@ -1,0 +1,16 @@
+[Unit]
+Description=MIA Insight comparison: remote Insight server vs Kite-built data (T-143)
+After=mia-insight-data.service
+
+[Service]
+Type=oneshot
+User=@USER@
+Group=@USER@
+WorkingDirectory=@APP_DIR@
+Environment=PYTHONPATH=@APP_DIR@
+Environment=PYTHONUNBUFFERED=1
+# Read-only GETs to both sources; writes ../evidence/insight-reference/compare-<time>/ (report.md + raw JSON).
+ExecStart=@APP_DIR@/.venv/bin/python -m insight_data.compare
+TimeoutStartSec=300
+SyslogIdentifier=mia-insight-compare
+NoNewPrivileges=true

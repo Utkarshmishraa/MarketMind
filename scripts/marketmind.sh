@@ -6,7 +6,7 @@ PATH="$(printf '%s' "$PATH" | tr ':' '\n' | grep -v '^/mnt/' | paste -sd:)"; exp
 SUITE_DIR="$(cd "$(dirname "$(readlink -f "${BASH_SOURCE[0]}")")/.." && pwd)"
 INC=/var/log/marketmind/incidents
 MAINT=/var/lib/marketmind/maintenance
-UNITS=(mia-athena mia-orchestrator mia-tracker mia-client aiad-api aiad-web)
+UNITS=(mia-athena mia-orchestrator mia-tracker mia-client mia-insight-data aiad-api aiad-web)
 need_root() { [ "$(id -u)" -eq 0 ] || { echo "Run as root: wsl -u root -- marketmind $1"; exit 1; }; }
 code() { curl -s -o /dev/null -m "${3:-8}" -w '%{http_code}' ${2:+-H "$2"} "$1" 2>/dev/null || echo 000; }
 

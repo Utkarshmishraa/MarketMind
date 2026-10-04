@@ -81,6 +81,9 @@ class Settings:
     zerodha_instrument: str
     # Phase 3+
     insight_option_path: str = "/api/market/option-chain/{symbol}"
+    # T-143: option evidence may come from MIA's Kite-backed Insight data service while index prices
+    # for the independent cross-check still come from insight_base_url. None = use insight_base_url.
+    insight_option_base_url: str | None = None
     config_dir: Path = Path("config")
     trade_tracker_url: str | None = None
     notification_service_url: str | None = None
@@ -150,6 +153,7 @@ def load_settings() -> Settings:
             "INSIGHT_OPTION_PATH",
             "/api/market/option-chain/{symbol}",
         ).strip(),
+        insight_option_base_url=os.getenv("INSIGHT_OPTION_BASE_URL", "").strip().rstrip("/") or None,
         athena_kite_env_file=kite_env_file,
         zerodha_api_base_url=os.getenv(
             "ZERODHA_API_BASE_URL",

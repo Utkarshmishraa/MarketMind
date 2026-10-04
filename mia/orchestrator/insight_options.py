@@ -9,7 +9,7 @@ def option_metrics(payload, strike, side, *, now=None, freshness_seconds=60):
     now = now or datetime.now(timezone.utc)
     if not isinstance(payload, Mapping) or payload.get('symbol') != 'NIFTY':
         raise ValueError('Insight option symbol does not match NIFTY')
-    if payload.get('source') not in {'NSE_LIVE', 'FYERS_LIVE'}:
+    if payload.get('source') not in {'NSE_LIVE', 'FYERS_LIVE', 'KITE_LIVE'}:  # KITE_LIVE: T-143 data service
         raise ValueError('Insight option source is not a supported live feed')
     observed = payload.get('timestamp') or payload.get('observed_at')
     try:

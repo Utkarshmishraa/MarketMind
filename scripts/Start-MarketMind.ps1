@@ -53,7 +53,7 @@ try {
   else { Start-Process wsl.exe -ArgumentList @('-d', $Distro, '-u', 'root', '--', 'sh', '-c', 'exec sleep infinity') -WindowStyle Hidden; Note 'kept alive for this session only' }
 
   Step 'Windows copies of the stack (MarketMind runs only inside WSL)'
-  $ports = 3000, 3100, 4173, 8000, 8001, 8002, 8003, 8766
+  $ports = 3000, 3100, 4173, 4174, 8000, 8001, 8002, 8003, 8004, 8766
   $stray = Get-NetTCPConnection -LocalPort $ports -State Listen -ErrorAction SilentlyContinue | ForEach-Object {
     $proc = Get-CimInstance Win32_Process -Filter "ProcessId=$($_.OwningProcess)" -ErrorAction SilentlyContinue
     if ($proc -and $proc.Name -ne 'wslrelay.exe') { [pscustomobject]@{ Port = $_.LocalPort; Pid = $proc.ProcessId; Cmd = "$($proc.CommandLine)" } }

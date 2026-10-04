@@ -106,3 +106,12 @@ def test_missing_or_invalid_quotes_are_none_never_guessed():
     assert result['premium'] is None and result['bid_ask_spread_pct'] is None
     data['strikes'][0]['CE'].update({'lastPrice': 5.0, 'bidprice': 6.0, 'askPrice': 5.0})  # crossed quote
     assert option_metrics(data, 22400, 'CE', now=NOW)['bid_ask_spread_pct'] is None
+
+
+def test_kite_live_source_is_accepted_with_real_expiry():
+    data = payload()
+    data['source'] = 'KITE_LIVE'
+    assert option_metrics(data, 22400, 'CE', now=NOW)['source'] == 'KITE_LIVE'
+    data['source'] = 'KITE_CLOSED'           # closed-market snapshot is never live evidence
+    with pytest.raises(ValueError, match='not a supported live feed'):
+        option_metrics(data, 22400, 'CE', now=NOW)

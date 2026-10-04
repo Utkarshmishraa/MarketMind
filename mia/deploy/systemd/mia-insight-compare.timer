@@ -1,0 +1,11 @@
+[Unit]
+Description=Compare remote Insight with Kite-built Insight data during market hours (T-143)
+PartOf=mia.target
+
+[Timer]
+OnCalendar=Mon..Fri 09:20,09:45 Asia/Kolkata
+OnCalendar=Mon..Fri 10..15:15 Asia/Kolkata
+Persistent=false
+
+[Install]
+WantedBy=mia.target

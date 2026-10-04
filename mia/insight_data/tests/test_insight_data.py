@@ -1,0 +1,101 @@
+"""SIMULATED Kite payloads — tests of the Kite-built Insight data (T-143). No network."""
+import asyncio
+from datetime import date, datetime
+
+import pytest
+
+from insight_data import chain as chain_mod
+from insight_data.chain import InsightData, kite_time, market_session
+from insight_data.kite import KiteError
+from insight_data.options import IST, analytics, bs_price, buildup, implied_volatility, max_pain, option_side
+
+NOW = datetime(2026, 10, 5, 11, 0, tzinfo=IST)
+
+
+def test_implied_volatility_round_trips_black_scholes():
+    price = bs_price(22400, 22400, 3 / 365, 0.13, True)
+    assert implied_volatility(price, 22400, 22400, 3 / 365, True) == pytest.approx(13.0, abs=0.05)
+    assert implied_volatility(0.01, 22400, 20000, 3 / 365, True) is None   # below intrinsic: no IV, no guess
+    assert implied_volatility(None, 22400, 22400, 3 / 365, True) is None
+
+
+def test_option_side_never_guesses_missing_values():
+    side = option_side({}, strike=22400, expiry=date(2026, 10, 6), spot=22421.95, now=NOW, call=True)
+    assert all(side[k] is None for k in ("lastPrice", "change", "openInterest", "changeinOpenInterest",
+                                         "bidprice", "askPrice", "impliedVolatility", "buildup"))
+    q = {"last_price": 150.0, "ohlc": {"close": 120.0, "open": 125.0}, "oi": 1000, "volume": 50,
+         "depth": {"buy": [{"price": 0, "quantity": 0}, {"price": 149.5, "quantity": 65}], "sell": [{"price": 150.5, "quantity": 65}]}}
+    side = option_side(q, strike=22400, expiry=date(2026, 10, 6), spot=22421.95, now=NOW, call=True, prev_oi=800)
+    assert (side["change"], side["pChange"], side["changeinOpenInterest"]) == (30.0, 25.0, 200)
+    assert (side["bidprice"], side["askPrice"], side["buildup"]) == (149.5, 150.5, "LONG_BUILDUP")
+
+
+def test_buildup_and_max_pain():
+    assert [buildup(1, 1), buildup(-1, 1), buildup(1, -1), buildup(-1, -1), buildup(0, 5)] == \
+        ["LONG_BUILDUP", "SHORT_BUILDUP", "SHORT_COVERING", "LONG_UNWINDING", None]
+    rows = [{"strikePrice": k, "CE": {"openInterest": ce}, "PE": {"openInterest": pe}}
+            for k, ce, pe in ((100, 10, 500), (110, 100, 100), (120, 500, 10))]
+    assert max_pain(rows) == 110
+
+
+def test_analytics_pcr_walls_and_missing_oi():
+    def side(oi, ltp=10.0):
+        return {"openInterest": oi, "changeinOpenInterest": None, "lastPrice": ltp, "open": None}
+    rows = [{"strikePrice": k, "CE": side(ce), "PE": side(pe)} for k, ce, pe in ((22350, 100, 300), (22400, 200, 200), (22450, 400, None))]
+    stats = analytics(rows, 22410, 22400.0, 50)
+    assert stats["pcr"] == round(500 / 700, 3)
+    assert stats["walls"]["support_strike"] == 22350 and stats["walls"]["resistance_strike"] == 22400
+    assert stats["straddle"]["combined_premium"] == 20.0 and stats["straddle"]["estimated_open"] is None
+
+
+def test_kite_timestamps_and_session():
+    assert kite_time("2026-10-01T09:15:00+0530").isoformat() == "2026-10-01T09:15:00+05:30"
+    assert kite_time("2026-10-01 15:29:59").isoformat() == "2026-10-01T15:29:59+05:30"
+    assert kite_time("garbage") is None
+    assert market_session(datetime(2026, 10, 4, 12, 0, tzinfo=IST))["session_state"] == "WEEKEND CLOSED"
+    assert market_session(datetime(2026, 10, 5, 10, 0, tzinfo=IST))["is_market_open"] is True
+    assert market_session(datetime(2026, 10, 2, 10, 0, tzinfo=IST))["session_state"] == "HOLIDAY CLOSED"
+
+
+class FakeKite:
+    """SIMULATED Kite: two NIFTY strikes, one expiry."""
+    last_error = None
+
+    async def instruments(self, exchange="NFO"):
+        return [{"name": "NIFTY", "instrument_type": t, "segment": "NFO-OPT", "expiry": "2026-10-06", "strike": str(k),
+                 "tradingsymbol": f"NIFTY26O06{k}{t}", "instrument_token": f"{k}{t}", "lot_size": "65"}
+                for k in (22400, 22450) for t in ("CE", "PE")]
+
+    async def quote(self, names):
+        out = {}
+        for n in names:
+            if n == "NSE:NIFTY 50":
+                out[n] = {"last_price": 22421.95, "timestamp": "2026-10-05 10:59:58"}
+            elif n.startswith("NFO:"):
+                out[n] = {"last_price": 100.0, "ohlc": {"close": 90.0, "open": 95.0}, "oi": 5000, "volume": 10,
+                          "timestamp": "2026-10-05 10:59:59", "depth": {"buy": [{"price": 99.5, "quantity": 65}],
+                                                                         "sell": [{"price": 100.5, "quantity": 65}]}}
+        return out
+
+    async def historical(self, token, interval, start, end, oi=True):
+        return [["2026-10-01T00:00:00+0530", 1, 1, 1, 1, 0, 4000]]
+
+
+def test_chain_from_simulated_kite(monkeypatch):
+    monkeypatch.setattr(chain_mod, "datetime", type("D", (datetime,), {"now": staticmethod(lambda tz=None: NOW)}))
+    data = InsightData(FakeKite(), ttl=0)
+
+    async def run():
+        first = await data.option_chain("NIFTY")
+        await asyncio.sleep(0)            # let the previous-session OI loader run
+        await data._prev_oi_tasks["2026-10-05"]
+        return first, await data.option_chain("NIFTY")
+
+    first, second = asyncio.run(run())
+    assert first["expiry"] == "2026-10-06" and first["lot_size"] == 65 and first["atm_strike"] == 22400.0
+    assert first["oi_change_status"].startswith("LOADING")
+    atm = next(r for r in second["strikes"] if r["strikePrice"] == 22400.0)
+    assert second["oi_change_status"] == "READY" and atm["CE"]["changeinOpenInterest"] == 1000
+    assert atm["CE"]["bidprice"] == 99.5 and second["provider"] == "KITE"
+    with pytest.raises(KiteError):
+        asyncio.run(data.option_chain("NOPE"))

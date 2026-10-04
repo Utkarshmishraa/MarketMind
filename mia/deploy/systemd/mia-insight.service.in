@@ -1,6 +1,6 @@
 [Unit]
-Description=MIA Project Insight dashboard (:4173, read-only copy served as-is)
-After=network-online.target
+Description=MIA Project Insight (:4173, market data from Kite via mia-insight-data; T-143)
+After=network-online.target mia-insight-data.service
 PartOf=mia.target
 StartLimitBurst=3
 StartLimitIntervalSec=60
@@ -9,9 +9,10 @@ StartLimitIntervalSec=60
 Type=simple
 User=@USER@
 Group=@USER@
-# Insight's files are never modified; MIA only serves them and consumes Insight's HTTP API.
+# Market data: same-origin /api and /ws proxied to the Kite-backed Insight data service.
 WorkingDirectory=@APP_DIR@/Project insight
 Environment=PORT=4173
+Environment=INSIGHT_DATA_URL=http://127.0.0.1:8004
 ExecStart=@NODE@ server.cjs
 Restart=on-failure
 RestartSec=10
