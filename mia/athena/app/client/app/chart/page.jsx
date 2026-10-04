@@ -45,6 +45,7 @@ export default function LiveChartPage() {
   const volumeSeriesRef = useRef(null);
   const overlayRefs = useRef({});         // overlay id -> line series (T-174)
   const candlesRef = useRef([]);
+  const loadedKeyRef = useRef('');
   const requestRef = useRef(null);
   const [ready, setReady] = useState(false);
 
@@ -141,14 +142,19 @@ export default function LiveChartPage() {
     };
   }, []);
 
+  // Toggling an indicator must only redraw that line, never refetch the candles (that cleared and redrew
+  // the whole chart — the flicker). The current toggles are read through a ref, so fetchData stays stable.
+  const overlaysOnRef = useRef(overlaysOn);
+  overlaysOnRef.current = overlaysOn;
   const drawOverlays = useCallback((candles) => {
+    const on = overlaysOnRef.current;
     OVERLAYS.forEach(o => {
       const series = overlayRefs.current[o.id];
       if (!series) return;
-      series.applyOptions({ visible: !!overlaysOn[o.id] });
-      series.setData(overlaysOn[o.id] ? overlayData(o, candles) : []);
+      series.applyOptions({ visible: !!on[o.id] });
+      series.setData(on[o.id] ? overlayData(o, candles) : []);
     });
-  }, [overlaysOn]);
+  }, []);
 
   useEffect(() => {
     if (prefsLoaded.current) {
@@ -164,9 +170,13 @@ export default function LiveChartPage() {
     requestRef.current = controller;
     setLoading(true);
     setError('');
-    setMeta(null);
-    [candleSeriesRef, volumeSeriesRef].forEach(ref => ref.current?.setData([]));
-    Object.values(overlayRefs.current).forEach(series => series.setData([]));
+    // Clear only when the symbol/interval changes; the 60 s refresh replaces data in place (no blink).
+    const key = `${symbol}|${interval}`;
+    if (loadedKeyRef.current !== key) {
+      setMeta(null);
+      [candleSeriesRef, volumeSeriesRef].forEach(ref => ref.current?.setData([]));
+      Object.values(overlayRefs.current).forEach(series => series.setData([]));
+    }
     try {
       // Weekends and exchange holidays leave short windows empty: widen until the last session is included.
       let data = null;
@@ -196,7 +206,8 @@ export default function LiveChartPage() {
       );
       candlesRef.current = data.candles;
       drawOverlays(data.candles);
-      chartRef.current?.timeScale().fitContent();
+      if (loadedKeyRef.current !== key) chartRef.current?.timeScale().fitContent();   // keep the user's zoom on refresh
+      loadedKeyRef.current = key;
       const lastCandle = data.candles.at(-1);
       setMeta({ symbol: data.symbol, interval: data.interval, count: data.candles.length,
         to: typeof lastCandle.time === 'number' ? new Date(lastCandle.time * 1000).toISOString() : lastCandle.time });
