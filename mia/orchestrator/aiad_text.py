@@ -49,7 +49,8 @@ def _model(result: dict[str, Any]) -> str | None:
 
 async def generate(prompt: str, purpose: str, max_tokens: int = 600) -> tuple[str, str | None]:
     result = await _analyze({"request_id": f"orch-{purpose}-{uuid4().hex[:12]}", "domain": "text", "task": "generate",
-                             "context": {"purpose": purpose, "prompt": prompt[:12000], "max_tokens": max_tokens}})
+                             "context": {"purpose": purpose, "prompt": prompt[:12000], "max_tokens": max_tokens},
+                             "constraints": {"priority": "normal"}})
     return (result.get("result") or {}).get("text") or "", _model(result)
 
 

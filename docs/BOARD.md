@@ -13,17 +13,17 @@ history. MIA's **Development** page reads this file.
 **Statuses**: TODO → IN PROGRESS → IN REVIEW → DONE (or BLOCKED with the reason). Work happens on MarketMind `develop`.
 
 <!-- status:start -->
-**Status at a glance** — generated 04 Oct 2026 20:53 IST (after `42d3ad3`) by `python scripts/board_summary.py`; do not edit by hand.
+**Status at a glance** — generated 04 Oct 2026 20:56 IST (after `6c70625`) by `python scripts/board_summary.py`; do not edit by hand.
 
 | Owner | IN PROGRESS | IN REVIEW | BLOCKED | TODO | BACKLOG | DONE |
 |---|---|---|---|---|---|---|
-| Claude |  | 8 | 2 | 5 | 13 | 7 |
+| Claude |  | 9 | 2 | 4 | 14 | 7 |
 | Codex |  |  |  | 5 | 3 |  |
 | User | 1 |  | 1 | 4 | 2 |  |
 
 **In Progress:** T-120 (User)
 
-**In Review:** T-123 (Claude), T-103 (Claude), T-104 (Claude), T-101 (Claude), T-089 (Claude), T-088 (Claude), T-062 (Claude), T-114 (Claude)
+**In Review:** T-123 (Claude), T-103 (Claude), T-104 (Claude), T-101 (Claude), T-089 (Claude), T-088 (Claude), T-062 (Claude), T-114 (Claude), T-102 (Claude)
 
 **Blocked:** T-113 (User), T-097 (Claude), T-016 (Claude)
 <!-- status:end -->
@@ -66,7 +66,8 @@ history. MIA's **Development** page reads this file.
 
 | ID | Task | Owner | Reviewer | Status | Scope / acceptance |
 |---|---|---|---|---|---|
-| T-102 | Application registry metadata (tags, priority, capabilities per client), explicit assessment field in the market capability, priority queue so live MIA validation is never starved | Claude | Codex | TODO | Live validation latency unaffected by background jobs |
+| T-102 | AIAD request priorities: jobs queue by priority then arrival (high = live signal validation and on-demand explanations, normal = text, low = background) instead of an unordered lock race; MIA marks its requests | Claude | Codex | IN REVIEW (4 Oct, develop) | Ordering test; AIAD 619, Orchestrator 228 pass |
+| T-128 | AIAD application registry metadata (tags, capabilities per client) and an explicit assessment field in the market capability (replacing MIA's derived status rule) | Claude | Codex | BACKLOG | Split from T-102 |
 | T-116 | Paid-AI escalation by capability (from AIAD board AI-030–AI-038: SecretBroker, CloudGateway, Claude/Codex providers, token budget); local first, compact evidence package, explicit approval | Claude | — | BACKLOG | Design before code; no paid call without approval |
 | T-117 | AIAD UI: request history (intelligence + text + knowledge), model/hardware status, application registry view (from AI-046, AI-050–AI-053) | Claude | Codex | BACKLOG | |
 | T-118 | Knowledge quality: reviewed held-out questions with negatives, BM25 vs learned embeddings decision (old T-022), context compressor (AI-024) | Claude | — | BACKLOG | `aiad/knowledge/evaluation.py` report |
