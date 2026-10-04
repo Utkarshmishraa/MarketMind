@@ -1,7 +1,7 @@
 'use client';
 
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { backendFetch, getBacktestRuns, runBacktest, syncKnowledge } from '@/lib/api-client';
+import { backendFetch, getBacktestRuns, runBacktest, syncKnowledge, getKnowledgeSyncStatus } from '@/lib/api-client';
 import { aiadKnowledgeUrl } from '@/lib/aiad';
 import styles from './ResearchWorkspace.module.css';
 import PageHeader from './ui/PageHeader';
@@ -101,7 +101,16 @@ export default function ResearchWorkspace() {
     setSyncing(true);
     setSyncError('');
     setSyncResponse(null);
-    try { setSyncResponse(await syncKnowledge()); }
+    try {
+      const started = await syncKnowledge();
+      setSyncResponse({...started, status: 'publishing'});
+      // The publish runs in the background: poll until it finishes so the counts are real, not "Unavailable".
+      for (let i = 0; i < 90; i += 1) {
+        await new Promise(resolve => setTimeout(resolve, 2000));
+        const state = await getKnowledgeSyncStatus();
+        if (!state.running) { setSyncResponse(state); break; }
+      }
+    }
     catch (error) { setSyncError(message(error, 'Publishing to AIAD failed')); }
     finally { setSyncing(false); }
   }
@@ -165,7 +174,7 @@ export default function ResearchWorkspace() {
               <button type="button" onClick={requestSync} disabled={syncing}>{syncing ? 'Publishing…' : 'Publish MIA data to AIAD now'}</button>
             </div>
             {syncError && <p role="alert" className={styles.error}>{syncError}</p>}
-            {syncResponse && <p role="status" className={styles.hint}>Publish: {syncResponse.status || 'unknown'} · accepted {present(syncResponse.published)} · rejected {present(syncResponse.rejected)}. AIAD indexes them for search.</p>}
+            {syncResponse && <p role="status" className={styles.hint}>{syncResponse.status === 'publishing' ? 'Publishing to AIAD…' : <>Publish: {syncResponse.status || 'unknown'} · accepted {present(syncResponse.published)} · rejected {present(syncResponse.rejected)}{syncResponse.detail ? ` · ${syncResponse.detail}` : ''}. AIAD indexes them for search.</>}</p>}
           </section>
         </div>
       </section>

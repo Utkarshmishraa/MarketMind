@@ -122,6 +122,17 @@ def knowledge_sync() -> dict:
     }
 
 
+@router.get("/knowledge/sync/status")
+def knowledge_sync_status() -> dict:
+    """Progress of the background publish started by POST /knowledge/sync (the POST returns before counts exist)."""
+    result = _knowledge_sync_state.get("lastResult") or {}
+    return {"running": bool(_knowledge_sync_state.get("running")), "status": _knowledge_sync_state.get("lastStatus"),
+            "startedAt": _knowledge_sync_state.get("startedAt"), "finishedAt": _knowledge_sync_state.get("finishedAt"),
+            "published": result.get("published"), "rejected": result.get("rejected"),
+            "snapshotDocumentsIndexed": result.get("snapshotDocumentsIndexed"),
+            "detail": result.get("detail") or result.get("error")}
+
+
 @router.get("/news", response_model=NewsListResponse)
 def news(
     refresh: bool = Query(default=False),

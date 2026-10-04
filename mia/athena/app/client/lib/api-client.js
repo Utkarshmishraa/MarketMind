@@ -225,6 +225,13 @@ export async function syncKnowledge() {
   return response.json();
 }
 
+// The publish runs in the background; this reports its counts once it finishes.
+export async function getKnowledgeSyncStatus() {
+  const response = await tracedFetch('/api/knowledge/sync/status', { cache: 'no-store', signal: AbortSignal.timeout(10000) });
+  if (!response.ok) throw new Error('Publish status unavailable');
+  return response.json();
+}
+
 export async function getCandleStorageReport() {
   const response = await tracedFetch('/api/zerodha/candles/report', { cache: 'no-store' });
   if (!response.ok) throw new Error('Failed to fetch candle storage report');
