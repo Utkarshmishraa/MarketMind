@@ -135,3 +135,33 @@ def test_consolidated_cards_use_stable_unique_ids(monkeypatch):
 
     assert len(cards) == 1
     assert cards[0]["id"].startswith("consolidated-")
+
+
+def test_consolidated_cards_tolerate_null_confidence_and_rank(monkeypatch):
+    """One stored story with confidence/rankScore = null used to 500 the whole feed (4 Oct)."""
+    from src.services import news_consolidation_service
+
+    story = {
+        "id": "n-null",
+        "title": "LT wins large order",
+        "description": "",
+        "source": "Source A",
+        "publishedAt": "2026-10-04T00:00:00+00:00",
+        "signal": "BUY",
+        "confidence": None,
+        "tickers": ["LT"],
+        "region": "IN",
+        "marketCapBucket": "LARGE",
+        "macroFactors": [],
+        "verification": {"sources": ["A"], "sourceCount": 1},
+        "rankScore": None,
+        "whyThisCall": "Order win",
+    }
+    monkeypatch.setattr(news_consolidation_service, "list_news", lambda **_kwargs: {"items": [story]})
+    monkeypatch.setattr(news_consolidation_service.AIOrchestrator, "handle", lambda _intent, payload: payload)
+
+    cards = NewsConsolidationService.consolidated_cards(
+        region="IN", large_only=True, include_us_macro=False, min_sources=1, ai_model="athena-local-lite"
+    )
+
+    assert cards and all(card["confidence"] == 0.5 for card in cards)

@@ -8,6 +8,15 @@ from src.services.ai_orchestrator import AIOrchestrator
 from src.services.market_feed import list_news, refresh_cache
 
 
+def _num(value, default: float) -> float:
+    """Numeric field from a stored story; missing, null or malformed values use the default
+    (one story with ``confidence: null`` used to fail the whole consolidated feed)."""
+    try:
+        return float(value) if value is not None else float(default)
+    except (TypeError, ValueError):
+        return float(default)
+
+
 def _signal_to_sentiment(signal: str) -> str:
     s = str(signal or "HOLD").upper()
     if s == "BUY":
@@ -115,7 +124,7 @@ def _merge_similar_cards(cards: list[dict]) -> list[dict]:
                 existing_sources = int(existing.get("sourceCount", 0))
                 incoming_sources = int(card.get("sourceCount", 0))
                 existing["sourceCount"] = existing_sources + incoming_sources
-                existing["confidence"] = round(max(float(existing.get("confidence", 0)), float(card.get("confidence", 0))), 2)
+                existing["confidence"] = round(max(_num(existing.get("confidence"), 0), _num(card.get("confidence"), 0)), 2)
 
                 # Keep primary summary as the representative card's text;
                 # accumulate structured parts for frontend evidence table
@@ -167,7 +176,7 @@ class NewsConsolidationService:
 
         cards = []
         for cluster_key, stories in by_cluster.items():
-            stories = sorted(stories, key=lambda x: float(x.get("rankScore", 0)), reverse=True)
+            stories = sorted(stories, key=lambda x: _num(x.get("rankScore"), 0), reverse=True)
             rep = stories[0]
 
             source_set = set()
@@ -199,7 +208,7 @@ class NewsConsolidationService:
                 "moduleTag": "news",
                 "title": rep.get("title", f"{primary_ticker} consolidated intelligence"),
                 "summary": summary,
-                "confidence": float(rep.get("confidence", 0.5)),
+                "confidence": _num(rep.get("confidence"), 0.5),
                 "sourceCount": len(source_set),
                 "timestamp": rep.get("publishedAt") or datetime.now(timezone.utc).isoformat(),
                 "detail": {
@@ -218,7 +227,7 @@ class NewsConsolidationService:
             cards.append(ConsolidatedNewsCardDTO(**card).model_dump())
 
         cards = _merge_similar_cards(cards)
-        cards.sort(key=lambda c: (float(c.get("confidence", 0)), int(c.get("sourceCount", 0))), reverse=True)
+        cards.sort(key=lambda c: (_num(c.get("confidence"), 0), int(c.get("sourceCount", 0))), reverse=True)
         return cards
 
     @staticmethod
@@ -230,7 +239,7 @@ class NewsConsolidationService:
         if not stories:
             raise ValueError("Ticker not found in current live cache")
 
-        stories = sorted(stories, key=lambda x: float(x.get("rankScore", 0)), reverse=True)
+        stories = sorted(stories, key=lambda x: _num(x.get("rankScore"), 0), reverse=True)
         top = stories[:8]
         story_count = len(top)
 
@@ -238,7 +247,7 @@ class NewsConsolidationService:
         dominant_signal = signals.most_common(1)[0][0] if signals else "WATCH"
         sentiment = _signal_to_sentiment(dominant_signal)
 
-        confidence = round(sum(float(s.get("confidence", 0.5)) for s in top) / max(1, len(top)), 2)
+        confidence = round(sum(_num(s.get("confidence"), 0.5) for s in top) / max(1, len(top)), 2)
         factors = Counter([f for s in top for f in s.get("macroFactors", [])])
         key_drivers = [name for name, _ in factors.most_common(5)]
 
