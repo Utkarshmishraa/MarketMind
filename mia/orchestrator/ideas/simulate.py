@@ -114,10 +114,11 @@ def simulate_options(symbol: str, daily_bars: list[Bar], underlying_5m: list[Bar
         series = [b for b in option_bars.get(idea.contract["instrument_token"], []) if b.session == session
                   and b.ts >= after]
         exit_day = date.fromisoformat(idea.contract["expiry"]) - exit_gap
+        spot = {b.ts: b for b in underlying.get(session) or []}
         for bar in series:
             if idea.status != "ACTIVE":
                 return
-            step_option(idea, bar, 5, params)
+            step_option(idea, bar, 5, params, spot.get(bar.ts))
         if idea.status == "ACTIVE" and session >= exit_day and series:
             expiry_exit(idea, series[-1], 5)
 

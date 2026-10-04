@@ -10,6 +10,9 @@ from orchestrator.ideas.lifecycle import Idea
 
 
 STAGED_FAMILIES = {"STAGED_BREAKOUT", "STAGED_BREAKDOWN"}
+# Lifecycle updates of a notified idea (targets, STOP_TRAILED stop moves, exits) are never budgeted on their own:
+# they reach the inbox exactly when the idea's entry did, so a user is never told a stop for a trade they were not
+# told about, and never left without the stop move for one they were.
 
 
 def apply_staged_budget(ideas: list[Idea], params: dict, sectors: dict[str, str] | None = None) -> None:
@@ -17,11 +20,14 @@ def apply_staged_budget(ideas: list[Idea], params: dict, sectors: dict[str, str]
 
     In time order (ties: stronger breakout first) an event is notified while its session cap, its
     15-minute-window cap (one per stage) and one-per-sector rule allow. Indices are always notified.
-    A silenced IDEA also silences that idea's later events; everything stays tracked.
+    A silenced IDEA also silences that idea's later events; everything stays tracked. APPROACHING notices
+    (entry_timing.approaching) are capped like watchlists when the budget names them.
     """
     from orchestrator.ideas.series import IST
     budget = params["notifications"]
     caps = {"WATCHLIST": budget["staged_watchlists_per_session"], "IDEA": budget["staged_ideas_per_session"]}
+    if "staged_approaching_per_session" in budget:
+        caps["APPROACHING"] = budget["staged_approaching_per_session"]
     queue = []
     for idea in ideas:
         if idea.family not in STAGED_FAMILIES:

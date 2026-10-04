@@ -56,6 +56,7 @@ notifications:
   options_per_session: 3
   staged_watchlists_per_session: 6   # external app: ~5 watchlists / ~3-4 ideas per day
   staged_ideas_per_session: 4
+  staged_approaching_per_session: 6  # APPROACHING notices (entry_timing.approaching, off by default)
 
 # Staged option alerts (WATCHLIST → "BUY … above ₹X" → ACTIVATED → targets/stop), orchestrator/ideas/staged.py.
 # Calibrated on 15 external reference events from 30 Sep / 1 Oct 2026 (replay_lab/staged_replay.py --calibrate;
@@ -80,3 +81,47 @@ staged:
   at_volume_ratio: 3.0          # immediate "at" entries only where no watchlist setup forms
   max_ideas_per_side: 2         # re-entry after a stop needs a fresh session extreme
   index_target_atr: [0.26, 0.48, 0.9]   # 09:30 index plan: previous-day high + these ATR steps
+
+# A bar that touches both the stop and the next target cannot be ordered from OHLC alone.
+# stop_first (user decision T-053, 5 Oct 2026): count it as the stop — conservative.
+# open_heuristic: the older rule (stop unless the bar opened beyond the target). Applies to equity and option
+# lifecycles; idea.ambiguous_bars still counts every such bar. The staged engine steps 1-minute bars, which
+# keeps these rare.
+ambiguous_bar_rule: stop_first
+
+# Exit management for active option ideas (orchestrator/ideas/lifecycle.py step_option). R = entry − initial stop.
+# Copied into `staged` by params.load_params so both option engines read the same block.
+exits:
+  trailing:                     # favourable-move notices (STOP_TRAILED) between targets
+    # off | apply. apply moves the lifecycle stop to the notified level, so recorded outcomes follow the notice.
+    # There is deliberately no notify-only mode: it would tell users a stop the engine does not track, and the
+    # recorded outcome / review would then disagree with what users were told.
+    # Replay 30 Sep–1 Oct 2026 (replay_lab/tools/exit_experiments.py, 240 staged trades, 2 sessions — too small to
+    # adopt): apply with lock 0.75 R cost 2.5 % of total premium P&L on all trades but cut the worst budget-selected
+    # loss from −3,185 to −699 per lot. ON from 5 Oct 2026 at the user's request ("notify trailing stop loss and
+    # target values when the trade goes our way"); experimental — re-checked by T-186's ≥ 20-session replay.
+    mode: "apply"
+    step_r: 0.5                 # notify when the premium high is this many R beyond the last notified level
+    lock_r: 0.75                # new stop = premium high − lock_r × R (never below the current stop or above the high)
+    max_notices: 3              # per idea; after this the stop stops trailing (no unsent stops)
+    tick: 0.05                  # stops are floored to this premium tick
+  stop_to_cost:                 # T-186 replay variant: stop to entry after a favourable move, before T1
+    enabled: false
+    after_r: 0.5
+  time_stop:                    # T-186 replay variant: exit at market if T1 is not reached within N minutes
+    enabled: false
+    minutes: 45
+  underlying_invalidation:      # T-186 replay variant: exit at the option close when the underlying closes beyond
+    enabled: false              # the idea's underlying_invalidation level (only where underlying bars are known)
+
+# Entry timing variants for staged ideas (T-185). Replay experiments; default off.
+entry_timing:
+  retest:                       # enter on a retest of the broken level instead of the premium pullback
+    enabled: false
+    within_atr: 0.15            # underlying retraces to within this many ATR of the broken level...
+    hold_minutes: 3             # ...and then closes beyond it for this many consecutive minutes
+  approaching:                  # APPROACHING notice before the break (staged.find_approaching)
+    enabled: false
+    within_atr: 0.25            # underlying close within this many ATR short of the previous-day level
+    volume_window_minutes: 5    # rising volume: last window's volume ≥ volume_ratio × the session's earlier windows
+    volume_ratio: 1.5

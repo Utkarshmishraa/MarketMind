@@ -125,6 +125,8 @@ def test_new_idea_message_keeps_original_levels_after_conversion():
 
 def test_review_reports_excursions_and_avoidable_failure_flags():
     from orchestrator.ideas.review import review_idea
+    # This test is about the review, not exit management: the fixed-ladder lifecycle (trailing off).
+    PARAMS = {**globals()["PARAMS"], "exits": {**(globals()["PARAMS"].get("exits") or {}), "trailing": {"mode": "off"}}}
     idea = option_idea()
     bars = [bar(20, 52, 58, 50, 57, 1), bar(21, 57, 59, 43, 47, 1), bar(22, 47, 47, 41, 43, 1),
             bar(23, 43, 70, 43, 69, 1)]

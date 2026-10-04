@@ -213,6 +213,67 @@ def plan_idea(setup: StagedSetup, option: list[Bar], params: dict,
     return None
 
 
+def find_retest(setup: StagedSetup, bars: list[Bar], premium: list[Bar], atr: float, rule: dict, params: dict,
+                start: datetime) -> tuple[datetime, float, str] | None:
+    """Retest entry (T-185 variant): after the break extends beyond `within_atr` × ATR, the underlying comes back
+    within that band of the broken level, then closes beyond the level for `hold_minutes` minutes. Enter at the
+    premium of that minute. A close back through the level resets the search."""
+    ce = setup.side == "CE"
+    level, band = setup.level, rule["within_atr"] * atr
+    cutoff = time.fromisoformat(params["idea_expiry"])
+    extended, touched, held = False, False, 0
+    for bar in bars:
+        end = bar.ts + timedelta(minutes=1)
+        if end <= start:
+            continue
+        if end.astimezone(IST).time() >= cutoff:
+            return None
+        if not (bar.close > level if ce else bar.close < level):
+            extended, touched, held = False, False, 0
+            continue
+        if not touched:
+            near = bar.low <= level + band if ce else bar.high >= level - band
+            if extended and near:
+                touched, held = True, 0
+            elif (bar.close > level + band) if ce else (bar.close < level - band):
+                extended = True
+            continue
+        held += 1
+        if held >= rule["hold_minutes"]:
+            price = spot_at(premium, end)
+            if not price:
+                return None
+            return end, price, f"retest of the broken level {level:,.2f} held for {held} min"
+    return None
+
+
+def find_approaching(prev: DailyContext, bars: list[Bar], side: str, rule: dict,
+                     params: dict) -> tuple[datetime, float, float, float] | None:
+    """APPROACHING notice (T-185 variant): at a volume-window close, the underlying is still short of the
+    previous-day level but within `within_atr` × ATR of it, and that window's volume is at least `volume_ratio` ×
+    the session's earlier windows. Returns (time, spot, distance in ATR, volume ratio). The daily scan's
+    APPROACHING rows (scan.py) use the same ATR-distance idea on daily closes; this is its intraday form."""
+    if prev.atr <= 0:
+        return None
+    ce = side == "CE"
+    level = prev.high if ce else prev.low
+    latest = time.fromisoformat(params["latest_watch"])
+    window = rule["volume_window_minutes"]
+    for i, bar in enumerate(bars):
+        end = bar.ts + timedelta(minutes=1)
+        if end.astimezone(IST).time() > latest or (bar.close > level if ce else bar.close < level):
+            return None
+        if (i + 1) % window or i + 1 < 2 * window:
+            continue
+        distance = ((level - bar.close) if ce else (bar.close - level)) / prev.atr
+        recent = sum(b.volume for b in bars[i + 1 - window:i + 1])
+        earlier = bars[:i + 1 - window]
+        average = sum(b.volume for b in earlier) / (len(earlier) / window)
+        if distance <= rule["within_atr"] and average and recent >= rule["volume_ratio"] * average:
+            return end, bar.close, round(distance, 2), round(recent / average, 2)
+    return None
+
+
 def staged_levels(entry: float, spot: float, contract: Contract, at: datetime, atr: float,
                   params: dict) -> tuple[float, tuple[float, float, float], float, float] | None:
     """Targets/stop = ATR-multiple underlying moves priced with the entry's implied volatility."""
@@ -244,10 +305,20 @@ def simulate_staged(symbol: str, prev: DailyContext, bars: list[Bar], contracts:
     ideas: list[Idea] = []
     if not bars:
         return ideas
+    timing = params.get("entry_timing") or {}
+    retest = timing.get("retest") or {}
+    approaching = timing.get("approaching") or {}
+    spot_by_minute = {b.ts: b for b in bars}
     for side in ("CE", "PE"):
         setup = find_watch(symbol, prev, bars, side, params)
         at_signal = None if index or setup is not None else find_breakout_at(prev, bars, side, params)
+        approach = find_approaching(prev, bars, side, approaching, params) if approaching.get("enabled") else None
+        first_stage = setup.watch_at if setup else at_signal[0] if at_signal else None
+        if approach is not None and first_stage is not None and approach[0] >= first_stage:
+            approach = None
         if setup is None and at_signal is None:
+            if approach is not None:
+                ideas += _approaching_only(root, side, prev, bars[0].session, approach, contracts, params, index)
             continue
         watched = setup is not None
         if setup is None:
@@ -270,12 +341,18 @@ def simulate_staged(symbol: str, prev: DailyContext, bars: list[Bar], contracts:
                         horizon="OPTION", entry=0.0, entry_at=setup.watch_at, stop=0.0, targets=[],
                         reasons=list(setup.reasons), opened_session=setup.session,
                         contract=contract_payload(contract), underlying_invalidation=None, status="WATCH")
+            if cycle == 1 and approach is not None:
+                _emit_approaching(idea, prev, side, approach)
             if cycle == 1 and watched:
                 idea.emit("WATCHLIST", setup.watch_at, watch_premium or 0.0, level=setup.level,
                           spot=setup.spot_at_watch, reasons=list(setup.reasons))
             ideas.append(idea)
-            plan = plan_idea(setup, premium, params, start) if watched or cycle > 1 else None
-            immediate = (cycle == 1 and at_signal is not None and at_signal[0] >= setup.watch_at
+            on_retest = bool(retest.get("enabled")) and (watched or cycle > 1)
+            if on_retest:
+                plan = find_retest(setup, bars, premium, prev.atr, retest, params, start)
+            else:
+                plan = plan_idea(setup, premium, params, start) if watched or cycle > 1 else None
+            immediate = (not on_retest and cycle == 1 and at_signal is not None and at_signal[0] >= setup.watch_at
                          and (plan is None or at_signal[0] < plan[0]))
             if immediate:
                 price = spot_at(premium, at_signal[0])
@@ -287,17 +364,18 @@ def simulate_staged(symbol: str, prev: DailyContext, bars: list[Bar], contracts:
                 levels = staged_levels(entry, spot, contract, posted_at, prev.atr, params)
             if levels is None:
                 idea.status = "WATCH_ONLY"
-                if cycle > 1 or not watched:
+                if (cycle > 1 or not watched) and not idea.events:
                     ideas.remove(idea)
                 break
+            at_market = immediate or on_retest
             stop, targets, iv, invalidation = levels
             idea.entry, idea.stop, idea.targets, idea.underlying_invalidation = entry, stop, list(targets), invalidation
             idea.status = "PENDING"
-            idea.reasons.append(f"entry {'at' if immediate else 'above'} the {basis} (IV {iv * 100:.0f}%)")
+            idea.reasons.append(f"entry {'at' if at_market else 'above'} the {basis} (IV {iv * 100:.0f}%)")
             idea.emit("IDEA", posted_at, entry, horizon="OPTION", stop=stop, targets=list(targets),
                       reasons=list(idea.reasons), underlying_invalidation=invalidation, score=None,
-                      condition="at" if immediate else "above", cycle=cycle)
-            if immediate:
+                      condition="at" if at_market else "above", cycle=cycle)
+            if at_market:
                 activated_at = posted_at
             else:
                 activated = next((b for b in premium if b.ts + timedelta(minutes=1) > posted_at and b.ts < expiry
@@ -313,7 +391,7 @@ def simulate_staged(symbol: str, prev: DailyContext, bars: list[Bar], contracts:
             for bar in premium + (future_option_bars(contract) if future_option_bars else []):
                 if bar.ts + timedelta(minutes=1) <= activation_at:
                     continue
-                step_option(idea, bar, 1, params)
+                step_option(idea, bar, 1, params, spot_by_minute.get(bar.ts))
                 if idea.status != "ACTIVE":
                     break
             closing = idea.events[-1]
@@ -324,6 +402,27 @@ def simulate_staged(symbol: str, prev: DailyContext, bars: list[Bar], contracts:
                 break
             start = fresh
     return ideas
+
+
+def _emit_approaching(idea: Idea, prev: DailyContext, side: str, approach: tuple) -> None:
+    at, spot, distance, ratio = approach
+    idea.emit("APPROACHING", at, spot, level=round(prev.high if side == "CE" else prev.low, 2), spot=spot,
+              distance_atr=distance, volume_ratio=ratio)
+
+
+def _approaching_only(root: str, side: str, prev: DailyContext, session: date, approach: tuple,
+                      contracts: list[Contract], params: dict, index: bool) -> list[Idea]:
+    """An APPROACHING notice whose break has not (yet) come: same idea id as cycle 1, so a later live pass
+    that sees the break appends WATCHLIST / IDEA to it."""
+    contract = choose_staged_contract(contracts, approach[1], side, session, prev.atr, params, index)
+    if contract is None:
+        return []
+    idea = Idea(idea_id=stable_id("STAGED", root, side, session, 1), kind="OPTION", symbol=root, side="BUY",
+                family="STAGED_BREAKOUT" if side == "CE" else "STAGED_BREAKDOWN", horizon="OPTION", entry=0.0,
+                entry_at=approach[0], stop=0.0, targets=[], reasons=[], opened_session=session,
+                contract=contract_payload(contract), underlying_invalidation=None, status="APPROACHING")
+    _emit_approaching(idea, prev, side, approach)
+    return [idea]
 
 
 def next_extreme(bars: list[Bar], after: datetime, side: str) -> datetime | None:

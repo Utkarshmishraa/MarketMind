@@ -5,6 +5,7 @@ from orchestrator.ideas.lifecycle import HORIZONS, Idea, IdeaEvent
 from orchestrator.ideas.series import IST
 
 TEST_LABEL = "🧪 TEST / HISTORICAL REPLAY — not a live recommendation"
+STAGED_EVENTS = {"APPROACHING", "WATCHLIST", "IDEA", "ACTIVATED", "IDEA_EXPIRED"}
 FOOTER = "Market Inteli Assist · decision support only, not investment advice · no orders placed"
 
 
@@ -88,6 +89,12 @@ def _expiry_tag(idea: Idea) -> str:
 
 def _staged(idea: Idea, event: IdeaEvent) -> list[str] | None:
     d, c = event.detail, idea.contract
+    if event.type == "APPROACHING":
+        where = "previous-day high" if c["option_type"] == "CE" else "previous-day low"
+        return [f"👀 {idea.symbol} approaching its {where} {money(d['level'])}",
+                f"Spot {money(d['spot'])} is {d['distance_atr']:.2f} ATR away on rising volume ({d['volume_ratio']:.1f}x).",
+                f"Contract to watch: {c['label']} (lot {c['lot_size']}). No entry yet — a watchlist or entry alert "
+                "follows only if the break happens and holds."]
     if event.type == "WATCHLIST":
         where = "above previous-day high" if c["option_type"] == "CE" else "below previous-day low"
         return [f"👀 {idea.symbol} {c['strike_display']} {c['option_type']} - {_expiry_tag(idea)}",
@@ -142,8 +149,7 @@ def render_index_levels(levels: dict, at, test: bool = False) -> str:
 def render(idea: Idea, event: IdeaEvent, test: bool = False) -> str:
     d = event.detail
     label = name(idea)
-    staged = _staged(idea, event) if idea.contract and event.type in {"WATCHLIST", "IDEA", "ACTIVATED",
-                                                                        "IDEA_EXPIRED"} else None
+    staged = _staged(idea, event) if idea.contract and event.type in STAGED_EVENTS else None
     stock_exit = _stock_exit(idea, event) if idea.kind == "EQUITY" else None
     if staged is not None:
         lines = staged
@@ -180,6 +186,27 @@ def render(idea: Idea, event: IdeaEvent, test: bool = False) -> str:
                  f"🎯 Updated target: {money(d['new_target'])}",
                  f"🛑 Updated stop loss: {money(d['new_stop'])}",
                  f"Hold your position in {label} for {HORIZONS['SHORT_TERM']} ✅"]
+    elif event.type == "STOP_TRAILED":
+        why = ("Stop moved to cost" if d["reason"] == "STOP_TO_COST" else
+               f"Premium made a new high of {money(d['peak'])}")
+        lines = [f"🔒 Trail your stop loss — {label}",
+                 f"The trade is moving in our favour: premium {money(event.price)} ({pct(d['return_pct'])} from entry"
+                 f" {money(idea.entry)}). {why}.",
+                 f"✅ Move the stop loss to {money(d['new_stop'])} (was {money(d['previous_stop'])}; locks"
+                 f" {pct(d['locked_pct'])}).",
+                 f"🎯 Next target: Target {d['next_target_number']} {money(d['next_target'])} · final target"
+                 f" {money(d['final_target'])}.",
+                 "🔒 Hold the position."]
+    elif event.type == "STOP_HIT" and d.get("reason") == "UNDERLYING_INVALIDATION":
+        side = "above" if (idea.contract or {}).get("option_type") == "PE" else "below"
+        lines = [f"❌ Setup invalidated — {label}",
+                 f"{idea.symbol} closed {side} the invalidation level {money(d['invalidation'])}"
+                 f" (spot {money(d['underlying'])}).",
+                 f"Exit at the current premium {money(event.price)} ({pct(d['return_pct'])}). Idea closed."]
+    elif event.type == "TIME_EXIT" and d.get("reason") == "TIME_STOP":
+        lines = [f"⌛ Time stop — {label}",
+                 f"Target 1 was not reached within {d['minutes']} minutes of entry.",
+                 f"Exit at the current premium {money(event.price)} ({pct(d['return_pct'])}). Idea closed."]
     elif event.type == "STOP_HIT":
         lines = [f"🛑 Stop loss hit — {label}", f"Exit at {money(event.price)} ({pct(d['return_pct'])}). Idea closed."]
     elif event.type == "TRAILING_STOP_HIT":
