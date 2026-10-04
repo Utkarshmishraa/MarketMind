@@ -1,0 +1,15 @@
+{
+  "findings": [
+    "Tall summary area pushes company cards below mid-screen",
+    "Company cards compressed into narrow columns",
+    "Missing quote states displayed"
+  ],
+  "task": "T-066",
+  "file": "dashboard-before-redesign.png",
+  "id": "UI-20261003-dashboard-density",
+  "original": "codex-clipboard-63026a1f-d209-45a6-bfd6-e79fa3d739bb.png",
+  "received_date": "2026-10-03",
+  "capture_time_known": false,
+  "sha256": "7B47AC4E4CFFDD076BF6E26C19BA060493953367191550C4E6628E0DDF3E68DE",
+  "kind": "UI reference"
+}

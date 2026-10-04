@@ -1,0 +1,37 @@
+"""Central TEST / HISTORICAL REPLAY switch (replay_lab/settings.yaml)."""
+from __future__ import annotations
+
+import os
+from datetime import datetime, timezone
+from pathlib import Path
+
+import yaml
+
+ROOT = Path(__file__).resolve().parents[1]
+SETTINGS_PATH = ROOT / "replay_lab" / "settings.yaml"
+_LIVE_SESSIONS = {"PRE_MARKET", "OPENING", "ACTIVE", "LATE_SESSION", "CLOSING", "UNKNOWN"}
+
+
+def load_settings(path: Path = SETTINGS_PATH) -> dict:
+    try:
+        return yaml.safe_load(path.read_text(encoding="utf-8")) or {}
+    except (OSError, yaml.YAMLError):
+        return {}
+
+
+def status(now: datetime | None = None, path: Path = SETTINGS_PATH, session_engine=None) -> dict:
+    from orchestrator.session import MarketSessionEngine
+    settings = load_settings(path)
+    config = settings.get("test_mode") or {}
+    configured = bool(config.get("enabled"))
+    forced_off = os.getenv("MIA_TEST_MODE", "").strip().lower() in {"0", "false", "no", "off"}
+    now = now or datetime.now(timezone.utc)
+    session = (session_engine or MarketSessionEngine()).current_session(now).value
+    market_live = session in _LIVE_SESSIONS
+    active = configured and not forced_off and (not market_live or bool(config.get("allow_during_market_hours")))
+    reason = ("DISABLED_IN_SETTINGS" if not configured else "FORCED_OFF_BY_ENVIRONMENT" if forced_off
+              else "MARKET_SESSION_LIVE" if not active else "ENABLED")
+    return {"enabled": configured, "active": active, "reason": reason, "market_session": session,
+            "label": config.get("label", "TEST / HISTORICAL REPLAY"),
+            "database": str((path.parent / config.get("database", "data/replay.sqlite3")).resolve()),
+            "settings_file": str(path), "replay": settings.get("replay") or {}, "as_of": now.isoformat()}

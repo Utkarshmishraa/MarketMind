@@ -1,0 +1,46 @@
+# Risk engine configuration
+# Values marked UNVALIDATED must be calibrated from replay/paper-trade results
+# before being treated as production thresholds.
+
+trading:
+  max_trades_per_day: 2          # UNVALIDATED
+  max_open_trades: 1             # one trade at a time for option buying
+  max_consecutive_losses: 2      # UNVALIDATED — pause after 2 stops in a row
+  max_daily_loss_points: 150     # UNVALIDATED — in underlying points
+  cooldown_after_stop_minutes: 30 # UNVALIDATED
+
+entry:
+  min_risk_reward: 1.5           # UNVALIDATED — minimum 1.5:1 RR
+  max_entry_distance_percent: 0.3 # UNVALIDATED — price must not have moved >0.3% past trigger
+  max_premium_chase_percent: 10.0 # UNVALIDATED — option premium must not have jumped >10% since watch
+  max_trigger_latency_seconds: 30 # UNVALIDATED — trigger must fire within 30s of condition met
+  last_new_entry_time_ist: "14:45" # no new entries after this time
+
+option_quality:
+  max_bid_ask_spread_percent: 2.0 # UNVALIDATED — spread as % of option premium
+  min_option_volume: 100          # UNVALIDATED — minimum traded contracts
+  min_option_oi: 500              # UNVALIDATED — minimum open interest
+  min_days_to_expiry: 1           # do not trade on expiry unless configured otherwise
+
+data_quality:
+  min_data_confidence: PARTIAL    # LOW | PARTIAL | HIGH
+  min_trade_quality: MODERATE     # WEAK | MODERATE | STRONG
+  max_provider_disagreement_pct: 0.1  # matches Orchestrator freshness setting
+  max_data_age_seconds: 60        # matches Orchestrator freshness setting
+
+session_rules:
+  opening_session_no_trade_minutes: 15  # no new entries in first 15 min (09:15–09:30)
+  # UNVALIDATED — some strategies avoid the opening 30 min
+  avoid_expiry_day_until_ist: "11:00"   # UNVALIDATED — caution in first 1h45m on expiry day
+
+# Paper/shadow mode
+mode: SHADOW   # SHADOW | PAPER | ALERT
+stock_options:
+  calibrated: false
+  validation_report_id: null
+  max_risk_per_trade_rupees: null
+  max_daily_loss_rupees: null
+  min_risk_reward: null
+# SHADOW:  calculate everything, send no Telegram trade alerts
+# PAPER:   generate alerts labelled [PAPER], track paper results
+# ALERT:   real decision-support Telegram alerts (requires Telegram configured)

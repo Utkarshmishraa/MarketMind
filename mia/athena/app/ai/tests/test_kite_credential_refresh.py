@@ -1,0 +1,52 @@
+"""Credential rotation tests use temporary fake values; never the real credential file."""
+import sys
+from pathlib import Path
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+from src.services import kite_auth_service as auth
+
+
+def test_saved_rotation_overrides_worker_startup_environment(monkeypatch, tmp_path):
+    saved = tmp_path / '.env.local'
+    monkeypatch.setattr(auth, '_ENV_LOCAL', saved)
+    monkeypatch.setenv('ZERODHA_ACCESS_TOKEN', 'fake-startup')
+    saved.write_text('ZERODHA_ACCESS_TOKEN=fake-rotated\n')
+    assert auth._read_env('ZERODHA_ACCESS_TOKEN') == 'fake-rotated'
+    saved.write_text('ZERODHA_ACCESS_TOKEN=fake-second-rotation\n')
+    assert auth._read_env('ZERODHA_ACCESS_TOKEN') == 'fake-second-rotation'
+
+
+def test_environment_only_configuration_remains_supported(monkeypatch, tmp_path):
+    monkeypatch.setattr(auth, '_ENV_LOCAL', tmp_path / 'missing')
+    monkeypatch.setenv('ZERODHA_ACCESS_TOKEN', 'fake-environment')
+    assert auth._read_env('ZERODHA_ACCESS_TOKEN') == 'fake-environment'
+
+
+def test_explicit_empty_saved_value_does_not_revive_stale_environment(monkeypatch, tmp_path):
+    saved = tmp_path / '.env.local'
+    saved.write_text('ZERODHA_ACCESS_TOKEN=\n')
+    monkeypatch.setattr(auth, '_ENV_LOCAL', saved)
+    monkeypatch.setenv('ZERODHA_ACCESS_TOKEN', 'fake-old')
+    assert auth._read_env('ZERODHA_ACCESS_TOKEN') == ''
+
+
+def test_persisted_rotation_invalidates_verification_fingerprint(monkeypatch, tmp_path):
+    saved=tmp_path/'.env.local'
+    monkeypatch.setattr(auth, '_ENV_LOCAL', saved)
+    monkeypatch.setattr(auth, '_TOKEN_VALIDITY_CACHE', {'valid':None,'at':0,'fingerprint':''})
+    monkeypatch.setattr(auth._time, 'time', lambda:1000)
+    monkeypatch.setenv('ZERODHA_ACCESS_TOKEN','fake-startup')
+    calls=[]
+    def fake_get(*args, **kwargs):
+        calls.append(kwargs['headers']['Authorization'])
+        class Response:
+            status_code=200
+            def json(self): return {'status':'success'}
+        return Response()
+    monkeypatch.setattr(auth.httpx, 'get', fake_get)
+    saved.write_text('ZERODHA_API_KEY=fake-key\nZERODHA_ACCESS_TOKEN=fake-one\n')
+    assert auth.verify_token()
+    assert auth.verify_token()
+    assert len(calls)==1
+    saved.write_text('ZERODHA_API_KEY=fake-key\nZERODHA_ACCESS_TOKEN=fake-two\n')
+    assert auth.verify_token()
+    assert calls==['token fake-key:fake-one','token fake-key:fake-two']

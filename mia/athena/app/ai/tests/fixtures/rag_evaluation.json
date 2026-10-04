@@ -1,0 +1,143 @@
+{
+  "version": "mia-rag-dev-v1",
+  "mode": "SIMULATED",
+  "documents": [
+    {
+      "published_at": "2026-10-01T07:00:00Z",
+      "available_at": "2026-10-01T08:00:00+00:00",
+      "id": "oil",
+      "title": "Crude oil and India import costs",
+      "body": "Brent crude energy imports affect Indian inflation and currency costs.",
+      "symbol": ""
+    },
+    {
+      "published_at": "2026-10-01T07:00:00Z",
+      "available_at": "2026-10-01T08:00:00+00:00",
+      "id": "rates",
+      "title": "Interest rates and banking margins",
+      "body": "Bank interest rates affect lending margins and financing costs.",
+      "symbol": "HDFCBANK"
+    },
+    {
+      "published_at": "2026-10-01T07:00:00Z",
+      "available_at": "2026-10-01T08:00:00+00:00",
+      "id": "earnings",
+      "title": "Reliance quarterly earnings",
+      "body": "Reliance quarterly earnings report refining revenue and retail profit.",
+      "symbol": "RELIANCE"
+    },
+    {
+      "published_at": "2026-10-01T07:00:00Z",
+      "available_at": "2026-10-01T08:00:00+00:00",
+      "id": "breadth",
+      "title": "NIFTY breadth weakens",
+      "body": "NIFTY declining constituents and sector breadth indicate broad weakness.",
+      "symbol": "NIFTY"
+    },
+    {
+      "published_at": "2026-10-01T07:00:00Z",
+      "available_at": "2026-10-01T08:00:00+00:00",
+      "id": "provider",
+      "title": "Provider price disagreement",
+      "body": "Zerodha FYERS price disagreement blocks trading on conflicting evidence.",
+      "symbol": "NIFTY"
+    },
+    {
+      "published_at": "2026-10-01T07:00:00Z",
+      "available_at": "2026-10-01T08:00:00+00:00",
+      "id": "stop",
+      "title": "Paper trade stopped",
+      "body": "Paper stop loss triggered after a failed bullish breakout. Historical outcome, not a recommendation.",
+      "symbol": "NIFTY"
+    },
+    {
+      "published_at": "2026-10-02T07:00:00Z",
+      "available_at": "2026-10-02T08:00:00+00:00",
+      "id": "future",
+      "title": "Future quarterly earnings",
+      "body": "Reliance quarterly earnings result published tomorrow.",
+      "symbol": "RELIANCE"
+    }
+  ],
+  "cases": [
+    {
+      "id": "oil",
+      "query": "crude oil imports",
+      "category": "macro",
+      "expected_document_ids": [
+        "evaluation:oil"
+      ],
+      "as_of": "2026-10-01T10:00:00Z"
+    },
+    {
+      "id": "rates",
+      "query": "bank interest margins",
+      "category": "sector",
+      "expected_document_ids": [
+        "evaluation:rates"
+      ],
+      "as_of": "2026-10-01T10:00:00Z"
+    },
+    {
+      "id": "earnings",
+      "query": "Reliance quarterly earnings",
+      "category": "company",
+      "expected_document_ids": [
+        "evaluation:earnings"
+      ],
+      "as_of": "2026-10-01T10:00:00Z",
+      "symbol": "RELIANCE"
+    },
+    {
+      "id": "breadth",
+      "query": "NIFTY breadth weakness",
+      "category": "market",
+      "expected_document_ids": [
+        "evaluation:breadth"
+      ],
+      "as_of": "2026-10-01T10:00:00Z"
+    },
+    {
+      "id": "provider",
+      "query": "Zerodha FYERS disagreement",
+      "category": "quality",
+      "expected_document_ids": [
+        "evaluation:provider"
+      ],
+      "as_of": "2026-10-01T10:00:00Z"
+    },
+    {
+      "id": "stop",
+      "query": "failed breakout stop loss",
+      "category": "outcome",
+      "expected_document_ids": [
+        "evaluation:stop"
+      ],
+      "as_of": "2026-10-01T10:00:00Z"
+    },
+    {
+      "id": "paraphrase",
+      "query": "higher fuel prices import bill",
+      "category": "paraphrase",
+      "expected_document_ids": [
+        "evaluation:oil"
+      ],
+      "as_of": "2026-10-01T10:00:00Z"
+    },
+    {
+      "id": "unsupported",
+      "query": "Mars settlement weather",
+      "category": "unanswerable",
+      "expected_document_ids": [],
+      "as_of": "2026-10-01T10:00:00Z"
+    },
+    {
+      "id": "before-ingest",
+      "query": "Reliance quarterly earnings",
+      "category": "temporal",
+      "expected_document_ids": [],
+      "as_of": "2026-10-01T07:30:00Z",
+      "symbol": "RELIANCE"
+    }
+  ]
+}

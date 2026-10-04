@@ -1,0 +1,234 @@
+"""Historical replay of the idea engine over the scan universe (TEST / HISTORICAL REPLAY only).
+
+    python -m replay_lab.replay_ideas --sessions 2026-09-29 2026-09-30 2026-10-01
+
+Writes ideas, events and TEST-labelled approval-inbox items to the replay database configured in
+replay_lab/settings.yaml, plus a validation report under replay_lab/reports/.
+"""
+from __future__ import annotations
+
+import argparse
+import asyncio
+import json
+from collections import Counter
+from datetime import date, datetime, timedelta, timezone
+from pathlib import Path
+
+from orchestrator.ideas.equity import daily_contexts, find_setups
+from orchestrator.ideas.params import load_params
+from orchestrator.ideas.policy import apply_notification_budget
+from orchestrator.ideas.scan import rank_universe
+from orchestrator.ideas.series import IST, Bar, bars_from_kite
+from orchestrator.ideas.simulate import Note, by_session, prior_context, simulate_equity, simulate_options
+from orchestrator.ideas.store import IdeaStore
+from orchestrator.test_mode import status as test_mode_status
+from replay_lab.tools.catalogue import load_contracts, option_underlyings
+
+ROOT = Path(__file__).resolve().parent
+DATA = ROOT / "data"
+UNIVERSE = DATA / "universe"
+REPORTS = ROOT / "reports"
+TERMINAL = {"TARGET_HIT", "STOP_HIT", "TRAILING_STOP_HIT", "TIME_EXIT", "EXPIRY_EXIT"}
+
+
+def _load(path: Path) -> list[Bar]:
+    return bars_from_kite(json.loads(path.read_text(encoding="utf-8"))["candles"]) if path.exists() else []
+
+
+def members() -> dict[str, dict]:
+    rows = json.loads((DATA / "catalogue" / "nifty_total_market.json").read_text(encoding="utf-8"))["rows"]
+    return {r["symbol"]: r for r in rows}
+
+
+def option_bars(tradingsymbols: set[str], contracts) -> dict[int, list[Bar]]:
+    by_symbol = {c.tradingsymbol: c for c in contracts}
+    out = {}
+    for name in tradingsymbols:
+        bars = _load(UNIVERSE / "options" / f"{name}.json")
+        if bars and name in by_symbol:
+            out[by_symbol[name].instrument_token] = bars
+    return out
+
+
+async def fetch_option_history(names: list[str], start: date, end: date) -> None:
+    """Download 5m history for contracts a replay selected (read-only Kite historical API)."""
+    import httpx
+    from orchestrator.config import load_settings
+    payload = json.loads((DATA / "catalogue" / "nfo_options.json").read_text(encoding="utf-8"))["rows"]
+    tokens = {r["tradingsymbol"]: r["instrument_token"] for r in payload}
+    settings = load_settings()
+    headers = {"X-Kite-Version": "3",
+               "Authorization": f"token {settings.zerodha_api_key}:{settings.zerodha_access_token}"}
+    (UNIVERSE / "options").mkdir(parents=True, exist_ok=True)
+    async with httpx.AsyncClient(timeout=60) as client:
+        for name in names:
+            response = await client.get(
+                f"{settings.zerodha_api_base_url}/instruments/historical/{tokens[name]}/5minute", headers=headers,
+                params={"from": f"{start} 09:15:00", "to": f"{end} 15:30:00", "oi": "1"})
+            response.raise_for_status()
+            (UNIVERSE / "options" / f"{name}.json").write_text(json.dumps(
+                {"symbol": name, "interval": "5minute", "instrument_token": tokens[name],
+                 "candles": response.json()["data"]["candles"]}), encoding="utf-8")
+            await asyncio.sleep(0.4)
+
+
+def validate(ideas, notes: list[Note], intraday: dict[str, dict[date, list[Bar]]], params: dict,
+             sessions: list[date], all_contexts: dict) -> dict:
+    """Deterministic checks: point-in-time entries, duplicates, ordering and missed triggers."""
+    problems = []
+    seen = Counter((i.symbol, i.kind, i.side, i.opened_session) for i in ideas)
+    duplicates = [k for k, n in seen.items() if n > 1]
+    event_ids = Counter(e.event_id for i in ideas for e in i.events)
+    for idea in ideas:
+        times = [e.at for e in idea.events]
+        if times != sorted(times):
+            problems.append(f"{idea.idea_id}: events out of order")
+        closing = [n for n, e in enumerate(idea.events) if e.type in TERMINAL or e.detail.get("final")]
+        if closing and closing[0] != len(idea.events) - 1:
+            problems.append(f"{idea.idea_id}: events after a closing event")
+        if idea.kind == "EQUITY":
+            bars = intraday.get(idea.symbol, {}).get(idea.opened_session, [])
+            entry_bar = [b for b in bars if b.ts + timedelta(minutes=15) == idea.entry_at]
+            if not entry_bar:
+                problems.append(f"{idea.idea_id}: entry not aligned to a closed 15m bar")
+            elif not entry_bar[0].low - 0.05 <= idea.entry <= entry_bar[0].high + 0.05:
+                problems.append(f"{idea.idea_id}: entry {idea.entry} outside trigger bar range")
+    missed = []
+    opened = {(i.symbol, i.side, i.opened_session) for i in ideas if i.kind == "EQUITY"}
+    note_index = {(n.symbol, n.session): n.code for n in notes}
+    for symbol, contexts in all_contexts.items():
+        for session in sessions:
+            prev = prior_context(contexts, session)
+            session_bars = intraday.get(symbol, {}).get(session)
+            if prev is None or not session_bars:
+                continue
+            for setup in find_setups(prev, params):
+                level = setup.trigger * (1 + (1 if setup.side == "BUY" else -1) * params["equity"]["entry_buffer_pct"] / 100)
+                crossed = (max(b.high for b in session_bars) >= level if setup.side == "BUY"
+                           else min(b.low for b in session_bars) <= level)
+                if crossed and (symbol, setup.side, session) not in opened:
+                    reason = note_index.get((symbol, session)) or (
+                        "FLASH_BOOK_OCCUPIED" if any(i.symbol == symbol and i.horizon == "FLASH" and i.opened_session < session
+                                                     and i.status == "ACTIVE" for i in ideas)
+                        else "VOLUME_PACE_BELOW_THRESHOLD_OR_BOOK_OCCUPIED")
+                    missed.append({"symbol": symbol, "session": session.isoformat(), "side": setup.side,
+                                   "family": setup.family, "trigger": setup.trigger, "reason": reason})
+    return {"point_in_time_and_ordering_problems": problems, "duplicate_ideas": [list(map(str, d)) for d in duplicates],
+            "duplicate_event_ids": [k for k, n in event_ids.items() if n > 1],
+            "missed_triggers": missed, "missed_trigger_reasons": dict(Counter(m["reason"] for m in missed))}
+
+
+def compare_reference(ideas) -> list[dict]:
+    reference = json.loads((ROOT / "reference_alerts.json").read_text(encoding="utf-8"))["alerts"]
+    rows = []
+    for alert in reference:
+        session = date.fromisoformat(alert["session"])
+        matches = [(i, e) for i in ideas for e in i.events if i.symbol == alert["symbol"]
+                   and e.type == alert["event"] and e.at.astimezone(IST).date() == session]
+        found = matches[0] if matches else None
+        row = {"reference": alert["id"], "symbol": alert["symbol"], "event": alert["event"], "session": alert["session"],
+               "external": alert["published"], "reproduced": bool(found)}
+        if found:
+            idea, event = found
+            row["ours"] = {"at": event.at.astimezone(IST).strftime("%Y-%m-%d %H:%M IST"), "price": event.price,
+                           "detail": {k: v for k, v in event.detail.items() if k != "reasons"},
+                           "contract": idea.contract["label"] if idea.contract else None,
+                           "notified": idea.notify, "idea_opened": idea.entry_at.astimezone(IST).isoformat()}
+        rows.append(row)
+    return rows
+
+
+async def run(sessions: list[date], fetch_missing: bool = True, persist: bool = True,
+              warmup_sessions: int = 5) -> dict:
+    """Simulate warm-up sessions first so ideas already open when the window starts are carried in."""
+    gate = test_mode_status()
+    if persist and not gate["active"]:
+        raise SystemExit(f"Test mode is not active ({gate['reason']}); see {gate['settings_file']}")
+    params = load_params()
+    universe = members()
+    fno = option_underlyings()
+    daily = {s: _load(UNIVERSE / "day" / f"{s}.json") for s in universe}
+    daily = {s: bars for s, bars in daily.items() if bars}
+    intraday = {s: by_session(_load(UNIVERSE / "15minute" / f"{s}.json")) for s in daily}
+    contexts = {s: daily_contexts(s, bars) for s, bars in daily.items()}
+    with_intraday = sorted({d for days in intraday.values() for d in days if d < min(sessions)})
+    warm = with_intraday[-warmup_sessions:] if warmup_sessions else []
+    simulated = warm + sessions
+    notes: list[Note] = []
+    ideas = []
+    for symbol, bars in daily.items():
+        flat = [b for day in intraday[symbol].values() for b in day]
+        ideas += simulate_equity(symbol, bars, flat, 15, simulated, params, notes, contexts=contexts[symbol])
+
+    def run_options(record: list[Note]):
+        found = []
+        for symbol in sorted(fno & set(daily)):
+            five = _load(UNIVERSE / "5minute" / f"{symbol}.json")
+            if not five:
+                continue
+            contracts = load_contracts(symbol)
+            cached = {c.tradingsymbol for c in contracts if (UNIVERSE / "options" / f"{c.tradingsymbol}.json").exists()}
+            found += simulate_options(symbol, daily[symbol], five, simulated, contracts,
+                                      option_bars(cached, contracts), params, record, contexts=contexts[symbol])
+        return found
+
+    first: list[Note] = []
+    option_ideas = run_options(first)
+    missing = sorted({n.detail for n in first if n.code == "OPTION_HISTORY_MISSING"})
+    if missing and fetch_missing:
+        await fetch_option_history(missing, min(simulated), max(sessions))
+        first = []
+        option_ideas = run_options(first)
+    notes += first
+    ideas += option_ideas
+    apply_notification_budget(ideas, params)
+    window = {s.isoformat() for s in sessions}
+    ideas = [i for i in ideas if any(e.at.astimezone(IST).date().isoformat() in window for e in i.events)]
+    notes = [n for n in notes if n.session in sessions]
+
+    report = {"generated_at": datetime.now(timezone.utc).isoformat(), "mode": "REPLAY", "label": gate["label"],
+              "sessions": [s.isoformat() for s in sessions], "warmup_sessions": [s.isoformat() for s in warm],
+              "config_version": params["config_version"],
+              "algorithm_version": params["algorithm_version"], "universe": "NIFTY TOTAL MARKET",
+              "symbols_with_data": len(daily), "fno_symbols": len(fno & set(daily)),
+              "ideas_in_window": len(ideas), "ideas_notified": sum(i.notify for i in ideas),
+              "notification_budget": params["notifications"]}
+    by_type = Counter((e.at.astimezone(IST).date().isoformat(), i.kind, e.type) for i in ideas for e in i.events)
+    report["event_counts"] = [{"session": s, "kind": k, "event": t, "count": n} for (s, k, t), n in sorted(by_type.items())]
+    report["new_ideas_per_session"] = dict(Counter(e.at.astimezone(IST).date().isoformat() for i in ideas for e in i.events
+                                                   if e.type == "NEW_IDEA"))
+    outcomes = Counter(i.events[-1].type if i.status == "CLOSED" else f"OPEN_{i.horizon}" for i in ideas)
+    report["outcomes"] = dict(outcomes)
+    report["validation"] = validate(ideas, notes, intraday, params, sessions, contexts)
+    report["reference_comparison"] = compare_reference(ideas)
+    report["notes"] = dict(Counter(n.code for n in notes))
+    report["top_ranked_at_each_close"] = {}
+    indexed = {s: {c.session: c for c in rows} for s, rows in contexts.items()}
+    for session in sessions:
+        at_close = {s: rows[session] for s, rows in indexed.items() if session in rows}
+        ranked = rank_universe(at_close, universe, params, lambda s: load_contracts(s) if s in fno else [])
+        report["top_ranked_at_each_close"][session.isoformat()] = {
+            "buy": [f"{r['rank']}. {r['symbol']} ({r['family']}, score {r['score']})" for r in ranked["buy"]],
+            "sell": [f"{r['rank']}. {r['symbol']} ({r['family']}, score {r['score']})" for r in ranked["sell"]],
+            "candidates": ranked["all_candidates"]}
+    if persist:
+        store = IdeaStore(Path(gate["database"]), "REPLAY")
+        store.initialize()
+        store.clear_replay({"BREAKOUT", "PULLBACK", "INTRADAY_BREAKOUT", "INTRADAY_BREAKDOWN"})
+        created = store.save_ideas(ideas, label=gate["label"])
+        report["inbox_items_created"] = len(created)
+    REPORTS.mkdir(parents=True, exist_ok=True)
+    name = f"replay_{min(sessions)}_{max(sessions)}"
+    (REPORTS / f"{name}.json").write_text(json.dumps(report, indent=1, default=str), encoding="utf-8")
+    return report
+
+
+if __name__ == "__main__":
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--sessions", nargs="+", default=["2026-09-29", "2026-09-30", "2026-10-01"])
+    parser.add_argument("--no-fetch", action="store_true")
+    args = parser.parse_args()
+    result = asyncio.run(run([date.fromisoformat(s) for s in args.sessions], fetch_missing=not args.no_fetch))
+    summary = {k: v for k, v in result.items() if k not in {"event_counts", "top_ranked_at_each_close", "validation"}}
+    summary["validation"] = {k: v for k, v in result["validation"].items() if k != "missed_triggers"}
+    print(json.dumps(summary, indent=1, default=str))

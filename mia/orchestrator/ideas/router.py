@@ -1,0 +1,312 @@
+"""HTTP surface for stock / option ideas, the approval inbox and TEST / HISTORICAL REPLAY."""
+from __future__ import annotations
+
+import asyncio
+import json
+from datetime import date, datetime, timedelta, timezone
+from pathlib import Path
+from typing import Any
+
+from fastapi import APIRouter, Body, HTTPException, Query
+from pydantic import BaseModel, Field
+
+from orchestrator import test_mode
+from orchestrator.candles import Candle
+from orchestrator.ideas.params import load_params
+from orchestrator.ideas.service import IdeasService, idea_segment, top_view
+from orchestrator.ideas.series import IST, Bar, bars_from_kite
+from orchestrator.ideas.store import IdeaStore
+from orchestrator.inbox import SEGMENTS, forwarding_enabled, trade_event_text
+from orchestrator.option_charts import chart_projection
+
+REPLAY_DATA = Path(__file__).resolve().parents[2] / "replay_lab" / "data" / "universe"
+REPLAY_REPORTS = Path(__file__).resolve().parents[2] / "replay_lab" / "reports"
+DISCLAIMER = ("Decision support only — not investment advice. Ideas are rule-based observations and require "
+              "approval before any notification is forwarded. No orders are placed.")
+
+
+class Decision(BaseModel):
+    note: str = Field(default="", max_length=500)
+
+
+class ReplayRun(BaseModel):
+    sessions: list[date] = Field(min_length=1, max_length=10)
+
+
+def _candles(bars: list[Bar], minutes: int, interval: str) -> list[Candle]:
+    out = []
+    for bar in bars:
+        start = bar.ts.astimezone(timezone.utc)
+        out.append(Candle(start, start + timedelta(minutes=minutes), bar.open, bar.high, bar.low, bar.close,
+                          int(bar.volume), True, interval))
+    return out
+
+
+def build_router(config, service: IdeasService, live: IdeaStore) -> APIRouter:
+    router = APIRouter()
+    replay_tasks: dict[str, Any] = {"running": False, "last_error": None}
+
+    def replay_store(require_active: bool = False) -> IdeaStore:
+        gate = test_mode.status()
+        if not gate["enabled"] or (require_active and not gate["active"]):
+            raise HTTPException(403, f"Test mode unavailable: {gate['reason']}")
+        store = IdeaStore(Path(gate["database"]), "REPLAY")
+        store.initialize()
+        return store
+
+    def store_for(mode: str) -> IdeaStore:
+        if mode == "live":
+            return live
+        if mode == "replay":
+            return replay_store()
+        raise HTTPException(422, "mode must be live or replay")
+
+    @router.get("/api/orchestrator/test-mode")
+    async def test_mode_status():
+        return test_mode.status()
+
+    @router.get("/api/orchestrator/ideas/top")
+    async def top(n: int = Query(default=5, ge=1, le=20)):
+        scan = live.latest_scan()
+        view = top_view(scan, live.ideas(limit=300), n)
+        return {"mode": "LIVE", "as_of": view["as_of"], "buy": view["buy"], "sell": view["sell"],
+                "stocks": view["stocks"], "fno": view["fno"],
+                "scan": {k: scan.get(k) for k in ("scan_id", "created_at", "as_of", "universe", "config_version",
+                                                  "algorithm_version", "all_candidates")} if scan else None,
+                "state": service.state, "test_mode": test_mode.status(), "disclaimer": DISCLAIMER}
+
+    @router.post("/api/orchestrator/ideas/scan")
+    async def scan_now():
+        if service.state["state"] != "RUNNING":
+            asyncio.create_task(service.scan())
+            await asyncio.sleep(0)
+        return service.state
+
+    @router.get("/api/orchestrator/ideas/status")
+    async def scan_status():
+        return service.state
+
+    @router.get("/api/orchestrator/ideas")
+    async def ideas(mode: str = "live", status: str | None = None, limit: int = Query(default=100, ge=1, le=500),
+                    notified_only: bool = False, segment: str | None = None):
+        store = store_for(mode)
+        if segment is not None and segment.upper() not in SEGMENTS:
+            raise HTTPException(422, "segment must be STOCK or FNO")
+        filtered = notified_only or segment is not None
+        items = store.ideas(status=status, limit=5000 if filtered else limit)
+        for item in items:
+            item["segment"] = idea_segment(item)
+        if notified_only:
+            items = [i for i in items if i.get("notify", True)
+                     and any(e["event_id"] not in set(i.get("silent_events") or []) for e in i["events"])]
+        if segment is not None:
+            items = [i for i in items if i["segment"] == segment.upper()]
+        items = items[:limit]
+        return {"mode": mode.upper(), "items": items, "test": mode == "replay",
+                "label": test_mode.status()["label"] if mode == "replay" else None, "disclaimer": DISCLAIMER}
+
+    def find_idea(store: IdeaStore, idea_id: str) -> dict:
+        found = [i for i in store.ideas(limit=1000) if i["idea_id"] == idea_id]
+        if not found:
+            raise HTTPException(404, "Idea not found")
+        return found[0]
+
+    async def idea_bars(idea: dict, mode: str, use_contract: bool, timeframe: str) -> tuple[list[Bar], int, str]:
+        """Bars for the idea's own instrument: replay history files, or Kite for live ideas."""
+        contract = idea.get("contract") or {}
+        minutes = {"5m": 5, "15m": 15, "60m": 60, "day": 375}[timeframe]
+        if mode == "replay":
+            if use_contract:
+                path, minutes, timeframe = REPLAY_DATA / "options" / f"{contract['tradingsymbol']}.json", 5, "5m"
+            else:
+                folder = {"5m": "5minute", "15m": "15minute", "60m": "15minute", "day": "day"}[timeframe]
+                path = REPLAY_DATA / folder / f"{idea['symbol']}.json"
+                minutes, timeframe = ({"5minute": 5, "15minute": 15, "day": 375}[folder],
+                                      {"5minute": "5m", "15minute": "15m", "day": "day"}[folder])
+            if not path.exists():
+                raise HTTPException(404, "Replay history for this instrument is not cached")
+            return bars_from_kite(json.loads(path.read_text(encoding="utf-8"))["candles"]), minutes, timeframe
+        token = contract.get("instrument_token") if use_contract else None
+        if token is None:
+            tokens, _ = await service.catalogue()
+            token = tokens.get(idea["symbol"])
+        if token is None:
+            raise HTTPException(503, "Instrument token unavailable")
+        now = datetime.now(timezone.utc)
+        bars = await service._history(int(token), timeframe, now - timedelta(days=365 if timeframe == "day" else 20), now)
+        return bars, minutes, timeframe
+
+    @router.get("/api/orchestrator/ideas/{idea_id}/review")
+    async def idea_review(idea_id: str, mode: str = "live", narrative: bool = False):
+        from orchestrator.ideas.review import review_idea, review_prompt
+        idea = find_idea(store_for(mode), idea_id)
+        option = idea["kind"] == "OPTION"
+        bars, minutes, _ = await idea_bars(idea, mode, option, "5m" if option else "15m")
+        review = review_idea(idea, bars, minutes)
+        review["mode"] = mode.upper()
+        if narrative:
+            import httpx
+            from orchestrator.local_llm import generate
+            prompt = review_prompt(review, idea["events"][0]["detail"].get("reasons", idea["reasons"]))
+            try:
+                text, model = await generate(config.ollama_base_url, config.ollama_model, prompt)
+                review["narrative"] = text
+                review["narrative_model"] = f"{model} (local Ollama; explains the computed facts only)"
+            except (httpx.HTTPError, ValueError, KeyError) as exc:
+                review["narrative_error"] = f"Local Ollama unavailable: {type(exc).__name__}"
+        return review
+
+    @router.get("/api/orchestrator/ideas/{idea_id}/chart")
+    async def idea_chart(idea_id: str, mode: str = "live", instrument: str = "auto",
+                         timeframe: str = Query(default="15m", pattern="^(5m|15m|60m|day)$")):
+        idea = find_idea(store_for(mode), idea_id)
+        use_contract = idea["kind"] == "OPTION" and instrument in {"auto", "contract"}
+        contract = idea.get("contract") or {}
+        if use_contract:
+            identity = {**contract, "provider_symbol": f"NFO:{contract['tradingsymbol']}", "kind": "OPTION_CONTRACT"}
+        else:
+            identity = {"underlying": idea["symbol"], "provider_symbol": f"NSE:{idea['symbol']}",
+                        "tradingsymbol": idea["symbol"], "kind": "EQUITY"}
+        bars, minutes, timeframe = await idea_bars(idea, mode, use_contract, timeframe)
+        candles = _candles(bars[-400:], minutes, timeframe)
+        if not candles:
+            raise HTTPException(503, "No closed candles available")
+        opened = idea["events"][0]["detail"] if idea["events"] else {}
+        initial_stop = opened.get("stop", idea["stop"])
+        levels = {"entry": idea["entry"], "stop": initial_stop}
+        if idea["stop"] != initial_stop:
+            levels["trailing_stop" if use_contract else "current_stop"] = idea["stop"]
+        if use_contract:
+            levels.update({f"target_{n}": t for n, t in enumerate(idea["targets"], 1)})
+            identity.update(entry=idea["entry"], option_stop=initial_stop,
+                            underlying_invalidation=idea.get("underlying_invalidation"))
+        else:
+            levels["target"] = idea["targets"][0]
+            if opened.get("targets") and opened["targets"][0] != idea["targets"][0]:
+                levels["initial_target"] = opened["targets"][0]
+        projection = await asyncio.to_thread(chart_projection, candles, identity, timeframe)
+        projection["premium_levels" if use_contract else "price_levels"] = levels
+        projection["price_axis"] = "OPTION_PREMIUM" if use_contract else "UNDERLYING_PRICE"
+        projection["idea_id"], projection["mode"] = idea_id, mode.upper()
+        projection["markers"] = [{"time": int(datetime.fromisoformat(e["at"]).timestamp()) - minutes * 60,
+                                  "type": e["type"], "price": e["price"]} for e in idea["events"]]
+        projection["warnings"] = [w for w in projection["warnings"] if "NIFTY" not in w] + [
+            "Lines show this idea's own levels; the identity header names the exact instrument on this chart."]
+        return projection
+
+    @router.get("/api/orchestrator/inbox")
+    async def inbox(mode: str = "live", status: str | None = None, category: str | None = None,
+                    segment: str | None = None, limit: int = Query(default=100, ge=1, le=500)):
+        store = store_for(mode)
+        if segment is not None and segment.upper() not in SEGMENTS:
+            raise HTTPException(422, "segment must be STOCK or FNO")
+        return {"mode": mode.upper(), "test": mode == "replay",
+                "items": store.inbox.items(status, category, limit, segment.upper() if segment else None),
+                "counts": store.inbox.counts(), "pending_by_segment": store.inbox.pending_by_segment(),
+                "forwarding_enabled": forwarding_enabled() and mode == "live",
+                "label": test_mode.status()["label"] if mode == "replay" else None}
+
+    @router.post("/api/orchestrator/inbox/events")
+    async def accept_event(event: dict = Body(...)):
+        """External services (Trade Tracker) submit lifecycle events here for approval."""
+        event_id = event.get("event_id")
+        if not isinstance(event_id, str) or not event_id.strip():
+            raise HTTPException(422, "A stable event_id is required")
+        if event.get("mode") == "SHADOW":
+            return {"status": "skipped", "reason": "SHADOW mode events are not notifications"}
+        title, message = trade_event_text(event)
+        try:
+            item = live.inbox.accept(event_id=event_id, source="TRACKER", category="TRADE", title=title,
+                                     message=message, payload=event, symbol=event.get("underlying"),
+                                     event_at=event.get("event_timestamp"))
+        except ValueError as exc:
+            raise HTTPException(409, str(exc)) from exc
+        return {"status": "accepted", "event_id": item["event_id"], "inbox_status": item["status"]}
+
+    @router.post("/api/orchestrator/inbox/{event_id}/approve")
+    async def approve(event_id: str, mode: str = "live", body: Decision | None = None):
+        result = decide(event_id, mode, True, body)
+        if mode == "live" and result.get("category") == "STOCK_IDEA":
+            await _queue_equity_handoff(result, service, live)
+        return result
+
+    @router.post("/api/orchestrator/inbox/{event_id}/reject")
+    async def reject(event_id: str, mode: str = "live", body: Decision | None = None):
+        return decide(event_id, mode, False, body)
+
+    def decide(event_id: str, mode: str, approve_it: bool, body: Decision | None):
+        store = store_for(mode)
+        try:
+            return store.inbox.decide(event_id, approve_it, (body or Decision()).note)
+        except KeyError as exc:
+            raise HTTPException(404, "Inbox item not found") from exc
+        except ValueError as exc:
+            raise HTTPException(409, str(exc)) from exc
+
+    async def _queue_equity_handoff(inbox_item: dict, svc: "IdeasService", store: IdeaStore) -> None:
+        """Build an EquityIdea contract from the approved inbox item and queue it for Trade Tracker delivery."""
+        import logging
+        _log = logging.getLogger(__name__)
+        from market_contracts.trades import EquityIdea
+        try:
+            payload = inbox_item.get("payload", {})
+            idea_id = payload.get("idea_id")
+            if not idea_id:
+                return
+            ideas = store.ideas(limit=2000)
+            idea = next((i for i in ideas if i["idea_id"] == idea_id), None)
+            if not idea:
+                return
+            tokens, _ = await svc.catalogue()
+            token = tokens.get(idea["symbol"])
+            if not token:
+                _log.warning("equity_handoff_no_token symbol=%s idea_id=%s", idea["symbol"], idea_id)
+                return
+            contract = EquityIdea(
+                idea_id=idea_id,
+                symbol=idea["symbol"],
+                side=idea["side"],
+                horizon=idea["horizon"],
+                entry=idea["entry"],
+                stop=idea["stop"],
+                targets=idea["targets"],
+                triggered_at=idea["entry_at"],
+                mode="ALERT",
+                instrument_token=int(token),
+                score=idea.get("score"),
+                reasons=idea.get("reasons") or [],
+            )
+            store.save_equity_handoff(idea_id, contract.model_dump(mode="json"))
+        except Exception as exc:
+            _log.warning("equity_handoff_failed idea_id=%s error=%s", payload.get("idea_id"), exc)
+
+    @router.post("/api/orchestrator/replay/ideas")
+    async def run_replay(body: ReplayRun):
+        replay_store(require_active=True)
+        if replay_tasks["running"]:
+            raise HTTPException(409, "A replay is already running")
+        from replay_lab.replay_ideas import run
+        replay_tasks["running"] = True
+        try:
+            report = await asyncio.to_thread(lambda: asyncio.run(run(sorted(body.sessions))))
+        except SystemExit as exc:
+            raise HTTPException(403, str(exc)) from exc
+        finally:
+            replay_tasks["running"] = False
+        return {k: v for k, v in report.items() if k != "event_counts"}
+
+    @router.get("/api/orchestrator/replay/ideas/report")
+    async def replay_report():
+        replay_store()
+        reports = sorted(REPLAY_REPORTS.glob("replay_*.json"), key=lambda p: p.stat().st_mtime)
+        if not reports:
+            raise HTTPException(404, "No replay report yet")
+        return json.loads(reports[-1].read_text(encoding="utf-8"))
+
+    @router.get("/api/orchestrator/ideas/config")
+    async def ideas_config():
+        params = load_params()
+        return {"config_version": params["config_version"], "algorithm_version": params["algorithm_version"],
+                "parameters": {k: v for k, v in params.items() if k != "config_version"}}
+
+    return router

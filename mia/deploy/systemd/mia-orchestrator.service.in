@@ -1,0 +1,29 @@
+[Unit]
+Description=MIA Orchestrator (:8001)
+After=network-online.target mia-athena.service
+Wants=network-online.target mia-athena.service
+PartOf=mia.target
+StartLimitBurst=5
+StartLimitIntervalSec=120
+
+[Service]
+Type=simple
+User=@USER@
+Group=@USER@
+WorkingDirectory=@APP_DIR@
+EnvironmentFile=-/etc/mia/orchestrator.env
+Environment=PYTHONPATH=@APP_DIR@
+Environment=PYTHONUNBUFFERED=1
+# Single worker: delivery/forwarding loops and in-process events must not run twice.
+ExecStart=@APP_DIR@/.venv/bin/uvicorn orchestrator.main:app --host 127.0.0.1 --port 8001
+Restart=on-failure
+RestartSec=5
+TimeoutStopSec=20
+StandardOutput=journal
+StandardError=journal
+SyslogIdentifier=mia-orchestrator
+PrivateTmp=true
+NoNewPrivileges=true
+
+[Install]
+WantedBy=mia.target

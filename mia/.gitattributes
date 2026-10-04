@@ -1,0 +1,17 @@
+# Normalise all text to LF in the repository, whatever each machine's core.autocrlf is.
+# Without this, Windows git (autocrlf=input) and WSL/VS Code git disagree about CRLF working
+# files and WSL reports hundreds of phantom "modified" files.
+* text=auto
+
+# Scripts executed inside WSL/Linux must keep LF even on Windows clones (core.autocrlf=true).
+*.sh            text eol=lf
+*.service       text eol=lf
+*.service.in    text eol=lf
+*.target        text eol=lf
+*.env.example   text eol=lf
+.nvmrc          text eol=lf
+requirements/*.txt text eol=lf
+deploy/**       text eol=lf
+Caddyfile       text eol=lf
+# Windows PowerShell scripts.
+*.ps1           text eol=crlf

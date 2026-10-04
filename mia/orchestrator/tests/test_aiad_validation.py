@@ -1,0 +1,117 @@
+"""AIAD advisory validation: bounded, non-blocking, every outcome recorded (SIMULATED decisions only)."""
+from __future__ import annotations
+
+import httpx
+import pytest
+
+from orchestrator import aiad_validation as av
+from orchestrator.storage import Repository
+
+CFG = {"enabled": True, "url": "http://aiad.test", "token": "test-token"}
+
+
+def _decision(decision_id: str = "SIMULATED-1", kind: str = "WATCH_CE") -> dict:
+    return {"decision_id": decision_id, "instrument": "NIFTY", "decision": kind, "mode": "SHADOW",
+            "data_confidence": "HIGH", "data_conflict": False, "created_at": "2026-10-05T04:00:00+00:00",
+            "reasons": ["SIMULATED test decision"], "forecast_id": "f-1", "observations": []}
+
+
+def _ok(contradictions=(), level="LIVE_FRESH", missing=()) -> dict:
+    return {"status": "ok", "data_quality": {"level": level},
+            "model_path": [{"model_id": "qwen3:8b", "mode": "fast", "outcome": "passed"}],
+            "result": {"summary": "s", "drivers": [], "contradictions": list(contradictions),
+                       "missing_information": list(missing)}}
+
+
+@pytest.fixture()
+def repo(tmp_path):
+    r = Repository(tmp_path / "orchestrator.sqlite3")
+    r.initialize()
+    av._recent.clear()
+    return r
+
+
+def _client(handler) -> httpx.Client:
+    return httpx.Client(base_url=CFG["url"], transport=httpx.MockTransport(handler))
+
+
+def _run(repo, handler, decision=None):
+    decision = decision or _decision()
+    av._pending += 1
+    av._write(repo, {"decision_id": decision["decision_id"], "requested_at": av._now(), "instrument": "NIFTY",
+                     "decision": decision["decision"], "status": "PENDING", "request_json": "{}"})
+    av._run(repo, decision, av.build_request(decision), CFG, _client(handler))
+    return av.list_validations(repo, decision_id=decision["decision_id"])[0]
+
+
+@pytest.mark.parametrize("result,expected", [
+    (_ok(), "SUPPORTED"),
+    (_ok(contradictions=["VWAP below"]), "CONTRADICTED"),
+    (_ok(level="STALE"), "INCONCLUSIVE"),
+    (_ok(missing=["option chain"]), "INCONCLUSIVE"),
+])
+def test_assessment_is_recorded_with_model(repo, result, expected):
+    row = _run(repo, lambda req: httpx.Response(200, json={"job_id": "j", "status": "done", "result": result}))
+    assert row["status"] == expected and row["model_used"] == "qwen3:8b"
+    assert row["result"]["assessment_rule"] == av.ASSESSMENT_RULE
+    assert row["latency_ms"] is not None and row["completed_at"]
+
+
+def test_request_carries_decision_evidence_and_bearer(repo):
+    seen = {}
+
+    def handler(req):
+        seen["auth"] = req.headers["authorization"]
+        seen["body"] = req.read()
+        return httpx.Response(200, json={"job_id": "j", "status": "done", "result": _ok()})
+    _run(repo, handler)
+    assert seen["auth"] == "Bearer test-token"
+    assert b'"task":"explain_decision"' in seen["body"].replace(b" ", b"")
+    assert b"forecast_id" not in seen["body"]  # only the curated context fields are sent
+
+
+@pytest.mark.parametrize("handler,status,code", [
+    (lambda r: (_ for _ in ()).throw(httpx.ConnectError("down")), "UNAVAILABLE", "AIAD_UNAVAILABLE"),
+    (lambda r: (_ for _ in ()).throw(httpx.ReadTimeout("slow")), "ERROR", "TIMEOUT"),
+    (lambda r: httpx.Response(401, json={}), "ERROR", "AUTH_FAILED"),
+    (lambda r: httpx.Response(429, json={}), "ERROR", "RESOURCE_EXHAUSTED"),
+    (lambda r: httpx.Response(200, json={"job_id": "j", "status": "failed", "error": "boom"}), "ERROR", "AIAD_ERROR"),
+    (lambda r: httpx.Response(200, json={"job_id": "j", "status": "done", "result": {"status": "rejected"}}), "ERROR", "CONTEXT_ERROR"),
+    (lambda r: httpx.Response(200, json={"job_id": "j", "status": "done", "result": {"status": "unavailable", "model_path": []}}), "UNAVAILABLE", "MODEL_UNAVAILABLE"),
+    (lambda r: httpx.Response(200, json={"job_id": "j", "status": "done", "result": {"status": "unavailable", "model_path": [{"model_id": "qwen3:8b", "failure_type": "schema_invalid"}]}}), "UNAVAILABLE", "INVALID_RESPONSE"),
+])
+def test_failures_are_visible_not_swallowed(repo, handler, status, code):
+    row = _run(repo, handler)
+    assert (row["status"], row["error_code"]) == (status, code)
+    assert av._pending == 0
+
+
+def test_submit_is_off_without_token_and_skips_no_trade(repo, monkeypatch):
+    monkeypatch.delenv("AIAD_CLIENT_TOKEN", raising=False)
+    assert av.submit(repo, _decision()) is None
+    monkeypatch.setenv("AIAD_CLIENT_TOKEN", "t")
+    assert av.submit(repo, _decision(kind="NO_TRADE")) is None
+    monkeypatch.setenv("AIAD_VALIDATION", "off")
+    assert av.submit(repo, _decision()) is None
+
+
+def test_submit_never_raises_and_rate_limits(repo, monkeypatch):
+    monkeypatch.setenv("AIAD_CLIENT_TOKEN", "t")
+    def down(*_a, **_k):  # AIAD down
+        raise httpx.ConnectError("connection refused")
+    monkeypatch.setattr(av, "_call", down)
+    assert av.submit(repo, _decision("SIMULATED-a")) == "PENDING"
+    assert av.submit(repo, _decision("SIMULATED-b")) is None  # same signal within cooldown
+    av._executor.submit(lambda: None).result(timeout=30)       # drain the worker
+    row = av.list_validations(repo, decision_id="SIMULATED-a")[0]
+    assert row["status"] == "UNAVAILABLE" and row["error_code"] == "AIAD_UNAVAILABLE"
+    monkeypatch.setattr(av, "_write", lambda *a, **k: (_ for _ in ()).throw(RuntimeError("disk")))
+    assert av.submit(repo, _decision("SIMULATED-c", "ALERT_PE")) is None  # storage failure is contained
+
+
+def test_queue_bound_records_resource_exhausted(repo, monkeypatch):
+    monkeypatch.setenv("AIAD_CLIENT_TOKEN", "t")
+    monkeypatch.setattr(av, "_pending", av.MAX_PENDING)
+    assert av.submit(repo, _decision("SIMULATED-q")) == "ERROR"
+    row = av.list_validations(repo, decision_id="SIMULATED-q")[0]
+    assert row["error_code"] == "RESOURCE_EXHAUSTED"

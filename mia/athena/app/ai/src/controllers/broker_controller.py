@@ -1,0 +1,309 @@
+from __future__ import annotations
+
+import httpx
+from datetime import date
+from datetime import date as _date, timedelta as _td
+from fastapi import APIRouter, HTTPException, Query
+
+from src.dto.broker_dto import BrokerAccountCreateDTO
+
+router = APIRouter()
+
+@router.get('/broker/kite/dashboard/indices')
+def dashboard_indices():
+    from src.services.market_data.dashboard_market import catalogue
+    try: return catalogue()
+    except Exception as error: raise HTTPException(503, 'Index catalogue unavailable; check broker connection') from error
+
+
+@router.get('/broker/kite/dashboard/members')
+def dashboard_members(symbol: str = Query(min_length=1,max_length=80)):
+    from src.services.market_data.dashboard_market import members
+    try: return members(symbol)
+    except Exception as error: raise HTTPException(503, 'Index members unavailable from source') from error
+
+
+@router.get('/broker/kite/dashboard/quotes')
+def dashboard_quotes(symbols: list[str] = Query()):
+    from src.services.market_data.dashboard_market import quotes
+    try: return quotes(symbols)
+    except Exception as error: raise HTTPException(503, 'Quotes unavailable; check broker connection') from error
+
+@router.get('/broker/kite/trade-journal')
+def trade_journal(session_date: date | None = None):
+    from src.services.trade_journal import capture
+    result = capture(session_date=session_date.isoformat() if session_date else None)
+    result.pop('_account', None)
+    return result
+
+
+from pydantic import BaseModel, Field
+
+class TradeReview(BaseModel):
+    session_date: date | None = None
+    system_decision_id: str = Field(default='', max_length=120)
+    liquid_observation: str = Field(default='', max_length=1000)
+    lesson: str = Field(default='', max_length=1000)
+
+
+@router.post('/broker/kite/trade-journal/{trade_id}/review')
+def trade_review(trade_id: str, body: TradeReview):
+    from src.services.trade_journal import save_note
+    try:
+        note=body.model_dump(exclude={'session_date'})
+        save_note(trade_id, note, body.session_date.isoformat() if body.session_date else None)
+    except ValueError as error:
+        raise HTTPException(409, str(error)) from error
+    return {'status':'SAVED'}
+
+
+def _facade():
+    from src.controllers import news_controller
+
+    return news_controller
+
+
+def _is_stale_request_token_message(message: str) -> bool:
+    msg = str(message or "").lower()
+    return ("token is invalid or has expired" in msg) or ("request token is invalid or has expired" in msg)
+
+
+@router.get("/broker/accounts")
+def broker_list() -> list[dict]:
+    return _facade().broker_config_service.list_accounts()
+
+
+@router.post("/broker/accounts")
+def broker_add(payload: BrokerAccountCreateDTO) -> dict:
+    try:
+        return _facade().broker_config_service.add_account(payload.nickname, payload.broker, payload.mcpServer)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+
+@router.put("/broker/accounts/{account_id}/activate")
+def broker_activate(account_id: str) -> dict:
+    result = _facade().broker_config_service.set_active(account_id)
+    if result is None:
+        raise HTTPException(status_code=404, detail=f"Account '{account_id}' not found")
+    return result
+
+
+@router.patch("/broker/accounts/{account_id}")
+def broker_update(account_id: str, payload: dict) -> dict:
+    result = _facade().broker_config_service.update_account(account_id, payload)
+    if result is None:
+        raise HTTPException(status_code=404, detail=f"Account '{account_id}' not found")
+    return result
+
+
+@router.delete("/broker/accounts/{account_id}")
+def broker_remove(account_id: str) -> dict:
+    if not _facade().broker_config_service.remove_account(account_id):
+        raise HTTPException(status_code=404, detail=f"Account '{account_id}' not found")
+    return {"removed": account_id}
+
+
+@router.get("/broker/active")
+def broker_active() -> dict:
+    facade = _facade()
+    acc = facade.broker_config_service.get_active_account()
+    return acc or {
+        "id": None,
+        "nickname": "No account connected",
+        "broker": "zerodha",
+        "mcpServer": "kite-mcp-server",
+        "active": False,
+        "addedAt": "",
+    }
+
+
+@router.get("/broker/kite/status")
+def kite_status() -> dict:
+    return _facade().kite_auth_service.get_status()
+
+
+@router.post("/broker/kite/connect")
+def kite_connect(payload: dict) -> dict:
+    facade = _facade()
+    api_key = str(payload.get("api_key", "")).strip()
+    api_secret = str(payload.get("api_secret", "")).strip()
+    request_token = str(payload.get("request_token", "")).strip()
+    if not all([api_key, api_secret, request_token]):
+        raise HTTPException(status_code=400, detail="api_key, api_secret and request_token are all required.")
+    try:
+        return facade.kite_auth_service.exchange_request_token(api_key, api_secret, request_token)
+    except ValueError as exc:
+        if _is_stale_request_token_message(str(exc)) and facade.kite_auth_service.get_status().get("connected"):
+            status = facade.kite_auth_service.get_status()
+            return {
+                "connected": True,
+                "already_connected": True,
+                "user_id": "",
+                "user_name": "",
+                "apiKeyHint": status.get("apiKeyHint", ""),
+                "message": "Kite is already connected; this request token was likely consumed earlier.",
+            }
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+
+
+@router.post("/broker/kite/complete")
+def kite_complete(payload: dict) -> dict:
+    facade = _facade()
+    request_token = str(payload.get("request_token", "")).strip()
+    if not request_token:
+        raise HTTPException(status_code=400, detail="request_token is required.")
+    try:
+        return facade.kite_auth_service.exchange_request_token_with_saved_secret(request_token)
+    except ValueError as exc:
+        if _is_stale_request_token_message(str(exc)) and facade.kite_auth_service.get_status().get("connected"):
+            status = facade.kite_auth_service.get_status()
+            return {
+                "connected": True,
+                "already_connected": True,
+                "user_id": "",
+                "user_name": "",
+                "apiKeyHint": status.get("apiKeyHint", ""),
+                "message": "Kite is already connected; this request token was likely consumed earlier.",
+            }
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+
+
+@router.post("/broker/kite/disconnect")
+def kite_disconnect() -> dict:
+    _facade().kite_auth_service.disconnect()
+    return {"disconnected": True}
+
+
+@router.get("/broker/kite/diagnostics")
+def kite_diagnostics() -> dict:
+    facade = _facade()
+    api_key = (
+        facade.kite_auth_service._read_env("ZERODHA_API_KEY")
+        or facade.kite_auth_service._read_env("KITE_API_KEY")
+    ).strip()
+    access_token = (
+        facade.kite_auth_service._read_env("ZERODHA_ACCESS_TOKEN")
+        or facade.kite_auth_service._read_env("KITE_ACCESS_TOKEN")
+    ).strip()
+    if not api_key or not access_token:
+        return {
+            "connected": False,
+            "checks": [],
+            "permissionIssueDetected": False,
+            "message": "Kite API key/access token not configured.",
+        }
+
+    headers = {
+        "Authorization": f"token {api_key}:{access_token}",
+        "X-Kite-Version": "3",
+    }
+
+    _today = _date.today()
+    _hist_from = (_today - _td(days=30)).isoformat()
+    _hist_to = (_today - _td(days=1)).isoformat()
+    probes = [
+        ("profile", "https://api.kite.trade/user/profile"),
+        ("margins", "https://api.kite.trade/user/margins"),
+        ("quoteLtp", "https://api.kite.trade/quote/ltp?i=NSE:SBIN"),
+        ("quote", "https://api.kite.trade/quote?i=NSE:SBIN"),
+        (
+            "historical",
+            f"https://api.kite.trade/instruments/historical/779521/day"
+            f"?from={_hist_from}%2000:00:00&to={_hist_to}%2023:59:59",
+        ),
+    ]
+
+    checks: list[dict] = []
+    permission_issue = False
+    scope_permission_issue = False
+    token_issue = False
+
+    for name, url in probes:
+        row = {"name": name, "ok": False, "httpStatus": None, "errorType": "", "message": ""}
+        try:
+            resp = httpx.get(url, headers=headers, timeout=8)
+            row["httpStatus"] = int(resp.status_code)
+            payload = resp.json() if resp.text else {}
+            if resp.status_code == 200 and payload.get("status") == "success":
+                row["ok"] = True
+            else:
+                row["errorType"] = str(payload.get("error_type", ""))
+                row["message"] = str(payload.get("message", ""))
+        except Exception as exc:
+            row["message"] = str(exc)
+        if row.get("httpStatus") == 403:
+            msg = str(row.get("message", ""))
+            if "Insufficient permission" in msg:
+                scope_permission_issue = True
+                permission_issue = True
+            if "token" in msg.lower() or "expired" in msg.lower() or not msg:
+                token_issue = True
+                permission_issue = True
+        checks.append(row)
+
+    return {
+        "connected": True,
+        "apiKeyHint": f"{api_key[:4]}…{api_key[-2:]}" if len(api_key) >= 6 else api_key,
+        "checks": checks,
+        "permissionIssueDetected": permission_issue,
+        "scopePermissionIssueDetected": scope_permission_issue,
+        "tokenIssueDetected": token_issue,
+        "message": (
+            "Kite permissions issue detected (403 Insufficient permission). "
+            "Enable Market Quotes + Historical Data access for this app in Kite developer settings, "
+            "then reconnect."
+            if scope_permission_issue
+            else
+            "Kite auth issue detected (403). Your access token may have expired — "
+            "please reconnect via Settings. Kite tokens expire daily at midnight IST."
+            if token_issue
+            else
+            "Kite API returned 403 on one or more probes. Verify app permissions in Kite developer settings and reconnect."
+            if permission_issue
+            else "Diagnostics completed."
+        ),
+    }
+
+
+@router.get("/broker/kite/ws-status")
+def kite_ws_status() -> dict:
+    """Return the current state of the Kite WebSocket live-tick connection."""
+    try:
+        from src.services.market_data.kite_ws_client import ws_status
+        return ws_status()
+    except Exception as exc:
+        return {
+            "connected": False,
+            "running": False,
+            "subscribed_symbols": 0,
+            "cached_ticks": 0,
+            "reconnect_count": 0,
+            "last_connect_error": str(exc),
+        }
+
+
+@router.post("/broker/kite/ws-start")
+def kite_ws_start() -> dict:
+    """
+    Manually start the Kite WebSocket stream.
+
+    Normally the application starts it automatically when the market opens.
+    This endpoint is useful for testing and for reconnecting after a token refresh.
+    """
+    try:
+        from src.services.market_data.kite_ws_client import (
+            start_if_market_open,
+            subscribe_from_holdings,
+            ws_status,
+        )
+        registered = subscribe_from_holdings()
+        started = start_if_market_open()
+        status = ws_status()
+        return {
+            "started": started,
+            "registered_from_holdings": registered,
+            **status,
+        }
+    except Exception as exc:
+        return {"started": False, "error": str(exc)}

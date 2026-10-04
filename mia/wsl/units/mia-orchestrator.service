@@ -1,0 +1,28 @@
+[Unit]
+PartOf=mia.target
+Description=MIA Orchestrator (:8001)
+After=network.target mia-athena.service
+Requires=mia-athena.service
+StartLimitBurst=5
+StartLimitIntervalSec=60s
+
+[Service]
+Type=simple
+WorkingDirectory=/mnt/d/Projects/Market Inteli Assist
+EnvironmentFile=/etc/mia/orchestrator.env
+Environment="PYTHONPATH=/mnt/d/Projects/Market Inteli Assist"
+# Single worker: background loops are singletons, and uvicorn's multi-worker supervisor
+# kills workers whose event loop blocks >5s, which dropped user requests (T-081).
+ExecStart=/opt/mia-venv/bin/uvicorn orchestrator.main:app --host 127.0.0.1 --port 8001
+Restart=on-failure
+RestartSec=5s
+TimeoutStopSec=20s
+StandardOutput=journal
+StandardError=journal
+SyslogIdentifier=mia-orchestrator
+
+PrivateTmp=true
+NoNewPrivileges=true
+
+[Install]
+WantedBy=mia.target

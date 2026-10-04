@@ -1,0 +1,184 @@
+"""Intraday stock-option ideas: daily bias, opening-range break, contract choice and premium levels."""
+from __future__ import annotations
+
+import math
+from dataclasses import dataclass
+from datetime import date, datetime, time, timedelta
+
+from orchestrator.ideas.equity import DailyContext
+from orchestrator.ideas.series import IST, Bar, session_vwap
+
+SESSION_OPEN = time(9, 15)
+
+
+def _norm_cdf(x: float) -> float:
+    return 0.5 * (1 + math.erf(x / math.sqrt(2)))
+
+
+def bs_price(spot: float, strike: float, years: float, vol: float, rate: float, side: str) -> float:
+    if years <= 0 or vol <= 0:
+        return max(spot - strike, 0.0) if side == "CE" else max(strike - spot, 0.0)
+    root = vol * math.sqrt(years)
+    d1 = (math.log(spot / strike) + (rate + vol * vol / 2) * years) / root
+    d2 = d1 - root
+    discount = strike * math.exp(-rate * years)
+    if side == "CE":
+        return spot * _norm_cdf(d1) - discount * _norm_cdf(d2)
+    return discount * _norm_cdf(-d2) - spot * _norm_cdf(-d1)
+
+
+def bs_delta(spot: float, strike: float, years: float, vol: float, rate: float, side: str) -> float:
+    d1 = (math.log(spot / strike) + (rate + vol * vol / 2) * years) / (vol * math.sqrt(years))
+    return _norm_cdf(d1) if side == "CE" else _norm_cdf(d1) - 1
+
+
+def implied_vol(price: float, spot: float, strike: float, years: float, rate: float, side: str) -> float | None:
+    low, high = 0.01, 3.0
+    if years <= 0 or not bs_price(spot, strike, years, low, rate, side) <= price <= bs_price(
+            spot, strike, years, high, rate, side):
+        return None
+    for _ in range(80):
+        mid = (low + high) / 2
+        if bs_price(spot, strike, years, mid, rate, side) < price:
+            low = mid
+        else:
+            high = mid
+    return (low + high) / 2
+
+
+def round_premium(value: float) -> float:
+    step = 1.0 if value >= 20 else 0.5 if value >= 5 else 0.05
+    return round(math.floor(value / step + 0.5) * step, 2)
+
+
+def option_bias(prev: DailyContext) -> str | None:
+    if prev.macd_hist < 0 and prev.close < prev.ema9:
+        return "PE"
+    if prev.macd_hist > 0 and prev.close > prev.ema9:
+        return "CE"
+    return None
+
+
+@dataclass(frozen=True)
+class IntradaySignal:
+    symbol: str
+    side: str
+    bar: Bar
+    spot: float
+    invalidation: float
+    opening_high: float
+    opening_low: float
+    prev_high: float
+    prev_low: float
+    vwap: float
+    volume_ratio: float
+    reasons: tuple[str, ...]
+
+    @property
+    def confirmed_at(self) -> datetime:
+        return self.bar.ts + timedelta(minutes=5)
+
+
+def find_intraday_signal(prev: DailyContext, bars: list[Bar], params: dict,
+                         last_entry: time = time(14, 30)) -> IntradaySignal | None:
+    """First closed 5m bar breaking the opening range and prior-day level beyond VWAP on a volume surge."""
+    side = option_bias(prev)
+    if side is None or not bars:
+        return None
+    opts = params["options"]
+    session = bars[0].session
+    open_at = datetime.combine(session, SESSION_OPEN, IST)
+    range_end = open_at + timedelta(minutes=opts["opening_range_minutes"])
+    opening = [b for b in bars if b.ts < range_end]
+    if not opening:
+        return None
+    or_high, or_low = max(b.high for b in opening), min(b.low for b in opening)
+    vwaps = session_vwap(bars)
+    for index, bar in enumerate(bars):
+        local = bar.ts.astimezone(IST)
+        if bar.ts < range_end or local.time() > last_entry or vwaps[index] is None:
+            continue
+        earlier = [b.volume for b in bars[1:index]]
+        if not earlier or sum(earlier) <= 0:
+            continue
+        ratio = bar.volume / (sum(earlier) / len(earlier))
+        vwap = vwaps[index]
+        if ratio < opts["min_bar_volume_ratio"]:
+            continue
+        if side == "PE" and bar.close < or_low and bar.close < prev.low and bar.close < vwap:
+            invalidation = max(prev.low, vwap, or_low)
+            reasons = (f"broke below opening-range low {or_low:,.2f} and prior-day low {prev.low:,.2f}",
+                       f"below session VWAP {vwap:,.2f}", f"5m volume {ratio:.1f}x the session average",
+                       f"daily momentum negative (MACD histogram {prev.macd_hist:,.2f}, close below EMA9)")
+        elif side == "CE" and bar.close > or_high and bar.close > prev.high and bar.close > vwap:
+            invalidation = min(prev.high, vwap, or_high)
+            reasons = (f"broke above opening-range high {or_high:,.2f} and prior-day high {prev.high:,.2f}",
+                       f"above session VWAP {vwap:,.2f}", f"5m volume {ratio:.1f}x the session average",
+                       f"daily momentum positive (MACD histogram {prev.macd_hist:,.2f}, close above EMA9)")
+        else:
+            continue
+        return IntradaySignal(prev.symbol, side, bar, bar.close, round(invalidation, 2), or_high, or_low,
+                              prev.high, prev.low, round(vwap, 2), round(ratio, 1), reasons)
+    return None
+
+
+@dataclass(frozen=True)
+class Contract:
+    tradingsymbol: str
+    instrument_token: int
+    underlying: str
+    expiry: date
+    strike: float
+    option_type: str
+    lot_size: int
+
+    @property
+    def label(self) -> str:
+        strike = int(self.strike) if self.strike == int(self.strike) else self.strike
+        return f"{self.underlying} {self.expiry.day} {self.expiry.strftime('%b').upper()} {strike} {self.option_type}"
+
+
+def choose_contract(contracts: list[Contract], spot: float, side: str, session: date, params: dict) -> Contract | None:
+    """Nearest expiry with enough days left; first out-of-the-money strike on the idea's side."""
+    minimum = params["options"]["min_days_to_expiry"]
+    eligible = [c for c in contracts if c.option_type == side and (c.expiry - session).days >= minimum]
+    if not eligible:
+        return None
+    expiry = min(c.expiry for c in eligible)
+    chain = [c for c in eligible if c.expiry == expiry]
+    if side == "PE":
+        below = [c for c in chain if c.strike < spot]
+        return max(below, key=lambda c: c.strike) if below else None
+    above = [c for c in chain if c.strike > spot]
+    return min(above, key=lambda c: c.strike) if above else None
+
+
+@dataclass(frozen=True)
+class OptionLevels:
+    entry: float
+    stop: float
+    targets: tuple[float, ...]
+    implied_vol: float
+    delta: float
+    potential_return_pct: float
+
+
+def premium_levels(entry: float, spot: float, invalidation: float, contract: Contract, at: datetime,
+                   params: dict) -> OptionLevels | None:
+    """Map the underlying invalidation to a premium stop with the entry's implied volatility; targets are R multiples."""
+    opts = params["options"]
+    expiry_close = datetime.combine(contract.expiry, time(15, 30), IST)
+    years = (expiry_close - at).total_seconds() / (365 * 86400)
+    rate = opts["risk_free_rate"]
+    vol = implied_vol(entry, spot, contract.strike, years, rate, contract.option_type)
+    if vol is None:
+        return None
+    mapped = bs_price(invalidation, contract.strike, years, vol, rate, contract.option_type)
+    stop = round_premium(min(mapped, entry * (1 - opts["min_risk_pct"] / 100)))
+    if stop <= 0 or stop >= entry:
+        return None
+    risk = entry - stop
+    targets = tuple(round_premium(entry + k * risk) for k in opts["targets_r"])
+    return OptionLevels(round(entry, 2), stop, targets, round(vol, 4),
+                        round(bs_delta(spot, contract.strike, years, vol, rate, contract.option_type), 3),
+                        round((targets[-1] - entry) / entry * 100, 1))

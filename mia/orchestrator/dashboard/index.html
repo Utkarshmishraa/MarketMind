@@ -1,0 +1,277 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>MARKET INTELI ASSIST — NIFTY F&amp;O</title>
+<link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'><rect width='32' height='32' rx='4' fill='%2300d4aa'/><text y='24' x='5' font-size='22' fill='%23060608' font-family='monospace' font-weight='bold'>M</text></svg>" />
+<link rel="stylesheet" href="dashboard.css" />
+</head>
+<body>
+<script>if (window.self !== window.top) document.body.classList.add('embedded-workspace');</script>
+<div id="app">
+
+  <!-- ONE-LINE TOP BAR (R-057): identity, views, NIFTY, providers, mode, time and icon actions -->
+  <header class="topbar compact-topbar">
+    <div class="brand" title="Market Inteli Assist · NIFTY F&amp;O decision support · read-only, no orders">
+      <div class="brand-icon">M</div>
+      <span class="brand-name">Orchestrator</span>
+    </div>
+    <div class="topbar-tabs"></div>
+    <div class="topbar-quote" title="NIFTY 50 · 5-minute analysis">
+      <span class="price-label">NIFTY</span>
+      <span id="nifty-price" class="price-value">—</span>
+      <span id="nifty-change" class="price-change">—</span>
+      <span class="price-sub">H <strong id="nifty-high">—</strong> L <strong id="nifty-low">—</strong> VWAP <strong id="nifty-vwap">—</strong> · <span id="last-updated">Not yet refreshed</span></span>
+    </div>
+    <div class="provider-badges" aria-label="Data providers">
+      <span class="provider-badge" id="provider-zerodha"><span class="dot dot-grey" id="dot-zerodha"></span><span class="pname">Zerodha</span><span class="pstatus" id="pstatus-zerodha">PENDING</span></span>
+      <span class="provider-badge" id="provider-fyers" title="Project Insight upstream; provider provenance is shown in evidence"><span class="dot dot-grey" id="dot-fyers"></span><span class="pname">Insight</span><span class="pstatus" id="pstatus-fyers">PENDING</span></span>
+    </div>
+    <span id="mode-badge" class="mode-badge mode-shadow">SHADOW</span>
+    <div class="topbar-right">
+      <span id="ist-clock" class="clock">--:--:--</span>
+      <span id="countdown" class="countdown">in 30s</span>
+      <button id="refresh-btn" class="icon-btn" type="button" onclick="manualRefresh()" aria-label="Refresh now" title="Refresh now"><span class="spin-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 11a8 8 0 0 0-14.6-4.5L4 8"/><path d="M4 3v5h5"/><path d="M4 13a8 8 0 0 0 14.6 4.5L20 16"/><path d="M20 21v-5h-5"/></svg></span></button>
+    </div>
+  </header>
+
+  <!-- DEMO BANNER -->
+  <div id="demo-banner" class="demo-banner">
+    ⚠ SIMULATED DATA — Markets closed or credentials unavailable. Values are deterministic demo snapshots, not live recommendations.
+  </div>
+
+  <!-- ROW 2: INTEL GRID -->
+  <div class="intel-grid">
+
+    <!-- Card 1: Regime -->
+    <div class="intel-card panel">
+      <div class="section-label">MARKET REGIME</div>
+      <div id="regime-name" class="card-big text-muted">—</div>
+      <div id="regime-conf" class="card-sub2">Confidence —</div>
+      <div class="tech-row">
+        <span class="tech-key">Volatility</span>
+        <span id="regime-volatility" class="tech-val">—</span>
+      </div>
+      <div class="tech-row">
+        <span class="tech-key">EMA Alignment</span>
+        <span id="regime-ema" class="tech-val">—</span>
+      </div>
+      <div class="tech-row">
+        <span class="tech-key">Supertrend</span>
+        <span id="regime-st" class="tech-val">—</span>
+      </div>
+      <div class="tech-row">
+        <span class="tech-key">Price vs VWAP</span>
+        <span id="regime-pvwap" class="tech-val">—</span>
+      </div>
+      <div class="tech-row">
+        <span class="tech-key">RSI Zone</span>
+        <span id="regime-rsi-zone" class="tech-val">—</span>
+      </div>
+      <div id="regime-note" class="card-note" style="margin-top:10px">—</div>
+    </div>
+
+    <!-- Card 2: Direction Signal -->
+    <div class="intel-card panel">
+      <div class="section-label">DIRECTION SIGNAL</div>
+      <div id="signal-value" class="card-big text-muted">—</div>
+      <div id="signal-strength" class="card-sub2">Strength —</div>
+      <div class="tech-row">
+        <span class="tech-key">Data Confidence</span>
+        <span id="signal-conf" class="tech-val">—</span>
+      </div>
+      <div class="tech-row">
+        <span class="tech-key">Provider Agreement</span>
+        <span id="signal-agree" class="tech-val">—</span>
+      </div>
+      <div style="margin-top:10px">
+        <div class="section-label" style="margin-bottom:4px">CONTRIBUTING</div>
+        <div id="signal-factors" class="card-note">—</div>
+      </div>
+      <div style="margin-top:8px">
+        <div class="section-label" style="margin-bottom:4px">OPPOSING</div>
+        <div id="signal-opposing" class="card-note">—</div>
+      </div>
+    </div>
+
+    <!-- Card 3: Technical Snapshot -->
+    <div class="intel-card panel">
+      <div class="section-label">TECHNICAL SNAPSHOT</div>
+      <div class="tech-row">
+        <span class="tech-key">VWAP</span>
+        <span id="tech-vwap" class="tech-val">—</span>
+      </div>
+      <div class="tech-row">
+        <span class="tech-key">EMA 20</span>
+        <span id="tech-ema20" class="tech-val">—</span>
+      </div>
+      <div class="tech-row">
+        <span class="tech-key">EMA 44</span>
+        <span id="tech-ema44" class="tech-val">—</span>
+      </div>
+      <div class="tech-row">
+        <span class="tech-key">EMA 200</span>
+        <span id="tech-ema200" class="tech-val">—</span>
+      </div>
+      <div class="tech-row">
+        <span class="tech-key">Supertrend</span>
+        <span id="tech-st" class="tech-val">—</span>
+      </div>
+      <div class="tech-row">
+        <span class="tech-key">RSI (14)</span>
+        <span id="tech-rsi" class="tech-val">—</span>
+      </div>
+      <div class="tech-row">
+        <span class="tech-key">ATR / ATR%</span>
+        <span id="tech-atr" class="tech-val">—</span>
+      </div>
+      <div class="tech-row">
+        <span class="tech-key">Candles</span>
+        <span id="tech-candles" class="tech-val">—</span>
+      </div>
+    </div>
+
+    <!-- Card 4: Breadth (stub) -->
+    <div class="intel-card panel">
+      <div class="section-label">MARKET BREADTH</div>
+      <div id="breadth-sig" class="card-big text-amber">NEUTRAL</div>
+      <div class="card-sub2">NIFTY-50 Constituent Signal</div>
+      <div class="tech-row">
+        <span class="tech-key">A/D Line</span>
+        <span id="breadth-ad" class="tech-val text-muted">STUB</span>
+      </div>
+      <div class="tech-row">
+        <span class="tech-key">% Above VWAP</span>
+        <span id="breadth-vwap" class="tech-val text-muted">STUB</span>
+      </div>
+      <div class="card-note" style="margin-top:16px; color: var(--amber)">
+        Live breadth feed not yet wired.<br>Signal is NEUTRAL until NIFTY-50 constituent data is available from Insight.
+      </div>
+    </div>
+
+  </div><!-- /intel-grid -->
+
+  <!-- ROW 3: TRADE SETUP -->
+  <div class="setup-panel panel">
+    <div class="setup-header">
+      <div class="section-label" style="margin:0">TRADE SETUP</div>
+      <span id="setup-state-badge" class="state-badge state-no-setup">NO SETUP</span>
+      <span id="setup-quality" class="quality-badge" style="display:none">—</span>
+    </div>
+    <div class="setup-body">
+      <div class="setup-levels">
+        <div class="level-item">
+          <span class="level-label">WATCH LEVEL</span>
+          <span id="setup-watch" class="level-value text-blue">—</span>
+        </div>
+        <div class="level-item">
+          <span class="level-label">ENTRY TRIGGER</span>
+          <span id="setup-entry" class="level-value text-amber">—</span>
+        </div>
+        <div class="level-item">
+          <span class="level-label">INVALIDATION</span>
+          <span id="setup-inv" class="level-value text-red">—</span>
+        </div>
+      </div>
+      <div>
+        <div class="section-label" style="margin-bottom:6px">WARNINGS</div>
+        <div id="setup-warnings" class="setup-warnings"></div>
+        <div id="setup-note" class="setup-note">Trigger a Refresh to run the analysis pipeline.</div>
+      </div>
+    </div>
+  </div>
+
+  <!-- ROW 4: SERVICE HEALTH -->
+  <div class="health-bar">
+    <span class="health-title">SERVICE HEALTH</span>
+    <div id="health-services" class="health-services">
+      <div class="svc-chip"><div class="dot dot-grey"></div><div><div class="svc-name">Orchestrator</div><div class="svc-port">:8001</div></div><span class="svc-lat">—</span></div>
+      <div class="svc-chip"><div class="dot dot-grey"></div><div><div class="svc-name">Athena</div><div class="svc-port">:8000</div></div><span class="svc-lat">—</span></div>
+      <div class="svc-chip"><div class="dot dot-grey"></div><div><div class="svc-name">Insight</div><div class="svc-port">:4173</div></div><span class="svc-lat">—</span></div>
+      <div class="svc-chip"><div class="dot dot-grey"></div><div><div class="svc-name">Tracker</div><div class="svc-port">:8002</div></div><span class="svc-lat">—</span></div>
+      <div class="svc-chip"><div class="dot dot-grey"></div><div><div class="svc-name">Telegram</div><div class="svc-port">:8003</div></div><span class="svc-lat">—</span></div>
+    </div>
+  </div>
+
+  <!-- ROW 5: DECISION AUDIT TRAIL -->
+  <div class="audit-section panel">
+    <div class="audit-header">
+      <div class="section-label" style="margin:0">DECISION AUDIT TRAIL</div>
+      <span id="audit-count" class="card-note">— decisions</span>
+    </div>
+    <div class="audit-scroll">
+      <table class="audit-table">
+        <thead>
+          <tr>
+            <th>TIME (IST)</th>
+            <th>DECISION</th>
+            <th>CONFIDENCE</th>
+            <th>CONFLICT</th>
+            <th>REASONS</th>
+            <th>VERSION</th>
+          </tr>
+        </thead>
+        <tbody id="audit-tbody">
+          <tr><td colspan="6" class="empty-cell">No decisions yet — trigger a Refresh.</td></tr>
+        </tbody>
+      </table>
+    </div>
+  </div>
+
+  <section id="triggered-ideas" class="panel ideas-panel" aria-live="polite">Loading triggered opportunities…</section>
+  <section class="panel" style="padding:24px;margin-top:24px">
+    <h2>Markets &amp; contract watch</h2>
+    <div class="watch-controls">
+      <label>Index / NIFTY 50 stock <select id="market-picker"><option>Discovering instruments…</option></select></label>
+      <button id="watch-market" class="btn" type="button">Watch chart</button>
+      <label>Option underlying <select id="option-underlying"><option>Loading…</option></select></label>
+      <label>Expiry · strike · CE / PE <select id="contract-picker"><option>Select an underlying</option></select></label>
+      <button id="watch-contract" class="btn" type="button">Add contract</button>
+    </div>
+    <p id="watch-status" role="status">Manual watch only. Listed contracts are discovered from Kite; selecting one cannot approve a trade.</p>
+    <button id="sample-option-charts" type="button" class="btn">Load sample CE + PE charts</button>
+    <p id="sample-chart-label" hidden style="color:#facc15;font-size:18px;font-weight:700">SIMULATED UI DATA — sample contracts only. No trade or Telegram notification.</p>
+    <p>Each triggered contract opens 5m, 15m, 1h and daily charts. Change any chart timeframe using its selector. EMA 7 / 9 / 20 / 50 / 100 · Supertrend (7, 3) · intraday VWAP · volume · RSI (14).</p>
+    <div id="option-alert-workspace" aria-live="polite">Checking entry alerts…</div>
+  </section>
+  <section class="panel" style="padding:24px;margin-top:24px">
+    <h2>NIFTY day replay</h2>
+    <p>Replay closed 5-minute candles and compare recorded decisions. Underlying diagnostics only; option trade eligibility requires historical evidence.</p>
+    <label>Session date <input id="replay-date" type="date"></label>
+    <button id="replay-kite" type="button" class="btn">Load session from Kite</button>
+    <label>Chart timeframe <select id="replay-timeframe"><option value="5">5m</option><option value="15">15m</option><option value="60">1h</option></select></label>
+    <button id="replay-download" type="button" class="btn" disabled>Download report</button>
+    <p id="replay-summary" role="status">Loading the most recent available session from Kite…</p>
+    <label>Replay time <input id="replay-position" type="range" min="0" max="0" value="0" style="width:100%"></label>
+    <div id="replay-chart" style="height:340px" aria-label="NIFTY candlestick chart — scroll to zoom, drag to pan"></div>
+    <pre id="replay-detail" style="white-space:pre-wrap;font-size:16px"></pre>
+  </section>
+</div><!-- /app -->
+<script>
+window.readMarketJson = async function(response) {
+  if (!response.headers.get('content-type')?.includes('application/json'))
+    throw new Error(`Service returned HTTP ${response.status}; check Operations and retry.`);
+  try { return await response.json(); }
+  catch { throw new Error(`Service returned an invalid response (HTTP ${response.status}).`); }
+};
+// Fit only after a visible container has its final width (tabs and details start hidden).
+window.fitMarketChart = function(chart, container) {
+  requestAnimationFrame(() => {
+    if (!container.isConnected || container.getBoundingClientRect().width <= 0) return;
+    chart.timeScale().fitContent();
+  });
+};
+</script>
+<script src="dashboard.js"></script>
+<script src="/chart-library.js"></script>
+<script src="/trade-alarm.js"></script>
+<script src="/related-charts.js"></script>
+<script src="/option-alerts.js"></script>
+<script src="/operations.js"></script>
+<script src="/release-ui.js"></script>
+<script src="/ideas-view.js"></script>
+<script src="/workspace.js"></script>
+<script src="/replay-view.js"></script>
+</body>
+</html>

@@ -1,0 +1,9 @@
+[Unit]
+Description=Market Inteli Assist - full stack
+# Services declare WantedBy=mia.target (start) and PartOf=mia.target (stop/restart propagate).
+# The Telegram notifier is intentionally not part of the stack until Orchestrator approval is wired.
+Wants=mia-athena.service mia-orchestrator.service mia-tracker.service mia-client.service
+After=network-online.target
+
+[Install]
+WantedBy=multi-user.target

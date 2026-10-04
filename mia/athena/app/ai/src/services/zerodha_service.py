@@ -1,0 +1,434 @@
+import json
+import os
+from datetime import datetime, timezone
+from pathlib import Path
+
+from src.services.ai_orchestrator import AIOrchestrator
+from src.services import broker_config_service
+
+
+def _load_env_files() -> dict[str, str]:
+    candidates = [
+        Path(__file__).resolve().parents[3] / ".env",
+        Path(__file__).resolve().parents[3] / ".env.local",
+        Path(__file__).resolve().parents[1] / ".env",
+        Path(__file__).resolve().parents[1] / ".env.local",
+    ]
+    values: dict[str, str] = {}
+    for candidate in candidates:
+        if not candidate.exists():
+            continue
+        try:
+            for raw_line in candidate.read_text(encoding="utf-8").splitlines():
+                line = raw_line.strip()
+                if not line or line.startswith("#") or "=" not in line:
+                    continue
+                key, value = line.split("=", 1)
+                key = key.strip()
+                if not key or key in values:
+                    continue
+                values[key] = value.strip().strip('"').strip("'")
+        except Exception:
+            continue
+    return values
+
+
+_FILE_ENV = _load_env_files()
+
+
+def _env(name: str, default: str = "") -> str:
+    value = os.environ.get(name)
+    if value is not None and str(value).strip():
+        return str(value).strip()
+    return str(_FILE_ENV.get(name, default)).strip()
+
+
+def _snapshot_path() -> Path:
+    configured = _env("ZERODHA_SNAPSHOT_PATH")
+    if configured:
+        return Path(configured)
+    return Path(__file__).resolve().parents[4] / "data" / "zerodha" / "holdings_snapshot.json"
+
+
+def _analysis_snapshot_path() -> Path:
+    configured = _env("ZERODHA_ANALYSIS_SNAPSHOT_PATH")
+    if configured:
+        return Path(configured)
+    return Path(__file__).resolve().parents[4] / "data" / "zerodha" / "portfolio_analysis_snapshot.json"
+
+
+def _mutual_funds_snapshot_path() -> Path:
+    configured = _env("MUTUAL_FUNDS_SNAPSHOT_PATH")
+    if configured:
+        return Path(configured)
+    return Path(__file__).resolve().parents[4] / "data" / "zerodha" / "mutual_funds_snapshot.json"
+
+
+def _load_snapshot_mutual_funds() -> list[dict]:
+    """Load mutual fund holdings from snapshot.
+    Supports two layouts:
+      - A standalone file at mutual_funds_snapshot.json: {"mutual_funds": [...]}
+      - Embedded in holdings_snapshot.json under key "mutual_funds"
+    """
+    # Try standalone file first
+    mf_path = _mutual_funds_snapshot_path()
+    if mf_path.exists():
+        try:
+            payload = json.loads(mf_path.read_text(encoding="utf-8"))
+            funds = payload.get("mutual_funds", []) if isinstance(payload, dict) else payload
+            if isinstance(funds, list):
+                return _normalize_mutual_funds(funds)
+        except Exception:
+            pass
+
+    # Fallback: try holdings_snapshot.json["mutual_funds"]
+    try:
+        payload = json.loads(_snapshot_path().read_text(encoding="utf-8"))
+        funds = payload.get("mutual_funds", []) if isinstance(payload, dict) else []
+        return _normalize_mutual_funds(funds)
+    except Exception:
+        return []
+
+
+def _normalize_mutual_funds(raw: list) -> list[dict]:
+    out = []
+    for item in raw:
+        if not isinstance(item, dict):
+            continue
+        nav = float(item.get("navPrice", item.get("nav", 0)) or 0)
+        units = float(item.get("units", 0) or 0)
+        current_value = float(item.get("currentValue", nav * units) or nav * units)
+        cost_value = float(item.get("costValue", item.get("purchaseValue", 0)) or 0)
+        pnl = float(item.get("pnl", current_value - cost_value) or 0)
+        out.append({
+            "symbol": str(item.get("symbol", item.get("schemeCode", "MF"))),
+            "fundName": str(item.get("fundName", item.get("schemeName", "Unknown Fund"))),
+            "units": units,
+            "navPrice": nav,
+            "currentValue": current_value,
+            "pnl": pnl,
+            "dayChangePct": float(item.get("dayChangePct", 0) or 0),
+            "category": str(item.get("category", "Equity")),
+            "broker": str(item.get("broker", "zerodha")),
+        })
+    return out
+
+
+def _load_snapshot_holdings() -> list[dict]:
+    path = _snapshot_path()
+    if not path.exists():
+        return []
+    try:
+        payload = json.loads(path.read_text(encoding="utf-8"))
+    except Exception:
+        return []
+    holdings = payload.get("holdings", []) if isinstance(payload, dict) else []
+    if not isinstance(holdings, list):
+        return []
+
+    out = []
+    for item in holdings:
+        if not isinstance(item, dict):
+            continue
+        out.append(
+            {
+                "symbol": str(item.get("symbol", "UNKNOWN")),
+                "quantity": float(item.get("quantity", 0) or 0),
+                "avgPrice": float(item.get("avgPrice", 0) or 0),
+                "ltp": float(item.get("ltp", 0) or 0),
+                "pnl": float(item.get("pnl", 0) or 0),
+                "dayChangePct": float(item.get("dayChangePct", 0) or 0),
+                "sector": str(item.get("sector", "Unknown") or "Unknown"),
+                "exchange": str(item.get("exchange", "") or ""),
+                "instrumentToken": item.get("instrument_token") or item.get("instrumentToken"),
+                "isin": str(item.get("isin", "") or ""),
+                "companyName": str(item.get("companyName", item.get("company_name", item.get("name", ""))) or ""),
+            }
+        )
+    return out
+
+
+def _load_snapshot_analysis() -> dict | None:
+    path = _analysis_snapshot_path()
+    if not path.exists():
+        return None
+    try:
+        payload = json.loads(path.read_text(encoding="utf-8"))
+    except Exception:
+        return None
+    if not isinstance(payload, dict):
+        return None
+    return payload
+
+
+def _normalize_holding(item: dict) -> dict:
+    if {"symbol", "avgPrice", "ltp"}.issubset(item.keys()):
+        quantity = float(item.get("quantity", 0) or 0)
+        avg_price = float(item.get("avgPrice", 0) or 0)
+        ltp = float(item.get("ltp", 0) or 0)
+        pnl = float(item.get("pnl", (ltp - avg_price) * quantity) or 0)
+        day_change_pct = float(item.get("dayChangePct", 0) or 0)
+        symbol = item.get("symbol") or "UNKNOWN"
+    else:
+        quantity = float(item.get("quantity", 0) or 0)
+        avg_price = float(item.get("average_price", 0) or 0)
+        ltp = float(item.get("last_price", 0) or 0)
+        pnl = float(item.get("pnl", (ltp - avg_price) * quantity) or 0)
+        day_change_pct = float(item.get("day_change_percentage", 0) or 0)
+        symbol = item.get("tradingsymbol") or item.get("instrument_token") or "UNKNOWN"
+
+    return {
+        "symbol": str(symbol),
+        "quantity": quantity,
+        "avgPrice": avg_price,
+        "ltp": ltp,
+        "pnl": pnl,
+        "dayChangePct": day_change_pct,
+        "sector": str(item.get("sector", "Unknown") or "Unknown"),
+        "exchange": str(item.get("exchange", "") or ""),
+        "instrumentToken": item.get("instrument_token") or item.get("instrumentToken"),
+        "isin": str(item.get("isin", "") or ""),
+        "companyName": str(item.get("companyName", item.get("company_name", item.get("name", ""))) or ""),
+    }
+
+
+def _holding_signal(holding: dict) -> str:
+    """Return today's direction from dayChangePct (not overall cost-basis PnL)."""
+    day_pct = float(holding.get("dayChangePct", 0) or 0)
+    if day_pct >= 2.0:
+        return "bullish"
+    if day_pct <= -2.0:
+        return "bearish"
+    if day_pct > 0:
+        return "up"
+    if day_pct < 0:
+        return "down"
+    # Fallback: if no day data, use a mild read from overall position
+    ltp = float(holding.get("ltp", 0) or 0)
+    avg_price = float(holding.get("avgPrice", 0) or 0)
+    if avg_price > 0:
+        change = (ltp / avg_price) - 1
+        if change >= 0.15:
+            return "up"
+        if change <= -0.15:
+            return "down"
+    return "neutral"
+
+
+def _default_analysis(holdings: list[dict]) -> dict:
+    total_value = sum(float(h.get("ltp", 0)) * float(h.get("quantity", 0)) for h in holdings)
+    total_pnl = sum(float(h.get("pnl", 0)) for h in holdings)
+    concentration = _concentration_risk(holdings)
+    sector_totals = {}
+    for h in holdings:
+        value = float(h.get("ltp", 0)) * float(h.get("quantity", 0))
+        sector = h.get("sector", "Unknown")
+        sector_totals[sector] = sector_totals.get(sector, 0.0) + value
+
+    sector_exposure = []
+    for sector, value in sorted(sector_totals.items(), key=lambda x: x[1], reverse=True):
+        weight = 0.0 if total_value <= 0 else round(value / total_value, 4)
+        sector_exposure.append({"sector": sector, "weight": weight})
+
+    holding_insights = []
+    for holding in holdings:
+        quantity = float(holding.get("quantity", 0) or 0)
+        avg_price = float(holding.get("avgPrice", 0) or 0)
+        last_price = float(holding.get("ltp", 0) or 0)
+        pnl = float(holding.get("pnl", 0) or 0)
+        day_pct = float(holding.get("dayChangePct", 0) or 0)
+        portfolio_weight = 0.0 if total_value <= 0 else round((last_price * quantity) / total_value * 100, 2)
+        pnl_pct = 0.0 if avg_price <= 0 else round(((last_price / avg_price) - 1) * 100, 2)
+        drawdown_from_high = 0.0
+        trend = _holding_signal(holding)
+        if trend in ("bearish", "down"):
+            trend_score = 0.30
+            momentum_score = 0.35
+        elif trend in ("bullish", "up"):
+            trend_score = 0.70
+            momentum_score = 0.65
+        else:
+            trend_score = 0.5
+            momentum_score = 0.5
+
+        direction_word = "Up" if trend in ("bullish", "up") else "Down" if trend in ("bearish", "down") else "Flat"
+        summary = (
+            f"{direction_word} {abs(day_pct):.2f}% today; overall return vs cost {pnl_pct:+.2f}%; "
+            f"{portfolio_weight:.2f}% of portfolio."
+        )
+
+        holding_insights.append(
+            {
+                "symbol": holding.get("symbol", "UNKNOWN"),
+                "title": f"{holding.get('symbol', 'UNKNOWN')} live holding scan",
+                "summary": summary,
+                "confidence": round(max(0.45, min(0.90, 0.55 + trend_score * 0.35 + abs(day_pct) * 0.005)),  2),
+                "sourceCount": 3,
+                "timestamp": datetime.now(timezone.utc).isoformat(),
+                "technical": {
+                    "trend": trend,
+                    "trendScore": trend_score,
+                    "momentumScore": momentum_score,
+                    "volatilityPct": 0.0,
+                    "ma20": last_price,
+                    "ma50": last_price,
+                    "support": last_price * 0.95,
+                    "resistance": last_price * 1.08,
+                    "high52w": last_price,
+                    "low52w": last_price,
+                    "drawdownFromHighPct": 0.0,
+                    "distanceFromSupportPct": 0.0,
+                    "distanceToResistancePct": 0.0,
+                    "avgVolume20D": 0.0,
+                    "lastClose": last_price,
+                },
+                "fundamental": {
+                    "exchange": holding.get("exchange", "NSE"),
+                    "isin": holding.get("isin", ""),
+                    "quantity": quantity,
+                    "avgPrice": avg_price,
+                    "lastPrice": last_price,
+                    "pnl": pnl,
+                    "pnlPct": pnl_pct,
+                    "portfolioWeightPct": portfolio_weight,
+                    "concentrationWeight": portfolio_weight / 100 if total_value else 0.0,
+                    "liquidityNote": "Live broker snapshot used; market microstructure stats not available in fallback mode.",
+                    "valuationNote": "Use cost basis and live price as the current valuation reference.",
+                    "catalystNote": "No live catalyst enrichment available in fallback mode.",
+                    "riskFlags": ["fallback-mode"],
+                },
+                "aiCommentary": "Fallback analysis is active. Refresh after syncing the live analysis snapshot for full chart detail.",
+                "chartCommentary": "Technical chart metrics are unavailable in fallback mode.",
+            }
+        )
+
+    return {
+        "concentrationRisk": concentration,
+        "sectorExposure": sector_exposure,
+        "pnlCommentary": "Portfolio is in aggregate profit." if total_pnl >= 0 else "Portfolio is in aggregate drawdown; monitor concentration and stop-loss discipline.",
+        "insights": [],
+        "holdingInsights": holding_insights,
+        "mutualFunds": [],
+        "mutualFundInsights": [],
+        "activeBroker": "zerodha",
+        "activeAccount": "",
+        "generatedAt": datetime.now(timezone.utc).isoformat(),
+    }
+
+
+def _kite_client():
+    api_key = _env("ZERODHA_API_KEY") or _env("KITE_API_KEY")
+    access_token = _env("ZERODHA_ACCESS_TOKEN") or _env("KITE_ACCESS_TOKEN")
+    if not api_key or not access_token:
+        raise ValueError("Zerodha credentials are not configured")
+
+    try:
+        from kiteconnect import KiteConnect
+    except Exception as exc:
+        raise ValueError("kiteconnect is not available") from exc
+
+    kite = KiteConnect(api_key=api_key)
+    kite.set_access_token(access_token)
+    return kite
+
+
+class KiteReauthRequiredError(ValueError):
+    """Raised when a Kite-dependent call fails specifically because the
+    access token appears expired, so callers can prompt for reconnect."""
+
+
+def get_holdings_readonly(portfolio_id: str = "utkarsh") -> tuple[list[dict], str, bool]:
+    """Return (holdings, source, kite_reauth_required).
+
+    kite_reauth_required is True whenever the sync attempt failed specifically
+    because the Kite access token appears expired (vs. e.g. no broker
+    configured) — callers use this to prompt the user to reconnect rather than
+    showing a generic error.
+    """
+    import logging
+    _log = logging.getLogger(__name__)
+
+    from src.services.portfolio_service import (
+        PRIMARY_PORTFOLIO_ID,
+        get_portfolio_holdings as _get_csv_holdings,
+    )
+
+    if portfolio_id != PRIMARY_PORTFOLIO_ID:
+        # CSV-imported portfolio — return snapshot directly
+        holdings = _get_csv_holdings(portfolio_id)
+        return [_normalize_holding(item) for item in holdings], "csv", False
+
+    # Primary portfolio: try live sync first; fall back to existing snapshot on failure.
+    # This keeps the endpoint idempotent regardless of broker connectivity.
+    from src.services.holdings_sync_service import sync_holdings
+    sync_result = sync_holdings()
+    reauth_required = sync_result.get("errorCode") == "kite_token_expired"
+    if sync_result.get("error"):
+        _log.warning("Live holdings sync failed (%s); falling back to snapshot.", sync_result["error"])
+        holdings = _load_snapshot_holdings()
+        if not holdings:
+            if reauth_required:
+                raise KiteReauthRequiredError(
+                    f"Live sync failed: {sync_result['error']}\n"
+                    "No cached snapshot available. Reconnect Kite in Settings or import holdings manually."
+                )
+            raise ValueError(
+                f"Live sync failed: {sync_result['error']}\n"
+                "No cached snapshot available. Connect Kite in Settings or import holdings manually."
+            )
+        return [_normalize_holding(item) for item in holdings], "snapshot", reauth_required
+
+    holdings = _load_snapshot_holdings()
+    if not holdings:
+        raise ValueError("Live holdings sync returned no rows. Check broker connection in Settings.")
+
+    return [_normalize_holding(item) for item in holdings], "live", False
+
+
+
+def _concentration_risk(holdings: list[dict]) -> str:
+    if not holdings:
+        return "low"
+    total_value = sum(float(h.get("ltp", 0)) * float(h.get("quantity", 0)) for h in holdings)
+    if total_value <= 0:
+        return "low"
+    weights = sorted(
+        [((float(h.get("ltp", 0)) * float(h.get("quantity", 0))) / total_value) for h in holdings],
+        reverse=True,
+    )
+    top1 = weights[0] if weights else 0
+    if top1 >= 0.5:
+        return "high"
+    if top1 >= 0.3:
+        return "medium"
+    return "low"
+
+
+def get_portfolio_analysis(ai_model: str, portfolio_id: str = "utkarsh") -> tuple[dict, bool]:
+    """Return (analysis_payload, kite_reauth_required)."""
+    from src.services.portfolio_service import PRIMARY_PORTFOLIO_ID
+    active = broker_config_service.get_active_account() or {}
+    mutual_funds = _load_snapshot_mutual_funds() if portfolio_id == PRIMARY_PORTFOLIO_ID else []
+
+    # Build mutual fund insights (lightweight — pnl % and category)
+    mf_insights = []
+    for mf in mutual_funds:
+        cost = mf["currentValue"] - mf["pnl"]
+        pnl_pct = round((mf["pnl"] / cost * 100) if cost > 0 else 0.0, 2)
+        mf_insights.append({
+            "symbol": mf["symbol"],
+            "fundName": mf["fundName"],
+            "currentValue": mf["currentValue"],
+            "pnl": mf["pnl"],
+            "pnlPct": pnl_pct,
+            "category": mf["category"],
+            "commentary": "",
+        })
+
+    holdings, _source, reauth_required = get_holdings_readonly(portfolio_id)
+    payload = _default_analysis(holdings)
+    payload["mutualFunds"] = mutual_funds
+    payload["mutualFundInsights"] = mf_insights
+    payload["activeBroker"] = active.get("broker", "zerodha") if portfolio_id == PRIMARY_PORTFOLIO_ID else "csv_import"
+    payload["activeAccount"] = active.get("nickname", "") if portfolio_id == PRIMARY_PORTFOLIO_ID else portfolio_id
+    return AIOrchestrator.handle("portfolio_analysis", payload), reauth_required

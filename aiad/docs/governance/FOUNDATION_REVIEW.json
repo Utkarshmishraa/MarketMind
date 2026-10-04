@@ -1,0 +1,30 @@
+{
+  "ticket": "AI-001-DRAFT-REVIEW",
+  "kind": "implementation",
+  "owner": "Codex",
+  "phase": 1,
+  "status": "REVIEW",
+  "origin": "Existing Claude-authored working-tree draft; published at the user's explicit request for independent review.",
+  "related_tickets": ["AI-001", "AI-010", "AI-013", "AI-015", "AI-032", "AI-033", "AI-034"],
+  "allowed_paths": ["pyproject.toml", "src/aiad/", "tests/test_foundation.py", "docs/CLAUDE_REVIEW.md"],
+  "reviewer": "Claude and human project owner",
+  "review_status": "pending",
+  "validation": {
+    "pytest": "30 passed using .venv Python, -p no:cacheprovider and workspace-local --basetemp; one Starlette/httpx deprecation warning",
+    "ruff": "Passed: .venv Python -m ruff check --isolated src tests scripts",
+    "workflow": "Governance-only commit passed. Combined feature-branch diff is not cleared: current checker covers one ticket and architecture/onboarding gate verification remains pending.",
+    "live_inference": "Not run; no model loading, pulls or paid calls performed in this publication task."
+  },
+  "authorization": "User in this chat: lets commit and push everything then i will ask claude to review those",
+  "limitations": "Publication of existing draft only. Not approval to merge, start further implementation, mark tickets DONE, activate paid credentials, or relax governance. Claude must not treat its own implementation as independently approved.",
+  "review_items": [
+    "Reconcile the unverified approval provenance in CLAUDE_REVIEW.md with GATES.json.",
+    "Separate ticket scopes or design owner-reviewed multi-ticket checking before merge; do not suppress failing checks.",
+    "Model local_verified is based on cloud markers, not verified runtime locality/egress; remote endpoints require careful review.",
+    "Discovery malformed response shapes and exception normalization require review.",
+    "The child environment extra argument can add arbitrary variables; allowlist enforcement needs review.",
+    "Session-token handling, raw model/API output and log redaction need security review.",
+    "Hardware parsing, incomplete telemetry and actual WSL runtime memory limits require review.",
+    "GitHub branch protection and required reviews/checks are still not verified enabled."
+  ]
+}

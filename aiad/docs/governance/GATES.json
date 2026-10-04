@@ -1,0 +1,23 @@
+{
+  "schema_version": 1,
+  "architecture": {
+    "status": "approved",
+    "evidence": "Project owner's direct instructions in the Claude Code session on 3 Oct 2026: 'approve so it all can get started' (architecture) and 'for implementation phase i dont want any blocker for now'. Reviewed design: docs/CLAUDE_REVIEW.md, merged PRs #4-#9.",
+    "note": "Owner acceptance for implementation Phases 1-3. Does not approve Phase 4+ designs (gateway, SecretBroker, plugins), merges without review, or any paid credential."
+  },
+  "qwen_onboarding": {
+    "status": "approved",
+    "evidence": "Project owner's direct instructions in the Claude Code session on 3 Oct 2026: 'approve so it all can get started' (architecture) and 'for implementation phase i dont want any blocker for now'. Reviewed design: docs/CLAUDE_REVIEW.md, merged PRs #4-#9.",
+    "note": "Conditional per docs/CLAUDE_REVIEW.md: qwen3:8b first, 4096 context, never unload another app's model, supervised trials only, no trust without recorded evidence. Does not approve paid credentials."
+  },
+  "paid_credentials": {
+    "status": "blocked",
+    "evidence": null,
+    "note": "Requires tested OS isolation and adversarial security release."
+  },
+  "paid_execution": {
+    "status": "blocked",
+    "evidence": null,
+    "note": "Requires gateway/privacy/approval/budget release tests."
+  }
+}

@@ -1,0 +1,186 @@
+{
+  "mode": "EXTERNAL_REFERENCE_DIAGNOSTIC",
+  "generated_at": "2026-10-02T15:22:18.258553+00:00",
+  "config_version": "bc5b36aeaa83",
+  "algorithm_version": "ideas-v1",
+  "limitations": [
+    "Medium-term selection rules, original stop and entry reference are absent from screenshots.",
+    "Historical data fetched now may contain later corrections or adjustments; catalogue is current.",
+    "Uses completed prior daily and pre-publication 5m candles only, not future session extrema.",
+    "Existing flash candidates are not equivalent to medium-term recommendations or evidence of live alert delivery.",
+    "Existing trigger fill model is an optimistic research approximation; no fills/costs or accuracy are validated."
+  ],
+  "cases": [
+    {
+      "symbol": "PITTIENG",
+      "reference_at": "2026-08-25T10:44:00+05:30",
+      "screenshot_price": 1125,
+      "screenshot_price_at": "UNKNOWN",
+      "range": [
+        1082,
+        1175
+      ],
+      "reference_target": 1320,
+      "potential_remaining_pct": 17.33,
+      "inside_displayed_range": true,
+      "horizon": "MEDIUM_TERM",
+      "stop": "NOT_PROVIDED",
+      "provider_name": "PITTI ENGINEERING",
+      "status": "CHECKED",
+      "daily_as_of": "2026-08-24",
+      "daily_count": 306,
+      "prior_close": 1098.25,
+      "ema20": 1012.7,
+      "ema50": 976.82,
+      "rsi": 71.36725163241151,
+      "volume_ratio": 2.5643932600302937,
+      "turnover_cr": 11.867997394999993,
+      "existing_candidates": [
+        {
+          "side": "BUY",
+          "family": "BREAKOUT",
+          "trigger": 1114.8,
+          "reasons": [
+            "20-session high 1,114.80 breakout",
+            "volume 2.6x of 20-session average",
+            "RSI 71",
+            "above EMA20 1,012.70 / EMA50 976.82"
+          ]
+        }
+      ],
+      "pre_publication_checks": [
+        {
+          "side": "BUY",
+          "family": "BREAKOUT",
+          "result": "TRIGGER_APPROXIMATION",
+          "entry": 1117.2,
+          "bar_available_at": "2026-08-25T09:20:00+05:30",
+          "inside_reference_range": true
+        }
+      ]
+    },
+    {
+      "symbol": "EIMCOELECO",
+      "reference_at": "2026-08-19T11:07:00+05:30",
+      "screenshot_price": 2261,
+      "screenshot_price_at": "UNKNOWN",
+      "range": [
+        2061,
+        2265
+      ],
+      "reference_target": 2650,
+      "potential_remaining_pct": 17.2,
+      "inside_displayed_range": true,
+      "horizon": "MEDIUM_TERM",
+      "stop": "NOT_PROVIDED",
+      "provider_name": "EIMCO ELECON (INDIA)",
+      "status": "CHECKED",
+      "daily_as_of": "2026-08-18",
+      "daily_count": 307,
+      "prior_close": 2153.7,
+      "ema20": 1894.28,
+      "ema50": 1805.46,
+      "rsi": 71.5997395560761,
+      "volume_ratio": 1.092816665134357,
+      "turnover_cr": 7.4336787000000175,
+      "existing_candidates": [
+        {
+          "side": "BUY",
+          "family": "BREAKOUT",
+          "trigger": 2214.5,
+          "reasons": [
+            "20-session high 2,214.50 breakout",
+            "volume 1.1x of 20-session average",
+            "RSI 72",
+            "above EMA20 1,894.28 / EMA50 1,805.46"
+          ]
+        }
+      ],
+      "pre_publication_checks": [
+        {
+          "side": "BUY",
+          "family": "BREAKOUT",
+          "result": "NOT_TRIGGERED",
+          "entry": null,
+          "bar_available_at": null,
+          "inside_reference_range": null
+        }
+      ]
+    },
+    {
+      "symbol": "GOODLUCK",
+      "reference_at": "2026-07-09T12:58:00+05:30",
+      "screenshot_price": 499.7,
+      "screenshot_price_at": "UNKNOWN",
+      "range": [
+        500,
+        545
+      ],
+      "reference_target": 615,
+      "potential_remaining_pct": 23.07,
+      "inside_displayed_range": false,
+      "horizon": "MEDIUM_TERM",
+      "stop": "NOT_PROVIDED",
+      "provider_name": "GOODLUCK INDIA",
+      "status": "CHECKED",
+      "daily_as_of": "2026-07-08",
+      "daily_count": 305,
+      "prior_close": 484.5,
+      "ema20": 476.49,
+      "ema50": 452.71,
+      "rsi": 57.161854624722,
+      "volume_ratio": 0.7426310437033368,
+      "turnover_cr": 37.76783971650001,
+      "existing_candidates": [],
+      "pre_publication_checks": []
+    },
+    {
+      "symbol": "MUFIN",
+      "reference_at": "2026-06-30T11:22:00+05:30",
+      "screenshot_price": 129.81,
+      "screenshot_price_at": "UNKNOWN",
+      "range": [
+        128,
+        137.6
+      ],
+      "reference_target": 148,
+      "potential_remaining_pct": 14.01,
+      "inside_displayed_range": true,
+      "horizon": "MEDIUM_TERM",
+      "stop": "NOT_PROVIDED",
+      "provider_name": "MUFIN GREEN FINANCE",
+      "status": "CHECKED",
+      "daily_as_of": "2026-06-29",
+      "daily_count": 302,
+      "prior_close": 127.37,
+      "ema20": 125.36,
+      "ema50": 120.6,
+      "rsi": 57.541101151936054,
+      "volume_ratio": 1.0241886945525525,
+      "turnover_cr": 16.289864101150002,
+      "existing_candidates": [
+        {
+          "side": "BUY",
+          "family": "PULLBACK",
+          "trigger": 129.73,
+          "reasons": [
+            "uptrend pullback held EMA20 125.36 (low 126.40)",
+            "break of session high 129.73 confirms the bounce",
+            "RSI 58",
+            "volume 1.0x"
+          ]
+        }
+      ],
+      "pre_publication_checks": [
+        {
+          "side": "BUY",
+          "family": "PULLBACK",
+          "result": "TRIGGER_APPROXIMATION",
+          "entry": 129.86,
+          "bar_available_at": "2026-06-30T10:25:00+05:30",
+          "inside_reference_range": true
+        }
+      ]
+    }
+  ]
+}

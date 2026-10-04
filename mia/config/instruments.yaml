@@ -1,0 +1,176 @@
+# config/instruments.yaml — Canonical instrument definitions for Market Inteli Assist.
+# Update nifty50_constituents when NSE announces reconstitution (quarterly review).
+
+instruments:
+
+  - instrument_id: NIFTY
+    underlying: NIFTY
+    display_name: NIFTY 50
+    exchange: NSE
+    segment: INDEX
+    zerodha_symbol: "NSE:NIFTY 50"
+    zerodha_token: 256265
+    fyers_symbol: "NSE:NIFTY50-INDEX"
+    insight_symbol: "NIFTY 50"
+    option_root: NIFTY
+    strike_step: 50
+    lot_size: 25
+    expiry_rule: weekly_thursday
+    market_session: NSE_EQUITY
+    enabled: true
+
+  - instrument_id: BANKNIFTY
+    underlying: BANKNIFTY
+    display_name: BANK NIFTY
+    exchange: NSE
+    segment: INDEX
+    zerodha_symbol: "NSE:NIFTY BANK"
+    zerodha_token: 260105
+    fyers_symbol: "NSE:NIFTYBANK-INDEX"
+    insight_symbol: "NIFTY BANK"
+    option_root: BANKNIFTY
+    strike_step: 100
+    lot_size: 15
+    expiry_rule: weekly_wednesday
+    market_session: NSE_EQUITY
+    enabled: false
+
+  - instrument_id: FINNIFTY
+    underlying: FINNIFTY
+    display_name: NIFTY FIN SERVICE
+    exchange: NSE
+    segment: INDEX
+    zerodha_symbol: "NSE:NIFTY FIN SERVICE"
+    zerodha_token: 257801
+    fyers_symbol: "NSE:FINNIFTY-INDEX"
+    insight_symbol: "NIFTY FIN SERVICE"
+    option_root: FINNIFTY
+    strike_step: 50
+    lot_size: 40
+    expiry_rule: weekly_tuesday
+    market_session: NSE_EQUITY
+    enabled: false
+
+  - instrument_id: MIDCPNIFTY
+    underlying: MIDCPNIFTY
+    display_name: NIFTY MIDCAP SELECT
+    exchange: NSE
+    segment: INDEX
+    zerodha_symbol: "NSE:NIFTY MID SELECT"
+    zerodha_token: 288009
+    fyers_symbol: "NSE:MIDCPNIFTY-INDEX"
+    insight_symbol: "NIFTY MID SELECT"
+    option_root: MIDCPNIFTY
+    strike_step: 25
+    lot_size: 75
+    expiry_rule: weekly_monday
+    market_session: NSE_EQUITY
+    enabled: false
+
+# NIFTY-50 sector map — symbol (bare, no NSE: prefix) → NSE sector label.
+# Source: NSE GICS-aligned sector classification. Review quarterly after index reconstitution.
+nifty50_sector_map:
+  ADANIENT:    Capital Goods
+  ADANIPORTS:  Capital Goods
+  APOLLOHOSP:  Healthcare
+  ASIANPAINT:  Consumer Durables
+  AXISBANK:    Financial Services
+  BAJAJ-AUTO:  Automobile
+  BAJFINANCE:  Financial Services
+  BAJAJFINSV:  Financial Services
+  BPCL:        Energy
+  BHARTIARTL:  Telecom
+  BRITANNIA:   FMCG
+  CIPLA:       Healthcare
+  COALINDIA:   Energy
+  DIVISLAB:    Healthcare
+  DRREDDY:     Healthcare
+  EICHERMOT:   Automobile
+  GRASIM:      Cement
+  HCLTECH:     Information Technology
+  HDFCBANK:    Financial Services
+  HDFCLIFE:    Financial Services
+  HEROMOTOCO:  Automobile
+  HINDALCO:    Metals & Mining
+  HINDUNILVR:  FMCG
+  ICICIBANK:   Financial Services
+  INDUSINDBK:  Financial Services
+  INFY:        Information Technology
+  ITC:         FMCG
+  JSWSTEEL:    Metals & Mining
+  KOTAKBANK:   Financial Services
+  LT:          Capital Goods
+  LTIM:        Information Technology
+  M&M:         Automobile
+  MARUTI:      Automobile
+  NESTLEIND:   FMCG
+  NTPC:        Capital Goods
+  ONGC:        Energy
+  POWERGRID:   Capital Goods
+  RELIANCE:    Energy
+  SBILIFE:     Financial Services
+  SBIN:        Financial Services
+  SHRIRAMFIN:  Financial Services
+  SUNPHARMA:   Healthcare
+  TATACONSUM:  FMCG
+  TATAMOTORS:  Automobile
+  TATASTEEL:   Metals & Mining
+  TCS:         Information Technology
+  TECHM:       Information Technology
+  TITAN:       Consumer Durables
+  ULTRACEMCO:  Cement
+  WIPRO:       Information Technology
+
+# NIFTY-50 constituent list — used by breadth computation (NSE: prefix for Zerodha batch-quote API).
+# Source: NSE index factsheet. Review quarterly after index reconstitution.
+nifty50_constituents:
+  - NSE:ADANIENT
+  - NSE:ADANIPORTS
+  - NSE:APOLLOHOSP
+  - NSE:ASIANPAINT
+  - NSE:AXISBANK
+  - NSE:BAJAJ-AUTO
+  - NSE:BAJFINANCE
+  - NSE:BAJAJFINSV
+  - NSE:BPCL
+  - NSE:BHARTIARTL
+  - NSE:BRITANNIA
+  - NSE:CIPLA
+  - NSE:COALINDIA
+  - NSE:DIVISLAB
+  - NSE:DRREDDY
+  - NSE:EICHERMOT
+  - NSE:GRASIM
+  - NSE:HCLTECH
+  - NSE:HDFCBANK
+  - NSE:HDFCLIFE
+  - NSE:HEROMOTOCO
+  - NSE:HINDALCO
+  - NSE:HINDUNILVR
+  - NSE:ICICIBANK
+  - NSE:INDUSINDBK
+  - NSE:INFY
+  - NSE:ITC
+  - NSE:JSWSTEEL
+  - NSE:KOTAKBANK
+  - NSE:LT
+  - NSE:LTIM
+  - NSE:M&M
+  - NSE:MARUTI
+  - NSE:NESTLEIND
+  - NSE:NTPC
+  - NSE:ONGC
+  - NSE:POWERGRID
+  - NSE:RELIANCE
+  - NSE:SBILIFE
+  - NSE:SBIN
+  - NSE:SHRIRAMFIN
+  - NSE:SUNPHARMA
+  - NSE:TATACONSUM
+  - NSE:TATAMOTORS
+  - NSE:TATASTEEL
+  - NSE:TCS
+  - NSE:TECHM
+  - NSE:TITAN
+  - NSE:ULTRACEMCO
+  - NSE:WIPRO

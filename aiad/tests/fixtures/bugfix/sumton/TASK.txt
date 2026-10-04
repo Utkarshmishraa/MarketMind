@@ -1,0 +1,1 @@
+sum_to_n(3) should return 6 but returns 3. Fix sum_to_n.

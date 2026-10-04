@@ -1,0 +1,8 @@
+[Unit]
+Description=Market Inteli Assist — full stack
+# Starts mia-athena, mia-orchestrator, mia-tracker, mia-client, mia-insight
+# (mia-notifier is NOT included until Orchestrator approval is wired — start manually)
+After=network.target
+
+[Install]
+WantedBy=multi-user.target

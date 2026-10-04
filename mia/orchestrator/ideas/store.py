@@ -1,0 +1,169 @@
+"""Persistence for idea scans, ideas and immutable idea events (live or replay database)."""
+from __future__ import annotations
+
+import json
+import sqlite3
+from contextlib import contextmanager
+from dataclasses import asdict
+from datetime import date, datetime, timezone
+from pathlib import Path
+from typing import Iterator
+
+from orchestrator.ideas.lifecycle import Idea
+from orchestrator.ideas.messages import render
+from orchestrator.ideas.series import IST, Bar
+from orchestrator.inbox import Inbox
+
+TERMINAL = {"TARGET_HIT", "STOP_HIT", "TRAILING_STOP_HIT", "TIME_EXIT", "EXPIRY_EXIT"}
+
+
+def _json(value) -> str:
+    return json.dumps(value, separators=(",", ":"), sort_keys=True, allow_nan=False, default=str)
+
+
+def idea_payload(idea: Idea) -> dict:
+    data = asdict(idea)
+    data.pop("events")
+    data["silent_events"] = sorted(idea.silent_events)
+    return data
+
+
+class IdeaStore:
+    def __init__(self, database_path: Path, mode: str) -> None:
+        self.database_path, self.mode = Path(database_path), mode
+        self.inbox = Inbox(self.database_path, test=mode == "REPLAY")
+
+    @contextmanager
+    def connect(self) -> Iterator[sqlite3.Connection]:
+        self.database_path.parent.mkdir(parents=True, exist_ok=True)
+        connection = sqlite3.connect(self.database_path, timeout=10)
+        connection.row_factory = sqlite3.Row
+        try:
+            with connection:
+                yield connection
+        finally:
+            connection.close()
+
+    def initialize(self) -> None:
+        self.inbox.initialize()
+        with self.connect() as conn:
+            conn.executescript("""
+                CREATE TABLE IF NOT EXISTS idea_daily_bars (symbol TEXT NOT NULL, session TEXT NOT NULL,
+                    open REAL, high REAL, low REAL, close REAL, volume REAL, PRIMARY KEY (symbol, session));
+                CREATE TABLE IF NOT EXISTS idea_scans (scan_id TEXT PRIMARY KEY, created_at TEXT NOT NULL,
+                    as_of TEXT NOT NULL, mode TEXT NOT NULL, config_version TEXT, payload_json TEXT NOT NULL);
+                CREATE TABLE IF NOT EXISTS ideas (idea_id TEXT PRIMARY KEY, mode TEXT NOT NULL, kind TEXT, symbol TEXT,
+                    side TEXT, family TEXT, horizon TEXT, status TEXT, opened_session TEXT, entry_at TEXT,
+                    updated_at TEXT, payload_json TEXT NOT NULL);
+                CREATE TABLE IF NOT EXISTS idea_events (event_id TEXT PRIMARY KEY, idea_id TEXT NOT NULL,
+                    mode TEXT NOT NULL, type TEXT NOT NULL, at TEXT NOT NULL, price REAL, detail_json TEXT NOT NULL,
+                    message TEXT NOT NULL);
+                CREATE INDEX IF NOT EXISTS idea_events_at ON idea_events(at);
+                CREATE TABLE IF NOT EXISTS equity_handoffs (idea_id TEXT PRIMARY KEY, payload_json TEXT NOT NULL,
+                    delivered INTEGER NOT NULL DEFAULT 0);
+            """)
+
+    def upsert_daily_bars(self, symbol: str, bars: list[Bar]) -> None:
+        with self.connect() as conn:
+            conn.executemany("INSERT OR REPLACE INTO idea_daily_bars VALUES (?,?,?,?,?,?,?)",
+                             [(symbol, b.session.isoformat(), b.open, b.high, b.low, b.close, b.volume) for b in bars])
+
+    def daily_bars(self, symbol: str) -> list[Bar]:
+        with self.connect() as conn:
+            rows = conn.execute("SELECT * FROM idea_daily_bars WHERE symbol=? ORDER BY session", (symbol,)).fetchall()
+        return [Bar(datetime.combine(date.fromisoformat(r["session"]), datetime.min.time(), IST), r["open"], r["high"],
+                    r["low"], r["close"], r["volume"]) for r in rows]
+
+    def last_daily_session(self, symbol: str) -> date | None:
+        with self.connect() as conn:
+            row = conn.execute("SELECT MAX(session) AS s FROM idea_daily_bars WHERE symbol=?", (symbol,)).fetchone()
+        return date.fromisoformat(row["s"]) if row and row["s"] else None
+
+    def save_scan(self, scan: dict) -> None:
+        with self.connect() as conn:
+            conn.execute("INSERT OR REPLACE INTO idea_scans VALUES (?,?,?,?,?,?)",
+                         (scan["scan_id"], scan["created_at"], scan["as_of"], self.mode, scan.get("config_version"),
+                          _json(scan)))
+
+    def latest_scan(self) -> dict | None:
+        with self.connect() as conn:
+            row = conn.execute("SELECT payload_json FROM idea_scans ORDER BY created_at DESC LIMIT 1").fetchone()
+        return json.loads(row["payload_json"]) if row else None
+
+    def save_ideas(self, ideas: list[Idea], label: str | None = None) -> list[dict]:
+        """Upsert ideas; append unseen events and route each to the approval inbox. Returns new inbox items."""
+        created: list[dict] = []
+        test = self.mode == "REPLAY"
+        now = datetime.now(timezone.utc).isoformat()
+        with self.connect() as conn:
+            for idea in ideas:
+                conn.execute("INSERT OR REPLACE INTO ideas VALUES (?,?,?,?,?,?,?,?,?,?,?,?)",
+                             (idea.idea_id, self.mode, idea.kind, idea.symbol, idea.side, idea.family, idea.horizon,
+                              idea.status, idea.opened_session.isoformat(), idea.entry_at.isoformat(), now,
+                              _json(idea_payload(idea))))
+                known = {r["event_id"] for r in conn.execute("SELECT event_id FROM idea_events WHERE idea_id=?",
+                                                             (idea.idea_id,))}
+                subject = idea.contract["label"] if idea.contract else idea.symbol
+                prefix = f"[{label}] " if test and label else ""
+                for event in idea.events:
+                    if event.event_id in known:
+                        continue
+                    message = render(idea, event, test=test)
+                    conn.execute("INSERT INTO idea_events VALUES (?,?,?,?,?,?,?,?)",
+                                 (event.event_id, idea.idea_id, self.mode, event.type, event.at.isoformat(), event.price,
+                                  _json(event.detail), message))
+                    if not idea.notify or event.event_id in idea.silent_events:
+                        continue
+                    category = ("WATCHLIST" if event.type == "WATCHLIST" else
+                                "OPTION_IDEA" if idea.kind == "OPTION" else "STOCK_IDEA")
+                    note = f" · {idea.annotations[event.event_id]}" if event.event_id in idea.annotations else ""
+                    created.append(self.inbox.accept_in(
+                        conn, event_id=event.event_id, source="REPLAY" if test else "IDEAS",
+                        category=category,
+                        title=f"{prefix}{event.type.replace('_', ' ')} · {subject}{note}", message=message,
+                        payload={"idea_id": idea.idea_id, "event_type": event.type, "price": event.price,
+                                 "detail": event.detail, "mode": "TEST" if test else "ALERT", "kind": idea.kind,
+                                 "symbol": idea.symbol, "side": idea.side, "contract": idea.contract},
+                        symbol=idea.symbol, event_at=event.at.isoformat()))
+        return created
+
+    def ideas(self, status: str | None = None, limit: int = 200) -> list[dict]:
+        query = "SELECT payload_json FROM ideas" + (" WHERE status=?" if status else "") + \
+            " ORDER BY entry_at DESC LIMIT ?"
+        with self.connect() as conn:
+            rows = conn.execute(query, (status, limit) if status else (limit,)).fetchall()
+            ideas = [json.loads(r["payload_json"]) for r in rows]
+            for idea in ideas:
+                idea["events"] = [{"event_id": e["event_id"], "type": e["type"], "at": e["at"], "price": e["price"],
+                                   "detail": json.loads(e["detail_json"]), "message": e["message"]}
+                                  for e in conn.execute("SELECT * FROM idea_events WHERE idea_id=? ORDER BY at, rowid",
+                                                        (idea["idea_id"],))]
+        return ideas
+
+    def save_equity_handoff(self, idea_id: str, payload: dict) -> None:
+        with self.connect() as conn:
+            conn.execute("INSERT OR IGNORE INTO equity_handoffs(idea_id, payload_json) VALUES (?,?)",
+                         (idea_id, _json(payload)))
+
+    def pending_equity_handoffs(self) -> list[dict]:
+        with self.connect() as conn:
+            rows = conn.execute("SELECT payload_json FROM equity_handoffs WHERE delivered=0 LIMIT 20").fetchall()
+        return [json.loads(r["payload_json"]) for r in rows]
+
+    def accept_equity_handoff(self, idea_id: str) -> None:
+        with self.connect() as conn:
+            conn.execute("UPDATE equity_handoffs SET delivered=1 WHERE idea_id=?", (idea_id,))
+
+    def clear_replay(self, families: set[str], categories: set[str] = frozenset()) -> None:
+        """Remove one replay's ideas (by family) with their events and inbox items; other replays are kept."""
+        if self.mode != "REPLAY":
+            raise ValueError("Only the replay database can be cleared")
+        marks = ",".join("?" * len(families))
+        ids = f"SELECT idea_id FROM ideas WHERE family IN ({marks})"
+        with self.connect() as conn:
+            conn.execute(f"DELETE FROM notification_inbox WHERE event_id IN "
+                         f"(SELECT event_id FROM idea_events WHERE idea_id IN ({ids}))", tuple(families))
+            conn.execute(f"DELETE FROM idea_events WHERE idea_id IN ({ids})", tuple(families))
+            conn.execute(f"DELETE FROM ideas WHERE family IN ({marks})", tuple(families))
+            for category in categories:
+                conn.execute("DELETE FROM notification_inbox WHERE category = ?", (category,))
