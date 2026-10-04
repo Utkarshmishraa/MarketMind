@@ -244,6 +244,15 @@ for unit in "${UNITS[@]}"; do
   fi
   render "$APP_DIR/deploy/systemd/$unit.service.in" > "$dest.tmp" && mv "$dest.tmp" "$dest"
 done
+# Project Insight dashboard (:4173, embedded by MIA's /insight page): served from the repository copy.
+# An older hand-made unit (e.g. serving a Windows folder) is replaced, with a backup.
+if [ -d "$APP_DIR/Project insight" ]; then
+  dest=/etc/systemd/system/mia-insight.service
+  render "$APP_DIR/deploy/systemd/mia-insight.service.in" > "$dest.tmp"
+  if [ -f "$dest" ] && ! cmp -s "$dest" "$dest.tmp"; then cp "$dest" "$dest.bak-$(date +%Y%m%d%H%M%S)"; fi
+  mv "$dest.tmp" "$dest"
+  UNITS+=(mia-insight)
+fi
 install -m 0644 "$APP_DIR/deploy/systemd/mia.target" /etc/systemd/system/mia.target
 systemctl daemon-reload
 systemctl enable mia.target "${UNITS[@]/%/.service}" >>"$LOG" 2>&1

@@ -78,6 +78,7 @@ CHECKS=(
   "mia-client|http://127.0.0.1:3000/dashboard|"
   "aiad-api|http://127.0.0.1:8766/v1/health|x-aiad-token: $token"
   "aiad-web|http://127.0.0.1:3100/|"
+  "mia-insight|http://127.0.0.1:4173/|"
 )
 
 summary=()

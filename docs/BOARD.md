@@ -13,17 +13,17 @@ history. MIA's **Development** page reads this file.
 **Statuses**: TODO → IN PROGRESS → IN REVIEW → DONE (or BLOCKED with the reason). Work happens on MarketMind `develop`.
 
 <!-- status:start -->
-**Status at a glance** — generated 04 Oct 2026 20:32 IST (after `74f2c46`) by `python scripts/board_summary.py`; do not edit by hand.
+**Status at a glance** — generated 04 Oct 2026 20:33 IST (after `7d7a987`) by `python scripts/board_summary.py`; do not edit by hand.
 
 | Owner | IN PROGRESS | IN REVIEW | BLOCKED | TODO | BACKLOG | DONE |
 |---|---|---|---|---|---|---|
-| Claude |  | 5 | 2 | 8 | 13 | 6 |
+| Claude |  | 6 | 2 | 7 | 13 | 6 |
 | Codex |  |  |  | 5 | 3 |  |
 | User | 1 |  | 1 | 4 | 2 |  |
 
 **In Progress:** T-120 (User)
 
-**In Review:** T-123 (Claude), T-103 (Claude), T-104 (Claude), T-089 (Claude), T-088 (Claude)
+**In Review:** T-123 (Claude), T-103 (Claude), T-104 (Claude), T-089 (Claude), T-088 (Claude), T-062 (Claude)
 
 **Blocked:** T-113 (User), T-097 (Claude), T-016 (Claude)
 <!-- status:end -->
@@ -49,7 +49,7 @@ history. MIA's **Development** page reads this file.
 | T-089 | Security: cross-site guard on every state-changing endpoint of Athena, Orchestrator, Tracker and Notifier (`market_observability/web_guard.py`: foreign Origin or `Sec-Fetch-Site: cross-site` → 403); research document fetch limited to public https hosts, redirects re-checked, 2 MB cap | Claude | Codex | IN REVIEW (4 Oct, develop) | Tests: Orchestrator 223 pass, Athena 284 pass (+4 pre-existing). Deploys with T-108 |
 | T-085 | Same-origin API routing (browser → Next server proxies), fix or remove the invalid Caddyfile | Claude | — | TODO | No browser call to :8000/:8001 directly |
 | T-088 | Health: `/version` on Athena, Orchestrator, Tracker, Notifier (commit, describe, start time); Orchestrator `/health` lists required / optional / deferred and the platform is degraded when any required service is not healthy (was: only Athena); `marketmind health` shows running vs deployed commit and warns when a restart is needed (absorbs T-070) | Claude | — | IN REVIEW (4 Oct, develop) | Orchestrator 224 pass; deploys with T-108 |
-| T-062 | Decide the `mia-insight` unit: Insight is consumed over its remote API; remove the stale local unit or fix its path | Claude | User | TODO | No failing/unused unit |
+| T-062 | Project Insight dashboard (:4173, embedded by MIA `/insight`): installer now creates `mia-insight` from the repository copy `mia/Project insight` (served as-is, never modified; old hand-made unit replaced with backup); `mia status` includes it; watchdog checks and heals it | Claude | — | IN REVIEW (4 Oct) | Watchdog part live now (`mia-insight=ok`); installer part deploys with T-108 / T-120 |
 | T-083 | Security: keep the Kite API secret out of browser `localStorage` during OAuth. Files: `mia/athena/app/client/app/settings/**`, `mia/athena/app/client/app/kite-callback/**` (find every `localStorage` use of the secret); keep it server-side only | Codex | Claude | TODO | `grep -rn localStorage` shows no secret; login still works; then User rotates the secret (T-113) |
 | T-087 | SQLite rule: add `PRAGMA busy_timeout=30000` wherever a connection is opened without it. Files: `mia/orchestrator/storage.py` (`Repository.connect`), `mia/trade_tracker/` and `mia/telegram_bot/` storage helpers (`grep -rn "sqlite3.connect" mia/orchestrator mia/trade_tracker mia/telegram_bot`) | Codex | Claude | TODO | `python -m pytest orchestrator/tests trade_tracker -q` passes |
 | T-110 | Fix 4 long-failing Athena tests (F-020, F-026, F-027): `tests/test_signal_calibration_service.py` (2, missing `strategy_name` column), `tests/test_holding_analysis_backtest_metrics.py`, `tests/test_universe_sync_route.py` (needs `ticker_universe` in its fixture) | Codex | Claude | TODO | `cd mia/athena/app/ai && python -m pytest tests -q -k "not native_windows"` → 0 failed |
