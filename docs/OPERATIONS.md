@@ -152,3 +152,17 @@ rows, plus about 1 MB of bars for 235 symbols), about 75 MB until 4 Nov. Copy th
 (e.g. to `D:\`) from time to time: `wsl -u root -- cp -r /var/lib/mia/insight-data/archive /mnt/d/MarketMind-archive`.
 
 Full Monday procedure: [`MONDAY_RUNBOOK.md`](MONDAY_RUNBOOK.md). Tickets and owners: [`BOARD.md`](BOARD.md).
+
+## 8. New since 5 Oct 2026 (what each piece does and how to check it)
+
+| Piece | Check | If it is wrong |
+|---|---|---|
+| Release gate (every push) | `wsl -d Ubuntu-22.04 -- bash /mnt/d/Projects/MarketMind/scripts/release-gate.sh HEAD` ends with RELEASE GATE PASSED | Do not push; the FAIL lines name the suite and test |
+| Risk gate on approval cards (T-181) | Each pending card shows PASS / BLOCK / UNAVAILABLE with reasons; limits come from `mia/config/risk.yaml` (per trade Rs 1,500, per day Rs 2,500, reward:risk 1.5) | UNAVAILABLE "needs a live quote" is normal in phase 1; BLOCK means a limit is broken — the card is still shown |
+| Trailing-stop notices | STOP_TRAILED cards give the new stop, current premium and next/final target (`exits.trailing` in `mia/config/ideas.yaml`) | Set `mode: "off"` there and deploy to stop them |
+| Kite contract facts (T-189) | `curl -s localhost:8001/api/orchestrator/contract-facts` — NIFTY FRESH after 08:35 IST | CONTRACT_FACTS_MISSING/EARLY blocks NIFTY decisions on purpose: check Insight data :8004 is up |
+| After-close batches (T-024) | `wsl -- systemctl list-timers mia-batches.timer`; `wsl -u root -- journalctl -u mia-batches -n 50` | It retries missed days on the next run; exit 75 (busy) is normal |
+| Historical backtest (T-190) | Approval cards show a Backtest row (REAL_OPTION or MODELLED); `docs/BACKTEST.md` | "UNAVAILABLE" until the nightly fetch/run has data for that symbol; fetches never run 08:45-15:45 IST |
+| Manual trade journal (T-166) | MIA Session control → Manual trades; records are evidence only | Never changes MIA's risk or notifications |
+| AIAD model admission (T-117) | AIAD → Overview → Model admission: why a model is allowed or refused (VRAM/RAM after reserves) | A refusal means the model is not loaded at all — see the reason shown |
+

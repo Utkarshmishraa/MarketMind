@@ -77,12 +77,25 @@ wsl --shutdown                       # last resort when WSL hangs; then click Ma
 Quick checks: Kite `curl.exe -s http://localhost:8000/broker/kite/status` · mode must be SHADOW
 `curl.exe -s http://localhost:8001/api/orchestrator/status` · Telegram must be off
 `curl.exe -s http://localhost:8001/api/orchestrator/inbox` · today's risk state
-`curl.exe -s http://localhost:8002/api/tracker/risk-day` · Kite snapshots `curl.exe -s http://localhost:8004/api/snapshots/status`.
+`curl.exe -s http://localhost:8002/api/tracker/risk-day` · Kite snapshots `curl.exe -s http://localhost:8004/api/snapshots/status` ·
+Kite contract facts `curl.exe -s http://localhost:8001/api/orchestrator/contract-facts` (NIFTY must be FRESH after 08:35) ·
+data sources `curl.exe -s http://localhost:8004/api/sources`.
 Symptom → fix table, ports and data locations: [docs/OPERATIONS.md](docs/OPERATIONS.md).
 
 Self-healing: [docs/RUNBOOK.md](docs/RUNBOOK.md). Testing: [docs/TESTING_COMMITTEE.md](docs/TESTING_COMMITTEE.md).
-Developing: edit in the VS Code window, commit/push on `develop` in this repository, then
-`marketmind update` deploys it.
+Developing: edit in the VS Code window, commit on `develop`, run the release gate on the exact commit, push
+`develop` and `main` only when it passes, then `marketmind update` deploys it (verify + automatic rollback):
+
+```powershell
+wsl -d Ubuntu-22.04 -- bash /mnt/d/Projects/MarketMind/scripts/release-gate.sh HEAD   # every test suite on the commit
+git push origin develop; git push origin develop:main
+wsl -u root -- marketmind update develop
+```
+
+After the close (automatic, `mia-batches` timer 16:00-20:00 IST, catches up missed days): market-event calendar,
+option-snapshot archive, 1-minute history, daily scoreboard vs Liquide, historical backtest fetch + run. Details:
+[docs/BATCHES_AND_CALENDAR.md](docs/BATCHES_AND_CALENDAR.md), [docs/BACKTEST.md](docs/BACKTEST.md),
+[docs/LIQUIDE_PLAN.md](docs/LIQUIDE_PLAN.md) (how we beat Liquide; results so far).
 
 ## Layout
 

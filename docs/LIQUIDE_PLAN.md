@@ -60,15 +60,37 @@ Liquide screenshots → reference ledger ────────────┤
 Order: T-181 phase 1 and T-183 this week (cheap, protect capital and data); T-182 next (needed to judge
 anything); T-185/T-186 replay experiments; T-184/T-187 once ≥ 20 sessions are labelled; T-188 with T-184.
 
-## Decisions needed from the user
+## Progress (5 Oct 2026 03:50 IST)
 
-- **T-052** — keep a separate, untouched chronological test period (recommended: the most recent 25 % of sessions).
-- **T-053** — cost model and ambiguous bars (recommended: costs from `config/costs.yaml`; a bar touching both stop
-  and target counts as a stop).
-- **Per-trade limit** — `max_risk_per_trade_rupees` for 1 lot (you mentioned Rs 1,500 as your max loss; the daily
-  limit is Rs 2,500). Recommended: per-trade Rs 1,500, so one stop cannot use the whole day.
-- **What "accuracy" means** — recommended: T1 hit before the stop, reported together with net rupees after costs
-  (accuracy alone hides large losses).
+Built and deployed: T-181 risk gate on every card, T-182 scoreboard with real costs, T-183 data archive,
+T-184/T-188 selection + regime pipeline, T-185/T-186 timing and exit variants (trailing notices on, others off),
+T-187 promotion gate, T-190 per-trade historical backtest. What the data says so far (not yet evidence of edge):
+
+| Measure | Result |
+|---|---|
+| Replay 29 Sep-1 Oct, MIA notified ideas | 55.6 % T1 before stop, -Rs 10,557 net after costs (27 trades) |
+| Same days, Liquide reference alerts | 33 % T1 before stop, -Rs 8,611 net (6 trades) |
+| Backtest 1 Jul-1 Oct (MODELLED, 16,257 trades) | Staged CE -Rs 789 / trade, staged PE -Rs 614 / trade (development sessions) |
+| Why ~52 % accuracy still loses | Median reward:risk to T1 is only ~0.72 — the risk gate's 1.5 minimum blocks most of these |
+| Regime hint (2 sessions) | CE against the NIFTY downtrend: 19 % T1, -Rs 2,311 / trade; PE with the trend: 70 %, +Rs 540 |
+| Selection model | Does not beat the rule baseline yet (diagnostic sample) |
+
+Next: the nightly batch fetches up to 2 years of history (T-190) so the selection model, regime gate and exit
+variants can be judged on >= 20 sessions; the live session starting 5 Oct adds real option data every day.
+
+## Decisions taken by the user (5 Oct)
+
+Per-trade loss limit Rs 1,500 (daily Rs 2,500); accuracy = T1 before the stop, always with net rupees after
+costs; the most recent 25 % of sessions stay untouched for testing (T-052); a bar touching stop and target counts
+as the stop (T-053, research in `docs/research/T-053-ambiguous-bars.md`); trailing-stop notices on.
+
+## Decisions still needed from the user
+
+- **T-016** — medium-term stock family: initial stop and holding period (Liquide's cards show none).
+- **T-199** — wording of the activation card ("Enter the trade now") before any notification is forwarded.
+- **T-198** — when to switch the risk gate from "show" to "route only PASS ideas" (recommended: after 20 sessions
+  of scoreboard show BLOCK ideas lose).
+- **T-118** — review the draft AIAD knowledge question set; **T-116** — open questions on paid-AI escalation.
 
 ## Scoreboard (per session, both systems)
 
