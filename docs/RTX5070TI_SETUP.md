@@ -38,6 +38,8 @@ wsl -u root -- marketmind ai check                                  # claude OK 
 ## 3. Daily use
 
 - MIA → **Session control** (top of the sidebar): Zerodha login, health, SHADOW/forwarding, recorder, notes, Liquide screenshots.
+- The live-session recorder starts by itself every weekday at 08:50 IST (`mia-recorder.timer`) and stops at 15:35.
+- After the close: `python -m replay_lab.tools.session_review --date <YYYY-MM-DD>` (from `/opt/mia`) summarises decisions, ideas, AI statuses and outcomes.
 - `wsl -u root -- marketmind ai check` — which providers answer right now.
 - `wsl -u root -- marketmind ai compare` — how often local Qwen agrees with the cloud answers it shadowed.
 

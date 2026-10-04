@@ -1,0 +1,10 @@
+[Unit]
+Description=Start the MIA live-session recorder on weekdays at 08:50 IST
+PartOf=mia.target
+
+[Timer]
+OnCalendar=Mon..Fri 08:50 Asia/Kolkata
+Persistent=false
+
+[Install]
+WantedBy=mia.target

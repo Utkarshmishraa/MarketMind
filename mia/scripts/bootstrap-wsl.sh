@@ -261,9 +261,12 @@ if [ -d "$APP_DIR/Project insight" ]; then
   mv "$dest.tmp" "$dest"
   UNITS+=(mia-insight)
 fi
+# Live-session recorder: every weekday 08:50-15:35 IST (exchange holidays just record an empty session).
+render "$APP_DIR/deploy/systemd/mia-recorder.service.in" > /etc/systemd/system/mia-recorder.service
+install -m 0644 "$APP_DIR/deploy/systemd/mia-recorder.timer" /etc/systemd/system/mia-recorder.timer
 install -m 0644 "$APP_DIR/deploy/systemd/mia.target" /etc/systemd/system/mia.target
 systemctl daemon-reload
-systemctl enable mia.target "${UNITS[@]/%/.service}" >>"$LOG" 2>&1
+systemctl enable mia.target "${UNITS[@]/%/.service}" mia-recorder.timer >>"$LOG" 2>&1
 install -m 0755 "$APP_DIR/scripts/app.sh" /usr/local/bin/mia
 printf 'APP_DIR=%s\nMIA_USER=%s\nREF=%s\n' "$APP_DIR" "$MIA_USER" "$REF" > /etc/mia/mia.conf
 # Operators run `mia doctor` without root: the directory is traversable and mia.conf (no secrets) readable;
