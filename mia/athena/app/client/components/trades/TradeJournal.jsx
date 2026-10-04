@@ -15,9 +15,12 @@ export function useTradeJournal() {
   const [session, setSession] = useState('');
   const [state, setState] = useState({data: null, error: ''});
   const autoJumped = useRef(false);
+  const latestRequest = useRef(0);
   const load = useCallback(async () => {
+    const requestId = ++latestRequest.current;
     try {
       const data = await getTradeJournal(session);
+      if (requestId !== latestRequest.current) return;
       // With no fills today (weekend, holiday, no trading), open the most recent captured session once.
       const latest = data.available_sessions?.[0];
       if (!session && !autoJumped.current && !data.items?.length && latest && latest !== data.session_date) {
@@ -26,7 +29,9 @@ export function useTradeJournal() {
         return;
       }
       setState({data, error: ''});
-    } catch { setState(previous => ({...previous, error: 'Trade capture unavailable'})); }
+    } catch {
+      if (requestId === latestRequest.current) setState(previous => ({...previous, error: 'Trade capture unavailable'}));
+    }
   }, [session]);
   useEffect(() => {
     load();
@@ -81,13 +86,43 @@ export function TradeJournalDialog({journal, onClose}) {
   const {data, error, session, setSession, reload} = journal;
   const [reviewing, setReviewing] = useState('');
   const closeRef = useRef(null);
+  const dialogRef = useRef(null);
   const summary = useMemo(() => summarise(data), [data]);
   useEffect(() => {
     const previous = document.activeElement;
     closeRef.current?.querySelector('button')?.focus();
-    const onKey = event => { if (event.key === 'Escape') onClose(); };
+    const onKey = event => {
+      if (event.key === 'Escape') {
+        event.preventDefault();
+        onClose();
+        return;
+      }
+      if (event.key !== 'Tab') return;
+      const controls = [...(dialogRef.current?.querySelectorAll('button:not([disabled]),a[href],input:not([disabled]),select:not([disabled]),textarea:not([disabled]),[tabindex]:not([tabindex="-1"])') || [])]
+        .filter(node => node.getClientRects().length);
+      if (!controls.length) {
+        event.preventDefault();
+        return;
+      }
+      const first = controls[0], last = controls[controls.length - 1];
+      if (!dialogRef.current?.contains(document.activeElement)) {
+        event.preventDefault();
+        (event.shiftKey ? last : first).focus();
+        return;
+      }
+      if (event.shiftKey && document.activeElement === first) {
+        event.preventDefault();
+        last.focus();
+      } else if (!event.shiftKey && document.activeElement === last) {
+        event.preventDefault();
+        first.focus();
+      }
+    };
     document.addEventListener('keydown', onKey);
-    return () => { document.removeEventListener('keydown', onKey); previous?.focus?.(); };
+    return () => {
+      document.removeEventListener('keydown', onKey);
+      if (previous?.isConnected) previous.focus?.();
+    };
   }, [onClose]);
   const sessions = (data?.available_sessions || []).slice(0, 8);
   const selected = data?.session_date || session;
@@ -98,7 +133,7 @@ export function TradeJournalDialog({journal, onClose}) {
 
   return (
     <div className={styles.backdrop} onMouseDown={event => { if (event.target === event.currentTarget) onClose(); }}>
-      <section className={styles.dialog} role="dialog" aria-modal="true" aria-labelledby="trade-journal-title">
+      <section ref={dialogRef} className={styles.dialog} role="dialog" aria-modal="true" aria-labelledby="trade-journal-title">
         <header className={styles.head}>
           <h2 id="trade-journal-title">My trades</h2>
           <span className={styles.info} tabIndex={0} title={(data?.limitations || ['Gross results before fees; same-day FIFO matching only.']).join(' ')}>

@@ -92,8 +92,16 @@ test('trades review opens the latest captured session with round trips and per-f
     return route.fulfill({contentType: 'application/json', headers: {'access-control-allow-origin': '*'}, body: JSON.stringify(day ? journal : {...journal, session_date: '2026-10-03', items: [], pairs: [], wins: 0, losses: 0, gross_pnl: 0})});
   });
   await page.goto('/dashboard');
-  await page.getByRole('button', {name: 'Trades & session review'}).click();
+  const opener = page.getByRole('button', {name: 'Trades & session review'});
+  await opener.click();
   const dialog = page.getByRole('dialog', {name: 'My trades'});
+  const focusable = dialog.locator('button:not([disabled]),a[href],input:not([disabled]),select:not([disabled]),textarea:not([disabled]),[tabindex]:not([tabindex="-1"])');
+  const first = focusable.first(), last = focusable.last();
+  await last.focus();
+  await page.keyboard.press('Tab');
+  await expect(first).toBeFocused();
+  await page.keyboard.press('Shift+Tab');
+  await expect(last).toBeFocused();
   await expect(dialog.getByRole('region', {name: 'Session summary'})).toContainText('₹25');
   expect(sessions).toContain('2026-10-01');
   await expect(dialog.getByRole('region', {name: 'Round trips'}).locator('tbody tr')).toHaveCount(2);
@@ -104,6 +112,34 @@ test('trades review opens the latest captured session with round trips and per-f
   await page.screenshot({path: `test-results/redesign/trades-${info.project.name}.png`});
   await page.keyboard.press('Escape');
   await expect(dialog).toHaveCount(0);
+  await expect(opener).toBeFocused();
+});
+
+test('trade session selection ignores an older response that arrives last', async ({page}) => {
+  await fixtures(page);
+  const latestSession = '2026-10-03';
+  const olderSession = '2026-10-02';
+  const journalFor = (session_date: string, gross_pnl: number) => ({
+    status: 'AVAILABLE', session_date, available_sessions: [latestSession, olderSession], items: [], pairs: [],
+    wins: 0, losses: 0, flat: 0, gross_pnl, notes: {}, report: {reviewed_fills: 0},
+  });
+  const response = (body: unknown) => ({contentType: 'application/json', headers: {'access-control-allow-origin': '*'}, body: JSON.stringify(body)});
+  await page.route('**/broker/kite/trade-journal**', async route => {
+    const day = new URL(route.request().url()).searchParams.get('session_date') || '';
+    if (day === olderSession) await new Promise(resolve => setTimeout(resolve, 350));
+    return route.fulfill(response(journalFor(day === olderSession ? olderSession : latestSession, day === olderSession ? 100 : 200)));
+  });
+  await page.goto('/dashboard');
+  await page.getByRole('button', {name: 'Trades & session review'}).click();
+  const dialog = page.getByRole('dialog', {name: 'My trades'});
+  await expect(dialog.getByRole('region', {name: 'Session summary'})).toContainText('₹200');
+  const olderRequest = page.waitForRequest(request => new URL(request.url()).searchParams.get('session_date') === olderSession);
+  await dialog.getByRole('button', {name: /2 Oct/}).click();
+  await olderRequest;
+  await dialog.getByRole('button', {name: /3 Oct/}).click();
+  await expect(dialog.getByRole('region', {name: 'Session summary'})).toContainText('₹200');
+  await page.waitForTimeout(450);
+  await expect(dialog.getByRole('region', {name: 'Session summary'})).toContainText('₹200');
 });
 
 test('dashboard stays informative when Kite quotes are down', async ({page}, info) => {

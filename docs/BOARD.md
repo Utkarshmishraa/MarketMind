@@ -13,17 +13,17 @@ history. MIA's **Development** page reads this file.
 **Statuses**: TODO → IN PROGRESS → IN REVIEW → DONE (or BLOCKED with the reason). Work happens on MarketMind `develop`.
 
 <!-- status:start -->
-**Status at a glance** — generated 04 Oct 2026 21:48 IST (after `26fa895`) by `python scripts/board_summary.py`; do not edit by hand.
+**Status at a glance** — generated 04 Oct 2026 21:50 IST (after `e750102`) by `python scripts/board_summary.py`; do not edit by hand.
 
 | Owner | IN PROGRESS | IN REVIEW | BLOCKED | TODO | BACKLOG | DONE |
 |---|---|---|---|---|---|---|
 | Claude | 1 | 20 | 2 | 3 | 14 | 7 |
-| Codex | 1 |  |  | 3 | 2 | 2 |
+| Codex |  | 1 |  | 3 | 2 | 2 |
 | User | 1 |  | 1 | 3 | 2 | 1 |
 
-**In Progress:** T-108 (Claude), T-120 (User), T-071 (Codex)
+**In Progress:** T-108 (Claude), T-120 (User)
 
-**In Review:** T-123 (Claude), T-103 (Claude), T-104 (Claude), T-101 (Claude), T-131 (Claude), T-132 (Claude), T-133 (Claude), T-134 (Claude), T-135 (Claude), T-136 (Claude), T-137 (Claude), T-130 (Claude), T-089 (Claude), T-085 (Claude), T-088 (Claude), T-062 (Claude), T-138 (Claude), T-139 (Claude), T-114 (Claude), T-102 (Claude)
+**In Review:** T-123 (Claude), T-103 (Claude), T-104 (Claude), T-101 (Claude), T-131 (Claude), T-132 (Claude), T-133 (Claude), T-134 (Claude), T-135 (Claude), T-136 (Claude), T-137 (Claude), T-130 (Claude), T-089 (Claude), T-085 (Claude), T-088 (Claude), T-062 (Claude), T-138 (Claude), T-139 (Claude), T-114 (Claude), T-102 (Claude), T-071 (Codex)
 
 **Blocked:** T-113 (User), T-097 (Claude), T-016 (Claude)
 <!-- status:end -->
@@ -79,7 +79,7 @@ history. MIA's **Development** page reads this file.
 | T-117 | AIAD UI: request history (intelligence + text + knowledge), model/hardware status, application registry view (from AI-046, AI-050–AI-053) | Claude | Codex | BACKLOG | |
 | T-118 | Knowledge quality: reviewed held-out questions with negatives, BM25 vs learned embeddings decision (old T-022), context compressor (AI-024) | Claude | — | BACKLOG | `aiad/knowledge/evaluation.py` report |
 | T-129 | Same-origin browser routing: MIA web server proxies Athena/Orchestrator REST (Next rewrites); streams (SSE, WebSocket) stay direct | Claude | Codex | BACKLOG | No browser REST call to :8000/:8001 |
-| T-071 | Trade-review dialog focus and session data state: `mia/athena/app/client/components/trades/TradeJournal.jsx`; UI coverage in `mia/athena/app/client/tests/e2e/dashboard-redesign.spec.ts` | Codex | Claude | IN PROGRESS (4 Oct; validation blocked) | Tab/Shift+Tab stay in dialog; Escape closes and restores focus; older session responses cannot overwrite the latest selection. Test blocked: `npm run test:e2e -- --grep "trades review opens|trade session selection"` exits 1 because the `playwright` executable is unavailable; the locked `npm ci --ignore-scripts` attempt was interrupted without output. |
+| T-071 | Trade-review dialog focus and session data state: `mia/athena/app/client/components/trades/TradeJournal.jsx`; UI coverage in `mia/athena/app/client/tests/e2e/dashboard-redesign.spec.ts` | Codex | Claude | IN REVIEW (4 Oct; Playwright validation blocked) | Tab/Shift+Tab stay in dialog; Escape closes and restores focus; older session responses cannot overwrite the latest selection. Test output: `npm run test:e2e -- --grep "trades review opens|trade session selection"` → `playwright` is not recognized. `npm ci --ignore-scripts` was interrupted after no output; run the suite in an environment with the locked dependencies installed before approval. |
 | T-072 | Remove superseded dashboard CSS after the compact redesign (one stylesheet file at a time) | Codex | Claude | BACKLOG | Playwright fixture specs still pass |
 
 ## Backlog — trading improvements (Liquide plan, `docs/LIQUIDE_PLAN.md`)
