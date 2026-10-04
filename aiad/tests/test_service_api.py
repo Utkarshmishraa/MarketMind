@@ -247,3 +247,24 @@ def test_rate_limiting_is_per_client(svc, monkeypatch):
     codes = [client.get("/v1/intelligence/jobs/none", headers=auth(token)).status_code for _ in range(5)]
     assert codes == [404, 404, 404, 429, 429]
     assert client.get("/v1/intelligence/jobs/none", headers=auth(other)).status_code == 404  # others unaffected
+
+
+def test_high_priority_jobs_jump_the_queue_and_equal_priorities_keep_arrival_order():
+    lock = threading.Lock()
+    mgr = JobManager(lock)
+    order = []
+
+    def runner(name):
+        def run(_cancel):
+            order.append(name)
+            return {"ok": name}
+        return run
+    lock.acquire()  # the model is busy (e.g. chat) while jobs arrive
+    ids = [mgr.submit("mia", runner("news-1"), priority="low"), mgr.submit("mia", runner("summary"), priority="normal"),
+           mgr.submit("mia", runner("signal-a"), priority="high"), mgr.submit("mia", runner("signal-b"), priority="high")]
+    time.sleep(0.3)
+    lock.release()
+    deadline = time.monotonic() + 10
+    while time.monotonic() < deadline and not all(mgr.get(i, "mia").is_finished for i in ids):
+        time.sleep(0.05)
+    assert order == ["signal-a", "signal-b", "summary", "news-1"]

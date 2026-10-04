@@ -7,6 +7,8 @@ retention period. Nothing is persisted here: results live only in memory for the
 """
 from __future__ import annotations
 
+import heapq
+import itertools
 import secrets
 import threading
 import time
@@ -18,6 +20,8 @@ MAX_JOBS = 200
 RETENTION_SECONDS = 3600.0
 DEFAULT_DEADLINE_SECONDS = 600.0
 MAX_DEADLINE_SECONDS = 3600.0
+# Lower number runs first. Live signal validation must never wait behind background work (board T-102).
+PRIORITIES = {"high": 0, "normal": 1, "low": 2}
 
 
 @dataclass
@@ -31,6 +35,7 @@ class Job:
     error: str | None = None
     cancel: threading.Event = field(default_factory=threading.Event)
     finished: float | None = None
+    priority: str = "normal"
 
     @property
     def is_finished(self) -> bool:
@@ -43,6 +48,9 @@ class JobManager:
         self._clock = clock
         self._jobs: dict[str, Job] = {}
         self._guard = threading.Lock()
+        self._turn = threading.Condition()
+        self._waiting: list[tuple[int, int, str]] = []  # (priority, arrival, job_id) heap
+        self._arrival = itertools.count()
 
     def _prune(self) -> None:
         now = self._clock()
@@ -56,23 +64,40 @@ class JobManager:
 
     def submit(
         self, owner: str, run: Callable[[threading.Event], dict[str, Any]],
-        deadline_seconds: float = DEFAULT_DEADLINE_SECONDS,
+        deadline_seconds: float = DEFAULT_DEADLINE_SECONDS, priority: str = "normal",
     ) -> str:
         deadline_seconds = min(MAX_DEADLINE_SECONDS, max(1.0, deadline_seconds))
+        priority = priority if priority in PRIORITIES else "normal"
         with self._guard:
             self._prune()
-            job = Job(secrets.token_urlsafe(16), owner, self._clock(), self._clock() + deadline_seconds)
+            job = Job(secrets.token_urlsafe(16), owner, self._clock(), self._clock() + deadline_seconds, priority=priority)
             self._jobs[job.job_id] = job
+        with self._turn:
+            heapq.heappush(self._waiting, (PRIORITIES[priority], next(self._arrival), job.job_id))
         threading.Thread(target=self._work, args=(job, run), daemon=True, name="aiad-job").start()
         return job.job_id
 
+    def _leave_queue(self, job: Job) -> None:
+        with self._turn:
+            self._waiting = [w for w in self._waiting if w[2] != job.job_id]
+            heapq.heapify(self._waiting)
+            self._turn.notify_all()
+
     def _work(self, job: Job, run: Callable[[threading.Event], dict[str, Any]]) -> None:
-        # Queue behind the inference lock, waking regularly to honor cancellation and the deadline.
-        while not self._lock.acquire(timeout=0.2):
+        # Wait until this job is first in priority order and the inference lock is free, waking regularly
+        # to honor cancellation and the deadline. Chat and proposals take the same lock directly.
+        while True:
+            with self._turn:
+                if self._waiting and self._waiting[0][2] == job.job_id and self._lock.acquire(blocking=False):
+                    heapq.heappop(self._waiting)
+                    break
+                self._turn.wait(timeout=0.2)
             if job.cancel.is_set():
+                self._leave_queue(job)
                 self._finish(job, "cancelled")
                 return
             if self._clock() > job.deadline:
+                self._leave_queue(job)
                 self._finish(job, "expired", error="the job waited too long for the local model")
                 return
         try:
@@ -88,6 +113,8 @@ class JobManager:
             self._finish(job, "cancelled" if job.cancel.is_set() else "done", result=result)
         finally:
             self._lock.release()
+            with self._turn:
+                self._turn.notify_all()
 
     def _finish(self, job: Job, status: str, result: dict[str, Any] | None = None, error: str | None = None) -> None:
         job.result, job.error, job.status, job.finished = result, error, status, self._clock()

@@ -318,8 +318,9 @@ def create_app(
             finally:
                 conn.close()
 
+        priority = str(req.constraints.get("priority", "normal")).lower()
         try:
-            return jobs.submit(client, work, deadline)
+            return jobs.submit(client, work, deadline, priority=priority)
         except OverflowError as exc:
             raise HTTPException(status_code=429, detail="too many jobs are queued") from exc
 

@@ -100,7 +100,8 @@ def _generate(prompt: str, *, system: str, task: str | None, fmt: str, max_token
         return None
     body = {"request_id": f"mia-{purpose}-{uuid4().hex[:12]}", "domain": "text", "task": "generate",
             "context": {"purpose": purpose, "prompt": prompt[:12000], "system": system[:2000], "format": fmt,
-                        "max_tokens": max(16, min(int(max_tokens), 1500))}}
+                        "max_tokens": max(16, min(int(max_tokens), 1500))},
+            "constraints": {"priority": "normal"}}  # live signal validation (Orchestrator) is "high"
     started = time.monotonic()
     try:
         r = request("POST", "/v1/intelligence/analyze", params={"wait": _WAIT_SECONDS}, json=body,
