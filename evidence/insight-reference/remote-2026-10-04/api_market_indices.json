@@ -1,0 +1,63 @@
+{
+ "source": "NSE_LIVE",
+ "indices": [
+  {
+   "symbol": "NIFTY",
+   "name": "NIFTY 50",
+   "last": 22421.95,
+   "change": -198.5,
+   "percent_change": -0.88,
+   "open": 22543.7,
+   "high": 22610.6,
+   "low": 22217.3,
+   "previous_close": 22620.45,
+   "timestamp": ""
+  },
+  {
+   "symbol": "BANKNIFTY",
+   "name": "NIFTY BANK",
+   "last": 54450.75,
+   "change": -182.3,
+   "percent_change": -0.33,
+   "open": 54583.05,
+   "high": 55091.45,
+   "low": 54066.6,
+   "previous_close": 54633.05,
+   "timestamp": ""
+  },
+  {
+   "symbol": "FINNIFTY",
+   "name": "NIFTY FINANCIAL SERVICES",
+   "last": 24556.1,
+   "change": -93.4,
+   "percent_change": -0.38,
+   "open": 24611.9,
+   "high": 24812.9,
+   "low": 24358.5,
+   "previous_close": 24649.5,
+   "timestamp": ""
+  },
+  {
+   "symbol": "MIDCPNIFTY",
+   "name": "NIFTY MIDCAP SELECT",
+   "last": 13562.75,
+   "change": -168.45,
+   "percent_change": -1.23,
+   "open": 13707.35,
+   "high": 13754.8,
+   "low": 13427.75,
+   "previous_close": 13731.2,
+   "timestamp": ""
+  }
+ ],
+ "vix": {
+  "current": 14.44,
+  "change": 0.95,
+  "percent_change": 7.04
+ },
+ "breadth": {
+  "advances": 32,
+  "declines": 18,
+  "ratio": 1.78
+ }
+}

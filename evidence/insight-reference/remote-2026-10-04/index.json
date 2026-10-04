@@ -1,0 +1,133 @@
+{
+ "base": "http://137.23.42.11:8000",
+ "symbol": "NIFTY",
+ "captured_at": "2026-10-04T16:47:52.960380+00:00",
+ "endpoints": {
+  "/api/market/session": {
+   "file": "api_market_session.json",
+   "status": 200,
+   "seconds": 0.06,
+   "sha256": "ffa3132fa8d4b80b",
+   "bytes": 208
+  },
+  "/api/market/indices": {
+   "file": "api_market_indices.json",
+   "status": 200,
+   "seconds": 0.09,
+   "sha256": "ae762f088c2d3cf7",
+   "bytes": 1163
+  },
+  "/api/oi/analytics/NIFTY": {
+   "file": "api_oi_analytics_NIFTY.json",
+   "status": 200,
+   "seconds": 0.07,
+   "sha256": "58c53cbd020d53f3",
+   "bytes": 15457
+  },
+  "/api/signals/decision/NIFTY": {
+   "file": "api_signals_decision_NIFTY.json",
+   "status": 200,
+   "seconds": 0.07,
+   "sha256": "4c84bb8572ee9dc7",
+   "bytes": 9373
+  },
+  "/api/signals/atm-signals": {
+   "file": "api_signals_atm_signals.json",
+   "status": 200,
+   "seconds": 0.49,
+   "sha256": "82df40f153f7dde0",
+   "bytes": 103459
+  },
+  "/api/confluence/NIFTY?range=2": {
+   "file": "api_confluence_NIFTY.json",
+   "status": 200,
+   "seconds": 0.14,
+   "sha256": "36ce12eb78189d6d",
+   "bytes": 10557
+  },
+  "/api/option-chart/active-strikes/NIFTY": {
+   "file": "api_option_chart_active_strikes_NIFTY.json",
+   "status": 200,
+   "seconds": 0.08,
+   "sha256": "867243b9bea56b5c",
+   "bytes": 9553
+  },
+  "/api/option-chart/candles/NIFTY?option_type=CE": {
+   "file": "api_option_chart_candles_NIFTY.json",
+   "status": 200,
+   "seconds": 0.07,
+   "sha256": "fa2c66691da1959d",
+   "bytes": 4863
+  },
+  "/api/signals/smart-money/NIFTY": {
+   "file": "api_signals_smart_money_NIFTY.json",
+   "status": 200,
+   "seconds": 0.07,
+   "sha256": "ff87d53969673b5f",
+   "bytes": 207
+  },
+  "/api/market/option-chain/NIFTY": {
+   "file": "api_market_option_chain_NIFTY.json",
+   "status": 200,
+   "seconds": 0.13,
+   "sha256": "43ab6def92a3b18d",
+   "bytes": 47315
+  },
+  "/api/smart-oi/trend/NIFTY?interval=5&range_mode=ALL": {
+   "file": "api_smart_oi_trend_NIFTY.json",
+   "status": 200,
+   "seconds": 0.39,
+   "sha256": "cba94a87eda719e8",
+   "bytes": 26227
+  },
+  "/api/smart-oi/dates/NIFTY": {
+   "file": "api_smart_oi_dates_NIFTY.json",
+   "status": 200,
+   "seconds": 0.28,
+   "sha256": "d0bce30a5f955985",
+   "bytes": 101
+  },
+  "/api/buildup-lab/strikes/NIFTY?range=5": {
+   "file": "api_buildup_lab_strikes_NIFTY.json",
+   "status": 200,
+   "seconds": 0.51,
+   "sha256": "6d1f3bf714858265",
+   "bytes": 8058
+  },
+  "/api/buildup-lab/timeline/NIFTY?range=5": {
+   "file": "api_buildup_lab_timeline_NIFTY.json",
+   "status": 200,
+   "seconds": 2.0,
+   "sha256": "6f31bbaada302780",
+   "bytes": 6558174
+  },
+  "/api/buildup-lab/dates/NIFTY": {
+   "file": "api_buildup_lab_dates_NIFTY.json",
+   "status": 200,
+   "seconds": 0.17,
+   "sha256": "d0bce30a5f955985",
+   "bytes": 101
+  },
+  "/api/price-vs-oi/data/NIFTY?interval=1&mode=AUTO": {
+   "file": "api_price_vs_oi_data_NIFTY.json",
+   "status": 200,
+   "seconds": 0.39,
+   "sha256": "2550657ee8ca1153",
+   "bytes": 100633
+  },
+  "/api/price-vs-oi/dates/NIFTY": {
+   "file": "api_price_vs_oi_dates_NIFTY.json",
+   "status": 200,
+   "seconds": 0.14,
+   "sha256": "d0bce30a5f955985",
+   "bytes": 101
+  },
+  "/api/fyers/status": {
+   "file": "api_fyers_status.json",
+   "status": 200,
+   "seconds": 0.06,
+   "sha256": "b7f4c4bfcd55669e",
+   "bytes": 229
+  }
+ }
+}

@@ -13,15 +13,15 @@ history. MIA's **Development** page reads this file.
 **Statuses**: TODO → IN PROGRESS → IN REVIEW → DONE (or BLOCKED with the reason). Work happens on MarketMind `develop`.
 
 <!-- status:start -->
-**Status at a glance** — generated 04 Oct 2026 22:22 IST (after `4b637a4`) by `python scripts/board_summary.py`; do not edit by hand.
+**Status at a glance** — generated 04 Oct 2026 22:38 IST (after `c038be6`) by `python scripts/board_summary.py`; do not edit by hand.
 
 | Owner | IN PROGRESS | IN REVIEW | BLOCKED | TODO | BACKLOG | DONE |
 |---|---|---|---|---|---|---|
-| Claude | 1 | 25 | 2 | 3 | 14 | 7 |
-| Codex |  | 3 |  | 1 | 2 | 2 |
-| User | 1 |  | 1 | 3 | 2 | 1 |
+| Claude | 2 | 25 | 2 | 4 | 14 | 7 |
+| Codex |  | 3 |  | 2 | 2 | 2 |
+| User | 1 |  | 1 | 4 | 2 | 1 |
 
-**In Progress:** T-120 (User), T-020 (Claude)
+**In Progress:** T-143 (Claude), T-120 (User), T-020 (Claude)
 
 **In Review:** T-123 (Claude), T-103 (Claude), T-104 (Claude), T-108 (Claude), T-101 (Claude), T-131 (Claude), T-132 (Claude), T-133 (Claude), T-134 (Claude), T-135 (Claude), T-136 (Claude), T-137 (Claude), T-130 (Claude), T-089 (Claude), T-085 (Claude), T-088 (Claude), T-062 (Claude), T-110 (Codex), T-138 (Claude), T-139 (Claude), T-140 (Claude), T-141 (Claude), T-142 (Claude), T-144 (Claude), T-114 (Claude), T-125 (Codex), T-102 (Claude), T-071 (Codex)
 
@@ -40,7 +40,11 @@ history. MIA's **Development** page reads this file.
 ## P1 — This week (stabilise and finish the MIA/AIAD split)
 
 | ID | Task | Owner | Reviewer | Status | Scope / acceptance |
-| T-143 | **NEXT for Claude (priority, parked 4 Oct by user).** Option data source toggle: build the option evidence Orchestrator needs (ATM±N strikes: last price, bid/ask depth, OI, volume, change in OI, expiry, lot size, timestamp) directly from Kite (`/instruments/NFO` + `/quote`, already used by Orchestrator) and let the dashboard choose Kite or Insight per data type, with source shown on every value. Insight-only fields (IV, PCR, max pain, buildup) computed from Kite data or kept from Insight. Then review which Insight data is missing and enhance Insight where needed (R-065) | Claude | Codex | TODO | Design note first; toggle is a control with a warning tooltip; same freshness and no-guess rules as `insight_options.option_metrics`; SHADOW evidence records the source |
+| T-143 | **NEXT for Claude (priority, parked 4 Oct by user).** Option data source toggle: build the option evidence Orchestrator needs (ATM±N strikes: last price, bid/ask depth, OI, volume, change in OI, expiry, lot size, timestamp) directly from Kite (`/instruments/NFO` + `/quote`, already used by Orchestrator) and let the dashboard choose Kite or Insight per data type, with source shown on every value. Insight-only fields (IV, PCR, max pain, buildup) computed from Kite data or kept from Insight. Then review which Insight data is missing and enhance Insight where needed (R-065) | Claude | Codex | IN PROGRESS (4 Oct: phase A done — `mia/insight_data` :8004 builds session, indices, option chain, OI analytics, active strikes, candles from Kite; Insight UI :4173 uses it; original frozen on :4174; compare tool + market-hours timer; reference capture in `evidence/insight-reference`. Phase B: history-based analytics from recorded Kite snapshots) | Design note first; toggle is a control with a warning tooltip; same freshness and no-guess rules as `insight_options.option_metrics`; SHADOW evidence records the source |
+| T-145 | Remote Insight data check (from the T-143 comparison, 4 Oct closed market): remote option chain centred on spot 23,240.8 while the index (remote and Kite) is 22,421.95; expiry label `CURRENT` (never passed Orchestrator's validator, so remote option evidence never qualified); OI apparently in lots; placeholder-looking analytics rows. Confirm or clear with Monday's market-hours comparisons | Claude | User | TODO | `evidence/insight-reference/compare-*` from the 09:20–15:15 timer runs |
+| T-146 | `config/instruments.yaml` lot sizes are stale (NIFTY 25; Kite instrument list says 65): risk sizing and display must use Kite's lot size or a reviewed config | Claude | Codex | TODO | Trading config change — reviewed, not silently tuned |
+| T-147 | Athena `/broker/kite/status` returns the full Kite API key to the browser (`apiKey`); return only `apiKeyHint` | Codex | Claude | TODO | Small: `mia/athena/app/ai/src` Kite status route + client use of `apiKey`; tests pass |
+| T-148 | **Decide:** independent index-price check. With Insight on Kite, Orchestrator's second price source is still the remote server (`INSIGHT_API_BASE_URL`); Kite-derived data never counts as independent. Keep the remote for that check, or replace it (e.g. an NSE public feed) | User | Claude | TODO | Without an independent source every decision is blocked by PROVIDER_DISAGREEMENT |
 |---|---|---|---|---|---|
 | T-103 | Single repository: MIA + AIAD as folders of MarketMind; installers clone `/opt/marketmind`; `scripts/migrate-to-monorepo.sh` | Claude | User | IN REVIEW | Code on `develop`. Run the migration on this machine Tuesday (needs T-112) |
 | T-104 | AI out of MIA into AIAD — done on `develop`: AIAD gateway (`text/generate`), knowledge store + API + Knowledge tab, Orchestrator explanations via AIAD, MIA Ollama/GPU/runtime/RAG/chat removed, evidence intake moved to AIAD (`aiad-knowledge-intake` timer, 2 min), daily reference comparison scheduled in WSL (`aiad-reference-daily`, weekdays 16:30 IST), AIAD jobs on MIA's Batch page, Ollama installed by the suite installer | Claude | Codex (T-115) | IN REVIEW | Deploys with T-108. MIA keeps working with AIAD stopped (tests with fake AIAD). Client part reviewed by Codex (T-115): no findings; backend review: User on the RTX |

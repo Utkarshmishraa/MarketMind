@@ -1,0 +1,8 @@
+{
+ "is_configured": false,
+ "client_id": "[REDACTED]",
+ "redirect_uri": "http://137.23.42.11:8000/api/fyers/callback",
+ "has_secret": true,
+ "has_token": false,
+ "last_error": "Token Expired/Invalid: Please provide valid token"
+}

@@ -1,0 +1,286 @@
+{
+ "success": true,
+ "symbol": "NIFTY",
+ "spot_price": 22421.95,
+ "atm_strike": 22400.0,
+ "strike_step": 50.0,
+ "expiry": "2026-10-06",
+ "active_contracts": [
+  {
+   "strike": 22300.0,
+   "strike_tag": "ATM-2",
+   "option_type": "CE",
+   "label": "22300 CE [ATM-2]",
+   "ltp": 220.8,
+   "oi": 3235180,
+   "oi_chg": 3059680,
+   "pChange": -42.27,
+   "buildup": "SHORT_BUILDUP",
+   "bid": null,
+   "ask": null,
+   "iv": 13.39,
+   "tradingsymbol": "NIFTY26O0622300CE"
+  },
+  {
+   "strike": 22300.0,
+   "strike_tag": "ATM-2",
+   "option_type": "PE",
+   "label": "22300 PE [ATM-2]",
+   "ltp": 68.3,
+   "oi": 8348925,
+   "oi_chg": 4661865,
+   "pChange": 97.11,
+   "buildup": "LONG_BUILDUP",
+   "bid": null,
+   "ask": null,
+   "iv": 12.23,
+   "tradingsymbol": "NIFTY26O0622300PE"
+  },
+  {
+   "strike": 22350.0,
+   "strike_tag": "ATM-1",
+   "option_type": "CE",
+   "label": "22350 CE [ATM-1]",
+   "ltp": 188.5,
+   "oi": 1127945,
+   "oi_chg": 1064700,
+   "pChange": -44.62,
+   "buildup": "SHORT_BUILDUP",
+   "bid": null,
+   "ask": null,
+   "iv": 13.3,
+   "tradingsymbol": "NIFTY26O0622350CE"
+  },
+  {
+   "strike": 22350.0,
+   "strike_tag": "ATM-1",
+   "option_type": "PE",
+   "label": "22350 PE [ATM-1]",
+   "ltp": 84.8,
+   "oi": 2495610,
+   "oi_chg": 1385410,
+   "pChange": 100.24,
+   "buildup": "LONG_BUILDUP",
+   "bid": null,
+   "ask": null,
+   "iv": 12.08,
+   "tradingsymbol": "NIFTY26O0622350PE"
+  },
+  {
+   "strike": 22400.0,
+   "strike_tag": "ATM",
+   "option_type": "CE",
+   "label": "22400 CE [ATM]",
+   "ltp": 156.95,
+   "oi": 3635255,
+   "oi_chg": 3375255,
+   "pChange": -47.87,
+   "buildup": "SHORT_BUILDUP",
+   "bid": null,
+   "ask": null,
+   "iv": 13.02,
+   "tradingsymbol": "NIFTY26O0622400CE"
+  },
+  {
+   "strike": 22400.0,
+   "strike_tag": "ATM",
+   "option_type": "PE",
+   "label": "22400 PE [ATM]",
+   "ltp": 103.6,
+   "oi": 4369625,
+   "oi_chg": 1539915,
+   "pChange": 98.85,
+   "buildup": "LONG_BUILDUP",
+   "bid": null,
+   "ask": null,
+   "iv": 11.88,
+   "tradingsymbol": "NIFTY26O0622400PE"
+  },
+  {
+   "strike": 22450.0,
+   "strike_tag": "ATM+1",
+   "option_type": "CE",
+   "label": "22450 CE [ATM+1]",
+   "ltp": 128.55,
+   "oi": 2296385,
+   "oi_chg": 2036060,
+   "pChange": -51.09,
+   "buildup": "SHORT_BUILDUP",
+   "bid": null,
+   "ask": null,
+   "iv": 12.77,
+   "tradingsymbol": "NIFTY26O0622450CE"
+  },
+  {
+   "strike": 22450.0,
+   "strike_tag": "ATM+1",
+   "option_type": "PE",
+   "label": "22450 PE [ATM+1]",
+   "ltp": 126,
+   "oi": 2113605,
+   "oi_chg": 1093300,
+   "pChange": 98.43,
+   "buildup": "LONG_BUILDUP",
+   "bid": null,
+   "ask": null,
+   "iv": 11.72,
+   "tradingsymbol": "NIFTY26O0622450PE"
+  },
+  {
+   "strike": 22500.0,
+   "strike_tag": "ATM+2",
+   "option_type": "CE",
+   "label": "22500 CE [ATM+2]",
+   "ltp": 104.05,
+   "oi": 6903845,
+   "oi_chg": 4610580,
+   "pChange": -54.11,
+   "buildup": "SHORT_BUILDUP",
+   "bid": null,
+   "ask": null,
+   "iv": 12.61,
+   "tradingsymbol": "NIFTY26O0622500CE"
+  },
+  {
+   "strike": 22500.0,
+   "strike_tag": "ATM+2",
+   "option_type": "PE",
+   "label": "22500 PE [ATM+2]",
+   "ltp": 151.6,
+   "oi": 5007990,
+   "oi_chg": -1620385,
+   "pChange": 95.61,
+   "buildup": "SHORT_COVERING",
+   "bid": null,
+   "ask": null,
+   "iv": 11.55,
+   "tradingsymbol": "NIFTY26O0622500PE"
+  }
+ ],
+ "atm_2_matrix": {
+  "symbol": "NIFTY",
+  "spot": 22421.95,
+  "atm": 22400.0,
+  "step": 50.0,
+  "strikes": [
+   {
+    "strike": 22300.0,
+    "tag": "ATM-2",
+    "label": "22300 [ATM-2]",
+    "ce": {
+     "ltp": 220.8,
+     "oi": 3235180,
+     "oi_chg": 3059680,
+     "pChange": -42.27,
+     "volume": 0,
+     "buildup": "SHORT_BUILDUP"
+    },
+    "pe": {
+     "ltp": 68.3,
+     "oi": 8348925,
+     "oi_chg": 4661865,
+     "pChange": 97.11,
+     "volume": 0,
+     "buildup": "LONG_BUILDUP"
+    },
+    "oi_difference": 5113745,
+    "strike_pcr": 2.58
+   },
+   {
+    "strike": 22350.0,
+    "tag": "ATM-1",
+    "label": "22350 [ATM-1]",
+    "ce": {
+     "ltp": 188.5,
+     "oi": 1127945,
+     "oi_chg": 1064700,
+     "pChange": -44.62,
+     "volume": 0,
+     "buildup": "SHORT_BUILDUP"
+    },
+    "pe": {
+     "ltp": 84.8,
+     "oi": 2495610,
+     "oi_chg": 1385410,
+     "pChange": 100.24,
+     "volume": 0,
+     "buildup": "LONG_BUILDUP"
+    },
+    "oi_difference": 1367665,
+    "strike_pcr": 2.21
+   },
+   {
+    "strike": 22400.0,
+    "tag": "ATM",
+    "label": "22400 [ATM]",
+    "ce": {
+     "ltp": 156.95,
+     "oi": 3635255,
+     "oi_chg": 3375255,
+     "pChange": -47.87,
+     "volume": 0,
+     "buildup": "SHORT_BUILDUP"
+    },
+    "pe": {
+     "ltp": 103.6,
+     "oi": 4369625,
+     "oi_chg": 1539915,
+     "pChange": 98.85,
+     "volume": 0,
+     "buildup": "LONG_BUILDUP"
+    },
+    "oi_difference": 734370,
+    "strike_pcr": 1.2
+   },
+   {
+    "strike": 22450.0,
+    "tag": "ATM+1",
+    "label": "22450 [ATM+1]",
+    "ce": {
+     "ltp": 128.55,
+     "oi": 2296385,
+     "oi_chg": 2036060,
+     "pChange": -51.09,
+     "volume": 0,
+     "buildup": "SHORT_BUILDUP"
+    },
+    "pe": {
+     "ltp": 126,
+     "oi": 2113605,
+     "oi_chg": 1093300,
+     "pChange": 98.43,
+     "volume": 0,
+     "buildup": "LONG_BUILDUP"
+    },
+    "oi_difference": -182780,
+    "strike_pcr": 0.92
+   },
+   {
+    "strike": 22500.0,
+    "tag": "ATM+2",
+    "label": "22500 [ATM+2]",
+    "ce": {
+     "ltp": 104.05,
+     "oi": 6903845,
+     "oi_chg": 4610580,
+     "pChange": -54.11,
+     "volume": 0,
+     "buildup": "SHORT_BUILDUP"
+    },
+    "pe": {
+     "ltp": 151.6,
+     "oi": 5007990,
+     "oi_chg": -1620385,
+     "pChange": 95.61,
+     "volume": 0,
+     "buildup": "SHORT_COVERING"
+    },
+    "oi_difference": -1895855,
+    "strike_pcr": 0.73
+   }
+  ]
+ },
+ "source": "KITE_CLOSED",
+ "provider": "KITE",
+ "timestamp": "2026-10-01T17:17:54+05:30"
+}

@@ -31,7 +31,7 @@ Read `docs/PROJECT_TRACKER.md` and `SERVICE_RESPONSIBILITIES.md` first so you un
 ### Service boundary (flag if violated)
 - [ ] Athena: only owns Kite session + market feed; does NOT own candle analysis for Orchestrator
 - [ ] Orchestrator: owns pipeline, regime, forecast, risk, decisions; does NOT import Athena Python packages
-- [ ] Project Insight: consumed read-only via HTTP; never modified
+- [ ] Insight (T-143): `insight_data` is read-only market data (no order endpoints, no credentials returned); `insight-reference` unchanged; Kite-derived sources map to the ZERODHA independence key
 - [ ] Trade Tracker: receives decision tokens; does NOT trade
 - [ ] Notifier/Telegram: delivers events; does NOT make trading decisions
 - [ ] Logging: routes through `market_observability`; no new per-service file loggers

@@ -1,0 +1,463 @@
+{
+ "success": true,
+ "symbol": "NIFTY",
+ "spot_price": 23240.8,
+ "atm_strike": 23250.0,
+ "strike_step": 50,
+ "range": 2,
+ "source": "MARKET_CLOSED",
+ "summary": {
+  "overall_bias": "BULLISH",
+  "overall_bias_class": "badge-bull",
+  "confluence_score": 63,
+  "strong_support": 23150.0,
+  "strong_resistance": 23350.0,
+  "corridor_pcr": 1.13,
+  "corridor_oi_diff_formatted": "+73.4K",
+  "corridor_oi_chg_diff_formatted": "+2.9K",
+  "ce_positioning": "Call Unwinding (Resistance Softening)",
+  "pe_positioning": "Put Writing Dominant (Floor)",
+  "price_behaviour": "LEAN_BULLISH",
+  "indicator_1": {
+   "name": "AlphaTrend",
+   "state": "BULLISH",
+   "value": 23240.8
+  },
+  "indicator_2": {
+   "name": "TrendDirection",
+   "state": "NEUTRAL",
+   "strength": 0.0
+  },
+  "indicator_3": {
+   "name": "Shonya Gravity",
+   "state": "BULLISH"
+  },
+  "indicator_4": {
+   "name": "Proximity MAPO",
+   "state": "BEARISH",
+   "per": 37.0
+  }
+ },
+ "strikes": [
+  {
+   "strike": 23150.0,
+   "step_tag": "ATM-2",
+   "moneyness_ce": "ITM",
+   "moneyness_pe": "OTM",
+   "distance_pts": -90.8,
+   "ce": {
+    "oi": 68675,
+    "oi_formatted": "68.7K",
+    "oi_chg": -1648,
+    "oi_chg_formatted": "-1.6K",
+    "ltp": 194.48,
+    "pchange": 3.0,
+    "volume": 206025,
+    "volume_formatted": "2.1L",
+    "iv": 13.4,
+    "buildup": "SHORT_COVERING",
+    "interpretation": "Call Unwinding (Resistance Weakening)",
+    "bias": "BULLISH"
+   },
+   "pe": {
+    "oi": 164769,
+    "oi_formatted": "1.6L",
+    "oi_chg": 19772,
+    "oi_chg_formatted": "+19.8K",
+    "ltp": 103.68,
+    "pchange": -2.5,
+    "volume": 494307,
+    "volume_formatted": "4.9L",
+    "iv": 14.1,
+    "buildup": "SHORT_BUILDUP",
+    "interpretation": "Put Writing (Support Strengthening)",
+    "bias": "BULLISH"
+   },
+   "pcr": 2.4,
+   "oi_diff": 96094,
+   "oi_diff_formatted": "+96.1K",
+   "oi_chg_diff": 21420,
+   "oi_chg_diff_formatted": "+21.4K",
+   "indicators": {
+    "ind1": {
+     "name": "AlphaTrend",
+     "state": "BELOW",
+     "val": 23240.8,
+     "detail": "-90"
+    },
+    "ind2": {
+     "name": "TrendDir",
+     "state": "BALANCED",
+     "strength": 0.0,
+     "desc": "BALANCED",
+     "detail": "+0.00"
+    },
+    "ind3": {
+     "name": "Shonya",
+     "state": "BELOW",
+     "detail": "BELOW GRAV"
+    },
+    "ind4": {
+     "name": "Proximity",
+     "state": "LOWER",
+     "per": 2.0,
+     "detail": "2%"
+    },
+    "price_bias": "LEAN_BULLISH"
+   },
+   "confluence": {
+    "ce_bias": "BULLISH",
+    "pe_bias": "BULLISH",
+    "price_bias": "LEAN_BULLISH",
+    "score": 75,
+    "final_bias": "BULLISH",
+    "bias_class": "badge-bull",
+    "signal": "🟢 PUT WRITING ACCUMULATION",
+    "interpretation": "Put Support Floor (PCR 2.40) • Dip-Buying Cushion",
+    "pillars": {
+     "p1_oi_pcr": 16.1,
+     "p2_buildup": 8.4,
+     "p3_vol_iv": -2.6,
+     "p4_moneyness": 2.7,
+     "p5_indicators": 0.7
+    }
+   }
+  },
+  {
+   "strike": 23200.0,
+   "step_tag": "ATM-1",
+   "moneyness_ce": "ITM",
+   "moneyness_pe": "OTM",
+   "distance_pts": -40.8,
+   "ce": {
+    "oi": 90979,
+    "oi_formatted": "91.0K",
+    "oi_chg": -2183,
+    "oi_chg_formatted": "-2.2K",
+    "ltp": 164.48,
+    "pchange": 3.0,
+    "volume": 272937,
+    "volume_formatted": "2.7L",
+    "iv": 13.5,
+    "buildup": "SHORT_COVERING",
+    "interpretation": "Call Unwinding (Resistance Weakening)",
+    "bias": "BULLISH"
+   },
+   "pe": {
+    "oi": 150024,
+    "oi_formatted": "1.5L",
+    "oi_chg": 18002,
+    "oi_chg_formatted": "+18.0K",
+    "ltp": 123.68,
+    "pchange": -2.5,
+    "volume": 450072,
+    "volume_formatted": "4.5L",
+    "iv": 14.0,
+    "buildup": "SHORT_BUILDUP",
+    "interpretation": "Put Writing (Support Strengthening)",
+    "bias": "BULLISH"
+   },
+   "pcr": 1.65,
+   "oi_diff": 59045,
+   "oi_diff_formatted": "+59.0K",
+   "oi_chg_diff": 20185,
+   "oi_chg_diff_formatted": "+20.2K",
+   "indicators": {
+    "ind1": {
+     "name": "AlphaTrend",
+     "state": "BELOW",
+     "val": 23240.8,
+     "detail": "-40"
+    },
+    "ind2": {
+     "name": "TrendDir",
+     "state": "BALANCED",
+     "strength": 0.0,
+     "desc": "BALANCED",
+     "detail": "+0.00"
+    },
+    "ind3": {
+     "name": "Shonya",
+     "state": "BELOW",
+     "detail": "BELOW GRAV"
+    },
+    "ind4": {
+     "name": "Proximity",
+     "state": "LOWER",
+     "per": 25.0,
+     "detail": "25%"
+    },
+    "price_bias": "LEAN_BULLISH"
+   },
+   "confluence": {
+    "ce_bias": "BULLISH",
+    "pe_bias": "BULLISH",
+    "price_bias": "LEAN_BULLISH",
+    "score": 73,
+    "final_bias": "BULLISH",
+    "bias_class": "badge-bull",
+    "signal": "🟢 PUT WRITING ACCUMULATION",
+    "interpretation": "Put Support Floor (PCR 1.65) • Dip-Buying Cushion",
+    "pillars": {
+     "p1_oi_pcr": 11.8,
+     "p2_buildup": 8.4,
+     "p3_vol_iv": -1.6,
+     "p4_moneyness": 1.2,
+     "p5_indicators": 3.0
+    }
+   }
+  },
+  {
+   "strike": 23250.0,
+   "step_tag": "ATM",
+   "moneyness_ce": "ATM",
+   "moneyness_pe": "ATM",
+   "distance_pts": 9.2,
+   "ce": {
+    "oi": 113225,
+    "oi_formatted": "1.1L",
+    "oi_chg": 9058,
+    "oi_chg_formatted": "+9.1K",
+    "ltp": 136.32,
+    "pchange": 3.0,
+    "volume": 339675,
+    "volume_formatted": "3.4L",
+    "iv": 13.5,
+    "buildup": "LONG_BUILDUP",
+    "interpretation": "Call Buying (Resistance Breakout)",
+    "bias": "BULLISH"
+   },
+   "pe": {
+    "oi": 128322,
+    "oi_formatted": "1.3L",
+    "oi_chg": -3079,
+    "oi_chg_formatted": "-3.1K",
+    "ltp": 145.52,
+    "pchange": -2.5,
+    "volume": 384966,
+    "volume_formatted": "3.8L",
+    "iv": 14.0,
+    "buildup": "LONG_UNWINDING",
+    "interpretation": "Put Liquidation (Floor Cleared)",
+    "bias": "BULLISH"
+   },
+   "pcr": 1.13,
+   "oi_diff": 15097,
+   "oi_diff_formatted": "+15.1K",
+   "oi_chg_diff": -12137,
+   "oi_chg_diff_formatted": "-12.1K",
+   "indicators": {
+    "ind1": {
+     "name": "AlphaTrend",
+     "state": "PIVOT",
+     "val": 23240.8,
+     "detail": "PIVOT"
+    },
+    "ind2": {
+     "name": "TrendDir",
+     "state": "BALANCED",
+     "strength": 0.0,
+     "desc": "BALANCED",
+     "detail": "+0.00"
+    },
+    "ind3": {
+     "name": "Shonya",
+     "state": "AT GRAV",
+     "detail": "AT GRAV"
+    },
+    "ind4": {
+     "name": "Proximity",
+     "state": "MID",
+     "per": 50.0,
+     "detail": "50%"
+    },
+    "price_bias": "LEAN_BULLISH"
+   },
+   "confluence": {
+    "ce_bias": "BULLISH",
+    "pe_bias": "BULLISH",
+    "price_bias": "LEAN_BULLISH",
+    "score": 55,
+    "final_bias": "LEAN BULLISH",
+    "bias_class": "badge-bull",
+    "signal": "📈 MILD BULLISH EXPANSION",
+    "interpretation": "Positive PCR (1.13) • Controlled Upside Drift",
+    "pillars": {
+     "p1_oi_pcr": -4.6,
+     "p2_buildup": 7.9,
+     "p3_vol_iv": -0.7,
+     "p4_moneyness": 0.7,
+     "p5_indicators": 1.5
+    }
+   }
+  },
+  {
+   "strike": 23300.0,
+   "step_tag": "ATM+1",
+   "moneyness_ce": "OTM",
+   "moneyness_pe": "ITM",
+   "distance_pts": 59.2,
+   "ce": {
+    "oi": 132374,
+    "oi_formatted": "1.3L",
+    "oi_chg": 10589,
+    "oi_chg_formatted": "+10.6K",
+    "ltp": 116.32,
+    "pchange": 3.0,
+    "volume": 397122,
+    "volume_formatted": "4.0L",
+    "iv": 13.6,
+    "buildup": "LONG_BUILDUP",
+    "interpretation": "Call Buying (Resistance Breakout)",
+    "bias": "BULLISH"
+   },
+   "pe": {
+    "oi": 103110,
+    "oi_formatted": "1.0L",
+    "oi_chg": -2474,
+    "oi_chg_formatted": "-2.5K",
+    "ltp": 175.52,
+    "pchange": -2.5,
+    "volume": 309330,
+    "volume_formatted": "3.1L",
+    "iv": 13.9,
+    "buildup": "LONG_UNWINDING",
+    "interpretation": "Put Liquidation (Floor Cleared)",
+    "bias": "BULLISH"
+   },
+   "pcr": 0.78,
+   "oi_diff": -29264,
+   "oi_diff_formatted": "-29.3K",
+   "oi_chg_diff": -13063,
+   "oi_chg_diff_formatted": "-13.1K",
+   "indicators": {
+    "ind1": {
+     "name": "AlphaTrend",
+     "state": "ABOVE",
+     "val": 23240.8,
+     "detail": "+59"
+    },
+    "ind2": {
+     "name": "TrendDir",
+     "state": "BALANCED",
+     "strength": 0.0,
+     "desc": "BALANCED",
+     "detail": "+0.00"
+    },
+    "ind3": {
+     "name": "Shonya",
+     "state": "ABOVE",
+     "detail": "ABOVE GRAV"
+    },
+    "ind4": {
+     "name": "Proximity",
+     "state": "UPPER",
+     "per": 75.0,
+     "detail": "75%"
+    },
+    "price_bias": "LEAN_BULLISH"
+   },
+   "confluence": {
+    "ce_bias": "BULLISH",
+    "pe_bias": "BULLISH",
+    "price_bias": "LEAN_BULLISH",
+    "score": 58,
+    "final_bias": "MODERATE BULLISH",
+    "bias_class": "badge-bull",
+    "signal": "🛡️ SELL PUT CREDIT SPREAD",
+    "interpretation": "Support Cushion at ₹23,300 • Favorable Put Theta Decay",
+    "pillars": {
+     "p1_oi_pcr": -8.9,
+     "p2_buildup": 7.9,
+     "p3_vol_iv": 0.4,
+     "p4_moneyness": -1.8,
+     "p5_indicators": 10.0
+    }
+   }
+  },
+  {
+   "strike": 23350.0,
+   "step_tag": "ATM+2",
+   "moneyness_ce": "OTM",
+   "moneyness_pe": "ITM",
+   "distance_pts": 109.2,
+   "ce": {
+    "oi": 145384,
+    "oi_formatted": "1.5L",
+    "oi_chg": 11630,
+    "oi_chg_formatted": "+11.6K",
+    "ltp": 96.32,
+    "pchange": 3.0,
+    "volume": 436152,
+    "volume_formatted": "4.4L",
+    "iv": 13.6,
+    "buildup": "LONG_BUILDUP",
+    "interpretation": "Call Buying (Resistance Breakout)",
+    "bias": "BULLISH"
+   },
+   "pe": {
+    "oi": 77831,
+    "oi_formatted": "77.8K",
+    "oi_chg": -1867,
+    "oi_chg_formatted": "-1.9K",
+    "ltp": 205.52,
+    "pchange": -2.5,
+    "volume": 233493,
+    "volume_formatted": "2.3L",
+    "iv": 13.9,
+    "buildup": "LONG_UNWINDING",
+    "interpretation": "Put Liquidation (Floor Cleared)",
+    "bias": "BULLISH"
+   },
+   "pcr": 0.54,
+   "oi_diff": -67553,
+   "oi_diff_formatted": "-67.6K",
+   "oi_chg_diff": -13497,
+   "oi_chg_diff_formatted": "-13.5K",
+   "indicators": {
+    "ind1": {
+     "name": "AlphaTrend",
+     "state": "ABOVE",
+     "val": 23240.8,
+     "detail": "+109"
+    },
+    "ind2": {
+     "name": "TrendDir",
+     "state": "BALANCED",
+     "strength": 0.0,
+     "desc": "BALANCED",
+     "detail": "+0.00"
+    },
+    "ind3": {
+     "name": "Shonya",
+     "state": "ABOVE",
+     "detail": "ABOVE GRAV"
+    },
+    "ind4": {
+     "name": "Proximity",
+     "state": "UPPER",
+     "per": 98.0,
+     "detail": "98%"
+    },
+    "price_bias": "LEAN_BULLISH"
+   },
+   "confluence": {
+    "ce_bias": "BULLISH",
+    "pe_bias": "BULLISH",
+    "price_bias": "LEAN_BULLISH",
+    "score": 55,
+    "final_bias": "LEAN BULLISH",
+    "bias_class": "badge-bull",
+    "signal": "📈 MILD BULLISH EXPANSION",
+    "interpretation": "Positive PCR (0.54) • Controlled Upside Drift",
+    "pillars": {
+     "p1_oi_pcr": -13.1,
+     "p2_buildup": 7.9,
+     "p3_vol_iv": 1.3,
+     "p4_moneyness": -3.3,
+     "p5_indicators": 12.3
+    }
+   }
+  }
+ ]
+}

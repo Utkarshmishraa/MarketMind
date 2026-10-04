@@ -1,0 +1,275 @@
+{
+ "success": true,
+ "data": {
+  "symbol": "NIFTY",
+  "direction": "NEUTRAL",
+  "confluence_score": 62.4,
+  "confidence_pct": 73.7,
+  "operational_state": "WATCH",
+  "market_regime": "RANGE-BOUND / TWO-SIDED",
+  "sentiment_summary": "Balanced Defense Walls at ATM",
+  "active_regime": "SELLER_REGIME",
+  "regime_title": "UNCERTAIN / RANGE-BOUND (SELLER DECAY ADVANTAGE)",
+  "regime_description": "Market direction is uncertain or mildly biased. Theta decay & safety buffers provide statistical edge.",
+  "market_certainty_pct": 25.0,
+  "lot_size": 75,
+  "top_recommendation": {
+   "role": "SELLER",
+   "tag": "🛡️ TOP PICK: DECAY SELLER",
+   "strategy": {
+    "type": "BULL_PUT_CREDIT_SPREAD",
+    "name": "BULL PUT CREDIT SPREAD (23000 PE / 22900 PE)",
+    "bias": "MILD BULLISH / RANGE SUPPORT",
+    "action": "SELL 23000 PE @ ₹43.68 | BUY 22900 PE @ ₹5.00 (Hedge)",
+    "sell_leg": {
+     "strike": 23000.0,
+     "option_type": "PE",
+     "action": "SELL",
+     "ltp": 43.68,
+     "delta": -0.151
+    },
+    "hedge_leg": {
+     "strike": 22900.0,
+     "option_type": "PE",
+     "action": "BUY",
+     "ltp": 5.0
+    },
+    "net_credit_pts": 38.68,
+    "net_credit_inr": 2901.0,
+    "max_profit_inr": 2901.0,
+    "max_risk_inr": 4599.0,
+    "breakeven": 22961.3,
+    "safety_cushion": "279.5 pts (1.2% below spot)",
+    "daily_theta_decay_inr": 1021.0,
+    "probability_of_profit_pct": 85,
+    "target_rule": "Exit at 70% decay (Capture ₹2,031)",
+    "stop_loss_rule": "Exit if Spot breaches 23000 or Loss reaches 1x Net Credit (-₹2,901)",
+    "seller_rationale": "High theta decay extraction with defensive put cushion. Profitable even if market stays flat or drifts slightly lower."
+   }
+  },
+  "seller_strategy": {
+   "type": "BULL_PUT_CREDIT_SPREAD",
+   "name": "BULL PUT CREDIT SPREAD (23000 PE / 22900 PE)",
+   "bias": "MILD BULLISH / RANGE SUPPORT",
+   "action": "SELL 23000 PE @ ₹43.68 | BUY 22900 PE @ ₹5.00 (Hedge)",
+   "sell_leg": {
+    "strike": 23000.0,
+    "option_type": "PE",
+    "action": "SELL",
+    "ltp": 43.68,
+    "delta": -0.151
+   },
+   "hedge_leg": {
+    "strike": 22900.0,
+    "option_type": "PE",
+    "action": "BUY",
+    "ltp": 5.0
+   },
+   "net_credit_pts": 38.68,
+   "net_credit_inr": 2901.0,
+   "max_profit_inr": 2901.0,
+   "max_risk_inr": 4599.0,
+   "breakeven": 22961.3,
+   "safety_cushion": "279.5 pts (1.2% below spot)",
+   "daily_theta_decay_inr": 1021.0,
+   "probability_of_profit_pct": 85,
+   "target_rule": "Exit at 70% decay (Capture ₹2,031)",
+   "stop_loss_rule": "Exit if Spot breaches 23000 or Loss reaches 1x Net Credit (-₹2,901)",
+   "seller_rationale": "High theta decay extraction with defensive put cushion. Profitable even if market stays flat or drifts slightly lower."
+  },
+  "buyer_strategy": {
+   "type": "MOMENTUM_CALL_BUY",
+   "name": "MOMENTUM CALL BUY (23250 CE)",
+   "bias": "STRONG BULLISH BREAKOUT",
+   "action": "BUY 23250 CE @ ₹136.32 (Delta 0.502)",
+   "buy_strike": 23250.0,
+   "option_type": "CE",
+   "entry_zone": "₹133.6 - ₹139.0",
+   "ltp": 136.32,
+   "delta": 0.502,
+   "target1": "₹204.5 (+50% | ₹5,114 / lot)",
+   "target2": "₹299.9 (+120% | ₹12,268 / lot)",
+   "stop_loss": "₹95.4 (-30% | -₹3,068 / lot)",
+   "risk_reward_ratio": "1 : 1.7",
+   "max_risk_inr": 3068.0,
+   "potential_reward_inr": 5115.0,
+   "catalyst": "Aggressive Call Writer Unwinding + Spot breaking above ATM with rising Put volume",
+   "buyer_rationale": "High delta acceleration. Directional velocity is strong enough to quickly overpower time decay."
+  },
+  "factors": {
+   "positioning_score": 57.8,
+   "price_action_score": 48.0,
+   "wall_proximity_score": 70.0,
+   "straddle_decay_score": 86.4
+  },
+  "strategy": {
+   "type": "BULL_PUT_CREDIT_SPREAD",
+   "name": "BULL PUT CREDIT SPREAD (23000 PE / 22900 PE)",
+   "bias": "MILD BULLISH / RANGE SUPPORT",
+   "action": "SELL 23000 PE @ ₹43.68 | BUY 22900 PE @ ₹5.00 (Hedge)",
+   "sell_leg": {
+    "strike": 23000.0,
+    "option_type": "PE",
+    "action": "SELL",
+    "ltp": 43.68,
+    "delta": -0.151
+   },
+   "hedge_leg": {
+    "strike": 22900.0,
+    "option_type": "PE",
+    "action": "BUY",
+    "ltp": 5.0
+   },
+   "net_credit_pts": 38.68,
+   "net_credit_inr": 2901.0,
+   "max_profit_inr": 2901.0,
+   "max_risk_inr": 4599.0,
+   "breakeven": 22961.3,
+   "safety_cushion": "279.5 pts (1.2% below spot)",
+   "daily_theta_decay_inr": 1021.0,
+   "probability_of_profit_pct": 85,
+   "target_rule": "Exit at 70% decay (Capture ₹2,031)",
+   "stop_loss_rule": "Exit if Spot breaches 23000 or Loss reaches 1x Net Credit (-₹2,901)",
+   "seller_rationale": "High theta decay extraction with defensive put cushion. Profitable even if market stays flat or drifts slightly lower."
+  },
+  "source": "MARKET_CLOSED"
+ },
+ "meta": {
+  "symbol": "NIFTY",
+  "timestamp": "2026-10-04T17:03:56.562989+00:00",
+  "source": "MARKET_CLOSED",
+  "version": "4.1.0"
+ },
+ "symbol": "NIFTY",
+ "direction": "NEUTRAL",
+ "confluence_score": 62.4,
+ "confidence_pct": 73.7,
+ "operational_state": "WATCH",
+ "market_regime": "RANGE-BOUND / TWO-SIDED",
+ "sentiment_summary": "Balanced Defense Walls at ATM",
+ "active_regime": "SELLER_REGIME",
+ "regime_title": "UNCERTAIN / RANGE-BOUND (SELLER DECAY ADVANTAGE)",
+ "regime_description": "Market direction is uncertain or mildly biased. Theta decay & safety buffers provide statistical edge.",
+ "market_certainty_pct": 25.0,
+ "lot_size": 75,
+ "top_recommendation": {
+  "role": "SELLER",
+  "tag": "🛡️ TOP PICK: DECAY SELLER",
+  "strategy": {
+   "type": "BULL_PUT_CREDIT_SPREAD",
+   "name": "BULL PUT CREDIT SPREAD (23000 PE / 22900 PE)",
+   "bias": "MILD BULLISH / RANGE SUPPORT",
+   "action": "SELL 23000 PE @ ₹43.68 | BUY 22900 PE @ ₹5.00 (Hedge)",
+   "sell_leg": {
+    "strike": 23000.0,
+    "option_type": "PE",
+    "action": "SELL",
+    "ltp": 43.68,
+    "delta": -0.151
+   },
+   "hedge_leg": {
+    "strike": 22900.0,
+    "option_type": "PE",
+    "action": "BUY",
+    "ltp": 5.0
+   },
+   "net_credit_pts": 38.68,
+   "net_credit_inr": 2901.0,
+   "max_profit_inr": 2901.0,
+   "max_risk_inr": 4599.0,
+   "breakeven": 22961.3,
+   "safety_cushion": "279.5 pts (1.2% below spot)",
+   "daily_theta_decay_inr": 1021.0,
+   "probability_of_profit_pct": 85,
+   "target_rule": "Exit at 70% decay (Capture ₹2,031)",
+   "stop_loss_rule": "Exit if Spot breaches 23000 or Loss reaches 1x Net Credit (-₹2,901)",
+   "seller_rationale": "High theta decay extraction with defensive put cushion. Profitable even if market stays flat or drifts slightly lower."
+  }
+ },
+ "seller_strategy": {
+  "type": "BULL_PUT_CREDIT_SPREAD",
+  "name": "BULL PUT CREDIT SPREAD (23000 PE / 22900 PE)",
+  "bias": "MILD BULLISH / RANGE SUPPORT",
+  "action": "SELL 23000 PE @ ₹43.68 | BUY 22900 PE @ ₹5.00 (Hedge)",
+  "sell_leg": {
+   "strike": 23000.0,
+   "option_type": "PE",
+   "action": "SELL",
+   "ltp": 43.68,
+   "delta": -0.151
+  },
+  "hedge_leg": {
+   "strike": 22900.0,
+   "option_type": "PE",
+   "action": "BUY",
+   "ltp": 5.0
+  },
+  "net_credit_pts": 38.68,
+  "net_credit_inr": 2901.0,
+  "max_profit_inr": 2901.0,
+  "max_risk_inr": 4599.0,
+  "breakeven": 22961.3,
+  "safety_cushion": "279.5 pts (1.2% below spot)",
+  "daily_theta_decay_inr": 1021.0,
+  "probability_of_profit_pct": 85,
+  "target_rule": "Exit at 70% decay (Capture ₹2,031)",
+  "stop_loss_rule": "Exit if Spot breaches 23000 or Loss reaches 1x Net Credit (-₹2,901)",
+  "seller_rationale": "High theta decay extraction with defensive put cushion. Profitable even if market stays flat or drifts slightly lower."
+ },
+ "buyer_strategy": {
+  "type": "MOMENTUM_CALL_BUY",
+  "name": "MOMENTUM CALL BUY (23250 CE)",
+  "bias": "STRONG BULLISH BREAKOUT",
+  "action": "BUY 23250 CE @ ₹136.32 (Delta 0.502)",
+  "buy_strike": 23250.0,
+  "option_type": "CE",
+  "entry_zone": "₹133.6 - ₹139.0",
+  "ltp": 136.32,
+  "delta": 0.502,
+  "target1": "₹204.5 (+50% | ₹5,114 / lot)",
+  "target2": "₹299.9 (+120% | ₹12,268 / lot)",
+  "stop_loss": "₹95.4 (-30% | -₹3,068 / lot)",
+  "risk_reward_ratio": "1 : 1.7",
+  "max_risk_inr": 3068.0,
+  "potential_reward_inr": 5115.0,
+  "catalyst": "Aggressive Call Writer Unwinding + Spot breaking above ATM with rising Put volume",
+  "buyer_rationale": "High delta acceleration. Directional velocity is strong enough to quickly overpower time decay."
+ },
+ "factors": {
+  "positioning_score": 57.8,
+  "price_action_score": 48.0,
+  "wall_proximity_score": 70.0,
+  "straddle_decay_score": 86.4
+ },
+ "strategy": {
+  "type": "BULL_PUT_CREDIT_SPREAD",
+  "name": "BULL PUT CREDIT SPREAD (23000 PE / 22900 PE)",
+  "bias": "MILD BULLISH / RANGE SUPPORT",
+  "action": "SELL 23000 PE @ ₹43.68 | BUY 22900 PE @ ₹5.00 (Hedge)",
+  "sell_leg": {
+   "strike": 23000.0,
+   "option_type": "PE",
+   "action": "SELL",
+   "ltp": 43.68,
+   "delta": -0.151
+  },
+  "hedge_leg": {
+   "strike": 22900.0,
+   "option_type": "PE",
+   "action": "BUY",
+   "ltp": 5.0
+  },
+  "net_credit_pts": 38.68,
+  "net_credit_inr": 2901.0,
+  "max_profit_inr": 2901.0,
+  "max_risk_inr": 4599.0,
+  "breakeven": 22961.3,
+  "safety_cushion": "279.5 pts (1.2% below spot)",
+  "daily_theta_decay_inr": 1021.0,
+  "probability_of_profit_pct": 85,
+  "target_rule": "Exit at 70% decay (Capture ₹2,031)",
+  "stop_loss_rule": "Exit if Spot breaches 23000 or Loss reaches 1x Net Credit (-₹2,901)",
+  "seller_rationale": "High theta decay extraction with defensive put cushion. Profitable even if market stays flat or drifts slightly lower."
+ },
+ "source": "MARKET_CLOSED"
+}

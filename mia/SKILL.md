@@ -31,7 +31,8 @@ Cross-agent review to catch boundary violations, safety issues and broken tests 
 |---------|-------------|-----------------|
 | Athena API (:8000) | Own Kite session, market feed, portfolio | Make candle decisions for Orchestrator, expose tokens to browser |
 | Orchestrator (:8001) | Pipeline, regime, forecast, risk, decisions, approval inbox | Place orders, call Athena DB directly, import Athena packages |
-| Project Insight (:4173) | Serve its Fyers data via its own HTTP API | Be modified by either agent |
+| Project Insight (:4173) + Insight data (:8004) | Serve Kite-built market data read-only (T-143) | Place orders, take credentials, count as independent of Kite |
+| Insight original (:4174) | Serve the frozen reference UI for comparison | Be developed |
 | Trade Tracker (:8002) | Receive decision tokens, record lifecycle | Trade, approve signals |
 | Notifier (:8003) | Deliver Telegram events | Approve signals, hold credentials in logs |
 | Dashboard JS | Poll Orchestrator API, display data | Call broker APIs, store sensitive data in localStorage |
@@ -61,7 +62,9 @@ Orchestrator   :8001   (Claude owns)
 Trade Tracker  :8002   (Claude owns)
 Notifier       :8003   (Claude owns, deferred)
 Athena Client  :3000   (Codex owns)
-Project Insight :4173  (read-only, never modify)
+Project Insight :4173  (Kite data via :8004, T-143)
+Insight data    :8004  (Claude owns, read-only Kite market data)
+Insight orig.   :4174  (frozen reference for comparison)
 ```
 
 ### Ownership lanes
