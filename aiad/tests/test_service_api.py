@@ -268,3 +268,17 @@ def test_high_priority_jobs_jump_the_queue_and_equal_priorities_keep_arrival_ord
     while time.monotonic() < deadline and not all(mgr.get(i, "mia").is_finished for i in ids):
         time.sleep(0.05)
     assert order == ["signal-a", "signal-b", "summary", "news-1"]
+
+
+def test_every_request_is_logged_with_evidence_model_and_timing(svc):
+    client, token, _ = svc
+    jid = client.post("/v1/intelligence/jobs", json={**BODY, "constraints": {"priority": "high"}}, headers=auth(token)).json()["job_id"]
+    assert poll(client, token, jid)["status"] == "done"
+    ui = {"x-aiad-token": "ui-session-token"}
+    items = client.get("/v1/data/requests", headers=ui).json()["items"]
+    assert items[0]["client"] == "mia" and items[0]["capability"] == "market/explain_decision"
+    assert items[0]["priority"] == "high" and items[0]["status"] == "ok" and items[0]["context"] is None
+    detail = client.get(f"/v1/data/requests/{items[0]['id']}", headers=ui).json()
+    assert detail["context"] == BODY["context"] and detail["result"]["status"] == "ok"
+    assert client.get("/v1/data/requests").status_code == 401  # UI session token required
+    assert client.get("/v1/data/requests/999", headers=ui).status_code == 404

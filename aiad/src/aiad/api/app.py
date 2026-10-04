@@ -28,7 +28,7 @@ from aiad.core.doctor import run_doctor
 from aiad.core.router import PrivacyMode, Risk, TaskProfile
 from aiad.core.router import route as decide
 from aiad.hardware.detector import snapshot
-from aiad.intelligence import market
+from aiad.intelligence import market, request_log
 from aiad.intelligence.connectors.mia import ConnectorError, MiaConnector
 from aiad.intelligence.contracts import IntelligenceRequest
 from aiad.intelligence.runner import run_intelligence
@@ -311,14 +311,21 @@ def create_app(
         except (TypeError, ValueError):
             deadline = DEFAULT_DEADLINE_SECONDS
 
+        priority = str(req.constraints.get("priority", "normal")).lower()
+
         def work(cancel: threading.Event) -> dict:
             conn = open_db()
+            row = request_log.start(conn, client, req, priority)
             try:
-                return run_intelligence(req, conn, cancelled=cancel.is_set).model_dump(mode="json")
+                result = run_intelligence(req, conn, cancelled=cancel.is_set).model_dump(mode="json")
+                request_log.finish(conn, row, result)
+                return result
+            except Exception:
+                request_log.finish(conn, row, None, "the analysis failed unexpectedly")
+                raise
             finally:
                 conn.close()
 
-        priority = str(req.constraints.get("priority", "normal")).lower()
         try:
             return jobs.submit(client, work, deadline, priority=priority)
         except OverflowError as exc:
@@ -421,6 +428,27 @@ def create_app(
              "history": [{"at": r[1], "session": r[0], "status": r[2]} for r in refs],
              "coverage": "One report per session at 16:30 IST on weekdays; NO_REFERENCE means no alerts were recorded."},
         ]}
+
+    @app.get("/v1/data/requests", dependencies=[Depends(guard)])
+    def requests_ui(limit: int = 50) -> dict:
+        """Service-client requests for AIAD's Requests tab: capability, model, location, timing, status."""
+        conn = open_db()
+        try:
+            return {"items": request_log.recent(conn, limit)}
+        finally:
+            conn.close()
+
+    @app.get("/v1/data/requests/{row_id}", dependencies=[Depends(guard)])
+    def request_detail_ui(row_id: int) -> dict:
+        """One request with the exact evidence sent and the full answer."""
+        conn = open_db()
+        try:
+            found = request_log.recent(conn, request_id=row_id)
+        finally:
+            conn.close()
+        if not found:
+            raise HTTPException(status_code=404, detail="request not found")
+        return found[0]
 
     # Read-only views of the same store for AIAD's own UI (browser session token).
     @app.get("/v1/data/knowledge/search", dependencies=[Depends(guard)])

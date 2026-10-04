@@ -36,6 +36,7 @@ const NAV_GROUPS = [
   {
     label: 'Platform',
     items: [
+      { href: '/system', label: 'System links' },
       { href: '/settings', label: 'Settings' },
       { href: '/batches', label: 'Batch jobs' },
       { href: '/development', label: 'Development', localOnly:true },

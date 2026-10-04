@@ -14,8 +14,11 @@ export const dynamic = "force-dynamic";
 const GET_ALLOWED = new Set([
   "status", "evidence", "trust", "route", "hardware", "models", "health", "projects", "runs",
   "market/status", "market/decisions", "market/analytics", "reference/status",
-  "data/knowledge/search", "data/knowledge/documents", "data/knowledge/metrics",
+  "data/knowledge/search", "data/knowledge/documents", "data/knowledge/metrics", "data/requests",
 ]);
+// One request's detail: data/requests/<numeric id> (the only GET with a non-alphabetic segment).
+const REQUEST_DETAIL = (segments: string[]) =>
+  segments.length === 3 && segments[0] === "data" && segments[1] === "requests" && /^\d{1,12}$/.test(segments[2]);
 const POST_ALLOWED = new Set(["chat", "propose", "apply", "market/explain", "reference/daily"]);
 const SEGMENT = /^[a-z][a-z-]*$/;
 const UPSTREAM = process.env.AIAD_API_URL ?? "http://127.0.0.1:8766";
@@ -81,7 +84,7 @@ export async function GET(
 ): Promise<Response> {
   if (!hostOk(request)) return json({ error: "request refused" }, 403);
   const { path: segments } = await ctx.params;
-  if (segments.length > 3 || !segments.every((p) => SEGMENT.test(p)) || !GET_ALLOWED.has(segments.join("/"))) {
+  if (!REQUEST_DETAIL(segments) && (segments.length > 3 || !segments.every((p) => SEGMENT.test(p)) || !GET_ALLOWED.has(segments.join("/")))) {
     return json({ error: "not found" }, 404);
   }
 

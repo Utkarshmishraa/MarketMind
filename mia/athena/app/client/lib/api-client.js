@@ -715,3 +715,4 @@ export const getSessionScreenshots = () => aiFetch('/session/screenshots');
 export const confirmSessionStep = (step, note = '') => sessionPost('/session/confirm', { step, note });
 export const addSessionNote = (text, category = 'observation') => sessionPost('/session/notes', { text, category });
 export const addSessionScreenshot = (payload) => sessionPost('/session/screenshots', payload);
+export const getSystemLinks = () => aiFetch('/system/links');

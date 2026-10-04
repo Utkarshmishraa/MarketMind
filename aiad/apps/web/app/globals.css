@@ -216,3 +216,6 @@ pre.code { background: var(--bg); border: 1px solid var(--border); border-radius
 .checks .pass span:first-child { color: var(--ok); font-weight: 700; }
 .checks .fail span:first-child { color: var(--bad); font-weight: 700; }
 tr.dim td { color: var(--muted); }
+
+.table-wrap { overflow-x: auto; }
+pre.code { max-height: 420px; }
