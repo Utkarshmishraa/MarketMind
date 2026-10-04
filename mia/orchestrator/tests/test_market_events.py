@@ -1,0 +1,223 @@
+"""T-012 market event calendar: parsers, polite client, store merge/as-of, failure keeps last good file.
+No network: every HTTP call goes through httpx.MockTransport."""
+from __future__ import annotations
+
+import json
+from datetime import date, datetime, timedelta, timezone
+
+import httpx
+import pytest
+
+from market_events import cli, sources as src
+from market_events.store import IST, EventStore, events_between, merge_events
+
+FETCHED = datetime(2026, 10, 4, 21, 15, tzinfo=timezone.utc)  # 02:45 IST 5 Oct
+
+EVENT_CALENDAR = [
+    {"symbol": "RELIANCE", "company": "Reliance Industries Limited", "purpose": "Financial Results",
+     "bm_desc": "To consider and approve the financial results for the period ended Sep 30, 2026", "date": "17-Oct-2026"},
+    {"symbol": "SMALLCO", "company": "Small Co", "purpose": "Financial Results", "bm_desc": "", "date": "06-Oct-2026"},
+    {"symbol": "TCS", "company": "TCS", "purpose": "Dividend", "bm_desc": "Interim dividend", "date": "09-Oct-2026"},
+]
+BOARD_MEETINGS = [
+    {"bm_symbol": "SOUTHBANK", "bm_date": "15-Oct-2026", "bm_purpose": "Board Meeting Intimation",
+     "bm_desc": "to consider and approve the Unaudited Financial results for the quarter ended September 2026",
+     "bm_timestamp": "03-Oct-2026 18:45:23", "sm_name": "The South Indian Bank Limited",
+     "attachment": "https://nsearchives.nseindia.com/corporate/xbrl/x.xml"},
+    {"bm_symbol": "TCS", "bm_date": "09-Oct-2026", "bm_purpose": "Board Meeting Intimation",
+     "bm_desc": "Buyback proposal", "bm_timestamp": "garbage"},
+]
+BAN_CSV = "Securities in Ban For Trade Date 05-OCT-2026:\n1,AMBUJACEM\n2,BANDHANBNK\n3,SAIL\n"
+UNIVERSE = {"RELIANCE", "TCS", "SOUTHBANK", "AMBUJACEM", "NIFTY"}
+
+
+def config(tmp_path, **overrides):
+    base = {
+        "data_dir": str(tmp_path / "events"), "cache_dir": str(tmp_path / "cache"), "cache_ttl_minutes": 60,
+        "retention_days": 400, "fo_universe_only": True, "kite_catalogue_file": str(tmp_path / "nfo.json"),
+        "http": {"user_agent": "test-agent", "min_interval_seconds": 0, "retries": 1},
+        "sources": {
+            "nse_event_calendar": {"enabled": True, "url": "https://www.nseindia.com/api/event-calendar?index=equities",
+                                   "handshake_url": "https://www.nseindia.com/", "page_url": "https://nse/page"},
+            "nse_board_meetings": {"enabled": True, "url": "https://www.nseindia.com/api/corporate-board-meetings?index=equities",
+                                   "handshake_url": "https://www.nseindia.com/"},
+            "nse_fo_ban": {"enabled": True, "url": "https://nsearchives.nseindia.com/content/fo/fo_secban.csv",
+                           "push_url": "http://127.0.0.1:8001/api/orchestrator/ban-list"},
+            "rbi_mpc": {"enabled": True, "source_url": "https://rbi/press", "published_on": "2026-03-23",
+                        "reviewed_on": "2026-10-05", "decision_time_ist": "10:00",
+                        "meetings": [["2026-10-05", "2026-10-06", "2026-10-07"], ["2026-12-02", "2026-12-03", "2026-12-04"]]},
+            "kite_expiries": {"enabled": True, "underlyings": ["NIFTY"], "source_url": "https://api.kite.trade/instruments/NFO"},
+        },
+    }
+    base.update(overrides)
+    (tmp_path / "nfo.json").write_text(json.dumps({"fetched_at": "2026-10-04T03:00:00+00:00", "rows": [
+        {"name": n, "expiry": e} for n, e in [("NIFTY", "2026-10-06"), ("NIFTY", "2026-10-06"), ("NIFTY", "2026-10-27"),
+                                               ("RELIANCE", "2026-10-27"), ("TCS", "2026-10-27"),
+                                               ("SOUTHBANK", "2026-10-27"), ("AMBUJACEM", "2026-10-27")]]}))
+    return base
+
+
+class Nse:
+    """Mock NSE: JSON endpoints answer 403 until the home page has set a cookie."""
+
+    def __init__(self, block_api=False):
+        self.calls, self.block_api = [], block_api
+
+    def __call__(self, request: httpx.Request) -> httpx.Response:
+        self.calls.append(str(request.url))
+        assert request.headers["user-agent"] == "test-agent"
+        if request.url.path == "/":
+            return httpx.Response(200, text="<html>", headers={"set-cookie": "nsit=abc; Path=/"})
+        if request.url.path.startswith("/api/"):
+            if self.block_api or "nsit=abc" not in request.headers.get("cookie", ""):
+                return httpx.Response(403, text="Access Denied")
+            data = EVENT_CALENDAR if "event-calendar" in request.url.path else BOARD_MEETINGS
+            return httpx.Response(200, json=data)
+        if request.url.path.endswith("fo_secban.csv"):
+            return httpx.Response(200, text=BAN_CSV)
+        return httpx.Response(404)
+
+
+def http_for(handler, tmp_path, ttl=60):
+    return src.PoliteHttp({"user_agent": "test-agent", "min_interval_seconds": 0, "retries": 1},
+                          tmp_path / "cache", ttl, transport=httpx.MockTransport(handler), now=lambda: FETCHED)
+
+
+def test_parsers_classify_filter_and_use_publication_time():
+    events = src.parse_event_calendar(EVENT_CALENDAR, fetched_at=FETCHED, source_url="u", universe=UNIVERSE)
+    assert [(e["symbol"], e["event_type"], e["date"]) for e in events] == [
+        ("RELIANCE", "RESULTS", "2026-10-17"), ("TCS", "BOARD_MEETING", "2026-10-09")]
+    meetings = src.parse_board_meetings(BOARD_MEETINGS, fetched_at=FETCHED, source_url="u", universe=UNIVERSE)
+    south = next(e for e in meetings if e["symbol"] == "SOUTHBANK")
+    assert south["event_type"] == "RESULTS"
+    assert south["known_at"] == datetime(2026, 10, 3, 18, 45, 23, tzinfo=IST).isoformat()
+    tcs = next(e for e in meetings if e["symbol"] == "TCS")
+    assert tcs["known_at"] == FETCHED.isoformat()  # unparsable timestamp falls back to first-seen
+
+
+def test_fo_ban_parse_and_empty_list():
+    day, symbols, events = src.parse_fo_ban(BAN_CSV, fetched_at=FETCHED, source_url="u")
+    assert day == date(2026, 10, 5) and symbols == ["AMBUJACEM", "BANDHANBNK", "SAIL"]
+    assert all(e["event_type"] == "FO_BAN" and e["date"] == "2026-10-05" for e in events)
+    assert src.parse_fo_ban("Securities in Ban For Trade Date 06-OCT-2026:\n", fetched_at=FETCHED, source_url="u")[1] == []
+    with pytest.raises(src.SourceUnavailable):
+        src.parse_fo_ban("<html>blocked</html>", fetched_at=FETCHED, source_url="u")
+
+
+def test_rbi_and_kite_expiries_are_data_not_inference(tmp_path):
+    cfg = config(tmp_path)["sources"]
+    rbi = src.rbi_mpc_events(cfg["rbi_mpc"], fetched_at=FETCHED)
+    decision = [e for e in rbi if e["event_type"] == "RBI_MPC_DECISION"]
+    assert [e["date"] for e in decision] == ["2026-10-07", "2026-12-04"]
+    assert decision[0]["time"] == "10:00" and decision[0]["details"]["time_assumed"] is True
+    assert decision[0]["known_at"].startswith("2026-03-23") and decision[0]["symbol"] is None
+    catalogue = json.loads((tmp_path / "nfo.json").read_text())
+    expiries = src.kite_expiry_events(catalogue, ["NIFTY"], source_url="k", fetched_at=FETCHED)
+    assert [e["date"] for e in expiries] == ["2026-10-06", "2026-10-27"]
+
+
+def test_polite_client_handshakes_caches_and_reports_blocking(tmp_path):
+    nse = Nse()
+    http = http_for(nse, tmp_path)
+    url = "https://www.nseindia.com/api/event-calendar?index=equities"
+    body, fetched = http.get(url, handshake_url="https://www.nseindia.com/")
+    assert json.loads(body)[0]["symbol"] == "RELIANCE" and fetched == FETCHED
+    assert nse.calls[0] == "https://www.nseindia.com/"
+    count = len(nse.calls)
+    http.get(url, handshake_url="https://www.nseindia.com/")  # served from cache
+    assert len(nse.calls) == count
+    blocked = Nse(block_api=True)
+    with pytest.raises(src.SourceUnavailable, match="403"):
+        http_for(blocked, tmp_path / "b").get(url, handshake_url="https://www.nseindia.com/")
+    assert sum(c.endswith("/api/event-calendar?index=equities") for c in blocked.calls) == 2  # 1 + 1 retry
+
+
+def test_rate_limit_waits_between_requests_to_same_host(tmp_path):
+    waits, clock = [], [0.0]
+    http = src.PoliteHttp({"min_interval_seconds": 3, "retries": 0}, None, 0,
+                          transport=httpx.MockTransport(lambda r: httpx.Response(200, text="ok")),
+                          sleep=waits.append, monotonic=lambda: clock[0])
+    http.get("https://a.example/1")
+    clock[0] = 1.0
+    http.get("https://a.example/2")
+    assert waits == [2.0]
+
+
+def test_download_stores_pushes_ban_and_keeps_last_good_on_failure(tmp_path):
+    cfg = config(tmp_path)
+    pushed = []
+
+    def orchestrator(request):
+        pushed.append(json.loads(request.content))
+        return httpx.Response(200, json={"set": 3})
+
+    results = cli.download(cfg, http=http_for(Nse(), tmp_path), now=lambda: FETCHED,
+                           push_transport=httpx.MockTransport(orchestrator))
+    assert {k: v["status"] for k, v in results.items()} == dict.fromkeys(cli.SOURCE_ORDER, "OK")
+    assert cli.exit_code(results) == 0
+    assert pushed == [{"symbols": ["AMBUJACEM", "BANDHANBNK", "SAIL"], "as_of": "2026-10-05", "source": "NSE"}]
+    store = EventStore(tmp_path / "events")
+    first = store.read("nse_board_meetings")
+    assert first["status"] == "OK" and len(first["events"]) == 2
+
+    later = FETCHED + timedelta(days=1)
+    results = cli.download(cfg, only=["nse_board_meetings"], http=http_for(Nse(block_api=True), tmp_path / "x"),
+                           now=lambda: later)
+    assert results["nse_board_meetings"]["status"] == "UNAVAILABLE" and cli.exit_code(results) == 2
+    kept = store.read("nse_board_meetings")
+    assert kept["status"] == "UNAVAILABLE" and kept["events"] == first["events"]
+    assert kept["last_success_at"] == first["last_success_at"]
+    assert {r["source"]: r["status"] for r in store.status()}["nse_board_meetings"] == "UNAVAILABLE"
+
+
+def test_push_failure_is_reported(tmp_path):
+    results = cli.download(config(tmp_path), only=["nse_fo_ban"], http=http_for(Nse(), tmp_path),
+                           now=lambda: FETCHED, push_transport=httpx.MockTransport(lambda r: httpx.Response(503)))
+    assert results["nse_fo_ban"]["status"] == "OK" and results["nse_fo_ban"]["push_error"]
+    assert cli.exit_code(results) == 2
+
+
+def test_merge_keeps_earliest_known_at():
+    a = {"event_type": "RESULTS", "symbol": "TCS", "date": "2026-10-09", "title": "x", "source_url": "u",
+         "known_at": "2026-10-01T10:00:00+05:30", "fetched_at": "2026-10-01T10:00:00+05:30"}
+    b = {**a, "title": "y", "known_at": "2026-10-03T10:00:00+05:30", "fetched_at": "2026-10-03T10:00:00+05:30"}
+    [merged] = merge_events([], [a, b])
+    assert merged["title"] == "y" and merged["known_at"] == a["known_at"]
+    assert merged["last_seen_at"] == b["fetched_at"]
+    assert merge_events(merge_events([], [a]), [], prune_before=date(2026, 10, 10)) == []
+
+
+def test_events_between_as_of_symbols_and_dedupe(tmp_path):
+    cfg = config(tmp_path)
+    cli.download(cfg, http=http_for(Nse(), tmp_path), now=lambda: FETCHED, push=False)
+    directory = tmp_path / "events"
+    rows = events_between("2026-10-05", "2026-10-31", directory=directory)
+    tcs = [r for r in rows if r["symbol"] == "TCS" and r["event_type"] == "BOARD_MEETING"]
+    assert len(tcs) == 1 and sorted(tcs[0]["sources"]) == ["nse_board_meetings", "nse_event_calendar"]
+    # As of 4 Oct 00:00 IST: SOUTHBANK (told NSE 3 Oct) and RBI (March) known; first-seen-at-fetch items not.
+    early = events_between("2026-10-05", "2026-10-31", as_of="2026-10-04", directory=directory)
+    kinds = {(r["event_type"], r["symbol"]) for r in early}
+    assert ("RESULTS", "SOUTHBANK") in kinds and ("RBI_MPC_DECISION", None) in kinds
+    assert ("RESULTS", "RELIANCE") not in kinds and ("FO_BAN", "SAIL") not in kinds
+    only = events_between(date(2026, 10, 5), date(2026, 10, 31), symbols=["reliance"], directory=directory,
+                          include_market_wide=False)
+    assert {r["symbol"] for r in only} == {"RELIANCE"}
+    with_macro = events_between("2026-10-05", "2026-10-31", symbols=["RELIANCE"], directory=directory)
+    assert any(r["symbol"] is None for r in with_macro)
+    expiry = events_between("2026-10-01", "2026-10-31", event_types=["EXPIRY"], directory=directory)
+    assert [r["date"] for r in expiry] == ["2026-10-06", "2026-10-27"]
+
+
+def test_universe_missing_keeps_everything(tmp_path):
+    cfg = config(tmp_path, kite_catalogue_file=str(tmp_path / "missing.json"))
+    cfg["sources"]["kite_expiries"]["enabled"] = False
+    results = cli.download(cfg, only=["nse_event_calendar"], http=http_for(Nse(), tmp_path), now=lambda: FETCHED)
+    assert results["nse_event_calendar"]["universe"] == "UNFILTERED" and results["nse_event_calendar"]["fetched"] == 3
+
+
+def test_shipped_config_is_complete():
+    from market_events.store import load_config
+    shipped = load_config()
+    assert set(shipped["sources"]) == set(cli.SOURCE_ORDER)
+    assert all(s.get("url") or s.get("source_url") for s in shipped["sources"].values())
+    assert shipped["sources"]["rbi_mpc"]["meetings"] and shipped["sources"]["rbi_mpc"]["published_on"]

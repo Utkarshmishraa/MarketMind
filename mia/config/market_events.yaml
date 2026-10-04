@@ -1,0 +1,86 @@
+# Market event calendar download (T-012). Read by `python -m market_events.cli`.
+# Nothing here is a trading rule: the events are context (results, board meetings, F&O ban, RBI MPC,
+# Kite-listed expiries) that selection/news features may query with `market_events.store.events_between`.
+# Every stored event carries `known_at` (when the information was public / first seen by us) so
+# back-tests can ask "what was known at time T" without look-ahead.
+
+# Where event JSON files live. Relative paths are resolved from the `mia/` folder.
+# The environment variable MARKET_EVENTS_DIR overrides this (e.g. on the deployed WSL box).
+data_dir: orchestrator/data/market_events   # git-ignored runtime folder
+
+# Cache of raw HTTP responses (polite: a re-run within `cache_ttl_minutes` re-uses the cached body).
+cache_dir: orchestrator/data/market_events/cache
+cache_ttl_minutes: 120
+
+# Events with a date older than this many days are pruned from the stored files.
+retention_days: 400
+
+http:
+  # Identify ourselves clearly; NSE blocks clients without a browser-like UA, so we send both.
+  user_agent: "Mozilla/5.0 (X11; Linux x86_64) MarketMind-MIA/1.0 (personal research tool; low-volume scheduled fetch)"
+  timeout_seconds: 20
+  # Minimum gap between two requests to the same host (seconds).
+  min_interval_seconds: 3
+  # Retries per request on transport errors / 5xx / 429 / 401 / 403 (with the home-page handshake redone).
+  retries: 2
+
+# Restrict NSE corporate events to F&O underlyings, read from the Kite NFO catalogue that
+# `python -m replay_lab.tools.catalogue` caches. If the catalogue is missing every symbol is kept
+# and the run status notes `universe: UNFILTERED`.
+fo_universe_only: true
+kite_catalogue_file: replay_lab/data/catalogue/nfo_options.json
+
+sources:
+  nse_event_calendar:
+    enabled: true
+    # Public JSON behind https://www.nseindia.com/companies-listing/corporate-filings-event-calendar
+    # Needs the cookies set by the home page (handshake_url) first.
+    url: "https://www.nseindia.com/api/event-calendar?index=equities"
+    handshake_url: "https://www.nseindia.com/"
+    referer: "https://www.nseindia.com/companies-listing/corporate-filings-event-calendar"
+    page_url: "https://www.nseindia.com/companies-listing/corporate-filings-event-calendar"
+
+  nse_board_meetings:
+    enabled: true
+    # Public JSON behind https://www.nseindia.com/companies-listing/corporate-filings-board-meetings
+    # `bm_timestamp` (when NSE was informed) is used as known_at.
+    url: "https://www.nseindia.com/api/corporate-board-meetings?index=equities"
+    handshake_url: "https://www.nseindia.com/"
+    referer: "https://www.nseindia.com/companies-listing/corporate-filings-board-meetings"
+    page_url: "https://www.nseindia.com/companies-listing/corporate-filings-board-meetings"
+
+  nse_fo_ban:
+    enabled: true
+    # Static CSV on NSE archives; header line names the trade date ("Securities in Ban For Trade Date 05-OCT-2026:").
+    url: "https://nsearchives.nseindia.com/content/fo/fo_secban.csv"
+    # Re-use the existing Orchestrator ban-list store (orchestrator/ban_list.py) through its API instead of a
+    # second store. Empty string = do not push. Env MARKET_EVENTS_BAN_PUSH_URL overrides.
+    push_url: "http://127.0.0.1:8001/api/orchestrator/ban-list"
+
+  rbi_mpc:
+    enabled: true
+    # Reviewed data, not scraped: RBI publishes the schedule once a year as a press release.
+    # Re-review when RBI publishes the next financial year's schedule (usually late March).
+    source_url: "https://www.rbi.org.in/Scripts/BS_PressReleaseDisplay.aspx?prid=62422"
+    title: "Meeting Schedule of the Monetary Policy Committee for 2026-2027"
+    published_on: "2026-03-23"       # press-release date -> known_at
+    reviewed_on: "2026-10-05"
+    # Policy decision is announced on the last day of each meeting; time is RBI's usual 10:00 IST
+    # statement slot and is marked `time_assumed: true` on the events.
+    decision_time_ist: "10:00"
+    meetings:
+      - ["2026-04-06", "2026-04-07", "2026-04-08"]
+      - ["2026-06-03", "2026-06-04", "2026-06-05"]
+      - ["2026-08-03", "2026-08-04", "2026-08-05"]
+      - ["2026-10-05", "2026-10-06", "2026-10-07"]
+      - ["2026-12-02", "2026-12-03", "2026-12-04"]
+      - ["2027-02-03", "2027-02-04", "2027-02-05"]
+
+  kite_expiries:
+    enabled: true
+    # Expiry dates are taken from Kite's NFO instrument list (the cached catalogue above), never inferred.
+    # known_at = the catalogue's fetched_at. Index rebalance dates are NOT available from Kite and are
+    # not produced here (see docs/BATCHES_AND_CALENDAR.md).
+    # NFO index underlyings only (SENSEX/BANKEX expire on BFO, which this catalogue does not cache).
+    underlyings: ["NIFTY", "BANKNIFTY", "FINNIFTY", "MIDCPNIFTY"]
+    source_url: "https://api.kite.trade/instruments/NFO"

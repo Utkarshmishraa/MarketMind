@@ -1,0 +1,145 @@
+# Daily batches and the market event calendar (T-012, T-024)
+
+Both live in `mia/` and are configured in YAML; nothing (URLs, times, symbols) is hard-coded.
+
+| Piece | Code | Config | Runtime data (git-ignored) |
+|---|---|---|---|
+| Event calendar download (T-012) | `mia/market_events/` | `mia/config/market_events.yaml` | `mia/orchestrator/data/market_events/` (`MARKET_EVENTS_DIR` overrides) |
+| Batch scheduler (T-024) | `mia/batch_scheduler/` | `mia/config/batches.yaml` | `mia/orchestrator/data/batch_scheduler/state.json` (`BATCH_SCHEDULER_STATE` overrides) |
+
+## Market event calendar (T-012)
+
+```
+python -m market_events.cli download [--source NAME ...] [--no-push] [--no-cache]
+python -m market_events.cli status
+python -m market_events.cli list --from 2026-10-05 --to 2026-10-31 [--symbol RELIANCE] [--as-of 2026-10-04T15:30+05:30]
+```
+
+Exit codes: `0` every enabled source OK; `2` a source was UNAVAILABLE (its last good file is kept) or the
+ban-list push to the Orchestrator failed; `1` configuration error.
+
+### Sources
+
+| Source | Endpoint | Event types | `known_at` |
+|---|---|---|---|
+| `nse_event_calendar` | `https://www.nseindia.com/api/event-calendar?index=equities` (JSON behind the [event calendar page](https://www.nseindia.com/companies-listing/corporate-filings-event-calendar)) | `RESULTS`, `BOARD_MEETING` | first time we saw it (no publication time in the feed) |
+| `nse_board_meetings` | `https://www.nseindia.com/api/corporate-board-meetings?index=equities` (JSON behind the [board meetings page](https://www.nseindia.com/companies-listing/corporate-filings-board-meetings)) | `RESULTS`, `BOARD_MEETING` | `bm_timestamp`: when the company informed NSE (IST) |
+| `nse_fo_ban` | `https://nsearchives.nseindia.com/content/fo/fo_secban.csv` | `FO_BAN` (date = trade date in the header) | first seen |
+| `rbi_mpc` | Reviewed data in the YAML, from the RBI press release ["Meeting Schedule of the Monetary Policy Committee for 2026-2027"](https://www.rbi.org.in/Scripts/BS_PressReleaseDisplay.aspx?prid=62422) (23 Mar 2026; reviewed 5 Oct 2026) | `RBI_MPC_MEETING` (first day), `RBI_MPC_DECISION` (last day, 10:00 IST marked `time_assumed`) | press-release date |
+| `kite_expiries` | Kite NFO instrument list cached by `python -m replay_lab.tools.catalogue` | `EXPIRY` for configured index underlyings | catalogue `fetched_at` |
+
+- NSE corporate events are limited to F&O underlyings taken from the same Kite catalogue; without the catalogue
+  every symbol is kept and the file's `meta.universe` says `UNFILTERED`.
+- Expiries are read from Kite, never inferred. **Index rebalance dates are not produced**: Kite does not publish
+  them, and NSE Indices announces them in press releases/PDFs. Add a reviewed data source like `rbi_mpc` if
+  selection needs them.
+- The F&O ban list re-uses the existing store (`orchestrator/ban_list.py`): after download it is POSTed to
+  `/api/orchestrator/ban-list` (`sources.nse_fo_ban.push_url`, env `MARKET_EVENTS_BAN_PUSH_URL`; empty = off).
+  The Orchestrator must be running at 16:00; otherwise the run exits 2 and the scheduler retries on recovery.
+- RBI publishes the next year's MPC schedule around late March. Update `sources.rbi_mpc.meetings`,
+  `published_on`, `source_url` and `reviewed_on` then (reviewed data, not scraped).
+
+### Etiquette
+
+Clear User-Agent naming MarketMind (with a browser token because NSE refuses bare clients), one request per host
+every `http.min_interval_seconds` (3 s), at most `http.retries` retries, response bodies cached for
+`cache_ttl_minutes`, the nseindia.com home page fetched once per run for its cookies (what a browser does), no
+logins and nothing behind authentication. Scheduled once a day after the close.
+
+### Storage and as-of queries
+
+One JSON file per source: `{source, status: OK|UNAVAILABLE, source_url, last_attempt_at, last_success_at,
+error, meta, events}`. Event: `{event_type, symbol (null = market-wide), date, time?, title, source_url,
+known_at, fetched_at, source, last_seen_at, details?}`. A failed download only changes `status`/`error`.
+Re-downloads merge by `(event_type, symbol, date)` keeping the **earliest** `known_at`; events older than
+`retention_days` are pruned.
+
+```python
+from market_events.store import events_between
+events_between("2026-10-05", "2026-10-20", symbols=["RELIANCE"], as_of="2026-10-04T15:30+05:30")
+```
+
+`as_of` hides events whose `known_at` is later (no look-ahead in back-tests); market-wide events are included
+unless `include_market_wide=False`; duplicates across sources are merged (`sources` list) unless
+`dedupe=False`; `event_types=[...]` filters.
+
+### Trial fetch, 5 Oct 2026 02:43 IST (before the 09:00 no-fetch window)
+
+From WSL with the deployed venv: home page 200 (Akamai cookies set); `event-calendar` 200 JSON, 115 rows;
+`corporate-board-meetings` 200 JSON, 20 rows with `bm_timestamp`; `fo_secban.csv` 200, trade date
+05-OCT-2026 with 3 symbols. All endpoints worked with the handshake. Tests use fixtures only.
+
+## Batch scheduler (T-024)
+
+```
+python -m batch_scheduler.cli run [--job NAME ...] [--dry-run]
+python -m batch_scheduler.cli run --job NAME --force-session 2026-10-05
+python -m batch_scheduler.cli status | list
+```
+
+- Sessions come from the NSE holiday calendar (`config/market_calendar.json` through `MarketSessionEngine`);
+  a year without a verified calendar has no sessions, so nothing runs on guessed dates (a
+  `batch_calendar_unverified` event is logged).
+- A job is due at `market_close_ist + after_close_minutes` or at a fixed `at_ist` time for the session.
+- Every run looks at the last `recovery_sessions` sessions and runs due jobs not yet SUCCEEDED for them
+  (`catch_up: each`), or only the newest due session (`catch_up: latest`). SUCCESS is final per job per
+  session. Failures retry `max_retries` times in the run and again on the next run.
+- A job whose module is not installed yet (`insight_data.archive`, `replay_lab.tools.scoreboard` today) is
+  SKIPPED with a reason, not failed, and re-checked next run.
+- Jobs run as `python -m module args` from `mia/`, with `{session}` substituted, killed (whole process group)
+  after `timeout_seconds`. State is written after each job under an exclusive lock (`state.json.lock`).
+- Logging: `market_observability` events `batch_job_start`, `batch_job_result`, `batch_runner_busy`,
+  `batch_calendar_unverified`; job output goes to the journal.
+- Exit codes: `0` nothing failed (SKIPPED allowed); `1` a job FAILED/TIMEOUT; `2` config error; `75` another
+  run holds the lock.
+
+Configured jobs: `market_events` (16:00), `insight_archive` (16:00), `minute_history` (16:15, one run per
+missed session), `scoreboard` (17:00).
+
+### systemd units (for the installer)
+
+`mia-batches.service.in`
+```ini
+[Unit]
+Description=MIA daily batches: run due and missed after-close jobs (T-024)
+After=network-online.target mia-orchestrator.service
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+User=@USER@
+Group=@USER@
+WorkingDirectory=@APP_DIR@
+Environment=PYTHONPATH=@APP_DIR@
+Environment=PYTHONUNBUFFERED=1
+# Kite credentials for minute_history/catalogue come from the Orchestrator env file (never logged).
+EnvironmentFile=-/etc/mia/orchestrator.env
+ExecStart=@APP_DIR@/.venv/bin/python -m batch_scheduler.cli run
+# Exit 75 = another run holds the lock; not a failure.
+SuccessExitStatus=75
+TimeoutStartSec=3h
+SyslogIdentifier=mia-batches
+NoNewPrivileges=true
+```
+
+`mia-batches.timer` (one timer; several firings so later-due jobs run the same evening; state makes extra firings no-ops)
+```ini
+[Unit]
+Description=MIA daily batches after the NSE close (T-024)
+PartOf=mia.target
+
+[Timer]
+OnCalendar=Mon..Fri 16:00 Asia/Kolkata
+OnCalendar=Mon..Fri 16:20 Asia/Kolkata
+OnCalendar=Mon..Fri 17:05 Asia/Kolkata
+OnCalendar=Mon..Fri 20:00 Asia/Kolkata
+Persistent=true
+# On-boot missed-job recovery (the runner looks back over recovery_sessions sessions).
+OnBootSec=5min
+
+[Install]
+WantedBy=mia.target timers.target
+```
+
+Install: copy both next to the other units, substitute `@USER@`/`@APP_DIR@` like the existing `.service.in`
+files, `systemctl enable --now mia-batches.timer`.

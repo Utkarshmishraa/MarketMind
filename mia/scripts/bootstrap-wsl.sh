@@ -277,6 +277,8 @@ render "$APP_DIR/deploy/systemd/mia-recorder.service.in" > /etc/systemd/system/m
 install -m 0644 "$APP_DIR/deploy/systemd/mia-recorder.timer" /etc/systemd/system/mia-recorder.timer
 render "$APP_DIR/deploy/systemd/mia-insight-compare.service.in" > /etc/systemd/system/mia-insight-compare.service
 install -m 0644 "$APP_DIR/deploy/systemd/mia-insight-compare.timer" /etc/systemd/system/mia-insight-compare.timer
+render "$APP_DIR/deploy/systemd/mia-batches.service.in" > /etc/systemd/system/mia-batches.service
+install -m 0644 "$APP_DIR/deploy/systemd/mia-batches.timer" /etc/systemd/system/mia-batches.timer
 # T-183: archive each completed session's option-chain snapshots and 1-minute bars (Kite ends ~4 Nov 2026).
 # Same user, environment and data directory as mia-insight-data; 20:00 is the missed-run recovery and
 # Persistent=true catches a run missed while the machine was off. Archive dir: MIA_ARCHIVE_DIR (default
@@ -317,9 +319,9 @@ UNIT
 chmod 0644 /etc/systemd/system/mia-insight-archive.service /etc/systemd/system/mia-insight-archive.timer
 install -m 0644 "$APP_DIR/deploy/systemd/mia.target" /etc/systemd/system/mia.target
 systemctl daemon-reload
-systemctl enable mia.target "${UNITS[@]/%/.service}" mia-recorder.timer mia-insight-compare.timer mia-insight-archive.timer >>"$LOG" 2>&1
+systemctl enable mia.target "${UNITS[@]/%/.service}" mia-recorder.timer mia-insight-compare.timer mia-insight-archive.timer mia-batches.timer >>"$LOG" 2>&1
 # Enabling does not start a timer while mia.target is already active (it only fires at the next boot).
-systemctl start mia-recorder.timer mia-insight-compare.timer mia-insight-archive.timer >>"$LOG" 2>&1
+systemctl start mia-recorder.timer mia-insight-compare.timer mia-insight-archive.timer mia-batches.timer >>"$LOG" 2>&1
 install -m 0755 "$APP_DIR/scripts/app.sh" /usr/local/bin/mia
 printf 'APP_DIR=%s\nMIA_USER=%s\nREF=%s\n' "$APP_DIR" "$MIA_USER" "$REF" > /etc/mia/mia.conf
 # Operators run `mia doctor` without root: the directory is traversable and mia.conf (no secrets) readable;

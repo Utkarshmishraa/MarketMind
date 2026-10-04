@@ -1,0 +1,71 @@
+# Exchange-aware daily batch scheduler (T-024). Read by `python -m batch_scheduler.cli`.
+#
+# One systemd timer (weekdays after close, Persistent=true) plus an on-boot recovery run call
+# `python -m batch_scheduler.cli run`. Every run looks back over the last `recovery_sessions` trading
+# sessions and runs any job that is due and has not SUCCEEDED for that session (missed-job recovery).
+# A job that succeeded for a session is never run again for it (unless `run --job NAME --force-session DATE`).
+
+settings:
+  # Per-job, per-session state. Relative paths resolve from the `mia/` folder; env BATCH_SCHEDULER_STATE overrides.
+  state_file: orchestrator/data/batch_scheduler/state.json   # git-ignored runtime folder
+  # NSE holiday calendar (same file MarketSessionEngine uses). Years without a verified calendar have no sessions.
+  calendar_file: config/market_calendar.json
+  # Regular NSE close (IST); `after_close_minutes` offsets are added to this.
+  market_close_ist: "15:30"
+  # How many past trading sessions a run may catch up on.
+  recovery_sessions: 5
+  # Seconds between retries of a failed job inside one run.
+  retry_delay_seconds: 60
+  # State entries older than this many days are pruned.
+  state_retention_days: 120
+
+# Job fields:
+#   name               unique id (state key)
+#   module             python -m entry point (missing module => SKIPPED with a reason, retried next run)
+#   args               argument list; "{session}" is replaced with the session date (YYYY-MM-DD)
+#   schedule           {after_close_minutes: N} or {at_ist: "HH:MM"}
+#   trading_days_only  true => sessions come from the NSE holiday calendar; false => every calendar day
+#   catch_up           "each"   => run once per missed session (job takes {session})
+#                      "latest" => only the newest due session (job catches up on its own / is "as of now")
+#   timeout_seconds    hard kill after this long
+#   max_retries        extra attempts in the same run after a failure
+jobs:
+  - name: market_events
+    # T-012: NSE results/board meetings, F&O ban list (pushed to the Orchestrator), RBI MPC, Kite expiries.
+    module: market_events.cli
+    args: ["download"]
+    schedule: {after_close_minutes: 30}      # 16:00 IST
+    trading_days_only: true
+    catch_up: latest
+    timeout_seconds: 600
+    max_retries: 2
+
+  - name: minute_history
+    # Kite 1-minute archive for the F&O universe + sector indices (resumable, merges with stored files).
+    module: replay_lab.tools.fetch_minute_history
+    args: ["--from", "{session}", "--to", "{session}"]
+    schedule: {after_close_minutes: 45}      # 16:15 IST, after Kite finalises the day's candles
+    trading_days_only: true
+    catch_up: each
+    timeout_seconds: 5400
+    max_retries: 1
+
+  - name: insight_archive
+    # Snapshot archive of Kite-built Insight data (module being built by another agent).
+    module: insight_data.archive
+    args: ["--pending"]
+    schedule: {after_close_minutes: 30}
+    trading_days_only: true
+    catch_up: latest
+    timeout_seconds: 1800
+    max_retries: 1
+
+  - name: scoreboard
+    # Daily selection/outcome scoreboard (module being built by another agent; CLI args to confirm).
+    module: replay_lab.tools.scoreboard
+    args: []
+    schedule: {after_close_minutes: 90}      # 17:00 IST, after the archives above
+    trading_days_only: true
+    catch_up: latest
+    timeout_seconds: 1800
+    max_retries: 1

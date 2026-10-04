@@ -1,0 +1,157 @@
+"""Market event calendar CLI (T-012).
+
+    python -m market_events.cli download [--source nse_fo_ban ...] [--no-push] [--no-cache]
+    python -m market_events.cli status
+    python -m market_events.cli list --from 2026-10-05 --to 2026-10-20 [--symbol RELIANCE] [--as-of ISO]
+
+Exit codes: 0 every enabled source OK; 2 one or more sources UNAVAILABLE (last good file kept) or the ban
+list could not be pushed to the Orchestrator; 1 configuration error.
+"""
+from __future__ import annotations
+
+import argparse
+import json
+import logging
+import os
+import sys
+from datetime import datetime, timezone
+from typing import Callable
+
+import httpx
+
+from market_events import sources as src
+from market_events.store import EventStore, data_dir, events_between, load_config, resolve
+
+log = logging.getLogger("market_events")
+SOURCE_ORDER = ("nse_fo_ban", "nse_board_meetings", "nse_event_calendar", "rbi_mpc", "kite_expiries")
+
+
+def _event(name: str, **fields) -> None:
+    log.info(name, extra={"athena_event": name, "athena_fields": fields})
+
+
+def push_ban_list(url: str, trade_date, symbols: list[str], transport: httpx.BaseTransport | None = None) -> None:
+    """Reuse the Orchestrator ban-list store (orchestrator/ban_list.py) through its API; no second store."""
+    with httpx.Client(timeout=10, transport=transport) as client:
+        response = client.post(url, json={"symbols": symbols, "as_of": trade_date.isoformat(), "source": "NSE"})
+        response.raise_for_status()
+
+
+def download(config: dict, *, only: list[str] | None = None, http: src.PoliteHttp | None = None,
+             now: Callable[[], datetime] = lambda: datetime.now(timezone.utc), push: bool = True,
+             push_transport: httpx.BaseTransport | None = None, use_cache: bool = True) -> dict[str, dict]:
+    store = EventStore(data_dir(config))
+    cfg_sources = config.get("sources") or {}
+    owns_http = http is None
+    http = http or src.PoliteHttp(config.get("http") or {}, resolve(config.get("cache_dir") or "orchestrator/data/market_events/cache"),
+                                  config.get("cache_ttl_minutes", 0), now=now)
+    retention = config.get("retention_days")
+    universe = None
+    if config.get("fo_universe_only", True):
+        universe = src.load_universe(resolve(config.get("kite_catalogue_file") or ""))
+    results: dict[str, dict] = {}
+    try:
+        for name in SOURCE_ORDER:
+            cfg = cfg_sources.get(name) or {}
+            if not cfg.get("enabled") or (only and name not in only):
+                continue
+            attempted = now()
+            url = cfg.get("url") or cfg.get("source_url") or ""
+            meta: dict = {}
+            try:
+                if name in ("nse_event_calendar", "nse_board_meetings"):
+                    body, fetched = http.get(url, handshake_url=cfg.get("handshake_url"), referer=cfg.get("referer"),
+                                             use_cache=use_cache)
+                    try:
+                        payload = json.loads(body)
+                    except ValueError as exc:
+                        raise src.SourceUnavailable("response is not JSON (likely blocked)") from exc
+                    parser = src.parse_event_calendar if name == "nse_event_calendar" else src.parse_board_meetings
+                    events = parser(payload, fetched_at=fetched, source_url=cfg.get("page_url") or url,
+                                    universe=universe)
+                    meta = {"universe": "FO" if universe else "UNFILTERED", "rows": len(src._rows(payload))}
+                elif name == "nse_fo_ban":
+                    body, fetched = http.get(url, use_cache=use_cache)
+                    trade_date, symbols, events = src.parse_fo_ban(body.decode("utf-8", "replace"),
+                                                                   fetched_at=fetched, source_url=url)
+                    meta = {"trade_date": trade_date.isoformat(), "symbols": symbols, "pushed": False}
+                    push_url = os.getenv("MARKET_EVENTS_BAN_PUSH_URL", cfg.get("push_url") or "")
+                    if push and push_url:
+                        try:
+                            push_ban_list(push_url, trade_date, symbols, push_transport)
+                            meta["pushed"] = True
+                        except httpx.HTTPError as exc:
+                            meta["push_error"] = type(exc).__name__
+                elif name == "rbi_mpc":
+                    events = src.rbi_mpc_events(cfg, fetched_at=attempted)
+                    meta = {"reviewed_on": str(cfg.get("reviewed_on") or ""), "kind": "REVIEWED_DATA"}
+                elif name == "kite_expiries":
+                    path = resolve(config.get("kite_catalogue_file") or "")
+                    try:
+                        catalogue = json.loads(path.read_text(encoding="utf-8"))
+                    except (OSError, ValueError) as exc:
+                        raise src.SourceUnavailable("Kite NFO catalogue not cached (run replay_lab.tools.catalogue)") from exc
+                    events = src.kite_expiry_events(catalogue, cfg.get("underlyings") or [], fetched_at=attempted,
+                                                    source_url=cfg.get("source_url") or "")
+                    meta = {"catalogue_fetched_at": catalogue.get("fetched_at")}
+                else:  # pragma: no cover - SOURCE_ORDER is closed
+                    continue
+                payload = store.record_success(name, events, attempted_at=attempted, source_url=url,
+                                               retention_days=retention, meta=meta)
+                results[name] = {"status": "OK", "fetched": len(events), "stored": len(payload["events"]), **meta}
+                _event("market_events_source_ok", source=name, fetched=len(events), stored=len(payload["events"]))
+            except src.SourceUnavailable as exc:
+                store.record_failure(name, str(exc), attempted_at=attempted, source_url=url)
+                results[name] = {"status": "UNAVAILABLE", "error": str(exc)}
+                _event("market_events_source_unavailable", source=name, error=str(exc))
+    finally:
+        if owns_http:
+            http.close()
+    return results
+
+
+def exit_code(results: dict[str, dict]) -> int:
+    bad = any(r["status"] != "OK" or r.get("push_error") for r in results.values())
+    return 2 if bad else 0
+
+
+def main(argv: list[str] | None = None) -> int:
+    parser = argparse.ArgumentParser(description="Scheduled market event calendar (T-012)")
+    sub = parser.add_subparsers(dest="command", required=True)
+    dl = sub.add_parser("download", help="download every enabled source")
+    dl.add_argument("--source", action="append", choices=SOURCE_ORDER, help="limit to these sources")
+    dl.add_argument("--no-push", action="store_true", help="do not push the ban list to the Orchestrator")
+    dl.add_argument("--no-cache", action="store_true", help="ignore cached HTTP bodies")
+    sub.add_parser("status", help="per-source status of the stored files")
+    ls = sub.add_parser("list", help="events between two dates")
+    ls.add_argument("--from", dest="start", required=True)
+    ls.add_argument("--to", dest="end", required=True)
+    ls.add_argument("--symbol", action="append")
+    ls.add_argument("--as-of", dest="as_of")
+    args = parser.parse_args(argv)
+    try:
+        config = load_config()
+    except (OSError, ValueError) as exc:
+        print(f"config error: {exc}", file=sys.stderr)
+        return 1
+    if args.command == "status":
+        print(json.dumps(EventStore(data_dir(config)).status(), indent=1))
+        return 0
+    if args.command == "list":
+        rows = events_between(args.start, args.end, args.symbol, args.as_of, directory=data_dir(config))
+        print(json.dumps(rows, indent=1, ensure_ascii=False))
+        return 0
+    from market_observability.client import configure
+    telemetry = configure("MARKET_EVENTS")
+    try:
+        results = download(config, only=args.source, push=not args.no_push, use_cache=not args.no_cache)
+    finally:
+        telemetry.close()
+    for name, result in results.items():
+        detail = result.get("error") or f"{result['fetched']} fetched, {result['stored']} stored"
+        print(f"{name}: {result['status']} ({detail})" + (f" push_error={result['push_error']}" if result.get("push_error") else ""))
+    return exit_code(results)
+
+
+if __name__ == "__main__":
+    sys.exit(main())

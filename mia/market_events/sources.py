@@ -1,0 +1,252 @@
+"""Event sources: a polite HTTP client plus pure parsers (tested with fixtures, no network in tests).
+
+Etiquette (see docs/BATCHES_AND_CALENDAR.md): clear User-Agent, one request per host every
+`min_interval_seconds`, cached bodies re-used within `cache_ttl_minutes`, a home-page cookie handshake
+for nseindia.com's public JSON (the same thing a browser does), no logins, no scraping behind auth.
+"""
+from __future__ import annotations
+
+import hashlib
+import json
+import re
+import time as _time
+from datetime import date, datetime, timezone
+from pathlib import Path
+from typing import Callable, Iterable
+from urllib.parse import urlsplit
+
+import httpx
+
+from market_events.store import IST
+
+RETRY_STATUS = {401, 403, 429, 500, 502, 503, 504}
+
+
+class SourceUnavailable(RuntimeError):
+    """The source could not be fetched/parsed; the caller keeps the last good file."""
+
+
+class PoliteHttp:
+    def __init__(self, http_config: dict, cache_dir: Path | None, cache_ttl_minutes: float = 0, *,
+                 transport: httpx.BaseTransport | None = None, sleep: Callable[[float], None] = _time.sleep,
+                 monotonic: Callable[[], float] = _time.monotonic,
+                 now: Callable[[], datetime] = lambda: datetime.now(timezone.utc)):
+        self.cache_dir = Path(cache_dir) if cache_dir else None
+        self.cache_ttl = float(cache_ttl_minutes or 0) * 60
+        self.min_interval = float(http_config.get("min_interval_seconds", 3))
+        self.retries = int(http_config.get("retries", 2))
+        self.sleep, self.monotonic, self.now = sleep, monotonic, now
+        self._last: dict[str, float] = {}
+        self._handshaken: set[str] = set()
+        self.client = httpx.Client(
+            headers={"User-Agent": http_config.get("user_agent") or "MarketMind-MIA/1.0",
+                     "Accept": "application/json,text/csv,text/html;q=0.9,*/*;q=0.8",
+                     "Accept-Language": "en-US,en;q=0.9"},
+            timeout=float(http_config.get("timeout_seconds", 20)), follow_redirects=True, transport=transport)
+
+    def close(self) -> None:
+        self.client.close()
+
+    def _cache_paths(self, url: str) -> tuple[Path, Path] | None:
+        if not self.cache_dir:
+            return None
+        digest = hashlib.sha256(url.encode()).hexdigest()[:24]
+        return self.cache_dir / f"{digest}.body", self.cache_dir / f"{digest}.meta.json"
+
+    def _wait(self, host: str) -> None:
+        last = self._last.get(host)
+        if last is not None:
+            gap = self.min_interval - (self.monotonic() - last)
+            if gap > 0:
+                self.sleep(gap)
+        self._last[host] = self.monotonic()
+
+    def _request(self, url: str, headers: dict | None = None) -> httpx.Response:
+        self._wait(urlsplit(url).netloc)
+        return self.client.get(url, headers=headers or {})
+
+    def _handshake(self, handshake_url: str | None, force: bool = False) -> None:
+        if not handshake_url or (handshake_url in self._handshaken and not force):
+            return
+        try:
+            self._request(handshake_url, {"Accept": "text/html"})
+        except httpx.HTTPError as exc:
+            raise SourceUnavailable(f"handshake failed: {type(exc).__name__}") from exc
+        self._handshaken.add(handshake_url)
+
+    def get(self, url: str, *, handshake_url: str | None = None, referer: str | None = None,
+            use_cache: bool = True) -> tuple[bytes, datetime]:
+        """Body and the time it was fetched (the cached fetch time when served from cache)."""
+        paths = self._cache_paths(url)
+        if use_cache and paths and self.cache_ttl > 0 and paths[0].exists() and paths[1].exists():
+            meta = json.loads(paths[1].read_text(encoding="utf-8"))
+            fetched = datetime.fromisoformat(meta["fetched_at"])
+            if (self.now() - fetched).total_seconds() < self.cache_ttl:
+                return paths[0].read_bytes(), fetched
+        error = "no attempt"
+        for attempt in range(self.retries + 1):
+            self._handshake(handshake_url, force=attempt > 0)
+            try:
+                response = self._request(url, {"Referer": referer} if referer else None)
+            except httpx.HTTPError as exc:
+                error = type(exc).__name__
+                continue
+            if response.status_code == 200:
+                fetched = self.now()
+                if paths:
+                    paths[0].parent.mkdir(parents=True, exist_ok=True)
+                    paths[0].write_bytes(response.content)
+                    paths[1].write_text(json.dumps({"url": url, "fetched_at": fetched.isoformat()}), encoding="utf-8")
+                return response.content, fetched
+            error = f"HTTP {response.status_code}"
+            if response.status_code not in RETRY_STATUS:
+                break
+        raise SourceUnavailable(error)
+
+
+# ---------------------------------------------------------------- parsers (pure)
+
+def _nse_date(value: str) -> date:
+    return datetime.strptime(value.strip(), "%d-%b-%Y").date()
+
+
+def _nse_timestamp(value: str | None) -> datetime | None:
+    try:
+        return datetime.strptime((value or "").strip(), "%d-%b-%Y %H:%M:%S").replace(tzinfo=IST)
+    except ValueError:
+        return None
+
+
+def _rows(payload) -> list[dict]:
+    rows = payload.get("data") if isinstance(payload, dict) else payload
+    if not isinstance(rows, list):
+        raise SourceUnavailable("unexpected JSON shape")
+    return [r for r in rows if isinstance(r, dict)]
+
+
+def _kind(*texts: str | None) -> str:
+    text = " ".join(t or "" for t in texts)
+    return "RESULTS" if re.search(r"financial\s+results?", text, re.I) else "BOARD_MEETING"
+
+
+def _in_universe(symbol: str, universe: set[str] | None) -> bool:
+    return universe is None or symbol in universe
+
+
+def parse_event_calendar(payload, *, fetched_at: datetime, source_url: str,
+                         universe: set[str] | None = None) -> list[dict]:
+    """NSE /api/event-calendar rows: {symbol, company, purpose, bm_desc, date: '06-Oct-2026'}.
+    No publication time is given, so known_at = first time we saw it (merge keeps the earliest)."""
+    events = []
+    for row in _rows(payload):
+        symbol = str(row.get("symbol") or "").strip().upper()
+        if not symbol or not row.get("date") or not _in_universe(symbol, universe):
+            continue
+        try:
+            day = _nse_date(row["date"])
+        except ValueError:
+            continue
+        purpose = str(row.get("purpose") or "").strip()
+        events.append({"event_type": _kind(purpose, row.get("bm_desc")), "symbol": symbol, "date": day.isoformat(),
+                       "time": None, "title": purpose or "Board meeting", "source_url": source_url,
+                       "known_at": fetched_at.isoformat(), "fetched_at": fetched_at.isoformat(),
+                       "source": "nse_event_calendar",
+                       "details": {"company": str(row.get("company") or "")[:120],
+                                   "description": str(row.get("bm_desc") or "")[:300]}})
+    return events
+
+
+def parse_board_meetings(payload, *, fetched_at: datetime, source_url: str,
+                         universe: set[str] | None = None) -> list[dict]:
+    """NSE /api/corporate-board-meetings rows: {bm_symbol, bm_date, bm_purpose, bm_desc, bm_timestamp, ...}.
+    `bm_timestamp` (when the company informed NSE, IST) is the known_at."""
+    events = []
+    for row in _rows(payload):
+        symbol = str(row.get("bm_symbol") or "").strip().upper()
+        if not symbol or not row.get("bm_date") or not _in_universe(symbol, universe):
+            continue
+        try:
+            day = _nse_date(row["bm_date"])
+        except ValueError:
+            continue
+        known = _nse_timestamp(row.get("bm_timestamp")) or fetched_at
+        purpose = str(row.get("bm_purpose") or "").strip()
+        events.append({"event_type": _kind(purpose, row.get("bm_desc")), "symbol": symbol, "date": day.isoformat(),
+                       "time": None, "title": purpose or "Board meeting", "source_url": source_url,
+                       "known_at": min(known, fetched_at).isoformat(), "fetched_at": fetched_at.isoformat(),
+                       "source": "nse_board_meetings",
+                       "details": {"company": str(row.get("sm_name") or "")[:120],
+                                   "description": str(row.get("bm_desc") or "")[:300],
+                                   "attachment": str(row.get("attachment") or "")[:300] or None}})
+    return events
+
+
+def parse_fo_ban(text: str, *, fetched_at: datetime, source_url: str) -> tuple[date, list[str], list[dict]]:
+    """fo_secban.csv: 'Securities in Ban For Trade Date 05-OCT-2026:' then '1,SYMBOL' lines.
+    An empty list (no securities in ban) is valid and returned as zero events for that date."""
+    lines = [line.strip() for line in text.splitlines() if line.strip()]
+    match = re.search(r"trade\s+date\s+(\d{1,2}-[A-Za-z]{3}-\d{4})", lines[0] if lines else "", re.I)
+    if not match:
+        raise SourceUnavailable("ban list header not recognised")
+    trade_date = datetime.strptime(match.group(1).title(), "%d-%b-%Y").date()
+    symbols = []
+    for line in lines[1:]:
+        parts = [p.strip() for p in line.split(",")]
+        if len(parts) >= 2 and parts[0].isdigit() and re.fullmatch(r"[A-Z0-9&\-]+", parts[1].upper()):
+            symbols.append(parts[1].upper())
+    events = [{"event_type": "FO_BAN", "symbol": s, "date": trade_date.isoformat(), "time": None,
+               "title": "In F&O ban period (no new positions)", "source_url": source_url,
+               "known_at": fetched_at.isoformat(), "fetched_at": fetched_at.isoformat(), "source": "nse_fo_ban"}
+              for s in symbols]
+    return trade_date, symbols, events
+
+
+def rbi_mpc_events(config: dict, *, fetched_at: datetime) -> list[dict]:
+    """Reviewed RBI MPC schedule from config (source_url + published_on). One MEETING event on the first day
+    and one DECISION event on the last day of each meeting."""
+    url = config["source_url"]
+    published = datetime.combine(date.fromisoformat(str(config["published_on"])), datetime.min.time(), IST)
+    decision_time = str(config.get("decision_time_ist") or "") or None
+    events = []
+    for days in config.get("meetings") or []:
+        days = sorted(date.fromisoformat(str(d)) for d in days)
+        common = {"symbol": None, "source_url": url, "known_at": published.isoformat(),
+                  "fetched_at": fetched_at.isoformat(), "source": "rbi_mpc"}
+        events.append({**common, "event_type": "RBI_MPC_MEETING", "date": days[0].isoformat(), "time": None,
+                       "title": "RBI MPC meeting begins",
+                       "details": {"meeting_days": [d.isoformat() for d in days],
+                                   "reviewed_on": str(config.get("reviewed_on") or "")}})
+        events.append({**common, "event_type": "RBI_MPC_DECISION", "date": days[-1].isoformat(),
+                       "time": decision_time, "title": "RBI MPC policy decision",
+                       "details": {"time_assumed": bool(decision_time),
+                                   "meeting_days": [d.isoformat() for d in days]}})
+    return events
+
+
+def kite_expiry_events(catalogue: dict, underlyings: Iterable[str], *, source_url: str,
+                       fetched_at: datetime) -> list[dict]:
+    """Distinct option expiries per underlying straight from Kite's NFO catalogue rows (never inferred)."""
+    wanted = {u.upper() for u in underlyings}
+    try:
+        known = datetime.fromisoformat(catalogue["fetched_at"])
+    except (KeyError, TypeError, ValueError) as exc:
+        raise SourceUnavailable("catalogue has no fetched_at") from exc
+    seen: set[tuple[str, str]] = set()
+    for row in catalogue.get("rows") or []:
+        name = str(row.get("name") or "").upper()
+        if name in wanted and row.get("expiry"):
+            seen.add((name, str(row["expiry"])[:10]))
+    return [{"event_type": "EXPIRY", "symbol": name, "date": day, "time": "15:30", "title": f"{name} options expiry",
+             "source_url": source_url, "known_at": known.isoformat(), "fetched_at": fetched_at.isoformat(),
+             "source": "kite_expiries", "details": {"segment": "NFO-OPT"}}
+            for name, day in sorted(seen, key=lambda item: (item[1], item[0]))]
+
+
+def load_universe(catalogue_path: Path) -> set[str] | None:
+    try:
+        payload = json.loads(Path(catalogue_path).read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return None
+    names = {str(r.get("name") or "").upper() for r in payload.get("rows") or []}
+    names.discard("")
+    return names or None
