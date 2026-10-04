@@ -205,7 +205,8 @@ class TradeRepository:
         closed.sort(key=lambda c: c[0])
         consecutive = 0
         for _, event_type, pnl, _ in reversed(closed):
-            if event_type == "STOP_HIT" or (pnl is not None and pnl < 0):
+            # A close without a known P&L counts as a loss for the streak (conservative; Codex review of T-020).
+            if event_type == "STOP_HIT" or pnl is None or pnl < 0:
                 consecutive += 1
             else:
                 break
@@ -215,6 +216,7 @@ class TradeRepository:
                 "consecutive_losses": consecutive,
                 "daily_loss_premium_points": round(max(0.0, -net), 2), "net_premium_points": round(net, 2),
                 "daily_loss_rupees": round(max(0.0, -sum(p * lot for p, lot in known)), 2),
+                "closes_with_unknown_pnl": len(closed) - len(known),
                 "last_stop_at": last_stop_at.isoformat() if last_stop_at else None,
                 "last_trade_at": last_trade_at.isoformat() if last_trade_at else None}
 

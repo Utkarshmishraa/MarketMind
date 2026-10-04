@@ -95,16 +95,25 @@ class RiskEngine:
             return
         def stamp(value):
             return datetime.fromisoformat(value) if value else None
+        def count(value):
+            if isinstance(value, bool) or not isinstance(value, int) or value < 0:
+                raise ValueError("count must be a non-negative integer")
+            return value
         try:
-            self._stats.trades_taken = int(state["trades_taken"])
-            self._stats.consecutive_losses = int(state["consecutive_losses"])
-            # Option premium points (the Tracker records premiums); the configured limit's unit is pending (T-152).
-            self._stats.daily_loss_points = float(state["daily_loss_premium_points"])
-            self._stats.last_stop_at = stamp(state.get("last_stop_at"))
-            self._stats.last_trade_at = stamp(state.get("last_trade_at"))
+            trades, losses = count(state["trades_taken"]), count(state["consecutive_losses"])
+            loss = state["daily_loss_premium_points"]
+            if isinstance(loss, bool) or not isinstance(loss, (int, float)) or not math.isfinite(loss) or loss < 0:
+                raise ValueError("daily loss must be a finite non-negative number")
+            last_stop, last_trade = stamp(state.get("last_stop_at")), stamp(state.get("last_trade_at"))
+            if any(t is not None and t.tzinfo is None for t in (last_stop, last_trade)):
+                raise ValueError("timestamps need a timezone")
         except (KeyError, TypeError, ValueError):
             self._day_state_unavailable = True
             return
+        self._stats.trades_taken, self._stats.consecutive_losses = trades, losses
+        # Option premium points (the Tracker records premiums); the configured limit's unit is pending (T-152).
+        self._stats.daily_loss_points = float(loss)
+        self._stats.last_stop_at, self._stats.last_trade_at = last_stop, last_trade
         self._day_state_unavailable = False
 
     def _load_config(self, path: Path) -> dict[str, Any]:

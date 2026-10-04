@@ -316,8 +316,8 @@ async def run_analysis(
         is_expiry_day=sess.is_expiry_caution_period(expiry_date=option_expiry),
         minutes_to_close=sess.minutes_to_close(),
     )
-    if settings.trade_tracker_url:
-        risk_engine.sync_daily_state(await _tracker_day_state(settings.trade_tracker_url))
+    # Fail closed: no Tracker configured means today's trades and losses are unknown (Codex review of T-020).
+    risk_engine.sync_daily_state(await _tracker_day_state(settings.trade_tracker_url) if settings.trade_tracker_url else None)
     risk_result = risk_engine.evaluate(risk_ctx)
     context = broader_context(closed, now)
     context["15m"]["regime"] = higher_tf_regime

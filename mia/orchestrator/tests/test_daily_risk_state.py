@@ -71,3 +71,32 @@ def test_pipeline_helpers_take_kite_facts_and_ignore_labels():
     assert _iso_date("2026-10-06") == date(2026, 10, 6)
     assert _iso_date("CURRENT") is None and _iso_date(None) is None      # remote label is not an expiry
     assert _positive(50.0) == 50.0 and _positive(0) is None and _positive(True) is None and _positive("50") is None
+
+
+def test_codex_findings_invalid_day_state_fails_closed():
+    """Codex review of T-020: negative, non-finite, bool or naive-time values never become today's state."""
+    engine = RiskEngine()
+    today = engine._today()
+    good = {"trade_date": today, "trades_taken": 0, "consecutive_losses": 0, "daily_loss_premium_points": 0.0,
+            "last_stop_at": None, "last_trade_at": None}
+    engine.sync_daily_state(good)
+    assert "DAILY_RISK_STATE_UNAVAILABLE" not in engine.evaluate(_ctx()).blocks
+    for bad in ({"trades_taken": -1}, {"consecutive_losses": 1.5}, {"trades_taken": True},
+                {"daily_loss_premium_points": float("nan")}, {"daily_loss_premium_points": -3},
+                {"last_stop_at": "2026-10-05T10:00:00"}):
+        engine.sync_daily_state({**good, **bad})
+        assert "DAILY_RISK_STATE_UNAVAILABLE" in engine.evaluate(_ctx()).blocks, bad
+
+
+def test_unknown_pnl_close_never_resets_the_loss_streak(tmp_path):
+    repo = TradeRepository(tmp_path / "tracker.db")
+    repo.initialize()
+    now = datetime.now(timezone.utc)
+    for tid in ("a", "b"):
+        repo.accept_setup(_setup(tid, now))
+    repo.observe("a", _quote("a", now - timedelta(minutes=3), 79), now - timedelta(minutes=3))      # stop
+    repo.monitoring_state("b", "EXPIRED", now - timedelta(minutes=1), "SIMULATED expiry")          # no price
+    day = (now - timedelta(minutes=5)).astimezone(IST).date().isoformat()
+    state = repo.risk_day(day)
+    assert state["trades_closed"] == 2 and state["closes_with_unknown_pnl"] == 1
+    assert state["consecutive_losses"] == 2          # the price-less expiry does not reset the streak
