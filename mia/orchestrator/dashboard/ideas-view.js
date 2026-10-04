@@ -99,7 +99,11 @@
   const inbox = el('aside', 'ideas-inbox');
   layout.append(columns, inbox);
   header.replaceChildren(title, segBar, filters, toggle);
-  host.replaceChildren(header, banner, monitorNote, report, layout, pendingDetails);
+  // Watchlist / approaching setups sit right under the KPI cards and open by default (they were a collapsed
+  // section at the bottom of the page, out of sight). The open/closed choice is remembered per browser.
+  try { pendingDetails.open = localStorage.getItem('ideas-watch-open') !== '0'; } catch { pendingDetails.open = true; }
+  pendingDetails.addEventListener('toggle', () => { try { localStorage.setItem('ideas-watch-open', pendingDetails.open ? '1' : '0'); } catch {} });
+  host.replaceChildren(header, banner, pendingDetails, monitorNote, report, layout);
 
   function setMode(next) {
     mode = next;

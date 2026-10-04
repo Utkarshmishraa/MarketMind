@@ -553,3 +553,8 @@ body,button,input,select { font-family:'Segoe UI',system-ui,sans-serif; }
 .overlay-legend { display:flex; flex-wrap:wrap; gap:4px; margin:4px 0; }
 .overlay-legend button { font-size:10.5px; padding:1px 7px; border:1px solid; border-radius:999px; background:transparent; color:var(--text, #dce6f2); cursor:pointer; opacity:.55; }
 .overlay-legend button[aria-pressed=true] { opacity:1; }
+
+/* T-179: watchlist / approaching setups directly under the KPI cards */
+.ideas-watch-details { margin:6px 0; padding:4px 10px; border:1px solid var(--border); border-radius:8px; }
+.ideas-watch-details > summary { cursor:pointer; font-weight:600; font-size:12.5px; }
+.ideas-watch-details .ideas-pending h3 { display:none; }   /* the summary already shows the title and count */
