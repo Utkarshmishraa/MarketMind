@@ -45,7 +45,7 @@ run() { echo "\$ $*"; timeout 120 "$@" 2>&1 | redact | tail -n 80; }
   fi
 
   section "AIAD model admission (why a model is allowed or refused)"
-  run curl -s -m 20 http://127.0.0.1:3100/api/aiad/v1/admission
+  run curl -s -m 20 http://127.0.0.1:3100/api/aiad/admission
   run bash -c "journalctl -u aiad-api --since '-2h' --no-pager | grep -iE 'admission|refus|reject|unavailable|error|traceback' | tail -n 40"
 
   section "HTTP status of key routes (from WSL)"
