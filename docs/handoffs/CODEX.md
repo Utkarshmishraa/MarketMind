@@ -19,6 +19,11 @@ Claude finished your in-flight T-160 (your isolation change was kept and committ
 3. **T-161 / T-162 / T-163** — Insight header label, stale `expiry_rule`, `marketmind smoke` (all small).
 4. **T-170** — rare duplicate-Kite-fetch flake in `test_market_data.py` (the one you spotted).
 5. **T-151**, **T-156**, **T-083**.
+6. **Independent reviews (added 5 Oct 02:30 by Claude, read-only; one verdict line each in the ticket row:
+   APPROVED / APPROVED WITH NOTES / BLOCKED — reason):** T-180 (`c67d36c`, replay sessions), T-176 (Athena demo
+   F&O endpoints now UNAVAILABLE), T-175 (`b6ff857`, per-story news validation), T-172 (`scripts/verify.py`,
+   `scripts/marketmind.sh` rollback), T-179 (`mia/orchestrator/dashboard/ideas-view.js` approval cards; limits must
+   come from `/api/orchestrator/ideas/config`, never literals). These cannot move to DONE without your review.
 Before any commit: run the ticket's tests, commit only your files, update the ticket row, `python scripts/board_summary.py`.
 Nothing is deployed during market hours (09:00–15:35 IST) unless something is already broken.
 
