@@ -13,7 +13,7 @@ history. MIA's **Development** page reads this file.
 **Statuses**: TODO → IN PROGRESS → IN REVIEW → DONE (or BLOCKED with the reason). Work happens on MarketMind `develop`.
 
 <!-- status:start -->
-**Status at a glance** — generated 04 Oct 2026 22:06 IST (after `7b7987d`) by `python scripts/board_summary.py`; do not edit by hand.
+**Status at a glance** — generated 04 Oct 2026 22:08 IST (after `a618d4c`) by `python scripts/board_summary.py`; do not edit by hand.
 
 | Owner | IN PROGRESS | IN REVIEW | BLOCKED | TODO | BACKLOG | DONE |
 |---|---|---|---|---|---|---|
@@ -84,7 +84,7 @@ history. MIA's **Development** page reads this file.
 | T-117 | AIAD UI: request history (intelligence + text + knowledge), model/hardware status, application registry view (from AI-046, AI-050–AI-053) | Claude | Codex | BACKLOG | |
 | T-118 | Knowledge quality: reviewed held-out questions with negatives, BM25 vs learned embeddings decision (old T-022), context compressor (AI-024) | Claude | — | BACKLOG | `aiad/knowledge/evaluation.py` report |
 | T-129 | Same-origin browser routing: MIA web server proxies Athena/Orchestrator REST (Next rewrites); streams (SSE, WebSocket) stay direct | Claude | Codex | BACKLOG | No browser REST call to :8000/:8001 |
-| T-071 | Trade-review dialog focus and session data state: `mia/athena/app/client/components/trades/TradeJournal.jsx`; UI coverage in `mia/athena/app/client/tests/e2e/dashboard-redesign.spec.ts` | Codex | Claude | IN REVIEW (4 Oct; Playwright validation blocked) | Tab/Shift+Tab stay in dialog; Escape closes and restores focus; older session responses cannot overwrite the latest selection. Test output: `npm run test:e2e -- --grep "trades review opens|trade session selection"` → `playwright` is not recognized. `npm ci --ignore-scripts` was interrupted after no output; run the suite in an environment with the locked dependencies installed before approval. |
+| T-071 | Trade-review dialog focus and session data state: `mia/athena/app/client/components/trades/TradeJournal.jsx`; UI coverage in `mia/athena/app/client/tests/e2e/dashboard-redesign.spec.ts` | Codex | Claude | IN REVIEW (4 Oct; focused Playwright validation passed on current develop `a618d4c`) | Tab/Shift+Tab stay in dialog; Escape closes and restores focus; older session responses cannot overwrite the latest selection. Focused Playwright: `trades review opens|trade session selection` → 4 passed across desktop and mobile using existing WSL runtime. |
 | T-072 | Remove superseded dashboard CSS after the compact redesign (one stylesheet file at a time) | Codex | Claude | BACKLOG | Playwright fixture specs still pass |
 
 ## Backlog — trading improvements (Liquide plan, `docs/LIQUIDE_PLAN.md`)
