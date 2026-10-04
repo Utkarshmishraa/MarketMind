@@ -13,17 +13,17 @@ history. MIA's **Development** page reads this file.
 **Statuses**: TODO → IN PROGRESS → IN REVIEW → DONE (or BLOCKED with the reason). Work happens on MarketMind `develop`.
 
 <!-- status:start -->
-**Status at a glance** — generated 04 Oct 2026 20:30 IST (after `6239f6d`) by `python scripts/board_summary.py`; do not edit by hand.
+**Status at a glance** — generated 04 Oct 2026 20:32 IST (after `74f2c46`) by `python scripts/board_summary.py`; do not edit by hand.
 
 | Owner | IN PROGRESS | IN REVIEW | BLOCKED | TODO | BACKLOG | DONE |
 |---|---|---|---|---|---|---|
-| Claude |  | 4 | 2 | 9 | 13 | 6 |
+| Claude |  | 5 | 2 | 8 | 13 | 6 |
 | Codex |  |  |  | 5 | 3 |  |
 | User | 1 |  | 1 | 4 | 2 |  |
 
 **In Progress:** T-120 (User)
 
-**In Review:** T-123 (Claude), T-103 (Claude), T-104 (Claude), T-089 (Claude)
+**In Review:** T-123 (Claude), T-103 (Claude), T-104 (Claude), T-089 (Claude), T-088 (Claude)
 
 **Blocked:** T-113 (User), T-097 (Claude), T-016 (Claude)
 <!-- status:end -->
@@ -48,7 +48,7 @@ history. MIA's **Development** page reads this file.
 | T-101 | Post-market evaluation: outcomes 5/10/15/30/60 min, MFE/MAE, target/stop reached, AI usefulness by status, alert latency, source disagreements | Claude | User | TODO | Report per session from `decisions` + `ai_validations` + archived bars |
 | T-089 | Security: cross-site guard on every state-changing endpoint of Athena, Orchestrator, Tracker and Notifier (`market_observability/web_guard.py`: foreign Origin or `Sec-Fetch-Site: cross-site` → 403); research document fetch limited to public https hosts, redirects re-checked, 2 MB cap | Claude | Codex | IN REVIEW (4 Oct, develop) | Tests: Orchestrator 223 pass, Athena 284 pass (+4 pre-existing). Deploys with T-108 |
 | T-085 | Same-origin API routing (browser → Next server proxies), fix or remove the invalid Caddyfile | Claude | — | TODO | No browser call to :8000/:8001 directly |
-| T-088 | Health: liveness/readiness/dependency + version/commit endpoint per service; required vs deferred services explicit (absorbs T-070) | Claude | — | TODO | `marketmind health` shows versions |
+| T-088 | Health: `/version` on Athena, Orchestrator, Tracker, Notifier (commit, describe, start time); Orchestrator `/health` lists required / optional / deferred and the platform is degraded when any required service is not healthy (was: only Athena); `marketmind health` shows running vs deployed commit and warns when a restart is needed (absorbs T-070) | Claude | — | IN REVIEW (4 Oct, develop) | Orchestrator 224 pass; deploys with T-108 |
 | T-062 | Decide the `mia-insight` unit: Insight is consumed over its remote API; remove the stale local unit or fix its path | Claude | User | TODO | No failing/unused unit |
 | T-083 | Security: keep the Kite API secret out of browser `localStorage` during OAuth. Files: `mia/athena/app/client/app/settings/**`, `mia/athena/app/client/app/kite-callback/**` (find every `localStorage` use of the secret); keep it server-side only | Codex | Claude | TODO | `grep -rn localStorage` shows no secret; login still works; then User rotates the secret (T-113) |
 | T-087 | SQLite rule: add `PRAGMA busy_timeout=30000` wherever a connection is opened without it. Files: `mia/orchestrator/storage.py` (`Repository.connect`), `mia/trade_tracker/` and `mia/telegram_bot/` storage helpers (`grep -rn "sqlite3.connect" mia/orchestrator mia/trade_tracker mia/telegram_bot`) | Codex | Claude | TODO | `python -m pytest orchestrator/tests trade_tracker -q` passes |

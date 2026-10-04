@@ -20,6 +20,18 @@ health() {
     IFS='|' read -r name url hdr <<<"$line"; c="$(code "$url" "$hdr")"
     if [ "$c" = 200 ]; then printf '\033[32m[PASS]\033[0m %s\n' "$name"; else printf '\033[31m[FAIL]\033[0m %s (HTTP %s)\n' "$name" "$c"; bad=1; fi
   done
+  # Which code each service is running (T-088): a process older than the deployed commit needs a restart.
+  deployed="$(git -C /opt/mia rev-parse --short HEAD 2>/dev/null || echo unknown)"
+  running=""
+  for svc in "athena|8000" "orchestrator|8001" "tracker|8002"; do
+    IFS='|' read -r name port <<<"$svc"
+    c="$(curl -s -m 3 "http://127.0.0.1:$port/version" 2>/dev/null | jq -r '.commit // empty' 2>/dev/null)"
+    running="$running $name=${c:-?}"
+    if [ -n "$c" ] && [ "$deployed" != unknown ] && [ "$c" != "$deployed" ]; then
+      printf '\033[33m[WARN]\033[0m %s runs %s but %s is deployed: restart it (marketmind restart)\n' "$name" "$c" "$deployed"
+    fi
+  done
+  printf 'Deployed: %s · running:%s\n' "$deployed" "$running"
   printf 'Watchdog last check: %s\n' "$(jq -r '"\(.checked_at) \(.results)"' /var/lib/marketmind/status.json 2>/dev/null || echo 'not yet run')"
   return $bad
 }

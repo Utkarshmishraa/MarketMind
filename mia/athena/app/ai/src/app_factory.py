@@ -238,6 +238,8 @@ def create_app() -> FastAPI:
     )
     from market_observability.web_guard import install_cross_site_guard
     install_cross_site_guard(app, allowed_origins)  # T-089
+    from market_observability.version import install_version_route
+    install_version_route(app, 'athena')
 
     event_bus = EventBus()
 

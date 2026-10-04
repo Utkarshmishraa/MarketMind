@@ -247,6 +247,8 @@ def create_app(
     app.add_middleware(RequestTelemetry, client=telemetry)
     from market_observability.web_guard import install_cross_site_guard
     install_cross_site_guard(app)  # T-089: foreign sites cannot POST to approve, toggle or refresh
+    from market_observability.version import build_info, install_version_route
+    install_version_route(app, 'orchestrator')
 
     @app.middleware("http")
     async def revalidate_dashboard_assets(request, call_next):
@@ -572,12 +574,18 @@ def create_app(
         last_dec = repo.latest_decision()
         last_update = last_dec.get("created_at") if last_dec else None
 
-        overall = "healthy"
-        if results.get("athena") == "unreachable":
-            overall = "degraded"
+        # Required services decide the platform state; optional ones are reported but do not; deferred ones
+        # are deliberately off (T-088 / T-070).
+        required = ["orchestrator", "athena", "tracker"]
+        optional = ["insight"] if insight_base else []
+        overall = "healthy" if all(results.get(name) == "healthy" for name in required) else "degraded"
 
         return {
             "platform": overall,
+            "required": required,
+            "optional": optional,
+            "deferred": ["notifier", "telegram"],
+            "version": build_info("orchestrator"),
             "orchestrator": "healthy",
             "athena": results.get("athena", "unreachable"),
             "insight": results.get("insight", "unreachable"),
