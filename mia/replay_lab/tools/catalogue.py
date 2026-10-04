@@ -1,6 +1,9 @@
-"""Cache Kite's NFO option catalogue for replay contract selection (read-only).
+"""Build the replay catalogue: index members (public NSE index CSVs) and Kite's NFO option catalogue.
 
     python -m replay_lab.tools.catalogue
+
+T-201: replay data lives only on the machine that fetched it (gitignored), so a new machine builds it here
+instead of copying files from another one.
 """
 from __future__ import annotations
 
@@ -51,6 +54,32 @@ def _by_underlying() -> dict[str, list[Contract]]:
     return grouped
 
 
+def download_index_members() -> list[Path]:
+    """Index member lists from replay_lab/settings.yaml `catalogue.index_members` (no Kite login needed)."""
+    import yaml
+    settings = yaml.safe_load((Path(__file__).resolve().parents[1] / "settings.yaml").read_text(encoding="utf-8"))
+    cfg = (settings or {}).get("catalogue") or {}
+    written = []
+    CATALOGUE_DIR.mkdir(parents=True, exist_ok=True)
+    with httpx.Client(timeout=60, headers={"User-Agent": cfg.get("user_agent", "MarketMind")}) as client:
+        for name, url in (cfg.get("index_members") or {}).items():
+            response = client.get(url)
+            response.raise_for_status()
+            rows = [{"symbol": r["Symbol"].strip(), "isin": r["ISIN Code"].strip(), "industry": r["Industry"].strip(),
+                     "company": r["Company Name"].strip()}
+                    for r in csv.DictReader(io.StringIO(response.text)) if r.get("Symbol")]
+            if not rows:
+                raise SystemExit(f"{url} returned no members; keeping the existing file")
+            path = CATALOGUE_DIR / f"{name}.json"
+            tmp = path.with_suffix(".tmp")
+            tmp.write_text(json.dumps({"source": url, "fetched_at": datetime.now(timezone.utc).isoformat(),
+                                       "rows": rows}), encoding="utf-8")
+            tmp.replace(path)
+            print(f"Saved {len(rows)} members to {path}")
+            written.append(path)
+    return written
+
+
 def load_contracts(underlying: str) -> list[Contract]:
     return _by_underlying().get(underlying, [])
 
@@ -60,4 +89,5 @@ def option_underlyings() -> set[str]:
 
 
 if __name__ == "__main__":
+    download_index_members()
     asyncio.run(download())

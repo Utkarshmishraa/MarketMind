@@ -386,6 +386,10 @@ def build_router(config, service: IdeasService, live: IdeaStore) -> APIRouter:
             report = await asyncio.to_thread(lambda: asyncio.run(run(sorted(body.sessions))))
         except SystemExit as exc:
             raise HTTPException(403, str(exc)) from exc
+        except FileNotFoundError as exc:   # T-201: replay data is per machine (gitignored), never a 500
+            raise HTTPException(409, f"Replay data is not installed on this machine ({Path(exc.filename or '').name or exc}). "
+                                     "Build it with: python -m replay_lab.tools.catalogue, then "
+                                     "python -m replay_lab.tools.fetch_universe (after the close).") from exc
         finally:
             replay_tasks["running"] = False
         return {k: v for k, v in report.items() if k != "event_counts"}

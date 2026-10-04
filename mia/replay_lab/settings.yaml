@@ -18,3 +18,11 @@ replay:
   sessions: 3
   equity_interval: 15minute
   option_interval: 5minute
+
+# T-201: index member lists the replay universe is built from (public NSE index files; no login needed).
+# `python -m replay_lab.tools.catalogue` (and the after-close batch) writes them to replay_lab/data/catalogue/.
+catalogue:
+  index_members:
+    nifty_total_market: https://niftyindices.com/IndexConstituent/ind_niftytotalmarket_list.csv
+    nifty500: https://niftyindices.com/IndexConstituent/ind_nifty500list.csv
+  user_agent: "Mozilla/5.0 (MarketMind replay catalogue)"

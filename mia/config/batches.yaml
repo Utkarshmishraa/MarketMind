@@ -30,6 +30,17 @@ settings:
 #   timeout_seconds    hard kill after this long
 #   max_retries        extra attempts in the same run after a failure
 jobs:
+  - name: replay_catalogue
+    # T-201: index members (public NSE CSVs) + Kite NFO option catalogue, so a new machine builds its own
+    # replay data instead of copying it; runs before the minute-history job that reads it.
+    module: replay_lab.tools.catalogue
+    args: []
+    schedule: {after_close_minutes: 25}      # 15:55 IST
+    trading_days_only: true
+    catch_up: latest
+    timeout_seconds: 600
+    max_retries: 2
+
   - name: market_events
     # T-012: NSE results/board meetings, F&O ban list (pushed to the Orchestrator), RBI MPC, Kite expiries.
     module: market_events.cli
