@@ -623,3 +623,29 @@ def serve(port: int = 8766) -> None:
     typer.echo(f"API on http://127.0.0.1:{port}  (session token written to {token_file})")
     config = uvicorn.Config(create_app(token), log_level="warning")
     uvicorn.Server(config).run(sockets=[sock])
+
+
+knowledge_app = typer.Typer(help="Knowledge store (documents published by host applications)")
+app.add_typer(knowledge_app, name="knowledge")
+
+
+@knowledge_app.command("import-sqlite")
+def knowledge_import(path: str) -> None:
+    """Copy an existing host knowledge database (same schema, read-only) into an empty AIAD store."""
+    from aiad.knowledge.store import import_from_sqlite
+
+    try:
+        counts = import_from_sqlite(path)
+    except RuntimeError as exc:
+        raise typer.BadParameter(str(exc)) from exc
+    typer.echo("Imported: " + ", ".join(f"{k}={v}" for k, v in counts.items()))
+
+
+@knowledge_app.command("metrics")
+def knowledge_metrics() -> None:
+    """Document and chunk counts of the knowledge store."""
+    import json
+
+    from aiad.knowledge.store import get_metrics
+
+    typer.echo(json.dumps(get_metrics(), indent=2, default=str))
