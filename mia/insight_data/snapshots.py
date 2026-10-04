@@ -91,11 +91,52 @@ class SnapshotStore:
                   indices.get("source", "KITE")) for i in indices.get("indices", [])])
 
     def prune(self, now: datetime) -> int:
+        """Delete sessions older than INSIGHT_SNAPSHOT_DAYS. With INSIGHT_ARCHIVE_REQUIRED on (default), a day is
+        deleted only when its archive (T-183, `insight_data.archive`) verifies and holds at least as many
+        snapshots as the database; every other old day is kept and reported."""
+        from insight_data import archive   # lazy: archive imports this module
+
         cutoff = (now - timedelta(days=keep_days())).isoformat()
+        required = archive.archive_required()
+        deleted, pruned, kept = 0, [], {}
         with self.connect() as conn:
-            n = conn.execute("DELETE FROM chain_snapshots WHERE captured_at < ?", (cutoff,)).rowcount
-            conn.execute("DELETE FROM index_snapshots WHERE captured_at < ?", (cutoff,))
-        return n
+            days = [d for (d,) in conn.execute(
+                "SELECT DISTINCT substr(captured_at, 1, 10) FROM chain_snapshots WHERE captured_at < ? UNION "
+                "SELECT DISTINCT substr(captured_at, 1, 10) FROM index_snapshots WHERE captured_at < ? ORDER BY 1",
+                (cutoff, cutoff))]
+        for day in days:
+            if required:
+                reason = archive.prune_blocker(self, day)
+                if reason:
+                    kept[day] = reason
+                    continue
+            # Only the part of the day before the cutoff: a day straddling the cutoff loses nothing newer.
+            with self.connect() as conn:
+                n = conn.execute("DELETE FROM chain_snapshots WHERE captured_at LIKE ? AND captured_at < ?",
+                                 (f"{day}%", cutoff)).rowcount
+                conn.execute("DELETE FROM index_snapshots WHERE captured_at LIKE ? AND captured_at < ?",
+                             (f"{day}%", cutoff))
+            deleted += n
+            pruned.append(day)
+        if days:
+            fields = {"cutoff": cutoff, "archive_required": required, "pruned_days": pruned,
+                      "deleted_snapshots": deleted, "kept_days": kept}
+            log.info("snapshot prune: pruned %s, kept %s", pruned, kept,
+                     extra={"athena_event": "insight_snapshot_prune", "athena_fields": fields})
+            if kept:
+                log.warning("snapshot prune kept %d unarchived day(s)", len(kept),
+                            extra={"athena_event": "insight_snapshot_prune_kept", "athena_fields": {"kept_days": kept}})
+        return deleted
+
+    def day_counts(self, day: str) -> dict:
+        """Row counts for one IST day: snapshots and rows per symbol, index rows."""
+        with self.connect() as conn:
+            snaps = conn.execute("SELECT symbol, COUNT(*) FROM chain_snapshots WHERE captured_at LIKE ? GROUP BY symbol",
+                                 (f"{day}%",)).fetchall()
+            rows = conn.execute("SELECT s.symbol, COUNT(*) FROM chain_rows r JOIN chain_snapshots s ON s.id = r.snapshot_id "
+                                "WHERE s.captured_at LIKE ? GROUP BY s.symbol", (f"{day}%",)).fetchall()
+            idx = conn.execute("SELECT COUNT(*) FROM index_snapshots WHERE captured_at LIKE ?", (f"{day}%",)).fetchone()[0]
+        return {"chain_snapshots": dict(snaps), "chain_rows": dict(rows), "index_snapshots": idx}
 
     def timeline(self, symbol: str, day: str) -> list[dict]:
         """Per-minute OI totals for one IST day, in the remote Insight `timeline` shape."""

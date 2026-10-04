@@ -277,11 +277,49 @@ render "$APP_DIR/deploy/systemd/mia-recorder.service.in" > /etc/systemd/system/m
 install -m 0644 "$APP_DIR/deploy/systemd/mia-recorder.timer" /etc/systemd/system/mia-recorder.timer
 render "$APP_DIR/deploy/systemd/mia-insight-compare.service.in" > /etc/systemd/system/mia-insight-compare.service
 install -m 0644 "$APP_DIR/deploy/systemd/mia-insight-compare.timer" /etc/systemd/system/mia-insight-compare.timer
+# T-183: archive each completed session's option-chain snapshots and 1-minute bars (Kite ends ~4 Nov 2026).
+# Same user, environment and data directory as mia-insight-data; 20:00 is the missed-run recovery and
+# Persistent=true catches a run missed while the machine was off. Archive dir: MIA_ARCHIVE_DIR (default
+# /var/lib/mia/insight-data/archive); see docs/OPERATIONS.md.
+render /dev/stdin > /etc/systemd/system/mia-insight-archive.service <<'UNIT'
+[Unit]
+Description=MIA training-data archive: completed sessions' Kite snapshots and 1-minute bars (T-183)
+After=mia-insight-data.service
+
+[Service]
+Type=oneshot
+User=@USER@
+Group=@USER@
+WorkingDirectory=@APP_DIR@
+EnvironmentFile=-/etc/mia/orchestrator.env
+Environment=PYTHONPATH=@APP_DIR@
+Environment=PYTHONUNBUFFERED=1
+Environment=INSIGHT_DATA_CACHE=/var/lib/mia/insight-data
+# Reads snapshots.db and replay_lab/data/minute_history; writes only the archive directory.
+ExecStart=@APP_DIR@/.venv/bin/python -m insight_data.archive --pending
+TimeoutStartSec=1800
+SyslogIdentifier=mia-insight-archive
+NoNewPrivileges=true
+UNIT
+cat > /etc/systemd/system/mia-insight-archive.timer <<'UNIT'
+[Unit]
+Description=Archive completed sessions' Kite snapshots and minute bars on weekdays after the close (T-183)
+PartOf=mia.target
+
+[Timer]
+OnCalendar=Mon..Fri 15:50 Asia/Kolkata
+OnCalendar=Mon..Fri 20:00 Asia/Kolkata
+Persistent=true
+
+[Install]
+WantedBy=mia.target
+UNIT
+chmod 0644 /etc/systemd/system/mia-insight-archive.service /etc/systemd/system/mia-insight-archive.timer
 install -m 0644 "$APP_DIR/deploy/systemd/mia.target" /etc/systemd/system/mia.target
 systemctl daemon-reload
-systemctl enable mia.target "${UNITS[@]/%/.service}" mia-recorder.timer mia-insight-compare.timer >>"$LOG" 2>&1
+systemctl enable mia.target "${UNITS[@]/%/.service}" mia-recorder.timer mia-insight-compare.timer mia-insight-archive.timer >>"$LOG" 2>&1
 # Enabling does not start a timer while mia.target is already active (it only fires at the next boot).
-systemctl start mia-recorder.timer mia-insight-compare.timer >>"$LOG" 2>&1
+systemctl start mia-recorder.timer mia-insight-compare.timer mia-insight-archive.timer >>"$LOG" 2>&1
 install -m 0755 "$APP_DIR/scripts/app.sh" /usr/local/bin/mia
 printf 'APP_DIR=%s\nMIA_USER=%s\nREF=%s\n' "$APP_DIR" "$MIA_USER" "$REF" > /etc/mia/mia.conf
 # Operators run `mia doctor` without root: the directory is traversable and mia.conf (no secrets) readable;

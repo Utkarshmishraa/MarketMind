@@ -114,9 +114,41 @@ Do not update during market hours unless something is already broken.
 |---|---|
 | Decisions + evidence + AI validations | `/opt/mia/orchestrator/data/orchestrator.sqlite3` |
 | Option-chain minute snapshots | `/var/lib/mia/insight-data/snapshots.db` |
+| Training-data archive (snapshots + 1-minute bars per session, T-183) | `/var/lib/mia/insight-data/archive/YYYY-MM-DD/` |
+| 1-minute bars (`fetch_minute_history`) | `/opt/mia/replay_lab/data/minute_history/` |
 | Session notes and screenshots | MIA Session control (`/opt/mia/athena/app/ai/data/session/`) |
 | Remote-vs-Kite comparisons | `/opt/marketmind/evidence/insight-reference/compare-*/report.md` |
 | Watchdog incidents | `/var/log/marketmind/incidents` |
 | Deploy history | `/var/log/mia-deploy.log`, `/var/log/marketmind-install.log` |
+
+## 7. Training-data archive (T-183)
+
+The Kite subscription ends around **4 Nov 2026**; every recorded session before then cannot be fetched again.
+After each session the timer `mia-insight-archive.timer` (weekdays 15:50 and 20:00 IST; a run missed while the PC
+was off happens at the next start) exports every completed, not yet archived session to
+`/var/lib/mia/insight-data/archive/YYYY-MM-DD/`:
+
+- `chain_snapshots`, `chain_rows`, `index_snapshots` `.jsonl.gz` — that day's minute option-chain snapshots;
+- `minute_bars.jsonl.gz` — that day's candles from the `fetch_minute_history` files (added on a later run when the
+  bars are fetched after the archive was written; the original files are never changed);
+- `manifest.json` — row counts per table and symbol, sha256 and size of each file, creation time, code commit.
+
+Snapshot pruning (`INSIGHT_SNAPSHOT_DAYS`) **never deletes a day without a verified archive** that holds all of
+its snapshots; kept days are reported in the Operations log (`insight_snapshot_prune_kept`).
+
+| Task | Command (PowerShell) |
+|---|---|
+| Archive now | `wsl -u root -- systemctl start mia-insight-archive` then `wsl -u root -- journalctl -u mia-insight-archive -n 20` |
+| Did it run? | `wsl -- systemctl list-timers mia-insight-archive.timer` |
+| What is archived, sizes, estimate to 4 Nov | `wsl -u root -- runuser -u mia -- env INSIGHT_DATA_CACHE=/var/lib/mia/insight-data PYTHONPATH=/opt/mia /opt/mia/.venv/bin/python -m insight_data.archive --list` |
+| Check every checksum | same command with `--verify` (exit code 1 and `FAILED` lines when a file is damaged) |
+| Restore a day into a separate database | same command with `--restore 2026-10-05 --db /var/lib/mia/insight-data/restored.db` (without `--db` it loads into the live `snapshots.db`; minutes already there are kept) |
+
+Settings (in `/etc/mia/orchestrator.env`; defaults in brackets): `MIA_ARCHIVE_DIR`
+[`/var/lib/mia/insight-data/archive`], `INSIGHT_ARCHIVE_REQUIRED` [on; `off` lets pruning delete unarchived days],
+`MIA_MINUTE_HISTORY_DIR` [`/opt/mia/replay_lab/data/minute_history`], `MIA_ARCHIVE_UNTIL` [2026-11-04, for the
+estimate], `MIA_ARCHIVE_CLOSE_MARGIN_MIN` [10]. One session is about 3-4 MB (2 symbols x 375 minutes x 82 strike
+rows, plus about 1 MB of bars for 235 symbols), about 75 MB until 4 Nov. Copy the archive folder off the machine
+(e.g. to `D:\`) from time to time: `wsl -u root -- cp -r /var/lib/mia/insight-data/archive /mnt/d/MarketMind-archive`.
 
 Full Monday procedure: [`MONDAY_RUNBOOK.md`](MONDAY_RUNBOOK.md). Tickets and owners: [`BOARD.md`](BOARD.md).
