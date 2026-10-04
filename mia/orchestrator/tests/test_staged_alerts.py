@@ -73,3 +73,18 @@ def test_index_plan_matches_published_levels():
     opening = [Bar(at("09:15"), 22665, 22702, 22659.8, 22700, 0)]
     plan = index_levels("NIFTY", prev, opening, staged_defaults())
     assert plan["upside"] == [22807, 22853, 22941] and plan["bearish_below"] == 22659.8
+
+
+def test_index_plan_names_the_ce_and_pe_to_watch():
+    """User 5 Oct: the levels card did not say which CE or PE it referred to."""
+    from orchestrator.ideas.messages import render_index_levels
+    prev = ctx(high=22753.25, low=22569.65, close=22716.2, atr=208.63)
+    opening = [Bar(at("09:15"), 22665, 22702, 22659.8, 22700, 0)]
+    chain = [Contract(f"NIFTY{k}{t}", k, "NIFTY", date(2026, 10, 6), float(k), t, 75)
+             for k in (22500, 22600, 22700, 22800) for t in ("CE", "PE")]
+    plan = index_levels("NIFTY", prev, opening, staged_defaults(), chain, date(2026, 9, 30))
+    assert plan["contracts"]["CE"]["label"] == "NIFTY 6 OCT 22700 CE"
+    assert plan["contracts"]["PE"]["label"] == "NIFTY 6 OCT 22700 PE"
+    text = render_index_levels(plan, at("09:30"))
+    assert "watch NIFTY 6 OCT 22700 CE (lot 75)" in text and "watch NIFTY 6 OCT 22700 PE" in text
+    assert "contracts" not in index_levels("NIFTY", prev, opening, staged_defaults())

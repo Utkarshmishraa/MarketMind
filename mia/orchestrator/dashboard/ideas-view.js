@@ -537,6 +537,18 @@
           + (over ? ` · exceeds the ${money(DAILY_LOSS_LIMIT)} daily loss limit` : ` · within the ${money(DAILY_LOSS_LIMIT)} daily limit`)));
       }
     }
+    if (typeof pay.bullish_above === 'number') {   // NIFTY levels plan: which CE / PE each level refers to
+      const plan = el('div', 'idea-kpis');
+      for (const [side, word, level, path] of [['CE', 'Above', pay.bullish_above, pay.upside], ['PE', 'Below', pay.bearish_below, pay.downside]]) {
+        const cell = el('div', 'idea-kpi');
+        const k = pay.contracts?.[side];
+        cell.append(el('span', 'idea-kpi-label', `${word} ${money(level)} · ${side === 'CE' ? 'bullish' : 'bearish'}`),
+          el('span', 'idea-kpi-value', k ? `Watch ${k.label}` : `${side} not named (rerun replay)`),
+          el('span', 'idea-kpi-label', `path ${(path || []).map(v => v.toLocaleString('en-IN')).join(' → ')}${k ? ` · lot ${k.lot_size}` : ''}`));
+        plan.appendChild(cell);
+      }
+      box.append(plan, el('p', 'approval-invalid', 'A watch, not an entry: the entry alert follows only if the break sustains.'));
+    }
     const reasons = d.reasons || idea?.reasons || [];
     if (reasons.length) {
       const ul = el('ul', 'approval-why');

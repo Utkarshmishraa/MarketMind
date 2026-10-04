@@ -96,7 +96,7 @@ def run(sessions: list[date], symbols: list[str], params: dict, options: OptionM
                 continue
             if symbol == "NIFTY 50":
                 opening = [b for b in bars if b.ts.astimezone(IST).time() < time(9, 30)]
-                levels.append({"session": session.isoformat(), **index_levels("NIFTY", prev[-1], opening, params)})
+                levels.append({"session": session.isoformat(), **index_levels("NIFTY", prev[-1], opening, params, contracts, session)})
             ideas += simulate_staged(symbol, prev[-1], bars, contracts, options, params)
     return ideas, levels
 

@@ -253,7 +253,7 @@ class IdeasService:
             if not bars:
                 continue
             if symbol == "NIFTY 50":
-                await self._post_index_plan(prev[-1], bars, today, params)
+                await self._post_index_plan(prev[-1], bars, today, params, contracts.get(root, []))
             for side in ("CE", "PE"):
                 setup = find_watch(symbol, prev[-1], bars, side, params["staged"])
                 signal = None if setup or symbol == "NIFTY 50" else find_breakout_at(prev[-1], bars, side,
@@ -270,11 +270,12 @@ class IdeasService:
         apply_staged_budget(ideas, params, sectors)
         return ideas
 
-    async def _post_index_plan(self, prev, bars: list[Bar], today: date, params: dict) -> None:
+    async def _post_index_plan(self, prev, bars: list[Bar], today: date, params: dict,
+                               contracts: list[Contract] | None = None) -> None:
         opening = [b for b in bars if b.ts.astimezone(IST).time() < datetime.strptime("09:30", "%H:%M").time()]
         if len(opening) < 15:
             return
-        plan = index_levels("NIFTY", prev, opening, params["staged"])
+        plan = index_levels("NIFTY", prev, opening, params["staged"], contracts, today)
         at = datetime.combine(today, datetime.strptime("09:30", "%H:%M").time(), IST)
         self.store.inbox.accept(event_id=f"INDEX_PLAN:NIFTY:{today}", source="IDEAS", category="INDEX_PLAN",
                                 title="INTRADAY LEVELS · NIFTY", message=render_index_levels(plan, at),

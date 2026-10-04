@@ -124,8 +124,15 @@ def render_index_levels(levels: dict, at, test: bool = False) -> str:
              + " → ".join(f"{v:,.0f}" for v in levels["upside"]) + ".",
              f"Below {levels['bearish_below']:,.0f}: sustained weakness can test "
              + " → ".join(f"{v:,.0f}" for v in levels["downside"]) + ".",
-             f"Bias: bullish above {levels['bullish_above']:,.0f}; bearish below {levels['bearish_below']:,.0f}.",
-             f"🕒 {at.astimezone(IST):%d %b %Y %H:%M IST}"]
+             f"Bias: bullish above {levels['bullish_above']:,.0f}; bearish below {levels['bearish_below']:,.0f}."]
+    watch = levels.get("contracts") or {}
+    for side, word in (("CE", "above"), ("PE", "below")):
+        c = watch.get(side)
+        if c:
+            level = levels["bullish_above" if side == "CE" else "bearish_below"]
+            lines.append(f"👀 {word.capitalize()} {level:,.0f} watch {c['label']} (lot {c['lot_size']}) · "
+                         "entry alert follows only if the break sustains")
+    lines.append(f"🕒 {at.astimezone(IST):%d %b %Y %H:%M IST}")
     if test:
         lines.insert(0, TEST_LABEL)
     lines.append(FOOTER)

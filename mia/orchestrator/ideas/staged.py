@@ -84,15 +84,29 @@ class StagedSetup:
     reasons: list[str] = field(default_factory=list)
 
 
-def index_levels(symbol: str, prev: DailyContext, opening: list[Bar], params: dict) -> dict:
-    """Pre-market plan for an index: bullish above the previous-day high, bearish below the opening-range low."""
+def index_levels(symbol: str, prev: DailyContext, opening: list[Bar], params: dict,
+                 contracts: list[Contract] | None = None, session: date | None = None) -> dict:
+    """Pre-market plan for an index: bullish above the previous-day high, bearish below the opening-range low.
+
+    With the Kite option catalogue, the plan names the CE to watch at the bullish level and the PE at the
+    bearish one (same chooser as the index entry alerts). A watch, not an entry: the entry alert follows only
+    if the break sustains.
+    """
     multiples = params.get("index_target_atr", [0.26, 0.48, 0.9])
     up = prev.high
     down = min(b.low for b in opening) if opening else prev.low
-    return {"symbol": symbol, "bullish_above": round(up, 2), "bearish_below": round(down, 2),
+    plan = {"symbol": symbol, "bullish_above": round(up, 2), "bearish_below": round(down, 2),
             "upside": [round(up + m * prev.atr) for m in multiples],
             "downside": [round(down - m * prev.atr) for m in multiples],
             "atr": round(prev.atr, 2), "previous_close": round(prev.close, 2)}
+    if contracts and session:
+        watch = {}
+        for side, level in (("CE", up), ("PE", down)):
+            pick = choose_staged_contract(contracts, level, side, session, prev.atr, params, True)
+            if pick:
+                watch[side] = contract_payload(pick)
+        plan["contracts"] = watch
+    return plan
 
 
 def choose_staged_contract(contracts: list[Contract], spot: float, side: str, session: date, atr: float,
