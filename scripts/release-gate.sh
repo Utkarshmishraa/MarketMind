@@ -24,7 +24,7 @@ echo "Release gate for $sha in $WORK"
 failed=()
 run() {   # name, directory, command...
   local name="$1" dir="$2"; shift 2
-  local log="$WORK/$name.log"
+  local log="$WORK/${name////-}.log"
   (cd "$dir" && PYTHONDONTWRITEBYTECODE=1 "$@") >"$log" 2>&1
   local code=$?
   if [ "$code" = 0 ]; then
