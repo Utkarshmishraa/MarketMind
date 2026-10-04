@@ -1,7 +1,6 @@
 from fastapi import APIRouter, Body, HTTPException, Query, WebSocket, WebSocketDisconnect
 from fastapi.responses import StreamingResponse
 import asyncio, json as _json
-from src.services.hardware import get_capabilities, gpu_utilization
 from src.services.system_health import get_liveness_status, get_readiness_status
 from src.services.ticker_intelligence_service import (
     get_ticker_scan_status,
@@ -27,7 +26,6 @@ from src.services.market_data import (
     resolve_symbol,
     suppress_yf_output,
 )
-from src.services import ollama_client
 from src.services.zerodha_service import get_holdings_readonly, get_portfolio_analysis
 from src.services.holding_analysis_service import get_holding_analysis
 from src.services.candle_sync import sync_symbol

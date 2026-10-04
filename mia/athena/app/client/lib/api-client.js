@@ -103,11 +103,6 @@ export async function getDetail(id, model) {
   return aiFetch('/news/' + encodeURIComponent(id) + '?ai_model=' + encodeURIComponent(model));
 }
 
-export async function getMetrics() {
-  const response = await tracedFetch('/api/ai/metrics');
-  if (!response.ok) throw new Error('Failed to fetch AI metrics');
-  return response.json();
-}
 
 export async function getSources() {
   return aiFetch('/sources');
@@ -463,23 +458,8 @@ export function subscribeScanStatusSocket(onMessage, onStatus) {
 export function getSupportedModels(models) {
   return Array.isArray(models) && models.length ? models : DEFAULT_MODELS;
 }
-export async function getGpuStats() {
-  const response = await tracedFetch('/api/ai/gpu-stats', { cache: 'no-store' });
-  if (!response.ok) throw new Error('Failed to fetch GPU stats');
-  return response.json();
-}
 
-export async function getLlmStatus() {
-  const response = await tracedFetch('/api/ai/llm-status', { cache: 'no-store' });
-  if (!response.ok) throw new Error('Failed to fetch LLM status');
-  return response.json();
-}
 
-export async function getAiUsage() {
-  const response = await tracedFetch('/api/ai/usage', { cache: 'no-store' });
-  if (!response.ok) throw new Error('Failed to fetch AI usage');
-  return response.json();
-}
 
 export async function getTickerUniverse({ query = '', signal = '', exchange = '', relevantOnly = true, offset = 0, limit = 200, tradabilityClass = '' } = {}) {
   const params = new URLSearchParams();

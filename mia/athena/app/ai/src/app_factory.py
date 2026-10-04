@@ -28,7 +28,6 @@ from src.core.settings import (
 )
 
 from src.services import market_feed
-from src.services import ollama_client
 
 from src.services.company_research_service import (
     ensure_research_schema,
@@ -173,57 +172,6 @@ def _bootstrap_schema(
     return True
 
 
-async def _preload_ollama_model() -> None:
-    settings = get_settings()
-
-    started = time.perf_counter()
-
-    log.event(
-        "ollama_preload_started",
-        component="AI",
-        model=settings.ollama_model,
-    )
-
-    try:
-        await asyncio.to_thread(
-            ollama_client.preload_model,
-            settings.ollama_model,
-        )
-
-    except Exception as exc:
-        elapsed_ms = (
-            time.perf_counter() - started
-        ) * 1000
-
-        log.exception_event(
-            "ollama_preload_failed",
-            component="AI",
-            model=settings.ollama_model,
-            duration_ms=round(
-                elapsed_ms,
-                2,
-            ),
-            error_type=type(exc).__name__,
-            error=str(exc),
-        )
-
-        return
-
-    elapsed_ms = (
-        time.perf_counter() - started
-    ) * 1000
-
-    log.event(
-        "ollama_preload_completed",
-        component="AI",
-        model=settings.ollama_model,
-        duration_ms=round(
-            elapsed_ms,
-            2,
-        ),
-    )
-
-
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     settings = get_settings()
@@ -238,16 +186,7 @@ async def lifespan(app: FastAPI):
         ),
         backtest_enabled=settings.backtest_enabled,
         backtest_years=settings.backtest_years,
-        ollama_model=settings.ollama_model,
     )
-
-    if (
-        "PYTEST_CURRENT_TEST" not in os.environ
-        and settings.ollama_model
-    ):
-        asyncio.create_task(
-            _preload_ollama_model()
-        )
 
     bridge_enabled = 'PYTEST_CURRENT_TEST' not in os.environ and 'pytest' not in __import__('sys').modules
     if bridge_enabled:

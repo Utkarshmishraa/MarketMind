@@ -135,209 +135,25 @@ def test_knowledge_search_endpoint_returns_citations(monkeypatch, tmp_path):
     assert body["results"][0]["confidence"] >= 0
 
 
-def test_llm_status_reports_execution_and_gpu(monkeypatch):
-    from src.controllers import news_controller, system_controller
+def test_ai_status_reports_aiad_and_mia_runs_no_model(monkeypatch):
+    from src.services import ai_gateway
 
-    monkeypatch.setattr(news_controller.ollama_client, "is_available", lambda: True)
-    monkeypatch.setattr(
-        system_controller.ai_runtime_manager,
-        "list_installed_models",
-        lambda: ("qwen3:8b", "llama3.1:8b-instruct-q8_0"),
-    )
-    monkeypatch.setattr(
-        system_controller.ai_runtime_manager.hardware,
-        "detect_gpu",
-        lambda: {
-            "available": True,
-            "backend": "cuda",
-            "details": {"gpu": "RTX 4090", "memory": "24564 MiB", "driver": "0"},
-        },
-    )
-    monkeypatch.setattr(
-        news_controller,
-        "get_capabilities",
-        lambda: {
-            "service": "athena-ai",
-            "gpu": {"available": True, "backend": "cuda", "details": {"gpu": "RTX 4090"}},
-            "npu": {"available": False, "backend": "unknown"},
-            "recommendedExecution": "gpu",
-        },
-    )
-
-    app = create_app()
-    client = TestClient(app)
-
-    response = client.get("/ai/llm-status")
-
-    assert response.status_code == 200
-    body = response.json()
-    assert body["available"] is True
-    assert body["execution"] == "gpu"
-    assert body["gpu"]["backend"] == "cuda"
-    assert body["installedModels"] == [
-        "qwen3:8b",
-        "llama3.1:8b-instruct-q8_0",
-    ]
-    assert body["recommendations"]["balanced"] == "qwen3:8b"
-    assert body["recommendations"]["news_summary"] == "qwen3:8b"
+    monkeypatch.setattr(ai_gateway, "status", lambda: {"available": True, "provider": "AIAD",
+                                                       "capabilities": ["text/generate"], "local_only": True})
+    client = TestClient(create_app())
+    body = client.get("/ai/status").json()
+    assert body["provider"] == "AIAD" and body["local_only"] is True and "usage" in body
+    for retired in ("/ai/llm-status", "/ai/gpu-stats", "/ai/usage", "/ai/metrics", "/capabilities"):
+        assert client.get(retired).status_code == 404
 
 
-def test_ai_metrics_uses_market_feed_metrics(monkeypatch):
+def test_sources_endpoint_lists_sources_without_models(monkeypatch):
     from src.services import market_feed
 
-    expected = {
-        "scheduler": {"enabled": True},
-        "hardware": {"recommendedExecution": "gpu"},
-        "service": {"name": "athena-ai", "port": 8000},
-    }
-    monkeypatch.setattr(market_feed, "get_metrics", lambda: expected)
-
-    app = create_app()
-    client = TestClient(app)
-
-    response = client.get("/ai/metrics")
-
-    assert response.status_code == 200
-    assert response.json() == expected
-
-
-def test_ai_usage_endpoint_reports_token_usage(monkeypatch):
-    from src.controllers import news_controller
-
-    monkeypatch.setattr(
-        news_controller.ollama_client,
-        "usage_snapshot",
-        lambda: {
-            "updatedAt": "2026-08-04T12:00:00+00:00",
-            "totals": {
-                "requests": 3,
-                "errors": 0,
-                "promptTokens": 300,
-                "completionTokens": 120,
-                "totalTokens": 420,
-                "durationMs": 1800.0,
-                "loadMs": 200.0,
-                "maxTokensRequested": 512,
-            },
-            "byTask": {
-                "news_consolidate": {
-                    "requests": 2,
-                    "errors": 0,
-                    "promptTokens": 220,
-                    "completionTokens": 90,
-                    "totalTokens": 310,
-                    "durationMs": 1100.0,
-                    "loadMs": 120.0,
-                    "maxTokensRequested": 256,
-                    "lastModel": "qwen3:8b",
-                    "lastAt": "2026-08-04T12:00:00+00:00",
-                }
-            },
-            "recent": [
-                {
-                    "task": "news_consolidate",
-                    "model": "qwen3:8b",
-                    "totalTokens": 150,
-                }
-            ],
-        },
-    )
-    monkeypatch.setattr(
-        news_controller.ollama_client,
-        "model_capabilities",
-        lambda: [
-            {
-                "name": "qwen3:8b",
-                "contextLength": 40960,
-            }
-        ],
-    )
-
-    app = create_app()
-    client = TestClient(app)
-
-    response = client.get("/ai/usage")
-
-    assert response.status_code == 200
-    body = response.json()
-    assert body["totals"]["totalTokens"] == 420
-    assert body["byTask"][0]["task"] == "news_consolidate"
-    assert body["modelInventory"][0]["name"] == "qwen3:8b"
-    assert body["modelInventory"][0]["contextLength"] == 40960
-
-def test_ai_usage_endpoint_includes_ingestion_scheduler_and_rag(monkeypatch):
-    from src.controllers import news_controller
-    from src.services import market_feed
-
-    monkeypatch.setattr(news_controller.ollama_client, "usage_snapshot", lambda: {"updatedAt": None, "totals": {}, "byTask": {}, "recent": []})
-    monkeypatch.setattr(news_controller.ollama_client, "model_capabilities", lambda: [])
-    monkeypatch.setattr(
-        market_feed,
-        "get_metrics",
-        lambda: {
-            "scheduler": {"enabled": True, "running": True, "intervalMinutes": 2, "runs": 11, "publishedEvents": 11},
-            "cache": {"totalItems": 120},
-            "rag": {
-                "status": "ok",
-                "documents": {
-                    "count": 42,
-                    "chunks": 108,
-                    "latestIndexedAt": "2026-08-04T12:00:00+00:00",
-                    "latestIndexedAgeSeconds": 180,
-                },
-            },
-        },
-    )
-
-    app = create_app()
-    client = TestClient(app)
-
-    response = client.get("/ai/usage")
-
-    assert response.status_code == 200
-    body = response.json()
-    assert body["ingestion"]["scheduler"]["running"] is True
-    assert body["ingestion"]["scheduler"]["runs"] == 11
-    assert body["ingestion"]["rag"]["documents"]["count"] == 42
-    assert body["ingestion"]["rag"]["documents"]["latestIndexedAgeSeconds"] == 180
-
-
-def test_sources_endpoint_reports_runtime_supported_models(monkeypatch):
-    from src.controllers import system_controller
-    from src.services import market_feed
-
-    monkeypatch.setattr(
-        market_feed,
-        "refresh_cache",
-        lambda force=False: {
-            "source_stats": [],
-            "fetch_errors": [],
-            "fetched_at": None,
-            "dedupe_mode": "python-heuristic",
-        },
-    )
-    monkeypatch.setattr(
-        system_controller.ai_runtime_manager,
-        "runtime_report",
-        lambda: {
-            "installedModels": [
-            "qwen3:8b",
-            "deepseek-r1:14b",
-        ],
-        },
-    )
-
-    app = create_app()
-    client = TestClient(app)
-
-    response = client.get("/sources")
-
-    assert response.status_code == 200
-    models = response.json().get("supportedModels", [])
-    assert "maximum_accuracy" in models
-    assert "qwen3:8b" in models
-    assert "athena-local-deep" not in models
-
+    monkeypatch.setattr(market_feed, "refresh_cache", lambda force=False: {
+        "source_stats": [], "fetch_errors": [], "fetched_at": None, "dedupe_mode": "python-heuristic"})
+    body = TestClient(create_app()).get("/sources").json()
+    assert body["dedupeMode"] == "python-heuristic" and "supportedModels" not in body
 
 
 def test_news_list_endpoint_contract(monkeypatch):

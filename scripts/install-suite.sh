@@ -136,20 +136,26 @@ done
 pass "AIAD running: http://127.0.0.1:3100 (API :8766)"
 
 STEP="register MIA with AIAD"
-# MIA's Orchestrator asks AIAD to analyse its signals (advisory only). The token is written straight
-# into MIA's root-owned env file and never printed. Re-run safe: an existing stored token is kept.
-ENVF=/etc/mia/orchestrator.env
+# MIA (Orchestrator signal analysis, Athena text features and knowledge) calls AIAD as service client
+# `mia`. The token goes straight into MIA's root-owned env files and is never printed. Re-run safe.
+ENVF=/etc/mia/orchestrator.env; ATHF=/etc/mia/athena.env
 AI=(sudo -u "$MIA_USER" env XDG_DATA_HOME="$DATA_HOME" "$AIAD_DIR/.venv/bin/ai-router")
 if [ -f "$ENVF" ] && grep -q '^AIAD_CLIENT_TOKEN=' "$ENVF"; then
+  if [ -f "$ATHF" ] && ! grep -q '^AIAD_CLIENT_TOKEN=' "$ATHF"; then
+    grep -E '^AIAD_(URL|CLIENT_TOKEN)=' "$ENVF" >> "$ATHF"; systemctl try-restart mia-athena
+  fi
   pass "MIA already registered with AIAD"
 elif [ -f "$ENVF" ]; then
   "${AI[@]}" client list 2>/dev/null | grep -q '^mia  active' && "${AI[@]}" client revoke mia >>"$LOG" 2>&1
   tok="$("${AI[@]}" client add mia 2>>"$LOG" | tail -1)"
   [ "${#tok}" -ge 20 ] || fail "could not create AIAD client token for MIA (see $LOG)"
-  sed -i '/^AIAD_CLIENT_TOKEN=/d;/^AIAD_URL=/d' "$ENVF"
-  printf 'AIAD_URL=http://127.0.0.1:8766\nAIAD_CLIENT_TOKEN=%s\n' "$tok" >> "$ENVF"; unset tok
-  systemctl try-restart mia-orchestrator
-  pass "MIA registered with AIAD (signal analysis on; disable with AIAD_VALIDATION=off)"
+  for f in "$ENVF" "$ATHF"; do
+    [ -f "$f" ] || continue
+    sed -i '/^AIAD_CLIENT_TOKEN=/d;/^AIAD_URL=/d' "$f"
+    printf 'AIAD_URL=http://127.0.0.1:8766\nAIAD_CLIENT_TOKEN=%s\n' "$tok" >> "$f"
+  done; unset tok
+  systemctl try-restart mia-orchestrator mia-athena
+  pass "MIA registered with AIAD (AI features on; signal analysis can be disabled with AIAD_VALIDATION=off)"
 else
   echo "  MIA not installed yet ($ENVF missing): run this installer again after MIA's bootstrap"  >&3
 fi

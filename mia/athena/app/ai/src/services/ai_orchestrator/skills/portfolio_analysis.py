@@ -3,7 +3,7 @@ from __future__ import annotations
 from datetime import datetime, timezone
 
 from src.dto.zerodha_dto import PortfolioAnalysisDTO
-from src.services import ollama_client
+from src.services import ai_gateway
 
 
 def _holding_evidence(insight: dict) -> list[str]:
@@ -64,7 +64,7 @@ def run(payload: dict) -> dict:
         if not insight.get("aiCommentary"):
             symbol = str(insight.get("symbol") or "")
             technical = insight.get("technical", {}) or {}
-            insight["aiCommentary"] = ollama_client.analyse_holding(
+            insight["aiCommentary"] = ai_gateway.analyse_holding(
                 symbol, technical, task="portfolio_analysis"
             )
 
@@ -107,5 +107,5 @@ def run(payload: dict) -> dict:
     if not result.get("pnlCommentary"):
         result["pnlCommentary"] = "Portfolio analysis complete."
 
-    result["gpuTelemetry"] = ollama_client.last_telemetry()
+    result["aiTelemetry"] = ai_gateway.last_telemetry()
     return result

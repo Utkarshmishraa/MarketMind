@@ -14,8 +14,6 @@ from datetime import datetime, timezone
 from email.utils import parsedate_to_datetime
 from typing import Callable
 
-from src.services.hardware import get_capabilities
-from src.services import ai_runtime_manager
 from src.services.wealth_db import db_path as _shared_db_path
 from src.services.wealth_db import apply_preferred_sqlite_pragmas, DB_WRITE_LOCK as _DB_WRITE_LOCK
 from src.services.market_config import (
@@ -1035,13 +1033,11 @@ def list_news(region: str, large_only: bool, include_us_macro: bool, min_sources
             "errors": state["fetch_errors"],
             "refreshing": bool(state.get("is_refreshing", False)),
         },
-        "supportedModels": ai_runtime_manager.supported_profile_labels(),
         "fetchedAt": datetime.fromtimestamp(state["fetched_at"], tz=timezone.utc).isoformat() if state["fetched_at"] else None,
     }
 
 
 def get_news_item(item_id: str, ai_model: str, force: bool) -> dict | None:
-    resolved_model = ai_runtime_manager.resolve_model(ai_model, task="news_detail")
     state = refresh_cache(force)
     item = state["items_by_id"].get(item_id)
     if not item:
@@ -1049,7 +1045,7 @@ def get_news_item(item_id: str, ai_model: str, force: bool) -> dict | None:
 
     details = dict(item)
     details["aiAnalysis"] = {
-        "model": resolved_model,
+        "model": None,  # deterministic text built from the item; AI lives in AIAD
         "runId": f"run-{item_id}-{int(time.time())}",
         "thesis": item.get("whyThisCall"),
         "confidenceRationale": "Source coverage is not a calibrated confidence or trading probability.",
@@ -1063,8 +1059,6 @@ def get_news_item(item_id: str, ai_model: str, force: bool) -> dict | None:
     details["fullSpec"] = {
         "objective": "Fetch, dedupe, verify, rank, and explain opportunities using Python services.",
         "pipeline": ["fetch-rss", "normalize", "dedupe", "source-attribution", "context", "serve"],
-        "localModel": resolved_model,
-        "supportedModels": ai_runtime_manager.supported_profile_labels(),
         "sourceConsensus": item.get("verification", {}),
     }
     details['signal'] = 'INFORMATION'
@@ -1088,7 +1082,6 @@ def get_metrics() -> dict:
     ai_port = int(os.environ.get("AI_PORT", "8000"))
     scheduler_state = news_ingestion_scheduler_state()
     interval = max(1, int((scheduler_state.get("intervalSeconds") or 60) / 60))
-    capabilities = get_capabilities()
     db_path = _db_path()
     db_size = _db_size_bytes()
     db_records = _db_total_records()
@@ -1101,11 +1094,6 @@ def get_metrics() -> dict:
             next_run_in_seconds = max(0, int(datetime.fromisoformat(str(next_run_at).replace("Z", "+00:00")).timestamp() - time.time()))
         except Exception:
             next_run_in_seconds = None
-    try:
-        from src.services.rag_repository import get_metrics as rag_metrics
-        rag_snapshot = rag_metrics()
-    except Exception:
-        rag_snapshot = {"status": "unavailable"}
 
     return {
         "scheduler": {
@@ -1136,7 +1124,6 @@ def get_metrics() -> dict:
             "totalItems": len(state["items"]),
             "historicalItems": db_records,
         },
-        "hardware": capabilities,
         "db": {
             "path": db_path,
             "sizeBytes": db_size,
@@ -1145,6 +1132,6 @@ def get_metrics() -> dict:
             "retentionDays": int(os.environ.get("NEWS_RETENTION_DAYS", "90")),
         },
         "scanner": scanner_stats,
-        "rag": rag_snapshot,
+        "ai": {"provider": "AIAD", "note": "Models, GPU and knowledge store are managed by AIAD"},
         "service": {"name": "athena-ai", "port": ai_port},
     }

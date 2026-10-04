@@ -1,5 +1,5 @@
 from src.dto.news_consolidated_dto import ConsolidatedNewsCardDTO
-from src.services import ollama_client
+from src.services import ai_gateway
 
 
 def run(payload: dict) -> dict:
@@ -10,6 +10,6 @@ def run(payload: dict) -> dict:
     if not result.get("summary"):
         items = result.get("items", [])
         ticker = result.get("ticker", "")
-        result["summary"] = ollama_client.summarise_news(items, ticker=ticker, task="news_consolidate")
+        result["summary"] = ai_gateway.summarise_news(items, ticker=ticker, task="news_consolidate")
 
     return result
