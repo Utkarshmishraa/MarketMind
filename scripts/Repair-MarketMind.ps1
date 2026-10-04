@@ -1,0 +1,136 @@
+#Requires -Version 5.1
+<#
+.SYNOPSIS
+  Check and repair a MarketMind machine: NVIDIA driver and GPU inside WSL (nvidia-smi), WSL itself, the local AI
+  runtime, VS Code's WSL extension, a Windows Terminal "MarketMind (WSL)" profile, and service health.
+  Fixes what it safely can, explains the rest. Asks for administrator once. Safe to run any time; it asks first
+  before anything that restarts services during market hours.
+#>
+[CmdletBinding()]
+param([string]$Distro = 'Ubuntu-22.04', [switch]$Elevated, [switch]$CheckOnly)  # -CheckOnly: report, change nothing
+$ErrorActionPreference = 'Continue'
+$root = (Resolve-Path (Join-Path $PSScriptRoot '..')).Path
+$log = Join-Path $env:LOCALAPPDATA 'MarketMind\repair.log'
+New-Item -ItemType Directory -Force (Split-Path $log) | Out-Null
+
+$isAdmin = ([Security.Principal.WindowsPrincipal][Security.Principal.WindowsIdentity]::GetCurrent()).IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)
+if (-not $isAdmin -and -not $CheckOnly) {
+  Start-Process powershell.exe -Verb RunAs -ArgumentList @('-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', $PSCommandPath, '-Distro', $Distro, '-Elevated')
+  exit 0
+}
+try { Start-Transcript -Path $log -Append | Out-Null } catch { }
+$fixed = New-Object System.Collections.Generic.List[string]
+$todo = New-Object System.Collections.Generic.List[string]
+function Step($m) { Write-Host "`n> $m" -ForegroundColor Cyan }
+function Ok($m) { Write-Host "  [OK]   $m" -ForegroundColor Green }
+function Fix($m) { Write-Host "  [FIX]  $m" -ForegroundColor Yellow; $fixed.Add($m) }
+function Would($m) { Write-Host "  [WOULD FIX] $m" -ForegroundColor Yellow; $todo.Add("(check-only) $m") }
+function Todo($m) { Write-Host "  [TODO] $m" -ForegroundColor Red; $todo.Add($m) }
+function InWsl([string]$cmd) {  # root shell inside WSL; base64 keeps quotes intact in PowerShell 5.1
+  $b64 = [Convert]::ToBase64String([Text.Encoding]::UTF8.GetBytes($cmd))
+  $out = & wsl.exe -d $Distro -u root -- bash -c "echo $b64 | base64 -d | bash" 2>&1
+  return @{ code = $LASTEXITCODE; out = (($out | Out-String).Trim()) }
+}
+$ist = [TimeZoneInfo]::ConvertTimeBySystemTimeZoneId([DateTime]::UtcNow, 'India Standard Time')
+$marketHours = $ist.DayOfWeek -notin 'Saturday', 'Sunday' -and $ist.TimeOfDay -ge [TimeSpan]'09:00' -and $ist.TimeOfDay -le [TimeSpan]'15:35'
+
+Write-Host "`n  MarketMind repair  ($(Get-Date -Format 'dd MMM HH:mm'))`n" -ForegroundColor White
+
+# ── 1. NVIDIA driver on Windows ──────────────────────────────────────────────
+Step 'NVIDIA driver (Windows)'
+$gpu = Get-CimInstance Win32_VideoController | Where-Object { $_.Name -match 'NVIDIA' } | Select-Object -First 1
+$winSmi = Join-Path $env:WINDIR 'System32\nvidia-smi.exe'
+$driver = $null
+if (Test-Path $winSmi) { $driver = ((& $winSmi --query-gpu=driver_version --format=csv,noheader 2>$null) | Select-Object -First 1) }
+if (-not $gpu) { Todo 'No NVIDIA GPU found by Windows. AI will run on CPU.' }
+elseif (-not $driver) { Todo "NVIDIA GPU '$($gpu.Name)' found but nvidia-smi.exe is missing: install the latest NVIDIA Game Ready/Studio driver for Windows, reboot, run Repair again." }
+else {
+  $major = [int](($driver -split '\.')[0])
+  if ($gpu.Name -match 'RTX 50' -and $major -lt 570) { Todo "Driver $driver is too old for $($gpu.Name): install NVIDIA driver 570 or newer, reboot, run Repair again." }
+  else { Ok "$($gpu.Name), driver $driver" }
+}
+
+# ── 2. WSL itself ────────────────────────────────────────────────────────────
+Step 'WSL'
+cmd /c "wsl.exe --version >nul 2>&1"
+if ($LASTEXITCODE -ne 0) { Todo 'WSL is not installed: double-click Launch-MarketMind.cmd (it installs WSL).' }
+else {
+  $before = ((cmd /c "wsl.exe --version 2>nul") -replace "`0", '' | Select-Object -First 1)
+  if (-not $CheckOnly) { cmd /c "wsl.exe --update >nul 2>&1" }
+  $after = ((cmd /c "wsl.exe --version 2>nul") -replace "`0", '' | Select-Object -First 1)
+  if ($before -ne $after) { Fix "WSL updated ($before -> $after); it takes effect after a WSL restart (below)" } else { Ok "$after" }
+  $distros = (& wsl.exe --list --quiet) -replace "`0", '' | Where-Object { $_.Trim() } | ForEach-Object { $_.Trim() }
+  if ($distros -notcontains $Distro) { Todo "$Distro is not installed: run Launch-MarketMind.cmd." }
+}
+
+# ── 3. GPU inside WSL (nvidia-smi) ───────────────────────────────────────────
+Step 'GPU inside WSL'
+$r = InWsl 'test -x /usr/lib/wsl/lib/nvidia-smi && /usr/lib/wsl/lib/nvidia-smi -L'
+if ($r.code -ne 0 -and $fixed -match 'WSL updated') {
+  if ($marketHours -and (Read-Host '  WSL must restart (servers stop ~1 min). Restart now? (y/N)') -notmatch '^[yY]') { Todo 'Restart WSL later: wsl --shutdown, then the MarketMind icon.' }
+  else { & wsl.exe --shutdown; Start-Sleep 5; $r = InWsl 'test -x /usr/lib/wsl/lib/nvidia-smi && /usr/lib/wsl/lib/nvidia-smi -L'; Fix 'WSL restarted' }
+}
+if ($r.code -eq 0) {
+  Ok ($r.out -split "`n" | Select-Object -First 1)
+  # Make nvidia-smi visible to every tool and service (systemd's PATH does not include /usr/lib/wsl/lib).
+  if ($CheckOnly) {
+    $l = InWsl '[ "$(readlink /usr/local/bin/nvidia-smi)" = /usr/lib/wsl/lib/nvidia-smi ] && echo present'
+    if ($l.out -match 'present') { Ok 'nvidia-smi on the PATH' } else { Would 'link nvidia-smi into /usr/local/bin' }
+  } else {
+    $l = InWsl 'if [ "$(readlink /usr/local/bin/nvidia-smi)" != /usr/lib/wsl/lib/nvidia-smi ]; then ln -sfn /usr/lib/wsl/lib/nvidia-smi /usr/local/bin/nvidia-smi; echo linked; fi'
+    if ($l.out -match 'linked') { Fix 'nvidia-smi linked into /usr/local/bin (visible to services)' } else { Ok 'nvidia-smi on the PATH' }
+  }
+} else {
+  Todo ('nvidia-smi does not work inside WSL. ' + ($(if ($driver) { 'Run "wsl --update" and "wsl --shutdown" (Repair did the update), then run Repair again; if it persists reinstall the NVIDIA driver.' } else { 'Fix the Windows driver first (step 1).' })))
+}
+
+# ── 4. Local AI runtime and models ───────────────────────────────────────────
+Step 'Local AI (Ollama)'
+$o = InWsl 'curl -fsS -m 5 http://127.0.0.1:11434/api/tags | jq -r ".models[].name" 2>/dev/null | tr "\n" " "'
+if (-not $o.out) { Todo 'Ollama is not answering on 127.0.0.1:11434: run Update MarketMind (it installs/starts Ollama), or "wsl -u root -- systemctl restart ollama".' }
+else {
+  Ok "models: $($o.out)"
+  $g = InWsl 'journalctl -u ollama -n 400 --no-pager 2>/dev/null | grep -iE "inference compute|library=cuda|no compatible GPUs|cuda driver" | tail -2'
+  if ($g.out -match 'no compatible GPUs') { Todo 'Ollama found no GPU: after nvidia-smi works in WSL, run "wsl -u root -- systemctl restart ollama".' }
+  elseif ($g.out) { Ok ($g.out -split "`n" | Select-Object -Last 1) }
+  if ($o.out -notmatch 'qwen3:14b' -and $driver) { Todo 'qwen3:14b is not installed: wsl -u root -- ollama pull qwen3:14b' }
+}
+if (-not $CheckOnly -and -not $marketHours) {
+  $a = InWsl 'systemctl is-active aiad-api >/dev/null && systemctl restart aiad-api && echo restarted'
+  if ($a.out -match 'restarted') { Fix 'AIAD restarted so it re-detects the GPU' }
+}
+
+# ── 5. VS Code + WSL extension ───────────────────────────────────────────────
+Step 'VS Code'
+$code = (Get-Command code -ErrorAction SilentlyContinue).Source
+foreach ($c in @("$env:LOCALAPPDATA\Programs\Microsoft VS Code\bin\code.cmd", "$env:ProgramFiles\Microsoft VS Code\bin\code.cmd")) { if (-not $code -and (Test-Path $c)) { $code = $c } }
+if (-not $code) { Todo 'VS Code not found: install it from https://code.visualstudio.com (then run Repair again).' }
+else {
+  $user = $env:USERNAME
+  $exts = & $code --list-extensions 2>$null
+  if ($exts -contains 'ms-vscode-remote.remote-wsl') { Ok 'WSL extension installed' }
+  elseif ($CheckOnly) { Would 'install the VS Code WSL extension' }
+  else { & $code --install-extension ms-vscode-remote.remote-wsl --force 2>&1 | Out-Null; Fix 'installed the VS Code WSL extension (F1 -> "WSL: Connect to WSL")' }
+}
+
+# ── 6. Windows Terminal profile ──────────────────────────────────────────────
+Step 'Windows Terminal'
+$frag = Join-Path $env:LOCALAPPDATA 'Microsoft\Windows Terminal\Fragments\MarketMind\marketmind.json'
+$wtProfile = @{ profiles = @(@{ name = 'MarketMind (WSL)'; commandline = "wsl.exe -d $Distro --cd ~"; icon = 'ms-appx:///ProfileIcons/{9acb9455-ca41-5af7-950f-6bca1bc9722f}.png'; startingDirectory = '~' }) } | ConvertTo-Json -Depth 4
+if (-not $CheckOnly) { New-Item -ItemType Directory -Force (Split-Path $frag) | Out-Null }
+if ((Test-Path $frag) -and ((Get-Content $frag -Raw).Trim() -eq $wtProfile.Trim())) { Ok '"MarketMind (WSL)" profile present' }
+elseif ($CheckOnly) { Would 'add a "MarketMind (WSL)" Windows Terminal profile' }
+elseif ($true) { Set-Content -Path $frag -Value $wtProfile -Encoding UTF8; Fix 'added a "MarketMind (WSL)" profile to Windows Terminal (reopen Windows Terminal to see it)' }
+
+# ── 7. Desktop icons and health ──────────────────────────────────────────────
+Step 'Desktop icons'
+if (-not $CheckOnly) { & powershell.exe -NoProfile -ExecutionPolicy Bypass -File (Join-Path $root 'scripts\Install-DesktopLauncher.ps1') | Out-Null }
+Ok 'MarketMind, Update MarketMind, MarketMind Terminal, Repair MarketMind'
+Step 'Health'
+& wsl.exe -d $Distro -- marketmind health
+
+Write-Host "`n  Fixed: $($fixed.Count)   Still to do: $($todo.Count)" -ForegroundColor White
+foreach ($t in $todo) { Write-Host "   - $t" -ForegroundColor Red }
+Write-Host "  Log: $log"
+try { Stop-Transcript | Out-Null } catch { }
+if (-not $CheckOnly) { [void](Read-Host "`nPress Enter to close") }

@@ -136,7 +136,15 @@ pass "Suite units installed (marketmind.target, AIAD, watchdog timer)"
 STEP="local AI runtime"
 # AIAD's model runtime (MIA runs no models). An Ollama already answering on loopback, e.g. the Windows app
 # reached through mirrored networking, is reused; otherwise Ollama is installed inside WSL.
+# Under WSL the NVIDIA tools come from the Windows driver in /usr/lib/wsl/lib, which services and some shells do
+# not search: link nvidia-smi so the VRAM check below, AIAD and mia doctor all see the GPU.
+if [ -x /usr/lib/wsl/lib/nvidia-smi ] && [ "$(readlink /usr/local/bin/nvidia-smi)" != /usr/lib/wsl/lib/nvidia-smi ]; then
+  ln -sfn /usr/lib/wsl/lib/nvidia-smi /usr/local/bin/nvidia-smi
+fi
 VRAM_MB="$(nvidia-smi --query-gpu=memory.total --format=csv,noheader,nounits 2>/dev/null | head -1 | tr -dc 0-9)"
+if [ -z "$VRAM_MB" ]; then
+  warn_ "No NVIDIA GPU visible inside WSL (nvidia-smi): local AI runs on CPU with qwen3:8b only. Run 'Repair MarketMind'."
+fi
 MODELS="qwen3:8b"; [ "${VRAM_MB:-0}" -ge 10000 ] && MODELS="qwen3:8b qwen3:14b"
 if ! command -v ollama >/dev/null 2>&1 && curl -fsS -m 3 http://127.0.0.1:11434/api/version >/dev/null 2>&1; then
   pass "Reusing the Ollama already running on this machine"

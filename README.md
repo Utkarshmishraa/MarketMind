@@ -45,6 +45,8 @@ Daily operator actions (Zerodha login, health, SHADOW check, notes, Liquide scre
 Double-click **Update MarketMind** on the Desktop (or run `Update-MarketMind.cmd`): it pulls the latest code of
 this checkout's branch from GitHub, deploys it inside WSL (MIA + AIAD, rolls back if unhealthy) and shows health.
 The MarketMind launcher tells you when an update is available. **MarketMind Terminal** opens a Linux shell in WSL.
+**Repair MarketMind** checks and fixes the machine: NVIDIA driver and GPU inside WSL (`nvidia-smi`), `wsl --update`,
+Ollama and models, the VS Code WSL extension, a Windows Terminal "MarketMind (WSL)" profile, desktop icons, health.
 
 ## Operate
 

@@ -36,3 +36,12 @@ $term.Arguments = '-d Ubuntu-22.04 --cd ~'
 $term.Description = 'Linux terminal inside WSL (marketmind health, marketmind incidents, mia doctor...)'
 $term.Save()
 Write-Host "[OK] $(Join-Path $Destination 'MarketMind Terminal.lnk')" -ForegroundColor Green
+
+# Fourth icon: "Repair MarketMind" (GPU in WSL, WSL update, local AI, VS Code WSL extension, terminal profile, health).
+$rep = $shell.CreateShortcut((Join-Path $Destination 'Repair MarketMind.lnk'))
+$rep.TargetPath = Join-Path $root 'Repair-MarketMind.cmd'
+$rep.WorkingDirectory = $root
+$rep.Description = 'Check and repair this MarketMind machine'
+$rep.IconLocation = "$env:WINDIR\System32\shell32.dll,316"
+$rep.Save()
+Write-Host "[OK] $(Join-Path $Destination 'Repair MarketMind.lnk')" -ForegroundColor Green
