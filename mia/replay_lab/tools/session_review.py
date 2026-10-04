@@ -100,6 +100,10 @@ def path_after(bars, start: datetime, direction: int) -> dict:
 def ideas_for(conn: sqlite3.Connection | None, day: str, minute_dir: Path) -> dict:
     if conn is None or not _table(conn, "ideas"):
         return {"available": False, "items": []}
+    ai = {}
+    if _table(conn, "ai_validations"):
+        for r in conn.execute("SELECT decision_id, status, error_code, latency_ms FROM ai_validations WHERE decision_id LIKE 'idea:%'"):
+            ai[r["decision_id"].split(":")[1]] = {"status": r["status"], "error_code": r["error_code"], "latency_ms": r["latency_ms"]}
     ids = {r[0] for r in conn.execute("SELECT idea_id FROM ideas WHERE opened_session=?", (day,))}
     ids |= {r[0] for r in conn.execute("SELECT DISTINCT idea_id FROM idea_events WHERE substr(at,1,10)=?", (day,))}
     items = []
@@ -120,7 +124,7 @@ def ideas_for(conn: sqlite3.Connection | None, day: str, minute_dir: Path) -> di
                       "entry": entry, "stop": idea.get("stop"), "targets": idea.get("targets"),
                       "entry_at": start.astimezone(IST).strftime("%H:%M") if start else None,
                       "events": [e["type"] for e in events], "outcome": exits[-1]["type"] if exits else (idea.get("status") or "OPEN"),
-                      "result_pct": result, "notify": idea.get("notify", True),
+                      "result_pct": result, "notify": idea.get("notify", True), "ai": ai.get(idea_id),
                       "underlying_path": path_after(_bars(minute_dir, underlying), start, _direction(idea)) if start else {"bars": False}})
     def stats(kind: str) -> dict:
         group = [i for i in items if i["kind"] == kind]
@@ -169,11 +173,11 @@ def render(day: str, mode: str, d: dict, i: dict, ops: dict) -> str:
                          f"hit rate {st['hit_rate']} · median result {st['median_result_pct']} % ({st['result_basis']})")
         if i["bars_missing_for"]:
             lines.append(f"- Minute bars missing for: {', '.join(i['bars_missing_for'])} (archive them, then re-run)")
-        lines += ["", "| Entry | Symbol | Kind | Side | Outcome | Result % | +5m | +15m | +30m | +60m | MFE 60m | MAE 60m |",
-                  "|---|---|---|---|---|---|---|---|---|---|---|---|"]
+        lines += ["", "| Entry | Symbol | Kind | Side | AI | Outcome | Result % | +5m | +15m | +30m | +60m | MFE 60m | MAE 60m |",
+                  "|---|---|---|---|---|---|---|---|---|---|---|---|---|"]
         for x in i["items"]:
             p = x["underlying_path"]
-            lines.append(f"| {x['entry_at']} | {x['symbol']} | {x['kind']} | {x['option_type'] or x['side']} | {x['outcome']} | "
+            lines.append(f"| {x['entry_at']} | {x['symbol']} | {x['kind']} | {x['option_type'] or x['side']} | {(x['ai'] or {}).get('status', '—')} | {x['outcome']} | "
                          f"{'' if x['result_pct'] is None else x['result_pct']} | {p.get('move_5m_pct', '')} | {p.get('move_15m_pct', '')} | "
                          f"{p.get('move_30m_pct', '')} | {p.get('move_60m_pct', '')} | {p.get('mfe_60m_pct', '')} | {p.get('mae_60m_pct', '')} |")
     lines += ["", "## Operator evidence (Session control)",
