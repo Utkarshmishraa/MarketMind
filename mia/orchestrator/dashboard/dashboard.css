@@ -541,3 +541,15 @@ body,button,input,select { font-family:'Segoe UI',system-ui,sans-serif; }
 
 /* The mode badge is a status, not a control (users tried clicking it). */
 .mode-badge { cursor: help; user-select: none; }
+
+/* T-179: compact KPI cards for the Trade monitor (filters double as counters) */
+.ideas-filters .btn.kpi-card { display:inline-flex; flex-direction:column; align-items:flex-start; gap:0; min-width:96px; padding:6px 12px; }
+.ideas-filters .btn.kpi-card .kpi-num { font-size:20px; font-weight:700; line-height:1.1; font-variant-numeric:tabular-nums; }
+.ideas-filters .btn.kpi-card .kpi-label { font-size:10.5px; color:var(--muted, #8b98a9); text-transform:uppercase; letter-spacing:.04em; }
+.ideas-filters .btn.kpi-card.kpi-alert { border-color:#f59e0b; }
+.ideas-filters .btn.kpi-card.kpi-alert .kpi-num { color:#f59e0b; }
+.ideas-header .ideas-filters .btn.kpi-card { padding:4px 10px; }
+/* T-179 chart overlay legend */
+.overlay-legend { display:flex; flex-wrap:wrap; gap:4px; margin:4px 0; }
+.overlay-legend button { font-size:10.5px; padding:1px 7px; border:1px solid; border-radius:999px; background:transparent; color:var(--text, #dce6f2); cursor:pointer; opacity:.55; }
+.overlay-legend button[aria-pressed=true] { opacity:1; }

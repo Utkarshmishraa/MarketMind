@@ -1153,46 +1153,6 @@ def create_app(
         return {"decision_id": decision_id, "model": out["model"], "provider": "AIAD",
                 "explanation": (out["analysis"] or {}).get("summary", ""), **out, "decision": found}
 
-    @app.get("/api/orchestrator/explain/dashboard")
-    async def explain_dashboard(question: str = Query(default="", max_length=500)) -> dict[str, Any]:
-        """T-178: explain what the dashboard shows (mode, alert release, health, latest decision, market, risk day)
-        with AIAD's grounded Q&A. Read-only and advisory: nothing here changes a decision or the release gate."""
-        import httpx as _httpx
-        from orchestrator.aiad_text import AiadUnavailable, answer
-        from orchestrator.explain import dashboard_evidence
-        self_url = f"http://127.0.0.1:{config.port}"
-        sources = {"status": "/api/orchestrator/status", "release": "/api/orchestrator/release",
-                   "market": "/api/orchestrator/market/nifty", "signals": "/api/orchestrator/signals",
-                   "inbox": "/api/orchestrator/inbox?mode=live&limit=20", "operations": "/api/operations/summary",
-                   "test_mode": "/api/orchestrator/test-mode", "history": "/api/orchestrator/history?limit=1"}
-        parts: dict[str, Any] = {}
-        async with _httpx.AsyncClient(timeout=8.0) as client:   # one slow source must not stall the explanation
-            for name, path in sources.items():
-                try:
-                    r = await client.get(self_url + path)
-                    parts[name] = r.json() if r.status_code == 200 else f"unavailable (HTTP {r.status_code})"
-                except (_httpx.HTTPError, ValueError) as exc:
-                    parts[name] = f"unavailable ({type(exc).__name__})"
-            if config.trade_tracker_url:
-                try:
-                    r = await client.get(f"{config.trade_tracker_url.rstrip('/')}/api/tracker/risk-day")
-                    parts["risk_day"] = r.json() if r.status_code == 200 else f"unavailable (HTTP {r.status_code})"
-                except (_httpx.HTTPError, ValueError) as exc:
-                    parts["risk_day"] = f"unavailable ({type(exc).__name__})"
-        history = parts.pop("history", None)
-        items = history if isinstance(history, list) else (history or {}).get("items") if isinstance(history, dict) else None
-        parts["latest_decision"] = items[0] if items else None
-        if isinstance(parts.get("status"), dict):
-            parts["status"].pop("latest_decision", None)   # the compact latest_decision above replaces it
-        evidence = dashboard_evidence(parts)
-        q = question.strip() or ("Explain this dashboard in plain words: the mode, whether alerts can be released and "
-                                 "why, service health, the latest decision and what blocked it, and today's risk state.")
-        try:
-            out = await answer(q, evidence, "dashboard")
-        except AiadUnavailable as exc:
-            raise HTTPException(status_code=503, detail=f"AI explanation unavailable (AIAD): {exc}") from exc
-        return {"question": q, "provider": "AIAD", **out, "evidence": evidence}
-
     @app.post("/api/orchestrator/batch/daily")
     async def daily_batch(
         date: str | None = Query(default=None, description="ISO date YYYY-MM-DD, defaults to today"),

@@ -455,32 +455,94 @@ async function manualRefresh() {
 fetchAll().then(() => startCountdown()).catch(() => startCountdown());
 
 
-// ── Explain with local AI (T-178): AIAD's grounded answer about what the dashboard shows ─────────────────────
-(function initExplainDashboard() {
-  const btn = document.getElementById('explain-dash-btn');
-  const input = document.getElementById('explain-dash-q');
-  const out = document.getElementById('explain-dash-out');
-  if (!btn || !out) return;
-  async function run() {
-    btn.disabled = true;
-    out.textContent = 'Asking AIAD’s local model (it answers only from this dashboard’s data; up to ~2 min)…';
-    try {
-      const q = (input?.value || '').trim();
-      const res = await fetch(`/api/orchestrator/explain/dashboard${q ? `?question=${encodeURIComponent(q)}` : ''}`);
-      const body = await res.json().catch(() => ({}));
-      if (!res.ok) throw new Error(body.detail || `HTTP ${res.status}`);
-      const failed = (body.checks || []).filter(c => !c.passed).map(c => c.name.replaceAll('_', ' '));
-      out.textContent = `${body.answer || '(no answer)'}
-
-— ${body.model || 'local model'} via AIAD · ${body.seconds ?? '?'} s · ` +
-        (failed.length ? `checks failed: ${failed.join(', ')}` : 'checked: grounded in the dashboard data, no trade instructions') +
-        '. Advisory only.';
-    } catch (e) {
-      out.textContent = `AI explanation unavailable: ${e.message}`;
-    } finally {
-      btn.disabled = false;
-    }
+// ── Chart overlays for every Orchestrator chart (T-179): EMA 7/9/20/50/100 + Supertrend (7,3), the same
+//    definitions as MIA's Live chart (athena client lib/chartIndicators.js). A clickable legend toggles each
+//    line; the choice is shared by all charts on this page (display preference only).
+window.MIA_OVERLAYS = (function () {
+  const LIST = [
+    { id: 'ema7', label: 'EMA 7', period: 7, color: '#e879f9' },
+    { id: 'ema9', label: 'EMA 9', period: 9, color: '#f472b6' },
+    { id: 'ema20', label: 'EMA 20', period: 20, color: '#f39c12' },
+    { id: 'ema50', label: 'EMA 50', period: 50, color: '#3498db' },
+    { id: 'ema100', label: 'EMA 100', period: 100, color: '#a3e635' },
+    { id: 'st', label: 'Supertrend 7,3', period: 7, mult: 3, color: '#94a3b8' },
+  ];
+  let on = {};
+  try { on = JSON.parse(localStorage.getItem('orch-overlays') || '{}'); } catch {}
+  const isOn = id => on[id] !== false;
+  const registry = new Set();
+  function ema(c, n) {
+    if (c.length < n) return [];
+    const k = 2 / (n + 1); let v = c.slice(0, n).reduce((s, x) => s + x.close, 0) / n;
+    const out = [{ time: c[n - 1].time, value: v }];
+    for (let i = n; i < c.length; i += 1) { v = c[i].close * k + v * (1 - k); out.push({ time: c[i].time, value: v }); }
+    return out;
   }
-  btn.addEventListener('click', run);
-  input?.addEventListener('keydown', e => { if (e.key === 'Enter') run(); });
+  function supertrend(c, n, m) {
+    if (c.length <= n) return [];
+    const tr = c.map((x, i) => i === 0 ? x.high - x.low : Math.max(x.high - x.low, Math.abs(x.high - c[i - 1].close), Math.abs(x.low - c[i - 1].close)));
+    let atr = tr.slice(1, n + 1).reduce((s, v) => s + v, 0) / n, up = 0, lo = 0, trendUp = true; const out = [];
+    for (let i = n; i < c.length; i += 1) {
+      if (i > n) atr = (atr * (n - 1) + tr[i]) / n;
+      const mid = (c[i].high + c[i].low) / 2, bu = mid + m * atr, bl = mid - m * atr, pc = c[i - 1].close;
+      up = i === n || bu < up || pc > up ? bu : up; lo = i === n || bl > lo || pc < lo ? bl : lo;
+      if (trendUp && c[i].close < lo) trendUp = false; else if (!trendUp && c[i].close > up) trendUp = true;
+      out.push({ time: c[i].time, value: trendUp ? lo : up, color: trendUp ? '#22c55e' : '#ef4444' });
+    }
+    return out;
+  }
+  function add(chart, candles, legendHost) {
+    const clean = (candles || []).filter(x => [x.open, x.high, x.low, x.close].every(Number.isFinite));
+    const series = {};
+    LIST.forEach(o => {
+      const s = chart.addLineSeries({ color: o.color, lineWidth: o.mult ? 2 : 1, priceLineVisible: false,
+        lastValueVisible: false, crosshairMarkerVisible: false, visible: isOn(o.id) });
+      s.setData(o.mult ? supertrend(clean, o.period, o.mult) : ema(clean, o.period));
+      series[o.id] = s;
+    });
+    const entry = { series, legend: null };
+    if (legendHost) {
+      const legend = document.createElement('div');
+      legend.className = 'overlay-legend';
+      LIST.forEach(o => {
+        const b = document.createElement('button');
+        b.type = 'button'; b.textContent = o.label; b.style.borderColor = o.color;
+        b.title = `${o.label}: click to ${isOn(o.id) ? 'hide' : 'show'} on every chart (display only; no signal changes)`;
+        b.setAttribute('aria-pressed', String(isOn(o.id)));
+        b.addEventListener('click', () => toggle(o.id));
+        legend.appendChild(b);
+      });
+      legendHost.appendChild(legend);
+      entry.legend = legend;
+    }
+    registry.add(entry);
+    return entry;
+  }
+  function toggle(id) {
+    on[id] = !isOn(id);
+    try { localStorage.setItem('orch-overlays', JSON.stringify(on)); } catch {}
+    registry.forEach(e => {
+      if (e.legend && !e.legend.isConnected) { registry.delete(e); return; }
+      e.series[id]?.applyOptions({ visible: isOn(id) });
+      e.legend?.querySelectorAll('button').forEach((b, i) => {
+        const o = LIST[i]; b.setAttribute('aria-pressed', String(isOn(o.id)));
+        b.title = `${o.label}: click to ${isOn(o.id) ? 'hide' : 'show'} on every chart (display only; no signal changes)`;
+      });
+    });
+  }
+  // Entry / exit markers for recorded idea events (green ▲ entry, red ▼ stop, teal ▼ target / exit).
+  function markers(events) {
+    return (events || []).filter(m => m && m.time).map(m => {
+      const t = String(m.type || '');
+      const entryLike = t === 'NEW_IDEA' || t === 'ENTRY' || t === 'ACTIVATED' || t === 'ENTRY_TRIGGERED';
+      return { time: m.time, position: entryLike ? 'belowBar' : 'aboveBar', shape: entryLike ? 'arrowUp' : 'arrowDown',
+        color: t.includes('STOP') ? '#ef4444' : entryLike ? '#22c55e' : t.includes('TARGET') ? '#14b8a6' : '#f59e0b',
+        text: entryLike ? 'ENTRY' : t.replace('_HIT', '').replaceAll('_', ' ') };
+    }).sort((a, b) => a.time - b.time);
+  }
+  function update(entry, candles) {
+    const clean = (candles || []).filter(x => [x.open, x.high, x.low, x.close].every(Number.isFinite));
+    LIST.forEach(o => entry.series[o.id]?.setData(o.mult ? supertrend(clean, o.period, o.mult) : ema(clean, o.period)));
+  }
+  return { add, update, markers };
 })();

@@ -19,6 +19,7 @@
         if(result.status==='rejected'){item.frameStatus[index].textContent=`${item.frames[index]} unavailable: ${result.reason.message}`;return;}
         try{
           item.series[index].setData(result.value.candles);
+          window.MIA_OVERLAYS.update(item.overlays[index],result.value.candles);
           window.fitMarketChart(item.charts[index],item.canvases[index]);
           item.frameStatus[index].textContent=result.value.candles.length?'Closed candles':'No closed candles for this timeframe';
         }catch(error){item.frameStatus[index].textContent=`${item.frames[index]} unavailable: ${error.message}`;}
@@ -58,7 +59,7 @@
         const section=document.createElement('section');context.appendChild(section);
         text(section,instrument.provider_symbol,'h3');const quote=text(section,'Loading latest quote…');const status=text(section,'Loading context candles…');
         const grid=document.createElement('div');grid.className='contract-chart-grid';section.appendChild(grid);
-        const item={contract:instrument,quote,status,frames:['5m','15m'],charts:[],series:[],canvases:[],frameStatus:[]};
+        const item={contract:instrument,quote,status,frames:['5m','15m'],charts:[],series:[],overlays:[],canvases:[],frameStatus:[]};
         item.frames.forEach(frame=>{
           const card=document.createElement('div');grid.appendChild(card);text(card,frame,'h4');
           item.frameStatus.push(text(card,'Loading closed candles…'));
@@ -68,6 +69,7 @@
             layout:{background:{color:'#13131e'},textColor:'#dce6f2'},timeScale:{timeVisible:true,tickMarkFormatter:window.MIA_IST.tick},
             localization:{locale:'en-IN',timeFormatter:t=>new Date(Number(t)*1000).toLocaleTimeString('en-IN',{timeZone:'Asia/Kolkata',hour12:false})}});
           const series=chart.addCandlestickSeries();item.charts.push(chart);item.series.push(series);
+          item.overlays.push(window.MIA_OVERLAYS.add(chart,[],card));
           if(instrument.symbol===contract.underlying || contract.underlying==='NIFTY'&&instrument.symbol==='NIFTY 50'){
             for(const [name,value] of [['Trigger',contract.entry_trigger_level],['Invalidation',contract.underlying_invalidation]]){
               if(Number.isFinite(value)&&value>0)series.createPriceLine({price:value,color:name==='Trigger'?'#38bdf8':'#ef4444',title:name});

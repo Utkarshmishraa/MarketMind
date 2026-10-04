@@ -115,7 +115,7 @@ export default function SessionControl() {
   return <main className={styles.page}>
     <PageHeader title="Session control" meta={today ? `${today.date} · ${passCount}/${today.checks.length} checks pass` : 'Loading…'}
       actions={<IconButton icon="refresh" label="Re-check everything (read-only)" busy={busy} onClick={load} />} />
-    <p className={styles.notice}>This page never changes trading mode, approvals or Telegram forwarding, and never places orders. It shows the state, records your confirmations and keeps your notes and reference screenshots as evidence.</p>
+    <p className={styles.notice}>Read-only: never changes mode, approvals or Telegram, never places orders. Hover any button for its warning.</p>
     {error && <p role="alert" className={styles.error}>{error}</p>}
     {message && <p role="status" className={styles.message}>{message}</p>}
 
@@ -129,7 +129,7 @@ export default function SessionControl() {
             <h2>{s.title}</h2>
             <small>{s.when}</small>
           </header>
-          <p className={styles.detail}>{detail}</p>
+          <p className={styles.detail} title={detail}>{detail}</p>
           <div className={styles.actions}>
             <Warned warning={s.warning}>
               {s.action.href
@@ -142,7 +142,6 @@ export default function SessionControl() {
               </button>
             </Warned>
           </div>
-          <p className={styles.warning}>⚠ {s.warning}</p>
         </article>;
       })}
     </section>
@@ -150,12 +149,12 @@ export default function SessionControl() {
     <div className={styles.columns}>
       <section aria-label="Session notes" className={styles.card}>
         <h2>Note something odd</h2>
-        <p className={styles.hint}>Wrong price, stale pill, missing or duplicate alert, AI status ERROR… The time is added for you.</p>
+        <p className={styles.hint}>Wrong price, stale pill, missing alert, your manual trade (contract, side, entry/exit time and price)… Time is added for you.</p>
         <form onSubmit={saveNote} className={styles.form}>
           <select value={noteCategory} onChange={e => setNoteCategory(e.target.value)} aria-label="Category">
             {['observation', 'price', 'alert', 'ai', 'system', 'other'].map(c => <option key={c}>{c}</option>)}
           </select>
-          <textarea rows={3} maxLength={2000} value={noteText} onChange={e => setNoteText(e.target.value)} placeholder="What did you see?" required />
+          <textarea rows={2} maxLength={2000} value={noteText} onChange={e => setNoteText(e.target.value)} placeholder="What did you see?" required />
           <Warned warning="Saved as session evidence for the after-market review. Do not paste passwords, tokens or account numbers.">
             <button type="submit" className={styles.button}>Save note</button>
           </Warned>
@@ -165,8 +164,8 @@ export default function SessionControl() {
         </ol>
       </section>
 
-      <section aria-label="Liquide screenshots" className={styles.card}>
-        <h2>Liquide alert screenshot</h2>
+      <details aria-label="Liquide screenshots" className={styles.card}>
+        <summary><h2 className={styles.inline}>Liquide alert screenshot</h2></summary>
         <p className={styles.hint}>Save each Liquide alert as soon as it arrives, with the time you received it. {today ? `${today.screenshots} saved today.` : ''}</p>
         <form onSubmit={saveShot} className={styles.form}>
           <input ref={fileInput} type="file" accept="image/png,image/jpeg" required onChange={e => setShot(v => ({ ...v, file: e.target.files?.[0] || null }))} />
@@ -177,7 +176,7 @@ export default function SessionControl() {
             <button type="submit" className={styles.button}>Save screenshot</button>
           </Warned>
         </form>
-      </section>
+      </details>
     </div>
   </main>;
 }

@@ -31,8 +31,19 @@
   trackedBox.type = 'checkbox';
   trackedLabel.append(trackedBox, document.createTextNode(' Untracked'));
   trackedBox.addEventListener('change', () => refresh());
+  const shortsLabel = el('label', 'ideas-tracked');
+  shortsLabel.title = 'SELL ideas on stocks mean short selling (intraday only in the cash market, unlimited risk if the price rises). '
+    + 'Hidden by default because you do not hold these stocks. Bearish F&O ideas (buying a PE) are always shown.';
+  const shortsBox = el('input');
+  shortsBox.type = 'checkbox';
+  try { shortsBox.checked = localStorage.getItem('ideas-show-shorts') === '1'; } catch {}
+  shortsLabel.append(shortsBox, document.createTextNode(' Short stock ideas'));
+  shortsBox.addEventListener('change', () => {
+    try { localStorage.setItem('ideas-show-shorts', shortsBox.checked ? '1' : '0'); } catch {}
+    render(); renderPending(lastIdeas.filter(i => ideaSegment(i) === segment));
+  });
   liveBtn.type = replayBtn.type = runBtn.type = 'button';
-  toggle.append(liveBtn, replayBtn, runBtn, trackedLabel);
+  toggle.append(liveBtn, replayBtn, runBtn, trackedLabel, shortsLabel);
   header.append(title, toggle);
 
   // Stocks (cash equity) and F&O (stock and index options) never share a column or an inbox list.
@@ -116,6 +127,13 @@
     } catch (error) { banner.textContent = `Replay failed: ${error.message}`; }
     finally { runBtn.disabled = false; runBtn.textContent = 'Run replay'; }
   });
+
+  function stockShort(idea) {
+    return ideaSegment(idea) === 'STOCK' && side(idea) === 'SELL';
+  }
+  function visible(idea) {
+    return shortsBox.checked || !stockShort(idea);
+  }
 
   function side(idea) {
     if (idea.kind === 'OPTION') return 'BUY';
@@ -213,6 +231,7 @@
         series.setData(data.candles);
         const vwap = chart.addLineSeries({color: '#ffffff', lineWidth: 1, priceLineVisible: false, lastValueVisible: false});
         vwap.setData(data.vwap);
+        window.MIA_OVERLAYS.add(chart, data.candles, box);   // EMA 7/9/20/50/100 + Supertrend with a toggle legend
         const levels = data.premium_levels || data.price_levels || {};
         Object.entries(levels).forEach(([key, value]) => {
           if (typeof value === 'number' && Number.isFinite(value)) series.createPriceLine({price: value, lineWidth: 2,
@@ -222,9 +241,7 @@
         });
         if (instrument === 'underlying' && idea.underlying_invalidation) series.createPriceLine({price: idea.underlying_invalidation,
           color: '#f59e0b', lineWidth: 2, lineStyle: 2, title: 'INVALIDATION', axisLabelVisible: true});
-        if (instrument !== 'underlying') series.setMarkers(data.markers.map(m => ({time: m.time, position: 'aboveBar',
-          color: m.type.includes('STOP') ? '#ef4444' : m.type === 'NEW_IDEA' ? '#38bdf8' : '#22c55e', shape: 'arrowDown',
-          text: m.type.replace('_HIT', '').replace('NEW_IDEA', 'ENTRY')})));
+        series.setMarkers(window.MIA_OVERLAYS.markers(data.markers));   // entry ▲ / stop, target, exit ▼ on every idea chart
         chart.timeScale().fitContent();
         status.textContent = `${data.mode === 'REPLAY' ? 'TEST / HISTORICAL REPLAY · ' : ''}${data.timeframe} closed candles · ${data.price_axis === 'OPTION_PREMIUM' ? 'option premium axis' : 'underlying price axis'}`;
       } catch (error) { status.textContent = `Chart unavailable: ${error.message}`; }
@@ -336,7 +353,9 @@
       return;
     }
     const list = el('div', 'pending-chips');
-    rows.forEach(r => {
+    const hiddenShorts = shortsBox.checked ? 0 : rows.filter(r => r.side === 'SELL').length;
+    if (hiddenShorts) list.appendChild(el('span', 'idea-empty', `${hiddenShorts} short (SELL) stock setup(s) hidden — tick "Short stock ideas" to show.`));
+    rows.filter(r => shortsBox.checked || r.side !== 'SELL').forEach(r => {
       const buy = r.side === 'BUY';
       const chip = el('span', `pending-chip is-watch ${buy ? 'is-buy' : 'is-sell'}`,
         `${buy ? '▲ BUY' : '▼ SELL'} ${r.symbol} ${buy ? 'above' : 'below'} ${money(r.trigger)} · ${r.distance_atr} ATR away`);
@@ -374,7 +393,10 @@
     const matches = {ALL: () => true, ACTIVE: active, TARGET: targetHit,
       STOP: i => active(i) && Boolean(quoteState(i).near), CLOSED: i => !active(i)};
     for (const [key, {button, name}] of Object.entries(filterButtons)) {
-      button.textContent = `${name} · ${items.filter(matches[key]).length}`;
+      const n = items.filter(matches[key]).length;
+      button.replaceChildren(el('span', 'kpi-num', String(n)), el('span', 'kpi-label', key === 'ALL' ? 'All · priority view' : name));
+      button.classList.add('kpi-card');
+      button.classList.toggle('kpi-alert', key === 'STOP' && n > 0);
       button.setAttribute('aria-pressed', String(lifecycleFilter === key));
     }
     const unavailable = items.filter(i => active(i) && !quoteState(i).fresh).length;
@@ -395,10 +417,12 @@
         ['Target hits', i => targetHit(i) && !(active(i) && quoteState(i).near)],
         ['Other recorded outcomes', i => !active(i) && !targetHit(i)]]
       : [[filterButtons[lifecycleFilter].name, () => true]];
+    let shownGroups = 0;
     for (const [name, match] of groups) {
       const rows = selected.filter(match).sort((a, b) => Number(Boolean(quoteState(b).near)) - Number(Boolean(quoteState(a).near))
         || (Date.parse(b.events.at(-1)?.at) || 0) - (Date.parse(a.events.at(-1)?.at) || 0));
-      if (!rows.length && name === 'Other recorded outcomes') continue;
+      if (!rows.length && (name === 'Other recorded outcomes' || lifecycleFilter === 'ALL')) continue;   // no empty boxes
+      shownGroups += 1;
       const group = el('section', 'idea-group');
       group.appendChild(el('h3', null, `${name} · ${rows.length}`));
       const grid = el('div', 'ideas-columns');
@@ -413,6 +437,8 @@
         group.appendChild(el('p', 'idea-empty', message));
       }
     }
+    if (!shownGroups) columns.appendChild(el('p', 'idea-empty', !items.length ? empty
+      : 'No active, stop-approaching or target-hit trades right now.'));
   }
 
   let lastIdeas = [], lastTop = null;
@@ -420,7 +446,7 @@
   function render() {
     for (const [key, button] of Object.entries(segButtons)) {
       button.setAttribute('aria-pressed', String(segment === key));
-      const live = lastIdeas.filter(i => ideaSegment(i) === key && triggered(i) && (trackedBox.checked || notified(i)));
+      const live = lastIdeas.filter(i => ideaSegment(i) === key && triggered(i) && visible(i) && (trackedBox.checked || notified(i)));
       const pending = lastInbox?.pending_by_segment?.[key]
         ?? (lastInbox?.items || []).filter(i => itemSegment(i) === key && i.status === 'PENDING_APPROVAL').length;
       button.querySelector('.segment-count').textContent = `${live.length} live · ${pending} to approve`;
@@ -429,7 +455,7 @@
     const openIds = new Set([...host.querySelectorAll('details.idea-card[open]')].map(d => d.dataset.id));
     charts.forEach(list => list.forEach(chart => chart.remove()));
     charts.clear();
-    renderColumns(lastIdeas.filter(i => ideaSegment(i) === segment));
+    renderColumns(lastIdeas.filter(i => ideaSegment(i) === segment && visible(i)));
     host.querySelectorAll('details.idea-card').forEach(d => { if (openIds.has(d.dataset.id)) d.open = true; });
     if (lastInbox) renderInbox(lastInbox);
   }

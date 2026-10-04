@@ -31,3 +31,14 @@
 .list { margin: 0; padding-left: 18px; display: grid; gap: 4px; font-size: 13px; max-height: 260px; overflow: auto; }
 .list time { color: var(--muted); font-variant-numeric: tabular-nums; }
 @media (max-width: 600px) { .page { padding: 12px; } .tooltip { position: static; opacity: 1; transform: none; display: none; } }
+
+/* T-179 compact layout: steps in one row, two-line details, slimmer cards */
+.page { gap: 10px; padding: 12px; max-width: 1400px; }
+.notice { padding: 6px 10px; font-size: 12px; }
+.steps { grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 8px; }
+.step, .card { gap: 6px; padding: 8px 10px; }
+.step h2, .card h2 { font-size: 13px; }
+.detail { font-size: 12px; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+.button, .secondary { min-height: 28px; padding: 0 10px; font-size: 12px; }
+.inline { display: inline; }
+details.card > summary { cursor: pointer; }

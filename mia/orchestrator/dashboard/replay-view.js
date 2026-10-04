@@ -1,6 +1,6 @@
 "use strict";
 (() => {
-  let report=null,chart=null,series=null;
+  let report=null,chart=null,series=null,overlays=null;
   const summary=document.getElementById('replay-summary'),slider=document.getElementById('replay-position');
   const date=document.getElementById('replay-date'),button=document.getElementById('replay-kite');
   const selector=document.getElementById('replay-timeframe');
@@ -23,8 +23,11 @@
         localization:{locale:'en-IN',timeFormatter:window.MIA_IST.time},
         grid:{vertLines:{color:'#263044'},horzLines:{color:'#263044'}}});
       series=chart.addCandlestickSeries();
+      overlays=window.MIA_OVERLAYS.add(chart,[],document.getElementById('replay-chart').parentElement);
     }
-    series.setData([...groups.values()].sort((a,b)=>a.time-b.time));
+    const bars=[...groups.values()].sort((a,b)=>a.time-b.time);
+    series.setData(bars);
+    window.MIA_OVERLAYS.update(overlays,bars);
     const row=rows.at(-1);
     document.getElementById('replay-detail').textContent=`${new Date(row.timestamp).toLocaleTimeString('en-IN',{timeZone:'Asia/Kolkata'})} IST · NIFTY ${row.spot}\n5m ${row.regime} · 15m ${row.broader_context?.['15m']?.trend||'unavailable'} · 1h ${row.broader_context?.['60m']?.trend||'unavailable'}\nRecorded: ${row.recorded_decisions.map(d=>d.decision).join(', ')||'none'} · eligibility ${row.trade_eligibility}\nMissing evidence: ${row.blocks.join(', ')}\nHigher timeframe candles are reconstructed through the selected replay time; the last may be partial. Decisions remain based on closed original candles.`;
   }

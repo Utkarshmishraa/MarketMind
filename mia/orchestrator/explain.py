@@ -1,4 +1,4 @@
-"""Evidence for AIAD's grounded explanations of the Orchestrator dashboard (T-178).
+"""Evidence for AIAD's grounded explanation of a trade idea on the Orchestrator dashboard (T-178).
 
 The Orchestrator gathers what the dashboard shows, compacts it and sends it to AIAD's `market/answer_question`
 (aiad_text.answer). AIAD answers only from this evidence and checks every figure against it. Advisory only:
