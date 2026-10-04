@@ -9,6 +9,7 @@ from src.dto.canonical_contracts import (
     NewsItemDTO,
     ResearchItemDTO,
 )
+from src.core.numbers import finite_or
 
 
 class MarketDataAdapter(ABC):
@@ -95,7 +96,7 @@ class CanonicalNewsAdapter(NewsAdapter):
             url=payload.get("url"),
             published_at=str(payload.get("published_at") or payload.get("timestamp") or ""),
             sentiment=payload.get("sentiment"),
-            confidence=float(payload.get("confidence", 0.0)),
+            confidence=finite_or(payload.get("confidence"), 0.0),
             freshness_ms=freshness_ms,
             freshness_status=freshness_status,
             risk_flags=list(payload.get("risk_flags") or []),
@@ -119,7 +120,7 @@ class CanonicalResearchAdapter(ResearchAdapter):
             title=str(payload.get("title") or "").strip(),
             summary=str(payload.get("summary") or payload.get("description") or "").strip(),
             category=str(payload.get("category") or "research").strip() or "research",
-            confidence=float(payload.get("confidence", 0.0)),
+            confidence=finite_or(payload.get("confidence"), 0.0),
             freshness_ms=freshness_ms,
             freshness_status=freshness_status,
             risk_flags=list(payload.get("risk_flags") or []),

@@ -55,3 +55,51 @@ CREATE TABLE IF NOT EXISTS signal_feedback (
 );
 
 CREATE INDEX IF NOT EXISTS signal_feedback_signal_type ON signal_feedback(signal_type, created_at);
+
+-- T-154: tables the wealth services read and write but that no migration ever created (routes returned 500).
+CREATE TABLE IF NOT EXISTS macro_events (
+    id           INTEGER PRIMARY KEY AUTOINCREMENT,
+    captured_at  TEXT    NOT NULL,
+    event_type   TEXT    NOT NULL,
+    subtype      TEXT    NOT NULL DEFAULT '',
+    value        REAL,
+    value_text   TEXT,
+    change_pct   REAL,
+    note         TEXT
+);
+
+CREATE INDEX IF NOT EXISTS macro_events_latest ON macro_events(event_type, subtype, captured_at);
+
+CREATE TABLE IF NOT EXISTS sentiment_events (
+    id                  INTEGER PRIMARY KEY AUTOINCREMENT,
+    captured_at         TEXT    NOT NULL,
+    source              TEXT    NOT NULL DEFAULT '',
+    headline            TEXT    NOT NULL DEFAULT '',
+    sentiment_compound  REAL    NOT NULL DEFAULT 0.0,
+    sentiment_label     TEXT    NOT NULL DEFAULT 'neutral',
+    url                 TEXT
+);
+
+CREATE INDEX IF NOT EXISTS sentiment_events_time ON sentiment_events(captured_at);
+
+CREATE TABLE IF NOT EXISTS market_regime_log (
+    id           INTEGER PRIMARY KEY AUTOINCREMENT,
+    captured_at  TEXT    NOT NULL,
+    regime       TEXT    NOT NULL,
+    adx          REAL,
+    atr_pct      REAL,
+    nifty_close  REAL
+);
+
+CREATE INDEX IF NOT EXISTS market_regime_log_time ON market_regime_log(captured_at);
+
+CREATE TABLE IF NOT EXISTS portfolio_optimisation_runs (
+    id                INTEGER PRIMARY KEY AUTOINCREMENT,
+    run_time          TEXT    NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%SZ','now')),
+    symbols_json      TEXT    NOT NULL,
+    current_json      TEXT    NOT NULL,
+    optimal_json      TEXT    NOT NULL,
+    suggestions_json  TEXT    NOT NULL,
+    sharpe_before     REAL,
+    sharpe_after      REAL
+);

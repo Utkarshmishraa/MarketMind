@@ -19,6 +19,7 @@ from src.services.decision_fusion_service import fuse_holding_decision, rank_opp
 from src.services.nifty50_universe import NIFTY50_SYMBOLS, parse_nifty50_constituents
 from src.services.signal_calibration_service import get_runtime_params
 from src.services.wealth_db import connect_db, db_path as _shared_db_path
+from src.core.numbers import finite_or
 
 # Sector map used to group tickers by theme in the UI
 _NSE_SECTOR_MAP: dict[str, str] = {
@@ -524,7 +525,7 @@ def _load_universe_cache() -> list[dict] | None:
         return None
     try:
         payload = json.loads(_UNIVERSE_CACHE_PATH.read_text(encoding="utf-8"))
-        built_at = float(payload.get("builtAt", 0))
+        built_at = finite_or(payload.get("builtAt"), 0)
         max_age = int(os.environ.get("NSE_UNIVERSE_CACHE_TTL_SECONDS", str(24 * 60 * 60)))
         if time.time() - built_at > max_age:
             return None
@@ -1173,7 +1174,7 @@ def _derive_signal(event: dict | None, stock: dict | None) -> tuple[str, float, 
 
     if stock:
         signal = str(stock.get("signal") or "WATCH").upper()
-        base_conf = 0.3 + min(0.4, float(stock.get("eventCount", 0)) * 0.02)
+        base_conf = 0.3 + min(0.4, finite_or(stock.get("eventCount"), 0) * 0.02)
         return (signal or "WATCH", max(base_conf, 0.35), stock.get("lastSeenAt") or None)
 
     return ("WATCH", 0.2, None)
@@ -1992,7 +1993,7 @@ def run_ticker_scan(
                     signal, confidence, event_at = "NO_DATA", 0.0, _now_iso()[:10]
                 elif tech and not tech.get("error") and tech.get("signal"):
                     signal = str(tech["signal"])
-                    confidence = float(tech.get("confidence", 0))
+                    confidence = finite_or(tech.get("confidence"), 0)
                     event_at = _now_iso()[:10]
                 else:
                     # Fallback: derive from market_events / stock_objects in DB
@@ -2553,7 +2554,7 @@ def scan_single_ticker(symbol: str, exchange_hint: str = "", force: bool = False
         )
 
         signal = str(tech["signal"])
-        confidence = float(tech.get("confidence", 0))
+        confidence = finite_or(tech.get("confidence"), 0)
         event_at = str(tech.get("fetchedAt") or now_iso)
         gate_eval = _evaluate_alert_gate(signal, confidence, tech, "")
 

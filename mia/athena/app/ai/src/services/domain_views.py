@@ -3,11 +3,12 @@ from datetime import datetime, timezone
 import sqlite3
 
 from src.services.market_feed import get_metrics, list_news, refresh_cache
+from src.core.numbers import finite_or
 
 
 def _priority_for(item: dict) -> str:
     signal = str(item.get("signal", "HOLD")).upper()
-    confidence = float(item.get("confidence", 0))
+    confidence = finite_or(item.get("confidence"), 0)
     if signal == "SELL" and confidence >= 0.8:
         return "critical"
     if signal == "BUY" and confidence >= 0.8:
@@ -20,8 +21,8 @@ def _priority_for(item: dict) -> str:
 def get_ledger_maintenance_view() -> dict:
     state = refresh_cache(False)
     items = state.get("items", [])
-    avg_conf = (sum(float(i.get("confidence", 0)) for i in items) / len(items)) if items else 0.0
-    low_conf = sum(1 for i in items if float(i.get("confidence", 0)) < 0.5)
+    avg_conf = (sum(finite_or(i.get("confidence"), 0) for i in items) / len(items)) if items else 0.0
+    low_conf = sum(1 for i in items if finite_or(i.get("confidence"), 0) < 0.5)
 
     fetched_at = state.get("fetched_at")
     fetched_at_iso = datetime.fromtimestamp(fetched_at, tz=timezone.utc).isoformat() if fetched_at else None
@@ -51,7 +52,7 @@ def get_orders_view() -> dict:
     )
     items = payload.get("items", [])
     actionable = [i for i in items if i.get("signal") in {"BUY", "SELL", "WATCH"}]
-    actionable.sort(key=lambda x: float(x.get("confidence", 0)), reverse=True)
+    actionable.sort(key=lambda x: finite_or(x.get("confidence"), 0), reverse=True)
 
     rows = []
     for item in actionable[:30]:
@@ -61,7 +62,7 @@ def get_orders_view() -> dict:
                 "title": item.get("title", item.get("id", "")),
                 "action": item.get("signal", "WATCH"),
                 "priority": _priority_for(item),
-                "confidence": round(float(item.get("confidence", 0)), 2),
+                "confidence": round(finite_or(item.get("confidence"), 0), 2),
                 "suggestedAction": item.get("whyThisCall", "Review in dashboard detail"),
                 "sourceCount": int(item.get("verification", {}).get("sourceCount", 0)),
                 "reason": item.get("whyThisCall", "No reason available"),
@@ -92,7 +93,7 @@ def get_portfolio_view() -> dict:
         force=False,
     )
     items = payload.get("items", [])
-    ranked = sorted(items, key=lambda x: float(x.get("rankScore", 0)), reverse=True)
+    ranked = sorted(items, key=lambda x: finite_or(x.get("rankScore"), 0), reverse=True)
     top = ranked[:20]
     dist = Counter((i.get("signal") or "HOLD") for i in ranked)
 
@@ -105,11 +106,11 @@ def get_portfolio_view() -> dict:
             {
                 "id": item.get("id"),
                 "instrument": item.get("title", item.get("id", "")),
-                "rank": round(float(item.get("rankScore", 0)), 1),
+                "rank": round(finite_or(item.get("rankScore"), 0), 1),
                 "signal": item.get("signal", "HOLD"),
-                "confidence": round(float(item.get("confidence", 0)), 2),
+                "confidence": round(finite_or(item.get("confidence"), 0), 2),
                 "risk": "high" if item.get("signal") == "SELL" else "moderate",
-                "financialImpact": f"Signal={item.get('signal', 'HOLD')}, rank={round(float(item.get('rankScore', 0)), 1)}",
+                "financialImpact": f"Signal={item.get('signal', 'HOLD')}, rank={round(finite_or(item.get('rankScore'), 0), 1)}",
             }
         )
 
@@ -148,7 +149,7 @@ def get_audit_view() -> dict:
             "title": i.get("title", i.get("id", "")),
             "sourceCount": int(i.get("verification", {}).get("sourceCount", 0)),
             "clusterSize": int(i.get("verification", {}).get("clusterSize", 0)),
-            "confidence": round(float(i.get("confidence", 0)), 2),
+            "confidence": round(finite_or(i.get("confidence"), 0), 2),
             "signal": i.get("signal", "HOLD"),
             "reason": i.get("whyThisCall", "No reason available"),
         }
@@ -158,8 +159,8 @@ def get_audit_view() -> dict:
     quality = metrics.get("quality", {})
     return {
         "summary": {
-            "avgVerificationSources": round(float(quality.get("avgVerificationSources", 0)), 2),
-            "duplicateCompressionPct": int(round(float(quality.get("duplicateCompressionRatio", 0)) * 100)),
+            "avgVerificationSources": round(finite_or(quality.get("avgVerificationSources"), 0), 2),
+            "duplicateCompressionPct": int(round(finite_or(quality.get("duplicateCompressionRatio"), 0) * 100)),
             "activeSourceFeeds": len(state.get("source_stats", [])),
             "weakStories": len(weak_rows),
         },

@@ -35,6 +35,7 @@ import threading
 from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any
+from src.core.numbers import finite_or
 
 _log = logging.getLogger(__name__)
 
@@ -254,10 +255,10 @@ def _normalize_candle_response(data: Any) -> list[dict]:
             d = str(ts)[:10]
             candles.append({
                 "date": d,
-                "open": float(item.get("open", 0)),
-                "high": float(item.get("high", 0)),
-                "low": float(item.get("low", 0)),
-                "close": float(item.get("close", 0)),
+                "open": finite_or(item.get("open"), 0),
+                "high": finite_or(item.get("high"), 0),
+                "low": finite_or(item.get("low"), 0),
+                "close": finite_or(item.get("close"), 0),
                 "volume": int(item.get("volume", 0)),
             })
     return [c for c in candles if c["date"] >= "2000-01-01"]

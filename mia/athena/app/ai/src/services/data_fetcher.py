@@ -39,6 +39,7 @@ from src.services.market_data import (
     suppress_yf_output,
     yahoo_symbol_candidates,
 )
+from src.core.numbers import finite_or
 
 log = logging.getLogger(__name__)
 
@@ -454,7 +455,7 @@ def _fetch_yahoo(
                         "high":   round(float(row["High"]),   2),
                         "low":    round(float(row["Low"]),    2),
                         "close":  round(float(row["Close"]),  2),
-                        "volume": float(row.get("Volume", 0)),
+                        "volume": finite_or(row.get("Volume"), 0),
                     })
                 candles = _sanitize_candles(candles)
                 if len(candles) >= _minimum_rows_for_window(start, end):

@@ -5,6 +5,7 @@ from pathlib import Path
 
 from src.services.ai_orchestrator import AIOrchestrator
 from src.services import broker_config_service
+from src.core.numbers import finite_or
 
 
 def _load_env_files() -> dict[str, str]:
@@ -216,12 +217,12 @@ def _holding_signal(holding: dict) -> str:
 
 
 def _default_analysis(holdings: list[dict]) -> dict:
-    total_value = sum(float(h.get("ltp", 0)) * float(h.get("quantity", 0)) for h in holdings)
-    total_pnl = sum(float(h.get("pnl", 0)) for h in holdings)
+    total_value = sum(finite_or(h.get("ltp"), 0) * finite_or(h.get("quantity"), 0) for h in holdings)
+    total_pnl = sum(finite_or(h.get("pnl"), 0) for h in holdings)
     concentration = _concentration_risk(holdings)
     sector_totals = {}
     for h in holdings:
-        value = float(h.get("ltp", 0)) * float(h.get("quantity", 0))
+        value = finite_or(h.get("ltp"), 0) * finite_or(h.get("quantity"), 0)
         sector = h.get("sector", "Unknown")
         sector_totals[sector] = sector_totals.get(sector, 0.0) + value
 
@@ -389,11 +390,11 @@ def get_holdings_readonly(portfolio_id: str = "utkarsh") -> tuple[list[dict], st
 def _concentration_risk(holdings: list[dict]) -> str:
     if not holdings:
         return "low"
-    total_value = sum(float(h.get("ltp", 0)) * float(h.get("quantity", 0)) for h in holdings)
+    total_value = sum(finite_or(h.get("ltp"), 0) * finite_or(h.get("quantity"), 0) for h in holdings)
     if total_value <= 0:
         return "low"
     weights = sorted(
-        [((float(h.get("ltp", 0)) * float(h.get("quantity", 0))) / total_value) for h in holdings],
+        [((finite_or(h.get("ltp"), 0) * finite_or(h.get("quantity"), 0)) / total_value) for h in holdings],
         reverse=True,
     )
     top1 = weights[0] if weights else 0

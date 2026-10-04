@@ -28,6 +28,7 @@ from __future__ import annotations
 
 from datetime import datetime, timezone
 from typing import Any
+from src.core.numbers import finite_or
 
 
 # ---------------------------------------------------------------------------
@@ -75,7 +76,7 @@ def _score_bucket(checks: list[dict], categories: set[str]) -> tuple[float | Non
         s = _VERDICT_SCORE.get(c["verdict"])
         if s is None:
             continue
-        w = float(c.get("weight", 1.0))
+        w = finite_or(c.get("weight"), 1.0)
         num += s * w
         den += w
         counted += 1

@@ -22,6 +22,7 @@ from src.services.market_config import (
     FACTOR_RULES,
     GLOBAL_IMPACT_QUERIES,
 )
+from src.core.numbers import finite_or
 
 
 def _google_rss_url(query: str, hl: str, gl: str, ceid: str) -> str:
@@ -334,7 +335,7 @@ def _persist_snapshot(items: list[dict], stats: list[dict], errors: list[dict]) 
                                 item.get("region", "GLOBAL"),
                                 item.get("signal", "HOLD"),
                                 float(item.get("confidence") or 0),
-                                float(item.get("rankScore", 0)),
+                                finite_or(item.get("rankScore"), 0),
                                 int(item.get("verification", {}).get("sourceCount", 0)),
                                 ticker_tags,
                                 json.dumps(item, ensure_ascii=True),

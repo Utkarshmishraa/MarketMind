@@ -26,6 +26,7 @@ import time
 import urllib.request
 from pathlib import Path
 from typing import NamedTuple
+from src.core.numbers import finite_or
 
 log = logging.getLogger(__name__)
 
@@ -311,7 +312,7 @@ def _load_cache() -> _Config | None:
             keyword_ticker_map=[tuple(p) for p in data["keyword_ticker_map"]],
             india_feed_queries=data["india_feed_queries"],
             sector_benchmarks=data["sector_benchmarks"],
-            built_at=float(data.get("built_at", 0)),
+            built_at=finite_or(data.get("built_at"), 0),
         )
     except Exception as exc:
         log.warning("market_config: failed to load cache: %s", exc)

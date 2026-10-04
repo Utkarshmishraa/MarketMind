@@ -10,6 +10,7 @@ from __future__ import annotations
 import threading
 import time
 from datetime import datetime, timezone
+from src.core.numbers import finite_or
 
 _import_error: str | None = None
 _pd_import_error: str | None = None
@@ -516,7 +517,7 @@ def _actionable_confidence(
         return base
 
     direction = 1.0 if score > 0 else -1.0
-    cmap = {c.get("factor", ""): float(c.get("rawScore", 0)) for c in components}
+    cmap = {c.get("factor", ""): finite_or(c.get("rawScore"), 0) for c in components}
 
     bonus = 0.0
 
@@ -613,8 +614,8 @@ def _technical_score_components(
         },
     ])
 
-    trend_bonus = float(runtime_params.get("trend_alignment_bonus", 0.20))
-    trend_penalty = float(runtime_params.get("trend_alignment_penalty", 0.25))
+    trend_bonus = finite_or(runtime_params.get("trend_alignment_bonus"), 0.20)
+    trend_penalty = finite_or(runtime_params.get("trend_alignment_penalty"), 0.25)
     if sma20 > sma50 > sma200:
         trend_score = trend_bonus
     elif sma20 < sma50 < sma200:
@@ -662,7 +663,7 @@ def _technical_score_components(
     # Hard cap: no single indicator can contribute more than indicator_single_cap
     # to the composite score in either direction.  This prevents oversold RSI or
     # a Bollinger lower-band touch from overriding a clearly bearish trend.
-    cap = float(runtime_params.get("indicator_single_cap", 0.35))
+    cap = finite_or(runtime_params.get("indicator_single_cap"), 0.35)
     for component in components:
         raw = float(component["rawScore"])
         if abs(raw) > cap:

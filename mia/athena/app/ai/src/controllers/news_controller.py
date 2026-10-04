@@ -72,6 +72,7 @@ from src.controllers.holdings_controller import router as holdings_router
 from src.controllers.broker_controller import router as broker_router
 from src.controllers.prices_controller import router as prices_router
 from src.controllers.research_controller import router as research_router
+from src.core.numbers import finite_or
 
 router = APIRouter()
 router.include_router(system_router)
@@ -151,7 +152,7 @@ def portfolio_insights(payload: dict) -> dict:
     if not holdings:
         return {"error": "No holdings provided"}
 
-    total_invested = sum(float(h.get("invested", 0)) for h in holdings)
+    total_invested = sum(finite_or(h.get("invested"), 0) for h in holdings)
 
     results: list[dict] = []
     red_flags: list[dict] = []
@@ -165,7 +166,7 @@ def portfolio_insights(payload: dict) -> dict:
             raw = str(h.get("symbol", "")).strip()
             if not raw:
                 continue
-            invested = float(h.get("invested", 0))
+            invested = finite_or(h.get("invested"), 0)
             weight = invested / total_invested if total_invested > 0 else 0
 
             sym = _clean_ticker(raw)

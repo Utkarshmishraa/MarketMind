@@ -28,7 +28,9 @@ def live_prices_refresh_snapshot() -> dict:
 
 @router.get("/zerodha/market-state")
 def zerodha_market_state() -> dict:
-    return _facade().resolve_data_mode()
+    from src.services.market_state_service import resolve_data_mode  # never exported by the news facade
+
+    return resolve_data_mode()
 
 
 @router.get("/zerodha/prices/stream")
