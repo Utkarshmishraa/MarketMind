@@ -114,19 +114,23 @@ pass "AIAD web build ($(cat "$AIAD_DIR/apps/web/.next/BUILD_ID"))"
 STEP="suite units"
 install -d -o "$MIA_USER" -g "$MIA_USER" -m 0750 "$DATA_HOME"
 install -d -m 0755 /var/lib/marketmind /var/log/marketmind /var/log/marketmind/incidents
-render() { sed -e "s#@AIAD_DIR@#$AIAD_DIR#g" -e "s#@USER@#$MIA_USER#g" -e "s#@NODE@#/usr/bin/node#g" -e "s#@DATA_HOME@#$DATA_HOME#g" -e "s#@SUITE_DIR@#$SUITE_DIR#g" "$1"; }
+# Services run the suite's scripts from the WSL clone (/opt/marketmind) in the single-repository layout:
+# no spaces from a Windows path such as /mnt/c/Users/First Last, and moving the Windows folder breaks nothing.
+RUN_DIR="${MONO_DIR:-$SUITE_DIR}"
+render() { sed -e "s#@AIAD_DIR@#$AIAD_DIR#g" -e "s#@USER@#$MIA_USER#g" -e "s#@NODE@#/usr/bin/node#g" -e "s#@DATA_HOME@#$DATA_HOME#g" -e "s#@SUITE_DIR@#$RUN_DIR#g" "$1"; }
 for unit in aiad-api aiad-web aiad-knowledge-intake aiad-reference-daily; do render "$SUITE_DIR/deploy/systemd/$unit.service.in" > "/etc/systemd/system/$unit.service"; done
 render "$SUITE_DIR/deploy/systemd/marketmind-watchdog.service" > /etc/systemd/system/marketmind-watchdog.service
 install -m 0644 "$SUITE_DIR/deploy/systemd/marketmind-watchdog.timer" "$SUITE_DIR/deploy/systemd/marketmind.target" \
   "$SUITE_DIR/deploy/systemd/aiad-knowledge-intake.timer" "$SUITE_DIR/deploy/systemd/aiad-reference-daily.timer" /etc/systemd/system/
 install -d /etc/systemd/system/mia.target.d
 printf '[Unit]\nPartOf=marketmind.target\n' > /etc/systemd/system/mia.target.d/marketmind.conf
-chmod 0755 "$SUITE_DIR"/scripts/*.sh 2>/dev/null || true
-ln -sfn "$SUITE_DIR/scripts/marketmind.sh" /usr/local/bin/marketmind
+# Executable bits come from git; never chmod inside the /opt clone (a mode change makes it "dirty").
+if [ "$RUN_DIR" = "$SUITE_DIR" ]; then chmod 0755 "$SUITE_DIR"/scripts/*.sh 2>/dev/null || true; fi
+ln -sfn "$RUN_DIR/scripts/marketmind.sh" /usr/local/bin/marketmind
 systemctl daemon-reload
 systemctl enable marketmind.target aiad-api.service aiad-web.service marketmind-watchdog.timer \
   aiad-knowledge-intake.timer aiad-reference-daily.timer >>"$LOG" 2>&1
-printf 'SUITE_DIR=%s\nAIAD_DIR=%s\nAIAD_REF=%s\n' "$SUITE_DIR" "$AIAD_DIR" "$AIAD_REF" > /etc/mia/marketmind.conf 2>/dev/null || true
+printf 'SUITE_DIR=%s\nAIAD_DIR=%s\nAIAD_REF=%s\n' "$RUN_DIR" "$AIAD_DIR" "$AIAD_REF" > /etc/mia/marketmind.conf 2>/dev/null || true
 pass "Suite units installed (marketmind.target, AIAD, watchdog timer)"
 
 STEP="local AI runtime"
