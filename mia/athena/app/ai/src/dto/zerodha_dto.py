@@ -110,4 +110,4 @@ class PortfolioAnalysisDTO(BaseModel):
     activeBroker: str = "zerodha"
     activeAccount: str = ""
     generatedAt: str
-    gpuTelemetry: dict = {}
+    aiTelemetry: dict = {}

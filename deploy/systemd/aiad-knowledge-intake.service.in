@@ -1,0 +1,18 @@
+[Unit]
+Description=AIAD: pull MIA Orchestrator evidence into the knowledge store
+After=aiad-api.service mia-orchestrator.service
+
+[Service]
+Type=oneshot
+User=@USER@
+Group=@USER@
+WorkingDirectory=@AIAD_DIR@
+Environment=XDG_DATA_HOME=@DATA_HOME@
+Environment=AIAD_MIA_URL=http://127.0.0.1:8001
+Environment=PYTHONUNBUFFERED=1
+EnvironmentFile=-/etc/aiad/aiad.env
+ExecStart=@AIAD_DIR@/.venv/bin/ai-router knowledge intake
+TimeoutStartSec=300
+SyslogIdentifier=aiad-knowledge-intake
+PrivateTmp=true
+NoNewPrivileges=true

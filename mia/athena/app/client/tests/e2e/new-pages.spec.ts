@@ -225,13 +225,8 @@ test('backtesting flow can run a strategy and show results', async ({ page }) =>
   await expect(page.getByText('1.58')).toBeVisible();
 });
 
-test('chat flow returns knowledge search results', async ({ page }) => {
-  await mockAthenaApi(page);
-  await page.goto('/chat');
-
-  await expect(page.getByRole('heading', { name: 'Chat' })).toBeVisible();
-  await expect(page.getByText('Reliance catalyst snapshot')).toBeVisible();
-
-  await page.getByRole('button', { name: 'Search knowledge' }).click();
-  await expect(page.getByText('Refining margin pressure is easing')).toBeVisible();
+test('old /chat links go to AIAD Knowledge (evidence search moved out of MIA)', async ({ page }) => {
+  const response = await page.request.get('/chat?symbol=RELIANCE', { maxRedirects: 0 });
+  expect([307, 308]).toContain(response.status());
+  expect(response.headers()['location']).toContain('tab=knowledge&symbol=RELIANCE');
 });

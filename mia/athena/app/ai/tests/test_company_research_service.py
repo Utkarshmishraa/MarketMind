@@ -14,6 +14,9 @@ from src.services import company_research_service  # noqa: E402
 
 def test_research_document_ingest_and_ask(monkeypatch, tmp_path):
     monkeypatch.setenv("DB_PATH", str(tmp_path / "news.db"))
+    from fake_aiad import install
+
+    install(monkeypatch)
     company_research_service.ensure_research_schema()
 
     ingested = company_research_service.ingest_company_document(

@@ -11,7 +11,9 @@ import json
 import re
 
 ROOT = Path(__file__).resolve().parents[5]
-TRACKER = ROOT / 'docs' / 'PROJECT_TRACKER.md'
+# One board for MIA + AIAD at the MarketMind root (4 Oct 2026); MIA's own tracker is archived history.
+_SUITE_BOARD = ROOT.parent / 'docs' / 'BOARD.md'
+TRACKER = _SUITE_BOARD if _SUITE_BOARD.exists() else ROOT / 'docs' / 'PROJECT_TRACKER.md'
 
 
 def task_state(value: str) -> str:
@@ -25,7 +27,7 @@ def task_state(value: str) -> str:
         ('IN PROGRESS', 'IN PROGRESS'), ('RUNNING', 'IN PROGRESS'),
         ('IN REVIEW', 'IN REVIEW'), ('REVIEWED', 'IN REVIEW'),
         ('FLAG', 'IN REVIEW'), ('CONFIRM', 'IN REVIEW'),
-        ('TODO', 'TODO'), ('OPEN', 'TODO'), ('RULE', 'RULE'),
+        ('TODO', 'TODO'), ('BACKLOG', 'TODO'), ('OPEN', 'TODO'), ('RULE', 'RULE'),
         ('UNKNOWN', 'UNKNOWN'), ('DONE', 'DONE'),
     ):
         if re.match(rf'^{re.escape(prefix)}(?:\b|$)', text):
@@ -67,7 +69,7 @@ def parse_tracker(text: str) -> list[dict]:
                 data.get('Scope / acceptance'), data.get('Links / notes'),
                 data.get('Tasks'), data.get('Notes'),
             ) if value and value != '—')),
-            'source': 'docs/PROJECT_TRACKER.md'}
+            'source': TRACKER.name}
         rows.setdefault(identity, row)
     return list(rows.values())
 
@@ -79,7 +81,7 @@ def _board(path: str, modified: int, size: int) -> dict:
     tasks = [row for row in items if row['category'] in {'TASK', 'REVIEW'}]
     counts = dict(Counter(row['state'] for row in tasks))
     return {'items': items, 'counts': counts, 'task_count': len(tasks),
-        'done_count': counts.get('DONE', 0), 'source': 'docs/PROJECT_TRACKER.md',
+        'done_count': counts.get('DONE', 0), 'source': TRACKER.name,
         'revision': sha256(content.encode()).hexdigest(), 'read_only': True,
         'completion_basis': 'Reported task status; IN REVIEW is not independently accepted completion.',
         'updated_at': datetime.fromtimestamp(modified / 1e9, timezone.utc).isoformat()}
@@ -91,7 +93,9 @@ def board_snapshot() -> dict:
 
 
 def batch_snapshot() -> dict:
-    from src.services import market_feed, knowledge_bridge, trade_journal, rag_repository
+    from src.services import market_feed, trade_journal
+    from src.services.knowledge_client import aiad_jobs
+    from src.services.aiad_links import AIAD_WEB
     from src.controllers.knowledge_controller import _knowledge_sync_state
     now = datetime.now(timezone.utc).isoformat()
     news = market_feed.news_ingestion_scheduler_state()
@@ -105,30 +109,14 @@ def batch_snapshot() -> dict:
         'result': {'published_events': news.get('publishedEvents')}, 'history': [],
         'coverage': 'Current process scheduler state; a durable per-run news history is not available.',
         'source': 'market_feed.py:news_ingestion_scheduler_state', 'href': '/news'},
-        {'id': 'knowledge-sync', 'name': 'Research index sync', 'owner': 'Athena / RAG',
+        {'id': 'knowledge-sync', 'name': 'Publish MIA data to AIAD knowledge', 'owner': 'MIA → AIAD',
          'status': 'RUNNING' if _knowledge_sync_state.get('running') else str(_knowledge_sync_state.get('lastStatus', 'UNKNOWN')).upper(),
          'last_run_at': _knowledge_sync_state.get('startedAt'), 'finished_at': _knowledge_sync_state.get('finishedAt'),
-         'interval_seconds': None, 'history': [], 'result': {}, 'coverage': 'Manual job; current process status only.',
-         'source': 'knowledge_controller.py:_knowledge_sync_state', 'href': '/data'}]
-    intake = {'id': 'knowledge-intake', 'name': 'Decision evidence intake', 'owner': 'Athena / RAG',
-        'status': 'UNKNOWN', 'interval_seconds': 120, 'history': [], 'result': {},
-        'coverage': 'Latest stored intake runs, bounded to 20. No complete historical backfill claim.',
-        'source': 'knowledge_bridge.py / rag_intake_runs', 'href': '/data'}
-    try:
-        with rag_repository._connect_db() as connection:
-            rows = connection.execute('SELECT created_at,result_json FROM rag_intake_runs ORDER BY created_at DESC LIMIT 20').fetchall()
-            queue = dict(connection.execute('SELECT status,COUNT(*) FROM rag_intake GROUP BY status').fetchall())
-        for stamp, raw in rows:
-            value = json.loads(raw)
-            intake['history'].append({'at': stamp, 'status': value.get('status', 'UNKNOWN'),
-                'observed': value.get('observed'), 'indexed': value.get('indexed'),
-                'error_count': len(value.get('errors') or [])})
-        intake.update(status=intake['history'][0]['status'] if rows else 'NO_RUNS',
-            last_run_at=rows[0][0] if rows else None, result={'queue': queue},
-            worker_running=bool(knowledge_bridge._worker and knowledge_bridge._worker.is_alive()))
-    except Exception as error:
-        intake.update(status='UNAVAILABLE', error=type(error).__name__)
-    jobs.append(intake)
+         'interval_seconds': None, 'history': [], 'result': {}, 'coverage': 'Manual job (Research lab button); current process status only.',
+         'source': 'knowledge_controller.py:_knowledge_sync_state', 'href': '/backtesting'}]
+    # Jobs that run in AIAD (evidence intake, daily reference comparison), shown here so one page covers all.
+    for job in aiad_jobs():
+        jobs.append({**job, 'href': AIAD_WEB, 'source': 'AIAD /v1/operations/jobs'})
     jobs.append({'id': 'broker-fill-capture', 'name': 'Broker fill capture', 'owner': 'Athena / Portfolio',
         'status': 'WORKER_RUNNING' if trade_journal._worker and trade_journal._worker.is_alive() else 'WORKER_STOPPED',
         'interval_seconds': 60, 'history': [], 'result': {},
@@ -136,4 +124,4 @@ def batch_snapshot() -> dict:
         'source': 'trade_journal.py', 'href': '/portfolio'})
     return {'observed_at': now, 'jobs': jobs, 'read_only': True,
         'limitations': ['Opening this page does not run jobs or call a broker.', 'Unknown schedule or missing history is not a successful run.',
-            'Daily reference comparison is pending T-028; model training is not scheduled.']}
+            'AIAD jobs are read from AIAD; if AIAD is down they show as UNAVAILABLE.', 'Model training is not scheduled.']}

@@ -14,6 +14,7 @@ export const dynamic = "force-dynamic";
 const GET_ALLOWED = new Set([
   "status", "evidence", "trust", "route", "hardware", "models", "health", "projects", "runs",
   "market/status", "market/decisions", "market/analytics", "reference/status",
+  "data/knowledge/search", "data/knowledge/documents", "data/knowledge/metrics",
 ]);
 const POST_ALLOWED = new Set(["chat", "propose", "apply", "market/explain", "reference/daily"]);
 const SEGMENT = /^[a-z][a-z-]*$/;
@@ -80,7 +81,7 @@ export async function GET(
 ): Promise<Response> {
   if (!hostOk(request)) return json({ error: "request refused" }, 403);
   const { path: segments } = await ctx.params;
-  if (segments.length > 2 || !segments.every((p) => SEGMENT.test(p)) || !GET_ALLOWED.has(segments.join("/"))) {
+  if (segments.length > 3 || !segments.every((p) => SEGMENT.test(p)) || !GET_ALLOWED.has(segments.join("/"))) {
     return json({ error: "not found" }, 404);
   }
 

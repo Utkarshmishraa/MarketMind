@@ -15,6 +15,8 @@ WorkingDirectory=@AIAD_DIR@
 Environment=XDG_DATA_HOME=@DATA_HOME@
 Environment=AIAD_MIA_URL=http://127.0.0.1:8001
 Environment=PYTHONUNBUFFERED=1
+# Machine settings: preferred local model, analysis provider order, local shadow (see docs/AI_PROVIDERS.md)
+EnvironmentFile=-/etc/aiad/aiad.env
 ExecStart=@AIAD_DIR@/.venv/bin/ai-router serve --port 8766
 Restart=on-failure
 RestartSec=5

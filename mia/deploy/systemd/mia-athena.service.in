@@ -1,7 +1,7 @@
 [Unit]
 Description=MIA Athena API (:8000)
-After=network-online.target ollama.service
-Wants=network-online.target ollama.service
+After=network-online.target
+Wants=network-online.target
 PartOf=mia.target
 StartLimitBurst=5
 StartLimitIntervalSec=120

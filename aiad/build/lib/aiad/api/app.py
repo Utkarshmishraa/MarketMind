@@ -1,0 +1,531 @@
+"""Localhost API skeleton. Loopback-only, session token required, Host/Origin validated.
+
+Localhost binding alone does not stop malicious websites, so every request is checked.
+"""
+from __future__ import annotations
+
+import hmac
+import threading
+import time
+from collections import defaultdict, deque
+from datetime import UTC, datetime
+from pathlib import Path
+
+from fastapi import Depends, FastAPI, Header, HTTPException, Request, Response
+from fastapi.responses import StreamingResponse
+from pydantic import BaseModel, Field
+
+from aiad.analytics.trades import analyze_trades
+from aiad.api.jobs import DEFAULT_DEADLINE_SECONDS, JobManager
+from aiad.api.proposals import ProposalStore
+from aiad.api.propose_stream import propose_events
+from aiad.api.sse import stream_sync_events
+from aiad.api.work_stream import thread_events
+from aiad.context.repository import RepositoryIndex
+from aiad.core.apply import apply_proposal
+from aiad.core.chat import ChatMessage, stream_chat, trim_history
+from aiad.core.doctor import run_doctor
+from aiad.core.router import PrivacyMode, Risk, TaskProfile
+from aiad.core.router import route as decide
+from aiad.hardware.detector import snapshot
+from aiad.intelligence import market
+from aiad.intelligence.connectors.mia import ConnectorError, MiaConnector
+from aiad.intelligence.contracts import IntelligenceRequest
+from aiad.intelligence.runner import run_intelligence
+from aiad.models.registry import build_registry
+from aiad.models.trust import assess
+from aiad.providers.ollama_discovery import discover
+from aiad.reference import archive as reference_archive
+from aiad.reference import compare as reference_compare
+from aiad.reference import daily as reference_daily_job
+from aiad.reference import ledger as reference_ledger
+from aiad.security.clients import verify as verify_client
+from aiad.security.redact import redact
+from aiad.storage.db import connect, default_data_dir, migrate
+from aiad.storage.observations import categories, recent, summary
+
+ALLOWED_HOSTS = {"127.0.0.1", "localhost", "[::1]"}
+
+
+def _hostname(host_header: str) -> str:
+    if host_header.startswith("["):  # IPv6 literal, optionally followed by :port
+        return host_header.split("]", 1)[0] + "]"
+    return host_header.split(":", 1)[0]
+
+
+class ChatRequest(BaseModel):
+    messages: list[ChatMessage] = Field(min_length=1, max_length=40)
+    max_tokens: int = Field(default=700, ge=16, le=1200)
+    model: str | None = Field(default=None, min_length=1, max_length=128)  # None = router decides
+
+
+class ApplyRequest(BaseModel):
+    proposal_id: str = Field(min_length=8, max_length=128)
+    confirm: bool
+
+
+class MarketExplainRequest(BaseModel):
+    decision_id: str | None = Field(default=None, min_length=1, max_length=80)
+
+
+class ProposeRequest(BaseModel):
+    project_id: str = Field(min_length=1, max_length=128)
+    task: str = Field(min_length=3, max_length=2000)
+
+
+STREAM_HEADERS = {"Cache-Control": "no-store", "X-Accel-Buffering": "no"}
+CLIENT_REQUESTS_PER_MINUTE = 60
+MAX_REQUEST_BYTES = 256 * 1024
+
+
+def create_app(
+    token: str,
+    allowed_origins: frozenset[str] = frozenset(),
+    db_path: Path | None = None,
+    mia_url: str | None = None,
+    mia_transport=None,
+) -> FastAPI:
+    database = db_path or default_data_dir() / "aiad.sqlite3"
+    index_dir = database.parent / "repo-index"
+    inference = threading.Lock()  # one expensive local inference at a time (resource safety)
+    proposals = ProposalStore()
+    jobs = JobManager(inference)
+    hits: dict[str, deque[float]] = defaultdict(deque)  # per-client request times for rate limiting
+
+    def open_db():
+        conn = connect(database)
+        migrate(conn)
+        return conn
+
+    app = FastAPI(title="AIAD", version="0.1.0", docs_url=None, redoc_url=None, openapi_url=None)
+
+    def guard(request: Request, x_aiad_token: str | None = Header(default=None)) -> None:
+        if _hostname(request.headers.get("host", "")) not in ALLOWED_HOSTS:
+            raise HTTPException(status_code=403, detail="host not allowed")
+        origin = request.headers.get("origin")
+        if origin is not None and origin not in allowed_origins:
+            raise HTTPException(status_code=403, detail="origin not allowed")
+        if not x_aiad_token or not hmac.compare_digest(x_aiad_token, token):
+            raise HTTPException(status_code=401, detail="missing or invalid session token")
+
+    @app.get("/v1/health", dependencies=[Depends(guard)])
+    def health() -> dict:
+        report = run_doctor()
+        return {"ok": report.healthy, "warnings": [redact(w) for w in report.warnings]}
+
+    @app.get("/v1/hardware", dependencies=[Depends(guard)])
+    def hardware() -> dict:
+        return snapshot().model_dump(mode="json")
+
+    @app.get("/v1/models", dependencies=[Depends(guard)])
+    def models() -> dict:
+        return {"models": [m.model_dump(mode="json") for m in build_registry(discover())]}
+
+    @app.get("/v1/status", dependencies=[Depends(guard)])
+    def status() -> dict:
+        report = run_doctor()
+        data = report.model_dump(mode="json")
+        data["warnings"] = [redact(w) for w in report.warnings]
+        data["healthy"] = report.healthy
+        return data
+
+    @app.get("/v1/evidence", dependencies=[Depends(guard)])
+    def evidence() -> dict:
+        conn = open_db()
+        try:
+            return {"rows": summary(conn)}
+        finally:
+            conn.close()
+
+    @app.get("/v1/trust", dependencies=[Depends(guard)])
+    def trust() -> dict:
+        conn = open_db()
+        try:
+            keys = conn.execute(
+                "SELECT DISTINCT COALESCE(model_digest, model_id), model_id, task_category "
+                "FROM capability_observations ORDER BY 2, 3"
+            ).fetchall()
+            out = []
+            for key, model_id, category in keys:
+                a = assess(conn, key, category)
+                out.append({
+                    **a.model_dump(mode="json"), "model_id": model_id, "pass_rate": a.pass_rate,
+                })
+            return {"assessments": out}
+        finally:
+            conn.close()
+
+    @app.get("/v1/route", dependencies=[Depends(guard)])
+    def route_preview(
+        category: str,
+        risk: Risk = Risk.LOW,
+        privacy: PrivacyMode = PrivacyMode.ASK_BEFORE_CLOUD,
+        security_sensitive: bool = False,
+        attempts: int = 0,
+        no_validator: bool = False,
+    ) -> dict:
+        """Read-only: shows the routing decision; never runs a model or calls a provider."""
+        if not category.strip() or len(category) > 64:
+            raise HTTPException(status_code=422, detail="invalid category")
+        profile = TaskProfile(
+            category=category.strip(), risk=risk, security_sensitive=security_sensitive,
+            privacy_mode=privacy, local_attempts=max(0, min(attempts, 20)),
+            validation_available=not no_validator,
+        )
+        conn = open_db()
+        try:
+            d = decide(profile, build_registry(discover()), snapshot(), conn)
+        finally:
+            conn.close()
+        out = d.model_dump(mode="json")
+        out["reason"] = redact(out["reason"])
+        return out
+
+    @app.get("/v1/projects", dependencies=[Depends(guard)])
+    def projects() -> dict:
+        """Attached projects (attach with `ai-router attach`). Roots are never taken from a request."""
+        if not (index_dir / "repository-index.sqlite3").exists():
+            return {"projects": []}
+        index = RepositoryIndex(index_dir)
+        try:
+            rows = index.conn.execute(
+                "SELECT p.project_id, p.root, (SELECT COUNT(*) FROM files f WHERE f.project_id = p.project_id) "
+                "FROM projects p ORDER BY p.root"
+            ).fetchall()
+        finally:
+            index.close()
+        return {"projects": [{"project_id": r[0], "root": r[1], "files": r[2]} for r in rows]}
+
+    @app.post("/v1/chat", dependencies=[Depends(guard)])
+    async def chat(req: ChatRequest, request: Request) -> StreamingResponse:
+        """Stream a reply from a local model chosen by the router. Local only."""
+        try:
+            trim_history(req.messages)
+        except ValueError as exc:
+            raise HTTPException(status_code=422, detail=str(exc)) from exc
+
+        def make_events():
+            conn = open_db()
+            try:
+                yield from stream_chat(req.messages, conn, model=req.model, max_tokens=req.max_tokens)
+            finally:
+                conn.close()
+
+        return StreamingResponse(
+            stream_sync_events(request, inference, make_events),
+            media_type="text/event-stream", headers=STREAM_HEADERS,
+        )
+
+    @app.post("/v1/propose", dependencies=[Depends(guard)])
+    async def propose(req: ProposeRequest, request: Request) -> StreamingResponse:
+        """Propose (never apply) a validated patch for a task in an attached project."""
+        cancel = threading.Event()
+
+        def make_events():
+            return propose_events(
+                index_dir, req.project_id, req.task.strip(), open_db, cancel, store=proposals
+            )
+
+        return StreamingResponse(
+            stream_sync_events(request, inference, make_events, cancel=cancel),
+            media_type="text/event-stream", headers=STREAM_HEADERS,
+        )
+
+    @app.post("/v1/apply", dependencies=[Depends(guard)])
+    def apply(req: ApplyRequest) -> dict:
+        """Write a previously proposed patch to the repository. Explicit, single-use, hash-checked."""
+        if not req.confirm:
+            raise HTTPException(status_code=422, detail="confirmation required")
+        # Do not touch files while a proposal is being generated or indexed.
+        if not inference.acquire(blocking=False):
+            raise HTTPException(status_code=409, detail="the local model is busy; try again in a moment")
+        try:
+            stored = proposals.take(req.proposal_id)  # single use: a replay finds nothing
+            if stored is None:
+                raise HTTPException(status_code=404, detail="proposal not found or expired; propose again")
+            index = RepositoryIndex(index_dir)
+            try:
+                root = Path(index.project(stored.project_id).root)
+                result = apply_proposal(root, stored.new_sources, stored.source_hashes)
+                if result.ok:
+                    try:
+                        index.index(stored.project_id)
+                    except Exception:  # noqa: BLE001 - write succeeded; report refresh separately
+                        return {
+                            **result.model_dump(),
+                            "warnings": ["Files were applied, but index refresh failed. Reindex before another proposal."],
+                        }
+            except Exception as exc:
+                raise HTTPException(status_code=500, detail="apply failed; no changes were reported") from exc
+            finally:
+                index.close()
+            return result.model_dump()
+        finally:
+            inference.release()
+
+    @app.get("/v1/runs", dependencies=[Depends(guard)])
+    def runs(limit: int = 50, category: str | None = None, outcome: str | None = None) -> dict:
+        """Recent recorded runs (usage and outcomes only; never prompts or replies)."""
+        if not 1 <= limit <= 200:
+            raise HTTPException(status_code=422, detail="limit must be between 1 and 200")
+        if category is not None and not 1 <= len(category) <= 64:
+            raise HTTPException(status_code=422, detail="invalid category")
+        if outcome is not None and outcome not in {"pass", "fail", "completed", "error"}:
+            raise HTTPException(status_code=422, detail="invalid outcome")
+        conn = open_db()
+        try:
+            return {"runs": recent(conn, limit, category, outcome), "categories": categories(conn)}
+        finally:
+            conn.close()
+
+    # ---- service clients (for example MIA): bearer tokens, separate from the browser session ----
+
+    def client_guard(request: Request, authorization: str | None = Header(default=None)) -> str:
+        if _hostname(request.headers.get("host", "")) not in ALLOWED_HOSTS:
+            raise HTTPException(status_code=403, detail="host not allowed")
+        if request.headers.get("origin") is not None:
+            raise HTTPException(status_code=403, detail="service endpoints are not for browsers")
+        scheme, _, token = (authorization or "").partition(" ")
+        conn = open_db()
+        try:
+            name = verify_client(conn, token if scheme.lower() == "bearer" else None, "intelligence")
+        finally:
+            conn.close()
+        if name is None:
+            raise HTTPException(status_code=401, detail="missing, invalid or revoked client token")
+        now = time.monotonic()
+        window = hits[name]
+        while window and now - window[0] > 60.0:
+            window.popleft()
+        if len(window) >= CLIENT_REQUESTS_PER_MINUTE:
+            raise HTTPException(status_code=429, detail="rate limit exceeded; slow down")
+        window.append(now)
+        return name
+
+    def submit_job(req: IntelligenceRequest, client: str) -> str:
+        try:
+            deadline = float(req.constraints.get("deadline_seconds", DEFAULT_DEADLINE_SECONDS))
+        except (TypeError, ValueError):
+            deadline = DEFAULT_DEADLINE_SECONDS
+
+        def work(cancel: threading.Event) -> dict:
+            conn = open_db()
+            try:
+                return run_intelligence(req, conn, cancelled=cancel.is_set).model_dump(mode="json")
+            finally:
+                conn.close()
+
+        try:
+            return jobs.submit(client, work, deadline)
+        except OverflowError as exc:
+            raise HTTPException(status_code=429, detail="too many jobs are queued") from exc
+
+    def job_view(job) -> dict:
+        view: dict = {"job_id": job.job_id, "status": job.status}
+        if job.result is not None:
+            view["result"] = job.result
+        if job.error:
+            view["error"] = job.error
+        return view
+
+    def check_size(request: Request) -> None:
+        try:
+            declared = int(request.headers.get("content-length", "0"))
+        except ValueError:
+            declared = 0
+        if declared > MAX_REQUEST_BYTES:
+            raise HTTPException(status_code=413, detail="request too large")
+
+    @app.post("/v1/intelligence/jobs", status_code=202)
+    def create_job(req: IntelligenceRequest, request: Request, client: str = Depends(client_guard)) -> dict:
+        check_size(request)
+        return {"job_id": submit_job(req, client), "status": "queued"}
+
+    @app.get("/v1/intelligence/jobs/{job_id}")
+    def get_job(job_id: str, client: str = Depends(client_guard)) -> dict:
+        job = jobs.get(job_id, client)
+        if job is None:
+            raise HTTPException(status_code=404, detail="job not found")
+        return job_view(job)
+
+    @app.delete("/v1/intelligence/jobs/{job_id}")
+    def cancel_job(job_id: str, client: str = Depends(client_guard)) -> dict:
+        return {"cancelled": jobs.cancel(job_id, client)}
+
+    @app.get("/v1/intelligence/status")
+    def intelligence_status(client: str = Depends(client_guard)) -> dict:
+        """What a service client may show its users: capabilities, local models, GPU. No paths or secrets."""
+        from aiad.intelligence.runner import SUPPORTED
+
+        snap = snapshot()
+        installed = [m for m in build_registry(discover()) if m.installed]
+        return {
+            "client": client,
+            "capabilities": [f"{d}/{t}" for d, t in sorted(SUPPORTED)],
+            "local_only": True,
+            "models": [{"id": m.id, "parameter_size": m.parameter_size, "resident": m.resident,
+                        "capabilities": m.verified_capabilities or m.declared_capabilities} for m in installed],
+            "gpu": [{"name": g.name, "vram_total": g.vram_total, "vram_free": g.vram_free,
+                     "utilization_percent": g.utilization_percent} for g in snap.gpus],
+        }
+
+    @app.post("/v1/intelligence/analyze")
+    def analyze(
+        req: IntelligenceRequest, request: Request, response: Response, wait: float = 60.0,
+        client: str = Depends(client_guard),
+    ) -> dict:
+        """Convenience: submit and wait up to `wait` seconds; otherwise return 202 with the job id."""
+        check_size(request)
+        job_id = submit_job(req, client)
+        deadline = time.monotonic() + min(120.0, max(0.0, wait))
+        while time.monotonic() < deadline:
+            job = jobs.get(job_id, client)
+            if job is not None and job.is_finished:
+                return job_view(job)
+            time.sleep(0.1)
+        response.status_code = 202
+        return {"job_id": job_id, "status": "queued_or_running"}
+
+    # ---- market (MIA) features: AIAD pulls, validates and analyzes; MIA is read-only input ----
+
+    def mia() -> MiaConnector:
+        try:
+            return MiaConnector(mia_url, transport=mia_transport)
+        except ConnectorError as exc:
+            raise HTTPException(status_code=503, detail=str(exc)) from exc
+
+    def pull(fn):
+        try:
+            return fn()
+        except ConnectorError as exc:
+            raise HTTPException(status_code=502, detail=str(exc)) from exc
+
+    def decision_view(raw: dict) -> dict:
+        ctx = market.DecisionContext.model_validate(raw)
+        _evidence, quality = market.build_evidence(ctx, datetime.now(UTC))
+        return {
+            "decision_id": raw.get("decision_id"), "created_at": raw.get("created_at"),
+            "instrument": ctx.instrument, "decision": ctx.decision, "mode": ctx.mode,
+            "regime": (ctx.regime or {}).get("regime") or (ctx.setup or {}).get("regime"),
+            "setup_state": (ctx.setup or {}).get("state"), "risk_status": (ctx.risk or {}).get("status"),
+            "data_confidence": ctx.data_confidence, "data_quality": quality,
+            "reasons": [redact(str(r)) for r in ctx.reasons[:6]],
+        }
+
+    @app.get("/v1/market/status", dependencies=[Depends(guard)])
+    def market_status() -> dict:
+        connector = mia()
+        health = connector.health()
+        out: dict = {"mia_url": connector.base_url, **health, "decision": None}
+        if health["reachable"]:
+            try:
+                out["decision"] = decision_view(connector.latest_decision())
+            except ConnectorError as exc:
+                out["decision_error"] = str(exc)
+        return out
+
+    @app.get("/v1/market/decisions", dependencies=[Depends(guard)])
+    def market_decisions(limit: int = 20) -> dict:
+        if not 1 <= limit <= 100:
+            raise HTTPException(status_code=422, detail="limit must be between 1 and 100")
+        return {"decisions": [decision_view(d) for d in pull(lambda: mia().decision_history(limit))]}
+
+    @app.get("/v1/market/analytics", dependencies=[Depends(guard)])
+    def market_analytics() -> dict:
+        """Deterministic statistics over MIA's paper trades. No model is involved."""
+        trades, skipped = pull(lambda: mia().paper_trades())
+        result = analyze_trades(trades).model_dump(mode="json")
+        result["records_pulled"] = len(trades)
+        result["records_unreadable"] = skipped
+        result["note"] = (
+            "Statistics describe past paper trades. They are not a prediction, and every figure "
+            "carries its sample size."
+        )
+        return result
+
+    # ---- reference alerts (Liquide): kept as evidence, compared daily, never changing MIA ----
+
+    @app.get("/v1/reference/status", dependencies=[Depends(guard)])
+    def reference_status() -> dict:
+        conn = open_db()
+        try:
+            st = reference_archive.status()
+            return {
+                "alerts": reference_ledger.counts(conn),
+                "cumulative": reference_compare.cumulative(conn),
+                "archive": {"configured": st.configured, "available": st.available, "detail": st.detail,
+                            "free_gb": round(st.free_bytes / 1e9, 1) if st.free_bytes else None},
+            }
+        finally:
+            conn.close()
+
+    @app.post("/v1/reference/alerts", dependencies=[Depends(guard)])
+    def reference_add(alert: reference_ledger.ReferenceAlert) -> dict:
+        conn = open_db()
+        try:
+            try:
+                added = reference_ledger.add_alert(conn, alert)
+            except ValueError as exc:
+                raise HTTPException(status_code=422, detail=str(exc)) from exc
+            return {"recorded": added}
+        finally:
+            conn.close()
+
+    @app.post("/v1/reference/daily", dependencies=[Depends(guard)])
+    def reference_daily(session: str | None = None) -> dict:
+        try:
+            day = datetime.fromisoformat(session).date() if session else datetime.now(UTC).astimezone(reference_compare.IST).date()
+        except ValueError as exc:
+            raise HTTPException(status_code=422, detail="session must be YYYY-MM-DD") from exc
+        try:
+            connector = MiaConnector(mia_url, transport=mia_transport)
+        except ConnectorError:
+            connector = None
+        conn = open_db()
+        try:
+            return reference_daily_job.run_daily(conn, day, connector)
+        finally:
+            conn.close()
+
+    @app.post("/v1/market/explain", dependencies=[Depends(guard)])
+    async def market_explain(req: MarketExplainRequest, request: Request) -> StreamingResponse:
+        """Explain a MIA decision (the latest unless decision_id is given) with a local model."""
+        cancel = threading.Event()
+
+        def make_events():
+            def work(emit, cancel_flag):
+                emit({"type": "stage", "stage": "fetching"})
+                connector = mia()
+                if req.decision_id:
+                    found = [d for d in connector.decision_history(100) if d.get("decision_id") == req.decision_id]
+                    if not found:
+                        emit({"type": "error", "code": "NOT_FOUND", "message": "that decision was not found in MIA's recent history"})
+                        return
+                    context = found[0]
+                else:
+                    context = connector.latest_decision()
+                emit({"type": "stage", "stage": "analyzing"})
+                conn = open_db()
+                try:
+                    result = run_intelligence(
+                        IntelligenceRequest(domain="market", task="explain_decision", context=context),
+                        conn, cancelled=cancel_flag.is_set,
+                    )
+                finally:
+                    conn.close()
+                emit({"type": "result", **result.model_dump(mode="json")})
+
+            def guarded(emit, cancel_flag):
+                try:
+                    work(emit, cancel_flag)
+                except ConnectorError as exc:
+                    emit({"type": "error", "code": "MIA", "message": str(exc)})
+
+            return thread_events(guarded, cancel)
+
+        return StreamingResponse(
+            stream_sync_events(request, inference, make_events, cancel=cancel),
+            media_type="text/event-stream", headers=STREAM_HEADERS,
+        )
+
+    return app

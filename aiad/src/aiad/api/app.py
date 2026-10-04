@@ -13,7 +13,7 @@ from pathlib import Path
 
 from fastapi import Depends, FastAPI, Header, HTTPException, Request, Response
 from fastapi.responses import StreamingResponse
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, ConfigDict, Field
 
 from aiad.analytics.trades import analyze_trades
 from aiad.api.jobs import DEFAULT_DEADLINE_SECONDS, JobManager
@@ -32,6 +32,9 @@ from aiad.intelligence import market
 from aiad.intelligence.connectors.mia import ConnectorError, MiaConnector
 from aiad.intelligence.contracts import IntelligenceRequest
 from aiad.intelligence.runner import run_intelligence
+from aiad.intelligence.safety import ContextRejected, check_context
+from aiad.knowledge import store as knowledge
+from aiad.knowledge.contracts import KnowledgeBatch, KnowledgePurge
 from aiad.models.registry import build_registry
 from aiad.models.trust import assess
 from aiad.providers.ollama_discovery import discover
@@ -351,6 +354,106 @@ def create_app(
     @app.delete("/v1/intelligence/jobs/{job_id}")
     def cancel_job(job_id: str, client: str = Depends(client_guard)) -> dict:
         return {"cancelled": jobs.cancel(job_id, client)}
+
+    # ---- knowledge (moved from MIA, T-104): hosts publish documents and search; AIAD owns the store ----
+
+    def knowledge_search(q: str, symbol: str | None, source_type: str | None, limit: int, as_of: str | None) -> dict:
+        try:
+            return knowledge.search_knowledge(q, limit=limit, symbol=symbol, source_type=source_type, as_of=as_of)
+        except ValueError as exc:
+            raise HTTPException(status_code=422, detail=str(exc)) from exc
+
+    @app.post("/v1/knowledge/documents")
+    def knowledge_publish(batch: KnowledgeBatch, request: Request, client: str = Depends(client_guard)) -> dict:
+        check_size(request)
+        results = []
+        for doc in batch.documents:
+            try:
+                check_context(doc.model_dump())
+            except ContextRejected as exc:
+                results.append({"sourceKey": doc.source_key, "rejected": str(exc)})
+                continue
+            out = knowledge.ingest_document(**doc.model_dump())
+            results.append({"sourceKey": doc.source_key, **out})
+        return {"client": client, "accepted": sum(1 for r in results if "rejected" not in r), "results": results}
+
+    @app.get("/v1/knowledge/search")
+    def knowledge_search_client(q: str = "", symbol: str | None = None, source_type: str | None = None,
+                                limit: int = 5, as_of: str | None = None, client: str = Depends(client_guard)) -> dict:
+        return knowledge_search(q, symbol, source_type, limit, as_of)
+
+    @app.get("/v1/knowledge/documents")
+    def knowledge_documents_client(limit: int = 20, symbol: str | None = None, source_type: str | None = None,
+                                   client: str = Depends(client_guard)) -> dict:
+        return knowledge.list_documents(limit=max(1, min(limit, 200)), symbol=symbol, source_type=source_type)
+
+    @app.get("/v1/knowledge/metrics")
+    def knowledge_metrics_client(client: str = Depends(client_guard)) -> dict:
+        return knowledge.get_metrics()
+
+    @app.post("/v1/knowledge/purge")
+    def knowledge_purge(body: KnowledgePurge, client: str = Depends(client_guard)) -> dict:
+        return knowledge.purge_source_type(body.source_type)
+
+    @app.get("/v1/operations/jobs")
+    def operations_jobs(client: str = Depends(client_guard)) -> dict:
+        """AIAD's scheduled jobs for a host's batch page: evidence intake and daily reference comparison."""
+        from aiad.knowledge.intake import recent_runs
+
+        runs = recent_runs(20)
+        conn = open_db()
+        try:
+            refs = conn.execute("SELECT session, created_at, status FROM reference_reports "
+                                "ORDER BY id DESC LIMIT 20").fetchall()
+        finally:
+            conn.close()
+        return {"jobs": [
+            {"id": "aiad-knowledge-intake", "name": "Decision evidence intake", "owner": "AIAD / Knowledge",
+             "interval_seconds": 120, "status": runs[0]["status"] if runs else "NO_RUNS",
+             "last_run_at": runs[0]["at"] if runs else None,
+             "history": [{"at": r["at"], "status": r["status"], "observed": r.get("observed"),
+                          "indexed": r.get("indexed"), "error_count": len(r.get("errors") or [])} for r in runs],
+             "coverage": runs[0]["coverage"] if runs else "Not run yet."},
+            {"id": "aiad-reference-daily", "name": "Daily reference comparison (Liquide vs MIA)",
+             "owner": "AIAD / Reference", "interval_seconds": 86400,
+             "status": refs[0][2] if refs else "NO_RUNS", "last_run_at": refs[0][1] if refs else None,
+             "history": [{"at": r[1], "session": r[0], "status": r[2]} for r in refs],
+             "coverage": "One report per session at 16:30 IST on weekdays; NO_REFERENCE means no alerts were recorded."},
+        ]}
+
+    # Read-only views of the same store for AIAD's own UI (browser session token).
+    @app.get("/v1/data/knowledge/search", dependencies=[Depends(guard)])
+    def knowledge_search_ui(q: str = "", symbol: str | None = None, source_type: str | None = None,
+                            limit: int = 10, as_of: str | None = None) -> dict:
+        return knowledge_search(q, symbol, source_type, limit, as_of)
+
+    @app.get("/v1/data/knowledge/documents", dependencies=[Depends(guard)])
+    def knowledge_documents_ui(limit: int = 50, symbol: str | None = None, source_type: str | None = None) -> dict:
+        return knowledge.list_documents(limit=max(1, min(limit, 200)), symbol=symbol, source_type=source_type)
+
+    @app.get("/v1/data/knowledge/metrics", dependencies=[Depends(guard)])
+    def knowledge_metrics_ui() -> dict:
+        return knowledge.get_metrics()
+
+    @app.get("/v1/intelligence/status")
+    def intelligence_status(client: str = Depends(client_guard)) -> dict:
+        """What a service client may show its users: capabilities, local models, GPU. No paths or secrets."""
+        from aiad.intelligence.runner import SUPPORTED
+
+        snap = snapshot()
+        installed = [m for m in build_registry(discover()) if m.installed]
+        from aiad.providers import cli_agents
+
+        return {
+            "client": client,
+            "capabilities": [f"{d}/{t}" for d, t in sorted(SUPPORTED)],
+            "local_only": not cli_agents.cloud_enabled(),
+            "provider_order": cli_agents.provider_order(),
+            "models": [{"id": m.id, "parameter_size": m.parameter_size, "resident": m.resident,
+                        "capabilities": m.verified_capabilities or m.declared_capabilities} for m in installed],
+            "gpu": [{"name": g.name, "vram_total": g.vram_total, "vram_free": g.vram_free,
+                     "utilization_percent": g.utilization_percent} for g in snap.gpus],
+        }
 
     @app.post("/v1/intelligence/analyze")
     def analyze(

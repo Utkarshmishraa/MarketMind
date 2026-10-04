@@ -11,6 +11,7 @@ from __future__ import annotations
 import ipaddress
 import json
 import os
+import re
 from typing import Any
 from urllib.parse import urlsplit
 
@@ -24,11 +25,13 @@ DEFAULT_URL = "http://127.0.0.1:8001"
 ALLOWED_GET = frozenset({
     "/health",
     "/api/orchestrator/decision",
+    "/api/orchestrator/batch/daily",
     "/api/orchestrator/history",
     "/api/orchestrator/ideas",
     "/api/orchestrator/paper-trades",
     "/api/orchestrator/status",
 })
+_REVIEW_PATH = re.compile(r"^/api/orchestrator/ideas/[A-Za-z0-9_.:-]{1,120}/review$")
 MAX_RESPONSE_BYTES = 2 * 1024 * 1024
 PAGE = 200
 MAX_PAGES = 5
@@ -70,7 +73,7 @@ class MiaConnector:
     # -- transport --------------------------------------------------------------------------
 
     def _get(self, path: str, params: dict[str, Any] | None = None) -> Any:
-        if path not in ALLOWED_GET:
+        if path not in ALLOWED_GET and not _REVIEW_PATH.match(path):
             raise ConnectorError("that MIA endpoint is not allowed")
         try:
             with httpx.Client(
@@ -133,11 +136,17 @@ class MiaConnector:
                 continue  # one malformed record does not hide the rest
         return out
 
-    def ideas(self, mode: str = "live", limit: int = 200) -> list[dict[str, Any]]:
-        """MIA's alert ideas with their events, for comparison with reference alerts. Read-only."""
+    def ideas(self, mode: str = "live", limit: int = 200, session: str | None = None) -> list[dict[str, Any]]:
+        """MIA's alert ideas with their events, for comparison with reference alerts. Read-only.
+        `session` (YYYY-MM-DD, IST) asks for the ideas opened on that trading day."""
         if mode not in {"live", "test"}:
             raise ConnectorError("unsupported ideas mode")
-        data = self._get("/api/orchestrator/ideas", {"mode": mode, "limit": max(1, min(limit, PAGE))})
+        params: dict[str, Any] = {"mode": mode, "limit": max(1, min(limit, PAGE))}
+        if session is not None:
+            if not re.fullmatch(r"\d{4}-\d{2}-\d{2}", session):
+                raise ConnectorError("session must be YYYY-MM-DD")
+            params["session"] = session
+        data = self._get("/api/orchestrator/ideas", params)
         items = data.get("items") if isinstance(data, dict) else None
         if not isinstance(items, list):
             raise ConnectorError("MIA ideas have an unexpected shape")
@@ -151,6 +160,25 @@ class MiaConnector:
                 continue  # a record with credential-like content is dropped, not forwarded
             out.append(item)
         return out
+
+    def raw_items(self, path: str, params: dict[str, Any] | None = None) -> list[dict[str, Any]]:
+        """Evidence rows for knowledge intake (history, daily reports); credential-like rows dropped."""
+        data = self._get(path, params)
+        items = data.get("items", data.get("summaries")) if isinstance(data, dict) else None
+        if not isinstance(items, list):
+            raise ConnectorError("MIA evidence has an unexpected shape")
+        out = []
+        for item in items:
+            if isinstance(item, dict):
+                out.append(item)
+        return out
+
+    def idea_review(self, idea_id: str) -> dict[str, Any]:
+        """Deterministic review of a closed idea (no narrative). Read-only."""
+        data = self._get(f"/api/orchestrator/ideas/{idea_id}/review", {"mode": "live", "narrative": "false"})
+        if not isinstance(data, dict):
+            raise ConnectorError("MIA review has an unexpected shape")
+        return data
 
     def paper_trades(self, max_records: int = 1000) -> tuple[list[TradeRecord], int]:
         """Return (trades, skipped). Records that cannot be understood are counted, not guessed."""

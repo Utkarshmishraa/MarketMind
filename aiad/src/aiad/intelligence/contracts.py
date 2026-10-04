@@ -36,6 +36,7 @@ class ModelExecution(BaseModel):
     mode: Literal["fast", "think"]
     outcome: str
     failure_type: str | None = None
+    location: Literal["local", "cloud"] = "local"  # cloud = Claude/Codex CLI on machines that allow it
 
 
 class Validation(BaseModel):

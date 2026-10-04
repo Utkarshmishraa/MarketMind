@@ -1,0 +1,185 @@
+"""Session control: the operator's daily actions in one place (pre-open checks, notes, reference screenshots).
+
+Read-only towards trading: this never changes trading mode, approvals or forwarding and never calls a
+broker write API. Notes and screenshots are evidence files under Athena's data directory (never inside
+the deployed code checkout). Screenshots follow the screenshot-intake skill: hashed, timestamped, and
+marked as comparison evidence, not verified executions.
+"""
+from __future__ import annotations
+
+import base64
+import hashlib
+import json
+import os
+import re
+import threading
+from datetime import datetime, timedelta, timezone
+from pathlib import Path
+
+import httpx
+from fastapi import APIRouter, HTTPException
+from pydantic import BaseModel, ConfigDict, Field
+
+router = APIRouter()
+IST = timezone(timedelta(hours=5, minutes=30))
+MIA_ROOT = Path(__file__).resolve().parents[5]
+MAX_IMAGE_BYTES = 8 * 1024 * 1024
+STEPS = ("zerodha_login", "health_check", "mode_check", "recorder_check")
+_lock = threading.Lock()
+
+
+def _today() -> str:
+    return datetime.now(IST).date().isoformat()
+
+
+def _base_dir() -> Path:
+    from src.core.settings import get_settings
+
+    return Path(get_settings().data_dir) / "session"
+
+
+def _day_dir(day: str | None = None) -> Path:
+    day = day or _today()
+    if not re.fullmatch(r"\d{4}-\d{2}-\d{2}", day):
+        raise HTTPException(status_code=422, detail="date must be YYYY-MM-DD")
+    path = _base_dir() / day
+    path.mkdir(parents=True, exist_ok=True)
+    return path
+
+
+def _read_jsonl(path: Path) -> list[dict]:
+    if not path.exists():
+        return []
+    return [json.loads(line) for line in path.read_text(encoding="utf-8").splitlines() if line.strip()]
+
+
+def _append_jsonl(path: Path, row: dict) -> None:
+    with _lock, path.open("a", encoding="utf-8") as handle:
+        handle.write(json.dumps(row, ensure_ascii=False) + "\n")
+
+
+def _orchestrator(path: str) -> dict | None:
+    base = os.getenv("ORCHESTRATOR_API_BASE_URL", "http://127.0.0.1:8001").rstrip("/")
+    try:
+        r = httpx.get(base + path, timeout=4.0)
+        return r.json() if r.status_code == 200 else None
+    except (httpx.HTTPError, ValueError):
+        return None
+
+
+def _check(name: str, ok: bool | None, detail: str) -> dict:
+    return {"name": name, "status": "PASS" if ok else ("UNKNOWN" if ok is None else "FAIL"), "detail": detail}
+
+
+@router.get("/session/today")
+def session_today() -> dict:
+    """Everything the operator must confirm before and during the session, measured now."""
+    from src.controllers import news_controller
+    from src.services import ai_gateway
+
+    day = _today()
+    folder = _day_dir(day)
+    kite = news_controller.kite_auth_service.get_status()
+    status = _orchestrator("/api/orchestrator/status") or {}
+    inbox = _orchestrator("/api/orchestrator/inbox") or {}
+    health = _orchestrator("/health") or {}
+    aiad = ai_gateway.status()
+    recorder = MIA_ROOT / "replay_lab" / "data" / "live_sessions" / day / "session_log.jsonl"
+    recorder_age = (datetime.now(timezone.utc).timestamp() - recorder.stat().st_mtime) if recorder.exists() else None
+    mode = str(status.get("mode") or status.get("trading_mode") or "").upper() or None
+    forwarding = inbox.get("forwarding_enabled") if inbox else None
+    services = {k: v for k, v in health.items() if k in {"platform", "orchestrator", "athena", "insight", "tracker"}}
+    checks = [
+        _check("Zerodha session", bool(kite.get("tokenValid")),
+               "Valid for today" if kite.get("tokenValid") else ("Expired: log in again" if kite.get("hasAccessToken") else "Not logged in")),
+        _check("Services", bool(services) and all(v == "healthy" for v in services.values()) if services else None,
+               ", ".join(f"{k} {v}" for k, v in services.items()) or "Orchestrator health unavailable"),
+        _check("Trading mode SHADOW", mode == "SHADOW" if mode else None, f"Mode {mode or 'unknown'}"),
+        _check("Telegram forwarding OFF", (forwarding is False) if forwarding is not None else None,
+               "Forwarding off" if forwarding is False else ("FORWARDING ON" if forwarding else "Unknown")),
+        _check("AI analysis (AIAD)", bool(aiad.get("available")), "Available" if aiad.get("available") else aiad.get("error") or "Unavailable (market features unaffected)"),
+        _check("Session recorder", (recorder_age is not None and recorder_age < 600) if recorder.exists() else None,
+               f"Last write {int(recorder_age)} s ago" if recorder_age is not None else "No recording for today yet (starts 08:50 IST on market days)"),
+    ]
+    confirmations = {row["step"]: row for row in _read_jsonl(folder / "confirmations.jsonl")}
+    return {"date": day, "checked_at": datetime.now(IST).isoformat(), "checks": checks,
+            "confirmations": confirmations, "notes": len(_read_jsonl(folder / "notes.jsonl")),
+            "screenshots": len(_read_jsonl(folder / "screenshots.jsonl")),
+            "read_only": "This page never changes trading mode, approvals or forwarding."}
+
+
+class Confirmation(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    step: str = Field(pattern="^(" + "|".join(STEPS) + ")$")
+    note: str = Field(default="", max_length=500)
+
+
+@router.post("/session/confirm")
+def session_confirm(body: Confirmation) -> dict:
+    row = {"step": body.step, "confirmed_at": datetime.now(IST).isoformat(), "note": body.note}
+    _append_jsonl(_day_dir() / "confirmations.jsonl", row)
+    return row
+
+
+class Note(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    text: str = Field(min_length=1, max_length=2000)
+    observed_at: str | None = Field(default=None, max_length=40)
+    category: str = Field(default="observation", pattern="^(observation|price|alert|ai|system|other)$")
+
+
+@router.post("/session/notes")
+def session_note(body: Note) -> dict:
+    row = {"recorded_at": datetime.now(IST).isoformat(), "observed_at": body.observed_at or datetime.now(IST).isoformat(),
+           "category": body.category, "text": body.text.strip()}
+    _append_jsonl(_day_dir() / "notes.jsonl", row)
+    return row
+
+
+@router.get("/session/notes")
+def session_notes(date: str | None = None) -> dict:
+    return {"date": date or _today(), "items": _read_jsonl(_day_dir(date) / "notes.jsonl")}
+
+
+class Screenshot(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    image_base64: str = Field(min_length=100, max_length=12_000_000)
+    filename: str = Field(default="screenshot.png", max_length=120)
+    received_at: str = Field(min_length=10, max_length=40)
+    source: str = Field(default="LIQUIDE", pattern="^[A-Z0-9_]{2,30}$")
+    symbol: str = Field(default="", max_length=40)
+    note: str = Field(default="", max_length=1000)
+
+
+@router.post("/session/screenshots")
+def session_screenshot(body: Screenshot) -> dict:
+    try:
+        raw = base64.b64decode(body.image_base64.split(",", 1)[-1], validate=True)
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail="image is not valid base64") from exc
+    if len(raw) > MAX_IMAGE_BYTES:
+        raise HTTPException(status_code=413, detail="image larger than 8 MB")
+    ext = ".png" if raw.startswith(b"\x89PNG") else ".jpg" if raw.startswith(b"\xff\xd8") else None
+    if ext is None:
+        raise HTTPException(status_code=422, detail="only PNG or JPEG screenshots")
+    try:
+        received = datetime.fromisoformat(body.received_at.replace("Z", "+00:00"))
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail="received_at must be an ISO time") from exc
+    digest = hashlib.sha256(raw).hexdigest()
+    folder = _day_dir(received.astimezone(IST).date().isoformat() if received.tzinfo else None)
+    target = folder / f"{body.source.lower()}-{digest[:16]}{ext}"
+    duplicate = target.exists()
+    if not duplicate:
+        target.write_bytes(raw)
+    row = {"file": target.name, "sha256": digest, "sha256_prefix": digest[:8], "source": body.source,
+           "symbol": body.symbol.strip().upper(), "received_at": body.received_at, "recorded_at": datetime.now(IST).isoformat(),
+           "capture_uncertainty": received.tzinfo is None, "duplicate": duplicate, "note": body.note,
+           "evidence_kind": "REFERENCE_SCREENSHOT_NOT_A_VERIFIED_EXECUTION"}
+    _append_jsonl(folder / "screenshots.jsonl", row)
+    return row
+
+
+@router.get("/session/screenshots")
+def session_screenshots(date: str | None = None) -> dict:
+    return {"date": date or _today(), "items": _read_jsonl(_day_dir(date) / "screenshots.jsonl")}

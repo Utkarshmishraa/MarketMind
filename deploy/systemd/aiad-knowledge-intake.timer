@@ -1,0 +1,11 @@
+[Unit]
+Description=AIAD evidence intake every 2 minutes
+PartOf=marketmind.target
+
+[Timer]
+OnBootSec=180
+OnUnitActiveSec=120
+AccuracySec=10
+
+[Install]
+WantedBy=marketmind.target

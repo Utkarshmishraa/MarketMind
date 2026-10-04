@@ -17,7 +17,7 @@ client = TestClient(create_app())
 
 
 def test_knowledge_documents_route_returns_service_payload(monkeypatch):
-    from src.services import rag_repository
+    from src.services import knowledge_client as rag_repository
 
     monkeypatch.setattr(
         rag_repository,
@@ -45,7 +45,7 @@ def test_knowledge_documents_route_returns_service_payload(monkeypatch):
 
 
 def test_knowledge_metrics_route_returns_service_payload(monkeypatch):
-    from src.services import rag_repository
+    from src.services import knowledge_client as rag_repository
 
     monkeypatch.setattr(
         rag_repository,

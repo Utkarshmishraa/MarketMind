@@ -4,7 +4,7 @@ import os
 import re
 from urllib.parse import urlparse
 import httpx
-from src.services.rag_repository import get_metrics, search_knowledge
+from src.services.knowledge_client import get_metrics, search_knowledge
 
 
 def intent(query):

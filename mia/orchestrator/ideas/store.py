@@ -127,11 +127,19 @@ class IdeaStore:
                         symbol=idea.symbol, event_at=event.at.isoformat()))
         return created
 
-    def ideas(self, status: str | None = None, limit: int = 200) -> list[dict]:
-        query = "SELECT payload_json FROM ideas" + (" WHERE status=?" if status else "") + \
+    def ideas(self, status: str | None = None, limit: int = 200, session: str | None = None) -> list[dict]:
+        """Newest first; `session` (IST trading date, YYYY-MM-DD) selects ideas opened on that day."""
+        where, params = [], []
+        if status:
+            where.append("status=?")
+            params.append(status)
+        if session:
+            where.append("opened_session=?")
+            params.append(session)
+        query = "SELECT payload_json FROM ideas" + (" WHERE " + " AND ".join(where) if where else "") + \
             " ORDER BY entry_at DESC LIMIT ?"
         with self.connect() as conn:
-            rows = conn.execute(query, (status, limit) if status else (limit,)).fetchall()
+            rows = conn.execute(query, (*params, limit)).fetchall()
             ideas = [json.loads(r["payload_json"]) for r in rows]
             for idea in ideas:
                 idea["events"] = [{"event_id": e["event_id"], "type": e["type"], "at": e["at"], "price": e["price"],

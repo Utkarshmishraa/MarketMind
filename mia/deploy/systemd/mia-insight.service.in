@@ -1,0 +1,25 @@
+[Unit]
+Description=MIA Project Insight dashboard (:4173, read-only copy served as-is)
+After=network-online.target
+PartOf=mia.target
+StartLimitBurst=3
+StartLimitIntervalSec=60
+
+[Service]
+Type=simple
+User=@USER@
+Group=@USER@
+# Insight's files are never modified; MIA only serves them and consumes Insight's HTTP API.
+WorkingDirectory=@APP_DIR@/Project insight
+Environment=PORT=4173
+ExecStart=@NODE@ server.cjs
+Restart=on-failure
+RestartSec=10
+TimeoutStopSec=20
+StandardOutput=journal
+StandardError=journal
+SyslogIdentifier=mia-insight
+NoNewPrivileges=true
+
+[Install]
+WantedBy=mia.target

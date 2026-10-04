@@ -1,5 +1,5 @@
 from src.dto.finance_dto import ForecastDTO
-from src.services import ollama_client
+from src.services import ai_gateway
 
 
 def run(payload: dict) -> dict:
@@ -9,6 +9,6 @@ def run(payload: dict) -> dict:
     existing = result.get("explanation") or ""
     # Regenerate when explanation is absent, empty, or caller explicitly requests refresh.
     if not existing.strip() or payload.get("forceRefresh"):
-        result["explanation"] = ollama_client.explain_forecast(result)
+        result["explanation"] = ai_gateway.explain_forecast(result)
 
     return result

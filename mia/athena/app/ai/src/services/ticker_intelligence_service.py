@@ -3285,21 +3285,11 @@ def reset_ticker_history(clear_rag_snapshots: bool = True) -> dict:
             conn.execute("DELETE FROM ticker_scan_runs")
         except sqlite3.OperationalError:
             pass
-        if clear_rag_snapshots:
-            try:
-                conn.execute(
-                    "DELETE FROM rag_documents WHERE source_type = 'ticker_snapshot'"
-                )
-                deleted_rag_docs = conn.execute(
-                    "SELECT changes()"
-                ).fetchone()[0]
-                conn.execute(
-                    "DELETE FROM rag_chunks WHERE source_type = 'ticker_snapshot'"
-                )
-                conn.execute("DELETE FROM rag_query_cache")
-            except sqlite3.OperationalError:
-                pass
         conn.commit()
+    if clear_rag_snapshots:
+        # Snapshot documents live in AIAD's knowledge store (revisions are kept there).
+        from src.services.knowledge_client import purge_source_type
+        deleted_rag_docs = int(purge_source_type("ticker_snapshot").get("documents") or 0)
 
     sse_count = 0
     with _sse_queue_lock:

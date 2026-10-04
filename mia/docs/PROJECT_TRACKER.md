@@ -1,5 +1,8 @@
 # Market Inteli Assist — project tracker
 
+> **Archived 4 Oct 2026.** The live board for MIA + AIAD is MarketMind `docs/BOARD.md`. This file is history only; do not add tickets here.
+
+
 The shared source of truth for **who owns what, what the user asked for, what is being done, what needs review, and
 what was decided**. Claude and Codex both read it before starting and update it as they work. Detailed results stay
 in the ledgers (`docs/ENHANCEMENT_REVIEW_AND_TASKS.md`, `docs/MIA_IMPLEMENTATION_PLAN.md`); this file links to them.
@@ -252,7 +255,7 @@ Video suggestions are User-owned review tickets; they cannot advance to implemen
 | T-101 / R-062 | P1: post-market evaluation over `decisions` + `ai_validations`: outcomes at 5/10/15/30/60 min, MFE/MAE, target/stop reached, AI usefulness, alert latency, source disagreements | Claude | Codex | BACKLOG |
 | T-102 / R-062 | P2 (AIAD): explicit assessment field + application/capability registry metadata (tags, priority queues), paid-AI escalation by capability, token/cost accounting, AIAD UI for request history — via AIAD tickets/governance | Claude | Codex | BACKLOG |
 | T-103 / R-063 | MIA and AIAD become normal folders of MarketMind (snapshot, user chose no history import; old MIA/AIAD repos stay as archives and must stay reachable while `main` still uses submodules). Installers: fresh install clones the suite to `/opt/marketmind` with `/opt/mia`, `/opt/aiad` symlinks; `scripts/migrate-to-monorepo.sh` switches an installed machine (moves runtime state, auto-rollback); `marketmind update` refuses on the old layout | Claude | Codex | IN REVIEW (4 Oct, MarketMind `develop`) — snapshot verified blob-identical (673 + 174 files); fresh install and migration not yet run; this machine's live stack deliberately left on the old layout until after Monday's session |
-| T-104 / R-063 | Strip AI features from MIA into AIAD (AI_MIGRATION_PLAN phases 2–5, supersedes T-100 scope) | Claude | Codex | TODO — after Monday's live session (user, 4 Oct) |
+| T-104 / R-063 | Strip AI features from MIA into AIAD (AI_MIGRATION_PLAN phases 2–5, supersedes T-100 scope) | Claude | Codex | IN REVIEW (4 Oct, user asked to start now; MarketMind `develop`, not deployed) — AIAD: text/generate capability, /v1/intelligence/status, knowledge store + API + import CLI, Knowledge tab (609 tests); MIA: ai_gateway + knowledge_client, Ollama client/GPU/runtime/RAG/chat removed, Orchestrator explanations via AIAD (Athena 274 pass + 4 pre-existing failures; Orchestrator 220 pass; client build OK). Open: batch jobs review (knowledge intake → AIAD?), Ollama install from MIA bootstrap → suite, live deploy + knowledge import after Monday |
 | T-074 | Create `config/release_approval.json.example` documenting the five release gate requirements and exact fields the STRATEGY_VALIDATION gate needs (status, report_file, report_sha256, reviewed_by, minimum_sample_size, all report fields with explanations) | Claude | Codex | DONE (3 Oct) | `config/release_approval.json.example`; gate is informational in SHADOW mode |
 
 **T-069–T-071 detail** (3 Oct, Claude):

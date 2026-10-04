@@ -100,9 +100,6 @@ class AthenaSettings:
     backtest_years: int
     backtest_enabled: bool
 
-    ollama_base_url: str
-    ollama_model: str
-
     api_host: str
     api_port: int
 
@@ -190,16 +187,6 @@ def load_settings() -> AthenaSettings:
             "ENABLE_ALERT_BACKTEST",
             True,
         ),
-
-        ollama_base_url=os.getenv(
-            "OLLAMA_BASE_URL",
-            "http://127.0.0.1:11434",
-        ).rstrip("/"),
-
-        ollama_model=os.getenv(
-            "OLLAMA_MODEL",
-            "qwen3:14b",
-        ).strip(),
 
         api_host=os.getenv(
             "ATHENA_HOST",

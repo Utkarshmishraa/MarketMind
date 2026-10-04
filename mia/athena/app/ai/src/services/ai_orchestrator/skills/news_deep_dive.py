@@ -1,5 +1,5 @@
 from src.dto.news_consolidated_dto import StockDeepDiveDTO
-from src.services import ollama_client
+from src.services import ai_gateway
 
 
 def run(payload: dict) -> dict:
@@ -10,6 +10,6 @@ def run(payload: dict) -> dict:
     if not result.get("aiSummary"):
         ticker = result.get("ticker", "")
         items = result.get("items", [])
-        result["aiSummary"] = ollama_client.summarise_news(items, ticker=ticker, task="news_deep_dive")
+        result["aiSummary"] = ai_gateway.summarise_news(items, ticker=ticker, task="news_deep_dive")
 
     return result

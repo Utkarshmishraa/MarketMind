@@ -11,7 +11,7 @@ from typing import Any
 
 import httpx
 
-from src.services.rag_repository import ingest_document, search_knowledge
+from src.services.knowledge_client import ingest_document, search_knowledge
 from src.services.wealth_db import connect_db, db_path as _shared_db_path
 
 
@@ -142,14 +142,53 @@ def _strip_html(raw: str) -> str:
     return text
 
 
+_MAX_DOC_BYTES = 2 * 1024 * 1024
+_MAX_REDIRECTS = 3
+
+
+def _public_https_url(url: str) -> str:
+    """T-089 (SSRF): only https URLs whose host resolves to public addresses may be fetched."""
+    import ipaddress
+    import socket
+    from urllib.parse import urlsplit
+
+    parts = urlsplit(url)
+    if parts.scheme != "https" or not parts.hostname or parts.username or parts.password:
+        raise ValueError("Only public https document URLs can be fetched")
+    try:
+        infos = socket.getaddrinfo(parts.hostname, parts.port or 443, proto=socket.IPPROTO_TCP)
+    except socket.gaierror as exc:
+        raise ValueError("Document host does not resolve") from exc
+    for info in infos:
+        address = ipaddress.ip_address(info[4][0])
+        if not address.is_global or address.is_multicast:
+            raise ValueError("Document URL points to a private or local address")
+    return url
+
+
 def _fetch_url_text(url: str) -> tuple[str, list[str]]:
     warnings: list[str] = []
     target = str(url or "").strip()
     if not target:
         return "", warnings
-    with httpx.Client(timeout=_DOC_FETCH_TIMEOUT_SECONDS, follow_redirects=True) as client:
-        response = client.get(target)
-        response.raise_for_status()
+    with httpx.Client(timeout=_DOC_FETCH_TIMEOUT_SECONDS, follow_redirects=False) as client:
+        for _ in range(_MAX_REDIRECTS + 1):
+            _public_https_url(target)  # every hop is re-checked, so a redirect cannot reach a local service
+            with client.stream("GET", target) as streamed:
+                if streamed.is_redirect:
+                    target = str(streamed.url.join(streamed.headers.get("location", "")))
+                    continue
+                streamed.raise_for_status()
+                body = bytearray()
+                for chunk in streamed.iter_bytes():
+                    body.extend(chunk)
+                    if len(body) > _MAX_DOC_BYTES:
+                        raise ValueError("Document is larger than 2 MB")
+                response = httpx.Response(streamed.status_code, headers=streamed.headers, content=bytes(body),
+                                          request=streamed.request)
+            break
+        else:
+            raise ValueError("Too many redirects")
         content_type = str(response.headers.get("content-type") or "").lower()
         if "pdf" in content_type:
             warnings.append("pdf_fetch_detected: provide extracted body text for high-quality indexing")

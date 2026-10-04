@@ -28,7 +28,6 @@ from src.core.settings import (
 )
 
 from src.services import market_feed
-from src.services import ollama_client
 
 from src.services.company_research_service import (
     ensure_research_schema,
@@ -44,7 +43,7 @@ from src.services.knowledge_repository import (
     ensure_knowledge_schema,
 )
 
-from src.services.rag_repository import (
+from src.services.knowledge_client import (
     ensure_rag_schema,
 )
 
@@ -173,57 +172,6 @@ def _bootstrap_schema(
     return True
 
 
-async def _preload_ollama_model() -> None:
-    settings = get_settings()
-
-    started = time.perf_counter()
-
-    log.event(
-        "ollama_preload_started",
-        component="AI",
-        model=settings.ollama_model,
-    )
-
-    try:
-        await asyncio.to_thread(
-            ollama_client.preload_model,
-            settings.ollama_model,
-        )
-
-    except Exception as exc:
-        elapsed_ms = (
-            time.perf_counter() - started
-        ) * 1000
-
-        log.exception_event(
-            "ollama_preload_failed",
-            component="AI",
-            model=settings.ollama_model,
-            duration_ms=round(
-                elapsed_ms,
-                2,
-            ),
-            error_type=type(exc).__name__,
-            error=str(exc),
-        )
-
-        return
-
-    elapsed_ms = (
-        time.perf_counter() - started
-    ) * 1000
-
-    log.event(
-        "ollama_preload_completed",
-        component="AI",
-        model=settings.ollama_model,
-        duration_ms=round(
-            elapsed_ms,
-            2,
-        ),
-    )
-
-
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     settings = get_settings()
@@ -238,28 +186,17 @@ async def lifespan(app: FastAPI):
         ),
         backtest_enabled=settings.backtest_enabled,
         backtest_years=settings.backtest_years,
-        ollama_model=settings.ollama_model,
     )
 
-    if (
-        "PYTEST_CURRENT_TEST" not in os.environ
-        and settings.ollama_model
-    ):
-        asyncio.create_task(
-            _preload_ollama_model()
-        )
-
-    bridge_enabled = 'PYTEST_CURRENT_TEST' not in os.environ and 'pytest' not in __import__('sys').modules
-    if bridge_enabled:
-        from src.services.knowledge_bridge import start as start_bridge, stop as stop_bridge
-        start_bridge()
+    # Decision-evidence intake for the knowledge store now runs in AIAD (aiad-knowledge-intake timer).
+    workers_enabled = 'PYTEST_CURRENT_TEST' not in os.environ and 'pytest' not in __import__('sys').modules
+    if workers_enabled:
         from src.services.trade_journal import start as start_journal, stop as stop_journal
         start_journal()
     try:
         yield
     finally:
-        if bridge_enabled:
-            stop_bridge()
+        if workers_enabled:
             stop_journal()
 
     log.event(
@@ -299,6 +236,10 @@ def create_app() -> FastAPI:
         allow_methods=["*"],
         allow_headers=["*"],
     )
+    from market_observability.web_guard import install_cross_site_guard
+    install_cross_site_guard(app, allowed_origins)  # T-089
+    from market_observability.version import install_version_route
+    install_version_route(app, 'athena')
 
     event_bus = EventBus()
 
@@ -559,6 +500,8 @@ def create_app() -> FastAPI:
     app.include_router(fno_router)
     from src.controllers.development_controller import router as development_router
     app.include_router(development_router)
+    from src.controllers.session_controller import router as session_router
+    app.include_router(session_router)
 
     log.event(
         "application_ready",

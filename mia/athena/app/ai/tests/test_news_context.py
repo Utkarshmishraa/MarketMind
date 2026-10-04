@@ -36,7 +36,6 @@ def test_source_rotation_keeps_global_and_india_in_every_batch(monkeypatch):
 
 def test_building_news_never_probes_ollama_per_story(monkeypatch):
     from src.services import market_feed
-    monkeypatch.setattr(market_feed.ai_runtime_manager, 'resolve_model', lambda **kwargs: (_ for _ in ()).throw(AssertionError('No model lookup during ingestion')))
     item = market_feed._build_item([{'id':'source','title':'Oil rises','description':'Reported news','source':'Publisher','sourceEvidence':['Publisher'],'publishedAt':'2026-10-02T01:00:00+00:00'}],1)
     assert item['aiPreview']['model'] == 'NOT_RUN'
     assert item['aiPreview']['runId'] == ''

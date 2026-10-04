@@ -623,3 +623,71 @@ def serve(port: int = 8766) -> None:
     typer.echo(f"API on http://127.0.0.1:{port}  (session token written to {token_file})")
     config = uvicorn.Config(create_app(token), log_level="warning")
     uvicorn.Server(config).run(sockets=[sock])
+
+
+knowledge_app = typer.Typer(help="Knowledge store (documents published by host applications)")
+app.add_typer(knowledge_app, name="knowledge")
+
+
+@knowledge_app.command("import-sqlite")
+def knowledge_import(path: str) -> None:
+    """Copy an existing host knowledge database (same schema, read-only) into an empty AIAD store."""
+    from aiad.knowledge.store import import_from_sqlite
+
+    try:
+        counts = import_from_sqlite(path)
+    except RuntimeError as exc:
+        raise typer.BadParameter(str(exc)) from exc
+    typer.echo("Imported: " + ", ".join(f"{k}={v}" for k, v in counts.items()))
+
+
+@knowledge_app.command("metrics")
+def knowledge_metrics() -> None:
+    """Document and chunk counts of the knowledge store."""
+    import json
+
+    from aiad.knowledge.store import get_metrics
+
+    typer.echo(json.dumps(get_metrics(), indent=2, default=str))
+
+
+@knowledge_app.command("intake")
+def knowledge_intake(mia_url: str = typer.Option("", help="MIA Orchestrator (default: AIAD_MIA_URL)")) -> None:
+    """Pull recent Orchestrator evidence from MIA into the knowledge store (run by a timer)."""
+    import json
+
+    from aiad.intelligence.connectors.mia import ConnectorError, MiaConnector
+    from aiad.knowledge.intake import run_once
+
+    try:
+        connector = MiaConnector(mia_url or None)
+    except ConnectorError as exc:
+        raise typer.BadParameter(str(exc)) from exc
+    out = run_once(connector)
+    typer.echo(json.dumps(out))
+    raise typer.Exit(0 if out["status"] == "OK" else 2)
+
+
+providers_app = typer.Typer(help="Analysis providers: local Qwen and (opt-in per machine) Claude/Codex CLIs")
+app.add_typer(providers_app, name="providers")
+
+
+@providers_app.command("check")
+def providers_check() -> None:
+    """Ask each configured cloud provider a tiny question and report whether it answers or is limited."""
+    from aiad.providers import cli_agents
+
+    typer.echo(f"Order: {','.join(cli_agents.provider_order())}")
+    for name in ("claude", "codex"):
+        answer = cli_agents.ask(name, "Reply with the single word OK.", timeout=90)
+        typer.echo(f"{name:7} {'OK' if answer.text else answer.failure} ({answer.detail}, {answer.seconds:.1f}s)")
+
+
+@providers_app.command("compare")
+def providers_compare() -> None:
+    """How often local Qwen agrees with the cloud answers it shadowed (basis for cutting cloud)."""
+    import json
+
+    from aiad.intelligence.comparison import summary
+
+    typer.echo(json.dumps(summary(_db()), indent=2))

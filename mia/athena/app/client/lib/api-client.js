@@ -103,11 +103,6 @@ export async function getDetail(id, model) {
   return aiFetch('/news/' + encodeURIComponent(id) + '?ai_model=' + encodeURIComponent(model));
 }
 
-export async function getMetrics() {
-  const response = await tracedFetch('/api/ai/metrics');
-  if (!response.ok) throw new Error('Failed to fetch AI metrics');
-  return response.json();
-}
 
 export async function getSources() {
   return aiFetch('/sources');
@@ -222,33 +217,8 @@ export async function getStockDeepDive(ticker, model) {
   return response.json();
 }
 
-export async function getKnowledgeMetrics() {
-  const response = await tracedFetch('/api/knowledge/metrics', { cache: 'no-store' });
-  if (!response.ok) throw new Error('Failed to fetch knowledge metrics');
-  return response.json();
-}
 
-export async function getKnowledgeDocuments({ symbol = '', sourceType = '', limit = 20 } = {}) {
-  const params = new URLSearchParams();
-  if (symbol) params.set('symbol', symbol);
-  if (sourceType) params.set('source_type', sourceType);
-  params.set('limit', String(limit || 20));
-  const response = await tracedFetch('/api/knowledge/documents?' + params.toString(), { cache: 'no-store' });
-  if (!response.ok) throw new Error('Failed to fetch knowledge documents');
-  return response.json();
-}
 
-export async function searchKnowledge({ q = '', symbol = '', sourceType = '', limit = 5, asOf = '' } = {}) {
-  const params = new URLSearchParams();
-  if (q) params.set('q', q);
-  if (symbol) params.set('symbol', symbol);
-  if (sourceType) params.set('source_type', sourceType);
-  if (asOf) params.set('as_of', asOf);
-  params.set('limit', String(limit || 5));
-  const response = await tracedFetch('/api/knowledge/search?' + params.toString(), { cache: 'no-store' });
-  if (!response.ok) throw new Error('Failed to search knowledge');
-  return response.json();
-}
 
 export async function syncKnowledge() {
   const response = await tracedFetch('/api/knowledge/sync', { method: 'POST', cache: 'no-store' });
@@ -463,23 +433,8 @@ export function subscribeScanStatusSocket(onMessage, onStatus) {
 export function getSupportedModels(models) {
   return Array.isArray(models) && models.length ? models : DEFAULT_MODELS;
 }
-export async function getGpuStats() {
-  const response = await tracedFetch('/api/ai/gpu-stats', { cache: 'no-store' });
-  if (!response.ok) throw new Error('Failed to fetch GPU stats');
-  return response.json();
-}
 
-export async function getLlmStatus() {
-  const response = await tracedFetch('/api/ai/llm-status', { cache: 'no-store' });
-  if (!response.ok) throw new Error('Failed to fetch LLM status');
-  return response.json();
-}
 
-export async function getAiUsage() {
-  const response = await tracedFetch('/api/ai/usage', { cache: 'no-store' });
-  if (!response.ok) throw new Error('Failed to fetch AI usage');
-  return response.json();
-}
 
 export async function getTickerUniverse({ query = '', signal = '', exchange = '', relevantOnly = true, offset = 0, limit = 200, tradabilityClass = '' } = {}) {
   const params = new URLSearchParams();
@@ -746,3 +701,17 @@ export async function askResearch({query, symbol, sourceType, asOf}) {
   if(!response.ok) throw new Error('Research source request failed');
   return response.json();
 }
+
+// ── Session control (operator's daily actions; read-only towards trading) ──
+async function sessionPost(path, body) {
+  const response = await tracedFetch(`${AI_BASE_URL}${path}`, { method: 'POST', cache: 'no-store', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
+  const data = await response.json().catch(() => ({}));
+  if (!response.ok) throw new Error(typeof data.detail === 'string' ? data.detail : `Request failed (${response.status})`);
+  return data;
+}
+export const getSessionToday = () => aiFetch('/session/today');
+export const getSessionNotes = () => aiFetch('/session/notes');
+export const getSessionScreenshots = () => aiFetch('/session/screenshots');
+export const confirmSessionStep = (step, note = '') => sessionPost('/session/confirm', { step, note });
+export const addSessionNote = (text, category = 'observation') => sessionPost('/session/notes', { text, category });
+export const addSessionScreenshot = (payload) => sessionPost('/session/screenshots', payload);

@@ -4,12 +4,14 @@ from src.controllers.development_controller import router
 from src.services.development_workspace import parse_tracker
 
 
-def test_shared_tracker_exposes_long_option_guard_for_peer_review():
+def test_development_page_reads_the_single_marketmind_board():
     from src.services.development_workspace import TRACKER
     rows = {row['id']: row for row in parse_tracker(TRACKER.read_text(encoding='utf-8'))}
-    assert 'T-049' in rows
-    assert rows['T-049']['owner'] == 'Claude'
-    assert rows['T-049']['scope']
+    if TRACKER.name == 'BOARD.md':  # MarketMind layout: one board for MIA + AIAD
+        assert rows['T-083']['owner'] == 'Codex' and rows['T-083']['scope']
+        assert {row['owner'] for row in rows.values() if row['category'] == 'TASK'} <= {'Claude', 'Codex', 'User'}
+    else:
+        assert rows
 
 
 def test_tracker_reads_scoped_rows_without_counting_review_as_done():
@@ -98,3 +100,15 @@ def test_tracker_preserves_notes_scope_and_unknown_status():
     assert rows[0]['scope'] == 'Parser + UI; no restart'
     assert rows[1]['state'] == 'UNKNOWN'
     assert rows[2]['scope'] == 'Component only\nVerify deployed revision'
+
+
+def test_batch_page_lists_aiad_jobs_and_survives_aiad_outage(monkeypatch):
+    from fake_aiad import install
+    from src.services import development_workspace
+
+    install(monkeypatch)
+    ids = [job['id'] for job in development_workspace.batch_snapshot()['jobs']]
+    assert 'aiad-knowledge-intake' in ids and 'knowledge-intake' not in ids
+    monkeypatch.delenv('AIAD_CLIENT_TOKEN')
+    jobs = {job['id']: job for job in development_workspace.batch_snapshot()['jobs']}
+    assert jobs['aiad-jobs']['status'] == 'UNAVAILABLE' and 'news-ingestion' in jobs

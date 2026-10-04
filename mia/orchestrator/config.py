@@ -88,8 +88,6 @@ class Settings:
     candle_history_minutes: int = 200
     candle_refresh_interval_seconds: int = 60
     # Phase 5: AI explanation (local Ollama only — never call remote LLM APIs)
-    ollama_base_url: str = "http://localhost:11434"
-    ollama_model: str = "llama3.1:8b"
 
 
 def load_settings() -> Settings:
@@ -177,8 +175,4 @@ def load_settings() -> Settings:
         candle_refresh_interval_seconds=int(
             os.getenv("CANDLE_REFRESH_INTERVAL_SECONDS", "60")
         ),
-        ollama_base_url=(
-            os.getenv("OLLAMA_BASE_URL", "http://localhost:11434").strip().rstrip("/")
-        ),
-        ollama_model=os.getenv("OLLAMA_MODEL", "llama3.1:8b").strip(),
     )

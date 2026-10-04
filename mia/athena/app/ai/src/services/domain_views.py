@@ -2,7 +2,6 @@ from collections import Counter
 from datetime import datetime, timezone
 import sqlite3
 
-from src.services import ai_runtime_manager
 from src.services.market_feed import get_metrics, list_news, refresh_cache
 
 
@@ -174,7 +173,6 @@ def get_settings_view() -> dict:
     metrics = get_metrics()
     state = refresh_cache(False)
     scheduler = metrics.get("scheduler", {})
-    hardware = metrics.get("hardware", {})
     db = metrics.get("db", {})
     service = metrics.get("service", {})
     from src.services.signal_calibration_service import get_runtime_param_profile, list_runtime_profiles
@@ -189,14 +187,10 @@ def get_settings_view() -> dict:
         calibration_warning = f"temporarily unavailable: {exc}"
 
     scheduler_value = f"Enabled ({scheduler.get('intervalMinutes', '?')}m)" if scheduler.get("enabled") else "Disabled"
-    gpu_value = "Available" if hardware.get("gpu", {}).get("available") else f"Unavailable ({hardware.get('gpu', {}).get('backend', 'cpu')})"
-    npu_value = "Available" if hardware.get("npu", {}).get("available") else f"Unavailable ({hardware.get('npu', {}).get('backend', 'unknown')})"
 
     settings = [
-        {"key": "Supported AI Profiles", "value": ", ".join(ai_runtime_manager.supported_profile_labels())},
+        {"key": "AI", "value": "Provided by AIAD (models, GPU and knowledge are managed there)"},
         {"key": "Scheduler", "value": scheduler_value},
-        {"key": "GPU", "value": gpu_value},
-        {"key": "NPU", "value": npu_value},
         {"key": "Database Size (bytes)", "value": str(db.get("sizeBytes", 0))},
         {"key": "Storage Cap (GB)", "value": str(db.get("storageMaxGb", 0))},
         {"key": "Feed Sources", "value": str(len(state.get("source_stats", [])))},
@@ -214,11 +208,9 @@ def get_settings_view() -> dict:
             "service": str(service.get("name", "athena-ai")),
             "port": int(service.get("port", 8000)),
             "scheduler": scheduler_value,
-            "gpu": gpu_value,
-            "npu": npu_value,
+            "ai": "AIAD",
             "dbSizeBytes": int(db.get("sizeBytes", 0)),
         },
-        "supportedModels": ai_runtime_manager.supported_profile_labels(),
         "settings": settings,
         "fetchedAt": metrics.get("cache", {}).get("fetchedAt"),
     }

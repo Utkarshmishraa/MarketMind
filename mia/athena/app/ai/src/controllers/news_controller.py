@@ -1,7 +1,6 @@
 from fastapi import APIRouter, Body, HTTPException, Query, WebSocket, WebSocketDisconnect
 from fastapi.responses import StreamingResponse
 import asyncio, json as _json
-from src.services.hardware import get_capabilities, gpu_utilization
 from src.services.system_health import get_liveness_status, get_readiness_status
 from src.services.ticker_intelligence_service import (
     get_ticker_scan_status,
@@ -27,7 +26,6 @@ from src.services.market_data import (
     resolve_symbol,
     suppress_yf_output,
 )
-from src.services import ollama_client
 from src.services.zerodha_service import get_holdings_readonly, get_portfolio_analysis
 from src.services.holding_analysis_service import get_holding_analysis
 from src.services.candle_sync import sync_symbol
@@ -37,7 +35,7 @@ from src.services.portfolio_service import delete_portfolio, import_csv_holdings
 from src.services.portfolio_decision_service import build_portfolio_holding_decisions
 from src.services.market_feed import get_news_item, list_news
 from src.services.news_consolidation_service import NewsConsolidationService
-from src.services.rag_repository import search_knowledge
+from src.services.knowledge_client import search_knowledge
 from src.services import broker_config_service
 from src.services import kite_auth_service
 from src.services.finance_service import (

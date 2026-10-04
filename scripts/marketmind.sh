@@ -20,6 +20,18 @@ health() {
     IFS='|' read -r name url hdr <<<"$line"; c="$(code "$url" "$hdr")"
     if [ "$c" = 200 ]; then printf '\033[32m[PASS]\033[0m %s\n' "$name"; else printf '\033[31m[FAIL]\033[0m %s (HTTP %s)\n' "$name" "$c"; bad=1; fi
   done
+  # Which code each service is running (T-088): a process older than the deployed commit needs a restart.
+  deployed="$(git -C /opt/mia rev-parse --short HEAD 2>/dev/null || echo unknown)"
+  running=""
+  for svc in "athena|8000" "orchestrator|8001" "tracker|8002"; do
+    IFS='|' read -r name port <<<"$svc"
+    c="$(curl -s -m 3 "http://127.0.0.1:$port/version" 2>/dev/null | jq -r '.commit // empty' 2>/dev/null)"
+    running="$running $name=${c:-?}"
+    if [ -n "$c" ] && [ "$deployed" != unknown ] && [ "$c" != "$deployed" ]; then
+      printf '\033[33m[WARN]\033[0m %s runs %s but %s is deployed: restart it (marketmind restart)\n' "$name" "$c" "$deployed"
+    fi
+  done
+  printf 'Deployed: %s · running:%s\n' "$deployed" "$running"
   printf 'Watchdog last check: %s\n' "$(jq -r '"\(.checked_at) \(.results)"' /var/lib/marketmind/status.json 2>/dev/null || echo 'not yet run')"
   return $bad
 }
@@ -49,5 +61,9 @@ case "$cmd" in
             echo "update $(date -Is)" > "$MAINT"
             [ -x /usr/local/bin/mia ] && /usr/local/bin/mia update "${1:-develop}"
             bash "$SUITE_DIR/scripts/install-suite.sh" --update; rc=$?; rm -f "$MAINT"; exit $rc ;;
-  *) echo "Usage: marketmind {status|health|incidents [N]|incident [file]|watch mia|aiad|start|stop|restart|maintenance [on|off]|update [mia-ref]}"; exit 2 ;;
+  ai)       need_root ai   # providers: check (does Claude/Codex answer or are they limited?) | compare (local vs cloud)
+            sub="${1:-check}"; case "$sub" in check|compare) ;; *) echo "Usage: marketmind ai {check|compare}"; exit 2 ;; esac
+            exec runuser -u mia -- env HOME=/var/lib/mia XDG_DATA_HOME=/var/lib/aiad \
+              $(grep -hE '^[A-Z_]+=' /etc/aiad/aiad.env 2>/dev/null) /opt/aiad/.venv/bin/ai-router providers "$sub" ;;
+  *) echo "Usage: marketmind {status|health|incidents [N]|incident [file]|watch mia|aiad|start|stop|restart|maintenance [on|off]|update [mia-ref]|ai check|compare}"; exit 2 ;;
 esac

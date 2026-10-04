@@ -8,6 +8,8 @@ reasons only, never model reasoning.
 """
 from __future__ import annotations
 
+import os
+
 import sqlite3
 from enum import StrEnum
 from typing import Literal
@@ -161,7 +163,7 @@ def route(
             f"({', '.join(sorted(needed))})",
         )
 
-    scored: list[tuple[tuple[int, int, int, int], ModelDefinition, ResourcePlan, TrustLevel]] = []
+    scored: list[tuple[tuple[int, int, int, int, int], ModelDefinition, ResourcePlan, TrustLevel]] = []
     rejected: list[str] = []
     for m in candidates:
         rp = plan(snap, m, num_ctx=num_ctx)
@@ -169,10 +171,12 @@ def route(
             rejected.append(f"{m.id}: {rp.reasons[0]}")
             continue
         level = assess(conn, model_key(m.digest, m.id), profile.category, cfg.trust_policy).level
-        # Higher trust first, then no-new-memory (resident), then preferred family, then smaller.
+        # The machine's preferred model (AIAD_PREFERRED_LOCAL_MODEL, e.g. qwen3:14b on a 12 GB GPU) wins when it
+        # fits; then higher trust, then no-new-memory (resident), then preferred family, then smaller.
         preferred = any(m.id.lower().startswith(f.lower()) for f in cfg.preferred_families)
+        pinned = m.id == os.environ.get("AIAD_PREFERRED_LOCAL_MODEL", "").strip()
         scored.append((
-            (-_TRUST_RANK[level], 0 if m.resident else 1, 0 if preferred else 1, m.size_bytes or 0),
+            (0 if pinned else 1, -_TRUST_RANK[level], 0 if m.resident else 1, 0 if preferred else 1, m.size_bytes or 0),
             m, rp, level,
         ))
     if not scored:

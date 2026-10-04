@@ -45,16 +45,9 @@ def grounded_question(question: ResearchQuestion):
 
 @router.get("/knowledge/metrics")
 def knowledge_metrics() -> dict:
-    from src.services.rag_repository import get_metrics
+    from src.services.knowledge_client import get_metrics
 
-    metrics = get_metrics()
-    if not metrics.get("offline"):
-        from src.services.knowledge_bridge import status
-        try:
-            metrics["externalIntake"] = status()
-        except Exception as error:
-            metrics["externalIntake"] = {"status":"UNAVAILABLE", "error_class":type(error).__name__}
-    return metrics
+    return get_metrics()  # intake status: AIAD /v1/operations/jobs (shown on the Batch jobs page)
 
 
 @router.get("/knowledge/search")
@@ -65,7 +58,7 @@ def knowledge_search(
     limit: int = Query(default=5, ge=1, le=25),
     as_of: str | None = Query(default=None),
 ) -> dict:
-    from src.services.rag_repository import search_knowledge
+    from src.services.knowledge_client import search_knowledge
 
     try:
         return search_knowledge(q, symbol=symbol or None, source_type=source_type or None, limit=limit, as_of=as_of)
@@ -79,7 +72,7 @@ def knowledge_documents(
     source_type: str = Query(default=""),
     limit: int = Query(default=20, ge=1, le=100),
 ) -> dict:
-    from src.services.rag_repository import list_documents
+    from src.services.knowledge_client import list_documents
 
     return list_documents(limit=limit, symbol=symbol or None, source_type=source_type or None)
 
@@ -87,7 +80,7 @@ def knowledge_documents(
 @router.post("/knowledge/sync")
 def knowledge_sync() -> dict:
     """Kick off RAG bootstrap + ticker snapshot indexing in the background."""
-    from src.services.rag_repository import sync_knowledge
+    from src.services.knowledge_client import sync_knowledge
 
     if not _knowledge_sync_lock.acquire(blocking=False):
         return {

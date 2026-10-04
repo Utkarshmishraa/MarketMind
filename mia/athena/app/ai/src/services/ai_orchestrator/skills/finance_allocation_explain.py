@@ -1,5 +1,5 @@
 from src.dto.finance_dto import AllocationRecommendationDTO
-from src.services import ollama_client
+from src.services import ai_gateway
 
 
 def run(payload: dict) -> dict:
@@ -8,6 +8,6 @@ def run(payload: dict) -> dict:
 
     # Generate plain-language explanation if not already present
     if not result.get("explanation"):
-        result["explanation"] = ollama_client.explain_allocation(result)
+        result["explanation"] = ai_gateway.explain_allocation(result)
 
     return result

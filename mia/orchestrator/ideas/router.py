@@ -88,12 +88,13 @@ def build_router(config, service: IdeasService, live: IdeaStore) -> APIRouter:
 
     @router.get("/api/orchestrator/ideas")
     async def ideas(mode: str = "live", status: str | None = None, limit: int = Query(default=100, ge=1, le=500),
-                    notified_only: bool = False, segment: str | None = None):
+                    notified_only: bool = False, segment: str | None = None, session: date | None = None):
         store = store_for(mode)
         if segment is not None and segment.upper() not in SEGMENTS:
             raise HTTPException(422, "segment must be STOCK or FNO")
         filtered = notified_only or segment is not None
-        items = store.ideas(status=status, limit=5000 if filtered else limit)
+        items = store.ideas(status=status, limit=5000 if filtered else limit,
+                            session=session.isoformat() if session else None)
         for item in items:
             item["segment"] = idea_segment(item)
         if notified_only:
@@ -145,15 +146,14 @@ def build_router(config, service: IdeasService, live: IdeaStore) -> APIRouter:
         review = review_idea(idea, bars, minutes)
         review["mode"] = mode.upper()
         if narrative:
-            import httpx
-            from orchestrator.local_llm import generate
+            from orchestrator.aiad_text import AiadUnavailable, generate
             prompt = review_prompt(review, idea["events"][0]["detail"].get("reasons", idea["reasons"]))
             try:
-                text, model = await generate(config.ollama_base_url, config.ollama_model, prompt)
+                text, model = await generate(prompt, "idea_review")
                 review["narrative"] = text
-                review["narrative_model"] = f"{model} (local Ollama; explains the computed facts only)"
-            except (httpx.HTTPError, ValueError, KeyError) as exc:
-                review["narrative_error"] = f"Local Ollama unavailable: {type(exc).__name__}"
+                review["narrative_model"] = f"{model} via AIAD (local; explains the computed facts only)"
+            except AiadUnavailable as exc:
+                review["narrative_error"] = f"AI narrative unavailable (AIAD): {exc}"
         return review
 
     @router.get("/api/orchestrator/ideas/{idea_id}/chart")

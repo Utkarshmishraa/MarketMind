@@ -5,7 +5,7 @@ import os
 import sqlite3
 from datetime import datetime, timezone
 from src.services.wealth_db import connect_db, db_path as _shared_db_path
-from src.services.rag_repository import index_market_snapshot
+from src.services.knowledge_client import index_market_snapshot
 
 
 def _db_path() -> str:

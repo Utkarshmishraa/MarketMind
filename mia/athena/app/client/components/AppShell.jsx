@@ -5,7 +5,7 @@ import { usePathname } from 'next/navigation';
 import {useEffect, useState} from 'react';
 import CardGuide from './CardGuide';
 
-const AIAD_URL = process.env.NEXT_PUBLIC_AIAD_URL || 'http://localhost:3100';
+import { AIAD_URL } from '@/lib/aiad';
 
 function NavLink({item, active, className}) {
   if (item.external) {
@@ -18,6 +18,7 @@ const NAV_GROUPS = [
   {
     label: 'Workspace',
     items: [
+      { href: '/session', label: 'Session control' },
       { href: '/dashboard', label: 'Dashboard' },
       { href: '/insight', label: 'Market insights' },
       { href: '/orchestrator', label: 'Orchestrator' },
@@ -67,7 +68,7 @@ export default function AppShell({ children }) {
               <div className="sidebar-group-label">{group.label}</div>
               {group.items.filter(item=>!item.localOnly||local).map((item) => (
                 <NavLink key={item.href} item={item} className="sidebar-link"
-                  active={pathname === item.href || item.href==='/backtesting'&&pathname==='/chat'} />
+                  active={pathname === item.href || false} />
               ))}
             </div>
           ))}
@@ -82,7 +83,7 @@ export default function AppShell({ children }) {
         <nav className="mobile-nav" aria-label="Primary mobile navigation">
           {NAV_ITEMS.filter(item=>!item.localOnly||local).map((item) => (
             <NavLink key={`m-${item.href}`} item={item} className="mobile-link"
-              active={pathname === item.href || item.href==='/backtesting'&&pathname==='/chat'} />
+              active={pathname === item.href || false} />
           ))}
         </nav>
         <div className="content-wrap">{children}</div>

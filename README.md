@@ -37,6 +37,9 @@ Requirements: Windows 10 21H2+/11, Git, VS Code, internet for the first install.
 Windows driver (570+ for RTX 50-series). If Ollama is already installed on Windows it is reused (WSL runs
 with mirrored networking); otherwise it is installed inside WSL with `qwen3` models sized to the GPU.
 
+**Analysis machine (RTX 5070 Ti, Qwen 14B + optional Claude/Codex):** see [docs/RTX5070TI_SETUP.md](docs/RTX5070TI_SETUP.md).
+Daily operator actions (Zerodha login, health, SHADOW check, notes, Liquide screenshots) are on MIA's **Session control** page.
+
 ## Operate
 
 ```powershell

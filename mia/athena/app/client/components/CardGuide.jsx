@@ -8,7 +8,6 @@ const PAGE = {
   '/news':['Reported news gives context for market moves. Check publication time and the original source; reported explanations are not proven causes or buy/sell instructions.','Athena knowledge_controller.py and news ingestion → app/news/page.jsx'],
   '/portfolio':['Your holdings and exposure are account information. A research signal is not an executed trade. Price freshness affects displayed unrealised results.','Athena portfolio insights APIs → app/portfolio/page.jsx; broker and market prices provide inputs'],
   '/backtesting':['Historical tests describe how a strategy behaved under its stated assumptions. Fees, fills, period and sample size affect the result.','Athena backtest_service.py → app/backtesting/page.jsx; deterministic Python calculations'],
-  '/chat':['Answers should be supported by cited evidence or structured service data. Missing evidence should remain unavailable.','Athena grounded_research.py / rag_repository.py → app/chat/page.jsx'],
   '/settings':['Settings control connections and service behaviour. Connected credentials do not guarantee fresh market data.','Athena broker_controller.py and service configuration → app/settings/page.jsx'],
   '/dashboard':['Research conditions help you decide what to investigate. They are separate from approved trades and your actual broker fills.','Athena scanner and Orchestrator read-only APIs → SignalHeatmapDashboard.jsx'],
 };

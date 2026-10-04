@@ -1,0 +1,62 @@
+# RTX 5070 Ti analysis machine — install and AI providers
+
+This machine runs the live analysis. It uses local **Qwen3 14B** (12 GB VRAM) and, while local quality is
+being proven, may also ask **Claude** and **Codex** through their official command-line tools using your
+subscriptions. Whichever is not at its usage limit answers. Every answer records which provider gave it,
+and local Qwen can answer the same questions in the background so we can measure when to switch Claude and
+Codex off (user decision, 4 Oct 2026).
+
+What leaves the machine when cloud providers are on: only the evidence package AIAD builds for one
+decision or one text task (prices, indicators, reasons — never credentials, tokens or account data;
+AIAD rejects those before any model call). Nothing is sent while `AIAD_ANALYSIS_PROVIDERS=local`.
+
+## 1. Install (once)
+
+Windows PowerShell **as administrator**, in a folder of your choice:
+
+```powershell
+git clone https://github.com/Utkarshmishraa/MarketMind.git
+cd MarketMind
+git checkout main        # or develop until the release PR is merged
+.\bootstrap.ps1 -AnalysisProviders "claude,codex,local" -LocalShadow -InstallCloudCli
+```
+
+The installer sets up WSL + MIA + AIAD + Ollama, pulls `qwen3:8b` and `qwen3:14b` (12 GB GPU), sets
+`AIAD_PREFERRED_LOCAL_MODEL=qwen3:14b`, installs the two CLIs and creates the **MarketMind** desktop icon.
+Plain `.\Launch-MarketMind.cmd` works too; it installs local-only (no cloud providers).
+
+## 2. Log the CLIs in (once, as the service user)
+
+AIAD runs as the Linux user `mia`, so the CLIs must be logged in as that user:
+
+```powershell
+wsl -u root -- runuser -u mia -- env HOME=/var/lib/mia claude      # then type /login, follow the link, then /exit
+wsl -u root -- runuser -u mia -- env HOME=/var/lib/mia codex login
+wsl -u root -- marketmind ai check                                  # claude OK / codex OK / RATE_LIMITED
+```
+
+## 3. Daily use
+
+- MIA → **Session control** (top of the sidebar): Zerodha login, health, SHADOW/forwarding, recorder, notes, Liquide screenshots.
+- `wsl -u root -- marketmind ai check` — which providers answer right now.
+- `wsl -u root -- marketmind ai compare` — how often local Qwen agrees with the cloud answers it shadowed.
+
+## 4. Change the order or switch cloud off
+
+Edit `/etc/aiad/aiad.env` (or re-run `bash scripts/install-suite.sh --analysis-providers ...` inside WSL):
+
+| Setting | Meaning |
+|---|---|
+| `AIAD_ANALYSIS_PROVIDERS=claude,codex,local` | Claude first; if limited, Codex; then local Qwen |
+| `AIAD_ANALYSIS_PROVIDERS=local,claude,codex` | Local first; cloud only when local fails validation |
+| `AIAD_ANALYSIS_PROVIDERS=local` | Local only — the end state once `ai compare` is good enough |
+| `AIAD_LOCAL_SHADOW=1` | Local also answers every cloud-answered request (for the comparison) |
+| `AIAD_PREFERRED_LOCAL_MODEL=qwen3:14b` | Local model used when it fits in memory |
+
+Then `wsl -u root -- systemctl restart aiad-api`.
+
+## 5. Cut-over plan to local only
+
+1. Week 1: `claude,codex,local` + shadow. Review `marketmind ai compare` and sample answers daily (board T-122).
+2. When local agreement is consistently high and the after-market reviews show no important misses: `local,claude,codex`.
+3. Then `local`, and uninstall the CLIs if you like (`npm uninstall -g @anthropic-ai/claude-code @openai/codex`).

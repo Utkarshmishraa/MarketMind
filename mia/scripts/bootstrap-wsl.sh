@@ -187,38 +187,13 @@ if [ -x "$NVSMI" ] && "$NVSMI" >/dev/null 2>&1; then
 else
   warn "No NVIDIA GPU visible in WSL. AI explanations will run on CPU (slow). Install the latest Windows NVIDIA driver; do not install a Linux driver inside WSL."
 fi
-OLLAMA_MODEL="qwen3:8b"; [ "$VRAM_MB" -ge 10000 ] && OLLAMA_MODEL="qwen3:14b"
-EXTERNAL_OLLAMA=0
-# An Ollama already answering on loopback (e.g. the Windows app, reachable with mirrored networking)
-# is reused instead of installing a second copy inside WSL.
-if ! command -v ollama >/dev/null 2>&1 && curl -fsS -m 3 http://127.0.0.1:11434/api/version >/dev/null 2>&1; then
-  EXTERNAL_OLLAMA=1
-  pass "Reusing the Ollama already running on this machine (models: $(curl -fsS -m 5 http://127.0.0.1:11434/api/tags | jq -r '[.models[].name]|join(", ")'))"
-fi
-if [ "$SKIP_OLLAMA" -eq 0 ] && [ "$EXTERNAL_OLLAMA" -eq 0 ]; then
-  if ! command -v ollama >/dev/null 2>&1; then
-    info "Installing Ollama (official installer)"
-    curl -fsSL https://ollama.com/install.sh -o /tmp/ollama-install.sh
-    sh /tmp/ollama-install.sh >>"$LOG" 2>&1
-  fi
-  systemctl enable --now ollama >>"$LOG" 2>&1 || true
-  for _ in $(seq 1 30); do curl -fsS -m 2 http://127.0.0.1:11434/api/version >/dev/null 2>&1 && break; sleep 1; done
-  curl -fsS -m 2 http://127.0.0.1:11434/api/version >/dev/null 2>&1 || fail "Ollama API did not start (journalctl -u ollama)."
-  pass "Ollama $(ollama --version 2>/dev/null | awk '{print $NF}')"
-  if [ "$SKIP_MODELS" -eq 0 ]; then
-    for model in qwen3:8b $( [ "$OLLAMA_MODEL" = qwen3:14b ] && echo qwen3:14b ); do
-      if ollama list 2>/dev/null | awk '{print $1}' | grep -qx "$model"; then pass "Model $model present"
-      else info "Pulling $model (several GB, first run only)"; ollama pull "$model" >>"$LOG" 2>&1; pass "Model $model pulled"; fi
-    done
-  fi
-elif [ "$EXTERNAL_OLLAMA" -eq 0 ]; then
-  warn "Ollama skipped (--skip-ollama): AI explanations unavailable; deterministic analysis unaffected."
-fi
+# The local AI runtime (Ollama + models) is installed by the MarketMind suite installer for AIAD;
+# MIA itself runs no models (AI goes through AIAD). --skip-ollama/--skip-models are accepted and ignored.
 
 # ── 8. Configuration (never overwritten once created) ────────────────────────
 STEP="configuration"
 install -d -m 0750 -o root -g "$MIA_USER" /etc/mia
-render() { sed -e "s#@APP_DIR@#$APP_DIR#g" -e "s#@USER@#$MIA_USER#g" -e "s#@NODE@#$NODE_BIN#g" -e "s#@OLLAMA_MODEL@#$OLLAMA_MODEL#g" "$1"; }
+render() { sed -e "s#@APP_DIR@#$APP_DIR#g" -e "s#@USER@#$MIA_USER#g" -e "s#@NODE@#$NODE_BIN#g" "$1"; }
 for name in athena orchestrator; do
   if [ ! -f "/etc/mia/$name.env" ]; then
     render "$APP_DIR/deploy/env/$name.env.example" > "/etc/mia/$name.env"; info "Created /etc/mia/$name.env"
@@ -269,6 +244,15 @@ for unit in "${UNITS[@]}"; do
   fi
   render "$APP_DIR/deploy/systemd/$unit.service.in" > "$dest.tmp" && mv "$dest.tmp" "$dest"
 done
+# Project Insight dashboard (:4173, embedded by MIA's /insight page): served from the repository copy.
+# An older hand-made unit (e.g. serving a Windows folder) is replaced, with a backup.
+if [ -d "$APP_DIR/Project insight" ]; then
+  dest=/etc/systemd/system/mia-insight.service
+  render "$APP_DIR/deploy/systemd/mia-insight.service.in" > "$dest.tmp"
+  if [ -f "$dest" ] && ! cmp -s "$dest" "$dest.tmp"; then cp "$dest" "$dest.bak-$(date +%Y%m%d%H%M%S)"; fi
+  mv "$dest.tmp" "$dest"
+  UNITS+=(mia-insight)
+fi
 install -m 0644 "$APP_DIR/deploy/systemd/mia.target" /etc/systemd/system/mia.target
 systemctl daemon-reload
 systemctl enable mia.target "${UNITS[@]/%/.service}" >>"$LOG" 2>&1
