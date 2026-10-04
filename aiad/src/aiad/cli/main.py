@@ -666,3 +666,28 @@ def knowledge_intake(mia_url: str = typer.Option("", help="MIA Orchestrator (def
     out = run_once(connector)
     typer.echo(json.dumps(out))
     raise typer.Exit(0 if out["status"] == "OK" else 2)
+
+
+providers_app = typer.Typer(help="Analysis providers: local Qwen and (opt-in per machine) Claude/Codex CLIs")
+app.add_typer(providers_app, name="providers")
+
+
+@providers_app.command("check")
+def providers_check() -> None:
+    """Ask each configured cloud provider a tiny question and report whether it answers or is limited."""
+    from aiad.providers import cli_agents
+
+    typer.echo(f"Order: {','.join(cli_agents.provider_order())}")
+    for name in ("claude", "codex"):
+        answer = cli_agents.ask(name, "Reply with the single word OK.", timeout=90)
+        typer.echo(f"{name:7} {'OK' if answer.text else answer.failure} ({answer.detail}, {answer.seconds:.1f}s)")
+
+
+@providers_app.command("compare")
+def providers_compare() -> None:
+    """How often local Qwen agrees with the cloud answers it shadowed (basis for cutting cloud)."""
+    import json
+
+    from aiad.intelligence.comparison import summary
+
+    typer.echo(json.dumps(summary(_db()), indent=2))

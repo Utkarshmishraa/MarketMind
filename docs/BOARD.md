@@ -19,6 +19,7 @@ history. MIA's **Development** page reads this file.
 | T-105 | Pre-open: log in to Zerodha (MIA → Settings) before 09:15; `wsl -- marketmind health` all PASS; Orchestrator shows SHADOW and forwarding OFF; recorder timer started at 08:50 (`wsl -- systemctl status mia-recorder-20261005`) | User | Claude | TODO | Checklist `docs/MONDAY_RUNBOOK.md` §1–12 done before 09:15 |
 | T-106 | During the session: note anything odd (wrong price, stale pill, missing/duplicate alert, AI status ERROR) with time; screenshots of Liquide alerts as they arrive (with receive time) | User | Claude | TODO | Notes + screenshots in `evidence/daily_trades/2026-10-05/` |
 | T-107 | After the close: archive 1-minute bars, export the day's decisions + `ai_validations`, replay Monday against live events, AIAD validation summary (status counts, latency, failures) | Claude | User | TODO | `evidence/testing/2026-10-05/SESSION_REVIEW.md` with counts and findings |
+| T-123 | Session control page in MIA (`/session`): each user action (Zerodha login, health, SHADOW/forwarding, recorder, notes, Liquide screenshots) with a button and a warning tooltip | Claude | Codex | IN REVIEW | Built and tested on `develop`; first real use Tuesday after deploy |
 | T-099 | Review Codex's 4 Oct pre-open fixes already running in `/opt/mia` (credential refresh, Insight option reader, chart/replay UI; commit `ab8fc75`) | Claude | — | TODO | Review notes; defects become tickets |
 
 ## P1 — This week (stabilise and finish the MIA/AIAD split)
@@ -41,6 +42,9 @@ history. MIA's **Development** page reads this file.
 | T-113 | Rotate the Kite API secret after T-083 is deployed (the old one was stored in the browser) | User | — | BLOCKED | Waits for T-083 |
 | T-097 | Re-run the 10-agent test committee (`docs/TESTING_COMMITTEE.md`) after the usage limit resets (7 Oct 21:30 IST) | Claude | User | BLOCKED | GO / NO-GO report |
 | T-114 | AIAD-reported MIA gaps: decision payload without per-source prices/timestamps (MIA-T-102); ideas by trading date (MIA-T-103); consistent provider configuration (MIA-T-105) | Claude | Codex | TODO | See `aiad/docs/tickets/MIA_TICKETS.md` |
+| T-120 | Install the RTX 5070 Ti analysis machine: `docs/RTX5070TI_SETUP.md` §1 (`bootstrap.ps1 -AnalysisProviders "claude,codex,local" -LocalShadow -InstallCloudCli`) | User | Claude | TODO | Both apps open, `marketmind health` PASS, Qwen 14B pulled |
+| T-121 | Log the Claude and Codex CLIs in as the service user and run `marketmind ai check` (`docs/RTX5070TI_SETUP.md` §2) | User | Claude | TODO | Both show OK (or RATE_LIMITED when at limit) |
+| T-122 | Weekly review of `marketmind ai compare` + sampled answers; propose the provider order change towards local-only | Claude | User | TODO | Written recommendation with numbers |
 | T-115 | Review Claude's T-104 web-client changes (read-only): `components/ResearchWorkspace.jsx`, `components/MarketResearchPanel.jsx`, `app/chat/page.jsx`, `lib/aiad.js`, `lib/api-client.js` | Codex | — | TODO | Review notes: broken links, dead imports, accessibility |
 
 ## P2 — AIAD platform
@@ -77,6 +81,7 @@ history. MIA's **Development** page reads this file.
 
 | ID | Requirement | Owner | Status | Tasks |
 |---|---|---|---|---|
+| R-064 | Analysis machine (RTX 5070 Ti): local Qwen 14B plus Claude and Codex CLIs, whichever is not limited answers; measure local vs cloud and move to Qwen 14B only once stable; every user action has a control with a warning tooltip in the app | Claude (user) | IN PROGRESS | T-120–T-123 |
 | R-063 | Code in MarketMind only; MIA and AIAD as folders; AI and RAG out of MIA into AIAD; one board; Codex gets only small tickets | Claude (user) | IN PROGRESS | T-103, T-104, T-108, T-115 |
 | R-062 | Monday readiness: MIA authoritative, AIAD advisory and never blocking, every signal traceable, no-trade invariant | Claude (user) | IN PROGRESS | T-105–T-107, T-099, T-101 |
 | R-061 | MarketMind bundle, launcher, self-healing, test committee, Liquide benchmark | Claude (user) | IN PROGRESS | T-097, T-109 |

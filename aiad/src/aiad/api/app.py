@@ -442,10 +442,13 @@ def create_app(
 
         snap = snapshot()
         installed = [m for m in build_registry(discover()) if m.installed]
+        from aiad.providers import cli_agents
+
         return {
             "client": client,
             "capabilities": [f"{d}/{t}" for d, t in sorted(SUPPORTED)],
-            "local_only": True,
+            "local_only": not cli_agents.cloud_enabled(),
+            "provider_order": cli_agents.provider_order(),
             "models": [{"id": m.id, "parameter_size": m.parameter_size, "resident": m.resident,
                         "capabilities": m.verified_capabilities or m.declared_capabilities} for m in installed],
             "gpu": [{"name": g.name, "vram_total": g.vram_total, "vram_free": g.vram_free,

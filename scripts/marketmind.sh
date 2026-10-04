@@ -49,5 +49,9 @@ case "$cmd" in
             echo "update $(date -Is)" > "$MAINT"
             [ -x /usr/local/bin/mia ] && /usr/local/bin/mia update "${1:-develop}"
             bash "$SUITE_DIR/scripts/install-suite.sh" --update; rc=$?; rm -f "$MAINT"; exit $rc ;;
-  *) echo "Usage: marketmind {status|health|incidents [N]|incident [file]|watch mia|aiad|start|stop|restart|maintenance [on|off]|update [mia-ref]}"; exit 2 ;;
+  ai)       need_root ai   # providers: check (does Claude/Codex answer or are they limited?) | compare (local vs cloud)
+            sub="${1:-check}"; case "$sub" in check|compare) ;; *) echo "Usage: marketmind ai {check|compare}"; exit 2 ;; esac
+            exec runuser -u mia -- env HOME=/var/lib/mia XDG_DATA_HOME=/var/lib/aiad \
+              $(grep -hE '^[A-Z_]+=' /etc/aiad/aiad.env 2>/dev/null) /opt/aiad/.venv/bin/ai-router providers "$sub" ;;
+  *) echo "Usage: marketmind {status|health|incidents [N]|incident [file]|watch mia|aiad|start|stop|restart|maintenance [on|off]|update [mia-ref]|ai check|compare}"; exit 2 ;;
 esac

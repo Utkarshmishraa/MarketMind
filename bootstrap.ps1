@@ -11,7 +11,10 @@ param(
   [string]$Ref = '',   # branch/tag of this MarketMind checkout to deploy; default: its current branch
   [string]$Distro = 'Ubuntu-22.04',
   [switch]$SkipModels,
-  [switch]$ReplaceUnits
+  [switch]$ReplaceUnits,
+  [string]$AnalysisProviders = '',   # e.g. 'claude,codex,local' on the analysis machine (cloud CLIs are opt-in)
+  [switch]$LocalShadow,              # local Qwen also answers cloud-answered requests, for the cut-over decision
+  [switch]$InstallCloudCli           # install Claude Code + Codex CLIs for the service user (log in once afterwards)
 )
 $ErrorActionPreference = 'Stop'
 $root = $PSScriptRoot
@@ -40,6 +43,12 @@ if ($LASTEXITCODE -ne 0) { Write-Host 'Finish the step above (reboot or Linux us
 $wslRoot = ((& wsl.exe -d $Distro -u root -- wslpath -a ($root -replace '\\', '/')) | Select-Object -First 1).Trim()
 $cmd = 'bash ' + (BashQuote "$wslRoot/scripts/install-suite.sh")
 if ($SkipModels) { $cmd += ' --skip-models' }
+if ($AnalysisProviders) {
+  if ($AnalysisProviders -notmatch '^(claude|codex|local)(,(claude|codex|local))*$') { Fail "AnalysisProviders must be a comma list of claude, codex, local" }
+  $cmd += ' --analysis-providers ' + (BashQuote $AnalysisProviders)
+}
+if ($LocalShadow) { $cmd += ' --local-shadow' }
+if ($InstallCloudCli) { $cmd += ' --install-cloud-cli' }
 $b64 = [Convert]::ToBase64String([Text.Encoding]::UTF8.GetBytes($cmd))
 & wsl.exe -d $Distro -u root -- bash -c "echo $b64 | base64 -d | bash"
 if ($LASTEXITCODE -ne 0) { Fail "Suite install failed; details: wsl -d $Distro -u root -- tail -50 /var/log/marketmind-install.log" }

@@ -8,6 +8,7 @@ PATH="$(printf '%s' "$PATH" | tr ':' '\n' | grep -v '^/mnt/' | paste -sd:)"; exp
 SUITE_DIR="$(cd "$(dirname "$(readlink -f "${BASH_SOURCE[0]}")")/.." && pwd)"
 AIAD_SOURCE="$SUITE_DIR/aiad"; AIAD_REF="claude/market-intelligence-1"
 AIAD_DIR=/opt/aiad; DATA_HOME=/var/lib/aiad; MIA_USER=mia; UPDATE=0; SKIP_MODELS=0
+PROVIDERS=""; LOCAL_SHADOW=0; CLOUD_CLI=0
 LOG=/var/log/marketmind-install.log
 while [ $# -gt 0 ]; do
   case "$1" in
@@ -17,6 +18,9 @@ while [ $# -gt 0 ]; do
     --user) MIA_USER="$2"; shift 2 ;;
     --update) UPDATE=1; shift ;;
     --skip-models) SKIP_MODELS=1; shift ;;
+    --analysis-providers) PROVIDERS="$2"; shift 2 ;;   # e.g. claude,codex,local (opt-in cloud CLIs)
+    --local-shadow) LOCAL_SHADOW=1; shift ;;            # local Qwen also answers cloud-answered requests
+    --install-cloud-cli) CLOUD_CLI=1; shift ;;          # npm-install Claude Code + Codex CLIs for the service user
     *) echo "Unknown option $1"; exit 2 ;;
   esac
 done
@@ -153,6 +157,22 @@ if [ "$SKIP_MODELS" -eq 0 ]; then
     fi
   done
 fi
+
+STEP="AI machine settings"
+# /etc/aiad/aiad.env holds this machine's AI choices; existing values are kept unless an option sets them.
+install -d -m 0755 /etc/aiad
+ENVA=/etc/aiad/aiad.env; touch "$ENVA"; chmod 0644 "$ENVA"
+setenv_a() { grep -q "^$1=" "$ENVA" && sed -i "s|^$1=.*|$1=$2|" "$ENVA" || echo "$1=$2" >> "$ENVA"; }
+if ! grep -q '^AIAD_PREFERRED_LOCAL_MODEL=' "$ENVA" && [ "${VRAM_MB:-0}" -ge 10000 ]; then setenv_a AIAD_PREFERRED_LOCAL_MODEL qwen3:14b; fi
+grep -q '^AIAD_ANALYSIS_PROVIDERS=' "$ENVA" || setenv_a AIAD_ANALYSIS_PROVIDERS local
+[ -n "$PROVIDERS" ] && setenv_a AIAD_ANALYSIS_PROVIDERS "$PROVIDERS"
+[ "$LOCAL_SHADOW" -eq 1 ] && setenv_a AIAD_LOCAL_SHADOW 1
+if [ "$CLOUD_CLI" -eq 1 ]; then
+  info "Installing Claude Code and Codex CLIs (log in once as the service user: see docs/AI_PROVIDERS.md)"
+  /usr/bin/npm install -g --no-audit --no-fund @anthropic-ai/claude-code @openai/codex >>"$LOG" 2>&1 \
+    || warn_ "CLI install failed; cloud providers stay unavailable (local Qwen still answers)"
+fi
+pass "AI settings: $(grep -E '^AIAD_(PREFERRED_LOCAL_MODEL|ANALYSIS_PROVIDERS|LOCAL_SHADOW)=' "$ENVA" | tr '\n' ' ')"
 
 STEP="start AIAD"
 systemctl restart aiad-api aiad-web

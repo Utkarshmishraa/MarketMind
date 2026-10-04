@@ -29,6 +29,7 @@ from aiad.intelligence.contracts import (
 )
 from aiad.intelligence.safety import ContextRejected, check_context
 from aiad.models.registry import build_registry
+from aiad.providers import cli_agents
 from aiad.providers.ollama_discovery import DEFAULT_ENDPOINT, discover
 
 SUPPORTED = {(market.DOMAIN, market.TASK_EXPLAIN), (text.DOMAIN, text.TASK_GENERATE)}
@@ -62,6 +63,7 @@ def run_intelligence(
     endpoint: str = DEFAULT_ENDPOINT,
     transport: httpx.BaseTransport | None = None,
     snap: HardwareSnapshot | None = None,
+    providers: list[str] | None = None,
     **run_kw: Any,
 ) -> IntelligenceResult:
     if (req.domain, req.task) not in SUPPORTED:
@@ -69,7 +71,7 @@ def run_intelligence(
         return _rejected(req, f"unsupported domain/task {req.domain}/{req.task}; supported: {known}")
     if req.domain == text.DOMAIN:
         return _run_text(req, conn, max_attempts=max_attempts, endpoint=endpoint, transport=transport,
-                         snap=snap, **run_kw)
+                         snap=snap, providers=providers, **run_kw)
     try:
         check_context(req.context)
         ctx = market.DecisionContext.model_validate(req.context)
@@ -88,6 +90,31 @@ def run_intelligence(
     if quality["level"] != "LIVE_FRESH":
         base.warnings.append(f"Data quality is {quality['level']}: " + "; ".join(quality["reasons"][:4]))
 
+    order = providers or cli_agents.provider_order()
+    before, after = _split(order)
+    prompt = market.build_prompt(evidence)
+
+    def check_market(answer: str):
+        outcome = market.validate(text.clean(answer), evidence, quality)
+        return (outcome.output if not outcome.errors else None), outcome.checks, outcome.errors
+
+    def finish_market(output: dict, checks) -> IntelligenceResult:
+        base.status = "ok"
+        base.result = output
+        base.evidence_refs = market.evidence_refs(output)
+        base.uncertainty = output.get("uncertainty") or None
+        base.missing_information = output.get("missing_information", [])
+        base.validation = Validation(passed=True, checks=checks)
+        return base
+
+    won = _cloud_chain(base, before, prompt + "\n\nReturn the JSON object only.", check_market)
+    if won:
+        _shadow_local(req, conn, base, order)
+        return finish_market(*won)
+    if "local" not in order:
+        base.warnings.append("analysis unavailable: no configured provider answered")
+        return base
+
     snap = snap or snapshot()
     models = build_registry(discover(endpoint, transport=transport))
     decision = decide_model(
@@ -97,8 +124,9 @@ def run_intelligence(
         models, snap, conn,
     )
     if decision.action != "run_local" or decision.model_id is None:
-        base.warnings.append("analysis unavailable: " + decision.reason)
-        return base
+        base.warnings.append("local analysis unavailable: " + decision.reason)
+        won = _cloud_chain(base, after, prompt + "\n\nReturn the JSON object only.", check_market)
+        return finish_market(*won) if won else base
 
     think_ok = False
     if think_attempts > 0:
@@ -117,7 +145,7 @@ def run_intelligence(
         return think_options() if think_ok and n > max_attempts else {}
 
     trial = run_trial(
-        conn, market.build_prompt(evidence), validate, category=market.CATEGORY_EXPLAIN,
+        conn, prompt, validate, category=market.CATEGORY_EXPLAIN,
         validator_name="market-explain-grounded", attempt_options=options,
         max_attempts=max_attempts + (think_attempts if think_ok else 0), max_tokens=900,
         timeout=300.0, model=decision.model_id, json_mode=True, endpoint=endpoint,
@@ -137,21 +165,20 @@ def run_intelligence(
             usage.completion_tokens += a.result.completion_tokens or 0
             usage.seconds += a.result.total_seconds or 0.0
     usage.seconds = round(usage.seconds, 1)
-    base.model_path, base.usage = path, usage
+    base.model_path = base.model_path + path
+    base.usage.attempts += usage.attempts
+    base.usage.prompt_tokens += usage.prompt_tokens
+    base.usage.completion_tokens += usage.completion_tokens
+    base.usage.seconds = round(base.usage.seconds + usage.seconds, 1)
 
     outcome = last.get("outcome")
     if trial.passed and outcome is not None and outcome.output is not None:
-        base.status = "ok"
-        base.result = outcome.output
-        base.evidence_refs = market.evidence_refs(outcome.output)
-        base.uncertainty = outcome.output.get("uncertainty") or None
-        base.missing_information = outcome.output.get("missing_information", [])
-        base.validation = Validation(passed=True, checks=outcome.checks)
-        return base
+        return finish_market(outcome.output, outcome.checks)
     base.validation = Validation(passed=False, checks=outcome.checks if outcome else [])
     reasons = trial.final_errors or (outcome.errors if outcome else [])
     base.warnings.append("analysis unavailable: " + "; ".join(reasons[:3]))
-    return base
+    won = _cloud_chain(base, after, prompt + "\n\nReturn the JSON object only.", check_market)
+    return finish_market(*won) if won else base
 
 
 def _run_text(
@@ -162,6 +189,7 @@ def _run_text(
     endpoint: str,
     transport: httpx.BaseTransport | None,
     snap: HardwareSnapshot | None,
+    providers: list[str] | None = None,
     **run_kw: Any,
 ) -> IntelligenceResult:
     """`text/generate`: the host's own instructions, AIAD's model choice and output validation."""
@@ -176,6 +204,25 @@ def _run_text(
 
     base = IntelligenceResult(request_id=req.request_id, domain=req.domain, task=req.task, status="unavailable",
                               data_quality={"purpose": ctx.purpose})
+    order = providers or cli_agents.provider_order()
+    before, after = _split(order)
+    prompt = text.build_prompt(ctx)
+
+    def check_text(answer: str):
+        return text.validate(answer, ctx)
+
+    def finish_text(output: dict, checks) -> IntelligenceResult:
+        base.status = "ok"
+        base.result = output
+        base.validation = Validation(passed=True, checks=checks)
+        return base
+
+    won = _cloud_chain(base, before, prompt, check_text)
+    if won:
+        return finish_text(*won)
+    if "local" not in order:
+        base.warnings.append("generation unavailable: no configured provider answered")
+        return base
     snap = snap or snapshot()
     models = build_registry(discover(endpoint, transport=transport))
     decision = decide_model(
@@ -186,7 +233,8 @@ def _run_text(
     )
     if decision.action != "run_local" or decision.model_id is None:
         base.warnings.append("generation unavailable: " + decision.reason)
-        return base
+        won = _cloud_chain(base, after, prompt, check_text)
+        return finish_text(*won) if won else base
 
     last: dict[str, Any] = {}
 
@@ -196,7 +244,7 @@ def _run_text(
         return errors
 
     trial = run_trial(
-        conn, text.build_prompt(ctx), validate, category=text.CATEGORY, validator_name="text-generate",
+        conn, prompt, validate, category=text.CATEGORY, validator_name="text-generate",
         max_attempts=max_attempts, max_tokens=ctx.max_tokens, timeout=180.0, model=decision.model_id,
         json_mode=ctx.format == "json", endpoint=endpoint, transport=transport, snap=snap,
         repair_suffix="Return the complete corrected answer only.", **run_kw,
@@ -210,13 +258,72 @@ def _run_text(
             usage.prompt_tokens += a.result.prompt_tokens or 0
             usage.completion_tokens += a.result.completion_tokens or 0
             usage.seconds += a.result.total_seconds or 0.0
-    usage.seconds = round(usage.seconds, 1)
-    base.usage = usage
+    base.usage.attempts += usage.attempts
+    base.usage.prompt_tokens += usage.prompt_tokens
+    base.usage.completion_tokens += usage.completion_tokens
+    base.usage.seconds = round(base.usage.seconds + usage.seconds, 1)
     if trial.passed and last.get("output") is not None:
-        base.status = "ok"
-        base.result = last["output"]
-        base.validation = Validation(passed=True, checks=last.get("checks", []))
-        return base
+        return finish_text(last["output"], last.get("checks", []))
     base.validation = Validation(passed=False, checks=last.get("checks", []))
     base.warnings.append("generation unavailable: " + "; ".join((trial.final_errors or [])[:3]))
-    return base
+    won = _cloud_chain(base, after, prompt, check_text)
+    return finish_text(*won) if won else base
+
+
+# ---- provider order: local Qwen and, where a machine allows it, the Claude/Codex command-line tools ----
+
+def _split(order: list[str]) -> tuple[list[str], list[str]]:
+    """Cloud providers tried before local, and those tried after local fails."""
+    if "local" not in order:
+        return [p for p in order if p != "local"], []
+    i = order.index("local")
+    return order[:i], order[i + 1:]
+
+
+def _cloud_chain(base: IntelligenceResult, names: list[str], prompt: str, check):
+    """Ask each cloud provider in turn; the first validated answer wins. Every attempt is recorded."""
+    for name in names:
+        answer = cli_agents.ask(name, prompt)
+        base.usage.attempts += 1
+        base.usage.seconds = round(base.usage.seconds + answer.seconds, 1)
+        if answer.text is None:
+            base.model_path.append(ModelExecution(model_id=f"{name}-cli", mode="fast", location="cloud",
+                                                  outcome="error", failure_type=answer.failure))
+            base.warnings.append(f"{name}: {answer.failure} ({answer.detail})")
+            continue
+        output, checks, errors = check(answer.text)
+        if output is not None:
+            base.model_path.append(ModelExecution(model_id=f"{name}-cli", mode="fast", location="cloud", outcome="pass"))
+            return output, checks
+        base.model_path.append(ModelExecution(model_id=f"{name}-cli", mode="fast", location="cloud",
+                                              outcome="fail", failure_type="VALIDATION_FAILURE"))
+        base.warnings.append(f"{name}: answer failed validation ({'; '.join(errors[:2])})")
+    return None
+
+
+def _shadow_local(req: IntelligenceRequest, conn: sqlite3.Connection, cloud: IntelligenceResult,
+                  order: list[str]) -> None:
+    """When a cloud provider answered, local Qwen answers the same request in the background and both are
+    stored, so switching to local-only is decided on measured agreement (AIAD_LOCAL_SHADOW=1)."""
+    import os
+    import threading
+    from pathlib import Path
+
+    if os.environ.get("AIAD_LOCAL_SHADOW", "").lower() not in {"1", "true", "yes"} or "local" not in order:
+        return
+    path = conn.execute("PRAGMA database_list").fetchone()[2]
+    cloud_view = cloud.model_dump(mode="json")
+
+    def work() -> None:
+        from aiad.intelligence.comparison import record
+        from aiad.storage.db import connect, migrate
+
+        c = connect(Path(path))
+        migrate(c)
+        try:
+            local = run_intelligence(req, c, providers=["local"])
+            record(c, cloud_view, local.model_dump(mode="json"))
+        finally:
+            c.close()
+
+    threading.Thread(target=work, name="aiad-local-shadow", daemon=True).start()
