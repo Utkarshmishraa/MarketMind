@@ -1,0 +1,57 @@
+#!/usr/bin/env bash
+# Release gate: run every test suite against an exact commit before it is pushed to develop/main.
+#
+#   wsl -d Ubuntu-22.04 -- bash /mnt/d/Projects/MarketMind/scripts/release-gate.sh [commit]   (default HEAD)
+#
+# The commit is exported to a temporary directory (git archive), so uncommitted files in the shared checkout
+# (other agents, Codex) never make a run pass or fail. Exit 0 only when every suite passes; push only then:
+#   git push origin develop && git push origin develop:main
+# After the push, `marketmind update` builds the web clients, runs `marketmind verify` and rolls back on failure.
+set -uo pipefail
+
+REPO="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+COMMIT="${1:-HEAD}"
+MIA_PY="${MIA_PY:-/opt/marketmind/mia/.venv/bin/python}"
+# The deployed AIAD venv has no pytest; the dev venv does (pip install -e "aiad[dev]").
+AIAD_PY="${AIAD_PY:-$( [ -x /var/tmp/aiad-test/bin/python ] && echo /var/tmp/aiad-test/bin/python || echo /opt/marketmind/aiad/.venv/bin/python)}"
+WORK="$(mktemp -d /tmp/release-gate.XXXXXX)"
+trap 'rm -rf "$WORK"' EXIT
+
+sha="$(git -c safe.directory='*' -C "$REPO" rev-parse --short "$COMMIT")" || { echo "Unknown commit $COMMIT"; exit 2; }
+git -c safe.directory='*' -C "$REPO" archive "$COMMIT" | tar -x -C "$WORK" || { echo "git archive failed"; exit 2; }
+echo "Release gate for $sha in $WORK"
+
+failed=()
+run() {   # name, directory, command...
+  local name="$1" dir="$2"; shift 2
+  local log="$WORK/$name.log"
+  (cd "$dir" && PYTHONDONTWRITEBYTECODE=1 "$@") >"$log" 2>&1
+  local code=$?
+  if [ "$code" = 0 ]; then
+    echo "[PASS] $name — $(grep -E '[0-9]+ passed' "$log" | tail -1)"
+  elif [ "$code" = 5 ]; then
+    echo "[SKIP] $name — no tests collected"
+  else
+    echo "[FAIL] $name"; tail -25 "$log"; failed+=("$name")
+  fi
+}
+
+run "orchestrator+replay" "$WORK/mia" "$MIA_PY" -m pytest orchestrator/tests -q -p no:cacheprovider
+[ -d "$WORK/mia/insight_data/tests" ] && run "insight_data" "$WORK/mia" "$MIA_PY" -m pytest insight_data/tests -q -p no:cacheprovider
+for d in trade_tracker/tests market_observability/tests tests; do
+  [ -d "$WORK/mia/$d" ] && run "mia-$d" "$WORK/mia" "$MIA_PY" -m pytest "$d" -q -p no:cacheprovider
+done
+run "athena" "$WORK/mia/athena/app/ai" "$MIA_PY" -m pytest tests -q -p no:cacheprovider -k "not native_windows"
+# PYTHONPATH makes the exported source win over an editable install that points at the working tree.
+PYTHONPATH="$WORK/aiad/src" run "aiad" "$WORK/aiad" "$AIAD_PY" -m pytest tests -q -p no:cacheprovider
+
+js_bad=0
+for f in "$WORK"/mia/orchestrator/dashboard/*.js; do node --check "$f" >/dev/null 2>&1 || { echo "[FAIL] node --check $(basename "$f")"; js_bad=1; }; done
+[ "$js_bad" = 0 ] && echo "[PASS] dashboard JS syntax" || failed+=("dashboard-js")
+
+if [ "${#failed[@]}" -eq 0 ]; then
+  echo "RELEASE GATE PASSED for $sha — safe to push develop and main."
+  exit 0
+fi
+echo "RELEASE GATE FAILED for $sha: ${failed[*]} — do not push."
+exit 1

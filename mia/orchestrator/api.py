@@ -30,7 +30,7 @@ _INSTRUMENT_PATTERN = re.compile(
     r"^(NSE|BSE):([A-Z0-9][A-Z0-9&_-]*(?: [A-Z0-9&_-]+)*)$"
 )
 _DOCUMENTATION = {
-    "readme": _PROJECT_ROOT / "readme.md",
+    "readme": _PROJECT_ROOT / "README.md",   # case matters on the Linux deploy
     "athena-readme": _PROJECT_ROOT / "athena" / "README.md",
     "athena-deployment": _PROJECT_ROOT / "athena" / "docs" / "DEPLOYMENT.md",
     "athena-implementation-plan": (
