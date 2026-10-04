@@ -28,6 +28,7 @@ trap 'rm -f /var/lib/marketmind/maintenance' EXIT
 echo "[1/5] Clone MarketMind $REF to $MONO"
 git config --system --get-all safe.directory | grep -qxF "$SUITE_DIR" || git config --system --add safe.directory "$SUITE_DIR"
 git config --system --get-all safe.directory | grep -qxF "$MONO" || git config --system --add safe.directory "$MONO"
+for p in "$SUITE_DIR/.git" "$MONO/.git"; do git config --system --get-all safe.directory | grep -qxF "$p" || git config --system --add safe.directory "$p"; done
 install -d -o "$MIA_USER" -g "$MIA_USER" "$MONO"
 runuser -u "$MIA_USER" -- git clone --quiet --branch "$REF" "$SUITE_DIR" "$MONO"
 url="$(git -C "$SUITE_DIR" remote get-url origin 2>/dev/null || true)"
