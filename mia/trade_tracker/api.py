@@ -135,10 +135,13 @@ def create_app(repo: TradeRepository | None = None) -> FastAPI:
     async def log_trade(body: dict[str, Any]) -> dict[str, Any]:
         """Log a paper trade from a decision token.
 
-        Expected body: {decision_id, instrument, direction, state, entry_price?,
-                        exit_price?, pnl_points?, lot_size?, notes?}
+        Expected body: {decision_id, instrument, direction, state, lot_size, entry_price?,
+                        exit_price?, pnl_points?, notes?}
         state: OPEN | CLOSED | INVALIDATED | CANCELLED
         """
+        if not isinstance(body.get("lot_size"), int) or body["lot_size"] <= 0:
+            # T-146: no silent default lot (it was 25; NIFTY's lot is 65) — rupee P&L would be wrong.
+            raise HTTPException(422, "lot_size (contract lot from the instrument list) is required")
         trade_id = body.get("id") or str(uuid4())
         trade = {
             "id": trade_id,
@@ -149,7 +152,7 @@ def create_app(repo: TradeRepository | None = None) -> FastAPI:
             "entry_price": body.get("entry_price"),
             "exit_price": body.get("exit_price"),
             "pnl_points": body.get("pnl_points"),
-            "lot_size": int(body.get("lot_size", 25)),
+            "lot_size": body["lot_size"],
             "decision_id": body.get("decision_id"),
             "notes": body.get("notes", ""),
         }

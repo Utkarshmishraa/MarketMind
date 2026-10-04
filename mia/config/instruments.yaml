@@ -1,5 +1,7 @@
 # config/instruments.yaml — Canonical instrument definitions for Market Inteli Assist.
 # Update nifty50_constituents when NSE announces reconstitution (quarterly review).
+# lot_size: verified against the Kite NFO instrument list on 2026-10-04 (T-146). Option contracts carry their
+# own lot size from Kite at runtime; these values are only display/fallback and must be re-checked when NSE revises lots.
 
 instruments:
 
@@ -14,7 +16,7 @@ instruments:
     insight_symbol: "NIFTY 50"
     option_root: NIFTY
     strike_step: 50
-    lot_size: 25
+    lot_size: 65
     expiry_rule: weekly_thursday
     market_session: NSE_EQUITY
     enabled: true
@@ -30,7 +32,7 @@ instruments:
     insight_symbol: "NIFTY BANK"
     option_root: BANKNIFTY
     strike_step: 100
-    lot_size: 15
+    lot_size: 30
     expiry_rule: weekly_wednesday
     market_session: NSE_EQUITY
     enabled: false
@@ -46,7 +48,7 @@ instruments:
     insight_symbol: "NIFTY FIN SERVICE"
     option_root: FINNIFTY
     strike_step: 50
-    lot_size: 40
+    lot_size: 60
     expiry_rule: weekly_tuesday
     market_session: NSE_EQUITY
     enabled: false
@@ -62,7 +64,7 @@ instruments:
     insight_symbol: "NIFTY MID SELECT"
     option_root: MIDCPNIFTY
     strike_step: 25
-    lot_size: 75
+    lot_size: 120
     expiry_rule: weekly_monday
     market_session: NSE_EQUITY
     enabled: false

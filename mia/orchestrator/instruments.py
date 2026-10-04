@@ -110,7 +110,7 @@ class InstrumentRegistry:
                 insight_symbol="NIFTY 50",
                 option_root="NIFTY",
                 strike_step=50,
-                lot_size=25,
+                lot_size=65,  # NSE NIFTY lot (Kite instrument list, 4 Oct 2026; T-146)
                 expiry_rule="weekly_thursday",
                 market_session="NSE_EQUITY",
                 enabled=True,
