@@ -45,3 +45,28 @@ def test_athena_refuses_cross_site_writes_but_not_its_own_ui(monkeypatch, tmp_pa
     assert client.post("/session/notes", json={"text": "SIMULATED"}, headers={"Origin": "https://evil.example"}).status_code == 403
     assert client.post("/session/confirm", json={"step": "health_check"},
                        headers={"Origin": "http://127.0.0.1:3000"}).status_code != 403
+
+
+def test_dns_rebinding_cannot_reach_a_private_address(monkeypatch):
+    """Codex review of T-089: a host that resolves public first and private next must never be connected to."""
+    import socket
+
+    from src.services import company_research_service as crs
+
+    answers = iter(["93.184.216.34", "127.0.0.1", "127.0.0.1"])
+    monkeypatch.setattr(socket, "getaddrinfo",
+                        lambda host, port, **_k: [(socket.AF_INET, socket.SOCK_STREAM, 6, "", (next(answers), port))])
+    with pytest.raises(ValueError, match="private or local"):
+        crs._pinned_request("https://rebind.example/doc")
+
+
+def test_pinned_request_connects_to_the_verified_ip_with_the_real_name(monkeypatch):
+    import socket
+
+    from src.services import company_research_service as crs
+
+    monkeypatch.setattr(socket, "getaddrinfo",
+                        lambda host, port, **_k: [(socket.AF_INET, socket.SOCK_STREAM, 6, "", ("93.184.216.34", port))])
+    url, headers, extensions = crs._pinned_request("https://docs.example.com:8443/a?b=1")
+    assert url == "https://93.184.216.34:8443/a?b=1"
+    assert headers == {"Host": "docs.example.com:8443"} and extensions == {"sni_hostname": "docs.example.com"}

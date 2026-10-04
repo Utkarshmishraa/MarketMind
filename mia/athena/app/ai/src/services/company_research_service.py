@@ -166,6 +166,27 @@ def _public_https_url(url: str) -> str:
     return url
 
 
+def _pinned_request(url: str) -> tuple[str, dict[str, str], dict[str, str]]:
+    """Codex review of T-089 (DNS rebinding): resolve and verify once, then connect to that exact address.
+    The URL's host becomes the verified IP; the real name goes in Host and is used for TLS (SNI + certificate
+    check), so HTTPX never resolves the name a second time."""
+    import ipaddress
+    import socket
+    from urllib.parse import urlsplit, urlunsplit
+
+    _public_https_url(url)
+    parts = urlsplit(url)
+    infos = socket.getaddrinfo(parts.hostname, parts.port or 443, proto=socket.IPPROTO_TCP)
+    address = ipaddress.ip_address(infos[0][4][0])
+    if not address.is_global or address.is_multicast:   # re-check the address actually used
+        raise ValueError("Document URL points to a private or local address")
+    host = f"[{address}]" if address.version == 6 else str(address)
+    netloc = f"{host}:{parts.port}" if parts.port else host
+    pinned = urlunsplit((parts.scheme, netloc, parts.path or "/", parts.query, ""))
+    host_header = f"{parts.hostname}:{parts.port}" if parts.port else parts.hostname
+    return pinned, {"Host": host_header}, {"sni_hostname": parts.hostname}
+
+
 def _fetch_url_text(url: str) -> tuple[str, list[str]]:
     warnings: list[str] = []
     target = str(url or "").strip()
@@ -173,10 +194,11 @@ def _fetch_url_text(url: str) -> tuple[str, list[str]]:
         return "", warnings
     with httpx.Client(timeout=_DOC_FETCH_TIMEOUT_SECONDS, follow_redirects=False) as client:
         for _ in range(_MAX_REDIRECTS + 1):
-            _public_https_url(target)  # every hop is re-checked, so a redirect cannot reach a local service
-            with client.stream("GET", target) as streamed:
+            # every hop is re-checked and pinned to the verified address (no second DNS lookup at connect)
+            pinned, headers, extensions = _pinned_request(target)
+            with client.stream("GET", pinned, headers=headers, extensions=extensions) as streamed:
                 if streamed.is_redirect:
-                    target = str(streamed.url.join(streamed.headers.get("location", "")))
+                    target = str(httpx.URL(target).join(streamed.headers.get("location", "")))
                     continue
                 streamed.raise_for_status()
                 body = bytearray()
@@ -184,7 +206,9 @@ def _fetch_url_text(url: str) -> tuple[str, list[str]]:
                     body.extend(chunk)
                     if len(body) > _MAX_DOC_BYTES:
                         raise ValueError("Document is larger than 2 MB")
-                response = httpx.Response(streamed.status_code, headers=streamed.headers, content=bytes(body),
+                # iter_bytes() already decompressed the body; drop content-encoding so it is not decoded twice
+                plain = {k: v for k, v in streamed.headers.items() if k.lower() not in ("content-encoding", "content-length")}
+                response = httpx.Response(streamed.status_code, headers=plain, content=bytes(body),
                                           request=streamed.request)
             break
         else:
