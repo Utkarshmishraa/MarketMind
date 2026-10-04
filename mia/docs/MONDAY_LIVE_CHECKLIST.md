@@ -74,7 +74,7 @@
 ## After session (after 15:30 IST)
 
 ### 10. Archive the session (T-001 output)
-- [ ] Wait for `replay_lab/tools/fetch_minute_history.py` to archive today's bars
+- [ ] **Skip on 5 Oct** (deployed version overwrites stored history; archived later with the fixed tool, board T-107): `replay_lab/tools/fetch_minute_history.py` archives today's bars
   ```
   python -m replay_lab.tools.fetch_minute_history --from 2026-10-05 --to 2026-10-05
   ```

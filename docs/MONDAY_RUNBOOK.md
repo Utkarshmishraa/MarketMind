@@ -68,7 +68,9 @@ MIA keeps running regardless. Look at `ai-validations` `error_code`:
 
 ## 16–17. After the close
 
-1. `cd /opt/mia && sudo -u mia .venv/bin/python -m replay_lab.tools.fetch_minute_history --from 2026-10-05 --to 2026-10-05` (archive 1-min bars for outcome analysis).
+1. **Do not run `fetch_minute_history` on Monday**, even though the recorder prints it at the end: the version deployed on
+   this machine overwrites each symbol's stored history with only the requested day. Claude archives the bars with the
+   fixed (merging) tool after the deploy (board T-107); Kite keeps minute history available, so nothing is lost by waiting.
 2. Copy the DB for analysis: `sqlite3 /opt/mia/orchestrator/data/orchestrator.sqlite3 ".backup /tmp/orchestrator-2026-10-05.sqlite3"`.
 3. Per signal: `SELECT d.created_at, d.decision, v.status, v.error_code, v.latency_ms FROM decisions d LEFT JOIN ai_validations v ON v.decision_id=d.id WHERE d.created_at LIKE '2026-10-05%' AND d.decision!='NO_TRADE';`
    Evidence for any row: `GET /api/orchestrator/evidence/{decision_id}/image` or `decision_evidence`.

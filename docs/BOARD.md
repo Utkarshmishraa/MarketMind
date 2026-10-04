@@ -13,11 +13,11 @@ history. MIA's **Development** page reads this file.
 **Statuses**: TODO → IN PROGRESS → IN REVIEW → DONE (or BLOCKED with the reason). Work happens on MarketMind `develop`.
 
 <!-- status:start -->
-**Status at a glance** — generated 04 Oct 2026 20:47 IST (after `e1431f1`) by `python scripts/board_summary.py`; do not edit by hand.
+**Status at a glance** — generated 04 Oct 2026 20:48 IST (after `3eff436`) by `python scripts/board_summary.py`; do not edit by hand.
 
 | Owner | IN PROGRESS | IN REVIEW | BLOCKED | TODO | BACKLOG | DONE |
 |---|---|---|---|---|---|---|
-| Claude |  | 7 | 2 | 6 | 13 | 6 |
+| Claude |  | 7 | 2 | 6 | 13 | 7 |
 | Codex |  |  |  | 5 | 3 |  |
 | User | 1 |  | 1 | 4 | 2 |  |
 
@@ -34,7 +34,7 @@ history. MIA's **Development** page reads this file.
 |---|---|---|---|---|---|
 | T-105 | Pre-open: log in to Zerodha (MIA → Settings) before 09:15; `wsl -- marketmind health` all PASS; Orchestrator shows SHADOW and forwarding OFF; recorder timer started at 08:50 (`wsl -- systemctl status mia-recorder-20261005`) | User | Claude | TODO | Checklist `docs/MONDAY_RUNBOOK.md` §1–12 done before 09:15 |
 | T-106 | During the session: note anything odd (wrong price, stale pill, missing/duplicate alert, AI status ERROR) with time; screenshots of Liquide alerts as they arrive (with receive time) | User | Claude | TODO | Notes + screenshots in `evidence/daily_trades/2026-10-05/` |
-| T-107 | After the close: archive 1-minute bars, export the day's decisions + `ai_validations`, replay Monday against live events, AIAD validation summary (status counts, latency, failures) | Claude | User | TODO | `evidence/testing/2026-10-05/SESSION_REVIEW.md` with counts and findings |
+| T-107 | After the close: archive 1-minute bars with the fixed merging `fetch_minute_history` (after deploy; never the old deployed copy), export the day's decisions + `ai_validations`, replay Monday against live events, AIAD validation summary (status counts, latency, failures) | Claude | User | TODO | `evidence/testing/2026-10-05/SESSION_REVIEW.md` with counts and findings |
 | T-123 | Session control page in MIA (`/session`): each user action (Zerodha login, health, SHADOW/forwarding, recorder, notes, Liquide screenshots) with a button and a warning tooltip | Claude | Codex | IN REVIEW | Built and tested on `develop`; first real use Tuesday after deploy |
 
 ## P1 — This week (stabilise and finish the MIA/AIAD split)
@@ -97,6 +97,7 @@ history. MIA's **Development** page reads this file.
 | ID | Task | Owner | Reviewer | Status | Scope / acceptance |
 |---|---|---|---|---|---|
 | T-099 | Review of Codex's 4 Oct pre-open fixes (credentials, Insight option evidence, chart/replay UI) | Claude | — | DONE (4 Oct) — approved with notes, `docs/reviews/T-099-codex-preopen-fixes.md` | Follow-ups T-125, T-126 |
+| T-127 | `fetch_minute_history` overwrote a symbol's whole stored history when fetching one new day; now merges by timestamp (atomic write); Monday runbooks say not to run the old deployed copy | Claude | — | DONE (4 Oct) | Test added; Orchestrator 227 pass |
 | T-028 | Daily Liquide-vs-MIA reference comparison scheduled in WSL (`aiad-reference-daily`, weekdays 16:30 IST) | Claude | — | DONE (4 Oct, `ab9a959`) | Part of T-104 |
 | T-124 | MIA-T-101: `/api/orchestrator/paper-trades` returned HTTP 500 in production (wrong settings object) | Claude | — | DONE (4 Oct, `de745cd`) | Regression test; Orchestrator 221 pass |
 | T-098 | MIA → AIAD advisory validation of WATCH/ARMED/ALERT decisions, `ai_validations` trace | Claude | — | DONE (4 Oct, deployed `fb7f238`) | E2E: qwen3:8b 52 s, hand-off 10 ms |
