@@ -123,7 +123,39 @@ def main() -> int:
         status = get("http://127.0.0.1:8000/news/consolidated?window=24h", 60)[0]
         record(status == 200, "news consolidated", f"HTTP {status}", "mia-athena")
 
-    # 5. report
+    # 5. Orchestrator dashboard essentials: /health must answer inside the dashboard's 8 s limit (otherwise every
+    #    SERVICE HEALTH chip shows "unavailable"), and replay of a recent session must not return 500.
+    if "mia-orchestrator" not in pending:
+        t0 = time.monotonic()
+        status, _, body = get("http://127.0.0.1:8001/health", 30)
+        secs = round(time.monotonic() - t0, 1)
+        try:
+            keys = json.loads(body) if status == 200 else {}
+        except ValueError:
+            keys = {}
+        unhealthy = [k for k in ("orchestrator", "athena", "tracker") if keys.get(k) != "healthy"]
+        record(status == 200 and secs < 8 and not unhealthy, "orchestrator /health (dashboard SERVICE HEALTH)",
+               f"HTTP {status} in {secs}s; not healthy: {', '.join(unhealthy) or 'none'}; insight={keys.get('insight')}",
+               "mia-orchestrator")
+        day = started.date()
+        for _ in range(7):                       # most recent weekday before today
+            day -= timedelta(days=1)
+            if day.weekday() < 5:
+                break
+        req = urllib.request.Request("http://127.0.0.1:8001/api/orchestrator/replay/kite", method="POST",
+                                     data=json.dumps({"session_date": day.isoformat()}).encode(),
+                                     headers={"Content-Type": "application/json"})
+        try:
+            with urllib.request.urlopen(req, timeout=120) as r:
+                code, text = r.status, ""
+        except urllib.error.HTTPError as e:
+            code, text = e.code, e.read().decode("utf-8", "replace")[:160]
+        except Exception as e:  # noqa: BLE001
+            code, text = type(e).__name__, str(e)[:160]
+        # 200 = replayed; 422/503 = a stated reason (holiday, Kite not logged in) — only 500/no answer is a failure
+        record(code in (200, 422, 503), f"orchestrator replay {day.isoformat()}", f"HTTP {code} {text}".strip(), "mia-orchestrator")
+
+    # 6. report
     REPORT_DIR.mkdir(parents=True, exist_ok=True)
     commit = subprocess.run(["git", "-C", "/opt/mia", "rev-parse", "--short", "HEAD"], capture_output=True, text=True).stdout.strip()
     report = REPORT_DIR / f"{started.strftime('%Y%m%d-%H%M%S')}.md"

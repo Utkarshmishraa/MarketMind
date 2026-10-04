@@ -506,6 +506,9 @@ def create_app(
 
         except OSError as exc:
             raise HTTPException(503, "Saved broker session is unavailable") from exc
+        except Exception as exc:  # noqa: BLE001 — say what failed instead of a bare 500 (RTX report, 5 Oct)
+            _log.exception("Kite replay %s failed", key)
+            raise HTTPException(500, f"Replay failed: {type(exc).__name__}: {str(exc)[:200]}") from exc
 
     @app.post("/api/orchestrator/replay/day")
     async def replay_session(body: ReplayRequest):
