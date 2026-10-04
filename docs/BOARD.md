@@ -13,12 +13,12 @@ history. MIA's **Development** page reads this file.
 **Statuses**: TODO → IN PROGRESS → IN REVIEW → DONE (or BLOCKED with the reason). Work happens on MarketMind `develop`.
 
 <!-- status:start -->
-**Status at a glance** — generated 04 Oct 2026 20:26 IST (after `e574068`) by `python scripts/board_summary.py`; do not edit by hand.
+**Status at a glance** — generated 04 Oct 2026 20:27 IST (after `8a7c37f`) by `python scripts/board_summary.py`; do not edit by hand.
 
 | Owner | IN PROGRESS | IN REVIEW | BLOCKED | TODO | BACKLOG | DONE |
 |---|---|---|---|---|---|---|
-| Claude |  | 3 | 2 | 11 | 12 | 5 |
-| Codex |  |  |  | 4 | 3 |  |
+| Claude |  | 3 | 2 | 10 | 13 | 6 |
+| Codex |  |  |  | 5 | 3 |  |
 | User | 1 |  | 1 | 4 | 2 |  |
 
 **In Progress:** T-120 (User)
@@ -36,7 +36,6 @@ history. MIA's **Development** page reads this file.
 | T-106 | During the session: note anything odd (wrong price, stale pill, missing/duplicate alert, AI status ERROR) with time; screenshots of Liquide alerts as they arrive (with receive time) | User | Claude | TODO | Notes + screenshots in `evidence/daily_trades/2026-10-05/` |
 | T-107 | After the close: archive 1-minute bars, export the day's decisions + `ai_validations`, replay Monday against live events, AIAD validation summary (status counts, latency, failures) | Claude | User | TODO | `evidence/testing/2026-10-05/SESSION_REVIEW.md` with counts and findings |
 | T-123 | Session control page in MIA (`/session`): each user action (Zerodha login, health, SHADOW/forwarding, recorder, notes, Liquide screenshots) with a button and a warning tooltip | Claude | Codex | IN REVIEW | Built and tested on `develop`; first real use Tuesday after deploy |
-| T-099 | Review Codex's 4 Oct pre-open fixes already running in `/opt/mia` (credential refresh, Insight option reader, chart/replay UI; commit `ab8fc75`) | Claude | — | TODO | Review notes; defects become tickets |
 
 ## P1 — This week (stabilise and finish the MIA/AIAD split)
 
@@ -60,6 +59,7 @@ history. MIA's **Development** page reads this file.
 | T-120 | Install the RTX 5070 Ti analysis machine: `docs/RTX5070TI_SETUP.md` §1 (`bootstrap.ps1 -AnalysisProviders "claude,codex,local" -LocalShadow -InstallCloudCli`) | User | Claude | IN PROGRESS (4 Oct evening, user installing) | Both apps open, `marketmind health` PASS, Qwen 14B pulled |
 | T-121 | Log the Claude and Codex CLIs in as the service user and run `marketmind ai check` (`docs/RTX5070TI_SETUP.md` §2) | User | Claude | TODO | Both show OK (or RATE_LIMITED when at limit) |
 | T-122 | Weekly review of `marketmind ai compare` + sampled answers; propose the provider order change towards local-only | Claude | User | TODO | Written recommendation with numbers |
+| T-125 | Make `ProviderManager._zerodha_credentials()` public (`zerodha_credentials()`) and use it in `mia/orchestrator/api.py` (3 call sites) and `providers.py`; no behaviour change | Codex | Claude | TODO | `python -m pytest orchestrator/tests -q` passes |
 | T-115 | Review Claude's T-104 web-client changes (read-only): `components/ResearchWorkspace.jsx`, `components/MarketResearchPanel.jsx`, `app/chat/page.jsx`, `lib/aiad.js`, `lib/api-client.js` | Codex | — | TODO | Review notes: broken links, dead imports, accessibility |
 
 ## P2 — AIAD platform
@@ -89,12 +89,14 @@ history. MIA's **Development** page reads this file.
 | T-025 | Datasets: SelectionExample writer and leakage tests (with T-026 contract metadata, T-029 reviewed dataset) | Claude | — | BACKLOG | |
 | T-052 | Decide: separate model-selection and untouched chronological test periods | User | Claude | BACKLOG | Decision needed before T-021 |
 | T-053 | Decide: replay gap, cost and ambiguous-bar handling | User | Claude | BACKLOG | |
+| T-126 | Insight option evidence for BANKNIFTY and stock options (validator accepts only NIFTY today) | Claude | — | BACKLOG | Same strictness per symbol |
 | T-119 | Option-selling analysis (explicitly out of scope until buying is validated) | Claude | User | BACKLOG | |
 
 ## Done (most recent first; history before 4 Oct is in the archived boards)
 
 | ID | Task | Owner | Reviewer | Status | Scope / acceptance |
 |---|---|---|---|---|---|
+| T-099 | Review of Codex's 4 Oct pre-open fixes (credentials, Insight option evidence, chart/replay UI) | Claude | — | DONE (4 Oct) — approved with notes, `docs/reviews/T-099-codex-preopen-fixes.md` | Follow-ups T-125, T-126 |
 | T-028 | Daily Liquide-vs-MIA reference comparison scheduled in WSL (`aiad-reference-daily`, weekdays 16:30 IST) | Claude | — | DONE (4 Oct, `ab9a959`) | Part of T-104 |
 | T-124 | MIA-T-101: `/api/orchestrator/paper-trades` returned HTTP 500 in production (wrong settings object) | Claude | — | DONE (4 Oct, `de745cd`) | Regression test; Orchestrator 221 pass |
 | T-098 | MIA → AIAD advisory validation of WATCH/ARMED/ALERT decisions, `ai_validations` trace | Claude | — | DONE (4 Oct, deployed `fb7f238`) | E2E: qwen3:8b 52 s, hand-off 10 ms |
