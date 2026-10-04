@@ -14,6 +14,11 @@ def _utc_iso(dt: datetime | None = None) -> str:
     return t.astimezone(timezone.utc).isoformat()
 
 
+def _parse_time(value: str) -> datetime:
+    """ISO timestamps as stored by pydantic ("...Z") on Python 3.10, whose fromisoformat rejects "Z"."""
+    return datetime.fromisoformat(value.replace("Z", "+00:00"))
+
+
 def _json(value: Any) -> str:
     return json.dumps(value, separators=(",", ":"), sort_keys=True, allow_nan=False)
 
@@ -165,6 +170,53 @@ class TradeRepository:
             if row and row["payload"] != payload:
                 raise ValueError("Original trade setup is immutable")
             conn.execute("INSERT OR IGNORE INTO tracked_setups(trade_id,payload,state) VALUES (?,?,'ACTIVE')", (setup.trade_id, payload))
+
+    def risk_day(self, trade_date: str) -> dict:
+        """Account-wide risk state for one IST trading day (T-020 part 2), rebuilt from tracked setups and
+        their lifecycle events so it survives Orchestrator restarts. Every tracked option setup counts
+        (SHADOW setups are tracked as PAPER, so the limits behave as if the hypothetical trades were taken).
+        Loss is in option premium points (exit premium - entry) and in rupees (x lot size)."""
+        from datetime import timedelta
+        ist = timezone(timedelta(hours=5, minutes=30))
+        terminal_loss, terminal = {"STOP_HIT"}, {"TARGET_2_HIT", "STOP_HIT", "INVALIDATED", "EXPIRED"}
+        closed, taken, last_trade_at, last_stop_at = [], 0, None, None
+        with self.connect() as conn:
+            setups = conn.execute("SELECT trade_id, payload FROM tracked_setups").fetchall()
+            for row in setups:
+                setup = json.loads(row["payload"])
+                triggered = _parse_time(setup["triggered_at"]).astimezone(ist)
+                if triggered.date().isoformat() != trade_date:
+                    continue
+                taken += 1
+                last_trade_at = max(filter(None, (last_trade_at, triggered)))
+                events = [json.loads(e["payload"]) for e in conn.execute(
+                    "SELECT payload FROM lifecycle_events WHERE trade_id=?", (row["trade_id"],)).fetchall()]
+                end = next((e for e in sorted(events, key=lambda e: e["event_timestamp"])
+                            if e.get("event_type") in terminal), None)
+                if end is None:
+                    continue
+                ended = _parse_time(end["event_timestamp"]).astimezone(ist)
+                pnl = end.get("pnl_points")
+                if pnl is None and end["event_type"] == "STOP_HIT":
+                    pnl = setup["stop"] - setup["entry"]
+                closed.append((ended, end["event_type"], pnl, setup.get("lot_size") or 1))
+                if end["event_type"] in terminal_loss:
+                    last_stop_at = max(filter(None, (last_stop_at, ended)))
+        closed.sort(key=lambda c: c[0])
+        consecutive = 0
+        for _, event_type, pnl, _ in reversed(closed):
+            if event_type == "STOP_HIT" or (pnl is not None and pnl < 0):
+                consecutive += 1
+            else:
+                break
+        known = [(pnl, lot) for _, _, pnl, lot in closed if pnl is not None]
+        net = sum(p for p, _ in known)
+        return {"trade_date": trade_date, "source": "TRACKER", "trades_taken": taken, "trades_closed": len(closed),
+                "consecutive_losses": consecutive,
+                "daily_loss_premium_points": round(max(0.0, -net), 2), "net_premium_points": round(net, 2),
+                "daily_loss_rupees": round(max(0.0, -sum(p * lot for p, lot in known)), 2),
+                "last_stop_at": last_stop_at.isoformat() if last_stop_at else None,
+                "last_trade_at": last_trade_at.isoformat() if last_trade_at else None}
 
     def tracked_trades(self):
         with self.connect() as conn:

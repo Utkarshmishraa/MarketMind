@@ -83,6 +83,29 @@ class RiskEngine:
     def __init__(self, config_path: Path = _RISK_CONFIG) -> None:
         self._config = self._load_config(config_path)
         self._stats = DailyStats(date=self._today())
+        self._day_state_unavailable = False
+
+    def sync_daily_state(self, state: dict[str, Any] | None) -> None:
+        """Replace today's counters with the Trade Tracker's account-wide day state (T-020 part 2), so limits
+        survive restarts and count every tracked trade. None = the Tracker could not be read: entries block
+        with DAILY_RISK_STATE_UNAVAILABLE until it can (fail closed, never assume a clean day)."""
+        self._reset_if_new_day()
+        if state is None or state.get("trade_date") != self._stats.date:
+            self._day_state_unavailable = True
+            return
+        def stamp(value):
+            return datetime.fromisoformat(value) if value else None
+        try:
+            self._stats.trades_taken = int(state["trades_taken"])
+            self._stats.consecutive_losses = int(state["consecutive_losses"])
+            # Option premium points (the Tracker records premiums); the configured limit's unit is pending (T-152).
+            self._stats.daily_loss_points = float(state["daily_loss_premium_points"])
+            self._stats.last_stop_at = stamp(state.get("last_stop_at"))
+            self._stats.last_trade_at = stamp(state.get("last_trade_at"))
+        except (KeyError, TypeError, ValueError):
+            self._day_state_unavailable = True
+            return
+        self._day_state_unavailable = False
 
     def _load_config(self, path: Path) -> dict[str, Any]:
         if path.exists() and _YAML:
@@ -170,6 +193,10 @@ class RiskEngine:
                 human.append(f"Current IST time is past the last entry cutoff of {cutoff_str}")
         except ValueError:
             pass
+
+        if self._day_state_unavailable:
+            issues.append("DAILY_RISK_STATE_UNAVAILABLE")
+            human.append("Today's trade count, losses and cooldown could not be read from the Trade Tracker")
 
         max_trades: int = trading.get("max_trades_per_day", 2)
         if self._stats.trades_taken >= max_trades:

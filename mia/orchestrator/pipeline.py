@@ -308,6 +308,8 @@ async def run_analysis(
         is_expiry_day=sess.is_expiry_caution_period(),
         minutes_to_close=sess.minutes_to_close(),
     )
+    if settings.trade_tracker_url:
+        risk_engine.sync_daily_state(await _tracker_day_state(settings.trade_tracker_url))
     risk_result = risk_engine.evaluate(risk_ctx)
     context = broader_context(closed, now)
     context["15m"]["regime"] = higher_tf_regime
@@ -355,6 +357,18 @@ async def run_analysis(
         },
         "mode": "LIVE",
     }
+
+
+async def _tracker_day_state(base_url: str) -> dict[str, Any] | None:
+    """Account-wide daily risk state from the Trade Tracker; None when it cannot be read (risk fails closed)."""
+    try:
+        async with httpx.AsyncClient(timeout=3.0) as client:
+            response = await client.get(f"{base_url.rstrip('/')}/api/tracker/risk-day")
+            response.raise_for_status()
+            return response.json()
+    except (httpx.HTTPError, ValueError):
+        _log.warning("Trade Tracker day state unavailable; new entries blocked")
+        return None
 
 
 def _unavailable(reason: str) -> dict[str, Any]:

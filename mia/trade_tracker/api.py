@@ -120,6 +120,13 @@ def create_app(repo: TradeRepository | None = None) -> FastAPI:
         except ValueError as exc:
             raise HTTPException(422, str(exc)) from exc
 
+    @app.get("/api/tracker/risk-day")
+    async def risk_day(date: str | None = Query(default=None, pattern=r"^\d{4}-\d{2}-\d{2}$")) -> dict[str, Any]:
+        """Account-wide daily risk state (trades, consecutive losses, loss, last stop) for Orchestrator's risk engine."""
+        from datetime import timedelta
+        day = date or datetime.now(timezone(timedelta(hours=5, minutes=30))).date().isoformat()
+        return _repo.risk_day(day)
+
     @app.get("/api/tracker/status")
     async def status() -> dict[str, str]:
         return {"service": "trade-tracker", "status": "ok"}
