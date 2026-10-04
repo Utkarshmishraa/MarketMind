@@ -395,6 +395,32 @@ def create_app(
     def knowledge_purge(body: KnowledgePurge, client: str = Depends(client_guard)) -> dict:
         return knowledge.purge_source_type(body.source_type)
 
+    @app.get("/v1/operations/jobs")
+    def operations_jobs(client: str = Depends(client_guard)) -> dict:
+        """AIAD's scheduled jobs for a host's batch page: evidence intake and daily reference comparison."""
+        from aiad.knowledge.intake import recent_runs
+
+        runs = recent_runs(20)
+        conn = open_db()
+        try:
+            refs = conn.execute("SELECT session, created_at, status FROM reference_reports "
+                                "ORDER BY id DESC LIMIT 20").fetchall()
+        finally:
+            conn.close()
+        return {"jobs": [
+            {"id": "aiad-knowledge-intake", "name": "Decision evidence intake", "owner": "AIAD / Knowledge",
+             "interval_seconds": 120, "status": runs[0]["status"] if runs else "NO_RUNS",
+             "last_run_at": runs[0]["at"] if runs else None,
+             "history": [{"at": r["at"], "status": r["status"], "observed": r.get("observed"),
+                          "indexed": r.get("indexed"), "error_count": len(r.get("errors") or [])} for r in runs],
+             "coverage": runs[0]["coverage"] if runs else "Not run yet."},
+            {"id": "aiad-reference-daily", "name": "Daily reference comparison (Liquide vs MIA)",
+             "owner": "AIAD / Reference", "interval_seconds": 86400,
+             "status": refs[0][2] if refs else "NO_RUNS", "last_run_at": refs[0][1] if refs else None,
+             "history": [{"at": r[1], "session": r[0], "status": r[2]} for r in refs],
+             "coverage": "One report per session at 16:30 IST on weekdays; NO_REFERENCE means no alerts were recorded."},
+        ]}
+
     # Read-only views of the same store for AIAD's own UI (browser session token).
     @app.get("/v1/data/knowledge/search", dependencies=[Depends(guard)])
     def knowledge_search_ui(q: str = "", symbol: str | None = None, source_type: str | None = None,

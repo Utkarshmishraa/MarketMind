@@ -2,7 +2,7 @@
 
 MIA decides WHAT is worth remembering (news it ingested, market events, ticker snapshots, Orchestrator
 evidence, research documents) and publishes it to AIAD's knowledge API; searches are answered by AIAD.
-MIA keeps only its own intake queue tables (knowledge_bridge outbox) in its database.
+Orchestrator decision evidence is pulled by AIAD itself (aiad-knowledge-intake timer).
 
 When AIAD is unavailable: publishing returns {"locked": True} so callers retry later, searches return an
 empty, explicitly unavailable result, and metrics say "offline". Deterministic MIA features never depend
@@ -214,7 +214,7 @@ def search_knowledge(query: str, *, limit: int = 5, symbol: str | None = None, s
 
 def list_documents(limit: int = 20, symbol: str | None = None, source_type: str | None = None) -> dict:
     body = _get("/v1/knowledge/documents", {"limit": limit, "symbol": symbol, "source_type": source_type})
-    return body if body is not None else {"count": 0, "documents": [], "status": "unavailable"}
+    return body if body is not None else {"count": 0, "items": [], "status": "unavailable"}
 
 
 def get_metrics() -> dict:
@@ -235,3 +235,13 @@ def purge_source_type(source_type: str) -> dict:
         return r.json()
     except (httpx.HTTPError, ValueError) as exc:
         return {"sourceType": source_type, "documents": 0, "locked": True, "error": type(exc).__name__}
+
+
+def aiad_jobs() -> list[dict]:
+    """AIAD's scheduled jobs for MIA's Batch page; one UNAVAILABLE row when AIAD cannot be asked."""
+    body = _get("/v1/operations/jobs", {}, timeout=5.0)
+    if body is None:
+        return [{"id": "aiad-jobs", "name": "AIAD jobs (evidence intake, daily reference)", "owner": "AIAD",
+                 "status": "UNAVAILABLE", "history": [], "result": {},
+                 "coverage": "AIAD is not configured or not reachable; its jobs cannot be shown."}]
+    return list(body.get("jobs") or [])

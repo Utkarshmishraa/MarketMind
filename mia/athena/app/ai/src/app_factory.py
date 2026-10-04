@@ -188,17 +188,15 @@ async def lifespan(app: FastAPI):
         backtest_years=settings.backtest_years,
     )
 
-    bridge_enabled = 'PYTEST_CURRENT_TEST' not in os.environ and 'pytest' not in __import__('sys').modules
-    if bridge_enabled:
-        from src.services.knowledge_bridge import start as start_bridge, stop as stop_bridge
-        start_bridge()
+    # Decision-evidence intake for the knowledge store now runs in AIAD (aiad-knowledge-intake timer).
+    workers_enabled = 'PYTEST_CURRENT_TEST' not in os.environ and 'pytest' not in __import__('sys').modules
+    if workers_enabled:
         from src.services.trade_journal import start as start_journal, stop as stop_journal
         start_journal()
     try:
         yield
     finally:
-        if bridge_enabled:
-            stop_bridge()
+        if workers_enabled:
             stop_journal()
 
     log.event(

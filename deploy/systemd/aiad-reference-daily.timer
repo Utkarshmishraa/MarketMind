@@ -1,0 +1,10 @@
+[Unit]
+Description=AIAD daily reference comparison, weekdays 16:30 IST
+PartOf=marketmind.target
+
+[Timer]
+OnCalendar=Mon..Fri 16:30 Asia/Kolkata
+Persistent=true
+
+[Install]
+WantedBy=marketmind.target

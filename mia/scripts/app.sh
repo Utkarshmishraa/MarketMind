@@ -83,11 +83,10 @@ doctor() {
   nvsmi="$(command -v nvidia-smi || echo /usr/lib/wsl/lib/nvidia-smi)"
   if [ -x "$nvsmi" ] && "$nvsmi" >/dev/null 2>&1; then pass "GPU: $("$nvsmi" --query-gpu=name,memory.total --format=csv,noheader | head -1)"
   else warn "No GPU visible in WSL (AI runs on CPU)"; fi
-  # Any Ollama answering on loopback counts (inside WSL, or the Windows app via mirrored networking).
-  models="$(curl -s -m 5 http://127.0.0.1:11434/api/tags 2>/dev/null | jq -r '[.models[].name] | join(" ")' 2>/dev/null)"
-  if [ -n "$models" ]; then pass "Ollama models: $models"
-  elif curl -s -m 3 http://127.0.0.1:11434/api/version >/dev/null 2>&1; then warn "Ollama has no models (ollama pull qwen3:8b)"
-  else warn "Ollama not reachable on 127.0.0.1:11434"; fi
+  # MIA runs no models: AI features come from AIAD (its API answers 401 without a token, which still proves it is up).
+  aiad="$(curl -s -o /dev/null -m 5 -w '%{http_code}' http://127.0.0.1:8766/v1/intelligence/status 2>/dev/null)"
+  if [ "$aiad" = 401 ] || [ "$aiad" = 200 ]; then pass "AIAD reachable (AI features)"
+  else warn "AIAD not reachable on 127.0.0.1:8766 (AI features off; market features unaffected)"; fi
 
   free_gb="$(df -BG --output=avail "$APP_DIR" | tail -1 | tr -dc 0-9)"
   [ "${free_gb:-0}" -ge 5 ] && pass "Disk: ${free_gb} GB free" || warn "Disk: only ${free_gb} GB free"

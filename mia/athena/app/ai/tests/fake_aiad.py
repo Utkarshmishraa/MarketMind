@@ -48,6 +48,10 @@ class FakeAiad:
             for k in gone:
                 del self.documents[k]
             return httpx.Response(200, json={"sourceType": json["source_type"], "documents": len(gone)}, request=request)
+        if path == "/v1/operations/jobs":
+            return httpx.Response(200, json={"jobs": [{"id": "aiad-knowledge-intake", "name": "Decision evidence intake",
+                                                       "owner": "AIAD / Knowledge", "status": "OK", "history": []}]},
+                                  request=request)
         return httpx.Response(404, json={"detail": "not found"}, request=request)
 
 

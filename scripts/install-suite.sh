@@ -7,7 +7,7 @@ set -Eeuo pipefail
 PATH="$(printf '%s' "$PATH" | tr ':' '\n' | grep -v '^/mnt/' | paste -sd:)"; export PATH
 SUITE_DIR="$(cd "$(dirname "$(readlink -f "${BASH_SOURCE[0]}")")/.." && pwd)"
 AIAD_SOURCE="$SUITE_DIR/aiad"; AIAD_REF="claude/market-intelligence-1"
-AIAD_DIR=/opt/aiad; DATA_HOME=/var/lib/aiad; MIA_USER=mia; UPDATE=0
+AIAD_DIR=/opt/aiad; DATA_HOME=/var/lib/aiad; MIA_USER=mia; UPDATE=0; SKIP_MODELS=0
 LOG=/var/log/marketmind-install.log
 while [ $# -gt 0 ]; do
   case "$1" in
@@ -16,6 +16,7 @@ while [ $# -gt 0 ]; do
     --aiad-dir) AIAD_DIR="$2"; shift 2 ;;
     --user) MIA_USER="$2"; shift 2 ;;
     --update) UPDATE=1; shift ;;
+    --skip-models) SKIP_MODELS=1; shift ;;
     *) echo "Unknown option $1"; exit 2 ;;
   esac
 done
@@ -24,6 +25,7 @@ STEP=init
 pass() { printf '\033[32m[PASS]\033[0m %s\n' "$*" | tee -a "$LOG" >&3; }
 info() { printf '       %s\n' "$*" | tee -a "$LOG" >&3; }
 fail() { printf '\033[31m[FAIL]\033[0m %s\n' "$*" | tee -a "$LOG" >&3; exit 1; }
+warn_() { printf '\033[33m[WARN]\033[0m %s\n' "$*" | tee -a "$LOG" >&3; }
 trap 'printf "\033[31m[FAIL]\033[0m %s (line %s). Details: %s\n" "$STEP" "$LINENO" "$LOG" | tee -a "$LOG" >&3; exit 1' ERR
 as_user() { runuser -u "$MIA_USER" -- env HOME="/var/lib/$MIA_USER" "$@"; }
 trust() { git config --system --get-all safe.directory 2>/dev/null | grep -qxF "$1" || git config --system --add safe.directory "$1"; }
@@ -109,21 +111,52 @@ STEP="suite units"
 install -d -o "$MIA_USER" -g "$MIA_USER" -m 0750 "$DATA_HOME"
 install -d -m 0755 /var/lib/marketmind /var/log/marketmind /var/log/marketmind/incidents
 render() { sed -e "s#@AIAD_DIR@#$AIAD_DIR#g" -e "s#@USER@#$MIA_USER#g" -e "s#@NODE@#/usr/bin/node#g" -e "s#@DATA_HOME@#$DATA_HOME#g" -e "s#@SUITE_DIR@#$SUITE_DIR#g" "$1"; }
-for unit in aiad-api aiad-web; do render "$SUITE_DIR/deploy/systemd/$unit.service.in" > "/etc/systemd/system/$unit.service"; done
+for unit in aiad-api aiad-web aiad-knowledge-intake aiad-reference-daily; do render "$SUITE_DIR/deploy/systemd/$unit.service.in" > "/etc/systemd/system/$unit.service"; done
 render "$SUITE_DIR/deploy/systemd/marketmind-watchdog.service" > /etc/systemd/system/marketmind-watchdog.service
-install -m 0644 "$SUITE_DIR/deploy/systemd/marketmind-watchdog.timer" "$SUITE_DIR/deploy/systemd/marketmind.target" /etc/systemd/system/
+install -m 0644 "$SUITE_DIR/deploy/systemd/marketmind-watchdog.timer" "$SUITE_DIR/deploy/systemd/marketmind.target" \
+  "$SUITE_DIR/deploy/systemd/aiad-knowledge-intake.timer" "$SUITE_DIR/deploy/systemd/aiad-reference-daily.timer" /etc/systemd/system/
 install -d /etc/systemd/system/mia.target.d
 printf '[Unit]\nPartOf=marketmind.target\n' > /etc/systemd/system/mia.target.d/marketmind.conf
 chmod 0755 "$SUITE_DIR"/scripts/*.sh 2>/dev/null || true
 ln -sfn "$SUITE_DIR/scripts/marketmind.sh" /usr/local/bin/marketmind
 systemctl daemon-reload
-systemctl enable marketmind.target aiad-api.service aiad-web.service marketmind-watchdog.timer >>"$LOG" 2>&1
+systemctl enable marketmind.target aiad-api.service aiad-web.service marketmind-watchdog.timer \
+  aiad-knowledge-intake.timer aiad-reference-daily.timer >>"$LOG" 2>&1
 printf 'SUITE_DIR=%s\nAIAD_DIR=%s\nAIAD_REF=%s\n' "$SUITE_DIR" "$AIAD_DIR" "$AIAD_REF" > /etc/mia/marketmind.conf 2>/dev/null || true
 pass "Suite units installed (marketmind.target, AIAD, watchdog timer)"
 
+STEP="local AI runtime"
+# AIAD's model runtime (MIA runs no models). An Ollama already answering on loopback, e.g. the Windows app
+# reached through mirrored networking, is reused; otherwise Ollama is installed inside WSL.
+VRAM_MB="$(nvidia-smi --query-gpu=memory.total --format=csv,noheader,nounits 2>/dev/null | head -1 | tr -dc 0-9)"
+MODELS="qwen3:8b"; [ "${VRAM_MB:-0}" -ge 10000 ] && MODELS="qwen3:8b qwen3:14b"
+if ! command -v ollama >/dev/null 2>&1 && curl -fsS -m 3 http://127.0.0.1:11434/api/version >/dev/null 2>&1; then
+  pass "Reusing the Ollama already running on this machine"
+else
+  if ! command -v ollama >/dev/null 2>&1; then
+    info "Installing Ollama (official installer)"
+    curl -fsSL https://ollama.com/install.sh -o /tmp/ollama-install.sh && sh /tmp/ollama-install.sh >>"$LOG" 2>&1
+  fi
+  systemctl enable --now ollama >>"$LOG" 2>&1 || true
+  for _ in $(seq 1 30); do curl -fsS -m 2 http://127.0.0.1:11434/api/version >/dev/null 2>&1 && break; sleep 1; done
+  curl -fsS -m 2 http://127.0.0.1:11434/api/version >/dev/null 2>&1 || fail "Ollama API did not start (journalctl -u ollama)"
+  pass "Ollama $(ollama --version 2>/dev/null | awk '{print $NF}')"
+fi
+if [ "$SKIP_MODELS" -eq 0 ]; then
+  have="$(curl -fsS -m 5 http://127.0.0.1:11434/api/tags | jq -r '.models[].name' 2>/dev/null)"
+  for model in $MODELS; do
+    if printf '%s\n' "$have" | grep -qx "$model"; then pass "Model $model present"
+    else
+      info "Pulling $model (several GB, first run only)"
+      curl -fsS -m 3600 http://127.0.0.1:11434/api/pull -d "{\"model\":\"$model\",\"stream\":false}" >>"$LOG" 2>&1 \
+        && pass "Model $model pulled" || warn_ "could not pull $model; AI answers stay unavailable until it is present"
+    fi
+  done
+fi
+
 STEP="start AIAD"
 systemctl restart aiad-api aiad-web
-systemctl start marketmind-watchdog.timer
+systemctl start marketmind-watchdog.timer aiad-knowledge-intake.timer aiad-reference-daily.timer
 code=000
 for _ in $(seq 1 40); do
   token="$(cat "$DATA_HOME/AIAD/session_token" 2>/dev/null || true)"

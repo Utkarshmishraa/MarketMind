@@ -36,9 +36,10 @@ if ($LASTEXITCODE -and $LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 & wsl.exe -d $Distro -u root -- systemctl list-unit-files mia-athena.service *> $null
 if ($LASTEXITCODE -ne 0) { Write-Host 'Finish the step above (reboot or Linux user), then run the launcher again.' -ForegroundColor Yellow; exit 3 }
 
-# 3. AIAD + suite inside WSL.
+# 3. AIAD + local AI runtime (Ollama, models) + suite inside WSL.
 $wslRoot = ((& wsl.exe -d $Distro -u root -- wslpath -a ($root -replace '\\', '/')) | Select-Object -First 1).Trim()
 $cmd = 'bash ' + (BashQuote "$wslRoot/scripts/install-suite.sh")
+if ($SkipModels) { $cmd += ' --skip-models' }
 $b64 = [Convert]::ToBase64String([Text.Encoding]::UTF8.GetBytes($cmd))
 & wsl.exe -d $Distro -u root -- bash -c "echo $b64 | base64 -d | bash"
 if ($LASTEXITCODE -ne 0) { Fail "Suite install failed; details: wsl -d $Distro -u root -- tail -50 /var/log/marketmind-install.log" }
