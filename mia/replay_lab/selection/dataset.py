@@ -129,19 +129,22 @@ def signal_from_idea(idea: dict, config: dict) -> tuple[Signal | None, datetime 
 def default_labeller() -> Callable[..., dict]:
     """The shared outcome labeller (T-182, ``replay_lab.outcomes``) with costs and labelling rules bound.
 
-    Horizon: the entry session's close (``config/validation.yaml`` labelling.session_close), the same for every
-    session, so later sessions are not labelled with fewer future days than earlier ones.
+    Horizon: ``config/validation.yaml`` labelling.horizon_sessions, the same window the scoreboard uses
+    (review 5 Oct: a same-day horizon trained the model on a different target than the scoreboard measures).
+    The most recent sessions can have fewer future days available; the scoreboard shares that limit.
     """
     from replay_lab import outcomes  # owned by the outcome-ledger work; imported lazily
     from replay_lab.splits import load_validation
+    from replay_lab.tools.scoreboard import horizon_bars
     costs = outcomes.load_costs()
     rules = dict(load_validation().get("labelling", {}))
-    close = time.fromisoformat(rules.get("session_close", "15:30"))
+    sessions = int(rules.get("horizon_sessions", 1))
 
     def label(entry, stop, targets, lot_size, bars, entry_at, lots=1):
-        until = datetime.combine(entry_at.astimezone(IST).date(), close, IST)
-        return outcomes.label_option_trade(entry, stop, targets, lot_size, bars, entry_at, costs,
-                                           {**rules, "until": until}, lots=lots)
+        window, until = horizon_bars(bars, entry_at, sessions)
+        bound = {**rules, "until": until} if until is not None else dict(rules)
+        return outcomes.label_option_trade(entry, stop, targets, lot_size, window, entry_at, costs,
+                                           bound, lots=lots)
     label.costs_version = costs.get("config_version")
     return label
 
