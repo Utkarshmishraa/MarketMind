@@ -1,0 +1,17 @@
+[Unit]
+Description=AIAD: unload the local model after the close (frees the GPU)
+After=aiad-api.service
+
+[Service]
+Type=oneshot
+User=@USER@
+Group=@USER@
+WorkingDirectory=@AIAD_DIR@
+Environment=XDG_DATA_HOME=@DATA_HOME@
+Environment=PYTHONUNBUFFERED=1
+EnvironmentFile=-/etc/aiad/aiad.env
+ExecStart=@AIAD_DIR@/.venv/bin/ai-router warm --unload
+TimeoutStartSec=120
+SyslogIdentifier=aiad-cool
+PrivateTmp=true
+NoNewPrivileges=true

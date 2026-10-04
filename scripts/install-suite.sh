@@ -118,10 +118,11 @@ install -d -m 0755 /var/lib/marketmind /var/log/marketmind /var/log/marketmind/i
 # no spaces from a Windows path such as /mnt/c/Users/First Last, and moving the Windows folder breaks nothing.
 RUN_DIR="${MONO_DIR:-$SUITE_DIR}"
 render() { sed -e "s#@AIAD_DIR@#$AIAD_DIR#g" -e "s#@USER@#$MIA_USER#g" -e "s#@NODE@#/usr/bin/node#g" -e "s#@DATA_HOME@#$DATA_HOME#g" -e "s#@SUITE_DIR@#$RUN_DIR#g" "$1"; }
-for unit in aiad-api aiad-web aiad-knowledge-intake aiad-reference-daily; do render "$SUITE_DIR/deploy/systemd/$unit.service.in" > "/etc/systemd/system/$unit.service"; done
+for unit in aiad-api aiad-web aiad-knowledge-intake aiad-reference-daily aiad-warm aiad-cool; do render "$SUITE_DIR/deploy/systemd/$unit.service.in" > "/etc/systemd/system/$unit.service"; done
 render "$SUITE_DIR/deploy/systemd/marketmind-watchdog.service" > /etc/systemd/system/marketmind-watchdog.service
 install -m 0644 "$SUITE_DIR/deploy/systemd/marketmind-watchdog.timer" "$SUITE_DIR/deploy/systemd/marketmind.target" \
-  "$SUITE_DIR/deploy/systemd/aiad-knowledge-intake.timer" "$SUITE_DIR/deploy/systemd/aiad-reference-daily.timer" /etc/systemd/system/
+  "$SUITE_DIR/deploy/systemd/aiad-knowledge-intake.timer" "$SUITE_DIR/deploy/systemd/aiad-reference-daily.timer" \
+  "$SUITE_DIR/deploy/systemd/aiad-warm.timer" "$SUITE_DIR/deploy/systemd/aiad-cool.timer" /etc/systemd/system/
 install -d /etc/systemd/system/mia.target.d
 printf '[Unit]\nPartOf=marketmind.target\n' > /etc/systemd/system/mia.target.d/marketmind.conf
 # Executable bits come from git; never chmod inside the /opt clone (a mode change makes it "dirty").
@@ -129,7 +130,7 @@ if [ "$RUN_DIR" = "$SUITE_DIR" ]; then chmod 0755 "$SUITE_DIR"/scripts/*.sh 2>/d
 ln -sfn "$RUN_DIR/scripts/marketmind.sh" /usr/local/bin/marketmind
 systemctl daemon-reload
 systemctl enable marketmind.target aiad-api.service aiad-web.service marketmind-watchdog.timer \
-  aiad-knowledge-intake.timer aiad-reference-daily.timer >>"$LOG" 2>&1
+  aiad-knowledge-intake.timer aiad-reference-daily.timer aiad-warm.timer aiad-cool.timer >>"$LOG" 2>&1
 printf 'SUITE_DIR=%s\nAIAD_DIR=%s\nAIAD_REF=%s\n' "$RUN_DIR" "$AIAD_DIR" "$AIAD_REF" > /etc/mia/marketmind.conf 2>/dev/null || true
 pass "Suite units installed (marketmind.target, AIAD, watchdog timer)"
 
@@ -179,7 +180,11 @@ setenv_a() { grep -q "^$1=" "$ENVA" && sed -i "s|^$1=.*|$1=$2|" "$ENVA" || echo 
 # otherwise); set a tag here to pin one. Keep-alive holds the model on the GPU between requests (Ollama's own
 # default unloads it after 5 minutes, which looks like "model not on VRAM").
 grep -q '^AIAD_PREFERRED_LOCAL_MODEL=' "$ENVA" || setenv_a AIAD_PREFERRED_LOCAL_MODEL auto
-grep -q '^AIAD_KEEP_ALIVE=' "$ENVA" || setenv_a AIAD_KEEP_ALIVE 2h
+# Market session (user, 5 Oct): the model stays loaded 08:55-15:45 IST on weekdays (aiad-warm/aiad-cool timers and
+# AIAD_SESSION_KEEP_ALIVE=-1 on every request in that window); outside it AIAD_KEEP_ALIVE applies.
+grep -q '^AIAD_KEEP_ALIVE=' "$ENVA" || setenv_a AIAD_KEEP_ALIVE 30m
+grep -q '^AIAD_MARKET_WINDOW_IST=' "$ENVA" || setenv_a AIAD_MARKET_WINDOW_IST 08:55-15:45
+grep -q '^AIAD_SESSION_KEEP_ALIVE=' "$ENVA" || setenv_a AIAD_SESSION_KEEP_ALIVE -1
 grep -q '^AIAD_ANALYSIS_PROVIDERS=' "$ENVA" || setenv_a AIAD_ANALYSIS_PROVIDERS local
 [ -n "$PROVIDERS" ] && setenv_a AIAD_ANALYSIS_PROVIDERS "$PROVIDERS"
 [ "$LOCAL_SHADOW" -eq 1 ] && setenv_a AIAD_LOCAL_SHADOW 1
@@ -194,7 +199,7 @@ pass "AI settings: $(grep -E '^AIAD_(PREFERRED_LOCAL_MODEL|KEEP_ALIVE|ANALYSIS_P
 
 STEP="start AIAD"
 systemctl restart aiad-api aiad-web
-systemctl start marketmind-watchdog.timer aiad-knowledge-intake.timer aiad-reference-daily.timer
+systemctl start marketmind-watchdog.timer aiad-knowledge-intake.timer aiad-reference-daily.timer aiad-warm.timer aiad-cool.timer
 code=000
 for _ in $(seq 1 40); do
   token="$(cat "$DATA_HOME/AIAD/session_token" 2>/dev/null || true)"

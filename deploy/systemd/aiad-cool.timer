@@ -1,0 +1,9 @@
+[Unit]
+Description=AIAD local model unloaded after the close, weekdays 16:00 IST
+PartOf=marketmind.target
+
+[Timer]
+OnCalendar=Mon..Fri 16:00 Asia/Kolkata
+
+[Install]
+WantedBy=marketmind.target

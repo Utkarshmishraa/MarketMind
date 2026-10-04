@@ -1,0 +1,10 @@
+[Unit]
+Description=AIAD local model ready for the market session, weekdays 08:55 IST
+PartOf=marketmind.target
+
+[Timer]
+OnCalendar=Mon..Fri 08:55 Asia/Kolkata
+Persistent=true
+
+[Install]
+WantedBy=marketmind.target

@@ -622,6 +622,17 @@ def init() -> None:
 
 
 @app.command()
+def warm(unload: bool = typer.Option(False, "--unload", help="free the GPU (after the close)"),
+         model: str = typer.Option(None, help="model tag; default: the one AIAD would pick"),
+         endpoint: str = DEFAULT_ENDPOINT) -> None:
+    """Load the local model for the whole market session (08:55 timer) or unload it (16:00 timer)."""
+    from aiad.core.warm import warm as warm_model
+    result = warm_model(endpoint, unload=unload, model=model)
+    typer.echo(" · ".join(f"{k}: {v}" for k, v in result.items()))
+    raise typer.Exit(0 if result["status"] in {"loaded", "unloaded"} else 1)
+
+
+@app.command()
 def serve(port: int = 8766) -> None:
     """Run the API on 127.0.0.1 with a per-run session token written to the data directory.
 

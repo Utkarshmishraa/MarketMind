@@ -101,6 +101,10 @@ def _build_body(
     if json_mode:
         body["format"] = "json"
     if keep_alive is None:
+        # During the market window the model stays loaded all session (user, 5 Oct); outside it AIAD_KEEP_ALIVE.
+        from aiad.core.warm import session_keep_alive
+        keep_alive = session_keep_alive()
+    if keep_alive is None:
         keep_alive = _env_keep_alive()
     if keep_alive is not None:
         body["keep_alive"] = keep_alive
