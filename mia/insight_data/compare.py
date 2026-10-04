@@ -1,12 +1,14 @@
 """Compare the remote Insight server with MIA's Kite-built Insight data (T-143).
 
-    python -m insight_data.compare [--remote http://137.23.42.11:8000] [--kite http://127.0.0.1:8004]
+    python -m insight_data.compare [--remote <INSIGHT_REMOTE_BASE_URL>] [--kite http://127.0.0.1:8004]
                                     [--symbol NIFTY] [--out ../evidence/insight-reference]
 
 Writes <out>/compare-<timestamp>/{report.md, compare.json, remote/*.json, kite/*.json}. Read-only GETs.
 The remote reports option OI in lots; Kite reports contracts (quantity), so remote OI is multiplied by Kite's
 lot size before comparing. Differences are evidence, not errors to tune away: the report says which side
 disagrees with the exchange-backed Kite quote and by how much.
+The remote default comes from INSIGHT_REMOTE_BASE_URL / INSIGHT_API_BASE_URL (T-150, insight_data.providers),
+the same remote the data-source selector uses as its INSIGHT_REMOTE provider.
 """
 from __future__ import annotations
 
@@ -143,11 +145,14 @@ def report(r: dict) -> str:
 
 def main() -> None:
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
-    ap.add_argument("--remote", default="http://137.23.42.11:8000")
+    from insight_data.providers import remote_base_url
+    ap.add_argument("--remote", default=remote_base_url(), help="default: INSIGHT_REMOTE_BASE_URL or INSIGHT_API_BASE_URL")
     ap.add_argument("--kite", default="http://127.0.0.1:8004")
     ap.add_argument("--symbol", default="NIFTY")
     ap.add_argument("--out", default=str(Path(__file__).resolve().parents[2] / "evidence" / "insight-reference"))
     a = ap.parse_args()
+    if not a.remote:
+        ap.error("no remote Insight URL: pass --remote or set INSIGHT_REMOTE_BASE_URL")
     print(run(a.remote.rstrip("/"), a.kite.rstrip("/"), a.symbol.upper(), Path(a.out)))
 
 

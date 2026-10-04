@@ -11,29 +11,35 @@ import asyncio
 import os
 from pathlib import Path
 
-from fastapi import FastAPI, Query, WebSocket, WebSocketDisconnect
+from fastapi import Body, FastAPI, Query, WebSocket, WebSocketDisconnect
 from fastapi.responses import JSONResponse
 
 from insight_data.chain import InsightData, market_session
 from insight_data.kite import KiteClient, KiteError, credentials
 from insight_data.options import IST
+from insight_data.providers import (KITE, DATA_TYPES, KiteProvider, ProviderError, RemoteInsightProvider,
+                                     SelectionStore, SourceRouter)
 from insight_data.snapshots import Recorder, SnapshotStore
 
 PHASE_B = ("/api/signals/decision/{symbol}", "/api/signals/atm-signals", "/api/confluence/{symbol}",
            "/api/signals/smart-money/{symbol}", "/api/smart-oi/trend/{symbol}", "/api/smart-oi/dates/{symbol}",
            "/api/buildup-lab/strikes/{symbol}", "/api/buildup-lab/timeline/{symbol}", "/api/buildup-lab/dates/{symbol}",
            "/api/price-vs-oi/data/{symbol}", "/api/price-vs-oi/dates/{symbol}")
-_STATUS_HTTP = {"UNCONFIGURED": 503, "TOKEN_EXPIRED": 503, "DISCONNECTED": 503, "MISSING": 404, "INVALID": 400}
+_STATUS_HTTP = {"UNCONFIGURED": 503, "TOKEN_EXPIRED": 503, "DISCONNECTED": 503, "MISSING": 404, "INVALID": 400,
+                "UNSUPPORTED": 409}
 
 
-def create_app(data: InsightData | None = None, store: SnapshotStore | None = None, record: bool | None = None) -> FastAPI:
+def create_app(data: InsightData | None = None, store: SnapshotStore | None = None, record: bool | None = None,
+               sources: SourceRouter | None = None) -> FastAPI:
     from contextlib import asynccontextmanager
     from datetime import datetime
 
     cache_dir = Path(os.getenv("INSIGHT_DATA_CACHE", str(Path(__file__).resolve().parent / ".cache")))
     data = data or InsightData(KiteClient(cache_dir))
     store = store or SnapshotStore(cache_dir / "snapshots.db")
-    recorder = Recorder(data, store)
+    recorder = Recorder(data, store)   # T-164 records Kite snapshots whatever source is selected (phase 1)
+    # T-150: one selected provider per data type; selection persisted server-side next to the cache.
+    sources = sources or SourceRouter([KiteProvider(data), RemoteInsightProvider()], SelectionStore(cache_dir / "sources.json"))
     if record is None:
         record = os.getenv("INSIGHT_RECORD", "on").strip().lower() != "off"
 
@@ -47,12 +53,12 @@ def create_app(data: InsightData | None = None, store: SnapshotStore | None = No
                 task.cancel()
 
     app = FastAPI(title="MIA Insight data (Kite)", lifespan=lifespan)
-    app.state.data, app.state.store, app.state.recorder = data, store, recorder
+    app.state.data, app.state.store, app.state.recorder, app.state.sources = data, store, recorder, sources
 
     from fastapi.middleware.cors import CORSMiddleware
     app.add_middleware(CORSMiddleware, allow_origins=["http://127.0.0.1:4173", "http://localhost:4173",
                                                       "http://127.0.0.1:3000", "http://localhost:3000"],
-                       allow_methods=["GET"], allow_headers=["Content-Type"])
+                       allow_methods=["GET", "POST"], allow_headers=["Content-Type"])
     from market_observability.client import configure, RequestTelemetry
     app.add_middleware(RequestTelemetry, client=configure("INSIGHT_DATA"))
     from market_observability.web_guard import install_cross_site_guard
@@ -64,6 +70,25 @@ def create_app(data: InsightData | None = None, store: SnapshotStore | None = No
     async def kite_error(_request, exc: KiteError):
         return JSONResponse(status_code=_STATUS_HTTP.get(exc.status, 502),
                             content={"detail": str(exc), "status": exc.status, "provider": "KITE"})
+
+    @app.exception_handler(ProviderError)
+    async def provider_error(_request, exc: ProviderError):
+        return JSONResponse(status_code=_STATUS_HTTP.get(exc.status, 502),
+                            content={"detail": str(exc), "status": exc.status, "provider": exc.provider})
+
+    @app.get("/api/sources")
+    async def list_sources():
+        """T-150: available providers, their health, and the provider selected for each data type."""
+        return await sources.describe()
+
+    @app.post("/api/sources")
+    async def set_source(body: dict = Body(...)):
+        """Choose the provider for one data type: {"data_type": "option_chain", "provider": "KITE"}.
+        Same-site only (cross-site guard); persisted server-side."""
+        data_type, provider = body.get("data_type"), body.get("provider")
+        if not isinstance(data_type, str) or not isinstance(provider, str):
+            raise ProviderError("Body must be {data_type, provider}; data types: " + ", ".join(DATA_TYPES), "INVALID")
+        return await sources.select(data_type, provider.strip().upper())
 
     @app.get("/health")
     async def health():
@@ -77,23 +102,26 @@ def create_app(data: InsightData | None = None, store: SnapshotStore | None = No
 
     @app.get("/api/market/indices")
     async def indices():
-        return await data.indices()
+        return await sources.indices()
 
     @app.get("/api/market/option-chain/{symbol}")
     async def option_chain(symbol: str, expiry: str | None = None):
-        chain = await data.option_chain(symbol, expiry)
+        chain = await sources.option_chain(symbol, expiry)
         return {k: v for k, v in chain.items() if not k.startswith("_")}
 
     @app.get("/api/instruments/{symbol}")
     async def instrument_facts(symbol: str):
         """Lot size, strike step, tick size and expiries from Kite (R-068 source of truth)."""
-        return await data.instrument_facts(symbol)
+        return await sources.instrument_facts(symbol)
 
     @app.get("/api/oi/analytics/{symbol}")
     async def oi_analytics(symbol: str):
-        result = await data.oi_analytics(symbol)
+        result = await sources.oi_analytics(symbol)
         day = (result.get("timestamp") or datetime.now(IST).isoformat())[:10]
-        result["timeline"] = await asyncio.to_thread(store.timeline, symbol, day)   # from recorded snapshots
+        if result.get("provider") == KITE:   # recorded snapshots are Kite's; never attach them to another source
+            result["timeline"] = await asyncio.to_thread(store.timeline, symbol, day)
+        else:
+            result["timeline_status"] = f"UNAVAILABLE: recorded history is from {KITE}, option_chain source is {result.get('provider')}"
         return result
 
     @app.get("/api/snapshots/status")
@@ -106,12 +134,12 @@ def create_app(data: InsightData | None = None, store: SnapshotStore | None = No
 
     @app.get("/api/option-chart/active-strikes/{symbol}")
     async def active_strikes(symbol: str):
-        return await data.active_strikes(symbol)
+        return await sources.active_strikes(symbol)
 
     @app.get("/api/option-chart/candles/{symbol}")
     async def option_candles(symbol: str, option_type: str = "CE", strike: float | None = None,
                              interval: str = Query("5minute", pattern="^(minute|3minute|5minute|15minute|30minute|60minute)$")):
-        return await data.option_candles(symbol, strike, option_type, interval)
+        return await sources.option_candles(symbol, strike, option_type, interval)
 
     async def provider_status() -> dict:
         """Kite session state in the shape the UI and Orchestrator read from /api/fyers/status."""
@@ -125,7 +153,8 @@ def create_app(data: InsightData | None = None, store: SnapshotStore | None = No
                 valid = False if exc.status == "TOKEN_EXPIRED" else None
         return {"provider": "KITE", "is_configured": bool(api_key), "has_token": bool(token),
                 "token_valid": valid, "has_secret": None, "last_error": data.kite.last_error,
-                "note": "Kite replaces Fyers as this Insight's data source (T-143); log in from MIA Settings"}
+                "note": "Kite replaces Fyers as this Insight's data source (T-143); log in from MIA Settings",
+                "selected_sources": sources.selection()}
 
     @app.get("/api/fyers/status")
     async def fyers_status():

@@ -1,3 +1,4 @@
+import {orchestratorBaseUrl} from './backend-transport';
 // One bounded, best-effort browser telemetry transport. Never records URL queries or bodies.
 const pending=[];
 let flushing=false;
@@ -12,7 +13,7 @@ export function recordRequest({path,method,status,duration_ms,request_id}) {
 }
 async function flush(){
   if(flushing||!pending.length)return;flushing=true;
-  const base=(process.env.NEXT_PUBLIC_ORCHESTRATOR_URL||`${window.location.protocol}//${window.location.hostname}:8001`).replace(/\/$/,'');
+  const base=orchestratorBaseUrl();
   try{
     for(let i=0;i<10&&pending.length;i++){
       const event=pending[0];

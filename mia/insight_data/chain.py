@@ -63,6 +63,47 @@ def kite_time(value) -> datetime | None:
     return stamp if stamp.tzinfo else stamp.replace(tzinfo=IST)
 
 
+def oi_analytics_from_chain(chain: dict) -> dict:
+    """OI analytics derived only from one option chain, so every value shares that chain's provider (T-150)."""
+    stats = chain["_analytics"]
+    return {"symbol": chain["symbol"], "spot_price": chain["spot_price"], "atm_strike": chain["atm_strike"],
+            "pcr": stats["pcr"], "pcr_atm_5": stats["pcr_atm_5"], "max_pain": stats["max_pain"],
+            "walls": stats["walls"], "pressure": stats["pressure"], "straddle": stats["straddle"],
+            "timeline": [], "strike_comparison": stats["strike_comparison"], "expiry": chain["expiry"],
+            "source": chain["source"], "provider": chain.get("provider", "KITE"), "timestamp": chain["timestamp"],
+            "oi_change_status": chain["oi_change_status"]}
+
+
+def active_strikes_from_chain(chain: dict) -> dict:
+    """ATM±2 contracts derived only from one option chain (T-150: no mixing of providers)."""
+    step, atm = chain["strike_step"], chain["atm_strike"]
+    contracts, matrix = [], []
+    for row in chain["strikes"]:
+        offset = round((row["strikePrice"] - atm) / step)
+        if abs(offset) > 2:
+            continue
+        tag = "ATM" if offset == 0 else f"ATM{offset:+d}"
+        entry = {"strike": row["strikePrice"], "tag": tag, "label": f"{int(row['strikePrice'])} [{tag}]"}
+        for side in ("CE", "PE"):
+            s = row[side]
+            contracts.append({"strike": row["strikePrice"], "strike_tag": tag, "option_type": side,
+                              "label": f"{int(row['strikePrice'])} {side} [{tag}]", "ltp": s["lastPrice"],
+                              "oi": s["openInterest"], "oi_chg": s["changeinOpenInterest"], "pChange": s["pChange"],
+                              "buildup": s["buildup"], "bid": s["bidprice"], "ask": s["askPrice"],
+                              "iv": s["impliedVolatility"], "tradingsymbol": s["tradingsymbol"]})
+            entry[side.lower()] = {"ltp": s["lastPrice"], "oi": s["openInterest"], "oi_chg": s["changeinOpenInterest"],
+                                   "pChange": s["pChange"], "volume": s["totalTradedVolume"], "buildup": s["buildup"]}
+        ce, pe = row["CE"]["openInterest"], row["PE"]["openInterest"]
+        entry["oi_difference"] = pe - ce if ce is not None and pe is not None else None
+        entry["strike_pcr"] = round(pe / ce, 2) if ce and pe is not None else None
+        matrix.append(entry)
+    return {"success": True, "symbol": chain["symbol"], "spot_price": chain["spot_price"], "atm_strike": atm,
+            "strike_step": step, "expiry": chain["expiry"], "active_contracts": contracts,
+            "atm_2_matrix": {"symbol": chain["symbol"], "spot": chain["spot_price"], "atm": atm, "step": step,
+                             "strikes": matrix},
+            "source": chain["source"], "provider": chain.get("provider", "KITE"), "timestamp": chain["timestamp"]}
+
+
 class InsightData:
     def __init__(self, kite: KiteClient, ttl: float = 3.0):
         self.kite = kite
@@ -239,43 +280,10 @@ class InsightData:
 
     # ── OI analytics / active strikes / candles ────────────────────────────
     async def oi_analytics(self, symbol: str) -> dict:
-        chain = await self.option_chain(symbol)
-        stats = chain["_analytics"]
-        return {"symbol": chain["symbol"], "spot_price": chain["spot_price"], "atm_strike": chain["atm_strike"],
-                "pcr": stats["pcr"], "pcr_atm_5": stats["pcr_atm_5"], "max_pain": stats["max_pain"],
-                "walls": stats["walls"], "pressure": stats["pressure"], "straddle": stats["straddle"],
-                "timeline": [], "strike_comparison": stats["strike_comparison"], "expiry": chain["expiry"],
-                "source": chain["source"], "provider": "KITE", "timestamp": chain["timestamp"],
-                "oi_change_status": chain["oi_change_status"]}
+        return oi_analytics_from_chain(await self.option_chain(symbol))
 
     async def active_strikes(self, symbol: str) -> dict:
-        chain = await self.option_chain(symbol)
-        step, atm = chain["strike_step"], chain["atm_strike"]
-        contracts, matrix = [], []
-        for row in chain["strikes"]:
-            offset = round((row["strikePrice"] - atm) / step)
-            if abs(offset) > 2:
-                continue
-            tag = "ATM" if offset == 0 else f"ATM{offset:+d}"
-            entry = {"strike": row["strikePrice"], "tag": tag, "label": f"{int(row['strikePrice'])} [{tag}]"}
-            for side in ("CE", "PE"):
-                s = row[side]
-                contracts.append({"strike": row["strikePrice"], "strike_tag": tag, "option_type": side,
-                                  "label": f"{int(row['strikePrice'])} {side} [{tag}]", "ltp": s["lastPrice"],
-                                  "oi": s["openInterest"], "oi_chg": s["changeinOpenInterest"], "pChange": s["pChange"],
-                                  "buildup": s["buildup"], "bid": s["bidprice"], "ask": s["askPrice"],
-                                  "iv": s["impliedVolatility"], "tradingsymbol": s["tradingsymbol"]})
-                entry[side.lower()] = {"ltp": s["lastPrice"], "oi": s["openInterest"], "oi_chg": s["changeinOpenInterest"],
-                                       "pChange": s["pChange"], "volume": s["totalTradedVolume"], "buildup": s["buildup"]}
-            ce, pe = row["CE"]["openInterest"], row["PE"]["openInterest"]
-            entry["oi_difference"] = pe - ce if ce is not None and pe is not None else None
-            entry["strike_pcr"] = round(pe / ce, 2) if ce and pe is not None else None
-            matrix.append(entry)
-        return {"success": True, "symbol": chain["symbol"], "spot_price": chain["spot_price"], "atm_strike": atm,
-                "strike_step": step, "expiry": chain["expiry"], "active_contracts": contracts,
-                "atm_2_matrix": {"symbol": chain["symbol"], "spot": chain["spot_price"], "atm": atm, "step": step,
-                                 "strikes": matrix},
-                "source": chain["source"], "provider": "KITE", "timestamp": chain["timestamp"]}
+        return active_strikes_from_chain(await self.option_chain(symbol))
 
     async def option_candles(self, symbol: str, strike: float | None, option_type: str, interval: str = "5minute") -> dict:
         chain = await self.option_chain(symbol)

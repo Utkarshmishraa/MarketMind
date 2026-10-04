@@ -1,4 +1,36 @@
-// Explicit contract mapping: browser calls Athena directly, never a broker.
+// Explicit contract mapping: browser calls Athena (via this origin), never a broker.
+
+// T-129 same-origin routing. Browser REST calls go to these prefixes on the client's own origin and
+// next.config.js rewrites them to the internal Athena/Orchestrator URLs, so no browser REST call
+// targets :8000/:8001 directly. Keep these strings in sync with next.config.js.
+export const ATHENA_PROXY_PATH = '/mia-backend/athena';
+export const ORCHESTRATOR_PROXY_PATH = '/mia-backend/orchestrator';
+
+const trimSlash = (url) => String(url).replace(/\/$/, '');
+const isServer = () => typeof window === 'undefined';
+
+// Server-side code (SSR, route handlers) cannot use a relative URL: it uses the internal service URL.
+// An explicit NEXT_PUBLIC_* override always wins (direct access, e.g. for a split deployment).
+// NEXT_PUBLIC_* names must stay literal so Next inlines them into the browser bundle.
+export function athenaBaseUrl() {
+  if (process.env.NEXT_PUBLIC_AI_BASE_URL) return trimSlash(process.env.NEXT_PUBLIC_AI_BASE_URL);
+  if (isServer()) return trimSlash(process.env.AI_BASE_URL || `http://127.0.0.1:${process.env.AI_PORT || '8000'}`);
+  return ATHENA_PROXY_PATH;
+}
+
+export function orchestratorBaseUrl() {
+  if (process.env.NEXT_PUBLIC_ORCHESTRATOR_URL) return trimSlash(process.env.NEXT_PUBLIC_ORCHESTRATOR_URL);
+  if (isServer()) return trimSlash(process.env.ORCHESTRATOR_URL || `http://127.0.0.1:${process.env.ORCHESTRATOR_PORT || '8001'}`);
+  return ORCHESTRATOR_PROXY_PATH;
+}
+
+// Streams (SSE, WebSocket) stay direct to Athena: the Next proxy times out long-lived connections.
+export function athenaStreamBaseUrl() {
+  if (process.env.NEXT_PUBLIC_AI_BASE_URL) return trimSlash(process.env.NEXT_PUBLIC_AI_BASE_URL);
+  if (isServer()) return athenaBaseUrl();
+  return `${window.location.protocol}//${window.location.hostname}:${process.env.NEXT_PUBLIC_AI_PORT || '8000'}`;
+}
+
 const DOMAINS = /^(news|sources|ai|knowledge|finance|zerodha|research|tickers|stocks|broker|portfolio|orders|audit|settings|ledger-maintenance)(\/|\?|$)/;
 export function backendUrl(input, base) {
   if (typeof input !== 'string' || !input.startsWith('/api/')) return input;

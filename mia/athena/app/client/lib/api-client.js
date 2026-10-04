@@ -1,4 +1,4 @@
-import { backendUrl, createReadTransport } from './backend-transport';
+import { athenaBaseUrl, athenaStreamBaseUrl, backendUrl, createReadTransport, orchestratorBaseUrl } from './backend-transport';
 import { recordRequest } from './telemetry';
 const DEFAULT_MODELS = ['maximum_accuracy', 'qwen3:14b', 'balanced', 'fast'];
 
@@ -19,10 +19,9 @@ export async function saveTradeReview(tradeId, review) {
   return response.json();
 }
 
-const browserAiBase = typeof window === 'undefined'
-  ? 'http://127.0.0.1:8000'
-  : `${window.location.protocol}//${window.location.hostname}:8000`;
-const AI_BASE_URL = (process.env.NEXT_PUBLIC_AI_BASE_URL || browserAiBase).replace(/\/$/, '');
+// T-129: REST goes through this origin's /mia-backend/athena proxy; streams stay direct.
+const AI_BASE_URL = athenaBaseUrl();
+const AI_STREAM_URL = athenaStreamBaseUrl();
 
 const _bootstrapFetch = typeof globalThis.fetch === 'function'
   ? globalThis.fetch.bind(globalThis)
@@ -117,7 +116,7 @@ export async function getBatchOverview() {
 }
 
 export async function getDailyDecisionReports() {
-  const base=(process.env.NEXT_PUBLIC_ORCHESTRATOR_URL || `${typeof window==='undefined'?'http:':window.location.protocol}//${typeof window==='undefined'?'127.0.0.1':window.location.hostname}:8001`).replace(/\/$/,'');
+  const base=orchestratorBaseUrl();
   const controller=new AbortController();const timer=setTimeout(()=>controller.abort(),8000);
   try {
     const response=await tracedFetch(`${base}/api/orchestrator/batch/daily?limit=20`,{signal:controller.signal});
@@ -305,7 +304,7 @@ export function deletePortfolio(portfolioId) {
  */
 export function subscribeLivePricesStream(onPrice, symbols) {
   const qs = symbols?.length ? `?symbols=${symbols.map(encodeURIComponent).join(',')}` : '';
-  const es = new EventSource(`${AI_BASE_URL}/zerodha/prices/stream${qs}`);
+  const es = new EventSource(`${AI_STREAM_URL}/zerodha/prices/stream${qs}`);
   es.onmessage = (evt) => {
     try { onPrice(JSON.parse(evt.data)); } catch { /* ignore parse errors */ }
   };
@@ -329,7 +328,7 @@ export function subscribePortfolioSocket(portfolioId, onMessage, onStatus) {
   let retryMs = 1000;
   let retryTimer = null;
 
-  const wsBase = AI_BASE_URL.replace(/^http/, 'ws');
+  const wsBase = AI_STREAM_URL.replace(/^http/, 'ws');
 
   const connect = () => {
     if (closedByCaller) return;
@@ -385,7 +384,7 @@ export function subscribeScanStatusSocket(onMessage, onStatus) {
   let retryMs = 1000;
   let retryTimer = null;
 
-  const wsBase = AI_BASE_URL.replace(/^http/, 'ws');
+  const wsBase = AI_STREAM_URL.replace(/^http/, 'ws');
 
   const connect = () => {
     if (closedByCaller) return;

@@ -1,9 +1,10 @@
 'use client';
 import {useCallback, useEffect, useRef, useState} from 'react';
 import {getDashboardMarket, getMarketNews} from '@/lib/api-client';
+import {orchestratorBaseUrl} from '@/lib/backend-transport';
 
-export const ORCHESTRATOR_URL = (process.env.NEXT_PUBLIC_ORCHESTRATOR_URL
-  || (typeof window === 'undefined' ? 'http://127.0.0.1:8001' : `${window.location.protocol}//${window.location.hostname}:8001`)).replace(/\/$/, '');
+// T-129: same-origin proxy in the browser (no direct :8001 call); internal URL on the server.
+export const ORCHESTRATOR_URL = orchestratorBaseUrl();
 
 async function getJson(url, ms = 8000, init) {
   const controller = new AbortController();

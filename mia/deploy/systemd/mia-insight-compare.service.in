@@ -9,6 +9,8 @@ Group=@USER@
 WorkingDirectory=@APP_DIR@
 Environment=PYTHONPATH=@APP_DIR@
 Environment=PYTHONUNBUFFERED=1
+# INSIGHT_API_BASE_URL (the remote Insight server) lives here; compare no longer has a built-in address.
+EnvironmentFile=-/etc/mia/orchestrator.env
 # Read-only GETs to both sources; writes ../evidence/insight-reference/compare-<time>/ (report.md + raw JSON).
 ExecStart=@APP_DIR@/.venv/bin/python -m insight_data.compare
 TimeoutStartSec=300

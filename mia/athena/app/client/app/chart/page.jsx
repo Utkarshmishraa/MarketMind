@@ -5,12 +5,9 @@ import styles from './chart.module.css';
 import PageHeader from '@/components/ui/PageHeader';
 import IconButton from '@/components/ui/IconButton';
 import { OVERLAYS, DEFAULT_ON, overlayData, istTickFormatter } from '@/lib/chartIndicators';
+import {orchestratorBaseUrl} from '@/lib/backend-transport';
 
-const ORCHESTRATOR_URL =
-  process.env.NEXT_PUBLIC_ORCHESTRATOR_URL ||
-  (typeof window === 'undefined'
-    ? 'http://127.0.0.1:8001'
-    : `${window.location.protocol}//${window.location.hostname}:8001`);
+const ORCHESTRATOR_URL = orchestratorBaseUrl();   // T-129: same-origin proxy in the browser
 
 const SYMBOLS = [
   { id: 'NIFTY', label: 'NIFTY 50' },
