@@ -62,4 +62,24 @@ if ($code -ne 0) {
 
 Step 'Health'
 & wsl.exe -d $Distro -- marketmind health
+
+# T-172: what the browser on this Windows machine actually reaches (WSL networking + CORS), not only WSL itself.
+Step 'Browser path from Windows'
+$bad = 0
+$news = '/news?window_hours=72&region=ALL&large_only=false&include_us_macro=true&min_sources=1&offset=0&limit=18&refresh=false'
+foreach ($origin in 'http://localhost:3000', 'http://127.0.0.1:3000') {
+  foreach ($api in 'http://localhost:8000', 'http://127.0.0.1:8000') {
+    try {
+      $r = Invoke-WebRequest -UseBasicParsing "$api$news" -Headers @{ Origin = $origin } -TimeoutSec 60
+      $acao = $r.Headers['Access-Control-Allow-Origin']
+      if ($r.StatusCode -eq 200 -and $acao -eq $origin) { Write-Host "  [PASS] news $api from page $origin" -ForegroundColor Green }
+      else { Write-Host "  [FAIL] news $api from page $origin : HTTP $($r.StatusCode), CORS '$acao'" -ForegroundColor Red; $bad++ }
+    } catch { Write-Host "  [FAIL] news $api from page $origin : $($_.Exception.Message)" -ForegroundColor Red; $bad++ }
+  }
+}
+foreach ($page in 'http://localhost:3000/news', 'http://localhost:4173/', 'http://localhost:3100/') {
+  try { $null = Invoke-WebRequest -UseBasicParsing $page -TimeoutSec 60; Write-Host "  [PASS] $page" -ForegroundColor Green }
+  catch { Write-Host "  [FAIL] $page : $($_.Exception.Message)" -ForegroundColor Red; $bad++ }
+}
+if ($bad) { Write-Host "  $bad check(s) failed from Windows. Send this window's text (and 'wsl -u root -- marketmind verify') to the developers." -ForegroundColor Red; Done 1 }
 Done 0

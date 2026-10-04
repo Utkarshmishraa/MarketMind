@@ -33,6 +33,7 @@ starts with `$` inside WSL. `wsl -u root -- …` runs a command as administrator
 | Goal | Command |
 |---|---|
 | Is everything healthy? | `wsl -- marketmind health` |
+| Full check (every service, every API route, every page, News as the browser sees it) with a written report | `wsl -u root -- marketmind verify` (report: `/var/log/marketmind/verify/<time>.md`) |
 | Which services are running? | `wsl -- marketmind status` |
 | Start everything | `wsl -u root -- marketmind start` |
 | Restart everything (≈1 min, data is safe) | `wsl -u root -- marketmind restart` |
@@ -59,7 +60,7 @@ per service, then it writes an incident and waits for you).
 | `AIAD API … FAIL` right after an update or restart | Same as above for `aiad-api`. MIA keeps working without AIAD (AI is advisory only) |
 | Dashboard (localhost:3000) does not open | `wsl -- marketmind health`; if WSL itself is not running, click **MarketMind** |
 | "Kite session expired" / prices stale / Insight empty | MIA → Settings → Connect Zerodha again. Then `wsl -u root -- systemctl restart mia-insight-data` |
-| News page shows "Failed to fetch" | `wsl -u root -- systemctl restart mia-athena`; wait 1 min; reload the page |
+| News page shows "Failed to fetch" | `wsl -u root -- marketmind verify` — the "news from …" lines say whether the API answers and whether the browser is allowed (CORS); the report has Athena's error lines. Quick try: `wsl -u root -- systemctl restart mia-athena`, wait 1 min, reload |
 | Insight (:4173) panels empty during the session | Check Kite (above); `curl.exe -s http://localhost:8004/health` must say `"kite_logged_in": true` |
 | Snapshots not recording after 09:15 | `curl.exe -s http://localhost:8004/api/snapshots/status` → read `last_error`; usually Kite login; then `wsl -u root -- systemctl restart mia-insight-data` |
 | Every decision says NO_TRADE | Normal. Read the reasons in the Orchestrator. `DAILY_RISK_STATE_UNAVAILABLE` → `wsl -u root -- systemctl restart mia-tracker`; `OPTION_*_UNAVAILABLE` → Kite login / before 09:15 |
@@ -75,7 +76,8 @@ per service, then it writes an incident and waits for you).
 
 ## 4. An update broke something — roll back
 
-Updates already roll back by themselves when the install fails. If the new version installs but behaves badly:
+Updates roll back by themselves when the install fails **or when the release check (`marketmind verify`) fails
+afterwards** — the previous version is redeployed and checked again; the FAIL report shows what broke. If the new version installs but behaves badly:
 
 1. See the previous versions: `wsl -- tail -5 /var/log/mia-deploy.log` (each line: `old -> new`).
 2. Go back to a known-good version (tags are listed with `wsl -- git -C /opt/marketmind tag -l "known-good-*"`):

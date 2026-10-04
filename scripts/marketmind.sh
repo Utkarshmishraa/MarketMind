@@ -59,10 +59,23 @@ case "$cmd" in
               echo "  sudo bash $SUITE_DIR/scripts/migrate-to-monorepo.sh"; exit 1
             fi
             echo "update $(date -Is)" > "$MAINT"
+            prev="$(git -C /opt/mia rev-parse HEAD 2>/dev/null)"
             if [ -x /usr/local/bin/mia ] && ! /usr/local/bin/mia update "${1:-develop}"; then
               rm -f "$MAINT"; echo "MIA update failed (see above); AIAD left unchanged. Nothing new is running."; exit 1
             fi
-            bash "$SUITE_DIR/scripts/install-suite.sh" --update; rc=$?; rm -f "$MAINT"; exit $rc ;;
+            bash "$SUITE_DIR/scripts/install-suite.sh" --update; rc=$?; rm -f "$MAINT"
+            # T-172: a release is only kept when every service, route, page and the news path pass.
+            echo; echo "Verifying the new release (services, routes, pages, news) ..."
+            if python3 "$SUITE_DIR/scripts/verify.py" && [ "$rc" -eq 0 ]; then exit 0; fi
+            if [ -n "$prev" ] && [ "$prev" != "$(git -C /opt/mia rev-parse HEAD)" ] && [ "${MARKETMIND_NO_ROLLBACK:-0}" != 1 ]; then
+              echo; echo "Release check FAILED — rolling back to $(git -C /opt/mia rev-parse --short "$prev") (report above)."
+              echo "update-rollback $(date -Is)" > "$MAINT"
+              /usr/local/bin/mia update "$prev" && bash "$SUITE_DIR/scripts/install-suite.sh" --update
+              rm -f "$MAINT"
+              python3 "$SUITE_DIR/scripts/verify.py" && echo "Rolled back; the previous release passes. Send the FAIL report to the developers."
+            fi
+            exit 1 ;;
+  verify)   need_root verify; exec python3 "$SUITE_DIR/scripts/verify.py" ;;
   attach)   need_root attach   # let AIAD's Repository tab read a project (read-only), default: this MarketMind
             target="${1:-$SUITE_DIR}"
             exec runuser -u mia -- env HOME=/var/lib/mia XDG_DATA_HOME=/var/lib/aiad /opt/aiad/.venv/bin/ai-router attach "$target" ;;
@@ -70,5 +83,5 @@ case "$cmd" in
             sub="${1:-check}"; case "$sub" in check|compare) ;; *) echo "Usage: marketmind ai {check|compare}"; exit 2 ;; esac
             exec runuser -u mia -- env HOME=/var/lib/mia XDG_DATA_HOME=/var/lib/aiad \
               $(grep -hE '^[A-Z_]+=' /etc/aiad/aiad.env 2>/dev/null) /opt/aiad/.venv/bin/ai-router providers "$sub" ;;
-  *) echo "Usage: marketmind {status|health|incidents [N]|incident [file]|watch mia|aiad|start|stop|restart|maintenance [on|off]|update [mia-ref]|ai check|compare|attach [path]}"; exit 2 ;;
+  *) echo "Usage: marketmind {status|health|verify|incidents [N]|incident [file]|watch mia|aiad|start|stop|restart|maintenance [on|off]|update [mia-ref]|ai check|compare|attach [path]}"; exit 2 ;;
 esac

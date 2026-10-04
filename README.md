@@ -58,6 +58,7 @@ Every market morning, before 09:15 IST: click **MarketMind** → MIA **Settings 
 
 ```powershell
 wsl -- marketmind health             # every server, AIAD and local AI: PASS/FAIL
+wsl -u root -- marketmind verify     # full release check: services, every route, pages, news from the browser; report in /var/log/marketmind/verify
 wsl -- marketmind status             # which services run
 wsl -- marketmind incidents          # self-healing and advisory reports, newest first
 wsl -- marketmind incident           # the latest report, with the local-AI analysis
