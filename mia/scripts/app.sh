@@ -107,6 +107,8 @@ update() {
   # Generated build output that older commits still tracked (aiad/build, untracked since T-140) is rewritten by
   # every install; discard it so it never blocks a deploy. Real local edits still refuse the update.
   runuser -u "$MIA_USER" -- git -C "$APP_DIR" checkout --quiet -- ':(top)aiad/build' 2>/dev/null || true
+  # T-202: the installer chmods scripts; a mode flip is never a local edit.
+  runuser -u "$MIA_USER" -- git -C "$APP_DIR" config core.fileMode false
   git_app diff --quiet && git_app diff --cached --quiet || { echo "Refusing: $APP_DIR has local changes:"; git_app status --short --untracked-files=no | head -10; exit 1; }
   local prev; prev="$(git_app rev-parse HEAD)"
   runuser -u "$MIA_USER" -- git -C "$APP_DIR" fetch --quiet --tags origin || { echo "git fetch failed"; exit 1; }

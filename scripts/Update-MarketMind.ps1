@@ -52,6 +52,11 @@ else {
   Write-Host "  Pulled $behind commit(s): now $((& git -C $root rev-parse --short HEAD).Trim())" -ForegroundColor Green
 }
 
+# T-202: generated files (aiad/build) and file-mode flips in /opt/marketmind must never block an update. This runs
+# from the checkout just pulled, so even a machine whose deployed update logic is older gets the fix.
+$wslRoot = (& wsl.exe -d $Distro wslpath -a ($root -replace '\\', '/')).Trim()   # wsl.exe drops backslashes
+& wsl.exe -d $Distro -u root -- bash "$wslRoot/scripts/preclean-deployed.sh"
+
 Step "Deploy inside WSL (marketmind update $branch)"
 & wsl.exe -d $Distro -u root -- marketmind update $branch
 $code = $LASTEXITCODE
