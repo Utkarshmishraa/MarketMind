@@ -152,7 +152,7 @@
   function quoteState(idea, now = Date.now()) {
     if (idea.kind !== 'OPTION') return {text: 'Current stock quote unavailable · stop proximity unavailable'};
     if (!active(idea)) return {text: 'Closed idea · current premium not monitored'};
-    if (mode !== 'live') return {text: 'Historical replay · current premium / stop proximity unavailable'};
+    if (mode !== 'live') return {text: 'Past session replayed from Kite · live premium is shown in Live mode during market hours'};
     const q = quotes.get(idea.idea_id), c = idea.contract;
     const stamp = q?.observed_at;
     const age = now - Date.parse(stamp);
@@ -501,6 +501,66 @@
   const CATEGORIES = [['ALL', 'All'], ['INDEX_PLAN', 'Index plan'], ['WATCHLIST', 'Watchlist'],
     ['OPTION_IDEA', 'Option ideas'], ['STOCK_IDEA', 'Stock ideas'], ['TRADE', 'Trades'], ['MATCH', 'Matches external']];
 
+  // T-179 approval card: contract, levels, 1-lot risk against the daily loss limit, reasons, invalidation and
+  // the idea chart (entry/stop/targets, EMAs, Supertrend), so a pending item can be judged in one look.
+  // Decision support only: the numbers come from the recorded idea; nothing here places or sizes an order.
+  const DAILY_LOSS_LIMIT = 2500;   // mirrors risk config max_daily_loss_rupees (T-152)
+  function approvalBody(row, item) {
+    const pay = item.payload || {};
+    const idea = lastIdeas.find(i => i.idea_id === pay.idea_id);
+    const c = pay.contract || idea?.contract;
+    const d = pay.detail || {};
+    const entry = idea?.entry ?? pay.price, stop = d.stop ?? idea?.stop, targets = d.targets ?? idea?.targets ?? [];
+    const box = el('div', 'approval');
+    const head = el('div', 'idea-row');
+    if (c?.option_type) head.appendChild(el('span', 'idea-side', `BUY ${c.option_type} · ${c.option_type === 'PE' ? 'bearish' : 'bullish'}`));
+    else if (pay.side) head.appendChild(el('span', 'idea-side', `${pay.side} · stock`));
+    head.appendChild(el('span', 'idea-chip', (pay.event_type || item.category || '').replaceAll('_', ' ')));
+    if (c?.expiry_display) head.appendChild(el('span', 'idea-chip', `exp ${c.expiry_display}${c.lot_size ? ` · lot ${c.lot_size}` : ''}`));
+    box.appendChild(head);
+    const num = v => typeof v === 'number' && Number.isFinite(v);
+    if (num(entry) || num(stop) || targets.length) {
+      const kpis = el('div', 'idea-kpis');
+      const rr = num(entry) && num(stop) && num(targets[0]) && entry !== stop ? Math.abs(targets[0] - entry) / Math.abs(entry - stop) : null;
+      const lotRisk = num(entry) && num(stop) && c?.lot_size ? Math.abs(entry - stop) * c.lot_size : null;
+      for (const [name, value] of [['Entry', num(entry) ? money(entry) : '—'], ['Stop', num(stop) ? money(stop) : '—'],
+        ['Targets', targets.map(money).join(' / ') || '—'], ['Reward : risk', rr ? `${rr.toFixed(2)} (T1)` : '—']]) {
+        const cell = el('div', 'idea-kpi');
+        cell.append(el('span', 'idea-kpi-label', name), el('span', 'idea-kpi-value', value));
+        kpis.appendChild(cell);
+      }
+      box.appendChild(kpis);
+      if (lotRisk != null) {
+        const over = lotRisk > DAILY_LOSS_LIMIT;
+        box.appendChild(el('p', `approval-risk${over ? ' is-over' : ''}`, `1 lot risks ${money(lotRisk)} to the stop`
+          + (num(entry) && c?.lot_size ? ` · capital ${money(entry * c.lot_size)}` : '')
+          + (over ? ` · exceeds the ${money(DAILY_LOSS_LIMIT)} daily loss limit` : ` · within the ${money(DAILY_LOSS_LIMIT)} daily limit`)));
+      }
+    }
+    const reasons = d.reasons || idea?.reasons || [];
+    if (reasons.length) {
+      const ul = el('ul', 'approval-why');
+      reasons.slice(0, 5).forEach(r => ul.appendChild(el('li', null, r)));
+      box.appendChild(ul);
+    }
+    if (idea) box.appendChild(el('p', 'approval-invalid', `Invalid if: ${invalidationText(idea)}`));
+    const raw = el('details', 'approval-raw');
+    raw.append(el('summary', null, 'Notification text'), el('pre', 'inbox-message', item.message));
+    row.append(box, raw);
+    if (pay.idea_id) {
+      const chartIdea = idea || {idea_id: pay.idea_id, kind: pay.kind};
+      let drawn = false;
+      const draw = () => {   // chart only when the card is open; placed above the notification text
+        if (!row.open || drawn) return;
+        drawn = true;
+        chartBox(row, chartIdea, c ? 'contract' : 'underlying', c ? `${c.label} · premium` : `${pay.symbol} · price`);
+        row.insertBefore(row.lastElementChild, raw);
+      };
+      row.addEventListener('toggle', draw);
+      queueMicrotask(draw);
+    }
+  }
+
   function renderInbox(data) {
     lastInbox = data;
     const items = data.items.filter(i => itemSegment(i) === segment);
@@ -537,7 +597,8 @@
       const row = el('details', `inbox-item inbox-${item.status.toLowerCase()}`);
       row.open = item.status === 'PENDING_APPROVAL' && inbox.querySelectorAll('details[open]').length < 3;
       const when = item.event_at ? `${ist(item.event_at)} · ` : '';
-      row.append(el('summary', null, `${when}${item.title}`), el('pre', 'inbox-message', item.message));
+      row.append(el('summary', null, `${when}${item.title}`));
+      approvalBody(row, item);
       const actions = el('div', 'inbox-actions');
       actions.appendChild(el('span', 'inbox-state', item.status + (item.forward_status ? ` · ${item.forward_status}` : '')));
       if (item.status === 'PENDING_APPROVAL') {
