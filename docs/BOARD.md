@@ -13,17 +13,17 @@ history. MIA's **Development** page reads this file.
 **Statuses**: TODO → IN PROGRESS → IN REVIEW → DONE (or BLOCKED with the reason). Work happens on MarketMind `develop`.
 
 <!-- status:start -->
-**Status at a glance** — generated 04 Oct 2026 23:54 IST (after `d7055a6`) by `python scripts/board_summary.py`; do not edit by hand.
+**Status at a glance** — generated 04 Oct 2026 23:55 IST (after `c301cd6`) by `python scripts/board_summary.py`; do not edit by hand.
 
 | Owner | IN PROGRESS | IN REVIEW | BLOCKED | TODO | BACKLOG | DONE |
 |---|---|---|---|---|---|---|
-| Claude | 2 | 11 | 2 | 4 | 17 | 27 |
+| Claude | 1 | 13 | 2 | 3 | 17 | 27 |
 | Codex |  |  |  | 8 | 2 | 5 |
 | User | 1 |  | 1 | 6 | 2 | 1 |
 
-**In Progress:** T-164 (Claude), T-143 (Claude), T-120 (User)
+**In Progress:** T-143 (Claude), T-120 (User)
 
-**In Review:** T-146 (Claude), T-157 (Claude), T-158 (Claude), T-104 (Claude), T-136 (Claude), T-137 (Claude), T-130 (Claude), T-089 (Claude), T-114 (Claude), T-102 (Claude), T-020 (Claude)
+**In Review:** T-164 (Claude), T-165 (Claude), T-146 (Claude), T-157 (Claude), T-158 (Claude), T-104 (Claude), T-136 (Claude), T-137 (Claude), T-130 (Claude), T-089 (Claude), T-114 (Claude), T-102 (Claude), T-020 (Claude)
 
 **Blocked:** T-113 (User), T-097 (Claude), T-016 (Claude)
 <!-- status:end -->
@@ -31,8 +31,8 @@ history. MIA's **Development** page reads this file.
 ## P0 — Monday 5 Oct live session (SHADOW observation)
 
 | ID | Task | Owner | Reviewer | Status | Scope / acceptance |
-| T-164 | **Kite intraday snapshot recorder (Monday-critical):** every minute 09:15–15:30 IST store NIFTY + BANKNIFTY option chains (ATM±20, both legs: LTP, bid/ask, OI, volume, IV) and indices in SQLite, so the session's OI/price history exists for the post-market review, accuracy checks and phase B analytics (OI timeline, PCR trend, buildup, price-vs-OI). Retention configurable | Claude | Codex | IN PROGRESS (4 Oct 23:55) | Rows for every minute of Monday's session; recorder cannot affect live decisions |
-| T-165 | Monday runbook for tonight's changes: Insight data :8004, Insight original :4174, compare reports, DAILY_RISK_STATE_UNAVAILABLE meaning, Kite login order, where the snapshots and comparisons land | Claude | User | TODO | `docs/MONDAY_RUNBOOK.md` |
+| T-164 | **Kite intraday snapshot recorder (Monday-critical):** every minute 09:15–15:30 IST store NIFTY + BANKNIFTY option chains (ATM±20, both legs: LTP, bid/ask, OI, volume, IV) and indices in SQLite, so the session's OI/price history exists for the post-market review, accuracy checks and phase B analytics (OI timeline, PCR trend, buildup, price-vs-OI). Retention configurable | Claude | Codex | IN REVIEW (4 Oct `d7055a6`, deployed: recording on, 7 days here; live dry run into a temp DB 2 snapshots/164 rows in 2.6 s; 251 pass; first real minute Mon 09:15) | Rows for every minute of Monday's session; recorder cannot affect live decisions |
+| T-165 | Monday runbook for tonight's changes: Insight data :8004, Insight original :4174, compare reports, DAILY_RISK_STATE_UNAVAILABLE meaning, Kite login order, where the snapshots and comparisons land | Claude | User | IN REVIEW (4 Oct: runbook updated — services, Kite order of steps, risk block meanings, manual trade note, new data locations) | `docs/MONDAY_RUNBOOK.md` |
 |---|---|---|---|---|---|
 | T-105 | Pre-open: log in to Zerodha (MIA → Settings) before 09:15; `wsl -- marketmind health` all PASS; Orchestrator shows SHADOW and forwarding OFF; recorder timer started at 08:50 (`wsl -- systemctl status mia-recorder-20261005`) | User | Claude | TODO | Checklist `docs/MONDAY_RUNBOOK.md` §1–12 done before 09:15 |
 | T-106 | During the session: note anything odd (wrong price, stale pill, missing/duplicate alert, AI status ERROR) with time; screenshots of Liquide alerts as they arrive (with receive time) | User | Claude | TODO | Notes + screenshots in `evidence/daily_trades/2026-10-05/` |

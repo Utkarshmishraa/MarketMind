@@ -1,5 +1,7 @@
 # Monday runbook — MIA + AIAD live session (Mon 5 Oct 2026)
 
+Updated 4 Oct 23:59 IST (T-165) for tonight's changes: Insight on Kite, risk-state and expiry rules, minute snapshots.
+
 Mode for Monday: **SHADOW observation**. Alerts are recorded in the Orchestrator inbox; Telegram forwarding stays
 **OFF** (project safety rule until approval wiring and a reviewed strategy report exist). Nothing trades, ever.
 
@@ -24,9 +26,31 @@ VS Code (two log terminals) and the browsers. Manual: `wsl -u root -- marketmind
 | Athena API / Orchestrator / Tracker | 8000 / 8001 / 8002 | `mia-athena`, `mia-orchestrator`, `mia-tracker` |
 | MIA dashboard | 3000 | `mia-client` |
 | AIAD API / web | 8766 / 3100 | `aiad-api`, `aiad-web` |
+| Insight (Kite data) / Insight data API | 4173 / 8004 | `mia-insight`, `mia-insight-data` (T-143) |
+| Insight original (remote server, comparison only) | 4174 | `mia-insight-reference` |
 | Ollama | 11434 | Windows app |
 
-Before 09:15 IST: MIA → Settings → **Connect Zerodha** (daily token), then follow `mia/docs/MONDAY_LIVE_CHECKLIST.md`.
+Before 09:15 IST, in this order (each step is a button with its warning on **MIA → Session control**):
+1. MIA → Settings → **Connect Zerodha** (daily token). Everything below reads market data through this one Kite
+   session (R-068: Kite is the source of truth for prices, option chain, lots, strikes and expiries).
+2. `wsl -- marketmind health` — all PASS; the watchdog line also lists `mia-insight-data` and `mia-insight-reference`.
+3. http://localhost:8004/api/snapshots/status → `"recording": true` (after 09:15 `last_minute` advances every minute).
+4. Orchestrator shows **SHADOW** and forwarding OFF.
+
+### What the risk blocks mean on Monday (all are expected to appear; none of them is an error)
+
+| Block | Meaning |
+|---|---|
+| `OPTION_PREMIUM_UNAVAILABLE`, `OPTION_SPREAD_UNAVAILABLE` | No fresh Kite quote with a price / bid+ask for the ATM contract (e.g. before 09:15 or Kite not logged in) |
+| `EXCESSIVE_BID_ASK_SPREAD`, `INSUFFICIENT_OPTION_*` | Real quote, but too wide or too thin per `config/risk.yaml` |
+| `DAILY_RISK_STATE_UNAVAILABLE` | Orchestrator could not read today's trades/losses from the Tracker (:8002) — fail closed; check `systemctl status mia-tracker` |
+| `PROVIDER_DISAGREEMENT` | Fewer than two independent fresh price sources agree. Kite-derived data never counts twice (T-148) |
+| `EXPIRY_DAY_EARLY_BLOCK` / `EXPIRY_DAY_CAUTION` | The selected contract expires today (now from Kite's real expiry, T-157) |
+
+### Your manual trade (one lot)
+MIA does not trade and gives no advice. To compare your trade with MIA afterwards, write on **Session control →
+Note something odd**: contract (e.g. NIFTY 06-Oct 22400 CE), side, entry time and price, exit time and price, reason.
+A structured form follows later (T-166).
 
 ## 9–10. Verify Qwen and MIA → AIAD
 
@@ -48,7 +72,10 @@ OFF by design: `curl -s http://127.0.0.1:8001/api/orchestrator/inbox` → forwar
 | Every decision (incl. NO_TRADE) + immutable evidence (observations, analysis, provider agreement, conflicts, config version) | `/opt/mia/orchestrator/data/orchestrator.sqlite3` tables `decisions`, `decision_evidence` |
 | AIAD request (exact context sent), full AI result, status, failure code, model, latency | same DB, table `ai_validations` (keyed by `decision_id`) |
 | Notification outbox (what would be delivered) | same DB, `delivery_outbox`; tracker lifecycle in `/opt/mia/trade_tracker/data` |
-| Inbox timing/lag log | `/opt/mia/replay_lab/data/live_sessions/2026-10-05/session_log.jsonl` — recorder **auto-starts 08:50 IST** (`systemctl list-timers mia-recorder-20261005.timer`; transient: if WSL restarted, start it manually, see checklist §4b) |
+| Inbox timing/lag log | `/opt/mia/replay_lab/data/live_sessions/2026-10-05/session_log.jsonl` — recorder **auto-starts 08:50 IST** every weekday (`systemctl list-timers mia-recorder.timer`) |
+| Minute snapshots of NIFTY + BANKNIFTY option chains (ATM±20, both legs) and indices, from Kite (T-164) | `/var/lib/mia/insight-data/snapshots.db` (kept 7 days on this machine); status: `http://localhost:8004/api/snapshots/status` |
+| Remote Insight vs Kite comparison reports (09:20, 09:45, hourly 10:15–15:15) | `/opt/marketmind/evidence/insight-reference/compare-*/report.md` (T-143/T-145) |
+| Daily risk state used by the risk engine | `http://localhost:8002/api/tracker/risk-day` |
 | AIAD's own trial log (prompts, attempts, validation) | `/var/lib/aiad/AIAD/aiad.sqlite3` |
 | Service logs / incidents | `journalctl -u mia-orchestrator`, `/var/log/marketmind/incidents` |
 
@@ -68,9 +95,8 @@ MIA keeps running regardless. Look at `ai-validations` `error_code`:
 
 ## 16–17. After the close
 
-1. **Do not run `fetch_minute_history` on Monday**, even though the recorder prints it at the end: the version deployed on
-   this machine overwrites each symbol's stored history with only the requested day. Claude archives the bars with the
-   fixed (merging) tool after the deploy (board T-107); Kite keeps minute history available, so nothing is lost by waiting.
+1. Minute bars: the deployed `fetch_minute_history` is now the merging version (T-127), so it no longer overwrites
+   older days; Claude still runs the archive in T-107. The option-chain minute snapshots are already stored (T-164).
 2. Copy the DB for analysis: `sqlite3 /opt/mia/orchestrator/data/orchestrator.sqlite3 ".backup /tmp/orchestrator-2026-10-05.sqlite3"`.
 3. Per signal: `SELECT d.created_at, d.decision, v.status, v.error_code, v.latency_ms FROM decisions d LEFT JOIN ai_validations v ON v.decision_id=d.id WHERE d.created_at LIKE '2026-10-05%' AND d.decision!='NO_TRADE';`
    Evidence for any row: `GET /api/orchestrator/evidence/{decision_id}/image` or `decision_evidence`.
