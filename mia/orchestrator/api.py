@@ -3,7 +3,7 @@ from __future__ import annotations
 import os
 import re
 from contextlib import asynccontextmanager
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Annotated, Any
 
@@ -18,6 +18,7 @@ from orchestrator.engine import DecisionEngine, providers_agree
 from orchestrator.forecast import ForecastEngine
 from orchestrator.levels import LevelTracker
 from orchestrator.pipeline import run_analysis
+from orchestrator.kite_messages import KITE_LOGIN_MESSAGE
 from orchestrator.providers import AUTH_FAILED, ProviderError, ProviderManager, kite_token_state
 from orchestrator.risk import RiskEngine
 from orchestrator.storage import Repository, utc_iso
@@ -107,11 +108,12 @@ def create_app(
     operations = Operations(repo, {
         'ATHENA': 'http://127.0.0.1:8000/api/runtime',
         'CLIENT': 'http://127.0.0.1:3000/orchestrator',
-        'INSIGHT': f"{config.insight_base_url or 'http://127.0.0.1:4173'}/api/runtime",
+        # F7-05: probe the local Kite-built Insight data service (:8004), not the remote INSIGHT_API_BASE_URL (404 on /api/runtime).
+        'INSIGHT': f"{config.insight_option_base_url or 'http://127.0.0.1:8004'}/api/runtime",
         'ORCHESTRATOR': f'http://127.0.0.1:{config.port}/api/runtime',
         'TRACKER': f"{config.trade_tracker_url or 'http://127.0.0.1:8002'}/api/runtime",
         'NOTIFIER': f"{config.notification_service_url or 'http://127.0.0.1:8003'}/api/runtime",
-    })
+    }, deferred={'NOTIFIER'} if os.getenv('NOTIFICATION_FORWARDING_ENABLED', 'false').strip().lower() not in {'1', 'true', 'yes'} else ())
     telemetry = configure('ORCHESTRATOR', operations.accept)
     # T-250 ADR-2: every background worker runs under one supervisor; incidents become Operations events.
     from orchestrator.supervisor import Supervisor
@@ -258,6 +260,7 @@ def create_app(
         sv.spawn("decision_scheduler", decision_scheduler.loop, max_silence=300)
         if os.getenv("IDEAS_WORKER_ENABLED", "true").lower() in {"1", "true", "yes"}:
             sv.spawn("ideas_worker", ideas_service.worker)
+            sv.spawn("picks_board", app.state.picks_service.worker, required=False)   # R-093 (same switch as the ideas worker)
         # T-189: Kite contract facts (lot, strike step, expiries) load now and refresh daily / after 08:35 IST.
         if os.getenv("CONTRACT_FACTS_WORKER_ENABLED", "true").lower() in {"1", "true", "yes"}:
             sv.spawn("contract_facts", lambda: contract_facts_worker(insight_contract_fetch(manager)), required=False)
@@ -393,6 +396,7 @@ def create_app(
     app.include_router(build_ideas_router(config, ideas_service, idea_store))
     from orchestrator.signal_router import build_router as build_signal_router  # R-084 signal engine gateway
     app.include_router(build_signal_router(config, ideas_service, idea_store))
+    from orchestrator.ideas.picks import PicksService; from orchestrator.picks_router import build_router as build_picks_router; app.state.picks_service = PicksService(idea_store, ideas_service); app.include_router(build_picks_router(app.state.picks_service))   # R-093 picks board
 
     @app.get('/api/orchestrator/ban-list')
     async def get_ban_list():
@@ -412,7 +416,7 @@ def create_app(
         try:
             from orchestrator.ban_list import SOURCES as _BAN_SOURCES, normalise_symbols
             symbols = normalise_symbols(body.get('symbols', []))
-            raw_date = body.get('as_of') or datetime.now(timezone.utc).astimezone().date().isoformat()
+            raw_date = body.get('as_of') or datetime.now(timezone(timedelta(hours=5, minutes=30))).date().isoformat()  # IST trading day (F-7)
             as_of = _date.fromisoformat(str(raw_date))
             source = str(body.get('source', 'MANUAL')).upper()[:32]
             if source not in _BAN_SOURCES:
@@ -425,6 +429,9 @@ def create_app(
     # T-216: after-close batch failures, UNAVAILABLE event sources and a missing F&O ban list, read-only.
     from orchestrator.batch_health import build_router as build_batch_health_router
     app.include_router(build_batch_health_router(ban_list_store, operations))
+    from orchestrator.market_context import router as market_context_router   # R-089 / T-314: Insight analytics, information only
+    app.include_router(market_context_router())
+    from orchestrator.settings_overview import router as settings_overview_router; app.include_router(settings_overview_router(config))   # R-091: read-only settings catalogue
 
     @app.get('/api/orchestrator/watch/catalogue')
     async def watch_catalogue():
@@ -512,7 +519,7 @@ def create_app(
 
     @app.get('/{name}.js', include_in_schema=False)
     async def operational_script(name: str):
-        if name not in {'related-charts', 'trade-alarm', 'operations', 'dashboard', 'release-ui', 'ideas-view'}:
+        if name not in {'related-charts', 'trade-alarm', 'operations', 'dashboard', 'release-ui', 'ideas-view', 'scanner-panel', 'context-panel', 'picks-panel'}:
             raise HTTPException(404, 'Script unavailable')
         return FileResponse(_DASHBOARD_DIR / f'{name}.js', media_type='text/javascript')
 
@@ -799,7 +806,7 @@ def create_app(
                 row["interpretation"] = "Live and fresh"
             elif error == AUTH_FAILED:
                 # T-212 / F4: an auth failure is an outage whatever the session; it must be fixed before the open.
-                row["interpretation"] = ("Outage: Kite rejected the session token, log in again from MIA Settings"
+                row["interpretation"] = (f"Outage: Kite rejected the session token. {KITE_LOGIN_MESSAGE}"
                                          if row["source"] == "ZERODHA" else
                                          "Outage: the upstream rejected its credentials, its session needs a new login")
             elif row["status"] == "UNCONFIGURED":
@@ -908,7 +915,9 @@ def create_app(
             status_code = (
                 503 if exc.status.value in {"UNCONFIGURED", "DELAYED"} else 502
             )
-            raise HTTPException(status_code=status_code, detail=str(exc)) from exc
+            # F7-02: a rejected Kite token reads the same everywhere (not the internal "Provider authentication failed").
+            raise HTTPException(status_code=status_code,
+                                detail=KITE_LOGIN_MESSAGE if str(exc) == AUTH_FAILED else str(exc)) from exc
         quote_statuses = {quote["status"] for quote in quotes}
         result_status = (
             "LIVE"
@@ -942,8 +951,7 @@ def create_app(
 
         api_key, access_token = manager.zerodha_credentials()
         if not api_key or not access_token:
-            raise HTTPException(status_code=503, detail="Kite is not logged in on this machine today — "
-                                                        "MIA → Settings → Connect Zerodha (each machine logs in daily)")
+            raise HTTPException(status_code=503, detail=KITE_LOGIN_MESSAGE)
 
         # Resolve instrument token
         registry = get_registry()
@@ -987,8 +995,7 @@ def create_app(
         except Exception as exc:
             text = str(exc)
             if "403" in text or "TokenException" in text or "access_token" in text.lower():
-                raise HTTPException(status_code=503, detail="Kite session expired or not logged in on this machine "
-                                                            "today — MIA → Settings → Connect Zerodha") from exc
+                raise HTTPException(status_code=503, detail=KITE_LOGIN_MESSAGE) from exc
             raise HTTPException(status_code=502, detail=f"Zerodha fetch failed: {exc}") from exc
 
         # Convert to lightweight-charts compatible format
@@ -1292,7 +1299,8 @@ def create_app(
             "instrument": "NIFTY",
             "status": "UNAVAILABLE",
             "contracts": [],
-            "reason": "No live option-chain provider is configured.",
+            "reason": ("Placeholder route (F10): this endpoint does not serve option data. Option chains come from the "
+                       "Kite-built Insight data service (INSIGHT_OPTION_BASE_URL, /api/market/option-chain/{symbol})."),
         }
 
     @app.get("/api/orchestrator/history")

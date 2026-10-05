@@ -10,7 +10,7 @@ const source = name => fs.readFileSync(path.join(dashboard, name), 'utf8');
 const flush = async () => { for (let i = 0; i < 25; i++) await new Promise(resolve => setImmediate(resolve)); };
 function fixture() {
   const nodes = new Map(), events = new Map(), charts = [];
-  function node() { return {textContent:'', value:'5', children:[], isConnected:true, width:400,
+  function node() { return {style:{}, textContent:'', value:'5', children:[], isConnected:true, width:400,
     appendChild(n){this.children.push(n);}, before(){}, replaceChildren(){this.children=[];},
     setAttribute(){}, addEventListener(name,fn){this[name]=fn;}, closest(){return {hidden:false};},
     getBoundingClientRect(){return {width:this.width};}}; }
@@ -54,4 +54,25 @@ test('empty replay disables controls without dereferencing a missing chart',asyn
   vm.runInNewContext(source('replay-view.js'),f.context);f.events.get('workspace-visible')({detail:'Replay'});await flush();
   assert.equal(f.charts.length,0);assert.equal(f.document.getElementById('replay-download').disabled,true);
   assert.equal(f.document.getElementById('replay-position').disabled,true);
+});
+test('replay defaults to the last completed session and explains an unavailable Kite (F7-07)',async()=>{
+  const f=fixture(), asked=[];
+  // Tuesday 6 Oct 2026 10:00 IST: today has no candles yet, so the default is Monday 5 Oct, never today.
+  const RealDate=Date, fixed=RealDate.parse('2026-10-06T04:30:00Z');
+  f.context.Date=class extends RealDate{constructor(...a){super(...(a.length?a:[fixed]));} static now(){return fixed;}};
+  f.context.fetch=async(url,init)=>{asked.push(JSON.parse(init.body).session_date);return {ok:false,json:async()=>({detail:'Kite session expired or not logged in today.'})};};
+  vm.runInNewContext(source('replay-view.js'),f.context);f.events.get('workspace-visible')({detail:'Replay'});await flush();
+  assert.deepEqual(asked,['2026-10-05']);
+  assert.match(f.document.getElementById('replay-summary').textContent,/Kite replay unavailable/);
+  assert.equal(f.document.getElementById('replay-chart').style.display,'none');
+});
+test('R-090 alert load control is config-driven and keeps CRITICAL always visible',()=>{
+  const view=source('ideas-view.js'),alarm=source('trade-alarm.js');
+  for(const key of ['alerts_policy','alert_stats','sound_min_gap_seconds','queue_visible_max','quiet_until','group_window_seconds'])assert.match(view,new RegExp(key));
+  assert.match(view,/tier === 'critical' \? null : open\.get\(key\)/);          // CRITICAL is never grouped
+  assert.match(view,/document\.title = critical \?/);                              // tab title counts CRITICAL only
+  assert.match(view,/if \(newCritical && soundBox\.checked && soundAllowed\(\)\) beep\(\)/);   // sound: critical only, gated
+  assert.doesNotMatch(view,/alert-row[^\n]*is-new|node\.classList\.add\('is-new'\)/);   // no flashing alert rows
+  assert.match(alarm,/MIA_SOUND_GATE/);                                           // trade-alarm shares the one-sound-per-gap gate
+  assert.doesNotMatch(view+alarm,/gap\s*[:=]\s*\d{2,}\b/);                         // the gap value comes from alerts.yaml only
 });

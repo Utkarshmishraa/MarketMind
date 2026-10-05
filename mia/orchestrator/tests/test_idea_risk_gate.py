@@ -113,9 +113,10 @@ def test_trades_per_day_counts_earlier_notified_activations_only():
                other("c", [("ACTIVATED", "2026-10-01T10:05:00+05:30", 20, None)], silent=["c-0"]),
                other("d", [("ACTIVATED", "2026-10-01T11:00:00+05:30", 20, None)]),       # after the subject
                other("e", [("NEW_IDEA", "2026-10-01T10:00:00+05:30", 20, None)], kind="EQUITY")]
-    check = by_name(risk_gate.evaluate(item(price=10, stop=9, targets=(12,)), ctx(earlier), CONFIG))["trades_per_day"]
+    limit2 = {**CONFIG, "trading": {**CONFIG["trading"], "max_trades_per_day": 2}}   # the committed limit is 5 since 5 Oct night
+    check = by_name(risk_gate.evaluate(item(price=10, stop=9, targets=(12,)), ctx(earlier), limit2))["trades_per_day"]
     assert check["value"] == 2 and check["status"] == "FAIL"
-    check = by_name(risk_gate.evaluate(item(price=10, stop=9, targets=(12,)), ctx(earlier[:1]), CONFIG))["trades_per_day"]
+    check = by_name(risk_gate.evaluate(item(price=10, stop=9, targets=(12,)), ctx(earlier[:1]), limit2))["trades_per_day"]
     assert check["value"] == 1 and check["status"] == "PASS"
 
 

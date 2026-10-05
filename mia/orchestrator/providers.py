@@ -24,6 +24,7 @@ from orchestrator.contracts import (
     DataStatus,
     Source,
 )
+from orchestrator.kite_messages import KITE_LOGIN_MESSAGE
 from orchestrator.storage import Repository, utc_iso
 
 
@@ -318,13 +319,9 @@ class ProviderManager:
         if response.status_code != 200:
             upstream_status = payload.get("status") if isinstance(payload, Mapping) else None
             if upstream_status == "TOKEN_EXPIRED":
-                raise ProviderError(
-                    "Kite session expired: log in again from MIA Settings", DataStatus.DISCONNECTED
-                )
+                raise ProviderError(KITE_LOGIN_MESSAGE, DataStatus.DISCONNECTED)
             if upstream_status == "UNCONFIGURED":
-                raise ProviderError(
-                    "Kite is not logged in: log in from MIA Settings", DataStatus.UNCONFIGURED
-                )
+                raise ProviderError(KITE_LOGIN_MESSAGE, DataStatus.UNCONFIGURED)
             raise ProviderError(
                 f"Insight data service (Kite) returned HTTP {response.status_code}", DataStatus.DISCONNECTED
             )

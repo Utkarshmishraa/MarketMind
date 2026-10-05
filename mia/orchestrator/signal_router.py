@@ -25,6 +25,7 @@ from collections import deque
 from datetime import datetime, time as dtime, timedelta, timezone
 from pathlib import Path
 from typing import Any, Callable, Literal
+from urllib.parse import quote
 
 import httpx
 import yaml
@@ -48,6 +49,7 @@ INDEX_ROOTS = {"NIFTY": "NIFTY", "NIFTY 50": "NIFTY", "NIFTY_50": "NIFTY",
                "BANKNIFTY": "BANKNIFTY", "NIFTY BANK": "BANKNIFTY", "NIFTY_BANK": "BANKNIFTY"}
 INDEX_LABELS = {"NIFTY": "NIFTY 50", "BANKNIFTY": "NIFTY BANK"}
 _HHMM = re.compile(r"^\d\d:\d\d$")
+_SYMBOL = re.compile(r"[A-Z0-9&-]{1,40}")
 
 _SCHEMA = """
 CREATE TABLE IF NOT EXISTS engine_signals (
@@ -131,6 +133,9 @@ def engine_settings(path: Path | None = None) -> dict:
         if not (_HHMM.match(start) and _HHMM.match(end)):
             raise ValueError("window must be HH:MM")
         mode = gateway["mode"] if gateway["mode"] in ("observe", "submit") else "observe"
+        if path is None:   # runtime only: a machine-local override outside git (signal_mode.py); explicit paths are tests/tools
+            from signal_mode import resolve_mode
+            mode = resolve_mode(mode)
         return {"mode": mode, "max_ideas": int(gateway["max_ideas_per_session"]),
                 "max_age_min": float(gateway["max_signal_age_min"]),
                 "window": (_hhmm(start), _hhmm(end)), "error": None}
@@ -400,6 +405,41 @@ def build_router(config, service, live, *, now: Callable[[], datetime] | None = 
             health = {"status": "DISABLED", "reason": "ENGINE_UNREACHABLE"}
         listing = await get_signals(session)
         return {"health": health, "signals": listing}
+
+    def engine_base() -> str:
+        return (engine_url or os.environ.get(ENGINE_URL_ENV) or "http://127.0.0.1:8005").rstrip("/")
+
+    async def engine_get(path: str):
+        """Loopback GET to the engine (R-088 scanner / indicators). -> (status, json) or None when :8005 is down or unreadable."""
+        try:
+            async with httpx.AsyncClient(timeout=3.0) as client:
+                reply = await client.get(f"{engine_base()}{path}")
+                return reply.status_code, reply.json()
+        except (httpx.HTTPError, ValueError):
+            return None
+
+    @router.get("/api/orchestrator/scanner")
+    async def scanner_proxy():
+        """Display-only scanner lists from the engine. Engine down -> 502 with a stale-shaped body and engine: UNREACHABLE."""
+        got = await engine_get("/scanner")
+        if got is None or got[0] != 200 or not isinstance(got[1], dict):
+            return JSONResponse(status_code=502, content={
+                "engine": "UNREACHABLE", "stale": True, "reason": "ENGINE_UNREACHABLE", "mode": "observe",
+                "session_open": False, "as_of": clock().astimezone(IST).replace(microsecond=0).isoformat(),
+                "thresholds": {}, "universe": 0, "ticking": 0, "context": [],
+                "counts": {"rising": 0, "falling": 0, "flat": 0, "breakout": 0, "breakdown": 0},
+                "rising": [], "falling": [], "breakouts": [], "breakdowns": []})
+        return got[1]
+
+    @router.get("/api/orchestrator/indicators/{symbol}")
+    async def indicators_proxy(symbol: str):
+        sym = symbol.strip().upper()
+        if not _SYMBOL.fullmatch(sym):
+            return JSONResponse(status_code=422, content={"error": "INVALID_SYMBOL", "detail": "symbol must match [A-Z0-9&-]{1,40}"})
+        got = await engine_get(f"/indicators/{quote(sym, safe='')}")
+        if got is None or not isinstance(got[1], dict):
+            return JSONResponse(status_code=502, content={"engine": "UNREACHABLE", "symbol": sym, "reason": "ENGINE_UNREACHABLE"})
+        return JSONResponse(status_code=got[0] if got[0] in (200, 404, 422) else 502, content=got[1])
 
     @router.get("/engine-strip.js", include_in_schema=False)
     async def engine_strip_script():

@@ -132,21 +132,21 @@
       </div>
     </div>
 
-    <!-- Card 4: Breadth (stub) -->
+    <!-- Card 4: Breadth: NIFTY-50 constituents from the last decision cycle (F7-09: no STUB wording) -->
     <div class="intel-card panel">
       <div class="section-label">MARKET BREADTH</div>
       <div id="breadth-sig" class="card-big text-amber">NEUTRAL</div>
       <div class="card-sub2">NIFTY-50 Constituent Signal</div>
       <div class="tech-row">
         <span class="tech-key">A/D Line</span>
-        <span id="breadth-ad" class="tech-val text-muted">STUB</span>
+        <span id="breadth-ad" class="tech-val text-muted">—</span>
       </div>
       <div class="tech-row">
         <span class="tech-key">% Above VWAP</span>
-        <span id="breadth-vwap" class="tech-val text-muted">STUB</span>
+        <span id="breadth-vwap" class="tech-val text-muted">—</span>
       </div>
-      <div class="card-note" style="margin-top:16px; color: var(--amber)">
-        Live breadth feed not yet wired.<br>Signal is NEUTRAL until NIFTY-50 constituent data is available from Insight.
+      <div id="breadth-note" class="card-note" style="margin-top:8px">
+        No breadth snapshot yet. One is stored with each decision cycle during market hours; the signal stays NEUTRAL until constituent quotes are available.
       </div>
     </div>
 
@@ -220,6 +220,10 @@
   </div>
 
   <section id="triggered-ideas" class="panel ideas-panel" aria-live="polite">Loading triggered opportunities…</section>
+  <!-- T-310: scanner-panel.js moves this into the desk's left column (below the approval queue and alerts) -->
+  <!-- T-327 (R-093): picks-panel.js moves this into the desk's left column, directly below Active trades -->
+  <details id="picks-panel" class="mon-section pk-panel" hidden></details>
+  <details id="scanner-panel" class="mon-section scan-panel" hidden></details>
   <section class="panel" style="padding:24px;margin-top:24px">
     <h2>Markets &amp; contract watch</h2>
     <div class="watch-controls">
@@ -335,5 +339,8 @@ window.MIA_CHART = (function () {
 <script src="/workspace.js"></script>
 <script src="/replay-view.js"></script>
 <script src="/engine-strip.js"></script>
+<script src="/scanner-panel.js"></script>
+<script src="/picks-panel.js"></script>
+<script src="/context-panel.js"></script>
 </body>
 </html>

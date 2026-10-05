@@ -1,0 +1,416 @@
+"""Market context for the Orchestrator page (R-089 / T-314): the Insight analytics condensed for one underlying.
+
+INFORMATION ONLY. It never approves, blocks, alerts or orders anything and nothing it returns feeds a decision.
+All numbers come from the Kite-built Insight data service (loopback :8004) with their source and timestamp; PCR bands,
+wall distances and hint rules come from config/market_context.yaml (UNCALIBRATED). Optional blocks (confluence, ATR)
+are simply omitted when their source does not answer a usable payload: nothing is estimated or invented.
+
+GET /api/orchestrator/market-context?symbol=NIFTY[&side=CE|PE&action=BUY|SELL[&strike=22500]]
+Never raises on upstream trouble: the answer is {"available": false, "reason": ...} instead.
+"""
+from __future__ import annotations
+
+import asyncio
+import math
+import os
+import re
+import time
+from datetime import datetime, timedelta, timezone
+from pathlib import Path
+from typing import Any
+
+import httpx
+import yaml
+from fastapi import APIRouter, Query
+
+CONFIG_PATH = Path(__file__).resolve().parent.parent / "config" / "market_context.yaml"
+CONFIG_ENV = "MARKET_CONTEXT_CONFIG"
+INSIGHT_ENV, ENGINE_ENV = "INSIGHT_OPTION_BASE_URL", "SIGNAL_ENGINE_URL"
+IST = timezone(timedelta(hours=5, minutes=30))
+_SYMBOL = re.compile(r"^[A-Z0-9][A-Z0-9&_-]{0,29}$")
+BUILDUP_LABEL = {"LONG_BUILDUP": "Long build-up", "SHORT_BUILDUP": "Short build-up",
+                 "LONG_UNWINDING": "Long unwinding", "SHORT_COVERING": "Short covering"}
+# What each build-up means for the underlying, per option side (call writing is bearish, put writing bullish).
+BUILDUP_BIAS = {("CE", "LONG_BUILDUP"): "BULLISH", ("CE", "SHORT_COVERING"): "BULLISH",
+                ("CE", "SHORT_BUILDUP"): "BEARISH", ("CE", "LONG_UNWINDING"): "BEARISH",
+                ("PE", "SHORT_BUILDUP"): "BULLISH", ("PE", "LONG_UNWINDING"): "BULLISH",
+                ("PE", "LONG_BUILDUP"): "BEARISH", ("PE", "SHORT_COVERING"): "BEARISH"}
+DEFAULTS: dict[str, Any] = {
+    "insight_url": None, "engine_url": None, "timeout_seconds": 3.0, "engine_timeout_seconds": 1.5, "cache_seconds": 15,
+    "stale_after_seconds": 180, "live_sources": ["KITE_LIVE", "NSE_LIVE", "FYERS_LIVE"],
+    "pcr": {"bullish_above": 1.2, "bearish_below": 0.7}, "writer_pressure": {"dominance_pct": 55},
+    "walls": {"near_wall_pct": 0.3, "atr_timeframe": "15m"}, "buildup": {"atm_strikes_each_side": 2},
+    "hint": {"aligned_min_score": 2, "conflicting_max_score": -1, "wall_veto": True,
+             "factors": ["pcr", "writer_pressure", "wall", "strike_vs_wall", "confluence"]},
+}
+
+
+def _real(v: Any) -> bool:
+    return not isinstance(v, bool) and isinstance(v, (int, float)) and math.isfinite(v)
+
+
+def _merge(base: dict, over: dict) -> dict:
+    out = dict(base)
+    for key, value in (over or {}).items():
+        out[key] = _merge(base[key], value) if isinstance(base.get(key), dict) and isinstance(value, dict) else value
+    return out
+
+
+def load_config(path: Path | str | None = None) -> dict:
+    """config/market_context.yaml over the documented defaults; an unreadable file falls back to the defaults."""
+    target = Path(path or os.environ.get(CONFIG_ENV) or CONFIG_PATH)
+    try:
+        loaded = yaml.safe_load(target.read_text(encoding="utf-8")) or {}
+    except (OSError, yaml.YAMLError):
+        loaded = {}
+    return _merge(DEFAULTS, loaded if isinstance(loaded, dict) else {})
+
+
+def _parse_time(value: Any) -> datetime | None:
+    if not isinstance(value, str):
+        return None
+    try:
+        stamp = datetime.fromisoformat(value.strip().replace("Z", "+00:00").replace(" ", "T"))
+    except ValueError:
+        return None
+    return stamp if stamp.tzinfo else stamp.replace(tzinfo=IST)
+
+
+# ── pure condensing helpers (tested with fixture payloads) ───────────────────────────────────────────────────────────
+
+def pcr_band(pcr: Any, cfg: dict) -> dict | None:
+    if not _real(pcr):
+        return None
+    hi, lo = cfg["pcr"]["bullish_above"], cfg["pcr"]["bearish_below"]
+    if pcr > hi:
+        band, bias = "PUT_HEAVY", "BULLISH"
+    elif pcr < lo:
+        band, bias = "CALL_HEAVY", "BEARISH"
+    else:
+        band, bias = "BALANCED", "NEUTRAL"
+    return {"value": round(float(pcr), 3), "band": band, "bias": bias, "bullish_above": hi, "bearish_below": lo}
+
+
+def writer_pressure(block: Any, cfg: dict) -> dict | None:
+    if not isinstance(block, dict):
+        return None
+    call, put = block.get("call_writer_pressure_pct"), block.get("put_writer_pressure_pct")
+    if not (_real(call) and _real(put)):
+        return None
+    limit = cfg["writer_pressure"]["dominance_pct"]
+    if call >= limit:
+        dominant, bias = "CALL_WRITERS", "BEARISH"
+    elif put >= limit:
+        dominant, bias = "PUT_WRITERS", "BULLISH"
+    else:
+        dominant, bias = "BALANCED", "NEUTRAL"
+    return {"call_pct": call, "put_pct": put, "dominant": dominant, "bias": bias}
+
+
+def _wall(spot: Any, strike: Any, oi: Any, atr: Any) -> dict | None:
+    if not _real(strike):
+        return None
+    out: dict[str, Any] = {"strike": strike, "oi": oi if _real(oi) else None}
+    if _real(spot) and spot > 0:
+        points = float(strike) - float(spot)
+        out["distance_pts"] = round(points, 2)
+        out["distance_pct"] = round(points / spot * 100, 3)     # signed: negative = the wall is below spot
+        if _real(atr) and atr > 0:
+            out["distance_atr"] = round(points / atr, 2)
+    return out
+
+
+def walls(analytics: dict, spot: Any, atr: Any) -> dict:
+    block = analytics.get("walls") if isinstance(analytics.get("walls"), dict) else {}
+    return {"support": _wall(spot, block.get("support_strike"), block.get("support_oi"), atr),
+            "resistance": _wall(spot, block.get("resistance_strike"), block.get("resistance_oi"), atr)}
+
+
+def _strike_rows(chain: Any) -> list[dict]:
+    rows = []
+    for row in (chain.get("strikes") if isinstance(chain, dict) else None) or []:
+        if isinstance(row, dict) and _real(row.get("strikePrice")):
+            rows.append(row)
+    return sorted(rows, key=lambda r: r["strikePrice"])
+
+
+def _oi(row: dict, side: str) -> float:
+    leg = row.get(side)
+    value = leg.get("openInterest") if isinstance(leg, dict) else None
+    return float(value) if _real(value) and value > 0 else 0.0
+
+
+def max_pain(chain: Any) -> float | None:
+    """The strike at which writers pay out least at expiry: min over K of sum(CE OI * max(0, K - s)) + sum(PE OI * max(0, s - K))."""
+    rows = _strike_rows(chain)
+    if len(rows) < 3 or not any(_oi(r, "CE") or _oi(r, "PE") for r in rows):
+        return None
+    best, best_pay = None, None
+    for cand in rows:
+        k = cand["strikePrice"]
+        pay = sum(_oi(r, "CE") * max(0.0, k - r["strikePrice"]) + _oi(r, "PE") * max(0.0, r["strikePrice"] - k) for r in rows)
+        if best_pay is None or pay < best_pay:
+            best, best_pay = k, pay
+    return best
+
+
+def classify_buildup(price_change: Any, oi_change: Any) -> str | None:
+    if not (_real(price_change) and _real(oi_change)) or price_change == 0 or oi_change == 0:
+        return None
+    if oi_change > 0:
+        return "LONG_BUILDUP" if price_change > 0 else "SHORT_BUILDUP"
+    return "SHORT_COVERING" if price_change > 0 else "LONG_UNWINDING"
+
+
+def atm_buildup(chain: Any, atm: Any, cfg: dict) -> dict | None:
+    """Per side (CE / PE) over ATM +/- N strikes: premium change and OI change summed, then classified."""
+    rows = _strike_rows(chain)
+    if not rows or not _real(atm):
+        return None
+    n = int(cfg["buildup"]["atm_strikes_each_side"])
+    centre = min(range(len(rows)), key=lambda i: abs(rows[i]["strikePrice"] - atm))
+    window = rows[max(0, centre - n): centre + n + 1]
+    out: dict[str, Any] = {"strikes": [r["strikePrice"] for r in window]}
+    for side in ("CE", "PE"):
+        price = oi = 0.0
+        seen = False
+        for row in window:
+            leg = row.get(side)
+            if not isinstance(leg, dict) or not (_real(leg.get("change")) and _real(leg.get("changeinOpenInterest"))):
+                continue
+            price += leg["change"]
+            oi += leg["changeinOpenInterest"]
+            seen = True
+        kind = classify_buildup(price, oi) if seen else None
+        out[side.lower()] = {"class": kind, "label": BUILDUP_LABEL.get(kind), "oi_change": int(oi) if seen else None,
+                             "premium_change": round(price, 2) if seen else None,
+                             "bias": BUILDUP_BIAS.get((side, kind), "NEUTRAL") if kind else None}
+    return out if (out["ce"]["class"] or out["pe"]["class"]) else None
+
+
+_BIAS_KEYS = ("bias", "overall_bias", "signal", "direction", "label", "verdict")
+_SCORE_KEYS = ("score", "confluence_score", "total_score", "net_score", "total")
+
+
+def _bias_word(value: Any) -> str | None:
+    if not isinstance(value, str) or not value.strip():
+        return None
+    upper = value.strip().upper()
+    return "BULLISH" if "BULL" in upper else "BEARISH" if "BEAR" in upper else "NEUTRAL" if "NEUTRAL" in upper else upper[:24]
+
+
+def confluence(payload: Any) -> dict | None:
+    """Bias / score / components from the Insight confluence payload, or None when it is not a usable answer."""
+    if not isinstance(payload, dict) or str(payload.get("status", "")).upper() in {"INSUFFICIENT_DATA", "NOT_IMPLEMENTED", "UNAVAILABLE"}:
+        return None
+    bias = next((w for w in (_bias_word(payload.get(k)) for k in _BIAS_KEYS) if w), None)
+    score = next((payload[k] for k in _SCORE_KEYS if _real(payload.get(k))), None)
+    if bias is None and score is None:
+        return None
+    comps = []
+    raw = next((payload[k] for k in ("components", "factors", "breakdown") if payload.get(k)), None)
+    items = raw.items() if isinstance(raw, dict) else enumerate(raw) if isinstance(raw, list) else []
+    for key, item in items:
+        if isinstance(item, dict):
+            name = item.get("name") or item.get("label") or item.get("id") or (key if isinstance(key, str) else None)
+            value = next((item[k] for k in ("score", "value", "points") if _real(item.get(k))), None)
+            item_bias = next((w for w in (_bias_word(item.get(k)) for k in _BIAS_KEYS) if w), None)
+            comps.append({"name": str(name)[:40] if name else "?", "value": value, "bias": item_bias})
+        elif _real(item) and isinstance(key, str):
+            comps.append({"name": key[:40], "value": item, "bias": None})
+    return {"bias": bias, "score": score, "components": comps[:12]}
+
+
+# ── position hint ────────────────────────────────────────────────────────────────────────────────────────────────────
+
+def position_direction(side: str, action: str) -> str:
+    """Long CE / short PE lean up; long PE / short CE lean down."""
+    return "BULLISH" if (side == "CE") == (action == "BUY") else "BEARISH"
+
+
+def position_hint(ctx: dict, side: str, action: str, strike: Any, cfg: dict) -> dict:
+    """ALIGNED / CONFLICTING / NEUTRAL with the reasons. Each enabled factor votes +1 / 0 / -1; a wall veto conflicts outright."""
+    direction = position_direction(side, action)
+    sign = 1 if direction == "BULLISH" else -1
+    enabled = set(cfg["hint"]["factors"])
+    votes: list[tuple[int, str]] = []
+    veto = False
+    near = cfg["walls"]["near_wall_pct"]
+    spot = ctx.get("spot")
+    d = direction.lower()
+
+    def bias_vote(bias: str | None) -> int:
+        return 0 if bias in (None, "NEUTRAL") else (1 if (bias == "BULLISH") == (sign == 1) else -1)
+
+    def verb(v: int) -> str:
+        return "supports" if v > 0 else "works against" if v < 0 else "is neutral for"
+
+    if "pcr" in enabled and ctx.get("pcr"):
+        p = ctx["pcr"]
+        v = bias_vote(p["bias"])
+        votes.append((v, f"PCR {p['value']:.2f} is {p['band'].lower().replace('_', '-')} ({p['bias'].lower()} bias): {verb(v)} a {d} position"))
+    if "writer_pressure" in enabled and ctx.get("writer_pressure"):
+        w = ctx["writer_pressure"]
+        v = bias_vote(w["bias"])
+        votes.append((v, f"Writer pressure {w['dominant'].lower().replace('_', ' ')} (calls {w['call_pct']:.0f}% / puts {w['put_pct']:.0f}%): {verb(v)} the {d} view"))
+    sup, res = (ctx.get("walls") or {}).get("support"), (ctx.get("walls") or {}).get("resistance")
+    if "wall" in enabled and _real(spot) and spot > 0:
+        # In the position's way = the call wall when bullish, the put wall when bearish; behind it = the other wall.
+        ahead, behind, ahead_name, behind_name = (res, sup, "call wall", "put wall") if sign == 1 else (sup, res, "put wall", "call wall")
+        if ahead and _real(ahead.get("distance_pct")):
+            gap = abs(ahead["distance_pct"])
+            through = (ahead["distance_pct"] <= 0) if sign == 1 else (ahead["distance_pct"] >= 0)
+            if through:
+                votes.append((1, f"Spot is through the {ahead_name} at {ahead['strike']:g}: that barrier has been cleared"))
+            elif gap <= near:
+                votes.append((-1, f"Spot is within {gap:.2f}% of the {ahead_name} at {ahead['strike']:g} (limit {near}%): writers defend it"))
+                veto = veto or bool(cfg["hint"]["wall_veto"])
+            else:
+                votes.append((0, f"The {ahead_name} at {ahead['strike']:g} is {gap:.2f}% away"))
+        if behind and _real(behind.get("distance_pct")):
+            intact = (behind["distance_pct"] <= 0) if sign == 1 else (behind["distance_pct"] >= 0)
+            if intact:
+                votes.append((1, f"Spot is {'above' if sign == 1 else 'below'} the {behind_name} at {behind['strike']:g}: that wall still backs the move"))
+            else:
+                votes.append((-1, f"Spot has broken the {behind_name} at {behind['strike']:g}: the backing is gone"))
+                veto = veto or bool(cfg["hint"]["wall_veto"])
+    if "strike_vs_wall" in enabled and _real(strike) and action == "BUY":
+        target_wall = res if side == "CE" else sup
+        if target_wall and _real(target_wall.get("strike")) and ((side == "CE" and strike > target_wall["strike"]) or (side == "PE" and strike < target_wall["strike"])):
+            votes.append((-1, f"Bought strike {strike:g} lies beyond the {'call' if side == 'CE' else 'put'} wall at {target_wall['strike']:g}"))
+    if "confluence" in enabled and ctx.get("confluence") and ctx["confluence"].get("bias"):
+        c = ctx["confluence"]
+        v = bias_vote(c["bias"])
+        score = f" (score {c['score']:g})" if _real(c.get("score")) else ""
+        votes.append((v, f"Insight confluence reads {c['bias'].lower()}{score}: {verb(v)} the {d} view"))
+    score = sum(v for v, _ in votes)
+    h = cfg["hint"]
+    if not votes:
+        status, votes = "NEUTRAL", [(0, "No evidence available to weigh")]
+    elif veto or score <= h["conflicting_max_score"]:
+        status = "CONFLICTING"
+    elif score >= h["aligned_min_score"]:
+        status = "ALIGNED"
+    else:
+        status = "NEUTRAL"
+    return {"status": status, "direction": direction, "side": side, "action": action, "strike": strike if _real(strike) else None,
+            "score": score, "reasons": [r for _, r in votes], "wall_veto": veto,
+            "note": "Information only: not a signal, not an approval, never an order. Thresholds are UNCALIBRATED."}
+
+
+# ── fetch + assemble ─────────────────────────────────────────────────────────────────────────────────────────────────
+
+def build_context(symbol: str, analytics: Any, chain: Any, index_row: Any, conf_payload: Any, atr: Any, cfg: dict,
+                  now: datetime | None = None) -> dict:
+    """Pure assembly: fixture payloads in, the condensed answer out."""
+    now = now or datetime.now(timezone.utc)
+    if not isinstance(analytics, dict) or not _real(analytics.get("spot_price")):
+        return {"symbol": symbol, "available": False, "reason": "NO_OPTION_DATA"}
+    chain_d = chain if isinstance(chain, dict) else {}
+    source = analytics.get("source") or chain_d.get("source")
+    as_of_dt = _parse_time(analytics.get("timestamp") or chain_d.get("timestamp"))
+    age = max(0, int((now - as_of_dt).total_seconds())) if as_of_dt else None
+    live = source in cfg["live_sources"]
+    stale = (not live) or age is None or age > cfg["stale_after_seconds"]
+    spot = float(analytics["spot_price"])
+    atr = atr if _real(atr) and atr > 0 else None
+    atm = analytics.get("atm_strike") if _real(analytics.get("atm_strike")) else chain_d.get("atm_strike")
+    out: dict[str, Any] = {
+        "symbol": symbol, "available": True, "expiry": analytics.get("expiry") or chain_d.get("expiry"),
+        "source": source or "UNKNOWN", "as_of": as_of_dt.isoformat() if as_of_dt else None, "age_seconds": age,
+        "live": live, "stale": stale, "spot": spot, "atm_strike": atm if _real(atm) else None,
+        "pcr": pcr_band(analytics.get("pcr"), cfg), "pcr_atm5": analytics.get("pcr_atm_5") if _real(analytics.get("pcr_atm_5")) else None,
+        "writer_pressure": writer_pressure(analytics.get("pressure"), cfg),
+        "walls": walls(analytics, spot, atr), "atr": atr, "atr_timeframe": cfg["walls"]["atr_timeframe"] if atr else None,
+        "buildup": atm_buildup(chain_d, atm, cfg), "confluence": confluence(conf_payload),
+    }
+    if isinstance(index_row, dict) and _real(index_row.get("previous_close")) and index_row["previous_close"] > 0:
+        out["previous_close"] = index_row["previous_close"]
+        out["spot_change"] = round(spot - index_row["previous_close"], 2)
+        out["spot_change_pct"] = round((spot - index_row["previous_close"]) / index_row["previous_close"] * 100, 2)
+    mp, mp_src = analytics.get("max_pain"), "Insight"
+    if not _real(mp):
+        mp, mp_src = max_pain(chain_d), "computed from the chain"
+    out["max_pain"] = {"strike": mp, "source": mp_src, "distance_pct": round((mp - spot) / spot * 100, 3)} if _real(mp) else None
+    return out
+
+
+class MarketContext:
+    """Fetches from Insight (and optionally the engine) with short timeouts and a small per-symbol cache; never raises."""
+
+    def __init__(self, cfg: dict | None = None, client_factory=None):
+        self.cfg = cfg or load_config()
+        self._factory = client_factory
+        self._cache: dict[str, tuple[float, dict]] = {}
+        self._locks: dict[str, asyncio.Lock] = {}
+
+    def _base(self, key: str, env: str, default: str) -> str:
+        return str(self.cfg.get(key) or os.environ.get(env) or default).rstrip("/")
+
+    def _client(self, timeout: float):
+        return self._factory(timeout) if self._factory else httpx.AsyncClient(timeout=timeout)
+
+    @staticmethod
+    async def _get(client, url: str) -> Any:
+        try:
+            response = await client.get(url)
+            return response.json() if response.status_code == 200 else None
+        except Exception:   # noqa: BLE001 - upstream trouble becomes a missing block, never an error
+            return None
+
+    async def _fetch(self, symbol: str) -> dict:
+        base = self._base("insight_url", INSIGHT_ENV, "http://127.0.0.1:8004")
+        engine = self._base("engine_url", ENGINE_ENV, "http://127.0.0.1:8005")
+        tf = self.cfg["walls"]["atr_timeframe"]
+        try:
+            async with self._client(float(self.cfg["timeout_seconds"])) as client:
+                analytics, chain, indices, conf = await asyncio.gather(
+                    self._get(client, f"{base}/api/oi/analytics/{symbol}"), self._get(client, f"{base}/api/market/option-chain/{symbol}"),
+                    self._get(client, f"{base}/api/market/indices"), self._get(client, f"{base}/api/confluence/{symbol}?range=2"))
+            if not isinstance(analytics, dict) or not _real(analytics.get("spot_price")):
+                reason = "INSIGHT_UNREACHABLE" if analytics is None and chain is None and indices is None else "NO_OPTION_DATA"
+                return {"symbol": symbol, "available": False, "reason": reason}
+            async with self._client(float(self.cfg["engine_timeout_seconds"])) as client:
+                ind = await self._get(client, f"{engine}/indicators/{symbol}")
+            value = (((ind or {}).get("tf") or {}).get(tf) or {}).get("atr14") if isinstance(ind, dict) else None
+            row = None
+            if isinstance(indices, dict):
+                row = next((r for r in indices.get("indices", []) if isinstance(r, dict) and r.get("symbol") == symbol), None)
+            return build_context(symbol, analytics, chain, row, conf, value, self.cfg)
+        except Exception:   # noqa: BLE001
+            return {"symbol": symbol, "available": False, "reason": "INSIGHT_UNREACHABLE"}
+
+    async def get(self, symbol: str) -> dict:
+        """The base context (no hint) for ``symbol``, cached for cache_seconds."""
+        if not _SYMBOL.match(symbol or ""):
+            return {"symbol": symbol, "available": False, "reason": "INVALID_SYMBOL"}
+        lock = self._locks.setdefault(symbol, asyncio.Lock())
+        async with lock:
+            hit = self._cache.get(symbol)
+            if hit and time.monotonic() - hit[0] < float(self.cfg["cache_seconds"]):
+                data = hit[1]
+            else:
+                data = await self._fetch(symbol)
+                self._cache[symbol] = (time.monotonic(), data)
+        data = dict(data)
+        stamp = _parse_time(data.get("as_of"))
+        if stamp:   # the age keeps moving while the answer is cached
+            data["age_seconds"] = max(0, int((datetime.now(timezone.utc) - stamp).total_seconds()))
+            data["stale"] = (not data.get("live")) or data["age_seconds"] > self.cfg["stale_after_seconds"]
+        return data
+
+
+def router(service: MarketContext | None = None) -> APIRouter:
+    svc = service or MarketContext()
+    api = APIRouter()
+
+    @api.get("/api/orchestrator/market-context")
+    async def market_context(symbol: str = Query("NIFTY", max_length=30), side: str | None = Query(None, pattern="^(CE|PE)$"),
+                             action: str = Query("BUY", pattern="^(BUY|SELL)$"), strike: float | None = Query(None, gt=0)):
+        data = await svc.get(symbol.strip().upper())
+        if data.get("available") and side:
+            data["position_hint"] = position_hint(data, side, action, strike, svc.cfg)
+        data["information_only"] = True
+        return data
+
+    return api

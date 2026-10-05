@@ -642,7 +642,6 @@ def build_router(config, service: IdeasService, live: IdeaStore) -> APIRouter:
         """Trade Tracker PERSONAL_TRADE events (the user's own positions). Filed as category PERSONAL_TRADE with the
         Tracker's own message; the fixed label below is always prepended. T-229: status ALERT_ONLY (alerts feed and the
         position's alert log; never pending, never approvable). The T-218 card fields stay in the payload."""
-        from orchestrator.ideas.levels import LABEL
         event_id = event.get("event_id")
         message = str(event.get("message") or "").strip()
         if not isinstance(event_id, str) or not event_id.strip() or not message:
@@ -654,7 +653,7 @@ def build_router(config, service: IdeasService, live: IdeaStore) -> APIRouter:
         title = f"{event.get('event_type') or 'EVENT'} · {event.get('tradingsymbol') or event.get('underlying') or ''} (personal)"
         try:
             item = live.inbox.accept(event_id=event_id, source="TRACKER", category="PERSONAL_TRADE", title=title,
-                                     message=f"{text} · {LABEL}", payload=event, symbol=event.get("underlying"),
+                                     message=text, payload=event, symbol=event.get("underlying"),
                                      event_at=event.get("event_timestamp"), status=ALERT_ONLY)
         except ValueError as exc:
             raise HTTPException(409, str(exc)) from exc

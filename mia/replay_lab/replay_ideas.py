@@ -155,6 +155,13 @@ def require_universe_bars(daily: dict, intraday: dict, sessions: list[date]) -> 
                                 f"universe 15minute bars for {', '.join(missing)}")
 
 
+def _kite_blackout(now: datetime | None = None) -> bool:
+    """True inside the Kite fetch blackout (backtest.yaml fetch.blackout_ist, weekdays): no historical request then."""
+    from replay_lab.backtest import load_config
+    from replay_lab.backtest.data import in_blackout
+    return in_blackout(now or datetime.now(timezone.utc), load_config())
+
+
 async def run(sessions: list[date], fetch_missing: bool = True, persist: bool = True,
               warmup_sessions: int = 5) -> dict:
     """Simulate warm-up sessions first so ideas already open when the window starts are carried in."""
@@ -193,6 +200,9 @@ async def run(sessions: list[date], fetch_missing: bool = True, persist: bool = 
     first: list[Note] = []
     option_ideas = run_options(first)
     missing = sorted({n.detail for n in first if n.code == "OPTION_HISTORY_MISSING"})
+    fetch_skipped = None
+    if missing and fetch_missing and _kite_blackout():   # F9-8: cached data only inside backtest.yaml fetch.blackout_ist
+        fetch_missing, fetch_skipped = False, "KITE_BLACKOUT"
     if missing and fetch_missing:
         await fetch_option_history(missing, min(simulated), max(sessions))
         first = []
@@ -211,6 +221,8 @@ async def run(sessions: list[date], fetch_missing: bool = True, persist: bool = 
               "symbols_with_data": len(daily), "fno_symbols": len(fno & set(daily)),
               "ideas_in_window": len(ideas), "ideas_notified": sum(i.notify for i in ideas),
               "notification_budget": params["notifications"]}
+    if fetch_skipped:
+        report["option_history_fetch"] = f"SKIPPED_{fetch_skipped}"   # options without cached history were not simulated
     by_type = Counter((e.at.astimezone(IST).date().isoformat(), i.kind, e.type) for i in ideas for e in i.events)
     report["event_counts"] = [{"session": s, "kind": k, "event": t, "count": n} for (s, k, t), n in sorted(by_type.items())]
     report["new_ideas_per_session"] = dict(Counter(e.at.astimezone(IST).date().isoformat() for i in ideas for e in i.events

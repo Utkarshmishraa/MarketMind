@@ -14,6 +14,7 @@ import logging
 from datetime import date, datetime, time, timedelta, timezone
 from typing import Any, Awaitable, Callable
 
+from orchestrator import alert_budget
 from orchestrator.contract_validity import NOT_LIVE, UNVERIFIED, contract_check
 from orchestrator.ideas.series import IST
 from orchestrator.inbox import ALERT_ONLY, HELD_BACKTEST, LAPSED
@@ -510,7 +511,31 @@ def version_of(body: dict) -> str:
     return hashlib.sha256(raw.encode()).hexdigest()[:16]
 
 
-async def build_monitor(store, tracker_url: str | None, catalogue: tuple, annotate: Callable[[list], Awaitable[None]],
+def _alert_load(store, cfg: dict, alerts: list[dict], lifecycle: list[dict], now: datetime) -> tuple[dict, dict | None]:
+    """R-090: stamp each feed alert with its tier and return the active load-control policy and today's statistics.
+    Presentation only. An invalid config/alerts.yaml turns the control off (alerts stay untiered by the server so the
+    dashboard falls back to its own tiering and shows everything) and says why; it never raises into the monitor read."""
+    try:
+        acfg = alert_budget.load_config()
+    except alert_budget.AlertConfigError as exc:
+        _log.warning("alert load control disabled: %s", exc)
+        return {"enabled": False, "error": str(exc)}, None
+    for alert in alerts:
+        alert["tier"] = alert_budget.tier_of(alert, acfg)
+    scan, statuses = acfg["stats_scan_limit"], [PENDING, "APPROVED", "REJECTED", LAPSED]
+    rows = store.inbox.select(statuses=[ALERT_ONLY], oldest_first=False, limit=scan)
+    rows += store.inbox.select(statuses=statuses, categories=["TRADE"], oldest_first=False, limit=scan)
+    rows += [i for i in store.inbox.select(statuses=statuses, categories=cfg["queue_categories"],
+                                           oldest_first=False, limit=scan) if queue_kind(i, cfg) == "lifecycle"]
+    seen: dict[str, dict] = {}
+    for row in rows + lifecycle:
+        if row.get("event_at") or row.get("received_at"):
+            seen.setdefault(row["event_id"], _alert(row))
+    return ({"enabled": True, **alert_budget.public_policy(acfg, now)},
+            alert_budget.compute_stats(seen.values(), now, acfg))
+
+
+async def build_monitor(store,tracker_url: str | None, catalogue: tuple, annotate: Callable[[list], Awaitable[None]],
                         segment: str | None = None, now: datetime | None = None) -> dict:
     """GET /api/orchestrator/monitor body (§3). Runs the lapse sweep, link lapses, auto-link and link closing first."""
     cfg = load_monitoring()
@@ -666,6 +691,7 @@ async def build_monitor(store, tracker_url: str | None, catalogue: tuple, annota
     alert_rows += [i for i in lifecycle if i.get("event_at") or i.get("received_at")]
     alert_rows.sort(key=lambda i: (i.get("event_at") or i.get("received_at") or "", i["event_id"]), reverse=True)
     alerts = [_alert(i) for i in alert_rows[:cfg["alerts_feed_size"]]]
+    alerts_policy, alert_stats = _alert_load(store, cfg, alerts, lifecycle, now)
 
     result = {
         "mode": "LIVE", "as_of": _iso(now),
@@ -673,7 +699,7 @@ async def build_monitor(store, tracker_url: str | None, catalogue: tuple, annota
         "waiting": waiting,
         "queue": {"items": items, "blocked": blocked, "held": held, "watch": watch,
                   "counts": {"pending_by_segment": by_segment, "blocked": len(blocked), "held": len(held)}},
-        "alerts": alerts, "closed_today": closed_today,
+        "alerts": alerts, "alerts_policy": alerts_policy, "alert_stats": alert_stats, "closed_today": closed_today,
         "catalogue": {"status": "LOADED" if rows else "UNAVAILABLE", "loaded_at": loaded_at},
         "counts": {"active": None if active is None else sum(1 for a in active if not a["closing"]),
                    "waiting": len(waiting), "queue": sum(by_segment.values()), "blocked": len(blocked),

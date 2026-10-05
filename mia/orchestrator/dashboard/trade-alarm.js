@@ -16,6 +16,10 @@
   function tone(){
     if(!audio||!enabled||!pending.size)return;
     if(audio.state!=='running'){message.textContent=`${pending.size} unacknowledged trade alert(s). Browser audio paused; enable sound.`;return;}
+    // R-090: one sound per alerts.yaml sound.min_gap_seconds across the page (gap is set by ideas-view.js from the monitor policy).
+    const gate=window.MIA_SOUND_GATE=window.MIA_SOUND_GATE||{last:0,gap:null};
+    if(gate.gap!=null&&Date.now()-gate.last<gate.gap)return;
+    gate.last=Date.now();
     const oscillator=audio.createOscillator(),gain=audio.createGain();
     oscillator.connect(gain);gain.connect(audio.destination);oscillator.frequency.value=880;
     gain.gain.setValueAtTime(0,audio.currentTime);gain.gain.linearRampToValueAtTime(.12,audio.currentTime+.02);gain.gain.linearRampToValueAtTime(0,audio.currentTime+.35);

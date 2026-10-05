@@ -1,0 +1,52 @@
+# "Today's picks / breakout watch" board (R-093; T-324 backend, T-325 selection rule, T-326 tracking).
+# User requirement 5 Oct 2026 night: at most 5 trades a day until the system is tested, the 5 best of all results,
+# stocks nearing breakout / breakdown with entry, stop and targets (the Liquide style). DECISION SUPPORT ONLY:
+# nothing here approves a trade, sends an alert or places an order. Every value below is an UNCALIBRATED default
+# (design: docs/designs/T-324-picks.md); change values here only.
+schema_version: 1
+algorithm_version: picks-v1
+
+board:
+  max_picks: 5                  # "Today's picks"; the rest go to `more` (collapsed in the UI)
+  max_triggered_per_day: 5      # triggers beyond this are tracked for evidence but marked CAP_REACHED
+  more_max: 15                  # rows listed under `more`
+  # The board re-ranks ONLY at these times (IST) and when a pick becomes INVALID / EXPIRED; in between, scores update
+  # for display but ranks and membership are frozen. A TRIGGERED / ACTIVE pick is locked in its slot for the day.
+  rescore_times_ist: ["09:30", "09:45", "10:15", "11:00", "12:00", "13:00"]
+  replace_margin: 5.0           # score points: a challenger replaces an unfilled pick only above the incumbent by this
+  evaluate_seconds: 15          # background evaluation interval and read cache (never faster)
+
+tracking:
+  near_atr: 0.5                 # NEAR when price is within this many ATR of the entry level
+  near_exit_factor: 1.25        # leaves NEAR only beyond near_atr x this (stops WATCHING/NEAR flapping)
+  confirm_on_close: true        # TRIGGERED needs a closed 5m bar beyond the level (engine /indicators); false = LTP
+  last_entry_ist: null          # null = risk.yaml entry.last_new_entry_time_ist; an untriggered pick EXPIRES then
+  session_end_ist: "15:30"      # EXPIRED for untriggered picks; triggered ones close as OPEN_AT_CLOSE
+  max_tick_age_seconds: 120     # older quote = STALE_QUOTE: never picked, never used for a trigger
+  engine_timeout_seconds: 3     # loopback GET to the signal engine
+  indicator_lookups_max: 15     # per evaluation: /indicators calls (rows missing from the scanner top lists, confirmations)
+
+selection:
+  min_rr: null                  # null = risk.yaml entry.min_risk_reward; below it a setup is shown but never picked
+  enforce_min_rr: false         # false = annotate only (RR_BELOW_MIN is listed but does not block a pick)
+  # Score = sum of weight x component (component 0..1). Unknown components contribute 0 (market alignment: neutral).
+  weights:
+    momentum: 25                # daily-scan score (trend stack, RSI, 20-session relative strength, volume)
+    proximity: 20               # distance to the trigger in ATR, closer is better
+    rvol: 20                    # time-of-day relative volume ("stocks in play")
+    market: 10                  # side agrees with the NIFTY trend
+    rr: 15                      # reward:risk to T1
+    liquidity: 5                # 20-session average turnover
+    compression: 5              # range contraction before the level (from stored daily bars)
+  components:
+    momentum_full: 100          # scan score that earns the full component
+    proximity_cap_atr: 1.0      # at or beyond this distance proximity is 0 (= equity.approach_atr)
+    rvol_zero: 1.0              # relative volume at or below this earns 0
+    rvol_full: 3.0              # relative volume at or above this earns the full component
+    market_full_pct: 0.5        # index move vs previous close (%) that earns full alignment / full misalignment
+    market_unknown: 0.5         # neutral value when the index trend is unknown
+    rr_full: 3.0                # reward:risk that earns the full component
+    liquidity_full_cr: 50       # average daily turnover (Rs crore) that earns the full component (universe floor 5)
+    compression_full: 0.4       # recent 5-session mean range this fraction below the 20-session mean = full
+    compression_min_sessions: 20
+  index_symbols: ["NIFTY 50", "NIFTY"]   # scanner `context` rows used for market alignment

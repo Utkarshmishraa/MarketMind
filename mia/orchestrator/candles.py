@@ -7,6 +7,8 @@ from zoneinfo import ZoneInfo
 
 import httpx
 
+from orchestrator.kite_messages import KITE_LOGIN_MESSAGE
+
 _log = logging.getLogger(__name__)
 
 IST = ZoneInfo("Asia/Kolkata")
@@ -250,8 +252,7 @@ async def fetch_zerodha_candles(
         response = await client.get(url, headers=headers, params=params)
         if response.status_code in (401, 403):
             raise PermissionError(
-                f"Kite access token rejected (HTTP {response.status_code}). "
-                "Refresh the token via the Athena auth page before market open."
+                f"{KITE_LOGIN_MESSAGE} (Kite rejected the token, HTTP {response.status_code})"
             )
         response.raise_for_status()
         payload = response.json()

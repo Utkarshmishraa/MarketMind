@@ -88,7 +88,7 @@ window.MIA_IST = {
     if (type === 2) return d.toLocaleString('en-IN', { ...z, day: 'numeric', month: 'short' });
     return d.toLocaleString('en-IN', { ...z, hour: '2-digit', minute: '2-digit', hour12: false });
   },
-  time(time) { return new Date(Number(time) * 1000).toLocaleString('en-IN', { timeZone: 'Asia/Kolkata' }) + ' IST'; },
+  time(time) { return new Date(Number(time) * 1000).toLocaleString('en-IN', { timeZone: 'Asia/Kolkata', day: 'numeric', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit', second: '2-digit', hour12: false }) + ' IST'; },
 };
 
 // ── Number formatter ──────────────────────────────────────────────────────────
@@ -178,6 +178,22 @@ function renderRegime(regime) {
   document.getElementById('regime-rsi-zone').textContent = regime.rsi_zone || '—';
   const reasons = (regime.reasons || []).slice(0, 2).join(' · ');
   document.getElementById('regime-note').textContent = reasons || '';
+}
+
+// F7-09: NIFTY-50 constituent breadth from the last stored decision cycle (never a "stub": missing data is said plainly).
+function renderBreadth(b) {
+  const sig = document.getElementById('breadth-sig'), ad = document.getElementById('breadth-ad');
+  const vw = document.getElementById('breadth-vwap'), note = document.getElementById('breadth-note');
+  if (!sig || !ad || !vw || !note) return;
+  if (!b || b.advancers == null) {
+    sig.textContent = 'UNAVAILABLE'; ad.textContent = '—'; vw.textContent = '—';
+    note.textContent = 'No breadth snapshot yet. One is stored with each decision cycle during market hours; the signal stays NEUTRAL until constituent quotes are available.';
+    return;
+  }
+  sig.textContent = String(b.breadth_signal || 'NEUTRAL').replace(/_/g, ' ');
+  ad.textContent = `${b.advancers}▲ ${b.decliners}▼${b.advance_decline_ratio != null ? ` · ${Number(b.advance_decline_ratio).toFixed(2)}` : ''}`;
+  vw.textContent = b.pct_above_vwap != null ? `${Number(b.pct_above_vwap).toFixed(0)}%` : '—';
+  note.textContent = `Last stored decision cycle · ${b.total ?? '—'} constituents · coverage ${b.data_coverage != null ? Math.round(Number(b.data_coverage) * 100) + '%' : '—'}. Not a live tick.`;
 }
 
 // ── Populate direction card ───────────────────────────────────────────────────
@@ -355,11 +371,13 @@ function renderProviders(providerResults) {
     const stEl = document.getElementById(`pstatus-${name.toLowerCase()}`);
     const badge = document.getElementById(`provider-${name.toLowerCase()}`);
     if (!p) { dotEl.className = 'dot dot-grey'; stEl.textContent = 'NO DATA YET'; badge.title = `${name}: no market-data check has run yet. Checks run with each decision during market hours (09:15–15:30 IST); this is not a login problem.`; return; }
+    // F7-02: a rejected Kite token reads the same here as on the charts and quote errors (same wording as the API).
+    const rejected = name === 'ZERODHA' && /authentication failed|session expired|not logged in/i.test(p.error || p.last_error || '');
     const ok = p.status === 'VALID';
-    const err = p.status === 'ERROR' || p.status === 'TIMEOUT';
+    const err = p.status === 'ERROR' || p.status === 'TIMEOUT' || rejected;
     dotEl.className = `dot ${ok ? 'dot-green' : err ? 'dot-red' : 'dot-amber'}`;
-    stEl.textContent = ok ? '' : p.status;
-    badge.title = [`${name}: ${p.status}`, p.latency_ms != null ? `${p.latency_ms}ms` : '', p.error || p.last_error || ''].filter(Boolean).join(' · ');
+    stEl.textContent = ok ? '' : rejected ? 'LOGIN NEEDED' : p.status;
+    badge.title = [`${name}: ${rejected ? 'Kite session expired or not logged in today. Log in from MIA Settings → Connect Zerodha.' : p.status}`, p.latency_ms != null ? `${p.latency_ms}ms` : '', rejected ? '' : p.error || p.last_error || ''].filter(Boolean).join(' · ');
   });
 }
 
@@ -399,6 +417,7 @@ async function fetchAll() {
     priceEl.dataset.stale = quote ? 'false' : 'true';
     priceEl.title = quote ? 'Verified live quote' : 'No verified live quote — last candle close, not a current price';
     renderRegime(latest?.regime);
+    renderBreadth(signals?.breadth);
     renderDirection(latest?.direction);
     renderSetup(latest?.setup, latest?.decision);
   }

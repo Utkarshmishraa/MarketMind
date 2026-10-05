@@ -33,7 +33,7 @@ def sanitize(value, depth=0):
     if isinstance(value, str):
         value = re.sub(r'(?i)(bearer|token)\s+\S+', r'\1 [REDACTED]', value)
         value = re.sub(r'(?i)(/bot)[^/\s]+', r'\1[REDACTED]', value)
-        value = re.sub(r'(?i)((?:access_token|api_key|secret|password)=)[^&\s]+', r'\1[REDACTED]', value)
+        value = re.sub(r'(?i)((?:access_token|request_token|refresh_token|enctoken|api_key|secret|password)=)[^&\s]+', r'\1[REDACTED]', value)
         return value[:500]
     if value is None or isinstance(value, (bool, int, float)):
         return value

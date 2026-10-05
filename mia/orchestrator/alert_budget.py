@@ -1,0 +1,310 @@
+"""R-090 alert load control: tiering, grouping, opening quiet window and flood detection (pure, no I/O besides config).
+
+Presentation and load control only (ISA-18.2 / EEMUA 191 alarm management). It never changes a trading value, a
+selection rule or an approval, and it never hides an alert: CRITICAL is always shown and never grouped, everything else
+stays in the log and is expandable. All values come from config/alerts.yaml (uncalibrated defaults, documented there);
+the opening quiet window length is read from config/risk.yaml and is not duplicated.
+
+Standalone on purpose: stdlib plus a lazy PyYAML import, so scripts/session_report.py can load this file by path.
+    python alert_budget.py --dump-config     # the validated config as JSON (used by the session report)
+"""
+from __future__ import annotations
+
+import json
+import sys
+from collections import Counter, defaultdict
+from datetime import date, datetime, time, timedelta, timezone
+from pathlib import Path
+from typing import Any, Iterable
+
+IST = timezone(timedelta(hours=5, minutes=30))
+CONFIG_DIR = Path(__file__).resolve().parent.parent / "config"
+ALERTS_CONFIG = CONFIG_DIR / "alerts.yaml"
+RISK_CONFIG = CONFIG_DIR / "risk.yaml"
+CRITICAL, ACTION, INFO = "critical", "action", "info"
+TIERS = (CRITICAL, ACTION, INFO)
+
+
+class AlertConfigError(ValueError):
+    """config/alerts.yaml is missing or invalid: the load control is off and every alert is shown (never hidden)."""
+
+
+def _yaml(path: Path) -> dict:
+    import yaml   # lazy: the session report may run where PyYAML is absent and gets the config as JSON instead
+    data = yaml.safe_load(Path(path).read_text(encoding="utf-8")) or {}
+    if not isinstance(data, dict):
+        raise AlertConfigError(f"{path} is not a mapping")
+    return data
+
+
+def _hhmm(value: Any, name: str) -> time:
+    try:
+        return time.fromisoformat(str(value))
+    except ValueError as exc:
+        raise AlertConfigError(f"{name} must be HH:MM, got {value!r}") from exc
+
+
+def _positive(value: Any, name: str, *, integer: bool = False, allow_zero: bool = False) -> float:
+    if isinstance(value, bool) or not isinstance(value, (int, float)):
+        raise AlertConfigError(f"{name} must be a number, got {value!r}")
+    if value < 0 or (value == 0 and not allow_zero) or (integer and int(value) != value):
+        raise AlertConfigError(f"{name} out of range: {value!r}")
+    return float(value)
+
+
+def load_config(alerts_path: Path | None = None, risk: dict | None = None) -> dict:
+    """The validated alerts config with the opening quiet window resolved. Raises AlertConfigError."""
+    try:
+        raw = _yaml(alerts_path or ALERTS_CONFIG)
+    except (OSError, ValueError) as exc:
+        if isinstance(exc, AlertConfigError):
+            raise
+        raise AlertConfigError(f"alerts config unreadable: {exc}") from exc
+    if risk is None:
+        try:
+            risk = _yaml(RISK_CONFIG)
+        except (OSError, ValueError):
+            risk = {}
+    try:
+        tiers, held = raw["tiers"], raw["tiers"]["held"]
+        critical = {str(e).upper() for e in tiers["critical"]["events"]}
+        action = {str(e).upper() for e in tiers["action"]["events"]}
+        grouping, sound, quiet = raw["grouping"], raw["sound"], raw["opening_quiet"]
+        queue, load = raw["queue"], raw["load"]
+        cfg = {
+            "critical_events": critical, "action_events": action,
+            "held_categories": {str(c) for c in held["categories"]},
+            "group_window_seconds": _positive(grouping["window_seconds"], "grouping.window_seconds"),
+            "sound_min_gap_seconds": _positive(sound["min_gap_seconds"], "sound.min_gap_seconds", allow_zero=True),
+            "tab_title_counts": str(sound["tab_title_counts"]).lower(),
+            "queue_visible_max": int(_positive(queue["visible_max"], "queue.visible_max", integer=True)),
+            "queue_fold": bool(queue["fold_per_symbol_direction"]),
+            "window_minutes": _positive(load["window_minutes"], "load.window_minutes"),
+            "count_tiers": {str(t).lower() for t in load["count_tiers"]},
+            "green_max": _positive(load["green_max"], "load.green_max", allow_zero=True),
+            "amber_max": _positive(load["amber_max"], "load.amber_max"),
+            "flood_threshold": _positive(load["flood_threshold"], "load.flood_threshold"),
+            "stats_scan_limit": int(_positive(load["stats_scan_limit"], "load.stats_scan_limit", integer=True)),
+        }
+        quiet_minutes = quiet["minutes"]
+    except (KeyError, TypeError) as exc:
+        raise AlertConfigError(f"alerts config incomplete or invalid: {exc!r}") from exc
+    if critical & action:
+        raise AlertConfigError(f"event types in both critical and action: {sorted(critical & action)}")
+    if not critical:
+        raise AlertConfigError("tiers.critical.events must not be empty (stop hit / exit must stay CRITICAL)")
+    if cfg["tab_title_counts"] != CRITICAL:
+        raise AlertConfigError("sound.tab_title_counts supports only 'critical'")
+    if not cfg["count_tiers"] <= set(TIERS) or not cfg["count_tiers"]:
+        raise AlertConfigError(f"load.count_tiers must be a non-empty subset of {TIERS}")
+    if not cfg["green_max"] < cfg["amber_max"] <= cfg["flood_threshold"]:
+        raise AlertConfigError("load thresholds need green_max < amber_max <= flood_threshold")
+    if quiet_minutes is None:   # the risk gate's own "no new entries" window; one source of truth
+        quiet_minutes = (risk.get("session_rules") or {}).get("opening_session_no_trade_minutes")
+    gate = risk.get("idea_gate") or {}
+    if isinstance(quiet_minutes, bool) or not isinstance(quiet_minutes, (int, float)) or quiet_minutes < 0:
+        raise AlertConfigError("opening quiet minutes unavailable: set opening_quiet.minutes or "
+                               "risk.yaml session_rules.opening_session_no_trade_minutes")
+    cfg["entry_events"] = {str(e).upper() for e in gate.get("entry_events") or []}
+    cfg["opening_quiet_minutes"] = float(quiet_minutes)
+    cfg["market_open"] = _hhmm(gate.get("market_open_ist"), "risk.yaml idea_gate.market_open_ist") \
+        if gate.get("market_open_ist") is not None else None
+    if cfg["opening_quiet_minutes"] and cfg["market_open"] is None:
+        raise AlertConfigError("risk.yaml idea_gate.market_open_ist is needed for the opening quiet window")
+    return cfg
+
+
+# ── time ──────────────────────────────────────────────────────────────────────────────────────────────────────────
+
+def parse_time(value: Any) -> datetime | None:
+    if isinstance(value, datetime):
+        return value if value.tzinfo else value.replace(tzinfo=timezone.utc)
+    if not value:
+        return None
+    try:
+        parsed = datetime.fromisoformat(str(value).replace("Z", "+00:00"))
+    except ValueError:
+        return None
+    return parsed if parsed.tzinfo else parsed.replace(tzinfo=timezone.utc)
+
+
+def ist_day(value: Any) -> date | None:
+    at = parse_time(value)
+    return at.astimezone(IST).date() if at else None
+
+
+# ── tiering ───────────────────────────────────────────────────────────────────────────────────────────────────────
+
+def is_held(alert: dict, cfg: dict) -> bool:
+    return bool(alert.get("position_id")) or alert.get("category") in cfg["held_categories"]
+
+
+def tier_of(alert: dict, cfg: dict) -> str:
+    """CRITICAL / ACTION only for an alert about a position the user holds; everything else, and every unknown event
+    type, is INFO."""
+    if not is_held(alert, cfg):
+        return INFO
+    event = str(alert.get("event_type") or "").upper()
+    if event in cfg["critical_events"]:
+        return CRITICAL
+    if event in cfg["action_events"]:
+        return ACTION
+    return INFO
+
+
+def is_alert_row(row: dict, cfg: dict) -> bool:
+    """Inbox row -> does it belong in the alerts feed? Own / approved positions and ALERT_ONLY rows do; so does a
+    lifecycle notice of an idea (any event that is not an entry event). Entry ideas, watchlists and index plans are the
+    approval queue / watch card, not alerts. Mirrors orchestrator/ideas/monitor.queue_kind + the feed sources."""
+    event = str(row.get("event_type") or "").upper()
+    if row.get("category") in cfg["held_categories"] or row.get("status") == "ALERT_ONLY":
+        return True
+    if row.get("category") in ("INDEX_PLAN", "WATCHLIST") or event == "WATCHLIST":
+        return False
+    return bool(event) and event not in cfg["entry_events"]
+
+
+def alert_key(alert: dict) -> str:
+    return f"{alert.get('position_id') or alert.get('tradingsymbol') or alert.get('symbol')}|{alert.get('event_type')}"
+
+
+def group_alerts(alerts: Iterable[dict], cfg: dict) -> list[dict]:
+    """Newest group first. ACTION repeats of the same symbol + type inside the window fold into one group with a count;
+    CRITICAL is never grouped (every stop / exit stays its own row); INFO is grouped like ACTION (it is collapsed in
+    the UI anyway). Nothing is dropped: ``ids`` lists every member."""
+    window = cfg["group_window_seconds"]
+    ordered = sorted(alerts, key=lambda a: (parse_time(a.get("event_at")) or datetime.min.replace(tzinfo=timezone.utc),
+                                            str(a.get("event_id"))))
+    open_groups: dict[str, dict] = {}
+    out: list[dict] = []
+    for alert in ordered:
+        tier, at = tier_of(alert, cfg), parse_time(alert.get("event_at"))
+        key = alert_key(alert)
+        group = open_groups.get(key)
+        if (tier != CRITICAL and group and group["tier"] == tier and at and group["last"]
+                and (at - group["last"]).total_seconds() <= window):
+            group["count"] += 1
+            group["last"], group["latest"] = at, alert
+            group["ids"].append(alert.get("event_id"))
+            continue
+        group = {"tier": tier, "count": 1, "first": at, "last": at, "latest": alert, "ids": [alert.get("event_id")]}
+        out.append(group)
+        if tier != CRITICAL:
+            open_groups[key] = group
+    return sorted(out, key=lambda g: (g["first"] or datetime.min.replace(tzinfo=timezone.utc)), reverse=True)
+
+
+# ── opening quiet window ──────────────────────────────────────────────────────────────────────────────────────────
+
+def quiet_window(day: date, cfg: dict) -> tuple[datetime, datetime] | None:
+    """[market open, market open + opening_quiet_minutes) on ``day`` in IST, or None when the window is 0 minutes."""
+    if not cfg["opening_quiet_minutes"] or cfg["market_open"] is None:
+        return None
+    start = datetime.combine(day, cfg["market_open"], IST)
+    return start, start + timedelta(minutes=cfg["opening_quiet_minutes"])
+
+
+def in_quiet_window(at: Any, cfg: dict) -> bool:
+    """True from market open (inclusive) until the end of the window (exclusive). Used for NEW IDEA alerts and queue
+    arrivals only: a CRITICAL alert for a held position is never quiet."""
+    moment = parse_time(at)
+    window = quiet_window(moment.astimezone(IST).date(), cfg) if moment else None
+    return bool(window and window[0] <= moment < window[1])
+
+
+# ── load statistics ───────────────────────────────────────────────────────────────────────────────────────────────
+
+def window_counts(times: list[datetime], minutes: float) -> list[int]:
+    """For each event time (sorted), the number of events in (t - window, t]. Two-pointer, O(n)."""
+    span, counts, left = timedelta(minutes=minutes), [], 0
+    for right, at in enumerate(times):
+        while times[left] <= at - span:
+            left += 1
+        counts.append(right - left + 1)
+    return counts
+
+
+def level_of(count: int, cfg: dict) -> str:
+    return "green" if count <= cfg["green_max"] else "amber" if count <= cfg["amber_max"] else "red"
+
+
+def flood_minutes(times: list[datetime], cfg: dict) -> int:
+    """Whole minutes (from the first loaded event to 10 minutes after the last) in which the trailing window count was
+    above the flood threshold. Evidence for the evening review."""
+    if not times:
+        return 0
+    times = sorted(times)
+    span = timedelta(minutes=cfg["window_minutes"])
+    minute, end, flooded, left, right = times[0].replace(second=0, microsecond=0), times[-1] + span, 0, 0, 0
+    while minute <= end:
+        while right < len(times) and times[right] <= minute:
+            right += 1
+        while left < right and times[left] <= minute - span:
+            left += 1
+        flooded += (right - left) > cfg["flood_threshold"]
+        minute += timedelta(minutes=1)
+    return flooded
+
+
+def compute_stats(alerts: Iterable[dict], now: datetime, cfg: dict) -> dict:
+    """Today's alert load (IST day of ``now``): counts per tier, visible groups per tier, the peak and the current
+    count in the rate window (events of the counted tiers), the colour level and the flood flag."""
+    today = now.astimezone(IST).date()
+    todays = [a for a in alerts if ist_day(a.get("event_at")) == today]
+    by_tier = Counter(tier_of(a, cfg) for a in todays)
+    groups = Counter(g["tier"] for g in group_alerts(todays, cfg))
+    times = sorted(t for a in todays if tier_of(a, cfg) in cfg["count_tiers"] and (t := parse_time(a.get("event_at"))))
+    counts = window_counts(times, cfg["window_minutes"])
+    span = timedelta(minutes=cfg["window_minutes"])
+    current = sum(1 for t in times if now - span < t <= now)
+    return {
+        "day": today.isoformat(), "total": len(todays),
+        "by_tier": {t: by_tier.get(t, 0) for t in TIERS}, "groups_by_tier": {t: groups.get(t, 0) for t in TIERS},
+        "window_minutes": cfg["window_minutes"], "count_tiers": sorted(cfg["count_tiers"]),
+        "peak_window": max(counts, default=0), "current_window": current, "level": level_of(current, cfg),
+        "flood": current > cfg["flood_threshold"], "flood_threshold": cfg["flood_threshold"],
+        "green_max": cfg["green_max"], "amber_max": cfg["amber_max"],
+    }
+
+
+def public_policy(cfg: dict, now: datetime) -> dict:
+    """The active values the dashboard needs (config-driven UI). Quiet window bounds are absolute timestamps."""
+    window = quiet_window(now.astimezone(IST).date(), cfg)
+    return {"sound_min_gap_seconds": cfg["sound_min_gap_seconds"], "group_window_seconds": cfg["group_window_seconds"],
+            "queue_visible_max": cfg["queue_visible_max"], "queue_fold": cfg["queue_fold"],
+            "quiet_from": window[0].isoformat() if window else None, "quiet_until": window[1].isoformat() if window else None,
+            "opening_quiet_minutes": cfg["opening_quiet_minutes"], "window_minutes": cfg["window_minutes"],
+            "green_max": cfg["green_max"], "amber_max": cfg["amber_max"], "flood_threshold": cfg["flood_threshold"]}
+
+
+def by_hour(alerts: Iterable[dict], day: date, cfg: dict) -> dict[str, dict[str, int]]:
+    """IST hour -> tier -> count for ``day`` (evening report)."""
+    table: dict[str, Counter] = defaultdict(Counter)
+    for alert in alerts:
+        at = parse_time(alert.get("event_at"))
+        if at and at.astimezone(IST).date() == day:
+            table[f"{at.astimezone(IST).hour:02d}:00"][tier_of(alert, cfg)] += 1
+    return {hour: {t: counts.get(t, 0) for t in TIERS} for hour, counts in sorted(table.items())}
+
+
+def _jsonable(cfg: dict) -> dict:
+    return {k: (sorted(v) if isinstance(v, set) else v.isoformat() if isinstance(v, time) else v) for k, v in cfg.items()}
+
+
+def config_from_json(data: dict) -> dict:
+    cfg = dict(data)
+    for key in ("critical_events", "action_events", "held_categories", "count_tiers", "entry_events"):
+        cfg[key] = set(cfg[key])
+    cfg["market_open"] = time.fromisoformat(cfg["market_open"]) if cfg.get("market_open") else None
+    return cfg
+
+
+if __name__ == "__main__":
+    if "--dump-config" in sys.argv:
+        try:
+            print(json.dumps(_jsonable(load_config())))
+        except AlertConfigError as exc:
+            print(json.dumps({"error": str(exc)}))
+            sys.exit(2)
+    else:
+        print(__doc__)

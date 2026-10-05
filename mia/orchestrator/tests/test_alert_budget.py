@@ -1,0 +1,257 @@
+"""R-090 alert load control (orchestrator/alert_budget.py, config/alerts.yaml): tiering, grouping, the opening quiet
+window, flood detection and the /monitor fields. Presentation only. Everything is SIMULATED: no Kite, no orders."""
+from __future__ import annotations
+
+from datetime import timedelta
+from pathlib import Path
+
+import pytest
+import yaml
+
+from orchestrator import alert_budget as ab
+from orchestrator.tests.test_monitor_links import DAY, at, build, env  # noqa: F401
+from orchestrator.tests.test_t254_desk import inbox_row
+
+CONFIG = Path(ab.__file__).resolve().parent.parent / "config"
+CFG = ab.load_config()
+
+
+def alert(event_type, hm="10:00", *, position_id="p1", category="PERSONAL_TRADE", symbol="NIFTY", sec=0, eid=None):
+    when = at(hm) + timedelta(seconds=sec)
+    return {"event_id": eid or f"{event_type}-{hm}-{sec}-{position_id}", "category": category, "status": "ALERT_ONLY",
+            "event_at": when.isoformat(), "event_type": event_type, "position_id": position_id, "symbol": symbol,
+            "tradingsymbol": f"{symbol}26OCT100CE"}
+
+
+# ── config ───────────────────────────────────────────────────────────────────────────────────────────────────────
+
+def test_quiet_window_is_read_from_risk_yaml_not_duplicated():
+    risk = yaml.safe_load((CONFIG / "risk.yaml").read_text(encoding="utf-8"))
+    raw = yaml.safe_load((CONFIG / "alerts.yaml").read_text(encoding="utf-8"))
+    assert raw["opening_quiet"]["minutes"] is None
+    assert CFG["opening_quiet_minutes"] == risk["session_rules"]["opening_session_no_trade_minutes"]
+    assert ab.quiet_window(DAY, CFG)[0].strftime("%H:%M") == risk["idea_gate"]["market_open_ist"]
+
+
+def test_defaults_match_the_documented_policy():
+    assert (CFG["sound_min_gap_seconds"], CFG["queue_visible_max"], CFG["green_max"], CFG["amber_max"],
+            CFG["flood_threshold"], CFG["window_minutes"]) == (60, 7, 3, 10, 10, 10)
+    assert CFG["tab_title_counts"] == "critical" and CFG["count_tiers"] == {"critical", "action"}
+
+
+@pytest.mark.parametrize("edit,message", [
+    (lambda c: c["tiers"]["action"].update(events=["STOP_HIT"]), "both critical and action"),
+    (lambda c: c["tiers"]["critical"].update(events=[]), "must not be empty"),
+    (lambda c: c["load"].update(green_max=11), "green_max < amber_max"),
+    (lambda c: c["load"].update(flood_threshold=5), "green_max < amber_max"),
+    (lambda c: c["sound"].update(min_gap_seconds=-1), "out of range"),
+    (lambda c: c["queue"].update(visible_max=0), "out of range"),
+    (lambda c: c["queue"].update(visible_max=2.5), "out of range"),
+    (lambda c: c["sound"].update(tab_title_counts="all"), "critical"),
+    (lambda c: c["load"].update(count_tiers=["bogus"]), "subset"),
+    (lambda c: c["opening_quiet"].update(minutes="soon"), "quiet minutes"),
+    (lambda c: c.pop("load"), "incomplete"),
+])
+def test_config_validation_rejects(tmp_path, edit, message):
+    raw = yaml.safe_load((CONFIG / "alerts.yaml").read_text(encoding="utf-8"))
+    edit(raw)
+    path = tmp_path / "alerts.yaml"
+    path.write_text(yaml.safe_dump(raw), encoding="utf-8")
+    with pytest.raises(ab.AlertConfigError, match=message):
+        ab.load_config(path)
+
+
+def test_missing_risk_minutes_is_an_error_and_zero_disables_the_window():
+    with pytest.raises(ab.AlertConfigError, match="quiet minutes"):
+        ab.load_config(risk={"idea_gate": {"market_open_ist": "09:15"}})
+    cfg = ab.load_config(risk={"session_rules": {"opening_session_no_trade_minutes": 0}})
+    assert ab.quiet_window(DAY, cfg) is None and not ab.in_quiet_window(at("09:20"), cfg)
+
+
+# ── tiering ──────────────────────────────────────────────────────────────────────────────────────────────────────
+
+CRITICAL_TYPES = ["STOP_HIT", "TRAILING_STOP_HIT", "LIMIT_LOSS_EXIT", "DAILY_LIMIT_REACHED"]
+ACTION_TYPES = ["TARGET_1_HIT", "TARGET_2_HIT", "TARGET_3_HIT", "TARGET_HIT", "TARGET_REACHED", "TRAIL_MOVED",
+                "STOP_TRAILED", "STOP_TO_COST", "STOP_NEAR", "LIMIT_STOP_ADVISED"]
+INFO_TYPES = ["PERSONAL_OPENED", "PERSONAL_CLOSED", "IDEA", "NEW_IDEA", "ACTIVATED", "WATCHLIST", "APPROACHING",
+              "IDEA_EXPIRED", "INVALIDATED", "SOMETHING_NEW", "", None]
+
+
+@pytest.mark.parametrize("event_type", CRITICAL_TYPES)
+def test_critical_events_on_a_held_position(event_type):
+    assert ab.tier_of(alert(event_type), CFG) == ab.CRITICAL
+    assert ab.tier_of(alert(event_type, position_id=None, category="TRADE"), CFG) == ab.CRITICAL
+
+
+@pytest.mark.parametrize("event_type", ACTION_TYPES)
+def test_action_events_on_a_held_position(event_type):
+    assert ab.tier_of(alert(event_type), CFG) == ab.ACTION
+
+
+@pytest.mark.parametrize("event_type", INFO_TYPES)
+def test_everything_else_and_unknown_types_are_info(event_type):
+    assert ab.tier_of(alert(event_type), CFG) == ab.INFO
+
+
+@pytest.mark.parametrize("event_type", CRITICAL_TYPES + ACTION_TYPES)
+def test_lifecycle_of_an_idea_you_did_not_approve_is_info(event_type):
+    """Critical / action apply to positions you hold only (your own money)."""
+    assert ab.tier_of(alert(event_type, position_id=None, category="OPTION_IDEA"), CFG) == ab.INFO
+
+
+def test_every_event_type_the_trade_tracker_emits_is_classified():
+    """The Tracker personal event types (trade_tracker/personal_trades.py) each land in a deliberate tier."""
+    source = (CONFIG.parent / "trade_tracker" / "personal_trades.py").read_text(encoding="utf-8")
+    types = ["STOP_HIT", "STOP_NEAR", "TARGET_1_HIT", "TRAIL_MOVED", "PERSONAL_OPENED", "PERSONAL_CLOSED",
+             "DAILY_LIMIT_REACHED", "LIMIT_STOP_ADVISED", "LIMIT_LOSS_EXIT"]
+    assert all(t in source for t in types)
+    tiers = {t: ab.tier_of(alert(t), CFG) for t in types}
+    assert tiers["STOP_HIT"] == tiers["DAILY_LIMIT_REACHED"] == tiers["LIMIT_LOSS_EXIT"] == ab.CRITICAL
+    assert tiers["PERSONAL_OPENED"] == tiers["PERSONAL_CLOSED"] == ab.INFO
+    assert tiers["TARGET_1_HIT"] == tiers["TRAIL_MOVED"] == tiers["STOP_NEAR"] == tiers["LIMIT_STOP_ADVISED"] == ab.ACTION
+
+
+def test_is_alert_row():
+    entry = {"category": "OPTION_IDEA", "status": "PENDING_APPROVAL", "event_type": "IDEA"}
+    assert not ab.is_alert_row(entry, CFG)                                           # approval queue, not an alert
+    assert not ab.is_alert_row({**entry, "event_type": "WATCHLIST", "category": "WATCHLIST"}, CFG)
+    assert not ab.is_alert_row({**entry, "category": "INDEX_PLAN", "event_type": "INDEX_PLAN"}, CFG)
+    assert ab.is_alert_row({**entry, "event_type": "TARGET_1_HIT"}, CFG)             # lifecycle notice of an idea
+    assert ab.is_alert_row({"category": "PERSONAL_TRADE", "status": "ALERT_ONLY", "event_type": "PERSONAL_OPENED"}, CFG)
+
+
+# ── grouping ─────────────────────────────────────────────────────────────────────────────────────────────────────
+
+def test_action_repeats_group_by_symbol_and_type_inside_the_window_only():
+    window = int(CFG["group_window_seconds"])
+    rows = [alert("TRAIL_MOVED", "10:00", sec=0, eid="a"), alert("TRAIL_MOVED", "10:00", sec=window - 1, eid="b"),
+            alert("TRAIL_MOVED", "10:00", sec=2 * window, eid="late"),               # > window after the previous one
+            alert("TRAIL_MOVED", "10:00", sec=1, position_id="p2", eid="other-position"),
+            alert("STOP_NEAR", "10:00", sec=2, eid="other-type")]
+    groups = ab.group_alerts(rows, CFG)
+    assert sorted(g["count"] for g in groups) == [1, 1, 1, 2]
+    assert sorted(i for g in groups for i in g["ids"]) == sorted(r["event_id"] for r in rows)   # nothing dropped
+
+
+def test_critical_is_never_grouped():
+    rows = [alert("STOP_HIT", "10:00", sec=s, eid=f"s{s}") for s in (0, 5, 10)]
+    groups = ab.group_alerts(rows, CFG)
+    assert [g["count"] for g in groups] == [1, 1, 1] and {g["tier"] for g in groups} == {ab.CRITICAL}
+
+
+def test_groups_are_newest_first():
+    groups = ab.group_alerts([alert("STOP_NEAR", "10:00", eid="a"), alert("TRAIL_MOVED", "10:30", eid="b")], CFG)
+    assert [g["ids"][0] for g in groups] == ["b", "a"]
+
+
+# ── opening quiet window edges (risk.yaml value) ─────────────────────────────────────────────────────────────────
+
+def test_quiet_window_edges_use_the_risk_value():
+    minutes = CFG["opening_quiet_minutes"]
+    opens = ab.quiet_window(DAY, CFG)[0]
+    assert not ab.in_quiet_window(opens - timedelta(seconds=1), CFG)                 # before the open
+    assert ab.in_quiet_window(opens, CFG)                                            # the open itself is quiet
+    assert ab.in_quiet_window(opens + timedelta(minutes=minutes) - timedelta(seconds=1), CFG)
+    assert not ab.in_quiet_window(opens + timedelta(minutes=minutes), CFG)           # ends exclusive
+    assert not ab.in_quiet_window(None, CFG) and not ab.in_quiet_window("not a time", CFG)
+    longer = ab.load_config(risk={"idea_gate": {"market_open_ist": "09:15"},
+                                  "session_rules": {"opening_session_no_trade_minutes": 30}})
+    assert ab.in_quiet_window(at("09:44"), longer) and not ab.in_quiet_window(at("09:45"), longer)
+
+
+def test_public_policy_carries_absolute_quiet_bounds():
+    policy = ab.public_policy(CFG, at("09:20"))
+    assert policy["quiet_from"].startswith("2026-10-05T09:15:00+05:30")
+    assert policy["quiet_until"].startswith("2026-10-05T09:30:00+05:30")
+    assert policy["sound_min_gap_seconds"] == 60 and policy["queue_visible_max"] == 7
+
+
+# ── load statistics and flood detection ──────────────────────────────────────────────────────────────────────────
+
+def burst(n, hm="11:00", event_type="TRAIL_MOVED", step=1):
+    return [alert(event_type, hm, sec=i * step, position_id=f"p{i}", eid=f"b{i}") for i in range(n)]
+
+
+@pytest.mark.parametrize("n,level,flood", [(0, "green", False), (3, "green", False), (4, "amber", False),
+                                           (10, "amber", False), (11, "red", True), (60, "red", True)])
+def test_level_and_flood_edges(n, level, flood):
+    stats = ab.compute_stats(burst(n), at("11:01"), CFG)
+    assert (stats["current_window"], stats["level"], stats["flood"]) == (n, level, flood)
+
+
+def test_window_is_trailing_open_at_the_old_end_and_flood_ends_when_the_rate_falls():
+    rows = burst(11, "11:00", step=1)
+    assert ab.compute_stats(rows, at("11:09"), CFG)["flood"] is True
+    # the first event (11:00:00) is exactly 10 minutes old at 11:10:00 -> out of the window: 10 left -> not a flood
+    assert ab.compute_stats(rows, at("11:10"), CFG)["current_window"] == 10
+    assert ab.compute_stats(rows, at("11:10"), CFG)["flood"] is False
+    assert ab.compute_stats(rows, at("11:30"), CFG)["current_window"] == 0
+    assert ab.compute_stats(rows, at("11:30"), CFG)["peak_window"] == 11             # the peak stays for the day
+
+
+def test_info_is_not_counted_and_other_days_are_ignored():
+    rows = burst(40, event_type="PERSONAL_OPENED") + [alert("STOP_HIT", "11:00", eid="s")]
+    yesterday = alert("STOP_HIT", "11:00", eid="old")
+    yesterday["event_at"] = (at("11:00") - timedelta(days=1)).isoformat()
+    stats = ab.compute_stats(rows + [yesterday], at("11:05"), CFG)
+    assert stats["by_tier"] == {"critical": 1, "action": 0, "info": 40} and stats["total"] == 41
+    assert stats["current_window"] == 1 and stats["flood"] is False
+
+
+def test_peak_window_slides_and_flood_minutes_are_counted():
+    rows = burst(12, "10:00", step=10) + burst(2, "13:00")
+    stats = ab.compute_stats(rows, at("14:00"), CFG)
+    assert stats["peak_window"] == 12 and stats["current_window"] == 0
+    times = sorted(ab.parse_time(r["event_at"]) for r in rows)
+    assert 8 <= ab.flood_minutes(times, CFG) <= 11                                   # 12 events in 2 minutes, held 10
+    assert ab.flood_minutes([], CFG) == 0 and ab.flood_minutes(times[-2:], CFG) == 0
+
+
+def test_by_hour_buckets_in_ist():
+    rows = [alert("STOP_HIT", "09:45", eid="a"), alert("TRAIL_MOVED", "09:50", eid="b"),
+            alert("PERSONAL_OPENED", "10:05", eid="c")]
+    assert ab.by_hour(rows, DAY, CFG) == {"09:00": {"critical": 1, "action": 1, "info": 0},
+                                          "10:00": {"critical": 0, "action": 0, "info": 1}}
+
+
+# ── /monitor ─────────────────────────────────────────────────────────────────────────────────────────────────────
+
+def test_monitor_returns_policy_stats_and_tiers(env):
+    store, tracker = env
+    inbox_row(store, "stop", "11:30", "STOP_HIT", payload={"position_id": "px"})
+    inbox_row(store, "target", "11:31", "TARGET_1_HIT")
+    inbox_row(store, "idea", "11:32", "IDEA")
+    store.inbox.accept(event_id="own-stop", source="TRACKER", category="PERSONAL_TRADE", title="Stop",
+                       message="SIMULATED", symbol="X", event_at=at("11:33").isoformat(),
+                       payload={"event_type": "STOP_HIT", "position_id": "p9"}, status="ALERT_ONLY")
+    body = build(store, "11:40")
+    assert body["alerts_policy"]["enabled"] is True and body["alerts_policy"]["queue_visible_max"] == 7
+    tiers = {a["event_id"]: a["tier"] for a in body["alerts"]}
+    assert tiers["own-stop"] == "critical"
+    assert tiers["stop"] == "critical" and tiers["target"] == "info"                 # a position_id makes it held
+    stats = body["alert_stats"]
+    assert stats["by_tier"]["critical"] == 2 and stats["flood"] is False and stats["level"] == "green"
+    assert "idea" not in tiers                                                       # entry ideas are the queue
+
+
+def test_monitor_survives_an_invalid_alerts_config(env, monkeypatch):
+    store, tracker = env
+    inbox_row(store, "stop", "11:30", "STOP_HIT", payload={"position_id": "px"})
+
+    def broken(*args, **kwargs):
+        raise ab.AlertConfigError("boom")
+    monkeypatch.setattr(ab, "load_config", broken)
+    body = build(store, "11:40")
+    assert body["alerts_policy"] == {"enabled": False, "error": "boom"} and body["alert_stats"] is None
+    assert [a["event_id"] for a in body["alerts"]] == ["stop"] and "tier" not in body["alerts"][0]   # nothing hidden
+
+
+def test_monitor_flood_flag_after_a_burst(env):
+    store, tracker = env
+    for i in range(14):
+        store.inbox.accept(event_id=f"t{i}", source="TRACKER", category="PERSONAL_TRADE", title="Trail",
+                           message="SIMULATED", symbol="X", event_at=(at("11:30") + timedelta(seconds=i)).isoformat(),
+                           payload={"event_type": "TRAIL_MOVED", "position_id": f"p{i}"}, status="ALERT_ONLY")
+    body = build(store, "11:35")
+    assert body["alert_stats"]["flood"] is True and body["alert_stats"]["current_window"] == 14
+    assert len(body["alerts"]) <= 30                                                 # feed size unchanged

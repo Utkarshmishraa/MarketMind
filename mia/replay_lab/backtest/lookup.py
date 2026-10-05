@@ -109,8 +109,14 @@ def backtest_for(symbol: str | None, family: str | None, side: str | None, kind:
         if generated and isinstance(max_age, (int, float)):
             age = datetime.now(timezone.utc) - datetime.fromisoformat(generated)
             stale = age.total_seconds() > max_age * 86400
-        return {"status": "STALE" if stale else "OK", "reason": None if primary else
-                f"no backtested {symbol} trades for this family; universe numbers only",
+        # F9-9: numbers computed under a different backtest.yaml than the one now committed are stale too
+        live_version, stats_version = config.get("config_version"), stats.get("config_version")
+        version_mismatch = bool(live_version and stats_version and live_version != stats_version)
+        stale = stale or version_mismatch
+        reason = None if primary else f"no backtested {symbol} trades for this family; universe numbers only"
+        if version_mismatch:
+            reason = "stats were produced with a different backtest.yaml than the one now in use; rerun backtest_run" + (f" ({reason})" if reason else "")
+        return {"status": "STALE" if stale else "OK", "reason": reason,
                 "symbol": symbol, "family": family, "side": side, "primary": primary, "layers": layers,
                 "generated_at": generated, "config_version": stats.get("config_version"),
                 "costs_version": stats.get("costs_version"), "horizon_sessions": stats.get("horizon_sessions"),

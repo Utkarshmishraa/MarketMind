@@ -24,12 +24,15 @@ _log = logging.getLogger('orchestrator.operations')
 SERVICES = frozenset({'ATHENA', 'ORCHESTRATOR', 'TRACKER', 'NOTIFIER', 'CLIENT', 'INSIGHT', 'INSIGHT_DATA',
                       'BATCH_SCHEDULER', 'MARKET_EVENTS', 'INSIGHT_ARCHIVE', 'BACKTEST', 'SIGNAL_ENGINE'})
 # Batch events that surface as incidents (ERROR) or warnings on the Batch page / Operations tab.
+BATCH_MAX_BYTES, BATCH_MAX_EVENTS = 262144, 100
 BATCH_ALERT_EVENTS = ('batch_job_failed', 'market_events_source_unavailable', 'market_events_ban_push_failed')
 
 
 class Operations:
-    def __init__(self, repository, urls):
-        self.repo, self.urls = repository, urls
+    def __init__(self, repository, urls, deferred=()):
+        # F7-10: `deferred` services are deliberately not deployed (e.g. the Notifier while forwarding is deferred);
+        # an unreachable one is reported as NOT_DEPLOYED, not as a failure.
+        self.repo, self.urls, self.deferred = repository, urls, frozenset(deferred)
         self.probe_lock = asyncio.Lock()
         self._write_lock = threading.Lock()
         self.previous_cpu = {}
@@ -126,6 +129,9 @@ class Operations:
                         return {'service': name, 'status': 'UP' if response.is_success else 'DEGRADED', **metrics,
                             'http_status': response.status_code, 'probe_ms': round((time.perf_counter()-started)*1000, 2)}
                     except httpx.HTTPError as exc:
+                        if name in self.deferred:
+                            return {'service': name, 'status': 'NOT_DEPLOYED', 'note': 'deferred: not deployed while forwarding is deferred',
+                                'probe_ms': round((time.perf_counter()-started)*1000, 2)}
                         return {'service': name, 'status': 'UNAVAILABLE', 'error_type': type(exc).__name__,
                             'probe_ms': round((time.perf_counter()-started)*1000, 2)}
                 results = await asyncio.gather(*(one(name, url) for name, url in self.urls.items()))
@@ -179,14 +185,33 @@ class Operations:
         async def accept(request: Request):
             if request.client and request.client.host not in {'127.0.0.1', '::1', 'testclient'}:
                 raise HTTPException(403, 'Local telemetry only')
-            if int(request.headers.get('content-length', '0')) > 32768:
+            # F6-09: the browser client sends one JSON array per few seconds instead of one POST per request.
+            # A single object is still accepted (services and older clients).
+            if int(request.headers.get('content-length', '0')) > BATCH_MAX_BYTES:
                 raise HTTPException(413, 'Telemetry record too large')
             body = await request.body()
+            if len(body) > BATCH_MAX_BYTES:
+                raise HTTPException(413, 'Telemetry record too large')
+            try:
+                parsed = json.loads(body)
+            except ValueError as exc:
+                raise HTTPException(422, 'Invalid telemetry record') from exc
+            if isinstance(parsed, list):
+                if not parsed or len(parsed) > BATCH_MAX_EVENTS:
+                    raise HTTPException(422, 'Invalid telemetry batch')
+                rejected = 0
+                for event in parsed:
+                    try:
+                        await asyncio.to_thread(self.accept, event)
+                    except (ValueError, KeyError, TypeError, AttributeError):
+                        rejected += 1
+                if rejected == len(parsed):
+                    raise HTTPException(422, 'Invalid telemetry record')
+                return {'status': 'accepted', 'accepted': len(parsed) - rejected, 'rejected': rejected}
             if len(body) > 32768:
                 raise HTTPException(413, 'Telemetry record too large')
             try:
-                event = json.loads(body)
-                await asyncio.to_thread(self.accept, event)
+                await asyncio.to_thread(self.accept, parsed)
             except (ValueError, KeyError, TypeError, AttributeError) as exc:
                 raise HTTPException(422, 'Invalid telemetry record') from exc
             return {'status': 'accepted'}

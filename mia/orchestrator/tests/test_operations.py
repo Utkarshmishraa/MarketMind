@@ -62,3 +62,39 @@ def test_stock_context_is_exact_underlying_plus_benchmark():
     assert related_instruments(selected,[stock,nifty,wrong])==[stock,nifty]
     selected={'exchange':'NFO','underlying':'NIFTY'}
     assert related_instruments(selected,[stock,nifty])==[nifty]
+
+
+def test_browser_telemetry_batch_is_accepted_and_bad_rows_are_counted(tmp_path):
+    """F6-09: the browser client posts one JSON array per few seconds; a single object still works."""
+    ops = Operations(Repository(tmp_path/'ops.db'), {})
+    app = FastAPI(); app.include_router(ops.router())
+    now = datetime.now(timezone.utc).isoformat()
+    rows = [{'event_id': f'b{i}', 'service': 'CLIENT', 'event': 'http_request', 'timestamp': now,
+             'data': {'status': 200, 'duration_ms': 5}} for i in range(3)]
+    rows.append({'event_id': 'bad', 'service': 'NOPE', 'event': 'x', 'timestamp': now})
+    with TestClient(app) as client:
+        done = client.post('/api/operations/events', json=rows)
+        assert done.status_code == 200 and done.json() == {'status': 'accepted', 'accepted': 3, 'rejected': 1}
+        assert client.post('/api/operations/events', json=rows[0]).status_code == 200      # single object still fine
+        assert client.post('/api/operations/events', json=[rows[3]]).status_code == 422     # nothing valid in the batch
+        assert client.post('/api/operations/events', json=[]).status_code == 422
+        assert client.post('/api/operations/events', json=rows * 40).status_code == 422     # more than the batch cap
+    assert len(ops.events()) == 3
+
+
+def test_deferred_service_is_not_a_failure_but_an_unreachable_required_one_is(tmp_path):
+    """F7-10: Notifier not deployed while forwarding is deferred reads NOT_DEPLOYED, not UNAVAILABLE."""
+    ops = Operations(Repository(tmp_path/'ops.db'), {'NOTIFIER': 'http://127.0.0.1:9/api/runtime',
+                     'TRACKER': 'http://127.0.0.1:9/api/runtime'}, deferred={'NOTIFIER'})
+    report = asyncio.run(ops.probe())
+    status = {row['service']: row for row in report['services']}
+    assert status['NOTIFIER']['status'] == 'NOT_DEPLOYED' and 'deferred' in status['NOTIFIER']['note']
+    assert status['TRACKER']['status'] == 'UNAVAILABLE'
+
+
+def test_insight_probe_targets_the_local_kite_built_service(monkeypatch):
+    """F7-05: the Operations INSIGHT probe is the local :8004 service unless INSIGHT_OPTION_BASE_URL says otherwise."""
+    import inspect, orchestrator.api as api
+    source = inspect.getsource(api.create_app)
+    assert "config.insight_option_base_url or 'http://127.0.0.1:8004'}/api/runtime" in source
+    assert "'INSIGHT': f\"{config.insight_base_url" not in source

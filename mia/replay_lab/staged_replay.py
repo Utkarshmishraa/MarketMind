@@ -155,6 +155,26 @@ def compare(ideas, levels, reference: list[dict]) -> list[dict]:
     return rows
 
 
+def timing_summary(rows: list[dict], tolerance_min: int = 15) -> dict:
+    """F9-2: how close the matched reference events really are, not only whether a match exists.
+
+    Median and spread of the signed time error, the share within ``tolerance_min``, and the contract-match rate.
+    Untimed references are counted separately; INDEX_LEVELS rows have no event time."""
+    staged = [r for r in rows if r["stage"] != "INDEX_LEVELS"]
+    matched = [r for r in staged if r["matched"]]
+    errors = sorted(r["time_error_min"] for r in matched if r.get("time_error_min") is not None)
+    contract = [r for r in matched if "contract_match" in r]
+    median = None
+    if errors:
+        mid = len(errors) // 2
+        median = errors[mid] if len(errors) % 2 else (errors[mid - 1] + errors[mid]) / 2
+    return {"reference_events": len(staged), "matched": len(matched), "untimed": len(matched) - len(errors),
+            "timed": len(errors), "median_time_error_min": median, "min_time_error_min": errors[0] if errors else None,
+            "max_time_error_min": errors[-1] if errors else None, "tolerance_min": tolerance_min,
+            "within_tolerance": sum(abs(e) <= tolerance_min for e in errors),
+            "contract_matched": sum(bool(r["contract_match"]) for r in contract), "contract_checked": len(contract)}
+
+
 def score(rows: list[dict]) -> float:
     total = 0.0
     for row in rows:
@@ -240,7 +260,8 @@ def replay_universe(sessions: list[date], reference: list[dict], options: Option
               "event_counts": {k: {"generated": v[0], "notified": v[1]} for k, v in sorted(counts.items())},
               "option_histories_fetched": options.fetched, "seconds": round(clock.perf_counter() - started, 1),
               "index_levels": levels, "comparison": rows,
-              "reference_matched": sum(r["matched"] for r in rows), "reference_total": len(rows)}
+              "reference_matched": sum(r["matched"] for r in rows), "reference_total": len(rows),
+              "reference_timing": timing_summary(rows)}
     if persist:
         store = IdeaStore(Path(gate["database"]), "REPLAY")
         store.initialize()

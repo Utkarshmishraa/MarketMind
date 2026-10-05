@@ -16,6 +16,7 @@ from __future__ import annotations
 import argparse
 import asyncio
 import json
+import os
 import sys
 from datetime import date, datetime, time, timedelta, timezone
 from pathlib import Path
@@ -81,6 +82,23 @@ async def poll_once(client: httpx.AsyncClient, base_url: str, seen_ids: set[str]
     return new, len(seen_ids)
 
 
+def acquire_single_instance(log_path: Path):
+    """F-01-02: only one recorder may append to a day's log (two timers once fired together and every event
+    was written twice). Returns the open lock handle (keep it referenced), or None when another recorder
+    holds the lock. The lock dies with the process, so a crash never leaves a stale lock."""
+    try:
+        import fcntl
+    except ImportError:  # Windows dev checkout: no advisory locks, nothing to enforce
+        return open(os.devnull)
+    handle = open(log_path.with_suffix(".lock"), "a+")
+    try:
+        fcntl.flock(handle, fcntl.LOCK_EX | fcntl.LOCK_NB)
+    except OSError:
+        handle.close()
+        return None
+    return handle
+
+
 def _append(log_path: Path, record: dict) -> None:
     with log_path.open("a", encoding="utf-8") as f:
         f.write(json.dumps(record, default=str) + "\n")
@@ -88,6 +106,10 @@ def _append(log_path: Path, record: dict) -> None:
 
 async def run(session_date: date, base_url: str, stop_time: time, poll_interval: int) -> None:
     log_path = _log_path(session_date)
+    lock = acquire_single_instance(log_path)
+    if lock is None:
+        print(f"[T-001] Another recorder already writes {log_path}; this one exits (no duplicate evidence).", flush=True)
+        return
     seen_ids: set[str] = set()
 
     # Recover seen IDs from a prior run of the same session

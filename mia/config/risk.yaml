@@ -3,7 +3,7 @@
 # before being treated as production thresholds.
 
 trading:
-  max_trades_per_day: 2          # UNVALIDATED
+  max_trades_per_day: 5          # UNVALIDATED; user decision 5 Oct night (was 2); the per-trade and daily loss ceilings are unchanged and bind first
   max_open_trades: 1             # one trade at a time for option buying
   max_consecutive_losses: 2      # UNVALIDATED — pause after 2 stops in a row
   # User decision 5 Oct 2026 (T-152): the daily loss limit is in rupees across all tracked trades of the day

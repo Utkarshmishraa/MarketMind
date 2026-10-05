@@ -1,0 +1,44 @@
+# Market context (R-089 / T-314): thresholds for GET /api/orchestrator/market-context.
+# INFORMATION ONLY. Nothing here approves, blocks, alerts on or orders anything. Every value is UNCALIBRATED: the PCR
+# bands are the common market convention, the wall distance and vote rules are first guesses until compared with
+# recorded outcomes (do not tune them to flatter a result).
+
+# Where to read from. null = environment (INSIGHT_OPTION_BASE_URL, default http://127.0.0.1:8004; the Engine's
+# SIGNAL_ENGINE_URL, default http://127.0.0.1:8005). Loopback only, read-only GETs.
+insight_url: null
+engine_url: null
+timeout_seconds: 3.0          # per Insight call; the whole answer degrades, it never raises
+engine_timeout_seconds: 1.5   # the ATR lookup is optional and must not slow the panel
+cache_seconds: 15             # server-side cache per symbol (several browsers, one fetch)
+
+# Freshness. A number is "live" only when the source says so and it is younger than stale_after_seconds; anything
+# else is shown with its source label and marked stale.
+stale_after_seconds: 180
+live_sources: [KITE_LIVE, NSE_LIVE, FYERS_LIVE]
+
+# Put/Call ratio on open interest, usual bands. Above bullish_above: put-heavy, bullish bias (puts written as support).
+# Below bearish_below: call-heavy, bearish bias. In between: balanced.
+pcr:
+  bullish_above: 1.2
+  bearish_below: 0.7
+
+# Writer pressure (share of fresh OI written on each side). A side at or above this share dominates.
+writer_pressure:
+  dominance_pct: 55
+
+# Support = strike with the largest put OI, resistance = strike with the largest call OI.
+walls:
+  near_wall_pct: 0.3          # spot this close (percent of spot) to the wall it would have to break = "near"
+  atr_timeframe: "15m"        # ATR (14) read from the signal engine /indicators/{symbol}; skipped when unavailable
+
+# OI build-up near the money: price and OI change of the strikes ATM +/- this many steps, per side (CE / PE).
+buildup:
+  atm_strikes_each_side: 2
+
+# Position hint: each factor votes +1 (supports the direction of the position), -1 (against) or 0. A wall veto (spot
+# near the wall in the position's way, or already through the wall behind it) makes the hint CONFLICTING outright.
+hint:
+  aligned_min_score: 2          # one weak vote (e.g. "spot is above the put wall", true most days) is not enough
+  conflicting_max_score: -1
+  wall_veto: true
+  factors: [pcr, writer_pressure, wall, strike_vs_wall, confluence]

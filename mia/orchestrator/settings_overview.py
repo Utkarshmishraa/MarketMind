@@ -1,0 +1,517 @@
+"""Settings overview (R-091): every setting that matters to a human, with its meaning and its EFFECTIVE value.
+
+DISPLAY AND DOCUMENTATION ONLY. Nothing here changes a setting or a trading value, and nothing here is read by a
+trading path. The catalogue is ``config/settings_registry.yaml``; the effective values are read from the real files
+(``config/*.yaml``, ``replay_lab/settings.yaml``, ``deploy/ops.conf``) and from the process environment.
+
+Secrets: a registry entry with ``source.secret: true`` only ever reports whether the variable is set. Its value is
+never read into the response, the snapshot files or the logs.
+
+Snapshots (in the Orchestrator data folder, next to the database):
+  settings_snapshot.json       the settings live at the last start; the previous DIFFERENT one is kept as
+                               settings_snapshot.prev.json. "Changed since last release" compares now with the previous one.
+  settings_daily/settings-YYYY-MM-DD.json   written once per trading day, so post-market analysis knows which
+                               settings were live that day (included in the nightly session bundle).
+
+Standalone enough for scripts/settings_overview.py: no FastAPI import at module level, every optional lookup (config
+version hashes, machine-local signal-engine override) degrades to null instead of raising.
+"""
+from __future__ import annotations
+
+import fnmatch
+import json
+import os
+import re
+import sys
+from datetime import datetime, timedelta, timezone
+from pathlib import Path
+from typing import Any
+
+import yaml
+
+MIA_DIR = Path(__file__).resolve().parents[1]
+REPO_ROOT = MIA_DIR.parent
+REGISTRY_PATH = MIA_DIR / "config" / "settings_registry.yaml"
+IST = timezone(timedelta(hours=5, minutes=30))
+SNAPSHOT_NAME = "settings_snapshot.json"
+PREV_SNAPSHOT_NAME = "settings_snapshot.prev.json"
+DAILY_DIR = "settings_daily"
+NOTICE = "Settings are changed through the validated route, not here."
+# Environment variables the Orchestrator process can see. Others belong to other services and are shown as not visible.
+ORCHESTRATOR_ENV_PREFIXES = ("ORCHESTRATOR_", "DECISION_SCHEDULER_", "IDEAS_WORKER_", "NOTIFICATION_FORWARDING_",
+                             "CANDLE_", "MIA_HOST_GUARD", "MIA_ALLOWED_", "MIA_TEST_MODE", "ZERODHA_",
+                             "MIA_SIGNAL_ENGINE_OVERRIDE")
+GROUP_ALIASES = {"limits": "limits", "rules": "rules", "engine": "engine", "alerts": "alerts", "data": "data",
+                 "ops": "ops", "safety": "safety"}
+
+
+# ── registry and files ───────────────────────────────────────────────────────────────────────────────────────
+
+def load_registry(path: Path | None = None) -> dict:
+    data = yaml.safe_load(Path(path or REGISTRY_PATH).read_text(encoding="utf-8")) or {}
+    if not isinstance(data.get("settings"), list):
+        raise ValueError("settings registry has no settings list")
+    return data
+
+
+def leaves(obj: Any, prefix: str = "") -> list[str]:
+    """Dotted paths of every leaf. A non-empty mapping recurses; lists, scalars and empty mappings are leaves."""
+    if isinstance(obj, dict) and obj:
+        out: list[str] = []
+        for key, value in obj.items():
+            out.extend(leaves(value, f"{prefix}.{key}" if prefix else str(key)))
+        return out
+    return [prefix]
+
+
+def path_exists(obj: Any, dotted: str) -> bool:
+    cur = obj
+    for part in dotted.split("."):
+        if not isinstance(cur, dict) or part not in cur:
+            return False
+        cur = cur[part]
+    return True
+
+
+def get_path(obj: Any, dotted: str) -> Any:
+    cur = obj
+    for part in dotted.split("."):
+        if not isinstance(cur, dict) or part not in cur:
+            return None
+        cur = cur[part]
+    return cur
+
+
+def covers(path: str, leaf: str) -> bool:
+    return leaf == path or leaf.startswith(path + ".")
+
+
+def read_conf(path: Path) -> dict[str, str]:
+    """deploy/ops.conf: plain KEY=VALUE lines (the same format bash, Python and PowerShell read)."""
+    out: dict[str, str] = {}
+    try:
+        text = path.read_text(encoding="utf-8")
+    except OSError:
+        return out
+    for raw in text.splitlines():
+        line = raw.strip()
+        if not line or line.startswith("#") or "=" not in line:
+            continue
+        key, value = line.split("=", 1)
+        out[key.strip()] = value.strip().strip('"').strip("'")
+    return out
+
+
+class Files:
+    """Reads and caches the settings files of one checkout. ``config_dir`` mirrors ORCHESTRATOR_CONFIG_DIR."""
+
+    def __init__(self, root: Path | None = None, config_dir: Path | None = None) -> None:
+        self.root = Path(root or REPO_ROOT)
+        self.config_dir = Path(config_dir) if config_dir else None
+        self._cache: dict[str, Any] = {}
+
+    def resolve(self, rel: str) -> Path:
+        if self.config_dir and rel.startswith("mia/config/"):
+            return self.config_dir / rel.split("/", 2)[2]
+        return self.root / rel
+
+    def load(self, rel: str) -> Any:
+        if rel not in self._cache:
+            path = self.resolve(rel)
+            try:
+                if rel.endswith(".conf"):
+                    self._cache[rel] = read_conf(path)
+                else:
+                    self._cache[rel] = yaml.safe_load(path.read_text(encoding="utf-8"))
+            except (OSError, yaml.YAMLError):
+                self._cache[rel] = None
+        return self._cache[rel]
+
+
+# ── effective values ──────────────────────────────────────────────────────────────────────────────────────
+
+def _norm(value: Any) -> Any:
+    """Comparable form: environment values are text, YAML values are typed; compare their text, case-insensitively."""
+    if isinstance(value, (dict, list)):
+        return json.dumps(value, sort_keys=True, default=str)
+    if value is None:
+        return ""
+    return str(value).strip().lower()
+
+
+def display(value: Any) -> str:
+    if value is None:
+        return "not set"
+    if isinstance(value, bool):
+        return "yes" if value else "no"
+    if isinstance(value, list):
+        if value and all(isinstance(v, dict) and "name" in v for v in value):
+            return f"{len(value)} items: " + ", ".join(str(v["name"]) for v in value[:12]) + (" ..." if len(value) > 12 else "")
+        if len(value) > 8:
+            return f"{len(value)} items"
+        return ", ".join(str(v) for v in value) if all(not isinstance(v, (dict, list)) for v in value) else json.dumps(value, default=str)[:160]
+    if isinstance(value, dict):
+        text = json.dumps(value, default=str, sort_keys=False)
+        return text if len(text) <= 160 else f"{len(value)} keys"
+    return str(value)
+
+
+def _env_observable(name: str, service: str | None, environ_scope: str) -> bool:
+    if environ_scope == "any":
+        return True
+    if service:
+        return service in ("orchestrator", "all")
+    return name.startswith(ORCHESTRATOR_ENV_PREFIXES)
+
+
+def machine_override_mode() -> tuple[str | None, str | None]:
+    """The machine-local signal-engine mode override (outside git), or (None, None). Never raises."""
+    try:
+        if str(MIA_DIR) not in sys.path:
+            sys.path.append(str(MIA_DIR))
+        from signal_mode import read_override
+        return read_override()
+    except Exception:  # noqa: BLE001 - display only
+        return None, None
+
+
+def effective(entry: dict, files: Files, environ: dict[str, str], environ_scope: str = "orchestrator") -> dict:
+    """-> {value, display, origin, observable, secret_set?}. ``environ_scope``: 'orchestrator' = only variables that
+    process can see are reported as set/unset; 'any' = every variable in ``environ`` counts (the CLI)."""
+    src = entry.get("source") or {}
+    kind = src.get("kind")
+    default = entry.get("default")
+    if kind == "yaml":
+        value = get_path(files.load(src["file"]), src["path"])
+        origin = "file" if value is not None or path_exists(files.load(src["file"]), src["path"]) else "missing from file"
+        if entry.get("id") == "engine.mode":
+            override, error = machine_override_mode()
+            if error:
+                return {"value": "observe", "display": "observe (override file unreadable: fail closed)",
+                        "origin": "machine override (invalid)", "observable": True}
+            if override:
+                return {"value": override, "display": override, "origin": "machine override", "observable": True}
+        return {"value": value, "display": display(value), "origin": origin, "observable": True}
+    if kind == "conf":
+        value = (files.load(src["file"]) or {}).get(src["key"])
+        return {"value": value, "display": display(value), "origin": "file" if value is not None else "missing from file",
+                "observable": True}
+    if kind == "env":
+        name = src["name"]
+        observable = _env_observable(name, src.get("service"), environ_scope)
+        if src.get("secret"):
+            is_set = bool(environ.get(name)) if observable else None
+            text = "set" if is_set else ("not set" if is_set is False else "not visible here")
+            return {"value": None, "display": text, "origin": "environment" if is_set else "not set", "observable": observable,
+                    "secret_set": is_set}
+        if not observable:
+            return {"value": None, "display": "not visible here (documented default: %s)" % (display(default) or "empty"),
+                    "origin": "not visible here", "observable": False}
+        raw = environ.get(name)
+        if raw is None or raw == "":
+            return {"value": default, "display": display(default) if default not in (None, "") else "not set",
+                    "origin": "default (not set)", "observable": True}
+        return {"value": raw, "display": raw, "origin": "environment", "observable": True}
+    return {"value": None, "display": "shown by its own icon", "origin": "not a file setting", "observable": False}
+
+
+def differs_from_default(entry: dict, eff: dict) -> bool:
+    if not eff.get("observable", True):
+        return False
+    if (entry.get("source") or {}).get("secret") or entry.get("source", {}).get("kind") == "manual":
+        return False
+    return _norm(eff.get("value")) != _norm(entry.get("default"))
+
+
+def config_versions(config_dir: Path) -> dict[str, str | None]:
+    """The version hashes the system already computes; null when a lookup is unavailable."""
+    out: dict[str, str | None] = {"risk_config_version": None, "idea_config_version": None, "backtest_gate_config_version": None}
+    try:
+        from orchestrator.ideas import risk_gate
+        out["risk_config_version"] = risk_gate.load_config(config_dir / "risk.yaml")[1]
+    except Exception:  # noqa: BLE001
+        pass
+    try:
+        from orchestrator.ideas.params import load_params
+        out["idea_config_version"] = load_params(config_dir / "ideas.yaml").get("config_version")
+    except Exception:  # noqa: BLE001
+        pass
+    try:
+        from replay_lab.backtest import gate_store
+        out["backtest_gate_config_version"] = gate_store.gate_config_version(config_dir)
+    except Exception:  # noqa: BLE001
+        pass
+    return out
+
+
+# ── snapshots ─────────────────────────────────────────────────────────────────────────────────────────────
+
+def values_map(rows: list[dict]) -> dict[str, Any]:
+    """id -> normalised effective value; secrets only ever as 'set' / 'not set'."""
+    out: dict[str, Any] = {}
+    for row in rows:
+        if row.get("secret"):
+            out[row["id"]] = row.get("display")
+        elif row.get("observable", True):
+            out[row["id"]] = _norm(row.get("value"))
+    return out
+
+
+def _write_json(path: Path, payload: dict) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    tmp = path.with_name(path.name + ".tmp")
+    tmp.write_text(json.dumps(payload, indent=1, sort_keys=True), encoding="utf-8")
+    os.replace(tmp, path)
+
+
+def _read_json(path: Path) -> dict | None:
+    try:
+        data = json.loads(path.read_text(encoding="utf-8"))
+        return data if isinstance(data, dict) else None
+    except (OSError, ValueError):
+        return None
+
+
+def rotate_snapshot(data_dir: Path, values: dict[str, Any], versions: dict | None = None, now: datetime | None = None) -> dict:
+    """Record the settings live at start. A new snapshot replaces the current one only when the values differ; the
+    replaced one is kept as settings_snapshot.prev.json (the baseline of "changed since last release")."""
+    now = now or datetime.now(IST)
+    current_path, prev_path = Path(data_dir) / SNAPSHOT_NAME, Path(data_dir) / PREV_SNAPSHOT_NAME
+    current = _read_json(current_path)
+    if current and current.get("values") == values:
+        return {"rotated": False, "written_at": current.get("written_at")}
+    if current:
+        _write_json(prev_path, current)
+    _write_json(current_path, {"written_at": now.isoformat(timespec="seconds"), "versions": versions or {}, "values": values})
+    return {"rotated": bool(current), "written_at": now.isoformat(timespec="seconds")}
+
+
+def read_snapshots(data_dir: Path) -> tuple[dict | None, dict | None]:
+    return _read_json(Path(data_dir) / SNAPSHOT_NAME), _read_json(Path(data_dir) / PREV_SNAPSHOT_NAME)
+
+
+def is_trading_day(day: datetime, files: Files) -> bool:
+    if day.weekday() >= 5:
+        return False
+    try:
+        path = files.config_dir / "market_calendar.json" if files.config_dir else files.root / "mia" / "config" / "market_calendar.json"
+        holidays = (json.loads(path.read_text(encoding="utf-8")) or {}).get("holidays", [])
+    except (OSError, ValueError):
+        holidays = []
+    return day.date().isoformat() not in holidays
+
+
+def write_daily_snapshot(data_dir: Path, rows: list[dict], versions: dict, files: Files, now: datetime | None = None) -> Path | None:
+    """Once per trading day (IST): which settings were live. Returns the path when written, None otherwise."""
+    now = (now or datetime.now(IST)).astimezone(IST)
+    if not is_trading_day(now, files):
+        return None
+    path = Path(data_dir) / DAILY_DIR / f"settings-{now.date().isoformat()}.json"
+    if path.exists():
+        return None
+    payload = {"day": now.date().isoformat(), "written_at": now.isoformat(timespec="seconds"), "versions": versions,
+               "note": "Settings in force when this file was written (first start or first read of the trading day). "
+                       "Secrets appear only as set / not set.",
+               "settings": [{"id": r["id"], "group": r["group"], "value": r["display"], "status": r["status"],
+                             "risk_class": r["risk_class"]} for r in rows if r.get("observable", True)]}
+    _write_json(path, payload)
+    return path
+
+
+# -- completeness guard (used by orchestrator/tests/test_settings_registry.py) ---------------------------------
+
+def settings_files(root: Path | None = None) -> list[str]:
+    """Every settings file the registry must account for, relative to the repository root."""
+    base = Path(root or REPO_ROOT)
+    found = sorted(p.relative_to(base).as_posix() for p in (base / "mia" / "config").glob("*.yaml")
+                   if p.name != REGISTRY_PATH.name)
+    for extra in ("mia/replay_lab/settings.yaml", "deploy/ops.conf"):
+        if (base / extra).is_file():
+            found.append(extra)
+    return found
+
+
+def file_leaves(rel: str, root: Path | None = None) -> list[str]:
+    data = Files(root).load(rel)
+    if rel.endswith(".conf"):
+        return sorted((data or {}).keys())
+    return leaves(data) if isinstance(data, dict) else []
+
+
+def ignore_matches(ignored: list[dict], rel: str, leaf: str) -> dict | None:
+    for item in ignored:
+        if item.get("file") in (rel, "*") and fnmatch.fnmatchcase(leaf, item.get("pattern", "")):
+            return item
+    return None
+
+
+def uncovered(registry: dict, root: Path | None = None) -> list[tuple[str, str]]:
+    """Leaf keys that are neither registered nor ignored with a reason: a new setting nobody explained."""
+    paths: dict[str, list[str]] = {}
+    for entry in registry["settings"]:
+        src = entry.get("source") or {}
+        if src.get("kind") == "yaml":
+            paths.setdefault(src["file"], []).append(src["path"])
+        elif src.get("kind") == "conf":
+            paths.setdefault(src["file"], []).append(src["key"])
+    out = []
+    for rel in settings_files(root):
+        for leaf in file_leaves(rel, root):
+            if any(covers(p, leaf) for p in paths.get(rel, [])):
+                continue
+            if ignore_matches(registry.get("ignored") or [], rel, leaf):
+                continue
+            out.append((rel, leaf))
+    return out
+
+
+def registry_problems(registry: dict, root: Path | None = None) -> list[str]:
+    """Entries whose file or key does not exist, duplicate ids, missing fields, ignore rules that match nothing."""
+    files, problems, seen = Files(root), [], set()
+    required = ("id", "group", "source", "label", "meaning", "unit", "range", "risk_class", "status", "decided_by", "how_to_change")
+    risk = {"TRADING_RULE", "SAFETY_LIMIT", "OPERATIONS", "DISPLAY"}
+    status = {"VALIDATED", "UNVALIDATED", "UNCALIBRATED", "DECISION_PENDING", "NOT_APPLICABLE"}
+    for entry in registry["settings"]:
+        rid = entry.get("id", "?")
+        for key in required:
+            if entry.get(key) in (None, ""):
+                problems.append(f"{rid}: missing {key}")
+        if rid in seen:
+            problems.append(f"{rid}: duplicate id")
+        seen.add(rid)
+        if entry.get("group") not in (registry.get("groups") or {}):
+            problems.append(f"{rid}: unknown group {entry.get('group')}")
+        if entry.get("risk_class") not in risk:
+            problems.append(f"{rid}: bad risk_class {entry.get('risk_class')}")
+        if entry.get("status") not in status:
+            problems.append(f"{rid}: bad status {entry.get('status')}")
+        if entry.get("decided_by") not in ("USER", "ARCHITECT"):
+            problems.append(f"{rid}: bad decided_by")
+        src = entry.get("source") or {}
+        kind = src.get("kind")
+        if kind == "yaml":
+            data = files.load(src.get("file", ""))
+            if data is None or not path_exists(data, src.get("path", "")):
+                problems.append(f"{rid}: {src.get('file')} has no key {src.get('path')}")
+        elif kind == "conf":
+            if src.get("key") not in (files.load(src.get("file", "")) or {}):
+                problems.append(f"{rid}: {src.get('file')} has no key {src.get('key')}")
+        elif kind == "env":
+            if not re.fullmatch(r"[A-Z][A-Z0-9_]*", str(src.get("name", ""))):
+                problems.append(f"{rid}: bad environment name")
+            if src.get("secret") and entry.get("default") not in (None, ""):
+                problems.append(f"{rid}: a secret entry must not carry a default value")
+        elif kind != "manual":
+            problems.append(f"{rid}: unknown source kind {kind}")
+    for item in registry.get("ignored") or []:
+        if not item.get("reason"):
+            problems.append(f"ignored {item.get('file')} {item.get('pattern')}: reason missing")
+        rels = settings_files(root) if item.get("file") == "*" else [item.get("file")]
+        if not any(fnmatch.fnmatchcase(leaf, item.get("pattern", "")) for rel in rels for leaf in file_leaves(rel, root)):
+            problems.append(f"ignored {item.get('file')} {item.get('pattern')}: matches no key (stale)")
+    return problems
+
+
+# ── the overview ──────────────────────────────────────────────────────────────────────────────────────────
+
+def build_rows(registry: dict, files: Files, environ: dict[str, str], environ_scope: str = "orchestrator") -> list[dict]:
+    rows = []
+    for entry in registry["settings"]:
+        eff = effective(entry, files, environ, environ_scope)
+        src = entry.get("source") or {}
+        where = (f"{src.get('file')} : {src.get('path')}" if src.get("kind") == "yaml"
+                 else f"{src.get('file')} : {src.get('key')}" if src.get("kind") == "conf"
+                 else f"environment variable {src.get('name')}" if src.get("kind") == "env" else "not a file setting")
+        row = {k: entry.get(k) for k in ("id", "group", "label", "meaning", "unit", "range", "risk_class", "status",
+                                         "decided_by", "how_to_change", "note", "glance")}
+        row.update({"where": where, "default": entry.get("default") if not src.get("secret") else None,
+                    "value": eff.get("value"), "display": eff.get("display"), "origin": eff.get("origin"),
+                    "observable": eff.get("observable", True), "secret": bool(src.get("secret")),
+                    "differs_from_default": differs_from_default(entry, eff)})
+        if src.get("secret"):
+            row["secret_set"] = eff.get("secret_set")
+            row["value"] = None            # never carry a secret value
+        rows.append(row)
+    return rows
+
+
+def mark_changes(rows: list[dict], prev: dict | None, current: dict | None) -> None:
+    """changed_since_last_release: now vs the previous different snapshot. changed_since_start: now vs this start."""
+    now = values_map(rows)
+    prev_vals = (prev or {}).get("values") or {}
+    cur_vals = (current or {}).get("values") or {}
+    for row in rows:
+        rid = row["id"]
+        row["changed_since_last_release"] = bool(prev) and rid in prev_vals and rid in now and prev_vals[rid] != now[rid]
+        row["changed_since_start"] = bool(current) and rid in cur_vals and rid in now and cur_vals[rid] != now[rid]
+        row["previous_value"] = prev_vals.get(rid) if row["changed_since_last_release"] and not row["secret"] else None
+
+
+def glance(rows: list[dict]) -> list[dict]:
+    order = ["per_trade_loss", "daily_loss", "max_trades", "no_trade_window", "last_entry", "engine_mode", "forwarding",
+             "risk_gate", "backtest_gate", "trading_mode"]
+    by_tag = {r["glance"]: r for r in rows if r.get("glance")}
+    out = []
+    for tag in order:
+        r = by_tag.get(tag)
+        if r:
+            out.append({"tag": tag, "id": r["id"], "label": r["label"], "value": r["display"], "unit": r["unit"],
+                        "meaning": r["meaning"], "status": r["status"], "decided_by": r["decided_by"],
+                        "how_to_change": r["how_to_change"]})
+    return out
+
+
+def build_overview(registry: dict | None = None, files: Files | None = None, environ: dict[str, str] | None = None,
+                   data_dir: Path | None = None, group: str | None = None, only_changed: bool = False,
+                   environ_scope: str = "orchestrator", write_snapshots: bool = False, write_daily: bool = False, now: datetime | None = None) -> dict:
+    registry = registry or load_registry()
+    files = files or Files()
+    environ = os.environ if environ is None else environ
+    rows = build_rows(registry, files, environ, environ_scope)
+    config_dir = files.config_dir or (files.root / "mia" / "config")
+    versions = config_versions(config_dir)
+    current = prev = None
+    if data_dir:
+        try:
+            if write_snapshots:
+                rotate_snapshot(Path(data_dir), values_map(rows), versions, now)
+            if write_snapshots or write_daily:
+                write_daily_snapshot(Path(data_dir), rows, versions, files, now)
+        except OSError:
+            pass
+        current, prev = read_snapshots(Path(data_dir))
+    mark_changes(rows, prev, current)
+    changed = [r for r in rows if r["changed_since_last_release"]]
+    pending = [r for r in rows if r["changed_since_start"]]
+    shown = [r for r in rows if (not group or r["group"] == group) and (not only_changed or r["changed_since_last_release"] or r["changed_since_start"])]
+    groups = [{"id": gid, "title": g.get("title"), "blurb": g.get("blurb"),
+               "count": sum(1 for r in rows if r["group"] == gid)} for gid, g in (registry.get("groups") or {}).items()]
+    return {"generated_at": (now or datetime.now(IST)).isoformat(timespec="seconds"), "read_only": True, "notice": NOTICE,
+            "versions": versions,
+            "baseline": {"previous_snapshot_at": (prev or {}).get("written_at"), "current_snapshot_at": (current or {}).get("written_at"),
+                         "note": "Compared with the previous different snapshot; none yet means nothing has changed since tracking began."},
+            "groups": groups, "glance": glance(rows), "changed_since_last_release": changed,
+            "changed_since_start": pending, "count": len(shown), "settings": shown,
+            "environment_note": "Environment values are those of the Orchestrator process; variables of other services "
+                                "show as 'not visible here' with their documented default. Secrets show set / not set only."}
+
+
+def router(settings: Any):
+    """GET /api/orchestrator/settings-overview. Read-only; writes only the snapshot files next to the database."""
+    from fastapi import APIRouter, Query
+
+    api = APIRouter()
+    data_dir = Path(settings.database_path).parent
+    config_dir = Path(settings.config_dir)
+    files_factory = lambda: Files(REPO_ROOT, config_dir if config_dir.is_absolute() else None)  # noqa: E731
+    try:   # record the start snapshot now, so the previous one is kept before anything reads it
+        build_overview(files=files_factory(), data_dir=data_dir, write_snapshots=True)
+    except Exception:  # noqa: BLE001 - the overview must never stop the Orchestrator from starting
+        pass
+
+    @api.get("/api/orchestrator/settings-overview")
+    def settings_overview(group: str | None = Query(None, pattern="^(limits|rules|engine|alerts|data|ops|safety)$"),
+                          changed: bool = Query(False)):
+        return build_overview(files=files_factory(), data_dir=data_dir, group=group, only_changed=changed, write_daily=True)
+
+    return api

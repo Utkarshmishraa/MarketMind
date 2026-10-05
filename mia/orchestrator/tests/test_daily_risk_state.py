@@ -57,7 +57,7 @@ def test_risk_engine_fails_closed_without_tracker_state_and_applies_it_when_pres
                              "daily_loss_premium_points": 0})
     assert "DAILY_RISK_STATE_UNAVAILABLE" in engine.evaluate(_ctx()).blocks   # stale day is not today's state
     stop = datetime.now(timezone.utc) - timedelta(minutes=5)
-    engine.sync_daily_state({"trade_date": today, "trades_taken": 2, "consecutive_losses": 2,
+    engine.sync_daily_state({"trade_date": today, "trades_taken": 5, "consecutive_losses": 2,   # limit is 5 (user decision 5 Oct night)
                              "daily_loss_premium_points": 6.0, "last_stop_at": stop.isoformat(), "last_trade_at": None})
     blocks = engine.evaluate(_ctx()).blocks
     assert "DAILY_RISK_STATE_UNAVAILABLE" not in blocks

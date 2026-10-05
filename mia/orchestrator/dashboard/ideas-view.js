@@ -283,7 +283,15 @@
   const historySummary = el('summary', null, 'Decided & lapsed today (history)');
   const historyList = el('div', 'queue-history-list');
   historyBox.append(historySummary, historyList);
-  queueSec.append(queueH.head, queueNote, queueEmpty, queueList, blockedBox, heldBox, backlogBox, historyBox);
+  const queueMore = el('button', 'btn btn-small queue-more');
+  queueMore.type = 'button';
+  queueMore.hidden = true;
+  queueMore.addEventListener('click', () => {   // the user asked: apply at once, hover-freeze does not hold it back
+    queueShowAll = !queueShowAll;
+    applyNow = true;
+    try { renderQueue(true); } finally { applyNow = false; }
+  });
+  queueSec.append(queueH.head, queueNote, queueEmpty, queueList, queueMore, blockedBox, heldBox, backlogBox, historyBox);
 
   // Watch: levels-only notes (the NIFTY index plan). Information: no Approve / Reject (O-4, FT-06).
   const watchSec = el('section', 'mon-section mon-watch');
@@ -306,12 +314,16 @@
   soundLabel.append(soundBox, document.createTextNode(' Sound: critical only'));
   const ackAll = el('button', 'btn btn-small', 'Acknowledge all');
   ackAll.type = 'button';
-  alertsTools.append(soundLabel, ackAll);
+  const alertsMeter = el('span', 'alerts-meter');
+  alertsMeter.hidden = true;
+  alertsTools.append(alertsMeter, soundLabel, ackAll);
   const alertsFeed = el('div', 'alerts-feed');
   alertsFeed.setAttribute('aria-live', 'off');
   const alertsEmpty = el('p', 'idea-empty', 'No alerts yet.');
   alertsFeed.appendChild(alertsEmpty);
-  alertsSec.append(alertsSummary, alertsTools, alertsFeed);
+  const alertsFlood = el('p', 'mon-note alerts-flood');
+  alertsFlood.hidden = true;
+  alertsSec.append(alertsSummary, alertsTools, alertsFlood, alertsFeed);
   const replayOnly = el('p', 'mon-note replay-only', 'REPLAY / TEST DATA below. Your live positions, approved ideas and alerts stay on top; replay rows never link to a position.');
   deskLeft.append(activeSec, waitSec, replayOnly, queueSec, watchSec, alertsSec);
 
@@ -388,7 +400,7 @@
             layout: {background: {color: '#13131e'}, textColor: '#dce6f2'},
             grid: {vertLines: {color: '#263044'}, horzLines: {color: '#263044'}},
             timeScale: {timeVisible: true, secondsVisible: false, tickMarkFormatter: window.MIA_IST.tick},
-            localization: {locale: 'en-IN', timeFormatter: t => new Date(Number(t) * 1000).toLocaleString('en-IN', {timeZone: 'Asia/Kolkata', hour12: false})}});
+            localization: {locale: 'en-IN', timeFormatter: t => new Date(Number(t) * 1000).toLocaleString('en-IN', {timeZone: 'Asia/Kolkata', day: 'numeric', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit', hour12: false})}});
           handle.series = handle.chart.addCandlestickSeries();
           handle.vwap = handle.chart.addLineSeries({color: '#ffffff', lineWidth: 1, priceLineVisible: false, lastValueVisible: false});
           handle.overlays = window.MIA_OVERLAYS.add(handle.chart, [], box);   // EMA 7/9/20/50/100 + Supertrend legend
@@ -514,6 +526,7 @@
   }
   function resolveDesc(key) {
     const sep = key.indexOf(':'), kind = key.slice(0, sep), id = key.slice(sep + 1);
+    if (kind === 'ext') return extDesc && extDesc.key === key ? extDesc : null;   // T-310: a stock picked in the Scanner panel
     if (kind === 'pos') { const r = (monitor?.active || []).find(x => x.key === id); return r ? posDesc(r) : null; }
     if (kind === 'wait') { const w = (monitor?.waiting || []).find(x => x.key === id); return w ? waitDesc(w) : null; }
     const src = queueSource();
@@ -525,7 +538,25 @@
     waitRows.forEach((e, k) => e.row.classList.toggle('is-selected', selectedKey === `wait:${k}`));
     queueRows.forEach((e, k) => e.row.classList.toggle('is-selected', selectedKey === `q:${k}`));
     watchRows.forEach((e, k) => e.node.classList.toggle('is-selected', selectedKey === `watch:${k}`));
+    window.dispatchEvent(new CustomEvent('desk-select', {detail: {key: selectedKey}}));
   }
+  // T-310 (R-088): the Scanner panel shows ANY stock in the dock without touching the lists. Observation only: the
+  // chart is the same /watch/chart source the position charts use; nothing here approves or orders anything.
+  let extDesc = null;
+  function selectSymbol(spec) {
+    const symbol = String(spec?.symbol || '').toUpperCase();
+    if (!symbol) return;
+    // T-327 (R-093): the picks board passes {levels: {entry, stop, targets}, sub, headline} so the dock draws ENTRY / SL / T1-T3
+    // through the same drawLevels path the positions use. Same symbol again with new levels: lines are redrawn, no reload.
+    const lv = spec.levels && typeof spec.levels === 'object' ? spec.levels : null;
+    extDesc = {key: `ext:${symbol}`, kind: 'ext', title: spec.label || symbol, tradingsymbol: symbol, exchange: 'NSE',
+      sub: spec.sub || 'Scanner · observe-only · not an alert', token: spec.instrument_token, ideaId: null, instrument: 'underlying', optionLike: false,
+      levels: lv ? {entry: lv.entry, stop: lv.stop, trail: null, targets: Array.isArray(lv.targets) ? lv.targets : []} : {},
+      headline: spec.headline || 'Scanner selection: for observation, nothing to approve', tone: 'na',
+      figures: Array.isArray(spec.figures) ? spec.figures : [], lines: Array.isArray(spec.lines) ? spec.lines : []};
+    if (selectedKey === extDesc.key) dockRender(false); else selectKey(extDesc.key);
+  }
+  window.MIA_DESK = {selectSymbol, kiteSymbolBits, showChart: () => dockSec.scrollIntoView({block: 'nearest'})};
   function selectKey(key) {
     if (selectedKey === key) return;
     selectedKey = key;
@@ -549,12 +580,13 @@
     let desc = selectedKey ? resolveDesc(selectedKey) : null;
     let gone = false;
     if (!desc && selectedKey && dock.last?.key === selectedKey) { desc = dock.last; gone = true; }   // the row left: keep its chart, say so
-    dockSec.classList.toggle('dock-test', mode === 'replay' && desc && desc.kind !== 'position' && desc.kind !== 'waiting');
+    dockSec.classList.toggle('dock-test', mode === 'replay' && desc && desc.kind !== 'position' && desc.kind !== 'waiting' && desc.kind !== 'ext');
     const sig = JSON.stringify([desc, gone, mode]);
     if (!force && sig === dock.sig) return;
     dock.sig = sig;
     const changed = !desc || !dock.desc || dock.desc.key !== desc.key;
     dock.desc = desc;
+    window.dispatchEvent(new CustomEvent('dock-desc', {detail: {desc}}));   // R-089: context-panel.js mounts the market context beside the chart
     if (desc && !gone) dock.last = desc;
     if (!desc) {
       dockTitle.textContent = 'Chart';
@@ -625,7 +657,7 @@
     if (dock.busy) { dock.again = true; return; }
     const spec = TFS.find(t => t[0] === dock.tf) || TFS[1];
     // positions and approved ideas are LIVE instruments: their chart stays live even during a Replay excursion
-    const watchOk = Number(desc.token) > 0 && (mode === 'live' || desc.kind === 'position' || desc.kind === 'waiting');
+    const watchOk = Number(desc.token) > 0 && (mode === 'live' || desc.kind === 'position' || desc.kind === 'waiting' || desc.kind === 'ext');
     let url, note = '';
     if (watchOk) url = `/api/orchestrator/watch/chart?instrument_token=${Number(desc.token)}&timeframe=${spec[1]}`;
     else if (desc.ideaId) {
@@ -648,7 +680,7 @@
           layout: {background: {color: '#13131e'}, textColor: '#dce6f2'},
           grid: {vertLines: {color: '#263044'}, horzLines: {color: '#263044'}},
           timeScale: {timeVisible: true, secondsVisible: false, tickMarkFormatter: window.MIA_IST.tick},
-          localization: {locale: 'en-IN', timeFormatter: t => new Date(Number(t) * 1000).toLocaleString('en-IN', {timeZone: 'Asia/Kolkata', hour12: false})}});
+          localization: {locale: 'en-IN', timeFormatter: t => new Date(Number(t) * 1000).toLocaleString('en-IN', {timeZone: 'Asia/Kolkata', day: 'numeric', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit', hour12: false})}});
         dock.series = dock.chart.addCandlestickSeries();
         dock.vwap = dock.chart.addLineSeries({color: '#ffffff', lineWidth: 1, priceLineVisible: false, lastValueVisible: false});
         dock.overlays = window.MIA_OVERLAYS.add(dock.chart, [], dockLegend);
@@ -760,6 +792,8 @@
     idea.events.forEach(e => timeline.appendChild(el('li', null, `${ist(e.at)} · ${words(e.type)} at ${money(e.price)}`)));
     why.appendChild(timeline);
     info.append(identity, levels, why);
+    const ctxBlock = window.MIA_CONTEXT?.evidence({symbol: idea.contract?.underlying || idea.symbol, side: idea.contract?.option_type, strike: Number(idea.contract?.strike), action: 'BUY'});   // R-089: Insight context, read now
+    if (ctxBlock) info.appendChild(ctxBlock);
     return info;
   }
   const cards = new Map();   // idea_id -> {node, summary, info, chartsBox, charts, sig, idea}
@@ -990,7 +1024,10 @@
     if (!g || g.verdict === 'N/A') return null;
     const box = el('div', `approval-gate gate-${g.verdict === 'BLOCK' ? 'block' : g.verdict === 'PASS' ? 'pass' : 'na'}`);
     const head = el('div', 'idea-row');
-    head.appendChild(el('span', 'gate-chip', `Risk gate ${g.verdict}`));
+    // F4-8: a PASS on a watchlist event (levels only, quote checks UNAVAILABLE) must not read like an approval.
+    const watchOnly = g.verdict === 'PASS' && item.payload?.event_type === 'WATCHLIST';
+    head.appendChild(Object.assign(el('span', 'gate-chip', watchOnly ? 'Risk gate PASS · watch only' : `Risk gate ${g.verdict}`),
+      watchOnly ? {title: 'A watchlist event has no entry to approve; checks that need a live quote are shown as unavailable.'} : {}));
     const checks = g.checks || [];
     const passed = checks.filter(c => c.status === 'PASS');
     if (passed.length) head.appendChild(Object.assign(el('span', 'idea-chip', `${passed.length}/${checks.length} checks pass`),
@@ -1087,6 +1124,8 @@
     if (backtest) box.appendChild(backtest);
     const backtestGate = backtestGateBlock(item);
     if (backtestGate) box.appendChild(backtestGate);
+    const ctxBlock = window.MIA_CONTEXT?.evidence({symbol: c?.underlying || pay.symbol, side: c?.option_type, strike: Number(c?.strike), action: 'BUY'});   // R-089: Insight context, read now
+    if (ctxBlock) box.appendChild(ctxBlock);
     if (num(entry) || num(stop) || targets.length) {
       const kpis = el('div', 'idea-kpis');
       const lotRisk = num(entry) && num(stop) && c?.lot_size ? Math.abs(entry - stop) * c.lot_size : null;
@@ -1132,7 +1171,9 @@
 
   const queueRows = new Map();   // event_id -> {row, summary, state, sig, charts, built, done, list}
   let queueLoaded = false;
-  const queueSig = (item, kind) => JSON.stringify([kind, item.status, item.title, item.contract_state, item.risk_gate?.verdict,
+  const foldCounts = new Map();   // newest event_id -> number of older same symbol + direction ideas folded into its row
+  let queueShowAll = false;   // display only: "show all" lifts the fold and the cap (nothing is ever dropped)
+  const queueSig = (item, kind) => JSON.stringify([kind, foldCounts.get(item.event_id) || 0, item.status, item.title, item.contract_state, item.risk_gate?.verdict,
     (item.risk_gate?.reasons || []).join('|'), item.payload?.backtest_gate?.verdict, item.payload?.backtest_hold?.code,
     item.payload?.event_type, item.payload?.price, item.payload?.detail?.stop, item.payload?.detail?.targets]);
 
@@ -1162,6 +1203,8 @@
     const sideText = c?.option_type ? `BUY ${c.option_type}` : pay.side ? `${pay.side} stock` : words(item.category).toLowerCase();
     parts.push(el('span', `q-side${c?.option_type === 'PE' ? ' is-pe' : ''}`, sideText));
     if (pay.event_type) parts.push(el('span', 'idea-chip', words(pay.event_type)));
+    const folded = foldCounts.get(item.event_id);
+    if (folded) parts.push(Object.assign(el('span', 'alert-count', `×${folded + 1}`), {title: `${folded} earlier idea${folded === 1 ? '' : 's'} for the same symbol and direction folded into this row (newest shown). Use "show all" to list them.`}));
     const lv = [num(entryPrice) && `E ${price(entryPrice)}`, num(stop) && `SL ${price(stop)}`, num(targets[0]) && `T1 ${price(targets[0])}`].filter(Boolean).join(' · ');
     if (lv) parts.push(el('span', 'q-levels', lv));
     if (rr) {
@@ -1264,7 +1307,7 @@
       while (next && next !== entry.row && next.classList?.contains('is-gone')) next = next.nextSibling;   // greyed rows keep their place
       if (next !== entry.row) list.insertBefore(entry.row, next);
       anchor = entry.row;
-      if (fresh && queueLoaded) {   // a new pending row is highlighted briefly, never auto-opened
+      if (fresh && queueLoaded && !inQuiet()) {   // a new pending row is highlighted briefly (not in the opening quiet window), never auto-opened
         entry.row.classList.add('is-new');
         setTimeout(() => entry.row.classList.remove('is-new'), 3000);
       }
@@ -1307,13 +1350,38 @@
     items = items.filter(i => queueKind(i) === 'entry');   // entry ideas only; also guards an older server
     blocked = blocked.filter(i => queueKind(i) === 'entry');
     held = held.filter(i => queueKind(i) === 'entry');
-    const wanted = new Set([...items, ...blocked, ...held].map(i => i.event_id));
+    // R-090 queue cap (display only, nothing is lost): one row per symbol + direction (older duplicates fold into the
+    // newest with a count) and at most queue_visible_max rows, newest first; "show all" lifts both.
+    const pending = items;
+    const shown = [], hidden = [];
+    foldCounts.clear();
+    const qp = policy();
+    if (qp && !queueShowAll) {
+      const seen = new Map();
+      for (const item of pending.slice().sort(newestFirst)) {
+        const pay = item.payload || {}, side = (pay.contract || {}).option_type || pay.side || '';
+        const key = `${pay.symbol || item.symbol || item.title}|${side}`;
+        if (qp.queue_fold && seen.has(key)) { foldCounts.set(seen.get(key), (foldCounts.get(seen.get(key)) || 0) + 1); hidden.push(item); continue; }
+        if (qp.queue_fold) seen.set(key, item.event_id);
+        shown.push(item);
+      }
+      if (Number(qp.queue_visible_max) > 0 && shown.length > qp.queue_visible_max) hidden.push(...shown.splice(qp.queue_visible_max));
+      items = shown;
+      hidden.forEach(item => {   // a row hidden by the cap leaves the list quietly (it is still pending, not "gone")
+        const entry = queueRows.get(item.event_id);
+        if (entry && !hovering(entry.row.parentNode || queueList)) { entry.row.remove(); queueRows.delete(item.event_id); goneAt.delete(item.event_id); }
+      });
+    }
+    const hiddenCount = hidden.length;
+    queueMore.hidden = !(qp && (hiddenCount || queueShowAll));
+    queueMore.textContent = queueShowAll ? 'Show fewer' : `+${hiddenCount} older / lower-ranked hidden — show all`;
+    const wanted = new Set([...items, ...hidden, ...blocked, ...held].map(i => i.event_id));
     settleGone(wanted);
     const deferred = patchQueueList(queueList, items, 'pending') + patchQueueList(blockedList, blocked, 'blocked') + patchQueueList(heldList, held, 'held');
     queuePill.hidden = !deferred;
     if (deferred) setText(queuePill, `${deferred} new ▲`);
     queueLoaded = true;
-    setText(queueH.meta, `${items.length} pending · newest first`);
+    setText(queueH.meta, hiddenCount ? `${items.length} of ${pending.length} pending shown · newest first` : `${items.length} pending · newest first`);
     queueChips.replaceChildren();
     const chip = (text, cls, target, why) => {
       const b = el('button', `q-chip ${cls}`, text);
@@ -1776,16 +1844,20 @@
     setText(waitH.meta, `${list.length} · buy in Kite, then it moves to Active trades`, 'An exact-symbol buy links automatically; otherwise use "I took this".');
   }
 
-  // ── alerts feed (T-254, O-12): three tiers, repeats collapsed into one row with a count, newest on top, ─────────────
-  // acknowledge per alert, names as Zerodha shows them. Rows are ordered by the group's first event (immutable), so a
-  // repeat updates its row in place instead of jumping it to the top. Sound: critical only, off by default.
-  const alertRows = new Map();   // group id -> {node, sig, group}
+  // ── alerts feed (T-254 O-12, R-090): tiers from the server (config/alerts.yaml), alarm-management load control ───────
+  // CRITICAL (stop / exit / daily limit on a position you hold): always its own row, sound allowed, never grouped or
+  // collapsed. ACTION: visible, no sound, repeats grouped with a count, a quiet dot only. INFO: one summary line that
+  // expands. Flood mode (rate above the configured threshold): CRITICAL stays, everything else is one expandable row per
+  // type until the rate falls. Nothing is dropped. Rows keep their place: order comes from the group's first event.
+  const alertRows = new Map();        // group id -> {node, sig, group}
+  const alertSummaries = new Map();   // summary key -> {node, head, body, sig}
   let alertsLoaded = false, lastAlertList = [];
   const ACKS = (() => { try { return new Set(JSON.parse(localStorage.getItem('alert-acks') || '[]')); } catch { return new Set(); } })();
   const saveAcks = () => { try { localStorage.setItem('alert-acks', JSON.stringify([...ACKS].slice(-300))); } catch {} };
   const CRITICAL_RE = /(STOP_HIT|LOSS_EXIT|LIMIT_LOSS|EXIT|STOPPED)/;
   const ACTION_RE = /(TARGET|TRAIL|BOOK|DAILY|LIMIT|STOP_NEAR|STOP_ADVISED)/;
-  // Critical / action tiers apply to positions you HOLD only; anything about an idea you did not approve is info.
+  // The server stamps `tier` on every alert. This fallback (an older server, or an invalid alerts.yaml) fails towards
+  // visibility: critical / action apply to positions you HOLD only; anything else is info.
   function tierOf(a) {
     if (['critical', 'action', 'info'].includes(String(a.tier || '').toLowerCase())) return String(a.tier).toLowerCase();
     const type = String(a.event_type || '').toUpperCase();
@@ -1794,6 +1866,15 @@
     if (CRITICAL_RE.test(type) && !/EXPIRED/.test(type)) return 'critical';
     return ACTION_RE.test(type) ? 'action' : 'info';
   }
+  const policy = () => (monitor?.alerts_policy?.enabled ? monitor.alerts_policy : null);
+  const alertStats = () => monitor?.alert_stats || null;
+  // Opening quiet window (server: risk.yaml opening_session_no_trade_minutes from market open): new idea alerts and
+  // queue arrivals arrive silently. CRITICAL alerts for held positions never are.
+  const inQuiet = () => {
+    const p = policy(), now = Date.now();
+    return Boolean(p?.quiet_from && p?.quiet_until && now >= Date.parse(p.quiet_from) && now < Date.parse(p.quiet_until));
+  };
+  const flooding = () => Boolean(policy() && alertStats()?.flood);
   function alertName(a) {
     if (a.name) return a.name;
     const byPos = a.position_id && activeRows.get(a.position_id)?.row?.name;
@@ -1803,18 +1884,26 @@
     return a.tradingsymbol || a.symbol || a.title || '';
   }
   function groupAlerts(list) {
-    const win = (Number(monitor?.config?.dedupe_seconds) || 300) * 1000;
+    const win = (Number(policy()?.group_window_seconds) || Number(monitor?.config?.dedupe_seconds) || 300) * 1000;
     const asc = list.slice().sort((a, b) => tsOf(a.event_at) - tsOf(b.event_at) || String(a.event_id).localeCompare(String(b.event_id)));
     const open = new Map(), out = [];
     for (const a of asc) {
-      const key = `${a.position_id || a.tradingsymbol || a.symbol}|${a.event_type}`;
-      const g = open.get(key);
-      if (g && tsOf(a.event_at) - g.last <= win) { g.count += 1; g.last = tsOf(a.event_at); g.latest = a; g.ids.push(a.event_id); continue; }
-      const fresh = {id: a.event_id, first: tsOf(a.event_at), last: tsOf(a.event_at), count: 1, latest: a, ids: [a.event_id]};
-      open.set(key, fresh);
+      const tier = tierOf(a), key = `${a.position_id || a.tradingsymbol || a.symbol}|${a.event_type}`;
+      const g = tier === 'critical' ? null : open.get(key);   // CRITICAL is never grouped: every stop / exit is its own row
+      if (g && g.tier === tier && tsOf(a.event_at) - g.last <= win) { g.count += 1; g.last = tsOf(a.event_at); g.latest = a; g.ids.push(a.event_id); continue; }
+      const fresh = {id: a.event_id, tier, first: tsOf(a.event_at), last: tsOf(a.event_at), count: 1, latest: a, ids: [a.event_id]};
+      if (tier !== 'critical') open.set(key, fresh);
       out.push(fresh);
     }
     return out.sort((a, b) => b.first - a.first || String(b.id).localeCompare(String(a.id)));
+  }
+  // At most one sound per sound_min_gap_seconds across the page (shared with trade-alarm.js), CRITICAL only.
+  const soundGate = () => (window.MIA_SOUND_GATE = window.MIA_SOUND_GATE || {last: 0, gap: null});
+  function soundAllowed() {
+    const gate = soundGate(), now = Date.now();
+    if (gate.gap != null && now - gate.last < gate.gap) return false;
+    gate.last = now;
+    return true;
   }
   let audioCtx = null;
   function beep() {
@@ -1831,9 +1920,66 @@
   soundBox.addEventListener('change', () => { setPref('alert-sound', soundBox.checked); if (soundBox.checked) beep(); });
   const baseTitle = document.title;
   function updateAlertBadges(groups) {
-    const critical = groups.filter(g => tierOf(g.latest) === 'critical' && !ACKS.has(g.id)).length;
-    document.title = critical ? `(${critical}) ${baseTitle}` : baseTitle;
-    return critical;
+    const critical = groups.filter(g => g.tier === 'critical' && !ACKS.has(g.id)).length;
+    const action = groups.filter(g => g.tier === 'action' && !ACKS.has(g.id)).length;
+    // tab title: CRITICAL count only; ACTION is a quiet dot; INFO never
+    document.title = critical ? `(${critical}) ${baseTitle}` : action ? `● ${baseTitle}` : baseTitle;
+    return {critical, action};
+  }
+  function renderMeter() {
+    const s = alertStats(), p = policy();
+    alertsMeter.hidden = !(s && p);
+    alertsFlood.hidden = !flooding();
+    if (!s || !p) return;
+    const bt = s.by_tier || {};
+    alertsMeter.dataset.level = s.level;
+    alertsMeter.replaceChildren(el('span', 'meter-dot'),
+      document.createTextNode(`Alert load ${s.level.toUpperCase()} · ${s.current_window} in ${s.window_minutes} min (peak ${s.peak_window}) · today ${bt.critical || 0} critical, ${bt.action || 0} action, ${bt.info || 0} info`));
+    alertsMeter.title = `Operator load: alerts of the counted tiers (${(s.count_tiers || []).join(' + ')}) in the last ${s.window_minutes} minutes. Green up to ${s.green_max}, amber up to ${s.amber_max}, red above (flood mode above ${s.flood_threshold}). Thresholds: config/alerts.yaml.`;
+    setText(alertsFlood, `Flood mode: more than ${s.flood_threshold} alerts in ${s.window_minutes} minutes. CRITICAL alerts stay as they are; everything else is grouped by type below until the rate falls. Nothing is dropped; expand a row to read it.`);
+  }
+  function summaryEntry(key) {
+    let entry = alertSummaries.get(key);
+    if (!entry) {
+      const node = el('details', 'alert-summary'), head = el('summary'), body = el('div', 'alert-summary-body');
+      node.append(head, body);
+      entry = {node, head, body, sig: null};
+      alertSummaries.set(key, entry);
+    }
+    return entry;
+  }
+  // Put `nodes` into `parent` in order without touching nodes that are already in place.
+  function placeNodes(parent, nodes, skip) {
+    let anchor = null;
+    for (const node of nodes) {
+      let next = anchor ? anchor.nextSibling : parent.firstChild;
+      if (next && next === skip) next = next.nextSibling;
+      if (next !== node) parent.insertBefore(node, next);
+      anchor = node;
+    }
+  }
+  function paintRow(entry, g, tier) {
+    const a = g.latest, acked = ACKS.has(g.id);
+    const sig = JSON.stringify([g.count, g.last, tier, acked, alertName(a)]);
+    if (entry.sig === sig) return;
+    entry.sig = sig;
+    const node = entry.node;
+    node.className = `alert-row tier-${tier}${acked ? ' is-acked' : ''}${a.position_id ? ' is-link' : ''}`;
+    const kind = a.category === 'PERSONAL_TRADE' ? 'yours' : a.category === 'TRADE' ? 'trade' : words(a.category).toLowerCase();
+    const win = Math.round((Number(policy()?.group_window_seconds) || Number(monitor?.config?.dedupe_seconds) || 300) / 60);
+    const count = g.count > 1 ? Object.assign(el('span', 'alert-count', `×${g.count}`), {title: `${g.count} repeats within ${win} min`}) : null;
+    const ack = el('button', 'alert-ack', acked ? '✓' : 'Ack');
+    ack.type = 'button';
+    ack.title = acked ? 'Acknowledged' : 'Acknowledge: stops the highlight (the row stays in the feed)';
+    ack.disabled = acked;
+    ack.addEventListener('click', event => { event.stopPropagation(); ACKS.add(g.id); saveAcks(); renderAlerts(lastAlertList); });
+    node.replaceChildren(el('span', 'alert-time', stamp(a.event_at)), el('span', 'alert-tier', tier === 'critical' ? 'CRITICAL' : tier === 'action' ? 'ACTION' : 'info'),
+      el('span', 'alert-type', words(a.event_type || '')), el('span', 'alert-name', alertName(a)), ...(count ? [count] : []), el('span', 'mon-chip', kind), ack);
+    node.title = `${a.title || ''}${a.event_at ? ` · ${ist(a.event_at)} IST` : ''}${a.tradingsymbol ? ` · ${a.tradingsymbol}` : ''} · alert only, nothing to approve`;
+    node.onclick = a.position_id ? () => {
+      selectKey(`pos:${a.position_id}`);
+      activeRows.get(a.position_id)?.tr.scrollIntoView({block: 'nearest'});
+    } : null;
   }
   function renderAlerts(list) {
     lastAlertList = list;
@@ -1841,51 +1987,59 @@
     const wanted = new Set(groups.map(g => g.id));
     alertRows.forEach((entry, id) => { if (!wanted.has(id)) { entry.node.remove(); alertRows.delete(id); } });
     const before = alertsFeed.scrollHeight, top = alertsFeed.scrollTop;
-    let anchor = null, newCritical = false;
+    const flood = flooding(), quiet = inQuiet();
+    let newCritical = false;
+    const info = [], byType = new Map(), top_ = [];   // top_: {at, node}
     for (const g of groups) {
-      const a = g.latest, tier = tierOf(a);
       let entry = alertRows.get(g.id);
-      const acked = ACKS.has(g.id);
-      const sig = JSON.stringify([g.count, g.last, tier, acked, alertName(a)]);
       if (!entry) {
-        const node = el('div', 'alert-row');
-        entry = {node, sig: null, group: g};
+        entry = {node: el('div', 'alert-row'), sig: null, group: g};
         alertRows.set(g.id, entry);
-        if (alertsLoaded) { node.classList.add('is-new'); setTimeout(() => node.classList.remove('is-new'), 4000); if (tier === 'critical' && !acked) newCritical = true; }
+        if (alertsLoaded && g.tier === 'critical' && !ACKS.has(g.id)) newCritical = true;   // no flashing: sound / title only
       }
       entry.group = g;
-      if (entry.sig !== sig) {
-        entry.sig = sig;
-        const node = entry.node;
-        node.className = `alert-row tier-${tier}${acked ? ' is-acked' : ''}${a.position_id ? ' is-link' : ''}${node.classList.contains('is-new') ? ' is-new' : ''}`;
-        const kind = a.category === 'PERSONAL_TRADE' ? 'yours' : a.category === 'TRADE' ? 'trade' : words(a.category).toLowerCase();
-        const count = g.count > 1 ? Object.assign(el('span', 'alert-count', `×${g.count}`), {title: `${g.count} repeats within ${Math.round((Number(monitor?.config?.dedupe_seconds) || 300) / 60)} min`}) : null;
-        const ack = el('button', 'alert-ack', acked ? '✓' : 'Ack');
-        ack.type = 'button';
-        ack.title = acked ? 'Acknowledged' : 'Acknowledge: stops the highlight (the row stays in the feed)';
-        ack.disabled = acked;
-        ack.addEventListener('click', event => { event.stopPropagation(); ACKS.add(g.id); saveAcks(); renderAlerts(lastAlertList); });
-        node.replaceChildren(el('span', 'alert-time', stamp(a.event_at)), el('span', 'alert-tier', tier === 'critical' ? 'CRITICAL' : tier === 'action' ? 'ACTION' : 'info'),
-          el('span', 'alert-type', words(a.event_type || '')), el('span', 'alert-name', alertName(a)), ...(count ? [count] : []), el('span', 'mon-chip', kind), ack);
-        node.title = `${a.title || ''}${a.event_at ? ` · ${ist(a.event_at)} IST` : ''}${a.tradingsymbol ? ` · ${a.tradingsymbol}` : ''} · alert only, nothing to approve`;
-        node.onclick = a.position_id ? () => {
-          selectKey(`pos:${a.position_id}`);
-          activeRows.get(a.position_id)?.tr.scrollIntoView({block: 'nearest'});
-        } : null;
-      }
-      let next = anchor ? anchor.nextSibling : alertsFeed.firstChild;
-      if (next && next !== entry.node && next === alertsEmpty) next = next.nextSibling;
-      if (next !== entry.node) alertsFeed.insertBefore(entry.node, next);
-      anchor = entry.node;
+      paintRow(entry, g, g.tier);
+      if (g.tier === 'info') info.push({g, node: entry.node});
+      else if (g.tier === 'action' && flood) {
+        const type = String(g.latest.event_type || '');
+        if (!byType.has(type)) byType.set(type, []);
+        byType.get(type).push({g, node: entry.node});
+      } else top_.push({at: g.first, node: entry.node});
     }
+    const used = new Set();
+    const summarise = (key, label, title, members) => {
+      used.add(key);
+      const s = summaryEntry(key);
+      const sig = `${label}|${members.map(m => m.g.id).join(',')}`;
+      if (s.sig !== sig) { s.sig = sig; s.head.textContent = label; s.node.className = `alert-summary tier-${members[0].g.tier}`; s.node.title = title; }
+      placeNodes(s.body, members.map(m => m.node));
+      return s.node;
+    };
+    const events = members => members.reduce((n, m) => n + m.g.count, 0);
+    if (info.length) {
+      const node = summarise('info', `${events(info)} info event${events(info) === 1 ? '' : 's'}`,
+        'Your own opened / closed notices, engine and scanner notices and idea lifecycle notes: no badge, no sound. Click to read them.', info);
+      top_.unshift({at: Infinity, node});
+    }
+    byType.forEach((members, type) => {
+      const node = summarise(`flood:${type}`, `ACTION · ${words(type)} ×${events(members)}`, 'Flood mode: grouped by type; expand to read every alert (nothing is dropped).', members);
+      top_.push({at: Math.max(...members.map(m => m.g.first)), node});
+    });
+    alertSummaries.forEach((s, key) => { if (!used.has(key)) { s.node.remove(); alertSummaries.delete(key); } });
+    top_.sort((a, b) => b.at - a.at);
+    placeNodes(alertsFeed, top_.map(t => t.node), alertsEmpty);
+    const keep = new Set(top_.map(t => t.node));
+    [...alertsFeed.children].forEach(child => { if (child !== alertsEmpty && !keep.has(child)) child.remove(); });
     if (top > 0) alertsFeed.scrollTop = top + (alertsFeed.scrollHeight - before);   // the user's place stays put
     alertsEmpty.hidden = groups.length > 0;
     if (!groups.length && alertsEmpty.parentNode !== alertsFeed) alertsFeed.appendChild(alertsEmpty);
     alertsLoaded = true;
-    const critical = updateAlertBadges(groups);
+    const {critical, action} = updateAlertBadges(groups);
     alertsSummary.classList.toggle('has-critical', critical > 0);
-    setText(alertsSummary, `Alerts · ${groups.length}${critical ? ` · ${critical} critical unacknowledged` : ''}`, 'Stop / target / trail / limit events of your positions. Alerts are never approvals.');
-    if (newCritical && soundBox.checked) beep();
+    renderMeter();
+    setText(alertsSummary, `Alerts · ${top_.length}${critical ? ` · ${critical} critical unacknowledged` : ''}${!critical && action ? ' ●' : ''}${quiet ? ' · opening window: quiet' : ''}`,
+      'Stop / target / trail / limit events of your positions. Alerts are never approvals.');
+    if (newCritical && soundBox.checked && soundAllowed()) beep();
   }
   ackAll.addEventListener('click', () => {
     groupAlerts(lastAlertList).forEach(g => ACKS.add(g.id));
@@ -1994,6 +2148,7 @@
       window.MIA_MONITOR = {config: data.config};   // read by the Markets tab (closed-panel linger); no trade data
       const changed = data.version !== monitorVersion;
       monitor = data;
+      soundGate().gap = data.alerts_policy?.enabled ? Number(data.alerts_policy.sound_min_gap_seconds) * 1000 : null;
       if (changed) {
         monitorVersion = data.version;
         renderActive(data);

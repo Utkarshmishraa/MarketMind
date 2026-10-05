@@ -1,6 +1,8 @@
 [Unit]
 Description=MIA live-session recorder (inbox timing evidence, 08:50-15:35 IST)
 After=mia-orchestrator.service
+StartLimitIntervalSec=600
+StartLimitBurst=5
 
 [Service]
 Type=simple
@@ -13,6 +15,10 @@ Environment=PYTHONPATH=@APP_DIR@
 Environment=PYTHONUNBUFFERED=1
 # Read-only towards trading: polls the Orchestrator inbox and writes replay_lab/data/live_sessions/<date>/.
 ExecStart=@APP_DIR@/.venv/bin/python -m replay_lab.tools.live_session_recorder --stop 15:35
+# F-01-06: a crash mid-session used to lose the rest of the day's timing evidence silently. A clean exit (stop
+# time reached) is status 0 and is not restarted; the recorder re-reads its log so nothing is written twice.
+Restart=on-failure
+RestartSec=15
 TimeoutStopSec=20
 SyslogIdentifier=mia-recorder
 NoNewPrivileges=true

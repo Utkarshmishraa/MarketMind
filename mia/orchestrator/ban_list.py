@@ -13,7 +13,7 @@ from __future__ import annotations
 import re
 import sqlite3
 from contextlib import contextmanager
-from datetime import date, datetime, timezone
+from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
 from typing import Iterator
 
@@ -55,6 +55,14 @@ def normalise_symbols(raw) -> list[str]:
     if len(seen) > MAX_SYMBOLS:
         raise ValueError(f"too many symbols ({len(seen)}, max {MAX_SYMBOLS})")
     return list(seen)
+
+
+IST = timezone(timedelta(hours=5, minutes=30))
+
+
+def ist_today() -> date:
+    """F-7: the ban list is an NSE trading-day list; "today" is the IST date, never the host's local date."""
+    return datetime.now(IST).date()
 
 
 class BanListStore:
@@ -105,7 +113,7 @@ class BanListStore:
 
         The result is cached in memory until the next ``set_ban_list()`` call.
         """
-        target = as_of or datetime.now(timezone.utc).astimezone().date()
+        target = as_of or ist_today()
         if self._cache and self._cache[0] == target:
             return self._cache[1]
         date_str = target.isoformat()

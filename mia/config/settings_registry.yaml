@@ -1,0 +1,4108 @@
+# Settings registry (R-091): every setting that matters to a human, in one place. DISPLAY AND DOCUMENTATION ONLY:
+# nothing in this file changes a setting or a trading value, and the system never reads a value from it except the
+# documented `default` used to flag differences. The effective value is always read from the real file or environment.
+#
+# Entry: id, group, source (yaml file+path | conf file+key | env name | manual), default (the documented default = the
+# committed value), label, meaning, unit, range, risk_class (TRADING_RULE | SAFETY_LIMIT | OPERATIONS | DISPLAY),
+# status (VALIDATED | UNVALIDATED | UNCALIBRATED | DECISION_PENDING | NOT_APPLICABLE), decided_by (USER | ARCHITECT),
+# how_to_change, optional note and glance (a tag for the "Your limits at a glance" strip).
+# A yaml `path` may point at a block: it then covers every key below it. Secrets list only the NAME and whether set.
+#
+# GUARD (orchestrator/tests/test_settings_registry.py): every leaf key of mia/config/*.yaml, mia/replay_lab/settings.yaml
+# and deploy/ops.conf must be covered by a registry entry or by an `ignored` pattern with a reason; every registry path
+# must exist. A NEW SETTING THEREFORE CANNOT BE ADDED WITHOUT BEING EXPLAINED HERE.
+# Status values come from the inline comments of each file and docs/BOARD.md; they are not assessments.
+schema_version: 1
+groups:
+  limits:
+    title: Your limits
+    blurb: Per-trade loss, daily loss, trades per day, cooldown, no-trade window, last entry time.
+  rules:
+    title: Trade rules
+    blurb: Idea levels, reward:risk, trailing, the gates and their modes, costs and trading mode.
+  engine:
+    title: Signal engine and scanner
+    blurb: Mode observe/submit, thresholds, universe and the scanner.
+  alerts:
+    title: Alerts
+    blurb: Alert budget, forwarding, personal-trade alerts and approval timing.
+  data:
+    title: Data and sources
+    blurb: Kite, Insight source selection, market context and event downloads.
+  ops:
+    title: Operations
+    blurb: Freeze window, timers, retention, logging, validation and backtest plumbing.
+  safety:
+    title: Safety
+    blurb: Host guard, phone access, test mode and loopback-only services.
+settings:
+- id: limits.per_trade_loss
+  group: limits
+  source:
+    kind: yaml
+    file: mia/config/risk.yaml
+    path: trading.max_risk_per_trade_rupees
+  default: 1500
+  label: Most one trade may lose
+  meaning: 'The most you can lose on one trade (one lot): the gap between entry and stop premium times the lot size. An idea above it is blocked.'
+  unit: rupees
+  range: '> 0'
+  risk_class: SAFETY_LIMIT
+  status: VALIDATED
+  decided_by: USER
+  how_to_change: 'Ask Claude: changes go through the validated config route (T-187) and are logged.'
+  note: User decision 5 Oct 2026 (T-181).
+  glance: per_trade_loss
+- id: limits.daily_loss
+  group: limits
+  source:
+    kind: yaml
+    file: mia/config/risk.yaml
+    path: trading.max_daily_loss_rupees
+  default: 2500
+  label: Most you may lose in a day
+  meaning: Once today's realised loss across tracked trades reaches this, new ideas are blocked for the rest of the day.
+  unit: rupees
+  range: '> 0'
+  risk_class: SAFETY_LIMIT
+  status: VALIDATED
+  decided_by: USER
+  how_to_change: 'Ask Claude: changes go through the validated config route (T-187) and are logged.'
+  note: User decision 5 Oct 2026 (T-152), raised from 1,500.
+  glance: daily_loss
+- id: limits.max_trades_per_day
+  group: limits
+  source:
+    kind: yaml
+    file: mia/config/risk.yaml
+    path: trading.max_trades_per_day
+  default: 5
+  label: Trades per day
+  meaning: After this many trades have been taken in a day, further ideas are blocked.
+  unit: trades
+  range: 1-5
+  risk_class: SAFETY_LIMIT
+  status: UNVALIDATED
+  decided_by: USER
+  how_to_change: 'Ask Claude: changes go through the validated config route (T-187) and are logged.'
+  note: User decision 5 Oct 2026 night, raised from 2 (at most 5 trades a day); the per-trade and daily loss limits are unchanged and bind first.
+  glance: max_trades
+- id: limits.max_open_trades
+  group: limits
+  source:
+    kind: yaml
+    file: mia/config/risk.yaml
+    path: trading.max_open_trades
+  default: 1
+  label: Open trades at once
+  meaning: How many option trades may be open at the same time (one at a time for option buying).
+  unit: trades
+  range: 1-3
+  risk_class: SAFETY_LIMIT
+  status: VALIDATED
+  decided_by: USER
+  how_to_change: 'Ask Claude: changes go through the validated config route (T-187) and are logged.'
+- id: limits.max_consecutive_losses
+  group: limits
+  source:
+    kind: yaml
+    file: mia/config/risk.yaml
+    path: trading.max_consecutive_losses
+  default: 2
+  label: Stops in a row before pause
+  meaning: Trading pauses for the day after this many stop-outs in a row.
+  unit: stops
+  range: 1-4
+  risk_class: SAFETY_LIMIT
+  status: UNVALIDATED
+  decided_by: USER
+  how_to_change: 'Ask Claude: changes go through the validated config route (T-187) and are logged.'
+- id: limits.cooldown_after_stop
+  group: limits
+  source:
+    kind: yaml
+    file: mia/config/risk.yaml
+    path: trading.cooldown_after_stop_minutes
+  default: 30
+  label: Cooldown after a stop
+  meaning: Minutes after a stop is hit during which no new entry is allowed.
+  unit: minutes
+  range: 0-120
+  risk_class: SAFETY_LIMIT
+  status: UNVALIDATED
+  decided_by: USER
+  how_to_change: 'Ask Claude: changes go through the validated config route (T-187) and are logged.'
+- id: limits.no_trade_opening
+  group: limits
+  source:
+    kind: yaml
+    file: mia/config/risk.yaml
+    path: session_rules.opening_session_no_trade_minutes
+  default: 15
+  label: No-trade opening window
+  meaning: No new entries in the first minutes after the 09:15 open (09:15 to 09:30 when 15).
+  unit: minutes
+  range: 0-60
+  risk_class: SAFETY_LIMIT
+  status: UNVALIDATED
+  decided_by: USER
+  how_to_change: 'Ask Claude: changes go through the validated config route (T-187) and are logged.'
+  glance: no_trade_window
+- id: limits.last_entry_time
+  group: limits
+  source:
+    kind: yaml
+    file: mia/config/risk.yaml
+    path: entry.last_new_entry_time_ist
+  default: '14:45'
+  label: Last entry time
+  meaning: No new entries after this time (IST, HH:MM).
+  unit: IST HH:MM
+  range: 09:30-15:15
+  risk_class: SAFETY_LIMIT
+  status: VALIDATED
+  decided_by: USER
+  how_to_change: 'Ask Claude: changes go through the validated config route (T-187) and are logged.'
+  glance: last_entry
+- id: limits.expiry_day_until
+  group: limits
+  source:
+    kind: yaml
+    file: mia/config/risk.yaml
+    path: session_rules.avoid_expiry_day_until_ist
+  default: '11:00'
+  label: Expiry-day caution until
+  meaning: On an expiry day, new entries wait until this time (IST).
+  unit: IST HH:MM
+  range: 09:15-13:00
+  risk_class: SAFETY_LIMIT
+  status: UNVALIDATED
+  decided_by: USER
+  how_to_change: 'Ask Claude: changes go through the validated config route (T-187) and are logged.'
+- id: limits.lots
+  group: limits
+  source:
+    kind: yaml
+    file: mia/config/risk.yaml
+    path: idea_gate.lots
+  default: 1
+  label: Lots assumed in every rupee check
+  meaning: Number of lots used when the gate computes rupee loss; decision support only, no order sizing.
+  unit: lots
+  range: '1'
+  risk_class: SAFETY_LIMIT
+  status: VALIDATED
+  decided_by: USER
+  how_to_change: 'Ask Claude: changes go through the validated config route (T-187) and are logged.'
+- id: limits.market_open
+  group: limits
+  source:
+    kind: yaml
+    file: mia/config/risk.yaml
+    path: idea_gate.market_open_ist
+  default: 09:15
+  label: Session start used by the gate
+  meaning: The open time that the no-trade opening window counts from.
+  unit: IST HH:MM
+  range: 09:15
+  risk_class: TRADING_RULE
+  status: VALIDATED
+  decided_by: ARCHITECT
+  how_to_change: 'Ask Claude: changes go through the validated config route (T-187) and are logged.'
+- id: limits.stock_options
+  group: limits
+  source:
+    kind: yaml
+    file: mia/config/risk.yaml
+    path: stock_options
+  default:
+    calibrated: false
+    validation_report_id: null
+    max_risk_per_trade_rupees: null
+    max_daily_loss_rupees: null
+    min_risk_reward: null
+  label: Stock-option limits (not calibrated)
+  meaning: Separate limits for stock options; empty until a validation report exists, so stock options use the general limits and are labelled not calibrated.
+  unit: block
+  range: calibrated true/false + limits
+  risk_class: SAFETY_LIMIT
+  status: DECISION_PENDING
+  decided_by: USER
+  how_to_change: 'Ask Claude: changes go through the validated config route (T-187) and are logged.'
+- id: rules.min_risk_reward
+  group: rules
+  source:
+    kind: yaml
+    file: mia/config/risk.yaml
+    path: entry.min_risk_reward
+  default: 1.5
+  label: Minimum reward to risk
+  meaning: Reward to the first target divided by the risk to the stop must be at least this ratio.
+  unit: ratio
+  range: 1.0-3.0
+  risk_class: TRADING_RULE
+  status: UNVALIDATED
+  decided_by: ARCHITECT
+  how_to_change: 'Ask Claude: changes go through the validated config route (T-187) and are logged.'
+- id: rules.max_entry_distance_pct
+  group: rules
+  source:
+    kind: yaml
+    file: mia/config/risk.yaml
+    path: entry.max_entry_distance_percent
+  default: 0.3
+  label: Entry distance limit
+  meaning: Price must not have moved more than this far beyond the trigger.
+  unit: percent
+  range: 0.1-1.0
+  risk_class: TRADING_RULE
+  status: UNVALIDATED
+  decided_by: ARCHITECT
+  how_to_change: 'Ask Claude: changes go through the validated config route (T-187) and are logged.'
+- id: rules.max_premium_chase_pct
+  group: rules
+  source:
+    kind: yaml
+    file: mia/config/risk.yaml
+    path: entry.max_premium_chase_percent
+  default: 10.0
+  label: Premium chase limit
+  meaning: The option premium must not have jumped more than this since the idea was watched.
+  unit: percent
+  range: 5-20
+  risk_class: TRADING_RULE
+  status: UNVALIDATED
+  decided_by: ARCHITECT
+  how_to_change: 'Ask Claude: changes go through the validated config route (T-187) and are logged.'
+- id: rules.max_trigger_latency_s
+  group: rules
+  source:
+    kind: yaml
+    file: mia/config/risk.yaml
+    path: entry.max_trigger_latency_seconds
+  default: 30
+  label: Trigger latency limit
+  meaning: The trigger must fire within this many seconds of the condition being met.
+  unit: seconds
+  range: 5-120
+  risk_class: TRADING_RULE
+  status: UNVALIDATED
+  decided_by: ARCHITECT
+  how_to_change: 'Ask Claude: changes go through the validated config route (T-187) and are logged.'
+- id: rules.max_spread_pct
+  group: rules
+  source:
+    kind: yaml
+    file: mia/config/risk.yaml
+    path: option_quality.max_bid_ask_spread_percent
+  default: 2.0
+  label: Largest bid-ask spread
+  meaning: Spread as a share of the option premium above which the option is too costly to trade.
+  unit: percent
+  range: 0.5-5
+  risk_class: TRADING_RULE
+  status: UNVALIDATED
+  decided_by: ARCHITECT
+  how_to_change: 'Ask Claude: changes go through the validated config route (T-187) and are logged.'
+- id: rules.min_option_volume
+  group: rules
+  source:
+    kind: yaml
+    file: mia/config/risk.yaml
+    path: option_quality.min_option_volume
+  default: 100
+  label: Smallest option volume
+  meaning: Minimum contracts traded today.
+  unit: contracts
+  range: 50-5000
+  risk_class: TRADING_RULE
+  status: UNVALIDATED
+  decided_by: ARCHITECT
+  how_to_change: 'Ask Claude: changes go through the validated config route (T-187) and are logged.'
+- id: rules.min_option_oi
+  group: rules
+  source:
+    kind: yaml
+    file: mia/config/risk.yaml
+    path: option_quality.min_option_oi
+  default: 500
+  label: Smallest open interest
+  meaning: Minimum open interest of the option.
+  unit: contracts
+  range: 100-10000
+  risk_class: TRADING_RULE
+  status: UNVALIDATED
+  decided_by: ARCHITECT
+  how_to_change: 'Ask Claude: changes go through the validated config route (T-187) and are logged.'
+- id: rules.min_days_to_expiry_option
+  group: rules
+  source:
+    kind: yaml
+    file: mia/config/risk.yaml
+    path: option_quality.min_days_to_expiry
+  default: 1
+  label: Days to expiry (risk check)
+  meaning: Options closer to expiry than this are not traded.
+  unit: days
+  range: 0-5
+  risk_class: TRADING_RULE
+  status: VALIDATED
+  decided_by: ARCHITECT
+  how_to_change: 'Ask Claude: changes go through the validated config route (T-187) and are logged.'
+- id: rules.data_quality
+  group: rules
+  source:
+    kind: yaml
+    file: mia/config/risk.yaml
+    path: data_quality
+  default:
+    min_data_confidence: PARTIAL
+    min_trade_quality: MODERATE
+    max_provider_disagreement_pct: 0.1
+    max_data_age_seconds: 60
+  label: Data quality floors
+  meaning: Minimum data confidence, trade quality, provider agreement and data age before an idea may be raised.
+  unit: block
+  range: see keys
+  risk_class: SAFETY_LIMIT
+  status: UNVALIDATED
+  decided_by: ARCHITECT
+  how_to_change: 'Ask Claude: changes go through the validated config route (T-187) and are logged.'
+- id: rules.risk_gate_mode
+  group: rules
+  source:
+    kind: yaml
+    file: mia/config/risk.yaml
+    path: idea_gate.mode
+  default: enforce
+  label: Risk gate mode
+  meaning: 'enforce: a blocked idea is not pending and needs a written reason to approve. annotate: shows the verdict only.'
+  unit: mode
+  range: enforce | annotate
+  risk_class: SAFETY_LIMIT
+  status: VALIDATED
+  decided_by: USER
+  how_to_change: 'Ask Claude: changes go through the validated config route (T-187) and are logged.'
+  note: User decision 5 Oct 2026 (T-198).
+  glance: risk_gate
+- id: rules.min_override_chars
+  group: rules
+  source:
+    kind: yaml
+    file: mia/config/risk.yaml
+    path: idea_gate.min_override_chars
+  default: 10
+  label: Override reason length
+  meaning: Characters needed in the written reason to approve a blocked idea.
+  unit: characters
+  range: 5-100
+  risk_class: SAFETY_LIMIT
+  status: VALIDATED
+  decided_by: USER
+  how_to_change: 'Ask Claude: changes go through the validated config route (T-187) and are logged.'
+- id: rules.backtest_gate_mode
+  group: rules
+  source:
+    kind: yaml
+    file: mia/config/risk.yaml
+    path: backtest_gate.mode
+  default: shadow
+  label: Backtest gate mode
+  meaning: 'off: nothing. shadow: a verdict is stored and shown, routing unchanged. enforce: ineligible ideas are held (built, switched off).'
+  unit: mode
+  range: off | shadow | enforce
+  risk_class: SAFETY_LIMIT
+  status: DECISION_PENDING
+  decided_by: USER
+  how_to_change: 'Ask Claude: changes go through the validated config route (T-187) and are logged.'
+  note: Stays shadow; enforce needs T-187 and your approval.
+  glance: backtest_gate
+- id: rules.backtest_gate_allow_override
+  group: rules
+  source:
+    kind: yaml
+    file: mia/config/risk.yaml
+    path: backtest_gate.allow_override
+  default: false
+  label: 'Backtest gate: allow override'
+  meaning: 'Enforce only: whether a held idea may be approved with a written reason.'
+  unit: yes/no
+  range: true | false
+  risk_class: SAFETY_LIMIT
+  status: DECISION_PENDING
+  decided_by: USER
+  how_to_change: 'Ask Claude: changes go through the validated config route (T-187) and are logged.'
+- id: rules.trading_mode
+  group: rules
+  source:
+    kind: env
+    name: ORCHESTRATOR_TRADING_MODE
+    service: orchestrator
+  default: SHADOW
+  label: Trading mode
+  meaning: SHADOW calculates everything and sends nothing; PAPER labels alerts [PAPER]; ALERT sends real decision-support alerts. Unset or invalid means SHADOW.
+  unit: mode
+  range: SHADOW | PAPER | ALERT
+  risk_class: SAFETY_LIMIT
+  status: DECISION_PENDING
+  decided_by: USER
+  how_to_change: 'Service environment on the machine (set by the installer); ask Claude: changes are logged and need a restart outside market hours.'
+  glance: trading_mode
+- id: rules.risk_yaml_mode
+  group: rules
+  source:
+    kind: yaml
+    file: mia/config/risk.yaml
+    path: mode
+  default: SHADOW
+  label: Mode written in risk.yaml (informational)
+  meaning: 'Informational only: the real mode is the environment setting. A mismatch only logs a warning.'
+  unit: mode
+  range: keep equal to the environment
+  risk_class: DISPLAY
+  status: NOT_APPLICABLE
+  decided_by: ARCHITECT
+  how_to_change: 'Ask Claude: changes go through the validated config route (T-187) and are logged.'
+- id: rules.trailing
+  group: rules
+  source:
+    kind: yaml
+    file: mia/config/ideas.yaml
+    path: exits.trailing
+  default:
+    mode: apply
+    step_r: 0.5
+    lock_r: 0.75
+    max_notices: 3
+    tick: 0.05
+  label: Trailing stop
+  meaning: When on, the stop follows the premium high (lock_r x R below it) and you are notified; recorded outcomes follow the notice.
+  unit: block
+  range: mode off | apply
+  risk_class: TRADING_RULE
+  status: UNVALIDATED
+  decided_by: USER
+  how_to_change: 'Ask Claude: changes go through the validated config route (T-187) and are logged.'
+  note: On from 5 Oct 2026 at your request; re-check in the 20-session replay (T-186).
+- id: rules.stop_to_cost
+  group: rules
+  source:
+    kind: yaml
+    file: mia/config/ideas.yaml
+    path: exits.stop_to_cost
+  default:
+    enabled: false
+    after_r: 0.5
+  label: Stop to cost variant
+  meaning: 'Replay experiment: move the stop to entry after a favourable move. Off.'
+  unit: block
+  range: enabled
+  risk_class: TRADING_RULE
+  status: UNVALIDATED
+  decided_by: ARCHITECT
+  how_to_change: 'Ask Claude: changes go through the validated config route (T-187) and are logged.'
+- id: rules.time_stop
+  group: rules
+  source:
+    kind: yaml
+    file: mia/config/ideas.yaml
+    path: exits.time_stop
+  default:
+    enabled: false
+    minutes: 45
+  label: Time stop variant
+  meaning: 'Replay experiment: exit if target 1 is not reached in N minutes. Off.'
+  unit: block
+  range: enabled
+  risk_class: TRADING_RULE
+  status: UNVALIDATED
+  decided_by: ARCHITECT
+  how_to_change: 'Ask Claude: changes go through the validated config route (T-187) and are logged.'
+- id: rules.underlying_invalidation
+  group: rules
+  source:
+    kind: yaml
+    file: mia/config/ideas.yaml
+    path: exits.underlying_invalidation
+  default:
+    enabled: false
+  label: Underlying invalidation variant
+  meaning: 'Replay experiment: exit when the underlying closes beyond the invalidation level. Off.'
+  unit: block
+  range: enabled
+  risk_class: TRADING_RULE
+  status: UNVALIDATED
+  decided_by: ARCHITECT
+  how_to_change: 'Ask Claude: changes go through the validated config route (T-187) and are logged.'
+- id: rules.ambiguous_bar_rule
+  group: rules
+  source:
+    kind: yaml
+    file: mia/config/ideas.yaml
+    path: ambiguous_bar_rule
+  default: stop_first
+  label: Bar touching stop and target
+  meaning: When one bar touches both, count it as the stop (conservative).
+  unit: rule
+  range: stop_first | open_heuristic
+  risk_class: TRADING_RULE
+  status: VALIDATED
+  decided_by: USER
+  how_to_change: 'Ask Claude: changes go through the validated config route (T-187) and are logged.'
+  note: User decision T-053, 5 Oct 2026.
+- id: rules.staged_levels
+  group: rules
+  source:
+    kind: yaml
+    file: mia/config/ideas.yaml
+    path: staged
+  default:
+    watch_hold_minutes: 15
+    earliest: 09:45
+    latest_watch: '14:30'
+    idea_expiry: '15:00'
+    require_vwap_side: true
+    entry_rule: last_5m_high
+    pullback_pct: 6.0
+    tick: 0.05
+    strike_rule: first_otm
+    strike_atr: 0.6
+    min_days_to_expiry: 6
+    index_min_days_to_expiry: 2
+    target_atr:
+    - 0.28
+    - 0.52
+    - 0.76
+    stop_atr: 0.44
+    min_risk_pct: 12.0
+    gap_level: prev_day
+    at_volume_ratio: 3.0
+    max_ideas_per_side: 2
+    index_target_atr:
+    - 0.26
+    - 0.48
+    - 0.9
+  label: Staged option alert levels
+  meaning: 'How staged option ideas are timed and levelled: watch hold, pullback, ATR targets and stop, minimum risk, expiry window.'
+  unit: block
+  range: see keys
+  risk_class: TRADING_RULE
+  status: UNVALIDATED
+  decided_by: ARCHITECT
+  how_to_change: 'Ask Claude: changes go through the validated config route (T-187) and are logged.'
+  note: 'Fitted to 15 external reference events: a hypothesis, not validated.'
+- id: rules.option_idea_levels
+  group: rules
+  source:
+    kind: yaml
+    file: mia/config/ideas.yaml
+    path: options
+  default:
+    opening_range_minutes: 30
+    min_bar_volume_ratio: 3.0
+    min_days_to_expiry: 7
+    min_risk_pct: 17.5
+    targets_r:
+    - 1.0
+    - 1.5
+    - 2.33
+    risk_free_rate: 0.065
+    exit_days_before_expiry: 2
+  label: Intraday option idea levels
+  meaning: Opening-range minutes, volume ratio, minimum risk, targets in R and expiry exit for intraday option ideas.
+  unit: block
+  range: see keys
+  risk_class: TRADING_RULE
+  status: UNVALIDATED
+  decided_by: ARCHITECT
+  how_to_change: 'Ask Claude: changes go through the validated config route (T-187) and are logged.'
+- id: rules.stock_idea_levels
+  group: rules
+  source:
+    kind: yaml
+    file: mia/config/ideas.yaml
+    path: equity
+  default:
+    approach_atr: 1.0
+    entry_buffer_pct: 0.1
+    max_gap_atr: 0.5
+    breakout:
+      lookback_sessions: 20
+      rsi_min: 55
+      rsi_max: 78
+      min_volume_ratio: 1.5
+    pullback:
+      touch_sessions: 3
+      ema_touch_pct: 1.0
+      rsi_min: 45
+      rsi_max: 70
+    flash:
+      target_atr: 0.75
+      min_target_pct: 2.5
+      stop_atr: 1.5
+      max_sessions: 10
+    short_term:
+      resistance_buffer_atr: 0.35
+      fallback_target_atr: 3.0
+      max_sessions: 63
+    convert_on_flash_stop: true
+  label: Stock idea rules
+  meaning: Approach, entry buffer, gap, breakout, pullback, flash and short-term trade parameters for stock ideas.
+  unit: block
+  range: see keys
+  risk_class: TRADING_RULE
+  status: UNVALIDATED
+  decided_by: ARCHITECT
+  how_to_change: 'Ask Claude: changes go through the validated config route (T-187) and are logged.'
+  note: Fitted to three external alerts; the flash trade needs a >67 % hit rate (reward:risk 0.5).
+- id: rules.idea_universe
+  group: rules
+  source:
+    kind: yaml
+    file: mia/config/ideas.yaml
+    path: universe
+  default:
+    index: NIFTY 500
+    min_price: 50
+    min_avg_turnover_cr: 5
+    min_history_sessions: 60
+  label: Stock universe filter
+  meaning: Index, minimum price, turnover and history a stock needs to be considered.
+  unit: block
+  range: see keys
+  risk_class: TRADING_RULE
+  status: UNVALIDATED
+  decided_by: ARCHITECT
+  how_to_change: 'Ask Claude: changes go through the validated config route (T-187) and are logged.'
+- id: rules.entry_timing
+  group: rules
+  source:
+    kind: yaml
+    file: mia/config/ideas.yaml
+    path: entry_timing
+  default:
+    retest:
+      enabled: false
+      within_atr: 0.15
+      hold_minutes: 3
+    approaching:
+      enabled: false
+      within_atr: 0.25
+      volume_window_minutes: 5
+      volume_ratio: 1.5
+  label: Entry timing variants
+  meaning: Replay experiments (retest entry, approaching notice). Default off.
+  unit: block
+  range: enabled flags
+  risk_class: TRADING_RULE
+  status: UNVALIDATED
+  decided_by: ARCHITECT
+  how_to_change: 'Ask Claude: changes go through the validated config route (T-187) and are logged.'
+- id: rules.costs_brokerage
+  group: rules
+  source:
+    kind: yaml
+    file: mia/config/costs.yaml
+    path: brokerage
+  default:
+    per_executed_order_rupees: 20
+    orders_per_round_trip: 2
+  label: Brokerage assumed
+  meaning: Brokerage per executed order used in every net-of-cost result.
+  unit: block
+  range: rupees
+  risk_class: TRADING_RULE
+  status: VALIDATED
+  decided_by: ARCHITECT
+  how_to_change: 'Ask Claude: changes go through the validated config route (T-187) and are logged.'
+  note: Published tariff, as_of in costs.yaml.
+- id: rules.costs_stt
+  group: rules
+  source:
+    kind: yaml
+    file: mia/config/costs.yaml
+    path: stt
+  default:
+    sell_side_pct_of_premium: 0.15
+    exercised_pct_of_intrinsic: 0.15
+  label: STT assumed
+  meaning: Securities transaction tax on options premium (sell side).
+  unit: block
+  range: percent
+  risk_class: TRADING_RULE
+  status: VALIDATED
+  decided_by: ARCHITECT
+  how_to_change: 'Ask Claude: changes go through the validated config route (T-187) and are logged.'
+  note: Union Budget 2026-27 rate.
+- id: rules.costs_exchange
+  group: rules
+  source:
+    kind: yaml
+    file: mia/config/costs.yaml
+    path: exchange
+  default:
+    nse_txn_pct_of_premium: 0.03553
+    ipft_rupees_per_crore: 0.01
+  label: Exchange charges assumed
+  meaning: Exchange transaction and IPFT charges.
+  unit: block
+  range: percent
+  risk_class: TRADING_RULE
+  status: VALIDATED
+  decided_by: ARCHITECT
+  how_to_change: 'Ask Claude: changes go through the validated config route (T-187) and are logged.'
+- id: rules.costs_sebi
+  group: rules
+  source:
+    kind: yaml
+    file: mia/config/costs.yaml
+    path: sebi
+  default:
+    turnover_fee_rupees_per_crore: 10
+  label: SEBI fee assumed
+  meaning: SEBI turnover fee.
+  unit: block
+  range: rupees per crore
+  risk_class: TRADING_RULE
+  status: VALIDATED
+  decided_by: ARCHITECT
+  how_to_change: 'Ask Claude: changes go through the validated config route (T-187) and are logged.'
+- id: rules.costs_stamp
+  group: rules
+  source:
+    kind: yaml
+    file: mia/config/costs.yaml
+    path: stamp_duty
+  default:
+    buy_side_pct: 0.003
+  label: Stamp duty assumed
+  meaning: Stamp duty, buy side.
+  unit: block
+  range: percent
+  risk_class: TRADING_RULE
+  status: VALIDATED
+  decided_by: ARCHITECT
+  how_to_change: 'Ask Claude: changes go through the validated config route (T-187) and are logged.'
+- id: rules.costs_gst
+  group: rules
+  source:
+    kind: yaml
+    file: mia/config/costs.yaml
+    path: gst
+  default:
+    pct: 18
+    applies_to:
+    - brokerage
+    - exchange
+    - sebi
+    - ipft
+  label: GST assumed
+  meaning: GST on brokerage, exchange, SEBI and IPFT charges.
+  unit: block
+  range: percent
+  risk_class: TRADING_RULE
+  status: VALIDATED
+  decided_by: ARCHITECT
+  how_to_change: 'Ask Claude: changes go through the validated config route (T-187) and are logged.'
+- id: rules.costs_slippage
+  group: rules
+  source:
+    kind: yaml
+    file: mia/config/costs.yaml
+    path: slippage
+  default:
+    use_half_spread_when_quoted: true
+    fallback_pct_of_premium_per_side: 0.5
+    min_rupees_per_unit_per_side: 0.05
+  label: Slippage assumed
+  meaning: Extra cost beyond the quoted price (half spread when quoted, else a fallback share of premium).
+  unit: block
+  range: percent / rupees
+  risk_class: TRADING_RULE
+  status: UNCALIBRATED
+  decided_by: ARCHITECT
+  how_to_change: 'Ask Claude: changes go through the validated config route (T-187) and are logged.'
+- id: rules.costs_equity_intraday
+  group: rules
+  source:
+    kind: yaml
+    file: mia/config/costs.yaml
+    path: equity_intraday
+  default:
+    brokerage:
+      pct_per_order: 0.03
+      cap_rupees_per_order: 20
+      orders_per_round_trip: 2
+    stt_sell_pct: 0.025
+    stt_buy_pct: 0.0
+    nse_txn_pct: 0.00297
+    sebi_rupees_per_crore: 10
+    stamp_buy_pct: 0.003
+    dp_rupees_per_sell: 0
+    gst_pct: 18
+    slippage_pct_per_side: 0.05
+  label: Equity intraday costs
+  meaning: All cost components for intraday equity trades.
+  unit: block
+  range: percent / rupees
+  risk_class: TRADING_RULE
+  status: VALIDATED
+  decided_by: ARCHITECT
+  how_to_change: 'Ask Claude: changes go through the validated config route (T-187) and are logged.'
+- id: rules.costs_equity_delivery
+  group: rules
+  source:
+    kind: yaml
+    file: mia/config/costs.yaml
+    path: equity_delivery
+  default:
+    brokerage:
+      pct_per_order: 0.0
+      cap_rupees_per_order: 0
+      orders_per_round_trip: 2
+    stt_sell_pct: 0.1
+    stt_buy_pct: 0.1
+    nse_txn_pct: 0.00297
+    sebi_rupees_per_crore: 10
+    stamp_buy_pct: 0.015
+    dp_rupees_per_sell: 15.34
+    gst_pct: 18
+    slippage_pct_per_side: 0.05
+  label: Equity delivery costs
+  meaning: All cost components for delivery equity trades.
+  unit: block
+  range: percent / rupees
+  risk_class: TRADING_RULE
+  status: VALIDATED
+  decided_by: ARCHITECT
+  how_to_change: 'Ask Claude: changes go through the validated config route (T-187) and are logged.'
+- id: rules.indicator_evidence_weights
+  group: rules
+  source:
+    kind: yaml
+    file: mia/config/indicators.yaml
+    path: evidence_weights
+  default:
+    VWAP: 20
+    EMA_ALIGNMENT: 20
+    SUPERTREND: 20
+    RSI: 10
+    BREADTH: 15
+    OI: 15
+  label: Evidence weights
+  meaning: Weights of VWAP, EMA alignment, Supertrend, RSI, breadth and OI in the confidence score.
+  unit: block
+  range: points
+  risk_class: TRADING_RULE
+  status: UNVALIDATED
+  decided_by: ARCHITECT
+  how_to_change: 'Ask Claude: changes go through the validated config route (T-187) and are logged.'
+- id: rules.indicator_min_candles
+  group: rules
+  source:
+    kind: yaml
+    file: mia/config/indicators.yaml
+    path: minimum_candles
+  default:
+    EMA_20: 40
+    EMA_44: 88
+    EMA_200: 200
+    SUPERTREND: 14
+    RSI: 28
+    BOLLINGER_BANDS: 40
+  label: Candles needed per indicator
+  meaning: Fewer candles than this and the indicator is not used.
+  unit: block
+  range: candles
+  risk_class: TRADING_RULE
+  status: VALIDATED
+  decided_by: ARCHITECT
+  how_to_change: 'Ask Claude: changes go through the validated config route (T-187) and are logged.'
+- id: rules.indicator_set
+  group: rules
+  source:
+    kind: yaml
+    file: mia/config/indicators.yaml
+    path: indicators
+  default:
+  - name: VWAP
+    enabled: true
+    timeframe: session
+    parameters:
+      bands:
+      - 1.0
+      - 2.0
+    role: CONTEXT
+    bullish_interpretation: price above VWAP — intraday buyers in control
+    bearish_interpretation: price below VWAP — intraday sellers in control
+    neutral_interpretation: price at VWAP — contested zone, wait for resolution
+    notes: Session-based. Weight heavily for intraday direction.
+  - name: EMA_20
+    enabled: true
+    timeframe: 5m
+    parameters:
+      period: 20
+    role: FORECAST
+    bullish_interpretation: price above EMA20 and EMA20 sloping up
+    bearish_interpretation: price below EMA20 and EMA20 sloping down
+    neutral_interpretation: price at EMA20 or EMA20 flat
+  - name: EMA_44
+    enabled: true
+    timeframe: 5m
+    parameters:
+      period: 44
+    role: CONTEXT
+    bullish_interpretation: EMA20 above EMA44 — short trend bullish
+    bearish_interpretation: EMA20 below EMA44 — short trend bearish
+    neutral_interpretation: EMAs crossed or converging
+  - name: EMA_200
+    enabled: true
+    timeframe: 5m
+    parameters:
+      period: 200
+    role: CONTEXT
+    bullish_interpretation: price above EMA200 — macro trend bullish
+    bearish_interpretation: price below EMA200 — macro trend bearish
+    neutral_interpretation: price at EMA200
+  - name: SUPERTREND
+    enabled: true
+    timeframe: 5m
+    parameters:
+      atr_period: 7
+      multiplier: 3.0
+    role: TRIGGER
+    bullish_interpretation: Supertrend below price — trend bullish
+    bearish_interpretation: Supertrend above price — trend bearish
+    neutral_interpretation: recent crossover — wait for confirmation
+    notes: 'Most reliable when combined with EMA alignment. A Supertrend crossover without EMA alignment is low confidence.
+
+      '
+  - name: RSI
+    enabled: true
+    timeframe: 5m
+    parameters:
+      period: 14
+      overbought: 70
+      oversold: 30
+      midline: 50
+    role: CONFIRMATION
+    bullish_interpretation: RSI > 50 and rising — momentum bullish
+    bearish_interpretation: RSI < 50 and falling — momentum bearish
+    neutral_interpretation: RSI near 50 or diverging
+  - name: ATR
+    enabled: true
+    timeframe: 5m
+    parameters:
+      period: 14
+    role: RISK
+    bullish_interpretation: n/a (volatility measure only)
+    bearish_interpretation: n/a
+    neutral_interpretation: n/a
+    notes: Used for stop-loss distance and regime volatility classification.
+  - name: BOLLINGER_BANDS
+    enabled: true
+    timeframe: 5m
+    parameters:
+      period: 20
+      std_dev: 2.0
+    role: EXIT_CONTEXT
+    bullish_interpretation: price near lower band with RSI oversold — potential long
+    bearish_interpretation: price near upper band with RSI overbought — potential short
+    neutral_interpretation: price in middle band
+  label: Indicator set
+  meaning: Which indicators are enabled, their timeframe, parameters and role.
+  unit: list
+  range: indicator names
+  risk_class: TRADING_RULE
+  status: UNVALIDATED
+  decided_by: ARCHITECT
+  how_to_change: 'Ask Claude: changes go through the validated config route (T-187) and are logged.'
+- id: rules.strategy_library
+  group: rules
+  source:
+    kind: yaml
+    file: mia/config/strategies.yaml
+    path: classes
+  default:
+    S1_TSMOM:
+      name: Time-series momentum / trend filter
+      kind: filter
+      status: PROVEN
+      evidence:
+      - Moskowitz, Ooi & Pedersen (2012), Time Series Momentum, Journal of Financial Economics 104(2)
+      - Hurst, Ooi & Pedersen (2017), A Century of Evidence on Trend-Following Investing, Journal of Portfolio Management
+      - Faber (2007), A Quantitative Approach to Tactical Asset Allocation, Journal of Wealth Management (10-month SMA)
+      counter_evidence:
+      - Weak at turning points (Moskowitz, Ooi & Pedersen 2012; Daniel & Moskowitz 2016)
+      citation_verified: false
+      params:
+        lookback_sessions:
+        - 252
+        - 126
+        sma_sessions: 200
+      eligible_regimes:
+      - TREND_UP|NORMAL_VOL
+      - TREND_UP|HIGH_VOL
+      - TREND_DOWN|NORMAL_VOL
+      - TREND_DOWN|HIGH_VOL
+      - RANGE|NORMAL_VOL
+      - RANGE|HIGH_VOL
+    S2_XS_MOMENTUM:
+      name: Cross-sectional / 52-week-high momentum
+      kind: selection_filter
+      status: PROVEN
+      evidence:
+      - Jegadeesh & Titman (1993), Returns to Buying Winners and Selling Losers, Journal of Finance 48(1)
+      - George & Hwang (2004), The 52-Week High and Momentum Investing, Journal of Finance 59(5)
+      - 'Ansari & Khan (2012), Momentum anomaly: evidence from India, Managerial Finance 38(2) (India, 1995-2006); https://emerald.com/insight/content/doi/10.1108/03074351211193730/full/html'
+      counter_evidence:
+      - Daniel & Moskowitz (2016), Momentum Crashes, Journal of Financial Economics 122(2)
+      - Barroso & Santa-Clara (2015), Momentum Has Its Moments, Journal of Financial Economics 116(1)
+      citation_verified: false
+      params:
+        formation_sessions: 252
+        skip_sessions: 21
+        top_fraction: 0.2
+      eligible_regimes:
+      - TREND_UP|NORMAL_VOL
+      - TREND_DOWN|NORMAL_VOL
+      - RANGE|NORMAL_VOL
+      - TREND_UP|HIGH_VOL
+    S3_CHANNEL_BREAKOUT:
+      name: Channel (Donchian) breakout
+      kind: strategy
+      status: PROVEN
+      evidence:
+      - Brock, Lakonishok & LeBaron (1992), Simple Technical Trading Rules and the Stochastic Properties of Stock Returns, Journal of Finance 47(5) (trading-range break)
+      - Faith (2007), Way of the Turtle (practitioner)
+      counter_evidence:
+      - 'Sullivan, Timmermann & White (1999), Journal of Finance 54(5): the DJIA edge did not persist out of sample'
+      - Park & Irwin (2007), What Do We Know About the Profitability of Technical Analysis?, Journal of Economic Surveys (mixed)
+      citation_verified: false
+      params:
+        channel_sessions:
+        - 20
+        - 55
+        exit_channel_sessions:
+        - 10
+        - 20
+        stop_atr: 2.0
+        atr_sessions: 20
+      requires:
+      - S1_TSMOM
+      eligible_regimes:
+      - TREND_UP|NORMAL_VOL
+      - TREND_UP|HIGH_VOL
+      - TREND_DOWN|NORMAL_VOL
+      - TREND_DOWN|HIGH_VOL
+    S4_SHORT_TERM_REVERSAL:
+      name: Short-term mean reversion inside a long-term trend
+      kind: strategy
+      status: PROVEN
+      evidence:
+      - Jegadeesh (1990), Evidence of Predictable Behavior of Security Returns, Journal of Finance 45(3)
+      - Lehmann (1990), Fads, Martingales, and Market Efficiency, Quarterly Journal of Economics 105(1)
+      - Connors & Alvarez (2008), Short Term Trading Strategies That Work (RSI(2), practitioner)
+      counter_evidence:
+      - McLean & Pontiff (2016), Does Academic Research Destroy Stock Return Predictability?, Journal of Finance 71(1) (post-publication decay)
+      citation_verified: false
+      params:
+        trend_sma: 200
+        rsi_period: 2
+        rsi_entry: 10
+        exit_sma: 5
+        max_sessions: 10
+        short_enabled: false
+      vehicle: cash_or_futures
+      eligible_regimes:
+      - RANGE|NORMAL_VOL
+      - TREND_UP|NORMAL_VOL
+    S5_ORB:
+      name: Opening-range breakout on stocks in play
+      kind: strategy
+      status: PROVEN
+      evidence:
+      - Crabel (1990), Day Trading with Short Term Price Patterns and Opening Range Breakout (practitioner)
+      - Holmberg, Lonnbark & Lundstrom (2013), Assessing the profitability of intraday opening range breakout strategies, Finance Research Letters 10(1)
+      - Zarattini, Barbon & Aziz (2024), A Profitable Day Trading Strategy for the U.S. Equity Market, SSRN (stocks in play only); summary https://www.cxoadvisory.com/individual-investing/intraday-trading-of-overactive-stocks-via-opening-range-breakout/
+      counter_evidence:
+      - 'Independent replications on broad indices report about zero net edge after costs (practitioner): https://www.mql5.com/en/blogs/post/776235'
+      citation_verified: false
+      params:
+        or_minutes:
+        - 5
+        - 30
+        min_rel_volume: 1.0
+        top_n_rel_volume: 20
+        stop_atr: 0.1
+        atr_sessions: 14
+        exit: session_close
+      eligible_regimes:
+      - TREND_UP|NORMAL_VOL
+      - TREND_UP|HIGH_VOL
+      - TREND_DOWN|NORMAL_VOL
+      - TREND_DOWN|HIGH_VOL
+    S6_INTRADAY_MOMENTUM:
+      name: Market intraday momentum (first half-hour predicts last half-hour)
+      kind: strategy
+      status: DISABLED
+      evidence:
+      - Gao, Han, Li & Zhou (2018), Market Intraday Momentum, Journal of Financial Economics 129(2); https://www3.nd.edu/~zda/intramom.pdf
+      citation_verified: false
+      params:
+        signal_window: prev_close-09:45
+        position_window: 15:00-15:30
+      eligible_regimes:
+      - TREND_UP|HIGH_VOL
+      - TREND_DOWN|HIGH_VOL
+      - RANGE|HIGH_VOL
+    R1_VOL_REGIME:
+      name: Volatility regime filter (tool, not a strategy)
+      kind: tool
+      status: PROVEN
+      evidence:
+      - Moreira & Muir (2017), Volatility-Managed Portfolios, Journal of Finance 72(4)
+      - Daniel & Moskowitz (2016), Momentum Crashes, Journal of Financial Economics 122(2)
+      citation_verified: false
+      params:
+        source: selection.yaml regime.vix_percentile_lookback / vix_high_percentile
+      eligible_regimes:
+      - TREND_UP|NORMAL_VOL
+      - TREND_UP|HIGH_VOL
+      - TREND_DOWN|NORMAL_VOL
+      - TREND_DOWN|HIGH_VOL
+      - RANGE|NORMAL_VOL
+      - RANGE|HIGH_VOL
+    UNPROVEN:
+      name: No published rule set
+      kind: none
+      status: UNPROVEN
+      evidence: []
+      eligible_regimes: []
+  label: Proven-strategy library
+  meaning: Published strategy classes (PROVEN, UNPROVEN, DISABLED), their parameters and the regimes they are eligible in.
+  unit: block
+  range: see keys
+  risk_class: TRADING_RULE
+  status: UNVALIDATED
+  decided_by: ARCHITECT
+  how_to_change: 'Ask Claude: changes go through the validated config route (T-187) and are logged.'
+  note: Citations were not re-verified (citation_verified false).
+- id: rules.regime_cells
+  group: rules
+  source:
+    kind: yaml
+    file: mia/config/strategies.yaml
+    path: regimes
+  default:
+    market_trend:
+    - TREND_UP
+    - TREND_DOWN
+    - RANGE
+    market_vol:
+    - HIGH_VOL
+    - NORMAL_VOL
+    alignment:
+    - ALIGNED
+    - AGAINST
+    - NEUTRAL
+  label: Market regime cells
+  meaning: Regime labels (trend, volatility, alignment) the gate certifies per cell.
+  unit: block
+  range: labels
+  risk_class: TRADING_RULE
+  status: VALIDATED
+  decided_by: ARCHITECT
+  how_to_change: 'Ask Claude: changes go through the validated config route (T-187) and are logged.'
+- id: rules.instrument_list
+  group: rules
+  source:
+    kind: yaml
+    file: mia/config/instruments.yaml
+    path: instruments
+  default:
+  - instrument_id: NIFTY
+    underlying: NIFTY
+    display_name: NIFTY 50
+    exchange: NSE
+    segment: INDEX
+    zerodha_symbol: NSE:NIFTY 50
+    zerodha_token: 256265
+    fyers_symbol: NSE:NIFTY50-INDEX
+    insight_symbol: NIFTY 50
+    option_root: NIFTY
+    strike_step: 50
+    lot_size: 65
+    market_session: NSE_EQUITY
+    enabled: true
+  - instrument_id: BANKNIFTY
+    underlying: BANKNIFTY
+    display_name: BANK NIFTY
+    exchange: NSE
+    segment: INDEX
+    zerodha_symbol: NSE:NIFTY BANK
+    zerodha_token: 260105
+    fyers_symbol: NSE:NIFTYBANK-INDEX
+    insight_symbol: NIFTY BANK
+    option_root: BANKNIFTY
+    strike_step: 100
+    lot_size: 30
+    market_session: NSE_EQUITY
+    enabled: false
+  - instrument_id: FINNIFTY
+    underlying: FINNIFTY
+    display_name: NIFTY FIN SERVICE
+    exchange: NSE
+    segment: INDEX
+    zerodha_symbol: NSE:NIFTY FIN SERVICE
+    zerodha_token: 257801
+    fyers_symbol: NSE:FINNIFTY-INDEX
+    insight_symbol: NIFTY FIN SERVICE
+    option_root: FINNIFTY
+    strike_step: 50
+    lot_size: 60
+    market_session: NSE_EQUITY
+    enabled: false
+  - instrument_id: MIDCPNIFTY
+    underlying: MIDCPNIFTY
+    display_name: NIFTY MIDCAP SELECT
+    exchange: NSE
+    segment: INDEX
+    zerodha_symbol: NSE:NIFTY MID SELECT
+    zerodha_token: 288009
+    fyers_symbol: NSE:MIDCPNIFTY-INDEX
+    insight_symbol: NIFTY MID SELECT
+    option_root: MIDCPNIFTY
+    strike_step: 25
+    lot_size: 120
+    market_session: NSE_EQUITY
+    enabled: false
+  label: Instrument list
+  meaning: Underlyings, lot sizes and strike steps (fallback values; live contracts carry their own lot size).
+  unit: list
+  range: instrument names
+  risk_class: TRADING_RULE
+  status: VALIDATED
+  decided_by: ARCHITECT
+  how_to_change: 'Ask Claude: changes go through the validated config route (T-187) and are logged.'
+  note: Lot sizes verified against the Kite list on 4 Oct 2026 (T-146).
+- id: engine.mode
+  group: engine
+  source:
+    kind: yaml
+    file: mia/config/signal_engine.yaml
+    path: gateway.mode
+  default: observe
+  label: Signal engine mode
+  meaning: 'observe: signals are recorded and shown, nothing becomes an inbox item. submit: each signal becomes an approvable UNPROVEN idea.'
+  unit: mode
+  range: observe | submit
+  risk_class: SAFETY_LIMIT
+  status: UNVALIDATED
+  decided_by: USER
+  how_to_change: Signal Engine Mode icon (or `marketmind engine mode observe|submit`); the switch is per machine and survives updates.
+  note: A machine-local override file wins over the committed value; a damaged override means observe.
+  glance: engine_mode
+- id: engine.enabled
+  group: engine
+  source:
+    kind: yaml
+    file: mia/config/signal_engine.yaml
+    path: enabled
+  default: true
+  label: Signal engine on
+  meaning: Whether the intraday signal engine runs (MIA_SIGNAL_ENGINE=off also disables it).
+  unit: yes/no
+  range: true | false
+  risk_class: OPERATIONS
+  status: NOT_APPLICABLE
+  decided_by: ARCHITECT
+  how_to_change: 'Ask Claude: changes go through the validated config route (T-187) and are logged.'
+- id: engine.max_ideas_per_session
+  group: engine
+  source:
+    kind: yaml
+    file: mia/config/signal_engine.yaml
+    path: gateway.max_ideas_per_session
+  default: 3
+  label: Signal ideas per session
+  meaning: Most engine signals that may become ideas in one session.
+  unit: ideas
+  range: 1-10
+  risk_class: SAFETY_LIMIT
+  status: UNCALIBRATED
+  decided_by: ARCHITECT
+  how_to_change: 'Ask Claude: changes go through the validated config route (T-187) and are logged.'
+- id: engine.max_signal_age_min
+  group: engine
+  source:
+    kind: yaml
+    file: mia/config/signal_engine.yaml
+    path: gateway.max_signal_age_min
+  default: 5
+  label: Oldest signal accepted
+  meaning: A signal older than this is not turned into an idea.
+  unit: minutes
+  range: 1-15
+  risk_class: SAFETY_LIMIT
+  status: UNVALIDATED
+  decided_by: ARCHITECT
+  how_to_change: 'Ask Claude: changes go through the validated config route (T-187) and are logged.'
+- id: engine.universe
+  group: engine
+  source:
+    kind: yaml
+    file: mia/config/signal_engine.yaml
+    path: universe
+  default:
+    indices:
+    - NIFTY 50
+    - NIFTY BANK
+    stocks: fno_all
+    max_symbols: 300
+    subscribe_options: false
+    index_volume_from: FUT
+  label: Engine universe
+  meaning: Indices and stocks the engine watches (all F&O stocks up to a symbol cap).
+  unit: block
+  range: see keys
+  risk_class: TRADING_RULE
+  status: UNVALIDATED
+  decided_by: ARCHITECT
+  how_to_change: 'Ask Claude: changes go through the validated config route (T-187) and are logged.'
+- id: engine.scanner_enabled
+  group: engine
+  source:
+    kind: yaml
+    file: mia/config/signal_engine.yaml
+    path: scanner.enabled
+  default: true
+  label: Scanner on
+  meaning: Whether the Rising/Falling scanner is served (display and observe only).
+  unit: yes/no
+  range: true | false
+  risk_class: DISPLAY
+  status: UNCALIBRATED
+  decided_by: ARCHITECT
+  how_to_change: 'Ask Claude: changes go through the validated config route (T-187) and are logged.'
+- id: engine.env_switch
+  group: engine
+  source:
+    kind: env
+    name: MIA_SIGNAL_ENGINE
+    service: engine
+  default: ''
+  label: Engine off switch (environment)
+  meaning: off disables the engine whatever the file says; it can never switch it on.
+  unit: text
+  range: 'off'
+  risk_class: OPERATIONS
+  status: NOT_APPLICABLE
+  decided_by: ARCHITECT
+  how_to_change: 'Service environment on the machine (set by the installer); ask Claude: changes are logged and need a restart outside market hours.'
+- id: engine.mode_override_file
+  group: engine
+  source:
+    kind: env
+    name: MIA_SIGNAL_ENGINE_OVERRIDE
+    service: orchestrator
+  default: /etc/mia/signal_engine.override.yaml
+  label: Mode override file
+  meaning: Where this machine keeps its observe/submit choice (outside git).
+  unit: path
+  range: path
+  risk_class: OPERATIONS
+  status: NOT_APPLICABLE
+  decided_by: ARCHITECT
+  how_to_change: Signal Engine Mode icon (or `marketmind engine mode observe|submit`); the switch is per machine and survives updates.
+- id: alerts.forwarding
+  group: alerts
+  source:
+    kind: env
+    name: NOTIFICATION_FORWARDING_ENABLED
+    service: orchestrator
+  default: 'false'
+  label: Forward approvals to the Notifier
+  meaning: 'OFF: nothing is forwarded to Telegram. Stays off until the Orchestrator approval is wired and you say so.'
+  unit: yes/no
+  range: true | false
+  risk_class: SAFETY_LIMIT
+  status: DECISION_PENDING
+  decided_by: USER
+  how_to_change: 'Service environment on the machine (set by the installer); ask Claude: changes are logged and need a restart outside market hours.'
+  note: 'Core safety rule: forwarding stays OFF.'
+  glance: forwarding
+- id: alerts.telegram_delivery
+  group: alerts
+  source:
+    kind: env
+    name: TELEGRAM_DELIVERY_ENABLED
+    service: notifier
+  default: 'false'
+  label: Telegram delivery
+  meaning: Whether the Notifier may actually send Telegram messages.
+  unit: yes/no
+  range: true | false
+  risk_class: SAFETY_LIMIT
+  status: DECISION_PENDING
+  decided_by: USER
+  how_to_change: 'Service environment on the machine (set by the installer); ask Claude: changes are logged and need a restart outside market hours.'
+- id: alerts.telegram_bot_token
+  group: alerts
+  source:
+    kind: env
+    name: TELEGRAM_BOT_TOKEN
+    service: notifier
+    secret: true
+  label: Telegram bot token
+  meaning: Secret. Only whether it is set is shown, never its value.
+  unit: secret
+  range: set / not set
+  risk_class: SAFETY_LIMIT
+  status: NOT_APPLICABLE
+  decided_by: USER
+  how_to_change: 'Service environment on the machine (set by the installer); ask Claude: changes are logged and need a restart outside market hours.'
+- id: alerts.telegram_chat_id
+  group: alerts
+  source:
+    kind: env
+    name: TELEGRAM_CHAT_ID
+    service: notifier
+    secret: true
+  label: Telegram chat id
+  meaning: Secret. Only whether it is set is shown.
+  unit: secret
+  range: set / not set
+  risk_class: SAFETY_LIMIT
+  status: NOT_APPLICABLE
+  decided_by: USER
+  how_to_change: 'Service environment on the machine (set by the installer); ask Claude: changes are logged and need a restart outside market hours.'
+- id: alerts.budget
+  group: alerts
+  source:
+    kind: yaml
+    file: mia/config/ideas.yaml
+    path: notifications
+  default:
+    equity_per_side_per_session: 5
+    min_equity_score: 60
+    options_per_session: 3
+    staged_watchlists_per_session: 6
+    staged_ideas_per_session: 4
+    staged_approaching_per_session: 6
+  label: Alert budget per session
+  meaning: How many stock ideas per side, option ideas, watchlists and approaching notices may enter the approval queue in a session; the rest are tracked but never shown.
+  unit: block
+  range: counts
+  risk_class: TRADING_RULE
+  status: UNCALIBRATED
+  decided_by: ARCHITECT
+  how_to_change: 'Ask Claude: changes go through the validated config route (T-187) and are logged.'
+  note: Uncalibrated; the external app showed about 5 watchlists and 3-4 ideas a day.
+- id: alerts.approval_lapse
+  group: alerts
+  source:
+    kind: yaml
+    file: mia/config/ideas.yaml
+    path: monitoring.approval_lapse
+  default:
+    option_idea: idea_expiry
+    after_activation_minutes: 30
+    stock_idea_sessions: 1
+    index_plan: session_close
+    watchlist: session_close
+    other_events: session_close
+    session_close: '15:30'
+    entry_events:
+    - IDEA
+    - NEW_IDEA
+    - ACTIVATED
+    - WATCHLIST
+    - APPROACHING
+    actionable_statuses:
+    - APPROACHING
+    - WATCH
+    - WATCH_ONLY
+    - PENDING
+    - ACTIVE
+    categories:
+    - OPTION_IDEA
+    - STOCK_IDEA
+    - INDEX_PLAN
+    - WATCHLIST
+  label: When unapproved items lapse
+  meaning: How long an approval-queue item stays actionable before it lapses (history kept).
+  unit: block
+  range: see keys
+  risk_class: TRADING_RULE
+  status: VALIDATED
+  decided_by: ARCHITECT
+  how_to_change: 'Ask Claude: changes go through the validated config route (T-187) and are logged.'
+  note: User decisions D1-D5, 5 Oct 2026 (T-229).
+- id: alerts.position_link
+  group: alerts
+  source:
+    kind: yaml
+    file: mia/config/ideas.yaml
+    path: monitoring.link
+  default:
+    auto_link: true
+    categories:
+    - OPTION_IDEA
+    entry_events:
+    - IDEA
+    - NEW_IDEA
+    - ACTIVATED
+    window_before_approval_minutes: 30
+    waiting_lapse: idea_invalidation_or_session_close
+  label: Linking ideas to your positions
+  meaning: Auto-link only approved F&O ideas within the window.
+  unit: block
+  range: see keys
+  risk_class: TRADING_RULE
+  status: VALIDATED
+  decided_by: ARCHITECT
+  how_to_change: 'Ask Claude: changes go through the validated config route (T-187) and are logged.'
+  note: User decisions D2 and D5 (T-229).
+- id: alerts.monitor_closed_linger
+  group: alerts
+  source:
+    kind: yaml
+    file: mia/config/ideas.yaml
+    path: monitoring.closed_linger_seconds
+  default: 0
+  label: Closed positions linger
+  meaning: Seconds a closed position stays in the live views (0 = leaves at once).
+  unit: seconds
+  range: 0-300
+  risk_class: DISPLAY
+  status: VALIDATED
+  decided_by: ARCHITECT
+  how_to_change: 'Ask Claude: changes go through the validated config route (T-187) and are logged.'
+  note: User decision D3 (T-229).
+- id: alerts.monitor_poll
+  group: alerts
+  source:
+    kind: yaml
+    file: mia/config/ideas.yaml
+    path: monitoring.poll_seconds
+  default: 15
+  label: Monitor polling
+  meaning: How often both UIs poll the monitor read model.
+  unit: seconds
+  range: 5-60
+  risk_class: OPERATIONS
+  status: NOT_APPLICABLE
+  decided_by: ARCHITECT
+  how_to_change: 'Ask Claude: changes go through the validated config route (T-187) and are logged.'
+- id: alerts.quote_stale
+  group: alerts
+  source:
+    kind: yaml
+    file: mia/config/ideas.yaml
+    path: monitoring.quote_stale_seconds
+  default: 120
+  label: Quote stale after
+  meaning: A quote older than this is shown as stale.
+  unit: seconds
+  range: 30-300
+  risk_class: DISPLAY
+  status: NOT_APPLICABLE
+  decided_by: ARCHITECT
+  how_to_change: 'Ask Claude: changes go through the validated config route (T-187) and are logged.'
+- id: alerts.personal_enabled
+  group: alerts
+  source:
+    kind: env
+    name: PERSONAL_TRADES_ENABLED
+    service: tracker
+  default: 'true'
+  label: Personal trade alerts
+  meaning: Turns the personal-trade poller on or off (alerts about your own Kite positions).
+  unit: yes/no
+  range: true | false
+  risk_class: OPERATIONS
+  status: NOT_APPLICABLE
+  decided_by: ARCHITECT
+  how_to_change: 'Service environment on the machine (set by the installer); ask Claude: changes are logged and need a restart outside market hours.'
+- id: alerts.personal_poll
+  group: alerts
+  source:
+    kind: env
+    name: PERSONAL_TRADES_POLL_SECONDS
+    service: tracker
+  default: '60'
+  label: Personal poll interval
+  meaning: Seconds between reads of your positions, only during the session.
+  unit: seconds
+  range: 15-300
+  risk_class: OPERATIONS
+  status: NOT_APPLICABLE
+  decided_by: ARCHITECT
+  how_to_change: 'Service environment on the machine (set by the installer); ask Claude: changes are logged and need a restart outside market hours.'
+- id: alerts.personal_stop_near
+  group: alerts
+  source:
+    kind: env
+    name: PERSONAL_STOP_NEAR_PCT_OF_RISK
+    service: tracker
+  default: '25'
+  label: Stop-near warning
+  meaning: Warn when the price is this close to your stop, as a percent of the initial risk.
+  unit: percent
+  range: 10-50
+  risk_class: TRADING_RULE
+  status: UNVALIDATED
+  decided_by: ARCHITECT
+  how_to_change: 'Service environment on the machine (set by the installer); ask Claude: changes are logged and need a restart outside market hours.'
+- id: alerts.personal_quote_age
+  group: alerts
+  source:
+    kind: env
+    name: PERSONAL_QUOTE_MAX_AGE_SECONDS
+    service: tracker
+  default: '180'
+  label: Personal quote maximum age
+  meaning: No price alert from a quote older than this.
+  unit: seconds
+  range: 30-600
+  risk_class: SAFETY_LIMIT
+  status: NOT_APPLICABLE
+  decided_by: ARCHITECT
+  how_to_change: 'Service environment on the machine (set by the installer); ask Claude: changes are logged and need a restart outside market hours.'
+- id: alerts.personal_daily_limit
+  group: alerts
+  source:
+    kind: env
+    name: PERSONAL_DAILY_LIMIT_ALERT
+    service: tracker
+  default: 'true'
+  label: Daily-limit information alert
+  meaning: Raise one information alert when your day's realised loss reaches the daily limit (blocks nothing).
+  unit: yes/no
+  range: true | false
+  risk_class: SAFETY_LIMIT
+  status: NOT_APPLICABLE
+  decided_by: ARCHITECT
+  how_to_change: 'Service environment on the machine (set by the installer); ask Claude: changes are logged and need a restart outside market hours.'
+- id: alerts.personal_session_open
+  group: alerts
+  source:
+    kind: env
+    name: PERSONAL_SESSION_OPEN_IST
+    service: tracker
+  default: 09:15
+  label: Personal session start
+  meaning: Start of the window in which personal alerts run (IST).
+  unit: IST HH:MM
+  range: 09:15
+  risk_class: OPERATIONS
+  status: NOT_APPLICABLE
+  decided_by: ARCHITECT
+  how_to_change: 'Service environment on the machine (set by the installer); ask Claude: changes are logged and need a restart outside market hours.'
+- id: alerts.personal_session_close
+  group: alerts
+  source:
+    kind: env
+    name: PERSONAL_SESSION_CLOSE_IST
+    service: tracker
+  default: '15:30'
+  label: Personal session end
+  meaning: End of the window in which personal alerts run (IST).
+  unit: IST HH:MM
+  range: '15:30'
+  risk_class: OPERATIONS
+  status: NOT_APPLICABLE
+  decided_by: ARCHITECT
+  how_to_change: 'Service environment on the machine (set by the installer); ask Claude: changes are logged and need a restart outside market hours.'
+- id: alerts.tracker_quote_age
+  group: alerts
+  source:
+    kind: env
+    name: TRACKER_QUOTE_MAX_AGE_SECONDS
+    service: tracker
+  default: '60'
+  label: Tracker quote maximum age
+  meaning: The Trade Tracker ignores a quote older than this.
+  unit: seconds
+  range: 15-300
+  risk_class: SAFETY_LIMIT
+  status: NOT_APPLICABLE
+  decided_by: ARCHITECT
+  how_to_change: 'Service environment on the machine (set by the installer); ask Claude: changes are logged and need a restart outside market hours.'
+- id: alerts.tracker_outbox_attempts
+  group: alerts
+  source:
+    kind: env
+    name: TRACKER_OUTBOX_MAX_ATTEMPTS
+    service: tracker
+  default: '5'
+  label: Tracker delivery attempts
+  meaning: Tries before a tracker event delivery is given up.
+  unit: attempts
+  range: 1-10
+  risk_class: OPERATIONS
+  status: NOT_APPLICABLE
+  decided_by: ARCHITECT
+  how_to_change: 'Service environment on the machine (set by the installer); ask Claude: changes are logged and need a restart outside market hours.'
+- id: data.insight_remote
+  group: data
+  source:
+    kind: env
+    name: INSIGHT_REMOTE_BASE_URL
+    service: insight
+  default: ''
+  label: Remote Insight address
+  meaning: Where the optional remote Insight service is (empty means none).
+  unit: URL
+  range: http(s) URL or empty
+  risk_class: OPERATIONS
+  status: NOT_APPLICABLE
+  decided_by: ARCHITECT
+  how_to_change: 'Service environment on the machine (set by the installer); ask Claude: changes are logged and need a restart outside market hours.'
+- id: data.insight_record
+  group: data
+  source:
+    kind: env
+    name: INSIGHT_RECORD
+    service: insight
+  default: 'on'
+  label: Insight recording
+  meaning: Whether the Kite-built Insight service records snapshots. Which provider serves each data family is chosen in the selector.
+  unit: on/off
+  range: on | off
+  risk_class: OPERATIONS
+  status: NOT_APPLICABLE
+  decided_by: USER
+  how_to_change: Settings page > Data source selector.
+- id: data.snapshot_days
+  group: data
+  source:
+    kind: env
+    name: INSIGHT_SNAPSHOT_DAYS
+    service: insight
+  default: '30'
+  label: Snapshot days kept
+  meaning: Days of option-chain snapshots Insight keeps.
+  unit: days
+  range: 7-120
+  risk_class: OPERATIONS
+  status: NOT_APPLICABLE
+  decided_by: ARCHITECT
+  how_to_change: 'Service environment on the machine (set by the installer); ask Claude: changes are logged and need a restart outside market hours.'
+- id: data.snapshot_symbols
+  group: data
+  source:
+    kind: env
+    name: INSIGHT_SNAPSHOT_SYMBOLS
+    service: insight
+  default: NIFTY,BANKNIFTY
+  label: Snapshot symbols
+  meaning: Underlyings whose option chains are snapshotted.
+  unit: list
+  range: symbols
+  risk_class: OPERATIONS
+  status: NOT_APPLICABLE
+  decided_by: ARCHITECT
+  how_to_change: 'Service environment on the machine (set by the installer); ask Claude: changes are logged and need a restart outside market hours.'
+- id: data.kite_until
+  group: data
+  source:
+    kind: env
+    name: MIA_ARCHIVE_UNTIL
+    service: insight
+  default: '2026-11-04'
+  label: 'Kite subscription: archive until'
+  meaning: The recording archive runs until this date (Kite data subscription).
+  unit: date
+  range: YYYY-MM-DD
+  risk_class: OPERATIONS
+  status: DECISION_PENDING
+  decided_by: USER
+  how_to_change: 'Service environment on the machine (set by the installer); ask Claude: changes are logged and need a restart outside market hours.'
+  note: Kite subscription runs until about 4 Nov 2026; the source selector (T-150) must land first.
+- id: data.archive_margin
+  group: data
+  source:
+    kind: env
+    name: MIA_ARCHIVE_CLOSE_MARGIN_MIN
+    service: insight
+  default: '10'
+  label: Archive close margin
+  meaning: Minutes after the close before the archive treats the day as finished.
+  unit: minutes
+  range: 0-30
+  risk_class: OPERATIONS
+  status: NOT_APPLICABLE
+  decided_by: ARCHITECT
+  how_to_change: 'Service environment on the machine (set by the installer); ask Claude: changes are logged and need a restart outside market hours.'
+- id: data.kite_api_key
+  group: data
+  source:
+    kind: env
+    name: ZERODHA_API_KEY
+    service: orchestrator
+    secret: true
+  label: Kite API key
+  meaning: Secret. Only whether it is set in this service's environment is shown (the Kite session itself lives in Athena's session file).
+  unit: secret
+  range: set / not set
+  risk_class: SAFETY_LIMIT
+  status: NOT_APPLICABLE
+  decided_by: USER
+  how_to_change: 'Service environment on the machine (set by the installer); ask Claude: changes are logged and need a restart outside market hours.'
+- id: data.kite_access_token
+  group: data
+  source:
+    kind: env
+    name: ZERODHA_ACCESS_TOKEN
+    service: orchestrator
+    secret: true
+  label: Kite access token
+  meaning: Secret. Only whether it is set in this service's environment is shown.
+  unit: secret
+  range: set / not set
+  risk_class: SAFETY_LIMIT
+  status: NOT_APPLICABLE
+  decided_by: USER
+  how_to_change: 'Service environment on the machine (set by the installer); ask Claude: changes are logged and need a restart outside market hours.'
+- id: data.candle_history
+  group: data
+  source:
+    kind: env
+    name: CANDLE_HISTORY_MINUTES
+    service: orchestrator
+  default: '200'
+  label: Candle history window
+  meaning: Minutes of candles the Orchestrator keeps for analysis.
+  unit: minutes
+  range: 100-400
+  risk_class: OPERATIONS
+  status: NOT_APPLICABLE
+  decided_by: ARCHITECT
+  how_to_change: 'Service environment on the machine (set by the installer); ask Claude: changes are logged and need a restart outside market hours.'
+- id: data.candle_refresh
+  group: data
+  source:
+    kind: env
+    name: CANDLE_REFRESH_INTERVAL_SECONDS
+    service: orchestrator
+  default: '60'
+  label: Candle refresh
+  meaning: Seconds between candle refreshes.
+  unit: seconds
+  range: 15-300
+  risk_class: OPERATIONS
+  status: NOT_APPLICABLE
+  decided_by: ARCHITECT
+  how_to_change: 'Service environment on the machine (set by the installer); ask Claude: changes are logged and need a restart outside market hours.'
+- id: data.context_pcr
+  group: data
+  source:
+    kind: yaml
+    file: mia/config/market_context.yaml
+    path: pcr
+  default:
+    bullish_above: 1.2
+    bearish_below: 0.7
+  label: 'Market context: put/call bands'
+  meaning: Put/call ratio bands for the bullish or bearish reading (information only).
+  unit: block
+  range: ratios
+  risk_class: DISPLAY
+  status: UNCALIBRATED
+  decided_by: ARCHITECT
+  how_to_change: 'Ask Claude: changes go through the validated config route (T-187) and are logged.'
+- id: data.context_freshness
+  group: data
+  source:
+    kind: yaml
+    file: mia/config/market_context.yaml
+    path: stale_after_seconds
+  default: 180
+  label: 'Market context: stale after'
+  meaning: A number is live only if the source says so and it is younger than this.
+  unit: seconds
+  range: 60-600
+  risk_class: DISPLAY
+  status: UNCALIBRATED
+  decided_by: ARCHITECT
+  how_to_change: 'Ask Claude: changes go through the validated config route (T-187) and are logged.'
+- id: data.context_walls
+  group: data
+  source:
+    kind: yaml
+    file: mia/config/market_context.yaml
+    path: walls
+  default:
+    near_wall_pct: 0.3
+    atr_timeframe: 15m
+  label: 'Market context: walls'
+  meaning: Near-wall distance and the ATR timeframe used for support and resistance.
+  unit: block
+  range: percent / timeframe
+  risk_class: DISPLAY
+  status: UNCALIBRATED
+  decided_by: ARCHITECT
+  how_to_change: 'Ask Claude: changes go through the validated config route (T-187) and are logged.'
+- id: data.context_hint
+  group: data
+  source:
+    kind: yaml
+    file: mia/config/market_context.yaml
+    path: hint
+  default:
+    aligned_min_score: 2
+    conflicting_max_score: -1
+    wall_veto: true
+    factors:
+    - pcr
+    - writer_pressure
+    - wall
+    - strike_vs_wall
+    - confluence
+  label: 'Market context: position hint'
+  meaning: How factors vote on whether the market supports your position.
+  unit: block
+  range: scores
+  risk_class: DISPLAY
+  status: UNCALIBRATED
+  decided_by: ARCHITECT
+  how_to_change: 'Ask Claude: changes go through the validated config route (T-187) and are logged.'
+- id: data.context_writer
+  group: data
+  source:
+    kind: yaml
+    file: mia/config/market_context.yaml
+    path: writer_pressure
+  default:
+    dominance_pct: 55
+  label: 'Market context: writer pressure'
+  meaning: Share of fresh OI written on one side that counts as dominant.
+  unit: block
+  range: percent
+  risk_class: DISPLAY
+  status: UNCALIBRATED
+  decided_by: ARCHITECT
+  how_to_change: 'Ask Claude: changes go through the validated config route (T-187) and are logged.'
+- id: data.context_buildup
+  group: data
+  source:
+    kind: yaml
+    file: mia/config/market_context.yaml
+    path: buildup
+  default:
+    atm_strikes_each_side: 2
+  label: 'Market context: build-up strikes'
+  meaning: Strikes either side of ATM read for build-up.
+  unit: block
+  range: strikes
+  risk_class: DISPLAY
+  status: UNCALIBRATED
+  decided_by: ARCHITECT
+  how_to_change: 'Ask Claude: changes go through the validated config route (T-187) and are logged.'
+- id: data.insight_signals_window
+  group: data
+  source:
+    kind: yaml
+    file: mia/config/insight_signals.yaml
+    path: analysis_steps
+  default: 5
+  label: 'Insight signals: strike window'
+  meaning: Option-chain strikes either side of ATM the Kite-built analytics use.
+  unit: strikes
+  range: 3-10
+  risk_class: DISPLAY
+  status: UNCALIBRATED
+  decided_by: ARCHITECT
+  how_to_change: 'Ask Claude: changes go through the validated config route (T-187) and are logged.'
+- id: data.insight_signals_weights
+  group: data
+  source:
+    kind: yaml
+    file: mia/config/insight_signals.yaml
+    path: confluence_weights
+  default:
+    positioning: 35
+    price_action: 30
+    wall_proximity: 15
+    straddle_decay: 20
+  label: 'Insight signals: confluence weights'
+  meaning: Weights of positioning, price action, walls and straddle decay in the confluence score.
+  unit: block
+  range: percent
+  risk_class: DISPLAY
+  status: UNCALIBRATED
+  decided_by: ARCHITECT
+  how_to_change: 'Ask Claude: changes go through the validated config route (T-187) and are logged.'
+- id: data.insight_signals_votes
+  group: data
+  source:
+    kind: yaml
+    file: mia/config/insight_signals.yaml
+    path: votes
+  default:
+    pcr_bullish_above: 1.2
+    pcr_bearish_below: 0.8
+    balance_threshold: 0.2
+    wall_near: 0.25
+    max_pain_min_steps: 1
+  label: 'Insight signals: votes'
+  meaning: Bands that turn each component into a bullish, bearish or neutral vote.
+  unit: block
+  range: bands
+  risk_class: DISPLAY
+  status: UNCALIBRATED
+  decided_by: ARCHITECT
+  how_to_change: 'Ask Claude: changes go through the validated config route (T-187) and are logged.'
+- id: data.insight_signals_direction
+  group: data
+  source:
+    kind: yaml
+    file: mia/config/insight_signals.yaml
+    path: direction_bands
+  default:
+    bullish_at_least: 60
+    bearish_at_most: 40
+  label: 'Insight signals: direction bands'
+  meaning: Score at which the overall direction becomes bullish or bearish.
+  unit: block
+  range: score
+  risk_class: DISPLAY
+  status: UNCALIBRATED
+  decided_by: ARCHITECT
+  how_to_change: 'Ask Claude: changes go through the validated config route (T-187) and are logged.'
+- id: data.insight_signals_regime
+  group: data
+  source:
+    kind: yaml
+    file: mia/config/insight_signals.yaml
+    path: regime
+  default:
+    buyer_min_certainty_pct: 50
+    buyer_max_decay_pct: 2
+  label: 'Insight signals: buyer or seller regime'
+  meaning: Certainty and decay thresholds that choose the buyer or seller regime.
+  unit: block
+  range: percent
+  risk_class: DISPLAY
+  status: UNCALIBRATED
+  decided_by: ARCHITECT
+  how_to_change: 'Ask Claude: changes go through the validated config route (T-187) and are logged.'
+- id: data.insight_signals_buyer
+  group: data
+  source:
+    kind: yaml
+    file: mia/config/insight_signals.yaml
+    path: buyer
+  default:
+    target1_pct: 50
+    target2_pct: 120
+    stop_pct: 30
+  label: 'Insight signals: buyer template'
+  meaning: Targets and stop of the buyer strategy card (decision support).
+  unit: block
+  range: percent
+  risk_class: DISPLAY
+  status: UNCALIBRATED
+  decided_by: ARCHITECT
+  how_to_change: 'Ask Claude: changes go through the validated config route (T-187) and are logged.'
+- id: data.insight_signals_seller
+  group: data
+  source:
+    kind: yaml
+    file: mia/config/insight_signals.yaml
+    path: seller
+  default:
+    short_min_otm_steps: 2
+    wing_steps: 2
+    target_decay_pct: 70
+    stop_credit_multiple: 1.0
+  label: 'Insight signals: seller template'
+  meaning: Strike distance, wings and exit rules of the seller card.
+  unit: block
+  range: steps / percent
+  risk_class: DISPLAY
+  status: UNCALIBRATED
+  decided_by: ARCHITECT
+  how_to_change: 'Ask Claude: changes go through the validated config route (T-187) and are logged.'
+- id: data.events_retention
+  group: data
+  source:
+    kind: yaml
+    file: mia/config/market_events.yaml
+    path: retention_days
+  default: 400
+  label: Market events kept
+  meaning: Event records older than this are pruned.
+  unit: days
+  range: 100-800
+  risk_class: OPERATIONS
+  status: NOT_APPLICABLE
+  decided_by: ARCHITECT
+  how_to_change: 'Ask Claude: changes go through the validated config route (T-187) and are logged.'
+- id: data.events_scope
+  group: data
+  source:
+    kind: yaml
+    file: mia/config/market_events.yaml
+    path: fo_universe_only
+  default: true
+  label: Events for F&O stocks only
+  meaning: Download events only for the F&O universe.
+  unit: yes/no
+  range: true | false
+  risk_class: OPERATIONS
+  status: NOT_APPLICABLE
+  decided_by: ARCHITECT
+  how_to_change: 'Ask Claude: changes go through the validated config route (T-187) and are logged.'
+- id: data.events_fo_ban
+  group: data
+  source:
+    kind: yaml
+    file: mia/config/market_events.yaml
+    path: sources.nse_fo_ban.enabled
+  default: true
+  label: F&O ban list download
+  meaning: Download the exchange F&O ban list; a missing list blocks stock F&O ideas (fail closed).
+  unit: yes/no
+  range: true | false
+  risk_class: SAFETY_LIMIT
+  status: VALIDATED
+  decided_by: ARCHITECT
+  how_to_change: 'Ask Claude: changes go through the validated config route (T-187) and are logged.'
+- id: data.events_calendar
+  group: data
+  source:
+    kind: yaml
+    file: mia/config/market_events.yaml
+    path: sources.nse_event_calendar.enabled
+  default: true
+  label: NSE event calendar download
+  meaning: Results and corporate events as context.
+  unit: yes/no
+  range: true | false
+  risk_class: OPERATIONS
+  status: NOT_APPLICABLE
+  decided_by: ARCHITECT
+  how_to_change: 'Ask Claude: changes go through the validated config route (T-187) and are logged.'
+- id: data.events_board
+  group: data
+  source:
+    kind: yaml
+    file: mia/config/market_events.yaml
+    path: sources.nse_board_meetings.enabled
+  default: true
+  label: NSE board meetings download
+  meaning: Board meeting dates as context.
+  unit: yes/no
+  range: true | false
+  risk_class: OPERATIONS
+  status: NOT_APPLICABLE
+  decided_by: ARCHITECT
+  how_to_change: 'Ask Claude: changes go through the validated config route (T-187) and are logged.'
+- id: data.events_rbi
+  group: data
+  source:
+    kind: yaml
+    file: mia/config/market_events.yaml
+    path: sources.rbi_mpc.enabled
+  default: true
+  label: RBI MPC dates
+  meaning: RBI policy meeting dates as context.
+  unit: yes/no
+  range: true | false
+  risk_class: OPERATIONS
+  status: NOT_APPLICABLE
+  decided_by: ARCHITECT
+  how_to_change: 'Ask Claude: changes go through the validated config route (T-187) and are logged.'
+- id: data.events_expiries
+  group: data
+  source:
+    kind: yaml
+    file: mia/config/market_events.yaml
+    path: sources.kite_expiries.enabled
+  default: true
+  label: Kite expiries
+  meaning: Listed expiries read from Kite.
+  unit: yes/no
+  range: true | false
+  risk_class: OPERATIONS
+  status: NOT_APPLICABLE
+  decided_by: ARCHITECT
+  how_to_change: 'Ask Claude: changes go through the validated config route (T-187) and are logged.'
+- id: ops.freeze_start
+  group: ops
+  source:
+    kind: conf
+    file: deploy/ops.conf
+    key: FREEZE_START
+  default: 08:30
+  label: Change freeze starts
+  meaning: No changes or restarts from this time on a trading day (IST).
+  unit: IST HH:MM
+  range: 08:00-09:15
+  risk_class: SAFETY_LIMIT
+  status: VALIDATED
+  decided_by: USER
+  how_to_change: Edit deploy/ops.conf outside the freeze window (08:30-15:45 on trading days); ask Claude, the change is logged.
+  note: docs/PROCESS.md change freeze.
+- id: ops.freeze_end
+  group: ops
+  source:
+    kind: conf
+    file: deploy/ops.conf
+    key: FREEZE_END
+  default: '15:45'
+  label: Change freeze ends
+  meaning: Changes may resume after this time on a trading day (IST).
+  unit: IST HH:MM
+  range: 15:30-16:30
+  risk_class: SAFETY_LIMIT
+  status: VALIDATED
+  decided_by: USER
+  how_to_change: Edit deploy/ops.conf outside the freeze window (08:30-15:45 on trading days); ask Claude, the change is logged.
+- id: ops.freeze_tz
+  group: ops
+  source:
+    kind: conf
+    file: deploy/ops.conf
+    key: FREEZE_TZ
+  default: Asia/Kolkata
+  label: Freeze time zone
+  meaning: Time zone of the freeze times.
+  unit: zone
+  range: Asia/Kolkata
+  risk_class: OPERATIONS
+  status: NOT_APPLICABLE
+  decided_by: ARCHITECT
+  how_to_change: Edit deploy/ops.conf outside the freeze window (08:30-15:45 on trading days); ask Claude, the change is logged.
+- id: ops.eve_warn
+  group: ops
+  source:
+    kind: conf
+    file: deploy/ops.conf
+    key: EVE_WARN_START
+  default: '20:00'
+  label: Evening-before warning
+  meaning: From this time the evening before a trading day, changes get a warning.
+  unit: IST HH:MM
+  range: 18:00-22:00
+  risk_class: OPERATIONS
+  status: NOT_APPLICABLE
+  decided_by: ARCHITECT
+  how_to_change: Edit deploy/ops.conf outside the freeze window (08:30-15:45 on trading days); ask Claude, the change is logged.
+- id: ops.disk_warn
+  group: ops
+  source:
+    kind: conf
+    file: deploy/ops.conf
+    key: DISK_WARN_GB
+  default: '20'
+  label: Disk warning
+  meaning: Morning check warns below this free space.
+  unit: GB
+  range: 10-100
+  risk_class: OPERATIONS
+  status: NOT_APPLICABLE
+  decided_by: ARCHITECT
+  how_to_change: Edit deploy/ops.conf outside the freeze window (08:30-15:45 on trading days); ask Claude, the change is logged.
+- id: ops.disk_fail
+  group: ops
+  source:
+    kind: conf
+    file: deploy/ops.conf
+    key: DISK_FAIL_GB
+  default: '10'
+  label: Disk NO-GO
+  meaning: Morning check says NO-GO below this free space.
+  unit: GB
+  range: 5-50
+  risk_class: OPERATIONS
+  status: NOT_APPLICABLE
+  decided_by: ARCHITECT
+  how_to_change: Edit deploy/ops.conf outside the freeze window (08:30-15:45 on trading days); ask Claude, the change is logged.
+- id: ops.clock_warn
+  group: ops
+  source:
+    kind: conf
+    file: deploy/ops.conf
+    key: CLOCK_WARN_SECONDS
+  default: '10'
+  label: Clock skew warning
+  meaning: Warn when the clock differs from a reference by more than this.
+  unit: seconds
+  range: 1-60
+  risk_class: OPERATIONS
+  status: NOT_APPLICABLE
+  decided_by: ARCHITECT
+  how_to_change: Edit deploy/ops.conf outside the freeze window (08:30-15:45 on trading days); ask Claude, the change is logged.
+- id: ops.clock_fail
+  group: ops
+  source:
+    kind: conf
+    file: deploy/ops.conf
+    key: CLOCK_FAIL_SECONDS
+  default: '60'
+  label: Clock skew NO-GO
+  meaning: NO-GO when the clock is off by more than this.
+  unit: seconds
+  range: 10-300
+  risk_class: OPERATIONS
+  status: NOT_APPLICABLE
+  decided_by: ARCHITECT
+  how_to_change: Edit deploy/ops.conf outside the freeze window (08:30-15:45 on trading days); ask Claude, the change is logged.
+- id: ops.batch_max_age
+  group: ops
+  source:
+    kind: conf
+    file: deploy/ops.conf
+    key: BATCH_MAX_AGE_SESSIONS
+  default: '1'
+  label: Batch job age
+  meaning: A batch job must have succeeded for the last completed session.
+  unit: sessions
+  range: 1-3
+  risk_class: OPERATIONS
+  status: NOT_APPLICABLE
+  decided_by: ARCHITECT
+  how_to_change: Edit deploy/ops.conf outside the freeze window (08:30-15:45 on trading days); ask Claude, the change is logged.
+- id: ops.advisory_batch_jobs
+  group: ops
+  source:
+    kind: conf
+    file: deploy/ops.conf
+    key: ADVISORY_BATCH_JOBS
+  default: market_events
+  label: Advisory batch jobs
+  meaning: Jobs whose failure is only a warning in the morning check.
+  unit: list
+  range: job names
+  risk_class: OPERATIONS
+  status: NOT_APPLICABLE
+  decided_by: ARCHITECT
+  how_to_change: Edit deploy/ops.conf outside the freeze window (08:30-15:45 on trading days); ask Claude, the change is logged.
+- id: ops.ready_fail_limit
+  group: ops
+  source:
+    kind: conf
+    file: deploy/ops.conf
+    key: READY_FAIL_LIMIT
+  default: '3'
+  label: 'Watchdog: failed checks before restart'
+  meaning: Consecutive failed minutes before a service is restarted.
+  unit: minutes
+  range: 2-10
+  risk_class: OPERATIONS
+  status: NOT_APPLICABLE
+  decided_by: ARCHITECT
+  how_to_change: Edit deploy/ops.conf outside the freeze window (08:30-15:45 on trading days); ask Claude, the change is logged.
+- id: ops.restart_budget
+  group: ops
+  source:
+    kind: conf
+    file: deploy/ops.conf
+    key: RESTART_BUDGET
+  default: '3'
+  label: 'Watchdog: restarts per hour'
+  meaning: Restarts per unit per rolling hour before a human is asked.
+  unit: restarts
+  range: 1-6
+  risk_class: OPERATIONS
+  status: NOT_APPLICABLE
+  decided_by: ARCHITECT
+  how_to_change: Edit deploy/ops.conf outside the freeze window (08:30-15:45 on trading days); ask Claude, the change is logged.
+- id: ops.restart_backoff
+  group: ops
+  source:
+    kind: conf
+    file: deploy/ops.conf
+    key: RESTART_BACKOFF_SECONDS
+  default: 0 120 600
+  label: 'Watchdog: restart back-off'
+  meaning: Minimum seconds since the previous restart, for the 1st, 2nd, 3rd restart.
+  unit: seconds
+  range: list
+  risk_class: OPERATIONS
+  status: NOT_APPLICABLE
+  decided_by: ARCHITECT
+  how_to_change: Edit deploy/ops.conf outside the freeze window (08:30-15:45 on trading days); ask Claude, the change is logged.
+- id: ops.win_watchdog_interval
+  group: ops
+  source:
+    kind: conf
+    file: deploy/ops.conf
+    key: WIN_WATCHDOG_INTERVAL_MINUTES
+  default: '2'
+  label: Windows watchdog interval
+  meaning: How often the Windows-side watchdog checks WSL.
+  unit: minutes
+  range: 1-10
+  risk_class: OPERATIONS
+  status: NOT_APPLICABLE
+  decided_by: ARCHITECT
+  how_to_change: Edit deploy/ops.conf outside the freeze window (08:30-15:45 on trading days); ask Claude, the change is logged.
+- id: ops.batch_jobs
+  group: ops
+  source:
+    kind: yaml
+    file: mia/config/batches.yaml
+    path: jobs
+  default:
+  - name: replay_catalogue
+    module: replay_lab.tools.catalogue
+    args: []
+    schedule:
+      after_close_minutes: 25
+    trading_days_only: true
+    catch_up: latest
+    timeout_seconds: 600
+    max_retries: 2
+  - name: market_events
+    module: market_events.cli
+    args:
+    - download
+    schedule:
+      after_close_minutes: 30
+    trading_days_only: true
+    catch_up: latest
+    timeout_seconds: 600
+    max_retries: 2
+  - name: minute_history
+    module: replay_lab.tools.fetch_minute_history
+    args:
+    - --from
+    - '{session}'
+    - --to
+    - '{session}'
+    schedule:
+      after_close_minutes: 45
+    trading_days_only: true
+    catch_up: each
+    timeout_seconds: 5400
+    max_retries: 1
+    require_output: true
+  - name: session_options
+    module: replay_lab.tools.fetch_session_options
+    args:
+    - --session
+    - '{session}'
+    schedule:
+      after_close_minutes: 50
+    trading_days_only: true
+    catch_up: each
+    timeout_seconds: 3600
+    max_retries: 1
+    require_output: true
+  - name: replay_universe
+    module: replay_lab.tools.fetch_universe
+    args:
+    - --end-date
+    - '{session}'
+    schedule:
+      after_close_minutes: 55
+    trading_days_only: true
+    catch_up: latest
+    timeout_seconds: 5400
+    max_retries: 1
+    require_output: true
+  - name: insight_archive
+    module: insight_data.archive
+    args:
+    - --pending
+    schedule:
+      after_close_minutes: 30
+    trading_days_only: true
+    catch_up: latest
+    timeout_seconds: 1800
+    max_retries: 1
+  - name: scoreboard
+    module: replay_lab.tools.scoreboard
+    args:
+    - --sessions
+    - '{session}'
+    - --mode
+    - live
+    schedule:
+      after_close_minutes: 70
+    trading_days_only: true
+    catch_up: latest
+    timeout_seconds: 1800
+    max_retries: 1
+    require_output: true
+  - name: backtest_fetch
+    module: replay_lab.backtest.cli
+    args:
+    - fetch
+    - --budget-minutes
+    - '75'
+    schedule:
+      after_close_minutes: 80
+    trading_days_only: true
+    catch_up: latest
+    timeout_seconds: 5400
+    max_retries: 0
+    require_output: true
+  - name: backtest_run
+    module: replay_lab.backtest.cli
+    args:
+    - run
+    - --gate
+    schedule:
+      after_close_minutes: 95
+    trading_days_only: true
+    catch_up: latest
+    timeout_seconds: 7200
+    max_retries: 1
+    require_output: true
+  - name: backtest_certify
+    module: replay_lab.backtest.certify
+    args: []
+    schedule:
+      after_close_minutes: 225
+    trading_days_only: true
+    catch_up: latest
+    timeout_seconds: 3600
+    max_retries: 1
+  label: After-close batch jobs
+  meaning: The jobs that run after the close, in order, with their schedule and time limits.
+  unit: list
+  range: job names
+  risk_class: OPERATIONS
+  status: NOT_APPLICABLE
+  decided_by: ARCHITECT
+  how_to_change: 'Ask Claude: changes go through the validated config route (T-187) and are logged.'
+- id: ops.batch_recovery
+  group: ops
+  source:
+    kind: yaml
+    file: mia/config/batches.yaml
+    path: settings.recovery_sessions
+  default: 5
+  label: Batch catch-up sessions
+  meaning: How many past sessions a run may catch up on.
+  unit: sessions
+  range: 1-10
+  risk_class: OPERATIONS
+  status: NOT_APPLICABLE
+  decided_by: ARCHITECT
+  how_to_change: 'Ask Claude: changes go through the validated config route (T-187) and are logged.'
+- id: ops.log_level
+  group: ops
+  source:
+    kind: yaml
+    file: mia/config/logging.yaml
+    path: logging.journal_level
+  default: INFO
+  label: Log level
+  meaning: Records at or above this level go to the journal.
+  unit: level
+  range: DEBUG | INFO | WARNING
+  risk_class: OPERATIONS
+  status: NOT_APPLICABLE
+  decided_by: ARCHITECT
+  how_to_change: 'Ask Claude: changes go through the validated config route (T-187) and are logged.'
+- id: ops.journald_days
+  group: ops
+  source:
+    kind: yaml
+    file: mia/config/logging.yaml
+    path: journald.min_days_guaranteed
+  default: 45
+  label: Journal days guaranteed
+  meaning: Days of logs kept even in a storm.
+  unit: days
+  range: 14-120
+  risk_class: OPERATIONS
+  status: NOT_APPLICABLE
+  decided_by: ARCHITECT
+  how_to_change: 'Ask Claude: changes go through the validated config route (T-187) and are logged.'
+- id: ops.retention_events
+  group: ops
+  source:
+    kind: yaml
+    file: mia/config/logging.yaml
+    path: retention.operations_events_days
+  default: 14
+  label: Operations events hot store
+  meaning: Days before rows are archived and removed from the live store.
+  unit: days
+  range: 7-60
+  risk_class: OPERATIONS
+  status: NOT_APPLICABLE
+  decided_by: ARCHITECT
+  how_to_change: 'Ask Claude: changes go through the validated config route (T-187) and are logged.'
+- id: ops.archive_root
+  group: ops
+  source:
+    kind: yaml
+    file: mia/config/logging.yaml
+    path: archive.root
+  default: /var/lib/mia/archive
+  label: Archive location
+  meaning: Where daily files, incident archives and session bundles are kept (never deleted).
+  unit: path
+  range: path
+  risk_class: OPERATIONS
+  status: NOT_APPLICABLE
+  decided_by: ARCHITECT
+  how_to_change: 'Ask Claude: changes go through the validated config route (T-187) and are logged.'
+- id: ops.bundle_time
+  group: ops
+  source:
+    kind: yaml
+    file: mia/config/logging.yaml
+    path: bundle.bundle_at_ist
+  default: '19:20'
+  label: Session bundle time
+  meaning: When the nightly session bundle is built (IST).
+  unit: IST HH:MM
+  range: 19:00-23:00
+  risk_class: OPERATIONS
+  status: NOT_APPLICABLE
+  decided_by: ARCHITECT
+  how_to_change: 'Ask Claude: changes go through the validated config route (T-187) and are logged.'
+- id: ops.decision_scheduler
+  group: ops
+  source:
+    kind: env
+    name: DECISION_SCHEDULER_ENABLED
+    service: orchestrator
+  default: 'true'
+  label: Decision scheduler on
+  meaning: Runs the Orchestrator's decision cycle on a timer during sessions.
+  unit: yes/no
+  range: true | false
+  risk_class: OPERATIONS
+  status: NOT_APPLICABLE
+  decided_by: ARCHITECT
+  how_to_change: 'Service environment on the machine (set by the installer); ask Claude: changes are logged and need a restart outside market hours.'
+- id: ops.decision_interval
+  group: ops
+  source:
+    kind: env
+    name: DECISION_SCHEDULER_INTERVAL_SECONDS
+    service: orchestrator
+  default: '30'
+  label: Decision interval in session
+  meaning: Seconds between decision cycles while the market is open.
+  unit: seconds
+  range: 10-120
+  risk_class: OPERATIONS
+  status: NOT_APPLICABLE
+  decided_by: ARCHITECT
+  how_to_change: 'Service environment on the machine (set by the installer); ask Claude: changes are logged and need a restart outside market hours.'
+- id: ops.decision_preopen
+  group: ops
+  source:
+    kind: env
+    name: DECISION_SCHEDULER_PREOPEN_INTERVAL_SECONDS
+    service: orchestrator
+  default: '60'
+  label: Decision interval pre-open
+  meaning: Seconds between cycles from 09:00 to 09:14.
+  unit: seconds
+  range: 30-300
+  risk_class: OPERATIONS
+  status: NOT_APPLICABLE
+  decided_by: ARCHITECT
+  how_to_change: 'Service environment on the machine (set by the installer); ask Claude: changes are logged and need a restart outside market hours.'
+- id: ops.decision_idle
+  group: ops
+  source:
+    kind: env
+    name: DECISION_SCHEDULER_IDLE_POLL_SECONDS
+    service: orchestrator
+  default: '15'
+  label: Scheduler idle poll
+  meaning: How often the scheduler re-checks the calendar outside sessions.
+  unit: seconds
+  range: 5-60
+  risk_class: OPERATIONS
+  status: NOT_APPLICABLE
+  decided_by: ARCHITECT
+  how_to_change: 'Service environment on the machine (set by the installer); ask Claude: changes are logged and need a restart outside market hours.'
+- id: ops.ideas_worker
+  group: ops
+  source:
+    kind: env
+    name: IDEAS_WORKER_ENABLED
+    service: orchestrator
+  default: 'true'
+  label: Idea worker on
+  meaning: Runs the background idea scan.
+  unit: yes/no
+  range: true | false
+  risk_class: OPERATIONS
+  status: NOT_APPLICABLE
+  decided_by: ARCHITECT
+  how_to_change: 'Service environment on the machine (set by the installer); ask Claude: changes are logged and need a restart outside market hours.'
+- id: ops.replay_defaults
+  group: ops
+  source:
+    kind: yaml
+    file: mia/replay_lab/settings.yaml
+    path: replay
+  default:
+    universe: NIFTY TOTAL MARKET
+    default_sessions: auto
+    sessions: 3
+    equity_interval: 15minute
+    option_interval: 5minute
+  label: Replay defaults
+  meaning: Universe, number of recent sessions and bar sizes for historical replay.
+  unit: block
+  range: see keys
+  risk_class: OPERATIONS
+  status: NOT_APPLICABLE
+  decided_by: ARCHITECT
+  how_to_change: 'Ask Claude: changes go through the validated config route (T-187) and are logged.'
+- id: ops.selection_model
+  group: ops
+  source:
+    kind: yaml
+    file: mia/config/selection.yaml
+    path: model
+  default:
+    type: logistic_l2
+    l2: 1.0
+    max_iter: 100
+    tol: 1.0e-08
+    min_train_rows: 8
+    calibration_bins: 5
+  label: Selection model (shadow)
+  meaning: Model type and fitting settings of the shadow selection research; never changes live alerts.
+  unit: block
+  range: see keys
+  risk_class: TRADING_RULE
+  status: UNCALIBRATED
+  decided_by: ARCHITECT
+  how_to_change: 'Ask Claude: changes go through the validated config route (T-187) and are logged.'
+- id: ops.selection_publish
+  group: ops
+  source:
+    kind: yaml
+    file: mia/config/selection.yaml
+    path: publish
+  default:
+    min_expected_value_rupees: 0.0
+    min_probability: 0.5
+  label: Selection would-publish thresholds
+  meaning: Report-only thresholds for a ranked idea to be marked would-publish.
+  unit: block
+  range: rupees / probability
+  risk_class: TRADING_RULE
+  status: UNCALIBRATED
+  decided_by: ARCHITECT
+  how_to_change: 'Ask Claude: changes go through the validated config route (T-187) and are logged.'
+- id: ops.selection_regime
+  group: ops
+  source:
+    kind: yaml
+    file: mia/config/selection.yaml
+    path: regime
+  default:
+    adx_period: 14
+    adx_trend_min: 20
+    ema_period: 20
+    slope_sessions: 5
+    slope_min_atr: 0.25
+    own_ema_fast: 20
+    own_ema_slow: 50
+    vix_percentile_lookback: 252
+    vix_high_percentile: 0.8
+    breadth_ema: 20
+  label: Selection regime settings
+  meaning: Trend, volatility and breadth definitions used by the selection research.
+  unit: block
+  range: see keys
+  risk_class: TRADING_RULE
+  status: UNCALIBRATED
+  decided_by: ARCHITECT
+  how_to_change: 'Ask Claude: changes go through the validated config route (T-187) and are logged.'
+- id: ops.validation_split
+  group: ops
+  source:
+    kind: yaml
+    file: mia/config/validation.yaml
+    path: split
+  default:
+    holdout_fraction: 0.25
+    walk_forward_min_train: 10
+    walk_forward_step: 1
+    calibration_sessions:
+    - '2026-09-29'
+    - '2026-09-30'
+    - '2026-10-01'
+  label: Validation split
+  meaning: Holdout share (most recent 25 %, used once), walk-forward settings and sessions already looked at.
+  unit: block
+  range: see keys
+  risk_class: TRADING_RULE
+  status: VALIDATED
+  decided_by: USER
+  how_to_change: 'Ask Claude: changes go through the validated config route (T-187) and are logged.'
+  note: User decision T-052, 5 Oct 2026.
+- id: ops.validation_minimum
+  group: ops
+  source:
+    kind: yaml
+    file: mia/config/validation.yaml
+    path: minimum_sample
+  default:
+    sessions: 20
+    development_trades: 30
+    holdout_trades: 10
+  label: Minimum evidence sample
+  meaning: Sessions and trades needed before an expectancy is trusted.
+  unit: block
+  range: counts
+  risk_class: TRADING_RULE
+  status: UNCALIBRATED
+  decided_by: ARCHITECT
+  how_to_change: 'Ask Claude: changes go through the validated config route (T-187) and are logged.'
+- id: ops.validation_promotion
+  group: ops
+  source:
+    kind: yaml
+    file: mia/config/validation.yaml
+    path: promotion
+  default:
+    min_expectancy_gain_rupees: 0.0
+    max_drawdown_tolerance_rupees: 0.0
+    min_fold_win_share: 0.5
+  label: Promotion bar
+  meaning: How much better a candidate must be (out of sample) before it can be promoted.
+  unit: block
+  range: rupees / share
+  risk_class: TRADING_RULE
+  status: UNCALIBRATED
+  decided_by: ARCHITECT
+  how_to_change: 'Ask Claude: changes go through the validated config route (T-187) and are logged.'
+- id: ops.validation_labelling
+  group: ops
+  source:
+    kind: yaml
+    file: mia/config/validation.yaml
+    path: labelling
+  default:
+    ambiguous_bar_rule: stop_first
+    noise_mfe_r: 0.5
+    horizon_sessions: 2
+    exit_policy: t1_or_stop
+  label: Outcome labelling
+  meaning: 'How outcomes are labelled: a bar touching both stop and target counts as a stop; two-session horizon.'
+  unit: block
+  range: see keys
+  risk_class: TRADING_RULE
+  status: UNCALIBRATED
+  decided_by: USER
+  how_to_change: 'Ask Claude: changes go through the validated config route (T-187) and are logged.'
+  note: Ambiguous-bar rule is your decision T-053; horizon is uncalibrated.
+- id: ops.validation_backtest_gate
+  group: ops
+  source:
+    kind: yaml
+    file: mia/config/validation.yaml
+    path: backtest_gate
+  default:
+    certification_ledger: backtest/certifications.jsonl
+    fdr_q: 0.1
+    track_record_months: 6
+    report_file: backtest/gate_report.json
+  label: Backtest certification
+  meaning: False-discovery rate and track-record months used when the gate is certified.
+  unit: block
+  range: see keys
+  risk_class: TRADING_RULE
+  status: UNCALIBRATED
+  decided_by: ARCHITECT
+  how_to_change: 'Ask Claude: changes go through the validated config route (T-187) and are logged.'
+- id: ops.backtest_stats
+  group: ops
+  source:
+    kind: yaml
+    file: mia/config/backtest.yaml
+    path: gate_cache
+  default:
+    file: backtest/gate.sqlite3
+    regime_key:
+    - market_trend
+    - market_vol
+    - alignment
+    development_only: true
+    bootstrap:
+      samples: 2000
+      ci_level: 0.9
+      seed: 225
+      min_trades: 5
+    cost_stress_multiplier: 2.0
+    fold_unit: month
+    peer:
+      sector_catalogue: catalogue/nifty_total_market.json
+      min_peers: 5
+      shrinkage_k: 30
+    atr:
+      period: 14
+      percentile_lookback: 252
+      bucket_edges:
+      - 0.3333
+      - 0.6667
+  label: Backtest statistics settings
+  meaning: Bootstrap, cost stress, month folds, peer fallback and ATR buckets used by the backtest gate.
+  unit: block
+  range: see keys
+  risk_class: TRADING_RULE
+  status: UNCALIBRATED
+  decided_by: ARCHITECT
+  how_to_change: 'Ask Claude: changes go through the validated config route (T-187) and are logged.'
+- id: ops.backtest_modelled
+  group: ops
+  source:
+    kind: yaml
+    file: mia/config/backtest.yaml
+    path: engine.modelled
+  default:
+    risk_free_rate: 0.065
+    realised_vol_lookback_sessions: 20
+    realised_vol_multiplier: 1.15
+    iv_floor: 0.1
+    iv_cap: 1.2
+    sessions_per_year: 252
+    expiry_weekday:
+    - from: '2000-01-01'
+      weekday: 3
+    - from: '2025-09-01'
+      weekday: 1
+    weekly_expiries:
+      NIFTY:
+      - from: '2019-02-11'
+        to: null
+      BANKNIFTY:
+      - from: '2016-05-27'
+        to: '2024-11-19'
+      FINNIFTY:
+      - from: '2021-01-11'
+        to: '2024-11-19'
+      MIDCPNIFTY:
+      - from: '2023-04-24'
+        to: '2024-11-19'
+    fallback_strike_step_pct: 1.0
+    strikes_each_side: 15
+  label: Backtest modelled options
+  meaning: Volatility and strike assumptions for modelled option premiums.
+  unit: block
+  range: see keys
+  risk_class: TRADING_RULE
+  status: UNCALIBRATED
+  decided_by: ARCHITECT
+  how_to_change: 'Ask Claude: changes go through the validated config route (T-187) and are logged.'
+- id: ops.backtest_equity
+  group: ops
+  source:
+    kind: yaml
+    file: mia/config/backtest.yaml
+    path: engine.equity
+  default:
+    enabled: true
+    source_interval: 5minute
+    bar_minutes: 15
+    universe: total_market
+    min_daily_sessions: 60
+    notional_rupees: 100000
+    horizon_sessions: null
+    short_intraday_only: true
+  label: Backtest equity
+  meaning: Equity backtest bar size, notional and universe.
+  unit: block
+  range: see keys
+  risk_class: TRADING_RULE
+  status: UNCALIBRATED
+  decided_by: ARCHITECT
+  how_to_change: 'Ask Claude: changes go through the validated config route (T-187) and are logged.'
+- id: ops.backtest_blackout
+  group: ops
+  source:
+    kind: yaml
+    file: mia/config/backtest.yaml
+    path: fetch.blackout_ist
+  default:
+    start: 08:45
+    end: '15:45'
+  label: History download blackout
+  meaning: No history downloads between these IST times on weekdays.
+  unit: block
+  range: IST HH:MM
+  risk_class: OPERATIONS
+  status: NOT_APPLICABLE
+  decided_by: ARCHITECT
+  how_to_change: 'Ask Claude: changes go through the validated config route (T-187) and are logged.'
+- id: ops.backtest_rate
+  group: ops
+  source:
+    kind: yaml
+    file: mia/config/backtest.yaml
+    path: fetch.rate_limit_per_second
+  default: 2.0
+  label: History download rate
+  meaning: Kite history requests per second.
+  unit: per second
+  range: 0.5-3
+  risk_class: OPERATIONS
+  status: NOT_APPLICABLE
+  decided_by: ARCHITECT
+  how_to_change: 'Ask Claude: changes go through the validated config route (T-187) and are logged.'
+- id: safety.host_guard
+  group: safety
+  source:
+    kind: env
+    name: MIA_HOST_GUARD
+    service: orchestrator
+  default: 'off'
+  label: Host guard
+  meaning: When on, the services only answer requests addressed to allowed hosts (protection against DNS rebinding). Off until tests address apps as 127.0.0.1.
+  unit: on/off
+  range: on | off
+  risk_class: SAFETY_LIMIT
+  status: DECISION_PENDING
+  decided_by: ARCHITECT
+  how_to_change: 'Service environment on the machine (set by the installer); ask Claude: changes are logged and need a restart outside market hours.'
+- id: safety.allowed_hosts
+  group: safety
+  source:
+    kind: env
+    name: MIA_ALLOWED_HOSTS
+    service: orchestrator
+  default: ''
+  label: Allowed hosts
+  meaning: Host names the guard accepts when it is on.
+  unit: list
+  range: host names
+  risk_class: SAFETY_LIMIT
+  status: NOT_APPLICABLE
+  decided_by: ARCHITECT
+  how_to_change: 'Service environment on the machine (set by the installer); ask Claude: changes are logged and need a restart outside market hours.'
+- id: safety.allowed_origins
+  group: safety
+  source:
+    kind: env
+    name: MIA_ALLOWED_ORIGINS
+    service: orchestrator
+  default: ''
+  label: Allowed browser origins
+  meaning: Browser origins allowed to call the services.
+  unit: list
+  range: origins
+  risk_class: SAFETY_LIMIT
+  status: NOT_APPLICABLE
+  decided_by: ARCHITECT
+  how_to_change: 'Service environment on the machine (set by the installer); ask Claude: changes are logged and need a restart outside market hours.'
+- id: safety.test_mode
+  group: safety
+  source:
+    kind: yaml
+    file: mia/replay_lab/settings.yaml
+    path: test_mode.enabled
+  default: true
+  label: Test mode
+  meaning: Marks everything TEST / HISTORICAL REPLAY and keeps replay data out of the live database. Set to false before live operation.
+  unit: yes/no
+  range: true | false
+  risk_class: SAFETY_LIMIT
+  status: UNVALIDATED
+  decided_by: USER
+  how_to_change: 'Ask Claude: changes go through the validated config route (T-187) and are logged.'
+  note: Environment MIA_TEST_MODE=0 forces it off; it can never force it on.
+- id: safety.test_mode_market_hours
+  group: safety
+  source:
+    kind: yaml
+    file: mia/replay_lab/settings.yaml
+    path: test_mode.allow_during_market_hours
+  default: false
+  label: Replay during market hours
+  meaning: Replay is refused while NSE is in session so test events cannot mix with live ones.
+  unit: yes/no
+  range: 'false'
+  risk_class: SAFETY_LIMIT
+  status: VALIDATED
+  decided_by: ARCHITECT
+  how_to_change: 'Ask Claude: changes go through the validated config route (T-187) and are logged.'
+- id: safety.test_mode_env
+  group: safety
+  source:
+    kind: env
+    name: MIA_TEST_MODE
+    service: orchestrator
+  default: ''
+  label: Test mode environment switch
+  meaning: 0 forces test mode off; it can never force it on.
+  unit: text
+  range: 0 | empty
+  risk_class: SAFETY_LIMIT
+  status: NOT_APPLICABLE
+  decided_by: ARCHITECT
+  how_to_change: 'Service environment on the machine (set by the installer); ask Claude: changes are logged and need a restart outside market hours.'
+- id: safety.web_session_hours
+  group: safety
+  source:
+    kind: env
+    name: MIA_WEB_SESSION_HOURS
+    service: web
+  default: '12'
+  label: Phone login lasts
+  meaning: How long a phone-access login stays valid.
+  unit: hours
+  range: 1-72
+  risk_class: SAFETY_LIMIT
+  status: NOT_APPLICABLE
+  decided_by: USER
+  how_to_change: '`Enable Phone Access` icon (scripts/Set-PhoneAccess.ps1).'
+- id: safety.phone_access
+  group: safety
+  source:
+    kind: manual
+    note: State is kept by the Enable Phone Access script (/etc/mia/web-access.json), not in a setting file.
+  default: null
+  label: Phone access
+  meaning: Whether the services can be reached from a phone on the home Wi-Fi (passcode login). Shown by the Enable Phone Access icon, not a file setting.
+  unit: state
+  range: on | off
+  risk_class: SAFETY_LIMIT
+  status: NOT_APPLICABLE
+  decided_by: USER
+  how_to_change: '`Enable Phone Access` icon (scripts/Set-PhoneAccess.ps1).'
+- id: safety.engine_loopback
+  group: safety
+  source:
+    kind: yaml
+    file: mia/config/signal_engine.yaml
+    path: service
+  default:
+    host: 127.0.0.1
+    port: 8005
+  label: Engine service address
+  meaning: The signal engine answers on loopback only.
+  unit: block
+  range: '127.0.0.1 : 8005'
+  risk_class: SAFETY_LIMIT
+  status: VALIDATED
+  decided_by: ARCHITECT
+  how_to_change: 'Ask Claude: changes go through the validated config route (T-187) and are logged.'
+- id: safety.strict_stack
+  group: safety
+  source:
+    kind: yaml
+    file: mia/config/signal_engine.yaml
+    path: strict_stack
+  default: true
+  label: Engine strict packages
+  meaning: A missing required package disables the engine (fail closed).
+  unit: yes/no
+  range: 'true'
+  risk_class: SAFETY_LIMIT
+  status: VALIDATED
+  decided_by: ARCHITECT
+  how_to_change: 'Ask Claude: changes go through the validated config route (T-187) and are logged.'
+- id: safety.orchestrator_host
+  group: safety
+  source:
+    kind: env
+    name: ORCHESTRATOR_HOST
+    service: orchestrator
+  default: 127.0.0.1
+  label: Orchestrator host
+  meaning: Address the Orchestrator listens on (loopback by default).
+  unit: address
+  range: 127.0.0.1
+  risk_class: SAFETY_LIMIT
+  status: VALIDATED
+  decided_by: ARCHITECT
+  how_to_change: 'Service environment on the machine (set by the installer); ask Claude: changes are logged and need a restart outside market hours.'
+- id: safety.orchestrator_port
+  group: safety
+  source:
+    kind: env
+    name: ORCHESTRATOR_PORT
+    service: orchestrator
+  default: '8001'
+  label: Orchestrator port
+  meaning: Port of the Orchestrator API.
+  unit: port
+  range: '8001'
+  risk_class: OPERATIONS
+  status: NOT_APPLICABLE
+  decided_by: ARCHITECT
+  how_to_change: 'Service environment on the machine (set by the installer); ask Claude: changes are logged and need a restart outside market hours.'
+- id: alerts.tiers
+  group: alerts
+  source:
+    kind: yaml
+    file: mia/config/alerts.yaml
+    path: tiers
+  default:
+    critical:
+      events:
+      - STOP_HIT
+      - TRAILING_STOP_HIT
+      - LIMIT_LOSS_EXIT
+      - DAILY_LIMIT_REACHED
+    action:
+      events:
+      - TARGET_1_HIT
+      - TARGET_2_HIT
+      - TARGET_3_HIT
+      - TARGET_HIT
+      - TARGET_REACHED
+      - TRAIL_MOVED
+      - STOP_TRAILED
+      - STOP_TO_COST
+      - STOP_NEAR
+      - LIMIT_STOP_ADVISED
+    held:
+      categories:
+      - PERSONAL_TRADE
+      - TRADE
+  label: Alert tiers
+  meaning: Which events are CRITICAL (always shown, sound allowed) and which are ACTION (visible, quiet); the rest are INFO and collapsed.
+  unit: block
+  range: event names
+  risk_class: DISPLAY
+  status: UNCALIBRATED
+  decided_by: ARCHITECT
+  how_to_change: 'Ask Claude: changes go through the validated config route (T-187) and are logged.'
+  note: Presentation only; never hides an alert that protects your money.
+- id: alerts.grouping
+  group: alerts
+  source:
+    kind: yaml
+    file: mia/config/alerts.yaml
+    path: grouping
+  default:
+    window_seconds: 300
+  label: Alert grouping window
+  meaning: Repeats of the same symbol and type inside this window fold into one row with a count.
+  unit: block
+  range: seconds
+  risk_class: DISPLAY
+  status: UNCALIBRATED
+  decided_by: ARCHITECT
+  how_to_change: 'Ask Claude: changes go through the validated config route (T-187) and are logged.'
+- id: alerts.sound
+  group: alerts
+  source:
+    kind: yaml
+    file: mia/config/alerts.yaml
+    path: sound
+  default:
+    min_gap_seconds: 60
+    tab_title_counts: critical
+  label: Alert sound
+  meaning: At most one sound per gap, critical alerts only; the tab-title counter counts critical only.
+  unit: block
+  range: seconds
+  risk_class: DISPLAY
+  status: UNCALIBRATED
+  decided_by: ARCHITECT
+  how_to_change: 'Ask Claude: changes go through the validated config route (T-187) and are logged.'
+- id: alerts.opening_quiet
+  group: alerts
+  source:
+    kind: yaml
+    file: mia/config/alerts.yaml
+    path: opening_quiet
+  default:
+    minutes: null
+  label: Opening quiet window
+  meaning: Minutes after the open when new-idea alerts are collected silently (null = same as the no-trade opening window).
+  unit: block
+  range: minutes or null
+  risk_class: DISPLAY
+  status: UNCALIBRATED
+  decided_by: ARCHITECT
+  how_to_change: 'Ask Claude: changes go through the validated config route (T-187) and are logged.'
+- id: alerts.queue
+  group: alerts
+  source:
+    kind: yaml
+    file: mia/config/alerts.yaml
+    path: queue
+  default:
+    visible_max: 7
+    fold_per_symbol_direction: true
+  label: Approval queue size
+  meaning: How many entry ideas the queue shows before the rest are folded; one row per symbol and direction.
+  unit: block
+  range: count
+  risk_class: DISPLAY
+  status: UNCALIBRATED
+  decided_by: ARCHITECT
+  how_to_change: 'Ask Claude: changes go through the validated config route (T-187) and are logged.'
+- id: alerts.load
+  group: alerts
+  source:
+    kind: yaml
+    file: mia/config/alerts.yaml
+    path: load
+  default:
+    window_minutes: 10
+    count_tiers:
+    - critical
+    - action
+    green_max: 3
+    amber_max: 10
+    flood_threshold: 10
+    stats_scan_limit: 2000
+  label: Alert load colours and flood mode
+  meaning: How many alerts per window make the load green, amber or a flood (calm mode).
+  unit: block
+  range: alerts per window
+  risk_class: DISPLAY
+  status: UNCALIBRATED
+  decided_by: ARCHITECT
+  how_to_change: 'Ask Claude: changes go through the validated config route (T-187) and are logged.'
+- id: rules.strategy_families
+  group: rules
+  source:
+    kind: yaml
+    file: mia/config/strategies.yaml
+    path: families
+  default:
+    INTRADAY_BREAKOUT:
+      class: S5_ORB
+      mapping: variant
+      status: PROVEN
+      direction_filter: S1_TSMOM
+      ineligible_alignment:
+      - AGAINST
+      vehicle: option_buying
+    INTRADAY_BREAKDOWN:
+      class: S5_ORB
+      mapping: variant
+      status: PROVEN
+      direction_filter: S1_TSMOM
+      ineligible_alignment:
+      - AGAINST
+      vehicle: option_buying
+    STAGED_BREAKOUT:
+      class: UNPROVEN
+      mapping: none
+      nearest_class: S5_ORB
+      status: UNPROVEN
+      direction_filter: S1_TSMOM
+      ineligible_alignment:
+      - AGAINST
+      vehicle: option_buying
+    STAGED_BREAKDOWN:
+      class: UNPROVEN
+      mapping: none
+      nearest_class: S5_ORB
+      status: UNPROVEN
+      direction_filter: S1_TSMOM
+      ineligible_alignment:
+      - AGAINST
+      vehicle: option_buying
+    BREAKOUT:
+      class: S3_CHANNEL_BREAKOUT
+      mapping: variant
+      status: PROVEN
+      selection_filter: S2_XS_MOMENTUM
+      direction_filter: S1_TSMOM
+      ineligible_alignment:
+      - AGAINST
+      vehicle: cash
+    PULLBACK:
+      class: S4_SHORT_TERM_REVERSAL
+      mapping: approximate
+      status: PROVEN
+      selection_filter: S2_XS_MOMENTUM
+      direction_filter: S1_TSMOM
+      ineligible_alignment:
+      - AGAINST
+      vehicle: cash
+    INDEX_LEVELS:
+      class: UNPROVEN
+      mapping: none
+      nearest_class: S5_ORB
+      status: UNPROVEN
+      vehicle: option_buying
+  label: Idea family to strategy class
+  meaning: Maps each idea family to a strategy class, its proof status and direction filters.
+  unit: block
+  range: see keys
+  risk_class: TRADING_RULE
+  status: UNVALIDATED
+  decided_by: ARCHITECT
+  how_to_change: 'Ask Claude: changes go through the validated config route (T-187) and are logged.'
+- id: data.context_live_sources
+  group: data
+  source:
+    kind: yaml
+    file: mia/config/market_context.yaml
+    path: live_sources
+  default:
+  - KITE_LIVE
+  - NSE_LIVE
+  - FYERS_LIVE
+  label: 'Market context: live sources'
+  meaning: Source labels that count as live.
+  unit: list
+  range: source labels
+  risk_class: DISPLAY
+  status: UNCALIBRATED
+  decided_by: ARCHITECT
+  how_to_change: 'Ask Claude: changes go through the validated config route (T-187) and are logged.'
+- id: data.insight_signals_components
+  group: data
+  source:
+    kind: yaml
+    file: mia/config/insight_signals.yaml
+    path: component_weights
+  default:
+    pcr_oi: 1
+    pcr_volume: 1
+    writer_pressure: 1
+    buildup_flow: 1
+    underlying_alphatrend: 1
+    underlying_trenddir: 1
+    option_trend: 1
+    wall_position: 1
+    max_pain_gravity: 0.5
+  label: 'Insight signals: component weights'
+  meaning: Relative weights of the components inside each confluence group.
+  unit: block
+  range: weights
+  risk_class: DISPLAY
+  status: UNCALIBRATED
+  decided_by: ARCHITECT
+  how_to_change: 'Ask Claude: changes go through the validated config route (T-187) and are logged.'
+- id: data.events_fo_ban_cutoff
+  group: data
+  source:
+    kind: yaml
+    file: mia/config/market_events.yaml
+    path: sources.nse_fo_ban.evening_cutoff_ist
+  default: '16:00'
+  label: F&O ban evening cutoff
+  meaning: After this time the next day's ban list is expected.
+  unit: IST HH:MM
+  range: '16:00'
+  risk_class: SAFETY_LIMIT
+  status: NOT_APPLICABLE
+  decided_by: ARCHITECT
+  how_to_change: 'Ask Claude: changes go through the validated config route (T-187) and are logged.'
+- id: engine.gateway_retries
+  group: engine
+  source:
+    kind: yaml
+    file: mia/config/signal_engine.yaml
+    path: gateway.retries
+  default: 3
+  label: Engine delivery retries
+  meaning: Tries to hand a signal to the Orchestrator.
+  unit: tries
+  range: 1-5
+  risk_class: OPERATIONS
+  status: NOT_APPLICABLE
+  decided_by: ARCHITECT
+  how_to_change: 'Ask Claude: changes go through the validated config route (T-187) and are logged.'
+- id: engine.sessions
+  group: engine
+  source:
+    kind: yaml
+    file: mia/config/signal_engine.yaml
+    path: sessions
+  default:
+    watch_from: 08:45
+    idle_after: '15:40'
+    close_grace_seconds: 2
+  label: Engine session times
+  meaning: When the engine starts watching and goes idle (IST).
+  unit: block
+  range: IST HH:MM
+  risk_class: OPERATIONS
+  status: NOT_APPLICABLE
+  decided_by: ARCHITECT
+  how_to_change: 'Ask Claude: changes go through the validated config route (T-187) and are logged.'
+- id: engine.ws
+  group: engine
+  source:
+    kind: yaml
+    file: mia/config/signal_engine.yaml
+    path: ws
+  default:
+    connections: 1
+    mode: full
+    reconnect_interval_s: 5
+    reconnect_tries: 50
+    stale_after_s: 10
+  label: Engine feed connection
+  meaning: One Kite websocket connection (hard limit), reconnect and staleness settings.
+  unit: block
+  range: see keys
+  risk_class: OPERATIONS
+  status: NOT_APPLICABLE
+  decided_by: ARCHITECT
+  how_to_change: 'Ask Claude: changes go through the validated config route (T-187) and are logged.'
+- id: engine.reconcile
+  group: engine
+  source:
+    kind: yaml
+    file: mia/config/signal_engine.yaml
+    path: reconcile
+  default:
+    every_minutes: 30
+    sample: 20
+    tolerance_pct: 0.05
+    volume_tolerance_pct: 2.0
+  label: Engine bar reconciliation
+  meaning: How often and how closely live bars are compared with Kite history.
+  unit: block
+  range: see keys
+  risk_class: OPERATIONS
+  status: NOT_APPLICABLE
+  decided_by: ARCHITECT
+  how_to_change: 'Ask Claude: changes go through the validated config route (T-187) and are logged.'
+- id: data.insight_signals_atm
+  group: data
+  source:
+    kind: yaml
+    file: mia/config/insight_signals.yaml
+    path: atm_signals
+  default:
+    steps: 2
+    buy_score_min: 65
+    sell_score_min: 55
+    writer_ratio: 1.15
+  label: 'Insight signals: ATM buy/sell signal rows'
+  meaning: Strike-score thresholds and writer ratio at which a row shows BUY_CE/BUY_PE or SELL_PE/SELL_CE (decision support only).
+  unit: block
+  range: scores / ratio
+  risk_class: DISPLAY
+  status: UNCALIBRATED
+  decided_by: ARCHITECT
+  how_to_change: 'Ask Claude: changes go through the validated config route (T-187) and are logged.'
+- id: rules.risk_gate_details
+  group: rules
+  source:
+    kind: yaml
+    file: mia/config/risk.yaml
+    path: idea_gate
+  default:
+    mode: enforce
+    min_override_chars: 10
+    lots: 1
+    market_open_ist: 09:15
+    entry_events:
+    - NEW_IDEA
+    - IDEA
+    - ACTIVATED
+    - WATCHLIST
+    activation_events:
+    - NEW_IDEA
+    - ACTIVATED
+    stop_events:
+    - STOP_HIT
+    count_only_notified: true
+    daily_loss_source:
+      live: TRACKER
+      replay: IDEAS
+    tracker_cache_seconds: 30
+    checks:
+      OPTION:
+      - fo_ban
+      - risk_reward
+      - per_trade_risk
+      - daily_loss_remaining
+      - last_entry_time
+      - trades_per_day
+      - cooldown_after_stop
+      - opening_window
+      - bid_ask_spread
+      - option_volume
+      - option_oi
+      - premium_chase
+      - historical_expectancy
+      EQUITY:
+      - risk_reward
+    advisory_checks:
+    - bid_ask_spread
+    - option_volume
+    - option_oi
+    - premium_chase
+    ban_exempt_underlyings:
+    - NIFTY
+    - BANKNIFTY
+    - FINNIFTY
+    - MIDCPNIFTY
+    - NIFTYNXT50
+    - SENSEX
+    - BANKEX
+    non_blocking_checks:
+    - historical_expectancy
+    min_backtest_trades: 30
+    min_backtest_expectancy_rupees: 0
+    backtest_layer_order:
+    - REAL_OPTION|minute
+    - MODELLED|5minute
+    - MODELLED|minute
+  label: Risk gate details
+  meaning: 'Every key of the idea risk gate: which checks run, which events count as an entry, a trade taken or a stop, where today''s loss is read from, indices exempt from the F&O ban, advisory and non-blocking checks.'
+  unit: block
+  range: see keys
+  risk_class: SAFETY_LIMIT
+  status: VALIDATED
+  decided_by: ARCHITECT
+  how_to_change: 'Ask Claude: changes go through the validated config route (T-187) and are logged.'
+- id: rules.backtest_gate_thresholds
+  group: rules
+  source:
+    kind: yaml
+    file: mia/config/risk.yaml
+    path: backtest_gate
+  default:
+    mode: shadow
+    applies_to:
+    - OPTION
+    - EQUITY
+    - INDEX_PLAN
+    allow_override: false
+    index_plan: info_only
+    min_trades: 30
+    min_t1_rate: break_even
+    min_expectancy_rupees: 0
+    min_expectancy_ci_low_rupees: 0
+    min_stressed_expectancy_rupees: 0
+    max_drawdown_rupees: 7500
+    min_walk_forward_positive_share: 0.5
+    max_stats_age_sessions: 1
+    layers:
+      OPTION: MODELLED|5minute
+      EQUITY: EQUITY|15minute
+    real_option_layer: REAL_OPTION|minute
+    real_option_veto_min_trades: 10
+    peer_fallback:
+      enabled: true
+      order:
+      - sector
+      - bucket
+      own_veto_min_trades: 10
+    on_missing: HOLD
+  label: Backtest gate thresholds
+  meaning: 'Every key of the backtest gate: minimum trades, expectancy and confidence bounds, drawdown, walk-forward share, statistics age, deciding data layers, real-option veto, peer fallback. All uncalibrated starting values;
+    change only through T-187.'
+  unit: block
+  range: see keys
+  risk_class: TRADING_RULE
+  status: UNCALIBRATED
+  decided_by: ARCHITECT
+  how_to_change: 'Ask Claude: changes go through the validated config route (T-187) and are logged.'
+- id: engine.rules_all
+  group: engine
+  source:
+    kind: yaml
+    file: mia/config/signal_engine.yaml
+    path: rules
+  default:
+    indicators:
+      ema:
+      - 9
+      - 21
+      - 44
+      - 200
+      rsi: 14
+      atr: 14
+      vol_ma: 20
+    window:
+      start: 09:30
+      end: '14:30'
+    cooldown:
+      minutes: 30
+      max_signals_per_symbol_day: 2
+    macro:
+      ema200_tf: 15m
+      rsi_tf: 60m
+      rsi_1h_level: 50
+    pullback:
+      touch_tolerance_atr: 0.25
+      max_pierce_atr: 1.0
+      arm_lookback_bars: 6
+      armed_max_bars: 12
+    rsi:
+      pe_zone_mirror: true
+      zone_lo: 40
+      zone_hi: 50
+      cross_level: 50
+      disarm_below: 35
+    big_candle:
+      body_atr_min: 0.8
+      body_to_range_min: 0.55
+      close_in_range_min: 0.7
+      close_beyond_ema_atr: 0.25
+    invalidate_below_ema_atr: 1.0
+    volume:
+      ratio_min: 1.5
+      ma_excludes_trigger_bar: true
+    atr:
+      min_pct_of_price: 0.1
+      min_abs_by_symbol: {}
+    pdc:
+      mismatch_warn_pct: 0.3
+  label: Signal rules
+  meaning: 'Every signal rule: indicator periods, window, cooldown, macro filter, pullback, RSI zone, trigger candle, volume, ATR floor, previous-close check.'
+  unit: block
+  range: see keys
+  risk_class: TRADING_RULE
+  status: UNCALIBRATED
+  decided_by: ARCHITECT
+  how_to_change: 'Ask Claude: changes go through the validated config route (T-187) and are logged.'
+  note: Window, cooldown minutes, volume 1.5x, macro filter and RSI zone are your specification; the rest is uncalibrated.
+- id: engine.scanner
+  group: engine
+  source:
+    kind: yaml
+    file: mia/config/signal_engine.yaml
+    path: scanner
+  default:
+    enabled: true
+    min_move_pct: 0.5
+    strong_move_pct: 2.0
+    gap_min_pct: 0.5
+    orb_minutes: 15
+    confirm_on_close: true
+    top_n: 15
+    rvol_sessions: 10
+    rvol_min_sessions: 5
+    refresh_min_interval_s: 3.0
+    max_tick_age_s: 120
+    prefilter:
+      enabled: true
+      min_move_pct: null
+      require_tag: false
+  label: Scanner settings
+  meaning: Rising/Falling thresholds, strong move, gap, opening range, close confirmation, list size, relative volume and the pre-filter. Display and observe only.
+  unit: block
+  range: see keys
+  risk_class: DISPLAY
+  status: UNCALIBRATED
+  decided_by: ARCHITECT
+  how_to_change: 'Ask Claude: changes go through the validated config route (T-187) and are logged.'
+- id: rules.picks_board
+  group: rules
+  source:
+    kind: yaml
+    file: mia/config/picks.yaml
+    path: board
+  default:
+    max_picks: 5
+    max_triggered_per_day: 5
+    more_max: 15
+    rescore_times_ist: ['09:30', '09:45', '10:15', '11:00', '12:00', '13:00']
+    replace_margin: 5.0
+    evaluate_seconds: 15
+  label: Today's picks board
+  meaning: 'At most 5 picks shown, at most 5 triggers a day (more are tracked as CAP_REACHED), re-ranked only at the listed times (a challenger must beat an unfilled pick by the margin). User requirement 5 Oct 2026 night: at most 5 trades a day until the system is tested. Decision support only.'
+  unit: block
+  range: see keys
+  risk_class: TRADING_RULE
+  status: UNCALIBRATED
+  decided_by: USER
+  how_to_change: 'Ask Claude: changes go through the validated config route (T-187) and are logged.'
+- id: rules.picks_tracking
+  group: rules
+  source:
+    kind: yaml
+    file: mia/config/picks.yaml
+    path: tracking
+  default:
+    near_atr: 0.5
+    near_exit_factor: 1.25
+    confirm_on_close: true
+    last_entry_ist: null
+    session_end_ist: '15:30'
+    max_tick_age_seconds: 120
+    engine_timeout_seconds: 3
+    indicator_lookups_max: 15
+  label: Picks tracking
+  meaning: 'When a pick is NEAR (ATR distance), whether a closed 5m bar must confirm the trigger, the last-entry time (empty = risk.yaml), the session end, and the quote-age and engine limits.'
+  unit: block
+  range: see keys
+  risk_class: TRADING_RULE
+  status: UNCALIBRATED
+  decided_by: ARCHITECT
+  how_to_change: 'Ask Claude: changes go through the validated config route (T-187) and are logged.'
+- id: rules.picks_selection
+  group: rules
+  source:
+    kind: yaml
+    file: mia/config/picks.yaml
+    path: selection
+  default:
+    min_rr: null
+    enforce_min_rr: false
+    weights:
+      momentum: 25
+      proximity: 20
+      rvol: 20
+      market: 10
+      rr: 15
+      liquidity: 5
+      compression: 5
+    components:
+      momentum_full: 100
+      proximity_cap_atr: 1.0
+      rvol_zero: 1.0
+      rvol_full: 3.0
+      market_full_pct: 0.5
+      market_unknown: 0.5
+      rr_full: 3.0
+      liquidity_full_cr: 50
+      compression_full: 0.4
+      compression_min_sessions: 20
+    index_symbols: ['NIFTY 50', 'NIFTY']
+  label: Picks selection rule
+  meaning: 'The composite score that ranks breakout / breakdown candidates (momentum, proximity, relative volume, market alignment, reward:risk, liquidity, compression), its weights, the minimum reward:risk (empty = risk.yaml entry.min_risk_reward) and whether it blocks a pick. Unknown components contribute 0.'
+  unit: block
+  range: see keys
+  risk_class: TRADING_RULE
+  status: UNCALIBRATED
+  decided_by: ARCHITECT
+  how_to_change: 'Ask Claude: changes go through the validated config route (T-187) and are logged.'
+ignored:
+- file: '*'
+  pattern: schema_version
+  reason: File format version, not a setting.
+- file: '*'
+  pattern: algorithm_version
+  reason: Version label of the algorithm, set by code changes, not by a person.
+- file: mia/config/backtest.yaml
+  pattern: data.*
+  reason: Backtest cache folders and file names (plumbing); no values that change a result.
+- file: mia/config/backtest.yaml
+  pattern: fetch.*
+  reason: History download plumbing (chunking, retries, symbol maps, size estimates); the blackout window and rate are registered.
+- file: mia/config/backtest.yaml
+  pattern: engine.*
+  reason: Backtest engine internals (families, intervals, expiry calendar); the modelled options and equity blocks are registered.
+- file: mia/config/backtest.yaml
+  pattern: stats.*
+  reason: Regime benchmark symbol for backtest statistics.
+- file: mia/config/backtest.yaml
+  pattern: lookup.*
+  reason: Backtest lookup cache age; read-only evidence, never decides.
+- file: mia/config/batches.yaml
+  pattern: settings.state_file
+  reason: Path of the batch state file (plumbing).
+- file: mia/config/batches.yaml
+  pattern: settings.calendar_file
+  reason: Path of the holiday calendar (plumbing).
+- file: mia/config/costs.yaml
+  pattern: as_of
+  reason: Date the cost rates were read; documentation.
+- file: mia/config/costs.yaml
+  pattern: broker
+  reason: Label of the broker whose tariff is modelled.
+- file: mia/config/costs.yaml
+  pattern: segment
+  reason: Label of the segment whose tariff is modelled.
+- file: mia/config/costs.yaml
+  pattern: rounding.*
+  reason: Decimal places of cost results.
+- file: mia/config/indicators.yaml
+  pattern: correlation_groups
+  reason: Which indicators are treated as one family when weighing evidence (documentation of overlap).
+- file: mia/config/instruments.yaml
+  pattern: nifty50_*
+  reason: 'NIFTY 50 membership and sector map: reference data that follows NSE reconstitution, not a setting.'
+- file: mia/config/logging.yaml
+  pattern: logging.message_max_chars
+  reason: Log record size cap (plumbing).
+- file: mia/config/logging.yaml
+  pattern: logging.traceback_max_chars
+  reason: Log record size cap (plumbing).
+- file: mia/config/logging.yaml
+  pattern: journald.*
+  reason: journald drop-in plumbing; days guaranteed, size cap and retention are registered.
+- file: mia/config/logging.yaml
+  pattern: retention.*
+  reason: Retention plumbing; the events and incident windows are registered.
+- file: mia/config/logging.yaml
+  pattern: archive.mirror_min_free_gb
+  reason: Mirror low-space warning (plumbing).
+- file: mia/config/logging.yaml
+  pattern: bundle.*
+  reason: Bundle timing plumbing; the bundle time and required jobs are registered.
+- file: mia/config/market_context.yaml
+  pattern: insight_url
+  reason: Service address override (loopback), plumbing.
+- file: mia/config/market_context.yaml
+  pattern: engine_url
+  reason: Service address override (loopback), plumbing.
+- file: mia/config/market_context.yaml
+  pattern: engine_timeout_seconds
+  reason: Timeout of an optional lookup (plumbing).
+- file: mia/config/market_events.yaml
+  pattern: data_dir
+  reason: Runtime folder (plumbing).
+- file: mia/config/market_events.yaml
+  pattern: cache_dir
+  reason: Runtime folder (plumbing).
+- file: mia/config/market_events.yaml
+  pattern: kite_catalogue_file
+  reason: Catalogue file path (plumbing).
+- file: mia/config/market_events.yaml
+  pattern: http.*
+  reason: HTTP client identity and politeness for public downloads (plumbing).
+- file: mia/config/market_events.yaml
+  pattern: sources.*
+  reason: Source endpoints, headers and RBI meeting dates (reference data); the enabled switches are registered.
+- file: mia/config/selection.yaml
+  pattern: data.*
+  reason: Shadow selection research data locations and symbol aliases (plumbing).
+- file: mia/config/selection.yaml
+  pattern: dataset.*
+  reason: Shadow selection research dataset definition; never affects live alerts.
+- file: mia/config/selection.yaml
+  pattern: features.*
+  reason: Shadow selection research feature list and windows; never affects live alerts.
+- file: mia/config/selection.yaml
+  pattern: news.*
+  reason: Shadow selection research news store settings; never affects live alerts.
+- file: mia/config/selection.yaml
+  pattern: walk_forward.*
+  reason: Shadow selection research walk-forward comparison settings; the split lives in validation.yaml.
+- file: mia/config/signal_engine.yaml
+  pattern: data.*
+  reason: Engine data folders, spool and disk floor (plumbing).
+- file: mia/config/signal_engine.yaml
+  pattern: cpu.*
+  reason: Engine CPU thread count (plumbing).
+- file: mia/config/signal_engine.yaml
+  pattern: warmup.*
+  reason: Engine warm-up history (plumbing).
+- file: mia/config/signal_engine.yaml
+  pattern: clock.*
+  reason: Engine clock-skew tolerance (plumbing).
+- file: mia/config/signal_engine.yaml
+  pattern: gateway.url
+  reason: Orchestrator address the engine posts to (loopback, plumbing).
+- file: mia/replay_lab/settings.yaml
+  pattern: test_mode.label
+  reason: Wording of the TEST banner.
+- file: mia/replay_lab/settings.yaml
+  pattern: test_mode.database
+  reason: Path of the replay database (plumbing).
+- file: mia/replay_lab/settings.yaml
+  pattern: catalogue.*
+  reason: Public NSE index list addresses and cap-bucket lists (reference data, display only).
+- file: deploy/ops.conf
+  pattern: CALENDAR_FILE
+  reason: Path of the holiday calendar (plumbing).
+- file: deploy/ops.conf
+  pattern: LIVE_MACHINES_FILE
+  reason: Path of the live-machine list (plumbing).
+- file: deploy/ops.conf
+  pattern: CLOCK_REFERENCE_URL
+  reason: Reference site for the clock check (plumbing).
+- file: deploy/ops.conf
+  pattern: WIN_WATCHDOG_START_WAIT_SECONDS
+  reason: Windows watchdog wait while WSL starts (plumbing).
+- file: deploy/ops.conf
+  pattern: DRILL_*
+  reason: Fault-drill time budgets (test tooling, not live behaviour).
+- file: mia/config/insight_signals.yaml
+  pattern: warmup_days
+  reason: Insight analytics warm-up history (information only).
+- file: mia/config/insight_signals.yaml
+  pattern: bar_minutes
+  reason: Insight analytics bar size (information only).
+- file: mia/config/insight_signals.yaml
+  pattern: min_snapshots
+  reason: Insight analytics data floor (information only).
+- file: mia/config/insight_signals.yaml
+  pattern: ott.*
+  reason: Optimized Trend Tracker indicator defaults (information only).
+- file: mia/config/insight_signals.yaml
+  pattern: adx.*
+  reason: ADX period and bands for the Insight views (information only).
+- file: mia/config/insight_signals.yaml
+  pattern: history.*
+  reason: Insight history view windows (display only).
+- file: mia/config/ideas.yaml
+  pattern: ranking.top_n
+  reason: Display plumbing (shortlist length).
+- file: mia/config/ideas.yaml
+  pattern: monitoring.alerts_feed_size
+  reason: Display plumbing (feed length).
+- file: mia/config/ideas.yaml
+  pattern: monitoring.sweep_seconds
+  reason: Monitor plumbing (sweep interval).
+- file: mia/config/ideas.yaml
+  pattern: monitoring.tracker_timeout_seconds
+  reason: Monitor plumbing (Tracker timeout).
+- file: mia/config/insight_signals.yaml
+  pattern: alphatrend.*
+  reason: Insight analytics indicator parameters (information only).
+- file: mia/config/batches.yaml
+  pattern: settings.retry_delay_seconds
+  reason: Batch plumbing.
+- file: mia/config/batches.yaml
+  pattern: settings.state_retention_days
+  reason: Batch plumbing.
+- file: mia/config/batches.yaml
+  pattern: settings.market_close_ist
+  reason: Batch plumbing (close time used for offsets).
+- file: mia/config/logging.yaml
+  pattern: logging.operations_plain_min_level
+  reason: Log plumbing (plain-record level).
+- file: mia/config/logging.yaml
+  pattern: logging.request_success_get_sample
+  reason: Log plumbing (request sampling).
+- file: mia/config/logging.yaml
+  pattern: logging.request_slow_ms
+  reason: Log plumbing (slow request threshold).
+- file: mia/config/logging.yaml
+  pattern: journald.system_max_use_mb
+  reason: Journal plumbing (size cap).
+- file: mia/config/logging.yaml
+  pattern: journald.max_retention_days
+  reason: Journal plumbing (retention).
+- file: mia/config/logging.yaml
+  pattern: retention.incident_files_days
+  reason: Retention plumbing.
+- file: mia/config/logging.yaml
+  pattern: archive.mirror
+  reason: Archive plumbing (mirror path).
+- file: mia/config/logging.yaml
+  pattern: archive.min_free_gb
+  reason: Archive plumbing (low-space warning).
+- file: mia/config/logging.yaml
+  pattern: bundle.required_jobs
+  reason: Bundle plumbing (jobs waited for).
+- file: mia/config/market_context.yaml
+  pattern: timeout_seconds
+  reason: Market-context plumbing.
+- file: mia/config/market_context.yaml
+  pattern: cache_seconds
+  reason: Market-context plumbing.
+- file: mia/config/insight_signals.yaml
+  pattern: change_window
+  reason: Insight analytics change window (information only).
+- file: mia/config/insight_signals.yaml
+  pattern: bias_bands.*
+  reason: Insight analytics band (information only).
+- file: mia/config/insight_signals.yaml
+  pattern: strike_component_weights.*
+  reason: Insight analytics weights (information only).
+- file: mia/config/insight_signals.yaml
+  pattern: trend.*
+  reason: Insight analytics periods (information only).
+- file: mia/config/insight_signals.yaml
+  pattern: straddle.*
+  reason: Insight analytics decay threshold (information only).
+- file: mia/config/insight_signals.yaml
+  pattern: stale_after_seconds
+  reason: Insight analytics freshness (information only).
+- file: mia/config/market_events.yaml
+  pattern: cache_ttl_minutes
+  reason: Event download plumbing.

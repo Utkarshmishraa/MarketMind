@@ -1,0 +1,50 @@
+# Alert load control (R-090): tiering, grouping, sound, opening quiet window, queue cap, flood mode.
+# Principle: ISA-18.2 / EEMUA 191 alarm management. Every alert must be actionable; an operator copes with about one
+# new alarm per 10 minutes sustained and a burst of ~10 per 10 minutes at most; more is a flood. Rationalise, group,
+# prioritise, suppress by state. This file is PRESENTATION and LOAD CONTROL ONLY: it never changes a trading value or
+# selection rule and never hides anything that protects the user's money (CRITICAL is always shown, sound allowed,
+# never grouped, never suppressed, never collapsed by flood mode). Everything stays in the log and is expandable.
+# All values are UNCALIBRATED defaults; the evening session report ("Alert load") is the evidence to tune them.
+# Consumed by orchestrator/alert_budget.py; /api/orchestrator/monitor returns the active values (alerts_policy) and the
+# day's statistics (alert_stats) so the dashboard is config-driven. An invalid file disables the load control (every
+# alert is then shown as before) and the monitor says so; it never hides an alert.
+schema_version: 1
+
+tiers:
+  # An event type belongs to a tier only when the alert is about a position the user HOLDS (see held below).
+  # Anything else, and every unknown type, is INFO (collapsed into one summary line, never a badge or sound).
+  critical:                         # always shown, sound allowed, never grouped, never suppressed
+    events: [STOP_HIT, TRAILING_STOP_HIT, LIMIT_LOSS_EXIT, DAILY_LIMIT_REACHED]
+  action:                           # visible, no sound, grouped by symbol + type with a count, quiet dot only
+    events: [TARGET_1_HIT, TARGET_2_HIT, TARGET_3_HIT, TARGET_HIT, TARGET_REACHED, TRAIL_MOVED, STOP_TRAILED,
+             STOP_TO_COST, STOP_NEAR, LIMIT_STOP_ADVISED]   # LIMIT_STOP_ADVISED is retired (R-083) but old rows remain
+  # info: PERSONAL_OPENED, PERSONAL_CLOSED, engine/scanner/batch notices, idea lifecycle notes (IDEA_EXPIRED, ...)
+  held:
+    categories: [PERSONAL_TRADE, TRADE]   # alert categories that are about the user's own / approved positions
+    # a row with a position_id is also about a held position
+
+grouping:
+  window_seconds: 300               # repeats of the same symbol + type inside this window fold into one row with xN
+
+sound:
+  min_gap_seconds: 60               # at most one sound per this many seconds, CRITICAL only
+  tab_title_counts: critical        # the tab-title counter counts CRITICAL only
+
+opening_quiet:
+  # Minutes from market open during which NEW IDEA alerts and approval-queue arrivals are collected silently (visible in
+  # the queue / alerts, no badge, no sound, no highlight). null = read session_rules.opening_session_no_trade_minutes
+  # from risk.yaml (the same window in which the risk gate allows no new entries; the value is not duplicated here).
+  # The session start comes from risk.yaml idea_gate.market_open_ist. CRITICAL alerts for held positions are unaffected.
+  minutes: null
+
+queue:
+  visible_max: 7                    # approval queue shows the newest N entry ideas; "+k hidden - show all" for the rest
+  fold_per_symbol_direction: true   # one row per symbol + direction; older duplicates fold into the newest with a count
+
+load:
+  window_minutes: 10                # the rate window (ISA-18.2 / EEMUA 191 use 10 minutes)
+  count_tiers: [critical, action]   # events that load the operator; INFO is collapsed and silent so it is not counted
+  green_max: 3                      # <= 3 per window: green
+  amber_max: 10                     # <= 10 per window: amber; more than this is a flood
+  flood_threshold: 10               # current window count above this switches the UI to calm flood mode
+  stats_scan_limit: 2000            # newest rows read per source for today's statistics (bounded read)

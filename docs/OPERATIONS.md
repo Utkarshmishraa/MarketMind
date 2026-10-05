@@ -421,3 +421,116 @@ days, exits 0 when NSE is unreachable), the nightly `market_events` batch, and t
 (paste NSE's text, symbols per line or comma-separated; tick "No stocks in ban" for an empty list). Check:
 `systemctl list-timers mia-ban-list.timer`, `journalctl -u mia-ban-list -n 30`. The incident `FO_BAN_LIST_NOT_LOADED` clears as soon
 as a list (even an empty one) is stored for the day.
+
+## Scanner, per-stock indicators and the price-action pre-filter (R-088, T-310..T-312)
+
+Display and observe only: no alert, no approvable item, no order. UNPROVEN, every threshold UNCALIBRATED (`scanner:` block of
+`mia/config/signal_engine.yaml`, design `docs/designs/T-310-scanner.md`). The engine (:8005) computes it from the same ticks and
+CLOSED bars as the signal rules: previous-day close/high/low (PDC, PDH, PDL), change and gap vs PDC, rising/falling/flat, breakout /
+breakdown (a closed 5m bar beyond PDH/PDL when `confirm_on_close`), opening-range breakout, inside day, time-of-day relative volume.
+- `GET :8005/scanner` and `GET :8005/indicators/{symbol}` (Orchestrator: `/api/orchestrator/scanner`, `/api/orchestrator/indicators/{symbol}`,
+  GET-only, symbol `[A-Z0-9&-]`; engine down -> HTTP 502 with `engine: "UNREACHABLE"`). Engine DISABLED/DEGRADED/scanner off -> 200 with
+  `stale: true`, a `reason` and empty lists. Unknown values are `null`, never 0.
+- Check on a session day: `curl -s localhost:8005/health | jq .scanner` (stocks with PDC / PDH+PDL / volume profile / formed opening
+  range, `stale_prev_session`, refreshes), `curl -s localhost:8005/scanner | jq '.universe,.ticking,.counts'`.
+  `with_pdh_pdl` far below the stock count means the stored history lacks the previous trading day (PDH/PDL stay null on purpose; the
+  engine falls back to its own stored bars of that day); run the nightly minute-history update.
+- Pre-filter (`scanner.prefilter`, default on, `require_tag: false`): the CE rules run only while the 5m close is >= `min_move_pct` above
+  PDC, the PE rules only while >= that far below; with `require_tag` also a breakout/ORB tag. Unknown inputs fail closed. The result is a
+  condition `prefilter` on every signal and `data_quality.prefilter` (`passed`, `change_pct`, `tag`). Switch off with
+  `scanner.prefilter.enabled: false` (restart the engine). The previous close now follows the design: the tick's value wins, a >0.3%
+  difference to the stored close is logged as `pdc_mismatch`.
+- Replay comparison (off / on / on + require_tag on the same cached history, descriptive only, nothing tuned):
+  `cd /mnt/d/Projects/MarketMind/mia && /opt/marketmind/mia/.venv/bin/python -m signal_engine.replay_report --prefilter-compare --out docs/reviews/2026-10/10-prefilter-replay.md [--sessions N] [--symbols A B]`
+  (about 5 s per symbol; keep the process attached to the WSL session or it is killed). Report: `docs/reviews/2026-10/10-prefilter-replay.md`.
+
+## Insight computed analytics: option confluence, signal radar / trade guide, smart money (R-065)
+
+`mia/insight_data` (`signals.py`, `signals_api.py`, config `mia/config/insight_signals.yaml`) computes `GET /api/confluence/{symbol}?range=N`,
+`/api/signals/decision/{symbol}` and `/api/signals/smart-money/{symbol}` (previously HTTP 501) from the recorded Kite snapshots
+(`snapshots.db`) and, while the session is open, the live chain. They keep working when Kite is closed: the last recorded session is used and
+the payload says so (`source: KITE_CLOSED`, `note`). Every payload carries `provider: KITE`, `computed: true`, `status` (OK / PARTIAL /
+INSUFFICIENT_DATA + `reason`), `snapshot_first/last`, `snapshots_used` and a `components` list (value, vote, effective weight).
+INSUFFICIENT_DATA is HTTP 200 with null values; nothing is zero-filled. Weights and thresholds are config keys and UNCALIBRATED.
+
+- PCR = sum PE / sum CE over ATM+-5 (OI and volume). OI change, price change and build-up are measured from the first snapshot of the session
+  (`change_window`): price up and OI up long build-up, price down and OI up short build-up, price down and OI down long unwinding, price up and
+  OI down short covering. Writer pressure = (dPE - dCE) / (|dPE| + |dCE|). Walls = max PE OI (support) / max CE OI (resistance) inside the
+  recorded ATM+-20 window; max pain = strike minimising writers' payout over the same window. Flow (Rs) = |OI change| x LTP per build-up class.
+- Trend: AlphaTrend (Kivanc Ozbilgic's published TradingView indicator, RSI "no volume" mode, ATR 14 x 1.0 on 5-minute bars built from the
+  per-minute snapshots, warmed up from the previous recorded session) and TrendDir = tanh((close - EMA21) / ATR14), for the underlying and the
+  ATM options. Confluence score = weighted mean of group scores (positioning 35, price action 30, wall proximity 15; straddle decay 20 is a
+  regime factor, not directional); a missing component drops out and the rest re-weight.
+- Trade guide cards are rule templates for decision support, not orders: seller = defined-risk iron condor at the OI walls (premiums are recorded LTPs,
+  probability of profit is a risk-neutral lognormal model value, theta is Black-Scholes); buyer = ATM option in the signalled direction with fixed
+  percentage target/stop rules. Cards are omitted (with `*_strategy_status`) when a leg is illiquid or IV is missing.
+- Also computed (same module family, `atm_api.py`, `history_api.py`): `/api/signals/atm-signals` (OTT = Anil Ozeksi's published Optimized Trend Tracker,
+  length 2 / 1.4 %, ADX = Wilder 14; BUY/SELL rows follow the rule written in `insight_signals.yaml`, TQS = the strike score aligned with the trade
+  direction), `/api/smart-oi/*`, `/api/buildup-lab/*`, `/api/price-vs-oi/*` (aggregates of recorded snapshot rows, changes since the session's first
+  snapshot; candle volume = option contracts traded). `/api/tracker/*` answers NOT_APPLICABLE: Insight has no paper-trading bot and its toggle /
+  square-off POSTs answer 409; the Trade Tracker (:8002) is the lifecycle record.
+- Recording: the recorder now stores NIFTY, BANKNIFTY, FINNIFTY and MIDCPNIFTY by default (`INSIGHT_SNAPSHOT_SYMBOLS`, no env change needed on the
+  machine; takes effect when `mia-insight-data` restarts). Measured disk cost: about 2.5 MB per symbol per session in `snapshots.db`, so about 10 MB a
+  day and about 310 MB at the default 30-day retention (the nightly archive of each completed session is about the same size again). FINNIFTY and
+  MIDCPNIFTY show INSUFFICIENT_DATA until their first recorded session (or until Kite is open and the live chain answers).
+- Check: `curl -s localhost:8004/api/confluence/NIFTY?range=2 | jq '.status,.source,.summary.overall_bias,(.strikes|length)'`; tests `insight_data/tests/test_signals.py`.
+
+## Everything is a script
+
+User rule (5 Oct 2026): nobody types a WSL or shell command. Every operational step is either automatic (Update, a timer,
+the watchdog) or ONE Windows icon. The older sections above still show the commands because they are what the icons run;
+read them as "what happens underneath", not as steps to perform. Audit of every place that told a human to run `wsl ...`,
+`marketmind ...`, `systemctl ...`, `curl ...`, `POST ...`, `sudo ...` or to edit a yaml/env file:
+
+| Situation | Automatic mechanism or the icon that does it |
+|---|---|
+| After an update: `marketmind perms fix`, enabling the timers (ban-list retry, session bundle, evening study, WSL watchdog, Insight archive, batches), journald limits, optional engine packages | **Update MarketMind** runs `marketmind post-update` itself after the deploy (idempotent) and prints `POST-UPDATE: OK (N done, M already fine)`; a problem there is reported as ATTENTION but never rolls the release back |
+| Readiness warning "replay universe bars / 1-minute history missing" told you to run `marketmind data bootstrap` | **Build MarketMind Data** icon: checks the Kite login through the status endpoint (says plainly if you are not logged in), refuses on a trading day inside the freeze window (same rule and typed `-Force -Reason` as Update), runs the bootstrap, shows progress. The warnings now say "double-click Build MarketMind Data" |
+| Insight archive missing before an export (`systemctl start mia-insight-archive`) | `marketmind session export` (so **Export MarketMind Session** and **Study MarketMind Session**) starts the archiver itself and waits (`scripts/ensure-archive.sh`) |
+| Fault drills (`bash scripts/fault-drill.sh`, T-224) | **Run Fault Drills** icon (`Run-FaultDrills.ps1`): refuses on a trading day before 15:45 IST (no override); on the live machine you must type `DRILL`; prints PASS/FAIL with timings; report copied to `%LOCALAPPDATA%\MarketMind\incidents` and `/var/log/marketmind/incidents` |
+| Signal engine mode (edit `gateway.mode` in `signal_engine.yaml`) | **Signal Engine Mode** icon (chooser observe / submit / show state). Stored outside git in `/etc/mia/signal_engine.override.yaml` (survives updates; a damaged file means observe). `submit` needs the typed word `SUBMIT` after the replay warning (about 28 signals a day, no edge); only `mia-collector` restarts; refused inside the freeze unless forced with a typed reason |
+| F&O ban list not loaded (`POST /api/orchestrator/ban-list`, "paste into the Batch page") | The retry timer (08:05, 08:40, 17:30 IST) loads it by itself. **Load F&O Ban List** icon: one NSE attempt, otherwise Notepad opens for pasting NSE's list (or just symbols, or `NONE`), then it is validated (same rules as the Batch-page panel) and loaded. The Batch-page panel still works |
+| Update finished: "is it ready?" | **Update MarketMind** ends with the read-only Morning Check summary (GO / NO-GO), a "What to do next" line and one final `UPDATE MARKETMIND: ...` line |
+| Nightly study and session bundle | Timer-driven and idempotent: `marketmind-session-bundle.timer` (19:20 IST, retry 08:00), the "MarketMind Evening Study" task (19:45 IST, rerun 08:00). Re-running either is harmless; **Study MarketMind Session** only triggers the same steps early |
+| `wsl -- marketmind health` / `status` / `incidents`, `curl .../broker/kite/status`, `curl .../risk-day`, `df -h`, `journalctl` to answer "what state is it in?" | **Status MarketMind** icon (read-only): role, deployed commit, services and readiness, Kite state, signal engine mode and state, last night's batch chain and bundle, timers, disk. Before the open use **Morning Check** |
+| `marketmind verify` after a release | Runs inside Update and rolls back by itself on failure; nobody runs it |
+| `marketmind start` / `restart`, `systemctl restart <service>`, `reset-failed` | The **MarketMind** icon starts everything; the watchdog restarts a failed service; **Update** and **Repair MarketMind** restart the stack. Repair now also restarts Ollama itself (after 15:45) |
+| Rolling back to a known-good release (`marketmind update known-good-...`) | Automatic when an update fails verification. Choosing an older release by hand is not a one-click action yet (see "Still needs a decision" below) |
+| WSL hung (`wsl --shutdown`) | The Windows watchdog starts WSL and the services in market hours; **Repair MarketMind** restarts WSL when asked after a WSL update. A user-run `wsl --shutdown` is no longer needed |
+| `marketmind perms check` hints, "run as root" messages in the Linux tools | Messages now point to Update/Repair; the "run as root" lines only appear when a developer runs a tool by hand in a terminal |
+| Phone access | **Enable / Disable Phone Access** icons (unchanged) |
+
+Developer-only commands (kept, never required for operation): `marketmind logs ...`, `marketmind session bundle|bundles|report`,
+`marketmind data export|import` (moving data between machines), `marketmind ai ...`, `marketmind attach|detach`, `mia doctor`,
+`journalctl`, the backtest runner in `docs/BACKTEST.md`.
+
+**New commands behind the icons** (run as root inside WSL by the scripts, listed so they are testable and discoverable):
+`marketmind overview`, `post-update [--check]`, `archive ensure`, `drill [--dry-run]`, `ban-list fetch|load|status`,
+`engine mode observe|submit|status`. All print plain English and end with one status line (`POST-UPDATE: OK`,
+`F&O BAN LIST: LOADED`, `SIGNAL ENGINE MODE: OBSERVE`, `MARKETMIND STATUS: OK`, `FAULT DRILLS: OK`, `BUILD MARKETMIND DATA: OK`,
+`UPDATE MARKETMIND: OK`) and exit non-zero on failure. Windows icons (created by `Install-DesktopLauncher.ps1`, which Update runs,
+so they appear after an update): **Status MarketMind**, **Build MarketMind Data**, **Load F&O Ban List**, **Signal Engine Mode**,
+**Run Fault Drills**.
+
+**Still needs a decision or another owner (found by the audit):**
+- One-off layout switch for a machine that still has separate MIA/AIAD clones (`sudo bash scripts/migrate-to-monorepo.sh`, printed by
+  `marketmind update` and `docs/releases/2026-10-05-analysis-machine.md`). Making Update run it by itself stops services for about 2
+  minutes and moves data; it was not automated without the user's go-ahead.
+- Choosing an older release by hand (rollback to a named `known-good-*` tag) has no icon yet.
+- Athena client text (`SessionControl.jsx` "restart (wsl -u root -- marketmind restart)") and the Orchestrator `batch_health.py`
+  manual-load hint (`POST ...`) belong to the Codex/UI lane: handoff to change the wording to "Update MarketMind" / "Load F&O Ban List".
+- Docs owned elsewhere that still show typed commands: `README.md`, `docs/MONDAY_RUNBOOK.md`, `docs/RUNBOOK.md`, `docs/RTX5070TI_SETUP.md`
+  (provider logins for Claude/Codex are interactive by nature), `docs/handoffs/RTX5070-SESSION-STUDY.md`, `docs/BACKTEST.md`.
+- `AIAD_VALIDATION=off` (switching AI validation off by editing `/etc/mia/orchestrator.env`) is an AIAD-lane switch with no icon.
+
+## Today's picks / breakout watch board (R-093, T-324..T-326)
+
+`GET /api/orchestrator/picks` (Orchestrator :8001): up to `board.max_picks` (5) stocks nearing a breakout / breakdown with entry, stop and
+targets, tracked from WATCHING to their outcome. Decision support only: nothing is approved, alerted or ordered; a triggered pick is not an
+idea (the existing pipeline creates the idea; the board only links its `idea_id`). Settings: `mia/config/picks.yaml` (all UNCALIBRATED).
+Design and score rationale: `docs/designs/T-324-picks.md`.
+- Re-ranks only at `board.rescore_times_ist` (and refills a slot when a pick becomes INVALID / EXPIRED); a triggered pick is locked in its slot.
+- Persistence: tables `picks_rows`, `picks_events`, `picks_sessions` in the orchestrator database (append-only events, one board per session date).
+- Worker `picks_board` (supervised, not required) evaluates every `board.evaluate_seconds`; it follows `IDEAS_WORKER_ENABLED`.
+- Engine down: HTTP 200 with `engine: UNREACHABLE`, daily-scan fields only, no live state changes. `trading.max_trades_per_day` in risk.yaml is now 5.
+- Evening review: `marketmind session report` has a "Picks board" section (counts and mean R on the underlying only).

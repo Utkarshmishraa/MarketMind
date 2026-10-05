@@ -11,7 +11,7 @@
       const health=await response.json();batchBox.replaceChildren();
       for(const alert of health.alerts||[]){
         const row=document.createElement('p');row.className=alert.severity==='INCIDENT'?'batch-incident':'batch-warning';
-        const at=alert.at?new Date(alert.at).toLocaleString('en-IN',{timeZone:'Asia/Kolkata',hour12:false})+' IST':'time not recorded';
+        const at=alert.at?new Date(alert.at).toLocaleString('en-IN',{timeZone:'Asia/Kolkata',day:'numeric',month:'short',year:'numeric',hour:'2-digit',minute:'2-digit',second:'2-digit',hour12:false})+' IST':'time not recorded';
         row.textContent=`${alert.severity} · ${alert.job||alert.source||alert.kind} · ${at}${alert.attempts!=null?` · ${alert.attempts} attempt(s)`:''} — ${alert.message||alert.reason||''}`;
         batchBox.appendChild(row);
       }
@@ -26,7 +26,8 @@
       const data=await summary.json();target.replaceChildren();
       for(const service of data.latest_batch?.services||[]){
         const metric=data.request_metrics[service.service];const row=document.createElement('p');
-        row.textContent=`${service.service} · ${service.status} · probe ${service.probe_ms}ms · RAM ${service.runtime?.working_set_bytes?Math.round(service.runtime.working_set_bytes/1048576)+'MB':'unmeasured'} · CPU ${service.cpu_percent_one_core??'—'}% of one core · requests ${metric?.sample_size||0} · p50 ${metric?.p50_ms??'—'}ms · p95 ${metric?.p95_ms??'—'}ms · p99 ${metric?.p99_ms??'—'}ms · server errors ${metric?.errors??'—'}`;target.appendChild(row);
+        const deferred=service.status==='NOT_DEPLOYED';row.className=deferred?'ops-deferred':'';  // F7-10: expected, not a failure
+        row.textContent=deferred?`${service.service} · not deployed (forwarding deferred)`:`${service.service} · ${service.status} · probe ${service.probe_ms}ms · RAM ${service.runtime?.working_set_bytes?Math.round(service.runtime.working_set_bytes/1048576)+'MB':'unmeasured'} · CPU ${service.cpu_percent_one_core??'—'}% of one core · requests ${metric?.sample_size||0} · p50 ${metric?.p50_ms??'—'}ms · p95 ${metric?.p95_ms??'—'}ms · p99 ${metric?.p99_ms??'—'}ms · server errors ${metric?.errors??'—'}`;target.appendChild(row);
       }
       records.textContent=JSON.stringify((await events.json()).items.slice(0,15),null,2);
     }catch(error){target.textContent=error.message;}
