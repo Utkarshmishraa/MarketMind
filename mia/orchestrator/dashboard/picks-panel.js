@@ -192,7 +192,8 @@
     c.stLine1 = el('span', 'pk-l1');
     c.stLine1.appendChild(c.stChip);
     c.stLine2 = el('span', 'pk-l2');
-    c.stLine2.appendChild(c.score);
+    c.partial = chip('pk-partial', 'partial'); c.partial.hidden = true;   // score_is_partial: some score components had no data
+    c.stLine2.append(c.score, c.partial);
     c.entry = span('pk-v pk-entry', '—'); c.sl = span('pk-v pk-sl', '—'); c.t1 = span('pk-v pk-t1', '—'); c.t2 = span('pk-v pk-t2', '—');
     c.rr = span('pk-v', '—');
     c.ltp = span('pk-v pk-ltpv', '—'); c.chg = span('pk-v pk-chg', '');
@@ -300,6 +301,9 @@
     put(c.stChip, sdef[0], q, sdef[2]);
     setClass(c.stChip, `pk-chip pk-status ${sdef[1]}`);
     put(c.score, num(p.score) ? `score ${Math.round(p.score * 10) / 10}` : 'score —', q, 'Rank score of the selection rules (UNPROVEN). Expand the row to see its parts.');
+    const miss = arr(p.score_missing).map(str).filter(Boolean);
+    c.partial.hidden = !(p.score_is_partial === true || miss.length);
+    put(c.partial, 'partial', true, `Partial score: no data for ${miss.join(', ') || 'some components'}; the rank was computed without them.`);
     const L = p.levels || {}, tg = arr(L.targets);
     put(c.entry, price(L.entry), q, 'Entry (trigger confirmation level)');
     put(c.sl, price(L.stop), q, 'Stop-loss');
@@ -371,6 +375,7 @@
     d.sig = {};
     cellEl.append(d.figs, d.ladder, d.cols, d.backtest, d.contract, d.tags, d.times, d.actions);
     e.detail.replaceChildren(cellEl);
+    window.MIA_COACH && MIA_COACH.attach(cellEl, {kind: 'pick', item: () => e.data});   // T-340 (information only)
     e.built = d;
   }
   const fillList = (ul, items, empty, key, d) => {
@@ -384,8 +389,10 @@
     if (!c || typeof c !== 'object') return '';
     const name = c.tradingsymbol || c.symbol || c.name;
     const bits = [];
+    const lot = Number(c.lot_size);   // the payload's own lot size (never assumed); unknown shows nothing
+    if (Number.isFinite(lot) && lot > 0) bits.push(`Lot ${lot}`);
     for (const [k, v] of Object.entries(c)) {
-      if (k === 'tradingsymbol' || k === 'symbol' || k === 'name') continue;
+      if (k === 'tradingsymbol' || k === 'symbol' || k === 'name' || k === 'lot_size') continue;
       if (typeof v === 'number' || typeof v === 'string') bits.push(`${words(k)} ${typeof v === 'number' ? price(v) : v}`);
       if (bits.length >= 6) break;
     }

@@ -20,6 +20,17 @@ Write-Host "`n  MarketMind update`n" -ForegroundColor White
 $branch = (& git -C $root rev-parse --abbrev-ref HEAD).Trim()
 if ($branch -eq 'HEAD' -or -not $branch) { Write-Host '  Detached checkout: git checkout main, then run this again.' -ForegroundColor Red; Done 1 }
 
+# A checkout left on a branch that does not exist on GitHub (6 Oct: product-review-2026-10 on the live machine) cannot pull,
+# and "up to date" would then deploy stale local code. Move such a checkout to main (kept aligned with GitHub main below).
+& git -C $root fetch --quiet origin 2>$null
+$onRemote = (& git -C $root rev-parse --verify --quiet "refs/remotes/origin/$branch" 2>$null)
+if (-not $onRemote) {
+  Write-Host "  Branch '$branch' is not on GitHub: switching this checkout to main (the release branch)." -ForegroundColor Yellow
+  cmd /c "git -C `"$root`" checkout main >nul 2>&1"
+  if ($LASTEXITCODE -ne 0) { Write-Host "  Could not switch to main (local changes?). Nothing was deployed. Run: git checkout main" -ForegroundColor Red; Done 1 }
+  $branch = (& git -C $root rev-parse --abbrev-ref HEAD).Trim()
+}
+
 . (Join-Path $PSScriptRoot 'MarketMind-Policy.ps1')
 # -Yes only skips the "press Enter" prompts; it never bypasses the freeze (an unattended run has no typed reason).
 $gate = Invoke-MmFreezeGate -Root $root -Action 'Update MarketMind' -Force:$Force -Reason $(if ($Reason) { $Reason } elseif ($env:MARKETMIND_FORCE_REASON_B64) { [Text.Encoding]::UTF8.GetString([Convert]::FromBase64String($env:MARKETMIND_FORCE_REASON_B64)) } else { '' }) -NonInteractive:$Yes -SkipLog:($env:MARKETMIND_UPDATE_REEXEC -eq '1')
@@ -113,12 +124,10 @@ foreach ($page in 'http://127.0.0.1:3000/news', 'http://127.0.0.1:4173/', 'http:
   try { $null = Invoke-WebRequest -UseBasicParsing $page -TimeoutSec 60; Write-Host "  [PASS] $page" -ForegroundColor Green }
   catch { Write-Host "  [FAIL] $page : $($_.Exception.Message)" -ForegroundColor Red; $bad++ }
 }
-# Desktop icons: new ones (e.g. Export/Import MarketMind Session) appear after an update, no Repair needed.
-& powershell.exe -NoProfile -ExecutionPolicy Bypass -File (Join-Path $root 'scripts\Install-DesktopLauncher.ps1') | Out-Null
-# T-230: the evening study publishes itself (weekdays 16:15 IST), so nobody has to carry files between machines.
-& powershell.exe -NoProfile -ExecutionPolicy Bypass -File (Join-Path $root 'scripts\Install-StudySchedule.ps1') | Out-Null
-# T-255: live machines only: the Windows-side WSL watchdog task (starts WSL/services in market hours; never shuts WSL down).
-& powershell.exe -NoProfile -ExecutionPolicy Bypass -File (Join-Path $root 'scripts\Install-WslWatchdog.ps1') | Out-Null
+# T-343: ONE shared implementation (MarketMind-Ops.ps1) registers the desktop icons, the evening study and the WSL watchdog
+# tasks; the same function runs at every MarketMind launch. -Force: an update always refreshes them.
+. (Join-Path $root 'scripts\MarketMind-Ops.ps1')
+try { [void](Invoke-MmEnsureRegistrations -Root $root -Distro $Distro -Force -SkipWsl) } catch { Write-Host "  [!] registrations: $($_.Exception.Message)" -ForegroundColor Yellow }
 if ($bad) { Write-Host "  $bad check(s) failed from Windows. Send this window's text to the developers (it already holds the verify report)." -ForegroundColor Red; Write-Host "`nUPDATE MARKETMIND: FAILED - $bad browser-path check(s) failed" -ForegroundColor Red; Done 1 }
 
 # 5 Oct 2026 ("handle everything via scripts"): everything that used to be typed after an update happens here, by itself.

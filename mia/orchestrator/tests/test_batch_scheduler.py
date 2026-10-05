@@ -174,3 +174,29 @@ def test_cli_list_and_unknown_job(capsys):
     assert cli.main(["list"]) == 0
     assert "market_events" in capsys.readouterr().out
     assert cli.main(["run", "--job", "nope"]) == 2
+
+
+def test_advisory_job_failure_is_a_warning_and_exit_zero(tmp_path, monkeypatch):
+    """T-342: an ADVISORY job failing all attempts is a WARNING (not an INCIDENT) and does not fail the chain."""
+    monkeypatch.setenv("ADVISORY_BATCH_JOBS", "a")
+    s = settings_for(tmp_path, [job(catch_up="latest", max_retries=1)])
+    events = []
+    code, outcomes, _ = runner(s, Exec([(2, "exit code 2"), (2, "exit code 2")]), at(date(2026, 10, 5)), events=events).run()
+    assert outcomes[0].status == FAILED and code == EXIT_OK
+    failed = [f for e, f in events if e == "batch_job_failed"]
+    assert failed[0]["severity"] == "WARNING" and failed[0]["advisory"] is True
+    monkeypatch.setenv("ADVISORY_BATCH_JOBS", "other")   # not listed: INCIDENT and exit 1 as before
+    (tmp_path / "x").mkdir()
+    s2 = settings_for(tmp_path / "x", [job(catch_up="latest")])
+    events = []
+    code, _, _ = runner(s2, Exec([(2, "exit code 2")]), at(date(2026, 10, 5)), events=events).run()
+    assert code == EXIT_FAILED and [f for e, f in events if e == "batch_job_failed"][0]["severity"] == "INCIDENT"
+
+
+def test_advisory_jobs_reads_ops_conf(tmp_path, monkeypatch):
+    from batch_scheduler.runner import advisory_jobs
+    monkeypatch.delenv("ADVISORY_BATCH_JOBS", raising=False)
+    conf = tmp_path / "ops.conf"
+    conf.write_text('FOO=1\nADVISORY_BATCH_JOBS="market_events, other"  # c\n', encoding="utf-8")
+    assert advisory_jobs(conf) == {"market_events", "other"}
+    assert advisory_jobs(tmp_path / "missing.conf") == set()

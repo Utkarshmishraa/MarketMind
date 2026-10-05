@@ -344,6 +344,18 @@ def build_router(config, service: IdeasService, live: IdeaStore) -> APIRouter:
         except Exception:  # an unreadable store means unknown, never "not banned"
             return {"date": day.isoformat(), "loaded": False, "symbols": set()}
 
+    async def _sizing_budget(risk: dict):
+        """(risk_budget config, computed budget) for the information-only sizing block; None when unreadable."""
+        try:
+            from orchestrator import risk_budget as rb, risk_budget_router as rbr
+            cfg = rb.load_config()
+            equity, source, note = rb.resolve_equity(cfg)
+            if equity is None:
+                equity, source, note = rb.resolve_equity(cfg, await rbr._fetch(cfg))
+            return cfg, rb.build_budget(cfg, risk, equity, source, note)
+        except Exception:  # noqa: BLE001 - the cards load without it
+            return None
+
     async def annotate_gate(store: IdeaStore, items: list[dict], mode: str) -> None:
         """T-181 phase 1: add item["risk_gate"] (PASS / BLOCK / UNAVAILABLE / N/A) to idea items. Never hides one,
         and a failure here only marks the verdict UNAVAILABLE; the inbox always loads."""
@@ -355,6 +367,7 @@ def build_router(config, service: IdeasService, live: IdeaStore) -> APIRouter:
             source = (gate.get("daily_loss_source") or {}).get(mode)
             day_ideas: dict[date, list[dict] | None] = {}
             raw_tracker, tracker_read = None, False
+            sizing_budget = None
             for item in items:
                 payload = item.get("payload") or {}
                 if not payload.get("idea_id"):
@@ -406,6 +419,11 @@ def build_router(config, service: IdeasService, live: IdeaStore) -> APIRouter:
                                                        if source is None else "today's realised loss is unknown")
                     item["risk_gate"] = risk_gate.evaluate(subject, context, risk)
                     _flag_invalid_levels(item, subject, idea)
+                    if item.get("status") == "PENDING_APPROVAL" and subject.get("event_type") in set(gate.get("entry_events") or []):
+                        sizing_budget = sizing_budget or await _sizing_budget(risk)   # T-323: display only, never decides
+                        if sizing_budget:
+                            from orchestrator import risk_budget as _rb
+                            item["sizing"] = _rb.item_sizing(sizing_budget[1], sizing_budget[0], subject, item.get("backtest"))
                 except Exception as exc:
                     item["risk_gate"] = {"verdict": "UNAVAILABLE", "checks": [], "config_source": None,
                                          "reasons": [f"risk gate could not be evaluated ({type(exc).__name__})"]}

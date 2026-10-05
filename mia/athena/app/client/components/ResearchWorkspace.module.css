@@ -18,7 +18,7 @@
 .workspace button { border: 1px solid var(--border-strong, var(--border)); border-radius: 7px; padding: 7px 10px; background: var(--surface-soft); color: var(--text); font: inherit; cursor: pointer; }
 .workspace button:disabled { opacity: .55; cursor: default; }
 .workspace button:focus-visible, .workspace input:focus-visible, .workspace textarea:focus-visible, .workspace summary:focus-visible, .workspace a:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
-.switcher button[aria-pressed='true'] { border-color: var(--accent); color: var(--accent); }
+.switcher button[aria-pressed='true'] { border-color: var(--text); color: var(--text); font-weight: 650; }
 .workspace .primary { background: var(--accent); color: var(--accent-ink); border-color: var(--accent); font-weight: 600; }
 .panes { flex: 1; min-height: 0; display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.15fr); gap: 12px; overflow: hidden; }
 .pane { min-height: 0; min-width: 0; display: flex; flex-direction: column; border: 1px solid var(--border); border-radius: 10px; background: var(--surface); overflow: hidden; }
@@ -58,7 +58,7 @@
 .fact { margin: 10px 0; overflow-wrap: anywhere; }
 .citation { margin-top: 10px; padding-left: 10px; border-left: 2px solid var(--border-strong); }
 .citation p { white-space: pre-wrap; }
-.citation a { color: var(--accent); font-size: 12px; display: inline-block; margin-top: 4px; }
+.citation a { color: var(--focus); font-size: 12px; display: inline-block; margin-top: 4px; }
 @media (max-width: 900px) {
   .workspace { gap: 8px; }
   .heading { gap: 8px; }

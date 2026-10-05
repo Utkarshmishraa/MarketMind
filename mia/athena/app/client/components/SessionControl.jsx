@@ -8,6 +8,7 @@ import PageHeader from './ui/PageHeader';
 import IconButton from './ui/IconButton';
 import ManualTradeJournal from './ManualTradeJournal';
 import styles from './SessionControl.module.css';
+import {istClock} from '@/lib/ist-format';
 
 // One place for everything the operator does on a market day. Each action states its warning in a
 // tooltip (hover or keyboard focus, linked with aria-describedby), so nothing is clicked without knowing the effect.
@@ -45,8 +46,7 @@ const PILLS = [
 ];
 
 const TONE = { PASS: 'good', FAIL: 'bad', UNKNOWN: 'warn' };
-const IST_TIME = { timeZone: 'Asia/Kolkata', hour: '2-digit', minute: '2-digit', hour12: false };
-const istTime = value => new Date(value).toLocaleTimeString('en-IN', IST_TIME);
+const istTime = value => istClock(value);
 const istNow = () => istTime(Date.now());
 
 const istDate = value => new Date(new Date(value).getTime() + 5.5 * 3600 * 1000).toISOString().slice(0, 10);
@@ -171,7 +171,7 @@ export default function SessionControl() {
     : 'Loading…';
 
   return <main className={styles.page}>
-    <PageHeader title="Session control" meta={meta}
+    <PageHeader title="Session control" meta={meta} purpose="Is everything ready for the trading day? Start with the status pills, then the checklist below."
       actions={<IconButton icon="refresh" label="Re-check everything (read-only)" busy={busy} onClick={load} />} />
 
     <div className={styles.strip}>

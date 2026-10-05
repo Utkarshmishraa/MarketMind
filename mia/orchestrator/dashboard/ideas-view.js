@@ -82,7 +82,7 @@
   // Hover-freeze (T-254 / "things kept jumping"): while the pointer is over a list, rows are not inserted into it or
   // removed from it; the change is applied when the pointer leaves or when the user clicks the "N new" pill.
   let applyNow = false;
-  const hovering = () => !applyNow && Boolean(deskLeft.matches(':hover'));   // anywhere in the left column: nothing shifts under the pointer
+  const hovering = () => !applyNow && Boolean(deskLeft.matches(':hover') || queueSec.matches(':hover') || alertsSec.matches(':hover'));   // anywhere in the left column: nothing shifts under the pointer
   const GHOST_MS = 30000;        // a closed position stays greyed in place at least this long (UI minimum when the server linger is 0)
   const QUEUE_GHOST_MS = 10000;  // a decided / lapsed queue row stays greyed in place this long
   // Queue classification (mirrors monitor.queue_kind on the server; the replay queue comes straight from /inbox).
@@ -199,6 +199,8 @@
   // chart that follows the selected row. A small status strip mount sits on top (other agents may fill it).
   const monitorBox = el('div', 'monitor desk');
   const deskLeft = el('div', 'desk-left');
+  // Polish (6 Oct): wide screens put the approval queue + alerts + chart dock in a right column (decide on the right, look on the left).
+  const deskRight = el('div', 'desk-right');
   const statusStrip = el('div', 'desk-status-strip');
   statusStrip.id = 'desk-status-strip';
   const sectionHead = (cls, text) => {
@@ -227,7 +229,7 @@
   const tableWrap = el('div', 'mon-table-wrap');
   const table = el('table', 'mon-table');
   const COLS = [['Name', 'col-name'], ['Side', 'col-side'], ['Qty · avg', 'col-qty'], ['LTP', 'col-ltp'], ['P&L', 'col-pnl'],
-    ['SL', 'col-sl'], ['T1', 'col-tg'], ['Verdict', 'col-verdict'], ['Last alert', 'col-last']];
+    ['Current stop', 'col-sl'], ['T1', 'col-tg'], ['Verdict', 'col-verdict'], ['Last alert', 'col-last']];
   const thead = el('thead');
   const headRow = el('tr');
   COLS.forEach(([name, cls]) => headRow.appendChild(el('th', cls, name)));
@@ -325,7 +327,8 @@
   alertsFlood.hidden = true;
   alertsSec.append(alertsSummary, alertsTools, alertsFlood, alertsFeed);
   const replayOnly = el('p', 'mon-note replay-only', 'REPLAY / TEST DATA below. Your live positions, approved ideas and alerts stay on top; replay rows never link to a position.');
-  deskLeft.append(activeSec, waitSec, replayOnly, queueSec, watchSec, alertsSec);
+  deskLeft.append(activeSec, waitSec, replayOnly, watchSec);
+  deskRight.append(queueSec, alertsSec);
 
   // ── MIA ideas (paper) ─────────────────────────────────────────────────────────────────────────────────────────────
   const ideasSec = el('details', 'mon-section mon-ideas');
@@ -367,7 +370,7 @@
   historyGroup.hidden = true;
   ideasSec.append(ideasSummary, ideasTools, pendingDetails, liveGroup, historyGroup);
 
-  monitorBox.append(statusStrip, deskLeft);   // the dock is appended by the chart-dock block below
+  monitorBox.append(statusStrip, deskLeft, deskRight);   // the dock is appended by the chart-dock block below
   host.replaceChildren(header, banner, monitorBox, ideasSec, report);
 
   // ── charts: created once, data updated in place; removed only with their row/card or on a mode switch ────────────
@@ -467,7 +470,7 @@
   const dockLegend = el('div', 'dock-legend');
   const dockDetail = el('div', 'dock-detail');
   dockSec.append(dockHead, dockLevels, dockArea, dockStatus, dockLegend, dockDetail);
-  monitorBox.appendChild(dockSec);
+  deskRight.appendChild(dockSec);
   const syncTabs = () => { for (const [label, b] of Object.entries(tfButtons)) b.setAttribute('aria-pressed', String(dock.tf === label)); };
   syncTabs();
   function setExpanded(on) {
@@ -481,31 +484,49 @@
   document.addEventListener('keydown', event => { if (event.key === 'Escape' && dock.expanded) setExpanded(false); });
 
   const itemTimeIso = item => item.event_at || item.received_at;
-  const lotsFit = s => s && typeof s === 'object'
-    ? `Risk at stop ${money(s.risk_at_stop)} · budget ${money(s.budget)} · ${num(s.lots_that_fit) ? `${s.lots_that_fit} lot(s) fit` : 'lots that fit unknown'}${s.flag ? ` · ${words(s.flag)}` : ''}` : '';
+  // T-323: the additive information-only `sizing` block (risk_budget.item_sizing). The Rs 1,500 / 2,500 risk-gate ceilings still decide.
+  const sizingText = s => {
+    const unit = s.unit === 'shares' ? 'shares' : 'lots', n = v => (num(v) ? v.toLocaleString('en-IN', {maximumFractionDigits: 1}) : '—');
+    if (s.fit === 'DOES_NOT_FIT') return `Sizing (info): does not fit · one ${unit === 'shares' ? 'share' : 'lot'} ${money(s.one_lot_notional)}${s.reason ? ` · ${s.reason}` : ''}`;
+    if (!num(s.lots_that_fit)) return `Sizing (info): not available${s.reason ? ` · ${s.reason}` : (s.notes || [])[0] ? ` · ${s.notes[0]}` : ''}`;
+    return `Sizing (info): ${n(s.lots_that_fit)} ${unit} (by risk ${n(s.lots_that_fit_by_risk)} · by capital ${n(s.lots_that_fit_by_capital)}${s.binding ? ` · binding ${s.binding}` : ''})`
+      + `${num(s.one_lot_notional) ? ` · one ${unit === 'shares' ? 'share' : 'lot'} ${money(s.one_lot_notional)}` : ''}${num(s.required_reward_risk) ? ` · needs R:R ≥ ${s.required_reward_risk}` : ''}${s.reason ? ` · ${s.reason}` : ''}`;
+  };
+  const isNewSizing = s => s && typeof s === 'object' && ('fit' in s || s.information_only);
+  const lotsFit = s => (isNewSizing(s) ? sizingText(s) : s && typeof s === 'object'
+    ? `Risk at stop ${money(s.risk_at_stop)} · budget ${money(s.budget)} · ${num(s.lots_that_fit) ? `${s.lots_that_fit} lot(s) fit` : 'lots that fit unknown'}${s.flag ? ` · ${words(s.flag)}` : ''}` : '');
   // T-331 (R-096): the server's early-exit warning (config/early_exit.yaml), shown as text only; the rule stop is unchanged.
   const earlyExitText = r => {
     const w = !r.closing && r.early_exit && Array.isArray(r.early_exit.active) ? r.early_exit.active[0] : null;
     return w ? `Consider exiting before the stop: ${w.reason}${r.early_exit.active.length > 1 ? ` (+${r.early_exit.active.length - 1} more)` : ''}` : '';
   };
+  // T-335: the idea / position `stop` is the CURRENT stop (it trails to cost and to the previous target); the stop at entry is
+  // `initial_stop`. A trailed stop at or above entry is protection, not an error. Text only; no rule is changed here.
+  // Contract lot size straight from the payload (contract.lot_size / lot_size / the quote block's lot size); never assumed.
+  const lotOf = (...cands) => { for (const v of cands) { const n = Number(v); if (Number.isFinite(n) && n > 0) return n; } return null; };
+  const lotFig = n => (n ? [['Lot', String(n)]] : []);
+  const initialStopText = o => (o && o.stop_trailed && num(o.initial_stop) ? `Initial stop ${price(o.initial_stop)}` : '');
+  const levelsIssueText = o => (o && o.levels_valid === false && o.levels_issue
+    ? (o.levels_issue === 'LEVELS_NOT_PRICED' ? 'Levels not priced yet' : `Invalid levels: ${words(o.levels_issue).toLowerCase()}`) : '');
   function posDesc(r) {
     const t = r.targets || [], now = r.current_stop ?? r.trailing_stop;
     const v = r.verdict;
     return {key: `pos:${r.key}`, kind: 'position', title: r.name || r.tradingsymbol || '—', tradingsymbol: r.tradingsymbol, exchange: r.exchange,
-      sub: `${r.side || ''} ${num(r.quantity) ? r.quantity : ''} @ ${price(r.avg_price)}${r.closing ? ' · closed' : ''}`,
+      sub: `${r.side || ''} ${num(r.quantity) ? r.quantity : ''} @ ${price(r.avg_price)}${lotOf(r.lot_size) ? ` · Lot ${lotOf(r.lot_size)}` : ''}${r.closing ? ' · closed' : ''}`,
       token: r.instrument_token, ideaId: r.link?.idea_id || null, instrument: 'contract', optionLike: r.kind === 'OPTION' || r.exchange === 'NFO',
       levels: {entry: r.avg_price, stop: r.stop ?? now, trail: num(now) && num(r.stop) && now !== r.stop ? now : null, targets: t},
       headline: r.closing ? 'Position closed' : v?.action ? `${v.action}${v.headline ? ` — ${v.headline}` : ''}` : 'Verdict unavailable (the Tracker needs LTP, average price and a stop)',
       tone: r.closing ? 'na' : VERDICT_TONE[v?.action] || 'na',
       figures: [['LTP', price(r.ltp)], ['Open P&L', `${signedMoney(r.pnl)}${num(r.pnl_pct) ? ` (${r.pnl_pct > 0 ? '+' : ''}${r.pnl_pct.toFixed(1)}%)` : ''}`],
-        ['Avg', price(r.avg_price)], ['SL', price(now ?? r.stop)], ['T1', price(t[0])], ['T2', price(t[1])]],
-      lines: [earlyExitText(r), lotsFit(r.sizing), r.opened_at ? `Opened ${stamp(r.opened_at)}` : 'Carried from an earlier session',
+        ['Avg', price(r.avg_price)], ...lotFig(lotOf(r.lot_size)), ['Current stop', price(now ?? r.stop)], ...(initialStopText(r) ? [['Initial stop', price(r.initial_stop)]] : []),
+        ['T1', price(t[0])], ['T2', price(t[1])]],
+      lines: [earlyExitText(r), levelsIssueText(r), lotsFit(r.sizing), r.opened_at ? `Opened ${stamp(r.opened_at)}` : 'Carried from an earlier session',
         ...(r.idea?.reasons || []).slice(0, 3)].filter(Boolean), stale: r.quote_stale};
   }
   function waitDesc(w) {
     const idea = w.idea || {};
     return {key: `wait:${w.key}`, kind: 'waiting', title: idea.name || w.tradingsymbol || w.idea_id, tradingsymbol: w.tradingsymbol, exchange: 'NFO',
-      sub: `approved ${stamp(w.approved_at)} · waiting for your entry`, token: idea.instrument_token, ideaId: w.idea_id, instrument: 'contract', optionLike: true,
+      sub: `approved ${stamp(w.approved_at)} · waiting for your entry${lotOf(idea.contract?.lot_size, idea.lot_size) ? ` · Lot ${lotOf(idea.contract?.lot_size, idea.lot_size)}` : ''}`, token: idea.instrument_token, ideaId: w.idea_id, instrument: 'contract', optionLike: true,
       levels: {entry: idea.entry, stop: idea.stop, trail: null, targets: idea.targets || []},
       headline: w.entry_condition || 'Approved — waiting for entry', tone: 'na',
       figures: [['Entry', price(idea.entry)], ['SL', price(idea.stop)], ['T1', price((idea.targets || [])[0])], ['T2', price((idea.targets || [])[1])]],
@@ -526,7 +547,8 @@
       sub: `${c?.option_type ? `BUY ${c.option_type}` : pay.side ? `${pay.side} stock` : words(item.category)} · idea ${stamp(itemTimeIso(item))}`,
       token: c?.instrument_token, ideaId: pay.idea_id || null, instrument: c ? 'contract' : 'underlying', optionLike: Boolean(c),
       levels: {entry, stop, trail: null, targets}, headline: `${words(pay.event_type || item.category)} · awaiting your decision`, tone: 'na',
-      figures: [['Entry', price(entry)], ['SL', price(stop)], ['T1', price(targets[0])], ['T2', price(targets[1])], ['R:R', rr ? rr.toFixed(2) : '—']],
+      figures: [['Entry', price(entry)], ['SL', price(stop)], ['T1', price(targets[0])], ['T2', price(targets[1])], ['R:R', rr ? rr.toFixed(2) : '—'],
+        ...lotFig(c ? lotOf(c.lot_size, item.liquidity?.lot_size) : null)],
       lines: (pay.detail?.reasons || idea?.reasons || []).slice(0, 3)};
   }
   function resolveDesc(key) {
@@ -736,7 +758,7 @@
     return `${idea.side === 'BUY' ? 'A trade below' : 'A trade above'} ${money(idea.stop)} (current stop). A flash trade converts to Short Term only while the daily trend holds; the flash loss is then recorded.`;
   }
   const cardSig = idea => JSON.stringify([idea.status, idea.stored_status, idea.contract_state, idea.contract_reason,
-    (idea.events || []).length, idea.events?.at(-1)?.event_id, idea.stop, idea.targets, idea.approval, notified(idea), idea.score]);
+    (idea.events || []).length, idea.events?.at(-1)?.event_id, idea.stop, idea.initial_stop, idea.stop_trailed, idea.levels_valid, idea.levels_issue, idea.targets, idea.approval, notified(idea), idea.score]);
 
   function cardSummary(idea) {
     const last = idea.events.at(-1);
@@ -749,6 +771,7 @@
     const head = el('div', 'idea-row idea-head-row');
     head.append(el('span', 'idea-side', action), el('strong', 'idea-label', label), ...kiteSymbolBits(idea.contract));
     const chips = el('div', 'idea-row idea-chips');
+    if (lotOf(idea.contract?.lot_size)) chips.appendChild(el('span', 'idea-chip idea-lot', `Lot ${lotOf(idea.contract.lot_size)}`));
     chips.append(el('span', 'idea-chip idea-paper', 'PAPER · not your trade'),
       el('span', 'idea-status', `${idea.status}${last?.type ? ` · ${words(last.type)}` : ''}`),
       el('span', `idea-notify ${notified(idea) ? 'is-notified' : 'is-tracked'}`, notified(idea) ? 'INBOX EVENT' : 'TRACKED ONLY'));
@@ -768,12 +791,14 @@
       const target = idea.events.filter(e => /^TARGET(?:_\d+)?_HIT$/.test(e.type)).at(-1);
       chips.appendChild(el('span', 'idea-target', `Recorded ${words(target.type)}`));
     }
+    if (levelsIssueText(idea)) chips.appendChild(Object.assign(el('span', 'idea-chip is-invalid', levelsIssueText(idea)), {title: 'The levels stored for this idea are not coherent (stop below entry below Target 1 for a buy). It is never approvable.'}));
     chips.appendChild(el('span', 'idea-when', `Triggered ${ist(idea.entry_at)}`));
     const kpis = el('div', 'idea-kpis');
-    for (const [name, value] of [['Entry', money(idea.entry)], ['Stop', money(idea.stop)],
+    for (const [name, value] of [['Entry', money(idea.entry)], ['Current stop', money(idea.stop)],
       ['Targets', (idea.targets || []).map(money).join(' / ') || '—'], ['Score', idea.score != null ? String(idea.score) : '—']]) {
       const cell = el('div', 'idea-kpi');
       cell.append(el('span', 'idea-kpi-label', name), el('span', 'idea-kpi-value', value));
+      if (name === 'Current stop' && initialStopText(idea)) cell.appendChild(el('span', 'idea-kpi-sub', initialStopText(idea)));
       kpis.appendChild(cell);
     }
     summary.append(head, chips, kpis, el('div', 'idea-expand', 'Evidence, lifecycle & charts ›'));
@@ -783,10 +808,10 @@
     const info = el('div', 'idea-info');
     const identity = el('p', 'idea-identity', `Instrument: ${identityText(idea)}`);
     const opened = idea.events[0]?.detail || {};
-    const initialStop = opened.stop ?? idea.stop;
-    const stopText = initialStop === idea.stop ? money(idea.stop) : `${money(initialStop)} (now ${money(idea.stop)})`;
+    const initialStop = num(idea.initial_stop) ? idea.initial_stop : opened.stop ?? idea.stop;
+    const stopText = initialStop === idea.stop ? `Current stop ${money(idea.stop)}` : `Initial stop ${money(initialStop)} · Current stop ${money(idea.stop)}`;
     const targets = (idea.horizon === 'SHORT_TERM' && opened.targets) ? `${opened.targets.map(money).join(' / ')} → revised ${idea.targets.map(money).join(' / ')}` : (idea.targets || []).map(money).join(' / ');
-    const levels = el('p', 'idea-levels', `Entry ${money(idea.entry)} · Stop ${stopText} · Target${(idea.targets || []).length > 1 ? 's' : ''} ${targets}`);
+    const levels = el('p', 'idea-levels', `Entry ${money(idea.entry)} · ${stopText} · Target${(idea.targets || []).length > 1 ? 's' : ''} ${targets}`);
     const why = el('div', 'idea-commentary');
     if (NOT_LIVE.has(idea.status)) why.appendChild(el('p', 'approval-invalid', `Not live: ${idea.contract_reason || words(idea.status).toLowerCase()} (stored status ${idea.stored_status || '—'}).`));
     why.append(el('h4', null, 'Why it triggered'));
@@ -1107,6 +1132,38 @@
     const rr = num(entry) && num(stop) && num(targets[0]) && entry !== stop ? Math.abs(targets[0] - entry) / Math.abs(entry - stop) : null;
     return {pay, idea, c, d, entry, stop, targets, rr};
   }
+  // T-278 / T-318 / T-335: server blockers on an entry card (blocked_by LIQUIDITY_THIN / LIQUIDITY_NO_QUOTE / INVALID_LEVELS).
+  // The server answers 409 to an approve anyway and there is no override, so the button is disabled with the reason.
+  function approveBlockReason(item) {
+    const codes = Array.isArray(item.blocked_by) ? item.blocked_by.filter(Boolean) : [];
+    if (!codes.length) return '';
+    return codes.map(code => {
+      if (code === 'INVALID_LEVELS') return `Invalid levels${item.levels_issue ? `: ${words(item.levels_issue).toLowerCase()}` : ''} (stop below entry below Target 1 for a buy)`;
+      if (code.startsWith('LIQUIDITY_')) {
+        const why = (item.liquidity?.reasons || []).filter(Boolean).join('; ');
+        return `${code === 'LIQUIDITY_NO_QUOTE' ? 'No usable live quote' : 'Quote too thin'}${why ? `: ${why}` : ''}`;
+      }
+      return words(code).toLowerCase();
+    }).join(' · ');
+  }
+  const pctText = v => (num(v) ? `${v.toFixed(2)}%` : '—');
+  const lotsText = v => (num(v) ? v.toLocaleString('en-IN', {maximumFractionDigits: 1}) : '—');
+  // Compact live-quote line for an option entry: verdict chip, spread %, volume and OI in lots against the configured limits.
+  function quoteLine(item) {
+    const q = item.liquidity;
+    if (!q || typeof q !== 'object') return null;
+    const verdict = String(q.verdict || 'NO_QUOTE').toUpperCase(), lim = q.limits || {};
+    const line = el('p', 'approval-quote');
+    const chip = el('span', `idea-chip quote-chip quote-${verdict.toLowerCase()}`, `Quote ${words(verdict)}`);
+    chip.title = (q.reasons || []).join('\n') || `Live quote ${verdict}`;
+    const lim_ = (v, unit) => (num(v) ? ` (limit ${unit === '%' ? `≤ ${v}%` : `≥ ${v}`})` : '');
+    const text = verdict === 'NO_QUOTE' && !num(q.spread_pct) ? 'no usable live quote — fail closed'
+      : `spread ${pctText(q.spread_pct)}${lim_(lim.max_spread_pct, '%')} · volume ${lotsText(q.volume_lots)} lots${lim_(lim.min_volume_lots)} · OI ${lotsText(q.oi_lots)} lots${lim_(lim.min_oi_lots)}`;
+    line.append(chip, el('span', 'quote-text', text));
+    if (q.as_of) line.appendChild(el('span', 'quote-asof', ` · as of ${stamp(q.as_of)}`));
+    if (verdict !== 'OK' && (q.reasons || []).length) line.title = q.reasons.join('\n');
+    return line;
+  }
   // T-179 approval card: contract, levels, 1-lot risk against the daily loss limit, reasons, invalidation and the
   // idea chart. Built only when the row is opened.
   function approvalBody(row, item, handles) {
@@ -1119,10 +1176,20 @@
     if (c?.tradingsymbol) head.append(el('strong', 'idea-label', kiteName(c) || c.tradingsymbol));
     head.appendChild(el('span', 'idea-chip', words(pay.event_type || item.category)));
     const expiry = kiteExpiry(c?.expiry) || c?.expiry_display;
-    if (expiry) head.appendChild(el('span', 'idea-chip', `exp ${expiry}${c.lot_size ? ` · lot ${c.lot_size}` : ''}`));
+    if (expiry) head.appendChild(el('span', 'idea-chip', `exp ${expiry}`));
+    if (c && lotOf(c.lot_size, item.liquidity?.lot_size)) head.appendChild(el('span', 'idea-chip idea-lot', `Lot ${lotOf(c.lot_size, item.liquidity?.lot_size)}`));
     if (item.contract_state && item.contract_state !== 'VALID') head.appendChild(el('span', `idea-chip ${item.contract_state === 'UNVERIFIED' ? 'is-unverified' : 'is-invalid'}`,
       item.contract_state === 'UNVERIFIED' ? 'contract not verified' : `contract ${words(item.contract_state).toLowerCase()}`));
     box.appendChild(head);
+    const blockWhy = approveBlockReason(item);
+    if (blockWhy) box.appendChild(el('p', 'approval-invalid approval-blocked', `Cannot be approved: ${blockWhy}. No override.`));
+    const quote = quoteLine(item);
+    if (quote) box.appendChild(quote);
+    if (isNewSizing(item.sizing)) {
+      const sz = el('p', `approval-sizing${item.sizing.fit === 'DOES_NOT_FIT' ? ' is-nofit' : ''}`, sizingText(item.sizing));
+      sz.title = item.sizing.decides || 'Information only: the Rs 1,500 per trade / Rs 2,500 per day risk-gate ceilings still decide.';
+      box.appendChild(sz);
+    }
     const gate = gateBlock(item);
     if (gate) box.appendChild(gate);
     const backtest = backtestBlock(item);
@@ -1170,6 +1237,7 @@
     }
     const raw = el('details', 'approval-raw');
     raw.append(el('summary', null, 'Notification text'), el('pre', 'inbox-message', item.message));
+    window.MIA_COACH && MIA_COACH.attach(box, {kind: 'approval', item, levels: {entry, stop, targets, rr, lotRisk: num(entry) && num(stop) && c?.lot_size ? Math.abs(entry - stop) * c.lot_size : null}, limits: () => riskLimits});   // T-340 (information only)
     row.append(box, raw);
     row.appendChild(el('p', 'mon-note dock-hint', 'The chart for this idea is in the chart panel (select the row).'));
   }
@@ -1180,7 +1248,9 @@
   let queueShowAll = false;   // display only: "show all" lifts the fold and the cap (nothing is ever dropped)
   const queueSig = (item, kind) => JSON.stringify([kind, foldCounts.get(item.event_id) || 0, item.status, item.title, item.contract_state, item.risk_gate?.verdict,
     (item.risk_gate?.reasons || []).join('|'), item.payload?.backtest_gate?.verdict, item.payload?.backtest_hold?.code,
-    item.payload?.event_type, item.payload?.price, item.payload?.detail?.stop, item.payload?.detail?.targets]);
+    item.payload?.event_type, item.payload?.price, item.payload?.detail?.stop, item.payload?.detail?.targets,
+    (item.blocked_by || []).join('|'), item.levels_issue, item.liquidity?.verdict, item.liquidity?.spread_pct, item.liquidity?.volume_lots, item.liquidity?.oi_lots,
+    item.sizing?.fit, item.sizing?.lots_that_fit, item.sizing?.binding]);
 
   function overrideBox(entry, item, label) {
     if (entry.row.querySelector('.override-box')) return;
@@ -1207,6 +1277,7 @@
     if (c?.tradingsymbol) parts.push(...kiteSymbolBits(c));
     const sideText = c?.option_type ? `BUY ${c.option_type}` : pay.side ? `${pay.side} stock` : words(item.category).toLowerCase();
     parts.push(el('span', `q-side${c?.option_type === 'PE' ? ' is-pe' : ''}`, sideText));
+    if (c && lotOf(c.lot_size, item.liquidity?.lot_size)) parts.push(el('span', 'idea-chip idea-lot', `Lot ${lotOf(c.lot_size, item.liquidity?.lot_size)}`));
     if (pay.event_type) parts.push(el('span', 'idea-chip', words(pay.event_type)));
     const folded = foldCounts.get(item.event_id);
     if (folded) parts.push(Object.assign(el('span', 'alert-count', `×${folded + 1}`), {title: `${folded} earlier idea${folded === 1 ? '' : 's'} for the same symbol and direction folded into this row (newest shown). Use "show all" to list them.`}));
@@ -1240,11 +1311,16 @@
       {title: item.contract_state === 'UNVERIFIED' ? 'Instrument list unavailable (no Kite session): not verified, not assumed valid' : ''}));
     }
     if (mode === 'replay') parts.push(el('span', 'idea-chip is-test', 'TEST'));
+    const blockWhy = approveBlockReason(item);
+    if (item.liquidity?.verdict) parts.push(Object.assign(el('span', `idea-chip quote-chip quote-${String(item.liquidity.verdict).toLowerCase()}`,
+      `Quote ${words(item.liquidity.verdict)}${num(item.liquidity.spread_pct) ? ` · ${pctText(item.liquidity.spread_pct)}` : ''}`), {title: (item.liquidity.reasons || []).join('\n') || 'Live quote at approval'}));
+    if (blockWhy) parts.push(Object.assign(el('span', 'q-gate gate-block', 'Blocked'), {title: blockWhy}));
     const actions = el('span', 'q-actions');
     if (!entry.done && item.status === 'PENDING_APPROVAL') {
       const blocked = item.risk_gate?.verdict === 'BLOCK';
       const approve = el('button', `btn btn-primary${blocked ? ' gate-override' : ''}`, blocked && enforce() ? 'Approve anyway…' : blocked ? 'Approve anyway' : 'Approve');
       if (blocked) approve.title = `Risk gate BLOCK:\n${(item.risk_gate.reasons || []).join('\n')}`;
+      if (blockWhy) { approve.disabled = true; approve.title = `Cannot approve: ${blockWhy}`; approve.classList.remove('gate-override'); approve.textContent = 'Approve'; }
       const reject = el('button', 'btn', 'Reject');
       approve.type = reject.type = 'button';
       approve.addEventListener('click', event => {
@@ -1470,7 +1546,8 @@
   const ageText = s => num(s) ? (s < 90 ? `${Math.round(s)}s` : `${Math.round(s / 60)}m`) : '';
 
   function activeCells(r) {
-    const lots = num(r.lots) ? ` (${r.lots} lot${r.lots === 1 ? '' : 's'})` : '';
+    const lotSz = lotOf(r.lot_size);
+    const lots = num(r.lots) ? ` (${r.lots} lot${r.lots === 1 ? '' : 's'}${lotSz ? ` × ${lotSz}` : ''})` : (lotSz ? ` (Lot ${lotSz})` : '');
     const stopNow = r.current_stop ?? r.stop;
     const t = r.targets || [];
     const v = r.verdict;
@@ -1481,7 +1558,7 @@
       pnl: [signedMoney(r.pnl),
         num(r.pnl) ? (r.pnl > 0 ? 'pos' : r.pnl < 0 ? 'neg' : '') : '', `Open P&L from the Tracker (gross, costs not included)${num(r.pnl_pct) ? ` · ${r.pnl_pct > 0 ? '+' : ''}${r.pnl_pct.toFixed(1)}%` : ''}`],
       sl: [`${price(stopNow)}${num(r.trailing_stop) ? ' ↑' : ''}`, '',
-        `Rule stop ${price(r.stop)} · current ${price(r.current_stop)} · trailing ${num(r.trailing_stop) ? price(r.trailing_stop) : 'not moved'}${r.levels_status ? ` · levels ${r.levels_status}` : ''}`],
+        `Current stop ${price(stopNow)}${initialStopText(r) ? ` · ${initialStopText(r)}` : ''} · rule stop ${price(r.stop)} · trailing ${num(r.trailing_stop) ? price(r.trailing_stop) : 'not moved'}${r.levels_status ? ` · levels ${r.levels_status}` : ''}`],
       tg: [price(t[0]), '', t.length ? `Targets ${t.map(price).join(' / ')}` : 'No MIA targets for this position'],
       last: [last ? `${words(last.type)} ${hhmm(last.at)}` : '—', '', last ? `${words(last.type)} at ${ist(last.at)}` : 'No alert yet'],
       verdict: r.closing ? ['CLOSED', 'closed', 'Closed · leaves the table shortly']
@@ -1593,8 +1670,9 @@
       : v ? `${v.action} — ${v.headline}` : 'Verdict unavailable: the Tracker needs LTP, average price and a stop. Nothing is inferred.'));
     const facts = [
       `Opened ${r.opened_at ? ist(r.opened_at) : r.first_seen ? `before ${ist(r.first_seen)} (carried from an earlier session)` : '—'}`,
-      `Stops: rule ${price(r.stop)} · current ${price(r.current_stop)} · trailing ${num(r.trailing_stop) ? price(r.trailing_stop) : 'not moved'}`,
+      `Current stop ${price(r.current_stop ?? r.stop)}${initialStopText(r) ? ` · ${initialStopText(r)}` : ''} · rule stop ${price(r.stop)} · trailing ${num(r.trailing_stop) ? price(r.trailing_stop) : 'not moved'}`,
       `Targets ${(r.targets || []).map(price).join(' / ') || '—'}${r.levels_status ? ` · levels ${r.levels_status}` : ''}`];
+    if (levelsIssueText(r)) facts.push(levelsIssueText(r));
     if (r.contract_state && r.contract_state !== 'VALID') facts.push(`Contract ${words(r.contract_state).toLowerCase()}: ${r.contract_reason || ''}`);
     const early = earlyExitText(r);
     if (early) parts.push(el('p', 'mon-verdict-line tone-bad early-exit-line', early));
@@ -1635,6 +1713,7 @@
     charts.addEventListener('click', () => { selectKey(`pos:${r.key}`); dockSec.scrollIntoView({block: 'nearest'}); });
     parts.push(charts);
     entry.dtd.replaceChildren(...parts);
+    window.MIA_COACH && MIA_COACH.attach(entry.dtd, {kind: 'position', item: r});   // T-340 (information only)
   }
   // T-254 (R-081): latest entry on top; carried positions below, newest first-seen first. The key is an immutable
   // timestamp, never P&L / verdict / last alert, so a row only moves when it enters or leaves the list.
@@ -1734,7 +1813,7 @@
     if (!rows.length) {
       activeNote.hidden = false;
       activeNote.dataset.tone = '';
-      setText(activeNote, `No open positions in Kite · ${data.counts?.waiting ?? 0} approved idea(s) waiting for entry.`);
+      setText(activeNote, `No open trades: watch the picks · ${data.counts?.waiting ?? 0} approved idea(s) waiting for entry.`);
     } else activeNote.hidden = true;
   }
 
@@ -1861,6 +1940,17 @@
   let alertsLoaded = false, lastAlertList = [];
   const ACKS = (() => { try { return new Set(JSON.parse(localStorage.getItem('alert-acks') || '[]')); } catch { return new Set(); } })();
   const saveAcks = () => { try { localStorage.setItem('alert-acks', JSON.stringify([...ACKS].slice(-300))); } catch {} };
+  // T-283 hooks #1-#3 (docs/designs/T-283-hooks.md): the server acknowledgement (alert-acks.js, loaded after this file, so
+  // always called lazily) also counts, so another device's / a reloaded browser's ack clears badges and the tab title.
+  // The server key is the group's first event id and its real event type, never the visible row text.
+  const serverAcked = g => Boolean(window.MIA_ALERT_ACKS?.isAckedGroup?.(g));
+  const isAcked = g => ACKS.has(g.id) || serverAcked(g);
+  const isSnoozed = g => g.tier !== 'critical' && Boolean(window.MIA_ALERT_ACKS?.isSnoozed?.(g.id));   // CRITICAL is never snoozed
+  const ackGroup = g => {
+    ACKS.add(g.id);
+    window.MIA_ALERT_ACKS?.ack?.(g.id, {symbol: alertName(g.latest), kind: g.latest.event_type, tier: g.tier});
+  };
+  window.addEventListener('mia-alert-acks', () => { if (alertsLoaded) renderAlerts(lastAlertList); });   // server state changed: repaint badges and rows in place
   const CRITICAL_RE = /(STOP_HIT|LOSS_EXIT|LIMIT_LOSS|EXIT|STOPPED)/;
   const ACTION_RE = /(TARGET|TRAIL|BOOK|DAILY|LIMIT|STOP_NEAR|STOP_ADVISED|EARLY_EXIT)/;
   // The server stamps `tier` on every alert. This fallback (an older server, or an invalid alerts.yaml) fails towards
@@ -1927,8 +2017,8 @@
   soundBox.addEventListener('change', () => { setPref('alert-sound', soundBox.checked); if (soundBox.checked) beep(); });
   const baseTitle = document.title;
   function updateAlertBadges(groups) {
-    const critical = groups.filter(g => g.tier === 'critical' && !ACKS.has(g.id)).length;
-    const action = groups.filter(g => g.tier === 'action' && !ACKS.has(g.id)).length;
+    const critical = groups.filter(g => g.tier === 'critical' && !isAcked(g)).length;
+    const action = groups.filter(g => g.tier === 'action' && !isAcked(g) && !isSnoozed(g)).length;   // a snoozed ACTION stays quiet until the snooze ends
     // tab title: CRITICAL count only; ACTION is a quiet dot; INFO never
     document.title = critical ? `(${critical}) ${baseTitle}` : action ? `● ${baseTitle}` : baseTitle;
     return {critical, action};
@@ -1966,7 +2056,7 @@
     }
   }
   function paintRow(entry, g, tier) {
-    const a = g.latest, acked = ACKS.has(g.id);
+    const a = g.latest, acked = isAcked(g);
     const sig = JSON.stringify([g.count, g.last, tier, acked, alertName(a)]);
     if (entry.sig === sig) return;
     entry.sig = sig;
@@ -1979,7 +2069,8 @@
     ack.type = 'button';
     ack.title = acked ? 'Acknowledged' : 'Acknowledge: stops the highlight (the row stays in the feed)';
     ack.disabled = acked;
-    ack.addEventListener('click', event => { event.stopPropagation(); ACKS.add(g.id); saveAcks(); renderAlerts(lastAlertList); });
+    ack.addEventListener('click', event => { event.stopPropagation(); ackGroup(g); saveAcks(); renderAlerts(lastAlertList); });
+    node.dataset.groupId = String(g.id); node.dataset.eventType = String(a.event_type || ''); node.dataset.tier = tier;   // the server key: alert-acks.js decorates by it
     node.replaceChildren(el('span', 'alert-time', stamp(a.event_at)), el('span', 'alert-tier', tier === 'critical' ? 'CRITICAL' : tier === 'action' ? 'ACTION' : 'info'),
       el('span', 'alert-type', words(a.event_type || '')), el('span', 'alert-name', alertName(a)), ...(count ? [count] : []), el('span', 'mon-chip', kind), ack);
     node.title = `${a.title || ''}${a.event_at ? ` · ${ist(a.event_at)} IST` : ''}${a.tradingsymbol ? ` · ${a.tradingsymbol}` : ''} · alert only, nothing to approve`;
@@ -2002,7 +2093,7 @@
       if (!entry) {
         entry = {node: el('div', 'alert-row'), sig: null, group: g};
         alertRows.set(g.id, entry);
-        if (alertsLoaded && g.tier === 'critical' && !ACKS.has(g.id)) newCritical = true;   // no flashing: sound / title only
+        if (alertsLoaded && g.tier === 'critical' && !isAcked(g)) newCritical = true;   // no flashing: sound / title only
       }
       entry.group = g;
       paintRow(entry, g, g.tier);
@@ -2049,10 +2140,40 @@
     if (newCritical && soundBox.checked && soundAllowed()) beep();
   }
   ackAll.addEventListener('click', () => {
-    groupAlerts(lastAlertList).forEach(g => ACKS.add(g.id));
+    groupAlerts(lastAlertList).forEach(g => { if (!isAcked(g)) ackGroup(g); });
     saveAcks();
     renderAlerts(lastAlertList);
   });
+
+  // T-333 (R-098): INFO line "N new observed signals" (counts from GET /api/orchestrator/observed-signals, handed over by
+  // observed-panel.js in the `mia-observed-counts` event so the endpoint is read once). Collapsed, no sound, no badge, no
+  // title change, and no Approve: an observed signal is never approvable. "New" = more than this browser tab has looked at today.
+  const obsLine = el('details', 'alert-summary tier-info observed-line');
+  obsLine.hidden = true;
+  const obsHead = el('summary'), obsBody = el('div', 'alert-summary-body');
+  const obsOpen = el('button', 'btn btn-small', 'Open the Observed signals panel');
+  obsOpen.type = 'button';
+  obsBody.append(el('p', 'mon-note', 'Observation only: these signals are tracked, never approvable, and make no sound. Nothing is ordered.'), obsOpen);
+  obsLine.append(obsHead, obsBody);
+  alertsSec.insertBefore(obsLine, alertsFeed);
+  let obsTotal = 0;
+  const obsKey = () => `observed-seen-${todayIst()}`;
+  const obsSeen = () => { try { return Number(sessionStorage.getItem(obsKey())) || 0; } catch { return 0; } };
+  function renderObserved(total) {
+    obsTotal = num(total) ? total : 0;
+    const fresh = Math.max(0, obsTotal - obsSeen());
+    if (obsLine.hidden !== !fresh && hovering(alertsSec)) return;   // hover-freeze: the line appears / leaves on the next update
+    obsLine.hidden = !fresh;
+    setText(obsHead, `${fresh} new observed signal${fresh === 1 ? '' : 's'}`, 'Observed signals are shown for observation only (not approvable). Open to mark them as seen.');
+  }
+  obsLine.addEventListener('toggle', () => { if (obsLine.open) { try { sessionStorage.setItem(obsKey(), String(obsTotal)); } catch {} } });
+  obsOpen.addEventListener('click', () => {
+    const panel = document.getElementById('observed-panel');
+    if (panel) { panel.hidden = false; panel.open = true; panel.scrollIntoView({block: 'nearest'}); }
+    try { sessionStorage.setItem(obsKey(), String(obsTotal)); } catch {}
+    renderObserved(obsTotal);
+  });
+  window.addEventListener('mia-observed-counts', event => renderObserved(event.detail?.total));
 
   // ── Watch: the NIFTY index plan as a card, never an approval (O-4, FT-06) ──────────────────────────────────────────
   const watchRows = new Map();   // event_id -> {node, sig}
@@ -2178,6 +2299,8 @@
     } finally { polling = false; scheduleMonitor(); }
   }
   deskLeft.addEventListener('mouseleave', () => thaw());
+  queueSec.addEventListener('mouseleave', () => thaw());
+  alertsSec.addEventListener('mouseleave', () => thaw());
   setInterval(() => waitRows.forEach(entry => setText(entry.left, leftText(entry.left.dataset.lapse))), 30000);
 
   let replayQueue = null;

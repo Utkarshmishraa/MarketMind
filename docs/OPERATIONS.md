@@ -780,3 +780,50 @@ stops were all below entry); WATCH_ONLY 0.0/0.0 rows are unpriced watches. `/api
 `levels_valid`, `levels_issue`, `initial_stop`, `stop_trailed`; an entry card with incoherent initial levels is
 `blocked_by INVALID_LEVELS` and cannot be approved (409, no override); `session_outcomes` drops R/rupees for such rows
 (`summary.levels_invalid`). Stored rows are not rewritten. See `docs/designs/T-335-invalid-levels.md`.
+
+## Two different outcome trackers (do not mix them up)
+- The T-300 shadow scoreboard (signal engine, 1R / 1.5R targets walked on the underlying) records outcomes of observed
+  engine signals that were never sent as ideas.
+- The Picks board tracks its own listed setups to T1 / T2 / T3 or the stop on the underlying (`marketmind session report`,
+  "Picks board"). Its `max_triggered_per_day` is an evidence-tracking cap, not the risk gate's `max_trades_per_day`.
+Their numbers are separate evidence sets; neither approves a trade.
+
+## Startup-schedule P1/P2 closures (R-095, 6 Oct 2026; shipped untested against a live session, verified by fake-clock tests)
+
+- **Batch catch-up never competes with the live session.** Jobs marked `kite_heavy: true` in `mia/config/batches.yaml`
+  (`minute_history`, `session_options`, `replay_universe`, `backtest_fetch`) are DEFERRED (not run, state `DEFERRED` with
+  the reason) when the runner starts on a trading day between `live_window_start_ist` and `live_window_end_ist`
+  (09:15-15:30 IST). DEFERRED is not final: the next run after the close runs them. Light jobs are unaffected; weekends,
+  NSE holidays and 15:30+ run everything; `run --job X --force-session D` is an explicit operator override and bypasses the guard.
+- **Signal engine re-warm after a late Kite login.** If `start_session` ran with no usable Kite credential, the engine
+  runs the REST back-fill once (all symbols) when the credential appears later in the same session (not before 09:16, not
+  after the close). Idempotent; never logs in.
+- **Collector reconnect noise.** With an invalid session the collector retries every 60 s only on a trading day between
+  08:30 and 15:45 IST; outside that it retries every 900 s (`MARKETMIND_COLLECTOR_IDLE_RETRY_S`).
+- **Watchdog Kite-token advisory** now skips NSE holidays (`is_trading_day` in `scripts/watchdog-lib.sh`, calendar from
+  `deploy/ops.conf` CALENDAR_FILE); an unreadable calendar falls back to weekdays only.
+- **Session bundle day** (`session_bundle.default_day`) walks back to the last NSE trading day, so a holiday no longer
+  produces an empty bundle for the holiday itself.
+- **Disk-growth history**: new `marketmind-disk-guard.timer/.service` (daily 19:30 IST, Persistent, root) runs
+  `scripts/disk_guard.py record`; one row per day, replaced if re-run. Installed by `install-suite.sh`, enabled by
+  `post-update.sh` (needs `systemctl daemon-reload` + enable on the live machine; the next Update does this).
+- **Ideas worker** credential-unavailable retry is 60 s (was 300 s); `IDEAS_CREDENTIAL_RETRY_SECONDS` overrides.
+
+## One launcher (T-343, 6 Oct 2026)
+
+Click **MarketMind** and nothing else needs registering. On every launch, after the stack is up, it silently and idempotently
+ensures: the desktop icons (below), the scheduled tasks "MarketMind Evening Study" and "MarketMind WSL Watchdog" (live machines only,
+`deploy/live-machines.txt`), and the WSL timers (`marketmind post-update --check`, fixed with `post-update` when something is
+missing). Inside the freeze window (08:30-15:45 on trading days) it only checks and registers; it never updates or repairs. Each
+step prints one line and is appended to `%LOCALAPPDATA%\MarketMind\launch.log`; a failing step never blocks the launch. Update
+MarketMind runs the same function (`Invoke-MmEnsureRegistrations` in `scripts/MarketMind-Ops.ps1`).
+
+| Desktop icon | Does |
+|---|---|
+| **MarketMind** | Launch + all registrations + the Morning Check verdict |
+| **MarketMind Update** | As before (outside market hours) |
+| **MarketMind Repair** | As before |
+| **MarketMind Tools** | Numbered menu: Morning Check, Study session (export/import), Phone access on/off, F&O ban list, Signal engine mode, Status, Build data, Fault drills. Also `MarketMind-Tools.cmd morning` etc. |
+
+The older per-task icons are removed from the Desktop (only shortcuts pointing into this folder); their `.cmd` files stay in the repo
+and keep working.

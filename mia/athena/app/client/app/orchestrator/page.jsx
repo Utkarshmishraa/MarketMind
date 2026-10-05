@@ -15,6 +15,7 @@ export default function OrchestratorPage() {
     <main className="insight-embed-page">
       <PageHeader
         title="Orchestrator"
+        purpose="Where trade ideas are checked and approved. Look at Active trades first, then the approval queue."
         actions={url ? <IconButton icon="external" label="Open Orchestrator standalone" href={url} /> : null}
       />
       {url ? (

@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import random
 import re
 import time as _time
 from datetime import date, datetime, timezone
@@ -30,19 +31,26 @@ class PoliteHttp:
     def __init__(self, http_config: dict, cache_dir: Path | None, cache_ttl_minutes: float = 0, *,
                  transport: httpx.BaseTransport | None = None, sleep: Callable[[float], None] = _time.sleep,
                  monotonic: Callable[[], float] = _time.monotonic,
-                 now: Callable[[], datetime] = lambda: datetime.now(timezone.utc)):
+                 now: Callable[[], datetime] = lambda: datetime.now(timezone.utc),
+                 rand: Callable[[], float] = random.random):
         self.cache_dir = Path(cache_dir) if cache_dir else None
         self.cache_ttl = float(cache_ttl_minutes or 0) * 60
         self.min_interval = float(http_config.get("min_interval_seconds", 3))
         self.retries = int(http_config.get("retries", 2))
-        self.sleep, self.monotonic, self.now = sleep, monotonic, now
+        self.sleep, self.monotonic, self.now, self.rand = sleep, monotonic, now, rand
+        # T-342: bounded retries: short per-request timeout, exponential backoff with jitter, and a hard cap on the
+        # total time spent on one source (so a night run never sits in retries for minutes).
+        self.request_timeout = float(http_config.get("request_timeout_seconds", 12))
+        self.backoff_base = float(http_config.get("backoff_base_seconds", 2))
+        self.backoff_cap = float(http_config.get("backoff_cap_seconds", 20))
+        self.max_total = float(http_config.get("max_total_seconds", 90))
         self._last: dict[str, float] = {}
         self._handshaken: set[str] = set()
         self.client = httpx.Client(
             headers={"User-Agent": http_config.get("user_agent") or "MarketMind-MIA/1.0",
                      "Accept": "application/json,text/csv,text/html;q=0.9,*/*;q=0.8",
                      "Accept-Language": "en-US,en;q=0.9"},
-            timeout=float(http_config.get("timeout_seconds", 20)), follow_redirects=True, transport=transport)
+            timeout=float(http_config.get("timeout_seconds", self.request_timeout)), follow_redirects=True, transport=transport)
 
     def close(self) -> None:
         self.client.close()
@@ -68,13 +76,26 @@ class PoliteHttp:
         return self.client.get(url, headers=headers or {}, timeout=timeout)
 
     def _handshake(self, handshake_url: str | None, force: bool = False) -> None:
+        """Cookie handshake: GET the site's home page (what a browser does first) so the API accepts us."""
         if not handshake_url or (handshake_url in self._handshaken and not force):
             return
         try:
-            self._request(handshake_url, {"Accept": "text/html"})
+            self._request(handshake_url, {"Accept": "text/html,application/xhtml+xml;q=0.9,*/*;q=0.8"},
+                          self.request_timeout)
         except httpx.HTTPError as exc:
             raise SourceUnavailable(f"handshake failed: {type(exc).__name__}") from exc
         self._handshaken.add(handshake_url)
+
+    def backoff_delay(self, attempt: int, response: httpx.Response | None = None) -> float:
+        """Exponential backoff with jitter for the pause AFTER failed attempt `attempt` (0-based); a numeric
+        Retry-After header is honoured as a floor."""
+        delay = min(self.backoff_base * (2 ** attempt), self.backoff_cap) * (1 + 0.5 * self.rand())
+        if response is not None:
+            try:
+                delay = max(delay, float(response.headers.get("retry-after", "")))
+            except ValueError:
+                pass
+        return delay
 
     def get(self, url: str, *, handshake_url: str | None = None, referer: str | None = None,
             use_cache: bool = True) -> tuple[bytes, datetime]:
@@ -86,25 +107,39 @@ class PoliteHttp:
             if (self.now() - fetched).total_seconds() < self.cache_ttl:
                 return paths[0].read_bytes(), fetched
         error = "no attempt"
-        for attempt in range(self.retries + 1):
-            self._handshake(handshake_url, force=attempt > 0)
+        started = self.monotonic()
+        attempt = 0
+        while True:
+            response = None
             try:
-                response = self._request(url, {"Referer": referer} if referer else None)
+                self._handshake(handshake_url, force=attempt > 0)
+                headers = {"Referer": referer, "Origin": "https://" + urlsplit(url).netloc} if referer else {}
+                headers["Sec-Fetch-Site"] = "same-origin"
+                response = self._request(url, headers, self.request_timeout)
+            except SourceUnavailable as exc:
+                error = str(exc)
             except httpx.HTTPError as exc:
                 error = type(exc).__name__
-                continue
-            if response.status_code == 200:
-                fetched = self.now()
-                if paths:
-                    paths[0].parent.mkdir(parents=True, exist_ok=True)
-                    paths[0].write_bytes(response.content)
-                    paths[1].write_text(json.dumps({"url": url, "fetched_at": fetched.isoformat()}), encoding="utf-8")
-                return response.content, fetched
-            error = f"HTTP {response.status_code}"
-            if response.status_code not in RETRY_STATUS:
+            else:
+                if response.status_code == 200:
+                    fetched = self.now()
+                    if paths:
+                        paths[0].parent.mkdir(parents=True, exist_ok=True)
+                        paths[0].write_bytes(response.content)
+                        paths[1].write_text(json.dumps({"url": url, "fetched_at": fetched.isoformat()}), encoding="utf-8")
+                    return response.content, fetched
+                error = f"HTTP {response.status_code}"
+                if response.status_code not in RETRY_STATUS:
+                    break
+            if attempt >= self.retries:
                 break
-        raise SourceUnavailable(error)
-
+            delay = self.backoff_delay(attempt, response)
+            if (self.monotonic() - started) + delay > self.max_total:
+                error += f" (retry budget {int(self.max_total)}s exhausted)"
+                break
+            self.sleep(delay)
+            attempt += 1
+        raise SourceUnavailable(f"{error} after {attempt + 1} attempt(s)")
 
     def get_static(self, url: str, *, attempts: int = 3, retry_gap_seconds: float = 90,
                    timeout_seconds: float = 12) -> tuple[bytes, datetime]:

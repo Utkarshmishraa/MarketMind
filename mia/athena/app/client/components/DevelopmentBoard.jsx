@@ -4,10 +4,11 @@ import {getDevelopmentBoard} from '@/lib/api-client';
 import styles from './DevelopmentBoard.module.css';
 import PageHeader from './ui/PageHeader';
 import IconButton from './ui/IconButton';
+import {istDateTime} from '@/lib/ist-format';
 
 const columns=['TODO','IN PROGRESS','IN REVIEW','READY TO DEPLOY','BLOCKED','DONE','UNKNOWN'];
 const labels={TODO:'To do','IN PROGRESS':'In progress','IN REVIEW':'In review','READY TO DEPLOY':'Ready to deploy',BLOCKED:'Blocked',DONE:'Reported done',UNKNOWN:'Unclassified'};
-function savedTime(value){const date=value?new Date(value):null;return date&&Number.isFinite(date.getTime())?`${date.toLocaleString('en-IN',{timeZone:'Asia/Kolkata',day:'numeric',month:'short',hour:'2-digit',minute:'2-digit',second:'2-digit'})} IST`:'Unavailable';}
+function savedTime(value){const date=value?new Date(value):null;return date&&Number.isFinite(date.getTime())?`${istDateTime(date,true)} IST`:'Unavailable';}
 function stageOf(row){return columns.includes(row.state)?row.state:['RULE','SUPERSEDED'].includes(row.state)?row.state:'UNKNOWN';}
 export default function DevelopmentBoard(){
   const [data,setData]=useState(null),[error,setError]=useState(''),[owner,setOwner]=useState('All'),[query,setQuery]=useState(''),[category,setCategory]=useState('Tasks'),[selected,setSelected]=useState(null),[copied,setCopied]=useState(false);
@@ -35,7 +36,7 @@ export default function DevelopmentBoard(){
   const referenceRows=rows.filter(row=>['RULE','SUPERSEDED'].includes(stageOf(row)));
   async function copyHandoff(){if(!selectedRow)return;const r=selectedRow;try{await navigator.clipboard.writeText(`Work in D:\\Projects\\MarketMind on branch develop. Read CLAUDE.md, AGENTS.md, SKILL.md and docs/BOARD.md (Sprint section first).\nTask ${r.id}: ${r.title}\nOwner: ${r.owner}; reviewer: ${r.reviewer}.\nScope/acceptance: ${r.scope}\nCurrent status: ${r.reported_status}\nSet the ticket IN PROGRESS before editing; commit only your files (git commit -- paths); run the tests; pushes run the release gate (never --no-verify); record tests and limitations in the ticket and set IN REVIEW. No worktrees, no broker orders, no deploys 09:00-15:35 IST.`);setCopied(true);}catch{setCopied(false);}}
   return <main className={styles.page}>
-    <PageHeader title="Development board" meta={data?`${data.done_count}/${data.task_count} tasks/reviews reported done · read-only tracker`:error?'Unavailable':'Loading…'}
+    <PageHeader title="Development board" purpose="Progress of the build tasks (read-only). Open items are listed first." meta={data?`${data.done_count}/${data.task_count} tasks/reviews reported done · read-only tracker`:error?'Unavailable':'Loading…'}
       actions={<IconButton icon="refresh" label={refreshing?'Refreshing…':'Refresh board'} busy={refreshing} onClick={()=>refresh.current()} />} />
     {error&&<p className={styles.error} role="alert">{error}{data&&' Showing the last fetched snapshot; current stages may have changed.'}</p>}
     <div className={styles.toolbar}><label>Owner <select value={owner} onChange={e=>setOwner(e.target.value)}>{['All','Codex','Claude','User'].map(item=><option key={item}>{item}</option>)}</select></label><label>Show <select value={category} onChange={e=>setCategory(e.target.value)}>{['Tasks','Findings','Requirements','All'].map(item=><option key={item}>{item}</option>)}</select></label><input aria-label="Search tasks" placeholder="Search task, blocker or requirement" value={query} onChange={e=>setQuery(e.target.value)}/></div>

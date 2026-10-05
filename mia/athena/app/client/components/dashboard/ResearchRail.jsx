@@ -2,6 +2,7 @@
 import {useState} from 'react';
 import {researchRows, researchTiming, isOptionRow} from '@/lib/market-display';
 import IconButton from '../ui/IconButton';
+import {EmptyState} from '../ui/PageHeader';
 import styles from './Dashboard.module.css';
 import {HoverRows} from './HoverCard';
 import {price} from './format';
@@ -56,7 +57,7 @@ export default function ResearchRail({ideas, hover, onScan, scanning}) {
           <div key={side}>
             <h3 data-side={side}>{title} <small>{rows.length}</small></h3>
             {rows.length ? <ol>{rows.map(item => <Row key={`${item.symbol}-${item.status}`} item={item} side={side} asOf={data?.as_of} hover={hover} />)}</ol>
-              : <p className={styles.emptySmall}>{empty}</p>}
+              : <EmptyState kind={ideas.error && !data ? 'disconnected' : 'nodata'} title={ideas.error && !data ? 'Research is offline' : data?.state?.state === 'RUNNING' ? 'Scanning' : 'No setups right now'}>{empty}</EmptyState>}
           </div>
         ))}
       </div>

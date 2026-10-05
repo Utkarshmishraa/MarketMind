@@ -43,3 +43,10 @@ def test_market_state_route_resolves(client, monkeypatch):
     from src.services import market_state_service
     monkeypatch.setattr(market_state_service, "resolve_data_mode", lambda: {"mode": "SIMULATED"})
     assert client.get("/zerodha/market-state").json() == {"mode": "SIMULATED"}
+
+
+def test_ft34_news_and_quotes_reject_bad_parameters(client):
+    """FT-34: negative paging and an invalid quote selection are 422, not 200 / 503."""
+    assert client.get("/news?limit=-1").status_code == 422
+    assert client.get("/news?offset=-1").status_code == 422
+    assert client.get("/broker/kite/dashboard/quotes?symbols=NOSUCH").status_code == 422

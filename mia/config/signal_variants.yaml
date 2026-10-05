@@ -1,0 +1,34 @@
+# Offline replay variants of the signal-engine trade (T-316, docs/reviews/2026-10/16-edge-research.md).
+# REPLAY / UNPROVEN / observe-only. Read ONLY by `python -m signal_engine.variants`; nothing live reads this file and
+# no engine value changes. Every value below was FIXED BEFORE any result was looked at and is a textbook default,
+# not a tuned number (sources and rationale: 16-edge-research.md section 4). Do not edit after a run to chase a result:
+# a changed value is a new, separate experiment and enlarges the multiple-testing family.
+schema_version: 1
+
+time_exit: "14:30"                 # same as the engine replay: open trades are closed at the last 1m close before this IST time
+
+exits:                             # all start from the engine's invalidation stop (R = |entry - stop|) on the SAME signals
+  fixed_1r:   {kind: target, r: 1.0}      # BASELINE (the committed payoff shape)
+  fixed_2r:   {kind: target, r: 2.0}
+  fixed_3r:   {kind: target, r: 3.0}
+  chandelier: {kind: chandelier, atr_period: 22, atr_mult: 3.0}   # Le Beau / Elder / StockCharts defaults (22, 3 x ATR) on 5m bars
+  swing_trail: {kind: swing_trail, fractal_bars: 2}               # Williams 5-bar fractal: trail under the latest confirmed 5m swing low (above for shorts)
+  partial_trail: {kind: partial_trail, partial_r: 1.0, partial_fraction: 0.5, atr_period: 22, atr_mult: 3.0}  # half off at +1R, rest to break-even then chandelier
+  time_exit:  {kind: time}                                        # initial stop only, otherwise hold to the time exit
+
+selection:                         # applied to the baseline signal set; each is evaluated under the exits listed in `selection_exits`
+  rvol_1_5:   {kind: rvol_min, value: 1.5}        # stocks in play: time-of-day relative volume >= 1.5 (Zarattini, Barbon, Aziz 2024 use >= 1.0 top-20 ranked; 1.5/2.0 are the common screener cut-offs)
+  rvol_2_0:   {kind: rvol_min, value: 2.0}
+  first_90m:  {kind: window_end, value: "10:45"}  # signal bar closes within the first 90 minutes of the session (09:15-10:45)
+  index_trend: {kind: index_aligned, index: "NIFTY 50"}   # NIFTY 50 at the signal close is above (CE) / below (PE) its previous close
+  cost_to_risk: {kind: cost_r_max, value: 0.25}   # round-trip cost at flat price must be <= 0.25 R (costs at most a quarter of the risk): practitioner rule of thumb
+  stack:      {kind: all_of, of: [rvol_1_5, first_90m, index_trend]}   # one pre-registered combination of the evidence-backed filters
+selection_exits: [fixed_1r, chandelier]
+
+# VIX / volatility regime: NO India VIX series exists in the cached history (minute and day folders hold no INDIAVIX file),
+# so it is NOT tested and no proxy is invented.
+vix_regime: unavailable
+
+sizing_notional_rupees: 100000     # same sizing as validation.py / backtest.yaml equity.notional_rupees (cost in R = cost / (units x R))
+bootstrap: {samples: 4000, seed: 20261016}
+alpha: 0.05

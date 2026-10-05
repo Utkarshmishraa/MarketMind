@@ -3,6 +3,7 @@
 import { useState, useCallback, useRef, useEffect, useMemo } from 'react';
 import dynamic from 'next/dynamic';
 import PageFrame from '@/components/sections/PageFrame';
+import Icon from '@/components/ui/Icon';
 import styles from './portfolio.module.css';
 import { getPortfolioInsights, getLivePrices, getKiteConnection, getKiteHoldingsResult, subscribeLivePricesStream } from '@/lib/api-client';
 import { brokerHoldingsState } from '@/lib/portfolio-broker';
@@ -27,7 +28,7 @@ function fmtCur(v) {
   if (abs >= 1e3) return `₹${(n(v) / 1e3).toFixed(1)}K`;
   return `₹${fmt(v)}`;
 }
-function pnlColor(v) { return n(v) >= 0 ? '#26a69a' : '#ef5350'; }
+function pnlColor(v) { return n(v) >= 0 ? 'var(--tone-positive)' : 'var(--tone-negative)'; }
 function isIndiaMarketOpen() {
   const now = new Date();
   const utcMs = now.getTime() + now.getTimezoneOffset() * 60000;
@@ -319,7 +320,7 @@ function computeSummary(rows) {
 
 // ── components ───────────────────────────────────────────────────────────────
 function SummaryCard({ label, value, sub, tone }) {
-  const c = tone === 'green' ? '#26a69a' : tone === 'red' ? '#ef5350' : '#54d18a';
+  const c = tone === 'green' ? 'var(--tone-positive)' : tone === 'red' ? 'var(--tone-negative)' : 'var(--tone-positive)';
   return (
     <div style={{
       flex: '1 1 160px', padding: '14px 16px', borderRadius: 12,
@@ -496,7 +497,7 @@ function AddRowForm({ onAdd }) {
         <input id="holding-dayChg" type="number" value={form.dayChg} onChange={handle('dayChg')} placeholder="0.00" style={{ ...inp, width: 90 }} step="0.01" />
       </div>
       <div style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
-        {err && <span style={{ fontSize: 12, color: '#ef5350' }}>{err}</span>}
+        {err && <span style={{ fontSize: 12, color: 'var(--tone-negative)' }}>{err}</span>}
         <button type="submit" style={{
           padding: '7px 16px', borderRadius: 7, border: 'none', cursor: 'pointer',
           background: '#18894f', color: '#fff', fontWeight: 700, fontSize: 12,
@@ -827,6 +828,7 @@ export default function PortfolioPage() {
   return (
     <PageFrame
       title="Portfolio"
+      purpose="Your holdings and how they are doing. Check the summary figures first; per-stock detail follows."
       lastUpdated={lastUpdated}
       onRefresh={() => refreshLivePrices(rows)}
     >
@@ -871,7 +873,7 @@ export default function PortfolioPage() {
               padding: '8px 16px', borderRadius: 8, border: '1px solid rgba(84,209,138,0.35)',
               cursor: liveSyncing ? 'not-allowed' : 'pointer',
               background: liveSyncing ? 'rgba(84,209,138,0.08)' : 'rgba(84,209,138,0.16)',
-              color: '#54d18a', fontWeight: 700, fontSize: 12,
+              color: 'var(--tone-positive)', fontWeight: 700, fontSize: 12,
             }}
           >
             {liveSyncing ? '⟳ Refreshing Live…' : '↻ Refresh Live Prices'}
@@ -893,7 +895,7 @@ export default function PortfolioPage() {
           style={{
             padding: '8px 16px', borderRadius: 8, cursor: 'pointer', fontWeight: 700, fontSize: 12,
             background: showAddForm ? 'rgba(84,209,138,0.2)' : 'rgba(84,209,138,0.12)',
-            color: '#54d18a', border: '1px solid rgba(84,209,138,0.35)',
+            color: 'var(--tone-positive)', border: '1px solid rgba(84,209,138,0.35)',
           }}
         >
           {showAddForm ? '✕ Cancel' : '+ Add Stock'}
@@ -1015,7 +1017,7 @@ export default function PortfolioPage() {
           border: '1px dashed var(--border)', borderRadius: 12, padding: '32px 24px',
           textAlign: 'center', color: 'var(--muted)', marginBottom: 20,
         }}>
-          <div style={{ fontSize: 32, marginBottom: 10 }}>📊</div>
+          <div style={{ marginBottom: 10, display: 'flex', justifyContent: 'center' }}><Icon name="bars" size={30} /></div>
           <div style={{ fontSize: 14, fontWeight: 600, color: 'var(--text)', marginBottom: 6 }}>
             No holdings in this tracker yet
           </div>
@@ -1092,11 +1094,11 @@ export default function PortfolioPage() {
                     </td>
                     <td style={td}>{fmt(row.qty, 0)}</td>
                     <td style={td}>₹{fmt(row.avgCost)}</td>
-                    <td style={{ ...td, color: row.ltp >= row.avgCost ? '#26a69a' : '#ef5350', fontWeight: 600 }}>
+                    <td style={{ ...td, color: row.ltp >= row.avgCost ? 'var(--tone-positive)' : 'var(--tone-negative)', fontWeight: 600 }}>
                       ₹{fmt(row.ltp)}
                     </td>
                     <td style={td}>{fmtCur(row.invested)}</td>
-                    <td style={{ ...td, color: row.curVal >= row.invested ? '#26a69a' : '#ef5350' }}>
+                    <td style={{ ...td, color: row.curVal >= row.invested ? 'var(--tone-positive)' : 'var(--tone-negative)' }}>
                       {fmtCur(row.curVal)}
                     </td>
                     <td style={{ ...td, color: pnlColor(row.pnl), fontWeight: 700 }}>
@@ -1144,7 +1146,7 @@ export default function PortfolioPage() {
                           aria-label={`Analyze ${row.instrument}`}
                           style={{
                             padding: '3px 9px', borderRadius: 5, cursor: 'pointer', fontSize: 12, fontWeight: 700,
-                            background: 'rgba(84,209,138,0.12)', color: '#54d18a',
+                            background: 'rgba(84,209,138,0.12)', color: 'var(--tone-positive)',
                             border: '1px solid rgba(84,209,138,0.3)',
                           }}
                         >⚡ AI</button>
@@ -1169,7 +1171,7 @@ export default function PortfolioPage() {
 
       {/* ── Footer note ─────────────────────────── */}
       <div style={{ marginTop: 20, fontSize: 12, color: 'var(--muted)', lineHeight: 1.6 }}>
-        Data is stored locally in your browser. Use <strong style={{ color: '#54d18a' }}>↻ Refresh Live Prices</strong> to pull live LTP/day-change from Kite for your tracked symbols.
+        Data is stored locally in your browser. Use <strong style={{ color: 'var(--tone-positive)' }}>↻ Refresh Live Prices</strong> to pull live LTP/day-change from Kite for your tracked symbols.
         If a symbol has no live feed match, the last saved CSV value is retained.
       </div>
 
@@ -1224,28 +1226,28 @@ export default function PortfolioPage() {
                     value: insights.portfolioBeta != null ? insights.portfolioBeta : '—',
                     sub: insights.portfolioBeta != null ? `Your portfolio moves ${insights.portfolioBeta}× with the market` : 'Data unavailable',
                     badge: insights.riskLabel,
-                    badgeColor: insights.riskLabel === 'HIGH RISK' ? '#ef5350' : insights.riskLabel === 'MEDIUM RISK' ? '#ffb74d' : '#26a69a',
+                    badgeColor: insights.riskLabel === 'HIGH RISK' ? 'var(--tone-negative)' : insights.riskLabel === 'MEDIUM RISK' ? 'var(--tone-warning)' : 'var(--tone-positive)',
                   },
                   {
                     label: 'PE Ratio',
                     value: insights.portfolioPe != null ? insights.portfolioPe : '—',
                     sub: 'Holdings-weighted consolidated PE',
                     badge: insights.portfolioPe > 50 ? 'HIGH' : insights.portfolioPe > 25 ? 'FAIR' : insights.portfolioPe > 0 ? 'CHEAP' : '',
-                    badgeColor: insights.portfolioPe > 50 ? '#ef5350' : insights.portfolioPe > 25 ? '#ffb74d' : '#26a69a',
+                    badgeColor: insights.portfolioPe > 50 ? 'var(--tone-negative)' : insights.portfolioPe > 25 ? 'var(--tone-warning)' : 'var(--tone-positive)',
                   },
                   {
                     label: 'Price Forecast',
                     value: insights.portfolioForecast != null ? `${insights.portfolioForecast > 0 ? '+' : ''}${fmt(insights.portfolioForecast)}%` : '—',
                     sub: 'Analyst consensus upside/downside',
                     badge: insights.portfolioForecast > 10 ? 'BULLISH' : insights.portfolioForecast > 0 ? 'MILD' : insights.portfolioForecast < 0 ? 'BEARISH' : '',
-                    badgeColor: insights.portfolioForecast > 10 ? '#26a69a' : insights.portfolioForecast > 0 ? '#54d18a' : '#ef5350',
+                    badgeColor: insights.portfolioForecast > 10 ? 'var(--tone-positive)' : insights.portfolioForecast > 0 ? 'var(--tone-positive)' : 'var(--tone-negative)',
                   },
                   {
-                    label: 'Red Flags 🚩',
+                    label: 'Red flags',
                     value: `${insights.stocksWithFlags} stock${insights.stocksWithFlags !== 1 ? 's' : ''}`,
                     sub: `${insights.totalRedFlagCount} issue${insights.totalRedFlagCount !== 1 ? 's' : ''} detected`,
                     badge: insights.stocksWithFlags > 2 ? 'ALERT' : insights.stocksWithFlags > 0 ? 'WATCH' : 'CLEAN',
-                    badgeColor: insights.stocksWithFlags > 2 ? '#ef5350' : insights.stocksWithFlags > 0 ? '#ffb74d' : '#26a69a',
+                    badgeColor: insights.stocksWithFlags > 2 ? 'var(--tone-negative)' : insights.stocksWithFlags > 0 ? 'var(--tone-warning)' : 'var(--tone-positive)',
                   },
                 ].map(item => (
                   <div key={item.label} style={{
@@ -1315,7 +1317,7 @@ export default function PortfolioPage() {
               {insights.redFlags.length > 0 && (
                 <div>
                   <div style={{ fontSize: 12, color: 'var(--muted)', fontFamily: "'IBM Plex Mono',monospace", marginBottom: 8 }}>
-                    🚩 RED FLAG DETAILS
+                    RED FLAG DETAILS
                   </div>
                   <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
                     {insights.redFlags.map(rf => (
@@ -1359,12 +1361,12 @@ export default function PortfolioPage() {
                         <tr key={s.symbol} style={{ borderBottom: '1px solid rgba(35,59,51,0.4)' }}>
                           <td style={{ padding: '7px 10px', fontWeight: 700, color: 'var(--text)', fontFamily: "'IBM Plex Mono',monospace" }}>{s.symbol}</td>
                           <td style={{ padding: '7px 10px', color: 'var(--muted)', fontFamily: "'IBM Plex Mono',monospace" }}>{s.beta ?? '—'}</td>
-                          <td style={{ padding: '7px 10px', color: s.pe > 50 ? '#ef5350' : '#9ab5a7', fontFamily: "'IBM Plex Mono',monospace" }}>{s.pe ?? '—'}</td>
+                          <td style={{ padding: '7px 10px', color: s.pe > 50 ? 'var(--tone-negative)' : '#9ab5a7', fontFamily: "'IBM Plex Mono',monospace" }}>{s.pe ?? '—'}</td>
                           <td style={{ padding: '7px 10px', color: 'var(--muted)', fontFamily: "'IBM Plex Mono',monospace" }}>{s.targetPrice ? `₹${s.targetPrice}` : '—'}</td>
-                          <td style={{ padding: '7px 10px', color: s.forecastPct > 0 ? '#26a69a' : '#ef5350', fontWeight: 600, fontFamily: "'IBM Plex Mono',monospace" }}>
+                          <td style={{ padding: '7px 10px', color: s.forecastPct > 0 ? 'var(--tone-positive)' : 'var(--tone-negative)', fontWeight: 600, fontFamily: "'IBM Plex Mono',monospace" }}>
                             {s.forecastPct ? `${s.forecastPct > 0 ? '+' : ''}${s.forecastPct}%` : '—'}
                           </td>
-                          <td style={{ padding: '7px 10px', color: s.drawdownPct < -20 ? '#ef5350' : '#9ab5a7', fontFamily: "'IBM Plex Mono',monospace" }}>{s.drawdownPct ? `${s.drawdownPct}%` : '—'}</td>
+                          <td style={{ padding: '7px 10px', color: s.drawdownPct < -20 ? 'var(--tone-negative)' : '#9ab5a7', fontFamily: "'IBM Plex Mono',monospace" }}>{s.drawdownPct ? `${s.drawdownPct}%` : '—'}</td>
                           <td style={{ padding: '7px 10px', color: 'var(--muted)' }}>{s.analystRating ?? '—'}</td>
                           <td style={{ padding: '7px 10px', color: 'var(--muted)', fontFamily: "'IBM Plex Mono',monospace" }}>{s.weight}%</td>
                         </tr>
@@ -1396,11 +1398,11 @@ export default function PortfolioPage() {
                 padding: '14px 16px', borderRadius: 12, background: 'rgba(34,197,94,0.07)',
                 border: '1px solid rgba(34,197,94,0.2)',
               }}>
-                <div style={{ fontSize: 12, color: '#54d18a', fontFamily: "'IBM Plex Mono',monospace", marginBottom: 6 }}>
-                  🏆 BEST PERFORMER
+                <div style={{ fontSize: 12, color: 'var(--tone-positive)', fontFamily: "'IBM Plex Mono',monospace", marginBottom: 6 }}>
+                  BEST PERFORMER
                 </div>
                 <div style={{ fontSize: 16, fontWeight: 700, color: 'var(--text)' }}>{best.instrument}</div>
-                <div style={{ fontSize: 12, color: '#26a69a', marginTop: 2 }}>
+                <div style={{ fontSize: 12, color: 'var(--tone-positive)', marginTop: 2 }}>
                   +{fmt(best.netChg)}% return · P&L {fmtCur(best.pnl)}
                 </div>
               </div>
@@ -1415,11 +1417,11 @@ export default function PortfolioPage() {
                 padding: '14px 16px', borderRadius: 12, background: 'rgba(248,113,113,0.07)',
                 border: '1px solid rgba(248,113,113,0.2)',
               }}>
-                <div style={{ fontSize: 12, color: '#ef5350', fontFamily: "'IBM Plex Mono',monospace", marginBottom: 6 }}>
+                <div style={{ fontSize: 12, color: 'var(--tone-negative)', fontFamily: "'IBM Plex Mono',monospace", marginBottom: 6 }}>
                   ⚠ BIGGEST DRAG
                 </div>
                 <div style={{ fontSize: 16, fontWeight: 700, color: 'var(--text)' }}>{worst.instrument}</div>
-                <div style={{ fontSize: 12, color: '#ef5350', marginTop: 2 }}>
+                <div style={{ fontSize: 12, color: 'var(--tone-negative)', marginTop: 2 }}>
                   {fmt(worst.netChg)}% return · P&L {fmtCur(worst.pnl)}
                 </div>
               </div>
@@ -1432,14 +1434,14 @@ export default function PortfolioPage() {
             const top3 = [...rows].sort((a, b) => b.curVal - a.curVal).slice(0, 3);
             const top3Pct = totalCur > 0 ? (top3.reduce((s, r) => s + r.curVal, 0) / totalCur) * 100 : 0;
             const risk = top3Pct > 60 ? 'HIGH' : top3Pct > 40 ? 'MODERATE' : 'LOW';
-            const riskCol = top3Pct > 60 ? '#ef5350' : top3Pct > 40 ? '#ffb74d' : '#26a69a';
+            const riskCol = top3Pct > 60 ? 'var(--tone-negative)' : top3Pct > 40 ? 'var(--tone-warning)' : 'var(--tone-positive)';
             return (
               <div style={{
                 padding: '14px 16px', borderRadius: 12, background: 'var(--surface)',
                 border: '1px solid var(--border)',
               }}>
                 <div style={{ fontSize: 12, color: 'var(--muted)', fontFamily: "'IBM Plex Mono',monospace", marginBottom: 6 }}>
-                  📐 CONCENTRATION RISK
+                  CONCENTRATION RISK
                 </div>
                 <div style={{ fontSize: 16, fontWeight: 700, color: riskCol }}>{risk}</div>
                 <div style={{ fontSize: 12, color: 'var(--muted)', marginTop: 2 }}>
@@ -1453,14 +1455,14 @@ export default function PortfolioPage() {
           {(() => {
             const winRate = rows.length > 0 ? (summary.winners / rows.length) * 100 : 0;
             const health = winRate >= 60 ? 'HEALTHY' : winRate >= 40 ? 'MIXED' : 'STRESSED';
-            const hc = winRate >= 60 ? '#26a69a' : winRate >= 40 ? '#ffb74d' : '#ef5350';
+            const hc = winRate >= 60 ? 'var(--tone-positive)' : winRate >= 40 ? 'var(--tone-warning)' : 'var(--tone-negative)';
             return (
               <div style={{
                 padding: '14px 16px', borderRadius: 12, background: 'var(--surface)',
                 border: '1px solid var(--border)',
               }}>
                 <div style={{ fontSize: 12, color: 'var(--muted)', fontFamily: "'IBM Plex Mono',monospace", marginBottom: 6 }}>
-                  💊 PORTFOLIO HEALTH
+                  PORTFOLIO HEALTH
                 </div>
                 <div style={{ fontSize: 16, fontWeight: 700, color: hc }}>{health}</div>
                 <div style={{ fontSize: 12, color: 'var(--muted)', marginTop: 2 }}>

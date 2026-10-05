@@ -2572,3 +2572,84 @@ button:focus-visible,a:focus-visible,summary:focus-visible {outline:2px solid va
 .mia-chart.chart-focused, .mia-chart:focus-visible { outline:2px solid var(--accent); outline-offset:-2px; }
 .mia-chart-chip { position:absolute; top:6px; right:8px; z-index:5; padding:2px 8px; border-radius:10px; font-size:11px;
   background:var(--surface-2, #182920); color:var(--text, #d7e5dc); border:1px solid var(--accent); pointer-events:none; }
+
+/* T-339 density pass (docs/reviews/2026-10/17-ui-audit-athena.md): narrower rail, tighter nav, one-row tab bars,
+   compact tables with tabular numerals. Overrides only; no logic. */
+.app-shell { grid-template-columns: 204px 1fr; }
+.viewport-layout .sidebar { padding: 12px 10px; }
+.viewport-layout .sidebar-brand { font-size: 17px; }
+.sidebar-sub { font-size: 11px; }
+.sidebar-nav { margin-top: 10px; gap: 2px; }
+.viewport-layout .sidebar-group { margin-bottom: 4px; gap: 1px; }
+.sidebar-group + .sidebar-group { margin-top: 4px; }
+.sidebar-group-label { padding: 6px 10px 2px; font-size: 10px; }
+.viewport-layout .sidebar-link { padding: 5px 10px; font-size: 13px; border-radius: 7px; line-height: 1.3; }
+.sidebar-mode { padding: 8px 9px 0; font-size: 10px; }
+.viewport-layout .content-wrap { padding: 8px 12px; }
+.compact-view-tabs { gap: 4px; margin: 0 0 6px; flex-wrap: wrap; }
+.compact-view-tabs button { padding: 4px 9px; font-size: 12px; line-height: 1.3; }
+.data-table th, .data-table td { padding: 6px 9px; }
+.data-table, .workspace-modal table, table { font-variant-numeric: tabular-nums; }
+.panel { padding: 8px; margin-bottom: 8px; }
+.viewport-layout .page-head, .viewport-layout .signal-dashboard-header { margin-bottom: 6px; padding-bottom: 6px; }
+@media (max-width: 1100px) { .app-shell { grid-template-columns: 184px 1fr; } }
+
+/* T-343 polish (user 6 Oct: colour only for meaning). Tone classes: green = gain, red = loss/risk, amber = warning or
+   urgency, everything else neutral. Text tones are >= 4.5:1 (WCAG AA) on --page-bg/--surface in the dark theme
+   and on white in the light override below. */
+:root {
+  --tone-positive: #6fd89a; --tone-negative: #f3a49b; --tone-warning: #f0bd67; --tone-neutral: var(--text);
+  --tone-positive-bg: rgba(111, 216, 154, 0.13); --tone-negative-bg: rgba(241, 128, 116, 0.14);
+  --tone-warning-bg: rgba(240, 189, 103, 0.12); --tone-neutral-bg: var(--chip-bg);
+  --focus: #8ab8ff;
+}
+:root[data-theme='light'] {
+  --page-bg: #f6f7f3; --surface: #ffffff; --surface-soft: #eef0ea; --border: #d5d9cf; --border-strong: #b9bfb0;
+  --text: #1b1f17; --muted: #565e4e; --chip-bg: #eceee7; --chip-border: #c9cec0;
+  --tone-positive: #17692f; --tone-negative: #a8261d; --tone-warning: #835400;
+  --tone-positive-bg: rgba(23, 105, 47, 0.10); --tone-negative-bg: rgba(168, 38, 29, 0.10); --tone-warning-bg: rgba(131, 84, 0, 0.12);
+  --buy-text: #17692f; --sell-text: #a8261d; --watch-text: #835400; --focus: #1a56c4;
+}
+.tone-positive { color: var(--tone-positive); } .tone-negative { color: var(--tone-negative); }
+.tone-warning { color: var(--tone-warning); } .tone-neutral { color: var(--tone-neutral); }
+.tone-chip { display: inline-flex; align-items: center; gap: 4px; padding: 1px 7px; border-radius: 999px; font-size: 11px; font-weight: 600; white-space: nowrap; background: var(--tone-neutral-bg); color: var(--muted); }
+.tone-chip.tone-positive { background: var(--tone-positive-bg); color: var(--tone-positive); }
+.tone-chip.tone-negative { background: var(--tone-negative-bg); color: var(--tone-negative); }
+.tone-chip.tone-warning { background: var(--tone-warning-bg); color: var(--tone-warning); }
+
+/* Navigation and tabs are neutral (selection is not a gain): lime is no longer the "current page" colour. */
+.sidebar-link:hover { background: var(--surface-soft); }
+.sidebar-link.active { color: var(--text); background: var(--surface-soft); border-color: var(--border-strong); box-shadow: inset 3px 0 0 var(--text); font-weight: 650; }
+.mobile-link.active { color: var(--text); border-color: var(--text); background: var(--surface-soft); font-weight: 650; }
+.compact-view-tabs button[aria-pressed=true], .index-favourites button[aria-pressed=true] { background: var(--surface-soft); border-color: var(--text); color: var(--text); font-weight: 650; }
+.compact-view-tabs button[aria-selected=true] { background: var(--surface-soft); border-color: var(--text); color: var(--text); font-weight: 650; }
+
+/* Keyboard focus: one clearly visible, non-status colour on every interactive control (nav, tabs, tiles). */
+:where(a, button, summary, input, select, textarea, [tabindex]):focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
+.sidebar-link:focus-visible, .mobile-link:focus-visible, .compact-view-tabs button:focus-visible { outline: 2px solid var(--focus); outline-offset: -1px; }
+.mobile-nav { scroll-padding: 24px; }
+.stat:focus-visible, .indexTile:focus-visible { outline: 2px solid var(--focus); }
+
+/* First-look hierarchy: one plain-words purpose line under each page title, and one empty-state pattern. */
+.page-purpose { margin: -2px 0 8px; font-size: 12.5px; line-height: 1.4; color: var(--muted); max-width: 90ch; }
+.empty-state { display: flex; align-items: flex-start; gap: 10px; padding: 12px 14px; border: 1px dashed var(--border-strong); border-radius: 10px; color: var(--muted); font-size: 13px; line-height: 1.45; }
+.empty-state strong { display: block; color: var(--text); font-size: 13px; font-weight: 650; margin-bottom: 1px; }
+.empty-state svg { flex: 0 0 auto; width: 20px; height: 20px; margin-top: 1px; color: var(--muted); }
+.empty-state[data-kind='closed'] svg, .empty-state[data-kind='disconnected'] svg { color: var(--tone-warning); }
+.details-fold { margin: 6px 0; border: 1px solid var(--border); border-radius: 8px; background: var(--surface); }
+.details-fold > summary { cursor: pointer; padding: 6px 10px; font-size: 12px; font-weight: 600; color: var(--muted); list-style: none; }
+.details-fold > summary::before { content: '▸ '; } .details-fold[open] > summary::before { content: '▾ '; }
+.details-fold > summary::-webkit-details-marker { display: none; }
+.details-fold[open] > summary { border-bottom: 1px solid var(--border); color: var(--text); }
+.details-fold > div { padding: 8px 10px; }
+
+/* Gain colour is one green everywhere (was lime in some places, teal in others). */
+:root { --buy-text: var(--tone-positive); --buy-bg: var(--tone-positive-bg); }
+:root[data-theme='light'] { --buy-text: var(--tone-positive); --buy-bg: var(--tone-positive-bg); }
+.empty-state a, .page-purpose a { color: var(--focus); }
+
+/* Lime was the "accent" of nav, links, tabs, news cards and primary buttons, so it meant nothing. The accent is now a
+   neutral near-white (dark text on it keeps >= 12:1); green/red/amber are reserved for gain/loss/risk/urgency. */
+:root { --accent: #e6eadc; --accent-ink: #11160b; }
+:root[data-theme='light'] { --accent: #1b1f17; --accent-ink: #f6f7f3; }
+.sidebar-mode span { background: var(--muted) !important; box-shadow: none !important; }

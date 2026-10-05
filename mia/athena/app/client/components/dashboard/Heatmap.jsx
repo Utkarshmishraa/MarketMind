@@ -1,6 +1,7 @@
 'use client';
 import {memo, useMemo, useState} from 'react';
 import IconButton from '../ui/IconButton';
+import {EmptyState} from '../ui/PageHeader';
 import styles from './Dashboard.module.css';
 import {HoverRows} from './HoverCard';
 import {heatColor, isNum, istShort, pct, price} from './format';
@@ -73,7 +74,8 @@ export default function Heatmap({universe, sectors, hover, onOpen, choices, more
       </div>
       {universe.error && <p className={styles.panelNotice} role="status">{universe.error}</p>}
       <div className={styles.heatScroll} data-mode={mode}>
-        {!universe.items.length && <div className={styles.empty}>{universe.status === 'LOADING' ? 'Loading companies…' : 'No company list available for this index. No substitute list is shown.'}</div>}
+        {!universe.items.length && (universe.status === 'LOADING' ? <div className={styles.empty}>Loading companies…</div>
+          : <div className={styles.emptyWrap}><EmptyState kind={universe.status === 'DEGRADED' ? 'disconnected' : 'nodata'} title={universe.status === 'DEGRADED' ? 'Kite quotes are not available' : 'No company list for this index'}>Reconnect the broker session in Settings, or pick another index above. No substitute list is shown.</EmptyState></div>)}
         {groups.map(group => (
           <div key={group.name || 'all'} className={styles.sectorBlock}>
             {group.name && (

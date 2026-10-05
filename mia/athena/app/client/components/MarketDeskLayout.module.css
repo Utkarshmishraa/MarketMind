@@ -65,3 +65,14 @@
 .meta strong { flex:1; min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; font-size:12px; }
 .meta span { flex-shrink:0; font-size:11px; }
 .story .sourceAttribution { font-size:12px; color:var(--desk-muted); overflow-wrap:anywhere; }
+
+/* T-339: tighter news cards, headline clamp keeps 3 columns of 4+ rows above the fold */
+.pinned { margin: 6px 0 8px; }
+.pinGrid, .feedGrid { gap: 6px; }
+.story { padding: 7px 10px; }
+.story h2 { margin: 3px 0; font-size: 13.5px; line-height: 1.35; }
+.story details { margin-top: 3px; font-size: 12.5px; }
+.filters { gap: 4px 10px; }
+.filters label { gap: 2px; }
+.filters input, .filters select { padding: 4px 7px; }
+.news .pinned { margin: 4px 0 8px; }

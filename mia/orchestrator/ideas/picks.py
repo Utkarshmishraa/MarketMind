@@ -364,6 +364,10 @@ def refresh_row(row: dict, live: dict, index: dict | None, cfg: dict) -> None:
     if row["phase"] == "PRE":   # a started trade keeps the score it was picked with
         row["score"], row["score_parts"] = score_row(values, cfg)
         row["why"] = why
+        missing = [k for k, v in row["score_parts"].items() if v is None]
+        row["score_missing"] = missing
+        if missing:   # committee finding: an unknown component must make the score visibly partial, never look complete
+            row["why"] = row["why"] + [f"score is PARTIAL: unknown {', '.join(missing)} (counted as 0 points, not estimated)"]
     blocked = []
     if stale:
         blocked.append("STALE_QUOTE")
@@ -613,7 +617,8 @@ def public_row(row: dict, rank: int | None) -> dict:
         "ltp": row["ltp"], "change_pct": row["change_pct"], "distance_pct": row["distance_pct"],
         "distance_atr": row["distance_atr"], "rel_volume": row["rel_volume"], "tags": row["tags"],
         "added_at": row["added_at"], "triggered_at": row["triggered_at"], "triggered_price": row["triggered_price"],
-        "outcome": row["outcome"], "why": row["why"], "blocked_by": row["blocked_by"], "idea_id": row["idea_id"],
+        "outcome": row["outcome"], "score_is_partial": bool(row.get("score_missing")),
+        "score_missing": list(row.get("score_missing") or []), "why": row["why"], "blocked_by": row["blocked_by"], "idea_id": row["idea_id"],
         "contract_to_watch": row["contract_to_watch"], "tick_age_s": row["tick_age_s"],
         "backtest": row.get("backtest") or MISSING_BACKTEST, "ack": row.get("ack") or NO_ACK,
         "awaiting_confirmation": row.get("awaiting_confirmation", False),
@@ -629,7 +634,9 @@ def build_view(state: dict, cfg: dict, *, now: datetime, session_open: bool, eng
         "as_of": _iso(now), "session_open": session_open, "mode": "LIVE",
         "rules": {"max_picks": cfg["max_picks"], "max_triggered_per_day": cfg["max_triggered"],
                   "rescore_times_ist": [t.strftime("%H:%M") for t in cfg["rescore"]], "near_atr": cfg["near_atr"],
-                  "min_rr": cfg["min_rr"], "confirm_on_close": cfg["confirm_on_close"]},
+                  "min_rr": cfg["min_rr"], "confirm_on_close": cfg["confirm_on_close"],
+                  "note": "max_triggered_per_day limits how many underlying breaks are tracked as evidence; it is NOT the "
+                          "risk gate's max_trades_per_day, which limits approved activations"},
         "counts": {"watching": sum(1 for r in picks if r["status"] == "WATCHING"),
                    "near": sum(1 for r in picks if r["status"] == "NEAR"),
                    "triggered_today": triggered_count(state), "cap": cfg["max_triggered"], "candidates": len(rows)},

@@ -11,8 +11,8 @@
 }
 
 .live {
-  border-color: var(--buy-text);
-  color: var(--buy-text);
+  border-color: var(--border-strong);
+  color: var(--text);
 }
 
 .remote,
@@ -39,7 +39,7 @@
 }
 
 .ok {
-  color: var(--buy-text);
+  color: var(--muted);
   font-size: 12px;
 }
 
@@ -127,7 +127,7 @@
 .stripDetails > summary {
   width: max-content;
   cursor: pointer;
-  color: var(--accent);
+  color: var(--muted);
 }
 
 @media (max-width: 640px) {
@@ -140,3 +140,7 @@
     display: block;
   }
 }
+
+/* T-339: the strip stays one line while "Change" is closed (was a 58 px two-line block) */
+.strip { margin: 0 0 6px; padding: 4px 10px; gap: 4px 12px; }
+.stripDetails:not([open]) { flex-basis: auto; }

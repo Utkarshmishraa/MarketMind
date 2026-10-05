@@ -1,0 +1,45 @@
+#Requires -Version 5.1
+<#
+  MarketMind Tools (T-343): ONE menu for every small operation, so the desktop needs one icon instead of a dozen.
+  Interactive: numbered choices.   Direct: MarketMind-Tools.ps1 -Name morning|study|export|import|phone-on|phone-off|ban-list|engine|status|data|drills
+  Each entry just runs the existing launcher .cmd of the repo root (they keep working on their own).  -List prints the table.
+#>
+[CmdletBinding()]
+param([string]$Name = '', [switch]$List, [string[]]$ToolArgs = @())
+$root = (Resolve-Path (Join-Path $PSScriptRoot '..')).Path
+$host.UI.RawUI.WindowTitle = 'MarketMind Tools'
+# key, menu label, cmd file in the repo root
+$tools = @(
+  @('morning',   'Morning Check (GO / NO-GO before the open, read-only)',        'Morning-Check.cmd'),
+  @('study',     'Study session (export + import + report, after the close)',    'Study-MarketMind-Session.cmd'),
+  @('export',    'Export today''s session (to move to another machine)',         'Export-MarketMind-Session.cmd'),
+  @('import',    'Import a session file from another machine',                   'Import-MarketMind-Session.cmd'),
+  @('phone-on',  'Phone access ON (home Wi-Fi, login required)',                 'Enable-Phone-Access.cmd'),
+  @('phone-off', 'Phone access OFF',                                             'Disable-Phone-Access.cmd'),
+  @('ban-list',  'Load F&O ban list',                                            'Load-FNO-Ban-List.cmd'),
+  @('engine',    'Signal engine mode (observe / submit)',                        'Signal-Engine-Mode.cmd'),
+  @('status',    'Status (role, release, services, timers, disk; read-only)',    'Status-MarketMind.cmd'),
+  @('data',      'Build data (after the close, Kite logged in)',                 'Build-MarketMind-Data.cmd'),
+  @('drills',    'Run fault drills (after the close only)',                      'Run-Fault-Drills.cmd'))
+
+function Invoke-MmTool([string]$Key) {
+  $t = $tools | Where-Object { $_[0] -eq $Key -or $_[2] -eq $Key } | Select-Object -First 1
+  if (-not $t) { Write-Host "Unknown tool '$Key'. Names: $(($tools | ForEach-Object { $_[0] }) -join ', ')" -ForegroundColor Red; return 2 }
+  $file = Join-Path $root $t[2]
+  if (-not (Test-Path $file)) { Write-Host "Missing $($t[2]) in $root" -ForegroundColor Red; return 2 }
+  & cmd.exe /c "`"$file`" $($ToolArgs -join ' ')"
+  return $LASTEXITCODE
+}
+
+if ($List) { $i = 1; foreach ($t in $tools) { '{0,2}  {1,-10} {2}' -f $i, $t[0], $t[1]; $i++ }; exit 0 }
+if ($Name) { exit (Invoke-MmTool $Name) }
+while ($true) {
+  Clear-Host
+  Write-Host "`n  MarketMind Tools`n" -ForegroundColor White
+  $i = 1; foreach ($t in $tools) { Write-Host ('   {0,2}. {1}' -f $i, $t[1]); $i++ }
+  Write-Host '    0. Close'
+  $pick = (Read-Host "`n  Choose a number").Trim()
+  if ($pick -eq '0' -or $pick -eq '') { break }
+  $n = 0
+  if ([int]::TryParse($pick, [ref]$n) -and $n -ge 1 -and $n -le $tools.Count) { [void](Invoke-MmTool $tools[$n - 1][0]) } else { [void](Invoke-MmTool $pick) }
+}

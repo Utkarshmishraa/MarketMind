@@ -412,7 +412,7 @@ def test_contract_shape_with_live_engine_enrichment_and_ban_exclusion(tmp_path):
     view = asyncio.run(service.evaluate(force=True))
     assert set(view) == {"as_of", "session_open", "mode", "rules", "counts", "engine", "picks", "more", "events", "notes"}
     assert view["mode"] == "LIVE" and view["engine"] == "OK" and view["session_open"] is True
-    assert view["rules"] == {"max_picks": 5, "max_triggered_per_day": 5,
+    assert {k: v for k, v in view["rules"].items() if k != "note"} == {"max_picks": 5, "max_triggered_per_day": 5,
                              "rescore_times_ist": ["09:30", "09:45", "10:15", "11:00", "12:00", "13:00"],
                              "near_atr": 0.5, "min_rr": 1.5, "confirm_on_close": True}
     assert set(view["counts"]) == {"watching", "near", "triggered_today", "cap", "candidates"}
@@ -571,3 +571,49 @@ def test_session_report_picks_section_counts_only(tmp_path):
     assert out["available"] and out["triggered"] == 1 and out["outcomes"] == {"T1": 1} and out["mean_r_underlying"] == pytest.approx(2.05, abs=0.02)
     report.assert_private({"picks": out})
     assert report.picks_section(conn, "2026-10-01")["triggered"] == 0
+
+
+# -- committee follow-up: partial scores, CAP_REACHED outcomes, the cap is not the risk gate -------------------------
+def test_a_row_with_an_unknown_score_component_is_visibly_partial_and_explains_it():
+    cfg = make_cfg(confirm_on_close=False)
+    state = picks.new_state("2026-10-06")
+    src = source("PARTIAL", cfg=cfg)
+    src["scan_score"] = None
+    srcs = {("PARTIAL", "BUY"): src}
+    picks.step(state, srcs, {}, {"PARTIAL": lv(98.0)}, None, at(10, 0), cfg)
+    row = next(iter(state["rows"].values()))
+    pub = picks.public_row(row, 1)
+    assert pub["score_is_partial"] is True and "momentum" in pub["score_missing"]
+    assert any("PARTIAL" in w and "momentum" in w for w in pub["why"])
+    assert pub["score_parts"]["momentum"] is None
+
+
+def test_a_complete_score_is_not_flagged_partial():
+    row = {"score_missing": []}
+    assert not row.get("score_missing")
+    cfg = make_cfg()
+    vals = {name: 0.5 for name in picks.COMPONENTS}
+    _, parts = picks.score_row(vals, cfg)
+    assert all(v is not None for v in parts.values())
+
+
+def test_cap_reached_row_records_a_stop_outcome_with_r_and_keeps_its_status():
+    cfg = make_cfg(confirm_on_close=False, max_triggered=1)
+    state = picks.new_state("2026-10-06")
+    srcs = {(f"S{i}", "BUY"): source(f"S{i}") for i in range(2)}
+    live = {f"S{i}": lv(98.0) for i in range(2)}
+    picks.step(state, srcs, {}, live, None, at(10, 0), cfg)
+    for i in range(2):
+        live[f"S{i}"] = lv(100.3)
+        picks.step(state, srcs, {}, live, None, at(10, 1 + i), cfg)
+    capped = next(r for r in state["rows"].values() if r["cap_reached"])
+    live[capped["symbol"]] = lv(95.0)
+    picks.step(state, srcs, {}, live, None, at(10, 10), cfg)
+    assert capped["status"] == "CAP_REACHED" and capped["outcome"]["result"] == "STOP"
+    assert capped["outcome"]["r"] is not None and capped["outcome"]["r"] < 0
+
+
+def test_rules_block_says_the_cap_is_not_the_risk_gate_limit():
+    state = picks.new_state("2026-10-06")
+    view = picks.build_view(state, make_cfg(), now=at(10, 0), session_open=True, engine="OK", notes=[])
+    assert "NOT the risk gate's max_trades_per_day" in view["rules"]["note"]

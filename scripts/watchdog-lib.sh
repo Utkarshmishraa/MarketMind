@@ -32,3 +32,15 @@ backoff_wait_seconds() {
   gap="${list[$i]:-0}"
   [ "$since" -ge "$gap" ] && echo 0 || echo $(( gap - since ))
 }
+
+# is_trading_day DATE(YYYY-MM-DD) ISO_DOW(1=Mon..7=Sun) - 0 on an NSE trading day: weekday and not listed in the
+# holiday calendar (CALENDAR_FILE in ops.conf, default mia/config/market_calendar.json; MARKET_CALENDAR overrides for
+# tests). A missing/unreadable calendar means weekdays only (the advisory then behaves as before: noise at worst).
+is_trading_day() {
+  [ "$2" -le 5 ] || return 1
+  local cal="${MARKET_CALENDAR:-${SUITE_DIR:-.}/$(conf_get CALENDAR_FILE mia/config/market_calendar.json)}" rc
+  [ -r "$cal" ] || return 0
+  jq -e --arg d "$1" '((.holidays // []) | index($d)) == null' "$cal" >/dev/null 2>&1; rc=$?
+  [ "$rc" -eq 1 ] && return 1      # jq exit 1 = the date is a listed holiday; any other failure = unreadable = trading day
+  return 0
+}

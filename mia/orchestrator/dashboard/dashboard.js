@@ -401,6 +401,7 @@ async function fetchAll() {
 
   const latest = decisions[0] ?? null;
   renderMode(status?.mode, isDemo);
+  try { window.MIA_POLISH?.risk(status?.risk_today); } catch { /* the meter is a convenience */ }
 
   if (isDemo && analysis) {
     renderTechnical(analysis.technical, analysis.nifty?.price, analysis.nifty);
@@ -564,4 +565,209 @@ window.MIA_OVERLAYS = (function () {
     LIST.forEach(o => entry.series[o.id]?.setData(o.mult ? supertrend(clean, o.period, o.mult) : ema(clean, o.period)));
   }
   return { add, update, markers };
+})();
+
+// ── Orchestrator polish (6 Oct): day-risk meter, Learn menu, Trading discipline, first-run tour, panel help, changed-row
+// highlight. Presentation and education only: it reads /api/orchestrator/status (via fetchAll) and /coach-content.json, never
+// approves, blocks or changes anything. Kept in this file because the :3000 proxy already forwards it.
+window.MIA_POLISH = (function () {
+  const doc = document;
+  const el = (tag, cls, text) => { const n = doc.createElement(tag); if (cls) n.className = cls; if (text !== undefined) n.textContent = text; return n; };
+  const store = {
+    get: k => { try { return localStorage.getItem(k); } catch { return null; } },
+    set: (k, v) => { try { localStorage.setItem(k, v); } catch { /* preference only */ } },
+  };
+  const money = n => '₹' + Math.round(n).toLocaleString('en-IN');
+  const level = pct => (pct == null ? 'na' : pct >= 90 ? 'red' : pct >= 60 ? 'amber' : 'ok');
+
+  // 1) top-bar meter: realised loss today against the daily limit, trades taken against the daily cap (amber 60%, red 90%)
+  let meter = null;
+  function mountMeter() {
+    if (meter) return meter;
+    const host = doc.querySelector('.compact-topbar');
+    if (!host) return null;
+    meter = el('div', 'risk-meter');
+    meter.id = 'risk-meter';
+    meter.setAttribute('role', 'group');
+    meter.setAttribute('aria-label', "Today's risk used");
+    for (const [id, label] of [['loss', 'Loss'], ['trades', 'Trades']]) {
+      const item = el('span', 'rm-item'); item.id = 'rm-' + id; item.dataset.level = 'na';
+      const bar = el('i', 'rm-bar'); bar.appendChild(el('b'));
+      item.append(el('span', 'rm-label', label), el('span', 'rm-value', '—'), bar);
+      meter.appendChild(item);
+    }
+    host.insertBefore(meter, doc.querySelector('.provider-badges') || null);
+    return meter;
+  }
+  function risk(r) {
+    if (!mountMeter()) return;
+    const set = (id, value, pct, title) => {
+      const item = doc.getElementById('rm-' + id);
+      item.dataset.level = level(pct);
+      item.querySelector('.rm-value').textContent = value;
+      item.querySelector('.rm-bar b').style.width = (pct == null ? 0 : Math.max(2, Math.min(100, pct))) + '%';
+      item.title = title;
+    };
+    const have = r && r.available;
+    const lossPct = have && r.daily_loss_rupees != null && r.daily_loss_limit_rupees ? r.daily_loss_rupees / r.daily_loss_limit_rupees * 100 : null;
+    const tradePct = have && r.trades_taken != null && r.max_trades_per_day ? r.trades_taken / r.max_trades_per_day * 100 : null;
+    set('loss', lossPct == null ? '—' : `${money(r.daily_loss_rupees)}/${Math.round(r.daily_loss_limit_rupees).toLocaleString('en-IN')} ${Math.round(lossPct)}%`, lossPct,
+      lossPct == null ? "Today's realised loss is unknown: the Trade Tracker's day state has not been read. Unknown is never shown as zero."
+        : 'Realised loss today against the daily loss limit. New entries are blocked at the limit. Amber from 60%, red from 90%.');
+    set('trades', tradePct == null ? '—' : `${r.trades_taken}/${r.max_trades_per_day}`, tradePct,
+      tradePct == null ? "Today's trade count is unknown: the Trade Tracker's day state has not been read."
+        : 'Trades taken today against the daily cap. New entries are blocked at the cap. Amber from 60%, red from 90%.');
+  }
+
+  // 2) Learn menu + Trading discipline sheet + first-run tour (all text from coach-content.json)
+  let content = null, loading = null;
+  const load = () => loading || (loading = fetch('/coach-content.json').then(r => (r.ok ? r.json() : null)).then(j => { content = j; return j; }).catch(() => null));
+  let menu = null, sheet = null, sheetFor = null;
+  const closeMenu = () => { if (menu) { menu.hidden = true; } const c = doc.getElementById('lm-caret'); if (c) c.setAttribute('aria-expanded', 'false'); };
+  const closeSheet = () => { if (sheet && !sheet.hidden) { sheet.hidden = true; if (sheetFor && sheetFor.isConnected) sheetFor.focus(); sheetFor = null; } };
+  function openSheet(build, label, anchor) {
+    if (!sheet) { sheet = el('div', 'lm-sheet'); sheet.id = 'lm-sheet'; sheet.setAttribute('role', 'dialog'); doc.body.appendChild(sheet); }
+    sheet.setAttribute('aria-label', label);
+    const close = el('button', 'lm-close', '×'); close.type = 'button'; close.setAttribute('aria-label', 'Close'); close.addEventListener('click', closeSheet);
+    sheet.replaceChildren(close, ...build());
+    sheet.hidden = false; sheetFor = anchor || null; close.focus({preventScroll: true});
+  }
+  const list = (items, ordered) => { const l = el(ordered ? 'ol' : 'ul', 'lm-list'); items.forEach(t => l.appendChild(el('li', null, t))); return l; };
+  const disclaimer = () => el('p', 'lm-note', (content && content.disclaimer) || 'Education, not advice.');
+  function openDiscipline(anchor) {
+    load().then(() => {
+      const d = content && content.discipline; if (!d) return;
+      openSheet(() => {
+        const mistakes = el('ol', 'lm-list');
+        d.mistakes.forEach(m => { const li = el('li'); li.append(el('strong', null, m.mistake + ': '), doc.createTextNode(m.remedy)); mistakes.appendChild(li); });
+        return [el('h2', null, d.title), el('p', 'lm-intro', d.intro), el('h3', null, d.pro_title), list(d.pro, true), el('h3', null, d.mistakes_title), mistakes, disclaimer()];
+      }, d.title, anchor);
+    });
+  }
+  function mountMenu() {
+    const toggle = doc.querySelector('.coach-toggle');
+    if (!toggle || doc.getElementById('lm-caret')) return Boolean(toggle);
+    const caret = el('button', 'lm-caret', '▾'); caret.id = 'lm-caret'; caret.type = 'button';
+    caret.setAttribute('aria-haspopup', 'menu'); caret.setAttribute('aria-expanded', 'false'); caret.setAttribute('aria-label', 'Learn menu'); caret.title = 'Learn menu: trading discipline and the tour';
+    toggle.after(caret);
+    menu = el('div', 'lm-menu'); menu.id = 'lm-menu'; menu.setAttribute('role', 'menu'); menu.hidden = true;
+    const item = (text, fn) => { const b = el('button', null, text); b.type = 'button'; b.setAttribute('role', 'menuitem'); b.addEventListener('click', () => { closeMenu(); fn(); }); return b; };
+    menu.append(
+      item('Trading discipline', () => openDiscipline(caret)),
+      item('Take the 3-step tour', () => startTour(true)),
+      item('Learn mode on / off', () => toggle.click()));
+    doc.body.appendChild(menu);
+    caret.addEventListener('click', () => {
+      if (!menu.hidden) { closeMenu(); return; }
+      const r = caret.getBoundingClientRect();
+      menu.style.top = Math.round(r.bottom + 4) + 'px'; menu.style.right = Math.max(8, Math.round(doc.documentElement.clientWidth - r.right)) + 'px';
+      menu.hidden = false; caret.setAttribute('aria-expanded', 'true'); menu.querySelector('button').focus({preventScroll: true});
+    });
+    return true;
+  }
+  doc.addEventListener('keydown', e => { if (e.key === 'Escape') { closeMenu(); closeSheet(); endTour(); } });
+  doc.addEventListener('mousedown', e => {
+    if (menu && !menu.hidden && !menu.contains(e.target) && e.target.id !== 'lm-caret') closeMenu();
+  });
+
+  // first-run tour: three steps, shown once (localStorage 'mia.tour.done'), re-openable from the Learn menu. Non-modal.
+  let tour = null, tourStep = 0, tourTarget = null;
+  function endTour() {
+    if (!tour) return;
+    tour.remove(); tour = null;
+    if (tourTarget) tourTarget.classList.remove('tour-target');
+    tourTarget = null;
+    store.set('mia.tour.done', '1');
+  }
+  function showStep() {
+    const steps = content.tour.steps, s = steps[tourStep], t = doc.querySelector(s.target);
+    if (tourTarget) tourTarget.classList.remove('tour-target');
+    tourTarget = t; if (t) { t.classList.add('tour-target'); t.scrollIntoView({block: 'nearest'}); }
+    const ui = content.tour;
+    const next = el('button', 'lm-primary', tourStep === steps.length - 1 ? ui.done : ui.next); next.type = 'button';
+    next.addEventListener('click', () => { if (tourStep === steps.length - 1) endTour(); else { tourStep += 1; showStep(); } });
+    const skip = el('button', 'lm-link', ui.skip); skip.type = 'button'; skip.addEventListener('click', endTour);
+    const foot = el('div', 'lm-foot');
+    foot.append(el('span', 'lm-step', `${tourStep + 1} of ${steps.length}`), skip, next);
+    tour.replaceChildren(el('strong', 'lm-title', s.title), el('p', null, s.text), foot);
+    const vw = doc.documentElement.clientWidth, vh = window.innerHeight, w = Math.min(300, vw - 16);
+    tour.style.width = w + 'px';
+    if (vw <= 700 || !t) { tour.style.left = '8px'; tour.style.right = '8px'; tour.style.width = 'auto'; tour.style.bottom = '8px'; tour.style.top = 'auto'; return; }
+    placeTour();
+  }
+  // the panels fill in after the first fetch, so the card follows its target while it is open (cheap: one rect read)
+  function placeTour() {
+    if (!tour || !tourTarget || doc.documentElement.clientWidth <= 700) return;
+    const vw = doc.documentElement.clientWidth, vh = window.innerHeight, w = tour.offsetWidth || 300;
+    const r = tourTarget.getBoundingClientRect(), h = tour.offsetHeight || 120;
+    tour.style.right = 'auto'; tour.style.bottom = 'auto';
+    tour.style.left = Math.max(8, Math.min(vw - w - 8, r.left + 16)) + 'px';
+    tour.style.top = Math.max(56, Math.min(vh - h - 8, r.bottom + 8 + h < vh ? r.bottom + 8 : r.top + 44)) + 'px';
+  }
+  setInterval(placeTour, 400);
+  function startTour(force) {
+    if (tour || (!force && store.get('mia.tour.done'))) return;
+    load().then(() => {
+      if (tour || !content || !content.tour || !content.tour.steps) return;
+      tour = el('div', 'lm-tour'); tour.id = 'lm-tour'; tour.setAttribute('role', 'dialog'); tour.setAttribute('aria-label', 'Quick tour');
+      doc.body.appendChild(tour); tourStep = 0; showStep();
+    });
+  }
+  function waitThenTour() {
+    if (store.get('mia.tour.done')) return;
+    let tries = 0;
+    const timer = setInterval(() => {
+      tries += 1;
+      if (doc.querySelector('.mon-active') && doc.querySelector('.mon-queue') && doc.querySelector('.coach-toggle')) { clearInterval(timer); setTimeout(() => startTour(false), 600); }
+      else if (tries > 30) clearInterval(timer);
+    }, 500);
+  }
+
+  // 3) panel help ("?") on Scanner and Observed signals, text from coach-content.json panels
+  function mountPanelHelp() {
+    const names = {'provider-zerodha': 'Zerodha (Kite): live market data', 'provider-fyers': 'Insight: reference data service'};
+    for (const [id, text] of Object.entries(names)) { const n = doc.getElementById(id); if (n && !n.title) n.title = text; }
+    for (const id of ['scanner-panel', 'observed-panel']) {
+      const panel = doc.getElementById(id);
+      if (!panel || panel.querySelector(':scope > .ph-btn')) continue;
+      const b = el('span', 'ph-btn', '?'); b.setAttribute('role', 'button'); b.tabIndex = 0; b.addEventListener('keydown', e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); b.click(); } }); b.setAttribute('aria-label', 'How to read this panel'); b.title = 'How to read this panel';
+      b.addEventListener('click', e => {
+        e.preventDefault(); e.stopPropagation();
+        load().then(() => {
+          const p = content && content.panels && content.panels[id]; if (!p) return;
+          openSheet(() => [el('h2', null, p.title), el('p', 'lm-intro', p.what), el('h3', null, 'Look at'), list(p.look_at, true), el('h3', null, 'Be careful'), el('p', null, p.careful), disclaimer()], p.title, b);
+        });
+      });
+      panel.appendChild(b);
+    }
+  }
+
+  // 4) subtle highlight of the row whose content changed (a short soft fade; no flashing, off under reduced motion)
+  const bornAt = Date.now();
+  const ROW = 'tr.mon-row, .queue-row, .pk-row.pk-data, .ob-row.ob-data, .scan-row:not(.scan-headrow), .alert-row, .wait-row';
+  const CLOCKY = /^\s*\d+\s*(s|m|h|sec|min)?\s*(ago)?\s*$/i;
+  function watchChanges() {
+    new MutationObserver(list => {
+      if (Date.now() - bornAt < 5000) return;
+      for (const m of list) {
+        const texts = m.type === 'characterData' ? [m.target.data] : [...m.addedNodes].map(n => n.textContent || '');
+        if (!texts.length || texts.every(t => CLOCKY.test(t))) continue;
+        const node = m.target.nodeType === 3 ? m.target.parentElement : m.target;
+        const row = node && node.closest ? node.closest(ROW) : null;
+        if (!row || row.classList.contains('row-changed') || row.classList.contains('is-new')) continue;
+        row.classList.add('row-changed');
+        setTimeout(() => row.classList.remove('row-changed'), 1700);
+      }
+    }).observe(doc.body, {childList: true, characterData: true, subtree: true});
+  }
+
+  function boot() {
+    mountMeter();
+    watchChanges();
+    let tries = 0;
+    const timer = setInterval(() => { tries += 1; const ok = mountMenu(); mountPanelHelp(); if ((ok && tries > 6) || tries > 40) clearInterval(timer); }, 500);
+    waitThenTour();
+  }
+  if (doc.readyState === 'loading') doc.addEventListener('DOMContentLoaded', boot); else boot();
+  return {risk, startTour: () => startTour(true), openDiscipline: () => openDiscipline(null)};
 })();

@@ -115,7 +115,9 @@ class Operations:
                 async def one(name, url):
                     started = time.perf_counter()
                     try:
-                        response = await client.get(url)
+                        # A deferred service gets a short timeout: it reads UP if it happens to run, and an absent
+                        # one no longer holds the 60 s batch for the 3 s default (UI committee finding).
+                        response = await client.get(url, timeout=0.5 if name in self.deferred else 3)
                         metrics = {}
                         if response.is_success and url.endswith('/api/runtime'):
                             runtime = response.json()
@@ -219,8 +221,9 @@ class Operations:
         async def summary():
             return await asyncio.to_thread(self.summary)
         @router.get('/events')
-        async def events(event: list[str] | None = Query(default=None)):
-            return {'items': await asyncio.to_thread(self.events, event)}
+        async def events(event: list[str] | None = Query(default=None), limit: int = Query(default=100, ge=1, le=100)):
+            # FT-34: `limit` used to be ignored (limit=-1 answered 200 with rows); out-of-range now 422.
+            return {'items': await asyncio.to_thread(self.events, event, limit)}
         @router.post('/batch')
         async def batch():
             return await self.probe()

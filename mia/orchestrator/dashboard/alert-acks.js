@@ -2,9 +2,10 @@
 // T-283 / D-25: server-side alert acknowledge + snooze, and the calendar-driven session mode in the page header.
 // Display state only: nothing here approves, sends, orders or hides an alert. A snoozed alert is only dimmed and a
 // CRITICAL alert has no snooze control (the server refuses one as well). Server text is written with textContent only.
-// ideas-view.js is not edited by this file: acknowledgements are caught by event delegation on the document and
-// decorated onto the existing rows on a timer (no DOM observers). The hooks ideas-view.js should adopt are in
-// docs/designs/T-283-hooks.md; this file works without them and degrades to the old browser-only behaviour.
+// ideas-view.js adopts hooks #1-#3 of docs/designs/T-283-hooks.md: its rows carry data-group-id / data-event-type, it calls
+// MIA_ALERT_ACKS.ack(groupId, meta) itself and reads isAckedGroup / isSnoozed, and this file fires "mia-alert-acks" when the
+// server state changes so the badge counts and tab title repaint. Rows WITHOUT data-group-id (an older ideas-view) still work
+// through event delegation and the row-text key, as before. Acknowledgements are decorated onto rows on a timer (no DOM observers).
 (() => {
   const BASE = '/api/orchestrator';
   const POLL_MS = 15000, DECORATE_MS = 2000, MODE_MS = 30000;
@@ -32,11 +33,25 @@
       serverOk = true;
     } catch { serverOk = false; }
     decorate();
+    notify();
+  }
+
+  // Tell ideas-view.js when the acknowledged / snoozed set changed (it repaints its badges and the tab title).
+  let lastSig = '';
+  function notify() {
+    const sig = [...acks.values()].map(a => `${a.key}:${a.acked ? 1 : 0}:${a.snoozed && a.snooze_until && Date.parse(a.snooze_until) > Date.now() ? 1 : 0}`).sort().join(',');
+    if (sig === lastSig) return;
+    lastSig = sig;
+    try { window.dispatchEvent(new CustomEvent('mia-alert-acks')); } catch { /* optional */ }
   }
 
   // ── a row's identity: the same text on the phone and the desktop; a repeat at a later time is a new key (re-arm) ──
   const text = (row, cls) => (row.querySelector('.' + cls)?.textContent || '').trim();
   function describe(row) {
+    if (row.dataset && row.dataset.groupId) {   // the real group id and event type (ideas-view.js, T-283 hook #2)
+      const tierG = row.dataset.tier || (/tier-(critical|action|info)/.exec(row.className) || [])[1] || '';
+      return {key: row.dataset.groupId, tier: tierG, kind: row.dataset.eventType || '', symbol: text(row, 'alert-name'), grouped: true};
+    }
     const tier = (/\btier-(critical|action|info)\b/.exec(row.className) || [])[1] || '';
     const kind = text(row, 'alert-type').toUpperCase().replace(/[^A-Z0-9]+/g, '_').replace(/^_|_$/g, '');
     const symbol = text(row, 'alert-name');
@@ -61,7 +76,7 @@
     const ackBtn = target.closest('.alert-ack');
     if (ackBtn && !ackBtn.disabled) {
       const row = ackBtn.closest('.alert-row');
-      if (row) { const d = describe(row); acks.set(d.key, {...(acks.get(d.key) || {}), key: d.key, acked: true}); sendAck(d).then(refresh); }
+      if (row && !row.dataset.groupId) { /* rows with a group id are acknowledged by ideas-view.js through the hook */ const d = describe(row); acks.set(d.key, {...(acks.get(d.key) || {}), key: d.key, acked: true}); sendAck(d).then(refresh); }
       return;
     }
     const snoozeBtn = target.closest('.alert-snooze');
@@ -72,7 +87,7 @@
       return;
     }
     if (target.closest('.alerts-tools button') && /acknowledge all/i.test(target.textContent || '')) {
-      Promise.all(rows().filter(r => !r.classList.contains('is-acked')).map(r => sendAck(describe(r)))).then(refresh);
+      Promise.all(rows().filter(r => !r.classList.contains('is-acked') && !r.dataset.groupId).map(r => sendAck(describe(r)))).then(refresh);
     }
   }, true);
 
@@ -131,7 +146,19 @@
     window.MIA_SESSION_MODE = mode;
   }
 
-  window.MIA_ALERT_ACKS = {describe, isAcked: key => !!acks.get(key)?.acked, refresh};
+  const isSnoozedKey = key => { const a = acks.get(key); return !!(a && a.snoozed && a.snooze_until && Date.parse(a.snooze_until) > Date.now()); };
+  // Hook API for ideas-view.js: group = {id, tier, latest}. A CRITICAL alert is never reported as snoozed.
+  window.MIA_ALERT_ACKS = {
+    describe, refresh,
+    isAcked: key => !!acks.get(key)?.acked,
+    isAckedGroup: g => !!(g && acks.get(String(g.id))?.acked),
+    isSnoozed: key => isSnoozedKey(String(key)) && !(acks.get(String(key))?.tier === 'critical'),
+    ack: (key, meta = {}) => {
+      key = String(key);
+      acks.set(key, {...(acks.get(key) || {}), key, acked: true});
+      return post('/alerts/ack', {key, symbol: meta.symbol || '', kind: meta.kind || '', tier: meta.tier}).then(refresh);
+    },
+  };
   refresh(); loadMode();
   setInterval(refresh, POLL_MS); setInterval(decorate, DECORATE_MS); setInterval(loadMode, MODE_MS);
 })();

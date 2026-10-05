@@ -222,3 +222,92 @@ def test_shipped_config_is_complete():
     assert set(shipped["sources"]) == set(cli.SOURCE_ORDER)
     assert all(s.get("url") or s.get("source_url") for s in shipped["sources"].values())
     assert shipped["sources"]["rbi_mpc"]["meetings"] and shipped["sources"]["rbi_mpc"]["published_on"]
+
+
+# ------------------------------------------------------------------ T-342: robust NSE fetching
+
+def resilient_http(handler, tmp_path, *, sleeps=None, rand=lambda: 0.0, clock=None, **http):
+    sleeps = sleeps if sleeps is not None else []
+    state = clock if clock is not None else [0.0]
+
+    def sleep(seconds):
+        sleeps.append(seconds)
+        state[0] += seconds
+    cfg = {"user_agent": "test-agent", "min_interval_seconds": 0, "retries": 3, **http}
+    return src.PoliteHttp(cfg, None, 0, transport=httpx.MockTransport(handler), now=lambda: FETCHED,
+                          sleep=sleep, monotonic=lambda: state[0], rand=rand)
+
+
+def test_cookie_then_api_with_browser_headers(tmp_path):
+    seen = []
+
+    def handler(request):
+        seen.append((request.url.path, request.headers.get("cookie"), request.headers.get("referer"),
+                     request.headers.get("accept-language")))
+        if request.url.path == "/":
+            return httpx.Response(200, text="<html>", headers={"set-cookie": "nsit=abc; Path=/"})
+        return httpx.Response(200, json=BOARD_MEETINGS)
+    http = resilient_http(handler, tmp_path)
+    http.get("https://www.nseindia.com/api/x", handshake_url="https://www.nseindia.com/",
+             referer="https://www.nseindia.com/")
+    assert seen[0][0] == "/" and seen[0][1] is None             # home page first, no cookie yet
+    assert seen[1][0] == "/api/x" and "nsit=abc" in seen[1][1]   # then the API with the cookie
+    assert seen[1][2] == "https://www.nseindia.com/" and seen[1][3].startswith("en-US")
+
+
+def test_backoff_grows_with_jitter_and_honours_retry_after(tmp_path):
+    answers = [httpx.Response(503), httpx.Response(429, headers={"retry-after": "7"}), httpx.Response(503),
+               httpx.Response(200, json=[])]
+    sleeps = []
+    http = resilient_http(lambda r: answers.pop(0), tmp_path, sleeps=sleeps, rand=lambda: 1.0)
+    http.get("https://a.example/x")
+    # base 2s*2^n with +50% jitter: 3.0, then Retry-After 7 beats 6.0, then 12.0
+    assert sleeps == [3.0, 7.0, 12.0]
+
+
+def test_retry_budget_caps_total_time_and_names_reason(tmp_path):
+    sleeps = []
+    http = resilient_http(lambda r: httpx.Response(503), tmp_path, sleeps=sleeps, retries=10, max_total_seconds=10)
+    with pytest.raises(src.SourceUnavailable) as err:
+        http.get("https://a.example/x")
+    assert sum(sleeps) <= 10 and "HTTP 503" in str(err.value) and "budget" in str(err.value)
+    long_wait = resilient_http(lambda r: httpx.Response(429, headers={"retry-after": "600"}), tmp_path, max_total_seconds=90)
+    with pytest.raises(src.SourceUnavailable, match="budget"):
+        long_wait.get("https://a.example/x")   # a 10 minute Retry-After is not waited for
+
+
+def test_timeout_and_failed_handshake_are_retried_and_reported(tmp_path):
+    calls = []
+
+    def handler(request):
+        calls.append(request.url.path)
+        raise httpx.ReadTimeout("slow", request=request)
+    http = resilient_http(handler, tmp_path, retries=2)
+    with pytest.raises(src.SourceUnavailable, match="handshake failed: ReadTimeout.*3 attempt"):
+        http.get("https://www.nseindia.com/api/x", handshake_url="https://www.nseindia.com/")
+    assert calls == ["/", "/", "/"]
+
+
+def test_last_good_copy_is_kept_with_age_and_last_success(tmp_path):
+    cfg = config(tmp_path)
+    cli.download(cfg, only=["nse_board_meetings"], http=http_for(Nse(), tmp_path), now=lambda: FETCHED)
+    later = FETCHED + timedelta(days=2, hours=1)
+    results = cli.download(cfg, only=["nse_board_meetings"], http=http_for(Nse(block_api=True), tmp_path / "x"),
+                           now=lambda: later)
+    row = results["nse_board_meetings"]
+    assert row["status"] == "UNAVAILABLE" and row["age_days"] == 2 and "HTTP 403" in row["reason"]
+    assert "last good copy as of 2026-10-04 (2 day(s) old)" in row["error"]
+    stored = EventStore(tmp_path / "events").read("nse_board_meetings")
+    assert len(stored["events"]) == 2 and stored["last_success_at"] == FETCHED.isoformat()
+    (tmp_path / "n").mkdir()
+    never = cli.download(config(tmp_path / "n"), only=["nse_event_calendar"],
+                         http=http_for(Nse(block_api=True), tmp_path / "y"), now=lambda: later)
+    assert never["nse_event_calendar"]["age_days"] is None and "no earlier good copy" in never["nse_event_calendar"]["error"]
+
+
+def test_exit_code_advisory_only_nse_failures_exit_zero():
+    nse_down = {"nse_fo_ban": {"status": "UNAVAILABLE"}, "nse_board_meetings": {"status": "UNAVAILABLE"},
+                "rbi_mpc": {"status": "OK"}}
+    assert cli.exit_code(nse_down) == 2                       # non-advisory job: still a failure
+    assert cli.exit_code(nse_down, advisory=True) == 0        # advisory: warning only
+    assert cli.exit_code({"kite_expiries": {"status": "UNAVAILABLE"}}, advisory=True) == 2   # not an NSE source

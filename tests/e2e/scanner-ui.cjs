@@ -69,6 +69,7 @@ const server = http.createServer((req, res) => {
   try {
     const page = await (await browser.newContext({viewport: {width: 1366, height: 768}})).newPage();
     wire(page);
+    await page.addInitScript(() => { try { localStorage.setItem('scanner-open', '1'); } catch {} });   // T-338: collapsed by default now
     await page.goto(URL0, {waitUntil: 'domcontentloaded'});
     await page.waitForSelector('.scan-rising .scan-row:not(.scan-headrow)');
     const snap = () => page.evaluate(() => [...document.querySelectorAll('.scan-rising .scan-row:not(.scan-headrow)')].map(n => { n.__id = n.__id || Math.random(); return [n.dataset.symbol, n.__id, n.querySelector('.c-chg').textContent]; }));
@@ -86,6 +87,7 @@ const server = http.createServer((req, res) => {
     }
     assert.ok(reranked && changed, 're-ranks and values change on the tick');
     // hover freeze: order fixed, values patched, pill shows, applied on leave
+    await page.locator('.scan-rising .scan-row:not(.scan-headrow)').nth(2).scrollIntoViewIfNeeded();   // T-338: layout moved; keep the row inside the viewport
     const box = await page.locator('.scan-rising .scan-row:not(.scan-headrow)').nth(2).boundingBox();
     await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
     const before = await snap();

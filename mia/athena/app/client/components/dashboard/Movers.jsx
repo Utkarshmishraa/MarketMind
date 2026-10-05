@@ -22,7 +22,7 @@ function Column({title, rows, side, scale, hover, onOpen}) {
             </li>
           ))}
         </ol>
-      ) : <p className={styles.emptySmall}>No priced companies</p>}
+      ) : <p className={styles.emptySmall}>No prices yet. Quotes appear when Kite is connected and the market is open.</p>}
     </div>
   );
 }

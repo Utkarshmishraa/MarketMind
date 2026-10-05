@@ -8,7 +8,7 @@ algorithm_version: picks-v1
 
 board:
   max_picks: 5                  # "Today's picks"; the rest go to `more` (collapsed in the UI)
-  max_triggered_per_day: 5      # triggers beyond this are tracked for evidence but marked CAP_REACHED
+  max_triggered_per_day: 5      # triggers beyond this are tracked for evidence but marked CAP_REACHED (NOT risk.yaml max_trades_per_day, which limits approved activations)
   more_max: 15                  # rows listed under `more`
   # The board re-ranks ONLY at these times (IST) and when a pick becomes INVALID / EXPIRED; in between, scores update
   # for display but ranks and membership are frozen. A TRIGGERED / ACTIVE pick is locked in its slot for the day.

@@ -58,6 +58,7 @@ def _ban_route(events_config: dict) -> str | None:
 def build_snapshot(*, settings, state: dict, events_config: dict, source_status: list[dict],
                    ban_loaded: Callable[[date], bool], is_trading_day: Callable[[date], bool],
                    today: date, observed_at: datetime, incidents: list[dict] | None = None) -> dict:
+    from batch_scheduler.runner import advisory_jobs
     jobs = _jobs(settings, state)
     sources = _sources(events_config, source_status)
     unavailable = [s for s in sources if s.get("status") != "OK"]
@@ -65,7 +66,8 @@ def build_snapshot(*, settings, state: dict, events_config: dict, source_status:
     for row in jobs:
         if row["status"] not in FAILED_STATES:
             continue
-        alert = {"severity": INCIDENT, "kind": "BATCH_JOB_FAILED", "job": row["job"], "session": row["session"],
+        advisory = row["job"] in advisory_jobs()
+        alert = {"severity": WARNING if advisory else INCIDENT, "kind": "BATCH_JOB_FAILED", "advisory": advisory, "job": row["job"], "session": row["session"],
                  "at": row["finished_at"], "attempts": row["attempts"], "reason": row["reason"],
                  "message": f"{row['job']} for {row['session']} ended {row['status']} after {row['attempts']} "
                             f"attempt(s): {row['reason'] or 'no reason recorded'}. It is retried on the next run."}

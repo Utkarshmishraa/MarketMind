@@ -177,15 +177,16 @@ def tickers_symbol_analysis(
     risk_percent: float | None = Query(default=None, gt=0, le=10),
     force: bool = Query(default=False, description="Force a fresh computation, bypassing the snapshot cache"),
 ) -> dict:
-    result = _facade().scan_single_ticker(symbol.upper(), exchange_hint=exchange, force=force)
-    if result.get("error") == "insufficient_data":
-        detail = f"No market data for {symbol} on supported providers. Try the other exchange listing."
-        raise HTTPException(status_code=404, detail=detail)
+    # FT-35: a malformed request is rejected before the (slow) provider lookups.
     if (account_value is None) != (risk_percent is None):
         raise HTTPException(
             status_code=422,
             detail="account_value and risk_percent must be provided together.",
         )
+    result = _facade().scan_single_ticker(symbol.upper(), exchange_hint=exchange, force=force)
+    if result.get("error") == "insufficient_data":
+        detail = f"No market data for {symbol} on supported providers. Try the other exchange listing."
+        raise HTTPException(status_code=404, detail=detail)
     if account_value is not None and risk_percent is not None and result.get("decisionEnvelope"):
         result = deepcopy(result)
         result["decisionEnvelope"]["positionSizing"] = build_position_sizing(

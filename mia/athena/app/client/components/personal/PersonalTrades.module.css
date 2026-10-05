@@ -5,9 +5,9 @@
 .strip { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 6px 12px; }
 .notice { margin: 0; font-size: 11.5px; color: var(--muted); }
 .error { margin: 0; color: var(--danger); font-size: 12.5px; }
-.message { margin: 0; color: var(--accent); font-size: 12.5px; }
+.message { margin: 0; color: var(--text); font-size: 12.5px; }
 .empty { margin: 0; padding: 8px 0; font-size: 12.5px; color: var(--muted); }
-.empty a { color: var(--accent); }
+.empty a { color: var(--focus); }
 .source { font-size: 11px; color: var(--muted); }
 .srOnly { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
 
@@ -20,7 +20,7 @@
   letter-spacing: .03em; white-space: nowrap; }
 .badge { color: var(--hold-text); background: var(--hold-bg); }
 .chip { color: var(--pill-text); background: var(--chip-bg); border: 1px solid var(--chip-border); }
-.chip[data-tone='good'] { color: var(--buy-text); background: var(--buy-bg); border-color: transparent; }
+.chip[data-tone='good'] { color: var(--text); background: var(--chip-bg); border-color: transparent; }
 .chip[data-tone='warn'] { color: var(--watch-text); background: var(--watch-bg); border-color: transparent; }
 .chip[data-tone='bad'] { color: var(--sell-text); background: var(--sell-bg); border-color: var(--sell-text); }
 

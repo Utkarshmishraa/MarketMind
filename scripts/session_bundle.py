@@ -289,12 +289,17 @@ def mirror(folder: Path, day: str, rep: Reporter) -> dict:
 
 # ── run ──────────────────────────────────────────────────────────────────────
 def default_day(now: datetime | None = None) -> str:
-    """Latest weekday session at or before today (IST). `now` is a test seam (T-332 clock drill)."""
+    """Latest NSE trading session whose close has passed (IST): weekends and NSE holidays are skipped by walking back
+    to the last trading day (R-095). `now` is a test seam (T-332 clock drill); no calendar file = weekdays only."""
+    import mm_policy
+    conf = mm_policy.load_conf()
     now = (now or datetime.now(IST)).astimezone(IST)
     d = now.date()
-    if now.time() < dtime(15, 30) and d.weekday() < 5:
+    if not (mm_policy.is_trading_day(d, conf) and now.time() >= dtime(15, 30)):
         d -= timedelta(days=1)
-    while d.weekday() >= 5:
+    for _ in range(14):
+        if mm_policy.is_trading_day(d, conf):
+            break
         d -= timedelta(days=1)
     return d.isoformat()
 

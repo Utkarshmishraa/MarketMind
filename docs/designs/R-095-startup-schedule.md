@@ -94,11 +94,13 @@ P0 (violates "starts at launch" tonight)
 
 P1
 4. `mia/orchestrator/ideas/picks.py` (~line 805): holiday-aware via MarketSessionEngine instead of `weekday`.
-5. `mia/batch_scheduler/runner.py`: no Kite-REST job inside the freeze window on boot catch-up (DEFERRED).
-6. `mia/signal_engine/service.py`: one re-warm when warm-up had failures and the token becomes valid.
+5. `mia/batch_scheduler/runner.py`: no Kite-REST job inside the freeze window on boot catch-up (DEFERRED). **CLOSED 6 Oct** (`kite_heavy` jobs, live window 09:15-15:30, tests `test_batch_live_window_r095.py`).
+6. `mia/signal_engine/service.py`: one re-warm when warm-up had failures and the token becomes valid. **CLOSED 6 Oct** (`_maybe_rewarm`, `tests/test_rewarm_r095.py`).
 7. Athena ticker scanner (`ticker_intelligence_service._scanner_loop`): slow poll off-session.
 
-P2: ideas credential retry 300 s -> 60 s; collector connect window; compare timer and aiad warm/cool on holidays.
+P2: ideas credential retry 300 s -> 60 s (**CLOSED 6 Oct**, `IDEAS_CREDENTIAL_RETRY_SECONDS`); collector connect window (**CLOSED 6 Oct** as a slower retry: 900 s outside 08:30-15:45 on trading days, the socket attempt itself is unchanged); compare timer and aiad warm/cool on holidays (OPEN).
+
+Also closed 6 Oct (follow-ups to the watchdog and bundle rows): watchdog Kite-token advisory is holiday-aware; `session_bundle.default_day` skips NSE holidays; daily `marketmind-disk-guard.timer` (19:30 IST) records disk-growth history. Items 4 (picks holiday gate) and 7 (Athena ticker scanner) are not part of this batch (still open unless closed elsewhere).
 
 ## Safe before 08:30 IST today with no live market to test
 

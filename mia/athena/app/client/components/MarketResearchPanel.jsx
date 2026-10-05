@@ -3,6 +3,7 @@ import {useEffect, useRef, useState} from 'react';
 import {askResearch} from '@/lib/api-client';
 import {aiadKnowledgeUrl} from '@/lib/aiad';
 import styles from './MarketResearchPanel.module.css';
+import {istStamp} from '@/lib/ist-format';
 
 function sourceUrl(value) {try{const url=new URL(value);return ['http:','https:'].includes(url.protocol)?url.href:null;}catch{return null;}}
 function timestamp(value) {
@@ -11,7 +12,7 @@ function timestamp(value) {
   if (typeof value === 'string' && /T\d{2}:\d{2}/.test(value) && !/(Z|[+-]\d{2}:?\d{2})$/i.test(value))
     return `${value} (timezone not supplied)`;
   const date=value?new Date(value):null;
-  return date&&Number.isFinite(date.getTime())?`${date.toLocaleString('en-IN',{timeZone:'Asia/Kolkata',day:'numeric',month:'short',year:'numeric',hour:'2-digit',minute:'2-digit'})} IST`:'Time unavailable';
+  return date&&Number.isFinite(date.getTime())?istStamp(date):'Time unavailable';
 }
 function numeric(value) {return value!==null&&value!==undefined&&value!==''&&Number.isFinite(Number(value));}
 function containFocus(event) {

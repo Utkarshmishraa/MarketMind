@@ -322,6 +322,8 @@
       if (!data || typeof data !== 'object' || !Array.isArray(data.signals)) throw new Error('unexpected payload');
       state.failure = null;
       render(data);
+      // count hook for ideas-view.js's INFO line "N new observed signals" (T-333): a number only, no row data
+      try { window.dispatchEvent(new CustomEvent('mia-observed-counts', {detail: {total: Number(data.counts?.total) || 0, running: Number(data.counts?.running) || 0}})); } catch { /* optional */ }
     } catch (error) {
       state.failure = error?.name === 'AbortError' ? 'timed out' : (error?.message || 'network error');
       renderStatus(state.data, state.failure);

@@ -140,8 +140,8 @@ def news(
     large_only: bool = Query(default=True),
     include_us_macro: bool = Query(default=True),
     min_sources: int = Query(default=2),
-    offset: int = Query(default=0),
-    limit: int = Query(default=18),
+    offset: int = Query(default=0, ge=0),
+    limit: int = Query(default=18, ge=1),
     window_hours: int = Query(default=72, ge=24, le=720),
 ) -> NewsListResponse:
     if refresh:

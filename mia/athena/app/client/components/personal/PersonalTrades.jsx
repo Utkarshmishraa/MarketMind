@@ -6,7 +6,7 @@ import { backendFetch } from '@/lib/api-client';
 import {
   DASH, PERSONAL_LABEL, defaultRange, fmtTime, getPersonalPositions, getPersonalTrades, syncPersonal,
 } from '@/lib/personal-trades';
-import PageHeader from '../ui/PageHeader';
+import PageHeader, {EmptyState} from '../ui/PageHeader';
 import IconButton from '../ui/IconButton';
 import DaySummary from '../DaySummary';
 import OpenPositionsTable from './OpenPositionsTable';
@@ -66,7 +66,7 @@ export default function PersonalTrades() {
   const setDate = key => event => setRange(r => ({ ...r, [key]: event.target.value }));
 
   return <main className={styles.page}>
-    <PageHeader title="Personal trades" meta={meta}
+    <PageHeader title="Personal trades" meta={meta} purpose="Your own Kite trades, read-only. Open positions come first, closed trades follow; nothing here places an order."
       actions={<IconButton icon="refresh" label="Refresh (read-only)" onClick={() => { loadPositions(); loadTrades(); }} />} />
 
     <div className={styles.strip}>
@@ -88,9 +88,9 @@ export default function PersonalTrades() {
         <button type="button" className={styles.button} onClick={sync} disabled={syncing}>{syncing ? 'Syncing…' : 'Sync now'}</button>
       </div>
       {posError ? <p className={styles.error} role="alert">{posError}</p> : null}
-      {positions && !items.length && !posError ? <p className={styles.empty}>
-        No open positions in the Kite account (or Kite not logged in on this machine — <Link href="/settings">Settings</Link>)
-      </p> : null}
+      {positions && !items.length && !posError ? <EmptyState kind="nodata" title="No open positions in the Kite account">
+        Either nothing is open right now, or Kite is not logged in on this machine (<Link href="/settings">Settings</Link>). Closed trades are listed below.
+      </EmptyState> : null}
       <OpenPositionsTable items={items} onSync={sync} syncing={syncing} />
     </section>
 

@@ -67,7 +67,7 @@
   cursor: pointer;
   font-size: 12px;
 }
-.tab[aria-pressed='true'] { border-color: var(--accent); color: var(--accent); }
+.tab[aria-pressed='true'] { border-color: var(--text); color: var(--text); font-weight: 650; }
 
 .groupTitle { font-size: 13px; font-weight: 700; margin: 8px 0 2px; }
 .groupBlurb { color: var(--muted); font-size: 12px; margin: 0 0 4px; }

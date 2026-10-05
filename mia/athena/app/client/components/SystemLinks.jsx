@@ -26,7 +26,7 @@ export default function SystemLinks() {
   const groups = [...new Set((items || []).map(i => i.group))];
   const up = (items || []).filter(i => i.status === 'UP').length;
   return <main className={styles.page}>
-    <PageHeader title="System" meta={items ? `${up}/${items.length} reachable` : 'Checking…'}
+    <PageHeader title="System" purpose="Which MIA services are reachable. A red or amber row means that service needs attention." meta={items ? `${up}/${items.length} reachable` : 'Checking…'}
       actions={<IconButton icon="refresh" label="Check again" busy={busy} onClick={load} />} />
     {error && <p role="alert" className={styles.error}>{error}</p>}
     {groups.map(group => <section key={group} className={styles.group} aria-label={group}>

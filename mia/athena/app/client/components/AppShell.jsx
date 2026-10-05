@@ -72,10 +72,12 @@ export default function AppShell({ children }) {
         <Link className="sidebar-brand" href="/dashboard">Athena</Link>
         <div className="sidebar-sub">Market Intelligence</div>
         <nav className="sidebar-nav">
-          {NAV_GROUPS.map((group) => (
+          {NAV_GROUPS.map((group) => ({group, items: group.items.filter(item=>!item.localOnly||local)}))
+            .filter(({items}) => items.length > 0)   /* no empty group header (the AI group is local-only) */
+            .map(({group, items}) => (
             <div key={group.label} className="sidebar-group">
               <div className="sidebar-group-label">{group.label}</div>
-              {group.items.filter(item=>!item.localOnly||local).map((item) => (
+              {items.map((item) => (
                 <NavLink key={item.href} item={item} className="sidebar-link"
                   active={pathname === item.href || false} />
               ))}

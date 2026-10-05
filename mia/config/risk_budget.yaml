@@ -16,7 +16,7 @@ risk_budget:
   daily_limit_r: 3        # daily loss limit = this many R (3 x 1R at 1 percent = 3 percent of equity)
   # Account equity, read-only. No Orchestrator/Athena route exposes Kite funds today, so the default is "unknown".
   equity:
-    manual_rupees: null    # optional equity the user typed in; shown as source MANUAL, never guessed
+    manual_rupees: 300000  # user decision 6 Oct 2026 (advisor default): reference capital Rs 3 lakh for this strategy; shown as source MANUAL, display only
     source_url: null       # optional read-only JSON endpoint returning equity | net | availableCash + utilizedMargin
     timeout_seconds: 3
   # Loss per lot at the TECHNICAL stop plus costs plus slippage (R-083: the stop is never tightened to fit).

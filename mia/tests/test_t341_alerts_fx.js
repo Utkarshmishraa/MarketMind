@@ -1,0 +1,152 @@
+// T-341 urgent-event effects: decision logic with SIMULATED events (never market evidence) plus static checks.
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const path = require('node:path');
+const {test} = require('node:test');
+const dashboard = path.join(__dirname, '../orchestrator/dashboard');
+const fx = require(path.join(dashboard, 'alerts-fx.js'));
+const NOW = Date.parse('2026-10-06T10:30:00+05:30');
+const iso = secAgo => new Date(NOW - secAgo * 1000).toISOString();
+const alert = (type, extra = {}) => ({event_id: `E-${type}-${extra.n || 1}`, event_type: type, position_id: 'P1', tradingsymbol: 'NIFTY26OCT24500CE', name: 'NIFTY 24500 CE',
+  category: 'PERSONAL_TRADE', event_at: iso(5), ...extra});
+const ctx = (over = {}) => ({fired: new Set(), acked: () => false, quiet: false, flood: false, reduced: false, muted: false, soundReady: true, ...over});
+const effects = (alerts, c = ctx(), more = {}) => fx.plan(fx.classify({now: NOW, alerts, active: [], ...more}), c);
+const one = (alerts, c, more) => effects(alerts, c, more)[0];
+
+test('each event maps to its severity, tone and banner', () => {
+  const table = [['STOP_HIT', 'critical', 'stop', true, 'flash'], ['TRAILING_STOP_HIT', 'critical', 'stop', true, 'flash'], ['LIMIT_LOSS_EXIT', 'critical', 'stop', true, 'flash'],
+    ['STOP_NEAR', 'warn', 'twotone', false, 'flash'], ['EARLY_EXIT_WARNING', 'warn', 'consider', false, 'flash'],
+    ['TARGET_1_HIT', 'good', 'double', true, 'flash'], ['TARGET_2_HIT', 'good', 'double', true, 'flash'],
+    ['DAILY_LIMIT_REACHED', 'critical', 'stop', true, 'flash'], ['DAILY_LIMIT_NEAR', 'critical', 'twotone', true, 'flash']];
+  for (const [type, sev, sound, banner, visual] of table) {
+    const e = one([alert(type, type.startsWith('DAILY') ? {position_id: null, category: 'RISK'} : {})]);
+    assert.ok(e, type);
+    assert.deepEqual([e.severity, e.sound, e.banner, e.visual], [sev, sound, banner, visual], type);
+  }
+  assert.deepEqual(fx.TONES.stop.map(t => t[3]), ['sawtooth', 'sawtooth', 'sawtooth', 'sawtooth']);
+  assert.notDeepEqual(fx.TONES.stop, fx.TONES.double);   // stop and target sound different
+  assert.equal(one([alert('STOP_HIT')]).repeat.every_s, 20);
+  assert.equal(one([alert('STOP_HIT')]).repeat.times, 3);
+  assert.equal(one([alert('TARGET_1_HIT')]).text, 'NIFTY 24500 CE: T1 hit: consider booking / trailing');
+});
+test('unknown, info and non-held alerts make no effect; expired ideas are ignored', () => {
+  assert.equal(effects([alert('PERSONAL_OPENED'), alert('IDEA_EXPIRED'), alert('SCANNER_NOTE')]).length, 0);
+  assert.equal(effects([alert('STOP_HIT', {position_id: null, category: 'WATCHLIST'})]).length, 0);
+});
+test('de-dup: a fired event id gives a static highlight only, never a second sound or flash', () => {
+  const a = alert('STOP_HIT');
+  const first = one([a]);
+  assert.equal(first.visual, 'flash');
+  const again = one([a], ctx({fired: new Set([a.event_id])}));
+  assert.equal(again.sound, null);
+  assert.equal(again.visual, 'static');
+  assert.equal(again.banner, true);   // a CRITICAL banner survives a reload until acknowledged
+});
+test('an acknowledged event has no effect at all', () => {
+  const a = alert('STOP_HIT'), e = one([a], ctx({acked: id => id === a.event_id}));
+  assert.deepEqual([e.visual, e.sound, e.banner], ['none', null, false]);
+});
+test('stale events never flash or sound; old non-critical ones fade, CRITICAL stays until acknowledged', () => {
+  const old = one([alert('STOP_HIT', {event_at: iso(3600)})]);
+  assert.deepEqual([old.visual, old.sound, old.banner], ['static', null, true]);
+  assert.equal(one([alert('STOP_NEAR', {event_at: iso(7200)})]).visual, 'none');
+  assert.equal(one([alert('TARGET_1_HIT', {event_at: iso(7200)})]).banner, true);
+  assert.equal(one([alert('STOP_HIT', {event_at: 'not a time'})]).sound, null);   // an unreadable time is never treated as fresh
+});
+test('opening quiet window silences everything except stop-related events', () => {
+  const c = ctx({quiet: true});
+  const t = one([alert('TARGET_1_HIT')], c);
+  assert.deepEqual([t.sound, t.visual], [null, 'static']);
+  assert.ok(t.why.some(w => /quiet/.test(w)));
+  for (const type of ['STOP_HIT', 'STOP_NEAR', 'EARLY_EXIT_WARNING', 'DAILY_LIMIT_REACHED']) {
+    const e = one([alert(type, type.startsWith('DAILY') ? {position_id: null} : {})], c);
+    assert.ok(e.sound && e.visual === 'flash', type);
+  }
+});
+test('flood mode: only CRITICAL makes sound, visuals stay but slow down', () => {
+  const c = ctx({flood: true});
+  const target = one([alert('TARGET_1_HIT')], c), stop = one([alert('STOP_HIT')], c);
+  assert.equal(target.sound, null);
+  assert.equal(target.visual, 'flash');
+  assert.equal(stop.sound, 'stop');
+  const calm = fx.flashTiming(fx.CONFIG, false), slow = fx.flashTiming(fx.CONFIG, true);
+  assert.ok(slow.period_ms > calm.period_ms);
+  assert.equal(target.period_ms, slow.period_ms);
+});
+test('reduced motion: no flash, static outline + banner, sound unchanged', () => {
+  const e = one([alert('STOP_HIT')], ctx({reduced: true}));
+  assert.deepEqual([e.visual, e.banner, e.sound], ['static', true, 'stop']);
+});
+test('mute: visual stays, no sound; audio not unlocked yet: sound is requested but flagged', () => {
+  const m = one([alert('STOP_HIT')], ctx({muted: true}));
+  assert.deepEqual([m.sound, m.visual], [null, 'flash']);
+  const locked = one([alert('STOP_HIT')], ctx({soundReady: false}));
+  assert.ok(locked.why.some(w => /audio/.test(w)));
+});
+test('WCAG 2.3.1: never more than 3 flashes a second and a sequence never exceeds 5 seconds', () => {
+  for (const cfg of [fx.CONFIG, {...fx.CONFIG, flash: {...fx.CONFIG.flash, period_ms: 50, flood_period_ms: 10}}]) {
+    for (const flood of [false, true]) {
+      const t = fx.flashTiming(cfg, flood);
+      assert.ok(1000 / t.period_ms <= 3, `${t.period_ms} ms`);
+      assert.ok(t.count * t.period_ms <= cfg.flash.max_seconds * 1000);
+      assert.ok(t.count >= 1);
+    }
+  }
+  for (const [, def] of Object.entries(fx.CONFIG.events)) if (def.repeat) assert.ok(def.repeat.times <= 3);
+});
+test('derived: stop approaching and target approaching from a live row; stale or closing rows are ignored', () => {
+  const row = {position_id: 'P9', key: 'P9', name: 'X CE', tradingsymbol: 'X', side: 'BUY', avg_price: 100, ltp: 91.5, stop: 90, current_stop: 90, targets: [112, 120, 130]};
+  const got = fx.classify({now: NOW, active: [row]});
+  assert.deepEqual(got.map(e => e.event), ['STOP_APPROACHING']);   // 1.5 left of a 10 risk
+  const near = fx.classify({now: NOW, active: [{...row, ltp: 111}]});
+  assert.deepEqual(near.map(e => e.event), ['TARGET_APPROACHING']);
+  assert.equal(near[0].level, 1);
+  assert.equal(fx.classify({now: NOW, active: [{...row, ltp: 100}]}).length, 0);
+  assert.equal(fx.classify({now: NOW, active: [{...row, quote_stale: true}]}).length, 0);
+  assert.equal(fx.classify({now: NOW, active: [{...row, closing: true}]}).length, 0);
+  assert.equal(fx.classify({now: NOW, active: [{...row, ltp: 89}]}).length, 0);   // through the stop: the server STOP_HIT alert owns that
+  const short = {...row, side: 'SELL', avg_price: 100, ltp: 108.5, stop: 110, current_stop: 110, targets: [88]};
+  assert.deepEqual(fx.classify({now: NOW, active: [short]}).map(e => e.event), ['STOP_APPROACHING']);
+  const effs = fx.plan(fx.classify({now: NOW, active: [row]}), ctx());
+  assert.deepEqual([effs[0].sound, effs[0].severity], ['twotone', 'warn']);
+});
+test('picks and ideas never make an effect (user 6 Oct: only trades the user has taken)', () => {
+  const picks = {mode: 'observe', picks: [{symbol: 'ITC', status: 'NEAR'}, {symbol: 'SBIN', status: 'TRIGGERED'}]};
+  assert.equal(fx.classify({now: NOW, picks, prevPicks: new Map([['ITC', 'WATCHING']])}).length, 0);
+  assert.equal(fx.classify({now: NOW, alerts: [alert('NEW_IDEA', {position_id: null, category: 'OPTION_IDEA'}), alert('IDEA', {position_id: null})]}).length, 0);
+  assert.ok(!Object.keys(fx.CONFIG.events).some(k => /^PICK_/.test(k)));
+});
+test('sound budget: non-CRITICAL sounds are rate limited, CRITICAL never gap-limited', () => {
+  const s = {};
+  assert.equal(fx.soundBudget(s, 0, 'good', 'a|x'), true);
+  assert.equal(fx.soundBudget(s, 2000, 'good', 'b|x'), false);     // inside the minimum gap
+  assert.equal(fx.soundBudget(s, 9000, 'good', 'a|x'), false);     // same position + kind inside the window
+  assert.equal(fx.soundBudget(s, 9000, 'critical', 'a|x'), true);
+  assert.equal(fx.soundBudget(s, 9500, 'critical', 'c|x'), true);
+  const f = {};
+  let played = 0;
+  for (let i = 0; i < 100; i++) if (fx.soundBudget(f, i * 10000, 'warn', 'k' + i)) played += 1;   // a 1000 s flood of warnings
+  assert.ok(played <= Math.ceil(1000 / 300) * fx.CONFIG.sound.noncritical_per_5min);
+});
+test('static checks: no HTML string building, no Notification API, no order calls, no audio files', () => {
+  for (const f of ['alerts-fx.js', 'alerts-fx.css', 'trade-alarm.js']) {
+    const src = fs.readFileSync(path.join(dashboard, f), 'utf8');
+    assert.ok(!/innerHTML|outerHTML|insertAdjacentHTML|document\.write/.test(f === 'trade-alarm.js' ? src.replace(/enable\.innerHTML=[^;]*;/g, '') : src), f);
+    assert.ok(!/place_order|modify_order|cancel_order/.test(src), f);
+    assert.ok(!/new Notification|Notification\.requestPermission/.test(src), f);
+  }
+  const js = fs.readFileSync(path.join(dashboard, 'alerts-fx.js'), 'utf8');
+  assert.ok(!/\.(mp3|wav|ogg)\b|new Audio\(/.test(js));
+  assert.ok(/UNCALIBRATED/.test(js));
+  assert.ok(/prefers-reduced-motion/.test(fs.readFileSync(path.join(dashboard, 'alerts-fx.css'), 'utf8')));
+  assert.ok(!/fetch\([^)]*method:\s*['"](POST|PUT|DELETE)/.test(js));   // read-only GETs; the acknowledge goes through alert-acks.js
+});
+test('wiring: routes and allowlists carry both new files', () => {
+  const routes = fs.readFileSync(path.join(__dirname, '../athena/app/client/lib/orchestrator-routes.cjs'), 'utf8');
+  assert.match(routes, /'alerts-fx\.js'/);
+  assert.match(routes, /'alerts-fx\.css'/);
+  const api = fs.readFileSync(path.join(__dirname, '../orchestrator/api.py'), 'utf8');
+  assert.match(api, /'alerts-fx'/);
+  assert.match(api, /"\/alerts-fx\.css"/);
+  assert.match(fs.readFileSync(path.join(dashboard, 'trade-alarm.js'), 'utf8'), /alerts-fx\.js/);
+});

@@ -338,7 +338,9 @@ class Collector:
                  on_gap: Optional[Callable[[GapEvent], None]] = None,
                  in_session: Callable[[float], bool] = market_open,
                  max_queue: int = 50_000, poll_s: float = 0.05,
-                 session_retry_s: float = 60.0, backoff_max_s: float = 60.0):
+                 session_retry_s: float = 60.0, backoff_max_s: float = 60.0,
+                 idle_retry_s: Optional[float] = None,
+                 retry_window: Optional[Callable[[float], bool]] = None):
         if int(cfg.ws.connections) > 1:
             raise ValueError("signal engine uses exactly one WebSocket connection (ws.connections <= 1)")
         self.cfg, self.port, self.spool, self.universe = cfg, port, spool, universe
@@ -346,6 +348,10 @@ class Collector:
         self._on_gap, self._in_session = on_gap, in_session
         self._max_queue, self._poll = max_queue, poll_s
         self._session_retry, self._backoff_max = session_retry_s, backoff_max_s
+        # R-095: with no valid Kite session the 60 s retry only matters near a trading session. Outside
+        # `retry_window` (pre-open .. just after close on a trading day) retry every `idle_retry_s` instead of
+        # hammering all night / on holidays. None keeps the single fixed interval.
+        self._idle_retry, self._retry_window = idle_retry_s, retry_window
         self._base_backoff = float(cfg.ws.reconnect_interval_s)
         self._stale_after = float(cfg.ws.stale_after_s)
         self._token_symbol = universe.token_symbols()
@@ -438,10 +444,15 @@ class Collector:
             _emit("ws_stop_error", error=type(exc).__name__)
         self._port_started = False
 
+    def _invalid_retry_delay(self, now: float) -> float:
+        if self._idle_retry is None or self._retry_window is None or self._retry_window(now):
+            return self._session_retry
+        return max(self._session_retry, self._idle_retry)
+
     def _supervise(self) -> None:
         now = self._clock()
         if self._port_started and self._state in ("noreconnect", "session_invalid"):
-            delay = self._session_retry if self._state == "session_invalid" else self._backoff
+            delay = self._invalid_retry_delay(now) if self._state == "session_invalid" else self._backoff
             self._stop_port()
             self._next_start = now + delay
             if self._state == "noreconnect":
@@ -463,7 +474,7 @@ class Collector:
             if not ok:
                 self._state, self._reason = "session_invalid", SESSION_INVALID
                 self._emit_limited("kite_session_invalid", 600)
-                self._next_start = now + self._session_retry
+                self._next_start = now + self._invalid_retry_delay(now)
                 return
             self._state, self._reason = "connecting", "OK"
             self._port_started = True

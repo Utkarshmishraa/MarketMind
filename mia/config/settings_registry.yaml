@@ -2382,6 +2382,23 @@ settings:
   status: NOT_APPLICABLE
   decided_by: ARCHITECT
   how_to_change: Edit deploy/ops.conf outside the freeze window (08:30-15:45 on trading days); ask Claude, the change is logged.
+- id: ops.batch_live_window
+  group: ops
+  source:
+    kind: yaml
+    file: mia/config/batches.yaml
+    path: settings
+  default:
+    live_window_start_ist: '09:15'
+    live_window_end_ist: '15:30'
+  label: Heavy Kite batch jobs wait for the close
+  meaning: Batch jobs marked kite_heavy (minute history, session options, replay universe, backtest fetch) are deferred while the market is open on a trading day, so a late restart never competes with the live session for the Kite rate limit; they run after the close.
+  unit: IST time window
+  range: market hours
+  risk_class: OPERATIONS
+  status: NOT_APPLICABLE
+  decided_by: ARCHITECT
+  how_to_change: Edit mia/config/batches.yaml settings outside the freeze window; ask Claude, the change is logged.
 - id: ops.advisory_batch_jobs
   group: ops
   source:
@@ -3995,7 +4012,7 @@ settings:
     max_capital_per_trade_pct_min: 1
     max_capital_per_trade_pct_max: 30
     equity:
-      manual_rupees: null
+      manual_rupees: 300000
       source_url: null
       timeout_seconds: 3
     allowance:
@@ -4306,6 +4323,9 @@ settings:
   how_to_change: 'Ask Claude: changes go through the validated config route (T-187) and are logged.'
   note: 'T-331 / R-096. Warning only: never moves a stop or places an order (R-083). Uncalibrated until the replay study docs/reviews/2026-10/14-early-exit-study.md is repeated on more sessions.'
 ignored:
+- file: mia/config/signal_variants.yaml
+  pattern: '*'
+  reason: Offline research harness (exit and selection variants for the replay study); nothing here is read by the live system or any gate, so it is not a setting a person changes during trading.
 - file: '*'
   pattern: schema_version
   reason: File format version, not a setting.

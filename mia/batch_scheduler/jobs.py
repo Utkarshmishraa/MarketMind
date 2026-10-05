@@ -45,6 +45,7 @@ class Job:
     timeout_seconds: int = 1800
     max_retries: int = 0
     require_output: bool = False   # T-252: exit 0 with nothing produced is FAILED (see batch_scheduler.result)
+    kite_heavy: bool = False       # R-095: Kite REST history job; DEFERRED while the live session is open
 
     def due_at(self, session: date, market_close: time) -> datetime:
         if self.at_ist is not None:
@@ -64,6 +65,8 @@ class Settings:
     recovery_sessions: int = 5
     retry_delay_seconds: float = 60
     state_retention_days: int = 120
+    live_window_start: time = time(9, 15)   # R-095: Kite-heavy jobs are deferred inside [start, end) on trading days
+    live_window_end: time = time(15, 30)
     jobs: tuple[Job, ...] = field(default_factory=tuple)
 
 
@@ -90,7 +93,8 @@ def parse_config(raw: dict) -> Settings:
                         trading_days_only=bool(entry.get("trading_days_only", True)), catch_up=catch_up,
                         timeout_seconds=int(entry.get("timeout_seconds", 1800)),
                         max_retries=max(0, int(entry.get("max_retries", 0))),
-                        require_output=bool(entry.get("require_output", False))))
+                        require_output=bool(entry.get("require_output", False)),
+                        kite_heavy=bool(entry.get("kite_heavy", False))))
     state = os.getenv("BATCH_SCHEDULER_STATE") or settings.get("state_file") or "orchestrator/data/batch_scheduler/state.json"
     return Settings(state_file=resolve(state),
                     calendar_file=resolve(settings.get("calendar_file") or "config/market_calendar.json"),
@@ -98,6 +102,8 @@ def parse_config(raw: dict) -> Settings:
                     recovery_sessions=max(1, int(settings.get("recovery_sessions", 5))),
                     retry_delay_seconds=float(settings.get("retry_delay_seconds", 60)),
                     state_retention_days=int(settings.get("state_retention_days", 120)),
+                    live_window_start=_hhmm(settings.get("live_window_start_ist", "09:15"), "live_window_start_ist"),
+                    live_window_end=_hhmm(settings.get("live_window_end_ist", "15:30"), "live_window_end_ist"),
                     jobs=tuple(jobs))
 
 

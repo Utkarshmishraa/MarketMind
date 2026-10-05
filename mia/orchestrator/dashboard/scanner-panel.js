@@ -51,7 +51,7 @@
   // ── DOM ──────────────────────────────────────────────────────────────────────────────────────────────────────────
   root.className = 'mon-section scan-panel';
   root.setAttribute('aria-label', 'Scanner');
-  root.open = pref('scanner-open', !phone());
+  root.open = pref('scanner-open', false);   // T-338: low-priority panel, collapsed by default; the summary line carries the counts
   const summary = el('summary', 'scan-summary');
   const title = el('span', 'scan-title', 'Scanner');
   const unproven = el('span', 'scan-unproven', 'UNPROVEN · observe-only · not alerts');

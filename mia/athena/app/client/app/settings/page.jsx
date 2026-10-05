@@ -1601,6 +1601,7 @@ account.broker ||
 
 return ( <PageFrame
    title="Settings"
+   purpose="Connect your broker, import data and tune service options. Fix any red item at the top first; the rest is optional."
    lastUpdated={lastUpdated}
    onRefresh={refresh}
  >

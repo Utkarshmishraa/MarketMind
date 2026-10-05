@@ -170,6 +170,15 @@ def get_audit_view() -> dict:
     }
 
 
+def _human_bytes(value) -> str:
+    """FT-33: Settings showed the database size as raw bytes."""
+    size = finite_or(value, 0) or 0
+    for unit in ("B", "KB", "MB", "GB"):
+        if abs(size) < 1024 or unit == "GB":
+            return f"{size:.0f} B" if unit == "B" else f"{size:.1f} {unit}"
+        size /= 1024
+
+
 def get_settings_view() -> dict:
     metrics = get_metrics()
     state = refresh_cache(False)
@@ -192,7 +201,7 @@ def get_settings_view() -> dict:
     settings = [
         {"key": "AI", "value": "Provided by AIAD (models, GPU and knowledge are managed there)"},
         {"key": "Scheduler", "value": scheduler_value},
-        {"key": "Database Size (bytes)", "value": str(db.get("sizeBytes", 0))},
+        {"key": "Database Size", "value": _human_bytes(db.get("sizeBytes", 0))},
         {"key": "Storage Cap (GB)", "value": str(db.get("storageMaxGb", 0))},
         {"key": "Feed Sources", "value": str(len(state.get("source_stats", [])))},
         {"key": "Calibration Profile", "value": str(calibration_profile.get("profile", "default"))},

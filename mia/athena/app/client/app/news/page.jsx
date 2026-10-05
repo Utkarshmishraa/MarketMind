@@ -8,6 +8,8 @@ import { useQueryClient } from '@tanstack/react-query';
 import styles from '@/components/MarketDeskLayout.module.css';
 import PageHeader from '@/components/ui/PageHeader';
 import IconButton from '@/components/ui/IconButton';
+import {EmptyState} from '@/components/ui/PageHeader';
+import {istDateTime} from '@/lib/ist-format';
 const PAGE_SIZE = 18;
 
 function formatPublishedAt(value) {
@@ -15,7 +17,7 @@ function formatPublishedAt(value) {
   const date = new Date(value);
   return Number.isNaN(date.getTime())
     ? 'Publication time unavailable'
-    : date.toLocaleString();
+    : `${istDateTime(value)} IST`;
 }
 
 function safeExternalUrl(value) {
@@ -101,6 +103,7 @@ export default function NewsPage() {
     <main className={`container news-page ${styles.news}`}>
       <PageHeader
         title="Market news"
+        purpose="Headlines that may move the market. Read the newest first; tags show which stocks or sectors a story touches."
         meta="India & global · India effects are context, not trade calls"
         actions={<IconButton icon="refresh" label={refreshing || feedRefreshing ? 'Refreshing feed…' : 'Refresh news'}
           busy={refreshing || feedRefreshing} disabled={loading} onClick={() => loadStories({ refresh: true, preserve:true })} />}
@@ -138,7 +141,7 @@ export default function NewsPage() {
       </div>
 
       {error && <div className="news-error" role="alert">{error}</div>}
-      {loading && !items.length && <p role="status">Loading stories in the selected publication window…</p>}
+      {loading && !items.length && <EmptyState kind="nodata" title="Loading stories">Fetching the selected publication window.</EmptyState>}
 
       {!error && !items.length && !loading && feedRefreshing && (
         <section className="news-empty panel" role="status">

@@ -15,6 +15,8 @@
   try{acknowledged=new Set(JSON.parse(localStorage.getItem('acknowledged-trade-events')||'[]'));}catch{}
   function tone(){
     if(!audio||!enabled||!pending.size)return;
+    const fx=window.MIA_ALERT_FX&&window.MIA_ALERT_FX.prefs();   // T-341: the header mute / volume also governs this entry alarm
+    if(fx&&(fx.muted||fx.volume<=0))return;
     if(audio.state!=='running'){message.textContent=`${pending.size} unacknowledged trade alert(s). Browser audio paused; enable sound.`;return;}
     // R-090: one sound per alerts.yaml sound.min_gap_seconds across the page (gap is set by ideas-view.js from the monitor policy).
     const gate=window.MIA_SOUND_GATE=window.MIA_SOUND_GATE||{last:0,gap:null};
@@ -22,7 +24,7 @@
     gate.last=Date.now();
     const oscillator=audio.createOscillator(),gain=audio.createGain();
     oscillator.connect(gain);gain.connect(audio.destination);oscillator.frequency.value=880;
-    gain.gain.setValueAtTime(0,audio.currentTime);gain.gain.linearRampToValueAtTime(.12,audio.currentTime+.02);gain.gain.linearRampToValueAtTime(0,audio.currentTime+.35);
+    gain.gain.setValueAtTime(0,audio.currentTime);gain.gain.linearRampToValueAtTime(.12*(fx?fx.volume:1),audio.currentTime+.02);gain.gain.linearRampToValueAtTime(0,audio.currentTime+.35);
     oscillator.start();oscillator.stop(audio.currentTime+.4);
   }
   function render(){
@@ -62,4 +64,7 @@
     }catch{}finally{busy=false;setTimeout(poll,pollSeconds*1000);}
   }
   poll();
+  // T-341: the urgent-event effects layer (own file, own stylesheet) is loaded from here so the page shell needs no new tags.
+  if(!document.getElementById('alerts-fx-css')){const l=document.createElement('link');l.id='alerts-fx-css';l.rel='stylesheet';l.href='/alerts-fx.css';document.head.appendChild(l);}
+  if(!window.MIA_ALERT_FX&&!document.getElementById('alerts-fx-js')){const sc=document.createElement('script');sc.id='alerts-fx-js';sc.src='/alerts-fx.js';document.body.appendChild(sc);}
 })();

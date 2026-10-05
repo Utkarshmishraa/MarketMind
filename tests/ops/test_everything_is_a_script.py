@@ -34,16 +34,17 @@ def test_operations_guide_has_the_audit_table():
 
 
 @pytest.mark.parametrize("icon,spec", ICONS.items())
-def test_every_icon_has_a_crlf_cmd_and_is_installed_by_the_launcher(icon, spec):
+def test_every_icon_has_a_crlf_cmd_and_is_offered_by_the_tools_menu(icon, spec):
     cmd, runs = spec
     raw = (ROOT / cmd).read_bytes()
     assert b"\r\n" in raw and b"\n" not in raw.replace(b"\r\n", b""), f"{cmd} must use CRLF only"
     assert runs.encode() in raw
-    launcher = text("scripts/Install-DesktopLauncher.ps1")
-    assert f"'{icon}'" in launcher and cmd in launcher
+    # T-343: the per-task icons moved into the MarketMind Tools menu; the desktop keeps only four icons.
+    assert cmd in text("scripts/MarketMind-Tools.ps1")
+    assert f"'{icon}'" not in text("scripts/Install-DesktopLauncher.ps1")
 
 
-@pytest.mark.parametrize("ps1", ["Build-MarketMindData", "Run-FaultDrills", "Set-SignalEngineMode", "Load-BanList", "MarketMind-Ops"])
+@pytest.mark.parametrize("ps1", ["Build-MarketMindData", "Run-FaultDrills", "Set-SignalEngineMode", "Load-BanList", "MarketMind-Ops", "MarketMind-Tools"])
 def test_new_powershell_scripts_follow_the_5_1_conventions(ps1):
     src = text(f"scripts/{ps1}.ps1")
     assert "&&" not in src and "||" not in src, "PowerShell 5.1 has no && / ||"

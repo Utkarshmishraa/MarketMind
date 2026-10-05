@@ -26,6 +26,8 @@ from orchestrator.replay import ReplayRequest, KiteReplayRequest, replay_day, fe
 from orchestrator.option_charts import TIMEFRAMES, alert_contract, chart_projection, sample_option_chart
 
 _DASHBOARD_DIR = Path(__file__).resolve().parent / "dashboard"
+_CHART_INTERVALS = {'1m', '3m', '5m', '15m', '60m', 'day', 'minute', '3minute', '5minute', '15minute', '30minute',
+                    '60minute', 'week', 'month'}
 _PROJECT_ROOT = Path(__file__).resolve().parent.parent
 _CANONICAL_PROVIDERS = {"ZERODHA", "FYERS"}
 _INSTRUMENT_PATTERN = re.compile(
@@ -385,7 +387,7 @@ def create_app(
                 return stale
             chart_cache.put(key, result, timeframe)
             return result
-    from orchestrator.watch_market import WatchMarket
+    from orchestrator.watch_market import WatchMarket, UnknownInstrument
     watch_market = WatchMarket(manager)
     from orchestrator.tracker_quotes import router as tracker_quote_router
     app.include_router(tracker_quote_router(manager, watch_market))
@@ -409,6 +411,7 @@ def create_app(
     app.include_router(build_signal_router(config, ideas_service, idea_store))
     from orchestrator.observed_signals_router import build_router as build_observed_router; app.include_router(build_observed_router(idea_store))   # T-333 (R-098) observed-signals live board, read-only
     from orchestrator.ideas.picks import PicksService; from orchestrator.picks_router import build_router as build_picks_router; app.state.picks_service = PicksService(idea_store, ideas_service); app.include_router(build_picks_router(app.state.picks_service))   # R-093 picks board
+    from orchestrator.premarket_plan_router import build_router as build_premarket_plan_router; app.include_router(build_premarket_plan_router(repo, idea_store, app.state.picks_service, ban_list_store, manager, config))   # T-337 game plan, read-only
     from orchestrator.session_outcomes_router import build_router as build_session_outcomes_router; app.include_router(build_session_outcomes_router(idea_store))   # T-236 (R-082) session outcomes
     from orchestrator.alert_acks import AlertAcks; from orchestrator.alert_acks_router import build_router as build_alert_acks_router; app.include_router(build_alert_acks_router(AlertAcks(repo)))   # T-283 ack/snooze + session mode
 
@@ -478,6 +481,8 @@ def create_app(
         try:
             selected = await watch_market.resolve(instrument_token)
             rows = await watch_market.catalogue()
+        except UnknownInstrument as exc:
+            raise HTTPException(404, str(exc)) from exc
         except ValueError as exc:
             raise HTTPException(503, str(exc)) from exc
         from orchestrator.watch_market import related_instruments
@@ -492,6 +497,8 @@ def create_app(
             raise HTTPException(422, 'Unsupported timeframe')
         try:
             instrument = await watch_market.resolve(instrument_token)
+        except UnknownInstrument as exc:
+            raise HTTPException(404, str(exc)) from exc
         except ValueError as exc:
             raise HTTPException(503, str(exc)) from exc
         cache_key = ('watch', instrument_token, timeframe)
@@ -535,7 +542,7 @@ def create_app(
 
     @app.get('/{name}.js', include_in_schema=False)
     async def operational_script(name: str):
-        if name not in {'related-charts', 'trade-alarm', 'operations', 'dashboard', 'release-ui', 'ideas-view', 'scanner-panel', 'context-panel', 'picks-panel', 'observed-panel', 'outcomes-panel', 'alert-acks'}:
+        if name not in {'related-charts', 'trade-alarm', 'operations', 'dashboard', 'release-ui', 'ideas-view', 'scanner-panel', 'context-panel', 'picks-panel', 'plan-panel', 'observed-panel', 'outcomes-panel', 'alert-acks', 'alerts-fx', 'coach'}:
             raise HTTPException(404, 'Script unavailable')
         return FileResponse(_DASHBOARD_DIR / f'{name}.js', media_type='text/javascript')
 
@@ -644,6 +651,18 @@ def create_app(
     @app.get("/dashboard.css", include_in_schema=False)
     async def dashboard_css() -> FileResponse:
         return FileResponse(_DASHBOARD_DIR / "dashboard.css", media_type="text/css")
+
+    @app.get("/alerts-fx.css", include_in_schema=False)
+    async def alerts_fx_css() -> FileResponse:   # T-341: urgent-event effects (presentation only)
+        return FileResponse(_DASHBOARD_DIR / "alerts-fx.css", media_type="text/css")
+
+    @app.get("/coach.css", include_in_schema=False)
+    async def coach_css() -> FileResponse:   # T-340
+        return FileResponse(_DASHBOARD_DIR / "coach.css", media_type="text/css")
+
+    @app.get("/coach-content.json", include_in_schema=False)
+    async def coach_content() -> FileResponse:   # T-340: editable coach text
+        return FileResponse(_DASHBOARD_DIR / "coach-content.json", media_type="application/json")
 
     @app.get("/dashboard.js", include_in_schema=False)
     async def dashboard_js() -> FileResponse:
@@ -842,6 +861,7 @@ def create_app(
             "providers": health_rows,
             "latest_decision": await asyncio.to_thread(repo.latest_decision),
             "scheduler": decision_scheduler.status(),   # T-250: last_run_at / next_run_at / last_error
+            "risk_today": risk_engine.risk_today(),     # T-340 polish: top-bar daily loss / trades meter (read-only)
         }
 
     @app.get("/api/orchestrator/contract-facts")
@@ -964,6 +984,9 @@ def create_app(
         """
         if days < 1 or days > 60:
             raise HTTPException(status_code=422, detail="days must be between 1 and 60")
+        # FT-34: an unknown interval was forwarded and silently answered with 5-minute candles.
+        if interval not in _CHART_INTERVALS:
+            raise HTTPException(status_code=422, detail="Unsupported interval")
 
         api_key, access_token = manager.zerodha_credentials()
         if not api_key or not access_token:
@@ -1419,6 +1442,10 @@ def create_app(
         """Run post-market daily summary batch for the given date."""
         from datetime import date as _date
         iso_date = date or _date.today().isoformat()
+        try:                       # FT-34: a malformed date used to return an empty "ok" summary
+            _date.fromisoformat(iso_date)
+        except ValueError as exc:
+            raise HTTPException(status_code=422, detail="date must be a valid YYYY-MM-DD") from exc
         decisions = repo.decisions_for_date(iso_date)
         summary = _build_daily_summary(decisions, iso_date)
         repo.save_daily_summary(summary)

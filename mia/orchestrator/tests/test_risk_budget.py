@@ -148,3 +148,46 @@ def test_ceiling_binding_reported():
     b = rb.build_budget(CFG, RISK, 500000)           # 1R 5000 > ceiling 1500
     r = rb.idea_sizing(b, CFG, entry=100, stop=95, lot_size=100)
     assert r["binding"] == "ceiling" and r["lots_that_fit"] == 3
+
+
+# -- committee follow-up: additive sizing block on a pending entry card --------------------------------------------
+def _budget(equity=100000):
+    cfg = {**CFG, "risk_pct": 2.0, "confirmed_by_user": True, "max_capital_per_trade_pct": 4, "max_capital_per_trade_pct_max": 30}
+    return cfg, rb.build_budget(cfg, RISK, equity, "MANUAL")
+
+
+def test_item_sizing_option_card_shows_lots_by_risk_capital_and_binding():
+    cfg, b = _budget(1000000)      # 1R = 20000 -> ceiling 1500 binds; capital cap 40000
+    s = rb.item_sizing(b, cfg, {"kind": "OPTION", "entry": 100.0, "stop": 90.0, "targets": [120.0],
+                                "contract": {"lot_size": 50}})
+    assert s["unit"] == "lots" and s["information_only"] and s["enforced"] is False
+    assert s["lots_that_fit_by_risk"] == 3 and s["lots_that_fit_by_capital"] == 8    # 1500//500, 40000//5000
+    assert s["binding"] == "ceiling" and s["one_lot_notional"] == 5000.0 and s["fit"] == "FITS"
+    assert "ceilings still decide" in s["decides"]
+
+
+def test_item_sizing_does_not_fit_has_a_reason_and_unknown_equity_gives_nulls():
+    cfg, b = _budget(1000000)
+    s = rb.item_sizing(b, cfg, {"kind": "OPTION", "entry": 100.0, "stop": 40.0, "contract": {"lot_size": 50}})
+    assert s["fit"] == "DOES_NOT_FIT" and any("skip it" in n for n in s["notes"])
+    cfg, unknown = _budget(None)
+    s = rb.item_sizing(unknown, cfg, {"kind": "OPTION", "entry": 100.0, "stop": 90.0, "contract": {"lot_size": 50}})
+    assert s["lots_that_fit_by_capital"] is None and "equity unknown" in s["reason"]
+
+
+def test_item_sizing_missing_lot_size_or_levels_is_null_with_a_reason_and_equity_is_in_shares():
+    cfg, b = _budget()
+    s = rb.item_sizing(b, cfg, {"kind": "OPTION", "entry": 100.0, "stop": 90.0, "contract": {}})
+    assert s["fit"] is None and s["reason"]
+    eq = rb.item_sizing(b, cfg, {"kind": "EQUITY", "entry": 100.0, "stop": 96.0})
+    assert eq["unit"] == "shares" and eq["lots_that_fit_by_capital"] == 40
+
+
+def test_item_sizing_required_reward_risk_comes_from_the_backtest_lower_bound():
+    cfg, b = _budget()
+    bt = {"status": "OK", "layers": {"a": {"symbol": {"development": {"t1_rate": 0.5, "n": 100}}},
+                                     "b": {"symbol": {"development": {"t1_rate": 0.9, "n": 5}}}}}
+    s = rb.item_sizing(b, cfg, {"kind": "EQUITY", "entry": 100.0, "stop": 96.0, "targets": [108.0]}, bt)
+    assert 0.39 < s["hit_rate_lb"] < 0.41 and s["required_reward_risk"] > 1.4      # the n=100 layer, Wilson lower bound
+    none = rb.item_sizing(b, cfg, {"kind": "EQUITY", "entry": 100.0, "stop": 96.0}, {"status": "MISSING"})
+    assert none["required_reward_risk"] is None

@@ -503,3 +503,26 @@ class RiskEngine:
     def daily_stats(self) -> DailyStats:
         self._reset_if_new_day()
         return self._stats
+
+    def risk_today(self) -> dict[str, Any]:
+        """Read-only snapshot for the page's top-bar meter: what the risk gate already holds, no new decision.
+        `available` is False until the Trade Tracker's day state was read (never shows a clean day as fact)."""
+        stats = self.daily_stats()
+        trading = self._config.get("trading") or {}
+        def limit(key):
+            value = trading.get(key)
+            return float(value) if isinstance(value, (int, float)) and not isinstance(value, bool) and value > 0 else None
+        max_loss, max_trades = limit("max_daily_loss_rupees"), limit("max_trades_per_day")
+        available = not self._day_state_unavailable
+        used = float(stats.daily_loss_rupees) if available and self._daily_rupees_reported else None
+        trades = int(stats.trades_taken) if available else None
+        pct = lambda a, b: round(100.0 * a / b, 1) if a is not None and b else None
+        return {
+            "available": available,
+            "date": stats.date,
+            "daily_loss_rupees": used,
+            "daily_loss_limit_rupees": max_loss,
+            "daily_loss_pct": pct(used, max_loss),
+            "trades_taken": trades,
+            "max_trades_per_day": int(max_trades) if max_trades is not None else None,
+        }

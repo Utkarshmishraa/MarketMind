@@ -145,7 +145,10 @@ def test_timer_mode_exits_zero_when_nse_is_unreachable(tmp_path, monkeypatch):
     monkeypatch.setattr(ban_retry, "skip_reason", lambda cfg: None)
     monkeypatch.setattr(cli, "download", lambda *a, **k: {"nse_fo_ban": {"status": "UNAVAILABLE", "error": "ReadTimeout"}})
     assert cli.main(["download", "--source", "nse_fo_ban", "--scheduled-retry"]) == 0
-    assert cli.main(["download", "--source", "nse_fo_ban"]) == 2
+    monkeypatch.setenv("ADVISORY_BATCH_JOBS", "")
+    assert cli.main(["download", "--source", "nse_fo_ban"]) == 2           # non-advisory job: failure
+    monkeypatch.setenv("ADVISORY_BATCH_JOBS", "market_events")
+    assert cli.main(["download", "--source", "nse_fo_ban"]) == 0           # T-342: advisory job: warning, exit 0
     monkeypatch.setattr(ban_retry, "skip_reason", lambda cfg: "not a trading day")
     assert cli.main(["download", "--source", "nse_fo_ban", "--scheduled-retry"]) == 0
 

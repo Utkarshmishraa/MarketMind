@@ -6,6 +6,7 @@
 <title>MARKET INTELI ASSIST — NIFTY F&amp;O</title>
 <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'><rect width='32' height='32' rx='4' fill='%2300d4aa'/><text y='24' x='5' font-size='22' fill='%23060608' font-family='monospace' font-weight='bold'>M</text></svg>" />
 <link rel="stylesheet" href="dashboard.css" />
+<link rel="stylesheet" href="/coach.css" />
 </head>
 <body>
 <script>if (window.self !== window.top) document.body.classList.add('embedded-workspace');</script>
@@ -222,6 +223,8 @@
   <section id="triggered-ideas" class="panel ideas-panel" aria-live="polite">Loading triggered opportunities…</section>
   <!-- T-310: scanner-panel.js moves this into the desk's left column (below the approval queue and alerts) -->
   <!-- T-327 (R-093): picks-panel.js moves this into the desk's left column, directly below Active trades -->
+  <!-- T-337: plan-panel.js moves this to the top of the desk, above Active trades -->
+  <details id="plan-panel" class="mon-section pl-panel" hidden></details>
   <details id="picks-panel" class="mon-section pk-panel" hidden></details>
   <!-- T-333 (R-098): observed-panel.js moves this directly under Today's picks -->
   <details id="observed-panel" class="mon-section ob-panel" hidden></details>
@@ -339,12 +342,14 @@ window.MIA_CHART = (function () {
 <script src="/option-alerts.js"></script>
 <script src="/operations.js"></script>
 <script src="/release-ui.js"></script>
+<script src="/coach.js"></script>
 <script src="/ideas-view.js"></script>
 <script src="/workspace.js"></script>
 <script src="/replay-view.js"></script>
 <script src="/engine-strip.js"></script>
 <script src="/scanner-panel.js"></script>
 <script src="/picks-panel.js"></script>
+<script src="/plan-panel.js"></script>
 <script src="/observed-panel.js"></script>
 <script src="/outcomes-panel.js"></script>
 <script src="/alert-acks.js"></script>

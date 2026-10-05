@@ -1,3 +1,5 @@
+import {istClock, istDate, istDateTime as istDateTimeShort} from '@/lib/ist-format';
+
 export const isNum = value => value !== null && value !== undefined && value !== '' && Number.isFinite(Number(value));
 
 export function price(value, digits = 2) {
@@ -10,26 +12,11 @@ export function pct(value, digits = 2) {
   return `${n > 0 ? '+' : ''}${n.toFixed(digits)}%`;
 }
 
-export function istTime(value) {
-  if (!value) return '';
-  const date = new Date(value);
-  return Number.isFinite(date.getTime())
-    ? `${date.toLocaleTimeString('en-IN', {timeZone: 'Asia/Kolkata', hour: '2-digit', minute: '2-digit'})} IST` : '';
-}
-
-export function istDateTime(value) {
-  if (!value) return '';
-  const date = new Date(value);
-  return Number.isFinite(date.getTime())
-    ? `${date.toLocaleString('en-IN', {timeZone: 'Asia/Kolkata', day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit'})} IST` : '';
-}
-
+// A-12: all clock/date text comes from lib/ist-format (24-hour IST).
+export const istTime = value => { const t = istClock(value); return t ? `${t} IST` : ''; };
+export const istDateTime = value => { const t = istDateTimeShort(value); return t ? `${t} IST` : ''; };
 // "5 Oct" (IST calendar date of an instant).
-export function istDay(value) {
-  if (!value) return '';
-  const date = new Date(value);
-  return Number.isFinite(date.getTime()) ? date.toLocaleDateString('en-IN', {timeZone: 'Asia/Kolkata', day: 'numeric', month: 'short'}) : '';
-}
+export const istDay = value => istDate(value);
 
 // IST calendar date key (YYYY-MM-DD) and minutes since IST midnight, for session comparisons.
 export function istParts(value) {
@@ -48,12 +35,10 @@ const SECTOR_SHORT = {
 export const shortSector = name => SECTOR_SHORT[name] || name;
 
 export function istShort(value) {
-  if (!value) return '';
-  const date = new Date(value);
-  if (!Number.isFinite(date.getTime())) return '';
+  const time = istClock(value);
+  if (!time) return '';
   const day = d => d.toLocaleDateString('en-CA', {timeZone: 'Asia/Kolkata'});
-  const time = date.toLocaleTimeString('en-IN', {timeZone: 'Asia/Kolkata', hour: '2-digit', minute: '2-digit'});
-  return day(date) === day(new Date()) ? time : `${date.toLocaleDateString('en-IN', {timeZone: 'Asia/Kolkata', day: 'numeric', month: 'short'})} ${time}`;
+  return day(new Date(value)) === day(new Date()) ? time : `${istDate(value)} ${time}`;
 }
 
 export const direction = value => (!isNum(value) ? 'flat' : Number(value) > 0 ? 'up' : Number(value) < 0 ? 'down' : 'flat');

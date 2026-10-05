@@ -69,3 +69,11 @@ contract_to_watch, tick_age_s, backtest, ack`, plus `awaiting_confirmation`. Unk
 ## 7. Open
 All weights and thresholds are guesses until a multi-session record exists (`marketmind session report` has a Picks section). Candidates are
 limited to the idea engine's top shortlist per side. Closed-bar confirmation uses the engine's 5m close, so a trigger can lag by up to 5 minutes.
+
+## 8. Committee follow-up (6 Oct 2026, display only; R-083: nothing tightened or retuned)
+- `score_is_partial` / `score_missing` on every public row: when any score component is unknown (None) the row says so and `why`
+  gains "score is PARTIAL: unknown ..." (an unknown component counts as 0 points, never estimated).
+- CAP_REACHED rows keep that status and still record `outcome` (STOP / T1 / T2 / T3 / OPEN_AT_CLOSE with R) once they close;
+  the session report's Picks section shows how the capped rows closed.
+- `max_triggered_per_day` (picks.yaml) only limits how many underlying breaks are tracked as evidence. It is NOT the risk gate's
+  `max_trades_per_day` (risk.yaml), which limits approved activations. The view's `rules.note` says so.

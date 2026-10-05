@@ -67,6 +67,17 @@ def session_open(now: datetime, calendar: dict) -> bool:
     return is_trading_day(t.date(), calendar) and (9, 15) <= (t.hour, t.minute) < (15, 30)
 
 
+IDLE_RETRY_ENV = "MARKETMIND_COLLECTOR_IDLE_RETRY_S"
+IDLE_RETRY_DEFAULT_S = 900.0
+RETRY_WINDOW = ((8, 30), (15, 45))      # IST: pre-open .. just after close, trading days only
+
+
+def retry_window_open(epoch: float, calendar: dict) -> bool:
+    """R-095: True when a fast Kite-session retry is worthwhile (trading day, 08:30-15:45 IST)."""
+    t = datetime.fromtimestamp(epoch, timezone.utc).astimezone(IST)
+    return is_trading_day(t.date(), calendar) and RETRY_WINDOW[0] <= (t.hour, t.minute) < RETRY_WINDOW[1]
+
+
 def _hhmm(text: str) -> tuple[int, int]:
     h, m = text.split(":")
     return int(h), int(m)
@@ -142,6 +153,7 @@ class Engine:
         self.reconcile_last: dict | None = None      # T-281: summary of the last reconcile sample (reconcile.live_enabled)
         self._reconcile_at = 0.0
         self._reconcile_slot = 0
+        self._warm_cred_missing = False  # R-095: start_session ran with no usable Kite credential; re-warm once on login
 
     # -- lifecycle ------------------------------------------------------------------------------------------------
     async def start(self) -> None:
@@ -190,7 +202,9 @@ class Engine:
                                                     reconnect_interval_s=self.cfg.ws.reconnect_interval_s,
                                                     reconnect_tries=self.cfg.ws.reconnect_tries)
         kwargs = {"on_gap": self._on_gap, "in_session": lambda epoch: session_open(
-            datetime.fromtimestamp(epoch, timezone.utc), self.calendar)}
+            datetime.fromtimestamp(epoch, timezone.utc), self.calendar),
+            "idle_retry_s": float(os.environ.get(IDLE_RETRY_ENV) or IDLE_RETRY_DEFAULT_S),
+            "retry_window": lambda epoch: retry_window_open(epoch, self.calendar)}
         if self.credentials:
             kwargs["credentials"] = self.credentials
         kwargs.update(self.collector_kwargs)      # tests: clock, poll_s, in_session
@@ -259,6 +273,8 @@ class Engine:
             await self.start_session(today)
         if self.session_day == today and self.eod_done != today and hm >= _hhmm(self.cfg.sessions.idle_after):
             await self.end_session(today)
+        if getattr(self, "_warm_cred_missing", False):
+            await self._maybe_rewarm(today, hm)
         if self.session_day == today and time.monotonic() - self.last_flush >= self.cfg.data.bars_flush_minutes * 60:
             self.last_flush = time.monotonic()
             await self.flush_bars(today)
@@ -268,6 +284,29 @@ class Engine:
         if rc.live_enabled and self.session_day == today and self.eod_done != today and self.warmup["state"] == "done"                 and session_open(now, self.calendar)                 and (self._reconcile_at == 0.0 or time.monotonic() - self._reconcile_at >= rc.every_minutes * 60):
             self._reconcile_at = time.monotonic()
             await self.reconcile_sample(today)
+
+    def _credential_ready(self) -> bool:
+        """True when REST history can be fetched: an injected fetch, or a Kite credential present in the session file."""
+        if self.fetch is not None:
+            return True
+        try:
+            return self._auth() is not None
+        except Exception:
+            return False
+
+    async def _maybe_rewarm(self, today: date, hm: tuple[int, int]) -> None:
+        """R-095 P1: warm-up ran while the Kite token was missing/expired (REST back-fill failed, session_day already
+        set). Once the credential appears later in the same session, run the REST back-fill ONCE for every symbol.
+        Idempotent: the flag is cleared before the run, and it only re-arms in start_session. Never logs in."""
+        if not self._warm_cred_missing or self.session_day != today or self.eod_done == today:
+            return
+        if self.warmup["state"] != "done" or hm < (9, 16) or hm >= _hhmm(self.cfg.sessions.idle_after):
+            return                                              # _backfill needs at least one closed minute of the session
+        if not self._credential_ready():
+            return
+        self._warm_cred_missing = False
+        emit("rewarm_after_late_login", day=today.isoformat())
+        await self._backfill(list(self.runtimes), today, full_day=True)
 
     async def reconcile_sample(self, day: date) -> dict | None:
         """T-281: compare the engine's 1m bars of ``reconcile.sample`` symbols (rotating each run) with Kite's candles through the
@@ -411,6 +450,7 @@ class Engine:
         """Warm-up: prior-session history (thread), today's missing minutes by REST, then today's spool."""
         self.session_day = day
         self.eod_done = None
+        self._warm_cred_missing = bool(self.auto_backfill and not self._credential_ready())
         self.warmup.update(state="loading history", done=0, total=len(self.runtimes), failed=0)
         sessions = self._sessions_needed()
         warm = self._mods["warmup"]

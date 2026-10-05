@@ -9,6 +9,7 @@ import { useOrchestratorIdeas } from './dashboard/useDashboardData';
 import CopyKiteSymbol from './personal/CopyKiteSymbol';
 import DaySummary from './DaySummary';
 import styles from './ManualTradeJournal.module.css';
+import {istClock} from '@/lib/ist-format';
 
 // T-166 manual trade journal. Records what the user traded by hand, as evidence for the post-market review.
 // It never places, sizes, approves or rejects anything; MIA stays in SHADOW. Records carry source "MANUAL".
@@ -17,8 +18,7 @@ import styles from './ManualTradeJournal.module.css';
 // read-only); the manual form is only for trades outside this Kite account and stays collapsed by default.
 const TRACKER_URL = trackerBaseUrl();
 
-const IST_TIME = { timeZone: 'Asia/Kolkata', hour: '2-digit', minute: '2-digit', hour12: false };
-const istTime = value => (value ? new Date(value).toLocaleTimeString('en-IN', IST_TIME) : '');
+const istTime = value => istClock(value);
 const rupees = value => (value == null ? '–' : `${value > 0 ? '+' : value < 0 ? '−' : ''}₹${Math.abs(value).toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`);
 const price = value => (value == null ? '–' : Number(value).toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 }));
 

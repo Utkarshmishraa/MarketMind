@@ -4,10 +4,11 @@ import {getTradeJournal, saveTradeReview} from '@/lib/api-client';
 import Icon from '../ui/Icon';
 import IconButton from '../ui/IconButton';
 import styles from './TradeJournal.module.css';
+import {istClock} from '@/lib/ist-format';
 
 const inr = value => Number.isFinite(Number(value))
   ? `${Number(value) < 0 ? '−' : ''}₹${Math.abs(Number(value)).toLocaleString('en-IN', {maximumFractionDigits: 2})}` : '—';
-const istTime = iso => new Date(iso).toLocaleTimeString('en-IN', {timeZone: 'Asia/Kolkata', hour: '2-digit', minute: '2-digit', hour12: false});
+const istTime = iso => istClock(iso);
 const dayLabel = day => new Date(`${day}T12:00:00+05:30`).toLocaleDateString('en-IN', {timeZone: 'Asia/Kolkata', weekday: 'short', day: 'numeric', month: 'short'});
 const tone = value => (Number(value) > 0 ? 'up' : Number(value) < 0 ? 'down' : 'flat');
 

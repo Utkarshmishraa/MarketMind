@@ -1,0 +1,86 @@
+// T-340 Trade coach: checklist logic (SIMULATED fixtures) and content integrity. Education only: nothing here approves anything.
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const path = require('node:path');
+const {test} = require('node:test');
+const dash = path.join(__dirname, '../orchestrator/dashboard');
+const coach = require(path.join(dash, 'coach.js'));
+const content = JSON.parse(fs.readFileSync(path.join(dash, 'coach-content.json'), 'utf8'));
+const limits = {min_risk_reward: 1.5, max_risk_per_trade_rupees: 1500};
+const good = () => ({
+  item: {liquidity: {verdict: 'OK', spread_pct: 0.8},
+    sizing: {fit: 'FITS', lots_that_fit: 2, unit: 'lots'},
+    backtest: {primary: 'k', layers: {k: {symbol: {development: {n: 40, t1_rate: 0.55}}}}},
+    risk_gate: {checks: [{name: 'opening_window', status: 'PASS'}, {name: 'last_entry_time', status: 'PASS'}, {name: 'fo_ban', status: 'PASS'}]}},
+  levels: {rr: 1.8, lotRisk: 900}, limits});
+const ids = content.checklist.items.map(i => i.id);
+
+test('all good: every item passes', () => {
+  const r = coach.evaluateChecklist(good());
+  for (const id of ids) assert.equal(r[id].status, 'pass', id);
+  assert.match(r.reward_risk.detail, /break-even win rate about 36%/);
+});
+const failures = {
+  reward_risk: c => { c.levels.rr = 1.2; },
+  stop_risk: c => { c.levels.lotRisk = 2600; },
+  quote: c => { c.item.liquidity.verdict = 'THIN'; },
+  backtest: c => { c.item.backtest = {layers: {}}; },
+  quiet_window: c => { c.item.risk_gate.checks[0].status = 'FAIL'; },
+  last_entry: c => { c.item.risk_gate.checks[1].status = 'FAIL'; },
+  ban: c => { c.item.risk_gate.checks[2].status = 'FAIL'; },
+  lots: c => { c.item.sizing = {fit: 'DOES_NOT_FIT'}; },
+};
+for (const id of ids) test(`single failure: ${id} warns and nothing else changes`, () => {
+  const c = good(); failures[id](c);
+  const r = coach.evaluateChecklist(c);
+  assert.equal(r[id].status, 'warn');
+  for (const other of ids.filter(x => x !== id)) assert.equal(r[other].status, 'pass', other);
+});
+test('unknown values are unknown, never pass', () => {
+  const r = coach.evaluateChecklist({item: {}, levels: {}, limits: {}});
+  for (const id of ids) assert.equal(r[id].status, 'unknown', id);
+  const c = good(); c.limits = {}; assert.equal(coach.evaluateChecklist(c).reward_risk.status, 'unknown');
+  const d = good(); delete d.item.liquidity; assert.equal(coach.evaluateChecklist(d).quote.status, 'unknown');
+  const e = good(); e.item.risk_gate.checks[0].status = 'UNAVAILABLE'; assert.equal(coach.evaluateChecklist(e).quiet_window.status, 'unknown');
+  const f = good(); delete f.item.backtest; assert.equal(coach.evaluateChecklist(f).backtest.status, 'unknown');
+});
+test('missing backtest evidence says so', () => {
+  assert.match(coach.backtestFacts({backtest: {primary: 'k', layers: {k: {symbol: {development: {n: 0}}}}}}).detail, /No backtest evidence/);
+  assert.match(coach.backtestFacts({backtest: {primary: 'k', layers: {k: {symbol: {development: {n: 12, t1_rate: 0.5}}}}}}).detail, /small sample/);
+});
+test('stage mapping', () => {
+  assert.equal(coach.stageFor('approval', {}), 'READY_TO_DECIDE');
+  assert.equal(coach.stageFor('pick', {status: 'NEAR'}), 'WATCHING');
+  assert.equal(coach.stageFor('pick', {status: 'TRIGGERED'}), 'READY_TO_DECIDE');
+  assert.equal(coach.stageFor('pick', {status: 'ACTIVE'}), 'ENTERED');
+  assert.equal(coach.stageFor('pick', {status: 'T1'}), 'EXITING');
+  assert.equal(coach.stageFor('pick', {status: 'STOP'}), 'CLOSED');
+  assert.equal(coach.stageFor('position', {early_exit: {active: [{}]}}), 'EXITING');
+  assert.equal(coach.stageFor('position', {closing: true}), 'CLOSED');
+  assert.equal(coach.stageFor('position', {}), 'ENTERED');
+});
+test('content: ids unique, every reference exists, every entry referenced, no promises', () => {
+  const fields = Object.keys(content.fields);
+  const refs = new Set(coach.referencedIds());
+  for (const s of Object.values(content.stages)) {
+    for (const id of [...s.look_at, ...Object.values(s.by_kind || {}).flat()]) { assert.ok(content.fields[id], `stage ref ${id}`); refs.add(id); }
+  }
+  for (const i of content.checklist.items) { assert.ok(content.fields[i.field], i.field); refs.add(i.field); }
+  for (const s of content.tracking_guide.steps) { assert.ok(content.fields[s.field], s.field); refs.add(s.field); }
+  for (const id of refs) assert.ok(content.fields[id], `referenced id missing: ${id}`);
+  for (const id of fields) assert.ok(refs.has(id), `unreferenced entry: ${id}`);
+  for (const id of coach.referencedIds()) assert.ok(content.fields[id], `finder id ${id}`);
+  const all = [...content.checklist.items.map(i => i.id), ...content.tracking_guide.steps.map(s => s.id)];
+  assert.equal(new Set(all).size, all.length);
+  for (const [id, f] of Object.entries(content.fields)) for (const k of ['label', 'why', 'good', 'bad', 'if_bad']) assert.ok(f[k] && f[k].length > (k === 'label' ? 3 : 10), `${id}.${k}`);
+  assert.deepEqual(Object.keys(content.stages), coach.STAGES);
+  assert.match(content.disclaimer, /^Education, not advice/);
+  assert.equal(typeof content.version, 'number');
+  const text = JSON.stringify(content).toLowerCase();
+  for (const banned of ['guaranteed', 'sure shot', 'you should buy', 'you should sell', 'risk-free', 'will profit', 'accuracy of']) assert.ok(!text.includes(banned), banned);
+});
+test('coach.js is DOM-safe: no innerHTML / eval / order calls / extra network', () => {
+  const js = fs.readFileSync(path.join(dash, 'coach.js'), 'utf8');
+  for (const banned of ['innerHTML', 'insertAdjacentHTML', 'eval(', 'document.write', 'place_order', 'modify_order', 'cancel_order', 'setInterval', 'sessionStorage']) assert.ok(!js.includes(banned), banned);
+  assert.deepEqual([...js.matchAll(/fetch\(([^,)]+)/g)].map(m => m[1]), ["'/coach-content.json'"]);
+});

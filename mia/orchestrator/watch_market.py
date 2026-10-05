@@ -39,6 +39,10 @@ def parse_instruments(text, today=None):
     return rows
 
 
+class UnknownInstrument(ValueError):
+    """No catalogue entry for the token (a caller error), as opposed to an unavailable/ambiguous catalogue."""
+
+
 class WatchMarket:
     def __init__(self, manager):
         self.manager = manager
@@ -86,6 +90,8 @@ class WatchMarket:
 
     async def resolve(self, token):
         matches = [r for r in await self.catalogue() if r['instrument_token'] == token]
+        if not matches:
+            raise UnknownInstrument('Instrument not found in the current catalogue')   # FT-34: 404, not 503
         if len(matches) != 1:
             raise ValueError('Instrument must match exactly one current catalogue entry')
         return matches[0]

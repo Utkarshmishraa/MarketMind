@@ -22,10 +22,10 @@ describe('FT-31 AIAD link follows the visitor host', () => {
 });
 
 describe('FT-32 one IST stamp', () => {
-  it('prints date, 12-hour time and the zone; empty for invalid values', () => {
-    expect(istStamp('2026-10-05T12:20:35Z')).toBe('5 Oct 2026, 05:50 pm IST');
-    expect(istStamp('2026-10-05T12:20:35Z', true)).toBe('5 Oct 2026, 05:50:35 pm IST');
-    expect(istStamp(new Date('2026-10-05T12:20:00Z'))).toBe('5 Oct 2026, 05:50 pm IST');
+  it('prints date, 24-hour time and the zone (A-12); empty for invalid values', () => {
+    expect(istStamp('2026-10-05T12:20:35Z')).toBe('5 Oct 2026, 17:50 IST');
+    expect(istStamp('2026-10-05T12:20:35Z', true)).toBe('5 Oct 2026, 17:50:35 IST');
+    expect(istStamp(new Date('2026-10-05T12:20:00Z'))).toBe('5 Oct 2026, 17:50 IST');
     expect(istStamp('')).toBe('');
     expect(istStamp('nonsense')).toBe('');
   });

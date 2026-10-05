@@ -71,6 +71,22 @@ def _check(name: str, ok: bool | None, detail: str) -> dict:
     return {"name": name, "status": "PASS" if ok else ("UNKNOWN" if ok is None else "FAIL"), "detail": detail}
 
 
+def _recorder_check(now_ist: datetime, recorder_age: float | None) -> dict:
+    """FT-24: the recorder stops by itself at its scheduled time (default 15:35 IST, replay_lab live_session_recorder
+    --stop). After that a stale log is expected and is not a failure; it only fails while it should be writing."""
+    stop_text = os.getenv("SESSION_RECORDER_STOP_IST", "15:35")
+    try:
+        hour, minute = (int(part) for part in stop_text.split(":"))
+    except ValueError:
+        hour, minute = 15, 35
+    after_stop = (now_ist.hour, now_ist.minute) >= (hour, minute)
+    if recorder_age is None:
+        return _check("Session recorder", None, "No recording for today yet (starts 08:50 IST on market days)")
+    if after_stop:
+        return _check("Session recorder", True, f"Stopped as scheduled at {hour:02d}:{minute:02d} IST (last write {int(recorder_age)} s ago)")
+    return _check("Session recorder", recorder_age < 600, f"Last write {int(recorder_age)} s ago")
+
+
 @router.get("/session/today")
 def session_today() -> dict:
     """Everything the operator must confirm before and during the session, measured now."""
@@ -98,8 +114,7 @@ def session_today() -> dict:
         _check("Telegram forwarding OFF", (forwarding is False) if forwarding is not None else None,
                "Forwarding off" if forwarding is False else ("FORWARDING ON" if forwarding else "Unknown")),
         _check("AI analysis (AIAD)", bool(aiad.get("available")), "Available" if aiad.get("available") else aiad.get("error") or "Unavailable (market features unaffected)"),
-        _check("Session recorder", (recorder_age is not None and recorder_age < 600) if recorder.exists() else None,
-               f"Last write {int(recorder_age)} s ago" if recorder_age is not None else "No recording for today yet (starts 08:50 IST on market days)"),
+        _recorder_check(datetime.now(IST), recorder_age),
     ]
     confirmations = {row["step"]: row for row in _read_jsonl(folder / "confirmations.jsonl")}
     return {"date": day, "checked_at": datetime.now(IST).isoformat(), "checks": checks,

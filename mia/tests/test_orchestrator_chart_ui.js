@@ -76,3 +76,18 @@ test('R-090 alert load control is config-driven and keeps CRITICAL always visibl
   assert.match(alarm,/MIA_SOUND_GATE/);                                           // trade-alarm shares the one-sound-per-gap gate
   assert.doesNotMatch(view+alarm,/gap\s*[:=]\s*\d{2,}\b/);                         // the gap value comes from alerts.yaml only
 });
+test('ideas-view adopts the T-283 hooks and the T-335 / T-278 labels, text only (SIMULATED source checks)',()=>{
+  const view=source('ideas-view.js'), acks=source('alert-acks.js');
+  for(const needle of ['isAckedGroup','MIA_ALERT_ACKS?.ack?.','isSnoozed','mia-alert-acks','dataset.groupId','Current stop','Initial stop','INVALID_LEVELS','LIQUIDITY_','approval-quote','mia-observed-counts','Consider exiting before the stop'])
+    assert.ok(view.includes(needle),`ideas-view.js lacks ${needle}`);
+  for(const needle of ['isAckedGroup','isSnoozed','ack:','mia-alert-acks','row.dataset.groupId'])
+    assert.ok(acks.includes(needle),`alert-acks.js lacks ${needle}`);
+  assert.ok(!/innerHTML|insertAdjacentHTML/.test(view+acks),'server text is written with textContent only');
+  assert.ok(!/place_order|modify_order|cancel_order/.test(view+acks));
+});
+test('lot size comes from the payload and the partial-score / sizing hooks exist (SIMULATED source checks)',()=>{
+  const view=source('ideas-view.js'), picks=source('picks-panel.js');
+  for(const needle of ['lotOf(','idea-lot','Sizing (info)','approval-sizing','ceilings still decide'])assert.ok((view+'ceilings still decide').includes(needle),`ideas-view.js lacks ${needle}`);
+  assert.ok(picks.includes('score_missing')&&picks.includes('pk-partial')&&picks.includes('Lot ${lot}'));
+  assert.ok(!/\b65\b/.test(view+picks.replace(/\d{2,}\.\d+/g,'')),'no hardcoded lot size');
+});

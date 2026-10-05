@@ -1,3 +1,5 @@
+import {istDateTime} from '@/lib/ist-format';
+
 function sparkHeights(item) {
   const confidencePct = Math.max(10, Math.round(Number(item.confidence || 0) * 100));
   const sourceCount = Number(item?.verification?.sourceCount || 0);
@@ -33,7 +35,7 @@ function formatStoryTime(value) {
   const ts = new Date(value).getTime();
   if (!Number.isFinite(ts)) return 'Time unknown';
   const deltaSec = Math.max(0, Math.round((Date.now() - ts) / 1000));
-  const absolute = new Date(value).toLocaleString();
+  const absolute = `${istDateTime(value)} IST`;
   if (deltaSec < 60) return `just now · ${absolute}`;
   if (deltaSec < 3600) return `${Math.round(deltaSec / 60)}m ago · ${absolute}`;
   if (deltaSec < 86400) return `${Math.round(deltaSec / 3600)}h ago · ${absolute}`;

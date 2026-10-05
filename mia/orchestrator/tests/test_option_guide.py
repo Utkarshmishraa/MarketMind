@@ -336,3 +336,18 @@ def test_the_guide_modules_never_touch_orders_credentials_or_kite():
         text = (root / name).read_text(encoding="utf-8")
         assert not re.search(r"place_order|modify_order|cancel_order|kiteconnect|access_token|api_secret", text), name
         assert "orchestrator.ideas.risk_gate" not in text and "athena" not in text.lower().replace("athena api", "")
+
+
+def test_debit_spread_is_unavailable_with_one_trading_day_left():
+    chain = {**chain_fixture(), "expiry": "2026-10-07"}
+    g = guide(chain=chain, hold_trading_days=3)
+    assert g["rows"][0]["dte_trading"] == 1
+    alt = g["alternatives"][0]
+    assert alt["available"] is False and alt["reason"] == "DTE_TOO_LOW"
+
+
+def test_lots_fit_is_a_strict_floor_with_no_epsilon():
+    assert og._lots_fit(100.0, 299.9999999999) == 2
+    assert og._lots_fit(100.0, 300.0) == 3
+    assert og._lots_fit(0.30000000000000004 * 1000, 1.0) == 0
+    assert og._lots_fit(None, 5.0) is None

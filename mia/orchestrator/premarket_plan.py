@@ -1,0 +1,360 @@
+"""T-337: "Today's game plan" - the pre-market routine in one read model. Everything here is assembled from data the Orchestrator
+ALREADY holds (market-context, the picks board, the scanner via the engine loopback, the stored regime, risk.yaml, the risk
+budget, the ban list, the event calendar, last session's outcomes); this module never calls Kite and invents no rule.
+`build_plan` is pure (fixtures in, plan out); `PremarketPlanService` only gathers the inputs, each guarded so a missing source
+becomes null + a reason, never an error. Decision support - not orders. Contract: docs/designs/T-337-premarket-plan.md."""
+from __future__ import annotations
+
+import asyncio
+import json
+import logging
+import os
+import re
+import time as _time
+from datetime import date, datetime, timedelta, timezone
+from pathlib import Path
+from typing import Any, Awaitable, Callable
+
+from orchestrator.regime_vocab import to_canonical
+from orchestrator.session import IST
+
+_log = logging.getLogger(__name__)
+SCHEMA = "premarket_plan/1"
+LABEL = "Decision support - not orders"
+INDICES = ("NIFTY", "BANKNIFTY")
+VERIFY_DIR_ENV = "MARKETMIND_VERIFY_DIR"
+VERIFY_DIR_DEFAULT = "/var/log/marketmind/verify"
+_GO_FILE = re.compile(r"^go-no-go-(\d{8})-(\d{6})\.md$")
+
+
+def _num(v: Any) -> float | None:
+    return float(v) if isinstance(v, (int, float)) and not isinstance(v, bool) and v == v and abs(v) != float("inf") else None
+
+
+def _fmt(v: Any) -> str:
+    n = _num(v)
+    return "?" if n is None else (f"{n:,.0f}" if abs(n) >= 1000 and n == int(n) else f"{n:,.2f}".rstrip("0").rstrip("."))
+
+
+def _rs(v: Any) -> str:
+    n = _num(v)
+    return "?" if n is None else f"Rs {n:,.0f}"
+
+
+def _reasoned(values: dict, defaults: dict[str, str]) -> dict:
+    """Attach `reasons`: one sentence for every null value (the caller's default reason unless it already set one)."""
+    reasons = dict(values.pop("reasons", {}) or {})
+    for key, why in defaults.items():
+        if values.get(key) is None and key not in reasons:
+            reasons[key] = why
+    values["reasons"] = {k: v for k, v in reasons.items() if values.get(k) is None}
+    return values
+
+
+# -- (a) backdrop ----------------------------------------------------------------------------------------------------------
+def backdrop_index(symbol: str, ctx: Any, scan_ctx: dict | None) -> dict:
+    ctx = ctx if isinstance(ctx, dict) and ctx.get("available") else None
+    sc = scan_ctx or {}
+    pdc = _num(ctx.get("previous_close")) if ctx else None
+    if pdc is None:
+        pdc = _num(sc.get("pdc"))
+    spot = _num(ctx.get("spot")) if ctx else None
+    if spot is None:
+        spot = _num(sc.get("ltp"))
+    pcr = (ctx or {}).get("pcr") if isinstance((ctx or {}).get("pcr"), dict) else None
+    walls = (ctx or {}).get("walls") if isinstance((ctx or {}).get("walls"), dict) else {}
+    mp = (ctx or {}).get("max_pain") if isinstance((ctx or {}).get("max_pain"), dict) else None
+    out = {
+        "symbol": symbol, "spot": spot, "pdc": pdc, "pdh": _num(sc.get("pdh")), "pdl": _num(sc.get("pdl")),
+        "spot_vs_pdc_pct": round((spot - pdc) / pdc * 100, 2) if spot is not None and pdc else None,
+        "gap_pct": _num(sc.get("gap_pct")),
+        "pcr": _num(pcr.get("value")) if pcr else None, "pcr_band": pcr.get("band") if pcr else None,
+        "resistance_wall": walls.get("resistance") if isinstance(walls.get("resistance"), dict) else None,
+        "support_wall": walls.get("support") if isinstance(walls.get("support"), dict) else None,
+        "max_pain": _num(mp.get("strike")) if mp else None,
+        "source": (ctx or {}).get("source"), "as_of": (ctx or {}).get("as_of"),
+        "stale": bool((ctx or {}).get("stale")) if ctx else None,
+    }
+    no_ctx = "market-context unavailable: " + str((ctx or {}).get("reason") or "Insight data service not answering")
+    return _reasoned(out, {
+        "spot": "no live index price held right now", "pdc": "previous close not held (no market-context and no scanner row)",
+        "pdh": "previous-day high is not held for the index (the scanner keeps PDH/PDL for stocks only)",
+        "pdl": "previous-day low is not held for the index (the scanner keeps PDH/PDL for stocks only)",
+        "spot_vs_pdc_pct": "needs both a live price and the previous close",
+        "gap_pct": "gap needs today's open; the scanner reports it only after the open prints",
+        "pcr": no_ctx, "pcr_band": no_ctx, "resistance_wall": no_ctx, "support_wall": no_ctx, "max_pain": no_ctx})
+
+
+def regime_block(snapshot: dict | None, captured_at: str | None) -> dict:
+    if not snapshot:
+        return {"canonical": None, "native": None, "confidence": None, "as_of": None,
+                "reasons": {"canonical": "no regime snapshot stored yet (it is computed during the session)"}}
+    c = to_canonical(snapshot.get("regime"), "ORCHESTRATOR_LIVE", captured_at)
+    return {"canonical": c["canonical"], "native": c["native"], "confidence": snapshot.get("confidence"), "as_of": captured_at,
+            "vocabulary": c["vocabulary"], "reasons": {}}
+
+
+def vix_block(indices: Any) -> dict:
+    vix = (indices or {}).get("vix") if isinstance(indices, dict) else None
+    value = _num(vix) if not isinstance(vix, dict) else next((_num(vix.get(k)) for k in ("value", "ltp", "last", "price") if _num(vix.get(k)) is not None), None)
+    if value is None:
+        return {"value": None, "reasons": {"value": "India VIX not available from the Insight data service"}}
+    return {"value": value, "reasons": {}}
+
+
+# -- (b) risk budget in words ----------------------------------------------------------------------------------------------
+def risk_block(risk: dict | None, budget: dict | None) -> dict:
+    trading = ((risk or {}).get("trading") or {}) if isinstance((risk or {}).get("trading"), dict) else {}
+    per_trade, per_day = _num(trading.get("max_risk_per_trade_rupees")), _num(trading.get("max_daily_loss_rupees"))
+    allowed, open_max = trading.get("max_trades_per_day"), trading.get("max_open_trades")
+    b = budget or {}
+    equity, one_r = _num(b.get("equity")), _num(b.get("one_r"))
+    out = {"max_loss_per_trade_rupees": per_trade, "max_loss_per_day_rupees": per_day,
+           "trades_allowed_per_day": allowed if isinstance(allowed, int) else None,
+           "max_open_trades": open_max if isinstance(open_max, int) else None,
+           "max_consecutive_losses": trading.get("max_consecutive_losses") if isinstance(trading.get("max_consecutive_losses"), int) else None,
+           "equity": equity, "risk_pct": _num(b.get("risk_pct")) if equity else None, "one_r_rupees": one_r,
+           "risk_pct_confirmed": b.get("confirmed") if b else None}
+    out = _reasoned(out, {
+        "max_loss_per_trade_rupees": "risk.yaml missing or unreadable", "max_loss_per_day_rupees": "risk.yaml missing or unreadable",
+        "trades_allowed_per_day": "risk.yaml missing or unreadable", "max_open_trades": "risk.yaml missing or unreadable",
+        "max_consecutive_losses": "risk.yaml missing or unreadable",
+        "equity": "equity unknown (no manual figure and no read-only funds route)", "risk_pct": "equity unknown",
+        "one_r_rupees": "equity unknown: 1R in rupees cannot be computed", "risk_pct_confirmed": "risk budget not available"})
+    parts = []
+    if per_trade is not None:
+        parts.append(f"No single trade may risk more than {_rs(per_trade)}.")
+    if per_day is not None:
+        parts.append(f"Stop for the day once losses reach {_rs(per_day)}.")
+    if out["trades_allowed_per_day"] is not None:
+        parts.append(f"At most {out['trades_allowed_per_day']} trades today"
+                     + (f", {out['max_open_trades']} open at a time." if out["max_open_trades"] is not None else "."))
+    if out["max_consecutive_losses"] is not None:
+        parts.append(f"Pause after {out['max_consecutive_losses']} stops in a row.")
+    if one_r is not None and out["risk_pct"] is not None:
+        parts.append(f"1R = {_rs(one_r)} ({out['risk_pct']:g} percent of equity).")
+    else:
+        parts.append("1R: equity unknown.")
+    out["words"] = " ".join(parts)
+    return out
+
+
+# -- (c) calendar flags ----------------------------------------------------------------------------------------------------
+def calendar_block(today: date, events: list[dict], banned: list[str] | None, ban_note: str | None,
+                   holidays: set[str] | None) -> dict:
+    todays = [{"kind": e["kind"], "label": e["label"], "symbols": e["symbols"], "source": e.get("source", "")}
+              for e in events if e.get("date") == today]
+    adjacent = None
+    reason = None
+    if holidays is None:
+        reason = "exchange calendar unreadable"
+    else:
+        def is_hol(d: date) -> bool:
+            return d.weekday() < 5 and d.isoformat() in holidays
+        yesterday, tomorrow = today - timedelta(days=1), today + timedelta(days=1)
+        flags = []
+        if is_hol(today):
+            flags.append("Today is an exchange holiday")
+        if is_hol(yesterday):
+            flags.append("Yesterday was an exchange holiday")
+        if is_hol(tomorrow):
+            flags.append("Tomorrow is an exchange holiday")
+        if today.weekday() == 4 and (today + timedelta(days=3)).isoformat() in holidays:
+            flags.append("Monday is an exchange holiday")
+        adjacent = flags
+    out = {"events_today": todays, "events_reason": "no entries for today in config/event_calendar.yaml (the file ships empty; nothing is invented)" if not todays else None,
+           "fno_ban": banned, "holiday_adjacent": adjacent}
+    out["reasons"] = {k: v for k, v in {"fno_ban": (ban_note or "F&O ban list not available") if banned is None else None, "holiday_adjacent": reason}.items() if v}
+    return out
+
+
+# -- (d) watch plan: trigger text from existing levels only ------------------------------------------------------------------
+def pick_triggers(row: dict) -> list[str]:
+    lv = row.get("levels") or {}
+    entry, stop = _num(lv.get("entry")), _num(lv.get("stop"))
+    targets = [t for t in (lv.get("targets") or []) if _num(t) is not None]
+    buy = str(row.get("side")).upper() == "BUY"
+    if entry is None or stop is None:
+        return []
+    side_word, away = ("above", "below") if buy else ("below", "above")
+    out = [f"If price trades {side_word} {_fmt(entry)} then the setup has triggered: stop {_fmt(stop)}"
+           + (f", first target {_fmt(targets[0])}." if targets else ".")]
+    if targets:
+        out.append(f"If price reaches {_fmt(targets[0])} then target 1 is hit: the plan's first take-profit level.")
+    out.append(f"If price moves {away} {_fmt(stop)} before the entry then the idea is invalid; if after the entry, the stop is hit.")
+    return out
+
+
+def scan_triggers(row: dict, direction: str) -> list[str]:
+    pdh, pdl, pdc = _num(row.get("pdh")), _num(row.get("pdl")), _num(row.get("pdc"))
+    out = []
+    if direction == "RISING":
+        if pdh is not None:
+            out.append(f"If price trades above PDH {_fmt(pdh)} then it is a breakout of yesterday's high.")
+        if pdc is not None:
+            out.append(f"If price falls back below PDC {_fmt(pdc)} then the day's gain is gone.")
+    else:
+        if pdl is not None:
+            out.append(f"If price trades below PDL {_fmt(pdl)} then it is a breakdown of yesterday's low.")
+        if pdc is not None:
+            out.append(f"If price recovers above PDC {_fmt(pdc)} then the day's loss is gone.")
+    return out
+
+
+def watch_block(picks: dict | None, scanner: dict | None, banned: list[str] | None, max_scan: int = 5) -> dict:
+    p_rows, reasons = [], {}
+    if not isinstance(picks, dict):
+        reasons["picks"] = "picks board unavailable"
+    elif not picks.get("picks"):
+        reasons["picks"] = "the picks board has no picks yet (it forms after the daily scan and the 09:30 rescore)"
+    for row in ((picks or {}).get("picks") or []):
+        lv = row.get("levels") or {}
+        p_rows.append({"symbol": row.get("symbol"), "side": row.get("side"), "status": row.get("status"), "rank": row.get("rank"),
+                       "entry": _num(lv.get("entry")), "stop": _num(lv.get("stop")), "targets": [t for t in (lv.get("targets") or []) if _num(t) is not None],
+                       "rr_t1": _num(lv.get("rr_t1")), "tags": list(row.get("tags") or []), "triggers": pick_triggers(row)})
+    rising: list[dict] = []
+    falling: list[dict] = []
+    if not isinstance(scanner, dict) or scanner.get("stale") or scanner.get("engine") == "UNREACHABLE":
+        reasons["scanner"] = "scanner unavailable (signal engine not answering or stale); stock lists need live ticks"
+    else:
+        banned_set = set(banned or [])
+        for key, direction, sink in (("rising", "RISING", rising), ("falling", "FALLING", falling)):
+            for r in (scanner.get(key) or [])[:max_scan]:
+                sink.append({"symbol": r.get("symbol"), "ltp": _num(r.get("ltp")), "change_pct": _num(r.get("change_pct")),
+                             "pdc": _num(r.get("pdc")), "pdh": _num(r.get("pdh")), "pdl": _num(r.get("pdl")),
+                             "tags": list(r.get("tags") or []), "banned": r.get("symbol") in banned_set,
+                             "triggers": scan_triggers(r, direction)})
+        if not rising and not falling:
+            reasons["scanner"] = "scanner has no ticking stocks yet (it fills once the market is open)"
+    return {"picks": p_rows, "rising": rising, "falling": falling, "reasons": reasons}
+
+
+# -- (e) yesterday ---------------------------------------------------------------------------------------------------------
+def recap_block(outcomes: dict | None, session: date | None) -> dict:
+    if not isinstance(outcomes, dict) or not isinstance(outcomes.get("summary"), dict):
+        return {"session": session.isoformat() if session else None, "counts": None, "total_r": None, "r_known": 0,
+                "reasons": {"counts": "last session's outcomes unavailable"}}
+    counts = (outcomes["summary"].get("counts") or {})
+    rows = [r for r in outcomes.get("items") or [] if r.get("provenance") == "LIVE" and _num(r.get("r_multiple")) is not None]
+    total = round(sum(r["r_multiple"] for r in rows), 2) if rows else None
+    if not counts.get("triggered"):
+        return {"session": outcomes.get("session"), "counts": counts, "total_r": None, "r_known": 0,
+                "reasons": {"total_r": "no live ideas triggered on that session"}}
+    return {"session": outcomes.get("session"), "counts": counts, "total_r": total, "r_known": len(rows), "win_rate": outcomes["summary"].get("win_rate"),
+            "reasons": {} if total is not None else {"total_r": "no settled trade had a computable R"}}
+
+
+# -- (f) checklist ---------------------------------------------------------------------------------------------------------
+def checklist_block(kite_state: str | None, go_no_go: dict | None, scanner: dict | None, mode: dict | None, quiet: dict | None) -> list[dict]:
+    items = []
+    ks = str(kite_state).upper() if kite_state else None
+    items.append({"id": "kite", "label": "Kite connected", "state": "OK" if ks in ("VALID", "CONNECTED") else "UNKNOWN" if ks in (None, "UNVERIFIED", "UNREACHABLE") else "BLOCK",
+                  "detail": f"Kite token state: {ks}" if ks else "token state unknown (Insight data service not answering)"})
+    gv = (go_no_go or {}).get("verdict")
+    items.append({"id": "go_no_go", "label": "Morning go/no-go", "state": "OK" if gv == "GO" else "BLOCK" if gv == "NO-GO" else "UNKNOWN",
+                  "detail": (f"{gv} at {go_no_go.get('at')}" if gv else (go_no_go or {}).get("reason") or "no go/no-go result is readable")})
+    if isinstance(scanner, dict) and scanner.get("engine") != "UNREACHABLE":
+        em, es = scanner.get("mode"), bool(scanner.get("stale"))
+        state, detail = ("WARN", f"engine mode {em}: scanner stale") if es else ("OK", f"engine mode {em}") if em else ("UNKNOWN", "engine mode not reported")
+    else:
+        state, detail = "UNKNOWN", "signal engine not answering"
+    items.append({"id": "engine", "label": "Engine mode", "state": state, "detail": detail})
+    items.append({"id": "session", "label": "Exchange session", "state": "OK" if (mode or {}).get("mode") in ("PRE_OPEN", "LIVE") else "UNKNOWN" if not mode or mode.get("mode") == "UNKNOWN" else "WARN",
+                  "detail": (mode or {}).get("label") or "session mode unknown"})
+    items.append({"id": "quiet", "label": "Alert quiet window", "state": "INFO" if quiet else "UNKNOWN",
+                  "detail": (f"New idea alerts are collected silently {quiet['from']}-{quiet['to']} IST ({quiet['minutes']} min)" if quiet
+                             else "quiet window not configured")})
+    return items
+
+
+def quiet_window(risk: dict | None, alerts: dict | None) -> dict | None:
+    minutes = _num(((alerts or {}).get("opening_quiet") or {}).get("minutes"))
+    if minutes is None:
+        minutes = _num(((risk or {}).get("session_rules") or {}).get("opening_session_no_trade_minutes"))
+    start = str((((risk or {}).get("idea_gate") or {}).get("market_open_ist")) or "")
+    m = re.fullmatch(r"(\d{1,2}):(\d{2})", start)
+    if minutes is None or not m:
+        return None
+    t0 = int(m.group(1)) * 60 + int(m.group(2))
+    t1 = t0 + int(minutes)
+    return {"from": f"{t0 // 60:02d}:{t0 % 60:02d}", "to": f"{t1 // 60:02d}:{t1 % 60:02d}", "minutes": int(minutes)}
+
+
+def read_go_no_go(verify_dir: Path | None = None) -> dict:
+    """Latest /var/log/marketmind/verify/go-no-go-*.md (written by scripts/go_no_go.py). Unreadable => reason, never a guess."""
+    base = Path(verify_dir or os.environ.get(VERIFY_DIR_ENV) or VERIFY_DIR_DEFAULT)
+    try:
+        files = sorted(p for p in base.iterdir() if _GO_FILE.match(p.name))
+        if not files:
+            return {"verdict": None, "reason": "no go/no-go result file found"}
+        latest = files[-1]
+        head = latest.read_text(encoding="utf-8", errors="replace")[:400]
+    except OSError:
+        return {"verdict": None, "reason": "go/no-go folder not readable from here"}
+    m = re.match(r"# Morning go/no-go - (NO-GO|GO)\b", head)
+    stamp = _GO_FILE.match(latest.name)
+    at = f"{stamp.group(1)[6:8]}/{stamp.group(1)[4:6]} {stamp.group(2)[:2]}:{stamp.group(2)[2:4]}" if stamp else None
+    return {"verdict": m.group(1) if m else None, "at": at, "reason": None if m else "latest go/no-go file has no verdict line"}
+
+
+# -- the plan --------------------------------------------------------------------------------------------------------------
+def build_plan(inp: dict, now: datetime | None = None) -> dict:
+    now = (now or datetime.now(timezone.utc)).astimezone(IST)
+    today = now.date()
+    scanner = inp.get("scanner") if isinstance(inp.get("scanner"), dict) else None
+    scan_ctx = {r.get("symbol"): r for r in (scanner or {}).get("context") or [] if isinstance(r, dict)}
+    backdrop = {s: backdrop_index(s, (inp.get("contexts") or {}).get(s), scan_ctx.get(s)) for s in INDICES}
+    risk, banned = inp.get("risk"), inp.get("banned")
+    plan = {
+        "schema": SCHEMA, "label": LABEL, "as_of": now.isoformat(), "session": today.isoformat(),
+        "session_mode": (inp.get("mode") or {}).get("mode") if isinstance(inp.get("mode"), dict) else None,
+        "backdrop": {"indices": backdrop, "regime": regime_block(inp.get("regime"), inp.get("regime_at")), "india_vix": vix_block(inp.get("indices"))},
+        "risk": risk_block(risk, inp.get("budget")),
+        "calendar": calendar_block(today, inp.get("events") or [], banned, inp.get("ban_note"), inp.get("holidays")),
+        "watch": watch_block(inp.get("picks"), scanner, banned),
+        "yesterday": recap_block(inp.get("outcomes"), inp.get("outcomes_date")),
+        "checklist": checklist_block(inp.get("kite_state"), inp.get("go_no_go"), scanner, inp.get("mode"), quiet_window(risk, inp.get("alerts"))),
+        "notes": ["Built only from data the Orchestrator already holds; nothing here calls Kite, approves a trade or places an order.",
+                  "Trigger lines restate existing levels (entry, stop, targets, PDH, PDL, PDC); they are not new rules or signals."],
+    }
+    return plan
+
+
+Source = Callable[[], Awaitable[Any]]
+
+
+class PremarketPlanService:
+    """Gathers the inputs from injected async sources (each may raise: that source becomes unavailable) and caches the plan."""
+
+    def __init__(self, sources: dict[str, Source], cache_seconds: float = 15.0, clock: Callable[[], datetime] | None = None) -> None:
+        self.sources, self.cache_seconds = sources, cache_seconds
+        self.clock = clock or (lambda: datetime.now(timezone.utc))
+        self._cached: tuple[float, dict] | None = None
+        self._lock = asyncio.Lock()
+
+    async def _one(self, name: str) -> Any:
+        try:
+            return await asyncio.wait_for(self.sources[name](), timeout=8.0)
+        except Exception as exc:   # noqa: BLE001 - one missing source must not break the plan
+            _log.warning("premarket_plan_source_unavailable source=%s error=%s", name, type(exc).__name__)
+            return None
+
+    async def plan(self) -> dict:
+        async with self._lock:
+            if self._cached and _time.monotonic() - self._cached[0] < self.cache_seconds:
+                return self._cached[1]
+            names = [n for n in self.sources if n != "static"]
+            values = dict(zip(names, await asyncio.gather(*(self._one(n) for n in names))))
+            inp: dict[str, Any] = dict((await self._one("static")) or {}) if "static" in self.sources else {}
+            inp.update(contexts=values.get("contexts"), scanner=values.get("scanner"), picks=values.get("picks"),
+                       indices=values.get("indices"), budget=values.get("budget"), mode=values.get("mode"),
+                       kite_state=values.get("kite_state"), go_no_go=values.get("go_no_go"))
+            reg = values.get("regime") or {}
+            inp.update(regime=reg.get("snapshot"), regime_at=reg.get("captured_at"))
+            ban = values.get("ban") or {}
+            inp.update(banned=ban.get("symbols"), ban_note=ban.get("note") or ("ban list not available" if not ban else None))
+            out = values.get("outcomes") or {}
+            inp.update(outcomes=out.get("body"), outcomes_date=out.get("date"))
+            plan = build_plan(inp, self.clock())
+            self._cached = (_time.monotonic(), plan)
+            return plan

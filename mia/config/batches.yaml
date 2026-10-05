@@ -18,6 +18,10 @@ settings:
   retry_delay_seconds: 60
   # State entries older than this many days are pruned.
   state_retention_days: 120
+  # R-095: jobs marked `kite_heavy` are DEFERRED (not run) while the live session is open on a trading day, so an
+  # on-boot / Persistent catch-up at 09:15-15:30 cannot compete with warm-up for Kite REST limits.
+  live_window_start_ist: "09:15"
+  live_window_end_ist: "15:30"
 
 # Job fields:
 #   name               unique id (state key)
@@ -29,6 +33,7 @@ settings:
 #                      "latest" => only the newest due session (job catches up on its own / is "as of now")
 #   timeout_seconds    hard kill after this long
 #   max_retries        extra attempts in the same run after a failure
+#   kite_heavy         true => DEFERRED inside the live-session window (settings.live_window_*_ist); retried after the close
 #   require_output     true => the job must report what it produced (batch_scheduler.result); exit 0 with
 #                      nothing present is FAILED. A job that reports `deferred` (Kite blackout) is DEFERRED.
 # Jobs run in the order listed (oldest session first). Evidence first: archives, labels, THEN the long
@@ -66,6 +71,7 @@ jobs:
     catch_up: each
     timeout_seconds: 5400
     max_retries: 1
+    kite_heavy: true
     require_output: true                      # T-252
 
 
@@ -80,6 +86,7 @@ jobs:
     catch_up: each
     timeout_seconds: 3600
     max_retries: 1
+    kite_heavy: true
     require_output: true
 
   - name: replay_universe
@@ -92,6 +99,7 @@ jobs:
     catch_up: latest
     timeout_seconds: 5400
     max_retries: 1
+    kite_heavy: true
     require_output: true                      # T-252: exit 0 with no files present is FAILED
 
 
@@ -129,6 +137,7 @@ jobs:
     catch_up: latest
     timeout_seconds: 5400   # 90 min: 75 min of requests + the final writes and the progress line
     max_retries: 0         # resumable: tonight's budget is spent, the next night continues
+    kite_heavy: true
     require_output: true
 
 

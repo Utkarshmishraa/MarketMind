@@ -101,6 +101,7 @@ export default function SignalHeatmapDashboard() {
     <main className={`container ${styles.dash}`} onScroll={hover.hide}>
       <PageHeader
         title="Dashboard"
+        purpose="The market at a glance: index levels first, then which stocks and sectors are moving, then research ideas."
         status={<>
           {/* F6-02: the pill follows the ACTIVE flag (replay is switched off while the market session is live); a setting that is merely enabled shows nothing. */}
           {(testMode?.active ?? testMode?.enabled) && <StatusPill tone="warn" title={`${testMode.label}: replay results stay in the Orchestrator's test store and are never forwarded. Live alerts are not affected.`}>Test mode</StatusPill>}

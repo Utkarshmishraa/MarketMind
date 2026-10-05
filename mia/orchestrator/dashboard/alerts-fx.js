@@ -1,0 +1,424 @@
+"use strict";
+// T-341 (user 6 Oct 2026): urgent-event effects for trades the user HAS TAKEN (open positions from /monitor): stop hit / approaching,
+// early-exit warning, target approaching / hit, daily limit. The row pulses, a banner may stay until acknowledged and a short
+// synthesised tone (WebAudio, no audio files) plays. Picks and ideas that merely appear get NO effect; an idea waiting in the approval
+// queue only gets a highlighted background + "Needs your decision" (no sound, no fast flashing). PRESENTATION ONLY: it reads the same JSON the dashboard already
+// (nothing below writes anything): it polls the same JSON the dashboard already
+// polls (/monitor), never writes a trading value, never approves, orders or hides anything. Design:
+// docs/designs/T-341-urgent-effects.md. Alert load control (config/alerts.yaml, R-090) is obeyed: opening quiet window (stop
+// events excepted), flood mode (only CRITICAL events make sound, visuals slow down), one effect per event id, a sound rate cap.
+// Safety of the effects themselves: never faster than 3 flashes/s (WCAG 2.3.1), a flash sequence ends after 5 s and settles to
+// a static highlight, prefers-reduced-motion = static outline + the banner, no Notification API. Server text is written with
+// textContent only (no HTML string building anywhere in this file).
+(function (root) {
+  // UNCALIBRATED defaults: every number below is a first guess, not tuned to any data. Edit here (or override with
+  // window.MIA_FX_CONFIG before this file loads). Nothing here is a trading value or a stop / target rule.
+  const DEFAULT_CONFIG = {
+    uncalibrated: true,
+    approach: {stop_fraction: 0.25, target_fraction: 0.15, min_denominator_pct: 0.03},  // share of the entry-to-level distance still left
+    fresh_seconds: 600,           // an event older than this never flashes or sounds (static highlight only while unacknowledged)
+    transient_hold_seconds: 1800, // non-critical server alerts keep their static highlight this long (CRITICAL / target hit: until acknowledged)
+    flash: {period_ms: 800, flood_period_ms: 1600, max_seconds: 5, min_period_ms: 334},   // 334 ms = 2.99 flashes/s ceiling
+    sound: {default_volume: 0.7, noncritical_min_gap_s: 8, noncritical_per_5min: 6, same_key_s: 300},
+    poll_seconds: {monitor: 15},
+    events: {
+      STOP_HIT:           {severity: 'critical', sound: 'stop',     repeat: {every_s: 20, times: 3}, banner: true,  hold: true,  stopRelated: true, label: 'STOP HIT: exit now'},
+      STOP_APPROACHING:   {severity: 'warn',     sound: 'twotone',  banner: false, hold: false, stopRelated: true, label: 'Stop approaching'},
+      EARLY_EXIT_WARNING: {severity: 'warn',     sound: 'consider', banner: false, hold: true,  stopRelated: true, label: 'Consider exiting before the stop'},
+      TARGET_APPROACHING: {severity: 'good',     sound: 'rise',     banner: false, hold: false, label: 'Target approaching'},
+      TARGET_HIT:         {severity: 'good',     sound: 'double',   banner: true,  hold: true,  label: 'Target hit: consider booking / trailing'},
+      DAILY_LIMIT_NEAR:   {severity: 'critical', sound: 'twotone',  banner: true,  hold: true,  stopRelated: true, label: 'Daily loss limit near'},
+      DAILY_LIMIT_HIT:    {severity: 'critical', sound: 'stop',     repeat: {every_s: 20, times: 3}, banner: true, hold: true, stopRelated: true, label: 'Daily loss limit reached'},
+    },
+    // server alert type -> effect event (types come from alerts.yaml tiers and early_exit.yaml)
+    alert_types: {
+      STOP_HIT: 'STOP_HIT', TRAILING_STOP_HIT: 'STOP_HIT', LIMIT_LOSS_EXIT: 'STOP_HIT', STOP_NEAR: 'STOP_APPROACHING',
+      EARLY_EXIT_WARNING: 'EARLY_EXIT_WARNING', TARGET_1_HIT: 'TARGET_HIT', TARGET_2_HIT: 'TARGET_HIT', TARGET_3_HIT: 'TARGET_HIT',
+      TARGET_HIT: 'TARGET_HIT', TARGET_REACHED: 'TARGET_HIT', DAILY_LIMIT_REACHED: 'DAILY_LIMIT_HIT', DAILY_LIMIT_NEAR: 'DAILY_LIMIT_NEAR',
+    },
+  };
+  const isObj = v => v && typeof v === 'object' && !Array.isArray(v);
+  const merge = (a, b) => { const o = {...a}; for (const k of Object.keys(b || {})) o[k] = isObj(b[k]) && isObj(a[k]) ? merge(a[k], b[k]) : b[k]; return o; };
+  const CONFIG = merge(DEFAULT_CONFIG, root.MIA_FX_CONFIG || {});
+  const num = v => (v === null || v === undefined || v === '' ? NaN : Number(v));
+  const fin = v => Number.isFinite(num(v));
+  const str = v => (v === null || v === undefined ? '' : String(v));
+
+  // ── pure logic (node-tested: tests/test_t341_alerts_fx.js) ─────────────────────────────────────────────────────────
+  function flashTiming(cfg, flood) {
+    const f = cfg.flash, period = Math.max(f.min_period_ms, flood ? f.flood_period_ms : f.period_ms);
+    return {period_ms: period, count: Math.max(1, Math.floor((f.max_seconds * 1000) / period))};   // count * period <= max_seconds
+  }
+  const levelOf = type => { const m = /TARGET_(\d)/.exec(type); return m ? Number(m[1]) : null; };
+  function isLong(row) {
+    const side = str(row.side).toUpperCase(), stop = num(row.current_stop ?? row.stop), avg = num(row.avg_price);
+    if (side === 'BUY') return true;
+    if (side === 'SELL') return false;
+    return Number.isFinite(stop) && Number.isFinite(avg) ? stop < avg : true;
+  }
+  // Candidate events from the monitor payload. Pure: no clock except input.now, no DOM.
+  function classify(input, cfg = CONFIG) {
+    const out = [], now = input.now, alerts = input.alerts || [], active = input.active || [];
+    const byPos = new Map(active.map(r => [str(r.position_id || r.key), r]));
+    for (const a of alerts) {
+      const type = str(a.event_type).toUpperCase(), ev = cfg.alert_types[type];
+      if (!ev || !a.event_id) continue;
+      const held = Boolean(a.position_id) || a.category === 'PERSONAL_TRADE' || a.category === 'TRADE' || /^DAILY_LIMIT/.test(ev);
+      if (!held || /EXPIRED/.test(type)) continue;
+      const row = byPos.get(str(a.position_id));
+      const at = Date.parse(a.event_at);
+      const ageS = Number.isFinite(at) ? Math.max(0, (now - at) / 1000) : Infinity;
+      const level = levelOf(type);
+      out.push({id: str(a.event_id), event: ev, source: 'alert', symbol: str((row && row.name) || a.name || a.tradingsymbol || a.symbol || a.title),
+        positionId: str(a.position_id), tradingsymbol: str(a.tradingsymbol || (row && row.tradingsymbol)), ageS, level,
+        dedupe: `${a.position_id || a.tradingsymbol || a.symbol}|${ev}`, detail: ev === 'TARGET_HIT' && level ? `T${level} hit: consider booking / trailing` : ''});
+    }
+    const ap = cfg.approach;
+    for (const r of active) {
+      if (r.closing || r.quote_stale || !fin(r.ltp) || !fin(r.avg_price)) continue;   // a stale quote is never trusted
+      const key = str(r.position_id || r.key), ltp = num(r.ltp), avg = num(r.avg_price), sgn = isLong(r) ? 1 : -1;
+      const stop = num(r.current_stop ?? r.stop);
+      if (Number.isFinite(stop)) {
+        const left = sgn * (ltp - stop), denom = Math.max(Math.abs(avg - stop), ltp * ap.min_denominator_pct);
+        if (left > 0 && left / denom <= ap.stop_fraction) {
+          out.push({id: `d:${key}:STOP:${stop}`, event: 'STOP_APPROACHING', source: 'derived', symbol: str(r.name || r.tradingsymbol), positionId: key,
+            tradingsymbol: str(r.tradingsymbol), ageS: 0, dedupe: `${key}|STOP_APPROACHING`, detail: ''});
+        }
+      }
+      const targets = (Array.isArray(r.targets) ? r.targets : []).map(num).filter(Number.isFinite).sort((x, y) => sgn * (x - y));
+      const idx = targets.findIndex(t => sgn * (t - ltp) > 0);
+      if (idx >= 0) {
+        const t = targets[idx], gap = sgn * (t - ltp), denom = Math.max(Math.abs(t - avg), ltp * ap.min_denominator_pct);
+        if (gap / denom <= ap.target_fraction) {
+          out.push({id: `d:${key}:T${idx + 1}`, event: 'TARGET_APPROACHING', source: 'derived', symbol: str(r.name || r.tradingsymbol), positionId: key,
+            tradingsymbol: str(r.tradingsymbol), ageS: 0, level: idx + 1, dedupe: `${key}|TARGET_APPROACHING`, detail: `Target ${idx + 1} approaching`});
+        }
+      }
+    }
+    return out;
+  }
+  // Effects for the candidates. ctx: {fired:Set, acked:fn(id), quiet, flood, reduced, muted, soundReady}. Pure.
+  function plan(events, ctx, cfg = CONFIG) {
+    const rank = {critical: 0, warn: 1, good: 2, info: 3}, out = [], timing = flashTiming(cfg, ctx.flood);
+    for (const e of events) {
+      const def = cfg.events[e.event];
+      if (!def) continue;
+      const critical = def.severity === 'critical', isNew = !ctx.fired.has(e.id), fresh = e.ageS <= cfg.fresh_seconds;
+      const eff = {id: e.id, event: e.event, severity: def.severity, symbol: e.symbol, positionId: e.positionId, tradingsymbol: e.tradingsymbol, source: e.source,
+        level: e.level || null, label: def.label, text: `${e.symbol ? e.symbol + ': ' : ''}${e.detail || def.label}`, banner: false, hold: Boolean(def.hold),
+        visual: 'none', sound: null, repeat: null, period_ms: timing.period_ms, count: timing.count, dedupe: e.dedupe, why: [], isNew};
+      out.push(eff);
+      if (ctx.acked(e.id)) { eff.why.push('acknowledged'); continue; }
+      // server alerts: critical and target hit stay until acknowledged; everything else fades from the highlight after transient_hold_seconds
+      const holdsUntilAck = e.source === 'alert' && def.hold && (critical || e.event === 'TARGET_HIT');
+      if (e.source === 'alert' && !holdsUntilAck && e.ageS > cfg.transient_hold_seconds) { eff.why.push('too old'); continue; }
+      eff.banner = Boolean(def.banner);
+      eff.visual = 'static';
+      if (!isNew) continue;
+      if (!fresh) { eff.why.push('stale event: static highlight only'); continue; }
+      if (ctx.quiet && !def.stopRelated) { eff.why.push('opening quiet window: no flash, no sound'); continue; }   // stop-related events are never held back
+      if (!ctx.reduced) eff.visual = 'flash'; else eff.why.push('reduced motion: static outline');
+      if (ctx.muted) eff.why.push('muted');
+      else if (ctx.flood && !critical) eff.why.push('flood mode: sound for CRITICAL only');
+      else {
+        eff.sound = def.sound;
+        if (def.repeat) eff.repeat = {...def.repeat};
+        if (!ctx.soundReady) eff.why.push('browser audio not enabled yet');
+      }
+    }
+    return out.sort((a, b) => rank[a.severity] - rank[b.severity]);
+  }
+  // Non-CRITICAL sounds are rate limited (a flood must not become continuous beeping). CRITICAL events are never gap-limited
+  // (they protect money) but each plays a bounded number of times. State is passed in so the logic is testable.
+  function soundBudget(state, now, severity, key, cfg = CONFIG) {
+    const s = cfg.sound;
+    state.times = (state.times || []).filter(t => now - t < 300000);   // every sound: the gap applies after any tone
+    state.soft = (state.soft || []).filter(t => now - t < 300000);     // non-CRITICAL sounds only: the 5-minute cap
+    state.keys = state.keys || {};
+    if (severity !== 'critical') {
+      if (state.times.length && now - state.times[state.times.length - 1] < s.noncritical_min_gap_s * 1000) return false;
+      if (state.soft.length >= s.noncritical_per_5min) return false;
+      if (key && state.keys[key] !== undefined && now - state.keys[key] < s.same_key_s * 1000) return false;   // one chime per position + kind per window
+    }
+    state.times.push(now);
+    if (severity !== 'critical') state.soft.push(now);
+    if (key) state.keys[key] = now;
+    return true;
+  }
+  // Tone recipes: [frequency Hz, start s, duration s, waveform]. Pitch and rhythm differ per severity so stop vs target is audible.
+  const TONES = {
+    stop:     [[880, 0, .16, 'sawtooth'], [622, .2, .16, 'sawtooth'], [880, .4, .16, 'sawtooth'], [622, .6, .26, 'sawtooth']],  // harsh alternating siren
+    twotone:  [[660, 0, .2, 'triangle'], [494, .26, .3, 'triangle']],                                                              // falling warning pair
+    consider: [[440, 0, .45, 'sine']],                                                                                             // one calm, low tone
+    rise:     [[523, 0, .12, 'sine'], [659, .14, .12, 'sine'], [784, .28, .22, 'sine']],                                           // soft rising chime
+    double:   [[784, 0, .14, 'sine'], [1047, .17, .3, 'sine'], [784, .6, .14, 'sine'], [1047, .77, .35, 'sine']],                  // short celebratory double chime
+    tick:     [[1320, 0, .05, 'square']],
+  };
+  const api = {CONFIG, DEFAULT_CONFIG, TONES, classify, plan, flashTiming, soundBudget, isLong};
+  if (typeof module === 'object' && module.exports) { module.exports = api; return; }
+  if (typeof document === 'undefined') return;
+
+  // ── browser layer ──────────────────────────────────────────────────────────────────────────────────────────────────
+  const BASE = '/api/orchestrator';
+  const el = (tag, cls, text) => { const n = document.createElement(tag); if (cls) n.className = cls; if (text !== undefined) n.textContent = text; return n; };
+  const load = (kind, key) => { try { return JSON.parse(root[kind].getItem(key) || 'null'); } catch { return null; } };
+  const save = (kind, key, value) => { try { root[kind].setItem(key, JSON.stringify(value)); } catch { /* UI preference only */ } };
+  const prefs = {muted: false, volume: CONFIG.sound.default_volume, ...(load('localStorage', 'mia-fx-prefs') || {})};
+  prefs.muted = prefs.muted === true;
+  prefs.volume = Number.isFinite(Number(prefs.volume)) ? Math.min(1, Math.max(0, Number(prefs.volume))) : CONFIG.sound.default_volume;
+  const fired = new Set(load('sessionStorage', 'mia-fx-fired') || []);
+  const localAcks = new Set(load('sessionStorage', 'mia-fx-acked') || []);
+  const persistFired = () => save('sessionStorage', 'mia-fx-fired', [...fired].slice(-500));
+  const persistAcks = () => save('sessionStorage', 'mia-fx-acked', [...localAcks].slice(-500));
+  const reducedQuery = root.matchMedia ? root.matchMedia('(prefers-reduced-motion: reduce)') : null;
+  const reduced = () => Boolean(reducedQuery && reducedQuery.matches);
+  const istDay = () => { try { return new Date().toLocaleDateString('en-CA', {timeZone: 'Asia/Kolkata'}); } catch { return ''; } };
+  if (reduced()) document.documentElement.classList.add('fx-reduced');
+  if (reducedQuery && reducedQuery.addEventListener) reducedQuery.addEventListener('change', () => document.documentElement.classList.toggle('fx-reduced', reduced()));
+
+  // audio
+  let audio = null;
+  const soundReady = () => Boolean(audio && audio.state === 'running');
+  function ensureAudio() {
+    if (!audio) {
+      const Ctx = root.AudioContext || root.webkitAudioContext;
+      if (!Ctx) return null;
+      try { audio = new Ctx(); } catch { return null; }
+    }
+    if (audio.state !== 'running' && audio.resume) { try { const p = audio.resume(); if (p && p.catch) p.catch(() => {}); } catch { /* needs a gesture */ } }
+    return audio;
+  }
+  function play(name, gain = 1) {
+    const ac = audio;
+    if (!ac || ac.state !== 'running' || !TONES[name]) return false;
+    const vol = prefs.volume * gain * 0.22, t0 = ac.currentTime + 0.01;
+    for (const [freq, at, dur, wave] of TONES[name]) {
+      const osc = ac.createOscillator(), g = ac.createGain();
+      osc.type = wave; osc.frequency.value = freq; osc.connect(g); g.connect(ac.destination);
+      g.gain.setValueAtTime(0, t0 + at); g.gain.linearRampToValueAtTime(vol, t0 + at + 0.015); g.gain.linearRampToValueAtTime(0, t0 + at + dur);
+      osc.start(t0 + at); osc.stop(t0 + at + dur + 0.03);
+    }
+    return true;
+  }
+  const budget = {};
+  function maybePlay(eff) {
+    if (prefs.muted || prefs.volume <= 0 || !eff.sound || !soundReady()) return false;
+    if (!soundBudget(budget, Date.now(), eff.severity, eff.dedupe)) return false;
+    const ok = play(eff.sound);
+    if (ok && eff.severity === 'critical') { const g = root.MIA_SOUND_GATE = root.MIA_SOUND_GATE || {last: 0, gap: null}; g.last = Date.now(); }
+    return ok;
+  }
+
+  // state
+  const live = new Map();   // effect id -> {eff, startedAt, flashUntil, plays, nextRepeat}
+  let monitor = null, picks = null, prevPicks = new Map();
+  const policy = () => (monitor && monitor.alerts_policy && monitor.alerts_policy.enabled ? monitor.alerts_policy : null);
+  const inQuiet = () => { const p = policy(), n = Date.now(); return Boolean(p && p.quiet_from && p.quiet_until && n >= Date.parse(p.quiet_from) && n < Date.parse(p.quiet_until)); };
+  const flooding = () => Boolean(policy() && monitor.alert_stats && monitor.alert_stats.flood);
+  const serverAcks = () => root.MIA_ALERT_ACKS;
+  const isAcked = id => localAcks.has(id) || Boolean(serverAcks() && serverAcks().isAcked && serverAcks().isAcked(id));
+  const context = () => ({fired, acked: isAcked, quiet: inQuiet(), flood: flooding(), reduced: reduced(), muted: prefs.muted || prefs.volume <= 0, soundReady: soundReady()});
+
+  function ingest() {
+    if (!monitor) return;
+    const effects = plan(classify({now: Date.now(), alerts: monitor.alerts || [], active: monitor.active || [], day: istDay()}), context());
+    const seen = new Set();
+    for (const eff of effects) {
+      seen.add(eff.id);
+      let rec = live.get(eff.id);
+      if (eff.visual === 'none') { if (rec) live.delete(eff.id); continue; }
+      if (!rec) {
+        const now = Date.now();
+        rec = {eff, startedAt: now, flashUntil: eff.visual === 'flash' ? now + eff.count * eff.period_ms : 0, plays: 0, nextRepeat: 0};
+        live.set(eff.id, rec);
+        if (eff.isNew) { fired.add(eff.id); persistFired(); }
+        if (eff.sound && !soundReady()) rec.waitAudio = true;   // blocked only by the browser: played once if the user enables sound while the event is still fresh
+        else if (eff.sound && maybePlay(eff)) { rec.plays = 1; if (eff.repeat) rec.nextRepeat = now + eff.repeat.every_s * 1000; }
+      } else rec.eff = {...eff, sound: rec.eff.sound, repeat: rec.eff.repeat, isNew: rec.eff.isNew};
+    }
+    // a derived condition that no longer holds clears its own effect; a server alert clears on acknowledge or age
+    for (const [id, rec] of live) if (!seen.has(id) && rec.eff.source !== 'alert') live.delete(id);
+    paint();
+  }
+
+  // DOM decoration: classes on existing elements, applied idempotently (rows are never re-rendered or reordered; the row
+  // owners rewrite className on their own updates, so this runs every second and re-adds what is missing).
+  const SEV = ['critical', 'warn', 'good', 'info'];
+  const esc = s => (root.CSS && CSS.escape ? CSS.escape(s) : String(s).replace(/["\\]/g, '\\$&'));
+  function rowsFor(eff) {
+    const out = [];
+    if (eff.positionId) document.querySelectorAll(`tr.mon-row[data-key="${esc(eff.positionId)}"]`).forEach(n => out.push(n));
+    if (eff.source === 'alert') document.querySelectorAll(`.alert-row[data-group-id="${esc(eff.id)}"]`).forEach(n => out.push(n));
+    return out;
+  }
+  function clearRow(n) {
+    SEV.forEach(s => n.classList.remove('fx-' + s)); n.classList.remove('fx-on', 'fx-flash');
+    n.style.removeProperty('--fx-period'); n.style.removeProperty('--fx-count'); delete n.dataset.fx; delete n.dataset.fxEvent;
+  }
+  function paint() {
+    const now = Date.now(), want = new Map();
+    for (const [id, rec] of live) {
+      const eff = rec.eff;
+      if (isAcked(id)) { live.delete(id); continue; }
+      const flashing = rec.flashUntil > now && !reduced();
+      for (const n of rowsFor(eff)) {
+        const rank = SEV.indexOf(eff.severity), cur = want.get(n);
+        if (!cur || rank < cur.rank || (rank === cur.rank && flashing && !cur.flashing)) want.set(n, {rank, sev: eff.severity, flashing, eff});
+      }
+    }
+    document.querySelectorAll('.fx-on').forEach(n => { if (!want.has(n)) clearRow(n); });
+    for (const [n, w] of want) {
+      const cls = `fx-on fx-${w.sev}${w.flashing ? ' fx-flash' : ''}`;
+      const present = n.classList.contains('fx-on') && n.classList.contains('fx-' + w.sev) && n.classList.contains('fx-flash') === w.flashing;
+      if (n.dataset.fx === cls && present) continue;
+      SEV.forEach(s => n.classList.remove('fx-' + s)); n.classList.remove('fx-flash');
+      cls.split(' ').forEach(c => n.classList.add(c));
+      n.style.setProperty('--fx-period', w.eff.period_ms + 'ms'); n.style.setProperty('--fx-count', String(w.eff.count));
+      n.dataset.fx = cls; n.dataset.fxEvent = w.eff.event;
+    }
+    decide(); renderBanner(); title();
+  }
+  // Approval queue: an idea awaiting the user's decision gets a static tint, a slow pulse (CSS, off under reduced motion) and the
+  // "Needs your decision" marker (CSS ::after) until it leaves PENDING_APPROVAL. Class only: no sound, no flash, rows never rebuilt.
+  function decide() {
+    const items = monitor && monitor.queue && Array.isArray(monitor.queue.items) ? monitor.queue.items : [];
+    const pending = new Set(items.filter(i => i && i.status === 'PENDING_APPROVAL' && i.event_id).map(i => String(i.event_id)));
+    document.querySelectorAll('.queue-row.fx-decide').forEach(n => { if (!pending.has(n.dataset.key)) n.classList.remove('fx-decide'); });
+    pending.forEach(id => document.querySelectorAll(`.queue-row[data-key="${esc(id)}"]`).forEach(n => { if (!n.classList.contains('fx-decide')) n.classList.add('fx-decide'); }));
+  }
+
+  // banner (persistent until acknowledged) with per-event and global acknowledge
+  const banner = el('aside', 'fx-banner');
+  banner.id = 'fx-banner'; banner.hidden = true; banner.setAttribute('role', 'alert'); banner.setAttribute('aria-live', 'assertive');
+  const bannerList = el('div', 'fx-banner-list'), ackAllBtn = el('button', 'btn fx-ack-all', 'Acknowledge all');
+  ackAllBtn.type = 'button';
+  banner.append(bannerList, ackAllBtn);
+  function renderBanner() {
+    const recs = [...live.values()].filter(r => r.eff.banner), items = recs.map(r => r.eff);
+    const sig = items.map(e => e.id + (e.why.some(w => /audio/.test(w)) && !soundReady() ? '!' : '')).join('|');
+    banner.hidden = !items.length;
+    banner.dataset.sev = items.some(e => e.severity === 'critical') ? 'critical' : items.length ? 'good' : '';
+    banner.classList.toggle('fx-flash', banner.dataset.sev === 'critical' && recs.some(r => r.flashUntil > Date.now()) && !reduced());
+    if (banner.dataset.sig === sig) return;
+    banner.dataset.sig = sig;
+    bannerList.replaceChildren();
+    for (const e of items) {
+      const line = el('div', `fx-banner-item fx-${e.severity}`), btn = el('button', 'btn fx-ack', 'Acknowledge');
+      btn.type = 'button'; btn.dataset.fxId = e.id; btn.title = "Acknowledge: stops this row's highlight and sound (the alert stays in the feed)";
+      line.append(el('strong', 'fx-banner-label', e.severity === 'critical' ? 'URGENT' : 'NOTE'), el('span', 'fx-banner-text', e.text));
+      if (!soundReady() && e.sound !== null) line.append(el('span', 'fx-banner-note', 'Sound blocked: click Enable sound'));
+      line.append(btn);
+      bannerList.appendChild(line);
+    }
+  }
+  function ack(id) {
+    const rec = live.get(id), a = serverAcks();
+    localAcks.add(id); persistAcks();
+    if (rec && rec.eff.source === 'alert' && a && a.ack) {
+      try { a.ack(id, {symbol: rec.eff.symbol, kind: rec.eff.event, tier: rec.eff.severity === 'critical' ? 'critical' : 'action'}); } catch { /* the local acknowledge still applies */ }
+    }
+    live.delete(id); paint();
+  }
+  const ackAll = () => { [...live.keys()].forEach(ack); };
+  bannerList.addEventListener('click', ev => { const b = ev.target instanceof Element ? ev.target.closest('.fx-ack') : null; if (b) ack(b.dataset.fxId); });
+  ackAllBtn.addEventListener('click', ackAll);
+  const app = document.getElementById('app') || document.body, topbar = document.querySelector('.topbar');
+  app.insertBefore(banner, topbar && topbar.parentNode === app ? topbar.nextSibling : app.firstChild);
+
+  // tab title for CRITICAL events while the tab is hidden (the Notification API is deliberately not used)
+  let titleTimer = null, savedTitle = null, phase = false;
+  const criticals = () => [...live.values()].map(r => r.eff).filter(e => e.severity === 'critical');
+  function title() {
+    const crit = criticals();
+    if (document.hidden && crit.length) {
+      if (savedTitle === null) savedTitle = document.title;
+      if (!titleTimer) {
+        phase = true;
+        titleTimer = setInterval(() => {
+          phase = !phase;
+          const c = criticals();
+          document.title = phase && c.length ? `(!) ${c[0].label}${c.length > 1 ? ` +${c.length - 1}` : ''} · ${c[0].symbol}` : (savedTitle || document.title);
+        }, flooding() ? 2000 : 1000);   // one toggle per second (slower in flood mode), never near 3 per second
+        document.title = `(!) ${crit[0].label} · ${crit[0].symbol}`;
+      }
+    } else if (titleTimer && !(document.hidden && crit.length)) {
+      clearInterval(titleTimer); titleTimer = null;
+      if (savedTitle !== null) { document.title = savedTitle; savedTitle = null; }
+    }
+  }
+  document.addEventListener('visibilitychange', title);
+
+  // header control: mute / volume / test + the "Enable sound" chip
+  const ctl = el('span', 'fx-ctl'); ctl.id = 'fx-ctl';
+  const chip = el('button', 'fx-enable', 'Enable sound'); chip.type = 'button'; chip.setAttribute('aria-label', 'Enable sound'); chip.title = 'Browsers need one click before a page may play sound';
+  const mute = el('button', 'fx-mute'); mute.type = 'button';
+  const vol = el('input', 'fx-volume'); vol.type = 'range'; vol.min = '0'; vol.max = '100'; vol.step = '5'; vol.setAttribute('aria-label', 'Alert volume');
+  const test = el('button', 'fx-test', 'Sound test'); test.type = 'button'; test.title = 'Plays the tick, target, warning and stop tones once at the current volume';
+  ctl.append(chip, mute, vol, test);
+  function syncCtl() {
+    chip.hidden = soundReady();
+    mute.textContent = prefs.muted ? 'Muted' : 'Sound on'; mute.setAttribute('aria-pressed', String(prefs.muted));
+    mute.title = prefs.muted ? 'Alert sounds are muted (visual effects stay)' : 'Mute alert sounds (visual effects stay)';
+    if (document.activeElement !== vol) vol.value = String(Math.round(prefs.volume * 100));
+    ctl.dataset.muted = String(prefs.muted);
+  }
+  const savePrefs = () => save('localStorage', 'mia-fx-prefs', {muted: prefs.muted, volume: prefs.volume});
+  mute.addEventListener('click', () => { prefs.muted = !prefs.muted; savePrefs(); syncCtl(); });
+  vol.addEventListener('input', () => { prefs.volume = Number(vol.value) / 100; savePrefs(); });
+  async function enable() {
+    ensureAudio();
+    if (audio && audio.resume) { try { await audio.resume(); } catch { /* retried on the next gesture */ } }
+    syncCtl(); ingest(); tick();
+  }
+  chip.addEventListener('click', enable);
+  test.addEventListener('click', async () => {
+    await enable();
+    ['tick', 'rise', 'double', 'twotone', 'stop'].forEach((n, i) => setTimeout(() => play(n), i * 1500));
+  });
+  // the first gesture anywhere on the page unlocks audio (browser autoplay policy)
+  const unlock = () => {
+    ensureAudio();
+    setTimeout(() => { syncCtl(); if (soundReady()) ['pointerdown', 'keydown'].forEach(t => document.removeEventListener(t, unlock, true)); }, 60);
+  };
+  ['pointerdown', 'keydown'].forEach(t => document.addEventListener(t, unlock, true));
+  (document.querySelector('.topbar-right') || document.querySelector('.topbar') || document.body).prepend(ctl);
+  syncCtl();
+
+  // polling (read-only GETs of the endpoints ideas-view.js already uses)
+  async function getJson(path) {
+    const r = await fetch(BASE + path, {headers: {Accept: 'application/json'}, cache: 'no-store'});
+    if (!r.ok) throw new Error(String(r.status));
+    return r.json();
+  }
+  let busy = false;
+  async function poll() {
+    if (busy) return;
+    busy = true;
+    try { monitor = await getJson('/monitor?mode=live'); } catch { /* keep the last payload: nothing is inferred */ }
+    busy = false; ingest();
+  }
+  function tick() {
+    const now = Date.now();
+    for (const rec of live.values()) {
+      const e = rec.eff;
+      if (rec.waitAudio && soundReady()) {
+        rec.waitAudio = false;
+        if (now - rec.startedAt <= CONFIG.fresh_seconds * 1000 && !isAcked(e.id) && maybePlay(e)) { rec.plays = 1; if (e.repeat) rec.nextRepeat = now + e.repeat.every_s * 1000; }
+      }
+      if (e.repeat && rec.plays > 0 && rec.plays < e.repeat.times && rec.nextRepeat && now >= rec.nextRepeat && !isAcked(e.id)) {
+        rec.nextRepeat = now + e.repeat.every_s * 1000;
+        rec.plays += 1;   // a muted or blocked repeat is still spent: no surprise burst on unmute
+        maybePlay(e);
+      }
+    }
+    paint(); syncCtl();
+  }
+  root.MIA_ALERT_FX = {
+    prefs: () => ({...prefs}), active: () => [...live.values()].map(r => ({id: r.eff.id, event: r.eff.event, severity: r.eff.severity, plays: r.plays})),
+    poll, ingest, ack, ackAll, enable, play, config: CONFIG,
+  };
+  root.addEventListener('mia-alert-acks', () => paint());
+  setTimeout(poll, 1500);
+  setInterval(poll, Math.max(5, Number(CONFIG.poll_seconds.monitor) || 15) * 1000);
+  setInterval(tick, 1000);
+})(typeof window !== 'undefined' ? window : globalThis);

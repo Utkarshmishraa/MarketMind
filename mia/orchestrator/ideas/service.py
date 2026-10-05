@@ -38,6 +38,7 @@ from orchestrator.ideas.store import IdeaStore
 
 UNIVERSE_SOURCE = "https://niftyindices.com/IndexConstituent/ind_niftytotalmarket_list.csv"
 LIVE_SESSIONS = {"OPENING", "ACTIVE", "LATE_SESSION", "CLOSING"}
+CREDENTIAL_RETRY_S = float(__import__("os").environ.get("IDEAS_CREDENTIAL_RETRY_SECONDS") or 60)   # R-095: was 300; a login at 08:50 is noticed within a minute
 
 
 _log = logging.getLogger(__name__)
@@ -686,7 +687,7 @@ class IdeasService:
         try:
             while True:
                 if not self._credentials_ready():
-                    await asyncio.sleep(300)
+                    await asyncio.sleep(CREDENTIAL_RETRY_S)
                     continue
                 try:
                     latest = self.store.latest_scan()

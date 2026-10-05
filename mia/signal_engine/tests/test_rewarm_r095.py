@@ -1,0 +1,85 @@
+"""R-095: one idempotent REST re-warm after a late Kite login; slow session_invalid retry outside the session."""
+import asyncio
+from datetime import datetime, timezone
+
+import pytest
+
+pytest.importorskip("pyarrow")
+pytest.importorskip("duckdb")
+
+from signal_engine import service
+from signal_engine.tests.fake_ticker import FakeTicker
+from signal_engine.tests.test_collector import make as make_collector
+from signal_engine.tests.test_service import CAL, FakeGateway, at, make_cfg, write_history
+
+
+def engine(tmp_path, clock, creds):
+    hist = tmp_path / "hist"
+    write_history(hist)
+    return service.Engine(make_cfg(tmp_path), mia_root=tmp_path, port=FakeTicker(), credentials=lambda: creds[0],
+                          now=lambda: clock[0], gateway=FakeGateway(), history_dir=hist, calendar=CAL, auto_backfill=True,
+                          collector_kwargs={"clock": lambda: clock[0].timestamp(), "poll_s": 0.01, "in_session": lambda e: True})
+
+
+def drive(tmp_path, creds, steps):
+    clock = [at(9, 46)]
+    calls = []
+
+    async def run():
+        eng = engine(tmp_path, clock, creds)
+        await eng.start()
+
+        async def fake_backfill(symbols, day, full_day=False):
+            calls.append((len(symbols), day, full_day))
+        await eng._session_tick()                               # warm-up (REST fails: no credential / or ok)
+        eng._backfill = fake_backfill
+        out = []
+        for hh, mm, new_creds in steps:
+            clock[0] = at(hh, mm)
+            if new_creds is not None:
+                creds[0] = new_creds
+            await eng._session_tick()
+            out.append(len(calls))
+        return eng, out
+
+    return asyncio.run(run()), calls
+
+
+def test_late_login_rewarms_once(tmp_path):
+    creds = [(None, None)]
+    (eng, counts), calls = drive(tmp_path, creds, [(9, 50, None), (10, 0, ("k", "t")), (10, 1, None), (10, 30, None)])
+    assert counts == [0, 1, 1, 1]                               # nothing without a credential, exactly one run after login
+    assert calls[0][2] is True and calls[0][0] == len(eng.runtimes)
+
+
+def test_no_rewarm_when_the_token_was_there_at_warmup(tmp_path):
+    (eng, counts), calls = drive(tmp_path, [("k", "t")], [(10, 0, None), (10, 5, None)])
+    assert counts == [0, 0] and eng._warm_cred_missing is False
+
+
+def test_rewarm_waits_for_a_closed_minute_and_stops_at_the_close(tmp_path):
+    creds = [(None, None)]
+    (eng, counts), calls = drive(tmp_path, creds, [(9, 15, ("k", "t")), (9, 16, None)])
+    assert counts == [0, 1]
+    creds2 = [(None, None)]
+    (eng2, counts2), _ = drive(tmp_path / "b", creds2, [(15, 40, ("k", "t"))])
+    assert counts2 == [0]                                       # after idle_after nothing is re-warmed
+
+
+def test_retry_window_uses_the_calendar():
+    ts = lambda d, h, m: datetime(2026, 10, d, h, m, tzinfo=service.IST).timestamp()   # noqa: E731
+    assert service.retry_window_open(ts(6, 8, 45), CAL) and service.retry_window_open(ts(6, 15, 44), CAL)
+    assert not service.retry_window_open(ts(6, 8, 29), CAL) and not service.retry_window_open(ts(6, 15, 45), CAL)
+    assert not service.retry_window_open(ts(2, 10, 0), CAL)     # 2 Oct is a holiday in the test calendar
+    assert not service.retry_window_open(ts(10, 10, 0), CAL)    # Saturday
+
+
+def test_session_invalid_retry_backs_off_outside_the_window(tmp_path):
+    c, fake, _ = make_collector(tmp_path, credentials=lambda: (None, None), idle_retry_s=900.0,
+                                retry_window=lambda now: False)
+    assert c._invalid_retry_delay(1000.0) == 900.0
+    c2, _, _ = make_collector(tmp_path / "w", credentials=lambda: (None, None), idle_retry_s=900.0,
+                              retry_window=lambda now: True)
+    assert c2._invalid_retry_delay(1000.0) == 0.1               # inside the window: the normal fast retry
+    c3, _, _ = make_collector(tmp_path / "x", credentials=lambda: (None, None))
+    assert c3._invalid_retry_delay(1000.0) == 0.1               # default (no idle config): unchanged

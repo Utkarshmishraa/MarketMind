@@ -24,7 +24,7 @@
 }
 .pill[data-tone='warn'] { color: var(--watch-text); background: var(--watch-bg); border-color: transparent; }
 .pill[data-tone='bad'] { color: var(--sell-text); background: var(--sell-bg); border-color: transparent; }
-.pill[data-tone='good'] { color: var(--buy-text); background: var(--buy-bg); border-color: transparent; }
+.pill[data-tone='good'] { color: var(--text); background: var(--chip-bg); border-color: var(--chip-border); } /* healthy = neutral: colour only for exceptions */
 
 .iconButton.iconButton {
   position: relative;
@@ -68,3 +68,8 @@
   .tip { display: none; }
 }
 @media (prefers-reduced-motion: reduce) { .busy svg { animation: none; } }
+
+/* T-339: slim sticky page header (inside scrolling pages the title and status stay in view) */
+.pageHeader { position: sticky; top: 0; z-index: 20; background: var(--page-bg); min-height: 34px; margin-bottom: 6px; padding-bottom: 6px; }
+.headerSide { gap: 4px; }
+.pill { padding: 0 6px; }

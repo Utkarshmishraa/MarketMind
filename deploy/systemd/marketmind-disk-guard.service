@@ -1,0 +1,14 @@
+[Unit]
+Description=MarketMind disk guard: append today's free-space and store-size sample to the growth history (R-095)
+After=local-fs.target
+
+[Service]
+Type=oneshot
+# Read-only measurement plus one JSON write (/var/lib/marketmind/disk-guard.json, one sample per day, replaced when
+# re-run: idempotent). Exit 1/2 only mean WARN/FAIL disk level, not a failed unit run.
+ExecStart=/usr/bin/python3 @SUITE_DIR@/scripts/disk_guard.py record
+SuccessExitStatus=1 2
+TimeoutStartSec=10min
+Nice=10
+IOSchedulingClass=idle
+SyslogIdentifier=marketmind-disk-guard

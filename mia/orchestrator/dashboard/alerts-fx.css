@@ -1,0 +1,75 @@
+/* T-341 urgent-event effects (alerts-fx.js). Only classes added by that script; no layout of its own. Safety: a flash is at most
+   --fx-count pulses of --fx-period (>= 334 ms, so never more than 3 per second, WCAG 2.3.1) and the sequence is capped at 5 s;
+   afterwards the row keeps a STATIC highlight until acknowledged. prefers-reduced-motion: no animation at all, a strong static
+   outline instead. Colours are not the only signal: the banner text, the badge text and the tone carry the same meaning. */
+:root { --fx-critical: 220, 38, 38; --fx-warn: 245, 158, 11; --fx-good: 34, 197, 94; --fx-info: 59, 130, 246; }
+.fx-on { outline: 2px solid rgb(var(--fx-c, var(--fx-info))); outline-offset: -2px; }
+.fx-on.fx-critical { --fx-c: var(--fx-critical); outline-width: 3px; }
+.fx-on.fx-warn { --fx-c: var(--fx-warn); }
+.fx-on.fx-good { --fx-c: var(--fx-good); }
+.fx-on.fx-info { --fx-c: var(--fx-info); outline-width: 1px; }
+/* the static tint (what remains after the flash, and what reduced-motion users get) */
+.fx-on, .fx-on > td { background-color: rgba(var(--fx-c), .10); }
+.fx-on.fx-critical, .fx-on.fx-critical > td { background-color: rgba(var(--fx-c), .20); }
+.fx-on.fx-info, .fx-on.fx-info > td { background-color: rgba(var(--fx-c), .07); }
+
+@keyframes fx-pulse { 0%, 100% { background-color: rgba(var(--fx-c), .10); } 50% { background-color: rgba(var(--fx-c), .55); } }
+@keyframes fx-pulse-strong { 0%, 100% { background-color: rgba(var(--fx-c), .20); } 50% { background-color: rgba(var(--fx-c), .70); } }
+@keyframes fx-pulse-soft { 0%, 100% { background-color: rgba(var(--fx-c), .07); } 50% { background-color: rgba(var(--fx-c), .28); } }
+.fx-on.fx-flash, .fx-on.fx-flash > td { animation: fx-pulse var(--fx-period, 800ms) ease-in-out var(--fx-count, 6); }
+.fx-on.fx-critical.fx-flash, .fx-on.fx-critical.fx-flash > td { animation-name: fx-pulse-strong; }
+.fx-on.fx-info.fx-flash, .fx-on.fx-info.fx-flash > td, .fx-on.fx-good.fx-flash.fx-soft { animation-name: fx-pulse-soft; }
+
+/* banner: stays until acknowledged */
+.fx-banner { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 14px; margin: 6px 12px; padding: 8px 12px; border-radius: 8px;
+  border: 2px solid rgb(var(--fx-good)); background: rgba(var(--fx-good), .14); color: inherit; }
+.fx-banner[hidden] { display: none; }
+.fx-banner[data-sev="critical"] { border-color: rgb(var(--fx-critical)); background: rgba(var(--fx-critical), .16); }
+.fx-banner.fx-flash { animation: fx-banner var(--fx-banner-period, 800ms) ease-in-out 6; }
+@keyframes fx-banner { 0%, 100% { background-color: rgba(var(--fx-critical), .14); } 50% { background-color: rgba(var(--fx-critical), .5); } }
+.fx-banner-list { display: flex; flex-direction: column; gap: 4px; flex: 1 1 320px; min-width: 0; }
+.fx-banner-item { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.fx-banner-label { font-size: 12px; letter-spacing: .06em; padding: 1px 8px; border-radius: 10px; background: rgb(var(--fx-good)); color: #04210f; }
+.fx-banner-item.fx-critical .fx-banner-label { background: rgb(var(--fx-critical)); color: #fff; }
+.fx-banner-text { font-weight: 700; overflow-wrap: anywhere; }
+.fx-banner-note { font-size: 12px; opacity: .85; }
+.fx-ack, .fx-ack-all { cursor: pointer; }
+
+/* header sound control */
+.fx-ctl { display: inline-flex; align-items: center; gap: 6px; font-size: 12px; }
+.fx-ctl button { font: inherit; font-size: 12px; padding: 2px 8px; border-radius: 10px; cursor: pointer; border: 1px solid rgba(148, 163, 184, .5); background: transparent; color: inherit; }
+.fx-ctl .fx-enable { border-color: rgb(var(--fx-warn)); background: rgba(var(--fx-warn), .18); font-weight: 700; }
+.fx-ctl[data-muted="true"] .fx-mute { opacity: .7; text-decoration: line-through; }
+.fx-ctl .fx-volume { width: 64px; }
+.fx-ctl [hidden] { display: none; }
+@media (max-width: 700px) { .fx-ctl .fx-volume, .fx-ctl .fx-test { display: none; } }
+
+/* reduced motion: no animation anywhere, a strong static outline instead */
+@media (prefers-reduced-motion: reduce) {
+  .fx-on, .fx-on > td, .fx-banner { animation: none !important; }
+  .fx-on { outline-width: 3px; }
+  .fx-on.fx-critical { outline-width: 4px; }
+}
+.fx-reduced .fx-on, .fx-reduced .fx-on > td, .fx-reduced .fx-banner { animation: none !important; }
+
+/* approval queue: an idea waiting for the user's decision (static tint + marker; slow pulse only without reduced motion; no sound) */
+.queue-row.fx-decide { background-color: rgba(var(--fx-info), .14); outline: 2px solid rgb(var(--fx-info)); outline-offset: -2px; animation: fx-decide 3s ease-in-out infinite; }
+.queue-row.fx-decide > summary::after { content: 'Needs your decision'; margin-left: auto; font-size: 11px; font-weight: 700; letter-spacing: .04em; padding: 0 8px; border-radius: 10px; background: rgb(var(--fx-info)); color: #04122b; }
+@keyframes fx-decide { 0%, 100% { background-color: rgba(var(--fx-info), .10); } 50% { background-color: rgba(var(--fx-info), .22); } }   /* 0.33 Hz */
+@media (prefers-reduced-motion: reduce) { .queue-row.fx-decide { animation: none !important; } }
+.fx-reduced .queue-row.fx-decide { animation: none !important; }
+
+/* header: the sound controls collapse to two icon buttons below 1500 px (they overflowed the header by 177 px at 1366 and 28 px at 390);
+   volume and "Sound test" appear in a small drop-down while the group is hovered or focused. Buttons keep their aria-label / title. */
+.fx-ctl { position: relative; flex: 0 0 auto; }
+@media (max-width: 1499px) {
+  .fx-ctl .fx-enable, .fx-ctl .fx-mute { font-size: 0; padding: 2px 8px; min-width: 28px; }
+  .fx-ctl .fx-enable::before, .fx-ctl .fx-mute::before { font-size: 14px; line-height: 1.2; content: '\266A'; }
+  .fx-ctl[data-muted="true"] .fx-mute { text-decoration: none; }
+  .fx-ctl[data-muted="true"] .fx-mute::before { text-decoration: line-through; content: '\266A'; opacity: .6; }
+  .fx-ctl .fx-enable::after { content: '!'; font-size: 11px; font-weight: 700; margin-left: 1px; }
+  .fx-ctl .fx-volume, .fx-ctl .fx-test { display: none; position: absolute; right: 0; z-index: 50; background: var(--surface, #0e0e16); }
+  .fx-ctl .fx-volume { top: calc(100% + 4px); width: 96px; padding: 4px 6px; border-radius: 8px; }
+  .fx-ctl .fx-test { top: calc(100% + 30px); }
+  .fx-ctl:hover .fx-volume, .fx-ctl:hover .fx-test, .fx-ctl:focus-within .fx-volume, .fx-ctl:focus-within .fx-test { display: block; }
+}

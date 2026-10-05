@@ -306,7 +306,7 @@ def _modelled(strike: float, side: str, leg: dict, spot: float, entry: float, st
 def _lots_fit(risk_per_lot: float | None, effective: float | None) -> int | None:
     if risk_per_lot is None or effective is None or risk_per_lot <= 0:
         return None
-    return int(math.floor(effective / risk_per_lot + 1e-9))
+    return int(math.floor(effective / risk_per_lot))
 
 
 def _flags(strike: float, dte: int, delta: float | None, numbers: dict, event_hits: list, iv_pct_rank: dict, cfg: dict) -> list[str]:
@@ -429,12 +429,13 @@ def build_guide(chain: dict, *, symbol: str, direction: str, entry: float | None
         out["notes"].append("No candidate fits one lot inside the budget at this stop: DOES_NOT_FIT. "
                             "The stop was not tightened; skipping is a valid outcome.")
     if hold_trading_days > 0:
-        out["alternatives"] = _debit_spread(by_strike, side, atm, step, lot, spot, entry_level, stop, now, expiry, exit_at, bud, cfg)
+        out["alternatives"] = _debit_spread(by_strike, side, atm, step, lot, spot, entry_level, stop, now, expiry, exit_at, bud, cfg,
+                                          dte_trading=dte_trading)
     return out
 
 
 def _debit_spread(by_strike: dict, side: str, atm: float, step: float, lot: float, spot: float, entry: float, stop: float,
-                  now: datetime, expiry: date, exit_at: datetime, bud: dict, cfg: dict) -> list[dict]:
+                  now: datetime, expiry: date, exit_at: datetime, bud: dict, cfg: dict, dte_trading: int | None = None) -> list[dict]:
     """Vertical debit spread: long the ATM strike, short ``spread_width_steps`` steps further out. Multi-day only."""
     width_steps = int(cfg["plan"]["spread_width_steps"])
     short_strike = atm + width_steps * step if side == "CE" else atm - width_steps * step
@@ -442,6 +443,8 @@ def _debit_spread(by_strike: dict, side: str, atm: float, step: float, lot: floa
     short_leg = _leg_numbers(((by_strike.get(short_strike) or {}).get(side)) or {}, cfg)
     base = {"type": "DEBIT_SPREAD", "legs": [f"+{atm:g} {side}", f"-{short_strike:g} {side}"], "information_only": True,
             "note": "Multi-day structure; the intraday response is small."}
+    if dte_trading is not None and dte_trading <= 1:   # committee: a two-leg structure with <=1 trading day left is not a real alternative
+        return [{**base, "available": False, "reason": "DTE_TOO_LOW"}]
     if not (long_leg["two_sided"] and short_leg["two_sided"] and long_leg["iv_ok"] and short_leg["iv_ok"]):
         return [{**base, "available": False, "reason": "LEG_QUOTE_OR_IV_UNUSABLE"}]
     years, years_exit = years_between(now, expiry), years_between(exit_at, expiry)

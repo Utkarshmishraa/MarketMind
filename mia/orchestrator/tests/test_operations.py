@@ -98,3 +98,18 @@ def test_insight_probe_targets_the_local_kite_built_service(monkeypatch):
     source = inspect.getsource(api.create_app)
     assert "config.insight_option_base_url or 'http://127.0.0.1:8004'}/api/runtime" in source
     assert "'INSIGHT': f\"{config.insight_base_url" not in source
+
+
+def test_deferred_service_probe_uses_a_short_timeout(tmp_path, monkeypatch):
+    """UI committee: an absent deferred Notifier must not burn the 3 s default timeout on every 60 s probe."""
+    import httpx
+    seen = {}
+
+    async def fake_get(self, url, **kwargs):
+        seen[url] = kwargs.get('timeout')
+        return httpx.Response(200, json={'pid': 1, 'cpu_seconds': 1.0}, request=httpx.Request('GET', url))
+    monkeypatch.setattr(httpx.AsyncClient, 'get', fake_get)
+    ops = Operations(Repository(tmp_path/'ops.db'), {'NOTIFIER': 'http://n/api/runtime', 'TRACKER': 'http://t/api/runtime'},
+                     deferred={'NOTIFIER'})
+    asyncio.run(ops.probe())
+    assert seen['http://n/api/runtime'] == 0.5 and seen['http://t/api/runtime'] == 3

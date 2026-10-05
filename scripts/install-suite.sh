@@ -146,8 +146,11 @@ PY
 install -d -o "$MIA_USER" -g "$MIA_USER" -m 0750 "${ARCHIVE_ROOT:-/var/lib/mia/archive}"
 render "$SUITE_DIR/deploy/systemd/marketmind-session-bundle.service" > /etc/systemd/system/marketmind-session-bundle.service
 install -m 0644 "$SUITE_DIR/deploy/systemd/marketmind-session-bundle.timer" /etc/systemd/system/
+render "$SUITE_DIR/deploy/systemd/marketmind-disk-guard.service" > /etc/systemd/system/marketmind-disk-guard.service   # R-095: daily disk-growth sample
+install -m 0644 "$SUITE_DIR/deploy/systemd/marketmind-disk-guard.timer" /etc/systemd/system/
 systemctl daemon-reload
 systemctl enable --now marketmind-session-bundle.timer >>"$LOG" 2>&1 || warn_ "Session bundle timer not enabled (see $LOG)"
+systemctl enable --now marketmind-disk-guard.timer >>"$LOG" 2>&1 || warn_ "Disk guard timer not enabled (see $LOG)"
 if python3 "$SUITE_DIR/scripts/mm_logs.py" journald-conf --install >>"$LOG" 2>&1; then
   pass "Logging: journald limits from config/logging.yaml, session bundle timer, archive ${ARCHIVE_ROOT:-/var/lib/mia/archive}"
 else

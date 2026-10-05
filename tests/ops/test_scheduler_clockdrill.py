@@ -499,10 +499,14 @@ def test_nightly_bundle_picks_the_right_session_day(now, expected):
     assert sb.default_day(now) == expected
 
 
-def test_nightly_bundle_day_is_weekday_only_so_a_holiday_gets_an_empty_bundle_known_gap():
-    # Characterisation, not an endorsement: default_day() ignores the exchange calendar (2 Oct was a holiday).
+def test_nightly_bundle_day_skips_nse_holidays():
+    # R-095: default_day() walks back over weekends AND the exchange calendar (2 Oct 2026 is a holiday).
     sb = pytest.importorskip("session_bundle")
-    assert sb.default_day(at(date(2026, 10, 2), 19, 20)) == "2026-10-02"
+    assert sb.default_day(at(date(2026, 10, 2), 19, 20)) == "2026-10-01"
+    assert sb.default_day(at(date(2026, 10, 3), 8, 0)) == "2026-10-01"                  # Saturday after the holiday
+    assert sb.default_day(at(date(2026, 10, 20), 19, 20)) == "2026-10-19"               # holiday Tue 20 Oct
+    assert sb.default_day(at(date(2026, 10, 21), 8, 0)) == "2026-10-19"                 # morning rerun after it
+    assert sb.default_day(at(date(2026, 10, 21), 19, 20)) == "2026-10-21"
 
 
 def test_evening_study_task_runs_after_the_bundle_on_weekdays():

@@ -128,9 +128,25 @@ class StateStore:
             handle.close()
 
 
+def advisory_jobs(conf_path: Path | None = None) -> set[str]:
+    """T-342: batch jobs whose failure is a WARNING, not an incident (deploy/ops.conf ADVISORY_BATCH_JOBS; the
+    environment variable of the same name overrides). Unreadable config = none advisory (fail towards INCIDENT)."""
+    raw = os.getenv("ADVISORY_BATCH_JOBS")
+    if raw is None:
+        try:
+            for line in (conf_path or MIA_ROOT.parent / "deploy" / "ops.conf").read_text(encoding="utf-8").splitlines():
+                key, _, value = line.strip().partition("=")
+                if key.strip() == "ADVISORY_BATCH_JOBS":
+                    raw = value.split("#")[0].strip().strip('"').strip("'")
+        except OSError:
+            pass
+    return set((raw or "").replace(",", " ").split())
+
+
 def _log_event(event: str, **fields) -> None:
     """Route a scheduler event through market_observability (configured by the CLI) at its severity."""
-    log.log(EVENT_LEVELS.get(event, logging.INFO), event, extra={"athena_event": event, "athena_fields": fields})
+    level = logging.WARNING if fields.get("severity") == "WARNING" else EVENT_LEVELS.get(event, logging.INFO)
+    log.log(level, event, extra={"athena_event": event, "athena_fields": fields})
 
 
 class Runner:
@@ -165,9 +181,22 @@ class Runner:
         return sorted(work, key=lambda item: (item[1], order[item[0].name]))
 
     # ------------------------------------------------------------------ execution
-    def _run_one(self, job: Job, session: date, previous: dict | None) -> Outcome:
+    def in_live_window(self, now: datetime) -> bool:
+        """R-095: True while the live NSE session is open (trading day, inside the configured IST window)."""
+        local = now.astimezone(IST)
+        return (self.calendar.is_trading_day(local.date())
+                and self.settings.live_window_start <= local.time() < self.settings.live_window_end)
+
+    def _run_one(self, job: Job, session: date, previous: dict | None, *, guard_live: bool = True) -> Outcome:
         started = self.clock()
         prior_attempts = int((previous or {}).get("attempts") or 0)
+        if guard_live and job.kite_heavy and self.in_live_window(started):
+            # On-boot / Persistent catch-up during the live session must not compete with warm-up and the ideas
+            # worker for Kite REST limits. DEFERRED is not final: the next run after the close picks it up.
+            why = (f"live session open ({self.settings.live_window_start:%H:%M}-{self.settings.live_window_end:%H:%M} "
+                   "IST): Kite history job deferred until after the close")
+            return Outcome(job.name, session.isoformat(), DEFERRED, prior_attempts, None, why,
+                           started.isoformat(), self.clock().isoformat())
         ok, reason = self.module_check(job.module)
         if not ok:
             return Outcome(job.name, session.isoformat(), SKIPPED, prior_attempts, None, reason,
@@ -234,9 +263,11 @@ class Runner:
                 if dry_run:
                     return EXIT_OK, [], pairs
                 outcomes = []
+                advisory = advisory_jobs()
                 for job, session in planned:
                     sessions = state["jobs"].setdefault(job.name, {})
-                    outcome = self._run_one(job, session, sessions.get(session.isoformat()))
+                    outcome = self._run_one(job, session, sessions.get(session.isoformat()),
+                                            guard_live=force_session is None)
                     sessions[session.isoformat()] = {k: v for k, v in asdict(outcome).items()
                                                      if k not in ("job", "session")}
                     self._prune(state, today)
@@ -247,13 +278,16 @@ class Runner:
                     if outcome.status in (FAILED, TIMEOUT):
                         # T-216: a failed nightly job is an incident in the Operations collector, not just a
                         # journal line; the Batch page reads the same state (orchestrator/batch_health.py).
-                        self.emit("batch_job_failed", severity="INCIDENT", job=job.name, session=outcome.session,
+                        soft = job.name in advisory
+                        self.emit("batch_job_failed", severity="WARNING" if soft else "INCIDENT", advisory=soft,
+                                  job=job.name, session=outcome.session,
                                   status=outcome.status, attempts=outcome.attempts, exit_code=outcome.exit_code,
                                   reason=outcome.reason, finished_at=outcome.finished_at)
         except LockBusy as exc:
             self.emit("batch_runner_busy", reason=str(exc))
             return EXIT_BUSY, [], []
-        failed = [o for o in outcomes if o.status in (FAILED, TIMEOUT)]
+        # An ADVISORY job's failure is a WARNING and does not mark the whole chain FAILED (exit 0).
+        failed = [o for o in outcomes if o.status in (FAILED, TIMEOUT) and o.job not in advisory]
         return (EXIT_FAILED if failed else EXIT_OK), outcomes, pairs
 
     def status(self) -> dict:

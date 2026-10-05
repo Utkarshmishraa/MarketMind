@@ -1,0 +1,104 @@
+"""GET /api/orchestrator/premarket-plan: "Today's game plan" (T-337). Read model only: it re-uses in-process helpers and the
+loopback engine / Insight clients the Orchestrator already has, never calls Kite and never approves, alerts or orders.
+Contract: docs/designs/T-337-premarket-plan.md."""
+from __future__ import annotations
+
+import asyncio
+import os
+from datetime import datetime, timedelta
+
+import httpx
+import yaml
+from fastapi import APIRouter
+
+from orchestrator import premarket_plan as pp
+from orchestrator.session import IST
+
+
+def _yaml(path) -> dict:
+    try:
+        data = yaml.safe_load(path.read_text(encoding="utf-8")) or {}
+        return data if isinstance(data, dict) else {}
+    except (OSError, yaml.YAMLError):
+        return {}
+
+
+def build_router(repo, idea_store, picks_service, ban_list, manager, config, market_context=None) -> APIRouter:
+    from orchestrator import ban_list as ban_mod, session_mode, session_outcomes, market_context as mc_mod, option_guide
+    from orchestrator.alert_budget import ALERTS_CONFIG
+    from orchestrator.ideas import risk_gate
+    from orchestrator.risk_budget_router import _budget
+    from orchestrator.session import MarketSessionEngine
+    from orchestrator.session_outcomes_router import _costs
+
+    mctx = market_context or mc_mod.MarketContext()
+    engine_base = lambda: (os.environ.get("SIGNAL_ENGINE_URL") or "http://127.0.0.1:8005").rstrip("/")  # noqa: E731
+
+    async def contexts():
+        got = await asyncio.gather(*(mctx.get(s) for s in pp.INDICES))
+        return dict(zip(pp.INDICES, got))
+
+    async def scanner():
+        async with httpx.AsyncClient(timeout=3.0) as client:
+            reply = await client.get(f"{engine_base()}/scanner")
+        return reply.json() if reply.status_code == 200 else None
+
+    async def picks():
+        return await picks_service.evaluate()
+
+    async def indices():
+        return await manager.fetch_kite_indices()   # Insight data service (:8004) over loopback, not Kite
+
+    async def budget():
+        return (await _budget())[1]
+
+    async def mode():
+        return session_mode.mode()
+
+    async def kite_state():
+        base = str(getattr(config, "insight_option_base_url", "") or "").rstrip("/")
+        if not base:
+            return None
+        async with httpx.AsyncClient(timeout=3.0) as client:
+            reply = await client.get(f"{base}/health")
+        return reply.json().get("kite_token_state") if reply.status_code < 400 else None
+
+    async def go_no_go():
+        return await asyncio.to_thread(pp.read_go_no_go)
+
+    async def regime():
+        snap = await asyncio.to_thread(repo.latest_regime_snapshot, "NIFTY")
+        if not snap:
+            return {"snapshot": None, "captured_at": None}
+        from orchestrator import market_status
+        return {"snapshot": snap, "captured_at": await asyncio.to_thread(market_status.captured_at, repo, "regime", "NIFTY")}
+
+    async def ban():
+        today = datetime.now(IST).date()
+        if not await asyncio.to_thread(ban_list.loaded, today):
+            return {"symbols": None, "note": "today's F&O ban list has not been loaded (status unknown, not 'no bans')"}
+        return {"symbols": sorted(await asyncio.to_thread(ban_list.banned_symbols, today))}
+
+    async def outcomes():
+        engine, day = MarketSessionEngine(), datetime.now(IST).date() - timedelta(days=1)
+        for _ in range(10):   # the previous TRADING day (weekend / holiday aware); never today
+            if engine.is_market_open_today(day):
+                break
+            day -= timedelta(days=1)
+        body = await asyncio.to_thread(session_outcomes.build, idea_store, day, _costs(), 500)
+        return {"body": body, "date": day}
+
+    async def static():
+        risk, _ = risk_gate.load_config()
+        return {"risk": risk, "alerts": _yaml(ALERTS_CONFIG), "events": option_guide.load_events(), "holidays": option_guide.holidays()}
+
+    service = pp.PremarketPlanService({"contexts": contexts, "scanner": scanner, "picks": picks, "indices": indices, "budget": budget,
+                                      "mode": mode, "kite_state": kite_state, "go_no_go": go_no_go, "regime": regime, "ban": ban,
+                                      "outcomes": outcomes, "static": static})
+    router = APIRouter()
+
+    @router.get("/api/orchestrator/premarket-plan")
+    async def premarket_plan():
+        return await service.plan()
+
+    return router

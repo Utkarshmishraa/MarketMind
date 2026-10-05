@@ -118,9 +118,17 @@ def download(config: dict, *, only: list[str] | None = None, http: src.PoliteHtt
                 results[name] = {"status": "OK", "fetched": len(events), "stored": len(payload["events"]), **meta}
                 _event("market_events_source_ok", source=name, fetched=len(events), stored=len(payload["events"]))
             except src.SourceUnavailable as exc:
-                store.record_failure(name, str(exc), attempted_at=attempted, source_url=url)
-                results[name] = {"status": "UNAVAILABLE", "error": str(exc)}
-                fields = {"severity": "WARNING", "source": name, "error": str(exc)}
+                prior = store.read(name) or {}
+                last_good = prior.get("last_success_at")
+                age = age_days(last_good, attempted)
+                kept = (f"last good copy as of {last_good[:10]} ({age} day(s) old) stays in use" if last_good
+                        else "no earlier good copy")
+                reason = f"{exc}; {kept}"
+                store.record_failure(name, reason, attempted_at=attempted, source_url=url)
+                results[name] = {"status": "UNAVAILABLE", "error": reason, "reason": str(exc),
+                                 "last_success_at": last_good, "age_days": age}
+                fields = {"severity": "WARNING", "source": name, "error": reason, "reason": str(exc),
+                          "last_success_at": last_good, "age_days": age}
                 if name == "nse_fo_ban":
                     fields["action"] = _manual_ban_action(cfg)
                 _event("market_events_source_unavailable", **fields)
@@ -130,9 +138,33 @@ def download(config: dict, *, only: list[str] | None = None, http: src.PoliteHtt
     return results
 
 
-def exit_code(results: dict[str, dict]) -> int:
-    bad = any(r["status"] != "OK" or r.get("push_error") for r in results.values())
-    return 2 if bad else 0
+def age_days(last_success_at: str | None, now: datetime) -> int | None:
+    """Whole days since the last good download (None when there never was one)."""
+    if not last_success_at:
+        return None
+    try:
+        return max(0, (now - datetime.fromisoformat(last_success_at)).days)
+    except (ValueError, TypeError):
+        return None
+
+
+ADVISORY_SOURCES = ("nse_fo_ban", "nse_board_meetings", "nse_event_calendar")   # the NSE downloads that stall (T-216)
+
+
+def is_advisory() -> bool:
+    try:
+        from batch_scheduler.runner import advisory_jobs
+        return "market_events" in advisory_jobs()
+    except Exception:  # scheduler package unavailable: behave as a normal (non-advisory) job
+        return False
+
+
+def exit_code(results: dict[str, dict], advisory: bool = False) -> int:
+    """2 when a source failed. For an ADVISORY job only the NSE sources are advisory: their failure (last good copy
+    kept, WARNING raised) exits 0 so the nightly chain is not marked FAILED; rbi_mpc / kite_expiries still exit 2."""
+    def bad(name: str, r: dict) -> bool:
+        return (r["status"] != "OK" or bool(r.get("push_error"))) and not (advisory and name in ADVISORY_SOURCES)
+    return 2 if any(bad(n, r) for n, r in results.items()) else 0
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -179,7 +211,11 @@ def main(argv: list[str] | None = None) -> int:
     for name, result in results.items():
         detail = result.get("error") or f"{result['fetched']} fetched, {result['stored']} stored"
         print(f"{name}: {result['status']} ({detail})" + (f" push_error={result['push_error']}" if result.get("push_error") else ""))
-    return 0 if args.scheduled_retry else exit_code(results)
+    advisory = is_advisory()
+    if advisory and any(r["status"] != "OK" for r in results.values()):
+        print("WARNING (advisory job): " + "; ".join(f"{n}: {r['error']}" for n, r in results.items()
+                                                      if r["status"] != "OK"))
+    return 0 if args.scheduled_retry else exit_code(results, advisory)
 
 
 if __name__ == "__main__":

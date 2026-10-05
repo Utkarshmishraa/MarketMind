@@ -26,7 +26,8 @@ NOW = datetime(2026, 10, 5, 2, 0, tzinfo=timezone.utc)  # 07:30 IST Monday
 
 
 # ---------------------------------------------------------------- scheduler raises the incident
-def test_failed_job_emits_incident_event_and_success_does_not(tmp_path):
+def test_failed_job_emits_incident_event_and_success_does_not(tmp_path, monkeypatch):
+    monkeypatch.setenv("ADVISORY_BATCH_JOBS", "")   # non-advisory: INCIDENT (T-342 covers the advisory case)
     s = settings_for(tmp_path, [job("market_events", "market_events.cli", max_retries=2),
                                 job("ok", "mod.ok")])
     events = []
@@ -115,7 +116,16 @@ def _snapshot(tmp_path, *, state=FAILED_STATE, loaded=False, today=MONDAY, sourc
                                        today=today, observed_at=NOW)
 
 
-def test_snapshot_reports_failed_job_unavailable_source_and_missing_ban_list(tmp_path):
+def test_advisory_job_failure_is_a_warning_not_an_incident(tmp_path, monkeypatch):
+    monkeypatch.setenv("ADVISORY_BATCH_JOBS", "market_events")
+    snap = _snapshot(tmp_path)
+    failed = next(a for a in snap["alerts"] if a["kind"] == "BATCH_JOB_FAILED")
+    assert failed["severity"] == "WARNING" and failed["advisory"] is True
+    assert ("INCIDENT", "FO_BAN_LIST_NOT_LOADED") in [(a["severity"], a["kind"]) for a in snap["alerts"]]  # own check
+
+
+def test_snapshot_reports_failed_job_unavailable_source_and_missing_ban_list(tmp_path, monkeypatch):
+    monkeypatch.setenv("ADVISORY_BATCH_JOBS", "")
     snap = _snapshot(tmp_path)
     kinds = [(a["severity"], a["kind"]) for a in snap["alerts"]]
     assert ("INCIDENT", "BATCH_JOB_FAILED") in kinds and ("INCIDENT", "FO_BAN_LIST_NOT_LOADED") in kinds

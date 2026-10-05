@@ -11,6 +11,8 @@ param([string]$Distro = 'Ubuntu-22.04', [switch]$NoBrowser)
 $ErrorActionPreference = 'Stop'
 $host.UI.RawUI.WindowTitle = 'MarketMind'
 $root = (Resolve-Path (Join-Path $PSScriptRoot '..')).Path
+. (Join-Path $PSScriptRoot 'MarketMind-Policy.ps1')
+. (Join-Path $PSScriptRoot 'MarketMind-Ops.ps1')
 
 function Step($m) { Write-Host "  > $m" -ForegroundColor Cyan }
 function Ok($m) { Write-Host "    [OK] $m" -ForegroundColor Green }
@@ -28,7 +30,7 @@ try {
   $branch = (& git -C $root rev-parse --abbrev-ref HEAD 2>$null).Trim()
   cmd /c "git -C `"$root`" fetch --quiet origin >nul 2>&1"
   $behind = [int](& git -C $root rev-list --count "HEAD..origin/$branch" 2>$null)
-  if ($behind -gt 0) { Write-Host "  Update available: $behind new commit(s) on $branch. Close this and double-click 'Update MarketMind' (or run Update-MarketMind.cmd).`n" -ForegroundColor Yellow }
+  if ($behind -gt 0) { Write-Host "  Update available: $behind new commit(s) on $branch. Close this and double-click 'MarketMind Update' (or run Update-MarketMind.cmd).`n" -ForegroundColor Yellow }
 } catch { }
 try {
   # 0. First run: install everything (needs administrator; a UAC prompt appears once).
@@ -85,6 +87,15 @@ try {
   }
   if ($ready) { Ok 'MIA dashboard, Orchestrator and AIAD responding' } else { Note 'still starting; watch the terminals in VS Code' }
 
+  # T-343 one launcher: every Windows-side registration (desktop icons, evening study + WSL watchdog tasks) and the WSL timers
+  # are ensured here, silently and idempotently; inside the freeze window only read-only checks. Never blocks or fails the launch.
+  Step 'Registrations (icons, scheduled tasks, timers)'
+  try {
+    $ErrorActionPreference = 'Continue'
+    [void](Invoke-MmEnsureRegistrations -Root $root -Distro $Distro)
+  } catch { Note "registrations skipped: $($_.Exception.Message)" }
+  finally { $ErrorActionPreference = 'Stop' }
+
   # R-095: launch-time work. Never blocks or fails the launch; a NO-GO is shown, not acted on.
   Step 'Launch checks (recorder, F&O ban list, morning go/no-go)'
   try {
@@ -119,6 +130,6 @@ try {
   Note "First time only: if VS Code asks 'Do you trust the authors?', tick the parent-folder option and click Yes."
 
   if (-not $NoBrowser) { Start-Process 'http://127.0.0.1:3000/dashboard'; Start-Process 'http://127.0.0.1:3100/' }
-  Write-Host "`n  Ready. Servers run 24x7 and heal themselves (watchdog); look at: the Status MarketMind icon`n" -ForegroundColor Green
+  Write-Host "`n  Ready. Servers run 24x7 and heal themselves (watchdog); everything else (Morning Check, Status, Study session ...) is in the MarketMind Tools icon`n" -ForegroundColor Green
   Start-Sleep 6
 } catch { Stop-WithError $_.Exception.Message }

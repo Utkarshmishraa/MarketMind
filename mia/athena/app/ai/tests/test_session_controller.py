@@ -46,3 +46,21 @@ def test_notes_confirmations_and_screenshots_are_recorded(monkeypatch, tmp_path)
                                                     "received_at": "2026-10-05T09:31:00+05:30"})
     assert bad.status_code == 422
     assert client.get("/session/notes").json()["items"][0]["category"] == "price"
+
+
+def test_recorder_check_is_not_a_failure_after_its_scheduled_stop():
+    """FT-24: a stale recorder log after 15:35 IST reads PASS (stopped as scheduled); in hours it still FAILs."""
+    from datetime import datetime
+    from src.controllers.session_controller import IST, _recorder_check
+    after = _recorder_check(datetime(2026, 10, 5, 17, 0, tzinfo=IST), 8013)
+    assert after["status"] == "PASS" and "Stopped as scheduled" in after["detail"]
+    assert _recorder_check(datetime(2026, 10, 5, 11, 0, tzinfo=IST), 8013)["status"] == "FAIL"
+    assert _recorder_check(datetime(2026, 10, 5, 11, 0, tzinfo=IST), 30)["status"] == "PASS"
+    assert _recorder_check(datetime(2026, 10, 5, 7, 0, tzinfo=IST), None)["status"] == "UNKNOWN"
+
+
+def test_settings_database_size_is_human_readable():
+    """FT-33: 236318720 bytes reads '225.4 MB', not a raw byte count."""
+    from src.services.domain_views import _human_bytes
+    assert _human_bytes(236318720) == "225.4 MB"
+    assert _human_bytes(0) == "0 B" and _human_bytes(None) == "0 B" and _human_bytes(2048) == "2.0 KB"

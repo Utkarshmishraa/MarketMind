@@ -22,7 +22,13 @@ http:
   # Minimum gap between two requests to the same host (seconds).
   min_interval_seconds: 3
   # Retries per request on transport errors / 5xx / 429 / 401 / 403 (with the home-page handshake redone).
-  retries: 2
+  retries: 3
+  # T-342: short per-request timeout, exponential backoff with jitter (Retry-After honoured), and a hard cap on the
+  # total time spent on one source so a night run never sits in retries for minutes.
+  request_timeout_seconds: 12
+  backoff_base_seconds: 2
+  backoff_cap_seconds: 20
+  max_total_seconds: 90
 
 # Restrict NSE corporate events to F&O underlyings, read from the Kite NFO catalogue that
 # `python -m replay_lab.tools.catalogue` caches. If the catalogue is missing every symbol is kept
@@ -58,7 +64,7 @@ sources:
     # mia-ban-list.timer (08:05, 08:40, 17:30 IST) retries on top of the nightly batch.
     timeout_seconds: 12
     attempts: 3
-    retry_gap_seconds: 90
+    retry_gap_seconds: 25
     # The list published in the evening is for the NEXT trading day: the timer's skip-check targets the next
     # trading day from this IST time on, today before it.
     evening_cutoff_ist: "16:00"

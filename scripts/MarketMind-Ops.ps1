@@ -51,3 +51,104 @@ function Test-MmCommand([string]$Distro, [string]$Name) {
   $usage = (& wsl.exe -d $Distro -- marketmind help) -join ' '
   return ($usage -match [regex]::Escape($Name))
 }
+
+# ---- T-343 one launcher: the ONE implementation of "make every Windows-side registration exist and be current" ----
+# Called by Start-MarketMind.ps1 (every launch) and Update-MarketMind.ps1. Idempotent, never throws, never blocks: each step is
+# try/caught and reported as one line (console + %LOCALAPPDATA%\MarketMind\launch.log). Needs MarketMind-Policy.ps1 dot-sourced first.
+$script:MmIconSetVersion = 'T343-1'
+
+function Get-MmStateDir { $d = Join-Path $env:LOCALAPPDATA 'MarketMind'; if (-not (Test-Path $d)) { New-Item -ItemType Directory -Force -Path $d | Out-Null }; return $d }
+
+function Write-MmLaunchLog([string]$Step, [string]$State, [string]$Detail = '') {
+  try { Add-Content -Path (Join-Path (Get-MmStateDir) 'launch.log') -Value ("{0:s} {1}: {2} - {3}" -f (Get-Date), $Step, $State, $Detail) -Encoding UTF8 } catch { }
+}
+
+function Get-MmFileHash([string[]]$Paths) {
+  $sb = New-Object Text.StringBuilder
+  foreach ($p in $Paths) { if (Test-Path $p) { [void]$sb.Append((Get-FileHash -Algorithm SHA256 -Path $p).Hash) } }
+  return $sb.ToString()
+}
+
+# Desktop shortcuts that point into THIS checkout but are no longer part of the desktop set are removed; nothing else is touched.
+function Remove-MmStaleShortcuts([string]$Root, [string]$Destination, [string[]]$Keep) {
+  $removed = @()
+  if (-not (Test-Path $Destination)) { return $removed }
+  $shell = New-Object -ComObject WScript.Shell
+  $rootFull = ([IO.Path]::GetFullPath($Root)).TrimEnd('\') + '\'
+  foreach ($f in Get-ChildItem -Path $Destination -Filter '*.lnk' -ErrorAction SilentlyContinue) {
+    if ($Keep -contains $f.Name) { continue }
+    try {
+      $target = $shell.CreateShortcut($f.FullName).TargetPath
+      if ($target -and ([IO.Path]::GetFullPath($target)).StartsWith($rootFull, [StringComparison]::OrdinalIgnoreCase)) { Remove-Item -LiteralPath $f.FullName -Force; $removed += $f.Name }
+    } catch { }
+  }
+  return $removed
+}
+
+function Invoke-MmEnsureRegistrations([string]$Root, [string]$Distro = 'Ubuntu-22.04', [string]$Destination = [Environment]::GetFolderPath('Desktop'),
+                                       [switch]$Force, [switch]$SkipTasks, [switch]$SkipWsl, [switch]$Quiet) {
+  $results = New-Object System.Collections.ArrayList
+  $emit = {
+    param($step, $state, $detail)
+    [void]$results.Add([pscustomobject]@{ Step = $step; State = $state; Detail = $detail })
+    Write-MmLaunchLog $step $state $detail
+    if (-not $Quiet) { $c = 'Green'; if ($state -eq 'WARN') { $c = 'Yellow' } elseif ($state -eq 'SKIP') { $c = 'Gray' }; Write-Host "    [$state] ${step}: $detail" -ForegroundColor $c }
+  }
+  $frozen = $false
+  try { if (Get-Command Get-MmFreeze -ErrorAction SilentlyContinue) { $frozen = ((Get-MmFreeze $Root).State -eq 'FROZEN') } } catch { }
+  $ps = 'powershell.exe'; $common = @('-NoProfile', '-ExecutionPolicy', 'Bypass', '-File')
+  $stateDir = Get-MmStateDir
+
+  # 1. Desktop icons (registration only; cannot change the running release, so allowed in the freeze window). Refreshed when the stamp,
+  #    the installer script or the destination changed or an icon is missing; otherwise a cheap "current".
+  try {
+    $inst = Join-Path $Root 'scripts\Install-DesktopLauncher.ps1'
+    $stampFile = Join-Path $stateDir 'desktop-icons.stamp'
+    $want = "$script:MmIconSetVersion|$Destination|$(Get-MmFileHash @($inst))"
+    $have = ''; if (Test-Path $stampFile) { $have = (Get-Content $stampFile -Raw).Trim() }
+    $missing = -not ((Test-Path (Join-Path $Destination 'MarketMind.exe')) -and (Test-Path (Join-Path $Destination 'MarketMind Tools.lnk')))
+    if ($Force -or $missing -or $have -ne $want) {
+      & $ps @common $inst -Destination $Destination 2>&1 | Out-Null
+      if ($LASTEXITCODE -eq 0) { Set-Content -Path $stampFile -Value $want -Encoding ASCII; & $emit 'desktop icons' 'DONE' 'MarketMind, Update, Repair, Tools registered' }
+      else { & $emit 'desktop icons' 'WARN' "installer exit $LASTEXITCODE (run Repair MarketMind)" }
+    } else { & $emit 'desktop icons' 'OK' 'current' }
+  } catch { & $emit 'desktop icons' 'WARN' $_.Exception.Message }
+
+  # 2 + 3. Scheduled tasks: evening study + WSL watchdog (live machines only; the installers remove them elsewhere).
+  if ($SkipTasks) { & $emit 'scheduled tasks' 'SKIP' 'not requested' }
+  else {
+    try {
+      $live = Test-MmLiveMachine $Root
+      $stampFile = Join-Path $stateDir 'tasks.stamp'
+      $scripts = @('Install-StudySchedule.ps1', 'Install-WslWatchdog.ps1') | ForEach-Object { Join-Path $Root "scripts\$_" }
+      $want = "live=$live|$(Get-MmFileHash $scripts)"
+      $have = ''; if (Test-Path $stampFile) { $have = (Get-Content $stampFile -Raw).Trim() }
+      $tasks = 'MarketMind Evening Study', 'MarketMind WSL Watchdog'
+      $present = @($tasks | Where-Object { Get-ScheduledTask -TaskName $_ -ErrorAction SilentlyContinue })
+      $inSync = ($live -and $present.Count -eq 2) -or (-not $live -and $present.Count -eq 0)
+      if ($Force -or $have -ne $want -or -not $inSync) {
+        foreach ($s in $scripts) { & $ps @common $s 2>&1 | Out-Null }
+        Set-Content -Path $stampFile -Value $want -Encoding ASCII
+        & $emit 'scheduled tasks' 'DONE' $(if ($live) { 'evening study + WSL watchdog registered' } else { 'not a live machine: none registered' })
+      } else { & $emit 'scheduled tasks' 'OK' $(if ($live) { 'evening study + WSL watchdog current' } else { 'not a live machine: none needed' }) }
+    } catch { & $emit 'scheduled tasks' 'WARN' $_.Exception.Message }
+  }
+
+  # 4. WSL side (timers: preopen-check, disk-guard, bundle, recorder, ban-list ...): read-only check first; fix via post-update only outside the freeze.
+  if ($SkipWsl) { & $emit 'WSL timers/units' 'SKIP' 'not requested' }
+  else {
+    try {
+      if (-not (Test-MmCommand $Distro 'post-update')) { & $emit 'WSL timers/units' 'WARN' 'deployed release has no post-update yet: run MarketMind Update' }
+      else {
+        & wsl.exe -d $Distro -u root -- marketmind post-update --check 2>&1 | Out-Null
+        if ($LASTEXITCODE -eq 0) { & $emit 'WSL timers/units' 'OK' 'all timers enabled and running' }
+        elseif ($frozen) { & $emit 'WSL timers/units' 'WARN' 'something needs attention; fixing waits until after 15:45 (freeze window), read-only now' }
+        else {
+          & wsl.exe -d $Distro -u root -- marketmind post-update 2>&1 | Out-Null
+          if ($LASTEXITCODE -eq 0) { & $emit 'WSL timers/units' 'DONE' 'post-update applied' } else { & $emit 'WSL timers/units' 'WARN' 'post-update reports attention: run MarketMind Update' }
+        }
+      }
+    } catch { & $emit 'WSL timers/units' 'WARN' $_.Exception.Message }
+  }
+  return , $results.ToArray()
+}

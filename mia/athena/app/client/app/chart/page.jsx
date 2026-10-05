@@ -237,6 +237,7 @@ export default function LiveChartPage() {
     <main className={styles.page}>
       <PageHeader
         title="Live chart"
+        purpose="Look at the price candles of one stock and its indicators. This is for study, not a buy or sell signal."
         meta="Kite candles · research only, not a trading recommendation"
         actions={<IconButton icon="refresh" label={loading ? 'Loading…' : 'Refresh chart'} busy={loading} onClick={fetchData} />}
       />

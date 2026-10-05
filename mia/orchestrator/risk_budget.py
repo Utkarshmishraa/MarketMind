@@ -238,3 +238,40 @@ def idea_sizing(budget: dict, cfg: dict, *, entry: float | None, stop: float | N
         if out["kelly_full"] == 0.0:
             notes.append("Kelly is 0: the edge is not positive at this hit-rate lower bound and reward:risk.")
     return out
+
+
+def _backtest_rate(backtest: Any) -> tuple[float | None, int | None]:
+    """(T1 rate, n) of the largest development layer of a precomputed backtest block; (None, None) when unusable."""
+    if not isinstance(backtest, dict) or backtest.get("status") not in {"OK", "STALE"}:
+        return None, None
+    best: tuple[float, int] | None = None
+    for layer in (backtest.get("layers") or {}).values():
+        dev = ((layer or {}).get("symbol") or {}).get("development") or {}
+        rate, n = _num(dev.get("t1_rate")), dev.get("n")
+        if rate is not None and isinstance(n, int) and n > 0 and (best is None or n > best[1]):
+            best = (rate, n)
+    return best if best else (None, None)
+
+
+def item_sizing(budget: dict, cfg: dict, subject: dict, backtest: Any = None) -> dict:
+    """Additive, information-only `sizing` block for a pending entry card (T-323). Never raises: unknown inputs give
+    nulls plus a reason. Option cards size in lots of the contract; equity cards in shares (lot size 1)."""
+    kind = "OPTION" if str(subject.get("kind") or "").upper() == "OPTION" else "EQUITY"
+    contract = subject.get("contract") if isinstance(subject.get("contract"), dict) else {}
+    lot = _num(contract.get("lot_size")) if kind == "OPTION" else 1.0
+    targets = [t for t in (subject.get("targets") or []) if _num(t) is not None]
+    t_rate, n = _backtest_rate(backtest)
+    try:
+        out = idea_sizing(budget, cfg, entry=_num(subject.get("entry")), stop=_num(subject.get("stop")),
+                          lot_size=int(lot) if lot else None, kind=kind, t1_rate=t_rate, n=n,
+                          target1=_num(targets[0]) if targets else None)
+    except Exception as exc:   # noqa: BLE001 - a display block must never break the inbox
+        return {"label": LABEL, "enforced": False, "fit": None, "notes": [f"sizing not computed ({type(exc).__name__})"]}
+    if budget.get("equity") is None:
+        out["reason"] = "equity unknown: the sizing shown is against the emergency ceiling only"
+    elif out.get("fit") is None:
+        out["reason"] = out["notes"][0] if out.get("notes") else "sizing not computed"
+    out["unit"] = "lots" if kind == "OPTION" else "shares"
+    out["information_only"] = True
+    out["decides"] = "the Rs 1,500 / 2,500 risk-gate ceilings still decide; this block is information only"
+    return out

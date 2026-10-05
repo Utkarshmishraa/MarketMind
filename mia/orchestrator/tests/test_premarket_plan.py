@@ -1,0 +1,109 @@
+"""T-337: the game-plan read model. Pure build_plan with fixtures; no Kite, no network, no engine."""
+from __future__ import annotations
+
+import asyncio
+from datetime import date, datetime, timezone
+from pathlib import Path
+
+from orchestrator import premarket_plan as pp
+
+NOW = datetime(2026, 10, 6, 3, 40, tzinfo=timezone.utc)   # 09:10 IST
+
+
+def _all_null(block, keys):
+    return all(block[k] is None and k in block["reasons"] for k in keys)
+
+
+def test_all_unknown_is_null_with_reasons_and_never_raises():
+    plan = pp.build_plan({}, NOW)
+    assert plan["schema"] == "premarket_plan/1" and plan["label"] == "Decision support - not orders"
+    for sym in pp.INDICES:
+        d = plan["backdrop"]["indices"][sym]
+        assert _all_null(d, ["spot", "pdc", "pdh", "pdl", "gap_pct", "pcr", "max_pain", "support_wall", "resistance_wall"])
+    assert plan["backdrop"]["regime"]["canonical"] is None and plan["backdrop"]["regime"]["reasons"]["canonical"]
+    assert plan["backdrop"]["india_vix"]["value"] is None and plan["backdrop"]["india_vix"]["reasons"]["value"]
+    assert plan["risk"]["equity"] is None and "equity unknown" in plan["risk"]["reasons"]["one_r_rupees"]
+    assert "1R: equity unknown." in plan["risk"]["words"]
+    assert plan["calendar"]["fno_ban"] is None and plan["calendar"]["reasons"]["fno_ban"]
+    assert plan["calendar"]["holiday_adjacent"] is None and plan["calendar"]["events_today"] == []
+    assert plan["watch"]["picks"] == [] and plan["watch"]["reasons"]["picks"] and plan["watch"]["reasons"]["scanner"]
+    assert plan["yesterday"]["counts"] is None
+    states = {c["id"]: c["state"] for c in plan["checklist"]}
+    assert states["kite"] == "UNKNOWN" and states["go_no_go"] == "UNKNOWN" and states["engine"] == "UNKNOWN"
+
+
+def test_full_data_plan():
+    ctx = {"available": True, "spot": 24600.0, "previous_close": 24500.0, "source": "KITE_LIVE", "as_of": "2026-10-06T03:30:00+00:00",
+           "stale": False, "pcr": {"value": 1.2, "band": "PUT_HEAVY"}, "max_pain": {"strike": 24500},
+           "walls": {"support": {"strike": 24400}, "resistance": {"strike": 24800}}}
+    scanner = {"mode": "LIVE", "stale": False,
+               "context": [{"symbol": "NIFTY", "pdc": 24500, "pdh": 24650, "pdl": 24300, "gap_pct": 0.4, "ltp": 24610}],
+               "rising": [{"symbol": "SBIN", "ltp": 820, "change_pct": 2.1, "pdc": 803, "pdh": 815, "pdl": 790, "tags": ["BREAKOUT_PDH"]}],
+               "falling": [{"symbol": "ITC", "ltp": 400, "change_pct": -1.5, "pdc": 406, "pdh": 410, "pdl": 399, "tags": []}]}
+    picks = {"picks": [{"symbol": "RELIANCE", "side": "BUY", "status": "WATCHING", "rank": 1, "tags": ["GAP_UP"],
+                        "levels": {"entry": 1500.0, "stop": 1480.0, "targets": [1530.0, 1550.0], "rr_t1": 1.5}}]}
+    outcomes = {"session": "2026-10-05", "summary": {"counts": {"triggered": 3, "t1_before_stop": 1, "stop_first": 1, "open": 0, "not_entered": 1}, "win_rate": 0.5},
+                "items": [{"provenance": "LIVE", "r_multiple": 1.5}, {"provenance": "LIVE", "r_multiple": -1.0}, {"provenance": "DEMO", "r_multiple": 9}]}
+    risk = {"trading": {"max_risk_per_trade_rupees": 1500, "max_daily_loss_rupees": 2500, "max_trades_per_day": 5, "max_open_trades": 1, "max_consecutive_losses": 2},
+            "session_rules": {"opening_session_no_trade_minutes": 15}, "idea_gate": {"market_open_ist": "09:15"}}
+    plan = pp.build_plan({
+        "contexts": {"NIFTY": ctx}, "scanner": scanner, "picks": picks, "indices": {"vix": {"value": 13.4}},
+        "regime": {"regime": "TRENDING_BULLISH", "confidence": 0.7}, "regime_at": "2026-10-05T10:00:00+05:30",
+        "budget": {"equity": 500000, "one_r": 5000, "risk_pct": 1.0, "confirmed": True}, "risk": risk, "alerts": {},
+        "events": [{"date": date(2026, 10, 6), "kind": "RBI_POLICY", "label": "RBI policy", "symbols": [], "source": "rbi"}],
+        "banned": ["IDEA"], "holidays": {"2026-10-07"}, "outcomes": outcomes, "outcomes_date": date(2026, 10, 5),
+        "kite_state": "VALID", "go_no_go": {"verdict": "GO", "at": "06/10 08:30"}, "mode": {"mode": "PRE_OPEN", "label": "Pre-open"}}, NOW)
+    nifty = plan["backdrop"]["indices"]["NIFTY"]
+    assert nifty["pdc"] == 24500 and nifty["pdh"] == 24650 and nifty["spot_vs_pdc_pct"] == 0.41 and nifty["gap_pct"] == 0.4
+    assert nifty["pcr"] == 1.2 and nifty["max_pain"] == 24500 and nifty["support_wall"]["strike"] == 24400
+    assert plan["backdrop"]["indices"]["BANKNIFTY"]["spot"] is None
+    assert plan["backdrop"]["regime"]["canonical"] == "TREND_UP" and plan["backdrop"]["india_vix"]["value"] == 13.4
+    assert plan["risk"]["one_r_rupees"] == 5000 and "Rs 1,500" in plan["risk"]["words"] and "1R = Rs 5,000" in plan["risk"]["words"]
+    assert plan["calendar"]["events_today"][0]["kind"] == "RBI_POLICY" and plan["calendar"]["fno_ban"] == ["IDEA"]
+    assert plan["calendar"]["holiday_adjacent"] == ["Tomorrow is an exchange holiday"]
+    pick = plan["watch"]["picks"][0]
+    assert pick["triggers"][0].startswith("If price trades above 1,500 then") and "1,480" in pick["triggers"][0]
+    assert plan["watch"]["rising"][0]["triggers"][0] == "If price trades above PDH 815 then it is a breakout of yesterday's high."
+    assert plan["yesterday"]["total_r"] == 0.5 and plan["yesterday"]["r_known"] == 2   # the DEMO row is excluded
+    states = {c["id"]: c["state"] for c in plan["checklist"]}
+    assert states == {"kite": "OK", "go_no_go": "OK", "engine": "OK", "session": "OK", "quiet": "INFO"}
+    assert any("09:15-09:30" in c["detail"] for c in plan["checklist"])
+
+
+def test_sell_pick_triggers_use_existing_levels_only():
+    lines = pp.pick_triggers({"side": "SELL", "levels": {"entry": 100, "stop": 102, "targets": [97]}})
+    assert lines[0].startswith("If price trades below 100 then") and "stop 102" in lines[0] and "97" in lines[0]
+    assert pp.pick_triggers({"side": "BUY", "levels": {"entry": None, "stop": 1}}) == []
+
+
+def test_go_no_go_file_reader(tmp_path: Path):
+    assert pp.read_go_no_go(tmp_path)["verdict"] is None
+    (tmp_path / "go-no-go-20261006-083000.md").write_text("# Morning go/no-go - NO-GO\n", encoding="utf-8")
+    (tmp_path / "go-no-go-20261005-083000.md").write_text("# Morning go/no-go - GO\n", encoding="utf-8")
+    got = pp.read_go_no_go(tmp_path)
+    assert got["verdict"] == "NO-GO" and got["at"] == "06/10 08:30"
+    assert pp.read_go_no_go(tmp_path / "missing")["reason"]
+
+
+def test_service_survives_failing_sources_and_caches():
+    calls = {"n": 0}
+
+    async def boom():
+        calls["n"] += 1
+        raise RuntimeError("down")
+
+    async def ok():
+        return {"mode": "PRE_OPEN", "label": "Pre-open"}
+
+    svc = pp.PremarketPlanService({"contexts": boom, "scanner": boom, "mode": ok}, cache_seconds=60, clock=lambda: NOW)
+    first = asyncio.run(svc.plan())
+    assert first["session_mode"] == "PRE_OPEN" and first["watch"]["reasons"]["scanner"]
+    asyncio.run(svc.plan())
+    assert calls["n"] == 2   # the second plan() is served from the cache
+
+
+def test_no_order_or_kite_calls():
+    base = Path(pp.__file__).parent
+    text = "".join((base / n).read_text(encoding="utf-8") for n in ("premarket_plan.py", "premarket_plan_router.py"))
+    for banned in ("place_order", "modify_order", "cancel_order", "kiteconnect", "api.kite.trade"):
+        assert banned not in text

@@ -657,12 +657,13 @@ def picks_section(orch, day: str) -> dict:
     rows = [dict(r) for r in orch.execute(
         "SELECT listed, status, triggered_at, outcome_result, outcome_r, row_json FROM picks_rows WHERE session=?", (day,))]
     caps = sum(1 for r in rows if (loads(r["row_json"]) or {}).get("cap_reached"))
+    cap_outcomes = Counter(r["outcome_result"] or "OPEN" for r in rows if (loads(r["row_json"]) or {}).get("cap_reached"))
     outcomes = Counter(r["outcome_result"] for r in rows if r["outcome_result"])
     rs = [r["outcome_r"] for r in rows if r["outcome_r"] is not None and r["outcome_result"] != "OPEN_AT_CLOSE"]
     events = Counter(r[0] for r in orch.execute("SELECT event FROM picks_events WHERE session=?", (day,)))
     return {"available": True, "listed_picks": sum(1 for r in rows if r["listed"] == "PICK"),
             "candidates": len(rows), "triggered": sum(1 for r in rows if r["triggered_at"]),
-            "cap_reached": caps, "outcomes": dict(sorted(outcomes.items())),
+            "cap_reached": caps, "cap_reached_outcomes": dict(sorted(cap_outcomes.items())), "outcomes": dict(sorted(outcomes.items())),
             "expired": sum(1 for r in rows if r["status"] == "EXPIRED"),
             "invalid": sum(1 for r in rows if r["status"] == "INVALID"),
             "closed_with_r": len(rs), "mean_r_underlying": round(sum(rs) / len(rs), 2) if rs else None,
@@ -883,7 +884,7 @@ def render(s: dict) -> str:
     pk = s.get("picks") or {}
     L += ["## Picks board (R-093)", ""]
     if pk.get("available"):
-        L += [f"- Picks listed {pk['listed_picks']} of {pk['candidates']} candidates; triggered {pk['triggered']}; cap reached {pk['cap_reached']}; expired {pk['expired']}; invalid {pk['invalid']}.",
+        L += [f"- Picks listed {pk['listed_picks']} of {pk['candidates']} candidates; triggered {pk['triggered']}; cap reached {pk['cap_reached']} (closed as: {kv(pk.get('cap_reached_outcomes') or {}) or 'none'}); expired {pk['expired']}; invalid {pk['invalid']}.",
               f"- Outcomes: {kv(pk['outcomes']) or 'none'}; mean R on the underlying (closed trades, n={pk['closed_with_r']}): {pk['mean_r_underlying']}.",
               f"- Re-ranks {pk['rescores']}, replacements {pk['replacements']}. UNPROVEN: a count of a few trades is not evidence.", ""]
     else:

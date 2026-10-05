@@ -115,7 +115,7 @@ advise() { # key minimum-seconds-between unit summary
   local f="$STATE/advice-$1"
   if [ ! -f "$f" ] || [ $((now - $(cat "$f"))) -ge "$2" ]; then echo "$now" > "$f"; incident "$3" "$1" "$4"; fi
 }
-if [ "$ist_dow" -le 5 ] && [ "$ist_hm" -ge 0800 ] && [ "$ist_hm" -le 1545 ]; then
+if is_trading_day "$(TZ=Asia/Kolkata date +%F)" "$ist_dow" && [ "$ist_hm" -ge 0800 ] && [ "$ist_hm" -le 1545 ]; then   # R-095: holiday-aware
   kite="$(curl -s -m 10 http://127.0.0.1:8000/broker/kite/status 2>/dev/null | jq -r 'if .tokenValid then "valid" elif .hasAccessToken then "expired" else "missing" end' 2>/dev/null)"
   case "$kite" in expired|missing) advise kite-token 3600 mia-athena "Kite session is $kite on a market day: live prices and charts are stale. Log in again: dashboard -> Settings -> Connect Zerodha." ;; esac
 fi

@@ -33,8 +33,9 @@ div.indexTile { cursor: default; }
 .indexTile[data-stale] .tileValue, .indexTile[data-stale] .tileChange { opacity: .6; }
 .indexTile[data-stale] .tileValue::after { content: ' •'; font-size: 12px; color: var(--watch-text); }
 .indexTile:hover { border-color: var(--border-strong); background: var(--surface-soft); }
-.indexTile[aria-pressed='true'] { border-color: var(--accent); box-shadow: inset 0 0 0 1px var(--accent); }
-.indexTile:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+.indexTile[aria-pressed='true'] { border-color: var(--text); box-shadow: inset 0 0 0 1px var(--text); }
+.indexTile:focus-visible { outline: 2px solid var(--focus); outline-offset: 1px; }
+.indexTile[aria-pressed='true'] { border-color: var(--text); box-shadow: inset 0 0 0 1px var(--text); }
 .tileLabel { grid-area: label; font-size: 11px; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .tileChange { grid-area: change; font-size: 11.5px; font-weight: 600; color: var(--dir, var(--muted)); }
 .tileValue { grid-area: value; font-size: 17px; font-weight: 650; letter-spacing: -0.01em; color: var(--text); }
@@ -57,7 +58,8 @@ div.indexTile { cursor: default; }
   color: var(--text); text-align: left; text-decoration: none; cursor: default; font: inherit;
 }
 a.stat, button.stat { cursor: pointer; }
-.stat:hover, .stat:focus-visible { background: var(--surface-soft); border-radius: 6px; outline: none; }
+.stat:hover, .stat:focus-visible { background: var(--surface-soft); border-radius: 6px; }
+.stat:focus-visible { outline: 2px solid var(--focus); outline-offset: -2px; }
 .stat[data-wide] { flex: 1 1 120px; min-width: 0; max-width: 320px; }
 .stat[data-tone='warn'] .statValue { color: var(--watch-text); }
 .stat[data-tone='bad'] .statValue { color: var(--sell-text); }
@@ -142,9 +144,10 @@ a.stat, button.stat { cursor: pointer; }
 .setups h3 small { color: var(--muted); font-weight: 500; }
 .setups ol { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 2px; }
 .setup { display: grid; grid-template-columns: minmax(0, 1fr) auto auto; align-items: center; gap: 8px; height: 26px; padding: 0 6px; border-radius: 5px; font-size: 11.5px; cursor: default; }
-.setup:hover, .setup:focus-visible { background: var(--surface-soft); outline: none; }
+.setup:hover, .setup:focus-visible { background: var(--surface-soft); }
+.setup:focus-visible { outline: 2px solid var(--focus); outline-offset: -2px; }
 .setupSym { font-weight: 650; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.setupState { font-size: 10.5px; color: var(--accent); white-space: nowrap; max-width: 140px; overflow: hidden; text-overflow: ellipsis; }
+.setupState { font-size: 10.5px; color: var(--text); white-space: nowrap; max-width: 140px; overflow: hidden; text-overflow: ellipsis; }
 .setupState[data-stale] { color: var(--muted); }
 .setupPrice { color: var(--muted); }
 
@@ -198,3 +201,24 @@ a.stat, button.stat { cursor: pointer; }
   /* T-256 phone: status pills + actions wrap instead of pushing the page 16px wide */
   .dash > header > div:last-child { flex-shrink: 1; flex-wrap: wrap; min-width: 0; justify-content: flex-end; }
 }
+
+/* T-339: index tiles are 2 rows (label | value + change | range) instead of 4; heat tiles 40px; one-row panel head */
+.indexStrip { gap: 6px; }
+.indexTile { grid-template-areas: 'label label' 'value change' 'bar bar'; align-items: baseline; row-gap: 1px; padding: 6px 9px 7px; }
+.tileValue { font-size: 16px; }
+.tileChange { font-size: 12px; justify-self: end; }
+.range { margin-top: 3px; }
+.tile { height: 40px; }
+.panelHead { padding: 5px 8px 5px 10px; gap: 6px; }
+.heatScroll { padding: 6px 8px 8px; gap: 8px 12px; }
+.movers .moverCol { padding: 4px 8px 6px; }
+.stat { padding: 0 7px; }
+
+/* T-343 header stats wrap instead of clipping (News / System were cut off under wide status pills at 1366 and 390). */
+.headerStats { flex-wrap: wrap; overflow: visible; row-gap: 2px; flex-basis: 240px; }
+.stat { height: auto; min-height: 34px; }
+.stat[data-wide] { flex: 1 1 140px; max-width: 280px; }
+.statValue, .statLabel { white-space: nowrap; }
+@media (max-width: 1100px) { .headerStats { overflow: visible; } }
+@media (max-width: 700px) { .stat { padding: 0 8px; } .stat[data-wide] { flex-basis: 100%; max-width: none; } }
+.emptyWrap { padding: 12px; }

@@ -7,7 +7,7 @@ const DASHBOARD_PAGE = '/orchestrator-ui';
 const API_PREFIXES = ['/api/orchestrator', '/api/operations', '/api/market', '/api/providers'];
 // Root-level files index.html loads (dashboard.css/js relative to the page, the rest absolute).
 const ROOT_FILES = ['dashboard.css', 'dashboard.js', 'chart-library.js', 'trade-alarm.js', 'related-charts.js',
-  'option-alerts.js', 'operations.js', 'release-ui.js', 'ideas-view.js', 'workspace.js', 'replay-view.js', 'engine-strip.js', 'scanner-panel.js', 'context-panel.js', 'picks-panel.js', 'observed-panel.js','outcomes-panel.js', 'alert-acks.js'];
+  'option-alerts.js', 'operations.js', 'release-ui.js', 'ideas-view.js', 'workspace.js', 'replay-view.js', 'engine-strip.js', 'scanner-panel.js', 'context-panel.js', 'picks-panel.js', 'plan-panel.js', 'observed-panel.js','outcomes-panel.js', 'alert-acks.js', 'alerts-fx.js', 'alerts-fx.css', 'coach.js', 'coach.css', 'coach-content.json'];
 
 function orchestratorRewrites(base) {
   const target = String(base).replace(/\/$/, '');
