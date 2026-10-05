@@ -13,18 +13,18 @@ history. MIA's **Development** page reads this file.
 **Statuses**: TODO → IN PROGRESS → IN REVIEW → DONE (or BLOCKED with the reason). Work happens on MarketMind `develop`.
 
 <!-- status:start -->
-**Status at a glance** — generated 05 Oct 2026 06:55 IST (after `488c9c4`) by `python scripts/board_summary.py`; do not edit by hand.
+**Status at a glance** — generated 05 Oct 2026 17:03 IST (after `8e2a37f`) by `python scripts/board_summary.py`; do not edit by hand.
 
 | Owner | IN PROGRESS | IN REVIEW | BLOCKED | TODO | DONE |
 |---|---|---|---|---|---|
-| Claude | 1 | 8 | 3 | 21 | 91 |
+| Claude | 3 | 16 | 3 | 6 | 101 |
 | Codex |  |  |  |  | 5 |
-| User |  |  | 1 | 4 | 9 |
-| **All (143)** | **1** | **8** | **4** | **25** | **105** |
+| User |  |  | 1 | 5 | 9 |
+| **All (149)** | **3** | **16** | **4** | **11** | **115** |
 
-**In Progress:** T-214 (Claude)
+**In Progress:** T-216 (Claude), T-225 (Claude), T-229 (Claude)
 
-**In Review:** T-210 (Claude), T-164 (Claude), T-104 (Claude), T-130 (Claude), T-122 (Claude), T-183 (Claude), T-189 (Claude), T-202 (Claude)
+**In Review:** T-210 (Claude), T-226 (Claude), T-227 (Claude), T-230 (Claude), T-164 (Claude), T-147 (Claude), T-104 (Claude), T-130 (Claude), T-083 (Claude), T-122 (Claude), T-183 (Claude), T-189 (Claude), T-191 (Claude), T-192 (Claude), T-202 (Claude), T-018 (Claude)
 
 **Blocked:** T-211 (Claude), T-113 (User), T-016 (Claude), T-119 (Claude)
 <!-- status:end -->
@@ -81,7 +81,7 @@ Daily routine (not tickets to close): T-105 pre-open checklist, T-106 notes + Li
 | T-227 | R-073 Markets tab 1m default + personal trade charts (`3b53ac3`, read-only /api/orchestrator/personal/positions) | Claude | Claude review agent | IN REVIEW — waiting for: 1m candles load in session 5 Oct | Personal position shows 4 charts; closes remove it |
 | T-228 | After T-215 the non-root operator (not in group `mia`) cannot read runtime DBs/logs directly; replays as the operator need `sudo -u mia`. Decide: add the operator to group `mia` in the installer (setgid 2750 dirs) or keep sudo -u mia | User | Claude | TODO (decision) | Decision recorded; installer follows it |
 | T-229 | R-074 Orchestrator + Dashboard monitoring redesign: Active trades panel (entered + personal, SL/exit watch, verdict, stable order), compact approval queue (ideas only), approved-not-entered list linked to Kite positions, closed hidden, expired contracts filtered | Claude | Claude review agent | IN PROGRESS (5 Oct: design `5d820cb` with root causes from live data; batch 1 backend building; defaults D1 design values, D2 approved-only auto-link 30 min, D3 closed rows leave at once, D4 lapse the old backlog with reason, D5 F&O first — all configurable) | User can monitor only active trades with SL/exit in one place; approval queue has no personal events; no expired contracts shown |
-| T-230 | RTX 5070 Ti session study for 5 Oct (live machine): export the session there, study it there, commit only an aggregate report (`docs/handoffs/RTX5070-SESSION-STUDY.md`) (done by the Claude session on the RTX 5070 Ti) | Claude | Claude review agent | TODO (assigned 5 Oct 15:50) | `evidence/sessions/2026-10-05-rtx5070/REPORT.md` committed; no raw account data |
+| T-230 | RTX 5070 Ti session study for 5 Oct (live machine): export the session there, study it there, commit only an aggregate report (`docs/handoffs/RTX5070-SESSION-STUDY.md`) (done by the Claude session on the RTX 5070 Ti) | Claude | Claude review agent | IN REVIEW — waiting for: the lead's review of the report (5 Oct ~17:10: report + Findings committed `8e2a37f` in `evidence/sessions/2026-10-05-laptop-33v4igm1/` (the Study tool names the folder <date>-<host>); export stays on the RTX Desktop. Top findings: premature expiry 35 ideas (T-229 RC5); BREAKOUT/PULLBACK/INTRADAY_BREAKDOWN targets/stops with 0 ACTIVATED; backtest_fetch + market_events FAILED, batches still on 1 Oct, replay_universe SUCCESS with 0 files; 209 Athena ResponseValidationError; aiad-api 13 / aiad-web 19 failures; scoreboard 0 of 67 labelled. Release gate on the RTX failed until an AIAD test venv existed: created /var/tmp/aiad-test (aiad[dev], no root) — the deploy should provide it for the 16:15 scheduled study) | `evidence/sessions/2026-10-05-laptop-33v4igm1/REPORT.md` committed; no raw account data |
 | T-172 | **Release check on every deploy:** `marketmind verify` — every service (incl. Insight :8004/:4173/:4174), every GET route (no 500), 8 MIA pages, /news from both dashboard origins for 3/7/30-day windows with CORS, consolidated news; report with journal errors in /var/log/marketmind/verify; `marketmind update` rolls back automatically when it fails; Update-MarketMind also checks the browser path from Windows | Claude | Claude review agent (reassigned from Codex by the user, 5 Oct) | DONE (5 Oct 03:50: APPROVED WITH NOTES — fixes applied `9c609b2`: stale /tmp copies cleaned, failed rollback named explicitly; independent review by a Claude review agent (user reassigned Codex reviews, 5 Oct 03:20)) | The RTX news failure shows up as a FAIL line with the cause |
 | T-173 | RTX reports: Orchestrator replay "service returned 500" and SERVICE HEALTH all "unavailable". Same code passes here; verify now tests both and replay errors name their cause. **Waiting for `marketmind verify` output from the RTX** | Claude | User | DONE — superseded by T-205/T-206 (Sprint 2 cleanup, 5 Oct 05:30: causes found — stale deploy (fixed by T-202), replay data only on the 2060 (T-201/T-206); verify now names both) | RTX verify all PASS |
 | T-175 | RTX: GET /news returned 500 (browser path from Windows). Each story is now validated on its own — a malformed story is skipped, counted and logged with its field errors; a malformed list returns a handled error naming the fields (shown on the page instead of "Failed to fetch"). Root cause on the RTX to be confirmed from its journal | Claude | Claude review agent (reassigned from Codex by the user, 5 Oct) | DONE (code approved; Sprint 2 cleanup, 5 Oct 05:30: the RTX 500 was the stale deploy, not this code — the News check on the RTX is part of T-205 acceptance) | RTX News page loads; journal shows which story/field was skipped |
