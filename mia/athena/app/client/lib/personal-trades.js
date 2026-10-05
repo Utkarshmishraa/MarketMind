@@ -241,8 +241,9 @@ async function call(fetcher, url, init, service) {
 }
 
 export async function getPersonalPositions(fetcher) {
-  const data = await call(fetcher, `${trackerBaseUrl()}/api/tracker/personal/positions`, undefined, 'Trade Tracker');
-  return { as_of: data.as_of || null, items: Array.isArray(data.items) ? data.items : [] };
+  // Live view: OPEN positions only (closed legs are in the closed-trades table below, with their own P&L).
+  const data = await call(fetcher, `${trackerBaseUrl()}/api/tracker/personal/positions?status=open`, undefined, 'Trade Tracker');
+  return { as_of: data.as_of || null, items: Array.isArray(data.items) ? data.items : [], day: data.day || null };
 }
 
 export async function getPersonalTrades({ from, to } = {}, fetcher) {
@@ -265,55 +266,39 @@ export async function importTradebook(file, fetcher) {
   return call(fetcher, `${athenaBaseUrl()}/broker/kite/tradebook/import`, { method: 'POST', body }, 'Athena');
 }
 
-// What to do now (user, 5 Oct 2026: "stoploss and targets — or tell directly to exit"). Decision support from the
-// position's own rule levels, LTP and the per-trade rupee limit the Tracker reports (risk.yaml); nothing here is
-// configured in the browser and nothing places an order. Returns null when the levels or LTP are unknown.
-//   EXIT    — LTP at/through the stop or trailing stop, at/through the last target, or the open loss already
-//             exceeds the per-trade limit.
-//   BOOK    — T1 or later reached: book part and keep the trailing stop.
-//   TIGHTEN — the rule stop risks more than the per-trade limit: the stop that keeps the loss inside the limit.
-//   HOLD    — inside the plan.
-export function positionAdvice(p = {}) {
-  const lv = p.levels || {};
-  const ltp = num(p.ltp), entry = num(p.avg_price), stop = num(lv.stop), trail = num(lv.trailing_stop);
-  if (ltp == null || stop == null || entry == null) return null;
-  const qty = num(p.quantity);
-  const short = (qty != null && qty < 0) || stop > entry;
-  const s = short ? -1 : 1;
-  const targets = (Array.isArray(lv.targets) ? lv.targets : []).map(num).filter(v => v != null);
-  const risk = p.risk || {};
-  const limit = num(risk.per_trade_limit);
-  const units = qty == null ? null : Math.abs(qty);
-  const activeStop = trail != null && s * (trail - stop) > 0 ? trail : stop;
-  if (s * (ltp - activeStop) <= 0) {
-    return { action: 'EXIT', tone: 'bad', headline: `Exit — LTP ${fmtPrice(ltp)} is at or through the ${activeStop === trail ? 'trailing stop' : 'stop'} ${fmtPrice(activeStop)}`,
-      stop: activeStop };
-  }
-  if (limit != null && units) {
-    const openLoss = s * (entry - ltp) * units;
-    if (openLoss >= limit) {
-      return { action: 'EXIT', tone: 'bad', stop: activeStop,
-        headline: `Exit — open loss ${fmtRupees(-openLoss)} is beyond the per-trade limit ${fmtRupees(limit, { signed: false })}` };
-    }
-  }
-  const reached = targets.filter(t => s * (ltp - t) >= 0).length;
-  if (targets.length && reached === targets.length) {
-    return { action: 'EXIT', tone: 'good', stop: activeStop,
-      headline: `Book the rest — every target reached (T${targets.length} ${fmtPrice(targets[targets.length - 1])})` };
-  }
-  if (reached > 0) {
-    const keep = trail != null ? trail : entry;
-    return { action: 'BOOK', tone: 'good', stop: keep,
-      headline: `Book part at T${reached}; keep the rest with stop ${fmtPrice(keep)}${trail == null ? ' (entry)' : ' (trailing)'} · next T${reached + 1} ${fmtPrice(targets[reached])}` };
-  }
-  if (limit != null && units && risk.within_limit === false) {
-    const limitStop = entry - s * (limit / units);
-    if (s * (limitStop - activeStop) > 0) {
-      return { action: 'TIGHTEN', tone: 'warn', stop: limitStop,
-        headline: `Hold with a tighter stop ${fmtPrice(limitStop)} — the rule stop ${fmtPrice(activeStop)} risks ${fmtRupees(risk.rupees_to_stop, { signed: false })}, above the ${fmtRupees(limit, { signed: false })} limit`
-          + (targets.length ? ` · T1 ${fmtPrice(targets[0])}` : '') };
-    }
-  }
-  return { action: 'HOLD', tone: undefined, stop: activeStop,
-    headline: `Hold — stop ${fmtPrice(activeStop)}${targets.length ? ` · T1 ${fmtPrice(targets[0])}` : ''}` };
+// R-083 / T-253: there is NO client-side verdict. The Trade Tracker computes ONE verdict (HOLD / BOOK / EXIT from the
+// technical stop, trail and targets only) and ONE sizing block; the UI renders them and computes nothing. The old
+// positionAdvice (with its TIGHTEN rule and the per-trade "limit stop") was removed on purpose.
+export function verdictOf(p = {}) {
+  const v = p.verdict;
+  return v && typeof v.action === 'string' && v.headline ? v : null;
+}
+
+// Sizing information from the Tracker (budget vs risk at the rule stop). Never a stop or an exit instruction.
+export function sizingOf(p = {}) {
+  const s = p.sizing;
+  if (!s) return null;
+  return {
+    budget: num(s.budget), riskAtStop: num(s.risk_at_stop), oneLotRisk: num(s.one_lot_risk),
+    lotsThatFit: num(s.lots_that_fit), flag: s.flag || null, text: s.text || null,
+  };
+}
+
+// "N entries today (limit 2)" — information only, nothing is blocked.
+export function entriesLine(day) {
+  if (!day || !isNum(day.entries_today)) return DASH;
+  return isNum(day.entries_limit) ? `${day.entries_today} entries today (limit ${day.entries_limit})` : `${day.entries_today} entries today`;
+}
+
+// The Tracker's single day summary: trades = completed legs. Unknown figures stay "—".
+export function dayLine(day) {
+  if (!day) return DASH;
+  const parts = [`${fmtInt(day.trades)} closed`, `${fmtInt(day.open_legs)} open`];
+  parts.push(`realised ${fmtRupees(day.realised)}`, `open ${fmtRupees(day.unrealised)}`, `day ${fmtRupees(day.total)}`);
+  return parts.join(' · ');
+}
+
+// Events stored before R-083 keep their type; they are shown as "retired rule", never as live advice.
+export function eventLabel(e = {}) {
+  return e.retired || e.type === 'LIMIT_STOP_ADVISED' || e.type === 'LIMIT_LOSS_EXIT' ? `${e.type} (retired rule)` : (e.type || DASH);
 }

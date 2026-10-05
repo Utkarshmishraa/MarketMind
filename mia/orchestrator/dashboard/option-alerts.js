@@ -12,7 +12,7 @@
     const element=document.createElement(tag); element.textContent=text; parent.appendChild(element); return element;
   }
   function chartAt(container, height) {
-    const chart=LightweightCharts.createChart(container,{height,autoSize:true,
+    const chart=window.MIA_CHART.create(container,{height,autoSize:true,
       layout:{background:{color:'#13131e'},textColor:'#dce6f2'},
       grid:{vertLines:{color:'#263044'},horzLines:{color:'#263044'}},
       timeScale:{timeVisible:true,secondsVisible:false,tickMarkFormatter:window.MIA_IST.tick},

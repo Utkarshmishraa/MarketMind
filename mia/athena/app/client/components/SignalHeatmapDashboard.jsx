@@ -6,17 +6,17 @@ import MarketResearchPanel from './MarketResearchPanel';
 import PageHeader, {StatusPill} from './ui/PageHeader';
 import IconButton from './ui/IconButton';
 import styles from './dashboard/Dashboard.module.css';
-import IndexStrip from './dashboard/IndexStrip';
+import IndexStrip, {stripVerdict} from './dashboard/IndexStrip';
 import DataSourceSelector from './DataSourceSelector';
 import HeaderStats from './dashboard/HeaderStats';
 import Heatmap from './dashboard/Heatmap';
 import Movers from './dashboard/Movers';
 import ResearchRail from './dashboard/ResearchRail';
 import {useHoverCard} from './dashboard/HoverCard';
-import {isNum} from './dashboard/format';
+import {isNum, istDay} from './dashboard/format';
 import {
   ORCHESTRATOR_URL, useIndexCatalogue, useIndexUniverse, useInsightIndices,
-  useLatestNews, useOrchestratorIdeas, useScanStatus, useServiceHealth,
+  useLatestNews, useOrchestratorIdeas, usePersonalDay, useScanStatus, useServiceHealth,
 } from './dashboard/useDashboardData';
 
 const FAVOURITES = [['NIFTY 50', 'Nifty 50'], ['NIFTY BANK', 'Bank'], ['NIFTY NEXT 50', 'Next 50'], ['NIFTY 100', 'Nifty 100']];
@@ -61,6 +61,7 @@ export default function SignalHeatmapDashboard() {
   const ideas = useOrchestratorIdeas();
   const health = useServiceHealth();
   const news = useLatestNews();
+  const day = usePersonalDay();
   const scan = useScanStatus(getTickerScanStatus);
 
   const stats = useMemo(() => summarise(universe.items), [universe.items]);
@@ -89,7 +90,11 @@ export default function SignalHeatmapDashboard() {
   const quote = universe.indexQuote;
   const staleQuotes = universe.items.filter(item => isNum(item.dayChangePct) && item.quoteStatus !== 'VALID').length
     + (quote && quote.status !== 'VALID' ? 1 : 0);
-  const indexStale = Boolean(insight.data) && insight.data.orchestrator?.status !== 'VALID';
+  // Same verdict as the index strip (T-213), so the pill and the tiles can never disagree.
+  const strip = stripVerdict(insight);
+  const indexStale = Boolean(insight.data) && strip.stale;
+  // After the session ends every quote is the last close: say so once, with its date, instead of "N stale" everywhere.
+  const closeDay = strip.closed ? istDay(insight.data?.orchestrator?.observed_at) : '';
   const progress = Math.max(0, Math.min(100, Number(scan.data?.progressPct || 0)));
 
   return (
@@ -99,14 +104,15 @@ export default function SignalHeatmapDashboard() {
         status={<>
           {testMode?.enabled && <StatusPill tone="warn" title={`${testMode.label}: replay results stay in the Orchestrator and are never forwarded. Switch off in ${testMode.settings_file}`}>Test mode</StatusPill>}
           {universe.status === 'DEGRADED' && <StatusPill tone="bad" title="Kite quote requests are failing — refresh the broker session from Settings">Quotes offline</StatusPill>}
-          {universe.status !== 'DEGRADED' && (staleQuotes > 0 || indexStale) && <StatusPill tone="warn" title={`${staleQuotes} company/index prices${indexStale ? ' and the index strip' : ''} are not live (last received values). Check the source before relying on any price or move.`}>Quotes stale</StatusPill>}
+          {universe.status !== 'DEGRADED' && closeDay && <StatusPill tone="neutral" title="The session has ended: prices are the last session close, not live. Live quotes resume at the next open.">{`Last close · ${closeDay} IST`}</StatusPill>}
+          {universe.status !== 'DEGRADED' && !closeDay && (staleQuotes > 0 || indexStale) && <StatusPill tone="warn" title={`${staleQuotes} company/index prices${indexStale ? ' and the index strip' : ''} are not live (last received values). Check the source before relying on any price or move.`}>Quotes stale</StatusPill>}
           <StatusPill tone={session.tone} title="Weekday clock in IST; exchange holidays are not checked here">{session.text}</StatusPill>
         </>}
         actions={<>
           <IconButton icon="scan" label={scanning ? `Scanning ${scan.data?.symbolsProcessed || 0}/${scan.data?.symbolsTotal || 50}` : 'Run research scan'} busy={scanning || startingScan} onClick={runScan} />
           <IconButton icon="refresh" label="Refresh research" onClick={() => { ideas.reload(); scan.reload(); }} />
         </>}>
-        <HeaderStats universe={universe} stats={stats} ideas={ideas} news={news} health={health} hover={hover} />
+        <HeaderStats universe={universe} stats={stats} ideas={ideas} news={news} health={health} hover={hover} insight={insight} day={day} />
       </PageHeader>
       {(scanning || startingScan) && <div className={styles.progress} role="progressbar" aria-label="Scan progress" aria-valuenow={Math.round(progress)}><span style={{width: `${progress}%`}} /></div>}
       {(scanError || scan.error) && <p className={styles.alert} role="alert">{scanError || scan.error}</p>}
@@ -116,7 +122,7 @@ export default function SignalHeatmapDashboard() {
 
       <div className={styles.body}>
         <Heatmap key={selected} universe={universe} sectors={stats.sectors} hover={hover} onOpen={setResearchSymbol}
-          choices={choices} more={extraIndices} selected={selected} onSelect={setSelected} />
+          choices={choices} more={extraIndices} selected={selected} onSelect={setSelected} closeDay={closeDay} />
         <div className={styles.rail}>
           <Movers items={universe.items} hover={hover} onOpen={setResearchSymbol} />
           <ResearchRail ideas={ideas} hover={hover} onScan={runScan} scanning={scanning || startingScan} />

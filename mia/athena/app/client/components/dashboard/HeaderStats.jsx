@@ -1,14 +1,15 @@
 'use client';
 import Link from 'next/link';
 import {useCallback, useState} from 'react';
-import {TradeJournalDialog, summarise, useTradeJournal} from '../trades/TradeJournal';
+import {TradeJournalDialog, useTradeJournal} from '../trades/TradeJournal';
+import {dayFigures, dayRows} from '@/lib/day-summary';
 import styles from './Dashboard.module.css';
 import {HoverRows} from './HoverCard';
 import {istDateTime, istShort, pct, shortSector} from './format';
+import {stripVerdict} from './IndexStrip';
 
 const SERVICES = {athena: 'Research API', orchestrator: 'Orchestrator', tracker: 'Trade tracker', insight: 'Insight feed', zerodha: 'Kite session', notifier: 'Telegram'};
 const OK = new Set(['healthy', 'connected', 'deferred', 'disabled', 'unconfigured']);
-const inr = value => `${Number(value) < 0 ? '−' : ''}₹${Math.abs(Number(value || 0)).toLocaleString('en-IN', {maximumFractionDigits: 0})}`;
 
 function Stat({label, children, hover, detail, href, onClick, tone, wide, ariaLabel}) {
   const body = <><span className={styles.statLabel}>{label}</span><span className={styles.statValue}>{children}</span></>;
@@ -19,26 +20,28 @@ function Stat({label, children, hover, detail, href, onClick, tone, wide, ariaLa
 }
 
 // Dashboard summary as one header row: each stat is a single value with its detail on hover.
-export default function HeaderStats({universe, stats, ideas, news, health, hover}) {
+export default function HeaderStats({universe, stats, ideas, news, health, hover, insight, day = {data: null, error: ''}}) {
   const journal = useTradeJournal();
   const [tradesOpen, setTradesOpen] = useState(false);
   const openTrades = useCallback(() => { hover.hide(); setTradesOpen(true); }, [hover]);
   const closeTrades = useCallback(() => setTradesOpen(false), []);
-  const {up, down, flat, missing, avg, sectors} = stats;
+  const {sectors} = stats;
   const ranked = sectors.filter(s => s.avg !== null);
   const best = ranked[0], worst = ranked.length > 1 ? ranked[ranked.length - 1] : null;
   const buys = (ideas.data?.buy || []).length, sells = (ideas.data?.sell || []).length;
   const stories = news.data?.items || [];
   const unhealthy = health.data ? Object.keys(SERVICES).filter(key => health.data[key] && !OK.has(health.data[key])) : [];
-  const trade = journal.data;
-  const tradeSummary = summarise(trade);
-  const tradeUnavailable = journal.error || ['UNAVAILABLE', 'UNCONFIGURED'].includes(trade?.status);
+  // T-256 / A-8: ONE breadth, the Nifty 50 figure from the index feed (same source and stale marker as the strip tile).
+  const breadth = insight?.data?.breadth;
+  const verdict = stripVerdict(insight);
+  const figures = dayFigures(day.data);
+  const dayUnavailable = !day.data && Boolean(day.error);
 
   return (
     <div className={styles.headerStats} aria-label="Session summary" role="group">
-      <Stat label="Breadth" hover={hover}
-        detail={<><strong>{universe.name} breadth</strong><HoverRows rows={[['Rising', up], ['Falling', down], ['Unchanged', flat], ['No quote', missing], ['Average move', pct(avg)]]} /><small>Stale quotes are counted but marked in the heatmap.</small></>}>
-        {up + down + flat ? <>{up}<em className={styles.up}>▲</em> {down}<em className={styles.down}>▼</em></> : '—'}
+      <Stat label="Breadth" hover={hover} tone={breadth && verdict.stale ? 'warn' : undefined}
+        detail={breadth ? <><strong>Market breadth (NIFTY 50)</strong><HoverRows rows={[['Advancing', breadth.advances], ['Declining', breadth.declines], ['A/D ratio', breadth.ratio ?? '—'], ['Source', verdict.label], ['As of', verdict.asOf], ['Status', verdict.statusText]]} />{verdict.stale && <small>Counts from the last received quotes — not current.</small>}</> : <small>{insight?.error || 'Breadth is not available from the index feed.'}</small>}>
+        {breadth ? <>{breadth.advances}<em className={styles.up}>▲</em> {breadth.declines}<em className={styles.down}>▼</em></> : '—'}
       </Stat>
       <Stat label="Sectors" hover={hover}
         detail={ranked.length ? <><strong>Sectors by average move</strong><HoverRows rows={ranked.map(s => [`${shortSector(s.name)} (${s.count})`, pct(s.avg)])} /><small>Equal-weighted, priced companies in {universe.name}.</small></> : <small>Needs company quotes.</small>}>
@@ -48,11 +51,9 @@ export default function HeaderStats({universe, stats, ideas, news, health, hover
         detail={<><strong>Research setups</strong><HoverRows rows={[['Buy', buys], ['Sell', sells], ['As of', ideas.data?.as_of ? `${istShort(ideas.data.as_of)} IST` : '—']]} /><small>{ideas.error || 'Rule-based research. Live alerts need Orchestrator approval.'}</small></>}>
         {ideas.error && !ideas.data ? 'Offline' : ideas.data ? <>{buys}<em className={styles.up}>▲</em> {sells}<em className={styles.down}>▼</em></> : '…'}
       </Stat>
-      <Stat label="My trades" ariaLabel="Trades & session review" hover={hover} onClick={openTrades} tone={tradeUnavailable ? 'warn' : undefined}
-        detail={<><strong>My trades{trade?.session_date ? ` · ${trade.session_date}` : ''}</strong>{tradeUnavailable ? <small>Kite trade capture unavailable.</small>
-          : <HoverRows rows={[['Gross P&L', inr(trade?.gross_pnl)], ['Round trips', tradeSummary.trades.length], ['Win rate', tradeSummary.winRate == null ? '—' : `${tradeSummary.winRate.toFixed(0)}%`], ['Fills', trade?.items?.length || 0]]} />}<small>Click for the session review. Gross, before fees.</small></>}>
-        {tradeUnavailable ? 'Offline' : !trade ? '…' : trade.items?.length
-          ? <em className={Number(trade.gross_pnl) >= 0 ? styles.up : styles.down}>{inr(trade.gross_pnl)}</em> : `${trade.items?.length || 0} fills`}
+      <Stat label="My trades" ariaLabel="Trades & session review" hover={hover} onClick={openTrades} tone={dayUnavailable ? 'warn' : undefined}
+        detail={<><strong>My trades · today</strong>{dayUnavailable ? <small>{day.error}</small> : <HoverRows rows={dayRows(day.data)} />}<small>Day figures come from the Trade Tracker (fills basis, gross). Click for the session review.</small></>}>
+        {dayUnavailable ? 'Offline' : <em data-tone={figures.totalTone} className={figures.totalTone === 'up' ? styles.up : figures.totalTone === 'down' ? styles.down : undefined}>{figures.total}</em>}
       </Stat>
       <Stat label="News" href="/news" hover={hover} wide
         detail={stories.length ? <><strong>Recent headlines</strong><ul className={styles.hoverList}>{stories.slice(0, 3).map(s => <li key={s.id || s.url || s.title}>{s.title}<small>{[s.source, istDateTime(s.publishedAt)].filter(Boolean).join(' · ')}</small></li>)}</ul></> : <small>{news.error ? 'News unavailable' : 'No recent stories'}</small>}>

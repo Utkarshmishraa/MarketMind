@@ -2,7 +2,7 @@ import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import {
   DASH, computeTotals, contractParts, defaultRange, directionOf, displayNameOf, distance, fmtHold, fmtPrice, fmtRupees,
   formatStrike, getPersonalPositions, getPersonalTrades, importTradebook, kiteDisplayName, kiteExpiryLabel, ladder, levelRows,
-  ordinal, parseTradingsymbol, sortedEvents, statusTone, syncPersonal,
+  ordinal, parseTradingsymbol, sortedEvents, statusTone, syncPersonal, verdictOf, sizingOf, entriesLine, dayLine, eventLabel,
 } from '../lib/personal-trades';
 
 const json = (body, status = 200) => ({ ok: status >= 200 && status < 300, status, json: async () => body });
@@ -108,11 +108,11 @@ describe('fetchers', () => {
   it('reads positions through the tracker proxy', async () => {
     const f = vi.fn(async () => json({ as_of: 'x', items: [{ id: 1 }] }));
     const r = await getPersonalPositions(f);
-    expect(f.mock.calls[0][0]).toBe('/mia-backend/tracker/api/tracker/personal/positions');
-    expect(r).toEqual({ as_of: 'x', items: [{ id: 1 }] });
+    expect(f.mock.calls[0][0]).toBe('/mia-backend/tracker/api/tracker/personal/positions?status=open');
+    expect(r).toEqual({ as_of: 'x', items: [{ id: 1 }], day: null });
   });
   it('defaults missing items to an empty list', async () => {
-    expect(await getPersonalPositions(async () => json({}))).toEqual({ as_of: null, items: [] });
+    expect(await getPersonalPositions(async () => json({}))).toEqual({ as_of: null, items: [], day: null });
   });
   it('passes the date range for closed trades', async () => {
     const f = vi.fn(async () => json({ items: [] }));
@@ -205,5 +205,30 @@ describe('Zerodha Kite names', () => {
     expect(displayNameOf({ tradingsymbol: 'TCS26OCTFUT', kind: 'FUTURE', underlying: 'TCS', expiry: '2026-10-27' })).toBe('TCS OCT FUT');
     expect(displayNameOf({ tradingsymbol: 'INFY', kind: 'EQUITY', underlying: 'INFY' })).toBe('INFY');
     expect(displayNameOf({})).toBe(DASH);
+  });
+});
+
+// R-083 / T-253: the client shows the server verdict and sizing only; there is no client-side advice.
+describe('server verdict, sizing and day summary (no client-side advice)', () => {
+  it('renders the server verdict and ignores positions without one', () => {
+    expect(verdictOf({ verdict: { action: 'HOLD', headline: 'Hold — stop 42.00' } }).action).toBe('HOLD');
+    expect(verdictOf({ verdict: null })).toBeNull();
+    expect(verdictOf({ levels: { stop: 42 }, ltp: 50 })).toBeNull();   // nothing is computed here
+  });
+  it('exposes sizing as information with a dash for unknowns', () => {
+    const s = sizingOf({ sizing: { budget: 1500, risk_at_stop: 6300, one_lot_risk: 3150, lots_that_fit: 0, flag: 'SKIP_SIZE', text: 'skip: one lot exceeds the budget' } });
+    expect(s).toMatchObject({ budget: 1500, lotsThatFit: 0, flag: 'SKIP_SIZE' });
+    expect(sizingOf({})).toBeNull();
+  });
+  it('shows entries against the limit as information', () => {
+    expect(entriesLine({ entries_today: 7, entries_limit: 2 })).toBe('7 entries today (limit 2)');
+    expect(entriesLine(null)).toBe(DASH);
+  });
+  it('keeps unknown day figures as dashes', () => {
+    expect(dayLine({ trades: 3, open_legs: 1, realised: null, unrealised: 12, total: null })).toBe('3 closed · 1 open · realised — · open +₹12.00 · day —');
+  });
+  it('labels retired rule events', () => {
+    expect(eventLabel({ type: 'LIMIT_STOP_ADVISED' })).toBe('LIMIT_STOP_ADVISED (retired rule)');
+    expect(eventLabel({ type: 'STOP_HIT' })).toBe('STOP_HIT');
   });
 });

@@ -18,7 +18,7 @@
       else groups.set(key,{time:key,open:candle.open,high:candle.high,low:candle.low,close:candle.close});
     }
     if(!chart){
-      chart=LightweightCharts.createChart(document.getElementById('replay-chart'),{height:340,autoSize:true,
+      chart=window.MIA_CHART.create(document.getElementById('replay-chart'),{height:340,autoSize:true,
         layout:{background:{color:'#182235'},textColor:'#dce6f2'},timeScale:{timeVisible:true,tickMarkFormatter:window.MIA_IST.tick},
         localization:{locale:'en-IN',timeFormatter:window.MIA_IST.time},
         grid:{vertLines:{color:'#263044'},horzLines:{color:'#263044'}}});
@@ -42,7 +42,7 @@
       if(!data.timeline.length){summary.textContent=`${session} · No closed session candles. Select an earlier session.`;return 'empty';}
       report=data;date.value=session;slider.max=Math.max(data.timeline.length-1,0);slider.value=slider.max;
       slider.disabled=false;
-      summary.textContent=`${session} · ${data.summary.candles_replayed} candles · ${data.summary.recorded_alerts} recorded alerts. Scroll to zoom, drag to pan. ${data.limitations.join(' ')}`;
+      summary.textContent=`${session} · ${data.summary.candles_replayed} candles · ${data.summary.recorded_alerts} recorded alerts. Ctrl + scroll to zoom, drag to pan. ${data.limitations.join(' ')}`;
       document.getElementById('replay-download').disabled=false;draw();window.fitMarketChart(chart,document.getElementById('replay-chart'));return true;
     }catch(error){summary.textContent=`Kite replay unavailable: ${error.message}`;return String(error.message).includes('No closed session candles')?'empty':false;}
     finally{button.disabled=false;}
@@ -66,5 +66,7 @@
     }
     summary.textContent='No recent session returned by Kite. Select an earlier date or check broker access.';
   }
-  initial();
+  // R-1 (FT / UI review): the Kite session is fetched on the FIRST visit to the Replay tab, never on page load.
+  let started = false;
+  window.addEventListener('workspace-visible', event => { if (event.detail === 'Replay' && !started) { started = true; initial(); } });
 })();

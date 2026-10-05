@@ -70,7 +70,9 @@
   .form { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .span2, .span3, .span4 { grid-column: 1 / -1; }
   .total { margin-left: 0; }
-  .tooltip { left: 0; right: auto; width: min(280px, 70vw); }
+  /* T-256 phone: a hidden absolute tooltip still widens the scroll area; on a phone it is a fixed bottom sheet shown on focus/hover */
+  .tooltip { display: none; }
+  .warned:hover .tooltip, .warned:focus-within .tooltip { display: block; position: fixed; left: 10px; right: 10px; bottom: 12px; width: auto; }
 }
 
 /* User 5 Oct 2026: today's Kite trades fill the panel automatically; the manual form is collapsed below */
@@ -98,3 +100,8 @@
 .manualSummary::-webkit-details-marker { display: none; }
 .manualSummary { list-style: none; }
 .kite .tableWrap { max-height: 300px; }
+
+/* T-256: closed rows live in a collapsed fold, never under "open" */
+.closedFold { border-top: 1px solid var(--border); padding-top: 4px; }
+.closedSummary { cursor: pointer; font-size: 12px; font-weight: 600; color: var(--muted); padding: 3px 0; }
+.closedFold[open] .closedSummary { color: var(--text); }

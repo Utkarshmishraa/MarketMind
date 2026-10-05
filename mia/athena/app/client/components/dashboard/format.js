@@ -24,6 +24,21 @@ export function istDateTime(value) {
     ? `${date.toLocaleString('en-IN', {timeZone: 'Asia/Kolkata', day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit'})} IST` : '';
 }
 
+// "5 Oct" (IST calendar date of an instant).
+export function istDay(value) {
+  if (!value) return '';
+  const date = new Date(value);
+  return Number.isFinite(date.getTime()) ? date.toLocaleDateString('en-IN', {timeZone: 'Asia/Kolkata', day: 'numeric', month: 'short'}) : '';
+}
+
+// IST calendar date key (YYYY-MM-DD) and minutes since IST midnight, for session comparisons.
+export function istParts(value) {
+  const date = new Date(value);
+  if (!Number.isFinite(date.getTime())) return null;
+  const ist = new Date(date.getTime() + 5.5 * 3600 * 1000);
+  return {date: ist.toISOString().slice(0, 10), minutes: ist.getUTCHours() * 60 + ist.getUTCMinutes()};
+}
+
 const SECTOR_SHORT = {
   'Financial Services': 'Financials', 'Information Technology': 'IT', 'Oil Gas & Consumable Fuels': 'Oil & Gas',
   'Fast Moving Consumer Goods': 'FMCG', 'Automobile and Auto Components': 'Auto', 'Telecommunication': 'Telecom',

@@ -83,7 +83,9 @@
 
 @media (max-width: 640px) {
   .page { padding: 10px; }
-  .tooltip { left: 0; right: auto; width: min(280px, 70vw); }
+  /* T-256 phone: a hidden absolute tooltip still widens the scroll area; on a phone it is a fixed bottom sheet shown on focus/hover */
+  .tooltip { display: none; }
+  .warned:hover .tooltip, .warned:focus-within .tooltip { display: block; position: fixed; left: 10px; right: 10px; bottom: 12px; width: auto; }
   .row { grid-template-columns: 42px minmax(0, 1fr); }
   .rowActions { grid-column: 2; }
   .inlineForm, .shotForm, .list { padding-left: 0; margin-left: 0; }

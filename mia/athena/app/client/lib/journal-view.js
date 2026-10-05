@@ -2,7 +2,7 @@
 // automatically, so the user never types a trade Kite already has. Pure view helpers over the Trade Tracker's personal
 // endpoints (read-only; nothing here talks to Kite or places, modifies or cancels an order). Unknown values stay "—".
 import {
-  DASH, LEVELS_LABEL, displayNameOf, fmtPrice, getPersonalPositions, getPersonalTrades, isNum, istDate,
+  DASH, LEVELS_LABEL, displayNameOf, fmtPrice, fmtRupees, getPersonalPositions, getPersonalTrades, isNum, istDate,
 } from './personal-trades';
 
 export const KITE_EMPTY = 'No positions or fills in the Kite account today';
@@ -32,7 +32,9 @@ export function positionRow(p = {}) {
   };
 }
 
-// One table row for a closed personal trade (Tracker /api/tracker/personal/trades item). Net when costs are known.
+// One table row for a closed personal trade (Tracker /api/tracker/personal/trades item = one completed leg). The shown P&L
+// is the leg's GROSS fills-basis figure so the rows add up to the day's realised total; the net figure (when costs are
+// known) is carried separately. Closed rows never get a verdict: BOOK / EXIT only apply to a position that is open.
 export function closedRow(t = {}) {
   const levels = levelsSummary(t.levels_at_entry);
   const net = num(t.net_pnl);
@@ -40,22 +42,23 @@ export function closedRow(t = {}) {
     key: `closed-${t.id ?? `${t.tradingsymbol}-${t.exit_at}`}`, state: 'CLOSED', name: t.tradingsymbol ? displayNameOf(t) : DASH,
     symbol: t.tradingsymbol || null, exchange: t.exchange || null, product: t.product || null,
     quantity: num(t.quantity), entry: num(t.entry_price), mark: num(t.exit_price), markLabel: 'Exit',
-    pnl: net ?? num(t.gross_pnl), pnlBasis: net != null ? 'Net of estimated costs (config/costs.yaml)' : 'Gross, before brokerage and taxes',
+    pnl: num(t.gross_pnl), net,
+    pnlBasis: net != null ? `Gross per completed leg; net of estimated costs ${fmtRupees(net)}` : 'Gross per completed leg, before brokerage and taxes',
     at: t.exit_at || null, levels, levelsLabel: levels ? (t.levels_at_entry?.label || LEVELS_LABEL) : null,
   };
 }
 
-// Today's Kite view: open positions (the positions feed also lists today's closed ones; those come from /trades) and
-// today's closed trades. Totals add only the P&L values that are known; `pnl` is null when none is.
+// Today's Kite view. Open rows come from the positions feed (open only); closed legs come from /trades. Counts and every
+// rupee total come from the Tracker's `day` block (T-256) and are never re-added here, so Session control cannot disagree
+// with the Dashboard or the Orchestrator. A missing block leaves the total unknown (null), not 0.
 export function kiteView(positions, trades) {
   const open = (positions?.items || []).filter(p => String(p.status || 'OPEN').toUpperCase() !== 'CLOSED').map(positionRow);
   const closed = (trades?.items || []).map(closedRow);
-  const rows = [...open, ...closed];
-  const priced = rows.filter(r => r.pnl != null);
+  const day = positions?.day || null;
   return {
-    open, closed, rows, asOf: positions?.as_of || null, syncNote: syncNote(positions?.sync),
-    totals: { open: open.length, closed: closed.length, count: rows.length,
-      pnl: priced.length ? priced.reduce((s, r) => s + r.pnl, 0) : null, priced: priced.length },
+    open, closed, rows: [...open, ...closed], day, asOf: positions?.as_of || null, syncNote: syncNote(positions?.sync),
+    totals: { open: isNum(day?.open_legs) ? Number(day.open_legs) : open.length, closed: isNum(day?.trades) ? Number(day.trades) : closed.length,
+      count: open.length + closed.length, pnl: num(day?.total) },
   };
 }
 

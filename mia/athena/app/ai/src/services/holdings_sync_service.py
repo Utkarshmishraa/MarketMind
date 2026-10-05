@@ -178,6 +178,17 @@ def sync_holdings(account_id: str | None = None) -> dict:
     if acc is None:
         acc = broker_config_service.get_active_account()
     if acc is None:
+        # 5 Oct (FT-14): a connected Kite session is itself a broker account. The legacy broker-accounts list is
+        # not required when the Kite API credentials work, otherwise Portfolio said "No broker account" while Kite
+        # was connected.
+        try:
+            from src.services.kite_auth_service import get_status as _kite_status
+            kite_connected = bool(_kite_status().get("connected"))
+        except Exception:
+            kite_connected = False
+        if kite_connected:
+            acc = {"id": "kite-api", "broker": "zerodha", "mcpServer": "", "nickname": "Zerodha (Kite API)"}
+    if acc is None:
         return {
             "synced": 0, "symbols": [], "broker": "unknown",
             "account": "", "syncedAt": "",
@@ -194,7 +205,7 @@ def sync_holdings(account_id: str | None = None) -> dict:
         raw, source = _try_kite_api_direct()
 
     # --- MCP fallback (only if REST failed or not zerodha) ---
-    if raw is None:
+    if raw is None and mcp_server:
         mcp_raw = _call_mcp(mcp_server, "get_holdings", {})
         if mcp_raw is not None:
             raw = mcp_raw

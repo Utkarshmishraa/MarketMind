@@ -120,3 +120,30 @@ def test_batch_page_lists_aiad_jobs_and_survives_aiad_outage(monkeypatch):
     monkeypatch.delenv('AIAD_CLIENT_TOKEN')
     jobs = {job['id']: job for job in development_workspace.batch_snapshot()['jobs']}
     assert jobs['aiad-jobs']['status'] == 'UNAVAILABLE' and 'news-ingestion' in jobs
+
+
+def test_rows_with_extra_pipes_or_missing_cells_are_not_dropped():
+    """FT-11: pipes inside code spans, escaped pipes, a short row and a long row all stay on the board."""
+    rows = parse_tracker(r'''# Open
+| ID | Requirement / task | Owner | Reviewer | Status | Scope / acceptance |
+|---|---|---|---|---|---|
+| T-1 | Use `marketmind data export|import` here | Claude | User | IN REVIEW | scope |
+| T-2 | Escaped a \| b | Claude | User | DONE | scope |
+| T-3 | Short row | Claude | Codex | DONE |
+| T-4 | Stray | pipe | Claude | User | DONE | scope with | extra cells |
+''')
+    assert [r['id'] for r in rows] == ['T-1', 'T-2', 'T-3', 'T-4']
+    assert rows[0]['title'] == 'Use `marketmind data export|import` here' and rows[0]['state'] == 'IN REVIEW'
+    assert rows[1]['title'] == 'Escaped a | b'
+    assert rows[2]['state'] == 'DONE'
+
+
+def test_every_ticket_row_of_the_real_board_is_counted():
+    from src.services.development_workspace import TRACKER
+    if TRACKER.name != 'BOARD.md':
+        return
+    import re
+    text = TRACKER.read_text(encoding='utf-8')
+    expected = {m.group(1) for m in re.finditer(r'^\| (T-\d+)\b', text, re.M)}
+    parsed = {r['id'] for r in parse_tracker(text) if r['category'] == 'TASK'}
+    assert expected <= parsed, sorted(expected - parsed)

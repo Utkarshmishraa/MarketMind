@@ -271,6 +271,18 @@ export async function getZerodhaHoldings(portfolioId = 'utkarsh') {
   return holdings;
 }
 
+// T-256: like getZerodhaHoldings but keeps the failure reason (Athena's own detail) instead of returning [] - an
+// empty list on a failed read would be shown as "no holdings". Never throws.
+export async function getKiteHoldingsResult(portfolioId = 'utkarsh') {
+  try {
+    const response = await tracedFetch(`/api/zerodha/holdings?portfolio=${encodeURIComponent(portfolioId)}`, { cache: 'no-store' });
+    const body = await response.json().catch(() => null);
+    if (!response.ok) return { ok: false, status: response.status, detail: typeof body?.detail === 'string' ? body.detail : '', rows: [] };
+    return { ok: true, status: response.status, detail: '', rows: Array.isArray(body) ? body : [],
+      source: response.headers.get('X-Holdings-Source') || '', syncedAt: response.headers.get('X-Holdings-Synced-At') || '' };
+  } catch { return { ok: false, status: 0, detail: 'The Athena API did not answer', rows: [] }; }
+}
+
 export async function getZerodhaPortfolioAnalysis(portfolioId = 'utkarsh') {
   const params = new URLSearchParams({ portfolio: portfolioId });
   const response = await tracedFetch('/api/zerodha/portfolio-analysis?' + params.toString());
@@ -641,6 +653,15 @@ export async function getKiteStatus() {
   const res = await tracedFetch('/api/broker/kite/status', { cache: 'no-store' });
   if (!res.ok) return { connected: false, hasApiKey: false, hasAccessToken: false, apiKeyHint: '' };
   return res.json();
+}
+
+// T-256: null when the status cannot be read, so "unreadable" is never shown as "not connected".
+export async function getKiteConnection() {
+  try {
+    const res = await tracedFetch('/api/broker/kite/status', { cache: 'no-store' });
+    const body = await res.json().catch(() => null);
+    return res.ok && body && typeof body.connected === 'boolean' ? { connected: body.connected } : null;
+  } catch { return null; }
 }
 
 export async function getKiteDiagnostics() {

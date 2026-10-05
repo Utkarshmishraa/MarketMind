@@ -24,14 +24,15 @@ describe('row mapping', () => {
       quantity: 75, entry: 100, mark: 110.5, markLabel: 'LTP', pnl: 787.5, levels: 'SL 80.00 · T1 120.00 · T2 140.00',
       levelsLabel: 'MIA rule levels (ATR)' });
   });
-  it('maps a closed trade to exit price and net P&L, falling back to gross', () => {
+  it('maps a closed leg to its exit price and GROSS leg P&L (adds up to the day realised), net kept apart', () => {
     const r = closedRow(TRADE);
-    expect(r).toMatchObject({ state: 'CLOSED', name: 'BANKNIFTY OCT 52000 PE', entry: 200, mark: 180, markLabel: 'Exit', pnl: -680,
+    expect(r).toMatchObject({ state: 'CLOSED', name: 'BANKNIFTY OCT 52000 PE', entry: 200, mark: 180, markLabel: 'Exit', pnl: -600, net: -680,
       levels: null, levelsLabel: null });
-    expect(r.pnlBasis).toMatch(/Net/);
+    expect(r.pnlBasis).toMatch(/Gross.*net of estimated costs/);
     const gross = closedRow({ ...TRADE, net_pnl: null });
-    expect(gross.pnl).toBe(-600);
+    expect(gross).toMatchObject({ pnl: -600, net: null });
     expect(gross.pnlBasis).toMatch(/Gross/);
+    expect(closedRow({ ...TRADE, gross_pnl: null }).pnl).toBeNull();
   });
   it('keeps unknown values unknown (null / dash), never 0', () => {
     const r = positionRow({ id: 'x' });
@@ -46,12 +47,15 @@ describe('row mapping', () => {
 });
 
 describe('today view', () => {
-  it('lists open positions plus closed trades, skipping closed rows of the positions feed', () => {
-    const v = kiteView({ as_of: '2026-10-05T05:00:00Z', items: [OPEN, CLOSED_TODAY_IN_POSITIONS] }, { items: [TRADE] });
+  it('lists open positions plus closed legs, skipping closed rows of the positions feed; totals come from the Tracker day block', () => {
+    const day = { trades: 18, open_legs: 2, total: 1234.5, realised: 1000, unrealised: 234.5 };
+    const v = kiteView({ as_of: '2026-10-05T05:00:00Z', items: [OPEN, CLOSED_TODAY_IN_POSITIONS], day }, { items: [TRADE] });
     expect(v.open).toHaveLength(1);
     expect(v.closed).toHaveLength(1);
     expect(v.rows.map(r => r.state)).toEqual(['OPEN', 'CLOSED']);
-    expect(v.totals).toMatchObject({ open: 1, closed: 1, count: 2, pnl: 787.5 - 680, priced: 2 });
+    // never re-added in the browser: the server's figures are used as they are (18 closed even though one row is listed)
+    expect(v.totals).toMatchObject({ open: 2, closed: 18, count: 2, pnl: 1234.5 });
+    expect(v.day).toBe(day);
     expect(v.asOf).toBe('2026-10-05T05:00:00Z');
   });
   it('is empty (null P&L) when Kite has nothing today', () => {
@@ -72,7 +76,7 @@ describe('today view', () => {
   it('shows Kite and manual counts separately in the header', () => {
     const v = kiteView({ items: [OPEN] }, { items: [TRADE] });
     expect(headerCounts(v, { count: 2, open: 1, gross_pnl_rupees: 150 })).toEqual({
-      kite: 'Kite 1 open · 1 closed', kitePnl: 787.5 - 680, manual: 'Manual 2 (1 open)', manualPnl: 150 });
+      kite: 'Kite 1 open · 1 closed', kitePnl: null, manual: 'Manual 2 (1 open)', manualPnl: 150 });
     expect(headerCounts(null, null)).toEqual({ kite: null, kitePnl: null, manual: null, manualPnl: null });
   });
 });
@@ -84,7 +88,7 @@ describe('loading (mocked fetch)', () => {
     const fetcher = vi.fn(async url => (String(url).includes('/personal/positions') ? json({ items: [OPEN] }) : json({ items: [TRADE] })));
     const v = await loadKiteToday(fetcher, NOW);
     const urls = fetcher.mock.calls.map(c => String(c[0]));
-    expect(urls.some(u => u.endsWith('/api/tracker/personal/positions'))).toBe(true);
+    expect(urls.some(u => u.endsWith('/api/tracker/personal/positions?status=open'))).toBe(true);
     expect(urls.some(u => u.endsWith('/api/tracker/personal/trades?from=2026-10-05&to=2026-10-05'))).toBe(true);
     expect(fetcher.mock.calls.every(c => !c[1]?.method || c[1].method === 'GET')).toBe(true);
     expect(v).toMatchObject({ today: '2026-10-05', error: '' });

@@ -4,7 +4,7 @@ import Link from 'next/link';
 import { useCallback, useEffect, useState } from 'react';
 import { backendFetch } from '@/lib/api-client';
 import {
-  PERSONAL_LABEL, defaultRange, fmtTime, getPersonalPositions, getPersonalTrades, syncPersonal,
+  PERSONAL_LABEL, dayLine, defaultRange, entriesLine, fmtTime, getPersonalPositions, getPersonalTrades, syncPersonal,
 } from '@/lib/personal-trades';
 import PageHeader from '../ui/PageHeader';
 import IconButton from '../ui/IconButton';
@@ -73,6 +73,10 @@ export default function PersonalTrades() {
         Your own positions, marked “{PERSONAL_LABEL}”. MIA tracks them and shows rule levels as decision support, not advice; it never places,
         modifies or cancels orders.
       </p>
+      {positions?.day ? <p className={styles.notice} data-testid="day-summary"
+        title="One day summary from the Trade Tracker (fills basis, FIFO). A trade is a completed leg; entries vs the limit is information only.">
+        Today: {dayLine(positions.day)} · {entriesLine(positions.day)}
+      </p> : null}
       {syncMsg ? <p className={styles.message} role="status">{syncMsg}</p> : null}
     </div>
 

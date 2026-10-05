@@ -1,7 +1,7 @@
 'use client';
 import styles from './Dashboard.module.css';
 import {HoverRows} from './HoverCard';
-import {direction, isNum, istDateTime, pct, price} from './format';
+import {direction, isNum, istDateTime, istDay, istParts, pct, price} from './format';
 
 const SHORT = {NIFTY: 'Nifty 50', BANKNIFTY: 'Bank Nifty', FINNIFTY: 'Fin Nifty', MIDCPNIFTY: 'Midcap Select'};
 // Kite instrument names for the same indices, so a tile can switch the heatmap universe.
@@ -20,16 +20,26 @@ function RangeBar({low, high, last, previous}) {
 
 // T-213: the Orchestrator verdict on the Kite-built Insight feed decides "live", never the upstream label alone:
 // live only when the status is VALID, a source timestamp exists and the last refresh succeeded.
-export function stripVerdict(feed) {
+// T-256 (FT-13): data that is not live because the session has ended is labelled by what it is - the last session close
+// with its date - instead of a generic "Not live" or a stale "LIVE". A value observed at/after 15:25 IST, or on an earlier
+// IST date, is a close; anything else that is not live stays "Not live (...)".
+export function isSessionClose(observedAt, now = Date.now()) {
+  const seen = observedAt ? istParts(observedAt) : null, current = istParts(now);
+  if (!seen || !current) return false;
+  return seen.date < current.date || seen.minutes >= 15 * 60 + 25;
+}
+
+export function stripVerdict(feed, now = Date.now()) {
   const verdict = feed?.data?.orchestrator || {};
   const status = verdict.status || 'UNVERIFIED';
   const live = status === 'VALID' && Boolean(verdict.observed_at) && !feed?.error;
   const upstream = feed?.data?.source;
+  const closed = !live && !feed?.error && isSessionClose(verdict.observed_at, now);
   const label = verdict.label || (upstream ? `Insight (${upstream}, unverified)` : 'Insight data (Kite)');
   return {
-    live, stale: !live, label,
+    live, stale: !live, closed, label,
     asOf: verdict.observed_at ? istDateTime(verdict.observed_at) : 'Not supplied by source',
-    statusText: live ? 'Live' : `Not live (${feed?.error ? 'refresh failed' : status})`,
+    statusText: live ? 'Live' : closed ? `Last session close · ${istDay(verdict.observed_at)} IST` : `Not live (${feed?.error ? 'refresh failed' : status})`,
     note: feed?.error ? `Refresh failed: ${feed.error}. Showing the last received values.` : verdict.note || '',
   };
 }
@@ -62,7 +72,7 @@ export default function IndexStrip({feed, selected, onSelect, hover}) {
                 ['Status', verdict.statusText],
               ]} />
               {footer}
-              <small>{stale ? 'Last received level — not a current price. ' : ''}{kite ? 'Click to load its companies in the heatmap.' : 'Index level only.'}</small>
+              <small>{stale ? `${verdict.closed ? 'Last session close' : 'Last received level'} — not a current price. ` : ''}{kite ? 'Click to load its companies in the heatmap.' : 'Index level only.'}</small>
             </>)}>
             <span className={styles.tileLabel}>{SHORT[row.symbol] || row.name}</span>
             <span className={styles.tileValue}>{price(row.last)}</span>

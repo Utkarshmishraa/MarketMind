@@ -29,7 +29,7 @@ const Tile = memo(function Tile({item, hover, onOpen}) {
   );
 });
 
-export default function Heatmap({universe, sectors, hover, onOpen, choices, more = [], selected, onSelect}) {
+export default function Heatmap({universe, sectors, hover, onOpen, choices, more = [], selected, onSelect, closeDay = ''}) {
   const [mode, setMode] = useState('sectors');
   const [sector, setSector] = useState('All');
   const items = useMemo(() => universe.items.filter(item => sector === 'All' || item.sector === sector), [universe.items, sector]);
@@ -65,7 +65,8 @@ export default function Heatmap({universe, sectors, hover, onOpen, choices, more
           {sectors.map(s => <option key={s.name} value={s.name}>{s.name}</option>)}
         </select>
         <div className={styles.panelTools}>
-          {staleCount > 0 && <span className={styles.note} title="Quotes received outside live market hours or older than the freshness limit">{staleCount} stale</span>}
+          {closeDay ? <span className={styles.note} title="The session has ended; these are the last session close prices, not live quotes">Last session close · {closeDay} IST</span>
+            : staleCount > 0 && <span className={styles.note} title="Quotes received outside live market hours or older than the freshness limit">{staleCount} stale</span>}
           <IconButton icon="layers" label="Group by sector" pressed={mode === 'sectors'} onClick={() => setMode('sectors')} />
           <IconButton icon="grid" label="Rank all by move" pressed={mode === 'ranked'} onClick={() => setMode('ranked')} />
         </div>

@@ -186,4 +186,6 @@ a.stat, button.stat { cursor: pointer; }
   .indexTile { flex: 0 0 132px; scroll-snap-align: start; }
   .tile { flex-basis: 92px; }
   .hoverCard { display: none; }
+  /* T-256 phone: status pills + actions wrap instead of pushing the page 16px wide */
+  .dash > header > div:last-child { flex-shrink: 1; flex-wrap: wrap; min-width: 0; justify-content: flex-end; }
 }

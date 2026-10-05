@@ -424,7 +424,7 @@ async function autoRefresh() {
   if (isRefreshing) return;
   isRefreshing = true;
   try {
-    await triggerRefresh();
+    // T-250 ADR-1: the server runs the decision cycle on its own schedule; the timer only reads. No POST here.
     await fetchAll();
   } finally {
     isRefreshing = false;

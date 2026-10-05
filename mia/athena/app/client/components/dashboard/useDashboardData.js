@@ -2,6 +2,7 @@
 import {useCallback, useEffect, useRef, useState} from 'react';
 import {getDashboardMarket, getMarketNews} from '@/lib/api-client';
 import {orchestratorBaseUrl} from '@/lib/backend-transport';
+import {DAY_REFRESH_MS, getPersonalDay} from '@/lib/day-summary';
 
 // T-129: same-origin proxy in the browser (no direct :8001 call); internal URL on the server.
 export const ORCHESTRATOR_URL = orchestratorBaseUrl();
@@ -51,6 +52,18 @@ export function useInsightIndices() {
     }
   }, []);
   usePolling(load, 60_000);
+  return state;
+}
+
+// T-256: the Trade Tracker's one day block (same numbers as Session control and the Orchestrator). `error` keeps the last
+// block; the stat then shows it with the failure noted. No block yet = unknown ("—"), never 0.
+export function usePersonalDay() {
+  const [state, setState] = useState({data: null, asOf: null, error: ''});
+  const load = useCallback(async () => {
+    try { const {asOf, day} = await getPersonalDay(); setState({data: day, asOf, error: ''}); }
+    catch (error) { setState(previous => ({...previous, error: error instanceof Error ? error.message : 'Day summary unavailable'})); }
+  }, []);
+  usePolling(load, DAY_REFRESH_MS);
   return state;
 }
 

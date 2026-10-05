@@ -7,6 +7,7 @@ import { LEVELS_LABEL, PERSONAL_LABEL, fmtInt, fmtPrice, fmtRupees, fmtTime, syn
 import { KITE_EMPTY, REFRESH_MS, headerCounts, kiteProblem, loadKiteToday, syncResult } from '@/lib/journal-view';
 import { useOrchestratorIdeas } from './dashboard/useDashboardData';
 import CopyKiteSymbol from './personal/CopyKiteSymbol';
+import DaySummary from './DaySummary';
 import styles from './ManualTradeJournal.module.css';
 
 // T-166 manual trade journal. Records what the user traded by hand, as evidence for the post-market review.
@@ -55,6 +56,43 @@ function Warned({ warning, children }) {
   </span>;
 }
 
+// Open positions first; closed legs of the day sit in a collapsed "Closed today" fold with their own P&L (T-256, FT-03).
+export function KiteTodayBody({ view }) {
+  const openRows = view?.open || [];
+  const closedRows = view?.closed || [];
+  const tableFor = (list, caption) => <div className={styles.tableWrap}>
+    <table className={styles.table}>
+      <caption className={styles.srOnly}>{caption} {LEVELS_LABEL}.</caption>
+      <thead><tr><th scope="col">Contract</th><th scope="col" className={styles.num}>Qty</th><th scope="col" className={styles.num}>Avg</th>
+        <th scope="col" className={styles.num}>LTP / exit</th><th scope="col" className={styles.num}>P&amp;L</th></tr></thead>
+      <tbody>
+        {list.map(r => <tr key={r.key}>
+          <td className={styles.contract}>
+            <span className={styles.name}>{r.name}</span>
+            <span className={r.state === 'OPEN' ? styles.stateOpen : styles.stateClosed}>{r.state === 'OPEN' ? 'open' : `closed ${fmtTime(r.at)}`}</span>
+            <CopyKiteSymbol symbol={r.symbol} exchange={r.exchange} />
+            {r.levels && <small title={`${r.levels} · ${r.levelsLabel}`}>{r.levels}</small>}
+          </td>
+          <td className={styles.num}>{fmtInt(r.quantity)}</td>
+          <td className={styles.num}>{fmtPrice(r.entry)}</td>
+          <td className={styles.num} title={r.markLabel}>{fmtPrice(r.mark)}<small className={styles.markLabel}>{r.markLabel}</small></td>
+          <td className={styles.num} data-tone={toneOf(r.pnl)} title={r.pnlBasis}>{fmtRupees(r.pnl)}</td>
+        </tr>)}
+      </tbody>
+    </table>
+  </div>;
+  return <>
+    <DaySummary day={view.day} title="Kite day summary" />
+    {openRows.length === 0
+      ? <p className={styles.empty}>{closedRows.length === 0 ? KITE_EMPTY : 'No open positions in the Kite account'}</p>
+      : tableFor(openRows, `Open ${PERSONAL_LABEL.toLowerCase()}s from the Kite account, via the Trade Tracker.`)}
+    {closedRows.length > 0 && <details className={styles.closedFold}>
+      <summary className={styles.closedSummary}>Closed today ({fmtInt(view.totals.closed)})</summary>
+      {tableFor(closedRows, 'Closed legs today from the Kite account. P&L per completed leg, gross.')}
+    </details>}
+  </>;
+}
+
 // Today's personal positions and closed trades from the Kite account (Trade Tracker personal ledger). Read-only.
 function KiteToday({ onView }) {
   const [view, setView] = useState(null);
@@ -83,7 +121,6 @@ function KiteToday({ onView }) {
     finally { setSyncing(false); }
   }
 
-  const rows = view?.rows || [];
   return <section aria-labelledby="kite-today-title" className={styles.kite}>
     <div className={styles.subhead}>
       <h3 id="kite-today-title" className={styles.subtitle}>From your Kite account (automatic)</h3>
@@ -94,29 +131,7 @@ function KiteToday({ onView }) {
     {error && <p role="alert" className={styles.error}>{error}</p>}
     {view?.syncNote && !error && <p role="alert" className={styles.error}>{view.syncNote}</p>}
     {syncMsg && <p role="status" className={styles.message}>{syncMsg}</p>}
-    {!view ? (!error && <p className={styles.empty}>Loading…</p>)
-      : rows.length === 0 ? <p className={styles.empty}>{KITE_EMPTY}</p>
-      : <div className={styles.tableWrap}>
-        <table className={styles.table}>
-          <caption className={styles.srOnly}>{PERSONAL_LABEL}s today from the Kite account, via the Trade Tracker. {LEVELS_LABEL}.</caption>
-          <thead><tr><th scope="col">Contract</th><th scope="col" className={styles.num}>Qty</th><th scope="col" className={styles.num}>Avg</th>
-            <th scope="col" className={styles.num}>LTP / exit</th><th scope="col" className={styles.num}>P&amp;L</th></tr></thead>
-          <tbody>
-            {rows.map(r => <tr key={r.key}>
-              <td className={styles.contract}>
-                <span className={styles.name}>{r.name}</span>
-                <span className={r.state === 'OPEN' ? styles.stateOpen : styles.stateClosed}>{r.state === 'OPEN' ? 'open' : `closed ${fmtTime(r.at)}`}</span>
-                <CopyKiteSymbol symbol={r.symbol} exchange={r.exchange} />
-                {r.levels && <small title={`${r.levels} · ${r.levelsLabel}`}>{r.levels}</small>}
-              </td>
-              <td className={styles.num}>{fmtInt(r.quantity)}</td>
-              <td className={styles.num}>{fmtPrice(r.entry)}</td>
-              <td className={styles.num} title={r.markLabel}>{fmtPrice(r.mark)}<small className={styles.markLabel}>{r.markLabel}</small></td>
-              <td className={styles.num} data-tone={toneOf(r.pnl)} title={r.pnlBasis}>{fmtRupees(r.pnl)}</td>
-            </tr>)}
-          </tbody>
-        </table>
-      </div>}
+    {!view ? (!error && <p className={styles.empty}>Loading…</p>) : <KiteTodayBody view={view} />}
   </section>;
 }
 
@@ -210,14 +225,51 @@ export default function ManualTradeJournal({ session: sessionProp }) {
   const summary = data?.summary;
   const tone = v => (v > 0 ? 'up' : v < 0 ? 'down' : undefined);
   const counts = headerCounts(kite, summary);
+  const openManual = items.filter(t => t.exit_price == null);
+  const closedManual = items.filter(t => t.exit_price != null);
+  const manualTable = list => <div className={styles.tableWrap}>
+        <table className={styles.table}>
+          <thead><tr><th scope="col">In → out</th><th scope="col">Contract</th><th scope="col" className={styles.num}>Qty</th>
+            <th scope="col" className={styles.num}>Entry</th><th scope="col" className={styles.num}>Exit</th><th scope="col" className={styles.num}>P&amp;L</th><th scope="col"><span className={styles.srOnly}>Actions</span></th></tr></thead>
+          <tbody>
+            {list.map(t => <Fragment key={t.id}>
+              <tr>
+                <td className={styles.time}>{istTime(t.entry_at)} → {t.exit_at ? istTime(t.exit_at) : <span className={styles.open}>open</span>}</td>
+                <td className={styles.contract} title={[t.reason, t.note, t.idea_id ? `MIA idea ${t.idea_id}` : ''].filter(Boolean).join(' · ')}>
+                  {t.contract}{t.idea_id && <span className={styles.link}>MIA</span>}<small>{t.reason}</small>
+                </td>
+                <td className={styles.num}>{t.lots}×{t.lot_size}</td>
+                <td className={styles.num}>{price(t.entry_price)}</td>
+                <td className={styles.num}>{price(t.exit_price)}</td>
+                <td className={styles.num} data-tone={tone(t.pnl_rupees)}>{rupees(t.pnl_rupees)}</td>
+                <td className={styles.actions}>
+                  <button type="button" className={styles.small} onClick={() => (exitFor === t.id ? setExitFor(null) : openExit(t))}
+                    aria-expanded={exitFor === t.id} aria-controls={`exit-${t.id}`}>
+                    {t.exit_price != null ? 'Fix exit' : 'Add exit'}
+                  </button>
+                </td>
+              </tr>
+              {exitFor === t.id && <tr className={styles.exitRow} id={`exit-${t.id}`}>
+                <td colSpan={7}>
+                  <form className={styles.exitForm} onSubmit={e => saveExit(e, t)} aria-label={`Exit for ${t.contract}`}>
+                    <span>{t.exit_price != null ? 'Correct exit (the earlier value is kept)' : `Exit for ${t.contract}`}</span>
+                    <input type="time" min="09:15" max="15:30" required value={exitForm.time} aria-label="Exit time IST" onChange={e => setExitForm(v => ({ ...v, time: e.target.value }))} autoFocus />
+                    <input type="number" min={0.05} step={0.05} required value={exitForm.price} aria-label="Exit price in rupees" placeholder="₹ price" onChange={e => setExitForm(v => ({ ...v, price: e.target.value }))} />
+                    <button type="submit" className={styles.small}>Save exit</button>
+                    <button type="button" className={styles.ghost} onClick={() => setExitFor(null)}>Cancel</button>
+                  </form>
+                </td>
+              </tr>}
+            </Fragment>)}
+          </tbody>
+        </table>
+      </div>;
 
   return <section aria-labelledby="manual-journal-title" className={styles.panel}>
     <header className={styles.head}>
       <h2 id="manual-journal-title" className={styles.title}>Today&apos;s trades <span className={styles.session}>{session}</span></h2>
       <span className={styles.totals}>
-        {counts.kite && <span className={styles.total} title="Personal trades read from the Kite account (P&L: open unrealised + closed net where costs are known)">
-          {counts.kite} · <b data-tone={toneOf(counts.kitePnl)}>{fmtRupees(counts.kitePnl)}</b></span>}
-        {counts.manual && <span className={styles.total} title={summary.pnl_basis}>
+        {counts.manual && <span className={styles.total} title={`Recorded by hand, separate from the Kite figures above. ${summary.pnl_basis || ''}`}>
           {counts.manual} · <b data-tone={tone(counts.manualPnl)}>{rupees(counts.manualPnl)}</b> gross</span>}
       </span>
     </header>
@@ -260,43 +312,14 @@ export default function ManualTradeJournal({ session: sessionProp }) {
     {error && <p role="alert" className={styles.error}>{error}</p>}
     {message && <p role="status" className={styles.message}>{message}</p>}
 
-    {items.length > 0 && <div className={styles.tableWrap}>
-        <table className={styles.table}>
-          <thead><tr><th scope="col">In → out</th><th scope="col">Contract</th><th scope="col" className={styles.num}>Qty</th>
-            <th scope="col" className={styles.num}>Entry</th><th scope="col" className={styles.num}>Exit</th><th scope="col" className={styles.num}>P&amp;L</th><th scope="col"><span className={styles.srOnly}>Actions</span></th></tr></thead>
-          <tbody>
-            {items.map(t => <Fragment key={t.id}>
-              <tr>
-                <td className={styles.time}>{istTime(t.entry_at)} → {t.exit_at ? istTime(t.exit_at) : <span className={styles.open}>open</span>}</td>
-                <td className={styles.contract} title={[t.reason, t.note, t.idea_id ? `MIA idea ${t.idea_id}` : ''].filter(Boolean).join(' · ')}>
-                  {t.contract}{t.idea_id && <span className={styles.link}>MIA</span>}<small>{t.reason}</small>
-                </td>
-                <td className={styles.num}>{t.lots}×{t.lot_size}</td>
-                <td className={styles.num}>{price(t.entry_price)}</td>
-                <td className={styles.num}>{price(t.exit_price)}</td>
-                <td className={styles.num} data-tone={tone(t.pnl_rupees)}>{rupees(t.pnl_rupees)}</td>
-                <td className={styles.actions}>
-                  <button type="button" className={styles.small} onClick={() => (exitFor === t.id ? setExitFor(null) : openExit(t))}
-                    aria-expanded={exitFor === t.id} aria-controls={`exit-${t.id}`}>
-                    {t.exit_price != null ? 'Fix exit' : 'Add exit'}
-                  </button>
-                </td>
-              </tr>
-              {exitFor === t.id && <tr className={styles.exitRow} id={`exit-${t.id}`}>
-                <td colSpan={7}>
-                  <form className={styles.exitForm} onSubmit={e => saveExit(e, t)} aria-label={`Exit for ${t.contract}`}>
-                    <span>{t.exit_price != null ? 'Correct exit (the earlier value is kept)' : `Exit for ${t.contract}`}</span>
-                    <input type="time" min="09:15" max="15:30" required value={exitForm.time} aria-label="Exit time IST" onChange={e => setExitForm(v => ({ ...v, time: e.target.value }))} autoFocus />
-                    <input type="number" min={0.05} step={0.05} required value={exitForm.price} aria-label="Exit price in rupees" placeholder="₹ price" onChange={e => setExitForm(v => ({ ...v, price: e.target.value }))} />
-                    <button type="submit" className={styles.small}>Save exit</button>
-                    <button type="button" className={styles.ghost} onClick={() => setExitFor(null)}>Cancel</button>
-                  </form>
-                </td>
-              </tr>}
-            </Fragment>)}
-          </tbody>
-        </table>
-      </div>}
+    {items.length > 0 && <section aria-labelledby="manual-trades-title" className={styles.kite}>
+      <h3 id="manual-trades-title" className={styles.subtitle}>Manual trades (recorded by hand, not read from Kite)</h3>
+      {openManual.length === 0 ? <p className={styles.empty}>No open manual trades</p> : manualTable(openManual)}
+      {closedManual.length > 0 && <details className={styles.closedFold}>
+        <summary className={styles.closedSummary}>Closed manual trades ({closedManual.length})</summary>
+        {manualTable(closedManual)}
+      </details>}
+    </section>}
     <p className={styles.foot}>Kite rows are read-only from your account. Manual P&amp;L is gross (exit − entry) × lots × lot size, before brokerage, taxes and slippage. These records never feed MIA's risk limits or approvals.</p>
   </section>;
 }

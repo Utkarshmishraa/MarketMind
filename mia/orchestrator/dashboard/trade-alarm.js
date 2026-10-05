@@ -46,11 +46,16 @@
   stream.addEventListener('decision',event=>{
     try{const decision=JSON.parse(event.data);accept(decision);window.dispatchEvent(new CustomEvent('orchestrator-entry',{detail:decision}));}catch{}
   });
+  // T-250 V1: the SSE stream above delivers new decisions. Polling is only recovery after a disconnect or reload:
+  // one cheap request for entry alerts newer than the last id seen, at the server-advised interval (default 30 s).
+  let lastId=null,pollSeconds=30;
   async function poll(){
     if(busy)return;busy=true;
-    try{const response=await fetch('/api/orchestrator/history?limit=200');if(response.ok)(await response.json()).items.forEach(accept);}
-    catch{}finally{busy=false;}
+    try{
+      const response=await fetch('/api/orchestrator/history/latest?limit=50'+(lastId?'&after='+encodeURIComponent(lastId):''));
+      if(response.ok){const body=await response.json();if(body.latest_id)lastId=body.latest_id;
+        if(body.poll_seconds)pollSeconds=Math.max(10,body.poll_seconds);(body.items||[]).forEach(accept);}
+    }catch{}finally{busy=false;setTimeout(poll,pollSeconds*1000);}
   }
-  // Polling also recovers unacknowledged entries after a disconnect or reload.
-  poll();setInterval(poll,2000);
+  poll();
 })();

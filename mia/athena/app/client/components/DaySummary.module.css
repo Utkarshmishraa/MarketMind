@@ -1,0 +1,6 @@
+.day { display: flex; flex-wrap: wrap; gap: 4px 14px; margin: 0 0 8px; font-size: 12px; min-width: 0; }
+.item { display: inline-flex; gap: 5px; align-items: baseline; min-width: 0; }
+.label { color: var(--muted); }
+.day b { font-weight: 700; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
+.day b[data-tone='up'] { color: var(--buy-text); }
+.day b[data-tone='down'] { color: var(--sell-text); }

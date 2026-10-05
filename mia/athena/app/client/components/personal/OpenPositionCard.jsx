@@ -2,7 +2,7 @@
 
 import {
   DASH, LEVELS_LABEL, PERSONAL_LABEL, contractParts, displayNameOf, fmtPct, fmtPrice, fmtRupees, fmtTime, isNum, ladder, levelRows,
-  positionAdvice, sortedEvents, statusTone, toneOf,
+  eventLabel, sizingOf, sortedEvents, statusTone, toneOf, verdictOf,
 } from '@/lib/personal-trades';
 import CopyKiteSymbol from './CopyKiteSymbol';
 import styles from './PersonalTrades.module.css';
@@ -15,13 +15,14 @@ export default function OpenPositionCard({ position: p, onSync, syncing }) {
   const risk = p.risk || {};
   const events = sortedEvents(p.events).slice(0, 6);
   const lv = p.levels || {};
-  const advice = positionAdvice(p);
+  const advice = verdictOf(p);
+  const sizing = sizingOf(p);
   const titleId = `pos-${String(p.id ?? p.tradingsymbol ?? '').replace(/[^\w-]/g, '_')}`;
 
   return <article className={styles.card} aria-labelledby={titleId}>
     <div className={styles.cardHead}>
       <span className={styles.badge}>{PERSONAL_LABEL}</span>
-      <strong id={titleId} className={styles.symbol}>{p.tradingsymbol ? displayNameOf(p) : DASH}</strong>
+      <strong id={titleId} className={styles.symbol}>{p.tradingsymbol ? (p.name || displayNameOf(p)) : DASH}</strong>
       <CopyKiteSymbol symbol={p.tradingsymbol} exchange={p.exchange} />
       {p.status ? <span className={styles.chip} data-tone={statusTone(p.status)}>{String(p.status).toUpperCase()}</span> : null}
       <span className={styles.spacer} />
@@ -37,12 +38,12 @@ export default function OpenPositionCard({ position: p, onSync, syncing }) {
     <dl className={styles.stats} title="Source: Kite positions (avg price) and Kite LTP, via the Trade Tracker">
       <div><dt>Avg price</dt><dd>{fmtPrice(p.avg_price)}</dd></div>
       <div><dt>LTP</dt><dd>{fmtPrice(p.ltp)}</dd></div>
-      <div><dt>P&amp;L ₹</dt><dd data-tone={toneOf(p.pnl)}>{fmtRupees(p.pnl)}</dd></div>
+      <div><dt>Open P&amp;L ₹</dt><dd data-tone={toneOf(p.pnl)}>{fmtRupees(p.pnl)}</dd></div>
       <div><dt>P&amp;L %</dt><dd data-tone={toneOf(p.pnl_pct)}>{fmtPct(p.pnl_pct)}</dd></div>
     </dl>
 
     {advice ? <div className={styles.advice} data-tone={advice.tone} role="status"
-      title={`${LEVELS_LABEL}. Computed from the rule levels, LTP and the per-trade limit; no order is placed.`}>
+      title={`${LEVELS_LABEL}. Computed by the Trade Tracker from the technical stop, trail and targets only; no order is placed.`}>
       <span className={styles.adviceAction}>{advice.action}</span>
       <span>{advice.headline}</span>
     </div> : null}
@@ -72,18 +73,19 @@ Config version: ${lv.config_version}` : ''}`}>ⓘ</span> : null}
       {bar.ltpPct != null ? <div className={styles.ltp} style={{ left: `${bar.ltpPct}%` }} title={`LTP ${fmtPrice(p.ltp)}`} /> : null}
     </div> : null}
 
-    <dl className={styles.riskRow} data-ok={risk.within_limit === false ? 'false' : undefined}
-      title="Source: Trade Tracker risk check against MIA's per-trade limit (risk.yaml)">
-      <div><dt>Risk to stop</dt><dd>{fmtRupees(risk.rupees_to_stop, { signed: false })}</dd></div>
-      <div><dt>Per-trade limit</dt><dd>{fmtRupees(risk.per_trade_limit, { signed: false })}</dd></div>
+    <dl className={styles.riskRow} data-ok={sizing?.flag ? 'false' : undefined}
+      title="Sizing information from the Trade Tracker: the per-trade budget (risk.yaml) against the risk at the rule stop. It is never a stop or an exit instruction.">
+      <div><dt>Risk at rule stop</dt><dd>{fmtRupees(sizing?.riskAtStop, { signed: false })}</dd></div>
+      <div><dt>Per-trade budget</dt><dd>{fmtRupees(sizing?.budget, { signed: false })}</dd></div>
+      <div><dt>Lots that fit</dt><dd>{isNum(sizing?.lotsThatFit) ? sizing.lotsThatFit : DASH}</dd></div>
+      <div><dt>Size</dt><dd>{sizing?.text || (sizing && isNum(sizing.lotsThatFit) ? 'within budget' : DASH)}</dd></div>
       <div><dt>Reward:risk T1</dt><dd>{isNum(risk.reward_risk_t1) ? Number(risk.reward_risk_t1).toFixed(2) : DASH}</dd></div>
-      <div><dt>Limit</dt><dd>{risk.within_limit === false ? 'above' : risk.within_limit === true ? 'within' : DASH}</dd></div>
     </dl>
 
     {events.length ? <ol className={styles.events} aria-label="Latest events, newest first">
       {events.map((e, i) => <li key={`${e.at}-${e.type}-${i}`}>
         <time dateTime={e.at || undefined}>{fmtTime(e.at)}</time>
-        <b>{e.type || DASH}{isNum(e.price) ? ` @ ${fmtPrice(e.price)}` : ''}</b>
+        <b>{eventLabel(e)}{isNum(e.price) ? ` @ ${fmtPrice(e.price)}` : ''}</b>
         <span title={e.message || ''}>{e.message || ''}</span>
       </li>)}
     </ol> : <p className={styles.source}>No tracker events yet.</p>}

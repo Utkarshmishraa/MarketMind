@@ -4,7 +4,8 @@ import { useState, useCallback, useRef, useEffect, useMemo } from 'react';
 import dynamic from 'next/dynamic';
 import PageFrame from '@/components/sections/PageFrame';
 import styles from './portfolio.module.css';
-import { getPortfolioInsights, getLivePrices, subscribeLivePricesStream } from '@/lib/api-client';
+import { getPortfolioInsights, getLivePrices, getKiteConnection, getKiteHoldingsResult, subscribeLivePricesStream } from '@/lib/api-client';
+import { brokerHoldingsState } from '@/lib/portfolio-broker';
 import {
   holdingDecisionMissingLayers,
   holdingDecisionReadiness,
@@ -523,6 +524,7 @@ export default function PortfolioPage() {
   const [liveSyncing, setLiveSyncing] = useState(false);
   const [liveSyncMsg, setLiveSyncMsg] = useState('');
   const [liveSyncMsgType, setLiveSyncMsgType] = useState('info'); // 'success' | 'info' | 'warn'
+  const [broker, setBroker] = useState(null); // T-256: true Kite state, shown above the table
   const fileRef = useRef(null);
   const rowsRef = useRef([]);
   const decisionsBySymbol = useMemo(
@@ -553,6 +555,13 @@ export default function PortfolioPage() {
         setRows(migrated);
       }
     } catch { /* ignore */ }
+  }, []);
+
+  useEffect(() => {
+    let active = true;
+    Promise.all([getKiteConnection(), getKiteHoldingsResult()])
+      .then(([kite, result]) => { if (active) setBroker(brokerHoldingsState(kite, result)); });
+    return () => { active = false; };
   }, []);
 
   useEffect(() => {
@@ -950,6 +959,17 @@ export default function PortfolioPage() {
         )}
       </div>
 
+      {broker && (
+        <div role="status" data-state={broker.state} style={{
+          marginBottom: 14, padding: '9px 12px', borderRadius: 8, fontSize: 12,
+          ...(broker.tone === 'good' ? { background: 'rgba(84,209,138,0.08)', color: '#9ee2b6', border: '1px solid rgba(84,209,138,0.25)' }
+            : broker.tone === 'warn' ? { background: 'rgba(232,202,106,0.08)', color: '#e8ca6a', border: '1px solid rgba(232,202,106,0.25)' }
+              : { background: 'rgba(100,130,170,0.08)', color: '#8aabcf', border: '1px solid rgba(100,130,170,0.20)' }),
+        }}>
+          <strong>{broker.title}.</strong> {broker.detail}
+        </div>
+      )}
+
       {csvErr && (
         <div style={{
           marginBottom: 14, padding: '9px 12px', borderRadius: 8, fontSize: 12,
@@ -997,10 +1017,10 @@ export default function PortfolioPage() {
         }}>
           <div style={{ fontSize: 32, marginBottom: 10 }}>📊</div>
           <div style={{ fontSize: 14, fontWeight: 600, color: 'var(--text)', marginBottom: 6 }}>
-            No holdings tracked yet
+            No holdings in this tracker yet
           </div>
           <div style={{ fontSize: 12, lineHeight: 1.7, maxWidth: 480, margin: '0 auto' }}>
-            Upload a CSV export from your broker or add stocks manually.<br />
+            This table lists only holdings you import or add here (kept in this browser); the Kite status is shown above.<br />Upload a CSV export from your broker or add stocks manually.<br />
             Supported columns:{' '}
             <code style={{ background: 'rgba(255,255,255,0.07)', padding: '1px 5px', borderRadius: 4, fontSize: 11 }}>
               CSV or Excel (.xlsx) — Zerodha, Groww, Upstox, Paytm, Smallcase supported.

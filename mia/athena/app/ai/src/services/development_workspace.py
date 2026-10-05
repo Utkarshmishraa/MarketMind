@@ -40,6 +40,33 @@ def task_state(value: str) -> str:
     return 'UNKNOWN'
 
 
+def split_row(line: str) -> list[str]:
+    """Split one Markdown table row into cells. A `|` separates cells unless it is escaped (backslash-pipe) or
+    inside a backtick code span (FT-11: rows such as `marketmind data export|import` lost five tickets)."""
+    text = line.strip()
+    if text.startswith('|'):
+        text = text[1:]
+    if text.endswith('|') and not text.endswith('\\|'):
+        text = text[:-1]
+    cells, current, in_code, i = [], [], False, 0
+    while i < len(text):
+        ch = text[i]
+        if ch == '\\' and i + 1 < len(text) and text[i + 1] == '|':
+            current.append('|')
+            i += 2
+            continue
+        if ch == '`':
+            in_code = not in_code
+        if ch == '|' and not in_code:
+            cells.append(''.join(current).strip())
+            current = []
+        else:
+            current.append(ch)
+        i += 1
+    cells.append(''.join(current).strip())
+    return cells
+
+
 def parse_tracker(text: str) -> list[dict]:
     """Parse only declared Markdown table rows, never execute document content."""
     rows, headers, section = {}, [], ''
@@ -49,15 +76,21 @@ def parse_tracker(text: str) -> list[dict]:
             headers = []
         if not line.startswith('|'):
             continue
-        cells = [part.strip() for part in re.split(r'(?<!\\)\|', line.strip().strip('|'))]
+        cells = split_row(line)
         if cells and cells[0] == 'ID':
             headers = cells
             continue
-        if not headers or len(cells) != len(headers):
+        if not headers:
             continue
         match = re.match(r'^(T-\d+|R-\d+|RV-\d+|C-\d+|F-\d+|D-\d+)(?:\b|\s)', cells[0])
         if not match:
             continue
+        # FT-11: a ticket row is never dropped for having the wrong number of cells. Too many (a stray `|` that
+        # code-span aware splitting could not absorb): fold the surplus into the last column. Too few: pad.
+        if len(cells) > len(headers):
+            cells = cells[:len(headers) - 1] + [' | '.join(cells[len(headers) - 1:])]
+        elif len(cells) < len(headers):
+            cells = cells + [''] * (len(headers) - len(cells))
         data = dict(zip(headers, cells)); identity = match.group(1)
         reported = data.get('Status', 'TODO')
         category = 'TASK' if identity.startswith(('T-', 'C-')) else 'REVIEW' if identity.startswith('RV-') else 'REQUIREMENT' if identity.startswith('R-') else 'FINDING' if identity.startswith('F-') else 'DECISION'

@@ -242,9 +242,9 @@
     <button id="replay-kite" type="button" class="btn">Load session from Kite</button>
     <label>Chart timeframe <select id="replay-timeframe"><option value="5">5m</option><option value="15">15m</option><option value="60">1h</option></select></label>
     <button id="replay-download" type="button" class="btn" disabled>Download report</button>
-    <p id="replay-summary" role="status">Loading the most recent available session from Kite…</p>
+    <p id="replay-summary" role="status">Opens the most recent session from Kite when you first open this tab.</p>
     <label>Replay time <input id="replay-position" type="range" min="0" max="0" value="0" style="width:100%"></label>
-    <div id="replay-chart" style="height:340px" aria-label="NIFTY candlestick chart — scroll to zoom, drag to pan"></div>
+    <div id="replay-chart" style="height:340px" aria-label="NIFTY candlestick chart — Ctrl + scroll to zoom, drag to pan"></div>
     <pre id="replay-detail" style="white-space:pre-wrap;font-size:16px"></pre>
   </section>
 </div><!-- /app -->
@@ -262,6 +262,67 @@ window.fitMarketChart = function(chart, container) {
     chart.timeScale().fitContent();
   });
 };
+// T-254 (FT-16/17, O-1): the ONLY place a LightweightCharts chart is created. The plain mouse wheel never zooms or pans
+// a chart and is never consumed, so the page keeps scrolling over a chart. Zoom = Ctrl/Cmd + wheel, pinch, or after a
+// click on the chart ("focused": ring + hint, released by Esc, a click elsewhere or the pointer leaving). Shift + wheel
+// pans. One finger on touch scrolls the page (two fingers pinch). test_t254_desk_ui.py asserts nothing else calls
+// createChart.
+window.MIA_CHART = (function () {
+  const SCROLL = {mouseWheel: false, pressedMouseMove: true, horzTouchDrag: false, vertTouchDrag: false};
+  const SCALE = {mouseWheel: false, pinch: true, axisPressedMouseMove: true};
+  const HINT_KEY = 'chart-wheel-hint-shown';
+  const hintCount = () => { try { return Number(localStorage.getItem(HINT_KEY)) || 0; } catch { return 0; } };
+  const bumpHint = () => { try { localStorage.setItem(HINT_KEY, String(hintCount() + 1)); } catch {} };
+  function create(container, options) {
+    const opts = options || {};
+    const chart = LightweightCharts.createChart(container, {...opts,
+      handleScroll: {...(opts.handleScroll || {}), ...SCROLL}, handleScale: {...(opts.handleScale || {}), ...SCALE}});
+    try { wire(chart, container); } catch { /* the interaction layer is a convenience; the chart itself still works */ }
+    return chart;
+  }
+  function wire(chart, container) {
+    if (!container.addEventListener || !container.classList) return;
+    if (container.style && !container.style.position) container.style.position = 'relative';
+    container.classList.add('mia-chart');
+    const hint = document.createElement('div');
+    hint.className = 'chart-hint';
+    hint.hidden = true;
+    container.appendChild(hint);
+    let focused = false, hintTimer = null, leaveTimer = null;
+    const say = (text, ms) => {
+      hint.textContent = text; hint.hidden = false; clearTimeout(hintTimer);
+      if (ms) hintTimer = setTimeout(() => { hint.hidden = !focused; if (focused) hint.textContent = 'scroll to zoom · Esc to release'; }, ms);
+    };
+    const focus = () => { focused = true; container.classList.add('chart-focused'); say('scroll to zoom · Esc to release', 0); };
+    const release = () => { focused = false; container.classList.remove('chart-focused'); hint.hidden = true; clearTimeout(leaveTimer); };
+    const zoom = event => {
+      const scale = chart.timeScale(), range = scale.getVisibleLogicalRange();
+      if (!range) return;
+      const anchor = scale.coordinateToLogical(event.clientX - container.getBoundingClientRect().left);
+      const at = anchor == null ? (range.from + range.to) / 2 : anchor;
+      const factor = event.deltaY > 0 ? 1.18 : 1 / 1.18;
+      scale.setVisibleLogicalRange({from: at - (at - range.from) * factor, to: at + (range.to - at) * factor});
+    };
+    const pan = event => {
+      const scale = chart.timeScale(), range = scale.getVisibleLogicalRange();
+      if (!range) return;
+      const step = (range.to - range.from) * 0.1 * ((event.deltaY || event.deltaX) > 0 ? 1 : -1);
+      scale.setVisibleLogicalRange({from: range.from + step, to: range.to + step});
+    };
+    container.addEventListener('wheel', event => {
+      if (event.ctrlKey || event.metaKey || focused) { event.preventDefault(); zoom(event); return; }
+      if (event.shiftKey) { event.preventDefault(); pan(event); return; }
+      if (hintCount() < 3 && hint.hidden) { bumpHint(); say('Ctrl + scroll to zoom · or click the chart first', 2000); }
+      // plain wheel: neither prevented nor consumed -> the page scrolls
+    }, {passive: false});
+    container.addEventListener('mousedown', () => { if (!focused) focus(); });
+    container.addEventListener('mouseleave', () => { clearTimeout(leaveTimer); if (focused) leaveTimer = setTimeout(release, 800); });
+    container.addEventListener('mouseenter', () => clearTimeout(leaveTimer));
+    document.addEventListener('keydown', event => { if (event.key === 'Escape' && focused) release(); });
+    document.addEventListener('mousedown', event => { if (focused && !container.contains(event.target)) release(); });
+  }
+  return {create};
+})();
 </script>
 <script src="dashboard.js"></script>
 <script src="/chart-library.js"></script>
@@ -273,5 +334,6 @@ window.fitMarketChart = function(chart, container) {
 <script src="/ideas-view.js"></script>
 <script src="/workspace.js"></script>
 <script src="/replay-view.js"></script>
+<script src="/engine-strip.js"></script>
 </body>
 </html>

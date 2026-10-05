@@ -5,8 +5,12 @@ const CACHE_TTL_MS = 8000;
 const inflight = new Map();
 const cache = new Map();
 
-function fallbackHoldingsPayload() {
-  return [];
+// T-256 / FT-14: a failed read is reported as a failure with the Athena API's own reason ("No broker account
+// configured", "Kite token expired" ...), never as an empty 200 list. An empty list would read as "you have no holdings".
+function failure(status, detail) {
+  const resp = NextResponse.json({ detail: typeof detail === 'string' && detail ? detail : 'Holdings unavailable' }, { status: status >= 400 ? status : 502 });
+  resp.headers.set('X-Holdings-Source', 'unavailable');
+  return resp;
 }
 
 function traceHeaders(request, path) {
@@ -84,9 +88,7 @@ export async function GET(request) {
         if (stale.syncedAt) resp.headers.set('X-Holdings-Synced-At', stale.syncedAt);
         return resp;
       }
-      const resp = NextResponse.json(fallbackHoldingsPayload(), { status: 200 });
-      resp.headers.set('X-Holdings-Source', 'snapshot');
-      return resp;
+      return failure(result.status, result.data?.detail);
     }
     const resp = NextResponse.json(result.data, { status: 200 });
     // Forward data-source metadata headers to the browser client
@@ -102,9 +104,7 @@ export async function GET(request) {
       if (stale.syncedAt) resp.headers.set('X-Holdings-Synced-At', stale.syncedAt);
       return resp;
     }
-    const resp = NextResponse.json(fallbackHoldingsPayload(), { status: 200 });
-    resp.headers.set('X-Holdings-Source', 'snapshot');
-    return resp;
+    return failure(503, 'Athena API unreachable from the web app');
   } finally {
     inflight.delete(key);
   }
