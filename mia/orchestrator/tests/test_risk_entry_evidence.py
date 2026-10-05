@@ -38,7 +38,10 @@ def test_absent_session_blocks_entry():
 
 
 def test_complete_evidence_passes_existing_gate():
-    assert clean_day(RiskEngine()).evaluate(context()).decision is RiskDecision.ALLOWED
+    # T-220: a complete index entry also needs the option plan (stop/T1), Kite lot size and the day's rupee loss.
+    from orchestrator.tests.test_t220_index_risk import engine, plan
+    assert engine().evaluate(plan()).decision is RiskDecision.ALLOWED
+    assert "OPTION_STOP_UNAVAILABLE" in clean_day(RiskEngine()).evaluate(context()).blocks
 
 
 def clean_day(engine):

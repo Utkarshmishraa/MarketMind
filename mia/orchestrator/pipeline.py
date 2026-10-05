@@ -325,6 +325,12 @@ async def run_analysis(
         # The contract's real expiry (Kite); without it the expiry-day rules could never apply (T-157).
         is_expiry_day=sess.is_expiry_caution_period(expiry_date=option_expiry),
         minutes_to_close=sess.minutes_to_close(),
+        # T-220: reward:risk, one-lot rupee risk and the daily loss remaining are checked against the selected
+        # contract's premium (above), its planned option stop / first target and the Kite lot size. This pipeline
+        # does not build an option stop/target plan yet and never infers one, so both are None and the index
+        # RiskEngine blocks with OPTION_STOP_UNAVAILABLE / OPTION_TARGET_UNAVAILABLE (fail closed).
+        option_stop=None,
+        option_target_1=None,
     )
     # Fail closed: no Tracker configured means today's trades and losses are unknown (Codex review of T-020).
     risk_engine.sync_daily_state(await _tracker_day_state(settings.trade_tracker_url) if settings.trade_tracker_url else None)

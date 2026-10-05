@@ -51,6 +51,8 @@ idea_gate:
   mode: enforce
   min_override_chars: 10
   lots: 1                         # lots assumed for every rupee check (decision support only; no order sizing)
+  #                                 T-220: the index (NIFTY) RiskEngine uses this same value for its per-trade and
+  #                                 daily-remaining rupee checks (missing -> RISK_LOTS_UNCONFIGURED block)
   market_open_ist: "09:15"        # session start (HH:MM, IST) that opening_session_no_trade_minutes counts from
   entry_events: [NEW_IDEA, IDEA, ACTIVATED, WATCHLIST]   # events the gate evaluates; every other event gets N/A
   activation_events: [NEW_IDEA, ACTIVATED]   # events that count as a trade taken (trading.max_trades_per_day)
@@ -80,6 +82,10 @@ idea_gate:
   backtest_layer_order: ["REAL_OPTION|minute", "MODELLED|5minute", "MODELLED|minute"]
 
 # Paper/shadow mode
+# T-220: the EFFECTIVE trading mode comes only from the environment variable ORCHESTRATOR_TRADING_MODE
+# (orchestrator/config.py; unset or invalid -> SHADOW). This key is informational: the Orchestrator reads it at
+# start-up only to log a warning when it differs from the env mode. It can never raise (or lower) the mode;
+# editing it alone changes nothing. Keep it equal to the env value.
 mode: SHADOW   # SHADOW | PAPER | ALERT
 stock_options:
   calibrated: false

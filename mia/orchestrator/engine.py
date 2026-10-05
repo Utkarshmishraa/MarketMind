@@ -1,12 +1,74 @@
 from __future__ import annotations
 
+import logging
 from datetime import datetime, timezone
+from pathlib import Path
 from typing import Any
 from uuid import uuid4
 
 from orchestrator.config import Settings
 from orchestrator.contracts import CanonicalMarketSnapshot, DataMode, DataStatus, Source
 from orchestrator.storage import Repository, utc_iso
+
+_log = logging.getLogger(__name__)
+_MODES = ("SHADOW", "PAPER", "ALERT")
+
+
+def risk_yaml_mode_check(settings: Settings) -> dict[str, Any]:
+    """T-220: the trading mode is ONLY the env ORCHESTRATOR_TRADING_MODE (Settings.trading_mode, SHADOW when unset or
+    invalid). risk.yaml `mode:` is read here solely to report a mismatch; it never changes the effective mode, so a
+    config edit can neither raise the mode above SHADOW nor make the operator believe it did."""
+    effective = settings.trading_mode
+    declared: Any = None
+    status = "MATCH"
+    try:
+        import yaml
+        path = Path(settings.config_dir) / "risk.yaml"
+        data = yaml.safe_load(path.read_text(encoding="utf-8")) if path.is_file() else None
+        declared = data.get("mode") if isinstance(data, dict) else None
+    except Exception:   # unreadable config: report it, the effective mode is unaffected
+        status = "UNREADABLE"
+    if status != "UNREADABLE":
+        if declared is None:
+            status = "ABSENT"
+        elif not isinstance(declared, str) or declared.strip().upper() not in _MODES:
+            status = "INVALID"
+        elif declared.strip().upper() != effective:
+            status = "MISMATCH"
+    return {"effective_mode": effective, "source": "ORCHESTRATOR_TRADING_MODE",
+            "risk_yaml_mode": declared if isinstance(declared, str) or declared is None else repr(declared),
+            "status": status}
+
+
+class _InFlightDecision:
+    """Presents the decision being created as the 'latest decision' so release.release_status() evaluates the exact
+    same gate set for the ALERT guard as /release reports (one gate definition, no copy)."""
+    def __init__(self, decision: dict[str, Any], analysis: dict[str, Any] | None, provider_agreement: bool) -> None:
+        self._decision = decision
+        self._evidence = {"analysis": analysis or {}, "provider_agreement": provider_agreement}
+
+    def latest_decision(self) -> dict[str, Any]:
+        return self._decision
+
+    def decision_evidence(self, decision_id: str) -> dict[str, Any] | None:
+        return self._evidence if decision_id == self._decision.get("decision_id") else None
+
+
+def alert_release_blocks(settings: Settings, decision: dict[str, Any], analysis: dict[str, Any] | None,
+                         provider_agreement: bool, now: datetime) -> list[str]:
+    """Failing release-gate codes for an ALERT entry (empty = every gate passed). Any error is a block."""
+    from orchestrator.release import release_status
+    try:
+        status = release_status(settings, _InFlightDecision(decision, analysis, provider_agreement), now)
+        gates = status["gates"]
+        failed = [g["code"] for g in gates if g.get("passed") is not True]
+        if status.get("status") != "READY" and not failed:
+            failed = ["RELEASE_STATUS_NOT_READY"]
+    except Exception:
+        _log.warning("Release gates could not be evaluated; ALERT entry blocked")
+        return ["RELEASE_GATES_UNAVAILABLE"]
+    # Strategy-validation codes keep their own names (STRATEGY_*); the others say which gate failed.
+    return [code if code.startswith("STRATEGY_") else f"RELEASE_GATE_FAILED_{code}" for code in failed]
 
 # Forecast states that map to actionable decisions
 _WATCH_STATES = frozenset({"WATCH_CE", "WATCH_PE", "WATCHING"})
@@ -73,12 +135,25 @@ class DecisionEngine:
     def __init__(self, settings: Settings, repository: Repository) -> None:
         self.settings = settings
         self.repository = repository
+        self.mode_check = risk_yaml_mode_check(settings)
+        self._mode_check_logged = False
+
+    def _log_mode_check(self) -> None:
+        # Logged on the first decision (after market_observability is configured), once per process.
+        if self._mode_check_logged:
+            return
+        self._mode_check_logged = True
+        check = self.mode_check
+        if check["status"] != "MATCH":
+            _log.warning("Trading mode %s comes from ORCHESTRATOR_TRADING_MODE; risk.yaml mode is %s (%s) and is "
+                         "ignored", check["effective_mode"], check["risk_yaml_mode"], check["status"])
 
     def create_decision(
         self,
         refresh_results: list[dict[str, Any]] | None = None,
         analysis: dict[str, Any] | None = None,
     ) -> dict[str, Any]:
+        self._log_mode_check()
         created_at = datetime.now(timezone.utc)
         all_snapshots: list[CanonicalMarketSnapshot] = []
         for result in refresh_results or []:
@@ -270,15 +345,22 @@ class DecisionEngine:
         decision["evidence_bundle_id"] = decision["decision_id"]
         decision["mode"] = self.settings.trading_mode
         decision["trade_setup"] = (analysis or {}).get("trade_setup")
-        from orchestrator.release import strategy_validation, configuration_version
+        from orchestrator.release import configuration_version
         decision['configuration_version'] = configuration_version(self.settings.config_dir)
         if self.settings.trading_mode == 'ALERT' and decision['decision'] in {'ALERT_CE', 'ALERT_PE'}:
-            approval = strategy_validation(self.settings.config_dir)
-            if not approval['passed']:
+            # T-220: an ALERT entry needs the FULL release gate set (release.release_status: strategy validation,
+            # fresh live provider agreement, complete risk-ALLOWED plan, frozen trigger candles, verified exchange
+            # calendar), evaluated on this decision, not only strategy validation.
+            failed = alert_release_blocks(self.settings, decision, analysis if analysis_ok else None,
+                                          provider_agreement, created_at)
+            if failed:
                 decision['decision'] = 'NO_TRADE'
                 decision['risk']['status'] = 'BLOCKED'
-                decision['risk']['reasons'] = [*(decision['risk']['reasons'] or []), approval['code']]
-                decision['reasons'].append('Live entry requires a reviewed strategy validation report matching this configuration.')
+                decision['risk']['reasons'] = [*(decision['risk']['reasons'] or []), *failed]
+                decision['reasons'].append('Live entry requires every release gate: a reviewed strategy validation '
+                                           'report matching this configuration, fresh independent provider agreement, '
+                                           'a complete risk-approved plan, frozen trigger candles and a verified '
+                                           'exchange calendar.')
         decision["forecast_id"] = (analysis.get("forecast") or {}).get("forecast_id") if analysis else None
         if decision['decision'] in {'ALERT_CE', 'ALERT_PE'}:
             from orchestrator.handoff import tracked_setup

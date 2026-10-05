@@ -60,6 +60,11 @@ class RiskContext:
     minutes_to_close: float | None
     now: datetime = field(default_factory=lambda: datetime.now(timezone.utc))
     stock_evidence: StockRiskEvidence | None = None
+    # T-220: the selected contract's planned option stop and first target (premium levels). The index (NIFTY)
+    # path checks reward:risk, one-trade rupee risk and the daily loss remaining from these, the premium and the
+    # Kite lot size. None (no plan) blocks with a named reason; levels are never inferred here.
+    option_stop: float | None = None
+    option_target_1: float | None = None
 
 
 @dataclass
@@ -87,6 +92,9 @@ class RiskEngine:
         self._stats = DailyStats(date=self._today())
         # Fail closed until the first successful sync_daily_state (review 5 Oct): no day state, no ALLOWED.
         self._day_state_unavailable = True
+        # T-220: True only when the Tracker's day state carried daily_loss_rupees; otherwise the daily loss
+        # remaining for a new index entry is unknown (fail closed, never assume Rs 0).
+        self._daily_rupees_reported = False
         # T-189: lot sizes for sizing come only from Kite contract facts (never config/instruments.yaml).
         self._facts = contract_facts if contract_facts is not None else get_contract_facts()
 
@@ -109,6 +117,7 @@ class RiskEngine:
         # Codex re-review of T-020: anything but a JSON object (list, string, number) is unavailable, not a crash.
         if not isinstance(state, dict) or state.get("trade_date") != self._stats.date:
             self._day_state_unavailable = True
+            self._daily_rupees_reported = False
             return
         def stamp(value):
             return datetime.fromisoformat(value) if value else None
@@ -128,12 +137,14 @@ class RiskEngine:
                 raise ValueError("timestamps need a timezone")
         except (KeyError, TypeError, ValueError):
             self._day_state_unavailable = True
+            self._daily_rupees_reported = False
             return
         self._stats.trades_taken, self._stats.consecutive_losses = trades, losses
         # Option premium points (the Tracker records premiums); the configured limit's unit is pending (T-152).
         self._stats.daily_loss_points = float(loss)
         self._stats.daily_loss_rupees = float(rupees)
         self._stats.last_stop_at, self._stats.last_trade_at = last_stop, last_trade
+        self._daily_rupees_reported = "daily_loss_rupees" in state
         self._day_state_unavailable = False
 
     def _load_config(self, path: Path) -> dict[str, Any]:
@@ -165,6 +176,10 @@ class RiskEngine:
             stock_blocks = self._stock_blocks(ctx)
             issues.extend(stock_blocks)
             human.extend(f'Stock-specific hard gate: {code}' for code in stock_blocks)
+        else:
+            for code, message in self._index_plan_blocks(ctx):
+                issues.append(code)
+                human.append(message)
 
         # Missing mandatory contract evidence is a block, never an exemption.
         required = (
@@ -340,6 +355,82 @@ class RiskEngine:
             reasons=block_messages,
             warnings=warn_messages,
         )
+
+    def _index_plan_blocks(self, ctx: RiskContext) -> list[tuple[str, str]]:
+        """T-220: reward:risk, one-trade rupee risk and daily loss remaining for an index option entry.
+
+        Limits come from risk.yaml (entry.min_risk_reward, trading.max_risk_per_trade_rupees,
+        trading.max_daily_loss_rupees, and idea_gate.lots: the lots every rupee check assumes, shared with the
+        idea risk gate); the lot size comes from today's Kite contract facts (position_quantity). Every missing or
+        invalid input is a named block: these checks fail or are unavailable, they never pass by default."""
+        trading = self._config.get("trading") or {}
+        entry = self._config.get("entry") or {}
+        gate = self._config.get("idea_gate") or {}
+        out: list[tuple[str, str]] = []
+
+        def number(value):
+            if isinstance(value, bool) or not isinstance(value, (int, float)) or not math.isfinite(value):
+                return None
+            return float(value) if value > 0 else None
+
+        min_rr = number(entry.get("min_risk_reward"))
+        max_trade = number(trading.get("max_risk_per_trade_rupees"))
+        max_day = number(trading.get("max_daily_loss_rupees"))
+        lots = gate.get("lots")
+        if min_rr is None:
+            out.append(("RISK_REWARD_LIMIT_UNCONFIGURED",
+                        "No minimum reward:risk is configured (risk.yaml entry.min_risk_reward)"))
+        if max_trade is None:
+            out.append(("RISK_PER_TRADE_LIMIT_UNCONFIGURED",
+                        "No per-trade rupee limit is configured (risk.yaml trading.max_risk_per_trade_rupees)"))
+
+        # A missing/invalid premium is already OPTION_PREMIUM_UNAVAILABLE in evaluate().
+        premium = number(ctx.premium)
+        stop = number(ctx.option_stop)
+        target = number(ctx.option_target_1)
+        if stop is None:
+            out.append(("OPTION_STOP_UNAVAILABLE", "No option stop premium for the selected contract"))
+        if target is None:
+            out.append(("OPTION_TARGET_UNAVAILABLE", "No first option target premium for the selected contract"))
+        levels_ok = premium is not None and stop is not None and target is not None
+        if levels_ok and not stop < premium < target:
+            out.append(("OPTION_LEVELS_INVALID", "A bought option needs stop < entry premium < first target"))
+            levels_ok = False
+
+        quantity = None
+        if isinstance(lots, bool) or not isinstance(lots, int) or lots <= 0:
+            out.append(("RISK_LOTS_UNCONFIGURED",
+                        "No lot count is configured for rupee risk checks (risk.yaml idea_gate.lots)"))
+        else:
+            quantity, reason = self.position_quantity(ctx.instrument, lots, now=ctx.now)
+            if quantity is None:
+                out.append((f"LOT_SIZE_UNVERIFIED_{reason}",
+                            f"Kite lot size for {ctx.instrument} unavailable ({reason}); rupee risk is unknown"))
+
+        if levels_ok and min_rr is not None:
+            ratio = (target - premium) / (premium - stop)
+            if ratio < min_rr:
+                out.append(("RISK_REWARD_BELOW_MIN",
+                            f"Reward:risk {ratio:.2f} to T1 is below the minimum {min_rr:g}"))
+
+        planned = (premium - stop) * quantity if levels_ok and quantity is not None else None
+        if planned is not None and max_trade is not None and planned > max_trade:
+            out.append(("RISK_PER_TRADE_EXCEEDED",
+                        f"Rs {planned:,.0f} at risk for {lots} lot(s) exceeds the Rs {max_trade:,.0f} per-trade limit"))
+
+        if max_day is None:
+            out.append(("DAILY_LOSS_REMAINING_UNAVAILABLE",
+                        "No rupee daily loss limit is configured (risk.yaml trading.max_daily_loss_rupees)"))
+        elif self._day_state_unavailable or not self._daily_rupees_reported:
+            out.append(("DAILY_LOSS_REMAINING_UNAVAILABLE",
+                        "Today's realised rupee loss is unknown; the daily loss remaining cannot be checked"))
+        elif planned is not None:
+            remaining = max_day - self._stats.daily_loss_rupees
+            if planned > remaining:
+                out.append(("DAILY_LOSS_REMAINING_EXCEEDED",
+                            f"Rs {planned:,.0f} at risk exceeds the Rs {max(remaining, 0.0):,.0f} left of the "
+                            f"Rs {max_day:,.0f} daily loss limit"))
+        return out
 
     def _stock_blocks(self, ctx: RiskContext) -> list[str]:
         cfg = self._config.get('stock_options', {})
