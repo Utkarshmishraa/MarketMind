@@ -224,7 +224,7 @@ def idea_sizing(budget: dict, cfg: dict, *, entry: float | None, stop: float | N
         notes.append("Equity unknown: the budget shown is the emergency ceiling only.")
     p_lb = _num(hit_rate_lb)
     if p_lb is None and _num(t1_rate) is not None and n:
-        p_lb = wilson_lower(float(t1_rate), int(n), _num((cfg.get("expectancy") or {}).get("wilson_z")) or 1.645)
+        p_lb = wilson_lower(float(t1_rate), int(n), _num((cfg.get("expectancy") or {}).get("wilson_z")) or 1.96)
     if p_lb is None:
         notes.append("No validated hit rate: required reward:risk and Kelly are not computed (no fixed number invented).")
     else:

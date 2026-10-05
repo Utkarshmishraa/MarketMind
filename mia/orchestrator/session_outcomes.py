@@ -18,6 +18,7 @@ import logging
 from datetime import date, datetime
 
 from orchestrator.ideas.evidence import OTHER_EXIT_TYPES, STOP_TYPES, compute_outcome, entry_event
+from orchestrator.ideas.level_check import levels_issue
 from orchestrator.ideas.series import IST
 
 _log = logging.getLogger(__name__)
@@ -150,7 +151,9 @@ def build_row(idea: dict, outcome_row: dict | None, store_mode: str, costs_cfg: 
         stop = _num((computed or {}).get("initial_stop")) if computed else _num(idea.get("stop"))
     targets = [t for t in (idea.get("targets") or []) if _num(t) is not None]
     side = str(idea.get("side") or "BUY").upper()
-    risk = abs(entry - stop) if entry is not None and stop is not None else None
+    # T-335: R and rupees are never computed from incoherent initial levels (stored rows stay as evidence)
+    issue = levels_issue(side, entry, stop, targets) if entered else None
+    risk = abs(entry - stop) if entry is not None and stop is not None and issue is None else None
     exit_ev = _exit_event(events, first, entry_ev["at"]) if entered else None
     exit_price = _num(exit_ev["price"]) if exit_ev else None
     settled = entered and label != "OPEN"
@@ -159,7 +162,8 @@ def build_row(idea: dict, outcome_row: dict | None, store_mode: str, costs_cfg: 
         r_multiple = round((1 if side == "BUY" else -1) * (exit_price - entry) / risk, 3)
     contract = idea.get("contract") or {}
     lot_size = contract.get("lot_size") or _first_detail(events, "lot_size")
-    money = _rupees(idea.get("kind"), entry, exit_price, side, lot_size, costs_cfg) if settled else dict(_NO_MONEY)
+    money = (_rupees(idea.get("kind"), entry, exit_price, side, lot_size, costs_cfg)
+             if settled and issue is None else dict(_NO_MONEY))
     merged = {**(computed or {}), **{k: v for k, v in stored.items() if v is not None}}
     code, why = _fail_reason(label, exit_ev, events, merged)
     gates = _json(stored.get("gates_json")) or {}
@@ -173,6 +177,7 @@ def build_row(idea: dict, outcome_row: dict | None, store_mode: str, costs_cfg: 
         "provenance": provenance(idea, store_mode, stored), "status": idea.get("status"),
         "triggered_at": idea.get("entry_at"), "entry_at": entry_ev["at"] if entry_ev else None,
         "entry": entry, "stop": stop, "targets": targets, "lot_size": _num(lot_size),
+        "levels_valid": issue is None, "levels_issue": issue,
         "outcome": label, "outcome_at": exit_ev["at"] if exit_ev else None, "exit_price": exit_price,
         "minutes_to_outcome": _num(merged.get("minutes_to_outcome")),
         "r_multiple": r_multiple, "mfe_r": _num(stored.get("mfe_r")), "mae_r": _num(stored.get("mae_r")),
@@ -190,6 +195,7 @@ def _bucket() -> dict:
 def summarise(rows: list[dict]) -> dict:
     live = [r for r in rows if r["provenance"] == LIVE]
     excluded: dict[str, int] = {}
+    invalid_levels = sum(1 for r in live if r.get("levels_valid") is False)
     for row in rows:
         if row["provenance"] != LIVE:
             excluded[row["provenance"]] = excluded.get(row["provenance"], 0) + 1
@@ -217,7 +223,7 @@ def summarise(rows: list[dict]) -> dict:
             "net_rupees_1_lot": round(net, 2) if known else None, "rupees_known": known,
             "by_family": dict(sorted(families.items())),
             "by_reason": dict(sorted(reasons.items(), key=lambda kv: (-kv[1], kv[0]))),
-            "excluded_from_live": excluded}
+            "excluded_from_live": excluded, "levels_invalid": invalid_levels}
 
 
 def build(store, session: date | None = None, costs_cfg: dict | None = None, limit: int = 500) -> dict:

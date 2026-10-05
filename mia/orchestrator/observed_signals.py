@@ -1,0 +1,352 @@
+"""Observed-signals live board model (T-333 / R-098): every OBSERVED signal-engine signal of a session with its levels and a
+LIVE TRACKING block computed on read. Display only: nothing here approves a signal, creates an idea, sends an alert or
+touches an order API. The signals are UNPROVEN and observe-only; the board exists so the user can watch the engine's
+recommendations play out live (user, 6 Oct 2026).
+
+* Signals come from the Orchestrator's own ``engine_signals`` table (status ``observed``, written by signal_router).
+* Tracking uses the engine's loopback ``GET /indicators/{symbol}`` (price.ltp). The engine exposes no 1-minute bar
+  endpoint, so the Orchestrator folds the LTP samples it sees into synthetic 1-minute bars (in memory only) and walks them
+  with the T-300 rules (copied below, parity-tested against ``signal_engine.outcomes.evaluate`` in tests only: the
+  Orchestrator never imports the engine package). Samples are sparse: MAE/MFE and target/stop touches BETWEEN samples
+  can be missed, so the block says ``source: LTP_SAMPLES`` and ``partial`` when the first sample is late. The post-close
+  T-300 outcome stays the authoritative record.
+* Engine unreachable -> ``tracking`` is null with a reason (or the last cached walk marked ``stale``), never invented.
+"""
+from __future__ import annotations
+
+import asyncio
+import json
+import os
+import time
+from datetime import date, datetime, time as dtime, timedelta, timezone
+from typing import Any, Awaitable, Callable, NamedTuple, Optional, Sequence
+from urllib.parse import quote
+
+IST = timezone(timedelta(hours=5, minutes=30), "IST")
+ENGINE_URL_ENV = "SIGNAL_ENGINE_URL"
+FAMILY = "INTRADAY_44EMA_PULLBACK"
+LABEL = "UNPROVEN · observe-only · not approvable"
+NOTICE = ("UNPROVEN · observe-only · not approvable. Shown so you can watch what the engine would have recommended; "
+          "nothing here is an alert, an approval or an order.")
+TARGETS_R = (1.0, 1.5)
+DEFAULT_EXIT = dtime(14, 30)
+MAX_BUCKETS = 500                # minutes kept per signal (a session is 375)
+PARTIAL_AFTER_MIN = 2.0          # first sample later than this after the signal close -> extremes before it are unknown
+MEMO_SECONDS = 2.0
+
+
+class Bar(NamedTuple):
+    ts_open: datetime
+    o: float
+    h: float
+    l: float
+    c: float
+
+
+def to_ist(dt: datetime) -> datetime:
+    return dt.astimezone(IST) if dt.tzinfo else dt.replace(tzinfo=IST)
+
+
+def evaluate(side: str, entry: float, stop: float, entry_at: datetime, bars: Sequence[Bar], exit_at: datetime) -> dict:
+    """COPY of signal_engine.outcomes.evaluate (T-300 rules; the Orchestrator may not import the engine). Keep in sync:
+    tests/test_t333_observed_signals.py runs both on the same bar series and compares every field."""
+    out = {"status": "NO_DATA", "first_event": None, "minutes_to_first": None, "stop_minutes": None, "r1_minutes": None,
+           "r15_minutes": None, "hit_1r": None, "hit_1_5r": None, "r_at_1r": None, "r_at_1_5r": None, "mae_r": None,
+           "mfe_r": None, "risk_points": None, "bars_walked": 0, "exit_at": exit_at.isoformat(), "note": ""}
+    long = side == "CE"
+    risk = (entry - stop) if long else (stop - entry)
+    out["risk_points"] = round(risk, 4)
+    if side not in ("CE", "PE") or not risk > 0:
+        out.update(status="INVALID_RISK", note="risk is not positive on the stop side of the entry")
+        return out
+    walk = sorted((b for b in bars if entry_at <= to_ist(b.ts_open) < exit_at), key=lambda b: to_ist(b.ts_open))
+    if not walk:
+        out["note"] = "no 1m bars after the signal"
+        return out
+    t1, t15 = TARGETS_R
+    mae = mfe = 0.0
+    stop_m = r1_m = r15_m = None
+    last = walk[0]
+    n = 0
+
+    def mins(b: Bar) -> float:
+        return round((to_ist(b.ts_open) - entry_at).total_seconds() / 60.0, 2)
+
+    for b in walk:
+        n += 1
+        last = b
+        adverse = ((entry - b.l) if long else (b.h - entry)) / risk
+        favour = ((b.h - entry) if long else (entry - b.l)) / risk
+        mae = max(mae, adverse)
+        if adverse >= 1.0:
+            stop_m = mins(b)
+            break
+        mfe = max(mfe, favour)
+        if r1_m is None and favour >= t1:
+            r1_m = mins(b)
+        if r15_m is None and favour >= t15:
+            r15_m = mins(b)
+    stopped = stop_m is not None
+    reached_exit = stopped or to_ist(last.ts_open) + timedelta(minutes=1) >= exit_at
+    time_r = None if stopped else ((last.c - entry) if long else (entry - last.c)) / risk
+    out.update(bars_walked=n, mae_r=round(mae, 3), mfe_r=round(mfe, 3), stop_minutes=stop_m, r1_minutes=r1_m,
+               r15_minutes=r15_m, status="COMPLETE" if reached_exit else "OPEN")
+    if not reached_exit:
+        out["note"] = "bars end before the time exit and the stop was not hit (data incomplete or session still running)"
+    out["hit_1r"] = 1 if r1_m is not None else 0
+    out["hit_1_5r"] = 1 if r15_m is not None else 0
+    if r1_m is not None:
+        out["first_event"], out["minutes_to_first"] = "R1", r1_m
+    elif stopped:
+        out["first_event"], out["minutes_to_first"] = "STOP", stop_m
+    elif reached_exit:
+        out["first_event"] = "TIME"
+        out["minutes_to_first"] = round((exit_at - entry_at).total_seconds() / 60.0, 2)
+    for key, tm, tgt in (("r_at_1r", r1_m, t1), ("r_at_1_5r", r15_m, t15)):
+        if tm is not None:
+            out[key] = tgt
+        elif stopped:
+            out[key] = -1.0
+        elif reached_exit:
+            out[key] = round(time_r, 3)
+    return out
+
+
+class SampleCache:
+    """In-memory LTP samples folded into synthetic 1-minute bars, per signal. Nothing is persisted (a restart loses the
+    samples and the block says so through ``partial``)."""
+
+    def __init__(self) -> None:
+        self._bars: dict[str, dict[datetime, list[float]]] = {}      # id -> {minute: [o, h, l, c]}
+        self._last: dict[str, tuple[float, datetime]] = {}
+        self._first: dict[str, datetime] = {}
+        self._count: dict[str, int] = {}
+
+    def add(self, signal_id: str, ltp: float, at: datetime) -> None:
+        at = to_ist(at)
+        minute = at.replace(second=0, microsecond=0)
+        buckets = self._bars.setdefault(signal_id, {})
+        cur = buckets.get(minute)
+        if cur is None:
+            buckets[minute] = [ltp, ltp, ltp, ltp]
+            if len(buckets) > MAX_BUCKETS:
+                del buckets[min(buckets)]
+        else:
+            cur[1], cur[2], cur[3] = max(cur[1], ltp), min(cur[2], ltp), ltp
+        self._last[signal_id] = (ltp, at)
+        self._first.setdefault(signal_id, at)
+        self._count[signal_id] = self._count.get(signal_id, 0) + 1
+
+    def bars(self, signal_id: str) -> list[Bar]:
+        return [Bar(m, *v) for m, v in sorted(self._bars.get(signal_id, {}).items())]
+
+    def last(self, signal_id: str) -> Optional[tuple[float, datetime]]:
+        return self._last.get(signal_id)
+
+    def first_at(self, signal_id: str) -> Optional[datetime]:
+        return self._first.get(signal_id)
+
+    def count(self, signal_id: str) -> int:
+        return self._count.get(signal_id, 0)
+
+
+def levels(side: str, entry: float, stop: float) -> dict:
+    risk = (entry - stop) if side == "CE" else (stop - entry)
+    sign = 1 if side == "CE" else -1
+    ok = risk > 0
+    return {"entry": entry, "stop": stop, "risk_points": round(risk, 4) if ok else None,
+            "target_1r": round(entry + sign * risk * TARGETS_R[0], 4) if ok else None,
+            "target_1_5r": round(entry + sign * risk * TARGETS_R[1], 4) if ok else None}
+
+
+def track(side: str, entry: float, stop: float, entry_at: datetime, exit_at: datetime, bars: Sequence[Bar],
+          last: Optional[tuple[float, datetime]], first_at: Optional[datetime], samples: int, now: datetime) -> dict:
+    """The LIVE TRACKING block from the T-300 walk over the sampled bars."""
+    res = evaluate(side, entry, stop, entry_at, bars, exit_at)
+    if res["status"] == "INVALID_RISK":
+        return {"status": "UNTRACKED", "closed": False, "reason": "INVALID_RISK", "note": res["note"]}
+    risk = res["risk_points"]
+    sign = 1 if side == "CE" else -1
+    price = last[0] if last else None
+    stopped = res["stop_minutes"] is not None
+    r1, r15 = res["r1_minutes"] is not None, res["r15_minutes"] is not None
+    timed_out = now >= exit_at
+    if res["bars_walked"] == 0:
+        status, closed = ("EXPIRED", True) if timed_out else ("WATCHING", False)
+    elif r15:
+        status, closed = "R15_HIT", True
+    elif r1:
+        status, closed = "R1_HIT", stopped or timed_out
+    elif stopped:
+        status, closed = "STOP", True
+    elif timed_out:
+        status, closed = "TIME_EXIT", True
+    else:
+        status, closed = "RUNNING", False
+    r_now = None if price is None else round(sign * (price - entry) / risk, 3)
+    r_so_far = -1.0 if stopped else r_now
+    partial = bool(first_at is not None and (first_at - entry_at).total_seconds() / 60.0 > PARTIAL_AFTER_MIN)
+    return {"status": status, "closed": closed, "stopped": stopped, "price_now": price,
+            "price_at": last[1].isoformat() if last else None, "r_so_far": r_so_far, "r_now": r_now,
+            "mae_r": res["mae_r"], "mfe_r": res["mfe_r"], "r1_minutes": res["r1_minutes"], "r15_minutes": res["r15_minutes"],
+            "stop_minutes": res["stop_minutes"],
+            "r_at_1r": res["r_at_1r"], "r_at_1_5r": res["r_at_1_5r"],
+            "minutes_since_signal": round(max(0.0, (min(now, exit_at) - entry_at).total_seconds() / 60.0), 1),
+            "source": "LTP_SAMPLES", "samples": samples, "first_sample_at": first_at.isoformat() if first_at else None,
+            "partial": partial,
+            "note": ("Sampled prices: touches between samples can be missed; the post-close T-300 outcome is the record."
+                     + (" Tracking began after the signal, so earlier extremes are unknown." if partial else ""))}
+
+
+def _hhmm_on(day: date, t: dtime) -> datetime:
+    return datetime(day.year, day.month, day.day, t.hour, t.minute, tzinfo=IST)
+
+
+def why_line(conditions: list) -> str:
+    ok = [str(c.get("label") or c.get("id")) for c in conditions if isinstance(c, dict) and c.get("ok")]
+    if not ok:
+        return "No condition detail recorded."
+    head = "; ".join(ok[:3])
+    return head + (f" (+{len(ok) - 3} more)" if len(ok) > 3 else "")
+
+
+LtpFetch = Callable[[str], Awaitable[Any]]   # symbol -> (ltp, None) | (None, reason_code)
+
+
+class ObservedSignals:
+    def __init__(self, live, *, window_end: Callable[[], dtime] | None = None, clock: Callable[[], datetime] | None = None,
+                 ltp_fetch: LtpFetch | None = None, engine_url: str | None = None, timeout: float = 3.0) -> None:
+        self.live = live
+        self.window_end = window_end or (lambda: DEFAULT_EXIT)
+        self.clock = clock or (lambda: datetime.now(timezone.utc))
+        self.engine_url = engine_url
+        self.timeout = timeout
+        self.ltp_fetch = ltp_fetch or self._engine_ltp
+        self.cache = SampleCache()
+        self._lock = asyncio.Lock()
+        self._memo: dict[str, tuple[float, dict]] = {}
+
+    def _base(self) -> str:
+        return (self.engine_url or os.environ.get(ENGINE_URL_ENV) or "http://127.0.0.1:8005").rstrip("/")
+
+    async def _engine_ltp(self, symbol: str):
+        import httpx
+        try:
+            async with httpx.AsyncClient(timeout=self.timeout) as client:
+                reply = await client.get(f"{self._base()}/indicators/{quote(symbol, safe='')}")
+                if reply.status_code == 404:
+                    return None, "SYMBOL_UNKNOWN"
+                body = reply.json()
+        except (httpx.HTTPError, ValueError):
+            return None, "ENGINE_UNREACHABLE"
+        ltp = ((body.get("price") or {}) if isinstance(body, dict) else {}).get("ltp")
+        if isinstance(ltp, (int, float)) and not isinstance(ltp, bool) and ltp > 0:
+            return float(ltp), None
+        return None, "NO_LTP"
+
+    def _rows(self, session: str) -> list[dict]:
+        import sqlite3
+        try:
+            with self.live.connect() as conn:
+                rows = conn.execute("SELECT * FROM engine_signals WHERE session=? AND status='observed' "
+                                    "ORDER BY bar_open, signal_id", (session,)).fetchall()
+        except sqlite3.OperationalError:       # the gateway has not created its table yet: nothing observed
+            return []
+        return [dict(r) for r in rows]
+
+    async def view(self, session: str | None = None) -> dict:
+        now = self.clock()
+        today = to_ist(now).date().isoformat()
+        session = session or today
+        memo = self._memo.get(session)
+        if memo and time.monotonic() - memo[0] < MEMO_SECONDS:
+            return memo[1]
+        async with self._lock:
+            memo = self._memo.get(session)
+            if memo and time.monotonic() - memo[0] < MEMO_SECONDS:
+                return memo[1]
+            out = await self._build(session, today, self.clock())
+            self._memo[session] = (time.monotonic(), out)
+            return out
+
+    def _stopped(self, rec: dict) -> bool:
+        bars = self.cache.bars(rec["row"]["signal_id"])
+        if not bars:
+            return False
+        res = evaluate(rec["side"], rec["entry"], rec["stop"], rec["entry_at"], bars, rec["entry_at"] + timedelta(days=1))
+        return res["stop_minutes"] is not None
+
+    async def _build(self, session: str, today: str, now: datetime) -> dict:
+        rows = await asyncio.to_thread(self._rows, session)
+        day = date.fromisoformat(session)
+        exit_at = _hhmm_on(day, self.window_end())
+        live_day = session == today and now < exit_at
+        recs = []
+        for row in rows:
+            payload = json.loads(row["payload_json"])
+            opened = to_ist(datetime.fromisoformat(payload["trigger_bar"]["ts_open"]))
+            recs.append({"row": row, "payload": payload, "side": row["side"], "entry": float(payload["trigger_close"]),
+                         "stop": float(payload["invalidation"]), "entry_at": opened + timedelta(minutes=5)})
+        # one engine call per distinct symbol that still needs a price (open session, signal bar closed, not yet stopped)
+        reasons: dict[str, str] = {}
+        engine_state = "NOT_NEEDED"
+        if live_day and recs:
+            wanted = [r for r in recs if r["entry_at"] <= now and not self._stopped(r)]
+            need = sorted({r["row"]["symbol"] for r in wanted})
+            if need:
+                got = await asyncio.gather(*(self.ltp_fetch(s) for s in need), return_exceptions=True)
+                ok = False
+                for sym, res in zip(need, got):
+                    if isinstance(res, BaseException):
+                        reasons[sym] = "ENGINE_UNREACHABLE"
+                    elif res[0] is not None:
+                        ok = True
+                        for r in wanted:
+                            if r["row"]["symbol"] == sym:
+                                self.cache.add(r["row"]["signal_id"], res[0], now)
+                    else:
+                        reasons[sym] = res[1] or "NO_LTP"
+                engine_state = "OK" if ok else "UNREACHABLE" if "ENGINE_UNREACHABLE" in reasons.values() else "NO_PRICE"
+            else:
+                engine_state = "OK"
+        out_rows = []
+        for r in recs:
+            row, sid = r["row"], r["row"]["signal_id"]
+            lv = levels(r["side"], r["entry"], r["stop"])
+            sym = row["symbol"]
+            tracking: dict | None = None
+            reason: str | None = None
+            status, closed = "UNTRACKED", False
+            if lv["risk_points"] is None:
+                reason = "INVALID_RISK"
+            elif r["entry_at"] > now:
+                status, reason = "WATCHING", "SIGNAL_BAR_NOT_CLOSED"
+            else:
+                last = self.cache.last(sid)
+                if last is None and not live_day:
+                    status, closed, reason = "EXPIRED", True, "SESSION_OVER_NO_SAMPLES"
+                elif last is None:
+                    reason = reasons.get(sym) or "NO_SAMPLES_YET"
+                else:
+                    tracking = track(r["side"], r["entry"], r["stop"], r["entry_at"], exit_at, self.cache.bars(sid), last,
+                                     self.cache.first_at(sid), self.cache.count(sid), now)
+                    status, closed = tracking["status"], tracking["closed"]
+                    if sym in reasons:           # older samples exist but this poll failed: say so, never refresh silently
+                        tracking["stale"], tracking["reason"] = True, reasons[sym]
+                        reason = reasons[sym]
+            payload = r["payload"]
+            out_rows.append({
+                "id": sid, "symbol": sym, "label": payload.get("underlying_label") or sym, "side": r["side"],
+                "direction": "bullish underlying (CE)" if r["side"] == "CE" else "bearish underlying (PE)",
+                "token": payload.get("token"), "signal_at": r["entry_at"].isoformat(), "received_at": row["received_at"],
+                **lv, "time_exit_at": exit_at.isoformat(), "family": FAMILY, "family_status": "UNPROVEN",
+                "label_text": LABEL, "approvable": False, "why": why_line(payload.get("conditions") or []),
+                "config_hash": payload.get("config_hash"), "status": status, "closed": closed,
+                "tracking": tracking, "tracking_reason": reason})
+        out_rows.sort(key=lambda x: (x["signal_at"], x["id"]), reverse=True)           # newest first, stable on ties
+        counts = {"total": len(out_rows), "running": sum(1 for x in out_rows if not x["closed"]),
+                  "closed": sum(1 for x in out_rows if x["closed"])}
+        return {"session": session, "as_of": now.astimezone(IST).replace(microsecond=0).isoformat(),
+                "family": FAMILY, "family_status": "UNPROVEN", "label": LABEL, "notice": NOTICE, "approvable": False,
+                "mode": "observe", "engine": engine_state, "session_live": live_day, "time_exit_at": exit_at.isoformat(),
+                "counts": counts, "signals": out_rows}

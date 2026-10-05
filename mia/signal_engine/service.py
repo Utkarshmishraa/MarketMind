@@ -23,7 +23,7 @@ from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any, Callable
 
-from . import ENGINE_VERSION, capabilities, scanner as scanner_mod
+from . import ENGINE_VERSION, capabilities, filters as filters_mod, scanner as scanner_mod
 from .config import MIA_ROOT, Config, ConfigError, load_config
 from .guard import apply_cpu_guard, gpu_evidence
 from .health import build_health, count_signals, disabled_config_health, disk_free_mb
@@ -75,7 +75,7 @@ def _hhmm(text: str) -> tuple[int, int]:
 class SymbolRuntime:
     __slots__ = ("symbol", "token", "kind", "builder", "stack", "ind5", "ind15", "ind60", "state", "pdc", "bars5",
                  "today", "vol_missing", "has_fut", "gap_pending", "last_close", "pending_idx", "fut_vol", "fut_builder",
-                 "vol_hist_ok", "warm", "scan", "pdc_from_tick")
+                 "vol_hist_ok", "warm", "scan", "pdc_from_tick", "dup_minutes")
 
     def __init__(self, symbol, token, kind, has_fut):
         self.symbol, self.token, self.kind, self.has_fut = symbol, token, kind, has_fut
@@ -91,6 +91,7 @@ class SymbolRuntime:
         self.vol_hist_ok = True
         self.scan = None                 # scanner.SymbolScan (set by Engine.start)
         self.pdc_from_tick = False
+        self.dup_minutes = 0
 
 
 class _Series:
@@ -138,6 +139,9 @@ class Engine:
         self._mods: dict = {}
         self.backfills = 0
         self.scanner = None              # scanner.ScannerState (R-088); display/observe only
+        self.reconcile_last: dict | None = None      # T-281: summary of the last reconcile sample (reconcile.live_enabled)
+        self._reconcile_at = 0.0
+        self._reconcile_slot = 0
 
     # -- lifecycle ------------------------------------------------------------------------------------------------
     async def start(self) -> None:
@@ -260,6 +264,50 @@ class Engine:
             await self.flush_bars(today)
         free = await asyncio.to_thread(disk_free_mb, self.cfg.data_root)
         self.disk.update(free_mb=free, low=free is not None and free < self.cfg.data.disk.min_free_mb)
+        rc = self.cfg.reconcile
+        if rc.live_enabled and self.session_day == today and self.eod_done != today and self.warmup["state"] == "done"                 and session_open(now, self.calendar)                 and (self._reconcile_at == 0.0 or time.monotonic() - self._reconcile_at >= rc.every_minutes * 60):
+            self._reconcile_at = time.monotonic()
+            await self.reconcile_sample(today)
+
+    async def reconcile_sample(self, day: date) -> dict | None:
+        """T-281: compare the engine's 1m bars of ``reconcile.sample`` symbols (rotating each run) with Kite's candles through the
+        engine's own REST helper. Read-only: nothing stored or installed is changed; the summary goes to /health and the log.
+        Off unless ``reconcile.live_enabled``; never raises."""
+        from . import reconcile_sample as rs
+        rc = self.cfg.reconcile
+        now = self.now().astimezone(IST)
+        open_at = datetime(day.year, day.month, day.day, 9, 15, tzinfo=IST)
+        end = now.replace(second=0, microsecond=0) - timedelta(minutes=1)            # closed minutes only
+        if end < open_at or not self.runtimes:
+            return None
+        warm = [s for s, r in self.runtimes.items() if r.warm and getattr(r, "builder", None) is not None and not r.gap_pending]
+        self._reconcile_slot += 1
+        sample = rs.pick_sample(warm, int(rc.sample), day.isoformat(), self._reconcile_slot)
+        if not sample:
+            return None
+        limiter = self._mods["warmup"].RateLimiter(self.cfg.warmup.rest_calls_per_second)
+        kite: dict[str, list[Bar]] = {}
+        engine: dict[str, list[Bar]] = {}
+        try:
+            for sym in sample:
+                rt = self.runtimes[sym]
+                hist = await self._fetch(rt.token, sym, open_at, end, limiter)
+                if rt.has_fut:                  # index volume comes from the FUT, as in the back-fill
+                    futs = await self._fetch(self.universe.volume_token[sym], sym, open_at, end, limiter)
+                    vols = {b.ts_open: b.v for b in futs}
+                    hist = [Bar(b.symbol, b.tf, b.ts_open, b.o, b.h, b.l, b.c, vols.get(b.ts_open, 0), b.source, b.n_ticks) for b in hist]
+                kite[sym] = hist
+                engine[sym] = list(rt.today)
+        except Exception as exc:
+            emit("reconcile_sample_failed", error=type(exc).__name__)
+            if getattr(exc, "status", 0) == 403:
+                emit("kite_session_invalid", where="reconcile_sample")
+            return None
+        report = rs.compare_bar_sets(engine, kite, tolerance_pct=rc.tolerance_pct, volume_tolerance_pct=rc.volume_tolerance_pct,
+                                     upto=end + timedelta(minutes=1))
+        self.reconcile_last = {**rs.summary(report), "at": now.isoformat(), "day": day.isoformat()}
+        emit("reconcile_sample", **self.reconcile_last)
+        return report
 
     def _history_path(self, symbol: str) -> Path:
         base = self.history_dir or (self.mia_root / "replay_lab" / "data" / "minute_history" / "minute")
@@ -549,6 +597,12 @@ class Engine:
             self._release_1m(rt, bar)
 
     def _release_1m(self, rt: SymbolRuntime, bar: Bar) -> None:
+        if rt.today and bar.ts_open <= rt.today[-1].ts_open:
+            # T-281: a minute the installed series already holds (REST back-fill / warm-up) re-built from the replayed spool after a
+            # mid-session restart. The stack and the scanner already ignore it; keeping it here duplicated the minute in rt.today
+            # (parquet flush, VWAP, relative volume). The installed (Kite) bar stays authoritative.
+            rt.dup_minutes += 1
+            return
         rt.today.append(bar)
         rt.last_close = bar.c
         if rt.scan is not None:
@@ -571,9 +625,12 @@ class Engine:
     def _emit_allowed(self, rt: SymbolRuntime, close: datetime) -> bool:
         age_min = (self.now() - close).total_seconds() / 60
         skew = statistics.median(self.skews) if len(self.skews) >= 20 else None
+        # T-281: while the spool is replayed after a restart an old trigger is NOT dropped here: it goes to the gateway, which refuses to
+        # send anything older than gateway.max_signal_age_min and stores it as STALE (evidence of the missed signal, never delivered).
+        fresh = age_min <= self.cfg.gateway.max_signal_age_min or self.recovering
         return (not self.disabled and self.warmup["state"] == "done" or self.recovering) and not self.disk["low"] \
             and not (skew is not None and abs(skew) > self.cfg.clock.max_skew_s) \
-            and age_min <= self.cfg.gateway.max_signal_age_min and rt.warm
+            and fresh and rt.warm
 
     def _prefilter(self, rt: SymbolRuntime, bar5: Bar) -> dict | None:
         """T-312: the price-action pre-filter of this CLOSED 5m bar (change vs PDC, tags from closed bars only)."""
@@ -583,6 +640,16 @@ class Engine:
         tags = scanner_mod.tags_for(tr, price=bar5.c, pdh=lv.get("pdh"), pdl=lv.get("pdl"))
         known = lv.get("pdh") is not None or tr.orb_formed
         return scanner_mod.prefilter_for(self.cfg.scanner, price=bar5.c, pdc=rt.pdc, tags=tags, tags_known=known)
+
+    def _filters(self, rt: SymbolRuntime, bar5: Bar) -> dict | None:
+        """T-303: inputs of the optional candidate filters (None while every filter is OFF, the default)."""
+        fcfg = self.cfg.candidate_filters
+        if not filters_mod.any_enabled(fcfg):
+            return None
+        lv = rt.scan.levels if rt.scan is not None else {}
+        return filters_mod.build_inputs(fcfg, today_1m=rt.today, close=bar5.ts_open + timedelta(minutes=5),
+                                        profile=rt.scan.profile if rt.scan is not None else None,
+                                        pdh=lv.get("pdh"), pdl=lv.get("pdl"))
 
     def _on_5m(self, rt: SymbolRuntime, bar5: Bar) -> None:
         snap = rt.ind5.push(bar5)
@@ -598,7 +665,7 @@ class Engine:
         ctx = MarketContext(symbol=rt.symbol, ts_close=close, bar5=bar5, prev5=prev, snaps5=snaps,
                             snap15=s15[-1] if s15 else None, snap60=s60[-1] if s60 else None, pdc=rt.pdc,
                             bars5=tuple(rt.bars5), gap_open=gap, volume_known=self._volume_known(rt, bar5),
-                            prefilter=self._prefilter(rt, bar5))
+                            prefilter=self._prefilter(rt, bar5), filters=self._filters(rt, bar5))
         emit_ok = self._emit_allowed(rt, close)
         new_state, transitions, sig = self._mods["state"].step(rt.state, ctx, self.cfg, emit=emit_ok, token=rt.token)
         rt.state = new_state
@@ -650,7 +717,7 @@ class Engine:
             warmup=dict(self.warmup), disk={**self.disk, "spool_mb": self._spool_mb()}, clock_skew_s=skew,
             indicator_backend=self.indicator_backend, store_error=self.store_error,
             gateway=getattr(self.gateway, "stats", None),
-            scanner=self.scanner.stats() if self.scanner is not None else None)
+            scanner=self.scanner.stats() if self.scanner is not None else None, reconcile=self.reconcile_last)
 
     # -- scanner / per-stock indicators (R-088; display only) -------------------------------------------------------
     def scanner_payload(self) -> dict:
@@ -686,7 +753,7 @@ class Engine:
                              prev5=rt.bars5[-2] if len(rt.bars5) > 1 else None, snaps5=snaps,
                              snap15=s15[-1] if s15 else None, snap60=s60[-1] if s60 else None, pdc=rt.pdc,
                              bars5=tuple(rt.bars5), gap_open=gap, volume_known=self._volume_known(rt, bar5),
-                             prefilter=self._prefilter(rt, bar5))
+                             prefilter=self._prefilter(rt, bar5), filters=self._filters(rt, bar5))
 
     def indicators_view(self, symbol: str) -> dict | None:
         """GET /indicators/{symbol}: CLOSED-bar indicator values, the CE/PE rule conditions with values, VWAP. None = unknown symbol."""

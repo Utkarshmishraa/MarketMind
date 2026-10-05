@@ -123,6 +123,8 @@ def step(st: SymbolState, ctx: MarketContext, cfg, *, emit: bool = True, token: 
             dq["prefilter"] = {"enabled": bool(pf.get("enabled")), "passed": pf.get("ce" if side == "CE" else "pe") is True,
                                "change_pct": pf.get("change_pct"), "tag": pf.get("tag"),
                                "min_move_pct": pf.get("min_move_pct"), "require_tag": bool(pf.get("require_tag"))}
+        if ctx.filters:           # T-303 evidence: the inputs of every enabled candidate filter on the trigger bar
+            dq["filters"] = {k: dict(v) for k, v in ctx.filters.items()}
         sig = Signal(signal_id=sig_id, symbol=sym, token=token, side=side, session=session, trigger_bar=ctx.bar5,
                      trigger_close=ctx.bar5.c, invalidation=ev.invalidation, pdc=ctx.pdc, conditions=ev.conditions,
                      config_hash=_config_hash(cfg),

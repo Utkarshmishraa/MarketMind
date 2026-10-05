@@ -483,6 +483,11 @@
   const itemTimeIso = item => item.event_at || item.received_at;
   const lotsFit = s => s && typeof s === 'object'
     ? `Risk at stop ${money(s.risk_at_stop)} · budget ${money(s.budget)} · ${num(s.lots_that_fit) ? `${s.lots_that_fit} lot(s) fit` : 'lots that fit unknown'}${s.flag ? ` · ${words(s.flag)}` : ''}` : '';
+  // T-331 (R-096): the server's early-exit warning (config/early_exit.yaml), shown as text only; the rule stop is unchanged.
+  const earlyExitText = r => {
+    const w = !r.closing && r.early_exit && Array.isArray(r.early_exit.active) ? r.early_exit.active[0] : null;
+    return w ? `Consider exiting before the stop: ${w.reason}${r.early_exit.active.length > 1 ? ` (+${r.early_exit.active.length - 1} more)` : ''}` : '';
+  };
   function posDesc(r) {
     const t = r.targets || [], now = r.current_stop ?? r.trailing_stop;
     const v = r.verdict;
@@ -494,7 +499,7 @@
       tone: r.closing ? 'na' : VERDICT_TONE[v?.action] || 'na',
       figures: [['LTP', price(r.ltp)], ['Open P&L', `${signedMoney(r.pnl)}${num(r.pnl_pct) ? ` (${r.pnl_pct > 0 ? '+' : ''}${r.pnl_pct.toFixed(1)}%)` : ''}`],
         ['Avg', price(r.avg_price)], ['SL', price(now ?? r.stop)], ['T1', price(t[0])], ['T2', price(t[1])]],
-      lines: [lotsFit(r.sizing), r.opened_at ? `Opened ${stamp(r.opened_at)}` : 'Carried from an earlier session',
+      lines: [earlyExitText(r), lotsFit(r.sizing), r.opened_at ? `Opened ${stamp(r.opened_at)}` : 'Carried from an earlier session',
         ...(r.idea?.reasons || []).slice(0, 3)].filter(Boolean), stale: r.quote_stale};
   }
   function waitDesc(w) {
@@ -1481,7 +1486,7 @@
       last: [last ? `${words(last.type)} ${hhmm(last.at)}` : '—', '', last ? `${words(last.type)} at ${ist(last.at)}` : 'No alert yet'],
       verdict: r.closing ? ['CLOSED', 'closed', 'Closed · leaves the table shortly']
         : v ? [v.action, VERDICT_TONE[v.action] || v.tone || '', v.headline || ''] : ['—', 'na', 'Verdict unavailable: needs LTP, average price and a stop'],
-      headline: r.closing ? 'Position closed' : v?.headline || '',
+      headline: r.closing ? 'Position closed' : [v?.headline, earlyExitText(r)].filter(Boolean).join(' · '),
     };
   }
   function makeActiveRow(r) {
@@ -1591,6 +1596,8 @@
       `Stops: rule ${price(r.stop)} · current ${price(r.current_stop)} · trailing ${num(r.trailing_stop) ? price(r.trailing_stop) : 'not moved'}`,
       `Targets ${(r.targets || []).map(price).join(' / ') || '—'}${r.levels_status ? ` · levels ${r.levels_status}` : ''}`];
     if (r.contract_state && r.contract_state !== 'VALID') facts.push(`Contract ${words(r.contract_state).toLowerCase()}: ${r.contract_reason || ''}`);
+    const early = earlyExitText(r);
+    if (early) parts.push(el('p', 'mon-verdict-line tone-bad early-exit-line', early));
     parts.push(el('p', 'mon-facts', facts.join(' · ')));
     if (r.sizing) parts.push(el('p', 'mon-facts', lotsFit(r.sizing)));
     if (r.link) {
@@ -1855,7 +1862,7 @@
   const ACKS = (() => { try { return new Set(JSON.parse(localStorage.getItem('alert-acks') || '[]')); } catch { return new Set(); } })();
   const saveAcks = () => { try { localStorage.setItem('alert-acks', JSON.stringify([...ACKS].slice(-300))); } catch {} };
   const CRITICAL_RE = /(STOP_HIT|LOSS_EXIT|LIMIT_LOSS|EXIT|STOPPED)/;
-  const ACTION_RE = /(TARGET|TRAIL|BOOK|DAILY|LIMIT|STOP_NEAR|STOP_ADVISED)/;
+  const ACTION_RE = /(TARGET|TRAIL|BOOK|DAILY|LIMIT|STOP_NEAR|STOP_ADVISED|EARLY_EXIT)/;
   // The server stamps `tier` on every alert. This fallback (an older server, or an invalid alerts.yaml) fails towards
   // visibility: critical / action apply to positions you HOLD only; anything else is info.
   function tierOf(a) {

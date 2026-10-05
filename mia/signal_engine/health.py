@@ -40,7 +40,7 @@ def disk_free_mb(path) -> float | None:
 def build_health(*, cfg, packages: dict, universe_error: str | None, config_error: str | None, session_open: bool,
                  collector: dict | None, signals: dict, cpu_guard: dict, warmup: dict, disk: dict,
                  clock_skew_s: float | None, indicator_backend: str | None, store_error: str | None,
-                 gateway: dict | None, scanner: dict | None = None) -> dict:
+                 gateway: dict | None, scanner: dict | None = None, reconcile: dict | None = None) -> dict:
     status, reason = "READY", "OK"
     reasons: list[str] = []
 
@@ -91,7 +91,8 @@ def build_health(*, cfg, packages: dict, universe_error: str | None, config_erro
         "queue": collector.get("queue", {"depth": 0, "dropped": 0}),
         "disk": disk, "rss_mb": rss_mb(), "packages": packages, "cpu_guard": cpu_guard,
         "indicator_backend": indicator_backend, "warmup": warmup, "clock_skew_s": clock_skew_s,
-        "gateway": gateway or {}, "scanner": scanner or {}, "config_hash": cfg.hash if cfg is not None else None,
+        "gateway": gateway or {}, "scanner": scanner or {}, "reconcile": reconcile or {},
+        "config_hash": cfg.hash if cfg is not None else None,
         "calibrated": False, "family_status": FAMILY_STATUS,
     }
 

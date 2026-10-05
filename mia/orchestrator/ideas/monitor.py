@@ -15,6 +15,7 @@ from datetime import date, datetime, time, timedelta, timezone
 from typing import Any, Awaitable, Callable
 
 from orchestrator import alert_budget
+from orchestrator.ideas import early_exit
 from orchestrator.contract_validity import NOT_LIVE, UNVERIFIED, contract_check
 from orchestrator.ideas.series import IST
 from orchestrator.inbox import ALERT_ONLY, HELD_BACKTEST, LAPSED
@@ -618,6 +619,9 @@ async def build_monitor(store,tracker_url: str | None, catalogue: tuple, annotat
                 "link": ({"link_id": link["link_id"], "idea_id": link["idea_id"], "basis": link["link_basis"],
                           "entered_at": link["entered_at"]} if link else None),
                 "idea": _idea_summary(idea), "hint": hint, "link_candidates": ambiguous.get(position["id"], [])})
+        # T-331 (R-096): additive `early_exit: {active, history}` per row; LIVE only, never raises into this read.
+        if getattr(store, "mode", "LIVE") == "LIVE":
+            early_exit.annotate_positions(store, active, by_id, now)
         # T-253 (FT-02): the Tracker's single day summary (fills basis); nothing is recomputed from averages here.
         day = body.get("day") or {}
         # an older Tracker without `day`: the count of closed rows, P&L unknown (never recomputed from averages)

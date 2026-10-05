@@ -39,6 +39,7 @@ reconcile:
   sample: 20
   tolerance_pct: 0.05
   volume_tolerance_pct: 2.0
+  live_enabled: false         # T-281: true -> every_minutes a `sample` of symbols is compared with Kite 1m candles (read-only REST, never replaces data)
 clock:
   max_skew_s: 15
 gateway:
@@ -65,6 +66,18 @@ scanner:                      # R-088 / T-310..T-312 (docs/designs/T-310-scanner
     enabled: true             # CE only while Rising, PE only while Falling (closed 5m bar vs PDC); unknown inputs -> not passed
     min_move_pct: null        # null -> same as scanner.min_move_pct
     require_tag: false        # true: CE also needs BREAKOUT_PDH or ORB_UP, PE BREAKDOWN_PDL or ORB_DOWN
+  universe:                   # T-306: which stocks are subscribed. Changing the mode changes the subscription list: UNPROVEN, review the proposal first
+    mode: fno_all             # fno_all = every stock with nightly history (the current list, alphabetical, capped by universe.max_symbols)
+                              # | liquidity_top_n = the top_n stocks by average daily turnover from the nightly history (universe.max_symbols is NOT applied)
+    top_n: 400                # UNCALIBRATED: size of the liquidity-ranked list
+    lookback_sessions: 20     # UNCALIBRATED: sessions averaged for turnover (price x volume of the 1m bars)
+    min_sessions: 5           # a stock with fewer sessions of volume history is not ranked (reason shown by the CLI)
+candidate_filters:            # T-303 optional filters from the user's draft. ALL OFF: nothing is forced. Each is one more fail-closed
+                              # condition of the CE/PE rules (unknown input -> not satisfied). UNPROVEN; compare off/on in replay
+                              # (python -m signal_engine.replay_report --filter-compare) and shadow before enabling any.
+  vwap_side: {enabled: false}                       # CE needs the 5m close above session VWAP, PE below
+  pdh_pdl: {enabled: false, proximity_atr: 0.5}     # UNCALIBRATED: no CE within this many ATR below PDH, no PE within it above PDL
+  rvol: {enabled: false, min_ratio: 1.0}            # UNCALIBRATED: time-of-day relative volume at least this (stocks only; indices unknown -> blocked)
 rules:                        # EVERY value below: UNCALIBRATED (T-246)
   indicators: {ema: [9, 21, 44, 200], rsi: 14, atr: 14, vol_ma: 20}   # UNCALIBRATED
   window: {start: "09:30", end: "14:30"}                              # bar-close time, inclusive (user spec)

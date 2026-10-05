@@ -1,0 +1,53 @@
+# T-331 (R-096, user 6 Oct 2026): "the system should avoid hitting stop-loss scenarios and try to alert the user to exit
+# BEFORE if any such signal appears."  Early-exit WARNINGS for an open position or an activated idea, from standard
+# adverse-move evidence, while the trade is open and BEFORE the rule stop. Display and alert only: it never moves, tightens
+# or replaces a stop (R-083), never places or modifies an order, and never changes a trading value. The rule stop stays the
+# only exit level; a warning says "consider exiting before the stop: <reason>".
+# Consumed by orchestrator/ideas/early_exit.py. Every value is an UNCALIBRATED default: the study in
+# docs/reviews/2026-10/14-early-exit-study.md reports hit and false-alarm rates (replay_lab/tools/early_exit_study.py);
+# nothing here was tuned to it. Each cause fires ONCE per position per cause (persisted); alerts are ACTION tier and
+# grouped by orchestrator/alert_budget.py. An invalid file switches the feature off with a visible reason (it never raises
+# into the monitor read).
+schema_version: 1
+enabled: true
+
+bar_minutes: 5                      # closed bars of this size are the evidence (the idea engine's 5-minute bars)
+
+severity:                           # shown on the warning; presentation only (the alert tier is always ACTION)
+  UNDERLYING_INVALIDATION: high
+  VWAP_EMA_RECLAIM_AGAINST: medium
+  MOMENTUM_REVERSAL: medium
+  INDEX_TURNED_AGAINST: medium
+  TIME_STOP_APPROACHING: low
+  NEAR_STOP_ADVERSE_MOMENTUM: high
+
+underlying_invalidation:            # (1) a closed underlying bar closes beyond the idea's underlying_invalidation level
+  enabled: true
+
+vwap_ema:                           # (2) a closed bar closes back through session VWAP / the EMA against the trade
+  enabled: true
+  ema_period: 20
+  min_bars: 4                       # closed same-session bars needed before VWAP / EMA are trusted
+
+momentum_reversal:                  # (3) consecutive adverse closed bars, each range wider than the bar before it, each on
+  enabled: true                     #     volume above the recent average
+  consecutive_bars: 2
+  volume_ratio_min: 1.0             # bar volume must exceed this multiple of the average volume of the prior bars
+  volume_lookback_bars: 20
+
+index_alignment:                    # (4) the index (NIFTY) was with the trade at entry and now closes against it
+  enabled: true
+  confirm_bars: 2                   # consecutive closed index bars on the wrong side of the index VWAP
+
+time_stop:                          # (5) the last-exit time is near; this is a reminder, not an instruction
+  enabled: true
+  last_exit_ist: "15:15"
+  minutes_before: 20
+
+near_stop:                          # (6) price close to the stop AND adverse momentum (merged with the Tracker's STOP_NEAR)
+  enabled: true
+  within_pct_of_risk: 40            # distance to the stop <= this % of the initial risk (the Tracker's own STOP_NEAR is 25)
+  adverse_closes: 2                 # consecutive adverse closed bars that count as adverse momentum
+
+opening_quiet:                      # inside the opening quiet window (risk.yaml) warn only if the stop is this close
+  stop_within_pct_of_risk: 25

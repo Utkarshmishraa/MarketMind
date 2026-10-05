@@ -35,6 +35,19 @@ if (Test-Path $lock) {
 
 Step "git pull ($branch)"
 & git -C $root fetch --quiet origin
+# The deployed checkout compares itself with this checkout's local `main` (Morning Check, "Deployed commit"). Keep that ref
+# equal to GitHub's main: a diverged local main (6 Oct: 4a567fc on the live machine) caused a false NO-GO. Nothing is lost:
+# a differing local main is kept as a backup branch first. Skipped when main is the checked-out branch.
+$curBranch = (& git -C $root branch --show-current 2>$null)
+if ($curBranch -and $curBranch.Trim() -ne 'main') {
+  $lm = (& git -C $root rev-parse --verify --quiet refs/heads/main 2>$null); $om = (& git -C $root rev-parse --verify --quiet refs/remotes/origin/main 2>$null)
+  if ($lm -and $om -and $lm -ne $om) {
+    $stampM = Get-Date -Format 'yyyyMMdd-HHmm'
+    cmd /c "git -C `"$root`" branch main-backup-$stampM refs/heads/main >nul 2>&1"
+    cmd /c "git -C `"$root`" branch -f main refs/remotes/origin/main >nul 2>&1"
+    Write-Host "  Local main aligned with GitHub main (previous main kept as branch main-backup-$stampM)." -ForegroundColor Yellow
+  }
+}
 $behind = [int](& git -C $root rev-list --count "HEAD..origin/$branch")
 if ($behind -eq 0) { Write-Host '  Already up to date with GitHub.' }
 else {

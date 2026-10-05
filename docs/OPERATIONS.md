@@ -678,3 +678,105 @@ gate and changes no engine or trading value; the family stays UNPROVEN and obser
 | cudf and other GPU libraries | not installed | n/a | not used | CPU-only rule, enforced by the guard in `signal_engine/guard.py` |
 
 Licences are as published by each project on PyPI at the verification date; re-check before adding a library.
+
+## Live liquidity quote at approval (T-278 / T-318, R-092)
+
+An option idea in the live inbox carries a `liquidity` block (spread %, bid/ask, volume and open interest in units and in
+lots, lot size, source, as_of, limits, verdict, reasons). Verdict `OK` / `THIN` (a limit fails) / `NO_QUOTE` (no usable
+quote: Insight unreachable, not a live feed, chain older than `IDEAS_QUOTE_MAX_AGE_SECONDS`, contract or lot size not
+found, one-sided book, volume or OI missing). THIN and NO_QUOTE add `blocked_by: ["LIQUIDITY_THIN" | "LIQUIDITY_NO_QUOTE"]`
+to the item and APPROVE answers 409 with the reason; there is no override (a missing quote is not an overridable risk).
+
+- Source: the Kite-built Insight option chain on loopback (`INSIGHT_OPTION_BASE_URL`, :8004). Orchestrator never calls Kite
+  for this. One chain read is cached for `IDEAS_QUOTE_TTL_SECONDS` (default 10; a failed read is cached too) with a single
+  in-flight request per underlying and expiry, so inbox polls add no Kite traffic.
+- Units: Insight volume and OI are units; the `option_quality` limits in `risk.yaml` are lots, so units / lot size is compared.
+- Limits are the existing UNVALIDATED `max_bid_ask_spread_percent`, `min_option_volume`, `min_option_oi`; none were changed.
+- Live mode and pending entry cards only; replay/demo never fetch a live quote. The Insight chain covers a window around
+  the money, so a far strike reads NO_QUOTE (fail closed).
+- Settings: `IDEAS_QUOTE_TTL_SECONDS`, `IDEAS_QUOTE_TIMEOUT_SECONDS` (3), `IDEAS_QUOTE_MAX_AGE_SECONDS` (60), all UNCALIBRATED in the registry.
+
+## Alert acknowledge / snooze and session mode (T-283, D-25)
+
+Alert acknowledgements are stored server-side in the Orchestrator database table `alert_acks` (append-only: one row per
+acknowledge or snooze with its timestamp, `by` and `source` = phone / desktop; created idempotently on first use, never
+deleted), so an acknowledgement survives a reload and is the same on the phone and the desktop.
+`POST /api/orchestrator/alerts/ack`, `POST /api/orchestrator/alerts/snooze` and `GET /api/orchestrator/alerts/acks`
+(`?events=true` for the event rows). A snooze expires on its own and is refused (HTTP 409) for a CRITICAL alert
+(stop hit / exit / daily limit on a held position); acknowledging never hides an alert and approves nothing.
+Environment (defaults in brackets): `ALERT_SNOOZE_MINUTES` [5,15] allowed snooze lengths; `ALERT_ACK_LOOKBACK_HOURS` [36]
+how far back `GET /alerts/acks` reads.
+`GET /api/orchestrator/session/mode` returns `PRE_OPEN | LIVE | CLOSING | CLOSED | HOLIDAY | UNKNOWN` from the exchange
+calendar (`config/market_calendar.json` through `MarketSessionEngine`), never from the browser clock; UNKNOWN when the
+calendar is not verified for today. `SESSION_PRE_OPEN_FROM` [08:00 IST] is when PRE_OPEN starts on a trading day. The
+dashboard shows it as a badge in the top bar (`alert-acks.js`). Hooks wanted in `ideas-view.js`: `docs/designs/T-283-hooks.md`.
+
+## Early-exit warnings before the stop (T-331, R-096)
+
+"Consider exiting before the stop: <reason>" appears on an open position's row in the monitor (and in its detail and chart
+panel) when standard adverse-move evidence appears while the price is still above the rule stop: underlying beyond the
+invalidation level, a 5-minute close back through VWAP / EMA20 against you, two adverse widening bars on above-average
+volume, NIFTY turning against the trade, the last-exit time near, or price close to the stop with adverse closes. It is a
+warning only: the rule stop is not moved, nothing is ordered, and the thresholds are UNCALIBRATED (`mia/config/early_exit.yaml`,
+registered in the settings registry; `enabled: false` switches it off). Each cause fires once per position (table
+`early_exit_warnings`, created idempotently, never deleted) as one quiet ACTION-tier alert `EARLY_EXIT_WARNING`, grouped by the
+alert budget; a near-stop warning after the Tracker's STOP_NEAR is merged, not repeated. Causes without data (no bars, no
+invalidation level) are listed under `early_exit.not_evaluated` in `/api/orchestrator/monitor`, never shown as "all clear".
+The bar source must be registered once (`early_exit.set_bars_source`, see `docs/designs/T-331-early-exit.md`). Evidence of
+usefulness: `python -m replay_lab.tools.early_exit_study --sessions ... --out docs/reviews/2026-10/14-early-exit-study.md`
+(read-only; run it on the machine with the replay cache).
+
+## Engine leftovers, optional filters and scanner universe (T-280, T-281, T-303, T-306; all observe-only, UNPROVEN)
+
+Every new switch below defaults to the old behaviour. Config: `mia/config/signal_engine.yaml`; each is registered in `settings_registry.yaml`.
+
+- **Restart (T-281).** After a mid-session restart the spool replay rebuilds minutes the REST back-fill already installed; they are
+  now skipped (the Kite bar stays), so a minute is never duplicated in `rt.today`, the Parquet flush, VWAP or relative volume, and the
+  forming minute is kept and closed once. A trigger found while replaying the spool that is older than `gateway.max_signal_age_min` is
+  no longer dropped silently: the Gateway stores it as `STALE` (counted under `failed`) and never sends it.
+- **Reconcile sample (T-281).** `reconcile.live_enabled: true` makes the engine compare, every `reconcile.every_minutes`, a rotating
+  `reconcile.sample` of symbols with Kite 1m candles through its own REST helper (the same rate-limited call as the back-fill, read-only:
+  nothing stored or installed changes). Result: `/health` field `reconcile` and the log event `reconcile_sample`. Default OFF (no extra
+  Kite calls). Offline comparison of two bar files, no network: `python -m signal_engine.reconcile_sample --engine e.json --kite k.json
+  [--out report.json] [--fail-on-mismatch]` (files: `SYMBOL -> [[ts,o,h,l,c,v]]`).
+- **Candidate filters (T-303).** `candidate_filters.vwap_side | pdh_pdl | rvol` (all `enabled: false`): each is one more fail-closed trigger
+  condition (unknown input = not satisfied; arming unchanged), recorded in the signal's conditions and `data_quality.filters`. Enabling
+  one changes the stamped `config_hash` (with all off the hash is unchanged). Compare each off/on on identical data (not run yet):
+  `python -m signal_engine.replay_report --filter-compare --out docs/reviews/2026-10/14-candidate-filters-replay.md [--sessions N]`.
+- **Scanner universe (T-306).** `scanner.universe.mode: fno_all` (default, unchanged) or `liquidity_top_n` (top `top_n` stocks by average
+  daily turnover over `lookback_sessions` of the nightly history; `universe.max_symbols` is not applied). Preview first, nothing is applied:
+  `python -m signal_engine.universe_rank [--top-n 400] [--json]` prints the ranked list, the exclusions with reasons, the version hash and
+  the difference to the current list. The list can only reach 400 if the nightly history job stores more than the F&O stocks. Switching
+  the mode changes what the engine subscribes to: restart the engine, check `universe_ranked` in the log.
+- **T-280:** the `INTRADAY_44EMA_PULLBACK` block was not added to `strategies.yaml`: it changes the backtest-gate cache version
+  (`docs/designs/T-280-note.md`).
+
+## Cold-start drill: does everything start and schedule itself after a launch? (T-332, R-097)
+
+`marketmind drill coldstart` (root, WSL; nobody needs a browser) prints PASS / FAIL / WARN / SKIP per check and exits 1 on any FAIL. It checks
+that every systemd service (athena, orchestrator, tracker, client, insight-data, insight, insight-reference, collector if enabled, aiad-api,
+aiad-web) and both targets are active, every timer is armed with its next run on the documented minute (recorder 08:50, ban list 08:05/08:40/17:30,
+pre-open check 08:35, nightly bundle 19:20 + 08:00, batches, insight archive, aiad warm/cool/reference, watchdog), the watchdog ran in the last
+3 minutes and is not paused, every health endpoint answers, the signal engine `/health` is READY, and the Orchestrator `/health` reports
+`ready` with each supervised worker running (decision scheduler heartbeat, ideas worker, picks board, contract facts, outbox/handoff workers).
+On the live machine it also checks the Windows task "MarketMind Evening Study" (19:45 IST). WARN = advisory or Kite-token dependent
+(e.g. websocket not connected, a timer-started batch whose last run failed); SKIP = not applicable here. It changes nothing and calls no broker.
+
+`marketmind drill coldstart --restart` first simulates a cold start the way `Start-MarketMind.ps1` does (stop the targets and units, then
+`systemctl start marketmind.target mia-athena ... marketmind-watchdog.timer`, wait for readiness, run the launch-time tasks) and then runs all
+checks. It refuses on a live machine, as non-root, and inside the freeze (08:30-15:45 IST on a trading day); the watchdog is paused only while it runs.
+Dev machine only. Evidence: `evidence/testing/2026-10-06/coldstart-drill.md`.
+
+The schedule logic itself is proven on a fake clock, with no waiting: `tests/ops/test_scheduler_clockdrill.py` runs the decision scheduler,
+picks board re-ranks, pre-open check, recorder, ban-list slots, engine session open/close, scanner flag, after-close batches, quiet window,
+nightly bundle and evening study through a trading day, a weekend and an NSE holiday (run it in WSL from `mia/`:
+`/opt/marketmind/mia/.venv/bin/python -m pytest -q -p no:cacheprovider ../tests/ops/test_scheduler_clockdrill.py`). Run both after any change to
+a timer, a scheduler or the calendar.
+
+## T-335 (6 Oct 2026): idea level coherence
+
+`stop >= entry` on option ideas seen on 6 Oct was the trailed (current) stop after target 1 / 2, not a creation bug (initial
+stops were all below entry); WATCH_ONLY 0.0/0.0 rows are unpriced watches. `/api/orchestrator/ideas` now carries
+`levels_valid`, `levels_issue`, `initial_stop`, `stop_trailed`; an entry card with incoherent initial levels is
+`blocked_by INVALID_LEVELS` and cannot be approved (409, no override); `session_outcomes` drops R/rupees for such rows
+(`summary.levels_invalid`). Stored rows are not rewritten. See `docs/designs/T-335-invalid-levels.md`.

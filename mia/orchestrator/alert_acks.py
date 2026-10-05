@@ -1,0 +1,143 @@
+"""T-283 / D-25: server-side alert acknowledge and snooze (04-ui-ux 6.4). Display and bookkeeping state only: an
+acknowledgement hides nothing from the feed, approves nothing, sends nothing and places no order.
+
+* Append-only: every ack and every snooze is one row (an event with a timestamp, review evidence R-082). The current state
+  of an alert key is derived from its rows; nothing is updated or deleted.
+* The same on the phone and the desktop and across a reload: the dashboard reads GET /alerts/acks.
+* A CRITICAL alert (stop hit / exit / daily limit on a held position: alerts.yaml tiers.critical.events) can be
+  acknowledged but never snoozed; the server refuses it even if a client mislabels the tier.
+* A snooze expires on its own (``snooze_until``); the allowed lengths come from ALERT_SNOOZE_MINUTES (default 5,15).
+"""
+from __future__ import annotations
+
+import os
+from datetime import datetime, timedelta, timezone
+from typing import Any
+
+DEFAULT_SNOOZE_MINUTES = (5, 15)
+DEFAULT_LOOKBACK_HOURS = 36
+MAX_FIELD = 200
+
+
+class AckError(ValueError):
+    """Bad request (HTTP 400)."""
+
+
+class CriticalSnoozeRefused(AckError):
+    """A CRITICAL alert cannot be snoozed (HTTP 409)."""
+
+
+def snooze_minutes() -> tuple[int, ...]:
+    raw = os.getenv("ALERT_SNOOZE_MINUTES", "")
+    try:
+        values = tuple(sorted({int(p) for p in raw.replace(" ", "").split(",") if p}))
+    except ValueError:
+        values = ()
+    return tuple(v for v in values if 0 < v <= 240) or DEFAULT_SNOOZE_MINUTES
+
+
+def lookback_hours() -> int:
+    try:
+        return max(1, min(int(os.getenv("ALERT_ACK_LOOKBACK_HOURS", DEFAULT_LOOKBACK_HOURS)), 24 * 14))
+    except ValueError:
+        return DEFAULT_LOOKBACK_HOURS
+
+
+def _critical_events() -> frozenset[str]:
+    try:
+        from orchestrator.alert_budget import load_config
+        return frozenset(load_config()["critical_events"])
+    except Exception:   # fail closed: with no readable tier config only the stop / exit family is certain
+        return frozenset({"STOP_HIT", "LIMIT_LOSS_EXIT", "EXIT", "DAILY_LIMIT_HIT"})
+
+
+def _clean(value: Any, name: str, required: bool = False, default: str = "") -> str:
+    text = str(value if value is not None else "").strip()
+    if not text:
+        if required:
+            raise AckError(f"{name} is required")
+        return default
+    if len(text) > MAX_FIELD:
+        raise AckError(f"{name} is too long")
+    return text
+
+
+class AlertAcks:
+    def __init__(self, repo, clock=None, critical_events=None):
+        self.repo = repo
+        self._clock = clock or (lambda: datetime.now(timezone.utc))
+        self._critical = frozenset(e.upper() for e in critical_events) if critical_events is not None else None
+        self._ready = False
+
+    def ensure(self) -> None:
+        """Idempotent migration; creates bookkeeping only, never touches decisions or evidence."""
+        if self._ready:
+            return
+        with self.repo.connect() as c:
+            c.execute("""CREATE TABLE IF NOT EXISTS alert_acks (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                alert_key TEXT NOT NULL,
+                symbol TEXT NOT NULL DEFAULT '',
+                kind TEXT NOT NULL DEFAULT '',
+                action TEXT NOT NULL CHECK (action IN ('ACK','SNOOZE')),
+                acked_at TEXT NOT NULL,
+                snooze_until TEXT,
+                by TEXT NOT NULL DEFAULT 'operator',
+                source TEXT NOT NULL DEFAULT 'dashboard')""")
+            c.execute("CREATE INDEX IF NOT EXISTS idx_alert_acks_key ON alert_acks(alert_key, id)")
+        self._ready = True
+
+    def is_critical(self, kind: str, tier: str | None) -> bool:
+        events = self._critical if self._critical is not None else _critical_events()
+        return str(tier or "").lower() == "critical" or str(kind or "").upper() in events
+
+    def _insert(self, key, symbol, kind, action, until, by, source) -> dict:
+        self.ensure()
+        now = self._clock().astimezone(timezone.utc)
+        row = {"alert_key": key, "symbol": symbol, "kind": kind, "action": action, "acked_at": now.isoformat(),
+               "snooze_until": until.isoformat() if until else None, "by": by, "source": source}
+        with self.repo.connect() as c:
+            c.execute("INSERT INTO alert_acks (alert_key, symbol, kind, action, acked_at, snooze_until, by, source) "
+                      "VALUES (:alert_key, :symbol, :kind, :action, :acked_at, :snooze_until, :by, :source)", row)
+        return row
+
+    def ack(self, key, symbol="", kind="", by="", source="", tier=None) -> dict:
+        return self._insert(_clean(key, "key", True), _clean(symbol, "symbol"), _clean(kind, "kind"), "ACK", None,
+                            _clean(by, "by", default="operator"), _clean(source, "source", default="dashboard"))
+
+    def snooze(self, key, minutes, symbol="", kind="", by="", source="", tier=None) -> dict:
+        key, kind = _clean(key, "key", True), _clean(kind, "kind")
+        if self.is_critical(kind, tier):
+            raise CriticalSnoozeRefused("a CRITICAL alert can be acknowledged but never snoozed")
+        try:
+            minutes = int(minutes)
+        except (TypeError, ValueError):
+            raise AckError("minutes must be a whole number") from None
+        if minutes not in snooze_minutes():
+            raise AckError(f"minutes must be one of {list(snooze_minutes())}")
+        until = self._clock().astimezone(timezone.utc) + timedelta(minutes=minutes)
+        return self._insert(key, _clean(symbol, "symbol"), kind, "SNOOZE", until, _clean(by, "by", default="operator"),
+                            _clean(source, "source", default="dashboard"))
+
+    def current(self, events: bool = False, limit: int = 500) -> dict:
+        self.ensure()
+        now = self._clock().astimezone(timezone.utc)
+        since = (now - timedelta(hours=lookback_hours())).isoformat()
+        with self.repo.connect() as c:
+            rows = [dict(r) for r in c.execute("SELECT * FROM alert_acks WHERE acked_at >= ? ORDER BY id", (since,))]
+        state: dict[str, dict] = {}
+        for r in rows:
+            s = state.setdefault(r["alert_key"], {"key": r["alert_key"], "symbol": r["symbol"], "kind": r["kind"], "acked": False,
+                                                   "acked_at": None, "snoozed": False, "snooze_until": None, "by": r["by"], "source": r["source"]})
+            if r["action"] == "ACK":
+                s.update(acked=True, acked_at=r["acked_at"], by=r["by"], source=r["source"])
+            elif r["snooze_until"]:
+                s.update(snooze_until=r["snooze_until"], by=r["by"], source=r["source"])
+        for s in state.values():
+            s["snoozed"] = bool(s["snooze_until"] and s["snooze_until"] > now.isoformat() and not self.is_critical(s["kind"], None))
+            if not s["snoozed"]:
+                s["snooze_until"] = None   # expired on its own
+        out = {"as_of": now.isoformat(), "snooze_minutes": list(snooze_minutes()), "acks": list(state.values())}
+        if events:
+            out["events"] = rows[-max(1, min(limit, 2000)):]
+        return out

@@ -126,3 +126,13 @@ def test_picks_backtest_block_always_carries_a_baseline():
     out = picks.backtest_evidence("X", "f", "BUY", True, "shadow", lookup=lambda *a, **k: found)
     assert out["hit_rate"] == 0.5 and out["n"] == 12            # existing fields untouched
     assert "n too small" in out["baseline"]["text"]
+
+
+def test_daily_contexts_survive_a_zero_close_bar_in_the_history():
+    # 6 Oct 2026: backtest_run crashed with ZeroDivisionError on a bar whose close was 0 twenty sessions earlier.
+    from orchestrator.ideas.equity import daily_contexts
+    from orchestrator.ideas.series import Bar
+    from datetime import datetime
+    bars = [Bar(datetime(2026, 1, 1 + i % 28, 9, 15), 100, 101, 99, 0.0 if i == 0 else 100.0, 1000) for i in range(30)]
+    contexts = daily_contexts("TEST", bars)
+    assert len(contexts) == 30 and contexts[20].ret20 is None and contexts[21].ret20 == 0.0

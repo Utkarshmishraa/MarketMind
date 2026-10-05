@@ -15,3 +15,41 @@ def no_background_idea_scans(monkeypatch):
     monkeypatch.delenv("NOTIFICATION_FORWARDING_ENABLED", raising=False)
     monkeypatch.setenv("DECISION_SCHEDULER_ENABLED", "false")   # T-250: the server-side cycle must not run in unit tests
     monkeypatch.setenv("OPERATIONS_SUMMARY_CACHE_SECONDS", "0")
+
+
+@pytest.fixture(autouse=True)
+def liquid_quote_unless_testing_liquidity(request, monkeypatch):
+    """T-278/T-318: live option ideas need a live quote to be approved. Other tests exercise approvals, not the quote,
+    so the quote is stubbed OK; test_liquidity_quote.py runs the real code (its own tests stub the chain read)."""
+    if request.module.__name__.endswith("test_liquidity_quote"):
+        return
+    from orchestrator.ideas import liquidity
+
+    async def liquid(symbol, contract, limits, client_factory=None):
+        return {"verdict": "OK", "reasons": [], "source": "TEST", "spread_pct": 1.0, "volume_lots": 1000, "oi_lots": 5000}
+    monkeypatch.setattr(liquidity, "option_quote", liquid)
+
+
+@pytest.fixture(autouse=True)
+def fresh_liquidity_state():
+    """Regression (committee 6 Oct): the three approval tests test_shadow_hold_routes_exactly_as_with_the_gate_off,
+    test_approve_enter_unlink_skip_over_http and test_enforce_mode_requires_an_override_reason_to_approve_a_blocked_idea
+    passed alone but failed in the full run. Live option approval reads a quote through liquidity.option_quote, whose
+    module-level CACHE (incl. cached 'Insight down' failures) and _INFLIGHT tasks (bound to a finished TestClient
+    loop) outlive a test. Reset both around every test so no test sees another's quote state."""
+    from orchestrator.ideas import liquidity
+    liquidity.CACHE.clear()
+    liquidity._INFLIGHT.clear()
+    yield
+    liquidity.CACHE.clear()
+    liquidity._INFLIGHT.clear()
+
+
+@pytest.fixture(autouse=True)
+def fresh_early_exit_bars_source():
+    """build_router registers a process-wide early-exit bar source (T-331); keep one test's router from leaking it into the next
+    (test_early_exit's monitor test expects 'no bar source wired' unless it registers one itself)."""
+    from orchestrator.ideas import early_exit
+    early_exit.set_bars_source(None)
+    yield
+    early_exit.set_bars_source(None)

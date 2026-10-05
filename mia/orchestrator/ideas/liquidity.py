@@ -1,83 +1,183 @@
-"""Fresh quote of an idea's contract at approval time (T-252 / trading-domain finding 6).
+"""Live liquidity quote for an option idea at approval time (T-278 / T-318, R-092).
 
-The risk gate's spread / volume / open-interest checks read ``context["quote"]``; with no quote they are UNAVAILABLE
-and, being advisory, never affect the verdict. This is the missing producer: one read of the Kite ``/quote``
-endpoint through the Orchestrator's existing market-data path (the shared ``manager.client`` and credentials; no new
-Kite client, no order endpoints). Failures return an ``error`` quote, never raise, so the inbox always loads.
+An option idea is approvable only with a live quote: spread %, day volume and open interest, judged against the
+limits already in ``config/risk.yaml`` (``option_quality``). The quote comes from the Kite-built Insight chain on
+loopback (:8004, INSIGHT_OPTION_BASE_URL), which is already cached there: this module NEVER calls Kite, holds no
+credentials and uses no order endpoint. To keep inbox reads cheap, one chain read is cached for
+``IDEAS_QUOTE_TTL_SECONDS`` and concurrent callers share a single in-flight request per chain (every contract of an
+underlying/expiry is one chain).
 
-Wiring (the router's ``annotate_gate`` is another workstream's file)::
+Units: Insight volume and open interest are UNITS (shares); the risk.yaml thresholds are in LOTS (contracts). The
+quote block therefore carries volume_lots / oi_lots = units / lot size, and the raw units alongside.
 
-    quote = await liquidity.fetch_option_quote(service, item_or_idea["contract"])
-    context = {**context, "quote": liquidity.gate_quote(quote)}      # None when the quote is unavailable
+Verdict: OK | THIN (a limit fails) | NO_QUOTE (no usable quote: fail closed). THIN and NO_QUOTE block APPROVE in the
+router with a stated reason; the card still shows everything. Thresholds are the existing, still UNVALIDATED ones.
 """
 from __future__ import annotations
 
+import asyncio
 import logging
+import math
 import os
+import re
 import time
-from datetime import datetime, timezone
+from datetime import date, datetime, timezone
+
+import httpx
 
 _log = logging.getLogger(__name__)
-CACHE: dict[str, tuple[float, dict]] = {}
+CACHE: dict[str, tuple[float, dict | None]] = {}
+_INFLIGHT: dict[str, asyncio.Task] = {}
+_LIVE = {"KITE_LIVE", "NSE_LIVE", "FYERS_LIVE"}
+_SYMBOL = re.compile(r"^[A-Z0-9][A-Z0-9&_-]{0,29}$")
+OK, THIN, NO_QUOTE = "OK", "THIN", "NO_QUOTE"
+
+
+def _env_float(name: str, default: float) -> float:
+    try:
+        return max(0.0, float(os.getenv(name, str(default))))
+    except ValueError:
+        return default
 
 
 def _ttl() -> float:
-    try:
-        return max(0.0, float(os.getenv("IDEAS_QUOTE_TTL_SECONDS", "10")))
-    except ValueError:
-        return 10.0
+    return _env_float("IDEAS_QUOTE_TTL_SECONDS", 10.0)
 
 
-def parse_quote(payload: dict, instrument: str) -> dict:
-    """Normalise one Kite quote entry; missing sides stay None (never zero, so a check reads UNAVAILABLE not PASS)."""
-    entry = ((payload or {}).get("data") or {}).get(instrument)
-    if not isinstance(entry, dict):
-        return {"error": "no quote returned for the instrument"}
-    depth = entry.get("depth") or {}
-
-    def best(side: str):
-        rows = depth.get(side) or []
-        price = rows[0].get("price") if rows and isinstance(rows[0], dict) else None
-        return float(price) if price else None
-    last = entry.get("last_price")
-    return {"instrument": instrument, "bid": best("buy"), "ask": best("sell"),
-            "volume": entry.get("volume") if entry.get("volume") is not None else entry.get("volume_traded"),
-            "oi": entry.get("oi"), "ltp": float(last) if last else None, "source": "KITE_QUOTE",
-            "fetched_at": datetime.now(timezone.utc).isoformat()}
+def _base() -> str:
+    return (os.getenv("INSIGHT_OPTION_BASE_URL") or "http://127.0.0.1:8004").rstrip("/")
 
 
-def gate_quote(quote: dict | None) -> dict | None:
-    """The shape ``risk_gate`` reads (bid / ask / volume / oi / ltp), or None when there is no usable quote."""
-    if not quote or quote.get("error"):
+def _num(value) -> float | None:
+    if isinstance(value, bool) or not isinstance(value, (int, float)) or not math.isfinite(value):
         return None
-    return {k: quote.get(k) for k in ("bid", "ask", "volume", "oi", "ltp")}
+    return float(value)
 
 
-async def fetch_option_quote(service, contract: dict | None) -> dict:
-    symbol = (contract or {}).get("tradingsymbol")
-    if not symbol:
-        return {"error": "idea has no contract"}
-    instrument = f"{(contract or {}).get('exchange') or 'NFO'}:{symbol}"
-    cached = CACHE.get(instrument)
-    if cached and time.monotonic() - cached[0] < _ttl():
-        return cached[1]
-    key, access = service.manager.zerodha_credentials()
-    if not key or not access:
-        return {"error": "Kite credentials unavailable"}
+def _expiry_iso(contract: dict) -> str | None:
+    for text, fmt in ((contract.get("expiry"), None), (contract.get("expiry_display"), "%d %b %Y")):
+        try:
+            if text:
+                day = date.fromisoformat(str(text)[:10]) if fmt is None else datetime.strptime(str(text), fmt).date()
+                return day.isoformat()
+        except ValueError:
+            continue
+    return None
+
+
+async def fetch_chain(symbol: str, expiry: str | None, client_factory=None) -> dict | None:
+    """The Insight chain (loopback), cached for the TTL, one in-flight request per (symbol, expiry). None on any
+    trouble (also cached for the TTL, so a recovered Insight is seen within one TTL)."""
+    key = f"{_base()}|{symbol}|{expiry or ''}"
+    hit = CACHE.get(key)
+    if hit and time.monotonic() - hit[0] < _ttl():
+        return hit[1]
+    task = _INFLIGHT.get(key)
+    if task is None:
+        async def load() -> dict | None:
+            url = f"{_base()}/api/market/option-chain/{symbol}" + (f"?expiry={expiry}" if expiry else "")
+            try:
+                factory = client_factory or (lambda timeout: httpx.AsyncClient(timeout=timeout))
+                async with factory(_env_float("IDEAS_QUOTE_TIMEOUT_SECONDS", 3.0)) as client:
+                    response = await client.get(url)
+                    chain = response.json() if response.status_code == 200 else None
+            except Exception as exc:   # noqa: BLE001 - upstream trouble is NO_QUOTE, never an error
+                _log.warning("idea_quote_chain_failed symbol=%s error=%s", symbol, type(exc).__name__)
+                CACHE[key] = (time.monotonic(), None)
+                return None
+            chain = chain if isinstance(chain, dict) and chain.get("symbol") in (None, symbol) else None
+            CACHE[key] = (time.monotonic(), chain)   # a failure is cached too: Insight down costs one timeout per TTL
+            return chain
+        task = _INFLIGHT[key] = asyncio.ensure_future(load())
+        task.add_done_callback(lambda _t, k=key: _INFLIGHT.pop(k, None))
+    return await asyncio.shield(task)
+
+
+def _row_for(chain: dict, contract: dict) -> dict | None:
+    """The CE/PE leg of the chain for this contract: by tradingsymbol, else by strike + option type."""
+    symbol = contract.get("tradingsymbol")
+    strike, side = _num(contract.get("strike")), str(contract.get("option_type") or "").upper()
+    for row in chain.get("strikes") or chain.get("chain") or []:
+        if not isinstance(row, dict):
+            continue
+        for s in ("CE", "PE"):
+            leg = row.get(s)
+            if isinstance(leg, dict) and symbol and leg.get("tradingsymbol") == symbol:
+                return leg
+        if strike is not None and side in ("CE", "PE") and _num(row.get("strikePrice")) == strike \
+                and isinstance(row.get(side), dict) and row[side].get("tradingsymbol") in (None, symbol):
+            return row[side]
+    return None
+
+
+def build_quote(chain: dict | None, contract: dict | None, limits: dict, now: datetime | None = None) -> dict:
+    """Pure: the quote block + verdict for one contract. ``limits`` is risk.yaml ``option_quality``."""
+    contract = contract or {}
+    out = {"verdict": NO_QUOTE, "reasons": [], "source": None, "as_of": None, "spread_pct": None, "bid": None,
+           "ask": None, "ltp": None, "volume_units": None, "oi_units": None, "volume_lots": None, "oi_lots": None,
+           "lot_size": None, "limits": {"max_spread_pct": _num(limits.get("max_bid_ask_spread_percent")),
+                                        "min_volume_lots": _num(limits.get("min_option_volume")),
+                                        "min_oi_lots": _num(limits.get("min_option_oi"))}}
+
+    def no(reason: str) -> dict:
+        out["reasons"].append(reason)
+        return out
+    if not contract.get("tradingsymbol"):
+        return no("the idea has no contract to quote")
+    if not isinstance(chain, dict):
+        return no("live option quote unavailable (Insight chain not reachable)")
+    out["source"], out["as_of"] = chain.get("source"), chain.get("timestamp")
+    if chain.get("source") not in _LIVE:
+        return no(f"option chain is not a live feed (source {chain.get('source')})")
+    now = now or datetime.now(timezone.utc)
     try:
-        limiter = getattr(service, "quote_limiter", None)
-        if limiter is not None:
-            await limiter.wait()
-        response = await service.manager.client.get(
-            f"{service.settings.zerodha_api_base_url}/quote", params=[("i", instrument)],
-            headers={"X-Kite-Version": "3", "Authorization": f"token {key}:{access}"})
-        if response.status_code in (401, 403):
-            return {"error": f"Kite access token rejected (HTTP {response.status_code})"}
-        response.raise_for_status()
-        quote = parse_quote(response.json(), instrument)
-    except Exception as exc:   # network, HTTP, JSON: the gate then reports UNAVAILABLE for the quote checks
-        _log.warning("idea_quote_failed instrument=%s error=%s", instrument, type(exc).__name__)
-        return {"error": f"quote unavailable ({type(exc).__name__})"}
-    if not quote.get("error"):
-        CACHE[instrument] = (time.monotonic(), quote)
-    return quote
+        age = (now - datetime.fromisoformat(str(chain.get("timestamp")).replace("Z", "+00:00"))).total_seconds()
+    except (ValueError, TypeError):
+        return no("option chain has no valid timestamp")
+    if age > _env_float("IDEAS_QUOTE_MAX_AGE_SECONDS", 60.0):
+        return no(f"option chain is stale ({age:.0f}s old)")
+    leg = _row_for(chain, contract)
+    if leg is None:
+        return no("contract not found in the live option chain")
+    bid, ask, ltp = _num(leg.get("bidprice")), _num(leg.get("askPrice")), _num(leg.get("lastPrice"))
+    units_v, units_oi = _num(leg.get("totalTradedVolume")), _num(leg.get("openInterest"))
+    lot = _num(contract.get("lot_size")) or _num(chain.get("lot_size"))
+    out.update(bid=bid, ask=ask, ltp=ltp, volume_units=units_v, oi_units=units_oi, lot_size=int(lot) if lot else None)
+    if not lot or lot <= 0:
+        return no("lot size unknown, so volume and open interest cannot be converted to lots")
+    out["volume_lots"] = None if units_v is None else round(units_v / lot, 2)
+    out["oi_lots"] = None if units_oi is None else round(units_oi / lot, 2)
+    if bid is None or ask is None or bid <= 0 or ask < bid:
+        return no("no two-sided bid/ask in the live quote")
+    out["spread_pct"] = round((ask - bid) / ((ask + bid) / 2) * 100, 2)
+    if units_v is None or units_oi is None:
+        return no("volume or open interest missing from the live quote")
+    lim, thin = out["limits"], []
+    if lim["max_spread_pct"] is not None and out["spread_pct"] > lim["max_spread_pct"]:
+        thin.append(f"spread {out['spread_pct']:g}% above maximum {lim['max_spread_pct']:g}%")
+    if lim["min_volume_lots"] is not None and out["volume_lots"] < lim["min_volume_lots"]:
+        thin.append(f"volume {out['volume_lots']:,.0f} lots below minimum {lim['min_volume_lots']:,.0f}")
+    if lim["min_oi_lots"] is not None and out["oi_lots"] < lim["min_oi_lots"]:
+        thin.append(f"open interest {out['oi_lots']:,.0f} lots below minimum {lim['min_oi_lots']:,.0f}")
+    out["verdict"], out["reasons"] = (THIN, thin) if thin else (OK, [])
+    return out
+
+
+async def option_quote(symbol: str | None, contract: dict | None, limits: dict, client_factory=None) -> dict:
+    """The quote block for one option idea. Never raises."""
+    try:
+        symbol = (symbol or (contract or {}).get("underlying") or "").upper()
+        if not _SYMBOL.match(symbol):
+            return build_quote(None, contract, limits)
+        chain = await fetch_chain(symbol, _expiry_iso(contract or {}), client_factory)
+        return build_quote(chain, contract, limits)
+    except Exception as exc:   # noqa: BLE001
+        _log.warning("idea_quote_failed error=%s", type(exc).__name__)
+        return build_quote(None, contract, limits)
+
+
+def block_reason(quote: dict | None) -> str | None:
+    """Why APPROVE is blocked (None when OK). Shown to the user; never silent."""
+    if not quote or quote.get("verdict") == OK:
+        return None
+    return f"Liquidity {quote.get('verdict')}: " + "; ".join(quote.get("reasons") or ["no live quote"])

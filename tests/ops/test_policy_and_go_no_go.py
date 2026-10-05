@@ -232,3 +232,11 @@ def test_yesterdays_bundle_is_checked_when_the_build_has_it(capsys):
     env.bundle = {"session": "2026-10-05", "exists": False, "complete": False, "reasons": []}
     code, out = verdict(env, capsys)
     assert code == 0 and "no session bundle" in out
+
+
+def test_replay_mode_while_the_market_is_closed_is_expected_but_not_in_session(capsys):
+    # 6 Oct 2026 02:33: the shipped settings keep replay on outside market hours and the Orchestrator switches it off from 09:00.
+    code, out = verdict(FakeEnv({"test-mode": (200, {"active": True, "market_session": "CLOSED"})}), capsys)
+    assert code == 0 and "switches itself off" in out
+    code, out = verdict(FakeEnv({"test-mode": (200, {"active": True, "market_session": "ACTIVE"})}), capsys)
+    assert code == 1 and "TEST/REPLAY" in out

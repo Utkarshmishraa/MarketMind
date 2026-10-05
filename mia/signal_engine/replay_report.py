@@ -35,6 +35,7 @@ from pathlib import Path
 from typing import Iterable, Optional, Sequence
 
 from . import bars as bars_mod
+from . import filters as filters_mod
 from . import scanner as scanner_mod
 from .bars import IST, bucket_end
 from .config import DEFAULT_CONFIG, MIA_ROOT, load_config
@@ -252,16 +253,18 @@ def run_symbol(symbol: str, bars_1m: list[Bar], cfg, eval_sessions: Optional[set
 
 
 def run_symbol_variants(symbol: str, bars_1m: list[Bar], cfgs: dict, eval_sessions: Optional[set] = None) -> dict:
-    """Replay one symbol through SEVERAL configs that differ only in ``scanner.prefilter`` (T-312): the bars, indicators and
-    price-action tracker are computed once, each variant has its own state machine and result. -> {variant name: SymbolResult}."""
+    """Replay one symbol through SEVERAL configs that differ only in ``scanner.prefilter`` (T-312) and/or ``candidate_filters``
+    (T-303): the bars, indicators and price-action tracker are computed once, each variant has its own state machine and result.
+    -> {variant name: SymbolResult}."""
     names = list(cfgs)
     cfg = cfgs[names[0]]
     for other in names[1:]:                     # the variants may differ ONLY in the pre-filter block
         a, b = cfg.as_dict(), cfgs[other].as_dict()
-        a["scanner"] = dict(a["scanner"], prefilter=None)
-        b["scanner"] = dict(b["scanner"], prefilter=None)
+        for d in (a, b):
+            d["scanner"] = dict(d["scanner"], prefilter=None)
+            d["candidate_filters"] = None
         if a != b:
-            raise ValueError("replay variants may differ only in scanner.prefilter")
+            raise ValueError("replay variants may differ only in scanner.prefilter and candidate_filters")
     results = {n: SymbolResult(symbol=symbol) for n in names}
     ind = cfg.rules.indicators
     rules = cfg.rules
@@ -301,6 +304,9 @@ def run_symbol_variants(symbol: str, bars_1m: list[Bar], cfgs: dict, eval_sessio
     tracker = scanner_mod.DayTracker(cfg.scanner)      # price-action facts of the day from CLOSED bars (shared by all variants)
     tracker_day: Optional[date] = None
     j = 0                                             # next 1m bar of the day not yet fed to the tracker
+    need_rvol = any(c.candidate_filters.rvol.enabled for c in cfgs.values())
+    profile_day: Optional[date] = None
+    profile = None                                    # time-of-day volume profile from the sessions BEFORE the current day (T-303)
 
     for bar5 in b5:
         close = to_ist(bar5.ts_open) + timedelta(minutes=BAR_MINUTES)
@@ -345,11 +351,17 @@ def run_symbol_variants(symbol: str, bars_1m: list[Bar], cfgs: dict, eval_sessio
             for res in results.values():
                 res.scan.setdefault(sess, {})[close.strftime("%H:%M")] = {"chg": chg, "tags": tags}
 
+        if need_rvol and profile_day != day:
+            profile_day = day
+            profile = scanner_mod.build_rvol_profile([b for d in days if d < day for b in by_day[d]], day,
+                                                     cfg.scanner.rvol_sessions, cfg.scanner.rvol_min_sessions)
         for name in names:
             vcfg, res = cfgs[name], results[name]
             st = states[name]
             pf = scanner_mod.prefilter_for(vcfg.scanner, price=bar5.c, pdc=pdc, tags=tags, tags_known=tags_known)
-            ctx = replace(base_ctx, prefilter=pf)
+            fin = filters_mod.build_inputs(vcfg.candidate_filters, today_1m=today_1m, close=close, profile=profile,
+                                           pdh=tracker.pdh, pdl=tracker.pdl)
+            ctx = replace(base_ctx, prefilter=pf, filters=fin)
 
             # binding-constraint diagnostics: exactly the states/bars where step() would evaluate the rules
             if in_eval and in_window and warm_all and pdc is not None:
@@ -729,6 +741,109 @@ def variant_configs(cfg) -> dict:
     return out
 
 
+# --- T-303: candidate-filter comparison (each filter off / on on the SAME data; nothing is tuned or enabled) ----------------------
+FILTER_VARIANTS = (("off", "all candidate filters OFF (the committed default)", {}),
+                   ("vwap", "VWAP side only", {"vwap_side": {"enabled": True}}),
+                   ("pdh_pdl", "PDH/PDL proximity only", {"pdh_pdl": {"enabled": True}}),
+                   ("rvol", "relative-volume minimum only", {"rvol": {"enabled": True}}),
+                   ("all", "all three filters on", {"vwap_side": {"enabled": True}, "pdh_pdl": {"enabled": True},
+                                                    "rvol": {"enabled": True}}))
+DEFAULT_FILTER_OUT = "docs/reviews/2026-10/14-candidate-filters-replay.md"
+
+
+def filter_variant_configs(cfg) -> dict:
+    """{name: Config} differing ONLY in ``candidate_filters.*.enabled``; the thresholds are the file's values (never tuned here)."""
+    from .config import parse_config
+    out = {}
+    for name, _label, on in FILTER_VARIANTS:
+        raw = cfg.as_dict()
+        cf = {k: dict(v, enabled=False) for k, v in raw["candidate_filters"].items()}
+        for k, v in on.items():
+            cf[k]["enabled"] = v["enabled"]
+        raw["candidate_filters"] = cf
+        out[name] = parse_config(raw, cfg.source)
+    return out
+
+
+def build_filter_report(*, variants: dict, cfg, args_line: str, data_dir: str, data_fingerprint: str, n_files: int,
+                        all_sessions: Sequence[str]) -> str:
+    """``variants``: {name: [SymbolResult]} from ``run_symbol_variants``. Pure formatting; one line per variant + the difference to off."""
+    sigs = {n: sorted((s for r in rs for s in r.signals), key=lambda s: (s["session"], s["close_ts"], s["symbol"], s["side"]))
+            for n, rs in variants.items()}
+    cf = cfg.candidate_filters
+    out: list[str] = []
+    w = out.append
+    w("# Candidate filters replay (T-303) - REPLAY, descriptive only\n")
+    w("> **Status: REPLAY data. Not live recommendations. UNPROVEN family, UNCALIBRATED thresholds, underlying only, no costs. "
+      "Nothing was tuned or enabled by this report; it describes what each optional filter would have removed on the same data.**\n")
+    w("## 1. Method\n")
+    w("- One replay (same bars, indicators, rules, state machine and outcome measurement as `08-signal-engine-replay.md`) per variant; "
+      "variants differ ONLY in `candidate_filters.*.enabled`:")
+    for name, label, _on in FILTER_VARIANTS:
+        w(f"  - `{name}`: {label}")
+    w(f"- Thresholds (file values, UNCALIBRATED): PDH/PDL proximity {cf.pdh_pdl.proximity_atr:g} ATR, relative volume >= "
+      f"{cf.rvol.min_ratio:g}x ({cfg.scanner.rvol_sessions}-session time-of-day profile). Each filter is one more fail-closed trigger "
+      "condition (unknown input = not satisfied); arming is unchanged.")
+    w("```")
+    w(args_line)
+    w("```")
+    w(f"- Data `{data_dir}` ({n_files} files), fingerprint `{data_fingerprint}`; sessions "
+      f"{all_sessions[0] if all_sessions else 'n/a'} to {all_sessions[-1] if all_sessions else 'n/a'} ({len(all_sessions)}).\n")
+    w("## 2. Results by variant\n")
+    w(_table(["Variant", *STAT_HEAD], [[n, *_stat_cells(sigs[n])] for n, *_ in FILTER_VARIANTS]) + "\n")
+    ids_off = {s["signal_id"] for s in sigs["off"]}
+    rows = []
+    for n, *_ in FILTER_VARIANTS[1:]:
+        ids_n = {s["signal_id"] for s in sigs[n]}
+        rows.append([f"{n}: removed (only in off)", *_stat_cells([s for s in sigs["off"] if s["signal_id"] not in ids_n])])
+        rows.append([f"{n}: added (only in this variant)", *_stat_cells([s for s in sigs[n] if s["signal_id"] not in ids_off])])
+    w("### Difference to the unfiltered replay\n")
+    w(_table(["Set", *STAT_HEAD], rows) + "\n")
+    w("**The family stays UNPROVEN and held by the backtest gate; every filter stays OFF. Samples are small and correlated: no "
+      "conclusion about any filter follows from this table.**")
+    return "\n".join(out).rstrip() + "\n"
+
+
+def filter_compare_main(args) -> int:
+    t0 = _time.monotonic()
+    cfg = load_config(args.config)
+    cfgs = filter_variant_configs(cfg)
+    data_dir = find_data_dir(args.data_dir)
+    files = sorted(data_dir.glob("*.json"))
+    if args.symbols:
+        want = {s.upper() for s in args.symbols}
+        files = [f for f in files if f.stem.upper() in want]
+    if not files:
+        raise SystemExit("no symbol files selected")
+    variants: dict = {name: [] for name in cfgs}
+    for f in files:
+        bars = load_minute_history(f, date(2100, 1, 1))
+        if not bars:
+            continue
+        eval_sessions: Optional[set] = None
+        if args.sessions:
+            days_f = sorted({to_ist(b.ts_open).date() for b in bars})
+            eval_sessions = {d.isoformat() for d in days_f[-args.sessions:]}
+        for name, res in run_symbol_variants(f.stem, bars, cfgs, eval_sessions).items():
+            variants[name].append(res)
+    all_sessions = sorted({d for r in variants["off"] for d in r.sessions})
+    out_arg = args.out or DEFAULT_FILTER_OUT
+    cmd = ("python -m signal_engine.replay_report --filter-compare --out " + out_arg
+           + (f" --sessions {args.sessions}" if args.sessions else "") + (" --symbols " + " ".join(args.symbols) if args.symbols else ""))
+    text = build_filter_report(variants=variants, cfg=cfg, args_line="cd /mnt/d/Projects/MarketMind/mia && /opt/marketmind/mia/.venv/bin/" + cmd,
+                               data_dir=str(data_dir).replace("\\", "/"), data_fingerprint=fingerprint(files), n_files=len(files),
+                               all_sessions=all_sessions)
+    out = Path(out_arg)
+    if not out.is_absolute():
+        out = MIA_ROOT.parent / out
+    out.parent.mkdir(parents=True, exist_ok=True)
+    with open(out, "w", encoding="utf-8", newline="\n") as fh:
+        fh.write(text)
+    print(f"wrote {out} ({', '.join(f'{n}: {sum(len(r.signals) for r in rs)}' for n, rs in variants.items())} signals, "
+          f"{_time.monotonic() - t0:.0f}s)")
+    return 0
+
+
 def _stat_cells(rows: Sequence[dict]) -> list:
     meas = [s for s in rows if s["outcome"]["status"] == "OK"]
     m1, m15 = summarize_outcomes(meas, 1.0), summarize_outcomes(meas, 1.5)
@@ -932,7 +1047,12 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
     ap.add_argument("--prefilter-compare", action="store_true",
                     help="T-312: replay the SAME data with the pre-filter off / on / on + require_tag and write the comparison "
                          "report to --out (default docs/reviews/2026-10/10-prefilter-replay.md)")
+    ap.add_argument("--filter-compare", action="store_true",
+                    help="T-303: replay the SAME data with each optional candidate filter off / on and write the comparison "
+                         "report to --out (default docs/reviews/2026-10/14-candidate-filters-replay.md). Does not tune or enable anything.")
     args = ap.parse_args(argv)
+    if args.filter_compare:
+        return filter_compare_main(args)
     if args.prefilter_compare:
         return compare_main(args)
     if not args.out:

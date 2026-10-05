@@ -134,6 +134,7 @@ def load_universe(cfg, mia_root: Path, insight_cache: Optional[Path] = None, his
     want_stocks = cfg.universe.stocks == "fno_all"
     tokens: Dict[str, int] = {}
     kinds: Dict[str, str] = {}
+    paths: Dict[str, Path] = {}
     for f in files:
         h = _history_header(f)
         if not h:
@@ -142,11 +143,22 @@ def load_universe(cfg, mia_root: Path, insight_cache: Optional[Path] = None, his
         if (kind == "STOCK" and want_stocks) or (kind == "INDEX" and sym in wanted_indices):
             tokens[sym] = h["instrument_token"]
             kinds[sym] = kind
+            paths[sym] = f
     if not tokens:
         raise NoUniverse("NO_UNIVERSE (run marketmind data bootstrap)")
     # indices first, then stocks alphabetically, cap at max_symbols (indices always kept)
     idx = [s for s in tokens if kinds[s] == "INDEX"]
     stocks = sorted(s for s in tokens if kinds[s] == "STOCK")[: max(0, cfg.universe.max_symbols - len(idx))]
+    ucfg = getattr(getattr(cfg, "scanner", None), "universe", None)
+    if want_stocks and ucfg is not None and ucfg.mode == "liquidity_top_n":          # T-306 (default mode is fno_all: unchanged)
+        from .universe_rank import rank_files
+        ranked = rank_files({s: paths[s] for s in tokens if kinds[s] == "STOCK"}, ucfg.top_n, ucfg.lookback_sessions, ucfg.min_sessions)
+        if ranked["selected"]:
+            stocks = [r["symbol"] for r in ranked["selected"]]
+            _emit("universe_ranked", version=ranked["version"], selected=len(stocks), pool=ranked["pool"],
+                  excluded=len(ranked["excluded"]))
+        else:                                                                         # nothing rankable: keep the current list, say so
+            _emit("universe_rank_fallback", reason="no stock has volume history", pool=ranked["pool"])
     keep = set(idx) | set(stocks)
     tokens = {s: t for s, t in tokens.items() if s in keep}
     kinds = {s: k for s, k in kinds.items() if s in keep}

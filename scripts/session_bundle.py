@@ -288,10 +288,11 @@ def mirror(folder: Path, day: str, rep: Reporter) -> dict:
 
 
 # ── run ──────────────────────────────────────────────────────────────────────
-def default_day() -> str:
-    """Latest weekday session at or before today (IST)."""
-    d = datetime.now(IST).date()
-    if datetime.now(IST).time() < dtime(15, 30) and d.weekday() < 5:
+def default_day(now: datetime | None = None) -> str:
+    """Latest weekday session at or before today (IST). `now` is a test seam (T-332 clock drill)."""
+    now = (now or datetime.now(IST)).astimezone(IST)
+    d = now.date()
+    if now.time() < dtime(15, 30) and d.weekday() < 5:
         d -= timedelta(days=1)
     while d.weekday() >= 5:
         d -= timedelta(days=1)

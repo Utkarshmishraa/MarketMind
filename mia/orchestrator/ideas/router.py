@@ -80,6 +80,20 @@ def build_router(config, service: IdeasService, live: IdeaStore) -> APIRouter:
     if getattr(live, "catalogue_source", None) is None:
         live.catalogue_source = catalogue_snapshot
 
+    def _underlying_token(name):
+        """NSE instrument token for an underlying or index name from the cached catalogue (no Kite call); None if unknown."""
+        rows, _ = catalogue_snapshot()
+        for r in rows or []:
+            if r.get("symbol") == name and r.get("exchange") == "NSE":
+                return r.get("instrument_token")
+        return None
+
+    try:   # T-331: closed 5m bars for the early-exit warning come from the idea passes' own cache, never a fetch
+        from orchestrator.ideas import early_exit
+        early_exit.set_bars_source(early_exit.cache_bars_source(service.cache, _underlying_token))
+    except Exception:  # noqa: BLE001 - without it the bar-based causes report "no bar source wired"
+        pass
+
     def run_sweep(store: IdeaStore) -> None:
         """T-229 lapse sweep on live reads. A rule that cannot be read leaves rows untouched and is logged."""
         if store is not live:
@@ -145,8 +159,10 @@ def build_router(config, service: IdeasService, live: IdeaStore) -> APIRouter:
                             session=session.isoformat() if session else None,
                             events="compact" if filtered and events == "none" else events,
                             offset=0 if filtered else offset)
+        from orchestrator.ideas.level_check import annotate_levels   # T-335: read-time only, nothing is rewritten
         for item in items:
             item["segment"] = idea_segment(item)
+            annotate_levels(item)
         if notified_only:
             items = [i for i in items if i.get("notify", True)
                      and any(e["event_id"] not in set(i.get("silent_events") or []) for e in i["events"])]
@@ -360,6 +376,15 @@ def build_router(config, service: IdeasService, live: IdeaStore) -> APIRouter:
                                "day_state": None, "day_state_reason": None, "backtest": item["backtest"],
                                "ban": ban_status(day)}
                     subject = risk_gate.subject_from_item(item, idea)
+                    if (mode == "live" and subject.get("kind") == "OPTION" and item.get("status") == "PENDING_APPROVAL"
+                            and subject.get("event_type") in set(gate.get("entry_events") or [])):
+                        # T-278/T-318 (R-092): a live quote (Insight chain, cached, loopback) is needed to approve.
+                        from orchestrator.ideas import liquidity
+                        item["liquidity"] = await liquidity.option_quote(
+                            (idea or {}).get("symbol") or item.get("symbol"), subject.get("contract"),
+                            risk.get("option_quality") or {})
+                        if liquidity.block_reason(item["liquidity"]):
+                            item["blocked_by"] = ["LIQUIDITY_" + item["liquidity"]["verdict"]]
                     if source == "TRACKER":
                         if not getattr(config, "trade_tracker_url", None):
                             context["day_state_reason"] = "Trade Tracker not configured"
@@ -380,6 +405,7 @@ def build_router(config, service: IdeasService, live: IdeaStore) -> APIRouter:
                         context["day_state_reason"] = (f"idea_gate.daily_loss_source.{mode} not configured"
                                                        if source is None else "today's realised loss is unknown")
                     item["risk_gate"] = risk_gate.evaluate(subject, context, risk)
+                    _flag_invalid_levels(item, subject, idea)
                 except Exception as exc:
                     item["risk_gate"] = {"verdict": "UNAVAILABLE", "checks": [], "config_source": None,
                                          "reasons": [f"risk gate could not be evaluated ({type(exc).__name__})"]}
@@ -390,6 +416,17 @@ def build_router(config, service: IdeasService, live: IdeaStore) -> APIRouter:
             for item in items:
                 item.setdefault("risk_gate", {"verdict": "UNAVAILABLE", "checks": [], "config_source": None,
                                               "reasons": ["risk gate could not be evaluated"]})
+
+    def _flag_invalid_levels(item: dict, subject: dict, idea: dict | None) -> None:
+        """T-335: an entry card whose levels are incoherent is never approvable (blocked_by INVALID_LEVELS)."""
+        from orchestrator.ideas.level_check import ENTRY_TYPES, levels_issue
+        if item.get("status") != "PENDING_APPROVAL" or subject.get("event_type") not in ENTRY_TYPES:
+            return
+        side = "BUY" if subject.get("kind") == "OPTION" else (item.get("payload") or {}).get("side") or (idea or {}).get("side")
+        issue = levels_issue(side, subject.get("entry"), subject.get("stop"), subject.get("targets"))
+        if issue:
+            item["blocked_by"] = [*(item.get("blocked_by") or []), "INVALID_LEVELS"]
+            item["levels_issue"] = issue
 
     def idea_backtest(item: dict, idea: dict | None) -> dict:
         """T-190: precomputed historical backtest for this idea's (symbol, family, option side); read-only and fast
@@ -466,6 +503,13 @@ def build_router(config, service: IdeasService, live: IdeaStore) -> APIRouter:
         if item is not None:
             annotated = [dict(item)]
             await annotate_gate(store, annotated, mode)
+            from orchestrator.ideas import liquidity
+            blocked = liquidity.block_reason(annotated[0].get("liquidity"))
+            if blocked:   # T-278/T-318: no approval without a live, liquid quote; never silent, no override
+                raise HTTPException(409, blocked + ". Approval needs a live quote that meets the option_quality limits.")
+            if "INVALID_LEVELS" in (annotated[0].get("blocked_by") or []):   # T-335: no override
+                raise HTTPException(409, f"INVALID_LEVELS: {annotated[0].get('levels_issue')}. The entry, stop and "
+                                         "target of this idea are not coherent, so it cannot be approved.")
         if gate.get("mode") == "enforce":
             if item is not None:
                 verdict = annotated[0].get("risk_gate") or {}

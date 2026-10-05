@@ -11,6 +11,7 @@ from hashlib import sha256
 from pathlib import Path
 from typing import Iterator
 
+from orchestrator.ideas.level_check import ENTRY_TYPES, levels_issue
 from orchestrator.ideas.lifecycle import Idea
 from orchestrator.ideas.messages import render
 from orchestrator.ideas.series import IST, Bar
@@ -353,6 +354,13 @@ class IdeaStore:
                              "bar_time": event.at.isoformat(), "detected_at": now,
                              "seconds": round((detected - event.at).total_seconds(), 1)})
                     if not idea.notify or event.event_id in idea.silent_events:
+                        continue
+                    if event.type in ENTRY_TYPES and "stop" in event.detail and levels_issue(
+                            idea.side, event.price, event.detail.get("stop"), event.detail.get("targets")):
+                        # T-335: the event stays as evidence but an entry with incoherent levels never reaches the inbox
+                        _log.warning("idea_levels_invalid idea_id=%s event=%s issue=%s", idea.idea_id, event.type,
+                                     levels_issue(idea.side, event.price, event.detail.get("stop"),
+                                                  event.detail.get("targets")))
                         continue
                     if not test and hold is None:
                         triggered.append((idea_payload(idea), event))

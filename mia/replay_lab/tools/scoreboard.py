@@ -235,6 +235,10 @@ def label_trades(trades: list[dict], bars: PremiumBars, cfg: dict) -> None:
             t["outcome"] = "NO_DATA"
             t["label"] = {"reason": "contract not in catalogue"}
             continue
+        if t.get("stop") is None or not t.get("entry"):   # T-335: no stop / entry recorded: unlabelled, never guessed
+            t["outcome"] = "NO_DATA"
+            t["label"] = {"reason": "invalid levels (entry or stop missing)"}
+            continue
         series, fine, interval = bars.get(t["tradingsymbol"])
         window, until = horizon_bars(series, t["entry_at"], sessions)
         rules = dict(rules_base, fine_bars=fine if interval != "1minute" else [], until=until,

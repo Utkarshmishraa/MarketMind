@@ -1610,7 +1610,6 @@ return ( <PageFrame
     {loading ? 'Refreshing…' : 'Refresh settings'}
   </button>
 </div>
-<RulesAndLimits /> {/* R-091: read-only catalogue of every rule and limit */}
 {/* Broker Connections */}
 <section className={styles.section}
 style={{
@@ -3375,6 +3374,7 @@ required
       </table>
     </section>
   )}
+<section aria-label="Rules and limits"><RulesAndLimits /></section> {/* R-091: its own LAST tab in the section deck (a bare component is not a <section> node, so it used to stay visible above every tab) */}
 </PageFrame>
 );
 }

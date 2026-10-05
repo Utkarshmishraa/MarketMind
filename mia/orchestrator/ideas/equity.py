@@ -70,7 +70,7 @@ def daily_contexts(symbol: str, bars: list[Bar]) -> list[DailyContext]:
             rsi=rsis[i], atr=atrs[i], macd_hist=hist[i],
             volume_ratio=bar.volume / avg_vol if avg_vol else None, avg_volume20=avg_vol, turnover_cr=turnover,
             hh20=hh20[i], hh50=hh50[i], hh252=hh252[i], ll20=ll20[i], ll50=ll50[i], low3=low3[i], high3=high3[i],
-            ret20=bar.close / bars[i - 20].close - 1 if i >= 20 else None, sessions=i + 1))
+            ret20=bar.close / bars[i - 20].close - 1 if i >= 20 and bars[i - 20].close else None, sessions=i + 1))   # a zero close in the history (bad bar) is unknown, not a crash (6 Oct backtest_run ZeroDivisionError)
         volume_sum += bar.volume
         turnover_sum += bar.close * bar.volume
         if i >= 20:

@@ -10,7 +10,7 @@ from orchestrator import risk_budget as rb
 RISK = {"trading": {"max_risk_per_trade_rupees": 1500, "max_daily_loss_rupees": 2500}}
 CFG = {"max_capital_per_trade_pct": 100, "max_capital_per_trade_pct_max": 100, "risk_pct": 1.0, "risk_pct_min": 0.5, "risk_pct_max": 2.0, "daily_limit_r": 3, "confirmed_by_user": False,
        "allowance": {"include_costs": False, "include_slippage": False},
-       "expectancy": {"wilson_z": 1.645, "kelly_fraction": 0.25}}
+       "expectancy": {"wilson_z": 1.96, "kelly_fraction": 0.25}}
 
 
 def test_unknown_equity_is_null_never_guessed():

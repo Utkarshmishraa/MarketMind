@@ -17,7 +17,8 @@ tiers:
     events: [STOP_HIT, TRAILING_STOP_HIT, LIMIT_LOSS_EXIT, DAILY_LIMIT_REACHED]
   action:                           # visible, no sound, grouped by symbol + type with a count, quiet dot only
     events: [TARGET_1_HIT, TARGET_2_HIT, TARGET_3_HIT, TARGET_HIT, TARGET_REACHED, TRAIL_MOVED, STOP_TRAILED,
-             STOP_TO_COST, STOP_NEAR, LIMIT_STOP_ADVISED]   # LIMIT_STOP_ADVISED is retired (R-083) but old rows remain
+             STOP_TO_COST, STOP_NEAR, LIMIT_STOP_ADVISED,   # LIMIT_STOP_ADVISED is retired (R-083) but old rows remain
+             EARLY_EXIT_WARNING]            # T-331 (R-096): "consider exiting before the stop"; grouped, quiet, never a sound
   # info: PERSONAL_OPENED, PERSONAL_CLOSED, engine/scanner/batch notices, idea lifecycle notes (IDEA_EXPIRED, ...)
   held:
     categories: [PERSONAL_TRADE, TRADE]   # alert categories that are about the user's own / approved positions

@@ -809,6 +809,12 @@ class PicksService:
                 self.state = await asyncio.to_thread(self.store.load, session)
             state = self.state
             weekday = local.weekday() < 5
+            if weekday:
+                try:   # a weekday exchange holiday is not a session (committee 6 Oct: picks.py used the weekday only)
+                    from orchestrator.session import MarketSessionEngine
+                    weekday = bool(MarketSessionEngine().is_market_open_today(local.date()))
+                except Exception:  # noqa: BLE001 - an unreadable calendar keeps the weekday rule
+                    pass
             after_end = local.time() >= cfg["session_end"]
             notes: list[str] = []
             scanner_reply = await self.fetch("/scanner")
