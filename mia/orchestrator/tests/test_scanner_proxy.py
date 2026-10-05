@@ -1,5 +1,5 @@
 """R-088 / T-310 / T-311: the Orchestrator's loopback proxies for the engine's scanner and per-stock indicators.
-Display only: GET-only, symbol validation, engine down -> 502 with engine: UNREACHABLE. No network: httpx is faked where the
+Display only: GET-only, symbol validation, engine down -> 200 with engine: UNREACHABLE. No network: httpx is faked where the
 engine should answer."""
 from types import SimpleNamespace
 
@@ -48,11 +48,11 @@ SCANNER_BODY = {"as_of": "2026-10-06T10:15:02+05:30", "session_open": True, "mod
                 "falling": [], "breakouts": [], "breakdowns": []}
 
 
-def test_scanner_proxy_reports_unreachable_engine_as_502_with_a_stale_shaped_body(tmp_path, cfg_file):
+def test_scanner_proxy_reports_unreachable_engine_as_200_with_a_stale_shaped_body(tmp_path, cfg_file):
     h = Harness(tmp_path, cfg_file("observe"))
     reply = h.call("GET", "/api/orchestrator/scanner")
     body = reply.json()
-    assert reply.status_code == 502 and body["engine"] == "UNREACHABLE" and body["stale"] is True
+    assert reply.status_code == 200 and body["engine"] == "UNREACHABLE" and body["stale"] is True
     assert body["reason"] == "ENGINE_UNREACHABLE" and body["rising"] == [] and body["falling"] == []
     assert body["counts"] == {"rising": 0, "falling": 0, "flat": 0, "breakout": 0, "breakdown": 0}
     assert body["as_of"].endswith("+05:30")
@@ -70,13 +70,13 @@ def test_scanner_proxy_passes_the_engine_body_through(tmp_path, cfg_file, monkey
 def test_scanner_proxy_treats_a_broken_engine_as_unreachable(tmp_path, cfg_file, monkeypatch, engine_reply):
     fake_httpx(monkeypatch, *engine_reply)
     reply = Harness(tmp_path, cfg_file("observe")).call("GET", "/api/orchestrator/scanner")
-    assert reply.status_code == 502 and reply.json()["engine"] == "UNREACHABLE"
+    assert reply.status_code == 200 and reply.json()["engine"] == "UNREACHABLE"
 
 
 def test_scanner_proxy_engine_transport_error(tmp_path, cfg_file, monkeypatch):
     fake_httpx(monkeypatch, raises=httpx.ConnectError("refused"))
     reply = Harness(tmp_path, cfg_file("observe")).call("GET", "/api/orchestrator/scanner")
-    assert reply.status_code == 502 and reply.json()["reason"] == "ENGINE_UNREACHABLE"
+    assert reply.status_code == 200 and reply.json()["reason"] == "ENGINE_UNREACHABLE"
 
 
 def test_indicators_proxy_unreachable_engine(tmp_path, cfg_file):
@@ -124,6 +124,6 @@ def test_full_app_serves_the_proxies(tmp_path, monkeypatch):
     from orchestrator.tests.test_runtime import make_settings
     with TestClient(create_app(make_settings(tmp_path / "orchestrator.sqlite3", insight=False))) as client:
         scan = client.get("/api/orchestrator/scanner")
-        assert scan.status_code == 502 and scan.json()["engine"] == "UNREACHABLE" and scan.json()["rising"] == []
+        assert scan.status_code == 200 and scan.json()["engine"] == "UNREACHABLE" and scan.json()["rising"] == []
         assert client.get("/api/orchestrator/indicators/ABC").status_code == 502
         assert client.get("/api/orchestrator/indicators/not valid").status_code == 422

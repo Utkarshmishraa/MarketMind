@@ -420,10 +420,10 @@ def build_router(config, service, live, *, now: Callable[[], datetime] | None = 
 
     @router.get("/api/orchestrator/scanner")
     async def scanner_proxy():
-        """Display-only scanner lists from the engine. Engine down -> 502 with a stale-shaped body and engine: UNREACHABLE."""
+        """Display-only scanner lists from the engine. Engine down -> 200 with a stale-shaped body and engine: UNREACHABLE."""
         got = await engine_get("/scanner")
         if got is None or got[0] != 200 or not isinstance(got[1], dict):
-            return JSONResponse(status_code=502, content={
+            return JSONResponse(status_code=200, content={
                 "engine": "UNREACHABLE", "stale": True, "reason": "ENGINE_UNREACHABLE", "mode": "observe",
                 "session_open": False, "as_of": clock().astimezone(IST).replace(microsecond=0).isoformat(),
                 "thresholds": {}, "universe": 0, "ticking": 0, "context": [],
