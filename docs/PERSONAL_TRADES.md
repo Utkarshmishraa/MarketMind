@@ -45,8 +45,23 @@ Tracker ──POST /api/orchestrator/inbox/personal-events──► Orchestrator
   for the entry implied volatility and says so in `notes`.
 - Fill pairs in the history endpoint are same-day FIFO (`same-day-fifo-v1`). Overnight positions are not
   reconstructed; they appear as `unmatched_quantity`.
-- The exit price of a closed personal trade is Kite's day-average exit (`KITE_DAY_AVERAGE_EXIT`) when the net
-  row is still there. Otherwise it is the last polled LTP (`LAST_POLLED_LTP`), which is approximate.
+- **Fills basis (T-253, R-083; replaces the Kite day-average basis).** Every per-leg figure comes from the day's
+  executed fills (Athena `GET /broker/kite/trade-journal`, read-only), computed once in
+  `trade_tracker/fills_basis.py` (`FILLS_FIFO_V1`). Kite's day-average buy/sell price is never used: on 5 Oct it showed
+  the closed P&L at 3.3x the true figure with the wrong sign on 2 legs.
+  - **leg** = one flat-to-flat run in one contract. A re-entry is a new leg with its own entry time and price; a fill
+    that flips the sign closes one leg and opens the next.
+  - **trade** = a completed leg. `day.trades` counts completed legs; `day.entries_today` counts legs opened today.
+  - **realised** is FIFO (each exit matched against the oldest open lots at their own prices); **open average** is the
+    weighted average of the lots still open; `anchor_entry` is the first fill's price and is what the rule levels
+    hang from (adding size never moves the stop or the targets).
+  - **carried** positions use the carry price derived from Kite's net average and the day fills (or, when flat, from
+    Kite's realised). When it cannot be derived the leg's figures are `null` ("—"), never 0.
+  - A contract whose fills do not add up to Kite's net quantity, or a read of fills that fails, falls back to Kite's
+    net average for the open row (`avg_basis: KITE_NET_AVERAGE`), open P&L is still (LTP - average) x quantity, and
+    realised / closed P&L are `null`. A closed leg without fills exits at the last polled LTP (`LAST_POLLED_LTP`) and
+    its P&L is unknown.
+  - Costs: `config/costs.yaml` per completed leg (bought options only); other kinds report gross only.
 - Net P&L uses `config/costs.yaml` through `replay_lab.outcomes.costs_for`. That file covers **bought options
   only**. Other kinds report gross P&L, `net_pnl: null` and a reason.
 - Short options get no rule levels: MIA's option rules cover bought options only. They are still tracked
@@ -277,8 +292,18 @@ Each poll does the following:
 | `TARGET_n_HIT` | LTP at or through target n | Once each |
 | `TRAIL_MOVED` | The Orchestrator's trailing rule raised the stop (bought options, `exits.trailing.mode: apply`) | Once per new stop |
 | `PERSONAL_CLOSED` | A successful read no longer lists the position (quantity 0 or gone), or its side flipped | Once |
-| `LIMIT_STOP_ADVISED` | The rule stop risks more than the per-trade limit; advises the stop that keeps the loss inside it (T-226) | Once per position; again only when averaging / a partial fill moves that stop by ≥ `PERSONAL_LIMIT_READVISE_PCT_OF_RISK` % of limit ÷ quantity |
-| `LIMIT_LOSS_EXIT` | LTP reached the limit stop | Once per advice |
+| `DAILY_LIMIT_REACHED` | The day's realised loss (fills basis) reached `max_daily_loss_rupees` (risk.yaml, via the levels payload). Information only, blocks nothing (standard circuit-breaker convention; trading-domain decision 2). Switch: `PERSONAL_DAILY_LIMIT_ALERT` (default on) | Once per day |
+
+**Retired (R-083, user decision 5 Oct: "don't tighten anything for me - it should be all market standard").**
+`LIMIT_STOP_ADVISED` and `LIMIT_LOSS_EXIT` are no longer produced and there is no TIGHTEN verdict. Events already
+stored keep their type and the UI labels them "retired rule". The only stops shown or alerted are the technical rule
+stop and its trail. The per-trade budget is sizing information (see `sizing` below).
+
+Alert rules (T-253): each alert is evaluated against the leg's own `anchor_entry` and current stop; each fires at most
+once per leg per level (event id = leg id + type + level); no price alert is raised from an undated quote, one older
+than `PERSONAL_QUOTE_MAX_AGE_SECONDS` (180) or one outside the session window. Every event records `quote_at`,
+`emitted_at` and `latency_seconds` (the positions read carries one timestamp: Athena's fetch time of `last_price`).
+Trails only ever move toward price; adding size never moves a stop or target.
 
 Event payload (posted to the inbox):
 
@@ -317,12 +342,27 @@ Returns open positions plus those closed today (IST):
 
 T-229 additions:
 
-- `?status=open|closed|all` filters the list. The default `all` keeps the earlier behaviour, and `?open_only=true`
-  is the same as `status=open`.
-- Each item also carries `first_seen` and `verdict: {action, tone, stop, headline}` (HOLD / TIGHTEN / BOOK / EXIT).
-  The verdict is `null` for closed positions and when LTP, entry or stop is unknown.
-- `trade_tracker.personal_trades.verdict_for` computes the verdict. It ports Athena's `positionAdvice`, and
-  `trade_tracker/tests/test_position_verdict.py` checks parity.
+- `?status=open|closed|all` filters the list. **The default is now `open`** (T-253: live views show open positions;
+  closed legs of today are `status=closed`, with their own per-leg P&L). `?open_only=true` is the same as `status=open`.
+- The response carries `day`, the ONE day summary every UI shows (Orchestrator Active trades, Athena Personal trades,
+  the monitor's `closed_today`): `{trades, open_legs, entries_today, entries_limit, entries_label, wins, losses,
+  realised, unrealised, total, costs}`. "N entries today (limit 2)" is information only; nothing is blocked. Any figure
+  that needs an unknown leg figure is `null`. `GET /api/tracker/personal/day` returns the same block alone.
+- Each item carries `name` (Zerodha display name; `tradingsymbol` stays the raw symbol for copying), `leg_no`,
+  `avg_price` / `avg_basis`, `anchor_entry`, `pnl` (open P&L = (LTP - average) x quantity), `realised`, `unrealised`,
+  `leg_pnl`, `pnl_basis`, `verdict` and `sizing`.
+- **ONE verdict (server side)**: `verdict: {action, tone, stop, headline, reason}` with `action` HOLD / BOOK / EXIT,
+  from the technical rule stop, its trail and the targets only; `null` for closed positions and when LTP, entry or stop
+  is unknown. EXIT = LTP at or through the stop or trailing stop, or every target reached. At T1 with a single lot "book
+  part" is not offered: HOLD with "T1 reached: trail stop at <level>" (the lifecycle rule moves the stop to entry at
+  T1, or to the trail when it is higher); BOOK is offered only with two or more lots. Levels stay anchored to the first
+  entry. `trade_tracker.personal_trades.verdict_for` is the only implementation; the Athena client renders it
+  (the client `positionAdvice` was removed).
+- **`sizing`** (R-083), information only, never a stop or an exit instruction: `{budget, risk_at_stop, one_lot_risk,
+  lots_that_fit, flag, text}`. `risk_at_stop` is the held quantity x |average - rule stop|; `lots_that_fit` =
+  floor(budget / one-lot risk); `flag` is `OVER_BUDGET` ("over budget: N lots fit") or `SKIP_SIZE` ("skip: one lot
+  exceeds the budget"). The Orchestrator levels `risk` block carries the same `budget`, `lots_that_fit`, `size_flag`
+  and `max_trades_per_day`.
 
 ### `GET /api/tracker/personal/trades?from=YYYY-MM-DD&to=YYYY-MM-DD`
 
@@ -362,7 +402,8 @@ calls closer together than `PERSONAL_SYNC_MIN_SECONDS` get 429.
 | `ORCHESTRATOR_API_BASE_URL` [http://127.0.0.1:8001] | Tracker | Orchestrator base URL (local only) |
 | `PERSONAL_TRADES_INBOX_PATH` [/api/orchestrator/inbox/personal-events] | Tracker | Inbox path; empty means no delivery |
 | `PERSONAL_STOP_NEAR_PCT_OF_RISK` [25] | Tracker | STOP_NEAR threshold, as % of the initial risk |
-| `PERSONAL_LIMIT_READVISE_PCT_OF_RISK` [25] | Tracker | Re-advise LIMIT_STOP_ADVISED only when the limit stop moves by at least this % of limit ÷ quantity |
+| `PERSONAL_QUOTE_MAX_AGE_SECONDS` [180] | Tracker | No price alert from a quote older than this (or off-session) |
+| `PERSONAL_DAILY_LIMIT_ALERT` [true] | Tracker | Raise the one DAILY_LIMIT_REACHED information alert |
 | `PERSONAL_LEVELS_RETRY_SECONDS` [300] | Tracker | Wait before asking again after UNAVAILABLE levels |
 | `PERSONAL_SYNC_MIN_SECONDS` [10] | Tracker | Minimum gap between manual syncs |
 | `PERSONAL_TRADES_HTTP_TIMEOUT_SECONDS` [10] | Tracker | Upstream HTTP timeout |

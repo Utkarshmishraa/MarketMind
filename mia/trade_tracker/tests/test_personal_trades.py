@@ -23,6 +23,10 @@ class Upstream:
     def __init__(self):
         self.ltp, self.open, self.athena_status = 52.0, True, 200
         self.limit = 7000  # per-trade limit above the 6,300 rule risk, so only the limit test sees LIMIT_* events
+        self.clock: datetime | None = None
+        self.fills: list[dict] | None = None   # None: the trade-journal endpoint is unavailable (404)
+        self.positions_body: dict | None = None   # explicit Athena body for scenario tests
+        self.daily_limit, self.max_trades = 2500, 2
         self.calls: list[tuple[str, str, dict | None]] = []
         self.inbox: list[dict] = []
 
@@ -40,9 +44,17 @@ class Upstream:
             assert request.method == "GET"
             if self.athena_status != 200:
                 return httpx.Response(self.athena_status, json={"detail": "Kite session not valid on this machine today (T-207)"})
+            as_of = (self.clock or datetime.now(timezone.utc)).astimezone(timezone.utc).isoformat()
+            if self.positions_body is not None:
+                return httpx.Response(200, json={"status": "AVAILABLE", "as_of": as_of, **self.positions_body})
             open_rows = [self.position()] if self.open else []
-            return httpx.Response(200, json={"status": "AVAILABLE", "open": open_rows,
+            return httpx.Response(200, json={"status": "AVAILABLE", "as_of": as_of, "open": open_rows,
                                              "net": open_rows or [self.position(0)], "day": []})
+        if request.url.path == "/broker/kite/trade-journal":
+            assert request.method == "GET"
+            if self.fills is None:
+                return httpx.Response(404)
+            return httpx.Response(200, json={"status": "AVAILABLE", "items": self.fills})
         if request.url.path == "/api/orchestrator/levels":
             trail = (body or {}).get("trail_state")
             moved = bool(trail and trail.get("peak", 0) >= 55.5)
@@ -55,6 +67,7 @@ class Upstream:
                              "state": {"peak": (trail or {}).get("peak"), "stop": stop, "trail_level": 61.0 if moved else None,
                                        "notices": 1 if moved else 0, "targets_hit": 0}},
                 "risk": {"rupees_to_stop": 6300.0, "per_trade_limit": self.limit, "within_limit": 6300.0 <= self.limit,
+                         "daily_limit": self.daily_limit, "max_trades_per_day": self.max_trades,
                          "reward_risk_t1": 1.0}})
         if request.url.path == "/api/orchestrator/inbox/personal-events":
             self.inbox.append(body)
@@ -80,14 +93,25 @@ def run(coro):
     return asyncio.run(coro)
 
 
+def sync(upstream, tracker, now=None, **kw):
+    """One poll; the mocked positions read is stamped with the same clock (the quote time of T-253)."""
+    upstream.clock = now
+    return tracker.sync_once(now, **kw)
+
+
+def fill(side, qty, price, at, trade_id, symbol="APLAPOLLO26OCT2140PE"):
+    return {"trade_id": trade_id, "order_id": trade_id, "symbol": symbol, "exchange": "NFO", "product": "NRML",
+            "side": side, "quantity": qty, "price": price, "at": at.astimezone(timezone.utc).isoformat()}
+
+
 def types(tracker):
-    return [e["type"] for item in tracker.positions(NOW)["items"] for e in item["events"]]
+    return [e["type"] for item in tracker.positions(NOW, "all")["items"] for e in item["events"]]
 
 
 def test_open_levels_once_events_deduped_and_delivered(setup):
     tracker, upstream, repo = setup
-    run(tracker.sync_once(NOW))
-    run(tracker.sync_once(NOW + timedelta(minutes=1)))
+    run(sync(upstream, tracker, NOW))
+    run(sync(upstream, tracker, NOW + timedelta(minutes=1)))
     view = tracker.positions(NOW)["items"][0]
     assert view["source"] == "PERSONAL" and view["status"] == "OPEN" and view["lots"] == 2
     assert view["levels"]["stop"] == 42.0 and view["levels"]["targets"] == [60.0, 65.0, 72.0]
@@ -107,46 +131,47 @@ def test_open_levels_once_events_deduped_and_delivered(setup):
 
 def test_stop_near_then_stop_hit_once_each(setup):
     tracker, upstream, _ = setup
-    run(tracker.sync_once(NOW))
+    run(sync(upstream, tracker, NOW))
     upstream.ltp = 44.0  # 2 points above the stop = 22% of the 9-point risk (threshold 25%)
-    run(tracker.sync_once(NOW + timedelta(minutes=1)))
-    run(tracker.sync_once(NOW + timedelta(minutes=2)))
+    run(sync(upstream, tracker, NOW + timedelta(minutes=1)))
+    run(sync(upstream, tracker, NOW + timedelta(minutes=2)))
     upstream.ltp = 41.5
-    run(tracker.sync_once(NOW + timedelta(minutes=3)))
-    run(tracker.sync_once(NOW + timedelta(minutes=4)))
+    run(sync(upstream, tracker, NOW + timedelta(minutes=3)))
+    run(sync(upstream, tracker, NOW + timedelta(minutes=4)))
     assert types(tracker) == ["PERSONAL_OPENED", "STOP_NEAR", "STOP_HIT"]
     assert [e["event_type"] for e in upstream.inbox] == ["PERSONAL_OPENED", "STOP_NEAR", "STOP_HIT"]
 
 
 def test_target_and_trailing_then_close_with_net_pnl(setup):
     tracker, upstream, _ = setup
-    run(tracker.sync_once(NOW))
+    run(sync(upstream, tracker, NOW))
     upstream.ltp = 61.0
-    run(tracker.sync_once(NOW + timedelta(minutes=5)))
-    run(tracker.sync_once(NOW + timedelta(minutes=6)))
+    run(sync(upstream, tracker, NOW + timedelta(minutes=5)))
+    run(sync(upstream, tracker, NOW + timedelta(minutes=6)))
     assert types(tracker) == ["PERSONAL_OPENED", "TARGET_1_HIT", "TRAIL_MOVED"]
     view = tracker.positions(NOW)["items"][0]
     assert view["levels"]["current_stop"] == 54.25 and view["levels"]["trailing_stop"] == 54.25
     trail_calls = [b for _, p, b in upstream.calls if p == "/api/orchestrator/levels" and b.get("trail_state")]
     assert len(trail_calls) == 1 and trail_calls[0]["trail_state"]["peak"] == 61.0
 
-    upstream.open = False  # gone from net positions; Kite day row carries the average exit
-    run(tracker.sync_once(NOW + timedelta(minutes=30)))
+    upstream.open = False  # gone from net positions; the day's fills carry the exit
+    upstream.fills = [fill("BUY", 700, 51.0, NOW, "t1"), fill("SELL", 700, 60.0, NOW + timedelta(minutes=29), "t2")]
+    run(sync(upstream, tracker, NOW + timedelta(minutes=30)))
     assert types(tracker)[-1] == "PERSONAL_CLOSED"
     trades = tracker.closed_trades(NOW.date(), NOW.date())["items"]
     assert len(trades) == 1
     trade = trades[0]
-    assert trade["exit_price"] == 60.0 and trade["exit_price_basis"] == "KITE_DAY_AVERAGE_EXIT"
+    assert trade["exit_price"] == 60.0 and trade["exit_price_basis"] == "FILLS_AVERAGE_EXIT"
     assert trade["gross_pnl"] == 6300.0 and trade["net_pnl"] is not None and trade["net_pnl"] < 6300.0
-    assert trade["r_multiple"] == 1.0 and trade["outcome"] == "T1_BEFORE_STOP" and trade["hold_minutes"] == 30.0
+    assert trade["r_multiple"] == 1.0 and trade["outcome"] == "T1_BEFORE_STOP" and trade["hold_minutes"] == 29.0
     assert trade["levels_at_entry"]["stop"] == 42.0
 
 
 def test_failed_read_never_closes_or_emits(setup):
     tracker, upstream, _ = setup
-    run(tracker.sync_once(NOW))
+    run(sync(upstream, tracker, NOW))
     upstream.athena_status = 503
-    state = run(tracker.sync_once(NOW + timedelta(minutes=1)))
+    state = run(sync(upstream, tracker, NOW + timedelta(minutes=1)))
     assert state["last_sync_status"] == "DEGRADED" and "T-207" in state["last_error"]
     assert tracker.positions(NOW)["items"][0]["status"] == "OPEN"
     assert types(tracker) == ["PERSONAL_OPENED"]
@@ -163,12 +188,12 @@ def test_levels_unavailable_is_retried_after_the_configured_wait(setup):
         return original(request)
     tracker.transport = httpx.MockTransport(down)
     tracker.cfg.levels_retry_seconds = 300
-    run(tracker.sync_once(NOW))
-    run(tracker.sync_once(NOW + timedelta(minutes=1)))
+    run(sync(upstream, tracker, NOW))
+    run(sync(upstream, tracker, NOW + timedelta(minutes=1)))
     assert upstream.count("/api/orchestrator/levels") == 1
     view = tracker.positions(NOW)["items"][0]
     assert view["levels"]["status"] == "UNAVAILABLE" and view["levels"]["stop"] is None
-    run(tracker.sync_once(NOW + timedelta(minutes=6)))
+    run(sync(upstream, tracker, NOW + timedelta(minutes=6)))
     assert upstream.count("/api/orchestrator/levels") == 2
 
 
@@ -187,7 +212,7 @@ def test_market_hours_from_calendar(tmp_path):
 def test_non_local_upstream_refused(setup):
     tracker, upstream, _ = setup
     tracker.cfg.athena_base = "https://example.com"
-    state = run(tracker.sync_once(NOW))
+    state = run(sync(upstream, tracker, NOW))
     assert state["last_sync_status"] == "DEGRADED" and upstream.calls == []
 
 
@@ -218,69 +243,23 @@ def test_outside_session_positions_and_levels_load_without_price_alerts(setup):
     """User 5 Oct: a carried position must show before the open; stop/target alerts only in session hours."""
     tracker, upstream, _ = setup
     upstream.ltp = 41.5                       # below the stop, but it is a stale off-hours price
-    run(tracker.sync_once(NOW, price_alerts=False))
+    run(sync(upstream, tracker, NOW, price_alerts=False))
     assert types(tracker) == ["PERSONAL_OPENED"]
     item = tracker.positions(NOW)["items"][0]
     assert item["levels"]["stop"] is not None  # levels loaded off-hours
-    run(tracker.sync_once(NOW + timedelta(minutes=1), price_alerts=True))
+    run(sync(upstream, tracker, NOW + timedelta(minutes=1), price_alerts=True))
     assert types(tracker)[-1] == "STOP_HIT"   # in session the same price raises the alert once
 
 
 def test_inbox_payload_carries_the_contract_and_average_price(setup):
     """T-218: the approval card needs the option contract and the average price, not the current premium."""
     tracker, upstream, _ = setup
-    run(tracker.sync_once(NOW))
+    run(sync(upstream, tracker, NOW))
     opened = next(e for e in upstream.inbox if e["event_type"] == "PERSONAL_OPENED")
     payload = opened.get("payload", opened)
     assert payload["avg_price"] is not None
     if payload.get("kind") == "OPTION":
         assert payload["contract"]["option_type"] in ("CE", "PE") and payload["contract"]["tradingsymbol"]
-
-
-def test_limit_stop_advised_once_then_exit_at_the_limit(setup):
-    """T-226: the rule stop risks Rs 6,300 vs a Rs 1,500 limit -> advise 51 - 1500/700 = 48.86 once; EXIT there."""
-    tracker, upstream, _ = setup
-    upstream.limit = 1500
-    run(tracker.sync_once(NOW))
-    run(tracker.sync_once(NOW + timedelta(minutes=1)))
-    assert types(tracker) == ["PERSONAL_OPENED", "LIMIT_STOP_ADVISED"]
-    advised = [e for e in upstream.inbox if e["event_type"] == "LIMIT_STOP_ADVISED"][0]
-    assert "48.86" in advised["message"] and "1,500" in advised["message"]
-    upstream.ltp = 48.5
-    run(tracker.sync_once(NOW + timedelta(minutes=2)))
-    run(tracker.sync_once(NOW + timedelta(minutes=3)))
-    assert types(tracker).count("LIMIT_LOSS_EXIT") == 1
-    assert [e for e in upstream.inbox if e["event_type"] == "LIMIT_LOSS_EXIT"][0]["message"].startswith(PREFIX + ". EXIT")
-
-
-def test_limit_stop_readvised_only_after_a_material_change(setup):
-    """Session study 2026-10-05: 31 LIMIT_STOP_ADVISED for 20 positions — every partial fill / averaging moved the
-    limit stop by a few paise and re-advised. Now once per position, again only when the limit stop moves by at
-    least PERSONAL_LIMIT_READVISE_PCT_OF_RISK (25) % of limit/quantity. SIMULATED position."""
-    tracker, upstream, _ = setup
-    upstream.limit = 1500
-    quantity = {"now": 700}
-    base = upstream.position
-    upstream.position = lambda q=None: base(quantity["now"] if q is None else q)
-    run(tracker.sync_once(NOW))                                   # 51 - 1500/700 = 48.86
-    quantity["now"] = 710                                         # small fill: 48.89, moved 0.03 < 25% of 2.11
-    run(tracker.sync_once(NOW + timedelta(minutes=1)))
-    quantity["now"] = 720
-    run(tracker.sync_once(NOW + timedelta(minutes=2)))
-    assert types(tracker).count("LIMIT_STOP_ADVISED") == 1
-    quantity["now"] = 1050                                        # averaging: 49.57, moved 0.71 >= 25% of 1.43
-    run(tracker.sync_once(NOW + timedelta(minutes=3)))
-    run(tracker.sync_once(NOW + timedelta(minutes=4)))
-    advised = [e for e in upstream.inbox if e["event_type"] == "LIMIT_STOP_ADVISED"]
-    assert len(advised) == 2 and "48.86" in advised[0]["message"] and "49.57" in advised[1]["message"]
-    assert "LIMIT_LOSS_EXIT" not in types(tracker)                # LTP 52 is above both limit stops
-
-
-def test_limit_readvise_threshold_comes_from_env(monkeypatch):
-    monkeypatch.setenv("PERSONAL_LIMIT_READVISE_PCT_OF_RISK", "40")
-    assert PersonalConfig().limit_readvise_pct_of_risk == 40
-    monkeypatch.delenv("PERSONAL_LIMIT_READVISE_PCT_OF_RISK")
-    assert PersonalConfig().limit_readvise_pct_of_risk == 25
 
 
 def test_a_rejected_event_does_not_block_later_ones(setup):
@@ -298,8 +277,8 @@ def test_a_rejected_event_does_not_block_later_ones(setup):
 
     tracker.transport = httpx.MockTransport(handler)
     upstream.ltp = 44.0
-    run(tracker.sync_once(NOW))
-    run(tracker.sync_once(NOW + timedelta(minutes=1)))
+    run(sync(upstream, tracker, NOW))
+    run(sync(upstream, tracker, NOW + timedelta(minutes=1)))
     assert [e["event_type"] for e in upstream.inbox] == ["STOP_NEAR"]
     with repo.connect() as conn:
         states = dict(conn.execute("SELECT type, delivered FROM personal_events").fetchall())
@@ -309,17 +288,18 @@ def test_a_rejected_event_does_not_block_later_ones(setup):
 def test_status_filter_and_server_verdict(setup):
     """T-229: status=open|closed|all (default all, unchanged) and open_only; OPEN items carry the verdict."""
     tracker, upstream, _ = setup
-    run(tracker.sync_once(NOW))
+    run(sync(upstream, tracker, NOW))
     opened = tracker.positions(NOW, "open")["items"]
     assert len(opened) == 1 and opened[0]["status"] == "OPEN" and opened[0]["first_seen"]
     assert opened[0]["verdict"]["action"] == "HOLD" and opened[0]["verdict"]["stop"] == 42.0
     assert tracker.positions(NOW, "closed")["items"] == []
     upstream.open = False
-    run(tracker.sync_once(NOW + timedelta(minutes=1)))
+    run(sync(upstream, tracker, NOW + timedelta(minutes=1)))
     assert tracker.positions(NOW, "open")["items"] == []
     closed = tracker.positions(NOW, "closed")["items"]
     assert len(closed) == 1 and closed[0]["status"] == "CLOSED" and closed[0]["verdict"] is None
-    assert len(tracker.positions(NOW)["items"]) == 1   # default all: open plus closed today, as before
+    assert len(tracker.positions(NOW, "all")["items"]) == 1   # all: open plus closed today
+    assert tracker.positions(NOW)["items"] == []              # T-253: the default for live views is open only
     with pytest.raises(ValueError):
         tracker.positions(NOW, "bogus")
 
@@ -329,11 +309,165 @@ def test_positions_route_filters(setup):
     app = FastAPI()
     app.include_router(personal_router(tracker))
     client = TestClient(app)
-    run(tracker.sync_once())
+    run(sync(upstream, tracker, ))
     assert len(client.get("/api/tracker/personal/positions", params={"status": "open"}).json()["items"]) == 1
     upstream.open = False
-    run(tracker.sync_once())
+    run(sync(upstream, tracker, ))
     assert client.get("/api/tracker/personal/positions", params={"open_only": "true"}).json()["items"] == []
     assert client.get("/api/tracker/personal/positions", params={"status": "open"}).json()["items"] == []
-    assert len(client.get("/api/tracker/personal/positions").json()["items"]) == 1
+    assert client.get("/api/tracker/personal/positions").json()["items"] == []   # T-253: default = open only
+    assert len(client.get("/api/tracker/personal/positions", params={"status": "all"}).json()["items"]) == 1
     assert client.get("/api/tracker/personal/positions", params={"status": "bogus"}).status_code == 422
+
+
+# ── T-253 / R-083: fills basis, legs, anchored levels, retired limit alerts, one day summary (SYNTHETIC shapes) ──
+SYMBOL = "APLAPOLLO26OCT2140PE"
+
+
+def kite_row(qty, avg, ltp, overnight=0, realised=None):
+    return {"tradingsymbol": SYMBOL, "exchange": "NFO", "instrument_token": 1, "product": "NRML", "quantity": qty,
+            "overnight_quantity": overnight, "average_price": avg, "last_price": ltp, "kind": "OPTION",
+            "underlying": "APLAPOLLO", "expiry": "2026-10-27", "strike": 2140.0, "option_type": "PE", "lot_size": 350,
+            "lots": qty // 350 if qty and qty % 350 == 0 else None, "pnl": 999999.0, "realised": realised,
+            "buy_price": 777.0, "sell_price": 888.0}   # Kite's blended day averages: must never be used
+
+
+def scenario(upstream, rows, fills):
+    open_rows = [r for r in rows if r["quantity"]]
+    upstream.positions_body = {"open": open_rows, "net": rows, "day": []}
+    upstream.fills = fills
+
+
+def test_reentry_is_a_new_leg_with_its_own_entry_and_the_true_average(setup):
+    """Re-entry in one contract: leg 1 closed at +1,750 (sell 55 vs buy 50); leg 2 opened at 52. Kite's blended
+    average (51) and day sell price (888) must not leak in. Day trades = completed legs."""
+    tracker, upstream, _ = setup
+    t = [NOW + timedelta(minutes=m) for m in (0, 10, 20)]
+    scenario(upstream, [kite_row(350, 51.0, 54.0)],
+             [fill("BUY", 350, 50.0, t[0], "a"), fill("SELL", 350, 55.0, t[1], "b"), fill("BUY", 350, 52.0, t[2], "c")])
+    run(sync(upstream, tracker, NOW + timedelta(minutes=21)))
+    opened = tracker.positions(NOW, "open")
+    item = opened["items"][0]
+    assert item["leg_no"] == 2 and item["avg_price"] == 52.0 and item["avg_basis"] == "FILLS_FIFO_V1"
+    assert item["unrealised"] == 700.0 and item["pnl"] == 700.0       # (LTP - avg) x qty, the one formula
+    closed = tracker.positions(NOW, "closed")["items"]
+    assert len(closed) == 1 and closed[0]["leg_no"] == 1
+    assert closed[0]["entry_price"] == 50.0 and closed[0]["exit_price"] == 55.0 and closed[0]["pnl"] == 1750.0
+    day = opened["day"]
+    assert day["trades"] == 1 and day["open_legs"] == 1 and day["entries_today"] == 2
+    assert day["realised"] == 1750.0 and day["unrealised"] == 700.0 and day["total"] == 2450.0
+    assert day["entries_limit"] == 2 and day["entries_label"] == "2 entries today (limit 2)"
+    # history is stored silently: only the open leg raised an event
+    assert types(tracker) == ["PERSONAL_OPENED"]
+    trades = tracker.closed_trades(NOW.date(), NOW.date())["items"]
+    assert [x["gross_pnl"] for x in trades] == [1750.0] and trades[0]["exit_price_basis"] == "FILLS_AVERAGE_EXIT"
+
+
+def test_partial_exit_uses_fifo_and_keeps_levels_anchored_when_size_is_added(setup):
+    tracker, upstream, _ = setup
+    t = [NOW + timedelta(minutes=m) for m in (0, 3, 6)]
+    scenario(upstream, [kite_row(350, 51.0, 52.0)], [fill("BUY", 350, 51.0, t[0], "a")])
+    run(sync(upstream, tracker, t[0]))
+    before = tracker.positions(NOW)["items"][0]
+    assert before["levels"]["stop"] == 42.0
+    # average up: add one lot at 60; levels must not move and nothing is re-requested
+    scenario(upstream, [kite_row(700, 55.5, 61.0)],
+             [fill("BUY", 350, 51.0, t[0], "a"), fill("BUY", 350, 60.0, t[1], "b")])
+    run(sync(upstream, tracker, t[1]))
+    after = tracker.positions(NOW)["items"][0]
+    assert after["avg_price"] == 55.5 and after["quantity"] == 700 and after["anchor_entry"] == 51.0
+    assert after["levels"]["stop"] == 42.0 and after["levels"]["targets"] == [60.0, 65.0, 72.0]
+    rule_requests = [b for _, p, b in upstream.calls if p == "/api/orchestrator/levels" and not b.get("trail_state")]
+    assert len(rule_requests) == 1 and rule_requests[0]["entry_price"] == 51.0   # asked once, anchored to entry
+    # 2 lots held, stop risk per lot = (55.5-42) x 350 = 4,725 > the 3,500 budget -> over budget (information only)
+    assert after["sizing"]["lots_that_fit"] == 1 and after["sizing"]["flag"] == "OVER_BUDGET"
+    assert after["sizing"]["text"] == "over budget: 1 lots fit"
+    # partial exit of one lot: FIFO realises against the OLDEST lot (51), not the blended average
+    scenario(upstream, [kite_row(350, 55.5, 61.0)],
+             [fill("BUY", 350, 51.0, t[0], "a"), fill("BUY", 350, 60.0, t[1], "b"), fill("SELL", 350, 63.0, t[2], "c")])
+    run(sync(upstream, tracker, t[2]))
+    item = tracker.positions(NOW)["items"][0]
+    assert item["realised"] == 4200.0 and item["avg_price"] == 60.0 and item["unrealised"] == 350.0
+    assert item["leg_pnl"] == 4550.0 and item["pnl"] == 350.0
+
+
+def test_carried_position_uses_the_derived_carry_price_and_sign_is_right(setup):
+    """Carried long 350 at 100 (Kite net average, no day fills); sold at 90 intraday -> a LOSS of 3,500, not a gain.
+    The contract is flat, so the carry price is solved from Kite's realised as well."""
+    tracker, upstream, _ = setup
+    t = NOW + timedelta(minutes=5)
+    scenario(upstream, [kite_row(350, 100.0, 95.0, overnight=350)], [])
+    run(sync(upstream, tracker, NOW))
+    first = tracker.positions(NOW)["items"][0]
+    assert first["opened_at_basis"] == "CARRIED_FROM_EARLIER_SESSION" and first["avg_price"] == 100.0
+    scenario(upstream, [kite_row(0, 0.0, 90.0, overnight=350, realised=-3500.0)], [fill("SELL", 350, 90.0, t, "s")])
+    run(sync(upstream, tracker, t))
+    closed = tracker.positions(NOW, "closed")["items"][0]
+    assert closed["realised"] == -3500.0 and closed["pnl"] == -3500.0 and closed["entry_price"] == 100.0
+    assert tracker.positions(NOW)["day"]["realised"] == -3500.0
+
+
+def test_no_fills_means_unknown_pnl_never_zero_and_never_the_kite_day_average(setup):
+    tracker, upstream, _ = setup
+    run(sync(upstream, tracker, NOW))                     # trade-journal 404: fills unavailable
+    item = tracker.positions(NOW)["items"][0]
+    assert item["avg_basis"] == "KITE_NET_AVERAGE" and item["realised"] is None
+    assert item["pnl"] == round((52.0 - 51.0) * 700, 2)   # (LTP - avg) x qty even without fills
+    upstream.open = False
+    run(sync(upstream, tracker, NOW + timedelta(minutes=2)))
+    closed = tracker.positions(NOW, "closed")["items"][0]
+    assert closed["pnl"] is None and closed["exit_price_basis"] == "LAST_POLLED_LTP"
+    assert tracker.positions(NOW)["day"]["realised"] is None   # unknown stays unknown
+
+
+def test_limit_stop_alerts_are_retired_and_budget_is_sizing_only(setup):
+    """R-083: the rule stop risks 6,300 against a 1,500 budget -> NO LIMIT_* event, no tighter stop; sizing says skip."""
+    tracker, upstream, _ = setup
+    upstream.limit = 1500
+    run(sync(upstream, tracker, NOW))
+    upstream.ltp = 48.5      # below the old limit stop (48.86): nothing may fire
+    run(sync(upstream, tracker, NOW + timedelta(minutes=1)))
+    assert types(tracker) == ["PERSONAL_OPENED"]
+    item = tracker.positions(NOW)["items"][0]
+    assert item["verdict"]["action"] == "HOLD" and item["verdict"]["stop"] == 42.0     # never a tighter stop
+    assert item["sizing"]["flag"] == "SKIP_SIZE" and item["sizing"]["lots_that_fit"] == 0
+    assert item["sizing"]["text"] == "skip: one lot exceeds the budget"
+
+
+def test_stale_or_undated_quotes_raise_no_price_alert(setup):
+    tracker, upstream, _ = setup
+    run(sync(upstream, tracker, NOW))
+    upstream.ltp = 41.0                                   # through the stop
+    upstream.clock = NOW - timedelta(minutes=10)          # but the quote is 10 minutes old
+    run(tracker.sync_once(NOW + timedelta(minutes=1)))
+    assert types(tracker) == ["PERSONAL_OPENED"]
+    run(sync(upstream, tracker, NOW + timedelta(minutes=2)))
+    assert types(tracker)[-1] == "STOP_HIT"
+    hit = [e for e in upstream.inbox if e["event_type"] == "STOP_HIT"][0]
+    assert hit["latency_seconds"] == 0.0 and hit["quote_at"] and hit["emitted_at"]
+
+
+def test_daily_limit_reached_alert_is_raised_once_and_is_switchable(setup):
+    tracker, upstream, _ = setup
+    t = [NOW + timedelta(minutes=m) for m in (0, 5)]
+    scenario(upstream, [kite_row(350, 51.0, 52.0)], [fill("BUY", 350, 51.0, t[0], "a")])
+    run(sync(upstream, tracker, t[0]))                    # levels now known (daily limit 2,500)
+    scenario(upstream, [kite_row(0, 0.0, 43.0, realised=-2800.0)],
+             [fill("BUY", 350, 51.0, t[0], "a"), fill("SELL", 350, 43.0, t[1], "b")])
+    run(sync(upstream, tracker, t[1]))
+    run(sync(upstream, tracker, t[1] + timedelta(minutes=1)))
+    alerts = [e for e in upstream.inbox if e["event_type"] == "DAILY_LIMIT_REACHED"]
+    assert len(alerts) == 1 and "daily limit" in alerts[0]["message"]
+    assert tracker.positions(NOW)["day"]["realised"] == -2800.0
+
+
+def test_daily_limit_alert_can_be_switched_off(setup):
+    tracker, upstream, _ = setup
+    tracker.cfg.daily_limit_alert = False
+    t = [NOW, NOW + timedelta(minutes=5)]
+    scenario(upstream, [kite_row(350, 51.0, 52.0)], [fill("BUY", 350, 51.0, t[0], "a")])
+    run(sync(upstream, tracker, t[0]))
+    scenario(upstream, [kite_row(0, 0.0, 43.0, realised=-2800.0)],
+             [fill("BUY", 350, 51.0, t[0], "a"), fill("SELL", 350, 43.0, t[1], "b")])
+    run(sync(upstream, tracker, t[1]))
+    assert not [e for e in upstream.inbox if e["event_type"] == "DAILY_LIMIT_REACHED"]
