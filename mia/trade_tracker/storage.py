@@ -93,6 +93,12 @@ class TradeRepository:
                 );
                 """
             )
+            # T-222 (F-05-5): delivery attempts and a final outcome per outbox row (added in place on old DBs).
+            columns = {row["name"] for row in conn.execute("PRAGMA table_info(notification_outbox)")}
+            for name, ddl in (("attempts", "INTEGER NOT NULL DEFAULT 0"), ("outcome", "TEXT"),
+                              ("last_error", "TEXT"), ("last_attempt_at", "TEXT")):
+                if name not in columns:
+                    conn.execute(f"ALTER TABLE notification_outbox ADD COLUMN {name} {ddl}")
 
     def accept_equity_idea(self, idea: "EquityIdea") -> bool:
         """Idempotent insert; returns True when first accepted, False if already known."""
@@ -111,8 +117,15 @@ class TradeRepository:
             rows = conn.execute("SELECT * FROM equity_setups ORDER BY idea_id").fetchall()
         return [{**dict(row), "setup": json.loads(row["payload"])} for row in rows]
 
-    def observe_equity(self, idea_id: str, price: float, event_id: str, now: datetime) -> dict | None:
-        """Apply a price observation to an equity setup; emit state-change events."""
+    def observe_equity(self, idea_id: str, price: float, event_id: str, now: datetime,
+                       observed_at: datetime | None = None) -> dict | None:
+        """Apply a price observation to an equity setup; emit state-change events.
+
+        T-222 (F-05-4): `last_observed_at` is the quote's own timestamp (as for options), not the poll time, so a
+        later quote is compared with the previous quote. `observed_at` defaults to `now` for older callers."""
+        observed_at = observed_at or now
+        if observed_at.tzinfo is None:
+            raise ValueError("Quote timestamp requires timezone")
         from trade_tracker.lifecycle import equity_transition
         with self.connect() as conn:
             conn.execute("BEGIN IMMEDIATE")
@@ -124,7 +137,7 @@ class TradeRepository:
                                (full_event_id,)).fetchone()
             if old:
                 return json.loads(old["payload"])
-            if row["last_observed_at"] and now <= datetime.fromisoformat(row["last_observed_at"]):
+            if row["last_observed_at"] and observed_at <= _parse_time(row["last_observed_at"]):
                 return None
             setup = json.loads(row["payload"])
             state = equity_transition(setup, row["state"], price)
@@ -132,7 +145,7 @@ class TradeRepository:
                      "previous_state": row["state"], "event_timestamp": now.isoformat(),
                      "mode": setup["mode"], "symbol": setup["symbol"], "side": setup["side"],
                      "instrument": setup["symbol"], "underlying": setup["symbol"],
-                     "price": price, "changed": state != row["state"],
+                     "price": price, "observed_at": observed_at.isoformat(), "changed": state != row["state"],
                      "setup": setup, "kind": "EQUITY"}
             conn.execute("INSERT INTO lifecycle_events VALUES (?,?,?)",
                          (full_event_id, idea_id, _json(event)))
@@ -140,7 +153,7 @@ class TradeRepository:
                 conn.execute("INSERT INTO notification_outbox(event_id,payload) VALUES (?,?)",
                              (full_event_id, _json(event)))
             conn.execute("UPDATE equity_setups SET state=?,last_observed_at=? WHERE idea_id=?",
-                         (state, now.isoformat(), idea_id))
+                         (state, observed_at.isoformat(), idea_id))
         return event
 
     def equity_monitoring_state(self, idea_id: str, state: str, now: datetime, reason: str) -> None:
@@ -286,13 +299,53 @@ class TradeRepository:
             conn.execute('UPDATE tracked_setups SET state=? WHERE trade_id=?',(state,trade_id))
 
     def pending_notifications(self):
+        """Oldest undelivered events that are not FAILED (a failed event no longer holds up the queue)."""
         with self.connect() as conn:
-            rows = conn.execute("SELECT payload FROM notification_outbox WHERE delivered=0 ORDER BY rowid LIMIT 20").fetchall()
+            rows = conn.execute("SELECT payload FROM notification_outbox WHERE delivered=0 AND outcome IS NULL "
+                                "ORDER BY rowid LIMIT 20").fetchall()
         return [json.loads(row["payload"]) for row in rows]
 
     def mark_notification_accepted(self, event_id):
         with self.connect() as conn:
-            conn.execute("UPDATE notification_outbox SET delivered=1 WHERE event_id=?", (event_id,))
+            conn.execute("UPDATE notification_outbox SET delivered=1, outcome='ACCEPTED' WHERE event_id=?", (event_id,))
+
+    def mark_notification_skipped(self, event_id: str, reason: str, now: datetime) -> None:
+        """The inbox answered `skipped` (e.g. a SHADOW event): final, not retried, reason kept."""
+        with self.connect() as conn:
+            conn.execute("UPDATE notification_outbox SET delivered=1, outcome='SKIPPED', last_error=?, "
+                         "last_attempt_at=? WHERE event_id=?", (reason, now.isoformat(), event_id))
+
+    def record_notification_rejection(self, event_id: str, reason: str, max_attempts: int, now: datetime) -> bool:
+        """Count one rejected delivery; after `max_attempts` the event becomes FAILED. Returns True when FAILED."""
+        with self.connect() as conn:
+            conn.execute("BEGIN IMMEDIATE")
+            row = conn.execute("SELECT attempts FROM notification_outbox WHERE event_id=? AND delivered=0 "
+                               "AND outcome IS NULL", (event_id,)).fetchone()
+            if not row:
+                return False
+            attempts = int(row["attempts"] or 0) + 1
+            failed = attempts >= max(1, max_attempts)
+            conn.execute("UPDATE notification_outbox SET attempts=?, last_error=?, last_attempt_at=?, outcome=? "
+                         "WHERE event_id=?", (attempts, reason, now.isoformat(), "FAILED" if failed else None, event_id))
+        return failed
+
+    def outbox_status(self, limit: int = 50) -> dict[str, Any]:
+        """Counts per outbox outcome plus the FAILED events (kept visible, never silently dropped)."""
+        with self.connect() as conn:
+            counts = {row["state"]: row["n"] for row in conn.execute(
+                "SELECT COALESCE(outcome, CASE WHEN delivered=1 THEN 'ACCEPTED' ELSE 'PENDING' END) AS state, "
+                "COUNT(*) AS n FROM notification_outbox GROUP BY state")}
+            rows = conn.execute("SELECT event_id, payload, attempts, last_error, last_attempt_at FROM notification_outbox "
+                                "WHERE outcome='FAILED' ORDER BY rowid DESC LIMIT ?", (limit,)).fetchall()
+        failed = []
+        for row in rows:
+            event = json.loads(row["payload"])
+            failed.append({"event_id": row["event_id"], "event_type": event.get("event_type"),
+                           "kind": event.get("kind", "OPTION"), "instrument": event.get("instrument"),
+                           "event_timestamp": event.get("event_timestamp"), "attempts": row["attempts"],
+                           "reason": row["last_error"], "last_attempt_at": row["last_attempt_at"]})
+        return {"counts": {key: counts.get(key, 0) for key in ("PENDING", "ACCEPTED", "SKIPPED", "FAILED")},
+                "failed": failed}
 
     def log_trade(self, trade: dict[str, Any]) -> None:
         with self.connect() as conn:

@@ -9,7 +9,8 @@ running WSL install (`http://127.0.0.1:3000`, `:3100`) and the checkouts in this
   approval of live trades, Telegram forwarding stays off, trading mode stays SHADOW.
 - Read-only on code and data unless the charter says otherwise; only agent 1 injects faults.
 - Never print or copy secrets. Never delete data. Fixture data must be labelled SIMULATED.
-- Evidence: write `evidence/testing/2026-10-04/<NN>-<area>.md` with a table
+- Evidence: write `evidence/testing/<YYYY-MM-DD>/<NN>-<area>.md`, where `<YYYY-MM-DD>` is the date of this run
+  (IST; one folder per committee run, never an earlier run's folder), with a table
   `| ID | Check | Expected | Observed | PASS/FAIL/BLOCKED | Evidence |`, then a findings list with
   severity (P0 blocks Monday · P1 fix this week · P2 later), reproduction steps and the suspected file.
 - Report facts, not intentions: a check that could not run is BLOCKED with the reason, never PASS.
@@ -34,7 +35,8 @@ running WSL install (`http://127.0.0.1:3000`, `:3100`) and the checkouts in this
 1. Wait for all ten evidence files; reject any PASS without evidence.
 2. Merge findings into one table sorted by severity; de-duplicate across areas; name an owner per finding
    (MIA tracker `docs/PROJECT_TRACKER.md` T-ids, AIAD tickets).
-3. Produce `evidence/testing/2026-10-04/00-SUMMARY.md` with **GO / GO-WITH-CONDITIONS / NO-GO** for Monday,
+3. Produce `evidence/testing/<YYYY-MM-DD>/00-SUMMARY.md` (the same per-run folder) with **GO / GO-WITH-CONDITIONS /
+   NO-GO** for the next session,
    the conditions, and the pre-open checklist (Kite login, `marketmind health`, SHADOW, forwarding off).
 
 ## How to launch the committee (Claude Code, from the MarketMind folder)
@@ -47,7 +49,16 @@ Automated suites the agents use:
 ```bash
 # inside WSL
 marketmind health
-cd /mnt/<drive>/.../MarketMind/mia && /opt/mia/.venv/bin/python -m pytest orchestrator/tests -q
-cd athena/app/ai && /opt/mia/.venv/bin/python -m pytest tests -q          # 5 known failures: F-020, F-026, F-027
+cd /mnt/<drive>/.../MarketMind/mia && /opt/marketmind/mia/.venv/bin/python -m pytest orchestrator/tests -q
+# Trade Tracker (area 5): the whole tracker suite plus every Orchestrator test that drives the Tracker.
+# Name the files; a -k "tracker or personal or manual" filter missed several suites (F-05-6).
+/opt/marketmind/mia/.venv/bin/python -m pytest -q -p no:cacheprovider trade_tracker/tests \
+  orchestrator/tests/test_autonomous_tracker.py orchestrator/tests/test_tracker_lifecycle.py \
+  orchestrator/tests/test_stock_tracking.py orchestrator/tests/test_entry_handoff.py \
+  orchestrator/tests/test_paper_trades_proxy.py orchestrator/tests/test_review_regressions.py \
+  orchestrator/tests/test_lifecycle_notification_flow.py orchestrator/tests/test_approval_inbox_flow.py \
+  orchestrator/tests/test_notification_inbox.py orchestrator/tests/test_daily_risk_state.py \
+  orchestrator/tests/test_personal_levels.py
+cd athena/app/ai && /opt/marketmind/mia/.venv/bin/python -m pytest tests -q          # 5 known failures: F-020, F-026, F-027
 cd ../client && UI_QA_BASE_URL=http://127.0.0.1:3000 npx playwright test -c playwright.verification.config.ts
 ```

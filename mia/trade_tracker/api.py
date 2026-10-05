@@ -25,17 +25,17 @@ def create_app(repo: TradeRepository | None = None) -> FastAPI:
     async def deliver_events():
         """Lifecycle events go to the Orchestrator approval inbox, never straight to Telegram."""
         url = os.getenv("APPROVAL_INBOX_URL", "http://127.0.0.1:8001/api/orchestrator/inbox/events").strip()
+        from trade_tracker.outbox import deliver_pending
         async with httpx.AsyncClient(timeout=5) as client:
             while True:
                 if url:
-                    for event in _repo.pending_notifications():
-                        try:
-                            response = await client.post(url, json=event)
-                            response.raise_for_status()
-                            if response.json().get("status") == "accepted":
-                                _repo.mark_notification_accepted(event["event_id"])
-                        except (httpx.HTTPError, ValueError):
-                            break
+                    try:
+                        # T-222 (F-05-5): a rejected event is retried, then FAILED; it never blocks later events.
+                        await deliver_pending(_repo, client, url)
+                    except Exception as error:
+                        import logging
+                        logging.getLogger(__name__).warning('tracker_outbox_failed',
+                                                            extra={'error_class': type(error).__name__})
                 await asyncio.sleep(2)
 
     async def monitor_quotes():
@@ -65,14 +65,11 @@ def create_app(repo: TradeRepository | None = None) -> FastAPI:
         monitor = asyncio.create_task(monitor_quotes())
         personal = asyncio.create_task(_personal.worker())
         yield
-        personal.cancel()
-        monitor.cancel()
-        worker.cancel()
-        await asyncio.gather(monitor, return_exceptions=True)
-        try:
-            await worker
-        except asyncio.CancelledError:
-            pass
+        tasks = (personal, monitor, worker)
+        for task in tasks:
+            task.cancel()
+        # T-222 (F-05-9): await every worker, the personal one included, so none is destroyed while pending.
+        await asyncio.gather(*tasks, return_exceptions=True)
 
     app = FastAPI(
         title="Trade Tracker",
@@ -139,6 +136,12 @@ def create_app(repo: TradeRepository | None = None) -> FastAPI:
         from datetime import timedelta
         day = date or datetime.now(timezone(timedelta(hours=5, minutes=30))).date().isoformat()
         return _repo.risk_day(day)
+
+    @app.get("/api/tracker/outbox")
+    async def outbox_status(limit: int = Query(default=50, ge=1, le=200)) -> dict[str, Any]:
+        """Read-only outbox health: counts per outcome and the FAILED events with their reason (T-222)."""
+        from trade_tracker.outbox import max_attempts
+        return {**_repo.outbox_status(limit), "max_attempts": max_attempts()}
 
     @app.get("/api/tracker/status")
     async def status() -> dict[str, str]:

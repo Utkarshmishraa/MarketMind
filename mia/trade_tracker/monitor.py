@@ -2,6 +2,7 @@
 from datetime import datetime, timezone
 from urllib.parse import urlparse
 from market_contracts.trades import EquityIdea, PriceObservation, TrackedSetup
+from trade_tracker.lifecycle import equity_quote_problem
 
 
 async def poll_equity_once(repo, client, base, now=None):
@@ -21,12 +22,17 @@ async def poll_equity_once(repo, client, base, now=None):
                                                 'symbol': setup.symbol})
             response.raise_for_status()
             data = response.json()
-            if data.get('quality') != 'VALID':
-                raise ValueError('Quote quality not VALID')
-            observed_at = datetime.fromisoformat(data['observed_at'])
-            if row['last_observed_at'] and observed_at <= datetime.fromisoformat(row['last_observed_at']):
+            observed_at = datetime.fromisoformat(str(data['observed_at']).replace('Z', '+00:00'))
+            # T-222 (F-05-4): same guard as options; a stale/invalid quote degrades, never targets or stops.
+            problem = equity_quote_problem(setup, observed_at, data.get('quality'), data.get('mode'), now)
+            if problem:
+                repo.equity_monitoring_state(setup.idea_id, 'DATA_DEGRADED', now, problem)
                 continue
-            repo.observe_equity(setup.idea_id, float(data['price']), data['event_id'], now)
+            # Compare with the previous quote's own time; a repeated quote is not a new observation.
+            if row['last_observed_at'] and observed_at <= datetime.fromisoformat(
+                    row['last_observed_at'].replace('Z', '+00:00')):
+                continue
+            repo.observe_equity(setup.idea_id, float(data['price']), data['event_id'], now, observed_at)
         except Exception as error:
             repo.equity_monitoring_state(setup.idea_id, 'DATA_DEGRADED', now, type(error).__name__)
 
