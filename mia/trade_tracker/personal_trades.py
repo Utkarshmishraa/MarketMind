@@ -254,6 +254,7 @@ class PersonalTracker:
                 "instrument_token": row.get("instrument_token"), "kind": row.get("kind"),
                 "underlying": row.get("underlying"), "expiry": row.get("expiry"), "strike": row.get("strike"),
                 "option_type": row.get("option_type"), "product": row.get("product"), "quantity": quantity,
+                "display_name": row.get("display_name"),
                 "lot_size": row.get("lot_size"), "lots": row.get("lots"), "avg_price": _num(row.get("average_price")),
                 "ltp": _num(row.get("last_price")), "pnl": _num(row.get("pnl")),
                 "side": "BUY" if (quantity or 0) > 0 else "SELL"}
@@ -455,6 +456,7 @@ class PersonalTracker:
         entry, ltp = pos.get("avg_price"), pos.get("ltp")
         sign = 1 if pos.get("side") == "BUY" else -1
         return {"id": pos["id"], "source": SOURCE, "tradingsymbol": pos["tradingsymbol"], "exchange": pos["exchange"],
+                "display_name": pos.get("display_name"),
                 "instrument_token": pos.get("instrument_token"), "kind": pos.get("kind"),
                 "underlying": pos.get("underlying"), "expiry": pos.get("expiry"), "strike": pos.get("strike"),
                 "option_type": pos.get("option_type"), "product": pos.get("product"), "side": pos.get("side"),

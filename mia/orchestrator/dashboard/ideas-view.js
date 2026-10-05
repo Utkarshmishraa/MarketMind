@@ -13,6 +13,45 @@
     if (text !== undefined) node.textContent = text;
     return node;
   };
+  // User 5 Oct: names as Zerodha Kite shows them, and the exact Kite tradingsymbol one click from the clipboard.
+  const kiteName = c => (c && (c.display_name || c.label)) || '';
+  const kiteExpiry = iso => {
+    const m = /^(\d{4})-(\d{2})-(\d{2})/.exec(String(iso || ''));
+    if (!m) return null;
+    const day = Number(m[3]);
+    const suffix = day % 100 >= 11 && day % 100 <= 13 ? 'th' : ({1: 'st', 2: 'nd', 3: 'rd'}[day % 10] || 'th');
+    return `${day}${suffix} ${['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'][Number(m[2]) - 1]}`;
+  };
+  function kiteSymbolBits(c) {
+    const symbol = c?.tradingsymbol;
+    if (!symbol) return [];
+    const code = el('code', 'kite-symbol', symbol);
+    code.title = `Kite tradingsymbol · exchange ${c.exchange || 'NFO'}`;
+    code.style.cssText = 'font-family:Consolas,"Courier New",monospace;font-size:11px;opacity:.8;user-select:all;';
+    const button = el('button', 'kite-copy', 'Copy');
+    button.type = 'button';
+    button.title = 'Copy the Kite symbol — paste into Kite search';
+    button.setAttribute('aria-label', `Copy Kite symbol ${symbol}`);
+    button.style.cssText = 'font-size:10.5px;padding:1px 7px;border-radius:6px;cursor:pointer;';
+    const settle = text => { button.textContent = text; setTimeout(() => { button.textContent = 'Copy'; }, 1500); };
+    const selectText = () => {
+      const range = document.createRange();
+      range.selectNodeContents(code);
+      const selection = window.getSelection();
+      selection.removeAllRanges();
+      selection.addRange(range);
+      settle('Selected — Ctrl+C');
+    };
+    button.addEventListener('click', event => {
+      event.preventDefault();  // inside <summary>: copy without toggling the card
+      event.stopPropagation();
+      try {
+        if (navigator.clipboard?.writeText) navigator.clipboard.writeText(symbol).then(() => settle('Copied'), selectText);
+        else selectText();
+      } catch { selectText(); }
+    });
+    return [code, button];
+  }
   const money = v => (typeof v === 'number' && Number.isFinite(v)) ? `₹${v.toLocaleString('en-IN', {maximumFractionDigits: 2})}` : '—';
   const ist = iso => new Date(iso).toLocaleString('en-IN', {timeZone: 'Asia/Kolkata', day: '2-digit', month: 'short', hour: '2-digit', minute: '2-digit', hour12: false});
 
@@ -256,7 +295,7 @@
     const details = el('details', `idea-card idea-${side(idea).toLowerCase()} idea-${idea.status.toLowerCase()}`);
     details.dataset.id = idea.idea_id;
     const last = idea.events.at(-1);
-    const label = idea.contract ? idea.contract.label : idea.symbol;
+    const label = idea.contract ? kiteName(idea.contract) : idea.symbol;
     const summary = el('summary');
     const optionType = idea.contract?.option_type;
     const action = idea.kind === 'OPTION' ? (['CE', 'PE'].includes(optionType)
@@ -265,7 +304,7 @@
     if (optionType === 'PE') details.classList.add('idea-put');
     // T-179 card layout: clear rows instead of inline text that ran together ("10:05Entry …").
     const head = el('div', 'idea-row idea-head-row');
-    head.append(el('span', 'idea-side', action), el('strong', 'idea-label', label));
+    head.append(el('span', 'idea-side', action), el('strong', 'idea-label', label), ...kiteSymbolBits(idea.contract));
     const chips = el('div', 'idea-row idea-chips');
     chips.append(el('span', 'idea-status', `${idea.status}${last?.type ? ` · ${last.type.replaceAll('_', ' ')}` : ''}`),
       el('span', `idea-notify ${notified(idea) ? 'is-notified' : 'is-tracked'}`, notified(idea) ? 'INBOX EVENT' : 'TRACKED ONLY'));
@@ -341,7 +380,7 @@
       if (!details.open || loaded) return;
       loaded = true;
       if (idea.kind === 'OPTION') {
-        chartBox(details, idea, 'contract', `Option premium · NFO:${idea.contract.tradingsymbol} (${idea.contract.label}) · 5m`);
+        chartBox(details, idea, 'contract', `Option premium · NFO:${idea.contract.tradingsymbol} (${kiteName(idea.contract)}) · 5m`);
         chartBox(details, idea, 'underlying', `Underlying · NSE:${idea.symbol} · 15m · invalidation ${money(idea.underlying_invalidation)}`);
       } else {
         chartBox(details, idea, 'underlying', `Equity · NSE:${idea.symbol} · 15m`);
@@ -397,8 +436,8 @@
       const last = idea.events.at(-1);
       const idea_ = idea.events.find(e => e.type === 'IDEA');
       const when = ist(idea.events[0].at);
-      const text = idea_ ? `${idea.contract.label} · BUY ${idea_.detail.condition || 'above'} ${money(idea_.price)}`
-        + (last.type === 'IDEA_EXPIRED' ? ' · expired' : ' · pending') : `${idea.contract.label} · watch since ${when}`;
+      const text = idea_ ? `${kiteName(idea.contract)} · BUY ${idea_.detail.condition || 'above'} ${money(idea_.price)}`
+        + (last.type === 'IDEA_EXPIRED' ? ' · expired' : ' · pending') : `${kiteName(idea.contract)} · watch since ${when}`;
       const chip = el('span', `pending-chip ${last.type === 'IDEA_EXPIRED' ? 'is-expired' : idea_ ? 'is-pending' : 'is-watch'}`, text);
       chip.title = (idea.events[0].detail.reasons || idea.reasons || []).join(' · ');
       list.appendChild(chip);
@@ -593,8 +632,10 @@
     const head = el('div', 'idea-row');
     if (c?.option_type) head.appendChild(el('span', 'idea-side', `BUY ${c.option_type} · ${c.option_type === 'PE' ? 'bearish' : 'bullish'}`));
     else if (pay.side) head.appendChild(el('span', 'idea-side', `${pay.side} · stock`));
+    if (c?.tradingsymbol) head.append(el('strong', 'idea-label', kiteName(c) || c.tradingsymbol), ...kiteSymbolBits(c));
     head.appendChild(el('span', 'idea-chip', (pay.event_type || item.category || '').replaceAll('_', ' ')));
-    if (c?.expiry_display) head.appendChild(el('span', 'idea-chip', `exp ${c.expiry_display}${c.lot_size ? ` · lot ${c.lot_size}` : ''}`));
+    const expiry = kiteExpiry(c?.expiry) || c?.expiry_display;
+    if (expiry) head.appendChild(el('span', 'idea-chip', `exp ${expiry}${c.lot_size ? ` · lot ${c.lot_size}` : ''}`));
     box.appendChild(head);
     const gate = gateBlock(item);
     if (gate) box.appendChild(gate);
@@ -632,8 +673,13 @@
         const cell = el('div', 'idea-kpi');
         const k = pay.contracts?.[side];
         cell.append(el('span', 'idea-kpi-label', `${word} ${money(level)} · ${side === 'CE' ? 'bullish' : 'bearish'}`),
-          el('span', 'idea-kpi-value', k ? `Watch ${k.label}` : `${side} not named (rerun replay)`),
+          el('span', 'idea-kpi-value', k ? `Watch ${kiteName(k)}` : `${side} not named (rerun replay)`),
           el('span', 'idea-kpi-label', `path ${(path || []).map(v => v.toLocaleString('en-IN')).join(' → ')}${k ? ` · lot ${k.lot_size}` : ''}`));
+        if (k?.tradingsymbol) {
+          const copy = el('span', 'idea-kpi-label');
+          copy.append(...kiteSymbolBits(k));
+          cell.appendChild(copy);
+        }
         plan.appendChild(cell);
       }
       box.append(plan, el('p', 'approval-invalid', 'A watch, not an entry: the entry alert follows only if the break sustains.'));
@@ -654,7 +700,7 @@
       const draw = () => {   // chart only when the card is open; placed above the notification text
         if (!row.open || drawn) return;
         drawn = true;
-        chartBox(row, chartIdea, c ? 'contract' : 'underlying', c ? `${c.label} · premium` : `${pay.symbol} · price`);
+        chartBox(row, chartIdea, c ? 'contract' : 'underlying', c ? `${kiteName(c)} · premium` : `${pay.symbol} · price`);
         row.insertBefore(row.lastElementChild, raw);
       };
       row.addEventListener('toggle', draw);

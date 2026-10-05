@@ -5,6 +5,7 @@ import math
 from dataclasses import dataclass
 from datetime import date, datetime, time, timedelta
 
+from market_contracts.kite_names import kite_display_name
 from orchestrator.ideas.equity import DailyContext
 from orchestrator.ideas.series import IST, Bar, session_vwap
 
@@ -134,8 +135,8 @@ class Contract:
 
     @property
     def label(self) -> str:
-        strike = int(self.strike) if self.strike == int(self.strike) else self.strike
-        return f"{self.underlying} {self.expiry.day} {self.expiry.strftime('%b').upper()} {strike} {self.option_type}"
+        """Zerodha Kite display name (e.g. 'NIFTY 6th w OCT 22400 CE'); weekly/monthly from the tradingsymbol."""
+        return kite_display_name(self.underlying, self.expiry, self.strike, self.option_type, self.tradingsymbol)
 
 
 def choose_contract(contracts: list[Contract], spot: float, side: str, session: date, params: dict) -> Contract | None:

@@ -1,8 +1,9 @@
 'use client';
 
 import {
-  DASH, LEVELS_LABEL, PERSONAL_LABEL, computeTotals, fmtDateTime, fmtHold, fmtInt, fmtPct, fmtPrice, fmtR, fmtRupees, isNum, toneOf,
+  DASH, LEVELS_LABEL, PERSONAL_LABEL, computeTotals, displayNameOf, fmtDateTime, fmtHold, fmtInt, fmtPct, fmtPrice, fmtR, fmtRupees, isNum, toneOf,
 } from '@/lib/personal-trades';
+import CopyKiteSymbol from './CopyKiteSymbol';
 import styles from './PersonalTrades.module.css';
 
 function levelsText(l) {
@@ -34,7 +35,8 @@ export default function ClosedTradesTable({ items }) {
       </tr></thead>
       <tbody>
         {rows.map((t, i) => <tr key={t.id ?? i}>
-          <td>{t.tradingsymbol || DASH}<small>{[t.kind, t.underlying].filter(Boolean).join(' · ') || PERSONAL_LABEL}</small></td>
+          <td>{t.tradingsymbol ? displayNameOf(t) : DASH}<small>{[t.kind, t.underlying].filter(Boolean).join(' · ') || PERSONAL_LABEL}</small>
+            <CopyKiteSymbol symbol={t.tradingsymbol} exchange={t.exchange} /></td>
           <td>{fmtDateTime(t.entry_at)}</td>
           <td className={styles.num}>{fmtPrice(t.entry_price)}</td>
           <td>{fmtDateTime(t.exit_at)}</td>
@@ -56,7 +58,7 @@ export default function ClosedTradesTable({ items }) {
         <td className={styles.num}>Net</td>
         <td className={styles.num} data-tone={toneOf(totals.net)}>{fmtRupees(totals.net)}</td>
         <td className={styles.num} data-tone={toneOf(totals.avgR)} title="Average R-multiple">{fmtR(totals.avgR)}</td>
-        <td colSpan={3}>Worst: {totals.worst ? `${totals.worst.tradingsymbol || DASH} ${fmtRupees(totals.worst.net_pnl)}` : DASH}</td>
+        <td colSpan={3}>Worst: {totals.worst ? `${totals.worst.tradingsymbol ? displayNameOf(totals.worst) : DASH} ${fmtRupees(totals.worst.net_pnl)}` : DASH}</td>
       </tr></tfoot>
     </table>
   </div>;

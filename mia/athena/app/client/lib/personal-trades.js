@@ -50,6 +50,95 @@ export function istDate(now = Date.now(), daysBack = 0) {
 }
 export function defaultRange(now = Date.now()) { return { from: istDate(now, 30), to: istDate(now, 0) }; }
 
+// Zerodha Kite names (user, 5 Oct 2026): show contracts the way Kite does and copy the exact Kite tradingsymbol.
+// Same rules as market_contracts/kite_names.py::kite_display_name (Python); tests/personal-trades.test.js checks the
+// same cases as orchestrator/tests/test_kite_names.py. Weekly: NIFTY26O0622400CE -> "NIFTY 6th w OCT 22400 CE";
+// monthly: NIFTY26OCT22400CE -> "NIFTY OCT 22400 CE"; future: NIFTY26OCTFUT -> "NIFTY OCT FUT"; equity unchanged.
+const KITE_MONTHS = ['JAN', 'FEB', 'MAR', 'APR', 'MAY', 'JUN', 'JUL', 'AUG', 'SEP', 'OCT', 'NOV', 'DEC'];
+const KITE_WEEKLY_CODES = { O: 10, N: 11, D: 12 };
+const KITE_WEEKLY = String.raw`(\d{2})([1-9OND])(\d{2})(\d+(?:\.\d+)?)(CE|PE)$`;
+const KITE_MONTHLY = String.raw`(\d{2})([A-Z]{3})(\d+(?:\.\d+)?)(CE|PE)$`;
+const KITE_FUTURE = String.raw`(\d{2})([A-Z]{3})FUT$`;
+
+export function ordinal(day) {
+  const d = Number(day);
+  const suffix = d % 100 >= 11 && d % 100 <= 13 ? 'th' : ({ 1: 'st', 2: 'nd', 3: 'rd' }[d % 10] || 'th');
+  return `${d}${suffix}`;
+}
+
+export function formatStrike(strike) {
+  const v = Number(strike);
+  return Number.isInteger(v) ? String(v) : v.toFixed(2).replace(/0+$/, '').replace(/\.$/, '');
+}
+
+const isoParts = expiry => {
+  const m = /^(\d{4})-(\d{2})-(\d{2})/.exec(String(expiry || ''));
+  return m ? { month: Number(m[2]), day: Number(m[3]) } : null;
+};
+
+// "2026-10-06" -> "6th Oct"; anything else -> null.
+export function kiteExpiryLabel(expiry) {
+  const p = isoParts(expiry);
+  if (!p || p.month < 1 || p.month > 12) return null;
+  return `${ordinal(p.day)} ${KITE_MONTHS[p.month - 1][0]}${KITE_MONTHS[p.month - 1].slice(1).toLowerCase()}`;
+}
+
+export function parseTradingsymbol(tradingsymbol, underlying) {
+  const symbol = String(tradingsymbol || '').trim().toUpperCase().split(':').pop();
+  const root = String(underlying || '').trim().toUpperCase();
+  const tails = root && symbol.startsWith(root) ? [[root, symbol.slice(root.length)]] : [];
+  for (const pattern of [KITE_WEEKLY, KITE_MONTHLY, KITE_FUTURE]) {
+    const m = new RegExp(String.raw`^([A-Z0-9&\-]+?)` + pattern).exec(symbol);
+    if (m) tails.push([m[1], symbol.slice(m[1].length)]);
+  }
+  for (const [name, tail] of tails) {
+    let m = new RegExp(`^${KITE_WEEKLY}`).exec(tail);
+    if (m) {
+      return { style: 'WEEKLY', underlying: name, month: KITE_WEEKLY_CODES[m[2]] || Number(m[2]), day: Number(m[3]),
+        strike: Number(m[4]), option_type: m[5] };
+    }
+    m = new RegExp(`^${KITE_MONTHLY}`).exec(tail);
+    if (m && KITE_MONTHS.includes(m[2])) {
+      return { style: 'MONTHLY', underlying: name, month: KITE_MONTHS.indexOf(m[2]) + 1, day: null, strike: Number(m[3]),
+        option_type: m[4] };
+    }
+    m = new RegExp(`^${KITE_FUTURE}`).exec(tail);
+    if (m && KITE_MONTHS.includes(m[2])) {
+      return { style: 'FUTURE', underlying: name, month: KITE_MONTHS.indexOf(m[2]) + 1, day: null, strike: null,
+        option_type: 'FUT' };
+    }
+  }
+  return null;
+}
+
+export function kiteDisplayName({ underlying, expiry, strike, option_type: optionType, tradingsymbol, monthly } = {}) {
+  const parsed = tradingsymbol ? parseTradingsymbol(tradingsymbol, underlying) : null;
+  const kind = String(optionType || parsed?.option_type || '').toUpperCase();
+  const name = String(underlying || parsed?.underlying || tradingsymbol || '').trim().toUpperCase();
+  if (!['CE', 'PE', 'FUT'].includes(kind)) return String(underlying || tradingsymbol || '').trim();
+  const when = isoParts(expiry);
+  const monthNo = when ? when.month : parsed?.month;
+  const month = monthNo ? KITE_MONTHS[monthNo - 1] : null;
+  if (kind === 'FUT') return [name, month, 'FUT'].filter(Boolean).join(' ');
+  const day = when ? when.day : parsed?.day;
+  const isMonthly = parsed && ['WEEKLY', 'MONTHLY'].includes(parsed.style) ? parsed.style === 'MONTHLY'
+    : monthly != null ? Boolean(monthly) : false;
+  const strikeValue = isNum(strike) ? strike : parsed?.strike;
+  const parts = [name];
+  if (month) parts.push(isMonthly || !day ? month : `${ordinal(day)} w ${month}`);
+  if (isNum(strikeValue)) parts.push(formatStrike(strikeValue));
+  parts.push(kind);
+  return parts.join(' ');
+}
+
+// The name to show for a position or closed trade: Athena's display_name, else built here with the same rules.
+export function displayNameOf(p = {}) {
+  if (p.display_name) return p.display_name;
+  const kind = String(p.kind || '').toUpperCase();
+  const optionType = p.option_type || (kind === 'FUTURE' ? 'FUT' : null);
+  return kiteDisplayName({ ...p, option_type: optionType }) || p.tradingsymbol || DASH;
+}
+
 // "BUY CE · bullish" etc. Option buyers of CE are bullish, of PE bearish; a seller is the reverse.
 export function directionOf(p = {}) {
   const qty = num(p.quantity);
@@ -66,7 +155,7 @@ export function contractParts(p = {}) {
   const strike = isNum(p.strike) ? `${p.underlying ? `${p.underlying} ` : ''}${fmtInt(p.strike)}` : p.underlying || null;
   const lots = isNum(p.lots) && isNum(p.lot_size) ? `${fmtInt(p.lots)} lot${Number(p.lots) === 1 ? '' : 's'} × ${fmtInt(p.lot_size)}`
     : isNum(p.quantity) ? `qty ${fmtInt(Math.abs(Number(p.quantity)))}` : null;
-  return { head: head || DASH, bias: dir.bias, strike, expiry: p.expiry || null, lots };
+  return { head: head || DASH, bias: dir.bias, strike, expiry: kiteExpiryLabel(p.expiry) || p.expiry || null, lots };
 }
 
 export function statusTone(status) {

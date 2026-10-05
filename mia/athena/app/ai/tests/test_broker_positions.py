@@ -135,3 +135,55 @@ def test_import_route_cross_site_guard_and_account_fallback(monkeypatch):
     assert ok.status_code == 200 and ok.json()["duplicates"] == 2
     hist = client.get("/broker/kite/trades/history", params={"from": "2026-10-01", "to": "2026-10-02"})
     assert hist.status_code == 200 and len(hist.json()["pairs"]) == 1
+
+
+# ── Zerodha Kite display names (user 5 Oct) ───────────────────────────────────────────────────────────────────
+
+KITE_NAME_CASES = [
+    (("NIFTY", "2026-10-06", 22400.0, "CE", "NIFTY26O0622400CE", None), "NIFTY 6th w OCT 22400 CE"),
+    (("NIFTY", "2026-10-27", 22400.0, "PE", "NIFTY26OCT22400PE", None), "NIFTY OCT 22400 PE"),
+    (("NIFTY", "2026-11-11", 24000, "CE", "NIFTY26N1124000CE", None), "NIFTY 11th w NOV 24000 CE"),
+    (("NIFTY", "2026-12-22", 24000, "PE", "NIFTY26D2224000PE", None), "NIFTY 22nd w DEC 24000 PE"),
+    (("SENSEX", "2026-09-03", 81000, "PE", "SENSEX2690381000PE", None), "SENSEX 3rd w SEP 81000 PE"),
+    (("IDEA", "2026-10-27", 7.5, "CE", "IDEA26OCT7.5CE", None), "IDEA OCT 7.5 CE"),
+    (("M&M", "2026-10-27", 3200.0, "CE", "M&M26OCT3200CE", None), "M&M OCT 3200 CE"),
+    (("NIFTY", "2026-10-27", 22400, "CE", None, True), "NIFTY OCT 22400 CE"),
+    ((None, None, None, None, "NIFTY26O0622400CE", None), "NIFTY 6th w OCT 22400 CE"),
+    (("RELIANCE", "2026-10-27", None, "FUT", "RELIANCE26OCTFUT", None), "RELIANCE OCT FUT"),
+    (("INFY", None, None, None, "INFY", None), "INFY"),
+]
+
+
+@pytest.mark.parametrize("args,expected", KITE_NAME_CASES)
+def test_kite_display_name_copy_matches_shared_helper(args, expected):
+    """Athena's copy of kite_display_name must agree with market_contracts/kite_names.py."""
+    from market_contracts.kite_names import kite_display_name as shared
+    assert bp.kite_display_name(*args) == shared(*args) == expected
+
+
+def test_kite_display_name_copy_agrees_on_every_day_and_month():
+    from datetime import date
+    from market_contracts.kite_names import kite_display_name as shared
+    codes = "123456789OND"
+    for month in range(1, 13):
+        for day in range(1, 29):
+            when = date(2026, month, day)
+            weekly = f"NIFTY26{codes[month - 1]}{day:02d}22450.5CE"
+            mon = when.strftime("%b").upper()
+            for args in (("NIFTY", when, 22450.5, "CE", weekly), ("NIFTY", when.isoformat(), 22450, "PE",
+                                                                   f"NIFTY26{mon}22450PE"),
+                         (None, None, None, None, weekly), ("NIFTY", when, 100.0, "CE", None, True),
+                         ("NIFTY", when, None, "FUT", f"NIFTY26{mon}FUT")):
+                assert bp.kite_display_name(*args) == shared(*args), args
+
+
+def test_positions_carry_kite_display_names():
+    with kite() as client:
+        body = bp.positions(client)
+    assert body["open"][0]["display_name"] == "RELIANCE OCT 1400 CE"
+    assert body["open"][0]["tradingsymbol"] == "RELIANCE26OCT1400CE" and body["open"][0]["exchange"] == "NFO"
+    assert body["open"][1]["display_name"] == "INFY"
+    weekly = bp.normalise_position({"tradingsymbol": "NIFTY26O0622400CE", "exchange": "NFO", "quantity": 75}, None)
+    assert weekly["display_name"] == "NIFTY 6th w OCT 22400 CE" and weekly["strike"] is None
+    future = bp.normalise_position({"tradingsymbol": "TCS26OCTFUT", "exchange": "NFO", "quantity": 150}, None)
+    assert future["display_name"] == "TCS OCT FUT"

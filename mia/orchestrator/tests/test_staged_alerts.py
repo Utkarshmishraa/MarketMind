@@ -9,7 +9,7 @@ from orchestrator.tests.test_ideas_engine import PARAMS, ctx
 
 DAY = date(2026, 9, 30)
 PREV = ctx(session=date(2026, 9, 29), high=100.0, low=90.0, close=98.0, atr=4.0)
-CONTRACTS = [Contract(f"X{k}CE", k, "X", date(2026, 10, 27), float(k), "CE", 100) for k in (95, 100, 105, 110)]
+CONTRACTS = [Contract(f"X26OCT{k}CE", k, "X", date(2026, 10, 27), float(k), "CE", 100) for k in (95, 100, 105, 110)]
 
 
 def at(hm: str) -> datetime:
@@ -43,7 +43,7 @@ def test_watch_idea_activation_and_ladder():
     assert idea.contract["strike"] == 105.0 and idea.contract["option_type"] == "CE"
     assert any(t.startswith("TARGET_1") for t, _, _ in kinds)
     text = render(idea, idea.events[1], test=True)
-    assert "BUY X 27 OCT 105 CE above ₹5.10" in text and "Wait for ENTRY" in text
+    assert "BUY X OCT 105 CE above ₹5.10" in text and "Wait for ENTRY" in text
 
 
 def test_untraded_idea_expires_at_cutoff():
@@ -80,11 +80,11 @@ def test_index_plan_names_the_ce_and_pe_to_watch():
     from orchestrator.ideas.messages import render_index_levels
     prev = ctx(high=22753.25, low=22569.65, close=22716.2, atr=208.63)
     opening = [Bar(at("09:15"), 22665, 22702, 22659.8, 22700, 0)]
-    chain = [Contract(f"NIFTY{k}{t}", k, "NIFTY", date(2026, 10, 6), float(k), t, 75)
+    chain = [Contract(f"NIFTY26O06{k}{t}", k, "NIFTY", date(2026, 10, 6), float(k), t, 75)
              for k in (22500, 22600, 22700, 22800) for t in ("CE", "PE")]
     plan = index_levels("NIFTY", prev, opening, staged_defaults(), chain, date(2026, 9, 30))
-    assert plan["contracts"]["CE"]["label"] == "NIFTY 6 OCT 22700 CE"
-    assert plan["contracts"]["PE"]["label"] == "NIFTY 6 OCT 22700 PE"
+    assert plan["contracts"]["CE"]["label"] == "NIFTY 6th w OCT 22700 CE"
+    assert plan["contracts"]["PE"]["label"] == "NIFTY 6th w OCT 22700 PE"
     text = render_index_levels(plan, at("09:30"))
-    assert "watch NIFTY 6 OCT 22700 CE (lot 75)" in text and "watch NIFTY 6 OCT 22700 PE" in text
+    assert "watch NIFTY 6th w OCT 22700 CE (lot 75)" in text and "watch NIFTY 6th w OCT 22700 PE" in text
     assert "contracts" not in index_levels("NIFTY", prev, opening, staged_defaults())

@@ -1,0 +1,120 @@
+"""Zerodha Kite naming for F&O contracts (pure functions, no service dependencies).
+
+Kite shows weekly options as ``NIFTY 6th w OCT 22400 CE`` and monthly options as ``NIFTY OCT 22400 CE``; futures
+as ``NIFTY OCT FUT``. The exchange tradingsymbol (pasted into Kite's search to find the instrument, exchange NFO)
+follows Kite's published convention:
+
+* weekly option:  UNDERLYING + YY + month code (1-9 Jan-Sep, O, N, D) + DD + STRIKE + CE/PE  -> NIFTY26O0622400CE
+* monthly option: UNDERLYING + YY + MON + STRIKE + CE/PE                                    -> NIFTY26OCT22400CE
+* future:         UNDERLYING + YY + MON + FUT                                                -> NIFTY26OCTFUT
+
+Athena keeps a copy of ``kite_display_name`` in ``athena/app/ai/src/services/broker_positions.py`` (Athena is a
+standalone service); its tests assert both copies agree. Change both together.
+"""
+from __future__ import annotations
+
+import re
+from datetime import date, datetime
+
+MONTHS = ("JAN", "FEB", "MAR", "APR", "MAY", "JUN", "JUL", "AUG", "SEP", "OCT", "NOV", "DEC")
+_WEEKLY_CODES = {**{str(n): n for n in range(1, 10)}, "O": 10, "N": 11, "D": 12}
+
+_WEEKLY_TAIL = re.compile(r"^(?P<yy>\d{2})(?P<m>[1-9OND])(?P<dd>\d{2})(?P<strike>\d+(?:\.\d+)?)(?P<type>CE|PE)$")
+_MONTHLY_TAIL = re.compile(r"^(?P<yy>\d{2})(?P<mon>[A-Z]{3})(?P<strike>\d+(?:\.\d+)?)(?P<type>CE|PE)$")
+_FUTURE_TAIL = re.compile(r"^(?P<yy>\d{2})(?P<mon>[A-Z]{3})FUT$")
+_ROOT = r"(?P<root>[A-Z0-9&\-]+?)"
+
+
+def ordinal(day: int) -> str:
+    """1st 2nd 3rd 4th ... 11th 12th 13th ... 21st 22nd 23rd ... 31st."""
+    suffix = "th" if 11 <= day % 100 <= 13 else {1: "st", 2: "nd", 3: "rd"}.get(day % 10, "th")
+    return f"{day}{suffix}"
+
+
+def format_strike(strike) -> str:
+    """22400.0 -> '22400', 22.5 -> '22.5', 1067.50 -> '1067.5'."""
+    value = float(strike)
+    if value == int(value):
+        return str(int(value))
+    return f"{value:.2f}".rstrip("0").rstrip(".")
+
+
+def _as_date(expiry) -> date | None:
+    if expiry is None or expiry == "":
+        return None
+    if isinstance(expiry, datetime):
+        return expiry.date()
+    if isinstance(expiry, date):
+        return expiry
+    try:
+        return date.fromisoformat(str(expiry)[:10])
+    except ValueError:
+        return None
+
+
+def parse_tradingsymbol(tradingsymbol: str, underlying: str | None = None) -> dict | None:
+    """Kite NFO/BFO tradingsymbol -> {style, underlying, year, month, day, strike, option_type}; None if unknown.
+
+    ``style`` is WEEKLY, MONTHLY or FUTURE. ``day`` is known only for weekly options."""
+    symbol = (tradingsymbol or "").strip().upper()
+    if ":" in symbol:  # "NFO:NIFTY26O0622400CE"
+        symbol = symbol.split(":", 1)[1]
+    candidates = []
+    root = (underlying or "").strip().upper()
+    if root and symbol.startswith(root):
+        candidates.append((root, symbol[len(root):]))
+    for pattern in (_WEEKLY_TAIL, _MONTHLY_TAIL, _FUTURE_TAIL):
+        match = re.match(_ROOT + pattern.pattern[1:], symbol)
+        if match:
+            candidates.append((match.group("root"), symbol[len(match.group("root")):]))
+    for name, tail in candidates:
+        if m := _WEEKLY_TAIL.match(tail):
+            return {"style": "WEEKLY", "underlying": name, "year": 2000 + int(m["yy"]), "month": _WEEKLY_CODES[m["m"]],
+                    "day": int(m["dd"]), "strike": float(m["strike"]), "option_type": m["type"]}
+        if (m := _MONTHLY_TAIL.match(tail)) and m["mon"] in MONTHS:
+            return {"style": "MONTHLY", "underlying": name, "year": 2000 + int(m["yy"]),
+                    "month": MONTHS.index(m["mon"]) + 1, "day": None, "strike": float(m["strike"]),
+                    "option_type": m["type"]}
+        if (m := _FUTURE_TAIL.match(tail)) and m["mon"] in MONTHS:
+            return {"style": "FUTURE", "underlying": name, "year": 2000 + int(m["yy"]),
+                    "month": MONTHS.index(m["mon"]) + 1, "day": None, "strike": None, "option_type": "FUT"}
+    return None
+
+
+def kite_expiry_label(expiry) -> str | None:
+    """2026-10-06 -> '6th Oct' (how Kite writes an expiry day)."""
+    when = _as_date(expiry)
+    return f"{ordinal(when.day)} {MONTHS[when.month - 1].title()}" if when else None
+
+
+def kite_display_name(underlying, expiry, strike, option_type, tradingsymbol=None, monthly=None) -> str:
+    """Zerodha Kite display name: 'NIFTY 6th w OCT 22400 CE', 'NIFTY OCT 22400 CE', 'NIFTY OCT FUT'.
+
+    Weekly vs monthly comes from the tradingsymbol pattern when it parses, else from ``monthly``, else the
+    weekly style (with the day) is assumed. Missing expiry/strike/type are filled from the tradingsymbol.
+    Equity (option_type None/EQ and no derivative symbol) returns the symbol unchanged."""
+    parsed = parse_tradingsymbol(tradingsymbol, underlying) if tradingsymbol else None
+    kind = str(option_type or (parsed or {}).get("option_type") or "").upper()
+    name = str(underlying or (parsed or {}).get("underlying") or tradingsymbol or "").strip().upper()
+    if kind not in {"CE", "PE", "FUT"}:
+        return str(underlying or tradingsymbol or "").strip()
+    when = _as_date(expiry)
+    month = MONTHS[when.month - 1] if when else (MONTHS[parsed["month"] - 1] if parsed else None)
+    if kind == "FUT":
+        return " ".join(p for p in (name, month, "FUT") if p)
+    day = when.day if when else (parsed or {}).get("day")
+    if parsed and parsed["style"] in {"WEEKLY", "MONTHLY"}:
+        is_monthly = parsed["style"] == "MONTHLY"
+    elif monthly is not None:
+        is_monthly = bool(monthly)
+    else:
+        is_monthly = False
+    if strike is None and parsed:
+        strike = parsed["strike"]
+    parts = [name]
+    if month:
+        parts.append(month if is_monthly or day is None else f"{ordinal(day)} w {month}")
+    if strike is not None:
+        parts.append(format_strike(strike))
+    parts.append(kind)
+    return " ".join(parts)

@@ -1,9 +1,10 @@
 'use client';
 
 import {
-  DASH, LEVELS_LABEL, PERSONAL_LABEL, contractParts, fmtPct, fmtPrice, fmtRupees, fmtTime, isNum, ladder, levelRows,
+  DASH, LEVELS_LABEL, PERSONAL_LABEL, contractParts, displayNameOf, fmtPct, fmtPrice, fmtRupees, fmtTime, isNum, ladder, levelRows,
   sortedEvents, statusTone, toneOf,
 } from '@/lib/personal-trades';
+import CopyKiteSymbol from './CopyKiteSymbol';
 import styles from './PersonalTrades.module.css';
 
 // One open personal position. Display only: no order buttons; "Sync now" asks the Tracker to re-read Kite.
@@ -19,7 +20,8 @@ export default function OpenPositionCard({ position: p, onSync, syncing }) {
   return <article className={styles.card} aria-labelledby={titleId}>
     <div className={styles.cardHead}>
       <span className={styles.badge}>{PERSONAL_LABEL}</span>
-      <strong id={titleId} className={styles.symbol}>{p.tradingsymbol || DASH}</strong>
+      <strong id={titleId} className={styles.symbol}>{p.tradingsymbol ? displayNameOf(p) : DASH}</strong>
+      <CopyKiteSymbol symbol={p.tradingsymbol} exchange={p.exchange} />
       {p.status ? <span className={styles.chip} data-tone={statusTone(p.status)}>{String(p.status).toUpperCase()}</span> : null}
       <span className={styles.spacer} />
       <span className={styles.source} title="Source: Kite positions via the Trade Tracker">{p.exchange || ''}{p.product ? ` · ${p.product}` : ''}</span>
