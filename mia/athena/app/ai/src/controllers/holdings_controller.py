@@ -36,11 +36,10 @@ def zerodha_holdings(response: Response, portfolio: str = Query(default="utkarsh
 @router.get("/zerodha/portfolio-analysis", response_model=PortfolioAnalysisDTO)
 def zerodha_portfolio_analysis(
     response: Response,
-        ai_model: str = Query(default="maximum_accuracy"),
     portfolio: str = Query(default="utkarsh"),
 ) -> PortfolioAnalysisDTO:
     try:
-        payload, reauth_required = _facade().get_portfolio_analysis(ai_model=ai_model, portfolio_id=portfolio)
+        payload, reauth_required = _facade().get_portfolio_analysis(portfolio_id=portfolio)
     except ValueError as exc:
         headers = {"X-Kite-Reauth-Required": "1"} if "expired" in str(exc).lower() else {}
         raise HTTPException(status_code=503, detail=str(exc), headers=headers) from exc

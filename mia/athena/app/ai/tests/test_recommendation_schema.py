@@ -68,7 +68,7 @@ def test_news_detail_payload_includes_standard_recommendation_object():
     market_feed._state["fetched_at"] = 9999999999
 
     try:
-        detail = market_feed.get_news_item(item_id=item_id, ai_model="athena-local-lite", force=False)
+        detail = market_feed.get_news_item(item_id=item_id, force=False)
         assert detail is not None
         recommendation = detail.get("recommendation", {})
         Recommendation(**recommendation)

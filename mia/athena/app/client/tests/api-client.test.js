@@ -22,10 +22,10 @@ describe('api-client domain fetchers', () => {
   it('calls detail endpoint directly on AI service', async () => {
     vi.stubGlobal('fetch', vi.fn(async () => ({ ok: true, json: async () => ({}) })));
 
-    await getDetail('raw-abc', 'athena-local-lite');
+    await getDetail('raw-abc');
 
     expect(fetch).toHaveBeenCalledWith(
-      'http://127.0.0.1:8000/news/raw-abc?ai_model=athena-local-lite',
+      'http://127.0.0.1:8000/news/raw-abc',
       expect.objectContaining({ cache: 'no-store' })
     );
   });
@@ -175,9 +175,9 @@ describe('api-client domain fetchers', () => {
   it('calls stock deep-dive proxy endpoint', async () => {
     vi.stubGlobal('fetch', vi.fn(async () => ({ ok: true, json: async () => ({ ticker: 'NIFTY50' }) })));
 
-    await getStockDeepDive('NIFTY50', 'athena-local-lite');
+    await getStockDeepDive('NIFTY50');
 
-    expect(fetch).toHaveBeenCalledWith('http://127.0.0.1:8000/stocks/NIFTY50/deep-dive?ai_model=athena-local-lite', expect.any(Object));
+    expect(fetch).toHaveBeenCalledWith('http://127.0.0.1:8000/stocks/NIFTY50/deep-dive', expect.any(Object));
   });
 
   it('calls zerodha holdings endpoint', async () => {
@@ -195,9 +195,9 @@ describe('api-client domain fetchers', () => {
   it('calls zerodha portfolio analysis endpoint', async () => {
     vi.stubGlobal('fetch', vi.fn(async () => ({ ok: true, json: async () => ({}) })));
 
-    await getZerodhaPortfolioAnalysis('athena-local-lite');
+    await getZerodhaPortfolioAnalysis();
 
-    expect(fetch).toHaveBeenCalledWith('http://127.0.0.1:8000/zerodha/portfolio-analysis?ai_model=athena-local-lite&portfolio=utkarsh', expect.any(Object));
+    expect(fetch).toHaveBeenCalledWith('http://127.0.0.1:8000/zerodha/portfolio-analysis?portfolio=utkarsh', expect.any(Object));
   });
 
   it('calls ticker scan trigger endpoint', async () => {

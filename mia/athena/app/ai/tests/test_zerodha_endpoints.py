@@ -43,7 +43,7 @@ def test_zerodha_endpoints_contracts(monkeypatch):
     monkeypatch.setattr(
         news_controller,
         "get_portfolio_analysis",
-        lambda ai_model, portfolio_id="utkarsh": (
+        lambda portfolio_id="utkarsh": (
             {
                 "concentrationRisk": "medium",
                 "sectorExposure": [{"sector": "IT", "weight": 0.42}],

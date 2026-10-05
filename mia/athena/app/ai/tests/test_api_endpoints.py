@@ -253,12 +253,12 @@ def test_news_detail_endpoint_contract(monkeypatch):
 
     base = _sample_news_item(item_id="raw-detail")
 
-    def fake_get_news_item(item_id: str, ai_model: str, force: bool):
+    def fake_get_news_item(item_id: str, force: bool):
         if item_id != "raw-detail":
             return None
         detail = dict(base)
         detail["aiAnalysis"] = {
-            "model": ai_model,
+            "model": "athena-local-lite",
             "runId": "run-raw-detail",
             "thesis": "Sample thesis",
             "confidenceRationale": "High source agreement.",
@@ -272,7 +272,7 @@ def test_news_detail_endpoint_contract(monkeypatch):
         detail["fullSpec"] = {
             "objective": "sample",
             "pipeline": ["fetch", "score"],
-            "localModel": ai_model,
+            "localModel": "athena-local-lite",
             "supportedModels": ["athena-local-lite"],
             "sourceConsensus": base["verification"],
         }
@@ -292,7 +292,7 @@ def test_news_detail_endpoint_contract(monkeypatch):
     app = create_app()
     client = TestClient(app)
 
-    ok = client.get("/news/raw-detail?ai_model=athena-local-lite")
+    ok = client.get("/news/raw-detail?ai_model=athena-local-lite")  # T-177: old clients' ai_model is ignored, not 422
     missing = client.get("/news/missing")
 
     assert ok.status_code == 200

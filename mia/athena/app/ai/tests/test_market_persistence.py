@@ -97,5 +97,5 @@ def test_persistence_is_for_history_not_offline_serving(monkeypatch, tmp_path):
     market_feed._persist_snapshot([_fake_item("raw-history-1")], [], [])
 
     # Live-only runtime: if not present in current refresh cache, detail should not be served.
-    detail = market_feed.get_news_item(item_id="raw-history-1", ai_model="athena-local-lite", force=False)
+    detail = market_feed.get_news_item(item_id="raw-history-1", force=False)
     assert detail is None

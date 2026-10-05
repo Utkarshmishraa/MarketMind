@@ -1,6 +1,6 @@
 import { useCallback, useMemo, useRef, useState } from 'react';
 
-import { getConsolidatedNews, getMetrics, getSupportedModels } from '@/lib/api-client';
+import { getConsolidatedNews, getMetrics } from '@/lib/api-client';
 
 const PAGE_LIMIT = 18;
 const MODE_CONFIG = {
@@ -29,7 +29,6 @@ function asTimestamp(value) {
 
 export function useDashboardData() {
   const [activeMode, setActiveMode] = useState('in-us');
-  const [selectedAiModel, setSelectedAiModel] = useState('maximum_accuracy');
   const [selectedMinSources, setSelectedMinSources] = useState('1');
 
   const [items, setItems] = useState([]);
@@ -42,13 +41,11 @@ export function useDashboardData() {
   const [mood, setMood] = useState('');
   const [topFactors, setTopFactors] = useState([]);
 
-  const [supportedModels, setSupportedModels] = useState(['maximum_accuracy', 'balanced', 'fast']);
   const [ops, setOps] = useState({
     dedupeMode: '-',
     ingestion: '-',
     verify: '-',
     latency: '-',
-    model: 'maximum_accuracy',
     refresh: '-',
     hardware: '-',
     scheduler: '-',
@@ -92,7 +89,6 @@ export function useDashboardData() {
         ? card.summaryParts
         : (card?.summary ? [card.summary] : []),
       aiPreview: {
-        model: selectedAiModel,
         runId: card?.id || 'run-consolidated',
         keyTakeaways: [
           `Primary ticker: ${ticker}`,
@@ -101,7 +97,7 @@ export function useDashboardData() {
         ],
       },
     };
-  }, [selectedAiModel]);
+  }, []);
 
   const loadAiMetrics = useCallback(async () => {
     try {
@@ -144,7 +140,7 @@ export function useDashboardData() {
     try {
       const mode = MODE_CONFIG[activeMode] || MODE_CONFIG['in-us'];
       const nextOffset = reset ? 0 : offset;
-      const query = `${mode.query}&ai_model=${encodeURIComponent(selectedAiModel)}&min_sources=${encodeURIComponent(selectedMinSources)}`;
+      const query = `${mode.query}&min_sources=${encodeURIComponent(selectedMinSources)}`;
       const cards = await getConsolidatedNews(query);
       const mapped = (cards || [])
         .filter((card) => {
@@ -178,12 +174,6 @@ export function useDashboardData() {
       setMood(`Coverage: stock-linked view${top.length ? ` | Factors: ${top.map((x) => `${x.factor} (${x.count})`).join(', ')}` : ''}`);
       setTopFactors(top);
 
-      const modelList = getSupportedModels([]);
-      setSupportedModels(modelList);
-      if (!modelList.includes(selectedAiModel)) {
-        setSelectedAiModel(modelList[0]);
-      }
-
       const avgSources = merged.length
         ? (merged.reduce((acc, item) => acc + Number(item?.verification?.sourceCount || 0), 0) / merged.length)
         : 0;
@@ -194,7 +184,6 @@ export function useDashboardData() {
         ingestion: `${mapped.length} stock-linked cards`,
         verify: avgSources ? `${avgSources.toFixed(2)} src/item` : 'n/a',
         latency: `${Math.max(1, Date.now() - startedAt)} ms`,
-        model: selectedAiModel,
         refresh: new Date().toLocaleTimeString(),
         summary: `Data trust check: minimum source checks=${selectedMinSources}, stock-linked consolidation enabled, average checks per story=${avgSources ? avgSources.toFixed(2) : 'n/a'}.`,
       }));
@@ -222,7 +211,7 @@ export function useDashboardData() {
         setLoading(false);
       }
     }
-  }, [activeMode, hasMore, items, loadAiMetrics, mapConsolidatedCardToFeedItem, offset, selectedAiModel, selectedMinSources]);
+  }, [activeMode, hasMore, items, loadAiMetrics, mapConsolidatedCardToFeedItem, offset, selectedMinSources]);
 
   const scope = useMemo(() => {
     const mode = MODE_CONFIG[activeMode] || MODE_CONFIG['in-us'];
@@ -231,23 +220,19 @@ export function useDashboardData() {
       overlayLabel: mode.overlayLabel,
       chips: [
         `Mode: ${activeMode}`,
-        `Model: ${selectedAiModel}`,
         `Layout: soft-light`,
         `Min Sources: ${selectedMinSources}`,
         `Loaded: ${items.length}`,
         ...topFactors.slice(0, 5).map((entry) => `${String(entry.factor || '').split('-').join(' ')} (${entry.count})`),
       ],
     };
-  }, [activeMode, items.length, selectedAiModel, selectedMinSources, topFactors]);
+  }, [activeMode, items.length, selectedMinSources, topFactors]);
 
   return {
     activeMode,
     setActiveMode,
-    selectedAiModel,
-    setSelectedAiModel,
     selectedMinSources,
     setSelectedMinSources,
-    supportedModels,
     items,
     total,
     hasMore,

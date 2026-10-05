@@ -1038,7 +1038,7 @@ def list_news(region: str, large_only: bool, include_us_macro: bool, min_sources
     }
 
 
-def get_news_item(item_id: str, ai_model: str, force: bool) -> dict | None:
+def get_news_item(item_id: str, force: bool) -> dict | None:
     state = refresh_cache(force)
     item = state["items_by_id"].get(item_id)
     if not item:

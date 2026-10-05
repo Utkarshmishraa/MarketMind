@@ -159,7 +159,6 @@ class NewsConsolidationService:
         large_only: bool,
         include_us_macro: bool,
         min_sources: int,
-        ai_model: str,
     ) -> list[dict]:
         payload = list_news(
             region=region,
@@ -233,7 +232,7 @@ class NewsConsolidationService:
         return cards
 
     @staticmethod
-    def stock_deep_dive(ticker: str, ai_model: str) -> dict:
+    def stock_deep_dive(ticker: str) -> dict:
         state = refresh_cache(False)
         ticker = str(ticker or "").upper()
 

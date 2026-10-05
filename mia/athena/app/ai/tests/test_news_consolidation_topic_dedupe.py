@@ -68,7 +68,6 @@ def test_consolidated_cards_skip_generic_unmapped_macro_stories(monkeypatch):
         large_only=True,
         include_us_macro=False,
         min_sources=1,
-        ai_model="athena-local-lite",
     )
 
     assert cards == []
@@ -130,7 +129,6 @@ def test_consolidated_cards_use_stable_unique_ids(monkeypatch):
         large_only=True,
         include_us_macro=False,
         min_sources=1,
-        ai_model="athena-local-lite",
     )
 
     assert len(cards) == 1
@@ -161,7 +159,7 @@ def test_consolidated_cards_tolerate_null_confidence_and_rank(monkeypatch):
     monkeypatch.setattr(news_consolidation_service.AIOrchestrator, "handle", lambda _intent, payload: payload)
 
     cards = NewsConsolidationService.consolidated_cards(
-        region="IN", large_only=True, include_us_macro=False, min_sources=1, ai_model="athena-local-lite"
+        region="IN", large_only=True, include_us_macro=False, min_sources=1
     )
 
     assert cards and all(card["confidence"] == 0.5 for card in cards)

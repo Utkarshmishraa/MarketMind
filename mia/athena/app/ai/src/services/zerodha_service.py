@@ -429,7 +429,7 @@ def _concentration_risk(holdings: list[dict]) -> str:
     return "low"
 
 
-def get_portfolio_analysis(ai_model: str, portfolio_id: str = "utkarsh") -> tuple[dict, bool]:
+def get_portfolio_analysis(portfolio_id: str = "utkarsh") -> tuple[dict, bool]:
     """Return (analysis_payload, kite_reauth_required)."""
     from src.services.portfolio_service import PRIMARY_PORTFOLIO_ID
     active = broker_config_service.get_active_account() or {}

@@ -1,6 +1,5 @@
 import { athenaBaseUrl, athenaStreamBaseUrl, backendUrl, createReadTransport, orchestratorBaseUrl } from './backend-transport';
 import { recordRequest } from './telemetry';
-const DEFAULT_MODELS = ['maximum_accuracy', 'qwen3:14b', 'balanced', 'fast'];
 
 export async function getDashboardMarket(path, params = '') {
   const response = await tracedFetch(`/api/broker/kite/dashboard/${path}${params ? `?${params}` : ''}`);
@@ -98,8 +97,9 @@ export async function getMarketNews({ offset = 0, limit = 60, refresh = false, w
   return data;
 }
 
-export async function getDetail(id, model) {
-  return aiFetch('/news/' + encodeURIComponent(id) + '?ai_model=' + encodeURIComponent(model));
+// T-177: AI models moved to AIAD (T-104); Athena ignores the old ai_model query parameter.
+export async function getDetail(id) {
+  return aiFetch('/news/' + encodeURIComponent(id));
 }
 
 
@@ -210,8 +210,8 @@ export async function getConsolidatedNews(queryString) {
   return response.json();
 }
 
-export async function getStockDeepDive(ticker, model) {
-  const response = await tracedFetch('/api/stocks/' + encodeURIComponent(ticker) + '/deep-dive?ai_model=' + encodeURIComponent(model));
+export async function getStockDeepDive(ticker) {
+  const response = await tracedFetch('/api/stocks/' + encodeURIComponent(ticker) + '/deep-dive');
   if (!response.ok) throw new Error('Failed to fetch stock deep dive');
   return response.json();
 }
@@ -260,8 +260,8 @@ export async function getZerodhaHoldings(portfolioId = 'utkarsh') {
   return holdings;
 }
 
-export async function getZerodhaPortfolioAnalysis(model, portfolioId = 'utkarsh') {
-  const params = new URLSearchParams({ ai_model: model || 'maximum_accuracy', portfolio: portfolioId });
+export async function getZerodhaPortfolioAnalysis(portfolioId = 'utkarsh') {
+  const params = new URLSearchParams({ portfolio: portfolioId });
   const response = await tracedFetch('/api/zerodha/portfolio-analysis?' + params.toString());
   if (!response.ok) {
     return {
@@ -434,10 +434,6 @@ export function subscribeScanStatusSocket(onMessage, onStatus) {
       onStatus?.('closed');
     },
   };
-}
-
-export function getSupportedModels(models) {
-  return Array.isArray(models) && models.length ? models : DEFAULT_MODELS;
 }
 
 

@@ -2,7 +2,8 @@
 
 import Link from 'next/link';
 import { cloneElement, useCallback, useEffect, useId, useRef, useState } from 'react';
-import { addSessionNote, addSessionScreenshot, confirmSessionStep, getSessionNotes, getSessionToday } from '@/lib/api-client';
+import { addSessionNote, addSessionScreenshot, backendFetch, confirmSessionStep, getSessionNotes, getSessionToday } from '@/lib/api-client';
+import { orchestratorBaseUrl } from '@/lib/backend-transport';
 import PageHeader from './ui/PageHeader';
 import IconButton from './ui/IconButton';
 import ManualTradeJournal from './ManualTradeJournal';
@@ -48,15 +49,39 @@ const IST_TIME = { timeZone: 'Asia/Kolkata', hour: '2-digit', minute: '2-digit',
 const istTime = value => new Date(value).toLocaleTimeString('en-IN', IST_TIME);
 const istNow = () => istTime(Date.now());
 
-// Clock-based NSE session state (holidays are not known here; the Zerodha/recorder pills show the real feed).
-function marketState(now = new Date()) {
+const istDate = value => new Date(new Date(value).getTime() + 5.5 * 3600 * 1000).toISOString().slice(0, 10);
+
+// T-195: the Orchestrator's market session (versioned NSE calendar in config/market_calendar.json) is read
+// from GET /api/orchestrator/test-mode (read-only). Returns null when unavailable: the pill then says the
+// holiday check is missing instead of guessing.
+async function getCalendarSession() {
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), 5000);
+  try {
+    const response = await backendFetch(`${orchestratorBaseUrl()}/api/orchestrator/test-mode`, { cache: 'no-store', signal: controller.signal });
+    if (!response.ok) return null;
+    const body = await response.json();
+    return body?.market_session && body?.as_of ? { session: String(body.market_session), date: istDate(body.as_of) } : null;
+  } catch { return null; }
+  finally { clearTimeout(timer); }
+}
+
+// NSE session state: the clock gives the intraday phase; the exchange calendar (when reachable, for today)
+// says whether today is a holiday or an uncertain day. The Zerodha/recorder pills show the real feed.
+function marketState(now = new Date(), calendar = null) {
   const ist = new Date(now.getTime() + 5.5 * 3600 * 1000);
   const day = ist.getUTCDay();
   const minutes = ist.getUTCHours() * 60 + ist.getUTCMinutes();
+  const session = calendar && calendar.date === ist.toISOString().slice(0, 10) ? calendar.session : null;
+  if (session === 'HOLIDAY') return { label: 'Market closed (holiday)', tone: 'neutral', detail: 'NSE holiday (exchange calendar)' };
   if (day === 0 || day === 6) return { label: 'Market closed', tone: 'neutral', detail: 'Weekend' };
-  if (minutes >= 9 * 60 && minutes < 9 * 60 + 15) return { label: 'Pre-open', tone: 'warn', detail: '09:00-09:15 IST' };
-  if (minutes >= 9 * 60 + 15 && minutes <= 15 * 60 + 30) return { label: 'Market open', tone: 'good', detail: '09:15-15:30 IST by the clock; holidays not checked' };
-  return { label: 'Market closed', tone: 'neutral', detail: 'Outside 09:15-15:30 IST' };
+  const note = session === null ? 'holidays not checked (exchange calendar unavailable)'
+    : session === 'UNKNOWN' ? 'exchange calendar does not confirm today (unverified year or special session)'
+      : 'NSE holiday calendar checked';
+  const uncertain = session === null || session === 'UNKNOWN';
+  if (minutes >= 9 * 60 && minutes < 9 * 60 + 15) return { label: 'Pre-open', tone: 'warn', detail: `09:00-09:15 IST; ${note}` };
+  if (minutes >= 9 * 60 + 15 && minutes <= 15 * 60 + 30) return { label: 'Market open', tone: uncertain ? 'warn' : 'good', detail: `09:15-15:30 IST by the clock; ${note}` };
+  return { label: 'Market closed', tone: 'neutral', detail: `Outside 09:15-15:30 IST; ${note}` };
 }
 
 function localIso(value) {
@@ -95,7 +120,7 @@ export default function SessionControl() {
       const [day, list] = await Promise.all([getSessionToday(), getSessionNotes()]);
       setToday(day); setNotes(list.items || []); setError('');
     } catch (e) { setError(e instanceof Error ? e.message : 'Session status unavailable'); }
-    finally { setBusy(false); setMarket(marketState()); }
+    finally { setBusy(false); setMarket(marketState(new Date(), await getCalendarSession())); }
   }, []);
 
   useEffect(() => { load(); const t = setInterval(load, 60000); return () => clearInterval(t); }, [load]);

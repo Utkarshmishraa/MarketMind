@@ -139,7 +139,6 @@ def news(
     region: str = Query(default="IN"),
     large_only: bool = Query(default=True),
     include_us_macro: bool = Query(default=True),
-    ai_model: str = Query(default="maximum_accuracy"),
     min_sources: int = Query(default=2),
     offset: int = Query(default=0),
     limit: int = Query(default=18),
@@ -201,7 +200,6 @@ def news_consolidated(
     region: str = Query(default="IN"),
     large_only: bool = Query(default=True),
     include_us_macro: bool = Query(default=True),
-    ai_model: str = Query(default="maximum_accuracy"),
     min_sources: int = Query(default=2),
 ) -> list[ConsolidatedNewsCardDTO]:
     cards = _facade().NewsConsolidationService.consolidated_cards(
@@ -209,7 +207,6 @@ def news_consolidated(
         large_only=large_only,
         include_us_macro=include_us_macro,
         min_sources=min_sources,
-        ai_model=ai_model,
     )
     return [ConsolidatedNewsCardDTO(**card) for card in cards]
 
@@ -217,10 +214,9 @@ def news_consolidated(
 @router.get("/stocks/{ticker}/deep-dive", response_model=StockDeepDiveDTO)
 def stock_deep_dive(
     ticker: str,
-    ai_model: str = Query(default="maximum_accuracy"),
 ) -> StockDeepDiveDTO:
     try:
-        payload = _facade().NewsConsolidationService.stock_deep_dive(ticker=ticker, ai_model=ai_model)
+        payload = _facade().NewsConsolidationService.stock_deep_dive(ticker=ticker)
     except ValueError as exc:
         raise HTTPException(status_code=404, detail=str(exc)) from exc
     return StockDeepDiveDTO(**payload)
@@ -230,9 +226,8 @@ def stock_deep_dive(
 def news_item(
     item_id: str,
     refresh: bool = Query(default=False),
-    ai_model: str = Query(default="maximum_accuracy"),
 ) -> NewsDetailResponse:
-    item = _facade().get_news_item(item_id=item_id, ai_model=ai_model, force=refresh)
+    item = _facade().get_news_item(item_id=item_id, force=refresh)
     if not item:
         raise HTTPException(status_code=404, detail="News item not found")
     return NewsDetailResponse(**item)
