@@ -13,17 +13,18 @@ history. MIA's **Development** page reads this file.
 **Statuses**: TODO → IN PROGRESS → IN REVIEW → DONE (or BLOCKED with the reason). Work happens on MarketMind `develop`.
 
 <!-- status:start -->
-**Status at a glance** — generated 05 Oct 2026 06:09 IST (after `87bb381`) by `python scripts/board_summary.py`; do not edit by hand.
+**Status at a glance** — generated 05 Oct 2026 06:13 IST (after `0f186a4`) by `python scripts/board_summary.py`; do not edit by hand.
 
-| Owner | IN PROGRESS | IN REVIEW | BLOCKED | TODO | BACKLOG | DONE |
-|---|---|---|---|---|---|---|
-| Claude |  | 8 | 5 | 11 |  | 89 |
-| Codex |  |  |  |  |  | 6 |
-| User | 1 |  | 1 | 4 |  | 7 |
+| Owner | IN PROGRESS | IN REVIEW | BLOCKED | TODO | DONE |
+|---|---|---|---|---|---|
+| Claude |  | 7 | 5 | 11 | 89 |
+| Codex |  |  |  |  | 5 |
+| User |  |  | 1 | 4 | 8 |
+| **All (130)** | **0** | **7** | **6** | **15** | **102** |
 
-**In Progress:** T-205 (User)
+**In Progress:** none
 
-**In Review:** T-206 (Claude), T-210 (Claude), T-164 (Claude), T-104 (Claude), T-130 (Claude), T-122 (Claude), T-183 (Claude), T-202 (Claude)
+**In Review:** T-210 (Claude), T-164 (Claude), T-104 (Claude), T-130 (Claude), T-122 (Claude), T-183 (Claude), T-202 (Claude)
 
 **Blocked:** T-211 (Claude), T-113 (User), T-097 (Claude), T-198 (Claude), T-016 (Claude), T-119 (Claude)
 <!-- status:end -->
@@ -55,7 +56,7 @@ Daily routine (not tickets to close): T-105 pre-open checklist, T-106 notes + Li
 ## P0 — Monday 5 Oct live session (SHADOW observation)
 
 | ID | Task | Owner | Reviewer | Status | Scope / acceptance |
-| T-205 | **HIGH PRIORITY — RTX 5070 Ti ready for the 5 Oct open (user, 5 Oct 04:55).** One checklist for everything still open on the RTX; details in T-197, T-200..T-204. (1) **Model loading (T-200):** open the PR `fix/t200-model-autoselect` -> `develop` (https://github.com/Utkarshmishraa/MarketMind/compare/develop...fix/t200-model-autoselect?expand=1; `gh` is not installed on the RTX), review, merge, deploy. Until then, on the RTX: add `AIAD_KEEP_ALIVE=2h` to `/etc/aiad/aiad.env` and `wsl -u root -- systemctl restart aiad-api` (the RTX already pins `AIAD_PREFERRED_LOCAL_MODEL=qwen3:14b`; set `auto` after the merge). (2) **News 500 (T-197):** deploy is stale at `544c0e4`: `wsl -u root -- bash -c "cd /opt/marketmind && git checkout -- aiad/build scripts/migrate-to-monorepo.sh && git config core.fileMode false && marketmind update main"` (blocked for Claude by the permission classifier; user runs it). Permanent fix T-202. (3) **Replay 500 / missing replay data (T-201, T-204):** copy `mia/replay_lab/data/catalogue` + `universe` from the RTX 2060 as a .tgz (commands in T-204); never via git, never `.env*`/tokens. (4) **Chart 'No candles':** Kite login in MIA -> Settings before 09:15 (T-105). (5) **Replay UNVERIFIED / *_HISTORY_MISSING:** by design (T-203); clears with recorder data from today 08:50. (6) After 1-4: `wsl -- marketmind verify` and Update's 'Browser path from Windows' all PASS; `ollama ps` shows qwen3:14b 100 % GPU after an answer | User | Claude | IN PROGRESS (umbrella for the RTX 5070 Ti, Sprint 2 goal 1). Done on develop/main: T-200 model pick + market-session keep-alive, T-201 replay, T-202 update, T-206 readiness. **User on the RTX:** (1) double-click Update; (2) Kite login there only (T-207); (3) `wsl -u root -- marketmind verify` — all PASS and no readiness WARN except data; (4) after 15:45 `wsl -u root -- marketmind data bootstrap` (or `data import` of an export from the 2060); (5) `ollama ps` shows qwen3:14b 100 % GPU, UNTIL Forever, during the session | Before 09:15: News page loads from both origins, replay 200, charts show candles, model on GPU and still resident 30 min after an answer |
+| T-205 | **RTX 5070 Ti ready for the live session (user, 5 Oct 04:55; rewritten 06:30).** Everything that needed code is on develop/main: model auto-pick + keep-alive for the market session (T-200, merged), replay 409 + self-building catalogue (T-201), Update never blocked by generated files, mode flips or root-owned .git (T-202), per-machine readiness in `marketmind verify` + `marketmind data` (T-206). No manual git commands or PR steps remain. What is left is per machine and tracked in T-206 (data, verify) and T-207 (one Kite login) | User | Claude | DONE (5 Oct 06:30: user confirmed the model loads on the RTX GPU; code items done and deployed; remaining per-machine checks continue in T-206 / T-207 — closed at the user's request) | Before 09:15: News page loads from both origins, replay 200, charts show candles, model on GPU and still resident 30 min after an answer |
 | T-206 | **Why the RTX 5070 Ti behaves differently on the same commit (user, 5 Oct):** per-machine state that is never in git — daily Kite login, replay catalogue + universe bars, 1-minute history, backtest stats, news cache, loaded AI model, deployed version. Now visible and self-healing: `marketmind verify` prints a **Machine readiness** section (OK/WARN with the exact fix; never fails or rolls back); `marketmind data status|bootstrap|export|import` builds the data from the machine's own Kite login (runs the after-close batch once, refused 08:45-15:45 unless --now) or copies it without databases/secrets; new batch job replay_universe (16:10) with calendar-based dates (fetch_universe defaults were fixed to 15 Sep-1 Oct); the 5-minute chart names "Kite not logged in on this machine today" instead of a bare error | Claude | User | IN REVIEW (5 Oct 05:15: all readiness checks OK on the RTX 2060; RTX 5070 Ti to run `marketmind verify`) | RTX verify shows no readiness WARN after `marketmind data bootstrap` (after 15:45) or `data import` |
 | T-207 | **One Kite session per API key** (found 5 Oct 05:17): a Kite login on one machine invalidates the other machine's access token, so the RTX 2060 and RTX 5070 Ti break each other's charts, replay, contract facts and the live scanner. Decide: only the RTX 5070 Ti logs in for live sessions (recommended) or a separate Kite Connect app per machine. Code: when Kite answers 403 for a token that was valid, show "Kite session replaced (logged in on another machine?)" on Session control and the dashboards instead of generic errors; `marketmind verify` readiness names it | Claude | User | TODO (Sprint 2 goal 1; user decision on the primary machine) | A 403 after a valid token shows the replaced-session message everywhere; the user knows which machine is primary |
 | T-208 | "Publish MIA data to AIAD" showed "accepted Unavailable · rejected Unavailable": the POST returns before the background publish has counts. New GET /knowledge/sync/status; the Research lab polls it and shows the real counts or the error | Claude | Claude A | DONE (5 Oct `9d661a3`, tests added; deploy with the next batch) | Real counts after publishing |

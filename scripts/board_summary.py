@@ -14,27 +14,34 @@ from pathlib import Path
 
 BOARD = Path(__file__).resolve().parents[1] / "docs" / "BOARD.md"
 START, END = "<!-- status:start -->", "<!-- status:end -->"
-ORDER = ["IN PROGRESS", "IN REVIEW", "BLOCKED", "TODO", "BACKLOG", "DONE"]
+ORDER = ["IN PROGRESS", "IN REVIEW", "BLOCKED", "TODO", "DONE"]
+
+
+def _page_task_state():
+    """The Development page's own rule (mia/athena/app/ai/src/services/development_workspace.py), so this block and
+    the page always show the same numbers (user, 5 Oct: 'your numbers and board numbers are not matching')."""
+    import importlib.util
+    path = BOARD.parents[1] / "mia" / "athena" / "app" / "ai" / "src" / "services" / "development_workspace.py"
+    spec = importlib.util.spec_from_file_location("development_workspace", path)
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+_page = _page_task_state()
+_task_state = _page.task_state
 
 
 def state(raw: str) -> str:
-    text = raw.strip().upper()
-    for name in ORDER:
-        if text.startswith(name):
-            return name
-    return "TODO"
+    value = _task_state(raw)
+    return {"READY TO DEPLOY": "IN REVIEW", "SUPERSEDED": "DONE", "UNKNOWN": "TODO", "RULE": "DONE"}.get(value, value)
 
 
 def tickets(text: str) -> list[dict]:
-    rows, section = [], ""
-    for line in text.splitlines():
-        if line.startswith("## "):
-            section = line[3:].strip()
-        m = re.match(r"^\| (T-\d+) \| (.*?) \| (\w+) \| ([^|]*) \| ([^|]*) \|", line)
-        if m and not section.startswith("Cleared"):
-            rows.append({"id": m.group(1), "task": m.group(2), "owner": m.group(3), "status": state(m.group(5)),
-                         "section": section})
-    return rows
+    """The same rows the Development page counts (its parser: declared table rows, one per ticket id)."""
+    return [{"id": r["id"], "task": r["title"], "owner": r["owner"], "status": state(r["reported_status"]),
+             "section": r["section"]}
+            for r in _page.parse_tracker(text) if r["category"] in ("TASK", "REVIEW")]
 
 
 def block(rows: list[dict]) -> str:
@@ -53,6 +60,8 @@ def block(rows: list[dict]) -> str:
              "| Owner | " + " | ".join(ORDER) + " |", "|---|" + "---|" * len(ORDER)]
     for o in owners:
         lines.append(f"| {o} | " + " | ".join(str(counts[o][s] or "") for s in ORDER) + " |")
+    total = Counter(r["status"] for r in rows)
+    lines.append(f"| **All ({len(rows)})** | " + " | ".join(f"**{total[s]}**" for s in ORDER) + " |")
     for s in ("IN PROGRESS", "IN REVIEW", "BLOCKED"):
         items = [f"{r['id']} ({r['owner']})" for r in rows if r["status"] == s]
         lines.append(f"\n**{s.title()}:** " + (", ".join(items) if items else "none"))

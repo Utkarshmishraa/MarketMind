@@ -3,7 +3,7 @@ import { useEffect } from 'react';
 import MetricHelp from './MetricHelp';
 
 const PAGE = {
-  '/development':['This local board shows recorded requirements, task ownership and review status. A passing test is not financial validation.','docs/PROJECT_TRACKER.md → development_workspace.py → DevelopmentBoard.jsx; local-only read model'],
+  '/development':['This local board shows recorded requirements, task ownership and review status. A passing test is not financial validation.','docs/BOARD.md → development_workspace.py → DevelopmentBoard.jsx; local-only read model'],
   '/batches':['Job records show what ran and where evidence is missing. Worker availability alone does not mean a job succeeded.','Athena development_workspace.py reads existing scheduler/intake state; Orchestrator daily reports are fetched via its API'],
   '/news':['Reported news gives context for market moves. Check publication time and the original source; reported explanations are not proven causes or buy/sell instructions.','Athena knowledge_controller.py and news ingestion → app/news/page.jsx'],
   '/portfolio':['Your holdings and exposure are account information. A research signal is not an executed trade. Price freshness affects displayed unrealised results.','Athena portfolio insights APIs → app/portfolio/page.jsx; broker and market prices provide inputs'],
