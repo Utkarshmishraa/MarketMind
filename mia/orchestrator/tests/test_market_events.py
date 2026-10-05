@@ -80,7 +80,8 @@ class Nse:
 
 def http_for(handler, tmp_path, ttl=60):
     return src.PoliteHttp({"user_agent": "test-agent", "min_interval_seconds": 0, "retries": 1},
-                          tmp_path / "cache", ttl, transport=httpx.MockTransport(handler), now=lambda: FETCHED)
+                          tmp_path / "cache", ttl, transport=httpx.MockTransport(handler), now=lambda: FETCHED,
+                          sleep=lambda seconds: None)  # T-216: spaced ban-list attempts must not really wait
 
 
 def test_parsers_classify_filter_and_use_publication_time():

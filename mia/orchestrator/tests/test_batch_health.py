@@ -62,7 +62,7 @@ def test_unavailable_ban_source_warns_with_manual_route(tmp_path, caplog):
     assert results["nse_fo_ban"]["status"] == "UNAVAILABLE"
     [record] = [r for r in caplog.records if r.getMessage() == "market_events_source_unavailable"]
     assert record.levelno == logging.WARNING and record.athena_fields["severity"] == "WARNING"
-    assert "POST /api/orchestrator/ban-list" in record.athena_fields["action"]
+    assert "Load F&O ban list" in record.athena_fields["action"] and "Batch page" in record.athena_fields["action"]
 
 
 def test_push_failure_warns(tmp_path, caplog):
@@ -126,7 +126,7 @@ def test_snapshot_reports_failed_job_unavailable_source_and_missing_ban_list(tmp
     # disabled sources are not reported
     assert [s["source"] for s in snap["sources"]] == ["nse_fo_ban", "rbi_mpc"]
     ban = next(a for a in snap["alerts"] if a["kind"] == "FO_BAN_LIST_NOT_LOADED")
-    assert "POST /api/orchestrator/ban-list" in ban["message"] and "2026-10-05" in ban["message"]
+    assert "Load F&O ban list" in ban["message"] and "curl" not in ban["message"] and "2026-10-05" in ban["message"]
     assert snap["ban_list"]["manual_load"]["path"] == "/api/orchestrator/ban-list"
     assert snap["ban_list"]["manual_load"]["body"]["source"] == "MANUAL"
     assert snap["incident_count"] == 2 and snap["warning_count"] == 1

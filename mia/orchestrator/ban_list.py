@@ -10,6 +10,7 @@ snapshot so hot paths (intraday pass) incur no I/O.
 """
 from __future__ import annotations
 
+import re
 import sqlite3
 from contextlib import contextmanager
 from datetime import date, datetime, timezone
@@ -33,6 +34,27 @@ CREATE TABLE IF NOT EXISTS fno_ban_list_loads (
     loaded_at   TEXT    NOT NULL
 );
 """
+
+
+SYMBOL_PATTERN = re.compile(r"[A-Z0-9&\-]{1,32}")
+MAX_SYMBOLS = 500
+SOURCES = ("NSE", "MANUAL")
+
+
+def normalise_symbols(raw) -> list[str]:
+    """T-216: validate a posted list (uppercase A-Z0-9&- only, <=32 chars, <=500 unique); ValueError otherwise.
+    Empty is valid: "no securities in ban" is a real list and is recorded in the load ledger."""
+    if not isinstance(raw, (list, tuple)):
+        raise ValueError("symbols must be a list")
+    seen: dict[str, None] = {}
+    for item in raw:
+        symbol = str(item).strip().upper()
+        if not SYMBOL_PATTERN.fullmatch(symbol):
+            raise ValueError(f"invalid symbol {str(item)[:40]!r} (A-Z, 0-9, & and - only, max 32 characters)")
+        seen[symbol] = None
+    if len(seen) > MAX_SYMBOLS:
+        raise ValueError(f"too many symbols ({len(seen)}, max {MAX_SYMBOLS})")
+    return list(seen)
 
 
 class BanListStore:
@@ -101,6 +123,14 @@ class BanListStore:
             conn.executescript(_DDL)
             return conn.execute("SELECT 1 FROM fno_ban_list_loads WHERE as_of_date = ?",
                                 (as_of.isoformat(),)).fetchone() is not None
+
+    def list_loads(self, limit: int = 30) -> list[dict]:
+        """Recent load-ledger rows (also lists that ban nothing), newest date first."""
+        with self._connect() as conn:
+            conn.executescript(_DDL)
+            rows = conn.execute("SELECT as_of_date, source, symbols, loaded_at FROM fno_ban_list_loads "
+                                "ORDER BY as_of_date DESC LIMIT ?", (limit,)).fetchall()
+        return [dict(r) for r in rows]
 
     def is_banned(self, symbol: str, as_of: date | None = None) -> bool:
         """Return True if *symbol* is in the F&O ban list for *as_of*."""

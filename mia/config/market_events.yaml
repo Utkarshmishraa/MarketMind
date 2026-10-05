@@ -53,6 +53,15 @@ sources:
     enabled: true
     # Static CSV on NSE archives; header line names the trade date ("Securities in Ban For Trade Date 05-OCT-2026:").
     url: "https://nsearchives.nseindia.com/content/fo/fo_secban.csv"
+    # T-216: NSE answers this machine only intermittently. Static file: no cookie handshake, one request per
+    # attempt with its own timeout, attempts spread `retry_gap_seconds` apart (never back-to-back). The
+    # mia-ban-list.timer (08:05, 08:40, 17:30 IST) retries on top of the nightly batch.
+    timeout_seconds: 12
+    attempts: 3
+    retry_gap_seconds: 90
+    # The list published in the evening is for the NEXT trading day: the timer's skip-check targets the next
+    # trading day from this IST time on, today before it.
+    evening_cutoff_ist: "16:00"
     # Re-use the existing Orchestrator ban-list store (orchestrator/ban_list.py) through its API instead of a
     # second store. Empty string = do not push. Env MARKET_EVENTS_BAN_PUSH_URL overrides.
     push_url: "http://127.0.0.1:8001/api/orchestrator/ban-list"

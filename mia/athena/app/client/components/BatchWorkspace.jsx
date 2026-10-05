@@ -5,6 +5,7 @@ import {getBatchHealth,getBatchOverview,getDailyDecisionReports} from '@/lib/api
 import {banListHint,batchAlertLines,schedulerJobCards} from '@/lib/batch-health';
 import styles from './WorkspaceOperations.module.css';
 import PageHeader from './ui/PageHeader';
+import BanListPanel from './BanListPanel';
 
 const when=value=>value?new Date(value).toLocaleString('en-IN',{timeZone:'Asia/Kolkata'}):'Not recorded';
 export default function BatchWorkspace(){
@@ -15,6 +16,7 @@ export default function BatchWorkspace(){
   const job=jobs.find(item=>item.id===selected)||jobs[0];
   return <main className={styles.page}><PageHeader title="Batch jobs" meta={busy?'Refreshing…':`Observed ${when(data?.observed_at)} · read-only`} />{errors.length>0&&<p role="alert" className={styles.error}>{errors.join(' · ')}. Retained results may be old.</p>}
     {alerts.length>0&&<section aria-label="Batch incidents and warnings">{alerts.map((alert,index)=><p key={`${alert.kind}-${index}`} role={alert.severity==='INCIDENT'?'alert':undefined} className={alert.severity==='INCIDENT'?styles.error:styles.warning} title={alert.message}><strong>{alert.severity}</strong> · {alert.summary}</p>)}{banHint&&<p role="alert" className={styles.error}>{banHint}</p>}</section>}
+    <BanListPanel missing={Boolean(banHint)} onLoaded={()=>{getBatchHealth().then(setHealth).catch(()=>{});}}/>
     <div className={styles.jobsLayout}><nav className={styles.jobList} aria-label="Batch jobs">{jobs.map(item=><button key={item.id} aria-pressed={job.id===item.id} className={styles.ticket} onClick={()=>setSelected(item.id)}><strong>{item.name}</strong><small>{item.owner}</small><span className={styles.ticketStatus}>{item.status}</span></button>)}</nav><section className={styles.jobDetail} aria-label="Selected job details"><div className={styles.header}><h2>{job.name}</h2><Link href={job.href}>Open workspace ↗</Link></div><p>{job.coverage}</p><div className={styles.stats}><span>Last run<strong>{when(job.last_run_at)}</strong></span><span>Schedule<strong>{job.interval_seconds?`Every ${job.interval_seconds}s`:'Manual / not recorded'}</strong></span><span>Duration<strong>{typeof job.duration_ms==='number'?`${job.duration_ms}ms`:'Not recorded'}</strong></span></div>{job.error&&<p role="alert">{job.error}</p>}
       <details open><summary>Latest result</summary>{Object.keys(job.result||{}).length?<pre>{JSON.stringify(job.result,null,2)}</pre>:<p>No structured latest result recorded.</p>}</details>
       <h3>Recorded runs · {job.history?.length||0}</h3>{job.history?.length?<div className={styles.runList}>{job.history.map((run,index)=><details key={`${run.at}-${index}`}><summary>{when(run.at)} · {run.status}</summary><pre>{JSON.stringify(run,null,2)}</pre></details>)}</div>:<p className={styles.empty}>No run history available for this job. Worker liveness does not establish successful completion.</p>}

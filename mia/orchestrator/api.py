@@ -397,7 +397,8 @@ def create_app(
     @app.get('/api/orchestrator/ban-list')
     async def get_ban_list():
         """Return the stored F&O derivatives ban list (most recent 90 day-entries)."""
-        return {"entries": await asyncio.to_thread(ban_list_store.list_all)}
+        return {"entries": await asyncio.to_thread(ban_list_store.list_all),
+                "loads": await asyncio.to_thread(ban_list_store.list_loads)}  # T-216: incl. "no bans" lists
 
     @app.post('/api/orchestrator/ban-list')
     async def set_ban_list(body: dict):
@@ -409,10 +410,13 @@ def create_app(
         """
         from datetime import date as _date
         try:
-            symbols = [str(s) for s in body.get('symbols', [])]
+            from orchestrator.ban_list import SOURCES as _BAN_SOURCES, normalise_symbols
+            symbols = normalise_symbols(body.get('symbols', []))
             raw_date = body.get('as_of') or datetime.now(timezone.utc).astimezone().date().isoformat()
             as_of = _date.fromisoformat(str(raw_date))
-            source = str(body.get('source', 'MANUAL'))[:32]
+            source = str(body.get('source', 'MANUAL')).upper()[:32]
+            if source not in _BAN_SOURCES:
+                raise ValueError(f'source must be one of {", ".join(_BAN_SOURCES)}')
         except (ValueError, TypeError) as exc:
             raise HTTPException(422, f'Invalid ban-list payload: {exc}') from exc
         ban_list_store.set_ban_list(symbols, as_of=as_of, source=source)

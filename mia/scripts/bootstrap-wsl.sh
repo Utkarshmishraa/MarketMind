@@ -326,6 +326,11 @@ systemctl daemon-reload
 systemctl enable mia.target "${UNITS[@]/%/.service}" mia-recorder.timer mia-insight-compare.timer mia-insight-archive.timer mia-batches.timer >>"$LOG" 2>&1
 # Enabling does not start a timer while mia.target is already active (it only fires at the next boot).
 systemctl start mia-recorder.timer mia-insight-compare.timer mia-insight-archive.timer mia-batches.timer >>"$LOG" 2>&1
+# T-216 F&O ban-list retry timer (08:05, 08:40, 17:30 IST): any problem is a warning, never a failed install.
+{ render "$APP_DIR/deploy/systemd/mia-ban-list.service.in" > /etc/systemd/system/mia-ban-list.service \
+    && install -m 0644 "$APP_DIR/deploy/systemd/mia-ban-list.timer" /etc/systemd/system/mia-ban-list.timer \
+    && systemctl daemon-reload && systemctl enable --now mia-ban-list.timer >>"$LOG" 2>&1; } \
+  || warn "F&O ban-list retry timer (mia-ban-list) could not be installed; the nightly batch and the Batch-page panel still work."
 # R-084 signal engine unit: rendered and enabled OUTSIDE ${UNITS[@]}, so it never gates the health wait or the
 # restart above, and any problem here is a warning (never a failed install or a rollback).
 if [ -f "$APP_DIR/deploy/systemd/mia-collector.service.in" ]; then

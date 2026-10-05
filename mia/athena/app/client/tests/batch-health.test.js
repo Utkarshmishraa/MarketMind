@@ -41,8 +41,9 @@ describe('batch health (T-216)', () => {
     expect(batchAlertLines(null)).toEqual([]);
   });
 
-  it('points to the manual ban-list route only when today\'s list is missing', () => {
-    expect(banListHint(HEALTH)).toContain('POST /api/orchestrator/ban-list');
+  it('points to the Batch-page ban-list panel only when today\'s list is missing', () => {
+    expect(banListHint(HEALTH)).toContain('Load F&O ban list');
+    expect(banListHint(HEALTH)).not.toContain('curl');
     expect(banListHint(HEALTH)).toContain('2026-10-05');
     expect(banListHint({ban_list: {...HEALTH.ban_list, loaded: true}})).toBeNull();
     expect(banListHint({ban_list: {...HEALTH.ban_list, trading_day: false}})).toBeNull();

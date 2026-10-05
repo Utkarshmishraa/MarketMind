@@ -136,6 +136,19 @@ export async function getBatchHealth() {
   } finally {clearTimeout(timer);}
 }
 
+// T-216: manual F&O ban-list load through the same-origin Orchestrator proxy (the route's cross-site guard applies).
+// Body: {symbols, as_of, source: 'MANUAL'}; resolves to the server's {set, as_of, source}, rejects with its message.
+export async function loadFnoBanList(payload) {
+  const base=orchestratorBaseUrl();
+  const controller=new AbortController();const timer=setTimeout(()=>controller.abort(),10000);
+  try {
+    const response=await tracedFetch(`${base}/api/orchestrator/ban-list`,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(payload),signal:controller.signal});
+    const body=await response.json().catch(()=>null);
+    if(!response.ok)throw new Error(typeof body?.detail==='string'?body.detail:`Orchestrator refused the ban list (HTTP ${response.status})`);
+    return body;
+  } finally {clearTimeout(timer);}
+}
+
 export async function getLedgerMaintenance() {
   const response = await tracedFetch('/api/ledger-maintenance');
   if (!response.ok) throw new Error('Failed to fetch ledger maintenance data');

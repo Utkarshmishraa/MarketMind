@@ -1,0 +1,22 @@
+[Unit]
+Description=MIA F&O ban list: fetch NSE's published list and load it into the Orchestrator (T-216)
+After=network-online.target mia-orchestrator.service
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+User=@USER@
+Group=@USER@
+# T-215: new files are 0640/0750, never world-readable or writable.
+UMask=0027
+WorkingDirectory=@APP_DIR@
+Environment=PYTHONPATH=@APP_DIR@
+Environment=PYTHONUNBUFFERED=1
+EnvironmentFile=-/etc/mia/orchestrator.env
+# --scheduled-retry: skips closed days and an already loaded list, and exits 0 when NSE is unreachable (batch health
+# raises the incident; the Batch page has the manual panel). One request per attempt, attempts spread over time.
+ExecStart=@APP_DIR@/.venv/bin/python -m market_events.cli download --source nse_fo_ban --scheduled-retry
+# attempts x (timeout + gap) from config/market_events.yaml is about 4 minutes; this is only the upper bound.
+TimeoutStartSec=15min
+SyslogIdentifier=mia-ban-list
+NoNewPrivileges=true

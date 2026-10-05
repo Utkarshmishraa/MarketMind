@@ -1,0 +1,14 @@
+[Unit]
+Description=Retry the NSE F&O ban list on trading mornings and the evening it is published (T-216)
+PartOf=mia.target
+
+[Timer]
+OnCalendar=Mon..Fri 08:05 Asia/Kolkata
+OnCalendar=Mon..Fri 08:40 Asia/Kolkata
+OnCalendar=Mon..Fri 17:30 Asia/Kolkata
+# A run missed while the machine was off is not replayed: the next slot (or the Batch-page panel) covers it.
+Persistent=false
+RandomizedDelaySec=120
+
+[Install]
+WantedBy=mia.target timers.target

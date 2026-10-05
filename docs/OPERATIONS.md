@@ -412,3 +412,12 @@ batch,ops}` and `/var/lib/mia/secrets/kite.env` (600, service user), set through
 (`ORCHESTRATOR_DB_PATH`, `TRACKER_DB_PATH`, `ATHENA_KITE_ENV_FILE`, ...). Migration (separate PR, outside market hours):
 stop services, copy with checksums, point units at the new paths, start, verify, keep the old copy until a clean
 session, then remove; rollback = point units back. Prerequisite: a restore test from the nightly session bundle.
+
+## F&O ban list (T-216)
+
+NSE publishes the ban list as a static file; Kite has no ban-list API. Sources: `mia-ban-list.timer` (Mon-Fri 08:05, 08:40,
+17:30 IST; one gentle request per attempt, attempts 90 s apart, trade date from the file header, skips a loaded list and closed
+days, exits 0 when NSE is unreachable), the nightly `market_events` batch, and the **Load F&O ban list** panel on the Batch page
+(paste NSE's text, symbols per line or comma-separated; tick "No stocks in ban" for an empty list). Check:
+`systemctl list-timers mia-ban-list.timer`, `journalctl -u mia-ban-list -n 30`. The incident `FO_BAN_LIST_NOT_LOADED` clears as soon
+as a list (even an empty one) is stored for the day.

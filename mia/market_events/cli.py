@@ -36,12 +36,9 @@ def _event(name: str, **fields) -> None:
 
 
 def _manual_ban_action(cfg: dict) -> str:
-    """How to load today's ban list by hand; the route comes from the configured push URL."""
-    from urllib.parse import urlparse
-    push_url = os.getenv("MARKET_EVENTS_BAN_PUSH_URL", cfg.get("push_url") or "")
-    route = urlparse(push_url).path if push_url else ""
-    target = f"POST {route}" if route else "the Orchestrator ban-list API"
-    return f"F&O ban list not refreshed; load today's list manually: {target} (source MANUAL)"
+    """How to load the ban list by hand: the Batch-page panel (it posts to the configured Orchestrator route)."""
+    return ('F&O ban list not refreshed; paste it into the "Load F&O ban list" panel on the Batch page '
+            "(source MANUAL); the mia-ban-list timer keeps retrying")
 
 
 def push_ban_list(url: str, trade_date, symbols: list[str], transport: httpx.BaseTransport | None = None) -> None:
@@ -85,7 +82,10 @@ def download(config: dict, *, only: list[str] | None = None, http: src.PoliteHtt
                                     universe=universe)
                     meta = {"universe": "FO" if universe else "UNFILTERED", "rows": len(src._rows(payload))}
                 elif name == "nse_fo_ban":
-                    body, fetched = http.get(url, use_cache=use_cache)
+                    # T-216: static archive file, no handshake; own timeout and spaced attempts from config.
+                    body, fetched = http.get_static(url, attempts=int(cfg.get("attempts", 3)),
+                                                    retry_gap_seconds=float(cfg.get("retry_gap_seconds", 90)),
+                                                    timeout_seconds=float(cfg.get("timeout_seconds", 12)))
                     trade_date, symbols, events = src.parse_fo_ban(body.decode("utf-8", "replace"),
                                                                    fetched_at=fetched, source_url=url)
                     meta = {"trade_date": trade_date.isoformat(), "symbols": symbols, "pushed": False}
@@ -142,6 +142,9 @@ def main(argv: list[str] | None = None) -> int:
     dl.add_argument("--source", action="append", choices=SOURCE_ORDER, help="limit to these sources")
     dl.add_argument("--no-push", action="store_true", help="do not push the ban list to the Orchestrator")
     dl.add_argument("--no-cache", action="store_true", help="ignore cached HTTP bodies")
+    dl.add_argument("--scheduled-retry", action="store_true",
+                    help="timer mode (mia-ban-list): skip non-trading days and an already loaded list; exit 0 even "
+                         "when NSE is unreachable (the incident is raised by batch health)")
     sub.add_parser("status", help="per-source status of the stored files")
     ls = sub.add_parser("list", help="events between two dates")
     ls.add_argument("--from", dest="start", required=True)
@@ -164,13 +167,19 @@ def main(argv: list[str] | None = None) -> int:
     from market_observability.client import configure
     telemetry = configure("MARKET_EVENTS")
     try:
+        if args.scheduled_retry:
+            from market_events import ban_retry
+            skip = ban_retry.skip_reason(config)
+            if skip:
+                print(f"nse_fo_ban: SKIPPED ({skip})")
+                return 0
         results = download(config, only=args.source, push=not args.no_push, use_cache=not args.no_cache)
     finally:
         telemetry.close()
     for name, result in results.items():
         detail = result.get("error") or f"{result['fetched']} fetched, {result['stored']} stored"
         print(f"{name}: {result['status']} ({detail})" + (f" push_error={result['push_error']}" if result.get("push_error") else ""))
-    return exit_code(results)
+    return 0 if args.scheduled_retry else exit_code(results)
 
 
 if __name__ == "__main__":

@@ -23,9 +23,8 @@ export function batchAlertLines(health) {
 export function banListHint(health) {
   const ban = health?.ban_list;
   if (!ban || !ban.trading_day || ban.loaded) return null;
-  const route = ban.manual_load?.path ? `POST ${ban.manual_load.path}` : 'the Orchestrator ban-list API';
   return `Today's (${ban.session}) F&O ban list was not loaded by the nightly job, so ban status is unknown. `
-    + `Load it manually: ${route} with {"symbols": [...], "as_of": "${ban.session}", "source": "MANUAL"}.`;
+    + 'Paste the NSE list into the "Load F&O ban list" panel below (the retry timer also keeps trying).';
 }
 
 // Scheduler jobs in the Batch page's job-card shape.

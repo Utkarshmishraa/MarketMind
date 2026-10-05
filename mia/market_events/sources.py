@@ -61,9 +61,11 @@ class PoliteHttp:
                 self.sleep(gap)
         self._last[host] = self.monotonic()
 
-    def _request(self, url: str, headers: dict | None = None) -> httpx.Response:
+    def _request(self, url: str, headers: dict | None = None, timeout: float | None = None) -> httpx.Response:
         self._wait(urlsplit(url).netloc)
-        return self.client.get(url, headers=headers or {})
+        if timeout is None:
+            return self.client.get(url, headers=headers or {})
+        return self.client.get(url, headers=headers or {}, timeout=timeout)
 
     def _handshake(self, handshake_url: str | None, force: bool = False) -> None:
         if not handshake_url or (handshake_url in self._handshaken and not force):
@@ -102,6 +104,31 @@ class PoliteHttp:
             if response.status_code not in RETRY_STATUS:
                 break
         raise SourceUnavailable(error)
+
+
+    def get_static(self, url: str, *, attempts: int = 3, retry_gap_seconds: float = 90,
+                   timeout_seconds: float = 12) -> tuple[bytes, datetime]:
+        """T-216: a static archive file (no cookies needed, e.g. NSE's fo_secban.csv): ONE request per attempt with
+        its own timeout, no home-page handshake, and the attempts spread over time (`retry_gap_seconds`) so a slow
+        or throttling host is not hit back-to-back. Never cached: the file changes when NSE publishes."""
+        error = "no attempt"
+        attempts = max(1, int(attempts))
+        used = 0
+        for attempt in range(attempts):
+            if attempt:
+                self.sleep(float(retry_gap_seconds))
+            used = attempt + 1
+            try:
+                response = self._request(url, timeout=float(timeout_seconds))
+            except httpx.HTTPError as exc:
+                error = type(exc).__name__
+                continue
+            if response.status_code == 200:
+                return response.content, self.now()
+            error = f"HTTP {response.status_code}"
+            if response.status_code not in RETRY_STATUS:
+                break
+        raise SourceUnavailable(f"{error} after {used} attempt(s)")
 
 
 # ---------------------------------------------------------------- parsers (pure)
@@ -192,8 +219,10 @@ def parse_fo_ban(text: str, *, fetched_at: datetime, source_url: str) -> tuple[d
     symbols = []
     for line in lines[1:]:
         parts = [p.strip() for p in line.split(",")]
-        if len(parts) >= 2 and parts[0].isdigit() and re.fullmatch(r"[A-Z0-9&\-]+", parts[1].upper()):
-            symbols.append(parts[1].upper())
+        # Fail closed: a row we cannot read would silently under-report the ban list.
+        if len(parts) < 2 or not parts[0].isdigit() or not re.fullmatch(r"[A-Z0-9&\-]{1,32}", parts[1].upper()):
+            raise SourceUnavailable("ban list row not recognised")
+        symbols.append(parts[1].upper())
     events = [{"event_type": "FO_BAN", "symbol": s, "date": trade_date.isoformat(), "time": None,
                "title": "In F&O ban period (no new positions)", "source_url": source_url,
                "known_at": fetched_at.isoformat(), "fetched_at": fetched_at.isoformat(), "source": "nse_fo_ban"}

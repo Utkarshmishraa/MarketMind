@@ -86,13 +86,12 @@ def build_snapshot(*, settings, state: dict, events_config: dict, source_status:
     if trading and not loaded:
         ban["manual_load"] = {"method": "POST", "path": route,
                               "body": {"symbols": ["SYMBOL", "..."], "as_of": today.isoformat(), "source": "MANUAL"}}
-        target = f"POST {route}" if route else "the Orchestrator ban-list API"
         alerts.append({"severity": INCIDENT, "kind": "FO_BAN_LIST_NOT_LOADED", "job": events_jobs[0] if events_jobs else None,
                        "session": today.isoformat(), "at": observed_at.isoformat(), "attempts": None,
                        "reason": "no F&O ban list stored for today",
                        "message": f"Today's ({today.isoformat()}) F&O ban list was not loaded by the nightly job, so "
-                                  f"ban status is unknown. Load it manually: {target} with the NSE list "
-                                  f"(source MANUAL), or re-run `python -m market_events.cli download --source nse_fo_ban`."})
+                                  f"ban status is unknown. Paste the NSE list into the \"Load F&O ban list\" panel on the "
+                                  f"Batch page (the retry timer also keeps trying)."})
     alerts.sort(key=lambda a: (a["severity"] != INCIDENT, str(a.get("at") or "")))
     return {"observed_at": observed_at.isoformat(), "jobs": jobs, "sources": sources, "ban_list": ban,
             "alerts": alerts, "incident_count": sum(a["severity"] == INCIDENT for a in alerts),
