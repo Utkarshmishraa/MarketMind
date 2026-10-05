@@ -424,7 +424,8 @@ def build_report(*, results: list[SymbolResult], cfg, args_line: str, data_dirs:
                  skipped: list[str], elapsed_s: float) -> str:
     sigs = sorted((s for r in results for s in r.signals), key=lambda s: (s["session"], s["close_ts"], s["symbol"], s["side"]))
     all_sessions = sorted({d for r in results for d in r.sessions})
-    ev_sessions = eval_sessions or all_sessions
+    warm_any = {d for r in results for d in r.warm_sessions}
+    ev_sessions = [d for d in (eval_sessions or all_sessions) if d in warm_any]   # sessions where signals were possible
     n_sym = len(results)
     spans = f"{all_sessions[0]} to {all_sessions[-1]}" if all_sessions else "n/a"
     ratio_min = float(cfg.rules.volume.ratio_min)
