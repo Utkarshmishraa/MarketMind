@@ -6,7 +6,12 @@ SHADOW until the evidence below says otherwise; nothing here places orders.
 
 ## What we know (evidence, not opinion)
 
-- Liquide's staged alerts are reproduced to the minute (16/17 reference events): break of the previous-day
+- Liquide's staged alert **rules** are reproduced, but not to the minute (committee re-measure 5 Oct, F9-2, of
+  `staged_replay_2026-09-30_2026-10-01.json`): 16/17 reference events have a matching MIA event (AXISBANK idea
+  missing), yet only **7/16 fall within 15 min** (−4…+13 min). Others: NIFTY cycles paired out of order (+137 /
+  −125 min), NIFTY exit −1,219 min, SHRIRAMFIN watchlist −52, APLAPOLLO PE idea −65 with a different strike; 4 are
+  untimed; the contract differs on 3 (TMPV ×2, APLAPOLLO PE); only 6/16 would pass the notification budget. Timing
+  must be reported as a median and distribution with the contract-match rate, cycles paired in order. Rules: break of the previous-day
   high/low, entry at the option's pullback high + tick, targets ≈ 0.28/0.52/0.76 daily ATR, stop ≈ 0.44 ATR,
   first-OTM strike. Its **selection** is not reproduced (its picks rank mid-pack on every price/volume feature).
 - Liquide's own report: ≈ 65 option trades a month, ≈ 55 % accuracy counting cost-to-cost exits. It did not
@@ -68,12 +73,18 @@ T-187 promotion gate, T-190 per-trade historical backtest. What the data says so
 
 | Measure | Result |
 |---|---|
-| Replay 29 Sep-1 Oct, MIA notified ideas | 55.6 % T1 before stop, -Rs 10,557 net after costs (27 trades) |
+| Replay 29 Sep-1 Oct, MIA notified trades (entry event sent) | 50.0 % T1 before stop, -Rs 11,461 net after costs (18 trades). Corrected 5 Oct (T-219, F9-1): the earlier 55.6 % / -Rs 10,557 / 27 trades counted 9 trades whose watchlist notice was sent but whose entry the budget silenced |
 | Same days, Liquide reference alerts | 33 % T1 before stop, -Rs 8,611 net (6 trades) |
-| Backtest 1 Jul-1 Oct (MODELLED, 16,257 trades) | Staged CE -Rs 789 / trade, staged PE -Rs 614 / trade (development sessions) |
+| Same days, coverage and timing vs reference | 14/15 reference alerts covered by a notified MIA notice; median timing −2 min over 11 same-stage pairs (staged detail: only 7/16 within 15 min, see above) |
+| Backtest 1 Jul-1 Oct (MODELLED, 16,257 trades) | Staged CE -Rs 789 / trade, staged PE -Rs 614 / trade (development sessions; split per layer, before T-219) |
 | Why ~52 % accuracy still loses | Median reward:risk to T1 is only ~0.72 — the risk gate's 1.5 minimum blocks most of these |
 | Regime hint (2 sessions) | CE against the NIFTY downtrend: 19 % T1, -Rs 2,311 / trade; PE with the trend: 70 %, +Rs 540 |
 | Selection model | Does not beat the rule baseline yet (diagnostic sample) |
+
+Holdout (T-219, F9-3): 29 Sep-1 Oct were used for staged calibration, the replay benchmark and the regime hint, so
+they are listed in `config/validation.yaml` `split.calibration_sessions` and can never be holdout; the backtest stats
+now use one calendar split for all layers. Numbers quoted above as "holdout" before 5 Oct were contaminated; the
+next `backtest_run` rewrites `stats.json` with the corrected split.
 
 Next: the nightly batch fetches up to 2 years of history (T-190) so the selection model, regime gate and exit
 variants can be judged on >= 20 sessions; the live session starting 5 Oct adds real option data every day.

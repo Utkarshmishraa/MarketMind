@@ -116,7 +116,12 @@ def mia_trades(ideas: Iterable[dict], sessions: set[str]) -> list[dict]:
         entry_event = next((e for e in events if e["type"] == entry_type), None)
         silent = set(idea.get("silent_events") or [])
         signals = [e for e in events if e["type"] in SIGNAL_EVENTS]
-        notified = bool(idea.get("notify", True)) and any(e.get("event_id") not in silent for e in signals)
+        # F9-1 (T-219): a TRADE counts as notified only when its entry event (ACTIVATED for staged, NEW_IDEA for
+        # intraday) reached the user. A notified watchlist/idea notice whose entry the budget silenced is coverage
+        # (``signal_notified``), not a notified trade.
+        notify = bool(idea.get("notify", True))
+        signal_notified = notify and any(e.get("event_id") not in silent for e in signals)
+        notified = notify and entry_event is not None and entry_event.get("event_id") not in silent
         first_signal = {}
         for e in signals:
             first_signal.setdefault(e["type"], _dt(e["at"]))
@@ -127,7 +132,7 @@ def mia_trades(ideas: Iterable[dict], sessions: set[str]) -> list[dict]:
         out.append({"system": "MIA", "id": idea["idea_id"], "session": str(idea["opened_session"]),
                     "symbol": idea.get("symbol"), "option_type": contract.get("option_type"),
                     "tradingsymbol": contract.get("tradingsymbol"), "lot_size": contract.get("lot_size"),
-                    "family": idea.get("family"), "notified": notified,
+                    "family": idea.get("family"), "notified": notified, "signal_notified": signal_notified,
                     "entered": entry_event is not None,
                     "entry": float(entry_event["price"]) if entry_event and entry_event.get("price") else idea.get("entry"),
                     "entry_at": _dt(entry_event["at"]) if entry_event else None,
@@ -209,7 +214,7 @@ def reference_trades(reference: dict, sessions: set[str], catalogue: list[dict],
                 trade["activation_source"] = "series missing" if not series else f"never traded at entry {since}–{cutoff}"
         trade["entered"] = trade["entry_at"] is not None
         if a.get("time"):
-            trade["signals"][a["stage"]] = datetime.combine(day, time.fromisoformat(a["time"]), IST)
+            trade["signals"][a.get("stage", "IDEA")] = datetime.combine(day, time.fromisoformat(a["time"]), IST)
         trades.append(trade)
     return trades
 
@@ -291,7 +296,7 @@ def coverage(ref_signals: list[dict], mia: list[dict]) -> dict:
                 and m["option_type"] == r["option_type"]]
         row = {"id": r["id"], "session": r["session"], "symbol": r["symbol"], "option_type": r["option_type"],
                "stage": r["stage"], "reference_time": r["time"], "covered_any": bool(same),
-               "covered_notified": any(m["notified"] for m in same)}
+               "covered_notified": any(m.get("signal_notified", m["notified"]) for m in same)}
         if same and r["time"]:
             ref_at = datetime.combine(date.fromisoformat(r["session"]), time.fromisoformat(r["time"]), IST)
             stage_times = [at for m in same for typ, at in m["signals"].items() if typ in STAGE_MATCH[r["stage"]]]
@@ -313,8 +318,14 @@ def coverage(ref_signals: list[dict], mia: list[dict]) -> dict:
 
 
 def build(sessions: list[str], ideas: list[dict], reference: dict, catalogue: list[dict], bars: PremiumBars,
-          cfg: dict, mode: str) -> dict:
+          cfg: dict, mode: str, mia_data_sessions: set[str] | None = None) -> dict:
+    """``mia_data_sessions``: sessions for which MIA output exists at all (F9-10). Default: sessions with at least
+    one stored idea of any kind. Sessions outside it are reported as "no data", never as MIA scoring zero."""
     wanted = set(sessions)
+    if mia_data_sessions is None:
+        mia_data_sessions = {str(i.get("opened_session")) for i in ideas}
+    with_data = [s for s in sessions if s in mia_data_sessions]
+    without_data = [s for s in sessions if s not in mia_data_sessions]
     mia = mia_trades(ideas, wanted)
     cutoff = (cfg["ideas"].get("staged") or {}).get("idea_expiry", "15:00")
     ref = reference_trades(reference, wanted, catalogue, bars, cutoff)
@@ -326,16 +337,20 @@ def build(sessions: list[str], ideas: list[dict], reference: dict, catalogue: li
             "mia_notified": summarise([t for t in mia if t["session"] == s and t["notified"]]),
             "mia_all": summarise([t for t in mia if t["session"] == s]),
             "reference": summarise([t for t in ref if t["session"] == s]),
-            "coverage": coverage([r for r in signals if r["session"] == s], mia)}
+            "coverage": coverage([r for r in signals if r["session"] == s], mia),
+            "mia_data": s in mia_data_sessions}
+    # Coverage and MIA totals only over sessions where MIA output exists; reference totals over all sessions.
     overall = {"mia_notified": summarise([t for t in mia if t["notified"]]), "mia_all": summarise(mia),
-               "reference": summarise(ref), "coverage": coverage(signals, mia)}
+               "reference": summarise(ref), "coverage": coverage([r for r in signals if r["session"] in with_data], mia),
+               "mia_data": bool(with_data), "sessions_without_mia_data": without_data,
+               "reference_alerts_without_mia_data": sum(1 for r in signals if r["session"] not in mia_data_sessions)}
 
     def slim(t: dict) -> dict:
         label = t.get("label") or {}
         return {k: v for k, v in {
             "system": t["system"], "id": t["id"], "session": t["session"], "symbol": t["symbol"],
             "option_type": t["option_type"], "tradingsymbol": t["tradingsymbol"], "family": t["family"],
-            "notified": t["notified"], "entry": t["entry"], "stop": t["stop"], "targets": t["targets"],
+            "notified": t["notified"], "signal_notified": t.get("signal_notified"), "entry": t["entry"], "stop": t["stop"], "targets": t["targets"],
             "entry_at": t["entry_at"].isoformat() if t["entry_at"] else None, "outcome": t["outcome"],
             "activation_source": t.get("activation_source"), "noise": t.get("noise"),
             **{k: label.get(k) for k in ("first_touch_at", "ambiguous", "exit_price", "mfe_r", "mae_r",
@@ -344,6 +359,10 @@ def build(sessions: list[str], ideas: list[dict], reference: dict, catalogue: li
     return {"generated_at": datetime.now(IST).isoformat(), "mode": mode.upper(), "sessions": sessions,
             "config_versions": cfg["versions"],
             "definitions": {
+                "notified": "MIA trades whose entry event (ACTIVATED for staged, NEW_IDEA for intraday) was sent inside "
+                            "the notification budget; a notified watchlist/idea notice alone counts as coverage only",
+                "no_data": "no MIA ideas, events or live-session recording exist for the session; MIA is not scored "
+                           "there and its reference alerts are left out of coverage",
                 "accuracy": "T1 traded before the stop / labelled trades (NEITHER counts against); accuracy_decided "
                             "excludes NEITHER. Always read with net_rupees.",
                 "net_rupees": "1 lot, exit at T1 or stop (gap fills at the open), else last close in the horizon; "
@@ -374,16 +393,27 @@ def render(report: dict) -> str:
         return (f"| {name} | {title} | {s['ideas']} | {s['entered']} | {s['labelled']} | {_fmt(s['accuracy'])} | "
                 f"{_fmt(s['accuracy_decided'])} | {s['net_rupees']} | {_fmt(s['expectancy_rupees'])} | "
                 f"{_fmt(s['worst_trade_rupees'])} | {s['max_drawdown_rupees']} | {s['noise']} | {s['ambiguous']} |")
+    no_data = "| {} | {} | no data | — | — | — | — | — | — | — | — | — | — |"
     for session, block in list(report["per_session"].items()) + [("**All**", report["overall"])]:
         for key, title in (("mia_notified", "MIA notified"), ("mia_all", "MIA all"), ("reference", "Reference")):
-            lines.append(row(session, block[key], title))
+            missing = key != "reference" and not block.get("mia_data", True)
+            lines.append(no_data.format(session, title) if missing else row(session, block[key], title))
     cov = report["overall"]["coverage"]
+    absent = report["overall"].get("sessions_without_mia_data") or []
+    if absent:
+        lines += ["", f"**No MIA data** for {', '.join(absent)} (no ideas, events or live-session recording): MIA is "
+                      f"not scored there, and its {report['overall'].get('reference_alerts_without_mia_data', 0)} "
+                      "reference alert(s) are excluded from coverage. This is missing data, not MIA missing alerts."]
     lines += ["", "## Coverage and timing", "",
               f"- Reference alerts: {cov['reference_alerts']} · covered by any MIA idea {cov['covered_any']} "
               f"({_fmt(cov['coverage_any'])}) · by a notified MIA idea {cov['covered_notified']} ({_fmt(cov['coverage_notified'])})",
               f"- Median timing delta (same stage): {_fmt(cov['median_timing_delta_minutes'], ' min')} over {cov['timed_pairs']} pairs", "",
               "| Session | Reference | Symbol | Side | Stage | Ref time | MIA same stage | Δ min | First MIA signal | Δ min | Notified |",
               "|---|---|---|---|---|---|---|---|---|---|---|"]
+    for r in [r for block in report["per_session"].values() if not block.get("mia_data", True)
+              for r in block["coverage"]["rows"]]:
+        lines.append(f"| {r['session']} | {r['id']} | {r['symbol']} | {r['option_type']} | {r['stage']} "
+                     f"| {_fmt(r['reference_time'])} | — | — | — | — | no data |")
     for r in cov["rows"]:
         lines.append(f"| {r['session']} | {r['id']} | {r['symbol']} | {r['option_type']} | {r['stage']} | {_fmt(r['reference_time'])} "
                      f"| {_fmt(r.get('mia_time'))} | {_fmt(r.get('timing_delta_minutes'))} | {_fmt(r.get('first_mia_signal'))} "
@@ -403,6 +433,26 @@ def render(report: dict) -> str:
                      f"| {_fmt(t.get('ambiguous'))} | {_fmt(t.get('bar_source'))} |")
     lines += ["", "## Definitions", ""] + [f"- **{k}**: {v}" for k, v in report["definitions"].items()]
     return "\n".join(lines) + "\n"
+
+
+def mia_data_sessions(db: Path, mode: str, sessions: list[str], ideas: list[dict], data_dir: Path) -> set[str]:
+    """Sessions with any MIA output (F9-10): an idea opened that day, an idea event dated that day, or (live) a
+    live-session recorder log. SELECT-only on the store."""
+    import sqlite3
+    from orchestrator.ideas.store import IdeaStore
+    found = {str(i.get("opened_session")) for i in ideas} & set(sessions)
+    try:
+        with IdeaStore(Path(db), "REPLAY" if mode == "replay" else "LIVE").connect() as conn:
+            for s in sessions:
+                if s not in found and conn.execute("SELECT 1 FROM idea_events WHERE substr(at, 1, 10)=? LIMIT 1",
+                                                   (s,)).fetchone():
+                    found.add(s)
+    except sqlite3.OperationalError:   # store never initialised: no events table yet
+        pass
+    for s in sessions:
+        if (Path(data_dir) / "live_sessions" / s / "session_log.jsonl").exists():
+            found.add(s)
+    return found
 
 
 def load_ideas(db: Path, mode: str, sessions: list[str]) -> list[dict]:
@@ -434,7 +484,9 @@ def main() -> None:
     catalogue_path = data / "catalogue" / "nfo_options.json"
     catalogue = json.loads(catalogue_path.read_text(encoding="utf-8"))["rows"] if catalogue_path.exists() else []
     reference = json.loads(Path(args.reference).read_text(encoding="utf-8"))
-    report = build(sessions, load_ideas(db, args.mode, sessions), reference, catalogue, PremiumBars(data), cfg, args.mode)
+    ideas = load_ideas(db, args.mode, sessions)
+    report = build(sessions, ideas, reference, catalogue, PremiumBars(data), cfg, args.mode,
+                   mia_data_sessions(db, args.mode, sessions, ideas, data))
     out = Path(args.out)
     out.mkdir(parents=True, exist_ok=True)
     stem = f"scoreboard_{sessions[0]}_{sessions[-1]}_{args.mode}"

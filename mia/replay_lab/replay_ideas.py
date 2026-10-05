@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import argparse
 import asyncio
+import errno
 import json
 from collections import Counter
 from datetime import date, datetime, timedelta, timezone
@@ -138,6 +139,22 @@ def compare_reference(ideas) -> list[dict]:
     return rows
 
 
+def require_universe_bars(daily: dict, intraday: dict, sessions: list[date]) -> None:
+    """F9-6 (T-219): refuse a replay whose universe bars are missing before anything is fetched, cleared or written.
+
+    Raises ``FileNotFoundError`` (the replay route maps it to the named 409 "Replay data is not installed") when no
+    symbol has daily bars, or when a requested session has no 15-minute bars for any symbol. Without this a
+    catalogue-only install returned 200 with 0 symbols, overwrote the report and cleared the stored replay ideas.
+    """
+    if not daily:
+        raise FileNotFoundError(errno.ENOENT, f"no daily universe bars in {UNIVERSE / 'day'}", "universe day bars")
+    covered = {d for days in intraday.values() for d in days}
+    missing = [s.isoformat() for s in sessions if s not in covered]
+    if missing:
+        raise FileNotFoundError(errno.ENOENT, f"no 15minute universe bars for {', '.join(missing)}",
+                                f"universe 15minute bars for {', '.join(missing)}")
+
+
 async def run(sessions: list[date], fetch_missing: bool = True, persist: bool = True,
               warmup_sessions: int = 5) -> dict:
     """Simulate warm-up sessions first so ideas already open when the window starts are carried in."""
@@ -150,6 +167,7 @@ async def run(sessions: list[date], fetch_missing: bool = True, persist: bool = 
     daily = {s: _load(UNIVERSE / "day" / f"{s}.json") for s in universe}
     daily = {s: bars for s, bars in daily.items() if bars}
     intraday = {s: by_session(_load(UNIVERSE / "15minute" / f"{s}.json")) for s in daily}
+    require_universe_bars(daily, intraday, sessions)
     contexts = {s: daily_contexts(s, bars) for s, bars in daily.items()}
     with_intraday = sorted({d for days in intraday.values() for d in days if d < min(sessions)})
     warm = with_intraday[-warmup_sessions:] if warmup_sessions else []

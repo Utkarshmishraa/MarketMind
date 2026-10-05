@@ -2,6 +2,11 @@
 
 The most recent ``holdout_fraction`` of sessions is the holdout: it is never used for fitting or for the
 walk-forward; promotion checks it exactly once. ``holdout_fraction`` lives in ``config/validation.yaml``.
+
+``split.calibration_sessions`` (T-219, F9-3) lists sessions already used for calibration, tuning or benchmarking.
+They are never holdout: a holdout candidate that was looked at moves to development, so a contaminated window
+shrinks the holdout instead of silently scoring tuned sessions as out-of-sample. Development may then contain
+sessions later than some holdout sessions; walk-forward folds still run in calendar order over development.
 """
 from __future__ import annotations
 
@@ -23,27 +28,49 @@ def _sorted_unique(sessions: Iterable[Any]) -> list[Any]:
     return sorted(set(sessions))
 
 
-def chronological_split(sessions: Sequence[Any], holdout_fraction: float | None = None) -> tuple[list, list]:
+def _iso(session: Any) -> str:
+    return session.isoformat() if hasattr(session, "isoformat") else str(session)[:10]
+
+
+def calibration_sessions(validation: dict | None = None) -> list[str]:
+    """Sessions already used for calibration/tuning/benchmarking (``split.calibration_sessions``), ISO dates."""
+    split = (validation if validation is not None else load_validation()).get("split") or {}
+    return sorted(_iso(s) for s in split.get("calibration_sessions") or [])
+
+
+def chronological_split(sessions: Sequence[Any], holdout_fraction: float | None = None,
+                        calibration: Iterable[Any] | None = None) -> tuple[list, list]:
     """Return ``(development_sessions, holdout_sessions)``, both sorted ascending.
 
-    The most recent ``ceil(n * holdout_fraction)`` sessions are holdout; with >= 2 sessions at least one is
-    holdout and at least one stays in development. ``holdout_fraction`` defaults to validation.yaml.
+    The most recent ``ceil(n * holdout_fraction)`` sessions are holdout candidates; with >= 2 sessions at least
+    one is a candidate and at least one stays in development. Candidates listed in ``calibration`` (default
+    ``split.calibration_sessions``) move to development, so the holdout never contains a session that was
+    looked at — and may be empty. Defaults come from validation.yaml.
     """
+    validation = None
+    if holdout_fraction is None or calibration is None:
+        validation = load_validation()
     if holdout_fraction is None:
-        holdout_fraction = float(load_validation()["split"]["holdout_fraction"])
+        holdout_fraction = float(validation["split"]["holdout_fraction"])
     if not 0.0 <= holdout_fraction < 1.0:
         raise ValueError("holdout_fraction must be in [0, 1)")
+    seen = {_iso(s) for s in calibration} if calibration is not None else set(calibration_sessions(validation))
     ordered = _sorted_unique(sessions)
     n = len(ordered)
     if n < 2:
         return ordered, []
     k = math.ceil(n * holdout_fraction - 1e-9)
     k = min(max(k, 1), n - 1)
-    return ordered[: n - k], ordered[n - k:]
+    dev, hold = ordered[: n - k], ordered[n - k:]
+    if seen:
+        dev += [s for s in hold if _iso(s) in seen]
+        hold = [s for s in hold if _iso(s) not in seen]
+    return dev, hold
 
 
 def walk_forward(sessions: Sequence[Any], min_train: int, step: int = 1,
-                 holdout_fraction: float | None = None, exclude_holdout: bool = True) -> list[tuple[list, list]]:
+                 holdout_fraction: float | None = None, exclude_holdout: bool = True,
+                 calibration: Iterable[Any] | None = None) -> list[tuple[list, list]]:
     """Expanding-window folds ``[(train, test), ...]`` over development sessions only.
 
     ``sessions`` may be the full list: when ``exclude_holdout`` is true (default) the holdout is removed first
@@ -52,7 +79,8 @@ def walk_forward(sessions: Sequence[Any], min_train: int, step: int = 1,
     """
     if min_train < 1 or step < 1:
         raise ValueError("min_train and step must be >= 1")
-    dev = chronological_split(sessions, holdout_fraction)[0] if exclude_holdout else _sorted_unique(sessions)
+    dev = (chronological_split(sessions, holdout_fraction, calibration)[0] if exclude_holdout
+           else _sorted_unique(sessions))
     folds: list[tuple[list, list]] = []
     start = min_train
     while start < len(dev):

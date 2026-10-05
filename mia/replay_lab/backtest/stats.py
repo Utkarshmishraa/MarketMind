@@ -2,8 +2,10 @@
 
 Groups: per (symbol, family, side), per (family, side) across the universe, and per (family, side, NIFTY daily
 trend). Each group is reported per data layer + interval ("REAL_OPTION|minute", "MODELLED|5minute", ...), never
-pooled across layers, and split chronologically: the most recent ``split.holdout_fraction`` of the layer's
-sessions (config/validation.yaml) is the holdout, reported separately and never used for tuning.
+pooled across layers, and split chronologically on ONE calendar shared by all layers (T-219, F9-3): the most recent
+``split.holdout_fraction`` of all sessions (config/validation.yaml) is the holdout, reported separately and never
+used for tuning, so a session is development in every layer or holdout in every layer. Sessions listed in
+``split.calibration_sessions`` (already looked at) are never holdout; see replay_lab/splits.py.
 """
 from __future__ import annotations
 
@@ -13,7 +15,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Iterable
 
-from replay_lab.splits import chronological_split, load_validation
+from replay_lab.splits import calibration_sessions, chronological_split, load_validation
 
 SCHEMA = 1
 
@@ -66,15 +68,24 @@ def _split(rows: list[dict], sessions_dev: set[str], sessions_hold: set[str]) ->
             "holdout": summarise(r for r in rows if r["session"] in sessions_hold)}
 
 
-def build(trades: list[dict], config: dict, meta: dict | None = None, holdout_fraction: float | None = None) -> dict:
+def build(trades: list[dict], config: dict, meta: dict | None = None, holdout_fraction: float | None = None,
+          calibration: list[str] | None = None) -> dict:
+    validation = load_validation() if holdout_fraction is None or calibration is None else {}
     if holdout_fraction is None:
-        holdout_fraction = float(load_validation()["split"]["holdout_fraction"])
+        holdout_fraction = float(validation["split"]["holdout_fraction"])
+    if calibration is None:
+        calibration = calibration_sessions(validation)
     by_layer: dict[str, list[dict]] = defaultdict(list)
     for t in trades:
         by_layer[layer_key(t)].append(t)
+    # one global calendar split (F9-3): never per layer, so no layer's development is another layer's holdout
+    all_dev, all_hold = chronological_split(sorted({t["session"] for t in trades}), holdout_fraction, calibration)
+    all_dev_set, all_hold_set = set(all_dev), set(all_hold)
     layers, symbols, universe, regime = {}, defaultdict(dict), defaultdict(dict), defaultdict(dict)
     for key, rows in sorted(by_layer.items()):
-        dev, hold = chronological_split(sorted({r["session"] for r in rows}), holdout_fraction)
+        present = sorted({r["session"] for r in rows})
+        dev = [s for s in present if s in all_dev_set]
+        hold = [s for s in present if s in all_hold_set]
         dev_set, hold_set = set(dev), set(hold)
         layers[key] = {"trades": len(rows), "sessions": len(dev) + len(hold),
                        "development": {"from": dev[0] if dev else None, "to": dev[-1] if dev else None,
@@ -97,6 +108,11 @@ def build(trades: list[dict], config: dict, meta: dict | None = None, holdout_fr
             regime[g].setdefault(label, {})[key] = _split(items, dev_set, hold_set)
     return {"schema": SCHEMA, "generated_at": datetime.now(timezone.utc).isoformat(),
             "config_version": config.get("config_version"), "holdout_fraction": holdout_fraction,
+            "split": {"scope": "global_calendar", "calibration_sessions": sorted(calibration),
+                      "development": {"from": all_dev[0] if all_dev else None, "to": all_dev[-1] if all_dev else None,
+                                      "sessions": len(all_dev)},
+                      "holdout": {"from": all_hold[0] if all_hold else None, "to": all_hold[-1] if all_hold else None,
+                                  "sessions": len(all_hold)}},
             **(meta or {}), "layers": layers, "universe": dict(universe), "regime": dict(regime),
             "symbols": dict(symbols)}
 

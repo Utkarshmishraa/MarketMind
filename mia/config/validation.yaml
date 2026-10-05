@@ -10,6 +10,11 @@ split:
   # min_train: sessions in the first training window; step: sessions per test fold (expanding window).
   walk_forward_min_train: 10
   walk_forward_step: 1
+  # T-219 / F9-3 (committee 5 Oct 2026): sessions already "looked at" — used for staged calibration (2 Oct), the
+  # replay benchmark against the reference alerts and the regime hint. They can never be holdout (replay_lab/splits.py
+  # moves them to development, in every caller and in the backtest stats split).
+  # Append every session used for calibration, tuning or benchmarking; never remove one.
+  calibration_sessions: ["2026-09-29", "2026-09-30", "2026-10-01"]
 
 minimum_sample:
   # LIQUIDE_PLAN.md: the selection model and promotion need >= 20 labelled sessions.
