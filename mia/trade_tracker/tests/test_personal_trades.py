@@ -412,7 +412,9 @@ def test_no_fills_means_unknown_pnl_never_zero_and_never_the_kite_day_average(se
     run(sync(upstream, tracker, NOW))                     # trade-journal 404: fills unavailable
     item = tracker.positions(NOW)["items"][0]
     assert item["avg_basis"] == "KITE_NET_AVERAGE" and item["realised"] is None
-    assert item["pnl"] == round((52.0 - 51.0) * 700, 2)   # (LTP - avg) x qty even without fills
+    # Without fills the blended Kite average cannot be trusted (re-entered contracts): P&L stays unknown ("—").
+    assert item["pnl"] is None and item["unrealised"] is None and item["pnl_basis"] == "KITE_NET_AVERAGE_NO_FILLS"
+    assert item["avg_price"] == 51.0                       # kept only as the stop/level anchor
     upstream.open = False
     run(sync(upstream, tracker, NOW + timedelta(minutes=2)))
     closed = tracker.positions(NOW, "closed")["items"][0]

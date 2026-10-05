@@ -449,8 +449,10 @@ class PersonalTracker:
                 pos["anchor_entry"] = leg["first_entry_price"]
         else:
             avg = pos.get("avg_price")
-            pos.update(realised=None, pnl_basis="KITE_NET_AVERAGE_NO_FILLS",
-                       unrealised=round(sign * (ltp - avg) * qty, 2) if None not in (ltp, avg) and qty else None)
+            # Fills missing or disagreeing with Kite's net quantity: Kite's blended average can be wrong for a
+            # re-entered contract (the 5 Oct fault), so no P&L is computed from it. Unknown stays unknown ("—");
+            # the average is kept only as the stop/level anchor (review 5 Oct, trade analysis F2).
+            pos.update(realised=None, pnl_basis="KITE_NET_AVERAGE_NO_FILLS", unrealised=None)
             if pos.get("anchor_entry") is None:
                 pos["anchor_entry"] = avg
         pos["pnl"] = pos.get("unrealised")   # open P&L = (LTP - average) x quantity, the one formula

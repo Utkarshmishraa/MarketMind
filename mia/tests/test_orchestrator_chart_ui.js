@@ -6,7 +6,8 @@ const vm = require('node:vm');
 const {test} = require('node:test');
 const dashboard = path.join(__dirname, '../orchestrator/dashboard');
 const source = name => fs.readFileSync(path.join(dashboard, name), 'utf8');
-const flush = () => new Promise(resolve => setImmediate(resolve));
+// Drain the whole async chain (several awaited fetch/readMarketJson steps): one setImmediate was timing-dependent.
+const flush = async () => { for (let i = 0; i < 25; i++) await new Promise(resolve => setImmediate(resolve)); };
 function fixture() {
   const nodes = new Map(), events = new Map(), charts = [];
   function node() { return {textContent:'', value:'5', children:[], isConnected:true, width:400,

@@ -1393,7 +1393,7 @@
   let forwarding = null;   // from /inbox (the monitor body does not carry it); unknown is shown as unknown
   let activeLoaded = false;
   const activeRows = new Map();   // position_id -> {tr, detail, dtd, cells, sig, detailSig, row}
-  const VERDICT_TONE = {EXIT: 'bad', BOOK: 'good', TIGHTEN: 'warn', HOLD: 'hold'};
+  const VERDICT_TONE = {EXIT: 'bad', BOOK: 'good', HOLD: 'hold'};
   const ageText = s => num(s) ? (s < 90 ? `${Math.round(s)}s` : `${Math.round(s / 60)}m`) : '';
 
   function activeCells(r) {
@@ -1784,7 +1784,7 @@
   const ACKS = (() => { try { return new Set(JSON.parse(localStorage.getItem('alert-acks') || '[]')); } catch { return new Set(); } })();
   const saveAcks = () => { try { localStorage.setItem('alert-acks', JSON.stringify([...ACKS].slice(-300))); } catch {} };
   const CRITICAL_RE = /(STOP_HIT|LOSS_EXIT|LIMIT_LOSS|EXIT|STOPPED)/;
-  const ACTION_RE = /(TARGET|TRAIL|TIGHTEN|BOOK|DAILY|LIMIT|STOP_NEAR|STOP_ADVISED)/;
+  const ACTION_RE = /(TARGET|TRAIL|BOOK|DAILY|LIMIT|STOP_NEAR|STOP_ADVISED)/;
   // Critical / action tiers apply to positions you HOLD only; anything about an idea you did not approve is info.
   function tierOf(a) {
     if (['critical', 'action', 'info'].includes(String(a.tier || '').toLowerCase())) return String(a.tier).toLowerCase();
