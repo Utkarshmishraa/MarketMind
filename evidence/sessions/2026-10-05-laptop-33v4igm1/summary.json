@@ -1,0 +1,663 @@
+{
+ "backtest_gate": {
+  "available": true,
+  "by_verdict": {
+   "HOLD": 287
+  },
+  "by_verdict_code": {
+   "HOLD UNPROVEN_FAMILY": 244,
+   "HOLD VIX_UNAVAILABLE": 43
+  },
+  "events_with_verdict_today": 287,
+  "mode": {
+   "shadow": 287
+  }
+ },
+ "files": {
+  "batch_jobs": {
+   "backtest_fetch": {
+    "attempts": 2,
+    "session": "2026-10-01",
+    "status": "FAILED"
+   },
+   "backtest_run": {
+    "attempts": 1,
+    "session": "2026-10-01",
+    "status": "SUCCESS"
+   },
+   "insight_archive": {
+    "attempts": 1,
+    "session": "2026-10-01",
+    "status": "SUCCESS"
+   },
+   "market_events": {
+    "attempts": 3,
+    "session": "2026-10-01",
+    "status": "FAILED"
+   },
+   "minute_history": {
+    "attempts": 1,
+    "session": "2026-10-01",
+    "status": "SUCCESS"
+   },
+   "replay_catalogue": {
+    "attempts": 1,
+    "session": "2026-10-01",
+    "status": "SUCCESS"
+   },
+   "replay_universe": {
+    "attempts": 1,
+    "session": "2026-10-01",
+    "status": "SUCCESS"
+   },
+   "scoreboard": {
+    "attempts": 1,
+    "session": "2026-10-01",
+    "status": "SUCCESS"
+   }
+  },
+  "incident_files": [
+   {
+    "file": "20261005-003409-aiad-api-auto-restart.md",
+    "summary": "service is failed; restarting"
+   },
+   {
+    "file": "20261005-083622-mia-orchestrator-degraded-platform,insight.md",
+    "summary": "Platform health reports degraded/unreachable: platform,insight"
+   },
+   {
+    "file": "20261005-110127-mia-orchestrator-degraded-insight_reference.md",
+    "summary": "Platform health reports degraded/unreachable: insight_reference"
+   },
+   {
+    "file": "20261005-155737-mia-batches-batch-failed.md",
+    "summary": "After-close batch run failed. market_events for 2026-10-01 ended FAILED after 3 attempt(s): exit code 2. It is retried on the next run. | backtest_fetch for 2026-10-01 ended FAILED after 2 attempt(s): exit code 1. It is "
+   },
+   {
+    "file": "20261005-160437-mia-orchestrator-degraded-insight_reference.md",
+    "summary": "Platform health reports degraded/unreachable: insight_reference"
+   }
+  ],
+  "insight_archive": {
+   "files": 4
+  },
+  "recorder": {
+   "by_type": {
+    "EVENT": 225,
+    "SESSION_END": 1,
+    "SESSION_START": 1
+   },
+   "rows": 227
+  },
+  "verify_reports": {
+   "by_result": {
+    "PASS": 7
+   },
+   "count": 7,
+   "last": {
+    "file": "20261005-164409.md",
+    "readiness_warnings": 2,
+    "result": "PASS"
+   },
+   "not_passed": []
+  }
+ },
+ "format": "marketmind-session-report/1",
+ "generated_at": "2026-10-05T16:57:30+05:30",
+ "ideas": {
+  "available": true,
+  "contract_expired_but_active": {
+   "count": 0,
+   "example_idea_ids": []
+  },
+  "ideas_opened_today": 133,
+  "ideas_total": 642,
+  "premature_expiry": {
+   "activated_recorded_after_expired_all_time": 35,
+   "activated_recorded_after_expired_today": 35,
+   "both_events_all_time": 37,
+   "example_idea_ids": [
+    "04c903ec1ab6fc9a",
+    "05d5db6b8869b7e5",
+    "0f8d12b3048fc7f0"
+   ]
+  },
+  "status_of_today_ideas_by_kind": {
+   "EQUITY": {
+    "ACTIVE": 26,
+    "CLOSED": 9
+   },
+   "OPTION": {
+    "ACTIVE": 28,
+    "CLOSED": 37,
+    "EXPIRED": 31,
+    "WATCH_ONLY": 2
+   }
+  },
+  "today_by_family": {
+   "BREAKOUT": {
+    "activated": 0,
+    "expired": 0,
+    "new": 19,
+    "stop": 4,
+    "target": 12
+   },
+   "INTRADAY_BREAKDOWN": {
+    "activated": 0,
+    "expired": 0,
+    "new": 7,
+    "stop": 17,
+    "target": 3
+   },
+   "INTRADAY_BREAKOUT": {
+    "activated": 0,
+    "expired": 0,
+    "new": 1,
+    "stop": 0,
+    "target": 0
+   },
+   "PULLBACK": {
+    "activated": 0,
+    "expired": 0,
+    "new": 16,
+    "stop": 1,
+    "target": 10
+   },
+   "STAGED_BREAKDOWN": {
+    "activated": 21,
+    "expired": 24,
+    "new": 29,
+    "stop": 12,
+    "target": 5
+   },
+   "STAGED_BREAKOUT": {
+    "activated": 38,
+    "expired": 42,
+    "new": 59,
+    "stop": 21,
+    "target": 13
+   }
+  },
+  "voided_events_all_time": {
+   "IDEA_EXPIRED": 35
+  }
+ },
+ "inbox": {
+  "approvals_today": [
+   {
+    "category": "INDEX_PLAN",
+    "count": 1,
+    "family": "\u2014"
+   },
+   {
+    "category": "PERSONAL_TRADE",
+    "count": 1,
+    "family": "personal"
+   }
+  ],
+  "available": true,
+  "by_category_status_all_time": {
+   "INDEX_PLAN": {
+    "APPROVED": 1
+   },
+   "OPTION_IDEA": {
+    "LAPSED": 56
+   },
+   "PERSONAL_TRADE": {
+    "ALERT_ONLY": 97,
+    "APPROVED": 1
+   },
+   "STOCK_IDEA": {
+    "LAPSED": 229
+   },
+   "WATCHLIST": {
+    "LAPSED": 3
+   }
+  },
+  "by_category_status_today": {
+   "INDEX_PLAN": {
+    "APPROVED": 1
+   },
+   "OPTION_IDEA": {
+    "LAPSED": 18
+   },
+   "PERSONAL_TRADE": {
+    "ALERT_ONLY": 97,
+    "APPROVED": 1
+   },
+   "STOCK_IDEA": {
+    "LAPSED": 18
+   },
+   "WATCHLIST": {
+    "LAPSED": 3
+   }
+  },
+  "gate_overrides_all_time": {},
+  "pending_older_than_today": {},
+  "personal_trade_events_all_time": {
+   "LIMIT_LOSS_EXIT": 9,
+   "LIMIT_STOP_ADVISED": 31,
+   "PERSONAL_CLOSED": 18,
+   "PERSONAL_OPENED": 20,
+   "STOP_HIT": 1,
+   "STOP_NEAR": 6,
+   "TARGET_1_HIT": 4,
+   "TRAIL_MOVED": 9
+  },
+  "personal_trade_events_today": {
+   "LIMIT_LOSS_EXIT": 9,
+   "LIMIT_STOP_ADVISED": 31,
+   "PERSONAL_CLOSED": 18,
+   "PERSONAL_OPENED": 20,
+   "STOP_HIT": 1,
+   "STOP_NEAR": 6,
+   "TARGET_1_HIT": 4,
+   "TRAIL_MOVED": 9
+  },
+  "risk_gate_verdicts_stored_today": {},
+  "total": 387
+ },
+ "journal": {
+  "available": true,
+  "distinct_errors": 1735,
+  "errors": [
+   {
+    "count": 220,
+    "first_line": "mia-athena: ERROR:    Exception in ASGI application"
+   },
+   {
+    "count": 220,
+    "first_line": "mia-athena: + Exception Group Traceback (most recent call last):"
+   },
+   {
+    "count": 220,
+    "first_line": "mia-athena: | Traceback (most recent call last):"
+   },
+   {
+    "count": 220,
+    "first_line": "mia-athena: Traceback (most recent call last):"
+   },
+   {
+    "count": 209,
+    "first_line": "mia-athena: |     raise ResponseValidationError("
+   },
+   {
+    "count": 209,
+    "first_line": "mia-athena: | fastapi.exceptions.ResponseValidationError: # validation errors:"
+   },
+   {
+    "count": 209,
+    "first_line": "mia-athena: raise ResponseValidationError("
+   },
+   {
+    "count": 209,
+    "first_line": "mia-athena: fastapi.exceptions.ResponseValidationError: # validation errors:"
+   },
+   {
+    "count": 11,
+    "first_line": "mia-athena: | pydantic_core._pydantic_core.ValidationError: # validation errors for SettingsResponse"
+   },
+   {
+    "count": 11,
+    "first_line": "mia-athena: pydantic_core._pydantic_core.ValidationError: # validation errors for SettingsResponse"
+   },
+   {
+    "count": 7,
+    "first_line": "mia-batches: Traceback (most recent call last):"
+   },
+   {
+    "count": 6,
+    "first_line": "mia-batches: FileNotFoundError: [Errno #] No such file or directory: '/opt/marketmind/mia/replay_lab/data/catalogue/nfo_options.json'"
+   },
+   {
+    "count": 3,
+    "first_line": "mia-orchestrator: ERROR:    Exception in ASGI application"
+   },
+   {
+    "count": 3,
+    "first_line": "mia-orchestrator: + Exception Group Traceback (most recent call last):"
+   },
+   {
+    "count": 3,
+    "first_line": "mia-orchestrator: | Traceback (most recent call last):"
+   },
+   {
+    "count": 3,
+    "first_line": "mia-orchestrator: | FileNotFoundError: [Errno #] No such file or directory: '/opt/marketmind/mia/replay_lab/data/catalogue/nifty_total_market.json'"
+   },
+   {
+    "count": 3,
+    "first_line": "mia-orchestrator: Traceback (most recent call last):"
+   },
+   {
+    "count": 3,
+    "first_line": "mia-orchestrator: FileNotFoundError: [Errno #] No such file or directory: '/opt/marketmind/mia/replay_lab/data/catalogue/nifty_total_market.json'"
+   },
+   {
+    "count": 2,
+    "first_line": "mia-batches: #ONE #minute: HTTPStatusError"
+   },
+   {
+    "count": 2,
+    "first_line": "mia-batches: ABB #minute: HTTPStatusError"
+   },
+   {
+    "count": 2,
+    "first_line": "mia-batches: APLAPOLLO #minute: HTTPStatusError"
+   },
+   {
+    "count": 2,
+    "first_line": "mia-batches: AUBANK #minute: HTTPStatusError"
+   },
+   {
+    "count": 2,
+    "first_line": "mia-batches: ADANIENSOL #minute: HTTPStatusError"
+   },
+   {
+    "count": 2,
+    "first_line": "mia-batches: ADANIENT #minute: HTTPStatusError"
+   },
+   {
+    "count": 2,
+    "first_line": "mia-batches: ADANIGREEN #minute: HTTPStatusError"
+   }
+  ],
+  "lines": 39441,
+  "starts_by_description": {
+   "/opt/marketmind/scripts/ai-diagnose.sh /var/log/marketmind/incidents/20261005-003409-aiad-api-auto-r": 1,
+   "AIAD API (:8766)": 41,
+   "AIAD Web (:3100)": 19,
+   "AIAD daily reference comparison, weekdays 16:30 IST": 2,
+   "AIAD evidence intake every 2 minutes": 2,
+   "AIAD local model ready for the market session, weekdays 08:55 IST": 1,
+   "AIAD local model unloaded after the close, weekdays 16:00 IST": 1,
+   "Archive completed sessions' Kite snapshots and minute bars on weekdays after the close (T-183)": 1,
+   "Compare remote Insight with Kite-built Insight data during market hours (T-143)": 1,
+   "MIA Athena API (:8000)": 10,
+   "MIA Athena Client - Next.js production (:3000)": 10,
+   "MIA Insight data from Kite (:8004, read-only market data; T-143)": 8,
+   "MIA Orchestrator (:8001)": 10,
+   "MIA Project Insight (:4173, market data from Kite via mia-insight-data; T-143)": 8,
+   "MIA Project Insight ORIGINAL for comparison (:4174, remote Insight server; T-143)": 8,
+   "MIA Project Insight dashboard (:4173, read-only copy served as-is)": 2,
+   "MIA Trade Tracker (:8002)": 10,
+   "MIA daily batches after the NSE close (T-024)": 1,
+   "Run the MarketMind watchdog every minute": 2,
+   "Start the MIA live-session recorder on weekdays at 08:50 IST": 1
+  },
+  "units": {
+   "aiad-api": {
+    "auto_restart": 11,
+    "deactivated": 29,
+    "exit_nonzero": 12,
+    "failed": 13
+   },
+   "aiad-cool": {
+    "deactivated": 1
+   },
+   "aiad-knowledge-intake": {
+    "deactivated": 490
+   },
+   "aiad-reference-daily": {
+    "deactivated": 3
+   },
+   "aiad-warm": {
+    "deactivated": 1
+   },
+   "aiad-web": {
+    "exit_nonzero": 19,
+    "failed": 19
+   },
+   "marketmind-ai-20261005-003409-aiad-api": {
+    "deactivated": 1
+   },
+   "marketmind-ai-20261005-080021-mia-athena": {
+    "deactivated": 1
+   },
+   "marketmind-ai-20261005-083622-mia-orchestrator": {
+    "deactivated": 1
+   },
+   "marketmind-ai-20261005-110127-mia-orchestrator": {
+    "deactivated": 1
+   },
+   "marketmind-ai-20261005-155737-mia-batches": {
+    "deactivated": 1
+   },
+   "marketmind-ai-20261005-160437-mia-orchestrator": {
+    "deactivated": 1
+   },
+   "marketmind-watchdog": {
+    "deactivated": 978
+   },
+   "mia-athena": {
+    "deactivated": 10
+   },
+   "mia-batches": {
+    "exit_nonzero": 1,
+    "failed": 1
+   },
+   "mia-client": {
+    "deactivated": 10
+   },
+   "mia-insight": {
+    "deactivated": 10
+   },
+   "mia-insight-archive": {
+    "deactivated": 1
+   },
+   "mia-insight-compare": {
+    "deactivated": 8
+   },
+   "mia-insight-data": {
+    "deactivated": 7
+   },
+   "mia-insight-reference": {
+    "deactivated": 7
+   },
+   "mia-orchestrator": {
+    "deactivated": 10
+   },
+   "mia-recorder": {
+    "deactivated": 1
+   },
+   "mia-tracker": {
+    "deactivated": 10
+   }
+  }
+ },
+ "live": {
+  "at": "2026-10-05T16:57:30+05:30",
+  "backtest_fetch": {
+   "attempts": 2,
+   "finished_at": "2026-10-05T01:29:09.135158+00:00",
+   "reason": "exit code 1",
+   "session": "2026-10-01",
+   "started_at": "2026-10-05T01:28:07.837737+00:00",
+   "status": "FAILED"
+  },
+  "data_status": {
+   "exit": 0,
+   "lines": [
+    "catalogue                     3 files  newest 2026-10-05",
+    "universe/day                  0 files  newest \u2014",
+    "universe/15minute             0 files  newest \u2014",
+    "minute_history/minute       235 files  newest 2026-10-05",
+    "backtest                      3 files  newest 2026-10-05"
+   ]
+  },
+  "health": {
+   "exit": 0,
+   "lines": [
+    "[PASS] MIA Athena",
+    "[PASS] MIA Orchestrator",
+    "[PASS] MIA Tracker",
+    "[PASS] MIA Dashboard",
+    "[PASS] AIAD API (via web)",
+    "[PASS] AIAD Web",
+    "[PASS] Ollama (local AI)",
+    "Deployed: 4128a9d \u00b7 running: athena=4128a9d orchestrator=4128a9d tracker=4128a9d",
+    "Watchdog last check: 2026-10-05T16:56:39+05:30 mia-athena=ok mia-orchestrator=ok mia-tracker=ok mia-client=ok aiad-api=ok aiad-web=ok mia-insight=ok mia-insight-data=ok mia-insight-reference=ok"
+   ]
+  },
+  "perms_check": {
+   "exit": 0,
+   "problems": [],
+   "result": "perms: runtime data is owned by mia and not world-accessible"
+  },
+  "units": {
+   "mia-athena": {
+    "ActiveEnterTimestamp": "Mon 2026-10-05 16:57:06 IST",
+    "ActiveState": "active",
+    "NRestarts": "0"
+   },
+   "mia-client": {
+    "ActiveEnterTimestamp": "Mon 2026-10-05 16:57:06 IST",
+    "ActiveState": "active",
+    "NRestarts": "0"
+   },
+   "mia-insight-data": {
+    "ActiveEnterTimestamp": "Mon 2026-10-05 16:57:06 IST",
+    "ActiveState": "active",
+    "NRestarts": "0"
+   },
+   "mia-orchestrator": {
+    "ActiveEnterTimestamp": "Mon 2026-10-05 16:57:06 IST",
+    "ActiveState": "active",
+    "NRestarts": "0"
+   },
+   "mia-tracker": {
+    "ActiveEnterTimestamp": "Mon 2026-10-05 16:57:06 IST",
+    "ActiveState": "active",
+    "NRestarts": "0"
+   }
+  },
+  "verify": {
+   "exit": 0,
+   "failures": [],
+   "readiness_warnings": [
+    "[WARN] replay universe bars (day) \u2014 0 symbols \u2192 wsl -u root -- marketmind data bootstrap (outside 08:45-15:45)",
+    "[WARN] replay universe bars (15minute) \u2014 0 symbols \u2192 wsl -u root -- marketmind data bootstrap (outside 08:45-15:45)"
+   ],
+   "summary": "ALL CHECKS PASSED \u00b7 2 machine readiness warning(s) \u2014 report: /var/log/marketmind/verify/20261005-165730.md"
+  }
+ },
+ "manifest": {
+  "created_at": "2026-10-05T16:44:59+05:30",
+  "git_commit": "06aecab6d5f54172762758b6cd2823fcdb4f25a8",
+  "hostname": "LAPTOP-33V4IGM1",
+  "journal": "39441 lines, 16 credential-like values redacted",
+  "missing": [
+   "db/notifications.sqlite3 (/opt/marketmind/mia/telegram_bot/data/notifications.sqlite3)"
+  ],
+  "session_date": "2026-10-05"
+ },
+ "operations": {
+  "available": true,
+  "backtest_fetch_events_today": [
+   {
+    "attempt": 1,
+    "event": "batch_job_start",
+    "session": "2026-10-01",
+    "time": "16:06"
+   }
+  ],
+  "batch_alerts_today": {},
+  "events_today_by_service": {
+   "ATHENA": 17812,
+   "BACKTEST": 1,
+   "BATCH_SCHEDULER": 7,
+   "CLIENT": 3246,
+   "INSIGHT_DATA": 344,
+   "ORCHESTRATOR": 16188,
+   "TRACKER": 5284
+  },
+  "incidents_today": [],
+  "kite_token_events_today": {}
+ },
+ "personal": {
+  "available": true,
+  "events_all_time": {
+   "LIMIT_LOSS_EXIT": 9,
+   "LIMIT_STOP_ADVISED": 31,
+   "PERSONAL_CLOSED": 18,
+   "PERSONAL_OPENED": 20,
+   "STOP_HIT": 1,
+   "STOP_NEAR": 6,
+   "TARGET_1_HIT": 4,
+   "TRAIL_MOVED": 9
+  },
+  "events_today": {
+   "LIMIT_LOSS_EXIT": 9,
+   "LIMIT_STOP_ADVISED": 31,
+   "PERSONAL_CLOSED": 18,
+   "PERSONAL_OPENED": 20,
+   "STOP_HIT": 1,
+   "STOP_NEAR": 6,
+   "TARGET_1_HIT": 4,
+   "TRAIL_MOVED": 9
+  },
+  "positions_closed_today": 18,
+  "positions_open_at_export": 2,
+  "positions_opened_today": 20
+ },
+ "scoreboard": {
+  "config_versions": {
+   "costs": "e88ca28c82ff",
+   "costs_as_of": "2026-10-05",
+   "ideas": "e6def56b8925",
+   "validation": "afe1bc68df40"
+  },
+  "entered_mia_trades": 67,
+  "entered_without_bars": 67,
+  "mia_data": true,
+  "note": "none of the 67 entered MIA ideas could be labelled (67 without premium bars on this machine): the accuracy and rupees are not measured yet. Re-run the report after the after-close batch (minute_history / replay_universe) has covered this session here",
+  "ran": true,
+  "rows": [
+   {
+    "accuracy": null,
+    "accuracy_decided": null,
+    "ambiguous": 0,
+    "entered": 10,
+    "expectancy_rupees": null,
+    "ideas": 10,
+    "labelled": 0,
+    "max_drawdown_rupees": 0.0,
+    "net_rupees": 0.0,
+    "noise": 0,
+    "system": "MIA notified",
+    "worst_trade_rupees": null
+   },
+   {
+    "accuracy": null,
+    "accuracy_decided": null,
+    "ambiguous": 0,
+    "entered": 67,
+    "expectancy_rupees": null,
+    "ideas": 98,
+    "labelled": 0,
+    "max_drawdown_rupees": 0.0,
+    "net_rupees": 0.0,
+    "noise": 0,
+    "system": "MIA all",
+    "worst_trade_rupees": null
+   },
+   {
+    "accuracy": null,
+    "accuracy_decided": null,
+    "ambiguous": 0,
+    "entered": 0,
+    "expectancy_rupees": null,
+    "ideas": 0,
+    "labelled": 0,
+    "max_drawdown_rupees": 0.0,
+    "net_rupees": 0.0,
+    "noise": 0,
+    "system": "Reference",
+    "worst_trade_rupees": null
+   }
+  ],
+  "session": "2026-10-05"
+ },
+ "session_date": "2026-10-05",
+ "study": "LAPTOP-33V4IGM1-2026-10-05"
+}
