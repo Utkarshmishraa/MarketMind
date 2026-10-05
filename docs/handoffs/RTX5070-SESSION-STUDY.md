@@ -4,6 +4,10 @@ Assigned by: Claude (lead, RTX 2060 dev machine). Ticket: T-230 on `docs/BOARD.m
 This machine ran the first live SHADOW session on Mon 5 Oct 2026 and owns the Kite login (T-207). The lead cannot
 reach its databases or logs, so you collect the evidence here and commit **only an aggregate report**.
 
+
+**Since 5 Oct (evening): the whole study is one click for the user.** You (the Claude session on this machine) cannot
+run root commands in WSL and do not need to: you only review the generated report, add Findings, commit and push.
+
 ## Rules (binding; read `CLAUDE.md`, `AGENTS.md`, `SKILL.md` first)
 - Work in this machine's existing MarketMind checkout, branch `develop`. No worktrees, no branch switches.
 - **Never** log in to Kite, refresh tokens, or call order APIs (`place_order`/`modify_order`/`cancel_order`).
@@ -12,46 +16,47 @@ reach its databases or logs, so you collect the evidence here and commit **only 
 - Do not edit code or config. If you find a bug, write it in the report (section "Findings") with evidence.
 - Push only through the normal pre-push release gate (`git push`); never `--no-verify`. If the gate fails, stop
   and say so in your reply — do not "fix" code to make it pass.
-- Logs and DBs are owned by `mia` after T-215: use `wsl -u root -- …` or `runuser -u mia -- …` for reads.
+- Logs and DBs are owned by `mia` after T-215 and need root (`wsl -u root -- …` / `runuser -u mia -- …`). The
+  one-click scripts below do those reads for the user; do not try to obtain root yourself.
 
 ## Steps
-1. `git pull --ff-only` in the checkout, then double-click **Update MarketMind** (or run `Update-MarketMind.cmd`)
-   and wait for `ALL CHECKS PASSED`. Record the deployed commit (`wsl -u root -- marketmind status`).
-2. Double-click **Export MarketMind Session** (new desktop icon; or run `Export-MarketMind-Session.cmd`). It
-   writes `Desktop\MarketMind-Sessions\mia-<machine>-2026-10-05.tgz`. Tell the user the path; the file stays on
-   this machine/USB only. If it warns the Insight archive is missing, run
-   `wsl -u root -- systemctl start mia-insight-archive` and export again (delete the first file).
-3. Import it into a study folder **on this same machine** (never touches live DBs):
-   `wsl -u root -- marketmind session import <path>` — it prints the study folder `$S` and the study commands.
-4. Collect, from `$S` (read-only), and write `evidence/sessions/2026-10-05-rtx5070/REPORT.md` (+ optional small
-   `summary.json` with the same aggregates):
-   - **Deployment:** commit, `marketmind verify` result + readiness warnings, `marketmind perms check`,
-     `marketmind health`, restart time of `mia-orchestrator` (`systemctl restart` timed, after 15:45 only).
-   - **Kite / data:** token state over the day (from Operations events / journal), contract facts freshness at
-     08:35+, recorder rows written today, Insight archive verify result.
-   - **Approval inbox (T-229 baseline):** counts by category and status for today and for all time; number of
-     PERSONAL_TRADE events; number of PENDING items older than today; approvals done today and what they were
-     (category + idea family only).
-   - **Ideas:** activated / expired / target / stop counts by family; **ideas that have both an "idea expired"
-     event and a later "activated" event** (T-229 premature-expiry bug — count + 3 example idea ids); ideas whose
-     contract expiry < today but shown ACTIVE.
-   - **Backtest gate (T-225, shadow):** verdict counts on today's new ideas (ELIGIBLE / HOLD by code).
-   - **Risk gate (T-198):** PASS/BLOCK/UNAVAILABLE counts and top block reasons.
-   - **Personal trades (T-210/T-226):** number of positions opened/closed today and counts of each event type
-     (PERSONAL_OPENED, STOP_NEAR, STOP_HIT, TARGET_n_HIT, TRAIL_MOVED, LIMIT_STOP_ADVISED, LIMIT_LOSS_EXIT,
-     PERSONAL_CLOSED). **No symbols with quantities or prices, no P&L.**
-   - **Scoreboard:** run the scoreboard command `marketmind session import` printed for 2026-10-05 and copy only
-     its summary table (T1-before-stop rate, trades, rupees after costs) into the report.
-   - **Operations:** incidents today (time, service, event), batch-health alerts, any service restarts/crashes
-     from the journal (counts + first line of each distinct error).
-   - **Nightly batch progress (after 16:30):** `marketmind data status` and whether `backtest_fetch` started
-     (job state), so the lead knows the 10-year download is running on this machine.
-   - **Findings:** anything that looks wrong, with the evidence path inside `$S` (not the data itself).
-5. `git add evidence/sessions/2026-10-05-rtx5070/` only, commit with message
-   `T-230 session study 2026-10-05 (RTX 5070 Ti): aggregate report`, `git push origin develop` (gate runs).
+1. **The user** runs `git pull --ff-only` in the checkout (or lets Update do it), double-clicks **Update
+   MarketMind** and waits for `ALL CHECKS PASSED`. The update also refreshes the desktop icons, which adds
+   **Study MarketMind Session**.
+2. **The user** double-clicks **Study MarketMind Session** (or runs `Study-MarketMind-Session.cmd`) after 15:50 IST.
+   It does steps 2–4 of the old procedure by itself:
+   - uses today's newest `Desktop\MarketMind-Sessions\mia-*-<date>.tgz`, or exports today's session first
+     (`marketmind session export`; the `.tgz` stays on this machine/USB only);
+   - imports it into `/var/lib/mia/study/<host>-<date>/` unless it is already imported (never touches the live
+     databases);
+   - runs `marketmind session report <study> --out <checkout>\evidence\sessions\<date>-<host>\`, which writes
+     `REPORT.md` + `summary.json` with only aggregates: deployment (commit, `marketmind verify` summary + readiness
+     warnings, `perms check`, `health`, `data status`, unit start times/restarts, all labelled "live at <time>"),
+     Kite/data (recorder rows, Insight archive files, token events), approval inbox by category/status today and
+     all time, PERSONAL_TRADE counts, PENDING older than today, approvals today (category + family), ideas by
+     family (new/activated/expired/target/stop), premature expiry (count + 3 idea ids), contract-expired-but-ACTIVE,
+     backtest gate verdicts, risk gate (not stored: overrides only), personal positions opened/closed and event
+     counts, the scoreboard summary table, Operations incidents and batch alerts, watchdog incidents, verify
+     reports, journal stops/crashes and distinct error first-lines;
+   - prints: "Ask Claude to review evidence/sessions/<date>-<host>/REPORT.md, commit only that folder and push."
+   If it reports that the Insight archive is missing, the user runs `wsl -u root -- systemctl start
+   mia-insight-archive`, deletes that day's `.tgz` and the study (`wsl -u root -- rm -rf
+   /var/lib/mia/study/<host>-<date>`), and clicks again.
+3. **You** review `evidence/sessions/<date>-<host>/REPORT.md` (and `summary.json`) without root:
+   - Sanity-check the numbers: totals add up across tables; today ≤ all time; positions closed ≤ opened + carried;
+     backtest verdicts only `ELIGIBLE`/`HOLD` with mode `shadow`; the "live at" time is after 15:45; the session
+     commit matches `git log` of the deployed release.
+   - Privacy check before committing: no personal tradingsymbols, quantities, prices, P&L, account ids or tokens
+     (the generator refuses those fields; still look). MIA idea ids and MIA idea symbols are allowed.
+   - Replace the placeholder under **Findings** with a short list of what looks wrong or notable, citing the report
+     section (and, where useful, the evidence path inside the study, e.g. `$S/logs/journal.txt`, not the data).
+     If the scoreboard says outcomes are not labelled yet, say so; do not compute them yourself.
+4. `git add evidence/sessions/<date>-<host>/` only, commit with message
+   `T-230 session study <date> (RTX 5070 Ti): aggregate report`, `git push origin develop` (gate runs).
    If the push is rejected because develop moved, `git pull --rebase` (your commit only touches the new folder)
    and push again.
-6. Reply to the user with: the export file path, the commit SHA, and the five most important findings.
+5. Reply to the user with: the export file path (printed by the Study window), the commit SHA, and the five most
+   important findings.
 
 ## Out of scope
 Code changes, Kite login, deleting anything, editing BOARD.md (the lead updates T-230 from your report).

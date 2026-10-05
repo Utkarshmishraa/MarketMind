@@ -1,0 +1,769 @@
+#!/usr/bin/env python3
+"""After-market study report (T-230): aggregate one imported session study into REPORT.md + summary.json.
+
+    marketmind session report <study-dir|study-name|latest> [--out DIR] [--no-live] [--no-scoreboard]
+
+Reads ONLY the imported study copy made by `marketmind session import` (<study root>/<host>-<date>/ with db/,
+files/, logs/, manifest.json). Databases are opened read-only (sqlite URI mode=ro&immutable=1), never the live ones.
+Default output folder: <study>/report/. The last lines printed are STUDY=<name> and OUT=<dir> (for the one-click
+Windows script).
+
+Optional, clearly labelled "live at <time>": when the report runs on the machine that recorded the session (same
+hostname) it adds read-only facts of this machine: `marketmind verify` summary + readiness warnings, `perms check`,
+`health`, `data status`, systemd start time/restart count of the mia-* units and the backtest_fetch batch state.
+The scoreboard runs on a temporary copy of the study's orchestrator database with this machine's replay data.
+
+PRIVACY: aggregates only. Personal trades appear as counts; no quantities, prices, P&L, account ids or tokens.
+Personal tradingsymbols are scrubbed from any free text (journal, incident summaries). MIA idea ids and MIA idea
+symbols are MIA's own recommendations and may appear. `assert_private` refuses to write a report whose summary
+holds a forbidden field name.
+
+Test overrides (no root needed): SESSION_STUDY_ROOT, SESSION_MIA_DIR, SESSION_MIA_PYTHON, SESSION_MARKETMIND_BIN,
+SESSION_OWNER, SESSION_LIVE=0|1, SESSION_NOW (ISO time used for the "live at" label).
+"""
+from __future__ import annotations
+
+import argparse
+import json
+import os
+import re
+import shutil
+import socket
+import sqlite3
+import subprocess
+import sys
+import tempfile
+import urllib.parse
+from collections import Counter, defaultdict
+from datetime import date, datetime, timedelta, timezone
+from pathlib import Path
+
+IST = timezone(timedelta(hours=5, minutes=30))
+HERE = Path(__file__).resolve().parent
+# Field names that must never appear anywhere in summary.json (personal rows are counts only).
+FORBIDDEN_KEYS = {"quantity", "qty", "avg_price", "average_price", "price", "pnl", "pnl_pct", "ltp", "realised",
+                  "broker_realised", "exit_price", "account", "account_id", "user_id", "client_id", "token",
+                  "access_token", "api_key", "api_secret", "tradingsymbol"}
+BATCH_ALERT_EVENTS = ("batch_job_failed", "market_events_source_unavailable", "market_events_ban_push_failed")
+ANSI = re.compile(r"\x1b\[[0-9;]*[A-Za-z]")
+REDACT = re.compile(r"(?i)\b(access_token|request_token|refresh_token|enctoken|api_secret|api_key|[A-Z_]*TOKEN|"
+                    r"password|authorization)(\s*[=:]\s*|\"\s*:\s*\")(bearer\s+)?[^\s\"',&]+")
+JOURNAL = re.compile(r"^(\S+)\s+\S+\s+([^\s:\[]+)(?:\[\d+\])?:\s?(.*)$")
+ERRORISH = re.compile(r"\b(ERROR|CRITICAL|FATAL|Traceback|Exception|[A-Za-z]+Error)\b")
+UNIT = r"((?:mia|aiad|marketmind)-[A-Za-z0-9_.@-]+?)\.(?:service|timer)"
+# Per-unit systemd lines carry the unit name; "Started/Stopped <Description>" (systemd 249) only the description.
+SYSTEMD = {
+    "deactivated": re.compile(r"^" + UNIT + r": Deactivated successfully"),
+    "failed": re.compile(r"^" + UNIT + r": Failed with result"),
+    "exit_nonzero": re.compile(r"^" + UNIT + r": Main process exited, code=(?!exited, status=0/)"),
+    "auto_restart": re.compile(r"^" + UNIT + r": Scheduled restart job"),
+    "sigkill": re.compile(r"^" + UNIT + r": Killing process .* with signal SIGKILL"),
+}
+STARTED = re.compile(r"^Started (.+?)\.?$")
+
+
+def die(msg: str, code: int = 1) -> None:
+    print(f"session report: {msg}", file=sys.stderr)
+    sys.exit(code)
+
+
+# ── helpers ──────────────────────────────────────────────────────────────────
+def parse_ts(value) -> datetime | None:
+    """Stored times are ISO strings, mostly UTC with offset; a naive value is read as UTC."""
+    if not value:
+        return None
+    try:
+        dt = datetime.fromisoformat(str(value).strip().replace("Z", "+00:00").replace(" ", "T", 1))
+    except ValueError:
+        return None
+    return dt.replace(tzinfo=timezone.utc) if dt.tzinfo is None else dt
+
+
+def ist_day(value) -> str | None:
+    dt = parse_ts(value)
+    return dt.astimezone(IST).date().isoformat() if dt else None
+
+
+def ist_hm(value) -> str | None:
+    dt = parse_ts(value)
+    return dt.astimezone(IST).strftime("%H:%M") if dt else None
+
+
+def loads(text) -> dict:
+    try:
+        value = json.loads(text) if text else {}
+    except (TypeError, ValueError):
+        return {}
+    return value if isinstance(value, dict) else {}
+
+
+def ro(path: Path) -> sqlite3.Connection | None:
+    """Read-only, immutable: never writes, never creates -wal/-shm next to the study copy."""
+    if not path.is_file():
+        return None
+    conn = sqlite3.connect("file:" + urllib.parse.quote(str(path)) + "?mode=ro&immutable=1", uri=True)
+    conn.row_factory = sqlite3.Row
+    return conn
+
+
+def tables(conn: sqlite3.Connection | None) -> set[str]:
+    if conn is None:
+        return set()
+    return {r[0] for r in conn.execute("SELECT name FROM sqlite_master WHERE type='table'")}
+
+
+def nested(counter_pairs) -> dict:
+    out: dict[str, dict[str, int]] = defaultdict(dict)
+    for (a, b), n in sorted(counter_pairs.items()):
+        out[a][b] = n
+    return dict(out)
+
+
+def study_root() -> Path:
+    return Path(os.getenv("SESSION_STUDY_ROOT", "/var/lib/mia/study"))
+
+
+def resolve_study(arg: str) -> Path:
+    if arg == "latest":
+        root = study_root()
+        try:
+            found = [p for p in root.iterdir() if p.is_dir() and not p.name.startswith(".")
+                     and (p / "manifest.json").is_file()]
+        except FileNotFoundError:
+            found = []
+        except PermissionError:
+            die(f"cannot read {root}: run as root (wsl -u root -- marketmind session report latest)")
+        if not found:
+            die(f"no imported study in {root}; run `marketmind session import <file.tgz>` first")
+
+        def imported(p: Path) -> str:
+            return str(loads((p / "import.json").read_text(encoding="utf-8")).get("imported_at", "")) \
+                if (p / "import.json").is_file() else ""
+        return max(found, key=lambda p: (imported(p), p.stat().st_mtime))
+    path = Path(arg)
+    if not path.is_absolute() and not path.exists():
+        path = study_root() / arg
+    if not (path / "manifest.json").is_file():
+        die(f"{path} is not an imported study (no manifest.json)")
+    return path.resolve()
+
+
+# ── privacy ──────────────────────────────────────────────────────────────────
+class Scrubber:
+    """Masks the user's personal tradingsymbols (and credential-looking values) in free text."""
+
+    def __init__(self, terms: set[str]) -> None:
+        terms = {t for t in terms if t and len(t) >= 4}
+        self.pattern = re.compile("|".join(re.escape(t) for t in sorted(terms, key=len, reverse=True)), re.I) \
+            if terms else None
+
+    def __call__(self, text: str) -> str:
+        text = REDACT.sub(lambda m: m.group(1) + m.group(2) + "<redacted>", text)
+        return self.pattern.sub("<personal>", text) if self.pattern else text
+
+
+def personal_terms(orch: sqlite3.Connection | None, tracker: sqlite3.Connection | None) -> set[str]:
+    terms: set[str] = set()
+    if tracker is not None and "personal_positions" in tables(tracker):
+        for (body,) in tracker.execute("SELECT payload FROM personal_positions"):
+            p = loads(body)
+            terms.update(str(p.get(k) or "") for k in ("tradingsymbol", "display_name", "position_key"))
+    if orch is not None and "notification_inbox" in tables(orch):
+        for (body,) in orch.execute("SELECT payload_json FROM notification_inbox WHERE category='PERSONAL_TRADE'"):
+            terms.add(str(loads(body).get("tradingsymbol") or ""))
+    return terms
+
+
+def assert_private(summary: dict) -> None:
+    def walk(node, path: str) -> None:
+        if isinstance(node, dict):
+            for key, value in node.items():
+                if str(key).lower() in FORBIDDEN_KEYS:
+                    raise ValueError(f"forbidden field {path}.{key} in the report")
+                walk(value, f"{path}.{key}")
+        elif isinstance(node, list):
+            for i, value in enumerate(node):
+                walk(value, f"{path}[{i}]")
+    walk(summary, "summary")
+
+
+# ── sections ─────────────────────────────────────────────────────────────────
+def inbox_section(orch, day: str, families: dict[str, str]) -> dict:
+    if "notification_inbox" not in tables(orch):
+        return {"available": False}
+    all_time, today, pending_old, approvals, personal_all, personal_today = (Counter() for _ in range(6))
+    overrides = Counter()
+    risk_stored = Counter()
+    rows = orch.execute("SELECT event_id, received_at, event_at, category, status, decided_at, decision_note, "
+                        "payload_json FROM notification_inbox").fetchall()
+    for r in rows:
+        d = ist_day(r["event_at"] or r["received_at"])
+        payload = loads(r["payload_json"])
+        all_time[(r["category"], r["status"])] += 1
+        if d == day:
+            today[(r["category"], r["status"])] += 1
+        if r["status"] == "PENDING_APPROVAL" and d and d < day:
+            pending_old[r["category"]] += 1
+        if r["status"] == "APPROVED" and ist_day(r["decided_at"]) == day:
+            family = "personal" if r["category"] == "PERSONAL_TRADE" else families.get(str(payload.get("idea_id")), "—")
+            approvals[(r["category"], family)] += 1
+        if r["category"] == "PERSONAL_TRADE":
+            kind = str(payload.get("event_type") or "?")
+            personal_all[kind] += 1
+            if d == day:
+                personal_today[kind] += 1
+        note = r["decision_note"] or ""
+        for label, prefix in (("risk_gate_block", "OVERRIDE of risk gate BLOCK"),
+                              ("backtest_gate_hold", "OVERRIDE of backtest gate HOLD")):
+            if note.startswith(prefix):
+                overrides[label] += 1
+        gate = payload.get("risk_gate")
+        if isinstance(gate, dict) and d == day:
+            risk_stored[str(gate.get("verdict"))] += 1
+    return {"available": True, "total": len(rows), "by_category_status_today": nested(today),
+            "by_category_status_all_time": nested(all_time),
+            "pending_older_than_today": dict(sorted(pending_old.items())),
+            "approvals_today": [{"category": c, "family": f, "count": n} for (c, f), n in sorted(approvals.items())],
+            "personal_trade_events_today": dict(sorted(personal_today.items())),
+            "personal_trade_events_all_time": dict(sorted(personal_all.items())),
+            "gate_overrides_all_time": dict(overrides), "risk_gate_verdicts_stored_today": dict(risk_stored)}
+
+
+def ideas_section(orch, day: str) -> tuple[dict, dict, dict[str, str]]:
+    have = tables(orch)
+    if "ideas" not in have or "idea_events" not in have:
+        return {"available": False}, {"available": False}, {}
+    ideas = {r["idea_id"]: r for r in orch.execute(
+        "SELECT idea_id, mode, kind, family, status, opened_session, payload_json FROM ideas")}
+    families = {i: (r["family"] or "?") for i, r in ideas.items()}
+    voidable = "void_reason" in {r[1] for r in orch.execute("PRAGMA table_info(idea_events)")}   # T-229 batch 1
+    events = orch.execute("SELECT rowid AS seq, idea_id, type, at, detail_json"
+                          + (", void_reason" if voidable else ", NULL AS void_reason")
+                          + " FROM idea_events ORDER BY rowid").fetchall()
+    voided = Counter(e["type"] for e in events if e["void_reason"])
+    groups = {"new": {"IDEA", "NEW_IDEA"}, "activated": {"ACTIVATED"}, "expired": {"IDEA_EXPIRED", "EXPIRED"},
+              "target": None, "stop": {"STOP_HIT", "TRAILING_STOP_HIT"}}
+    seen: dict[tuple[str, str], set[str]] = defaultdict(set)
+    seq: dict[str, dict[str, list[int]]] = defaultdict(lambda: defaultdict(list))
+    gate_verdict, gate_code, gate_mode = Counter(), Counter(), Counter()
+    for e in events:
+        etype = e["type"]
+        seq[e["idea_id"]][etype].append(e["seq"])
+        if ist_day(e["at"]) != day:
+            continue
+        family = families.get(e["idea_id"], "?")
+        for name, kinds in groups.items():
+            if (kinds is None and etype.startswith("TARGET_") and etype.endswith("HIT")) or (kinds and etype in kinds):
+                seen[(family, name)].add(e["idea_id"])
+        gate = loads(e["detail_json"]).get("backtest_gate")
+        if isinstance(gate, dict):
+            gate_verdict[str(gate.get("verdict"))] += 1
+            gate_code[f"{gate.get('verdict')} {gate.get('code')}"] += 1
+            gate_mode[str(gate.get("mode"))] += 1
+    by_family: dict[str, dict[str, int]] = {}
+    for fam in sorted({f for f, _ in seen}):
+        by_family[fam] = {name: len(seen.get((fam, name), ())) for name in groups}
+
+    def opened_today(i: str) -> bool:
+        return str(ideas[i]["opened_session"]) == day if i in ideas else False
+    both = [i for i, s in seq.items() if s.get("IDEA_EXPIRED") and s.get("ACTIVATED")]
+    later = [i for i in both if min(s for s in seq[i]["IDEA_EXPIRED"]) < max(seq[i]["ACTIVATED"])]
+    later.sort(key=lambda i: (not opened_today(i), i))
+    expired_active = []
+    for i, r in ideas.items():
+        expiry = (loads(r["payload_json"]).get("contract") or {}).get("expiry")
+        if r["status"] == "ACTIVE" and expiry and str(expiry)[:10] < day:
+            expired_active.append(i)
+    statuses = Counter((r["kind"] or "?", r["status"] or "?") for r in ideas.values()
+                       if str(r["opened_session"]) == day)
+    ideas_out = {
+        "available": True, "ideas_total": len(ideas), "ideas_opened_today": sum(statuses.values()),
+        "status_of_today_ideas_by_kind": nested(statuses),
+        "today_by_family": by_family,
+        "premature_expiry": {
+            "both_events_all_time": len(both), "activated_recorded_after_expired_all_time": len(later),
+            "activated_recorded_after_expired_today": sum(opened_today(i) for i in later),
+            "example_idea_ids": later[:3]},
+        "contract_expired_but_active": {"count": len(expired_active), "example_idea_ids": sorted(expired_active)[:3]},
+        "voided_events_all_time": dict(voided) if voidable else None,
+    }
+    gate_out = {"available": True, "events_with_verdict_today": sum(gate_verdict.values()),
+                "by_verdict": dict(sorted(gate_verdict.items())), "by_verdict_code": dict(gate_code.most_common()),
+                "mode": dict(gate_mode)}
+    return ideas_out, gate_out, families
+
+
+def personal_section(tracker, day: str) -> dict:
+    have = tables(tracker)
+    if "personal_positions" not in have:
+        return {"available": False}
+    opened = closed = open_at_export = 0
+    for r in tracker.execute("SELECT status, opened_at, first_seen, closed_at FROM personal_positions"):
+        opened += ist_day(r["opened_at"] or r["first_seen"]) == day
+        closed += ist_day(r["closed_at"]) == day
+        open_at_export += r["status"] == "OPEN"
+    today, all_time = Counter(), Counter()
+    if "personal_events" in have:
+        for r in tracker.execute("SELECT type, at FROM personal_events"):
+            all_time[r["type"]] += 1
+            if ist_day(r["at"]) == day:
+                today[r["type"]] += 1
+    return {"available": True, "positions_opened_today": opened, "positions_closed_today": closed,
+            "positions_open_at_export": open_at_export, "events_today": dict(sorted(today.items())),
+            "events_all_time": dict(sorted(all_time.items()))}
+
+
+def operations_section(orch, day: str) -> dict:
+    if "operational_events" not in tables(orch):
+        return {"available": False}
+    start = datetime.combine(date.fromisoformat(day), datetime.min.time(), IST).astimezone(timezone.utc)
+    lo, hi = start.isoformat()[:19], (start + timedelta(days=1)).isoformat()[:19]
+    incidents: dict[tuple[str, str], dict] = {}
+    batch, kite, by_service = Counter(), Counter(), Counter()
+    backtest_fetch = []
+    for r in orch.execute("SELECT timestamp, service, event, payload FROM operational_events "
+                          "WHERE timestamp >= ? AND timestamp < ? ORDER BY timestamp", (lo, hi)):
+        by_service[r["service"]] += 1
+        data = loads(r["payload"]).get("data") or {}
+        level = str(data.get("level") or "").upper()
+        if level in ("ERROR", "CRITICAL"):
+            item = incidents.setdefault((r["service"], r["event"]), {"count": 0, "first": ist_hm(r["timestamp"])})
+            item["count"] += 1
+            item["last"] = ist_hm(r["timestamp"])
+        if r["event"] in BATCH_ALERT_EVENTS:
+            batch[r["event"]] += 1
+        if re.search(r"kite|token|login|session_expired", r["event"], re.I):
+            kite[r["event"]] += 1
+        fields = data.get("fields") or {}
+        if fields.get("job") == "backtest_fetch":
+            backtest_fetch.append({"time": ist_hm(r["timestamp"]), "event": r["event"],
+                                   **{k: fields.get(k) for k in ("session", "status", "attempt") if k in fields}})
+    return {"available": True, "events_today_by_service": dict(sorted(by_service.items())),
+            "incidents_today": [{"service": s, "event": e, **v} for (s, e), v in
+                                sorted(incidents.items(), key=lambda kv: (kv[1]["first"] or "", kv[0]))],
+            "batch_alerts_today": dict(batch), "kite_token_events_today": dict(kite),
+            "backtest_fetch_events_today": backtest_fetch[-10:]}
+
+
+def journal_section(path: Path, scrub: Scrubber) -> dict:
+    if not path.is_file():
+        return {"available": False}
+    units: dict[str, Counter] = defaultdict(Counter)
+    errors: Counter = Counter()
+    starts: Counter = Counter()
+    lines = 0
+    with open(path, encoding="utf-8", errors="replace") as fh:
+        for raw in fh:
+            lines += 1
+            m = JOURNAL.match(raw.rstrip("\n"))
+            if not m:
+                continue
+            ident, msg = m.group(2), m.group(3)
+            if ident == "systemd":
+                for kind, pat in SYSTEMD.items():
+                    hit = pat.match(msg)
+                    if hit:
+                        units[hit.group(1)][kind] += 1
+                hit = STARTED.match(msg)
+                if hit:
+                    starts[hit.group(1)[:100]] += 1
+                continue
+            if ERRORISH.search(msg):
+                key = re.sub(r"\d+(?:\.\d+)?", "#", scrub(msg)).strip()[:160]
+                errors[f"{ident}: {key}"] += 1
+    return {"available": True, "lines": lines,
+            "units": {u: dict(c) for u, c in sorted(units.items())},
+            "starts_by_description": dict(starts.most_common(20)),
+            "distinct_errors": len(errors),
+            "errors": [{"first_line": k, "count": n} for k, n in errors.most_common(25)]}
+
+
+def files_section(study: Path, day: str, scrub: Scrubber) -> dict:
+    out: dict = {}
+    log = study / "files" / "recorder" / day / "session_log.jsonl"
+    if log.is_file():
+        kinds, rows = Counter(), 0
+        with open(log, encoding="utf-8", errors="replace") as fh:
+            for line in fh:
+                rows += 1
+                kinds[str(loads(line).get("type") or "?")] += 1
+        out["recorder"] = {"rows": rows, "by_type": dict(kinds.most_common(15))}
+    else:
+        out["recorder"] = {"rows": 0, "note": "no recorder log in the study"}
+    arch = study / "files" / "insight_archive" / day
+    out["insight_archive"] = {"files": sum(1 for p in arch.rglob("*") if p.is_file()) if arch.is_dir() else 0}
+    state = loads((study / "files" / "batch_scheduler" / "state.json").read_text(encoding="utf-8")) \
+        if (study / "files" / "batch_scheduler" / "state.json").is_file() else {}
+    jobs = {}
+    for job, sessions in sorted((state.get("jobs") or {}).items()):
+        if isinstance(sessions, dict) and sessions:
+            last = max(sessions)
+            info = sessions[last] if isinstance(sessions[last], dict) else {}
+            jobs[job] = {"session": last, "status": info.get("status"), "attempts": info.get("attempts")}
+    out["batch_jobs"] = jobs
+    incidents = []
+    for p in sorted((study / "logs" / "incidents").glob("*.md")):
+        text = p.read_text(encoding="utf-8", errors="replace")
+        m = re.search(r"^- Summary:\s*(.*)$", text, re.M)
+        incidents.append({"file": p.name, "summary": scrub(m.group(1))[:220] if m else ""})
+    out["incident_files"] = incidents
+    results: Counter = Counter()
+    failed, last = [], None
+    for p in sorted((study / "logs" / "verify").glob("*.md")):
+        text = ANSI.sub("", p.read_text(encoding="utf-8", errors="replace"))
+        m = re.search(r"^\*\*(PASS|FAIL)[^*]*\*\*", text, re.M) or re.search(r"CHECKS? (PASSED|FAILED)", text)
+        result = ("PASS" if m.group(1).startswith("PASS") else "FAIL") if m else "UNKNOWN"
+        results[result] += 1
+        last = {"file": p.name, "result": result, "readiness_warnings": len(re.findall(r"^\|\s*WARN\s*\|", text, re.M))}
+        if result != "PASS":
+            failed.append(p.name)
+    out["verify_reports"] = {"count": sum(results.values()), "by_result": dict(results), "last": last,
+                             "not_passed": failed[-5:]}
+    return out
+
+
+# ── scoreboard ───────────────────────────────────────────────────────────────
+def _owner() -> str:
+    if os.getenv("SESSION_OWNER"):
+        return os.environ["SESSION_OWNER"]
+    try:
+        for line in Path("/etc/mia/mia.conf").read_text(encoding="utf-8").splitlines():
+            if line.startswith("MIA_USER="):
+                return line.split("=", 1)[1].strip().strip('"\'') or "mia"
+    except OSError:
+        pass
+    return "mia"
+
+
+def scoreboard_section(study: Path, day: str) -> dict:
+    mia = Path(os.getenv("SESSION_MIA_DIR", "/opt/mia"))
+    py = Path(os.getenv("SESSION_MIA_PYTHON", str(mia / ".venv" / "bin" / "python")))
+    db = study / "db" / "orchestrator.sqlite3"
+    data = mia / "replay_lab" / "data"
+    if not db.is_file():
+        return {"ran": False, "reason": "the study has no orchestrator database"}
+    if not (mia / "replay_lab" / "tools" / "scoreboard.py").is_file() or not py.exists():
+        return {"ran": False, "reason": f"scoreboard tool or Python not found on this machine ({mia}, {py})"}
+    work = Path(tempfile.mkdtemp(prefix="mm-scoreboard-"))
+    try:
+        os.chmod(work, 0o700)
+        copy = work / "orchestrator.sqlite3"
+        shutil.copyfile(db, copy)                  # a private copy: the study itself stays untouched
+        (work / "out").mkdir()
+        cmd = ["env", f"PYTHONPATH={mia}", str(py), "-m", "replay_lab.tools.scoreboard", "--mode", "live",
+               "--sessions", day, "--ideas-db", str(copy), "--data-dir", str(data), "--out", str(work / "out")]
+        if os.geteuid() == 0:
+            owner = _owner()
+            for p in (work, copy, work / "out"):
+                shutil.chown(p, owner, owner)
+            cmd = ["runuser", "-u", owner, "--"] + cmd
+        res = subprocess.run(cmd, cwd=str(mia), capture_output=True, text=True, timeout=900)
+        found = sorted((work / "out").glob("scoreboard_*.json"))
+        if res.returncode != 0 or not found:
+            tail = (res.stderr or res.stdout).strip().splitlines()[-1:] or ["no output"]
+            return {"ran": False, "reason": f"scoreboard exited {res.returncode}: {tail[0][:200]}"}
+        report = json.loads(found[0].read_text(encoding="utf-8"))
+    except (OSError, ValueError, subprocess.SubprocessError) as exc:
+        return {"ran": False, "reason": f"{type(exc).__name__}: {str(exc)[:200]}"}
+    finally:
+        shutil.rmtree(work, ignore_errors=True)
+    keys = ("ideas", "entered", "labelled", "accuracy", "accuracy_decided", "net_rupees", "expectancy_rupees",
+            "worst_trade_rupees", "max_drawdown_rupees", "noise", "ambiguous")
+    rows = []
+    block = (report.get("per_session") or {}).get(day) or report.get("overall") or {}
+    for key, title in (("mia_notified", "MIA notified"), ("mia_all", "MIA all"), ("reference", "Reference")):
+        s = block.get(key) or {}
+        rows.append({"system": title, **{k: s.get(k) for k in keys}})
+    mia_trades = [t for t in report.get("trades") or [] if t.get("system") == "MIA" and t.get("entry_at")]
+    no_bars = sum(1 for t in mia_trades if t.get("bar_source") in (None, "none"))
+    note = None
+    if not data.is_dir():
+        note = f"this machine has no replay data at {data}: outcomes cannot be labelled"
+    elif mia_trades and not any((r.get("labelled") or 0) for r in rows):
+        note = (f"none of the {len(mia_trades)} entered MIA ideas could be labelled ({no_bars} without premium bars "
+                "on this machine): the accuracy and rupees are not measured yet. Re-run the report after the "
+                "after-close batch (minute_history / replay_universe) has covered this session here")
+    return {"ran": True, "session": day, "mia_data": block.get("mia_data", True), "rows": rows,
+            "entered_mia_trades": len(mia_trades), "entered_without_bars": no_bars, "note": note,
+            "config_versions": report.get("config_versions")}
+
+
+# ── live extras (this machine only) ──────────────────────────────────────────
+def _run(cmd: list[str], timeout: int) -> tuple[int, list[str]]:
+    try:
+        res = subprocess.run(cmd, capture_output=True, text=True, timeout=timeout, errors="replace")
+    except (OSError, subprocess.SubprocessError) as exc:
+        return 127, [f"{type(exc).__name__}: {exc}"[:200]]
+    lines = [ANSI.sub("", ln).rstrip() for ln in (res.stdout + res.stderr).splitlines() if ln.strip()]
+    return res.returncode, lines
+
+
+def live_section(scrub: Scrubber) -> dict:
+    now = os.getenv("SESSION_NOW") or datetime.now(IST).isoformat(timespec="seconds")
+    mm = os.getenv("SESSION_MARKETMIND_BIN") or shutil.which("marketmind") or "/usr/local/bin/marketmind"
+    out: dict = {"at": now}
+    if not Path(mm).exists():
+        out["note"] = f"marketmind command not found ({mm})"
+        return out
+    rc, lines = _run([mm, "verify"], 900)
+    summary = [ln for ln in lines if re.search(r"CHECKS? (PASSED|FAILED)", ln)]
+    out["verify"] = {"exit": rc, "summary": scrub(summary[-1]) if summary else (scrub(lines[-1]) if lines else "?"),
+                     "failures": [scrub(ln)[:200] for ln in lines if ln.startswith("[FAIL]")][:15],
+                     "readiness_warnings": [scrub(ln)[:200] for ln in lines if ln.startswith("[WARN]")][:15]}
+    rc, lines = _run([mm, "perms", "check"], 300)
+    out["perms_check"] = {"exit": rc, "result": scrub(lines[-1]) if lines else "?",
+                          "problems": [scrub(ln)[:200] for ln in lines if ln.startswith(("[FAIL]", "[WARN]", "[SKIP]"))][:10]}
+    rc, lines = _run([mm, "health"], 120)
+    out["health"] = {"exit": rc, "lines": [scrub(ln)[:200] for ln in lines][:20]}
+    rc, lines = _run([mm, "data", "status"], 120)
+    out["data_status"] = {"exit": rc, "lines": [scrub(ln)[:200] for ln in lines][:12]}
+    units = {}
+    for unit in ("mia-athena", "mia-orchestrator", "mia-tracker", "mia-client", "mia-insight-data"):
+        rc, lines = _run(["systemctl", "show", unit, "-p", "ActiveState", "-p", "ActiveEnterTimestamp",
+                          "-p", "NRestarts"], 20)
+        units[unit] = dict(ln.split("=", 1) for ln in lines if "=" in ln) if rc == 0 else {"error": lines[:1]}
+    out["units"] = units
+    try:
+        sys.path.insert(0, str(HERE))
+        sys.dont_write_bytecode = True           # never leave scripts/__pycache__ in the checkout
+        import session_transfer                 # same path discovery the export uses
+        state_path = session_transfer.discover(now[:10])["files"]["batch_scheduler/state.json"]
+        jobs = loads(Path(state_path).read_text(encoding="utf-8")).get("jobs") or {}
+        fetch = jobs.get("backtest_fetch") or {}
+        last = max(fetch) if fetch else None
+        out["backtest_fetch"] = ({"session": last, **{k: fetch[last].get(k) for k in
+                                  ("status", "attempts", "started_at", "finished_at", "reason")}}
+                                 if last else {"status": "never started (no entry in the batch state)"})
+    except Exception as exc:                      # noqa: BLE001 — optional extra, never fatal
+        out["backtest_fetch"] = {"status": f"unavailable ({type(exc).__name__})"}
+    return out
+
+
+# ── render ───────────────────────────────────────────────────────────────────
+def table(headers: list[str], rows: list[list]) -> list[str]:
+    if not rows:
+        return ["_none_"]
+    return ["| " + " | ".join(headers) + " |", "|" + "---|" * len(headers)] + \
+        ["| " + " | ".join("—" if v is None else str(v) for v in r) + " |" for r in rows]
+
+
+def kv(d: dict | None) -> str:
+    return ", ".join(f"{k} {n}" for k, n in d.items()) if d else "none"
+
+
+def cat_status(block: dict) -> list[str]:
+    statuses = sorted({s for v in block.values() for s in v})
+    return table(["Category"] + statuses + ["Total"],
+                 [[c] + [v.get(s, 0) for s in statuses] + [sum(v.values())] for c, v in sorted(block.items())])
+
+
+def render(s: dict) -> str:
+    m, day = s["manifest"], s["session_date"]
+    L = [f"# Session study {day} — {m['hostname']}", "",
+         "Aggregate report generated by `marketmind session report` from the imported study copy "
+         f"(`{s['study']}`). Counts only: no personal quantities, prices, P&L, account ids or tokens. "
+         "Decision support evidence; nothing here approves or places a trade.", "",
+         "## Deployment", "",
+         f"- Session commit: `{m.get('git_commit')}` · exported {m.get('created_at')} · report generated {s['generated_at']}",
+         f"- Missing on the source machine: {', '.join(m.get('missing') or []) or 'nothing'}",
+         f"- Journal: {m.get('journal')}", ""]
+    live = s.get("live")
+    if live:
+        L += [f"### Live at {live['at']} (this machine, read-only)", ""]
+        if live.get("note"):
+            L += [f"- {live['note']}", ""]
+        else:
+            v = live["verify"]
+            L += [f"- `marketmind verify`: {v['summary']} (exit {v['exit']})"]
+            L += [f"  - {x}" for x in v["failures"] + v["readiness_warnings"]]
+            p = live["perms_check"]
+            L += [f"- `marketmind perms check`: {p['result']} (exit {p['exit']})"] + [f"  - {x}" for x in p["problems"]]
+            L += ["- `marketmind health`:", "", "```"] + live["health"]["lines"] + ["```", "",
+                  "- `marketmind data status`:", "", "```"] + live["data_status"]["lines"] + ["```", ""]
+            L += table(["Unit", "State", "Active since", "Restarts"],
+                       [[u, i.get("ActiveState"), i.get("ActiveEnterTimestamp"), i.get("NRestarts")]
+                        for u, i in live["units"].items()])
+            bf = live["backtest_fetch"]
+            L += ["", f"- Batch job `backtest_fetch` (live state): " + ", ".join(f"{k} {v}" for k, v in bf.items()), ""]
+    else:
+        L += ["_Live checks not included (report built away from the recording machine or with --no-live)._", ""]
+
+    f = s["files"]
+    L += ["## Kite / data", "",
+          f"- Recorder rows written ({day}): {f['recorder']['rows']}"
+          + (f" — by type: {', '.join(f'{k} {n}' for k, n in f['recorder'].get('by_type', {}).items())}"
+             if f['recorder'].get('by_type') else ""),
+          f"- Insight archive files for the day: {f['insight_archive']['files']}",
+          f"- Kite/token Operations events today: {kv(s['operations'].get('kite_token_events_today'))}", ""]
+
+    ib = s["inbox"]
+    L += ["## Approval inbox (T-229 baseline)", ""]
+    if ib.get("available"):
+        L += [f"Total rows: {ib['total']}.", "", "**Today** (by event time, IST):", ""] + cat_status(ib["by_category_status_today"])
+        L += ["", "**All time:**", ""] + cat_status(ib["by_category_status_all_time"])
+        L += ["", f"- PENDING older than {day}: " + (", ".join(f"{k} {n}" for k, n in ib["pending_older_than_today"].items()) or "none"),
+              f"- PERSONAL_TRADE inbox events today: {sum(ib['personal_trade_events_today'].values())} "
+              f"({', '.join(f'{k} {n}' for k, n in ib['personal_trade_events_today'].items()) or 'none'}); "
+              f"all time {sum(ib['personal_trade_events_all_time'].values())}",
+              "- Approvals today (category · family): " + (", ".join(f"{a['category']} · {a['family']} ×{a['count']}"
+                                                                    for a in ib["approvals_today"]) or "none"), ""]
+    else:
+        L += ["_No approval inbox in the study._", ""]
+
+    idx = s["ideas"]
+    L += ["## Ideas", ""]
+    if idx.get("available"):
+        L += [f"Ideas in the database: {idx['ideas_total']}; opened {day}: {idx['ideas_opened_today']}.", "",
+              f"Distinct ideas per family with each event on {day}:", ""]
+        L += table(["Family", "New", "Activated", "Expired", "Target", "Stop"],
+                   [[fam, v["new"], v["activated"], v["expired"], v["target"], v["stop"]]
+                    for fam, v in idx["today_by_family"].items()])
+        pe, ce = idx["premature_expiry"], idx["contract_expired_but_active"]
+        L += ["", f"- Premature expiry (T-229 RC5): {pe['both_events_all_time']} ideas have both IDEA_EXPIRED and "
+                  f"ACTIVATED; in {pe['activated_recorded_after_expired_all_time']} the ACTIVATED event was recorded "
+                  f"after the IDEA_EXPIRED one ({pe['activated_recorded_after_expired_today']} opened {day}). "
+                  f"Examples: {', '.join(pe['example_idea_ids']) or '—'}",
+              f"- Contract expiry before {day} but status ACTIVE: {ce['count']}"
+              + (f" (e.g. {', '.join(ce['example_idea_ids'])})" if ce["example_idea_ids"] else ""),
+              "- Voided idea events (T-229): " + ("not supported by this database" if idx["voided_events_all_time"] is None
+                                                  else (", ".join(f"{k} {n}" for k, n in idx["voided_events_all_time"].items())
+                                                        or "none")), ""]
+    else:
+        L += ["_No idea store in the study._", ""]
+
+    g = s["backtest_gate"]
+    L += ["## Backtest gate (T-225, shadow)", ""]
+    if g.get("available"):
+        L += [f"Idea events of {day} carrying a verdict: {g['events_with_verdict_today']} "
+              f"(mode: {', '.join(f'{k} {n}' for k, n in g['mode'].items()) or '—'}).", ""]
+        L += table(["Verdict · code", "Events"], [[k, n] for k, n in g["by_verdict_code"].items()])
+        L += [""]
+    else:
+        L += ["_No idea events in the study._", ""]
+    L += ["## Risk gate (T-198)", "",
+          "The risk-gate verdict is computed when the inbox is read and is not stored, so PASS/BLOCK/UNAVAILABLE "
+          "counts cannot be rebuilt from the study. Stored: "
+          f"verdicts in payloads today {kv(ib.get('risk_gate_verdicts_stored_today'))}; approval overrides "
+          f"(all time) {kv(ib.get('gate_overrides_all_time'))}.", ""]
+
+    p = s["personal"]
+    L += ["## Personal trades (T-210/T-226) — counts only", ""]
+    if p.get("available"):
+        L += [f"- Positions opened {day}: {p['positions_opened_today']} · closed: {p['positions_closed_today']} · "
+              f"open at export: {p['positions_open_at_export']}", ""]
+        L += table(["Event type", f"{day}", "All time"],
+                   [[k, p["events_today"].get(k, 0), n] for k, n in p["events_all_time"].items()])
+        L += [""]
+    else:
+        L += ["_No personal-trade tables in the study._", ""]
+
+    sb = s["scoreboard"]
+    L += ["## Scoreboard (MIA ideas vs reference alerts, 1 lot after costs)", ""]
+    if sb.get("ran"):
+        L += table(["System", "Ideas", "Entered", "Labelled", "T1 before stop", "Acc. decided", "Net ₹",
+                    "Expectancy ₹", "Worst ₹", "Max DD ₹"],
+                   [[r["system"], r["ideas"], r["entered"], r["labelled"], r["accuracy"], r["accuracy_decided"],
+                     r["net_rupees"], r["expectancy_rupees"], r["worst_trade_rupees"], r["max_drawdown_rupees"]]
+                    for r in sb["rows"]])
+        L += ["", f"- Entered MIA ideas: {sb['entered_mia_trades']}, without premium bars on this machine: "
+                  f"{sb['entered_without_bars']}." + (f" **{sb['note']}**" if sb.get("note") else ""), ""]
+    else:
+        L += [f"_Not run: {sb.get('reason')}_", ""]
+
+    o, j = s["operations"], s["journal"]
+    L += ["## Operations", ""]
+    if o.get("available"):
+        L += [f"Operations events {day} by service: " + ", ".join(f"{k} {n}" for k, n in o["events_today_by_service"].items()), "",
+              "**Incidents (ERROR-level Operations events):**", ""]
+        L += table(["Service", "Event", "Count", "First", "Last"],
+                   [[i["service"], i["event"], i["count"], i["first"], i.get("last")] for i in o["incidents_today"]])
+        L += ["", "- Batch-health alerts: " + (", ".join(f"{k} {n}" for k, n in o["batch_alerts_today"].items()) or "none"),
+              "- backtest_fetch events: " + ("; ".join(" ".join(f"{k}={v}" for k, v in e.items())
+                                                        for e in o["backtest_fetch_events_today"]) or "none")]
+    L += ["- Batch state at export: " + ("; ".join(f"{k} {v['session']} {v['status']}" for k, v in f["batch_jobs"].items()) or "none")]
+    L += ["- Watchdog incident files: " + (str(len(f["incident_files"])) if f["incident_files"] else "none")]
+    L += [f"  - `{i['file']}` — {i['summary']}" for i in f["incident_files"]]
+    vr = f["verify_reports"]
+    L += [f"- Verify reports of the day: {vr['count']} ({kv(vr['by_result'])})"
+          + (f"; last `{vr['last']['file']}` {vr['last']['result']} with {vr['last']['readiness_warnings']} readiness "
+             f"warning(s)" if vr["last"] else "")
+          + (f"; not passed: {', '.join(vr['not_passed'])}" if vr["not_passed"] else ""), ""]
+    if j.get("available"):
+        L += [f"**Service journal** ({j['lines']} lines): stops and crashes per unit (systemd lines):", ""]
+        L += table(["Unit", "Stopped cleanly", "Failed", "Non-zero exit", "Auto-restart", "SIGKILL lines"],
+                   [[u, c.get("deactivated", 0), c.get("failed", 0), c.get("exit_nonzero", 0),
+                     c.get("auto_restart", 0), c.get("sigkill", 0)] for u, c in j["units"].items()])
+        L += ["", "Starts (systemd `Started <description>`): " + kv(j.get("starts_by_description"))]
+        L += ["", f"Distinct error first-lines: {j['distinct_errors']} (top {len(j['errors'])}, digits masked as #):", ""]
+        L += table(["Count", "First line"], [[e["count"], "`" + e["first_line"].replace("|", "/").replace("`", "'") + "`"]
+                                             for e in j["errors"]])
+        L += [""]
+    else:
+        L += ["_No journal in the study._", ""]
+    L += ["## Findings", "", "_To be written by the reviewer from the numbers above (evidence paths inside the study, "
+          "not the data)._", ""]
+    return "\n".join(L)
+
+
+# ── main ─────────────────────────────────────────────────────────────────────
+def build(study: Path, live: bool, scoreboard: bool) -> dict:
+    manifest = loads((study / "manifest.json").read_text(encoding="utf-8"))
+    day = str(manifest.get("session_date") or "")
+    date.fromisoformat(day)
+    orch = ro(study / "db" / "orchestrator.sqlite3")
+    tracker = ro(study / "db" / "tracker.sqlite3")
+    try:
+        scrub = Scrubber(personal_terms(orch, tracker))
+        ideas, gate, families = ideas_section(orch, day)
+        summary = {
+            "format": "marketmind-session-report/1", "study": study.name, "session_date": day,
+            "generated_at": datetime.now(IST).isoformat(timespec="seconds"),
+            "manifest": {k: manifest.get(k) for k in ("hostname", "session_date", "git_commit", "created_at",
+                                                      "journal", "missing")},
+            "inbox": inbox_section(orch, day, families), "ideas": ideas, "backtest_gate": gate,
+            "personal": personal_section(tracker, day), "operations": operations_section(orch, day),
+            "journal": journal_section(study / "logs" / "journal.txt", scrub),
+            "files": files_section(study, day, scrub),
+        }
+    finally:
+        for c in (orch, tracker):
+            if c is not None:
+                c.close()
+    summary["scoreboard"] = scoreboard_section(study, day) if scoreboard else {"ran": False, "reason": "--no-scoreboard"}
+    summary["live"] = live_section(scrub) if live else None
+    return summary
+
+
+def main() -> None:
+    ap = argparse.ArgumentParser(prog="marketmind session report", description=__doc__,
+                                 formatter_class=argparse.RawDescriptionHelpFormatter)
+    ap.add_argument("study", nargs="?", default="latest", help="study folder, study name (<host>-<date>) or latest")
+    ap.add_argument("--out", help="output folder (default <study>/report)")
+    ap.add_argument("--live", dest="live", action="store_true", default=None,
+                    help="force the live read-only extras of this machine")
+    ap.add_argument("--no-live", dest="live", action="store_false")
+    ap.add_argument("--no-scoreboard", action="store_true")
+    args = ap.parse_args()
+    study = resolve_study(args.study)
+    manifest = loads((study / "manifest.json").read_text(encoding="utf-8"))
+    live = args.live
+    if live is None:
+        env = os.getenv("SESSION_LIVE")
+        live = env == "1" if env in ("0", "1") else manifest.get("hostname") == socket.gethostname()
+    summary = build(study, live, not args.no_scoreboard)
+    assert_private(summary)
+    text = render(summary)
+    out = Path(args.out).expanduser() if args.out else study / "report"
+    out.mkdir(parents=True, exist_ok=True)
+    (out / "REPORT.md").write_text(text, encoding="utf-8")
+    (out / "summary.json").write_text(json.dumps(summary, indent=1, sort_keys=True, default=str) + "\n", encoding="utf-8")
+    for p in (out / "REPORT.md", out / "summary.json"):
+        os.chmod(p, 0o644)
+    print(f"Wrote {out / 'REPORT.md'} and summary.json for {study.name} "
+          f"(live extras: {'yes' if live else 'no'}; scoreboard: {'ran' if summary['scoreboard'].get('ran') else 'not run'}).")
+    print(f"STUDY={study.name}")
+    print(f"OUT={out}")
+
+
+if __name__ == "__main__":
+    main()

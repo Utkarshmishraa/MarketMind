@@ -3,6 +3,7 @@
 #   marketmind status | health | incidents [N] | incident [file] | watch mia|aiad | start | stop | restart | update
 #   marketmind perms check|fix   (T-215: runtime data owned by the service user, nothing world-writable)
 #   marketmind session export [--date D] <file.tgz> | import <file.tgz> | list   (one session's evidence to another machine)
+#   marketmind session report <study|latest> [--out DIR]   (aggregate study report from an imported study, T-230)
 set -uo pipefail
 PATH="$(printf '%s' "$PATH" | tr ':' '\n' | grep -v '^/mnt/' | paste -sd:)"; export PATH
 SUITE_DIR="${MARKETMIND_SUITE_DIR:-$(cd "$(dirname "$(readlink -f "${BASH_SOURCE[0]}")")/.." && pwd)}"
@@ -98,6 +99,8 @@ case "$cmd" in
   session)  # after-market study across machines: export [--date D] <file.tgz> | import <file.tgz> | list
             [ "${1:-list}" = list ] || need_root session
             [ $# -gt 0 ] || set -- list
+            # report <study|latest> [--out DIR]: aggregate REPORT.md + summary.json from an imported study (T-230)
+            if [ "$1" = report ]; then shift; exec python3 "$SUITE_DIR/scripts/session_report.py" "$@"; fi
             exec python3 "$SUITE_DIR/scripts/session_transfer.py" "$@" ;;
   attach)   need_root attach   # let AIAD's Repository tab read a project (read-only), default: this MarketMind
             target="${1:-$SUITE_DIR}"
@@ -109,5 +112,5 @@ case "$cmd" in
             sub="${1:-check}"; case "$sub" in check|compare) ;; *) echo "Usage: marketmind ai {check|compare}"; exit 2 ;; esac
             exec runuser -u mia -- env HOME=/var/lib/mia XDG_DATA_HOME=/var/lib/aiad \
               $(grep -hE '^[A-Z_]+=' /etc/aiad/aiad.env 2>/dev/null) /opt/aiad/.venv/bin/ai-router providers "$sub" ;;
-  *) echo "Usage: marketmind {status|health|verify|incidents [N]|incident [file]|watch mia|aiad|start|stop|restart|maintenance [on|off]|update [mia-ref]|perms check|fix|ai check|compare|attach [path]|detach <path>|data status|bootstrap|export|import|session export|import|list}"; exit 2 ;;
+  *) echo "Usage: marketmind {status|health|verify|incidents [N]|incident [file]|watch mia|aiad|start|stop|restart|maintenance [on|off]|update [mia-ref]|perms check|fix|ai check|compare|attach [path]|detach <path>|data status|bootstrap|export|import|session export|import|list|report}"; exit 2 ;;
 esac

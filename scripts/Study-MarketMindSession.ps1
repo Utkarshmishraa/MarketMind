@@ -1,0 +1,96 @@
+#Requires -Version 5.1
+<#
+.SYNOPSIS
+  One click after the market closes (T-230): export today's MarketMind session if it is not exported yet, import it
+  into a study folder inside WSL (never the live databases), build the aggregate report and put REPORT.md +
+  summary.json into this checkout at evidence\sessions\<date>-<host>\ for Claude to review and commit.
+  Runs `marketmind session export|import|report` inside WSL as root for you.
+  The session .tgz holds your account and trade data and stays on this machine; only the aggregate report (counts,
+  no quantities, prices, P&L, account ids or tokens) is written into the checkout.
+#>
+[CmdletBinding()]
+param([string]$Distro = 'Ubuntu-22.04', [string]$File = '', [switch]$NoLive, [switch]$Yes)
+$ErrorActionPreference = 'Continue'
+function Done($code) { Write-Host ''; if (-not $Yes) { [void](Read-Host 'Press Enter to close') }; exit $code }
+function Fail($msg) { Write-Host "  $msg" -ForegroundColor Red; Write-Host '  Send this window''s text to the developers.' -ForegroundColor Red; Done 1 }
+function To-Wsl($path) { (& wsl.exe -d $Distro wslpath -a ($path -replace '\\', '/')).Trim() }   # wsl.exe drops backslashes
+
+# Study folder name (<host>-<date>) = the archive's single top folder: read the first real tar header (PAX
+# extended headers, typeflag x/g, are skipped together with their data), no extraction.
+function Get-StudyName($path) {
+  $fs = [IO.File]::OpenRead($path)
+  try {
+    $gz = New-Object IO.Compression.GZipStream($fs, [IO.Compression.CompressionMode]::Decompress)
+    function Read-Block { $b = New-Object byte[] 512; $n = 0
+      while ($n -lt 512) { $r = $gz.Read($b, $n, 512 - $n); if ($r -le 0) { return $null }; $n += $r }; return ,$b }
+    for ($i = 0; $i -lt 16; $i++) {
+      $h = Read-Block; if ($null -eq $h) { return '' }
+      $type = [char]$h[156]
+      if ($type -eq 'x' -or $type -eq 'g') {
+        $size = [Convert]::ToInt64(([Text.Encoding]::ASCII.GetString($h, 124, 12)).Trim([char]0, ' '), 8)
+        for ($k = 0; $k -lt [math]::Ceiling($size / 512); $k++) { [void](Read-Block) }
+        continue
+      }
+      return ([Text.Encoding]::UTF8.GetString($h, 0, 100)).Split([char]0)[0].Split('/')[0]
+    }
+    return ''
+  } finally { $fs.Dispose() }
+}
+
+$root = (Resolve-Path (Join-Path $PSScriptRoot '..')).Path
+$ist = [TimeZoneInfo]::ConvertTimeBySystemTimeZoneId([DateTime]::UtcNow, 'India Standard Time')
+$today = $ist.ToString('yyyy-MM-dd')
+$folder = Join-Path ([Environment]::GetFolderPath('Desktop')) 'MarketMind-Sessions'
+Write-Host "`n  MarketMind session study`n" -ForegroundColor White
+
+# 1. The session file: today's newest export, or export today's session now.
+if (-not $File) {
+  $found = @(Get-ChildItem -Path $folder -Filter "mia-*-$today.tgz" -File -ErrorAction SilentlyContinue |
+             Sort-Object LastWriteTime -Descending)
+  if ($found.Count -eq 0) {
+    Write-Host "  No session file for $today yet: exporting today's session first." -ForegroundColor Cyan
+    if ($ist.DayOfWeek -notin 'Saturday', 'Sunday' -and $ist.TimeOfDay -lt [TimeSpan]'15:50') {
+      Write-Host '  The session is not over yet (archives are written after 15:50 IST). Export and study anyway? (y/N)' -ForegroundColor Yellow
+      if (-not $Yes -and (Read-Host) -notmatch '^[yY]') { Done 1 }
+    }
+    & (Join-Path $PSScriptRoot 'Export-MarketMindSession.ps1') -Distro $Distro -Date $today -Yes
+    $found = @(Get-ChildItem -Path $folder -Filter "mia-*-$today.tgz" -File -ErrorAction SilentlyContinue |
+               Sort-Object LastWriteTime -Descending)
+    if ($found.Count -eq 0) { Fail 'The export did not produce a session file (see above).' }
+  }
+  $File = $found[0].FullName
+}
+if (-not (Test-Path $File)) { Fail "$File not found." }
+Write-Host "  Session file: $File" -ForegroundColor Gray
+$name = Get-StudyName $File
+if ($name -notmatch '^(?<host>[A-Za-z0-9._-]{1,64})-(?<date>\d{4}-\d{2}-\d{2})$') {
+  Fail "$File is not a MarketMind session export (top folder '$name')."
+}
+$sessionDate, $sessionHost = $Matches['date'], $Matches['host'].ToLower()
+
+# 2. Import into /var/lib/mia/study/<host>-<date>/ unless that study already exists (import refuses duplicates).
+$list = (& wsl.exe -d $Distro -u root -- marketmind session list) -join "`n"
+if ($list -match "(?m)^$([regex]::Escape($name))\s") {
+  Write-Host "  Already imported: $name" -ForegroundColor Gray
+} else {
+  & wsl.exe -d $Distro -u root -- marketmind session import (To-Wsl $File)
+  if ($LASTEXITCODE -ne 0) { Fail "Import failed (exit $LASTEXITCODE)." }
+}
+
+# 3. Report straight into this checkout (counts only; the study copy is read-only).
+$dest = Join-Path $root "evidence\sessions\$sessionDate-$sessionHost"
+New-Item -ItemType Directory -Force -Path $dest | Out-Null
+Write-Host "`n  Building the report (includes marketmind verify on this machine; can take a few minutes) ..." -ForegroundColor Cyan
+$reportArgs = @('session', 'report', $name, '--out', (To-Wsl $dest))
+if ($NoLive) { $reportArgs += '--no-live' }
+$output = & wsl.exe -d $Distro -u root -e marketmind @reportArgs
+$code = $LASTEXITCODE
+$output | ForEach-Object { Write-Host "  $_" }
+if ($code -ne 0 -or -not (Test-Path (Join-Path $dest 'REPORT.md'))) { Fail "Report failed (exit $code)." }
+
+$rel = "evidence/sessions/$sessionDate-$sessionHost"
+Write-Host "`n  [OK] $dest\REPORT.md and summary.json" -ForegroundColor Green
+Write-Host '  Next step:' -ForegroundColor Cyan
+Write-Host "  Ask Claude to review $rel/REPORT.md, commit only that folder and push." -ForegroundColor Cyan
+Write-Host '  (The session .tgz stays on this machine: never commit or share it.)' -ForegroundColor Gray
+Done 0
