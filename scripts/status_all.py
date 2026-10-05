@@ -15,6 +15,7 @@ from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
+import disk_guard  # noqa: E402
 import engine_mode  # noqa: E402
 import go_no_go  # noqa: E402
 import mm_policy  # noqa: E402
@@ -80,6 +81,13 @@ def main() -> int:
         print("\nOther")
         for r in rest:
             print(f"  {paint('[' + r.status + ']', col[r.status])} {r.name:<32} {r.detail}")
+    try:   # T-285: store sizes and growth per day; also records today's sample (one small history file)
+        rep = disk_guard.collect(conf, vhdx=env.vhdx_location(), free=env.disk_free_gb)
+        print("\nDisk guard (Windows drive of the WSL disk, store sizes, growth)")
+        print("\n".join(disk_guard.lines(rep)))
+        print(f"  history: {disk_guard.record(rep)}")
+    except Exception as exc:  # noqa: BLE001 - a status screen must still print something
+        print(f"\nDisk guard: unavailable ({type(exc).__name__})")
     print("\nSignal engine")
     for line in engine_mode.status_lines():
         print("  " + line)

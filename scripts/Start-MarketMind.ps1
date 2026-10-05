@@ -85,6 +85,21 @@ try {
   }
   if ($ready) { Ok 'MIA dashboard, Orchestrator and AIAD responding' } else { Note 'still starting; watch the terminals in VS Code' }
 
+  # R-095: launch-time work. Never blocks or fails the launch; a NO-GO is shown, not acted on.
+  Step 'Launch checks (recorder, F&O ban list, morning go/no-go)'
+  try {
+    $ErrorActionPreference = 'Continue'
+    # Live machine + NSE trading day + inside the window only; otherwise one "nothing to do" line. Starts existing idempotent units.
+    $hook = 'd=$(dirname "$(readlink -f /usr/local/bin/marketmind)"); python3 "$d/launch_tasks.py" launch'
+    $b64 = [Convert]::ToBase64String([Text.Encoding]::UTF8.GetBytes($hook))
+    & wsl.exe -d $Distro -u root -- bash -c "echo $b64 | base64 -d | bash" 2>&1 | ForEach-Object { Write-Host "    $_" }
+    # Read-only morning check (exit 0 GO, 1 NO-GO, 2 not the live machine); the check logs its own result.
+    & wsl.exe -d $Distro -u root -- marketmind go-no-go 2>&1 | ForEach-Object { Write-Host "    $_" }
+    $verdict = $LASTEXITCODE
+    if ($verdict -eq 0) { Ok 'go/no-go: GO' } elseif ($verdict -eq 1) { Note 'go/no-go: NO-GO - read the lines above (Morning Check shows them again)' } else { Note 'go/no-go: not armed on this machine' }
+  } catch { Note "launch checks skipped: $($_.Exception.Message)" }
+  finally { $ErrorActionPreference = 'Stop' }
+
   Step 'VS Code (inside WSL)'
   $code = (Get-Command code -ErrorAction SilentlyContinue).Source
   if (-not $code) { $code = Join-Path $env:LOCALAPPDATA 'Programs\Microsoft VS Code\bin\code.cmd' }

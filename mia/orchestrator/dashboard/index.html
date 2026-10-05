@@ -251,6 +251,8 @@
     <div id="replay-chart" style="height:340px" aria-label="NIFTY candlestick chart — Ctrl + scroll to zoom, drag to pan"></div>
     <pre id="replay-detail" style="white-space:pre-wrap;font-size:16px"></pre>
   </section>
+  <!-- T-236 (R-082): session outcomes, last on the page; outcomes-panel.js fills it -->
+  <details id="outcomes-panel" class="mon-section oc-panel" hidden></details>
 </div><!-- /app -->
 <script>
 window.readMarketJson = async function(response) {
@@ -341,6 +343,7 @@ window.MIA_CHART = (function () {
 <script src="/engine-strip.js"></script>
 <script src="/scanner-panel.js"></script>
 <script src="/picks-panel.js"></script>
+<script src="/outcomes-panel.js"></script>
 <script src="/context-panel.js"></script>
 </body>
 </html>

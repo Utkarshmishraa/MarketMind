@@ -325,5 +325,13 @@ export function dayLine(day) {
 
 // Events stored before R-083 keep their type; they are shown as "retired rule", never as live advice.
 export function eventLabel(e = {}) {
-  return e.retired || e.type === 'LIMIT_STOP_ADVISED' || e.type === 'LIMIT_LOSS_EXIT' ? `${e.type} (retired rule)` : (e.type || DASH);
+  const name = eventName(e.type);
+  return e.retired || e.type === 'LIMIT_STOP_ADVISED' || e.type === 'LIMIT_LOSS_EXIT' ? `${name} (retired rule)` : name;
+}
+
+// FT-40: event types are enum names; show words ("Personal opened"), never the raw constant.
+export function eventName(type) {
+  if (!type) return DASH;
+  const words = String(type).toLowerCase().replace(/_+/g, ' ').trim();
+  return words ? words.charAt(0).toUpperCase() + words.slice(1) : DASH;
 }

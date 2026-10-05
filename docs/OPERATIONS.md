@@ -534,3 +534,147 @@ Design and score rationale: `docs/designs/T-324-picks.md`.
 - Worker `picks_board` (supervised, not required) evaluates every `board.evaluate_seconds`; it follows `IDEAS_WORKER_ENABLED`.
 - Engine down: HTTP 200 with `engine: UNREACHABLE`, daily-scan fields only, no live state changes. `trading.max_trades_per_day` in risk.yaml is now 5.
 - Evening review: `marketmind session report` has a "Picks board" section (counts and mean R on the underlying only).
+
+## Market-data labels and the regime vocabulary (T-282, T-279)
+
+- `/api/orchestrator/breadth`, `/market/regime` and `/signals` no longer say `LIVE` unconditionally. The status comes
+  from the exchange calendar and clock (`orchestrator/market_status.py`): `LIVE` only while trading and when the stored
+  snapshot was captured in today's IST session; `CLOSED` after the close, on weekends and holidays; `STALE` when the
+  snapshot is from an earlier session or the calendar is unverified; `UNAVAILABLE` without a capture time. `as_of` is the
+  snapshot's own capture time and `session` names the market session. Limit: within a session `LIVE` does not yet check
+  snapshot age; rely on `as_of`.
+- Breadth `top_contributors` are ranked by |net_change|. With no real moves (after the close every change is 0) the list is
+  empty and `contributors_status` is `UNAVAILABLE`.
+- One regime vocabulary: the backtest gate's (`TREND_UP | TREND_DOWN | RANGE`, as of the previous daily close).
+  `orchestrator/regime_vocab.py` maps the live regime into it (rename only; breakout/volatility labels stay `UNMAPPED`),
+  keeps the native label and the capture time. It is attached to `/market/regime` as `canonical_regime` and stored in idea
+  evidence (`IdeaStore.regime_source`, previously unwired). The gate itself is unchanged.
+
+## Security hardening: phone read-only, framing, Host guard, config snapshot, clock (T-290, T-289)
+
+- **Phone sessions are read-only until HTTPS exists (S1).** Requests that arrive through the phone gateway are
+  refused with 403 ("Phone access is read-only until HTTPS is set up") for every POST/PUT/PATCH/DELETE except the
+  login and logout calls. Viewing stays unchanged. Approve and change things on the PC. The check lives in
+  `athena/app/client/lib/web-access.mjs` (`phoneReadOnly`); it lifts per request when the gateway reports
+  `x-forwarded-proto: https`, or globally with `MIA_WEB_PHONE_WRITES=allow` (do not set this on plain HTTP).
+- **Lockout:** 5 wrong passcodes lock the phone login for 15 minutes (`MIA_WEB_LOGIN_MAX_FAILURES`,
+  `MIA_WEB_LOGIN_WINDOW_MINUTES`). It is one counter for the whole gateway, not per device: the Windows port
+  proxy hides each phone's address, so a per-device key cannot be trusted. Not done for that reason.
+- **Framing (FT-36):** Next and the Orchestrator send `X-Frame-Options: SAMEORIGIN` and
+  `Content-Security-Policy: frame-ancestors 'self'` (the Orchestrator also lists the allowed loopback origins so the
+  Athena page can embed the dashboard). A foreign page cannot frame MIA.
+- **Host guard (F-5):** still OFF by default. Decision: turning it on without a live check through the phone
+  gateway and the Next rewrites could lock the user out. Switch it on with `MIA_HOST_GUARD=on` (and
+  `MIA_ALLOWED_HOSTS` for extra names) in the service environment after that check; localhost, 127.0.0.1 and `[::1]`
+  are always allowed, and only browser requests are tested.
+- **Config snapshot (ADR-11):** the first decision cycle of each IST trading day stores a SHA-256 and a copy of
+  `mia/config/*.yaml` in `config_snapshots` (orchestrator DB, never deleted). A later difference stores a new row
+  and raises one `CONFIG_CHANGED_MID_SESSION` Operations event naming the files. Read-only; no behaviour changes.
+- **Clock (P1-8):** `orchestrator.security_guards.clock_status()` reads `chronyc tracking` or `timedatectl`
+  (WARN above `MIA_CLOCK_WARN_SECONDS`, default 2) or compares a server `Date` header. It is not yet shown on the
+  Operations page and no Kite call was added for it; wiring it into Operations/status is a follow-up.
+- **Import boundaries (ADR-8):** `orchestrator/tests/test_t290_t289_hardening.py` scans imports (Orchestrator may not
+  import Athena or AIAD; Athena may not import Orchestrator). It runs in the existing orchestrator pytest line of
+  `scripts/release-gate.sh`, so no gate edit was needed.
+- Not done tonight: ADR-16 numbered migrations, ADR-5 secrets move (too risky).
+
+## T-323 risk budget (display only)
+
+GET /api/orchestrator/risk-budget shows 1R, the daily limit and the effective budgets (lower of calculated and the risk.yaml ceilings). Equity is null unless risk_budget.equity.manual_rupees (or a loopback source_url) is set in mia/config/risk_budget.yaml. confirmed_by_user stays false until the user confirms the risk percent. Nothing is enforced. See docs/designs/T-323-risk-budget.md.
+
+## T-300 signal engine shadow outcomes (observe-only evidence)
+
+After the close, `python -m signal_engine.outcomes [--date YYYY-MM-DD]` (run from `mia/` with the MIA venv; default is the
+last session that has OBSERVED engine signals) walks the stored 1-minute bars of the underlying after each observed signal
+and records, in the engine's own `state/engine.sqlite3` table `signal_outcomes`: first of stop / 1R / 1.5R / 14:30 time exit
+(stop wins a same-bar tie), MAE and MFE in R, minutes to the event, direction-aware (CE long, PE short). Idempotent: a
+COMPLETE row is never rewritten, NO_DATA / OPEN rows are re-evaluated on the next run, nothing is deleted. It reads Parquet
+bars and writes only that table; it never calls Kite or any order API. Exit 0 also when there is nothing to do, 2 when
+pyarrow is missing.
+
+Not wired into the nightly flow yet: no existing post-close hook runs engine jobs (the session bundle only waits for
+`market_events`, `insight_archive`, `minute_history`, `scoreboard`). Until a timer exists, run it by hand after 15:45 IST
+(the engine flushes the day's bars at the session end): `sudo -u mia /opt/marketmind/mia/.venv/bin/python -m
+signal_engine.outcomes` from `/opt/marketmind/mia`. Proposed timer for the next unit-file batch: Mon-Fri 15:50 IST (and a
+rerun at 19:00 IST) with the same command, `Persistent=true`, ordered after the signal engine service; no unit file was
+added here. The session report (`marketmind session report`) shows the section "Signal engine shadow outcomes" (per session
+and cumulative: signals, outcomes, hit rate to 1R / 1.5R with Wilson 95% intervals against the break-even rate 1/(1+RR),
+mean R, MAE, MFE), labelled UNPROVEN / observe-only. The standard session export does not include `engine.sqlite3`, so the
+section is filled when the report runs on the recording machine (or `SESSION_ENGINE_DB` points at a copy) and says
+"not available" otherwise.
+
+## Disk guard and AIAD restarts (T-285, T-291)
+
+- `scripts/disk_guard.py` (shown in `marketmind overview` / Status MarketMind, and as the "Disk space" line of the
+  morning go/no-go) measures the Windows drive that holds the WSL disk (`ext4.vhdx`, found through the Lxss registry key
+  with `reg.exe`; every Windows drive is checked when that is not available). WARN under `DISK_WARN_GB` (20), NO-GO
+  under `DISK_FAIL_GB` (10), both in `deploy/ops.conf`. It also lists the stores in `DISK_STORES` (replay lab data,
+  market_minds parquet, logs, journald, SQLite databases) with growth per day, from one sample a day in
+  `/var/lib/marketmind/disk-guard.json` (written when the overview runs as a user who can write there, or by
+  `sudo python3 scripts/disk_guard.py record`). Sizes of root-only folders need root. Nothing is ever deleted.
+- AIAD was never crash-looping: the journal shows clean systemd stops/restarts (deploys, `marketmind restart`). The
+  only "failures" were `aiad-web` exiting 143 (SIGTERM) on every stop, which `SuccessExitStatus=143` now treats as a
+  clean stop. AIAD stays ADVISORY: `scripts/verify.py` ADVISORY set, `watchdog-lib.sh is_required`, `marketmind health`
+  and the go/no-go "Local AI model (advisory)" line report it without failing readiness, update or the watchdog.
+
+## Reporting baseline for hit rates (T-293)
+
+Reporting only; no rule, threshold or gate changes. `mia/replay_lab/baseline.py` is the one place that computes and
+prints a T1 / hit rate. A rate is shown only together with its n, the no-skill rate for the same stop/target geometry
+(driftless walk: 1/(1+RR); `shuffle_baseline` measures it from stored bars), the break-even rate after costs
+((1+c)/(1+RR), c from `config/costs.yaml` via the cost model) and a Wilson interval. Below `reporting.min_n`
+(`config/validation.yaml`, default 30) the text says "n too small" and withholds the figure; with no baseline it says
+so instead of printing a bare percentage. Expectancy gets a seeded session-clustered bootstrap interval; MAE/MFE are
+medians in R for winners and losers separately.
+
+Where it shows: an additive `baseline` object in the scoreboard JSON (per system and session), in the backtest
+`stats.json` summaries (so also in `backtest_for` lookups and the picks board's backtest block; stats files written
+before T-293 have none until the next `replay_lab.backtest.cli run`), in the replay session-review `by_kind` stats, and
+as the "Reporting baseline" section at the end of the session report. Existing fields are unchanged.
+
+## Option selection guide (R-092 / T-316, T-320): information only
+
+`GET /api/orchestrator/option-guide?symbol=NIFTY&side=BUY|SELL&stop=<underlying level>[&entry=&expiry=YYYY-MM-DD&exit_minutes=60&hold_trading_days=0&realised_loss=0&open_risk=0]`
+(`BUY` = long CE, `SELL` = long PE). It reads the chain from the Insight data service on loopback (:8004, never Kite) and returns
+the ATM strike and one strike either side: modelled Black-Scholes delta and theta from the chain IV (European approximation,
+rate from `mia/config/option_guide.yaml`), mid premium, spread %, OI and volume in lots, risk per lot at the TECHNICAL stop
+(MODELLED, the larger of delta x move and a Black-Scholes reprice at the planned exit time, plus costs from `costs.yaml` and exit
+slippage), lots that fit the `risk.yaml` per-trade and daily ceilings (`DOES_NOT_FIT` at 0; the stop is never tightened),
+theta cost to the planned exit, trading-day count to expiry from `market_calendar.json`, IV percentile (null until
+`iv_history.min_days` sessions are stored in the Insight `snapshots.db`) and `EVENT_IN_WINDOW` from `mia/config/event_calendar.yaml`.
+A debit-spread alternative appears only when `hold_trading_days` > 0. A null or implausible IV shows n/a, never a number.
+The daily budget subtracts only the `realised_loss` / `open_risk` the caller passes; otherwise it is the ceiling.
+`event_calendar.yaml` ships empty: add RBI policy, Budget and result dates only from a primary source (schema in its header).
+Nothing is selected, ranked, alerted or ordered. Design and open data gaps: `docs/designs/T-316-option-guide.md`.
+
+## Signal engine data back-fill and validation report (T-302 / T-301)
+
+`python -m signal_engine.backfill [--from YYYY-MM-DD] [--to YYYY-MM-DD] [--symbols A B] [--dry-run] [--data-dir D] [--root R]`
+(run in `mia/`, WSL venv) fills the engine's Hive Parquet store (`replay_lab/data/market_minds/bars_1m/symbol=X/date=Y/part.parquet`)
+from the nightly `minute_history/minute/*.json` files. Idempotent and resumable; a partition that already has a part file is never
+touched (live wins). Back-filled partitions carry the sidecar `_source.json` (`{"source": "BACKFILL"}`) and bars tagged
+`HIST_BACKFILL`; a part file without the sidecar is live-recorded. `--dry-run` writes nothing. No Kite call. The warm-up
+(`warmup.load_minute_history(..., store_root)`) reads the store through an in-memory DuckDB view over backfill + live partitions,
+but only for sessions the nightly file lacks and that precede its newest session (the file wins; today and yesterday stay on the
+REST/spool path). `signal_engine.backfill.view_bars` / `view_sessions` are the read-only helpers.
+
+`python -m signal_engine.validation [--out docs/reviews/2026-10/13-engine-validation.md] [--folds 4]` writes the standalone cost-aware
+walk-forward report of the signal-engine family (pre-filter off / on / on+tag, 1R and 1.5R, costs from `costs.yaml`, held-out final
+period, Wilson and bootstrap intervals, Holm/Bonferroni, MODELLED option leg). It is not part of `strategies.yaml` or the backtest
+gate and changes no engine or trading value; the family stays UNPROVEN and observe-only.
+
+## Signal engine library and licence record (T-307, verified 5 Oct 2026, installed versions read 6 Oct 2026)
+
+| Library | Installed | Licence | Used for | Notes |
+|---|---|---|---|---|
+| polars | 1.44.2 | MIT | optional fast frames | pure-Python fallback exists; GPU engine blocked by the CPU guard |
+| duckdb | 1.5.6 | MIT | read-only SQL views over the Parquet store | in-memory, read-only during a session |
+| pyarrow | 25.0.1 | Apache-2.0 | Parquet read/write | |
+| numba | 0.68.0 | BSD-2-Clause | optional JIT for indicators | pure-Python fallback; the indicator backend is reported in /health |
+| numpy | 2.2.6 | BSD-3-Clause | indicator arithmetic | |
+| kiteconnect | 5.2.2 | MIT | Kite WebSocket client (the engine never logs in) | |
+| numta, ta-numba, jbqlab | not installed | n/a | verified to exist, NOT used | ta-numba needs Python 3.11 (this venv is 3.10) |
+| spectre | not installed | n/a | the PyPI name is a placeholder | do not install |
+| cudf and other GPU libraries | not installed | n/a | not used | CPU-only rule, enforced by the guard in `signal_engine/guard.py` |
+
+Licences are as published by each project on PyPI at the verification date; re-check before adding a library.

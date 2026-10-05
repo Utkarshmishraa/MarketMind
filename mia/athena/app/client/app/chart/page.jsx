@@ -8,6 +8,7 @@ import { OVERLAYS, DEFAULT_ON, overlayData, istTickFormatter } from '@/lib/chart
 import {orchestratorBaseUrl} from '@/lib/backend-transport';
 import {istDateTimeLong} from '@/lib/ist-format';
 import {chartWindows} from '@/lib/chart-window';
+import {chartInteractionOptions, wireChartInteraction} from '@/lib/chart-interaction';
 
 const ORCHESTRATOR_URL = orchestratorBaseUrl();   // T-129: same-origin proxy in the browser
 
@@ -77,7 +78,7 @@ export default function LiveChartPage() {
     const text = isDark ? '#c9d1d9' : '#24292f';
     const grid = isDark ? '#21262d' : '#e1e4e8';
 
-    const chart = createChart(chartContainerRef.current, {
+    const chart = createChart(chartContainerRef.current, chartInteractionOptions({
       layout: { background: { color: bg }, textColor: text },
       grid: { vertLines: { color: grid }, horzLines: { color: grid } },
       rightPriceScale: { borderColor: grid },
@@ -86,9 +87,10 @@ export default function LiveChartPage() {
       crosshair: { mode: 1 },
       width: chartContainerRef.current.clientWidth,
       height: Math.max(180, chartContainerRef.current.clientHeight),
-    });
+    }));
 
     chartRef.current = chart;
+    const unwire = wireChartInteraction(chart, chartContainerRef.current);   // A-13 / FT-16: plain wheel scrolls the page
 
     const candleSeries = chart.addSeries(CandlestickSeries, {
       upColor: '#2ecc71',
@@ -123,6 +125,7 @@ export default function LiveChartPage() {
     setReady(true);
     return () => {
       ro.disconnect();
+      unwire();
       chart.remove();
       if (chartRef.current === chart) {
         chartRef.current = null;

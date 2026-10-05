@@ -83,25 +83,52 @@ def _candles_to_bars(symbol: str, candles, source: str) -> List[Bar]:
     return out
 
 
-def load_minute_history(path: Path, upto: date, max_sessions: Optional[int] = None) -> List[Bar]:
+def load_minute_history(path: Path, upto: date, max_sessions: Optional[int] = None,
+                        store_root: Optional[Path] = None) -> List[Bar]:
     """1m bars from a ``replay_lab/data/minute_history/minute/<SYMBOL>.json`` file (``candles`` =
     ``[[ts,o,h,l,c,v]]``), source ``HIST``. Only sessions strictly BEFORE ``upto`` are returned (today's
     minutes come from REST/spool); ``max_sessions`` keeps the newest N sessions (bounded memory). A missing
-    or unreadable file returns ``[]`` and is reported once as ``warmup_history_missing``."""
+    or unreadable file returns ``[]`` and is reported once as ``warmup_history_missing``.
+
+    ``store_root`` (T-302): the Parquet store, read through the DuckDB view over backfill + live partitions. It only
+    supplies sessions the JSON file lacks AND that precede the file's newest session (gaps / older history), or all
+    sessions when the file is missing; newer sessions stay with the REST/spool path (and ``_prev_extra``). The file wins
+    for every session it holds. Any store problem is ignored (fail soft to the file-only behaviour)."""
     path = Path(path)
+    symbol = path.stem
     try:
         meta = json.loads(path.read_text(encoding="utf-8"))
         symbol = str(meta.get("symbol") or path.stem)
         candles = meta.get("candles") or []
     except (OSError, ValueError) as exc:
         _emit("warmup_history_missing", file=path.name, error=type(exc).__name__)
-        return []
+        if store_root is None:
+            return []
+        candles = []
     bars = [b for b in _candles_to_bars(symbol, candles, "HIST") if b.ts_open.date() < upto]
+    if store_root is not None:
+        bars = _fill_from_store(bars, Path(store_root), symbol, upto)
     if max_sessions is not None and bars:
         days = sorted({b.ts_open.date() for b in bars})[-max_sessions:]
         keep = set(days)
         bars = [b for b in bars if b.ts_open.date() in keep]
     return bars
+
+
+def _fill_from_store(bars: List[Bar], store_root: Path, symbol: str, upto: date) -> List[Bar]:
+    try:
+        from .backfill import view_bars
+        stored = view_bars(store_root, symbol, upto)
+    except Exception as exc:                                  # store/duckdb missing or unreadable: file-only history
+        _emit("warmup_store_unavailable", symbol=symbol, error=type(exc).__name__)
+        return bars
+    have = {b.ts_open.date() for b in bars}
+    newest = max(have) if have else None
+    extra = [b for b in stored if b.ts_open.date() not in have and (newest is None or b.ts_open.date() < newest)]
+    if not extra:
+        return bars
+    _emit("warmup_store_sessions", symbol=symbol, sessions=len({b.ts_open.date() for b in extra}))
+    return sorted([*bars, *extra], key=lambda b: b.ts_open)
 
 
 async def fetch_today_minutes(client, base: str, auth: str, token: int, symbol: str, start: datetime,

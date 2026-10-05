@@ -115,6 +115,8 @@ def create_app(
         'NOTIFIER': f"{config.notification_service_url or 'http://127.0.0.1:8003'}/api/runtime",
     }, deferred={'NOTIFIER'} if os.getenv('NOTIFICATION_FORWARDING_ENABLED', 'false').strip().lower() not in {'1', 'true', 'yes'} else ())
     telemetry = configure('ORCHESTRATOR', operations.accept)
+    from orchestrator.config_snapshot import ConfigSnapshot
+    config_snapshot = ConfigSnapshot(repo.connect, telemetry.emit)  # T-289 ADR-11: read-only
     # T-250 ADR-2: every background worker runs under one supervisor; incidents become Operations events.
     from orchestrator.supervisor import Supervisor
     supervisor = Supervisor(record=lambda event, data: telemetry.emit(event, level='ERROR', **data))
@@ -123,6 +125,13 @@ def create_app(
     from orchestrator.ideas.store import IdeaStore
     from orchestrator.inbox import forwarding_enabled, trade_event_text
     idea_store = IdeaStore(config.database_path, "LIVE")
+
+    def _idea_regime():
+        """T-279: idea evidence carries the live regime in the backtest gate's vocabulary, dated (rename only)."""
+        from orchestrator import market_status, regime_vocab
+        return regime_vocab.evidence_regime(repo.latest_regime_snapshot("NIFTY"),
+                                            market_status.captured_at(repo, "regime", "NIFTY"))
+    idea_store.regime_source = _idea_regime
 
     async def deliver_outbox():
         """Durable decision events wait in the approval inbox; nothing goes to the notifier unapproved."""
@@ -301,6 +310,8 @@ def create_app(
     app.add_middleware(RequestTelemetry, client=telemetry)
     from market_observability.web_guard import install_cross_site_guard
     install_cross_site_guard(app)  # T-089: foreign sites cannot POST to approve, toggle or refresh
+    from orchestrator.security_guards import install_security_headers
+    install_security_headers(app)  # T-290 FT-36: frame-ancestors / X-Frame-Options
     from market_observability.version import build_info, install_version_route
     install_version_route(app, 'orchestrator')
 
@@ -397,6 +408,7 @@ def create_app(
     from orchestrator.signal_router import build_router as build_signal_router  # R-084 signal engine gateway
     app.include_router(build_signal_router(config, ideas_service, idea_store))
     from orchestrator.ideas.picks import PicksService; from orchestrator.picks_router import build_router as build_picks_router; app.state.picks_service = PicksService(idea_store, ideas_service); app.include_router(build_picks_router(app.state.picks_service))   # R-093 picks board
+    from orchestrator.session_outcomes_router import build_router as build_session_outcomes_router; app.include_router(build_session_outcomes_router(idea_store))   # T-236 (R-082) session outcomes
 
     @app.get('/api/orchestrator/ban-list')
     async def get_ban_list():
@@ -431,7 +443,9 @@ def create_app(
     app.include_router(build_batch_health_router(ban_list_store, operations))
     from orchestrator.market_context import router as market_context_router   # R-089 / T-314: Insight analytics, information only
     app.include_router(market_context_router())
+    from orchestrator.option_guide_router import build_router as option_guide_router; app.include_router(option_guide_router(config.insight_option_base_url))   # R-092 / T-316: information-only option guide
     from orchestrator.settings_overview import router as settings_overview_router; app.include_router(settings_overview_router(config))   # R-091: read-only settings catalogue
+    from orchestrator.risk_budget_router import build_router as build_risk_budget_router; app.include_router(build_risk_budget_router())   # T-323: computed sizing display, no enforcement
 
     @app.get('/api/orchestrator/watch/catalogue')
     async def watch_catalogue():
@@ -519,7 +533,7 @@ def create_app(
 
     @app.get('/{name}.js', include_in_schema=False)
     async def operational_script(name: str):
-        if name not in {'related-charts', 'trade-alarm', 'operations', 'dashboard', 'release-ui', 'ideas-view', 'scanner-panel', 'context-panel', 'picks-panel'}:
+        if name not in {'related-charts', 'trade-alarm', 'operations', 'dashboard', 'release-ui', 'ideas-view', 'scanner-panel', 'context-panel', 'picks-panel', 'outcomes-panel'}:
             raise HTTPException(404, 'Script unavailable')
         return FileResponse(_DASHBOARD_DIR / f'{name}.js', media_type='text/javascript')
 
@@ -1075,6 +1089,7 @@ def create_app(
         )
 
         decision = await asyncio.to_thread(engine.create_decision, results, analysis)   # sync SQLite: off the loop
+        config_snapshot.check()   # T-289: baseline at the session's first cycle; CONFIG_CHANGED_MID_SESSION later
         handoff_ready.set()
         notification_ready.set()
         decision_events.publish(decision)
@@ -1225,11 +1240,13 @@ def create_app(
                 "status": "UNAVAILABLE",
                 "reason": "No regime data yet — trigger a refresh to compute it.",
             }
+        from orchestrator import market_status, regime_vocab   # T-282 / T-279
+        captured = await asyncio.to_thread(market_status.captured_at, repo, "regime", "NIFTY")
         return {
             "instrument": "NIFTY",
-            "status": "LIVE",
-            "as_of": utc_iso(datetime.now(timezone.utc)),
             **stored,
+            **market_status.data_status(captured),
+            "canonical_regime": regime_vocab.evidence_regime(stored, captured),
         }
 
     @app.get("/api/orchestrator/signals")
@@ -1243,12 +1260,14 @@ def create_app(
                 "signals": [],
                 "reason": "No technical data yet — trigger a refresh.",
             }
+        from orchestrator import market_status   # T-282
+        captured = await asyncio.to_thread(market_status.captured_at, repo, "breadth")
         return {
             "instrument": "NIFTY",
-            "status": "LIVE",
-            "as_of": utc_iso(datetime.now(timezone.utc)),
+            **market_status.data_status(captured),
             "technical": snapshot,
-            "breadth": breadth,
+            "breadth": ({**breadth, **market_status.rank_contributors(breadth.get("top_contributors"))}
+                        if breadth else breadth),
         }
 
     @app.get("/api/orchestrator/decision")
@@ -1286,11 +1305,13 @@ def create_app(
                 "status": "UNAVAILABLE",
                 "reason": "No breadth data yet — trigger a refresh.",
             }
+        from orchestrator import market_status   # T-282
+        captured = await asyncio.to_thread(market_status.captured_at, repo, "breadth")
         return {
             "instrument": "NIFTY50_CONSTITUENTS",
-            "status": "LIVE",
-            "as_of": utc_iso(datetime.now(timezone.utc)),
             **stored,
+            **market_status.rank_contributors(stored.get("top_contributors")),
+            **market_status.data_status(captured),
         }
 
     @app.get("/api/orchestrator/options")

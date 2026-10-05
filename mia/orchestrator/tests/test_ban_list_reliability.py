@@ -201,5 +201,5 @@ def test_ban_list_units_follow_the_conventions():
     assert "PYTHONPATH=@APP_DIR@" in service and "WorkingDirectory=@APP_DIR@" in service
     for slot in ("08:05", "08:40", "17:30"):
         assert f"OnCalendar=Mon..Fri {slot} Asia/Kolkata" in timer
-    assert "Persistent=false" in timer and "RandomizedDelaySec=" in timer
+    assert "Persistent=true" in timer and "RandomizedDelaySec=" in timer
     assert "mia-ban-list.timer" in (unit_dir.parents[1] / "scripts" / "bootstrap-wsl.sh").read_text(encoding="utf-8")

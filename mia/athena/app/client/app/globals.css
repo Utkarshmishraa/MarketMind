@@ -2567,3 +2567,8 @@ button:focus-visible,a:focus-visible,summary:focus-visible {outline:2px solid va
 .login-card .login-error { color:var(--danger); }
 .login-card .login-note { font-size:11px; }
 .logout-link { background:transparent; border:1px solid var(--border); color:var(--muted); font:inherit; cursor:pointer; text-align:left; }
+
+/* T-284: chart click-to-focus (docs/reviews/2026-10/04-ui-ux.md section 5): 2 px accent outline + chip */
+.mia-chart.chart-focused, .mia-chart:focus-visible { outline:2px solid var(--accent); outline-offset:-2px; }
+.mia-chart-chip { position:absolute; top:6px; right:8px; z-index:5; padding:2px 8px; border-radius:10px; font-size:11px;
+  background:var(--surface-2, #182920); color:var(--text, #d7e5dc); border:1px solid var(--accent); pointer-events:none; }

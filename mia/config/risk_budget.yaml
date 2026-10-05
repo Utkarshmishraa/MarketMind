@@ -1,0 +1,29 @@
+# T-323 capital-based risk budget (docs/designs/T-323-risk-budget.md). INFORMATION ONLY: nothing here is read by the
+# risk gate, the RiskEngine or any approval path. The enforced limits stay in risk.yaml (trading.max_risk_per_trade_rupees,
+# trading.max_daily_loss_rupees). The page shows both numbers; the effective value is the LOWER of the two.
+risk_budget:
+  # The user has NOT yet confirmed the risk percent (5 Oct 2026). Until this is true every output is labelled
+  # "proposed, not confirmed". Only the user flips it, after seeing the computed 1R.
+  confirmed_by_user: false
+  risk_pct: 1.0            # percent of account equity risked per trade = 1R (industry range 0.5-2)
+  risk_pct_min: 0.5
+  risk_pct_max: 2.0
+  # User decision 6 Oct 2026: at most 4 percent of equity DEPLOYED (position notional) per trade; supersedes 15 and the
+  # earlier 20-30 remark. This is a capital cap, NOT a risk percent. Display only.
+  max_capital_per_trade_pct: 4
+  max_capital_per_trade_pct_min: 1
+  max_capital_per_trade_pct_max: 30
+  daily_limit_r: 3        # daily loss limit = this many R (3 x 1R at 1 percent = 3 percent of equity)
+  # Account equity, read-only. No Orchestrator/Athena route exposes Kite funds today, so the default is "unknown".
+  equity:
+    manual_rupees: null    # optional equity the user typed in; shown as source MANUAL, never guessed
+    source_url: null       # optional read-only JSON endpoint returning equity | net | availableCash + utilizedMargin
+    timeout_seconds: 3
+  # Loss per lot at the TECHNICAL stop plus costs plus slippage (R-083: the stop is never tightened to fit).
+  allowance:
+    include_costs: true            # round-trip statutory + brokerage from costs.yaml (option buying)
+    include_slippage: true         # slippage from costs.yaml (fallback pct of premium per side, minimum one tick)
+  # Expectancy sizing, display only.
+  expectancy:
+    wilson_z: 1.645                # one-sided 95 percent lower bound of the hit rate from t1_rate and n
+    kelly_fraction: 0.25           # fractional Kelly shown beside full Kelly; 0 whenever the edge is not positive

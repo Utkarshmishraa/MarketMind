@@ -6,3 +6,9 @@ export function istDateTimeLong(value, seconds = false) {
   if (!Number.isFinite(date.getTime())) return '';
   return date.toLocaleString('en-IN', seconds ? {...IST_DATE_TIME, second: '2-digit'} : IST_DATE_TIME);
 }
+
+// FT-32: the one stamp used on cards and headers: "5 Oct 2026, 05:50 pm IST". Empty for a missing or invalid value.
+export function istStamp(value, seconds = false) {
+  const text = istDateTimeLong(value, seconds);
+  return text ? `${text} IST` : '';
+}

@@ -73,8 +73,8 @@ describe('open positions blotter', () => {
     expect(t).toContain('22,457.13');
     expect(t).toContain('exp 6th Oct');
     expect(t).toContain('2 lots × 65');
-    expect(t).toContain('STOP_NEAR @ 98.55');
-    expect(t).toContain('LIMIT_STOP_ADVISED (retired rule)');
+    expect(t).toContain('Stop near @ 98.55');
+    expect(t).toContain('Limit stop advised (retired rule)');
     expect(t).toContain('Sync now');
     expect(t).toContain('Reward:risk T1 0.77');
     expect(html).toContain('role="img"');

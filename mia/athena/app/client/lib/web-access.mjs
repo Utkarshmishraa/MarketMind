@@ -38,6 +38,9 @@ export function webAccessConfig(env = process.env) {
     secret,
     sessionSeconds: Math.round((Number.isFinite(hours) && hours > 0 ? Math.min(hours, 24 * 30) : 12) * 3600),
     hostGuard: truthy(env.MIA_HOST_GUARD),
+    // T-290 / S1: phone sessions are read-only while the Wi-Fi leg is plain HTTP. MIA_WEB_PHONE_WRITES=allow lifts it
+    // (also lifted per request when the gateway reports https, i.e. once TLS exists).
+    phoneReadOnly: String(env.MIA_WEB_PHONE_WRITES || '').trim().toLowerCase() !== 'allow',
   };
 }
 
@@ -142,6 +145,9 @@ export async function gateRemoteRequest({ pathname, method, headers }, config, c
   }
   if (!SAFE.has(String(method || 'GET').toUpperCase()) && crossSite) return { action: 'deny', status: 403, reason: crossSite };
   if (isPublicPath(pathname)) return { action: 'next' };
+  if (config.phoneReadOnly && !SAFE.has(String(method || 'GET').toUpperCase()) && headers.get('x-forwarded-proto') !== 'https') {
+    return { action: 'deny', status: 403, reason: 'Phone access is read-only until HTTPS is set up: approve and change things on the PC' };
+  }
   const session = await verifySession(readCookie(headers.get('cookie'), SESSION_COOKIE), config.secret, now);
   if (session) return { action: 'next' };
   return isDataPath(pathname) ? { action: 'deny', status: 401, reason: 'Login required' } : { action: 'login', reason: 'Login required' };

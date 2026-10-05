@@ -376,7 +376,8 @@ class Engine:
             self._new_builders(rt)
         for rt in list(self.runtimes.values()):
             try:
-                history = await asyncio.to_thread(warm.load_minute_history, self._history_path(rt.symbol), day, sessions)
+                history = await asyncio.to_thread(warm.load_minute_history, self._history_path(rt.symbol), day, sessions,
+                                                  self.parquet.root if self.parquet is not None else None)
                 if rt.has_fut and self.auto_backfill:
                     history = await self._overlay_index_volume(rt, history, day, limiter)
                 extra = await asyncio.to_thread(self._prev_extra, rt.symbol, history, day)
@@ -467,7 +468,8 @@ class Engine:
                                           self.cfg.reconcile.volume_tolerance_pct, upto=end + timedelta(minutes=1))
                 if rec.replace and self.parquet is not None:        # stored data is corrected; published signals are not
                     await asyncio.to_thread(self.parquet.replace_bars, sym, day, rec.replace)
-                history = await asyncio.to_thread(m["warmup"].load_minute_history, self._history_path(sym), day, sessions)
+                history = await asyncio.to_thread(m["warmup"].load_minute_history, self._history_path(sym), day, sessions,
+                                                  self.parquet.root if self.parquet is not None else None)
                 if rt.has_fut:
                     history = await self._overlay_index_volume(rt, history, day, limiter)
                 extra = await asyncio.to_thread(self._prev_extra, sym, history, day)

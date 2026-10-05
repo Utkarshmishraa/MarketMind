@@ -48,4 +48,11 @@ foreach ($t in $table) { Check ((Get-MmWslAction -MarketHours $t[0] -IsLive $t[1
 $src = Get-Content (Join-Path $root 'scripts\Watch-MarketMindWsl.ps1') -Raw
 Check ($src -notmatch '(?m)^\s*(&|Start-Process)?\s*wsl(\.exe)?\s+(--shutdown|--update|--terminate)') 'watchdog never runs wsl --shutdown/--update/--terminate'
 
+# R-095: launch-time checks never block the launch and the new pre-open unit exists
+$ls = Get-Content (Join-Path $root 'scripts\Start-MarketMind.ps1') -Raw
+$blk = $ls.Substring($ls.IndexOf('Launch checks'), $ls.IndexOf("Step 'VS Code") - $ls.IndexOf('Launch checks'))
+Check (($ls -match 'launch_tasks\.py') -and ($ls -match 'marketmind go-no-go')) 'launcher runs launch_tasks and go-no-go'
+Check (($blk -notmatch 'Stop-WithError') -and ($blk -match 'catch')) 'launch checks never fail the launch'
+Check ((Test-Path (Join-Path $root 'deploy\systemd\marketmind-preopen-check.timer')) -and ((Get-Content (Join-Path $root 'deploy\systemd\marketmind-preopen-check.timer') -Raw) -match 'Mon\.\.Fri 08:35 Asia/Kolkata')) 'pre-open check timer at 08:35 IST'
+
 if ($fail) { Write-Host "$fail FAILED"; exit 1 } else { Write-Host 'ALL PASSED' }

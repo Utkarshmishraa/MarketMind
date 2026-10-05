@@ -6,8 +6,8 @@ PartOf=mia.target
 OnCalendar=Mon..Fri 08:05 Asia/Kolkata
 OnCalendar=Mon..Fri 08:40 Asia/Kolkata
 OnCalendar=Mon..Fri 17:30 Asia/Kolkata
-# A run missed while the machine was off is not replayed: the next slot (or the Batch-page panel) covers it.
-Persistent=false
+# R-095: a slot missed while the machine was off runs once at the next start (the fetch skips closed days and an already loaded list); the launcher also starts the unit on a trading day before 15:30.
+Persistent=true
 RandomizedDelaySec=120
 
 [Install]

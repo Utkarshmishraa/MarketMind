@@ -281,7 +281,13 @@ def backtest_evidence(symbol: str, family: str | None, side: str, fno: bool, gat
         return missing
     window = f"{dev.get('from')} to {dev.get('to')}" if dev.get("from") else None
     hit = None if rate is None else round(float(rate), 3)
-    return {"verdict": None, "n": int(n), "hit_rate": hit, "hit_rate_ci": None if hit is None else wilson(hit * n, int(n)),
+    # T-293 (additive): n, no-skill and break-even rates; stored stats from before T-293 carry no geometry, so the
+    # block then says "not shown without a no-skill baseline" instead of inventing one.
+    block = dev.get("baseline")
+    if not isinstance(block, dict):
+        from replay_lab.baseline import rate_block
+        block = rate_block(None if rate is None else float(rate) * int(n), int(n))
+    return {"baseline": block, "verdict": None, "n": int(n), "hit_rate": hit, "hit_rate_ci": None if hit is None else wilson(hit * n, int(n)),
             "mean_r_after_costs": None, "window": window,
             "source": f"replay_lab.backtest stats {found['primary']} (development, generated {found.get('generated_at')})",
             "status": "SHADOW" if (gate_mode or "shadow") != "enforce" else "OK", "reason": found.get("reason")}

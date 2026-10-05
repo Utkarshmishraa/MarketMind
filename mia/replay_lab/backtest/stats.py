@@ -21,6 +21,7 @@ from pathlib import Path
 from statistics import median
 from typing import Iterable
 
+from replay_lab import baseline
 from replay_lab.splits import calibration_sessions, chronological_split, load_validation
 
 SCHEMA = 1
@@ -66,6 +67,8 @@ def summarise(rows: Iterable[dict]) -> dict:
         "max_drawdown_rupees": round(drawdown, 2),
         "avg_time_to_t1_minutes": round(sum(times) / len(times), 1) if times else None,
         "ambiguous_bars": sum(bool(r.get("ambiguous")) for r in labelled),
+        # T-293: additive reporting block (n, no-skill and break-even rates, interval); see replay_lab/baseline.py
+        "baseline": baseline.block_from_trades(labelled, expectancy=False),
         "from": sessions[0], "to": sessions[-1], "sessions": len(sessions)})
     return out
 

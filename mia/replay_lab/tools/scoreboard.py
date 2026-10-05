@@ -26,6 +26,7 @@ from typing import Any, Iterable
 import yaml
 
 from orchestrator.ideas.series import IST, Bar, bars_from_kite
+from replay_lab import baseline
 from replay_lab.outcomes import label_option_trade, load_costs
 
 MIA = Path(__file__).resolve().parents[2]
@@ -286,7 +287,20 @@ def summarise(trades: list[dict]) -> dict:
             if by_day else None,
             "noise": sum(1 for t in labelled if t.get("noise")),
             "ambiguous": sum(1 for t in labelled if t["label"]["ambiguous"]),
-            "median_time_to_t1_minutes": t1_minutes[len(t1_minutes) // 2] if t1_minutes else None}
+            "median_time_to_t1_minutes": t1_minutes[len(t1_minutes) // 2] if t1_minutes else None,
+            # T-293 (additive): n, no-skill and break-even rates, interval, expectancy interval, MAE/MFE
+            "baseline": baseline.block_from_trades([_baseline_row(t) for t in labelled])}
+
+
+def _baseline_row(t: dict) -> dict:
+    """Trade -> the shape replay_lab.baseline expects (risk/reward in rupees for the lot labelled)."""
+    label = t["label"]
+    qty = int(label.get("lot_size") or 0) * int(label.get("lots") or 1)
+    entry, stop, t1 = label.get("entry"), label.get("stop"), label.get("t1")
+    ok = qty and entry is not None and stop is not None and t1 is not None
+    return {"outcome": t["outcome"], "net_rupees": label.get("net_rupees"), "session": t.get("session"),
+            "risk_rupees": (entry - stop) * qty if ok else None, "reward_rupees": (t1 - entry) * qty if ok else None,
+            "cost_rupees": label.get("cost_rupees"), "mfe_r": label.get("mfe_r"), "mae_r": label.get("mae_r")}
 
 
 def coverage(ref_signals: list[dict], mia: list[dict]) -> dict:
@@ -399,6 +413,12 @@ def render(report: dict) -> str:
         for key, title in (("mia_notified", "MIA notified"), ("mia_all", "MIA all"), ("reference", "Reference")):
             missing = key != "reference" and not block.get("mia_data", True)
             lines.append(no_data.format(session, title) if missing else row(session, block[key], title))
+    lines += ["", "## Reporting baseline (T-293)", "",
+              "An accuracy figure is shown only with its n, the no-skill rate for the same stop/target geometry and the "
+              "break-even rate after costs; below the minimum n it is withheld.", ""]
+    for key, title in (("mia_notified", "MIA notified"), ("mia_all", "MIA all"), ("reference", "Reference")):
+        b = (report["overall"].get(key) or {}).get("baseline")
+        lines.append(f"- {title}: " + (b["text"] if b else "no labelled trades"))
     cov = report["overall"]["coverage"]
     absent = report["overall"].get("sessions_without_mia_data") or []
     if absent:

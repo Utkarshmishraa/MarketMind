@@ -24,6 +24,7 @@ from pathlib import Path
 from zoneinfo import ZoneInfo
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
+import disk_guard  # noqa: E402
 import mm_policy  # noqa: E402
 
 PASS, WARN, FAIL = "PASS", "WARN", "FAIL"
@@ -90,6 +91,9 @@ class Env:
             return shutil.disk_usage(path).free / 1e9
         except OSError:
             return None
+
+    def vhdx_location(self) -> dict:
+        return disk_guard.vhdx_location()
 
     def now(self) -> datetime:
         return datetime.now(timezone.utc)
@@ -239,18 +243,11 @@ def run_checks(env: Env, conf: dict[str, str], root: Path = mm_policy.ROOT) -> l
             else:
                 add("Yesterday labelled and bundled", PASS, f"bundle={'ok' if ok_bundle else 'n/a'} labels={labels if labels is not None else 'n/a'}")
 
-    # 8. disk (WSL virtual disk cannot see the real drive: read the Windows mounts too)
-    warn_gb, fail_gb = float(conf["DISK_WARN_GB"]), float(conf["DISK_FAIL_GB"])
-    drives = {p: env.disk_free_gb(p) for p in ("/mnt/c", "/mnt/d")}
-    drives = {p: v for p, v in drives.items() if v is not None}
-    wsl = env.disk_free_gb("/")
-    parts = ([f"WSL {wsl:.0f} GB"] if wsl is not None else []) + [f"{p[-1].upper()}: {v:.0f} GB" for p, v in drives.items()]
-    if not drives:
-        add("Disk space", WARN if (wsl or 0) >= fail_gb else FAIL, "Windows drive not visible from WSL; " + ", ".join(parts), "check the Windows drive holding the WSL disk")
-    else:
-        lowest = min(list(drives.values()) + ([wsl] if wsl is not None else []))
-        st = FAIL if lowest < fail_gb else WARN if lowest < warn_gb else PASS
-        add("Disk space", st, ", ".join(parts) + f" (limits {warn_gb:.0f}/{fail_gb:.0f} GB)", "free space before the open" if st != PASS else "")
+    # 8. disk (T-285: the Windows drive that holds the WSL disk; WSL's own `df /` cannot see it fill up)
+    rep = disk_guard.collect(conf, vhdx=env.vhdx_location(), free=env.disk_free_gb)
+    st = {disk_guard.OK: PASS, disk_guard.WARN: WARN, disk_guard.FAIL: FAIL}[rep["level"]]
+    add("Disk space", st, disk_guard.summary(rep),
+        "free space on the Windows drive that holds the WSL disk before the open" if st != PASS else "")
 
     # 9. clock / timezone
     problems = []

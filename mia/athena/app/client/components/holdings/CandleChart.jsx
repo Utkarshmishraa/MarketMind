@@ -1,6 +1,7 @@
 'use client';
 
 import { createChart, createSeriesMarkers, CandlestickSeries, LineSeries, HistogramSeries } from 'lightweight-charts';
+import { chartInteractionOptions, wireChartInteraction } from '@/lib/chart-interaction';
 import { useEffect, useRef, useState } from 'react';
 
 export default function CandleChart({ candles = [], signals = [], srLevels = [], height = 390 }) {
@@ -18,7 +19,7 @@ export default function CandleChart({ candles = [], signals = [], srLevels = [],
     const container = priceRef.current;
     if (!container || !candles.length) return;
 
-    const chart = createChart(container, {
+    const chart = createChart(container, chartInteractionOptions({
       width: container.clientWidth,
       height,
       layout: {
@@ -38,10 +39,9 @@ export default function CandleChart({ candles = [], signals = [], srLevels = [],
       },
       rightPriceScale: { borderColor: '#233b33', scaleMargins: { top: 0.08, bottom: 0.22 } },
       timeScale: { borderColor: '#233b33', timeVisible: true, barSpacing: 8, minBarSpacing: 3 },
-      handleScroll: { mouseWheel: true, pressedMouseMove: true },
-      handleScale: { mouseWheel: true, pinch: true },
-    });
+    }));
     chartRef.current = chart;
+    const unwire = wireChartInteraction(chart, container);   // A-13: plain wheel scrolls the page
 
     // ── Candlestick ────────────────────────────────────────────────────
     const candleSeries = chart.addSeries(CandlestickSeries, {
@@ -143,6 +143,7 @@ export default function CandleChart({ candles = [], signals = [], srLevels = [],
 
     return () => {
       ro.disconnect();
+      unwire();
       chart.remove();
       chartRef.current = null;
     };

@@ -498,7 +498,7 @@ def scoreboard_section(study: Path, day: str) -> dict:
     block = (report.get("per_session") or {}).get(day) or report.get("overall") or {}
     for key, title in (("mia_notified", "MIA notified"), ("mia_all", "MIA all"), ("reference", "Reference")):
         s = block.get(key) or {}
-        rows.append({"system": title, **{k: s.get(k) for k in keys}})
+        rows.append({"system": title, **{k: s.get(k) for k in keys}, "baseline": s.get("baseline")})
     mia_trades = [t for t in report.get("trades") or [] if t.get("system") == "MIA" and t.get("entry_at")]
     no_bars = sum(1 for t in mia_trades if t.get("bar_source") in (None, "none"))
     note = None
@@ -669,6 +669,76 @@ def picks_section(orch, day: str) -> dict:
             "rescores": events.get("RESCORE", 0), "replacements": events.get("REPLACED", 0)}
 
 
+def wilson(k: int, n: int, z: float = 1.96) -> tuple[float, float] | None:
+    """Wilson score interval for a proportion (95% by default); None when there are no trials."""
+    if n <= 0:
+        return None
+    p = k / n
+    d = 1 + z * z / n
+    centre = (p + z * z / (2 * n)) / d
+    half = z * ((p * (1 - p) / n + z * z / (4 * n * n)) ** 0.5) / d
+    return round(max(0.0, centre - half), 3), round(min(1.0, centre + half), 3)
+
+
+def _engine_db(study: Path, live: bool) -> Path | None:
+    """The engine's own database: a copy in the study when the export includes one, else (same machine only) the live
+    file read-only. The engine database is not part of the standard export, so off-machine reports say so."""
+    cands = [study / "db" / "engine.sqlite3"]
+    if os.getenv("SESSION_ENGINE_DB"):
+        cands.insert(0, Path(os.environ["SESSION_ENGINE_DB"]))
+    elif live:
+        mia = Path(os.getenv("SESSION_MIA_DIR", str(HERE.parent / "mia")))
+        cands.append(mia / "replay_lab" / "data" / "market_minds" / "state" / "engine.sqlite3")
+    return next((c for c in cands if c.is_file()), None)
+
+
+def _outcome_stats(rows: list[dict]) -> dict:
+    done = [r for r in rows if r["status"] == "COMPLETE"]
+    n = len(done)
+
+    def rate(col: str, rr: float) -> dict:
+        k = sum(1 for r in done if r[col])
+        ci = wilson(k, n)
+        return {"hits": k, "rate": round(k / n, 3) if n else None, "wilson95": list(ci) if ci else None,
+                "break_even_rate": round(1 / (1 + rr), 3)}
+
+    def mean(col: str):
+        v = [r[col] for r in done if r[col] is not None]
+        return round(sum(v) / len(v), 3) if v else None
+
+    return {"signals": len(rows), "outcomes": n, "unresolved": len(rows) - n,
+            "hit_1r": rate("hit_1r", 1.0), "hit_1_5r": rate("hit_1_5r", 1.5),
+            "mean_r_1r_rule": mean("r_at_1r"), "mean_r_1_5r_rule": mean("r_at_1_5r"),
+            "mean_mae_r": mean("mae_r"), "mean_mfe_r": mean("mfe_r"),
+            "first_event": dict(sorted(Counter(str(r["first_event"]) for r in done).items()))}
+
+
+def engine_outcomes_section(study: Path, day: str, live: bool) -> dict:
+    """T-300: shadow outcomes of OBSERVED engine signals on the underlying (signal_engine.outcomes). Counts and rates only:
+    no symbols, levels or prices. Observe-only evidence of unproven rules: a few trades prove nothing."""
+    db = _engine_db(study, live)
+    if db is None:
+        return {"available": False, "reason": "no engine database in the study (the standard export does not include it; "
+                                              "run on the machine that recorded the session)"}
+    if study in db.parents:
+        conn = ro(db)
+    else:     # the live engine DB is in WAL mode and may be open: honour the WAL (not immutable), still read-only
+        conn = sqlite3.connect("file:" + urllib.parse.quote(str(db)) + "?mode=ro", uri=True, timeout=30)
+        conn.row_factory = sqlite3.Row
+    try:
+        if "signal_outcomes" not in tables(conn):
+            return {"available": False, "reason": "engine database has no signal_outcomes table yet "
+                                                  "(run `python -m signal_engine.outcomes --date " + day + "`)"}
+        rows = [dict(r) for r in conn.execute(
+            "SELECT session, status, first_event, hit_1r, hit_1_5r, r_at_1r, r_at_1_5r, mae_r, mfe_r "
+            "FROM signal_outcomes WHERE session<=?", (day,))]
+    finally:
+        conn.close()
+    return {"available": True, "label": "UNPROVEN, observe-only: shadow outcome on the underlying, no costs, not a result",
+            "day": _outcome_stats([r for r in rows if r["session"] == day]),
+            "cumulative": _outcome_stats(rows), "sessions": len({r["session"] for r in rows})}
+
+
 def render(s: dict) -> str:
     m, day = s["manifest"], s["session_date"]
     L = [f"# Session study {day} — {m['hostname']}", "",
@@ -819,6 +889,25 @@ def render(s: dict) -> str:
     else:
         L += [f"_Not available: {pk.get('reason')}_", ""]
 
+    eo = s.get("engine_outcomes") or {}
+    L += ["## Signal engine shadow outcomes (T-300)", ""]
+    if eo.get("available"):
+        L += [f"> **{eo['label']}.** Observed signals only (nothing was sent as an idea); walk on the underlying, "
+              "stop first on a tie, exit 14:30. Break-even rate = 1/(1+RR) before costs.", ""]
+        rows = []
+        for name, d in (("This session", eo["day"]), (f"Cumulative ({eo['sessions']} sessions)", eo["cumulative"])):
+            def hr(x):
+                ci = x["wilson95"]
+                return "—" if x["rate"] is None else f"{x['rate']:.0%} [{ci[0]:.0%}-{ci[1]:.0%}] vs break-even {x['break_even_rate']:.0%}"
+            rows.append([name, d["signals"], d["outcomes"], hr(d["hit_1r"]), hr(d["hit_1_5r"]), d["mean_r_1r_rule"],
+                         d["mean_r_1_5r_rule"], d["mean_mae_r"], d["mean_mfe_r"]])
+        L += table(["Scope", "Signals", "Outcomes", "Hit 1R (Wilson 95%)", "Hit 1.5R (Wilson 95%)", "Mean R (1R rule)",
+                    "Mean R (1.5R rule)", "Mean MAE (R)", "Mean MFE (R)"], rows)
+        L += ["", f"- First event this session: {kv(eo['day']['first_event']) or 'none'}; unresolved (no bars / still open): "
+              f"{eo['day']['unresolved']}. A handful of outcomes is not evidence.", ""]
+    else:
+        L += [f"_Not available: {eo.get('reason')}_", ""]
+
     o, j = s["operations"], s["journal"]
     L += ["## Operations", ""]
     if o.get("available"):
@@ -851,6 +940,18 @@ def render(s: dict) -> str:
         L += ["_No journal in the study._", ""]
     L += ["## Findings", "", "_To be written by the reviewer from the numbers above (evidence paths inside the study, "
           "not the data)._", ""]
+    # T-293 reporting baseline: appended last on purpose; the text comes from replay_lab/baseline.py via the scoreboard
+    L += ["## Reporting baseline", "",
+          "A T1 / accuracy figure is only meaningful next to its sample size, what no skill would score on the same "
+          "stop/target geometry and the break-even rate after costs. Below the minimum n the rate is withheld. "
+          "Reporting only: no rule or threshold is derived from this.", ""]
+    if sb.get("ran"):
+        for r in sb["rows"]:
+            b = r.get("baseline")
+            L.append(f"- {r['system']}: " + (b["text"] if b else "no labelled trades, nothing to report"))
+    else:
+        L.append("- Not measured: the scoreboard did not run, so no accuracy figure is reported.")
+    L += [""]
     return "\n".join(L)
 
 
@@ -881,6 +982,7 @@ def build(study: Path, live: bool, scoreboard: bool) -> dict:
             "personal": personal_section(tracker, day), "alert_load": alert_load_section(orch, day),
             "operations": operations_section(orch, day),
             "picks": picks_section(orch, day),
+            "engine_outcomes": engine_outcomes_section(study, day, live),
             "journal": journal_section(study / "logs" / "journal.txt", scrub),
             "files": files_section(study, day, scrub),
         }

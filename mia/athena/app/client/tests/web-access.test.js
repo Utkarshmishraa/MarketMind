@@ -17,7 +17,7 @@ import routes from '../lib/orchestrator-routes.cjs';
 
 const SECRET = 'a'.repeat(64);
 const LAN = '192.168.1.20';
-const ENV_KEYS = ['MIA_WEB_ACCESS', 'MIA_WEB_ALLOWED_HOSTS', 'MIA_WEB_SESSION_SECRET', 'MIA_WEB_SESSION_HOURS', 'MIA_HOST_GUARD'];
+const ENV_KEYS = ['MIA_WEB_ACCESS', 'MIA_WEB_ALLOWED_HOSTS', 'MIA_WEB_SESSION_SECRET', 'MIA_WEB_SESSION_HOURS', 'MIA_HOST_GUARD', 'MIA_WEB_PHONE_WRITES'];
 const saved = Object.fromEntries(ENV_KEYS.map(k => [k, process.env[k]]));
 function setAccess(on = true) {
   Object.assign(process.env, { MIA_WEB_ACCESS: on ? 'on' : 'off', MIA_WEB_ALLOWED_HOSTS: LAN, MIA_WEB_SESSION_SECRET: SECRET, MIA_WEB_SESSION_HOURS: '12' });
@@ -108,6 +108,7 @@ describe('middleware: home Wi-Fi requests (through the LAN gateway)', () => {
     expect((await middleware(req('/mia-backend/athena/ws/portfolio', { lan: true, cookie: token, headers: { upgrade: 'websocket' } }))).status).toBe(403);
   });
   it('a same-site write to a proxied service carries the loopback origin and no gateway mark', async () => {
+    process.env.MIA_WEB_PHONE_WRITES = 'allow';   // T-290: phone writes are refused by default (tests/phone-readonly.test.js)
     setAccess(true);
     const token = await signSession(SECRET, { seconds: 3600 });
     const res = await middleware(req('/api/orchestrator/ideas/1/review', { lan: true, method: 'POST', cookie: token, origin: `http://${LAN}:3000` }));

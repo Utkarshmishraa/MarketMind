@@ -19,6 +19,13 @@ const nextConfig = {
     // Next's default proxy timeout is 30 s; some Athena reads (news refresh, scans) take longer.
     proxyTimeout: Number(process.env.MIA_PROXY_TIMEOUT_MS || 120000),
   },
+  // T-290 / FT-36: no other site may frame MIA (the Athena embed of the dashboard is same-origin).
+  async headers() {
+    return [{ source: '/:path*', headers: [
+      { key: 'X-Frame-Options', value: 'SAMEORIGIN' },
+      { key: 'Content-Security-Policy', value: "frame-ancestors 'self'" },
+    ] }];
+  },
   async rewrites() {
     return [
       {source: '/mia-backend/athena/:path*', destination: `${ATHENA_INTERNAL_URL}/:path*`},

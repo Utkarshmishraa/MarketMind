@@ -19,6 +19,8 @@ from collections import Counter
 from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
 
+from replay_lab.baseline import rate_block
+
 IST = timezone(timedelta(hours=5, minutes=30))
 ROOT = Path(__file__).resolve().parents[2]
 HORIZONS = (5, 10, 15, 30, 60)
@@ -132,6 +134,9 @@ def ideas_for(conn: sqlite3.Connection | None, day: str, minute_dir: Path) -> di
         return {"ideas": len(group), "outcomes": dict(Counter(i["outcome"] for i in group)), "closed_with_result": len(results),
                 "hit_rate": round(sum(1 for r in results if r > 0) / len(results), 2) if results else None,
                 "median_result_pct": round(statistics.median(results), 2) if results else None,
+                # T-293 (additive): this rate is "result > 0" on a few ideas, with no stop/target geometry here, so
+                # no no-skill baseline exists: the block says so instead of showing a bare percentage.
+                "baseline": rate_block(sum(1 for r in results if r > 0), len(results), label="hit rate"),
                 "result_basis": "option premium" if kind == "OPTION" else "stock price"}
     return {"available": True, "items": items, "count": len(items),
             "by_kind": {k: stats(k) for k in sorted({i["kind"] for i in items if i["kind"]})},
@@ -170,7 +175,7 @@ def render(day: str, mode: str, d: dict, i: dict, ops: dict) -> str:
         lines.append(f"- {i['count']} ideas")
         for kind, st in i["by_kind"].items():
             lines.append(f"- {kind}: {st['ideas']} ideas · outcomes {st['outcomes']} · closed with result {st['closed_with_result']} · "
-                         f"hit rate {st['hit_rate']} · median result {st['median_result_pct']} % ({st['result_basis']})")
+                         f"{st['baseline']['text']} · median result {st['median_result_pct']} % ({st['result_basis']})")
         if i["bars_missing_for"]:
             lines.append(f"- Minute bars missing for: {', '.join(i['bars_missing_for'])} (archive them, then re-run)")
         lines += ["", "| Entry | Symbol | Kind | Side | AI | Outcome | Result % | +5m | +15m | +30m | +60m | MFE 60m | MAE 60m |",

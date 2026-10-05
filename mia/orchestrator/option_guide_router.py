@@ -1,0 +1,57 @@
+"""GET /api/orchestrator/option-guide: the information-only option selection guide (R-092 / T-316).
+
+Reads the option chain from the Kite-built Insight data service over loopback (INSIGHT_OPTION_BASE_URL, default
+:8004); never calls Kite or any broker. Never raises on upstream trouble: the answer is {"available": false, "reason"}.
+"""
+from __future__ import annotations
+
+import os
+import re
+from datetime import datetime, timezone
+
+import httpx
+from fastapi import APIRouter, HTTPException, Query
+
+from orchestrator import option_guide
+
+_SYMBOL = re.compile(r"^[A-Z0-9][A-Z0-9&_-]{0,29}$")
+
+
+def build_router(insight_base_url: str | None = None, client_factory=None, cfg: dict | None = None, clock=None) -> APIRouter:
+    api = APIRouter()
+    config = cfg if cfg is not None else option_guide.load_config()
+    now_fn = clock or (lambda: datetime.now(timezone.utc))
+
+    def base() -> str:
+        return (insight_base_url or os.environ.get("INSIGHT_OPTION_BASE_URL") or "http://127.0.0.1:8004").rstrip("/")
+
+    @api.get("/api/orchestrator/option-guide")
+    async def option_guide_endpoint(symbol: str = Query("NIFTY", max_length=30), side: str = Query(..., pattern="^(BUY|SELL)$"),
+                                    stop: float = Query(..., gt=0), entry: float | None = Query(None, gt=0),
+                                    expiry: str | None = Query(None, pattern=r"^\d{4}-\d{2}-\d{2}$"),
+                                    exit_minutes: int | None = Query(None, ge=1, le=1440),
+                                    hold_trading_days: int = Query(0, ge=0, le=30),
+                                    realised_loss: float = Query(0.0, ge=0), open_risk: float = Query(0.0, ge=0)):
+        symbol = symbol.strip().upper()
+        if not _SYMBOL.match(symbol):
+            raise HTTPException(422, "Invalid symbol")
+        url = f"{base()}/api/market/option-chain/{symbol}" + (f"?expiry={expiry}" if expiry else "")
+        chain = None
+        try:
+            factory = client_factory or (lambda timeout: httpx.AsyncClient(timeout=timeout))
+            async with factory(5.0) as client:
+                response = await client.get(url)
+                chain = response.json() if response.status_code == 200 else None
+        except Exception:   # noqa: BLE001 - upstream trouble is an answer, not an error
+            chain = None
+        if not isinstance(chain, dict) or chain.get("symbol") not in (None, symbol):
+            return {"information_only": True, "disclaimer": option_guide.DISCLAIMER, "available": False,
+                    "underlying": symbol, "reason": "INSIGHT_UNREACHABLE_OR_NO_CHAIN"}
+        now = now_fn()
+        history = option_guide.stored_atm_iv(symbol, now.astimezone(option_guide.IST).date().isoformat(), config)
+        return option_guide.build_guide(chain, symbol=symbol, direction=side, entry=entry, stop=stop, now=now, cfg=config,
+                                        expiry_requested=expiry, exit_minutes=exit_minutes,
+                                        hold_trading_days=hold_trading_days, realised_loss=realised_loss,
+                                        open_risk=open_risk, iv_history=history)
+
+    return api

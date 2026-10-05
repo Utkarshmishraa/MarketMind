@@ -5,6 +5,7 @@ import { backendFetch, getBacktestRuns, runBacktest, syncKnowledge, getKnowledge
 import { aiadKnowledgeUrl } from '@/lib/aiad';
 import styles from './ResearchWorkspace.module.css';
 import PageHeader from './ui/PageHeader';
+import { istStamp } from '@/lib/ist-format';
 
 const message = (error, fallback) => error instanceof Error ? error.message : fallback;
 const list = value => Array.isArray(value) ? value : [];
@@ -156,7 +157,7 @@ export default function ResearchWorkspace() {
             {!historyLoading && !historyError && runs.length === 0 && <p className={styles.hint}>No backtest runs returned yet.</p>}
             {runs.map((run, index) => <article className={styles.savedRun} key={run.id ?? index}>
               <div className={styles.row}><strong>{run.symbol || 'Symbol unavailable'}</strong><span>{run.strategyName || run.strategy || 'Strategy unavailable'}</span></div>
-              <small>{run.startDate || 'Start unavailable'} → {run.endDate || 'End unavailable'} · Saved {run.runTime || 'time unavailable'}</small>
+              <small>{run.startDate || 'Start unavailable'} → {run.endDate || 'End unavailable'} · Saved {istStamp(run.runTime) || run.runTime || 'time unavailable'}</small>
               {(run.summary || run.note) && <p>{run.summary || run.note}</p>}
               {(run.metrics || run.winRate != null || run.trades != null || run.profitFactor != null) && <Metrics run={run} />}
               {run.id != null && <button type="button" disabled={opening !== null || running} onClick={() => openRun(run)}>{opening === run.id ? 'Opening…' : `Open run ${run.id}`}</button>}

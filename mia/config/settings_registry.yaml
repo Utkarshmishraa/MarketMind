@@ -2322,6 +2322,21 @@ settings:
   status: NOT_APPLICABLE
   decided_by: ARCHITECT
   how_to_change: Edit deploy/ops.conf outside the freeze window (08:30-15:45 on trading days); ask Claude, the change is logged.
+- id: ops.disk_stores
+  group: ops
+  source:
+    kind: conf
+    file: deploy/ops.conf
+    key: DISK_STORES
+  default: replay_lab=/opt/marketmind/mia/replay_lab/data market_minds=/opt/marketmind/mia/replay_lab/data/market_minds mia_state=/var/lib/mia marketmind_state=/var/lib/marketmind logs=/var/log/marketmind journald=/var/log/journal aiad_data=/var/lib/aiad sqlite_dbs=/var/lib/mia/**/*.db*
+  label: Disk guard stores
+  meaning: Folders whose size and growth per day the disk guard reports (name=path, space separated).
+  unit: paths
+  range: any
+  risk_class: OPERATIONS
+  status: NOT_APPLICABLE
+  decided_by: ARCHITECT
+  how_to_change: Edit deploy/ops.conf outside the freeze window (08:30-15:45 on trading days); ask Claude, the change is logged.
 - id: ops.clock_warn
   group: ops
   source:
@@ -2861,6 +2876,26 @@ settings:
   status: UNCALIBRATED
   decided_by: ARCHITECT
   how_to_change: 'Ask Claude: changes go through the validated config route (T-187) and are logged.'
+- id: ops.reporting_baseline
+  group: ops
+  source:
+    kind: yaml
+    file: mia/config/validation.yaml
+    path: reporting
+  default:
+    min_n: 30
+    ci_level: 0.95
+    bootstrap_samples: 2000
+    bootstrap_seed: 293
+    shuffle_max_starts: 2000
+  label: Reporting baseline
+  meaning: A hit rate is only shown with its sample size, the no-skill baseline and an interval; below the minimum sample it is replaced by "n too small". Reporting only, no trading effect.
+  unit: block
+  range: counts / share
+  risk_class: DISPLAY
+  status: UNCALIBRATED
+  decided_by: ARCHITECT
+  how_to_change: 'Ask Claude: changes go through the validated config route (T-187) and are logged.'
 - id: ops.validation_promotion
   group: ops
   source:
@@ -3093,6 +3128,51 @@ settings:
   meaning: Browser origins allowed to call the services.
   unit: list
   range: origins
+  risk_class: SAFETY_LIMIT
+  status: NOT_APPLICABLE
+  decided_by: ARCHITECT
+  how_to_change: 'Service environment on the machine (set by the installer); ask Claude: changes are logged and need a restart outside market hours.'
+- id: safety.phone_writes
+  group: safety
+  source:
+    kind: env
+    name: MIA_WEB_PHONE_WRITES
+    service: athena-client
+  default: 'read-only'
+  label: Phone writes
+  meaning: Phone sessions (home Wi-Fi gateway) are read-only (approvals and other changes are refused with 403 until HTTPS exists). Set to allow only after TLS is set up.
+  unit: mode
+  range: read-only | allow
+  risk_class: SAFETY_LIMIT
+  status: NOT_APPLICABLE
+  decided_by: ARCHITECT
+  how_to_change: 'Service environment on the machine (set by the installer); ask Claude: changes are logged and need a restart outside market hours.'
+- id: safety.clock_warn
+  group: safety
+  source:
+    kind: env
+    name: MIA_CLOCK_WARN_SECONDS
+    service: orchestrator
+  default: '2'
+  label: Clock offset warning
+  meaning: Warn when the system clock differs from the reference (chrony, or a server Date header) by more than this.
+  unit: seconds
+  range: 0.5-30
+  risk_class: SAFETY_LIMIT
+  status: NOT_APPLICABLE
+  decided_by: ARCHITECT
+  how_to_change: 'Service environment on the machine (set by the installer); ask Claude: changes are logged and need a restart outside market hours.'
+- id: safety.config_snapshot_check
+  group: safety
+  source:
+    kind: env
+    name: MIA_CONFIG_SNAPSHOT_CHECK_SECONDS
+    service: orchestrator
+  default: '30'
+  label: Config change check interval
+  meaning: How often the Orchestrator compares mia/config/*.yaml with the session snapshot (CONFIG_CHANGED_MID_SESSION event).
+  unit: seconds
+  range: 5-600
   risk_class: SAFETY_LIMIT
   status: NOT_APPLICABLE
   decided_by: ARCHITECT
@@ -3868,6 +3948,127 @@ settings:
   status: UNCALIBRATED
   decided_by: ARCHITECT
   how_to_change: 'Ask Claude: changes go through the validated config route (T-187) and are logged.'
+- id: limits.risk_budget
+  group: limits
+  source:
+    kind: yaml
+    file: mia/config/risk_budget.yaml
+    path: risk_budget
+  default:
+    confirmed_by_user: false
+    risk_pct: 1.0
+    risk_pct_min: 0.5
+    risk_pct_max: 2.0
+    daily_limit_r: 3
+    max_capital_per_trade_pct: 4
+    max_capital_per_trade_pct_min: 1
+    max_capital_per_trade_pct_max: 30
+    equity:
+      manual_rupees: null
+      source_url: null
+      timeout_seconds: 3
+    allowance:
+      include_costs: true
+      include_slippage: true
+    expectancy:
+      wilson_z: 1.645
+      kelly_fraction: 0.25
+  label: Capital-based risk budget (proposed, not confirmed)
+  meaning: 'Computed, displayed sizing only (T-323). 1R = risk percent x account equity; the daily limit = daily_limit_r x 1R; the effective limit is the LOWER of the calculated value and the rupee ceilings above, which still decide. Capital deployed per trade is capped at max_capital_per_trade_pct of equity (your decision 6 Oct 2026: 4, allowed 1-30; supersedes 15); the smaller of the risk-based and capital-based lots wins. confirmed_by_user stays false until you confirm the percent after seeing the computed 1R. Equity unknown shows as unknown, never guessed.'
+  unit: block
+  range: risk_pct 0.5-2.0; daily_limit_r > 0
+  risk_class: SAFETY_LIMIT
+  status: DECISION_PENDING
+  decided_by: USER
+  how_to_change: 'Ask Claude: changes go through the validated config route (T-187) and are logged.'
+  note: Design agreed 5 Oct 2026 (T-323, R-092). Information only; no enforcement change.
+- id: rules.option_guide_model
+  group: rules
+  source:
+    kind: yaml
+    file: mia/config/option_guide.yaml
+    path: model
+  default:
+    risk_free_rate: 0.065
+    iv_min_pct: 5.0
+    iv_max_pct: 80.0
+  label: 'Option guide: pricing model'
+  meaning: Risk-free rate for the Black-Scholes Greeks and the IV range outside which the chain IV is treated as missing (Greeks then show n/a). Information only.
+  unit: block
+  range: rate 0-0.2; IV percent 1-200
+  risk_class: DISPLAY
+  status: UNCALIBRATED
+  decided_by: ARCHITECT
+  how_to_change: 'Ask Claude: changes go through the validated config route (T-187) and are logged.'
+  note: T-316 / R-092. Nothing here selects, ranks or approves a contract.
+- id: rules.option_guide_plan
+  group: rules
+  source:
+    kind: yaml
+    file: mia/config/option_guide.yaml
+    path: plan
+  default:
+    default_exit_minutes: 60
+    spread_width_steps: 2
+  label: 'Option guide: planned exit and spread width'
+  meaning: Minutes from now to the planned exit when none is given (theta cost horizon) and the debit-spread short leg distance in strike steps (multi-day horizon only).
+  unit: block
+  range: minutes 1-1440; steps 1-10
+  risk_class: DISPLAY
+  status: UNCALIBRATED
+  decided_by: ARCHITECT
+  how_to_change: 'Ask Claude: changes go through the validated config route (T-187) and are logged.'
+- id: rules.option_guide_flags
+  group: rules
+  source:
+    kind: yaml
+    file: mia/config/option_guide.yaml
+    path: flags
+  default:
+    delta_low: 0.2
+    delta_high: 0.7
+    iv_percentile_high: 80
+  label: 'Option guide: warning flags'
+  meaning: Absolute delta below/above which DELTA_TOO_LOW / DELTA_HIGH is shown, and the IV percentile at or above which IV_PERCENTILE_HIGH is shown. Flags annotate; they never block.
+  unit: block
+  range: delta 0-1; percentile 0-100
+  risk_class: DISPLAY
+  status: UNCALIBRATED
+  decided_by: ARCHITECT
+  how_to_change: 'Ask Claude: changes go through the validated config route (T-187) and are logged.'
+- id: data.option_guide_iv_history
+  group: data
+  source:
+    kind: yaml
+    file: mia/config/option_guide.yaml
+    path: iv_history
+  default:
+    min_days: 20
+    db: ''
+  label: 'Option guide: IV history'
+  meaning: Stored sessions needed before an IV percentile is shown (otherwise null) and the snapshots database to read (empty = the Insight data cache, read-only).
+  unit: block
+  range: days 5-250
+  risk_class: DISPLAY
+  status: UNCALIBRATED
+  decided_by: ARCHITECT
+  how_to_change: 'Ask Claude: changes go through the validated config route (T-187) and are logged.'
+- id: data.event_calendar
+  group: data
+  source:
+    kind: yaml
+    file: mia/config/event_calendar.yaml
+    path: events
+  default: []
+  label: 'Event calendar (RBI policy, Budget, results)'
+  meaning: Dated events the option guide flags as EVENT_IN_WINDOW. Ships empty; add entries only from a primary source. Annotates, never blocks.
+  unit: list
+  range: date, kind, label, symbols, source per entry
+  risk_class: DISPLAY
+  status: NOT_APPLICABLE
+  decided_by: ARCHITECT
+  how_to_change: 'Edit mia/config/event_calendar.yaml (see the schema in its header); no restart of trading logic is involved.'
+  note: T-320 / R-092. No dates are invented.
 ignored:
 - file: '*'
   pattern: schema_version

@@ -228,7 +228,9 @@ describe('server verdict, sizing and day summary (no client-side advice)', () =>
     expect(dayLine({ trades: 3, open_legs: 1, realised: null, unrealised: 12, total: null })).toBe('3 closed · 1 open · realised — · open +₹12.00 · day —');
   });
   it('labels retired rule events', () => {
-    expect(eventLabel({ type: 'LIMIT_STOP_ADVISED' })).toBe('LIMIT_STOP_ADVISED (retired rule)');
-    expect(eventLabel({ type: 'STOP_HIT' })).toBe('STOP_HIT');
+    expect(eventLabel({ type: 'LIMIT_STOP_ADVISED' })).toBe('Limit stop advised (retired rule)');
+    expect(eventLabel({ type: 'STOP_HIT' })).toBe('Stop hit');
+    expect(eventLabel({ type: 'PERSONAL_OPENED' })).toBe('Personal opened');   // FT-40: no raw enum names
+    expect(eventLabel({})).toBe(DASH);
   });
 });

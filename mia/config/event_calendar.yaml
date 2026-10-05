@@ -1,0 +1,19 @@
+# Event calendar for the option selection guide (T-320): events that can move an option inside the holding window.
+# SHIPS EMPTY ON PURPOSE: no date is invented. Add an entry only from a primary source (RBI / NSE / Union Budget /
+# the company's own announcement) and record that source. The guide only flags EVENT_IN_WINDOW; it never blocks.
+#
+# Entry schema (all fields required except symbols):
+#   - date: "YYYY-MM-DD"        # IST calendar day of the event
+#     kind: RBI_POLICY          # RBI_POLICY | BUDGET | RESULTS | OTHER
+#     label: "free text shown to the user"
+#     symbols: []               # empty or omitted = market-wide; otherwise the underlyings it applies to, e.g. [RELIANCE]
+#     source: "primary-source URL or reference"
+#
+# Example (commented out, not a real date):
+#   - date: "2099-01-01"
+#     kind: RESULTS
+#     label: "Example Ltd quarterly results"
+#     symbols: [EXAMPLE]
+#     source: "company announcement"
+schema_version: 1
+events: []

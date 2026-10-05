@@ -37,6 +37,7 @@ run() {   # name, directory, command...
 }
 
 run "orchestrator+replay" "$WORK/mia" "$MIA_PY" -m pytest orchestrator/tests -q -p no:cacheprovider
+run "import boundaries (ADR-8)" "$WORK/mia" "$MIA_PY" -m pytest orchestrator/tests/test_t290_t289_hardening.py -q -p no:cacheprovider -k "imports"
 [ -d "$WORK/mia/insight_data/tests" ] && run "insight_data" "$WORK/mia" "$MIA_PY" -m pytest insight_data/tests -q -p no:cacheprovider
 for d in trade_tracker/tests market_observability/tests signal_engine/tests tests; do
   [ -d "$WORK/mia/$d" ] && run "mia-$d" "$WORK/mia" "$MIA_PY" -m pytest "$d" -q -p no:cacheprovider

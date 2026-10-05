@@ -61,3 +61,13 @@ backtest_gate:
   # The gate's own as-of track record in the report: the last N months, cells recomputed as of each month start.
   track_record_months: 6
   report_file: backtest/gate_report.json
+
+# T-293 reporting baseline (replay_lab/baseline.py). Reporting only: nothing here changes how ideas are generated
+# or gated. Every T1 / hit rate shown to a user carries n, the no-skill baseline and an interval; below min_n the
+# rate is replaced by "n too small". UNCALIBRATED (n >= 30 is the usual rule of thumb).
+reporting:
+  min_n: 30
+  ci_level: 0.95
+  bootstrap_samples: 2000
+  bootstrap_seed: 293
+  shuffle_max_starts: 2000

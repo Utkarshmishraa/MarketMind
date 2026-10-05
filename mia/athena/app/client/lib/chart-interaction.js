@@ -1,0 +1,117 @@
+// T-284 / A-13 / FT-16: one wheel and keyboard policy for every chart in the Athena client, matching the
+// Orchestrator dashboard's MIA_CHART (docs/reviews/2026-10/04-ui-ux.md section 5).
+//   - plain wheel is never consumed: the page scrolls;
+//   - Ctrl / Cmd + wheel zooms time around the pointer, Shift + wheel pans time;
+//   - a click focuses the chart (outline + chip "Chart focused · Esc to release"); while focused, plain wheel
+//     zooms, arrows pan, + / - zoom, R resets, Esc releases. Focus is never taken automatically.
+// Display only: nothing here touches data, orders or storage (the hint counter is a per-browser convenience).
+
+export const CHART_SCROLL = { mouseWheel: false, pressedMouseMove: true, horzTouchDrag: false, vertTouchDrag: false };
+export const CHART_SCALE = { mouseWheel: false, pinch: true, axisPressedMouseMove: true };
+export const WHEEL_HINT_KEY = 'mia.chart.wheelHintShown';
+export const WHEEL_HINT_MAX = 3;
+export const ZOOM_FACTOR = 1.18;
+export const PAN_FRACTION = 0.1;
+export const RELEASE_DELAY_MS = 3000;
+
+// Merge the policy over any caller options so no chart can switch the wheel back on.
+export function chartInteractionOptions(options = {}) {
+  return {
+    ...options,
+    handleScroll: { ...(options.handleScroll || {}), ...CHART_SCROLL },
+    handleScale: { ...(options.handleScale || {}), ...CHART_SCALE },
+  };
+}
+
+function zoomRange(chart, factor, anchorX, container) {
+  const scale = chart.timeScale();
+  const range = scale.getVisibleLogicalRange();
+  if (!range) return;
+  let at = (range.from + range.to) / 2;
+  if (Number.isFinite(anchorX)) {
+    const left = container.getBoundingClientRect ? container.getBoundingClientRect().left : 0;
+    const logical = scale.coordinateToLogical(anchorX - left);
+    if (logical != null) at = logical;
+  }
+  scale.setVisibleLogicalRange({ from: at - (at - range.from) * factor, to: at + (range.to - at) * factor });
+}
+
+function panRange(chart, direction) {
+  const scale = chart.timeScale();
+  const range = scale.getVisibleLogicalRange();
+  if (!range) return;
+  const step = (range.to - range.from) * PAN_FRACTION * direction;
+  scale.setVisibleLogicalRange({ from: range.from + step, to: range.to + step });
+}
+
+// Returns a cleanup function. `doc` and `storage` are injectable for tests.
+export function wireChartInteraction(chart, container, { doc = globalThis.document, storage, setTimer = setTimeout, clearTimer = clearTimeout } = {}) {
+  if (!chart || !container || !container.addEventListener || !doc) return () => {};
+  const store = storage ?? (() => { try { return globalThis.localStorage; } catch { return null; } })();
+  const hintCount = () => { try { return Number(store?.getItem(WHEEL_HINT_KEY)) || 0; } catch { return 0; } };
+  const bumpHint = () => { try { store?.setItem(WHEEL_HINT_KEY, String(hintCount() + 1)); } catch { /* convenience only */ } };
+
+  if (container.style && !container.style.position) container.style.position = 'relative';
+  container.classList?.add('mia-chart');
+  if (container.setAttribute) container.setAttribute('tabindex', '0');   // reachable by keyboard; never focused automatically
+  const chip = doc.createElement('div');
+  chip.className = 'mia-chart-chip';
+  chip.setAttribute?.('role', 'status');
+  chip.hidden = true;
+  container.appendChild?.(chip);
+
+  let focused = false, hintTimer = null, leaveTimer = null;
+  const say = (text, ms) => {
+    chip.textContent = text; chip.hidden = false; clearTimer(hintTimer);
+    if (ms) hintTimer = setTimer(() => { chip.hidden = !focused; if (focused) chip.textContent = 'Chart focused · Esc to release'; }, ms);
+  };
+  const focus = () => { focused = true; container.classList?.add('chart-focused'); say('Chart focused · Esc to release', 0); };
+  const release = () => { focused = false; container.classList?.remove('chart-focused'); chip.hidden = true; clearTimer(leaveTimer); };
+
+  const onWheel = event => {
+    if (event.ctrlKey || event.metaKey || focused) {
+      event.preventDefault();
+      zoomRange(chart, event.deltaY > 0 ? ZOOM_FACTOR : 1 / ZOOM_FACTOR, event.clientX, container);
+      return;
+    }
+    if (event.shiftKey) {
+      event.preventDefault();
+      panRange(chart, (event.deltaY || event.deltaX) > 0 ? 1 : -1);
+      return;
+    }
+    if (hintCount() < WHEEL_HINT_MAX && chip.hidden) { bumpHint(); say('Ctrl + scroll to zoom · or click the chart first', 2000); }
+    // plain wheel: neither prevented nor consumed, so the page scrolls
+  };
+  const onKey = event => {
+    if (event.key === 'Escape') { if (focused) release(); return; }
+    if (!focused) return;
+    const tag = String(event.target?.tagName || '').toUpperCase();
+    if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') return;   // typing elsewhere never pans the chart
+    const map = { ArrowLeft: () => panRange(chart, -1), ArrowRight: () => panRange(chart, 1),
+      '+': () => zoomRange(chart, 1 / ZOOM_FACTOR), '=': () => zoomRange(chart, 1 / ZOOM_FACTOR),
+      '-': () => zoomRange(chart, ZOOM_FACTOR), r: () => chart.timeScale().fitContent(), R: () => chart.timeScale().fitContent() };
+    const act = map[event.key];
+    if (act) { event.preventDefault(); act(); }
+  };
+  const onDown = () => { if (!focused) focus(); };
+  const onLeave = () => { clearTimer(leaveTimer); if (focused) leaveTimer = setTimer(release, RELEASE_DELAY_MS); };
+  const onEnter = () => clearTimer(leaveTimer);
+  const onDocDown = event => { if (focused && !container.contains(event.target)) release(); };
+
+  container.addEventListener('wheel', onWheel, { passive: false });
+  container.addEventListener('mousedown', onDown);
+  container.addEventListener('mouseleave', onLeave);
+  container.addEventListener('mouseenter', onEnter);
+  doc.addEventListener('keydown', onKey);
+  doc.addEventListener('mousedown', onDocDown);
+  return () => {
+    clearTimer(hintTimer); clearTimer(leaveTimer);
+    container.removeEventListener('wheel', onWheel);
+    container.removeEventListener('mousedown', onDown);
+    container.removeEventListener('mouseleave', onLeave);
+    container.removeEventListener('mouseenter', onEnter);
+    doc.removeEventListener('keydown', onKey);
+    doc.removeEventListener('mousedown', onDocDown);
+    chip.remove?.();
+  };
+}

@@ -6,9 +6,10 @@ import {banListHint,batchAlertLines,schedulerJobCards} from '@/lib/batch-health'
 import styles from './WorkspaceOperations.module.css';
 import PageHeader from './ui/PageHeader';
 import BanListPanel from './BanListPanel';
+import {istStamp} from '@/lib/ist-format';
 
 // F7-14: unambiguous dates ("5 Oct 2026, 09:15 am"), not 5/10/2026 which reads as May 10 to half the readers.
-const when=value=>value?new Date(value).toLocaleString('en-IN',{timeZone:'Asia/Kolkata',day:'numeric',month:'short',year:'numeric',hour:'2-digit',minute:'2-digit',second:'2-digit'}):'Not recorded';
+const when=value=>istStamp(value,true)||'Not recorded';   // FT-32: one IST stamp with the zone
 export default function BatchWorkspace(){
   const [data,setData]=useState(null),[reports,setReports]=useState([]),[errors,setErrors]=useState([]),[selected,setSelected]=useState('news-ingestion'),[busy,setBusy]=useState(false),[reportsLoaded,setReportsLoaded]=useState(false),[health,setHealth]=useState(null);
   useEffect(()=>{let active=true,loading=false;async function load(){if(loading||document.hidden)return;loading=true;setBusy(true);const results=await Promise.allSettled([getBatchOverview(),getDailyDecisionReports(),getBatchHealth()]);if(active){const failures=[];if(results[0].status==='fulfilled')setData(results[0].value);else failures.push('Athena job status unavailable');if(results[1].status==='fulfilled'){setReports(results[1].value.items||results[1].value.summaries||[]);setReportsLoaded(true);}else failures.push('Orchestrator reports unavailable');if(results[2].status==='fulfilled')setHealth(results[2].value);else failures.push('Orchestrator batch health unavailable (after-close job failures cannot be shown)');setErrors(failures);setBusy(false);}loading=false;}load();const timer=setInterval(load,30000);
