@@ -38,12 +38,17 @@ export function useOrchestratorIdeas() {
   return {...state, reload: load};
 }
 
-// NSE index levels relayed by the Orchestrator from Project Insight; independent of the Kite session.
+// T-213: index levels, India VIX and breadth from MIA's Kite-built Insight data service (:8004), relayed by the
+// Orchestrator with its verdict (status, source timestamp). Not the remote reference feed. A failed refresh keeps
+// the last values and its reason (e.g. "Kite session expired"); the strip then marks every tile stale.
 export function useInsightIndices() {
   const [state, setState] = useState({data: null, error: ''});
   const load = useCallback(async () => {
-    try { setState({data: await getJson(`${ORCHESTRATOR_URL}/api/providers/fyers/market/indices`), error: ''}); }
-    catch { setState(previous => ({...previous, error: 'Index feed unavailable'})); }
+    try { setState({data: await getJson(`${ORCHESTRATOR_URL}/api/market/indices`), error: ''}); }
+    catch (error) {
+      const reason = error?.name === 'AbortError' ? 'Index feed timed out' : error?.message || 'Index feed unavailable';
+      setState(previous => ({...previous, error: reason}));
+    }
   }, []);
   usePolling(load, 60_000);
   return state;

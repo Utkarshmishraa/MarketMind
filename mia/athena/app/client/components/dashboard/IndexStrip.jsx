@@ -1,7 +1,7 @@
 'use client';
 import styles from './Dashboard.module.css';
 import {HoverRows} from './HoverCard';
-import {direction, isNum, pct, price} from './format';
+import {direction, isNum, istDateTime, pct, price} from './format';
 
 const SHORT = {NIFTY: 'Nifty 50', BANKNIFTY: 'Bank Nifty', FINNIFTY: 'Fin Nifty', MIDCPNIFTY: 'Midcap Select'};
 // Kite instrument names for the same indices, so a tile can switch the heatmap universe.
@@ -18,12 +18,29 @@ function RangeBar({low, high, last, previous}) {
   );
 }
 
+// T-213: the Orchestrator verdict on the Kite-built Insight feed decides "live", never the upstream label alone:
+// live only when the status is VALID, a source timestamp exists and the last refresh succeeded.
+export function stripVerdict(feed) {
+  const verdict = feed?.data?.orchestrator || {};
+  const status = verdict.status || 'UNVERIFIED';
+  const live = status === 'VALID' && Boolean(verdict.observed_at) && !feed?.error;
+  const upstream = feed?.data?.source;
+  const label = verdict.label || (upstream ? `Insight (${upstream}, unverified)` : 'Insight data (Kite)');
+  return {
+    live, stale: !live, label,
+    asOf: verdict.observed_at ? istDateTime(verdict.observed_at) : 'Not supplied by source',
+    statusText: live ? 'Live' : `Not live (${feed?.error ? 'refresh failed' : status})`,
+    note: feed?.error ? `Refresh failed: ${feed.error}. Showing the last received values.` : verdict.note || '',
+  };
+}
+
 export default function IndexStrip({feed, selected, onSelect, hover}) {
   const rows = feed.data?.indices || [];
   const vix = feed.data?.vix, breadth = feed.data?.breadth;
-  const source = feed.data?.source ? `NSE via Insight (${feed.data.source})` : 'Insight';
-  // The Orchestrator verdict, not the upstream label, decides whether a level is live.
-  const stale = feed.data?.orchestrator?.status !== 'VALID';
+  const verdict = stripVerdict(feed);
+  const {stale} = verdict;
+  const status = [['Source', verdict.label], ['As of', verdict.asOf], ['Status', verdict.statusText]];
+  const footer = verdict.note && <small>{verdict.note}</small>;
   if (!rows.length) {
     return <section className={styles.indexStrip} aria-label="Index levels"><div className={styles.stripEmpty}>{feed.error || 'Loading index levels…'}</div></section>;
   }
@@ -40,9 +57,11 @@ export default function IndexStrip({feed, selected, onSelect, hover}) {
               <HoverRows rows={[
                 ['Last', price(row.last)], ['Change', `${price(Math.abs(row.change))} (${pct(row.percent_change)})`],
                 ['Open', price(row.open)], ['High · Low', `${price(row.high)} · ${price(row.low)}`],
-                ['Prev close', price(row.previous_close)], ['Source', source], ['Quote time', row.timestamp || 'Not supplied by source'],
-                ['Status', stale ? `Not live (${feed.data?.orchestrator?.status || 'unverified'})` : 'Live'],
+                ['Prev close', price(row.previous_close)], ['Source', verdict.label],
+                ['Quote time', row.timestamp ? istDateTime(row.timestamp) || row.timestamp : 'Not supplied by source'],
+                ['Status', verdict.statusText],
               ]} />
+              {footer}
               <small>{stale ? 'Last received level — not a current price. ' : ''}{kite ? 'Click to load its companies in the heatmap.' : 'Index level only.'}</small>
             </>)}>
             <span className={styles.tileLabel}>{SHORT[row.symbol] || row.name}</span>
@@ -53,8 +72,8 @@ export default function IndexStrip({feed, selected, onSelect, hover}) {
         );
       })}
       {vix && (
-        <div className={styles.indexTile} data-dir="flat" tabIndex={0}
-          {...hover.bind(<><strong>India VIX</strong><HoverRows rows={[['Level', price(vix.current)], ['Change', `${price(Math.abs(vix.change))} (${pct(vix.percent_change)})`], ['Reading', Number(vix.current) > 20 ? 'Elevated expected volatility' : Number(vix.current) < 13 ? 'Low expected volatility' : 'Normal range'], ['Source', source]]} /></>)}>
+        <div className={styles.indexTile} data-dir="flat" data-stale={stale || undefined} tabIndex={0}
+          {...hover.bind(<><strong>India VIX</strong><HoverRows rows={[['Level', price(vix.current)], ['Change', `${price(Math.abs(vix.change))} (${pct(vix.percent_change)})`], ['Reading', Number(vix.current) > 20 ? 'Elevated expected volatility' : Number(vix.current) < 13 ? 'Low expected volatility' : 'Normal range'], ...status]} />{footer}{stale && <small>Last received level — not a current reading.</small>}</>)}>
           <span className={styles.tileLabel}>India VIX</span>
           <span className={styles.tileValue}>{price(vix.current)}</span>
           <span className={styles.tileChange}>{pct(vix.percent_change)}</span>
@@ -62,11 +81,11 @@ export default function IndexStrip({feed, selected, onSelect, hover}) {
         </div>
       )}
       {breadth && (
-        <div className={`${styles.indexTile} ${styles.breadthTile}`} tabIndex={0}
-          {...hover.bind(<><strong>Market breadth</strong><HoverRows rows={[['Advancing', breadth.advances], ['Declining', breadth.declines], ['A/D ratio', breadth.ratio], ['Source', source]]} /></>)}>
+        <div className={`${styles.indexTile} ${styles.breadthTile}`} data-stale={stale || undefined} tabIndex={0}
+          {...hover.bind(<><strong>Market breadth (NIFTY 50)</strong><HoverRows rows={[['Advancing', breadth.advances], ['Declining', breadth.declines], ['A/D ratio', breadth.ratio ?? '—'], ...(breadth.constituents_quoted != null ? [['Quoted', breadth.constituents_quoted]] : []), ...status]} />{footer}{stale && <small>Counts from the last received quotes — not current.</small>}</>)}>
           <span className={styles.tileLabel}>Breadth</span>
           <span className={styles.tileValue}>{breadth.advances}<em>▲</em> {breadth.declines}<em>▼</em></span>
-          <span className={styles.tileChange}>A/D {breadth.ratio}</span>
+          <span className={styles.tileChange}>A/D {breadth.ratio ?? '—'}</span>
           <div className={styles.split} aria-hidden="true"><b style={{flex: breadth.advances}} /><i style={{flex: breadth.declines}} /></div>
         </div>
       )}

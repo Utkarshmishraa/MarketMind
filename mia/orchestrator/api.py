@@ -17,7 +17,7 @@ from orchestrator.engine import DecisionEngine, providers_agree
 from orchestrator.forecast import ForecastEngine
 from orchestrator.levels import LevelTracker
 from orchestrator.pipeline import run_analysis
-from orchestrator.providers import ProviderError, ProviderManager
+from orchestrator.providers import AUTH_FAILED, ProviderError, ProviderManager, kite_token_state
 from orchestrator.risk import RiskEngine
 from orchestrator.storage import Repository, utc_iso
 from orchestrator.replay import ReplayRequest, KiteReplayRequest, replay_day, fetch_replay_session
@@ -546,58 +546,118 @@ def create_app(
 
     @app.get("/health")
     async def health() -> dict[str, Any]:
-        """Aggregated platform health — checks all configured services."""
-        import time
+        """Aggregated platform health — checks all configured services.
+
+        T-212: `zerodha` is the Kite session state from the last Kite call (connected / expired / unverified /
+        unconfigured), not merely "a token is stored"; an expired session makes the platform degraded, before the
+        open too. `insight` is MIA's Kite-built Insight data service (INSIGHT_OPTION_BASE_URL, :8004) and is healthy
+        only while its Kite token is valid; the remote reference feed (INSIGHT_API_BASE_URL) is `insight_reference`."""
+        import asyncio as _asyncio
         now = datetime.now(timezone.utc)
         results: dict[str, str] = {"orchestrator": "healthy"}
+        details: dict[str, str] = {}
 
         async def _probe(url: str, key: str) -> None:
             try:
-                async with httpx.AsyncClient(timeout=3) as c:
-                    r = await c.get(url)
-                    results[key] = "healthy" if r.status_code < 400 else "degraded"
+                r = await manager.client.get(url, timeout=3)
+                results[key] = "healthy" if r.status_code < 400 else "degraded"
             except Exception:
                 results[key] = "unreachable"
 
+        insight_witness: dict[str, Any] = {}
+
+        async def _probe_insight_data(base: str) -> None:
+            try:
+                r = await manager.client.get(f"{base}/health", timeout=3)
+                body = r.json() if r.status_code < 400 else {}
+            except Exception:
+                results["insight"], details["insight"] = "unreachable", "Insight data service (Kite) did not answer"
+                return
+            if r.status_code >= 400 or not isinstance(body, dict):
+                results["insight"], details["insight"] = "degraded", f"Insight data service returned HTTP {r.status_code}"
+                return
+            state = body.get("kite_token_state")
+            if state is None:   # older service: only "token stored" is known
+                state = "UNVERIFIED" if body.get("kite_logged_in") and not body.get("last_error") else "UNREACHABLE"
+            insight_witness.update(state=state, detail=body.get("kite_token_detail"))
+            results["insight"] = "healthy" if state == "VALID" else "degraded"
+            details["insight"] = body.get("kite_token_detail") or f"Kite token state: {state}"
+
+        async def _probe_reference(base: str) -> None:
+            try:
+                r = await manager.client.get(f"{base}{config.insight_fyers_status_path or '/api/fyers/status'}", timeout=3)
+                body = r.json() if r.status_code < 400 else {}
+            except Exception:
+                results["insight_reference"] = "unreachable"
+                return
+            token_valid = body.get("token_valid") if isinstance(body, dict) else None
+            results["insight_reference"] = ("degraded" if r.status_code >= 400 else "token_expired" if token_valid is False
+                                            else "healthy" if token_valid is True else "reachable")
+
         athena_base = config.athena_api_url if hasattr(config, "athena_api_url") else "http://127.0.0.1:8000"
-        insight_base = config.insight_base_url if config.insight_base_url else None
+        insight_data_base = config.insight_option_base_url
+        reference_base = config.insight_base_url
         tracker_base = config.tracker_url if hasattr(config, "tracker_url") else "http://127.0.0.1:8002"
 
-        import asyncio as _asyncio
         probes = [
             _probe(f"{athena_base}/health", "athena"),
             _probe(f"{tracker_base}/api/tracker/status", "tracker"),
         ]
-        if insight_base:
-            probes.append(_probe(f"{insight_base}/api/fyers/status", "insight"))
+        if insight_data_base:
+            probes.append(_probe_insight_data(insight_data_base))
+        if reference_base:
+            probes.append(_probe_reference(reference_base))
         await _asyncio.gather(*probes, return_exceptions=True)
 
         try:
             key, token = manager.zerodha_credentials()
-            zerodha = "configured" if key and token else "unconfigured"
+            has_credentials: bool | None = bool(key and token)
         except (ProviderError, OSError):
-            zerodha = "unavailable"
+            has_credentials = None
+        if has_credentials is None:
+            kite = {"state": "unavailable", "checked_at": None, "detail": "Kite credential file could not be read"}
+        else:
+            env_file = config.athena_kite_env_file
+            try:
+                saved_at = datetime.fromtimestamp(env_file.stat().st_mtime, timezone.utc) if env_file.is_file() else None
+            except OSError:
+                saved_at = None
+            row = next((r for r in repo.provider_health() if r["source"] == "ZERODHA"), None)
+            kite = kite_token_state(row, has_credentials=has_credentials, now=now, credentials_saved_at=saved_at)
+            # No recent Orchestrator call: the Insight data service checks the same session file.
+            witness = insight_witness.get("state")
+            if kite["state"] == "unverified" and witness in {"VALID", "EXPIRED"}:
+                kite = {**kite, "state": "connected" if witness == "VALID" else "expired",
+                        "detail": f"{insight_witness.get('detail') or witness} (checked by the Insight data service)"}
+        zerodha = kite["state"]
         last_dec = repo.latest_decision()
         last_update = last_dec.get("created_at") if last_dec else None
 
         # Required services decide the platform state; optional ones are reported but do not; deferred ones
-        # are deliberately off (T-088 / T-070).
+        # are deliberately off (T-088 / T-070). An expired Kite session also degrades it (T-212).
         required = ["orchestrator", "athena", "tracker"]
-        optional = ["insight"] if insight_base else []
-        overall = "healthy" if all(results.get(name) == "healthy" for name in required) else "degraded"
+        optional = ["insight"] if insight_data_base else []
+        reference = ["insight_reference"] if reference_base else []
+        overall = ("healthy" if all(results.get(name) == "healthy" for name in required) and zerodha != "expired"
+                   else "degraded")
 
         return {
             "platform": overall,
             "required": required,
             "optional": optional,
+            "reference": reference,
             "deferred": ["notifier", "telegram"],
             "version": build_info("orchestrator"),
             "orchestrator": "healthy",
             "athena": results.get("athena", "unreachable"),
-            "insight": results.get("insight", "unreachable"),
+            "insight": results.get("insight", "unreachable" if insight_data_base else "unconfigured"),
+            "insight_detail": details.get("insight") or (None if insight_data_base else "INSIGHT_OPTION_BASE_URL is not set"),
+            "insight_reference": results.get("insight_reference", "unconfigured"),
             "tracker": results.get("tracker", "unreachable"),
             "notifier": "deferred",
             "zerodha": zerodha,
+            "zerodha_detail": kite["detail"],
+            "zerodha_checked_at": kite["checked_at"],
             "telegram": "disabled",
             "last_market_update": last_update,
             "as_of": utc_iso(now),
@@ -632,8 +692,19 @@ def create_app(
             row["role"] = (f"pass-through of {upstream.split('/')[0].strip().title()} ({upstream})" if "/" in upstream
                            else "direct broker feed (Kite)" if row["source"] == "ZERODHA" else "direct feed")
             row["market_session"] = session_now.value
+            error = str(row.get("last_error") or "")
             if row["status"] == "VALID":
                 row["interpretation"] = "Live and fresh"
+            elif error == AUTH_FAILED:
+                # T-212 / F4: an auth failure is an outage whatever the session; it must be fixed before the open.
+                row["interpretation"] = ("Outage: Kite rejected the session token, log in again from MIA Settings"
+                                         if row["source"] == "ZERODHA" else
+                                         "Outage: the upstream rejected its credentials, its session needs a new login")
+            elif row["status"] == "UNCONFIGURED":
+                row["interpretation"] = "Not configured"
+            elif row["status"] == "DISCONNECTED" and not market_open:
+                row["interpretation"] = (f"Outage: provider unreachable ({error or 'no detail'}), "
+                                         "not explained by the closed market")
             elif not market_open:
                 row["interpretation"] = "Market closed: no fresh quotes are expected (not an outage)"
             else:
@@ -669,12 +740,34 @@ def create_app(
 
     @app.get("/api/providers/fyers/market/indices")
     async def fyers_indices() -> dict[str, Any]:
+        """Pass-through of the remote reference feed (the FYERS cross-check). The dashboard strip reads
+        /api/market/indices (Kite) instead (T-213)."""
         try:
-            return dict(await manager.fetch_fyers_indices())
+            body = dict(await manager.fetch_fyers_indices())
         except ProviderError as exc:
             status_code = (
                 503 if exc.status.value in {"UNCONFIGURED", "DELAYED"} else 502
             )
+            raise HTTPException(status_code=status_code, detail=str(exc)) from exc
+        # T-213: an upstream *_LIVE label without any source timestamp is not evidence of a live feed.
+        rows = body.get("indices") if isinstance(body.get("indices"), list) else []
+        stamped = any(body.get(k) for k in ("timestamp", "updatedAt", "as_of")) or any(
+            isinstance(r, dict) and r.get("timestamp") for r in rows)
+        if not stamped:
+            verdict = dict(body.get("orchestrator") or {})
+            body["orchestrator"] = {**verdict, "observed_at": None, "received_at": verdict.get("observed_at"),
+                                    "label_verified": False,
+                                    "note": f"Upstream label '{body.get('source')}' has no source timestamp: not verified live"}
+        return body
+
+    @app.get("/api/market/indices")
+    async def market_indices() -> dict[str, Any]:
+        """T-213: index levels, India VIX and breadth from MIA's Kite-built Insight data service (:8004), with the
+        Orchestrator's verdict (status, source timestamp, age). The dashboard index strip reads this."""
+        try:
+            return await manager.fetch_kite_indices()
+        except ProviderError as exc:
+            status_code = 502 if exc.status.value == "INVALID" else 503
             raise HTTPException(status_code=status_code, detail=str(exc)) from exc
 
     @app.get("/api/market/quotes")

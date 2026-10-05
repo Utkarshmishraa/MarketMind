@@ -6,7 +6,7 @@ import re
 import time
 from collections.abc import Awaitable, Callable, Mapping
 from dataclasses import replace
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from typing import Any
 from urllib.parse import quote as _url_quote
 from zoneinfo import ZoneInfo
@@ -33,6 +33,64 @@ class ProviderError(RuntimeError):
     ) -> None:
         super().__init__(message)
         self.status = status
+
+
+# T-212: the message a 401/403 leaves in provider_health.last_error; health and the provider interpretation read it.
+AUTH_FAILED = "Provider authentication failed"
+# Failures that happen before the provider has judged the credentials: they say nothing about the token.
+_NOT_JUDGED = ("Provider request timed out", "Provider request failed", "Provider returned an unexpected redirect",
+               "Provider rate limit reached", "Provider returned HTTP ")
+_IST = ZoneInfo("Asia/Kolkata")
+_ONE_DAY = timedelta(days=1)
+
+
+def kite_reset_at(now: datetime) -> datetime:
+    """The latest 06:00 IST at or before `now`: Kite resets access tokens daily at that time."""
+    local = now.astimezone(_IST)
+    reset = local.replace(hour=6, minute=0, second=0, microsecond=0)
+    return reset if local >= reset else reset - _ONE_DAY
+
+
+def kite_token_state(
+    row: Mapping[str, Any] | None,
+    *,
+    has_credentials: bool,
+    now: datetime,
+    credentials_saved_at: datetime | None = None,
+) -> dict[str, Any]:
+    """T-212: Kite session state from the Orchestrator's last Kite call (the ZERODHA provider_health row).
+
+    connected  — Kite accepted the token on a call made since today's 06:00 IST reset (even if the quote was stale)
+    expired    — Kite answered 401/403 (TokenException) to the last call: log in again
+    unverified — no call since the reset or since the last login, or the call failed before Kite judged the token
+    unconfigured — no API key / access token stored
+    """
+    if not has_credentials:
+        return {"state": "unconfigured", "checked_at": None,
+                "detail": "No Kite API key / access token stored: log in from MIA Settings"}
+    attempted = (row or {}).get("last_attempt_at")
+    if not attempted:
+        return {"state": "unverified", "checked_at": None,
+                "detail": "Token stored but no Kite call has checked it yet"}
+    attempted_at = datetime.fromisoformat(str(attempted)).astimezone(timezone.utc)
+    error = str((row or {}).get("last_error") or "")
+    result = {"checked_at": utc_iso(attempted_at)}
+    if credentials_saved_at and credentials_saved_at > attempted_at:
+        return {**result, "state": "unverified",
+                "detail": "A new Kite login was saved after the last Kite call; not checked yet"}
+    if error == AUTH_FAILED:
+        return {**result, "state": "expired",
+                "detail": "Kite rejected the access token (HTTP 401/403 TokenException) on the last call: "
+                          "log in again from MIA Settings"}
+    if error.startswith(_NOT_JUDGED):
+        return {**result, "state": "unverified",
+                "detail": f"Last Kite call failed before Kite checked the token: {error}"}
+    if error.startswith("Zerodha credentials"):
+        return {**result, "state": "unconfigured", "detail": error}
+    if attempted_at < kite_reset_at(now):
+        return {**result, "state": "unverified",
+                "detail": "Last Kite call was before today's 06:00 IST token reset"}
+    return {**result, "state": "connected", "detail": "Kite accepted the access token on the last call"}
 
 
 def _aware_provider_time(value: object, *, local_exchange_time: bool = False) -> str:
@@ -152,9 +210,7 @@ class ProviderManager:
                 "Provider returned an unexpected redirect", DataStatus.INVALID
             )
         if response.status_code in (401, 403):
-            raise ProviderError(
-                "Provider authentication failed", DataStatus.DISCONNECTED
-            )
+            raise ProviderError(AUTH_FAILED, DataStatus.DISCONNECTED)
         if response.status_code == 429:
             raise ProviderError("Provider rate limit reached", DataStatus.DELAYED)
         if response.status_code < 200 or response.status_code >= 300:
@@ -230,6 +286,87 @@ class ProviderManager:
                 "mode": snapshot.metadata.mode.value,
                 "observed_at": utc_iso(snapshot.metadata.observed_at),
                 "upstream": "INSIGHT / " + upstream,
+            },
+        }
+
+    async def fetch_kite_indices(self) -> dict[str, Any]:
+        """T-213: index levels, India VIX and breadth from MIA's Kite-built Insight data service
+        (INSIGHT_OPTION_BASE_URL, :8004) for the dashboard strip. No fallback to the remote reference feed.
+
+        Unlike the FYERS cross-check (fetch_fyers_indices) a closed-market payload is returned, but labelled:
+        `orchestrator.status` is VALID only for a *_LIVE source with a source timestamp inside the freshness
+        limit; `observed_at` is the newest source timestamp or null, never the receipt time."""
+        base = self.settings.insight_option_base_url
+        if not base:
+            raise ProviderError(
+                "Kite-built Insight data service is not configured (INSIGHT_OPTION_BASE_URL)",
+                DataStatus.UNCONFIGURED,
+            )
+        path = self.settings.insight_market_path
+        if not path.startswith("/") or path.startswith("//"):
+            raise ValueError("Insight API paths must be local absolute paths")
+        try:
+            response = await self.client.get(f"{base}{path}")
+        except httpx.HTTPError as exc:
+            raise ProviderError(
+                "Insight data service (Kite) is unreachable", DataStatus.DISCONNECTED
+            ) from exc
+        try:
+            payload = response.json()
+        except ValueError:
+            payload = None
+        if response.status_code != 200:
+            upstream_status = payload.get("status") if isinstance(payload, Mapping) else None
+            if upstream_status == "TOKEN_EXPIRED":
+                raise ProviderError(
+                    "Kite session expired: log in again from MIA Settings", DataStatus.DISCONNECTED
+                )
+            if upstream_status == "UNCONFIGURED":
+                raise ProviderError(
+                    "Kite is not logged in: log in from MIA Settings", DataStatus.UNCONFIGURED
+                )
+            raise ProviderError(
+                f"Insight data service (Kite) returned HTTP {response.status_code}", DataStatus.DISCONNECTED
+            )
+        if not isinstance(payload, Mapping) or not isinstance(payload.get("indices"), list):
+            raise ProviderError("Insight data service returned no index rows", DataStatus.INVALID)
+
+        now = datetime.now(timezone.utc)
+        stamps: list[datetime] = []
+        for row in payload["indices"]:
+            raw = row.get("timestamp") if isinstance(row, Mapping) else None
+            if not raw:
+                continue
+            try:
+                stamps.append(datetime.fromisoformat(_aware_provider_time(raw)))
+            except ProviderError:
+                continue          # a row without a usable zone is not evidence of freshness
+        observed = max(stamps) if stamps else None
+        upstream = str(payload.get("source") or "").strip().upper()
+        age = (now - observed.astimezone(timezone.utc)).total_seconds() if observed else None
+        if observed is None:
+            status, note = DataStatus.MISSING, "No source timestamp: not live"
+        elif age < -5:
+            status, note = DataStatus.INVALID, "Source timestamp is in the future"
+        elif not upstream.endswith("_LIVE"):
+            status, note = DataStatus.DELAYED, "Market closed: last session's values"
+        elif age > self.settings.freshness_seconds:
+            status, note = DataStatus.STALE, "Older than the freshness limit"
+        else:
+            status, note = DataStatus.VALID, "Live"
+        provider = str(payload.get("provider") or "KITE")
+        return {
+            **{key: payload[key] for key in ("source", "provider", "indices", "vix", "breadth") if key in payload},
+            "orchestrator": {
+                "feed": "INSIGHT_DATA",
+                "label": f"Kite via MIA Insight data ({upstream or 'unlabelled'})"
+                         if provider == "KITE" else f"{provider} via MIA Insight data ({upstream or 'unlabelled'})",
+                "status": status.value,
+                "note": note,
+                "observed_at": utc_iso(observed) if observed else None,
+                "age_seconds": round(age, 1) if age is not None else None,
+                "received_at": utc_iso(now),
+                "upstream": f"INSIGHT_DATA / {provider} / {upstream or 'UNLABELLED'}",
             },
         }
 
