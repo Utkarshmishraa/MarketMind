@@ -55,12 +55,15 @@ PYTHONPATH="$WORK/aiad/src" run "aiad" "$WORK/aiad" "$AIAD_PY" -m pytest tests -
 # using the deployed (Linux) node_modules. Missing tooling is reported as SKIP, never as PASS.
 CLIENT_NM="${CLIENT_NM:-/opt/marketmind/mia/athena/app/client/node_modules}"
 AIAD_WEB_NM="${AIAD_WEB_NM:-/opt/marketmind/aiad/apps/web/node_modules}"
+link_modules() {   # per-entry links: tools write caches (node_modules/.vite) into the work copy, not the deploy
+  mkdir -p "$2"; for entry in "$1"/* "$1"/.bin; do ln -s "$entry" "$2/$(basename "$entry")"; done
+}
 if [ -x "$CLIENT_NM/.bin/vitest" ]; then
-  ln -s "$CLIENT_NM" "$WORK/mia/athena/app/client/node_modules"
+  link_modules "$CLIENT_NM" "$WORK/mia/athena/app/client/node_modules"
   run "mia-client vitest" "$WORK/mia/athena/app/client" timeout 600 ./node_modules/.bin/vitest run
 else echo "[SKIP] mia-client vitest — no node_modules at $CLIENT_NM"; fi
 if [ -x "$AIAD_WEB_NM/.bin/tsc" ]; then
-  ln -s "$AIAD_WEB_NM" "$WORK/aiad/apps/web/node_modules"
+  link_modules "$AIAD_WEB_NM" "$WORK/aiad/apps/web/node_modules"
   run "aiad-web typecheck" "$WORK/aiad/apps/web" timeout 600 ./node_modules/.bin/tsc --noEmit
 else echo "[SKIP] aiad-web typecheck — no node_modules at $AIAD_WEB_NM"; fi
 
