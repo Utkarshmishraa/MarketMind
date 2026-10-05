@@ -264,3 +264,56 @@ export async function importTradebook(file, fetcher) {
   // No Content-Type header: the browser sets the multipart boundary.
   return call(fetcher, `${athenaBaseUrl()}/broker/kite/tradebook/import`, { method: 'POST', body }, 'Athena');
 }
+
+// What to do now (user, 5 Oct 2026: "stoploss and targets — or tell directly to exit"). Decision support from the
+// position's own rule levels, LTP and the per-trade rupee limit the Tracker reports (risk.yaml); nothing here is
+// configured in the browser and nothing places an order. Returns null when the levels or LTP are unknown.
+//   EXIT    — LTP at/through the stop or trailing stop, at/through the last target, or the open loss already
+//             exceeds the per-trade limit.
+//   BOOK    — T1 or later reached: book part and keep the trailing stop.
+//   TIGHTEN — the rule stop risks more than the per-trade limit: the stop that keeps the loss inside the limit.
+//   HOLD    — inside the plan.
+export function positionAdvice(p = {}) {
+  const lv = p.levels || {};
+  const ltp = num(p.ltp), entry = num(p.avg_price), stop = num(lv.stop), trail = num(lv.trailing_stop);
+  if (ltp == null || stop == null || entry == null) return null;
+  const qty = num(p.quantity);
+  const short = (qty != null && qty < 0) || stop > entry;
+  const s = short ? -1 : 1;
+  const targets = (Array.isArray(lv.targets) ? lv.targets : []).map(num).filter(v => v != null);
+  const risk = p.risk || {};
+  const limit = num(risk.per_trade_limit);
+  const units = qty == null ? null : Math.abs(qty);
+  const activeStop = trail != null && s * (trail - stop) > 0 ? trail : stop;
+  if (s * (ltp - activeStop) <= 0) {
+    return { action: 'EXIT', tone: 'bad', headline: `Exit — LTP ${fmtPrice(ltp)} is at or through the ${activeStop === trail ? 'trailing stop' : 'stop'} ${fmtPrice(activeStop)}`,
+      stop: activeStop };
+  }
+  if (limit != null && units) {
+    const openLoss = s * (entry - ltp) * units;
+    if (openLoss >= limit) {
+      return { action: 'EXIT', tone: 'bad', stop: activeStop,
+        headline: `Exit — open loss ${fmtRupees(-openLoss)} is beyond the per-trade limit ${fmtRupees(limit, { signed: false })}` };
+    }
+  }
+  const reached = targets.filter(t => s * (ltp - t) >= 0).length;
+  if (targets.length && reached === targets.length) {
+    return { action: 'EXIT', tone: 'good', stop: activeStop,
+      headline: `Book the rest — every target reached (T${targets.length} ${fmtPrice(targets[targets.length - 1])})` };
+  }
+  if (reached > 0) {
+    const keep = trail != null ? trail : entry;
+    return { action: 'BOOK', tone: 'good', stop: keep,
+      headline: `Book part at T${reached}; keep the rest with stop ${fmtPrice(keep)}${trail == null ? ' (entry)' : ' (trailing)'} · next T${reached + 1} ${fmtPrice(targets[reached])}` };
+  }
+  if (limit != null && units && risk.within_limit === false) {
+    const limitStop = entry - s * (limit / units);
+    if (s * (limitStop - activeStop) > 0) {
+      return { action: 'TIGHTEN', tone: 'warn', stop: limitStop,
+        headline: `Hold with a tighter stop ${fmtPrice(limitStop)} — the rule stop ${fmtPrice(activeStop)} risks ${fmtRupees(risk.rupees_to_stop, { signed: false })}, above the ${fmtRupees(limit, { signed: false })} limit`
+          + (targets.length ? ` · T1 ${fmtPrice(targets[0])}` : '') };
+    }
+  }
+  return { action: 'HOLD', tone: undefined, stop: activeStop,
+    headline: `Hold — stop ${fmtPrice(activeStop)}${targets.length ? ` · T1 ${fmtPrice(targets[0])}` : ''}` };
+}

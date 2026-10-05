@@ -395,7 +395,9 @@
 
   function renderApproaching() {
     const rows = ['buy', 'sell'].flatMap(key => (lastTop?.stocks?.[key] || []).filter(r => r.status === 'APPROACHING'));
-    pendingStrip.replaceChildren(el('h3', null, `Approaching stock setups (not triggered) · ${mode === 'live' ? rows.length : '—'}`));
+    const scanDay = lastTop?.scan?.as_of || lastTop?.as_of;
+    pendingStrip.replaceChildren(el('h3', null, `Approaching stock setups (not triggered) · ${mode === 'live' ? rows.length : '—'}`
+      + (mode === 'live' && scanDay ? ` · from the ${scanDay} close scan — trigger levels to watch, not live signals` : '')));
     if (mode !== 'live') {
       pendingStrip.appendChild(el('span', 'idea-empty', 'Approaching setups come from the live daily scan; the replay lists triggered ideas only.'));
       return;
@@ -529,8 +531,17 @@
     const response = await fetch(`/api/orchestrator/inbox/${encodeURIComponent(item.event_id)}/${action}?mode=${mode}`,
       {method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify({note: '', override_reason: overrideReason})});
     const data = await window.readMarketJson(response);
-    row.querySelector('.inbox-state').textContent = response.ok ? data.status + (data.forward_status ? ` · ${data.forward_status}` : '') : (data.detail || 'failed');
-    if (response.ok) row.querySelectorAll('button').forEach(b => { b.disabled = true; });
+    const state = row.querySelector('.inbox-state');
+    if (response.ok) {
+      // Say what happened: the buttons grey out on success, which alone looked like "nothing happened" (user, 5 Oct).
+      const sent = data.forward_status ? ` · ${data.forward_status}` : '';
+      const why = item.category === 'PERSONAL_TRADE' ? 'acknowledged — your own position, nothing is sent or traded'
+        : mode === 'replay' ? 'recorded — TEST item, never forwarded' : 'recorded — Telegram forwarding is OFF, nothing was sent';
+      state.textContent = `✓ ${data.status || action.toUpperCase()}${sent} · ${why}`;
+      state.classList.add(action === 'approve' ? 'is-done' : 'is-rejected');
+      row.querySelectorAll('.inbox-actions button, .override-box button').forEach(b => b.remove());
+      row.querySelector('.override-box')?.remove();
+    } else state.textContent = `✗ ${data.detail || `${action} failed (${response.status})`}`;
     } catch (error) {
       row.querySelector('.inbox-state').textContent = `Request failed: ${error.message}. You can retry.`;
     }

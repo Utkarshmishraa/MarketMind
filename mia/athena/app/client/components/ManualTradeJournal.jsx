@@ -3,12 +3,17 @@
 import { Fragment, cloneElement, useCallback, useEffect, useId, useMemo, useState } from 'react';
 import { backendFetch } from '@/lib/api-client';
 import { trackerBaseUrl } from '@/lib/backend-transport';
+import { LEVELS_LABEL, PERSONAL_LABEL, fmtInt, fmtPrice, fmtRupees, fmtTime, syncPersonal, toneOf } from '@/lib/personal-trades';
+import { KITE_EMPTY, REFRESH_MS, headerCounts, kiteProblem, loadKiteToday, syncResult } from '@/lib/journal-view';
 import { useOrchestratorIdeas } from './dashboard/useDashboardData';
+import CopyKiteSymbol from './personal/CopyKiteSymbol';
 import styles from './ManualTradeJournal.module.css';
 
 // T-166 manual trade journal. Records what the user traded by hand, as evidence for the post-market review.
 // It never places, sizes, approves or rejects anything; MIA stays in SHADOW. Records carry source "MANUAL".
 // The Trade Tracker owns the data (SQLite, /api/tracker/manual-trades), reached through the T-129 same-origin proxy.
+// User 5 Oct 2026: trades already in the Kite account fill the top section automatically (Tracker personal endpoints,
+// read-only); the manual form is only for trades outside this Kite account and stays collapsed by default.
 const TRACKER_URL = trackerBaseUrl();
 
 const IST_TIME = { timeZone: 'Asia/Kolkata', hour: '2-digit', minute: '2-digit', hour12: false };
@@ -50,6 +55,71 @@ function Warned({ warning, children }) {
   </span>;
 }
 
+// Today's personal positions and closed trades from the Kite account (Trade Tracker personal ledger). Read-only.
+function KiteToday({ onView }) {
+  const [view, setView] = useState(null);
+  const [error, setError] = useState('');
+  const [syncing, setSyncing] = useState(false);
+  const [syncMsg, setSyncMsg] = useState('');
+
+  const load = useCallback(async () => {
+    try { const v = await loadKiteToday(backendFetch); setView(v); setError(v.error); onView(v); }
+    catch (e) { setError(kiteProblem(e)); }
+  }, [onView]);
+
+  // Refresh every 30 s while the page is visible, and at once when it becomes visible again.
+  useEffect(() => {
+    load();
+    const tick = () => { if (document.visibilityState === 'visible') load(); };
+    const timer = setInterval(tick, REFRESH_MS);
+    document.addEventListener('visibilitychange', tick);
+    return () => { clearInterval(timer); document.removeEventListener('visibilitychange', tick); };
+  }, [load]);
+
+  async function sync() {
+    setSyncing(true); setSyncMsg('');
+    try { setSyncMsg(syncResult(await syncPersonal(backendFetch))); await load(); }
+    catch (e) { setSyncMsg(kiteProblem(e)); }
+    finally { setSyncing(false); }
+  }
+
+  const rows = view?.rows || [];
+  return <section aria-labelledby="kite-today-title" className={styles.kite}>
+    <div className={styles.subhead}>
+      <h3 id="kite-today-title" className={styles.subtitle}>From your Kite account (automatic)</h3>
+      <span className={styles.meta}>{view?.asOf ? `as of ${fmtTime(view.asOf)} IST · ` : ''}refreshes every 30 s</span>
+      <button type="button" className={styles.small} onClick={sync} disabled={syncing}
+        title="Ask the Trade Tracker to read Kite positions now (read-only; places nothing)">{syncing ? 'Syncing…' : 'Sync from Kite'}</button>
+    </div>
+    {error && <p role="alert" className={styles.error}>{error}</p>}
+    {view?.syncNote && !error && <p role="alert" className={styles.error}>{view.syncNote}</p>}
+    {syncMsg && <p role="status" className={styles.message}>{syncMsg}</p>}
+    {!view ? (!error && <p className={styles.empty}>Loading…</p>)
+      : rows.length === 0 ? <p className={styles.empty}>{KITE_EMPTY}</p>
+      : <div className={styles.tableWrap}>
+        <table className={styles.table}>
+          <caption className={styles.srOnly}>{PERSONAL_LABEL}s today from the Kite account, via the Trade Tracker. {LEVELS_LABEL}.</caption>
+          <thead><tr><th scope="col">Contract</th><th scope="col" className={styles.num}>Qty</th><th scope="col" className={styles.num}>Avg</th>
+            <th scope="col" className={styles.num}>LTP / exit</th><th scope="col" className={styles.num}>P&amp;L</th></tr></thead>
+          <tbody>
+            {rows.map(r => <tr key={r.key}>
+              <td className={styles.contract}>
+                <span className={styles.name}>{r.name}</span>
+                <span className={r.state === 'OPEN' ? styles.stateOpen : styles.stateClosed}>{r.state === 'OPEN' ? 'open' : `closed ${fmtTime(r.at)}`}</span>
+                <CopyKiteSymbol symbol={r.symbol} exchange={r.exchange} />
+                {r.levels && <small title={`${r.levels} · ${r.levelsLabel}`}>{r.levels}</small>}
+              </td>
+              <td className={styles.num}>{fmtInt(r.quantity)}</td>
+              <td className={styles.num}>{fmtPrice(r.entry)}</td>
+              <td className={styles.num} title={r.markLabel}>{fmtPrice(r.mark)}<small className={styles.markLabel}>{r.markLabel}</small></td>
+              <td className={styles.num} data-tone={toneOf(r.pnl)} title={r.pnlBasis}>{fmtRupees(r.pnl)}</td>
+            </tr>)}
+          </tbody>
+        </table>
+      </div>}
+  </section>;
+}
+
 const EMPTY = { ideaId: '', contract: '', lots: '1', lotSize: '', entryTime: '', entryPrice: '', exitTime: '', exitPrice: '', reason: '', note: '' };
 
 function validTime(hhmm) {
@@ -66,6 +136,7 @@ export default function ManualTradeJournal({ session: sessionProp }) {
   const [saving, setSaving] = useState(false);
   const [exitFor, setExitFor] = useState(null);
   const [exitForm, setExitForm] = useState({ time: '', price: '' });
+  const [kite, setKite] = useState(null);
 
   const load = useCallback(async () => {
     try { setData(await tracker(`/api/tracker/manual-trades?session=${encodeURIComponent(session)}`)); setError(''); }
@@ -138,16 +209,26 @@ export default function ManualTradeJournal({ session: sessionProp }) {
   const items = data?.items || [];
   const summary = data?.summary;
   const tone = v => (v > 0 ? 'up' : v < 0 ? 'down' : undefined);
+  const counts = headerCounts(kite, summary);
 
   return <section aria-labelledby="manual-journal-title" className={styles.panel}>
     <header className={styles.head}>
-      <h2 id="manual-journal-title" className={styles.title}>Manual trades <span className={styles.session}>{session}</span></h2>
-      <span className={styles.badge} title="Records what you traded yourself. MIA stays in SHADOW; nothing is placed, sized or approved.">MANUAL · evidence only</span>
-      {summary && <span className={styles.total} title={summary.pnl_basis}>
-        {summary.count} trade{summary.count === 1 ? '' : 's'}{summary.open ? ` · ${summary.open} open` : ''} · <b data-tone={tone(summary.gross_pnl_rupees)}>{rupees(summary.gross_pnl_rupees)}</b> gross
-      </span>}
+      <h2 id="manual-journal-title" className={styles.title}>Today&apos;s trades <span className={styles.session}>{session}</span></h2>
+      <span className={styles.totals}>
+        {counts.kite && <span className={styles.total} title="Personal trades read from the Kite account (P&L: open unrealised + closed net where costs are known)">
+          {counts.kite} · <b data-tone={toneOf(counts.kitePnl)}>{fmtRupees(counts.kitePnl)}</b></span>}
+        {counts.manual && <span className={styles.total} title={summary.pnl_basis}>
+          {counts.manual} · <b data-tone={tone(counts.manualPnl)}>{rupees(counts.manualPnl)}</b> gross</span>}
+      </span>
     </header>
 
+    <KiteToday onView={setKite} />
+
+    <details className={styles.manual}>
+      <summary className={styles.manualSummary}>
+        <span>Add a trade not in this Kite account</span>
+        <span className={styles.badge} title="Records what you traded yourself elsewhere. MIA stays in SHADOW; nothing is placed, sized or approved.">MANUAL · evidence only</span>
+      </summary>
     <form onSubmit={record} className={styles.form} aria-label="Record a manual trade">
       <label className={styles.span3}>Contract
         <input required maxLength={80} value={form.contract} onChange={set('contract')} placeholder="e.g. NIFTY 25000 CE 7 Oct" />
@@ -173,13 +254,13 @@ export default function ManualTradeJournal({ session: sessionProp }) {
         </Warned>
       </div>
     </form>
+    {items.length === 0 && <p className={styles.empty}>{data ? 'No manual trades recorded for this session.' : (error ? '' : 'Loading…')}</p>}
+    </details>
 
     {error && <p role="alert" className={styles.error}>{error}</p>}
     {message && <p role="status" className={styles.message}>{message}</p>}
 
-    {items.length === 0
-      ? <p className={styles.empty}>{data ? 'No manual trades recorded for this session.' : (error ? '' : 'Loading…')}</p>
-      : <div className={styles.tableWrap}>
+    {items.length > 0 && <div className={styles.tableWrap}>
         <table className={styles.table}>
           <thead><tr><th scope="col">In → out</th><th scope="col">Contract</th><th scope="col" className={styles.num}>Qty</th>
             <th scope="col" className={styles.num}>Entry</th><th scope="col" className={styles.num}>Exit</th><th scope="col" className={styles.num}>P&amp;L</th><th scope="col"><span className={styles.srOnly}>Actions</span></th></tr></thead>
@@ -216,6 +297,6 @@ export default function ManualTradeJournal({ session: sessionProp }) {
           </tbody>
         </table>
       </div>}
-    <p className={styles.foot}>P&amp;L is gross (exit − entry) × lots × lot size, before brokerage, taxes and slippage. These records never feed MIA's risk limits or approvals.</p>
+    <p className={styles.foot}>Kite rows are read-only from your account. Manual P&amp;L is gross (exit − entry) × lots × lot size, before brokerage, taxes and slippage. These records never feed MIA's risk limits or approvals.</p>
   </section>;
 }
