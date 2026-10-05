@@ -265,6 +265,8 @@ def test_pick_model_configured_model_and_resident_win(monkeypatch):
 def test_keep_alive_comes_from_env_only_when_not_given(monkeypatch):
     from aiad.providers.ollama_provider import _build_body
     kw = dict(max_tokens=8, num_ctx=None, json_mode=False, runtime_options=None, stream=False)
+    # Outside the market-session window (else the session keep-alive applies and the test depends on the clock).
+    monkeypatch.setenv("AIAD_MARKET_WINDOW_IST", "")
     monkeypatch.delenv("AIAD_KEEP_ALIVE", raising=False)
     assert "keep_alive" not in _build_body("m", [], **kw)
     monkeypatch.setenv("AIAD_KEEP_ALIVE", "2h")
