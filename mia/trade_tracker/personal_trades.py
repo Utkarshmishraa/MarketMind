@@ -63,6 +63,9 @@ class PersonalConfig:
     """Every interval, window and threshold comes from the environment (defaults documented in PERSONAL_TRADES.md)."""
     enabled: bool = field(default_factory=lambda: _env("PERSONAL_TRADES_ENABLED", "true").lower() in {"1", "true", "yes"})
     poll_seconds: float = field(default_factory=lambda: _float_env("PERSONAL_TRADES_POLL_SECONDS", 60))
+    # Outside the session positions and levels still load (user, 5 Oct: a carried position must show before the
+    # open); price alerts (stop/target/trail) only run in session hours, so a stale close never raises one.
+    offhours_seconds: float = field(default_factory=lambda: _float_env("PERSONAL_TRADES_OFFHOURS_SECONDS", 900))
     athena_base: str = field(default_factory=lambda: _env("ATHENA_API_BASE_URL", "http://127.0.0.1:8000").rstrip("/"))
     orchestrator_base: str = field(default_factory=lambda: _env("ORCHESTRATOR_API_BASE_URL",
                                                                 "http://127.0.0.1:8001").rstrip("/"))
@@ -227,10 +230,12 @@ class PersonalTracker:
         return body if isinstance(body, dict) else {"status": "UNAVAILABLE", "reasons": ["invalid levels body"]}
 
     # ── one poll ──
-    async def sync_once(self, now: datetime | None = None) -> dict:
+    async def sync_once(self, now: datetime | None = None, price_alerts: bool | None = None) -> dict:
         async with self._lock:
             self.initialize()
             now = now or datetime.now(timezone.utc)
+            if price_alerts is None:
+                price_alerts = market_open(now, self.cfg)[0]
             async with self._client() as client:
                 try:
                     body = await self._fetch_positions(client)
@@ -238,7 +243,7 @@ class PersonalTracker:
                     self.state.update(last_sync_at=_iso(now), last_sync_status="DEGRADED", last_error=str(exc)[:300])
                     log.warning("personal_positions_unavailable error=%s", type(exc).__name__)
                     return dict(self.state)
-                summary = await self._apply(client, body, now)
+                summary = await self._apply(client, body, now, price_alerts)
             self.state.update(last_sync_at=_iso(now), last_sync_status="OK", last_error=None, **summary)
             await self.deliver_pending()
             return dict(self.state)
@@ -253,7 +258,7 @@ class PersonalTracker:
                 "ltp": _num(row.get("last_price")), "pnl": _num(row.get("pnl")),
                 "side": "BUY" if (quantity or 0) > 0 else "SELL"}
 
-    async def _apply(self, client: httpx.AsyncClient, body: dict, now: datetime) -> dict:
+    async def _apply(self, client: httpx.AsyncClient, body: dict, now: datetime, price_alerts: bool = True) -> dict:
         opened = closed = 0
         current = {position_key(r): r for r in body["open"] if r.get("quantity")}
         net = {position_key(r): r for r in body["net"]}
@@ -291,7 +296,11 @@ class PersonalTracker:
                 if entry_changed and pos.get("levels"):
                     pos["levels_requested_at"] = None  # position changed: ask again
             await self._ensure_levels(client, pos, now)
-            await self._check(client, pos, now)
+            if price_alerts:
+                await self._check(client, pos, now)
+            else:
+                with self.repo.connect() as conn:
+                    self._save(conn, pos, now)
         return {"open_positions": len(current), "opened": opened, "closed": closed}
 
     async def _ensure_levels(self, client, pos: dict, now: datetime) -> None:
@@ -412,9 +421,13 @@ class PersonalTracker:
                 is_open, reason = market_open(now, self.cfg)
                 self.state["market"] = reason
                 if self.cfg.enabled and is_open:
-                    await self.sync_once(now)
+                    await self.sync_once(now, price_alerts=True)
                 elif self.cfg.enabled:
-                    await self.deliver_pending()
+                    last = _parse(self.state.get("last_sync_at"))
+                    if last is None or (now - last).total_seconds() >= self.cfg.offhours_seconds:
+                        await self.sync_once(now, price_alerts=False)
+                    else:
+                        await self.deliver_pending()
             except Exception as exc:
                 log.warning("personal_trades_worker_failed error=%s", type(exc).__name__)
             await asyncio.sleep(max(self.cfg.poll_seconds, 5))

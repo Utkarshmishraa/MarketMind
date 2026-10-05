@@ -34,7 +34,7 @@ def task_state(value: str) -> str:
             # DONE stays a review task only when the status says the review is still outstanding
             # ("review pending", "awaiting review", "— confirm"); "reviewed by …", "approved", "superseded" are done.
             if state == 'DONE' and re.search(r'REVIEW PENDING|PENDING REVIEW|AWAITING REVIEW|NEEDS REVIEW|'
-                                             r'REVIEW NEEDED|UNREVIEWED|CONFIRM', text):
+                                             r'REVIEW NEEDED|UNREVIEWED|\bCONFIRM\b', text):
                 return 'IN REVIEW'
             return state
     return 'UNKNOWN'

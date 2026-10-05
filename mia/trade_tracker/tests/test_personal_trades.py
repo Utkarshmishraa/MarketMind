@@ -210,3 +210,15 @@ def test_tracker_app_registers_personal_routes(tmp_path):
     repo.initialize()
     paths = {r.path for r in create_app(repo).routes}
     assert {"/api/tracker/personal/positions", "/api/tracker/personal/trades", "/api/tracker/personal/sync"} <= paths
+
+
+def test_outside_session_positions_and_levels_load_without_price_alerts(setup):
+    """User 5 Oct: a carried position must show before the open; stop/target alerts only in session hours."""
+    tracker, upstream, _ = setup
+    upstream.ltp = 41.5                       # below the stop, but it is a stale off-hours price
+    run(tracker.sync_once(NOW, price_alerts=False))
+    assert types(tracker) == ["PERSONAL_OPENED"]
+    item = tracker.positions(NOW)["items"][0]
+    assert item["levels"]["stop"] is not None  # levels loaded off-hours
+    run(tracker.sync_once(NOW + timedelta(minutes=1), price_alerts=True))
+    assert types(tracker)[-1] == "STOP_HIT"   # in session the same price raises the alert once
