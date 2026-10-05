@@ -193,7 +193,7 @@ fi
 STEP="AI machine settings"
 # /etc/aiad/aiad.env holds this machine's AI choices; existing values are kept unless an option sets them.
 install -d -m 0755 /etc/aiad
-ENVA=/etc/aiad/aiad.env; touch "$ENVA"; chmod 0644 "$ENVA"
+ENVA=/etc/aiad/aiad.env; touch "$ENVA"; chown "root:$MIA_USER" "$ENVA"; chmod 0640 "$ENVA"   # F-7: not world-readable
 setenv_a() { grep -q "^$1=" "$ENVA" && sed -i "s|^$1=.*|$1=$2|" "$ENVA" || echo "$1=$2" >> "$ENVA"; }
 # auto: AIAD picks the largest installed instruct Qwen that fits this GPU fully (qwen3:14b on 12 GB, qwen3:8b
 # otherwise); set a tag here to pin one. Keep-alive holds the model on the GPU between requests (Ollama's own

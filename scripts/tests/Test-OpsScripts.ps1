@@ -6,12 +6,17 @@ $root = (Resolve-Path (Join-Path $PSScriptRoot '..\..')).Path
 $fail = 0
 function Check([bool]$ok, [string]$name) { if ($ok) { Write-Host "[PASS] $name" } else { Write-Host "[FAIL] $name"; $script:fail++ } }
 
-foreach ($f in 'Update-MarketMind', 'Repair-MarketMind', 'Start-MarketMind', 'MarketMind-Policy', 'Watch-MarketMindWsl', 'Install-WslWatchdog', 'Install-DesktopLauncher') {
+foreach ($f in 'Update-MarketMind', 'Repair-MarketMind', 'Start-MarketMind', 'MarketMind-Policy', 'Watch-MarketMindWsl', 'Install-WslWatchdog', 'Install-DesktopLauncher', 'MarketMind-Ops', 'Build-MarketMindData', 'Run-FaultDrills', 'Set-SignalEngineMode', 'Load-BanList', 'Study-MarketMindSession', 'Export-MarketMindSession') {
   $errors = $null
   [void][System.Management.Automation.Language.Parser]::ParseFile((Join-Path $root "scripts\$f.ps1"), [ref]$null, [ref]$errors)
   Check ($errors.Count -eq 0) "parses: $f.ps1 $($errors | ForEach-Object { $_.Message } | Select-Object -First 2)"
 }
 Check ((Get-Content (Join-Path $root 'Morning-Check.cmd') -Raw) -match 'marketmind go-no-go') 'Morning-Check.cmd calls marketmind go-no-go'
+foreach ($c in 'Status-MarketMind', 'Build-MarketMind-Data', 'Load-FNO-Ban-List', 'Signal-Engine-Mode', 'Run-Fault-Drills') {   # 5 Oct: every operational step is one icon
+  $raw = [IO.File]::ReadAllText((Join-Path $root "$c.cmd"))
+  Check (($raw -match "`r`n") -and ($raw -notmatch "[^`r]`n")) "$c.cmd uses CRLF line endings"
+}
+Check ((Get-Content (Join-Path $root 'scripts\Update-MarketMind.ps1') -Raw) -match 'marketmind post-update') 'Update runs marketmind post-update itself'
 
 . (Join-Path $root 'scripts\MarketMind-Policy.ps1')
 function At([string]$istText) {   # IST wall time -> UTC datetime

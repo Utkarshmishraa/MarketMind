@@ -16,6 +16,7 @@ next morning). Writes <archive.root>/<yyyy>/<mm>/bundle-<day>/ :
     journal.jsonl.gz              that day's journald (JSON lines, credentials redacted)
     ops_events.jsonl.gz           that day's Operations events in full
     scoreboard/                   replay_lab/reports/scoreboard_<day>_*   (outcome labels)
+    settings/                     the settings live that day (R-091: settings-<day>.json + start snapshots)
     manifest.json                 sha256 + size of every file, `complete`, `incomplete_reasons`, batch status
 
 Retention is indefinite. Low free space only WARNS (incident file + error log); nothing is ever deleted to make
@@ -205,6 +206,17 @@ def copy_scoreboard(day: str, cfg: dict, dst: Path) -> list[str]:
     return [p.name for p in found]
 
 
+def copy_settings(day: str, cfg: dict, dst: Path) -> list[str]:
+    """R-091: the settings that were live that day (Orchestrator data folder), so post-market analysis can read them."""
+    folder = Path(cfg["databases"]["orchestrator.sqlite3"]).parent
+    found = [p for p in (folder / "settings_daily" / f"settings-{day}.json", folder / "settings_snapshot.json",
+                         folder / "settings_snapshot.prev.json") if p.is_file() and not p.is_symlink()]
+    for p in found:
+        dst.mkdir(parents=True, exist_ok=True)
+        shutil.copy2(p, dst / p.name)
+    return [p.name for p in found]
+
+
 def file_entries(stage: Path) -> list[dict]:
     return [{"path": p.relative_to(stage).as_posix(), "sha256": sha256_file(p), "bytes": p.stat().st_size}
             for p in sorted(stage.rglob("*")) if p.is_file() and p.name != "manifest.json"]
@@ -322,6 +334,7 @@ def run(args) -> int:
             journal = write_journal(day, cfg, incoming / "journal.jsonl.gz")
             ops = write_ops_events(day, cfg, incoming / "ops_events.jsonl.gz")
             scoreboard = copy_scoreboard(day, cfg, incoming / "scoreboard")
+            copy_settings(day, cfg, incoming / "settings")   # R-091: active settings of the day (not a completeness requirement)
             for job, s in status.items():
                 if s != "SUCCESS":
                     reasons.append(f"batch job {job} for {day}: {s}")

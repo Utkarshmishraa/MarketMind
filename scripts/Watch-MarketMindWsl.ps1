@@ -78,7 +78,7 @@ function Invoke-MmWatchdog {
   while ((Get-Date) -lt $deadline -and -not $ok) { Start-Sleep 5; $ok = Test-MmHealth }
   $dir = Join-Path $env:LOCALAPPDATA 'MarketMind\incidents'
   New-Item -ItemType Directory -Force $dir | Out-Null
-  $result = if ($ok) { 'services answered again' } else { 'services still not answering - the user must look (marketmind health)' }
+  $result = if ($ok) { 'services answered again' } else { 'services still not answering - the user must look (double-click Status MarketMind)' }
   @("# Incident: Windows watchdog - $action", '', "- When: $(Get-Date -Format 'yyyy-MM-dd HH:mm:ss') ($env:COMPUTERNAME)", "- WSL running: $wsl; Orchestrator /health ok: $health",
     "- Action: $action (no wsl --shutdown / update / restart is ever run here)", "- Result: $result") |
     Set-Content -Path (Join-Path $dir ((Get-Date -Format 'yyyyMMdd-HHmmss') + '-wsl-watchdog.md')) -Encoding UTF8

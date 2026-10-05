@@ -217,6 +217,14 @@ check "MIA idea ids are reported (allowed)" "grep -q 'a1' '$OUT/REPORT.md' && gr
 check "scoreboard: missing tool explained, not fatal" "grep -q 'Not run: scoreboard tool or Python not found' '$OUT/REPORT.md'"
 check "T-251: unlabelled scoreboard is stated in the report and flagged for the 08:00 rerun" "grep -q 'OUTCOME LABELS MISSING' '$OUT/REPORT.md' && grep -q '\"labels_missing\": true' '$OUT/summary.json'"
 check "no live section unless on the recording machine" "! grep -q 'Live at' '$OUT/REPORT.md' && grep -q 'Live checks not included' '$OUT/REPORT.md'"
+check "R-090: Alert load section: counts by tier and hour, peak window, flood minutes (same tiering as the monitor)" "grep -q '## Alert load' '$OUT/REPORT.md' && python3 - '$OUT/summary.json' <<'PY'
+import json, sys
+al = json.load(open(sys.argv[1]))['alert_load']
+assert al['available'], al
+assert al['by_tier'] == {'critical': 0, 'action': 1, 'info': 3}, al['by_tier']
+assert al['peak_window_count'] == 1 and al['flood_minutes'] == 0 and al['alert_rows'] == 4
+assert sorted(al['by_hour']) and all(set(v) == {'critical', 'action', 'info'} for v in al['by_hour'].values())
+PY"
 check "risk gate: explains it is not stored, shows the override" "grep -q 'not stored' '$OUT/REPORT.md' && grep -q 'risk_gate_block' '$OUT/REPORT.md'"
 
 # Live extras: a fake `marketmind` (read-only commands only) and the label with its time.

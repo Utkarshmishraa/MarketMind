@@ -319,7 +319,7 @@ def export(args) -> None:
     for m in missing:
         print(f"  [WARN] not found: {m}")
     if any(m.startswith(f"files/insight_archive/{day}") for m in missing):
-        print("         Insight archive for the day is not written yet: wsl -u root -- systemctl start mia-insight-archive")
+        print("         Insight archive for the day is not written yet (the export now starts the archiver itself; if it still shows, run Export again after 20:00)")
     print(f"Wrote {out} ({out.stat().st_size // 1024} KiB, {len(files)} files, commit {commit[:10]}).")
     print(PERSONAL_NOTE)
     print(f"On the study machine: wsl -u root -- marketmind session import <path to {out.name}>")

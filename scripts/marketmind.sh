@@ -4,6 +4,8 @@
 #   marketmind perms check|fix   (T-215: runtime data owned by the service user, nothing world-writable)
 #   marketmind session export [--date D] <file.tgz> | import <file.tgz> | list   (one session's evidence to another machine)
 #   marketmind session report <study|latest> [--out DIR]   (aggregate study report from an imported study, T-230)
+#   marketmind overview | post-update | archive ensure | ban-list fetch|load|status | engine mode observe|submit|status
+#       (all of these are run for you by Windows icons or by Update: nobody has to type them)
 set -uo pipefail
 PATH="$(printf '%s' "$PATH" | tr ':' '\n' | grep -v '^/mnt/' | paste -sd:)"; export PATH
 SUITE_DIR="${MARKETMIND_SUITE_DIR:-$(cd "$(dirname "$(readlink -f "${BASH_SOURCE[0]}")")/.." && pwd)}"
@@ -19,11 +21,12 @@ health() {
   for line in "MIA Athena|http://127.0.0.1:8000/health|" "MIA Orchestrator|http://127.0.0.1:8001/health|" \
       "MIA Tracker|http://127.0.0.1:8002/api/tracker/status|" "MIA Dashboard|http://127.0.0.1:3000/dashboard|" \
       "AIAD API (via web)|http://127.0.0.1:3100/api/aiad/health|" "AIAD Web|http://127.0.0.1:3100/|" \
-      "Ollama (local AI)|http://127.0.0.1:11434/api/version|"; do
+      "Ollama (local AI)|http://127.0.0.1:11434/api/version|" \
+      "Insight data (Kite-built)|http://127.0.0.1:8004/health|" "Project Insight|http://127.0.0.1:4173/|"; do
     IFS='|' read -r name url hdr <<<"$line"; c="$(code "$url" "$hdr")"
     if [ "$c" = 200 ]; then printf '\033[32m[PASS]\033[0m %s\n' "$name"
     # AIAD / local AI are advisory (R-069): a failure is shown but never fails the platform health (T-255).
-    elif case "$name" in AIAD*|Ollama*) true ;; *) false ;; esac; then printf '\033[33m[WARN]\033[0m %s (HTTP %s) - advisory, not required\n' "$name" "$c"
+    elif case "$name" in AIAD*|Ollama*|Insight*|Project\ Insight*) true ;; *) false ;; esac; then printf '\033[33m[WARN]\033[0m %s (HTTP %s) - advisory, not required\n' "$name" "$c"
     else printf '\033[31m[FAIL]\033[0m %s (HTTP %s)\n' "$name" "$c"; bad=1; fi
   done
   # Real readiness of the Orchestrator (ADR-2): a failed worker or unwritable database is a FAIL even at HTTP 200.
@@ -52,11 +55,23 @@ health() {
 
 cmd="${1:-status}"; shift || true
 case "$cmd" in
-  status)   systemctl --no-pager --lines=0 status "${UNITS[@]}" marketmind-watchdog.timer 2>/dev/null | grep -E '●|Active:'
+  status)   systemctl --no-pager --lines=0 status "${UNITS[@]}" mia-insight mia-insight-reference marketmind-watchdog.timer 2>/dev/null | grep -E '●|Active:'
             # ADR-12: which kind of machine this is, and whether a change would be refused right now.
             echo "Machine role: $(python3 "$SUITE_DIR/scripts/mm_policy.py" role 2>/dev/null || echo unknown)  ·  $(python3 "$SUITE_DIR/scripts/mm_policy.py" state 2>/dev/null || echo 'freeze state unknown')" ;;
   health)   health ;;
   go-no-go) exec bash "$SUITE_DIR/scripts/go-no-go.sh" "$@" ;;   # morning check, changes nothing
+  settings) exec python3 "$SUITE_DIR/scripts/settings_overview.py" "$@" ;;   # R-091: every setting explained, read-only, works with services down
+  drill)    need_root drill; exec bash "$SUITE_DIR/scripts/fault-drill.sh" "$@" ;;   # "Run Fault Drills" icon (refuses in market hours)
+  overview) exec python3 "$SUITE_DIR/scripts/status_all.py" "$@" ;;   # "Status MarketMind" icon: one read-only screen
+  post-update) need_root post-update; exec bash "$SUITE_DIR/scripts/post-update.sh" "$@" ;;   # run by Update itself: perms, timers, journald, engine packages
+  archive)  need_root archive; [ "${1:-ensure}" = ensure ] || { echo "Usage: marketmind archive ensure"; exit 2; }; exec bash "$SUITE_DIR/scripts/ensure-archive.sh" ;;
+  ban-list) # fetch (one NSE attempt) | load [--file F|--symbols "A B"|--none] | status   ("Load F&O Ban List" icon)
+            [ "${1:-status}" = status ] || need_root ban-list
+            exec python3 "$SUITE_DIR/scripts/ban_list_cli.py" "${@:-status}" ;;
+  engine)   # engine mode observe|submit|status   ("Signal Engine Mode" icon)
+            [ "${1:-mode}" = mode ] || { echo "Usage: marketmind engine mode [observe|submit|status]"; exit 2; }; shift || true
+            [ "${1:-status}" = status ] || need_root engine
+            exec python3 "$SUITE_DIR/scripts/engine_mode.py" "$@" ;;
   incidents) ls -1t "$INC" 2>/dev/null | head -"${1:-15}" || echo "No incidents recorded." ;;
   incident) f="${1:-}"
             if [ -z "$f" ]; then f="$(ls -1t "$INC"/*.md 2>/dev/null | head -1)"; elif [ ! -f "$f" ]; then f="$INC/$f"; fi
@@ -65,7 +80,8 @@ case "$cmd" in
   start)    need_root start; rm -f "$MAINT"; systemctl start marketmind.target "${UNITS[@]}" marketmind-watchdog.timer; sleep 5; health ;;
   stop)     need_root stop; echo "stopped by operator $(date -Is)" > "$MAINT"; systemctl stop "${UNITS[@]}"
             echo "Stopped. Watchdog paused (maintenance) until 'marketmind start' or 2 hours pass." ;;
-  restart)  need_root restart; systemctl restart "${UNITS[@]}"; sleep 8; health ;;
+  # F-01-06: a deliberate restart is not a failure for the watchdog (it used to see "deactivating" and restart again).
+  restart)  need_root restart; echo "restart $(date -Is)" > "$MAINT"; systemctl restart "${UNITS[@]}"; rm -f "$MAINT"; sleep 8; health ;;
   maintenance) need_root maintenance
             case "${1:-}" in on) echo "manual $(date -Is)" > "$MAINT"; echo "Watchdog healing paused (max 2 h)." ;;
                              off) rm -f "$MAINT"; echo "Watchdog healing resumed." ;;
@@ -138,6 +154,7 @@ case "$cmd" in
               bundle-status) shift; exec python3 "$SUITE_DIR/scripts/session_bundle.py" status "$@" ;;
               bundle-verify) shift; exec python3 "$SUITE_DIR/scripts/session_bundle.py" verify "$@" ;;
             esac
+            [ "$1" = export ] && bash "$SUITE_DIR/scripts/ensure-archive.sh"   # the Insight archive must exist first; no manual systemctl
             exec python3 "$SUITE_DIR/scripts/session_transfer.py" "$@" ;;
   logs)     # T-251: show [--service X --since .. --grep ..] | coverage | journald-conf [--install] | archive-incidents | archive-ops
             need_root logs; exec python3 "$SUITE_DIR/scripts/mm_logs.py" "$@" ;;
@@ -151,5 +168,5 @@ case "$cmd" in
             sub="${1:-check}"; case "$sub" in check|compare) ;; *) echo "Usage: marketmind ai {check|compare}"; exit 2 ;; esac
             exec runuser -u mia -- env HOME=/var/lib/mia XDG_DATA_HOME=/var/lib/aiad \
               $(grep -hE '^[A-Z_]+=' /etc/aiad/aiad.env 2>/dev/null) /opt/aiad/.venv/bin/ai-router providers "$sub" ;;
-  *) echo "Usage: marketmind {status|health|verify|incidents [N]|incident [file]|watch mia|aiad|start|stop|restart|maintenance [on|off]|go-no-go|update [mia-ref] [--force-reason "why"]|perms check|fix|ai check|compare|attach [path]|detach <path>|data status|bootstrap|export|import|session export|import|list|report|bundle|bundles|logs show|coverage}"; exit 2 ;;
+  *) echo "Usage: marketmind {status|health|verify|incidents [N]|incident [file]|watch mia|aiad|start|stop|restart|maintenance [on|off]|go-no-go|settings [--group g] [--changed] [--json]|drill|overview|post-update|archive ensure|ban-list fetch|load|status|engine mode observe|submit|status|update [mia-ref] [--force-reason "why"]|perms check|fix|ai check|compare|attach [path]|detach <path>|data status|bootstrap|export|import|session export|import|list|report|bundle|bundles|logs show|coverage}"; exit 2 ;;
 esac

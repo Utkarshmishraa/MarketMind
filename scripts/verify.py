@@ -205,15 +205,15 @@ def main() -> int:
     for name in ("nifty_total_market.json", "nfo_options.json"):
         a = age_days(data / "catalogue" / name)
         warn(a is not None and a < 7, f"replay catalogue {name}", "missing" if a is None else f"{a:.0f} days old",
-             "wsl -u root -- marketmind data bootstrap   (or: marketmind data import <file> from another machine)")
+             "double-click Build MarketMind Data (after 15:45, logged in to Kite)")
     for interval in ("day", "15minute"):
         n, a = newest(data / "universe" / interval)
         warn(n > 100 and a is not None and a < 4, f"replay universe bars ({interval})",
              f"{n} symbols" + ("" if a is None else f", newest {a:.0f} days old"),
-             "wsl -u root -- marketmind data bootstrap (outside 08:45-15:45)")
+             "double-click Build MarketMind Data (after 15:45, logged in to Kite)")
     n, a = newest(data / "minute_history" / "minute")
     warn(n > 0 and a is not None and a < 4, "1-minute history (scoreboard, backtest)",
-         f"{n} files" + ("" if a is None else f", newest {a:.0f} days old"), "runs nightly (mia-batches); or marketmind data bootstrap")
+         f"{n} files" + ("" if a is None else f", newest {a:.0f} days old"), "runs nightly by itself; or double-click Build MarketMind Data")
     # R-084 signal engine (OPTIONAL: WARN only, so a missing engine can never fail or roll back a release).
     if unit_installed("mia-collector"):
         code, _, body = get("http://127.0.0.1:8005/health", 10)
@@ -223,10 +223,10 @@ def main() -> int:
             engine = {}
         warn(engine.get("status") == "READY", "signal engine (mia-collector :8005)",
              f"{engine.get('status', f'HTTP {code}')}: {engine.get('reason', 'no answer')}",
-             "curl -s localhost:8005/health | jq; DISABLED MISSING_PACKAGE: see docs/OPERATIONS.md (signal engine)")
+             "double-click Status MarketMind for the engine state; a missing package is installed by Update MarketMind")
     a = age_days(data / "backtest" / "stats.json")
     warn(a is not None and a < 4, "historical backtest stats (approval cards)", "missing" if a is None else f"{a:.0f} days old",
-         "runs nightly at 17:05 (mia-batches); or marketmind data bootstrap")
+         "runs nightly at 17:05 by itself; or double-click Build MarketMind Data")
     code, _, body = get("http://127.0.0.1:8000" + NEWS.format(h=72), 60)
     try:
         items = len(json.loads(body).get("items") or []) if code == 200 else 0
@@ -240,7 +240,7 @@ def main() -> int:
         loaded = []
     session = started.weekday() < 5 and "08:55" <= started.strftime("%H:%M") <= "15:45"
     warn(bool(loaded) or not session, "local AI model loaded (market session)", "none loaded",
-         "wsl -u root -- systemctl start aiad-warm   (loads it for the session)")
+         "the warm-up timer loads it at 08:55 IST by itself; or double-click Repair MarketMind after 15:45")
 
     # 6. report
     REPORT_DIR.mkdir(parents=True, exist_ok=True)

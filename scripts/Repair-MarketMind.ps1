@@ -86,7 +86,7 @@ else {
 Step 'GPU inside WSL'
 $r = InWsl 'test -x /usr/lib/wsl/lib/nvidia-smi && /usr/lib/wsl/lib/nvidia-smi -L'
 if ($r.code -ne 0 -and $fixed -match 'WSL updated') {
-  if ($marketHours -and (Read-Host '  WSL must restart (servers stop ~1 min). Restart now? (y/N)') -notmatch '^[yY]') { Todo 'Restart WSL later: wsl --shutdown, then the MarketMind icon.' }
+  if ($marketHours -and (Read-Host '  WSL must restart (servers stop ~1 min). Restart now? (y/N)') -notmatch '^[yY]') { Todo 'Restart WSL later: run Repair MarketMind again after 15:45 (it restarts WSL itself), or restart Windows.' }
   else { & wsl.exe --shutdown; Start-Sleep 5; $r = InWsl 'test -x /usr/lib/wsl/lib/nvidia-smi && /usr/lib/wsl/lib/nvidia-smi -L'; Fix 'WSL restarted' }
 }
 if ($r.code -eq 0) {
@@ -100,17 +100,26 @@ if ($r.code -eq 0) {
     if ($l.out -match 'linked') { Fix 'nvidia-smi linked into /usr/local/bin (visible to services)' } else { Ok 'nvidia-smi on the PATH' }
   }
 } else {
-  Todo ('nvidia-smi does not work inside WSL. ' + ($(if ($driver) { 'Run "wsl --update" and "wsl --shutdown" (Repair did the update), then run Repair again; if it persists reinstall the NVIDIA driver.' } else { 'Fix the Windows driver first (step 1).' })))
+  Todo ('nvidia-smi does not work inside WSL. ' + ($(if ($driver) { 'Repair already updated WSL: restart Windows (that restarts WSL), then run Repair again after 15:45; if it persists reinstall the NVIDIA driver.' } else { 'Fix the Windows driver first (step 1).' })))
 }
 
 # ── 4. Local AI runtime and models ───────────────────────────────────────────
 Step 'Local AI (Ollama)'
 $o = InWsl 'curl -fsS -m 5 http://127.0.0.1:11434/api/tags | jq -r ".models[].name" 2>/dev/null | tr "\n" " "'
-if (-not $o.out) { Todo 'Ollama is not answering on 127.0.0.1:11434: run Update MarketMind (it installs/starts Ollama), or "wsl -u root -- systemctl restart ollama".' }
+if (-not $o.out -and -not $CheckOnly -and -not $marketHours) {
+  # Repair restarts the local AI itself (never inside the market-hours freeze, never in -CheckOnly).
+  [void](InWsl 'systemctl restart ollama'); Start-Sleep 12
+  $o = InWsl 'curl -fsS -m 5 http://127.0.0.1:11434/api/tags | jq -r ".models[].name" 2>/dev/null | tr "\n" " "'
+  if ($o.out) { Fix 'restarted the local AI runtime (Ollama)' }
+}
+if (-not $o.out) { Todo 'Ollama is not answering on 127.0.0.1:11434: run Update MarketMind (it installs/starts Ollama); Repair retries the restart itself after 15:45.' }
 else {
   Ok "models: $($o.out)"
   $g = InWsl 'journalctl -u ollama -n 400 --no-pager 2>/dev/null | grep -iE "inference compute|library=cuda|no compatible GPUs|cuda driver" | tail -2'
-  if ($g.out -match 'no compatible GPUs') { Todo 'Ollama found no GPU: after nvidia-smi works in WSL, run "wsl -u root -- systemctl restart ollama".' }
+  if ($g.out -match 'no compatible GPUs') {
+    if (-not $CheckOnly -and -not $marketHours -and $r.code -eq 0) { [void](InWsl 'systemctl restart ollama'); Fix 'restarted Ollama so it picks up the GPU' }
+    else { Todo 'Ollama found no GPU: once nvidia-smi works in WSL, run Repair MarketMind again after 15:45 (it restarts Ollama itself).' }
+  }
   elseif ($g.out) { Ok ($g.out -split "`n" | Select-Object -Last 1) }
   if ($o.out -notmatch 'qwen3:14b' -and $driver) { Todo 'qwen3:14b is not installed: wsl -u root -- ollama pull qwen3:14b' }
 }
@@ -153,7 +162,7 @@ elseif ($p.code -eq 0) { Ok $p.out }
 elseif ($CheckOnly) { Would "correct runtime data ownership/modes ($($p.out))" }
 else {
   $f = InWsl 'marketmind perms fix --quiet 2>&1 | tail -1'
-  if ($f.code -eq 0) { Fix "runtime data permissions: $($f.out)" } else { Todo "runtime data permissions: $($f.out) (wsl -u root -- marketmind perms check)" }
+  if ($f.code -eq 0) { Fix "runtime data permissions: $($f.out)" } else { Todo "runtime data permissions: $($f.out) (Update MarketMind repeats this fix)" }
 }
 Step 'Health'
 & wsl.exe -d $Distro -- marketmind health

@@ -76,5 +76,8 @@ ok "refuses /etc paths" '[ $rc -ne 0 ] || [ ! -e /etc/mia ]'
 out="$(bash "$PERMS" fix --user "$ME" --app-dir "$APP" --root "$APP" --cred "/nonexistent=600:$ME:$GRP" 2>&1)"; rc=$?
 ok "refuses the whole app directory" '[ $rc -ne 0 ] && grep -q "not a dedicated data directory" <<<"$out"'
 
+ok "default credential list covers /etc/aiad/aiad.env at 640 (F-7)" 'grep -q "/etc/aiad/aiad.env=640:root:" "$PERMS"'
+ok "installer creates aiad.env 0640 (F-7)" 'grep -q "chmod 0640 .*F-7: not world-readable" "$HERE/install-suite.sh"'
+
 echo; echo "runtime-perms self-test: $pass pass, $failn fail"
 [ "$failn" -eq 0 ]

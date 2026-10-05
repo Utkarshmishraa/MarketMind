@@ -123,7 +123,7 @@ def run_checks(env: Env, conf: dict[str, str], root: Path = mm_policy.ROOT) -> l
         origin = env.git("rev-parse", "refs/remotes/origin/main")
         origin_src = "last fetched origin/main"
     if not deployed:
-        add("Deployed commit", FAIL, "cannot read the deployed commit", "run: marketmind health")
+        add("Deployed commit", FAIL, "cannot read the deployed commit", "double-click Status MarketMind")
     elif not origin:
         add("Deployed commit", WARN, f"{deployed[:8]} deployed; origin/main unknown (offline?)", "check the network, then run this again")
     elif deployed == origin:
@@ -164,7 +164,7 @@ def run_checks(env: Env, conf: dict[str, str], root: Path = mm_policy.ROOT) -> l
         elif name == "tracker" and isinstance(body, dict) and body.get("ready") is False:
             problems.append("tracker NOT READY")
     if problems:
-        add("Services healthy and ready", FAIL, "; ".join(problems), "wsl -u root -- marketmind health; do not deploy, roll back if a release caused it")
+        add("Services healthy and ready", FAIL, "; ".join(problems), "double-click Status MarketMind; do not deploy, roll back if a release caused it")
     else:
         add("Services healthy and ready", PASS if not notes else WARN, "; ".join(notes) or "Athena, Orchestrator, Tracker, client, Insight data")
 
@@ -196,12 +196,11 @@ def run_checks(env: Env, conf: dict[str, str], root: Path = mm_policy.ROOT) -> l
         elif ban.get("loaded") is True:
             add("Today's F&O ban list", PASS, f"loaded for {ban.get('session')}")
         else:
-            route = (ban.get("manual_load") or {}).get("path") or "/api/orchestrator/ban-list"
             # WARN, not NO-GO (lead decision 5 Oct): with the list missing the risk gate already fails closed for
             # STOCK F&O ideas (indices are exempt), so index trading is unaffected. A permanent NO-GO while the NSE
             # download is still stalling (T-216) would train the user to ignore the verdict.
             add("Today's F&O ban list", WARN, "NOT LOADED - stock F&O ideas stay blocked (index ideas unaffected)",
-                f"LOAD IT: POST {route} with today's NSE list (source MANUAL)")
+                "LOAD IT: double-click Load F&O Ban List (it tries NSE, otherwise you paste the list)")
         local = now.astimezone(ist)
         closed_today = mm_policy.is_trading_day(today, conf, root) and local.time() >= mm_policy.hm(conf["FREEZE_END"])
         prev = (today if closed_today else mm_policy.previous_trading_day(today, conf, root)).isoformat()   # last COMPLETED session
@@ -234,7 +233,7 @@ def run_checks(env: Env, conf: dict[str, str], root: Path = mm_policy.ROOT) -> l
         else:
             ok_bundle = bool(_get(bundle, "ok", default=_get(bundle, "complete", default=bool(bundle)))) if bundle is not None else None
             if _get(bundle, "exists") is False and labels is None:
-                add("Yesterday labelled and bundled", WARN, f"no session bundle for {prev} yet (first night of this build?)", "marketmind session bundle --date " + prev)
+                add("Yesterday labelled and bundled", WARN, f"no session bundle for {prev} yet (first night of this build?)", "the bundle is built by itself at 19:20 and 08:00; double-click Study MarketMind Session to retry")
             elif ok_bundle is False or labels in (False, 0):
                 add("Yesterday labelled and bundled", FAIL, f"bundle={bundle} labels={labels}", "evidence loop incomplete for the last session")
             else:
@@ -337,6 +336,12 @@ def main(argv: list[str] | None = None, env: Env | None = None) -> int:
     verdict = "NO-GO" if any(r.status == FAIL for r in results) else "GO"
     commit = env.git("rev-parse", "HEAD")
     text = render(results, verdict, role, {}, commit, sys.stdout.isatty() or os.environ.get("FORCE_COLOR") == "1", now)
+    if not a.json:   # R-091: the limits in force this morning, read-only, never part of the verdict
+        try:
+            import settings_overview
+            text += "\n\n" + settings_overview.glance_text()
+        except Exception:  # noqa: BLE001 - display only
+            text += "\n\n  (Your limits at a glance are unavailable here: run `marketmind settings`.)"
     print(json.dumps({"verdict": verdict, "results": [r.__dict__ for r in results]}) if a.json else text)
     if not a.no_log:
         path = write_log(text, results, verdict, now)

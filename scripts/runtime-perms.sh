@@ -49,14 +49,15 @@ if [ ${#ROOTS[@]} -eq 0 ]; then
 fi
 if [ ${#CREDS[@]} -eq 0 ]; then
   CREDS=("$APP_DIR/athena/app/ai/.env.local=600:$MIA_USER:$MIA_USER"
-         "/etc/mia/athena.env=640:root:$MIA_USER" "/etc/mia/orchestrator.env=640:root:$MIA_USER")
+         "/etc/mia/athena.env=640:root:$MIA_USER" "/etc/mia/orchestrator.env=640:root:$MIA_USER"
+         "/etc/aiad/aiad.env=640:root:$MIA_USER")   # F-7: may hold a provider key one day; systemd (root) still reads it
 fi
 
 id "$MIA_USER" >/dev/null 2>&1 || { echo "perms: service user '$MIA_USER' does not exist"; exit 2; }
 GROUP="$(id -gn "$MIA_USER")"
 IS_ROOT=0; [ "$(id -u)" -eq 0 ] && IS_ROOT=1
 if [ "$cmd" = fix ] && [ "$IS_ROOT" -eq 0 ] && [ "$(id -un)" != "$MIA_USER" ]; then
-  echo "perms: fix must run as root (or as $MIA_USER on a test tree): wsl -u root -- marketmind perms fix"; exit 1
+  echo "perms: fix must run as root (or as $MIA_USER on a test tree); Update MarketMind and Repair MarketMind run it for you"; exit 1
 fi
 
 G='\033[32m'; Y='\033[33m'; R='\033[31m'; N='\033[0m'
@@ -129,7 +130,7 @@ done
 
 if [ "$cmd" = check ]; then
   if [ "$problems" -eq 0 ]; then echo "perms: runtime data is owned by $MIA_USER and not world-accessible"; exit 0; fi
-  echo "perms: $problems problem(s). Fix in place (safe while services run): wsl -u root -- marketmind perms fix"; exit 1
+  echo "perms: $problems problem(s). Update MarketMind (or Repair MarketMind) fixes them in place; safe while services run"; exit 1
 fi
 echo "perms: $changed change(s) applied (owner $MIA_USER:$GROUP, directories 0750, files 0640, credentials 600/640)"
 [ "$problems" -eq 0 ]

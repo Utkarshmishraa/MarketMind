@@ -33,7 +33,8 @@ try {
 try {
   # 0. First run: install everything (needs administrator; a UAC prompt appears once).
   $distros = @((& wsl.exe --list --quiet 2>$null) -replace "`0", '' | ForEach-Object { $_.Trim() } | Where-Object { $_ })
-  $installed = ($distros -contains $Distro) -and ((Wsl-Root 'systemctl list-unit-files marketmind.target >/dev/null 2>&1 && systemctl list-unit-files mia-athena.service >/dev/null 2>&1') -eq 0)
+  # F-01-07: `systemctl list-unit-files X` exits 0 even for a missing unit (systemd 249); `systemctl cat` fails for one.
+  $installed = ($distros -contains $Distro) -and ((Wsl-Root 'systemctl cat marketmind.target mia-athena.service >/dev/null 2>&1') -eq 0)
   if (-not $installed) {
     Step 'First run on this machine: installing MarketMind (administrator)'
     $p = Start-Process powershell.exe -Verb RunAs -Wait -PassThru -ArgumentList @('-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', (Join-Path $root 'bootstrap.ps1'), '-PauseOnExit')
@@ -103,6 +104,6 @@ try {
   Note "First time only: if VS Code asks 'Do you trust the authors?', tick the parent-folder option and click Yes."
 
   if (-not $NoBrowser) { Start-Process 'http://127.0.0.1:3000/dashboard'; Start-Process 'http://127.0.0.1:3100/' }
-  Write-Host "`n  Ready. Servers run 24x7 and heal themselves (watchdog); incidents: wsl -- marketmind incidents`n" -ForegroundColor Green
+  Write-Host "`n  Ready. Servers run 24x7 and heal themselves (watchdog); look at: the Status MarketMind icon`n" -ForegroundColor Green
   Start-Sleep 6
 } catch { Stop-WithError $_.Exception.Message }

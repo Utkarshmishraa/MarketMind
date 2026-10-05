@@ -94,10 +94,11 @@ CHECKS=(
 summary=(); required_bad=()
 for check in "${CHECKS[@]}"; do
   IFS='|' read -r unit url hdr <<<"$check"
-  systemctl list-unit-files "$unit.service" >/dev/null 2>&1 || continue          # not installed here
+  systemctl cat "$unit.service" >/dev/null 2>&1 || continue          # not installed here
   [ "$(systemctl is-enabled "$unit" 2>/dev/null)" = enabled ] || continue         # deliberately off
   state="$(systemctl is-active "$unit" 2>/dev/null)"
-  if [ "$state" != active ] && [ "$state" != activating ]; then
+  # F-01-06: activating/deactivating are transitions (a deliberate stop/restart); systemd ends a stuck one itself.
+  if [ "$state" != active ] && [ "$state" != activating ] && [ "$state" != deactivating ]; then
     heal "$unit" "service is $state"; summary+=("$unit=$state"); is_required "$unit" && required_bad+=("$unit"); continue
   fi
   code="$(probe "$url" "$hdr" 10)"

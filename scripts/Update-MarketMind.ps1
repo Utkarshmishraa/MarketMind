@@ -70,7 +70,9 @@ Step "Deploy inside WSL (marketmind update $branch)"
 & wsl.exe -d $Distro -u root -- marketmind update $branch @forceArgs
 $code = $LASTEXITCODE
 if ($code -ne 0) {
-  Write-Host "  Update did not complete (exit $code). Details: wsl -d $Distro -u root -- tail -60 /var/log/marketmind-install.log" -ForegroundColor Red
+  Write-Host "  Update did not complete (exit $code). The end of the install log:" -ForegroundColor Red
+  & wsl.exe -d $Distro -u root -- tail -40 /var/log/marketmind-install.log
+  Write-Host "`nUPDATE MARKETMIND: FAILED - exit $code; the release was rolled back where it could be. Send this window's text to the developers." -ForegroundColor Red
   Done $code
 }
 
@@ -104,5 +106,26 @@ foreach ($page in 'http://127.0.0.1:3000/news', 'http://127.0.0.1:4173/', 'http:
 & powershell.exe -NoProfile -ExecutionPolicy Bypass -File (Join-Path $root 'scripts\Install-StudySchedule.ps1') | Out-Null
 # T-255: live machines only: the Windows-side WSL watchdog task (starts WSL/services in market hours; never shuts WSL down).
 & powershell.exe -NoProfile -ExecutionPolicy Bypass -File (Join-Path $root 'scripts\Install-WslWatchdog.ps1') | Out-Null
-if ($bad) { Write-Host "  $bad check(s) failed from Windows. Send this window's text (and 'wsl -u root -- marketmind verify') to the developers." -ForegroundColor Red; Done 1 }
+if ($bad) { Write-Host "  $bad check(s) failed from Windows. Send this window's text to the developers (it already holds the verify report)." -ForegroundColor Red; Write-Host "`nUPDATE MARKETMIND: FAILED - $bad browser-path check(s) failed" -ForegroundColor Red; Done 1 }
+
+# 5 Oct 2026 ("handle everything via scripts"): everything that used to be typed after an update happens here, by itself.
+# Permissions, journald limits, timers (ban-list retry, session bundle, watchdog, archive, batches), optional engine
+# packages. Idempotent; a problem here is reported but never rolls the release back.
+Step 'After-update steps (permissions, timers, logging, engine packages)'
+& wsl.exe -d $Distro -u root -- env FORCE_COLOR=1 marketmind post-update
+$postCode = $LASTEXITCODE
+
+# Same read-only GO / NO-GO screen as the Morning Check, so the update ends with the answer to "is it ready?".
+# --any-machine: also useful on a dev machine; --no-log: an update must not write a NO-GO incident for a Kite login still due.
+Step 'Morning-check summary (read-only)'
+& wsl.exe -d $Distro -u root -- env FORCE_COLOR=1 marketmind go-no-go --any-machine --no-log
+$goCode = $LASTEXITCODE
+$sha = (& git -C $root rev-parse --short HEAD).Trim()
+Write-Host ''
+if ($goCode -eq 0) { Write-Host '  What to do next: nothing is required now. On a trading day log in to Kite on THIS machine (MIA, Settings, Connect Zerodha) before 08:35, then double-click Morning Check.' -ForegroundColor Cyan }
+else { Write-Host '  What to do next: read the red (blocking) lines above. The usual one is the Kite login (MIA, Settings, Connect Zerodha); then double-click Morning Check. If a red line is not about Kite, send this window to the developers.' -ForegroundColor Cyan }
+if ($postCode -ne 0) { Write-Host '  The after-update steps reported ATTENTION above; the release itself passed verification.' -ForegroundColor Yellow }
+$verdict = if ($goCode -eq 0) { 'GO' } else { 'NO-GO' }
+$postWord = if ($postCode -eq 0) { 'after-update steps OK' } else { 'after-update steps need attention' }
+Write-Host "`nUPDATE MARKETMIND: OK - release $sha deployed and verified, $postWord, morning check $verdict" -ForegroundColor Green
 Done 0

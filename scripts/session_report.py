@@ -582,6 +582,93 @@ def cat_status(block: dict) -> list[str]:
                  [[c] + [v.get(s, 0) for s in statuses] + [sum(v.values())] for c, v in sorted(block.items())])
 
 
+# ── alert load (R-090) ───────────────────────────────────────────────────────
+def _load_alert_budget():
+    """orchestrator/alert_budget.py loaded by path (it is pure) plus its validated config. The config needs PyYAML; this
+    script runs under the system python3, so without PyYAML the MIA venv python dumps it as JSON instead."""
+    import importlib.util
+    for base in (os.getenv("SESSION_MIA_DIR"), str(HERE.parent / "mia")):
+        path = Path(base) / "orchestrator" / "alert_budget.py" if base else None
+        if path and path.is_file():
+            break
+    else:
+        return None, None, "alert_budget.py not found"
+    spec = importlib.util.spec_from_file_location("alert_budget_report", path)
+    mod = importlib.util.module_from_spec(spec)
+    sys.modules[spec.name] = mod   # dataclass-free module, but keeps tracebacks readable
+    spec.loader.exec_module(mod)
+    try:
+        return mod, mod.load_config(), None
+    except ImportError:
+        pass
+    except Exception as exc:  # noqa: BLE001 - an invalid config is reported, never fatal for the report
+        return mod, None, f"alerts config invalid: {exc}"
+    py = os.getenv("SESSION_MIA_PYTHON", str(path.parents[2] / ".venv" / "bin" / "python"))
+    code, lines = _run([py, str(path), "--dump-config"], 60)
+    try:
+        data = json.loads("\n".join(lines))
+        if "error" in data:
+            return mod, None, f"alerts config invalid: {data['error']}"
+        return mod, mod.config_from_json(data), None
+    except (ValueError, KeyError):
+        return mod, None, "alerts config unavailable (no PyYAML and the MIA python could not dump it)"
+
+
+def alert_load_section(orch, day: str) -> dict:
+    """Counts only: alert rows of the day by tier and hour, groups, peak / flood minutes in the rate window. Uses the
+    same tiering as the live monitor (orchestrator/alert_budget.py, config/alerts.yaml)."""
+    if "notification_inbox" not in tables(orch):
+        return {"available": False}
+    mod, cfg, why = _load_alert_budget()
+    if cfg is None:
+        return {"available": False, "reason": why}
+    alerts = []
+    for r in orch.execute("SELECT event_id, event_at, received_at, category, status, symbol, payload_json "
+                          "FROM notification_inbox"):
+        payload = loads(r["payload_json"])
+        alert = {"event_id": r["event_id"], "category": r["category"], "status": r["status"], "symbol": r["symbol"],
+                 "event_at": r["event_at"] or r["received_at"],
+                 "event_type": payload.get("event_type") or payload.get("decision"),
+                 "position_id": payload.get("position_id"), "tradingsymbol": payload.get("tradingsymbol")}
+        if ist_day(alert["event_at"]) == day and mod.is_alert_row(alert, cfg):
+            alerts.append(alert)
+    stats = mod.compute_stats(alerts, datetime.combine(date.fromisoformat(day), datetime.max.time(), IST), cfg)
+    times = sorted(t for a in alerts if mod.tier_of(a, cfg) in cfg["count_tiers"] and (t := mod.parse_time(a["event_at"])))
+    counts = mod.window_counts(times, cfg["window_minutes"])
+    peak_at = ist_hm(times[counts.index(max(counts))].isoformat()) if counts else None
+    by_type = Counter((mod.tier_of(a, cfg), str(a["event_type"] or "?")) for a in alerts)
+    return {"available": True, "alert_rows": len(alerts), "by_tier": stats["by_tier"],
+            "groups_by_tier": stats["groups_by_tier"],
+            "by_hour": mod.by_hour(alerts, date.fromisoformat(day), cfg),
+            "by_tier_and_event_type": [{"tier": t, "event_type": e, "count": n} for (t, e), n in sorted(by_type.items())],
+            "window_minutes": cfg["window_minutes"], "counted_tiers": sorted(cfg["count_tiers"]),
+            "peak_window_count": stats["peak_window"], "peak_window_ends_at": peak_at,
+            "flood_minutes": mod.flood_minutes(times, cfg), "flood_threshold": cfg["flood_threshold"],
+            "green_max": cfg["green_max"], "amber_max": cfg["amber_max"],
+            "opening_quiet_minutes": cfg["opening_quiet_minutes"],
+            "ten_minute_rule": "ISA-18.2 / EEMUA 191: about 1 new alarm per 10 minutes sustained, a burst of ~10 at most"}
+
+
+def picks_section(orch, day: str) -> dict:
+    """R-093: counts of the day's picks board (no symbols, prices or account data): picks listed, triggered, outcomes
+    (T1 / T2 / T3 / stop / open at close), expired, invalid, cap reached and the mean R on the underlying."""
+    if "picks_rows" not in tables(orch):
+        return {"available": False, "reason": "no picks tables in the study (board not deployed or never evaluated)"}
+    rows = [dict(r) for r in orch.execute(
+        "SELECT listed, status, triggered_at, outcome_result, outcome_r, row_json FROM picks_rows WHERE session=?", (day,))]
+    caps = sum(1 for r in rows if (loads(r["row_json"]) or {}).get("cap_reached"))
+    outcomes = Counter(r["outcome_result"] for r in rows if r["outcome_result"])
+    rs = [r["outcome_r"] for r in rows if r["outcome_r"] is not None and r["outcome_result"] != "OPEN_AT_CLOSE"]
+    events = Counter(r[0] for r in orch.execute("SELECT event FROM picks_events WHERE session=?", (day,)))
+    return {"available": True, "listed_picks": sum(1 for r in rows if r["listed"] == "PICK"),
+            "candidates": len(rows), "triggered": sum(1 for r in rows if r["triggered_at"]),
+            "cap_reached": caps, "outcomes": dict(sorted(outcomes.items())),
+            "expired": sum(1 for r in rows if r["status"] == "EXPIRED"),
+            "invalid": sum(1 for r in rows if r["status"] == "INVALID"),
+            "closed_with_r": len(rs), "mean_r_underlying": round(sum(rs) / len(rs), 2) if rs else None,
+            "rescores": events.get("RESCORE", 0), "replacements": events.get("REPLACED", 0)}
+
+
 def render(s: dict) -> str:
     m, day = s["manifest"], s["session_date"]
     L = [f"# Session study {day} — {m['hostname']}", "",
@@ -706,6 +793,32 @@ def render(s: dict) -> str:
     else:
         L += [f"_Not run: {sb.get('reason')}_", ""]
 
+    al = s.get("alert_load") or {}
+    L += ["## Alert load (R-090)", ""]
+    if al.get("available"):
+        L += [f"Alert rows {day}: {al['alert_rows']} (critical {al['by_tier']['critical']}, action {al['by_tier']['action']}, "
+              f"info {al['by_tier']['info']}); visible rows after grouping: critical {al['groups_by_tier']['critical']}, "
+              f"action {al['groups_by_tier']['action']}, info 1 summary line.",
+              f"- Peak {al['window_minutes']:g}-minute count ({'+'.join(al['counted_tiers'])}): {al['peak_window_count']}"
+              f" (ending {al['peak_window_ends_at'] or '—'}); guide: green ≤ {al['green_max']:g}, amber ≤ {al['amber_max']:g}, "
+              f"flood > {al['flood_threshold']:g}.",
+              f"- Flood minutes (trailing {al['window_minutes']:g}-minute count above {al['flood_threshold']:g}): {al['flood_minutes']}",
+              f"- Opening quiet window: {al['opening_quiet_minutes']:g} minutes from market open (risk.yaml).", ""]
+        L += table(["Hour (IST)", "Critical", "Action", "Info"],
+                   [[h, c["critical"], c["action"], c["info"]] for h, c in al["by_hour"].items()])
+        L += [""] + table(["Tier", "Event type", "Count"], [[r["tier"], r["event_type"], r["count"]] for r in al["by_tier_and_event_type"]]) + [""]
+    else:
+        L += [f"_Not available: {al.get('reason') or 'no inbox in the study'}_", ""]
+
+    pk = s.get("picks") or {}
+    L += ["## Picks board (R-093)", ""]
+    if pk.get("available"):
+        L += [f"- Picks listed {pk['listed_picks']} of {pk['candidates']} candidates; triggered {pk['triggered']}; cap reached {pk['cap_reached']}; expired {pk['expired']}; invalid {pk['invalid']}.",
+              f"- Outcomes: {kv(pk['outcomes']) or 'none'}; mean R on the underlying (closed trades, n={pk['closed_with_r']}): {pk['mean_r_underlying']}.",
+              f"- Re-ranks {pk['rescores']}, replacements {pk['replacements']}. UNPROVEN: a count of a few trades is not evidence.", ""]
+    else:
+        L += [f"_Not available: {pk.get('reason')}_", ""]
+
     o, j = s["operations"], s["journal"]
     L += ["## Operations", ""]
     if o.get("available"):
@@ -765,7 +878,9 @@ def build(study: Path, live: bool, scoreboard: bool) -> dict:
             "manifest": {k: manifest.get(k) for k in ("hostname", "session_date", "git_commit", "created_at",
                                                       "journal", "missing")},
             "inbox": inbox_section(orch, day, families), "ideas": ideas, "backtest_gate": gate,
-            "personal": personal_section(tracker, day), "operations": operations_section(orch, day),
+            "personal": personal_section(tracker, day), "alert_load": alert_load_section(orch, day),
+            "operations": operations_section(orch, day),
+            "picks": picks_section(orch, day),
             "journal": journal_section(study / "logs" / "journal.txt", scrub),
             "files": files_section(study, day, scrub),
         }

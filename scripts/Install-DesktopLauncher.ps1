@@ -56,7 +56,13 @@ $icons = @(
   @('Morning Check', 'Morning-Check.cmd', 'Before the open: GO / NO-GO for today''s session with reasons (changes nothing)', 144),
   # T-231: phone access on the home Wi-Fi only (login required); both ask for administrator.
   @('Enable Phone Access', 'Enable-Phone-Access.cmd', 'Open MIA from the phone on the home Wi-Fi (login screen; Private network only)', 17),
-  @('Disable Phone Access', 'Disable-Phone-Access.cmd', 'Switch phone access off (removes the port proxy and the firewall rule)', 131))
+  @('Disable Phone Access', 'Disable-Phone-Access.cmd', 'Switch phone access off (removes the port proxy and the firewall rule)', 131),
+  # 5 Oct 2026 ("handle everything via scripts"): every operational step is one icon; nobody types WSL commands.
+  @('Status MarketMind', 'Status-MarketMind.cmd', 'Read-only: role, deployed commit, services, Kite, signal engine, last night, timers, disk', 23),
+  @('Build MarketMind Data', 'Build-MarketMind-Data.cmd', 'After the close, logged in to Kite: build replay/backtest data (clears the readiness warnings; refused in market hours)', 8),
+  @('Load F&O Ban List', 'Load-FNO-Ban-List.cmd', 'Get the NSE F&O ban list: tries NSE, otherwise opens Notepad to paste it', 70),
+  @('Signal Engine Mode', 'Signal-Engine-Mode.cmd', 'Choose observe (safe) or submit (typed confirmation) for the signal engine on this machine', 21),
+  @('Run Fault Drills', 'Run-Fault-Drills.cmd', 'After the close only: prove the self-healing (kill/stop/freeze services) and print PASS/FAIL with timings', 78))
 foreach ($icon in $icons) {
   $sc = $shell.CreateShortcut((Join-Path $Destination "$($icon[0]).lnk"))
   $sc.TargetPath = Join-Path $root $icon[1]

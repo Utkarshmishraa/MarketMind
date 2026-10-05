@@ -15,7 +15,7 @@ table() {
   printf '\033[1m%-18s %-6s %-9s %-5s %-8s %s\033[0m\n' SERVER PORT STATE HTTP RESTARTS SINCE
   for spec in "${units[@]}"; do
     IFS=: read -r unit port path <<<"$spec"
-    systemctl list-unit-files "$unit.service" >/dev/null 2>&1 || continue
+    systemctl cat "$unit.service" >/dev/null 2>&1 || continue
     state="$(systemctl is-active "$unit")"; restarts="$(systemctl show "$unit" -p NRestarts --value)"
     since="$(systemctl show "$unit" -p ActiveEnterTimestamp --value | awk '{print $2, $3}')"
     http='-'; [ -n "$path" ] && http="$(curl -s -o /dev/null -m 4 -w '%{http_code}' "http://127.0.0.1:$port$path")"
@@ -26,7 +26,7 @@ table() {
 oneline() {
   local out=() spec unit state
   for spec in "${units[@]}"; do
-    IFS=: read -r unit _ _ <<<"$spec"; systemctl list-unit-files "$unit.service" >/dev/null 2>&1 || continue
+    IFS=: read -r unit _ _ <<<"$spec"; systemctl cat "$unit.service" >/dev/null 2>&1 || continue
     state="$(systemctl is-active "$unit")"; [ "$state" = active ] && out+=("${unit#*-} ok") || out+=("${unit#*-} ${state^^}")
   done
   printf '\033[1;36m── %s %s · %s ──\033[0m\n' "$(TZ=Asia/Kolkata date +%H:%M)" "$title" "$(IFS=' · '; echo "${out[*]}")"
