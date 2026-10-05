@@ -13,8 +13,9 @@ while read -r local_ref local_sha remote_ref remote_sha; do
   if [ -n "${WSL_DISTRO_NAME:-}" ] || ! command -v wsl.exe >/dev/null 2>&1; then
     bash "$root/scripts/release-gate.sh" "$local_sha"
   else
-    wroot=$(wsl.exe -d Ubuntu-22.04 wslpath -a "$(printf '%s' "$root" | sed 's#\#/#g')" | tr -d '\r')
-    wsl.exe -d Ubuntu-22.04 -- bash "$wroot/scripts/release-gate.sh" "$local_sha"
+    # git gives D:/Projects/... here; MSYS_NO_PATHCONV stops Git Bash rewriting /mnt/d/... before wsl.exe sees it.
+    wroot=$(MSYS_NO_PATHCONV=1 wsl.exe -d Ubuntu-22.04 wslpath -a "$root" | tr -d '\r')
+    MSYS_NO_PATHCONV=1 wsl.exe -d Ubuntu-22.04 -- bash "$wroot/scripts/release-gate.sh" "$local_sha"
   fi
   if [ $? -eq 0 ]; then echo "$local_sha" >> "$cache"; else echo "pre-push: BLOCKED — the release gate failed for $local_sha"; status=1; fi
 done
