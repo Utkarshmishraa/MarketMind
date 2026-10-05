@@ -177,7 +177,9 @@ class InsightData:
 
     # ── option chain ───────────────────────────────────────────────────────
     async def contracts(self, symbol: str) -> tuple[list[date], list[dict]]:
-        root = self.config(symbol)["option_root"]
+        return await self._root_contracts(self.config(symbol)["option_root"])
+
+    async def _root_contracts(self, root: str) -> tuple[list[date], list[dict]]:
         rows = [r for r in await self.kite.instruments("NFO")
                 if r.get("name") == root and r.get("instrument_type") in ("CE", "PE") and r.get("segment") == "NFO-OPT"]
         today = datetime.now(IST).date()
@@ -187,8 +189,15 @@ class InsightData:
     async def instrument_facts(self, symbol: str) -> dict:
         """Contract facts for one underlying straight from Kite's instrument list (R-068: Kite is the source
         of truth; config/instruments.yaml is only a fallback): lot size, strike step, tick size, expiries."""
-        cfg = self.config(symbol)
-        expiries, rows = await self.contracts(symbol)
+        symbol = symbol.strip().upper()
+        cfg = self.symbols.get(symbol)
+        # Indices map to their configured option root; any other name (F&O stocks, T-191) is looked up as an
+        # option root in the cached Kite NFO dump itself. Nothing is invented for names Kite does not list.
+        expiries, rows = await self._root_contracts(cfg["option_root"] if cfg else symbol)
+        if not rows and not cfg:
+            raise KiteError(f"{symbol} has no option contracts in the Kite NFO instrument list "
+                            "(not an F&O underlying, or misspelt)", "MISSING")
+        cfg = cfg or {}
         if not expiries:
             raise KiteError(f"No unexpired {symbol} option contracts in the Kite instrument list", "MISSING")
         near = [r for r in rows if r["expiry"] == expiries[0].isoformat()]
@@ -205,7 +214,8 @@ class InsightData:
                 "lot_size": min(lots) if len(lots) == 1 else (sorted(lots) if lots else None),
                 "strike_step": step, "tick_size": min(ticks) if ticks else None,
                 "expiries": [e.isoformat() for e in expiries[:8]], "nearest_expiry": expiries[0].isoformat(),
-                "expiry_weekdays": weekdays, "contracts": len(rows), "config_mismatch": mismatch}
+                "expiry_weekdays": weekdays, "contracts": len(rows), "config_mismatch": mismatch,
+                "configured": bool(cfg)}
 
     async def option_chain(self, symbol: str, expiry: str | None = None) -> dict:
         return await self._cached(f"chain:{symbol.upper()}:{expiry or ''}", lambda: self._build_chain(symbol.upper(), expiry))
