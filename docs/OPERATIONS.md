@@ -199,3 +199,49 @@ wsl -u root -- marketmind data import /mnt/c/Users/Public/mia-data.tgz   # on th
 ```
 Export/import never includes databases, `.env` files or tokens; each machine still logs in to Kite itself.
 
+
+## 10. After-market study across machines
+
+The live session runs on the RTX 5070 Ti; the after-market study can run on another machine (RTX 2060).
+`marketmind data export` deliberately carries no databases, so the session's evidence moves with
+`marketmind session`:
+
+**How to (3 steps)**
+1. On the 5070 Ti, after 15:50: `wsl -u root -- marketmind session export /mnt/c/Users/<you>/Desktop/mia-2026-10-05.tgz`
+2. Copy `mia-2026-10-05.tgz` to the study machine (USB / your own cloud folder; it holds your trade data).
+3. On the study machine: `wsl -u root -- marketmind session import /mnt/c/Users/<you>/Desktop/mia-2026-10-05.tgz`
+
+| Command | What it does |
+|---|---|
+| `marketmind session export [--date YYYY-MM-DD] <file.tgz>` | Default date: today (IST). Safe while services run. |
+| `marketmind session import <file.tgz>` | Extracts into `/var/lib/mia/study/<hostname>-<date>/` (`mia`, 750/640), verifies every sha256, prints the study commands |
+| `marketmind session list` | Imported studies (host, session, commit, files, size, import time) |
+
+**What the archive holds.** Consistent online copies (SQLite backup API, read-only source, `busy_timeout` 30 s,
+WAL included) of the Orchestrator database (decisions, ideas and idea events, approval inbox, Operations events),
+the Trade Tracker database (tracked setups and **personal trades**) and the notifier database when present; that
+day's recorder log, Session-control notes/screenshots and Insight archive; the batch scheduler state; that day's
+watchdog incidents and verify reports; the day's journald log of every `mia-*`, `aiad-*` and `marketmind-*` unit
+(credential-looking values redacted); `manifest.json` with hostname, deployed commit, date, sha256 and size of
+every file, table row counts and anything that was not found. Locations are read from `/etc/mia/mia.conf`, the
+path keys of `/etc/mia/*.env` (no other line is read out), the units' `Environment=` and `config/batches.yaml`.
+
+**Never in the archive.** `.env` files, tokens, secrets, credentials, keys, cookies and symlinks: export refuses
+(exit 3) if any such path would be included. Athena's `news.db` (portfolio/fills) and AIAD data are not exported.
+
+**Import never touches the live databases.** It refuses an archive with unsafe paths, a checksum mismatch or an
+already imported study (remove `/var/lib/mia/study/<name>` to import again). Study the copy, for example:
+```
+S=/var/lib/mia/study/<hostname>-2026-10-05
+cd /opt/mia && runuser -u mia -- env PYTHONPATH=/opt/mia /opt/mia/.venv/bin/python -m replay_lab.tools.session_review \
+    --date 2026-10-05 --orchestrator-db $S/db/orchestrator.sqlite3 --session-dir $S/files/athena_session --out $S/review
+cd /opt/mia && runuser -u mia -- env PYTHONPATH=/opt/mia /opt/mia/.venv/bin/python -m replay_lab.tools.scoreboard \
+    --mode live --sessions 2026-10-05 --ideas-db $S/db/orchestrator.sqlite3 --out $S/scoreboard
+cd /opt/mia && runuser -u mia -- env PYTHONPATH=/opt/mia MIA_ARCHIVE_DIR=$S/files/insight_archive INSIGHT_DATA_CACHE=$S \
+    /opt/mia/.venv/bin/python -m insight_data.archive --restore 2026-10-05 --db $S/db/snapshots-2026-10-05.db
+```
+If the Insight archive is listed as missing, run `wsl -u root -- systemctl start mia-insight-archive` on the 5070 Ti
+first and export again (`--force` replaces the file).
+
+**The file contains your account and trade data.** Move it only between your own machines; never share it,
+attach it to tickets or commit it. Tests: `bash scripts/test-session-export.sh` (no root needed).
