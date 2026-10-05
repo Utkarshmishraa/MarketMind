@@ -457,6 +457,27 @@ def build_router(config, service: IdeasService, live: IdeaStore) -> APIRouter:
         from orchestrator.ideas.levels import levels_for
         return await levels_for(service, body)
 
+    @router.get("/api/orchestrator/personal/positions")
+    async def personal_positions():
+        """Read-only pass-through of the Tracker's open personal positions, so the Markets tab can chart the user's
+        own trades (user, 5 Oct 2026). Only chart fields are returned; no account body, nothing written."""
+        import httpx
+        url = getattr(config, "trade_tracker_url", None)
+        if not url:
+            raise HTTPException(503, "Trade Tracker URL not configured")
+        try:
+            async with httpx.AsyncClient(timeout=5) as client:
+                response = await client.get(f"{url.rstrip('/')}/api/tracker/personal/positions")
+            response.raise_for_status()
+            body = response.json()
+        except (httpx.HTTPError, ValueError) as exc:
+            raise HTTPException(503, f"Trade Tracker unreachable: {type(exc).__name__}") from exc
+        keep = ("id", "tradingsymbol", "display_name", "exchange", "instrument_token", "underlying", "kind", "option_type",
+                "strike", "expiry", "side", "quantity", "avg_price", "status", "levels")
+        items = [{k: p.get(k) for k in keep} for p in body.get("items") or []
+                 if str(p.get("status") or "").upper() != "CLOSED" and p.get("quantity")]
+        return {"as_of": body.get("as_of"), "items": items, "mode": "WATCH_ONLY"}
+
     @router.post("/api/orchestrator/inbox/personal-events")
     async def accept_personal_event(event: dict = Body(...)):
         """Trade Tracker PERSONAL_TRADE events (the user's own positions). Filed as category PERSONAL_TRADE with the

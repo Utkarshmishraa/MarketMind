@@ -2,11 +2,11 @@
 (() => {
   const host = document.getElementById('option-alert-workspace');
   const panels = new Map();
-  const frames = ['5m','15m','60m','day'];
+  const frames = ['1m','5m','15m','60m'];  // user, 5 Oct: 1-minute replaces the daily chart by default (1D stays selectable)
   const allFrames = ['1m','3m','5m','15m','60m','day'];
   const colors = ['#facc15','#f472b6','#38bdf8','#a78bfa','#fb923c'];
   function saveWatches(){
-    try{localStorage.setItem('market-contract-watches',JSON.stringify([...panels.values()].filter(p=>p.manual).map(p=>p.token).slice(-6)));}catch{}
+    try{localStorage.setItem('market-contract-watches',JSON.stringify([...panels.values()].filter(p=>p.manual&&!p.personal).map(p=>p.token).slice(-6)));}catch{}
   }
   function label(parent, text, tag='p') {
     const element=document.createElement(tag); element.textContent=text; parent.appendChild(element); return element;
@@ -72,14 +72,15 @@
     const details=document.createElement('details'); details.open=panels.size===0; if(alert.mode==='SIMULATED') details.dataset.sample='true'; host.appendChild(details);
     const contract=alert.trade_setup;
     label(details,`${alert.mode || 'SHADOW'} · ${alert.decision} · ${contract?.provider_symbol || 'contract not selected'} · ${alert.created_at}`, 'summary');
-    const panel={id:alert.decision_id,details,frames:new Map(),demo:alert.mode==='SIMULATED',manual:alert.mode==='WATCH_ONLY',token:contract?.instrument_token,optionType:contract?.option_type}; panels.set(panel.id,panel);
+    const panel={id:alert.decision_id,details,frames:new Map(),demo:alert.mode==='SIMULATED',manual:alert.mode==='WATCH_ONLY',personal:Boolean(alert.personal),token:contract?.instrument_token,optionType:contract?.option_type}; panels.set(panel.id,panel);
     if(panel.manual){
       const remove=document.createElement('button');remove.type='button';remove.className='btn';remove.textContent='Remove watch';
       remove.addEventListener('click',()=>{panel.frames.forEach(node=>node.charts?.forEach(chart=>chart.remove()));panels.delete(panel.id);details.remove();saveWatches();});details.appendChild(remove);
       saveWatches();
     }
     if (!contract) { label(details,'This alert has no immutable selected-contract evidence. Option charts are blocked.'); return; }
-    label(details,contract.option_type ? `${contract.underlying} trigger: ${contract.entry_trigger_level ?? alert.setup?.entry_trigger ?? 'unavailable'} | Underlying invalidation: ${contract.underlying_invalidation ?? 'unavailable'} | ${contract.option_type} · strike ${contract.strike} · expiry ${contract.expiry}` : `${contract.display_name || contract.provider_symbol} · underlying chart · no option selected. Index volume and VWAP may be unavailable.`);
+    if (alert.personal) label(details,`Personal trade · ${contract.display_name} · avg ${contract.entry_trigger_level ?? '—'} · ${contract.underlying || ''} invalidation ${contract.underlying_invalidation ?? '—'} · levels and verdict on Athena → Personal trades`);
+    else label(details,contract.option_type ? `${contract.underlying} trigger: ${contract.entry_trigger_level ?? alert.setup?.entry_trigger ?? 'unavailable'} | Underlying invalidation: ${contract.underlying_invalidation ?? 'unavailable'} | ${contract.option_type} · strike ${contract.strike} · expiry ${contract.expiry}` : `${contract.display_name || contract.provider_symbol} · underlying chart · no option selected. Index volume and VWAP may be unavailable.`);
     const grid=document.createElement('div'); grid.className='contract-chart-grid'; details.appendChild(grid);
     for (const frame of frames) {
       const card=document.createElement('section'); grid.appendChild(card);
@@ -129,6 +130,30 @@
     addPanel({decision_id:id,decision:'MANUAL WATCH',mode:'WATCH_ONLY',trade_setup:contract,created_at:'No trade approval'});
     panels.get(id).details.open=true;
   });
+  // Personal trades (user, 5 Oct): the user's open Kite positions get the same four charts automatically, from the
+  // Tracker via the Orchestrator's read-only /personal/positions; closed positions are removed. Watch-only charts:
+  // nothing here approves, sizes or places anything.
+  async function syncPersonalCharts() {
+    try {
+      const response = await fetch('/api/orchestrator/personal/positions');
+      if (!response.ok) return;
+      const open = new Map(((await response.json()).items || []).filter(p => p.instrument_token).map(p => [`personal-${p.instrument_token}`, p]));
+      panels.forEach((panel, id) => {
+        if (panel.personal && !open.has(id)) { panel.frames.forEach(node => node.charts?.forEach(chart => chart.remove())); panel.details.remove(); panels.delete(id); }
+      });
+      open.forEach((p, id) => {
+        if (panels.has(id)) return;
+        if (!panels.size) host.textContent = '';
+        addPanel({decision_id: id, decision: 'PERSONAL TRADE', mode: 'WATCH_ONLY', personal: true,
+          created_at: `your position · ${p.side || ''} ${Math.abs(p.quantity ?? 0) || ''} @ ${p.avg_price ?? '—'}`,
+          trade_setup: {instrument_token: Number(p.instrument_token), provider_symbol: p.display_name || p.tradingsymbol,
+            display_name: p.display_name || p.tradingsymbol, underlying: p.underlying, option_type: p.option_type,
+            strike: p.strike, expiry: p.expiry, entry_trigger_level: p.avg_price,
+            underlying_invalidation: p.levels?.underlying_invalidation}});
+      });
+    } catch { /* Tracker unreachable: personal charts simply not shown */ }
+  }
+  syncPersonalCharts(); setInterval(syncPersonalCharts, 60000);
   window.addEventListener('sample-disabled', () => {
     panels.forEach((panel,id) => { if(panel.demo) { panel.frames.forEach(node=>node.charts?.forEach(chart=>chart.remove())); panel.details.remove(); panels.delete(id); } });
     document.getElementById('sample-chart-label').hidden=true;
