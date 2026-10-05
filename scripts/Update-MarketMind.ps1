@@ -50,6 +50,13 @@ else {
     Write-Host "  Aligned with GitHub. Your previous state is kept as branch update-backup-$stamp (and 'git stash list')." -ForegroundColor Green
   }
   Write-Host "  Pulled $behind commit(s): now $((& git -C $root rev-parse --short HEAD).Trim())" -ForegroundColor Green
+  # PowerShell already loaded this file before the pull: if the pull changed it, run the new version instead so a
+  # single click always uses the latest update logic (the pull inside it is then a no-op).
+  if (-not $env:MARKETMIND_UPDATE_REEXEC -and ((& git -C $root diff --name-only "HEAD@{1}" HEAD) -contains 'scripts/Update-MarketMind.ps1')) {
+    $env:MARKETMIND_UPDATE_REEXEC = '1'
+    & powershell.exe -NoProfile -ExecutionPolicy Bypass -File $PSCommandPath @PSBoundParameters
+    exit $LASTEXITCODE
+  }
 }
 
 # T-202: generated files (aiad/build) and file-mode flips in /opt/marketmind must never block an update. This runs
@@ -89,5 +96,7 @@ foreach ($page in 'http://127.0.0.1:3000/news', 'http://127.0.0.1:4173/', 'http:
   try { $null = Invoke-WebRequest -UseBasicParsing $page -TimeoutSec 60; Write-Host "  [PASS] $page" -ForegroundColor Green }
   catch { Write-Host "  [FAIL] $page : $($_.Exception.Message)" -ForegroundColor Red; $bad++ }
 }
+# Desktop icons: new ones (e.g. Export/Import MarketMind Session) appear after an update, no Repair needed.
+& powershell.exe -NoProfile -ExecutionPolicy Bypass -File (Join-Path $root 'scripts\Install-DesktopLauncher.ps1') | Out-Null
 if ($bad) { Write-Host "  $bad check(s) failed from Windows. Send this window's text (and 'wsl -u root -- marketmind verify') to the developers." -ForegroundColor Red; Done 1 }
 Done 0

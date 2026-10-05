@@ -45,3 +45,17 @@ $rep.Description = 'Check and repair this MarketMind machine'
 $rep.IconLocation = "$env:WINDIR\System32\shell32.dll,316"
 $rep.Save()
 Write-Host "[OK] $(Join-Path $Destination 'Repair MarketMind.lnk')" -ForegroundColor Green
+
+# Fifth and sixth icons: export / import a day's session for the after-market study across machines (no WSL typing).
+$icons = @(
+  @('Export MarketMind Session', 'Export-MarketMind-Session.cmd', 'Export today''s session to Desktop\MarketMind-Sessions (for the study on another machine)', 45),
+  @('Import MarketMind Session', 'Import-MarketMind-Session.cmd', 'Import a session file exported on another machine for the study', 46))
+foreach ($icon in $icons) {
+  $sc = $shell.CreateShortcut((Join-Path $Destination "$($icon[0]).lnk"))
+  $sc.TargetPath = Join-Path $root $icon[1]
+  $sc.WorkingDirectory = $root
+  $sc.Description = $icon[2]
+  $sc.IconLocation = "$env:WINDIR\System32\shell32.dll,$($icon[3])"
+  $sc.Save()
+  Write-Host "[OK] $(Join-Path $Destination "$($icon[0]).lnk")" -ForegroundColor Green
+}
