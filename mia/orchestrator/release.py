@@ -83,6 +83,11 @@ def release_status(settings, repo, now=None):
         {'code': 'EXCHANGE_CALENDAR', 'passed': MarketSessionEngine().calendar_verified(now.astimezone(ZoneInfo('Asia/Kolkata')).date()),
          'detail': 'Versioned exchange calendar; uncertain special sessions remain blocked.'},
     ]
+    # T-225 Batch 3: only with risk.yaml backtest_gate.mode enforce (None otherwise: the gate set is unchanged).
+    from orchestrator.ideas.backtest_gate import pipeline_release_gate
+    backtest = pipeline_release_gate(settings.config_dir, latest)
+    if backtest is not None:
+        gates.append(backtest)
     calendar_ready = next(g['passed'] for g in gates if g['code'] == 'EXCHANGE_CALENDAR')
     observation_enabled = settings.trading_mode == 'SHADOW' and calendar_ready
     return {'status': 'READY' if all(g['passed'] for g in gates) else 'BLOCKED', 'gates': gates,

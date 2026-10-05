@@ -17,7 +17,7 @@ from orchestrator.ideas.params import load_params
 from orchestrator.ideas.service import IdeasService, idea_segment, top_view
 from orchestrator.ideas.series import IST, Bar, bars_from_kite
 from orchestrator.ideas.store import IdeaStore
-from orchestrator.inbox import SEGMENTS, forwarding_enabled, trade_event_text
+from orchestrator.inbox import HELD_BACKTEST, INFO_ONLY, SEGMENTS, forwarding_enabled, trade_event_text
 from orchestrator.option_charts import chart_projection
 
 REPLAY_DATA = Path(__file__).resolve().parents[2] / "replay_lab" / "data" / "universe"
@@ -337,6 +337,27 @@ def build_router(config, service: IdeasService, live: IdeaStore) -> APIRouter:
         from orchestrator.ideas import risk_gate
         risk, _ = risk_gate.load_config()
         gate = risk.get("idea_gate") if isinstance(risk.get("idea_gate"), dict) else {}
+        also_from = None
+        current = store_for(mode).inbox.get(event_id)
+        status = (current or {}).get("status")
+        if status == INFO_ONLY:   # T-225 enforce, backtest_gate.index_plan: info_only
+            raise HTTPException(409, "Information only (risk.yaml backtest_gate.index_plan: info_only): the NIFTY "
+                                     "09:30 plan has no backtest and cannot be approved.")
+        if status == HELD_BACKTEST:   # T-225 Batch 3 enforce: held before approval (design D3)
+            bt = risk.get("backtest_gate") if isinstance(risk.get("backtest_gate"), dict) else {}
+            hold = (current.get("payload") or {}).get("backtest_hold") or {}
+            why = hold.get("reason") or hold.get("code") or "no reason recorded"
+            if bt.get("allow_override") is not True:
+                raise HTTPException(409, f"Held by backtest gate: {why}. risk.yaml backtest_gate.allow_override is "
+                                         "false, so a held idea cannot be approved.")
+            minimum = int(gate.get("min_override_chars") or 10)
+            reason = body.override_reason.strip()
+            if len(reason) < minimum:
+                raise HTTPException(409, f"Held by backtest gate: {why}. Approving needs an override reason "
+                                         f"(at least {minimum} characters).")
+            note = (f"OVERRIDE of backtest gate HOLD ({why}): {reason}" + (f" | {body.note}" if body.note else ""))
+            body = Decision(note=note[:500], override_reason=body.override_reason)
+            also_from = HELD_BACKTEST
         if gate.get("mode") == "enforce":
             store = store_for(mode)
             item = store.inbox.get(event_id)
@@ -353,7 +374,7 @@ def build_router(config, service: IdeasService, live: IdeaStore) -> APIRouter:
                     note = (f"OVERRIDE of risk gate BLOCK ({'; '.join(verdict.get('reasons') or [])}): {reason}"
                             + (f" | {body.note}" if body.note else ""))
                     body = Decision(note=note[:500])
-        result = decide(event_id, mode, True, body)
+        result = decide(event_id, mode, True, body, also_from)
         if mode == "live" and result.get("category") == "STOCK_IDEA":
             await _queue_equity_handoff(result, service, live)
         return result
@@ -362,10 +383,10 @@ def build_router(config, service: IdeasService, live: IdeaStore) -> APIRouter:
     async def reject(event_id: str, mode: str = "live", body: Decision | None = None):
         return decide(event_id, mode, False, body)
 
-    def decide(event_id: str, mode: str, approve_it: bool, body: Decision | None):
+    def decide(event_id: str, mode: str, approve_it: bool, body: Decision | None, also_from: str | None = None):
         store = store_for(mode)
         try:
-            return store.inbox.decide(event_id, approve_it, (body or Decision()).note)
+            return store.inbox.decide(event_id, approve_it, (body or Decision()).note, also_from)
         except KeyError as exc:
             raise HTTPException(404, "Inbox item not found") from exc
         except ValueError as exc:

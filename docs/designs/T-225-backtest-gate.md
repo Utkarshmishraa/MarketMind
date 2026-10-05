@@ -539,6 +539,20 @@ Each batch: run safe-edit-preflight, claim files on BOARD T-225, grep for `place
 - **Acceptance:** BOARD T-225 acceptance — "No idea reaches PENDING_APPROVAL without a regime-matched backtest meeting
   risk.yaml minimums" — demonstrated in a replay session and in a live session with `mode: enforce`.
 
+**Batch 3 as built (5 Oct 2026, uncommitted, switched OFF: `mode: shadow`).**
+- Enforce only: HELD_BACKTEST at accept (never pending, no budget slot, not decidable; `allow_override: false`
+  → 409, `true` → written reason), later events of a held idea held, held ideas never silence an eligible
+  duplicate, `index_plan: info_only` → the 09:30 plan is `INFO_ONLY` (D4), release gate `BACKTEST_GATE` needs a
+  `PIPELINE_V1` certification (none exists, so unmet). Tests: `orchestrator/tests/test_backtest_gate_enforce.py`.
+- `mode`, `allow_override` and `index_plan` no longer feed the gate config_version (the committed hash is unchanged).
+- `idea_gate.non_blocking_checks` cleanup is left for the switch itself (removing it now would change T-198 verdicts).
+- **Not done — T-198 BLOCK stored as HELD_RISK:** `idea_gate.mode` is already `enforce` live, so any accept-time
+  change alters today's routing. The T-198 verdict also depends on inputs that change after accept (Tracker
+  realised loss, trades today, cooldown, ban list), and it is re-evaluated on every read and at approval with a
+  written override. Freezing it would change those semantics. Proposal for a separate change: an opt-in
+  `idea_gate.hold_blocked_at_accept: false` that evaluates the gate in `save_ideas`, stores BLOCK as `HELD_RISK`
+  (excluded from `counts`/`pending_by_segment`), and keeps the read-time verdict plus override approval.
+
 **Batch 4 (optional, after D2/D5):** rule-exact S2/S3/S4 families as new SHADOW idea families, each entering
 through the same gate.
 

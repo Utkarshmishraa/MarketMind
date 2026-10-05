@@ -17,6 +17,7 @@ from uuid import uuid4
 import httpx
 
 from orchestrator.candles import fetch_zerodha_candles
+from orchestrator.ideas import backtest_gate
 from orchestrator.ideas.equity import daily_contexts
 from orchestrator.ideas.options import Contract, option_bias
 from orchestrator.ideas.messages import render_index_levels
@@ -213,17 +214,32 @@ class IdeasService:
                 for token in missing:
                     option_bars[token] = await self._history(token, "5m", five_start, now)
             collected += ideas
-        apply_notification_budget(collected, params)
-        collected += await self.staged_pass(now, tokens, contracts, scan)
-        silence_duplicate_options(collected)
-        # T-225: saving now also reads the backtest gate cache (file + SQLite I/O); keep it off the event loop.
-        created = len(await asyncio.to_thread(self.store.save_ideas, collected))
+        if not backtest_gate.enforce_mode():
+            # off / shadow (the committed config): exactly the Batch 2 path; save_ideas stores shadow verdicts.
+            apply_notification_budget(collected, params)
+            collected += await self.staged_pass(now, tokens, contracts, scan)
+            silence_duplicate_options(collected)
+            # T-225: saving now also reads the backtest gate cache (file + SQLite I/O); keep it off the event loop.
+            created = len(await asyncio.to_thread(self.store.save_ideas, collected))
+        else:
+            # T-225 Batch 3 enforce: gate -> budget (held ideas take no slot) -> duplicate silencing -> save, with
+            # the one screen the budget used (design 3.1 order of operations).
+            screen = await asyncio.to_thread(self.store.backtest_screen, collected)
+            apply_notification_budget(collected, params, screen.held_ideas)
+            screens: list = []
+            collected += await self.staged_pass(now, tokens, contracts, scan, screens)
+            for extra in screens:
+                screen = screen.merge(extra)
+            silence_duplicate_options(collected, screen.held_ideas)
+            created = len(await asyncio.to_thread(self.store.save_ideas, collected, None, screen))
         self.state["last_intraday_pass"] = now.isoformat()
         return created
 
     async def staged_pass(self, now: datetime, tokens: dict[str, int], contracts: dict[str, list[Contract]],
-                          scan: dict) -> list:
-        """Liquide-style staged alerts on today's closed 1-minute bars (same engine as replay_lab/staged_replay)."""
+                          scan: dict, screens: list | None = None) -> list:
+        """Liquide-style staged alerts on today's closed 1-minute bars (same engine as replay_lab/staged_replay).
+        ``screens`` (T-225 enforce only): the backtest gate is screened before the staged budget and the screen is
+        appended here for save_ideas; None = the budget exactly as before."""
         params = self.params()
         today = now.astimezone(IST).date()
         session_start = datetime.combine(today, datetime.strptime("09:15", "%H:%M").time(), IST)
@@ -268,7 +284,12 @@ class IdeasService:
                     await option_minutes(pick)
             ideas += simulate_staged(symbol, prev[-1], bars, contracts.get(root, []),
                                      lambda c: option_cache.get(c.instrument_token, []), params["staged"])
-        apply_staged_budget(ideas, params, sectors)
+        if screens is None:
+            apply_staged_budget(ideas, params, sectors)
+        else:
+            screen = await asyncio.to_thread(self.store.backtest_screen, ideas)
+            apply_staged_budget(ideas, params, sectors, set(screen.holds))
+            screens.append(screen)
         return ideas
 
     async def _post_index_plan(self, prev, bars: list[Bar], today: date, params: dict,
@@ -278,10 +299,24 @@ class IdeasService:
             return
         plan = index_levels("NIFTY", prev, opening, params["staged"], contracts, today)
         at = datetime.combine(today, datetime.strptime("09:30", "%H:%M").time(), IST)
-        self.store.inbox.accept(event_id=f"INDEX_PLAN:NIFTY:{today}", source="IDEAS", category="INDEX_PLAN",
-                                title="INTRADAY LEVELS · NIFTY", message=render_index_levels(plan, at),
-                                payload={**plan, "session": today.isoformat()}, symbol="NIFTY",
-                                event_at=at.isoformat())
+        event_id = f"INDEX_PLAN:NIFTY:{today}"
+        if backtest_gate.index_plan_policy() is None:   # off / shadow: exactly as before
+            self.store.inbox.accept(event_id=event_id, source="IDEAS", category="INDEX_PLAN",
+                                    title="INTRADAY LEVELS · NIFTY", message=render_index_levels(plan, at),
+                                    payload={**plan, "session": today.isoformat()}, symbol="NIFTY",
+                                    event_at=at.isoformat())
+            return
+        # T-225 Batch 3 enforce, backtest_gate.index_plan: info_only (D4): the plan stays category INDEX_PLAN but is
+        # INFO_ONLY (never pending, not approvable). A plan already recorded today (e.g. before a mode switch) is
+        # left as it is rather than re-accepted with different content.
+        if self.store.inbox.get(event_id) is not None:
+            return
+        self.store.inbox.accept(event_id=event_id, source="IDEAS", category="INDEX_PLAN",
+                                title="INTRADAY LEVELS · NIFTY (information only)",
+                                message=render_index_levels(plan, at),
+                                payload={**plan, "session": today.isoformat(), "approval": "INFO_ONLY",
+                                         "backtest_gate": backtest_gate.index_plan_marker()},
+                                symbol="NIFTY", event_at=at.isoformat(), status="INFO_ONLY")
 
     async def worker(self) -> None:
         """Daily scan after the close (or when stale) and intraday passes every five minutes."""

@@ -765,6 +765,11 @@
     const enforce = riskLimits?.idea_gate?.mode === 'enforce';
     const gateBlocked = i => enforce && i.status === 'PENDING_APPROVAL' && i.risk_gate?.verdict === 'BLOCK';
     const blockedCount = items.filter(gateBlocked).length;
+    // T-225 Batch 3 (risk.yaml backtest_gate.mode 'enforce' only): HELD_BACKTEST items were held before approval;
+    // they are never pending and sit in their own 'Held by backtest gate' list with the reason. With the committed
+    // shadow config no item has this status, so nothing below changes the inbox.
+    const btHeld = i => i.status === 'HELD_BACKTEST';
+    const heldCount = items.filter(btHeld).length;
     const pending = Math.max(0, (data.pending_by_segment?.[segment] ?? items.filter(i => i.status === 'PENDING_APPROVAL').length) - blockedCount);
     const controls = el('div', 'inbox-controls');
     CATEGORIES.forEach(([key, text]) => {
@@ -779,6 +784,14 @@
         chip.addEventListener('click', () => { inboxCategory = 'GATE_BLOCKED'; renderInbox(lastInbox); });
         controls.appendChild(chip);
       }
+      if (key === 'ALL' && heldCount) {
+        const chip = el('button', `btn inbox-filter${inboxCategory === 'BT_HELD' ? ' is-on' : ''}`, `Held by backtest gate ${heldCount}`);
+        chip.type = 'button';
+        chip.title = 'Ideas the backtest gate held before approval (risk.yaml backtest_gate, mode enforce): no regime-matched backtest met the minimums. Not pending; '
+          + (backtestGateConfig?.allow_override === true ? 'approving one needs a written reason.' : 'they cannot be approved (allow_override false).');
+        chip.addEventListener('click', () => { inboxCategory = 'BT_HELD'; renderInbox(lastInbox); });
+        controls.appendChild(chip);
+      }
       const chip = el('button', `btn inbox-filter${inboxCategory === key ? ' is-on' : ''}`, `${text} ${count}`);
       chip.type = 'button';
       chip.addEventListener('click', () => { inboxCategory = key; renderInbox(lastInbox); });
@@ -789,14 +802,15 @@
     order.title = inboxOrder === 'timeline' ? 'Ordered by session timeline · click for newest first' : 'Newest first · click for session timeline';
     order.addEventListener('click', () => { inboxOrder = inboxOrder === 'timeline' ? 'newest' : 'timeline'; renderInbox(lastInbox); });
     controls.appendChild(order);
-    inbox.replaceChildren(el('h3', null, `${segment === 'STOCK' ? 'Stock' : 'F&O'} approval inbox · ${pending} pending${enforce && blockedCount ? ` · ${blockedCount} blocked by risk gate` : ''}`),
+    inbox.replaceChildren(el('h3', null, `${segment === 'STOCK' ? 'Stock' : 'F&O'} approval inbox · ${pending} pending${enforce && blockedCount ? ` · ${blockedCount} blocked by risk gate` : ''}${heldCount ? ` · ${heldCount} held by backtest gate` : ''}`),
       Object.assign(el('p', 'inbox-note', mode === 'replay' ? 'TEST · never forwarded'
         : data.forwarding_enabled ? 'Telegram forwarding ON' : 'Telegram forwarding OFF · approval recorded only'), {
         title: mode === 'replay' ? 'TEST items can be approved for review but are never forwarded to Telegram.'
           : data.forwarding_enabled ? 'Approved items are forwarded to the Telegram notifier.'
             : 'Forwarding is controlled by NOTIFICATION_FORWARDING_ENABLED and is OFF.'}), controls);
     const chosen = items.filter(i => inboxCategory === 'GATE_BLOCKED' ? gateBlocked(i)
-      : gateBlocked(i) ? false
+      : inboxCategory === 'BT_HELD' ? btHeld(i)
+      : gateBlocked(i) || btHeld(i) ? false
         : inboxCategory === 'ALL' || (inboxCategory === 'MATCH' ? i.title.includes('matches external') : i.category === inboxCategory));
     if (!chosen.length) inbox.appendChild(el('p', 'idea-empty', segment === 'STOCK'
       ? 'No stock notifications yet.' : 'No F&O notifications yet.'));
@@ -833,6 +847,28 @@
         } else approve.addEventListener('click', () => decide(item, 'approve', row));
         reject.addEventListener('click', () => decide(item, 'reject', row));
         actions.append(approve, reject);
+      } else if (btHeld(item)) {
+        const hold = item.payload?.backtest_hold || {};
+        actions.appendChild(el('span', 'gate-config', `Held by backtest gate: ${hold.reason || hold.code || 'no reason recorded'}`));
+        if (backtestGateConfig?.allow_override === true) {
+          const approve = el('button', 'btn btn-primary gate-override', 'Approve anyway…');
+          approve.type = 'button';
+          approve.addEventListener('click', () => {
+            if (row.querySelector('.override-box')) return;
+            const box = el('div', 'override-box');
+            const input = el('input');
+            input.type = 'text'; input.maxLength = 500; input.placeholder = 'Why approve despite the backtest gate? (required)';
+            const confirm = el('button', 'btn gate-override', 'Confirm override');
+            confirm.type = 'button';
+            confirm.addEventListener('click', () => decide(item, 'approve', row, input.value.trim()));
+            box.append(input, confirm);
+            actions.after(box);
+            input.focus();
+          });
+          actions.appendChild(approve);
+        }
+      } else if (item.status === 'INFO_ONLY') {
+        actions.appendChild(el('span', 'gate-config', 'Information only · not an approvable trade (no backtest yet)'));
       }
       row.appendChild(actions);
       inbox.appendChild(row);

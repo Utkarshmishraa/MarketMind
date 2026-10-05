@@ -80,6 +80,25 @@ def load_strategies(path: Path | None = None) -> dict[str, Any]:
     return library
 
 
+ROUTING_ONLY_KEYS = ("index_plan",)   # T-225 Batch 3 routing policy: never changes a cell or a verdict
+
+
+def _verdict_inputs(block):
+    """The risk.yaml backtest_gate block as it enters the version hash. Routing policy changes no cell and no
+    verdict, so it must not invalidate the cache: Batch 3's routing-only keys are left out, ``mode: enforce`` hashes
+    like ``shadow`` (switching shadow <-> enforce keeps the nightly cache valid) and ``allow_override`` hashes as
+    false. Everything else is hashed as before, so the committed config (shadow, allow_override false) keeps
+    exactly the version it had in Batch 2."""
+    if not isinstance(block, dict):
+        return block
+    out = {k: v for k, v in block.items() if k not in ROUTING_ONLY_KEYS}
+    if out.get("mode") == "enforce":
+        out["mode"] = "shadow"
+    if "allow_override" in out:
+        out["allow_override"] = False
+    return out
+
+
 def gate_config_version(config_dir: Path | None = None) -> str:
     """Hash of every input that changes a cell or a gate verdict (see the module docstring)."""
     folder = Path(config_dir or CONFIG_DIR)
@@ -91,7 +110,7 @@ def gate_config_version(config_dir: Path | None = None) -> str:
     risk_path, backtest_path = folder / "risk.yaml", folder / "backtest.yaml"
     risk = (yaml.safe_load(risk_path.read_bytes()) or {}) if risk_path.is_file() else {}
     backtest = (yaml.safe_load(backtest_path.read_bytes()) or {}) if backtest_path.is_file() else {}
-    blocks = {"risk.backtest_gate": risk.get("backtest_gate"), "backtest.engine": backtest.get("engine"),
+    blocks = {"risk.backtest_gate": _verdict_inputs(risk.get("backtest_gate")), "backtest.engine": backtest.get("engine"),
               "backtest.gate_cache": backtest.get("gate_cache")}
     digest.update(json.dumps(blocks, sort_keys=True, default=str).encode())
     return digest.hexdigest()[:12]

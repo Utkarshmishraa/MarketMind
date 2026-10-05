@@ -94,12 +94,20 @@ idea_gate:
 backtest_gate:
   # off:     no verdict is computed or stored.
   # shadow:  verdict stored and shown on the card; routing, PENDING_APPROVAL, the T-198 risk gate and approvals are
-  #          unchanged (T-225 Batch 2, the only mode implemented).
-  # enforce: HELD_BACKTEST routing is Batch 3 and needs T-187 + user approval; until it lands, enforce behaves as
-  #          shadow (verdict recorded with routing UNCHANGED).
+  #          unchanged (T-225 Batch 2). THE COMMITTED SETTING.
+  # enforce: T-225 Batch 3 (built, switched OFF; switching needs T-187 + user approval): an entry event whose verdict
+  #          is not ELIGIBLE is recorded as HELD_BACKTEST (never pending, no notification-budget slot, listed under
+  #          "Held by backtest gate"), later events of a held idea are held too, and pipeline ALERT decisions need
+  #          the BACKTEST_GATE release gate. When switching, also drop historical_expectancy from
+  #          idea_gate.non_blocking_checks (superseded, design 3.5).
+  # mode, allow_override and index_plan are routing policy: they are not part of the gate config_version, so
+  # changing them does not invalidate the cache.
   mode: shadow
-  applies_to: [OPTION, EQUITY, INDEX_PLAN]   # INDEX_PLAN (NIFTY 09:30 levels) is gated from Batch 3 (D4)
-  allow_override: false                      # D3 (used by enforce, Batch 3)
+  applies_to: [OPTION, EQUITY, INDEX_PLAN]   # INDEX_PLAN (NIFTY 09:30 levels): see index_plan
+  allow_override: false                      # D3: enforce only; true = a HELD_BACKTEST idea may be approved with a
+  #                                            written reason (idea_gate.min_override_chars), else 409
+  index_plan: info_only                      # D4, enforce only: the 09:30 plan stays category INDEX_PLAN but is
+  #                                            INFO_ONLY (never pending, not approvable) until INDEX_LEVELS is backtested
   min_trades: 30                             # regime-matched development trades (validation.yaml rule of thumb)
   min_t1_rate: break_even                    # a number, or break_even = the cell's cost-adjusted break-even rate
   min_expectancy_rupees: 0                   # per lot after costs, development

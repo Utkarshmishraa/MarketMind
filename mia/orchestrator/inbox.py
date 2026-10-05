@@ -13,7 +13,12 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Iterator
 
-STATUSES = ("PENDING_APPROVAL", "APPROVED", "REJECTED")
+STATUSES = ("PENDING_APPROVAL", "APPROVED", "REJECTED", "HELD_BACKTEST", "INFO_ONLY")
+# T-225 Batch 3 (risk.yaml backtest_gate.mode: enforce only): HELD_BACKTEST = an idea event the backtest gate held
+# before approval (listed with its reason, never pending, not approvable unless backtest_gate.allow_override);
+# INFO_ONLY = the NIFTY 09:30 index plan under backtest_gate.index_plan: info_only (shown, never approvable).
+# Neither is counted as pending. With the committed config (mode: shadow) no row ever gets either status.
+HELD_BACKTEST, INFO_ONLY = "HELD_BACKTEST", "INFO_ONLY"
 SEGMENTS = ("STOCK", "FNO")
 FNO_CATEGORIES = {"OPTION_IDEA", "WATCHLIST", "INDEX_PLAN"}
 
@@ -77,10 +82,14 @@ class Inbox:
             return self.accept_in(conn, **fields)
 
     def accept_in(self, conn: sqlite3.Connection, *, event_id: str, source: str, category: str, title: str,
-                  message: str, payload: dict, symbol: str | None = None, event_at: str | None = None) -> dict:
-        """Idempotent insert inside the caller's transaction; conflicting content is rejected."""
+                  message: str, payload: dict, symbol: str | None = None, event_at: str | None = None,
+                  status: str = "PENDING_APPROVAL") -> dict:
+        """Idempotent insert inside the caller's transaction; conflicting content is rejected. ``status`` is the
+        initial status: PENDING_APPROVAL (default), or HELD_BACKTEST / INFO_ONLY from the T-225 enforce path."""
         if not event_id or not message:
             raise ValueError("An event_id and message text are required")
+        if status not in ("PENDING_APPROVAL", HELD_BACKTEST, INFO_ONLY):
+            raise ValueError(f"Invalid initial inbox status {status!r}")
         body = _json(payload)
         existing = conn.execute("SELECT * FROM notification_inbox WHERE event_id=?", (event_id,)).fetchone()
         if existing:
@@ -90,7 +99,7 @@ class Inbox:
         conn.execute("INSERT INTO notification_inbox (event_id, received_at, event_at, source, category, symbol,"
                      " test, title, message, payload_json, status, segment) VALUES (?,?,?,?,?,?,?,?,?,?,?,?)",
                      (event_id, _now(), event_at, source, category, symbol, int(self.test), title, message, body,
-                      "PENDING_APPROVAL", segment_of(category, payload)))
+                      status, segment_of(category, payload)))
         return self._row(conn.execute("SELECT * FROM notification_inbox WHERE event_id=?", (event_id,)).fetchone())
 
     def get(self, event_id: str) -> dict | None:
@@ -123,12 +132,14 @@ class Inbox:
         found = {row["segment"]: row["n"] for row in rows}
         return {segment: found.get(segment, 0) for segment in SEGMENTS}
 
-    def decide(self, event_id: str, approve: bool, note: str = "") -> dict:
+    def decide(self, event_id: str, approve: bool, note: str = "", also_from: str | None = None) -> dict:
+        """Approve or reject a PENDING_APPROVAL item. ``also_from`` admits one more source status (only an
+        approval of a HELD_BACKTEST item with backtest_gate.allow_override true and a written reason uses it)."""
         with self.connect() as conn:
             row = conn.execute("SELECT status FROM notification_inbox WHERE event_id=?", (event_id,)).fetchone()
             if row is None:
                 raise KeyError(event_id)
-            if row["status"] != "PENDING_APPROVAL":
+            if row["status"] != "PENDING_APPROVAL" and not (also_from and row["status"] == also_from):
                 raise ValueError(f"Already {row['status']}")
             status = "APPROVED" if approve else "REJECTED"
             forward = None if approve else "NOT_FORWARDED"

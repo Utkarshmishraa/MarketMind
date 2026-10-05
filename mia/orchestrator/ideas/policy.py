@@ -15,13 +15,16 @@ STAGED_FAMILIES = {"STAGED_BREAKOUT", "STAGED_BREAKDOWN"}
 # told about, and never left without the stop move for one they were.
 
 
-def apply_staged_budget(ideas: list[Idea], params: dict, sectors: dict[str, str] | None = None) -> None:
+def apply_staged_budget(ideas: list[Idea], params: dict, sectors: dict[str, str] | None = None,
+                        held_events: set[str] | None = None) -> None:
     """Point-in-time selection of which staged events reach the inbox, spread through the day.
 
     In time order (ties: stronger breakout first) an event is notified while its session cap, its
     15-minute-window cap (one per stage) and one-per-sector rule allow. Indices are always notified.
     A silenced IDEA also silences that idea's later events; everything stays tracked. APPROACHING notices
     (entry_timing.approaching) are capped like watchlists when the budget names them.
+    ``held_events`` (T-225 enforce only): events the backtest gate holds take no slot and are not silenced here;
+    they reach the inbox as HELD_BACKTEST. None / empty = the budget exactly as before.
     """
     from orchestrator.ideas.series import IST
     budget = params["notifications"]
@@ -41,6 +44,8 @@ def apply_staged_budget(ideas: list[Idea], params: dict, sectors: dict[str, str]
     windows: set = set()
     sectors_used: set = set()
     for at, _, _, idea, event in sorted(queue, key=lambda row: row[:3]):
+        if held_events and event.event_id in held_events:
+            continue
         local = at.astimezone(IST)
         session = local.date()
         sector = (sectors or {}).get(idea.symbol, idea.symbol)
@@ -57,17 +62,22 @@ def apply_staged_budget(ideas: list[Idea], params: dict, sectors: dict[str, str]
             idea.silent_events.update(e.event_id for e in idea.events if e.at >= event.at)
 
 
-def silence_duplicate_options(ideas: list[Idea]) -> None:
-    """One notified option idea per underlying, option type and session: the earliest wins."""
+def silence_duplicate_options(ideas: list[Idea], held_ideas: set[str] | None = None) -> None:
+    """One notified option idea per underlying, option type and session: the earliest wins.
+    ``held_ideas`` (T-225 enforce only): ideas the backtest gate holds compete only among themselves, so a held idea
+    never silences a later eligible one. None / empty = exactly as before."""
     first: dict = {}
+    held_first: dict = {}
     for idea in sorted((i for i in ideas if i.kind == "OPTION" and i.contract), key=lambda i: i.events[0].at):
         key = (idea.symbol, idea.contract["option_type"], idea.opened_session)
-        owner = first.setdefault(key, idea)
+        owner = (held_first if held_ideas and idea.idea_id in held_ideas else first).setdefault(key, idea)
         if owner is not idea and owner.family != idea.family:
             idea.silent_events.update(e.event_id for e in idea.events)
 
 
-def apply_notification_budget(ideas: list[Idea], params: dict) -> None:
+def apply_notification_budget(ideas: list[Idea], params: dict, held_ideas: set[str] | None = None) -> None:
+    """``held_ideas`` (T-225 enforce only): ideas the backtest gate holds take no slot; they are routed (as
+    HELD_BACKTEST) when they qualify. None / empty = exactly as before."""
     budget = params["notifications"]
     sessions: dict = defaultdict(list)
     for idea in ideas:
@@ -80,6 +90,9 @@ def apply_notification_budget(ideas: list[Idea], params: dict) -> None:
             else:
                 key, cap = idea.side, budget["equity_per_side_per_session"]
                 qualifies = (idea.score or 0) >= budget["min_equity_score"]
+            if held_ideas and idea.idea_id in held_ideas:
+                idea.notify = qualifies
+                continue
             idea.notify = qualifies and used[key] < cap
             if idea.notify:
                 used[key] += 1

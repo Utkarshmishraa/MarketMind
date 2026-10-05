@@ -9,9 +9,13 @@ exception all give HOLD with a code, never ELIGIBLE.
 
 ``verdicts_for`` (impure, read-only) gathers those inputs once per ``IdeaStore.save_ideas`` call. The verdict is
 computed when an entry event is first accepted and frozen into the event detail and the inbox payload; nothing
-re-decides it later. In ``mode: shadow`` (the only mode this batch implements) the verdict is stored and shown,
-and routing, ``PENDING_APPROVAL``, the T-198 risk gate and approvals are unchanged. ``enforce`` (HELD_BACKTEST) is
-Batch 3: until then an ``enforce`` setting also only records the verdict (``routing: UNCHANGED``).
+re-decides it later. In ``mode: shadow`` (the committed setting) the verdict is stored and shown, and routing,
+``PENDING_APPROVAL``, the T-198 risk gate and approvals are unchanged (``routing: UNCHANGED``).
+
+Batch 3 (``mode: enforce`` only; see "enforce path" at the end of this module): an entry event whose verdict is not
+ELIGIBLE / N/A is accepted as ``HELD_BACKTEST`` (never pending, takes no notification-budget slot, cannot be
+approved unless ``allow_override``), later events of a held idea are held too, the NIFTY 09:30 index plan becomes
+information only (``index_plan: info_only``) and pipeline ALERT decisions need a ``BACKTEST_GATE`` release gate.
 
 Approval never waits on a backtest: the cache is opened read-only (an indexed SQLite lookup) and an absent cache
 file is HOLD ``NO_CACHE``. Decision support only: nothing here sizes, approves, routes or places an order.
@@ -23,6 +27,7 @@ import logging
 import math
 import threading
 import time as clock
+from dataclasses import dataclass, field
 from datetime import date, datetime, time, timedelta, timezone
 from pathlib import Path
 from typing import Any, Callable
@@ -601,3 +606,141 @@ def _idea_dict(idea) -> dict:
 
 def _event_dict(event) -> dict:
     return {"event_id": event.event_id, "type": event.type, "at": event.at.isoformat()}
+
+
+# ── enforce path (T-225 Batch 3; only when risk.yaml backtest_gate.mode is exactly "enforce") ─────────────────
+#
+# Nothing below changes anything in mode off / shadow: every entry point returns "not enforcing" first, and the
+# callers then take exactly the Batch 2 path.
+
+from orchestrator.inbox import HELD_BACKTEST, INFO_ONLY  # noqa: E402  (one definition: the inbox owns statuses)
+
+RELEASED = "RELEASED"
+PIPELINE_FAMILY = "PIPELINE_V1"     # certification family a pipeline-v1 historical replay would record (none yet)
+
+
+def enforce_mode(settings: dict | None = None) -> bool:
+    """True only when risk.yaml backtest_gate.mode is exactly ``enforce``. An unreadable risk.yaml gives False: the
+    gate's own mode is then unknown and ``verdicts_for`` records nothing either (same rule as Batch 2)."""
+    try:
+        gate = (settings if settings is not None else load_settings())["gate"]
+    except Exception:
+        return False
+    return isinstance(gate, dict) and gate.get("mode") == "enforce"
+
+
+@dataclass
+class Screen:
+    """The gate's routing for one batch of ideas, computed once and used by the budget and by ``save_ideas``.
+    ``verdicts``: new entry events -> frozen verdict; ``holds``: new event_id -> hold record; ``held_ideas``: ideas
+    whose entry is held (they take no notification-budget slot)."""
+    enforce: bool
+    verdicts: dict[str, dict] = field(default_factory=dict)
+    holds: dict[str, dict] = field(default_factory=dict)
+    held_ideas: set[str] = field(default_factory=set)
+
+    def merge(self, other: "Screen") -> "Screen":
+        return Screen(self.enforce or other.enforce, {**self.verdicts, **other.verdicts},
+                      {**self.holds, **other.holds}, self.held_ideas | other.held_ideas)
+
+
+def hold_record(entry_event_id: str, verdict: dict) -> dict:
+    return {"gate": "BACKTEST", "status": HELD_BACKTEST, "held_by_event_id": entry_event_id,
+            "code": verdict.get("code"), "reason": verdict.get("reason")}
+
+
+def holds_for(ideas: list, verdicts: dict[str, dict], stored: dict[str, dict], known: set[str],
+              entry_events: set[str], mode: str = "enforce") -> tuple[dict[str, dict], set[str]]:
+    """Which new events are held (enforce only). Per idea, in event order: the first entry event whose verdict is
+    not ELIGIBLE / N/A holds itself and every later event of that idea (a user is never sent a target or stop of a
+    trade they were never offered). Already-saved events keep their routing: a saved entry event holds the idea
+    only when it was itself saved as HELD_BACKTEST (its stored verdict says ``routing: HELD_BACKTEST``).
+    Fail closed: a new entry event without a verdict gets HOLD EVALUATION_ERROR (added to ``verdicts``). The new
+    verdicts' ``routing`` is set to HELD_BACKTEST or RELEASED (``verdicts`` is updated in place)."""
+    holds: dict[str, dict] = {}
+    held_ideas: set[str] = set()
+    for idea in ideas:
+        by: tuple[str, dict] | None = None
+        for event in idea.events:
+            new = event.event_id not in known
+            if event.type in entry_events:
+                if not new:
+                    saved = stored.get(event.event_id)
+                    if by is None and isinstance(saved, dict) and saved.get("routing") == HELD_BACKTEST:
+                        by = (event.event_id, saved)
+                else:
+                    verdict = verdicts.get(event.event_id)
+                    if not isinstance(verdict, dict):
+                        verdict = verdicts[event.event_id] = error_verdict(
+                            _idea_dict(idea), _event_dict(event), "no verdict recorded", mode)
+                    if by is None and verdict.get("verdict") not in (ELIGIBLE, NOT_APPLICABLE):
+                        by = (event.event_id, verdict)
+                    verdict["routing"] = HELD_BACKTEST if by is not None else RELEASED
+            if by is not None and new:
+                holds[event.event_id] = hold_record(*by)
+        if by is not None:
+            held_ideas.add(idea.idea_id)
+    return holds, held_ideas
+
+
+def index_plan_policy(settings: dict | None = None) -> str | None:
+    """None = accept the NIFTY 09:30 index plan exactly as today (every mode except enforce, or INDEX_PLAN not in
+    applies_to). In enforce the policy is always ``info_only`` (the only one implemented; any other value is treated
+    as info_only, so the plan can never become pending): the plan has no idea_id, its family INDEX_LEVELS is
+    UNPROVEN and never backtested, and a timestamped verdict in its payload would break the plan's idempotent
+    re-accept every five minutes (design D4)."""
+    try:
+        settings = settings if settings is not None else load_settings()
+    except Exception:
+        return None
+    if not enforce_mode(settings) or "INDEX_PLAN" not in (settings["gate"].get("applies_to") or []):
+        return None
+    return "info_only"
+
+
+def index_plan_marker() -> dict:
+    """Static (no timestamp), so re-accepting the same plan stays idempotent."""
+    reason = ("INDEX_LEVELS is UNPROVEN and has no backtest; the NIFTY 09:30 plan is information only "
+              "(risk.yaml backtest_gate.index_plan: info_only, design D4)")
+    return {"schema": SCHEMA, "mode": "enforce", "routing": INFO_ONLY, "verdict": HOLD, "code": "INDEX_PLAN_INFO_ONLY",
+            "reason": reason, "family": "INDEX_LEVELS", "kind": "INDEX_PLAN", "symbol": "NIFTY",
+            "thresholds": "UNCALIBRATED", "reasons": [{"code": "INDEX_PLAN_INFO_ONLY", "detail": reason}]}
+
+
+def pipeline_release_gate(config_dir: Path | None = None, decision: dict | None = None) -> dict | None:
+    """Release gate ``BACKTEST_GATE`` for NIFTY pipeline ALERT decisions (design 3.1, paths outside the idea store).
+    None unless backtest_gate.mode is enforce (the release status is then exactly as before). In enforce it passes
+    only when the gate cache holds a first (non-repeat) CERTIFIED certification of family PIPELINE_V1 (side CE / PE
+    of the decision when it is an ALERT) for the live gate config version. No pipeline-v1 historical replay exists
+    yet, so this gate is unmet and ALERT stays blocked (it already is: strategy validation is unmet). Never raises."""
+    # The same risk.yaml as the rest of the gate; a settings config_dir is used only when it really holds one (the
+    # default Settings.config_dir is relative to the working directory).
+    folder = Path(config_dir) if config_dir and (Path(config_dir) / "risk.yaml").is_file() else None
+    try:
+        from orchestrator.ideas.risk_gate import load_config
+        risk, _ = load_config(folder / "risk.yaml" if folder else None)
+    except Exception:
+        return None
+    gate = risk.get("backtest_gate") if isinstance(risk.get("backtest_gate"), dict) else {}
+    if gate.get("mode") != "enforce":
+        return None
+    side = {"ALERT_CE": "CE", "ALERT_PE": "PE"}.get(str((decision or {}).get("decision")))
+    passed, detail = False, "no pipeline-v1 historical replay certification for this configuration"
+    try:
+        from replay_lab.backtest import data_root, gate_store, load_config as backtest_config
+        bt = backtest_config()
+        root = data_root(bt)
+        path = gate_store.store_path(root, bt) if root is not None else None
+        if path is None or not path.is_file():
+            detail = "no backtest gate cache"
+        else:
+            version = gate_store.gate_config_version(folder)
+            certified = [c for c in gate_store.GateStore(path, read_only=True).certifications(version)
+                         if c.get("family") == PIPELINE_FAMILY and not c.get("repeat")
+                         and c.get("verdict") == "CERTIFIED" and (side is None or c.get("side") == side)]
+            if certified:
+                passed, detail = True, f"pipeline-v1 certified for config {version} ({len(certified)} cell(s))"
+    except Exception as exc:
+        passed, detail = False, f"backtest gate certification unreadable ({type(exc).__name__})"
+    return {"code": "BACKTEST_GATE", "passed": passed,
+            "detail": f"Pipeline ALERT needs a regime-matched backtest certification (T-225): {detail}."}

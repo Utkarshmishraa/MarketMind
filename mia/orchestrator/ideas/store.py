@@ -12,7 +12,7 @@ from typing import Iterator
 from orchestrator.ideas.lifecycle import Idea
 from orchestrator.ideas.messages import render
 from orchestrator.ideas.series import IST, Bar
-from orchestrator.inbox import Inbox
+from orchestrator.inbox import HELD_BACKTEST, Inbox
 
 TERMINAL = {"TARGET_HIT", "STOP_HIT", "TRAILING_STOP_HIT", "TIME_EXIT", "EXPIRY_EXIT"}
 
@@ -91,13 +91,18 @@ class IdeaStore:
             row = conn.execute("SELECT payload_json FROM idea_scans ORDER BY created_at DESC LIMIT 1").fetchone()
         return json.loads(row["payload_json"]) if row else None
 
-    def save_ideas(self, ideas: list[Idea], label: str | None = None) -> list[dict]:
-        """Upsert ideas; append unseen events and route each to the approval inbox. Returns new inbox items."""
+    def save_ideas(self, ideas: list[Idea], label: str | None = None, screen=None) -> list[dict]:
+        """Upsert ideas; append unseen events and route each to the approval inbox. Returns new inbox items.
+
+        ``screen`` (``backtest_gate.Screen``): the T-225 gate routing the caller already used for the notification
+        budget; computed here when absent. In shadow it only carries the verdicts (routing unchanged)."""
         created: list[dict] = []
         triggered: list[tuple[dict, object]] = []  # live ideas whose entry triggered now, for AIAD analysis
         test = self.mode == "REPLAY"
         now = datetime.now(timezone.utc).isoformat()
-        gate = self._backtest_verdicts(ideas)   # T-225 shadow verdicts, read-only, before the write transaction
+        if screen is None:   # T-225 verdicts (read-only, before the write transaction) and, in enforce, the holds
+            screen = self.backtest_screen(ideas)
+        gate, holds = screen.verdicts, screen.holds
         with self.connect() as conn:
             for idea in ideas:
                 conn.execute("INSERT OR REPLACE INTO ideas VALUES (?,?,?,?,?,?,?,?,?,?,?,?)",
@@ -113,13 +118,16 @@ class IdeaStore:
                         continue
                     message = render(idea, event, test=test)
                     verdict = gate.get(event.event_id)
+                    hold = holds.get(event.event_id)   # enforce only: held by the backtest gate
                     detail = {**event.detail, "backtest_gate": verdict} if verdict is not None else event.detail
+                    if hold is not None:
+                        detail = {**detail, "backtest_hold": hold}
                     conn.execute("INSERT INTO idea_events VALUES (?,?,?,?,?,?,?,?)",
                                  (event.event_id, idea.idea_id, self.mode, event.type, event.at.isoformat(), event.price,
                                   _json(detail), message))
                     if not idea.notify or event.event_id in idea.silent_events:
                         continue
-                    if not test:
+                    if not test and hold is None:
                         triggered.append((idea_payload(idea), event))
                     category = ("WATCHLIST" if event.type == "WATCHLIST" else
                                 "OPTION_IDEA" if idea.kind == "OPTION" else "STOCK_IDEA")
@@ -129,16 +137,58 @@ class IdeaStore:
                                "symbol": idea.symbol, "side": idea.side, "contract": idea.contract}
                     if verdict is not None:   # shadow: stored and shown only; status/category/routing unchanged
                         payload["backtest_gate"] = verdict
+                    extra = {}
+                    if hold is not None:      # enforce: recorded and listed as held, never pending
+                        payload["backtest_hold"] = hold
+                        extra["status"] = HELD_BACKTEST
                     created.append(self.inbox.accept_in(
                         conn, event_id=event.event_id, source="REPLAY" if test else "IDEAS",
                         category=category,
                         title=f"{prefix}{event.type.replace('_', ' ')} · {subject}{note}", message=message,
-                        payload=payload, symbol=idea.symbol, event_at=event.at.isoformat()))
+                        payload=payload, symbol=idea.symbol, event_at=event.at.isoformat(), **extra))
         if triggered:
             from orchestrator import aiad_validation  # advisory only; never affects the idea or its alert
             for payload, event in triggered:
                 aiad_validation.submit_idea(self, payload, event)
         return created
+
+    def backtest_screen(self, ideas: list[Idea]):
+        """T-225: the gate's verdicts for the new entry events and, only when risk.yaml backtest_gate.mode is
+        enforce, which new events are held (``backtest_gate.holds_for``). Read-only. In off / shadow the holds are
+        empty, so saving and routing are exactly the Batch 2 path."""
+        from orchestrator.ideas import backtest_gate
+        verdicts = self._backtest_verdicts(ideas)
+        try:
+            settings = backtest_gate.load_settings()
+        except Exception:
+            settings = None
+        if settings is None or not backtest_gate.enforce_mode(settings):
+            return backtest_gate.Screen(False, verdicts)
+        known, stored = self._stored_gate(ideas)
+        holds, held = backtest_gate.holds_for(ideas, verdicts, stored, known, set(settings["entry_events"]))
+        return backtest_gate.Screen(True, verdicts, holds, held)
+
+    def _stored_gate(self, ideas: list[Idea]) -> tuple[set[str], dict[str, dict]]:
+        """Saved event ids of these ideas and the verdicts frozen into their detail. A read failure returns nothing
+        saved, so every entry event counts as new: its verdict (or EVALUATION_ERROR) then decides, never a pass."""
+        known: set[str] = set()
+        stored: dict[str, dict] = {}
+        try:
+            ids = sorted({i.idea_id for i in ideas})
+            with self.connect() as conn:
+                for start in range(0, len(ids), 500):
+                    chunk = ids[start:start + 500]
+                    for row in conn.execute("SELECT event_id, detail_json FROM idea_events WHERE idea_id IN "
+                                            f"({','.join('?' * len(chunk))})", chunk):
+                        known.add(row["event_id"])
+                        gate = json.loads(row["detail_json"]).get("backtest_gate")
+                        if isinstance(gate, dict):
+                            stored[row["event_id"]] = gate
+        except Exception:
+            import logging
+            logging.getLogger(__name__).warning("backtest_gate_stored_read_failed", exc_info=True)
+            return set(), {}
+        return known, stored
 
     def _backtest_verdicts(self, ideas: list[Idea]) -> dict[str, dict]:
         """T-225 Batch 2: backtest gate verdicts of the not-yet-stored entry events, computed once and frozen at
