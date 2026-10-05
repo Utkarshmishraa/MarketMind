@@ -13,18 +13,18 @@ history. MIA's **Development** page reads this file.
 **Statuses**: TODO → IN PROGRESS → IN REVIEW → DONE (or BLOCKED with the reason). Work happens on MarketMind `develop`.
 
 <!-- status:start -->
-**Status at a glance** — generated 05 Oct 2026 22:20 IST (after `c96b9cf`) by `python scripts/board_summary.py`; do not edit by hand.
+**Status at a glance** — generated 05 Oct 2026 23:01 IST (after `30b6224`) by `python scripts/board_summary.py`; do not edit by hand.
 
 | Owner | IN PROGRESS | IN REVIEW | BLOCKED | TODO | DONE |
 |---|---|---|---|---|---|
-| Claude | 11 | 40 | 9 | 26 | 108 |
+| Claude | 11 | 41 | 9 | 33 | 108 |
 | Codex |  |  |  |  | 6 |
 | User |  |  | 1 | 3 | 12 |
-| **All (216)** | **11** | **40** | **10** | **29** | **126** |
+| **All (224)** | **11** | **41** | **10** | **36** | **126** |
 
 **In Progress:** T-263 (Claude), T-264 (Claude), T-265 (Claude), T-274 (Claude), T-275 (Claude), T-276 (Claude), T-216 (Claude), T-225 (Claude), T-246 (Claude), T-251 (Claude), T-255 (Claude)
 
-**In Review:** T-260 (Claude), T-261 (Claude), T-262 (Claude), T-266 (Claude), T-267 (Claude), T-268 (Claude), T-269 (Claude), T-270 (Claude), T-271 (Claude), T-272 (Claude), T-273 (Claude), T-277 (Claude), T-206 (Claude), T-210 (Claude), T-226 (Claude), T-227 (Claude), T-229 (Claude), T-231 (Claude), T-232 (Claude), T-233 (Claude), T-234 (Claude), T-235 (Claude), T-237 (Claude), T-240 (Claude), T-241 (Claude), T-242 (Claude), T-243 (Claude), T-244 (Claude), T-245 (Claude), T-250 (Claude), T-252 (Claude), T-253 (Claude), T-254 (Claude), T-256 (Claude), T-164 (Claude), T-147 (Claude), T-083 (Claude), T-183 (Claude), T-189 (Claude), T-191 (Claude)
+**In Review:** T-260 (Claude), T-261 (Claude), T-262 (Claude), T-266 (Claude), T-267 (Claude), T-268 (Claude), T-269 (Claude), T-270 (Claude), T-271 (Claude), T-272 (Claude), T-273 (Claude), T-277 (Claude), T-307 (Claude), T-206 (Claude), T-210 (Claude), T-226 (Claude), T-227 (Claude), T-229 (Claude), T-231 (Claude), T-232 (Claude), T-233 (Claude), T-234 (Claude), T-235 (Claude), T-237 (Claude), T-240 (Claude), T-241 (Claude), T-242 (Claude), T-243 (Claude), T-244 (Claude), T-245 (Claude), T-250 (Claude), T-252 (Claude), T-253 (Claude), T-254 (Claude), T-256 (Claude), T-164 (Claude), T-147 (Claude), T-083 (Claude), T-183 (Claude), T-189 (Claude), T-191 (Claude)
 
 **Blocked:** T-288 (Claude), T-294 (Claude), T-295 (Claude), T-296 (Claude), T-297 (Claude), T-298 (Claude), T-211 (Claude), T-113 (User), T-016 (Claude), T-119 (Claude)
 <!-- status:end -->
@@ -75,6 +75,14 @@ One ticket per workstream-level finding group; defect ids FT-xx are from 02-func
 | T-297 | Certification standards: 200 trades / 40 sessions / t of 3, trial ledger, embargo, rename PROVEN, point-in-time universe (trading domain section 10, changes 8 9; T-225 D8) | Claude | Claude review agent | BLOCKED (user decision D-16) | Shadow re-certification reports surviving cells |
 | T-298 | Legal and terms checks by a professional: personal-use boundary, Liquide content terms, Kite API terms, any future order automation; Notifier limited to the owner chat (trading domain section 12) | Claude | Claude review agent | BLOCKED (user decision D-29) | Written answer recorded before any sharing or forwarding |
 | T-299 | Board and docs hygiene: archive done rows to docs/board-archive, one-screen status, remove the Development page and dead routes and AI-era Athena services after the audit (PMO 5.1, 2.4 items 46-49) | Claude | Claude review agent | TODO (next release; removals after the audit) | Board under 100 open lines; nothing links to removed routes |
+| T-300 | Signal engine shadow-mode evidence: outcome tracking for OBSERVED signals (first of stop / 1R / 1.5R / 14:30 exit on the underlying, MAE/MFE, time to outcome, recorded by a job after the close from the stored 1-minute bars) and a daily line in the evening study report, so a week of observe mode produces scored forward evidence (draft section 5 step 14; `docs/reviews/2026-10/09-draft-alignment.md`) | Claude | Claude review agent | TODO (next release; highest priority of the engine follow-ups) | After one week the report lists signals, outcomes and hit rates with confidence intervals |
+| T-301 | Signal engine validation the industry way: cost-aware (brokerage, STT, exchange charges, GST, slippage, spread; option premium modelled and labelled) walk-forward with a held-out period through the existing T-225 certification machinery (add the family to strategies.yaml deliberately, as that changes the gate cache version); rules and cost model fixed before looking at results; multiple-testing adjustment when variants are compared | Claude | Claude review agent | TODO (next release) | Certification verdict for the family with n, expectancy after costs and its interval; no submit mode before it passes |
+| T-302 | Back-fill the engine's Parquet store (and DuckDB views) from the nightly 1-minute history (66 sessions x 235 symbols today) so replay, calibration and live warm-up read one layout | Claude | Claude review agent | TODO (next release) | `duckdb` view over history and live partitions returns both; warm-up reads it |
+| T-303 | Optional candidate filters from the user's draft, each switchable in signal_engine.yaml and OFF by default (nothing forced): VWAP relation, PDH/PDL, time-of-day relative volume, regime filters (ADX, India VIX, index trend); compared on identical data in replay and shadow before any is enabled | Claude | Claude review agent | TODO (after T-301 design) | Each filter has a replay report line with and without it |
+| T-304 | Remote access outside the home network without a public IP (Tailscale, industry standard WireGuard mesh): bind the phone gateway to the tailnet address in addition to the home LAN, same login; user installs Tailscale on the PC and phone; verify free-plan limits at tailscale.com/pricing first | Claude | User | TODO (needs the user's yes/no) | Phone on mobile data opens MIA through the tailnet after login; nothing exposed to the internet |
+| T-305 | Rule set reconciliation: the master prompt adds a 44 EMA touch + big green candle trigger that the later draft omits. Implement them as named variants (A: RSI-reclaim only, B: RSI-reclaim + 44 EMA candle) run side by side in replay and shadow, and let the evidence choose (user decision on the intended default pending) | Claude | User | TODO (needs the user's confirmation) | Replay and shadow reports for both variants under the same data and costs |
+| T-306 | Scanner universe: liquidity-ranked top 400 (turnover from the nightly history) instead of the fixed F&O list of about 235; index volume from the nearest future (already done in the live engine; replay indices carry no volume) | Claude | Claude review agent | TODO (after T-301) | Universe is generated from data with a documented ranking; changes are versioned |
+| T-307 | Library and licence record for the engine stack (versions, licences, last release, Python support): polars, duckdb, pyarrow, numba, kiteconnect verified on 5 Oct; numta, ta-numba (needs Python 3.11), jbqlab verified to exist but NOT used; spectre on PyPI is a placeholder; cudf not used (CPU-only rule); keep a short table in docs/OPERATIONS.md | Claude | Claude review agent | IN REVIEW (table in `docs/reviews/2026-10/09-draft-alignment.md`; copy to OPERATIONS.md) | Table present and dated |
 
 ## User decisions pending (D-01..D-29; question, options, recommendation and consequence of not deciding are in docs/reviews/PRODUCT-REVIEW-2026-10.md section 6)
 
