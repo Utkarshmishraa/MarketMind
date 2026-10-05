@@ -110,6 +110,86 @@ def _num(value) -> float | None:
     return number if number == number and abs(number) != float("inf") else None
 
 
+POSITION_FILTERS = ("all", "open", "closed")
+_MINUS = "−"
+
+
+def _indian(value: float, digits: int = 2) -> str:
+    """en-IN grouping like the browser's toLocaleString('en-IN'): 1,23,456.78."""
+    text = f"{abs(value):.{digits}f}"
+    whole, _, frac = text.partition(".")
+    if len(whole) > 3:
+        head, tail = whole[:-3], whole[-3:]
+        groups = []
+        while len(head) > 2:
+            groups.insert(0, head[-2:])
+            head = head[:-2]
+        if head:
+            groups.insert(0, head)
+        whole = ",".join(groups + [tail])
+    return whole + (f".{frac}" if frac else "")
+
+
+def _fmt_price(value: float | None) -> str:
+    return _indian(value) if value is not None else "—"
+
+
+def _fmt_rupees(value: float | None, signed: bool = True) -> str:
+    if value is None:
+        return "—"
+    sign = ("+" if value > 0 else _MINUS if value < 0 else "") if signed else (_MINUS if value < 0 else "")
+    return f"{sign}₹{_indian(abs(value))}"
+
+
+def verdict_for(p: dict) -> dict | None:
+    """T-229 §2.7: server-side port of athena/app/client/lib/personal-trades.js positionAdvice (same rules, same
+    words; parity: trade_tracker/tests/test_position_verdict.py runs the cases of tests/position-advice.test.js).
+    HOLD / TIGHTEN / BOOK / EXIT is advice on the user's own position. None without LTP, entry or stop: never invented.
+    The per-trade limit comes from risk.yaml through the Orchestrator levels payload (p["risk"])."""
+    lv = p.get("levels") or {}
+    ltp, entry, stop, trail = _num(p.get("ltp")), _num(p.get("avg_price")), _num(lv.get("stop")), _num(lv.get("trailing_stop"))
+    if ltp is None or stop is None or entry is None:
+        return None
+    qty = _num(p.get("quantity"))
+    short = (qty is not None and qty < 0) or stop > entry
+    s = -1 if short else 1
+    targets = [t for t in (_num(v) for v in (lv.get("targets") if isinstance(lv.get("targets"), list) else [])) if t is not None]
+    risk = p.get("risk") or {}
+    limit = _num(risk.get("per_trade_limit"))
+    units = None if qty is None else abs(qty)
+    active = trail if trail is not None and s * (trail - stop) > 0 else stop
+    if s * (ltp - active) <= 0:
+        kind = "trailing stop" if trail is not None and active == trail else "stop"
+        return {"action": "EXIT", "tone": "bad", "stop": active,
+                "headline": f"Exit — LTP {_fmt_price(ltp)} is at or through the {kind} {_fmt_price(active)}"}
+    if limit is not None and units:
+        open_loss = s * (entry - ltp) * units
+        if open_loss >= limit:
+            return {"action": "EXIT", "tone": "bad", "stop": active,
+                    "headline": f"Exit — open loss {_fmt_rupees(-open_loss)} is beyond the per-trade limit "
+                                f"{_fmt_rupees(limit, signed=False)}"}
+    reached = sum(1 for t in targets if s * (ltp - t) >= 0)
+    if targets and reached == len(targets):
+        return {"action": "EXIT", "tone": "good", "stop": active,
+                "headline": f"Book the rest — every target reached (T{len(targets)} {_fmt_price(targets[-1])})"}
+    if reached > 0:
+        keep = trail if trail is not None else entry
+        return {"action": "BOOK", "tone": "good", "stop": keep,
+                "headline": f"Book part at T{reached}; keep the rest with stop {_fmt_price(keep)}"
+                            f"{' (entry)' if trail is None else ' (trailing)'} · next T{reached + 1} "
+                            f"{_fmt_price(targets[reached])}"}
+    if limit is not None and units and risk.get("within_limit") is False:
+        limit_stop = entry - s * (limit / units)
+        if s * (limit_stop - active) > 0:
+            return {"action": "TIGHTEN", "tone": "warn", "stop": limit_stop,
+                    "headline": f"Hold with a tighter stop {_fmt_price(limit_stop)} — the rule stop "
+                                f"{_fmt_price(active)} risks {_fmt_rupees(_num(risk.get('rupees_to_stop')), signed=False)}, "
+                                f"above the {_fmt_rupees(limit, signed=False)} limit"
+                                + (f" · T1 {_fmt_price(targets[0])}" if targets else "")}
+    return {"action": "HOLD", "tone": None, "stop": active,
+            "headline": f"Hold — stop {_fmt_price(active)}" + (f" · T1 {_fmt_price(targets[0])}" if targets else "")}
+
+
 def _local(base: str) -> None:
     parsed = urlparse(base)
     if parsed.hostname not in LOCAL_HOSTS or parsed.scheme not in {"http", "https"}:
@@ -473,7 +553,10 @@ class PersonalTracker:
             await asyncio.sleep(max(self.cfg.poll_seconds, 5))
 
     # ── read models ──
-    def positions(self, now: datetime | None = None) -> dict:
+    def positions(self, now: datetime | None = None, status: str = "all") -> dict:
+        """OPEN positions plus today's CLOSED ones. ``status`` (T-229): all (default, unchanged), open or closed."""
+        if status not in POSITION_FILTERS:
+            raise ValueError(f"status must be one of {', '.join(POSITION_FILTERS)}")
         self.initialize()
         now = now or datetime.now(timezone.utc)
         today = now.astimezone(IST).date().isoformat()
@@ -485,8 +568,10 @@ class PersonalTracker:
         for pos in (json.loads(r["payload"]) for r in rows):
             if pos["status"] == "CLOSED" and _parse(pos["closed_at"]).astimezone(IST).date().isoformat() != today:
                 continue
+            if status != "all" and pos["status"] != status.upper():
+                continue
             items.append(self._view(pos))
-        return {"as_of": _iso(now), "source": SOURCE, "items": items, "sync": dict(self.state),
+        return {"as_of": _iso(now), "source": SOURCE, "items": items, "sync": dict(self.state), "filter": status,
                 "label": "Your positions (personal trades) — MIA rule levels, decision support only, no orders placed"}
 
     def _view(self, pos: dict) -> dict:
@@ -494,7 +579,7 @@ class PersonalTracker:
         risk = levels.get("risk") or {}
         entry, ltp = pos.get("avg_price"), pos.get("ltp")
         sign = 1 if pos.get("side") == "BUY" else -1
-        return {"id": pos["id"], "source": SOURCE, "tradingsymbol": pos["tradingsymbol"], "exchange": pos["exchange"],
+        view = {"id": pos["id"], "source": SOURCE, "tradingsymbol": pos["tradingsymbol"], "exchange": pos["exchange"],
                 "display_name": pos.get("display_name"),
                 "instrument_token": pos.get("instrument_token"), "kind": pos.get("kind"),
                 "underlying": pos.get("underlying"), "expiry": pos.get("expiry"), "strike": pos.get("strike"),
@@ -514,6 +599,10 @@ class PersonalTracker:
                          "within_limit": risk.get("within_limit"), "reward_risk_t1": risk.get("reward_risk_t1")},
                 "events": [{"type": e["event_type"], "at": e["event_timestamp"], "price": e["price"],
                             "message": e["message"]} for e in self.events_for(pos["id"])]}
+        view["first_seen"] = pos.get("first_seen")
+        # T-229 §2.7: the advisory verdict, computed once here so every UI shows the same words (no orders)
+        view["verdict"] = verdict_for(view) if view["status"] == "OPEN" else None
+        return view
 
     def closed_trades(self, start: date, end: date) -> dict:
         from replay_lab.outcomes import costs_for, load_costs
@@ -579,8 +668,10 @@ def personal_router(tracker: PersonalTracker) -> APIRouter:
     router = APIRouter()
 
     @router.get("/api/tracker/personal/positions")
-    async def personal_positions() -> dict[str, Any]:
-        return await asyncio.to_thread(tracker.positions)
+    async def personal_positions(status: str = Query(default="all", pattern="^(open|closed|all)$"),
+                                 open_only: bool = False) -> dict[str, Any]:
+        """T-229: ``status=open|closed|all`` (default all, as before) or ``open_only=true`` (= status=open)."""
+        return await asyncio.to_thread(tracker.positions, None, "open" if open_only else status)
 
     @router.get("/api/tracker/personal/trades")
     async def personal_trades(from_: date = Query(alias="from"), to: date = Query()) -> dict[str, Any]:

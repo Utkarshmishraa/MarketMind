@@ -298,8 +298,13 @@ def spot_at(bars: list[Bar], at: datetime) -> float | None:
 
 def simulate_staged(symbol: str, prev: DailyContext, bars: list[Bar], contracts: list[Contract],
                     option_bars: Callable[[Contract], list[Bar]], params: dict,
-                    future_option_bars: Callable[[Contract], list[Bar]] | None = None) -> list[Idea]:
-    """One session for one underlying. Returns ideas (pending, active or closed) with staged events."""
+                    future_option_bars: Callable[[Contract], list[Bar]] | None = None,
+                    now: datetime | None = None) -> list[Idea]:
+    """One session for one underlying. Returns ideas (pending, active or closed) with staged events.
+
+    T-229 (RC5): an untriggered idea expires only once the session clock has passed ``staged.idea_expiry``: the
+    bars reach the cut-off (replay / full sessions) or the live pass's ``now`` is at or after it. Before that the
+    idea stays PENDING; an IDEA_EXPIRED stamped at a cut-off that has not arrived is never emitted."""
     index = symbol in INDEX_ROOTS or symbol.startswith("NIFTY")
     root = "NIFTY" if symbol == "NIFTY 50" else symbol
     ideas: list[Idea] = []
@@ -382,6 +387,9 @@ def simulate_staged(symbol: str, prev: DailyContext, bars: list[Bar], contracts:
                                   and b.high >= entry), None)
                 activated_at = activated.ts + timedelta(minutes=1) if activated else None
             if activated_at is None:
+                clock_past = (now is not None and now >= expiry) or bars[-1].ts + timedelta(minutes=1) >= expiry
+                if not clock_past:
+                    break   # still PENDING: the entry may trade before the cut-off
                 idea.status = "EXPIRED"
                 idea.emit("IDEA_EXPIRED", expiry, entry, reason="entry level did not trade before the cut-off")
                 break

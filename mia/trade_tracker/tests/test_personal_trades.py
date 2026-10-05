@@ -274,3 +274,36 @@ def test_a_rejected_event_does_not_block_later_ones(setup):
     with repo.connect() as conn:
         states = dict(conn.execute("SELECT type, delivered FROM personal_events").fetchall())
     assert states["PERSONAL_OPENED"] == 2 and states["STOP_NEAR"] == 1
+
+
+def test_status_filter_and_server_verdict(setup):
+    """T-229: status=open|closed|all (default all, unchanged) and open_only; OPEN items carry the verdict."""
+    tracker, upstream, _ = setup
+    run(tracker.sync_once(NOW))
+    opened = tracker.positions(NOW, "open")["items"]
+    assert len(opened) == 1 and opened[0]["status"] == "OPEN" and opened[0]["first_seen"]
+    assert opened[0]["verdict"]["action"] == "HOLD" and opened[0]["verdict"]["stop"] == 42.0
+    assert tracker.positions(NOW, "closed")["items"] == []
+    upstream.open = False
+    run(tracker.sync_once(NOW + timedelta(minutes=1)))
+    assert tracker.positions(NOW, "open")["items"] == []
+    closed = tracker.positions(NOW, "closed")["items"]
+    assert len(closed) == 1 and closed[0]["status"] == "CLOSED" and closed[0]["verdict"] is None
+    assert len(tracker.positions(NOW)["items"]) == 1   # default all: open plus closed today, as before
+    with pytest.raises(ValueError):
+        tracker.positions(NOW, "bogus")
+
+
+def test_positions_route_filters(setup):
+    tracker, upstream, _ = setup
+    app = FastAPI()
+    app.include_router(personal_router(tracker))
+    client = TestClient(app)
+    run(tracker.sync_once())
+    assert len(client.get("/api/tracker/personal/positions", params={"status": "open"}).json()["items"]) == 1
+    upstream.open = False
+    run(tracker.sync_once())
+    assert client.get("/api/tracker/personal/positions", params={"open_only": "true"}).json()["items"] == []
+    assert client.get("/api/tracker/personal/positions", params={"status": "open"}).json()["items"] == []
+    assert len(client.get("/api/tracker/personal/positions").json()["items"]) == 1
+    assert client.get("/api/tracker/personal/positions", params={"status": "bogus"}).status_code == 422

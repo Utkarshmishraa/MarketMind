@@ -88,9 +88,12 @@ def test_gate_config_version_is_unchanged_by_routing_policy(tmp_path):
 
     def batch2_version(block):
         digest = sha256()
+        from orchestrator.ideas.params import versioned_bytes
         for name in ("ideas.yaml", "strategies.yaml", "costs.yaml", "validation.yaml"):
             digest.update(f"{name}\n".encode())
-            digest.update((folder / name).read_bytes())
+            raw = (folder / name).read_bytes()
+            # T-229: the ideas.yaml monitoring: block is left out, so the hash equals the pre-T-229 file's
+            digest.update(versioned_bytes(raw) if name == "ideas.yaml" else raw)
         backtest = yaml.safe_load((folder / "backtest.yaml").read_bytes())
         digest.update(json.dumps({"risk.backtest_gate": block, "backtest.engine": backtest.get("engine"),
                                   "backtest.gate_cache": backtest.get("gate_cache")}, sort_keys=True).encode())
@@ -246,6 +249,10 @@ def test_enforce_fails_closed_without_a_verdict(tmp_path, gate_root, monkeypatch
 
 
 def test_enforce_approve_is_refused_and_override_is_a_config_key(tmp_path, gate_root, monkeypatch):
+    # T-229: these fixtures are dated in the past; pin the lapse clock inside their session so the queue rules
+    # (which would otherwise lapse them) do not change what this test checks.
+    from orchestrator.ideas import monitor
+    monkeypatch.setattr(monitor, "clock", lambda: datetime(2026, 10, 1, 10, 55, tzinfo=IST))
     set_mode(monkeypatch, "enforce")
     store = live_store(tmp_path / "live.sqlite3")
     held = [c for c in store.save_ideas(scenario_ideas(1, held_stop=False)) if c["status"] == "HELD_BACKTEST"][0]

@@ -106,7 +106,11 @@ def gate_config_version(config_dir: Path | None = None) -> str:
     for name in ("ideas.yaml", "strategies.yaml", "costs.yaml", "validation.yaml"):
         path = folder / name
         digest.update(f"{name}\n".encode())
-        digest.update(path.read_bytes() if path.is_file() else b"<missing>")
+        raw = path.read_bytes() if path.is_file() else b"<missing>"
+        if name == "ideas.yaml" and path.is_file():   # T-229: monitoring timings change no cell or verdict
+            from orchestrator.ideas.params import versioned_bytes
+            raw = versioned_bytes(raw)
+        digest.update(raw)
     risk_path, backtest_path = folder / "risk.yaml", folder / "backtest.yaml"
     risk = (yaml.safe_load(risk_path.read_bytes()) or {}) if risk_path.is_file() else {}
     backtest = (yaml.safe_load(backtest_path.read_bytes()) or {}) if backtest_path.is_file() else {}

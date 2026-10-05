@@ -283,7 +283,7 @@ class IdeasService:
                 if pick:
                     await option_minutes(pick)
             ideas += simulate_staged(symbol, prev[-1], bars, contracts.get(root, []),
-                                     lambda c: option_cache.get(c.instrument_token, []), params["staged"])
+                                     lambda c: option_cache.get(c.instrument_token, []), params["staged"], now=now)
         if screens is None:
             apply_staged_budget(ideas, params, sectors)
         else:

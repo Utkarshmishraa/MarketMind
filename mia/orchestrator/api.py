@@ -180,6 +180,26 @@ def create_app(
                             break
                 await asyncio.sleep(5)
 
+    async def lapse_sweeper():
+        """T-229: pending approval items and approved-waiting links lapse on time even when nobody has the page open
+        (monitoring.sweep_seconds). Status changes with a reason only; nothing is deleted or forwarded."""
+        import asyncio
+        from orchestrator.ideas import monitor
+        while True:
+            try:
+                seconds = monitor.load_monitoring()["sweep_seconds"]
+            except monitor.MonitoringConfigError as exc:
+                _log.warning("inbox_lapse_sweep_skipped reason=%s", exc)
+                seconds = 60
+            await asyncio.sleep(seconds)
+            try:
+                rows = watch_market.snapshot()[0]
+                await asyncio.to_thread(monitor.sweep, idea_store, None, rows)
+                cfg = monitor.load_monitoring()
+                await asyncio.to_thread(monitor.lapse_waiting, idea_store, monitor.clock(), cfg, rows)
+            except Exception as exc:   # one failed pass never stops the loop
+                _log.warning("inbox_lapse_sweep_failed error=%s", type(exc).__name__)
+
     async def deliver_handoffs():
         import asyncio
         import httpx
@@ -214,7 +234,8 @@ def create_app(
             engine.create_decision()
         tasks = [asyncio.create_task(deliver_outbox()), asyncio.create_task(deliver_handoffs()),
                  asyncio.create_task(deliver_equity_handoffs()),
-                 asyncio.create_task(operations.batch()), asyncio.create_task(forward_approved())]
+                 asyncio.create_task(operations.batch()), asyncio.create_task(forward_approved()),
+                 asyncio.create_task(lapse_sweeper())]
         if os.getenv("IDEAS_WORKER_ENABLED", "true").lower() in {"1", "true", "yes"}:
             tasks.append(asyncio.create_task(ideas_service.worker()))
         # T-189: Kite contract facts (lot, strike step, expiries) load now and refresh daily / after 08:35 IST.

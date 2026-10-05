@@ -125,3 +125,33 @@ entry_timing:
     within_atr: 0.25            # underlying close within this many ATR short of the previous-day level
     volume_window_minutes: 5    # rising volume: last window's volume ≥ volume_ratio × the session's earlier windows
     volume_ratio: 1.5
+
+# T-229 (R-074) monitoring focus: approval-queue lapse, idea<->position links and the /api/orchestrator/monitor read
+# model (orchestrator/ideas/monitor.py). User decisions 5 Oct 2026: D1 the defaults below, D2 auto-link only for
+# APPROVED ideas within the window (an unapproved match is a hint only), D3 closed rows leave the live views at once,
+# D4 the pre-today pending backlog lapses by the same rule (status change with reason, history kept), D5 F&O first.
+# Decision support only: lapsing, linking and skipping are bookkeeping; nothing here touches a broker order.
+monitoring:
+  approval_lapse:
+    option_idea: idea_expiry          # untriggered option ideas lapse at staged.idea_expiry; or session_close / "HH:MM"
+    after_activation_minutes: 30      # an ACTIVATED / NEW_IDEA entry is actionable this long after its event
+    stock_idea_sessions: 1            # stock ideas lapse at the close of the Nth session they can be acted on
+    index_plan: session_close
+    watchlist: session_close
+    other_events: session_close       # lifecycle notices (targets, trails, stops) of an idea
+    session_close: "15:30"            # IST
+    entry_events: [IDEA, NEW_IDEA, ACTIVATED, WATCHLIST, APPROACHING]   # lapse when their idea stops being actionable
+    actionable_statuses: [APPROACHING, WATCH, WATCH_ONLY, PENDING, ACTIVE]
+    categories: [OPTION_IDEA, STOCK_IDEA, INDEX_PLAN, WATCHLIST]       # the approval queue; other rows never lapse
+  link:
+    auto_link: true
+    categories: [OPTION_IDEA]          # D5: F&O first; stock ideas keep the Tracker equity hand-off
+    entry_events: [IDEA, NEW_IDEA, ACTIVATED]   # approving one of these creates the WAITING_ENTRY link
+    window_before_approval_minutes: 30  # a position opened shortly BEFORE approval still auto-links
+    waiting_lapse: idea_invalidation_or_session_close
+  closed_linger_seconds: 0            # D3: a closed position leaves the live views at once
+  alerts_feed_size: 30
+  quote_stale_seconds: 120
+  poll_seconds: 15                    # /monitor polling from both UIs
+  sweep_seconds: 60                   # background lapse sweep (it also runs on every /monitor and /inbox read)
+  tracker_timeout_seconds: 5

@@ -80,7 +80,11 @@ def test_stock_exit_cards_name_the_event_time_entry_and_return():
     assert lines[1] == "Recco. price ₹346.85 · Stoploss ₹326.20 · Returns -5.95%"
 
 
-def test_ideas_and_inbox_endpoints_filter_by_segment(tmp_path: Path):
+def test_ideas_and_inbox_endpoints_filter_by_segment(tmp_path: Path, monkeypatch):
+    # T-229: these fixtures are dated in the past; pin the lapse clock inside their session so the queue rules
+    # (which would otherwise lapse them) do not change what this test checks.
+    from orchestrator.ideas import monitor
+    monkeypatch.setattr(monitor, "clock", lambda: datetime(2026, 9, 23, 15, 5, tzinfo=IST))
     settings = make_settings(tmp_path / "orchestrator.sqlite3", insight=False)
     store = IdeaStore(settings.database_path, "LIVE")
     store.initialize()

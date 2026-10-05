@@ -219,8 +219,33 @@ unordered levels, and Kite being down.
 This endpoint is for Tracker use only.
 
 - It accepts only `category: "PERSONAL_TRADE"` with `source: "PERSONAL"`. Anything else gets 422.
-- Items are filed as category `PERSONAL_TRADE`, status `PENDING_APPROVAL`.
+- Items are filed as category `PERSONAL_TRADE`, status `ALERT_ONLY` (T-229, 5 Oct 2026; was `PENDING_APPROVAL`).
+  They appear in the alerts feed and in the position's alert log. They are never pending, never counted as pending
+  and cannot be approved. The T-218 card fields (`contract`, `avg_price`, `levels`) stay in the payload. A migration
+  moved the earlier pending personal rows to `ALERT_ONLY` with the note `T-229: personal event, not approvable`.
 - It is idempotent on `event_id`. The same `event_id` with different content gets 409.
+
+### T-229 monitoring endpoints (Orchestrator)
+
+Design: `docs/designs/T-229-monitoring-focus.md`. Timings come from `mia/config/ideas.yaml` `monitoring:`. They are
+bookkeeping and touch no broker.
+
+- `GET /api/orchestrator/monitor?mode=live[&segment=FNO|STOCK]` returns `{as_of, version, active, active_reason,
+  waiting, queue{items, blocked, held, counts}, alerts, closed_today, catalogue, counts, config}`.
+  - `active` lists the OPEN Tracker positions, ordered by entry time (carried positions first). Each row carries
+    `verdict`, `contract_state` and its link to an approved idea. An unapproved idea on the same contract appears
+    only as a `hint`.
+  - When the Tracker is down, `active` is `null` with `active_reason`. It is never an empty list.
+  - `version` changes only when the drawn data changes.
+- `GET /api/orchestrator/inbox?view=queue` returns the actionable pending ideas, oldest first.
+- Pending ideas lapse automatically (`LAPSED`, `decision_note 'lapsed: <reason>'`). Approving an item that has passed
+  its window returns 409 and lapses it.
+- Approving an F&O entry idea creates a `WAITING_ENTRY` link. An OPEN BUY position on the exact Kite tradingsymbol,
+  in the same session and opened no earlier than `approval − link.window_before_approval_minutes`, auto-links when
+  the match is unique (`ENTERED`, basis `AUTO_SYMBOL`). It moves to `CLOSED` when the position closes.
+- `POST /api/orchestrator/links/{link_id}/enter` with `{position_id}` records "I took this". `.../skip` and
+  `.../unlink` are the other actions. An unlinked position never auto-links to that idea again. These endpoints are
+  covered by the cross-site guard.
 
 The existing `/api/orchestrator/inbox/events` is not used: it hardcodes category `TRADE` and the Telegram
 message formatter.
@@ -287,6 +312,15 @@ Returns open positions plus those closed today (IST):
 ```
 
 `trailing_stop` is non-null only after the stop has moved away from the initial rule stop.
+
+T-229 additions:
+
+- `?status=open|closed|all` filters the list. The default `all` keeps the earlier behaviour, and `?open_only=true`
+  is the same as `status=open`.
+- Each item also carries `first_seen` and `verdict: {action, tone, stop, headline}` (HOLD / TIGHTEN / BOOK / EXIT).
+  The verdict is `null` for closed positions and when LTP, entry or stop is unknown.
+- `trade_tracker.personal_trades.verdict_for` computes the verdict. It ports Athena's `positionAdvice`, and
+  `trade_tracker/tests/test_position_verdict.py` checks parity.
 
 ### `GET /api/tracker/personal/trades?from=YYYY-MM-DD&to=YYYY-MM-DD`
 

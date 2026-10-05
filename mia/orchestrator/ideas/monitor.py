@@ -1,0 +1,644 @@
+"""T-229 (R-074) monitoring focus: approval-queue lapse, idea <-> position links and the /monitor read model.
+
+Design: docs/designs/T-229-monitoring-focus.md (Batch 1). Every timing comes from config/ideas.yaml `monitoring:`.
+Decision support only: lapsing a pending item, linking a position the user opened themselves, or skipping an approved
+idea is bookkeeping. Nothing here places, modifies or cancels an order, approves anything, or calls Kite (contract
+validity reads the cached instrument list only). Fail closed: an invalid config refuses the read and the approval;
+an unreachable Tracker gives ``active: None`` with a reason, never an empty list that looks like "no positions".
+"""
+from __future__ import annotations
+
+import hashlib
+import json
+import logging
+from datetime import date, datetime, time, timedelta, timezone
+from typing import Any, Awaitable, Callable
+
+from orchestrator.contract_validity import NOT_LIVE, UNVERIFIED, contract_check
+from orchestrator.ideas.series import IST
+from orchestrator.inbox import ALERT_ONLY, HELD_BACKTEST, LAPSED
+
+_log = logging.getLogger(__name__)   # routed to the central Operations collector by market_observability
+PENDING = "PENDING_APPROVAL"
+ACTIVATION_EVENTS = {"ACTIVATED", "NEW_IDEA"}
+
+
+class MonitoringConfigError(ValueError):
+    """config/ideas.yaml `monitoring:` is missing or invalid: lapse, links and /monitor refuse to guess."""
+
+
+def clock() -> datetime:
+    """Current time (UTC). Tests replace it; production never does."""
+    return datetime.now(timezone.utc)
+
+
+# ── config ──────────────────────────────────────────────────────────────────────────────────────────────────────────
+
+def _hhmm(value: Any, name: str) -> time:
+    try:
+        return time.fromisoformat(str(value))
+    except ValueError as exc:
+        raise MonitoringConfigError(f"monitoring {name} must be HH:MM, got {value!r}") from exc
+
+
+def load_monitoring(params: dict | None = None) -> dict:
+    """The validated `monitoring:` block plus the staged idea cut-off it refers to. Raises MonitoringConfigError."""
+    if params is None:
+        from orchestrator.ideas.params import load_params
+        params = load_params()
+    block = params.get("monitoring")
+    if not isinstance(block, dict):
+        raise MonitoringConfigError("config/ideas.yaml has no monitoring: block")
+    try:
+        lapse, link = dict(block["approval_lapse"]), dict(block["link"])
+        cfg = {
+            "lapse": lapse, "link": link,
+            "session_close": _hhmm(lapse["session_close"], "approval_lapse.session_close"),
+            "idea_expiry": _hhmm((params.get("staged") or {})["idea_expiry"], "staged.idea_expiry"),
+            "after_activation": timedelta(minutes=float(lapse["after_activation_minutes"])),
+            "stock_sessions": int(lapse["stock_idea_sessions"]),
+            "entry_events": set(lapse["entry_events"]), "actionable": set(lapse["actionable_statuses"]),
+            "queue_categories": tuple(lapse["categories"]),
+            "link_categories": set(link["categories"]), "link_entry_events": set(link["entry_events"]),
+            "auto_link": bool(link["auto_link"]),
+            "link_window": timedelta(minutes=float(link["window_before_approval_minutes"])),
+            "closed_linger_seconds": float(block["closed_linger_seconds"]),
+            "alerts_feed_size": int(block["alerts_feed_size"]),
+            "quote_stale_seconds": float(block["quote_stale_seconds"]),
+            "poll_seconds": float(block["poll_seconds"]), "sweep_seconds": float(block["sweep_seconds"]),
+            "tracker_timeout_seconds": float(block["tracker_timeout_seconds"]),
+        }
+    except (KeyError, TypeError, ValueError) as exc:
+        if isinstance(exc, MonitoringConfigError):
+            raise
+        raise MonitoringConfigError(f"monitoring config incomplete or invalid: {exc}") from exc
+    for key in ("option_idea", "index_plan", "watchlist", "other_events"):
+        rule = lapse.get(key)
+        if rule not in ("idea_expiry", "session_close"):
+            _hhmm(rule, f"approval_lapse.{key}")
+    if link.get("waiting_lapse") != "idea_invalidation_or_session_close":
+        raise MonitoringConfigError("monitoring.link.waiting_lapse supports idea_invalidation_or_session_close only")
+    if cfg["stock_sessions"] < 1 or cfg["sweep_seconds"] <= 0 or cfg["poll_seconds"] <= 0 \
+            or cfg["closed_linger_seconds"] < 0 or cfg["alerts_feed_size"] < 1:
+        raise MonitoringConfigError("monitoring values out of range")
+    return cfg
+
+
+def public_config(cfg: dict) -> dict:
+    return {"poll_seconds": cfg["poll_seconds"], "closed_linger_seconds": cfg["closed_linger_seconds"],
+            "quote_stale_seconds": cfg["quote_stale_seconds"], "alerts_feed_size": cfg["alerts_feed_size"]}
+
+
+# ── time helpers ────────────────────────────────────────────────────────────────────────────────────────────────────
+
+def _parse(value: Any) -> datetime | None:
+    if not value:
+        return None
+    try:
+        stamp = datetime.fromisoformat(str(value).replace("Z", "+00:00"))
+    except ValueError:
+        return None
+    return stamp if stamp.tzinfo else stamp.replace(tzinfo=IST)
+
+
+def _at(day: date, clock_time: time) -> datetime:
+    return datetime.combine(day, clock_time, IST)
+
+
+def _rule_time(rule: str, cfg: dict) -> time:
+    if rule == "idea_expiry":
+        return cfg["idea_expiry"]
+    if rule == "session_close":
+        return cfg["session_close"]
+    return time.fromisoformat(rule)
+
+
+_HOLIDAYS: set[str] | None = None
+
+
+def _trading_day(day: date) -> bool:
+    global _HOLIDAYS
+    if _HOLIDAYS is None:
+        from orchestrator.session import MarketSessionEngine
+        calendar = MarketSessionEngine().calendar
+        _HOLIDAYS = set(calendar.get("holidays") or []) | set(calendar.get("special_sessions_pending_times") or [])
+    return day.weekday() < 5 and day.isoformat() not in _HOLIDAYS
+
+
+def stock_cutoff(event_at: datetime, cfg: dict) -> datetime:
+    """Close of the Nth session a stock idea can be acted on: the event's own session counts when the event came
+    before that session's close on a trading day, otherwise the next trading day is the first."""
+    local = event_at.astimezone(IST)
+    day = local.date()
+    if not (_trading_day(day) and local.time() < cfg["session_close"]):
+        day += timedelta(days=1)
+    counted = 0
+    for _ in range(40):   # bounded: never loops on a missing calendar
+        if _trading_day(day):
+            counted += 1
+            if counted == cfg["stock_sessions"]:
+                return _at(day, cfg["session_close"])
+        day += timedelta(days=1)
+    return _at(day, cfg["session_close"])
+
+
+# ── lapse rules (§2.6) ──────────────────────────────────────────────────────────────────────────────────────────────
+
+def _event_time(item: dict) -> datetime | None:
+    return _parse(item.get("event_at")) or _parse(item.get("received_at"))
+
+
+def cutoff_for(item: dict, idea: dict | None, cfg: dict) -> tuple[datetime | None, str]:
+    """(when this pending item stops being actionable, the reason it lapses then)."""
+    at = _event_time(item)
+    if at is None:
+        return None, "no event time"
+    category = item.get("category")
+    payload = item.get("payload") or {}
+    event_type = payload.get("event_type")
+    lapse = cfg["lapse"]
+    if category == "STOCK_IDEA":
+        return stock_cutoff(at, cfg), f"end of session ({cfg['stock_sessions']} session(s) after the idea)"
+    day = at.astimezone(IST).date()
+    if category == "INDEX_PLAN":
+        try:
+            day = date.fromisoformat(str(payload.get("session") or day.isoformat()))
+        except ValueError:
+            pass
+        return _at(day, _rule_time(lapse["index_plan"], cfg)), "end of session"
+    if category == "WATCHLIST":
+        return _at(day, _rule_time(lapse["watchlist"], cfg)), "end of session"
+    close = _at(day, cfg["session_close"])
+    if category == "OPTION_IDEA":
+        if event_type in ACTIVATION_EVENTS:
+            aged = at + cfg["after_activation"]
+            minutes = int(cfg["after_activation"].total_seconds() // 60)
+            return (aged, f"age ({minutes} min after {event_type.lower().replace('_', ' ')})") if aged < close \
+                else (close, "end of session")
+        if event_type in ("IDEA", "APPROACHING"):
+            rule = lapse["option_idea"]
+            cutoff = _at(day, _rule_time(rule, cfg))
+            reason = (f"idea expired (entry did not trade by {cutoff:%H:%M} IST)" if rule == "idea_expiry"
+                      else "end of session")
+            activated = next((_parse(e.get("at")) for e in (idea or {}).get("events") or []
+                              if e.get("type") in ACTIVATION_EVENTS), None)
+            if activated is not None and activated + cfg["after_activation"] < cutoff:
+                minutes = int(cfg["after_activation"].total_seconds() // 60)
+                return activated + cfg["after_activation"], f"age ({minutes} min after activation)"
+            return min(cutoff, close), reason
+        return _at(day, _rule_time(lapse["other_events"], cfg)), "end of session"
+    return close, "end of session"
+
+
+def lapse_reason(item: dict, idea: dict | None, now: datetime, cfg: dict, contract: dict | None = None) -> str | None:
+    """Why a PENDING item has lapsed at ``now``, or None while it is still actionable. ``contract`` is the
+    contract_check result for the item's contract (None = not checked)."""
+    if item.get("status") != PENDING or item.get("category") not in cfg["queue_categories"]:
+        return None
+    event_type = (item.get("payload") or {}).get("event_type")
+    entry_like = item.get("category") == "WATCHLIST" or event_type in cfg["entry_events"]
+    if idea is not None and entry_like and idea.get("status") not in cfg["actionable"]:
+        status = idea.get("status")
+        last = next((e["type"] for e in reversed(idea.get("events") or [])), None)
+        if status == "EXPIRED":
+            return "idea expired"
+        return f"idea invalidated ({last or status})"
+    if contract is not None and contract["state"] in NOT_LIVE:
+        return f"contract {contract['state']} ({contract['reason']})"
+    cutoff, reason = cutoff_for(item, idea, cfg)
+    if cutoff is not None and now >= cutoff:
+        return reason
+    return None
+
+
+def _item_contract(item: dict, rows, today: date) -> dict | None:
+    """Contract check for an inbox item: only today's items are judged against today's cached list."""
+    contract = (item.get("payload") or {}).get("contract")
+    if not isinstance(contract, dict) or not contract.get("tradingsymbol"):
+        return None
+    at = _event_time(item)
+    if at is None or at.astimezone(IST).date() != today:
+        rows = None
+    check = contract_check(contract, rows, today)
+    return check if check and check["state"] != UNVERIFIED else None   # unverified never lapses an item by itself
+
+
+def sweep(store, now: datetime | None = None, catalogue_rows=None, cfg: dict | None = None,
+          before: date | None = None, by: str = "lapse sweep", prefix: str = "") -> list[tuple[str, str]]:
+    """Lapse every pending queue item whose window has passed (live store only; replay rows are history).
+    Idempotent: decided rows are never touched. ``before`` limits the sweep to items of earlier IST days."""
+    if getattr(store, "mode", "LIVE") != "LIVE":
+        return []
+    cfg = cfg or load_monitoring()
+    now = now or clock()
+    today = now.astimezone(IST).date()
+    items = store.inbox.select(statuses=[PENDING], categories=cfg["queue_categories"], limit=100000)
+    if before is not None:
+        items = [i for i in items if (_event_time(i) or now).astimezone(IST).date() < before]
+    if not items:
+        return []
+    ideas = store.ideas_by_id((i.get("payload") or {}).get("idea_id") for i in items)
+    lapsed: list[tuple[str, str]] = []
+    with store.connect() as conn:
+        for item in items:
+            idea = ideas.get((item.get("payload") or {}).get("idea_id"))
+            reason = lapse_reason(item, idea, now, cfg, _item_contract(item, catalogue_rows, today))
+            if reason and store.inbox.lapse(item["event_id"], f"{prefix}{reason}", by=by, conn=conn):
+                lapsed.append((item["event_id"], reason))
+    if lapsed:
+        _log.info("inbox_lapsed count=%d by=%s", len(lapsed), by)
+    return lapsed
+
+
+def migrate_backlog(store, now: datetime | None = None) -> int:
+    """T-229 migration 2 (D4, one-off and idempotent): the pre-today pending backlog lapses by the same rule as the
+    sweep (a status change with reason; history kept; Inbox.restore undoes it). A stock idea still inside its N-session
+    window stays pending."""
+    if getattr(store, "mode", "LIVE") != "LIVE" or "t229_backlog_lapse" in store.inbox.migrations():
+        return 0
+    now = now or clock()
+    lapsed = sweep(store, now, None, before=now.astimezone(IST).date(), by="T-229 migration",
+                   prefix="T-229 migration: ")
+    with store.connect() as conn:
+        from orchestrator.inbox import Inbox
+        Inbox.mark_migration(conn, "t229_backlog_lapse", len(lapsed))
+    if lapsed:
+        _log.warning("t229_backlog_lapse lapsed=%d", len(lapsed))
+    return len(lapsed)
+
+
+def check_before_approval(store, event_id: str, now: datetime | None = None, catalogue_rows=None) -> str | None:
+    """Live approval guard: an item whose window has passed lapses now (with its reason) instead of being approved.
+    Raises MonitoringConfigError when the rules cannot be read (the caller refuses the approval: fail closed)."""
+    if getattr(store, "mode", "LIVE") != "LIVE":
+        return None
+    cfg = load_monitoring()
+    item = store.inbox.get(event_id)
+    if item is None or item.get("status") != PENDING:
+        return None
+    now = now or clock()
+    idea = store.ideas_by_id([(item.get("payload") or {}).get("idea_id")]).get((item.get("payload") or {}).get("idea_id"))
+    reason = lapse_reason(item, idea, now, cfg, _item_contract(item, catalogue_rows, now.astimezone(IST).date()))
+    if reason:
+        store.inbox.lapse(event_id, reason, by="approval check")
+    return reason
+
+
+# ── links (§2.1, auto-link pass) ────────────────────────────────────────────────────────────────────────────────────
+
+def _iso(stamp: datetime) -> str:
+    return stamp.astimezone(timezone.utc).isoformat()
+
+
+def create_link_on_approval(store, item: dict, now: datetime | None = None) -> dict | None:
+    """Approving an F&O entry idea (link.categories / link.entry_events) creates its WAITING_ENTRY link. Live only."""
+    if getattr(store, "mode", "LIVE") != "LIVE":
+        return None
+    cfg = load_monitoring()
+    payload = item.get("payload") or {}
+    if item.get("category") not in cfg["link_categories"] or payload.get("event_type") not in cfg["link_entry_events"] \
+            or not payload.get("idea_id"):
+        return None
+    now = now or clock()
+    idea = store.ideas_by_id([payload["idea_id"]]).get(payload["idea_id"])
+    session = now.astimezone(IST).date()
+    link = store.create_link(item, idea, _iso(now), _iso(_at(session, cfg["session_close"])), session.isoformat())
+    _log.info("link_waiting link_id=%s idea_id=%s", link["link_id"], link["idea_id"])
+    return link
+
+
+def _entry_time(position: dict) -> datetime | None:
+    return _parse(position.get("opened_at")) or _parse(position.get("first_seen"))
+
+
+def lapse_waiting(store, now: datetime, cfg: dict, catalogue_rows=None) -> list[str]:
+    """WAITING_ENTRY links lapse at their lapse_at (session close), when the idea stops being actionable, or when the
+    contract is no longer listed."""
+    out = []
+    waiting = store.links(states=("WAITING_ENTRY",))
+    if not waiting:
+        return out
+    ideas = store.ideas_by_id(link["idea_id"] for link in waiting)
+    today = now.astimezone(IST).date()
+    for link in waiting:
+        idea = ideas.get(link["idea_id"])
+        reason = None
+        if idea is not None and idea.get("status") not in cfg["actionable"]:
+            last = next((e["type"] for e in reversed(idea.get("events") or [])), None)
+            reason = "idea expired" if idea.get("status") == "EXPIRED" else f"idea invalidated ({last or idea.get('status')})"
+        if reason is None and idea is not None and idea.get("contract"):
+            check = contract_check(idea["contract"], catalogue_rows if link["session"] == today.isoformat() else None,
+                                   today)
+            if check and check["state"] in NOT_LIVE:
+                reason = f"contract {check['state']} ({check['reason']})"
+        lapse_at = _parse(link.get("lapse_at"))
+        if reason is None and lapse_at is not None and now >= lapse_at:
+            reason = "end of session"
+        if reason:
+            try:
+                store.transition_link(link["link_id"], "LAPSED", only_from=("WAITING_ENTRY",), reason=f"lapsed: {reason}",
+                                      at=_iso(now), by="lapse sweep")
+                out.append(link["link_id"])
+            except (KeyError, ValueError):
+                continue
+    if out:
+        _log.info("links_lapsed count=%d", len(out))
+    return out
+
+
+def auto_link(store, positions: list[dict], now: datetime, cfg: dict) -> dict[str, list[str]]:
+    """Exact-tradingsymbol auto-link of OPEN BUY positions to WAITING_ENTRY links of APPROVED ideas (D2): same symbol
+    and exchange, same session, opened no earlier than approval - window. A unique pair links (AUTO_SYMBOL); more than
+    one candidate on either side links nothing and is returned as {position_id: [link_ids]} for the chooser."""
+    if not cfg["auto_link"]:
+        return {}
+    linked = {link["position_id"] for link in store.links() if link.get("position_id")}
+    waiting = store.links(states=("WAITING_ENTRY",))
+    pairs: dict[str, list[str]] = {}
+    by_link: dict[str, list[str]] = {}
+    for position in positions:
+        if position.get("status") != "OPEN" or position.get("side") != "BUY" or position["id"] in linked:
+            continue
+        entered = _entry_time(position)
+        if entered is None:
+            continue
+        for link in waiting:
+            approved = _parse(link["approved_at"])
+            if (link.get("tradingsymbol") != position.get("tradingsymbol")
+                    or (link.get("exchange") or "NFO") != (position.get("exchange") or "NFO")
+                    or link["session"] != entered.astimezone(IST).date().isoformat()
+                    or approved is None or entered < approved - cfg["link_window"]
+                    or position["id"] in link["unlinked_positions"]):
+                continue
+            pairs.setdefault(position["id"], []).append(link["link_id"])
+            by_link.setdefault(link["link_id"], []).append(position["id"])
+    ambiguous: dict[str, list[str]] = {}
+    for position_id, link_ids in pairs.items():
+        if len(link_ids) == 1 and len(by_link[link_ids[0]]) == 1:
+            try:
+                store.transition_link(link_ids[0], "ENTERED", only_from=("WAITING_ENTRY",), basis="AUTO_SYMBOL",
+                                      position_id=position_id, at=_iso(now), by="auto-link",
+                                      reason="Kite position on the exact contract of the approved idea")
+                _log.info("link_auto_entered link_id=%s position_id=%s", link_ids[0], position_id)
+            except (KeyError, ValueError):
+                continue
+        else:
+            ambiguous[position_id] = sorted(set(link_ids))
+    return ambiguous
+
+
+def close_links(store, positions_by_id: dict[str, dict], now: datetime) -> list[str]:
+    """ENTERED links whose position is CLOSED (or no longer listed by a successful Tracker read) move to CLOSED."""
+    out = []
+    for link in store.links(states=("ENTERED",)):
+        position = positions_by_id.get(link["position_id"])
+        if position is not None and position.get("status") == "OPEN":
+            continue
+        reason = "position closed" if position is not None else "position no longer open in the Tracker"
+        try:
+            store.transition_link(link["link_id"], "CLOSED", only_from=("ENTERED",), reason=reason, at=_iso(now),
+                                  by="monitor")
+            out.append(link["link_id"])
+        except (KeyError, ValueError):
+            continue
+    return out
+
+
+# ── Tracker read ────────────────────────────────────────────────────────────────────────────────────────────────────
+
+async def tracker_positions(url: str | None, timeout: float) -> tuple[dict | None, str | None]:
+    """All of today's personal positions from the Tracker (open and closed today), or (None, reason)."""
+    import httpx
+    if not url:
+        return None, "Trade Tracker URL not configured"
+    try:
+        async with httpx.AsyncClient(timeout=timeout) as client:
+            response = await client.get(f"{url.rstrip('/')}/api/tracker/personal/positions", params={"status": "all"})
+        response.raise_for_status()
+        body = response.json()
+    except (httpx.HTTPError, ValueError) as exc:
+        return None, f"Trade Tracker unreachable ({type(exc).__name__})"
+    if not isinstance(body, dict) or not isinstance(body.get("items"), list):
+        return None, "Trade Tracker returned no position list"
+    return body, None
+
+
+# ── read model ──────────────────────────────────────────────────────────────────────────────────────────────────────
+
+def _position_contract(position: dict, rows, today: date) -> dict | None:
+    kind = position.get("kind")
+    if kind == "OPTION":
+        return contract_check({"tradingsymbol": position.get("tradingsymbol"),
+                               "instrument_token": position.get("instrument_token"),
+                               "expiry": position.get("expiry")}, rows, today)
+    if kind == "FUTURE":
+        check = contract_check({"tradingsymbol": position.get("tradingsymbol"), "expiry": position.get("expiry"),
+                                "instrument_token": position.get("instrument_token")}, None, today)
+        if check and check["state"] == UNVERIFIED:
+            check["reason"] = "futures are not in the cached instrument list; contract not verified"
+        return check
+    return None
+
+
+def _idea_summary(idea: dict | None) -> dict | None:
+    if not idea:
+        return None
+    contract = idea.get("contract") or {}
+    return {"idea_id": idea["idea_id"], "symbol": idea.get("symbol"), "family": idea.get("family"),
+            "status": idea.get("status"), "entry": idea.get("entry"), "stop": idea.get("stop"),
+            "targets": idea.get("targets") or [], "reasons": idea.get("reasons") or [],
+            "underlying_invalidation": idea.get("underlying_invalidation"),
+            "name": contract.get("display_name") or contract.get("label") or idea.get("symbol"),
+            "tradingsymbol": contract.get("tradingsymbol")}
+
+
+def _entry_condition(idea: dict | None) -> str | None:
+    if not idea:
+        return None
+    first = next((e for e in idea.get("events") or [] if e.get("type") == "IDEA"), None)
+    contract = idea.get("contract") or {}
+    name = contract.get("display_name") or contract.get("label") or idea.get("symbol")
+    if idea.get("entry"):
+        return f"BUY {name} above {idea['entry']:.2f}" if first else f"BUY {name} at {idea['entry']:.2f}"
+    return None
+
+
+def _sort_key(position: dict) -> tuple:
+    carried = position.get("opened_at_basis") == "CARRIED_FROM_EARLIER_SESSION" or not position.get("opened_at")
+    entered = _entry_time(position)
+    return (0 if carried else 1, entered.timestamp() if entered else 0.0, str(position.get("id")))
+
+
+def _alert(item: dict) -> dict:
+    payload = item.get("payload") or {}
+    return {"event_id": item["event_id"], "category": item["category"], "status": item["status"],
+            "event_at": item.get("event_at") or item.get("received_at"), "title": item.get("title"),
+            "symbol": item.get("symbol"), "segment": item.get("segment"),
+            "event_type": payload.get("event_type") or payload.get("decision"),
+            "position_id": payload.get("position_id"), "tradingsymbol": payload.get("tradingsymbol")}
+
+
+def version_of(body: dict) -> str:
+    """Hash of everything a UI would draw, minus the clock fields, so an unchanged poll costs no DOM work."""
+    volatile = {"as_of", "version", "quote_age_seconds"}
+
+    def strip(value):
+        if isinstance(value, dict):
+            return {k: strip(v) for k, v in value.items() if k not in volatile}
+        if isinstance(value, list):
+            return [strip(v) for v in value]
+        return value
+    raw = json.dumps(strip(body), sort_keys=True, separators=(",", ":"), default=str, allow_nan=False)
+    return hashlib.sha256(raw.encode()).hexdigest()[:16]
+
+
+async def build_monitor(store, tracker_url: str | None, catalogue: tuple, annotate: Callable[[list], Awaitable[None]],
+                        segment: str | None = None, now: datetime | None = None) -> dict:
+    """GET /api/orchestrator/monitor body (§3). Runs the lapse sweep, link lapses, auto-link and link closing first."""
+    cfg = load_monitoring()
+    now = now or clock()
+    today = now.astimezone(IST).date()
+    rows, loaded_at = catalogue if catalogue else (None, None)
+    sweep(store, now, rows, cfg)
+    lapse_waiting(store, now, cfg, rows)
+    body, tracker_reason = await tracker_positions(tracker_url, cfg["tracker_timeout_seconds"])
+    positions = list(body["items"]) if body else []
+    by_id = {p["id"]: p for p in positions if p.get("id")}
+    ambiguous: dict[str, list[str]] = {}
+    if body is not None:
+        ambiguous = auto_link(store, positions, now, cfg)
+        close_links(store, by_id, now)
+
+    links = store.links()
+    entered = {link["position_id"]: link for link in links if link["state"] == "ENTERED" and link.get("position_id")}
+    waiting_links = [link for link in links if link["state"] == "WAITING_ENTRY"]
+    today_ideas = store.ideas(limit=5000, session=today.isoformat())
+    ideas = {i["idea_id"]: i for i in today_ideas}
+    ideas.update(store.ideas_by_id({link["idea_id"] for link in links if link["idea_id"] not in ideas}))
+    approved_ideas = {link["idea_id"] for link in links if link["state"] in ("WAITING_ENTRY", "ENTERED")}
+
+    active = None
+    closed_today = None
+    if body is not None:
+        sync_at = _parse((body.get("sync") or {}).get("last_sync_at"))
+        age = round((now - sync_at).total_seconds(), 1) if sync_at else None
+        linger = timedelta(seconds=cfg["closed_linger_seconds"])
+        active = []
+        for position in sorted(positions, key=_sort_key):
+            closing = False
+            if position.get("status") != "OPEN":
+                closed_at = _parse(position.get("closed_at"))
+                if not (linger and closed_at and now - closed_at <= linger):
+                    continue
+                closing = True
+            link = entered.get(position["id"])
+            idea = ideas.get(link["idea_id"]) if link else None
+            hint = None
+            if link is None:
+                matches = sorted(i["idea_id"] for i in today_ideas
+                                 if (i.get("contract") or {}).get("tradingsymbol") == position.get("tradingsymbol")
+                                 and i["idea_id"] not in approved_ideas)
+                if matches:
+                    hint = {"idea_ids": matches, "note": "matches MIA idea (not approved)"}
+            contract = _position_contract(position, rows, today)
+            levels = position.get("levels") or {}
+            events = position.get("events") or []
+            active.append({
+                "key": position["id"], "position_id": position["id"],
+                "source": "MIA_IDEA" if link else "PERSONAL",
+                "source_label": f"MIA idea · linked {'auto' if link['link_basis'] == 'AUTO_SYMBOL' else 'manual'}"
+                if link else "Personal",
+                "name": position.get("display_name") or position.get("tradingsymbol"),
+                "tradingsymbol": position.get("tradingsymbol"), "exchange": position.get("exchange"),
+                "kind": position.get("kind"), "side": position.get("side"), "underlying": position.get("underlying"),
+                "quantity": position.get("quantity"), "lots": position.get("lots"), "lot_size": position.get("lot_size"),
+                "avg_price": position.get("avg_price"), "ltp": position.get("ltp"), "quote_age_seconds": age,
+                "quote_stale": age is None or age > cfg["quote_stale_seconds"],
+                "pnl": position.get("pnl"), "pnl_pct": position.get("pnl_pct"),
+                "stop": levels.get("stop"), "current_stop": levels.get("current_stop"),
+                "trailing_stop": levels.get("trailing_stop"), "targets": levels.get("targets") or [],
+                "levels_status": levels.get("status"), "verdict": position.get("verdict"),
+                "last_alert": ({"type": events[-1].get("type"), "at": events[-1].get("at")} if events else None),
+                "alerts": events,
+                "contract_state": contract["state"] if contract else None,
+                "contract_reason": contract["reason"] if contract else None,
+                "opened_at": position.get("opened_at"), "first_seen": position.get("first_seen"),
+                "opened_at_basis": position.get("opened_at_basis"), "status": position.get("status"),
+                "closing": closing,
+                "link": ({"link_id": link["link_id"], "idea_id": link["idea_id"], "basis": link["link_basis"],
+                          "entered_at": link["entered_at"]} if link else None),
+                "idea": _idea_summary(idea), "hint": hint, "link_candidates": ambiguous.get(position["id"], [])})
+        closed = [p for p in positions if p.get("status") == "CLOSED"]
+        gross = []
+        for p in closed:
+            qty, entry, exit_ = abs(p.get("quantity") or 0), p.get("avg_price"), p.get("exit_price")
+            sign = 1 if p.get("side") == "BUY" else -1
+            gross.append(round(sign * (exit_ - entry) * qty, 2) if qty and entry is not None and exit_ is not None
+                         else None)
+        closed_today = {"count": len(closed),
+                        "gross_pnl": round(sum(gross), 2) if gross and None not in gross else (0.0 if not gross else None),
+                        "basis": "gross (exit price - average) x quantity; costs not included"}
+
+    open_positions = [p for p in positions if p.get("status") == "OPEN"]
+    waiting = []
+    for link in waiting_links:
+        idea = ideas.get(link["idea_id"])
+        contract = contract_check((idea or {}).get("contract"), rows if link["session"] == today.isoformat() else None,
+                                  today)
+        same = [p["id"] for p in open_positions if p.get("tradingsymbol") == link.get("tradingsymbol")
+                and p["id"] not in entered]
+        related = [p["id"] for p in open_positions if p.get("underlying") == link.get("underlying")
+                   and p["id"] not in same and p["id"] not in entered]
+        waiting.append({"key": link["link_id"], "link_id": link["link_id"], "idea_id": link["idea_id"],
+                        "inbox_event_id": link["inbox_event_id"], "tradingsymbol": link.get("tradingsymbol"),
+                        "underlying": link.get("underlying"), "approved_at": link["approved_at"],
+                        "lapse_at": link.get("lapse_at"), "entry_condition": _entry_condition(idea),
+                        "idea": _idea_summary(idea),
+                        "contract_state": contract["state"] if contract else None,
+                        "contract_reason": contract["reason"] if contract else None,
+                        "candidates": {"same_contract": same, "same_underlying": related},
+                        "ambiguous": len(same) > 1})
+
+    pending = store.inbox.select(statuses=[PENDING], categories=cfg["queue_categories"], limit=100000)
+    await annotate(pending)
+    for item in pending:   # display: UNVERIFIED is shown as such, never as a valid contract
+        contract = (item.get("payload") or {}).get("contract")
+        at = _event_time(item)
+        check = contract_check(contract if isinstance(contract, dict) and contract.get("tradingsymbol") else None,
+                               rows if at and at.astimezone(IST).date() == today else None, today)
+        item["contract_state"] = check["state"] if check else None
+    blocked = [i for i in pending if (i.get("risk_gate") or {}).get("verdict") == "BLOCK"]
+    items = [i for i in pending if (i.get("risk_gate") or {}).get("verdict") != "BLOCK"]
+    held = [i for i in store.inbox.select(statuses=[HELD_BACKTEST], categories=cfg["queue_categories"], limit=100000)
+            if (_event_time(i) or now).astimezone(IST).date() == today]
+    if segment:
+        items = [i for i in items if i.get("segment") == segment]
+        blocked = [i for i in blocked if i.get("segment") == segment]
+        held = [i for i in held if i.get("segment") == segment]
+    by_segment = {s: 0 for s in ("FNO", "STOCK")}
+    for item in (i for i in pending if (i.get("risk_gate") or {}).get("verdict") != "BLOCK"):
+        by_segment[item.get("segment") or "FNO"] = by_segment.get(item.get("segment") or "FNO", 0) + 1
+
+    alert_rows = store.inbox.select(statuses=[ALERT_ONLY], oldest_first=False, limit=cfg["alerts_feed_size"]) + \
+        store.inbox.select(statuses=["PENDING_APPROVAL", "APPROVED", "REJECTED", LAPSED], categories=["TRADE"],
+                           oldest_first=False, limit=cfg["alerts_feed_size"])
+    alert_rows.sort(key=lambda i: (i.get("event_at") or i.get("received_at") or "", i["event_id"]), reverse=True)
+    alerts = [_alert(i) for i in alert_rows[:cfg["alerts_feed_size"]]]
+
+    result = {
+        "mode": "LIVE", "as_of": _iso(now),
+        "active": active, "active_reason": tracker_reason,
+        "waiting": waiting,
+        "queue": {"items": items, "blocked": blocked, "held": held,
+                  "counts": {"pending_by_segment": by_segment, "blocked": len(blocked), "held": len(held)}},
+        "alerts": alerts, "closed_today": closed_today,
+        "catalogue": {"status": "LOADED" if rows else "UNAVAILABLE", "loaded_at": loaded_at},
+        "counts": {"active": None if active is None else sum(1 for a in active if not a["closing"]),
+                   "waiting": len(waiting), "queue": sum(by_segment.values()), "blocked": len(blocked),
+                   "held": len(held), "alerts": len(alerts)},
+        "config": public_config(cfg),
+        "disclaimer": "Decision support only. Your positions are read from the Trade Tracker; nothing here places, "
+                      "modifies or cancels an order.",
+    }
+    result["version"] = version_of(result)
+    return result

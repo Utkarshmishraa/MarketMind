@@ -71,7 +71,18 @@ class WatchMarket:
             if not rows:
                 raise ValueError('Kite returned no supported instruments')
             self.rows, self.loaded_at = rows, time.monotonic()
+            self.loaded_day, self.loaded_wall = datetime.now(ZoneInfo('Asia/Kolkata')).date(), time.time()
             return rows
+
+    def snapshot(self):
+        """T-229: the catalogue already in memory, without any Kite call. Rows count only on the IST day they were
+        loaded (Kite publishes one instrument list per day); otherwise (None, None) and callers say UNVERIFIED."""
+        from zoneinfo import ZoneInfo
+        from datetime import datetime
+        day = getattr(self, 'loaded_day', None)
+        if not self.rows or day != datetime.now(ZoneInfo('Asia/Kolkata')).date():
+            return None, None
+        return self.rows, datetime.fromtimestamp(self.loaded_wall, ZoneInfo('Asia/Kolkata')).isoformat()
 
     async def resolve(self, token):
         matches = [r for r in await self.catalogue() if r['instrument_token'] == token]

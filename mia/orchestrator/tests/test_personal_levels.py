@@ -170,7 +170,7 @@ def test_personal_events_filed_as_personal_trade_with_label(tmp_path):
     ok = client.post("/api/orchestrator/inbox/personal-events", json=event)
     assert ok.status_code == 200 and ok.json()["status"] == "accepted"
     item = store.inbox.get("p1")
-    assert item["category"] == "PERSONAL_TRADE" and item["status"] == "PENDING_APPROVAL"
+    assert item["category"] == "PERSONAL_TRADE" and item["status"] == "ALERT_ONLY"   # T-229: never pending
     assert item["message"].startswith("Your position (personal trade) — MIA rule levels, decision support only")
     assert client.post("/api/orchestrator/inbox/personal-events", json=event).status_code == 200  # idempotent
     bad = client.post("/api/orchestrator/inbox/personal-events", json={**event, "event_id": "p2", "category": "TRADE"})

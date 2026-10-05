@@ -289,6 +289,10 @@ def test_an_exception_while_gathering_inputs_holds_and_still_saves(tmp_path, gat
 def test_shadow_hold_routes_exactly_as_with_the_gate_off(tmp_path, gate_root, monkeypatch):
     """A HELD idea still reaches PENDING_APPROVAL with the same category, title, message, risk-gate verdict and
     approval behaviour as with the gate off; only the payload gains the stored verdict."""
+    # T-229: these fixtures are dated in the past; pin the lapse clock inside their session so the queue rules
+    # (which would otherwise lapse them) do not change what this test checks.
+    from orchestrator.ideas import monitor
+    monkeypatch.setattr(monitor, "clock", lambda: datetime(2026, 10, 1, 10, 55, tzinfo=IST))
     def run(name: str, mode: str):
         gate = {**GATE, "mode": mode}
         monkeypatch.setattr(backtest_gate, "load_settings",

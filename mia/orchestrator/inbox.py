@@ -11,14 +11,19 @@ import sqlite3
 from contextlib import contextmanager
 from datetime import datetime, timezone
 from pathlib import Path
-from typing import Any, Iterator
+from typing import Any, Iterable, Iterator
 
-STATUSES = ("PENDING_APPROVAL", "APPROVED", "REJECTED", "HELD_BACKTEST", "INFO_ONLY")
+STATUSES = ("PENDING_APPROVAL", "APPROVED", "REJECTED", "HELD_BACKTEST", "INFO_ONLY", "ALERT_ONLY", "LAPSED")
 # T-225 Batch 3 (risk.yaml backtest_gate.mode: enforce only): HELD_BACKTEST = an idea event the backtest gate held
 # before approval (listed with its reason, never pending, not approvable unless backtest_gate.allow_override);
 # INFO_ONLY = the NIFTY 09:30 index plan under backtest_gate.index_plan: info_only (shown, never approvable).
 # Neither is counted as pending. With the committed config (mode: shadow) no row ever gets either status.
 HELD_BACKTEST, INFO_ONLY = "HELD_BACKTEST", "INFO_ONLY"
+# T-229 (R-074): ALERT_ONLY = a PERSONAL_TRADE event about the user's own position (alerts feed only, never
+# approvable, never pending); LAPSED = a pending item whose actionable window passed (decision_note 'lapsed: ...').
+# Neither is counted as pending. Every status change is appended to history_json; no row is ever deleted.
+ALERT_ONLY, LAPSED = "ALERT_ONLY", "LAPSED"
+PERSONAL_NOTE = "T-229: personal event, not approvable"
 SEGMENTS = ("STOCK", "FNO")
 FNO_CATEGORIES = {"OPTION_IDEA", "WATCHLIST", "INDEX_PLAN"}
 
@@ -72,10 +77,66 @@ class Inbox:
             columns = {row["name"] for row in conn.execute("PRAGMA table_info(notification_inbox)")}
             if "segment" not in columns:
                 conn.execute("ALTER TABLE notification_inbox ADD COLUMN segment TEXT")
+            if "history_json" not in columns:   # T-229: every status transition {at, from, to, note, by}
+                conn.execute("ALTER TABLE notification_inbox ADD COLUMN history_json TEXT")
+            conn.execute("CREATE TABLE IF NOT EXISTS inbox_migrations (name TEXT PRIMARY KEY, applied_at TEXT NOT NULL,"
+                         " rows INTEGER NOT NULL)")
             for event_id, category, body in conn.execute("SELECT event_id, category, payload_json FROM notification_inbox"
                                                           " WHERE segment IS NULL").fetchall():
                 conn.execute("UPDATE notification_inbox SET segment=? WHERE event_id=?",
                              (segment_of(category, json.loads(body)), event_id))
+            # T-229 migration 1 (idempotent): personal events are alerts about the user's own positions, not items
+            # to approve. Only PENDING rows change; an approved or rejected personal row keeps its decision.
+            personal = [r["event_id"] for r in conn.execute(
+                "SELECT event_id FROM notification_inbox WHERE category='PERSONAL_TRADE' AND status='PENDING_APPROVAL'")]
+            moved = sum(self._transition(conn, event_id, ALERT_ONLY, PERSONAL_NOTE, "T-229 migration")
+                        for event_id in personal)
+            if moved:
+                self.mark_migration(conn, "t229_personal_alert_only", moved)
+
+    @staticmethod
+    def mark_migration(conn: sqlite3.Connection, name: str, rows: int) -> None:
+        conn.execute("INSERT INTO inbox_migrations (name, applied_at, rows) VALUES (?,?,?) ON CONFLICT(name) DO"
+                     " UPDATE SET rows=rows+excluded.rows, applied_at=excluded.applied_at", (name, _now(), rows))
+
+    def migrations(self) -> dict[str, int]:
+        with self.connect() as conn:
+            return {r["name"]: r["rows"] for r in conn.execute("SELECT name, rows FROM inbox_migrations")}
+
+    @staticmethod
+    def _transition(conn: sqlite3.Connection, event_id: str, status: str, note: str, by: str,
+                    only_from: str = "PENDING_APPROVAL") -> bool:
+        """Status change with a recorded reason (history_json keeps every transition). False when the row is no
+        longer in ``only_from`` (another sweep or a person decided it first)."""
+        row = conn.execute("SELECT status, history_json FROM notification_inbox WHERE event_id=?", (event_id,)).fetchone()
+        if row is None or row["status"] != only_from:
+            return False
+        history = json.loads(row["history_json"] or "[]")
+        at = _now()
+        history.append({"at": at, "from": row["status"], "to": status, "note": note[:500], "by": by})
+        forward = "NOT_FORWARDED" if status in (LAPSED, ALERT_ONLY) else None
+        cursor = conn.execute("UPDATE notification_inbox SET status=?, decided_at=?, decision_note=?, forward_status=?,"
+                              " history_json=? WHERE event_id=? AND status=?",
+                              (status, at if status != "PENDING_APPROVAL" else None,
+                               note[:500] if status != "PENDING_APPROVAL" else None, forward, _json(history),
+                               event_id, only_from))
+        return cursor.rowcount == 1
+
+    def lapse(self, event_id: str, reason: str, by: str = "lapse sweep",
+              conn: sqlite3.Connection | None = None) -> bool:
+        """PENDING_APPROVAL -> LAPSED with decision_note 'lapsed: <reason>'. Idempotent; never touches a decided row.
+        Reversible with ``restore`` (the history keeps the earlier status)."""
+        note = reason if reason.startswith("lapsed: ") else f"lapsed: {reason}"
+        if conn is not None:
+            return self._transition(conn, event_id, LAPSED, note, by)
+        with self.connect() as own:
+            return self._transition(own, event_id, LAPSED, note, by)
+
+    def restore(self, event_id: str, note: str = "restored by operator") -> bool:
+        """Undo a lapse (LAPSED -> PENDING_APPROVAL), recorded in the history. The next sweep applies the lapse rules
+        again, so this corrects a wrong rule or migration; it does not revive an item whose window has passed."""
+        with self.connect() as conn:
+            return self._transition(conn, event_id, "PENDING_APPROVAL", note, "restore", only_from=LAPSED)
 
     def accept(self, **fields) -> dict:
         with self.connect() as conn:
@@ -85,10 +146,11 @@ class Inbox:
                   message: str, payload: dict, symbol: str | None = None, event_at: str | None = None,
                   status: str = "PENDING_APPROVAL") -> dict:
         """Idempotent insert inside the caller's transaction; conflicting content is rejected. ``status`` is the
-        initial status: PENDING_APPROVAL (default), or HELD_BACKTEST / INFO_ONLY from the T-225 enforce path."""
+        initial status: PENDING_APPROVAL (default), HELD_BACKTEST / INFO_ONLY from the T-225 enforce path, or
+        ALERT_ONLY for T-229 personal events."""
         if not event_id or not message:
             raise ValueError("An event_id and message text are required")
-        if status not in ("PENDING_APPROVAL", HELD_BACKTEST, INFO_ONLY):
+        if status not in ("PENDING_APPROVAL", HELD_BACKTEST, INFO_ONLY, ALERT_ONLY):
             raise ValueError(f"Invalid initial inbox status {status!r}")
         body = _json(payload)
         existing = conn.execute("SELECT * FROM notification_inbox WHERE event_id=?", (event_id,)).fetchone()
@@ -96,16 +158,30 @@ class Inbox:
             if existing["payload_json"] != body:
                 raise ValueError("event_id already exists with different content")
             return self._row(existing)
+        note = PERSONAL_NOTE if status == ALERT_ONLY else None
+        forward = "NOT_FORWARDED" if status == ALERT_ONLY else None
         conn.execute("INSERT INTO notification_inbox (event_id, received_at, event_at, source, category, symbol,"
-                     " test, title, message, payload_json, status, segment) VALUES (?,?,?,?,?,?,?,?,?,?,?,?)",
+                     " test, title, message, payload_json, status, segment, decision_note, forward_status)"
+                     " VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
                      (event_id, _now(), event_at, source, category, symbol, int(self.test), title, message, body,
-                      status, segment_of(category, payload)))
+                      status, segment_of(category, payload), note, forward))
         return self._row(conn.execute("SELECT * FROM notification_inbox WHERE event_id=?", (event_id,)).fetchone())
 
     def get(self, event_id: str) -> dict | None:
         with self.connect() as conn:
             row = conn.execute("SELECT * FROM notification_inbox WHERE event_id=?", (event_id,)).fetchone()
         return self._row(row) if row else None
+
+    def get_many(self, event_ids: Iterable[str]) -> dict[str, dict]:
+        ids = sorted(set(event_ids))
+        found: dict[str, dict] = {}
+        with self.connect() as conn:
+            for start in range(0, len(ids), 500):
+                chunk = ids[start:start + 500]
+                for row in conn.execute(f"SELECT * FROM notification_inbox WHERE event_id IN ({','.join('?' * len(chunk))})",
+                                        chunk):
+                    found[row["event_id"]] = self._row(row)
+        return found
 
     def items(self, status: str | None = None, category: str | None = None, limit: int = 50,
               segment: str | None = None) -> list[dict]:
@@ -120,12 +196,33 @@ class Inbox:
                                 " rowid DESC LIMIT ?", (*values, limit)).fetchall()
         return [self._row(row) for row in rows]
 
+    def select(self, *, statuses: Iterable[str], categories: Iterable[str] | None = None,
+               segment: str | None = None, oldest_first: bool = True, limit: int = 500) -> list[dict]:
+        """T-229 read for the approval queue and the alerts feed. Oldest first (event time, then arrival) keeps the
+        queue order fixed: new items append below and nothing reorders on refresh."""
+        statuses = sorted(statuses)
+        clauses, values = [f"status IN ({','.join('?' * len(statuses))})"], list(statuses)
+        if categories is not None:
+            cats = sorted(categories)
+            clauses.append(f"category IN ({','.join('?' * len(cats))})")
+            values += cats
+        if segment:
+            clauses.append("segment=?")
+            values.append(segment)
+        order = "ASC" if oldest_first else "DESC"
+        with self.connect() as conn:
+            rows = conn.execute(f"SELECT * FROM notification_inbox WHERE {' AND '.join(clauses)}"
+                                f" ORDER BY COALESCE(event_at, received_at) {order}, rowid {order} LIMIT ?",
+                                (*values, limit)).fetchall()
+        return [self._row(row) for row in rows]
+
     def counts(self) -> dict[str, int]:
         with self.connect() as conn:
             rows = conn.execute("SELECT status, COUNT(*) AS n FROM notification_inbox GROUP BY status").fetchall()
         return {row["status"]: row["n"] for row in rows}
 
     def pending_by_segment(self) -> dict[str, int]:
+        """PENDING_APPROVAL only: ALERT_ONLY, LAPSED, HELD_BACKTEST and INFO_ONLY are never counted as pending."""
         with self.connect() as conn:
             rows = conn.execute("SELECT segment, COUNT(*) AS n FROM notification_inbox WHERE status='PENDING_APPROVAL'"
                                 " GROUP BY segment").fetchall()
@@ -136,7 +233,8 @@ class Inbox:
         """Approve or reject a PENDING_APPROVAL item. ``also_from`` admits one more source status (only an
         approval of a HELD_BACKTEST item with backtest_gate.allow_override true and a written reason uses it)."""
         with self.connect() as conn:
-            row = conn.execute("SELECT status FROM notification_inbox WHERE event_id=?", (event_id,)).fetchone()
+            row = conn.execute("SELECT status, history_json FROM notification_inbox WHERE event_id=?",
+                               (event_id,)).fetchone()
             if row is None:
                 raise KeyError(event_id)
             if row["status"] != "PENDING_APPROVAL" and not (also_from and row["status"] == also_from):
@@ -145,8 +243,11 @@ class Inbox:
             forward = None if approve else "NOT_FORWARDED"
             if approve and self.test:
                 forward = "TEST_NEVER_FORWARDED"
-            conn.execute("UPDATE notification_inbox SET status=?, decided_at=?, decision_note=?, forward_status=?"
-                         " WHERE event_id=?", (status, _now(), note[:500], forward, event_id))
+            at = _now()
+            history = json.loads(row["history_json"] or "[]")
+            history.append({"at": at, "from": row["status"], "to": status, "note": note[:500], "by": "person"})
+            conn.execute("UPDATE notification_inbox SET status=?, decided_at=?, decision_note=?, forward_status=?,"
+                         " history_json=? WHERE event_id=?", (status, at, note[:500], forward, _json(history), event_id))
         return self.get(event_id)
 
     def pending_forward(self) -> list[dict]:
@@ -166,6 +267,7 @@ class Inbox:
         item = dict(row)
         item["payload"] = json.loads(item.pop("payload_json"))
         item["test"] = bool(item["test"])
+        item["history"] = json.loads(item.pop("history_json", None) or "[]")
         return item
 
 

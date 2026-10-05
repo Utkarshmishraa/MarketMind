@@ -195,8 +195,14 @@ def test_inbox_items_carry_the_verdict_and_config_exposes_the_limits(tmp_path: P
         assert response.json()["items"][0]["risk_gate"]["verdict"] == "UNAVAILABLE"
 
 
-def test_enforce_mode_requires_an_override_reason_to_approve_a_blocked_idea(tmp_path):
+def test_enforce_mode_requires_an_override_reason_to_approve_a_blocked_idea(tmp_path, monkeypatch):
     """T-198: with idea_gate.mode enforce, approving a BLOCKed idea needs a written reason; it is recorded."""
+    # T-229: these fixtures are dated in the past; pin the lapse clock inside their session so the queue rules
+    # (which would otherwise lapse them) do not change what this test checks.
+    from orchestrator.ideas import monitor
+    from datetime import datetime
+    from orchestrator.ideas.series import IST
+    monkeypatch.setattr(monitor, "clock", lambda: datetime(2026, 10, 5, 10, 35, tzinfo=IST))
     from fastapi.testclient import TestClient
 
     from orchestrator.api import create_app
