@@ -185,3 +185,20 @@ def test_endpoint_reports_unreadable_state_as_incident(monkeypatch, tmp_path):
     app.include_router(batch_health.build_router(BanListStore(tmp_path / "o.sqlite3")))
     body = TestClient(app).get("/api/orchestrator/batch-health").json()
     assert body["incident_count"] == 1 and body["alerts"][0]["kind"] == "BATCH_HEALTH_UNAVAILABLE"
+
+
+# ---------------------------------------------------------------- FT-10: stored list without a ledger row
+def test_stored_ban_list_without_ledger_row_is_loaded(tmp_path):
+    """FT-10: rows stored for the day count as loaded even when fno_ban_list_loads has no entry for it."""
+    import sqlite3
+    from datetime import date
+    store = BanListStore(tmp_path / "ban.sqlite3")
+    store.initialize()
+    day = date(2026, 10, 5)
+    assert batch_health.ban_list_loaded(store, day) is False
+    store.set_ban_list(["ABC", "XYZ"], as_of=day, source="NSE")
+    with sqlite3.connect(tmp_path / "ban.sqlite3") as conn:   # simulate a list stored before the ledger existed
+        conn.execute("DELETE FROM fno_ban_list_loads")
+    assert store.loaded(day) is False and batch_health.ban_list_loaded(store, day) is True
+    snap = _snapshot(tmp_path, state={"jobs": {}}, loaded=batch_health.ban_list_loaded(store, day), sources=[], today=day)
+    assert not [a for a in snap["alerts"] if a["kind"] == "FO_BAN_LIST_NOT_LOADED"]

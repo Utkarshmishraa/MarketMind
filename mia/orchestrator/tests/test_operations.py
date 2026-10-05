@@ -24,7 +24,9 @@ def test_central_records_are_redacted_versioned_and_summarized(tmp_path):
     assert sanitize({'message': 'https://api.telegram.org/bot123:secret/sendMessage'})['message'] == 'https://api.telegram.org/bot[REDACTED]/sendMessage'
 
 
-def test_request_middleware_preserves_response_and_does_not_capture_accounts():
+def test_request_middleware_preserves_response_and_does_not_capture_accounts(monkeypatch):
+    monkeypatch.setenv('MIA_LOGGING_REQUEST_SUCCESS_GET_SAMPLE', '1')   # T-251: fast GETs are sampled by default
+    from market_observability import settings; settings.reload()
     class Sink:
         dropped = 0
         def emit(self, event, **data):

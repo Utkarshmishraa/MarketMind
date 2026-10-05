@@ -35,7 +35,38 @@ CREATE TABLE IF NOT EXISTS idea_position_links (
 CREATE INDEX IF NOT EXISTS links_state ON idea_position_links(state, session);
 CREATE INDEX IF NOT EXISTS links_idea ON idea_position_links(idea_id);
 """
+# T-252 / WS-C evidence and lifecycle schema (idempotent; nothing here deletes or rewrites idea history).
+_EVIDENCE_SCHEMA = """
+CREATE TABLE IF NOT EXISTS idea_outcomes (
+  idea_id TEXT PRIMARY KEY, mode TEXT, session TEXT, family TEXT, symbol TEXT, tradingsymbol TEXT,
+  entry_bar_time TEXT, entry_detected_at TEXT, entry_latency_s REAL, entry_price REAL, initial_stop REAL,
+  target_1 REAL, risk_points REAL, risk_per_lot REAL, reward_risk_t1 REAL, underlying_price REAL, regime_json TEXT,
+  gates_json TEXT, first_outcome TEXT, first_outcome_bar_time TEXT, minutes_to_outcome REAL, mfe_r REAL, mae_r REAL,
+  bars_used INTEGER, closed INTEGER NOT NULL DEFAULT 0, updated_at TEXT NOT NULL);
+CREATE TABLE IF NOT EXISTS idea_annotations (
+  annotation_id INTEGER PRIMARY KEY AUTOINCREMENT, idea_id TEXT NOT NULL, kind TEXT NOT NULL, note TEXT,
+  created_at TEXT NOT NULL, UNIQUE (idea_id, kind));
+"""
+DOUBLE_LIFECYCLE = "DOUBLE_LIFECYCLE"
+ENTRY_STAGE_TYPES = {"WATCHLIST", "IDEA", "NEW_IDEA", "ACTIVATED", "APPROACHING"}
+IDEA_TERMINAL_STATUS = {"CLOSED", "EXPIRED"}   # one idea = one lifecycle (ADR-10 / FT-08): terminal ideas are frozen
+# Event-detail keys dropped from non-first events in the compact list view (the full record stays one call away).
+_COMPACT_DROP = {"backtest_gate", "backtest_hold", "evidence", "reasons"}
 _log = logging.getLogger(__name__)   # routed to the central Operations collector by market_observability
+
+
+def second_lifecycle_start(events: list[tuple[str, str, bool]]) -> int | None:
+    """Index of the first event that starts a second lifecycle in one idea's (type, event_id, final) sequence, else
+    None. An entry stage (watchlist / idea / activation) after the position was entered or the idea ended is one."""
+    entered = ended = False
+    for index, (kind, _, final) in enumerate(events):
+        if (entered or ended) and kind in ENTRY_STAGE_TYPES:
+            return index
+        if kind in ("ACTIVATED", "NEW_IDEA"):
+            entered = True
+        if kind in TERMINAL or kind == "IDEA_EXPIRED" or (kind.startswith("TARGET_") and final):
+            ended = True
+    return None
 
 
 def _json(value) -> str:
@@ -55,6 +86,7 @@ class IdeaStore:
         self.inbox = Inbox(self.database_path, test=mode == "REPLAY")
         # T-229: () -> (catalogue rows | None, loaded_at | None) from the cached Kite instrument list (never a fetch).
         self.catalogue_source = None
+        self.last_save: dict = {"latencies": [], "terminal": 0, "conflicts": [], "behind": 0, "new_events": 0}
 
     @contextmanager
     def connect(self) -> Iterator[sqlite3.Connection]:
@@ -91,7 +123,12 @@ class IdeaStore:
             columns = {row["name"] for row in conn.execute("PRAGMA table_info(idea_events)")}
             if "void_reason" not in columns:
                 conn.execute("ALTER TABLE idea_events ADD COLUMN void_reason TEXT")
+            for name in ("bar_time", "detected_at"):   # T-252: when the market did it / when MIA saw it
+                if name not in columns:
+                    conn.execute(f"ALTER TABLE idea_events ADD COLUMN {name} TEXT")
+            conn.executescript(_EVIDENCE_SCHEMA)
             self._void_premature_expiries(conn)
+            self._annotate_double_lifecycles(conn)
         if self.mode == "LIVE":   # T-229 migration 2 (D4): the pre-today pending backlog lapses by the sweep's rule
             from orchestrator.ideas.monitor import MonitoringConfigError, migrate_backlog
             try:
@@ -112,6 +149,45 @@ class IdeaStore:
             Inbox.mark_migration(conn, "t229_void_premature_expiry", len(rows))
             _log.warning("t229_void_premature_expiry voided=%d", len(rows))
         return len(rows)
+
+    def _annotate_double_lifecycles(self, conn: sqlite3.Connection) -> int:
+        """T-252 migration (idempotent, append-only, as T-229 did for premature expiries): flag every idea whose stored
+        events carry a second lifecycle (FT-08). Nothing is deleted or changed; consumers that count outcomes by idea
+        id read the annotation and use only the events before the one it names."""
+        rows = conn.execute("""SELECT idea_id, event_id, type, detail_json FROM idea_events
+                               WHERE void_reason IS NULL ORDER BY idea_id, at, rowid""").fetchall()
+        flagged = 0
+        sequence: list[tuple[str, str, bool]] = []
+        current = None
+
+        def finish() -> None:
+            nonlocal flagged
+            start = second_lifecycle_start(sequence) if current is not None else None
+            if start is None:
+                return
+            kind, event_id, _ = sequence[start]
+            note = f"second lifecycle starts at {kind} {event_id}; count outcomes from the events before it"
+            cursor = conn.execute("INSERT OR IGNORE INTO idea_annotations (idea_id, kind, note, created_at)"
+                                  " VALUES (?,?,?,?)", (current, DOUBLE_LIFECYCLE, note,
+                                                        datetime.now(timezone.utc).isoformat()))
+            flagged += cursor.rowcount
+
+        for row in rows:
+            if row["idea_id"] != current:
+                finish()
+                current, sequence = row["idea_id"], []
+            final = False
+            if row["type"].startswith("TARGET_"):
+                try:
+                    final = bool(json.loads(row["detail_json"]).get("final"))
+                except ValueError:
+                    final = False
+            sequence.append((row["type"], row["event_id"], final))
+        finish()
+        if flagged:
+            Inbox.mark_migration(conn, "t252_double_lifecycle", flagged)
+            _log.warning("t252_double_lifecycle flagged=%d", flagged)
+        return flagged
 
     def upsert_daily_bars(self, symbol: str, bars: list[Bar]) -> None:
         with self.connect() as conn:
@@ -140,27 +216,118 @@ class IdeaStore:
             row = conn.execute("SELECT payload_json FROM idea_scans ORDER BY created_at DESC LIMIT 1").fetchone()
         return json.loads(row["payload_json"]) if row else None
 
-    def save_ideas(self, ideas: list[Idea], label: str | None = None, screen=None) -> list[dict]:
+    # Event types whose arrival is an entry decision: they carry the entry evidence stamp (T-252 / R-082 section 6).
+    EVIDENCE_EVENT_TYPES = ("IDEA", "ACTIVATED", "NEW_IDEA")
+    regime_source = None   # () -> JSON-able dict | None, wired by the Orchestrator (market regime at detection time)
+
+    def _stored_state(self, conn: sqlite3.Connection, idea_ids: list[str]) -> dict[str, dict]:
+        """{idea_id: {status, payload_json, event_ids}} for the ideas already stored (two queries per 500 ids)."""
+        ids = sorted(set(idea_ids))
+        state: dict[str, dict] = {}
+        for start in range(0, len(ids), 500):
+            chunk = ids[start:start + 500]
+            marks = ",".join("?" * len(chunk))
+            for row in conn.execute(f"SELECT idea_id, status, payload_json FROM ideas WHERE idea_id IN ({marks})",
+                                    chunk):
+                state[row["idea_id"]] = {"status": row["status"], "payload_json": row["payload_json"],
+                                         "event_ids": []}
+            for row in conn.execute(f"SELECT idea_id, event_id FROM idea_events WHERE idea_id IN ({marks})"
+                                    " ORDER BY rowid", chunk):
+                if row["idea_id"] in state:
+                    state[row["idea_id"]]["event_ids"].append(row["event_id"])
+        return state
+
+    @staticmethod
+    def history_check(prior: dict, event_ids: list[str]) -> str:
+        """One idea = one lifecycle (ADR-10 / FT-08). A stored idea only ever grows by appended events.
+        TERMINAL: it already ended, so it is frozen. CONFLICT: the pass derived a different history (a re-simulation
+        that disagrees with what was recorded); the record stays as recorded. BEHIND: the pass has seen fewer events
+        than are stored (no new information). OK: the pass extends the stored history."""
+        if prior["status"] in IDEA_TERMINAL_STATUS:
+            return "TERMINAL"
+        stored = prior["event_ids"]
+        common = min(len(stored), len(event_ids))
+        if stored[:common] != event_ids[:common]:
+            return "CONFLICT"
+        return "BEHIND" if len(event_ids) < len(stored) else "OK"
+
+    def _entry_stamp(self, idea: Idea, event, gate_config) -> dict:
+        """Regime and the risk-gate verdict as known when MIA detected the entry (never recomputed later)."""
+        stamp: dict = {}
+        try:
+            regime = self.regime_source() if self.regime_source else None
+        except Exception:
+            regime = None
+        stamp["regime"] = regime
+        try:
+            from orchestrator.ideas import risk_gate
+            config = gate_config[0]
+            subject = {"idea_id": idea.idea_id, "event_type": event.type, "kind": idea.kind, "entry": event.price,
+                       "stop": event.detail.get("stop", idea.stop),
+                       "targets": event.detail.get("targets", idea.targets), "contract": idea.contract,
+                       "at": event.at.isoformat()}
+            result = risk_gate.evaluate(subject, {}, config)
+            checks = result.get("checks") or []
+            stamp["risk_gate_at_entry"] = {
+                "verdict": result.get("verdict"),
+                "failed": [c["name"] for c in checks if c["status"] == "FAIL"],
+                "unavailable": [c["name"] for c in checks if c["status"] == "UNAVAILABLE"],
+                "note": "static checks only; quote-based checks need the fresh quote taken at approval"}
+        except Exception:
+            stamp["risk_gate_at_entry"] = {"verdict": "UNAVAILABLE", "note": "gate could not be evaluated"}
+        return stamp
+
+    def save_ideas(self, ideas: list[Idea], label: str | None = None, screen=None,
+                   detected_at: datetime | None = None) -> list[dict]:
         """Upsert ideas; append unseen events and route each to the approval inbox. Returns new inbox items.
 
         ``screen`` (``backtest_gate.Screen``): the T-225 gate routing the caller already used for the notification
-        budget; computed here when absent. In shadow it only carries the verdicts (routing unchanged)."""
+        budget; computed here when absent. In shadow it only carries the verdicts (routing unchanged).
+        ``detected_at``: the wall clock at which MIA saw these events (default now); every new event stores it next
+        to its bar time. A stored idea only grows by appended events (``history_check``); ``self.last_save`` reports
+        what the call did (new event latencies, frozen / conflicting ideas)."""
         created: list[dict] = []
         triggered: list[tuple[dict, object]] = []  # live ideas whose entry triggered now, for AIAD analysis
         test = self.mode == "REPLAY"
-        now = datetime.now(timezone.utc).isoformat()
+        detected = detected_at or datetime.now(timezone.utc)
+        now = detected.isoformat()
+        self.last_save = {"latencies": [], "terminal": 0, "conflicts": [], "behind": 0, "new_events": 0}
         ideas = self._contract_screen(ideas)
         if screen is None:   # T-225 verdicts (read-only, before the write transaction) and, in enforce, the holds
             screen = self.backtest_screen(ideas)
         gate, holds = screen.verdicts, screen.holds
+        gate_config = [None]
+        if not test:
+            try:
+                from orchestrator.ideas import risk_gate
+                gate_config[0] = risk_gate.load_config()[0]
+            except Exception:
+                gate_config[0] = {}
         with self.connect() as conn:
+            stored = self._stored_state(conn, [i.idea_id for i in ideas])
             for idea in ideas:
-                conn.execute("INSERT OR REPLACE INTO ideas VALUES (?,?,?,?,?,?,?,?,?,?,?,?)",
-                             (idea.idea_id, self.mode, idea.kind, idea.symbol, idea.side, idea.family, idea.horizon,
-                              idea.status, idea.opened_session.isoformat(), idea.entry_at.isoformat(), now,
-                              _json(idea_payload(idea))))
-                known = {r["event_id"] for r in conn.execute("SELECT event_id FROM idea_events WHERE idea_id=?",
-                                                             (idea.idea_id,))}
+                prior = stored.get(idea.idea_id)
+                event_ids = [e.event_id for e in idea.events]
+                if prior is not None:
+                    outcome = self.history_check(prior, event_ids)
+                    if outcome == "TERMINAL":
+                        self.last_save["terminal"] += 1
+                        continue
+                    if outcome == "CONFLICT":
+                        self.last_save["conflicts"].append(idea.idea_id)
+                        _log.warning("idea_history_conflict idea_id=%s stored_events=%d pass_events=%d",
+                                     idea.idea_id, len(prior["event_ids"]), len(event_ids))
+                        continue
+                    if outcome == "BEHIND":
+                        self.last_save["behind"] += 1
+                        continue
+                payload_json = _json(idea_payload(idea))
+                if prior is None or prior["payload_json"] != payload_json or prior["status"] != idea.status:
+                    conn.execute("INSERT OR REPLACE INTO ideas VALUES (?,?,?,?,?,?,?,?,?,?,?,?)",
+                                 (idea.idea_id, self.mode, idea.kind, idea.symbol, idea.side, idea.family,
+                                  idea.horizon, idea.status, idea.opened_session.isoformat(),
+                                  idea.entry_at.isoformat(), now, payload_json))
+                known = set(prior["event_ids"]) if prior else set()
                 subject = idea.contract["label"] if idea.contract else idea.symbol
                 prefix = f"[{label}] " if test and label else ""
                 for event in idea.events:
@@ -172,10 +339,19 @@ class IdeaStore:
                     detail = {**event.detail, "backtest_gate": verdict} if verdict is not None else event.detail
                     if hold is not None:
                         detail = {**detail, "backtest_hold": hold}
+                    if not test and event.type in self.EVIDENCE_EVENT_TYPES:
+                        detail = {**detail, "evidence": {**(detail.get("evidence") or {}),
+                                                         **self._entry_stamp(idea, event, gate_config)}}
                     conn.execute("INSERT INTO idea_events (event_id, idea_id, mode, type, at, price, detail_json,"
-                                 " message) VALUES (?,?,?,?,?,?,?,?)",
+                                 " message, bar_time, detected_at) VALUES (?,?,?,?,?,?,?,?,?,?)",
                                  (event.event_id, idea.idea_id, self.mode, event.type, event.at.isoformat(), event.price,
-                                  _json(detail), message))
+                                  _json(detail), message, event.at.isoformat(), None if test else now))
+                    self.last_save["new_events"] += 1
+                    if not test:
+                        self.last_save["latencies"].append(
+                            {"idea_id": idea.idea_id, "symbol": idea.symbol, "type": event.type,
+                             "bar_time": event.at.isoformat(), "detected_at": now,
+                             "seconds": round((detected - event.at).total_seconds(), 1)})
                     if not idea.notify or event.event_id in idea.silent_events:
                         continue
                     if not test and hold is None:
@@ -405,9 +581,17 @@ class IdeaStore:
             return {}
 
     def ideas(self, status: str | None = None, limit: int = 200, session: str | None = None,
-              include_void: bool = False) -> list[dict]:
+              include_void: bool = False, offset: int = 0, events: str = "full",
+              idea_id: str | None = None, idea_ids: list[str] | None = None) -> list[dict]:
         """Newest first; `session` (IST trading date, YYYY-MM-DD) selects ideas opened on that day. Voided events
-        (T-229) are skipped unless ``include_void`` (audit), which marks them with their void_reason."""
+        (T-229) are skipped unless ``include_void`` (audit), which marks them with their void_reason.
+
+        T-252 read path: events of all returned ideas come from one query per 500 ideas (was one per idea).
+        ``events``: "full" (default, every field), "compact" (list view: no message, heavy detail keys only on the
+        first event; roughly a third of the size), "none" (no events). ``offset`` paginates. Ideas carry
+        ``lifecycle_flags`` (e.g. DOUBLE_LIFECYCLE) when the migration recorded any."""
+        if events not in ("full", "compact", "none"):
+            raise ValueError("events must be full, compact or none")
         where, params = [], []
         if status:
             where.append("status=?")
@@ -415,22 +599,100 @@ class IdeaStore:
         if session:
             where.append("opened_session=?")
             params.append(session)
-        query = "SELECT payload_json FROM ideas" + (" WHERE " + " AND ".join(where) if where else "") + \
-            " ORDER BY entry_at DESC LIMIT ?"
+        if idea_id:
+            where.append("idea_id=?")
+            params.append(idea_id)
+        if idea_ids is not None:
+            if not idea_ids:
+                return []
+            wanted = sorted(set(idea_ids))[:900]
+            where.append(f"idea_id IN ({','.join('?' * len(wanted))})")
+            params += wanted
+        query ="SELECT payload_json FROM ideas" + (" WHERE " + " AND ".join(where) if where else "") + \
+            " ORDER BY entry_at DESC, idea_id LIMIT ? OFFSET ?"
         with self.connect() as conn:
-            rows = conn.execute(query, (*params, limit)).fetchall()
+            rows = conn.execute(query, (*params, limit, max(0, offset))).fetchall()
             ideas = [json.loads(r["payload_json"]) for r in rows]
             # SELECT-only readers (replay_lab tools) may open a database that was never migrated
-            voidable = "void_reason" in {c["name"] for c in conn.execute("PRAGMA table_info(idea_events)")}
+            columns = {c["name"] for c in conn.execute("PRAGMA table_info(idea_events)")}
+            voidable = "void_reason" in columns
+            stamped = "detected_at" in columns
+            by_id = {idea["idea_id"]: idea for idea in ideas}
             for idea in ideas:
-                rows = conn.execute("SELECT * FROM idea_events WHERE idea_id=?"
-                                    + ("" if include_void or not voidable else " AND void_reason IS NULL")
-                                    + " ORDER BY at, rowid", (idea["idea_id"],)).fetchall()
-                idea["events"] = [{"event_id": e["event_id"], "type": e["type"], "at": e["at"], "price": e["price"],
-                                   "detail": json.loads(e["detail_json"]), "message": e["message"],
-                                   **({"void_reason": e["void_reason"]} if voidable and e["void_reason"] else {})}
-                                  for e in rows]
+                idea["events"] = []
+            ids = sorted(by_id)
+            tables = {r["name"] for r in conn.execute("SELECT name FROM sqlite_master WHERE type='table'")}
+            for start in range(0, len(ids), 500):
+                chunk = ids[start:start + 500]
+                marks = ",".join("?" * len(chunk))
+                if events != "none":
+                    sql = (f"SELECT * FROM idea_events WHERE idea_id IN ({marks})"
+                           + ("" if include_void or not voidable else " AND void_reason IS NULL")
+                           + " ORDER BY idea_id, at, rowid")
+                    for e in conn.execute(sql, chunk):
+                        item = {"event_id": e["event_id"], "type": e["type"], "at": e["at"], "price": e["price"],
+                                "detail": json.loads(e["detail_json"]), "message": e["message"]}
+                        if stamped:
+                            item["bar_time"], item["detected_at"] = e["bar_time"] or e["at"], e["detected_at"]
+                        if voidable and e["void_reason"]:
+                            item["void_reason"] = e["void_reason"]
+                        by_id[e["idea_id"]]["events"].append(item)
+                if "idea_annotations" in tables:
+                    for a in conn.execute(f"SELECT idea_id, kind, note, created_at FROM idea_annotations"
+                                          f" WHERE idea_id IN ({marks}) ORDER BY annotation_id", chunk):
+                        by_id[a["idea_id"]].setdefault("lifecycle_flags", []).append(
+                            {"kind": a["kind"], "note": a["note"], "created_at": a["created_at"]})
+        if events == "compact":
+            for idea in ideas:
+                last = len(idea["events"]) - 1
+                for index, event in enumerate(idea["events"]):
+                    if index != last:
+                        event.pop("message", None)
+                    if index:
+                        event["detail"] = {k: v for k, v in event["detail"].items() if k not in _COMPACT_DROP}
+        elif events == "none":
+            for idea in ideas:
+                idea.pop("events", None)
         return ideas
+
+    def idea(self, idea_id: str, events: str = "full") -> dict | None:
+        """One idea by id (indexed lookup; replaces scanning the newest N ideas)."""
+        found = self.ideas(limit=1, idea_id=idea_id, events=events)
+        return found[0] if found else None
+
+    def record_outcomes(self, rows: list[dict]) -> int:
+        """Upsert derived outcome rows (``evidence.compute_outcome`` + the entry evidence stamped on the entry
+        event). A closed row never changes again; the first outcome, once set, is kept."""
+        written = 0
+        now = datetime.now(timezone.utc).isoformat()
+        with self.connect() as conn:
+            for row in rows:
+                prior = conn.execute("SELECT closed, first_outcome FROM idea_outcomes WHERE idea_id=?",
+                                     (row["idea_id"],)).fetchone()
+                if prior is not None and prior["closed"]:
+                    continue
+                if prior is not None and prior["first_outcome"] not in (None, "NONE") and row["first_outcome"] == "NONE":
+                    continue
+                conn.execute(
+                    "INSERT OR REPLACE INTO idea_outcomes (idea_id, mode, session, family, symbol, tradingsymbol,"
+                    " entry_bar_time, entry_detected_at, entry_latency_s, entry_price, initial_stop, target_1,"
+                    " risk_points, risk_per_lot, reward_risk_t1, underlying_price, regime_json, gates_json,"
+                    " first_outcome, first_outcome_bar_time, minutes_to_outcome, mfe_r, mae_r, bars_used, closed,"
+                    " updated_at) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
+                    (row["idea_id"], self.mode, row.get("session"), row.get("family"), row.get("symbol"),
+                     row.get("tradingsymbol"), row.get("entry_bar_time"), row.get("entry_detected_at"),
+                     row.get("entry_latency_s"), row.get("entry_price"), row.get("initial_stop"), row.get("target_1"),
+                     row.get("risk_points"), row.get("risk_per_lot"), row.get("reward_risk_t1"),
+                     row.get("underlying_price"), _json(row.get("regime")), _json(row.get("gates")),
+                     row.get("first_outcome"), row.get("first_outcome_bar_time"), row.get("minutes_to_outcome"),
+                     row.get("mfe_r"), row.get("mae_r"), row.get("bars_used"), 1 if row.get("closed") else 0, now))
+                written += 1
+        return written
+
+    def outcomes(self, session: str | None = None) -> list[dict]:
+        with self.connect() as conn:
+            sql = "SELECT * FROM idea_outcomes" + (" WHERE session=?" if session else "") + " ORDER BY entry_bar_time"
+            return [dict(r) for r in conn.execute(sql, (session,) if session else ())]
 
     def ideas_by_id(self, idea_ids) -> dict[str, dict]:
         """{idea_id: idea} with non-voided events, for the T-229 lapse sweep and monitor (no session scan)."""
@@ -477,6 +739,8 @@ class IdeaStore:
         with self.connect() as conn:
             conn.execute(f"DELETE FROM notification_inbox WHERE event_id IN "
                          f"(SELECT event_id FROM idea_events WHERE idea_id IN ({ids}))", tuple(families))
+            conn.execute(f"DELETE FROM idea_outcomes WHERE idea_id IN ({ids})", tuple(families))
+            conn.execute(f"DELETE FROM idea_annotations WHERE idea_id IN ({ids})", tuple(families))
             conn.execute(f"DELETE FROM idea_events WHERE idea_id IN ({ids})", tuple(families))
             conn.execute(f"DELETE FROM ideas WHERE family IN ({marks})", tuple(families))
             for category in categories:

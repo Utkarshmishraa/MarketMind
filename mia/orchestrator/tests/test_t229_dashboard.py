@@ -30,8 +30,8 @@ def test_browser_calls_only_same_origin_orchestrator_apis():
 
 
 def test_browser_storage_holds_ui_preferences_only():
-    allowed = {"ideas-mode", "ideas-segment-v2", "ideas-show-shorts", "ideas-watch-open", "monitor-alerts-open",
-               "monitor-ideas-open"}
+    allowed = {"ideas-segment-v2", "ideas-show-shorts", "ideas-watch-open", "monitor-alerts-open",
+               "monitor-ideas-open", "monitor-closed-open", "alert-sound", "alert-acks"}   # T-254: no ideas-mode
     keys = set(re.findall(r"localStorage\.setItem\('([^']+)'", read("ideas-view.js")))
     keys |= set(re.findall(r"setPref\('([^']+)'", read("ideas-view.js")))
     keys |= set(re.findall(r"pref\('([^']+)'", read("ideas-view.js")))
@@ -49,7 +49,7 @@ def test_triggered_tab_is_built_from_the_monitor_read_model():
     assert "querySelectorAll('details[open]').length < 3" not in js
     assert "refreshQuotes" not in js                            # RC9 dead code removed
     # links are live-only in the browser too (the server refuses them in replay)
-    assert "if (mode !== 'live') { stateNode.textContent = 'Links are live-only'" in js
+    assert "mode=live" in js[js.index("async function postLink"):js.index("function openChooser")]   # links never use replay
 
 
 def test_personal_chart_panels_are_keyed_by_position_and_never_auto_open():

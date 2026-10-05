@@ -232,3 +232,16 @@ def test_personal_positions_passthrough_returns_open_chart_fields_only(tmp_path,
 def test_personal_positions_without_tracker_url_is_503(tmp_path):
     client, _ = _app(tmp_path)
     assert client.get("/api/orchestrator/personal/positions").status_code == 503
+
+
+def test_risk_block_reports_sizing_only_never_a_stop():
+    """R-083: the per-trade budget is SIZE information: lots that fit, OVER_BUDGET or SKIP_SIZE; stop is unchanged."""
+    risk = RISK[0]
+    skip = lv.risk_block(50.0, 42.0, [60.0], 350, 350, risk, "v")          # one lot risks 2,800 > 1,500
+    assert skip["lots_that_fit"] == 0 and skip["size_flag"] == "SKIP_SIZE"
+    assert skip["size_text"] == "skip: one lot exceeds the budget" and skip["budget"] == 1500
+    over = lv.risk_block(50.0, 48.0, [60.0], 1050, 350, risk, "v")         # one lot risks 700 -> 2 fit, 3 held
+    assert over["lots_that_fit"] == 2 and over["size_flag"] == "OVER_BUDGET" and over["size_text"] == "over budget: 2 lots fit"
+    assert over["risk_at_stop"] == 2100.0 and over["one_lot_risk"] == 700.0
+    fine = lv.risk_block(50.0, 48.0, [60.0], 350, 350, risk, "v")
+    assert fine["size_flag"] is None and fine["lots_that_fit"] == 2

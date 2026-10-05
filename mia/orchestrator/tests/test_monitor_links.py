@@ -65,7 +65,11 @@ class Tracker:
     async def __call__(self, url, timeout):
         if self.items is None:
             return None, "Trade Tracker unreachable (ConnectError)"
-        return {"items": [dict(p) for p in self.items], "sync": {"last_sync_at": self.sync.isoformat()}}, None
+        closed = [p for p in self.items if p.get("status") == "CLOSED"]
+        # T-253: the Tracker's single day summary (the monitor passes it through; it computes no P&L itself)
+        day = {"trades": len(closed), "realised": 200.0 * len(closed), "unrealised": 0.0, "total": 200.0 * len(closed)}
+        return {"items": [dict(p) for p in self.items], "day": day,
+                "sync": {"last_sync_at": self.sync.isoformat()}}, None
 
 
 @pytest.fixture
@@ -164,14 +168,14 @@ def test_order_is_fixed_by_entry_time_and_version_tracks_only_real_changes(env):
     tracker.items = [position("p2", "B26OCT100CE", "10:30"), position("p1", "A26OCT100CE", "10:10"),
                      position("p0", "C26OCT100CE", None, first_seen="09:15")]
     first = build(store, "10:40")
-    assert [r["position_id"] for r in first["active"]] == ["p0", "p1", "p2"]   # carried first, then entry time
+    assert [r["position_id"] for r in first["active"]] == ["p2", "p1", "p0"]   # newest entry first, carried last
     tracker.items = list(reversed(tracker.items))      # the Tracker's own order (updated_at) changes
     second = build(store, "10:41")                     # as_of and quote age change; nothing drawn changes
-    assert [r["position_id"] for r in second["active"]] == ["p0", "p1", "p2"]
+    assert [r["position_id"] for r in second["active"]] == ["p2", "p1", "p0"]
     assert second["version"] == first["version"] and second["as_of"] != first["as_of"]
     tracker.items[0] = {**tracker.items[0], "ltp": 12.0}
     third = build(store, "10:42")
-    assert third["version"] != second["version"] and [r["position_id"] for r in third["active"]] == ["p0", "p1", "p2"]
+    assert third["version"] != second["version"] and [r["position_id"] for r in third["active"]] == ["p2", "p1", "p0"]
 
 
 def test_waiting_link_lapses_at_session_close_or_when_the_idea_is_invalidated(env):

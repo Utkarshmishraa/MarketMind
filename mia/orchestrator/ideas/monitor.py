@@ -449,7 +449,8 @@ def _idea_summary(idea: dict | None) -> dict | None:
             "targets": idea.get("targets") or [], "reasons": idea.get("reasons") or [],
             "underlying_invalidation": idea.get("underlying_invalidation"),
             "name": contract.get("display_name") or contract.get("label") or idea.get("symbol"),
-            "tradingsymbol": contract.get("tradingsymbol")}
+            "tradingsymbol": contract.get("tradingsymbol"), "instrument_token": contract.get("instrument_token"),
+            "contract": contract or None}
 
 
 def _entry_condition(idea: dict | None) -> str | None:
@@ -464,9 +465,23 @@ def _entry_condition(idea: dict | None) -> str | None:
 
 
 def _sort_key(position: dict) -> tuple:
+    """T-254 (R-081, FT-19): latest entry on top; carried positions (no entry time of their own) below, by first-seen,
+    newest first. The key is an immutable timestamp, never P&L, verdict or the last alert."""
     carried = position.get("opened_at_basis") == "CARRIED_FROM_EARLIER_SESSION" or not position.get("opened_at")
     entered = _entry_time(position)
-    return (0 if carried else 1, entered.timestamp() if entered else 0.0, str(position.get("id")))
+    return (1 if carried else 0, -(entered.timestamp() if entered else 0.0), str(position.get("id")))
+
+
+def queue_kind(item: dict, cfg: dict) -> str:
+    """T-254 (FT-09, O-3/O-4): what a pending inbox row is. Only an ENTRY idea may be approved; a watch (index plan,
+    watchlist) is information; a lifecycle notice (target, trail, stop, expiry) belongs to its idea and the alerts feed."""
+    category = item.get("category")
+    event_type = (item.get("payload") or {}).get("event_type")
+    if category in ("INDEX_PLAN", "WATCHLIST") or event_type == "WATCHLIST":
+        return "watch"
+    if event_type and event_type not in cfg["entry_events"]:
+        return "lifecycle"
+    return "entry"
 
 
 def _alert(item: dict) -> dict:
@@ -475,7 +490,10 @@ def _alert(item: dict) -> dict:
             "event_at": item.get("event_at") or item.get("received_at"), "title": item.get("title"),
             "symbol": item.get("symbol"), "segment": item.get("segment"),
             "event_type": payload.get("event_type") or payload.get("decision"),
-            "position_id": payload.get("position_id"), "tradingsymbol": payload.get("tradingsymbol")}
+            "position_id": payload.get("position_id"), "tradingsymbol": payload.get("tradingsymbol")
+            or (payload.get("contract") or {}).get("tradingsymbol"),
+            # T-254 (FT-20): the Kite display name, so the feed never shows a truncated raw tradingsymbol
+            "name": payload.get("display_name") or (payload.get("contract") or {}).get("display_name")}
 
 
 def version_of(body: dict) -> str:
@@ -550,11 +568,18 @@ async def build_monitor(store, tracker_url: str | None, catalogue: tuple, annota
                 if link else "Personal",
                 "name": position.get("display_name") or position.get("tradingsymbol"),
                 "tradingsymbol": position.get("tradingsymbol"), "exchange": position.get("exchange"),
+                "instrument_token": position.get("instrument_token"),
                 "kind": position.get("kind"), "side": position.get("side"), "underlying": position.get("underlying"),
                 "quantity": position.get("quantity"), "lots": position.get("lots"), "lot_size": position.get("lot_size"),
                 "avg_price": position.get("avg_price"), "ltp": position.get("ltp"), "quote_age_seconds": age,
                 "quote_stale": age is None or age > cfg["quote_stale_seconds"],
                 "pnl": position.get("pnl"), "pnl_pct": position.get("pnl_pct"),
+                # T-253: fills-basis figures passed through from the Tracker (never recomputed here)
+                "realised": position.get("realised"), "unrealised": position.get("unrealised"),
+                "leg_pnl": position.get("leg_pnl"), "pnl_basis": position.get("pnl_basis"),
+                "avg_basis": position.get("avg_basis"), "leg_no": position.get("leg_no"),
+                "anchor_entry": position.get("anchor_entry"), "sizing": position.get("sizing"),
+                "display_name": position.get("display_name"),
                 "stop": levels.get("stop"), "current_stop": levels.get("current_stop"),
                 "trailing_stop": levels.get("trailing_stop"), "targets": levels.get("targets") or [],
                 "levels_status": levels.get("status"), "verdict": position.get("verdict"),
@@ -568,16 +593,22 @@ async def build_monitor(store, tracker_url: str | None, catalogue: tuple, annota
                 "link": ({"link_id": link["link_id"], "idea_id": link["idea_id"], "basis": link["link_basis"],
                           "entered_at": link["entered_at"]} if link else None),
                 "idea": _idea_summary(idea), "hint": hint, "link_candidates": ambiguous.get(position["id"], [])})
-        closed = [p for p in positions if p.get("status") == "CLOSED"]
-        gross = []
-        for p in closed:
-            qty, entry, exit_ = abs(p.get("quantity") or 0), p.get("avg_price"), p.get("exit_price")
-            sign = 1 if p.get("side") == "BUY" else -1
-            gross.append(round(sign * (exit_ - entry) * qty, 2) if qty and entry is not None and exit_ is not None
-                         else None)
-        closed_today = {"count": len(closed),
-                        "gross_pnl": round(sum(gross), 2) if gross and None not in gross else (0.0 if not gross else None),
-                        "basis": "gross (exit price - average) x quantity; costs not included"}
+        # T-253 (FT-02): the Tracker's single day summary (fills basis); nothing is recomputed from averages here.
+        day = body.get("day") or {}
+        # an older Tracker without `day`: the count of closed rows, P&L unknown (never recomputed from averages)
+        closed_count = day.get("trades") if "trades" in day else sum(1 for p in positions if p.get("status") == "CLOSED")
+        closed_today = {"count": closed_count, "gross_pnl": day.get("realised"),
+                        "basis": "gross, FIFO from fills (a trade is a completed leg); costs not included",
+                        "day": day or None}
+        # T-254: the closed rows themselves (newest close first) for the collapsed "Closed today" list. P&L is the
+        # Tracker's own realised figure for the row (None when it does not send one); nothing is recomputed here.
+        closed_today["items"] = sorted(
+            ({"key": p["id"], "name": p.get("display_name") or p.get("tradingsymbol"),
+              "tradingsymbol": p.get("tradingsymbol"), "side": p.get("side"), "quantity": p.get("quantity"),
+              "avg_price": p.get("avg_price"), "exit_price": p.get("exit_price"), "closed_at": p.get("closed_at"),
+              "opened_at": p.get("opened_at"), "pnl": p.get("realised")}
+             for p in positions if p.get("status") == "CLOSED"),
+            key=lambda c: (c["closed_at"] or "", c["key"]), reverse=True)
 
     open_positions = [p for p in positions if p.get("status") == "OPEN"]
     waiting = []
@@ -607,14 +638,24 @@ async def build_monitor(store, tracker_url: str | None, catalogue: tuple, annota
         check = contract_check(contract if isinstance(contract, dict) and contract.get("tradingsymbol") else None,
                                rows if at and at.astimezone(IST).date() == today else None, today)
         item["contract_state"] = check["state"] if check else None
-    blocked = [i for i in pending if (i.get("risk_gate") or {}).get("verdict") == "BLOCK"]
-    items = [i for i in pending if (i.get("risk_gate") or {}).get("verdict") != "BLOCK"]
-    held = [i for i in store.inbox.select(statuses=[HELD_BACKTEST], categories=cfg["queue_categories"], limit=100000)
-            if (_event_time(i) or now).astimezone(IST).date() == today]
+    # T-254: the approval queue holds ENTRY ideas only, newest first (an immutable event time, never P&L or status).
+    # Index plans / watchlist rows go to `watch` (information, no approve); lifecycle notices of an idea go to the alerts feed.
+    kinds = {i["event_id"]: queue_kind(i, cfg) for i in pending}
+    watch = [i for i in pending if kinds[i["event_id"]] == "watch"]
+    lifecycle = [i for i in pending if kinds[i["event_id"]] == "lifecycle"]
+    pending = [i for i in pending if kinds[i["event_id"]] == "entry"]
+    newest = lambda i: (_event_time(i).timestamp() if _event_time(i) else 0.0, i["event_id"])  # noqa: E731
+    blocked = sorted((i for i in pending if (i.get("risk_gate") or {}).get("verdict") == "BLOCK"), key=newest, reverse=True)
+    items = sorted((i for i in pending if (i.get("risk_gate") or {}).get("verdict") != "BLOCK"), key=newest, reverse=True)
+    held = sorted((i for i in store.inbox.select(statuses=[HELD_BACKTEST], categories=cfg["queue_categories"], limit=100000)
+                   if (_event_time(i) or now).astimezone(IST).date() == today and queue_kind(i, cfg) == "entry"),
+                  key=newest, reverse=True)
+    watch.sort(key=newest, reverse=True)
     if segment:
         items = [i for i in items if i.get("segment") == segment]
         blocked = [i for i in blocked if i.get("segment") == segment]
         held = [i for i in held if i.get("segment") == segment]
+        watch = [i for i in watch if i.get("segment") == segment]
     by_segment = {s: 0 for s in ("FNO", "STOCK")}
     for item in (i for i in pending if (i.get("risk_gate") or {}).get("verdict") != "BLOCK"):
         by_segment[item.get("segment") or "FNO"] = by_segment.get(item.get("segment") or "FNO", 0) + 1
@@ -622,6 +663,7 @@ async def build_monitor(store, tracker_url: str | None, catalogue: tuple, annota
     alert_rows = store.inbox.select(statuses=[ALERT_ONLY], oldest_first=False, limit=cfg["alerts_feed_size"]) + \
         store.inbox.select(statuses=["PENDING_APPROVAL", "APPROVED", "REJECTED", LAPSED], categories=["TRADE"],
                            oldest_first=False, limit=cfg["alerts_feed_size"])
+    alert_rows += [i for i in lifecycle if i.get("event_at") or i.get("received_at")]
     alert_rows.sort(key=lambda i: (i.get("event_at") or i.get("received_at") or "", i["event_id"]), reverse=True)
     alerts = [_alert(i) for i in alert_rows[:cfg["alerts_feed_size"]]]
 
@@ -629,7 +671,7 @@ async def build_monitor(store, tracker_url: str | None, catalogue: tuple, annota
         "mode": "LIVE", "as_of": _iso(now),
         "active": active, "active_reason": tracker_reason,
         "waiting": waiting,
-        "queue": {"items": items, "blocked": blocked, "held": held,
+        "queue": {"items": items, "blocked": blocked, "held": held, "watch": watch,
                   "counts": {"pending_by_segment": by_segment, "blocked": len(blocked), "held": len(held)}},
         "alerts": alerts, "closed_today": closed_today,
         "catalogue": {"status": "LOADED" if rows else "UNAVAILABLE", "loaded_at": loaded_at},

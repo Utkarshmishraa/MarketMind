@@ -141,7 +141,18 @@ def risk_block(entry: float, stop: float, targets: list[float], quantity: int, l
     per_trade, daily = _num(trading.get("max_risk_per_trade_rupees")), _num(trading.get("max_daily_loss_rupees"))
     rupees = round(abs(entry - stop) * quantity, 2)
     rr = round(abs(targets[0] - entry) / abs(entry - stop), 2) if targets and entry != stop else None
-    return {"rupees_to_stop": rupees, "rupees_to_stop_per_lot": round(abs(entry - stop) * lot_size, 2),
+    # R-083 (user, 5 Oct: "don't tighten anything for me - it should be all market standard"): the per-trade budget
+    # is SIZING information only. Standard answer = fewer lots, or skip when even one lot exceeds the budget. It never
+    # produces a stop or an exit (docs/reviews/2026-10/05-trading-domain.md decision 3).
+    one_lot = abs(entry - stop) * lot_size
+    fit = None if per_trade is None or one_lot <= 0 else int(per_trade // one_lot)
+    size_flag = None if fit is None else "SKIP_SIZE" if fit < 1 else ("OVER_BUDGET" if lots > fit else None)
+    sizing = {"budget": per_trade, "risk_at_stop": rupees, "one_lot_risk": round(one_lot, 2), "lots_that_fit": fit,
+              "size_flag": size_flag,
+              "size_text": None if size_flag is None else (
+                  "skip: one lot exceeds the budget" if size_flag == "SKIP_SIZE" else f"over budget: {fit} lots fit")}
+    return {**sizing, "max_trades_per_day": _num(trading.get("max_trades_per_day")),
+            "rupees_to_stop": rupees, "rupees_to_stop_per_lot": round(abs(entry - stop) * lot_size, 2),
             "lots": round(lots, 4), "per_trade_limit": per_trade,
             "within_limit": None if per_trade is None else rupees <= per_trade,
             "daily_limit": daily, "within_daily_limit": None if daily is None else rupees <= daily,

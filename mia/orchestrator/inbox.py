@@ -79,6 +79,8 @@ class Inbox:
                 conn.execute("ALTER TABLE notification_inbox ADD COLUMN segment TEXT")
             if "history_json" not in columns:   # T-229: every status transition {at, from, to, note, by}
                 conn.execute("ALTER TABLE notification_inbox ADD COLUMN history_json TEXT")
+            if "decision_snapshot" not in columns:   # T-250 ADR-9: what the person saw when deciding (nullable JSON)
+                conn.execute("ALTER TABLE notification_inbox ADD COLUMN decision_snapshot TEXT")
             conn.execute("CREATE TABLE IF NOT EXISTS inbox_migrations (name TEXT PRIMARY KEY, applied_at TEXT NOT NULL,"
                          " rows INTEGER NOT NULL)")
             for event_id, category, body in conn.execute("SELECT event_id, category, payload_json FROM notification_inbox"
@@ -229,10 +231,15 @@ class Inbox:
         found = {row["segment"]: row["n"] for row in rows}
         return {segment: found.get(segment, 0) for segment in SEGMENTS}
 
-    def decide(self, event_id: str, approve: bool, note: str = "", also_from: str | None = None) -> dict:
+    def decide(self, event_id: str, approve: bool, note: str = "", also_from: str | None = None,
+               snapshot: dict | None = None, extra=None) -> dict:
         """Approve or reject a PENDING_APPROVAL item. ``also_from`` admits one more source status (only an
         approval of a HELD_BACKTEST item with backtest_gate.allow_override true and a written reason uses it)."""
+        # T-250 ADR-9: ONE transaction. BEGIN IMMEDIATE takes the write lock before the read, the UPDATE is a
+        # compare-and-swap on the status, and `snapshot` (what the person saw: gate verdicts, levels) plus the optional
+        # `extra(conn)` writes (the equity hand-off outbox row) commit or roll back together with the approval.
         with self.connect() as conn:
+            conn.execute("BEGIN IMMEDIATE")
             row = conn.execute("SELECT status, history_json FROM notification_inbox WHERE event_id=?",
                                (event_id,)).fetchone()
             if row is None:
@@ -246,8 +253,15 @@ class Inbox:
             at = _now()
             history = json.loads(row["history_json"] or "[]")
             history.append({"at": at, "from": row["status"], "to": status, "note": note[:500], "by": "person"})
-            conn.execute("UPDATE notification_inbox SET status=?, decided_at=?, decision_note=?, forward_status=?,"
-                         " history_json=? WHERE event_id=?", (status, at, note[:500], forward, _json(history), event_id))
+            cursor = conn.execute(
+                "UPDATE notification_inbox SET status=?, decided_at=?, decision_note=?, forward_status=?,"
+                " history_json=?, decision_snapshot=? WHERE event_id=? AND status IN ('PENDING_APPROVAL', ?)",
+                (status, at, note[:500], forward, _json(history),
+                 _json(snapshot) if snapshot is not None else None, event_id, also_from or "PENDING_APPROVAL"))
+            if cursor.rowcount != 1:
+                raise ValueError(f"Already {row['status']}")
+            if extra is not None:
+                extra(conn)
         return self.get(event_id)
 
     def pending_forward(self) -> list[dict]:
@@ -256,6 +270,14 @@ class Inbox:
                                 " AND (forward_status IS NULL OR forward_status='FORWARDING_DISABLED')"
                                 " ORDER BY rowid LIMIT 20").fetchall()
         return [self._row(row) for row in rows]
+
+    def mark_stale_forward(self, cutoff_iso: str) -> int:
+        """T-250 D5: approvals decided before `cutoff_iso` are never forwarded (marked NOT_FORWARDED_STALE)."""
+        with self.connect() as conn:
+            return conn.execute("UPDATE notification_inbox SET forward_status='NOT_FORWARDED_STALE'"
+                                " WHERE status='APPROVED' AND test=0"
+                                " AND (forward_status IS NULL OR forward_status='FORWARDING_DISABLED')"
+                                " AND (decided_at IS NULL OR decided_at < ?)", (cutoff_iso,)).rowcount
 
     def mark_forward(self, event_id: str, status: str) -> None:
         with self.connect() as conn:
@@ -268,6 +290,8 @@ class Inbox:
         item["payload"] = json.loads(item.pop("payload_json"))
         item["test"] = bool(item["test"])
         item["history"] = json.loads(item.pop("history_json", None) or "[]")
+        snapshot = item.get("decision_snapshot")
+        item["decision_snapshot"] = json.loads(snapshot) if snapshot else None
         return item
 
 

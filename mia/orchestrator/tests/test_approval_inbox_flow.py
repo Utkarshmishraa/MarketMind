@@ -54,6 +54,14 @@ def test_outbox_and_tracker_events_wait_for_approval_and_forwarding_switch(tmp_p
                              for i in client.get("/api/orchestrator/inbox").json()["items"]))
         assert posted == []
         monkeypatch.setenv("NOTIFICATION_FORWARDING_ENABLED", "true")
+        # T-250 D5: switching forwarding on never sends an approval made before the switch-on moment ...
+        wait_for(lambda: any(i["forward_status"] == "NOT_FORWARDED_STALE"
+                             for i in client.get("/api/orchestrator/inbox").json()["items"]))
+        assert posted == []
+        # ... only approvals made after it are forwarded.
+        later = {**tracker_event, "event_id": "trade-2:TARGET_1_HIT"}
+        assert client.post("/api/orchestrator/inbox/events", json=later).json()["inbox_status"] == "PENDING_APPROVAL"
+        assert client.post(f"/api/orchestrator/inbox/{later['event_id']}/approve").json()["status"] == "APPROVED"
         wait_for(lambda: any(i["forward_status"] == "FORWARDED" for i in client.get("/api/orchestrator/inbox").json()["items"]))
         assert posted == ["http://notifier.test/api/telegram/alert"]
         pending = [i for i in client.get("/api/orchestrator/inbox").json()["items"] if i["status"] == "PENDING_APPROVAL"]

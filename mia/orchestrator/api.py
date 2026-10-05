@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import os
 import re
 from contextlib import asynccontextmanager
 from datetime import datetime, timezone
@@ -112,6 +113,11 @@ def create_app(
         'NOTIFIER': f"{config.notification_service_url or 'http://127.0.0.1:8003'}/api/runtime",
     })
     telemetry = configure('ORCHESTRATOR', operations.accept)
+    # T-250 ADR-2: every background worker runs under one supervisor; incidents become Operations events.
+    from orchestrator.supervisor import Supervisor
+    supervisor = Supervisor(record=lambda event, data: telemetry.emit(event, level='ERROR', **data))
+    from orchestrator.forward_guard import ForwardGuard
+    forward_guard = ForwardGuard(repo.connect)
     from orchestrator.ideas.store import IdeaStore
     from orchestrator.inbox import forwarding_enabled, trade_event_text
     idea_store = IdeaStore(config.database_path, "LIVE")
@@ -145,8 +151,15 @@ def create_app(
         import httpx
         async with httpx.AsyncClient(timeout=5) as client:
             while True:
+                # T-250 D5: nothing approved before the switch-on moment, or older than the max age, is ever sent.
+                enabled_now = forwarding_enabled()
+                cutoff = await asyncio.to_thread(forward_guard.cutoff, enabled_now)
+                if cutoff:
+                    stale = await asyncio.to_thread(idea_store.inbox.mark_stale_forward, cutoff)
+                    if stale:
+                        _log.warning("forwarding_stale_approvals_skipped count=%s", stale)
                 for item in await asyncio.to_thread(idea_store.inbox.pending_forward):
-                    if not forwarding_enabled() or not config.notification_service_url:
+                    if not enabled_now or not config.notification_service_url:
                         if item["forward_status"] != "FORWARDING_DISABLED":
                             idea_store.inbox.mark_forward(item["event_id"], "FORWARDING_DISABLED")
                         continue
@@ -232,15 +245,22 @@ def create_app(
         manager.initialize_health()
         if repo.latest_decision() is None:
             engine.create_decision()
-        tasks = [asyncio.create_task(deliver_outbox()), asyncio.create_task(deliver_handoffs()),
-                 asyncio.create_task(deliver_equity_handoffs()),
-                 asyncio.create_task(operations.batch()), asyncio.create_task(forward_approved()),
-                 asyncio.create_task(lapse_sweeper())]
+        # T-250 ADR-2: supervised workers; a crash is logged with traceback, recorded, restarted with back-off and
+        # shown in /health. Worker coroutines are unchanged.
+        sv = supervisor
+        sv.spawn("deliver_outbox", deliver_outbox)
+        sv.spawn("deliver_handoffs", deliver_handoffs)
+        sv.spawn("deliver_equity_handoffs", deliver_equity_handoffs)
+        sv.spawn("operations_probe", operations.batch, required=False)
+        sv.spawn("forward_approved", forward_approved)
+        sv.spawn("lapse_sweeper", lapse_sweeper)
+        # T-250 ADR-1: the NIFTY decision cycle runs here, not in a browser.
+        sv.spawn("decision_scheduler", decision_scheduler.loop, max_silence=300)
         if os.getenv("IDEAS_WORKER_ENABLED", "true").lower() in {"1", "true", "yes"}:
-            tasks.append(asyncio.create_task(ideas_service.worker()))
+            sv.spawn("ideas_worker", ideas_service.worker)
         # T-189: Kite contract facts (lot, strike step, expiries) load now and refresh daily / after 08:35 IST.
         if os.getenv("CONTRACT_FACTS_WORKER_ENABLED", "true").lower() in {"1", "true", "yes"}:
-            tasks.append(asyncio.create_task(contract_facts_worker(insight_contract_fetch(manager))))
+            sv.spawn("contract_facts", lambda: contract_facts_worker(insight_contract_fetch(manager)), required=False)
         # T-223: SIGTERM must end the decision SSE streams at once; uvicorn waits for open responses before it
         # runs this shutdown, which held every systemd stop until the 20 s SIGKILL.
         from orchestrator.shutdown import on_exit_signal, stop_tasks
@@ -252,7 +272,7 @@ def create_app(
             decision_events.close()
             from orchestrator import aiad_validation
             aiad_validation.shutdown()
-            await stop_tasks(tasks, timeout=2.0)
+            await supervisor.stop(timeout=2.0)
             try:
                 await asyncio.wait_for(manager.close(), timeout=1.0)
             except Exception:  # includes TimeoutError; a stuck client must not hold the stop
@@ -290,6 +310,11 @@ def create_app(
             response.headers["Cache-Control"] = "no-cache"
         return response
 
+    # T-250 V5: gzip JSON/JS/CSS/HTML (history 530 KB -> ~15 KB). Added last = outermost. The SSE stream and PNG
+    # evidence images bypass it: compression would buffer the event stream.
+    from orchestrator.http_perf import ChartCache, SelectiveGZip
+    app.add_middleware(SelectiveGZip, minimum_size=1024)
+
     app.include_router(operations.router())
     app.state.providers = manager
     app.state.decision_engine = engine
@@ -313,8 +338,39 @@ def create_app(
     handoff_ready = asyncio.Event()
     replay_cache = OrderedDict()
     replay_lock = asyncio.Lock()
-    option_chart_cache = OrderedDict()
+    chart_cache = ChartCache(max_entries=50)    # T-250 V6: lifetime follows the bar interval; stale-on-error
+    chart_locks: dict = {}
+    app.state.chart_cache = chart_cache
     chart_semaphore = asyncio.Semaphore(2)
+
+    async def serve_chart(key, timeframe, build):
+        """Fresh cache hit first (never queued behind Kite fetches); one fetch per key; on any failure serve the last
+        good candles marked `stale` (with reason and age), never fabricated data. No earlier result: the error stands."""
+        hit = chart_cache.fresh(key)
+        if hit is not None:
+            return hit
+        if len(chart_locks) > 200:
+            for stale_key in [k for k, v in chart_locks.items() if not v.locked()]:
+                del chart_locks[stale_key]
+        async with chart_locks.setdefault(key, asyncio.Lock()):
+            hit = chart_cache.fresh(key)
+            if hit is not None:
+                return hit
+            try:
+                async with chart_semaphore:
+                    result = await build()
+            except asyncio.CancelledError:
+                raise
+            except Exception as exc:  # noqa: BLE001 - Kite/HTTP/provider failures all degrade to stale candles
+                detail = exc.detail if isinstance(exc, HTTPException) else f"{type(exc).__name__}: {exc}"
+                stale = chart_cache.stale(key, str(detail))
+                if stale is None:
+                    raise
+                _log.warning("chart_served_stale key=%s reason=%s", key[0] if isinstance(key, tuple) else key,
+                             type(exc).__name__)
+                return stale
+            chart_cache.put(key, result, timeframe)
+            return result
     from orchestrator.watch_market import WatchMarket
     watch_market = WatchMarket(manager)
     from orchestrator.tracker_quotes import router as tracker_quote_router
@@ -328,12 +384,20 @@ def create_app(
     from orchestrator.ideas.router import build_router as build_ideas_router
     ideas_service = IdeasService(config, manager, watch_market, idea_store, ban_list=ban_list_store)
     app.state.ideas_service = ideas_service
+    # T-250 ADR-1: one single-flight cycle runner shared by the server-side scheduler and POST /refresh.
+    from orchestrator.decision_scheduler import CycleRunner, DecisionScheduler
+    cycle_runner = CycleRunner(lambda trigger: run_decision_cycle(trigger))
+    decision_scheduler = DecisionScheduler(cycle_runner, beat=lambda: supervisor.beat("decision_scheduler"))
+    app.state.supervisor, app.state.cycle_runner = supervisor, cycle_runner
+    app.state.decision_scheduler = decision_scheduler
     app.include_router(build_ideas_router(config, ideas_service, idea_store))
+    from orchestrator.signal_router import build_router as build_signal_router  # R-084 signal engine gateway
+    app.include_router(build_signal_router(config, ideas_service, idea_store))
 
     @app.get('/api/orchestrator/ban-list')
     async def get_ban_list():
         """Return the stored F&O derivatives ban list (most recent 90 day-entries)."""
-        return {'entries': ban_list_store.list_all()}
+        return {"entries": await asyncio.to_thread(ban_list_store.list_all)}
 
     @app.post('/api/orchestrator/ban-list')
     async def set_ban_list(body: dict):
@@ -404,10 +468,8 @@ def create_app(
         except ValueError as exc:
             raise HTTPException(503, str(exc)) from exc
         cache_key = ('watch', instrument_token, timeframe)
-        async with chart_semaphore:
-            cached = option_chart_cache.get(cache_key)
-            if cached and time.monotonic() - cached[0] < 60:
-                return cached[1]
+
+        async def build():
             key, token = manager.zerodha_credentials()
             now = datetime.now(timezone.utc)
             days = {'1m':7, '3m':14, '5m':14, '15m':30, '60m':60, 'day':365}[timeframe]
@@ -424,10 +486,9 @@ def create_app(
             result = await asyncio.to_thread(chart_projection, candles, instrument, timeframe)
             result['mode'] = 'WATCH_ONLY'
             result['price_axis'] = 'OPTION_PREMIUM' if instrument['exchange'] == 'NFO' else 'UNDERLYING_PRICE'
-            option_chart_cache[cache_key] = (time.monotonic(), result)
-            while len(option_chart_cache) > 50:
-                option_chart_cache.popitem(last=False)
             return result
+
+        return await serve_chart(cache_key, timeframe, build)
 
     @app.get("/chart-library.js", include_in_schema=False)
     async def chart_library():
@@ -477,8 +538,8 @@ def create_app(
         from orchestrator.candles import fetch_zerodha_candles
         if timeframe not in TIMEFRAMES:
             raise HTTPException(422,"Supported timeframes: 1m, 3m, 5m, 15m, 60m, day")
-        evidence = repo.decision_evidence(decision_id)
-        decision = repo.decision(decision_id)
+        evidence = await asyncio.to_thread(repo.decision_evidence, decision_id)
+        decision = await asyncio.to_thread(repo.decision, decision_id)
         if not evidence or not decision:
             raise HTTPException(404,"Alert evidence not found")
         if decision["decision"] not in {"ALERT_CE","ALERT_PE"}:
@@ -490,10 +551,8 @@ def create_app(
         if contract["option_type"] != ("CE" if decision["decision"]=="ALERT_CE" else "PE"):
             raise HTTPException(409,"Alert direction does not match contract")
         key=(decision_id,timeframe)
-        async with chart_semaphore:
-            cached=option_chart_cache.get(key)
-            if cached and time.monotonic()-cached[0]<60:
-                return cached[1]
+
+        async def build():
             api_key, access_token = manager.zerodha_credentials()
             if not api_key or not access_token:
                 raise HTTPException(503,"Kite historical data credentials unavailable")
@@ -509,12 +568,9 @@ def create_app(
             candles=[c for c in candles if c.is_closed and c.close_time<=now][-500:]
             if not candles:
                 raise HTTPException(503,"No option candles available — check Kite token and market hours")
-            result=await asyncio.to_thread(chart_projection,candles,contract,timeframe)
-            option_chart_cache[key]=(time.monotonic(),result)
-            option_chart_cache.move_to_end(key)
-            while len(option_chart_cache)>50:
-                option_chart_cache.popitem(last=False)
-            return result
+            return await asyncio.to_thread(chart_projection,candles,contract,timeframe)
+
+        return await serve_chart(key, timeframe, build)
 
     @app.post("/api/orchestrator/replay/kite")
     async def replay_kite(body: KiteReplayRequest):
@@ -654,7 +710,7 @@ def create_app(
                 saved_at = datetime.fromtimestamp(env_file.stat().st_mtime, timezone.utc) if env_file.is_file() else None
             except OSError:
                 saved_at = None
-            row = next((r for r in repo.provider_health() if r["source"] == "ZERODHA"), None)
+            row = next((r for r in await _asyncio.to_thread(repo.provider_health) if r["source"] == "ZERODHA"), None)
             kite = kite_token_state(row, has_credentials=has_credentials, now=now, credentials_saved_at=saved_at)
             # No recent Orchestrator call: the Insight data service checks the same session file.
             witness = insight_witness.get("state")
@@ -662,7 +718,7 @@ def create_app(
                 kite = {**kite, "state": "connected" if witness == "VALID" else "expired",
                         "detail": f"{insight_witness.get('detail') or witness} (checked by the Insight data service)"}
         zerodha = kite["state"]
-        last_dec = repo.latest_decision()
+        last_dec = await _asyncio.to_thread(repo.latest_decision)
         last_update = last_dec.get("created_at") if last_dec else None
 
         # Required services decide the platform state; optional ones are reported but do not; deferred ones
@@ -670,17 +726,27 @@ def create_app(
         required = ["orchestrator", "athena", "tracker"]
         optional = ["insight"] if insight_data_base else []
         reference = ["insight_reference"] if reference_base else []
+        # T-250 ADR-2: real readiness. A required worker that is failed/stale, or a database that cannot take a
+        # write, makes this service (and so the platform) degraded. HTTP status and existing keys are unchanged.
+        workers_ok, bad_workers = supervisor.ready()
+        db_ok, db_error = await _asyncio.to_thread(repo.writable)
+        ready = workers_ok and db_ok
+        results["orchestrator"] = "healthy" if ready else "degraded"
         overall = ("healthy" if all(results.get(name) == "healthy" for name in required) and zerodha != "expired"
                    else "degraded")
 
         return {
+            "ready": ready,
+            "ready_detail": {"failed_workers": bad_workers, "database_writable": db_ok, "database_error": db_error},
+            "workers": supervisor.states(),
+            "scheduler": decision_scheduler.status(),
             "platform": overall,
             "required": required,
             "optional": optional,
             "reference": reference,
             "deferred": ["notifier", "telegram"],
             "version": build_info("orchestrator"),
-            "orchestrator": "healthy",
+            "orchestrator": results["orchestrator"],
             "athena": results.get("athena", "unreachable"),
             "insight": results.get("insight", "unreachable" if insight_data_base else "unconfigured"),
             "insight_detail": details.get("insight") or (None if insight_data_base else "INSIGHT_OPTION_BASE_URL is not set"),
@@ -699,7 +765,7 @@ def create_app(
     async def status() -> dict[str, Any]:
         health_rows = [
             row
-            for row in repo.provider_health()
+            for row in await asyncio.to_thread(repo.provider_health)
             if row["source"] in _CANONICAL_PROVIDERS
         ]
         now = datetime.now(timezone.utc)
@@ -747,7 +813,8 @@ def create_app(
             "as_of": utc_iso(now),
             "mode": config.trading_mode,
             "providers": health_rows,
-            "latest_decision": repo.latest_decision(),
+            "latest_decision": await asyncio.to_thread(repo.latest_decision),
+            "scheduler": decision_scheduler.status(),   # T-250: last_run_at / next_run_at / last_error
         }
 
     @app.get("/api/orchestrator/contract-facts")
@@ -975,6 +1042,11 @@ def create_app(
 
     @app.post("/api/orchestrator/refresh")
     async def refresh() -> dict[str, Any]:
+        """Manual "Refresh now" (T-250 ADR-1): joins a cycle already running, and is answered from the last cycle
+        when called again within REFRESH_MIN_INTERVAL_SECONDS. The scheduled cycle needs no browser."""
+        return await cycle_runner.run("manual")
+
+    async def run_decision_cycle(trigger: str) -> dict[str, Any]:
         results = await manager.refresh()
 
         provider_agreement = providers_agree(results, config)
@@ -991,7 +1063,7 @@ def create_app(
             provider_manager=manager,
         )
 
-        decision = engine.create_decision(results, analysis)
+        decision = await asyncio.to_thread(engine.create_decision, results, analysis)   # sync SQLite: off the loop
         handoff_ready.set()
         notification_ready.set()
         decision_events.publish(decision)
@@ -999,6 +1071,7 @@ def create_app(
         # Notification outbox was persisted atomically with the decision.
 
         return {
+            "trigger": trigger,
             "decision": decision,
             "analysis_status": analysis.get("status", "UNAVAILABLE"),
             "provider_results": [
@@ -1118,7 +1191,7 @@ def create_app(
 
     @app.get("/api/orchestrator/market/nifty")
     async def market_nifty() -> dict[str, Any]:
-        market = repo.latest_snapshot("NIFTY")
+        market = await asyncio.to_thread(repo.latest_snapshot, "NIFTY")
         if market is None:
             return {
                 "instrument": "NIFTY",
@@ -1134,7 +1207,7 @@ def create_app(
 
     @app.get("/api/orchestrator/market/regime")
     async def market_regime() -> dict[str, Any]:
-        stored = repo.latest_regime_snapshot("NIFTY")
+        stored = await asyncio.to_thread(repo.latest_regime_snapshot, "NIFTY")
         if stored is None:
             return {
                 "instrument": "NIFTY",
@@ -1150,8 +1223,8 @@ def create_app(
 
     @app.get("/api/orchestrator/signals")
     async def signals() -> dict[str, Any]:
-        snapshot = repo.latest_technical_snapshot("NIFTY", "5m")
-        breadth = repo.latest_breadth_snapshot()
+        snapshot = await asyncio.to_thread(repo.latest_technical_snapshot, "NIFTY", "5m")
+        breadth = await asyncio.to_thread(repo.latest_breadth_snapshot)
         if snapshot is None:
             return {
                 "instrument": "NIFTY",
@@ -1169,8 +1242,8 @@ def create_app(
 
     @app.get("/api/orchestrator/decision")
     async def decision() -> dict[str, Any]:
-        current = repo.latest_decision()
-        return current if current is not None else engine.create_decision()
+        current = await asyncio.to_thread(repo.latest_decision)
+        return current if current is not None else await asyncio.to_thread(engine.create_decision)
 
     @app.get("/api/orchestrator/ai-validations")
     async def ai_validations(limit: int = 50, decision_id: str | None = None) -> dict[str, Any]:
@@ -1183,7 +1256,7 @@ def create_app(
     @app.get("/api/orchestrator/setup")
     async def setup() -> dict[str, Any]:
         forecast_summary = forecast_engine.summary_dict()
-        stored = repo.latest_forecast("NIFTY")
+        stored = await asyncio.to_thread(repo.latest_forecast, "NIFTY")
         return {
             "instrument": "NIFTY",
             "status": forecast_summary["status"],
@@ -1195,7 +1268,7 @@ def create_app(
 
     @app.get("/api/orchestrator/breadth")
     async def breadth() -> dict[str, Any]:
-        stored = repo.latest_breadth_snapshot()
+        stored = await asyncio.to_thread(repo.latest_breadth_snapshot)
         if stored is None:
             return {
                 "instrument": "NIFTY50_CONSTITUENTS",
@@ -1224,17 +1297,29 @@ def create_app(
         offset: int = Query(default=0, ge=0),
     ) -> dict[str, Any]:
         return {
-            "items": repo.decision_history(limit, offset),
+            "items": await asyncio.to_thread(repo.decision_history, limit, offset),
             "limit": limit,
             "offset": offset,
         }
+
+    @app.get("/api/orchestrator/history/latest")
+    async def history_latest(after: str | None = Query(default=None, max_length=80),
+                             limit: int = Query(default=20, ge=1, le=50)) -> dict[str, Any]:
+        """T-250 V1: the alarm's cheap poll. Entry-alert decisions newer than `after` (a decision id) only; an
+        unchanged state is a ~100-byte response. `poll_seconds` is the interval the client should use."""
+        latest_id, items = await asyncio.to_thread(repo.decisions_after, after, limit)
+        try:
+            poll = max(10.0, float(os.getenv("ALARM_POLL_SECONDS", "") or 30))
+        except ValueError:
+            poll = 30.0
+        return {"latest_id": latest_id, "items": items, "poll_seconds": poll}
 
     @app.get('/api/orchestrator/evidence/{decision_id}/image')
     async def frozen_evidence_image(decision_id:str):
         from fastapi.responses import Response
         from orchestrator.evidence_image import render
         import asyncio
-        evidence=repo.decision_evidence(decision_id)
+        evidence=await asyncio.to_thread(repo.decision_evidence,decision_id)
         if not evidence:
             raise HTTPException(404,'Frozen evidence unavailable')
         try:
@@ -1266,14 +1351,14 @@ def create_app(
 
     @app.get("/api/orchestrator/evidence/{decision_id}")
     async def evidence(decision_id: str) -> dict[str, Any]:
-        found = repo.decision_evidence(decision_id)
+        found = await asyncio.to_thread(repo.decision_evidence, decision_id)
         if found is None:
             raise HTTPException(status_code=404, detail="Decision evidence not found")
         return found
 
     @app.get("/api/orchestrator/explanation/{decision_id}")
     async def explanation(decision_id: str) -> dict[str, Any]:
-        found = repo.decision(decision_id)
+        found = await asyncio.to_thread(repo.decision, decision_id)
         if found is None:
             raise HTTPException(status_code=404, detail="Decision not found")
         return found
@@ -1282,7 +1367,7 @@ def create_app(
     async def explanation_ai(decision_id: str) -> dict[str, Any]:
         """Plain-language, evidence-grounded explanation from AIAD (local models, advisory only)."""
         from orchestrator.aiad_text import AiadUnavailable, explain_decision
-        found = repo.decision(decision_id)
+        found = await asyncio.to_thread(repo.decision, decision_id)
         if found is None:
             raise HTTPException(status_code=404, detail="Decision not found")
         try:

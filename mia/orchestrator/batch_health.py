@@ -100,6 +100,19 @@ def build_snapshot(*, settings, state: dict, events_config: dict, source_status:
             "collector_incidents": incidents or [], "read_only": True}
 
 
+def ban_list_loaded(ban_store, day: date) -> bool:
+    """FT-10: a list counts as loaded when the load ledger says so OR when rows are stored for that day.
+
+    Lists stored before the `fno_ban_list_loads` ledger existed (or by a path that skipped it) have rows but no
+    ledger entry; reading only the ledger raised a false "ban list not loaded" incident for a stored list."""
+    if ban_store.loaded(day):
+        return True
+    try:
+        return bool(ban_store.banned_symbols(day))
+    except Exception:  # unreadable store: stay fail-closed (not loaded)
+        return False
+
+
 def snapshot(ban_store, operations=None, *, now: datetime | None = None) -> dict:
     """Live snapshot from the deployed config and state files."""
     from batch_scheduler.jobs import IST, ExchangeCalendar, load_settings
@@ -116,7 +129,7 @@ def snapshot(ban_store, operations=None, *, now: datetime | None = None) -> dict
         incidents = operations.events(BATCH_ALERT_EVENTS, limit=20)
     return build_snapshot(settings=settings, state=StateStore(settings.state_file).load(),
                           events_config=events_config, source_status=EventStore(data_dir(events_config)).status(),
-                          ban_loaded=ban_store.loaded, is_trading_day=calendar.is_trading_day,
+                          ban_loaded=lambda d: ban_list_loaded(ban_store, d), is_trading_day=calendar.is_trading_day,
                           today=now.astimezone(IST).date(), observed_at=now, incidents=incidents)
 
 

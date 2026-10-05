@@ -16,6 +16,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import sys
 from collections import Counter
 from datetime import date, datetime, time, timedelta
 from hashlib import sha256
@@ -493,6 +494,18 @@ def main() -> None:
     (out / f"{stem}.json").write_text(json.dumps(report, indent=1, default=str), encoding="utf-8")
     (out / f"{stem}.md").write_text(render(report), encoding="utf-8")
     print(f"written {out / stem}.json and .md")
+    # T-252 evidence loop: say how many entered MIA ideas got a label; labelling none of them is a failure, not a
+    # success with an empty file (5 Oct: 0 of 67 labelled while the job read SUCCESS).
+    entered = [t for t in report["trades"] if t["system"] == "MIA" and t.get("entry_at")]
+    labelled = [t for t in entered if t.get("outcome") in {"T1_BEFORE_STOP", "STOP_FIRST", "NEITHER"}]
+    detail = f"{len(labelled)} of {len(entered)} entered MIA ideas labelled for {', '.join(sessions)}"
+    from batch_scheduler.result import report as job_report
+    job_report(len(labelled), len(labelled), len(entered), detail=detail)
+    print(detail)
+    if entered and not labelled:
+        print("FAILED: no entered idea could be labelled (option minute bars missing: run session_options)",
+              file=sys.stderr, flush=True)
+        sys.exit(1)
 
 
 if __name__ == "__main__":

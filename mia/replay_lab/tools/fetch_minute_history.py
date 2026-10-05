@@ -143,6 +143,10 @@ if __name__ == "__main__":
         result = asyncio.run(main(date.fromisoformat(args.first), date.fromisoformat(args.last), args.daily_days))
     except KiteSessionInvalid as exc:
         exit_session_invalid(exc)
+    from batch_scheduler.result import report
+    report(result["written"], result["written"] + result["skipped"], result["symbols"],
+           detail=f"{result['written']} written, {result['skipped']} already complete, {result['failed']} failed "
+                  f"of {result['symbols']} symbols")
     code = exit_code(result)
     if code:
         print(f"FAILED: nothing written ({result['failed']} of {result['symbols']} symbols failed)", file=sys.stderr)

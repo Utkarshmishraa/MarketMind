@@ -43,7 +43,7 @@ def main(argv: list[str] | None = None) -> int:
         for job in settings.jobs:
             when = (f"close+{job.after_close_minutes}m" if job.at_ist is None else job.at_ist.strftime("%H:%M IST"))
             print(f"{job.name:18} {job.module:42} {when:14} catch_up={job.catch_up} timeout={job.timeout_seconds}s "
-                  f"retries={job.max_retries}")
+                  f"retries={job.max_retries} output_required={job.require_output}")
         return 0
     if args.command == "status":
         print(json.dumps(Runner(settings).status(), indent=1))
@@ -70,7 +70,8 @@ def main(argv: list[str] | None = None) -> int:
         print("\n".join(f"would run {job} for {session}" for job, session in planned) or "nothing due")
     for outcome in outcomes:
         print(f"{outcome.job} {outcome.session}: {outcome.status}"
-              + (f" ({outcome.reason})" if outcome.reason else "") + f" attempts={outcome.attempts}")
+              + (f" ({outcome.reason})" if outcome.reason else "") + f" attempts={outcome.attempts}"
+              + (f" · {outcome.result}" if outcome.result else ""))
     if not args.dry_run and not outcomes and code == 0:
         print("nothing due")
     if code == 75:

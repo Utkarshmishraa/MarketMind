@@ -139,8 +139,8 @@ def test_shadow_rows_equal_mode_off_byte_for_byte(tmp_path, gate_root, monkeypat
         assert json.loads(x["payload_json"]) == without_gate(y["payload_json"])
         assert x["status"] == y["status"] == "PENDING_APPROVAL"
     ea, eb = rows(tmp_path / "off.sqlite3", "idea_events"), rows(tmp_path / "shadow.sqlite3", "idea_events")
-    assert [{k: v for k, v in r.items() if k != "detail_json"} for r in ea] == \
-           [{k: v for k, v in r.items() if k != "detail_json"} for r in eb]
+    assert [{k: v for k, v in r.items() if k not in ("detail_json", "detected_at")} for r in ea] == \
+           [{k: v for k, v in r.items() if k not in ("detail_json", "detected_at")} for r in eb]
     for x, y in zip(ea, eb):
         assert json.loads(x["detail_json"]) == without_gate(y["detail_json"])
         assert "backtest_hold" not in y["detail_json"]

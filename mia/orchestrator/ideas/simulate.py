@@ -10,6 +10,7 @@ from dataclasses import dataclass
 from datetime import date, datetime, time, timedelta
 
 from orchestrator.ideas.equity import daily_contexts, find_setups, find_trigger, flash_levels
+from orchestrator.ideas.evidence import entry_evidence
 from orchestrator.ideas.lifecycle import (Idea, close_session_equity, expiry_exit, open_idea, stable_id,
                                           step_equity, step_option)
 from orchestrator.ideas.options import Contract, choose_contract, find_intraday_signal, premium_levels
@@ -78,6 +79,8 @@ def simulate_equity(symbol: str, daily_bars: list[Bar], intraday_bars: list[Bar]
                              symbol=symbol, side=setup.side, family=setup.family, horizon="FLASH",
                              entry=result.entry, entry_at=result.bar.ts + timedelta(minutes=bar_minutes), stop=stop,
                              targets=[target], reasons=reasons, opened_session=session, score=setup.score)
+            idea.events[0].detail["evidence"] = entry_evidence(entry=result.entry, stop=stop, targets=[target],
+                                                               lot_size=None, underlying_price=result.entry)
             ideas.append(idea)
             opened[idea.idea_id] = bars.index(result.bar) + 1
         for idea in ideas:
@@ -159,6 +162,9 @@ def simulate_options(symbol: str, daily_bars: list[Bar], underlying_5m: list[Bar
                          reasons=list(signal.reasons) + [f"IV {levels.implied_vol * 100:.0f}%, delta {levels.delta}"],
                          opened_session=session, contract=contract_payload(contract),
                          underlying_invalidation=signal.invalidation)
+        idea.events[0].detail["evidence"] = entry_evidence(entry=levels.entry, stop=levels.stop,
+                                                           targets=list(levels.targets), lot_size=contract.lot_size,
+                                                           underlying_price=signal.spot)
         ideas.append(idea)
         advance(idea, session, at)
     return ideas

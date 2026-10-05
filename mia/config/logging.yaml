@@ -1,0 +1,59 @@
+# Logging, journald and retention settings (T-251, R-077 "keep all logs for post-market analysis").
+# Read by market_observability.settings (services), scripts/mm_logs.py (journald drop-in, coverage, incident
+# archive) and scripts/session_bundle.py (nightly bundle). Two levels only (section: key: scalar | [a, b]).
+# Any value can be overridden by the environment variable MIA_<SECTION>_<KEY> (upper case), e.g.
+# MIA_LOGGING_REQUEST_SUCCESS_GET_SAMPLE=1 puts every request back into the Operations collector.
+
+logging:
+  # Application log records at or above this level are written as one JSON line on stderr (-> journald):
+  # timestamp, level, service, logger, message, exception type + traceback, request id. Credentials are redacted.
+  journal_level: INFO
+  # Plain records (no event name, no fields) below this level stay in journald only: 34,306 empty `athena.app`
+  # INFO rows/day (23 % of the Operations table) carried no information (performance report V10).
+  operations_plain_min_level: WARNING
+  message_max_chars: 2000
+  traceback_max_chars: 6000
+  # Successful, fast GET requests are recorded for this fraction (deterministic per request id; the kept row says
+  # `sampled`). Errors (>= 400), writes and requests slower than request_slow_ms are always recorded.
+  request_success_get_sample: 0.25
+  request_slow_ms: 1000
+
+journald:
+  # Written to /etc/systemd/journald.conf.d/zz-marketmind.conf by `marketmind logs journald-conf --install`.
+  # Sizing: measured worst day 360 MB (3 Oct 2026). 45 days x 360 MB = 16.2 GB <= system_max_use_mb, so even a
+  # storm every day keeps 45 days; a normal day (17-50 MB) keeps years until max_retention_days.
+  measured_peak_mb_per_day: 360
+  min_days_guaranteed: 45
+  system_max_use_mb: 20480
+  system_keep_free_mb: 10240
+  max_retention_days: 120
+  max_file_sec: 1day
+  rate_limit_interval_sec: 30
+  rate_limit_burst: 50000
+  # Units whose journal lines belong to the session bundle (globs, journalctl -u).
+  units: [mia-*, aiad-*, marketmind-*, ollama]
+
+retention:
+  # Hot-store windows. Rows older than this are archived (compressed, checksummed, verified) and only then deleted.
+  operations_events_days: 14
+  operations_reports_days: 14
+  incident_files_days: 30
+  prune_interval_seconds: 3600
+
+archive:
+  # <root>/<yyyy>/<mm>/ holds daily Operations files, incident archives and session bundles. Kept indefinitely.
+  root: /var/lib/mia/archive
+  # Optional off-VM copy of every bundle (Windows drive as seen from WSL). Empty = no mirror.
+  mirror: /mnt/d/MarketMind-archive/sessions
+  # Low free space only warns (incident file + log); nothing is ever deleted to make room.
+  min_free_gb: 20
+  mirror_min_free_gb: 20
+
+bundle:
+  # The bundle waits (up to wait_minutes) for these after-close jobs to finish for the session.
+  required_jobs: [market_events, insight_archive, minute_history, scoreboard]
+  wait_minutes: 90
+  # IST times of the systemd timer (deploy/systemd/marketmind-session-bundle.timer) and of the Windows study task.
+  bundle_at_ist: "19:20"
+  morning_rerun_at_ist: "08:00"
+  study_at_ist: "19:45"

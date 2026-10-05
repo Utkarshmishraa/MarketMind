@@ -13,6 +13,7 @@ from datetime import date, datetime, time, timedelta
 from typing import Callable
 
 from orchestrator.ideas.equity import DailyContext
+from orchestrator.ideas.evidence import entry_evidence
 from orchestrator.ideas.lifecycle import Idea, IdeaEvent, stable_id, step_option
 from orchestrator.ideas.options import Contract, bs_price, implied_vol
 from orchestrator.ideas.series import IST, Bar
@@ -99,13 +100,26 @@ def index_levels(symbol: str, prev: DailyContext, opening: list[Bar], params: di
             "upside": [round(up + m * prev.atr) for m in multiples],
             "downside": [round(down - m * prev.atr) for m in multiples],
             "atr": round(prev.atr, 2), "previous_close": round(prev.close, 2)}
-    if contracts and session:
-        watch = {}
-        for side, level in (("CE", up), ("PE", down)):
-            pick = choose_staged_contract(contracts, level, side, session, prev.atr, params, True)
-            if pick:
-                watch[side] = contract_payload(pick)
+    watch, reasons = {}, {}
+    for side, level in (("CE", up), ("PE", down)):
+        if not contracts or not session:
+            reasons[side] = ("no option catalogue was available when the plan was built" if not contracts
+                             else "no session date to choose an expiry from")
+            continue
+        pick = choose_staged_contract(contracts, level, side, session, prev.atr, params, True)
+        if pick:
+            watch[side] = contract_payload(pick)
+            continue
+        minimum = params["index_min_days_to_expiry"]
+        eligible = [c for c in contracts if c.option_type == side and (c.expiry - session).days >= minimum]
+        reasons[side] = (f"no {side} contract with at least {minimum} days to expiry in the catalogue"
+                         if not eligible else
+                         f"no 100-point {side} strike {'at or below' if side == 'CE' else 'at or above'} "
+                         f"{level:,.0f} on the {min(c.expiry for c in eligible):%d %b} expiry")
+    if contracts and session:   # an unnamed side is not an error here: contract_reasons says why
         plan["contracts"] = watch
+    if reasons:   # FT-06: a side without a named contract always says why (the card shows this, never "rerun replay")
+        plan["contract_reasons"] = reasons
     return plan
 
 
@@ -379,7 +393,9 @@ def simulate_staged(symbol: str, prev: DailyContext, bars: list[Bar], contracts:
             idea.reasons.append(f"entry {'at' if at_market else 'above'} the {basis} (IV {iv * 100:.0f}%)")
             idea.emit("IDEA", posted_at, entry, horizon="OPTION", stop=stop, targets=list(targets),
                       reasons=list(idea.reasons), underlying_invalidation=invalidation, score=None,
-                      condition="at" if at_market else "above", cycle=cycle)
+                      condition="at" if at_market else "above", cycle=cycle,
+                      evidence=entry_evidence(entry=entry, stop=stop, targets=list(targets),
+                                              lot_size=contract.lot_size, underlying_price=spot))
             if at_market:
                 activated_at = posted_at
             else:
@@ -395,7 +411,10 @@ def simulate_staged(symbol: str, prev: DailyContext, bars: list[Bar], contracts:
                 break
             activation_at = activated_at
             idea.status, idea.entry_at, idea.leg_entry = "ACTIVE", activation_at, entry
-            idea.emit("ACTIVATED", activation_at, entry, stop=stop, targets=list(targets))
+            idea.emit("ACTIVATED", activation_at, entry, stop=stop, targets=list(targets),
+                      evidence=entry_evidence(entry=entry, stop=stop, targets=list(targets),
+                                              lot_size=contract.lot_size,
+                                              underlying_price=spot_at(bars, activation_at)))
             for bar in premium + (future_option_bars(contract) if future_option_bars else []):
                 if bar.ts + timedelta(minutes=1) <= activation_at:
                     continue

@@ -103,7 +103,7 @@ def build_router(config, service: IdeasService, live: IdeaStore) -> APIRouter:
         return test_mode.status()
 
     @router.get("/api/orchestrator/ideas/top")
-    async def top(n: int = Query(default=5, ge=1, le=20)):
+    def top(n: int = Query(default=5, ge=1, le=20)):   # T-250 V2: sync def = Starlette threadpool, not the event loop
         scan = live.latest_scan()
         view = top_view(scan, live.ideas(limit=300), n)
         return {"mode": "LIVE", "as_of": view["as_of"], "buy": view["buy"], "sell": view["sell"],
@@ -131,14 +131,20 @@ def build_router(config, service: IdeasService, live: IdeaStore) -> APIRouter:
         return await asyncio.to_thread(profiles, wanted)
 
     @router.get("/api/orchestrator/ideas")
-    async def ideas(mode: str = "live", status: str | None = None, limit: int = Query(default=100, ge=1, le=500),
-                    notified_only: bool = False, segment: str | None = None, session: date | None = None):
+    def ideas(mode: str = "live", status: str | None = None, limit: int = Query(default=100, ge=1, le=500),   # T-250 V2: threadpool
+                    notified_only: bool = False, segment: str | None = None, session: date | None = None,
+                    offset: int = Query(default=0, ge=0),
+                    events: str = Query(default="compact", pattern="^(full|compact|none)$")):
+        # T-252: `events=compact` (default) leaves out notification texts and heavy detail keys except on the first
+        # and last event (list payload well under 200 KB); `full` is the old shape; `offset` + `limit` paginate.
         store = store_for(mode)
         if segment is not None and segment.upper() not in SEGMENTS:
             raise HTTPException(422, "segment must be STOCK or FNO")
         filtered = notified_only or segment is not None
         items = store.ideas(status=status, limit=5000 if filtered else limit,
-                            session=session.isoformat() if session else None)
+                            session=session.isoformat() if session else None,
+                            events="compact" if filtered and events == "none" else events,
+                            offset=0 if filtered else offset)
         for item in items:
             item["segment"] = idea_segment(item)
         if notified_only:
@@ -146,10 +152,10 @@ def build_router(config, service: IdeasService, live: IdeaStore) -> APIRouter:
                      and any(e["event_id"] not in set(i.get("silent_events") or []) for e in i["events"])]
         if segment is not None:
             items = [i for i in items if i["segment"] == segment.upper()]
-        items = items[:limit]
+        items = items[offset:offset + limit] if filtered else items[:limit]
         if mode == "live":
             annotate_ideas(items)
-        return {"mode": mode.upper(), "items": items, "test": mode == "replay",
+        return {"mode": mode.upper(), "items": items, "test": mode == "replay", "offset": offset, "events": events,
                 "label": test_mode.status()["label"] if mode == "replay" else None, "disclaimer": DISCLAIMER}
 
     def annotate_ideas(items: list[dict]) -> None:
@@ -182,10 +188,10 @@ def build_router(config, service: IdeasService, live: IdeaStore) -> APIRouter:
                                 "link_id": link["link_id"] if link else None}
 
     def find_idea(store: IdeaStore, idea_id: str) -> dict:
-        found = [i for i in store.ideas(limit=1000) if i["idea_id"] == idea_id]
-        if not found:
+        found = store.idea(idea_id)   # T-252: indexed lookup (was a scan of the newest 1000 ideas)
+        if found is None:
             raise HTTPException(404, "Idea not found")
-        return found[0]
+        return found
 
     async def idea_bars(idea: dict, mode: str, use_contract: bool, timeframe: str) -> tuple[list[Bar], int, str]:
         """Bars for the idea's own instrument: replay history files, or Kite for live ideas."""
@@ -286,13 +292,15 @@ def build_router(config, service: IdeasService, live: IdeaStore) -> APIRouter:
                 categories = load_monitoring()["queue_categories"]
             except MonitoringConfigError as exc:
                 raise HTTPException(503, f"Monitoring config invalid: {exc}") from exc
-            items = store.inbox.select(statuses=["PENDING_APPROVAL"], categories=categories,
-                                       segment=segment.upper() if segment else None, limit=limit)
+            items = await asyncio.to_thread(store.inbox.select, statuses=["PENDING_APPROVAL"], categories=categories,
+                                            segment=segment.upper() if segment else None, limit=limit)
         else:
-            items = store.inbox.items(status, category, limit, segment.upper() if segment else None)
-        await annotate_gate(store, items, mode)
+            items = await asyncio.to_thread(store.inbox.items, status, category, limit,
+                                            segment.upper() if segment else None)
+        await annotate_gate(store, items, mode)   # T-250: its store reads still run inline (WS-C: ideas store/gate)
+        counts, pending = await asyncio.to_thread(lambda: (store.inbox.counts(), store.inbox.pending_by_segment()))
         return {"mode": mode.upper(), "test": mode == "replay", "items": items,
-                "counts": store.inbox.counts(), "pending_by_segment": store.inbox.pending_by_segment(),
+                "counts": counts, "pending_by_segment": pending,
                 "forwarding_enabled": forwarding_enabled() and mode == "live",
                 "label": test_mode.status()["label"] if mode == "replay" else None}
 
@@ -450,12 +458,16 @@ def build_router(config, service: IdeasService, live: IdeaStore) -> APIRouter:
             note = (f"OVERRIDE of backtest gate HOLD ({why}): {reason}" + (f" | {body.note}" if body.note else ""))
             body = Decision(note=note[:500], override_reason=body.override_reason)
             also_from = HELD_BACKTEST
+        # T-250 ADR-9: the verdicts shown at this moment are always evaluated (not only in enforce) so they can be
+        # stored with the approval; enforce behaviour below is unchanged.
+        store = store_for(mode)
+        item = store.inbox.get(event_id)
+        annotated = None
+        if item is not None:
+            annotated = [dict(item)]
+            await annotate_gate(store, annotated, mode)
         if gate.get("mode") == "enforce":
-            store = store_for(mode)
-            item = store.inbox.get(event_id)
             if item is not None:
-                annotated = [dict(item)]
-                await annotate_gate(store, annotated, mode)
                 verdict = annotated[0].get("risk_gate") or {}
                 if verdict.get("verdict") == "BLOCK":
                     minimum = int(gate.get("min_override_chars") or 10)
@@ -466,9 +478,14 @@ def build_router(config, service: IdeasService, live: IdeaStore) -> APIRouter:
                     note = (f"OVERRIDE of risk gate BLOCK ({'; '.join(verdict.get('reasons') or [])}): {reason}"
                             + (f" | {body.note}" if body.note else ""))
                     body = Decision(note=note[:500])
-        result = decide(event_id, mode, True, body, also_from)
-        if mode == "live" and result.get("category") == "STOCK_IDEA":
-            await _queue_equity_handoff(result, service, live)
+        snapshot = decision_snapshot(annotated[0], gate_mode=gate.get("mode"), also_from=also_from) if annotated else None
+        extra = None
+        if mode == "live" and (current or {}).get("category") == "STOCK_IDEA":
+            handoff = await _equity_handoff_payload(current, service, live)
+            if handoff is not None:   # same transaction as the approval: no approval without its outbox row
+                extra = lambda conn, h=handoff: conn.execute(
+                    "INSERT OR IGNORE INTO equity_handoffs(idea_id, payload_json) VALUES (?,?)", h)
+        result = await asyncio.to_thread(decide, event_id, mode, True, body, also_from, snapshot, extra)
         if mode == "live":   # T-229: an approved F&O entry waits for the user's own entry (bookkeeping only)
             try:
                 link = await asyncio.to_thread(monitor.create_link_on_approval, live, result)
@@ -484,17 +501,33 @@ def build_router(config, service: IdeasService, live: IdeaStore) -> APIRouter:
     async def reject(event_id: str, mode: str = "live", body: Decision | None = None):
         return decide(event_id, mode, False, body)
 
-    def decide(event_id: str, mode: str, approve_it: bool, body: Decision | None, also_from: str | None = None):
+    def decision_snapshot(item: dict, gate_mode: str | None, also_from: str | None) -> dict:
+        """T-250 ADR-9: what the person saw when approving (risk-gate verdict + reasons + config version,
+        backtest verdict, the levels/contract/message of the card). Stored in the approval row itself."""
+        payload = item.get("payload") or {}
+        keep = ("idea_id", "kind", "symbol", "underlying", "side", "decision", "mode", "contract", "entry", "stop",
+                "stop_loss", "targets", "target", "target_1", "target_2", "target_3", "trade_setup", "setup", "price",
+                "event_type", "backtest_hold")
+        return {"schema": 1, "captured_at": datetime.now(timezone.utc).isoformat(),
+                "gate_mode": gate_mode, "released_from": also_from,
+                "risk_gate": item.get("risk_gate"), "backtest": item.get("backtest"),
+                "levels": {k: payload[k] for k in keep if k in payload},
+                "card": {"title": item.get("title"), "message": item.get("message"), "event_at": item.get("event_at"),
+                         "category": item.get("category"), "segment": item.get("segment")}}
+
+    def decide(event_id: str, mode: str, approve_it: bool, body: Decision | None, also_from: str | None = None,
+               snapshot: dict | None = None, extra=None):
         store = store_for(mode)
         try:
-            return store.inbox.decide(event_id, approve_it, (body or Decision()).note, also_from)
+            return store.inbox.decide(event_id, approve_it, (body or Decision()).note, also_from, snapshot, extra)
         except KeyError as exc:
             raise HTTPException(404, "Inbox item not found") from exc
         except ValueError as exc:
             raise HTTPException(409, str(exc)) from exc
 
-    async def _queue_equity_handoff(inbox_item: dict, svc: "IdeasService", store: IdeaStore) -> None:
-        """Build an EquityIdea contract from the approved inbox item and queue it for Trade Tracker delivery."""
+    async def _equity_handoff_payload(inbox_item: dict, svc: "IdeasService", store: IdeaStore):
+        """Build an EquityIdea contract for the item being approved; returns (idea_id, json) for the outbox row that
+        Inbox.decide writes in the approval transaction (T-250 ADR-9), or None (logged; the approval still stands)."""
         import logging
         _log = logging.getLogger(__name__)
         from market_contracts.trades import EquityIdea
@@ -526,7 +559,8 @@ def build_router(config, service: IdeasService, live: IdeaStore) -> APIRouter:
                 score=idea.get("score"),
                 reasons=idea.get("reasons") or [],
             )
-            store.save_equity_handoff(idea_id, contract.model_dump(mode="json"))
+            from orchestrator.ideas.store import _json
+            return idea_id, _json(contract.model_dump(mode="json"))
         except Exception as exc:
             _log.warning("equity_handoff_failed idea_id=%s error=%s", payload.get("idea_id"), exc)
 

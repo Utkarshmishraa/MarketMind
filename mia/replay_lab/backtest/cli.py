@@ -6,7 +6,11 @@
     python -m replay_lab.backtest.cli report [--symbol RELIANCE]
     python -m replay_lab.backtest.cli lookup RELIANCE STAGED_BREAKOUT CE
 
-`fetch --plan` prints requests, Kite time and disk for the configured history without any request or credential.
+`fetch --plan` prints requests, Kite time and disk for the configured history without any request or credential,
+and the backfill progress (percent of symbol series complete, nights remaining at the per-night budget).
+`fetch --budget-minutes N` caps one night's run (the nightly batch passes less than its job timeout, so the run stops
+itself cleanly, resumable, instead of being killed): the multi-night T-225 backfill can then never starve the jobs
+that label the evening's session, which run before it.
 `run --gate` also writes the T-225 regime-matched cell cache (gate.sqlite3); it does not gate anything (Batch 2).
 
 Exit codes: 0 done (a fetch stopped by the blackout / runtime cap is resumable and still 0), 1 error,
@@ -17,11 +21,28 @@ from __future__ import annotations
 import argparse
 import asyncio
 import json
+import math
 import sys
 import time as clock
 from pathlib import Path
 
 from replay_lab.backtest import data_root, load_config
+
+
+def backfill_progress(plan_result: dict, budget_minutes: float) -> dict:
+    """Percent of symbol series complete and nights left at ``budget_minutes`` of Kite time per night (options excluded:
+    their request count is a per-run cap, not a backlog)."""
+    rows = [r for r in plan_result["rows"] if r["kind"] != "options" and r.get("symbols")]
+    total = sum(r["symbols"] for r in rows)
+    complete = sum(r.get("already_complete", 0) for r in rows)
+    requests = sum(r["requests"] for r in rows)
+    per_night = max(1.0, budget_minutes * 60 * float(plan_result["rate_limit_per_second"]))
+    nights = math.ceil(requests / per_night) if requests else 0
+    percent = round(100.0 * complete / total, 1) if total else 100.0
+    return {"series_total": total, "series_complete": complete, "percent_complete": percent,
+            "requests_remaining": requests, "nights_remaining": nights, "budget_minutes": budget_minutes,
+            "line": f"backfill {percent:g}% of {total} series complete, {requests:,} requests left, "
+                    f"{nights} night(s) remaining at {budget_minutes:g} min/night"}
 
 
 def _root(config: dict) -> Path:
@@ -112,6 +133,33 @@ def gate_report(result: dict, regime_rows: list[dict], version: str, library: di
     return "\n".join(lines)
 
 
+def _report_fetch(summary: dict, config: dict, args) -> int:
+    """Exit code and batch result for one fetch run: SESSION_EXPIRED is the single clear exit-77 reason; a run that
+    stopped at its budget is a normal resumable night (exit 0); a run inside the blackout deferred itself."""
+    from batch_scheduler.result import report
+    if summary.get("status") == "SESSION_EXPIRED":
+        from replay_lab.kite_session import EXIT_KITE_SESSION
+        print(summary.get("detail"), file=sys.stderr, flush=True)
+        return EXIT_KITE_SESSION
+    if summary.get("status") == "BLACKOUT":
+        report(0, 0, None, detail=summary.get("detail") or "inside the Kite blackout", deferred=True)
+        print(summary.get("detail"), flush=True)
+        return 0
+    budget = args.budget_minutes or float((config.get("fetch") or {}).get("max_runtime_minutes", 300))
+    requests = int(summary.get("requests") or 0)
+    complete, line = 0, f"{requests} requests this run"
+    try:   # progress is advice: a failure to compute it never fails the night
+        from replay_lab.backtest.data import plan
+        progress = backfill_progress(plan(config, _root(config), symbols=args.symbols, only=args.only), budget)
+        complete, line = progress["series_complete"], f"{requests} requests; {progress['line']}"
+        summary["progress"] = progress
+    except Exception as exc:  # noqa: BLE001
+        line += f" (progress unavailable: {type(exc).__name__})"
+    print(line, flush=True)
+    report(requests, max(complete, requests), None, detail=line)
+    return 0
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     sub = parser.add_subparsers(dest="command", required=True)
@@ -119,6 +167,8 @@ def main(argv: list[str] | None = None) -> int:
     f.add_argument("--symbols", nargs="*")
     f.add_argument("--only", nargs="*", choices=["day", "5minute", "minute", "options"])
     f.add_argument("--plan", action="store_true", help="print the fetch plan (requests, time, disk); no request")
+    f.add_argument("--budget-minutes", type=float, default=None,
+                   help="stop this run after this many minutes (resumable); default fetch.max_runtime_minutes")
     r = sub.add_parser("run", help="replay the idea families and write trades + statistics")
     r.add_argument("--symbols", nargs="*")
     r.add_argument("--intervals", nargs="*", choices=["5minute", "minute"])
@@ -136,24 +186,24 @@ def main(argv: list[str] | None = None) -> int:
 
     if args.command == "fetch" and args.plan:
         from replay_lab.backtest.data import format_plan, plan
-        print(format_plan(plan(config, _root(config), symbols=args.symbols, only=args.only)))
+        result = plan(config, _root(config), symbols=args.symbols, only=args.only)
+        print(format_plan(result))
+        budget = args.budget_minutes or float((config.get("fetch") or {}).get("max_runtime_minutes", 300))
+        print(backfill_progress(result, budget)["line"])
         return 0
 
     if args.command == "fetch":
         from market_observability.client import configure
         from replay_lab.backtest.data import fetch
+        if args.budget_minutes:
+            config = {**config, "fetch": {**(config.get("fetch") or {}), "max_runtime_minutes": args.budget_minutes}}
         telemetry = configure("BACKTEST")
         try:
             summary = asyncio.run(fetch(config, _root(config), args.symbols, args.only))
         finally:
             telemetry.close()
         print(json.dumps(summary, indent=1))
-        if summary.get("status") == "SESSION_EXPIRED":
-            # One clear reason for the batch runner (EXIT_KITE_SESSION: recorded, not retried).
-            from replay_lab.kite_session import EXIT_KITE_SESSION
-            print(summary.get("detail"), file=sys.stderr, flush=True)
-            return EXIT_KITE_SESSION
-        return 0
+        return _report_fetch(summary, config, args)
 
     if args.command == "run":
         from orchestrator.ideas.params import load_params
@@ -176,6 +226,12 @@ def main(argv: list[str] | None = None) -> int:
         result = stats.build(trades, config, meta)
         stats.write(result, root / data.get("stats_file", "backtest/stats.json"))
         print(report(result))
+        from batch_scheduler.result import report as job_report
+        job_report(len(trades), len(trades), None, detail=f"{len(trades)} trades replayed, statistics written")
+        if not trades:   # T-252: an empty replay is a failed night, not a success with empty statistics
+            print("FAILED: the replay produced no trades (history missing for the configured universe?)",
+                  file=sys.stderr, flush=True)
+            return 1
         if args.gate:
             print(write_gate_cache(trades, regime_rows, config, root, args.as_of))
         return 0

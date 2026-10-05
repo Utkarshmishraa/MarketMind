@@ -1,16 +1,22 @@
 """Bounded asynchronous telemetry. No network call runs on a request thread."""
 import contextvars
+import hashlib
 import asyncio
 import json
 import logging
 import os
 import queue
 import re
+import sys
 import threading
 import time
+import traceback
 import uuid
 from datetime import datetime, timezone
 from urllib.request import Request, urlopen
+
+from market_observability.redact import redact_text
+from market_observability.settings import get as get_setting
 
 request_id = contextvars.ContextVar('telemetry_request_id', default=None)
 SENSITIVE = re.compile(r'token|secret|password|authorization|cookie|credential|api.?key|account|email|phone|chat.?id', re.I)
@@ -56,9 +62,15 @@ class TelemetryClient:
     def emit(self, event, **data):
         if self.closed:
             return
+        # T-251 (ADR-3): message and traceback are kept (redacted, size-capped), not cut to sanitize()'s 500 chars.
+        long_text = {k: data.pop(k) for k in ('message', 'traceback') if data.get(k)}
+        clean = sanitize(data)
+        for key, text in long_text.items():
+            clean[key] = redact_text(text, int(get_setting('logging', 'traceback_max_chars' if key == 'traceback'
+                                                           else 'message_max_chars')))
         record = {'event_id': uuid.uuid4().hex, 'timestamp': datetime.now(timezone.utc).isoformat(),
                   'service': self.service, 'event': event, 'request_id': request_id.get(),
-                  'data': sanitize(data)}
+                  'data': clean}
         try:
             self.queue.put_nowait(record)
         except queue.Full:
@@ -92,12 +104,74 @@ class CentralHandler(logging.Handler):
         self.client = client
 
     def emit(self, record):
-        # Free-form format arguments/exceptions can contain broker credentials.
-        # Capture templates and structured sanitized fields instead of raw payloads.
-        self.client.emit(getattr(record, 'athena_event', 'application_log'),
-            level=record.levelname, logger=record.name,
-            fields=getattr(record, 'athena_fields', {}),
-            error_type=record.exc_info[0].__name__ if record.exc_info else None)
+        # The Operations collector is the INDEX (T-251): message and traceback are kept after redaction (the same
+        # text goes to journald through JsonLineHandler, the lossless copy). Plain INFO records without an event
+        # name or fields stay in journald only (34k empty rows/day, performance report V10).
+        event = getattr(record, 'athena_event', 'application_log')
+        fields = getattr(record, 'athena_fields', {})
+        if event == 'application_log' and not fields and \
+                record.levelno < _level(get_setting('logging', 'operations_plain_min_level'), logging.WARNING):
+            return
+        data = dict(level=record.levelname, logger=record.name, fields=fields,
+                    error_type=record.exc_info[0].__name__ if record.exc_info else None,
+                    message=_message(record), traceback=_traceback(record))
+        self.client.emit(event, **{k: v for k, v in data.items() if v is not None})
+
+
+def _level(name, default):
+    value = logging.getLevelName(str(name).upper())
+    return value if isinstance(value, int) else default
+
+
+def _message(record):
+    try:
+        return record.getMessage()
+    except Exception:
+        return str(record.msg)
+
+
+def _traceback(record):
+    if not record.exc_info:
+        return None
+    try:
+        return ''.join(traceback.format_exception(*record.exc_info))
+    except Exception:
+        return None
+
+
+class JsonLineHandler(logging.StreamHandler):
+    """One JSON object per log record on stderr (journald): ts, level, service, logger, event, message,
+    fields, exc_type, traceback, request_id. Credential-looking values are redacted; sizes are capped."""
+    def __init__(self, service, stream=None):
+        super().__init__(stream)
+        self.service = service
+        self.setLevel(_level(get_setting('logging', 'journal_level'), logging.INFO))
+
+    def format(self, record):
+        line = {'ts': datetime.fromtimestamp(record.created, timezone.utc).isoformat(timespec='milliseconds'),
+                'level': record.levelname, 'service': self.service, 'logger': record.name,
+                'message': redact_text(_message(record), int(get_setting('logging', 'message_max_chars')))}
+        if getattr(record, 'athena_event', None):
+            line['event'] = record.athena_event
+        if getattr(record, 'athena_fields', None):
+            line['fields'] = sanitize(record.athena_fields)
+        rid = request_id.get()
+        if rid:
+            line['request_id'] = rid
+        if record.exc_info:
+            line['exc_type'] = record.exc_info[0].__name__
+            text = _traceback(record)
+            if text:
+                line['traceback'] = redact_text(text, int(get_setting('logging', 'traceback_max_chars')))
+        return json.dumps(line, ensure_ascii=False, default=str)
+
+    def emit(self, record):
+        try:
+            self.stream = sys.stderr   # follow stderr redirection (tests, journald pipe re-open)
+            self.stream.write(self.format(record) + '\n')
+            self.flush()
+        except Exception:
+            self.handleError(record)
 
 
 def configure(service, sink=None):
@@ -112,6 +186,7 @@ def configure(service, sink=None):
         root.removeHandler(handler)
         handler.close()
     root.addHandler(CentralHandler(client))
+    root.addHandler(JsonLineHandler(service))
     root.setLevel(logging.INFO)
     for name in ('uvicorn.access', 'httpx', 'httpcore'):
         logging.getLogger(name).setLevel(logging.WARNING)
@@ -196,10 +271,23 @@ class RequestTelemetry:
                     return sanitize(json.loads(sample))
                 except (ValueError, UnicodeError):
                     return {'capture': 'NON_JSON'}
-            self.client.emit('http_request', method=scope['method'], path=scope['path'], correlation_id=correlation,
-                status=status, duration_ms=round((time.perf_counter()-started)*1000, 3),
-                request_bytes=received, response_bytes=sent,
-                streaming=streaming,
-                request=decoded(sample, received), response=decoded(response_sample, sent),
-                dropped_events=self.client.dropped)
+            duration_ms = round((time.perf_counter()-started)*1000, 3)
+            keep_rate = _request_sample(scope['method'], status, duration_ms, identifier)
+            if keep_rate is not None:
+                self.client.emit('http_request', method=scope['method'], path=scope['path'], correlation_id=correlation,
+                    status=status, duration_ms=duration_ms, **({"sampled": keep_rate} if keep_rate < 1 else {}),
+                    request_bytes=received, response_bytes=sent,
+                    streaming=streaming,
+                    request=decoded(sample, received), response=decoded(response_sample, sent),
+                    dropped_events=self.client.dropped)
             request_id.reset(token)
+
+
+def _request_sample(method, status, duration_ms, identifier):
+    """Rate at which this request row is kept: 1 (always) for errors, writes and slow requests; otherwise the
+    configured success-GET fraction, chosen deterministically from the request id. None = drop this row."""
+    rate = float(get_setting('logging', 'request_success_get_sample'))
+    if rate >= 1 or method != 'GET' or status >= 400 or duration_ms >= float(get_setting('logging', 'request_slow_ms')):
+        return 1.0
+    bucket = int(hashlib.sha1(identifier.encode()).hexdigest()[:8], 16) / 0xFFFFFFFF
+    return rate if bucket < rate else None

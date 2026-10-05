@@ -6,6 +6,8 @@ Rules:
   SUCCEEDED (oldest first), `catch_up: latest` only the newest due session.
 - A SUCCESS is final: the job is never run again for that session unless forced.
 - A missing module is SKIPPED with a reason (not a failure) and re-checked on the next run.
+- T-252: a `require_output` job must report what it produced (batch_scheduler.result); exit 0 with nothing present
+  is FAILED, and a job that cannot run yet (Kite blackout) is DEFERRED: not final, not an incident, retried next run.
 - State is written after every job, atomically, under an exclusive lock so the timer and the on-boot
   recovery run cannot overlap.
 """
@@ -25,12 +27,13 @@ from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
 from typing import Callable, Iterator
 
+from batch_scheduler import result as job_result
 from batch_scheduler.jobs import IST, MIA_ROOT, ExchangeCalendar, Job, Settings
 from replay_lab.kite_session import EXIT_KITE_SESSION, MESSAGE as KITE_SESSION_MESSAGE
 
 log = logging.getLogger("batch_scheduler")
 
-SUCCESS, FAILED, TIMEOUT, SKIPPED = "SUCCESS", "FAILED", "TIMEOUT", "SKIPPED"
+SUCCESS, FAILED, TIMEOUT, SKIPPED, DEFERRED = "SUCCESS", "FAILED", "TIMEOUT", "SKIPPED", "DEFERRED"
 # T-216: severity of telemetry events. ERROR records reach the Operations collector as incidents, WARNING as
 # warnings; everything else stays INFO.
 EVENT_LEVELS = {"batch_job_failed": logging.ERROR, "batch_calendar_unverified": logging.WARNING}
@@ -51,6 +54,7 @@ class Outcome:
     reason: str | None
     started_at: str
     finished_at: str
+    result: str | None = None      # what the job said it produced (T-252), e.g. "backfill 37% ... 4 night(s) left"
 
 
 def module_available(module: str) -> tuple[bool, str | None]:
@@ -168,18 +172,34 @@ class Runner:
         if not ok:
             return Outcome(job.name, session.isoformat(), SKIPPED, prior_attempts, None, reason,
                            started.isoformat(), self.clock().isoformat())
-        status, code, attempts = FAILED, None, 0
+        status, code, attempts, detail = FAILED, None, 0, None
+        result_file = self.state.path.parent / "results" / f"{job.name}_{session.isoformat()}.json"
         for attempt in range(job.max_retries + 1):
             if attempt:
                 self.sleep(self.settings.retry_delay_seconds)
             attempts += 1
             self.emit("batch_job_start", job=job.name, session=session.isoformat(), attempt=attempt + 1)
+            result_file.unlink(missing_ok=True)
+            previous_env = os.environ.get(job_result.ENV)
+            os.environ[job_result.ENV] = str(result_file)
             try:
                 code, reason = self.executor(job, job.argv(session), job.timeout_seconds)
             except OSError as exc:
                 code, reason = None, f"could not start: {type(exc).__name__}"
+            finally:
+                if previous_env is None:
+                    os.environ.pop(job_result.ENV, None)
+                else:
+                    os.environ[job_result.ENV] = previous_env
             if code == 0:
-                status, reason = SUCCESS, None
+                verdict, why = job_result.judge(job_result.read(result_file), job.require_output)
+                detail = why
+                if verdict == "DEFERRED":
+                    status, reason = DEFERRED, why
+                elif verdict == "FAILED":
+                    status, reason = FAILED, why   # nothing produced: a retry in the same run cannot change that
+                else:
+                    status, reason = SUCCESS, None
                 break
             if code == EXIT_KITE_SESSION:
                 # Session study 2026-10-05: an invalid Kite token (logged in on the other machine) is one clear
@@ -188,7 +208,7 @@ class Runner:
                 break
             status = TIMEOUT if code is None and reason and reason.startswith("timed out") else FAILED
         return Outcome(job.name, session.isoformat(), status, prior_attempts + attempts, code, reason,
-                       started.isoformat(), self.clock().isoformat())
+                       started.isoformat(), self.clock().isoformat(), detail if status == SUCCESS else None)
 
     def _prune(self, state: dict, today: date) -> None:
         cutoff = (today - timedelta(days=self.settings.state_retention_days)).isoformat()
@@ -245,5 +265,15 @@ class Runner:
             ok = sorted(d for d, r in sessions.items() if r.get("status") == SUCCESS)
             rows[job.name] = {"module": job.module, "last_success_session": ok[-1] if ok else None,
                               "recent": {d: sessions[d].get("status") for d in sorted(sessions)[-5:]},
+                              "last_result": (sessions[ok[-1]].get("result") if ok else None),
                               "calendar_verified_today": self.calendar.verified(today)}
         return rows
+
+    def worst_case_seconds(self) -> float:
+        """Longest one nightly chain can take: every job at its timeout on every attempt, plus the retry delays. The
+        systemd unit's TimeoutStartSec must be at least this (tests pin it), so the unit never cuts a chain the job
+        timeouts allow."""
+        total = 0.0
+        for job in self.settings.jobs:
+            total += job.timeout_seconds * (job.max_retries + 1) + job.max_retries * self.settings.retry_delay_seconds
+        return total

@@ -29,6 +29,10 @@ settings:
 #                      "latest" => only the newest due session (job catches up on its own / is "as of now")
 #   timeout_seconds    hard kill after this long
 #   max_retries        extra attempts in the same run after a failure
+#   require_output     true => the job must report what it produced (batch_scheduler.result); exit 0 with
+#                      nothing present is FAILED. A job that reports `deferred` (Kite blackout) is DEFERRED.
+# Jobs run in the order listed (oldest session first). Evidence first: archives, labels, THEN the long
+# backtest jobs. The unit's TimeoutStartSec must cover the worst case (tests/test_batch_scheduler).
 jobs:
   - name: replay_catalogue
     # T-201: index members (public NSE CSVs) + Kite NFO option catalogue, so a new machine builds its own
@@ -41,16 +45,6 @@ jobs:
     timeout_seconds: 600
     max_retries: 2
 
-  - name: replay_universe
-    # T-201/T-206: daily + 15-minute bars of the replay universe (needs the catalogue above). Makes replay work on
-    # every machine from its own Kite data instead of a copy from another machine.
-    module: replay_lab.tools.fetch_universe
-    args: ["--end-date", "{session}"]
-    schedule: {after_close_minutes: 40}      # 16:10 IST
-    trading_days_only: true
-    catch_up: latest
-    timeout_seconds: 5400
-    max_retries: 1
 
   - name: market_events
     # T-012: NSE results/board meetings, F&O ban list (pushed to the Orchestrator), RBI MPC, Kite expiries.
@@ -62,6 +56,7 @@ jobs:
     timeout_seconds: 600
     max_retries: 2
 
+
   - name: minute_history
     # Kite 1-minute archive for the F&O universe + sector indices (resumable, merges with stored files).
     module: replay_lab.tools.fetch_minute_history
@@ -71,6 +66,34 @@ jobs:
     catch_up: each
     timeout_seconds: 5400
     max_retries: 1
+    require_output: true                      # T-252
+
+
+  - name: session_options
+    # T-252: 1-minute premium bars of every option contract the live session's ideas used (read from the live idea
+    # database), into the archive the scoreboard labels from. No job archived these before (0 of 67 ideas labelled
+    # on 5 Oct). Runs right after minute_history so scoreboard can label the same evening.
+    module: replay_lab.tools.fetch_session_options
+    args: ["--session", "{session}"]
+    schedule: {after_close_minutes: 50}      # 16:20 IST
+    trading_days_only: true
+    catch_up: each
+    timeout_seconds: 3600
+    max_retries: 1
+    require_output: true
+
+  - name: replay_universe
+    # T-201/T-206: daily + 15-minute bars of the replay universe (needs the catalogue above). Makes replay work on
+    # every machine from its own Kite data instead of a copy from another machine.
+    module: replay_lab.tools.fetch_universe
+    args: ["--end-date", "{session}"]
+    schedule: {after_close_minutes: 55}      # 16:25 IST, after minute_history / session_options
+    trading_days_only: true
+    catch_up: latest
+    timeout_seconds: 5400
+    max_retries: 1
+    require_output: true                      # T-252: exit 0 with no files present is FAILED
+
 
   - name: insight_archive
     # Snapshot archive of Kite-built Insight data (module being built by another agent).
@@ -82,27 +105,32 @@ jobs:
     timeout_seconds: 1800
     max_retries: 1
 
+
   - name: scoreboard
     # Daily outcome scoreboard for the live session (T-182): accuracy, net rupees after costs, vs Liquide.
     module: replay_lab.tools.scoreboard
     args: ["--sessions", "{session}", "--mode", "live"]
-    schedule: {after_close_minutes: 90}      # 17:00 IST, after the archives above
+    schedule: {after_close_minutes: 70}      # 16:40 IST, after the archives above (labels the session the same evening)
     trading_days_only: true
     catch_up: latest
     timeout_seconds: 1800
     max_retries: 1
+    require_output: true                      # T-252: 0 labelled of N entered ideas is FAILED
+
 
   - name: backtest_fetch
     # T-190: incremental Kite history for the per-trade backtest (underlying day / 5-minute / 1-minute bars of
     # the F&O universe + live option contracts). Resumable; stops itself inside the 08:45-15:45 IST blackout
     # (config/backtest.yaml fetch.blackout_ist) and stays below Kite's 3 requests/second.
     module: replay_lab.backtest.cli
-    args: ["fetch"]
-    schedule: {after_close_minutes: 60}      # 16:30 IST, after minute_history
+    args: ["fetch", "--budget-minutes", "75"]   # T-252: a per-night budget below the job timeout; resumable over several nights
+    schedule: {after_close_minutes: 80}      # 16:50 IST, AFTER the labelling jobs: the T-225 backfill can never starve them
     trading_days_only: true
     catch_up: latest
-    timeout_seconds: 5400
-    max_retries: 1
+    timeout_seconds: 5400   # 90 min: 75 min of requests + the final writes and the progress line
+    max_retries: 0         # resumable: tonight's budget is spent, the next night continues
+    require_output: true
+
 
   - name: backtest_run
     # T-190: replay the idea families on the cached history and write the statistics the approval card shows
@@ -115,6 +143,8 @@ jobs:
     catch_up: latest
     timeout_seconds: 7200   # T-225: the gate cache over 10 years can exceed an hour
     max_retries: 1
+    require_output: true
+
 
   - name: backtest_certify
     # T-225 Batch 2: one-time holdout certification of family x market-regime cells for the current config version
