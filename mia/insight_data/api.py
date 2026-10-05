@@ -8,13 +8,14 @@ Read-only: market-data GETs only; no order endpoint exists.
 from __future__ import annotations
 
 import asyncio
+import hashlib
 import os
 from pathlib import Path
 
 from fastapi import Body, FastAPI, Query, WebSocket, WebSocketDisconnect
 from fastapi.responses import JSONResponse
 
-from insight_data.chain import InsightData, market_session
+from insight_data.chain import VIX, InsightData, market_session
 from insight_data.kite import KiteClient, KiteError, credentials
 from insight_data.options import IST
 from insight_data.providers import (KITE, DATA_TYPES, KiteProvider, ProviderError, RemoteInsightProvider,
@@ -90,11 +91,28 @@ def create_app(data: InsightData | None = None, store: SnapshotStore | None = No
             raise ProviderError("Body must be {data_type, provider}; data types: " + ", ".join(DATA_TYPES), "INVALID")
         return await sources.select(data_type, provider.strip().upper())
 
+    verify_lock, verified = asyncio.Lock(), {"key": None}
+
     @app.get("/health")
     async def health():
+        """T-213/F11: the Kite token state comes from the last Kite call's result, not from the token merely
+        being stored. A token not yet checked (new login, or nothing called Kite since today's 06:00 IST reset)
+        is verified with one /quote call, at most once per token per day. HTTP stays 200: the service is up."""
         api_key, token = credentials()
-        return {"status": "ok", "service": "insight-data", "provider": "KITE",
-                "kite_logged_in": bool(api_key and token), "last_error": data.kite.last_error}
+        state, detail = kite_token_state(data.kite, bool(api_key and token))
+        key = (hashlib.sha256(token.encode()).hexdigest()[:16], kite_reset_day()) if token else None
+        if key and state in ("UNVERIFIED", "EXPIRED") and verified["key"] != key:
+            async with verify_lock:
+                if verified["key"] != key:
+                    verified["key"] = key
+                    try:
+                        await data.kite.quote([VIX])
+                    except KiteError:
+                        pass            # the client recorded the result; read it below
+                    state, detail = kite_token_state(data.kite, True)
+        return {"status": "ok" if state == "VALID" else "degraded", "service": "insight-data", "provider": "KITE",
+                "kite_logged_in": state == "VALID", "kite_token_present": bool(api_key and token),
+                "kite_token_state": state, "kite_token_detail": detail, "last_error": data.kite.last_error}
 
     @app.get("/api/market/session")
     async def session():
@@ -169,6 +187,10 @@ def create_app(data: InsightData | None = None, store: SnapshotStore | None = No
 
     @app.websocket("/ws/live")
     async def live(ws: WebSocket):
+        # T-214: the Insight UI (:4173) tunnels this upgrade with its own Origin; any other foreign Origin -> 1008.
+        from market_observability.web_guard import refuse_cross_site_websocket
+        if await refuse_cross_site_websocket(ws, ("http://127.0.0.1:4173", "http://localhost:4173")):
+            return
         await ws.accept()
         try:
             while True:
@@ -180,6 +202,31 @@ def create_app(data: InsightData | None = None, store: SnapshotStore | None = No
             return
 
     return app
+
+
+def kite_reset_day(now=None) -> str:
+    """The Kite token day: access tokens are reset at 06:00 IST, so a check before that says nothing after it."""
+    from datetime import datetime, timedelta
+    now = now or datetime.now(IST)
+    return (now - timedelta(hours=6)).date().isoformat()
+
+
+def kite_token_state(kite, has_token: bool) -> tuple[str, str]:
+    """(state, detail) from the last Kite call: NOT_LOGGED_IN, EXPIRED (403 TokenException), UNREACHABLE (the call
+    failed before Kite judged the token), VALID (Kite accepted it since today's 06:00 IST reset) or UNVERIFIED."""
+    from datetime import datetime
+    if not has_token:
+        return "NOT_LOGGED_IN", "No Kite access token stored: log in from MIA Settings"
+    error = getattr(kite, "last_error", None) or ""
+    if error.startswith("Kite session expired"):
+        return "EXPIRED", "Kite rejected the access token (HTTP 403 TokenException): log in again from MIA Settings"
+    if error:
+        return "UNREACHABLE", f"Last Kite call failed before the token could be checked: {error}"
+    ok_at = getattr(kite, "last_ok_at", None)
+    if ok_at and kite_reset_day(datetime.fromtimestamp(ok_at, IST)) == kite_reset_day():
+        checked = datetime.fromtimestamp(ok_at, IST).isoformat(timespec="seconds")
+        return "VALID", f"Kite accepted the access token on the last call ({checked})"
+    return "UNVERIFIED", "Token stored but no Kite call has checked it since today's 06:00 IST reset"
 
 
 async def _not_yet():

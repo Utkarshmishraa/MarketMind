@@ -269,7 +269,10 @@ async def ws_scan_status(websocket: WebSocket):
              errors: { "type": "error", "message": "..." }
     """
     from datetime import datetime, timezone
+    from market_observability.web_guard import refuse_cross_site_websocket
 
+    if await refuse_cross_site_websocket(websocket):  # T-214: foreign Origin -> close 1008
+        return
     await websocket.accept()
     try:
         while True:
@@ -311,7 +314,10 @@ async def ws_portfolio(websocket: WebSocket, portfolio: str = "utkarsh"):
       { "type": "error", "message": "..." }
     """
     from datetime import datetime, timezone
+    from market_observability.web_guard import refuse_cross_site_websocket
 
+    if await refuse_cross_site_websocket(websocket):  # T-214: foreign Origin -> close 1008
+        return
     await websocket.accept()
     try:
         while True:
