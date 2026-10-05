@@ -13,12 +13,14 @@ import asyncio
 import csv
 import io
 import json
+import sys
 from datetime import date, datetime, timedelta
 from pathlib import Path
 
 import httpx
 
 from orchestrator.config import load_settings
+from replay_lab.kite_session import KiteSessionInvalid, exit_session_invalid, raise_if_session_invalid
 from replay_lab.tools.catalogue import option_underlyings
 from replay_lab.tools.fetch_universe import IST, RateLimiter
 
@@ -40,6 +42,7 @@ async def fetch(client, settings, headers, limiter, token: int, interval: str, s
             response = await client.get(f"{settings.zerodha_api_base_url}/instruments/historical/{token}/{interval}",
                                         headers=headers, params={"from": cursor.strftime("%Y-%m-%d %H:%M:%S"),
                                                                  "to": chunk_end.strftime("%Y-%m-%d %H:%M:%S")})
+            raise_if_session_invalid(response)  # first 401/403 stops the whole run (no per-symbol retries)
             if response.status_code != 429:
                 break
             await asyncio.sleep(2 * (attempt + 1))
@@ -57,16 +60,21 @@ def merge_candles(existing: list, fresh: list) -> list:
     return [merged[key] for key in sorted(merged)]
 
 
-async def main(first: date, last: date, daily_days: int) -> None:
-    settings = load_settings()
+async def main(first: date, last: date, daily_days: int, *, settings=None, client_factory=None,
+               out: Path | None = None) -> dict:
+    """Raises KiteSessionInvalid on the first HTTP 401/403. Returns {"written", "skipped", "failed", "symbols"}."""
+    settings = settings or load_settings()
+    out = Path(out) if out else OUT
     if not settings.zerodha_api_key or not settings.zerodha_access_token:
         raise SystemExit("Kite credentials are not configured.")
     headers = {"X-Kite-Version": "3", "Authorization": f"token {settings.zerodha_api_key}:{settings.zerodha_access_token}"}
     start = datetime.combine(first, datetime.min.time(), IST)
     end = datetime.combine(last, datetime.min.time(), IST) + timedelta(hours=16)
     limiter = RateLimiter(2.5)
-    async with httpx.AsyncClient(timeout=90) as client:
+    factory = client_factory or (lambda: httpx.AsyncClient(timeout=90))
+    async with factory() as client:
         response = await client.get(f"{settings.zerodha_api_base_url}/instruments/NSE", headers=headers)
+        raise_if_session_invalid(response)
         response.raise_for_status()
         rows = list(csv.DictReader(io.StringIO(response.text)))
         stocks = {r["tradingsymbol"]: int(r["instrument_token"]) for r in rows if r["segment"] == "NSE"}
@@ -78,7 +86,7 @@ async def main(first: date, last: date, daily_days: int) -> None:
             print("indices not in the Kite catalogue:", ", ".join(missing))
         done = failed = skipped = 0
         for symbol, token, kind in jobs:
-            path = OUT / "minute" / f"{symbol.replace(' ', '_')}.json"
+            path = out / "minute" / f"{symbol.replace(' ', '_')}.json"
             if path.exists():
                 meta = json.loads(path.read_text(encoding="utf-8"))
                 if meta.get("from") <= first.isoformat() and meta.get("to") >= last.isoformat():
@@ -106,7 +114,7 @@ async def main(first: date, last: date, daily_days: int) -> None:
                                        "candles": minute}), encoding="utf-8")
             tmp.replace(path)
             if daily is not None:
-                day_path = OUT / "day" / f"{symbol.replace(' ', '_')}.json"
+                day_path = out / "day" / f"{symbol.replace(' ', '_')}.json"
                 day_path.parent.mkdir(parents=True, exist_ok=True)
                 if day_path.exists():
                     daily = merge_candles(json.loads(day_path.read_text(encoding="utf-8")).get("candles") or [], daily)
@@ -117,6 +125,12 @@ async def main(first: date, last: date, daily_days: int) -> None:
             if done % 25 == 0:
                 print(f"{done} written, {skipped} already complete, {failed} failed", flush=True)
         print(f"complete: {done} written, {skipped} already complete, {failed} failed, {len(jobs)} symbols")
+    return {"written": done, "skipped": skipped, "failed": failed, "symbols": len(jobs)}
+
+
+def exit_code(summary: dict) -> int:
+    """1 when symbols were due but none was written (it used to exit 0 = SUCCESS with nothing archived)."""
+    return 1 if summary["failed"] and not summary["written"] else 0
 
 
 if __name__ == "__main__":
@@ -125,4 +139,11 @@ if __name__ == "__main__":
     parser.add_argument("--to", dest="last", required=True, help="last session (YYYY-MM-DD)")
     parser.add_argument("--daily-days", type=int, default=500, help="daily history for indices")
     args = parser.parse_args()
-    asyncio.run(main(date.fromisoformat(args.first), date.fromisoformat(args.last), args.daily_days))
+    try:
+        result = asyncio.run(main(date.fromisoformat(args.first), date.fromisoformat(args.last), args.daily_days))
+    except KiteSessionInvalid as exc:
+        exit_session_invalid(exc)
+    code = exit_code(result)
+    if code:
+        print(f"FAILED: nothing written ({result['failed']} of {result['symbols']} symbols failed)", file=sys.stderr)
+    sys.exit(code)

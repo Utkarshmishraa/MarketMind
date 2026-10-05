@@ -55,7 +55,9 @@ idea_gate:
   #                                 daily-remaining rupee checks (missing -> RISK_LOTS_UNCONFIGURED block)
   market_open_ist: "09:15"        # session start (HH:MM, IST) that opening_session_no_trade_minutes counts from
   entry_events: [NEW_IDEA, IDEA, ACTIVATED, WATCHLIST]   # events the gate evaluates; every other event gets N/A
-  activation_events: [NEW_IDEA, ACTIVATED]   # events that count as a trade taken (trading.max_trades_per_day)
+  # Events that count as a trade taken (trading.max_trades_per_day). Entry event by design: ACTIVATED for STAGED_*
+  # families; NEW_IDEA for BREAKOUT / PULLBACK / INTRADAY_* (opened only when the trigger fires, never ACTIVATED).
+  activation_events: [NEW_IDEA, ACTIVATED]
   stop_events: [STOP_HIT]         # events that start trading.cooldown_after_stop_minutes
   count_only_notified: true       # silenced ideas (never shown to the user) do not count as trades, stops or losses
   # Where today's realised loss comes from for the daily-loss check: TRACKER = Trade Tracker /api/tracker/risk-day

@@ -72,6 +72,11 @@ class PersonalConfig:
     inbox_path: str = field(default_factory=lambda: _env("PERSONAL_TRADES_INBOX_PATH",
                                                          "/api/orchestrator/inbox/personal-events"))
     stop_near_pct_of_risk: float = field(default_factory=lambda: _float_env("PERSONAL_STOP_NEAR_PCT_OF_RISK", 25))
+    # Session study 2026-10-05 (31 LIMIT_STOP_ADVISED for 20 positions): a position is advised once; averaging or a
+    # partial fill re-advises only when the limit stop moves by at least this % of the per-trade limit's distance
+    # from the average price (limit / quantity).
+    limit_readvise_pct_of_risk: float = field(
+        default_factory=lambda: _float_env("PERSONAL_LIMIT_READVISE_PCT_OF_RISK", 25))
     levels_retry_seconds: float = field(default_factory=lambda: _float_env("PERSONAL_LEVELS_RETRY_SECONDS", 300))
     sync_min_seconds: float = field(default_factory=lambda: _float_env("PERSONAL_SYNC_MIN_SECONDS", 10))
     http_timeout: float = field(default_factory=lambda: _float_env("PERSONAL_TRADES_HTTP_TIMEOUT_SECONDS", 10))
@@ -470,7 +475,8 @@ class PersonalTracker:
         """T-226 (user, 5 Oct: "stoploss and targets — or tell directly to exit"): when the rule stop risks more than
         the per-trade rupee limit (risk.yaml, reported by the Orchestrator with the levels), advise once the stop
         that keeps the loss inside the limit (LIMIT_STOP_ADVISED), and say EXIT once LTP reaches it
-        (LIMIT_LOSS_EXIT). Same rule as the card's verdict (lib/personal-trades.js positionAdvice). No orders."""
+        (LIMIT_LOSS_EXIT). Same rule as the card's verdict (lib/personal-trades.js positionAdvice). No orders.
+        Re-advised only when the limit stop moves materially (cfg.limit_readvise_pct_of_risk); one EXIT per advice."""
         limit = _num((levels.get("risk") or {}).get("per_trade_limit"))
         units = abs(_num(pos.get("quantity")) or 0)
         if not limit or not units:
@@ -479,11 +485,19 @@ class PersonalTracker:
         if sign * (limit_stop - stop) <= 0:
             return  # the rule (or trailed) stop already keeps the loss inside the limit
         name = pos["tradingsymbol"]
-        self._emit(conn, pos, "LIMIT_STOP_ADVISED", str(limit_stop), ltp, now,
-                   f"{name}: the MIA rule stop {stop} risks more than the per-trade limit Rs {limit:,.0f}; "
-                   f"a stop at {limit_stop} keeps the loss inside it.")
+        advised = _num(pos.get("limit_advised_stop"))
+        count = int(pos.get("limit_advisories") or 0)
+        material = abs(limit / units) * self.cfg.limit_readvise_pct_of_risk / 100
+        if advised is None or abs(limit_stop - advised) >= material:
+            # Once per position, again only after a material change (averaging / partial fill). The discriminator
+            # is the advisory number, so a restart or a poll never repeats one.
+            if self._emit(conn, pos, "LIMIT_STOP_ADVISED", f"advice-{count + 1}", ltp, now,
+                          f"{name}: the MIA rule stop {stop} risks more than the per-trade limit Rs {limit:,.0f}; "
+                          f"a stop at {limit_stop} keeps the loss inside it."):
+                count += 1
+            pos["limit_advised_stop"], pos["limit_advisories"] = limit_stop, count
         if sign * (ltp - limit_stop) <= 0:
-            self._emit(conn, pos, "LIMIT_LOSS_EXIT", str(limit_stop), ltp, now,
+            self._emit(conn, pos, "LIMIT_LOSS_EXIT", f"advice-{max(count, 1)}", ltp, now,
                        f"EXIT {name}: LTP {ltp} reached {limit_stop}, the loss is at the per-trade limit "
                        f"Rs {limit:,.0f}.")
 

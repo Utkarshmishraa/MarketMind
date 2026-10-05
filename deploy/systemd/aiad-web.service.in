@@ -20,6 +20,9 @@ Environment=AIAD_API_URL=http://127.0.0.1:8766
 Environment=XDG_DATA_HOME=@DATA_HOME@
 ExecStart=@NODE@ node_modules/next/dist/bin/next start -H 127.0.0.1 -p 3100
 Restart=on-failure
+# Next.js exits 143 (128 + SIGTERM) when systemd stops it: a clean stop, not a failure (session study
+# 2026-10-05 Finding 6: every deploy/restart was logged as "Failed with result 'exit-code'").
+SuccessExitStatus=143
 RestartSec=5
 TimeoutStopSec=20
 StandardOutput=journal

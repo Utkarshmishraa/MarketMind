@@ -4,11 +4,13 @@
 """
 from __future__ import annotations
 
+import os
 import argparse
 import asyncio
 import csv
 import io
 import json
+import sys
 import time
 from datetime import datetime, timedelta
 from pathlib import Path
@@ -17,6 +19,7 @@ from zoneinfo import ZoneInfo
 import httpx
 
 from orchestrator.config import load_settings
+from replay_lab.kite_session import KiteSessionInvalid, exit_session_invalid, raise_if_session_invalid
 from replay_lab.tools.catalogue import option_underlyings
 
 IST = ZoneInfo("Asia/Kolkata")
@@ -35,17 +38,52 @@ class RateLimiter:
         self.next_at = max(now, self.next_at) + self.interval
 
 
-async def main(intraday_from: str, end_date: str, daily_days: int, minute_from: str | None = None) -> None:
-    settings = load_settings()
+def is_current(path: Path, end_date: str) -> bool:
+    """A stored file counts as done only when its last candle reaches ``end_date`` (YYYY-MM-DD). The old
+    ``path.exists()`` check never refreshed a file after its first download, so the nightly job wrote nothing
+    and reported SUCCESS on stale bars (session study 2026-10-05, Finding 4)."""
+    try:
+        candles = json.loads(path.read_text(encoding="utf-8")).get("candles") or []
+    except (OSError, ValueError, AttributeError):
+        return False
+    return bool(candles) and str(candles[-1][0])[:10] >= end_date
+
+
+# A run fails when it wrote nothing although something was due, or when more than this share of the due
+# downloads failed. Resumable: the retry fetches only what is still missing or stale.
+# Share of due downloads that may fail before the job exits 1 (env REPLAY_UNIVERSE_MAX_FAILED_SHARE, default 0.2).
+MAX_FAILED_SHARE = float(os.environ.get("REPLAY_UNIVERSE_MAX_FAILED_SHARE", "0.2"))
+
+
+def outcome(summary: dict) -> tuple[int, str]:
+    """(exit code, one-line verdict) for a run summary {"written", "failed", "due", "jobs"}."""
+    written, failed, due = summary["written"], summary["failed"], summary["due"]
+    line = f"complete: {written} written, {failed} failed, {due} due, {summary['jobs']} jobs"
+    if failed and not written:
+        return 1, f"FAILED: nothing written ({failed} of {due} due downloads failed); {line}"
+    if due and failed / due > MAX_FAILED_SHARE:
+        return 1, f"FAILED: {failed} of {due} due downloads failed; {line}"
+    return 0, line
+
+
+async def main(intraday_from: str, end_date: str, daily_days: int, minute_from: str | None = None, *,
+               settings=None, client_factory=None, data_dir: Path | None = None) -> dict:
+    """Download what is missing or stale. Raises KiteSessionInvalid on the first HTTP 401/403 (no further
+    requests). Returns {"written", "failed", "due", "jobs"}."""
+    settings = settings or load_settings()
+    data = Path(data_dir) if data_dir else DATA
+    universe_dir = data / "universe"
     headers = {"X-Kite-Version": "3",
                "Authorization": f"token {settings.zerodha_api_key}:{settings.zerodha_access_token}"}
-    members = json.loads((DATA / "catalogue" / "nifty_total_market.json").read_text(encoding="utf-8"))["rows"]
+    members = json.loads((data / "catalogue" / "nifty_total_market.json").read_text(encoding="utf-8"))["rows"]
     fno = option_underlyings()
     end = datetime.combine(datetime.fromisoformat(end_date).date(), datetime.min.time(), IST) + timedelta(hours=16)
     start_intraday = datetime.combine(datetime.fromisoformat(intraday_from).date(), datetime.min.time(), IST)
     limiter = RateLimiter(2.7)
-    async with httpx.AsyncClient(timeout=60) as client:
+    factory = client_factory or (lambda: httpx.AsyncClient(timeout=60))
+    async with factory() as client:
         response = await client.get(f"{settings.zerodha_api_base_url}/instruments/NSE", headers=headers)
+        raise_if_session_invalid(response)
         response.raise_for_status()
         tokens = {r["tradingsymbol"]: int(r["instrument_token"]) for r in csv.DictReader(io.StringIO(response.text))
                   if r["segment"] == "NSE"}
@@ -62,17 +100,19 @@ async def main(intraday_from: str, end_date: str, daily_days: int, minute_from: 
                 if minute_from:
                     jobs.append((symbol, "minute",
                                  datetime.combine(datetime.fromisoformat(minute_from).date(), datetime.min.time(), IST)))
-        done = failed = 0
+        done = failed = due = 0
         for symbol, interval, start in jobs:
-            path = UNIVERSE_DIR / interval / f"{symbol}.json"
-            if path.exists():
+            path = universe_dir / interval / f"{symbol}.json"
+            if is_current(path, end_date):
                 continue
+            due += 1
             await limiter.wait()
             try:
                 result = await client.get(
                     f"{settings.zerodha_api_base_url}/instruments/historical/{tokens[symbol]}/{interval}",
                     headers=headers, params={"from": start.strftime("%Y-%m-%d %H:%M:%S"),
                                              "to": end.strftime("%Y-%m-%d %H:%M:%S")})
+                raise_if_session_invalid(result)
                 if result.status_code == 429:
                     await asyncio.sleep(2)
                     failed += 1
@@ -84,12 +124,14 @@ async def main(intraday_from: str, end_date: str, daily_days: int, minute_from: 
                 print(f"{symbol} {interval}: {type(exc).__name__}")
                 continue
             path.parent.mkdir(parents=True, exist_ok=True)
-            path.write_text(json.dumps({"symbol": symbol, "interval": interval, "instrument_token": tokens[symbol],
-                                        "source": "KITE_HISTORICAL", "candles": candles}), encoding="utf-8")
+            tmp = path.with_suffix(".json.tmp")
+            tmp.write_text(json.dumps({"symbol": symbol, "interval": interval, "instrument_token": tokens[symbol],
+                                       "source": "KITE_HISTORICAL", "candles": candles}), encoding="utf-8")
+            tmp.replace(path)
             done += 1
             if done % 100 == 0:
                 print(f"{done} files written ({failed} failed)", flush=True)
-        print(f"complete: {done} written, {failed} failed, {len(jobs)} jobs")
+    return {"written": done, "failed": failed, "due": due, "jobs": len(jobs)}
 
 
 if __name__ == "__main__":
@@ -106,4 +148,10 @@ if __name__ == "__main__":
     args = parser.parse_args()
     end = args.end_date or (date.today() - timedelta(days=1)).isoformat()
     start = args.intraday_from or (date.fromisoformat(end) - timedelta(days=args.intraday_days)).isoformat()
-    asyncio.run(main(start, end, args.daily_days, args.minute_from))
+    try:
+        summary = asyncio.run(main(start, end, args.daily_days, args.minute_from))
+    except KiteSessionInvalid as exc:
+        exit_session_invalid(exc)
+    code, verdict = outcome(summary)
+    print(verdict, file=sys.stderr if code else sys.stdout, flush=True)
+    sys.exit(code)

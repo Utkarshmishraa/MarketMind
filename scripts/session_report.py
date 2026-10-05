@@ -229,6 +229,23 @@ def inbox_section(orch, day: str, families: dict[str, str]) -> dict:
             "gate_overrides_all_time": dict(overrides), "risk_gate_verdicts_stored_today": dict(risk_stored)}
 
 
+# Entry trigger per family (session study 2026-10-05, Finding 2). Staged ideas (STAGED_*) are posted early and enter
+# on ACTIVATED; every other family (equity BREAKOUT / PULLBACK, intraday option INTRADAY_BREAKOUT / _BREAKDOWN) is
+# only opened when its trigger fires, so its NEW_IDEA *is* the entry: orchestrator/ideas/simulate.py open_idea(...,
+# entry_at=trigger bar). Same rule as replay_lab/tools/scoreboard.py (STAGED_ENTRY / DIRECT_ENTRY), config/risk.yaml
+# and config/selection.yaml activation_events, and orchestrator/ideas/monitor.py ACTIVATION_EVENTS.
+STAGED_ENTRY, DIRECT_ENTRY = "ACTIVATED", "NEW_IDEA"
+OUTCOME_EVENTS = {"STOP_HIT", "TRAILING_STOP_HIT", "TARGET_HIT"}
+
+
+def entry_event_type(family: str) -> str:
+    return STAGED_ENTRY if str(family).startswith("STAGED") else DIRECT_ENTRY
+
+
+def is_outcome(etype: str) -> bool:
+    return etype in OUTCOME_EVENTS or (etype.startswith("TARGET_") and etype.endswith("HIT"))
+
+
 def ideas_section(orch, day: str) -> tuple[dict, dict, dict[str, str]]:
     have = tables(orch)
     if "ideas" not in have or "idea_events" not in have:
@@ -241,8 +258,8 @@ def ideas_section(orch, day: str) -> tuple[dict, dict, dict[str, str]]:
                           + (", void_reason" if voidable else ", NULL AS void_reason")
                           + " FROM idea_events ORDER BY rowid").fetchall()
     voided = Counter(e["type"] for e in events if e["void_reason"])
-    groups = {"new": {"IDEA", "NEW_IDEA"}, "activated": {"ACTIVATED"}, "expired": {"IDEA_EXPIRED", "EXPIRED"},
-              "target": None, "stop": {"STOP_HIT", "TRAILING_STOP_HIT"}}
+    groups = {"new": {"IDEA", "NEW_IDEA"}, "entered": "ENTRY", "activated": {"ACTIVATED"},
+              "expired": {"IDEA_EXPIRED", "EXPIRED"}, "target": None, "stop": {"STOP_HIT", "TRAILING_STOP_HIT"}}
     seen: dict[tuple[str, str], set[str]] = defaultdict(set)
     seq: dict[str, dict[str, list[int]]] = defaultdict(lambda: defaultdict(list))
     gate_verdict, gate_code, gate_mode = Counter(), Counter(), Counter()
@@ -253,7 +270,11 @@ def ideas_section(orch, day: str) -> tuple[dict, dict, dict[str, str]]:
             continue
         family = families.get(e["idea_id"], "?")
         for name, kinds in groups.items():
-            if (kinds is None and etype.startswith("TARGET_") and etype.endswith("HIT")) or (kinds and etype in kinds):
+            if kinds == "ENTRY":
+                hit = etype == entry_event_type(family)
+            else:
+                hit = (kinds is None and etype.startswith("TARGET_") and etype.endswith("HIT")) or bool(kinds and etype in kinds)
+            if hit:
                 seen[(family, name)].add(e["idea_id"])
         gate = loads(e["detail_json"]).get("backtest_gate")
         if isinstance(gate, dict):
@@ -266,6 +287,9 @@ def ideas_section(orch, day: str) -> tuple[dict, dict, dict[str, str]]:
 
     def opened_today(i: str) -> bool:
         return str(ideas[i]["opened_session"]) == day if i in ideas else False
+    # An outcome (target/stop) without the family's entry event would be a lifecycle bug: report it.
+    no_entry = sorted(i for i, s in seq.items()
+                      if any(is_outcome(t) for t in s) and not s.get(entry_event_type(families.get(i, "?"))))
     both = [i for i, s in seq.items() if s.get("IDEA_EXPIRED") and s.get("ACTIVATED")]
     later = [i for i in both if min(s for s in seq[i]["IDEA_EXPIRED"]) < max(seq[i]["ACTIVATED"])]
     later.sort(key=lambda i: (not opened_today(i), i))
@@ -285,6 +309,7 @@ def ideas_section(orch, day: str) -> tuple[dict, dict, dict[str, str]]:
             "activated_recorded_after_expired_today": sum(opened_today(i) for i in later),
             "example_idea_ids": later[:3]},
         "contract_expired_but_active": {"count": len(expired_active), "example_idea_ids": sorted(expired_active)[:3]},
+        "outcome_without_entry_all_time": {"count": len(no_entry), "example_idea_ids": no_entry[:3]},
         "voided_events_all_time": dict(voided) if voidable else None,
     }
     gate_out = {"available": True, "events_with_verdict_today": sum(gate_verdict.values()),
@@ -615,14 +640,21 @@ def render(s: dict) -> str:
     if idx.get("available"):
         L += [f"Ideas in the database: {idx['ideas_total']}; opened {day}: {idx['ideas_opened_today']}.", "",
               f"Distinct ideas per family with each event on {day}:", ""]
-        L += table(["Family", "New", "Activated", "Expired", "Target", "Stop"],
-                   [[fam, v["new"], v["activated"], v["expired"], v["target"], v["stop"]]
+        L += table(["Family", "New", "Entered", "Activated", "Expired", "Target", "Stop"],
+                   [[fam, v["new"], v.get("entered", "—"), v["activated"], v["expired"], v["target"], v["stop"]]
                     for fam, v in idx["today_by_family"].items()])
+        L += ["", "Entered = the family's entry event: ACTIVATED for STAGED_* families; NEW_IDEA for all others "
+                  "(BREAKOUT, PULLBACK, INTRADAY_*), which are opened only when their trigger fires, so they never "
+                  "record ACTIVATED. New counts IDEA/NEW_IDEA; a staged idea that stays at WATCHLIST has none."]
         pe, ce = idx["premature_expiry"], idx["contract_expired_but_active"]
         L += ["", f"- Premature expiry (T-229 RC5): {pe['both_events_all_time']} ideas have both IDEA_EXPIRED and "
                   f"ACTIVATED; in {pe['activated_recorded_after_expired_all_time']} the ACTIVATED event was recorded "
                   f"after the IDEA_EXPIRED one ({pe['activated_recorded_after_expired_today']} opened {day}). "
                   f"Examples: {', '.join(pe['example_idea_ids']) or '—'}",
+              f"- Target/stop recorded without the family's entry event (all time): "
+              f"{(idx.get('outcome_without_entry_all_time') or {}).get('count', '—')}"
+              + (f" (e.g. {', '.join(idx['outcome_without_entry_all_time']['example_idea_ids'])})"
+                 if (idx.get('outcome_without_entry_all_time') or {}).get('example_idea_ids') else ""),
               f"- Contract expiry before {day} but status ACTIVE: {ce['count']}"
               + (f" (e.g. {', '.join(ce['example_idea_ids'])})" if ce["example_idea_ids"] else ""),
               "- Voided idea events (T-229): " + ("not supported by this database" if idx["voided_events_all_time"] is None

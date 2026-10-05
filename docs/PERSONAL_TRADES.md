@@ -277,6 +277,8 @@ Each poll does the following:
 | `TARGET_n_HIT` | LTP at or through target n | Once each |
 | `TRAIL_MOVED` | The Orchestrator's trailing rule raised the stop (bought options, `exits.trailing.mode: apply`) | Once per new stop |
 | `PERSONAL_CLOSED` | A successful read no longer lists the position (quantity 0 or gone), or its side flipped | Once |
+| `LIMIT_STOP_ADVISED` | The rule stop risks more than the per-trade limit; advises the stop that keeps the loss inside it (T-226) | Once per position; again only when averaging / a partial fill moves that stop by ≥ `PERSONAL_LIMIT_READVISE_PCT_OF_RISK` % of limit ÷ quantity |
+| `LIMIT_LOSS_EXIT` | LTP reached the limit stop | Once per advice |
 
 Event payload (posted to the inbox):
 
@@ -360,6 +362,7 @@ calls closer together than `PERSONAL_SYNC_MIN_SECONDS` get 429.
 | `ORCHESTRATOR_API_BASE_URL` [http://127.0.0.1:8001] | Tracker | Orchestrator base URL (local only) |
 | `PERSONAL_TRADES_INBOX_PATH` [/api/orchestrator/inbox/personal-events] | Tracker | Inbox path; empty means no delivery |
 | `PERSONAL_STOP_NEAR_PCT_OF_RISK` [25] | Tracker | STOP_NEAR threshold, as % of the initial risk |
+| `PERSONAL_LIMIT_READVISE_PCT_OF_RISK` [25] | Tracker | Re-advise LIMIT_STOP_ADVISED only when the limit stop moves by at least this % of limit ÷ quantity |
 | `PERSONAL_LEVELS_RETRY_SECONDS` [300] | Tracker | Wait before asking again after UNAVAILABLE levels |
 | `PERSONAL_SYNC_MIN_SECONDS` [10] | Tracker | Minimum gap between manual syncs |
 | `PERSONAL_TRADES_HTTP_TIMEOUT_SECONDS` [10] | Tracker | Upstream HTTP timeout |

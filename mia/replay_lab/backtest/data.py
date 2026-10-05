@@ -31,6 +31,7 @@ from typing import Any, Callable
 from orchestrator.ideas.options import Contract
 from orchestrator.ideas.series import IST, Bar, bars_from_kite
 from replay_lab.backtest import data_root, file_name, load_config
+from replay_lab.kite_session import MESSAGE as KITE_SESSION_MESSAGE
 
 log = logging.getLogger("replay_lab.backtest")
 
@@ -40,7 +41,7 @@ class BlackoutReached(RuntimeError):
 
 
 class SessionExpired(RuntimeError):
-    """Kite answered 403 (session/token invalid); the run stops."""
+    """Kite answered 401/403 (session/token invalid, e.g. logged in on the other machine); the run stops."""
 
 
 # ── reading ───────────────────────────────────────────────────────────────────────────────────────────────────
@@ -253,8 +254,8 @@ async def _historical(client, base: str, headers: dict, pacer: Pacer, token: int
             response = await client.get(f"{base}/instruments/historical/{token}/{interval}", headers=headers,
                                         params={"from": cursor.astimezone(IST).strftime("%Y-%m-%d %H:%M:%S"),
                                                 "to": chunk_end.astimezone(IST).strftime("%Y-%m-%d %H:%M:%S")})
-            if response.status_code == 403:
-                raise SessionExpired("Kite answered 403: reconnect Zerodha in MIA Settings")
+            if response.status_code in (401, 403):
+                raise SessionExpired(f"{KITE_SESSION_MESSAGE} (HTTP {response.status_code})")
             if response.status_code not in (429, 500, 502, 503, 504):
                 break
             await asyncio.sleep(float(fetch.get("retry_backoff_seconds", 2.0)) * (attempt + 1))
@@ -585,8 +586,8 @@ async def fetch(config: dict | None = None, root: Path | None = None, symbols: l
         async with factory() as client:
             await pacer.wait()
             response = await client.get(f"{base}/instruments/NSE", headers=headers)
-            if response.status_code == 403:
-                raise SessionExpired("Kite answered 403: reconnect Zerodha in MIA Settings")
+            if response.status_code in (401, 403):
+                raise SessionExpired(f"{KITE_SESSION_MESSAGE} (HTTP {response.status_code})")
             response.raise_for_status()
             tokens: dict[str, int] = {}
             for r in csv.DictReader(io.StringIO(response.text)):

@@ -253,6 +253,36 @@ def test_limit_stop_advised_once_then_exit_at_the_limit(setup):
     assert [e for e in upstream.inbox if e["event_type"] == "LIMIT_LOSS_EXIT"][0]["message"].startswith(PREFIX + ". EXIT")
 
 
+def test_limit_stop_readvised_only_after_a_material_change(setup):
+    """Session study 2026-10-05: 31 LIMIT_STOP_ADVISED for 20 positions — every partial fill / averaging moved the
+    limit stop by a few paise and re-advised. Now once per position, again only when the limit stop moves by at
+    least PERSONAL_LIMIT_READVISE_PCT_OF_RISK (25) % of limit/quantity. SIMULATED position."""
+    tracker, upstream, _ = setup
+    upstream.limit = 1500
+    quantity = {"now": 700}
+    base = upstream.position
+    upstream.position = lambda q=None: base(quantity["now"] if q is None else q)
+    run(tracker.sync_once(NOW))                                   # 51 - 1500/700 = 48.86
+    quantity["now"] = 710                                         # small fill: 48.89, moved 0.03 < 25% of 2.11
+    run(tracker.sync_once(NOW + timedelta(minutes=1)))
+    quantity["now"] = 720
+    run(tracker.sync_once(NOW + timedelta(minutes=2)))
+    assert types(tracker).count("LIMIT_STOP_ADVISED") == 1
+    quantity["now"] = 1050                                        # averaging: 49.57, moved 0.71 >= 25% of 1.43
+    run(tracker.sync_once(NOW + timedelta(minutes=3)))
+    run(tracker.sync_once(NOW + timedelta(minutes=4)))
+    advised = [e for e in upstream.inbox if e["event_type"] == "LIMIT_STOP_ADVISED"]
+    assert len(advised) == 2 and "48.86" in advised[0]["message"] and "49.57" in advised[1]["message"]
+    assert "LIMIT_LOSS_EXIT" not in types(tracker)                # LTP 52 is above both limit stops
+
+
+def test_limit_readvise_threshold_comes_from_env(monkeypatch):
+    monkeypatch.setenv("PERSONAL_LIMIT_READVISE_PCT_OF_RISK", "40")
+    assert PersonalConfig().limit_readvise_pct_of_risk == 40
+    monkeypatch.delenv("PERSONAL_LIMIT_READVISE_PCT_OF_RISK")
+    assert PersonalConfig().limit_readvise_pct_of_risk == 25
+
+
 def test_a_rejected_event_does_not_block_later_ones(setup):
     """One event the inbox refuses (422) is set aside; the next event is still delivered. An outage retries."""
     tracker, upstream, repo = setup

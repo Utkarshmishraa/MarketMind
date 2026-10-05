@@ -148,7 +148,12 @@ def main(argv: list[str] | None = None) -> int:
         finally:
             telemetry.close()
         print(json.dumps(summary, indent=1))
-        return 2 if summary.get("status") == "SESSION_EXPIRED" else 0
+        if summary.get("status") == "SESSION_EXPIRED":
+            # One clear reason for the batch runner (EXIT_KITE_SESSION: recorded, not retried).
+            from replay_lab.kite_session import EXIT_KITE_SESSION
+            print(summary.get("detail"), file=sys.stderr, flush=True)
+            return EXIT_KITE_SESSION
+        return 0
 
     if args.command == "run":
         from orchestrator.ideas.params import load_params

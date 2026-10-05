@@ -26,6 +26,7 @@ from pathlib import Path
 from typing import Callable, Iterator
 
 from batch_scheduler.jobs import IST, MIA_ROOT, ExchangeCalendar, Job, Settings
+from replay_lab.kite_session import EXIT_KITE_SESSION, MESSAGE as KITE_SESSION_MESSAGE
 
 log = logging.getLogger("batch_scheduler")
 
@@ -179,6 +180,11 @@ class Runner:
                 code, reason = None, f"could not start: {type(exc).__name__}"
             if code == 0:
                 status, reason = SUCCESS, None
+                break
+            if code == EXIT_KITE_SESSION:
+                # Session study 2026-10-05: an invalid Kite token (logged in on the other machine) is one clear
+                # reason, and a retry cannot fix it, so the job is not retried in this run (no Kite hammering).
+                status, reason = FAILED, KITE_SESSION_MESSAGE
                 break
             status = TIMEOUT if code is None and reason and reason.startswith("timed out") else FAILED
         return Outcome(job.name, session.isoformat(), status, prior_attempts + attempts, code, reason,
