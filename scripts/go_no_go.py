@@ -1,0 +1,356 @@
+#!/usr/bin/env python3
+"""Morning go / no-go (T-255, PMO 3.3): one screen, GO or NO-GO with reasons, before the open on the live machine.
+
+Read-only: GET requests, `git rev-parse` / `git ls-remote`, `df`. It never logs in to Kite, restarts, starts or
+changes anything. Exit 0 = GO, 1 = NO-GO, 2 = not armed (this is not the live machine).
+Every threshold comes from deploy/ops.conf. WS-A/B/C fields that an older build lacks give WARN
+("not available in this build"), never a false PASS and never a crash. AIAD and the optional signal collector are
+reported but can never cause NO-GO.
+"""
+from __future__ import annotations
+
+import argparse
+import json
+import os
+import shutil
+import subprocess
+import sys
+import urllib.error
+import urllib.request
+from dataclasses import dataclass, field
+from datetime import datetime, timezone
+from email.utils import parsedate_to_datetime
+from pathlib import Path
+from zoneinfo import ZoneInfo
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import mm_policy  # noqa: E402
+
+PASS, WARN, FAIL = "PASS", "WARN", "FAIL"
+ORCH, ATHENA, TRACKER = "http://127.0.0.1:8001", "http://127.0.0.1:8000", "http://127.0.0.1:8002"
+VERIFY_DIR = Path(os.environ.get("MARKETMIND_VERIFY_DIR", "/var/log/marketmind/verify"))
+
+
+@dataclass
+class Result:
+    name: str
+    status: str
+    detail: str = ""
+    action: str = ""
+
+
+class Env:
+    """Everything that touches the machine; tests substitute a fake."""
+
+    def http(self, url: str, timeout: float = 8) -> tuple[int, object]:
+        try:
+            with urllib.request.urlopen(urllib.request.Request(url), timeout=timeout) as r:
+                body = r.read()
+                try:
+                    return r.status, json.loads(body)
+                except ValueError:
+                    return r.status, None
+        except urllib.error.HTTPError as e:
+            return e.code, None
+        except Exception:  # noqa: BLE001 - unreachable is a result
+            return 0, None
+
+    def http_date(self, url: str, timeout: float = 8):
+        try:
+            req = urllib.request.Request(url, method="HEAD")
+            with urllib.request.urlopen(req, timeout=timeout) as r:
+                value = r.headers.get("Date")
+            return parsedate_to_datetime(value) if value else None
+        except Exception:  # noqa: BLE001
+            return None
+
+    def git(self, *args: str) -> str | None:
+        for repo in ("/opt/mia", str(mm_policy.ROOT)):
+            try:
+                out = subprocess.run(["git", "-c", "safe.directory=*", "-C", repo, *args], capture_output=True,
+                                     text=True, timeout=25)
+                if out.returncode == 0 and out.stdout.strip():
+                    return out.stdout.strip()
+            except (OSError, subprocess.TimeoutExpired):
+                continue
+        return None
+
+    def bundle_status(self, day: str) -> dict | None:
+        script = Path(__file__).resolve().parent / "session_bundle.py"
+        if not script.exists():
+            return None
+        try:
+            out = subprocess.run([sys.executable, str(script), "status", "--date", day], capture_output=True, text=True, timeout=30)
+            return json.loads(out.stdout.strip().splitlines()[-1])
+        except (OSError, subprocess.TimeoutExpired, ValueError, IndexError):
+            return None
+
+    def disk_free_gb(self, path: str) -> float | None:
+        try:
+            return shutil.disk_usage(path).free / 1e9
+        except OSError:
+            return None
+
+    def now(self) -> datetime:
+        return datetime.now(timezone.utc)
+
+    def hostname(self) -> str:
+        import socket
+        return socket.gethostname()
+
+
+def _get(d, *path, default=None):
+    for key in path:
+        if not isinstance(d, dict) or key not in d:
+            return default
+        d = d[key]
+    return d
+
+
+def run_checks(env: Env, conf: dict[str, str], root: Path = mm_policy.ROOT) -> list[Result]:
+    out: list[Result] = []
+    add = lambda *a, **k: out.append(Result(*a, **k))  # noqa: E731
+    now = env.now()
+    ist = ZoneInfo(conf["FREEZE_TZ"])
+    today = now.astimezone(ist).date()
+
+    # 1. deployed commit = origin/main, and every service runs it
+    deployed = env.git("rev-parse", "HEAD")
+    remote_line = env.git("ls-remote", "origin", "refs/heads/main")
+    origin = remote_line.split()[0] if remote_line else None
+    origin_src = "origin"
+    if origin is None:
+        origin = env.git("rev-parse", "refs/remotes/origin/main")
+        origin_src = "last fetched origin/main"
+    if not deployed:
+        add("Deployed commit", FAIL, "cannot read the deployed commit", "run: marketmind health")
+    elif not origin:
+        add("Deployed commit", WARN, f"{deployed[:8]} deployed; origin/main unknown (offline?)", "check the network, then run this again")
+    elif deployed == origin:
+        add("Deployed commit", PASS, f"{deployed[:8]} = origin/main" + ("" if origin_src == "origin" else " (offline: last fetched)"))
+    else:
+        add("Deployed commit", FAIL, f"deployed {deployed[:8]} but origin/main is {origin[:8]}",
+            "run the session on the deployed known-good release; update only in the evening window")
+    stale = []
+    for name, base in (("athena", ATHENA), ("orchestrator", ORCH), ("tracker", TRACKER)):
+        code, body = env.http(f"{base}/version", 4)
+        running = _get(body, "commit")
+        if deployed and running and running != "unknown" and not deployed.startswith(running) and not running.startswith(deployed[:7]):
+            stale.append(f"{name} runs {running[:8]}")
+    if stale:
+        add("Running code", FAIL, "; ".join(stale) + f" but {(deployed or '?')[:8]} is deployed", "restart after the close (a service predates the deploy)")
+    else:
+        add("Running code", PASS, "services run the deployed commit")
+
+    # 2. services healthy AND ready (WS-A `ready`; an older build without it is tolerated)
+    code, health = env.http(f"{ORCH}/health", 10)
+    problems, notes = [], []
+    if code != 200 or not isinstance(health, dict):
+        problems.append(f"orchestrator /health HTTP {code or 'no answer'}")
+    else:
+        if "ready" in health:
+            if health["ready"] is not True:
+                problems.append(f"orchestrator NOT READY ({json.dumps(health.get('ready_detail'))[:160]})")
+        else:
+            notes.append("orchestrator has no `ready` field in this build")
+        for key in ("orchestrator", "athena", "tracker"):
+            if health.get(key) != "healthy":
+                problems.append(f"{key} is {health.get(key)}")
+    for name, url in (("athena", f"{ATHENA}/health"), ("tracker", f"{TRACKER}/api/tracker/status"),
+                      ("client :3000", "http://127.0.0.1:3000/dashboard"), ("insight-data :8004", "http://127.0.0.1:8004/health")):
+        c, body = env.http(url, 10)
+        if c != 200:
+            problems.append(f"{name} HTTP {c or 'no answer'}")
+        elif name == "tracker" and isinstance(body, dict) and body.get("ready") is False:
+            problems.append("tracker NOT READY")
+    if problems:
+        add("Services healthy and ready", FAIL, "; ".join(problems), "wsl -u root -- marketmind health; do not deploy, roll back if a release caused it")
+    else:
+        add("Services healthy and ready", PASS if not notes else WARN, "; ".join(notes) or "Athena, Orchestrator, Tracker, client, Insight data")
+
+    # 3. Kite session (status endpoint only; never logs in)
+    code, kite = env.http(f"{ATHENA}/broker/kite/status", 10)
+    if code == 200 and isinstance(kite, dict) and kite.get("tokenValid") is True:
+        add("Kite session", PASS, "token valid")
+    else:
+        add("Kite session", FAIL, "no valid Kite token" if code == 200 else f"status HTTP {code or 'no answer'}",
+            "MIA -> Settings -> Connect Zerodha (the user logs in; this tool never does)")
+
+    # 4. contract facts
+    code, facts = env.http(f"{ORCH}/api/orchestrator/contract-facts", 10)
+    state = _get(facts, "symbols", "NIFTY", "state", default=None)
+    if state == "FRESH":
+        add("Contract facts (NIFTY)", PASS, "FRESH")
+    else:
+        add("Contract facts (NIFTY)", FAIL, f"state {state or f'HTTP {code}'}", "log in to Kite; facts reload within 2 minutes, then run this again")
+
+    # 5/6/7. batch health: ban list, last night's chain, yesterday's label and bundle
+    code, bh = env.http(f"{ORCH}/api/orchestrator/batch-health", 15)
+    if code != 200 or not isinstance(bh, dict):
+        for n in ("Today's F&O ban list", "Last night's batch chain", "Yesterday labelled and bundled"):
+            add(n, FAIL if n != "Yesterday labelled and bundled" else WARN, f"batch-health HTTP {code or 'no answer'}", "open MIA -> Batch jobs")
+    else:
+        ban = bh.get("ban_list") or {}
+        if ban.get("trading_day") is False:
+            add("Today's F&O ban list", PASS, "not a trading day")
+        elif ban.get("loaded") is True:
+            add("Today's F&O ban list", PASS, f"loaded for {ban.get('session')}")
+        else:
+            route = (ban.get("manual_load") or {}).get("path") or "/api/orchestrator/ban-list"
+            # WARN, not NO-GO (lead decision 5 Oct): with the list missing the risk gate already fails closed for
+            # STOCK F&O ideas (indices are exempt), so index trading is unaffected. A permanent NO-GO while the NSE
+            # download is still stalling (T-216) would train the user to ignore the verdict.
+            add("Today's F&O ban list", WARN, "NOT LOADED - stock F&O ideas stay blocked (index ideas unaffected)",
+                f"LOAD IT: POST {route} with today's NSE list (source MANUAL)")
+        local = now.astimezone(ist)
+        closed_today = mm_policy.is_trading_day(today, conf, root) and local.time() >= mm_policy.hm(conf["FREEZE_END"])
+        prev = (today if closed_today else mm_policy.previous_trading_day(today, conf, root)).isoformat()   # last COMPLETED session
+        bad, missing, advisory = [], [], []
+        advisory_jobs = set(str(conf.get("ADVISORY_BATCH_JOBS", "")).replace(",", " ").split())
+        for job in bh.get("jobs") or []:
+            ok_session = job.get("last_success_session")
+            if ok_session and ok_session >= prev:
+                continue
+            label = f"{job.get('job')} ({job.get('status')})"
+            if job.get("job") in advisory_jobs:
+                advisory.append(label)
+            else:
+                (bad if job.get("status") in ("FAILED", "TIMEOUT") else missing).append(label)
+        if advisory and not bad:
+            add("NSE-dependent batch job (advisory)", WARN, f"for {prev}: " + ", ".join(advisory),
+                "stock F&O ideas stay blocked until the ban list is loaded; see MIA -> Batch jobs")
+        if bad:
+            add("Last night's batch chain", FAIL, f"for {prev}: " + ", ".join(bad), "evidence for the last session is incomplete; see MIA -> Batch jobs")
+        elif missing:
+            add("Last night's batch chain", WARN, f"not yet done for {prev}: " + ", ".join(missing), "check MIA -> Batch jobs")
+        else:
+            add("Last night's batch chain", PASS, f"all {len(bh.get('jobs') or [])} jobs succeeded for {prev}")
+        bundle = env.bundle_status(prev)   # WS-B session_bundle.py status; None on a build without it
+        if bundle is None:
+            bundle = next((bh[k] for k in ("session_bundle", "bundle") if k in bh), None)
+        labels = next((bh[k] for k in ("outcome_labels", "label_coverage", "labels") if k in bh), None)
+        if bundle is None and labels is None:
+            add("Yesterday labelled and bundled", WARN, "not available in this build", "")
+        else:
+            ok_bundle = bool(_get(bundle, "ok", default=_get(bundle, "complete", default=bool(bundle)))) if bundle is not None else None
+            if _get(bundle, "exists") is False and labels is None:
+                add("Yesterday labelled and bundled", WARN, f"no session bundle for {prev} yet (first night of this build?)", "marketmind session bundle --date " + prev)
+            elif ok_bundle is False or labels in (False, 0):
+                add("Yesterday labelled and bundled", FAIL, f"bundle={bundle} labels={labels}", "evidence loop incomplete for the last session")
+            else:
+                add("Yesterday labelled and bundled", PASS, f"bundle={'ok' if ok_bundle else 'n/a'} labels={labels if labels is not None else 'n/a'}")
+
+    # 8. disk (WSL virtual disk cannot see the real drive: read the Windows mounts too)
+    warn_gb, fail_gb = float(conf["DISK_WARN_GB"]), float(conf["DISK_FAIL_GB"])
+    drives = {p: env.disk_free_gb(p) for p in ("/mnt/c", "/mnt/d")}
+    drives = {p: v for p, v in drives.items() if v is not None}
+    wsl = env.disk_free_gb("/")
+    parts = ([f"WSL {wsl:.0f} GB"] if wsl is not None else []) + [f"{p[-1].upper()}: {v:.0f} GB" for p, v in drives.items()]
+    if not drives:
+        add("Disk space", WARN if (wsl or 0) >= fail_gb else FAIL, "Windows drive not visible from WSL; " + ", ".join(parts), "check the Windows drive holding the WSL disk")
+    else:
+        lowest = min(list(drives.values()) + ([wsl] if wsl is not None else []))
+        st = FAIL if lowest < fail_gb else WARN if lowest < warn_gb else PASS
+        add("Disk space", st, ", ".join(parts) + f" (limits {warn_gb:.0f}/{fail_gb:.0f} GB)", "free space before the open" if st != PASS else "")
+
+    # 9. clock / timezone
+    problems = []
+    if now.year < 2026:
+        problems.append(f"system year {now.year}")
+    ref = env.http_date(conf["CLOCK_REFERENCE_URL"])
+    if ref is None:
+        add("Clock and timezone", WARN, f"IST now {now.astimezone(ist):%H:%M:%S}; could not compare with an external clock",
+            "") if not problems else add("Clock and timezone", FAIL, "; ".join(problems), "fix the Windows clock (sync time) and restart WSL after the close")
+    else:
+        offset = abs((now - ref.astimezone(timezone.utc)).total_seconds())
+        st = FAIL if offset > float(conf["CLOCK_FAIL_SECONDS"]) or problems else WARN if offset > float(conf["CLOCK_WARN_SECONDS"]) else PASS
+        add("Clock and timezone", st, f"IST now {now.astimezone(ist):%H:%M:%S}, offset {offset:.0f}s" + (f"; {'; '.join(problems)}" if problems else ""),
+            "sync the Windows clock; WSL lags after sleep" if st != PASS else "")
+
+    # 10. AI model (advisory only)
+    code, adm = env.http("http://127.0.0.1:3100/api/aiad/admission", 10)
+    loaded = _get(adm, "loaded", default=None)
+    if code == 200 and loaded:
+        add("Local AI model (advisory)", PASS, "model loaded")
+    else:
+        add("Local AI model (advisory)", WARN, "AIAD not answering or no model loaded - never required for the session", "")
+
+    # 11. Orchestrator in Live mode
+    code, tm = env.http(f"{ORCH}/api/orchestrator/test-mode", 8)
+    code2, st = env.http(f"{ORCH}/api/orchestrator/status", 8)
+    mode = _get(st, "mode")
+    if code == 200 and isinstance(tm, dict) and not tm.get("active") and code2 == 200:
+        add("Orchestrator mode", PASS, f"LIVE data, trading mode {mode}")
+    else:
+        add("Orchestrator mode", FAIL, "TEST/REPLAY mode is active" if _get(tm, "active") else f"mode unreadable (HTTP {code}/{code2})",
+            "switch off test mode in replay_lab/settings.yaml (after the close), then restart")
+    return out
+
+
+def render(results: list[Result], verdict: str, role: str, conf_state: dict, commit: str | None, color: bool, now: datetime) -> str:
+    paint = (lambda s, c: f"\033[{c}m{s}\033[0m") if color else (lambda s, c: s)
+    col = {PASS: "32", WARN: "33", FAIL: "31"}
+    head = paint(f" {verdict} ", "1;42" if verdict == "GO" else "1;41")
+    lines = [f"MARKETMIND MORNING CHECK  {now.astimezone(ZoneInfo('Asia/Kolkata')):%a %d %b %Y %H:%M IST}   role: {role}   commit: {(commit or '?')[:8]}",
+             "", f"   {head}", ""]
+    for r in results:
+        lines.append(f"  {paint('[' + r.status + ']', col[r.status])} {r.name:<32} {r.detail}")
+        if r.action and r.status != PASS:
+            lines.append(f"         -> {r.action}")
+    fails = [r.name for r in results if r.status == FAIL]
+    warns = [r.name for r in results if r.status == WARN]
+    lines += ["", f"  {len(fails)} blocking, {len(warns)} warning(s)." + (f" NO-GO because: {', '.join(fails)}." if fails else " Everything required is green."),
+              "  This check changed nothing. Any red: run the session on the deployed release, do not hot-fix (docs/PROCESS.md)."]
+    return "\n".join(lines)
+
+
+def write_log(text: str, results: list[Result], verdict: str, now: datetime, verify_dir: Path | None = None) -> Path | None:
+    verify_dir = verify_dir or VERIFY_DIR
+    try:
+        verify_dir.mkdir(parents=True, exist_ok=True)
+        path = verify_dir / f"go-no-go-{now.astimezone(ZoneInfo('Asia/Kolkata')):%Y%m%d-%H%M%S}.md"
+        plain = "\n".join(l for l in text.splitlines())
+        path.write_text(f"# Morning go/no-go - {verdict}\n\n```\n{plain}\n```\n\n" + json.dumps(
+            {"verdict": verdict, "results": [r.__dict__ for r in results]}, indent=1) + "\n", encoding="utf-8")
+        return path
+    except OSError:
+        return None
+
+
+def main(argv: list[str] | None = None, env: Env | None = None) -> int:
+    ap = argparse.ArgumentParser(prog="marketmind go-no-go")
+    ap.add_argument("--any-machine", action="store_true", help="run on a machine that is not listed as live")
+    ap.add_argument("--no-log", action="store_true")
+    ap.add_argument("--json", action="store_true")
+    a = ap.parse_args(argv)
+    env = env or Env()
+    conf = mm_policy.load_conf()
+    role = mm_policy.machine_role(conf=conf, hostname=env.hostname())
+    now = env.now()
+    if role != "live" and not a.any_machine:
+        print(f"NOT ARMED: this machine ({env.hostname()}) is not listed in deploy/live-machines.txt (role {role}).\n"
+              "The morning go/no-go only judges the live machine. Use --any-machine to run it anyway.")
+        return 2
+    results = run_checks(env, conf)
+    if role != "live":
+        results.insert(0, Result("Machine role", WARN, f"{env.hostname()} is not the live machine (role {role})"))
+    verdict = "NO-GO" if any(r.status == FAIL for r in results) else "GO"
+    commit = env.git("rev-parse", "HEAD")
+    text = render(results, verdict, role, {}, commit, sys.stdout.isatty() or os.environ.get("FORCE_COLOR") == "1", now)
+    print(json.dumps({"verdict": verdict, "results": [r.__dict__ for r in results]}) if a.json else text)
+    if not a.no_log:
+        path = write_log(text, results, verdict, now)
+        if verdict == "NO-GO":
+            try:
+                mm_policy.INCIDENT_DIR.mkdir(parents=True, exist_ok=True)
+                (mm_policy.INCIDENT_DIR / f"{now:%Y%m%d-%H%M%S}-go-no-go-no-go.md").write_text(
+                    "# Incident: morning go/no-go NO-GO\n\n" + "\n".join(f"- {r.name}: {r.detail}" for r in results if r.status == FAIL) + "\n", encoding="utf-8")
+            except OSError:
+                pass
+        if path and not a.json:
+            print(f"  Logged: {path}")
+    return 0 if verdict == "GO" else 1
+
+
+if __name__ == "__main__":
+    sys.exit(main())

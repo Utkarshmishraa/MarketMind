@@ -1,0 +1,11 @@
+[Unit]
+Description=MarketMind nightly session bundle (after the after-close batches) and the next-morning completion run
+
+[Timer]
+# bundle.bundle_at_ist / bundle.morning_rerun_at_ist in mia/config/logging.yaml document these times; keep in step.
+OnCalendar=Mon..Fri 19:20 Asia/Kolkata
+OnCalendar=Tue..Sat 08:00 Asia/Kolkata
+Persistent=true
+
+[Install]
+WantedBy=timers.target

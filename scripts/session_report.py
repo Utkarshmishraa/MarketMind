@@ -592,6 +592,10 @@ def render(s: dict) -> str:
          f"- Session commit: `{m.get('git_commit')}` · exported {m.get('created_at')} · report generated {s['generated_at']}",
          f"- Missing on the source machine: {', '.join(m.get('missing') or []) or 'nothing'}",
          f"- Journal: {m.get('journal')}", ""]
+    if s.get("labels_missing"):
+        L[2:2] = ["> **OUTCOME LABELS MISSING.** The scoreboard has not (fully) labelled this session's ideas yet "
+                  "(after-close minute bars or scoreboard not finished here). Accuracy and rupee figures below are "
+                  "NOT measured. A rerun at 08:00 next morning replaces this report once the labels exist.", ""]
     live = s.get("live")
     if live:
         L += [f"### Live at {live['at']} (this machine, read-only)", ""]
@@ -738,6 +742,14 @@ def render(s: dict) -> str:
 
 
 # ── main ─────────────────────────────────────────────────────────────────────
+def labels_missing(sb: dict) -> bool:
+    """T-251: True while outcome labels (scoreboard) are absent or unmeasured, so the published report cannot be
+    mistaken for a measured one. The 08:00 rerun of the study task republishes when this is true."""
+    if not sb.get("ran"):
+        return True
+    return bool(sb.get("note")) or (sb.get("entered_mia_trades", 0) > 0 and not any((r.get("labelled") or 0) for r in sb["rows"]))
+
+
 def build(study: Path, live: bool, scoreboard: bool) -> dict:
     manifest = loads((study / "manifest.json").read_text(encoding="utf-8"))
     day = str(manifest.get("session_date") or "")
@@ -763,6 +775,7 @@ def build(study: Path, live: bool, scoreboard: bool) -> dict:
                 c.close()
     summary["scoreboard"] = scoreboard_section(study, day) if scoreboard else {"ran": False, "reason": "--no-scoreboard"}
     summary["live"] = live_section(scrub) if live else None
+    summary["labels_missing"] = labels_missing(summary["scoreboard"])
     return summary
 
 

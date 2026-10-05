@@ -7,15 +7,31 @@
   before anything that restarts services during market hours.
 #>
 [CmdletBinding()]
-param([string]$Distro = 'Ubuntu-22.04', [switch]$Elevated, [switch]$CheckOnly)  # -CheckOnly: report, change nothing
+param([string]$Distro = 'Ubuntu-22.04', [switch]$Elevated, [switch]$CheckOnly,   # -CheckOnly: report, change nothing
+      [switch]$Force, [string]$Reason = '', [string]$ReasonB64 = '')              # T-255: freeze override (typed reason, logged)
 $ErrorActionPreference = 'Continue'
 $root = (Resolve-Path (Join-Path $PSScriptRoot '..')).Path
 $log = Join-Path $env:LOCALAPPDATA 'MarketMind\repair.log'
 New-Item -ItemType Directory -Force (Split-Path $log) | Out-Null
+. (Join-Path $PSScriptRoot 'MarketMind-Policy.ps1')
+
+# T-255 change freeze: Repair restarts services and can restart WSL, so it is refused on a trading day inside the
+# freeze window (deploy/ops.conf) unless -CheckOnly (changes nothing) or -Force -Reason "why" (logged as an incident).
+if ($ReasonB64) { $Reason = [Text.Encoding]::UTF8.GetString([Convert]::FromBase64String($ReasonB64)) }
+$gate = @{ Allowed = $true; ReasonB64 = ''; Frozen = $false }
+if (-not $CheckOnly) {
+  $gate = Invoke-MmFreezeGate -Root $root -Action 'Repair MarketMind' -Force:$Force -Reason $Reason -SkipLog:$Elevated
+  if (-not $gate.Allowed) {
+    Write-Host '  Use -CheckOnly to look without changing anything, run it in the evening release window, or for a real incident: Repair-MarketMind.ps1 -Force -Reason "what is broken"' -ForegroundColor Yellow
+    [void](Read-Host 'Press Enter to close'); exit 3
+  }
+}
 
 $isAdmin = ([Security.Principal.WindowsPrincipal][Security.Principal.WindowsIdentity]::GetCurrent()).IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)
 if (-not $isAdmin -and -not $CheckOnly) {
-  Start-Process powershell.exe -Verb RunAs -ArgumentList @('-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', $PSCommandPath, '-Distro', $Distro, '-Elevated')
+  $relaunch = @('-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', $PSCommandPath, '-Distro', $Distro, '-Elevated')
+  if ($gate.ReasonB64) { $relaunch += @('-Force', '-ReasonB64', $gate.ReasonB64) }
+  Start-Process powershell.exe -Verb RunAs -ArgumentList $relaunch
   exit 0
 }
 try { Start-Transcript -Path $log -Append | Out-Null } catch { }
@@ -31,8 +47,8 @@ function InWsl([string]$cmd) {  # root shell inside WSL; base64 keeps quotes int
   $out = & wsl.exe -d $Distro -u root -- bash -c "echo $b64 | base64 -d | bash" 2>&1
   return @{ code = $LASTEXITCODE; out = (($out | Out-String).Trim()) }
 }
-$ist = [TimeZoneInfo]::ConvertTimeBySystemTimeZoneId([DateTime]::UtcNow, 'India Standard Time')
-$marketHours = $ist.DayOfWeek -notin 'Saturday', 'Sunday' -and $ist.TimeOfDay -ge [TimeSpan]'09:00' -and $ist.TimeOfDay -le [TimeSpan]'15:35'
+# Inside the freeze (same window as the gate above): no WSL update, no AIAD restart, WSL restart only on a typed answer.
+$marketHours = (Get-MmFreeze $root).State -eq 'FROZEN'
 
 Write-Host "`n  MarketMind repair  ($(Get-Date -Format 'dd MMM HH:mm'))`n" -ForegroundColor White
 

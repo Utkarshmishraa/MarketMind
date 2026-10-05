@@ -21,8 +21,19 @@ health() {
       "AIAD API (via web)|http://127.0.0.1:3100/api/aiad/health|" "AIAD Web|http://127.0.0.1:3100/|" \
       "Ollama (local AI)|http://127.0.0.1:11434/api/version|"; do
     IFS='|' read -r name url hdr <<<"$line"; c="$(code "$url" "$hdr")"
-    if [ "$c" = 200 ]; then printf '\033[32m[PASS]\033[0m %s\n' "$name"; else printf '\033[31m[FAIL]\033[0m %s (HTTP %s)\n' "$name" "$c"; bad=1; fi
+    if [ "$c" = 200 ]; then printf '\033[32m[PASS]\033[0m %s\n' "$name"
+    # AIAD / local AI are advisory (R-069): a failure is shown but never fails the platform health (T-255).
+    elif case "$name" in AIAD*|Ollama*) true ;; *) false ;; esac; then printf '\033[33m[WARN]\033[0m %s (HTTP %s) - advisory, not required\n' "$name" "$c"
+    else printf '\033[31m[FAIL]\033[0m %s (HTTP %s)\n' "$name" "$c"; bad=1; fi
   done
+  # Real readiness of the Orchestrator (ADR-2): a failed worker or unwritable database is a FAIL even at HTTP 200.
+  ready="$(curl -s -m 8 http://127.0.0.1:8001/health 2>/dev/null | jq -r 'if has("ready") then (.ready|tostring) else "n/a" end' 2>/dev/null)"
+  case "$ready" in true) printf '\033[32m[PASS]\033[0m MIA Orchestrator ready (workers, database)\n' ;;
+                   false) printf '\033[31m[FAIL]\033[0m MIA Orchestrator not ready (see /health ready_detail)\n'; bad=1 ;; esac
+  # Optional signal collector (:8005): reported only, never required.
+  if [ "$(systemctl is-enabled mia-collector 2>/dev/null)" = enabled ]; then
+    c="$(code http://127.0.0.1:8005/health)"; printf 'Optional mia-collector: %s\n' "$([ "$c" = 200 ] && echo ok || echo "HTTP $c")"
+  fi
   # Which code each service is running (T-088): a process older than the deployed commit needs a restart.
   deployed="$(git -C /opt/mia rev-parse --short HEAD 2>/dev/null || echo unknown)"
   running=""
@@ -41,8 +52,11 @@ health() {
 
 cmd="${1:-status}"; shift || true
 case "$cmd" in
-  status)   systemctl --no-pager --lines=0 status "${UNITS[@]}" marketmind-watchdog.timer 2>/dev/null | grep -E '●|Active:' ;;
+  status)   systemctl --no-pager --lines=0 status "${UNITS[@]}" marketmind-watchdog.timer 2>/dev/null | grep -E '●|Active:'
+            # ADR-12: which kind of machine this is, and whether a change would be refused right now.
+            echo "Machine role: $(python3 "$SUITE_DIR/scripts/mm_policy.py" role 2>/dev/null || echo unknown)  ·  $(python3 "$SUITE_DIR/scripts/mm_policy.py" state 2>/dev/null || echo 'freeze state unknown')" ;;
   health)   health ;;
+  go-no-go) exec bash "$SUITE_DIR/scripts/go-no-go.sh" "$@" ;;   # morning check, changes nothing
   incidents) ls -1t "$INC" 2>/dev/null | head -"${1:-15}" || echo "No incidents recorded." ;;
   incident) f="${1:-}"
             if [ -z "$f" ]; then f="$(ls -1t "$INC"/*.md 2>/dev/null | head -1)"; elif [ ! -f "$f" ]; then f="$INC/$f"; fi
@@ -57,6 +71,22 @@ case "$cmd" in
                              off) rm -f "$MAINT"; echo "Watchdog healing resumed." ;;
                              *) [ -f "$MAINT" ] && echo "maintenance: on ($(cat "$MAINT"))" || echo "maintenance: off" ;; esac ;;
   update)   need_root update
+            # Change freeze (docs/PROCESS.md, deploy/ops.conf): refused 08:30-15:45 IST on a trading day unless
+            # --force-reason "text" (or the Windows tool's base64 form) is given; a forced run is logged as an incident.
+            if [ -z "${MARKETMIND_REEXEC:-}" ]; then
+              pass=()
+              while [ $# -gt 0 ]; do
+                case "$1" in
+                  --force-reason) export MARKETMIND_FORCE_REASON_B64="$(printf '%s' "${2:-}" | base64 -w0)"; shift 2 || shift ;;
+                  --force-reason-b64) export MARKETMIND_FORCE_REASON_B64="${2:-}"; shift 2 || shift ;;
+                  *) pass+=("$1"); shift ;;
+                esac
+              done
+              set -- "${pass[@]}"
+              if [ -f "$SUITE_DIR/scripts/mm_policy.py" ]; then
+                python3 "$SUITE_DIR/scripts/mm_policy.py" check-freeze --action "marketmind update" || exit $?
+              fi
+            fi
             # The update rewrites this very file (it lives in the deployed tree) while bash is still reading it,
             # so run the whole update from a private copy (T-172: the first verify-enabled update ran the old text).
             if [ -z "${MARKETMIND_REEXEC:-}" ]; then
@@ -101,7 +131,16 @@ case "$cmd" in
             [ $# -gt 0 ] || set -- list
             # report <study|latest> [--out DIR]: aggregate REPORT.md + summary.json from an imported study (T-230)
             if [ "$1" = report ]; then shift; exec python3 "$SUITE_DIR/scripts/session_report.py" "$@"; fi
+            # T-251: nightly bundle (the permanent record): bundle [--date D] [--no-wait] [--force] | bundles | bundle-status | bundle-verify
+            case "$1" in
+              bundle)        shift; exec python3 "$SUITE_DIR/scripts/session_bundle.py" run "$@" ;;
+              bundles)       exec python3 "$SUITE_DIR/scripts/session_bundle.py" list ;;
+              bundle-status) shift; exec python3 "$SUITE_DIR/scripts/session_bundle.py" status "$@" ;;
+              bundle-verify) shift; exec python3 "$SUITE_DIR/scripts/session_bundle.py" verify "$@" ;;
+            esac
             exec python3 "$SUITE_DIR/scripts/session_transfer.py" "$@" ;;
+  logs)     # T-251: show [--service X --since .. --grep ..] | coverage | journald-conf [--install] | archive-incidents | archive-ops
+            need_root logs; exec python3 "$SUITE_DIR/scripts/mm_logs.py" "$@" ;;
   attach)   need_root attach   # let AIAD's Repository tab read a project (read-only), default: this MarketMind
             target="${1:-$SUITE_DIR}"
             exec runuser -u mia -- env HOME=/var/lib/mia XDG_DATA_HOME=/var/lib/aiad /opt/aiad/.venv/bin/ai-router attach "$target" ;;
@@ -112,5 +151,5 @@ case "$cmd" in
             sub="${1:-check}"; case "$sub" in check|compare) ;; *) echo "Usage: marketmind ai {check|compare}"; exit 2 ;; esac
             exec runuser -u mia -- env HOME=/var/lib/mia XDG_DATA_HOME=/var/lib/aiad \
               $(grep -hE '^[A-Z_]+=' /etc/aiad/aiad.env 2>/dev/null) /opt/aiad/.venv/bin/ai-router providers "$sub" ;;
-  *) echo "Usage: marketmind {status|health|verify|incidents [N]|incident [file]|watch mia|aiad|start|stop|restart|maintenance [on|off]|update [mia-ref]|perms check|fix|ai check|compare|attach [path]|detach <path>|data status|bootstrap|export|import|session export|import|list|report}"; exit 2 ;;
+  *) echo "Usage: marketmind {status|health|verify|incidents [N]|incident [file]|watch mia|aiad|start|stop|restart|maintenance [on|off]|go-no-go|update [mia-ref] [--force-reason "why"]|perms check|fix|ai check|compare|attach [path]|detach <path>|data status|bootstrap|export|import|session export|import|list|report|bundle|bundles|logs show|coverage}"; exit 2 ;;
 esac

@@ -189,6 +189,38 @@ def stage_tree(src: Path, dst: Path, refused: list[str]) -> None:
             shutil.copy2(p, out, follow_symlinks=False)
 
 
+SLIM_TABLES = (("decision_evidence", "created_at"), ("operational_events", "timestamp"),
+               ("operational_reports", "captured_at"))
+
+
+def slim_copy(db: Path, day: str) -> dict:
+    """T-251 (ADR-4 defect a): the nightly bundle must not carry the whole, ever-growing evidence table every day.
+    In the STAGED COPY only (never the live database) rows outside day-1..day+1 are removed from the big tables
+    (Operations events of the day are exported in full as their own file by the bundle; decision evidence stays in the
+    live database and in the bundles of its own days). The immutability triggers are dropped in the copy so the
+    copy can be reduced; the manifest records kept/total per table."""
+    lo = (date.fromisoformat(day) - timedelta(days=1)).isoformat()
+    hi = (date.fromisoformat(day) + timedelta(days=1)).isoformat()
+    conn = sqlite3.connect(db)
+    report: dict = {}
+    try:
+        existing = {t for (t,) in conn.execute("SELECT name FROM sqlite_master WHERE type='table'")}
+        for (trigger,) in conn.execute("SELECT name FROM sqlite_master WHERE type='trigger'").fetchall():
+            conn.execute(f'DROP TRIGGER IF EXISTS "{trigger}"')
+        for table, col in SLIM_TABLES:
+            if table not in existing:
+                continue
+            total = conn.execute(f'SELECT COUNT(*) FROM "{table}"').fetchone()[0]
+            conn.execute(f'DELETE FROM "{table}" WHERE substr({col},1,10) < ? OR substr({col},1,10) > ?', (lo, hi))
+            kept = conn.execute(f'SELECT COUNT(*) FROM "{table}"').fetchone()[0]
+            report[table] = {"kept": kept, "total": total, "window": [lo, hi]}
+        conn.commit()
+        conn.execute("VACUUM")
+    finally:
+        conn.close()
+    return report
+
+
 def export(args) -> None:
     day = args.date or datetime.now(IST).date().isoformat()
     date.fromisoformat(day)
@@ -214,6 +246,8 @@ def export(args) -> None:
                 missing.append(f"db/{name} ({src})"); continue
             (stage / "db").mkdir(exist_ok=True)
             databases[f"db/{name}"] = backup_db(src, stage / "db" / name)
+            if getattr(args, "slim", False) and name == "orchestrator.sqlite3":
+                databases[f"db/{name}"]["slim"] = slim_copy(stage / "db" / name, day)
             sources[f"db/{name}"] = str(src)
             print(f"  db   {name:28s} {src}  ({sum(databases[f'db/{name}']['tables'].values())} rows)")
         for rel, src in cfg["files"].items():
@@ -405,6 +439,11 @@ def list_(args) -> None:
         die(f"cannot read {root}: run as root (wsl -u root -- marketmind session list)")
     except FileNotFoundError:
         entries = []
+    try:                                    # T-251: nightly bundles are listed first (the permanent record)
+        import session_bundle
+        session_bundle.print_bundles()
+    except Exception as exc:                # a broken archive listing must not hide the imported studies
+        print(f"(bundle listing unavailable: {type(exc).__name__}: {exc})")
     if not entries:
         print(f"No imported studies in {root}."); return
     print(f"{'study':40s} {'session':10s} {'commit':10s} {'files':>5s} {'size':>8s}  imported")
@@ -428,6 +467,7 @@ def main() -> None:
                                  formatter_class=argparse.RawDescriptionHelpFormatter)
     sub = ap.add_subparsers(dest="cmd", required=True)
     e = sub.add_parser("export"); e.add_argument("--date"); e.add_argument("--force", action="store_true")
+    e.add_argument("--slim", action="store_true", help="reduce the big evidence/telemetry tables of the staged copy")
     e.add_argument("file")
     i = sub.add_parser("import"); i.add_argument("file")
     sub.add_parser("list")

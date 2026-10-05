@@ -10,7 +10,7 @@
 #>
 [CmdletBinding()]
 param([string]$Distro = 'Ubuntu-22.04', [string]$File = '', [switch]$NoLive, [switch]$Yes, [switch]$Publish)
-# -Publish (used by the 16:15 scheduled task, see Install-StudySchedule.ps1): commit ONLY the report folder and push
+# -Publish (used by the evening scheduled task (19:45 IST, after the nightly session bundle, T-251) and its 08:00 next-morning rerun, see Install-StudySchedule.ps1): commit ONLY the report folder and push
 # it to develop through the normal pre-push release gate, so the developers get the study without anyone clicking.
 $ErrorActionPreference = 'Continue'
 function Done($code) { Write-Host ''; if (-not $Yes) { [void](Read-Host 'Press Enter to close') }; exit $code }
@@ -42,6 +42,12 @@ function Get-StudyName($path) {
 $root = (Resolve-Path (Join-Path $PSScriptRoot '..')).Path
 $ist = [TimeZoneInfo]::ConvertTimeBySystemTimeZoneId([DateTime]::UtcNow, 'India Standard Time')
 $today = $ist.ToString('yyyy-MM-dd')
+# T-251: before noon IST this is the MORNING RERUN of the previous trading day's study (see below); otherwise today's.
+$rerun = $Publish -and $ist.TimeOfDay -lt [TimeSpan]'12:00'
+if ($rerun) {
+  $prev = $ist.Date.AddDays(-1); while ($prev.DayOfWeek -in 'Saturday', 'Sunday') { $prev = $prev.AddDays(-1) }
+  $today = $prev.ToString('yyyy-MM-dd')
+}
 $folder = Join-Path ([Environment]::GetFolderPath('Desktop')) 'MarketMind-Sessions'
 Write-Host "`n  MarketMind session study`n" -ForegroundColor White
 if ($Publish) {
@@ -50,6 +56,23 @@ if ($Publish) {
   if ($branch -ne 'develop') { Fail "Publishing needs the develop branch (this checkout is on '$branch')." }
   & git -C $root pull --ff-only --quiet origin develop
   if ($LASTEXITCODE -ne 0) { Fail 'git pull failed (local changes?). Nothing was published.' }
+}
+
+# 0. T-251: make sure the nightly bundle exists (a no-op when it is complete; --wait-minutes 0 = do not wait for batches).
+#    The published report is built AFTER the bundle so the scoreboard labels exist; if they are still missing the
+#    report says so and the 08:00 rerun replaces it.
+if ($Publish) {
+  & wsl.exe -d $Distro -u root -- marketmind session bundle --date $today --wait-minutes 0 | ForEach-Object { Write-Host "  $_" }
+}
+if ($rerun) {
+  $summary = Get-ChildItem -Path (Join-Path $root 'evidence\sessions') -Directory -Filter "$today-*" -ErrorAction SilentlyContinue |
+             ForEach-Object { Join-Path $_.FullName 'summary.json' } | Where-Object { Test-Path $_ } | Select-Object -First 1
+  if ($summary -and (Get-Content $summary -Raw) -notmatch '"labels_missing":\s*true') {
+    Write-Host "  The report for $today already has its outcome labels: nothing to redo."; Done 0
+  }
+  # Replace the evening export so the rerun sees the finished data.
+  Get-ChildItem -Path $folder -Filter "mia-*-$today.tgz" -File -ErrorAction SilentlyContinue |
+    ForEach-Object { Rename-Item $_.FullName ($_.Name + '.superseded-' + (Get-Date -Format 'yyyyMMddHHmm')) }
 }
 
 # 1. The session file: today's newest export, or export today's session now.

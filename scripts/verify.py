@@ -33,6 +33,7 @@ SERVICES = [  # unit, health URL
 API_PORTS = {8000: "mia-athena", 8001: "mia-orchestrator", 8002: "mia-tracker", 8004: "mia-insight-data"}
 SKIP = ("refresh", "stream", "events", "sse", "callback", "login", "/ws")
 PAGES = ["/dashboard", "/news", "/session", "/system", "/insight", "/settings", "/orchestrator", "/chart"]
+ADVISORY = {"aiad-api", "aiad-web", "mia-insight-reference", "mia-collector"}   # T-255: never fail or roll back a release
 NEWS = "/news?window_hours={h}&region=ALL&large_only=false&include_us_macro=true&min_sources=1&offset=0&limit=18&refresh=false"
 ORIGINS = ["http://localhost:3000", "http://127.0.0.1:3000"]
 
@@ -75,15 +76,29 @@ def main() -> int:
     installed = [(u, url) for u, url in SERVICES if unit_installed(u)]
     deadline = time.monotonic() + 150
     pending = dict(installed)
-    while pending and time.monotonic() < deadline:
+    # T-255: AIAD, the Insight reference copy and the optional signal collector (:8005) are ADVISORY: reported as
+    # WARN, never a FAIL (a failing verify rolls the release back) and never waited for.
+    while any(u not in ADVISORY for u in pending) and time.monotonic() < deadline:
         for unit, url in list(pending.items()):
             if get(url, 10)[0] == 200:
                 pending.pop(unit)
-        if pending:
+        if any(u not in ADVISORY for u in pending):
             time.sleep(5)
+    advisory_warns: list[str] = []
     for unit, url in installed:
         state = subprocess.run(["systemctl", "is-active", unit], capture_output=True, text=True).stdout.strip()
+        if unit in ADVISORY:
+            up = unit not in pending or get(url, 10)[0] == 200
+            lines.append(f"| {'PASS' if up else 'WARN'} | service {unit} (advisory) | {state} |")
+            print(("\033[32m[PASS]\033[0m " if up else "\033[33m[WARN]\033[0m ") + f"service {unit} (advisory, not required)" + ("" if up else f" — {state}, {url} not answering"))
+            if not up:
+                advisory_warns.append(f"| WARN | service {unit} (advisory) | {state} → not required for the release; see marketmind incidents |")
+            pending.pop(unit, None)
+            continue
         record(unit not in pending, f"service {unit}", f"{state}, {url} not answering 200" if unit in pending else state, unit)
+    if installed and unit_installed("mia-collector"):   # optional signal collector: reported only
+        code = get("http://127.0.0.1:8005/health", 5)[0]
+        print(f"Optional mia-collector: {'ok' if code == 200 else code}")
 
     # 2. every GET route without path parameters: no HTTP 500
     for port, unit in API_PORTS.items():
@@ -134,6 +149,8 @@ def main() -> int:
         except ValueError:
             keys = {}
         unhealthy = [k for k in ("orchestrator", "athena", "tracker") if keys.get(k) != "healthy"]
+        if keys.get("ready") is False:   # WS-A (ADR-2): a failed worker / unwritable database; absent on older builds
+            unhealthy.append(f"not ready {json.dumps(keys.get('ready_detail'))[:120]}")
         record(status == 200 and secs < 8 and not unhealthy, "orchestrator /health (dashboard SERVICE HEALTH)",
                f"HTTP {status} in {secs}s; not healthy: {', '.join(unhealthy) or 'none'}; insight={keys.get('insight')}",
                "mia-orchestrator")
@@ -157,7 +174,7 @@ def main() -> int:
 
     # 7. Machine readiness (WARN only — never fails the release or rolls back). Everything here is per machine and
     # never in git, which is why two machines on the same commit can behave differently; each line names the fix.
-    warns: list[str] = []
+    warns: list[str] = list(advisory_warns)
     data = Path("/opt/marketmind/mia/replay_lab/data")
 
     def warn(ok: bool, check: str, detail: str, fix: str):
@@ -197,6 +214,16 @@ def main() -> int:
     n, a = newest(data / "minute_history" / "minute")
     warn(n > 0 and a is not None and a < 4, "1-minute history (scoreboard, backtest)",
          f"{n} files" + ("" if a is None else f", newest {a:.0f} days old"), "runs nightly (mia-batches); or marketmind data bootstrap")
+    # R-084 signal engine (OPTIONAL: WARN only, so a missing engine can never fail or roll back a release).
+    if unit_installed("mia-collector"):
+        code, _, body = get("http://127.0.0.1:8005/health", 10)
+        try:
+            engine = json.loads(body) if code == 200 else {}
+        except ValueError:
+            engine = {}
+        warn(engine.get("status") == "READY", "signal engine (mia-collector :8005)",
+             f"{engine.get('status', f'HTTP {code}')}: {engine.get('reason', 'no answer')}",
+             "curl -s localhost:8005/health | jq; DISABLED MISSING_PACKAGE: see docs/OPERATIONS.md (signal engine)")
     a = age_days(data / "backtest" / "stats.json")
     warn(a is not None and a < 4, "historical backtest stats (approval cards)", "missing" if a is None else f"{a:.0f} days old",
          "runs nightly at 17:05 (mia-batches); or marketmind data bootstrap")

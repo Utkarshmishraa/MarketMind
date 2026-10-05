@@ -8,8 +8,10 @@ SUITE_DIR="$(cd "$(dirname "$(readlink -f "${BASH_SOURCE[0]}")")/.." && pwd)"
 STATE=/var/lib/marketmind/watchdog
 INCIDENTS=/var/log/marketmind/incidents
 mkdir -p "$STATE" "$INCIDENTS"
-FAIL_LIMIT=3            # consecutive failed HTTP checks (minutes) before a restart
-RESTART_BUDGET=3        # restarts per unit per rolling hour, then hand over to a human
+# Thresholds live in deploy/ops.conf (T-255); the defaults below equal the values written there.
+. "$SUITE_DIR/scripts/watchdog-lib.sh"
+FAIL_LIMIT="$(conf_get READY_FAIL_LIMIT 3)"        # consecutive failed readiness checks (minutes) before a restart
+RESTART_BUDGET="$(conf_get RESTART_BUDGET 3)"      # restarts per unit per rolling hour, then hand over to a human
 now=$(date +%s); stamp=$(date +%Y%m%d-%H%M%S)
 # Maintenance (marketmind stop / maintenance on / migrations): deliberate stops are not "failures".
 # The flag expires after 2 hours so self-healing can never stay off by accident.
@@ -63,6 +65,11 @@ heal() { # unit reason
     fi
     return
   fi
+  # Back-off (ops.conf RESTART_BACKOFF_SECONDS): a unit that keeps failing is not restarted every minute.
+  local last hold; last="$(tail -1 "$STATE/$unit.restarts" 2>/dev/null)"
+  hold="$(backoff_wait_seconds "$(recent_restarts "$unit")" $(( now - ${last:-0} )))"
+  if [ "${last:-0}" -gt 0 ] && [ "$hold" -gt 0 ]; then log "backoff $unit: next restart allowed in ${hold}s ($reason)"; return; fi
+  is_required "$unit" || reason="ADVISORY service (not required for the platform): $reason"
   incident "$unit" auto-restart "$reason; restarting"
   systemctl reset-failed "$unit" 2>/dev/null; systemctl restart "$unit"
   echo "$now" >> "$STATE/$unit.restarts"
@@ -81,22 +88,25 @@ CHECKS=(
   "mia-insight|http://127.0.0.1:4173/|"
   "mia-insight-data|http://127.0.0.1:8004/health|"
   "mia-insight-reference|http://127.0.0.1:4174/|"
+  "mia-collector|http://127.0.0.1:8005/health|"     # OPTIONAL signal collector: healed/reported only if installed and enabled
 )
 
-summary=()
+summary=(); required_bad=()
 for check in "${CHECKS[@]}"; do
   IFS='|' read -r unit url hdr <<<"$check"
   systemctl list-unit-files "$unit.service" >/dev/null 2>&1 || continue          # not installed here
   [ "$(systemctl is-enabled "$unit" 2>/dev/null)" = enabled ] || continue         # deliberately off
   state="$(systemctl is-active "$unit" 2>/dev/null)"
   if [ "$state" != active ] && [ "$state" != activating ]; then
-    heal "$unit" "service is $state"; summary+=("$unit=$state"); continue
+    heal "$unit" "service is $state"; summary+=("$unit=$state"); is_required "$unit" && required_bad+=("$unit"); continue
   fi
-  code="$(http "$url" "$hdr" 10)"
+  code="$(probe "$url" "$hdr" 10)"
   if [ "$code" = 200 ]; then rm -f "$STATE/$unit.fails"; summary+=("$unit=ok"); continue; fi
+  is_required "$unit" && required_bad+=("$unit")
   fails=$(( $(cat "$STATE/$unit.fails" 2>/dev/null || echo 0) + 1 )); echo "$fails" > "$STATE/$unit.fails"
-  summary+=("$unit=http$code($fails/$FAIL_LIMIT)")
-  if [ "$fails" -ge "$FAIL_LIMIT" ]; then rm -f "$STATE/$unit.fails"; heal "$unit" "health check returned HTTP $code for $FAIL_LIMIT minutes"; fi
+  what="HTTP $code"; [ "$code" = 599 ] && what="NOT READY (health says ready=false: failed worker or unwritable database)"
+  summary+=("$unit=$([ "$code" = 599 ] && echo notready || echo "http$code")($fails/$FAIL_LIMIT)")
+  if [ "$fails" -ge "$FAIL_LIMIT" ]; then rm -f "$STATE/$unit.fails"; heal "$unit" "health check: $what for $FAIL_LIMIT minutes"; fi
 done
 
 # ── Advisories (report once per window, never restart) ───────────────────────
@@ -120,7 +130,13 @@ if [ "$(systemctl is-failed mia-batches.service 2>/dev/null)" = failed ]; then
   advise batch-failed 21600 mia-batches "After-close batch run failed. ${batch_detail:-See the Batch page (/batches) and journalctl -u mia-batches.}"
 fi
 
-printf '{"checked_at":"%s","results":"%s"}\n' "$(date -Is)" "${summary[*]}" > /var/lib/marketmind/status.json
+# "platform" reflects REQUIRED services only: AIAD / Insight copies / the optional collector never degrade it.
+printf '{"checked_at":"%s","results":"%s","platform":"%s","required_failing":"%s"}\n' "$(date -Is)" "${summary[*]}" \
+  "$([ "${#required_bad[@]}" -eq 0 ] && echo ok || echo degraded)" "${required_bad[*]:-}" > /var/lib/marketmind/status.json
 # Quiet when healthy: one line per run is enough for the log terminal.
 log "check: ${summary[*]}"
-find "$INCIDENTS" -name '*.md' -mtime +30 -delete 2>/dev/null
+# T-251 (R-077): incident files are archived (compressed, checksummed, verified) BEFORE they leave the folder, once a
+# day; if the archive step fails nothing is deleted. Replaces the old `find ... -mtime +30 -delete`.
+if [ "$(cat /var/lib/marketmind/incident-archive.day 2>/dev/null)" != "$(date +%F)" ]; then
+  if python3 "$SUITE_DIR/scripts/mm_logs.py" archive-incidents >/dev/null 2>&1; then date +%F > /var/lib/marketmind/incident-archive.day; fi
+fi

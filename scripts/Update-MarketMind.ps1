@@ -5,10 +5,12 @@
   1. git pull (fast-forward only; refuses if you have local changes)
   2. wsl -u root -- marketmind update <branch>   (MIA + AIAD rebuilt, services restarted, rolls back if unhealthy)
   3. marketmind health
-  Safe to run any time outside market hours; during market hours it asks first.
+  CHANGE FREEZE (T-255, docs/PROCESS.md): refuses on a trading day between FREEZE_START and FREEZE_END
+  (deploy/ops.conf, default 08:30-15:45 IST). The normal release window is the evening. A real incident can use
+  -Force -Reason "why" (typed, at least 10 characters); the override is logged as an incident.
 #>
 [CmdletBinding()]
-param([string]$Distro = 'Ubuntu-22.04', [switch]$Yes)
+param([string]$Distro = 'Ubuntu-22.04', [switch]$Yes, [switch]$Force, [string]$Reason = '')
 $ErrorActionPreference = 'Continue'
 $root = (Resolve-Path (Join-Path $PSScriptRoot '..')).Path
 function Step($m) { Write-Host "`n> $m" -ForegroundColor Cyan }
@@ -18,12 +20,11 @@ Write-Host "`n  MarketMind update`n" -ForegroundColor White
 $branch = (& git -C $root rev-parse --abbrev-ref HEAD).Trim()
 if ($branch -eq 'HEAD' -or -not $branch) { Write-Host '  Detached checkout: git checkout main, then run this again.' -ForegroundColor Red; Done 1 }
 
-$ist = [TimeZoneInfo]::ConvertTimeBySystemTimeZoneId([DateTime]::UtcNow, 'India Standard Time')
-$marketHours = $ist.DayOfWeek -notin 'Saturday', 'Sunday' -and $ist.TimeOfDay -ge [TimeSpan]'09:00' -and $ist.TimeOfDay -le [TimeSpan]'15:35'
-if ($marketHours -and -not $Yes) {
-  Write-Host '  Market hours: updating restarts the servers for 1-3 minutes.' -ForegroundColor Yellow
-  if ((Read-Host '  Update now anyway? (y/N)') -notmatch '^[yY]') { Done 0 }
-}
+. (Join-Path $PSScriptRoot 'MarketMind-Policy.ps1')
+# -Yes only skips the "press Enter" prompts; it never bypasses the freeze (an unattended run has no typed reason).
+$gate = Invoke-MmFreezeGate -Root $root -Action 'Update MarketMind' -Force:$Force -Reason $(if ($Reason) { $Reason } elseif ($env:MARKETMIND_FORCE_REASON_B64) { [Text.Encoding]::UTF8.GetString([Convert]::FromBase64String($env:MARKETMIND_FORCE_REASON_B64)) } else { '' }) -NonInteractive:$Yes -SkipLog:($env:MARKETMIND_UPDATE_REEXEC -eq '1')
+if (-not $gate.Allowed) { Write-Host '  Run it in the evening release window, or for a real incident: Update-MarketMind.ps1 -Force -Reason "what is broken"' -ForegroundColor Yellow; Done 3 }
+$forceArgs = @(); if ($gate.ReasonB64) { $forceArgs = @('--force-reason-b64', $gate.ReasonB64) }
 
 $lock = Join-Path $root '.git\index.lock'
 if (Test-Path $lock) {
@@ -53,8 +54,9 @@ else {
   # PowerShell already loaded this file before the pull: if the pull changed it, run the new version instead so a
   # single click always uses the latest update logic (the pull inside it is then a no-op).
   if (-not $env:MARKETMIND_UPDATE_REEXEC -and ((& git -C $root diff --name-only "HEAD@{1}" HEAD) -contains 'scripts/Update-MarketMind.ps1')) {
-    $env:MARKETMIND_UPDATE_REEXEC = '1'
-    & powershell.exe -NoProfile -ExecutionPolicy Bypass -File $PSCommandPath @PSBoundParameters
+    $reexecArgs = @{} + $PSBoundParameters; $reexecArgs.Remove('Reason')
+    $env:MARKETMIND_UPDATE_REEXEC = '1'; $env:MARKETMIND_FORCE_REASON_B64 = $gate.ReasonB64   # the new script re-reads the typed reason (spaces do not survive a native argument list)
+    & powershell.exe -NoProfile -ExecutionPolicy Bypass -File $PSCommandPath @reexecArgs
     exit $LASTEXITCODE
   }
 }
@@ -65,7 +67,7 @@ $wslRoot = (& wsl.exe -d $Distro wslpath -a ($root -replace '\\', '/')).Trim()  
 & wsl.exe -d $Distro -u root -- bash "$wslRoot/scripts/preclean-deployed.sh"
 
 Step "Deploy inside WSL (marketmind update $branch)"
-& wsl.exe -d $Distro -u root -- marketmind update $branch
+& wsl.exe -d $Distro -u root -- marketmind update $branch @forceArgs
 $code = $LASTEXITCODE
 if ($code -ne 0) {
   Write-Host "  Update did not complete (exit $code). Details: wsl -d $Distro -u root -- tail -60 /var/log/marketmind-install.log" -ForegroundColor Red
@@ -100,5 +102,7 @@ foreach ($page in 'http://127.0.0.1:3000/news', 'http://127.0.0.1:4173/', 'http:
 & powershell.exe -NoProfile -ExecutionPolicy Bypass -File (Join-Path $root 'scripts\Install-DesktopLauncher.ps1') | Out-Null
 # T-230: the evening study publishes itself (weekdays 16:15 IST), so nobody has to carry files between machines.
 & powershell.exe -NoProfile -ExecutionPolicy Bypass -File (Join-Path $root 'scripts\Install-StudySchedule.ps1') | Out-Null
+# T-255: live machines only: the Windows-side WSL watchdog task (starts WSL/services in market hours; never shuts WSL down).
+& powershell.exe -NoProfile -ExecutionPolicy Bypass -File (Join-Path $root 'scripts\Install-WslWatchdog.ps1') | Out-Null
 if ($bad) { Write-Host "  $bad check(s) failed from Windows. Send this window's text (and 'wsl -u root -- marketmind verify') to the developers." -ForegroundColor Red; Done 1 }
 Done 0

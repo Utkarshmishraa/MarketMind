@@ -1,0 +1,117 @@
+# MarketMind process rules (T-255, R-078)
+
+Binding for the user and every agent. Source: `docs/reviews/2026-10/07-product-pmo.md` sections 3.3 and 4 and the
+user's mandate of 5 Oct 2026 ("stable first; every change has a recorded reason"). Where the PMO report says
+"proposed", this file is the rule once the user has accepted decision D2 (change freeze); the tools already enforce
+the freeze. If a rule here and a tool disagree, the tool is a bug: open a finding.
+
+## 1. Definition of Ready (a ticket may enter Now only when all are true)
+
+1. A requirement id (R-nnn) with one sentence of why. No R-id, no ticket.
+2. Acceptance steps the user can check on the live machine, written as steps and expected result.
+3. Sign-offs on the ticket: PMO go (scope, priority, release); Architect (design decision, or "no design needed");
+   trading-domain researcher with sources if a trading behaviour is touched; the user if the item is on the
+   "only the user decides" list (sections 8 and 9).
+4. Named files/owner, test command, rollback note.
+5. One evening's work or less; otherwise split.
+
+## 2. Definition of Done
+
+1. Tests added; the release gate (`scripts/release-gate.sh`, includes the browser smoke) is green on the exact commit.
+2. Reviewed by an agent that did not write the change, in a fresh context, with the checklist in `SKILL.md`. The
+   reviewer writes what it ran, not only "APPROVED".
+3. Soak: one full replayed session with zero unhandled exceptions and the expected counts.
+4. Deployed to the live machine in the release window (section 3); `marketmind verify` passes.
+5. **User acceptance on the live machine.** Until then the status is AWAITING USER, not DONE.
+
+## 3. Change freeze and release window
+
+| Window (IST) on an NSE trading day | Rule |
+|---|---|
+| 08:30 - 15:45 | **Frozen.** No deploy, restart, repair or config change. `Update MarketMind`, `Repair MarketMind` and `marketmind update` **refuse**. |
+| 15:45 - 20:00 | **Release window.** The one release of the day happens here, after the evening study is published. |
+| 20:00 - 08:30 (evening before a trading day, and early morning) | Allowed with a **warning**: release only if the user can accept it in the next session. A rollback is always allowed. |
+| Weekends, exchange holidays | Open. |
+
+- The window and the holiday calendar are configured once: `deploy/ops.conf` (`FREEZE_START`, `FREEZE_END`,
+  `EVE_WARN_START`) and `mia/config/market_calendar.json`. The Windows tools and the WSL tools read the same two files.
+- **The only exception is a declared incident** (section 6): `Update-MarketMind.ps1 -Force -Reason "what is broken"` or
+  `marketmind update --force-reason "what is broken"`. The reason is typed (at least 10 characters) and is written as an
+  incident (`/var/log/marketmind/incidents/*freeze-force*` and `%LOCALAPPDATA%\MarketMind\incidents`). `-Yes` never
+  bypasses the freeze.
+- Agents may commit to a branch at any time. They never deploy to the live machine outside the release window.
+- **One release per trading day at most.** While R1 is open: Tuesday and Thursday evenings.
+- Sequence: release gate -> deploy to the dev machine -> replay soak -> deploy to the live machine -> `marketmind verify` ->
+  tag `known-good-<date>` only after the next session passes the morning go/no-go and ends without incident.
+- No release on the evening before a session the user cannot attend for acceptance.
+
+## 4. Morning go / no-go (08:30 - 09:00, the user, one screen)
+
+Double-click **Morning Check** (or `wsl -u root -- marketmind go-no-go`). It prints GO or NO-GO with reasons and
+changes nothing: deployed commit equals origin/main and every service runs it; services healthy **and ready**; Kite
+session valid; contract facts fresh; today's F&O ban list loaded; last night's batch chain succeeded; yesterday's
+session bundled; disk space (WSL and the Windows drive); clock sane; Orchestrator in live mode (not test/replay);
+this machine is the live machine. AIAD and the local AI model are shown as warnings and never block.
+**Any red: run the session on the deployed release; do not hot-fix.** The result is logged
+(`/var/log/marketmind/verify/go-no-go-*.md`; a NO-GO also writes an incident).
+
+## 5. Rollback first
+
+Roll back first, diagnose after. Any breach of L1/L3 in session, a failed morning item caused by the release, or the
+user saying "it is worse" -> `marketmind update known-good-<date>` (after 15:45, or as a declared incident inside the
+freeze). No forward-fix during market hours.
+
+## 6. Incident (the only freeze exception)
+
+A required service down and not self-healed in 5 minutes, wrong or stale data shown as live, or a safety rule at risk.
+The **user declares it**; the first action is rollback or stop; the fix is built after 15:45 and released in the
+normal window. Self-healing (watchdog restart on failed readiness with back-off, then hand-over to a human) is not an
+incident by itself; AIAD and the optional signal collector are advisory and never make the platform "degraded".
+
+## 7. WIP limits
+
+IN PROGRESS: 2 tickets total. AWAITING USER: 5; when that queue is full, building stops and agents prepare
+acceptance scripts. One epic at a time per release theme (R1 -> R2 -> R3); nothing from a later release starts while
+an exit criterion of the current one is red. Findings go to Intake as one line (evidence path, severity S1-S4,
+proposed role), are triaged twice a week by the PMO, and become a ticket only through section 1.
+
+## 8. Roles (RACI summary)
+
+R = does the work, A = accountable and decides, C = consulted before, I = informed after.
+
+| Activity | User | PMO | Architect | Tester | Dev | Reviewer |
+|---|---|---|---|---|---|---|
+| Requirement intake (R-id, reason) | **A** | R | C | I | I | I |
+| Go / no-go to start work | C (signs the list) | **A/R** | C | C | I | I |
+| Design decision | I (C if user-visible) | C | **A/R** | C | C | I |
+| Build | I | I | C | I | **A/R** | I |
+| Code review | I | I | C | I | C | **A/R** |
+| Test, soak | I | C | C | **A/R** | C | I |
+| Evening release go / no-go | **A** | R (prepares, recommends) | C (veto on design risk) | C (veto on S1/S2) | I | I |
+| Morning go / no-go | **A/R** | I | I | I | I | I |
+| Config, risk rule or threshold change | **A - only the user** | C | C | C | R (after approval) | C |
+| Mode or switch change (SHADOW -> PAPER/ALERT, gate enforce, forwarding, phone access) | **A/R - only the user** | C | C | C | I | I |
+| Incident | **A** (declares, chooses rollback) | R (log, follow-up) | R (diagnosis) | C | R (rollback) | C |
+| User acceptance | **A/R** | R (script) | I | C | I | I |
+
+Precedence when roles disagree: safety list > user decision > PMO go/no-go (scope, timing) > Architect (design) >
+everyone else. **The PMO go-ahead is mandatory before any build starts and before any release.** The Lead Architect's
+decision is final among agents on design (not on scope, timing, trading rules or safety items). Every agent role is
+the same model family: the only independent gates are the automated release gate and the user's acceptance.
+
+## 9. What AI agents may never decide or do (any role, any urgency)
+
+1. Place, modify or cancel an order, or add code that can.
+2. Change a trading rule or threshold (`risk.yaml`, `ideas.yaml`, `strategies.yaml`, `costs.yaml`, `validation.yaml`,
+   `selection.yaml`, lapse/expiry rules, stop/target/trail formulas, notification budgets). They propose with evidence
+   (T-187); the user approves; the old version stays for rollback.
+3. Switch a mode: SHADOW -> PAPER/ALERT, risk or backtest gate `shadow` <-> `enforce`, Telegram forwarding, phone/LAN access.
+4. Use or reuse holdout sessions, or quote an accuracy/rupee figure the scoreboard did not produce.
+5. Log in to Kite, read, move or print credentials or tokens; commit account figures or raw broker bodies.
+6. Deploy, restart or change config on the live machine inside the freeze; declare an incident; skip the release gate
+   (`--no-verify`); mark the user's acceptance on his behalf.
+7. Delete or prune evidence, logs, archives or recorded sessions; shorten a retention period.
+8. Call a paid or remote AI provider without the user's opt-in for that machine; let AI output approve, rank for
+   approval or auto-promote a trade or a model.
+9. Start work without PMO go and an R-id; change a design the architect decided; edit the Insight original.
+10. Resolve a data inconsistency by tuning a rule, or mark a finding fixed without its evidence path.

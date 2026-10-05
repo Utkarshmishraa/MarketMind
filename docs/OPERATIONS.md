@@ -283,3 +283,132 @@ Wi-Fi for up to 15 minutes (this PC is never affected).
 - Live WebSocket feeds and AIAD (:3100) are not offered over the Wi-Fi; live prices refresh through the page.
 - Check: `wsl -u root -- bash -c '. /etc/mia/mia.conf; bash "$APP_DIR/scripts/web-access.sh" status'`
   and in PowerShell `netsh interface portproxy show v4tov4`.
+
+
+## Keeping all logs: logging, retention and the nightly session bundle (T-251, R-077)
+
+The requirement is that every log needed for post-market analysis is still there afterwards. Three layers do it;
+all values live in one file, `mia/config/logging.yaml` (override any value with `MIA_<SECTION>_<KEY>`).
+
+| Layer | What it holds | Kept |
+|---|---|---|
+| journald | one JSON line per application log record (time, level, service, logger, message, exception type and traceback, request id; credentials redacted) plus systemd/uvicorn lines of `mia-*`, `aiad-*`, `marketmind-*`, `ollama` (covers `mia-collector`) | at least 45 days even at the worst measured volume; up to 120 days |
+| Operations collector (Orchestrator DB) | an index of events (requests, batch events, application warnings with message and traceback) | 14 days hot, then archived |
+| Archive `/var/lib/mia/archive/<yyyy>/<mm>/` | `ops-events-<day>.jsonl.gz`, `ops-reports-<day>…`, `incidents-<day>.tar.gz` (each with a `.sha256`) and `bundle-<day>/` | indefinitely; low disk only warns |
+
+**Numbers, before and after**
+
+| | Before | After |
+|---|---|---|
+| journald | 500 MB / 30 days (a 361 MB storm day pushed a week out; real reach 3 days) | `SystemMaxUse=20480M`, `SystemKeepFree=10240M`, `MaxRetentionSec=120day`: 45 days x 360 MB (worst measured day) = 16.2 GB fits; normal days (17-50 MB) reach the 120 days |
+| Application log messages | discarded (only logger name and exception class were kept) | message and traceback in journald and in Operations (message 2,000 / traceback 6,000 characters, credentials redacted) |
+| Operations rows | deleted after 14 days, no copy | archived (compressed, checksummed, verified) then deleted after 14 days |
+| Incident reports | deleted after 30 days | archived then removed from the folder after 30 days |
+| Operations volume | 34,306 empty `athena.app` INFO rows/day (23 %), every successful request recorded | plain INFO records stay in journald only; fast successful GETs recorded for 25 % (`sampled` says so), errors, writes and slow requests always |
+| Session record | manual export, or 16:15 Windows task (before minute bars and the scoreboard) | bundle after the batches at 19:20 IST, rerun 08:00 next morning if incomplete; study report published at 19:45 |
+
+**Archive-before-prune.** The Orchestrator archives whole UTC days of `operational_events` and `operational_reports`
+older than the window, re-reads the file, compares every row key and only then deletes those rows. If the archive
+cannot be written, nothing is deleted and a warning appears in Operations. The watchdog does the same for incident
+files once a day (`marketmind logs archive-incidents`). Safe to run repeatedly.
+
+**Nightly session bundle** (`marketmind-session-bundle.timer`, Mon-Fri 19:20 IST plus Tue-Sat 08:00 IST):
+waits up to 90 minutes for `market_events`, `insight_archive`, `minute_history` and `scoreboard`, then writes
+`bundle-<day>/` with the session export (Orchestrator DB reduced to day-1..day+1 for the evidence/telemetry tables),
+`journal.jsonl.gz`, `ops_events.jsonl.gz`, `scoreboard/` and `manifest.json` (sha256 of every file, `complete`,
+reasons). A bundle with missing jobs is marked INCOMPLETE and replaced by the next run; a complete bundle is never
+replaced by an incomplete one. If `archive.mirror` (default `/mnt/d/MarketMind-archive/sessions`) is reachable, a
+verified copy is placed there; an unreachable mirror or low free space writes an incident file and never deletes.
+
+**Commands (run inside WSL as root, or `wsl -u root -- marketmind ...`)**
+
+- `marketmind logs coverage` - date range in journald, Operations DB, archive and bundles, gaps and failures.
+- `marketmind logs show --service orchestrator --since "2 hours ago" --grep "error"`; `--day 2026-10-05` reads the
+  bundle when journald no longer has the day.
+- `marketmind session bundles` (also in `marketmind session list`), `session bundle [--date D] [--force]`,
+  `session bundle-status`, `session bundle-verify --all`.
+- `marketmind logs journald-conf [--install]` shows or applies the journald limits (done by every install/update;
+  file `/etc/systemd/journald.conf.d/zz-marketmind.conf`, named to sort after the older `mia.conf`).
+
+**Windows disk.** WSL cannot see the Windows drive's real free space. The mirror check in `marketmind logs coverage`
+reports the free space at the mirror path (`/mnt/d/...`); the launcher/Update scripts and `marketmind verify` should
+add a Windows-side check (WARN below 20 GB) - open item for the verify/launcher workstream.
+
+## Signal engine (R-084, T-240..T-247): the 44/200 EMA pullback collector
+
+`mia-collector` (:8005, loopback) streams ticks from Kite over ONE WebSocket, builds 1m/5m/15m/60m bars, runs the
+44/200 EMA pullback rules and hands each TRIGGERED signal to the Orchestrator. It is **optional**: a missing engine never
+makes the platform unhealthy, fails `marketmind verify` or rolls back an Update. Its numbers are **UNPROVEN and
+UNCALIBRATED** (no backtest or live record on this system yet); it never places orders and never notifies.
+
+**Mode (your decision).** `mia/config/signal_engine.yaml` -> `gateway.mode`:
+`observe` (default) records signals and shows them in the dashboard **Engine strip**, no inbox item; `submit` lets the
+Orchestrator create an approvable idea (family `INTRADAY_44EMA_PULLBACK`, UNPROVEN) in the approval inbox, where the
+usual risk gate applies (with the committed `targets_r[0]=1.0` most signals will be BLOCKED by the 1.5 reward:risk gate: that is the
+fail-closed behaviour, do not widen targets). Flip the file, then `sudo systemctl restart mia-collector`. Telegram stays off.
+
+**CPU only.** The unit sets `CUDA_VISIBLE_DEVICES=""`, 2 threads and `DevicePolicy=closed` (no `/dev/dxg`, no NVIDIA node);
+`signal_engine/guard.py` also refuses to import torch/cupy/cudf. Proof: `curl -s localhost:8005/health | jq .cpu_guard` and
+`systemctl show mia-collector -p DevicePolicy`.
+
+**Packages.** pyarrow, polars, duckdb and numba are installed best-effort by `mia update` (`requirements/signal-engine.optional.txt`,
+constrained by the lock; a failure only warns). Without them `/health` says `DISABLED` / `MISSING_PACKAGE: numba, ...`; fix with
+`sudo -u mia /opt/marketmind/mia/.venv/bin/pip install -c /opt/marketmind/mia/requirements/runtime.lock.txt -r /opt/marketmind/mia/requirements/signal-engine.optional.txt && sudo systemctl restart mia-collector`.
+
+**After an Update (live machine).**
+1. `marketmind verify`: the engine line may be WARN, never FAIL.
+2. `curl -s localhost:8005/health | jq '.status,.reason,.packages,.cpu_guard,.indicator_backend,.warmup'`: expect `READY`, `OK`, four package versions,
+   `cpu_guard.ok: true`, `indicator_backend: "numba"`, `warmup.state: "done"` (warm-up takes about 2-3 minutes after 08:45).
+   Before the 09:15 open `ws` may be `idle`; `session_invalid` means Athena has no Kite token today (log in via MIA Settings).
+3. `free -m` and `.wslconfig`: the engine stays under 400 MB RSS (`rss_mb`), 2 threads.
+4. 09:16: `last_tick_age_s` under 10 and `symbols.ticking` close to `symbols.subscribed`.
+5. Dashboard: Engine strip shows READY, `observe-only`, signals observed/submitted; "Signals today" lists each signal with its eight condition values.
+6. After 15:40: `market_minds/bars_1m/` and `market_minds/ticks/` (under `replay_lab/data/`) hold today's partitions.
+
+**Where data lives.** `replay_lab/data/market_minds/{spool,ticks,bars_1m,state}`; the SQLite state is excluded from `marketmind data export`.
+
+## Change freeze, morning check, self-healing and drills (T-255, R-078)
+
+The rules are in `docs/PROCESS.md`; the numbers are in **one file**, `deploy/ops.conf` (freeze window, disk and clock
+limits, watchdog thresholds and back-off, drill budgets). The holiday calendar is `mia/config/market_calendar.json`.
+
+**Change freeze.** On an NSE trading day, 08:30-15:45 IST, `Update MarketMind`, `Repair MarketMind` and
+`marketmind update` **refuse**. Release window: 15:45-20:00. Between 20:00 and 08:30 before a trading day they warn.
+Real incident only: `Update-MarketMind.ps1 -Force -Reason "what is broken"` (or `wsl -u root -- marketmind update
+--force-reason "what is broken"`); the typed reason (10+ characters) is logged as an incident
+(`marketmind incidents`, `%LOCALAPPDATA%\MarketMind\incidents`). `-Yes` never bypasses it. `Repair-MarketMind.ps1
+-CheckOnly` is always allowed. `marketmind status` prints the machine role and the current freeze state.
+
+**Morning check (08:30-09:00).** Double-click **Morning Check** (or `wsl -u root -- marketmind go-no-go`). One screen,
+GO or NO-GO with reasons and the next action; read-only; logged to `/var/log/marketmind/verify/go-no-go-*.md` (a NO-GO
+also writes an incident). Exit codes: 0 GO, 1 NO-GO, 2 not armed (not the live machine; `--any-machine` to look anyway).
+A WARN never blocks (AI model, "not available in this build" fields, an unreachable clock reference). Any red: run the
+session on the deployed release and fix after 15:45. The mia-collector (:8005) and AIAD are never required.
+
+**Machine role.** Live machines are the names in `deploy/live-machines.txt` (WSL's hostname = the Windows computer
+name); override with `MARKETMIND_ROLE=live|dev` or `MIA_ROLE` in `/etc/mia/mia.conf`. The go/no-go, the evening study
+task and the Windows WSL watchdog only arm on live machines.
+
+**Self-healing.** `watchdog.sh` (every minute) restarts a required service when its readiness fails (`/health` says
+`ready: false`, or no 200) for `READY_FAIL_LIMIT` minutes, with back-off (`RESTART_BACKOFF_SECONDS`) and at most
+`RESTART_BUDGET` restarts an hour, then files a needs-human incident. AIAD, the Insight reference copy and mia-collector
+are healed and reported but never make `platform` degraded in `/var/lib/marketmind/status.json`. The Windows task
+**MarketMind WSL Watchdog** (live machines, every 2 minutes, installed by Update) starts WSL and the services if they
+are down during market hours, logs `%LOCALAPPDATA%\MarketMind\wsl-watchdog.log` and shows a notification; it never
+runs `wsl --shutdown`, `--update` or a restart. `Watch-MarketMindWsl.ps1 -DryRun` shows its decision.
+
+**Fault drills (after 15:45, dev machine or live with `--i-know`).** `wsl -u root -- bash scripts/fault-drill.sh
+[--dry-run] [--only kill9,stop,freeze,db-lock,kite]`: kill -9, stop and SIGSTOP of each required service (restart within
+the budgets in `ops.conf`), a write-locked COPY of the Orchestrator DB, and a mock Kite-invalid that must turn the morning
+check NO-GO. Refuses in market hours. Report: `/var/log/marketmind/drills/drill-<time>.md`.
+
+**Release gate.** `scripts/release-gate.sh` now also runs the dashboard behaviour test (`node --test`), the ops tests and
+a **browser smoke**: Orchestrator and Tracker from the archived commit on spare ports, temp databases, SIMULATED
+fixtures, no Kite (`tests/e2e/`). No Chromium means the gate FAILS; `GATE_ALLOW_NO_BROWSER=1` skips it knowingly.
+
+**Runtime state inside the checkout (ADR-5): design only, nothing moved.** Databases, tokens and data still live under
+`/opt/marketmind`, so a re-clone is not yet a safe repair. Target: `/var/lib/mia/{orchestrator,tracker,athena,replay,
+batch,ops}` and `/var/lib/mia/secrets/kite.env` (600, service user), set through the existing environment variables
+(`ORCHESTRATOR_DB_PATH`, `TRACKER_DB_PATH`, `ATHENA_KITE_ENV_FILE`, ...). Migration (separate PR, outside market hours):
+stop services, copy with checksums, point units at the new paths, start, verify, keep the old copy until a clean
+session, then remove; rollback = point units back. Prerequisite: a restore test from the nightly session bundle.

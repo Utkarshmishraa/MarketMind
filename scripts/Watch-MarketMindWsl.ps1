@@ -1,0 +1,90 @@
+#Requires -Version 5.1
+<#
+.SYNOPSIS
+  Windows-side watchdog for WSL (T-255, ADR-13). The WSL watchdog lives inside the VM it would have to restart, so
+  this scheduled task (live machines only, every WIN_WATCHDOG_INTERVAL_MINUTES, see deploy/ops.conf) checks from
+  Windows, in market hours only, that WSL and the Orchestrator's /health answer. If WSL or the distro is not
+  running, or the services are down, it starts WSL (the launcher's keep-alive) and the MarketMind services, logs
+  an incident and shows a Windows notification.
+  HARD RULES: never `wsl --shutdown`, never `wsl --update`, never a WSL restart. It only STARTS things, and only
+  inside the freeze window (trading day 08:30-15:45 IST); outside it does nothing. It never logs in to Kite.
+  -DryRun prints the decision and changes nothing.
+#>
+[CmdletBinding()]
+param([string]$Distro = 'Ubuntu-22.04', [switch]$DryRun, [switch]$AnyMachine)
+$ErrorActionPreference = 'Continue'
+$root = (Resolve-Path (Join-Path $PSScriptRoot '..')).Path
+. (Join-Path $PSScriptRoot 'MarketMind-Policy.ps1')
+
+# Pure decision (unit-tested): what to do given the facts. Never returns a shutdown/restart/update action.
+function Get-MmWslAction([bool]$MarketHours, [bool]$IsLive, [bool]$WslRunning, [bool]$HealthOk) {
+  if (-not $IsLive) { return 'none-not-live' }
+  if (-not $MarketHours) { return 'none-outside-market-hours' }
+  if (-not $WslRunning) { return 'start-wsl-and-services' }
+  if (-not $HealthOk) { return 'start-services' }
+  return 'none-healthy'
+}
+
+function Test-MmHealth {
+  try {
+    $r = Invoke-WebRequest -UseBasicParsing 'http://127.0.0.1:8001/health' -TimeoutSec 8
+    if ($r.StatusCode -ne 200) { return $false }
+    try { $j = $r.Content | ConvertFrom-Json; if ($j.PSObject.Properties.Name -contains 'ready' -and $j.ready -eq $false) { return $false } } catch { }
+    return $true
+  } catch { return $false }
+}
+
+function Test-MmWslRunning([string]$Distro) {
+  $running = @((& wsl.exe --list --running --quiet 2>$null) -replace "`0", '' | ForEach-Object { $_.Trim() } | Where-Object { $_ })
+  return ($running -contains $Distro)
+}
+
+function Write-MmWatchLog([string]$Message) {
+  $dir = Join-Path $env:LOCALAPPDATA 'MarketMind'
+  New-Item -ItemType Directory -Force $dir | Out-Null
+  $line = "$(Get-Date -Format 'yyyy-MM-dd HH:mm:ss') $Message"
+  Add-Content -Path (Join-Path $dir 'wsl-watchdog.log') -Value $line -Encoding UTF8
+  Write-Host $line
+}
+
+function Show-MmNotice([string]$Text) {
+  try {
+    Add-Type -AssemblyName System.Windows.Forms
+    $n = New-Object System.Windows.Forms.NotifyIcon
+    $n.Icon = [System.Drawing.SystemIcons]::Warning; $n.Visible = $true
+    $n.ShowBalloonTip(15000, 'MarketMind', $Text, [System.Windows.Forms.ToolTipIcon]::Warning)
+    Start-Sleep 3; $n.Dispose()
+  } catch { }
+}
+
+function Invoke-MmWatchdog {
+  $isLive = $AnyMachine -or (Test-MmLiveMachine $root)
+  $frozen = (Get-MmFreeze $root).State -eq 'FROZEN'     # trading day, FREEZE_START..FREEZE_END = market hours
+  $wsl = Test-MmWslRunning $Distro
+  $health = if ($wsl) { Test-MmHealth } else { $false }
+  $action = Get-MmWslAction -MarketHours $frozen -IsLive $isLive -WslRunning $wsl -HealthOk $health
+  if ($action -like 'none-*') { if ($DryRun) { Write-Host "decision: $action" }; return $action }
+  Write-MmWatchLog "WSL watchdog: $action (wsl running=$wsl, health ok=$health)"
+  if ($DryRun) { Write-Host "decision: $action (dry run: nothing changed)"; return $action }
+  $conf = Get-MmConf $root
+  if ($action -eq 'start-wsl-and-services') {
+    # The launcher's keep-alive (root shell that sleeps) keeps the distro and systemd up.
+    Start-Process wsl.exe -ArgumentList @('-d', $Distro, '-u', 'root', '--', 'sh', '-c', 'exec sleep infinity') -WindowStyle Hidden
+    Start-Sleep 8
+  }
+  & wsl.exe -d $Distro -u root -- systemctl start marketmind.target mia-athena mia-orchestrator mia-tracker mia-client mia-insight-data marketmind-watchdog.timer 2>&1 | Out-Null
+  $deadline = (Get-Date).AddSeconds([int]$conf.WIN_WATCHDOG_START_WAIT_SECONDS)
+  $ok = $false
+  while ((Get-Date) -lt $deadline -and -not $ok) { Start-Sleep 5; $ok = Test-MmHealth }
+  $dir = Join-Path $env:LOCALAPPDATA 'MarketMind\incidents'
+  New-Item -ItemType Directory -Force $dir | Out-Null
+  $result = if ($ok) { 'services answered again' } else { 'services still not answering - the user must look (marketmind health)' }
+  @("# Incident: Windows watchdog - $action", '', "- When: $(Get-Date -Format 'yyyy-MM-dd HH:mm:ss') ($env:COMPUTERNAME)", "- WSL running: $wsl; Orchestrator /health ok: $health",
+    "- Action: $action (no wsl --shutdown / update / restart is ever run here)", "- Result: $result") |
+    Set-Content -Path (Join-Path $dir ((Get-Date -Format 'yyyyMMdd-HHmmss') + '-wsl-watchdog.md')) -Encoding UTF8
+  Write-MmWatchLog "WSL watchdog result: $result"
+  Show-MmNotice "WSL/services were not running during market hours: $result"
+  return $action
+}
+
+if ($MyInvocation.InvocationName -ne '.') { [void](Invoke-MmWatchdog) }

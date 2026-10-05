@@ -1,0 +1,34 @@
+#!/usr/bin/env bash
+# Pure helpers of scripts/watchdog.sh (T-255), sourced so tests/ops/test_watchdog_lib.sh can exercise them without
+# systemd. Needs: $SUITE_DIR (or $OPS_CONF), curl, jq.
+
+# conf_get KEY DEFAULT - value from deploy/ops.conf (one place for every threshold), else the default.
+conf_get() {
+  local file="${OPS_CONF:-${SUITE_DIR:-.}/deploy/ops.conf}" v
+  v="$(grep -E "^$1=" "$file" 2>/dev/null | tail -1 | cut -d= -f2- | sed -e 's/^"//' -e 's/"$//' -e "s/^'//" -e "s/'\$//")"
+  echo "${v:-$2}"
+}
+
+# is_required UNIT - units whose failure makes the platform degraded. AIAD, the Insight copies and the optional
+# signal collector are advisory (R-069): they are healed and reported but never mark the platform degraded.
+is_required() { case "$1" in mia-athena|mia-orchestrator|mia-tracker|mia-client|mia-insight-data) return 0 ;; *) return 1 ;; esac; }
+
+# probe URL [HEADER] [TIMEOUT] - prints the HTTP code; prints 599 when a 200 answer is JSON that says "ready": false
+# (WS-A /health: failed worker, unwritable database). So the watchdog restarts on failed READINESS, not only on
+# a dead process or non-200.
+probe() {
+  local out code body
+  out="$(curl -s -m "${3:-10}" -w '\n%{http_code}' ${2:+-H "$2"} "$1" 2>/dev/null)" || { echo 000; return; }
+  code="${out##*$'\n'}"; body="${out%$'\n'*}"
+  if [ "$code" = 200 ] && [ "${body:0:1}" = "{" ] && printf '%s' "$body" | jq -e 'type=="object" and (.ready == false)' >/dev/null 2>&1; then echo 599; else echo "$code"; fi
+}
+
+# backoff_wait_seconds RESTARTS_IN_LAST_HOUR SECONDS_SINCE_LAST_RESTART - seconds still to wait (0 = restart now).
+# RESTART_BACKOFF_SECONDS (ops.conf) lists the minimum gap before the 1st, 2nd, 3rd ... restart in the hour.
+backoff_wait_seconds() {
+  local n="$1" since="$2" list gap i=0
+  read -r -a list <<<"$(conf_get RESTART_BACKOFF_SECONDS "0 120 600")"
+  [ "$n" -ge "${#list[@]}" ] && i=$(( ${#list[@]} - 1 )) || i=$n
+  gap="${list[$i]:-0}"
+  [ "$since" -ge "$gap" ] && echo 0 || echo $(( gap - since ))
+}

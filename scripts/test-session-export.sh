@@ -151,5 +151,24 @@ python3 "$PY" import "$T/out/trav.tgz" > /dev/null 2>&1; rc=$?
 check "path traversal entry refused" "[ $rc -ne 0 ] && [ ! -e '$T/escape.txt' ] && [ ! -e '$STUDY/../escape.txt' ]"
 
 kill "$WRITER" 2>/dev/null; wait "$WRITER" 2>/dev/null; WRITER=""
+# T-251: --slim reduces the big tables of the STAGED copy only; the live database keeps every row.
+python3 - "$T/custom/orch.sqlite3" <<'PY'
+import sqlite3, sys
+c = sqlite3.connect(sys.argv[1]); c.execute("CREATE TABLE IF NOT EXISTS decision_evidence(decision_id TEXT PRIMARY KEY, created_at TEXT, payload_json TEXT)")
+c.execute("CREATE TRIGGER IF NOT EXISTS ev_no_del BEFORE DELETE ON decision_evidence BEGIN SELECT RAISE(ABORT,'immutable'); END")
+for d, n in (("2026-09-20", 4), ("2026-10-05", 2)):
+    for i in range(n): c.execute("INSERT OR IGNORE INTO decision_evidence VALUES (?,?,?)", (f"{d}-{i}", f"{d}T05:00:00+00:00", "x"))
+c.commit(); c.close()
+PY
+python3 "$PY" export --slim --date "$D" "$T/out/slim.tgz" > "$T/slim.log" 2>&1; rc=$?
+check "T-251: slim export succeeds" "[ $rc -eq 0 ]"
+check "T-251: slim copy keeps only the session window; live DB keeps all rows" "python3 - '$T/out/slim.tgz' '$T/custom/orch.sqlite3' <<'PY'
+import io, sqlite3, sys, tarfile, tempfile, os
+tar = tarfile.open(sys.argv[1]); m = next(x for x in tar.getmembers() if x.name.endswith('db/orchestrator.sqlite3'))
+f = tempfile.NamedTemporaryFile(delete=False); f.write(tar.extractfile(m).read()); f.close()
+kept = sqlite3.connect(f.name).execute('SELECT COUNT(*) FROM decision_evidence').fetchone()[0]
+live = sqlite3.connect(sys.argv[2]).execute('SELECT COUNT(*) FROM decision_evidence').fetchone()[0]
+os.unlink(f.name); sys.exit(0 if (kept, live) == (2, 6) else 1)
+PY"
 echo; echo "session export tests: $pass passed, $fail failed"
 [ "$fail" -eq 0 ]

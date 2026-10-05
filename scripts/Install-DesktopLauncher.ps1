@@ -52,6 +52,8 @@ $icons = @(
   @('Import MarketMind Session', 'Import-MarketMind-Session.cmd', 'Import a session file exported on another machine for the study', 46),
   # T-230: export if needed + import + aggregate report into evidence\sessions\ in one click.
   @('Study MarketMind Session', 'Study-MarketMind-Session.cmd', 'After the market: build today''s session study report for Claude to review', 22),
+  # T-255: one click before the open: GO / NO-GO with reasons (read-only).
+  @('Morning Check', 'Morning-Check.cmd', 'Before the open: GO / NO-GO for today''s session with reasons (changes nothing)', 144),
   # T-231: phone access on the home Wi-Fi only (login required); both ask for administrator.
   @('Enable Phone Access', 'Enable-Phone-Access.cmd', 'Open MIA from the phone on the home Wi-Fi (login screen; Private network only)', 17),
   @('Disable Phone Access', 'Disable-Phone-Access.cmd', 'Switch phone access off (removes the port proxy and the firewall rule)', 131))

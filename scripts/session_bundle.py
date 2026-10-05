@@ -1,0 +1,466 @@
+#!/usr/bin/env python3
+"""Nightly session bundle (T-251, ADR-4, R-077): the permanent, complete record of one trading session.
+
+    marketmind session bundle [--date YYYY-MM-DD] [--no-wait] [--force]    (root; run by the systemd timer)
+    marketmind session bundles                                              (list bundles)
+    marketmind session bundle-status [--date D]                             (JSON: exists / complete / reasons)
+    marketmind session bundle-verify [--date D | --all]                     (re-check every sha256)
+
+Runs AFTER the after-close batches (waits up to bundle.wait_minutes for the jobs in config/logging.yaml
+`bundle.required_jobs` to finish for that session; the systemd timer fires at 19:20 IST and again at 08:00 the
+next morning). Writes <archive.root>/<yyyy>/<mm>/bundle-<day>/ :
+
+    session-<host>-<day>.tgz      the existing `session export` (slimmed copy of the Orchestrator DB: evidence and
+                                  Operations rows of other days are NOT repeated; Tracker DB, notes, Insight archive,
+                                  batch state, incidents, verify reports, journal.txt)
+    journal.jsonl.gz              that day's journald (JSON lines, credentials redacted)
+    ops_events.jsonl.gz           that day's Operations events in full
+    scoreboard/                   replay_lab/reports/scoreboard_<day>_*   (outcome labels)
+    manifest.json                 sha256 + size of every file, `complete`, `incomplete_reasons`, batch status
+
+Retention is indefinite. Low free space only WARNS (incident file + error log); nothing is ever deleted to make
+room. An optional mirror (archive.mirror, e.g. /mnt/d/MarketMind-archive/sessions) receives a verified copy.
+A complete bundle is never replaced by an incomplete one; an incomplete bundle is replaced by the next run.
+
+Test overrides: SESSION_ARCHIVE_ROOT, SESSION_MIRROR, SESSION_LOG_DIR, SESSION_JOURNAL=0, BUNDLE_BATCHES_ACTIVE=0|1,
+SESSION_MIA_DIR (where the market_observability package lives), MIA_LOG_CONFIG, plus session_transfer's overrides.
+"""
+from __future__ import annotations
+
+import argparse
+import gzip
+import json
+import os
+import re
+import shutil
+import sqlite3
+import subprocess
+import sys
+import time
+import urllib.parse
+from datetime import date, datetime, time as dtime, timedelta, timezone
+from pathlib import Path
+
+HERE = Path(__file__).resolve().parent
+sys.path.insert(0, str(HERE))
+sys.path.insert(0, os.getenv("SESSION_MIA_DIR") or str(HERE.parent / "mia"))
+
+import session_transfer as st  # noqa: E402
+from market_observability import settings  # noqa: E402
+from market_observability.archive import disk_free_gb, month_dir, sha256_file  # noqa: E402
+
+IST = st.IST
+FORMAT = "marketmind-session-bundle/1"
+TERMINAL = {"SUCCESS", "FAILED", "TIMEOUT", "SKIPPED"}
+
+
+def archive_root() -> Path:
+    return Path(os.getenv("SESSION_ARCHIVE_ROOT") or settings.get("archive", "root"))
+
+
+def mirror_root() -> Path | None:
+    value = os.getenv("SESSION_MIRROR", settings.get("archive", "mirror"))
+    return Path(value) if value else None
+
+
+def bundle_dir(root: Path, day: str) -> Path:
+    return month_dir(root, day) / f"bundle-{day}"
+
+
+def read_manifest(folder: Path) -> dict | None:
+    try:
+        return json.loads((folder / "manifest.json").read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return None
+
+
+# ── telemetry + incidents ────────────────────────────────────────────────────
+class Reporter:
+    """Operations events through market_observability (service BATCH_SCHEDULER) and an incident file for WARN."""
+    def __init__(self) -> None:
+        self.client = None
+        try:
+            import logging
+            from market_observability.client import configure
+            self.client = configure("BATCH_SCHEDULER")
+            self.log = logging.getLogger("session_bundle")
+        except Exception:   # reporting must never stop the bundle
+            import logging
+            self.log = logging.getLogger("session_bundle")
+
+    def info(self, event: str, **fields) -> None:
+        self.log.info(event, extra={"athena_event": event, "athena_fields": fields})
+
+    def warn(self, day: str, kind: str, text: str) -> None:
+        self.log.error("session_bundle_%s: %s", kind, text,
+                       extra={"athena_event": f"session_bundle_{kind}", "athena_fields": {"session": day}})
+        folder = Path(os.getenv("SESSION_LOG_DIR", "/var/log/marketmind")) / "incidents"
+        try:
+            folder.mkdir(parents=True, exist_ok=True)
+            path = folder / f"{day.replace('-', '')}-000000-session-bundle-{kind}.md"
+            if not path.exists():
+                path.write_text(f"# Session bundle {kind} ({day})\n\n{text}\n\nNothing was deleted.\n", encoding="utf-8")
+        except OSError:
+            pass
+
+    def close(self) -> None:
+        if self.client:
+            try:
+                self.client.close()
+            except Exception:
+                pass
+
+
+# ── gates ────────────────────────────────────────────────────────────────────
+def batch_status(cfg: dict, day: str, required: list[str]) -> dict[str, str]:
+    path = cfg["files"]["batch_scheduler/state.json"]
+    try:
+        jobs = json.loads(Path(path).read_text(encoding="utf-8")).get("jobs", {})
+    except (OSError, ValueError):
+        jobs = {}
+    return {name: (jobs.get(name, {}).get(day, {}) or {}).get("status", "MISSING") for name in required}
+
+
+def batches_active() -> bool:
+    forced = os.getenv("BUNDLE_BATCHES_ACTIVE")
+    if forced is not None:
+        return forced == "1"
+    try:
+        res = subprocess.run(["systemctl", "is-active", "mia-batches.service"], capture_output=True, text=True)
+        return res.stdout.strip() in ("active", "activating")
+    except OSError:
+        return False
+
+
+def wait_for_batches(cfg: dict, day: str, required: list[str], minutes: float) -> dict[str, str]:
+    deadline = time.monotonic() + minutes * 60
+    while True:
+        status = batch_status(cfg, day, required)
+        pending = [j for j, s in status.items() if s not in TERMINAL]
+        if not pending and not batches_active():
+            return status
+        if time.monotonic() >= deadline:
+            return status
+        time.sleep(min(60, max(1, deadline - time.monotonic())))
+
+
+# ── content ──────────────────────────────────────────────────────────────────
+def day_bounds_utc(day: str) -> tuple[str, str]:
+    start = datetime.combine(date.fromisoformat(day), dtime.min, IST).astimezone(timezone.utc)
+    return start.isoformat(), (start + timedelta(days=1)).isoformat()
+
+
+def write_journal(day: str, cfg: dict, dst: Path) -> dict:
+    if os.getenv("SESSION_JOURNAL", "1") == "0":
+        return {"status": "skipped", "note": "SESSION_JOURNAL=0", "lines": 0}
+    if not shutil.which("journalctl"):
+        return {"status": "unavailable", "note": "journalctl not found", "lines": 0}
+    start = datetime.combine(date.fromisoformat(day), dtime.min, IST)
+    cmd = ["journalctl", "--no-pager", "-o", "json", "--since", f"@{int(start.timestamp())}",
+           "--until", f"@{int((start + timedelta(days=1)).timestamp())}"]
+    for unit in settings.get("journald", "units"):
+        cmd += ["-u", unit]
+    lines = redacted = 0
+    with subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, errors="replace") as proc, \
+            gzip.GzipFile(dst, "wb", mtime=0) as out:
+        for line in proc.stdout:
+            new, n = st.REDACT.subn(lambda m: m.group(1) + m.group(2) + "<redacted>", line.rstrip("\n"))
+            redacted += n
+            out.write((new + "\n").encode())
+            lines += 1
+        err = proc.stderr.read().strip()
+    note = f"{lines} lines, {redacted} credential-like values redacted" + (f"; journalctl: {err[:200]}" if err else "")
+    return {"status": "ok" if lines else "empty", "note": note, "lines": lines}
+
+
+def write_ops_events(day: str, cfg: dict, dst: Path) -> dict:
+    src = cfg["databases"]["orchestrator.sqlite3"]
+    if not Path(src).is_file():
+        return {"status": "missing", "rows": 0, "note": f"{src} not found"}
+    lo, hi = day_bounds_utc(day)
+    uri = "file:" + urllib.parse.quote(str(src)) + "?mode=ro"
+    conn = sqlite3.connect(uri, uri=True, timeout=30)
+    rows = 0
+    try:
+        conn.execute("PRAGMA busy_timeout=30000")
+        if not conn.execute("SELECT 1 FROM sqlite_master WHERE name='operational_events'").fetchone():
+            return {"status": "missing", "rows": 0, "note": "no operational_events table"}
+        with gzip.GzipFile(dst, "wb", mtime=0) as out:
+            for row in conn.execute("SELECT event_id, timestamp, service, event, payload FROM operational_events "
+                                    "WHERE timestamp >= ? AND timestamp < ? ORDER BY timestamp", (lo, hi)):
+                out.write((json.dumps({"event_id": row[0], "timestamp": row[1], "service": row[2], "event": row[3],
+                                       "payload": row[4]}, ensure_ascii=False) + "\n").encode())
+                rows += 1
+    finally:
+        conn.close()
+    return {"status": "ok" if rows else "empty", "rows": rows}
+
+
+def copy_scoreboard(day: str, cfg: dict, dst: Path) -> list[str]:
+    reports = Path(cfg["app_dir"]) / "replay_lab" / "reports"
+    found = sorted(p for p in reports.glob(f"scoreboard_{day}_*") if p.is_file() and not p.is_symlink())
+    for p in found:
+        dst.mkdir(parents=True, exist_ok=True)
+        shutil.copy2(p, dst / p.name)
+    return [p.name for p in found]
+
+
+def file_entries(stage: Path) -> list[dict]:
+    return [{"path": p.relative_to(stage).as_posix(), "sha256": sha256_file(p), "bytes": p.stat().st_size}
+            for p in sorted(stage.rglob("*")) if p.is_file() and p.name != "manifest.json"]
+
+
+def verify_folder(folder: Path) -> list[str]:
+    manifest = read_manifest(folder)
+    if manifest is None:
+        return ["manifest.json missing or unreadable"]
+    bad = []
+    listed = {f["path"]: f for f in manifest.get("files", [])}
+    present = {p.relative_to(folder).as_posix() for p in folder.rglob("*") if p.is_file()}
+    present -= {"manifest.json", "mirror-status.json"}
+    bad += [f"missing {p}" for p in sorted(listed.keys() - present)]
+    bad += [f"unlisted {p}" for p in sorted(present - listed.keys())]
+    for rel, f in listed.items():
+        p = folder / rel
+        if p.is_file() and (p.stat().st_size != f["bytes"] or sha256_file(p) != f["sha256"]):
+            bad.append(f"checksum mismatch {rel}")
+    return bad
+
+
+def chown_tree(path: Path, owner: str) -> None:
+    if os.geteuid() != 0:
+        return
+    try:
+        for p in [path, *path.rglob("*")]:
+            shutil.chown(p, owner, owner)
+    except (LookupError, OSError):
+        pass
+
+
+def mirror(folder: Path, day: str, rep: Reporter) -> dict:
+    target_root = mirror_root()
+    if target_root is None:
+        return {"status": "not configured"}
+    anchor = target_root
+    while not anchor.exists() and anchor != anchor.parent:
+        anchor = anchor.parent
+    if not target_root.parent.exists():
+        msg = f"mirror {target_root} unavailable (is the Windows drive mounted in WSL?)"
+        rep.warn(day, "mirror-unavailable", msg)
+        return {"status": "unavailable", "note": msg}
+    free = disk_free_gb(target_root)
+    need = float(settings.get("archive", "mirror_min_free_gb"))
+    if free is not None and free < need:
+        rep.warn(day, "mirror-low-space", f"only {free:.1f} GB free at {target_root} (warn below {need:.0f} GB)")
+    final = bundle_dir(target_root, day)
+    tmp = final.with_name(final.name + ".incoming")
+    try:
+        shutil.rmtree(tmp, ignore_errors=True)
+        final.parent.mkdir(parents=True, exist_ok=True)
+        shutil.copytree(folder, tmp)
+        bad = verify_folder(tmp)
+        if bad:
+            shutil.rmtree(tmp, ignore_errors=True)
+            msg = "mirror copy failed verification: " + "; ".join(bad[:5])
+            rep.warn(day, "mirror-failed", msg)
+            return {"status": "failed", "note": msg}
+        if final.exists():
+            shutil.rmtree(final)
+        os.replace(tmp, final)
+    except OSError as exc:
+        shutil.rmtree(tmp, ignore_errors=True)
+        msg = f"mirror copy failed: {type(exc).__name__}: {exc}"
+        rep.warn(day, "mirror-failed", msg)
+        return {"status": "failed", "note": msg}
+    return {"status": "verified", "path": str(final), "at": datetime.now(IST).isoformat(timespec="seconds")}
+
+
+# ── run ──────────────────────────────────────────────────────────────────────
+def default_day() -> str:
+    """Latest weekday session at or before today (IST)."""
+    d = datetime.now(IST).date()
+    if datetime.now(IST).time() < dtime(15, 30) and d.weekday() < 5:
+        d -= timedelta(days=1)
+    while d.weekday() >= 5:
+        d -= timedelta(days=1)
+    return d.isoformat()
+
+
+def run(args) -> int:
+    day = args.date or default_day()
+    date.fromisoformat(day)
+    root = archive_root()
+    final = bundle_dir(root, day)
+    rep = Reporter()
+    try:
+        old = read_manifest(final)
+        if old and old.get("complete") and not args.force:
+            print(f"bundle {day}: already complete at {final}; nothing to do (--force to rebuild)")
+            return 0
+        cfg = st.discover(day)
+        required = list(settings.get("bundle", "required_jobs"))
+        status = (batch_status(cfg, day, required) if args.no_wait else
+                  wait_for_batches(cfg, day, required, float(args.wait_minutes if args.wait_minutes is not None
+                                                             else settings.get("bundle", "wait_minutes"))))
+        free = disk_free_gb(root)
+        min_free = float(settings.get("archive", "min_free_gb"))
+        if free is not None and free < min_free:
+            rep.warn(day, "low-disk", f"only {free:.1f} GB free at {root} (warning below {min_free:.0f} GB). "
+                     "Bundles are kept indefinitely: free space or move the archive root (config/logging.yaml).")
+        root.mkdir(parents=True, exist_ok=True)
+        incoming = root / f".incoming-{day}"
+        shutil.rmtree(incoming, ignore_errors=True)
+        incoming.mkdir(parents=True)
+        reasons: list[str] = []
+        try:
+            host = re.sub(r"[^A-Za-z0-9._-]", "-", __import__("socket").gethostname())[:64] or "host"
+            tgz = incoming / f"session-{host}-{day}.tgz"
+            try:
+                st.export(argparse.Namespace(date=day, file=str(tgz), force=True, slim=True))
+            except SystemExit as exc:
+                raise RuntimeError(f"session export failed (exit {exc.code})") from exc
+            journal = write_journal(day, cfg, incoming / "journal.jsonl.gz")
+            ops = write_ops_events(day, cfg, incoming / "ops_events.jsonl.gz")
+            scoreboard = copy_scoreboard(day, cfg, incoming / "scoreboard")
+            for job, s in status.items():
+                if s != "SUCCESS":
+                    reasons.append(f"batch job {job} for {day}: {s}")
+            if journal["status"] in ("unavailable",) or journal["status"] == "skipped" and os.getenv("BUNDLE_STRICT"):
+                reasons.append(f"journal: {journal['note']}")
+            if not scoreboard:
+                reasons.append("no scoreboard output for the session (outcome labels missing)")
+            if ops["status"] == "missing":
+                reasons.append(f"operations events: {ops.get('note')}")
+            manifest = {"format": FORMAT, "session_date": day, "hostname": __import__("socket").gethostname(),
+                        "created_at": datetime.now(IST).isoformat(timespec="seconds"),
+                        "complete": not reasons, "incomplete_reasons": reasons, "batch_status": status,
+                        "journal": journal, "operations_events": ops, "scoreboard_files": scoreboard,
+                        "retention": "indefinite (never pruned; low disk only warns)",
+                        "contains_personal_data": True, "files": file_entries(incoming)}
+            (incoming / "manifest.json").write_text(json.dumps(manifest, indent=1), encoding="utf-8")
+            bad = verify_folder(incoming)
+            if bad:
+                raise RuntimeError("bundle failed verification: " + "; ".join(bad[:5]))
+            final.parent.mkdir(parents=True, exist_ok=True)
+            previous = final.with_name(final.name + ".replaced")
+            if final.exists():
+                os.replace(final, previous)          # an incomplete bundle (or --force); kept until the new one is in
+            os.replace(incoming, final)
+            shutil.rmtree(previous, ignore_errors=True)
+        except BaseException:
+            shutil.rmtree(incoming, ignore_errors=True)
+            raise
+        if os.geteuid() == 0:                        # directories created by root must stay writable by the service user
+            for d in (root, final.parent.parent, final.parent):
+                try:
+                    shutil.chown(d, cfg["owner"], cfg["owner"])
+                except (LookupError, OSError):
+                    pass
+        mirror_status = mirror(final, day, rep)
+        (final / "mirror-status.json").write_text(json.dumps(mirror_status, indent=1), encoding="utf-8")
+        chown_tree(final, cfg["owner"])
+        total = sum(f["bytes"] for f in manifest["files"])
+        rep.info("session_bundle_written", session=day, complete=manifest["complete"], bytes=total,
+                 mirror=mirror_status.get("status"), reasons=len(reasons))
+        print(f"bundle {day}: {final} ({total / 1048576:.1f} MiB, {len(manifest['files'])} files, "
+              f"{'COMPLETE' if manifest['complete'] else 'INCOMPLETE'}; mirror: {mirror_status.get('status')})")
+        for r in reasons:
+            print(f"  [WARN] {r}")
+        if reasons:
+            print("  The next run (08:00 next morning, or `marketmind session bundle --date "
+                  f"{day}`) replaces this bundle once the missing jobs have finished.")
+        return 0
+    finally:
+        rep.close()
+
+
+# ── list / status / verify ───────────────────────────────────────────────────
+def list_bundles(root: Path | None = None) -> list[dict]:
+    root = Path(root or archive_root())
+    out = []
+    for folder in sorted(root.glob("*/*/bundle-*")):
+        m = re.fullmatch(r"bundle-(\d{4}-\d{2}-\d{2})", folder.name)
+        if not m or not folder.is_dir():
+            continue
+        manifest = read_manifest(folder) or {}
+        try:
+            mirror_state = json.loads((folder / "mirror-status.json").read_text(encoding="utf-8")).get("status", "?")
+        except (OSError, ValueError):
+            mirror_state = "?"
+        out.append({"day": m.group(1), "path": str(folder), "complete": bool(manifest.get("complete")),
+                    "readable": bool(manifest), "files": len(manifest.get("files", [])),
+                    "bytes": sum(f["bytes"] for f in manifest.get("files", [])),
+                    "created_at": manifest.get("created_at", "?"), "mirror": mirror_state,
+                    "reasons": manifest.get("incomplete_reasons", [])})
+    return out
+
+
+def print_bundles() -> None:
+    root = archive_root()
+    if not root.exists():
+        return
+    bundles = list_bundles(root)
+    if not bundles:
+        print(f"No session bundles yet in {root} (the first one is written after the next session).")
+        return
+    print(f"Session bundles in {root} (kept indefinitely):")
+    print(f"  {'session':10s} {'state':10s} {'files':>5s} {'size':>8s}  {'mirror':12s} created")
+    for b in bundles:
+        state = "complete" if b["complete"] else ("INCOMPLETE" if b["readable"] else "UNREADABLE")
+        print(f"  {b['day']:10s} {state:10s} {b['files']:5d} {b['bytes'] / 1048576:7.1f}M  {b['mirror']:12s} {b['created_at']}")
+        for r in b["reasons"]:
+            print(f"      - {r}")
+    print()
+
+
+def status(args) -> int:
+    day = args.date or default_day()
+    folder = bundle_dir(archive_root(), day)
+    manifest = read_manifest(folder)
+    print(json.dumps({"session": day, "exists": manifest is not None, "complete": bool(manifest and manifest.get("complete")),
+                      "reasons": (manifest or {}).get("incomplete_reasons", []), "path": str(folder)}))
+    return 0 if manifest and manifest.get("complete") else 3
+
+
+def verify(args) -> int:
+    root = archive_root()
+    targets = list_bundles(root) if args.all or not args.date else [b for b in list_bundles(root) if b["day"] == args.date]
+    if not targets:
+        print("no bundle to verify")
+        return 2
+    rc = 0
+    for b in targets:
+        bad = verify_folder(Path(b["path"]))
+        print(f"{b['day']}: {'OK' if not bad else 'FAILED'}")
+        for line in bad:
+            print(f"   {line}")
+        rc = rc or (1 if bad else 0)
+    return rc
+
+
+def main() -> None:
+    ap = argparse.ArgumentParser(prog="marketmind session bundle", description=__doc__,
+                                 formatter_class=argparse.RawDescriptionHelpFormatter)
+    sub = ap.add_subparsers(dest="cmd")
+    r = sub.add_parser("run")
+    r.add_argument("--date"); r.add_argument("--force", action="store_true"); r.add_argument("--no-wait", action="store_true")
+    r.add_argument("--wait-minutes", type=float)
+    sub.add_parser("list")
+    s = sub.add_parser("status"); s.add_argument("--date")
+    v = sub.add_parser("verify"); v.add_argument("--date"); v.add_argument("--all", action="store_true")
+    argv = sys.argv[1:]
+    if not argv or argv[0] not in ("run", "list", "status", "verify", "-h", "--help"):
+        argv = ["run", *argv]
+    args = ap.parse_args(argv)
+    try:
+        if args.cmd == "run":
+            sys.exit(run(args))
+        if args.cmd == "list":
+            print_bundles(); return
+        sys.exit({"status": status, "verify": verify}[args.cmd](args))
+    except PermissionError as exc:
+        sys.exit(f"session bundle: {exc.filename or exc}: permission denied. Run as root: wsl -u root -- marketmind session {args.cmd}")
+
+
+if __name__ == "__main__":
+    main()

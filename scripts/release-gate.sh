@@ -66,6 +66,23 @@ shopt -s nullglob   # no dashboard files means nothing to check, not a false FAI
 for f in "$WORK"/mia/orchestrator/dashboard/*.js; do node --check "$f" >/dev/null 2>&1 || { echo "[FAIL] node --check $(basename "$f")"; js_bad=1; }; done
 [ "$js_bad" = 0 ] && echo "[PASS] dashboard JS syntax" || failed+=("dashboard-js")
 
+# T-255 (FT-45): the dashboard behaviour test was never executed by the gate. Run it with node's own runner.
+if [ -f "$WORK/mia/tests/test_orchestrator_chart_ui.js" ]; then
+  run "orchestrator dashboard (node --test)" "$WORK/mia" node --test tests/test_orchestrator_chart_ui.js
+fi
+# T-255: freeze policy, machine role, morning go/no-go, watchdog helpers (no live service is touched).
+if [ -d "$WORK/tests/ops" ]; then
+  run "ops policy + go/no-go" "$WORK" "$MIA_PY" -m pytest tests/ops -q -p no:cacheprovider
+  run "watchdog helpers" "$WORK" bash tests/ops/test_watchdog_lib.sh
+fi
+# T-255: browser smoke on the archived commit: Orchestrator + Tracker on spare ports with temp databases and
+# SIMULATED fixtures (no Kite). Missing Chromium FAILS the gate unless GATE_ALLOW_NO_BROWSER=1 (never a silent skip).
+if [ -f "$WORK/tests/e2e/run-smoke.sh" ]; then
+  run "browser smoke (Orchestrator dashboard)" "$WORK" env MIA_PY="$MIA_PY" bash tests/e2e/run-smoke.sh "$WORK/mia"
+else
+  echo "[FAIL] browser smoke — tests/e2e/run-smoke.sh missing from this commit"; failed+=("browser-smoke")
+fi
+
 if [ "${#failed[@]}" -eq 0 ]; then
   echo "RELEASE GATE PASSED for $sha — safe to push develop and main."
   exit 0

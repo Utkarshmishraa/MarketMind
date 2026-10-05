@@ -1,0 +1,46 @@
+#Requires -Version 5.1
+<# Parser checks for every PowerShell script of T-255 plus the pure logic of the policy helper and the Windows
+   watchdog's decision table. Changes nothing, starts no service.   powershell -File scripts\tests\Test-OpsScripts.ps1 #>
+$ErrorActionPreference = 'Stop'
+$root = (Resolve-Path (Join-Path $PSScriptRoot '..\..')).Path
+$fail = 0
+function Check([bool]$ok, [string]$name) { if ($ok) { Write-Host "[PASS] $name" } else { Write-Host "[FAIL] $name"; $script:fail++ } }
+
+foreach ($f in 'Update-MarketMind', 'Repair-MarketMind', 'Start-MarketMind', 'MarketMind-Policy', 'Watch-MarketMindWsl', 'Install-WslWatchdog', 'Install-DesktopLauncher') {
+  $errors = $null
+  [void][System.Management.Automation.Language.Parser]::ParseFile((Join-Path $root "scripts\$f.ps1"), [ref]$null, [ref]$errors)
+  Check ($errors.Count -eq 0) "parses: $f.ps1 $($errors | ForEach-Object { $_.Message } | Select-Object -First 2)"
+}
+Check ((Get-Content (Join-Path $root 'Morning-Check.cmd') -Raw) -match 'marketmind go-no-go') 'Morning-Check.cmd calls marketmind go-no-go'
+
+. (Join-Path $root 'scripts\MarketMind-Policy.ps1')
+function At([string]$istText) {   # IST wall time -> UTC datetime
+  $ist = [DateTime]::ParseExact($istText, 'yyyy-MM-dd HH:mm', $null)
+  return [TimeZoneInfo]::ConvertTimeToUtc($ist, [TimeZoneInfo]::FindSystemTimeZoneById('India Standard Time'))
+}
+$cases = @(
+  @('2026-10-06 10:00', 'FROZEN'), @('2026-10-06 08:30', 'FROZEN'), @('2026-10-06 15:45', 'FROZEN'), @('2026-10-06 15:46', 'RELEASE'),
+  @('2026-10-06 07:00', 'WARN'), @('2026-10-06 20:30', 'WARN'), @('2026-10-10 11:00', 'OPEN'), @('2026-10-02 11:00', 'OPEN'),
+  @('2026-10-20 11:00', 'OPEN'), @('2026-10-09 21:00', 'OPEN'))
+foreach ($c in $cases) { Check ((Get-MmFreeze $root (At $c[0])).State -eq $c[1]) "freeze state $($c[0]) IST -> $($c[1])" }
+
+# Refusal and forced override (typed reason, logged)
+$env:LOCALAPPDATA = Join-Path ([IO.Path]::GetTempPath()) ('mm-ops-test-' + [guid]::NewGuid())
+# Invoke-MmFreezeGate reads the real clock; force a frozen state by shadowing Get-MmFreeze.
+function Get-MmFreeze([string]$Root, [datetime]$NowUtc = [DateTime]::MinValue) { [pscustomobject]@{ State = 'FROZEN'; Message = 'frozen (test)'; Now = 'test'; Conf = @{} } }
+Check (-not (Invoke-MmFreezeGate -Root $root -Action 'x').Allowed) 'frozen: refused without -Force'
+Check (-not (Invoke-MmFreezeGate -Root $root -Action 'x' -Force -Reason 'short' -NonInteractive).Allowed) 'frozen: -Force with a short reason is refused'
+$g = Invoke-MmFreezeGate -Root $root -Action 'x' -Force -Reason 'Kite feed down, rolling back' -NonInteractive
+Check ($g.Allowed -and $g.ReasonB64) 'frozen: -Force with a typed reason is allowed'
+Check (@(Get-ChildItem (Join-Path $env:LOCALAPPDATA 'MarketMind\incidents') -Filter '*freeze-force*').Count -eq 1) 'forced override is written as an incident'
+Remove-Item $env:LOCALAPPDATA -Recurse -Force -ErrorAction SilentlyContinue   # only the unique temp folder created above
+
+. (Join-Path $root 'scripts\Watch-MarketMindWsl.ps1')   # dot-sourced: defines functions, runs nothing
+$table = @(
+  @($true, $true, $false, $false, 'start-wsl-and-services'), @($true, $true, $true, $false, 'start-services'), @($true, $true, $true, $true, 'none-healthy'),
+  @($false, $true, $false, $false, 'none-outside-market-hours'), @($true, $false, $false, $false, 'none-not-live'))
+foreach ($t in $table) { Check ((Get-MmWslAction -MarketHours $t[0] -IsLive $t[1] -WslRunning $t[2] -HealthOk $t[3]) -eq $t[4]) "watchdog decision market=$($t[0]) live=$($t[1]) wsl=$($t[2]) ok=$($t[3]) -> $($t[4])" }
+$src = Get-Content (Join-Path $root 'scripts\Watch-MarketMindWsl.ps1') -Raw
+Check ($src -notmatch '(?m)^\s*(&|Start-Process)?\s*wsl(\.exe)?\s+(--shutdown|--update|--terminate)') 'watchdog never runs wsl --shutdown/--update/--terminate'
+
+if ($fail) { Write-Host "$fail FAILED"; exit 1 } else { Write-Host 'ALL PASSED' }

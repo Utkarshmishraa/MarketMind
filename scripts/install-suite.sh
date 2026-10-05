@@ -133,6 +133,25 @@ systemctl enable marketmind.target aiad-api.service aiad-web.service marketmind-
   aiad-knowledge-intake.timer aiad-reference-daily.timer aiad-warm.timer aiad-cool.timer >>"$LOG" 2>&1
 printf 'SUITE_DIR=%s\nAIAD_DIR=%s\nAIAD_REF=%s\n' "$RUN_DIR" "$AIAD_DIR" "$AIAD_REF" > /etc/mia/marketmind.conf 2>/dev/null || true
 pass "Suite units installed (marketmind.target, AIAD, watchdog timer)"
+STEP="logging and retention"
+# T-251 (R-077): keep all logs. Archive root (writable by the service user: the Orchestrator archives Operations rows
+# there before pruning), nightly session-bundle timer, and the journald limits rendered from mia/config/logging.yaml
+# (enforced on every install/update, not only when a file is absent). Never fails the install.
+ARCHIVE_ROOT="$(python3 - "$SUITE_DIR" <<'PY' 2>/dev/null
+import sys; sys.path.insert(0, sys.argv[1] + "/mia")
+from market_observability import settings; print(settings.get("archive", "root"))
+PY
+)"
+install -d -o "$MIA_USER" -g "$MIA_USER" -m 0750 "${ARCHIVE_ROOT:-/var/lib/mia/archive}"
+render "$SUITE_DIR/deploy/systemd/marketmind-session-bundle.service" > /etc/systemd/system/marketmind-session-bundle.service
+install -m 0644 "$SUITE_DIR/deploy/systemd/marketmind-session-bundle.timer" /etc/systemd/system/
+systemctl daemon-reload
+systemctl enable --now marketmind-session-bundle.timer >>"$LOG" 2>&1 || warn_ "Session bundle timer not enabled (see $LOG)"
+if python3 "$SUITE_DIR/scripts/mm_logs.py" journald-conf --install >>"$LOG" 2>&1; then
+  pass "Logging: journald limits from config/logging.yaml, session bundle timer, archive ${ARCHIVE_ROOT:-/var/lib/mia/archive}"
+else
+  warn_ "journald limits not applied (see $LOG): marketmind logs journald-conf --install"
+fi
 
 STEP="local AI runtime"
 # AIAD's model runtime (MIA runs no models). An Ollama already answering on loopback, e.g. the Windows app

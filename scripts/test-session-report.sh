@@ -215,6 +215,7 @@ for key in ('quantity', 'avg_price', 'pnl', 'price'):
 PY"
 check "MIA idea ids are reported (allowed)" "grep -q 'a1' '$OUT/REPORT.md' && grep -q 'd1' '$OUT/REPORT.md'"
 check "scoreboard: missing tool explained, not fatal" "grep -q 'Not run: scoreboard tool or Python not found' '$OUT/REPORT.md'"
+check "T-251: unlabelled scoreboard is stated in the report and flagged for the 08:00 rerun" "grep -q 'OUTCOME LABELS MISSING' '$OUT/REPORT.md' && grep -q '\"labels_missing\": true' '$OUT/summary.json'"
 check "no live section unless on the recording machine" "! grep -q 'Live at' '$OUT/REPORT.md' && grep -q 'Live checks not included' '$OUT/REPORT.md'"
 check "risk gate: explains it is not stored, shows the override" "grep -q 'not stored' '$OUT/REPORT.md' && grep -q 'risk_gate_block' '$OUT/REPORT.md'"
 
