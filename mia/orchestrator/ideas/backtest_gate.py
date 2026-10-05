@@ -1,0 +1,603 @@
+"""T-225 Batch 2: pre-inbox backtest gate verdict, SHADOW only (docs/designs/T-225-backtest-gate.md section 3).
+
+``evaluate(idea, event, regime_today, cache_row, config)`` is pure: it turns the idea's family, today's regime (as of
+the previous close), the nightly gate cache (``replay_lab/backtest/gate_store.py``) and the ``risk.yaml
+backtest_gate`` thresholds into a verdict ``ELIGIBLE`` or ``HOLD`` with named reason codes. It fails closed: a
+missing cache, a stale or foreign-config cache, a missing regime input (NIFTY daily, India VIX, the symbol's own
+daily bars), an UNPROVEN or unmapped family, a regime-ineligible family, a missing statistic or threshold and any
+exception all give HOLD with a code, never ELIGIBLE.
+
+``verdicts_for`` (impure, read-only) gathers those inputs once per ``IdeaStore.save_ideas`` call. The verdict is
+computed when an entry event is first accepted and frozen into the event detail and the inbox payload; nothing
+re-decides it later. In ``mode: shadow`` (the only mode this batch implements) the verdict is stored and shown,
+and routing, ``PENDING_APPROVAL``, the T-198 risk gate and approvals are unchanged. ``enforce`` (HELD_BACKTEST) is
+Batch 3: until then an ``enforce`` setting also only records the verdict (``routing: UNCHANGED``).
+
+Approval never waits on a backtest: the cache is opened read-only (an indexed SQLite lookup) and an absent cache
+file is HOLD ``NO_CACHE``. Decision support only: nothing here sizes, approves, routes or places an order.
+"""
+from __future__ import annotations
+
+import json
+import logging
+import math
+import threading
+import time as clock
+from datetime import date, datetime, time, timedelta, timezone
+from pathlib import Path
+from typing import Any, Callable
+
+from orchestrator.ideas.series import IST
+
+SCHEMA = 1
+ELIGIBLE, HOLD, NOT_APPLICABLE = "ELIGIBLE", "HOLD", "N/A"
+MODES = ("off", "shadow", "enforce")
+DIRECTION = {"CE": 1, "BUY": 1, "PE": -1, "SELL": -1}
+INDEX_DAILY = {"NIFTY": "NIFTY_50", "NIFTY 50": "NIFTY_50"}   # IdeaStore daily-bar key of the index underlying
+REQUIRED = ("min_trades", "min_t1_rate", "min_expectancy_rupees", "min_expectancy_ci_low_rupees",
+            "min_stressed_expectancy_rupees", "max_drawdown_rupees", "min_walk_forward_positive_share",
+            "max_stats_age_sessions", "layers")
+TEXT = {
+    "INVALID_MODE": "backtest_gate.mode is not off / shadow / enforce",
+    "THRESHOLD_MISSING": "a risk.yaml backtest_gate threshold is missing",
+    "UNKNOWN_KIND": "no deciding layer for this idea kind",
+    "UNMAPPED_FAMILY": "family not in config/strategies.yaml",
+    "UNPROVEN_FAMILY": "family is UNPROVEN (no published rule set)",
+    "FAMILY_DISABLED": "family's strategy class is DISABLED",
+    "REGIME_UNAVAILABLE": "NIFTY daily trend unavailable as of the previous close",
+    "REGIME_STALE": "NIFTY daily bars do not include the previous session",
+    "VIX_UNAVAILABLE": "India VIX unavailable as of the previous close",
+    "VIX_STALE": "India VIX does not include the previous session",
+    "ALIGNMENT_UNAVAILABLE": "symbol's own daily trend unavailable",
+    "REGIME_INELIGIBLE": "family not eligible in today's regime",
+    "DIRECTION_FILTER_UNAVAILABLE": "trend filter (S1) needs more daily history",
+    "DIRECTION_FILTER_DISAGREES": "trend filter (S1) disagrees with the idea's direction",
+    "NO_CACHE": "no backtest gate cache",
+    "LOOKUP_ERROR": "backtest gate cache could not be read",
+    "NO_COMPLETE_RUN": "no completed backtest gate run",
+    "CONFIG_VERSION_MISMATCH": "cache built for another config version",
+    "CACHE_AFTER_DECISION": "cache covers the decision session (look-ahead)",
+    "STALE": "cache older than max_stats_age_sessions",
+    "NOT_CERTIFIED": "family x regime has no holdout certification",
+    "CERTIFICATION_FAILED": "family x regime failed its holdout certification",
+    "NO_CELL": "no regime-matched backtest cell (own or peer)",
+    "INSUFFICIENT_TRADES": "too few regime-matched trades",
+    "SYMBOL_CONTRADICTS": "symbol's own trades lose money in this regime",
+    "REAL_OPTION_CONTRADICTS": "real-option trades lose money in this regime",
+    "T1_RATE_BELOW_MIN": "T1-before-stop rate below the minimum",
+    "NEGATIVE_EXPECTANCY": "expectancy below the minimum",
+    "CI_BELOW_MIN": "expectancy confidence bound below the minimum",
+    "COST_STRESS_FAIL": "expectancy at stressed costs below the minimum",
+    "DRAWDOWN_EXCEEDED": "max drawdown above the maximum",
+    "WALK_FORWARD_FAIL": "too few positive walk-forward folds",
+    "MISSING_STAT": "a required statistic is missing from the cell",
+    "EVALUATION_ERROR": "backtest gate could not be evaluated",
+}
+
+log = logging.getLogger(__name__)
+
+
+# ── pure evaluation ───────────────────────────────────────────────────────────────────────────────────────────
+
+def _num(value) -> float | None:
+    if isinstance(value, bool) or not isinstance(value, (int, float)):
+        return None
+    return float(value) if math.isfinite(float(value)) else None
+
+
+def subject(idea: dict) -> dict:
+    """Cell coordinates of an idea: options are keyed by the NFO underlying and CE/PE, equity by symbol and side."""
+    contract = idea.get("contract") or {}
+    option = idea.get("kind") == "OPTION"
+    symbol = str((contract.get("underlying") if option else None) or idea.get("symbol") or "")
+    side = str(contract.get("option_type") if option else idea.get("side") or "")
+    return {"symbol": symbol, "side": side, "family": idea.get("family"), "kind": idea.get("kind"),
+            "daily_symbol": INDEX_DAILY.get(symbol, INDEX_DAILY.get(str(idea.get("symbol")), str(idea.get("symbol"))))}
+
+
+def shrunk(n_own: int, own: float | None, n_peer_k: float, peer: float) -> float:
+    """(n_own x own + k x peer) / (n_own + k), the same rule as replay_lab.backtest.stats.gate_cells."""
+    if not n_own or own is None:
+        return round(peer, 2)
+    return round((n_own * own + n_peer_k * peer) / (n_own + n_peer_k), 2)
+
+
+def _cell_view(row: dict | None) -> dict | None:
+    if not row:
+        return None
+    keys = ("scope", "symbol", "family", "side", "regime_key", "layer", "n", "t1_rate", "expectancy", "ci_low",
+            "ci_high", "p_value", "stressed_expectancy", "max_dd", "wf_positive_share", "wf_folds",
+            "break_even_t1_rate", "from_session", "to_session", "symbols", "run_id")
+    return {k: row.get(k) for k in keys if row.get(k) is not None}
+
+
+THRESHOLDS = (("expectancy", "min_expectancy_rupees", "NEGATIVE_EXPECTANCY", True),
+              ("ci_low", "min_expectancy_ci_low_rupees", "CI_BELOW_MIN", True),
+              ("stressed_expectancy", "min_stressed_expectancy_rupees", "COST_STRESS_FAIL", True),
+              ("max_dd", "max_drawdown_rupees", "DRAWDOWN_EXCEEDED", False),
+              ("wf_positive_share", "min_walk_forward_positive_share", "WALK_FORWARD_FAIL", True))
+
+
+def threshold_reasons(stats: dict, gate: dict, min_trades: int,
+                      checks: tuple[str, ...] = ("expectancy", "ci_low", "stressed_expectancy", "max_dd",
+                                                 "wf_positive_share")) -> list[tuple[str, str]]:
+    """Every risk.yaml backtest_gate minimum a cell's statistics miss (also used by the certification)."""
+    out: list[tuple[str, str]] = []
+    n = int(stats.get("n") or 0)
+    if n < min_trades:
+        out.append(("INSUFFICIENT_TRADES", f"n {n} < {min_trades}"))
+    t1_min, t1 = gate.get("min_t1_rate"), _num(stats.get("t1_rate"))
+    t1_limit = _num(stats.get("break_even_t1_rate")) if t1_min == "break_even" else _num(t1_min)
+    if t1 is None or t1_limit is None:
+        out.append(("MISSING_STAT", "T1 rate or its break-even limit missing"))
+    elif t1 < t1_limit:
+        out.append(("T1_RATE_BELOW_MIN", f"T1 {t1:.2%} < {t1_limit:.2%}"))
+    for key, limit_key, code, below in THRESHOLDS:
+        if key not in checks:
+            continue
+        value, limit = _num(stats.get(key)), _num(gate.get(limit_key))
+        if value is None or limit is None:
+            out.append(("MISSING_STAT" if limit is not None else "THRESHOLD_MISSING",
+                        f"{key} missing" if limit is not None else f"risk.yaml backtest_gate.{limit_key} missing"))
+        elif (value < limit) if below else (value > limit):
+            out.append((code, f"{key} {value:,.2f} {'<' if below else '>'} {limit:,.2f}"))
+    return out
+
+
+def evaluate(idea: dict, event: dict, regime_today: dict, cache_row: dict, config: dict) -> dict:
+    """Pure verdict for one entry event. ``config``: {"gate": risk.yaml backtest_gate, "library": strategies.yaml,
+    "peer": backtest.yaml gate_cache.peer, "ci_level": gate_cache.bootstrap.ci_level}. ``cache_row``: the cache
+    bundle from :func:`cache_bundle` (status, run, freshness, own / peer / real-option cells, certification).
+    Every failed condition adds a reason; the verdict is ELIGIBLE only when there is none."""
+    gate = config.get("gate") or {}
+    library = config.get("library") or {}
+    mode = gate.get("mode", "off")
+    who = subject(idea)
+    reasons: list[dict] = []
+
+    def hold(code: str, detail: str = "") -> None:
+        reasons.append({"code": code, "detail": detail or TEXT.get(code, code)})
+
+    out: dict[str, Any] = {
+        "schema": SCHEMA, "mode": mode, "routing": "UNCHANGED", "thresholds": "UNCALIBRATED",
+        "event_id": event.get("event_id"), "event_type": event.get("type"), "session": regime_today.get("session"),
+        "family": who["family"], "symbol": who["symbol"], "side": who["side"], "kind": who["kind"],
+        "config_version": cache_row.get("live_config_version"),
+        "cache_config_version": (cache_row.get("run") or {}).get("config_version"),
+        "run_id": (cache_row.get("run") or {}).get("run_id"),
+        "cache_covered_through": cache_row.get("covered_through"), "cache_age_sessions": cache_row.get("age_sessions"),
+        "ci_level": config.get("ci_level"),
+    }
+    if mode not in MODES:
+        hold("INVALID_MODE", f"backtest_gate.mode {mode!r} is not one of {MODES}")
+    if who["kind"] not in (gate.get("applies_to") or []):
+        out.update(verdict=NOT_APPLICABLE, code=NOT_APPLICABLE, reason=f"kind {who['kind']} not in applies_to",
+                   reasons=[])
+        return out
+    missing = [k for k in REQUIRED if gate.get(k) is None]
+    if missing:
+        hold("THRESHOLD_MISSING", f"risk.yaml backtest_gate missing {', '.join(missing)}")
+    layer = (gate.get("layers") or {}).get(who["kind"])
+    out["layer"] = layer
+    if not layer:
+        hold("UNKNOWN_KIND", f"backtest_gate.layers has no layer for {who['kind']}")
+
+    # 1. family eligible: mapped, proven, regime-eligible, direction filter agrees
+    families, classes = library.get("families") or {}, library.get("classes") or {}
+    family = families.get(who["family"])
+    klass = classes.get((family or {}).get("class")) if family else None
+    if family is None:
+        hold("UNMAPPED_FAMILY", f"{who['family']} is not in config/strategies.yaml")
+    elif family.get("status") == "UNPROVEN" or (klass or {}).get("status") == "UNPROVEN":
+        hold("UNPROVEN_FAMILY", f"{who['family']} is UNPROVEN (class {family.get('class')})")
+    elif family.get("status") == "DISABLED" or (klass or {}).get("status") == "DISABLED":
+        hold("FAMILY_DISABLED", f"{who['family']} class {family.get('class')} is DISABLED")
+    trend, vol, align = regime_today.get("market_trend"), regime_today.get("market_vol"), regime_today.get("alignment")
+    market = f"{trend}|{vol}"
+    out["regime"] = {"market_trend": trend, "market_vol": vol, "alignment": align, "market_regime": market,
+                     "regime_key": f"{market}|{align}", "as_of_previous_close": regime_today.get("previous_session"),
+                     "vix_percentile": regime_today.get("vix_percentile"), "s1_direction": regime_today.get("s1_direction")}
+    regime_ok = True
+    for code in regime_today.get("codes") or []:
+        hold(code)
+        regime_ok = False
+    if trend in (None, "UNAVAILABLE") and "REGIME_UNAVAILABLE" not in (regime_today.get("codes") or []):
+        hold("REGIME_UNAVAILABLE")
+        regime_ok = False
+    if vol in (None, "UNAVAILABLE") and not {"VIX_UNAVAILABLE", "VIX_STALE"} & set(regime_today.get("codes") or []):
+        hold("VIX_UNAVAILABLE")
+        regime_ok = False
+    if align in (None, "UNAVAILABLE") and "ALIGNMENT_UNAVAILABLE" not in (regime_today.get("codes") or []):
+        hold("ALIGNMENT_UNAVAILABLE")
+        regime_ok = False
+    if family is not None and klass is not None and regime_ok:
+        if market not in (klass.get("eligible_regimes") or []):
+            hold("REGIME_INELIGIBLE", f"{who['family']} {who['side']} not eligible in {market}")
+        if align in (family.get("ineligible_alignment") or []):
+            hold("REGIME_INELIGIBLE", f"{who['family']} {who['side']} not eligible when {align} the symbol's trend")
+    if family is not None and family.get("direction_filter"):
+        s1, direction = regime_today.get("s1_direction"), DIRECTION.get(who["side"], 0)
+        if s1 is None:
+            hold("DIRECTION_FILTER_UNAVAILABLE", f"{family['direction_filter']} needs more daily history")
+        elif s1 != direction:
+            hold("DIRECTION_FILTER_DISAGREES",
+                 f"{family['direction_filter']} is {({1: 'long', -1: 'short'}).get(s1, 'flat')}; idea is {who['side']}")
+
+    # 2. cache usable: present, readable, completed, same config version, before the decision, fresh
+    status = cache_row.get("status")
+    run = cache_row.get("run")
+    cache_ok = False
+    if status == "NO_CACHE":
+        hold("NO_CACHE", cache_row.get("detail") or TEXT["NO_CACHE"])
+    elif status != "OK":
+        hold("LOOKUP_ERROR", cache_row.get("detail") or TEXT["LOOKUP_ERROR"])
+    elif not run:
+        hold("NO_COMPLETE_RUN")
+    elif not cache_row.get("live_config_version") or run.get("config_version") != cache_row.get("live_config_version"):
+        hold("CONFIG_VERSION_MISMATCH",
+             f"cache {run.get('config_version')} vs live {cache_row.get('live_config_version')}")
+    else:
+        covered, session = cache_row.get("covered_through"), regime_today.get("session")
+        age, max_age = cache_row.get("age_sessions"), _num(gate.get("max_stats_age_sessions"))
+        if not covered or not session:
+            hold("STALE", "cache coverage or decision session unknown")
+        elif covered >= session:
+            hold("CACHE_AFTER_DECISION", f"cache covers {covered}, decision session {session}")
+        elif age is None or max_age is None or age > max_age:
+            hold("STALE", f"cache {age} sessions old > {gate.get('max_stats_age_sessions')}")
+        else:
+            cache_ok = True
+
+    # 3. family x market regime certified (one-time holdout, replay_lab/backtest/certify.py)
+    cert = cache_row.get("certification")
+    if cache_ok:
+        if not cert:
+            hold("NOT_CERTIFIED", f"{who['family']} {who['side']} {market} {layer} has no certification")
+        elif cert.get("verdict") != "CERTIFIED":
+            hold("CERTIFICATION_FAILED", f"{who['family']} {who['side']} {market}: {cert.get('verdict')}")
+    out["certification"] = ({k: cert.get(k) for k in ("verdict", "evaluated_at", "market_regime", "layer")}
+                            if cert else None)
+
+    # 4. regime-matched cell meets every minimum (own cell, else shrunk peer)
+    own, peer, real = cache_row.get("own"), cache_row.get("peer"), cache_row.get("real_option")
+    out["cell"] = {"own": _cell_view(own), "peer": _cell_view(peer), "real_option": _cell_view(real),
+                   "peer_source": None, "source": None}
+    if cache_ok and not missing:
+        min_trades = int(gate["min_trades"])
+        fallback = gate.get("peer_fallback") or {}
+        n_own = int((own or {}).get("n") or 0)
+        stats: dict | None = None
+        if own and n_own >= min_trades:
+            stats = dict(own)
+            out["cell"]["source"] = "SYMBOL"
+        elif fallback.get("enabled") and peer and int(peer.get("n") or 0) > 0 and _num(peer.get("expectancy")) is not None:
+            k = _num((config.get("peer") or {}).get("shrinkage_k"))
+            if k is None:
+                hold("THRESHOLD_MISSING", "backtest.yaml gate_cache.peer.shrinkage_k missing")
+            else:
+                stats = dict(peer)
+                stats["expectancy"] = shrunk(n_own, _num((own or {}).get("expectancy")), k, float(peer["expectancy"]))
+                stats["n"] = int(peer["n"])
+                out["cell"]["source"] = "PEER"
+                out["cell"]["peer_source"] = f"PEER:{cache_row.get('peer_kind')}={cache_row.get('peer_name')} (n {peer['n']})"
+                veto = fallback.get("own_veto_min_trades")
+                if veto is None:
+                    hold("THRESHOLD_MISSING", "backtest_gate.peer_fallback.own_veto_min_trades missing")
+                elif n_own >= int(veto) and (_num((own or {}).get("expectancy")) or 0.0) < 0:
+                    hold("SYMBOL_CONTRADICTS", f"own n {n_own}, expectancy {own.get('expectancy')} < 0")
+        if stats is None:
+            if own and n_own:
+                hold("INSUFFICIENT_TRADES", f"own n {n_own} < {min_trades} and no peer cell")
+            else:
+                hold("NO_CELL", f"no {layer} cell for {who['symbol']} {who['family']} {who['side']} {market}|{align}")
+        else:
+            n = int(stats.get("n") or 0)
+            out.update({"n": n, "expectancy": _num(stats.get("expectancy")), "ci_low": _num(stats.get("ci_low")),
+                        "ci_high": _num(stats.get("ci_high")), "t1_rate": _num(stats.get("t1_rate")),
+                        "break_even_t1_rate": _num(stats.get("break_even_t1_rate")),
+                        "stressed_expectancy": _num(stats.get("stressed_expectancy")),
+                        "max_dd": _num(stats.get("max_dd")), "wf_positive_share": _num(stats.get("wf_positive_share")),
+                        "wf_folds": stats.get("wf_folds")})
+            for code, detail in threshold_reasons(stats, gate, min_trades):
+                hold(code, detail)
+        if who["kind"] == "OPTION" and real:
+            veto_n = gate.get("real_option_veto_min_trades")
+            if veto_n is None:
+                hold("THRESHOLD_MISSING", "backtest_gate.real_option_veto_min_trades missing")
+            elif int(real.get("n") or 0) >= int(veto_n) and (_num(real.get("expectancy")) or 0.0) < 0:
+                hold("REAL_OPTION_CONTRADICTS", f"real option n {real.get('n')}, expectancy {real.get('expectancy')} < 0")
+
+    verdict = HOLD if reasons else ELIGIBLE
+    if verdict == ELIGIBLE and out.get("n") is None:   # never ELIGIBLE without an evaluated cell
+        hold("NO_CELL")
+        verdict = HOLD
+    out.update(verdict=verdict, code=reasons[0]["code"] if reasons else ELIGIBLE,
+               reason=reasons[0]["detail"] if reasons else "regime-matched backtest meets every minimum",
+               reasons=reasons)
+    return out
+
+
+def error_verdict(idea: dict, event: dict, exc: BaseException | str, mode: str | None = None) -> dict:
+    """HOLD EVALUATION_ERROR: what any failure while gathering inputs or evaluating becomes."""
+    who = subject(idea)
+    detail = exc if isinstance(exc, str) else f"{type(exc).__name__}"
+    return {"schema": SCHEMA, "mode": mode, "routing": "UNCHANGED", "thresholds": "UNCALIBRATED",
+            "event_id": event.get("event_id"), "event_type": event.get("type"), "family": who["family"],
+            "symbol": who["symbol"], "side": who["side"], "kind": who["kind"], "verdict": HOLD,
+            "code": "EVALUATION_ERROR", "reason": f"{TEXT['EVALUATION_ERROR']} ({detail})",
+            "reasons": [{"code": "EVALUATION_ERROR", "detail": f"{TEXT['EVALUATION_ERROR']} ({detail})"}]}
+
+
+# ── regime inputs (as of the previous close; same functions as the backtest) ──────────────────────────────────
+
+def trading_day(day: date, calendar=None) -> bool:
+    """NSE session day: the verified holiday calendar when it covers the year, else a weekday (fail-safe count)."""
+    if calendar is not None and calendar.calendar_verified(day):
+        return calendar.is_market_open_today(day)
+    return day.weekday() < 5
+
+
+def previous_session(day: date, calendar=None) -> date:
+    probe = day - timedelta(days=1)
+    for _ in range(20):
+        if trading_day(probe, calendar):
+            return probe
+        probe -= timedelta(days=1)
+    return probe
+
+
+def s1_direction(bars_before: list, params: dict) -> int | None:
+    """S1 time-series momentum (strategies.yaml S1_TSMOM params): +1 when every lookback return is positive and the
+    last close is above its SMA, -1 for the mirror image, 0 when mixed; None when there is too little history."""
+    lookbacks = params.get("lookback_sessions")
+    lookbacks = [int(x) for x in (lookbacks if isinstance(lookbacks, list) else [lookbacks]) if x is not None]
+    sma_n = params.get("sma_sessions")
+    if not lookbacks or sma_n is None:
+        return None
+    sma_n = int(sma_n)
+    if len(bars_before) < max(max(lookbacks) + 1, sma_n):
+        return None
+    closes = [b.close for b in bars_before]
+    last, sma = closes[-1], sum(closes[-sma_n:]) / sma_n
+    signs = {(1 if last > closes[-1 - n] else -1 if last < closes[-1 - n] else 0) for n in lookbacks}
+    if signs == {1} and last > sma:
+        return 1
+    if signs == {-1} and last < sma:
+        return -1
+    return 0
+
+
+def regime_for(session: date, nifty: list, vix: list, own: list, side: str, selection: dict, library: dict,
+               family: str | None, calendar=None, gate_cache: dict | None = None) -> dict:
+    """Today's regime cell inputs, strictly from bars before ``session`` (replay_lab.selection.regime)."""
+    from replay_lab.selection.regime import atr_percentile, before, trend, vix_state
+    cfg = selection["regime"]
+    prev = previous_session(session, calendar)
+    codes: list[str] = []
+    nifty_before = before(nifty, session)
+    state = trend(nifty_before, selection) if nifty_before else {"trend": "UNAVAILABLE"}
+    if state["trend"] != "UNAVAILABLE" and nifty_before[-1].session != prev:
+        codes.append("REGIME_STALE")
+    vix_before = before(vix, session)
+    vstate = vix_state(vix, session, selection)
+    if vstate["vix_status"] == "UNAVAILABLE":
+        codes.append("VIX_UNAVAILABLE")
+    elif vix_before[-1].session != prev:
+        codes.append("VIX_STALE")
+    own_before = before(own, session)
+    if len(own_before) < int(cfg["own_ema_slow"]):
+        alignment = "UNAVAILABLE"
+        codes.append("ALIGNMENT_UNAVAILABLE")
+    else:
+        from orchestrator.ideas.series import ema
+        closes = [b.close for b in own_before]
+        fast, slow = ema(closes, cfg["own_ema_fast"])[-1], ema(closes, cfg["own_ema_slow"])[-1]
+        sign = 1 if closes[-1] > fast > slow else -1 if closes[-1] < fast < slow else 0
+        direction = DIRECTION.get(side, 0)
+        alignment = "NEUTRAL" if sign == 0 or direction == 0 else "ALIGNED" if sign == direction else "AGAINST"
+        if own_before[-1].session != prev:
+            codes.append("REGIME_STALE")
+    fam = (library.get("families") or {}).get(family or "") or {}
+    s1 = None
+    if fam.get("direction_filter"):
+        params = ((library.get("classes") or {}).get(fam["direction_filter"]) or {}).get("params") or {}
+        s1 = s1_direction(own_before, params)
+    atr_cfg = (gate_cache or {}).get("atr") or {}
+    pct = (atr_percentile(own_before, int(atr_cfg["percentile_lookback"]), int(atr_cfg["period"]))
+           if atr_cfg and own_before else None)
+    edges = atr_cfg.get("bucket_edges") or []
+    bucket = f"VOL{1 + sum(pct >= float(e) for e in edges)}" if pct is not None and edges else None
+    return {"session": session.isoformat(), "previous_session": prev.isoformat(), "market_trend": state["trend"],
+            "market_vol": vstate["vix_status"], "vix_percentile": vstate.get("vix_percentile"),
+            "alignment": alignment, "s1_direction": s1, "vol_bucket": bucket, "codes": sorted(set(codes))}
+
+
+# ── cache bundle (read-only GateStore lookups) ────────────────────────────────────────────────────────────────
+
+def covered_through(run: dict, close: time = time(15, 30)) -> str | None:
+    """Last session the run's cells can include: the day before ``as_of`` when the run was as of a date, else the
+    finish date (IST), or the day before it when the run finished before the close."""
+    if run.get("as_of"):
+        return (date.fromisoformat(str(run["as_of"])[:10]) - timedelta(days=1)).isoformat()
+    if not run.get("finished_at"):
+        return None
+    done = datetime.fromisoformat(str(run["finished_at"])).astimezone(IST)
+    return (done.date() if done.time() >= close else done.date() - timedelta(days=1)).isoformat()
+
+
+def age_sessions(covered: str | None, session: date, calendar=None) -> int | None:
+    """1 when the cache includes the previous session; +1 for every session between its coverage and today."""
+    if not covered:
+        return None
+    day, gap = date.fromisoformat(covered) + timedelta(days=1), 0
+    while day < session:
+        gap += trading_day(day, calendar)
+        day += timedelta(days=1)
+    return 1 + gap
+
+
+def cache_bundle(lookup: Callable[..., dict | None], run: dict | None, live_version: str | None, who: dict,
+                 regime: dict, layer: str | None, gate: dict, peer_cfg: dict, sector: str | None,
+                 certification: Callable[..., dict | None], session: date, calendar=None,
+                 real_layer: str | None = None) -> dict:
+    """Own cell, peer cell (sector with >= min_peers symbols, else the volatility bucket), real-option cell and the
+    certification for one idea. ``lookup(symbol, family, side, regime_key, layer)`` reads one cell of the live
+    config version; nothing is computed here."""
+    covered = covered_through(run) if run else None
+    bundle = {"status": "OK", "run": run, "live_config_version": live_version, "covered_through": covered,
+              "age_sessions": age_sessions(covered, session, calendar) if covered else None}
+    if not layer or regime.get("alignment") in (None, "UNAVAILABLE"):
+        return bundle
+    market = f"{regime['market_trend']}|{regime['market_vol']}"
+    key = f"{market}|{regime['alignment']}"
+    fam, side = who["family"], who["side"]
+    bundle["own"] = lookup(who["symbol"], fam, side, key, layer)
+    min_peers = int(peer_cfg.get("min_peers", 0) or 0)
+    if sector:
+        row = lookup(f"SECTOR:{sector}", fam, side, key, layer)
+        if row and int(row.get("symbols") or 0) >= min_peers:
+            bundle.update(peer=row, peer_kind="sector", peer_name=sector)
+    if "peer" not in bundle and regime.get("vol_bucket"):
+        row = lookup(f"BUCKET:{regime['vol_bucket']}", fam, side, key, layer)
+        if row:
+            bundle.update(peer=row, peer_kind="bucket", peer_name=regime["vol_bucket"])
+    if who["kind"] == "OPTION" and real_layer:
+        bundle["real_option"] = lookup(who["symbol"], fam, side, key, real_layer)
+    bundle["certification"] = certification(fam, side, market, layer)
+    return bundle
+
+
+# ── live inputs, gathered once per save_ideas call ────────────────────────────────────────────────────────────
+
+_vix_cache: dict[str, Any] = {"key": None, "bars": None, "at": 0.0}
+_vix_lock = threading.Lock()
+
+
+def _vix_bars(root: Path | None, config: dict) -> list:
+    """India VIX daily bars from the backtest's own Kite cache (read-only; re-read at most every 300 s)."""
+    if root is None:
+        return []
+    from replay_lab.backtest.data import Cache
+    symbol = (config.get("fetch") or {}).get("vix_symbol")
+    if not symbol:
+        return []
+    key = f"{root}|{symbol}"
+    with _vix_lock:
+        if _vix_cache["key"] == key and clock.monotonic() - _vix_cache["at"] < 300:
+            return _vix_cache["bars"]
+        bars = Cache(root, config).daily(symbol)
+        _vix_cache.update(key=key, bars=bars, at=clock.monotonic())
+        return bars
+
+
+def _sectors(root: Path | None, gate_cache: dict) -> dict[str, str]:
+    rel = (gate_cache.get("peer") or {}).get("sector_catalogue")
+    if root is None or not rel:
+        return {}
+    try:
+        rows = json.loads((Path(root) / rel).read_text(encoding="utf-8")).get("rows") or []
+    except (OSError, ValueError):
+        return {}
+    return {str(r["symbol"]).strip(): str(r.get("industry") or "").strip() for r in rows if r.get("symbol")}
+
+
+def load_settings() -> dict:
+    """risk.yaml backtest_gate, strategies.yaml, backtest.yaml and selection.yaml as one evaluation config."""
+    from orchestrator.ideas.risk_gate import load_config as risk_config
+    risk, _ = risk_config()
+    return {"gate": risk.get("backtest_gate") if isinstance(risk.get("backtest_gate"), dict) else {},
+            "entry_events": (risk.get("idea_gate") or {}).get("entry_events") or []}
+
+
+def verdicts_for(store, items: list[tuple[Any, Any]], now: datetime | None = None, calendar=None) -> dict[str, dict]:
+    """Verdicts for new entry events: ``items`` = [(Idea, IdeaEvent)]. Read-only; never raises. Returns
+    {event_id: verdict}; an empty dict when the gate is off (nothing is stored then)."""
+    try:
+        settings = load_settings()
+    except Exception as exc:  # unreadable risk.yaml: the gate's own mode is unknown -> record nothing new
+        log.warning("backtest_gate_config_unreadable error=%s", type(exc).__name__)
+        return {}
+    gate = settings["gate"]
+    mode = gate.get("mode", "off")
+    if not gate or mode == "off":
+        return {}
+    entry = set(settings["entry_events"])
+    wanted = [(i, e) for i, e in items if e.type in entry]
+    if not wanted:
+        return {}
+    out: dict[str, dict] = {}
+    try:
+        from replay_lab.backtest import data_root, load_config as backtest_config
+        from replay_lab.backtest import gate_store
+        from replay_lab.selection import load_config as selection_config
+        if calendar is None:
+            from orchestrator.session import MarketSessionEngine
+            calendar = MarketSessionEngine()
+        library = gate_store.load_strategies()
+        bt = backtest_config()
+        gate_cache = bt.get("gate_cache") or {}
+        selection = selection_config()
+        root = data_root(bt)
+        live_version = gate_store.gate_config_version()
+        path = gate_store.store_path(root, bt) if root is not None else None
+        config = {"gate": gate, "library": library, "peer": gate_cache.get("peer") or {},
+                  "ci_level": (gate_cache.get("bootstrap") or {}).get("ci_level")}
+        reader, run, status, detail = None, None, "OK", None
+        if path is None or not path.is_file():
+            status, detail = "NO_CACHE", f"no gate cache at {path or 'any configured data root'}"
+        else:
+            try:
+                reader = gate_store.GateStore(path, read_only=True)
+                run = reader.latest_run("COMPLETE")
+            except Exception as exc:
+                status, detail = "LOOKUP_ERROR", f"gate cache unreadable ({type(exc).__name__})"
+        try:
+            vix = _vix_bars(root, bt)
+        except Exception:
+            vix = []
+        sectors = _sectors(root, gate_cache)
+        nifty = store.daily_bars("NIFTY_50")
+        own_cache: dict[str, list] = {}
+    except Exception as exc:
+        log.warning("backtest_gate_inputs_failed error=%s", type(exc).__name__)
+        return {e.event_id: error_verdict(_idea_dict(i), _event_dict(e), exc, mode) for i, e in wanted}
+
+    for idea, event in wanted:
+        idea_d, event_d = _idea_dict(idea), _event_dict(event)
+        try:
+            who = subject(idea_d)
+            session = event.at.astimezone(IST).date() if event.at.tzinfo else event.at.date()
+            if who["daily_symbol"] not in own_cache:
+                own_cache[who["daily_symbol"]] = store.daily_bars(who["daily_symbol"])
+            regime = regime_for(session, nifty, vix, own_cache[who["daily_symbol"]], who["side"], selection,
+                                library, who["family"], calendar, gate_cache)
+            layer = (gate.get("layers") or {}).get(who["kind"])
+            if status == "OK" and reader is not None:
+                def lookup(symbol, family, side, key, lay, _r=reader, _v=live_version):
+                    return _r.cell(symbol, family, side, key, lay, _v)
+
+                def certification(family, side, market, lay, _r=reader, _v=live_version):
+                    return _r.certification(family, side, market, lay, _v)
+                bundle = cache_bundle(lookup, run, live_version, who, regime, layer, gate,
+                                      config["peer"], sectors.get(who["daily_symbol"]) or sectors.get(who["symbol"]),
+                                      certification, session, calendar, gate.get("real_option_layer"))
+            else:
+                bundle = {"status": status, "detail": detail, "run": None, "live_config_version": live_version}
+            verdict = evaluate(idea_d, event_d, regime, bundle, config)
+            verdict["evaluated_at"] = (now or datetime.now(timezone.utc)).isoformat()
+            out[event.event_id] = verdict
+        except Exception as exc:
+            out[event.event_id] = error_verdict(idea_d, event_d, exc, mode)
+        log.info("backtest_gate_verdict", extra={"athena_event": "backtest_gate_verdict", "athena_fields": {
+            "event_id": event.event_id, "family": idea_d.get("family"), "verdict": out[event.event_id]["verdict"],
+            "code": out[event.event_id]["code"], "mode": mode}})
+    return out
+
+
+def _idea_dict(idea) -> dict:
+    return {"kind": idea.kind, "symbol": idea.symbol, "side": idea.side, "family": idea.family,
+            "contract": idea.contract, "idea_id": idea.idea_id}
+
+
+def _event_dict(event) -> dict:
+    return {"event_id": event.event_id, "type": event.type, "at": event.at.isoformat()}

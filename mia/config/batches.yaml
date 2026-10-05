@@ -107,9 +107,22 @@ jobs:
   - name: backtest_run
     # T-190: replay the idea families on the cached history and write the statistics the approval card shows
     # (REAL_OPTION and MODELLED layers, development / holdout separately). No Kite calls.
+    # T-225 Batch 2: --gate also rebuilds the regime-matched gate cache (gate.sqlite3) the shadow verdict reads.
     module: replay_lab.backtest.cli
-    args: ["run"]
+    args: ["run", "--gate"]
     schedule: {after_close_minutes: 95}      # 17:05 IST, after backtest_fetch
+    trading_days_only: true
+    catch_up: latest
+    timeout_seconds: 7200   # T-225: the gate cache over 10 years can exceed an hour
+    max_retries: 1
+
+  - name: backtest_certify
+    # T-225 Batch 2: one-time holdout certification of family x market-regime cells for the current config version
+    # (a recorded cell is never re-evaluated without an explicit --repeat), plus the gate report (eligible / held
+    # cells, as-of track record). Skips itself when the latest gate run is for another config version. No Kite calls.
+    module: replay_lab.backtest.certify
+    args: []
+    schedule: {after_close_minutes: 225}     # 19:15 IST, after backtest_run's 2 h limit (17:05 + 7200 s)
     trading_days_only: true
     catch_up: latest
     timeout_seconds: 3600

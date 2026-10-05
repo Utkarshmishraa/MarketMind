@@ -188,6 +188,34 @@ class GateStore:
             row = conn.execute("SELECT * FROM regime_daily WHERE session = ?", (session,)).fetchone()
         return dict(row) if row else None
 
+    def certification(self, family: str, side: str, market_regime: str, layer: str,
+                      config_version: str) -> dict | None:
+        """The FIRST (non-repeat) certification of one family x market-regime cell (T-225 Batch 2). A repeat
+        evaluation is recorded for audit but never replaces the first: the holdout is used once."""
+        with self.connect() as conn:
+            row = conn.execute("SELECT * FROM certifications WHERE family = ? AND side = ? AND market_regime = ? "
+                               "AND layer = ? AND config_version = ? AND repeat = 0 ORDER BY evaluated_at LIMIT 1",
+                               (family, side, market_regime, layer, config_version)).fetchone()
+        return dict(row) if row else None
+
+    def certifications(self, config_version: str | None = None) -> list[dict]:
+        with self.connect() as conn:
+            if config_version is None:
+                rows = conn.execute("SELECT * FROM certifications ORDER BY evaluated_at").fetchall()
+            else:
+                rows = conn.execute("SELECT * FROM certifications WHERE config_version = ? ORDER BY evaluated_at",
+                                    (config_version,)).fetchall()
+        return [dict(r) for r in rows]
+
+    def record_certification(self, row: dict) -> None:
+        with self.connect() as conn:
+            conn.execute("INSERT INTO certifications (family, side, market_regime, layer, config_version, dev_json, "
+                         "holdout_json, verdict, evaluated_at, repeat) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                         (row["family"], row["side"], row["market_regime"], row["layer"], row["config_version"],
+                          json.dumps(row.get("dev"), sort_keys=True, default=str),
+                          json.dumps(row.get("holdout"), sort_keys=True, default=str), row["verdict"],
+                          row["evaluated_at"], int(bool(row.get("repeat")))))
+
     def latest_run(self, status: str | None = "COMPLETE") -> dict | None:
         with self.connect() as conn:
             if status is None:

@@ -48,3 +48,16 @@ labelling:
   # Labelling exit policy (simple, comparable across systems): the whole position exits at T1 or at the stop,
   # whichever trades first; exit-management variants are T-186 experiments.
   exit_policy: t1_or_stop
+
+# T-225 Batch 2 backtest gate certification (replay_lab/backtest/certify.py). The holdout fraction, calibration
+# sessions and minimum samples above are reused, not duplicated; month folds are backtest.yaml gate_cache.fold_unit.
+# UNCALIBRATED; changes only via T-187.
+backtest_gate:
+  # One-time holdout evaluation per (family, side, market regime, layer, config version); append-only audit copy
+  # of the gate cache's certifications table, under the replay data root.
+  certification_ledger: backtest/certifications.jsonl
+  # Benjamini-Hochberg false-discovery rate across every family x regime cell tested in one certification run.
+  fdr_q: 0.10
+  # The gate's own as-of track record in the report: the last N months, cells recomputed as of each month start.
+  track_record_months: 6
+  report_file: backtest/gate_report.json

@@ -81,6 +81,39 @@ idea_gate:
   min_backtest_expectancy_rupees: 0
   backtest_layer_order: ["REAL_OPTION|minute", "MODELLED|5minute", "MODELLED|minute"]
 
+# T-225 / R-071 backtest gate (docs/designs/T-225-backtest-gate.md section 3; orchestrator/ideas/backtest_gate.py).
+# Every new entry event (idea_gate.entry_events) gets a verdict ELIGIBLE / HOLD with a named reason, computed once
+# when the event is accepted and frozen into the event detail and the inbox payload. Fails closed: no cache, a
+# stale or foreign-config cache, missing NIFTY / India VIX / symbol daily bars, an UNPROVEN family, an ineligible
+# regime, no certification or a missing statistic -> HOLD, never ELIGIBLE.
+# All thresholds are UNCALIBRATED starting values (design D8); change them only through T-187. This block is part
+# of the gate config_version (replay_lab/backtest/gate_store.py), so editing it invalidates the cache until the
+# nightly `backtest_run` rebuilds it.
+# The statistics settings (bootstrap ci_level / samples, cost_stress_multiplier, peer min_peers / shrinkage_k,
+# fold_unit) live once, in backtest.yaml gate_cache; they are not repeated here.
+backtest_gate:
+  # off:     no verdict is computed or stored.
+  # shadow:  verdict stored and shown on the card; routing, PENDING_APPROVAL, the T-198 risk gate and approvals are
+  #          unchanged (T-225 Batch 2, the only mode implemented).
+  # enforce: HELD_BACKTEST routing is Batch 3 and needs T-187 + user approval; until it lands, enforce behaves as
+  #          shadow (verdict recorded with routing UNCHANGED).
+  mode: shadow
+  applies_to: [OPTION, EQUITY, INDEX_PLAN]   # INDEX_PLAN (NIFTY 09:30 levels) is gated from Batch 3 (D4)
+  allow_override: false                      # D3 (used by enforce, Batch 3)
+  min_trades: 30                             # regime-matched development trades (validation.yaml rule of thumb)
+  min_t1_rate: break_even                    # a number, or break_even = the cell's cost-adjusted break-even rate
+  min_expectancy_rupees: 0                   # per lot after costs, development
+  min_expectancy_ci_low_rupees: 0            # lower end of the session-clustered bootstrap interval
+  min_stressed_expectancy_rupees: 0          # expectancy at backtest.yaml gate_cache.cost_stress_multiplier
+  max_drawdown_rupees: 7500                  # 1 lot, development (3 x trading.max_daily_loss_rupees on 5 Oct 2026)
+  min_walk_forward_positive_share: 0.5       # share of month folds with positive expectancy
+  max_stats_age_sessions: 1                  # 1 = the cache must include the previous session
+  layers: {OPTION: "MODELLED|5minute", EQUITY: "EQUITY|15minute"}   # deciding layer per idea kind (design 3.3)
+  real_option_layer: "REAL_OPTION|minute"    # veto layer for option ideas
+  real_option_veto_min_trades: 10            # >= this many real-option trades with negative expectancy -> HOLD
+  peer_fallback: {enabled: true, order: [sector, bucket], own_veto_min_trades: 10}
+  on_missing: HOLD                           # documentation of the rule; the code never passes on missing data
+
 # Paper/shadow mode
 # T-220: the EFFECTIVE trading mode comes only from the environment variable ORCHESTRATOR_TRADING_MODE
 # (orchestrator/config.py; unset or invalid -> SHADOW). This key is informational: the Orchestrator reads it at

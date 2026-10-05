@@ -556,9 +556,40 @@
   // the idea chart (entry/stop/targets, EMAs, Supertrend), so a pending item can be judged in one look.
   // Decision support only: the numbers come from the recorded idea; nothing here places or sizes an order.
   // Limits come from risk.yaml via /ideas/config (never duplicated here); missing means "not configured".
-  let riskLimits = {}, ideasConfigVersion = null;
+  let riskLimits = {}, ideasConfigVersion = null, backtestGateConfig = null;
   fetch('/api/orchestrator/ideas/config').then(r => r.ok ? r.json() : null)
-    .then(c => { riskLimits = c?.risk_limits || {}; ideasConfigVersion = c?.config_version || null; if (lastInbox) renderInbox(lastInbox); }).catch(() => {});
+    .then(c => { riskLimits = c?.risk_limits || {}; ideasConfigVersion = c?.config_version || null; backtestGateConfig = c?.backtest_gate || null; if (lastInbox) renderInbox(lastInbox); }).catch(() => {});
+
+  // T-225 backtest gate chip: the verdict stored when this event was accepted (never recomputed here). In shadow
+  // mode it is shown only: a HOLD card is still pending and approvable exactly as before.
+  function backtestGateBlock(item) {
+    const v = item.payload?.backtest_gate;
+    if (!v || v.verdict === 'N/A') return null;
+    const shadow = (v.mode || backtestGateConfig?.mode) !== 'enforce' || v.routing === 'UNCHANGED';
+    const box = el('div', `approval-gate gate-${v.verdict === 'ELIGIBLE' ? 'pass' : shadow ? 'na' : 'block'}`);
+    const head = el('div', 'idea-row');
+    head.appendChild(el('span', 'gate-chip', v.verdict === 'ELIGIBLE' ? 'Backtest gate: ELIGIBLE'
+      : `Backtest gate: HOLD — ${v.reason || v.code || 'no reason recorded'}`));
+    if (shadow) head.appendChild(el('span', 'gate-config', 'shadow · not enforced'));
+    const fmt = n => typeof n === 'number' ? money(n) : '—';
+    const cell = v.cell || {};
+    const r = v.regime || {};
+    const lines = [
+      `Backtest gate ${v.verdict} (${v.code || ''}) · mode ${v.mode || '?'} · routing ${v.routing || '?'} · thresholds ${v.thresholds || 'UNCALIBRATED'}`,
+      `Layer: ${v.layer || '—'}`,
+      `Cell: ${v.symbol || '?'} ${v.family || '?'} ${v.side || '?'} · ${r.regime_key || '—'}${cell.source ? ` · ${cell.source === 'PEER' ? cell.peer_source : 'own trades'}` : ''}`,
+      `n ${v.n ?? '—'} · expectancy ${fmt(v.expectancy)}/lot · CI${v.ci_level ? ` ${Math.round(v.ci_level * 100)}%` : ''} [${fmt(v.ci_low)}, ${fmt(v.ci_high)}]`
+        + ` · stressed ${fmt(v.stressed_expectancy)} · max DD ${fmt(v.max_dd)} · T1 ${typeof v.t1_rate === 'number' ? `${Math.round(v.t1_rate * 100)}%` : '—'}`
+        + ` · wf+ ${v.wf_positive_share ?? '—'}`,
+      `Certification: ${v.certification?.verdict || 'none'} · regime as of ${r.as_of_previous_close || '—'}`,
+      `Config version ${v.config_version || '—'} (cache ${v.cache_config_version || '—'}, covers to ${v.cache_covered_through || '—'})`,
+      `Evaluated ${v.evaluated_at || '—'}; frozen at accept, never recomputed.`];
+    if ((v.reasons || []).length > 1) lines.push('', 'All reasons:', ...v.reasons.map(x => `  ${x.code}: ${x.detail}`));
+    if (shadow) lines.push('', 'Shadow mode: shown only. Routing, the risk gate and approval are unchanged.');
+    box.title = lines.join('\n');
+    box.appendChild(head);
+    return box;
+  }
 
   // T-181 risk gate (phase 1 annotates, never hides): verdict from the server (risk.yaml), failed checks with
   // value vs limit. Advisory checks (need a live quote) are listed but do not decide the verdict.
@@ -657,6 +688,8 @@
     if (gate) box.appendChild(gate);
     const backtest = backtestBlock(item);
     if (backtest) box.appendChild(backtest);
+    const backtestGate = backtestGateBlock(item);
+    if (backtestGate) box.appendChild(backtestGate);
     const num = v => typeof v === 'number' && Number.isFinite(v);
     if (num(entry) || num(stop) || targets.length) {
       const kpis = el('div', 'idea-kpis');

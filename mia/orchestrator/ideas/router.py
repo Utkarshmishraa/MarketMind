@@ -445,8 +445,11 @@ def build_router(config, service: IdeasService, live: IdeaStore) -> APIRouter:
                   "max_risk_per_trade_rupees": (risk.get("trading") or {}).get("max_risk_per_trade_rupees"),
                   "min_risk_reward": (risk.get("entry") or {}).get("min_risk_reward"),
                   "mode": risk.get("mode"), "idea_gate": risk.get("idea_gate"), "config_version": risk_version}
+        # T-225: the backtest gate block (mode shadow: the card shows each event's stored verdict; nothing re-decides it)
+        gate = risk.get("backtest_gate") if isinstance(risk.get("backtest_gate"), dict) else None
         return {"config_version": params["config_version"], "algorithm_version": params["algorithm_version"],
-                "parameters": {k: v for k, v in params.items() if k != "config_version"}, "risk_limits": limits}
+                "parameters": {k: v for k, v in params.items() if k != "config_version"}, "risk_limits": limits,
+                "backtest_gate": gate}
 
     # ── Personal trades (the user's own broker positions): rule levels + evidence events, decision support only ──
 

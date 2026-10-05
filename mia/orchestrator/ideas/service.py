@@ -216,7 +216,8 @@ class IdeasService:
         apply_notification_budget(collected, params)
         collected += await self.staged_pass(now, tokens, contracts, scan)
         silence_duplicate_options(collected)
-        created = len(self.store.save_ideas(collected))
+        # T-225: saving now also reads the backtest gate cache (file + SQLite I/O); keep it off the event loop.
+        created = len(await asyncio.to_thread(self.store.save_ideas, collected))
         self.state["last_intraday_pass"] = now.isoformat()
         return created
 
