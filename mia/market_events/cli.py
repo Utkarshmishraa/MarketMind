@@ -26,8 +26,22 @@ log = logging.getLogger("market_events")
 SOURCE_ORDER = ("nse_fo_ban", "nse_board_meetings", "nse_event_calendar", "rbi_mpc", "kite_expiries")
 
 
+# T-216: an UNAVAILABLE source or a failed ban-list push is a WARNING in the Operations collector.
+WARNING_EVENTS = {"market_events_source_unavailable", "market_events_ban_push_failed"}
+
+
 def _event(name: str, **fields) -> None:
-    log.info(name, extra={"athena_event": name, "athena_fields": fields})
+    level = logging.WARNING if name in WARNING_EVENTS else logging.INFO
+    log.log(level, name, extra={"athena_event": name, "athena_fields": fields})
+
+
+def _manual_ban_action(cfg: dict) -> str:
+    """How to load today's ban list by hand; the route comes from the configured push URL."""
+    from urllib.parse import urlparse
+    push_url = os.getenv("MARKET_EVENTS_BAN_PUSH_URL", cfg.get("push_url") or "")
+    route = urlparse(push_url).path if push_url else ""
+    target = f"POST {route}" if route else "the Orchestrator ban-list API"
+    return f"F&O ban list not refreshed; load today's list manually: {target} (source MANUAL)"
 
 
 def push_ban_list(url: str, trade_date, symbols: list[str], transport: httpx.BaseTransport | None = None) -> None:
@@ -82,6 +96,9 @@ def download(config: dict, *, only: list[str] | None = None, http: src.PoliteHtt
                             meta["pushed"] = True
                         except httpx.HTTPError as exc:
                             meta["push_error"] = type(exc).__name__
+                            _event("market_events_ban_push_failed", severity="WARNING", source=name,
+                                   trade_date=trade_date.isoformat(), error=type(exc).__name__,
+                                   action=_manual_ban_action(cfg))
                 elif name == "rbi_mpc":
                     events = src.rbi_mpc_events(cfg, fetched_at=attempted)
                     meta = {"reviewed_on": str(cfg.get("reviewed_on") or ""), "kind": "REVIEWED_DATA"}
@@ -103,7 +120,10 @@ def download(config: dict, *, only: list[str] | None = None, http: src.PoliteHtt
             except src.SourceUnavailable as exc:
                 store.record_failure(name, str(exc), attempted_at=attempted, source_url=url)
                 results[name] = {"status": "UNAVAILABLE", "error": str(exc)}
-                _event("market_events_source_unavailable", source=name, error=str(exc))
+                fields = {"severity": "WARNING", "source": name, "error": str(exc)}
+                if name == "nse_fo_ban":
+                    fields["action"] = _manual_ban_action(cfg)
+                _event("market_events_source_unavailable", **fields)
     finally:
         if owns_http:
             http.close()

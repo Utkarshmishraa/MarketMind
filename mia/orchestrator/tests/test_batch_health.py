@@ -1,0 +1,186 @@
+"""T-216: a failed / UNAVAILABLE after-close batch is visible (Operations incident, Batch page, ban-list hint)."""
+from __future__ import annotations
+
+import json
+import logging
+from datetime import date, datetime, timezone
+
+import httpx
+import yaml
+from fastapi import FastAPI
+from fastapi.testclient import TestClient
+
+from batch_scheduler.runner import FAILED, SUCCESS, Runner
+from market_events import cli as events_cli
+from market_events.store import EventStore
+from orchestrator import batch_health
+from orchestrator.ban_list import BanListStore
+from orchestrator.operations import BATCH_ALERT_EVENTS, Operations
+from orchestrator.storage import Repository
+from orchestrator.tests.test_batch_scheduler import Exec, at, job, runner, settings_for
+from orchestrator.tests.test_market_events import FETCHED, Nse, config, http_for
+
+MONDAY = date(2026, 10, 5)
+SUNDAY = date(2026, 10, 4)
+NOW = datetime(2026, 10, 5, 2, 0, tzinfo=timezone.utc)  # 07:30 IST Monday
+
+
+# ---------------------------------------------------------------- scheduler raises the incident
+def test_failed_job_emits_incident_event_and_success_does_not(tmp_path):
+    s = settings_for(tmp_path, [job("market_events", "market_events.cli", max_retries=2),
+                                job("ok", "mod.ok")])
+    events = []
+    r = runner(s, Exec([(2, "exit code 2")] * 3 + [(0, None)]), at(date(2026, 10, 1)), events=events)
+    code, outcomes, _ = r.run()
+    assert code == 1 and [o.status for o in outcomes] == [FAILED, SUCCESS]
+    failed = [f for e, f in events if e == "batch_job_failed"]
+    assert len(failed) == 1
+    assert failed[0]["severity"] == "INCIDENT" and failed[0]["job"] == "market_events"
+    assert failed[0]["attempts"] == 3 and failed[0]["reason"] == "exit code 2" and failed[0]["session"] == "2026-10-01"
+
+
+def test_default_emit_logs_failure_at_error_level(tmp_path, caplog):
+    s = settings_for(tmp_path, [job("a")])
+    r = Runner(s, executor=Exec([(1, "exit code 1")]), module_check=lambda m: (True, None),
+               sleep=lambda x: None, clock=lambda: at(date(2026, 10, 1)))
+    with caplog.at_level(logging.INFO, logger="batch_scheduler"):
+        r.run()
+    levels = {rec.getMessage(): rec.levelno for rec in caplog.records}
+    assert levels["batch_job_failed"] == logging.ERROR and levels["batch_job_result"] == logging.INFO
+    record = next(rec for rec in caplog.records if rec.getMessage() == "batch_job_failed")
+    assert record.athena_event == "batch_job_failed" and record.athena_fields["severity"] == "INCIDENT"
+
+
+# ---------------------------------------------------------------- market_events raises warnings
+def test_unavailable_ban_source_warns_with_manual_route(tmp_path, caplog):
+    def down(request):
+        raise httpx.ReadTimeout("timed out", request=request)
+
+    with caplog.at_level(logging.INFO, logger="market_events"):
+        results = events_cli.download(config(tmp_path), only=["nse_fo_ban"], http=http_for(down, tmp_path),
+                                      now=lambda: FETCHED)
+    assert results["nse_fo_ban"]["status"] == "UNAVAILABLE"
+    [record] = [r for r in caplog.records if r.getMessage() == "market_events_source_unavailable"]
+    assert record.levelno == logging.WARNING and record.athena_fields["severity"] == "WARNING"
+    assert "POST /api/orchestrator/ban-list" in record.athena_fields["action"]
+
+
+def test_push_failure_warns(tmp_path, caplog):
+    with caplog.at_level(logging.INFO, logger="market_events"):
+        events_cli.download(config(tmp_path), only=["nse_fo_ban"], http=http_for(Nse(), tmp_path), now=lambda: FETCHED,
+                            push_transport=httpx.MockTransport(lambda r: httpx.Response(503)))
+    [record] = [r for r in caplog.records if r.getMessage() == "market_events_ban_push_failed"]
+    assert record.levelno == logging.WARNING and record.athena_fields["trade_date"] == "2026-10-05"
+
+
+# ---------------------------------------------------------------- the collector accepts and filters them
+def _record(event_id, service, event, data=None):
+    return {"event_id": event_id, "service": service, "event": event,
+            "timestamp": datetime.now(timezone.utc).isoformat(), "data": data or {}}
+
+
+def test_operations_accepts_batch_services_and_filters_alerts(tmp_path):
+    ops = Operations(Repository(tmp_path / "ops.db"), {})
+    ops.accept(_record("a", "BATCH_SCHEDULER", "batch_job_failed", {"level": "ERROR", "fields": {"job": "x"}}))
+    ops.accept(_record("b", "MARKET_EVENTS", "market_events_source_unavailable", {"level": "WARNING"}))
+    ops.accept(_record("c", "TRACKER", "http_request", {"status": 200}))
+    assert {e["event"] for e in ops.events(BATCH_ALERT_EVENTS)} == {"batch_job_failed", "market_events_source_unavailable"}
+    assert len(ops.events()) == 3
+    app = FastAPI()
+    app.include_router(ops.router())
+    body = TestClient(app).get("/api/operations/events", params={"event": "batch_job_failed"}).json()
+    assert [i["event_id"] for i in body["items"]] == ["a"]
+
+
+# ---------------------------------------------------------------- the snapshot / Batch page data
+EVENTS_CONFIG = {"sources": {"nse_fo_ban": {"enabled": True, "push_url": "http://127.0.0.1:8001/api/orchestrator/ban-list"},
+                             "nse_board_meetings": {"enabled": True}, "rbi_mpc": {"enabled": True},
+                             "kite_expiries": {"enabled": False}}}
+FAILED_STATE = {"jobs": {"market_events": {"2026-10-01": {
+    "status": "FAILED", "attempts": 3, "exit_code": 2, "reason": "exit code 2",
+    "started_at": "2026-10-04T21:30:00+00:00", "finished_at": "2026-10-04T21:41:46+00:00"}},
+    "scoreboard": {"2026-10-01": {"status": "SUCCESS", "attempts": 1, "exit_code": 0, "reason": None,
+                                  "started_at": "x", "finished_at": "y"}}}}
+SOURCES = [{"source": "nse_fo_ban", "status": "UNAVAILABLE", "error": "ReadTimeout", "last_attempt_at": "2026-10-04T21:39:00+00:00",
+            "last_success_at": None},
+           {"source": "rbi_mpc", "status": "OK", "error": None, "last_attempt_at": "t", "last_success_at": "t"},
+           {"source": "kite_expiries", "status": "UNAVAILABLE", "error": "disabled source ignored"}]
+
+
+def _snapshot(tmp_path, *, state=FAILED_STATE, loaded=False, today=MONDAY, sources=SOURCES):
+    s = settings_for(tmp_path, [job("market_events", "market_events.cli", max_retries=2), job("scoreboard", "mod.s")])
+    return batch_health.build_snapshot(settings=s, state=state, events_config=EVENTS_CONFIG, source_status=sources,
+                                       ban_loaded=lambda d: loaded, is_trading_day=lambda d: d.weekday() < 5,
+                                       today=today, observed_at=NOW)
+
+
+def test_snapshot_reports_failed_job_unavailable_source_and_missing_ban_list(tmp_path):
+    snap = _snapshot(tmp_path)
+    kinds = [(a["severity"], a["kind"]) for a in snap["alerts"]]
+    assert ("INCIDENT", "BATCH_JOB_FAILED") in kinds and ("INCIDENT", "FO_BAN_LIST_NOT_LOADED") in kinds
+    assert ("WARNING", "SOURCE_UNAVAILABLE") in kinds and kinds.index(("WARNING", "SOURCE_UNAVAILABLE")) == 2
+    failed = next(a for a in snap["alerts"] if a["kind"] == "BATCH_JOB_FAILED")
+    assert failed["job"] == "market_events" and failed["attempts"] == 3 and failed["reason"] == "exit code 2"
+    assert failed["at"] == "2026-10-04T21:41:46+00:00" and failed["sources_unavailable"] == ["nse_fo_ban"]
+    # disabled sources are not reported
+    assert [s["source"] for s in snap["sources"]] == ["nse_fo_ban", "rbi_mpc"]
+    ban = next(a for a in snap["alerts"] if a["kind"] == "FO_BAN_LIST_NOT_LOADED")
+    assert "POST /api/orchestrator/ban-list" in ban["message"] and "2026-10-05" in ban["message"]
+    assert snap["ban_list"]["manual_load"]["path"] == "/api/orchestrator/ban-list"
+    assert snap["ban_list"]["manual_load"]["body"]["source"] == "MANUAL"
+    assert snap["incident_count"] == 2 and snap["warning_count"] == 1
+    jobs = {j["job"]: j for j in snap["jobs"]}
+    assert jobs["market_events"]["status"] == "FAILED" and jobs["market_events"]["last_success_session"] is None
+    assert jobs["scoreboard"]["status"] == "SUCCESS"
+
+
+def test_snapshot_is_quiet_when_healthy_and_ban_list_loaded(tmp_path):
+    ok_sources = [{**SOURCES[1]}]
+    snap = _snapshot(tmp_path, state={"jobs": {}}, loaded=True, sources=ok_sources)
+    assert snap["alerts"] == [] and snap["ban_list"]["loaded"] is True
+    assert {j["status"] for j in snap["jobs"]} == {"NEVER_RUN"}
+    # a non-trading day does not require a ban list
+    snap = _snapshot(tmp_path, state={"jobs": {}}, loaded=False, today=SUNDAY, sources=ok_sources)
+    assert snap["alerts"] == [] and snap["ban_list"]["trading_day"] is False and snap["ban_list"]["loaded"] is None
+
+
+def test_endpoint_reads_deployed_files_and_ban_store(tmp_path, monkeypatch):
+    s = settings_for(tmp_path, [job("market_events", "market_events.cli", max_retries=2)])
+    (tmp_path / "state.json").write_text(json.dumps(FAILED_STATE))
+    cfg_path = tmp_path / "batches.yaml"
+    cfg_path.write_text(yaml.safe_dump({"settings": {"state_file": str(s.state_file),
+                                                     "calendar_file": str(s.calendar_file)},
+                                        "jobs": [job("market_events", "market_events.cli")]}))
+    events_cfg = config(tmp_path)
+    (tmp_path / "events.yaml").write_text(yaml.safe_dump(events_cfg))
+    EventStore(tmp_path / "events").record_failure("nse_fo_ban", "ReadTimeout", attempted_at=FETCHED, source_url="u")
+    monkeypatch.setenv("BATCH_SCHEDULER_CONFIG", str(cfg_path))
+    monkeypatch.setenv("MARKET_EVENTS_CONFIG", str(tmp_path / "events.yaml"))
+    monkeypatch.delenv("BATCH_SCHEDULER_STATE", raising=False)
+    monkeypatch.delenv("MARKET_EVENTS_DIR", raising=False)
+    store = BanListStore(tmp_path / "orch.sqlite3")
+    store.initialize()
+    ops = Operations(Repository(tmp_path / "ops.db"), {})
+    ops.accept(_record("i1", "BATCH_SCHEDULER", "batch_job_failed", {"fields": {"job": "market_events"}}))
+
+    snap = batch_health.snapshot(store, ops, now=NOW)
+    assert {a["kind"] for a in snap["alerts"]} == {"BATCH_JOB_FAILED", "SOURCE_UNAVAILABLE", "FO_BAN_LIST_NOT_LOADED"}
+    assert [i["event_id"] for i in snap["collector_incidents"]] == ["i1"]
+
+    store.set_ban_list(["SAIL"], as_of=MONDAY, source="MANUAL")
+    snap = batch_health.snapshot(store, ops, now=NOW)
+    assert snap["ban_list"]["loaded"] is True
+    assert "FO_BAN_LIST_NOT_LOADED" not in {a["kind"] for a in snap["alerts"]}
+
+    app = FastAPI()
+    app.include_router(batch_health.build_router(store, ops))
+    body = TestClient(app).get("/api/orchestrator/batch-health").json()  # real clock: shape only
+    assert body["read_only"] is True and body["jobs"][0]["status"] == "FAILED"
+
+
+def test_endpoint_reports_unreadable_state_as_incident(monkeypatch, tmp_path):
+    monkeypatch.setenv("BATCH_SCHEDULER_CONFIG", str(tmp_path / "missing.yaml"))
+    app = FastAPI()
+    app.include_router(batch_health.build_router(BanListStore(tmp_path / "o.sqlite3")))
+    body = TestClient(app).get("/api/orchestrator/batch-health").json()
+    assert body["incident_count"] == 1 and body["alerts"][0]["kind"] == "BATCH_HEALTH_UNAVAILABLE"

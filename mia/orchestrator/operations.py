@@ -7,9 +7,16 @@ import time
 from datetime import datetime, timezone
 
 import httpx
-from fastapi import APIRouter, HTTPException, Request
+from fastapi import APIRouter, HTTPException, Query, Request
 
 from market_observability.client import sanitize
+
+# Long-running services plus the after-close batch processes (T-216: batch telemetry was rejected as an
+# unknown service, so a failed nightly job never reached the collector).
+SERVICES = frozenset({'ATHENA', 'ORCHESTRATOR', 'TRACKER', 'NOTIFIER', 'CLIENT', 'INSIGHT',
+                      'BATCH_SCHEDULER', 'MARKET_EVENTS', 'INSIGHT_ARCHIVE', 'BACKTEST'})
+# Batch events that surface as incidents (ERROR) or warnings on the Batch page / Operations tab.
+BATCH_ALERT_EVENTS = ('batch_job_failed', 'market_events_source_unavailable', 'market_events_ban_push_failed')
 
 
 class Operations:
@@ -29,7 +36,7 @@ class Operations:
             ''')
 
     def accept(self, event):
-        if event.get('service') not in {'ATHENA', 'ORCHESTRATOR', 'TRACKER', 'NOTIFIER', 'CLIENT', 'INSIGHT'}:
+        if event.get('service') not in SERVICES:
             raise ValueError('Unknown telemetry service')
         if not isinstance(event.get('event_id'), str) or not isinstance(event.get('event'), str):
             raise ValueError('Invalid telemetry identity')
@@ -44,10 +51,15 @@ class Operations:
                 conn.execute('INSERT OR IGNORE INTO operational_events VALUES (?,?,?,?,?)',
                     (clean['event_id'], clean['timestamp'], clean['service'], clean['event'], json.dumps(clean, allow_nan=False)))
 
-    def events(self):
+    def events(self, names=None, limit=100):
+        """Newest records first; `names` limits to those event names (e.g. batch incidents that would
+        otherwise be buried under request records)."""
+        names = [str(n) for n in (names or [])][:20]
+        where = f" WHERE event IN ({','.join('?' * len(names))})" if names else ''
         with self.repo.connect() as conn:
             return [json.loads(row['payload']) for row in conn.execute(
-                'SELECT payload FROM operational_events ORDER BY timestamp DESC LIMIT 100')]
+                f'SELECT payload FROM operational_events{where} ORDER BY timestamp DESC LIMIT ?',
+                (*names, max(1, min(int(limit), 100))))]
 
     def summary(self):
         with self.repo.connect() as conn:
@@ -130,8 +142,8 @@ class Operations:
         async def summary():
             return await asyncio.to_thread(self.summary)
         @router.get('/events')
-        async def events():
-            return {'items': await asyncio.to_thread(self.events)}
+        async def events(event: list[str] | None = Query(default=None)):
+            return {'items': await asyncio.to_thread(self.events, event)}
         @router.post('/batch')
         async def batch():
             return await self.probe()

@@ -113,6 +113,12 @@ degraded="$(echo "$platform" | jq -r 'to_entries | map(select(.value=="degraded"
 [ -n "$degraded" ] && advise "degraded-$degraded" 3600 mia-orchestrator "Platform health reports degraded/unreachable: $degraded"
 free_gb=$(df -BG --output=avail / | tail -1 | tr -dc 0-9)
 [ "${free_gb:-99}" -lt 3 ] && advise low-disk 21600 mia-orchestrator "Only ${free_gb} GB free on the WSL disk"
+# T-216: a failed after-close batch run is reported, never restarted here (the next timer / on-boot run retries).
+# The detail (job, reason, attempts, missing F&O ban list + manual load route) comes from the Orchestrator.
+if [ "$(systemctl is-failed mia-batches.service 2>/dev/null)" = failed ]; then
+  batch_detail="$(curl -s -m 8 http://127.0.0.1:8001/api/orchestrator/batch-health 2>/dev/null | jq -r '[.alerts[]? | select(.severity=="INCIDENT") | .message] | join(" | ")' 2>/dev/null)"
+  advise batch-failed 21600 mia-batches "After-close batch run failed. ${batch_detail:-See the Batch page (/batches) and journalctl -u mia-batches.}"
+fi
 
 printf '{"checked_at":"%s","results":"%s"}\n' "$(date -Is)" "${summary[*]}" > /var/lib/marketmind/status.json
 # Quiet when healthy: one line per run is enough for the log terminal.

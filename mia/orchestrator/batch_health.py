@@ -1,0 +1,139 @@
+"""After-close batch health for the Batch page and the Operations tab (T-216).
+
+Read-only view joined from three places that already exist:
+- the batch scheduler's per-job, per-session state (`batch_scheduler`, config/batches.yaml),
+- the market-event source files (`market_events`, config/market_events.yaml): OK / UNAVAILABLE per source,
+- the F&O ban-list store (`orchestrator/ban_list.py`): was a list loaded for today's session?
+
+Alerts are computed from that state, so a failed run is visible even when its telemetry never reached the
+collector; the collector's own batch incidents (`Operations.events`) are attached as history.
+Opening this view never runs a job, downloads anything or calls a broker.
+"""
+from __future__ import annotations
+
+import asyncio
+from datetime import date, datetime, timezone
+from typing import Callable
+from urllib.parse import urlparse
+
+from fastapi import APIRouter
+
+INCIDENT, WARNING = "INCIDENT", "WARNING"
+FAILED_STATES = ("FAILED", "TIMEOUT")
+EVENTS_JOB = "market_events.cli"   # module of the job that downloads the event sources and the ban list
+
+
+def _latest(sessions: dict) -> tuple[str | None, dict]:
+    if not sessions:
+        return None, {}
+    key = max(sessions)
+    return key, sessions[key] or {}
+
+
+def _jobs(settings, state: dict) -> list[dict]:
+    rows = []
+    for job in settings.jobs:
+        sessions = state.get("jobs", {}).get(job.name, {})
+        session, record = _latest(sessions)
+        ok = sorted(d for d, r in sessions.items() if (r or {}).get("status") == "SUCCESS")
+        rows.append({"job": job.name, "module": job.module, "session": session,
+                     "status": record.get("status") or "NEVER_RUN", "attempts": record.get("attempts"),
+                     "exit_code": record.get("exit_code"), "reason": record.get("reason"),
+                     "started_at": record.get("started_at"), "finished_at": record.get("finished_at"),
+                     "last_success_session": ok[-1] if ok else None,
+                     "max_retries": job.max_retries, "timeout_seconds": job.timeout_seconds})
+    return rows
+
+
+def _sources(events_config: dict, store_status: list[dict]) -> list[dict]:
+    enabled = {name for name, cfg in (events_config.get("sources") or {}).items() if (cfg or {}).get("enabled")}
+    return [row for row in store_status if row.get("source") in enabled]
+
+
+def _ban_route(events_config: dict) -> str | None:
+    push_url = ((events_config.get("sources") or {}).get("nse_fo_ban") or {}).get("push_url") or ""
+    return urlparse(push_url).path or None
+
+
+def build_snapshot(*, settings, state: dict, events_config: dict, source_status: list[dict],
+                   ban_loaded: Callable[[date], bool], is_trading_day: Callable[[date], bool],
+                   today: date, observed_at: datetime, incidents: list[dict] | None = None) -> dict:
+    jobs = _jobs(settings, state)
+    sources = _sources(events_config, source_status)
+    unavailable = [s for s in sources if s.get("status") != "OK"]
+    alerts: list[dict] = []
+    for row in jobs:
+        if row["status"] not in FAILED_STATES:
+            continue
+        alert = {"severity": INCIDENT, "kind": "BATCH_JOB_FAILED", "job": row["job"], "session": row["session"],
+                 "at": row["finished_at"], "attempts": row["attempts"], "reason": row["reason"],
+                 "message": f"{row['job']} for {row['session']} ended {row['status']} after {row['attempts']} "
+                            f"attempt(s): {row['reason'] or 'no reason recorded'}. It is retried on the next run."}
+        if row["module"] == EVENTS_JOB and unavailable:
+            alert["sources_unavailable"] = [s["source"] for s in unavailable]
+        alerts.append(alert)
+    events_jobs = [row["job"] for row in jobs if row["module"] == EVENTS_JOB]
+    for source in unavailable:
+        alerts.append({"severity": WARNING, "kind": "SOURCE_UNAVAILABLE", "job": events_jobs[0] if events_jobs else None,
+                       "source": source["source"], "at": source.get("last_attempt_at"), "attempts": None,
+                       "reason": source.get("error"), "last_success_at": source.get("last_success_at"),
+                       "message": f"{source['source']} is {source.get('status')} ({source.get('error') or 'no error text'}); "
+                                  f"last good download {source.get('last_success_at') or 'never'}."})
+    route = _ban_route(events_config)
+    trading = is_trading_day(today)
+    loaded = ban_loaded(today) if trading else None
+    ban = {"session": today.isoformat(), "trading_day": trading, "loaded": loaded, "manual_load": None}
+    if trading and not loaded:
+        ban["manual_load"] = {"method": "POST", "path": route,
+                              "body": {"symbols": ["SYMBOL", "..."], "as_of": today.isoformat(), "source": "MANUAL"}}
+        target = f"POST {route}" if route else "the Orchestrator ban-list API"
+        alerts.append({"severity": INCIDENT, "kind": "FO_BAN_LIST_NOT_LOADED", "job": events_jobs[0] if events_jobs else None,
+                       "session": today.isoformat(), "at": observed_at.isoformat(), "attempts": None,
+                       "reason": "no F&O ban list stored for today",
+                       "message": f"Today's ({today.isoformat()}) F&O ban list was not loaded by the nightly job, so "
+                                  f"ban status is unknown. Load it manually: {target} with the NSE list "
+                                  f"(source MANUAL), or re-run `python -m market_events.cli download --source nse_fo_ban`."})
+    alerts.sort(key=lambda a: (a["severity"] != INCIDENT, str(a.get("at") or "")))
+    return {"observed_at": observed_at.isoformat(), "jobs": jobs, "sources": sources, "ban_list": ban,
+            "alerts": alerts, "incident_count": sum(a["severity"] == INCIDENT for a in alerts),
+            "warning_count": sum(a["severity"] == WARNING for a in alerts),
+            "collector_incidents": incidents or [], "read_only": True}
+
+
+def snapshot(ban_store, operations=None, *, now: datetime | None = None) -> dict:
+    """Live snapshot from the deployed config and state files."""
+    from batch_scheduler.jobs import IST, ExchangeCalendar, load_settings
+    from batch_scheduler.runner import StateStore
+    from market_events.store import EventStore, data_dir, load_config
+
+    now = now or datetime.now(timezone.utc)
+    settings = load_settings()
+    events_config = load_config()
+    calendar = ExchangeCalendar(settings.calendar_file)
+    incidents = []
+    if operations is not None:
+        from orchestrator.operations import BATCH_ALERT_EVENTS
+        incidents = operations.events(BATCH_ALERT_EVENTS, limit=20)
+    return build_snapshot(settings=settings, state=StateStore(settings.state_file).load(),
+                          events_config=events_config, source_status=EventStore(data_dir(events_config)).status(),
+                          ban_loaded=ban_store.loaded, is_trading_day=calendar.is_trading_day,
+                          today=now.astimezone(IST).date(), observed_at=now, incidents=incidents)
+
+
+def build_router(ban_store, operations=None) -> APIRouter:
+    router = APIRouter()
+
+    @router.get('/api/orchestrator/batch-health')
+    async def batch_health():
+        try:
+            return await asyncio.to_thread(snapshot, ban_store, operations)
+        except Exception as exc:  # config/state unreadable: say so instead of looking healthy
+            return {"observed_at": datetime.now(timezone.utc).isoformat(), "jobs": [], "sources": [],
+                    "ban_list": None, "incident_count": 1, "warning_count": 0, "collector_incidents": [],
+                    "alerts": [{"severity": INCIDENT, "kind": "BATCH_HEALTH_UNAVAILABLE", "job": None,
+                                "at": None, "attempts": None, "reason": type(exc).__name__,
+                                "message": f"Batch state could not be read ({type(exc).__name__}); "
+                                           "treat after-close jobs as unverified."}],
+                    "read_only": True}
+
+    return router

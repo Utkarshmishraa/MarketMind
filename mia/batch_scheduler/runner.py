@@ -30,6 +30,9 @@ from batch_scheduler.jobs import IST, MIA_ROOT, ExchangeCalendar, Job, Settings
 log = logging.getLogger("batch_scheduler")
 
 SUCCESS, FAILED, TIMEOUT, SKIPPED = "SUCCESS", "FAILED", "TIMEOUT", "SKIPPED"
+# T-216: severity of telemetry events. ERROR records reach the Operations collector as incidents, WARNING as
+# warnings; everything else stays INFO.
+EVENT_LEVELS = {"batch_job_failed": logging.ERROR, "batch_calendar_unverified": logging.WARNING}
 EXIT_OK, EXIT_FAILED, EXIT_CONFIG, EXIT_BUSY = 0, 1, 2, 75
 
 
@@ -120,6 +123,11 @@ class StateStore:
             handle.close()
 
 
+def _log_event(event: str, **fields) -> None:
+    """Route a scheduler event through market_observability (configured by the CLI) at its severity."""
+    log.log(EVENT_LEVELS.get(event, logging.INFO), event, extra={"athena_event": event, "athena_fields": fields})
+
+
 class Runner:
     def __init__(self, settings: Settings, *, executor: Callable = subprocess_executor,
                  module_check: Callable[[str], tuple[bool, str | None]] = module_available,
@@ -130,8 +138,7 @@ class Runner:
         self.calendar = ExchangeCalendar(settings.calendar_file)
         self.state = StateStore(settings.state_file)
         self.executor, self.module_check, self.sleep, self.clock = executor, module_check, sleep, clock
-        self.emit = emit or (lambda event, **fields: log.info(event, extra={"athena_event": event,
-                                                                            "athena_fields": fields}))
+        self.emit = emit or _log_event
 
     # ------------------------------------------------------------------ planning
     def plan(self, now: datetime, state: dict, only: set[str] | None = None) -> list[tuple[Job, date]]:
@@ -211,6 +218,12 @@ class Runner:
                     outcomes.append(outcome)
                     self.emit("batch_job_result", job=job.name, session=outcome.session, status=outcome.status,
                               attempts=outcome.attempts, exit_code=outcome.exit_code, reason=outcome.reason)
+                    if outcome.status in (FAILED, TIMEOUT):
+                        # T-216: a failed nightly job is an incident in the Operations collector, not just a
+                        # journal line; the Batch page reads the same state (orchestrator/batch_health.py).
+                        self.emit("batch_job_failed", severity="INCIDENT", job=job.name, session=outcome.session,
+                                  status=outcome.status, attempts=outcome.attempts, exit_code=outcome.exit_code,
+                                  reason=outcome.reason, finished_at=outcome.finished_at)
         except LockBusy as exc:
             self.emit("batch_runner_busy", reason=str(exc))
             return EXIT_BUSY, [], []

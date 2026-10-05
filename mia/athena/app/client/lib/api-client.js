@@ -125,6 +125,17 @@ export async function getDailyDecisionReports() {
   } finally {clearTimeout(timer);}
 }
 
+// T-216: after-close batch failures, UNAVAILABLE sources and a missing F&O ban list (read-only).
+export async function getBatchHealth() {
+  const base=orchestratorBaseUrl();
+  const controller=new AbortController();const timer=setTimeout(()=>controller.abort(),8000);
+  try {
+    const response=await tracedFetch(`${base}/api/orchestrator/batch-health`,{signal:controller.signal});
+    if(!response.ok)throw new Error('Orchestrator batch health unavailable');
+    return response.json();
+  } finally {clearTimeout(timer);}
+}
+
 export async function getLedgerMaintenance() {
   const response = await tracedFetch('/api/ledger-maintenance');
   if (!response.ok) throw new Error('Failed to fetch ledger maintenance data');

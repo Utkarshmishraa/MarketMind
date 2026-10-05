@@ -1,10 +1,25 @@
 "use strict";
 (() => {
   const section=document.createElement('section');section.className='panel operations-report';
-  section.innerHTML='<h2>Service performance</h2><p>Reachability probes every minute. Request timings measure application work, not strategy accuracy.</p><button class="btn" type="button">Run performance batch</button><div class="service-performance-table"></div><details><summary>Recent centralized request / response records</summary><pre></pre></details>';
+  section.innerHTML='<h2>Service performance</h2><p>Reachability probes every minute. Request timings measure application work, not strategy accuracy.</p><div class="batch-health" aria-label="After-close batch incidents"></div><button class="btn" type="button">Run performance batch</button><div class="service-performance-table"></div><details><summary>Recent centralized request / response records</summary><pre></pre></details>';
   document.querySelector('.health-bar').after(section);
-  const target=section.querySelector('div'),records=section.querySelector('pre'),button=section.querySelector('button');
+  const target=section.querySelector('.service-performance-table'),batchBox=section.querySelector('.batch-health'),records=section.querySelector('pre'),button=section.querySelector('button');
+  // T-216: after-close batch failures / UNAVAILABLE sources / missing F&O ban list, from /api/orchestrator/batch-health.
+  async function refreshBatch(){
+    try{
+      const response=await fetch('/api/orchestrator/batch-health');if(!response.ok)throw new Error('Batch health unavailable');
+      const health=await response.json();batchBox.replaceChildren();
+      for(const alert of health.alerts||[]){
+        const row=document.createElement('p');row.className=alert.severity==='INCIDENT'?'batch-incident':'batch-warning';
+        const at=alert.at?new Date(alert.at).toLocaleString('en-IN',{timeZone:'Asia/Kolkata',hour12:false})+' IST':'time not recorded';
+        row.textContent=`${alert.severity} · ${alert.job||alert.source||alert.kind} · ${at}${alert.attempts!=null?` · ${alert.attempts} attempt(s)`:''} — ${alert.message||alert.reason||''}`;
+        batchBox.appendChild(row);
+      }
+      if(!(health.alerts||[]).length){const ok=document.createElement('p');ok.textContent='After-close batches: no failed job, no unavailable source; F&O ban list loaded or not required today.';batchBox.appendChild(ok);}
+    }catch(error){batchBox.textContent=`${error.message}: after-close job failures cannot be shown.`;}
+  }
   async function refresh(){
+    refreshBatch();
     try{
       const [summary,events]=await Promise.all([fetch('/api/operations/summary'),fetch('/api/operations/events')]);
       if(!summary.ok||!events.ok)throw new Error('Telemetry unavailable');
