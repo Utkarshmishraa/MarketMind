@@ -108,7 +108,7 @@ for u in mia.target marketmind.target; do
   [ "$(systemctl is-active "$u" 2>/dev/null)" = active ] && pass "$u" "active" || fail "$u" "not active: the units are not held by the target"
 done
 # One-shot units run by timers: a failed LAST run is reported (it does not make the stack unhealthy).
-for u in mia-batches mia-ban-list mia-recorder mia-insight-archive mia-insight-compare marketmind-session-bundle marketmind-preopen-check aiad-warm aiad-cool aiad-reference-daily; do
+for u in mia-batches mia-ban-list mia-recorder mia-insight-archive mia-insight-compare marketmind-session-bundle marketmind-preopen-check marketmind-disk-guard aiad-warm aiad-cool aiad-reference-daily; do
   if systemctl cat "$u.service" >/dev/null 2>&1 && [ "$(systemctl is-failed "$u.service" 2>/dev/null)" = failed ]; then
     warn "$u.service last run" "FAILED (journalctl -u $u.service -n 40): $(systemctl show "$u.service" -p Result --value 2>/dev/null)"
   fi
@@ -141,6 +141,7 @@ timer() { # timer [required hh:mm list (space separated, optional)]
 timer mia-recorder.timer          # 08:50 Mon-Fri
 timer mia-ban-list.timer          # 08:05 08:40 17:30
 timer marketmind-preopen-check.timer   # 08:35
+timer marketmind-disk-guard.timer   # 19:30
 timer marketmind-session-bundle.timer  # nightly bundle 19:20 + 08:00 rerun
 timer mia-batches.timer           # after-close jobs
 timer marketmind-watchdog.timer

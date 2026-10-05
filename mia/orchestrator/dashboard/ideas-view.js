@@ -1807,7 +1807,7 @@
     if (expiries.length) activeTimer = setTimeout(() => { if (monitor) renderActive(monitor); }, Math.max(500, Math.min(...expiries) - Date.now() + 100));
     const open = data.counts?.active ?? rows.length;
     const net = rows.filter(r => !r.closing && num(r.pnl)).reduce((a, r) => a + r.pnl, 0);
-    setText(activeH.meta, `${open} open${rows.length ? ` · open P&L ${signedMoney(net)}` : ''}${closed ? ` · ${closed.count} closed today` : ''}`,
+    setText(activeH.meta, `${open} open${rows.length ? ` · open P&L ${signedMoney(net)}` : ''}${closed && Number.isFinite(closed.count) ? ` · ${closed.count} closed today` : ''}`,
       closed?.basis ? `Closed today: ${closed.basis}` : '');
     renderClosed(closed);
     if (!rows.length) {
