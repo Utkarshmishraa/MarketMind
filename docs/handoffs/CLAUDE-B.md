@@ -1,4 +1,8 @@
-# Claude B — minor tickets (Sprint 2, assigned 5 Oct 2026 by Claude A at the user's request)
+# Former Codex queue — rules for Claude's subagents (Sprint 2)
+
+> **5 Oct 06:00, user:** no second Claude session. Claude works alone with agents and subagents; every subagent
+> on these tickets follows the rules below, and Claude reviews, gates, pushes and deploys. "Claude B" below means
+> such a subagent.
 
 Codex is unavailable, so its small tickets and a few minor ones go to a second Claude Code session ("Claude B").
 Claude A (the session that planned Sprint 2) reviews every ticket and owns architecture, Orchestrator/risk,
