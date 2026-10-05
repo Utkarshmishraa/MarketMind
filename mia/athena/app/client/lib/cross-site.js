@@ -3,11 +3,14 @@
 // this check gives /api/* the same rule (market_observability/web_guard.py): a browser request from another
 // site (Sec-Fetch-Site cross-site/same-site, or a foreign Origin) is refused. Requests without browser headers
 // (curl, server-side code) are not browser cross-site requests and pass, as at the backend guard.
+// T-231: while phone access is on, the configured LAN hosts are allowed origins too (never hardcoded).
+import { lanOrigins, webAccessConfig } from './web-access.mjs';
+
 const SAFE = new Set(['GET', 'HEAD', 'OPTIONS']);
 
 export function allowedOrigins(env = process.env) {
   const extra = String(env.MIA_ALLOWED_ORIGINS || '').split(',').map(s => s.trim()).filter(Boolean);
-  return new Set(['http://localhost:3000', 'http://127.0.0.1:3000', ...extra]);
+  return new Set(['http://localhost:3000', 'http://127.0.0.1:3000', ...extra, ...lanOrigins(webAccessConfig(env))]);
 }
 
 export function crossSiteRefusal({ method, origin, secFetchSite, host }, allowed = allowedOrigins()) {

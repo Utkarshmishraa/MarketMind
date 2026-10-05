@@ -1,0 +1,23 @@
+// T-231: the Orchestrator dashboard (FastAPI on 127.0.0.1:8001) served through this app's origin, so a phone on
+// the home Wi-Fi needs only :3000. The dashboard's own files use absolute paths (/api/orchestrator/..., /workspace.js),
+// so those exact paths are proxied too. Next applies these rewrites after its own pages and /api route handlers,
+// and none of the prefixes below is used by a route handler in app/api (tests/orchestrator-routes.test.js checks).
+// CommonJS: required by next.config.js.
+const DASHBOARD_PAGE = '/orchestrator-ui';
+const API_PREFIXES = ['/api/orchestrator', '/api/operations', '/api/market', '/api/providers'];
+// Root-level files index.html loads (dashboard.css/js relative to the page, the rest absolute).
+const ROOT_FILES = ['dashboard.css', 'dashboard.js', 'chart-library.js', 'trade-alarm.js', 'related-charts.js',
+  'option-alerts.js', 'operations.js', 'release-ui.js', 'ideas-view.js', 'workspace.js', 'replay-view.js'];
+
+function orchestratorRewrites(base) {
+  const target = String(base).replace(/\/$/, '');
+  return [
+    { source: DASHBOARD_PAGE, destination: `${target}/` },
+    { source: `${DASHBOARD_PAGE}/:path*`, destination: `${target}/:path*` },
+    ...API_PREFIXES.map(prefix => ({ source: `${prefix}/:path*`, destination: `${target}${prefix}/:path*` })),
+    ...ROOT_FILES.map(file => ({ source: `/${file}`, destination: `${target}/${file}` })),
+    { source: '/documentation/:id', destination: `${target}/documentation/:id` },
+  ];
+}
+
+module.exports = { DASHBOARD_PAGE, API_PREFIXES, ROOT_FILES, orchestratorRewrites };

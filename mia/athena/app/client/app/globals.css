@@ -2555,3 +2555,15 @@ button:focus-visible,a:focus-visible,summary:focus-visible {outline:2px solid va
   .heatmap-group-heading .compact-view-tabs button,.heatmap-group-heading .compact-view-tabs select { padding:4px 6px; font-size:11px; }
   .heatmap-group-heading .compact-view-tabs label { font-size:11px; gap:4px; }
 }
+
+/* T-231: login screen for home Wi-Fi access and the Log out control (phone only). */
+.login-page { min-height:100vh; display:grid; place-items:center; padding:16px; background:var(--page-bg); }
+.login-card { width:100%; max-width:360px; display:grid; gap:10px; padding:20px; border:1px solid var(--border); border-radius:8px; background:var(--surface); color:var(--text); }
+.login-card h1 { margin:0; font-size:20px; }
+.login-card p { margin:0; color:var(--muted); font-size:13px; line-height:1.4; }
+.login-card input { width:100%; box-sizing:border-box; padding:10px; font-size:16px; border:1px solid var(--border-strong); border-radius:6px; background:transparent; color:var(--text); }
+.login-card button { padding:10px; font-size:15px; font-weight:600; border:0; border-radius:6px; background:var(--accent); color:var(--accent-ink); cursor:pointer; }
+.login-card button:disabled { opacity:.6; cursor:default; }
+.login-card .login-error { color:var(--danger); }
+.login-card .login-note { font-size:11px; }
+.logout-link { background:transparent; border:1px solid var(--border); color:var(--muted); font:inherit; cursor:pointer; text-align:left; }

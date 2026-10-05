@@ -46,12 +46,15 @@ $rep.IconLocation = "$env:WINDIR\System32\shell32.dll,316"
 $rep.Save()
 Write-Host "[OK] $(Join-Path $Destination 'Repair MarketMind.lnk')" -ForegroundColor Green
 
-# Fifth to seventh icons: export / import / study a day's session for the after-market study (no WSL typing).
+# Fifth to ninth icons: export / import / study a day's session for the after-market study (no WSL typing).
 $icons = @(
   @('Export MarketMind Session', 'Export-MarketMind-Session.cmd', 'Export today''s session to Desktop\MarketMind-Sessions (for the study on another machine)', 45),
   @('Import MarketMind Session', 'Import-MarketMind-Session.cmd', 'Import a session file exported on another machine for the study', 46),
   # T-230: export if needed + import + aggregate report into evidence\sessions\ in one click.
-  @('Study MarketMind Session', 'Study-MarketMind-Session.cmd', 'After the market: build today''s session study report for Claude to review', 22))
+  @('Study MarketMind Session', 'Study-MarketMind-Session.cmd', 'After the market: build today''s session study report for Claude to review', 22),
+  # T-231: phone access on the home Wi-Fi only (login required); both ask for administrator.
+  @('Enable Phone Access', 'Enable-Phone-Access.cmd', 'Open MIA from the phone on the home Wi-Fi (login screen; Private network only)', 17),
+  @('Disable Phone Access', 'Disable-Phone-Access.cmd', 'Switch phone access off (removes the port proxy and the firewall rule)', 131))
 foreach ($icon in $icons) {
   $sc = $shell.CreateShortcut((Join-Path $Destination "$($icon[0]).lnk"))
   $sc.TargetPath = Join-Path $root $icon[1]

@@ -73,6 +73,8 @@ idea("d1", "STAGED_BREAKOUT", "OPTION", "ACTIVE", "2026-09-20", "2026-09-29")   
 ev("d1", "ACTIVATED", "10:00", day="2026-09-20")
 idea("e1", "STAGED_REVERSAL", "OPTION", "EXPIRED", D, "2026-10-27")
 ev("e1", "ACTIVATED", "10:10"); ev("e1", "IDEA_EXPIRED", "15:00")             # both events, normal order
+idea("f1", "STAGED_BREAKDOWN", "OPTION", "STOP_HIT", D, "2026-10-27")
+ev("f1", "IDEA", "10:20"); ev("f1", "STOP_HIT", "10:50")                       # outcome without ACTIVATED (bug signal)
 
 def inbox(eid, cat, status, event_at, payload, decided=None, note=None):
     c.execute("INSERT INTO notification_inbox (event_id, received_at, event_at, source, category, symbol, test, title,"
@@ -159,8 +161,10 @@ assert ib['approvals_today'] == [{'category': 'OPTION_IDEA', 'family': 'STAGED_B
 assert ib['personal_trade_events_today'] == {'PERSONAL_CLOSED': 1, 'PERSONAL_OPENED': 2, 'STOP_NEAR': 1}
 assert ib['gate_overrides_all_time'] == {'risk_gate_block': 1}
 fam = idx['today_by_family']
-assert fam['STAGED_BREAKOUT'] == {'new': 2, 'activated': 2, 'expired': 1, 'target': 1, 'stop': 0}, fam
-assert fam['BREAKOUT'] == {'new': 1, 'activated': 0, 'expired': 0, 'target': 0, 'stop': 1}, fam
+assert fam['STAGED_BREAKOUT'] == {'new': 2, 'entered': 2, 'activated': 2, 'expired': 1, 'target': 1, 'stop': 0}, fam
+# Finding 2: a non-staged family enters on NEW_IDEA (no ACTIVATED by design); its stop is not an orphan outcome.
+assert fam['BREAKOUT'] == {'new': 1, 'entered': 1, 'activated': 0, 'expired': 0, 'target': 0, 'stop': 1}, fam
+assert idx['outcome_without_entry_all_time'] == {'count': 1, 'example_idea_ids': ['f1']}, idx['outcome_without_entry_all_time']
 assert fam['STAGED_REVERSAL']['expired'] == 1
 pe = idx['premature_expiry']
 assert pe['both_events_all_time'] == 2 and pe['activated_recorded_after_expired_all_time'] == 1 and pe['example_idea_ids'] == ['a1'], pe

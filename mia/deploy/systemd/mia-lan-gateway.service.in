@@ -1,0 +1,30 @@
+[Unit]
+Description=MIA home Wi-Fi gateway (127.0.0.1:3001 -> web client :3000, login enforced by the client) - T-231
+After=network-online.target mia-client.service
+Wants=network-online.target
+PartOf=mia.target
+StartLimitBurst=5
+StartLimitIntervalSec=120
+
+[Service]
+Type=simple
+User=@USER@
+Group=@USER@
+UMask=0027
+WorkingDirectory=@APP_DIR@/athena/app/client
+Environment=NODE_ENV=production
+# Loopback only. The Windows port proxy (Enable-Phone-Access.cmd) forwards <LAN IP>:3000 here.
+ExecStart=@NODE@ scripts/lan-gateway.mjs
+Restart=on-failure
+RestartSec=5
+TimeoutStopSec=10
+StandardOutput=journal
+StandardError=journal
+SyslogIdentifier=mia-lan-gateway
+PrivateTmp=true
+NoNewPrivileges=true
+ProtectSystem=strict
+ProtectHome=true
+
+[Install]
+WantedBy=mia.target

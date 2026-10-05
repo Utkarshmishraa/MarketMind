@@ -1,23 +1,31 @@
+'use client';
+
+import { useEffect, useState } from 'react';
 import PageHeader from '@/components/ui/PageHeader';
 import IconButton from '@/components/ui/IconButton';
-
-const ORCHESTRATOR_URL =
-  process.env.NEXT_PUBLIC_ORCHESTRATOR_URL || 'http://127.0.0.1:8001';
+import { orchestratorDashboardUrl } from '@/lib/backend-transport';
 
 export default function OrchestratorPage() {
+  // T-231: on this PC the dashboard is still opened directly on :8001; over home Wi-Fi it is served through
+  // this origin (/orchestrator-ui). Decided in the browser, so the frame is rendered after mount.
+  const [url, setUrl] = useState('');
+  useEffect(() => setUrl(orchestratorDashboardUrl(window.location)), []);
+
   return (
     <main className="insight-embed-page">
       <PageHeader
         title="Orchestrator"
-        actions={<IconButton icon="external" label="Open Orchestrator standalone" href={ORCHESTRATOR_URL} />}
+        actions={url ? <IconButton icon="external" label="Open Orchestrator standalone" href={url} /> : null}
       />
-      <iframe
-        className="insight-embed-frame"
-        src={ORCHESTRATOR_URL}
-        title="Market Orchestrator dashboard"
-        loading="lazy"
-        allow="autoplay"
-      />
+      {url ? (
+        <iframe
+          className="insight-embed-frame"
+          src={url}
+          title="Market Orchestrator dashboard"
+          loading="lazy"
+          allow="autoplay"
+        />
+      ) : null}
     </main>
   );
 }

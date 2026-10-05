@@ -350,6 +350,8 @@ export function subscribePortfolioSocket(portfolioId, onMessage, onStatus) {
 
   const connect = () => {
     if (closedByCaller) return;
+    // T-231: over home Wi-Fi the stream base is the same-origin proxy, which does not carry WebSockets.
+    if (!/^wss?:\/\//.test(wsBase)) { onStatus?.('closed'); return; }
     try {
       ws = new WebSocket(`${wsBase}/ws/portfolio?portfolio=${encodeURIComponent(portfolioId)}`);
     } catch {
@@ -406,6 +408,8 @@ export function subscribeScanStatusSocket(onMessage, onStatus) {
 
   const connect = () => {
     if (closedByCaller) return;
+    // T-231: over home Wi-Fi the stream base is the same-origin proxy, which does not carry WebSockets.
+    if (!/^wss?:\/\//.test(wsBase)) { onStatus?.('closed'); return; }
     try {
       ws = new WebSocket(`${wsBase}/ws/scan-status`);
     } catch {

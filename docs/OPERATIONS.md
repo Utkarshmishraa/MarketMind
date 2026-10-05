@@ -12,6 +12,7 @@ starts with `$` inside WSL. `wsl -u root -- …` runs a command as administrator
 | **Update MarketMind** | `git pull` + deploy + health check; rolls back by itself if the new version fails to install | Only outside market hours (it asks first during 09:00–15:35) |
 | **Repair MarketMind** | Checks GPU/WSL/local AI/VS Code/terminal profile and fixes what it can; `-CheckOnly` changes nothing | When something about the machine (not the app) looks wrong |
 | **MarketMind Terminal** | A WSL shell | To run the `$` commands below |
+| **Enable Phone Access** / **Disable Phone Access** | Open MIA from the phone on the home Wi-Fi behind a login, or switch that off again (§11) | Once; again when the PC's Wi-Fi address changes |
 
 ## 1. Every market morning (before 09:15 IST)
 
@@ -245,3 +246,40 @@ first and export again (`--force` replaces the file).
 
 **The file contains your account and trade data.** Move it only between your own machines; never share it,
 attach it to tickets or commit it. Tests: `bash scripts/test-session-export.sh` (no root needed).
+
+## 11. Phone access on the home Wi-Fi (T-231)
+
+MIA can be opened from the phone (or another computer) **on the same home Wi-Fi only**, behind a login screen.
+Nothing is opened to the internet and every MIA service keeps listening on 127.0.0.1. This PC is unchanged:
+`localhost:3000` and `localhost:8001` work exactly as before and never ask for a login.
+
+**Switch it on** (needs administrator; a Windows permission prompt appears):
+
+1. Make sure Windows calls the home Wi-Fi a **Private** network (Settings → Network & internet → Wi-Fi → your
+   network → *Private network*). The script refuses on a Public network.
+2. Run **Update MarketMind** once (outside market hours) so the installed MIA has phone access.
+3. Double-click **Enable Phone Access** (or `Enable-Phone-Access.cmd` in the MarketMind folder). Type a passcode
+   twice (at least 6 characters; it is hidden). Re-running later: press Enter to keep the current passcode.
+4. It prints the address, e.g. `http://192.168.1.20:3000`. Open it on the phone, enter the passcode.
+   The login lasts 12 hours (`MIA_WEB_SESSION_HOURS` in `/etc/mia/web-access.env`); **Log out** is in the menu.
+
+**Switch it off:** **Disable Phone Access** removes the port proxy and the firewall rule and turns LAN access
+off in MIA (the passcode hash is kept for next time).
+
+**How it works:** Windows forwards `<PC Wi-Fi address>:3000` (port proxy, firewall rule limited to the Private
+profile and the local subnet) to the MIA login gateway on `127.0.0.1:3001` (`mia-lan-gateway` service), which
+passes the request to the web client. The web client asks for the login, accepts only the configured address as
+Host, refuses cross-site writes and serves the Orchestrator dashboard at `/orchestrator-ui`. Only a salted
+scrypt hash of the passcode is stored (`/etc/mia/web-access.json`, readable only by the MIA user); a new
+passcode ends every existing login. After 5 wrong passcodes in 15 minutes the login pauses for everyone on the
+Wi-Fi for up to 15 minutes (this PC is never affected).
+
+**Good to know**
+
+- The router may give the PC a new address (DHCP). Then the phone link stops working: run **Enable Phone
+  Access** again, or reserve the PC's address in the router's DHCP settings once.
+- Wi-Fi traffic is plain HTTP: someone on the same Wi-Fi could read pages and the session cookie. Use it on
+  your own home network only. HTTPS with a self-signed certificate can be added later if wanted.
+- Live WebSocket feeds and AIAD (:3100) are not offered over the Wi-Fi; live prices refresh through the page.
+- Check: `wsl -u root -- bash -c '. /etc/mia/mia.conf; bash "$APP_DIR/scripts/web-access.sh" status'`
+  and in PowerShell `netsh interface portproxy show v4tov4`.

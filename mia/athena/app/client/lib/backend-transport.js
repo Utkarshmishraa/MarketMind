@@ -31,11 +31,24 @@ export function trackerBaseUrl() {
   return TRACKER_PROXY_PATH;
 }
 
-// Streams (SSE, WebSocket) stay direct to Athena: the Next proxy times out long-lived connections.
-export function athenaStreamBaseUrl() {
+export const isLoopbackHostname = (name) => ['localhost', '127.0.0.1', '[::1]', '::1'].includes(String(name || '').toLowerCase());
+
+// Streams (SSE, WebSocket) stay direct to Athena on this PC: the Next proxy times out long-lived connections.
+// T-231: over home Wi-Fi only :3000 is reachable, so streams use the same-origin proxy (an EventSource
+// reconnects by itself when the proxy closes it; live WebSockets are not offered on the LAN).
+export function athenaStreamBaseUrl(location = isServer() ? null : window.location) {
   if (process.env.NEXT_PUBLIC_AI_BASE_URL) return trimSlash(process.env.NEXT_PUBLIC_AI_BASE_URL);
-  if (isServer()) return athenaBaseUrl();
-  return `${window.location.protocol}//${window.location.hostname}:${process.env.NEXT_PUBLIC_AI_PORT || '8000'}`;
+  if (!location) return athenaBaseUrl();
+  if (!isLoopbackHostname(location.hostname)) return ATHENA_PROXY_PATH;
+  return `${location.protocol}//${location.hostname}:${process.env.NEXT_PUBLIC_AI_PORT || '8000'}`;
+}
+
+// T-231: the Orchestrator dashboard: direct on this PC (unchanged), through this origin over home Wi-Fi.
+export const ORCHESTRATOR_DASHBOARD_PATH = '/orchestrator-ui';
+export function orchestratorDashboardUrl(location) {
+  if (process.env.NEXT_PUBLIC_ORCHESTRATOR_URL) return trimSlash(process.env.NEXT_PUBLIC_ORCHESTRATOR_URL);
+  if (location && !isLoopbackHostname(location.hostname)) return `${location.origin}${ORCHESTRATOR_DASHBOARD_PATH}`;
+  return 'http://127.0.0.1:8001';
 }
 
 const DOMAINS = /^(news|sources|ai|knowledge|finance|zerodha|research|tickers|stocks|broker|portfolio|orders|audit|settings|ledger-maintenance)(\/|\?|$)/;

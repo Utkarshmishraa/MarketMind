@@ -1,6 +1,7 @@
 // T-129 same-origin routing: the browser calls these prefixes on :3000 and Next proxies them to the
 // internal services, so no browser REST call goes to :8000/:8001 directly. Streams (SSE/WebSocket)
 // stay direct. Prefixes must match lib/backend-transport.js. Destinations are resolved at build time.
+const { orchestratorRewrites } = require('./lib/orchestrator-routes.cjs');
 const trimSlash = (url) => String(url).replace(/\/$/, '');
 const ATHENA_INTERNAL_URL = trimSlash(process.env.ATHENA_INTERNAL_URL || process.env.AI_BASE_URL
   || `http://127.0.0.1:${process.env.AI_PORT || '8000'}`);
@@ -11,6 +12,7 @@ const TRACKER_INTERNAL_URL = trimSlash(process.env.TRACKER_INTERNAL_URL || proce
 
 /** @type {import('next').NextConfig} */
 const nextConfig = {
+  images: { remotePatterns: [] },   // the image optimizer never fetches remote URLs (T-231 review)
   reactStrictMode: true,
   distDir: process.env.NEXT_DIST_DIR || '.next',
   experimental: {
@@ -22,6 +24,8 @@ const nextConfig = {
       {source: '/mia-backend/athena/:path*', destination: `${ATHENA_INTERNAL_URL}/:path*`},
       {source: '/mia-backend/orchestrator/:path*', destination: `${ORCHESTRATOR_INTERNAL_URL}/:path*`},
       {source: '/mia-backend/tracker/:path*', destination: `${TRACKER_INTERNAL_URL}/:path*`},
+      // T-231: Orchestrator dashboard through this origin (/orchestrator-ui) for home Wi-Fi access.
+      ...orchestratorRewrites(ORCHESTRATOR_INTERNAL_URL),
     ];
   },
   webpack: (config, { dev }) => {

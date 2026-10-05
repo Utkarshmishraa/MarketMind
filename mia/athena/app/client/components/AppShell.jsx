@@ -47,7 +47,8 @@ const NAV_GROUPS = [
     label: 'AI',
     // AI models, local AI runtime and research data are AIAD's responsibility (separate app, :3100).
     items: [
-      { href: AIAD_URL, label: 'AI & Data (AIAD) ↗', external: true },
+      // localOnly: AIAD (:3100) is not offered over home Wi-Fi (T-231), only on this PC.
+      { href: AIAD_URL, label: 'AI & Data (AIAD) ↗', external: true, localOnly: true },
     ],
   },
 ];
@@ -56,8 +57,14 @@ const NAV_ITEMS = NAV_GROUPS.flatMap((group) => group.items);
 
 export default function AppShell({ children }) {
   const pathname = usePathname();
-  const [local,setLocal]=useState(false);
+  const [local,setLocal]=useState(null);   // null until known: no Log out flash on this PC
   useEffect(()=>setLocal(['localhost','127.0.0.1','[::1]'].includes(window.location.hostname)),[]);
+  // T-231: the login screen stands alone; a phone on the home Wi-Fi gets a Log out control.
+  if (pathname === '/login') return <>{children}</>;
+  const logout = async () => {
+    await fetch('/api/web-access/logout', { method: 'POST', cache: 'no-store' }).catch(() => null);
+    window.location.replace('/login');
+  };
 
   return (
     <div className={`app-shell viewport-layout ${pathname === '/orchestrator' ? 'orchestrator-layout' : ''}`}>
@@ -79,6 +86,7 @@ export default function AppShell({ children }) {
           <span aria-hidden="true" />
           Read-only · No live orders
         </div>
+        {local === false ? <button type="button" className="sidebar-link logout-link" onClick={logout}>Log out</button> : null}
       </aside>
 
       <div className="app-content">
@@ -87,6 +95,7 @@ export default function AppShell({ children }) {
             <NavLink key={`m-${item.href}`} item={item} className="mobile-link"
               active={pathname === item.href || false} />
           ))}
+          {local === false ? <button type="button" className="mobile-link logout-link" onClick={logout}>Log out</button> : null}
         </nav>
         <div className="content-wrap">{children}</div>
         <CardGuide pathname={pathname} />

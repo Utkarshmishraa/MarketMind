@@ -54,9 +54,11 @@ try {
 
   Step 'Windows copies of the stack (MarketMind runs only inside WSL)'
   $ports = 3000, 3100, 4173, 4174, 8000, 8001, 8002, 8003, 8004, 8766
+  # T-231: Enable Phone Access's port proxy (<LAN IP>:3000 -> 127.0.0.1:3001) is intended, not a stray copy.
+  $phoneProxy = @((& netsh.exe interface portproxy show v4tov4 2>$null) | ForEach-Object { if ($_ -match '^\s*(\S+)\s+3000\s+127\.0\.0\.1\s+3001\s*$') { $Matches[1] } })
   $stray = Get-NetTCPConnection -LocalPort $ports -State Listen -ErrorAction SilentlyContinue | ForEach-Object {
     $proc = Get-CimInstance Win32_Process -Filter "ProcessId=$($_.OwningProcess)" -ErrorAction SilentlyContinue
-    if ($proc -and $proc.Name -ne 'wslrelay.exe') { [pscustomobject]@{ Port = $_.LocalPort; Pid = $proc.ProcessId; Cmd = "$($proc.CommandLine)" } }
+    if ($proc -and $proc.Name -ne 'wslrelay.exe' -and -not ($_.LocalPort -eq 3000 -and $phoneProxy -contains $_.LocalAddress)) { [pscustomobject]@{ Port = $_.LocalPort; Pid = $proc.ProcessId; Cmd = "$($proc.CommandLine)" } }
   }
   foreach ($s in $stray) {
     # Only processes started from these projects are stopped; anything else is reported, never killed.
