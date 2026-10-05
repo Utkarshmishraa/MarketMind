@@ -263,6 +263,15 @@ async def gather(service, req: dict, now: datetime | None = None) -> tuple[Daily
                     spot, source = float(quote["last_price"]), "CURRENT_QUOTE"
                     notes.append("spot at entry unknown; the current underlying quote was used for the entry "
                                  "implied volatility (levels are approximate if the underlying moved since entry)")
+                else:
+                    # Outside the session Kite's quote is not VALID (stale by design). A carried position still
+                    # needs levels before the open: use the last traded price, labelled as such (user, 5 Oct).
+                    last = next((q for q in quotes if isinstance(q.get("last_price"), (int, float))
+                                 and q["last_price"] > 0), None)
+                    if last:
+                        spot, source = float(last["last_price"]), f"LAST_TRADED_{last.get('status') or 'UNKNOWN'}"
+                        notes.append(f"market closed: the underlying's last traded price ({last.get('status')}) was used "
+                                     "for the entry implied volatility; levels refresh from live quotes in session")
             except Exception as exc:
                 notes.append(f"underlying quote unavailable ({type(exc).__name__})")
     return ctx, spot, source, notes

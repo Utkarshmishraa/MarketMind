@@ -175,3 +175,34 @@ def test_personal_events_filed_as_personal_trade_with_label(tmp_path):
     assert client.post("/api/orchestrator/inbox/personal-events", json=event).status_code == 200  # idempotent
     bad = client.post("/api/orchestrator/inbox/personal-events", json={**event, "event_id": "p2", "category": "TRADE"})
     assert bad.status_code == 422
+
+
+def test_gather_uses_last_traded_price_outside_the_session_when_quotes_are_stale():
+    """User 5 Oct: a carried position needs levels before the open; Kite quotes are not VALID off-session."""
+    import asyncio
+    from orchestrator.ideas.series import Bar
+    days = [Bar(datetime(2026, 6, 1, 9, 15, tzinfo=IST) + timedelta(days=i), 100 + i, 103 + i, 98 + i, 101 + i, 1e5)
+            for i in range(120)]
+
+    class Store:
+        bars = days
+        def last_daily_session(self, key): return date(2026, 9, 30)
+        def daily_bars(self, key): return self.bars
+        def upsert_daily_bars(self, key, bars): raise AssertionError("no refresh expected")
+
+    class Market:
+        async def catalogue(self):
+            return [{"symbol": "APLAPOLLO", "exchange": "NSE", "segment": "NSE", "instrument_token": 7,
+                     "provider_symbol": "NSE:APLAPOLLO", "underlying": "APLAPOLLO"}]
+
+    class Manager:
+        async def fetch_zerodha_quotes(self, symbols):
+            return [{"instrument": symbols[0], "status": "STALE", "last_price": 2150.0}]
+
+    async def history(token, interval, start, end):
+        return []
+
+    service = SimpleNamespace(watch_market=Market(), store=Store(), _history=history, manager=Manager(),
+                              last_completed_session=lambda now: date(2026, 9, 30))
+    found, spot, source, notes = asyncio.run(lv.gather(service, option_req(), None))
+    assert spot == 2150.0 and source == "LAST_TRADED_STALE" and any("market closed" in n for n in notes)

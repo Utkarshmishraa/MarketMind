@@ -167,6 +167,14 @@ class PersonalTracker:
                    "event_type": type_, "position_id": pos["id"], "tradingsymbol": pos["tradingsymbol"],
                    "exchange": pos["exchange"], "underlying": pos.get("underlying"), "kind": pos.get("kind"),
                    "side": pos.get("side"), "quantity": pos.get("quantity"), "price": price,
+                   # T-218: the inbox card needs the contract and the average price (not the current premium).
+                   "avg_price": pos.get("avg_price"),
+                   "contract": {"tradingsymbol": pos["tradingsymbol"], "exchange": pos["exchange"],
+                                "underlying": pos.get("underlying"), "option_type": pos.get("option_type"),
+                                "strike": pos.get("strike"), "expiry": pos.get("expiry"),
+                                "lot_size": pos.get("lot_size"),
+                                "label": pos.get("display_name") or pos["tradingsymbol"]}
+                   if pos.get("kind") in ("OPTION", "FUTURE") else None,
                    "event_timestamp": _iso(now),
                    "levels": {k: levels.get(k) for k in ("stop", "targets", "underlying_invalidation", "method",
                                                          "label", "config_version")},

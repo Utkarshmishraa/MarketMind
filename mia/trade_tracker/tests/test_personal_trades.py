@@ -222,3 +222,14 @@ def test_outside_session_positions_and_levels_load_without_price_alerts(setup):
     assert item["levels"]["stop"] is not None  # levels loaded off-hours
     run(tracker.sync_once(NOW + timedelta(minutes=1), price_alerts=True))
     assert types(tracker)[-1] == "STOP_HIT"   # in session the same price raises the alert once
+
+
+def test_inbox_payload_carries_the_contract_and_average_price(setup):
+    """T-218: the approval card needs the option contract and the average price, not the current premium."""
+    tracker, upstream, _ = setup
+    run(tracker.sync_once(NOW))
+    opened = next(e for e in upstream.inbox if e["event_type"] == "PERSONAL_OPENED")
+    payload = opened.get("payload", opened)
+    assert payload["avg_price"] is not None
+    if payload.get("kind") == "OPTION":
+        assert payload["contract"]["option_type"] in ("CE", "PE") and payload["contract"]["tradingsymbol"]

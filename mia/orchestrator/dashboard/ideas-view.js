@@ -627,10 +627,15 @@
     const idea = lastIdeas.find(i => i.idea_id === pay.idea_id);
     const c = pay.contract || idea?.contract;
     const d = pay.detail || {};
-    const entry = idea?.entry ?? pay.price, stop = d.stop ?? idea?.stop, targets = d.targets ?? idea?.targets ?? [];
+    // Personal trades (T-218): entry is the average price; stop/targets are MIA rule levels from the Tracker.
+    const personal = item.category === 'PERSONAL_TRADE';
+    const entry = personal ? (pay.avg_price ?? pay.price) : (idea?.entry ?? pay.price);
+    const stop = personal ? (pay.current_stop ?? pay.levels?.stop) : (d.stop ?? idea?.stop);
+    const targets = personal ? (pay.levels?.targets || []) : (d.targets ?? idea?.targets ?? []);
     const box = el('div', 'approval');
     const head = el('div', 'idea-row');
-    if (c?.option_type) head.appendChild(el('span', 'idea-side', `BUY ${c.option_type} · ${c.option_type === 'PE' ? 'bearish' : 'bullish'}`));
+    if (personal && c?.option_type) head.appendChild(el('span', 'idea-side', `${pay.side || 'BUY'} ${c.option_type} · personal trade`));
+    else if (c?.option_type) head.appendChild(el('span', 'idea-side', `BUY ${c.option_type} · ${c.option_type === 'PE' ? 'bearish' : 'bullish'}`));
     else if (pay.side) head.appendChild(el('span', 'idea-side', `${pay.side} · stock`));
     if (c?.tradingsymbol) head.append(el('strong', 'idea-label', kiteName(c) || c.tradingsymbol), ...kiteSymbolBits(c));
     head.appendChild(el('span', 'idea-chip', (pay.event_type || item.category || '').replaceAll('_', ' ')));
