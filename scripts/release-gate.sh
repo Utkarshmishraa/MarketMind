@@ -38,7 +38,7 @@ run() {   # name, directory, command...
 
 run "orchestrator+replay" "$WORK/mia" "$MIA_PY" -m pytest orchestrator/tests -q -p no:cacheprovider
 [ -d "$WORK/mia/insight_data/tests" ] && run "insight_data" "$WORK/mia" "$MIA_PY" -m pytest insight_data/tests -q -p no:cacheprovider
-for d in trade_tracker/tests market_observability/tests tests; do
+for d in trade_tracker/tests market_observability/tests signal_engine/tests tests; do
   [ -d "$WORK/mia/$d" ] && run "mia-$d" "$WORK/mia" "$MIA_PY" -m pytest "$d" -q -p no:cacheprovider
 done
 run "athena" "$WORK/mia/athena/app/ai" "$MIA_PY" -m pytest tests -q -p no:cacheprovider -k "not native_windows"
