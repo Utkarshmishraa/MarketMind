@@ -3,6 +3,7 @@
 import { useState, useEffect, useCallback } from 'react';
 import PageFrame from '@/components/sections/PageFrame';
 import DataSourceSelector from '@/components/DataSourceSelector';
+import RulesAndLimits from '@/components/RulesAndLimits';
 import styles from './settings.module.css';
 import {
 getBrokerAccounts,
@@ -1609,6 +1610,7 @@ return ( <PageFrame
     {loading ? 'Refreshing…' : 'Refresh settings'}
   </button>
 </div>
+<RulesAndLimits /> {/* R-091: read-only catalogue of every rule and limit */}
 {/* Broker Connections */}
 <section className={styles.section}
 style={{

@@ -70,3 +70,61 @@ def test_pinned_request_connects_to_the_verified_ip_with_the_real_name(monkeypat
     url, headers, extensions = crs._pinned_request("https://docs.example.com:8443/a?b=1")
     assert url == "https://93.184.216.34:8443/a?b=1"
     assert headers == {"Host": "docs.example.com:8443"} and extensions == {"sni_hostname": "docs.example.com"}
+
+
+class _FakeStream:
+    is_redirect = False
+    status_code = 200
+    headers = {"content-type": "text/plain"}
+    request = None
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *exc):
+        return False
+
+    def raise_for_status(self):
+        return None
+
+    def iter_bytes(self):
+        yield b"slow"
+        yield b"drip"
+
+
+def _fake_client_factory(seen):
+    class _Client:
+        def __init__(self, **kwargs):
+            seen.update(kwargs)
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *exc):
+            return False
+
+        def stream(self, *a, **k):
+            return _FakeStream()
+
+    return _Client
+
+
+def test_document_fetch_ignores_proxy_environment(monkeypatch):
+    """F-8: HTTPS_PROXY must not route the fetch around the pinned, verified address."""
+    seen: dict = {}
+    _resolve_to(monkeypatch, "93.184.216.34")
+    monkeypatch.setattr(crs.httpx, "Client", _fake_client_factory(seen))
+    monkeypatch.setattr(crs.httpx, "Response", lambda status, headers=None, content=b"", request=None: type(
+        "R", (), {"headers": headers or {}, "text": content.decode()})())
+    text, _ = crs._fetch_url_text("https://example.com/doc.txt")
+    assert seen["trust_env"] is False and seen["follow_redirects"] is False
+    assert text == "slowdrip"
+
+
+def test_document_fetch_has_a_wall_clock_deadline(monkeypatch):
+    """F-8: a slow-drip body cannot hold the worker for longer than the overall deadline."""
+    _resolve_to(monkeypatch, "93.184.216.34")
+    monkeypatch.setattr(crs.httpx, "Client", _fake_client_factory({}))
+    monkeypatch.setattr(crs, "_DOC_FETCH_DEADLINE_SECONDS", -1.0)
+    with pytest.raises(ValueError, match="time limit"):
+        crs._fetch_url_text("https://example.com/doc.txt")

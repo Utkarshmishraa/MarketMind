@@ -1,10 +1,12 @@
 // T-216: after-close batch health (Orchestrator /api/orchestrator/batch-health) for the Batch page.
 // Pure helpers so the wording is tested without rendering; the page only lays them out.
 
+import {istDateTimeLong} from './ist-format';
+
 const istTime = value => {
   if (!value) return 'time not recorded';
   const parsed = new Date(value);
-  return Number.isNaN(parsed.getTime()) ? String(value) : `${parsed.toLocaleString('en-IN', {timeZone: 'Asia/Kolkata', hour12: false})} IST`;
+  return Number.isNaN(parsed.getTime()) ? String(value) : `${istDateTimeLong(parsed, true)} IST`;
 };
 
 // One line per alert: severity, job, time, reason, attempts (and the manual ban-list route when relevant).

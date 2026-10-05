@@ -199,6 +199,31 @@ export function ladder(p = {}) {
   return { marks: marks.map(m => ({ ...m, pct: pct(m.value) })), ltpPct: ltp == null ? null : pct(ltp), inverted };
 }
 
+// Blotter helpers (5 Oct 2026, compact personal-trades page): display only, no verdict logic.
+// Row summary of the rule levels: stop, trail (null when none), T1, T2.
+export function levelSummary(p = {}) {
+  const lv = p.levels || {};
+  const t = Array.isArray(lv.targets) ? lv.targets : [];
+  return { stop: num(lv.stop), trail: num(lv.trailing_stop), t1: num(t[0]), t2: num(t[1]) };
+}
+
+// Time of the newest tracker event (the last alert), or null.
+export function lastAlertAt(p = {}) {
+  const evs = Array.isArray(p.events) ? p.events : [];
+  let best = null;
+  for (const e of evs) { const t = Date.parse(e?.at); if (Number.isFinite(t) && (best == null || t > best.t)) best = { t, at: e.at }; }
+  return best ? best.at : null;
+}
+
+// Label for the sizing chip: the Tracker's flag as written, "OK" when sized within budget, "—" when unknown.
+export function sizingChip(p = {}) {
+  const s = sizingOf(p);
+  if (!s) return { label: DASH, tone: undefined, title: 'No sizing information from the Trade Tracker' };
+  const title = s.text || 'within budget';
+  if (s.flag) return { label: String(s.flag).replace(/_/g, ' '), tone: 'warn', title };
+  return { label: isNum(s.lotsThatFit) ? 'OK' : DASH, tone: undefined, title };
+}
+
 export function sortedEvents(events) {
   return (Array.isArray(events) ? events : []).slice().sort((a, b) => {
     const ta = Date.parse(a?.at) || 0, tb = Date.parse(b?.at) || 0;

@@ -1,7 +1,7 @@
 'use client';
 import styles from './Dashboard.module.css';
 import {HoverRows} from './HoverCard';
-import {isNum, istTime, pct, price} from './format';
+import {isNum, istShort, pct, price} from './format';
 
 function Column({title, rows, side, scale, hover, onOpen}) {
   return (
@@ -13,7 +13,7 @@ function Column({title, rows, side, scale, hover, onOpen}) {
             <li key={item.symbol}>
               <button type="button" onClick={() => onOpen(item.symbol)} aria-label={`${item.symbol} ${pct(item.dayChangePct)}. Open research.`}
                 {...hover.bind(<><strong>{item.symbol}</strong><span className={styles.hoverSub}>{item.companyName}</span>
-                  <HoverRows rows={[['Rank', `#${index + 1} ${side === 'up' ? 'rising' : 'falling'}`], ['Price', `₹${price(item.currentPrice)}`], ['Move', pct(item.dayChangePct)], ['Sector', item.sector], ['Quote', `${item.quoteStatus}${item.quoteTimestamp ? ` · ${istTime(item.quoteTimestamp)}` : ''}`]]} />
+                  <HoverRows rows={[['Rank', `#${index + 1} ${side === 'up' ? 'rising' : 'falling'}`], ['Price', `₹${price(item.currentPrice)}`], ['Move', pct(item.dayChangePct)], ['Sector', item.sector], ['Quote', `${item.quoteStatus}${item.quoteTimestamp ? ` · ${istShort(item.quoteTimestamp)} IST` : ''}`]]} />
                   <small>Movement ranking only — not a trade signal.</small></>)}>
                 <span className={styles.moverBar} style={{width: `${Math.max(4, (Math.abs(Number(item.dayChangePct)) / scale) * 100)}%`}} />
                 <span className={styles.moverSym}>{item.symbol}{item.quoteStatus !== 'VALID' && <sup title="Stale quote">•</sup>}</span>

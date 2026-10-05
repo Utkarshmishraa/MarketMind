@@ -341,22 +341,6 @@ def _default_analysis(holdings: list[dict]) -> dict:
     }
 
 
-def _kite_client():
-    api_key = _env("ZERODHA_API_KEY") or _env("KITE_API_KEY")
-    access_token = _env("ZERODHA_ACCESS_TOKEN") or _env("KITE_ACCESS_TOKEN")
-    if not api_key or not access_token:
-        raise ValueError("Zerodha credentials are not configured")
-
-    try:
-        from kiteconnect import KiteConnect
-    except Exception as exc:
-        raise ValueError("kiteconnect is not available") from exc
-
-    kite = KiteConnect(api_key=api_key)
-    kite.set_access_token(access_token)
-    return kite
-
-
 class KiteReauthRequiredError(ValueError):
     """Raised when a Kite-dependent call fails specifically because the
     access token appears expired, so callers can prompt for reconnect."""

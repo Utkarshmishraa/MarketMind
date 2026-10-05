@@ -5,7 +5,7 @@ test.beforeEach(async ({page}) => {
   // their own isolated requests; no real approvals, settings writes or runs occur.
   await page.route('**/*', async route => {
     const method = route.request().method(), path = new URL(route.request().url()).pathname;
-    if (path === '/api/operations/events' && method === 'POST') {
+    if (path.endsWith('/api/operations/events') && method === 'POST') {
       await route.fulfill({status:204}); // Do not send test telemetry to the real collector.
     } else if (!['GET','HEAD','OPTIONS'].includes(method) && path !== '/knowledge/ask') {
       await route.fulfill({status:409, contentType:'application/json', body:'{"detail":"Read-only UI verification"}'});
@@ -18,7 +18,7 @@ const pages = [
   ['/portfolio', 'Portfolio'], ['/backtesting', 'Research lab'], ['/session', 'Session control'], ['/system', 'System'],
   ['/settings', 'Settings'], ['/batches', 'Batch jobs'],
   ['/development', 'Development board'], ['/chart', 'Live chart'],
-  ['/finance', 'Finance'], ['/orchestrator', 'Orchestrator'],
+  ['/orchestrator', 'Orchestrator'],
   ['/insight', 'Market insights'], ['/kite-callback', null],
   ['/audit', 'Settings'], ['/ledger-maintenance', 'Settings'],
 ] as const;
@@ -104,8 +104,10 @@ test('live workspaces preserve navigation and research pane controls', async ({p
   await expect(page.getByRole('dialog')).toHaveCount(0);
   await page.goto('/batches');
   await expect(page.getByRole('navigation', {name:'Batch jobs'}).getByRole('button')).not.toHaveCount(0);
-  await page.getByRole('button').filter({hasText:'External reference comparison'}).click();
-  await expect(page.getByRole('region', {name:'Selected job details'})).toContainText('T-028');
+  // F7-14: the duplicate NOT_IMPLEMENTED "External reference comparison" card is gone (the Liquide comparison card remains).
+  await expect(page.getByRole('button').filter({hasText:'External reference comparison'})).toHaveCount(0);
+  await page.getByRole('button').filter({hasText:'Daily decision report'}).click();
+  await expect(page.getByRole('region', {name:'Selected job details'})).toContainText('Stored decision summaries');
 });
 
 test('isolated fixture: backtest metrics and grounded chat stay visible with separate context', async ({page}) => {

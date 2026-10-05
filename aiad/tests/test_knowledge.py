@@ -236,3 +236,19 @@ def test_url_or_date_only_hits_do_not_outrank_text_hits(corpus):
                         source_name="SIMULATED")
     ids = [r["documentId"] for r in rag.search_knowledge("expiry", source_type="evaluation")["results"]]
     assert ids[0] == "evaluation:text"
+
+
+def test_search_collapses_one_article_published_under_several_ids(corpus):
+    """Committee 5 Oct F8-4: the same article (same URL) under three raw ids takes one top-k slot, not three."""
+    for key in ("raw-1", "raw-2", "raw-3"):
+        corpus.setattr(rag, "_now_iso", lambda: "2026-10-01T08:00:00+00:00")
+        rag.ingest_document(source_type="market_news", source_key=key, title="Crude oil outlook for October",
+                            body="Crude oil prices outlook affects refiners.", published_at="2026-10-01T07:00:00Z",
+                            source_name="wire", url="https://example.test/crude-oil-outlook")
+    corpus.setattr(rag, "_now_iso", lambda: "2026-10-01T08:00:00+00:00")
+    rag.ingest_document(source_type="market_news", source_key="other", title="Crude oil stocks fall",
+                        body="Crude oil inventories fell this week.", published_at="2026-10-01T06:00:00Z",
+                        source_name="wire", url="https://example.test/crude-stocks")
+    result = rag.search_knowledge("crude oil", source_type="market_news", limit=5)
+    urls = [item["url"] for item in result["results"]]
+    assert sorted(urls) == ["https://example.test/crude-oil-outlook", "https://example.test/crude-stocks"]

@@ -6,7 +6,10 @@ import styles from './PersonalTrades.module.css';
 // User 5 Oct 2026: every shared trade must be findable in Zerodha without typing. Shows the exact Kite
 // tradingsymbol (e.g. NIFTY26O0622400CE) and copies it; pasting it into Kite's search finds the instrument.
 // Clipboard only — nothing here talks to Kite or places an order.
-export default function CopyKiteSymbol({ symbol, exchange }) {
+// compact: the code stays in the DOM (selection fallback, screen readers) but only the Copy button is visible.
+const CODE = { fontFamily: 'Consolas, "Courier New", monospace', fontSize: '11px', userSelect: 'all' };
+const HIDDEN = { ...CODE, position: 'absolute', width: 1, height: 1, overflow: 'hidden', clip: 'rect(0 0 0 0)', whiteSpace: 'nowrap' };
+export default function CopyKiteSymbol({ symbol, exchange, compact = false }) {
   const textRef = useRef(null);
   const [state, setState] = useState('Copy');
   if (!symbol) return null;
@@ -42,7 +45,7 @@ export default function CopyKiteSymbol({ symbol, exchange }) {
 
   return <span className={styles.source}>
     <code ref={textRef} title={`Kite tradingsymbol${exchange ? ` · exchange ${exchange}` : ''}`}
-      style={{ fontFamily: 'Consolas, "Courier New", monospace', fontSize: '11px', userSelect: 'all' }}>{symbol}</code>
+      style={compact ? HIDDEN : CODE}>{symbol}</code>
     {' '}
     <button type="button" className={styles.button} onClick={copy}
       title="Copy the Kite symbol — paste into Kite search" aria-label={`Copy Kite symbol ${symbol}`}>{state}</button>

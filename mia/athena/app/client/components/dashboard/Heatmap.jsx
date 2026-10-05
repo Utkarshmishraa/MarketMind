@@ -3,7 +3,7 @@ import {memo, useMemo, useState} from 'react';
 import IconButton from '../ui/IconButton';
 import styles from './Dashboard.module.css';
 import {HoverRows} from './HoverCard';
-import {heatColor, isNum, istTime, pct, price} from './format';
+import {heatColor, isNum, istShort, pct, price} from './format';
 
 const priced = item => isNum(item.dayChangePct) && item.quoteStatus !== 'MISSING';
 const byMove = (a, b) => (priced(b) ? Number(b.dayChangePct) : -Infinity) - (priced(a) ? Number(a.dayChangePct) : -Infinity);
@@ -19,7 +19,7 @@ const Tile = memo(function Tile({item, hover, onOpen}) {
         <strong>{item.symbol}</strong><span className={styles.hoverSub}>{item.companyName}</span>
         <HoverRows rows={[
           ['Price', has ? `₹${price(item.currentPrice)}` : '—'], ['Move', pct(item.dayChangePct)],
-          ['Sector', item.sector], ['Quote', `${item.quoteStatus}${item.quoteTimestamp ? ` · ${istTime(item.quoteTimestamp)}` : ''}`],
+          ['Sector', item.sector], ['Quote', `${item.quoteStatus}${item.quoteTimestamp ? ` · ${istShort(item.quoteTimestamp)} IST` : ''}`],
         ]} />
         <small>{stale && has ? 'Stale quote — last received price, not live. ' : ''}Colour shows price movement only, not a recommendation. Click for cited research.</small>
       </>)}>

@@ -820,7 +820,17 @@ def search_knowledge(
                 }
             )
 
-    results = sorted(grouped.values(), key=lambda item: item["score"], reverse=True)[:limit]
+    # Committee 5 Oct F8-4: one article published under several raw ids must not fill several top-k slots.
+    # Same URL (or, without a URL, same title + source + publication time) -> keep the best-scoring document.
+    ranked, seen_articles = [], set()
+    for item in sorted(grouped.values(), key=lambda item: item["score"], reverse=True):
+        article = (item.get("url") or "").strip().lower() or (
+            str(item.get("title") or "").strip().lower(), item.get("sourceName"), item.get("publishedAt"))
+        if article in seen_articles:
+            continue
+        seen_articles.add(article)
+        ranked.append(item)
+    results = ranked[:limit]
     payload = {
         "query": query,
         "limit": limit,

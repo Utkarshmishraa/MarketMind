@@ -36,7 +36,7 @@ export default function ClosedTradesTable({ items }) {
       <tbody>
         {rows.map((t, i) => <tr key={t.id ?? i}>
           <td>{t.tradingsymbol ? displayNameOf(t) : DASH}<small>{[t.kind, t.underlying].filter(Boolean).join(' · ') || PERSONAL_LABEL}</small>
-            <CopyKiteSymbol symbol={t.tradingsymbol} exchange={t.exchange} /></td>
+            <CopyKiteSymbol symbol={t.tradingsymbol} exchange={t.exchange} compact /></td>
           <td>{fmtDateTime(t.entry_at)}</td>
           <td className={styles.num}>{fmtPrice(t.entry_price)}</td>
           <td>{fmtDateTime(t.exit_at)}</td>

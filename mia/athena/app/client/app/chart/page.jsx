@@ -6,6 +6,8 @@ import PageHeader from '@/components/ui/PageHeader';
 import IconButton from '@/components/ui/IconButton';
 import { OVERLAYS, DEFAULT_ON, overlayData, istTickFormatter } from '@/lib/chartIndicators';
 import {orchestratorBaseUrl} from '@/lib/backend-transport';
+import {istDateTimeLong} from '@/lib/ist-format';
+import {chartWindows} from '@/lib/chart-window';
 
 const ORCHESTRATOR_URL = orchestratorBaseUrl();   // T-129: same-origin proxy in the browser
 
@@ -25,15 +27,6 @@ const INTERVALS = [
   { id: 'day', label: '1D' },
 ];
 
-const DAYS_FOR_INTERVAL = {
-  minute: 1,
-  '3minute': 1,
-  '5minute': 2,
-  '15minute': 5,
-  '30minute': 7,
-  '60minute': 10,
-  day: 60,
-};
 
 export default function LiveChartPage() {
   const chartContainerRef = useRef(null);
@@ -89,7 +82,7 @@ export default function LiveChartPage() {
       grid: { vertLines: { color: grid }, horzLines: { color: grid } },
       rightPriceScale: { borderColor: grid },
       timeScale: { borderColor: grid, timeVisible: true, secondsVisible: false, tickMarkFormatter: istTickFormatter },
-      localization: { timeFormatter: time => new Date(Number(time) * 1000).toLocaleString('en-IN', { timeZone: 'Asia/Kolkata' }) },
+      localization: { timeFormatter: time => istDateTimeLong(new Date(Number(time) * 1000), true) },
       crosshair: { mode: 1 },
       width: chartContainerRef.current.clientWidth,
       height: Math.max(180, chartContainerRef.current.clientHeight),
@@ -110,6 +103,7 @@ export default function LiveChartPage() {
     const volumeSeries = chart.addSeries(HistogramSeries, {
       priceFormat: { type: 'volume' },
       priceScaleId: 'volume',
+      lastValueVisible: false, priceLineVisible: false,   // F7-14: index volume is 0; no red "0" tag on the axis
       color: isDark ? '#30363d' : '#d1d5da',
     });
     chart.priceScale('volume').applyOptions({ scaleMargins: { top: 0.8, bottom: 0 } });
@@ -178,7 +172,7 @@ export default function LiveChartPage() {
       // Weekends and exchange holidays leave short windows empty: widen until the last session is included.
       let data = null;
       let res = null;
-      for (const days of [DAYS_FOR_INTERVAL[interval] || 2, (DAYS_FOR_INTERVAL[interval] || 2) * 3 + 4]) {
+      for (const days of chartWindows(interval)) {
         res = await fetch(
           `${ORCHESTRATOR_URL}/api/orchestrator/chart-data?symbol=${symbol}&interval=${interval}&days=${days}`,
           { cache: 'no-store', signal: controller.signal }
@@ -301,7 +295,7 @@ export default function LiveChartPage() {
       {meta && (
         <p className={styles.meta}>
           {meta.symbol} · {meta.interval} · {meta.count} candles ·
-          as of {new Date(meta.to).toLocaleString('en-IN', { timeZone: 'Asia/Kolkata' })} IST
+          as of {istDateTimeLong(meta.to)} IST
         </p>
       )}
 

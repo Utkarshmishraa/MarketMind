@@ -293,6 +293,11 @@ def kite_ws_status() -> dict:
     try:
         from src.services.market_data.kite_ws_client import ws_status
         return ws_status()
+    except ImportError:
+        # F8: the tick-stream module is not part of this build; quotes are polled. Say so instead of an import error.
+        return {"implemented": False, "connected": False, "running": False, "subscribed_symbols": 0,
+                "cached_ticks": 0, "reconnect_count": 0, "last_connect_error": None,
+                "message": "Kite WebSocket live ticks are not part of this build; quotes are polled over HTTP."}
     except Exception as exc:
         return {
             "connected": False,
@@ -326,6 +331,9 @@ def kite_ws_start() -> dict:
             "registered_from_holdings": registered,
             **status,
         }
+    except ImportError:
+        return {"started": False, "implemented": False,
+                "message": "Kite WebSocket live ticks are not part of this build; quotes are polled over HTTP."}
     except Exception as exc:
         return {"started": False, "error": str(exc)}
 

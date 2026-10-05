@@ -25,6 +25,9 @@ _ENV_LOCAL = Path(__file__).resolve().parents[2] / ".env.local"
 _TOKEN_VALIDITY_CACHE: dict = {"valid": None, "at": 0.0}
 _TOKEN_VALIDITY_CACHE["fingerprint"] = ""
 _TOKEN_VALIDITY_TTL = 300  # seconds
+# F7 (committee 5 Oct): True when the LAST live check could not reach Kite (network error, 5xx, 429). That is "not
+# verified", not "expired": a short Kite outage must not tell the user to log in again.
+_VERIFY_STATE: dict = {"unreachable": False}
 
 
 # ---------------------------------------------------------------------------
@@ -46,6 +49,7 @@ def verify_token() -> bool:
         and (now - _TOKEN_VALIDITY_CACHE["at"]) < _TOKEN_VALIDITY_TTL
         and _TOKEN_VALIDITY_CACHE.get("fingerprint") == fingerprint
     ):
+        _VERIFY_STATE["unreachable"] = False
         return bool(_TOKEN_VALIDITY_CACHE["valid"])
 
     if not api_key or not access_token:
@@ -63,10 +67,15 @@ def verify_token() -> bool:
             },
             timeout=5,
         )
+        if resp.status_code >= 500 or resp.status_code == 429:
+            _VERIFY_STATE["unreachable"] = True      # Kite itself is failing: not an answer about the token
+            return False
         valid = resp.status_code == 200 and resp.json().get("status") == "success"
     except Exception:
         # Network failure: don't cache (token might still be valid)
+        _VERIFY_STATE["unreachable"] = True
         return False
+    _VERIFY_STATE["unreachable"] = False
 
     _TOKEN_VALIDITY_CACHE["valid"] = valid
     _TOKEN_VALIDITY_CACHE["at"] = _time.time()
@@ -84,6 +93,18 @@ def _invalidate_token_cache() -> None:
 def get_login_url(api_key: str) -> str:
     """Return the Kite login URL the user should open in their browser."""
     return f"{_KITE_LOGIN_URL}?api_key={api_key.strip()}&v=3"
+
+
+def early_login_warning(now=None) -> str:
+    """F1 follow-up (committee 5 Oct): Zerodha resets every access token at about 06:00 IST, so a login made between
+    00:00 and 06:00 stops working within hours. Returns the warning text, or '' outside that window."""
+    from datetime import datetime, timedelta, timezone
+    ist = timezone(timedelta(hours=5, minutes=30))
+    stamp = (now or datetime.now(ist)).astimezone(ist)
+    if stamp.hour < 6:
+        return ("This login was made before 06:00 IST. Zerodha resets access tokens at about 06:00, so it will "
+                "expire shortly: log in again after 06:00 IST, before the market opens.")
+    return ""
 
 
 def exchange_request_token(api_key: str, api_secret: str, request_token: str) -> dict:
@@ -141,6 +162,9 @@ def exchange_request_token(api_key: str, api_secret: str, request_token: str) ->
         "connected": True,
         "already_connected": False,
     }
+    warning = early_login_warning()
+    if warning:
+        result["warning"] = warning
     _save_credentials(api_key, data["access_token"], api_secret=api_secret)
     return result
 
@@ -169,7 +193,8 @@ def get_status() -> dict:
 
     has_credentials = bool(api_key and access_token)
     token_valid = verify_token() if has_credentials else False
-    token_expired = has_credentials and not token_valid
+    unverified = has_credentials and not token_valid and bool(_VERIFY_STATE["unreachable"])
+    token_expired = has_credentials and not token_valid and not unverified
 
     return {
         # True when credentials exist AND token passes a live Kite check.
@@ -181,6 +206,8 @@ def get_status() -> dict:
         "hasAccessToken": bool(access_token),
         # Token is present but rejected by Kite (expired or revoked).
         "tokenExpired": token_expired,
+        # F7: Kite could not be reached to check the token (not the same as expired; try again shortly).
+        "tokenUnverified": unverified,
         # Convenience: true only when the live check passed.
         "tokenValid": token_valid,
         # T-147: only a short hint ever reaches the browser, never the key itself.

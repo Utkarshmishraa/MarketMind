@@ -16,6 +16,7 @@ from src.services.wealth_db import connect_db, db_path as _shared_db_path
 
 
 _DOC_FETCH_TIMEOUT_SECONDS = float(os.environ.get("RESEARCH_DOC_FETCH_TIMEOUT_SECONDS", "12"))
+_DOC_FETCH_DEADLINE_SECONDS = float(os.environ.get("RESEARCH_DOC_FETCH_DEADLINE_SECONDS", "30"))   # F-8: wall clock for the whole fetch (slow-drip guard)
 _SUPPORTED_EVENT_TYPES = {
     "exchange_filing",
     "annual_report",
@@ -192,7 +193,10 @@ def _fetch_url_text(url: str) -> tuple[str, list[str]]:
     target = str(url or "").strip()
     if not target:
         return "", warnings
-    with httpx.Client(timeout=_DOC_FETCH_TIMEOUT_SECONDS, follow_redirects=False) as client:
+    import time
+    deadline = time.monotonic() + _DOC_FETCH_DEADLINE_SECONDS
+    # F-8: trust_env=False so an HTTPS_PROXY in the environment cannot bypass the IP pinning above
+    with httpx.Client(timeout=_DOC_FETCH_TIMEOUT_SECONDS, follow_redirects=False, trust_env=False) as client:
         for _ in range(_MAX_REDIRECTS + 1):
             # every hop is re-checked and pinned to the verified address (no second DNS lookup at connect)
             pinned, headers, extensions = _pinned_request(target)
@@ -204,6 +208,8 @@ def _fetch_url_text(url: str) -> tuple[str, list[str]]:
                 body = bytearray()
                 for chunk in streamed.iter_bytes():
                     body.extend(chunk)
+                    if time.monotonic() > deadline:
+                        raise ValueError("Document fetch exceeded its time limit")
                     if len(body) > _MAX_DOC_BYTES:
                         raise ValueError("Document is larger than 2 MB")
                 # iter_bytes() already decompressed the body; drop content-encoding so it is not decoded twice

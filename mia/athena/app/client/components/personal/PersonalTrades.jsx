@@ -4,11 +4,12 @@ import Link from 'next/link';
 import { useCallback, useEffect, useState } from 'react';
 import { backendFetch } from '@/lib/api-client';
 import {
-  PERSONAL_LABEL, dayLine, defaultRange, entriesLine, fmtTime, getPersonalPositions, getPersonalTrades, syncPersonal,
+  DASH, PERSONAL_LABEL, defaultRange, fmtTime, getPersonalPositions, getPersonalTrades, syncPersonal,
 } from '@/lib/personal-trades';
 import PageHeader from '../ui/PageHeader';
 import IconButton from '../ui/IconButton';
-import OpenPositionCard from './OpenPositionCard';
+import DaySummary from '../DaySummary';
+import OpenPositionsTable from './OpenPositionsTable';
 import ClosedTradesTable from './ClosedTradesTable';
 import TradebookImport from './TradebookImport';
 import styles from './PersonalTrades.module.css';
@@ -69,14 +70,13 @@ export default function PersonalTrades() {
       actions={<IconButton icon="refresh" label="Refresh (read-only)" onClick={() => { loadPositions(); loadTrades(); }} />} />
 
     <div className={styles.strip}>
-      <p className={styles.notice}>
-        Your own positions, marked “{PERSONAL_LABEL}”. MIA tracks them and shows rule levels as decision support, not advice; it never places,
-        modifies or cancels orders.
-      </p>
-      {positions?.day ? <p className={styles.notice} data-testid="day-summary"
+      {positions?.day ? <div data-testid="day-summary"
         title="One day summary from the Trade Tracker (fills basis, FIFO). A trade is a completed leg; entries vs the limit is information only.">
-        Today: {dayLine(positions.day)} · {entriesLine(positions.day)}
-      </p> : null}
+        <DaySummary day={positions.day} title="Today" compact />
+      </div> : null}
+      <p className={styles.notice}>
+        Your own positions, marked “{PERSONAL_LABEL}”: rule levels are decision support, not advice; MIA never places, modifies or cancels orders.
+      </p>
       {syncMsg ? <p className={styles.message} role="status">{syncMsg}</p> : null}
     </div>
 
@@ -91,14 +91,15 @@ export default function PersonalTrades() {
       {positions && !items.length && !posError ? <p className={styles.empty}>
         No open positions in the Kite account (or Kite not logged in on this machine — <Link href="/settings">Settings</Link>)
       </p> : null}
-      {items.length ? <div className={styles.cards}>
-        {items.map((p, i) => <OpenPositionCard key={p.id ?? p.tradingsymbol ?? i} position={p} onSync={sync} syncing={syncing} />)}
-      </div> : null}
+      <OpenPositionsTable items={items} onSync={sync} syncing={syncing} />
     </section>
 
-    <section className={styles.panel} aria-labelledby="pt-closed">
+    <details className={styles.closedPanel}>
+      <summary className={styles.closedSummary}>
+        <h2 id="pt-closed" className={styles.panelTitle}>Closed personal trades ({trades ? trades.items.length : DASH})</h2>
+        <span className={styles.source}>per-leg P&amp;L, collapsed by default · last 30 days unless you change the range</span>
+      </summary>
       <div className={styles.panelHead}>
-        <h2 id="pt-closed" className={styles.panelTitle}>Closed personal trades</h2>
         <span className={styles.spacer} />
         <label className={styles.field}>From<input type="date" value={range.from} max={range.to || undefined} onChange={setDate('from')} /></label>
         <label className={styles.field}>To<input type="date" value={range.to} min={range.from || undefined} onChange={setDate('to')} /></label>
@@ -108,6 +109,6 @@ export default function PersonalTrades() {
       {trades ? <ClosedTradesTable items={trades.items} /> : (!tradeError ? <p className={styles.empty}>Loading…</p> : null)}
       <TradebookImport fetcher={backendFetch} onImported={loadTrades} />
       <p className={styles.notice}>Kite&apos;s API gives only today&apos;s orders and fills; older history comes from the Console tradebook import.</p>
-    </section>
+    </details>
   </main>;
 }

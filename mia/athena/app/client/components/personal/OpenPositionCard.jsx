@@ -1,14 +1,15 @@
 'use client';
 
 import {
-  DASH, LEVELS_LABEL, PERSONAL_LABEL, contractParts, displayNameOf, fmtPct, fmtPrice, fmtRupees, fmtTime, isNum, ladder, levelRows,
+  DASH, LEVELS_LABEL, contractParts, fmtPct, fmtPrice, fmtRupees, fmtTime, isNum, ladder, levelRows,
   eventLabel, sizingOf, sortedEvents, statusTone, toneOf, verdictOf,
 } from '@/lib/personal-trades';
 import CopyKiteSymbol from './CopyKiteSymbol';
 import styles from './PersonalTrades.module.css';
 
-// One open personal position. Display only: no order buttons; "Sync now" asks the Tracker to re-read Kite.
-export default function OpenPositionCard({ position: p, onSync, syncing }) {
+// The detail strip of one open personal position (shown when its blotter row is expanded). Display only: no order
+// buttons; "Sync now" asks the Tracker to re-read Kite. Everything the old 400 px card showed is here.
+export default function PositionDetail({ position: p, onSync, syncing }) {
   const c = contractParts(p);
   const rows = levelRows(p);
   const bar = ladder(p);
@@ -17,25 +18,22 @@ export default function OpenPositionCard({ position: p, onSync, syncing }) {
   const lv = p.levels || {};
   const advice = verdictOf(p);
   const sizing = sizingOf(p);
-  const titleId = `pos-${String(p.id ?? p.tradingsymbol ?? '').replace(/[^\w-]/g, '_')}`;
 
-  return <article className={styles.card} aria-labelledby={titleId}>
-    <div className={styles.cardHead}>
-      <span className={styles.badge}>{PERSONAL_LABEL}</span>
-      <strong id={titleId} className={styles.symbol}>{p.tradingsymbol ? (p.name || displayNameOf(p)) : DASH}</strong>
-      <CopyKiteSymbol symbol={p.tradingsymbol} exchange={p.exchange} />
+  return <div className={styles.detail}>
+    <div className={styles.detailHead}>
       {p.status ? <span className={styles.chip} data-tone={statusTone(p.status)}>{String(p.status).toUpperCase()}</span> : null}
+      <span className={styles.contract}>
+        {c.head}
+        {c.bias ? <> · <span className={styles.bias} data-bias={c.bias}>{c.bias}</span></> : null}
+        {c.strike ? ` · ${c.strike}` : ''}{c.expiry ? ` · exp ${c.expiry}` : ''}{c.lots ? ` · ${c.lots}` : ''}
+        {p.opened_at ? <span className={styles.source}> · opened {fmtTime(p.opened_at)} IST</span> : null}
+      </span>
+      <CopyKiteSymbol symbol={p.tradingsymbol} exchange={p.exchange} />
       <span className={styles.spacer} />
       <span className={styles.source} title="Source: Kite positions via the Trade Tracker">{p.exchange || ''}{p.product ? ` · ${p.product}` : ''}</span>
     </div>
-    <div className={styles.contract}>
-      {c.head}
-      {c.bias ? <> · <span className={styles.bias} data-bias={c.bias}>{c.bias}</span></> : null}
-      {c.strike ? ` · ${c.strike}` : ''}{c.expiry ? ` · exp ${c.expiry}` : ''}{c.lots ? ` · ${c.lots}` : ''}
-      {p.opened_at ? <span className={styles.source}> · opened {fmtTime(p.opened_at)} IST</span> : null}
-    </div>
 
-    <dl className={styles.stats} title="Source: Kite positions (avg price) and Kite LTP, via the Trade Tracker">
+    <dl className={styles.inline} title="Source: Kite positions (avg price) and Kite LTP, via the Trade Tracker">
       <div><dt>Avg price</dt><dd>{fmtPrice(p.avg_price)}</dd></div>
       <div><dt>LTP</dt><dd>{fmtPrice(p.ltp)}</dd></div>
       <div><dt>Open P&amp;L ₹</dt><dd data-tone={toneOf(p.pnl)}>{fmtRupees(p.pnl)}</dd></div>
@@ -94,5 +92,5 @@ Config version: ${lv.config_version}` : ''}`}>ⓘ</span> : null}
       <button type="button" className={styles.button} onClick={onSync} disabled={syncing}>{syncing ? 'Syncing…' : 'Sync now'}</button>
       <span className={styles.source}>Tracked automatically; alerts follow the Tracker&apos;s rules.</span>
     </div>
-  </article>;
+  </div>;
 }

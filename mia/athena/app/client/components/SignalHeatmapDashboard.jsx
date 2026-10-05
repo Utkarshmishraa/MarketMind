@@ -102,7 +102,8 @@ export default function SignalHeatmapDashboard() {
       <PageHeader
         title="Dashboard"
         status={<>
-          {testMode?.enabled && <StatusPill tone="warn" title={`${testMode.label}: replay results stay in the Orchestrator and are never forwarded. Switch off in ${testMode.settings_file}`}>Test mode</StatusPill>}
+          {/* F6-02: the pill follows the ACTIVE flag (replay is switched off while the market session is live); a setting that is merely enabled shows nothing. */}
+          {(testMode?.active ?? testMode?.enabled) && <StatusPill tone="warn" title={`${testMode.label}: replay results stay in the Orchestrator's test store and are never forwarded. Live alerts are not affected.`}>Test mode</StatusPill>}
           {universe.status === 'DEGRADED' && <StatusPill tone="bad" title="Kite quote requests are failing — refresh the broker session from Settings">Quotes offline</StatusPill>}
           {universe.status !== 'DEGRADED' && closeDay && <StatusPill tone="neutral" title="The session has ended: prices are the last session close, not live. Live quotes resume at the next open.">{`Last close · ${closeDay} IST`}</StatusPill>}
           {universe.status !== 'DEGRADED' && !closeDay && (staleQuotes > 0 || indexStale) && <StatusPill tone="warn" title={`${staleQuotes} company/index prices${indexStale ? ' and the index strip' : ''} are not live (last received values). Check the source before relying on any price or move.`}>Quotes stale</StatusPill>}

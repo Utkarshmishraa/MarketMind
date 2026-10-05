@@ -30,7 +30,8 @@ export default function HeaderStats({universe, stats, ideas, news, health, hover
   const best = ranked[0], worst = ranked.length > 1 ? ranked[ranked.length - 1] : null;
   const buys = (ideas.data?.buy || []).length, sells = (ideas.data?.sell || []).length;
   const stories = news.data?.items || [];
-  const unhealthy = health.data ? Object.keys(SERVICES).filter(key => health.data[key] && !OK.has(health.data[key])) : [];
+  // 'unverified' = no recent Kite call to judge by (T-212): neutral, not a red failure. 'expired' stays red.
+  const unhealthy = health.data ? Object.keys(SERVICES).filter(key => health.data[key] && !OK.has(health.data[key]) && health.data[key] !== 'unverified') : [];
   // T-256 / A-8: ONE breadth, the Nifty 50 figure from the index feed (same source and stale marker as the strip tile).
   const breadth = insight?.data?.breadth;
   const verdict = stripVerdict(insight);
@@ -63,7 +64,7 @@ export default function HeaderStats({universe, stats, ideas, news, health, hover
         detail={<><strong>Services</strong><HoverRows rows={Object.entries(SERVICES).map(([key, name]) => [name, health.error ? 'unreachable from this browser' : health.data?.[key] || 'unknown'])} /></>}>
         <span className={styles.dots}>{Object.entries(SERVICES).map(([key, name]) => {
           const state = health.error ? 'unknown' : health.data?.[key] || 'unknown';
-          return <i key={key} data-state={OK.has(state) ? (state === 'healthy' || state === 'connected' ? 'ok' : 'off') : state === 'unknown' ? 'unknown' : 'bad'} aria-label={`${name}: ${state}`} />;
+          return <i key={key} data-state={OK.has(state) ? (state === 'healthy' || state === 'connected' ? 'ok' : 'off') : state === 'unknown' || state === 'unverified' ? 'unknown' : 'bad'} aria-label={`${name}: ${state}`} />;
         })}</span>
       </Stat>
       {tradesOpen && <TradeJournalDialog journal={journal} onClose={closeTrades} />}
