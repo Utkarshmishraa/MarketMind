@@ -21,15 +21,18 @@ class GpuImportRefused(ImportError):
 
 
 class _Blocker(importlib.abc.MetaPathFinder):
+    """Marker that the guard is installed. It never raises: libraries such as Polars probe for optional GPU packages
+    with importlib.util.find_spec("torch") while they import, and an exception there made Polars unimportable (found
+    on the first real install, 5 Oct). The actual blocking is done by None entries in sys.modules: `import torch`
+    raises ImportError and find_spec("torch") answers None (the library looks "not installed")."""
+
     def find_spec(self, fullname, path=None, target=None):
-        root = fullname.split(".", 1)[0]
-        if root in BLOCKED_MODULES:
-            raise GpuImportRefused(f"{fullname}: GPU libraries are forbidden in the signal engine (CPU only, R-084)")
         return None
 
 
 _BLOCKER = _Blocker()
 _APPLIED: dict | None = None
+_POISONED: set[str] = set()
 
 
 def thread_env(threads: int) -> dict[str, str]:
@@ -55,6 +58,10 @@ def apply_cpu_guard(cfg) -> dict:
         os.environ[key] = value          # forced, not setdefault: an inherited value must not widen the budget
     if _BLOCKER not in sys.meta_path:
         sys.meta_path.insert(0, _BLOCKER)
+    for name in BLOCKED_MODULES:             # import halted: ImportError, and find_spec() answers None
+        if name not in sys.modules:
+            sys.modules[name] = None
+            _POISONED.add(name)
     _APPLIED = env
     return dict(env)
 
@@ -64,11 +71,15 @@ def remove_import_blocker() -> None:
     global _APPLIED
     if _BLOCKER in sys.meta_path:
         sys.meta_path.remove(_BLOCKER)
+    for name in list(_POISONED):
+        if name in sys.modules and sys.modules[name] is None:
+            del sys.modules[name]
+        _POISONED.discard(name)
     _APPLIED = None
 
 
 def _gpu_modules() -> list[str]:
-    found = [m for m in BLOCKED_MODULES if m in sys.modules]
+    found = [m for m in BLOCKED_MODULES if sys.modules.get(m) is not None]   # None = our poison, not a loaded module
     if "numba.cuda" in sys.modules and os.environ.get("NUMBA_DISABLE_CUDA") != "1":
         found.append("numba.cuda")
     return sorted(found)

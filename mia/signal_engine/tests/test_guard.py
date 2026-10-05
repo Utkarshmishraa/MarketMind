@@ -34,7 +34,29 @@ def test_blocker_refuses_gpu_imports(clean_guard):
     for name in ("torch", "cupy", "cudf", "cupy.cuda"):
         with pytest.raises(ImportError):
             __import__(name)
-    sys.modules.pop("torch", None)
+
+
+def test_probing_for_a_gpu_library_answers_none_instead_of_raising(clean_guard):
+    """Polars calls importlib.util.find_spec("torch") while importing: that must not raise (first real install, 5 Oct)."""
+    import importlib.util
+    guard.apply_cpu_guard(C.load_config())
+    for name in ("torch", "cupy", "cudf"):
+        assert importlib.util.find_spec(name) is None
+
+
+def test_polars_still_imports_under_the_guard():
+    code = textwrap.dedent("""
+        import sys
+        sys.path.insert(0, %r)
+        from signal_engine import config, guard
+        guard.apply_cpu_guard(config.load_config())
+        import polars
+        print("ok", polars.__version__, guard.gpu_evidence(2)["gpu_modules"])
+    """) % str(MIA)
+    pytest.importorskip("polars")
+    run = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True, timeout=120)
+    assert run.stdout.startswith("ok"), run.stderr[-500:]
+    assert run.stdout.strip().endswith("[]")
 
 
 def test_evidence_ok_then_flags_gpu_module(clean_guard, monkeypatch):
