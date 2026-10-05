@@ -227,6 +227,16 @@ def build_router(config, service: IdeasService, live: IdeaStore) -> APIRouter:
             tracker_cache["state"], tracker_cache["at"] = await _tracker_day_state(url), now
         return tracker_cache["state"]
 
+    def ban_status(day: date | None) -> dict | None:
+        """The exchange F&O ban list for the event's IST day (None when no ban store is configured)."""
+        store = getattr(service, "ban_list", None)
+        if store is None or day is None:
+            return None
+        try:
+            return {"date": day.isoformat(), "loaded": store.loaded(day), "symbols": set(store.banned_symbols(day))}
+        except Exception:  # an unreadable store means unknown, never "not banned"
+            return {"date": day.isoformat(), "loaded": False, "symbols": set()}
+
     async def annotate_gate(store: IdeaStore, items: list[dict], mode: str) -> None:
         """T-181 phase 1: add item["risk_gate"] (PASS / BLOCK / UNAVAILABLE / N/A) to idea items. Never hides one,
         and a failure here only marks the verdict UNAVAILABLE; the inbox always loads."""
@@ -256,7 +266,8 @@ def build_router(config, service: IdeasService, live: IdeaStore) -> APIRouter:
                     idea = next((i for i in ideas_today or [] if i["idea_id"] == payload["idea_id"]), None)
                     item["backtest"] = idea_backtest(item, idea)
                     context = {"idea": idea, "day_ideas": ideas_today, "config_version": version,
-                               "day_state": None, "day_state_reason": None, "backtest": item["backtest"]}
+                               "day_state": None, "day_state_reason": None, "backtest": item["backtest"],
+                               "ban": ban_status(day)}
                     subject = risk_gate.subject_from_item(item, idea)
                     if source == "TRACKER":
                         if not getattr(config, "trade_tracker_url", None):

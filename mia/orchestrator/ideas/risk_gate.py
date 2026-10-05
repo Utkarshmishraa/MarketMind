@@ -21,7 +21,8 @@ LABELS = {"risk_reward": "Reward : risk (T1)", "per_trade_risk": "Risk per trade
           "Daily loss left", "last_entry_time": "Last entry time", "trades_per_day": "Trades today",
           "cooldown_after_stop": "Cooldown after stop", "opening_window": "Opening window",
           "bid_ask_spread": "Bid-ask spread", "option_volume": "Option volume", "option_oi": "Open interest",
-          "premium_chase": "Premium chase", "historical_expectancy": "Backtest expectancy"}
+          "premium_chase": "Premium chase", "historical_expectancy": "Backtest expectancy",
+          "fo_ban": "F&O ban list"}
 QUOTE_REASON = "needs a live quote at approval"
 
 
@@ -374,7 +375,26 @@ def _historical_expectancy(subject, context, config, gate):
                   f"only {n} backtested trades for this symbol and family (minimum {min_trades:g})")
 
 
-CHECKS = {"risk_reward": _risk_reward, "per_trade_risk": _per_trade_risk,
+def _fo_ban(subject, context, config, gate):
+    """Exchange F&O ban period: no new positions in a banned stock. A list not loaded for the event's day is
+    UNKNOWN, never 'not banned' (committee 5 Oct: the nightly NSE download had failed and the list was empty)."""
+    ban = context.get("ban")
+    contract = subject.get("contract") or {}
+    symbol = str(contract.get("underlying") or contract.get("name") or "").upper()
+    if not symbol:
+        return _check("fo_ban", "UNAVAILABLE", reason="underlying symbol unknown")
+    if symbol in {str(s).upper() for s in gate.get("ban_exempt_underlyings") or []}:
+        return _check("fo_ban", "PASS", symbol, None, "", f"{symbol} is an index; indices are never in the ban list")
+    if not ban or not ban.get("loaded"):
+        return _check("fo_ban", "UNAVAILABLE", symbol, None, "",
+                      f"F&O ban list for {ban.get('date') if ban else 'this day'} not loaded — ban status unknown")
+    banned = symbol in ban.get("symbols", set())
+    return _check("fo_ban", "FAIL" if banned else "PASS", symbol, None, "",
+                  f"{symbol} is in the F&O ban period (no new positions)" if banned
+                  else f"{symbol} not in the {ban.get('date')} ban list")
+
+
+CHECKS = {"risk_reward": _risk_reward, "fo_ban": _fo_ban, "per_trade_risk": _per_trade_risk,
           "daily_loss_remaining": _daily_loss_remaining, "last_entry_time": _last_entry_time,
           "opening_window": _opening_window, "trades_per_day": _trades_per_day,
           "cooldown_after_stop": _cooldown_after_stop, "bid_ask_spread": _bid_ask_spread,

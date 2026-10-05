@@ -61,13 +61,15 @@ idea_gate:
   daily_loss_source: {live: TRACKER, replay: IDEAS}
   tracker_cache_seconds: 30       # seconds one Tracker day-state read is reused across inbox polls
   checks:                         # which checks apply per idea kind
-    OPTION: [risk_reward, per_trade_risk, daily_loss_remaining, last_entry_time, trades_per_day,
+    OPTION: [fo_ban, risk_reward, per_trade_risk, daily_loss_remaining, last_entry_time, trades_per_day,
              cooldown_after_stop, opening_window, bid_ask_spread, option_volume, option_oi, premium_chase,
              historical_expectancy]
     EQUITY: [risk_reward]         # session / trade-count rules above are intraday option-buying rules
   # Checks that need a live quote at approval (phase 1 fetches none). Their UNAVAILABLE status is listed on the
   # card but does not make the verdict UNAVAILABLE; a FAIL from them (when a quote is supplied) still blocks.
   advisory_checks: [bid_ask_spread, option_volume, option_oi, premium_chase]
+  # fo_ban: an underlying in the exchange F&O ban period FAILs; a ban list not loaded for the day is UNAVAILABLE.
+  ban_exempt_underlyings: [NIFTY, BANKNIFTY, FINNIFTY, MIDCPNIFTY, NIFTYNXT50, SENSEX, BANKEX]
   # Shown on the card, never decide the verdict (neither FAIL nor UNAVAILABLE blocks). T-190 phase 1.
   non_blocking_checks: [historical_expectancy]
   # T-190 historical_expectancy (docs/BACKTEST.md): the idea's symbol + family in the precomputed backtest

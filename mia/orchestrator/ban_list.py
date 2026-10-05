@@ -25,6 +25,13 @@ CREATE TABLE IF NOT EXISTS fno_ban_list (
     PRIMARY KEY (symbol, as_of_date)
 );
 CREATE INDEX IF NOT EXISTS fno_ban_list_date ON fno_ban_list (as_of_date);
+-- One row per date a list was loaded (also when it bans nothing), so "no bans" differs from "never loaded".
+CREATE TABLE IF NOT EXISTS fno_ban_list_loads (
+    as_of_date  TEXT    PRIMARY KEY,
+    source      TEXT    NOT NULL,
+    symbols     INTEGER NOT NULL,
+    loaded_at   TEXT    NOT NULL
+);
 """
 
 
@@ -66,6 +73,8 @@ class BanListStore:
                 "INSERT INTO fno_ban_list (symbol, as_of_date, source, added_at) VALUES (?, ?, ?, ?)",
                 [(s.upper().strip(), date_str, source, added_at) for s in symbols if s.strip()],
             )
+            conn.execute("INSERT OR REPLACE INTO fno_ban_list_loads (as_of_date, source, symbols, loaded_at) "
+                         "VALUES (?, ?, ?, ?)", (date_str, source, len([s for s in symbols if s.strip()]), added_at))
         # Invalidate cache so next call picks up the new list.
         self._cache = None
 
@@ -85,6 +94,13 @@ class BanListStore:
         result = frozenset(r["symbol"] for r in rows)
         self._cache = (target, result)
         return result
+
+    def loaded(self, as_of: date) -> bool:
+        """True when a ban list (possibly empty) was loaded for *as_of*; False means the status is unknown."""
+        with self._connect() as conn:
+            conn.executescript(_DDL)
+            return conn.execute("SELECT 1 FROM fno_ban_list_loads WHERE as_of_date = ?",
+                                (as_of.isoformat(),)).fetchone() is not None
 
     def is_banned(self, symbol: str, as_of: date | None = None) -> bool:
         """Return True if *symbol* is in the F&O ban list for *as_of*."""

@@ -12,7 +12,8 @@ from orchestrator.tests.test_ideas_engine import option_idea
 from orchestrator.tests.test_runtime import make_settings
 
 CONFIG, VERSION = risk_gate.load_config()
-CONTRACT = {"label": "SWIGGY 27 OCT 255 PE", "lot_size": 1300, "option_type": "PE"}
+CONTRACT = {"label": "SWIGGY 27 OCT 255 PE", "lot_size": 1300, "option_type": "PE", "underlying": "SWIGGY"}
+BAN_LOADED = {"date": "2026-10-01", "loaded": True, "symbols": set()}   # a ban list was loaded and bans nothing
 
 
 def item(event_type="ACTIVATED", price=10.0, stop=8.1046, targets=(11.62, 13.0), at="2026-10-01T10:30:00+05:30",
@@ -25,7 +26,7 @@ def item(event_type="ACTIVATED", price=10.0, stop=8.1046, targets=(11.62, 13.0),
 def ctx(day_ideas=(), loss=0.0, **extra):
     return {"day_ideas": list(day_ideas), "day_state": None if loss is None else {"daily_loss_rupees": loss,
                                                                                      "source": "test"},
-            "config_version": VERSION, **extra}
+            "config_version": VERSION, "ban": BAN_LOADED, **extra}
 
 
 def by_name(result):
@@ -220,3 +221,23 @@ def test_enforce_mode_requires_an_override_reason_to_approve_a_blocked_idea(tmp_
                          json={"override_reason": "SIMULATED: testing the override path"})
         assert ok.status_code == 200
         assert store.inbox.get("blocked-1")["decision_note"].startswith("OVERRIDE of risk gate BLOCK")
+
+
+def test_fo_ban_check_unknown_when_list_not_loaded_and_fails_for_a_banned_stock(tmp_path):
+    """Committee 5 Oct: an empty ban list must not read as 'nothing banned'."""
+    from datetime import date
+    from orchestrator.ban_list import BanListStore
+    from orchestrator.ideas.risk_gate import CHECKS
+    store = BanListStore(tmp_path / "ban.sqlite3")
+    store.initialize()
+    day = date(2026, 10, 5)
+    gate = {"ban_exempt_underlyings": ["NIFTY"]}
+    stock = {"contract": {"underlying": "SAIL"}}
+    def ban():
+        return {"date": day.isoformat(), "loaded": store.loaded(day), "symbols": set(store.banned_symbols(day))}
+    assert CHECKS["fo_ban"](stock, {"ban": ban()}, {}, gate)["status"] == "UNAVAILABLE"
+    store.set_ban_list([], as_of=day, source="NSE")                    # loaded, bans nothing
+    assert CHECKS["fo_ban"](stock, {"ban": ban()}, {}, gate)["status"] == "PASS"
+    store.set_ban_list(["SAIL"], as_of=day, source="NSE")
+    assert CHECKS["fo_ban"](stock, {"ban": ban()}, {}, gate)["status"] == "FAIL"
+    assert CHECKS["fo_ban"]({"contract": {"underlying": "NIFTY"}}, {"ban": None}, {}, gate)["status"] == "PASS"

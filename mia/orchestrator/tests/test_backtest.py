@@ -241,7 +241,7 @@ def gate_item():
     return {"event_id": "i1-ACTIVATED", "event_at": "2026-10-01T10:30:00+05:30", "category": "OPTION_IDEA",
             "payload": {"idea_id": "i1", "event_type": "ACTIVATED", "price": 10.0, "kind": "OPTION",
                         "detail": {"stop": 9.0, "targets": [11.6, 13.0]},
-                        "contract": {"lot_size": 100, "option_type": "CE"}}}
+                        "contract": {"lot_size": 100, "option_type": "CE", "underlying": "TESTSTOCK"}}}
 
 
 def backtest(n, expectancy, layer="MODELLED|5minute"):
@@ -251,6 +251,7 @@ def backtest(n, expectancy, layer="MODELLED|5minute"):
 
 def evaluate(bt):
     context = {"day_ideas": [], "day_state": {"daily_loss_rupees": 0.0, "source": "test"},
+               "ban": {"date": "2026-10-01", "loaded": True, "symbols": set()},
                "config_version": RISK_VERSION, "backtest": bt}
     result = risk_gate.evaluate(gate_item(), context, RISK)
     return result, {c["name"]: c for c in result["checks"]}["historical_expectancy"]

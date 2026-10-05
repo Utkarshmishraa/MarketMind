@@ -13,18 +13,18 @@ history. MIA's **Development** page reads this file.
 **Statuses**: TODO → IN PROGRESS → IN REVIEW → DONE (or BLOCKED with the reason). Work happens on MarketMind `develop`.
 
 <!-- status:start -->
-**Status at a glance** — generated 05 Oct 2026 06:13 IST (after `0f186a4`) by `python scripts/board_summary.py`; do not edit by hand.
+**Status at a glance** — generated 05 Oct 2026 06:36 IST (after `de28275`) by `python scripts/board_summary.py`; do not edit by hand.
 
 | Owner | IN PROGRESS | IN REVIEW | BLOCKED | TODO | DONE |
 |---|---|---|---|---|---|
-| Claude |  | 7 | 5 | 11 | 89 |
+| Claude |  | 8 | 5 | 11 | 88 |
 | Codex |  |  |  |  | 5 |
 | User |  |  | 1 | 4 | 8 |
-| **All (130)** | **0** | **7** | **6** | **15** | **102** |
+| **All (130)** | **0** | **8** | **6** | **15** | **101** |
 
 **In Progress:** none
 
-**In Review:** T-210 (Claude), T-164 (Claude), T-104 (Claude), T-130 (Claude), T-122 (Claude), T-183 (Claude), T-202 (Claude)
+**In Review:** T-210 (Claude), T-164 (Claude), T-104 (Claude), T-130 (Claude), T-122 (Claude), T-183 (Claude), T-189 (Claude), T-202 (Claude)
 
 **Blocked:** T-211 (Claude), T-113 (User), T-097 (Claude), T-198 (Claude), T-016 (Claude), T-119 (Claude)
 <!-- status:end -->
