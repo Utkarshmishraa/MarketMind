@@ -434,17 +434,24 @@ class PersonalTracker:
         sent = 0
         async with self._client() as client:
             for row in rows:
+                # An outage (no response, 5xx, 408, 429) ends this round and retries later. A rejection of this one
+                # event (another 4xx, or a reply that is not "accepted") marks it delivered=2 (rejected, kept in the
+                # table) and moves on, so one bad event never blocks later alerts (same rule as T-222's outbox).
                 try:
                     response = await client.post(self.cfg.orchestrator_base + self.cfg.inbox_path,
                                                  json=json.loads(row["payload"]))
-                    response.raise_for_status()
-                    if response.json().get("status") != "accepted":
-                        break
-                except (httpx.HTTPError, ValueError):
+                except httpx.HTTPError:
                     break
+                if response.status_code >= 500 or response.status_code in (408, 429):
+                    break
+                try:
+                    accepted = response.status_code < 400 and response.json().get("status") == "accepted"
+                except ValueError:
+                    accepted = False
                 with self.repo.connect() as conn:
-                    conn.execute("UPDATE personal_events SET delivered=1 WHERE event_id=?", (row["event_id"],))
-                sent += 1
+                    conn.execute("UPDATE personal_events SET delivered=? WHERE event_id=?",
+                                 (1 if accepted else 2, row["event_id"]))
+                sent += 1 if accepted else 0
         return sent
 
     async def worker(self) -> None:

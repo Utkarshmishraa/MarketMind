@@ -251,3 +251,26 @@ def test_limit_stop_advised_once_then_exit_at_the_limit(setup):
     run(tracker.sync_once(NOW + timedelta(minutes=3)))
     assert types(tracker).count("LIMIT_LOSS_EXIT") == 1
     assert [e for e in upstream.inbox if e["event_type"] == "LIMIT_LOSS_EXIT"][0]["message"].startswith(PREFIX + ". EXIT")
+
+
+def test_a_rejected_event_does_not_block_later_ones(setup):
+    """One event the inbox refuses (422) is set aside; the next event is still delivered. An outage retries."""
+    tracker, upstream, repo = setup
+    original = upstream.handler
+    refused = {"PERSONAL_OPENED"}
+
+    def handler(request):
+        if request.url.path == "/api/orchestrator/inbox/personal-events":
+            body = json.loads(request.content)
+            if body["event_type"] in refused:
+                return httpx.Response(422, json={"detail": "bad"})
+        return original(request)
+
+    tracker.transport = httpx.MockTransport(handler)
+    upstream.ltp = 44.0
+    run(tracker.sync_once(NOW))
+    run(tracker.sync_once(NOW + timedelta(minutes=1)))
+    assert [e["event_type"] for e in upstream.inbox] == ["STOP_NEAR"]
+    with repo.connect() as conn:
+        states = dict(conn.execute("SELECT type, delivered FROM personal_events").fetchall())
+    assert states["PERSONAL_OPENED"] == 2 and states["STOP_NEAR"] == 1
