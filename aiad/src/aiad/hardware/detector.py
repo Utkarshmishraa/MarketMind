@@ -57,6 +57,9 @@ class HardwareSnapshot(BaseModel):
     environment: Environment
     # This detector sees the host it runs on; where the inference runtime runs is verified elsewhere.
     inference_location: Literal["same_host", "unverified"] = "unverified"
+    # Where the Ollama daemon's memory lives relative to the RAM measured here (T-221): "local" = this OS,
+    # "windows_host" = WSL measuring the VM while Ollama is served from Windows, "unknown" = not determined.
+    ollama_host: Literal["local", "windows_host", "unknown"] = "unknown"
     cpu: CpuInfo
     ram: RamInfo
     gpus: list[GpuInfo] = Field(default_factory=list)
@@ -140,6 +143,47 @@ def _cuda_version(runner: Runner) -> str | None:
 
 _PROBE_ERRORS = (OSError, subprocess.SubprocessError, ValueError)
 
+OLLAMA_PORT = 11434
+_PROC_TCP = (Path("/proc/net/tcp"), Path("/proc/net/tcp6"))
+_TCP_LISTEN = "0A"
+
+
+def _listening_ports(tables: tuple[Path, ...] = _PROC_TCP) -> set[int] | None:
+    """Ports in LISTEN state in this Linux network namespace (all users; /proc/net/tcp needs no privileges).
+    None when no table can be read. Windows listeners never appear here, even with mirrored networking."""
+    ports: set[int] = set()
+    read_any = False
+    for table in tables:
+        try:
+            lines = table.read_text(encoding="ascii", errors="replace").splitlines()[1:]
+        except OSError:
+            continue
+        read_any = True
+        for line in lines:
+            parts = line.split()
+            if len(parts) > 3 and parts[3] == _TCP_LISTEN and ":" in parts[1]:
+                try:
+                    ports.add(int(parts[1].rsplit(":", 1)[1], 16))
+                except ValueError:
+                    continue
+    return ports if read_any else None
+
+
+def detect_ollama_host(environment: Environment, port: int = OLLAMA_PORT,
+                       listening: Callable[[], set[int] | None] = _listening_ports) -> str:
+    """Whether the Ollama daemon uses this OS's RAM. AIAD_OLLAMA_HOST=local|windows_host overrides; otherwise,
+    under WSL, a loopback endpoint with no WSL listener on its port is served from Windows (mirrored
+    networking). Outside WSL the loopback endpoint is this OS."""
+    override = os.environ.get("AIAD_OLLAMA_HOST", "").strip().lower()
+    if override in {"local", "windows_host"}:
+        return override
+    if environment != "wsl":
+        return "local" if environment in {"windows", "linux", "macos"} else "unknown"
+    ports = listening()
+    if ports is None:
+        return "unknown"
+    return "local" if port in ports else "windows_host"
+
 _NVIDIA_QUERY = [
     "nvidia-smi",
     "--query-gpu=index,name,memory.total,memory.used,memory.free,utilization.gpu,driver_version",
@@ -173,9 +217,11 @@ def snapshot(runner: Runner = default_runner, cpu_sample_seconds: float = 0.2) -
         missing.append("gpu.nvidia: nvidia-smi not found")
     except _PROBE_ERRORS as exc:  # timeout, non-zero exit, no driver
         missing.append(f"gpu.nvidia: {type(exc).__name__}")
+    environment = detect_environment()
     return HardwareSnapshot(
         taken_at=datetime.now(UTC),
-        environment=detect_environment(),
+        environment=environment,
+        ollama_host=detect_ollama_host(environment),
         cpu=cpu,
         ram=ram,
         gpus=gpus,

@@ -23,6 +23,10 @@ interface Filesystem {
   detail?: string;
   stores: string[];
   days_until_full_at_request_rate?: number;
+  virtual_disk?: boolean;
+  note?: string;
+  projection?: string;
+  host?: { path: string; total: number; free: number; free_percent: number; warn: boolean };
 }
 interface Retention {
   value: number;
@@ -204,9 +208,18 @@ export default function Storage() {
                 <div className="track" role="progressbar" aria-valuenow={Math.round(usedPct)} aria-valuemin={0} aria-valuemax={100}>
                   <div className={`fill ${fs.warn ? "bad" : usedPct > 75 ? "warn" : "ok"}`} style={{ width: `${usedPct}%` }} />
                 </div>
-                {fs.days_until_full_at_request_rate != null && (
-                  <p className="muted small">At the request log's last-7-day rate ({size(view.request_log_bytes_per_day)}/day) this disk lasts about {fs.days_until_full_at_request_rate.toLocaleString()} days.</p>
+                {fs.virtual_disk && (
+                  <p className="muted small">
+                    {fs.host
+                      ? `WSL virtual disk; the Windows drive behind it (${fs.host.path}) has ${size(fs.host.free)} free of ${size(fs.host.total)} (${fs.host.free_percent}%).`
+                      : fs.note}
+                  </p>
                 )}
+                {fs.days_until_full_at_request_rate != null ? (
+                  <p className="muted small">At the request log's last-7-day rate ({size(view.request_log_bytes_per_day)}/day) this {fs.host ? "drive" : "disk"} lasts about {fs.days_until_full_at_request_rate.toLocaleString()} days.</p>
+                ) : fs.projection ? (
+                  <p className="muted small">Days until full: unknown.</p>
+                ) : null}
               </div>
             );
           })}

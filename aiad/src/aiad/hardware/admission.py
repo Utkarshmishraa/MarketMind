@@ -22,7 +22,7 @@ CATEGORIES = {"market/explain_decision": market.CATEGORY_EXPLAIN, "text/generate
 
 
 def status(snap: HardwareSnapshot, models: list[ModelDefinition], conn: sqlite3.Connection) -> dict[str, Any]:
-    res = Reserves()
+    res = Reserves.for_snapshot(snap)
     rows = []
     for m in models:
         if not m.installed:
@@ -49,7 +49,10 @@ def status(snap: HardwareSnapshot, models: list[ModelDefinition], conn: sqlite3.
         "gpus": gpus,
         "ram": {"total": snap.ram.total, "available": snap.ram.available},
         "cpu_percent": snap.cpu.utilization_percent,
-        "reserves": {"ram_bytes": res.ram_bytes, "vram_bytes": res.vram_bytes, "max_cpu_percent": res.max_cpu_percent},
+        "reserves": {"ram_bytes": res.ram_bytes, "vram_bytes": res.vram_bytes, "max_cpu_percent": res.max_cpu_percent,
+                     "host_ram_bytes": res.host_ram_bytes, "applied_ram_bytes": res.ram_reserve_for(snap),
+                     "source": res.source},
+        "ollama_host": snap.ollama_host,
         "loaded": [m.id for m in models if m.resident],
         "models": rows,
         "decisions": decisions,

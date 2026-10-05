@@ -5,9 +5,16 @@ import subprocess
 import sys
 from pathlib import Path, PurePosixPath
 
+# The AIAD package root (the directory holding scripts/ and docs/governance/). In the MarketMind monorepo it is
+# <toplevel>/aiad, not the Git toplevel (T-221), so every path below is resolved relative to it: the record and
+# gates are read from here, and Git runs here with --relative, so paths and scopes stay package-relative
+# ("src/aiad/...") and only changes inside the package are checked. In a standalone AIAD clone the package
+# root is the toplevel and nothing changes.
+PACKAGE_ROOT = Path(__file__).resolve().parent.parent
+
 
 def git(*args):
-    return subprocess.check_output(["git", *args], text=True).strip()
+    return subprocess.check_output(["git", *args], text=True, cwd=PACKAGE_ROOT).strip()
 
 
 RECORD_FILE = "docs/governance/CHANGE_RECORD.json"
@@ -85,12 +92,13 @@ def main():
     parser.add_argument("--base", required=True)
     parser.add_argument("--ci", action="store_true")
     args = parser.parse_args()
-    root = Path(git("rev-parse", "--show-toplevel"))
-    record = json.loads((root / "docs/governance/CHANGE_RECORD.json").read_text(encoding="utf-8"))
+    root = PACKAGE_ROOT
+    record = json.loads((root / RECORD_FILE).read_text(encoding="utf-8"))
     gates = json.loads((root / "docs/governance/GATES.json").read_text(encoding="utf-8"))
-    paths = set(git("diff", "--name-only", "--no-renames", args.base).splitlines())
+    paths = set(git("diff", "--name-only", "--no-renames", "--relative", args.base, "--", ".").splitlines())
     if not args.ci:
-        untracked = git("ls-files", "--others", "--exclude-standard").splitlines()
+        # ls-files lists paths relative to the working directory (the package root) and only below it.
+        untracked = git("ls-files", "--others", "--exclude-standard", "--", ".").splitlines()
         paths.update(p for p in untracked if covered(p, record["allowed_paths"]))
         preserved = [p for p in untracked if not covered(p, record["allowed_paths"])]
         if preserved:

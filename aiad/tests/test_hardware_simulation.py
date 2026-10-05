@@ -47,12 +47,12 @@ def test_plan_is_safe_and_explained_for_every_fixture(name, model):
     p = plan(snap, model, num_ctx=4096)
     assert p.reasons, "every outcome carries a concise operational reason"
     need = model.size_bytes + 4096 * KV_BYTES_PER_TOKEN + OVERHEAD_BYTES
-    res = Reserves()
+    res = Reserves.for_snapshot(snap)
     if p.strategy == "gpu":
         best = max(g.vram_free - res.vram_bytes for g in snap.gpus)
         assert best >= need
     if p.strategy in {"hybrid", "cpu"}:
-        assert p.est_ram_bytes <= snap.ram.available - res.ram_bytes
+        assert p.est_ram_bytes <= snap.ram.available - res.ram_reserve_for(snap)
     if p.outcome == "reject":
         assert p.strategy == "none" and any("cloud" in r or "CPU" in r or "RAM" in r for r in p.reasons)
 

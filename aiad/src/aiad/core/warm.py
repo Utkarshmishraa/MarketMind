@@ -6,6 +6,11 @@ keep-alive that lasts through the session, so CE/PE research questions are answe
 
 Ollama keeps a model for the keep_alive of the *latest* request, so every chat request also uses the session
 keep-alive while the market window is open (`session_keep_alive`); outside it, AIAD_KEEP_ALIVE (installer 30m).
+
+Admission (T-221): warm reports the planner's verdict for the chosen model (`admission` in the result, printed
+by the CLI and so in the timer's journal). It still loads the model when the plan says "reject", because the
+user asked for the session model to be loaded; the result then says so (`admission_override`), so the warm
+step and the Overview's admission view never silently disagree.
 """
 from __future__ import annotations
 
@@ -16,6 +21,7 @@ import httpx
 
 from aiad.core.local_run import pick_model
 from aiad.hardware.detector import snapshot
+from aiad.hardware.planner import plan
 from aiad.models.registry import build_registry
 from aiad.providers.ollama_discovery import DEFAULT_ENDPOINT, discover
 
@@ -60,6 +66,10 @@ def warm(endpoint: str = DEFAULT_ENDPOINT, unload: bool = False, model: str | No
     chosen = pick_model(build_registry(disc), model, snap)
     if chosen is None:
         return {"status": "error", "detail": "no local instruct model installed (pull qwen3:8b or qwen3:14b)"}
+    admission: dict | None = None
+    if not unload:
+        rp = plan(snap, chosen)
+        admission = {"outcome": rp.outcome, "strategy": rp.strategy, "reasons": rp.reasons}
     keep = 0 if unload else (os.environ.get("AIAD_SESSION_KEEP_ALIVE", "-1").strip() or "-1")
     try:
         keep = int(keep)
@@ -68,6 +78,11 @@ def warm(endpoint: str = DEFAULT_ENDPOINT, unload: bool = False, model: str | No
     # An empty generate request loads (or, with keep_alive 0, unloads) the model without producing text.
     with httpx.Client(base_url=endpoint, timeout=300, transport=transport) as client:
         response = client.post("/api/generate", json={"model": chosen.id, "keep_alive": keep})
+    extra: dict = {}
+    if admission is not None:
+        extra["admission"] = admission
+        if admission["outcome"] == "reject":
+            extra["admission_override"] = "loaded on request although the planner refused it; watch for slow answers"
     if response.status_code >= 400:
-        return {"status": "error", "model": chosen.id, "detail": response.text[:300]}
-    return {"status": "unloaded" if unload else "loaded", "model": chosen.id, "keep_alive": keep}
+        return {"status": "error", "model": chosen.id, "detail": response.text[:300], **extra}
+    return {"status": "unloaded" if unload else "loaded", "model": chosen.id, "keep_alive": keep, **extra}

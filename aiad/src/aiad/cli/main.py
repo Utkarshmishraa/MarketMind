@@ -648,7 +648,11 @@ def warm(unload: bool = typer.Option(False, "--unload", help="free the GPU (afte
     """Load the local model for the whole market session (08:55 timer) or unload it (16:00 timer)."""
     from aiad.core.warm import warm as warm_model
     result = warm_model(endpoint, unload=unload, model=model)
-    typer.echo(" · ".join(f"{k}: {v}" for k, v in result.items()))
+    adm = result.get("admission")
+    shown = {k: v for k, v in result.items() if k != "admission"}
+    if adm:   # T-221: the planner's verdict for the warmed model, readable in the timer's journal
+        shown["admission"] = f"{adm['outcome']} {adm['strategy']} ({'; '.join(adm['reasons'])})"
+    typer.echo(" · ".join(f"{k}: {v}" for k, v in shown.items()))
     raise typer.Exit(0 if result["status"] in {"loaded", "unloaded"} else 1)
 
 

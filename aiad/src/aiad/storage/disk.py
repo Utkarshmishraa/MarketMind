@@ -4,12 +4,19 @@ Read-only: sizes come from file sizes and simple SQL counts; nothing is deleted 
 Thresholds (environment of aiad-api):
   AIAD_DISK_WARN_FREE_GB        warn when a store's filesystem has less free space than this (default 5)
   AIAD_DISK_WARN_FREE_PERCENT   ... or less than this share free (default 10)
+  AIAD_DISK_HOST_PATH           under WSL: a path on the Windows drive that holds the WSL virtual disk (e.g. /mnt/c)
+
+WSL virtual disk (T-221): a store on WSL's ext4 root lives in a VHDX whose size is a virtual ceiling (~1 TB), not
+the Windows drive behind it, so its "free" figure says nothing about when the disk really fills. Such filesystems
+are marked `virtual_disk`; the days-until-full projection then uses the free space of AIAD_DISK_HOST_PATH when it
+is set (and warns when that drive is low), and is otherwise reported as unknown instead of a meaningless number.
 """
 from __future__ import annotations
 
 import os
 import shutil
 import sqlite3
+from collections.abc import Callable
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Any
@@ -78,11 +85,51 @@ def filesystem(path: Path, limits: dict[str, float] | None = None) -> dict[str, 
             "free_percent": free_pct, "warn": low, "device": _device(anchor)}
 
 
+VIRTUAL_DISK_NOTE = ("WSL virtual disk: free space is the virtual disk's ceiling, not the Windows drive behind it; "
+                     "set AIAD_DISK_HOST_PATH (e.g. /mnt/c) to project from the real drive")
+_WINDOWS_BACKED = {"9p", "v9fs", "drvfs", "virtiofs"}   # WSL mounts that are Windows drives themselves
+
+
+def _fs_type(path: Path) -> str | None:
+    import psutil
+    try:
+        parts = psutil.disk_partitions(all=True)
+    except (OSError, psutil.Error):
+        return None
+    best = max((p for p in parts if path.as_posix() == p.mountpoint
+                or path.as_posix().startswith(p.mountpoint.rstrip("/") + "/")),
+               key=lambda p: len(p.mountpoint), default=None)
+    return best.fstype if best else None
+
+
+def is_wsl_virtual_disk(path: Path, environment: str | None = None,
+                        fs_type_of: Callable[[Path], str | None] = _fs_type) -> bool:
+    """True for a filesystem inside WSL's VHDX (ext4 root; also when the type is unknown under WSL), False for
+    Windows-drive mounts (/mnt/c, 9p) and outside WSL."""
+    if environment is None:
+        from aiad.hardware.detector import detect_environment
+        environment = detect_environment()
+    if environment != "wsl":
+        return False
+    kind = fs_type_of(path)
+    return kind not in _WINDOWS_BACKED if kind else True
+
+
 def _device(path: Path) -> int | None:
     try:
         return path.stat().st_dev
     except OSError:
         return None
+
+
+def _host_filesystem(limits: dict[str, float]) -> dict[str, Any] | None:
+    raw = os.environ.get("AIAD_DISK_HOST_PATH", "").strip()
+    if not raw:
+        return None
+    fs = filesystem(Path(raw), limits)
+    if not fs.get("available"):
+        return None
+    return {k: fs[k] for k in ("path", "total", "free", "free_percent", "warn")}
 
 
 def request_log_stats(conn: sqlite3.Connection, now: datetime | None = None) -> dict[str, Any]:
@@ -167,7 +214,21 @@ def report(data_dir: Path, conn: sqlite3.Connection, *, knowledge_db: Path, arch
         elif fs["warn"]:
             warnings.append(f"Low disk space on {fs['path']}: {fs['free'] / GB:.1f} GB free ({fs['free_percent']}%). "
                             "Shorten request detail retention or free space before the disk fills.")
-        if fs.get("available") and daily > 0 and "aiad-db" in fs["stores"]:
-            fs["days_until_full_at_request_rate"] = int(fs["free"] / daily)
+        if fs.get("available") and is_wsl_virtual_disk(Path(fs["path"])):
+            fs["virtual_disk"] = True
+            fs["note"] = VIRTUAL_DISK_NOTE
+            host = _host_filesystem(limits)
+            if host is not None:
+                fs["host"] = host
+                if host["warn"]:
+                    warnings.append(f"Low disk space on the Windows drive behind WSL ({host['path']}): "
+                                    f"{host['free'] / GB:.1f} GB free ({host['free_percent']}%).")
+        if not (fs.get("available") and "aiad-db" in fs["stores"]):
+            continue
+        free = fs["host"]["free"] if fs.get("host") else None if fs.get("virtual_disk") else fs["free"]
+        if free is None:
+            fs["projection"] = "unknown: " + VIRTUAL_DISK_NOTE
+        elif daily > 0:
+            fs["days_until_full_at_request_rate"] = int(free / daily)
     return {"data_dir": str(data_dir), "stores": stores, "filesystems": fs_list, "thresholds": limits,
             "request_log_bytes_per_day": int(daily), "warnings": warnings}

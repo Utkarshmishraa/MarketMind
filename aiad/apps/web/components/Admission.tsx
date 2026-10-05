@@ -18,7 +18,8 @@ interface AdmissionView {
   gpus: { name: string; vram_total: number | null; vram_used: number | null; vram_free: number | null; utilization_percent: number | null }[];
   ram: { total: number | null; available: number | null };
   cpu_percent: number | null;
-  reserves: { ram_bytes: number; vram_bytes: number; max_cpu_percent: number };
+  reserves: { ram_bytes: number; vram_bytes: number; max_cpu_percent: number; applied_ram_bytes?: number; source?: string };
+  ollama_host?: "local" | "windows_host" | "unknown";
   loaded: string[];
   models: ModelRow[];
   decisions: Record<string, Decision>;
@@ -62,7 +63,10 @@ export default function Admission() {
           <Bar used={view.ram.total != null && view.ram.available != null ? view.ram.total - view.ram.available : null} total={view.ram.total} label="RAM in use" />
           <p className="muted small">
             Loaded now: {view.loaded.length ? view.loaded.join(", ") : "none"} · reserves kept free: {gb(view.reserves.vram_bytes)} VRAM,{" "}
-            {gb(view.reserves.ram_bytes)} RAM · CPU {view.cpu_percent ?? "?"}% (limit {view.reserves.max_cpu_percent}%)
+            {gb(view.reserves.applied_ram_bytes ?? view.reserves.ram_bytes)} RAM
+            {view.reserves.source ? ` (${view.reserves.source})` : ""} · CPU {view.cpu_percent ?? "?"}% (limit {view.reserves.max_cpu_percent}%)
+            {view.ollama_host === "windows_host" &&
+              " · Ollama runs on the Windows host: offload uses host RAM, so the WSL RAM reserve is not applied"}
           </p>
 
           <h3>What the service capabilities would use now</h3>
