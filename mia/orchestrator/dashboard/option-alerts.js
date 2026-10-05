@@ -69,7 +69,7 @@
     finally { node.busy=false; }
   }
   function addPanel(alert) {
-    const details=document.createElement('details'); details.open=panels.size===0; if(alert.mode==='SIMULATED') details.dataset.sample='true'; host.appendChild(details);
+    const details=document.createElement('details'); details.open=!alert.personal&&panels.size===0;  // T-229: personal panels never auto-open if(alert.mode==='SIMULATED') details.dataset.sample='true'; host.appendChild(details);
     const contract=alert.trade_setup;
     label(details,`${alert.mode || 'SHADOW'} · ${alert.decision} · ${contract?.provider_symbol || 'contract not selected'} · ${alert.created_at}`, 'summary');
     const panel={id:alert.decision_id,details,frames:new Map(),demo:alert.mode==='SIMULATED',manual:alert.mode==='WATCH_ONLY',personal:Boolean(alert.personal),token:contract?.instrument_token,optionType:contract?.option_type}; panels.set(panel.id,panel);
@@ -132,14 +132,26 @@
   });
   // Personal trades (user, 5 Oct): the user's open Kite positions get the same four charts automatically, from the
   // Tracker via the Orchestrator's read-only /personal/positions; closed positions are removed. Watch-only charts:
-  // nothing here approves, sizes or places anything.
+  // nothing here approves, sizes or places anything. T-229: keyed by the Tracker position id, never auto-opened; a
+  // closed position's panel is labelled and removed after monitoring.closed_linger_seconds (0 = at once).
+  function dropPanel(id) {
+    const panel=panels.get(id);
+    if(!panel)return;
+    panel.frames.forEach(node => node.charts?.forEach(chart => chart.remove())); panel.details.remove(); panels.delete(id);
+  }
   async function syncPersonalCharts() {
     try {
       const response = await fetch('/api/orchestrator/personal/positions');
       if (!response.ok) return;
-      const open = new Map(((await response.json()).items || []).filter(p => p.instrument_token).map(p => [`personal-${p.instrument_token}`, p]));
+      const open = new Map(((await response.json()).items || []).filter(p => p.instrument_token && p.id).map(p => [`personal-${p.id}`, p]));
+      const linger = Number(window.MIA_MONITOR?.config?.closed_linger_seconds) || 0;
       panels.forEach((panel, id) => {
-        if (panel.personal && !open.has(id)) { panel.frames.forEach(node => node.charts?.forEach(chart => chart.remove())); panel.details.remove(); panels.delete(id); }
+        if (!panel.personal || open.has(id) || panel.closing) return;
+        if (linger <= 0) { dropPanel(id); return; }
+        panel.closing = true;
+        const summary = panel.details.querySelector('summary');
+        if (summary) summary.textContent = `CLOSED · ${summary.textContent}`;
+        setTimeout(() => dropPanel(id), linger * 1000);
       });
       open.forEach((p, id) => {
         if (panels.has(id)) return;
@@ -154,6 +166,15 @@
     } catch { /* Tracker unreachable: personal charts simply not shown */ }
   }
   syncPersonalCharts(); setInterval(syncPersonalCharts, 60000);
+  // Active trades "Charts" button (ideas-view.js): open and show this position's panel; nothing else is collapsed.
+  window.addEventListener('focus-position-chart', async event => {
+    const id = `personal-${event.detail?.position_id}`;
+    if (!panels.has(id)) await syncPersonalCharts();
+    const panel = panels.get(id);
+    if (!panel) return;
+    panel.details.open = true;
+    requestAnimationFrame(() => panel.details.scrollIntoView({block: 'start'}));
+  });
   window.addEventListener('sample-disabled', () => {
     panels.forEach((panel,id) => { if(panel.demo) { panel.frames.forEach(node=>node.charts?.forEach(chart=>chart.remove())); panel.details.remove(); panels.delete(id); } });
     document.getElementById('sample-chart-label').hidden=true;

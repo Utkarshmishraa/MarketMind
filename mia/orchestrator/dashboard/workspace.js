@@ -24,6 +24,8 @@
     });
   }
   select('Triggered');
+  // T-229: the Active trades "Charts" button opens the Markets tab (the panel itself is focused by option-alerts.js).
+  window.addEventListener('workspace-select',event=>{if(views[event.detail])select(event.detail);});
   const status=document.getElementById('watch-status');
   const marketPicker=document.getElementById('market-picker'),underlyingPicker=document.getElementById('option-underlying');
   const contractPicker=document.getElementById('contract-picker');
@@ -60,17 +62,19 @@
       catalogue.option_underlyings.forEach(name=>option(underlyingPicker,name,name));
       const nifty=catalogue.indices.find(row=>row.symbol==='NIFTY 50');
       if(nifty){marketPicker.value=String(nifty.instrument_token);watchContract(nifty);}
+      let removed=0;
       for(const token of savedWatches){
         if(token===nifty?.instrument_token)continue;
         const known=markets.find(row=>row.instrument_token===token);
         if(known){watchContract(known);continue;}
         try{
           const response=await fetch(`/api/orchestrator/watch/chart?instrument_token=${token}&timeframe=5m`);
-          if(response.ok)watchContract((await window.readMarketJson(response)).contract);
-        }catch{/* Removed/expired contracts are never silently replaced. */}
+          if(response.ok)watchContract((await window.readMarketJson(response)).contract);else removed+=1;
+        }catch{removed+=1;/* Removed/expired contracts are never silently replaced. */}
       }
       if(catalogue.option_underlyings.includes('NIFTY'))underlyingPicker.value='NIFTY';
-      status.textContent=`WATCH ONLY · contracts are not trade approval. NIFTY 50 membership: ${catalogue.membership?.quality || 'UNAVAILABLE'}.`;
+      status.textContent=`WATCH ONLY · contracts are not trade approval. NIFTY 50 membership: ${catalogue.membership?.quality || 'UNAVAILABLE'}.`
+        +(removed?` ${removed} saved watch(es) not shown: contract expired or no longer listed (T-229).`:'');
       loadContracts();
     }catch(error){status.textContent=`Watch catalogue unavailable: ${error.message}. Sample charts remain available.`;}
   }
