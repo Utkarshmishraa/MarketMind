@@ -292,6 +292,7 @@ After=mia-insight-data.service
 Type=oneshot
 User=@USER@
 Group=@USER@
+UMask=0027
 WorkingDirectory=@APP_DIR@
 EnvironmentFile=-/etc/mia/orchestrator.env
 Environment=PYTHONPATH=@APP_DIR@

@@ -48,6 +48,7 @@ starts with `$` inside WSL. `wsl -u root -- …` runs a command as administrator
 | Today's risk state (trades, losses, last stop) | `curl.exe -s http://localhost:8002/api/tracker/risk-day` |
 | Trading mode (must be `"mode":"SHADOW"`) | `curl.exe -s http://localhost:8001/api/orchestrator/status` |
 | Telegram forwarding (must be `"forwarding_enabled": false`) | `curl.exe -s http://localhost:8001/api/orchestrator/inbox` |
+| Runtime data permissions (T-215): report / correct | `wsl -u root -- marketmind perms check` · `wsl -u root -- marketmind perms fix` |
 
 The **watchdog** checks every service each minute and restarts a broken one by itself (at most 3 times per hour
 per service, then it writes an incident and waits for you).
@@ -120,6 +121,24 @@ Do not update during market hours unless something is already broken.
 | Remote-vs-Kite comparisons | `/opt/marketmind/evidence/insight-reference/compare-*/report.md` |
 | Watchdog incidents | `/var/log/marketmind/incidents` |
 | Deploy history | `/var/log/mia-deploy.log`, `/var/log/marketmind-install.log` |
+
+**Who may touch runtime data (T-215).** Every database (with its `-wal`/`-shm`), log, replay folder and cache above
+belongs to the service user `mia`: directories `0750`, files `0640`, nothing world-writable. Credentials:
+`/opt/mia/athena/app/ai/.env.local` is `600 mia:mia`, `/etc/mia/athena.env` and `/etc/mia/orchestrator.env` are
+`640 root:mia`. Every MIA/AIAD service runs with `UMask=0027`, so new files start that way.
+
+- `wsl -u root -- marketmind perms check` lists world-writable paths, paths owned by anyone other than `mia`
+  (for example a `replay.sqlite3-wal` left by a replay run as your own user) and wrong credential modes. It never
+  opens credential files.
+- `wsl -u root -- marketmind perms fix` corrects them in place. It is idempotent and safe while services run (they
+  all run as `mia` and keep read/write); install, `marketmind update` and Repair run it automatically.
+- Roots covered: `orchestrator/data`, `trade_tracker/data`, `telegram_bot/data`, `athena/data`,
+  `athena/app/ai/data`, `replay_lab/data`, `replay_lab/reports`, `insight_data/.cache`, `logs` (under `/opt/mia`),
+  `/var/lib/mia/insight-data` and `/var/lib/aiad`. Symlinks are never followed.
+- Run replays or scripts that write this data as the service user, never as yourself:
+  `wsl -u root -- runuser -u mia -- ...` (otherwise the service later hits "attempt to write a readonly database").
+- Reading the data as your own user now needs root (`wsl -u root -- ...`); `mia doctor`, `marketmind status`,
+  `health` and `incidents` still work without root.
 
 ## 7. Training-data archive (T-183)
 

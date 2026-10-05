@@ -129,6 +129,16 @@ elseif ($true) { Set-Content -Path $frag -Value $wtProfile -Encoding UTF8; Fix '
 Step 'Desktop icons'
 if (-not $CheckOnly) { & powershell.exe -NoProfile -ExecutionPolicy Bypass -File (Join-Path $root 'scripts\Install-DesktopLauncher.ps1') | Out-Null }
 Ok 'MarketMind, Update MarketMind, MarketMind Terminal, Repair MarketMind'
+# T-215: runtime data owned by the service user and not world-writable. In place and safe while services run.
+Step 'Runtime data permissions'
+$p = InWsl 'command -v marketmind >/dev/null && marketmind perms check 2>&1 | tail -1'
+if (-not $p.out) { Todo 'marketmind command missing: run Update MarketMind.' }
+elseif ($p.code -eq 0) { Ok $p.out }
+elseif ($CheckOnly) { Would "correct runtime data ownership/modes ($($p.out))" }
+else {
+  $f = InWsl 'marketmind perms fix --quiet 2>&1 | tail -1'
+  if ($f.code -eq 0) { Fix "runtime data permissions: $($f.out)" } else { Todo "runtime data permissions: $($f.out) (wsl -u root -- marketmind perms check)" }
+}
 Step 'Health'
 & wsl.exe -d $Distro -- marketmind health
 

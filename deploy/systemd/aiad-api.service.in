@@ -10,6 +10,8 @@ StartLimitIntervalSec=120
 Type=simple
 User=@USER@
 Group=@USER@
+# T-215: new databases, -wal/-shm, logs and caches are 0640/0750, never world-readable or writable.
+UMask=0027
 WorkingDirectory=@AIAD_DIR@
 # Data and the per-run session token live outside the code: @DATA_HOME@/AIAD
 Environment=XDG_DATA_HOME=@DATA_HOME@

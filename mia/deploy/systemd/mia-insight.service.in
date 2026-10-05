@@ -9,6 +9,8 @@ StartLimitIntervalSec=60
 Type=simple
 User=@USER@
 Group=@USER@
+# T-215: new databases, -wal/-shm, logs and caches are 0640/0750, never world-readable or writable.
+UMask=0027
 # Market data: same-origin /api and /ws proxied to the Kite-backed Insight data service.
 WorkingDirectory=@APP_DIR@/Project insight
 Environment=PORT=4173

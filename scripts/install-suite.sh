@@ -197,6 +197,16 @@ if [ "$CLOUD_CLI" -eq 1 ]; then
 fi
 pass "AI settings: $(grep -E '^AIAD_(PREFERRED_LOCAL_MODEL|KEEP_ALIVE|ANALYSIS_PROVIDERS|LOCAL_SHADOW|REQUEST_DETAIL_DAYS)=' "$ENVA" | tr '\n' ' ')"
 
+STEP="runtime data permissions"
+# T-215: runtime data (databases + -wal/-shm, logs, replay data) owned by the service user, directories 0750,
+# files 0640, credentials 600/640; data migrated from NTFS arrived as 0777. In place and idempotent: every unit
+# runs as $MIA_USER, which keeps read/write, so this is safe while services run. Never fails the install.
+if bash "$SUITE_DIR/scripts/runtime-perms.sh" fix --user "$MIA_USER" --quiet >>"$LOG" 2>&1; then
+  pass "Runtime data permissions ($(tail -1 "$LOG" | sed 's/^perms: //'))"
+else
+  warn_ "Runtime data permissions not fully corrected: wsl -u root -- marketmind perms check"
+fi
+
 STEP="start AIAD"
 systemctl restart aiad-api aiad-web
 systemctl start marketmind-watchdog.timer aiad-knowledge-intake.timer aiad-reference-daily.timer aiad-warm.timer aiad-cool.timer

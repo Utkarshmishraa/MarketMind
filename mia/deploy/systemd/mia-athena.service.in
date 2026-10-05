@@ -10,6 +10,8 @@ StartLimitIntervalSec=120
 Type=simple
 User=@USER@
 Group=@USER@
+# T-215: new databases, -wal/-shm, logs and caches are 0640/0750, never world-readable or writable.
+UMask=0027
 WorkingDirectory=@APP_DIR@/athena/app/ai
 EnvironmentFile=-/etc/mia/athena.env
 Environment=PYTHONPATH=@APP_DIR@/athena:@APP_DIR@/athena/app/ai

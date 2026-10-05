@@ -6,6 +6,8 @@ After=aiad-api.service
 Type=oneshot
 User=@USER@
 Group=@USER@
+# T-215: new databases, -wal/-shm, logs and caches are 0640/0750, never world-readable or writable.
+UMask=0027
 WorkingDirectory=@AIAD_DIR@
 Environment=XDG_DATA_HOME=@DATA_HOME@
 Environment=PYTHONUNBUFFERED=1
