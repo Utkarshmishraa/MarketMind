@@ -183,10 +183,71 @@ def get_status() -> dict:
         "tokenExpired": token_expired,
         # Convenience: true only when the live check passed.
         "tokenValid": token_valid,
-        "apiKeyHint": f"{api_key[:4]}…{api_key[-2:]}" if len(api_key) >= 6 else api_key,
-        # Return the full API key so the Settings form can pre-fill it on reconnect.
-        "apiKey": api_key,
+        # T-147: only a short hint ever reaches the browser, never the key itself.
+        "apiKeyHint": api_key_hint(api_key),
     }
+
+
+def api_key_hint(api_key: str) -> str:
+    """Return a display hint for the API key (first 4 characters + ellipsis), never the key."""
+    api_key = (api_key or "").strip()
+    return f"{api_key[:4]}…" if len(api_key) >= 8 else ("…" if api_key else "")
+
+
+def _valid_credential(value: str) -> bool:
+    # Kite app keys and secrets are short alphanumeric strings; rejecting anything else also
+    # keeps newlines/'=' out of .env.local.
+    return 0 < len(value) <= 128 and value.isascii() and value.isalnum()
+
+
+def saved_login_url() -> str:
+    """Return the Kite login URL built server-side from the saved API key ('' when none is saved)."""
+    api_key = (_read_env("ZERODHA_API_KEY") or _read_env("KITE_API_KEY")).strip()
+    return get_login_url(api_key) if api_key else ""
+
+
+def save_app_credentials(api_key: str, api_secret: str) -> dict:
+    """T-083: persist the Kite app key + secret server-side before the OAuth redirect.
+
+    The browser posts them once; they are written to .env.local only (never echoed back), so the
+    callback can complete with exchange_request_token_with_saved_secret(). A changed key drops the
+    old access token, which belonged to the previous app.
+    """
+    api_key = (api_key or "").strip()
+    api_secret = (api_secret or "").strip()
+    if not _valid_credential(api_key) or not _valid_credential(api_secret):
+        raise ValueError("Kite API key and secret must be non-empty alphanumeric values.")
+    existing: dict[str, str] = {}
+    if _ENV_LOCAL.exists():
+        for line in _ENV_LOCAL.read_text(encoding="utf-8").splitlines():
+            line = line.strip()
+            if not line or line.startswith("#") or "=" not in line:
+                continue
+            k, v = line.split("=", 1)
+            existing[k.strip()] = v.strip()
+    previous_key = (existing.get("ZERODHA_API_KEY") or existing.get("KITE_API_KEY") or os.environ.get("ZERODHA_API_KEY", "")).strip().strip('"').strip("'")
+    key_changed = previous_key != api_key
+    for alias in ("KITE_API_KEY", "KITE_API_SECRET"):
+        existing.pop(alias, None)
+    existing["ZERODHA_API_KEY"] = api_key
+    existing["ZERODHA_API_SECRET"] = api_secret
+    if key_changed:
+        existing.pop("KITE_ACCESS_TOKEN", None)
+        # Explicit empty value so a stale process env token is not revived by _read_env().
+        existing["ZERODHA_ACCESS_TOKEN"] = ""
+    payload = "\n".join(f"{k}={v}" for k, v in existing.items() if k) + "\n"
+    _ENV_LOCAL.parent.mkdir(parents=True, exist_ok=True)
+    with tempfile.NamedTemporaryFile("w", delete=False, encoding="utf-8", newline="\n", dir=str(_ENV_LOCAL.parent), prefix=".kite-env-", suffix=".tmp") as tmp:
+        tmp.write(payload)
+        tmp_path = Path(tmp.name)
+    tmp_path.replace(_ENV_LOCAL)
+    os.environ["ZERODHA_API_KEY"] = api_key
+    os.environ["ZERODHA_API_SECRET"] = api_secret
+    if key_changed:
+        os.environ.pop("ZERODHA_ACCESS_TOKEN", None)
+        os.environ.pop("KITE_ACCESS_TOKEN", None)
+    _invalidate_token_cache()
+    return {"saved": True, "hasApiKey": True, "hasApiSecret": True, "apiKeyHint": api_key_hint(api_key)}
 
 
 def disconnect() -> None:
@@ -264,4 +325,9 @@ def _remove_from_env_local(keys: list[str]) -> None:
         line for line in _ENV_LOCAL.read_text(encoding="utf-8").splitlines()
         if not any(line.strip().startswith(f"{k}=") for k in keys)
     ]
-    _ENV_LOCAL.write_text("\n".join(lines) + "\n", encoding="utf-8")
+    # Atomic like the save paths (review 5 Oct): an interrupted disconnect never leaves a truncated .env.local.
+    with tempfile.NamedTemporaryFile("w", delete=False, encoding="utf-8", newline="\n", dir=str(_ENV_LOCAL.parent),
+                                     prefix=".kite-env-", suffix=".tmp") as tmp:
+        tmp.write("\n".join(lines) + "\n")
+        tmp_path = Path(tmp.name)
+    tmp_path.replace(_ENV_LOCAL)

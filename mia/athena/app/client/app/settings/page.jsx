@@ -17,6 +17,8 @@ getKiteDiagnostics,
 connectKiteAccount,
 completeKiteWithSavedSecret,
 disconnectKite,
+saveKiteAppCredentials,
+KITE_LOGIN_PATH,
 } from '@/lib/api-client';
 
 const BROKER_META = {
@@ -62,8 +64,24 @@ hasCredentials: false,
 hasApiKey: false,
 hasAccessToken: false,
 apiKeyHint: '',
-apiKey: '',
 };
+
+// T-083: older builds kept the Kite API key/secret and request token in localStorage during OAuth.
+// They are no longer written; purge any leftovers from this browser.
+const LEGACY_KITE_STORAGE_KEYS = [
+'kite_pending_apiKey',
+'kite_pending_apiSecret',
+'kite_pending_requestToken',
+'kite_oauth_in_progress',
+];
+
+function purgeLegacyKiteStorage() {
+try {
+  LEGACY_KITE_STORAGE_KEYS.forEach((key) => localStorage.removeItem(key));
+} catch {
+  /* storage unavailable */
+}
+}
 
 const DEFAULT_KITE_DIAGNOSTICS = {
 connected: false,
@@ -545,6 +563,9 @@ DEFAULT_KITE_DIAGNOSTICS
 const [kiteDiagnosticsLoading, setKiteDiagnosticsLoading] =
 useState(false);
 
+// Set when Kite redirected here with ?request_token= (in memory only, never in storage).
+const [kiteOauthPending, setKiteOauthPending] = useState(false);
+
 const isUsedOrExpiredTokenError = useCallback((message) => {
 return /token is invalid or has expired|invalid or has expired|request[_\s-]?token/i.test(
 String(message || '')
@@ -617,18 +638,7 @@ try {
     ...(diagnosticsResult || {}),
   });
 
-  if (
-    kiteResult?.hasApiKey ||
-    kiteResult?.tokenExpired
-  ) {
-    setKiteForm((current) => ({
-      ...current,
-      apiKey:
-        current.apiKey ||
-        kiteResult.apiKey ||
-        '',
-    }));
-  }
+  // T-147: Athena returns only apiKeyHint; the form is never pre-filled with the key.
 
   setLastUpdated(new Date());
 } finally {
@@ -640,82 +650,29 @@ try {
 
 /*
 
-* Restore Kite credentials/request token after OAuth redirect.
+* Show the OAuth result after the Kite redirect (T-083).
 *
-* These values are intentionally read only on the client.
+* Only the non-sensitive result message is read from storage; the API key, secret and
+* request token are never stored in the browser.
   */
   useEffect(() => {
-  const restoreFromStorage = () => {
-  const savedApiKey =
-  localStorage.getItem(
-  'kite_pending_apiKey'
-  ) || '';
+  purgeLegacyKiteStorage();
 
-  const savedApiSecret =
-  localStorage.getItem(
-  'kite_pending_apiSecret'
-  ) || '';
-
-  const savedRequestToken =
-  localStorage.getItem(
-  'kite_pending_requestToken'
-  ) || '';
-
-  if (
-  savedApiKey ||
-  savedApiSecret ||
-  savedRequestToken
-  ) {
-  setKiteForm((current) => ({
-  apiKey:
-  savedApiKey ||
-  current.apiKey,
-
-  
-   apiSecret:
-     savedApiSecret ||
-     current.apiSecret,
-
-   requestToken:
-     savedRequestToken ||
-     current.requestToken,
-  
-
-  }));
-
-  localStorage.removeItem(
-  'kite_pending_apiKey'
-  );
-
-  localStorage.removeItem(
-  'kite_pending_apiSecret'
-  );
-
-  localStorage.removeItem(
-  'kite_pending_requestToken'
-  );
+  const readOauthResult = () => {
+  let oauthResult = null;
+  try {
+    oauthResult = localStorage.getItem('kite_oauth_result');
+    if (oauthResult) localStorage.removeItem('kite_oauth_result');
+  } catch {
+    oauthResult = null;
   }
 
-  /*
-
-  * Callback page can write the final OAuth result.
-    */
-    const oauthResult =
-    localStorage.getItem(
-    'kite_oauth_result'
-    );
-
   if (oauthResult) {
-  localStorage.removeItem(
-  'kite_oauth_result'
-  );
-
   try {
   const parsed = JSON.parse(
   oauthResult
   );
 
-  
    if (parsed?.ok) {
      setKiteSuccess(
        parsed.message ||
@@ -730,7 +687,6 @@ try {
        parsed.message
      );
    }
-  
 
   } catch (error) {
   console.error(
@@ -739,17 +695,18 @@ try {
   );
   }
   }
+  };
+
+  readOauthResult();
 
   /*
-
-  * Also support direct redirect to:
-  *
-  * /settings?request_token=xxxxx
-    */
-    const params =
-    new URLSearchParams(
-    window.location.search
-    );
+  * Also support direct redirect to /settings?request_token=xxxxx
+  * (kept in component state only) and /api/broker/kite/login errors.
+  */
+  const params =
+  new URLSearchParams(
+  window.location.search
+  );
 
   const tokenFromUrl =
   (
@@ -766,38 +723,22 @@ try {
   tokenFromUrl,
   }));
 
-  localStorage.setItem(
-  'kite_pending_requestToken',
-  tokenFromUrl
-  );
-
-  localStorage.setItem(
-  'kite_oauth_in_progress',
-  '1'
-  );
+  setKiteOauthPending(true);
   }
-  };
 
-
-restoreFromStorage();
-
-
+  const loginError = params.get('kite_error');
+  if (loginError === 'no_saved_key') {
+    setKiteError('Saved API key not found. Enter the API key and secret below, then open Kite login.');
+  } else if (loginError) {
+    setKiteError('Could not open Kite login. Check that Athena is running, then try again.');
+  }
 
 const handleStorage = (event) => {
-  if (
-    event.key &&
-    event.key.startsWith(
-      'kite_pending_'
-    )
-  ) {
-    restoreFromStorage();
-  }
-
   if (
     event.key ===
     'kite_oauth_result'
   ) {
-    restoreFromStorage();
+    readOauthResult();
   }
 };
 
@@ -1034,17 +975,17 @@ fields
 
 /*
 
-* Open Zerodha OAuth login.
+* Open Zerodha OAuth login (T-083/T-147).
+*
+* The API key + secret are posted once to Athena, which saves them server-side;
+* the browser then navigates to /api/broker/kite/login, which redirects to Kite
+* with a login URL built on the server. Nothing is kept in browser storage.
   */
-  const handleKiteOpenLogin = () => {
+  const handleKiteOpenLogin = async () => {
   const apiKey =
   kiteForm.apiKey.trim();
 
-
 const apiSecret =
-
-
-
   kiteForm.apiSecret.trim();
 
 if (!apiKey || !apiSecret) {
@@ -1058,50 +999,34 @@ if (!apiKey || !apiSecret) {
 setKiteError('');
 setKiteSuccess('');
 
-/*
- * Persist credentials before redirect.
- * API secret stays local to this browser and is
- * submitted to the backend only after OAuth returns.
- */
-localStorage.setItem(
-  'kite_pending_apiKey',
-  apiKey
-);
+try {
+  await saveKiteAppCredentials({
+    api_key: apiKey,
+    api_secret: apiSecret,
+  });
+} catch (error) {
+  setKiteError(
+    error?.message ||
+      'Could not save the Kite credentials in Athena.'
+  );
 
-localStorage.setItem(
-  'kite_pending_apiSecret',
-  apiSecret
-);
+  return;
+}
 
-localStorage.setItem(
-  'kite_oauth_in_progress',
-  '1'
-);
+setKiteForm((current) => ({
+  ...current,
+  apiSecret: '',
+}));
 
-const url =
-  `https://kite.zerodha.com/connect/login?api_key=${encodeURIComponent(
-    apiKey
-  )}&v=3`;
-
-window.location.assign(url);
-
-
+window.location.assign(KITE_LOGIN_PATH);
 };
 
 /*
 
-* Quick reconnect uses the saved API key/secret.
+* Quick reconnect uses the API key/secret saved in Athena.
   */
   const handleQuickReconnect = () => {
-  const apiKey =
-  kiteStatus.apiKey ||
-  kiteForm.apiKey.trim();
-
-
-if (!apiKey) {
-
-
-
+  if (!kiteStatus.hasApiKey) {
   setKiteError(
     'Saved API key not found. Enter it in the form below.'
   );
@@ -1112,19 +1037,7 @@ if (!apiKey) {
 setKiteError('');
 setKiteSuccess('');
 
-localStorage.setItem(
-  'kite_oauth_in_progress',
-  '1'
-);
-
-const url =
-  `https://kite.zerodha.com/connect/login?api_key=${encodeURIComponent(
-    apiKey
-  )}&v=3`;
-
-window.location.assign(url);
-
-
+window.location.assign(KITE_LOGIN_PATH);
 };
 
 /*
@@ -1191,25 +1104,9 @@ window.location.assign(url);
      apiKeyHint:
        apiKey.trim().slice(0, 4) +
        '…',
-     apiKey:
-       apiKey.trim(),
    });
 
-   localStorage.removeItem(
-     'kite_pending_apiKey'
-   );
-
-   localStorage.removeItem(
-     'kite_pending_apiSecret'
-   );
-
-   localStorage.removeItem(
-     'kite_pending_requestToken'
-   );
-
-   localStorage.removeItem(
-     'kite_oauth_in_progress'
-   );
+   purgeLegacyKiteStorage();
 
    await refresh();
 
@@ -1246,13 +1143,7 @@ window.location.assign(url);
            requestToken: '',
          });
 
-         localStorage.removeItem(
-           'kite_pending_requestToken'
-         );
-
-         localStorage.removeItem(
-           'kite_oauth_in_progress'
-         );
+         purgeLegacyKiteStorage();
 
          return true;
        }
@@ -1345,21 +1236,7 @@ window.location.assign(url);
      })
    );
 
-   localStorage.removeItem(
-     'kite_pending_requestToken'
-   );
-
-   localStorage.removeItem(
-     'kite_pending_apiKey'
-   );
-
-   localStorage.removeItem(
-     'kite_pending_apiSecret'
-   );
-
-   localStorage.removeItem(
-     'kite_oauth_in_progress'
-   );
+   purgeLegacyKiteStorage();
 
    await refresh();
 
@@ -1396,13 +1273,7 @@ window.location.assign(url);
            requestToken: '',
          });
 
-         localStorage.removeItem(
-           'kite_pending_requestToken'
-         );
-
-         localStorage.removeItem(
-           'kite_oauth_in_progress'
-         );
+         purgeLegacyKiteStorage();
 
          return true;
        }
@@ -1510,9 +1381,9 @@ await completeKiteConnection({
 * Single OAuth auto-completion effect.
 *
 * IMPORTANT:
-* * No localStorage access during render.
+* * No browser storage: the OAuth marker is in-memory state (T-083).
 * * No conditional hook.
-* * OAuth marker is removed before making the request.
+* * OAuth marker is cleared before making the request.
 * * The request is made only once per OAuth attempt.
     */
     useEffect(() => {
@@ -1538,12 +1409,7 @@ if (
   return;
 }
 
-const inProgress =
-  localStorage.getItem(
-    'kite_oauth_in_progress'
-  ) === '1';
-
-if (!inProgress) {
+if (!kiteOauthPending) {
   return;
 }
 
@@ -1551,19 +1417,13 @@ const requestToken =
   kiteForm.requestToken?.trim();
 
 if (!requestToken) {
-  /*
-   * Request token may arrive shortly after
-   * the callback page restores localStorage.
-   */
   return;
 }
 
 /*
  * Consume marker BEFORE API request.
  */
-localStorage.removeItem(
-  'kite_oauth_in_progress'
-);
+setKiteOauthPending(false);
 
 let cancelled = false;
 
@@ -1625,6 +1485,7 @@ return () => {
 
 
 }, [
+kiteOauthPending,
 kiteForm.requestToken,
 kiteForm.apiKey,
 kiteForm.apiSecret,
@@ -1667,21 +1528,7 @@ return;
     setKiteSuccess('');
     setKiteError('');
 
-    localStorage.removeItem(
-      'kite_pending_apiKey'
-    );
-
-    localStorage.removeItem(
-      'kite_pending_apiSecret'
-    );
-
-    localStorage.removeItem(
-      'kite_pending_requestToken'
-    );
-
-    localStorage.removeItem(
-      'kite_oauth_in_progress'
-    );
+    purgeLegacyKiteStorage();
   } catch (error) {
     setKiteError(
       `Disconnect failed: ${

@@ -645,6 +645,22 @@ export async function connectKiteAccount({ api_key, api_secret, request_token })
   return data;
 }
 
+// T-083/T-147: the browser never builds the Kite login URL or keeps the key/secret. It posts them
+// once to Athena (saved server-side, never echoed) and then navigates to this same-origin route,
+// which redirects to Kite with a login URL built on the server.
+export const KITE_LOGIN_PATH = '/api/broker/kite/login';
+
+export async function saveKiteAppCredentials({ api_key, api_secret }) {
+  const res = await tracedFetch('/api/broker/kite/credentials', {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({ api_key, api_secret }),
+  });
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) throw new Error(data?.detail || 'Saving Kite credentials failed');
+  return data;
+}
+
 export async function completeKiteWithSavedSecret(request_token) {
   const res = await tracedFetch('/api/broker/kite/complete', {
     method: 'POST',

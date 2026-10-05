@@ -1,15 +1,15 @@
 'use client';
 
 import { useEffect, useState } from 'react';
-import { completeKiteWithSavedSecret, connectKiteAccount, getKiteStatus } from '@/lib/api-client';
+import { completeKiteWithSavedSecret, getKiteStatus } from '@/lib/api-client';
 
 /**
  * Kite OAuth callback page.
  * Zerodha redirects here after login:
  *   http://localhost:3000/kite-callback?request_token=XXX&action=login&status=success
  *
- * This page extracts the token and shows it prominently so the user can paste
- * it into Settings → Zerodha API Connection → Complete Connection.
+ * This page completes the connection with the API key + secret Athena saved server-side
+ * (T-083). If that fails it shows the request token so the user can paste it into Settings.
  */
 export default function KiteCallbackPage() {
   const [token, setToken] = useState('');
@@ -36,81 +36,36 @@ export default function KiteCallbackPage() {
       setParsed(true);
 
       if (t) {
-        const savedApiKey = localStorage.getItem('kite_pending_apiKey') || '';
-        const savedApiSecret = localStorage.getItem('kite_pending_apiSecret') || '';
-        // Persist for autofill on the settings page.
-        // localStorage is shared across tabs so the already-open settings tab
-        // receives the value via its 'storage' event listener.
-        localStorage.setItem('kite_pending_requestToken', t);
-
+        // T-083: the API key + secret were saved server-side before the redirect; the browser
+        // only forwards the one-time request token. Nothing sensitive is written to storage.
+        let ok = false;
+        let msg = '';
         try {
-          const status = await getKiteStatus();
-          if (status?.connected) {
-            setAutoState('success');
-            setAutoMsg('Kite is already connected.');
-            localStorage.setItem('kite_oauth_result', JSON.stringify({
-              ok: true,
-              message: 'Kite is already connected.',
-            }));
-            localStorage.removeItem('kite_pending_requestToken');
-            localStorage.removeItem('kite_oauth_in_progress');
+          const current = await getKiteStatus();
+          if (current?.connected) {
+            ok = true;
+            msg = 'Kite is already connected.';
           }
         } catch {}
 
-        // Try to complete connection automatically if API key + secret are available.
-        if (localStorage.getItem('kite_oauth_in_progress') === '1') {
+        if (!ok) {
+          if (!cancelled) setAutoState('connecting');
           try {
-            setAutoState('connecting');
             const result = await completeKiteWithSavedSecret(t.trim());
-            if (!cancelled) {
-              setAutoState('success');
-              setAutoMsg(`Connected as ${result.user_name || result.user_id || 'Kite user'}.`);
-            }
-            localStorage.setItem('kite_oauth_result', JSON.stringify({
-              ok: true,
-              message: `Connected as ${result.user_name || result.user_id || 'Kite user'}.`,
-            }));
-            localStorage.removeItem('kite_pending_requestToken');
-            localStorage.removeItem('kite_oauth_in_progress');
-          } catch (savedErr) {
-            // Fallback for older sessions where secret is only in local storage.
-            if (savedApiKey && savedApiSecret) {
-              setAutoState('connecting');
-              try {
-                const result = await connectKiteAccount({
-                  api_key: savedApiKey.trim(),
-                  api_secret: savedApiSecret.trim(),
-                  request_token: t.trim(),
-                });
-                if (!cancelled) {
-                  setAutoState('success');
-                  setAutoMsg(`Connected as ${result.user_name || result.user_id || 'Kite user'}.`);
-                }
-                localStorage.setItem('kite_oauth_result', JSON.stringify({
-                  ok: true,
-                  message: `Connected as ${result.user_name || result.user_id || 'Kite user'}.`,
-                }));
-                localStorage.removeItem('kite_pending_apiSecret');
-                localStorage.removeItem('kite_pending_requestToken');
-                localStorage.removeItem('kite_oauth_in_progress');
-              } catch (ex) {
-                const msg = ex?.message || 'Automatic connection failed. Please complete manually in Settings.';
-                if (!cancelled) {
-                  setAutoState('failed');
-                  setAutoMsg(msg);
-                }
-                localStorage.setItem('kite_oauth_result', JSON.stringify({ ok: false, message: msg }));
-              }
-            } else {
-              const msg = savedErr?.message || 'Automatic connection failed. Please complete manually in Settings.';
-              if (!cancelled) {
-                setAutoState('failed');
-                setAutoMsg(msg);
-              }
-              localStorage.setItem('kite_oauth_result', JSON.stringify({ ok: false, message: msg }));
-            }
+            ok = true;
+            msg = `Connected as ${result.user_name || result.user_id || 'Kite user'}.`;
+          } catch (err) {
+            msg = err?.message || 'Automatic connection failed. Copy the request token and complete it in Settings.';
           }
         }
+
+        if (!cancelled) {
+          setAutoState(ok ? 'success' : 'failed');
+          setAutoMsg(msg);
+        }
+        // Result message only (no key, secret or token) so an open Settings tab can show it.
+        try { localStorage.setItem('kite_oauth_result', JSON.stringify({ ok, message: msg })); } catch {}
+        if (!ok) return;
 
         // Auto-redirect countdown
         let count = 3;
@@ -183,8 +138,9 @@ export default function KiteCallbackPage() {
           Kite Login Successful
         </h1>
         <p style={{ textAlign: 'center', fontSize: 13, color: '#97b6a8', marginBottom: 24, lineHeight: 1.6 }}>
-          Your request token has been saved. Redirecting to Settings in{' '}
-          <strong style={{ color: '#54d18a' }}>{redirectCount ?? '…'}s</strong> — all fields will be autofilled.
+          {redirectCount != null
+            ? <>Redirecting to Settings in{' '}<strong style={{ color: '#54d18a' }}>{redirectCount}s</strong>.</>
+            : 'Completing the connection with the credentials saved in Athena…'}
         </p>
 
         {autoState !== 'idle' && (

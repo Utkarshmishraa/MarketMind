@@ -4,6 +4,7 @@ import httpx
 from datetime import date
 from datetime import date as _date, timedelta as _td
 from fastapi import APIRouter, HTTPException, Query
+from fastapi.responses import RedirectResponse
 
 from src.dto.broker_dto import BrokerAccountCreateDTO
 
@@ -121,6 +122,26 @@ def broker_active() -> dict:
 @router.get("/broker/kite/status")
 def kite_status() -> dict:
     return _facade().kite_auth_service.get_status()
+
+
+@router.post("/broker/kite/credentials")
+def kite_save_credentials(payload: dict) -> dict:
+    """T-083: store the Kite app key + secret server-side before the OAuth redirect (never echoed)."""
+    try:
+        return _facade().kite_auth_service.save_app_credentials(
+            str(payload.get("api_key", "")), str(payload.get("api_secret", ""))
+        )
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+
+@router.get("/broker/kite/login")
+def kite_login() -> RedirectResponse:
+    """T-147: redirect the user-navigated browser to Kite login; the key never appears in a JSON body."""
+    url = _facade().kite_auth_service.saved_login_url()
+    if not url:
+        raise HTTPException(status_code=409, detail="No saved Kite API key. Enter the API key and secret in Settings first.")
+    return RedirectResponse(url, status_code=302, headers={"Cache-Control": "no-store", "Referrer-Policy": "no-referrer"})
 
 
 @router.post("/broker/kite/connect")
@@ -244,7 +265,7 @@ def kite_diagnostics() -> dict:
 
     return {
         "connected": True,
-        "apiKeyHint": f"{api_key[:4]}…{api_key[-2:]}" if len(api_key) >= 6 else api_key,
+        "apiKeyHint": facade.kite_auth_service.api_key_hint(api_key),
         "checks": checks,
         "permissionIssueDetected": permission_issue,
         "scopePermissionIssueDetected": scope_permission_issue,
