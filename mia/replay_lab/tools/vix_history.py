@@ -54,7 +54,10 @@ def plausible(bar: list) -> bool:
 
 def _ts(value) -> str:
     """Kite timestamp (ISO with offset) -> tz-aware IST ISO string."""
-    stamp = datetime.fromisoformat(str(value))
+    text = str(value).strip().replace(" ", "T", 1)
+    if len(text) > 5 and text[-5] in "+-" and text[-4:].isdigit() and ":" not in text[-5:]:
+        text = text[:-2] + ":" + text[-2:]   # Kite sends +0530; Python 3.10 fromisoformat needs +05:30
+    stamp = datetime.fromisoformat(text)
     if stamp.tzinfo is None:
         stamp = stamp.replace(tzinfo=IST)
     return stamp.astimezone(IST).isoformat()
