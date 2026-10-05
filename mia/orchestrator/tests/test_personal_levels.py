@@ -1,0 +1,177 @@
+"""Personal trades: MIA rule levels for the user's own positions (decision support only, fail closed)."""
+from __future__ import annotations
+
+from datetime import date, datetime, timedelta, timezone
+from types import SimpleNamespace
+
+import pytest
+from fastapi import FastAPI
+from fastapi.testclient import TestClient
+
+from orchestrator.ideas import levels as lv
+from orchestrator.ideas.equity import DailyContext, flash_levels
+from orchestrator.ideas.options import Contract
+from orchestrator.ideas.params import load_params
+from orchestrator.ideas.router import build_router
+from orchestrator.ideas.series import IST
+from orchestrator.ideas.staged import staged_levels
+from orchestrator.ideas.store import IdeaStore
+
+PARAMS = load_params()
+RISK = ({"trading": {"max_risk_per_trade_rupees": 1500, "max_daily_loss_rupees": 2500},
+         "entry": {"min_risk_reward": 1.5}}, "test1234")
+OPENED = datetime(2026, 10, 1, 10, 50, tzinfo=IST)
+
+
+def ctx(**overrides) -> DailyContext:
+    base = dict(symbol="APLAPOLLO", session=date(2026, 9, 30), open=2150, high=2190, low=2140, close=2170,
+                volume=1e6, ema9=2165, ema20=2150, ema50=2100, ema200=1900, rsi=58, atr=45.0, macd_hist=-1,
+                volume_ratio=1.2, avg_volume20=1e6, turnover_cr=200, hh20=2200, hh50=2250, hh252=2300, ll20=2050,
+                ll50=2000, low3=2140, high3=2200, ret20=0.02, sessions=300)
+    base.update(overrides)
+    return DailyContext(**base)
+
+
+def option_req(**over) -> dict:
+    req = {"kind": "OPTION", "tradingsymbol": "APLAPOLLO26OCT2140PE", "underlying": "APLAPOLLO", "side": "BUY",
+           "expiry": "2026-10-27", "strike": 2140, "option_type": "PE", "entry_price": 51.0, "quantity": 700,
+           "lot_size": 350, "opened_at": OPENED.isoformat()}
+    req.update(over)
+    return req
+
+
+def test_option_levels_reuse_staged_engine_and_label():
+    out = lv.compute(option_req(), ctx=ctx(), spot=2159.9, spot_source="UNDERLYING_1M_CLOSE_AT_ENTRY",
+                     risk=RISK, now=OPENED)
+    contract = Contract("APLAPOLLO26OCT2140PE", 0, "APLAPOLLO", date(2026, 10, 27), 2140.0, "PE", 350)
+    stop, targets, vol, invalidation = staged_levels(51.0, 2159.9, contract, OPENED, 45.0, PARAMS["staged"])
+    assert out["status"] == "AVAILABLE" and out["label"] == "MIA rule levels — decision support, not advice"
+    assert out["stop"] == stop and out["targets"] == list(targets) and out["underlying_invalidation"] == invalidation
+    assert out["config_version"] == PARAMS["config_version"] and out["inputs"]["implied_vol"] == vol
+    risk = out["risk"]
+    assert risk["rupees_to_stop"] == round((51.0 - stop) * 700, 2) and risk["lots"] == 2
+    assert risk["per_trade_limit"] == 1500 and risk["within_limit"] == (risk["rupees_to_stop"] <= 1500)
+    assert risk["reward_risk_t1"] == round((targets[0] - 51.0) / (51.0 - stop), 2)
+    daily = next(c for c in risk["checks"] if c["name"] == "daily_loss_remaining")
+    assert daily["status"] == "UNAVAILABLE"  # personal trades are not in MIA's risk-day state
+    assert out["trailing"]["mode"] == PARAMS["exits"]["trailing"]["mode"]
+    assert out["trailing"]["trailing_stop"] == stop and out["trailing"]["moved"] is False
+
+
+def test_trailing_moves_with_the_exit_rule_and_never_down():
+    first = lv.compute(option_req(), ctx=ctx(), spot=2159.9, spot_source="X", risk=RISK, now=OPENED)
+    stop, targets = first["stop"], first["targets"]
+    risk_r = 51.0 - stop
+    trail = PARAMS["exits"]["trailing"]
+    peak = 51.0 + trail["step_r"] * risk_r + 0.5
+    if peak >= targets[0]:
+        pytest.skip("configured step lands beyond T1; nothing to trail before the first target")
+    moved = lv.trailing_step(51.0, stop, targets, PARAMS["staged"], {"peak": peak}, OPENED)
+    assert moved["moved"] is True and moved["trailing_stop"] > stop
+    again = lv.trailing_step(51.0, stop, targets, PARAMS["staged"], {**moved["state"], "peak": peak}, OPENED)
+    assert again["moved"] is False and again["trailing_stop"] == moved["trailing_stop"]
+
+
+def test_equity_and_future_reuse_flash_levels():
+    out = lv.compute({"kind": "EQUITY", "tradingsymbol": "INFY", "side": "BUY", "entry_price": 1500,
+                      "quantity": 10}, ctx=ctx(symbol="INFY", atr=30), spot=None, spot_source=None,
+                     risk=RISK, now=OPENED)
+    target, stop = flash_levels("BUY", 1500, ctx(symbol="INFY", atr=30), PARAMS)
+    assert out["status"] == "AVAILABLE" and out["targets"] == [target] and out["stop"] == stop
+    assert out["trailing"]["mode"] == "not_applicable" and out["lot_size"] == 1
+    short = lv.compute({"kind": "FUTURE", "underlying": "INFY", "side": "SELL", "entry_price": 1500,
+                        "quantity": -400, "lot_size": 400}, ctx=ctx(atr=30), spot=None, spot_source=None,
+                       risk=RISK, now=OPENED)
+    assert short["status"] == "AVAILABLE" and short["stop"] > 1500 > short["targets"][0]
+
+
+@pytest.mark.parametrize("req, needle", [
+    (option_req(side="SELL"), "bought options only"),
+    (option_req(entry_price=None), "entry_price"),
+    (option_req(lot_size=None), "lot_size"),
+    (option_req(strike=None), "contract fields"),
+    (option_req(opened_at="2026-10-01T10:50:00"), "timezone"),
+])
+def test_missing_inputs_are_unavailable_with_reasons(req, needle):
+    out = lv.compute(req, ctx=ctx(), spot=2159.9, spot_source="X", risk=RISK, now=OPENED)
+    assert out["status"] == "UNAVAILABLE" and out["stop"] is None and out["targets"] == []
+    assert any(needle in r for r in out["reasons"]), out["reasons"]
+
+
+def test_no_atr_or_spot_is_unavailable_never_a_guess():
+    assert lv.compute(option_req(), ctx=None, spot=2159.9, spot_source="X", risk=RISK)["status"] == "UNAVAILABLE"
+    out = lv.compute(option_req(), ctx=ctx(), spot=None, spot_source=None, risk=RISK)
+    assert out["status"] == "UNAVAILABLE" and any("spot" in r for r in out["reasons"])
+
+
+class BrokenCatalogue:
+    async def catalogue(self):
+        raise ValueError("Kite credentials unavailable")
+
+
+def _app(tmp_path, service=None):
+    store = IdeaStore(tmp_path / "ideas.sqlite3", "LIVE")
+    store.initialize()
+    service = service or SimpleNamespace(watch_market=BrokenCatalogue(), state={})
+    app = FastAPI()
+    app.include_router(build_router(SimpleNamespace(), service, store))
+    return TestClient(app), store
+
+
+def test_levels_route_fails_closed_when_kite_is_down(tmp_path):
+    client, _ = _app(tmp_path)
+    body = client.post("/api/orchestrator/levels", json=option_req()).json()
+    assert body["status"] == "UNAVAILABLE" and body["label"].startswith("MIA rule levels")
+    assert any("catalogue" in n for n in body["notes"])
+
+
+def test_levels_route_uses_gathered_inputs(tmp_path, monkeypatch):
+    async def fake_gather(service, req, now=None):
+        return ctx(), 2159.9, "UNDERLYING_1M_CLOSE_AT_ENTRY", []
+    monkeypatch.setattr(lv, "gather", fake_gather)
+    client, _ = _app(tmp_path)
+    body = client.post("/api/orchestrator/levels", json=option_req()).json()
+    assert body["status"] == "AVAILABLE" and len(body["targets"]) == 3 and body["stop"] < 51.0
+
+
+def test_gather_reads_daily_context_and_spot_at_entry():
+    import asyncio
+    from orchestrator.ideas.series import Bar
+    days = [Bar(datetime(2026, 6, 1, 9, 15, tzinfo=IST) + timedelta(days=i), 100 + i, 103 + i, 98 + i, 101 + i, 1e5)
+            for i in range(120)]
+
+    class Store:
+        bars = days
+        def last_daily_session(self, key): return date(2026, 9, 30)
+        def daily_bars(self, key): return self.bars
+        def upsert_daily_bars(self, key, bars): raise AssertionError("no refresh expected")
+
+    class Market:
+        async def catalogue(self):
+            return [{"symbol": "APLAPOLLO", "exchange": "NSE", "segment": "NSE", "instrument_token": 7,
+                     "provider_symbol": "NSE:APLAPOLLO", "underlying": "APLAPOLLO"}]
+
+    async def history(token, interval, start, end):
+        assert interval == "1m" and token == 7
+        return [Bar(OPENED - timedelta(minutes=2), 1, 1, 1, 2160.5, 1), Bar(OPENED - timedelta(minutes=1), 1, 1, 1, 2159.9, 1)]
+
+    service = SimpleNamespace(watch_market=Market(), store=Store(), _history=history,
+                              last_completed_session=lambda now: date(2026, 9, 30))
+    found, spot, source, notes = asyncio.run(lv.gather(service, option_req(), OPENED))
+    assert found is not None and found.session < OPENED.date() and found.atr > 0
+    assert spot == 2159.9 and source == "UNDERLYING_1M_CLOSE_AT_ENTRY" and notes == []
+
+
+def test_personal_events_filed_as_personal_trade_with_label(tmp_path):
+    client, store = _app(tmp_path)
+    event = {"event_id": "p1", "category": "PERSONAL_TRADE", "source": "PERSONAL", "event_type": "STOP_NEAR",
+             "tradingsymbol": "APLAPOLLO26OCT2140PE", "underlying": "APLAPOLLO", "message": "Near the stop 42.",
+             "event_timestamp": datetime.now(timezone.utc).isoformat()}
+    ok = client.post("/api/orchestrator/inbox/personal-events", json=event)
+    assert ok.status_code == 200 and ok.json()["status"] == "accepted"
+    item = store.inbox.get("p1")
+    assert item["category"] == "PERSONAL_TRADE" and item["status"] == "PENDING_APPROVAL"
+    assert item["message"].startswith("Your position (personal trade) — MIA rule levels, decision support only")
+    assert client.post("/api/orchestrator/inbox/personal-events", json=event).status_code == 200  # idempotent
+    bad = client.post("/api/orchestrator/inbox/personal-events", json={**event, "event_id": "p2", "category": "TRADE"})
+    assert bad.status_code == 422

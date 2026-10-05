@@ -307,3 +307,56 @@ def kite_ws_start() -> dict:
         }
     except Exception as exc:
         return {"started": False, "error": str(exc)}
+
+
+# ── Personal trades (source PERSONAL): the user's own positions and fills, read-only ────────────────────────────
+
+def _personal_error(error: Exception) -> HTTPException:
+    from src.services import broker_positions as bp
+    if isinstance(error, bp.KiteSessionInvalid):
+        return HTTPException(503, bp.SESSION_INVALID)
+    if isinstance(error, bp.KiteUnconfigured):
+        return HTTPException(503, "Kite is not configured on this machine")
+    return HTTPException(503, f"Broker positions unavailable ({error})")
+
+
+@router.get('/broker/kite/positions')
+def personal_positions():
+    """Normalised open (net) and today's day positions; GET /portfolio/positions only."""
+    from src.services import broker_positions as bp
+    try:
+        return bp.positions()
+    except (bp.KiteSessionInvalid, bp.KiteUnconfigured, bp.KiteUnavailable) as error:
+        raise _personal_error(error) from error
+
+
+@router.get('/broker/kite/trades/history')
+def personal_trade_history(from_: date = Query(alias='from'), to: date = Query()):
+    """Stored fills (daily capture + Console imports) with same-day FIFO closed pairs."""
+    from src.services import broker_positions as bp
+    try:
+        account = bp.resolve_account()
+        return bp.history(from_, to, account)
+    except ValueError as error:
+        raise HTTPException(422, str(error)) from error
+    except (bp.KiteSessionInvalid, bp.KiteUnconfigured, bp.KiteUnavailable) as error:
+        raise _personal_error(error) from error
+
+
+from fastapi import File, UploadFile
+
+
+@router.post('/broker/kite/tradebook/import')
+async def personal_tradebook_import(file: UploadFile = File(...)):
+    """Zerodha Console tradebook CSV -> broker_fills (dedup by trade_id). Cross-site guard applies (POST)."""
+    import asyncio
+    from src.services import broker_positions as bp
+    limit = int(bp._env_float('TRADEBOOK_IMPORT_MAX_BYTES', 5 * 1024 * 1024))
+    content = await file.read(limit + 1)
+    try:
+        account = await asyncio.to_thread(bp.resolve_account)
+        return await asyncio.to_thread(bp.import_tradebook, content, account)
+    except ValueError as error:
+        raise HTTPException(422, str(error)) from error
+    except (bp.KiteSessionInvalid, bp.KiteUnconfigured, bp.KiteUnavailable) as error:
+        raise _personal_error(error) from error

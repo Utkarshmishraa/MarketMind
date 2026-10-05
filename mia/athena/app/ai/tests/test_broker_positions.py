@@ -1,0 +1,137 @@
+"""Personal trades: read-only Kite positions, fill history and Console tradebook import (mocked Kite)."""
+import sys
+from pathlib import Path
+
+import httpx
+import pytest
+from fastapi import FastAPI
+from fastapi.testclient import TestClient
+
+MIA_ROOT = Path(__file__).resolve().parents[4]  # market_observability lives at the MIA root
+if str(MIA_ROOT) not in sys.path:
+    sys.path.append(str(MIA_ROOT))
+
+from src.controllers import broker_controller  # noqa: E402
+from src.services import broker_positions as bp  # noqa: E402
+from src.services import trade_journal as journal  # noqa: E402
+
+INSTRUMENTS = ("instrument_token,exchange_token,tradingsymbol,name,last_price,expiry,strike,tick_size,lot_size,"
+               "instrument_type,segment,exchange\n"
+               "12345,48,RELIANCE26OCT1400CE,RELIANCE,0,2026-10-27,1400,0.05,500,CE,NFO-OPT,NFO\n"
+               "12346,49,RELIANCE26OCTFUT,RELIANCE,0,2026-10-27,0,0.05,500,FUT,NFO-FUT,NFO\n")
+POSITIONS = {"net": [
+    {"tradingsymbol": "RELIANCE26OCT1400CE", "exchange": "NFO", "instrument_token": 12345, "product": "NRML",
+     "quantity": 500, "overnight_quantity": 0, "average_price": 31.5, "last_price": 34.0, "pnl": 1250,
+     "unrealised": 1250, "realised": 0, "buy_quantity": 500, "sell_quantity": 0, "buy_price": 31.5, "sell_price": 0},
+    {"tradingsymbol": "INFY", "exchange": "NSE", "instrument_token": 408065, "product": "CNC", "quantity": 10,
+     "average_price": 0, "last_price": 1500.0, "pnl": None, "unrealised": None, "realised": 0},
+    {"tradingsymbol": "SBIN", "exchange": "NSE", "instrument_token": 779521, "product": "MIS", "quantity": 0,
+     "average_price": 800, "last_price": 805, "pnl": 50, "realised": 50, "unrealised": 0,
+     "buy_quantity": 10, "sell_quantity": 10, "buy_price": 800, "sell_price": 805}],
+    "day": []}
+
+
+@pytest.fixture(autouse=True)
+def isolated(tmp_path, monkeypatch):
+    monkeypatch.setattr(journal, "db_path", lambda: str(tmp_path / "journal.db"))
+    monkeypatch.setattr(bp.kite_auth_service, "_read_env", lambda key: "fake")
+    bp._instrument_cache.clear()
+
+
+def kite(status=200, calls=None, user="AB1234"):
+    def respond(request):
+        if calls is not None:
+            calls.append((request.method, request.url.path))
+        if status != 200:
+            return httpx.Response(status, json={"status": "error", "message": "Incorrect api_key or access_token"})
+        if request.url.path == "/portfolio/positions":
+            return httpx.Response(200, json={"status": "success", "data": POSITIONS})
+        if request.url.path == "/instruments/NFO":
+            return httpx.Response(200, text=INSTRUMENTS)
+        if request.url.path == "/user/profile":
+            return httpx.Response(200, json={"status": "success", "data": {"user_id": user}})
+        return httpx.Response(404)
+    return httpx.Client(transport=httpx.MockTransport(respond))
+
+
+def test_positions_normalised_with_derived_contract_fields_and_get_only():
+    calls = []
+    with kite(calls=calls) as client:
+        body = bp.positions(client)
+    assert {method for method, _ in calls} == {"GET"}
+    assert body["personal"] is True and body["source"] == "KITE"
+    option = body["open"][0]
+    assert option["kind"] == "OPTION" and option["underlying"] == "RELIANCE" and option["option_type"] == "CE"
+    assert option["strike"] == 1400 and option["expiry"] == "2026-10-27" and option["lot_size"] == 500
+    assert option["lots"] == 1 and option["side"] == "BUY"
+    equity = body["open"][1]
+    assert equity["kind"] == "EQUITY" and equity["lot_size"] == 1
+    assert equity["average_price"] is None and equity["pnl"] is None and equity["unrealised"] is None  # T-154
+    assert len(body["open"]) == 2 and len(body["net"]) == 3  # quantity 0 = closed today, kept in net only
+
+
+def test_unresolved_derivative_keeps_numbers_null():
+    row = {"tradingsymbol": "TCS26OCT4000PE", "exchange": "NFO", "quantity": -150, "last_price": 12}
+    out = bp.normalise_position(row, None)
+    assert out["kind"] == "OPTION" and out["option_type"] == "PE" and out["underlying"] == "TCS"
+    assert out["strike"] is None and out["expiry"] is None and out["lot_size"] is None and out["lots"] is None
+    assert out["side"] == "SELL" and out["average_price"] is None
+
+
+def test_403_maps_to_503_session_message(monkeypatch):
+    app = FastAPI()
+    app.include_router(broker_controller.router)
+    real = bp.positions
+    monkeypatch.setattr(bp, "positions", lambda: real(kite(status=403)))
+    response = TestClient(app).get("/broker/kite/positions")
+    assert response.status_code == 503
+    assert response.json()["detail"] == "Kite session not valid on this machine today (T-207)"
+
+
+def test_unconfigured_is_503(monkeypatch):
+    monkeypatch.setattr(bp.kite_auth_service, "_read_env", lambda key: "")
+    app = FastAPI()
+    app.include_router(broker_controller.router)
+    assert TestClient(app).get("/broker/kite/positions").status_code == 503
+
+
+CSV = ("symbol,isin,trade_date,exchange,segment,series,trade_type,auction,quantity,price,trade_id,order_id,"
+       "order_execution_time\n"
+       "RELIANCE26OCT1400CE,,2026-10-01,NFO,FO,OPT,buy,false,500.000000,30.00,T1,O1,2026-10-01T10:00:00\n"
+       "RELIANCE26OCT1400CE,,2026-10-01,NFO,FO,OPT,sell,false,500.000000,36.50,T2,O2,2026-10-01T11:30:00\n"
+       "INFY,,2026-10-01,NSE,EQ,EQ,buy,false,1.5,1500,T3,O3,2026-10-01T11:31:00\n")
+
+
+def test_tradebook_import_validates_dedupes_and_feeds_history():
+    account = "acct"
+    first = bp.import_tradebook(CSV.encode(), account)
+    assert first["inserted"] == 2 and first["rejected"] == 1 and "quantity" in first["errors"][0]
+    again = bp.import_tradebook(CSV.encode(), account)
+    assert again["inserted"] == 0 and again["duplicates"] == 2
+    hist = bp.history(bp.date(2026, 10, 1), bp.date(2026, 10, 1), account)
+    assert len(hist["fills"]) == 2 and hist["pairs"][0]["gross_pnl"] == 3250.0
+    assert hist["pairs"][0]["session_date"] == "2026-10-01" and hist["unmatched_quantity"] == 0
+    with pytest.raises(ValueError):
+        bp.import_tradebook(b"a,b\n1,2\n", account)
+    with pytest.raises(ValueError):
+        bp.history(bp.date(2026, 10, 2), bp.date(2026, 10, 1), account)
+
+
+def test_import_route_cross_site_guard_and_account_fallback(monkeypatch):
+    from market_observability.web_guard import install_cross_site_guard
+    app = FastAPI()
+    app.include_router(broker_controller.router)
+    install_cross_site_guard(app)
+    client = TestClient(app)
+    files = {"file": ("tradebook.csv", CSV.encode(), "text/csv")}
+    refused = client.post("/broker/kite/tradebook/import", files=files, headers={"Origin": "https://evil.example"})
+    assert refused.status_code == 403
+    # Kite session invalid and nothing stored yet -> no account to attach the import to -> 503, never a guess.
+    monkeypatch.setattr(bp, "_timeout", lambda: 1)
+    monkeypatch.setattr(bp, "_account_from_profile", lambda c, h: (_ for _ in ()).throw(bp.KiteSessionInvalid("x")))
+    assert client.post("/broker/kite/tradebook/import", files=files).status_code == 503
+    bp.import_tradebook(CSV.encode(), "only-account")
+    ok = client.post("/broker/kite/tradebook/import", files=files)
+    assert ok.status_code == 200 and ok.json()["duplicates"] == 2
+    hist = client.get("/broker/kite/trades/history", params={"from": "2026-10-01", "to": "2026-10-02"})
+    assert hist.status_code == 200 and len(hist.json()["pairs"]) == 1

@@ -499,7 +499,8 @@
 
   let inboxCategory = 'ALL', inboxOrder = mode === 'replay' ? 'timeline' : 'newest', lastInbox = null;
   const CATEGORIES = [['ALL', 'All'], ['INDEX_PLAN', 'Index plan'], ['WATCHLIST', 'Watchlist'],
-    ['OPTION_IDEA', 'Option ideas'], ['STOCK_IDEA', 'Stock ideas'], ['TRADE', 'Trades'], ['MATCH', 'Matches external']];
+    ['OPTION_IDEA', 'Option ideas'], ['STOCK_IDEA', 'Stock ideas'], ['TRADE', 'Trades'], ['PERSONAL_TRADE', 'Personal trades'],
+    ['MATCH', 'Matches external']];
 
   // T-179 approval card: contract, levels, 1-lot risk against the daily loss limit, reasons, invalidation and
   // the idea chart (entry/stop/targets, EMAs, Supertrend), so a pending item can be judged in one look.

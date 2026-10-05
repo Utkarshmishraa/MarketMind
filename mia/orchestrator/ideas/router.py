@@ -415,4 +415,35 @@ def build_router(config, service: IdeasService, live: IdeaStore) -> APIRouter:
         return {"config_version": params["config_version"], "algorithm_version": params["algorithm_version"],
                 "parameters": {k: v for k, v in params.items() if k != "config_version"}, "risk_limits": limits}
 
+    # ── Personal trades (the user's own broker positions): rule levels + evidence events, decision support only ──
+
+    @router.post("/api/orchestrator/levels")
+    async def personal_levels(body: dict = Body(...)):
+        """MIA rule levels (stop, targets, trailing, risk) for a position the user holds; UNAVAILABLE with
+        reasons when an input is missing. Never sizes, approves or places anything."""
+        from orchestrator.ideas.levels import levels_for
+        return await levels_for(service, body)
+
+    @router.post("/api/orchestrator/inbox/personal-events")
+    async def accept_personal_event(event: dict = Body(...)):
+        """Trade Tracker PERSONAL_TRADE events (the user's own positions). Filed as category PERSONAL_TRADE with the
+        Tracker's own message; the fixed label below is always prepended. Same approval flow as other items."""
+        from orchestrator.ideas.levels import LABEL
+        event_id = event.get("event_id")
+        message = str(event.get("message") or "").strip()
+        if not isinstance(event_id, str) or not event_id.strip() or not message:
+            raise HTTPException(422, "A stable event_id and message are required")
+        if event.get("category") != "PERSONAL_TRADE" or event.get("source") != "PERSONAL":
+            raise HTTPException(422, "Only PERSONAL_TRADE events from source PERSONAL are accepted here")
+        prefix = "Your position (personal trade) — MIA rule levels, decision support only, no orders placed"
+        text = message if message.startswith(prefix) else f"{prefix}. {message}"
+        title = f"{event.get('event_type') or 'EVENT'} · {event.get('tradingsymbol') or event.get('underlying') or ''} (personal)"
+        try:
+            item = live.inbox.accept(event_id=event_id, source="TRACKER", category="PERSONAL_TRADE", title=title,
+                                     message=f"{text} · {LABEL}", payload=event, symbol=event.get("underlying"),
+                                     event_at=event.get("event_timestamp"))
+        except ValueError as exc:
+            raise HTTPException(409, str(exc)) from exc
+        return {"status": "accepted", "event_id": item["event_id"], "inbox_status": item["status"]}
+
     return router

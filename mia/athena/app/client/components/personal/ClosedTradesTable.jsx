@@ -1,0 +1,63 @@
+'use client';
+
+import {
+  DASH, LEVELS_LABEL, PERSONAL_LABEL, computeTotals, fmtDateTime, fmtHold, fmtInt, fmtPct, fmtPrice, fmtR, fmtRupees, isNum, toneOf,
+} from '@/lib/personal-trades';
+import styles from './PersonalTrades.module.css';
+
+function levelsText(l) {
+  if (!l || (!isNum(l.stop) && !(Array.isArray(l.targets) && l.targets.length))) return DASH;
+  const t = (Array.isArray(l.targets) ? l.targets : []).map((v, i) => `T${i + 1} ${fmtPrice(v)}`).join(' · ');
+  return `SL ${fmtPrice(l.stop)}${t ? ` · ${t}` : ''}`;
+}
+
+export default function ClosedTradesTable({ items }) {
+  const rows = Array.isArray(items) ? items : [];
+  const totals = computeTotals(rows);
+  if (!rows.length) return <p className={styles.empty}>No closed personal trades in this range.</p>;
+  return <div className={styles.tableWrap}>
+    <table className={styles.table}>
+      <caption className={styles.srOnly}>Closed personal trades — source: Trade Tracker personal ledger (Kite fills and Console tradebook import)</caption>
+      <thead><tr>
+        <th scope="col">{PERSONAL_LABEL}</th>
+        <th scope="col">Entry</th>
+        <th scope="col" className={styles.num}>Entry ₹</th>
+        <th scope="col">Exit</th>
+        <th scope="col" className={styles.num}>Exit ₹</th>
+        <th scope="col" className={styles.num}>Qty</th>
+        <th scope="col" className={styles.num}>Gross</th>
+        <th scope="col" className={styles.num}>Net</th>
+        <th scope="col" className={styles.num}>R</th>
+        <th scope="col" className={styles.num}>Hold</th>
+        <th scope="col">Outcome</th>
+        <th scope="col" title={LEVELS_LABEL}>MIA levels at entry</th>
+      </tr></thead>
+      <tbody>
+        {rows.map((t, i) => <tr key={t.id ?? i}>
+          <td>{t.tradingsymbol || DASH}<small>{[t.kind, t.underlying].filter(Boolean).join(' · ') || PERSONAL_LABEL}</small></td>
+          <td>{fmtDateTime(t.entry_at)}</td>
+          <td className={styles.num}>{fmtPrice(t.entry_price)}</td>
+          <td>{fmtDateTime(t.exit_at)}</td>
+          <td className={styles.num}>{fmtPrice(t.exit_price)}</td>
+          <td className={styles.num}>{fmtInt(t.quantity)}</td>
+          <td className={styles.num} data-tone={toneOf(t.gross_pnl)}>{fmtRupees(t.gross_pnl)}</td>
+          <td className={styles.num} data-tone={toneOf(t.net_pnl)}>{fmtRupees(t.net_pnl)}</td>
+          <td className={styles.num} data-tone={toneOf(t.r_multiple)}>{fmtR(t.r_multiple)}</td>
+          <td className={styles.num}>{fmtHold(t.hold_minutes)}</td>
+          <td>{t.outcome || DASH}</td>
+          <td title={LEVELS_LABEL}>{levelsText(t.levels_at_entry)}</td>
+        </tr>)}
+      </tbody>
+      <tfoot><tr>
+        <td colSpan={6}>
+          {totals.count} trade{totals.count === 1 ? '' : 's'} · win rate {totals.winRate == null ? DASH : fmtPct(totals.winRate).replace(/^\+/, '')}
+          {totals.priced < totals.count ? ` (of ${totals.priced} with net P&L)` : ''}
+        </td>
+        <td className={styles.num}>Net</td>
+        <td className={styles.num} data-tone={toneOf(totals.net)}>{fmtRupees(totals.net)}</td>
+        <td className={styles.num} data-tone={toneOf(totals.avgR)} title="Average R-multiple">{fmtR(totals.avgR)}</td>
+        <td colSpan={3}>Worst: {totals.worst ? `${totals.worst.tradingsymbol || DASH} ${fmtRupees(totals.worst.net_pnl)}` : DASH}</td>
+      </tr></tfoot>
+    </table>
+  </div>;
+}

@@ -22,7 +22,7 @@ def segment_of(category: str, payload: dict | None = None) -> str:
     """STOCK for cash-equity ideas, FNO for options, index plans and Orchestrator/Tracker F&O trades."""
     if category == "STOCK_IDEA":
         return "STOCK"
-    if category == "TRADE" and (payload or {}).get("kind") == "EQUITY":
+    if category in ("TRADE", "PERSONAL_TRADE") and (payload or {}).get("kind") == "EQUITY":
         return "STOCK"
     return "FNO"
 

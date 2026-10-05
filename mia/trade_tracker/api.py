@@ -55,12 +55,17 @@ def create_app(repo: TradeRepository | None = None) -> FastAPI:
                     logging.getLogger(__name__).warning('equity_monitor_failed',extra={'error_class':type(error).__name__})
                 await asyncio.sleep(2)
 
+    from trade_tracker.personal_trades import PersonalTracker, personal_router
+    _personal = PersonalTracker(_repo)  # personal trades: the user's own positions, evidence only (PERSONAL)
+
     @asynccontextmanager
     async def lifespan(_: FastAPI):
         _repo.initialize()
         worker = asyncio.create_task(deliver_events())
         monitor = asyncio.create_task(monitor_quotes())
+        personal = asyncio.create_task(_personal.worker())
         yield
+        personal.cancel()
         monitor.cancel()
         worker.cancel()
         await asyncio.gather(monitor, return_exceptions=True)
@@ -88,6 +93,7 @@ def create_app(repo: TradeRepository | None = None) -> FastAPI:
     install_version_route(app, 'tracker')
     from trade_tracker.manual_trades import manual_trades_router
     app.include_router(manual_trades_router(_repo))  # T-166: evidence only, never a trading decision
+    app.include_router(personal_router(_personal))  # personal trades: never a decision, never in risk_day
 
     @app.post("/api/trades")
     async def accept_setup(body: TrackedSetup):

@@ -1,0 +1,280 @@
+"""MIA rule levels for a position the user already holds (personal trades). Decision support only.
+
+No new numbers: options reuse the staged engine's ATR-to-premium levels (``staged.staged_levels`` with
+``config/ideas.yaml`` ``staged``) and the option exit rules (``lifecycle.manage_exits`` with ``exits``);
+equity / futures reuse ``equity.flash_levels``. The risk block reuses the idea risk gate's checks with
+``config/risk.yaml``. Missing inputs make the answer UNAVAILABLE with reasons — never a guess. Nothing here
+sizes, places or routes an order.
+"""
+from __future__ import annotations
+
+import logging
+from datetime import date, datetime, time, timedelta, timezone
+from typing import Any
+
+from orchestrator.ideas import risk_gate
+from orchestrator.ideas.equity import DailyContext, daily_contexts, flash_levels
+from orchestrator.ideas.lifecycle import Idea, manage_exits
+from orchestrator.ideas.options import Contract
+from orchestrator.ideas.params import load_params
+from orchestrator.ideas.series import IST, Bar
+from orchestrator.ideas.staged import staged_levels
+
+LABEL = "MIA rule levels — decision support, not advice"
+KINDS = {"OPTION", "FUTURE", "EQUITY"}
+log = logging.getLogger(__name__)
+
+
+def _num(value) -> float | None:
+    if isinstance(value, bool) or value is None:
+        return None
+    try:
+        number = float(value)
+    except (TypeError, ValueError):
+        return None
+    return number if number == number and abs(number) != float("inf") else None
+
+
+def _when(value) -> datetime | None:
+    if not value:
+        return None
+    try:
+        parsed = datetime.fromisoformat(str(value).replace("Z", "+00:00"))
+    except ValueError:
+        return None
+    return parsed if parsed.tzinfo else None
+
+
+def validate(req: dict) -> tuple[dict, list[str]]:
+    """Normalised request and the reasons it cannot be answered (empty when complete)."""
+    reasons: list[str] = []
+    kind = str(req.get("kind") or "").upper()
+    side = str(req.get("side") or "").upper()
+    if kind not in KINDS:
+        reasons.append("kind must be OPTION, FUTURE or EQUITY")
+    if side not in {"BUY", "SELL"}:
+        reasons.append("side must be BUY or SELL")
+    if kind == "OPTION" and side == "SELL":
+        reasons.append("MIA's option rules cover bought options only (side BUY); short options have no rule levels")
+    entry = _num(req.get("entry_price"))
+    if entry is None or entry <= 0:
+        reasons.append("entry_price missing or not positive")
+    quantity = _num(req.get("quantity"))
+    if quantity is None or quantity == 0 or quantity != int(quantity):
+        reasons.append("quantity missing or not a whole number")
+    lot_size = _num(req.get("lot_size"))
+    if kind == "EQUITY":
+        lot_size = lot_size or 1.0
+    if lot_size is None or lot_size <= 0 or lot_size != int(lot_size):
+        reasons.append("lot_size missing (contract lot from the instrument list)")
+    underlying = str(req.get("underlying") or (req.get("tradingsymbol") if kind == "EQUITY" else "") or "").upper()
+    if not underlying:
+        reasons.append("underlying missing")
+    opened_at = _when(req.get("opened_at"))
+    if req.get("opened_at") and opened_at is None:
+        reasons.append("opened_at must be an ISO timestamp with a timezone")
+    contract = None
+    if kind == "OPTION":
+        expiry, strike = req.get("expiry"), _num(req.get("strike"))
+        option_type = str(req.get("option_type") or "").upper()
+        try:
+            expiry_day = date.fromisoformat(str(expiry)[:10]) if expiry else None
+        except ValueError:
+            expiry_day = None
+        if expiry_day is None or strike is None or option_type not in {"CE", "PE"}:
+            reasons.append("option contract fields missing (expiry, strike, option_type)")
+        elif lot_size:
+            contract = Contract(str(req.get("tradingsymbol") or ""), int(req.get("instrument_token") or 0),
+                                underlying, expiry_day, strike, option_type, int(lot_size))
+    trail = req.get("trail_state") if isinstance(req.get("trail_state"), dict) else None
+    return {"kind": kind, "side": side, "entry": entry, "quantity": abs(int(quantity)) if quantity else None,
+            "lot_size": int(lot_size) if lot_size else None, "underlying": underlying,
+            "tradingsymbol": req.get("tradingsymbol"), "opened_at": opened_at, "contract": contract,
+            "trail_state": trail}, reasons
+
+
+def trailing_step(entry: float, initial_stop: float, targets: list[float], params: dict, state: dict | None,
+                  at: datetime) -> dict:
+    """One step of the option exit rules (``lifecycle.manage_exits``) at the tracked premium peak.
+
+    ``state`` is what the caller stored from the last answer: {peak, stop, trail_level, notices, targets_hit}.
+    Underlying invalidation and time stop are not evaluated here (no underlying bar / entry bar is supplied).
+    """
+    rules = dict(params.get("exits") or {})
+    rules.pop("time_stop", None)
+    trail = rules.get("trailing") or {}
+    state = dict(state or {})
+    peak = _num(state.get("peak"))
+    current = _num(state.get("stop")) or initial_stop
+    out = {"mode": trail.get("mode", "off"), "step_r": trail.get("step_r"), "lock_r": trail.get("lock_r"),
+           "max_notices": trail.get("max_notices"), "tick": trail.get("tick"), "initial_stop": initial_stop,
+           "trailing_stop": current, "moved": False,
+           "state": {"peak": peak, "stop": current, "trail_level": state.get("trail_level"),
+                     "notices": int(state.get("notices") or 0), "targets_hit": int(state.get("targets_hit") or 0)}}
+    if peak is None or peak <= entry:
+        return out
+    idea = Idea(idea_id="personal", kind="OPTION", symbol="", side="BUY", family="PERSONAL", horizon="OPTION",
+                entry=entry, entry_at=at, stop=current, targets=list(targets), reasons=[], opened_session=at.date(),
+                targets_hit=min(out["state"]["targets_hit"], len(targets)))
+    idea.exit_state = {"initial_stop": initial_stop, "peak": peak, "notices": out["state"]["notices"],
+                       **({"trail_level": float(state["trail_level"])} if _num(state.get("trail_level")) else {})}
+    events = manage_exits(idea, Bar(at, peak, peak, peak, peak, 0.0), at, rules, None)
+    moved = [e for e in events if e.type == "STOP_TRAILED"]
+    if moved:
+        out.update(trailing_stop=idea.stop, moved=True)
+        out["state"].update(stop=idea.stop, trail_level=idea.exit_state.get("trail_level"),
+                            notices=idea.exit_state.get("notices", 0))
+    return out
+
+
+def risk_block(entry: float, stop: float, targets: list[float], quantity: int, lot_size: int, risk: dict,
+               version: str | None) -> dict:
+    """The idea gate's reward:risk and per-trade checks for the whole position; daily state is not personal."""
+    lots = quantity / lot_size
+    subject = {"entry": entry, "stop": stop, "targets": targets, "contract": {"lot_size": lot_size}}
+    gate = {"lots": lots}
+    context = {"day_state": None,
+               "day_state_reason": "personal trades are not part of MIA's daily risk state (evidence only)"}
+    checks = [risk_gate._run(name, subject, context, risk, gate)
+              for name in ("risk_reward", "per_trade_risk", "daily_loss_remaining")]
+    trading = risk.get("trading") or {}
+    per_trade, daily = _num(trading.get("max_risk_per_trade_rupees")), _num(trading.get("max_daily_loss_rupees"))
+    rupees = round(abs(entry - stop) * quantity, 2)
+    rr = round(abs(targets[0] - entry) / abs(entry - stop), 2) if targets and entry != stop else None
+    return {"rupees_to_stop": rupees, "rupees_to_stop_per_lot": round(abs(entry - stop) * lot_size, 2),
+            "lots": round(lots, 4), "per_trade_limit": per_trade,
+            "within_limit": None if per_trade is None else rupees <= per_trade,
+            "daily_limit": daily, "within_daily_limit": None if daily is None else rupees <= daily,
+            "reward_risk_t1": rr, "min_reward_risk": _num((risk.get("entry") or {}).get("min_risk_reward")),
+            "checks": checks, "config": {"file": "config/risk.yaml", "version": version},
+            "note": "Whole-position rupees (quantity x points). The daily-limit comparison ignores today's realised "
+                    "loss: personal trades are not in MIA's risk-day state."}
+
+
+def compute(req: dict, *, ctx: DailyContext | None, spot: float | None, spot_source: str | None,
+            params: dict | None = None, risk: tuple[dict, str | None] | None = None,
+            now: datetime | None = None) -> dict:
+    """Pure: levels for one position from its daily context (ATR) and the underlying spot at entry."""
+    now = now or datetime.now(timezone.utc)
+    params = params or load_params()
+    risk_cfg, risk_version = risk or risk_gate.load_config()
+    norm, reasons = validate(req)
+    base = {"label": LABEL, "status": "UNAVAILABLE", "kind": norm["kind"] or None, "side": norm["side"] or None,
+            "tradingsymbol": norm["tradingsymbol"], "underlying": norm["underlying"] or None,
+            "entry_price": norm["entry"], "quantity": norm["quantity"], "lot_size": norm["lot_size"],
+            "stop": None, "targets": [], "trailing": None, "underlying_invalidation": None, "method": None,
+            "config_version": params.get("config_version"), "risk": None, "reasons": reasons,
+            "inputs": {"atr": ctx.atr if ctx else None, "atr_session": ctx.session.isoformat() if ctx else None,
+                       "spot": spot, "spot_source": spot_source}, "as_of": now.isoformat()}
+    if ctx is None or not ctx.atr or ctx.atr <= 0:
+        reasons.append("underlying daily ATR unavailable (no daily bars before the entry session)")
+    if norm["kind"] == "OPTION" and spot is None:
+        reasons.append("underlying spot at entry unavailable (needed for the entry implied volatility)")
+    if reasons:
+        return base
+    entry, at = norm["entry"], norm["opened_at"] or now
+    if norm["kind"] == "OPTION":
+        staged = params["staged"]
+        result = staged_levels(entry, spot, norm["contract"], at, ctx.atr, staged)
+        if result is None:
+            reasons.append("implied volatility could not be solved from the entry premium and spot, or the levels "
+                           "were not ordered stop < entry < T1 < T2 < T3 (staged_levels)")
+            return base
+        stop, targets, vol, invalidation = result
+        targets = list(targets)
+        trailing = trailing_step(entry, stop, targets, staged, norm["trail_state"], now)
+        base.update(stop=stop, targets=targets, underlying_invalidation=invalidation, trailing=trailing,
+                    method="staged.staged_levels: ideas.yaml staged.target_atr / stop_atr underlying moves priced "
+                           "with the entry implied volatility; trailing = exits.trailing (lifecycle.manage_exits)")
+        base["inputs"]["implied_vol"] = vol
+    else:
+        target, stop = flash_levels(norm["side"], entry, ctx, params)
+        targets = [target]
+        base.update(stop=stop, targets=targets,
+                    trailing={"mode": "not_applicable", "trailing_stop": None,
+                              "reason": "exits.trailing applies to option ideas only"},
+                    method="equity.flash_levels: ideas.yaml equity.flash target_atr / min_target_pct / stop_atr"
+                           + (" on the futures price with the underlying's daily ATR" if norm["kind"] == "FUTURE"
+                              else ""))
+    base["risk"] = risk_block(entry, base["stop"], targets, norm["quantity"], norm["lot_size"], risk_cfg,
+                              risk_version)
+    base["risk_config_version"] = risk_version
+    base["status"] = "AVAILABLE"
+    return base
+
+
+# ── data gathering through the Orchestrator's own Kite paths (no Athena imports) ─────────────────────────────
+
+INDEX_DAILY_KEYS = {"NIFTY 50": "NIFTY_50"}  # store key the idea scanner already uses for the NIFTY 50 index
+
+
+async def gather(service, req: dict, now: datetime | None = None) -> tuple[DailyContext | None, float | None,
+                                                                             str | None, list[str]]:
+    """Daily context before the entry session and the underlying spot at entry (else the current quote)."""
+    from orchestrator.watch_market import related_instruments
+    now = now or datetime.now(timezone.utc)
+    notes: list[str] = []
+    norm, _ = validate(req)
+    underlying = norm["underlying"]
+    if not underlying:
+        return None, None, None, notes
+    try:
+        rows = await service.watch_market.catalogue()
+    except Exception as exc:
+        notes.append(f"instrument catalogue unavailable ({type(exc).__name__})")
+        return None, None, None, notes
+    found = related_instruments({"underlying": underlying, "exchange": "NFO"}, rows)
+    row = next((r for r in found if r["symbol"] != "NIFTY 50" or underlying == "NIFTY"), None)
+    if row is None:
+        notes.append(f"no NSE instrument for underlying {underlying}")
+        return None, None, None, notes
+    symbol, token = row["symbol"], int(row["instrument_token"])
+    key = INDEX_DAILY_KEYS.get(symbol, symbol)
+    opened = norm["opened_at"] or now
+    entry_day = opened.astimezone(IST).date()
+    ctx = None
+    try:
+        target = service.last_completed_session(now)
+        last = service.store.last_daily_session(key)
+        if not last or last < target:
+            start_day = last + timedelta(days=1) if last else target - timedelta(days=450)
+            bars = await service._history(token, "day", datetime.combine(start_day, time(9, 15), IST),
+                                          datetime.combine(target, time(15, 30), IST))
+            service.store.upsert_daily_bars(key, [b for b in bars if b.session <= target])
+        prior = [c for c in daily_contexts(symbol, service.store.daily_bars(key)) if c.session < entry_day]
+        ctx = prior[-1] if prior else None
+    except Exception as exc:
+        notes.append(f"daily bars unavailable ({type(exc).__name__})")
+    spot, source = None, None
+    if norm["kind"] == "OPTION":
+        if norm["opened_at"] is not None:
+            try:
+                bars = await service._history(token, "1m", opened - timedelta(minutes=10), opened + timedelta(minutes=1))
+                known = [b for b in bars if b.ts + timedelta(minutes=1) <= opened + timedelta(seconds=59)]
+                if known:
+                    spot, source = known[-1].close, "UNDERLYING_1M_CLOSE_AT_ENTRY"
+            except Exception as exc:
+                notes.append(f"underlying minute bars at entry unavailable ({type(exc).__name__})")
+        if spot is None:
+            try:
+                quotes = await service.manager.fetch_zerodha_quotes([row["provider_symbol"]])
+                quote = next((q for q in quotes if q.get("status") == "VALID"), None)
+                if quote:
+                    spot, source = float(quote["last_price"]), "CURRENT_QUOTE"
+                    notes.append("spot at entry unknown; the current underlying quote was used for the entry "
+                                 "implied volatility (levels are approximate if the underlying moved since entry)")
+            except Exception as exc:
+                notes.append(f"underlying quote unavailable ({type(exc).__name__})")
+    return ctx, spot, source, notes
+
+
+async def levels_for(service, req: dict) -> dict:
+    now = datetime.now(timezone.utc)
+    try:
+        ctx, spot, source, notes = await gather(service, req, now)
+    except Exception as exc:  # fail closed: UNAVAILABLE, never a guess
+        log.warning("personal_levels_gather_failed error=%s", type(exc).__name__)
+        ctx, spot, source, notes = None, None, None, [f"inputs unavailable ({type(exc).__name__})"]
+    out = compute(req, ctx=ctx, spot=spot, spot_source=source, now=now)
+    out["notes"] = notes
+    return out

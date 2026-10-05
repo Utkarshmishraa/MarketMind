@@ -19,6 +19,8 @@ from orchestrator.tests.test_runtime import make_settings
 
 def test_segment_rules():
     assert segment_of("STOCK_IDEA") == "STOCK"
+    assert segment_of("PERSONAL_TRADE", {"kind": "EQUITY"}) == "STOCK"      # T-210 personal stock position
+    assert segment_of("PERSONAL_TRADE", {"kind": "OPTION"}) == "FNO"
     assert {segment_of(c) for c in ("OPTION_IDEA", "WATCHLIST", "INDEX_PLAN")} == {"FNO"}
     assert segment_of("TRADE", {"underlying": "NIFTY"}) == "FNO"
     assert segment_of("TRADE", {"kind": "EQUITY"}) == "STOCK"
