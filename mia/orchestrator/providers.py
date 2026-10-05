@@ -130,10 +130,6 @@ class ProviderManager:
         self._configured[Source.ZERODHA] = bool(api_key and access_token)
         return api_key, access_token
 
-    def _zerodha_credentials(self) -> tuple[str | None, str | None]:
-        """Compatibility wrapper for callers outside the public accessor migration."""
-        return self.zerodha_credentials()
-
     async def _get_json(
         self,
         url: str,

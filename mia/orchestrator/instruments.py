@@ -51,7 +51,6 @@ class CanonicalInstrument:
     option_root: str | None
     strike_step: int | None
     lot_size: int | None
-    expiry_rule: str | None
     market_session: str
     enabled: bool
 
@@ -93,7 +92,6 @@ class InstrumentRegistry:
                 option_root=row.get("option_root"),
                 strike_step=row.get("strike_step"),
                 lot_size=row.get("lot_size"),
-                expiry_rule=row.get("expiry_rule"),
                 market_session=row.get("market_session", "NSE_EQUITY"),
                 enabled=bool(row.get("enabled", False)),
             )
@@ -120,7 +118,6 @@ class InstrumentRegistry:
                 # ContractFactsStore; until they load they are unknown (None) and sizing fails closed.
                 strike_step=None,
                 lot_size=None,
-                expiry_rule="weekly_thursday",
                 market_session="NSE_EQUITY",
                 enabled=True,
             )

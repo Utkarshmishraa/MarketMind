@@ -52,7 +52,7 @@ class WatchMarket:
         async with self.lock:
             if self.rows and time.monotonic() - self.loaded_at < 3600:
                 return self.rows
-            key, token = self.manager._zerodha_credentials()
+            key, token = self.manager.zerodha_credentials()
             if not key or not token:
                 raise ValueError('Kite credentials unavailable; contract discovery cannot be fabricated')
             rows = []

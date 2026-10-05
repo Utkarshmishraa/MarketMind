@@ -116,7 +116,7 @@ class IdeasService:
         return tokens, contracts
 
     async def _history(self, token: int, interval: str, start: datetime, end: datetime) -> list[Bar]:
-        key, access = self.manager._zerodha_credentials()
+        key, access = self.manager.zerodha_credentials()
         await self.limiter.wait()
         candles = await fetch_zerodha_candles(client=self.manager.client, api_base=self.settings.zerodha_api_base_url,
                                               api_key=key, access_token=access, instrument_token=token,
@@ -285,7 +285,7 @@ class IdeasService:
     async def worker(self) -> None:
         """Daily scan after the close (or when stale) and intraday passes every five minutes."""
         while True:
-            key, access = self.manager._zerodha_credentials()
+            key, access = self.manager.zerodha_credentials()
             if not key or not access:
                 self.state.update(error="Kite credentials unavailable; idea scanning paused")
                 await asyncio.sleep(300)

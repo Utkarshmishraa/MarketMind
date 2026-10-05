@@ -37,7 +37,7 @@ async def test_catalogue_cache_and_exact_resolution():
             if request.url.path.endswith('NSE') else '11,RELIANCECE,RELIANCE,2099-10-27,2400,250,CE,NFO-OPT,NFO\n'))
     async with httpx.AsyncClient(transport=httpx.MockTransport(respond)) as client:
         manager=SimpleNamespace(client=client, settings=SimpleNamespace(zerodha_api_base_url='http://kite.test'),
-            _zerodha_credentials=lambda:('key','token'))
+            zerodha_credentials=lambda:('key','token'))
         market=WatchMarket(manager)
         assert (await market.resolve(10))['option_type'] is None
         assert (await market.resolve(11))['underlying'] == 'RELIANCE'

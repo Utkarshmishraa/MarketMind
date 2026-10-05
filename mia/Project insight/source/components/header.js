@@ -7,7 +7,7 @@ import { store } from '../state.js';
 let _headerBuilt = false;
 let _lastActivePair = null;
 let _lastViewMode   = null;
-let _lastFyersToken = null;
+let _lastFyersToken = null; // last provider/session label key
 
 export function renderHeader(container, onPairChange, onSingleSymbolChange, onAuthClick, onRefreshClick) {
   const state     = store.getState();
@@ -55,7 +55,7 @@ export function renderHeader(container, onPairChange, onSingleSymbolChange, onAu
       '    <div id="hdr-datasource" class="logo-badge" style="color:#f59e0b;">\u25cf LOADING</div>',
       '    <button class="btn-fyers" id="btn-open-fyers">',
       '      <span id="hdr-fyers-dot" class="fyers-dot"></span>',
-      '      <span id="hdr-fyers-label">CONNECT FYERS</span>',
+      '      <span id="hdr-fyers-label">KITE …</span>',
       '    </button>',
       '    <button class="btn-fyers" id="btn-manual-refresh" title="Force Refresh">',
       '      <span>\uD83D\uDD04</span>',
@@ -90,18 +90,38 @@ export function renderHeader(container, onPairChange, onSingleSymbolChange, onAu
   const dsEl = container.querySelector('#hdr-datasource');
   if (dsEl) {
     const src = state.dataSource || 'REAL_MARKET';
-    const col = src === 'FYERS_LIVE' ? '#10b981' : (src === 'NSE_LIVE' ? '#38bdf8' : '#f59e0b');
+    const col = (src === 'KITE_LIVE' || src === 'FYERS_LIVE') ? '#10b981' : (src === 'NSE_LIVE' ? '#38bdf8' : '#f59e0b');
     dsEl.style.color = col;
     _setText(dsEl, '\u25cf ' + src);
   }
 
-  if (fyers.has_token !== _lastFyersToken) {
-    _lastFyersToken = fyers.has_token;
+  // T-161: this Insight copy reads Kite (insight_data /api/fyers/status returns provider "KITE",
+  // has_token, token_valid, last_error); the label names the provider and its session state.
+  const brokerKey = providerSessionLabel(fyers).join('|');
+  if (brokerKey !== _lastFyersToken) {
+    _lastFyersToken = brokerKey;
+    const [label, connected] = providerSessionLabel(fyers);
     const dotEl   = container.querySelector('#hdr-fyers-dot');
     const labelEl = container.querySelector('#hdr-fyers-label');
-    if (dotEl)   dotEl.className   = `fyers-dot ${fyers.has_token ? 'connected' : ''}`;
-    if (labelEl) labelEl.textContent = fyers.has_token ? 'FYERS ACTIVE' : 'CONNECT FYERS';
+    if (dotEl)   dotEl.className   = `fyers-dot ${connected ? 'connected' : ''}`;
+    if (labelEl) labelEl.textContent = label;
   }
+}
+
+/**
+ * Provider + session state text for the header button, from the status payload the app already stores.
+ * Returns [label, connected]. token_valid: true = checked, false = expired, null/undefined = not checked.
+ */
+export function providerSessionLabel(status) {
+  const s = status || {};
+  const provider = String(s.provider || 'KITE').toUpperCase();
+  if (!s.has_token) {
+    return [s.is_configured === false ? `${provider} NOT CONFIGURED` : `${provider} LOGGED OUT`, false];
+  }
+  if (s.token_valid === false) return [`${provider} SESSION EXPIRED`, false];
+  if (s.last_error) return [`${provider} ERROR`, false];
+  if (s.token_valid === true) return [`${provider} ACTIVE`, true];
+  return [`${provider} CONNECTED`, true];
 }
 
 function _setText(el, text) {

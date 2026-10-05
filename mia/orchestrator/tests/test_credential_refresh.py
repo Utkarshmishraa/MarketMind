@@ -72,7 +72,7 @@ async def test_provider_requests_refresh_without_restart(tmp_path):
         save_session(settings.athena_kite_env_file, "rotated-token")
         await manager.fetch_zerodha_quotes(["NSE:INFY"])
         settings.athena_kite_env_file.write_text("")
-        assert manager._zerodha_credentials() == (None, None)
+        assert manager.zerodha_credentials() == (None, None)
     assert seen == ["token new-key:new-token", "token new-key:rotated-token"]
 
 
