@@ -1,14 +1,21 @@
 #!/bin/sh
-# Keep docs/BOARD.md in step with the code (warning only; never blocks a push).
-range_ok=0
+# T-209: every commit pushed to develop or main must pass scripts/release-gate.sh (all test suites on the exact
+# commit). Installed per clone with: git config core.hooksPath .githooks
+# Never bypass with --no-verify (AGENTS.md). Commits that already passed are remembered in .git/release-gate-passed.
+root=$(git rev-parse --show-toplevel)
+cache="$(git rev-parse --git-dir)/release-gate-passed"
+status=0
 while read -r local_ref local_sha remote_ref remote_sha; do
-  [ "$local_sha" = 0000000000000000000000000000000000000000 ] && continue
-  if [ "$remote_sha" = 0000000000000000000000000000000000000000 ]; then range="$local_sha -n 20"; else range="$remote_sha..$local_sha"; fi
-  mentions=$(git log --format=%B $range 2>/dev/null | grep -oE 'T-[0-9]{3}' | sort -u | tr '\n' ' ')
-  touched=$(git diff --name-only $range 2>/dev/null | grep -c '^docs/BOARD.md$')
-  if [ -n "$mentions" ] && [ "$touched" = 0 ]; then
-    echo "WARNING: these commits mention $mentions but docs/BOARD.md was not updated." >&2
+  case "$remote_ref" in refs/heads/develop|refs/heads/main) ;; *) continue ;; esac
+  case "$local_sha" in 0000000000000000000000000000000000000000) continue ;; esac
+  grep -qx "$local_sha" "$cache" 2>/dev/null && continue
+  echo "pre-push: release gate for $(git rev-parse --short "$local_sha") -> $remote_ref (about 2-3 minutes)"
+  if [ -n "${WSL_DISTRO_NAME:-}" ] || ! command -v wsl.exe >/dev/null 2>&1; then
+    bash "$root/scripts/release-gate.sh" "$local_sha"
+  else
+    wroot=$(wsl.exe -d Ubuntu-22.04 wslpath -a "$(printf '%s' "$root" | sed 's#\#/#g')" | tr -d '\r')
+    wsl.exe -d Ubuntu-22.04 -- bash "$wroot/scripts/release-gate.sh" "$local_sha"
   fi
+  if [ $? -eq 0 ]; then echo "$local_sha" >> "$cache"; else echo "pre-push: BLOCKED — the release gate failed for $local_sha"; status=1; fi
 done
-python3 scripts/board_summary.py --check >&2 2>/dev/null || python scripts/board_summary.py --check >&2 || true
-exit 0
+exit $status

@@ -34,7 +34,7 @@ run() {   # name, directory, command...
     [ "$code" = 0 ] && echo "[FLAKY] $name — failed once, passed on rerun: $first"
   fi
   if [ "$code" = 0 ]; then
-    echo "[PASS] $name — $(grep -E '[0-9]+ passed' "$log" | tail -1)"
+    echo "[PASS] $name — $(grep -E '[0-9]+ passed|Tests +[0-9]' "$log" | tail -1 | sed 's/\[[0-9;]*m//g')"
   elif [ "$code" = 5 ]; then
     echo "[SKIP] $name — no tests collected"
   else
@@ -50,6 +50,19 @@ done
 run "athena" "$WORK/mia/athena/app/ai" "$MIA_PY" -m pytest tests -q -p no:cacheprovider -k "not native_windows"
 # PYTHONPATH makes the exported source win over an editable install that points at the working tree.
 PYTHONPATH="$WORK/aiad/src" run "aiad" "$WORK/aiad" "$AIAD_PY" -m pytest tests -q -p no:cacheprovider
+
+# Web clients (T-209): unit tests of the MIA client and a type check of the AIAD web app on the exported code,
+# using the deployed (Linux) node_modules. Missing tooling is reported as SKIP, never as PASS.
+CLIENT_NM="${CLIENT_NM:-/opt/marketmind/mia/athena/app/client/node_modules}"
+AIAD_WEB_NM="${AIAD_WEB_NM:-/opt/marketmind/aiad/apps/web/node_modules}"
+if [ -x "$CLIENT_NM/.bin/vitest" ]; then
+  ln -s "$CLIENT_NM" "$WORK/mia/athena/app/client/node_modules"
+  run "mia-client vitest" "$WORK/mia/athena/app/client" timeout 600 ./node_modules/.bin/vitest run
+else echo "[SKIP] mia-client vitest — no node_modules at $CLIENT_NM"; fi
+if [ -x "$AIAD_WEB_NM/.bin/tsc" ]; then
+  ln -s "$AIAD_WEB_NM" "$WORK/aiad/apps/web/node_modules"
+  run "aiad-web typecheck" "$WORK/aiad/apps/web" timeout 600 ./node_modules/.bin/tsc --noEmit
+else echo "[SKIP] aiad-web typecheck — no node_modules at $AIAD_WEB_NM"; fi
 
 js_bad=0
 shopt -s nullglob   # no dashboard files means nothing to check, not a false FAIL

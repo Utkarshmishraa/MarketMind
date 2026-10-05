@@ -1,33 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
-import {
-  createFinanceAccount,
-  getConsolidatedNews,
-  getAuditView,
-  getDetail,
-  getFinanceAccounts,
-  getFinanceForecast,
-  getFinanceTransactions,
-  getGpuStats,
-  getLedgerMaintenance,
-  getLlmStatus,
-  getMetrics,
-  getMarketNews,
-  getNews,
-  getOrdersView,
-  getPortfolioView,
-  getPortfolioInsights,
-  getStockDeepDive,
-  getZerodhaHoldings,
-  getZerodhaPortfolioAnalysis,
-  syncTickerUniverse,
-  triggerTickerScan,
-  runSalaryCredit,
-  getSettingsView,
-  getBacktestRuns,
-  runBacktest,
-  subscribeScanStatusSocket,
-} from '../lib/api-client.js';
+import { createFinanceAccount, getConsolidatedNews, getAuditView, getDetail, getFinanceAccounts, getFinanceForecast, getFinanceTransactions, getLedgerMaintenance, getMarketNews, getNews, getOrdersView, getPortfolioView, getPortfolioInsights, getStockDeepDive, getZerodhaHoldings, getZerodhaPortfolioAnalysis, syncTickerUniverse, triggerTickerScan, runSalaryCredit, getSettingsView, getBacktestRuns, runBacktest, subscribeScanStatusSocket } from '../lib/api-client.js';
 
 afterEach(() => {
   vi.restoreAllMocks();
@@ -57,23 +30,7 @@ describe('api-client domain fetchers', () => {
     );
   });
 
-  it('calls metrics endpoint directly on AI service', async () => {
-    vi.stubGlobal('fetch', vi.fn(async () => ({ ok: true, json: async () => ({}) })));
-
-    await getMetrics();
-
-    expect(fetch).toHaveBeenCalledWith('http://127.0.0.1:8000/ai/metrics', expect.any(Object));
-  });
-
-  it('calls dedicated AI diagnostics endpoints without caching', async () => {
-    vi.stubGlobal('fetch', vi.fn(async () => ({ ok: true, json: async () => ({ available: true }) })));
-
-    await getLlmStatus();
-    await getGpuStats();
-
-    expect(fetch).toHaveBeenNthCalledWith(1, 'http://127.0.0.1:8000/ai/llm-status', expect.objectContaining({ cache: 'no-store' }));
-    expect(fetch).toHaveBeenNthCalledWith(2, 'http://127.0.0.1:8000/ai/gpu-stats', expect.objectContaining({ cache: 'no-store' }));
-  });
+  // T-196: getMetrics / getLlmStatus / getGpuStats moved to AIAD with the AI views (T-104); their tests went with them.
 
   it('waits for a connecting scan socket to open before closing it', () => {
     const sockets = [];
