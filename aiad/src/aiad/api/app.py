@@ -5,6 +5,7 @@ Localhost binding alone does not stop malicious websites, so every request is ch
 from __future__ import annotations
 
 import hmac
+import json
 import threading
 import time
 from collections import defaultdict, deque
@@ -212,12 +213,26 @@ def create_app(
         index = RepositoryIndex(index_dir)
         try:
             rows = index.conn.execute(
-                "SELECT p.project_id, p.root, (SELECT COUNT(*) FROM files f WHERE f.project_id = p.project_id) "
-                "FROM projects p ORDER BY p.root"
+                "SELECT p.project_id, p.root, (SELECT COUNT(*) FROM files f WHERE f.project_id = p.project_id), "
+                "p.metadata FROM projects p ORDER BY p.root"
             ).fetchall()
         finally:
             index.close()
-        return {"projects": [{"project_id": r[0], "root": r[1], "files": r[2]} for r in rows]}
+
+        def indexed_at(metadata: str) -> str | None:
+            # T-156: the UI defaults to the most recently indexed project.
+            try:
+                value = json.loads(metadata).get("indexed_at")
+            except (ValueError, AttributeError):
+                return None
+            return value if isinstance(value, str) else None
+
+        return {
+            "projects": [
+                {"project_id": r[0], "root": r[1], "files": r[2], "indexed_at": indexed_at(r[3])}
+                for r in rows
+            ]
+        }
 
     @app.post("/v1/chat", dependencies=[Depends(guard)])
     async def chat(req: ChatRequest, request: Request) -> StreamingResponse:

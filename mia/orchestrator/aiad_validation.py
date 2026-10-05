@@ -36,6 +36,9 @@ ASSESSMENT_RULE = "mia-aiad-v1: contradictions>0 -> CONTRADICTED; data not LIVE_
 IDEA_ASSESSMENT_RULE = ("mia-aiad-idea-v1: contradictions>0 -> CONTRADICTED; data LIVE_FRESH or single-source DEGRADED "
                         "with no missing info -> SUPPORTED; else INCONCLUSIVE")
 IDEA_EVENTS = frozenset({"ACTIVATED"})
+# T-193: AIAD states its own label (T-128, `result["assessment"]`); MIA uses it when it is well-formed and keeps
+# the rules above as the fallback for older AIAD versions or a malformed field.
+AIAD_LABELS = frozenset({"SUPPORTED", "CONTRADICTED", "INCONCLUSIVE", "UNAVAILABLE", "ERROR"})
 CONTEXT_FIELDS = ("decision_id", "instrument", "decision", "mode", "data_confidence", "data_conflict", "conflicts",
                   "independent_live_sources", "created_at", "provider_results", "observations", "reasons",
                   "setup", "risk", "regime", "direction")
@@ -109,8 +112,36 @@ def build_request(decision: dict[str, Any]) -> dict[str, Any]:
             "context": context, "constraints": {"priority": "high", "deadline_seconds": DEADLINE_SECONDS}}
 
 
+def _explicit_assessment(result: dict[str, Any]) -> tuple[str, str | None, str] | None:
+    """AIAD's explicit (label, code, rule) when present and well-formed; otherwise None."""
+    explicit = result.get("assessment")
+    if not isinstance(explicit, dict):
+        return None
+    label, code, rule = explicit.get("label"), explicit.get("code"), explicit.get("rule")
+    if label not in AIAD_LABELS or not isinstance(rule, str) or not rule.strip():
+        return None
+    if code is not None and not isinstance(code, str):
+        return None
+    return label, code or None, rule.strip()[:300]
+
+
+def assess_with_rule(result: dict[str, Any], idea: bool = False) -> tuple[str, str | None, str]:
+    """(status, error_code, assessment_rule): AIAD's explicit assessment first (T-193), MIA's rule as fallback."""
+    explicit = _explicit_assessment(result)
+    if explicit is not None:
+        return explicit
+    status, code = _fallback_assess(result, idea)
+    return status, code, IDEA_ASSESSMENT_RULE if idea else ASSESSMENT_RULE
+
+
 def assess(result: dict[str, Any], idea: bool = False) -> tuple[str, str | None]:
     """Map AIAD's advisory result to (status, error_code). Deterministic and recorded; no invented confidence."""
+    status, code, _rule = assess_with_rule(result, idea)
+    return status, code
+
+
+def _fallback_assess(result: dict[str, Any], idea: bool = False) -> tuple[str, str | None]:
+    """MIA's own rule (mia-aiad-v1 / mia-aiad-idea-v1), used when AIAD sends no explicit assessment."""
     status = result.get("status")
     if status == "rejected":
         return "ERROR", "CONTEXT_ERROR"
@@ -166,11 +197,10 @@ def _run(repository, decision: dict[str, Any], payload: dict[str, Any], cfg: dic
     row: dict[str, Any] = {"decision_id": decision["decision_id"]}
     try:
         result = _call(cfg, payload, client)
-        status, code = assess(result, idea=idea)
+        status, code, rule = assess_with_rule(result, idea=idea)
         models = [p.get("model_id") for p in result.get("model_path") or [] if p.get("model_id")]
         row.update(status=status, error_code=code, model_used=models[-1] if models else None,
-                   result_json=json.dumps({**result, "assessment_rule": IDEA_ASSESSMENT_RULE if idea else ASSESSMENT_RULE},
-                                          default=str))
+                   result_json=json.dumps({**result, "assessment_rule": rule}, default=str))
     except httpx.TimeoutException:
         row.update(status="ERROR", error_code="TIMEOUT")
     except TimeoutError:

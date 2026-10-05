@@ -78,3 +78,26 @@ Small set (one question ≈ 3.6 points of recall); corpus and questions written 
 short documents (one chunk each), so chunking effects are not measured; the production store's freshness and
 source-type boosts were neutral here (no dates). Re-run after the user reviews the set and on a copy of the real
 knowledge store.
+
+## T-194 re-run: production search now ranks by BM25 (5 Oct 2026)
+
+Change in `store.py`: the live FTS path orders candidates by `bm25(rag_chunks_fts, 1,1,1,0,0,0,0)` (text, title,
+symbol; URL/date columns weigh 0) instead of `updated_at`, and the score uses BM25 normalized to the query's best
+hit (weight 0.55) with word overlap 0.12, freshness 0.12 and the hashed vector 0.03 as tie-breakers, plus the
+unchanged symbol/source boosts. Point-in-time (`as_of`) searches get the same BM25 from an in-memory FTS5 table over
+the known revisions. Weights were set before this re-run and not tuned on the set. The query stop list now matches
+the `bm25` arm. Retrieval version `revision-aware-v4-bm25` (also invalidates cached v3 results). Embeddings/hybrid
+not enabled.
+
+Command: `ai-router knowledge evaluate` (offline, no embedding model). Raw output:
+`docs/evaluation/knowledge_heldout_v1_results_2026-10-05_T-194.json`.
+
+| production_hybrid | Recall@1 | Recall@3 | MRR@3 | Negatives returning something | Missed @3 |
+|---|---|---|---|---|---|
+| before (v3) | 0.500 | 0.893 | 0.667 | 0.625 | q08, q18, q24 |
+| after (v4-bm25) | **0.821** | 0.929 | **0.863** | 0.625 | q14, q18 |
+| plain bm25 arm (reference) | 0.786 | 0.964 | 0.857 | 0.625 | q14 |
+
+q14 has no shared words with its answer (needs learned embeddings). q18 ("daily comparison with the external advisory
+service") is still missed: BM25 alone puts the answer at rank 3, but the overlap/vector tie-breakers push it out of the top 5. Same
+limits as above apply (small, unreviewed set written by the evaluating agent).

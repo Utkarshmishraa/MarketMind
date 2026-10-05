@@ -84,6 +84,7 @@ class Project(Model):
     project_id: str
     root: str
     attached_at: datetime
+    indexed_at: datetime | None = None  # last completed index (T-156); None until indexed
     git: GitSnapshot | None = None
     warnings: tuple[str, ...] = ()
 
@@ -288,6 +289,44 @@ class RepositoryIndex:
             )
         return project
 
+    def detach(self, root_or_id: str | Path) -> Project:
+        """Forget an attached project and its indexed snapshot (T-156).
+
+        Matches the stored root (the path need not exist any more, so stale
+        entries can be removed) or, failing that, the project id. Only the
+        index database is changed; the repository itself is never touched.
+        """
+        text = str(root_or_id)
+        candidates = [text, os.path.abspath(text)]
+        try:
+            candidates.append(str(Path(text).resolve()))
+        except (OSError, RuntimeError):
+            pass
+        self._check_storage()
+        row = None
+        for candidate in candidates:
+            row = self.conn.execute(
+                "SELECT project_id, metadata FROM projects WHERE root=?", (candidate,)
+            ).fetchone()
+            if row:
+                break
+        if row is None:
+            row = self.conn.execute(
+                "SELECT project_id, metadata FROM projects WHERE project_id=?", (text,)
+            ).fetchone()
+        if row is None:
+            raise IndexFailure("UNKNOWN_PROJECT")
+        project_id = row[0]
+        with self.conn:
+            if self.fts:
+                self.conn.execute(
+                    "DELETE FROM file_search WHERE project_id=?", (project_id,)
+                )
+            self.conn.execute("DELETE FROM files WHERE project_id=?", (project_id,))
+            self.conn.execute("DELETE FROM skips WHERE project_id=?", (project_id,))
+            self.conn.execute("DELETE FROM projects WHERE project_id=?", (project_id,))
+        return Project.model_validate_json(row[1])
+
     def project(self, project_id: str) -> Project:
         row = self.conn.execute(
             "SELECT metadata FROM projects WHERE project_id=?", (project_id,)
@@ -452,6 +491,15 @@ class RepositoryIndex:
                     [(project_id, s.path, s.reason) for s in skips],
                 )
                 checkpoint()
+                self.conn.execute(
+                    "UPDATE projects SET metadata=? WHERE project_id=?",
+                    (
+                        project.model_copy(
+                            update={"indexed_at": datetime.now(UTC)}
+                        ).model_dump_json(),
+                        project_id,
+                    ),
+                )
             return IndexReport(
                 project_id=project_id,
                 updated=len(changed),

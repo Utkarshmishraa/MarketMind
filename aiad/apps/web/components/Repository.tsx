@@ -7,6 +7,16 @@ interface Project {
   project_id: string;
   root: string;
   files: number;
+  indexed_at?: string | null;
+}
+
+/** T-156: default to the most recently indexed project that has files, not the first root alphabetically. */
+export function defaultProject(projects: Project[]): Project | undefined {
+  const time = (p: Project) => {
+    const t = p.indexed_at ? Date.parse(p.indexed_at) : NaN;
+    return Number.isNaN(t) ? 0 : t;
+  };
+  return [...projects].sort((a, b) => Number(b.files > 0) - Number(a.files > 0) || time(b) - time(a))[0];
 }
 
 interface Result {
@@ -62,7 +72,8 @@ export default function Repository() {
         if (!res.ok) throw new Error(await errorMessage(res));
         const body = (await res.json()) as { projects: Project[] };
         setProjects(body.projects);
-        if (body.projects.length > 0) setProjectId(body.projects[0].project_id);
+        const initial = defaultProject(body.projects);
+        if (initial) setProjectId(initial.project_id);
       } catch (e) {
         setLoadError(e instanceof Error ? e.message : "request failed");
       }

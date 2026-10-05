@@ -150,3 +150,89 @@ def test_merge_import_adds_only_missing_documents_and_keeps_aiad_copies(tmp_path
     assert [r["title"] for r in shared["results"]] == ["SIMULATED AIAD copy"]
     again = rag.import_from_sqlite(str(tmp_path / "host.db"), merge=True)
     assert again["documents_added"] == 0 and again["rag_documents"] == 3
+
+
+# ---- T-194: rank by BM25, not by updated_at ----
+
+def _doc(monkeypatch, key, indexed, title, body, published=None):
+    monkeypatch.setattr(rag, "_now_iso", lambda: indexed)
+    return rag.ingest_document(source_type="evaluation", source_key=key, title=title, body=body,
+                               published_at=published, source_name="SIMULATED test evidence")
+
+
+def _bm25_corpus(monkeypatch):
+    # The relevant document is the OLDEST; two newer documents mention one query word in passing.
+    _doc(monkeypatch, "relevant", "2026-10-01T08:00:00+00:00", "Lot size for NIFTY options",
+         "The NIFTY options lot size comes from the exchange instrument master; the lot size is not hardcoded.",
+         "2026-10-01T07:00:00Z")
+    _doc(monkeypatch, "noise-1", "2026-10-03T08:00:00+00:00", "Retention policy",
+         "Request logs are kept for thirty days. Size limits apply to uploads and archives of many kinds.",
+         "2026-10-01T07:00:00Z")
+    _doc(monkeypatch, "noise-2", "2026-10-04T08:00:00+00:00", "Ports",
+         "Athena serves on 8000 and the Orchestrator on 8001; options for logging are configured separately.",
+         "2026-10-01T07:00:00Z")
+
+
+@pytest.mark.parametrize("as_of", [None, "2026-10-05T00:00:00Z"])
+def test_search_ranks_by_bm25_not_recency_live_and_point_in_time(corpus, as_of):
+    if not rag._FTS_ENABLED:
+        pytest.skip("SQLite without FTS5")
+    _bm25_corpus(corpus)
+    result = rag.search_knowledge("what is the lot size for options", source_type="evaluation", as_of=as_of)
+    ids = [item["documentId"] for item in result["results"]]
+    assert ids[0] == "evaluation:relevant", ids
+    scores = [item["score"] for item in result["results"]]
+    assert scores == sorted(scores, reverse=True) and scores[0] > scores[-1]  # no longer one flat score
+    assert result["retrieval"]["version"] == "revision-aware-v4-bm25"
+    # existing API fields are unchanged
+    top = result["results"][0]
+    assert set(top) == {"documentId", "title", "symbol", "sourceType", "sourceName", "url", "publishedAt",
+                        "score", "confidence", "metadata", "citations"}
+    assert set(top["citations"][0]) == {"chunkId", "chunkIndex", "excerpt", "score", "sourceName",
+                                        "publishedAt", "indexedAt", "contentHash", "url"}
+    assert set(result) == {"query", "limit", "count", "results", "cache", "retrieval"}
+
+
+@pytest.mark.parametrize("as_of", [None, "2026-10-05T00:00:00Z"])
+def test_rare_terms_beat_common_word_overlap(corpus, as_of):
+    # Before T-194 every FTS hit got the same score and word overlap (incl. "how/is/the") decided.
+    if not rag._FTS_ENABLED:
+        pytest.skip("SQLite without FTS5")
+    _doc(corpus, "relevant", "2026-10-01T08:00:00+00:00", "Expiry calendar",
+         "Expiry calendar dates come from Kite instruments.", "2026-10-01T07:00:00Z")
+    _doc(corpus, "noise", "2026-10-02T08:00:00+00:00", "Data notes",
+         "How is the data sourced? It is sourced from many places, which is the usual way.",
+         "2026-10-02T07:00:00Z")
+    ids = [r["documentId"] for r in rag.search_knowledge(
+        "how is the expiry calendar sourced", source_type="evaluation", as_of=as_of)["results"]]
+    assert ids[0] == "evaluation:relevant", ids
+
+
+def test_point_in_time_bm25_still_excludes_later_documents(corpus):
+    if not rag._FTS_ENABLED:
+        pytest.skip("SQLite without FTS5")
+    _bm25_corpus(corpus)
+    ids = [r["documentId"] for r in rag.search_knowledge(
+        "lot size options", source_type="evaluation", as_of="2026-10-02T00:00:00Z")["results"]]
+    assert ids == ["evaluation:relevant"]  # noise docs were ingested on 3 and 4 Oct
+
+
+def test_fts_match_query_and_bm25_normalization():
+    assert rag._fts_match_query("What is the NIFTY lot size, lot?") == '"nifty" OR "lot" OR "size"'
+    assert rag._fts_match_query("what is the") == ""
+    assert rag._normalize_bm25({1: -4.0, 2: -1.0, 3: 0.0}) == {1: 1.0, 2: 0.25, 3: 0.0}
+    assert rag._normalize_bm25({}) == {}
+
+
+def test_url_or_date_only_hits_do_not_outrank_text_hits(corpus):
+    if not rag._FTS_ENABLED:
+        pytest.skip("SQLite without FTS5")
+    corpus.setattr(rag, "_now_iso", lambda: "2026-10-01T08:00:00+00:00")
+    rag.ingest_document(source_type="evaluation", source_key="text", title="Expiry calendar",
+                        body="Weekly expiry dates come from Kite instruments.", source_name="SIMULATED")
+    corpus.setattr(rag, "_now_iso", lambda: "2026-10-02T08:00:00+00:00")
+    rag.ingest_document(source_type="evaluation", source_key="url", title="Unrelated note",
+                        body="Nothing relevant here at all.", url="https://example.invalid/expiry/expiry",
+                        source_name="SIMULATED")
+    ids = [r["documentId"] for r in rag.search_knowledge("expiry", source_type="evaluation")["results"]]
+    assert ids[0] == "evaluation:text"

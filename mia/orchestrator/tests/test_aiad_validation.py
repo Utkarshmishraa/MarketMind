@@ -155,3 +155,47 @@ def test_only_triggered_live_ideas_are_sent(repo, monkeypatch):
     av._executor.submit(lambda: None).result(timeout=30)
     row = av.list_validations(repo, decision_id="idea:SIMULATED-idea:e1")[0]
     assert row["status"] == "SUPPORTED" and "idea-v1" in row["result"]["assessment_rule"]
+
+
+# ---- T-193: AIAD's explicit assessment (T-128) first, MIA's rule as fallback ----
+
+AIAD_RULE = "aiad-market-v1: SIMULATED test rule"
+
+
+def _explicit(label, code=None, rule=AIAD_RULE) -> dict:
+    return {"label": label, "code": code, "rule": rule, "reasons": ["SIMULATED"], "idea": False, "advisory": True}
+
+
+def test_explicit_assessment_is_used_and_its_rule_stored(repo):
+    # MIA's own rule would say SUPPORTED; AIAD's explicit label wins and its rule is recorded.
+    result = {**_ok(), "assessment": _explicit("INCONCLUSIVE")}
+    assert av.assess_with_rule(result) == ("INCONCLUSIVE", None, AIAD_RULE)
+    assert av.assess(result) == ("INCONCLUSIVE", None)
+    row = _run(repo, lambda req: httpx.Response(200, json={"job_id": "j", "status": "done", "result": result}))
+    assert row["status"] == "INCONCLUSIVE" and row["error_code"] is None
+    assert row["result"]["assessment_rule"] == AIAD_RULE
+    assert row["result"]["assessment"]["label"] == "INCONCLUSIVE"
+
+
+def test_explicit_assessment_code_is_kept():
+    result = {"status": "error", "model_path": [{"model_id": "m", "failure_type": "timeout"}],
+              "assessment": _explicit("UNAVAILABLE", "TIMEOUT")}
+    assert av.assess_with_rule(result) == ("UNAVAILABLE", "TIMEOUT", AIAD_RULE)
+
+
+@pytest.mark.parametrize("assessment", [
+    None,
+    "SUPPORTED",
+    {"label": "BUY", "code": None, "rule": AIAD_RULE},          # not an allowed label
+    {"label": "SUPPORTED", "code": None, "rule": ""},           # no rule
+    {"label": "SUPPORTED", "code": 5, "rule": AIAD_RULE},       # malformed code
+    {"code": None, "rule": AIAD_RULE},                           # no label
+])
+def test_missing_or_malformed_assessment_falls_back_to_mia_rule(repo, assessment):
+    result = _ok(contradictions=["VWAP below"])
+    if assessment is not None:
+        result["assessment"] = assessment
+    assert av.assess_with_rule(result) == ("CONTRADICTED", None, av.ASSESSMENT_RULE)
+    assert av.assess_with_rule(result, idea=True) == ("CONTRADICTED", None, av.IDEA_ASSESSMENT_RULE)
+    row = _run(repo, lambda req: httpx.Response(200, json={"job_id": "j", "status": "done", "result": result}))
+    assert row["status"] == "CONTRADICTED" and row["result"]["assessment_rule"] == av.ASSESSMENT_RULE

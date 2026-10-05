@@ -140,6 +140,58 @@ def _cosine_similarity(left: Iterable[float], right: Iterable[float]) -> float:
     return max(0.0, min(1.0, numerator / (left_norm * right_norm)))
 
 
+# T-194: words that carry no content in a search query (the stop list measured in T-118's bm25 arm).
+_QUERY_STOPWORDS = frozenset({
+    "the", "a", "an", "and", "or", "is", "in", "on", "at", "of", "to", "for", "by", "with", "latest",
+    "recent", "update", "updates", "what", "which", "who", "how", "why", "when", "where", "does", "do",
+    "can", "may", "be", "it", "are", "this", "that", "from", "as", "its", "we", "our", "should", "there",
+})
+# bm25() column weights for rag_chunks_fts(chunk_text, title, symbol, source_type, source_name, url, published_at):
+# rank on the text, title and symbol only; a hit in a URL or a date string is not relevance.
+_BM25_WEIGHTS = "1.0, 1.0, 1.0, 0.0, 0.0, 0.0, 0.0"
+
+
+def _fts_match_query(query: str) -> str:
+    """OR of quoted meaningful query words (tokens are [a-z0-9]+, so quoting is always valid FTS5)."""
+    words = [t for t in _tokenize(query) if t not in _QUERY_STOPWORDS][:12]
+    return " OR ".join(f'"{w}"' for w in dict.fromkeys(words))
+
+
+def _normalize_bm25(raw: dict[int, float]) -> dict[int, float]:
+    """FTS5 bm25() is negative (more negative = better). Map to [0, 1] relative to the best hit of this query."""
+    relevance = {key: max(0.0, -value) for key, value in raw.items()}
+    best = max(relevance.values(), default=0.0)
+    return {key: (value / best if best > 0 else 0.0) for key, value in relevance.items()}
+
+
+def _apply_memory_bm25(candidates: list[dict], match: str) -> None:
+    """BM25 for point-in-time candidates (built from revisions, so not in rag_chunks_fts).
+
+    Uses a private in-memory FTS5 table over exactly these candidates; no file is opened.
+    Candidates that do not match get 0. Leaves bm25=None when FTS5 is unavailable.
+    """
+    if not candidates or not match:
+        return
+    try:
+        memory = sqlite3.connect(":memory:")
+    except sqlite3.Error:
+        return
+    try:
+        memory.execute("CREATE VIRTUAL TABLE h USING fts5(chunk_text, title, symbol)")
+        memory.executemany(
+            "INSERT INTO h(rowid, chunk_text, title, symbol) VALUES (?,?,?,?)",
+            [(i, c["chunkText"], c.get("title") or "", c.get("symbol") or "") for i, c in enumerate(candidates)],
+        )
+        raw = dict(memory.execute("SELECT rowid, bm25(h) FROM h WHERE h MATCH ?", (match,)).fetchall())
+    except sqlite3.OperationalError:
+        return
+    finally:
+        memory.close()
+    relevance = _normalize_bm25(raw)
+    for i, candidate in enumerate(candidates):
+        candidate["bm25"] = relevance.get(i, 0.0)
+
+
 def _freshness_score(published_at: str | None, as_of: datetime | None = None) -> float:
     if not published_at:
         return 0.0
@@ -156,7 +208,7 @@ def _freshness_score(published_at: str | None, as_of: datetime | None = None) ->
 
 def _cache_key(query: str, symbol: str | None, source_type: str | None, limit: int, as_of: str | None = None) -> str:
     payload = {
-        "retrieval_version": "revision-aware-v3",
+        "retrieval_version": "revision-aware-v4-bm25",
         "as_of": as_of,
         "query": _normalize_text(query),
         "symbol": _normalize_text(symbol or ""),
@@ -583,17 +635,16 @@ def _fetch_candidates(query: str, symbol: str | None, source_type: str | None, l
         params.append(source_type)
 
     if as_of:
-        return _historical_candidates(query, symbol, source_type, limit, as_of)
+        candidates = _historical_candidates(query, symbol, source_type, limit, as_of)
+        _apply_memory_bm25(candidates, _fts_match_query(query_text))  # T-194: same BM25 ranking at a past time
+        return candidates
 
     if _FTS_ENABLED and query_text:
-        # Strip common stopwords; use FTS5 OR so any token can match.
-        _STOPWORDS = {"the", "a", "an", "and", "or", "is", "in", "on", "at", "of",
-                      "to", "for", "by", "with", "latest", "recent", "update", "updates"}
-        meaningful = [t for t in _tokenize(query_text)[:12] if t not in _STOPWORDS]
-        fts_query = " OR ".join(meaningful) if meaningful else ""
+        # T-194: rank by FTS5 bm25() (OR of meaningful words), not by updated_at.
+        fts_query = _fts_match_query(query_text)
         if fts_query:
             fts_params: list[str] = []
-            fts_where = ["c.chunk_id IN (SELECT rowid FROM rag_chunks_fts WHERE rag_chunks_fts MATCH ?)"]
+            fts_where = ["rag_chunks_fts MATCH ?"]
             fts_params.append(fts_query)
             if symbol:
                 fts_where.append("LOWER(c.symbol) = ?")
@@ -607,11 +658,13 @@ def _fetch_candidates(query: str, symbol: str | None, source_type: str | None, l
                         f"""
                         SELECT c.chunk_id, c.document_id, c.chunk_index, c.chunk_text, c.symbol, c.source_type,
                                c.source_name, c.url, c.published_at, c.metadata_json, c.embedding_json,
-                               c.token_count, c.updated_at, d.title, d.content_hash
-                        FROM rag_chunks c
+                               c.token_count, c.updated_at, d.title, d.content_hash,
+                               bm25(rag_chunks_fts, {_BM25_WEIGHTS}) AS rank
+                        FROM rag_chunks_fts
+                        JOIN rag_chunks c ON c.chunk_id = rag_chunks_fts.rowid
                         JOIN rag_documents d ON d.document_id = c.document_id
                         WHERE {' AND '.join(fts_where)}
-                        ORDER BY c.updated_at DESC
+                        ORDER BY rank ASC, c.updated_at DESC
                         LIMIT ?
                         """,
                         (*fts_params, max(20, limit * 10)),
@@ -620,10 +673,8 @@ def _fetch_candidates(query: str, symbol: str | None, source_type: str | None, l
                 if _is_locked_error(exc) or _is_missing_table_error(exc):
                     return []
                 raise
-            scored = []
-            for row in rows:
-                scored.append(_row_to_candidate(row, bm25_score=1.0))
-            return scored
+            relevance = _normalize_bm25({int(row[0]): float(row[15]) for row in rows})
+            return [_row_to_candidate(row, bm25_score=relevance[int(row[0])]) for row in rows]
 
     try:
         with _connect_db(timeout=_DB_READ_TIMEOUT_SECONDS) as conn:
@@ -684,7 +735,7 @@ def search_knowledge(
             "count": 0,
             "results": [],
             "cache": {"hit": False, "key": cache_key},
-            "retrieval": {"version": "revision-aware-v3", "asOf": as_of_iso, "ftsEnabled": _FTS_ENABLED, "corpusDocuments": metrics["documents"]["count"], "corpusChunks": metrics["documents"]["chunks"]},
+            "retrieval": {"version": "revision-aware-v4-bm25", "asOf": as_of_iso, "ftsEnabled": _FTS_ENABLED, "corpusDocuments": metrics["documents"]["count"], "corpusChunks": metrics["documents"]["chunks"]},
         }
         _store_cached_result(cache_key, query, {"symbol": symbol, "source_type": source_type, "limit": limit}, result)
         return result
@@ -704,15 +755,27 @@ def search_knowledge(
         freshness = _freshness_score(candidate.get("publishedAt") or candidate.get("updatedAt"), cutoff)
         symbol_boost = 0.12 if symbol and candidate.get("symbol") == symbol else 0.0
         source_boost = 0.06 if candidate.get("sourceType") in {"market_news", "market_event"} else 0.03
-        bm25_boost = 0.18 if candidate.get("bm25") is not None else 0.0
-        score = (
-            vector_score * 0.38
-            + lexical_overlap * 0.28
-            + freshness * 0.16
-            + symbol_boost
-            + source_boost
-            + bm25_boost
-        )
+        bm25 = candidate.get("bm25")
+        if bm25 is not None:
+            # T-194: BM25 relevance (normalized to this query's best hit) leads; the hashed vector is only a
+            # tie-breaker (T-118: on its own it is close to random).
+            score = (
+                bm25 * 0.55
+                + lexical_overlap * 0.12
+                + freshness * 0.12
+                + vector_score * 0.03
+                + symbol_boost
+                + source_boost
+            )
+        else:
+            # No FTS query (stopwords only) or FTS5 unavailable: the earlier blend.
+            score = (
+                vector_score * 0.38
+                + lexical_overlap * 0.28
+                + freshness * 0.16
+                + symbol_boost
+                + source_boost
+            )
         candidate["score"] = round(min(1.0, score), 4)
         candidate["confidence"] = round(min(100.0, max(0.0, candidate["score"] * 100)), 1)
         scored.append(candidate)
@@ -765,7 +828,7 @@ def search_knowledge(
         "results": results,
         "cache": {"hit": False, "key": cache_key},
         "retrieval": {
-            "version": "revision-aware-v3",
+            "version": "revision-aware-v4-bm25",
             "asOf": as_of_iso,
             "ftsEnabled": _FTS_ENABLED,
             "corpusDocuments": metrics["documents"]["count"],

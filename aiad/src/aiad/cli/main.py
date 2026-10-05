@@ -268,6 +268,26 @@ def attach(root: str = typer.Argument(..., help="Repository root to attach (read
 
 
 @app.command()
+def detach(root: str = typer.Argument(..., help="Attached repository root (or project id) to forget")) -> None:
+    """Remove an attached project and its index. The repository itself is never touched."""
+    from aiad.context.repository import IndexFailure, RepositoryIndex
+
+    if not (default_data_dir() / "repo-index" / "repository-index.sqlite3").exists():
+        typer.echo("No projects attached.")
+        raise typer.Exit(1)
+    index = RepositoryIndex(default_data_dir() / "repo-index")
+    try:
+        project = index.detach(root)
+    except IndexFailure as exc:
+        typer.echo(f"Cannot detach: {exc}")
+        raise typer.Exit(1) from exc
+    finally:
+        index.close()
+    typer.echo(f"Detached {project.root}")
+    typer.echo(f"Project : {project.project_id}")
+
+
+@app.command()
 def projects() -> None:
     """List attached projects."""
     from aiad.context.repository import RepositoryIndex

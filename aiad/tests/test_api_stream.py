@@ -151,6 +151,18 @@ def test_projects_empty_then_lists_attached(client):
     idx.close()
     rows = c.get("/v1/projects", headers=H).json()["projects"]
     assert [r["project_id"] for r in rows] == [pid] and rows[0]["files"] == 1
+    assert rows[0]["indexed_at"]  # T-156: the UI defaults to the most recently indexed project
+
+
+def test_projects_report_indexed_at_none_for_never_indexed(client):
+    c, tmp = client
+    repo = tmp / "stale"
+    repo.mkdir()
+    idx = RepositoryIndex(tmp / "repo-index")
+    idx.attach(repo)
+    idx.close()
+    rows = c.get("/v1/projects", headers=H).json()["projects"]
+    assert rows[0]["files"] == 0 and rows[0]["indexed_at"] is None
 
 
 def test_propose_unknown_project_is_a_clean_error_event(client):

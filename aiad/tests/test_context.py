@@ -400,3 +400,69 @@ def test_disappearing_file_cannot_trigger_partial_deletion(repository, monkeypat
     with pytest.raises(IndexFailure, match="FILESYSTEM_ERROR"):
         index.index(project.project_id)
     assert index.conn.execute("SELECT COUNT(*) FROM files").fetchone()[0] == 2
+
+
+# ---- T-156 detach and indexed_at ----
+
+def test_index_records_indexed_at_and_detach_removes_entry(repository):
+    root, index, project = repository
+    assert project.indexed_at is None
+    index.index(project.project_id)
+    assert index.project(project.project_id).indexed_at is not None
+    removed = index.detach(root)
+    assert removed.project_id == project.project_id
+    for table in ("projects", "files", "skips"):
+        assert index.conn.execute(
+            f"SELECT COUNT(*) FROM {table} WHERE project_id=?", (project.project_id,)
+        ).fetchone()[0] == 0
+    if index.fts:
+        assert index.conn.execute(
+            "SELECT COUNT(*) FROM file_search WHERE project_id=?", (project.project_id,)
+        ).fetchone()[0] == 0
+    with pytest.raises(IndexFailure, match="UNKNOWN_PROJECT"):
+        index.project(project.project_id)
+    assert (root / "module.py").exists()  # the repository itself is untouched
+    with pytest.raises(IndexFailure, match="UNKNOWN_PROJECT"):
+        index.detach(root)
+
+
+def test_detach_stale_root_that_no_longer_exists_and_by_project_id(tmp_path):
+    index = RepositoryIndex(tmp_path / "state")
+    try:
+        gone = tmp_path / "gone"
+        gone.mkdir()
+        stale = index.attach(gone)
+        gone.rmdir()
+        assert index.detach(str(gone)).project_id == stale.project_id
+        other = tmp_path / "other"
+        other.mkdir()
+        kept = index.attach(other)
+        third = tmp_path / "third"
+        third.mkdir()
+        by_id = index.attach(third)
+        assert index.detach(by_id.project_id).root == by_id.root
+        assert index.project(kept.project_id).root == kept.root
+    finally:
+        index.close()
+
+
+def test_cli_detach(tmp_path, monkeypatch):
+    from typer.testing import CliRunner
+
+    from aiad.cli import main
+
+    monkeypatch.setenv("AIAD_DATA_DIR", str(tmp_path / "data"))
+    root = tmp_path / "repo"
+    root.mkdir()
+    (root / "a.py").write_bytes(b"x = 1\n")
+    runner = CliRunner()
+    missing = runner.invoke(main.app, ["detach", str(root)])
+    assert missing.exit_code == 1
+    assert runner.invoke(main.app, ["attach", str(root)]).exit_code == 0
+    result = runner.invoke(main.app, ["detach", str(root)])
+    assert result.exit_code == 0, result.output
+    assert "Detached" in result.output
+    again = runner.invoke(main.app, ["detach", str(root)])
+    assert again.exit_code == 1 and "UNKNOWN_PROJECT" in again.output
+    listing = runner.invoke(main.app, ["projects"])
+    assert str(root) not in listing.output
