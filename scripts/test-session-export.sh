@@ -99,15 +99,16 @@ check "missing notifications DB reported, not fatal" "grep -q 'notifications.sql
 python3 "$PY" export --date "$D" "$OUT" > /dev/null 2>&1; rc=$?
 check "export refuses to overwrite an existing file" "[ $rc -ne 0 ]"
 
-# Refusal: a secret-looking file inside an exported folder stops the export (exit 3) and writes nothing.
+# Exclusion: a secret-looking file or a symlink inside an exported folder is left out (listed by name only); the
+# export still succeeds and the archive never contains it.
 echo x > "$APP/replay_lab/data/live_sessions/$D/kite_token.json"
-python3 "$PY" export --date "$D" "$T/out/refused.tgz" > "$T/refuse.log" 2>&1; rc=$?
-check "secret-looking path refused (exit 3), no archive written" "[ $rc -eq 3 ] && [ ! -e '$T/out/refused.tgz' ] && grep -q kite_token '$T/refuse.log'"
-rm "$APP/replay_lab/data/live_sessions/$D/kite_token.json"
 ln -s "$APP/athena/app/ai/.env.local" "$APP/athena/app/ai/data/session/$D/link"
-python3 "$PY" export --date "$D" "$T/out/link.tgz" > /dev/null 2>&1; rc=$?
-check "symlink inside an exported folder refused" "[ $rc -eq 3 ] && [ ! -e '$T/out/link.tgz' ]"
-rm "$APP/athena/app/ai/data/session/$D/link"
+python3 "$PY" export --date "$D" "$T/out/excluded.tgz" > "$T/refuse.log" 2>&1; rc=$?
+check "secret-looking file and symlink left out, export still written" "[ $rc -eq 0 ] && [ -s '$T/out/excluded.tgz' ] && grep -q 'kite_token' '$T/refuse.log' && grep -q 'link (symlink)' '$T/refuse.log'"
+check "excluded entries absent from the archive" "! tar -tzf '$T/out/excluded.tgz' | grep -qE 'kite_token|/link$'"
+check "excluded entries named in the manifest" "tar -xzOf '$T/out/excluded.tgz' --wildcards '*/manifest.json' | grep -q kite_token"
+rm -f "$T/out/excluded.tgz"
+rm "$APP/replay_lab/data/live_sessions/$D/kite_token.json" "$APP/athena/app/ai/data/session/$D/link"
 
 check "journal redaction masks credential-like values" "python3 - '$PY' <<'PY'
 import importlib.util, sys

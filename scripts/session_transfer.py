@@ -252,20 +252,24 @@ def export(args) -> None:
         files = []
         for p in sorted(x for x in stage.rglob("*") if x.is_file() or x.is_symlink()):
             rel = p.relative_to(stage).as_posix()
-            if p.is_symlink():
-                refused.append(f"{rel} (symlink)"); continue
-            if SECRET.search(rel):
-                refused.append(rel); continue
+            if p.is_symlink() or SECRET.search(rel):
+                # Left out, never exported: a secret-looking name or a symlink is dropped from the archive and
+                # listed (name only) in the manifest, instead of failing the whole export (5 Oct, RTX 5070 Ti).
+                refused.append(f"{rel} (symlink)" if p.is_symlink() else rel)
+                p.unlink()
+                continue
             files.append({"path": rel, "sha256": sha256(p), "bytes": p.stat().st_size})
         if refused:
-            die("refusing to export; these paths look like secrets or symlinks:\n  " + "\n  ".join(refused), 3)
+            print("  [SKIP] left out of the export (secret-looking name or symlink; never exported):")
+            for item in refused:
+                print(f"         {item}")
 
         commit = subprocess.run(["git", "-c", "safe.directory=*", "-C", str(cfg["app_dir"]), "rev-parse", "HEAD"],
                                 capture_output=True, text=True).stdout.strip() or "unknown"
         manifest = {"format": FORMAT, "hostname": socket.gethostname(), "session_date": day,
                     "created_at": datetime.now(IST).isoformat(timespec="seconds"), "git_commit": commit,
                     "app_dir": str(cfg["app_dir"]), "sources": sources, "databases": databases,
-                    "journal": jnote, "missing": missing, "contains_personal_data": True,
+                    "journal": jnote, "missing": missing, "excluded": refused, "contains_personal_data": True,
                     "note": "Account/trade data of the operator. Do not share or commit.", "files": files}
         (stage / "manifest.json").write_text(json.dumps(manifest, indent=1), encoding="utf-8")
 
