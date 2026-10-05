@@ -1,0 +1,381 @@
+import asyncio
+import json
+import logging
+import re
+import time
+from datetime import datetime, timedelta, timezone
+from pathlib import Path
+from types import SimpleNamespace
+
+import pytest
+
+from signal_engine import collector as col
+from signal_engine.bars import BarBuilder, IST
+from signal_engine.collector import (Collector, GapTracker, KiteTickerAdapter, NoUniverse, Universe, load_universe,
+                                     read_credentials, tick_from_kite)
+from signal_engine.spool import SpoolWriter, read_ack, replay_spool
+from signal_engine.types import Tick
+
+try:
+    from .fake_ticker import FakeTicker, ist, kite_tick, random_walk
+except ImportError:                                                     # pragma: no cover
+    from fake_ticker import FakeTicker, ist, kite_tick, random_walk
+
+UTC = timezone.utc
+TOKEN_VALUE = "SECRET-ACCESS-TOKEN-123"
+
+
+def make_cfg(**ws):
+    w = dict(connections=1, reconnect_interval_s=0.05, stale_after_s=5.0, mode="full", reconnect_tries=50)
+    w.update(ws)
+    return SimpleNamespace(ws=SimpleNamespace(**w))
+
+
+UNI = Universe({"AAA": 11, "BBB": 22, "NIFTY 50": 99}, {"NIFTY 50": 77}, {"AAA": "STOCK", "BBB": "STOCK", "NIFTY 50": "INDEX"})
+
+
+def make(tmp_path, port=None, cfg=None, **kw):
+    port = port or FakeTicker()
+    kw.setdefault("credentials", lambda: ("key", TOKEN_VALUE))
+    kw.setdefault("in_session", lambda now: True)
+    kw.setdefault("poll_s", 0.01)
+    kw.setdefault("session_retry_s", 0.1)
+    kw.setdefault("backoff_max_s", 0.2)
+    spool = SpoolWriter(tmp_path, fsync_every_s=0)
+    return Collector(cfg or make_cfg(), port, spool, UNI, **kw), port, spool
+
+
+async def run_with(c, sink, driver):
+    task = asyncio.create_task(c.run(sink))
+    try:
+        await driver()
+    finally:
+        c.stop()
+        await asyncio.wait_for(task, 5)
+
+
+async def until(pred, timeout=3.0):
+    end = time.monotonic() + timeout
+    while time.monotonic() < end:
+        if pred():
+            return True
+        await asyncio.sleep(0.01)
+    return False
+
+
+# ------------------------------------------------------------------ basics
+def test_ticks_flow_spool_first_then_ack(tmp_path):
+    c, fake, spool = make(tmp_path)
+    got = []
+    walk = random_walk(11, ist(2026, 10, 6, 9, 15), 3) + random_walk(22, ist(2026, 10, 6, 9, 15), 3, seed=3)
+
+    async def drive():
+        assert await until(lambda: fake.running)
+        fake.push(walk + [kite_tick(555, ist(2026, 10, 6, 9, 15), 1.0, 1)])      # unknown token is dropped
+        assert await until(lambda: len(got) == len(walk))
+
+    asyncio.run(run_with(c, got.append, drive))
+    day = datetime.now(IST).date()
+    assert fake.tokens == [11, 22, 77, 99]                                      # one subscription, stocks+index+FUT
+    assert len(list(replay_spool(tmp_path, day))) == len(walk)
+    assert read_ack(tmp_path, day) == spool.last_seq == len(walk)
+    s = c.stats()
+    assert s["unknown_tokens"] == 1 and s["ws"]["state"] == "connected" and s["ticks_in"] == len(walk)
+    assert {t.symbol for t in got} == {"AAA", "BBB"} and got[0].prev_close == 1000.0
+
+
+def test_fut_token_ticks_carry_the_fut_suffix(tmp_path):
+    c, fake, _ = make(tmp_path)
+    got = []
+
+    async def drive():
+        assert await until(lambda: fake.running)
+        fake.push([kite_tick(77, ist(2026, 10, 6, 9, 15, 4), 24010.0, 5000)])
+        assert await until(lambda: got)
+
+    asyncio.run(run_with(c, got.append, drive))
+    assert got[0].symbol == "NIFTY 50::FUT" and got[0].volume_cum == 5000
+
+
+def test_one_connection_is_asserted(tmp_path):
+    with pytest.raises(ValueError):
+        make(tmp_path, cfg=make_cfg(connections=2))
+
+
+def test_queue_overflow_drops_oldest_and_counts(tmp_path):
+    c, fake, _ = make(tmp_path, max_queue=10)
+    for i in range(5):
+        c._on_tick([kite_tick(11, ist(2026, 10, 6, 9, 15, i), 100.0 + i, i) for i in range(4)])
+    assert c.dropped == 12 and c._depth == 8
+
+
+def test_tick_conversion_handles_naive_exchange_time_as_host_local():
+    local = datetime(2026, 10, 6, 9, 15, 7)                                     # what KiteTicker hands out
+    t = tick_from_kite(kite_tick(11, local, 101.5, 10, prev_close=100.0), "AAA", datetime.now(UTC))
+    assert t.ts_exchange == local.astimezone(UTC) and t.prev_close == 100.0
+    assert tick_from_kite({"instrument_token": 1, "last_price": 0}, "A", datetime.now(UTC)) is None
+    assert tick_from_kite({"instrument_token": 1, "last_price": float("nan")}, "A", datetime.now(UTC)) is None
+
+
+# ------------------------------------------------------------------ reconnect and gaps
+def test_drop_and_reconnect_records_gap_without_duplicate_bars(tmp_path):
+    events = []
+    c, fake, _ = make(tmp_path, on_gap=events.append)
+    got = []
+    first = random_walk(11, ist(2026, 10, 6, 9, 15), 4)
+    second = random_walk(11, ist(2026, 10, 6, 9, 15), 10, skip=(4, 5, 6))[len(first):]   # minutes 4-6 lost for good
+    ages = {}
+
+    async def drive():
+        assert await until(lambda: fake.running)
+        fake.push(first)
+        assert await until(lambda: len(got) == len(first))
+        fake.drop()
+        await asyncio.sleep(0.2)
+        ages["during"] = c.stats()["last_tick_age_s"]
+        assert c.stats()["ws"]["state"] == "disconnected"
+        fake.reconnect()
+        assert await until(lambda: c.stats()["ws"]["state"] == "connected")
+        fake.push(second)
+        assert await until(lambda: len(got) == len(first) + len(second))
+        ages["after"] = c.stats()["last_tick_age_s"]
+
+    asyncio.run(run_with(c, got.append, drive))
+    assert ages["during"] >= 0.15 and ages["after"] < ages["during"]            # age rises, then resets
+    assert fake.started == 1 and c.stats()["ws"]["reconnects_today"] == 1
+    (ev,) = events
+    assert ev.seconds >= 0.15 and ev.symbols == ("AAA",)
+    assert c.gap_open_symbols == {"AAA"}
+    c.clear_gap(["AAA"])
+    assert c.gap_open_symbols == set()
+    bb = BarBuilder("AAA")
+    bars = []
+    for t in got:
+        bars += bb.on_tick(t)
+    bars += bb.flush(ist(2026, 10, 6, 9, 30))
+    opens = [b.ts_open.minute - 15 for b in bars]
+    assert opens == sorted(set(opens)) and opens == [0, 1, 2, 3, 7, 8, 9]       # nothing duplicated, gap minutes absent
+
+
+def test_gap_tracker_ignores_outages_outside_the_session_and_lists_minutes():
+    t0 = datetime(2026, 10, 6, 9, 20, 30, tzinfo=IST).timestamp()
+    g = GapTracker()
+    g.mark_lost(t0)
+    ev = g.mark_restored(t0 + 140, ["B", "A"])
+    assert ev.symbols == ("A", "B") and [m.minute for m in ev.minutes] == [20, 21, 22]
+    night = datetime(2026, 10, 6, 21, 0, tzinfo=IST).timestamp()
+    g.mark_lost(night)
+    assert g.mark_restored(night + 600, ["A"]) is None
+
+
+def test_noreconnect_recreates_the_port_with_backoff_and_never_two_at_once(tmp_path):
+    c, fake, _ = make(tmp_path)
+    got = []
+
+    async def drive():
+        assert await until(lambda: fake.running)
+        fake.give_up()
+        assert await until(lambda: fake.started == 2, 3)
+        fake.push([kite_tick(11, ist(2026, 10, 6, 9, 15, 5), 100.0, 5)])
+        assert await until(lambda: got)
+
+    asyncio.run(run_with(c, got.append, drive))
+    assert fake.stopped >= 1 and fake.max_concurrent == 1                       # FakeTicker asserts on overlap
+    assert c.stats()["ws"]["reconnects_today"] == 1
+
+
+def test_silent_connection_in_session_is_restarted_by_the_watchdog(tmp_path):
+    c, fake, _ = make(tmp_path, cfg=make_cfg(stale_after_s=0.15))
+
+    async def drive():
+        assert await until(lambda: fake.started >= 2, 3)
+
+    asyncio.run(run_with(c, lambda t: None, drive))
+    assert fake.started >= 2
+
+
+def test_invalid_session_waits_and_picks_up_a_new_token_without_logging_in(tmp_path):
+    creds = [(None, None)]
+    c, fake, _ = make(tmp_path, credentials=lambda: creds[0])
+
+    async def drive():
+        assert await until(lambda: c.stats()["reason"] == "KITE_SESSION_INVALID")
+        assert fake.started == 0
+        creds[0] = ("key", "new-token")                                          # Athena re-login replaced the file
+        assert await until(lambda: fake.started == 1, 3)
+        assert await until(lambda: c.stats()["reason"] == "OK")
+
+    asyncio.run(run_with(c, lambda t: None, drive))
+
+
+# ------------------------------------------------------------------ crash between spool write and ack
+class CrashNow(BaseException):
+    pass
+
+
+def test_crash_between_spool_write_and_ack_loses_nothing(tmp_path):
+    walk = random_walk(11, ist(2026, 10, 6, 9, 15), 12, per_min=5)
+    direct = BarBuilder("AAA")
+    expect = []
+    for d in walk:
+        expect += direct.on_tick(tick_from_kite(d, "AAA", datetime.now(UTC)))
+    expect += direct.flush(ist(2026, 10, 6, 9, 40))
+
+    c, fake, _ = make(tmp_path)
+    seen = []
+
+    def sink(t):
+        if len(seen) == 40:
+            raise CrashNow()                                                      # spooled, never acked
+        seen.append(t)
+
+    async def drive():
+        assert await until(lambda: fake.running)
+        fake.push(walk[:30])
+        assert await until(lambda: len(seen) == 30)
+        fake.push(walk[30:])
+        await asyncio.sleep(1.0)
+
+    with pytest.raises(CrashNow):
+        asyncio.run(run_with(c, sink, drive))
+
+    day = datetime.now(IST).date()
+    assert read_ack(tmp_path, day) == 30                                          # only the first batch was acknowledged
+    # --- restart: a new process, a new writer on the same spool
+    c2, _f2, spool2 = make(tmp_path)
+    assert spool2.last_seq == 0
+    tail = []
+    assert c2.recover(tail.append, day, only_unacked=True) == len(walk) - 30
+    full = []
+    assert c2.recover(full.append, day) == len(walk)
+    assert spool2.append(full[0]) == len(walk) + 1                                # sequence resumes, not restarts
+    bb = BarBuilder("AAA")
+    rebuilt = []
+    for t in full:
+        rebuilt += bb.on_tick(t)
+    rebuilt += bb.flush(ist(2026, 10, 6, 9, 40))
+    assert rebuilt == expect and len({b.ts_open for b in rebuilt}) == len(rebuilt)
+
+
+# ------------------------------------------------------------------ credentials and secrecy
+class FakeKT:
+    instances = []
+    MODE_FULL = "full"
+
+    def __init__(self, api_key, token, **kw):
+        self.args = (api_key, token, kw)
+        self.calls = []
+        FakeKT.instances.append(self)
+
+    def connect(self, threaded=False):
+        self.calls.append("connect")
+
+    def subscribe(self, tokens):
+        self.calls.append(("subscribe", tokens))
+
+    def set_mode(self, mode, tokens):
+        self.calls.append(("mode", mode, tokens))
+
+    def close(self):
+        self.calls.append("close")
+
+
+def test_adapter_rereads_the_token_file_on_every_connect_and_never_logs_it(tmp_path, caplog):
+    env = tmp_path / ".env.local"
+    env.write_text("ZERODHA_API_KEY=k1\nZERODHA_ACCESS_TOKEN=tok-one\n")
+    FakeKT.instances.clear()
+    states = []
+    ad = KiteTickerAdapter(credentials=lambda: read_credentials(env), ticker_factory=FakeKT, reconnect_interval_s=5)
+    with caplog.at_level(logging.DEBUG):
+        ad.start([1, 2], lambda t: None, lambda s, d: states.append((s, d)))
+        kt1 = FakeKT.instances[-1]
+        kt1.on_connect(kt1, {})
+        assert ("subscribe", [1, 2]) in kt1.calls and ("mode", "full", [1, 2]) in kt1.calls
+        kt1.on_close(kt1, 1006, "closed access_token=tok-one&api_key=k1")
+        ad.stop()
+        env.write_text("ZERODHA_API_KEY=k1\nZERODHA_ACCESS_TOKEN=tok-two\n")
+        ad.start([1, 2], lambda t: None, lambda s, d: states.append((s, d)))
+    kt2 = FakeKT.instances[-1]
+    assert kt1.args[:2] == ("k1", "tok-one") and kt2.args[:2] == ("k1", "tok-two")
+    assert kt1.args[2]["reconnect"] is True and kt1.args[2]["reconnect_max_tries"] == 50
+    assert "close" in kt1.calls
+    text = " ".join(f"{s} {d}" for s, d in states) + caplog.text
+    assert "tok-one" not in text and "tok-two" not in text
+    assert ("connected", "") in states and any(s == "disconnected" for s, _ in states)
+
+
+def test_adapter_maps_403_to_session_invalid_and_missing_token(tmp_path):
+    states = []
+    FakeKT.instances.clear()
+    ad = KiteTickerAdapter(credentials=lambda: ("k", "t"), ticker_factory=FakeKT)
+    ad.start([1], lambda t: None, lambda s, d: states.append(s))
+    kt = FakeKT.instances[-1]
+    kt.on_close(kt, 1006, "WebSocket connection upgrade failed (403 - Forbidden)")
+    kt.on_noreconnect(kt)
+    assert states == ["session_invalid", "noreconnect"]
+    ad2 = KiteTickerAdapter(credentials=lambda: (None, None), ticker_factory=FakeKT)
+    ad2.start([1], lambda t: None, lambda s, d: states.append(s))
+    assert states[-1] == "session_invalid" and len(FakeKT.instances) == 1
+
+
+def test_stats_and_logs_never_contain_the_token(tmp_path, caplog):
+    c, fake, _ = make(tmp_path)
+
+    async def drive():
+        assert await until(lambda: fake.running)
+        fake.drop(f"1006 failed access_token={TOKEN_VALUE}")
+        await asyncio.sleep(0.1)
+
+    with caplog.at_level(logging.DEBUG):
+        asyncio.run(run_with(c, lambda t: None, drive))
+    assert TOKEN_VALUE not in json.dumps(c.stats()) and TOKEN_VALUE not in caplog.text
+    for rec in caplog.records:
+        assert TOKEN_VALUE not in json.dumps(getattr(rec, "athena_fields", {}), default=str)
+
+
+def test_read_credentials_reads_file_and_falls_back_to_environment(tmp_path, monkeypatch):
+    f = tmp_path / "e"
+    f.write_text("export ZERODHA_API_KEY='abc'\nKITE_ACCESS_TOKEN=\"xyz\"\n")
+    assert read_credentials(f) == ("abc", "xyz")
+    monkeypatch.setenv("KITE_API_KEY", "ek")
+    monkeypatch.delenv("KITE_ACCESS_TOKEN", raising=False)
+    assert read_credentials(tmp_path / "missing") == ("ek", None)
+
+
+# ------------------------------------------------------------------ universe
+def test_load_universe_from_history_headers_and_fut_csv(tmp_path):
+    hist = tmp_path / "minute_history" / "minute"
+    hist.mkdir(parents=True)
+    for sym, kind, tok in (("RELIANCE", "STOCK", 738561), ("TCS", "STOCK", 2953217), ("NIFTY 50", "INDEX", 256265),
+                           ("NIFTY BANK", "INDEX", 260105), ("NIFTY IT", "INDEX", 259849)):
+        (hist / f"{sym.replace(' ', '_')}.json").write_text(json.dumps(
+            {"symbol": sym, "kind": kind, "instrument_token": tok, "interval": "minute", "candles": [[1, 2, 3, 4, 5, 6]]}))
+    cache = tmp_path / "cache"
+    cache.mkdir()
+    (cache / "instruments-NFO-2026-10-05.csv").write_text(
+        "instrument_token,exchange_token,tradingsymbol,name,last_price,expiry,strike,tick_size,lot_size,instrument_type,segment,exchange\n"
+        "1001,1,NIFTY26OCTFUT,NIFTY,0,2026-10-27,0,0.05,75,FUT,NFO-FUT,NFO\n"
+        "1002,2,NIFTY26NOVFUT,NIFTY,0,2026-11-24,0,0.05,75,FUT,NFO-FUT,NFO\n"
+        "1003,3,NIFTY26SEPFUT,NIFTY,0,2026-09-29,0,0.05,75,FUT,NFO-FUT,NFO\n"
+        "1004,4,BANKNIFTY26OCTFUT,BANKNIFTY,0,2026-10-27,0,0.05,35,FUT,NFO-FUT,NFO\n")
+    cfg = SimpleNamespace(universe=SimpleNamespace(indices=("NIFTY 50", "NIFTY BANK"), stocks="fno_all", max_symbols=300))
+    u = load_universe(cfg, tmp_path, cache, history_dir=hist, today=datetime(2026, 10, 6).date())
+    assert u.tokens == {"NIFTY 50": 256265, "NIFTY BANK": 260105, "RELIANCE": 738561, "TCS": 2953217}
+    assert u.volume_token == {"NIFTY 50": 1001, "NIFTY BANK": 1004}              # nearest unexpired expiry
+    assert u.token_symbols()[1001] == "NIFTY 50::FUT" and u.kinds["RELIANCE"] == "STOCK"
+    cfg.universe.max_symbols = 3
+    assert len(load_universe(cfg, tmp_path, None, history_dir=hist).tokens) == 3
+    assert load_universe(cfg, tmp_path, None, history_dir=hist).volume_token == {}   # no cache: volume unknown
+    with pytest.raises(NoUniverse):
+        load_universe(cfg, tmp_path, None, history_dir=tmp_path / "nothing")
+
+
+# ------------------------------------------------------------------ package rules
+def test_no_order_api_and_no_other_service_imports_in_the_package():
+    pkg = Path(col.__file__).parent
+    bad_call = re.compile("place" + "_order|modify" + "_order|cancel" + "_order")
+    bad_import = re.compile(r"^\s*(from|import)\s+(orchestrator|athena|insight_data|replay_lab|trade_tracker)\b", re.M)
+    for f in pkg.glob("*.py"):
+        text = f.read_text(encoding="utf-8")
+        assert not bad_call.search(text), f.name
+        assert not bad_import.search(text), f.name

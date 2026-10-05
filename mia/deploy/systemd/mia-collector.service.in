@@ -1,0 +1,48 @@
+[Unit]
+Description=MIA signal engine: Kite WebSocket collector, 44/200 EMA pullback rules, observe-only by default (:8005, R-084)
+After=network-online.target mia-athena.service mia-orchestrator.service
+Wants=network-online.target
+PartOf=mia.target
+StartLimitBurst=5
+StartLimitIntervalSec=300
+
+[Service]
+Type=simple
+User=@USER@
+Group=@USER@
+# T-215: databases, Parquet, spool and logs are 0640/0750, never world-readable or writable.
+UMask=0027
+WorkingDirectory=@APP_DIR@
+EnvironmentFile=-/etc/mia/orchestrator.env
+Environment=PYTHONPATH=@APP_DIR@
+Environment=PYTHONUNBUFFERED=1
+# CPU only (user rule, R-084): a ~10 GB local model owns the GPU. signal_engine.guard sets the same values again
+# from signal_engine.yaml (cpu.threads); keep this file in step if that number is ever changed.
+Environment=CUDA_VISIBLE_DEVICES=
+Environment=NVIDIA_VISIBLE_DEVICES=void
+Environment=NUMBA_DISABLE_CUDA=1
+Environment=NUMBA_NUM_THREADS=2
+Environment=POLARS_MAX_THREADS=2
+Environment=OMP_NUM_THREADS=2
+Environment=OPENBLAS_NUM_THREADS=2
+Environment=MKL_NUM_THREADS=2
+Environment=ARROW_DEFAULT_MEMORY_POOL=system
+Environment=INSIGHT_DATA_CACHE=/var/lib/mia/insight-data
+# No device node except the pseudo devices (null, zero, random, tty): /dev/dxg (WSL GPU) and NVIDIA nodes are denied.
+DevicePolicy=closed
+ExecStart=@APP_DIR@/.venv/bin/python -m signal_engine
+Restart=on-failure
+RestartSec=10
+TimeoutStopSec=8
+# Engine budget < 400 MB RSS; the hard cap protects the 32 GB machine and the resident model.
+MemoryHigh=600M
+MemoryMax=900M
+Nice=5
+StandardOutput=journal
+StandardError=journal
+SyslogIdentifier=mia-collector
+PrivateTmp=true
+NoNewPrivileges=true
+
+[Install]
+WantedBy=mia.target

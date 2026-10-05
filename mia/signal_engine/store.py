@@ -1,0 +1,266 @@
+"""Hive-partitioned Parquet store (design D5): ``<root>/bars_1m|ticks/symbol=X/date=YYYY-MM-DD/part.parquet``.
+
+* Writers use tmp file + fsync + ``os.replace`` in the same directory: a reader sees the old or the new
+  file, never a partial one. Leftover ``*.tmp-*`` files from a crash are ignored by readers (not ``*.parquet``).
+* pyarrow is imported lazily; without it every write raises ``StoreUnavailable`` (the engine is DISABLED then,
+  design D3). DuckDB is used for reading only, through an in-memory connection (no database file is opened,
+  so no write lock can exist or block a live session) over ``read_parquet(..., hive_partitioning=true)``.
+"""
+from __future__ import annotations
+
+import logging
+import os
+import re
+import shutil
+from datetime import date, datetime, timezone
+from pathlib import Path
+from typing import Callable, Dict, List, Optional, Sequence
+
+from .bars import IST, to_ist
+from .spool import ReplayStats, day_dir, mark_compacted, replay_spool_seq
+from .types import Bar
+
+log = logging.getLogger("signal_engine.store")
+UTC = timezone.utc
+PART_NAME = "part.parquet"
+DEFAULT_RETENTION_DAYS = {"ticks": 30, "bars_1m": 400}      # no config key exists (config.py is strict)
+_UNSAFE = re.compile(r"[^A-Za-z0-9_.&-]")
+
+
+class StoreUnavailable(RuntimeError):
+    """pyarrow (or duckdb for views) is not installed."""
+
+
+def _emit(event: str, **fields) -> None:
+    log.info(event, extra={"athena_event": event, "athena_fields": fields})
+
+
+def safe_symbol(symbol: str) -> str:
+    """Filesystem/Hive-safe symbol: spaces become ``_`` (as fetch_minute_history does), anything else odd too."""
+    return _UNSAFE.sub("_", symbol.replace(" ", "_"))
+
+
+def _pa():
+    try:
+        import pyarrow as pa
+        import pyarrow.parquet as pq
+    except ImportError as exc:                          # pragma: no cover - depends on the environment
+        raise StoreUnavailable("MISSING_PACKAGE: pyarrow") from exc
+    return pa, pq
+
+
+def _bars_schema(pa):
+    return pa.schema([("ts_open", pa.timestamp("us", tz="UTC")), ("o", pa.float64()), ("h", pa.float64()),
+                      ("l", pa.float64()), ("c", pa.float64()), ("v", pa.int64()), ("source", pa.string()),
+                      ("n_ticks", pa.int32())])
+
+
+def _ticks_schema(pa):
+    return pa.schema([("seq", pa.int64()), ("token", pa.int64()), ("ts_exchange", pa.timestamp("us", tz="UTC")),
+                      ("ts_recv", pa.timestamp("us", tz="UTC")), ("ltp", pa.float64()),
+                      ("volume_cum", pa.int64()), ("ltq", pa.int64()), ("prev_close", pa.float64())])
+
+
+def _fsync_file(path: Path) -> None:
+    fd = os.open(path, os.O_RDONLY)
+    try:
+        os.fsync(fd)
+    finally:
+        os.close(fd)
+
+
+class ParquetStore:
+    def __init__(self, root: Path, retention_days: Optional[Dict[str, int]] = None):
+        self.root = Path(root)
+        self.retention_days = {**DEFAULT_RETENTION_DAYS, **(retention_days or {})}
+
+    # -- paths
+    def part_path(self, kind: str, symbol: str, day: date) -> Path:
+        return self.root / kind / f"symbol={safe_symbol(symbol)}" / f"date={day.isoformat()}" / PART_NAME
+
+    def _atomic_table(self, table, path: Path) -> None:
+        _pa_, pq = _pa()
+        path.parent.mkdir(parents=True, exist_ok=True)
+        tmp = path.with_name(f"{path.name}.tmp-{os.getpid()}")
+        try:
+            pq.write_table(table, tmp, compression="zstd")
+            _fsync_file(tmp)
+            os.replace(tmp, path)
+        finally:
+            if tmp.exists():
+                tmp.unlink(missing_ok=True)
+
+    # -- bars
+    @staticmethod
+    def _rows(bars: Sequence[Bar]) -> Dict[str, list]:
+        ordered = sorted({to_ist(b.ts_open): b for b in bars}.items())     # dedupe by minute, last wins
+        return {
+            "ts_open": [k.astimezone(UTC) for k, _ in ordered],
+            "o": [b.o for _, b in ordered], "h": [b.h for _, b in ordered],
+            "l": [b.l for _, b in ordered], "c": [b.c for _, b in ordered],
+            "v": [int(b.v) for _, b in ordered], "source": [b.source for _, b in ordered],
+            "n_ticks": [int(b.n_ticks) for _, b in ordered]}
+
+    def write_bars(self, symbol: str, day: date, bars: Sequence[Bar]) -> Path:
+        """(Re)write the day's 1m bars for one symbol atomically (zstd). Idempotent: same bars, same file."""
+        pa, _pq = _pa()
+        table = pa.Table.from_pydict(self._rows(bars), schema=_bars_schema(pa))
+        path = self.part_path("bars_1m", symbol, day)
+        self._atomic_table(table, path)
+        return path
+
+    def read_bars(self, symbol: str, day: date) -> List[Bar]:
+        _pa_, pq = _pa()
+        path = self.part_path("bars_1m", symbol, day)
+        if not path.exists():
+            return []
+        t = pq.read_table(path).to_pydict()
+        return [Bar(symbol, "1m", t["ts_open"][i].astimezone(IST), t["o"][i], t["h"][i], t["l"][i], t["c"][i],
+                    t["v"][i], t["source"][i], t["n_ticks"][i]) for i in range(len(t["o"]))]
+
+    def replace_bars(self, symbol: str, day: date, fresh: Sequence[Bar]) -> int:
+        """Reconciliation: overwrite/insert ``fresh`` bars (by minute) into the stored day; returns how many
+        stored rows changed or were added. The file is rewritten atomically only when something changed."""
+        current = {to_ist(b.ts_open): b for b in self.read_bars(symbol, day)}
+        changed = 0
+        for b in fresh:
+            k = to_ist(b.ts_open)
+            old = current.get(k)
+            if old is None or (old.o, old.h, old.l, old.c, old.v, old.source) != (b.o, b.h, b.l, b.c, b.v, b.source):
+                current[k] = b
+                changed += 1
+        if changed:
+            self.write_bars(symbol, day, list(current.values()))
+            _emit("bars_replaced", symbol=symbol, day=day.isoformat(), rows=changed)
+        return changed
+
+    # -- ticks
+    def compact_ticks(self, day: date, buffer_rows: int = 20000, total_buffer_rows: int = 200000,
+                      spool_root: Optional[Path] = None) -> Dict[str, int]:
+        """Spool -> ``ticks/symbol=/date=/part.parquet`` (one file per symbol-day), streaming with bounded
+        memory. After every file is closed, atomically moved and its row count verified against the count
+        read from the spool, the spool day gets a ``.compacted`` marker (only then may it be pruned).
+        Returns ``{symbol: rows}``; raises (leaving the spool untouched) on any mismatch."""
+        pa, pq = _pa()
+        schema = _ticks_schema(pa)
+        stats = ReplayStats()
+        buffers: Dict[str, Dict[str, list]] = {}
+        writers: Dict[str, object] = {}
+        tmps: Dict[str, Path] = {}
+        counts: Dict[str, int] = {}
+        buffered = 0
+
+        def cols():
+            return {n: [] for n in schema.names}
+
+        def flush(sym: str) -> None:
+            buf = buffers.get(sym)
+            if not buf or not buf["seq"]:
+                return
+            if sym not in writers:
+                final = self.part_path("ticks", sym, day)
+                final.parent.mkdir(parents=True, exist_ok=True)
+                tmps[sym] = final.with_name(f"{final.name}.tmp-{os.getpid()}")
+                writers[sym] = pq.ParquetWriter(tmps[sym], schema, compression="zstd")
+            writers[sym].write_table(pa.Table.from_pydict(buf, schema=schema))
+            buffers[sym] = cols()
+
+        try:
+            for seq, t in replay_spool_seq(spool_root or self.root, day, 0, stats):
+                key = safe_symbol(t.symbol)
+                buf = buffers.setdefault(key, cols())
+                buf["seq"].append(seq)
+                buf["token"].append(t.token)
+                buf["ts_exchange"].append(t.ts_exchange)
+                buf["ts_recv"].append(t.ts_recv)
+                buf["ltp"].append(t.ltp)
+                buf["volume_cum"].append(t.volume_cum)
+                buf["ltq"].append(t.ltq)
+                buf["prev_close"].append(t.prev_close)
+                counts[key] = counts.get(key, 0) + 1
+                buffered += 1
+                if len(buf["seq"]) >= buffer_rows:
+                    buffered -= len(buf["seq"])
+                    flush(key)
+                elif buffered >= total_buffer_rows:
+                    big = max(buffers, key=lambda k: len(buffers[k]["seq"]))
+                    buffered -= len(buffers[big]["seq"])
+                    flush(big)
+            for sym in list(buffers):
+                flush(sym)
+            for w in writers.values():
+                w.close()
+            writers.clear()
+            for sym, tmp in tmps.items():              # verify BEFORE publishing any file
+                rows = pq.ParquetFile(tmp).metadata.num_rows
+                if rows != counts[sym]:
+                    raise RuntimeError(f"tick compaction mismatch for {sym}: {rows} != {counts[sym]}")
+            for sym, tmp in tmps.items():
+                _fsync_file(tmp)
+                os.replace(tmp, self.part_path("ticks", sym, day))
+            tmps.clear()
+        finally:
+            for w in writers.values():
+                try:
+                    w.close()
+                except Exception:                      # pragma: no cover
+                    pass
+            for tmp in tmps.values():
+                tmp.unlink(missing_ok=True)
+        if sum(counts.values()) != stats.yielded:
+            raise RuntimeError("tick compaction count mismatch")
+        if stats.yielded:
+            mark_compacted(spool_root or self.root, day)
+        _emit("ticks_compacted", day=day.isoformat(), symbols=len(counts), rows=stats.yielded, corrupt=stats.corrupt)
+        return counts
+
+    # -- retention
+    def prune(self, today: date) -> List[str]:
+        """Delete ``date=`` partitions older than the retention of their kind (by partition date)."""
+        removed: List[str] = []
+        for kind, keep in self.retention_days.items():
+            base = self.root / kind
+            if not base.is_dir():
+                continue
+            for sym in base.iterdir():
+                for d in sym.glob("date=*"):
+                    try:
+                        dd = date.fromisoformat(d.name.split("=", 1)[1])
+                    except ValueError:
+                        continue
+                    if (today - dd).days > keep:
+                        shutil.rmtree(d, ignore_errors=True)
+                        removed.append(f"{kind}/{sym.name}/{d.name}")
+                if sym.is_dir() and not any(sym.iterdir()):
+                    sym.rmdir()
+        if removed:
+            _emit("store_pruned", partitions=len(removed))
+        return removed
+
+
+def duckdb_views(root: Path):
+    """In-memory DuckDB connection with views ``bars_1m`` and ``ticks`` over the Hive layout. No database
+    file is opened, so a live session can never hit a write-lock conflict; call again to see new partitions
+    of a kind that had none. Caller closes the connection."""
+    try:
+        import duckdb
+    except ImportError as exc:
+        raise StoreUnavailable("MISSING_PACKAGE: duckdb") from exc
+    con = duckdb.connect(":memory:")
+    empty = {
+        "bars_1m": "SELECT CAST(NULL AS VARCHAR) AS symbol, CAST(NULL AS DATE) AS date, "
+                   "CAST(NULL AS TIMESTAMPTZ) AS ts_open, CAST(NULL AS DOUBLE) AS o, CAST(NULL AS DOUBLE) AS h, "
+                   "CAST(NULL AS DOUBLE) AS l, CAST(NULL AS DOUBLE) AS c, CAST(NULL AS BIGINT) AS v, "
+                   "CAST(NULL AS VARCHAR) AS source, CAST(NULL AS INTEGER) AS n_ticks WHERE false",
+        "ticks": "SELECT CAST(NULL AS VARCHAR) AS symbol, CAST(NULL AS DATE) AS date, CAST(NULL AS BIGINT) AS seq, "
+                 "CAST(NULL AS BIGINT) AS token, CAST(NULL AS TIMESTAMPTZ) AS ts_exchange, "
+                 "CAST(NULL AS TIMESTAMPTZ) AS ts_recv, CAST(NULL AS DOUBLE) AS ltp, CAST(NULL AS BIGINT) AS volume_cum, "
+                 "CAST(NULL AS BIGINT) AS ltq, CAST(NULL AS DOUBLE) AS prev_close WHERE false"}
+    for kind in ("bars_1m", "ticks"):
+        base = Path(root) / kind
+        if base.is_dir() and any(base.glob(f"symbol=*/date=*/{PART_NAME}")):
+            glob = (base / "symbol=*" / "date=*" / PART_NAME).as_posix().replace("'", "''")
+            con.execute(f"CREATE VIEW {kind} AS SELECT * FROM read_parquet('{glob}', hive_partitioning=true)")
+        else:
+            con.execute(f"CREATE VIEW {kind} AS {empty[kind]}")
+    return con

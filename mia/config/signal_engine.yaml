@@ -1,0 +1,61 @@
+# Market Minds intraday signal engine (R-084, T-240..T-247). Design: docs/designs/T-240-signal-engine.md
+# Unknown or invalid keys make the engine refuse to start (fail closed). Every threshold below is
+# UNCALIBRATED (T-246): "uncalibrated" is not "validated". Do not tune on the same sample you evaluate on.
+schema_version: 1
+enabled: true                 # env MIA_SIGNAL_ENGINE=off also disables
+strict_stack: true            # missing pyarrow/polars/duckdb/numba -> DISABLED MISSING_PACKAGE (design D3)
+data:
+  root: null                  # null -> <mia>/replay_lab/data/market_minds ; env MIA_SIGNAL_DATA_DIR overrides
+  spool_keep_days: 3
+  bars_flush_minutes: 5
+  disk: {min_free_mb: 500}
+universe:
+  indices: ["NIFTY 50", "NIFTY BANK"]
+  stocks: fno_all             # fno_all | none
+  max_symbols: 300
+  subscribe_options: false    # option-contract ticks are out of scope for the first release
+  index_volume_from: FUT      # indices carry no volume; nearest-expiry FUT supplies it
+ws:
+  connections: 1              # hard-asserted <= 1 (Kite allows 3 per key)
+  mode: full
+  reconnect_interval_s: 5
+  reconnect_tries: 50
+  stale_after_s: 10
+service:
+  host: 127.0.0.1             # loopback only
+  port: 8005
+cpu:
+  threads: 2                  # POLARS_MAX_THREADS / NUMBA_NUM_THREADS / OMP_NUM_THREADS (GPU is never used)
+sessions:
+  watch_from: "08:45"
+  idle_after: "15:40"
+  close_grace_seconds: 2
+warmup:
+  bars_multiple: 3
+  rest_calls_per_second: 2.5
+  fut_history_days: 3
+reconcile:
+  every_minutes: 30
+  sample: 20
+  tolerance_pct: 0.05
+  volume_tolerance_pct: 2.0
+clock:
+  max_skew_s: 15
+gateway:
+  mode: observe               # observe = record + show only, NO inbox item | submit = approvable ideas (user decision)
+  url: http://127.0.0.1:8001/api/orchestrator/signals/intraday
+  max_ideas_per_session: 3    # UNCALIBRATED
+  max_signal_age_min: 5
+  retries: 3
+rules:                        # EVERY value below: UNCALIBRATED (T-246)
+  indicators: {ema: [9, 21, 44, 200], rsi: 14, atr: 14, vol_ma: 20}   # UNCALIBRATED
+  window: {start: "09:30", end: "14:30"}                              # bar-close time, inclusive (user spec)
+  cooldown: {minutes: 30, max_signals_per_symbol_day: 2}              # 30 min is user spec; the cap is UNCALIBRATED
+  macro: {ema200_tf: 15m, rsi_tf: 60m, rsi_1h_level: 50}              # user spec
+  pullback: {touch_tolerance_atr: 0.25, max_pierce_atr: 1.0, arm_lookback_bars: 6, armed_max_bars: 12}   # UNCALIBRATED
+  rsi: {pe_zone_mirror: true, zone_lo: 40, zone_hi: 50, cross_level: 50, disarm_below: 35}   # zone/cross are user spec; disarm UNCALIBRATED. PE zone = [100-hi, 100-lo]
+  big_candle: {body_atr_min: 0.8, body_to_range_min: 0.55, close_in_range_min: 0.70, close_beyond_ema_atr: 0.25}   # UNCALIBRATED
+  invalidate_below_ema_atr: 1.0                                       # UNCALIBRATED
+  volume: {ratio_min: 1.5, ma_excludes_trigger_bar: true}             # 1.5x is user spec
+  atr: {min_pct_of_price: 0.10, min_abs_by_symbol: {}}                # UNCALIBRATED placeholder
+  pdc: {mismatch_warn_pct: 0.3}                                       # UNCALIBRATED

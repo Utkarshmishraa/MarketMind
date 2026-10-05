@@ -182,6 +182,9 @@ as_user env PYTHONPATH="$APP_DIR:$APP_DIR/athena:$APP_DIR/athena/app/ai" "$APP_D
   "import fastapi, uvicorn, httpx, pandas, kiteconnect, PIL; import orchestrator.config, trade_tracker.api" >>"$LOG" 2>&1 \
   || fail "Python import check failed (see $LOG)."
 pass "Python $("$APP_DIR/.venv/bin/python" -V | cut -d' ' -f2) venv with locked dependencies"
+# R-084 signal engine packages: best effort and NEVER fatal (the helper always exits 0 and is also guarded by `||`),
+# installed outside runtime.lock.txt but constrained by it, so a failure can neither fail nor roll back an Update.
+bash "$APP_DIR/scripts/install-signal-engine-optional.sh" "$APP_DIR" "$MIA_USER" "$LOG" || warn "Signal engine optional packages step failed (ignored; the engine reports DISABLED)."
 
 # ── 7. GPU + Ollama (local AI only) ──────────────────────────────────────────
 STEP="GPU / Ollama"
@@ -323,6 +326,14 @@ systemctl daemon-reload
 systemctl enable mia.target "${UNITS[@]/%/.service}" mia-recorder.timer mia-insight-compare.timer mia-insight-archive.timer mia-batches.timer >>"$LOG" 2>&1
 # Enabling does not start a timer while mia.target is already active (it only fires at the next boot).
 systemctl start mia-recorder.timer mia-insight-compare.timer mia-insight-archive.timer mia-batches.timer >>"$LOG" 2>&1
+# R-084 signal engine unit: rendered and enabled OUTSIDE ${UNITS[@]}, so it never gates the health wait or the
+# restart above, and any problem here is a warning (never a failed install or a rollback).
+if [ -f "$APP_DIR/deploy/systemd/mia-collector.service.in" ]; then
+  { render "$APP_DIR/deploy/systemd/mia-collector.service.in" > /etc/systemd/system/mia-collector.service.tmp \
+      && mv /etc/systemd/system/mia-collector.service.tmp /etc/systemd/system/mia-collector.service \
+      && systemctl daemon-reload && systemctl enable mia-collector.service >>"$LOG" 2>&1; } \
+    || warn "Signal engine unit (mia-collector) could not be installed; the platform is unaffected."
+fi
 install -m 0755 "$APP_DIR/scripts/app.sh" /usr/local/bin/mia
 printf 'APP_DIR=%s\nMIA_USER=%s\nREF=%s\n' "$APP_DIR" "$MIA_USER" "$REF" > /etc/mia/mia.conf
 # Operators run `mia doctor` without root: the directory is traversable and mia.conf (no secrets) readable;
@@ -346,3 +357,9 @@ systemctl restart "${UNITS[@]}"
 STEP="health check"
 bash "$APP_DIR/scripts/app.sh" health --wait 120 || fail "Services started but health check failed. Run: mia doctor; mia logs"
 pass "Market Inteli Assist is running: http://localhost:3000"
+# R-084: (re)start the optional signal engine only after the required services are healthy; never fatal.
+if systemctl is-enabled mia-collector.service >/dev/null 2>&1; then
+  systemctl restart mia-collector.service >>"$LOG" 2>&1 \
+    && pass "Signal engine started (observe-only by default): curl -s localhost:8005/health" \
+    || warn "Signal engine (mia-collector) did not start; see: journalctl -u mia-collector. The platform is unaffected."
+fi

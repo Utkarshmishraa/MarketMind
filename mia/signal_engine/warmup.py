@@ -1,0 +1,127 @@
+"""Warm-up history (design 3.5): nightly minute-history files plus Kite REST for today's missing minutes.
+
+``load_minute_history`` costs zero API calls. ``fetch_today_minutes`` performs ONE Kite historical GET
+through a caller-supplied ``httpx.AsyncClient`` and rate limiter; credentials arrive as a ready ``auth``
+header value (``token <api_key>:<access_token>``) and are never logged or stored here.
+"""
+from __future__ import annotations
+
+import asyncio
+import json
+import logging
+import time
+from datetime import date, datetime, timedelta
+from pathlib import Path
+from typing import List, Optional, Protocol
+
+from .bars import IST, in_session, to_ist
+from .types import Bar
+
+log = logging.getLogger("signal_engine.warmup")
+
+
+def _emit(event: str, **fields) -> None:
+    log.info(event, extra={"athena_event": event, "athena_fields": fields})
+
+
+class HistoricalFetchError(RuntimeError):
+    """A Kite historical call failed. ``status`` is the HTTP status (403 = invalid/expired session) or 0."""
+
+    def __init__(self, message: str, status: int = 0):
+        super().__init__(message)
+        self.status = status
+
+
+class Limiter(Protocol):
+    async def acquire(self) -> None: ...
+
+
+class RateLimiter:
+    """Spaces calls at least ``1/calls_per_second`` apart (design: <= 2.5 calls/s)."""
+
+    def __init__(self, calls_per_second: float = 2.5, clock=time.monotonic, sleep=asyncio.sleep):
+        self.interval = 1.0 / calls_per_second
+        self._clock, self._sleep = clock, sleep
+        self._next = 0.0
+        self.calls = 0
+
+    async def acquire(self) -> None:
+        now = self._clock()
+        wait = self._next - now
+        self._next = max(now, self._next) + self.interval
+        self.calls += 1
+        if wait > 0:
+            await self._sleep(wait)
+
+
+def parse_kite_ts(value) -> datetime:
+    """Kite candle timestamp -> aware IST datetime. Accepts ``2026-10-01T09:15:00+0530``, ``+05:30``,
+    ``2026-10-01 09:15:00`` (taken as IST) and epoch seconds."""
+    if isinstance(value, (int, float)):
+        return datetime.fromtimestamp(value, IST)
+    s = str(value).strip().replace(" ", "T", 1)
+    if len(s) > 5 and s[-5] in "+-" and s[-3] != ":" and s[-4:].isdigit():
+        s = s[:-2] + ":" + s[-2:]
+    if s.endswith("Z"):
+        s = s[:-1] + "+00:00"
+    dt = datetime.fromisoformat(s)
+    return dt.replace(tzinfo=IST) if dt.tzinfo is None else dt.astimezone(IST)
+
+
+def _candles_to_bars(symbol: str, candles, source: str) -> List[Bar]:
+    out: List[Bar] = []
+    for c in candles:
+        try:
+            ts = parse_kite_ts(c[0])
+            if not in_session(ts):
+                continue
+            out.append(Bar(symbol, "1m", ts, float(c[1]), float(c[2]), float(c[3]), float(c[4]),
+                           int(c[5]) if len(c) > 5 and c[5] is not None else 0, source, 0))
+        except (ValueError, TypeError, IndexError):
+            continue
+    out.sort(key=lambda b: b.ts_open)
+    return out
+
+
+def load_minute_history(path: Path, upto: date, max_sessions: Optional[int] = None) -> List[Bar]:
+    """1m bars from a ``replay_lab/data/minute_history/minute/<SYMBOL>.json`` file (``candles`` =
+    ``[[ts,o,h,l,c,v]]``), source ``HIST``. Only sessions strictly BEFORE ``upto`` are returned (today's
+    minutes come from REST/spool); ``max_sessions`` keeps the newest N sessions (bounded memory). A missing
+    or unreadable file returns ``[]`` and is reported once as ``warmup_history_missing``."""
+    path = Path(path)
+    try:
+        meta = json.loads(path.read_text(encoding="utf-8"))
+        symbol = str(meta.get("symbol") or path.stem)
+        candles = meta.get("candles") or []
+    except (OSError, ValueError) as exc:
+        _emit("warmup_history_missing", file=path.name, error=type(exc).__name__)
+        return []
+    bars = [b for b in _candles_to_bars(symbol, candles, "HIST") if b.ts_open.date() < upto]
+    if max_sessions is not None and bars:
+        days = sorted({b.ts_open.date() for b in bars})[-max_sessions:]
+        keep = set(days)
+        bars = [b for b in bars if b.ts_open.date() in keep]
+    return bars
+
+
+async def fetch_today_minutes(client, base: str, auth: str, token: int, symbol: str, start: datetime,
+                              end: datetime, limiter: Optional[Limiter]) -> List[Bar]:
+    """GET ``{base}/instruments/historical/{token}/minute`` for ``[start, end]`` (source ``HIST``).
+    Raises ``HistoricalFetchError`` (status 403 means the session is invalid; never retried here)."""
+    if limiter is not None:
+        await limiter.acquire()
+    fmt = "%Y-%m-%d %H:%M:%S"
+    try:
+        resp = await client.get(f"{base.rstrip('/')}/instruments/historical/{int(token)}/minute",
+                                params={"from": to_ist(start).strftime(fmt), "to": to_ist(end).strftime(fmt)},
+                                headers={"Authorization": auth, "X-Kite-Version": "3"})
+    except Exception as exc:                          # httpx.HTTPError and transport problems
+        raise HistoricalFetchError(f"{symbol}: {type(exc).__name__}") from None
+    if resp.status_code != 200:
+        raise HistoricalFetchError(f"{symbol}: HTTP {resp.status_code}", resp.status_code)
+    try:
+        candles = resp.json()["data"]["candles"]
+    except (ValueError, KeyError, TypeError):
+        raise HistoricalFetchError(f"{symbol}: malformed response", resp.status_code) from None
+    _emit("warmup_rest_fetched", symbol=symbol, candles=len(candles))
+    return _candles_to_bars(symbol, candles, "HIST")

@@ -1,0 +1,275 @@
+"""Loader and validator for mia/config/signal_engine.yaml (design section 5.1).
+
+Fail closed: an unknown key, a missing key, a wrong type or an out-of-range value raises
+``ConfigError`` naming the dotted path, so a typo can never silently run with a default.
+Attribute access works on every block: ``cfg.rules.pullback.touch_tolerance_atr``.
+"""
+from __future__ import annotations
+
+import hashlib
+import json
+import math
+import os
+import re
+from pathlib import Path
+from typing import Any
+
+import yaml
+
+CONFIG_ENV = "MIA_SIGNAL_ENGINE_CONFIG"
+DATA_DIR_ENV = "MIA_SIGNAL_DATA_DIR"
+DISABLE_ENV = "MIA_SIGNAL_ENGINE"
+MIA_ROOT = Path(__file__).resolve().parents[1]
+DEFAULT_CONFIG = MIA_ROOT / "config" / "signal_engine.yaml"
+_HHMM = re.compile(r"^([01]\d|2[0-3]):[0-5]\d$")
+
+
+class ConfigError(ValueError):
+    """Raised for any invalid signal engine configuration (the engine must not start)."""
+
+
+def _pos(x): return x > 0
+def _nonneg(x): return x >= 0
+def _pct(x): return 0 <= x <= 100
+def _frac(x): return 0 <= x <= 1
+def _any(x): return True
+
+
+def _leaf(kind, check=_any, nullable=False, choices=None):
+    return {"__leaf__": True, "kind": kind, "check": check, "nullable": nullable, "choices": choices}
+
+
+SCHEMA: dict[str, Any] = {
+    "schema_version": _leaf("int", lambda x: x == 1),
+    "enabled": _leaf("bool"),
+    "strict_stack": _leaf("bool"),
+    "data": {
+        "root": _leaf("str", nullable=True),
+        "spool_keep_days": _leaf("int", _pos),
+        "bars_flush_minutes": _leaf("int", _pos),
+        "disk": {"min_free_mb": _leaf("int", _nonneg)},
+    },
+    "universe": {
+        "indices": _leaf("list_str"),
+        "stocks": _leaf("str", choices=("fno_all", "none")),
+        "max_symbols": _leaf("int", _pos),
+        "subscribe_options": _leaf("bool"),
+        "index_volume_from": _leaf("str", choices=("FUT",)),
+    },
+    "ws": {
+        "connections": _leaf("int", lambda x: x == 1),
+        "mode": _leaf("str", choices=("ltp", "quote", "full")),
+        "reconnect_interval_s": _leaf("float", _pos),
+        "reconnect_tries": _leaf("int", _pos),
+        "stale_after_s": _leaf("float", _pos),
+    },
+    "service": {
+        "host": _leaf("str", choices=("127.0.0.1", "localhost", "::1")),
+        "port": _leaf("int", lambda x: 1024 <= x <= 65535),
+    },
+    "cpu": {"threads": _leaf("int", lambda x: 1 <= x <= 16)},
+    "sessions": {"watch_from": _leaf("hhmm"), "idle_after": _leaf("hhmm"), "close_grace_seconds": _leaf("float", _nonneg)},
+    "warmup": {
+        "bars_multiple": _leaf("int", _pos),
+        "rest_calls_per_second": _leaf("float", lambda x: 0 < x <= 3),
+        "fut_history_days": _leaf("int", _pos),
+    },
+    "reconcile": {
+        "every_minutes": _leaf("int", _pos),
+        "sample": _leaf("int", _nonneg),
+        "tolerance_pct": _leaf("float", _nonneg),
+        "volume_tolerance_pct": _leaf("float", _nonneg),
+    },
+    "clock": {"max_skew_s": _leaf("float", _pos)},
+    "gateway": {
+        "mode": _leaf("str", choices=("observe", "submit")),
+        "url": _leaf("str"),
+        "max_ideas_per_session": _leaf("int", _nonneg),
+        "max_signal_age_min": _leaf("float", _pos),
+        "retries": _leaf("int", lambda x: 0 <= x <= 10),
+    },
+    "rules": {
+        "indicators": {
+            "ema": _leaf("list_int", lambda x: len(x) == 4 and all(p > 0 for p in x)),
+            "rsi": _leaf("int", _pos),
+            "atr": _leaf("int", _pos),
+            "vol_ma": _leaf("int", _pos),
+        },
+        "window": {"start": _leaf("hhmm"), "end": _leaf("hhmm")},
+        "cooldown": {"minutes": _leaf("float", _nonneg), "max_signals_per_symbol_day": _leaf("int", _pos)},
+        "macro": {
+            "ema200_tf": _leaf("str", choices=("15m",)),
+            "rsi_tf": _leaf("str", choices=("60m",)),
+            "rsi_1h_level": _leaf("float", _pct),
+        },
+        "pullback": {
+            "touch_tolerance_atr": _leaf("float", _nonneg),
+            "max_pierce_atr": _leaf("float", _pos),
+            "arm_lookback_bars": _leaf("int", _pos),
+            "armed_max_bars": _leaf("int", _pos),
+        },
+        "rsi": {
+            "pe_zone_mirror": _leaf("bool"),
+            "zone_lo": _leaf("float", _pct),
+            "zone_hi": _leaf("float", _pct),
+            "cross_level": _leaf("float", _pct),
+            "disarm_below": _leaf("float", _pct),
+        },
+        "big_candle": {
+            "body_atr_min": _leaf("float", _nonneg),
+            "body_to_range_min": _leaf("float", _frac),
+            "close_in_range_min": _leaf("float", _frac),
+            "close_beyond_ema_atr": _leaf("float", _nonneg),
+        },
+        "invalidate_below_ema_atr": _leaf("float", _nonneg),
+        "volume": {"ratio_min": _leaf("float", _pos), "ma_excludes_trigger_bar": _leaf("bool")},
+        "atr": {"min_pct_of_price": _leaf("float", _nonneg), "min_abs_by_symbol": _leaf("dict")},
+        "pdc": {"mismatch_warn_pct": _leaf("float", _nonneg)},
+    },
+}
+
+
+def _is_leaf(spec) -> bool:
+    return isinstance(spec, dict) and spec.get("__leaf__") is True
+
+
+def _coerce(path: str, spec: dict, value: Any) -> Any:
+    kind = spec["kind"]
+    if value is None:
+        if spec["nullable"]:
+            return None
+        raise ConfigError(f"{path}: null is not allowed")
+    if kind == "bool":
+        if not isinstance(value, bool):
+            raise ConfigError(f"{path}: expected true/false, got {value!r}")
+    elif kind == "int":
+        if isinstance(value, bool) or not isinstance(value, int):
+            raise ConfigError(f"{path}: expected an integer, got {value!r}")
+    elif kind == "float":
+        if isinstance(value, bool) or not isinstance(value, (int, float)) or not math.isfinite(value):
+            raise ConfigError(f"{path}: expected a finite number, got {value!r}")
+    elif kind == "str":
+        if not isinstance(value, str) or not value.strip():
+            raise ConfigError(f"{path}: expected a non-empty string, got {value!r}")
+    elif kind == "hhmm":
+        if not isinstance(value, str) or not _HHMM.match(value):
+            raise ConfigError(f"{path}: expected 'HH:MM' (quoted), got {value!r}")
+    elif kind in ("list_int", "list_str"):
+        want = int if kind == "list_int" else str
+        if not isinstance(value, list) or not value or any(isinstance(x, bool) or not isinstance(x, want) for x in value):
+            raise ConfigError(f"{path}: expected a non-empty list of {want.__name__}, got {value!r}")
+        value = tuple(value)
+    elif kind == "dict":
+        if (not isinstance(value, dict) or any(not isinstance(k, str) for k in value)
+                or any(isinstance(v, bool) or not isinstance(v, (int, float)) for v in value.values())):
+            raise ConfigError(f"{path}: expected a mapping of symbol -> number, got {value!r}")
+        return dict(value)
+    if spec["choices"] and value not in spec["choices"]:
+        raise ConfigError(f"{path}: must be one of {list(spec['choices'])}, got {value!r}")
+    if not spec["check"](value):
+        raise ConfigError(f"{path}: value {value!r} is out of range")
+    return value
+
+
+class Node:
+    """Read-only attribute view over a validated mapping."""
+
+    def __init__(self, data: dict[str, Any]):
+        object.__setattr__(self, "_d", data)
+
+    def __getattr__(self, name: str) -> Any:
+        try:
+            return self._d[name]
+        except KeyError:
+            raise AttributeError(name) from None
+
+    def __setattr__(self, name, value):
+        raise AttributeError("signal engine config is read-only")
+
+    def __repr__(self) -> str:
+        return f"Node({self._d!r})"
+
+    def as_dict(self) -> dict[str, Any]:
+        def plain(v):
+            if isinstance(v, Node):
+                return v.as_dict()
+            if isinstance(v, tuple):
+                return list(v)
+            return v
+        return {k: plain(v) for k, v in self._d.items()}
+
+
+def _validate(path: str, spec: dict, raw: Any) -> dict[str, Any]:
+    if not isinstance(raw, dict):
+        raise ConfigError(f"{path or '<root>'}: expected a mapping, got {type(raw).__name__}")
+    prefix = f"{path}." if path else ""
+    unknown = sorted(set(raw) - set(spec))
+    if unknown:
+        raise ConfigError(f"{prefix}{unknown[0]}: unknown key (known: {sorted(spec)})")
+    missing = sorted(set(spec) - set(raw))
+    if missing:
+        raise ConfigError(f"{prefix}{missing[0]}: required key is missing")
+    out: dict[str, Any] = {}
+    for key, sub in spec.items():
+        p = f"{prefix}{key}"
+        out[key] = _coerce(p, sub, raw[key]) if _is_leaf(sub) else Node(_validate(p, sub, raw[key]))
+    return out
+
+
+def _minutes(hhmm: str) -> int:
+    h, m = hhmm.split(":")
+    return int(h) * 60 + int(m)
+
+
+def config_hash(cfg: "Node | dict") -> str:
+    """sha256 over the normalised ``rules`` and ``gateway`` blocks (stamped on every signal)."""
+    src = cfg.as_dict() if isinstance(cfg, Node) else cfg
+    blob = json.dumps({"rules": src["rules"], "gateway": src["gateway"]}, sort_keys=True, separators=(",", ":"))
+    return hashlib.sha256(blob.encode("utf-8")).hexdigest()[:16]
+
+
+class Config(Node):
+    """Validated configuration. Extra attributes: ``source``, ``data_root``, ``hash``."""
+
+    def __init__(self, data: dict[str, Any], source: Path):
+        super().__init__(data)
+        object.__setattr__(self, "source", source)
+        configured = os.environ.get(DATA_DIR_ENV) or data["data"].root
+        root = Path(configured) if configured else MIA_ROOT / "replay_lab" / "data" / "market_minds"
+        object.__setattr__(self, "data_root", root)
+        object.__setattr__(self, "hash", config_hash(self))
+
+    @property
+    def enabled_effective(self) -> bool:
+        off = os.environ.get(DISABLE_ENV, "").strip().lower() in ("off", "0", "false", "no")
+        return bool(self.enabled) and not off
+
+
+def _cross_checks(d: dict[str, Any]) -> None:
+    r = d["rules"]
+    if _minutes(r.window.start) >= _minutes(r.window.end):
+        raise ConfigError("rules.window: start must be before end")
+    if _minutes(d["sessions"].watch_from) >= _minutes(r.window.start):
+        raise ConfigError("sessions.watch_from must be before rules.window.start")
+    if _minutes(d["sessions"].idle_after) <= _minutes(r.window.end):
+        raise ConfigError("sessions.idle_after must be after rules.window.end")
+    if r.rsi.zone_lo >= r.rsi.zone_hi:
+        raise ConfigError("rules.rsi: zone_lo must be below zone_hi")
+
+
+def parse_config(raw: Any, source: Path = DEFAULT_CONFIG) -> Config:
+    data = _validate("", SCHEMA, raw)
+    _cross_checks(data)
+    return Config(data, source)
+
+
+def load_config(path: "str | Path | None" = None) -> Config:
+    """Load and validate the engine config. Raises ConfigError (never returns a partial config)."""
+    src = Path(path or os.environ.get(CONFIG_ENV) or DEFAULT_CONFIG)
+    try:
+        raw = yaml.safe_load(src.read_text(encoding="utf-8"))
+    except FileNotFoundError:
+        raise ConfigError(f"config file not found: {src}") from None
+    except (OSError, yaml.YAMLError) as exc:
+        raise ConfigError(f"cannot read {src}: {exc}") from None
+    return parse_config(raw, src)

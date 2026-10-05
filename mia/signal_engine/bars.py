@@ -1,0 +1,369 @@
+"""Tick -> 1-minute bars -> 5m/15m/60m bars (design section 3.5). Pure, no I/O, no third-party packages.
+
+Rules (all from the design):
+* time base is the exchange timestamp (fallback: receive time, counted in ``no_exchange_ts``);
+* a 1m bar is CLOSED when a tick of a later minute arrives or ``flush(now)`` passes minute end + grace;
+  ticks older than the closed watermark are dropped and counted (``late_ticks``), never merged (no repainting);
+* 1m volume = delta of the cumulative day volume (a decrease is a reset: the new cumulative value is the delta);
+* minutes without ticks produce no bar (Kite history omits them too);
+* higher timeframes are aggregated from CLOSED 1m bars only, anchored at 09:15 IST; 60m buckets are
+  09:15, 10:15 ... 14:15 and a 15-minute 15:15 bucket (the same as Kite's ``60minute``).
+"""
+from __future__ import annotations
+
+import logging
+from collections import deque
+from dataclasses import dataclass, field
+from datetime import date, datetime, time as dtime, timedelta, timezone
+from typing import Dict, Iterable, List, Optional, Sequence, Tuple
+
+from .types import Bar, Tick
+
+log = logging.getLogger("signal_engine.bars")
+
+IST = timezone(timedelta(hours=5, minutes=30), "IST")
+UTC = timezone.utc
+SESSION_OPEN = dtime(9, 15)
+SESSION_CLOSE = dtime(15, 30)            # exclusive: the last 1m bar opens at 15:29
+ONE_MIN = timedelta(minutes=1)
+TF_MINUTES = {"5m": 5, "15m": 15, "60m": 60}
+
+
+def _emit(event: str, **fields) -> None:
+    # market_observability.CentralHandler turns these attributes into a telemetry event.
+    log.info(event, extra={"athena_event": event, "athena_fields": fields})
+
+
+def to_ist(dt: datetime) -> datetime:
+    """tz-aware -> IST; a naive value is taken as host-local time (what KiteTicker produces)."""
+    if dt.tzinfo is None:
+        dt = dt.astimezone(UTC)
+    return dt.astimezone(IST)
+
+
+def minute_floor(dt_ist: datetime) -> datetime:
+    return dt_ist.replace(second=0, microsecond=0)
+
+
+def in_session(ts_ist: datetime) -> bool:
+    t = ts_ist.timetz().replace(tzinfo=None)
+    return SESSION_OPEN <= t < SESSION_CLOSE
+
+
+# --- bucket arithmetic -----------------------------------------------------------------------
+def bucket_start(ts_open: datetime, tf: str) -> datetime:
+    """Start (IST) of the tf bucket containing the 1m bar that opens at ``ts_open``."""
+    ts = to_ist(ts_open)
+    anchor = ts.replace(hour=9, minute=15, second=0, microsecond=0)
+    n = TF_MINUTES[tf]
+    idx = int((ts - anchor) // timedelta(minutes=n))
+    return anchor + timedelta(minutes=n * idx)
+
+
+def bucket_end(start: datetime, tf: str) -> datetime:
+    end = start + timedelta(minutes=TF_MINUTES[tf])
+    close = start.replace(hour=15, minute=30, second=0, microsecond=0)
+    return min(end, close)
+
+
+def _merge_source(sources: Iterable[str]) -> str:
+    s = set(sources)
+    if s == {"TICKS"}:
+        return "TICKS"
+    if "HIST_BACKFILL" in s:
+        return "HIST_BACKFILL"
+    return "HIST" if "HIST" in s else "TICKS"
+
+
+def _combine(symbol: str, tf: str, start: datetime, group: Sequence[Bar]) -> Bar:
+    return Bar(symbol=symbol, tf=tf, ts_open=start, o=group[0].o, h=max(b.h for b in group),
+               l=min(b.l for b in group), c=group[-1].c, v=sum(b.v for b in group),
+               source=_merge_source(b.source for b in group), n_ticks=sum(b.n_ticks for b in group))
+
+
+def aggregate(bars_1m: Sequence[Bar], tf: str, include_partial: bool = False) -> List[Bar]:
+    """1m -> tf bars (09:15-anchored, Kite compatible). The input need not be sorted; duplicates by
+    ``ts_open`` keep the last one given. A bucket is complete when the last 1m bar's close time reaches
+    the bucket end, or when a later bucket exists; the final incomplete bucket is returned only with
+    ``include_partial``. Bars outside 09:15-15:30 are ignored."""
+    if tf not in TF_MINUTES:
+        raise ValueError(f"unsupported timeframe {tf!r}")
+    by_open: Dict[datetime, Bar] = {}
+    for b in bars_1m:
+        ts = to_ist(b.ts_open)
+        if in_session(ts):
+            by_open[ts] = b
+    if not by_open:
+        return []
+    ordered = sorted(by_open.items())
+    out: List[Bar] = []
+    group: List[Bar] = []
+    cur: Optional[datetime] = None
+    for ts, b in ordered:
+        start = bucket_start(ts, tf)
+        if cur is not None and start != cur:
+            out.append(_combine(b.symbol, tf, cur, group))
+            group = []
+        cur = start
+        group.append(b)
+    last_open = ordered[-1][0]
+    complete = last_open + ONE_MIN >= bucket_end(cur, tf)
+    if complete or include_partial:
+        out.append(_combine(group[0].symbol, tf, cur, group))
+    return out
+
+
+# --- tick -> 1m ------------------------------------------------------------------------------
+@dataclass
+class _Open:
+    minute: datetime
+    o: float
+    h: float
+    l: float
+    c: float
+    v: int = 0
+    n: int = 0
+
+
+class BarBuilder:
+    """Builds closed 1-minute bars for one symbol from its ticks (arrival order)."""
+
+    def __init__(self, symbol: str, grace_s: float = 2):
+        self.symbol = symbol
+        self.grace = timedelta(seconds=grace_s)
+        self.late_ticks = 0
+        self.no_exchange_ts = 0
+        self.out_of_session = 0
+        self.volume_resets = 0
+        self._open: Optional[_Open] = None
+        self._watermark: Optional[datetime] = None      # minute (IST) of the latest closed bar
+        self._last_cum: Optional[int] = None
+        self.last_tick_ts: Optional[datetime] = None    # UTC, newest accepted tick time
+
+    def _tick_time(self, t: Tick) -> datetime:
+        if t.ts_exchange is not None:
+            return to_ist(t.ts_exchange)
+        self.no_exchange_ts += 1
+        return to_ist(t.ts_recv)
+
+    def _volume_delta(self, cum: Optional[int]) -> int:
+        if cum is None:
+            return 0
+        prev = self._last_cum
+        self._last_cum = cum
+        if prev is None:
+            return 0                       # first tick seen: nothing is known about earlier volume
+        if cum < prev:
+            self.volume_resets += 1
+            if self.volume_resets == 1:
+                _emit("volume_reset", symbol=self.symbol, previous=prev, value=cum)
+            return cum                     # reset: baseline 0 (design 3.5)
+        return cum - prev
+
+    def _close(self) -> Bar:
+        o = self._open
+        assert o is not None
+        bar = Bar(self.symbol, "1m", o.minute, o.o, o.h, o.l, o.c, o.v, "TICKS", o.n)
+        self._watermark = o.minute
+        self._open = None
+        return bar
+
+    def on_tick(self, t: Tick) -> List[Bar]:
+        ts = self._tick_time(t)
+        if not in_session(ts):
+            self.out_of_session += 1
+            self._volume_delta(t.volume_cum)           # pre-open volume is the baseline of the 09:15 bar
+            return []
+        minute = minute_floor(ts)
+        closed: List[Bar] = []
+        if self._open is not None and minute > self._open.minute:
+            closed.append(self._close())
+        if self._watermark is not None and minute <= self._watermark:
+            # Late: the bar is closed and immutable. The cumulative baseline is NOT advanced, so this
+            # tick's volume lands in the next bar's delta instead of being lost or read as a reset.
+            self.late_ticks += 1
+            return closed
+        delta = self._volume_delta(t.volume_cum)
+        o = self._open
+        if o is None:
+            self._open = _Open(minute, t.ltp, t.ltp, t.ltp, t.ltp, delta, 1)
+        else:
+            o.h = max(o.h, t.ltp)
+            o.l = min(o.l, t.ltp)
+            o.c = t.ltp
+            o.v += delta
+            o.n += 1
+        self.last_tick_ts = t.ts_recv
+        return closed
+
+    def flush(self, now_exchange: datetime) -> List[Bar]:
+        """Close the open bar when ``now`` is past its minute end + grace."""
+        if self._open is None:
+            return []
+        if to_ist(now_exchange) >= self._open.minute + ONE_MIN + self.grace:
+            return [self._close()]
+        return []
+
+    @property
+    def open_minute(self) -> Optional[datetime]:
+        return self._open.minute if self._open else None
+
+    @property
+    def watermark(self) -> Optional[datetime]:
+        return self._watermark
+
+
+# --- timeframe stack -------------------------------------------------------------------------
+class TimeframeStack:
+    """Per-symbol closed-bar series for 1m/5m/15m/60m. ``add_1m`` takes CLOSED 1m bars only."""
+
+    def __init__(self, symbol: str, caps: Optional[Dict[str, int]] = None):
+        self.symbol = symbol
+        caps = dict(caps or {})
+        self.caps = {tf: int(caps.get(tf, d)) for tf, d in (("1m", 500), ("5m", 700), ("15m", 700), ("60m", 700))}
+        self._series: Dict[str, deque] = {tf: deque(maxlen=n) for tf, n in self.caps.items()}
+        self._pending: Dict[str, List[Bar]] = {tf: [] for tf in TF_MINUTES}
+        self._last_1m: Optional[datetime] = None
+        self.duplicates = 0
+
+    def series(self, tf: str) -> List[Bar]:
+        return list(self._series[tf])
+
+    def pending(self, tf: str) -> List[Bar]:
+        return list(self._pending[tf])
+
+    def seed(self, bars_1m: Sequence[Bar]) -> None:
+        """Replace all state with history. Memory stays bounded: only ``caps`` bars per timeframe are
+        kept and the open (incomplete) bucket of each timeframe is resumed from the tail 1m bars."""
+        ordered = {}
+        for b in bars_1m:
+            ts = to_ist(b.ts_open)
+            if in_session(ts):
+                ordered[ts] = b
+        bars = [ordered[k] for k in sorted(ordered)]
+        self._series = {tf: deque(maxlen=n) for tf, n in self.caps.items()}
+        self._pending = {tf: [] for tf in TF_MINUTES}
+        self._last_1m = None
+        self._series["1m"].extend(bars[-self.caps["1m"]:])
+        if bars:
+            self._last_1m = to_ist(bars[-1].ts_open)
+        for tf in TF_MINUTES:
+            full = aggregate(bars, tf, include_partial=False)
+            self._series[tf].extend(full[-self.caps[tf]:])
+            # resume the open bucket: 1m bars after the last complete bucket's end
+            if bars:
+                last_done_end = None
+                if full:
+                    last_done_end = bucket_end(to_ist(full[-1].ts_open), tf)
+                tail = [b for b in bars if last_done_end is None or to_ist(b.ts_open) >= last_done_end]
+                self._pending[tf] = tail
+
+    def add_1m(self, bar: Bar) -> Dict[str, List[Bar]]:
+        """Returns the newly CLOSED 5m/15m/60m bars (empty lists when none)."""
+        ts = to_ist(bar.ts_open)
+        out: Dict[str, List[Bar]] = {tf: [] for tf in TF_MINUTES}
+        if not in_session(ts):
+            return out
+        if self._last_1m is not None and ts <= self._last_1m:
+            self.duplicates += 1                        # replayed/duplicate minute: ignored, never re-aggregated
+            return out
+        self._last_1m = ts
+        self._series["1m"].append(bar)
+        for tf in TF_MINUTES:
+            start = bucket_start(ts, tf)
+            pend = self._pending[tf]
+            if pend and bucket_start(pend[0].ts_open, tf) != start:
+                self._finish(tf, pend, out)
+                pend = self._pending[tf]
+            pend.append(bar)
+            if ts + ONE_MIN >= bucket_end(start, tf):
+                self._finish(tf, pend, out)
+        return out
+
+    def flush(self, now_exchange: datetime, grace_s: float = 2) -> Dict[str, List[Bar]]:
+        """Close buckets whose end + grace has passed even though their last 1m slot had no ticks."""
+        out: Dict[str, List[Bar]] = {tf: [] for tf in TF_MINUTES}
+        now = to_ist(now_exchange)
+        for tf in TF_MINUTES:
+            pend = self._pending[tf]
+            if pend and now >= bucket_end(bucket_start(pend[0].ts_open, tf), tf) + timedelta(seconds=grace_s):
+                self._finish(tf, pend, out)
+        return out
+
+    def _finish(self, tf: str, pend: List[Bar], out: Dict[str, List[Bar]]) -> None:
+        start = bucket_start(pend[0].ts_open, tf)
+        bar = _combine(self.symbol, tf, start, pend)
+        self._series[tf].append(bar)
+        out[tf].append(bar)
+        self._pending[tf] = []
+
+
+# --- previous-day close ----------------------------------------------------------------------
+def check_pdc(tick_pdc: Optional[float], stored_close: Optional[float], warn_pct: float = 0.3
+              ) -> Tuple[Optional[float], Optional[float]]:
+    """(pdc, mismatch_pct). The tick's previous close wins (design 3.5); a deviation from the prior
+    session's last stored 1m close above ``warn_pct`` is returned so the caller logs ``pdc_mismatch``.
+    A missing tick value falls back to the stored close (the condition may still be marked unknown)."""
+    if tick_pdc is None or tick_pdc <= 0:
+        return (stored_close if stored_close and stored_close > 0 else None), None
+    if stored_close and stored_close > 0:
+        pct = abs(tick_pdc - stored_close) / stored_close * 100.0
+        if pct > warn_pct:
+            _emit("pdc_mismatch", tick_pdc=tick_pdc, stored_close=stored_close, pct=round(pct, 4))
+            return tick_pdc, pct
+    return tick_pdc, None
+
+
+def last_close_before(bars_1m: Sequence[Bar], day: date) -> Optional[float]:
+    """Close of the last 1m bar of the latest session before ``day`` (PDC cross-check source)."""
+    best: Optional[Tuple[datetime, float]] = None
+    for b in bars_1m:
+        ts = to_ist(b.ts_open)
+        if ts.date() < day and (best is None or ts > best[0]):
+            best = (ts, b.c)
+    return best[1] if best else None
+
+
+# --- reconciliation with Kite historical 1m candles -----------------------------------------
+@dataclass
+class Reconciliation:
+    matched: int = 0
+    replace: List[Bar] = field(default_factory=list)       # HIST bars that disagree with the live ones
+    backfill: List[Bar] = field(default_factory=list)      # HIST_BACKFILL bars missing from the live series
+    mismatches: List[Tuple[Bar, Bar, str]] = field(default_factory=list)   # (live, hist, reason)
+
+
+def _pct_diff(a: float, b: float) -> float:
+    if b == 0:
+        return 0.0 if a == 0 else float("inf")
+    return abs(a - b) / abs(b) * 100.0
+
+
+def reconcile(live: Sequence[Bar], hist: Sequence[Bar], tolerance_pct: float = 0.05,
+              volume_tolerance_pct: float = 2.0, upto: Optional[datetime] = None) -> Reconciliation:
+    """Compare live 1m bars with Kite historical 1m candles (pure; the REST fetch is the caller's).
+    Only minutes present in ``hist`` and strictly before ``upto`` (exclusive; default: all) are judged.
+    Differences above tolerance on o/h/l/c (percent) or on volume (percent, only when the historical
+    volume is positive) -> ``replace`` (stored with source=HIST); minutes absent live -> ``backfill``
+    (source=HIST_BACKFILL). Live minutes absent from history are left alone."""
+    live_by = {to_ist(b.ts_open): b for b in live}
+    res = Reconciliation()
+    limit = to_ist(upto) if upto is not None else None
+    for h in sorted(hist, key=lambda b: to_ist(b.ts_open)):
+        ts = to_ist(h.ts_open)
+        if (limit is not None and ts >= limit) or not in_session(ts):
+            continue
+        lv = live_by.get(ts)
+        if lv is None:
+            res.backfill.append(Bar(h.symbol, "1m", ts, h.o, h.h, h.l, h.c, h.v, "HIST_BACKFILL", 0))
+            continue
+        reasons = [name for name, a, b in (("o", lv.o, h.o), ("h", lv.h, h.h), ("l", lv.l, h.l), ("c", lv.c, h.c))
+                   if _pct_diff(a, b) > tolerance_pct]
+        if h.v > 0 and _pct_diff(lv.v, h.v) > volume_tolerance_pct:
+            reasons.append("v")
+        if reasons:
+            res.replace.append(Bar(h.symbol, "1m", ts, h.o, h.h, h.l, h.c, h.v, "HIST", lv.n_ticks))
+            res.mismatches.append((lv, h, ",".join(reasons)))
+        else:
+            res.matched += 1
+    return res

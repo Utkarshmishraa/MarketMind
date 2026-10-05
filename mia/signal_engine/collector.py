@@ -1,0 +1,539 @@
+"""Async tick collector (design D6, 3.2, 3.9): one KiteTicker connection -> thread-safe queue -> spool (write
+ahead) -> sink -> ack. It never logs in, never writes the token file, never logs or returns credentials, and
+never imports an order API. Ticks are not replayable, so every connection loss is turned into a ``GapEvent``
+for the REST back-fill.
+"""
+from __future__ import annotations
+
+import asyncio
+import csv
+import json
+import logging
+import os
+import queue
+import re
+import threading
+import time
+from dataclasses import dataclass, field
+from datetime import date, datetime, timedelta, timezone
+from pathlib import Path
+from typing import Callable, Dict, List, Optional, Protocol, Sequence, Set, Tuple
+
+from .bars import IST, SESSION_CLOSE, SESSION_OPEN, minute_floor
+from .spool import SpoolWriter, read_ack, replay_spool_seq
+from .types import Tick
+
+log = logging.getLogger("signal_engine.collector")
+UTC = timezone.utc
+FUT_SUFFIX = "::FUT"                      # symbol of an index's volume-carrying future: "NIFTY 50::FUT"
+SESSION_INVALID = "KITE_SESSION_INVALID"
+_SECRET = re.compile(r"(?i)((?:access_token|api_key|enctoken|token)=)[^&\s'\"]+")
+
+
+class NoUniverse(RuntimeError):
+    """No minute-history files found: engine DISABLED NO_UNIVERSE (run marketmind data bootstrap)."""
+
+
+def _emit(event: str, **fields) -> None:
+    log.info(event, extra={"athena_event": event, "athena_fields": fields})
+
+
+def redact(text) -> str:
+    return _SECRET.sub(r"\1[REDACTED]", str(text))[:300]
+
+
+# --- credentials (same pattern as insight_data/kite.py:37; engine must not import another service) -----
+def _kite_env_file() -> Path:
+    default = Path(__file__).resolve().parents[1] / "athena" / "app" / "ai" / ".env.local"
+    return Path(os.getenv("ATHENA_KITE_ENV_FILE", str(default)))
+
+
+def read_credentials(env_file: Optional[Path] = None) -> Tuple[Optional[str], Optional[str]]:
+    """(api_key, access_token) from one snapshot of Athena's session file, else the environment. Read-only."""
+    path = Path(env_file) if env_file else _kite_env_file()
+    values: Dict[str, str] = {}
+    if path.is_file():
+        for line in path.read_text(encoding="utf-8").splitlines():
+            key, sep, value = line.partition("=")
+            if sep:
+                values[key.strip().removeprefix("export ").strip()] = value.strip().strip("\"'")
+    else:
+        values = dict(os.environ)
+    api_key = values.get("ZERODHA_API_KEY") or values.get("KITE_API_KEY") or None
+    token = values.get("ZERODHA_ACCESS_TOKEN") or values.get("KITE_ACCESS_TOKEN") or None
+    return api_key, token
+
+
+# --- universe -------------------------------------------------------------------------------------
+@dataclass
+class Universe:
+    tokens: Dict[str, int]                 # symbol -> instrument_token (stocks and indices)
+    volume_token: Dict[str, int]           # index symbol -> nearest-expiry FUT token (volume source)
+    kinds: Dict[str, str]                  # symbol -> "STOCK" | "INDEX"
+
+    def subscribe_tokens(self) -> List[int]:
+        return sorted(set(self.tokens.values()) | set(self.volume_token.values()))
+
+    def token_symbols(self) -> Dict[int, str]:
+        m = {tok: sym for sym, tok in self.tokens.items()}
+        for sym, tok in self.volume_token.items():
+            m[tok] = sym + FUT_SUFFIX
+        return m
+
+
+_HEADER = {k: re.compile(rb'"%s"\s*:\s*("[^"]*"|\d+)' % k.encode()) for k in ("symbol", "kind", "instrument_token")}
+_INDEX_FUT_NAME = {"NIFTY 50": "NIFTY", "NIFTY BANK": "BANKNIFTY"}
+
+
+def _history_header(path: Path) -> Optional[dict]:
+    """symbol/kind/instrument_token without parsing the (large) candle array: the writer puts them first."""
+    try:
+        with open(path, "rb") as fh:
+            head = fh.read(600)
+        found = {}
+        for k, rx in _HEADER.items():
+            m = rx.search(head)
+            if not m:
+                raise ValueError
+            found[k] = m.group(1).decode().strip('"')
+        return {"symbol": found["symbol"], "kind": found["kind"], "instrument_token": int(found["instrument_token"])}
+    except (OSError, ValueError):
+        try:
+            meta = json.loads(Path(path).read_text(encoding="utf-8"))
+            return {"symbol": meta["symbol"], "kind": meta["kind"], "instrument_token": int(meta["instrument_token"])}
+        except (OSError, ValueError, KeyError, TypeError):
+            return None
+
+
+def _nearest_fut_tokens(insight_cache: Optional[Path], today: date) -> Dict[str, int]:
+    """name -> instrument_token of the nearest-expiry NFO-FUT from Insight's cached instruments CSV."""
+    if not insight_cache or not Path(insight_cache).is_dir():
+        return {}
+    files = sorted(Path(insight_cache).glob("instruments-NFO-*.csv"))
+    if not files:
+        return {}
+    best: Dict[str, Tuple[str, int]] = {}
+    with open(files[-1], newline="", encoding="utf-8") as fh:
+        for row in csv.DictReader(fh):
+            if row.get("segment") != "NFO-FUT":
+                continue
+            name, expiry = row.get("name", ""), row.get("expiry", "")
+            if name not in _INDEX_FUT_NAME.values() or not expiry or expiry < today.isoformat():
+                continue
+            if name not in best or expiry < best[name][0]:
+                best[name] = (expiry, int(row["instrument_token"]))
+    return {n: tok for n, (_e, tok) in best.items()}
+
+
+def load_universe(cfg, mia_root: Path, insight_cache: Optional[Path] = None, history_dir: Optional[Path] = None,
+                  today: Optional[date] = None) -> Universe:
+    """Subscription list without any Kite call (D6). Raises ``NoUniverse``."""
+    hist = Path(history_dir) if history_dir else Path(mia_root) / "replay_lab" / "data" / "minute_history" / "minute"
+    files = sorted(hist.glob("*.json")) if hist.is_dir() else []
+    wanted_indices = set(cfg.universe.indices)
+    want_stocks = cfg.universe.stocks == "fno_all"
+    tokens: Dict[str, int] = {}
+    kinds: Dict[str, str] = {}
+    for f in files:
+        h = _history_header(f)
+        if not h:
+            continue
+        sym, kind = h["symbol"], h["kind"]
+        if (kind == "STOCK" and want_stocks) or (kind == "INDEX" and sym in wanted_indices):
+            tokens[sym] = h["instrument_token"]
+            kinds[sym] = kind
+    if not tokens:
+        raise NoUniverse("NO_UNIVERSE (run marketmind data bootstrap)")
+    # indices first, then stocks alphabetically, cap at max_symbols (indices always kept)
+    idx = [s for s in tokens if kinds[s] == "INDEX"]
+    stocks = sorted(s for s in tokens if kinds[s] == "STOCK")[: max(0, cfg.universe.max_symbols - len(idx))]
+    keep = set(idx) | set(stocks)
+    tokens = {s: t for s, t in tokens.items() if s in keep}
+    kinds = {s: k for s, k in kinds.items() if s in keep}
+    futs = _nearest_fut_tokens(insight_cache, today or datetime.now(IST).date())
+    volume_token = {s: futs[_INDEX_FUT_NAME[s]] for s in idx if _INDEX_FUT_NAME.get(s) in futs}
+    return Universe(tokens, volume_token, kinds)
+
+
+# --- ports ----------------------------------------------------------------------------------------
+class TickerPort(Protocol):
+    def start(self, tokens: List[int], on_tick: Callable[[List[dict]], None],
+              on_state: Callable[[str, str], None]) -> None: ...
+    def stop(self) -> None: ...
+
+
+# States a port may report through on_state(state, detail):
+#   connected | disconnected (library will retry itself) | reconnecting | noreconnect (library gave up)
+#   | session_invalid (403/token problem) | error
+class KiteTickerAdapter:
+    """Real port over ``kiteconnect.KiteTicker`` (Twisted, threaded). One instance = one connection.
+    Credentials are re-read on every ``start`` so a fresh Athena login is picked up; they are never logged."""
+
+    def __init__(self, credentials: Callable[[], Tuple[Optional[str], Optional[str]]] = read_credentials,
+                 mode: str = "full", reconnect_interval_s: float = 5, reconnect_tries: int = 50,
+                 ticker_factory: Optional[Callable[..., object]] = None):
+        self._credentials = credentials
+        self._mode = mode
+        self._delay = max(5, int(reconnect_interval_s))        # KiteTicker minimum is 5 s
+        self._tries = int(reconnect_tries)
+        self._factory = ticker_factory
+        self._kt = None
+        self._on_state: Callable[[str, str], None] = lambda *_: None
+
+    def start(self, tokens, on_tick, on_state) -> None:
+        self._on_state = on_state
+        api_key, token = self._credentials()
+        if not api_key or not token:
+            on_state("session_invalid", "no access token in the session file")
+            return
+        factory = self._factory
+        if factory is None:
+            from kiteconnect import KiteTicker               # lazy: only the live machine needs it
+            factory = KiteTicker
+        kt = factory(api_key, token, reconnect=True, reconnect_max_tries=self._tries, reconnect_max_delay=self._delay)
+        del api_key, token
+        tokens = [int(t) for t in tokens]
+
+        def on_ticks(_ws, ticks):
+            on_tick(list(ticks))
+
+        def on_connect(ws, _response):
+            ws.subscribe(tokens)
+            ws.set_mode(getattr(ws, "MODE_" + self._mode.upper(), self._mode), tokens)
+            on_state("connected", "")
+
+        def on_close(_ws, code, reason):
+            text = redact(reason)
+            if "403" in text or "Forbidden" in text or "TokenException" in text:
+                on_state("session_invalid", f"{code} {text}")
+            else:
+                on_state("disconnected", f"{code} {text}")
+
+        def on_error(_ws, code, reason):
+            text = redact(reason)
+            if "403" in text or "TokenException" in text:
+                on_state("session_invalid", f"{code} {text}")
+            else:
+                on_state("error", f"{code} {text}")
+
+        kt.on_ticks, kt.on_connect, kt.on_close, kt.on_error = on_ticks, on_connect, on_close, on_error
+        kt.on_reconnect = lambda _ws, attempts: on_state("reconnecting", str(attempts))
+        kt.on_noreconnect = lambda _ws: on_state("noreconnect", "reconnect attempts exhausted")
+        self._kt = kt
+        self._connect(kt)
+
+    @staticmethod
+    def _connect(kt) -> None:
+        try:
+            from twisted.internet import reactor
+        except ImportError:                                  # fake ticker factories in tests
+            kt.connect(threaded=True)
+            return
+        if getattr(reactor, "running", False):               # reactor thread already up: hop onto it
+            reactor.callFromThread(kt.connect, threaded=True)
+        else:
+            kt.connect(threaded=True)
+
+    def stop(self) -> None:
+        kt, self._kt = self._kt, None
+        if kt is None:
+            return
+        try:
+            kt.close()                                       # never reactor.stop(): it cannot be restarted
+        except Exception as exc:                             # noqa: BLE001
+            _emit("ws_stop_error", error=type(exc).__name__)
+
+
+# --- tick conversion --------------------------------------------------------------------------------
+def _utc(dt) -> Optional[datetime]:
+    if not isinstance(dt, datetime):
+        return None
+    return (dt.astimezone(UTC) if dt.tzinfo is None else dt.astimezone(UTC))     # naive = host local (KiteTicker)
+
+
+def tick_from_kite(d: dict, symbol: str, recv: datetime) -> Optional[Tick]:
+    ltp = d.get("last_price")
+    if not isinstance(ltp, (int, float)) or isinstance(ltp, bool) or ltp <= 0 or ltp != ltp:
+        return None
+    ohlc = d.get("ohlc") or {}
+    pc = ohlc.get("close")
+    vol = d.get("volume_traded", d.get("volume"))
+    ltq = d.get("last_traded_quantity", d.get("last_quantity"))
+    return Tick(token=int(d["instrument_token"]), symbol=symbol,
+                ts_exchange=_utc(d.get("exchange_timestamp")) or _utc(d.get("last_trade_time")),
+                ts_recv=recv, ltp=float(ltp), volume_cum=int(vol) if vol is not None else None,
+                ltq=int(ltq) if ltq is not None else None,
+                prev_close=float(pc) if isinstance(pc, (int, float)) and pc > 0 else None)
+
+
+# --- gap tracking -----------------------------------------------------------------------------------
+def market_open(now_epoch: float) -> bool:
+    t = datetime.fromtimestamp(now_epoch, IST)
+    return t.weekday() < 5 and SESSION_OPEN <= t.timetz().replace(tzinfo=None) < SESSION_CLOSE
+
+
+@dataclass(frozen=True)
+class GapEvent:
+    start: datetime                     # UTC, last time data was known good
+    end: datetime                       # UTC, connection restored
+    seconds: float
+    minutes: Tuple[datetime, ...]       # IST 1m bucket opens touched by the outage (inside the session)
+    symbols: Tuple[str, ...]            # symbols that had ticked before the loss
+
+
+class GapTracker:
+    def __init__(self, in_session: Callable[[float], bool] = market_open):
+        self._in_session = in_session
+        self._lost_at: Optional[float] = None
+        self.open_symbols: Set[str] = set()
+
+    @property
+    def lost(self) -> bool:
+        return self._lost_at is not None
+
+    def mark_lost(self, last_good_epoch: float) -> None:
+        if self._lost_at is None:
+            self._lost_at = last_good_epoch
+
+    def mark_restored(self, now_epoch: float, symbols_seen: Sequence[str]) -> Optional[GapEvent]:
+        start, self._lost_at = self._lost_at, None
+        if start is None or not (self._in_session(start) or self._in_session(now_epoch)):
+            return None
+        s = datetime.fromtimestamp(start, UTC)
+        e = datetime.fromtimestamp(now_epoch, UTC)
+        mins: List[datetime] = []
+        m = minute_floor(s.astimezone(IST))
+        while m <= e.astimezone(IST) and len(mins) < 400:
+            if SESSION_OPEN <= m.timetz().replace(tzinfo=None) < SESSION_CLOSE:
+                mins.append(m)
+            m += timedelta(minutes=1)
+        syms = tuple(sorted(symbols_seen))
+        self.open_symbols |= set(syms)
+        return GapEvent(s, e, max(0.0, now_epoch - start), tuple(mins), syms)
+
+    def clear(self, symbols: Sequence[str]) -> None:
+        self.open_symbols -= set(symbols)
+
+
+# --- collector --------------------------------------------------------------------------------------
+class Collector:
+    """Supervises one port: (re)connect with back-off, spool-then-sink-then-ack, gap events, stats."""
+
+    def __init__(self, cfg, port: TickerPort, spool: SpoolWriter, universe: Universe,
+                 clock: Callable[[], float] = time.time, *,
+                 credentials: Callable[[], Tuple[Optional[str], Optional[str]]] = read_credentials,
+                 sleep: Callable[[float], "asyncio.Future"] = asyncio.sleep,
+                 on_gap: Optional[Callable[[GapEvent], None]] = None,
+                 in_session: Callable[[float], bool] = market_open,
+                 max_queue: int = 50_000, poll_s: float = 0.05,
+                 session_retry_s: float = 60.0, backoff_max_s: float = 60.0):
+        if int(cfg.ws.connections) > 1:
+            raise ValueError("signal engine uses exactly one WebSocket connection (ws.connections <= 1)")
+        self.cfg, self.port, self.spool, self.universe = cfg, port, spool, universe
+        self._clock, self._credentials, self._sleep = clock, credentials, sleep
+        self._on_gap, self._in_session = on_gap, in_session
+        self._max_queue, self._poll = max_queue, poll_s
+        self._session_retry, self._backoff_max = session_retry_s, backoff_max_s
+        self._base_backoff = float(cfg.ws.reconnect_interval_s)
+        self._stale_after = float(cfg.ws.stale_after_s)
+        self._token_symbol = universe.token_symbols()
+        self._q: "queue.SimpleQueue" = queue.SimpleQueue()
+        self._depth = 0
+        self._lock = threading.Lock()
+        self._state = "idle"
+        self._reason = "OK"
+        self._port_started = False
+        self._next_start = 0.0
+        self._backoff = self._base_backoff
+        self._connected_at: Optional[float] = None
+        self._ever_connected = False
+        self._last_tick_at: Optional[float] = None          # epoch of the last received batch
+        self._seen: Set[str] = set()
+        self._gaps = GapTracker(in_session)
+        self.gaps: List[GapEvent] = []
+        self.reconnects = 0
+        self.dropped = 0
+        self.unknown_tokens = 0
+        self.bad_ticks = 0
+        self.ticks_in = 0
+        self._stopping = False
+        self._pending_state: List[Tuple[str, str]] = []
+        self._last_emit: Dict[str, float] = {}
+
+    # -- thread-side callbacks (ticker thread) -------------------------------------------------
+    def _on_tick(self, raws: List[dict]) -> None:
+        now = self._clock()
+        with self._lock:
+            self._q.put((now, raws))
+            self._depth += len(raws)
+            while self._depth > self._max_queue:                # drop oldest, count, stay alive (design 3.9)
+                try:
+                    _t, old = self._q.get_nowait()
+                except queue.Empty:
+                    break
+                self._depth -= len(old)
+                self.dropped += len(old)
+                self._emit_limited("queue_overflow", 60, dropped=self.dropped)
+            self._last_tick_at = now
+
+    def _on_state(self, state: str, detail: str) -> None:
+        with self._lock:
+            self._pending_state.append((state, detail))
+
+    def _emit_limited(self, event: str, every_s: float, **fields) -> None:
+        now = self._clock()
+        if now - self._last_emit.get(event, -1e18) >= every_s:
+            self._last_emit[event] = now
+            _emit(event, **fields)
+
+    # -- supervisor ------------------------------------------------------------------------------
+    def _apply_states(self) -> None:
+        with self._lock:
+            states, self._pending_state = self._pending_state, []
+        now = self._clock()
+        for state, detail in states:
+            if state == "connected":
+                if self._ever_connected:
+                    self.reconnects += 1
+                self._state, self._reason = "connected", "OK"
+                self._connected_at = now
+                self._ever_connected = True
+                ev = self._gaps.mark_restored(now, sorted(self._seen))
+                if ev is not None:
+                    self.gaps.append(ev)
+                    _emit("ws_reconnected", gap_seconds=round(ev.seconds, 1), minutes=len(ev.minutes),
+                          symbols=len(ev.symbols))
+                    _emit("gap_detected", symbols=len(ev.symbols), minutes=len(ev.minutes))
+                    if self._on_gap:
+                        self._on_gap(ev)
+            elif state in ("disconnected", "reconnecting", "error"):
+                self._state = state if state != "error" else self._state
+                self._gaps.mark_lost(self._last_tick_at or now)
+                self._emit_limited("ws_disconnected", 60, state=state, detail=redact(detail))
+            elif state in ("noreconnect", "session_invalid"):
+                self._state = state
+                self._gaps.mark_lost(self._last_tick_at or now)
+                if state == "session_invalid":
+                    self._reason = SESSION_INVALID
+                    self._emit_limited("kite_session_invalid", 600)
+                else:
+                    self._emit_limited("ws_disconnected", 60, state=state, detail=redact(detail))
+
+    def _stop_port(self) -> None:
+        try:
+            self.port.stop()
+        except Exception as exc:                                # noqa: BLE001
+            _emit("ws_stop_error", error=type(exc).__name__)
+        self._port_started = False
+
+    def _supervise(self) -> None:
+        now = self._clock()
+        if self._port_started and self._state in ("noreconnect", "session_invalid"):
+            delay = self._session_retry if self._state == "session_invalid" else self._backoff
+            self._stop_port()
+            self._next_start = now + delay
+            if self._state == "noreconnect":
+                self._backoff = min(self._backoff * 2, self._backoff_max)
+        # tick-age watchdog: connected but silent during the session -> treat as lost, re-create the port
+        if self._port_started and self._state == "connected" and self._in_session(now):
+            ref = max(self._last_tick_at or 0.0, self._connected_at or 0.0)
+            if now - ref > self._stale_after:
+                self._emit_limited("ws_stale", 60, age_s=round(now - ref, 1))
+                self._gaps.mark_lost(self._last_tick_at or self._connected_at or now)
+                self._stop_port()
+                self._state = "stale"
+                self._next_start = now + self._backoff
+                self._backoff = min(self._backoff * 2, self._backoff_max)
+        if not self._port_started and now >= self._next_start and not self._stopping:
+            api_key, token = self._credentials()               # re-read on every (re)connect
+            ok = bool(api_key and token)
+            del api_key, token
+            if not ok:
+                self._state, self._reason = "session_invalid", SESSION_INVALID
+                self._emit_limited("kite_session_invalid", 600)
+                self._next_start = now + self._session_retry
+                return
+            self._state, self._reason = "connecting", "OK"
+            self._port_started = True
+            self.port.start(self.universe.subscribe_tokens(), self._on_tick, self._on_state)
+
+    # -- drain: spool first, then sink, then ack ---------------------------------------------------
+    def _drain_once(self, sink: Callable[[Tick], None]) -> int:
+        batches = []
+        with self._lock:
+            while True:
+                try:
+                    batches.append(self._q.get_nowait())
+                except queue.Empty:
+                    break
+            self._depth = 0
+        ticks: List[Tick] = []
+        for epoch, raws in batches:
+            recv = datetime.fromtimestamp(epoch, UTC)
+            for d in raws:
+                sym = self._token_symbol.get(d.get("instrument_token"))
+                if sym is None:
+                    self.unknown_tokens += 1
+                    continue
+                t = tick_from_kite(d, sym, recv)
+                if t is None:
+                    self.bad_ticks += 1
+                    continue
+                ticks.append(t)
+        if not ticks:
+            return 0
+        seq = self.spool.append_many(ticks)                      # durable BEFORE anything else sees them
+        self.ticks_in += len(ticks)
+        for t in ticks:
+            self._seen.add(t.symbol)
+            sink(t)
+        self.spool.ack(seq)                                      # only now: processed
+        self._backoff = self._base_backoff                       # data flows: reset the back-off
+        return len(ticks)
+
+    async def run(self, sink: Callable[[Tick], None]) -> None:
+        self._stopping = False
+        try:
+            while not self._stopping:
+                self._apply_states()
+                self._supervise()
+                self._drain_once(sink)
+                await self._sleep(self._poll)
+        finally:
+            self._stop_port()
+            self.spool.sync()
+
+    def stop(self) -> None:
+        self._stopping = True
+
+    def recover(self, sink: Callable[[Tick], None], day: date, only_unacked: bool = False) -> int:
+        """Feed today's spooled ticks to ``sink`` (crash recovery). Default replays the whole day (rebuilds
+        the in-memory bars); ``only_unacked`` replays just the tail the sink never confirmed."""
+        after = read_ack(self.spool.root, day) if only_unacked else 0
+        n = 0
+        for seq, t in replay_spool_seq(self.spool.root, day, after):
+            sink(t)
+            self._seen.add(t.symbol)
+            n += 1
+        return n
+
+    def clear_gap(self, symbols: Sequence[str]) -> None:
+        """Called by the lead's back-fill code once REST minutes are merged."""
+        self._gaps.clear(symbols)
+        _emit("gap_backfilled", symbols=len(symbols))
+
+    def stats(self) -> dict:
+        now = self._clock()
+        age = None if self._last_tick_at is None else round(now - self._last_tick_at, 3)
+        return {"ws": {"state": self._state, "connections": 1 if self._port_started else 0,
+                       "reconnects_today": self.reconnects},
+                "reason": self._reason, "last_tick_age_s": age,
+                "symbols": {"subscribed": len(self.universe.tokens), "ticking": len(self._seen),
+                            "gap_open": len(self._gaps.open_symbols)},
+                "queue": {"depth": self._depth, "dropped": self.dropped},
+                "gaps": len(self.gaps), "unknown_tokens": self.unknown_tokens, "bad_ticks": self.bad_ticks,
+                "ticks_in": self.ticks_in}
+
+    @property
+    def gap_open_symbols(self) -> Set[str]:
+        return set(self._gaps.open_symbols)

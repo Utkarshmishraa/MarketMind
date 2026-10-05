@@ -1,0 +1,265 @@
+"""R-084 / T-244: the signal engine gateway on the Orchestrator (observe vs submit, idempotency, fail-closed refusals).
+No Kite, no network: the instrument catalogue and the option premium are injected."""
+import asyncio
+import copy
+import json
+from datetime import date, datetime, timedelta, timezone
+
+import httpx
+import pytest
+import yaml
+from fastapi import FastAPI
+
+from orchestrator.ideas import risk_gate
+from orchestrator.ideas.options import Contract
+from orchestrator.ideas.params import load_params
+from orchestrator.ideas.series import IST
+from orchestrator.ideas.store import IdeaStore
+from orchestrator.signal_router import FAMILY, UNPROVEN_LINE, build_router, engine_settings, root_for
+
+NOW = datetime(2026, 10, 6, 10, 25, 30, tzinfo=IST)          # 5m bar opened 10:20 closed 10:25
+CONTRACT = Contract("NIFTY26OCT24600CE", 111, "NIFTY", date(2026, 10, 13), 24600.0, "CE", 75)
+PUT = Contract("NIFTY26OCT24500PE", 112, "NIFTY", date(2026, 10, 13), 24500.0, "PE", 75)
+
+
+class FakeBan:
+    def __init__(self, symbols=()):
+        self.symbols = set(symbols)
+
+    def banned_symbols(self, day):
+        return frozenset(self.symbols)
+
+
+class FakeService:
+    def __init__(self, ban=()):
+        self.ban_list = FakeBan(ban)
+
+    def params(self):
+        return load_params()
+
+
+def payload(**over):
+    body = {"schema_version": 1, "source": "SIGNAL_ENGINE", "mode": "LIVE", "signal_id": "9f3c1a77b2d04e11",
+            "family": FAMILY, "family_status": "UNPROVEN", "calibrated": False, "symbol": "NIFTY",
+            "underlying_label": "NIFTY 50", "token": 256265, "side": "CE", "session": "2026-10-06",
+            "trigger_bar": {"tf": "5m", "ts_open": "2026-10-06T10:20:00+05:30", "o": 24512.4, "h": 24561.0,
+                            "l": 24508.8, "c": 24557.3, "v": 1820400, "source": "TICKS"},
+            "trigger_close": 24557.3, "invalidation": 24488.1, "pdc": 24471.0,
+            "conditions": [{"id": "macro_ema200_15m", "ok": True, "value": 24557.3, "threshold": 24390.2,
+                            "label": "5m close 24,557.30 > 15m EMA200 24,390.20"},
+                           {"id": "macro_rsi_60m", "ok": True, "value": 57.4, "threshold": 50.0,
+                            "label": "1H RSI 57.4 > 50"}],
+            "config_hash": "c41d0000c41d0000", "engine_version": "T-240.1", "gateway_mode": "submit",
+            "data_quality": {"gap_open": False, "warm": True}}
+    body.update(over)
+    return body
+
+
+@pytest.fixture
+def cfg_file(tmp_path):
+    def make(mode="submit", **gateway):
+        data = {"gateway": {"mode": mode, "max_ideas_per_session": 3, "max_signal_age_min": 5, **gateway},
+                "rules": {"window": {"start": "09:30", "end": "14:30"}}}
+        path = tmp_path / "signal_engine.yaml"
+        path.write_text(yaml.safe_dump(data), encoding="utf-8")
+        return path
+    return make
+
+
+class Harness:
+    def __init__(self, tmp_path, cfg_path, *, ban=(), premium=(120.0, None), contracts=None, clock=NOW, loopback=True,
+                 rate=60):
+        self.live = IdeaStore(tmp_path / "o.sqlite3", "LIVE")
+        self.live.initialize()
+        self.premium_calls = 0
+        contracts = contracts if contracts is not None else {"NIFTY": [CONTRACT, PUT]}
+
+        async def catalogue():
+            return {}, contracts
+
+        async def premium_fn(contract, at):
+            self.premium_calls += 1
+            if premium is None:
+                return None
+            price, when = premium
+            return price, (when or at - timedelta(seconds=40))
+
+        self.app = FastAPI()
+        self.app.include_router(build_router(None, FakeService(ban), self.live, now=lambda: clock, catalogue=catalogue,
+                                             premium=premium_fn, settings_path=cfg_path,
+                                             engine_url="http://engine.invalid", loopback_only=loopback,
+                                             rate_per_minute=rate))
+        self.host = "127.0.0.1"
+
+    def call(self, method, url, **kw):
+        async def run():
+            transport = httpx.ASGITransport(app=self.app, client=(self.host, 50000))
+            async with httpx.AsyncClient(transport=transport, base_url="http://127.0.0.1:8001") as c:
+                return await c.request(method, url, **kw)
+        return asyncio.run(run())
+
+    def post(self, body, **kw):
+        return self.call("POST", "/api/orchestrator/signals", json=body, **kw)
+
+    def inbox(self):
+        return self.live.inbox.items(limit=50)
+
+
+@pytest.fixture
+def no_gate_block(monkeypatch):
+    monkeypatch.setattr(risk_gate, "load_config", lambda path=None: ({}, None))
+
+
+def test_submit_creates_unproven_idea_in_the_inbox_and_is_idempotent(tmp_path, cfg_file, no_gate_block):
+    h = Harness(tmp_path, cfg_file("submit"))
+    reply = h.post(payload())
+    body = reply.json()
+    assert reply.status_code == 200 and body["status"] == "accepted", body
+    items = h.inbox()
+    assert len(items) == 1 and items[0]["status"] == "PENDING_APPROVAL"
+    msg = items[0]["message"]
+    assert "macro_ema200" not in msg and "5m close 24,557.30 > 15m EMA200 24,390.20" in msg and "UNPROVEN" in msg
+    stored = h.live.ideas(limit=10)[0]
+    assert stored["family"] == FAMILY and stored["kind"] == "OPTION" and stored["side"] == "BUY"
+    assert stored["underlying_invalidation"] == 24488.1 and stored["contract"]["tradingsymbol"] == CONTRACT.tradingsymbol
+    assert stored["reasons"][0] == UNPROVEN_LINE
+    first = stored["events"][0]["detail"]
+    assert [c["id"] for c in first["engine_signal"]["conditions"]] == ["macro_ema200_15m", "macro_rsi_60m"]
+    again = h.post(payload()).json()
+    assert again["status"] == "duplicate" and again["idea_id"] == body["idea_id"]
+    assert len(h.inbox()) == 1
+
+
+def test_observe_records_only_and_reports_what_would_happen(tmp_path, cfg_file, no_gate_block):
+    h = Harness(tmp_path, cfg_file("observe"))
+    body = h.post(payload()).json()
+    assert body["status"] == "observed" and body["idea_id"] is None and body["would_be"]["status"] == "accepted"
+    assert h.inbox() == [] and h.live.ideas(limit=10) == []
+    listing = h.call("GET", "/api/orchestrator/signals").json()
+    assert listing["mode"] == "observe" and listing["counts"]["observed"] == 1
+    row = listing["signals"][0]
+    assert row["status"] == "observed" and row["family_status"] == "UNPROVEN" and row["calibrated"] is False
+    assert [c["id"] for c in row["conditions"]] == ["macro_ema200_15m", "macro_rsi_60m"]
+    assert h.post(payload()).json()["status"] == "duplicate"
+
+
+def test_either_side_saying_observe_wins(tmp_path, cfg_file, no_gate_block):
+    h = Harness(tmp_path, cfg_file("submit"))
+    assert h.post(payload(gateway_mode="observe")).json()["status"] == "observed"
+    h2 = Harness(tmp_path / "b", cfg_file("observe"))
+    assert h2.post(payload(gateway_mode="submit")).json()["status"] == "observed"
+    assert h.inbox() == [] and h2.inbox() == []
+
+
+def test_unreadable_config_fails_closed_to_observe(tmp_path, no_gate_block):
+    h = Harness(tmp_path, tmp_path / "missing.yaml")
+    assert h.post(payload()).json()["status"] == "observed"
+    assert engine_settings(tmp_path / "missing.yaml")["error"]
+
+
+@pytest.mark.parametrize("over,code", [
+    ({"mode": "REPLAY"}, 422), ({"schema_version": 2}, 422), ({"source": "ATHENA"}, 422), ({"side": "XX"}, 422),
+    ({"family": "BREAKOUT"}, 422), ({"trigger_close": float("nan")}, 422), ({"conditions": []}, 422),
+    ({"signal_id": "ZZZ"}, 422)])
+def test_invalid_or_replay_payloads_are_refused(tmp_path, cfg_file, over, code):
+    h = Harness(tmp_path, cfg_file("submit"))
+    body = payload(**over)
+    reply = h.call("POST", "/api/orchestrator/signals", content=json.dumps(body, allow_nan=True),
+                   headers={"content-type": "application/json"})
+    assert reply.status_code == code and reply.json()["status"] == "refused"
+    assert h.inbox() == [] and h.live.ideas(limit=10) == []
+
+
+def test_non_loopback_and_browser_requests_are_refused(tmp_path, cfg_file):
+    h = Harness(tmp_path, cfg_file("submit"))
+    assert h.post(payload(), headers={"Origin": "http://evil.example"}).status_code == 403
+    assert h.post(payload(), headers={"Sec-Fetch-Site": "same-origin"}).status_code == 403
+    h.host = "192.168.1.9"
+    assert h.post(payload()).status_code == 403
+    assert h.call("GET", "/api/orchestrator/signals").status_code == 200      # reading stays open like other GETs
+    assert h.inbox() == []
+
+
+def test_rate_limit(tmp_path, cfg_file, no_gate_block):
+    h = Harness(tmp_path, cfg_file("observe"), rate=2)
+    codes = [h.post(payload(signal_id=f"{i:016x}")).status_code for i in range(1, 4)]
+    assert codes == [200, 200, 429]
+
+
+@pytest.mark.parametrize("kwargs,payload_over,reason", [
+    ({"ban": ["RELIANCE"]}, {"symbol": "RELIANCE", "underlying_label": None}, "BAN_LIST"),
+    ({"contracts": {}}, {}, "NO_CONTRACT"),
+    ({"premium": None}, {}, "NO_PREMIUM"),
+    ({"clock": NOW + timedelta(minutes=9)}, {}, "STALE"),
+    ({"clock": datetime(2026, 10, 6, 15, 0, tzinfo=IST)}, {"trigger_bar": {
+        "tf": "5m", "ts_open": "2026-10-06T14:50:00+05:30", "o": 1, "h": 2, "l": 1, "c": 2, "v": 1}}, "WINDOW"),
+    ({"premium": (120.0, NOW - timedelta(minutes=30))}, {}, "STALE_PREMIUM"),
+])
+def test_blocked_signals_never_reach_the_inbox(tmp_path, cfg_file, no_gate_block, kwargs, payload_over, reason):
+    contracts = kwargs.pop("contracts", None)
+    if payload_over.get("symbol") == "RELIANCE":
+        contracts = {"RELIANCE": [Contract("RELIANCE26OCT1300CE", 5, "RELIANCE", date(2026, 10, 27), 1300.0, "CE", 500)]}
+    h = Harness(tmp_path, cfg_file("submit"), contracts=contracts, **kwargs)
+    body = h.post(payload(**payload_over)).json()
+    assert body["status"] == "blocked" and body["reason"].startswith(reason), body
+    assert h.inbox() == [] and h.live.ideas(limit=10) == []
+    row = h.call("GET", "/api/orchestrator/signals").json()["signals"][0]
+    assert row["status"] == "blocked" and row["reason"].startswith(reason)
+
+
+def test_budget_blocks_the_fourth_idea(tmp_path, cfg_file, no_gate_block):
+    h = Harness(tmp_path, cfg_file("submit", max_ideas_per_session=1))
+    assert h.post(payload()).json()["status"] == "accepted"
+    other = payload(signal_id="aaaaaaaaaaaaaaaa", side="PE")
+    body = h.post(other).json()
+    assert body["status"] == "blocked" and body["reason"].startswith("BUDGET")
+
+
+def test_real_risk_gate_blocks_a_one_r_first_target(tmp_path, cfg_file):
+    """Design D10: with targets_r[0] = 1.0 the committed 1.5 reward:risk gate blocks; the engine does not widen targets."""
+    h = Harness(tmp_path, cfg_file("submit"))
+    body = h.post(payload()).json()
+    assert body["status"] == "blocked" and body["reason"].startswith("RISK_GATE") and "Reward" in body["reason"], body
+    assert h.inbox() == []
+
+
+def test_forwarding_stays_off_and_no_order_api_in_module():
+    import orchestrator.signal_router as mod
+    source = open(mod.__file__, encoding="utf-8").read()
+    for word in ("place_order", "modify_order", "cancel_order", "forwarding_enabled", "import signal_engine",
+                 "from signal_engine import"):
+        assert word not in source, word
+
+
+def test_root_mapping():
+    assert root_for("NIFTY_BANK", None) == "BANKNIFTY" and root_for("NIFTY 50", None) == "NIFTY"
+    assert root_for("reliance", None) == "RELIANCE" and root_for("NIFTY", "NIFTY 50") == "NIFTY"
+
+
+def test_engine_proxy_reports_unreachable(tmp_path, cfg_file):
+    h = Harness(tmp_path, cfg_file("observe"))
+    body = h.call("GET", "/api/orchestrator/signal-engine").json()
+    assert body["health"] == {"status": "DISABLED", "reason": "ENGINE_UNREACHABLE"}
+    assert body["signals"]["family_status"] == "UNPROVEN" and body["signals"]["signals"] == []
+
+
+def test_app_registers_the_router_and_service_name(tmp_path):
+    from fastapi.testclient import TestClient
+    from orchestrator.api import create_app
+    from orchestrator.operations import SERVICES
+    from orchestrator.tests.test_runtime import make_settings
+    assert "SIGNAL_ENGINE" in SERVICES
+    with TestClient(create_app(make_settings(tmp_path / "orchestrator.sqlite3", insight=False))) as client:
+        listing = client.get("/api/orchestrator/signals").json()
+        assert listing["signals"] == [] and listing["family_status"] == "UNPROVEN"
+        refused = client.post("/api/orchestrator/signals", json={"schema_version": 1})
+        assert refused.status_code in (403, 422)        # TestClient's host is not loopback: refused either way
+        assert client.get("/api/orchestrator/inbox").json()["items"] == []
+
+
+def test_engine_strip_script_is_served_and_uses_textcontent_only(tmp_path, cfg_file):
+    h = Harness(tmp_path, cfg_file("observe"))
+    reply = h.call("GET", "/engine-strip.js")
+    assert reply.status_code == 200 and "javascript" in reply.headers["content-type"]
+    assert "innerHTML" not in reply.text and "insertAdjacentHTML" not in reply.text and "eval(" not in reply.text
+    assert "/api/orchestrator/signal-engine" in reply.text and ":8005" not in reply.text

@@ -1,0 +1,409 @@
+"""Signal engine gateway endpoints (R-084 / T-244 / T-245; design docs/designs/T-240-signal-engine.md section 4).
+
+The Market Minds signal engine (a separate process, :8005) POSTs each TRIGGERED signal here. This module never
+imports the engine's packages: the contract is HTTP + JSON. Nothing here forwards a notification or touches an
+order API. Behaviour:
+
+* ``gateway.mode: observe`` (default, user decision): the signal is recorded and shown, NO idea / inbox item.
+  A dry run still records what *would* have happened (``would_be``) so the user can judge before enabling submit.
+* ``gateway.mode: submit``: the existing machinery names the contract and levels (``options.choose_contract`` /
+  ``premium_levels``), the static risk gate is consulted, and an idea of family ``INTRADAY_44EMA_PULLBACK``
+  (status UNPROVEN) enters the approval inbox via ``IdeaStore.save_ideas``. Telegram forwarding is untouched.
+* Fail closed: REPLAY / wrong schema / non-loopback / browser requests are refused; either side saying "observe"
+  wins; stale, out-of-window, banned, contract-less or risk-gate-failing signals are ``blocked`` with the reason.
+"""
+from __future__ import annotations
+
+import asyncio
+import json
+import math
+import os
+import re
+import threading
+import time
+from collections import deque
+from datetime import datetime, time as dtime, timedelta, timezone
+from pathlib import Path
+from typing import Any, Callable, Literal
+
+import httpx
+import yaml
+from fastapi import APIRouter, Body, Query, Request
+from fastapi.responses import FileResponse, JSONResponse
+from pydantic import BaseModel, Field, ValidationError, field_validator
+
+from orchestrator.ideas.lifecycle import open_idea, stable_id
+from orchestrator.ideas.options import choose_contract, premium_levels
+from orchestrator.ideas.series import IST
+from orchestrator.ideas.simulate import contract_payload
+
+FAMILY = "INTRADAY_44EMA_PULLBACK"
+UNPROVEN_LINE = "UNPROVEN: rules not validated on this system (T-246 report pending)"
+CONFIG_ENV = "MIA_SIGNAL_ENGINE_CONFIG"
+DEFAULT_CONFIG = Path(__file__).resolve().parents[1] / "config" / "signal_engine.yaml"
+ENGINE_URL_ENV = "SIGNAL_ENGINE_URL"
+RATE_ENV = "SIGNAL_POST_RATE_PER_MIN"
+LOOPBACK = frozenset({"127.0.0.1", "::1", "localhost"})
+INDEX_ROOTS = {"NIFTY": "NIFTY", "NIFTY 50": "NIFTY", "NIFTY_50": "NIFTY",
+               "BANKNIFTY": "BANKNIFTY", "NIFTY BANK": "BANKNIFTY", "NIFTY_BANK": "BANKNIFTY"}
+INDEX_LABELS = {"NIFTY": "NIFTY 50", "BANKNIFTY": "NIFTY BANK"}
+_HHMM = re.compile(r"^\d\d:\d\d$")
+
+_SCHEMA = """
+CREATE TABLE IF NOT EXISTS engine_signals (
+  signal_id TEXT PRIMARY KEY, session TEXT NOT NULL, symbol TEXT NOT NULL, side TEXT NOT NULL,
+  bar_open TEXT NOT NULL, received_at TEXT NOT NULL, status TEXT NOT NULL, reason TEXT, idea_id TEXT,
+  would_be_json TEXT, payload_json TEXT NOT NULL);
+CREATE INDEX IF NOT EXISTS engine_signals_session ON engine_signals(session, bar_open);
+"""
+
+
+class ConditionIn(BaseModel):
+    id: str = Field(min_length=1, max_length=64)
+    label: str = Field(default="", max_length=300)
+    ok: bool | None = None
+    value: float | None = None
+    threshold: float | None = None
+
+    @field_validator("value", "threshold")
+    @classmethod
+    def finite(cls, v):
+        if v is not None and not math.isfinite(v):
+            raise ValueError("must be finite")
+        return v
+
+
+class BarIn(BaseModel):
+    tf: Literal["5m"]
+    ts_open: datetime
+    o: float
+    h: float
+    l: float
+    c: float
+    v: float = 0
+    source: str = Field(default="TICKS", max_length=32)
+
+
+class SignalIn(BaseModel):
+    schema_version: Literal[1]
+    source: Literal["SIGNAL_ENGINE"]
+    mode: str = Field(max_length=16)
+    signal_id: str = Field(min_length=8, max_length=64, pattern=r"^[0-9a-f]+$")
+    family: Literal["INTRADAY_44EMA_PULLBACK"]
+    family_status: str = Field(default="UNPROVEN", max_length=16)
+    calibrated: bool = False
+    symbol: str = Field(min_length=1, max_length=40)
+    underlying_label: str | None = Field(default=None, max_length=60)
+    token: int | None = None
+    side: Literal["CE", "PE"]
+    session: str = Field(pattern=r"^\d{4}-\d{2}-\d{2}$")
+    trigger_bar: BarIn
+    trigger_close: float
+    invalidation: float
+    pdc: float | None = None
+    conditions: list[ConditionIn] = Field(min_length=1, max_length=24)
+    config_hash: str = Field(default="", max_length=64)
+    engine_version: str = Field(default="", max_length=32)
+    gateway_mode: str = Field(default="observe", max_length=16)
+    data_quality: dict = Field(default_factory=dict)
+
+    @field_validator("trigger_close", "invalidation")
+    @classmethod
+    def positive_finite(cls, v):
+        if not math.isfinite(v) or v <= 0:
+            raise ValueError("must be a positive finite price")
+        return v
+
+
+def _hhmm(text: str) -> dtime:
+    h, m = text.split(":")
+    return dtime(int(h), int(m))
+
+
+def engine_settings(path: Path | None = None) -> dict:
+    """The few engine settings the Orchestrator needs, read straight from signal_engine.yaml (no import of the
+    engine package). Unreadable or malformed file -> mode 'observe' with ``error`` set (fail closed)."""
+    src = Path(path or os.environ.get(CONFIG_ENV) or DEFAULT_CONFIG)
+    try:
+        raw = yaml.safe_load(src.read_text(encoding="utf-8")) or {}
+        gateway, window = raw["gateway"], raw["rules"]["window"]
+        start, end = str(window["start"]), str(window["end"])
+        if not (_HHMM.match(start) and _HHMM.match(end)):
+            raise ValueError("window must be HH:MM")
+        mode = gateway["mode"] if gateway["mode"] in ("observe", "submit") else "observe"
+        return {"mode": mode, "max_ideas": int(gateway["max_ideas_per_session"]),
+                "max_age_min": float(gateway["max_signal_age_min"]),
+                "window": (_hhmm(start), _hhmm(end)), "error": None}
+    except (OSError, yaml.YAMLError, KeyError, TypeError, ValueError, AttributeError) as exc:
+        return {"mode": "observe", "max_ideas": 0, "max_age_min": 5.0, "window": (dtime(9, 30), dtime(14, 30)),
+                "error": f"{type(exc).__name__}: {exc}"[:200]}
+
+
+class RateLimiter:
+    """Sliding one-minute window; the engine posts a handful of signals a day, so a burst is a bug or an attack."""
+
+    def __init__(self, per_minute: int):
+        self.per_minute, self.hits, self.lock = per_minute, deque(), threading.Lock()
+
+    def allow(self, now: float | None = None) -> bool:
+        now = time.monotonic() if now is None else now
+        with self.lock:
+            while self.hits and now - self.hits[0] > 60:
+                self.hits.popleft()
+            if len(self.hits) >= self.per_minute:
+                return False
+            self.hits.append(now)
+            return True
+
+
+def root_for(symbol: str, label: str | None) -> str:
+    """The F&O underlying root used by the instrument catalogue (indices: NIFTY / BANKNIFTY)."""
+    for candidate in (label, symbol):
+        if candidate and candidate.strip().upper() in INDEX_ROOTS:
+            return INDEX_ROOTS[candidate.strip().upper()]
+    return symbol.strip().upper()
+
+
+def condition_lines(signal: SignalIn) -> list[str]:
+    lines = []
+    for c in signal.conditions:
+        mark = "✓" if c.ok else "?" if c.ok is None else "✗"
+        lines.append(f"{mark} {c.label or c.id}")
+    return lines
+
+
+def build_reasons(signal: SignalIn, root: str) -> list[str]:
+    side_word = "below" if signal.side == "CE" else "above"
+    return ([UNPROVEN_LINE] + condition_lines(signal)
+            + [f"pullback invalidation: {root} {side_word} {signal.invalidation:,.2f}",
+               f"engine config {signal.config_hash or 'unknown'} · signal {signal.signal_id}"])
+
+
+def build_router(config, service, live, *, now: Callable[[], datetime] | None = None,
+                 catalogue: Callable | None = None, premium: Callable | None = None,
+                 settings_path: Path | None = None, engine_url: str | None = None,
+                 loopback_only: bool = True, rate_per_minute: int | None = None) -> APIRouter:
+    """``service``: IdeasService (catalogue, history, ban list, session engine); ``live``: the LIVE IdeaStore.
+    The keyword hooks exist for tests (clock, instrument catalogue, option premium) and default to the real ones."""
+    router = APIRouter()
+    clock = now or (lambda: datetime.now(timezone.utc))
+    try:
+        per_minute = int(rate_per_minute if rate_per_minute is not None else os.environ.get(RATE_ENV, "60"))
+    except ValueError:
+        per_minute = 60
+    limiter = RateLimiter(max(1, per_minute))
+    state = {"ready": False}
+    write_lock = asyncio.Lock()
+
+    def ensure() -> None:
+        if not state["ready"]:
+            with live.connect() as conn:
+                conn.executescript(_SCHEMA)
+            state["ready"] = True
+
+    async def default_catalogue():
+        return await service.catalogue()
+
+    async def default_premium(contract, at: datetime):
+        """Latest closed 1-minute option bar at or before ``at`` -> (price, bar_close_time) or None."""
+        start = datetime.combine(at.astimezone(IST).date(), dtime(9, 15), IST)
+        bars = await service._history(contract.instrument_token, "1m", start, at, True)
+        closed = [b for b in bars if b.ts + timedelta(minutes=1) <= at]
+        return (closed[-1].close, closed[-1].ts + timedelta(minutes=1)) if closed else None
+
+    get_catalogue = catalogue or default_catalogue
+    get_premium = premium or default_premium
+
+    def error(status: int, reason: str, body_status: str = "refused") -> JSONResponse:
+        return JSONResponse(status_code=status, content={"status": body_status, "reason": reason, "idea_id": None})
+
+    def is_loopback(request: Request) -> bool:
+        host = request.client.host if request.client else ""
+        return host in LOOPBACK
+
+    def is_browser(request: Request) -> bool:
+        h = request.headers
+        return bool(h.get("origin")) or any(h.get(k) for k in ("sec-fetch-site", "sec-fetch-mode", "sec-fetch-dest"))
+
+    def record(signal: SignalIn, status: str, reason: str, idea_id: str | None, would_be: dict | None, raw: dict) -> bool:
+        try:
+            with live.connect() as conn:
+                conn.execute(
+                    "INSERT INTO engine_signals (signal_id, session, symbol, side, bar_open, received_at, status, reason,"
+                    " idea_id, would_be_json, payload_json) VALUES (?,?,?,?,?,?,?,?,?,?,?)",
+                    (signal.signal_id, signal.session, signal.symbol, signal.side, signal.trigger_bar.ts_open.isoformat(),
+                     clock().isoformat(), status, reason[:400], idea_id,
+                     json.dumps(would_be, separators=(",", ":")) if would_be else None,
+                     json.dumps(raw, separators=(",", ":"), default=str)))
+            return True
+        except Exception as exc:     # PRIMARY KEY race: a concurrent identical POST won; that is a duplicate
+            if "UNIQUE" in str(exc).upper() or "PRIMARY" in str(exc).upper():
+                return False
+            raise
+
+    def existing(signal_id: str):
+        with live.connect() as conn:
+            return conn.execute("SELECT status, reason, idea_id FROM engine_signals WHERE signal_id=?",
+                                (signal_id,)).fetchone()
+
+    def accepted_today(session: str) -> int:
+        with live.connect() as conn:
+            return conn.execute("SELECT COUNT(*) FROM engine_signals WHERE session=? AND status='accepted'",
+                                (session,)).fetchone()[0]
+
+    async def evaluate(signal: SignalIn, cfg: dict, at_now: datetime):
+        """-> (status, reason, idea_or_None). status is 'accepted' (an idea is ready to save) or 'blocked'."""
+        root = root_for(signal.symbol, signal.underlying_label)
+        bar_close = signal.trigger_bar.ts_open.astimezone(IST) + timedelta(minutes=5)
+        age = (at_now - bar_close).total_seconds() / 60
+        if age > cfg["max_age_min"] or age < -1:
+            return "blocked", f"STALE: signal bar closed {age:.1f} min ago (limit {cfg['max_age_min']:g})", None
+        start, end = cfg["window"]
+        if not (start <= bar_close.time() <= end) or signal.session != bar_close.date().isoformat():
+            return "blocked", f"WINDOW: bar close {bar_close:%H:%M} is outside {start:%H:%M}-{end:%H:%M} IST", None
+        if signal.session != at_now.astimezone(IST).date().isoformat():
+            return "blocked", "WINDOW: signal is not from today's session", None
+        if accepted_today(signal.session) >= cfg["max_ideas"]:
+            return "blocked", f"BUDGET: {cfg['max_ideas']} engine ideas already accepted this session", None
+        ban = getattr(service, "ban_list", None)
+        if ban is not None and root not in INDEX_LABELS and root in ban.banned_symbols(at_now.astimezone(IST).date()):
+            return "blocked", f"BAN_LIST: {root} is in the F&O ban list", None
+        params = service.params() if hasattr(service, "params") else {}
+        _tokens, contracts = await get_catalogue()
+        session_date = datetime.fromisoformat(signal.session).date()
+        contract = choose_contract(contracts.get(root, []), signal.trigger_close, signal.side, session_date, params)
+        if contract is None:
+            return "blocked", f"NO_CONTRACT: no eligible {root} {signal.side} contract", None
+        priced = await get_premium(contract, at_now)
+        if priced is None:
+            return "blocked", f"NO_PREMIUM: no 1-minute premium for {contract.tradingsymbol}", None
+        entry, priced_at = priced
+        if (at_now - priced_at).total_seconds() / 60 > cfg["max_age_min"]:
+            return "blocked", f"STALE_PREMIUM: last {contract.tradingsymbol} premium is older than the signal limit", None
+        levels = premium_levels(entry, signal.trigger_close, signal.invalidation, contract, bar_close, params)
+        if levels is None:
+            return "blocked", f"LEVELS: premium levels unavailable for {contract.tradingsymbol}", None
+        idea = open_idea(
+            idea_id=stable_id(FAMILY, root, signal.side, signal.session, signal.trigger_bar.ts_open.isoformat()),
+            kind="OPTION", symbol=root, side="BUY", family=FAMILY, horizon="OPTION", entry=levels.entry,
+            entry_at=bar_close, stop=levels.stop, targets=list(levels.targets),
+            reasons=build_reasons(signal, root) + [f"IV {levels.implied_vol * 100:.0f}%, delta {levels.delta}"],
+            opened_session=session_date, contract=contract_payload(contract),
+            underlying_invalidation=signal.invalidation)
+        from orchestrator.ideas.evidence import entry_evidence
+        first = idea.events[0].detail
+        first["evidence"] = entry_evidence(entry=levels.entry, stop=levels.stop, targets=list(levels.targets),
+                                           lot_size=contract.lot_size, underlying_price=signal.trigger_close)
+        first["engine_signal"] = {"signal_id": signal.signal_id, "config_hash": signal.config_hash,
+                                  "family_status": "UNPROVEN", "calibrated": False,
+                                  "conditions": [c.model_dump() for c in signal.conditions]}
+        # Static risk gate (T-181/T-198) before the inbox: a BLOCK is shown here with its reasons, no inbox row.
+        from orchestrator.ideas import risk_gate
+        gate_config, _ = risk_gate.load_config()
+        verdict = risk_gate.evaluate({"idea_id": idea.idea_id, "event_type": "NEW_IDEA", "kind": "OPTION",
+                                      "entry": levels.entry, "stop": levels.stop, "targets": list(levels.targets),
+                                      "contract": idea.contract, "at": bar_close.isoformat()}, {}, gate_config)
+        if verdict.get("verdict") == "BLOCK":
+            return "blocked", "RISK_GATE: " + "; ".join(verdict.get("reasons") or ["blocked"]), None
+        return "accepted", f"{contract.label} @ {levels.entry:g}", idea
+
+    async def handle(raw: dict) -> JSONResponse:
+        try:
+            signal = SignalIn.model_validate(raw)
+        except ValidationError as exc:
+            first = exc.errors()[0]
+            where = ".".join(str(p) for p in first.get("loc", ()))
+            return error(422, f"invalid payload at {where}: {first.get('msg')}")
+        if signal.mode != "LIVE":
+            return error(422, f"mode {signal.mode!r} refused: only LIVE signals enter the live store")
+        if getattr(live, "mode", None) != "LIVE":
+            return error(422, "the live store is not in LIVE mode")
+        await asyncio.to_thread(ensure)
+        async with write_lock:       # one signal at a time: budget counting and idempotency stay exact
+            prior = await asyncio.to_thread(existing, signal.signal_id)
+            if prior is not None:
+                return JSONResponse({"status": "duplicate", "idea_id": prior["idea_id"],
+                                     "reason": f"already {prior['status']}", "previous_status": prior["status"]})
+            cfg = engine_settings(settings_path)
+            at_now = clock()
+            observe = cfg["mode"] != "submit" or signal.gateway_mode != "submit"
+            try:
+                status, reason, idea = await evaluate(signal, cfg, at_now)
+            except Exception as exc:     # an unexpected failure must never create an idea
+                status, reason, idea = "blocked", f"EVALUATION_ERROR: {type(exc).__name__}", None
+            would_be = {"status": status, "reason": reason}
+            if observe:
+                why = "observe mode: recorded and shown only, no inbox item"
+                if cfg["error"]:
+                    why = "CONFIG_UNREADABLE: observing (fail closed)"
+                await asyncio.to_thread(record, signal, "observed", why, None, would_be, raw)
+                return JSONResponse({"status": "observed", "idea_id": None, "reason": why, "would_be": would_be})
+            if idea is None:
+                await asyncio.to_thread(record, signal, "blocked", reason, None, None, raw)
+                return JSONResponse({"status": "blocked", "idea_id": None, "reason": reason})
+            if not await asyncio.to_thread(record, signal, "accepted", reason, idea.idea_id, None, raw):
+                return JSONResponse({"status": "duplicate", "idea_id": idea.idea_id, "reason": "concurrent duplicate"})
+            await asyncio.to_thread(live.save_ideas, [idea], None, None, at_now)
+            return JSONResponse({"status": "accepted", "idea_id": idea.idea_id, "reason": reason})
+
+    @router.post("/api/orchestrator/signals")
+    @router.post("/api/orchestrator/signals/intraday")
+    async def post_signal(request: Request, body: dict = Body(...)):
+        if loopback_only and not is_loopback(request):
+            return error(403, "signals are accepted from the loopback interface only")
+        if is_browser(request):
+            return error(403, "browser requests are not accepted on the signal gateway")
+        if not limiter.allow():
+            return error(429, "rate limit exceeded", "refused")
+        return await handle(body)
+
+    def today_rows(session: str) -> list[dict]:
+        with live.connect() as conn:
+            rows = conn.execute("SELECT * FROM engine_signals WHERE session=? ORDER BY bar_open, signal_id",
+                                (session,)).fetchall()
+        out = []
+        for row in rows:
+            payload = json.loads(row["payload_json"])
+            out.append({"signal_id": row["signal_id"], "session": row["session"], "symbol": row["symbol"],
+                        "side": row["side"], "bar_open": row["bar_open"], "received_at": row["received_at"],
+                        "status": row["status"], "reason": row["reason"], "idea_id": row["idea_id"],
+                        "would_be": json.loads(row["would_be_json"]) if row["would_be_json"] else None,
+                        "trigger_close": payload.get("trigger_close"), "invalidation": payload.get("invalidation"),
+                        "pdc": payload.get("pdc"), "conditions": payload.get("conditions") or [],
+                        "config_hash": payload.get("config_hash"), "family": FAMILY, "family_status": "UNPROVEN",
+                        "calibrated": False})
+        return out
+
+    @router.get("/api/orchestrator/signals")
+    async def get_signals(session: str | None = Query(default=None, pattern=r"^\d{4}-\d{2}-\d{2}$")):
+        await asyncio.to_thread(ensure)
+        day = session or clock().astimezone(IST).date().isoformat()
+        cfg = engine_settings(settings_path)
+        rows = await asyncio.to_thread(today_rows, day)
+        counts = {"observed": 0, "accepted": 0, "blocked": 0}
+        for r in rows:
+            counts[r["status"]] = counts.get(r["status"], 0) + 1
+        return {"session": day, "mode": cfg["mode"], "family": FAMILY, "family_status": "UNPROVEN", "calibrated": False,
+                "counts": counts, "signals": rows,
+                "notice": "UNPROVEN · UNCALIBRATED rules, not validated on this system. Decision support only."}
+
+    @router.get("/api/orchestrator/signal-engine")
+    async def signal_engine(session: str | None = Query(default=None, pattern=r"^\d{4}-\d{2}-\d{2}$")):
+        """The only thing the dashboard calls: engine /health (2 s timeout) plus today's signals."""
+        base = (engine_url or os.environ.get(ENGINE_URL_ENV) or "http://127.0.0.1:8005").rstrip("/")
+        try:
+            async with httpx.AsyncClient(timeout=2.0) as client:
+                reply = await client.get(f"{base}/health")
+                reply.raise_for_status()
+                health = reply.json()
+        except (httpx.HTTPError, ValueError):
+            health = {"status": "DISABLED", "reason": "ENGINE_UNREACHABLE"}
+        listing = await get_signals(session)
+        return {"health": health, "signals": listing}
+
+    @router.get("/engine-strip.js", include_in_schema=False)
+    async def engine_strip_script():
+        """The dashboard's Engine strip (served here so the shared /{name}.js allow-list stays untouched)."""
+        return FileResponse(Path(__file__).resolve().parent / "dashboard" / "engine-strip.js", media_type="text/javascript")
+
+    return router

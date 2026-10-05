@@ -1,0 +1,674 @@
+"""Supervised runner of the signal engine: collector + bars + indicators + rules + state + gateway (design 3.2, D6).
+
+One process (``mia-collector.service``, loopback :8005): a Twisted ticker thread (collector.py), this asyncio loop,
+and uvicorn serving ``/health`` ``/state`` ``/signals``. Nothing numeric is imported at module level: the CPU guard
+(guard.py) runs first in ``main`` and ``Engine.start`` imports the numeric modules afterwards, so a machine without
+the optional packages still starts, reports ``DISABLED MISSING_PACKAGE: ...`` and stays supervised.
+
+Decision support only: no order API, no notifier. Signals go to the Orchestrator through gateway.py.
+"""
+from __future__ import annotations
+
+import asyncio
+import json
+import logging
+import math
+import os
+import signal as os_signal
+import statistics
+import time
+from collections import deque
+from datetime import date, datetime, timedelta, timezone
+from pathlib import Path
+from typing import Any, Callable
+
+from . import ENGINE_VERSION, capabilities
+from .config import MIA_ROOT, Config, ConfigError, load_config
+from .guard import apply_cpu_guard, gpu_evidence
+from .health import build_health, count_signals, disabled_config_health, disk_free_mb
+from .types import Bar, MarketContext, Signal, SymbolState
+
+IST = timezone(timedelta(hours=5, minutes=30))
+CALENDAR_PATH = MIA_ROOT / "config" / "market_calendar.json"
+KITE_BASE_ENV = "MIA_KITE_API_BASE"          # historical REST base (same host the Orchestrator uses)
+KITE_BASE_DEFAULT = "https://api.kite.trade"
+INSIGHT_CACHE_ENV = "INSIGHT_DATA_CACHE"
+INDEX_JOIN_WAIT_S = 5.0                      # an index minute waits this long for its FUT volume, then goes without
+TICK_LOOP_S = 1.0
+SKEW_SAMPLES = 500
+SESSIONS_MARGIN = 2
+log = logging.getLogger("signal_engine.service")
+
+
+def emit(event: str, **fields) -> None:
+    log.info(event, extra={"athena_event": event, "athena_fields": fields})
+
+
+# --- exchange calendar (read directly: the engine must not import another service) -------------------------------
+def load_calendar(path: Path = CALENDAR_PATH) -> dict:
+    try:
+        return json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return {}
+
+
+def is_trading_day(day: date, calendar: dict) -> bool:
+    """Same rule as the Orchestrator's session engine: weekday, verified calendar for the year, not a holiday and not
+    a special session with pending times. An unverified calendar means NOT a trading day (fail closed)."""
+    verified = calendar.get("year") == day.year and bool(calendar.get("sources"))
+    return (verified and day.weekday() < 5 and day.isoformat() not in calendar.get("holidays", [])
+            and day.isoformat() not in calendar.get("special_sessions_pending_times", []))
+
+
+def session_open(now: datetime, calendar: dict) -> bool:
+    t = now.astimezone(IST)
+    return is_trading_day(t.date(), calendar) and (9, 15) <= (t.hour, t.minute) < (15, 30)
+
+
+def _hhmm(text: str) -> tuple[int, int]:
+    h, m = text.split(":")
+    return int(h), int(m)
+
+
+class SymbolRuntime:
+    __slots__ = ("symbol", "token", "kind", "builder", "stack", "ind5", "ind15", "ind60", "state", "pdc", "bars5",
+                 "today", "vol_missing", "has_fut", "gap_pending", "last_close", "pending_idx", "fut_vol", "fut_builder",
+                 "vol_hist_ok", "warm")
+
+    def __init__(self, symbol, token, kind, has_fut):
+        self.symbol, self.token, self.kind, self.has_fut = symbol, token, kind, has_fut
+        self.state = SymbolState(symbol)
+        self.pdc = None
+        self.today: list[Bar] = []
+        self.vol_missing: set = set()
+        self.gap_pending = False
+        self.last_close = None
+        self.pending_idx: dict = {}
+        self.fut_vol: dict = {}
+        self.warm = False
+        self.vol_hist_ok = True
+
+
+class _Series:
+    """Series of one symbol built off-loop and installed atomically."""
+
+
+class Engine:
+    """All engine state. ``port`` / ``fetch`` / ``now`` / ``history_dir`` are injectable so tests need no Kite."""
+
+    def __init__(self, cfg: Config, *, mia_root: Path | None = None, port=None, credentials: Callable | None = None,
+                 now: Callable[[], datetime] | None = None, fetch=None, gateway=None, history_dir: Path | None = None,
+                 calendar: dict | None = None, insight_cache: Path | None = None, auto_backfill: bool = True,
+                 collector_kwargs: dict | None = None):
+        self.cfg = cfg
+        self.mia_root = Path(mia_root or MIA_ROOT)
+        self.port, self.credentials = port, credentials
+        self.now = now or (lambda: datetime.now(timezone.utc))
+        self.fetch, self.gateway = fetch, gateway
+        self.history_dir = history_dir
+        self.calendar = calendar if calendar is not None else load_calendar()
+        env_cache = os.environ.get(INSIGHT_CACHE_ENV)
+        self.insight_cache = insight_cache or (Path(env_cache) if env_cache else None)
+        self.auto_backfill = auto_backfill
+        self.collector_kwargs = dict(collector_kwargs or {})
+        self.packages: dict = {}
+        self.universe_error: str | None = None
+        self.store_error: str | None = None
+        self.disabled = False
+        self.runtimes: dict[str, SymbolRuntime] = {}
+        self.fut_symbols: dict[str, str] = {}
+        self.collector = None
+        self.state_store = None
+        self.parquet = None
+        self.spool = None
+        self.warmup = {"state": "idle", "done": 0, "total": 0, "rest_calls": 0, "failed": 0}
+        self.skews: deque = deque(maxlen=SKEW_SAMPLES)
+        self.tasks: list[asyncio.Task] = []
+        self.delivery_tasks: set = set()
+        self.session_day: date | None = None
+        self.eod_done: date | None = None
+        self.last_flush = 0.0
+        self.disk = {"free_mb": None, "low": False, "spool_mb": None}
+        self.indicator_backend: str | None = None
+        self.recovering = False
+        self._mods: dict = {}
+        self.backfills = 0
+
+    # -- lifecycle ------------------------------------------------------------------------------------------------
+    async def start(self) -> None:
+        """Probe packages and the universe; build components. Never raises: problems become DISABLED/DEGRADED."""
+        self.packages = await asyncio.to_thread(capabilities.probe)
+        status, reason = capabilities.status_reason(self.cfg, self.packages)
+        if status != "READY":
+            self.disabled = True
+            emit("engine_disabled", reason=reason)
+            return
+        try:
+            from . import bars, collector, indicators, spool, state, store, warmup
+            self._mods = dict(bars=bars, collector=collector, indicators=indicators, spool=spool, state=state,
+                              store=store, warmup=warmup)
+            self.indicator_backend = indicators.active_implementation()
+            universe = collector.load_universe(self.cfg, self.mia_root, self.insight_cache, self.history_dir)
+        except Exception as exc:
+            name = type(exc).__name__
+            self.universe_error = ("NO_UNIVERSE (run marketmind data bootstrap)" if name == "NoUniverse"
+                                   else f"IMPORT_ERROR: {name}")
+            self.disabled = True
+            emit("engine_disabled", reason=self.universe_error)
+            return
+        root = self.cfg.data_root
+        try:
+            self.state_store = state.StateStore(root / "state" / "engine.sqlite3", self.cfg.rules.cooldown.minutes)
+            self.parquet = store.ParquetStore(root)
+            self.spool = spool.SpoolWriter(root)
+        except Exception as exc:
+            self.store_error = type(exc).__name__
+            self.disabled = True
+            self.universe_error = f"STORAGE_UNAVAILABLE: {type(exc).__name__}"
+            return
+        self.universe = universe
+        self.fut_symbols = {sym + collector.FUT_SUFFIX: sym for sym in universe.volume_token}
+        for sym, token in universe.tokens.items():
+            self.runtimes[sym] = SymbolRuntime(sym, token, universe.kinds.get(sym, "STOCK"), sym in universe.volume_token)
+        if self.gateway is None:
+            from .gateway import Gateway
+            self.gateway = Gateway(self.cfg, store=self.state_store)
+        if self.port is None:
+            self.port = collector.KiteTickerAdapter(mode=self.cfg.ws.mode,
+                                                    reconnect_interval_s=self.cfg.ws.reconnect_interval_s,
+                                                    reconnect_tries=self.cfg.ws.reconnect_tries)
+        kwargs = {"on_gap": self._on_gap, "in_session": lambda epoch: session_open(
+            datetime.fromtimestamp(epoch, timezone.utc), self.calendar)}
+        if self.credentials:
+            kwargs["credentials"] = self.credentials
+        kwargs.update(self.collector_kwargs)      # tests: clock, poll_s, in_session
+        self.collector = collector.Collector(self.cfg, self.port, self.spool, universe, **kwargs)
+        emit("engine_started", symbols=len(self.runtimes), backend=self.indicator_backend, mode=self.cfg.gateway.mode)
+
+    def run_background(self) -> None:
+        if self.disabled:
+            return
+        self.tasks = [asyncio.create_task(self._session_loop(), name="session"),
+                      asyncio.create_task(self._collector_task(), name="collector"),
+                      asyncio.create_task(self._tick_loop(), name="ticks")]
+
+    async def _collector_task(self) -> None:
+        while True:
+            try:
+                await self.collector.run(self.on_tick)
+                return
+            except asyncio.CancelledError:
+                raise
+            except Exception as exc:                   # the supervisor must survive a bug in one tick
+                emit("collector_task_failed", error=type(exc).__name__)
+                await asyncio.sleep(5)
+
+    async def shutdown(self, budget_s: float = 3.0) -> None:
+        """Graceful stop well under 5 s: stop the collector, cancel loops, close stores. Heavy work is skipped."""
+        deadline = time.monotonic() + budget_s
+        if self.collector is not None:
+            self.collector.stop()
+        for task in self.tasks:
+            task.cancel()
+        if self.tasks:
+            await asyncio.wait(self.tasks, timeout=max(0.1, deadline - time.monotonic()))
+        for task in list(self.delivery_tasks):
+            task.cancel()
+        try:
+            if self.spool is not None:
+                self.spool.close()
+            if self.gateway is not None:
+                await asyncio.wait_for(self.gateway.aclose(), timeout=1.0)
+            if self.state_store is not None:
+                self.state_store.close()
+        except Exception as exc:
+            emit("shutdown_error", error=type(exc).__name__)
+
+    # -- session management ---------------------------------------------------------------------------------------
+    def _today(self) -> date:
+        return self.now().astimezone(IST).date()
+
+    async def _session_loop(self) -> None:
+        while True:
+            try:
+                await self._session_tick()
+            except asyncio.CancelledError:
+                raise
+            except Exception as exc:
+                emit("session_loop_error", error=type(exc).__name__)
+            await asyncio.sleep(10)
+
+    async def _session_tick(self) -> None:
+        now = self.now().astimezone(IST)
+        today = now.date()
+        hm = (now.hour, now.minute)
+        if is_trading_day(today, self.calendar) and self.session_day != today and hm >= _hhmm(self.cfg.sessions.watch_from) \
+                and hm < _hhmm(self.cfg.sessions.idle_after):
+            await self.start_session(today)
+        if self.session_day == today and self.eod_done != today and hm >= _hhmm(self.cfg.sessions.idle_after):
+            await self.end_session(today)
+        if self.session_day == today and time.monotonic() - self.last_flush >= self.cfg.data.bars_flush_minutes * 60:
+            self.last_flush = time.monotonic()
+            await self.flush_bars(today)
+        free = await asyncio.to_thread(disk_free_mb, self.cfg.data_root)
+        self.disk.update(free_mb=free, low=free is not None and free < self.cfg.data.disk.min_free_mb)
+
+    def _history_path(self, symbol: str) -> Path:
+        base = self.history_dir or (self.mia_root / "replay_lab" / "data" / "minute_history" / "minute")
+        return base / f"{self._mods['store'].safe_symbol(symbol)}.json"
+
+    def _sessions_needed(self) -> int:
+        warm = self.cfg.warmup.bars_multiple * max(self.cfg.rules.indicators.ema)
+        return math.ceil(warm / 25) + SESSIONS_MARGIN          # 25 fifteen-minute bars per session
+
+    def _new_builders(self, rt: SymbolRuntime) -> None:
+        m = self._mods
+        grace = self.cfg.sessions.close_grace_seconds
+        rt.builder = m["bars"].BarBuilder(rt.symbol, grace)
+        rt.fut_builder = m["bars"].BarBuilder(rt.symbol + m["collector"].FUT_SUFFIX, grace) if rt.has_fut else None
+        rt.pending_idx, rt.fut_vol, rt.vol_missing = {}, {}, set()
+
+    def _build_series(self, symbol: str, history: list[Bar], today_bars: list[Bar], day: date,
+                      tick_pdc: float | None) -> "_Series":
+        """Pure (thread-safe): every series of one symbol from prior-session history plus today's 1m bars."""
+        m, ind = self._mods, self.cfg.rules.indicators
+        k = self.cfg.warmup.bars_multiple
+        s = _Series()
+        s.stack = m["bars"].TimeframeStack(symbol, {"1m": 420, "5m": 120, "15m": 60, "60m": 60})
+        s.ind5 = m["indicators"].IndicatorSeries("5m", tuple(ind.ema), ind.rsi, ind.atr, ind.vol_ma, k)
+        s.ind15 = m["indicators"].IndicatorSeries("15m", (200,), ind.rsi, ind.atr, ind.vol_ma, k)
+        s.ind60 = m["indicators"].IndicatorSeries("60m", (), ind.rsi, ind.atr, ind.vol_ma, k)
+        s.bars5 = deque(maxlen=self.cfg.rules.pullback.arm_lookback_bars + 1)
+        all_1m = sorted({b.ts_open: b for b in [*history, *today_bars]}.values(), key=lambda b: b.ts_open)
+        s.stack.seed(all_1m)
+        for tf, series in (("5m", s.ind5), ("15m", s.ind15), ("60m", s.ind60)):
+            series.seed(m["bars"].aggregate(all_1m, tf, include_partial=False))
+        s.bars5.extend(s.stack.series("5m")[-s.bars5.maxlen:])
+        s.today = [b for b in all_1m if b.ts_open.astimezone(IST).date() == day]
+        stored = m["bars"].last_close_before(history, day)
+        s.pdc, _mismatch = m["bars"].check_pdc(tick_pdc, stored, self.cfg.rules.pdc.mismatch_warn_pct)
+        return s
+
+    def _install(self, rt: SymbolRuntime, s: "_Series") -> None:
+        """Swap a freshly built series in (event-loop thread). Minutes closed since the build are replayed into it
+        without evaluating the rules (their 5m bars are history by now)."""
+        last = s.today[-1].ts_open if s.today else None
+        for b in [b for b in rt.today if last is None or b.ts_open > last]:
+            s.today.append(b)
+            closed = s.stack.add_1m(b)
+            for x in closed.get("15m", []):
+                s.ind15.push(x)
+            for x in closed.get("60m", []):
+                s.ind60.push(x)
+            for x in closed.get("5m", []):
+                s.ind5.push(x)
+                s.bars5.append(x)
+        rt.stack, rt.ind5, rt.ind15, rt.ind60, rt.bars5 = s.stack, s.ind5, s.ind15, s.ind60, s.bars5
+        rt.today = s.today
+        rt.pdc = s.pdc or rt.pdc
+        rt.warm = True
+
+    async def _overlay_index_volume(self, rt: SymbolRuntime, history: list[Bar], day: date, limiter) -> list[Bar]:
+        """Indices carry no volume: overlay the FUT's REST volume on the last ``fut_history_days`` sessions."""
+        rt.vol_hist_ok = False
+        start = datetime(day.year, day.month, day.day, 9, 15, tzinfo=IST) - timedelta(days=self.cfg.warmup.fut_history_days + 4)
+        end = datetime(day.year, day.month, day.day, 9, 14, tzinfo=IST)
+        try:
+            fut = await self._fetch(self.universe.volume_token[rt.symbol], rt.symbol, start, end, limiter)
+        except Exception as exc:
+            emit("fut_history_failed", symbol=rt.symbol, error=type(exc).__name__)
+            return history
+        vols = {b.ts_open: b.v for b in fut}
+        rt.vol_hist_ok = bool(vols)
+        return [Bar(b.symbol, b.tf, b.ts_open, b.o, b.h, b.l, b.c, vols.get(b.ts_open, 0), b.source, b.n_ticks)
+                for b in history]
+
+    async def start_session(self, day: date) -> None:
+        """Warm-up: prior-session history (thread), today's missing minutes by REST, then today's spool."""
+        self.session_day = day
+        self.eod_done = None
+        self.warmup.update(state="loading history", done=0, total=len(self.runtimes), failed=0)
+        sessions = self._sessions_needed()
+        warm = self._mods["warmup"]
+        limiter = warm.RateLimiter(self.cfg.warmup.rest_calls_per_second)
+        restored = self.state_store.today_state(day.isoformat())
+        for rt in self.runtimes.values():
+            rt.state = restored.get(rt.symbol) or SymbolState(rt.symbol)
+            rt.warm, rt.today, rt.pdc = False, [], None
+            self._new_builders(rt)
+        for rt in list(self.runtimes.values()):
+            try:
+                history = await asyncio.to_thread(warm.load_minute_history, self._history_path(rt.symbol), day, sessions)
+                if rt.has_fut and self.auto_backfill:
+                    history = await self._overlay_index_volume(rt, history, day, limiter)
+                series = await asyncio.to_thread(self._build_series, rt.symbol, history, [], day, None)
+                self._install(rt, series)
+            except Exception as exc:
+                self.warmup["failed"] += 1
+                emit("warmup_symbol_failed", symbol=rt.symbol, error=type(exc).__name__)
+            self.warmup["done"] += 1
+        self.warmup["state"] = "backfilling today"
+        if self.auto_backfill:
+            await self._backfill(list(self.runtimes), day, full_day=True)
+        self.recovering = True
+        try:
+            replayed = self.collector.recover(self.on_tick, day)        # on the loop: no race with live ticks
+        finally:
+            self.recovering = False
+        emit("session_started", day=day.isoformat(), replayed_ticks=replayed)
+        self.warmup["state"] = "done"
+
+    async def end_session(self, day: date) -> None:
+        self.eod_done = day
+        await self.flush_bars(day)
+        try:
+            counts = await asyncio.to_thread(self.parquet.compact_ticks, day)
+            self._mods["spool"].mark_compacted(self.cfg.data_root, day)
+            await asyncio.to_thread(self._mods["spool"].prune_spool, self.cfg.data_root, day, self.cfg.data.spool_keep_days)
+            await asyncio.to_thread(self.parquet.prune, day)
+            emit("session_ended", day=day.isoformat(), tick_symbols=len(counts or {}))
+        except Exception as exc:
+            self.store_error = type(exc).__name__
+            emit("eod_failed", error=type(exc).__name__)
+
+    async def flush_bars(self, day: date) -> None:
+        def write() -> None:
+            for rt in self.runtimes.values():
+                if rt.today:
+                    self.parquet.write_bars(rt.symbol, day, list(rt.today))
+        try:
+            await asyncio.to_thread(write)
+            self.store_error = None
+        except Exception as exc:
+            self.store_error = type(exc).__name__
+            emit("bars_flush_failed", error=type(exc).__name__)
+
+    # -- REST back-fill (startup and gaps) -------------------------------------------------------------------------
+    def _auth(self) -> str | None:
+        read = self.credentials or self._mods["collector"].read_credentials
+        key, token = read()
+        return f"token {key}:{token}" if key and token else None
+
+    async def _fetch(self, token: int, symbol: str, start: datetime, end: datetime, limiter) -> list[Bar]:
+        if self.fetch is not None:
+            return await self.fetch(token, symbol, start, end)
+        import httpx
+        auth = self._auth()
+        if auth is None:
+            raise self._mods["warmup"].HistoricalFetchError("no Kite session", 403)
+        base = os.environ.get(KITE_BASE_ENV, KITE_BASE_DEFAULT)
+        async with httpx.AsyncClient(timeout=15.0) as client:
+            return await self._mods["warmup"].fetch_today_minutes(client, base, auth, token, symbol, start, end, limiter)
+
+    async def _backfill(self, symbols: list[str], day: date, full_day: bool = False) -> None:
+        """Merge Kite 1m candles of ``day`` into each symbol's series. A symbol stays gap_open (no signals) until its
+        own fill succeeds. Rate limited by warmup.RateLimiter; never logs in."""
+        now = self.now().astimezone(IST)
+        open_at = datetime(day.year, day.month, day.day, 9, 15, tzinfo=IST)
+        end = now.replace(second=0, microsecond=0) - timedelta(minutes=1)
+        if now < open_at or end < open_at:
+            return                                               # before the open there is nothing to fill
+        m = self._mods
+        limiter = m["warmup"].RateLimiter(self.cfg.warmup.rest_calls_per_second)
+        sessions = self._sessions_needed()
+        for sym in symbols:
+            rt = self.runtimes.get(sym)
+            if rt is None or not hasattr(rt, "stack"):
+                continue
+            rt.gap_pending = True
+            try:
+                hist = await self._fetch(rt.token, sym, open_at, end, limiter)
+                if rt.has_fut:
+                    futs = await self._fetch(self.universe.volume_token[sym], sym, open_at, end, limiter)
+                    vols = {b.ts_open: b.v for b in futs}
+                    hist = [Bar(b.symbol, b.tf, b.ts_open, b.o, b.h, b.l, b.c, vols.get(b.ts_open, 0), b.source, b.n_ticks)
+                            for b in hist]
+                self.warmup["rest_calls"] = getattr(limiter, "calls", 0)
+                rec = m["bars"].reconcile(rt.today, hist, self.cfg.reconcile.tolerance_pct,
+                                          self.cfg.reconcile.volume_tolerance_pct, upto=end + timedelta(minutes=1))
+                if rec.replace and self.parquet is not None:        # stored data is corrected; published signals are not
+                    await asyncio.to_thread(self.parquet.replace_bars, sym, day, rec.replace)
+                history = await asyncio.to_thread(m["warmup"].load_minute_history, self._history_path(sym), day, sessions)
+                if rt.has_fut:
+                    history = await self._overlay_index_volume(rt, history, day, limiter)
+                series = await asyncio.to_thread(self._build_series, sym, history, [*rt.today, *rec.backfill], day, rt.pdc)
+                self._install(rt, series)
+                rt.gap_pending = False
+                if self.collector is not None:
+                    self.collector.clear_gap([sym])
+                self.backfills += 1
+            except Exception as exc:                              # stays gap_open
+                self.warmup["failed"] += 1
+                emit("backfill_failed", symbol=sym, error=type(exc).__name__)
+                if getattr(exc, "status", 0) == 403:
+                    emit("kite_session_invalid", where="backfill")
+                    break
+
+    def _on_gap(self, event) -> None:
+        emit("gap_detected", symbols=len(event.symbols), minutes=len(event.minutes), seconds=round(event.seconds, 1))
+        for sym in event.symbols:
+            rt = self.runtimes.get(sym)
+            if rt is not None:
+                rt.gap_pending = True
+        if self.auto_backfill:
+            try:
+                asyncio.get_running_loop().create_task(self._backfill(list(event.symbols), self._today()))
+            except RuntimeError:
+                pass
+
+    # -- tick path ------------------------------------------------------------------------------------------------
+    def on_tick(self, t) -> None:
+        if self.warmup["state"] != "done" and not self.recovering:
+            return                                  # spooled already; start_session replays the day after warm-up
+        if t.ts_exchange is not None:
+            self.skews.append((t.ts_recv - t.ts_exchange).total_seconds())
+        sym = self.fut_symbols.get(t.symbol)
+        if sym is not None:
+            rt = self.runtimes.get(sym)
+            if rt is not None and getattr(rt, "fut_builder", None) is not None:
+                for bar in rt.fut_builder.on_tick(t):
+                    rt.fut_vol[bar.ts_open] = bar.v
+                self._release_join(rt)
+            return
+        rt = self.runtimes.get(t.symbol)
+        if rt is None or not rt.warm:
+            return
+        if rt.pdc is None and t.prev_close:
+            rt.pdc = t.prev_close
+        for bar in rt.builder.on_tick(t):
+            self._on_1m(rt, bar)
+
+    def _on_1m(self, rt: SymbolRuntime, bar: Bar) -> None:
+        if rt.has_fut:
+            rt.pending_idx[bar.ts_open] = (bar, time.monotonic())
+            self._release_join(rt)
+        else:
+            self._release_1m(rt, bar)
+
+    def _release_join(self, rt: SymbolRuntime, force_wait: bool = False) -> None:
+        """Index minutes wait for their FUT volume (ticks of both arrive independently)."""
+        for ts in sorted(rt.pending_idx):
+            bar, queued = rt.pending_idx[ts]
+            if ts in rt.fut_vol:
+                bar = Bar(bar.symbol, bar.tf, bar.ts_open, bar.o, bar.h, bar.l, bar.c, rt.fut_vol[ts], bar.source, bar.n_ticks)
+            elif time.monotonic() - queued < INDEX_JOIN_WAIT_S:
+                break                                       # keep order: do not release later minutes first
+            else:
+                rt.vol_missing.add(ts)
+            del rt.pending_idx[ts]
+            self._release_1m(rt, bar)
+
+    def _release_1m(self, rt: SymbolRuntime, bar: Bar) -> None:
+        rt.today.append(bar)
+        rt.last_close = bar.c
+        self._dispatch(rt, rt.stack.add_1m(bar))
+
+    def _dispatch(self, rt: SymbolRuntime, closed: dict) -> None:
+        for b in closed.get("15m", []):
+            rt.ind15.push(b)
+        for b in closed.get("60m", []):
+            rt.ind60.push(b)
+        for b in closed.get("5m", []):
+            self._on_5m(rt, b)
+
+    def _volume_known(self, rt: SymbolRuntime, bar5: Bar) -> bool:
+        if rt.kind == "INDEX" and not rt.has_fut:
+            return False
+        return rt.vol_hist_ok and not any(bar5.ts_open + timedelta(minutes=i) in rt.vol_missing for i in range(5))
+
+    def _emit_allowed(self, rt: SymbolRuntime, close: datetime) -> bool:
+        age_min = (self.now() - close).total_seconds() / 60
+        skew = statistics.median(self.skews) if len(self.skews) >= 20 else None
+        return (not self.disabled and self.warmup["state"] == "done" or self.recovering) and not self.disk["low"] \
+            and not (skew is not None and abs(skew) > self.cfg.clock.max_skew_s) \
+            and age_min <= self.cfg.gateway.max_signal_age_min and rt.warm
+
+    def _on_5m(self, rt: SymbolRuntime, bar5: Bar) -> None:
+        snap = rt.ind5.push(bar5)
+        prev = rt.bars5[-1] if rt.bars5 else None
+        rt.bars5.append(bar5)
+        close = bar5.ts_open + timedelta(minutes=5)
+        n = self.cfg.rules.pullback.arm_lookback_bars + 1
+        snaps = rt.ind5.snapshots(n)
+        s15, s60 = rt.ind15.snapshots(1), rt.ind60.snapshots(1)
+        gap = rt.gap_pending or (self.collector is not None and rt.symbol in self.collector.gap_open_symbols)
+        ctx = MarketContext(symbol=rt.symbol, ts_close=close, bar5=bar5, prev5=prev, snaps5=snaps,
+                            snap15=s15[-1] if s15 else None, snap60=s60[-1] if s60 else None, pdc=rt.pdc,
+                            bars5=tuple(rt.bars5), gap_open=gap, volume_known=self._volume_known(rt, bar5))
+        emit_ok = self._emit_allowed(rt, close)
+        new_state, transitions, sig = self._mods["state"].step(rt.state, ctx, self.cfg, emit=emit_ok, token=rt.token)
+        rt.state = new_state
+        try:
+            self.state_store.record(transitions)
+        except Exception as exc:
+            self.store_error = type(exc).__name__
+        if sig is not None and not self.state_store.has_signal(sig.signal_id):
+            task = asyncio.get_running_loop().create_task(self._deliver(sig))
+            self.delivery_tasks.add(task)
+            task.add_done_callback(self.delivery_tasks.discard)
+
+    async def _deliver(self, sig: Signal) -> None:
+        result = await self.gateway.deliver(sig)
+        emit("signal_delivered", symbol=sig.symbol, side=sig.side, delivery=result.get("delivery"))
+
+    async def _tick_loop(self) -> None:
+        """Flush quiet minutes/buckets so a bar closes without waiting for the next tick (design 3.5)."""
+        m = self._mods["bars"]
+        while True:
+            now = self.now().astimezone(IST)
+            if session_open(now, self.calendar) and self.warmup["state"] in ("done", "backfilling today"):
+                for rt in self.runtimes.values():
+                    if getattr(rt, "builder", None) is None:
+                        continue
+                    for bar in rt.builder.flush(now):
+                        self._on_1m(rt, bar)
+                    if rt.has_fut:
+                        for bar in rt.fut_builder.flush(now):
+                            rt.fut_vol[bar.ts_open] = bar.v
+                        self._release_join(rt)
+                    self._dispatch(rt, rt.stack.flush(now, self.cfg.sessions.close_grace_seconds))
+            await asyncio.sleep(TICK_LOOP_S)
+
+    # -- reporting ------------------------------------------------------------------------------------------------
+    def signals_today(self) -> list[dict]:
+        if self.state_store is None:
+            return []
+        return self.state_store.signals(self._today().isoformat())
+
+    def health(self) -> dict:
+        now = self.now()
+        skew = round(statistics.median(self.skews), 3) if len(self.skews) >= 20 else None
+        return build_health(
+            cfg=self.cfg, packages=self.packages, universe_error=self.universe_error, config_error=None,
+            session_open=session_open(now, self.calendar),
+            collector=self.collector.stats() if self.collector else None,
+            signals=count_signals(self.signals_today()), cpu_guard=gpu_evidence(self.cfg.cpu.threads),
+            warmup=dict(self.warmup), disk={**self.disk, "spool_mb": self._spool_mb()}, clock_skew_s=skew,
+            indicator_backend=self.indicator_backend, store_error=self.store_error,
+            gateway=getattr(self.gateway, "stats", None))
+
+    def _spool_mb(self) -> float | None:
+        try:
+            return round(self._mods["spool"].spool_size_mb(self.cfg.data_root), 1) if self._mods else None
+        except Exception:
+            return None
+
+    def state_view(self) -> dict:
+        out = {}
+        for sym, rt in self.runtimes.items():
+            st = rt.state
+            snaps = rt.ind5.snapshots(1) if getattr(rt, "ind5", None) else ()
+            last = snaps[-1] if snaps else None
+            out[sym] = {"state": st.state, "side": st.side, "signals_today": st.signals_today, "reason": st.reason,
+                        "warm": rt.warm, "gap_open": rt.gap_pending, "last_close": rt.last_close, "pdc": rt.pdc,
+                        "ema44": last.ema44 if last else None, "rsi14": last.rsi14 if last else None,
+                        "atr14": last.atr14 if last else None}
+        return {"symbols": out, "count": len(out), "config_hash": self.cfg.hash}
+
+
+# --- FastAPI app ---------------------------------------------------------------------------------------------------
+def create_app(engine: "Engine | None", config_error: str | None = None):
+    from fastapi import FastAPI, Query
+    app = FastAPI(title="Market Minds signal engine", docs_url=None, redoc_url=None, openapi_url=None)
+
+    @app.get("/health")
+    async def health():
+        if engine is None:
+            return disabled_config_health(config_error or "unknown", gpu_evidence())
+        return await asyncio.to_thread(engine.health)
+
+    @app.get("/state")
+    async def state():
+        return engine.state_view() if engine is not None else {"symbols": {}, "count": 0, "config_hash": None}
+
+    @app.get("/signals")
+    async def signals(date: str | None = Query(default=None, pattern=r"^\d{4}-\d{2}-\d{2}$")):
+        if engine is None or engine.state_store is None:
+            return {"session": date, "signals": []}
+        day = date or engine._today().isoformat()
+        rows = await asyncio.to_thread(engine.state_store.signals, day)
+        return {"session": day, "mode": engine.cfg.gateway.mode, "family_status": "UNPROVEN", "calibrated": False,
+                "signals": rows}
+
+    return app
+
+
+async def serve(cfg: "Config | None", config_error: str | None = None) -> None:
+    import uvicorn
+    engine = Engine(cfg) if cfg is not None else None
+    if engine is not None:
+        await engine.start()
+        engine.run_background()
+    host = cfg.service.host if cfg else "127.0.0.1"
+    port = cfg.service.port if cfg else 8005
+    server = uvicorn.Server(uvicorn.Config(create_app(engine, config_error), host=host, port=port, log_level="warning",
+                                           access_log=False, timeout_graceful_shutdown=3))
+    loop = asyncio.get_running_loop()
+    for sig in (os_signal.SIGTERM, os_signal.SIGINT):
+        try:
+            loop.add_signal_handler(sig, lambda: setattr(server, "should_exit", True))
+        except NotImplementedError:
+            pass
+    try:
+        await server.serve()
+    finally:
+        if engine is not None:
+            await engine.shutdown()
+
+
+def main() -> None:
+    """``python -m signal_engine``: guard FIRST, then config, telemetry and the service."""
+    from types import SimpleNamespace
+    config_error, cfg = None, None
+    try:
+        cfg = load_config()
+        apply_cpu_guard(cfg)
+    except ConfigError as exc:
+        config_error = str(exc)
+        apply_cpu_guard(SimpleNamespace(cpu=SimpleNamespace(threads=2)))
+    try:
+        from market_observability.client import configure
+        configure("SIGNAL_ENGINE")
+    except Exception:
+        logging.basicConfig(level=logging.INFO)
+    asyncio.run(serve(cfg, config_error))

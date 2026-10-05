@@ -11,3 +11,7 @@ evidence/**/*.jpeg
 
 # Private analysis with account figures (never committed)
 evidence/private/
+
+# Python caches
+__pycache__/
+*.pyc

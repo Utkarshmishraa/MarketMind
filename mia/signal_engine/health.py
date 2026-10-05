@@ -1,0 +1,122 @@
+"""Engine status model for ``GET /health`` (design 3.4 / 3.9). Pure: ``build_health`` turns facts into the document.
+
+Status rules (``/health`` always answers HTTP 200 so supervision sees the service as up; the body says why):
+* DISABLED: config off, a required package missing, no universe, invalid config. Nothing is collected or emitted.
+* DEGRADED: the engine runs but must not be trusted for signals right now (session invalid, WebSocket down or
+  silent in session, queue overflow, disk low, clock skew, GPU evidence, warm-up/back-fill in progress).
+* READY: everything needed for correct signals is in place. No secret ever appears here.
+"""
+from __future__ import annotations
+
+import shutil
+from typing import Any
+
+from .capabilities import status_reason
+
+FAMILY_STATUS = "UNPROVEN"
+
+
+def rss_mb() -> float | None:
+    try:
+        with open("/proc/self/status", encoding="utf-8") as handle:
+            for line in handle:
+                if line.startswith("VmRSS:"):
+                    return round(int(line.split()[1]) / 1024, 1)
+    except (OSError, ValueError, IndexError):
+        pass
+    return None
+
+
+def disk_free_mb(path) -> float | None:
+    try:
+        probe = path
+        while not probe.exists() and probe != probe.parent:
+            probe = probe.parent
+        return round(shutil.disk_usage(probe).free / 1048576, 1)
+    except OSError:
+        return None
+
+
+def build_health(*, cfg, packages: dict, universe_error: str | None, config_error: str | None, session_open: bool,
+                 collector: dict | None, signals: dict, cpu_guard: dict, warmup: dict, disk: dict,
+                 clock_skew_s: float | None, indicator_backend: str | None, store_error: str | None,
+                 gateway: dict | None) -> dict:
+    status, reason = "READY", "OK"
+    reasons: list[str] = []
+
+    if config_error:
+        status, reason = "DISABLED", f"CONFIG_INVALID: {config_error}"
+    else:
+        status, reason = status_reason(cfg, packages)
+        if status == "READY" and universe_error:
+            status, reason = "DISABLED", universe_error
+    if status == "DISABLED":
+        reasons.append(reason)
+    else:
+        ws = (collector or {}).get("ws", {})
+        wstate = ws.get("state")
+        age = (collector or {}).get("last_tick_age_s")
+        syms = (collector or {}).get("symbols", {})
+        queue = (collector or {}).get("queue", {})
+        if (collector or {}).get("reason") == "KITE_SESSION_INVALID" or wstate == "session_invalid":
+            reasons.append("KITE_SESSION_INVALID")
+        elif session_open and wstate != "connected":
+            reasons.append(f"WEBSOCKET_{str(wstate or 'unknown').upper()}")
+        elif session_open and (age is None or age > float(cfg.ws.stale_after_s)):
+            reasons.append("NO_RECENT_TICKS")
+        if queue.get("dropped"):
+            reasons.append("QUEUE_OVERFLOW")
+        if syms.get("gap_open"):
+            reasons.append(f"DATA_GAP: {syms['gap_open']} symbols")
+        if not cpu_guard.get("ok"):
+            reasons.append("CPU_GUARD_NOT_OK")
+        if disk.get("low"):
+            reasons.append("DISK")
+        if store_error:
+            reasons.append(f"STORE: {store_error}")
+        if clock_skew_s is not None and abs(clock_skew_s) > float(cfg.clock.max_skew_s):
+            reasons.append("CLOCK_SKEW")
+        if warmup.get("state") not in ("done", "idle"):
+            reasons.append(f"WARMUP: {warmup.get('state')}")
+        if reasons:
+            status, reason = "DEGRADED", "; ".join(reasons)
+
+    collector = collector or {}
+    return {
+        "status": status, "reason": reason, "mode": cfg.gateway.mode, "session_open": session_open,
+        "ws": collector.get("ws", {"state": "idle", "connections": 0, "reconnects_today": 0}),
+        "last_tick_age_s": collector.get("last_tick_age_s"),
+        "symbols": collector.get("symbols", {"subscribed": 0, "ticking": 0, "gap_open": 0}),
+        "signals_today": signals,
+        "queue": collector.get("queue", {"depth": 0, "dropped": 0}),
+        "disk": disk, "rss_mb": rss_mb(), "packages": packages, "cpu_guard": cpu_guard,
+        "indicator_backend": indicator_backend, "warmup": warmup, "clock_skew_s": clock_skew_s,
+        "gateway": gateway or {}, "config_hash": cfg.hash if cfg is not None else None,
+        "calibrated": False, "family_status": FAMILY_STATUS,
+    }
+
+
+def disabled_config_health(error: str, cpu_guard: dict) -> dict:
+    """Health document when even the configuration could not be loaded (no ``cfg`` exists)."""
+    return {"status": "DISABLED", "reason": f"CONFIG_INVALID: {error}"[:300], "mode": "observe", "session_open": False,
+            "ws": {"state": "idle", "connections": 0, "reconnects_today": 0}, "last_tick_age_s": None,
+            "symbols": {"subscribed": 0, "ticking": 0, "gap_open": 0},
+            "signals_today": {"triggered": 0, "submitted": 0, "observed": 0, "blocked": 0, "failed": 0},
+            "queue": {"depth": 0, "dropped": 0}, "disk": {}, "rss_mb": rss_mb(), "packages": {},
+            "cpu_guard": cpu_guard, "config_hash": None, "calibrated": False, "family_status": FAMILY_STATUS}
+
+
+def count_signals(rows: list[dict]) -> dict[str, Any]:
+    """From StateStore.signals(): triggered = all, submitted = ACCEPTED, observed = OBSERVED, blocked = BLOCKED."""
+    out = {"triggered": len(rows), "submitted": 0, "observed": 0, "blocked": 0, "failed": 0}
+    for row in rows:
+        d = str(row.get("delivery") or "")
+        if d == "ACCEPTED":
+            out["submitted"] += 1
+        elif d == "OBSERVED":
+            out["observed"] += 1
+        elif d in ("BLOCKED", "REFUSED"):
+            out["blocked"] += 1
+        elif d in ("FAILED", "STALE"):
+            out["failed"] += 1
+    return out

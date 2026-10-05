@@ -1,0 +1,221 @@
+"""Service wiring with the FakeTicker: collector -> bars -> indicators -> state -> gateway. No Kite, no network."""
+import asyncio
+import json
+from datetime import datetime, timedelta, timezone
+
+import httpx
+import pytest
+
+pytest.importorskip("pyarrow")
+pytest.importorskip("polars")
+pytest.importorskip("duckdb")
+pytest.importorskip("numba")
+
+from signal_engine import capabilities, config as C, service
+from signal_engine.tests.fake_ticker import FakeTicker, kite_tick
+from signal_engine.types import Bar, Condition, Signal
+
+IST = timezone(timedelta(hours=5, minutes=30))
+CAL = {"year": 2026, "sources": ["x"], "holidays": ["2026-10-02"], "special_sessions_pending_times": []}
+DAY = datetime(2026, 10, 6, tzinfo=IST).date()
+
+
+def at(h, m, s=0):
+    return datetime(2026, 10, 6, h, m, s, tzinfo=IST)
+
+
+def make_cfg(tmp_path, mode="observe"):
+    raw = C.load_config().as_dict()
+    raw["gateway"]["mode"] = mode
+    raw["data"]["root"] = str(tmp_path / "data")
+    return C.parse_config(raw)
+
+
+def write_history(path, symbol="AAA", token=11, kind="STOCK"):
+    candles = []
+    for day in ("2026-09-29", "2026-09-30", "2026-10-01"):
+        for i in range(0, 375):
+            t = datetime.fromisoformat(f"{day}T09:15:00+05:30") + timedelta(minutes=i)
+            px = 100 + (i % 10) * 0.1
+            candles.append([t.isoformat(), px, px + 0.2, px - 0.2, px, 1000])
+    path.mkdir(parents=True, exist_ok=True)
+    (path / f"{symbol}.json").write_text(json.dumps({"symbol": symbol, "kind": kind, "instrument_token": token,
+                                                      "candles": candles}), encoding="utf-8")
+
+
+class FakeGateway:
+    def __init__(self):
+        self.sent = []
+        self.stats = {"delivered": 0}
+
+    async def deliver(self, sig):
+        self.sent.append(sig)
+        return {"delivery": "OBSERVED", "response": {}, "attempts": 1}
+
+    async def aclose(self):
+        return None
+
+
+def make_engine(tmp_path, clock, mode="observe"):
+    hist = tmp_path / "hist"
+    write_history(hist)
+    gw = FakeGateway()
+    port = FakeTicker()
+    eng = service.Engine(make_cfg(tmp_path, mode), mia_root=tmp_path, port=port, credentials=lambda: ("k", "t"),
+                         now=lambda: clock[0], gateway=gw, history_dir=hist, calendar=CAL, auto_backfill=False,
+                         collector_kwargs={"clock": lambda: clock[0].timestamp(), "poll_s": 0.01,
+                                           "in_session": lambda e: True})
+    return eng, port, gw
+
+
+async def until(pred, timeout=8.0):
+    end = asyncio.get_running_loop().time() + timeout
+    while asyncio.get_running_loop().time() < end:
+        if pred():
+            return True
+        await asyncio.sleep(0.02)
+    return False
+
+
+def feed_minutes(port, clock, start_min, count, price=100.0):
+    for i in range(count):
+        ts = at(10, start_min + i, 30)
+        clock[0] = ts + timedelta(seconds=1)
+        port.push([kite_tick(11, ts, price + i * 0.1, volume=5000 + i * 100, prev_close=99.5)])
+
+
+def test_disabled_without_packages_keeps_service_up(tmp_path, monkeypatch):
+    monkeypatch.setattr(capabilities, "probe", lambda *a, **k: {"pyarrow": "1", "polars": None, "duckdb": "1", "numba": None})
+
+    async def run():
+        eng = service.Engine(make_cfg(tmp_path), mia_root=tmp_path, now=lambda: at(10, 0), calendar=CAL)
+        await eng.start()
+        eng.run_background()
+        assert eng.tasks == [] and eng.collector is None
+        app = service.create_app(eng)
+        async with httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url="http://t") as c:
+            reply = await c.get("/health")
+            state = (await c.get("/state")).json()
+        return reply, state
+
+    reply, state = asyncio.run(run())
+    body = reply.json()
+    assert reply.status_code == 200 and body["status"] == "DISABLED"
+    assert body["reason"] == "MISSING_PACKAGE: polars, numba" and state["count"] == 0
+    assert body["family_status"] == "UNPROVEN" and body["calibrated"] is False
+
+
+def test_bad_config_serves_disabled_health():
+    async def run():
+        app = service.create_app(None, "gateway.mode: unknown key")
+        async with httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url="http://t") as c:
+            return (await c.get("/health")).json()
+
+    body = asyncio.run(run())
+    assert body["status"] == "DISABLED" and body["reason"].startswith("CONFIG_INVALID")
+
+
+def test_ticks_flow_to_a_delivered_signal_and_health_is_honest(tmp_path, monkeypatch):
+    clock = [at(10, 0, 5)]
+
+    async def run():
+        eng, port, gw = make_engine(tmp_path, clock)
+        await eng.start()
+        assert not eng.disabled, eng.universe_error
+        calls = []
+        real_step = eng._mods["state"].step
+
+        def forced_step(st, ctx, cfg, *, emit=True, token=0):
+            new_state, trans, sig = real_step(st, ctx, cfg, emit=emit, token=token)
+            calls.append((ctx.symbol, ctx.ts_close, emit, token, ctx.gap_open))
+            if len(calls) == 1 and emit:
+                bar = ctx.bar5
+                sig = Signal("abcdef0123456789", ctx.symbol, token, "CE", "2026-10-06", bar, bar.c, bar.l - 1, ctx.pdc,
+                             (Condition("macro_ema200_15m", "x", True, 1.0, 0.5),), cfg.hash, {"warm": True})
+            return new_state, trans, sig
+
+        eng._mods["state"].step = forced_step
+        eng.run_background()
+        assert await until(lambda: eng.warmup["state"] == "done")
+        assert await until(lambda: port.running)
+        feed_minutes(port, clock, 0, 7)
+        assert await until(lambda: gw.sent), (calls, eng.warmup, eng.collector.stats())
+        health = eng.health()
+        state = eng.state_view()
+        await eng.shutdown()
+        return calls, gw.sent, health, state, port
+
+    calls, sent, health, state, port = asyncio.run(run())
+    sym, ts_close, emit, token, gap = calls[0]
+    assert sym == "AAA" and ts_close == at(10, 5) and emit is True and token == 11 and gap is False
+    assert sent[0].signal_id == "abcdef0123456789" and sent[0].token == 11
+    assert health["status"] in ("READY", "DEGRADED") and health["mode"] == "observe"
+    assert health["ws"]["connections"] == 1 and health["symbols"]["subscribed"] == 1
+    assert health["cpu_guard"]["ok"] is False or health["cpu_guard"]["ok"] is True      # reported, never hidden
+    assert health["indicator_backend"] in ("python", "numba") and health["packages"]["numba"]
+    assert "k" != json.dumps(health) and '"t"' not in json.dumps(health)
+    assert state["symbols"]["AAA"]["warm"] is True
+    assert port.stopped >= 1
+
+
+def test_no_emission_while_gap_open_or_stale_or_disk_low(tmp_path):
+    clock = [at(10, 0, 5)]
+
+    async def run():
+        eng, port, gw = make_engine(tmp_path, clock)
+        await eng.start()
+        rt = eng.runtimes["AAA"]
+        results = {}
+        eng.warmup["state"] = "done"
+        rt.warm = True
+        close = at(10, 5)
+        clock[0] = close + timedelta(seconds=10)
+        results["fresh"] = eng._emit_allowed(rt, close)
+        clock[0] = close + timedelta(minutes=9)
+        results["stale"] = eng._emit_allowed(rt, close)
+        clock[0] = close + timedelta(seconds=10)
+        eng.disk["low"] = True
+        results["disk"] = eng._emit_allowed(rt, close)
+        eng.disk["low"] = False
+        eng.skews.extend([60.0] * 30)
+        results["skew"] = eng._emit_allowed(rt, close)
+        await eng.shutdown()
+        return results
+
+    assert asyncio.run(run()) == {"fresh": True, "stale": False, "disk": False, "skew": False}
+
+
+def test_trading_day_calendar_fails_closed():
+    assert service.is_trading_day(DAY, CAL)
+    assert not service.is_trading_day(datetime(2026, 10, 2).date(), CAL)        # holiday
+    assert not service.is_trading_day(datetime(2026, 10, 3).date(), CAL)        # Saturday
+    assert not service.is_trading_day(DAY, {})                                  # unverified calendar
+    assert service.session_open(at(9, 15), CAL) and not service.session_open(at(15, 30), CAL)
+
+
+def test_index_volume_waits_for_the_future_then_goes_without(tmp_path):
+    clock = [at(10, 0, 5)]
+
+    async def run():
+        eng, port, gw = make_engine(tmp_path, clock)
+        await eng.start()
+        rt = eng.runtimes["AAA"]
+        rt.has_fut = True
+        eng._new_builders(rt)
+        eng.warmup["state"] = "done"
+        got = []
+        eng._release_1m = lambda r, b: got.append(b)
+        bar = Bar("AAA", "1m", at(10, 0), 1, 1, 1, 1, 0, "TICKS", 1)
+        rt.pending_idx[bar.ts_open] = (bar, service.time.monotonic())
+        eng._release_join(rt)
+        assert got == []                                         # still waiting for the FUT minute
+        rt.fut_vol[bar.ts_open] = 777
+        eng._release_join(rt)
+        assert got[0].v == 777 and bar.ts_open not in rt.vol_missing
+        late = Bar("AAA", "1m", at(10, 1), 1, 1, 1, 1, 0, "TICKS", 1)
+        rt.pending_idx[late.ts_open] = (late, service.time.monotonic() - service.INDEX_JOIN_WAIT_S - 1)
+        eng._release_join(rt)
+        assert got[1].v == 0 and late.ts_open in rt.vol_missing
+        await eng.shutdown()
+
+    asyncio.run(run())
