@@ -47,6 +47,24 @@ gateway:
   max_ideas_per_session: 3    # UNCALIBRATED
   max_signal_age_min: 5
   retries: 3
+scanner:                      # R-088 / T-310..T-312 (docs/designs/T-310-scanner.md). DISPLAY + OBSERVE ONLY: no alerts, no approvable items, no orders.
+                              # EVERY value in this block is UNCALIBRATED and the defaults are observe-mode only: common
+                              # broker-terminal / Chartink-style settings, not validated on this system (docs/reviews/2026-10/10-prefilter-replay.md).
+  enabled: true               # false -> GET /scanner answers stale (the pre-filter below is independent)
+  min_move_pct: 0.5           # UNCALIBRATED: Rising when change vs previous close >= this, Falling when <= -this, else Flat
+  strong_move_pct: 2.0        # UNCALIBRATED: "strong" flag when |change| >= this
+  gap_min_pct: 0.5            # UNCALIBRATED: GAP_UP / GAP_DOWN when |open vs previous close| >= this
+  orb_minutes: 15             # UNCALIBRATED: opening range = high/low of the first N minutes from 09:15 (closed 1m bars)
+  confirm_on_close: true      # true: breakout/breakdown/ORB need a CLOSED 5m bar beyond the level; false: the live price beyond it
+  top_n: 15                   # rows per Rising / Falling list
+  rvol_sessions: 10           # UNCALIBRATED: sessions averaged for time-of-day relative volume
+  rvol_min_sessions: 5        # relative volume is null (unknown) with fewer sessions than this
+  refresh_min_interval_s: 3.0 # the ranking is recomputed at most this often
+  max_tick_age_s: 120         # a stock with no tick for this long is left out of the lists (still counted in "universe")
+  prefilter:                  # one more fail-closed condition for the CE/PE rules (T-312). UNCALIBRATED, observe-mode only.
+    enabled: true             # CE only while Rising, PE only while Falling (closed 5m bar vs PDC); unknown inputs -> not passed
+    min_move_pct: null        # null -> same as scanner.min_move_pct
+    require_tag: false        # true: CE also needs BREAKOUT_PDH or ORB_UP, PE BREAKDOWN_PDL or ORB_DOWN
 rules:                        # EVERY value below: UNCALIBRATED (T-246)
   indicators: {ema: [9, 21, 44, 200], rsi: 14, atr: 14, vol_ma: 20}   # UNCALIBRATED
   window: {start: "09:30", end: "14:30"}                              # bar-close time, inclusive (user spec)

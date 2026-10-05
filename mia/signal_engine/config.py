@@ -88,6 +88,24 @@ SCHEMA: dict[str, Any] = {
         "max_signal_age_min": _leaf("float", _pos),
         "retries": _leaf("int", lambda x: 0 <= x <= 10),
     },
+    "scanner": {                                  # R-088 / T-310..T-312: display + observe only, every default UNCALIBRATED
+        "enabled": _leaf("bool"),
+        "min_move_pct": _leaf("float", _nonneg),
+        "strong_move_pct": _leaf("float", _nonneg),
+        "gap_min_pct": _leaf("float", _nonneg),
+        "orb_minutes": _leaf("int", lambda x: 1 <= x <= 120),
+        "confirm_on_close": _leaf("bool"),
+        "top_n": _leaf("int", lambda x: 1 <= x <= 100),
+        "rvol_sessions": _leaf("int", lambda x: 1 <= x <= 60),
+        "rvol_min_sessions": _leaf("int", lambda x: 1 <= x <= 60),
+        "refresh_min_interval_s": _leaf("float", _nonneg),
+        "max_tick_age_s": _leaf("float", _pos),
+        "prefilter": {
+            "enabled": _leaf("bool"),
+            "min_move_pct": _leaf("float", _nonneg, nullable=True),
+            "require_tag": _leaf("bool"),
+        },
+    },
     "rules": {
         "indicators": {
             "ema": _leaf("list_int", lambda x: len(x) == 4 and all(p > 0 for p in x)),
@@ -255,6 +273,11 @@ def _cross_checks(d: dict[str, Any]) -> None:
         raise ConfigError("sessions.idle_after must be after rules.window.end")
     if r.rsi.zone_lo >= r.rsi.zone_hi:
         raise ConfigError("rules.rsi: zone_lo must be below zone_hi")
+    sc = d["scanner"]
+    if sc.strong_move_pct < sc.min_move_pct:
+        raise ConfigError("scanner: strong_move_pct must be >= min_move_pct")
+    if sc.rvol_min_sessions > sc.rvol_sessions:
+        raise ConfigError("scanner: rvol_min_sessions must be <= rvol_sessions")
 
 
 def parse_config(raw: Any, source: Path = DEFAULT_CONFIG) -> Config:
@@ -272,4 +295,9 @@ def load_config(path: "str | Path | None" = None) -> Config:
         raise ConfigError(f"config file not found: {src}") from None
     except (OSError, yaml.YAMLError) as exc:
         raise ConfigError(f"cannot read {src}: {exc}") from None
+    if path is None and isinstance(raw, dict) and isinstance(raw.get("gateway"), dict):
+        # Machine-local mode override outside git (marketmind engine mode ...; signal_mode.py). Runtime only: replay
+        # reports and tools pass an explicit path and always see the repo yaml. Unreadable override -> observe.
+        from signal_mode import resolve_mode
+        raw["gateway"]["mode"] = resolve_mode(raw["gateway"].get("mode"))
     return parse_config(raw, src)

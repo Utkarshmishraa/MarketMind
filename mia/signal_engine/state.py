@@ -117,11 +117,16 @@ def step(st: SymbolState, ctx: MarketContext, cfg, *, emit: bool = True, token: 
             return after, None
         atr = ctx.snaps5[-1].atr14
         quality = invalidation_quality(ctx.bar5.c, ev.invalidation, atr)
+        dq = {"gap_open": ctx.gap_open, "bar_sources": {"5m": ctx.bar5.source}, "warm": True, "invalidation_quality": quality}
+        pf = ctx.prefilter
+        if pf is not None:        # T-312 evidence: what the pre-filter saw on the trigger bar
+            dq["prefilter"] = {"enabled": bool(pf.get("enabled")), "passed": pf.get("ce" if side == "CE" else "pe") is True,
+                               "change_pct": pf.get("change_pct"), "tag": pf.get("tag"),
+                               "min_move_pct": pf.get("min_move_pct"), "require_tag": bool(pf.get("require_tag"))}
         sig = Signal(signal_id=sig_id, symbol=sym, token=token, side=side, session=session, trigger_bar=ctx.bar5,
                      trigger_close=ctx.bar5.c, invalidation=ev.invalidation, pdc=ctx.pdc, conditions=ev.conditions,
                      config_hash=_config_hash(cfg),
-                     data_quality={"gap_open": ctx.gap_open, "bar_sources": {"5m": ctx.bar5.source}, "warm": True,
-                                   "invalidation_quality": quality})
+                     data_quality=dq)
         return after, sig
 
     if new.state == "WATCH":

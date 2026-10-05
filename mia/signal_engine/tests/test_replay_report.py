@@ -156,8 +156,8 @@ def test_run_symbol_is_deterministic_and_sane(cfg, synthetic_file):
     assert sum(a.eval_bars.values()) > 0 and sum(a.armed.values()) > 0   # non-vacuous: the machine armed on this series
     assert a.warm_sessions and a.first_warm_session >= "2026-08-01"      # 15m EMA200 needs ~24 sessions of warm-up
     assert all(c for _, c, _ in rr.sanity_checks(a.signals, cfg))
-    for s in a.signals:                                                  # every row carries all eleven engine conditions
-        assert set(s["conditions"]) == set(rr.CONDITION_ORDER)
+    for s in a.signals:                                                  # every row carries all engine conditions (+ the pre-filter)
+        assert set(s["conditions"]) - {"prefilter"} == set(rr.CONDITION_ORDER)
         assert all(v["ok"] is True for v in s["conditions"].values())
 
 

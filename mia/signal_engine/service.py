@@ -14,6 +14,7 @@ import json
 import logging
 import math
 import os
+import re
 import signal as os_signal
 import statistics
 import time
@@ -22,7 +23,7 @@ from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any, Callable
 
-from . import ENGINE_VERSION, capabilities
+from . import ENGINE_VERSION, capabilities, scanner as scanner_mod
 from .config import MIA_ROOT, Config, ConfigError, load_config
 from .guard import apply_cpu_guard, gpu_evidence
 from .health import build_health, count_signals, disabled_config_health, disk_free_mb
@@ -38,6 +39,7 @@ TICK_LOOP_S = 1.0
 SKEW_SAMPLES = 500
 SESSIONS_MARGIN = 2
 log = logging.getLogger("signal_engine.service")
+_SYMBOL_RE = re.compile(r"[A-Z0-9&-]{1,40}")
 
 
 def emit(event: str, **fields) -> None:
@@ -73,7 +75,7 @@ def _hhmm(text: str) -> tuple[int, int]:
 class SymbolRuntime:
     __slots__ = ("symbol", "token", "kind", "builder", "stack", "ind5", "ind15", "ind60", "state", "pdc", "bars5",
                  "today", "vol_missing", "has_fut", "gap_pending", "last_close", "pending_idx", "fut_vol", "fut_builder",
-                 "vol_hist_ok", "warm")
+                 "vol_hist_ok", "warm", "scan", "pdc_from_tick")
 
     def __init__(self, symbol, token, kind, has_fut):
         self.symbol, self.token, self.kind, self.has_fut = symbol, token, kind, has_fut
@@ -87,6 +89,8 @@ class SymbolRuntime:
         self.fut_vol: dict = {}
         self.warm = False
         self.vol_hist_ok = True
+        self.scan = None                 # scanner.SymbolScan (set by Engine.start)
+        self.pdc_from_tick = False
 
 
 class _Series:
@@ -133,6 +137,7 @@ class Engine:
         self.recovering = False
         self._mods: dict = {}
         self.backfills = 0
+        self.scanner = None              # scanner.ScannerState (R-088); display/observe only
 
     # -- lifecycle ------------------------------------------------------------------------------------------------
     async def start(self) -> None:
@@ -170,6 +175,9 @@ class Engine:
         self.fut_symbols = {sym + collector.FUT_SUFFIX: sym for sym in universe.volume_token}
         for sym, token in universe.tokens.items():
             self.runtimes[sym] = SymbolRuntime(sym, token, universe.kinds.get(sym, "STOCK"), sym in universe.volume_token)
+        self.scanner = scanner_mod.ScannerState(self.cfg.scanner)
+        for sym, rt in self.runtimes.items():
+            rt.scan = self.scanner.add(sym, rt.token, rt.kind)
         if self.gateway is None:
             from .gateway import Gateway
             self.gateway = Gateway(self.cfg, store=self.state_store)
@@ -268,8 +276,28 @@ class Engine:
         rt.fut_builder = m["bars"].BarBuilder(rt.symbol + m["collector"].FUT_SUFFIX, grace) if rt.has_fut else None
         rt.pending_idx, rt.fut_vol, rt.vol_missing = {}, {}, set()
 
+    def _prev_trading_day(self, day: date) -> date | None:
+        """Previous trading day by the exchange calendar (None when it cannot be determined: fail closed)."""
+        for back in range(1, 13):
+            d = day - timedelta(days=back)
+            if is_trading_day(d, self.calendar):
+                return d
+        return None
+
+    def _prev_extra(self, symbol: str, history: list[Bar], day: date) -> list[Bar]:
+        """The engine's own stored 1m bars of the previous trading day, only when the nightly history file lacks that session
+        (scanner PDH/PDL and volume profile only; the indicator series are not touched)."""
+        expected = self._prev_trading_day(day)
+        have = {b.ts_open.astimezone(IST).date() for b in history}
+        if expected is None or expected in have or self.parquet is None:
+            return []
+        try:
+            return [b for b in self.parquet.read_bars(symbol, expected) if b.tf == "1m"]
+        except Exception:
+            return []
+
     def _build_series(self, symbol: str, history: list[Bar], today_bars: list[Bar], day: date,
-                      tick_pdc: float | None) -> "_Series":
+                      tick_pdc: float | None, extra_prev: list[Bar] | None = None) -> "_Series":
         """Pure (thread-safe): every series of one symbol from prior-session history plus today's 1m bars."""
         m, ind = self._mods, self.cfg.rules.indicators
         k = self.cfg.warmup.bars_multiple
@@ -287,6 +315,12 @@ class Engine:
         s.today = [b for b in all_1m if b.ts_open.astimezone(IST).date() == day]
         stored = m["bars"].last_close_before(history, day)
         s.pdc, _mismatch = m["bars"].check_pdc(tick_pdc, stored, self.cfg.rules.pdc.mismatch_warn_pct)
+        # scanner (R-088): previous-session PDH/PDL/close and the time-of-day volume profile from the same stored history
+        pool = [*history, *extra_prev] if extra_prev else history
+        scfg = self.cfg.scanner
+        s.day = day
+        s.levels = scanner_mod.prev_day_levels(pool, day, self._prev_trading_day(day))
+        s.profile = scanner_mod.build_rvol_profile(pool, day, scfg.rvol_sessions, scfg.rvol_min_sessions)
         return s
 
     def _install(self, rt: SymbolRuntime, s: "_Series") -> None:
@@ -307,6 +341,8 @@ class Engine:
         rt.today = s.today
         rt.pdc = s.pdc or rt.pdc
         rt.warm = True
+        if rt.scan is not None:
+            rt.scan.install(s.day, s.levels, s.profile, rt.pdc, rt.today)
 
     async def _overlay_index_volume(self, rt: SymbolRuntime, history: list[Bar], day: date, limiter) -> list[Bar]:
         """Indices carry no volume: overlay the FUT's REST volume on the last ``fut_history_days`` sessions."""
@@ -334,14 +370,17 @@ class Engine:
         restored = self.state_store.today_state(day.isoformat())
         for rt in self.runtimes.values():
             rt.state = restored.get(rt.symbol) or SymbolState(rt.symbol)
-            rt.warm, rt.today, rt.pdc = False, [], None
+            rt.warm, rt.today, rt.pdc, rt.pdc_from_tick = False, [], None, False
+            if rt.scan is not None:
+                rt.scan.new_session(day)
             self._new_builders(rt)
         for rt in list(self.runtimes.values()):
             try:
                 history = await asyncio.to_thread(warm.load_minute_history, self._history_path(rt.symbol), day, sessions)
                 if rt.has_fut and self.auto_backfill:
                     history = await self._overlay_index_volume(rt, history, day, limiter)
-                series = await asyncio.to_thread(self._build_series, rt.symbol, history, [], day, None)
+                extra = await asyncio.to_thread(self._prev_extra, rt.symbol, history, day)
+                series = await asyncio.to_thread(self._build_series, rt.symbol, history, [], day, None, extra)
                 self._install(rt, series)
             except Exception as exc:
                 self.warmup["failed"] += 1
@@ -431,7 +470,8 @@ class Engine:
                 history = await asyncio.to_thread(m["warmup"].load_minute_history, self._history_path(sym), day, sessions)
                 if rt.has_fut:
                     history = await self._overlay_index_volume(rt, history, day, limiter)
-                series = await asyncio.to_thread(self._build_series, sym, history, [*rt.today, *rec.backfill], day, rt.pdc)
+                extra = await asyncio.to_thread(self._prev_extra, sym, history, day)
+                series = await asyncio.to_thread(self._build_series, sym, history, [*rt.today, *rec.backfill], day, rt.pdc, extra)
                 self._install(rt, series)
                 rt.gap_pending = False
                 if self.collector is not None:
@@ -473,8 +513,16 @@ class Engine:
         rt = self.runtimes.get(t.symbol)
         if rt is None or not rt.warm:
             return
-        if rt.pdc is None and t.prev_close:
+        if not rt.pdc_from_tick and t.prev_close and t.prev_close > 0:
+            # design 3.5: the tick's previous close wins; a deviation from the stored close above the warn limit is logged
+            rt.pdc_from_tick = True
+            stored = rt.scan.levels.get("close") if rt.scan is not None else None
+            rt.pdc, _mismatch = self._mods["bars"].check_pdc(t.prev_close, stored, self.cfg.rules.pdc.mismatch_warn_pct)
+        elif rt.pdc is None and t.prev_close:
             rt.pdc = t.prev_close
+        if rt.scan is not None:
+            rt.scan.pdc = rt.pdc
+            rt.scan.on_tick(t.ltp, t.ts_recv.timestamp())
         for bar in rt.builder.on_tick(t):
             self._on_1m(rt, bar)
 
@@ -501,6 +549,8 @@ class Engine:
     def _release_1m(self, rt: SymbolRuntime, bar: Bar) -> None:
         rt.today.append(bar)
         rt.last_close = bar.c
+        if rt.scan is not None:
+            rt.scan.on_1m(bar)
         self._dispatch(rt, rt.stack.add_1m(bar))
 
     def _dispatch(self, rt: SymbolRuntime, closed: dict) -> None:
@@ -523,6 +573,15 @@ class Engine:
             and not (skew is not None and abs(skew) > self.cfg.clock.max_skew_s) \
             and age_min <= self.cfg.gateway.max_signal_age_min and rt.warm
 
+    def _prefilter(self, rt: SymbolRuntime, bar5: Bar) -> dict | None:
+        """T-312: the price-action pre-filter of this CLOSED 5m bar (change vs PDC, tags from closed bars only)."""
+        if rt.scan is None:
+            return None
+        tr, lv = rt.scan.tracker, rt.scan.levels
+        tags = scanner_mod.tags_for(tr, price=bar5.c, pdh=lv.get("pdh"), pdl=lv.get("pdl"))
+        known = lv.get("pdh") is not None or tr.orb_formed
+        return scanner_mod.prefilter_for(self.cfg.scanner, price=bar5.c, pdc=rt.pdc, tags=tags, tags_known=known)
+
     def _on_5m(self, rt: SymbolRuntime, bar5: Bar) -> None:
         snap = rt.ind5.push(bar5)
         prev = rt.bars5[-1] if rt.bars5 else None
@@ -532,9 +591,12 @@ class Engine:
         snaps = rt.ind5.snapshots(n)
         s15, s60 = rt.ind15.snapshots(1), rt.ind60.snapshots(1)
         gap = rt.gap_pending or (self.collector is not None and rt.symbol in self.collector.gap_open_symbols)
+        if rt.scan is not None:
+            rt.scan.on_5m(bar5)
         ctx = MarketContext(symbol=rt.symbol, ts_close=close, bar5=bar5, prev5=prev, snaps5=snaps,
                             snap15=s15[-1] if s15 else None, snap60=s60[-1] if s60 else None, pdc=rt.pdc,
-                            bars5=tuple(rt.bars5), gap_open=gap, volume_known=self._volume_known(rt, bar5))
+                            bars5=tuple(rt.bars5), gap_open=gap, volume_known=self._volume_known(rt, bar5),
+                            prefilter=self._prefilter(rt, bar5))
         emit_ok = self._emit_allowed(rt, close)
         new_state, transitions, sig = self._mods["state"].step(rt.state, ctx, self.cfg, emit=emit_ok, token=rt.token)
         rt.state = new_state
@@ -585,7 +647,88 @@ class Engine:
             signals=count_signals(self.signals_today()), cpu_guard=gpu_evidence(self.cfg.cpu.threads),
             warmup=dict(self.warmup), disk={**self.disk, "spool_mb": self._spool_mb()}, clock_skew_s=skew,
             indicator_backend=self.indicator_backend, store_error=self.store_error,
-            gateway=getattr(self.gateway, "stats", None))
+            gateway=getattr(self.gateway, "stats", None),
+            scanner=self.scanner.stats() if self.scanner is not None else None)
+
+    # -- scanner / per-stock indicators (R-088; display only) -------------------------------------------------------
+    def scanner_payload(self) -> dict:
+        """GET /scanner. DISABLED / DEGRADED / scanner off -> 200 with stale:true, a reason and empty lists."""
+        now = self.now()
+        scfg = self.cfg.scanner
+        so = session_open(now, self.calendar)
+        universe = sum(1 for r in self.runtimes.values() if r.kind != "INDEX")
+        mode = self.cfg.gateway.mode
+        if self.disabled or self.scanner is None:
+            reason = self.universe_error or capabilities.status_reason(self.cfg, self.packages)[1] or "DISABLED"
+            return scanner_mod.stale_payload(scfg, reason=f"DISABLED: {reason}", now=now, session_open=so, universe=universe, mode=mode)
+        if not scfg.enabled:
+            return scanner_mod.stale_payload(scfg, reason="SCANNER_DISABLED", now=now, session_open=so, universe=universe, mode=mode)
+        h = self.health()
+        if h["status"] != "READY":
+            return scanner_mod.stale_payload(scfg, reason=f"{h['status']}: {h['reason']}", now=now, session_open=so,
+                                             universe=universe, mode=mode)
+        return self.scanner.snapshot(now=now, session_open=so, mode=mode)
+
+    def _current_ctx(self, rt: SymbolRuntime) -> MarketContext | None:
+        """The rules' context on the latest CLOSED 5m bar, built WITHOUT touching any state (None until a bar exists)."""
+        if getattr(rt, "ind5", None) is None or not rt.bars5:
+            return None
+        n = self.cfg.rules.pullback.arm_lookback_bars + 1
+        snaps = rt.ind5.snapshots(n)
+        if not snaps:
+            return None
+        bar5 = rt.bars5[-1]
+        s15, s60 = rt.ind15.snapshots(1), rt.ind60.snapshots(1)
+        gap = rt.gap_pending or (self.collector is not None and rt.symbol in self.collector.gap_open_symbols)
+        return MarketContext(symbol=rt.symbol, ts_close=bar5.ts_open + timedelta(minutes=5), bar5=bar5,
+                             prev5=rt.bars5[-2] if len(rt.bars5) > 1 else None, snaps5=snaps,
+                             snap15=s15[-1] if s15 else None, snap60=s60[-1] if s60 else None, pdc=rt.pdc,
+                             bars5=tuple(rt.bars5), gap_open=gap, volume_known=self._volume_known(rt, bar5),
+                             prefilter=self._prefilter(rt, bar5))
+
+    def indicators_view(self, symbol: str) -> dict | None:
+        """GET /indicators/{symbol}: CLOSED-bar indicator values, the CE/PE rule conditions with values, VWAP. None = unknown symbol."""
+        from .rules import evaluate
+        rt = self.runtimes.get(symbol)
+        if rt is None:
+            return None
+        now = self.now()
+        rnd = lambda x, d=4: None if x is None else round(float(x), d)
+        snap = lambda series: (series.snapshots(1) or (None,))[-1] if series is not None else None
+        s5, s15, s60 = (snap(getattr(rt, n, None)) for n in ("ind5", "ind15", "ind60"))
+        v = rt.scan.view(self.cfg.scanner, now.timestamp()) if rt.scan is not None else {}
+        tf5 = {"close": rnd(s5.close) if s5 else None, "ema9": rnd(s5.ema9) if s5 else None, "ema21": rnd(s5.ema21) if s5 else None,
+               "ema44": rnd(s5.ema44) if s5 else None, "ema200": rnd(s5.ema200) if s5 else None,
+               "rsi14": rnd(s5.rsi14) if s5 else None, "atr14": rnd(s5.atr14) if s5 else None,
+               "vol_ma20": rnd(s5.vol_ma20_prev, 1) if s5 else None, "vwap": rnd(scanner_mod.vwap_from_bars(rt.today))}
+        ctx = self._current_ctx(rt)
+        st = rt.state
+        rules_out = {}
+        for side in ("CE", "PE"):
+            if st.state == "ARMED" and st.side != side:
+                label = "WATCH"
+            else:
+                label = st.state
+            conds = []
+            if ctx is not None:
+                ev = evaluate(side, ctx, st, self.cfg.rules)
+                conds = [{"id": c.id, "label": c.label, "ok": c.ok, "value": rnd(c.value)} for c in ev.conditions]
+            rules_out[side.lower()] = {"state": label, "conditions": conds}
+        pf = ctx.prefilter if ctx is not None and ctx.prefilter is not None else None
+        pfv = v.get("prefilter", {}) if v else {}
+        return {
+            "symbol": symbol, "instrument_token": rt.token, "as_of": now.astimezone(IST).replace(microsecond=0).isoformat(),
+            "warm": {"5m": bool(s5 and s5.warm), "15m": bool(s15 and s15.warm), "60m": bool(s60 and s60.warm)},
+            "price": {k: v.get(k) for k in ("ltp", "pdc", "pdh", "pdl", "change_pct", "gap_pct", "tag", "tags")} if v else {},
+            "tf": {"5m": tf5,
+                   "15m": {"close": rnd(s15.close) if s15 else None, "ema200": rnd(s15.ema200) if s15 else None,
+                           "rsi14": rnd(s15.rsi14) if s15 else None, "atr14": rnd(s15.atr14) if s15 else None},
+                   "60m": {"close": rnd(s60.close) if s60 else None, "rsi14": rnd(s60.rsi14) if s60 else None}},
+            "rules": rules_out,
+            "prefilter": {"enabled": bool(self.cfg.scanner.prefilter.enabled),
+                          "ce": (pf or pfv).get("ce"), "pe": (pf or pfv).get("pe")},
+            "indicator_backend": self.indicator_backend,
+        }
 
     def _spool_mb(self) -> float | None:
         try:
@@ -629,6 +772,25 @@ def create_app(engine: "Engine | None", config_error: str | None = None):
         rows = await asyncio.to_thread(engine.state_store.signals, day)
         return {"session": day, "mode": engine.cfg.gateway.mode, "family_status": "UNPROVEN", "calibrated": False,
                 "signals": rows}
+
+    @app.get("/scanner")
+    async def scanner():
+        if engine is None:
+            return scanner_mod.stale_payload(None, reason=f"DISABLED: CONFIG_INVALID: {config_error or 'unknown'}"[:300],
+                                             now=datetime.now(timezone.utc))
+        return await asyncio.to_thread(engine.scanner_payload)
+
+    @app.get("/indicators/{symbol}")
+    async def indicators(symbol: str):
+        from fastapi.responses import JSONResponse
+        sym = symbol.strip().upper()
+        if not _SYMBOL_RE.fullmatch(sym):
+            return JSONResponse(status_code=422, content={"error": "INVALID_SYMBOL", "detail": "symbol must match [A-Z0-9&-]{1,40}"})
+        # on the event-loop thread on purpose: it reads the live bar deques/lists the loop mutates (O(375) + two rule evaluations)
+        view = engine.indicators_view(sym) if engine is not None else None
+        if view is None:
+            return JSONResponse(status_code=404, content={"error": "UNKNOWN_SYMBOL", "symbol": sym})
+        return view
 
     return app
 

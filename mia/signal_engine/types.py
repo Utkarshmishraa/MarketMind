@@ -71,6 +71,9 @@ class MarketContext:
     bars5: tuple[Bar, ...]               # same window as snaps5
     gap_open: bool                       # data gap not yet back-filled for this symbol
     volume_known: bool
+    # T-312 price-action pre-filter of THIS closed bar: {"enabled", "ce", "pe" (True/False/None=unknown), "change_pct", "tag",
+    # "min_move_pct", "require_tag"}; None = not supplied (rules unchanged). Built by scanner.prefilter_for.
+    prefilter: Optional[dict] = None
 
 
 @dataclass

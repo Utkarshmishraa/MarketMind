@@ -29,12 +29,13 @@ import statistics
 import sys
 import time as _time
 from collections import Counter, defaultdict, deque
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from datetime import date, datetime, time, timedelta
 from pathlib import Path
 from typing import Iterable, Optional, Sequence
 
 from . import bars as bars_mod
+from . import scanner as scanner_mod
 from .bars import IST, bucket_end
 from .config import DEFAULT_CONFIG, MIA_ROOT, load_config
 from .indicators import IndicatorSeries
@@ -47,6 +48,7 @@ from .warmup import load_minute_history
 TARGETS_R = (1.0, 1.5)             # profit targets in multiples of R = |trigger close - invalidation level|
 TIME_EXIT = time(14, 30)           # an open trade is marked to market at the close of the last 1m bar before 14:30 IST
 BAR_MINUTES = 5
+SCAN_SNAPSHOTS = ("10:15", "14:30")  # 5m-close times at which the scanner state is sampled for the pre-filter comparison (T-312)
 
 # The user's eight conditions (spec) and the engine condition ids that implement each.
 EIGHT = (
@@ -188,6 +190,7 @@ class SymbolResult:
     unknown: dict = field(default_factory=lambda: defaultdict(Counter))        # stage -> {cond id: bars}
     blocked: Counter = field(default_factory=Counter)         # WARMUP / DATA_GAP / COOLDOWN / MAX_SIGNALS bars in window
     both_sides_armed: int = 0
+    scan: dict = field(default_factory=dict)                  # session -> {"10:15"/"14:30": {"chg", "tags"}} (not in the digest)
 
     def digest_payload(self) -> dict:
         return {
@@ -245,14 +248,30 @@ def _stage_diag(res: SymbolResult, stage: str, evs: list) -> None:
 def run_symbol(symbol: str, bars_1m: list[Bar], cfg, eval_sessions: Optional[set] = None) -> SymbolResult:
     """Replay one symbol. ``eval_sessions`` (ISO dates) limits evaluation/diagnostics/signals; earlier sessions still warm up
     the indicators and still step the state machine so cooldown/arming behave as live."""
-    res = SymbolResult(symbol=symbol)
+    return run_symbol_variants(symbol, bars_1m, {"": cfg}, eval_sessions)[""]
+
+
+def run_symbol_variants(symbol: str, bars_1m: list[Bar], cfgs: dict, eval_sessions: Optional[set] = None) -> dict:
+    """Replay one symbol through SEVERAL configs that differ only in ``scanner.prefilter`` (T-312): the bars, indicators and
+    price-action tracker are computed once, each variant has its own state machine and result. -> {variant name: SymbolResult}."""
+    names = list(cfgs)
+    cfg = cfgs[names[0]]
+    for other in names[1:]:                     # the variants may differ ONLY in the pre-filter block
+        a, b = cfg.as_dict(), cfgs[other].as_dict()
+        a["scanner"] = dict(a["scanner"], prefilter=None)
+        b["scanner"] = dict(b["scanner"], prefilter=None)
+        if a != b:
+            raise ValueError("replay variants may differ only in scanner.prefilter")
+    results = {n: SymbolResult(symbol=symbol) for n in names}
     ind = cfg.rules.indicators
     rules = cfg.rules
     k = cfg.warmup.bars_multiple
-    res.n_1m = len(bars_1m)
-    res.has_volume = any(b.v > 0 for b in bars_1m)
+    for res in results.values():
+        res.n_1m = len(bars_1m)
+        res.has_volume = any(b.v > 0 for b in bars_1m)
     if not bars_1m:
-        return res
+        return results
+    has_volume = results[names[0]].has_volume
 
     by_day: dict[date, list[Bar]] = defaultdict(list)
     for b in sorted({to_ist(x.ts_open): x for x in bars_1m if bars_mod.in_session(to_ist(x.ts_open))}.values(),
@@ -260,8 +279,9 @@ def run_symbol(symbol: str, bars_1m: list[Bar], cfg, eval_sessions: Optional[set
         by_day[to_ist(b.ts_open).date()].append(b)
     days = sorted(by_day)
     day_ts = {d: [to_ist(b.ts_open) for b in by_day[d]] for d in days}
-    res.sessions = [d.isoformat() for d in days]
-    res.first_day, res.last_day = res.sessions[0], res.sessions[-1]
+    for res in results.values():
+        res.sessions = [d.isoformat() for d in days]
+        res.first_day, res.last_day = res.sessions[0], res.sessions[-1]
     last_close = {d: by_day[d][-1].c for d in days}
     prev_day = {d: (days[i - 1] if i else None) for i, d in enumerate(days)}
 
@@ -275,9 +295,12 @@ def run_symbol(symbol: str, bars_1m: list[Bar], cfg, eval_sessions: Optional[set
     n_look = int(rules.pullback.arm_lookback_bars) + 1
     recent5: deque = deque(maxlen=n_look)
     i15 = i60 = 0
-    st = SymbolState(symbol=symbol)
+    states = {n: SymbolState(symbol=symbol) for n in names}
     exit_t = TIME_EXIT
     warm_days: set = set()
+    tracker = scanner_mod.DayTracker(cfg.scanner)      # price-action facts of the day from CLOSED bars (shared by all variants)
+    tracker_day: Optional[date] = None
+    j = 0                                             # next 1m bar of the day not yet fed to the tracker
 
     for bar5 in b5:
         close = to_ist(bar5.ts_open) + timedelta(minutes=BAR_MINUTES)
@@ -294,68 +317,91 @@ def run_symbol(symbol: str, bars_1m: list[Bar], cfg, eval_sessions: Optional[set
         sess = day.isoformat()
         pd = prev_day.get(day)
         pdc = last_close[pd] if pd is not None else None
+        # price-action tracker: PDH/PDL of the previous session, today's CLOSED 1m bars up to this 5m close, then the 5m bar
+        if tracker_day != day:
+            tracker_day, j = day, 0
+            tracker.reset(day, max(b.h for b in by_day[pd]) if pd is not None else None,
+                          min(b.l for b in by_day[pd]) if pd is not None else None)
+        today_1m = by_day[day]
+        while j < len(today_1m) and to_ist(today_1m[j].ts_open) + timedelta(minutes=1) <= close:
+            tracker.on_1m(today_1m[j])
+            j += 1
+        tracker.on_5m(bar5)
+        tags = scanner_mod.tags_for(tracker, price=bar5.c, pdh=tracker.pdh, pdl=tracker.pdl)
+        tags_known = tracker.pdh is not None or tracker.orb_formed
         s15, s60 = ind15.snapshots(1), ind60.snapshots(1)
-        ctx = MarketContext(
+        base_ctx = MarketContext(
             symbol=symbol, ts_close=close, bar5=bar5, prev5=prev, snaps5=ind5.snapshots(n_look),
             snap15=s15[-1] if s15 else None, snap60=s60[-1] if s60 else None, pdc=pdc,
-            bars5=tuple(recent5), gap_open=False, volume_known=res.has_volume)
+            bars5=tuple(recent5), gap_open=False, volume_known=has_volume)
         in_eval = eval_sessions is None or sess in eval_sessions
         in_window = window_open(close, rules)
-        warm_all = bool(snap.warm and ctx.snap15 is not None and ctx.snap15.warm
-                        and ctx.snap60 is not None and ctx.snap60.warm)
+        warm_all = bool(snap.warm and base_ctx.snap15 is not None and base_ctx.snap15.warm
+                        and base_ctx.snap60 is not None and base_ctx.snap60.warm)
         if in_window and warm_all:
             warm_days.add(sess)
+        if in_eval and close.strftime("%H:%M") in SCAN_SNAPSHOTS and pdc is not None:
+            chg = scanner_mod.pct(bar5.c, pdc)
+            for res in results.values():
+                res.scan.setdefault(sess, {})[close.strftime("%H:%M")] = {"chg": chg, "tags": tags}
 
-        # binding-constraint diagnostics: exactly the states/bars where step() would evaluate the rules
-        if in_eval and in_window and warm_all and pdc is not None:
-            if st.session != sess:
-                eff = SymbolState(symbol=symbol, session=sess)
-            else:
-                eff = st
-            if eff.state == "COOLDOWN":
-                res.blocked["in COOLDOWN"] += 1
-            elif eff.state == "WATCH" and eff.signals_today >= int(rules.cooldown.max_signals_per_symbol_day):
-                res.blocked["MAX_SIGNALS reached"] += 1
-            elif eff.state == "WATCH":
-                _stage_diag(res, "WATCH", [evaluate(side, ctx, eff, rules) for side in ("CE", "PE")])
-            elif eff.state == "ARMED":
-                _stage_diag(res, "ARMED", [evaluate(eff.side, ctx, eff, rules)])
-        elif in_eval and in_window and not warm_all:
-            res.blocked["WARMUP (indicator not warm)"] += 1
+        for name in names:
+            vcfg, res = cfgs[name], results[name]
+            st = states[name]
+            pf = scanner_mod.prefilter_for(vcfg.scanner, price=bar5.c, pdc=pdc, tags=tags, tags_known=tags_known)
+            ctx = replace(base_ctx, prefilter=pf)
 
-        st, transitions, sig = step(st, ctx, cfg, emit=in_eval, token=0)
+            # binding-constraint diagnostics: exactly the states/bars where step() would evaluate the rules
+            if in_eval and in_window and warm_all and pdc is not None:
+                eff = SymbolState(symbol=symbol, session=sess) if st.session != sess else st
+                if eff.state == "COOLDOWN":
+                    res.blocked["in COOLDOWN"] += 1
+                elif eff.state == "WATCH" and eff.signals_today >= int(rules.cooldown.max_signals_per_symbol_day):
+                    res.blocked["MAX_SIGNALS reached"] += 1
+                elif eff.state == "WATCH":
+                    _stage_diag(res, "WATCH", [evaluate(side, ctx, eff, rules) for side in ("CE", "PE")])
+                elif eff.state == "ARMED":
+                    _stage_diag(res, "ARMED", [evaluate(eff.side, ctx, eff, rules)])
+            elif in_eval and in_window and not warm_all:
+                res.blocked["WARMUP (indicator not warm)"] += 1
 
-        armed_now = [t for t in transitions if t.frm == "WATCH" and t.to == "ARMED"]
-        trig = [t for t in transitions if t.to == "TRIGGERED"]
-        if in_eval:
-            for t in armed_now:
-                res.armed[t.side] += 1
-            for t in trig:
-                res.armed_triggered += 1
-                if armed_now:
-                    res.armed_same_bar_trigger += 1
-            for t in transitions:
-                if t.frm == "ARMED" and t.to == "WATCH":
-                    res.disarm[_disarm_class(t.reason)] += 1
-            if len(armed_now) > 1:
-                res.both_sides_armed += 1
-        if sig is not None and in_eval:
-            ts_list = day_ts[day]
-            lo = bisect.bisect_left(ts_list, close)
-            hi = bisect.bisect_left(ts_list, close.replace(hour=exit_t.hour, minute=exit_t.minute, second=0, microsecond=0))
-            after = by_day[day][lo:hi]
-            outcome = measure_outcome(sig.side, sig.trigger_close, sig.invalidation, after)
-            conds = {c.id: {"ok": c.ok, "value": c.value, "threshold": c.threshold} for c in sig.conditions}
-            res.signals.append({
-                "symbol": symbol, "side": sig.side, "session": sig.session, "close_ist": close.strftime("%H:%M"),
-                "close_ts": close.isoformat(), "entry": sig.trigger_close, "invalidation": sig.invalidation,
-                "pdc": sig.pdc, "atr": snap.atr14, "inval_quality": sig.data_quality.get("invalidation_quality"),
-                "conditions": conds, "outcome": _jsonable_outcome(outcome), "signal_id": sig.signal_id})
-    if st.state == "ARMED":
-        res.still_armed_at_end += 1
-    res.warm_sessions = sorted(warm_days)
-    res.first_warm_session = res.warm_sessions[0] if res.warm_sessions else None
-    return res
+            st, transitions, sig = step(st, ctx, vcfg, emit=in_eval, token=0)
+            states[name] = st
+
+            armed_now = [t for t in transitions if t.frm == "WATCH" and t.to == "ARMED"]
+            trig = [t for t in transitions if t.to == "TRIGGERED"]
+            if in_eval:
+                for t in armed_now:
+                    res.armed[t.side] += 1
+                for t in trig:
+                    res.armed_triggered += 1
+                    if armed_now:
+                        res.armed_same_bar_trigger += 1
+                for t in transitions:
+                    if t.frm == "ARMED" and t.to == "WATCH":
+                        res.disarm[_disarm_class(t.reason)] += 1
+                if len(armed_now) > 1:
+                    res.both_sides_armed += 1
+            if sig is not None and in_eval:
+                ts_list = day_ts[day]
+                lo = bisect.bisect_left(ts_list, close)
+                hi = bisect.bisect_left(ts_list, close.replace(hour=exit_t.hour, minute=exit_t.minute, second=0, microsecond=0))
+                after = by_day[day][lo:hi]
+                outcome = measure_outcome(sig.side, sig.trigger_close, sig.invalidation, after)
+                conds = {c.id: {"ok": c.ok, "value": c.value, "threshold": c.threshold} for c in sig.conditions}
+                res.signals.append({
+                    "symbol": symbol, "side": sig.side, "session": sig.session, "close_ist": close.strftime("%H:%M"),
+                    "close_ts": close.isoformat(), "entry": sig.trigger_close, "invalidation": sig.invalidation,
+                    "pdc": sig.pdc, "atr": snap.atr14, "inval_quality": sig.data_quality.get("invalidation_quality"),
+                    "conditions": conds, "outcome": _jsonable_outcome(outcome), "signal_id": sig.signal_id,
+                    "prefilter": sig.data_quality.get("prefilter")})
+    for name in names:
+        res = results[name]
+        if states[name].state == "ARMED":
+            res.still_armed_at_end += 1
+        res.warm_sessions = sorted(warm_days)
+        res.first_warm_session = res.warm_sessions[0] if res.warm_sessions else None
+    return results
 
 
 def _jsonable_outcome(o: dict) -> dict:
@@ -583,7 +629,7 @@ def build_report(*, results: list[SymbolResult], cfg, args_line: str, data_dirs:
         w(f"**{stage}** stage - {n_eval:,} evaluated bars. Bars by number of unsatisfied conditions: "
           + ", ".join(f"{kk}: {hist[kk]:,}" for kk in sorted(hist)[:8]) + ".\n")
         rows = []
-        for cid in CONDITION_ORDER:
+        for cid in (*CONDITION_ORDER, *(("prefilter",) if "prefilter" in marg or "prefilter" in single else ())):
             if cid in ("window", "cooldown"):
                 continue
             rows.append((cid, f"{marg[cid]:,}", _pct(marg[cid] / n_eval), f"{single[cid]:,}", _pct(single[cid] / n_eval, 2),
@@ -665,16 +711,232 @@ def _digest(res: SymbolResult) -> str:
     return hashlib.sha256(json.dumps(res.digest_payload(), sort_keys=True, default=str).encode()).hexdigest()
 
 
+# --- T-312: pre-filter comparison ---------------------------------------------------------------------------------------------
+VARIANTS = (("off", "pre-filter OFF (scanner.prefilter.enabled=false)", False, False),
+            ("on", "pre-filter ON (CE only while Rising, PE only while Falling)", True, False),
+            ("on_tag", "pre-filter ON + require_tag (also BREAKOUT_PDH/ORB_UP for CE, BREAKDOWN_PDL/ORB_DOWN for PE)", True, True))
+DEFAULT_COMPARE_OUT = "docs/reviews/2026-10/10-prefilter-replay.md"
+
+
+def variant_configs(cfg) -> dict:
+    """{name: Config} differing ONLY in scanner.prefilter (enabled / require_tag); everything else is the file's values."""
+    from .config import parse_config
+    out = {}
+    for name, _label, enabled, require_tag in VARIANTS:
+        raw = cfg.as_dict()
+        raw["scanner"]["prefilter"] = dict(raw["scanner"]["prefilter"], enabled=enabled, require_tag=require_tag)
+        out[name] = parse_config(raw, cfg.source)
+    return out
+
+
+def _stat_cells(rows: Sequence[dict]) -> list:
+    meas = [s for s in rows if s["outcome"]["status"] == "OK"]
+    m1, m15 = summarize_outcomes(meas, 1.0), summarize_outcomes(meas, 1.5)
+    return [len(rows), sum(1 for s in rows if s["side"] == "CE"), sum(1 for s in rows if s["side"] == "PE"), len(meas),
+            f"{_pct(m1['hit_rate'])} ({m1['wins']}/{m1['n']}) [{_pct(m1['wilson_lo'])} - {_pct(m1['wilson_hi'])}]",
+            f"{_pct(m15['hit_rate'])} ({m15['wins']}/{m15['n']}) [{_pct(m15['wilson_lo'])} - {_pct(m15['wilson_hi'])}]",
+            _num(m1["mean_r"], 3), _num(m15["mean_r"], 3)]
+
+
+STAT_HEAD = ["Signals", "CE", "PE", "Measurable", "Hit rate to 1R (k/n) [Wilson 95%]", "Hit rate to 1.5R (k/n) [Wilson 95%]",
+             "Mean R at 1R", "Mean R at 1.5R"]
+
+
+def scan_activity(results: Sequence[SymbolResult], sessions: Sequence[str], min_move: float) -> tuple[list, dict]:
+    """Per session: how many stocks the scanner would list at 10:15 and 14:30 (Rising / Falling / breakout tags) -> (table rows, totals)."""
+    rows = []
+    tot = Counter()
+    for d in sessions:
+        c = Counter()
+        for r in results:
+            snap = r.scan.get(d)
+            if not snap:
+                continue
+            c["stocks"] += 1
+            for tm in SCAN_SNAPSHOTS:
+                s = snap.get(tm)
+                if not s or s["chg"] is None:
+                    continue
+                if s["chg"] >= min_move:
+                    c[f"rising@{tm}"] += 1
+                elif s["chg"] <= -min_move:
+                    c[f"falling@{tm}"] += 1
+                for tag in ("BREAKOUT_PDH", "BREAKDOWN_PDL", "ORB_UP", "ORB_DOWN"):
+                    if tag in s["tags"]:
+                        c[f"{tag}@{tm}"] += 1
+        if not c["stocks"]:
+            continue
+        rows.append([d, c["stocks"], c["rising@10:15"], c["falling@10:15"], c["rising@14:30"], c["falling@14:30"],
+                     c["BREAKOUT_PDH@14:30"], c["BREAKDOWN_PDL@14:30"], c["ORB_UP@14:30"], c["ORB_DOWN@14:30"]])
+        tot.update(c)
+        tot["sessions"] += 1
+        for key in ("rising@10:15", "falling@10:15", "rising@14:30", "falling@14:30"):
+            tot[f"days_{key}"] += 1 if c[key] else 0
+    return rows, dict(tot)
+
+
+def build_prefilter_report(*, variants: dict, cfg, args_line: str, data_dir: str, data_fingerprint: str, yaml_sha: str,
+                           n_files: int, all_sessions: Sequence[str], eval_sessions: Sequence[str], symbols_note: str,
+                           elapsed_s: float, scan_sessions: Optional[Sequence[str]] = None) -> str:
+    """``variants``: {name: [SymbolResult]} (same symbols, same data). Pure formatting + descriptive statistics."""
+    sc = cfg.scanner
+    sigs = {n: sorted((s for r in rs for s in r.signals), key=lambda s: (s["session"], s["close_ts"], s["symbol"], s["side"]))
+            for n, rs in variants.items()}
+    out: list[str] = []
+    w = out.append
+    w("# Price-action pre-filter replay (R-088 / T-312) - REPLAY, descriptive only\n")
+    w("> **Status: REPLAY data. Not live recommendations. UNPROVEN family, UNCALIBRATED thresholds. No option P&L, no costs, no "
+      "slippage; a few weeks of one market regime. Nothing was tuned: the pre-filter values are the committed defaults. This "
+      "report describes what happened; it does not show that the pre-filter improves anything.**\n")
+    w("## 1. Method\n")
+    w("- The SAME replay (`signal_engine.replay_report`: same bars, `IndicatorSeries`, `rules.evaluate`, `state.step`, outcome "
+      "measurement as `08-signal-engine-replay.md`) is run for three configs that differ ONLY in `scanner.prefilter`:")
+    for name, label, _e, _t in VARIANTS:
+        w(f"  - `{name}`: {label}")
+    w(f"- Pre-filter (design `docs/designs/T-310-scanner.md` section 2) on the CLOSED 5m bar: change = (5m close - PDC) / PDC; CE needs "
+      f"change >= {scanner_mod.prefilter_min_move(sc):g}%, PE needs <= -{scanner_mod.prefilter_min_move(sc):g}% (`scanner.min_move_pct`, "
+      f"UNCALIBRATED). With `require_tag` a CE also needs BREAKOUT_PDH or ORB_UP and a PE BREAKDOWN_PDL or ORB_DOWN, confirmed on CLOSED 5m "
+      f"bars (`scanner.confirm_on_close={str(sc.confirm_on_close).lower()}`, opening range = first {sc.orb_minutes} min). Unknown inputs "
+      "(no PDC / PDH) = condition not satisfied (fail closed). PDH/PDL/PDC come from the previous session in the file.")
+    w("- Outcome measurement unchanged: underlying only, entry = trigger 5m close, stop = engine invalidation, R = |entry - stop|, targets "
+      "1R / 1.5R, ambiguous 1m bar = stop, time exit 14:30. Hit rates carry Wilson 95% intervals (signals within a day/symbol are "
+      "correlated, so they are optimistic).")
+    w("- Each variant has its own state machine (cooldown / arming), so a signal blocked by the pre-filter can change what is armed later "
+      "(and the pullback-low stop of a signal with the same id); 'kept' / 'removed' / 'added' below compare signal ids across "
+      "variants and use each variant's own outcome rows.")
+    w(f"- Evaluated sessions: {len(eval_sessions)}; {symbols_note}. Determinism was NOT re-checked here "
+      "(the default replay does that; the tracker is incremental and covered by unit tests).\n")
+    w("## 2. Reproducibility\n")
+    w("```")
+    w(args_line)
+    w("```")
+    w(f"- Config file sha256 `{yaml_sha}`; data `{data_dir}` ({n_files} files selected), fingerprint `{data_fingerprint}`; sessions in "
+      f"files {all_sessions[0] if all_sessions else 'n/a'} to {all_sessions[-1] if all_sessions else 'n/a'} ({len(all_sessions)}).\n")
+    w("## 3. Results by variant\n")
+    w(_table(["Variant", *STAT_HEAD], [[n, *_stat_cells(sigs[n])] for n, *_ in VARIANTS]) + "\n")
+    off, on, tag = sigs["off"], sigs["on"], sigs["on_tag"]
+    ids = {n: {s["signal_id"] for s in v} for n, v in sigs.items()}
+    w("### Difference to the unfiltered replay\n")
+    rows = []
+    for n, label in (("on", "pre-filter on"), ("on_tag", "pre-filter on + require_tag")):
+        removed = [s for s in off if s["signal_id"] not in ids[n]]
+        kept = [s for s in sigs[n] if s["signal_id"] in ids["off"]]     # this variant's own rows (its stop may differ: arming path)
+        added = [s for s in sigs[n] if s["signal_id"] not in ids["off"]]
+        rows.append([f"{label}: kept (same signal id also in off)", *_stat_cells(kept)])
+        rows.append([f"{label}: removed (only in off)", *_stat_cells(removed)])
+        rows.append([f"{label}: added (only in this variant)", *_stat_cells(added)])
+    w(_table(["Set", *STAT_HEAD], rows) + "\n")
+    meas = {n: [s for s in v if s["outcome"]["status"] == "OK"] for n, v in sigs.items()}
+    lo_on, hi_on = summarize_outcomes(meas["on"], 1.0)["wilson_lo"], summarize_outcomes(meas["on"], 1.0)["wilson_hi"]
+    lo_off, hi_off = summarize_outcomes(meas["off"], 1.0)["wilson_lo"], summarize_outcomes(meas["off"], 1.0)["wilson_hi"]
+    if None not in (lo_on, hi_on, lo_off, hi_off):
+        overlap = lo_on <= hi_off and lo_off <= hi_on
+        w(f"The Wilson 95% intervals of the 1R hit rate for `off` and `on` {'OVERLAP' if overlap else 'do NOT overlap'}; with samples this "
+          "small and correlated that cannot support a claim either way.\n")
+    # pre-filter evidence of the unfiltered signals: how many would have passed
+    pf_off = [s for s in off if s.get("prefilter")]
+    if pf_off:
+        passed = sum(1 for s in pf_off if s["prefilter"].get("passed"))
+        w(f"Of the {len(pf_off)} signals of the unfiltered replay, {passed} would have passed the pre-filter on their trigger bar and "
+          f"{len(pf_off) - passed} would not (their PDC condition already requires price on the right side of PDC; the pre-filter adds the "
+          f"minimum-move threshold).\n")
+    # scanner activity
+    scan_rows, tot = scan_activity(variants["off"], list(scan_sessions if scan_sessions is not None else eval_sessions),
+                                     float(sc.min_move_pct))
+    w("## 4. Scanner list activity (descriptive)\n")
+    w(f"At the 10:15 and 14:30 5m closes of each evaluated session, per stock: Rising = change vs PDC >= +{sc.min_move_pct:g}%, Falling = "
+      f"<= -{sc.min_move_pct:g}%, plus the breakout / breakdown / ORB tags (closed-bar confirmation). Counts are stocks (not capped at "
+      f"top_n={sc.top_n}).\n")
+    if scan_rows:
+        w(_table(["Session", "Stocks with PDC", "Rising 10:15", "Falling 10:15", "Rising 14:30", "Falling 14:30", "BREAKOUT_PDH 14:30",
+                  "BREAKDOWN_PDL 14:30", "ORB_UP 14:30", "ORB_DOWN 14:30"], scan_rows) + "\n")
+        n_days = tot.get("sessions", 0)
+        w(f"Sessions with at least one stock: {n_days}. Sessions where the Rising list was non-empty at 10:15: {tot.get('days_rising@10:15', 0)}, "
+          f"Falling: {tot.get('days_falling@10:15', 0)}; at 14:30: Rising {tot.get('days_rising@14:30', 0)}, Falling {tot.get('days_falling@14:30', 0)}. "
+          f"Stock-days Rising at 10:15: {tot.get('rising@10:15', 0)}, Falling: {tot.get('falling@10:15', 0)} (of {tot.get('stocks', 0)} stock-days).\n")
+    else:
+        w("No evaluated session had a stock with a known PDC.\n")
+    w("## 5. Limitations\n")
+    for line in ("Underlying movement only, no option premium or costs; the intervals assume independent signals and are too narrow.",
+                 "A few weeks of one regime: whether Rising/Falling stocks continue is regime-dependent. No conclusion about the "
+                 "pre-filter is drawn here.",
+                 "The pre-filter threshold (0.5%) is a common default, not calibrated; any later tuning needs a holdout.",
+                 "PDC here is the stored previous 1m close; live prefers the tick's previous close (small differences on corporate-action days).",
+                 "Relative volume is not part of the pre-filter and is not replayed (it needs a time-of-day profile; it stays an attribute).",
+                 "`require_tag` removes most candidates by construction (a tag needs a breakout beyond PDH/PDL or the opening range)."):
+        w(f"- {line}")
+    w("\n**The signal family stays UNPROVEN and held by the backtest gate (`backtest_gate.mode: shadow`). This replay changes nothing "
+      "about that, and the pre-filter stays observe-only.**")
+    return "\n".join(out).rstrip() + "\n"
+
+
+def compare_main(args) -> int:
+    t0 = _time.monotonic()
+    cfg = load_config(args.config)
+    cfgs = variant_configs(cfg)
+    data_dir = find_data_dir(args.data_dir)
+    files = sorted(data_dir.glob("*.json"))
+    if args.symbols:
+        want = {s.upper() for s in args.symbols}
+        files = [f for f in files if f.stem.upper() in want]
+    if not files:
+        raise SystemExit("no symbol files selected")
+    variants: dict = {name: [] for name in cfgs}
+    for f in files:
+        bars = load_minute_history(f, date(2100, 1, 1))
+        if not bars:
+            continue
+        eval_sessions: Optional[set] = None
+        if args.sessions:
+            days_f = sorted({to_ist(b.ts_open).date() for b in bars})
+            eval_sessions = {d.isoformat() for d in days_f[-args.sessions:]}
+        for name, res in run_symbol_variants(f.stem, bars, cfgs, eval_sessions).items():
+            variants[name].append(res)
+    first = variants["off"]
+    all_sessions = sorted({d for r in first for d in r.sessions})
+    ev_list = all_sessions[-args.sessions:] if args.sessions else all_sessions
+    warm_any = {d for r in first for d in r.warm_sessions}
+    yaml_path = Path(args.config or os.environ.get("MIA_SIGNAL_ENGINE_CONFIG") or DEFAULT_CONFIG)
+    out_arg = args.out or DEFAULT_COMPARE_OUT
+    cmd = ("python -m signal_engine.replay_report --prefilter-compare --out " + out_arg
+           + (f" --data-dir \"{args.data_dir}\"" if args.data_dir else "")
+           + (f" --sessions {args.sessions}" if args.sessions else "")
+           + (" --symbols " + " ".join(args.symbols) if args.symbols else ""))
+    note = (f"{len(first)} symbols replayed" + (f" (subset: {' '.join(args.symbols)})" if args.symbols else " (all selected files)")
+            + (f"; newest {args.sessions} sessions evaluated, earlier ones warm the indicators" if args.sessions else ""))
+    text = build_prefilter_report(
+        variants=variants, cfg=cfg, args_line="cd /mnt/d/Projects/MarketMind/mia && /opt/marketmind/mia/.venv/bin/" + cmd,
+        data_dir=str(data_dir).replace("\\", "/"), data_fingerprint=fingerprint(files),
+        yaml_sha=hashlib.sha256(yaml_path.read_bytes()).hexdigest()[:16], n_files=len(files), all_sessions=all_sessions,
+        eval_sessions=[d for d in ev_list if d in warm_any], symbols_note=note, elapsed_s=_time.monotonic() - t0, scan_sessions=ev_list)
+    out = Path(out_arg)
+    if not out.is_absolute():
+        out = MIA_ROOT.parent / out
+    out.parent.mkdir(parents=True, exist_ok=True)
+    with open(out, "w", encoding="utf-8", newline="\n") as fh:
+        fh.write(text)
+    print(f"wrote {out} ({', '.join(f'{n}: {sum(len(r.signals) for r in rs)}' for n, rs in variants.items())} signals, "
+          f"{_time.monotonic() - t0:.0f}s)")
+    return 0
+
+
 def main(argv: Optional[Sequence[str]] = None) -> int:
     ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
-    ap.add_argument("--out", required=True, help="markdown report path")
+    ap.add_argument("--out", help="markdown report path (required unless --prefilter-compare)")
     ap.add_argument("--data-dir", help="directory holding <SYMBOL>.json minute files (read-only)")
     ap.add_argument("--config", help="signal_engine.yaml (default: mia/config/signal_engine.yaml)")
     ap.add_argument("--sessions", type=int, help="evaluate only the newest N sessions (earlier ones still warm up)")
     ap.add_argument("--symbols", nargs="*", help="restrict to these symbols")
     ap.add_argument("--signals-csv", help="optional path for the full per-signal rows (not part of the committed report)")
     ap.add_argument("--no-determinism-check", action="store_true", help="skip the second replay of each symbol")
+    ap.add_argument("--prefilter-compare", action="store_true",
+                    help="T-312: replay the SAME data with the pre-filter off / on / on + require_tag and write the comparison "
+                         "report to --out (default docs/reviews/2026-10/10-prefilter-replay.md)")
     args = ap.parse_args(argv)
+    if args.prefilter_compare:
+        return compare_main(args)
+    if not args.out:
+        ap.error("--out is required")
 
     t0 = _time.monotonic()
     cfg = load_config(args.config)

@@ -244,7 +244,22 @@ def evaluate(side: Side, ctx: MarketContext, st: SymbolState, rules_cfg) -> Eval
             "cooldown", f"cooldown {remaining:.0f} min left of {r.cooldown.minutes:g}" if in_cd else f"cooldown over since {cd_until.strftime('%H:%M')}",
             not in_cd, remaining, float(r.cooldown.minutes))
 
-    ordered = tuple(conds[k] for k in CONDITION_ORDER)
+    # T-312 price-action pre-filter (appended, not part of CONDITION_ORDER): CE only while Rising, PE only while Falling vs PDC,
+    # optionally with a breakout/breakdown tag. Unknown inputs -> ok None -> not satisfied (fail closed).
+    pf = ctx.prefilter
+    if pf is not None and pf.get("enabled"):
+        ok = pf.get("ce" if s > 0 else "pe")
+        chg, mv = pf.get("change_pct"), float(pf.get("min_move_pct") or 0.0)
+        need = f"{'>=' if s > 0 else '<='} {'+' if s > 0 else '-'}{mv:g}%"
+        tag_need = (" and BREAKOUT_PDH/ORB_UP" if s > 0 else " and BREAKDOWN_PDL/ORB_DOWN") if pf.get("require_tag") else ""
+        if chg is None:
+            lbl = "pre-filter inputs unavailable (PDC or price)"
+        else:
+            lbl = f"pre-filter: {chg:+.2f}% vs PDC (need {need}{tag_need}; tag {pf.get('tag') or 'none'})"
+        conds["prefilter"] = Condition("prefilter", lbl, ok if isinstance(ok, bool) else None, chg,
+                                       (mv if s > 0 else -mv))
+
+    ordered = tuple(conds[k] for k in CONDITION_ORDER) + ((conds["prefilter"],) if "prefilter" in conds else ())
     unknown = tuple(c.id for c in ordered if c.ok is None)
 
     def yes(*ids: str) -> bool:
@@ -258,7 +273,7 @@ def evaluate(side: Side, ctx: MarketContext, st: SymbolState, rules_cfg) -> Eval
     else:
         macro_ok = None
 
-    base = yes("macro_ema200_15m", "macro_rsi_60m", "pdc")
+    base = yes("macro_ema200_15m", "macro_rsi_60m", "pdc", *(("prefilter",) if "prefilter" in conds else ()))
     arm_ok = base and touch_seen and zone_seen
     trigger_ok = (arm_ok and yes("big_candle", "rsi_cross", "volume", "atr", "window", "cooldown"))
 
