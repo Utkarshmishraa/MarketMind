@@ -11,6 +11,11 @@ set -u
 APP=/opt/marketmind
 [ -d "$APP/.git" ] || { echo "preclean: $APP is not a git clone; nothing to do"; exit 0; }
 owner="$(stat -c %U "$APP")"
+# Git commands run as root inside the clone (manual fixes) leave root-owned files in .git; the owner's next
+# `git fetch` then fails with "permission denied" (RTX, 5 Oct). Give .git back to the clone's owner.
+if [ "$owner" != root ] && [ -n "$(find "$APP/.git" ! -user "$owner" -print -quit 2>/dev/null)" ]; then
+  chown -R "$owner:$(stat -c %G "$APP")" "$APP/.git" && echo "preclean: .git ownership restored to $owner"
+fi
 as_owner() { if [ "$owner" = root ]; then "$@"; else runuser -u "$owner" -- "$@"; fi; }
 as_owner git -C "$APP" config core.fileMode false
 as_owner git -C "$APP" checkout --quiet -- ':(top)aiad/build' 2>/dev/null || true
