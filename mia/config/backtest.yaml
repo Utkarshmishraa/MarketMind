@@ -17,6 +17,10 @@ data:
   stats_file: backtest/stats.json        # precomputed statistics read by lookup.backtest_for (small JSON)
   trades_file: backtest/trades.jsonl     # one labelled trade per line (evidence behind the statistics)
   progress_file: backtest/fetch_progress.json
+  # T-225: storage of the backtest's own candle cache. json = one <interval>/<SYMBOL>.json file (legacy, still read);
+  # gzip_yearly = <interval>/<SYMBOL>/<YYYY>.json.gz partitions + meta.json (coverage), written after every request
+  # chunk so a 10-year load resumes mid-symbol. Existing files of either format are always read, never deleted.
+  storage: gzip_yearly
   # Existing caches the backtest also reads (never deleted or rewritten by the backtest):
   existing:
     day: ["universe/day/{symbol}.json", "minute_history/day/{file}.json", "history/{file}_day.json"]
@@ -39,10 +43,27 @@ fetch:
   max_runtime_minutes: 300               # a single run stops (resumable) after this long
   min_gap_minutes: 15                    # a cached file is re-fetched only for gaps at least this long
   # Underlying intervals: how far back (calendar days) and Kite's per-request day limit for each interval.
+  # T-225 (R-071): 10 years of 5-minute, ~10.4 years of daily, 2 years of 1-minute (D7 recommendation). Kite limits:
+  # minute 60 days, 3/5/10minute 100 days, day 2000 days per request (docs/designs/T-225-backtest-gate.md 1.3).
   intervals:
-    day: {days: 1100, chunk_days: 1900}
-    5minute: {days: 730, chunk_days: 95}
-    minute: {days: 60, chunk_days: 55}
+    day: {days: 3800, chunk_days: 1900}
+    5minute: {days: 3650, chunk_days: 95}
+    minute: {days: 730, chunk_days: 55}
+  # Which symbols each interval fetches: fo = F&O underlyings of the cached NFO catalogue (indices map through
+  # index_symbols), total_market = members of total_market_catalogue, vix = vix_symbol when vix is true.
+  # 5minute for total_market is the D7 recommendation (equity ideas need it); remove it to fetch F&O only.
+  universes:
+    day: [fo, total_market, vix]
+    5minute: [fo, total_market]
+    minute: [fo]
+  total_market_catalogue: catalogue/nifty_total_market.json   # under the data root (replay_lab.tools.catalogue)
+  vix: true
+  vix_symbol: "INDIA VIX"                # NSE INDICES tradingsymbol (token 264969); regime volatility dimension
+  # `fetch --plan` estimate only (no request is made): bars per session and stored bytes per bar by storage format.
+  plan:
+    sessions_per_year: 248
+    bars_per_session: {day: 1, 5minute: 75, minute: 375}
+    bytes_per_bar: {gzip_yearly: 15, json: 60}
   # Order of work: every symbol's daily bars, then 5-minute, then 1-minute, then live option contracts.
   order: [day, 5minute, minute, options]
   # NFO underlying name -> NSE index tradingsymbol (indices have no NSE equity row).
@@ -61,7 +82,8 @@ fetch:
     refresh_after_days: 1                # re-fetch a cached live contract's tail when older than this
 
 engine:
-  families: [STAGED_BREAKOUT, STAGED_BREAKDOWN, INTRADAY_BREAKOUT, INTRADAY_BREAKDOWN]
+  families: [STAGED_BREAKOUT, STAGED_BREAKDOWN, INTRADAY_BREAKOUT, INTRADAY_BREAKDOWN, BREAKOUT, PULLBACK]
+  # INDEX_LEVELS (NIFTY 09:30 plan) has no replay engine yet: it stays UNPROVEN in config/strategies.yaml (D4).
   # MODELLED layer intervals. 5minute = the long period; minute = the finer, shorter period.
   underlying_intervals: [5minute, minute]
   # REAL_OPTION layer: the staged engine needs 1-minute premiums; intraday families use 5-minute premiums
@@ -82,12 +104,33 @@ engine:
     # Modelled contract calendar. NSE expiries moved from Thursday to Tuesday on 1 Sep 2025 (weekday 0 = Monday).
     # Holiday shifts are ignored (an approximation; days-to-expiry may be off by one day).
     expiry_weekday: [{from: "2000-01-01", weekday: 3}, {from: "2025-09-01", weekday: 1}]
-    weekly_expiry_underlyings: [NIFTY]    # every other underlying uses the last such weekday of the month
+    # Weekly expiries only inside these dated ranges (T-225); outside them, and for every other underlying, the
+    # last such weekday of the month. NIFTY weeklies started Feb 2019; SEBI's Oct 2024 framework left one weekly
+    # index expiry per exchange (NSE: NIFTY) from 20 Nov 2024. Per-index weekdays before Sep 2025 (e.g. BANKNIFTY
+    # Wednesday, FINNIFTY Tuesday, MIDCPNIFTY Monday) are not modelled: expiry_weekday applies to all.
+    # Dates from NSE circulars as recalled on 5 Oct 2026, not re-fetched: verify before a certification report.
+    weekly_expiries:
+      NIFTY: [{from: "2019-02-11", to: null}]
+      BANKNIFTY: [{from: "2016-05-27", to: "2024-11-19"}]
+      FINNIFTY: [{from: "2021-01-11", to: "2024-11-19"}]
+      MIDCPNIFTY: [{from: "2023-04-24", to: "2024-11-19"}]
     # Strike grid: the median strike spacing near the money in the current Kite catalogue for that underlying,
     # scaled by price (step / last close) for older sessions; fallback when the catalogue has none:
     fallback_strike_step_pct: 1.0
     strikes_each_side: 15
     # Lot size from the current Kite catalogue (historical lot sizes changed; rupee figures use today's lot).
+    # Every trade carries lot_size_basis: CURRENT_CATALOGUE (modelled) or CONTRACT (real option).
+  # EQUITY layer (T-225): the live equity engine (orchestrator.ideas.simulate.simulate_equity) on 5-minute bars
+  # resampled to the live interval; cash P&L, no option model; costs from costs.yaml equity_intraday/equity_delivery.
+  equity:
+    enabled: true
+    source_interval: 5minute             # cached interval read (1-minute archive sessions join, resampled)
+    bar_minutes: 15                      # the live scanner's interval (orchestrator/ideas/service.py)
+    universe: total_market               # total_market (fetch.total_market_catalogue) or fo
+    min_daily_sessions: 60               # fewer cached daily bars -> symbol skipped
+    notional_rupees: 100000              # quantity = floor(notional / entry), at least 1 (UNCALIBRATED sizing)
+    horizon_sessions: null               # null = validation.yaml labelling.horizon_sessions (one source of truth)
+    short_intraday_only: true            # cash shorts cannot be carried overnight: SELL trades exit at the close
 
 stats:
   # Statistics are computed per (symbol, family, side), per (family, side) across the universe and per
@@ -95,6 +138,31 @@ stats:
   # the most recent validation.yaml split.holdout_fraction is the holdout, reported separately, never tuned on.
   regime: true
   regime_benchmark: "NIFTY 50"
+
+# T-225 Batch 1: regime-matched cell cache for the pre-inbox backtest gate (gate evaluation is Batch 2; nothing
+# reads this cache for routing yet). Written by `python -m replay_lab.backtest.cli run --gate`. All values are
+# UNCALIBRATED starting values (design D8); changes only via T-187. risk.yaml backtest_gate (Batch 2) holds the
+# pass/fail thresholds; the statistics below are computed at these settings and the config_version covers them.
+gate_cache:
+  file: backtest/gate.sqlite3            # under the data root; WAL + busy_timeout (gate_store.GateStore)
+  regime_key: [market_trend, market_vol, alignment]
+  development_only: true                 # holdout sessions never enter the cells (D6 open; certification is Batch 2)
+  bootstrap:                             # session-clustered bootstrap of expectancy per cell
+    samples: 2000
+    ci_level: 0.90                       # two-sided interval; ci_low is its lower end
+    seed: 225                            # combined with a hash of the cell key: reproducible per cell
+    min_trades: 5                        # fewer trades -> no interval (ci_low null, gate treats as missing)
+  cost_stress_multiplier: 2.0            # stressed expectancy = slippage x this
+  fold_unit: month                       # walk-forward test folds (fixed rules: rolling out-of-sample)
+  peer:
+    sector_catalogue: catalogue/nifty_total_market.json   # `industry` per symbol, under the data root
+    min_peers: 5                         # sector peer cell needs this many symbols, else the volatility bucket
+    shrinkage_k: 30                      # shrunk = (n_own x own + k x peer) / (n_own + k)
+  atr:                                   # symbol volatility bucket: ATR(period)/close percentile, as of prev close
+    period: 14
+    percentile_lookback: 252
+    bucket_edges: [0.3333, 0.6667]       # VOL1 below the first edge, VOL3 at or above the second
+  # Turnover terciles (design 3.4) are not built yet: the bucket peer is volatility-only in Batch 1.
 
 lookup:
   cache_seconds: 60                      # the Orchestrator re-reads stats.json at most this often

@@ -6,18 +6,25 @@ pooled across layers, and split chronologically on ONE calendar shared by all la
 ``split.holdout_fraction`` of all sessions (config/validation.yaml) is the holdout, reported separately and never
 used for tuning, so a session is development in every layer or holdout in every layer. Sessions listed in
 ``split.calibration_sessions`` (already looked at) are never holdout; see replay_lab/splits.py.
+
+T-225 adds :func:`gate_cells`: regime-matched cells for the backtest gate cache (gate_store.py), per (symbol or peer
+group, family, side, regime key, layer) over development sessions, strictly as of a decision date, with a seeded
+session-clustered bootstrap interval, expectancy at stressed slippage, month walk-forward folds and peer shrinkage.
 """
 from __future__ import annotations
 
 import json
 from collections import defaultdict
-from datetime import datetime, timezone
+from datetime import date, datetime, timezone
+from hashlib import sha256
 from pathlib import Path
+from statistics import median
 from typing import Iterable
 
 from replay_lab.splits import calibration_sessions, chronological_split, load_validation
 
 SCHEMA = 1
+LABELLED = {"T1_BEFORE_STOP", "STOP_FIRST", "NEITHER"}
 
 
 def layer_key(trade: dict) -> str:
@@ -122,3 +129,159 @@ def write(stats: dict, path: Path) -> None:
     tmp = path.with_suffix(".json.tmp")
     tmp.write_text(json.dumps(stats, separators=(",", ":"), default=str), encoding="utf-8")
     tmp.replace(path)
+
+
+# ── T-225 gate cells ──────────────────────────────────────────────────────────────────────────────────────────
+
+def known_as_of(trade: dict, as_of: date | str | None) -> bool:
+    """A trade counts for a decision on ``as_of`` only when its whole labelling horizon closed strictly before that
+    session (and the horizon was not cut short by the end of the data)."""
+    if not trade.get("horizon_complete", True):
+        return False
+    if as_of is None:
+        return True
+    day = as_of.isoformat() if hasattr(as_of, "isoformat") else str(as_of)[:10]
+    return str(trade.get("horizon_end") or trade["session"]) < day
+
+
+def bootstrap(rows: list[dict], samples: int, ci_level: float, seed: int, key: str) -> dict:
+    """Session-clustered bootstrap of expectancy (mean net rupees per trade): whole sessions are resampled, so
+    trades of one session stay together. Seeded by ``seed`` and the cell key, so a cell's interval is reproducible
+    whatever order the cells are computed in. ``p_value`` = share of resampled means <= 0 (one-sided)."""
+    import numpy as np
+
+    sums: dict[str, float] = defaultdict(float)
+    counts: dict[str, int] = defaultdict(int)
+    for r in rows:
+        sums[r["session"]] += float(r["net_rupees"])
+        counts[r["session"]] += 1
+    order = sorted(sums)
+    s = np.array([sums[k] for k in order])
+    c = np.array([counts[k] for k in order])
+    rng = np.random.default_rng(int(sha256(f"{seed}|{key}".encode()).hexdigest()[:16], 16))
+    idx = rng.integers(0, len(order), size=(int(samples), len(order)))
+    means = s[idx].sum(axis=1) / c[idx].sum(axis=1)
+    alpha = (1.0 - float(ci_level)) / 2.0
+    low, high = np.quantile(means, [alpha, 1.0 - alpha])
+    return {"ci_low": round(float(low), 2), "ci_high": round(float(high), 2),
+            "p_value": round(float((means <= 0).mean()), 4)}
+
+
+def month_folds(dev_sessions: list[str], min_train: int) -> list[str]:
+    """Walk-forward test folds in whole months (``gate_cache.fold_unit: month``): every development month that
+    starts after the first ``min_train`` development sessions (the first training window). Rules are fixed, so a
+    fold is rolling out-of-sample evaluation, not a refit."""
+    ordered = sorted(dev_sessions)
+    if len(ordered) <= min_train:
+        return []
+    cutoff = ordered[max(min_train, 1) - 1][:7]
+    return sorted({s[:7] for s in ordered if s[:7] > cutoff})
+
+
+def cell_metrics(rows: list[dict], gate: dict, key: str, folds: list[str]) -> dict:
+    """Statistics of one cell (labelled trades only)."""
+    rows = sorted((r for r in rows if r.get("outcome") in LABELLED and r.get("net_rupees") is not None),
+                  key=lambda r: r["entry_at"])
+    out: dict = {"n": len(rows)}
+    if not rows:
+        return out
+    nets = [float(r["net_rupees"]) for r in rows]
+    equity = peak = drawdown = 0.0
+    for value in nets:
+        equity += value
+        peak = max(peak, equity)
+        drawdown = max(drawdown, peak - equity)
+    sessions = sorted({r["session"] for r in rows})
+    out.update({"t1_rate": round(sum(r["outcome"] == "T1_BEFORE_STOP" for r in rows) / len(rows), 4),
+                "expectancy": round(sum(nets) / len(nets), 2), "max_dd": round(drawdown, 2),
+                "from_session": sessions[0], "to_session": sessions[-1], "sessions": len(sessions),
+                "symbols": len({r["symbol"] for r in rows})})
+    k = float(gate.get("cost_stress_multiplier", 1.0))
+    if all(r.get("slippage_rupees") is not None for r in rows):
+        out["stressed_expectancy"] = round(
+            sum(float(r["net_rupees"]) - (k - 1.0) * float(r["slippage_rupees"]) for r in rows) / len(rows), 2)
+    # Cost-adjusted break-even T1 rate from the medians (in units of initial risk R): p = (1 + c) / (1 + rr).
+    rr = [float(r["reward_rupees"]) / float(r["risk_rupees"]) for r in rows
+          if r.get("risk_rupees") and r.get("reward_rupees") is not None and float(r["risk_rupees"]) > 0]
+    cr = [float(r["cost_rupees"]) / float(r["risk_rupees"]) for r in rows
+          if r.get("risk_rupees") and r.get("cost_rupees") is not None and float(r["risk_rupees"]) > 0]
+    if rr and cr:
+        out["median_reward_risk"] = round(median(rr), 4)
+        out["break_even_t1_rate"] = round(min(1.0, (1 + median(cr)) / (1 + median(rr))), 4)
+    boot = gate.get("bootstrap") or {}
+    if boot and len(rows) >= int(boot.get("min_trades", 1)):
+        out.update(bootstrap(rows, int(boot["samples"]), float(boot["ci_level"]), int(boot["seed"]), key))
+    by_month: dict[str, list[float]] = defaultdict(list)
+    fold_set = set(folds)
+    for r in rows:
+        if r["session"][:7] in fold_set:
+            by_month[r["session"][:7]].append(float(r["net_rupees"]))
+    if by_month:
+        out["wf_folds"] = len(by_month)
+        out["wf_positive_share"] = round(sum(sum(v) / len(v) > 0 for v in by_month.values()) / len(by_month), 4)
+    return out
+
+
+def gate_cells(trades: list[dict], config: dict, as_of: date | str | None = None,
+               holdout_fraction: float | None = None, calibration: list[str] | None = None,
+               min_train: int | None = None) -> dict:
+    """Regime-matched cells for the gate cache (T-225 Batch 1; the gate itself is Batch 2).
+
+    Scopes: SYMBOL (the symbol's own trades), SECTOR:<industry>, BUCKET:<VOLn> and UNIVERSE (``*``) for each
+    (family, side, regime_key, layer). Only development sessions of the one global calendar split (as
+    :func:`build`) and only trades known as of ``as_of`` (:func:`known_as_of`) are used. SYMBOL cells carry the
+    peer the gate would fall back to (sector with >= ``peer.min_peers`` symbols, else the volatility bucket) and
+    the shrunk expectancy ``(n_own * own + k * peer) / (n_own + k)``."""
+    gate = config.get("gate_cache") or {}
+    validation = load_validation() if holdout_fraction is None or calibration is None or min_train is None else {}
+    if holdout_fraction is None:
+        holdout_fraction = float(validation["split"]["holdout_fraction"])
+    if calibration is None:
+        calibration = calibration_sessions(validation)
+    if min_train is None:
+        min_train = int((validation.get("split") or {}).get("walk_forward_min_train", 10))
+    day = (as_of.isoformat() if hasattr(as_of, "isoformat") else str(as_of)[:10]) if as_of is not None else None
+    visible = [t for t in trades if day is None or t["session"] < day]
+    dev, hold = chronological_split(sorted({t["session"] for t in visible}), holdout_fraction, calibration)
+    dev_set = set(dev) if gate.get("development_only", True) else set(dev) | set(hold)
+    rows = [t for t in visible if t["session"] in dev_set and t.get("regime_key") and known_as_of(t, as_of)]
+    folds = month_folds(dev, min_train)
+    groups: dict[tuple, list[dict]] = defaultdict(list)
+    for t in rows:
+        tail = (t["family"], t["side"], t["regime_key"], layer_key(t))
+        groups[("SYMBOL", t["symbol"]) + tail].append(t)
+        groups[("UNIVERSE", "*") + tail].append(t)
+        if t.get("sector"):
+            groups[("SECTOR", f"SECTOR:{t['sector']}") + tail].append(t)
+        if t.get("vol_bucket"):
+            groups[("BUCKET", f"BUCKET:{t['vol_bucket']}") + tail].append(t)
+    metrics = {g: cell_metrics(items, gate, "|".join(g[1:]), folds) for g, items in groups.items()}
+    peer_cfg = gate.get("peer") or {}
+    min_peers, k = int(peer_cfg.get("min_peers", 5)), float(peer_cfg.get("shrinkage_k", 30))
+    cells = []
+    for g, m in sorted(metrics.items()):
+        scope, symbol, family, side, regime_key, layer = g
+        cell = {"scope": scope, "symbol": symbol, "family": family, "side": side, "regime_key": regime_key,
+                "layer": layer, **m}
+        if scope == "SYMBOL" and m.get("n"):
+            items = groups[g]
+            latest = max(items, key=lambda r: r["entry_at"])
+            peer = None
+            sector = metrics.get(("SECTOR", f"SECTOR:{latest.get('sector')}", family, side, regime_key, layer))
+            if latest.get("sector") and sector and sector.get("symbols", 0) >= min_peers:
+                peer = ("sector", latest["sector"], sector)
+            else:
+                bucket = metrics.get(("BUCKET", f"BUCKET:{latest.get('vol_bucket')}", family, side, regime_key, layer))
+                if latest.get("vol_bucket") and bucket and bucket.get("n"):
+                    peer = ("bucket", latest["vol_bucket"], bucket)
+            if peer:
+                kind, name, pm = peer
+                cell.update({"peer_source": f"PEER:{kind}={name} (n {pm['n']})", "peer_n": pm["n"],
+                             "peer_expectancy": pm.get("expectancy"), "peer_ci_low": pm.get("ci_low"),
+                             "shrunk_expectancy": round((m["n"] * m["expectancy"] + k * pm["expectancy"])
+                                                        / (m["n"] + k), 2)})
+        cells.append(cell)
+    return {"cells": cells, "trials": sum(1 for c in cells if c["scope"] == "SYMBOL"),
+            "as_of": day, "folds": folds, "development": {"from": dev[0] if dev else None,
+                                                          "to": dev[-1] if dev else None, "sessions": len(dev)},
+            "holdout_sessions": len(hold), "trades_used": len(rows)}

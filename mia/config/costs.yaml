@@ -52,3 +52,30 @@ rounding:
   # Contract notes round each statutory charge to 2 decimals (STT to the rupee on the contract note);
   # the labeller keeps paise precision — the difference is < Rs 1 per trade.
   decimals: 2
+
+# ── Cash equity (T-225 EQUITY backtest layer only; the option labeller above never reads these blocks) ─────────────
+# Zerodha equity tariff as recalled from zerodha.com/charges on 5 Oct 2026. NOT re-fetched in this session (no
+# network): verify every rate, and whether Budget 2026-27 changed equity STT, before a certification report uses
+# EQUITY numbers. Percentages are in percent of the traded value on the named side(s).
+equity_intraday:
+  brokerage: {pct_per_order: 0.03, cap_rupees_per_order: 20, orders_per_round_trip: 2}
+  stt_sell_pct: 0.025
+  stt_buy_pct: 0.0
+  nse_txn_pct: 0.00297
+  sebi_rupees_per_crore: 10
+  stamp_buy_pct: 0.003
+  dp_rupees_per_sell: 0
+  gst_pct: 18                     # on brokerage + exchange transaction charge + SEBI fee
+  # UNCALIBRATED fallback slippage per side for liquid NSE stocks (about one tick plus impact); replace with a
+  # measured value from archived quotes.
+  slippage_pct_per_side: 0.05
+equity_delivery:
+  brokerage: {pct_per_order: 0.0, cap_rupees_per_order: 0, orders_per_round_trip: 2}
+  stt_sell_pct: 0.1
+  stt_buy_pct: 0.1
+  nse_txn_pct: 0.00297
+  sebi_rupees_per_crore: 10
+  stamp_buy_pct: 0.015
+  dp_rupees_per_sell: 15.34       # CDSL + broker DP charge incl. GST, per scrip per sell day
+  gst_pct: 18
+  slippage_pct_per_side: 0.05

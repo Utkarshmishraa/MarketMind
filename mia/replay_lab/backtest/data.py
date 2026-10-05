@@ -1,7 +1,10 @@
 """Backtest data: read merged candle caches, and an incremental, resumable Kite historical fetch (read only).
 
 Reading merges the backtest cache (``<root>/backtest/<interval>/<SYMBOL>.json``) with the existing replay caches
-listed in ``config/backtest.yaml`` ``data.existing``; nothing existing is ever deleted or rewritten.
+listed in ``config/backtest.yaml`` ``data.existing``; nothing existing is ever deleted or rewritten. With
+``data.storage: gzip_yearly`` (T-225) the backtest's own cache is ``<interval>/<SYMBOL>/<YYYY>.json.gz`` plus a
+``meta.json`` coverage record, written after every request chunk so a 10-year load resumes mid-symbol; a legacy
+``<SYMBOL>.json`` file is still read and counts as coverage. ``plan()`` estimates a fetch without any request.
 
 Fetching respects a configurable blackout (no Kite request between 08:45 and 15:45 IST on weekdays, because the
 live scanner shares the key) and a configurable rate limit below Kite's 3 requests/second. Each file is written
@@ -12,9 +15,11 @@ from __future__ import annotations
 
 import asyncio
 import csv
+import gzip
 import io
 import json
 import logging
+import math
 import sqlite3
 import time as clock
 from bisect import bisect_left
@@ -40,10 +45,18 @@ class SessionExpired(RuntimeError):
 
 # ── reading ───────────────────────────────────────────────────────────────────────────────────────────────────
 
+def _read_json(path: Path) -> dict:
+    """A cache file: plain JSON, or gzip-compressed JSON when the name ends in .gz."""
+    if path.suffix == ".gz":
+        with gzip.open(path, "rt", encoding="utf-8") as handle:
+            return json.load(handle)
+    return json.loads(path.read_text(encoding="utf-8"))
+
+
 def _read_candles(path: Path) -> list[list]:
     try:
-        return json.loads(path.read_text(encoding="utf-8")).get("candles") or []
-    except (OSError, ValueError):
+        return _read_json(path).get("candles") or []
+    except (OSError, ValueError, EOFError):
         return []
 
 
@@ -80,7 +93,29 @@ class Cache:
         own = self.own / kind / f"{file_name(symbol)}.json"
         rest = [self.root / p.format(symbol=symbol, file=file_name(symbol), name=symbol)
                 for p in self.existing.get(kind) or []]
-        return rest + [own]  # the backtest's own (newest) copy wins on duplicate timestamps
+        parts = sorted(self.partition_dir(kind, symbol).glob("*.json.gz"))
+        # the backtest's own (newest) copies win on duplicate timestamps; yearly partitions after the legacy file.
+        # The last element is always own-cache data: callers that need "existing caches only" drop own paths.
+        return rest + [own] + parts
+
+    def existing_paths(self, kind: str, symbol: str) -> list[Path]:
+        """Paths of the other replay caches only (never written by the backtest)."""
+        return [self.root / p.format(symbol=symbol, file=file_name(symbol), name=symbol)
+                for p in self.existing.get(kind) or []]
+
+    def partition_dir(self, kind: str, symbol: str) -> Path:
+        return self.own / kind / file_name(symbol)
+
+    def own_meta(self, kind: str, symbol: str) -> dict:
+        """Coverage of the backtest's own cache: the yearly partitions' meta.json, else the legacy file's meta."""
+        meta_path = self.partition_dir(kind, symbol) / "meta.json"
+        if meta_path.is_file():
+            try:
+                return json.loads(meta_path.read_text(encoding="utf-8"))
+            except (OSError, ValueError):
+                return {}
+        legacy = self.own / kind / f"{file_name(symbol)}.json"
+        return _read_meta(legacy) if legacy.is_file() else {}
 
     def candles(self, kind: str, symbol: str) -> list[list]:
         return merge_candles(*(_read_candles(p) for p in self._paths(kind, symbol) if p.is_file()))
@@ -236,6 +271,81 @@ def _write(path: Path, payload: dict) -> None:
     tmp.replace(path)
 
 
+def _row_year(row: list) -> str:
+    return str(row[0])[:4]
+
+
+def write_partitioned(directory: Path, rows: list[list], meta: dict) -> None:
+    """Merge ``rows`` into ``<directory>/<YYYY>.json.gz`` (only the years touched), then write ``meta.json``.
+    Each file is replaced atomically, partitions before the coverage record, so a stop between files never
+    claims coverage that is not on disk."""
+    directory.mkdir(parents=True, exist_ok=True)
+    by_year: dict[str, list[list]] = {}
+    for row in rows:
+        by_year.setdefault(_row_year(row), []).append(row)
+    for year, fresh in sorted(by_year.items()):
+        path = directory / f"{year}.json.gz"
+        merged = merge_candles(_read_candles(path) if path.is_file() else [], fresh)
+        tmp = directory / f"{year}.json.gz.tmp"
+        with gzip.open(tmp, "wt", encoding="utf-8") as handle:
+            json.dump({"year": int(year), "candles": merged}, handle, separators=(",", ":"))
+        tmp.replace(path)
+    _write(directory / "meta.json", meta)
+
+
+def storage_format(config: dict) -> str:
+    return str((config.get("data") or {}).get("storage") or "json")
+
+
+def total_market_symbols(root: Path, config: dict) -> list[str]:
+    """Members of fetch.total_market_catalogue (empty when the catalogue is not cached)."""
+    rel = (config.get("fetch") or {}).get("total_market_catalogue")
+    if not rel:
+        return []
+    try:
+        rows = json.loads((Path(root) / rel).read_text(encoding="utf-8")).get("rows") or []
+    except (OSError, ValueError):
+        return []
+    return [str(r["symbol"]).strip() for r in rows if r.get("symbol")]
+
+
+def kind_symbols(root: Path, config: dict, kind: str, underlyings: list[str],
+                 restrict: list[str] | None = None) -> list[tuple[str, str]]:
+    """(NSE symbol, underlying label) pairs one interval fetches, in order, without duplicates.
+
+    ``fetch.universes[kind]`` names the sources (fo, total_market, vix); without it only the F&O underlyings are
+    fetched (the T-190 behaviour). ``restrict`` (CLI --symbols) keeps only the named symbols/underlyings."""
+    fetch_cfg = config.get("fetch") or {}
+    sources = (fetch_cfg.get("universes") or {}).get(kind) or ["fo"]
+    out: dict[str, str] = {}
+    for source in sources:
+        if source == "fo":
+            for underlying in underlyings:
+                out.setdefault(nse_symbol(underlying, config), underlying)
+        elif source == "total_market":
+            for symbol in total_market_symbols(root, config):
+                out.setdefault(symbol, symbol)
+        elif source == "vix" and fetch_cfg.get("vix") and fetch_cfg.get("vix_symbol"):
+            out.setdefault(str(fetch_cfg["vix_symbol"]), str(fetch_cfg["vix_symbol"]))
+    pairs = list(out.items())
+    if restrict:
+        wanted = set(restrict)
+        pairs = [(s, u) for s, u in pairs if s in wanted or u in wanted]
+    return pairs
+
+
+def chunks(start: datetime, end: datetime, chunk_days: int, backwards: bool) -> list[tuple[datetime, datetime]]:
+    """Request windows covering [start, end] exactly as ``_historical`` walks them (``chunk_days`` each, the next
+    window starting one second after the previous one). ``backwards`` lists them newest first, so coverage
+    recorded after each chunk stays contiguous with the data already cached."""
+    out, cursor = [], start
+    while cursor < end:
+        chunk_end = min(cursor + timedelta(days=chunk_days), end)
+        out.append((cursor, chunk_end))
+        cursor = chunk_end + timedelta(seconds=1)
+    return out[::-1] if backwards else out
+
+
 def missing_spans(meta: dict, start: datetime, end: datetime) -> list[tuple[datetime, datetime]]:
     """Ranges of [start, end] not covered by a cached file's from/to (both ISO datetimes)."""
     if not meta.get("from") or not meta.get("to"):
@@ -251,7 +361,7 @@ def missing_spans(meta: dict, start: datetime, end: datetime) -> list[tuple[date
 
 def _span_from_existing(cache: Cache, kind: str, symbol: str) -> dict:
     """Coverage already present in the existing caches (so they are not fetched again)."""
-    rows = merge_candles(*(_read_candles(p) for p in cache._paths(kind, symbol)[:-1] if p.is_file()))
+    rows = merge_candles(*(_read_candles(p) for p in cache.existing_paths(kind, symbol) if p.is_file()))
     if not rows:
         return {}
     parse = lambda s: bars_from_kite([[s, 0, 0, 0, 0, 0]])[0].ts
@@ -293,6 +403,144 @@ def option_jobs(cache: Cache, config: dict, underlyings: list[str], wanted: list
                 for c in chain[max(0, i - k):i + k]:
                     jobs.setdefault(c.tradingsymbol, c)
     return list(jobs.values())
+
+
+def _later(a: str | None, b: datetime, pick) -> str:
+    return pick([b] + ([datetime.fromisoformat(a)] if a else [])).isoformat()
+
+
+async def _fetch_partitioned(client, base: str, headers: dict, pacer: Pacer, cache: Cache, kind: str, symbol: str,
+                             underlying: str, token: int, want_start: datetime, end: datetime, spec: dict,
+                             gap: timedelta, config: dict) -> str:
+    """gzip_yearly storage: fetch the missing spans chunk by chunk, writing partitions + coverage after each chunk
+    (older history newest-first, so the recorded coverage is always one contiguous range). Returns
+    'written', 'skipped' or 'failed'; BlackoutReached / SessionExpired propagate (the run is resumable)."""
+    import httpx
+
+    meta = cache.own_meta(kind, symbol)
+    covered = meta if meta.get("from") else _span_from_existing(cache, kind, symbol)
+    spans = [(a, b) for a, b in missing_spans(covered, want_start, end) if b - a >= gap]
+    if not spans:
+        return "skipped"
+    record = {"symbol": symbol, "underlying": underlying, "kind": kind.upper(), "instrument_token": token,
+              "interval": kind, "source": "KITE_HISTORICAL", "format": "gzip_yearly",
+              "from": covered.get("from"), "to": covered.get("to")}
+    have_from = datetime.fromisoformat(covered["from"]) if covered.get("from") else None
+    try:
+        for a, b in spans:
+            backwards = have_from is None or b <= have_from
+            for lo, hi in chunks(a, b, int(spec["chunk_days"]), backwards):
+                rows = await _historical(client, base, headers, pacer, token, kind, lo, hi, int(spec["chunk_days"]),
+                                         config)
+                # Kite has no bars before a listing date: `from` records what was asked for, the partitions what exists.
+                record["from"] = _later(record.get("from"), lo, min)
+                record["to"] = _later(record.get("to"), hi, max)
+                record["fetched_at"] = datetime.now(timezone.utc).isoformat()
+                write_partitioned(cache.partition_dir(kind, symbol), rows, record)
+    except (httpx.HTTPError, ValueError, KeyError) as exc:
+        log.warning("backtest_fetch_failed", extra={"athena_event": "backtest_fetch_failed",
+                    "athena_fields": {"kind": kind, "symbol": symbol, "error": type(exc).__name__}})
+        return "failed"
+    return "written"
+
+
+# ── plan (no network) ─────────────────────────────────────────────────────────────────────────────────────────
+
+def plan(config: dict | None = None, root: Path | None = None, now: datetime | None = None,
+         symbols: list[str] | None = None, only: list[str] | None = None) -> dict:
+    """Estimate a fetch without making any request and without credentials: requests, Kite time at the configured
+    rate, bars and disk per interval, from the cached catalogues and the coverage already on disk. Bars and disk
+    are upper bounds (symbols listed later than the requested start have fewer bars; Kite still answers each
+    request window)."""
+    config = config or load_config()
+    root = Path(root or data_root(config) or "")
+    if not root.is_dir():
+        raise SystemExit("no replay data root found (data.roots in config/backtest.yaml or MIA_BACKTEST_DATA_DIR)")
+    cache = Cache(root, config)
+    fetch_cfg = config.get("fetch") or {}
+    plan_cfg = fetch_cfg.get("plan") or {}
+    rate = float(fetch_cfg.get("rate_limit_per_second", 2.0))
+    per_year = float(plan_cfg.get("sessions_per_year", 248))
+    fmt = storage_format(config)
+    bytes_per_bar = float((plan_cfg.get("bytes_per_bar") or {}).get(fmt, 60))
+    end = (now or datetime.now(timezone.utc)).astimezone(IST)
+    gap = timedelta(minutes=float(fetch_cfg.get("min_gap_minutes", 15)))
+    underlyings = cache.underlyings()
+    if symbols:
+        underlyings = [s for s in underlyings if s in set(symbols)] + [s for s in symbols if s not in set(underlyings)]
+    rows, total_requests, total_bytes = [], 0, 0.0
+    for kind in fetch_cfg.get("order", ["day", "5minute", "minute", "options"]):
+        if only and kind not in only:
+            continue
+        if kind == "options":
+            opts = fetch_cfg.get("options") or {}
+            if not opts.get("enabled", True):
+                continue
+            per_contract = math.ceil(int(opts.get("days", 100)) / int(opts.get("chunk_days", 55)))
+            cap = int(opts.get("max_contracts_per_run", 600))
+            requests = cap * per_contract
+            rows.append({"kind": kind, "symbols": cap, "requests": requests, "bars": None, "bytes": None,
+                         "note": f"at most {cap} live contracts per run (upper bound)"})
+            total_requests += requests
+            continue
+        spec = (fetch_cfg.get("intervals") or {}).get(kind)
+        if not spec:
+            continue
+        want_start = end - timedelta(days=int(spec["days"]))
+        pairs = kind_symbols(root, config, kind, underlyings, symbols)
+        requests = complete = 0
+        missing_days = 0.0
+        for symbol, _ in pairs:
+            meta = cache.own_meta(kind, symbol)
+            covered = meta if meta.get("from") else _span_from_existing(cache, kind, symbol)
+            spans = [(a, b) for a, b in missing_spans(covered, want_start, end) if b - a >= gap]
+            if not spans:
+                complete += 1
+            for a, b in spans:
+                requests += len(chunks(a, b, int(spec["chunk_days"]), False))
+                missing_days += (b - a).total_seconds() / 86400
+        bars = missing_days / 365.25 * per_year * float((plan_cfg.get("bars_per_session") or {}).get(kind, 1))
+        rows.append({"kind": kind, "symbols": len(pairs), "already_complete": complete, "requests": requests,
+                     "days_back": int(spec["days"]), "chunk_days": int(spec["chunk_days"]), "bars": round(bars),
+                     "bytes": round(bars * bytes_per_bar)})
+        total_requests += requests
+        total_bytes += bars * bytes_per_bar
+    seconds = total_requests / rate if rate > 0 else None
+    runtime = float(fetch_cfg.get("max_runtime_minutes", 300)) * 60
+    return {"generated_at": datetime.now(timezone.utc).isoformat(), "data_root": str(root), "storage": fmt,
+            "rate_limit_per_second": rate, "rows": rows, "requests": total_requests,
+            "kite_seconds": round(seconds) if seconds is not None else None,
+            "runs_needed": math.ceil(seconds / runtime) if seconds and runtime > 0 else 0,
+            "max_runtime_minutes": runtime / 60, "bytes": round(total_bytes),
+            "blackout_ist": fetch_cfg.get("blackout_ist"), "network": "none (estimate only)"}
+
+
+def format_plan(result: dict) -> str:
+    def size(n):
+        if n is None:
+            return "-"
+        for unit in ("B", "KB", "MB", "GB", "TB"):
+            if n < 1024 or unit == "TB":
+                return f"{n:,.1f} {unit}"
+            n /= 1024
+
+    def dur(s):
+        return f"{s // 3600:.0f} h {s % 3600 // 60:02.0f} min" if s is not None else "-"
+    rate = result["rate_limit_per_second"]
+    lines = [f"Fetch plan (no request made) - data root {result['data_root']}, storage {result['storage']}, "
+             f"{rate:g} requests/s, blackout {result['blackout_ist']} weekdays",
+             f"  {'interval':<10} {'symbols':>8} {'complete':>9} {'days back':>10} {'requests':>9} {'Kite time':>14} "
+             f"{'bars (max)':>14} {'disk (max)':>12}"]
+    for r in result["rows"]:
+        lines.append(f"  {r['kind']:<10} {r['symbols']:>8} {r.get('already_complete', '-')!s:>9} "
+                     f"{r.get('days_back', '-')!s:>10} {r['requests']:>9,} {dur(r['requests'] / rate):>14} "
+                     f"{(format(r['bars'], ',') if r['bars'] is not None else '-'):>14} {size(r['bytes']):>12}"
+                     + (f"  ({r['note']})" if r.get("note") else ""))
+    lines.append(f"  {'total':<10} {'':>8} {'':>9} {'':>10} {result['requests']:>9,} "
+                 f"{dur(result['kite_seconds']):>14} {'':>14} {size(result['bytes']):>12}")
+    lines.append(f"  = {result['runs_needed']} run(s) of at most {result['max_runtime_minutes']:g} min "
+                 f"(fetch.max_runtime_minutes), each resumable; only outside the blackout.")
+    return "\n".join(lines)
 
 
 async def fetch(config: dict | None = None, root: Path | None = None, symbols: list[str] | None = None,
@@ -386,17 +634,33 @@ async def fetch(config: dict | None = None, root: Path | None = None, symbols: l
                 if not spec:
                     continue
                 want_start = end - timedelta(days=int(spec["days"]))
-                for underlying in ordered:
-                    symbol = nse_symbol(underlying, config)
+                gap = timedelta(minutes=float(fetch_cfg.get("min_gap_minutes", 15)))
+                for symbol, underlying in kind_symbols(root, config, kind, ordered, symbols):
                     token = tokens.get(symbol)
                     if token is None:
                         failed += 1
+                        continue
+                    if storage_format(config) == "gzip_yearly":
+                        status = await _fetch_partitioned(client, base, headers, pacer, cache, kind, symbol,
+                                                          underlying, token, want_start, end, spec, gap, config)
+                        if status == "skipped":
+                            skipped += 1
+                            continue
+                        if status == "failed":
+                            failed += 1
+                            continue
+                        written += 1
+                        if written % 25 == 0:
+                            print(f"{kind}: {written} written, {skipped} complete, {failed} failed, "
+                                  f"{pacer.requests} requests", flush=True)
+                            _progress(progress_path, {"last_kind": kind, "last_symbol": symbol,
+                                                      "requests": pacer.requests,
+                                                      "updated_at": datetime.now(timezone.utc).isoformat()})
                         continue
                     path = cache.own / kind / f"{file_name(symbol)}.json"
                     meta = _read_meta(path) if path.is_file() else {}
                     covered = meta if meta.get("from") else _span_from_existing(cache, kind, symbol)
                     # Gaps shorter than fetch.min_gap_minutes are not worth a request (a re-run seconds later).
-                    gap = timedelta(minutes=float(fetch_cfg.get("min_gap_minutes", 15)))
                     spans = [(a, b) for a, b in missing_spans(covered, want_start, end) if b - a >= gap]
                     if not spans:
                         skipped += 1

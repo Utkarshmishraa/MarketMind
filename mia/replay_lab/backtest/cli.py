@@ -1,9 +1,13 @@
 """Backtest evidence CLI (T-190). Read-only Kite use; nothing here places orders or approves trades.
 
-    python -m replay_lab.backtest.cli fetch [--symbols RELIANCE NIFTY] [--only day 5minute minute options]
-    python -m replay_lab.backtest.cli run [--symbols ...] [--intervals 5minute minute] [--layers REAL_OPTION MODELLED]
+    python -m replay_lab.backtest.cli fetch [--symbols RELIANCE NIFTY] [--only day 5minute minute options] [--plan]
+    python -m replay_lab.backtest.cli run [--symbols ...] [--intervals 5minute minute]
+                                          [--layers REAL_OPTION MODELLED EQUITY] [--gate [--as-of YYYY-MM-DD]]
     python -m replay_lab.backtest.cli report [--symbol RELIANCE]
     python -m replay_lab.backtest.cli lookup RELIANCE STAGED_BREAKOUT CE
+
+`fetch --plan` prints requests, Kite time and disk for the configured history without any request or credential.
+`run --gate` also writes the T-225 regime-matched cell cache (gate.sqlite3); it does not gate anything (Batch 2).
 
 Exit codes: 0 done (a fetch stopped by the blackout / runtime cap is resumable and still 0), 1 error,
 2 Kite session expired (fetch) or no data root.
@@ -61,16 +65,66 @@ def report(stats: dict, symbol: str | None = None) -> str:
     return "\n".join(lines)
 
 
+def write_gate_cache(trades: list[dict], regime_rows: list[dict], config: dict, root: Path,
+                     as_of: str | None = None) -> str:
+    """T-225 Batch 1: compute the regime-matched cells and write them to gate.sqlite3 in one transaction."""
+    import logging
+
+    from market_observability.client import configure
+    from replay_lab.backtest import gate_store, stats
+
+    telemetry = configure("BACKTEST")
+    try:
+        library = gate_store.load_strategies()  # refuses a library without evidence/status
+        version = gate_store.gate_config_version()
+        result = stats.gate_cells(trades, config, as_of=as_of)
+        store = gate_store.GateStore(gate_store.store_path(root, config))
+        store.initialize()
+        run_id = store.begin_run(version, result["as_of"])
+        store.finish_run(run_id, version, result["cells"], regime_rows, result["trials"], result["as_of"])
+        logging.getLogger("replay_lab.backtest").info("backtest_gate_cache_written", extra={
+            "athena_event": "backtest_gate_cache_written",
+            "athena_fields": {"cells": len(result["cells"]), "trials": result["trials"], "config_version": version,
+                              "regime_sessions": len(regime_rows)}})
+    finally:
+        telemetry.close()
+    return gate_report(result, regime_rows, version, library, store.path)
+
+
+def gate_report(result: dict, regime_rows: list[dict], version: str, library: dict, path: Path) -> str:
+    cells = result["cells"]
+    lines = [f"\ngate cache {path} (config_version {version}, as of {result['as_of'] or 'all completed horizons'}): "
+             f"{len(cells)} cells, {result['trials']} symbol cells (trials), {result['trades_used']} development "
+             f"trades, {len(regime_rows)} regime sessions, walk-forward month folds {result['folds'] or 'none'}"]
+    by_scope: dict[str, int] = {}
+    for c in cells:
+        by_scope[c["scope"]] = by_scope.get(c["scope"], 0) + 1
+    lines.append("  cells by scope: " + ", ".join(f"{k} {v}" for k, v in sorted(by_scope.items())))
+    families = library.get("families") or {}
+    lines.append("  universe cells (development, rupees per trade after costs; status from config/strategies.yaml):")
+    for c in (c for c in cells if c["scope"] == "UNIVERSE"):
+        ci = (f"CI [{c['ci_low']:,.0f}, {c['ci_high']:,.0f}] p {c['p_value']:.2f}" if c.get("ci_low") is not None
+              else "CI -")
+        wf = f"wf+ {c['wf_positive_share']:.2f}/{c['wf_folds']}" if c.get("wf_folds") else "wf -"
+        status = (families.get(c["family"]) or {}).get("status", "UNMAPPED")
+        lines.append(f"    {c['family']:<19} {c['side']:<4} {c['layer']:<18} {c['regime_key']:<33} n={c['n']:<5} "
+                     f"exp {c.get('expectancy', 0):>9,.0f}  {ci}  {wf}  [{status}]")
+    return "\n".join(lines)
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     sub = parser.add_subparsers(dest="command", required=True)
     f = sub.add_parser("fetch", help="incremental Kite historical fetch (blackout + rate limit enforced)")
     f.add_argument("--symbols", nargs="*")
     f.add_argument("--only", nargs="*", choices=["day", "5minute", "minute", "options"])
+    f.add_argument("--plan", action="store_true", help="print the fetch plan (requests, time, disk); no request")
     r = sub.add_parser("run", help="replay the idea families and write trades + statistics")
     r.add_argument("--symbols", nargs="*")
     r.add_argument("--intervals", nargs="*", choices=["5minute", "minute"])
-    r.add_argument("--layers", nargs="*", choices=["REAL_OPTION", "MODELLED"])
+    r.add_argument("--layers", nargs="*", choices=["REAL_OPTION", "MODELLED", "EQUITY"])
+    r.add_argument("--gate", action="store_true", help="also write the T-225 gate cell cache (gate.sqlite3)")
+    r.add_argument("--as-of", help="decision date for the gate cells (default: every completed horizon)")
     p = sub.add_parser("report", help="print the stored statistics")
     p.add_argument("--symbol")
     q = sub.add_parser("lookup", help="what the approval card shows for one idea")
@@ -79,6 +133,11 @@ def main(argv: list[str] | None = None) -> int:
     q.add_argument("side", choices=["CE", "PE"])
     args = parser.parse_args(argv)
     config = load_config()
+
+    if args.command == "fetch" and args.plan:
+        from replay_lab.backtest.data import format_plan, plan
+        print(format_plan(plan(config, _root(config), symbols=args.symbols, only=args.only)))
+        return 0
 
     if args.command == "fetch":
         from market_observability.client import configure
@@ -98,8 +157,9 @@ def main(argv: list[str] | None = None) -> int:
         from replay_lab.splits import load_validation
         root = _root(config)
         started = clock.monotonic()
+        regime_rows: list[dict] = []
         trades = engine.run(config, root, args.symbols, args.intervals, args.layers,
-                            progress=lambda line: print(line, flush=True))
+                            progress=lambda line: print(line, flush=True), regime_rows=regime_rows)
         data = config.get("data") or {}
         engine.write_trades(trades, root / data.get("trades_file", "backtest/trades.jsonl"))
         validation = load_validation()
@@ -111,6 +171,8 @@ def main(argv: list[str] | None = None) -> int:
         result = stats.build(trades, config, meta)
         stats.write(result, root / data.get("stats_file", "backtest/stats.json"))
         print(report(result))
+        if args.gate:
+            print(write_gate_cache(trades, regime_rows, config, root, args.as_of))
         return 0
 
     if args.command == "report":

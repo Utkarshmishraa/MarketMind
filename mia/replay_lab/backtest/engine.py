@@ -11,14 +11,22 @@ Layers (never mixed):
   are the engine's own (ATR-priced targets/stop for staged ideas, invalidation-mapped stop and R targets for
   intraday ideas), so a modelled T1/stop touch is the underlying-equivalent level being reached.
 
+- EQUITY (T-225): the live equity engine (``orchestrator.ideas.simulate.simulate_equity``) on the stock's own
+  5-minute bars resampled to the live 15-minute interval; cash P&L (no option model) with the costs.yaml equity
+  blocks. This is real data end to end.
+
 Every trade is labelled by ``replay_lab.outcomes.label_option_trade`` (T1 or stop first, ambiguous bars as stops,
-horizon from validation.yaml) with costs from config/costs.yaml, for ``engine.lots`` lots.
+horizon from validation.yaml) with costs from config/costs.yaml, for ``engine.lots`` lots. Every trade also
+carries its regime cell (T-225): NIFTY daily trend and India VIX state as of the previous close plus the idea's
+alignment with the symbol's own daily trend (``replay_lab.selection.regime``, the same functions the live gate
+uses), and ``horizon_end`` / ``horizon_complete`` so statistics can be computed strictly as of a decision date.
 """
 from __future__ import annotations
 
 import calendar
 import json
 import math
+from bisect import bisect_left
 from dataclasses import replace
 from datetime import date, datetime, time, timedelta, timezone
 from functools import lru_cache
@@ -28,16 +36,20 @@ from typing import Any, Callable, Iterable
 from orchestrator.ideas.equity import DailyContext, daily_contexts
 from orchestrator.ideas.options import (Contract, bs_price, choose_contract, find_intraday_signal, premium_levels)
 from orchestrator.ideas.params import load_params
-from orchestrator.ideas.series import IST, Bar
+from orchestrator.ideas.series import IST, Bar, ema
+from orchestrator.ideas.simulate import simulate_equity
 from orchestrator.ideas.staged import simulate_staged
 from replay_lab.backtest import MODELLED, REAL_OPTION, data_root, load_config
-from replay_lab.backtest.data import Cache, nse_symbol, strike_step
+from replay_lab.backtest.data import Cache, nse_symbol, strike_step, total_market_symbols
 from replay_lab.outcomes import label_option_trade, load_costs
 from replay_lab.splits import load_validation
 
 STAGED = {"CE": "STAGED_BREAKOUT", "PE": "STAGED_BREAKDOWN"}
 INTRADAY = {"CE": "INTRADAY_BREAKOUT", "PE": "INTRADAY_BREAKDOWN"}
+EQUITY_FAMILIES = ("BREAKOUT", "PULLBACK")
+EQUITY = "EQUITY"
 SESSION_CLOSE = time(15, 30)
+DIRECTION = {"CE": 1, "BUY": 1, "PE": -1, "SELL": -1}
 
 
 # ── bars ──────────────────────────────────────────────────────────────────────────────────────────────────────
@@ -93,6 +105,20 @@ def last_weekday(year: int, month: int, weekday: int) -> date:
     return last - timedelta(days=(last.weekday() - weekday) % 7)
 
 
+def weekly_active(underlying: str, day: date, model: dict) -> bool:
+    """Whether ``underlying`` had weekly expiries on ``day``: inside a ``weekly_expiries`` dated range (T-225), or
+    listed in the legacy undated ``weekly_expiry_underlyings`` (applies to all of history)."""
+    dated = model.get("weekly_expiries")
+    if dated is not None:
+        for rng in (dated or {}).get(underlying) or []:
+            start = date.fromisoformat(str(rng["from"]))
+            stop = date.fromisoformat(str(rng["to"])) if rng.get("to") else None
+            if day >= start and (stop is None or day <= stop):
+                return True
+        return False
+    return underlying in set(model.get("weekly_expiry_underlyings") or [])
+
+
 def modelled_expiries(underlying: str, session: date, model: dict, months: int = 3) -> list[date]:
     out = set()
     year, month = session.year, session.month
@@ -100,12 +126,11 @@ def modelled_expiries(underlying: str, session: date, model: dict, months: int =
         anchor = date(year, month, 1)
         out.add(last_weekday(year, month, expiry_weekday(anchor, model)))
         month, year = (1, year + 1) if month == 12 else (month + 1, year)
-    if underlying in set(model.get("weekly_expiry_underlyings") or []):
-        day = session
-        for _ in range(7 * 6):
-            if day.weekday() == expiry_weekday(day, model):
-                out.add(day)
-            day += timedelta(days=1)
+    day = session
+    for _ in range(7 * 6):
+        if day.weekday() == expiry_weekday(day, model) and weekly_active(underlying, day, model):
+            out.add(day)
+        day += timedelta(days=1)
     return sorted(d for d in out if d >= session)
 
 
@@ -165,13 +190,24 @@ def premium_bars(underlying: list[Bar], contract: Contract, vol: float, rate: fl
 
 # ── labelling ─────────────────────────────────────────────────────────────────────────────────────────────────
 
+def _horizon_fields(window: list[date], horizon: int) -> dict:
+    return {"horizon_end": window[-1].isoformat() if window else None,
+            "horizon_complete": len(window) >= max(1, horizon)}
+
+
 def _trade(layer: str, interval: str, symbol: str, family: str, side: str, session: date, entry_at: datetime,
            entry: float, stop: float, targets: list[float], contract: Contract, bars: list[Bar], minutes: int,
            costs: dict, labelling: dict, lots: int, extra: dict) -> dict:
     label = label_option_trade(entry, stop, targets, contract.lot_size, bars, entry_at, costs,
                                {"ambiguous_bar_rule": labelling.get("ambiguous_bar_rule", "stop_first"),
                                 "bar_interval_minutes": minutes}, lots=lots)
-    return {"layer": layer, "interval": interval, "symbol": symbol, "family": family, "side": side,
+    qty = int(contract.lot_size) * int(lots)
+    t1 = targets[0] if targets else None
+    sizing = {"quantity": qty, "lot_size_basis": "CONTRACT" if layer == REAL_OPTION else "CURRENT_CATALOGUE",
+              "slippage_rupees": (label.get("costs") or {}).get("slippage"),
+              "risk_rupees": round((entry - stop) * qty, 2) if entry is not None and stop is not None else None,
+              "reward_rupees": round((t1 - entry) * qty, 2) if t1 is not None and entry is not None else None}
+    return {**sizing, "layer": layer, "interval": interval, "symbol": symbol, "family": family, "side": side,
             "session": session.isoformat(), "entry_at": entry_at.isoformat(), "entry": entry, "stop": stop,
             "t1": targets[0] if targets else None, "lot_size": contract.lot_size,
             "contract": contract.tradingsymbol, "expiry": contract.expiry.isoformat(), "strike": contract.strike,
@@ -202,6 +238,7 @@ class Context:
         engine = config.get("engine") or {}
         self.lots = int(engine.get("lots", 1))
         self.model = engine.get("modelled") or {}
+        self.equity = engine.get("equity") or {}
         self.families = set(engine.get("families") or list(STAGED.values()) + list(INTRADAY.values()))
         self.rate = float(self.model.get("risk_free_rate", 0.065))
 
@@ -267,7 +304,8 @@ def modelled_trades(ctx: Context, underlying: str, interval: str, regime: Callab
             return memo[contract.tradingsymbol]
 
         extra = {"iv": round(vol, 4), "iv_source": "REALISED_PROXY", "regime": regime(session),
-                 "data_basis": f"underlying {interval} bars, Black-Scholes premium"}
+                 "data_basis": f"underlying {interval} bars, Black-Scholes premium",
+                 **_horizon_fields(window, ctx.horizon)}
         if ctx.families & set(STAGED.values()):
             engine_bars = as_last_minute(bars, minutes)
             shifted = lambda c: as_last_minute(session_premium(c), minutes)
@@ -346,7 +384,8 @@ def real_option_trades(ctx: Context, underlying: str, regime: Callable[[date], s
         bars = sessions_bars[session]
         window = horizon_sessions(sessions, session, ctx.horizon)
         last_day = window[-1]
-        base = {"iv_source": "MARKET", "regime": regime(session), "data_basis": "real Kite option 1-minute bars"}
+        base = {"iv_source": "MARKET", "regime": regime(session), "data_basis": "real Kite option 1-minute bars",
+                **_horizon_fields(window, ctx.horizon)}
         if ctx.families & set(STAGED.values()):
             for idea in _staged_ideas(ctx, underlying, prev, bars, contracts, option_bars):
                 hit = _activated(idea)
@@ -389,6 +428,252 @@ def _has_file(cache: Cache, tradingsymbol: str) -> bool:
     return any(p.is_file() for p in cache._paths("options_minute", tradingsymbol))
 
 
+# ── EQUITY layer (T-225) ──────────────────────────────────────────────────────────────────────────────────────
+
+INTERVAL_MINUTES = {"minute": 1, "3minute": 3, "5minute": 5, "10minute": 10, "15minute": 15, "30minute": 30,
+                    "60minute": 60}
+
+
+def equity_costs(entry: float, exit: float, quantity: int, side: str, block: dict) -> dict:
+    """Round-trip cash-equity costs (rupees) from one costs.yaml equity block (equity_intraday / equity_delivery).
+    ``side`` BUY buys at ``entry`` and sells at ``exit``; SELL sells first at ``entry`` and buys back at ``exit``."""
+    if side == "BUY":
+        buy_value, sell_value = entry * quantity, exit * quantity
+    else:
+        buy_value, sell_value = exit * quantity, entry * quantity
+    turnover = buy_value + sell_value
+    brk = block.get("brokerage") or {}
+    pct, cap = float(brk.get("pct_per_order", 0.0)), float(brk.get("cap_rupees_per_order", 0.0))
+
+    def per_order(value: float) -> float:
+        fee = value * pct / 100.0
+        return min(fee, cap) if cap > 0 else fee
+    brokerage = per_order(buy_value) + per_order(sell_value)
+    stt = (sell_value * float(block.get("stt_sell_pct", 0.0)) + buy_value * float(block.get("stt_buy_pct", 0.0))) / 100
+    exchange = turnover * float(block.get("nse_txn_pct", 0.0)) / 100.0
+    sebi = turnover * float(block.get("sebi_rupees_per_crore", 0.0)) / 1e7
+    stamp = buy_value * float(block.get("stamp_buy_pct", 0.0)) / 100.0
+    dp = float(block.get("dp_rupees_per_sell", 0.0))
+    gst = (brokerage + exchange + sebi) * float(block.get("gst_pct", 0.0)) / 100.0
+    slippage = turnover * float(block.get("slippage_pct_per_side", 0.0)) / 100.0
+    statutory = brokerage + stt + exchange + sebi + stamp + dp + gst
+    out = {"quantity": quantity, "buy_value": buy_value, "sell_value": sell_value, "brokerage": brokerage,
+           "stt": stt, "exchange": exchange, "sebi": sebi, "stamp_duty": stamp, "dp": dp, "gst": gst,
+           "slippage": slippage, "statutory_and_broker": statutory, "total": statutory + slippage}
+    return {k: round(v, 2) if isinstance(v, float) else v for k, v in out.items()}
+
+
+def mirror_bars(bars: list[Bar], pivot: float) -> list[Bar]:
+    """Reflect prices around ``pivot`` (p -> 2*pivot - p) so a short trade can use the long-only labeller."""
+    f = lambda p: 2 * pivot - p
+    return [Bar(b.ts, f(b.open), f(b.low), f(b.high), f(b.close), b.volume) for b in bars]
+
+
+def label_equity(side: str, entry: float, stop: float, target: float, quantity: int, bars: list[Bar],
+                 entry_at: datetime, costs: dict, labelling: dict, minutes: int) -> dict:
+    """``label_option_trade`` (same T1/stop/ambiguous-bar rules) for a cash trade, with equity costs. A SELL is
+    labelled on mirrored prices; costs use the real prices and the intraday or delivery block by holding period."""
+    short = side == "SELL"
+    f = (lambda p: 2 * entry - p) if short else (lambda p: p)
+    view = mirror_bars(bars, entry) if short else bars
+    rules = {"ambiguous_bar_rule": labelling.get("ambiguous_bar_rule", "stop_first"), "bar_interval_minutes": minutes}
+    label = label_option_trade(entry, f(stop), [f(target)], quantity, view, entry_at, {}, rules, lots=1)
+    if label["outcome"] == "NO_DATA":
+        return {**label, "cost_basis": None, "slippage_rupees": None}
+    exit_price = f(label["exit_price"])
+    if label.get("first_touch_at"):
+        exit_at = datetime.fromisoformat(label["first_touch_at"])
+    else:
+        exit_at = max(b.ts for b in bars) if bars else entry_at
+    overnight = exit_at.astimezone(IST).date() > entry_at.astimezone(IST).date()
+    basis = "equity_delivery" if overnight else "equity_intraday"
+    cost = equity_costs(entry, exit_price, quantity, side, costs.get(basis) or {})
+    gross = float(label["gross_rupees"])
+    return {**label, "exit_price": round(exit_price, 2), "stop": stop, "t1": target, "cost_rupees": cost["total"],
+            "costs": cost, "net_rupees": round(gross - cost["total"], 2), "cost_basis": basis,
+            "slippage_rupees": cost["slippage"]}
+
+
+def equity_universe(ctx: "Context", symbols: list[str] | None = None) -> list[str]:
+    if symbols:
+        return list(symbols)
+    if ctx.equity.get("universe", "total_market") == "total_market":
+        names = total_market_symbols(ctx.cache.root, ctx.config)
+        if names:
+            return names
+    return [u for u in ctx.cache.underlyings() if nse_symbol(u, ctx.config) == u]  # stocks only
+
+
+def equity_trades(ctx: "Context", symbol: str, regime: Callable[[date], str | None]) -> list[dict]:
+    """EQUITY layer for one stock: the live equity engine on resampled bars, labelled with cash costs."""
+    eq, cache = ctx.equity, ctx.cache
+    source = str(eq.get("source_interval", "5minute"))
+    source_minutes = INTERVAL_MINUTES[source]
+    minutes = int(eq.get("bar_minutes", 15))
+    raw = cache.bars(source, symbol)
+    if source_minutes > 1:  # sessions only in the 1-minute archive join, resampled to the source interval
+        have = {b.session for b in raw}
+        raw = sorted(raw + [b for b in resample(cache.bars("minute", symbol), source_minutes)
+                            if b.session not in have], key=lambda b: b.ts)
+    daily = cache.daily(symbol)
+    if not raw or len(daily) < int(eq.get("min_daily_sessions", 60)):
+        return []
+    bars = resample(raw, minutes)
+    grouped = by_session(bars)
+    sessions = sorted(grouped)
+    horizon = int(eq.get("horizon_sessions") or ctx.horizon)
+    notional = float(eq["notional_rupees"])
+    trades: list[dict] = []
+    for idea in simulate_equity(symbol, daily, bars, minutes, sessions, ctx.params):
+        if idea.family not in ctx.families or not idea.targets or idea.opened_session not in grouped:
+            continue
+        session = idea.opened_session
+        span = 1 if idea.side == "SELL" and eq.get("short_intraday_only", True) else horizon
+        window = horizon_sessions(sessions, session, span)
+        horizon_bars = [b for s in window for b in grouped[s]]
+        quantity = max(1, int(notional // idea.entry)) if idea.entry > 0 else 1
+        label = label_equity(idea.side, idea.entry, idea.stop, idea.targets[0], quantity, horizon_bars,
+                             idea.entry_at, ctx.costs, ctx.labelling, minutes)
+        trades.append({"quantity": quantity, "lot_size_basis": "NOTIONAL", "slippage_rupees": label["slippage_rupees"],
+                       "risk_rupees": round(abs(idea.entry - idea.stop) * quantity, 2),
+                       "reward_rupees": round(abs(idea.targets[0] - idea.entry) * quantity, 2),
+                       "layer": EQUITY, "interval": f"{minutes}minute", "symbol": symbol, "family": idea.family,
+                       "side": idea.side, "session": session.isoformat(), "entry_at": idea.entry_at.isoformat(),
+                       "entry": idea.entry, "stop": idea.stop, "t1": idea.targets[0], "lot_size": None,
+                       "contract": None, "expiry": None, "strike": None, "outcome": label["outcome"],
+                       "net_rupees": label["net_rupees"], "gross_rupees": label["gross_rupees"],
+                       "cost_rupees": label["cost_rupees"], "time_to_t1_minutes": label["time_to_t1_minutes"],
+                       "ambiguous": label["ambiguous"], "exit_reason": label.get("exit_reason"),
+                       "first_touch_at": label.get("first_touch_at"), "cost_basis": label["cost_basis"],
+                       "horizon": idea.horizon, "regime": regime(session),
+                       "data_basis": f"stock {source} bars resampled to {minutes}-minute, cash P&L",
+                       **_horizon_fields(window, span)})
+    return trades
+
+
+# ── regime cells (T-225) ──────────────────────────────────────────────────────────────────────────────────────
+
+class RegimeContext:
+    """Regime inputs for every trade, as of the previous close, from ``replay_lab.selection.regime`` (the live
+    gate uses the same functions). Missing NIFTY or VIX history yields UNAVAILABLE in the key, never a guess."""
+
+    def __init__(self, ctx: "Context") -> None:
+        from replay_lab.selection import load_config as selection_config
+        from replay_lab.selection.regime import atr_percentile_by_bar, before, trend, vix_state
+        self._before, self._trend, self._vix_state, self._atr_pct = before, trend, vix_state, atr_percentile_by_bar
+        self.ctx, self.cache = ctx, ctx.cache
+        self.selection = selection_config()
+        stats_cfg = ctx.config.get("stats") or {}
+        fetch_cfg = ctx.config.get("fetch") or {}
+        self.gate = ctx.config.get("gate_cache") or {}
+        self.bench = self.cache.daily(stats_cfg.get("regime_benchmark", "NIFTY 50"))
+        self.vix = self.cache.daily(fetch_cfg["vix_symbol"]) if fetch_cfg.get("vix_symbol") else []
+        self._series: dict[str, tuple[list[date], list[int | None], list[float | None]]] = {}
+        self.sectors = self._sectors()
+        self.market = lru_cache(maxsize=None)(self._market)
+
+    def _sectors(self) -> dict[str, str]:
+        rel = (self.gate.get("peer") or {}).get("sector_catalogue")
+        if not rel:
+            return {}
+        try:
+            rows = json.loads((Path(self.cache.root) / rel).read_text(encoding="utf-8")).get("rows") or []
+        except (OSError, ValueError):
+            return {}
+        return {str(r["symbol"]).strip(): str(r.get("industry") or "").strip() for r in rows if r.get("symbol")}
+
+    def _market(self, session: date) -> dict:
+        if self.bench:
+            state = self._trend(self._before(self.bench, session), self.selection)
+        else:
+            state = {"trend": "UNAVAILABLE", "adx": None, "ema_slope_atr": None}
+        vix = self._vix_state(self.vix, session, self.selection)
+        return {"market_trend": state["trend"], "adx": state.get("adx"), "ema_slope_atr": state.get("ema_slope_atr"),
+                "vix_level": vix["vix_level"], "vix_percentile": vix["vix_percentile"], "market_vol": vix["vix_status"]}
+
+    def _symbol_series(self, symbol: str):
+        if symbol not in self._series:
+            daily = self.cache.daily(symbol)
+            cfg = self.selection["regime"]
+            closes = [b.close for b in daily]
+            fast, slow = ema(closes, cfg["own_ema_fast"]), ema(closes, cfg["own_ema_slow"])
+            signs: list[int | None] = []
+            for i, close in enumerate(closes):  # == selection.regime.own_trend_sign(daily[:i + 1]) with enough bars
+                if i + 1 < cfg["own_ema_slow"]:
+                    signs.append(None)
+                else:
+                    signs.append(1 if close > fast[i] > slow[i] else -1 if close < fast[i] < slow[i] else 0)
+            atr_cfg = self.gate.get("atr") or {}
+            if atr_cfg:
+                pct = self._atr_pct(daily, int(atr_cfg["percentile_lookback"]), int(atr_cfg["period"]))
+            else:
+                pct = [None] * len(daily)
+            self._series[symbol] = ([b.session for b in daily], signs, pct)
+        return self._series[symbol]
+
+    def symbol_state(self, symbol: str, session: date) -> tuple[int | None, float | None]:
+        """(own trend sign, ATR percentile) from the last daily bar strictly before the session."""
+        sessions, signs, pct = self._symbol_series(symbol)
+        i = bisect_left(sessions, session) - 1
+        return (signs[i], pct[i]) if i >= 0 else (None, None)
+
+    def vol_bucket(self, percentile: float | None) -> str | None:
+        edges = (self.gate.get("atr") or {}).get("bucket_edges") or []
+        if percentile is None or not edges:
+            return None
+        return f"VOL{1 + sum(percentile >= float(e) for e in edges)}"
+
+    def annotate(self, trade: dict) -> dict:
+        session = date.fromisoformat(trade["session"])
+        market = self.market(session)
+        symbol = nse_symbol(trade["symbol"], self.ctx.config)
+        sign, pct = self.symbol_state(symbol, session)
+        direction = DIRECTION.get(trade["side"], 0)
+        if sign is None:
+            alignment = "UNAVAILABLE"       # too few daily bars: never guessed (the gate fails closed on it)
+        elif sign == 0 or direction == 0:
+            alignment = "NEUTRAL"
+        else:
+            alignment = "ALIGNED" if sign == direction else "AGAINST"
+        trade.update({"market_trend": market["market_trend"], "market_vol": market["market_vol"],
+                      "alignment": alignment, "market_regime": f"{market['market_trend']}|{market['market_vol']}",
+                      "regime_key": f"{market['market_trend']}|{market['market_vol']}|{alignment}",
+                      "atr_percentile": round(pct, 4) if pct is not None else None,
+                      "vol_bucket": self.vol_bucket(pct), "sector": self.sectors.get(symbol) or None})
+        return trade
+
+    def breadth(self, sessions: list[date], symbols: list[str]) -> dict[date, float | None]:
+        """Share of ``symbols`` whose previous close is above its EMA(breadth_ema), one pass per symbol
+        (equal to selection.regime.daily_breadth's daily_breadth_above_ema)."""
+        period = self.selection["regime"]["breadth_ema"]
+        above = {s: 0 for s in sessions}
+        total = {s: 0 for s in sessions}
+        for symbol in symbols:
+            daily = self.cache.daily(symbol)
+            if not daily:
+                continue
+            days = [b.session for b in daily]
+            line = ema([b.close for b in daily], period)
+            for s in sessions:
+                i = bisect_left(days, s) - 1
+                if i + 1 < period + 1:
+                    continue
+                total[s] += 1
+                above[s] += daily[i].close > line[i]
+        return {s: (above[s] / total[s] if total[s] else None) for s in sessions}
+
+    def daily_rows(self, sessions: list[date]) -> list[dict]:
+        symbols = [nse_symbol(u, self.ctx.config) for u in self.cache.underlyings()]
+        breadth = self.breadth(sessions, symbols)
+        rows = []
+        for s in sessions:
+            m = self.market(s)
+            rows.append({"session": s.isoformat(), "nifty_trend": m["market_trend"], "adx": m["adx"],
+                         "ema_slope_atr": m["ema_slope_atr"], "vix_level": m["vix_level"],
+                         "vix_percentile": m["vix_percentile"], "vix_state": m["market_vol"], "breadth": breadth[s]})
+        return rows
+
+
 # ── regime ────────────────────────────────────────────────────────────────────────────────────────────────────
 
 def regime_labeller(ctx: Context) -> Callable[[date], str | None]:
@@ -417,7 +702,9 @@ def regime_labeller(ctx: Context) -> Callable[[date], str | None]:
 
 def run(config: dict | None = None, root: Path | None = None, symbols: list[str] | None = None,
         intervals: list[str] | None = None, layers: list[str] | None = None,
-        progress: Callable[[str], None] | None = None) -> list[dict]:
+        progress: Callable[[str], None] | None = None, regime_rows: list | None = None) -> list[dict]:
+    """Replay every layer; each trade is annotated with its regime cell. When ``regime_rows`` is a list it receives
+    one regime record per traded session (for the gate cache's regime_daily table)."""
     config = config or load_config()
     root = Path(root or data_root(config) or "")
     cache = Cache(root, config)
@@ -425,19 +712,34 @@ def run(config: dict | None = None, root: Path | None = None, symbols: list[str]
     regime = regime_labeller(ctx)
     engine = config.get("engine") or {}
     intervals = intervals or list(engine.get("underlying_intervals") or ["5minute", "minute"])
-    layers = layers or ([REAL_OPTION] if engine.get("real_option", True) else []) + [MODELLED]
+    layers = layers or (([REAL_OPTION] if engine.get("real_option", True) else []) + [MODELLED]
+                        + ([EQUITY] if ctx.equity.get("enabled") else []))
     universe = symbols or cache.underlyings()
     trades: list[dict] = []
-    for i, underlying in enumerate(universe, 1):
-        found: list[dict] = []
-        if MODELLED in layers:
-            for interval in intervals:
-                found += modelled_trades(ctx, underlying, interval, regime)
-        if REAL_OPTION in layers:
-            found += real_option_trades(ctx, underlying, regime)
-        trades += found
-        if progress:
-            progress(f"{i}/{len(universe)} {underlying}: {len(found)} trades")
+    if MODELLED in layers or REAL_OPTION in layers:
+        for i, underlying in enumerate(universe, 1):
+            found: list[dict] = []
+            if MODELLED in layers:
+                for interval in intervals:
+                    found += modelled_trades(ctx, underlying, interval, regime)
+            if REAL_OPTION in layers:
+                found += real_option_trades(ctx, underlying, regime)
+            trades += found
+            if progress:
+                progress(f"{i}/{len(universe)} {underlying}: {len(found)} trades")
+    if EQUITY in layers and ctx.families & set(EQUITY_FAMILIES):
+        stocks = equity_universe(ctx, symbols)
+        for i, symbol in enumerate(stocks, 1):
+            found = equity_trades(ctx, symbol, regime)
+            trades += found
+            if progress and (found or i % 50 == 0 or i == len(stocks)):
+                progress(f"equity {i}/{len(stocks)} {symbol}: {len(found)} trades")
+    if trades:
+        regimes = RegimeContext(ctx)
+        for t in trades:
+            regimes.annotate(t)
+        if regime_rows is not None:
+            regime_rows.extend(regimes.daily_rows(sorted({date.fromisoformat(t["session"]) for t in trades})))
     return trades
 
 

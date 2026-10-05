@@ -1,0 +1,202 @@
+"""Backtest gate cache (T-225 Batch 1): regime-matched cells, the regime of every session, certifications, runs.
+
+``python -m replay_lab.backtest.cli run --gate`` writes one run per transaction (``runs.status`` COMPLETE or
+FAILED). Batch 2's gate reads it read-only with an indexed lookup; nothing here evaluates, approves, holds or
+routes an idea, and nothing places orders. SQLite rule: WAL + ``busy_timeout = 30000`` on every connection
+(modelled on ``IdeaStore.connect`` / ``Repository.connect``); a read-only connection never creates the file.
+
+The gate config version is the hash of everything that changes a cell or a verdict: ideas.yaml, strategies.yaml,
+costs.yaml, validation.yaml, the ``backtest_gate`` block of risk.yaml (design section 3.5), plus backtest.yaml's
+``engine`` and ``gate_cache`` blocks (the replay model and the cell statistics themselves).
+"""
+from __future__ import annotations
+
+import json
+import sqlite3
+import uuid
+from contextlib import contextmanager
+from datetime import datetime, timezone
+from hashlib import sha256
+from pathlib import Path
+from typing import Any, Iterator
+
+import yaml
+
+CONFIG_DIR = Path(__file__).resolve().parents[2] / "config"
+STATUSES = ("PROVEN", "UNPROVEN", "DISABLED")
+
+CELL_COLUMNS = ("scope", "symbol", "family", "side", "regime_key", "layer", "config_version", "n", "t1_rate",
+                "expectancy", "ci_low", "ci_high", "p_value", "stressed_expectancy", "max_dd", "wf_positive_share",
+                "wf_folds", "break_even_t1_rate", "median_reward_risk", "from_session", "to_session", "sessions",
+                "symbols", "peer_source", "peer_n", "peer_expectancy", "peer_ci_low", "shrunk_expectancy", "as_of",
+                "run_id", "generated_at")
+REGIME_COLUMNS = ("session", "nifty_trend", "adx", "ema_slope_atr", "vix_level", "vix_percentile", "vix_state",
+                  "breadth")
+
+SCHEMA = """
+CREATE TABLE IF NOT EXISTS cells (
+    scope TEXT NOT NULL, symbol TEXT NOT NULL, family TEXT NOT NULL, side TEXT NOT NULL, regime_key TEXT NOT NULL,
+    layer TEXT NOT NULL, config_version TEXT NOT NULL, n INTEGER NOT NULL, t1_rate REAL, expectancy REAL,
+    ci_low REAL, ci_high REAL, p_value REAL, stressed_expectancy REAL, max_dd REAL, wf_positive_share REAL,
+    wf_folds INTEGER, break_even_t1_rate REAL, median_reward_risk REAL, from_session TEXT, to_session TEXT,
+    sessions INTEGER, symbols INTEGER, peer_source TEXT, peer_n INTEGER, peer_expectancy REAL, peer_ci_low REAL,
+    shrunk_expectancy REAL, as_of TEXT, run_id TEXT NOT NULL, generated_at TEXT NOT NULL,
+    PRIMARY KEY (symbol, family, side, regime_key, layer, config_version));
+CREATE INDEX IF NOT EXISTS cells_family ON cells (family, side, regime_key, layer, config_version);
+CREATE TABLE IF NOT EXISTS certifications (
+    family TEXT NOT NULL, side TEXT NOT NULL, market_regime TEXT NOT NULL, layer TEXT NOT NULL,
+    config_version TEXT NOT NULL, dev_json TEXT, holdout_json TEXT, verdict TEXT, evaluated_at TEXT NOT NULL,
+    repeat INTEGER NOT NULL DEFAULT 0);
+CREATE TABLE IF NOT EXISTS regime_daily (
+    session TEXT PRIMARY KEY, nifty_trend TEXT, adx REAL, ema_slope_atr REAL, vix_level REAL, vix_percentile REAL,
+    vix_state TEXT, breadth REAL);
+CREATE TABLE IF NOT EXISTS runs (
+    run_id TEXT PRIMARY KEY, started_at TEXT NOT NULL, finished_at TEXT, config_version TEXT NOT NULL, as_of TEXT,
+    trials INTEGER, cells INTEGER, status TEXT NOT NULL, detail TEXT);
+"""
+
+
+# ── config ────────────────────────────────────────────────────────────────────────────────────────────────────
+
+def load_strategies(path: Path | None = None) -> dict[str, Any]:
+    """config/strategies.yaml, validated: every class carries evidence and a known status; every family maps to a
+    listed class and carries a status (UNPROVEN when its class is UNPROVEN)."""
+    raw = Path(path or CONFIG_DIR / "strategies.yaml").read_bytes()
+    library = yaml.safe_load(raw) or {}
+    classes, families = library.get("classes") or {}, library.get("families") or {}
+    for name, spec in classes.items():
+        if spec.get("status") not in STATUSES:
+            raise ValueError(f"strategy class {name}: status must be one of {STATUSES}")
+        if spec.get("status") != "UNPROVEN" and not spec.get("evidence"):
+            raise ValueError(f"strategy class {name}: a {spec.get('status')} class needs evidence citations")
+    for name, spec in families.items():
+        if spec.get("class") not in classes:
+            raise ValueError(f"family {name}: unknown class {spec.get('class')!r}")
+        if spec.get("status") not in STATUSES:
+            raise ValueError(f"family {name}: status must be one of {STATUSES}")
+        if classes[spec["class"]]["status"] == "UNPROVEN" and spec["status"] != "UNPROVEN":
+            raise ValueError(f"family {name}: maps to an UNPROVEN class but is marked {spec['status']}")
+    library["config_version"] = sha256(raw).hexdigest()[:12]
+    return library
+
+
+def gate_config_version(config_dir: Path | None = None) -> str:
+    """Hash of every input that changes a cell or a gate verdict (see the module docstring)."""
+    folder = Path(config_dir or CONFIG_DIR)
+    digest = sha256()
+    for name in ("ideas.yaml", "strategies.yaml", "costs.yaml", "validation.yaml"):
+        path = folder / name
+        digest.update(f"{name}\n".encode())
+        digest.update(path.read_bytes() if path.is_file() else b"<missing>")
+    risk_path, backtest_path = folder / "risk.yaml", folder / "backtest.yaml"
+    risk = (yaml.safe_load(risk_path.read_bytes()) or {}) if risk_path.is_file() else {}
+    backtest = (yaml.safe_load(backtest_path.read_bytes()) or {}) if backtest_path.is_file() else {}
+    blocks = {"risk.backtest_gate": risk.get("backtest_gate"), "backtest.engine": backtest.get("engine"),
+              "backtest.gate_cache": backtest.get("gate_cache")}
+    digest.update(json.dumps(blocks, sort_keys=True, default=str).encode())
+    return digest.hexdigest()[:12]
+
+
+# ── store ─────────────────────────────────────────────────────────────────────────────────────────────────────
+
+class GateStore:
+    def __init__(self, path: Path, read_only: bool = False) -> None:
+        self.path, self.read_only = Path(path), read_only
+
+    @contextmanager
+    def connect(self) -> Iterator[sqlite3.Connection]:
+        if self.read_only:
+            connection = sqlite3.connect(f"{self.path.resolve().as_uri()}?mode=ro", uri=True, timeout=10)
+        else:
+            self.path.parent.mkdir(parents=True, exist_ok=True)
+            connection = sqlite3.connect(self.path, timeout=10)
+        connection.execute("PRAGMA busy_timeout = 30000")
+        if not self.read_only:
+            connection.execute("PRAGMA journal_mode = WAL")
+        connection.row_factory = sqlite3.Row
+        try:
+            yield connection
+            connection.commit()
+        except Exception:
+            connection.rollback()
+            raise
+        finally:
+            connection.close()
+
+    def initialize(self) -> None:
+        with self.connect() as conn:
+            conn.executescript(SCHEMA)
+
+    def pragmas(self) -> dict:
+        with self.connect() as conn:
+            return {"journal_mode": conn.execute("PRAGMA journal_mode").fetchone()[0],
+                    "busy_timeout": conn.execute("PRAGMA busy_timeout").fetchone()[0]}
+
+    def begin_run(self, config_version: str, as_of: str | None = None) -> str:
+        run_id = uuid.uuid4().hex
+        with self.connect() as conn:
+            conn.execute("INSERT INTO runs (run_id, started_at, config_version, as_of, status) VALUES (?, ?, ?, ?, ?)",
+                         (run_id, datetime.now(timezone.utc).isoformat(), config_version, as_of, "RUNNING"))
+        return run_id
+
+    def finish_run(self, run_id: str, config_version: str, cells: list[dict], regime_rows: list[dict],
+                   trials: int, as_of: str | None = None) -> None:
+        """Replace every cell of ``config_version`` and upsert the regime rows in ONE transaction, then mark the run
+        COMPLETE; a failure rolls everything back (the previous cells stay) and the run is marked FAILED."""
+        now = datetime.now(timezone.utc).isoformat()
+        try:
+            with self.connect() as conn:
+                conn.execute("DELETE FROM cells WHERE config_version = ?", (config_version,))
+                conn.executemany(
+                    f"INSERT INTO cells ({', '.join(CELL_COLUMNS)}) VALUES ({', '.join('?' * len(CELL_COLUMNS))})",
+                    [tuple({**c, "config_version": config_version, "as_of": as_of, "run_id": run_id,
+                            "generated_at": now}.get(col) for col in CELL_COLUMNS) for c in cells])
+                conn.executemany(
+                    f"INSERT OR REPLACE INTO regime_daily ({', '.join(REGIME_COLUMNS)}) "
+                    f"VALUES ({', '.join('?' * len(REGIME_COLUMNS))})",
+                    [tuple(r.get(col) for col in REGIME_COLUMNS) for r in regime_rows])
+                conn.execute("UPDATE runs SET finished_at = ?, trials = ?, cells = ?, status = 'COMPLETE' "
+                             "WHERE run_id = ?", (now, trials, len(cells), run_id))
+        except Exception as exc:
+            self.fail_run(run_id, f"{type(exc).__name__}: {exc}")
+            raise
+
+    def fail_run(self, run_id: str, detail: str) -> None:
+        with self.connect() as conn:
+            conn.execute("UPDATE runs SET finished_at = ?, status = 'FAILED', detail = ? WHERE run_id = ?",
+                         (datetime.now(timezone.utc).isoformat(), detail[:500], run_id))
+
+    def cell(self, symbol: str, family: str, side: str, regime_key: str, layer: str,
+             config_version: str) -> dict | None:
+        with self.connect() as conn:
+            row = conn.execute("SELECT * FROM cells WHERE symbol = ? AND family = ? AND side = ? AND regime_key = ? "
+                               "AND layer = ? AND config_version = ?",
+                               (symbol, family, side, regime_key, layer, config_version)).fetchone()
+        return dict(row) if row else None
+
+    def cells(self, config_version: str | None = None) -> list[dict]:
+        with self.connect() as conn:
+            if config_version is None:
+                rows = conn.execute("SELECT * FROM cells ORDER BY family, side, regime_key, layer, symbol").fetchall()
+            else:
+                rows = conn.execute("SELECT * FROM cells WHERE config_version = ? "
+                                    "ORDER BY family, side, regime_key, layer, symbol", (config_version,)).fetchall()
+        return [dict(r) for r in rows]
+
+    def regime(self, session: str) -> dict | None:
+        with self.connect() as conn:
+            row = conn.execute("SELECT * FROM regime_daily WHERE session = ?", (session,)).fetchone()
+        return dict(row) if row else None
+
+    def latest_run(self, status: str | None = "COMPLETE") -> dict | None:
+        with self.connect() as conn:
+            if status is None:
+                row = conn.execute("SELECT * FROM runs ORDER BY started_at DESC LIMIT 1").fetchone()
+            else:
+                row = conn.execute("SELECT * FROM runs WHERE status = ? ORDER BY started_at DESC LIMIT 1",
+                                   (status,)).fetchone()
+        return dict(row) if row else None
+
+
+def store_path(root: Path, config: dict) -> Path:
+    return Path(root) / ((config.get("gate_cache") or {}).get("file") or "backtest/gate.sqlite3")

@@ -1,0 +1,184 @@
+# Proven-strategy library (T-225 / R-071, docs/designs/T-225-backtest-gate.md section 2). Read by
+# replay_lab/backtest/gate_store.py (load_strategies) and, from Batch 2, by the pre-inbox backtest gate.
+#
+# Nothing here generates, sizes, approves or routes a trade, and nothing here was fitted to MIA data: the rules
+# and parameters are the published ones. Changes go through T-187 (candidate config -> development/walk-forward
+# -> one-time holdout -> user approval), and every change bumps the gate config_version.
+#
+# status (per strategy class):
+#   PROVEN    - published, reputable evidence exists (the prior, design section 2 "Principles"). This is NOT MIA's
+#               proof: an idea still needs a family x regime certification and a passing regime-matched backtest
+#               on Indian data (design section 3) before it may reach approval.
+#   UNPROVEN  - no published rule set; such a family can never reach approval while the gate enforces (D2).
+#   DISABLED  - listed for completeness, never evaluated (e.g. conflicts with MIA's entry-time rules, D5).
+# Every eligibility list below is an UNCALIBRATED hypothesis taken from the cited literature; the 10-year
+# regime-matched backtest confirms or rejects it per cell.
+#
+# Citations were written from the design's bibliography on 5 Oct 2026; journal references were NOT re-fetched in
+# this session (citation_verified: false). Verify volume/issue/pages before a certification report cites them.
+schema_version: 1
+
+# Regime cells (design section 2.3): MARKET = TREND|VOL, plus the idea's ALIGNMENT with the symbol's own trend.
+regimes:
+  market_trend: [TREND_UP, TREND_DOWN, RANGE]
+  market_vol: [HIGH_VOL, NORMAL_VOL]
+  alignment: [ALIGNED, AGAINST, NEUTRAL]
+
+classes:
+  S1_TSMOM:
+    name: Time-series momentum / trend filter
+    kind: filter                    # used as a direction filter on every family, never as an entry trigger
+    status: PROVEN
+    evidence:
+      - "Moskowitz, Ooi & Pedersen (2012), Time Series Momentum, Journal of Financial Economics 104(2)"
+      - "Hurst, Ooi & Pedersen (2017), A Century of Evidence on Trend-Following Investing, Journal of Portfolio Management"
+      - "Faber (2007), A Quantitative Approach to Tactical Asset Allocation, Journal of Wealth Management (10-month SMA)"
+    counter_evidence: ["Weak at turning points (Moskowitz, Ooi & Pedersen 2012; Daniel & Moskowitz 2016)"]
+    citation_verified: false
+    params: {lookback_sessions: [252, 126], sma_sessions: 200}
+    eligible_regimes: [TREND_UP|NORMAL_VOL, TREND_UP|HIGH_VOL, TREND_DOWN|NORMAL_VOL, TREND_DOWN|HIGH_VOL,
+                       RANGE|NORMAL_VOL, RANGE|HIGH_VOL]
+  S2_XS_MOMENTUM:
+    name: Cross-sectional / 52-week-high momentum
+    kind: selection_filter
+    status: PROVEN
+    evidence:
+      - "Jegadeesh & Titman (1993), Returns to Buying Winners and Selling Losers, Journal of Finance 48(1)"
+      - "George & Hwang (2004), The 52-Week High and Momentum Investing, Journal of Finance 59(5)"
+      - "Ansari & Khan (2012), Momentum anomaly: evidence from India, Managerial Finance 38(2) (India, 1995-2006); https://emerald.com/insight/content/doi/10.1108/03074351211193730/full/html"
+    counter_evidence:
+      - "Daniel & Moskowitz (2016), Momentum Crashes, Journal of Financial Economics 122(2)"
+      - "Barroso & Santa-Clara (2015), Momentum Has Its Moments, Journal of Financial Economics 116(1)"
+    citation_verified: false
+    params: {formation_sessions: 252, skip_sessions: 21, top_fraction: 0.2}
+    # Crash regime: HIGH_VOL after a market drawdown is ineligible (TREND_DOWN|HIGH_VOL, RANGE|HIGH_VOL).
+    eligible_regimes: [TREND_UP|NORMAL_VOL, TREND_DOWN|NORMAL_VOL, RANGE|NORMAL_VOL, TREND_UP|HIGH_VOL]
+  S3_CHANNEL_BREAKOUT:
+    name: Channel (Donchian) breakout
+    kind: strategy
+    status: PROVEN
+    evidence:
+      - "Brock, Lakonishok & LeBaron (1992), Simple Technical Trading Rules and the Stochastic Properties of Stock Returns, Journal of Finance 47(5) (trading-range break)"
+      - "Faith (2007), Way of the Turtle (practitioner)"
+    counter_evidence:
+      - "Sullivan, Timmermann & White (1999), Journal of Finance 54(5): the DJIA edge did not persist out of sample"
+      - "Park & Irwin (2007), What Do We Know About the Profitability of Technical Analysis?, Journal of Economic Surveys (mixed)"
+    citation_verified: false
+    params: {channel_sessions: [20, 55], exit_channel_sessions: [10, 20], stop_atr: 2.0, atr_sessions: 20}  # Turtle: 2N stop, N = 20-day ATR
+    requires: [S1_TSMOM]
+    eligible_regimes: [TREND_UP|NORMAL_VOL, TREND_UP|HIGH_VOL, TREND_DOWN|NORMAL_VOL, TREND_DOWN|HIGH_VOL]
+  S4_SHORT_TERM_REVERSAL:
+    name: Short-term mean reversion inside a long-term trend
+    kind: strategy
+    status: PROVEN
+    evidence:
+      - "Jegadeesh (1990), Evidence of Predictable Behavior of Security Returns, Journal of Finance 45(3)"
+      - "Lehmann (1990), Fads, Martingales, and Market Efficiency, Quarterly Journal of Economics 105(1)"
+      - "Connors & Alvarez (2008), Short Term Trading Strategies That Work (RSI(2), practitioner)"
+    counter_evidence: ["McLean & Pontiff (2016), Does Academic Research Destroy Stock Return Predictability?, Journal of Finance 71(1) (post-publication decay)"]
+    citation_verified: false
+    params: {trend_sma: 200, rsi_period: 2, rsi_entry: 10, exit_sma: 5, max_sessions: 10, short_enabled: false}
+    vehicle: cash_or_futures         # not option buying: theta over a multi-session hold
+    eligible_regimes: [RANGE|NORMAL_VOL, TREND_UP|NORMAL_VOL]
+  S5_ORB:
+    name: Opening-range breakout on stocks in play
+    kind: strategy
+    status: PROVEN
+    evidence:
+      - "Crabel (1990), Day Trading with Short Term Price Patterns and Opening Range Breakout (practitioner)"
+      - "Holmberg, Lonnbark & Lundstrom (2013), Assessing the profitability of intraday opening range breakout strategies, Finance Research Letters 10(1)"
+      - "Zarattini, Barbon & Aziz (2024), A Profitable Day Trading Strategy for the U.S. Equity Market, SSRN (stocks in play only); summary https://www.cxoadvisory.com/individual-investing/intraday-trading-of-overactive-stocks-via-opening-range-breakout/"
+    counter_evidence: ["Independent replications on broad indices report about zero net edge after costs (practitioner): https://www.mql5.com/en/blogs/post/776235"]
+    citation_verified: false
+    # stop_atr 0.1 x ATR(14) as in Zarattini, Barbon & Aziz (2024); the other side of the range is the alternative.
+    params: {or_minutes: [5, 30], min_rel_volume: 1.0, top_n_rel_volume: 20, stop_atr: 0.1, atr_sessions: 14,
+             exit: session_close}
+    eligible_regimes: [TREND_UP|NORMAL_VOL, TREND_UP|HIGH_VOL, TREND_DOWN|NORMAL_VOL, TREND_DOWN|HIGH_VOL]
+  S6_INTRADAY_MOMENTUM:
+    name: Market intraday momentum (first half-hour predicts last half-hour)
+    kind: strategy
+    status: DISABLED                 # D5: needs entries at 15:00, after ideas.yaml entry.last_new_entry_time_ist
+    evidence:
+      - "Gao, Han, Li & Zhou (2018), Market Intraday Momentum, Journal of Financial Economics 129(2); https://www3.nd.edu/~zda/intramom.pdf"
+    citation_verified: false
+    params: {signal_window: "prev_close-09:45", position_window: "15:00-15:30"}
+    eligible_regimes: [TREND_UP|HIGH_VOL, TREND_DOWN|HIGH_VOL, RANGE|HIGH_VOL]
+  R1_VOL_REGIME:
+    name: Volatility regime filter (tool, not a strategy)
+    kind: tool
+    status: PROVEN
+    evidence:
+      - "Moreira & Muir (2017), Volatility-Managed Portfolios, Journal of Finance 72(4)"
+      - "Daniel & Moskowitz (2016), Momentum Crashes, Journal of Financial Economics 122(2)"
+    citation_verified: false
+    # The live values come from config/selection.yaml regime (vix_percentile_lookback, vix_high_percentile);
+    # listed here only to name the source of the HIGH_VOL / NORMAL_VOL dimension.
+    params: {source: "selection.yaml regime.vix_percentile_lookback / vix_high_percentile"}
+    eligible_regimes: [TREND_UP|NORMAL_VOL, TREND_UP|HIGH_VOL, TREND_DOWN|NORMAL_VOL, TREND_DOWN|HIGH_VOL,
+                       RANGE|NORMAL_VOL, RANGE|HIGH_VOL]
+  UNPROVEN:
+    name: No published rule set
+    kind: none
+    status: UNPROVEN
+    evidence: []
+    eligible_regimes: []
+
+# Structural caveat (design section 2.1): index option buyers pay the variance risk premium on average
+# (Carr & Wu 2009, Variance Risk Premiums, Review of Financial Studies 22(3)). Option buying is only a VEHICLE for
+# an underlying strategy that is proven on its own; it is never a strategy in itself.
+
+# MIA idea family -> strategy class. mapping: exact | variant | approximate | none.
+# status is the family's own status: the class status when mapped, UNPROVEN when not.
+families:
+  INTRADAY_BREAKOUT:
+    class: S5_ORB
+    mapping: variant                 # 30-minute OR, 3x bar volume, prior-day level, VWAP, daily MACD/EMA bias
+    status: PROVEN
+    direction_filter: S1_TSMOM       # CE only when S1 is long
+    ineligible_alignment: [AGAINST]
+    vehicle: option_buying
+  INTRADAY_BREAKDOWN:
+    class: S5_ORB
+    mapping: variant
+    status: PROVEN
+    direction_filter: S1_TSMOM       # PE only when S1 is short
+    ineligible_alignment: [AGAINST]
+    vehicle: option_buying
+  STAGED_BREAKOUT:
+    class: UNPROVEN                  # D2: Liquide's reverse-engineered rules; nearest published class is S5
+    mapping: none
+    nearest_class: S5_ORB
+    status: UNPROVEN
+    direction_filter: S1_TSMOM
+    ineligible_alignment: [AGAINST]  # hypothesis from the 2-session hint (CE against a down-trend); 10-year test decides
+    vehicle: option_buying
+  STAGED_BREAKDOWN:
+    class: UNPROVEN
+    mapping: none
+    nearest_class: S5_ORB
+    status: UNPROVEN
+    direction_filter: S1_TSMOM
+    ineligible_alignment: [AGAINST]
+    vehicle: option_buying
+  BREAKOUT:
+    class: S3_CHANNEL_BREAKOUT       # 20-session high/low break
+    mapping: variant
+    status: PROVEN
+    selection_filter: S2_XS_MOMENTUM
+    direction_filter: S1_TSMOM
+    ineligible_alignment: [AGAINST]
+    vehicle: cash
+  PULLBACK:
+    class: S4_SHORT_TERM_REVERSAL    # closest class: EMA20 touch in a stacked EMA trend, not the RSI(2) rule
+    mapping: approximate
+    status: PROVEN
+    selection_filter: S2_XS_MOMENTUM
+    direction_filter: S1_TSMOM
+    ineligible_alignment: [AGAINST]
+    vehicle: cash
+  INDEX_LEVELS:
+    class: UNPROVEN                  # D4: NIFTY 09:30 plan; nearest S5 / prior-day-break; informational until backtested
+    mapping: none
+    nearest_class: S5_ORB
+    status: UNPROVEN
+    vehicle: option_buying

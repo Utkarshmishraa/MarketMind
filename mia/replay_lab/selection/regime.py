@@ -2,6 +2,7 @@
 
 Every value for session S uses daily bars of sessions strictly before S. The labels are features and report
 groupings (e.g. outcome rate when an idea is aligned with vs against the daily trend); they gate nothing.
+T-225 adds only the symbol-volatility helper (ATR/close percentile), used as a peer bucket by the backtest cache.
 """
 from __future__ import annotations
 
@@ -59,6 +60,34 @@ def own_trend_sign(bars_before: list[Bar], config: dict) -> int:
     closes = [b.close for b in bars_before]
     fast, slow = ema(closes, cfg["own_ema_fast"])[-1], ema(closes, cfg["own_ema_slow"])[-1]
     return 1 if closes[-1] > fast > slow else -1 if closes[-1] < fast < slow else 0
+
+
+def atr_percentile(bars_before: list[Bar], lookback: int, period: int) -> float | None:
+    """Percentile (0..1) of the last ATR(period)/close among the last ``lookback`` such ratios, as of the last bar
+    given (T-225 symbol volatility; pass ``before(daily, session)``). None when there are too few bars."""
+    if len(bars_before) < period + 1:
+        return None
+    ratios = [a / b.close for a, b in zip(atr(bars_before, period), bars_before) if b.close > 0][-lookback:]
+    if not ratios:
+        return None
+    window = sorted(ratios)
+    return bisect_left(window, ratios[-1]) / max(len(window) - 1, 1)
+
+
+def atr_percentile_by_bar(daily: list[Bar], lookback: int, period: int) -> list[float | None]:
+    """``atr_percentile(daily[:i + 1], ...)`` for every index i in one pass (ATR is causal). The value at index i
+    is the regime input for the session AFTER bar i; callers pick the last bar strictly before their session."""
+    out: list[float | None] = []
+    valid: list[float] = []
+    for i, (bar, value) in enumerate(zip(daily, atr(daily, period))):
+        if bar.close > 0:
+            valid.append(value / bar.close)
+        if i + 1 < period + 1 or not valid:
+            out.append(None)
+            continue
+        window = sorted(valid[-lookback:])
+        out.append(bisect_left(window, valid[-1]) / max(len(window) - 1, 1))
+    return out
 
 
 def vix_state(vix_daily: list[Bar], session: date, config: dict) -> dict:

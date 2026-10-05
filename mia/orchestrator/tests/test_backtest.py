@@ -27,7 +27,8 @@ def test_config_carries_blackout_rate_limit_and_periods():
     fetch = CONFIG["fetch"]
     assert fetch["blackout_ist"] == {"start": "08:45", "end": "15:45"}
     assert 0 < fetch["rate_limit_per_second"] < 3          # below Kite's 3 requests/second
-    assert fetch["intervals"]["5minute"]["days"] == 730 and fetch["intervals"]["minute"]["days"] == 60
+    # T-225 (R-071): 10 years of 5-minute bars, 2 years of 1-minute bars (D7 recommendation)
+    assert fetch["intervals"]["5minute"]["days"] == 3650 and fetch["intervals"]["minute"]["days"] == 730
     assert fetch["intervals"]["5minute"]["chunk_days"] <= 100 and fetch["intervals"]["minute"]["chunk_days"] <= 60
     gate = RISK["idea_gate"]
     assert "historical_expectancy" in gate["checks"]["OPTION"]
@@ -114,8 +115,10 @@ def _catalogue(root: Path, names=("AAA", "BBB")):
 
 def test_fetch_stops_at_the_blackout_and_resumes(tmp_path):
     _catalogue(tmp_path)
-    config = {**CONFIG, "fetch": {**CONFIG["fetch"], "rate_limit_per_second": 1000, "order": ["day"],
-                                  "intervals": {"day": {"days": 30, "chunk_days": 1900}}}}
+    # Legacy one-file-per-symbol storage (the gzip_yearly path has its own test in test_backtest_gate_cache.py).
+    config = {**CONFIG, "data": {**CONFIG["data"], "storage": "json"},
+              "fetch": {**CONFIG["fetch"], "rate_limit_per_second": 1000, "order": ["day"],
+                        "intervals": {"day": {"days": 30, "chunk_days": 1900}}}}
     # Starts 08:44:58 IST; every request advances the clock 1 s, so the blackout begins mid-run.
     clock = [ist(2026, 10, 5, 8, 44, 58).timestamp()]
     now = lambda: datetime.fromtimestamp(clock[0], timezone.utc)
