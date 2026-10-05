@@ -42,7 +42,7 @@ def other(idea_id, events, kind="OPTION", silent=(), entry=20.0, lot=100):
 def test_risk_yaml_keeps_engine_keys_and_adds_the_user_limits():
     assert CONFIG["trading"]["max_risk_per_trade_rupees"] == 1500  # user decision 5 Oct 2026
     assert CONFIG["trading"]["max_daily_loss_rupees"] == 2500
-    assert CONFIG["idea_gate"]["mode"] == "annotate" and CONFIG["idea_gate"]["lots"] == 1
+    assert CONFIG["idea_gate"]["mode"] in ("annotate", "enforce") and CONFIG["idea_gate"]["lots"] == 1
     assert RiskEngine()._config["entry"]["min_risk_reward"] == CONFIG["entry"]["min_risk_reward"]
 
 
@@ -56,7 +56,7 @@ def test_swiggy_card_blocks_on_reward_risk_and_rupee_risk():
     assert checks["per_trade_risk"]["status"] == "FAIL" and checks["per_trade_risk"]["value"] == 2464.02
     assert checks["per_trade_risk"]["limit"] == 1500
     assert any("Reward : risk" in r for r in result["reasons"]) and any("Risk per trade" in r for r in result["reasons"])
-    assert result["config_source"]["version"] == VERSION and result["config_source"]["mode"] == "annotate"
+    assert result["config_source"]["version"] == VERSION and result["config_source"]["mode"] == CONFIG["idea_gate"]["mode"]
 
 
 def test_good_idea_passes_while_quote_checks_stay_listed_as_unavailable():
@@ -183,7 +183,7 @@ def test_inbox_items_carry_the_verdict_and_config_exposes_the_limits(tmp_path: P
         assert checks["per_trade_risk"]["value"] == 3150 and checks["risk_reward"]["value"] == 1.0
         assert checks["daily_loss_remaining"]["status"] == "UNAVAILABLE"
         limits = client.get("/api/orchestrator/ideas/config").json()["risk_limits"]
-        assert limits["max_risk_per_trade_rupees"] == 1500 and limits["idea_gate"]["mode"] == "annotate"
+        assert limits["max_risk_per_trade_rupees"] == 1500 and limits["idea_gate"]["mode"] in ("annotate", "enforce")
         assert limits["config_version"] == VERSION
 
         def broken(*_):
@@ -192,3 +192,31 @@ def test_inbox_items_carry_the_verdict_and_config_exposes_the_limits(tmp_path: P
         response = client.get("/api/orchestrator/inbox")
         assert response.status_code == 200
         assert response.json()["items"][0]["risk_gate"]["verdict"] == "UNAVAILABLE"
+
+
+def test_enforce_mode_requires_an_override_reason_to_approve_a_blocked_idea(tmp_path):
+    """T-198: with idea_gate.mode enforce, approving a BLOCKed idea needs a written reason; it is recorded."""
+    from fastapi.testclient import TestClient
+
+    from orchestrator.api import create_app
+    from orchestrator.ideas import risk_gate
+    from orchestrator.ideas.store import IdeaStore
+    from orchestrator.tests.test_runtime import make_settings
+
+    risk, _ = risk_gate.load_config()
+    assert risk["idea_gate"]["mode"] == "enforce"
+    settings = make_settings(tmp_path / "orchestrator.sqlite3", insight=False)
+    store = IdeaStore(settings.database_path, "LIVE")
+    store.initialize()
+    contract = {"label": "X 27 OCT 100 CE", "lot_size": 1000, "option_type": "CE", "tradingsymbol": "X26OCT100CE"}
+    store.inbox.accept(event_id="blocked-1", source="IDEAS", category="OPTION_IDEA", title="NEW IDEA · X",
+                       message="SIMULATED test idea", symbol="X", event_at="2026-10-05T10:30:00+05:30",
+                       payload={"idea_id": "i-blocked", "kind": "OPTION", "event_type": "IDEA", "price": 10.0,
+                                "contract": contract, "detail": {"stop": 8.0, "targets": [10.5, 11.0, 12.0]}})
+    with TestClient(create_app(settings)) as client:
+        refused = client.post("/api/orchestrator/inbox/blocked-1/approve", json={"note": ""})
+        assert refused.status_code == 409 and "override reason" in refused.json()["detail"]
+        ok = client.post("/api/orchestrator/inbox/blocked-1/approve",
+                         json={"override_reason": "SIMULATED: testing the override path"})
+        assert ok.status_code == 200
+        assert store.inbox.get("blocked-1")["decision_note"].startswith("OVERRIDE of risk gate BLOCK")

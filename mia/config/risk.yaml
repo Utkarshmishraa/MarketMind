@@ -45,8 +45,11 @@ session_rules:
 idea_gate:
   # annotate: the verdict (PASS / BLOCK / UNAVAILABLE) and its reasons are shown on the card; nothing is hidden
   #           and approval routing is unchanged (a BLOCK card's button reads "Approve anyway").
-  # enforce:  phase 2 — only PASS ideas reach approval. NOT implemented in inbox routing yet; behaves as annotate.
-  mode: annotate
+  # enforce:  phase 2 (T-198) — BLOCKed ideas are not pending approval; approving one needs an override reason.
+  # T-198 (user, 5 Oct "wrap up T-198"): enforce = BLOCKed ideas are not pending approval; approving one needs a
+  # written override reason (min_override_chars). annotate = show the verdict only.
+  mode: enforce
+  min_override_chars: 10
   lots: 1                         # lots assumed for every rupee check (decision support only; no order sizing)
   market_open_ist: "09:15"        # session start (HH:MM, IST) that opening_session_no_trade_minutes counts from
   entry_events: [NEW_IDEA, IDEA, ACTIVATED, WATCHLIST]   # events the gate evaluates; every other event gets N/A

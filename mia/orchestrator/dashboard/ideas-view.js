@@ -485,10 +485,10 @@
     if (lastInbox) renderInbox(lastInbox);
   }
 
-  async function decide(item, action, row) {
+  async function decide(item, action, row, overrideReason = '') {
     try {
     const response = await fetch(`/api/orchestrator/inbox/${encodeURIComponent(item.event_id)}/${action}?mode=${mode}`,
-      {method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify({note: ''})});
+      {method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify({note: '', override_reason: overrideReason})});
     const data = await window.readMarketJson(response);
     row.querySelector('.inbox-state').textContent = response.ok ? data.status + (data.forward_status ? ` · ${data.forward_status}` : '') : (data.detail || 'failed');
     if (response.ok) row.querySelectorAll('button').forEach(b => { b.disabled = true; });
@@ -665,13 +665,25 @@
   function renderInbox(data) {
     lastInbox = data;
     const items = data.items.filter(i => itemSegment(i) === segment);
-    const pending = data.pending_by_segment?.[segment] ?? items.filter(i => i.status === 'PENDING_APPROVAL').length;
+    // T-198: with idea_gate.mode 'enforce' (risk.yaml) BLOCKed ideas are not pending approval; they sit in their
+    // own 'Blocked by risk gate' list and approving one needs a written override reason.
+    const enforce = riskLimits?.idea_gate?.mode === 'enforce';
+    const gateBlocked = i => enforce && i.status === 'PENDING_APPROVAL' && i.risk_gate?.verdict === 'BLOCK';
+    const blockedCount = items.filter(gateBlocked).length;
+    const pending = Math.max(0, (data.pending_by_segment?.[segment] ?? items.filter(i => i.status === 'PENDING_APPROVAL').length) - blockedCount);
     const controls = el('div', 'inbox-controls');
     CATEGORIES.forEach(([key, text]) => {
       const count = key === 'ALL' ? items.length : key === 'MATCH'
         ? items.filter(i => i.title.includes('matches external')).length
         : items.filter(i => i.category === key).length;
       if (!count && key !== 'ALL') return;
+      if (key === 'ALL' && enforce && blockedCount) {
+        const chip = el('button', `btn inbox-filter${inboxCategory === 'GATE_BLOCKED' ? ' is-on' : ''}`, `Blocked by risk gate ${blockedCount}`);
+        chip.type = 'button';
+        chip.title = 'Ideas the risk gate blocks (limits from risk.yaml). Not pending approval; approving one needs a reason.';
+        chip.addEventListener('click', () => { inboxCategory = 'GATE_BLOCKED'; renderInbox(lastInbox); });
+        controls.appendChild(chip);
+      }
       const chip = el('button', `btn inbox-filter${inboxCategory === key ? ' is-on' : ''}`, `${text} ${count}`);
       chip.type = 'button';
       chip.addEventListener('click', () => { inboxCategory = key; renderInbox(lastInbox); });
@@ -682,14 +694,15 @@
     order.title = inboxOrder === 'timeline' ? 'Ordered by session timeline · click for newest first' : 'Newest first · click for session timeline';
     order.addEventListener('click', () => { inboxOrder = inboxOrder === 'timeline' ? 'newest' : 'timeline'; renderInbox(lastInbox); });
     controls.appendChild(order);
-    inbox.replaceChildren(el('h3', null, `${segment === 'STOCK' ? 'Stock' : 'F&O'} approval inbox · ${pending} pending`),
+    inbox.replaceChildren(el('h3', null, `${segment === 'STOCK' ? 'Stock' : 'F&O'} approval inbox · ${pending} pending${enforce && blockedCount ? ` · ${blockedCount} blocked by risk gate` : ''}`),
       Object.assign(el('p', 'inbox-note', mode === 'replay' ? 'TEST · never forwarded'
         : data.forwarding_enabled ? 'Telegram forwarding ON' : 'Telegram forwarding OFF · approval recorded only'), {
         title: mode === 'replay' ? 'TEST items can be approved for review but are never forwarded to Telegram.'
           : data.forwarding_enabled ? 'Approved items are forwarded to the Telegram notifier.'
             : 'Forwarding is controlled by NOTIFICATION_FORWARDING_ENABLED and is OFF.'}), controls);
-    const chosen = items.filter(i => inboxCategory === 'ALL' || (inboxCategory === 'MATCH'
-      ? i.title.includes('matches external') : i.category === inboxCategory));
+    const chosen = items.filter(i => inboxCategory === 'GATE_BLOCKED' ? gateBlocked(i)
+      : gateBlocked(i) ? false
+        : inboxCategory === 'ALL' || (inboxCategory === 'MATCH' ? i.title.includes('matches external') : i.category === inboxCategory));
     if (!chosen.length) inbox.appendChild(el('p', 'idea-empty', segment === 'STOCK'
       ? 'No stock notifications yet.' : 'No F&O notifications yet.'));
     const stamp = i => i.event_at || i.received_at;
@@ -708,7 +721,21 @@
         if (blocked) approve.title = `Risk gate BLOCK:\n${(item.risk_gate.reasons || []).join('\n')}`;
         const reject = el('button', 'btn', 'Reject');
         approve.type = reject.type = 'button';
-        approve.addEventListener('click', () => decide(item, 'approve', row));
+        if (blocked && enforce) {
+          approve.textContent = 'Approve anyway…';
+          approve.addEventListener('click', () => {
+            if (row.querySelector('.override-box')) return;
+            const box = el('div', 'override-box');
+            const input = el('input');
+            input.type = 'text'; input.maxLength = 500; input.placeholder = 'Why approve despite the risk gate? (required)';
+            const confirm = el('button', 'btn gate-override', 'Confirm override');
+            confirm.type = 'button';
+            confirm.addEventListener('click', () => decide(item, 'approve', row, input.value.trim()));
+            box.append(input, confirm);
+            actions.after(box);
+            input.focus();
+          });
+        } else approve.addEventListener('click', () => decide(item, 'approve', row));
         reject.addEventListener('click', () => decide(item, 'reject', row));
         actions.append(approve, reject);
       }

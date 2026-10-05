@@ -28,6 +28,8 @@ DISCLAIMER = ("Decision support only — not investment advice. Ideas are rule-b
 
 class Decision(BaseModel):
     note: str = Field(default="", max_length=500)
+    # T-198: approving an idea the risk gate BLOCKs (idea_gate.mode: enforce) needs a written reason.
+    override_reason: str = Field(default="", max_length=500)
 
 
 class ReplayRun(BaseModel):
@@ -320,6 +322,26 @@ def build_router(config, service: IdeasService, live: IdeaStore) -> APIRouter:
 
     @router.post("/api/orchestrator/inbox/{event_id}/approve")
     async def approve(event_id: str, mode: str = "live", body: Decision | None = None):
+        body = body or Decision()
+        from orchestrator.ideas import risk_gate
+        risk, _ = risk_gate.load_config()
+        gate = risk.get("idea_gate") if isinstance(risk.get("idea_gate"), dict) else {}
+        if gate.get("mode") == "enforce":
+            store = store_for(mode)
+            item = store.inbox.get(event_id)
+            if item is not None:
+                annotated = [dict(item)]
+                await annotate_gate(store, annotated, mode)
+                verdict = annotated[0].get("risk_gate") or {}
+                if verdict.get("verdict") == "BLOCK":
+                    minimum = int(gate.get("min_override_chars") or 10)
+                    reason = body.override_reason.strip()
+                    if len(reason) < minimum:
+                        raise HTTPException(409, "Risk gate BLOCK: " + "; ".join(verdict.get("reasons") or [])
+                                            + f". Approving needs an override reason (at least {minimum} characters).")
+                    note = (f"OVERRIDE of risk gate BLOCK ({'; '.join(verdict.get('reasons') or [])}): {reason}"
+                            + (f" | {body.note}" if body.note else ""))
+                    body = Decision(note=note[:500])
         result = decide(event_id, mode, True, body)
         if mode == "live" and result.get("category") == "STOCK_IDEA":
             await _queue_equity_handoff(result, service, live)
