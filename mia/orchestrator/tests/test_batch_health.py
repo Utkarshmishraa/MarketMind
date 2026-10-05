@@ -84,8 +84,9 @@ def test_operations_accepts_batch_services_and_filters_alerts(tmp_path):
     ops.accept(_record("a", "BATCH_SCHEDULER", "batch_job_failed", {"level": "ERROR", "fields": {"job": "x"}}))
     ops.accept(_record("b", "MARKET_EVENTS", "market_events_source_unavailable", {"level": "WARNING"}))
     ops.accept(_record("c", "TRACKER", "http_request", {"status": 200}))
+    ops.accept(_record("d", "INSIGHT_DATA", "http_request", {"status": 200}))  # :8004 telemetry was rejected too
     assert {e["event"] for e in ops.events(BATCH_ALERT_EVENTS)} == {"batch_job_failed", "market_events_source_unavailable"}
-    assert len(ops.events()) == 3
+    assert len(ops.events()) == 4
     app = FastAPI()
     app.include_router(ops.router())
     body = TestClient(app).get("/api/operations/events", params={"event": "batch_job_failed"}).json()

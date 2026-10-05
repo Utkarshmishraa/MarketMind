@@ -13,7 +13,7 @@ from market_observability.client import sanitize
 
 # Long-running services plus the after-close batch processes (T-216: batch telemetry was rejected as an
 # unknown service, so a failed nightly job never reached the collector).
-SERVICES = frozenset({'ATHENA', 'ORCHESTRATOR', 'TRACKER', 'NOTIFIER', 'CLIENT', 'INSIGHT',
+SERVICES = frozenset({'ATHENA', 'ORCHESTRATOR', 'TRACKER', 'NOTIFIER', 'CLIENT', 'INSIGHT', 'INSIGHT_DATA',
                       'BATCH_SCHEDULER', 'MARKET_EVENTS', 'INSIGHT_ARCHIVE', 'BACKTEST'})
 # Batch events that surface as incidents (ERROR) or warnings on the Batch page / Operations tab.
 BATCH_ALERT_EVENTS = ('batch_job_failed', 'market_events_source_unavailable', 'market_events_ban_push_failed')
