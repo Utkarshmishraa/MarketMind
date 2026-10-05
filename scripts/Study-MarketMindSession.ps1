@@ -9,7 +9,9 @@
   no quantities, prices, P&L, account ids or tokens) is written into the checkout.
 #>
 [CmdletBinding()]
-param([string]$Distro = 'Ubuntu-22.04', [string]$File = '', [switch]$NoLive, [switch]$Yes)
+param([string]$Distro = 'Ubuntu-22.04', [string]$File = '', [switch]$NoLive, [switch]$Yes, [switch]$Publish)
+# -Publish (used by the 16:15 scheduled task, see Install-StudySchedule.ps1): commit ONLY the report folder and push
+# it to develop through the normal pre-push release gate, so the developers get the study without anyone clicking.
 $ErrorActionPreference = 'Continue'
 function Done($code) { Write-Host ''; if (-not $Yes) { [void](Read-Host 'Press Enter to close') }; exit $code }
 function Fail($msg) { Write-Host "  $msg" -ForegroundColor Red; Write-Host '  Send this window''s text to the developers.' -ForegroundColor Red; Done 1 }
@@ -42,6 +44,13 @@ $ist = [TimeZoneInfo]::ConvertTimeBySystemTimeZoneId([DateTime]::UtcNow, 'India 
 $today = $ist.ToString('yyyy-MM-dd')
 $folder = Join-Path ([Environment]::GetFolderPath('Desktop')) 'MarketMind-Sessions'
 Write-Host "`n  MarketMind session study`n" -ForegroundColor White
+if ($Publish) {
+  if ($ist.DayOfWeek -in 'Saturday', 'Sunday') { Write-Host '  Weekend: no session to study.'; Done 0 }
+  $branch = (& git -C $root rev-parse --abbrev-ref HEAD).Trim()
+  if ($branch -ne 'develop') { Fail "Publishing needs the develop branch (this checkout is on '$branch')." }
+  & git -C $root pull --ff-only --quiet origin develop
+  if ($LASTEXITCODE -ne 0) { Fail 'git pull failed (local changes?). Nothing was published.' }
+}
 
 # 1. The session file: today's newest export, or export today's session now.
 if (-not $File) {
@@ -90,6 +99,19 @@ if ($code -ne 0 -or -not (Test-Path (Join-Path $dest 'REPORT.md'))) { Fail "Repo
 
 $rel = "evidence/sessions/$sessionDate-$sessionHost"
 Write-Host "`n  [OK] $dest\REPORT.md and summary.json" -ForegroundColor Green
+if ($Publish) {
+  # Only the report folder is committed (aggregates; personal trades as counts). Push goes through the release gate.
+  & git -C $root config core.hooksPath .githooks
+  & git -C $root add -- $rel
+  & git -C $root commit --quiet -m "Session study $sessionDate ($sessionHost): aggregate report (automatic, T-230)" -- $rel
+  if ($LASTEXITCODE -ne 0) { Write-Host '  Nothing new to commit (report unchanged).' -ForegroundColor Gray; Done 0 }
+  for ($try = 1; $try -le 2; $try++) {
+    & git -C $root push --quiet origin develop
+    if ($LASTEXITCODE -eq 0) { Write-Host "  [OK] Published $rel to GitHub (develop)." -ForegroundColor Green; Done 0 }
+    & git -C $root pull --rebase --quiet origin develop
+  }
+  Fail 'Push failed (release gate or network). The report is committed locally; run this again later.'
+}
 Write-Host '  Next step:' -ForegroundColor Cyan
 Write-Host "  Ask Claude to review $rel/REPORT.md, commit only that folder and push." -ForegroundColor Cyan
 Write-Host '  (The session .tgz stays on this machine: never commit or share it.)' -ForegroundColor Gray

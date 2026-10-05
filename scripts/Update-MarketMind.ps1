@@ -98,5 +98,7 @@ foreach ($page in 'http://127.0.0.1:3000/news', 'http://127.0.0.1:4173/', 'http:
 }
 # Desktop icons: new ones (e.g. Export/Import MarketMind Session) appear after an update, no Repair needed.
 & powershell.exe -NoProfile -ExecutionPolicy Bypass -File (Join-Path $root 'scripts\Install-DesktopLauncher.ps1') | Out-Null
+# T-230: the evening study publishes itself (weekdays 16:15 IST), so nobody has to carry files between machines.
+& powershell.exe -NoProfile -ExecutionPolicy Bypass -File (Join-Path $root 'scripts\Install-StudySchedule.ps1') | Out-Null
 if ($bad) { Write-Host "  $bad check(s) failed from Windows. Send this window's text (and 'wsl -u root -- marketmind verify') to the developers." -ForegroundColor Red; Done 1 }
 Done 0

@@ -1,0 +1,36 @@
+#Requires -Version 5.1
+<#
+.SYNOPSIS
+  Registers the Windows scheduled task "MarketMind Evening Study" for the signed-in user: weekdays at 16:15 IST it
+  runs Study-MarketMindSession.ps1 -Yes -Publish (export today's session, import it into a study folder in WSL,
+  build the aggregate report, commit ONLY evidence/sessions/<date>-<host>/ and push it to develop through the
+  release gate). Idempotent; run by Update MarketMind. Remove with -Remove.
+  Runs only while this Windows user is signed in (no stored password).
+#>
+[CmdletBinding()]
+param([switch]$Remove, [string]$At = '16:15')
+$ErrorActionPreference = 'Stop'
+$name = 'MarketMind Evening Study'
+$root = (Resolve-Path (Join-Path $PSScriptRoot '..')).Path
+if ($Remove) { Unregister-ScheduledTask -TaskName $name -Confirm:$false -ErrorAction SilentlyContinue; Write-Host "[OK] removed $name"; exit 0 }
+# Only the live machine(s) listed in deploy/live-machines.txt publish a study; anywhere else the task is removed.
+$live = @(Get-Content (Join-Path $root 'deploy\live-machines.txt') -ErrorAction SilentlyContinue |
+          Where-Object { $_ -and -not $_.StartsWith('#') } | ForEach-Object { $_.Trim().ToUpper() })
+if ($live -notcontains $env:COMPUTERNAME.ToUpper()) {
+  Unregister-ScheduledTask -TaskName $name -Confirm:$false -ErrorAction SilentlyContinue
+  Write-Host "[--] $name not installed: $env:COMPUTERNAME is not listed in deploy\live-machines.txt" -ForegroundColor Gray
+  exit 0
+}
+# The trigger is in local time: convert 16:15 IST to this machine's clock.
+$ist = [TimeZoneInfo]::FindSystemTimeZoneById('India Standard Time')
+$istAt = [DateTime]::ParseExact($At, 'HH:mm', $null)
+$local = [TimeZoneInfo]::ConvertTime([DateTime]::SpecifyKind($istAt, 'Unspecified'), $ist, [TimeZoneInfo]::Local)
+$script = Join-Path $root 'scripts\Study-MarketMindSession.ps1'
+$action = New-ScheduledTaskAction -Execute 'powershell.exe' -WorkingDirectory $root `
+  -Argument "-NoProfile -ExecutionPolicy Bypass -WindowStyle Minimized -File `"$script`" -Yes -Publish"
+$trigger = New-ScheduledTaskTrigger -Weekly -DaysOfWeek Monday, Tuesday, Wednesday, Thursday, Friday -At $local
+$settings = New-ScheduledTaskSettingsSet -StartWhenAvailable -ExecutionTimeLimit (New-TimeSpan -Hours 1) -MultipleInstances IgnoreNew
+$principal = New-ScheduledTaskPrincipal -UserId "$env:USERDOMAIN\$env:USERNAME" -LogonType Interactive -RunLevel Limited
+Register-ScheduledTask -TaskName $name -Action $action -Trigger $trigger -Settings $settings -Principal $principal `
+  -Description 'Export today''s MarketMind session, build the aggregate study report and publish only that report (T-230).' -Force | Out-Null
+Write-Host "[OK] ${name}: weekdays $At IST ($($local.ToString('HH:mm')) local), runs Study-MarketMindSession.ps1 -Publish" -ForegroundColor Green
