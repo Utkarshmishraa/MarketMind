@@ -2,6 +2,7 @@
 
 import { useState, useEffect, useCallback } from 'react';
 import PageFrame from '@/components/sections/PageFrame';
+import DataSourceSelector from '@/components/DataSourceSelector';
 import styles from './settings.module.css';
 import {
 getBrokerAccounts,
@@ -3250,6 +3251,14 @@ required
         </form>
       </div>
     )}
+  </section>
+
+  {/* T-192: market-data source per data family (Insight data service selection) */}
+  <section className={styles.section} aria-labelledby="data-sources-title">
+    <div id="data-sources-title" className="panel-title" style={{ marginBottom: 4 }}>
+      Market data sources
+    </div>
+    <DataSourceSelector />
   </section>
 
   {/* Mutual Funds */}

@@ -7,6 +7,7 @@ import PageHeader, {StatusPill} from './ui/PageHeader';
 import IconButton from './ui/IconButton';
 import styles from './dashboard/Dashboard.module.css';
 import IndexStrip from './dashboard/IndexStrip';
+import DataSourceSelector from './DataSourceSelector';
 import HeaderStats from './dashboard/HeaderStats';
 import Heatmap from './dashboard/Heatmap';
 import Movers from './dashboard/Movers';
@@ -111,6 +112,7 @@ export default function SignalHeatmapDashboard() {
       {(scanError || scan.error) && <p className={styles.alert} role="alert">{scanError || scan.error}</p>}
 
       <IndexStrip feed={insight} selected={selected} onSelect={setSelected} hover={hover} />
+      <DataSourceSelector compact />
 
       <div className={styles.body}>
         <Heatmap key={selected} universe={universe} sectors={stats.sectors} hover={hover} onOpen={setResearchSymbol}
