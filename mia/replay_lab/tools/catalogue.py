@@ -56,27 +56,52 @@ def _by_underlying() -> dict[str, list[Contract]]:
 
 def download_index_members() -> list[Path]:
     """Index member lists from replay_lab/settings.yaml `catalogue.index_members` (no Kite login needed)."""
-    import yaml
-    settings = yaml.safe_load((Path(__file__).resolve().parents[1] / "settings.yaml").read_text(encoding="utf-8"))
-    cfg = (settings or {}).get("catalogue") or {}
+    cfg = _catalogue_settings()
     written = []
     CATALOGUE_DIR.mkdir(parents=True, exist_ok=True)
     with httpx.Client(timeout=60, headers={"User-Agent": cfg.get("user_agent", "MarketMind")}) as client:
         for name, url in (cfg.get("index_members") or {}).items():
-            response = client.get(url)
-            response.raise_for_status()
-            rows = [{"symbol": r["Symbol"].strip(), "isin": r["ISIN Code"].strip(), "industry": r["Industry"].strip(),
-                     "company": r["Company Name"].strip()}
-                    for r in csv.DictReader(io.StringIO(response.text)) if r.get("Symbol")]
-            if not rows:
-                raise SystemExit(f"{url} returned no members; keeping the existing file")
-            path = CATALOGUE_DIR / f"{name}.json"
-            tmp = path.with_suffix(".tmp")
-            tmp.write_text(json.dumps({"source": url, "fetched_at": datetime.now(timezone.utc).isoformat(),
-                                       "rows": rows}), encoding="utf-8")
-            tmp.replace(path)
-            print(f"Saved {len(rows)} members to {path}")
-            written.append(path)
+            written.append(_save_members(client, name, url))
+    return written
+
+
+def _catalogue_settings() -> dict:
+    import yaml
+    settings = yaml.safe_load((Path(__file__).resolve().parents[1] / "settings.yaml").read_text(encoding="utf-8"))
+    return (settings or {}).get("catalogue") or {}
+
+
+def _save_members(client: httpx.Client, name: str, url: str) -> Path:
+    response = client.get(url)
+    response.raise_for_status()
+    rows = [{"symbol": r["Symbol"].strip(), "isin": r["ISIN Code"].strip(), "industry": r["Industry"].strip(),
+             "company": r["Company Name"].strip()}
+            for r in csv.DictReader(io.StringIO(response.text.lstrip(chr(0xFEFF)))) if r.get("Symbol")]
+    if not rows:
+        raise SystemExit(f"{url} returned no members; keeping the existing file")
+    path = CATALOGUE_DIR / f"{name}.json"
+    tmp = path.with_suffix(".tmp")
+    tmp.write_text(json.dumps({"source": url, "fetched_at": datetime.now(timezone.utc).isoformat(),
+                               "rows": rows}), encoding="utf-8")
+    tmp.replace(path)
+    print(f"Saved {len(rows)} members to {path}")
+    return path
+
+
+def download_cap_bucket_members() -> list[Path]:
+    """T-018 (display only): NIFTY 100 / Midcap 150 / Smallcap 250 lists from `catalogue.cap_buckets`.
+
+    Best-effort: a failed list keeps its previous file and never stops the rest of the catalogue job (the stock
+    cards then say "cap bucket unknown")."""
+    cfg = _catalogue_settings()
+    written = []
+    CATALOGUE_DIR.mkdir(parents=True, exist_ok=True)
+    with httpx.Client(timeout=60, headers={"User-Agent": cfg.get("user_agent", "MarketMind")}) as client:
+        for entry in cfg.get("cap_buckets") or []:
+            try:
+                written.append(_save_members(client, entry["name"], entry["url"]))
+            except (httpx.HTTPError, KeyError, SystemExit) as exc:
+                print(f"cap bucket list {entry.get('name')}: {type(exc).__name__}; keeping the existing file")
     return written
 
 
@@ -90,4 +115,5 @@ def option_underlyings() -> set[str]:
 
 if __name__ == "__main__":
     download_index_members()
+    download_cap_bucket_members()
     asyncio.run(download())

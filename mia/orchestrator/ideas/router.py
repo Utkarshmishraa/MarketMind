@@ -89,6 +89,13 @@ def build_router(config, service: IdeasService, live: IdeaStore) -> APIRouter:
     async def scan_status():
         return service.state
 
+    @router.get("/api/orchestrator/ideas/stock-profiles")
+    async def stock_profiles(symbols: str = Query(default="", max_length=4000)):
+        # T-018: sector + market-cap bucket for stock cards (display only; cached niftyindices lists, no network).
+        from orchestrator.ideas.stock_profile import stock_profiles as profiles
+        wanted = [s for s in symbols.split(",") if s.strip()][:200]
+        return await asyncio.to_thread(profiles, wanted)
+
     @router.get("/api/orchestrator/ideas")
     async def ideas(mode: str = "live", status: str | None = None, limit: int = Query(default=100, ge=1, le=500),
                     notified_only: bool = False, segment: str | None = None, session: date | None = None):

@@ -113,6 +113,37 @@
   }
   const ideaSegment = idea => idea.segment || (idea.kind === 'OPTION' ? 'FNO' : 'STOCK');
   const itemSegment = item => item.segment || (item.category === 'STOCK_IDEA' ? 'STOCK' : 'FNO');
+  // T-018: sector (industry) and market-cap bucket on stock cards, from /ideas/stock-profiles (cached official
+  // niftyindices member lists; display only). Unknown values show "—" / "cap bucket unknown", never a guess.
+  const profiles = new Map();
+  let profileNote = '', profilesComplete = false;
+  async function loadProfiles(symbols) {
+    if (!profilesComplete) profiles.clear();   // lists not cached yet: ask again on the next refresh
+    const wanted = [...new Set(symbols.filter(Boolean).map(s => String(s).toUpperCase()))].filter(s => !profiles.has(s));
+    for (let i = 0; i < wanted.length; i += 150) {
+      try {
+        const response = await fetch(`/api/orchestrator/ideas/stock-profiles?symbols=${encodeURIComponent(wanted.slice(i, i + 150).join(','))}`);
+        if (!response.ok) return;
+        const data = await response.json();
+        profilesComplete = Boolean(data.cap_bucket_available);
+        profileNote = data.cap_bucket_available ? 'Market-cap bucket from NIFTY 100 / Midcap 150 / Smallcap 250 membership (SEBI/AMFI ranking: 1-100 large, 101-250 mid, 251+ small; Micro = outside the Smallcap 250)'
+          : `Cap bucket unknown: index member lists not cached yet (${(data.missing || []).join(', ')})`;
+        Object.entries(data.profiles || {}).forEach(([symbol, profile]) => profiles.set(symbol, profile));
+      } catch { return; }
+    }
+  }
+  function profileChips(symbol) {
+    const p = profiles.get(String(symbol || '').toUpperCase()) || {};
+    const sector = el('span', 'idea-chip idea-sector', p.industry || 'Sector —');
+    sector.title = p.industry ? `Sector (NSE industry)${p.company ? ` · ${p.company}` : ''}` : 'Sector unknown';
+    const cap = el('span', 'idea-chip idea-cap', p.cap_bucket ? `${p.cap_bucket} cap` : 'cap bucket unknown');
+    cap.title = profileNote || 'Market-cap bucket unavailable';
+    return [sector, cap];
+  }
+  const stockSymbols = () => [
+    ...lastIdeas.filter(i => i.kind !== 'OPTION').map(i => i.symbol),
+    ...['buy', 'sell'].flatMap(key => (lastTop?.stocks?.[key] || []).map(r => r.symbol)),
+    ...(lastInbox?.items || []).filter(i => itemSegment(i) === 'STOCK' && !i.payload?.contract).map(i => i.payload?.symbol)];
   const banner = el('div', 'ideas-banner');
   const report = el('div', 'ideas-report');
   const pendingDetails = el('details', 'ideas-watch-details');
@@ -309,6 +340,7 @@
     chips.append(el('span', 'idea-status', `${idea.status}${last?.type ? ` · ${last.type.replaceAll('_', ' ')}` : ''}`),
       el('span', `idea-notify ${notified(idea) ? 'is-notified' : 'is-tracked'}`, notified(idea) ? 'INBOX EVENT' : 'TRACKED ONLY'));
     if (idea.horizon) chips.appendChild(el('span', 'idea-chip', idea.horizon.replaceAll('_', ' ')));
+    if (idea.kind !== 'OPTION') chips.append(...profileChips(idea.symbol));
     if (targetHit(idea) && !/^TARGET(?:_\d+)?_HIT$/.test(last?.type || '')) {
       const target = idea.events.filter(e => /^TARGET(?:_\d+)?_HIT$/.test(e.type)).at(-1);
       chips.appendChild(el('span', 'idea-target', `Recorded ${target.type.replaceAll('_', ' ')}`));
@@ -413,7 +445,9 @@
       const buy = r.side === 'BUY';
       const chip = el('span', `pending-chip is-watch ${buy ? 'is-buy' : 'is-sell'}`,
         `${buy ? '▲ BUY' : '▼ SELL'} ${r.symbol} ${buy ? 'above' : 'below'} ${money(r.trigger)} · ${r.distance_atr} ATR away`);
-      chip.title = [r.company, r.industry, `scan ${r.as_of}`, ...(r.reasons || [])].filter(Boolean).join(' · ');
+      const p = profiles.get(String(r.symbol || '').toUpperCase()) || {};
+      chip.textContent += ` · ${r.industry || p.industry || 'Sector —'} · ${p.cap_bucket ? `${p.cap_bucket} cap` : 'cap bucket unknown'}`;
+      chip.title = [r.company, r.industry, `scan ${r.as_of}`, ...(r.reasons || []), profileNote].filter(Boolean).join(' · ');
       list.appendChild(chip);
     });
     pendingStrip.appendChild(list);
@@ -679,6 +713,7 @@
     if (personal && c?.option_type) head.appendChild(el('span', 'idea-side', `${pay.side || 'BUY'} ${c.option_type} · personal trade`));
     else if (c?.option_type) head.appendChild(el('span', 'idea-side', `BUY ${c.option_type} · ${c.option_type === 'PE' ? 'bearish' : 'bullish'}`));
     else if (pay.side) head.appendChild(el('span', 'idea-side', `${pay.side} · stock`));
+    if (!c && !personal && pay.symbol && itemSegment(item) === 'STOCK') head.append(...profileChips(pay.symbol));
     if (c?.tradingsymbol) head.append(el('strong', 'idea-label', kiteName(c) || c.tradingsymbol), ...kiteSymbolBits(c));
     head.appendChild(el('span', 'idea-chip', (pay.event_type || item.category || '').replaceAll('_', ' ')));
     const expiry = kiteExpiry(c?.expiry) || c?.expiry_display;
@@ -895,6 +930,7 @@
       lastTop = topResponse && topResponse.ok ? await topResponse.json() : null;
       lastInbox = inboxResponse.ok ? await inboxResponse.json() : null;
       if (!lastInbox) inbox.replaceChildren(el('p', 'idea-empty', 'Approval inbox unavailable.'));
+      await loadProfiles(stockSymbols());
       render();
       report.replaceChildren();
       if (mode === 'replay') {

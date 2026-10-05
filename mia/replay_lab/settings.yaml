@@ -25,4 +25,12 @@ catalogue:
   index_members:
     nifty_total_market: https://niftyindices.com/IndexConstituent/ind_niftytotalmarket_list.csv
     nifty500: https://niftyindices.com/IndexConstituent/ind_nifty500list.csv
+  # T-018 (display only): market-cap bucket on stock cards = membership of these lists, first match wins; a listed
+  # stock in none of them is "Micro". Reference: SEBI circular SEBI/HO/IMD/DF3/CIR/P/2017/114 (AMFI ranking:
+  # 1-100 large, 101-250 mid, 251+ small). Downloaded best-effort by the same job after the lists above; until all
+  # three are cached the cards say "cap bucket unknown". Never used for selection, ranking or approval.
+  cap_buckets:
+    - {bucket: Large, name: nifty100, url: "https://niftyindices.com/IndexConstituent/ind_nifty100list.csv"}
+    - {bucket: Mid, name: niftymidcap150, url: "https://niftyindices.com/IndexConstituent/ind_niftymidcap150list.csv"}
+    - {bucket: Small, name: niftysmallcap250, url: "https://niftyindices.com/IndexConstituent/ind_niftysmallcap250list.csv"}
   user_agent: "Mozilla/5.0 (MarketMind replay catalogue)"
