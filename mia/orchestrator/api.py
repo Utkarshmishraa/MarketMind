@@ -220,16 +220,23 @@ def create_app(
         # T-189: Kite contract facts (lot, strike step, expiries) load now and refresh daily / after 08:35 IST.
         if os.getenv("CONTRACT_FACTS_WORKER_ENABLED", "true").lower() in {"1", "true", "yes"}:
             tasks.append(asyncio.create_task(contract_facts_worker(insight_contract_fetch(manager))))
-        yield
-        for task in tasks:
-            task.cancel()
-        for task in tasks:
+        # T-223: SIGTERM must end the decision SSE streams at once; uvicorn waits for open responses before it
+        # runs this shutdown, which held every systemd stop until the 20 s SIGKILL.
+        from orchestrator.shutdown import on_exit_signal, stop_tasks
+        restore_signals = on_exit_signal(decision_events.close)
+        try:
+            yield
+        finally:
+            restore_signals()
+            decision_events.close()
+            from orchestrator import aiad_validation
+            aiad_validation.shutdown()
+            await stop_tasks(tasks, timeout=2.0)
             try:
-                await task
-            except asyncio.CancelledError:
-                pass
-        await manager.close()
-        await asyncio.to_thread(telemetry.close)
+                await asyncio.wait_for(manager.close(), timeout=1.0)
+            except Exception:  # includes TimeoutError; a stuck client must not hold the stop
+                _log.warning("Provider client did not close cleanly during shutdown")
+            await asyncio.to_thread(telemetry.close)
 
     app = FastAPI(
         title="Market Orchestrator",
@@ -325,6 +332,10 @@ def create_app(
             raise HTTPException(422, f'Invalid ban-list payload: {exc}') from exc
         ban_list_store.set_ban_list(symbols, as_of=as_of, source=source)
         return {'set': len(symbols), 'as_of': as_of.isoformat(), 'source': source}
+
+    # T-216: after-close batch failures, UNAVAILABLE event sources and a missing F&O ban list, read-only.
+    from orchestrator.batch_health import build_router as build_batch_health_router
+    app.include_router(build_batch_health_router(ban_list_store, operations))
 
     @app.get('/api/orchestrator/watch/catalogue')
     async def watch_catalogue():

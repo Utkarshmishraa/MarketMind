@@ -74,12 +74,14 @@ wsl -- mia doctor                    # deep MIA diagnostics (never prints secret
 wsl --shutdown                       # last resort when WSL hangs; then click MarketMind
 ```
 
-Quick checks: Kite `curl.exe -s http://localhost:8000/broker/kite/status` · mode must be SHADOW
-`curl.exe -s http://localhost:8001/api/orchestrator/status` · Telegram must be off
-`curl.exe -s http://localhost:8001/api/orchestrator/inbox` · today's risk state
-`curl.exe -s http://localhost:8002/api/tracker/risk-day` · Kite snapshots `curl.exe -s http://localhost:8004/api/snapshots/status` ·
-Kite contract facts `curl.exe -s http://localhost:8001/api/orchestrator/contract-facts` (NIFTY must be FRESH after 08:35) ·
-data sources `curl.exe -s http://localhost:8004/api/sources`.
+Quick checks: Kite `curl.exe -s http://127.0.0.1:8000/broker/kite/status` · mode must be SHADOW
+`curl.exe -s http://127.0.0.1:8001/api/orchestrator/status` · Telegram must be off
+`curl.exe -s http://127.0.0.1:8001/api/orchestrator/inbox` · today's risk state
+`curl.exe -s http://127.0.0.1:8002/api/tracker/risk-day` · Kite snapshots `curl.exe -s http://127.0.0.1:8004/api/snapshots/status` ·
+Kite contract facts `curl.exe -s http://127.0.0.1:8001/api/orchestrator/contract-facts` (NIFTY must be FRESH after 08:35) ·
+data sources `curl.exe -s http://127.0.0.1:8004/api/sources`.
+From Windows always use `127.0.0.1`, not `localhost`: Windows tries `::1` first and the WSL services listen on
+127.0.0.1 only (loopback-only by design), so `localhost` can stall ~21 s before falling back (T-223).
 Symptom → fix table, ports and data locations: [docs/OPERATIONS.md](docs/OPERATIONS.md).
 
 Self-healing: [docs/RUNBOOK.md](docs/RUNBOOK.md). Testing: [docs/TESTING_COMMITTEE.md](docs/TESTING_COMMITTEE.md).

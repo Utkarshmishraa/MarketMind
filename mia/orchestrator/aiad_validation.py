@@ -16,9 +16,10 @@ from __future__ import annotations
 import json
 import logging
 import os
+import queue
 import threading
 import time
-from concurrent.futures import ThreadPoolExecutor
+from concurrent.futures import Future
 from datetime import datetime, timezone
 from typing import Any
 
@@ -60,7 +61,51 @@ CREATE TABLE IF NOT EXISTS ai_validations (
 CREATE INDEX IF NOT EXISTS idx_ai_validations_requested ON ai_validations(requested_at DESC);
 """
 
-_executor = ThreadPoolExecutor(max_workers=1, thread_name_prefix="aiad-validation")
+
+class _DaemonWorker:
+    """One daemon worker thread (T-223). A ThreadPoolExecutor thread is joined at interpreter exit, so an
+    in-flight AIAD call (up to the 10 min deadline) held every Orchestrator stop until systemd's SIGKILL.
+    Validation is advisory: on shutdown queued work is dropped and an in-flight call stops polling (or is
+    abandoned with the process); those `ai_validations` rows stay PENDING."""
+
+    def __init__(self) -> None:
+        self._queue: queue.SimpleQueue = queue.SimpleQueue()
+        self._thread: threading.Thread | None = None
+        self._start_lock = threading.Lock()
+
+    def submit(self, fn, *args) -> Future:
+        _stop.clear()  # new work means the process is running (tests start and stop many apps)
+        future: Future = Future()
+        self._queue.put((future, fn, args))
+        with self._start_lock:
+            if self._thread is None or not self._thread.is_alive():
+                self._thread = threading.Thread(target=self._work, name="aiad-validation", daemon=True)
+                self._thread.start()
+        return future
+
+    def drain(self) -> int:
+        dropped = 0
+        while True:
+            try:
+                future, _, _ = self._queue.get_nowait()
+            except queue.Empty:
+                return dropped
+            if future.cancel():
+                dropped += 1
+
+    def _work(self) -> None:
+        while True:
+            future, fn, args = self._queue.get()
+            if not future.set_running_or_notify_cancel():
+                continue
+            try:
+                future.set_result(fn(*args))
+            except BaseException as exc:  # noqa: BLE001 - delivered to the future like ThreadPoolExecutor
+                future.set_exception(exc)
+
+
+_stop = threading.Event()
+_executor = _DaemonWorker()
 _lock = threading.Lock()
 _pending = 0
 _recent: dict[tuple, float] = {}
@@ -172,7 +217,8 @@ def _call(cfg: dict[str, Any], payload: dict[str, Any], client: httpx.Client | N
             job_id = response.json()["job_id"]
             deadline = time.monotonic() + DEADLINE_SECONDS
             while time.monotonic() < deadline:
-                time.sleep(5)
+                if _stop.wait(5):
+                    raise TimeoutError("Orchestrator shutting down")
                 response = client.get(f"/v1/intelligence/jobs/{job_id}", headers=headers)
                 response.raise_for_status()
                 if response.json().get("status") not in {"queued", "running"}:
@@ -316,3 +362,12 @@ def summary(repository) -> dict[str, Any]:
         counts = {r[0]: r[1] for r in connection.execute("SELECT status, COUNT(*) FROM ai_validations GROUP BY status")}
     return {"enabled": cfg["enabled"], "aiad_url": cfg["url"], "pending": _pending, "counts": counts,
             "assessment_rule": ASSESSMENT_RULE}
+
+
+def shutdown() -> None:
+    """Stop polling AIAD and drop queued validations so the Orchestrator can exit promptly (T-223)."""
+    global _pending
+    _stop.set()
+    dropped = _executor.drain()
+    with _lock:
+        _pending = max(0, _pending - dropped)

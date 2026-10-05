@@ -34,7 +34,7 @@ Before 09:15 IST, in this order (each step is a button with its warning on **MIA
 1. MIA → Settings → **Connect Zerodha** (daily token). Everything below reads market data through this one Kite
    session (R-068: Kite is the source of truth for prices, option chain, lots, strikes and expiries).
 2. `wsl -- marketmind health` — all PASS; the watchdog line also lists `mia-insight-data` and `mia-insight-reference`.
-3. http://localhost:8004/api/snapshots/status → `"recording": true` (after 09:15 `last_minute` advances every minute).
+3. http://127.0.0.1:8004/api/snapshots/status → `"recording": true` (after 09:15 `last_minute` advances every minute).
 4. Orchestrator shows **SHADOW** and forwarding OFF.
 
 ### What the risk blocks mean on Monday (all are expected to appear; none of them is an error)
@@ -73,9 +73,9 @@ OFF by design: `curl -s http://127.0.0.1:8001/api/orchestrator/inbox` → forwar
 | AIAD request (exact context sent), full AI result, status, failure code, model, latency | same DB, table `ai_validations` (keyed by `decision_id`) |
 | Notification outbox (what would be delivered) | same DB, `delivery_outbox`; tracker lifecycle in `/opt/mia/trade_tracker/data` |
 | Inbox timing/lag log | `/opt/mia/replay_lab/data/live_sessions/2026-10-05/session_log.jsonl` — recorder **auto-starts 08:50 IST** every weekday (`systemctl list-timers mia-recorder.timer`) |
-| Minute snapshots of NIFTY + BANKNIFTY option chains (ATM±20, both legs) and indices, from Kite (T-164) | `/var/lib/mia/insight-data/snapshots.db` (kept 7 days on this machine); status: `http://localhost:8004/api/snapshots/status` |
+| Minute snapshots of NIFTY + BANKNIFTY option chains (ATM±20, both legs) and indices, from Kite (T-164) | `/var/lib/mia/insight-data/snapshots.db` (kept 7 days on this machine); status: `http://127.0.0.1:8004/api/snapshots/status` |
 | Remote Insight vs Kite comparison reports (09:20, 09:45, hourly 10:15–15:15) | `/opt/marketmind/evidence/insight-reference/compare-*/report.md` (T-143/T-145) |
-| Daily risk state used by the risk engine | `http://localhost:8002/api/tracker/risk-day` |
+| Daily risk state used by the risk engine | `http://127.0.0.1:8002/api/tracker/risk-day` |
 | AIAD's own trial log (prompts, attempts, validation) | `/var/lib/aiad/AIAD/aiad.sqlite3` |
 | Service logs / incidents | `journalctl -u mia-orchestrator`, `/var/log/marketmind/incidents` |
 

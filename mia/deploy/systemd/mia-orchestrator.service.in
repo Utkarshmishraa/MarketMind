@@ -10,12 +10,14 @@ StartLimitIntervalSec=120
 Type=simple
 User=@USER@
 Group=@USER@
+# T-215: new databases, -wal/-shm, logs and caches are 0640/0750, never world-readable or writable.
+UMask=0027
 WorkingDirectory=@APP_DIR@
 EnvironmentFile=-/etc/mia/orchestrator.env
 Environment=PYTHONPATH=@APP_DIR@
 Environment=PYTHONUNBUFFERED=1
 # Single worker: delivery/forwarding loops and in-process events must not run twice.
-ExecStart=@APP_DIR@/.venv/bin/uvicorn orchestrator.main:app --host 127.0.0.1 --port 8001
+ExecStart=@APP_DIR@/.venv/bin/uvicorn orchestrator.main:app --host 127.0.0.1 --port 8001 --timeout-graceful-shutdown 3
 Restart=on-failure
 RestartSec=5
 TimeoutStopSec=20

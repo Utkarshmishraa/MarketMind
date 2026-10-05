@@ -72,8 +72,11 @@ Step 'Health'
 Step 'Browser path from Windows'
 $bad = 0
 $news = '/news?window_hours=72&region=ALL&large_only=false&include_us_macro=true&min_sources=1&offset=0&limit=18&refresh=false'
+# T-223: connect via 127.0.0.1 only. Windows resolves `localhost` to ::1 first and the WSL services listen on
+# 127.0.0.1 only (they must stay loopback-only), so each `localhost` request waited ~21 s for the IPv6 SYN to
+# time out. Both page origins are still sent as the Origin header, so CORS for either origin stays checked.
 foreach ($origin in 'http://localhost:3000', 'http://127.0.0.1:3000') {
-  foreach ($api in 'http://localhost:8000', 'http://127.0.0.1:8000') {
+  foreach ($api in @('http://127.0.0.1:8000')) {
     try {
       $r = Invoke-WebRequest -UseBasicParsing "$api$news" -Headers @{ Origin = $origin } -TimeoutSec 60
       $acao = $r.Headers['Access-Control-Allow-Origin']
@@ -82,7 +85,7 @@ foreach ($origin in 'http://localhost:3000', 'http://127.0.0.1:3000') {
     } catch { Write-Host "  [FAIL] news $api from page $origin : $($_.Exception.Message)" -ForegroundColor Red; $bad++ }
   }
 }
-foreach ($page in 'http://localhost:3000/news', 'http://localhost:4173/', 'http://localhost:3100/') {
+foreach ($page in 'http://127.0.0.1:3000/news', 'http://127.0.0.1:4173/', 'http://127.0.0.1:3100/') {
   try { $null = Invoke-WebRequest -UseBasicParsing $page -TimeoutSec 60; Write-Host "  [PASS] $page" -ForegroundColor Green }
   catch { Write-Host "  [FAIL] $page : $($_.Exception.Message)" -ForegroundColor Red; $bad++ }
 }
