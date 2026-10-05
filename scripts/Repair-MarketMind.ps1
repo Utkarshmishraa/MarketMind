@@ -56,7 +56,10 @@ cmd /c "wsl.exe --version >nul 2>&1"
 if ($LASTEXITCODE -ne 0) { Todo 'WSL is not installed: double-click Launch-MarketMind.cmd (it installs WSL).' }
 else {
   $before = ((cmd /c "wsl.exe --version 2>nul") -replace "`0", '' | Select-Object -First 1)
-  if (-not $CheckOnly) { cmd /c "wsl.exe --update >nul 2>&1" }
+  # T-223: "wsl --update" can stop WSL (and every MIA server) while it installs, so never during market hours.
+  if ($CheckOnly) { }
+  elseif ($marketHours) { Todo 'WSL update skipped during market hours (09:00-15:35 IST): run Repair again after the close.' }
+  else { cmd /c "wsl.exe --update >nul 2>&1" }
   $after = ((cmd /c "wsl.exe --version 2>nul") -replace "`0", '' | Select-Object -First 1)
   if ($before -ne $after) { Fix "WSL updated ($before -> $after); it takes effect after a WSL restart (below)" } else { Ok "$after" }
   $distros = (& wsl.exe --list --quiet) -replace "`0", '' | Where-Object { $_.Trim() } | ForEach-Object { $_.Trim() }
