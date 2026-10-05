@@ -22,6 +22,7 @@ class Upstream:
 
     def __init__(self):
         self.ltp, self.open, self.athena_status = 52.0, True, 200
+        self.limit = 7000  # per-trade limit above the 6,300 rule risk, so only the limit test sees LIMIT_* events
         self.calls: list[tuple[str, str, dict | None]] = []
         self.inbox: list[dict] = []
 
@@ -53,7 +54,8 @@ class Upstream:
                 "trailing": {"mode": "apply", "step_r": 0.5, "lock_r": 0.75, "moved": moved, "trailing_stop": stop,
                              "state": {"peak": (trail or {}).get("peak"), "stop": stop, "trail_level": 61.0 if moved else None,
                                        "notices": 1 if moved else 0, "targets_hit": 0}},
-                "risk": {"rupees_to_stop": 6300.0, "per_trade_limit": 1500, "within_limit": False, "reward_risk_t1": 1.0}})
+                "risk": {"rupees_to_stop": 6300.0, "per_trade_limit": self.limit, "within_limit": 6300.0 <= self.limit,
+                         "reward_risk_t1": 1.0}})
         if request.url.path == "/api/orchestrator/inbox/personal-events":
             self.inbox.append(body)
             return httpx.Response(200, json={"status": "accepted", "event_id": body["event_id"]})
@@ -90,7 +92,7 @@ def test_open_levels_once_events_deduped_and_delivered(setup):
     assert view["source"] == "PERSONAL" and view["status"] == "OPEN" and view["lots"] == 2
     assert view["levels"]["stop"] == 42.0 and view["levels"]["targets"] == [60.0, 65.0, 72.0]
     assert view["levels"]["label"] == "MIA rule levels — decision support, not advice"
-    assert view["risk"]["rupees_to_stop"] == 6300.0 and view["risk"]["within_limit"] is False
+    assert view["risk"]["rupees_to_stop"] == 6300.0 and view["risk"]["within_limit"] is True
     assert upstream.count("/api/orchestrator/levels") == 1  # asked once per new position
     assert types(tracker) == ["PERSONAL_OPENED"]
     assert [e["event_type"] for e in upstream.inbox] == ["PERSONAL_OPENED"]
@@ -233,3 +235,19 @@ def test_inbox_payload_carries_the_contract_and_average_price(setup):
     assert payload["avg_price"] is not None
     if payload.get("kind") == "OPTION":
         assert payload["contract"]["option_type"] in ("CE", "PE") and payload["contract"]["tradingsymbol"]
+
+
+def test_limit_stop_advised_once_then_exit_at_the_limit(setup):
+    """T-226: the rule stop risks Rs 6,300 vs a Rs 1,500 limit -> advise 51 - 1500/700 = 48.86 once; EXIT there."""
+    tracker, upstream, _ = setup
+    upstream.limit = 1500
+    run(tracker.sync_once(NOW))
+    run(tracker.sync_once(NOW + timedelta(minutes=1)))
+    assert types(tracker) == ["PERSONAL_OPENED", "LIMIT_STOP_ADVISED"]
+    advised = [e for e in upstream.inbox if e["event_type"] == "LIMIT_STOP_ADVISED"][0]
+    assert "48.86" in advised["message"] and "1,500" in advised["message"]
+    upstream.ltp = 48.5
+    run(tracker.sync_once(NOW + timedelta(minutes=2)))
+    run(tracker.sync_once(NOW + timedelta(minutes=3)))
+    assert types(tracker).count("LIMIT_LOSS_EXIT") == 1
+    assert [e for e in upstream.inbox if e["event_type"] == "LIMIT_LOSS_EXIT"][0]["message"].startswith(PREFIX + ". EXIT")

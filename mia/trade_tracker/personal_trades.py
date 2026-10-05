@@ -359,6 +359,8 @@ class PersonalTracker:
                 self._emit(conn, pos, "STOP_NEAR", str(stop), ltp, now,
                            f"{name} at {ltp} is near the MIA rule stop {stop} "
                            f"(within {self.cfg.stop_near_pct_of_risk:g}% of the initial risk).")
+            if not stop_hit:
+                self._limit_check(conn, pos, levels, ltp, entry, stop, sign, now)
             self._save(conn, pos, now)
         trailing = levels.get("trailing") or {}
         if stop_hit or pos.get("kind") != "OPTION" or pos["side"] != "BUY" or trailing.get("mode") != "apply":
@@ -382,6 +384,28 @@ class PersonalTracker:
                 self._emit(conn, pos, "TRAIL_MOVED", str(new_stop), ltp, now,
                            f"{name}: MIA trailing rule moves the stop from {stop} to {new_stop} (peak {peak}).")
             self._save(conn, pos, now)
+
+    def _limit_check(self, conn, pos: dict, levels: dict, ltp: float, entry: float, stop: float, sign: int,
+                     now: datetime) -> None:
+        """T-226 (user, 5 Oct: "stoploss and targets — or tell directly to exit"): when the rule stop risks more than
+        the per-trade rupee limit (risk.yaml, reported by the Orchestrator with the levels), advise once the stop
+        that keeps the loss inside the limit (LIMIT_STOP_ADVISED), and say EXIT once LTP reaches it
+        (LIMIT_LOSS_EXIT). Same rule as the card's verdict (lib/personal-trades.js positionAdvice). No orders."""
+        limit = _num((levels.get("risk") or {}).get("per_trade_limit"))
+        units = abs(_num(pos.get("quantity")) or 0)
+        if not limit or not units:
+            return
+        limit_stop = round(entry - sign * limit / units, 2)
+        if sign * (limit_stop - stop) <= 0:
+            return  # the rule (or trailed) stop already keeps the loss inside the limit
+        name = pos["tradingsymbol"]
+        self._emit(conn, pos, "LIMIT_STOP_ADVISED", str(limit_stop), ltp, now,
+                   f"{name}: the MIA rule stop {stop} risks more than the per-trade limit Rs {limit:,.0f}; "
+                   f"a stop at {limit_stop} keeps the loss inside it.")
+        if sign * (ltp - limit_stop) <= 0:
+            self._emit(conn, pos, "LIMIT_LOSS_EXIT", str(limit_stop), ltp, now,
+                       f"EXIT {name}: LTP {ltp} reached {limit_stop}, the loss is at the per-trade limit "
+                       f"Rs {limit:,.0f}.")
 
     def _close(self, pos: dict, net_row: dict | None, now: datetime) -> None:
         exit_price, basis = None, None
