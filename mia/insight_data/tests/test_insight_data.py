@@ -143,3 +143,12 @@ def test_snapshot_status_route(tmp_path):
     app = create_app(data=InsightData(FakeKite(), ttl=0), store=SnapshotStore(tmp_path / "s.db"), record=False)
     body = TestClient(app).get("/api/snapshots/status?date=2026-10-05").json()
     assert body["recording"] is False and body["symbols"] == {} and body["keep_days"] == 30
+
+
+def test_per_strike_timestamp_carries_the_ist_offset():
+    """F12 (committee 5 Oct): naive exchange stamps are labelled +05:30, empty and odd values are not invented."""
+    from insight_data.options import _ist_stamp
+    assert _ist_stamp("2026-10-01 17:17:53") == "2026-10-01T17:17:53+05:30"
+    assert _ist_stamp("2026-10-01T17:17:53+05:30") == "2026-10-01T17:17:53+05:30"
+    assert _ist_stamp(None) is None and _ist_stamp("") == ""
+    assert _ist_stamp("not a time") == "not a time"

@@ -1,8 +1,9 @@
 """Insight data service (:8004) — the Insight API built from Kite instead of the remote Insight server (T-143).
 
 Same paths and response shapes as the remote server for the endpoints the Insight UI and Orchestrator use.
-Analytics that need recorded intraday history (signals, confluence, smart money, smart-OI, buildup lab,
-price-vs-OI) answer 501 until phase B records Kite snapshots; nothing is invented in their place.
+Every Insight analytic (confluence, signal radar / trade guide, ATM signals, smart money, smart-OI, buildup lab,
+price-vs-OI) is computed from the recorded snapshots (signals_api.py, atm_api.py, history_api.py); where data is missing
+the payload says INSUFFICIENT_DATA with a reason (HTTP 200), nothing is invented.
 Read-only: market-data GETs only; no order endpoint exists.
 """
 from __future__ import annotations
@@ -22,10 +23,6 @@ from insight_data.providers import (KITE, DATA_TYPES, KiteProvider, ProviderErro
                                      SelectionStore, SourceRouter)
 from insight_data.snapshots import Recorder, SnapshotStore
 
-PHASE_B = ("/api/signals/decision/{symbol}", "/api/signals/atm-signals", "/api/confluence/{symbol}",
-           "/api/signals/smart-money/{symbol}", "/api/smart-oi/trend/{symbol}", "/api/smart-oi/dates/{symbol}",
-           "/api/buildup-lab/strikes/{symbol}", "/api/buildup-lab/timeline/{symbol}", "/api/buildup-lab/dates/{symbol}",
-           "/api/price-vs-oi/data/{symbol}", "/api/price-vs-oi/dates/{symbol}")
 _STATUS_HTTP = {"UNCONFIGURED": 503, "TOKEN_EXPIRED": 503, "DISCONNECTED": 503, "MISSING": 404, "INVALID": 400,
                 "UNSUPPORTED": 409}
 
@@ -182,8 +179,8 @@ def create_app(data: InsightData | None = None, store: SnapshotStore | None = No
     async def kite_status():
         return await provider_status()
 
-    for path in PHASE_B:
-        app.add_api_route(path, _not_yet, methods=["GET"])
+    from insight_data import signals_api
+    signals_api.install(app, data, store)    # confluence, decision, smart-money, atm-signals, smart-oi, buildup-lab, price-vs-oi
 
     @app.websocket("/ws/live")
     async def live(ws: WebSocket):
@@ -227,10 +224,3 @@ def kite_token_state(kite, has_token: bool) -> tuple[str, str]:
         checked = datetime.fromtimestamp(ok_at, IST).isoformat(timespec="seconds")
         return "VALID", f"Kite accepted the access token on the last call ({checked})"
     return "UNVERIFIED", "Token stored but no Kite call has checked it since today's 06:00 IST reset"
-
-
-async def _not_yet():
-    return JSONResponse(status_code=501, content={
-        "status": "NOT_IMPLEMENTED", "provider": "KITE",
-        "detail": "Computed from recorded intraday Kite snapshots in phase B (T-143); compare with the reference "
-                  "capture in evidence/insight-reference"})

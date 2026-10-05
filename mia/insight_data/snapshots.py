@@ -19,7 +19,7 @@ from insight_data.kite import KiteError
 from insight_data.options import IST
 
 log = logging.getLogger(__name__)
-SYMBOLS = tuple(s.strip().upper() for s in os.getenv("INSIGHT_SNAPSHOT_SYMBOLS", "NIFTY,BANKNIFTY").split(",") if s.strip())
+SYMBOLS = tuple(s.strip().upper() for s in os.getenv("INSIGHT_SNAPSHOT_SYMBOLS", "NIFTY,BANKNIFTY,FINNIFTY,MIDCPNIFTY").split(",") if s.strip())
 
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS chain_snapshots (
@@ -152,6 +152,54 @@ class SnapshotStore:
             out.append({"time": at[11:16], "timestamp": at, "spot": spot, "ce_oi": ce, "pe_oi": pe,
                         "ce_oi_chg": ce_chg, "pe_oi_chg": pe_chg,
                         "diff_oi": (ce - pe) if ce is not None and pe is not None else None, "pcr": pcr})
+        return out
+
+    # ── read paths for the computed analytics (insight_data.signals) ─────────────────────────────────────────
+    def recorded_days(self, symbol: str, limit: int = 5) -> list[str]:
+        """Most recent IST days that have chain snapshots for the symbol, newest first."""
+        with self.connect() as conn:
+            return [d for (d,) in conn.execute(
+                "SELECT DISTINCT substr(captured_at, 1, 10) FROM chain_snapshots WHERE symbol = ? ORDER BY 1 DESC LIMIT ?",
+                (symbol.upper(), limit))]
+
+    def chain_headers(self, symbol: str, days: list[str]) -> list[dict]:
+        """Snapshot headers (no rows) for the given IST days, oldest first."""
+        if not days:
+            return []
+        marks = " OR ".join("captured_at LIKE ?" for _ in days)
+        with self.connect() as conn:
+            rows = conn.execute(
+                "SELECT id, captured_at, spot, atm, expiry, source FROM chain_snapshots "
+                f"WHERE symbol = ? AND ({marks}) ORDER BY captured_at", (symbol.upper(), *[f"{d}%" for d in days])).fetchall()
+        return [{"id": i, "at": at, "spot": spot, "atm": atm, "expiry": exp, "source": src} for i, at, spot, atm, exp, src in rows]
+
+    def chain_rows(self, symbol: str, ids: list[int] | None = None, days: list[str] | None = None,
+                   expiry: str | None = None, strikes: tuple[float, float] | None = None) -> dict[int, dict]:
+        """{snapshot_id: {strike: {"CE": {...}, "PE": {...}}}} for explicit snapshot ids or whole days, optionally one
+        expiry and a strike range (inclusive)."""
+        where, args = ["s.symbol = ?"], [symbol.upper()]
+        if ids is not None:
+            if not ids:
+                return {}
+            where.append(f"s.id IN ({','.join('?' * len(ids))})")
+            args += list(ids)
+        if days:
+            where.append("(" + " OR ".join("s.captured_at LIKE ?" for _ in days) + ")")
+            args += [f"{d}%" for d in days]
+        if expiry:
+            where.append("s.expiry = ?")
+            args.append(expiry)
+        if strikes:
+            where.append("r.strike BETWEEN ? AND ?")
+            args += list(strikes)
+        out: dict[int, dict] = {}
+        with self.connect() as conn:
+            cur = conn.execute(
+                "SELECT s.id, r.strike, r.side, r.ltp, r.bid, r.ask, r.oi, r.oi_change, r.volume, r.iv FROM chain_rows r "
+                "JOIN chain_snapshots s ON s.id = r.snapshot_id WHERE " + " AND ".join(where), args)
+            for sid, strike, side, ltp, bid, ask, oi, oi_chg, volume, iv in cur:
+                out.setdefault(sid, {}).setdefault(strike, {})[side] = {
+                    "ltp": ltp, "bid": bid, "ask": ask, "oi": oi, "oi_chg": oi_chg, "volume": volume, "iv": iv}
         return out
 
     def summary(self, day: str) -> dict:

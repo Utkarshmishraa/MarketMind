@@ -1,0 +1,672 @@
+"""Computed Insight analytics from recorded Kite snapshots (and the live chain when Kite is open).
+
+Pure calculations plus one loader (`compute`). Nothing here calls Kite or writes anything. A value that cannot be
+computed honestly from the data is None with a reason; callers never see a placeholder number. Every definition is
+documented below and in docs/OPERATIONS.md; every weight/threshold is a config key (config/insight_signals.yaml) and
+UNCALIBRATED. Decision support only: no component recommends or places an order.
+
+Definitions
+- PCR (OI)      = sum(PE OI) / sum(CE OI) over ATM +- N strikes.   PCR (volume) = same with traded volume.
+- OI change     = OI(now) - OI(window start) per contract. Window start = first recorded snapshot of the session (config).
+- Build-up      = per contract over that window: price up & OI up = LONG_BUILDUP; price down & OI up = SHORT_BUILDUP;
+                  price down & OI down = LONG_UNWINDING; price up & OI down = SHORT_COVERING (options.buildup).
+- Directional reading for the UNDERLYING: CE long build-up / CE short covering / PE short build-up (put writing) /
+                  PE long unwinding are bullish; the mirror images are bearish.
+- Flow (Rs)     = |OI change| x LTP (units x premium), summed per class; PE/CE "writing flow" = the SHORT_BUILDUP class.
+- Writer pressure = (dPE - dCE) / (|dPE| + |dCE|) over ATM +- N: put OI added vs call OI added (assumes additions are writing).
+- OI walls      = strike of max PE OI (support) / max CE OI (resistance) within the recorded ATM +- 20 window.
+- Max pain      = strike minimising total option-writer payout at expiry, over the same window.
+- AlphaTrend    = Kivanc Ozbilgic's published TradingView indicator: ATR (SMA of true range) x multiplier trailing line that
+                  ratchets under price when RSI >= 50 (MFI when volume exists; indices and these option series use the
+                  published "no volume data" RSI mode) and over price otherwise. State = line above/below its value two bars
+                  earlier (the indicator's own colour switch). Deviation: the first value is seeded with the band, not with
+                  Pine's nz()=0, which would pin a bearish start to zero.
+- TrendDir      = tanh((close - EMA) / ATR), -1..+1 (logistic squash of the ATR-normalised distance from the EMA).
+- OTT           = Anil Ozeksi's published Optimized Trend Tracker (TradingView): VIDYA moving average (length 2, CMO over 9 bars)
+                  with a percent (1.4) trailing stop; state = moving average above/below the OTT line two bars back.
+                  Deviation: the VIDYA is seeded with the first price instead of Pine's nz()=0 (a short series would never converge).
+- ADX          = Wilder's ADX(14) on the 5-minute bars; velocity = WEAK / MODERATE / STRONG from ADX bands 20 and 25.
+- Confluence    = weighted mean of group scores; a group score = 50 + 50 x weighted mean of its component votes (+1/0/-1).
+"""
+from __future__ import annotations
+
+import math
+import os
+from dataclasses import dataclass
+from datetime import date, datetime, timedelta
+from pathlib import Path
+
+import yaml
+
+from insight_data.options import IST, _norm_cdf, bs_price, buildup, years_to_expiry
+
+CONFIG_PATH = Path(os.getenv("INSIGHT_SIGNALS_CONFIG") or Path(__file__).resolve().parent.parent / "config" / "insight_signals.yaml")
+
+# Fallbacks only if the YAML is missing or a key is deleted; the YAML is the documented source.
+DEFAULTS: dict = {
+    "analysis_steps": 5, "change_window": "session", "warmup_days": 2, "bar_minutes": 5, "min_snapshots": 2,
+    "stale_after_seconds": 120,
+    "alphatrend": {"period": 14, "multiplier": 1.0},
+    "trend": {"ema_period": 21, "atr_period": 14, "strength_vote": 0.2},
+    "confluence_weights": {"positioning": 35, "price_action": 30, "wall_proximity": 15, "straddle_decay": 20},
+    "component_weights": {"pcr_oi": 1, "pcr_volume": 1, "writer_pressure": 1, "buildup_flow": 1, "underlying_alphatrend": 1,
+                          "underlying_trenddir": 1, "option_trend": 1, "wall_position": 1, "max_pain_gravity": 0.5},
+    "votes": {"pcr_bullish_above": 1.2, "pcr_bearish_below": 0.8, "balance_threshold": 0.2, "wall_near": 0.25,
+              "max_pain_min_steps": 1},
+    "strike_component_weights": {"ce_buildup": 1, "pe_buildup": 1, "oi_change_balance": 1, "underlying_alphatrend": 1,
+                                 "underlying_trenddir": 1, "option_trend": 1},
+    "bias_bands": {"strong_bull": 65, "bull": 55, "bear": 45, "strong_bear": 35},
+    "direction_bands": {"bullish_at_least": 60, "bearish_at_most": 40},
+    "straddle": {"fast_decay_pct": 5},
+    "ott": {"period": 2, "percent": 1.4, "min_bars": 12},
+    "adx": {"period": 14, "moderate_at": 20, "strong_at": 25},
+    "atm_signals": {"steps": 2, "buy_score_min": 65, "sell_score_min": 55, "writer_ratio": 1.15},
+    "history": {"timeline_minutes": 5, "default_range": 5, "intervals": [1, 3, 5, 15]},
+    "regime": {"buyer_min_certainty_pct": 50, "buyer_max_decay_pct": 2},
+    "seller": {"wing_steps": 2, "short_min_otm_steps": 2, "target_decay_pct": 70, "stop_credit_multiple": 1.0},
+    "buyer": {"target1_pct": 50, "target2_pct": 120, "stop_pct": 30},
+}
+GROUPS = {"positioning": ("pcr_oi", "pcr_volume", "writer_pressure", "buildup_flow"),
+          "price_action": ("underlying_alphatrend", "underlying_trenddir", "option_trend"),
+          "wall_proximity": ("wall_position", "max_pain_gravity")}
+# (side, build-up) -> direction for the underlying, and the plain-language reading.
+READING = {
+    ("CE", "LONG_BUILDUP"): (1, "Call buying"), ("CE", "SHORT_BUILDUP"): (-1, "Call writing (resistance building)"),
+    ("CE", "SHORT_COVERING"): (1, "Call short covering"), ("CE", "LONG_UNWINDING"): (-1, "Call long unwinding"),
+    ("PE", "LONG_BUILDUP"): (-1, "Put buying"), ("PE", "SHORT_BUILDUP"): (1, "Put writing (support building)"),
+    ("PE", "SHORT_COVERING"): (-1, "Put short covering"), ("PE", "LONG_UNWINDING"): (1, "Put long unwinding"),
+}
+
+
+def _merge(base: dict, over: dict) -> dict:
+    out = dict(base)
+    for k, v in (over or {}).items():
+        out[k] = _merge(base[k], v) if isinstance(v, dict) and isinstance(base.get(k), dict) else v
+    return out
+
+
+def load_config(path: Path | None = None) -> dict:
+    try:
+        loaded = yaml.safe_load((path or CONFIG_PATH).read_text(encoding="utf-8")) or {}
+    except (OSError, yaml.YAMLError):
+        loaded = {}
+    return _merge(DEFAULTS, loaded)
+
+
+# ── indicators ───────────────────────────────────────────────────────────────────────────────────────────────
+def make_bars(points, minutes: int) -> list[list[float]]:
+    """[(datetime, value)] -> [[open, high, low, close]] per `minutes` bucket (per day). Values are the per-minute
+    snapshot samples, so a bar's high/low are the extremes of those samples, not of every tick."""
+    bars, key = [], None
+    for at, v in points:
+        if v is None:
+            continue
+        k = (at.date(), (at.hour * 60 + at.minute) // minutes)
+        if k != key:
+            bars.append([v, v, v, v])
+            key = k
+        else:
+            b = bars[-1]
+            b[1], b[2], b[3] = max(b[1], v), min(b[2], v), v
+    return bars
+
+
+def atr_series(bars, n: int) -> list:
+    """Average true range as the simple moving average of true range (the AlphaTrend source's ta.sma(ta.tr))."""
+    tr = []
+    for i, (_, h, l, c) in enumerate(bars):
+        tr.append(h - l if i == 0 else max(h - l, abs(h - bars[i - 1][3]), abs(l - bars[i - 1][3])))
+    return [None if i < n - 1 else sum(tr[i - n + 1:i + 1]) / n for i in range(len(tr))]
+
+
+def rsi_series(closes, n: int) -> list:
+    """Wilder RSI (Pine ta.rsi): RMA of gains/losses; 100 when there are no losses, 0 when no gains."""
+    out = [None] * len(closes)
+    if len(closes) <= n:
+        return out
+    gains = [max(closes[i] - closes[i - 1], 0.0) for i in range(1, len(closes))]
+    losses = [max(closes[i - 1] - closes[i], 0.0) for i in range(1, len(closes))]
+    ag, al = sum(gains[:n]) / n, sum(losses[:n]) / n
+    for i in range(n, len(closes)):
+        if i > n:
+            ag, al = (ag * (n - 1) + gains[i - 1]) / n, (al * (n - 1) + losses[i - 1]) / n
+        out[i] = 100.0 if al == 0 else 0.0 if ag == 0 else 100.0 - 100.0 / (1.0 + ag / al)
+    return out
+
+
+def ema_series(values, n: int) -> list:
+    out = [None] * len(values)
+    if len(values) < n:
+        return out
+    prev = sum(values[:n]) / n
+    out[n - 1] = prev
+    k = 2.0 / (n + 1)
+    for i in range(n, len(values)):
+        prev = values[i] * k + prev * (1 - k)
+        out[i] = prev
+    return out
+
+
+def alphatrend_line(bars, period: int = 14, mult: float = 1.0) -> list:
+    atr, rsi = atr_series(bars, period), rsi_series([b[3] for b in bars], period)
+    line, prev = [None] * len(bars), None
+    for i, (_, h, l, _c) in enumerate(bars):
+        if atr[i] is None or rsi[i] is None:
+            continue
+        up, down = l - atr[i] * mult, h + atr[i] * mult
+        if rsi[i] >= 50:
+            v = prev if prev is not None and up < prev else up
+        else:
+            v = prev if prev is not None and down > prev else down
+        line[i], prev = v, v
+    return line
+
+
+def alphatrend(bars, period: int = 14, mult: float = 1.0) -> dict:
+    """{state, value, close, position, bars} for the last bar; state None when fewer than period + 3 bars exist."""
+    need = period + 3
+    if len(bars) < need:
+        return {"state": None, "bars": len(bars), "needed": need}
+    line = alphatrend_line(bars, period, mult)
+    state = None
+    for i in range(2, len(line)):
+        if line[i] is not None and line[i - 2] is not None:
+            if line[i] > line[i - 2]:
+                state = "BULLISH"
+            elif line[i] < line[i - 2]:
+                state = "BEARISH"
+    close = bars[-1][3]
+    return {"state": state or "NEUTRAL", "value": line[-1], "close": close,
+            "position": "ABOVE" if close > line[-1] else "BELOW" if close < line[-1] else "AT", "bars": len(bars)}
+
+
+def ott_series(values, period: int = 2, percent: float = 1.4) -> dict:
+    """Optimized Trend Tracker. Returns {"mavg": [...], "ott": [...]} (same length as values)."""
+    n = len(values)
+    mavg, ott, long_prev, short_prev, direction = [], [], None, None, 1
+    alpha = 2.0 / (period + 1)
+    ups = [0.0] + [max(values[i] - values[i - 1], 0.0) for i in range(1, n)]
+    dns = [0.0] + [max(values[i - 1] - values[i], 0.0) for i in range(1, n)]
+    for i in range(n):
+        ud, dd = sum(ups[max(0, i - 8):i + 1]), sum(dns[max(0, i - 8):i + 1])
+        cmo = abs((ud - dd) / (ud + dd)) if ud + dd else 0.0
+        prev = mavg[-1] if mavg else values[0]
+        mavg.append(alpha * cmo * values[i] + (1 - alpha * cmo) * prev)
+        m = mavg[-1]
+        fark = m * percent * 0.01
+        long_stop, short_stop = m - fark, m + fark
+        lp = long_stop if long_prev is None else long_prev
+        sp = short_stop if short_prev is None else short_prev
+        if m > lp:
+            long_stop = max(long_stop, lp)
+        if m < sp:
+            short_stop = min(short_stop, sp)
+        if direction == -1 and m > sp:
+            direction = 1
+        elif direction == 1 and m < lp:
+            direction = -1
+        mt = long_stop if direction == 1 else short_stop
+        ott.append(mt * (200 + percent) / 200 if m > mt else mt * (200 - percent) / 200)
+        long_prev, short_prev = long_stop, short_stop
+    return {"mavg": mavg, "ott": ott}
+
+
+def ott_state(values, period: int = 2, percent: float = 1.4, min_bars: int = 12) -> dict:
+    """{state, above, distance, mavg, ott, bars}: moving average vs the OTT line two bars back (the indicator's signal rule)."""
+    if len(values) < max(min_bars, 4):
+        return {"state": None, "above": None, "distance": None, "bars": len(values), "needed": max(min_bars, 4)}
+    r = ott_series(values, period, percent)
+    m, line = r["mavg"][-1], r["ott"][-3]
+    return {"state": "BULLISH" if m > line else "BEARISH" if m < line else "NEUTRAL", "above": m > line,
+            "distance": round(m - line, 2), "mavg": m, "ott": line, "bars": len(values)}
+
+
+def adx_value(bars, n: int = 14):
+    """Wilder ADX of the last bar; None until 2n bars exist."""
+    if len(bars) < 2 * n + 1:
+        return None
+    tr, pdm, mdm = [], [], []
+    for i in range(1, len(bars)):
+        _, h, l, _c = bars[i]
+        ph, pl, pc = bars[i - 1][1], bars[i - 1][2], bars[i - 1][3]
+        up, down = h - ph, pl - l
+        tr.append(max(h - l, abs(h - pc), abs(l - pc)))
+        pdm.append(up if up > down and up > 0 else 0.0)
+        mdm.append(down if down > up and down > 0 else 0.0)
+    st, sp, sm = sum(tr[:n]), sum(pdm[:n]), sum(mdm[:n])
+    dxs = []
+    for i in range(n, len(tr) + 1):
+        if i > n:
+            st, sp, sm = st - st / n + tr[i - 1], sp - sp / n + pdm[i - 1], sm - sm / n + mdm[i - 1]
+        pdi, mdi = (100 * sp / st, 100 * sm / st) if st else (0.0, 0.0)
+        dxs.append(100 * abs(pdi - mdi) / (pdi + mdi) if pdi + mdi else 0.0)
+    if len(dxs) < n:
+        return None
+    adx = sum(dxs[:n]) / n
+    for dx in dxs[n:]:
+        adx = (adx * (n - 1) + dx) / n
+    return round(adx, 2)
+
+
+def trend_strength(bars, ema_n: int = 21, atr_n: int = 14) -> dict:
+    need = max(ema_n, atr_n)
+    if len(bars) < need:
+        return {"strength": None, "bars": len(bars), "needed": need}
+    ema, atr = ema_series([b[3] for b in bars], ema_n)[-1], atr_series(bars, atr_n)[-1]
+    dist = bars[-1][3] - ema
+    if not atr:
+        return {"strength": 0.0 if dist == 0 else None, "bars": len(bars), "needed": need}
+    return {"strength": round(math.tanh(dist / atr), 3), "bars": len(bars), "needed": need}
+
+
+# ── option-chain measures ────────────────────────────────────────────────────────────────────────────────────
+def max_pain_strike(rows: dict):
+    """rows: {strike: {"CE": {...oi}, "PE": {...oi}}}. Strike minimising writers' total intrinsic payout; needs OI both sides."""
+    use = [(k, v["CE"]["oi"], v["PE"]["oi"]) for k, v in rows.items()
+           if v.get("CE", {}).get("oi") is not None and v.get("PE", {}).get("oi") is not None]
+    if not use:
+        return None
+    return min((k for k, _, _ in use), key=lambda x: (sum(ce * max(0.0, x - s) + pe * max(0.0, s - x) for s, ce, pe in use), x))
+
+
+def walls(rows: dict) -> dict:
+    ce = [(v["CE"]["oi"], k) for k, v in rows.items() if v.get("CE", {}).get("oi")]
+    pe = [(v["PE"]["oi"], k) for k, v in rows.items() if v.get("PE", {}).get("oi")]
+    sup, res = (max(pe, key=lambda t: (t[0], -t[1])) if pe else None), (max(ce, key=lambda t: (t[0], -t[1])) if ce else None)
+    return {"support_strike": sup[1] if sup else None, "support_oi": sup[0] if sup else None,
+            "resistance_strike": res[1] if res else None, "resistance_oi": res[0] if res else None,
+            "wall_range_pts": (res[1] - sup[1]) if sup and res else None}
+
+
+def _sum(values):
+    vals = [v for v in values if v is not None]
+    return sum(vals) if vals else None
+
+
+def _ratio(num, den):
+    return round(num / den, 3) if num is not None and den else None
+
+
+def side_change(first: dict | None, last: dict | None) -> dict:
+    """Window change for one contract. All None when either end is missing; build-up None when a change is exactly 0."""
+    last = last or {}
+    ltp, oi = last.get("ltp"), last.get("oi")
+    out = {"ltp": ltp, "oi": oi, "volume": last.get("volume"), "iv": last.get("iv"), "bid": last.get("bid"),
+           "ask": last.get("ask"), "price_chg": None, "price_pct": None, "oi_chg": None, "buildup": None}
+    f_ltp, f_oi = (first or {}).get("ltp"), (first or {}).get("oi")
+    if ltp is not None and f_ltp:
+        out["price_chg"], out["price_pct"] = round(ltp - f_ltp, 2), round((ltp - f_ltp) / f_ltp * 100, 2)
+    if oi is not None and f_oi is not None:
+        out["oi_chg"] = int(oi - f_oi)
+    out["buildup"] = buildup(out["price_chg"], out["oi_chg"])
+    return out
+
+
+def balance(a, b):
+    """(a - b) / (|a| + |b|) in -1..1, None when either is missing or both are 0."""
+    if a is None or b is None or (abs(a) + abs(b)) == 0:
+        return None
+    return (a - b) / (abs(a) + abs(b))
+
+
+def vote_band(x, up, down):
+    if x is None:
+        return None
+    return 1 if x >= up else -1 if x <= down else 0
+
+
+def _comp(cid, group, label, value, vote, detail, status="OK", reason=None):
+    return {"id": cid, "group": group, "label": label, "value": value, "vote": vote, "detail": detail,
+            "status": status if vote is not None else "INSUFFICIENT_DATA", "reason": reason, "weight_pct": None,
+            "contribution_pct": None}
+
+
+def combine(components: list[dict], cfg: dict) -> dict:
+    """Group scores, directional score and effective weights. Missing components drop out and the rest re-weight."""
+    gw, cw = cfg["confluence_weights"], cfg["component_weights"]
+    groups, avail = {}, {}
+    for g in GROUPS:
+        comps = [c for c in components if c["group"] == g and c["vote"] is not None]
+        wsum = sum(cw.get(c["id"], 1) for c in comps)
+        groups[g] = round(50 + 50 * sum(cw.get(c["id"], 1) * c["vote"] for c in comps) / wsum, 1) if comps and wsum else None
+        if groups[g] is not None:
+            avail[g] = (comps, wsum)
+    total_w = sum(gw.get(g, 0) for g in avail)
+    score = None
+    if total_w:
+        score = round(sum(gw.get(g, 0) * groups[g] for g in avail) / total_w, 1)
+        for g, (comps, wsum) in avail.items():
+            for c in comps:
+                c["weight_pct"] = round(gw.get(g, 0) / total_w * cw.get(c["id"], 1) / wsum * 100, 1)
+                c["contribution_pct"] = round(c["weight_pct"] * c["vote"], 1)
+    return {"groups": groups, "score": score}
+
+
+def bias_label(score, bands: dict) -> tuple[str, str]:
+    if score is None:
+        return "INSUFFICIENT_DATA", "badge-neutral"
+    if score >= bands["strong_bull"]:
+        return "STRONG BULLISH", "badge-bull"
+    if score >= bands["bull"]:
+        return "BULLISH", "badge-bull"
+    if score <= bands["strong_bear"]:
+        return "STRONG BEARISH", "badge-bear"
+    if score <= bands["bear"]:
+        return "BEARISH", "badge-bear"
+    return "NEUTRAL", "badge-neutral"
+
+
+def pop_between(spot, low, high, iv_pct, years, rate=0.065):
+    """Risk-neutral (zero-edge) lognormal probability that the underlying finishes between two prices."""
+    if not all(isinstance(v, (int, float)) and v > 0 for v in (spot, low, high, iv_pct, years)) or low >= high:
+        return None
+    sig = iv_pct / 100.0 * math.sqrt(years)
+
+    def above(x):
+        return _norm_cdf((math.log(spot / x) + (rate - (iv_pct / 100.0) ** 2 / 2) * years) / sig)
+    return max(0.0, min(1.0, above(low) - above(high)))
+
+
+def delta_of(spot, strike, years, iv_pct, call: bool, rate=0.065):
+    if not all(isinstance(v, (int, float)) and v > 0 for v in (spot, strike, years, iv_pct)):
+        return None
+    sig = iv_pct / 100.0
+    d1 = (math.log(spot / strike) + (rate + sig * sig / 2) * years) / (sig * math.sqrt(years))
+    return _norm_cdf(d1) if call else _norm_cdf(d1) - 1.0
+
+
+def theta_per_day(spot, strike, years, iv_pct, call: bool):
+    """Model premium decay over one calendar day (Black-Scholes, per unit), >= 0 for a long option."""
+    if not all(isinstance(v, (int, float)) and v > 0 for v in (spot, strike, years, iv_pct)):
+        return None
+    later = max(years - 1 / 365.0, 1 / (365.0 * 24 * 60))
+    return bs_price(spot, strike, years, iv_pct / 100.0, call) - bs_price(spot, strike, later, iv_pct / 100.0, call)
+
+
+# ── formatting helpers the UI components print verbatim ───────────────────────────────────────────────────────
+def fmt_qty(n, signed=False) -> str:
+    if n is None:
+        return "n/a"
+    sign = ("+" if n > 0 else "-" if n < 0 else "") if signed else ("-" if n < 0 else "")
+    a = abs(n)
+    for div, unit in ((1e7, "Cr"), (1e5, "L"), (1e3, "K")):
+        if a >= div:
+            return f"{sign}{a / div:.2f}{unit}"
+    return f"{sign}{a:.0f}"
+
+
+# ── snapshots ────────────────────────────────────────────────────────────────────────────────────────────────
+@dataclass
+class Snap:
+    at: datetime
+    spot: float | None
+    atm: float | None
+    expiry: str | None
+    source: str
+    rows: dict            # {strike: {"CE": {ltp, oi, oi_chg, volume, iv, bid, ask}, "PE": {...}}}
+    id: int | None = None
+
+
+def snap_from_chain(chain: dict) -> Snap:
+    """A live /option-chain payload (insight_data.chain) as a Snap."""
+    rows = {}
+    for r in chain.get("strikes", []):
+        rows[r["strikePrice"]] = {side: {"ltp": r[side]["lastPrice"], "oi": r[side]["openInterest"],
+                                         "oi_chg": r[side]["changeinOpenInterest"], "volume": r[side]["totalTradedVolume"],
+                                         "iv": r[side]["impliedVolatility"], "bid": r[side]["bidprice"],
+                                         "ask": r[side]["askPrice"]} for side in ("CE", "PE")}
+    return Snap(datetime.fromisoformat(chain["timestamp"]), chain.get("spot_price"), chain.get("atm_strike"),
+                chain.get("expiry"), chain.get("source", "KITE_LIVE"), rows)
+
+
+def _step(strikes) -> float | None:
+    s = sorted(strikes)
+    gaps = [round(b - a, 4) for a, b in zip(s, s[1:]) if b > a]
+    return max(set(gaps), key=gaps.count) if gaps else None
+
+
+def _insufficient(symbol, reason, **meta) -> dict:
+    return {"symbol": symbol, "status": "INSUFFICIENT_DATA", "reason": reason, "snapshots_used": 0, **meta}
+
+
+
+def compute(store, symbol: str, cfg: dict, *, live: Snap | None = None, now: datetime | None = None,
+            lot_size: int | None = None, lot_source: str | None = None, show_steps: int = 2,
+            fallback_step: float | None = None) -> dict:
+    """The model all three endpoints format. `live` (Kite open) replaces the newest recorded snapshot when it is newer."""
+    from insight_data.chain import market_session
+    now = (now or datetime.now(IST)).astimezone(IST)
+    symbol = symbol.upper()
+    days = store.recorded_days(symbol, 1 + int(cfg["warmup_days"]))
+    if not days and live is None:
+        return _insufficient(symbol, f"no recorded snapshots for {symbol} (the recorder stores "
+                                     "INSIGHT_SNAPSHOT_SYMBOLS only) and Kite is not open for a live chain", step=fallback_step)
+    heads = store.chain_headers(symbol, days)
+    heads = [h for h in heads if h["spot"] and h["expiry"]]
+    last_head = heads[-1] if heads else None
+    last_at = datetime.fromisoformat(last_head["at"]) if last_head else None
+    if live is not None and (last_at is None or live.at > last_at):
+        last = live
+        used_live = True
+    elif last_head:
+        rows = store.chain_rows(symbol, ids=[last_head["id"]]).get(last_head["id"], {})
+        last = Snap(last_at, last_head["spot"], last_head["atm"], last_head["expiry"], last_head["source"], rows, last_head["id"])
+        used_live = False
+    else:
+        return _insufficient(symbol, "recorded snapshots carry no spot/expiry")
+    if not last.expiry:
+        return _insufficient(symbol, "latest snapshot carries no expiry: the option series cannot be identified",
+                             snapshot_last=last.at.isoformat())
+    if not last.spot:
+        return _insufficient(symbol, "latest snapshot carries no spot price", snapshot_last=last.at.isoformat())
+
+    session_day = last.at.date().isoformat()
+    same_exp = [h for h in heads if h["expiry"] == last.expiry]
+    today_heads = [h for h in same_exp if h["at"][:10] == session_day and datetime.fromisoformat(h["at"]) < last.at]
+    window = cfg["change_window"]
+    if window != "session" and today_heads:
+        cutoff = last.at - timedelta(minutes=float(window))
+        inside = [h for h in today_heads if datetime.fromisoformat(h["at"]) >= cutoff]
+        today_heads = inside or today_heads[-1:]
+    first = None
+    if len(today_heads) + 1 >= int(cfg["min_snapshots"]) and today_heads:
+        fh = today_heads[0]
+        first = Snap(datetime.fromisoformat(fh["at"]), fh["spot"], fh["atm"], fh["expiry"], fh["source"],
+                     store.chain_rows(symbol, ids=[fh["id"]]).get(fh["id"], {}), fh["id"])
+
+    step = _step(last.rows) or None
+    atm = last.atm if last.atm is not None else (min(last.rows, key=lambda k: abs(k - last.spot)) if last.rows else None)
+    meta = {"symbol": symbol, "snapshot_last": last.at.isoformat(), "snapshot_first": first.at.isoformat() if first else None,
+            "session_day": session_day, "expiry": last.expiry, "spot": last.spot, "atm": atm, "step": step,
+            "used_live_chain": used_live}
+    if not last.rows or step is None or atm is None:
+        return _insufficient(symbol, "latest snapshot has no option rows or only one strike", **meta)
+
+    # source label: live only when Kite is open and the data is fresh
+    fresh = (now - last.at).total_seconds() <= float(cfg["stale_after_seconds"])
+    source = "KITE_LIVE" if market_session(now)["is_market_open"] and fresh else "KITE_CLOSED"
+    n_used = len(today_heads) + 1 if first else 1
+    note = None
+    if source == "KITE_CLOSED":
+        note = f"Kite is closed: computed from the last recorded session ({session_day}, last snapshot {last.at:%H:%M})"
+    meta.update({"source": source, "note": note, "data_age_seconds": round((now - last.at).total_seconds())})
+
+    n = int(cfg["analysis_steps"])
+    near = {k: v for k, v in last.rows.items() if abs(k - atm) <= n * step + 1e-9}
+    first_rows = (first.rows if first else {})
+    ch = {k: {s: side_change(first_rows.get(k, {}).get(s) if first else None, v.get(s)) for s in ("CE", "PE")}
+          for k, v in last.rows.items()}
+    has_hist = first is not None
+
+    # bars (underlying + options on the same contract identity: same expiry)
+    bar_min = int(cfg["bar_minutes"])
+    spot_pts = [(datetime.fromisoformat(h["at"]), h["spot"]) for h in same_exp]
+    if all(p[0] != last.at for p in spot_pts):
+        spot_pts.append((last.at, last.spot))
+    spot_bars = make_bars(spot_pts, bar_min)
+    at_cfg, tr_cfg = cfg["alphatrend"], cfg["trend"]
+    u_at = alphatrend(spot_bars, int(at_cfg["period"]), float(at_cfg["multiplier"]))
+    u_tr = trend_strength(spot_bars, int(tr_cfg["ema_period"]), int(tr_cfg["atr_period"]))
+
+    show = max(1, min(int(show_steps), 10))
+    series_strikes = sorted({k for k in last.rows if abs(k - atm) <= max(show, 1) * step + 1e-9})
+    opt_state: dict = {}
+    opt_bars: dict = {}
+    if series_strikes:
+        lo, hi = min(series_strikes), max(series_strikes)
+        by_id = store.chain_rows(symbol, days=days, expiry=last.expiry, strikes=(lo, hi))
+        id_at = {h["id"]: datetime.fromisoformat(h["at"]) for h in same_exp}
+        order = sorted(by_id, key=lambda i: id_at.get(i, last.at))
+        for k in series_strikes:
+            for side in ("CE", "PE"):
+                pts = [(id_at[i], by_id[i].get(k, {}).get(side, {}).get("ltp")) for i in order if i in id_at]
+                if last.id is None:      # live chain: add its point
+                    pts.append((last.at, last.rows[k][side]["ltp"]))
+                bars = make_bars(pts, bar_min)
+                opt_bars[(k, side)] = bars
+                opt_state[(k, side)] = alphatrend(bars, int(at_cfg["period"]), float(at_cfg["multiplier"]))
+
+    # ── corridor aggregates (ATM +- n) ───────────────────────────────────────────────────────────────────────
+    ce_oi, pe_oi = _sum(v["CE"].get("oi") for v in near.values()), _sum(v["PE"].get("oi") for v in near.values())
+    ce_vol, pe_vol = _sum(v["CE"].get("volume") for v in near.values()), _sum(v["PE"].get("volume") for v in near.values())
+    pcr_oi, pcr_vol = _ratio(pe_oi, ce_oi), _ratio(pe_vol, ce_vol)
+    d_ce, d_pe = _sum(ch[k]["CE"]["oi_chg"] for k in near), _sum(ch[k]["PE"]["oi_chg"] for k in near)
+    if not has_hist:
+        d_ce = d_pe = None
+    pressure = balance(d_pe, d_ce)
+    flows = {"bullish_inr": 0.0, "bearish_inr": 0.0, "pe_writing_inr": 0.0, "ce_writing_inr": 0.0, "by_class": {}, "classified": 0}
+    for k in near:
+        for side in ("CE", "PE"):
+            c = ch[k][side]
+            if c["buildup"] and c["oi_chg"] is not None and c["ltp"]:
+                direction = READING[(side, c["buildup"])][0]
+                inr = abs(c["oi_chg"]) * c["ltp"]
+                flows["bullish_inr" if direction > 0 else "bearish_inr"] += inr
+                flows["by_class"][f"{side}_{c['buildup']}"] = flows["by_class"].get(f"{side}_{c['buildup']}", 0.0) + inr
+                flows["classified"] += 1
+                if c["buildup"] == "SHORT_BUILDUP":
+                    flows["pe_writing_inr" if side == "PE" else "ce_writing_inr"] += inr
+    flow_total = flows["bullish_inr"] + flows["bearish_inr"]
+    flow_dom = (flows["bullish_inr"] - flows["bearish_inr"]) / flow_total if has_hist and flow_total else None
+
+    wl = walls(last.rows)
+    mp = max_pain_strike(last.rows)
+    sup, res = wl["support_strike"], wl["resistance_strike"]
+    wall_pos = (last.spot - sup) / (res - sup) if sup is not None and res is not None and res > sup else None
+
+    # straddle on the current ATM contracts, premium now vs window start
+    straddle = None
+    row = last.rows.get(atm)
+    if row and row["CE"].get("ltp") is not None and row["PE"].get("ltp") is not None:
+        now_prem = round(row["CE"]["ltp"] + row["PE"]["ltp"], 2)
+        f = first_rows.get(atm) if first else None
+        start_prem = round(f["CE"]["ltp"] + f["PE"]["ltp"], 2) if f and f["CE"].get("ltp") and f["PE"].get("ltp") else None
+        decay = round((start_prem - now_prem) / start_prem * 100, 2) if start_prem else None
+        straddle = {"atm_strike": atm, "combined_premium": now_prem, "start_premium": start_prem, "decay_pct": decay,
+                    "status": None if decay is None else "FAST_DECAY" if decay >= cfg["straddle"]["fast_decay_pct"]
+                    else "EXPANDING" if decay <= -cfg["straddle"]["fast_decay_pct"] else "STABLE"}
+
+    # ── components ───────────────────────────────────────────────────────────────────────────────────────────
+    v = cfg["votes"]
+    why_hist = f"needs >= {cfg['min_snapshots']} snapshots of the session with the same expiry (have {n_used})"
+    comps = [
+        _comp("pcr_oi", "positioning", f"PCR (OI) ATM+-{n}", pcr_oi, vote_band(pcr_oi, v["pcr_bullish_above"], v["pcr_bearish_below"]),
+              f"PE OI {fmt_qty(pe_oi)} / CE OI {fmt_qty(ce_oi)}; >= {v['pcr_bullish_above']} bullish, <= {v['pcr_bearish_below']} bearish",
+              reason="no OI on the call side" if pcr_oi is None else None),
+        _comp("pcr_volume", "positioning", f"PCR (volume) ATM+-{n}", pcr_vol,
+              vote_band(pcr_vol, v["pcr_bullish_above"], v["pcr_bearish_below"]),
+              f"PE volume {fmt_qty(pe_vol)} / CE volume {fmt_qty(ce_vol)}", reason="no traded volume on the call side" if pcr_vol is None else None),
+        _comp("writer_pressure", "positioning", f"Writer pressure (dPE vs dCE) ATM+-{n}", None if pressure is None else round(pressure, 3),
+              vote_band(pressure, v["balance_threshold"], -v["balance_threshold"]),
+              f"put OI change {fmt_qty(d_pe, True)} vs call OI change {fmt_qty(d_ce, True)}",
+              reason=None if pressure is not None else (why_hist if not has_hist else "no OI change on either side")),
+        _comp("buildup_flow", "positioning", f"Build-up flow dominance ATM+-{n}", None if flow_dom is None else round(flow_dom, 3),
+              vote_band(flow_dom, v["balance_threshold"], -v["balance_threshold"]),
+              f"bullish Rs {flows['bullish_inr'] / 1e7:.2f} Cr vs bearish Rs {flows['bearish_inr'] / 1e7:.2f} Cr over {flows['classified']} contracts",
+              reason=None if flow_dom is not None else (why_hist if not has_hist else "no classified build-up")),
+        _comp("underlying_alphatrend", "price_action", "Underlying AlphaTrend", u_at.get("state"),
+              {"BULLISH": 1, "BEARISH": -1, "NEUTRAL": 0}.get(u_at.get("state")),
+              f"{u_at.get('position', 'n/a')} the line; {u_at['bars']} x {bar_min}m bars",
+              reason=None if u_at.get("state") else f"needs {u_at.get('needed')} x {bar_min}m bars, have {u_at['bars']}"),
+        _comp("underlying_trenddir", "price_action", "Underlying TrendDir", u_tr.get("strength"),
+              vote_band(u_tr.get("strength"), tr_cfg["strength_vote"], -tr_cfg["strength_vote"]),
+              "tanh((close - EMA) / ATR)", reason=None if u_tr.get("strength") is not None else
+              f"needs {u_tr.get('needed')} x {bar_min}m bars, have {u_tr['bars']}"),
+    ]
+    atm_ce, atm_pe = opt_state.get((atm, "CE"), {}), opt_state.get((atm, "PE"), {})
+    opt_votes = [x for x in ({"BULLISH": 1, "BEARISH": -1, "NEUTRAL": 0}.get(atm_ce.get("state")),
+                             {"BULLISH": -1, "BEARISH": 1, "NEUTRAL": 0}.get(atm_pe.get("state"))) if x is not None]
+    opt_mean = sum(opt_votes) / len(opt_votes) if opt_votes else None
+    comps.append(_comp("option_trend", "price_action", "ATM option AlphaTrend (CE up / PE down = bullish)",
+                       None if opt_mean is None else round(opt_mean, 2), None if opt_mean is None else
+                       (1 if opt_mean >= 0.5 else -1 if opt_mean <= -0.5 else 0),
+                       f"CE {atm_ce.get('state')}, PE {atm_pe.get('state')}", reason=None if opt_votes else "ATM option bars too few"))
+    comps.append(_comp("wall_position", "wall_proximity", "Spot inside the OI-wall corridor", None if wall_pos is None else round(wall_pos, 3),
+                       None if wall_pos is None else (0 if wall_pos < 0 or wall_pos > 1 else 1 if wall_pos <= v["wall_near"]
+                                                      else -1 if wall_pos >= 1 - v["wall_near"] else 0),
+                       f"support {sup} / resistance {res}; near support = bullish, near resistance = bearish, outside = 0",
+                       reason=None if wall_pos is not None else "support and resistance walls not both defined"))
+    mp_steps = None if mp is None else (mp - last.spot) / step
+    comps.append(_comp("max_pain_gravity", "wall_proximity", "Max-pain pull", None if mp is None else mp,
+                       None if mp_steps is None else (1 if mp_steps >= v["max_pain_min_steps"] else -1 if mp_steps <= -v["max_pain_min_steps"] else 0),
+                       f"max pain {mp} vs spot {last.spot:g} ({'n/a' if mp_steps is None else f'{mp_steps:+.1f}'} strikes)",
+                       reason=None if mp is not None else "no strike with OI on both sides"))
+    combined = combine(comps, cfg)
+    score = combined["score"]
+    gband = cfg["direction_bands"]
+    direction = None if score is None else "BULLISH" if score >= gband["bullish_at_least"] else "BEARISH" if score <= gband["bearish_at_most"] else "NEUTRAL"
+    certainty = None if score is None else round(abs(score - 50) * 2, 1)
+    dec = straddle["decay_pct"] if straddle else None
+    reg = cfg["regime"]
+    buyer = certainty is not None and certainty >= reg["buyer_min_certainty_pct"] and direction != "NEUTRAL" and \
+        (dec is None or dec <= reg["buyer_max_decay_pct"])
+    straddle_score = None if dec is None else round(max(0.0, min(100.0, 50 + 5 * dec)), 1)
+    n_ok = sum(1 for c in comps if c["vote"] is not None)
+    status = "INSUFFICIENT_DATA" if score is None else "OK" if n_ok == len(comps) else "PARTIAL"
+
+    model = {**meta, "status": status, "reason": None if status == "OK" else
+             (f"{len(comps) - n_ok} of {len(comps)} components unavailable: " + "; ".join(
+                 f"{c['id']} ({c['reason']})" for c in comps if c["vote"] is None)),
+             "snapshots_used": n_used, "lot_size": lot_size, "lot_size_source": lot_source,
+             "components": comps, "groups": combined["groups"], "score": score, "direction": direction, "certainty_pct": certainty,
+             "regime": "BUYER_REGIME" if buyer else "SELLER_REGIME", "straddle": straddle, "straddle_score": straddle_score,
+             "pcr_oi": pcr_oi, "pcr_volume": pcr_vol, "oi_change_ce": d_ce, "oi_change_pe": d_pe, "writer_pressure": pressure,
+             "flows": flows, "walls": wl, "max_pain": mp, "wall_position": wall_pos, "underlying_alphatrend": u_at,
+             "underlying_trend": u_tr, "has_history": has_hist, "window_start": first.at.isoformat() if first else None,
+             "_spot_bars": spot_bars, "_opt_bars": opt_bars, "_last": last, "_first": first, "_ch": ch, "_opt": opt_state, "_near": near, "_cfg": cfg}
+    return model
+
+
+def strike_model(model: dict, k: float, cfg: dict) -> dict:
+    """Per-strike confluence from the model: build-ups of both legs, OI-change balance and the underlying/option trends."""
+    ch, opt = model["_ch"][k], model["_opt"]
+    comps = []
+    ce, pe = ch["CE"], ch["PE"]
+    for side, c in (("CE", ce), ("PE", pe)):
+        r = READING.get((side, c["buildup"]))
+        comps.append({"id": f"{side.lower()}_buildup", "label": f"{side} build-up", "value": c["buildup"],
+                      "vote": None if r is None else r[0], "detail": r[1] if r else "no price/OI change over the window"})
+    bal = balance(pe["oi_chg"], ce["oi_chg"])
+    comps.append({"id": "oi_change_balance", "label": "dPE vs dCE at the strike", "value": None if bal is None else round(bal, 3),
+                  "vote": vote_band(bal, cfg["votes"]["balance_threshold"], -cfg["votes"]["balance_threshold"]),
+                  "detail": f"put {fmt_qty(pe['oi_chg'], True)} / call {fmt_qty(ce['oi_chg'], True)}"})
+    u = model["underlying_alphatrend"].get("state")
+    comps.append({"id": "underlying_alphatrend", "label": "Underlying AlphaTrend", "value": u,
+                  "vote": {"BULLISH": 1, "BEARISH": -1, "NEUTRAL": 0}.get(u), "detail": "underlying trend"})
+    s = model["underlying_trend"].get("strength")
+    comps.append({"id": "underlying_trenddir", "label": "Underlying TrendDir", "value": s,
+                  "vote": vote_band(s, cfg["trend"]["strength_vote"], -cfg["trend"]["strength_vote"]), "detail": "momentum"})
+    ov = [x for x in ({"BULLISH": 1, "BEARISH": -1, "NEUTRAL": 0}.get(opt.get((k, "CE"), {}).get("state")),
+                      {"BULLISH": -1, "BEARISH": 1, "NEUTRAL": 0}.get(opt.get((k, "PE"), {}).get("state"))) if x is not None]
+    om = sum(ov) / len(ov) if ov else None
+    comps.append({"id": "option_trend", "label": "Strike options AlphaTrend", "value": None if om is None else round(om, 2),
+                  "vote": None if om is None else (1 if om >= 0.5 else -1 if om <= -0.5 else 0),
+                  "detail": f"CE {opt.get((k, 'CE'), {}).get('state')}, PE {opt.get((k, 'PE'), {}).get('state')}"})
+    w = cfg["strike_component_weights"]
+    avail = [c for c in comps if c["vote"] is not None]
+    wsum = sum(w.get(c["id"], 1) for c in avail)
+    score = round(50 + 50 * sum(w.get(c["id"], 1) * c["vote"] for c in avail) / wsum, 1) if avail and wsum else None
+    for c in comps:
+        c["status"] = "OK" if c["vote"] is not None else "INSUFFICIENT_DATA"
+        c["weight_pct"] = round(w.get(c["id"], 1) / wsum * 100, 1) if c["vote"] is not None and wsum else None
+    return {"score": score, "components": comps}

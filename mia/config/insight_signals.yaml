@@ -1,0 +1,76 @@
+# config/insight_signals.yaml — definitions and weights for the Kite-built Insight analytics (mia/insight_data/signals.py):
+# /api/confluence/{symbol}, /api/signals/decision/{symbol}, /api/signals/smart-money/{symbol}.
+# EVERY number here is a conventional starting value, UNCALIBRATED: nothing has been fitted to outcomes. The responses list
+# each component with its value, vote and effective weight, so a score can always be traced back to these keys.
+# Decision support only: nothing here places, approves or recommends an order.
+
+# Option-chain window the signals are computed over (ATM +- N strikes); the UI "range" only selects which strikes are shown.
+analysis_steps: 5
+# Change window for OI / price / build-up: "session" = since the first recorded snapshot of the session day, or a number of
+# minutes (the oldest snapshot inside the window).
+change_window: session
+warmup_days: 2            # earlier recorded sessions used only to warm up AlphaTrend / EMA on the same contract
+bar_minutes: 5            # underlying and option bars are built from the per-minute snapshots
+min_snapshots: 2          # fewer snapshots than this: no change-based value is computed (INSUFFICIENT_DATA)
+stale_after_seconds: 120  # newer than this while the session is open = KITE_LIVE
+
+alphatrend:               # Kivanc Ozbilgic's published AlphaTrend (TradingView), "no volume data" (RSI) mode
+  period: 14
+  multiplier: 1.0
+trend:
+  ema_period: 21          # TrendDir = tanh((close - EMA) / ATR), range -1..+1
+  atr_period: 14
+  strength_vote: 0.2      # |strength| above this votes
+
+# Directional confluence: group weights (percent). straddle_decay is a REGIME factor (not directional): it is shown in the
+# factor bars and decides seller/buyer regime but does not move the directional score.
+confluence_weights:
+  positioning: 35
+  price_action: 30
+  wall_proximity: 15
+  straddle_decay: 20
+# Weights of the components inside each group (relative; a missing component drops out and the rest are re-weighted).
+component_weights:
+  pcr_oi: 1
+  pcr_volume: 1
+  writer_pressure: 1
+  buildup_flow: 1
+  underlying_alphatrend: 1
+  underlying_trenddir: 1
+  option_trend: 1
+  wall_position: 1
+  max_pain_gravity: 0.5
+# Votes: +1 bullish / -1 bearish / 0 neutral from these bands.
+votes:
+  pcr_bullish_above: 1.2      # conventional PCR bands (PE/CE)
+  pcr_bearish_below: 0.8
+  balance_threshold: 0.2      # writer pressure and buildup-flow dominance, |x| in 0..1
+  wall_near: 0.25             # spot in the lowest/highest quarter of the support..resistance corridor
+  max_pain_min_steps: 1       # |max pain - spot| of at least this many strikes
+# Per-strike score components (relative weights).
+strike_component_weights: {ce_buildup: 1, pe_buildup: 1, oi_change_balance: 1, underlying_alphatrend: 1, underlying_trenddir: 1, option_trend: 1}
+bias_bands: {strong_bull: 65, bull: 55, bear: 45, strong_bear: 35}   # strike / corridor score -> label
+direction_bands: {bullish_at_least: 60, bearish_at_most: 40}          # overall score -> direction
+straddle: {fast_decay_pct: 5}
+ott: {period: 2, percent: 1.4, min_bars: 12}   # Optimized Trend Tracker (Anil Ozeksi), indicator defaults
+adx: {period: 14, moderate_at: 20, strong_at: 25}
+# /api/signals/atm-signals: a row signals BUY_CE / BUY_PE when its strike score (0-100, bullish high) is >= buy_score_min (<= 100 - that)
+# AND that option is above its OTT AND its build-up agrees; SELL_PE / SELL_CE when the score is >= sell_score_min (<= 100 - that), the
+# strike is out of the money and that leg shows put/call writing (short build-up). TQS = the score aligned with the trade direction.
+atm_signals: {steps: 2, buy_score_min: 65, sell_score_min: 55, writer_ratio: 1.15}
+# Smart OI, buildup lab and price-vs-OI history views.
+history: {timeline_minutes: 5, default_range: 5, intervals: [1, 3, 5, 15]}
+regime:
+  buyer_min_certainty_pct: 50   # certainty = |score - 50| * 2
+  buyer_max_decay_pct: 2        # straddle already decaying faster than this = seller regime
+
+# Strategy templates (rules, not predictions). Both are decision-support cards.
+seller:
+  short_min_otm_steps: 2        # short strikes are the OI walls only when at least this many steps out of the money
+  wing_steps: 2                 # hedge strikes this many steps beyond the short strikes (defined-risk iron condor)
+  target_decay_pct: 70
+  stop_credit_multiple: 1.0
+buyer:
+  target1_pct: 50
+  target2_pct: 120
+  stop_pct: 30

@@ -93,8 +93,23 @@ def option_side(quote: dict | None, *, strike: float, expiry: date, spot, now: d
         "open": _num((q.get("ohlc") or {}).get("open")),
         "buildup": buildup(change, oi_change),
         "tradingsymbol": q.get("_tradingsymbol"),
-        "timestamp": q.get("timestamp") or q.get("last_trade_time"),
+        "timestamp": _ist_stamp(q.get("timestamp") or q.get("last_trade_time")),
     }
+
+
+def _ist_stamp(value):
+    """F12: Kite's exchange stamps are naive IST strings; return them with the +05:30 offset so no consumer
+    parses them as UTC. Unparseable or empty values stay as they were (never invented)."""
+    if not value:
+        return value
+    if isinstance(value, datetime):
+        stamp = value
+    else:
+        try:
+            stamp = datetime.fromisoformat(str(value).strip())
+        except ValueError:
+            return value
+    return (stamp if stamp.tzinfo else stamp.replace(tzinfo=IST)).isoformat()
 
 
 def max_pain(rows: list[dict]):
