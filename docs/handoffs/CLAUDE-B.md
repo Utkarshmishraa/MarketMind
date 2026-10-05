@@ -15,6 +15,10 @@ live: http://localhost:3000/development). Read this whole file before your first
 3. **Never touch** Claude A's open files: `mia/orchestrator/**` except files your ticket names, `mia/insight_data/**`,
    `aiad/src/aiad/knowledge/**`, `scripts/release-gate.sh`, `scripts/verify.py`, `scripts/marketmind.sh`,
    `.githooks/**`, `mia/config/risk.yaml`, `mia/config/ideas.yaml`. Project Insight only where T-161 says.
+   Until the board marks **T-210 Personal trades** IN REVIEW, also never touch its files:
+   `mia/athena/app/ai/src/controllers/broker_controller.py`, `mia/athena/app/ai/src/services/broker_positions.py`,
+   `mia/trade_tracker/**`, `mia/orchestrator/ideas/router.py`, `mia/orchestrator/ideas/levels.py`,
+   `mia/athena/app/client/app/personal-trades/**`, `components/personal/**`, `lib/personal-trades.js`, the app-shell nav.
 4. **Safety (CLAUDE.md / AGENTS.md / SKILL.md):** never `place_order`/`modify_order`/`cancel_order`; no secrets, tokens
    or keys in code, logs, tests, commits or chat; nothing sensitive in browser `localStorage`; SQLite only through the
    existing helpers (WAL + busy_timeout); logging through `market_observability`; MIA stays SHADOW, Telegram off;
@@ -50,11 +54,11 @@ Git Bash rewrites `/mnt/...` arguments: from Git Bash prefix wsl calls with `MSY
 
 | # | Ticket | Files | Done when |
 |---|---|---|---|
-| 1 | T-147 Kite status must not send the full API key to the browser (`apiKey`) — keep only `apiKeyHint` | Athena Kite status route under `mia/athena/app/ai/src` (find `apiKeyHint`), its test, and client uses of `apiKey` | No response contains the key; settings page still shows the hint; Athena tests + vitest green |
-| 2 | T-161 Insight (Kite copy) header says "FYERS ACTIVE" → show "KITE" and the session state | `mia/Project insight/source/components/header.js` only | Header text from the data source, checked on http://localhost:4173 after Claude A deploys |
-| 3 | T-162 remove the stale `expiry_rule` from `config/instruments.yaml` and its registry attribute (expiries come from Kite, T-157/T-189) | `mia/config/instruments.yaml`, the attribute in `mia/orchestrator/instruments.py` (only that attribute), tests that mention it | grep finds no `expiry_rule`; Orchestrator tests green |
-| 4 | T-151 remove the `ProviderManager._zerodha_credentials()` wrapper; callers use `zerodha_credentials()` | `mia/orchestrator/providers.py` (the wrapper only), `mia/orchestrator/ideas/service.py`, `mia/orchestrator/watch_market.py`, their tests | grep finds no `_zerodha_credentials`; Orchestrator tests green |
-| 5 | T-170 rare duplicate-Kite-fetch assertion in `mia/athena/app/ai/tests/test_market_data.py` | that test file (and its fixtures) only | 10 consecutive full Athena runs green (paste the 10 last lines) |
+| 1 | T-161 Insight (Kite copy) header says "FYERS ACTIVE" → show "KITE" and the session state | `mia/Project insight/source/components/header.js` only | Header text from the data source, checked on http://localhost:4173 after Claude A deploys |
+| 2 | T-162 remove the stale `expiry_rule` from `config/instruments.yaml` and its registry attribute (expiries come from Kite, T-157/T-189) | `mia/config/instruments.yaml`, the attribute in `mia/orchestrator/instruments.py` (only that attribute), tests that mention it | grep finds no `expiry_rule`; Orchestrator tests green |
+| 3 | T-151 remove the `ProviderManager._zerodha_credentials()` wrapper; callers use `zerodha_credentials()` | `mia/orchestrator/providers.py` (the wrapper only), `mia/orchestrator/ideas/service.py`, `mia/orchestrator/watch_market.py`, their tests | grep finds no `_zerodha_credentials`; Orchestrator tests green |
+| 4 | T-170 rare duplicate-Kite-fetch assertion in `mia/athena/app/ai/tests/test_market_data.py` | that test file (and its fixtures) only | 10 consecutive full Athena runs green (paste the 10 last lines) |
+| 5 | T-147 Kite status must not send the full API key to the browser (`apiKey`) — keep only `apiKeyHint` | Athena Kite status route under `mia/athena/app/ai/src` (find `apiKeyHint`), its test, and client uses of `apiKey` | No response contains the key; settings page still shows the hint; Athena tests + vitest green |
 | 6 | T-177 remove leftover AI-model parameters (`selectedAiModel`, `supportedModels`, `ai_model=maximum_accuracy`) without changing behaviour | `mia/athena/app/client/hooks/useDashboardData.js` or `components/dashboard/useDashboardData.js`, `lib/api-client.js` (only those parameters), the Athena query defaults that receive them | grep clean; vitest + Athena tests green |
 | 7 | T-195 Session control market pill is clock-only: use the NSE holiday calendar | `mia/athena/app/client/components/SessionControl.jsx` (+ a read-only calendar source the client already reaches, e.g. Athena or Orchestrator session state — ask under Questions if none exists) | A holiday shows "Market closed (holiday)" |
 | 8 | T-156 AIAD Repository: `ai-router detach <path>` + `marketmind detach`, UI defaults to the most recently indexed project | `aiad/src/aiad/repo/**` (or where `attach` lives), `aiad/src/aiad/cli/main.py` (new command only), the Repository UI component, tests; for `marketmind detach` write the exact lines under Questions (Claude A owns `scripts/marketmind.sh`) | AIAD tests green; detach removes the entry |
