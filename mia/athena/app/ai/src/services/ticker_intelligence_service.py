@@ -3234,9 +3234,40 @@ def get_ticker_scan_status() -> dict:
     }
 
 
+_SCAN_IDLE_SLEEP_SECONDS = 300
+
+
+def _scanner_now() -> datetime:
+    return datetime.now(timezone.utc)
+
+
+def _scanner_should_run(now: datetime, first: bool, post_close_done: object) -> tuple[bool, object]:
+    """Session-aware gate: run at startup, during trading-day sessions, and once after each close.
+    Returns (run, post_close_done) where the marker is the IST date of the last post-close run."""
+    from src.services.market_state_service import scan_phase
+    phase = scan_phase(now)
+    ist_day = (now.astimezone(timezone(timedelta(hours=5, minutes=30)))).date()
+    if phase == "post_close":
+        if post_close_done == ist_day:
+            return False, post_close_done
+        return True, ist_day
+    return (first or phase == "session"), post_close_done
+
+
 def _scanner_loop() -> None:
-    """Background loop: run a full deep scan, sleep for the configured interval, repeat."""
+    """Background loop: deep scan at startup and in market sessions (every interval), once after the close,
+    nothing on weekends, holidays, overnight or pre-open."""
+    first = True
+    post_close_done: object = None
     while True:
+        run, post_close_done = _scanner_should_run(_scanner_now(), first, post_close_done)
+        if not run:
+            wait_seconds = _SCAN_IDLE_SLEEP_SECONDS
+            _scanner_state["phase"] = "idle"
+            _scanner_state["nextRunAt"] = datetime.fromtimestamp(time.time() + wait_seconds, tz=timezone.utc).isoformat()
+            time.sleep(wait_seconds)
+            continue
+        first = False
         completed = False
         try:
             result = run_ticker_scan(force_universe_refresh=False)

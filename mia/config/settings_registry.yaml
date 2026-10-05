@@ -2514,6 +2514,21 @@ settings:
     timeout_seconds: 5400
     max_retries: 1
     require_output: true
+  - name: vix_history
+    module: replay_lab.tools.vix_history
+    args:
+    - --from
+    - '{session}'
+    - --to
+    - '{session}'
+    schedule:
+      after_close_minutes: 47
+    trading_days_only: true
+    catch_up: each
+    timeout_seconds: 300
+    max_retries: 1
+    kite_heavy: false
+    require_output: true
   - name: session_options
     module: replay_lab.tools.fetch_session_options
     args:

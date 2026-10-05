@@ -12,6 +12,8 @@ Environment=PYTHONUNBUFFERED=1
 # INSIGHT_API_BASE_URL (the remote Insight server) lives here; compare no longer has a built-in address.
 EnvironmentFile=-/etc/mia/orchestrator.env
 # Read-only GETs to both sources; writes ../evidence/insight-reference/compare-<time>/ (report.md + raw JSON).
+# Skipped (not failed) on NSE holidays: exit 1 when the shared calendar (config/market_calendar.json) says no session.
+ExecCondition=@APP_DIR@/.venv/bin/python -c "import sys; from orchestrator.session import MarketSessionEngine as M; sys.exit(0 if M().is_market_open_today() else 1)"
 ExecStart=@APP_DIR@/.venv/bin/python -m insight_data.compare
 TimeoutStartSec=300
 SyslogIdentifier=mia-insight-compare

@@ -13,12 +13,13 @@ function Row({item, side, asOf, hover}) {
   const levels = watching ? item.levels_if_triggered : null;
   const targets = (item.targets || [levels?.target]).filter(Boolean).map(price).join(' / ') || '—';
   return (
-    <li className={styles.setup} data-side={side} tabIndex={0}
+    <li className={styles.setup} data-side={side} tabIndex={0} aria-description={timing.label}
       {...hover.bind(<>
         <strong>{item.symbol} · {isOptionRow(item) ? 'Option' : 'Equity'} · {side === 'buy' ? 'Bullish' : 'Bearish'}</strong>
         <HoverRows rows={[
           [watching ? 'Watch trigger' : 'Recorded entry', price(watching ? item.trigger : item.entry)],
           ['Stop', price(levels?.stop ?? item.stop)], ['Target', targets],
+          ['Caveat', timing.label],
           ['Status', item.status || 'Unknown'], ['Family', item.family || item.horizon],
           item.contract_to_watch && ['Contract', `${item.contract_to_watch.label} · lot ${item.contract_to_watch.lot_size}`],
           ['Timing', `${timing.at || 'time unavailable'}${timing.stale ? ' · earlier snapshot' : ''}`],
@@ -27,7 +28,7 @@ function Row({item, side, asOf, hover}) {
         <small>Research only — live approval happens in the Orchestrator.</small>
       </>)}>
       <span className={styles.setupSym}>{item.symbol}</span>
-      <span className={styles.setupState} data-stale={timing.stale || undefined}>{timing.label}</span>
+      <span className={styles.setupState} data-stale={timing.stale || undefined} title={timing.label}>{timing.label}</span>
       <span className={styles.setupPrice}>{price(watching ? item.trigger : item.entry)}</span>
     </li>
   );

@@ -12,6 +12,8 @@ WorkingDirectory=@AIAD_DIR@
 Environment=XDG_DATA_HOME=@DATA_HOME@
 Environment=PYTHONUNBUFFERED=1
 EnvironmentFile=-/etc/aiad/aiad.env
+# Skipped (not failed) on NSE holidays/weekends: exit 1 from the guard.
+ExecCondition=/usr/bin/python3 @SUITE_DIR@/scripts/launch_tasks.py tradingday
 ExecStart=@AIAD_DIR@/.venv/bin/ai-router warm --unload
 TimeoutStartSec=120
 SyslogIdentifier=aiad-cool

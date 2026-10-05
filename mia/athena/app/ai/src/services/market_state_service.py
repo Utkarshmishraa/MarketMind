@@ -12,12 +12,47 @@ worth revisiting if false "market open" on a holiday becomes a problem.
 """
 from __future__ import annotations
 
-from datetime import datetime, timedelta, timezone
+import json
+import os
+from datetime import date, datetime, timedelta, timezone
+from pathlib import Path
 from typing import Any
 
 _IST = timezone(timedelta(hours=5, minutes=30))
 _MARKET_OPEN_HOUR, _MARKET_OPEN_MIN = 9, 15
 _MARKET_CLOSE_HOUR, _MARKET_CLOSE_MIN = 15, 30
+
+
+def _calendar_path() -> Path:
+    # The shared, versioned NSE calendar (mia/config/market_calendar.json) read as DATA: no Orchestrator import.
+    env = os.environ.get("MARKET_CALENDAR_FILE")
+    return Path(env) if env else Path(__file__).resolve().parents[5] / "config" / "market_calendar.json"
+
+
+def is_trading_day(day: date) -> bool:
+    """Weekday and not an NSE holiday / pending special session in the shared calendar.
+    No readable calendar for that year -> weekday only (this gate only reduces polling, never approves anything)."""
+    if day.weekday() >= 5:
+        return False
+    try:
+        cal = json.loads(_calendar_path().read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return True
+    if cal.get("year") != day.year or not cal.get("sources"):
+        return True
+    iso = day.isoformat()
+    return iso not in (cal.get("holidays") or []) and iso not in (cal.get("special_sessions_pending_times") or [])
+
+
+def scan_phase(now: datetime | None = None) -> str:
+    """'session' (trading day 09:15-15:30 IST), 'post_close' (trading day after 15:30) or 'idle'."""
+    ist_now = (now or datetime.now(timezone.utc)).astimezone(_IST)
+    if not is_trading_day(ist_now.date()):
+        return "idle"
+    minutes = ist_now.hour * 60 + ist_now.minute
+    if minutes < _MARKET_OPEN_HOUR * 60 + _MARKET_OPEN_MIN:
+        return "idle"
+    return "session" if minutes <= _MARKET_CLOSE_HOUR * 60 + _MARKET_CLOSE_MIN else "post_close"
 
 
 def get_market_state(now: datetime | None = None) -> dict[str, Any]:

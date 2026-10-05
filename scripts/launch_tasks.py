@@ -4,6 +4,8 @@
   launch_tasks.py launch    start the recorder (08:50-15:30 IST) and the F&O ban-list fetch (before 15:30) on a
                             trading day, because their timers do not replay a missed slot to a late launch
   launch_tasks.py preopen   run the read-only morning go/no-go (logged under /var/log/marketmind/verify)
+  launch_tasks.py tradingday  systemd ExecCondition guard: exit 0 on an NSE trading day, 1 (unit skipped, not failed)
+                            on a weekend/holiday; any machine, no side effects (aiad warm/cool timers)
 
 Everything is a no-op (exit 0, one line saying why) when this is not the live machine, the day is not an NSE trading
 day or the time is outside the window. Only existing, idempotent systemd units are started (--no-block); never an
@@ -55,7 +57,7 @@ def plan(task: str, now: datetime, role: str, conf: dict[str, str], any_machine:
 
 def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(prog="launch_tasks")
-    ap.add_argument("task", choices=["launch", "preopen"])
+    ap.add_argument("task", choices=["launch", "preopen", "tradingday"])
     ap.add_argument("--dry-run", action="store_true")
     ap.add_argument("--any-machine", action="store_true")
     ap.add_argument("--now")
@@ -64,6 +66,10 @@ def main(argv: list[str] | None = None) -> int:
     now = datetime.fromisoformat(a.now) if a.now else datetime.now(IST)
     if now.tzinfo is None:
         now = now.replace(tzinfo=IST)
+    if a.task == "tradingday":
+        ok = mm_policy.is_trading_day(now.astimezone(IST).date(), conf)
+        print(f"launch tasks (tradingday): {now.astimezone(IST).date()} {'is' if ok else 'is not'} an NSE trading day")
+        return 0 if ok else 1
     cmds, why = plan(a.task, now, mm_policy.machine_role(conf=conf), conf, a.any_machine)
     if not cmds:
         print(f"launch tasks ({a.task}): nothing to do - {why}")

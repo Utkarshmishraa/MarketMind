@@ -94,3 +94,19 @@ def test_launcher_runs_checks_without_blocking_and_never_starts_windows_stack():
     assert not re.search(r"\b(npm|node|uvicorn|Start-Process)\b", block)
     src = _t("scripts/launch_tasks.py")
     assert not re.search(r"place_order|modify_order|cancel_order", src)
+
+
+def test_tradingday_guard_exit_codes(capsys):
+    assert launch_tasks.main(["tradingday", "--now", "2026-10-06T08:55:00+05:30"]) == 0
+    assert launch_tasks.main(["tradingday", "--now", "2026-10-20T08:55:00+05:30"]) == 1   # NSE holiday
+    assert launch_tasks.main(["tradingday", "--now", "2026-10-10T08:55:00+05:30"]) == 1   # Saturday
+    assert "is not an NSE trading day" in capsys.readouterr().out
+
+
+def test_holiday_gated_timers_have_exec_conditions():
+    for rel in ("deploy/systemd/aiad-warm.service.in", "deploy/systemd/aiad-cool.service.in"):
+        txt = _t(rel)
+        assert "ExecCondition=/usr/bin/python3 @SUITE_DIR@/scripts/launch_tasks.py tradingday" in txt
+        assert txt.index("ExecCondition=") < txt.index("ExecStart=")
+    cmp = _t("mia/deploy/systemd/mia-insight-compare.service.in")
+    assert "ExecCondition=" in cmp and "is_market_open_today()" in cmp and cmp.index("ExecCondition=") < cmp.index("ExecStart=")

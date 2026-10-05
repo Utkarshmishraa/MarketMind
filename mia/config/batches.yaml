@@ -75,6 +75,20 @@ jobs:
     require_output: true                      # T-252
 
 
+  - name: vix_history
+    # T-344: India VIX daily + 5-minute bars (append-only CSV under replay_lab/data/vix) so the variants study can
+    # test a volatility regime. Two small Kite historical requests; first back-fill: --days 400 (docs/designs/T-344).
+    module: replay_lab.tools.vix_history
+    args: ["--from", "{session}", "--to", "{session}"]
+    schedule: {after_close_minutes: 47}      # 16:17 IST, right after minute_history
+    trading_days_only: true
+    catch_up: each
+    timeout_seconds: 300
+    max_retries: 1
+    kite_heavy: false
+    require_output: true
+
+
   - name: session_options
     # T-252: 1-minute premium bars of every option contract the live session's ideas used (read from the live idea
     # database), into the archive the scoreboard labels from. No job archived these before (0 of 67 ideas labelled

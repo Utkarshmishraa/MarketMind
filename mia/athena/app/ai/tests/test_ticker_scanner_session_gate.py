@@ -1,0 +1,68 @@
+"""Ticker scanner polls only in trading-day sessions, at startup and once after the close (fake clock)."""
+from datetime import date, datetime, timedelta, timezone
+
+import pytest
+
+from src.services import market_state_service as ms
+from src.services import ticker_intelligence_service as tis
+
+IST = timezone(timedelta(hours=5, minutes=30))
+
+
+def ist(y, m, d, hh, mm=0):
+    return datetime(y, m, d, hh, mm, tzinfo=IST)
+
+
+@pytest.fixture(autouse=True)
+def calendar(tmp_path, monkeypatch):
+    f = tmp_path / "cal.json"
+    f.write_text('{"year": 2026, "sources": ["x"], "holidays": ["2026-10-20"], "special_sessions_pending_times": []}')
+    monkeypatch.setenv("MARKET_CALENDAR_FILE", str(f))
+
+
+def test_phases():
+    assert ms.scan_phase(ist(2026, 10, 6, 10)) == "session"
+    assert ms.scan_phase(ist(2026, 10, 6, 9, 14)) == "idle"
+    assert ms.scan_phase(ist(2026, 10, 6, 15, 31)) == "post_close"
+    assert ms.scan_phase(ist(2026, 10, 6, 23)) == "post_close"
+    assert ms.scan_phase(ist(2026, 10, 10, 11)) == "idle"      # Saturday
+    assert ms.scan_phase(ist(2026, 10, 20, 11)) == "idle"      # holiday
+    assert ms.scan_phase(ist(2026, 10, 20, 17)) == "idle"
+
+
+def test_unreadable_calendar_falls_back_to_weekdays(monkeypatch):
+    monkeypatch.setenv("MARKET_CALENDAR_FILE", "/nonexistent/cal.json")
+    assert ms.is_trading_day(date(2026, 10, 20)) is True
+    assert ms.is_trading_day(date(2026, 10, 10)) is False
+
+
+def test_gate_startup_session_and_one_post_close_run():
+    run, mark = tis._scanner_should_run(ist(2026, 10, 20, 11), True, None)
+    assert run is True                                          # startup run even on a holiday
+    assert tis._scanner_should_run(ist(2026, 10, 20, 11, 2), False, None)[0] is False
+    assert tis._scanner_should_run(ist(2026, 10, 6, 10), False, None)[0] is True
+    run, mark = tis._scanner_should_run(ist(2026, 10, 6, 15, 32), False, None)
+    assert run is True and mark == date(2026, 10, 6)
+    assert tis._scanner_should_run(ist(2026, 10, 6, 15, 40), False, mark)[0] is False
+    assert tis._scanner_should_run(ist(2026, 10, 7, 8, 0), False, mark)[0] is False
+
+
+def test_loop_with_fake_clock(monkeypatch):
+    clock = {"t": ist(2026, 10, 20, 11)}                        # holiday
+    runs, sleeps = [], []
+    monkeypatch.setattr(tis, "_scanner_now", lambda: clock["t"])
+    monkeypatch.setattr(tis, "run_ticker_scan", lambda **k: runs.append(clock["t"]) or {"completed": True})
+
+    class Stop(Exception):
+        pass
+
+    def fake_sleep(sec):
+        sleeps.append(sec)
+        clock["t"] += timedelta(seconds=sec)
+        if len(sleeps) >= 4:
+            raise Stop
+    monkeypatch.setattr(tis.time, "sleep", fake_sleep)
+    with pytest.raises(Stop):
+        tis._scanner_loop()
+    assert len(runs) == 1                                       # startup only; holiday afterwards is idle
+    assert sleeps[1:] == [tis._SCAN_IDLE_SLEEP_SECONDS] * 3
