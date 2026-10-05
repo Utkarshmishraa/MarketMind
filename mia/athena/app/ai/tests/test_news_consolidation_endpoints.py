@@ -39,7 +39,7 @@ def test_news_consolidated_and_deep_dive_contracts(monkeypatch):
         ],
     )
 
-    def fake_deep_dive(ticker: str, ai_model: str):
+    def fake_deep_dive(ticker: str):
         if ticker.upper() != "NIFTY50":
             raise ValueError("Ticker not found in current live cache")
         return {
@@ -66,7 +66,7 @@ def test_news_consolidated_and_deep_dive_contracts(monkeypatch):
     assert body[0]["moduleTag"] == "news"
     assert body[0]["detail"]["ticker"] == "NIFTY50"
 
-    deep_ok = client.get("/stocks/NIFTY50/deep-dive?ai_model=athena-local-lite")
+    deep_ok = client.get("/stocks/NIFTY50/deep-dive?ai_model=athena-local-lite")  # T-177: ignored, not 422
     deep_missing = client.get("/stocks/UNKNOWN/deep-dive")
 
     assert deep_ok.status_code == 200
@@ -77,9 +77,18 @@ def test_news_consolidated_and_deep_dive_contracts(monkeypatch):
 def test_news_list_route_validates_without_ai_model_list(monkeypatch, tmp_path):
     """The News page calls GET /news; T-104 removed `supportedModels` from the payload but the response model
     still required it, so every request failed validation (HTTP 500 without CORS headers -> "Failed to fetch")."""
+    from src.controllers import knowledge_controller
+    from src.services import market_feed
+
     monkeypatch.setenv("DB_PATH", str(tmp_path / "news.db"))
-    response = TestClient(create_app()).get(
-        "/news?window_hours=72&region=ALL&large_only=false&include_us_macro=true&min_sources=1&offset=0&limit=18")
+    # T-160: an empty cache makes GET /news start a real network refresh thread that outlived this test and
+    # published another test's snapshot into its event log. This contract test needs no refresh at all.
+    # knowledge_controller imported start_news_refresh by name, so patch both bindings.
+    monkeypatch.setattr(market_feed, "start_news_refresh", lambda: False)
+    monkeypatch.setattr(knowledge_controller, "start_news_refresh", lambda: False)
+    with TestClient(create_app()) as client:
+        response = client.get(
+            "/news?window_hours=72&region=ALL&large_only=false&include_us_macro=true&min_sources=1&offset=0&limit=18")
     assert response.status_code == 200, response.text[:300]
     assert "items" in response.json()
 
@@ -99,7 +108,8 @@ def test_news_list_skips_a_malformed_story_instead_of_failing(monkeypatch):
                "marketMood": {"bias": "Neutral", "topFactors": []},
                "ingestion": {"sourceCount": 1, "totalRawFetched": 2, "dedupeMode": "x", "errors": []}}
     monkeypatch.setattr(knowledge_controller, "_facade", lambda: type("F", (), {"list_news": staticmethod(lambda **_k: payload)}))
-    response = TestClient(create_app()).get("/news?min_sources=1")
+    with TestClient(create_app()) as client:
+        response = client.get("/news?min_sources=1")
     assert response.status_code == 200, response.text[:300]
     body = response.json()
     assert [i["id"] for i in body["items"]] == ["ok"] and body["skippedInvalid"] == 1

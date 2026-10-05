@@ -1,6 +1,7 @@
 import sys
 from pathlib import Path
 
+import pytest
 from fastapi.testclient import TestClient
 
 
@@ -13,10 +14,15 @@ for candidate in (REPO_ROOT, AI_APP_ROOT):
 from src.app_factory import create_app
 
 
-client = TestClient(create_app())
+@pytest.fixture
+def client():
+    # T-170: built per test, never at import. create_app() at collection time (no PYTEST_CURRENT_TEST yet)
+    # started the ticker scanner and news scheduler threads for the whole session.
+    with TestClient(create_app()) as test_client:
+        yield test_client
 
 
-def test_knowledge_documents_route_returns_service_payload(monkeypatch):
+def test_knowledge_documents_route_returns_service_payload(monkeypatch, client):
     from src.services import knowledge_client as rag_repository
 
     monkeypatch.setattr(
@@ -44,7 +50,7 @@ def test_knowledge_documents_route_returns_service_payload(monkeypatch):
     assert body["items"][0]["documentId"] == "doc-1"
 
 
-def test_knowledge_metrics_route_returns_service_payload(monkeypatch):
+def test_knowledge_metrics_route_returns_service_payload(monkeypatch, client):
     from src.services import knowledge_client as rag_repository
 
     monkeypatch.setattr(
@@ -69,7 +75,7 @@ def test_knowledge_metrics_route_returns_service_payload(monkeypatch):
     assert body["documents"]["count"] == 12
 
 
-def test_candle_report_route_returns_storage_report(monkeypatch):
+def test_candle_report_route_returns_storage_report(monkeypatch, client):
     from src.services import candle_sync
 
     monkeypatch.setattr(
