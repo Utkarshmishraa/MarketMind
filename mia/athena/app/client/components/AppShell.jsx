@@ -2,103 +2,181 @@
 
 import Link from 'next/link';
 import { usePathname } from 'next/navigation';
-import {useEffect, useState} from 'react';
+import {useCallback, useEffect, useRef, useState} from 'react';
 import CardGuide from './CardGuide';
 
 import { AIAD_URL } from '@/lib/aiad';
 
-function NavLink({item, active, className}) {
-  if (item.external) {
-    return <a href={item.href} className={className} target="_blank" rel="noopener noreferrer">{item.label}</a>;
-  }
-  return <Link href={item.href} prefetch={true} aria-current={active ? 'page' : undefined} className={active ? `${className} active` : className}>{item.label}</Link>;
-}
-
-const NAV_GROUPS = [
-  {
-    label: 'Workspace',
-    items: [
-      { href: '/session', label: 'Session control' },
-      { href: '/personal-trades', label: 'Personal trades' },
-      { href: '/dashboard', label: 'Dashboard' },
-      { href: '/insight', label: 'Market insights' },
-      { href: '/orchestrator', label: 'Orchestrator' },
-      { href: '/news', label: 'News' },
-      { href: '/portfolio', label: 'Portfolio' },
-    ],
-  },
-  {
-    label: 'Research',
-    items: [
-      { href: '/backtesting', label: 'Research lab' },
-      { href: '/chart', label: 'Live chart' },
-    ],
-  },
-  {
-    label: 'Platform',
-    items: [
-      { href: '/system', label: 'System links' },
-      { href: '/settings', label: 'Settings' },
-      { href: '/batches', label: 'Batch jobs' },
-      { href: '/development', label: 'Development', localOnly:true },
-    ],
-  },
-  {
-    label: 'AI',
-    // AI models, local AI runtime and research data are AIAD's responsibility (separate app, :3100).
-    items: [
-      // localOnly: AIAD (:3100) is not offered over home Wi-Fi (T-231), only on this PC.
-      { href: AIAD_URL, label: 'AI & Data (AIAD) ↗', external: true, localOnly: true },
-    ],
-  },
+// Top header navigation (user 6 Oct, after the first live session): the left rail is gone so pages use the full width.
+// Primary links sit in the bar; rarely used ones live under "More". Everything collapses into a menu on narrow screens.
+const PRIMARY_GROUPS = [
+  [
+    { href: '/session', label: 'Session control' },
+    { href: '/personal-trades', label: 'Personal trades' },
+    { href: '/dashboard', label: 'Dashboard' },
+    { href: '/insight', label: 'Market insights' },
+    { href: '/orchestrator', label: 'Orchestrator' },
+    { href: '/news', label: 'News' },
+    { href: '/portfolio', label: 'Portfolio' },
+  ],
+  [
+    { href: '/backtesting', label: 'Research lab' },
+    { href: '/chart', label: 'Live chart' },
+  ],
+  [
+    { href: '/settings', label: 'Settings' },
+  ],
 ];
 
-const NAV_ITEMS = NAV_GROUPS.flatMap((group) => group.items);
+const MORE_ITEMS = [
+  { href: '/system', label: 'System links' },
+  { href: '/batches', label: 'Batch jobs' },
+  { href: '/development', label: 'Development', localOnly: true },
+  // AI models, local AI runtime and research data are AIAD's responsibility (separate app, :3100).
+  // localOnly: AIAD is not offered over home Wi-Fi (T-231), only on this PC.
+  { href: AIAD_URL, label: 'AI & Data (AIAD) ↗', external: true, localOnly: true },
+];
+
+const DENSITY_KEY = 'athena.density';   // UI preference only (comfort | compact); nothing sensitive
+const visible = (items, local) => items.filter((item) => !item.localOnly || local);
+
+function NavLink({item, active, className, onNavigate}) {
+  if (item.external) {
+    return <a href={item.href} className={className} target="_blank" rel="noopener noreferrer" onClick={onNavigate}>{item.label}</a>;
+  }
+  return (
+    <Link href={item.href} prefetch={true} aria-current={active ? 'page' : undefined} onClick={onNavigate}
+      className={active ? `${className} active` : className}>{item.label}</Link>
+  );
+}
+
+// Weekday clock in IST only; exchange holidays are not known here, so this never claims the market is open.
+function sessionChip(now = new Date()) {
+  const parts = Object.fromEntries(new Intl.DateTimeFormat('en-GB', {timeZone: 'Asia/Kolkata', weekday: 'short', hour: '2-digit', minute: '2-digit', hourCycle: 'h23'})
+    .formatToParts(now).map((p) => [p.type, p.value]));
+  const minutes = Number(parts.hour) * 60 + Number(parts.minute);
+  if (['Sat', 'Sun'].includes(parts.weekday)) return 'Weekend';
+  if (minutes >= 555 && minutes < 930) return 'Session hours';
+  return minutes < 555 ? 'Pre-open' : 'After close';
+}
 
 export default function AppShell({ children }) {
   const pathname = usePathname();
   const [local,setLocal]=useState(null);   // null until known: no Log out flash on this PC
+  const [menuOpen, setMenuOpen] = useState(false);   // phone / narrow hamburger
+  const [moreOpen, setMoreOpen] = useState(false);   // "More" dropdown on wide screens
+  const [density, setDensity] = useState('comfort');
+  const [session, setSession] = useState('');
+  const moreRef = useRef(null);
+  const headerRef = useRef(null);
+
   useEffect(()=>setLocal(['localhost','127.0.0.1','[::1]'].includes(window.location.hostname)),[]);
+  useEffect(() => {
+    let stored = null;
+    try { stored = window.localStorage.getItem(DENSITY_KEY); } catch { /* storage blocked: keep the default */ }
+    if (stored === 'compact' || stored === 'comfort') setDensity(stored);
+  }, []);
+  useEffect(() => { document.documentElement.dataset.density = density; }, [density]);
+  useEffect(() => {
+    setSession(sessionChip());
+    const timer = setInterval(() => setSession(sessionChip()), 60000);
+    return () => clearInterval(timer);
+  }, []);
+  // A page change closes any open menu.
+  useEffect(() => { setMenuOpen(false); setMoreOpen(false); }, [pathname]);
+  // Esc closes menus (focus returns to the trigger); a click outside the header closes the "More" dropdown.
+  useEffect(() => {
+    if (!menuOpen && !moreOpen) return undefined;
+    const onKey = (event) => {
+      if (event.key !== 'Escape') return;
+      const trigger = headerRef.current?.querySelector(menuOpen ? '[data-nav-toggle]' : '[data-nav-more]');
+      setMenuOpen(false); setMoreOpen(false);
+      trigger?.focus();
+    };
+    const onPointer = (event) => { if (moreOpen && !moreRef.current?.contains(event.target)) setMoreOpen(false); };
+    document.addEventListener('keydown', onKey);
+    document.addEventListener('pointerdown', onPointer);
+    return () => { document.removeEventListener('keydown', onKey); document.removeEventListener('pointerdown', onPointer); };
+  }, [menuOpen, moreOpen]);
+  const chooseDensity = useCallback((next) => {
+    setDensity(next);
+    try { window.localStorage.setItem(DENSITY_KEY, next); } catch { /* preference not remembered */ }
+  }, []);
+
   // T-231: the login screen stands alone; a phone on the home Wi-Fi gets a Log out control.
   if (pathname === '/login') return <>{children}</>;
   const logout = async () => {
     await fetch('/api/web-access/logout', { method: 'POST', cache: 'no-store' }).catch(() => null);
     window.location.replace('/login');
   };
+  const more = visible(MORE_ITEMS, local);
+  const moreActive = more.some((item) => !item.external && pathname === item.href);
+  const closeMenus = () => { setMenuOpen(false); setMoreOpen(false); };
 
   return (
     <div className={`app-shell viewport-layout ${pathname === '/orchestrator' ? 'orchestrator-layout' : ''}`}>
-      <aside className="sidebar" aria-label="Primary">
-        <Link className="sidebar-brand" href="/dashboard">Athena</Link>
-        <div className="sidebar-sub">Market Intelligence</div>
-        <nav className="sidebar-nav">
-          {NAV_GROUPS.map((group) => ({group, items: group.items.filter(item=>!item.localOnly||local)}))
-            .filter(({items}) => items.length > 0)   /* no empty group header (the AI group is local-only) */
-            .map(({group, items}) => (
-            <div key={group.label} className="sidebar-group">
-              <div className="sidebar-group-label">{group.label}</div>
-              {items.map((item) => (
-                <NavLink key={item.href} item={item} className="sidebar-link"
-                  active={pathname === item.href || false} />
-              ))}
+      <header className="topbar" ref={headerRef}>
+        <div className="topbar-row">
+          <Link className="topbar-brand" href="/dashboard" aria-label="Athena Market Intelligence: dashboard">
+            <span className="topbar-brand-name">Athena</span>
+            <span className="topbar-brand-sub">Market Intelligence</span>
+          </Link>
+
+          <nav className="topbar-nav" aria-label="Primary">
+            {PRIMARY_GROUPS.map((items, index) => (
+              <div key={index} className="topbar-group">
+                {items.map((item) => (
+                  <NavLink key={item.href} item={item} className="topbar-link" active={pathname === item.href || false} />
+                ))}
+              </div>
+            ))}
+            {more.length > 0 ? (
+              <div className="topbar-group topbar-more" ref={moreRef}>
+                <button type="button" className={`topbar-link topbar-more-button${moreActive ? ' active' : ''}`} data-nav-more
+                  aria-haspopup="true" aria-expanded={moreOpen} aria-controls="topbar-more-menu"
+                  onClick={() => setMoreOpen((open) => !open)}>More <span aria-hidden="true">▾</span></button>
+                {moreOpen ? (
+                  <div className="topbar-menu" id="topbar-more-menu">
+                    {more.map((item) => (
+                      <NavLink key={item.href} item={item} className="topbar-link" onNavigate={closeMenus} active={pathname === item.href || false} />
+                    ))}
+                    <div className="topbar-menu-note">Read-only · No live orders</div>
+                  </div>
+                ) : null}
+              </div>
+            ) : null}
+          </nav>
+
+          <div className="topbar-side">
+            {session ? <span className="topbar-chip" data-chip="session" title="Weekday clock in IST; exchange holidays are not checked here">{session}</span> : null}
+            <span className="topbar-chip" data-chip="mode" title="Read-only: Athena never places orders">
+              <span aria-hidden="true" className="topbar-dot" /><span className="topbar-chip-short">Read-only</span><span className="topbar-chip-long"> · No live orders</span>
+            </span>
+            <div className="density-toggle" role="group" aria-label="Display density">
+              <button type="button" aria-pressed={density === 'comfort'} onClick={() => chooseDensity('comfort')} title="Larger text and spacing (default)">Comfort</button>
+              <button type="button" aria-pressed={density === 'compact'} onClick={() => chooseDensity('compact')} title="Smaller text, more on screen">Compact</button>
             </div>
-          ))}
-        </nav>
-        <div className="sidebar-mode">
-          <span aria-hidden="true" />
-          Read-only · No live orders
+            {local === false ? <button type="button" className="topbar-link logout-link topbar-logout" onClick={logout}>Log out</button> : null}
+            <button type="button" className="topbar-toggle" data-nav-toggle aria-expanded={menuOpen} aria-controls="topbar-mobile-menu"
+              aria-label={menuOpen ? 'Close menu' : 'Open menu'} onClick={() => setMenuOpen((open) => !open)}>
+              <span aria-hidden="true">{menuOpen ? '✕' : '☰'}</span> Menu
+            </button>
+          </div>
         </div>
-        {local === false ? <button type="button" className="sidebar-link logout-link" onClick={logout}>Log out</button> : null}
-      </aside>
+
+        {menuOpen ? (
+          <nav className="mobile-nav" id="topbar-mobile-menu" aria-label="Primary mobile navigation">
+            {[...PRIMARY_GROUPS.flat(), ...more].map((item) => (
+              <NavLink key={`m-${item.href}`} item={item} className="mobile-link" onNavigate={closeMenus}
+                active={pathname === item.href || false} />
+            ))}
+            {local === false ? <button type="button" className="mobile-link logout-link" onClick={logout}>Log out</button> : null}
+            <div className="topbar-menu-note">Read-only · No live orders{session ? ` · ${session}` : ''}</div>
+          </nav>
+        ) : null}
+      </header>
 
       <div className="app-content">
-        <nav className="mobile-nav" aria-label="Primary mobile navigation">
-          {NAV_ITEMS.filter(item=>!item.localOnly||local).map((item) => (
-            <NavLink key={`m-${item.href}`} item={item} className="mobile-link"
-              active={pathname === item.href || false} />
-          ))}
-          {local === false ? <button type="button" className="mobile-link logout-link" onClick={logout}>Log out</button> : null}
-        </nav>
         <div className="content-wrap">{children}</div>
         <CardGuide pathname={pathname} />
       </div>

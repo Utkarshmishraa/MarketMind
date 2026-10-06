@@ -1,0 +1,6 @@
+NIFTY_50 native 5minute: native=975 agg=5025 common=975 only_native=0 only_agg=4050 OHLC mismatches=0
+NIFTY_50 native 15minute: common=1050 OHLC mismatches=0
+15m EMA200 seeded from 24 sessions (600 bars) vs full-history: max=2.30 mean=0.77 index pts (n=155)
+15m EMA200 seeded from 28 sessions (700 bars) vs full-history: max=0.85 mean=0.29 index pts (n=155)
+15m EMA200 seeded from 32 sessions (800 bars) vs full-history: max=0.31 mean=0.11 index pts (n=155)
+15m EMA200 seeded from 40 sessions (1000 bars) vs full-history: max=0.04 mean=0.02 index pts (n=135)

@@ -1,0 +1,58 @@
+source ..\J\out_baseline_long8.jsonl rows=36490 (sessions < 2026-07-01); symbols=28
+
+== A. Headline by family (own code; session-cluster bootstrap 95%) ==
+INTRADAY_BREAKDOWN                                   n=  3264 sess= 1435 T1=0.430 grossR=-0.057 [-0.099,-0.014] costR=0.211 (lot-inv 0.140) netR=-0.268 [-0.314,-0.221] net_lotinv=-0.197 cost_share_of_loss=79%
+INTRADAY_BREAKOUT                                    n=  4193 sess= 1726 T1=0.471 grossR=+0.021 [-0.010,+0.053] costR=0.145 (lot-inv 0.101) netR=-0.124 [-0.156,-0.092] net_lotinv=-0.080 cost_share_of_loss=117%
+STAGED_BREAKDOWN                                     n= 14280 sess= 2264 T1=0.541 grossR=-0.066 [-0.087,-0.045] costR=0.146 (lot-inv 0.098) netR=-0.212 [-0.233,-0.190] net_lotinv=-0.164 cost_share_of_loss=69%
+STAGED_BREAKOUT                                      n= 14753 sess= 2312 T1=0.559 grossR=-0.037 [-0.056,-0.020] costR=0.131 (lot-inv 0.092) netR=-0.169 [-0.187,-0.151] net_lotinv=-0.129 cost_share_of_loss=78%
+
+== B. Drift-neutral gross (mean of CE family and PE family of the same type; cancels market/survivorship drift) ==
+  STAGED_BREAKOUT/STAGED_BREAKDOWN: gross -0.037 / -0.066 -> drift-neutral -0.052
+     sessions with both sides n=2173: mean of (CE+PE)/2 gross R -0.122 [-0.136,-0.109]
+  INTRADAY_BREAKOUT/INTRADAY_BREAKDOWN: gross +0.021 / -0.057 -> drift-neutral -0.018
+     sessions with both sides n=921: mean of (CE+PE)/2 gross R -0.098 [-0.136,-0.063]
+
+== C. Per-year sign counts (gross and net; lot-invariant net) ==
+  INTRADAY_BREAKDOWN   years=11 gross>0 in 2, net>0 in 0, lot-invariant net>0 in 1 | 2016:+0.124/-0.050 2017:-0.129/-0.520 2018:-0.087/-0.356 2019:-0.013/-0.365 2020:-0.053/-0.254 2021:-0.175/-0.353 2022:+0.039/-0.144 2023:-0.091/-0.251 2024:-0.011/-0.099 2025:-0.084/-0.176 2026:-0.018/-0.096
+  INTRADAY_BREAKOUT    years=11 gross>0 in 7, net>0 in 1, lot-invariant net>0 in 1 | 2016:-0.266/-0.448 2017:+0.049/-0.129 2018:+0.040/-0.117 2019:-0.039/-0.234 2020:+0.011/-0.179 2021:+0.022/-0.127 2022:+0.040/-0.112 2023:+0.076/-0.053 2024:+0.104/+0.021 2025:-0.035/-0.126 2026:-0.098/-0.177
+  STAGED_BREAKDOWN     years=11 gross>0 in 0, net>0 in 0, lot-invariant net>0 in 0 | 2016:-0.084/-0.264 2017:-0.116/-0.332 2018:-0.027/-0.210 2019:-0.090/-0.279 2020:-0.120/-0.283 2021:-0.044/-0.186 2022:-0.064/-0.202 2023:-0.106/-0.238 2024:-0.015/-0.107 2025:-0.037/-0.136 2026:-0.032/-0.123
+  STAGED_BREAKOUT      years=11 gross>0 in 0, net>0 in 0, lot-invariant net>0 in 0 | 2016:-0.184/-0.353 2017:-0.028/-0.207 2018:-0.080/-0.239 2019:-0.073/-0.244 2020:-0.001/-0.157 2021:-0.057/-0.189 2022:-0.034/-0.159 2023:-0.017/-0.139 2024:-0.010/-0.098 2025:-0.018/-0.109 2026:-0.056/-0.142
+
+== D. Corporate-action / outlier robustness ==
+  INTRADAY_BREAKDOWN   |grossR|>3: 2 rows (sum -7.7 R of total -186.5 R); min -4.04 max +1.50
+    INTRADAY_BREAKDOWN trimmed |gR|<=3               n=  3262 sess= 1435 T1=0.430 grossR=-0.055 [-0.097,-0.012] costR=0.211 (lot-inv 0.140) netR=-0.266 [-0.313,-0.219] net_lotinv=-0.195 cost_share_of_loss=79%
+    winsorised [-1.5R, p99] gross mean -0.050
+  INTRADAY_BREAKOUT    |grossR|>3: 0 rows (sum +0.0 R of total +88.3 R); min -2.46 max +1.28
+    INTRADAY_BREAKOUT trimmed |gR|<=3                n=  4193 sess= 1726 T1=0.471 grossR=+0.021 [-0.010,+0.053] costR=0.145 (lot-inv 0.101) netR=-0.124 [-0.156,-0.092] net_lotinv=-0.080 cost_share_of_loss=117%
+    winsorised [-1.5R, p99] gross mean +0.022
+  STAGED_BREAKDOWN     |grossR|>3: 7 rows (sum -24.0 R of total -938.2 R); min -4.41 max +1.24
+    STAGED_BREAKDOWN trimmed |gR|<=3                 n= 14273 sess= 2264 T1=0.541 grossR=-0.064 [-0.085,-0.043] costR=0.146 (lot-inv 0.098) netR=-0.210 [-0.231,-0.189] net_lotinv=-0.162 cost_share_of_loss=70%
+    winsorised [-1.5R, p99] gross mean -0.058
+  STAGED_BREAKOUT      |grossR|>3: 11 rows (sum -36.0 R of total -551.1 R); min -3.91 max +1.08
+    STAGED_BREAKOUT trimmed |gR|<=3                  n= 14742 sess= 2312 T1=0.559 grossR=-0.035 [-0.053,-0.018] costR=0.131 (lot-inv 0.092) netR=-0.166 [-0.184,-0.149] net_lotinv=-0.127 cost_share_of_loss=79%
+    winsorised [-1.5R, p99] gross mean -0.032
+  gap-through-stop rows (gross < -1.05R): 1622
+
+== E. Exit session: resolved on the entry session vs carried (2-session horizon) ==
+  INTRADAY_BREAKDOWN resolved same session           n=  1511 sess=  906 T1=0.584 grossR=+0.164 [+0.110,+0.218] costR=0.275 (lot-inv 0.180) netR=-0.111 [-0.180,-0.042] net_lotinv=-0.016 cost_share_of_loss=247%
+  INTRADAY_BREAKDOWN carried / NEITHER               n=  1753 sess= 1034 T1=0.297 grossR=-0.248 [-0.305,-0.196] costR=0.156 (lot-inv 0.105) netR=-0.403 [-0.461,-0.350] net_lotinv=-0.352 cost_share_of_loss=39%
+  INTRADAY_BREAKOUT resolved same session            n=  2359 sess= 1306 T1=0.566 grossR=+0.131 [+0.090,+0.171] costR=0.170 (lot-inv 0.118) netR=-0.039 [-0.080,+0.002] net_lotinv=+0.013 cost_share_of_loss=437%
+  INTRADAY_BREAKOUT carried / NEITHER                n=  1834 sess= 1115 T1=0.348 grossR=-0.120 [-0.166,-0.073] costR=0.113 (lot-inv 0.079) netR=-0.233 [-0.279,-0.186] net_lotinv=-0.199 cost_share_of_loss=48%
+  STAGED_BREAKDOWN resolved same session             n=  8610 sess= 1970 T1=0.668 grossR=+0.160 [+0.135,+0.185] costR=0.147 (lot-inv 0.098) netR=+0.013 [-0.012,+0.038] net_lotinv=+0.062 cost_share_of_loss=14669933239%
+  STAGED_BREAKDOWN carried / NEITHER                 n=  5670 sess= 2021 T1=0.348 grossR=-0.408 [-0.439,-0.377] costR=0.145 (lot-inv 0.099) netR=-0.553 [-0.586,-0.521] net_lotinv=-0.507 cost_share_of_loss=26%
+  STAGED_BREAKOUT resolved same session              n=  9525 sess= 2210 T1=0.638 grossR=+0.095 [+0.075,+0.114] costR=0.138 (lot-inv 0.096) netR=-0.042 [-0.062,-0.022] net_lotinv=-0.001 cost_share_of_loss=324%
+  STAGED_BREAKOUT carried / NEITHER                  n=  5228 sess= 1881 T1=0.416 grossR=-0.279 [-0.309,-0.247] costR=0.120 (lot-inv 0.086) netR=-0.398 [-0.429,-0.366] net_lotinv=-0.364 cost_share_of_loss=30%
+
+== F. Entry hour ==
+  INTRADAY_BREAKDOWN   09h:+0.006(n103) 10h:-0.059(n624) 11h:-0.026(n661) 12h:-0.051(n641) 13h:-0.084(n659) 14h:-0.077(n576)
+    INTRADAY_BREAKDOWN entries before 15:00          n=  3264 sess= 1435 T1=0.430 grossR=-0.057 [-0.099,-0.014] costR=0.211 (lot-inv 0.140) netR=-0.268 [-0.314,-0.221] net_lotinv=-0.197 cost_share_of_loss=79%
+  INTRADAY_BREAKOUT    09h:-0.031(n243) 10h:-0.024(n1154) 11h:+0.036(n837) 12h:+0.075(n755) 13h:+0.050(n662) 14h:+0.007(n542)
+    INTRADAY_BREAKOUT entries before 15:00           n=  4193 sess= 1726 T1=0.471 grossR=+0.021 [-0.010,+0.053] costR=0.145 (lot-inv 0.101) netR=-0.124 [-0.156,-0.092] net_lotinv=-0.080 cost_share_of_loss=117%
+  STAGED_BREAKDOWN     09h:+0.070(n940) 10h:+0.005(n3912) 11h:-0.051(n2466) 12h:-0.035(n1909) 13h:-0.109(n1717) 14h:-0.145(n2187) 15h:-0.285(n1146) 19h:-0.634(n3)
+    STAGED_BREAKDOWN entries before 15:00            n= 13131 sess= 2217 T1=0.552 grossR=-0.046 [-0.069,-0.025] costR=0.143 (lot-inv 0.096) netR=-0.189 [-0.212,-0.167] net_lotinv=-0.142 cost_share_of_loss=75%
+  STAGED_BREAKOUT      09h:-0.030(n1053) 10h:-0.024(n4297) 11h:-0.042(n2576) 12h:-0.044(n1928) 13h:-0.021(n1611) 14h:-0.027(n2133) 15h:-0.113(n1151) 18h:-0.375(n3) 19h:-1.000(n1)
+    STAGED_BREAKOUT entries before 15:00             n= 13598 sess= 2290 T1=0.563 grossR=-0.031 [-0.050,-0.014] costR=0.129 (lot-inv 0.091) netR=-0.160 [-0.179,-0.143] net_lotinv=-0.121 cost_share_of_loss=81%
+
+== G. Per-symbol: how many of 28 symbols have positive gross / net (all families pooled) ==
+  symbols 28; gross>0: 2 ['PFC', 'RELIANCE']; net>0: 0 []
+  first session per symbol (survivorship / PIT listing): {'PFC': '2016-10-17', 'WIPRO': '2016-10-18', 'NHPC': '2016-10-20', 'BSE': '2017-02-21', 'COCHINSHIP': '2017-08-29', 'POLYCAB': '2019-05-06', '360ONE': '2019-10-09', 'SWIGGY': '2024-11-29'}

@@ -1,0 +1,13 @@
+idea_events detected_at null/notnull: [(1662, 0, 1662)]
+idea_events by date(at) x detected-date: [('2026-09-15', None, 58), ('2026-09-16', None, 47), ('2026-09-17', None, 24), ('2026-09-18', None, 59), ('2026-09-21', None, 35), ('2026-09-22', None, 54), ('2026-09-23', None, 48), ('2026-09-24', None, 36), ('2026-09-25', None, 32), ('2026-09-28', None, 123), ('2026-09-29', None, 176), ('2026-09-30', None, 110), ('2026-10-01', None, 384), ('2026-10-05', None, 476)]
+events with no detected_at: 1662
+past-dated events (event session date < IST detection date): 0 []
+past-dated by type: Counter()
+ideas opened_session counts: [('2026-09-15', 41), ('2026-09-16', 35), ('2026-09-17', 14), ('2026-09-18', 33), ('2026-09-21', 20), ('2026-09-22', 29), ('2026-09-23', 25), ('2026-09-24', 16), ('2026-09-25', 16), ('2026-09-28', 59), ('2026-09-29', 64), ('2026-09-30', 43), ('2026-10-01', 113), ('2026-10-05', 132)]
+inbox cols sample sources: [('IDEAS', 'INDEX_PLAN', 0, 1), ('IDEAS', 'OPTION_IDEA', 0, 55), ('IDEAS', 'STOCK_IDEA', 0, 229), ('IDEAS', 'WATCHLIST', 0, 3), ('TRACKER', 'PERSONAL_TRADE', 0, 99)]
+inbox rows: 387 past-dated (event_at date < IST received date): 249
+  by (event date, received date, status): [(('2026-10-01', '2026-10-05', 'LAPSED'), 37), (('2026-09-30', '2026-10-05', 'LAPSED'), 28), (('2026-09-28', '2026-10-05', 'LAPSED'), 28), (('2026-09-29', '2026-10-05', 'LAPSED'), 21), (('2026-09-22', '2026-10-05', 'LAPSED'), 20), (('2026-09-24', '2026-10-05', 'LAPSED'), 17), (('2026-09-23', '2026-10-05', 'LAPSED'), 16), (('2026-09-25', '2026-10-05', 'LAPSED'), 16), (('2026-09-18', '2026-10-05', 'LAPSED'), 16), (('2026-09-15', '2026-10-05', 'LAPSED'), 15), (('2026-09-21', '2026-10-05', 'LAPSED'), 14), (('2026-09-17', '2026-10-05', 'LAPSED'), 11), (('2026-09-16', '2026-10-05', 'LAPSED'), 10)]
+  by source/category: Counter({('IDEAS', 'STOCK_IDEA'): 211, ('IDEAS', 'OPTION_IDEA'): 38})
+  forwarded/decided among past-dated: [(0,)] Counter({'LAPSED': 249})
+inbox payload keys: [('event_type', 386), ('kind', 386), ('mode', 386), ('price', 386), ('side', 386), ('contract', 385), ('symbol', 288), ('detail', 287), ('idea_id', 287), ('backtest_gate', 143), ('category', 99), ('current_stop', 99), ('event_id', 99), ('event_timestamp', 99), ('exchange', 99), ('levels', 99), ('message', 99), ('position_id', 99), ('quantity', 99), ('source', 99), ('tradingsymbol', 99), ('underlying', 99), ('avg_price', 98), ('atr', 1), ('bearish_below', 1), ('bullish_above', 1), ('contracts', 1), ('downside', 1), ('previous_close', 1), ('session', 1), ('upside', 1)]
+delivery_outbox: [(0,)] forwarding_state: []

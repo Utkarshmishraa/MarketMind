@@ -1,0 +1,4 @@
+(A) signal_engine replay: symbols=16 signals=1 determinism_failures=0 truncation_runs=192 truncation_mismatches=0
+(B) live decisions 5 Oct in session: 749 payload keys sample: ['configuration_version', 'conflicts', 'created_at', 'data_confidence', 'data_conflict', 'decision', 'decision_id', 'direction', 'evidence_bundle_id', 'forecast_id', 'independent_live_sources', 'instrument', 'methodology_version', 'mode', 'observations', 'provider_results', 'reasons', 'regime', 'risk', 'setup', 'trade_setup']
+    Day replay deterministic: True rows 75 report_id 751f2e29fd03
+    regime parity live-decision vs Day replay at same bar: agree=0 disagree=0

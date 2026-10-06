@@ -1,0 +1,14 @@
+{"service": "tracker POST /api/tracker/trades", "case": "A non-browser (no Origin)", "http": 200}
+{"service": "tracker POST /api/tracker/trades", "case": "B cross-site form POST text/plain", "http": 403}
+{"service": "tracker POST /api/tracker/trades", "case": "C sandboxed iframe / data: URL (Origin null)", "http": 403}
+{"service": "tracker POST /api/tracker/trades", "case": "D DNS rebinding POST (same-origin to attacker name)", "http": 403}
+{"service": "tracker POST /api/tracker/trades", "case": "E legacy browser that omits Origin on same-origin POST, rebinding", "http": 200}
+{"service": "tracker POST /api/tracker/trades", "case": "F page served from an ALLOWED origin (e.g. AIAD UI 127.0.0.1:3100)", "http": 200}
+{"service": "tracker GET risk-day", "case": "G DNS rebinding READ (GET)", "http": 200}
+{"service": "orchestrator POST ban-list", "case": "A non-browser (no Origin)", "http": 200, "body": "{\"set\":0,\"as_of\":\"2026-10-06\",\"source\":\"NSE\"}"}
+{"service": "orchestrator POST ban-list", "case": "B cross-site form POST text/plain", "http": 403, "body": "{\"detail\":\"Cross-site request refused\"}"}
+{"service": "orchestrator POST ban-list", "case": "C sandboxed iframe / data: URL (Origin null)", "http": 403, "body": "{\"detail\":\"Cross-site request refused\"}"}
+{"service": "orchestrator POST ban-list", "case": "D DNS rebinding POST (same-origin to attacker name)", "http": 403, "body": "{\"detail\":\"Cross-site request refused\"}"}
+{"service": "orchestrator POST ban-list", "case": "E legacy browser that omits Origin on same-origin POST, rebinding", "http": 200, "body": "{\"set\":0,\"as_of\":\"2026-10-06\",\"source\":\"NSE\"}"}
+{"service": "orchestrator POST ban-list", "case": "F page served from an ALLOWED origin (e.g. AIAD UI 127.0.0.1:3100)", "http": 200, "body": "{\"set\":0,\"as_of\":\"2026-10-06\",\"source\":\"NSE\"}"}
+{"service": "orchestrator GET inbox", "case": "G DNS rebinding READ (GET)", "http": 200}

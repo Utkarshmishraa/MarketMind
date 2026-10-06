@@ -1,0 +1,46 @@
+﻿sessions 66 2026-07-01 2026-10-01
+gate trend per session: Counter({np.str_('RANGE'): 48, np.str_('TREND_DOWN'): 18})
+gate vol per session: Counter({np.str_('NORMAL_VOL'): 66})
+reference trend per session: Counter({np.str_('RANGE'): 37, np.str_('TREND_DOWN'): 22, np.str_('TREND_UP'): 7})
+calendar confound (gate trend by month):
+  month 7 {np.str_('RANGE'): 23}
+  month 8 {np.str_('RANGE'): 21}
+  month 9 {np.str_('RANGE'): 4, np.str_('TREND_DOWN'): 17}
+  month 10 {np.str_('TREND_DOWN'): 1}
+NIFTY o->c mean by session regime (gate):
+  RANGE      sessions=48 mean o->c=-2.0bp
+  TREND_DOWN sessions=18 mean o->c=-23.1bp
+
+per-family mean netR per TRADE, session-cluster CI, by gate trend / reference trend (n = trades, k = sessions):
+-- INTRADAY_BREAKDOWN PE
+   gate=RANGE       k=47 n=  638 netR=-0.277 CI[-0.426,-0.128] grossR=-0.154
+   gate=TREND_DOWN  k=18 n=  437 netR= 0.031 CI[-0.185, 0.204] grossR= 0.149
+   ref=RANGE       k=36 n=  475 netR=-0.376 CI[-0.525,-0.232] grossR=-0.250
+   ref=TREND_DOWN  k=22 n=  499 netR= 0.037 CI[-0.165, 0.205] grossR= 0.153
+   ref=TREND_UP    k= 7 n=  101 netR=-0.028 CI[-0.392, 0.212] grossR= 0.091
+   gatevol=NORMAL_VOL  k=65 n= 1075 netR=-0.152 CI[-0.287,-0.020] grossR=-0.031
+-- INTRADAY_BREAKOUT CE
+   gate=RANGE       k=48 n=  545 netR=-0.125 CI[-0.234,-0.021] grossR=-0.035
+   gate=TREND_DOWN  k=14 n=   65 netR=-0.267 CI[-0.498, 0.005] grossR=-0.155
+   ref=RANGE       k=37 n=  405 netR=-0.086 CI[-0.214, 0.033] grossR= 0.006
+   ref=TREND_DOWN  k=18 n=   78 netR=-0.291 CI[-0.500,-0.058] grossR=-0.178
+   ref=TREND_UP    k= 7 n=  127 netR=-0.221 CI[-0.418,-0.006] grossR=-0.139
+   gatevol=NORMAL_VOL  k=62 n=  610 netR=-0.140 CI[-0.240,-0.039] grossR=-0.048
+-- STAGED_BREAKDOWN PE
+   gate=RANGE       k=48 n= 2315 netR=-0.208 CI[-0.310,-0.119] grossR=-0.103
+   gate=TREND_DOWN  k=18 n= 1191 netR=-0.000 CI[-0.165, 0.145] grossR= 0.117
+   ref=RANGE       k=37 n= 1706 netR=-0.234 CI[-0.341,-0.127] grossR=-0.129
+   ref=TREND_DOWN  k=22 n= 1395 netR=-0.032 CI[-0.189, 0.116] grossR= 0.084
+   ref=TREND_UP    k= 7 n=  405 netR=-0.099 CI[-0.314, 0.048] grossR= 0.008
+   gatevol=NORMAL_VOL  k=66 n= 3506 netR=-0.138 CI[-0.230,-0.053] grossR=-0.028
+-- STAGED_BREAKOUT CE
+   gate=RANGE       k=48 n= 2197 netR=-0.216 CI[-0.289,-0.154] grossR=-0.119
+   gate=TREND_DOWN  k=18 n=  607 netR=-0.266 CI[-0.443,-0.085] grossR=-0.168
+   ref=RANGE       k=37 n= 1747 netR=-0.212 CI[-0.294,-0.137] grossR=-0.115
+   ref=TREND_DOWN  k=22 n=  758 netR=-0.279 CI[-0.431,-0.119] grossR=-0.178
+   ref=TREND_UP    k= 7 n=  299 netR=-0.180 CI[-0.309,-0.065] grossR=-0.090
+   gatevol=NORMAL_VOL  k=66 n= 2804 netR=-0.227 CI[-0.294,-0.161] grossR=-0.129
+corr(session netR, NIFTY o->c) INTRADAY_BREAKDOWN PE: -0.41 over 65 sessions
+corr(session netR, NIFTY o->c) INTRADAY_BREAKOUT CE: 0.14 over 62 sessions
+corr(session netR, NIFTY o->c) STAGED_BREAKDOWN PE: -0.47 over 66 sessions
+corr(session netR, NIFTY o->c) STAGED_BREAKOUT CE: 0.40 over 66 sessions

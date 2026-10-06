@@ -1,0 +1,8 @@
+Athena regime distribution (daily, 10y): {np.str_('TRENDING_LOW'): 1713, np.str_('RANGING_LOW'): 666, np.str_('TRENDING_HIGH'): 95, np.str_('RANGING_HIGH'): 26}
+changes=179 per100=7.16 median_run=7 mean_run=13.9
+ATR% (ewm14/close) percentiles over 10y: p50=1.06% p95=1.98% p99=3.94% max=9.08% ; share >= 2%: 4.8%
+agreement Athena(ADX>25) vs gate trend/range same session: raw=0.736 kappa=0.455
+  RANGING_HIGH   n=   26 next-session range mean=201bp
+  RANGING_LOW    n=  666 next-session range mean=96bp
+  TRENDING_HIGH  n=   95 next-session range mean=278bp
+  TRENDING_LOW   n= 1713 next-session range mean=101bp

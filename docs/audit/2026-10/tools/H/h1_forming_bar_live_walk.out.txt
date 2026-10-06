@@ -1,0 +1,29 @@
+idea_history_conflict idea_id=2af6c2d0fd5b6a76 stored_events=2 pass_events=1
+idea_history_conflict idea_id=2af6c2d0fd5b6a76 stored_events=2 pass_events=1
+idea_history_conflict idea_id=2af6c2d0fd5b6a76 stored_events=2 pass_events=1
+idea_history_conflict idea_id=2af6c2d0fd5b6a76 stored_events=2 pass_events=1
+idea_history_conflict idea_id=2af6c2d0fd5b6a76 stored_events=2 pass_events=1
+idea_history_conflict idea_id=2af6c2d0fd5b6a76 stored_events=2 pass_events=1
+staged params used: earliest 09:45 at_volume_ratio 3.0 watch_hold_minutes 15 idea_expiry 15:00
+
+== live walk: a pass at every minute boundary sees only CLOSED 1m bars (barcache/parse_zerodha_candles) ==
+pass 10:17: BUY STAGED_BREAKOUT IDEA       at 10:20 price 2.64 cond=at id=360b45a3  <-- FUTURE-STAMPED (event.at > pass clock)
+pass 10:17: BUY STAGED_BREAKOUT ACTIVATED  at 10:20 price 2.64 cond= id=35f0a74d  <-- FUTURE-STAMPED (event.at > pass clock)
+pass 10:17: inbox items created: ['IDEA · XYZ OCT 104 CE', 'ACTIVATED · XYZ OCT 104 CE']
+pass 10:50: BUY STAGED_BREAKOUT WATCHLIST  at 10:50 price 3.45 cond= id=489ee580
+pass 10:50: store CONFLICT (re-simulation disagrees; stored history kept): ['2af6c2d0fd5b6a76']
+pass 10:51: store CONFLICT (re-simulation disagrees; stored history kept): ['2af6c2d0fd5b6a76']
+pass 10:52: store CONFLICT (re-simulation disagrees; stored history kept): ['2af6c2d0fd5b6a76']
+pass 10:53: store CONFLICT (re-simulation disagrees; stored history kept): ['2af6c2d0fd5b6a76']
+pass 10:54: store CONFLICT (re-simulation disagrees; stored history kept): ['2af6c2d0fd5b6a76']
+pass 10:55: store CONFLICT (re-simulation disagrees; stored history kept): ['2af6c2d0fd5b6a76']
+
+== Q2 replay of the completed session (all bars to 15:30-equivalent) ==
+replay: STAGED_BREAKOUT WATCHLIST  at 10:50 price 3.45 id=489ee580
+find_breakout_at on the full day: None
+
+== Q3/Q4 what the store holds at the end ==
+stored idea 2af6c2d0 ACTIVE entry 2.64 entry_at 2026-10-01 10:20:00+05:30
+   event IDEA 2026-10-01T10:20:00+05:30 2.64 360b45a3
+   event ACTIVATED 2026-10-01T10:20:00+05:30 2.64 35f0a74d
+temp db: C:\Users\utkar\AppData\Local\Temp\agentH_f2bp3pyn\ideas.sqlite3

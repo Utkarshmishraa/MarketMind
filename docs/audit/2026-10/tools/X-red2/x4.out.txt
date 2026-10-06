@@ -1,0 +1,5 @@
+{"case":"X4a-stale-stop-banner","active_positions":0,"ageHours":71,"banner":true,"severity":"critical","visual":"static","text":"TATAMOTORS 26OCT 700 CE: Stop level reached: your plan says exit","why":["stale event: static highlight only"]}
+{"case":"X4b-trailed-long-no-side","ltp":125,"isLong":false,"events_without_side":[],"events_with_side_BUY":[]}
+{"case":"X4b-trailed-long-no-side","ltp":115,"isLong":false,"events_without_side":[],"events_with_side_BUY":[]}
+{"case":"X4b-trailed-long-no-side","ltp":112,"isLong":false,"events_without_side":[],"events_with_side_BUY":["STOP_APPROACHING"]}
+{"case":"X4c-volume-zero","header_button_text":"Sound on","sound":null,"why":["muted"]}

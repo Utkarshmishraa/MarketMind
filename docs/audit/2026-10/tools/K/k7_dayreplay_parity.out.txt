@@ -1,0 +1,28 @@
+SHIFT=0
+bars compared=75 regime agree=59 disagree=16 live-close!=replay-close=11
+EMA200 |live - replay(prefix)|: {'n': 75, 'max': 17.24, 'median': 12.52}  |live - replay(300-window)|: {'n': 75, 'max': 0.41, 'median': 0.04}  close>EMA200 flips: 8
+   ('2026-10-05T04:00:00+00:00', 'live', 'BREAKOUT_FORMING', 'replay', 'LOW_VOLATILITY', 'candles', 299)
+   ('2026-10-05T04:05:00+00:00', 'live', 'TRENDING_BULLISH', 'replay', 'LOW_VOLATILITY', 'candles', 300)
+   ('2026-10-05T04:10:00+00:00', 'live', 'TRENDING_BULLISH', 'replay', 'LOW_VOLATILITY', 'candles', 299)
+   ('2026-10-05T04:15:00+00:00', 'live', 'TRENDING_BULLISH', 'replay', 'LOW_VOLATILITY', 'candles', 299)
+   ('2026-10-05T04:20:00+00:00', 'live', 'TRENDING_BULLISH', 'replay', 'BREAKOUT_FORMING', 'candles', 300)
+   ('2026-10-05T04:25:00+00:00', 'live', 'TRENDING_BULLISH', 'replay', 'BREAKOUT_FORMING', 'candles', 299)
+   ('2026-10-05T04:30:00+00:00', 'live', 'TRENDING_BULLISH', 'replay', 'BREAKOUT_FORMING', 'candles', 299)
+   ('2026-10-05T04:35:00+00:00', 'live', 'TRENDING_BULLISH', 'replay', 'BREAKOUT_FORMING', 'candles', 300)
+   ('2026-10-05T04:40:00+00:00', 'live', 'TRENDING_BULLISH', 'replay', 'BREAKOUT_FORMING', 'candles', 299)
+   ('2026-10-05T04:45:00+00:00', 'live', 'TRENDING_BULLISH', 'replay', 'BREAKOUT_FORMING', 'candles', 299)
+Day replay deterministic report_id 751f2e29fd03 rows 75
+SHIFT=5
+bars compared=74 regime agree=49 disagree=25 live-close!=replay-close=72
+EMA200 |live - replay(prefix)|: {'n': 74, 'max': 17.27, 'median': 11.4}  |live - replay(300-window)|: {'n': 74, 'max': 1.41, 'median': 0.58}  close>EMA200 flips: 8
+   ('2026-10-05T04:05:00+00:00', 'live', 'BREAKOUT_FORMING', 'replay', 'LOW_VOLATILITY', 'candles', 299)
+   ('2026-10-05T04:10:00+00:00', 'live', 'TRENDING_BULLISH', 'replay', 'LOW_VOLATILITY', 'candles', 300)
+   ('2026-10-05T04:15:00+00:00', 'live', 'TRENDING_BULLISH', 'replay', 'LOW_VOLATILITY', 'candles', 299)
+   ('2026-10-05T04:20:00+00:00', 'live', 'TRENDING_BULLISH', 'replay', 'BREAKOUT_FORMING', 'candles', 299)
+   ('2026-10-05T04:25:00+00:00', 'live', 'TRENDING_BULLISH', 'replay', 'BREAKOUT_FORMING', 'candles', 300)
+   ('2026-10-05T04:30:00+00:00', 'live', 'TRENDING_BULLISH', 'replay', 'BREAKOUT_FORMING', 'candles', 299)
+   ('2026-10-05T04:35:00+00:00', 'live', 'TRENDING_BULLISH', 'replay', 'BREAKOUT_FORMING', 'candles', 299)
+   ('2026-10-05T04:40:00+00:00', 'live', 'TRENDING_BULLISH', 'replay', 'BREAKOUT_FORMING', 'candles', 300)
+   ('2026-10-05T04:45:00+00:00', 'live', 'TRENDING_BULLISH', 'replay', 'BREAKOUT_FORMING', 'candles', 299)
+   ('2026-10-05T04:50:00+00:00', 'live', 'TRENDING_BULLISH', 'replay', 'BREAKOUT_FORMING', 'candles', 299)
+Day replay deterministic report_id 751f2e29fd03 rows 75

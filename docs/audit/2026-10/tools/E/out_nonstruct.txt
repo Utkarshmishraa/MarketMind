@@ -1,0 +1,4 @@
+non-structural missing minutes 0 over sym-days 15745 with gap 0 = 0.0 %; missing share of expected minutes 0.0 %
+top symbols []
+worst []
+index flat bars 4433 of 552750 ; stock flat bars 38670 of 5213655 0.74 %

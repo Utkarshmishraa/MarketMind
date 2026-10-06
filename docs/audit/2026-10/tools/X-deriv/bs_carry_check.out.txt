@@ -1,0 +1,9 @@
+﻿expiry instant 15.50 h
+  IV 0.11: weekend Fri14:00->Mon09:15  172.17 ->  124.94 =  -27.4 % (time value   56.0 ->   19.9,  -64.4 %) | weeknight Wed->Thu, Tue expiry  198.53 ->  188.42 =   -5.1 %
+  IV 0.13: weekend Fri14:00->Mon09:15  189.54 ->  133.37 =  -29.6 % (time value   73.3 ->   28.3,  -61.4 %) | weeknight Wed->Thu, Tue expiry  220.16 ->  208.45 =   -5.3 %
+  IV 0.16: weekend Fri14:00->Mon09:15  216.28 ->  146.93 =  -32.1 % (time value  100.1 ->   41.9,  -58.1 %) | weeknight Wed->Thu, Tue expiry  253.27 ->  239.16 =   -5.6 %
+expiry instant 15.67 h
+  IV 0.11: weekend Fri14:00->Mon09:15  172.27 ->  125.08 =  -27.4 % (time value   56.0 ->   20.0,  -64.3 %) | weeknight Wed->Thu, Tue expiry  198.62 ->  188.51 =   -5.1 %
+  IV 0.13: weekend Fri14:00->Mon09:15  189.65 ->  133.55 =  -29.6 % (time value   73.4 ->   28.5,  -61.2 %) | weeknight Wed->Thu, Tue expiry  220.26 ->  208.55 =   -5.3 %
+  IV 0.16: weekend Fri14:00->Mon09:15  216.42 ->  147.15 =  -32.0 % (time value  100.2 ->   42.1,  -58.0 %) | weeknight Wed->Thu, Tue expiry  253.39 ->  239.29 =   -5.6 %
+Empirical scaling from otm_iv_decay.out.txt: real weekend flat-forward decay = 0.24-0.58 x calendar-BS; weeknight = 1.1-1.4 x calendar-BS. Applied to B-001's -27..-32 %: about -7 % to -19 % for the weekend.

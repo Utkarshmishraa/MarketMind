@@ -1,0 +1,4 @@
+235 ['candles', 'instrument_token', 'interval', 'kind', 'source', 'source_file', 'symbol'] {'instrument_token': 3343617, 'interval': 'minute', 'kind': 'STOCK', 'source': 'KITE_HISTORICAL', 'source_file': '360ONE.json', 'symbol': '360ONE'}
+{'n': 235, 'same_keys': 235, 'bar_diffs': 0, 'bars': 84930}
+['counts', 'created_at', 'date', 'files', 'format', 'minute_history', 'source_commit', 'source_db', 'total_bytes', 'updated_at']
+{'counts': 'dict', 'created_at': '2026-10-05T15:50:18.246683+05:30', 'date': '2026-10-05', 'files': 'dict', 'format': 'mia-insight-archive/1', 'minute_history': '/opt/marketmind/mia/replay_lab/data/minute_history', 'source_commit': '7094b69', 'source_db': '/var/lib/mia/insight-data/snapshots.db', 'total_bytes': 1906421, 'updated_at': '2026-10-05T20:00:04.571588+05:30'}

@@ -1,0 +1,5 @@
+STAGED_BREAKOUT PENDING underlying_invalidation 100.36
+  WATCHLIST  10:00 premium   3.30 | underlying close 101.6 | PDH 101.0 | below PDH: False | below invalidation: False
+  IDEA       10:18 premium   3.40 | underlying close 101.24 | PDH 101.0 | below PDH: False | below invalidation: False
+pass clock 11:45: idea status PENDING; minutes after the IDEA with the underlying below its own invalidation 100.36: 80 (first 10:26)
+no event cancels it before staged.idea_expiry 15:00 ; exits.underlying_invalidation.enabled = False (and it applies only to ACTIVE ideas)

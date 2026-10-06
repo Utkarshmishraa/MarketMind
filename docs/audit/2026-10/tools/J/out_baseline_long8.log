@@ -1,0 +1,5 @@
+# variant=baseline underlyings=28 trades=37560 root=/opt/marketmind/mia/replay_lab/data
+
+real	21m36.398s
+user	10m57.286s
+sys	0m14.224s

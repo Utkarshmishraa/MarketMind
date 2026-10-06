@@ -1,0 +1,5 @@
+max_gap_atr 0.5 -> max distance 1.0
+trigger bar closes at 09:45 close 104.2
+find_trigger -> {'entry': 100.1, 'bar_close': 104.2, 'gap_entry': False, 'pace': 7.03}
+flash target 102.6 stop 97.1 | trigger-bar high 104.5 -> target already exceeded inside the trigger bar: True
+distance of the alert's entry from the price when the alert can first be seen: 4.1 = 2.05 ATR (the non-crossed branch would have returned EXTENDED_SKIPPED beyond 0.5 ATR)

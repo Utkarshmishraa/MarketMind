@@ -778,3 +778,46 @@ window.MIA_POLISH = (function () {
   if (doc.readyState === 'loading') doc.addEventListener('DOMContentLoaded', boot); else boot();
   return {risk, startTour: () => startTour(true), openDiscipline: () => openDiscipline(null)};
 })();
+
+// ── T-345: Comfort | Compact density (user 6 Oct). The root class is set before first paint by the inline script in index.html;
+// this adds the top-bar switch, persists the choice (UI preference only: localStorage `mia.density`) and publishes the sticky
+// bar height as --topbar-h so the chart dock sticks just below it even when the bar wraps into two rows.
+window.MIA_DENSITY = (function () {
+  const doc = document, root = doc.documentElement, KEY = 'mia.density';
+  const get = () => (root.classList.contains('density-compact') ? 'compact' : 'comfort');
+  function set(mode, save) {
+    root.classList.toggle('density-compact', mode === 'compact');
+    root.classList.toggle('density-comfort', mode !== 'compact');
+    if (save) { try { localStorage.setItem(KEY, mode); } catch { /* preference only */ } }
+    for (const b of doc.querySelectorAll('#density-ctl button')) b.setAttribute('aria-pressed', String(b.dataset.density === mode));
+    syncBar();
+  }
+  function syncBar() {
+    const bar = doc.querySelector('.compact-topbar');
+    if (bar && getComputedStyle(bar).position === 'sticky') root.style.setProperty('--topbar-h', Math.ceil(bar.getBoundingClientRect().height) + 'px');
+    else root.style.setProperty('--topbar-h', '0px');
+  }
+  function mount() {
+    const host = doc.querySelector('.compact-topbar .topbar-right');
+    if (!host || doc.getElementById('density-ctl')) return Boolean(host);
+    const ctl = doc.createElement('span');
+    ctl.id = 'density-ctl'; ctl.className = 'density-ctl'; ctl.setAttribute('role', 'group'); ctl.setAttribute('aria-label', 'Display density');
+    ctl.title = 'Comfort: larger text and rows for market hours. Compact: more data per screen.';
+    for (const [mode, label] of [['comfort', 'Comfort'], ['compact', 'Compact']]) {
+      const b = doc.createElement('button');
+      b.type = 'button'; b.dataset.density = mode; b.textContent = label;
+      b.addEventListener('click', () => set(mode, true));
+      ctl.appendChild(b);
+    }
+    host.prepend(ctl);
+    return true;
+  }
+  function boot() {
+    mount(); set(get(), false);
+    const bar = doc.querySelector('.compact-topbar');
+    if (bar && window.ResizeObserver) new ResizeObserver(syncBar).observe(bar);
+    window.addEventListener('resize', syncBar);
+  }
+  if (doc.readyState === 'loading') doc.addEventListener('DOMContentLoaded', boot); else boot();
+  return {get, set: mode => set(mode, true)};
+})();

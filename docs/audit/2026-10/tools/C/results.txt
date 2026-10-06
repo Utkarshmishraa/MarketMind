@@ -1,0 +1,210 @@
+symbols loaded: {'NIFTY_50': 25125, 'HDFCBANK': 24465, 'RELIANCE': 24465, 'ABB': 24465}
+NIFTY_50 1m bars: 25125 sessions: 67 nonzero-volume bars: 0
+signal_engine.indicators active implementation: numba
+
+=== T0 bars: 1m->5m aggregation, production vs oracle vs Kite native 5minute ===
+  HDFCBANK: oracle buckets=4893 prod buckets=4893 only_in_oracle=0 only_in_prod=0 value_mismatch=0
+     buckets with <5 constituent 1m bars (missing minutes): 0
+  RELIANCE: oracle buckets=4893 prod buckets=4893 only_in_oracle=0 only_in_prod=0 value_mismatch=0
+     buckets with <5 constituent 1m bars (missing minutes): 0
+  ABB: oracle buckets=4893 prod buckets=4893 only_in_oracle=0 only_in_prod=0 value_mismatch=0
+     buckets with <5 constituent 1m bars (missing minutes): 0
+
+=== T1 EMA(9,20,21,44,50,200) on NIFTY_50 5m closes (5025 bars) ===
+ period 9
+  oracle first-seed vs pandas ewm(adjust=False) (oracle self-check): n=5025 defined prod@0 ref@0 only_prod=0 only_ref=0 | max_abs=1.819e-11 mean_abs=5.711e-12 max_rel=7.396e-16 | converge(rel<tol from bar): 1e-09->0 1e-06->0 0.0001->0 0.01->0 | last: prod=22539.237105 ref=22539.237105
+  signal_engine.ema vs oracle SMA-seed: n=5017 defined prod@8 ref@8 only_prod=0 only_ref=0 | max_abs=1.819e-11 mean_abs=5.726e-12 max_rel=7.396e-16 | converge(rel<tol from bar): 1e-09->8 1e-06->8 0.0001->8 0.01->8 | last: prod=22539.237105 ref=22539.237105
+  orchestrator.ema_series vs oracle SMA-seed: n=5017 defined prod@8 ref@8 only_prod=0 only_ref=0 | max_abs=1.819e-11 mean_abs=5.726e-12 max_rel=7.396e-16 | converge(rel<tol from bar): 1e-09->8 1e-06->8 0.0001->8 0.01->8 | last: prod=22539.237105 ref=22539.237105
+  insight ema_series vs oracle SMA-seed: n=5017 defined prod@8 ref@8 only_prod=0 only_ref=0 | max_abs=1.819e-11 mean_abs=5.726e-12 max_rel=7.396e-16 | converge(rel<tol from bar): 1e-09->8 1e-06->8 0.0001->8 0.01->8 | last: prod=22539.237105 ref=22539.237105
+  ideas.series.ema vs oracle first-seed: n=5025 defined prod@0 ref@0 only_prod=0 only_ref=0 | max_abs=0.000e+00 mean_abs=0.000e+00 max_rel=0.000e+00 | converge(rel<tol from bar): 1e-09->0 1e-06->0 0.0001->0 0.01->0 | last: prod=22539.237105 ref=22539.237105
+  ideas.series.ema vs oracle SMA-seed (convention gap): n=5017 defined prod@0 ref@8 only_prod=8 only_ref=0 | max_abs=7.529e+00 mean_abs=7.503e-03 max_rel=3.145e-04 | converge(rel<tol from bar): 1e-09->65 1e-06->34 0.0001->14 0.01->8 | last: prod=22539.237105 ref=22539.237105
+  SMA-seed vs first-seed (convention gap, oracle only): n=5017 defined prod@8 ref@0 only_prod=0 only_ref=8 | max_abs=7.529e+00 mean_abs=7.503e-03 max_rel=3.144e-04 | converge(rel<tol from bar): 1e-09->65 1e-06->34 0.0001->14 0.01->8 | last: prod=22539.237105 ref=22539.237105
+ period 20
+  oracle first-seed vs pandas ewm(adjust=False) (oracle self-check): n=5025 defined prod@0 ref@0 only_prod=0 only_ref=0 | max_abs=1.455e-11 mean_abs=3.433e-12 max_rel=6.216e-16 | converge(rel<tol from bar): 1e-09->0 1e-06->0 0.0001->0 0.01->0 | last: prod=22532.072727 ref=22532.072727
+  signal_engine.ema vs oracle SMA-seed: n=5006 defined prod@19 ref@19 only_prod=0 only_ref=0 | max_abs=1.455e-11 mean_abs=3.413e-12 max_rel=6.216e-16 | converge(rel<tol from bar): 1e-09->19 1e-06->19 0.0001->19 0.01->19 | last: prod=22532.072727 ref=22532.072727
+  orchestrator.ema_series vs oracle SMA-seed: n=5006 defined prod@19 ref@19 only_prod=0 only_ref=0 | max_abs=1.455e-11 mean_abs=3.413e-12 max_rel=6.216e-16 | converge(rel<tol from bar): 1e-09->19 1e-06->19 0.0001->19 0.01->19 | last: prod=22532.072727 ref=22532.072727
+  insight ema_series vs oracle SMA-seed: n=5006 defined prod@19 ref@19 only_prod=0 only_ref=0 | max_abs=1.455e-11 mean_abs=3.413e-12 max_rel=6.216e-16 | converge(rel<tol from bar): 1e-09->19 1e-06->19 0.0001->19 0.01->19 | last: prod=22532.072727 ref=22532.072727
+  ideas.series.ema vs oracle first-seed: n=5025 defined prod@0 ref@0 only_prod=0 only_ref=0 | max_abs=0.000e+00 mean_abs=0.000e+00 max_rel=0.000e+00 | converge(rel<tol from bar): 1e-09->0 1e-06->0 0.0001->0 0.01->0 | last: prod=22532.072727 ref=22532.072727
+  ideas.series.ema vs oracle SMA-seed (convention gap): n=5006 defined prod@0 ref@19 only_prod=19 only_ref=0 | max_abs=2.273e+00 mean_abs=4.767e-03 max_rel=9.485e-05 | converge(rel<tol from bar): 1e-09->134 1e-06->65 0.0001->19 0.01->19 | last: prod=22532.072727 ref=22532.072727
+  SMA-seed vs first-seed (convention gap, oracle only): n=5006 defined prod@19 ref@0 only_prod=0 only_ref=19 | max_abs=2.273e+00 mean_abs=4.767e-03 max_rel=9.484e-05 | converge(rel<tol from bar): 1e-09->134 1e-06->65 0.0001->19 0.01->19 | last: prod=22532.072727 ref=22532.072727
+ period 21
+  oracle first-seed vs pandas ewm(adjust=False) (oracle self-check): n=5025 defined prod@0 ref@0 only_prod=0 only_ref=0 | max_abs=2.183e-11 mean_abs=7.592e-12 max_rel=9.007e-16 | converge(rel<tol from bar): 1e-09->0 1e-06->0 0.0001->0 0.01->0 | last: prod=22531.216157 ref=22531.216157
+  signal_engine.ema vs oracle SMA-seed: n=5005 defined prod@20 ref@20 only_prod=0 only_ref=0 | max_abs=2.183e-11 mean_abs=7.554e-12 max_rel=9.045e-16 | converge(rel<tol from bar): 1e-09->20 1e-06->20 0.0001->20 0.01->20 | last: prod=22531.216157 ref=22531.216157
+  orchestrator.ema_series vs oracle SMA-seed: n=5005 defined prod@20 ref@20 only_prod=0 only_ref=0 | max_abs=2.183e-11 mean_abs=7.554e-12 max_rel=9.045e-16 | converge(rel<tol from bar): 1e-09->20 1e-06->20 0.0001->20 0.01->20 | last: prod=22531.216157 ref=22531.216157
+  insight ema_series vs oracle SMA-seed: n=5005 defined prod@20 ref@20 only_prod=0 only_ref=0 | max_abs=2.183e-11 mean_abs=7.554e-12 max_rel=9.045e-16 | converge(rel<tol from bar): 1e-09->20 1e-06->20 0.0001->20 0.01->20 | last: prod=22531.216157 ref=22531.216157
+  ideas.series.ema vs oracle first-seed: n=5025 defined prod@0 ref@0 only_prod=0 only_ref=0 | max_abs=0.000e+00 mean_abs=0.000e+00 max_rel=0.000e+00 | converge(rel<tol from bar): 1e-09->0 1e-06->0 0.0001->0 0.01->0 | last: prod=22531.216157 ref=22531.216157
+  ideas.series.ema vs oracle SMA-seed (convention gap): n=5005 defined prod@0 ref@20 only_prod=20 only_ref=0 | max_abs=1.694e+00 mean_abs=3.724e-03 max_rel=7.070e-05 | converge(rel<tol from bar): 1e-09->138 1e-06->65 0.0001->20 0.01->20 | last: prod=22531.216157 ref=22531.216157
+  SMA-seed vs first-seed (convention gap, oracle only): n=5005 defined prod@20 ref@0 only_prod=0 only_ref=20 | max_abs=1.694e+00 mean_abs=3.724e-03 max_rel=7.070e-05 | converge(rel<tol from bar): 1e-09->138 1e-06->65 0.0001->20 0.01->20 | last: prod=22531.216157 ref=22531.216157
+ period 44
+  oracle first-seed vs pandas ewm(adjust=False) (oracle self-check): n=5025 defined prod@0 ref@0 only_prod=0 only_ref=0 | max_abs=4.729e-11 mean_abs=2.647e-11 max_rel=1.955e-15 | converge(rel<tol from bar): 1e-09->0 1e-06->0 0.0001->0 0.01->0 | last: prod=22513.993996 ref=22513.993996
+  signal_engine.ema vs oracle SMA-seed: n=4982 defined prod@43 ref@43 only_prod=0 only_ref=0 | max_abs=4.729e-11 mean_abs=2.631e-11 max_rel=1.955e-15 | converge(rel<tol from bar): 1e-09->43 1e-06->43 0.0001->43 0.01->43 | last: prod=22513.993996 ref=22513.993996
+  orchestrator.ema_series vs oracle SMA-seed: n=4982 defined prod@43 ref@43 only_prod=0 only_ref=0 | max_abs=4.729e-11 mean_abs=2.631e-11 max_rel=1.955e-15 | converge(rel<tol from bar): 1e-09->43 1e-06->43 0.0001->43 0.01->43 | last: prod=22513.993996 ref=22513.993996
+  insight ema_series vs oracle SMA-seed: n=4982 defined prod@43 ref@43 only_prod=0 only_ref=0 | max_abs=4.729e-11 mean_abs=2.631e-11 max_rel=1.955e-15 | converge(rel<tol from bar): 1e-09->43 1e-06->43 0.0001->43 0.01->43 | last: prod=22513.993996 ref=22513.993996
+  ideas.series.ema vs oracle first-seed: n=5025 defined prod@0 ref@0 only_prod=0 only_ref=0 | max_abs=0.000e+00 mean_abs=0.000e+00 max_rel=0.000e+00 | converge(rel<tol from bar): 1e-09->0 1e-06->0 0.0001->0 0.01->0 | last: prod=22513.993996 ref=22513.993996
+  ideas.series.ema vs oracle SMA-seed (convention gap): n=4982 defined prod@0 ref@43 only_prod=43 only_ref=0 | max_abs=3.110e+00 mean_abs=1.405e-02 max_rel=1.296e-04 | converge(rel<tol from bar): 1e-09->302 1e-06->150 0.0001->49 0.01->43 | last: prod=22513.993996 ref=22513.993996
+  SMA-seed vs first-seed (convention gap, oracle only): n=4982 defined prod@43 ref@0 only_prod=0 only_ref=43 | max_abs=3.110e+00 mean_abs=1.405e-02 max_rel=1.296e-04 | converge(rel<tol from bar): 1e-09->302 1e-06->150 0.0001->49 0.01->43 | last: prod=22513.993996 ref=22513.993996
+ period 50
+  oracle first-seed vs pandas ewm(adjust=False) (oracle self-check): n=5025 defined prod@0 ref@0 only_prod=0 only_ref=0 | max_abs=4.002e-11 mean_abs=1.694e-11 max_rel=1.656e-15 | converge(rel<tol from bar): 1e-09->0 1e-06->0 0.0001->0 0.01->0 | last: prod=22510.795069 ref=22510.795069
+  signal_engine.ema vs oracle SMA-seed: n=4976 defined prod@49 ref@49 only_prod=0 only_ref=0 | max_abs=3.638e-11 mean_abs=1.685e-11 max_rel=1.603e-15 | converge(rel<tol from bar): 1e-09->49 1e-06->49 0.0001->49 0.01->49 | last: prod=22510.795069 ref=22510.795069
+  orchestrator.ema_series vs oracle SMA-seed: n=4976 defined prod@49 ref@49 only_prod=0 only_ref=0 | max_abs=3.638e-11 mean_abs=1.685e-11 max_rel=1.603e-15 | converge(rel<tol from bar): 1e-09->49 1e-06->49 0.0001->49 0.01->49 | last: prod=22510.795069 ref=22510.795069
+  insight ema_series vs oracle SMA-seed: n=4976 defined prod@49 ref@49 only_prod=0 only_ref=0 | max_abs=3.638e-11 mean_abs=1.685e-11 max_rel=1.603e-15 | converge(rel<tol from bar): 1e-09->49 1e-06->49 0.0001->49 0.01->49 | last: prod=22510.795069 ref=22510.795069
+  ideas.series.ema vs oracle first-seed: n=5025 defined prod@0 ref@0 only_prod=0 only_ref=0 | max_abs=0.000e+00 mean_abs=0.000e+00 max_rel=0.000e+00 | converge(rel<tol from bar): 1e-09->0 1e-06->0 0.0001->0 0.01->0 | last: prod=22510.795069 ref=22510.795069
+  ideas.series.ema vs oracle SMA-seed (convention gap): n=4976 defined prod@0 ref@49 only_prod=49 only_ref=0 | max_abs=1.673e+00 mean_abs=8.575e-03 max_rel=6.974e-05 | converge(rel<tol from bar): 1e-09->328 1e-06->155 0.0001->49 0.01->49 | last: prod=22510.795069 ref=22510.795069
+  SMA-seed vs first-seed (convention gap, oracle only): n=4976 defined prod@49 ref@0 only_prod=0 only_ref=49 | max_abs=1.673e+00 mean_abs=8.575e-03 max_rel=6.973e-05 | converge(rel<tol from bar): 1e-09->328 1e-06->155 0.0001->49 0.01->49 | last: prod=22510.795069 ref=22510.795069
+ period 200
+  oracle first-seed vs pandas ewm(adjust=False) (oracle self-check): n=5025 defined prod@0 ref@0 only_prod=0 only_ref=0 | max_abs=1.419e-10 mean_abs=1.088e-10 max_rel=5.851e-15 | converge(rel<tol from bar): 1e-09->0 1e-06->0 0.0001->0 0.01->0 | last: prod=22547.575912 ref=22547.575912
+  signal_engine.ema vs oracle SMA-seed: n=4826 defined prod@199 ref@199 only_prod=0 only_ref=0 | max_abs=1.382e-10 mean_abs=1.054e-10 max_rel=5.711e-15 | converge(rel<tol from bar): 1e-09->199 1e-06->199 0.0001->199 0.01->199 | last: prod=22547.575912 ref=22547.575912
+  orchestrator.ema_series vs oracle SMA-seed: n=4826 defined prod@199 ref@199 only_prod=0 only_ref=0 | max_abs=1.382e-10 mean_abs=1.054e-10 max_rel=5.711e-15 | converge(rel<tol from bar): 1e-09->199 1e-06->199 0.0001->199 0.01->199 | last: prod=22547.575912 ref=22547.575912
+  insight ema_series vs oracle SMA-seed: n=4826 defined prod@199 ref@199 only_prod=0 only_ref=0 | max_abs=1.382e-10 mean_abs=1.054e-10 max_rel=5.711e-15 | converge(rel<tol from bar): 1e-09->199 1e-06->199 0.0001->199 0.01->199 | last: prod=22547.575912 ref=22547.575912
+  ideas.series.ema vs oracle first-seed: n=5025 defined prod@0 ref@0 only_prod=0 only_ref=0 | max_abs=0.000e+00 mean_abs=0.000e+00 max_rel=0.000e+00 | converge(rel<tol from bar): 1e-09->0 1e-06->0 0.0001->0 0.01->0 | last: prod=22547.575912 ref=22547.575912
+  ideas.series.ema vs oracle SMA-seed (convention gap): n=4826 defined prod@0 ref@199 only_prod=199 only_ref=0 | max_abs=3.220e+01 mean_abs=6.706e-01 max_rel=1.334e-03 | converge(rel<tol from bar): 1e-09->1610 1e-06->919 0.0001->458 0.01->199 | last: prod=22547.575912 ref=22547.575912
+  SMA-seed vs first-seed (convention gap, oracle only): n=4826 defined prod@199 ref@0 only_prod=0 only_ref=199 | max_abs=3.220e+01 mean_abs=6.706e-01 max_rel=1.333e-03 | converge(rel<tol from bar): 1e-09->1610 1e-06->919 0.0001->458 0.01->199 | last: prod=22547.575912 ref=22547.575912
+
+=== T2 signal_engine IndicatorSeries: streaming push vs batch seed vs oracle; numba vs python backend ===
+  streaming ema9 vs oracle: n=5017 defined prod@8 ref@8 only_prod=0 only_ref=0 | max_abs=1.819e-11 mean_abs=5.726e-12 max_rel=7.396e-16 | converge(rel<tol from bar): 1e-09->8 1e-06->8 0.0001->8 0.01->8 | last: prod=22539.237105 ref=22539.237105
+  seed()   ema9 vs streaming: n=5017 defined prod@8 ref@8 only_prod=0 only_ref=0 | max_abs=0.000e+00 mean_abs=0.000e+00 max_rel=0.000e+00 | converge(rel<tol from bar): 0->8 1e-12->8 | last: prod=22539.237105 ref=22539.237105
+  streaming ema21 vs oracle: n=5005 defined prod@20 ref@20 only_prod=0 only_ref=0 | max_abs=2.183e-11 mean_abs=7.554e-12 max_rel=9.045e-16 | converge(rel<tol from bar): 1e-09->20 1e-06->20 0.0001->20 0.01->20 | last: prod=22531.216157 ref=22531.216157
+  seed()   ema21 vs streaming: n=5005 defined prod@20 ref@20 only_prod=0 only_ref=0 | max_abs=0.000e+00 mean_abs=0.000e+00 max_rel=0.000e+00 | converge(rel<tol from bar): 0->20 1e-12->20 | last: prod=22531.216157 ref=22531.216157
+  streaming ema44 vs oracle: n=4982 defined prod@43 ref@43 only_prod=0 only_ref=0 | max_abs=4.729e-11 mean_abs=2.631e-11 max_rel=1.955e-15 | converge(rel<tol from bar): 1e-09->43 1e-06->43 0.0001->43 0.01->43 | last: prod=22513.993996 ref=22513.993996
+  seed()   ema44 vs streaming: n=4982 defined prod@43 ref@43 only_prod=0 only_ref=0 | max_abs=0.000e+00 mean_abs=0.000e+00 max_rel=0.000e+00 | converge(rel<tol from bar): 0->43 1e-12->43 | last: prod=22513.993996 ref=22513.993996
+  streaming ema200 vs oracle: n=4826 defined prod@199 ref@199 only_prod=0 only_ref=0 | max_abs=1.382e-10 mean_abs=1.054e-10 max_rel=5.711e-15 | converge(rel<tol from bar): 1e-09->199 1e-06->199 0.0001->199 0.01->199 | last: prod=22547.575912 ref=22547.575912
+  seed()   ema200 vs streaming: n=4826 defined prod@199 ref@199 only_prod=0 only_ref=0 | max_abs=0.000e+00 mean_abs=0.000e+00 max_rel=0.000e+00 | converge(rel<tol from bar): 0->199 1e-12->199 | last: prod=22547.575912 ref=22547.575912
+  streaming rsi14 vs oracle: n=5011 defined prod@14 ref@14 only_prod=0 only_ref=0 | max_abs=0.000e+00 mean_abs=0.000e+00 max_rel=0.000e+00 | converge(rel<tol from bar): 1e-09->14 1e-06->14 0.0001->14 0.01->14 | last: prod=59.202915 ref=59.202915
+  seed()   rsi14 vs streaming: n=5011 defined prod@14 ref@14 only_prod=0 only_ref=0 | max_abs=0.000e+00 mean_abs=0.000e+00 max_rel=0.000e+00 | converge(rel<tol from bar): 0->14 1e-12->14 | last: prod=59.202915 ref=59.202915
+  streaming atr14 vs oracle: n=5012 defined prod@13 ref@13 only_prod=0 only_ref=0 | max_abs=0.000e+00 mean_abs=0.000e+00 max_rel=0.000e+00 | converge(rel<tol from bar): 1e-09->13 1e-06->13 0.0001->13 0.01->13 | last: prod=21.807596 ref=21.807596
+  seed()   atr14 vs streaming: n=5012 defined prod@13 ref@13 only_prod=0 only_ref=0 | max_abs=0.000e+00 mean_abs=0.000e+00 max_rel=0.000e+00 | converge(rel<tol from bar): 0->13 1e-12->13 | last: prod=21.807596 ref=21.807596
+  vol_ma20_prev vs oracle (SMA of the 20 PRIOR bars): n=5005 defined prod@20 ref@20 only_prod=0 only_ref=0 | max_abs=0.000e+00 mean_abs=0.000e+00 max_rel=0.000e+00 | converge(rel<tol from bar): 1e-09->20 1e-06->20 0.0001->20 0.01->20 | last: prod=0.000000 ref=0.000000
+  numba active: numba
+  numba ema9 vs python streaming: n=5017 defined prod@8 ref@8 only_prod=0 only_ref=0 | max_abs=0.000e+00 mean_abs=0.000e+00 max_rel=0.000e+00 | converge(rel<tol from bar): 1e-09->8 1e-06->8 0.0001->8 0.01->8 | last: prod=22539.237105 ref=22539.237105
+  numba ema200 vs python streaming: n=4826 defined prod@199 ref@199 only_prod=0 only_ref=0 | max_abs=0.000e+00 mean_abs=0.000e+00 max_rel=0.000e+00 | converge(rel<tol from bar): 1e-09->199 1e-06->199 0.0001->199 0.01->199 | last: prod=22547.575912 ref=22547.575912
+  numba rsi14 vs python streaming: n=5011 defined prod@14 ref@14 only_prod=0 only_ref=0 | max_abs=0.000e+00 mean_abs=0.000e+00 max_rel=0.000e+00 | converge(rel<tol from bar): 1e-09->14 1e-06->14 0.0001->14 0.01->14 | last: prod=59.202915 ref=59.202915
+  numba atr14 vs python streaming: n=5012 defined prod@13 ref@13 only_prod=0 only_ref=0 | max_abs=0.000e+00 mean_abs=0.000e+00 max_rel=0.000e+00 | converge(rel<tol from bar): 1e-09->13 1e-06->13 0.0001->13 0.01->13 | last: prod=21.807596 ref=21.807596
+
+=== T3 EMA200 as the LIVE orchestrator computes it (last 300 closed 5m bars, SMA-seed restarts every bar) vs continuous EMA200 ===
+  n=4025 bars. |live300 - continuous|  (index points): max=25.92 p95=15.77 mean=7.04;  mean ATR14(5m) on these bars = 17.60
+  |replay750 - continuous| (index points): max=0.37 p95=0.20 mean=0.08
+  |live300 - replay750| (live vs replay of the SAME bar) : max=25.82 p95=15.76 mean=7.07
+  continuous SMA-seed vs first-seed after 1000 bars: max=0.01 p95=0.00 mean=0.00
+  bars where (close > EMA200) differs between live300 and continuous: 63 of 4025 (1.57%)
+  15m bars available: 1675
+  signal_engine 15m EMA200 seeded from the last 600 15m bars vs seeded from full history: max=2.30 p95=1.98 mean=0.76 (n=875)
+  signal_engine 15m EMA200 seeded from the last 700 15m bars vs seeded from full history: max=0.85 p95=0.73 mean=0.28 (n=875)
+  signal_engine 15m EMA200 seeded from the last 800 15m bars vs seeded from full history: max=0.31 p95=0.27 mean=0.11 (n=875)
+
+=== T4 RSI(14) on NIFTY 5m closes ===
+  signal_engine.rsi_wilder vs oracle: n=5011 defined prod@14 ref@14 only_prod=0 only_ref=0 | max_abs=0.000e+00 mean_abs=0.000e+00 max_rel=0.000e+00 | converge(rel<tol from bar): 1e-09->14 1e-06->14 0.0001->14 0.01->14 | last: prod=59.202915 ref=59.202915
+  orchestrator.rsi_series vs oracle: n=5011 defined prod@14 ref@14 only_prod=0 only_ref=0 | max_abs=0.000e+00 mean_abs=0.000e+00 max_rel=0.000e+00 | converge(rel<tol from bar): 1e-09->14 1e-06->14 0.0001->14 0.01->14 | last: prod=59.202915 ref=59.202915
+  insight rsi_series vs oracle: n=5011 defined prod@14 ref@14 only_prod=0 only_ref=0 | max_abs=0.000e+00 mean_abs=0.000e+00 max_rel=0.000e+00 | converge(rel<tol from bar): 1e-09->14 1e-06->14 0.0001->14 0.01->14 | last: prod=59.202915 ref=59.202915
+  ideas.series.rsi (first-value seed, alpha 1/n) vs oracle: n=5011 defined prod@1 ref@14 only_prod=13 only_ref=0 | max_abs=8.181e+00 mean_abs=1.876e-02 max_rel=1.433e-01 | converge(rel<tol from bar): 1e-09->286 1e-06->178 0.0001->115 0.01->57 | last: prod=59.202915 ref=59.202915
+  Athena-style Cutler SMA RSI (oracle rsi_cutler) vs Wilder oracle: n=5011 defined prod@14 ref@14 only_prod=0 only_ref=0 | max_abs=3.592e+01 mean_abs=7.195e+00 max_rel=9.820e-01 | converge(rel<tol from bar): 0.01->5025 1->14 5->14 | last: prod=50.495376 ref=59.202915
+  Athena market_data_service._rsi (transcribed) vs oracle Wilder: n=5011 defined prod@14 ref@14 only_prod=0 only_ref=0 | max_abs=3.592e+01 mean_abs=7.195e+00 max_rel=9.820e-01 | converge(rel<tol from bar): 0.01->5025 1->14 5->14 | last: prod=50.495376 ref=59.202915
+  Athena-vs-Wilder RSI abs difference: mean=7.20 p95=17.99 max=35.92 (RSI points)
+  daily closes available: 67 (63 sessions: Wilder RSI barely converged)
+  EDGE all-gains series: oracle 100.0 | signal_engine 100.0 | orchestrator 100.0 | ideas.series.rsi None | Athena _rsi nan
+  EDGE flat series (no gains no losses): oracle 100.0 | signal_engine 100.0 | ideas.series.rsi None
+
+=== T5 ATR(14) on NIFTY 5m (intraday) and on daily bars (option-stop input) ===
+  signal_engine.atr_wilder vs oracle: n=5012 defined prod@13 ref@13 only_prod=0 only_ref=0 | max_abs=0.000e+00 mean_abs=0.000e+00 max_rel=0.000e+00 | converge(rel<tol from bar): 1e-09->13 1e-06->13 0.0001->13 0.01->13 | last: prod=21.807596 ref=21.807596
+  orchestrator.atr_series vs oracle: n=5012 defined prod@13 ref@13 only_prod=0 only_ref=0 | max_abs=0.000e+00 mean_abs=0.000e+00 max_rel=0.000e+00 | converge(rel<tol from bar): 1e-09->13 1e-06->13 0.0001->13 0.01->13 | last: prod=21.807596 ref=21.807596
+  signal_engine.variants.atr_wilder vs oracle: n=5012 defined prod@13 ref@13 only_prod=0 only_ref=0 | max_abs=0.000e+00 mean_abs=0.000e+00 max_rel=0.000e+00 | converge(rel<tol from bar): 1e-09->13 1e-06->13 0.0001->13 0.01->13 | last: prod=21.807596 ref=21.807596
+  ideas.series.atr (first-value seed) vs oracle: n=5012 defined prod@0 ref@13 only_prod=13 only_ref=0 | max_abs=5.570e+00 mean_abs=1.556e-02 max_rel=2.437e-01 | converge(rel<tol from bar): 1e-09->281 1e-06->187 0.0001->124 0.01->61 | last: prod=21.807596 ref=21.807596
+  insight atr_series (SMA of TR, documented for AlphaTrend) vs oracle Wilder: n=5012 defined prod@13 ref@13 only_prod=0 only_ref=0 | max_abs=1.744e+01 mean_abs=1.790e+00 max_rel=7.134e-01 | converge(rel<tol from bar): 0.01->5025 0.1->5025 | last: prod=17.507143 ref=21.807596
+  Athena style ewm(span=14) ATR vs Wilder oracle: n=5012 defined prod@0 ref@13 only_prod=13 only_ref=0 | max_abs=1.982e+01 mean_abs=1.430e+00 max_rel=5.375e-01 | converge(rel<tol from bar): 0.01->5025 0.1->5025 0.3->4651 | last: prod=18.473362 ref=21.807596
+  daily ideas.series.atr vs oracle Wilder (63 sessions only): n=54 defined prod@0 ref@13 only_prod=13 only_ref=0 | max_abs=2.818e+01 mean_abs=7.172e+00 max_rel=1.207e-01 | converge(rel<tol from bar): 0.01->51 0.05->26 0.1->17 | last: prod=222.230746 ref=222.785534
+  daily NIFTY: ideas ATR last=222.23 oracle Wilder last=222.79  (the daily ATR feeds option stop/target levels)
+
+=== T6 VWAP ===
+  HDFCBANK: scanner.vwap_from_bars (last session) = 715.6280; oracle session VWAP last bar = 715.6280; diff=0.00e+00
+  HDFCBANK 1m ideas.series.session_vwap vs oracle: n=24465 defined prod@0 ref@0 only_prod=0 only_ref=0 | max_abs=0.000e+00 mean_abs=0.000e+00 max_rel=0.000e+00 | converge(rel<tol from bar): 1e-09->0 1e-06->0 0.0001->0 0.01->0 | last: prod=715.627971 ref=715.627971
+  HDFCBANK 1m early_exit.vwap_series (single session) vs oracle: n=360 defined prod@0 ref@0 only_prod=0 only_ref=0 | max_abs=0.000e+00 mean_abs=0.000e+00 max_rel=0.000e+00 | converge(rel<tol from bar): 1e-09->0 1e-06->0 0.0001->0 0.01->0 | last: prod=715.627971 ref=715.627971
+  HDFCBANK: orchestrator.vwap(ALL 24465 candles, 63 sessions, no reset) = 746.79 vs correct session VWAP = 715.63 (diff +31.16); with session_candles as the pipeline passes it: 715.6280
+  HDFCBANK: 5m-bar VWAP vs 1m-bar VWAP at the same close: n=4893 mean|diff|=0.0125% p95=0.0447% max=0.2846%
+  HDFCBANK: vwap_bands upper_1 prod=726.3989 oracle=726.3989; lower_1 prod=704.8570 oracle=704.8570
+  RELIANCE: scanner.vwap_from_bars (last session) = 1181.7470; oracle session VWAP last bar = 1181.7470; diff=0.00e+00
+  RELIANCE 1m ideas.series.session_vwap vs oracle: n=24465 defined prod@0 ref@0 only_prod=0 only_ref=0 | max_abs=0.000e+00 mean_abs=0.000e+00 max_rel=0.000e+00 | converge(rel<tol from bar): 1e-09->0 1e-06->0 0.0001->0 0.01->0 | last: prod=1181.746955 ref=1181.746955
+  RELIANCE 1m early_exit.vwap_series (single session) vs oracle: n=360 defined prod@0 ref@0 only_prod=0 only_ref=0 | max_abs=0.000e+00 mean_abs=0.000e+00 max_rel=0.000e+00 | converge(rel<tol from bar): 1e-09->0 1e-06->0 0.0001->0 0.01->0 | last: prod=1181.746955 ref=1181.746955
+  RELIANCE: orchestrator.vwap(ALL 24465 candles, 63 sessions, no reset) = 1282.13 vs correct session VWAP = 1181.75 (diff +100.38); with session_candles as the pipeline passes it: 1181.7470
+  RELIANCE: 5m-bar VWAP vs 1m-bar VWAP at the same close: n=4893 mean|diff|=0.0099% p95=0.0338% max=0.4218%
+  RELIANCE: vwap_bands upper_1 prod=1186.7529 oracle=1186.7529; lower_1 prod=1176.7411 oracle=1176.7411
+  NIFTY_50 index: volume>0 bars = 0 of 25125  -> orchestrator.vwap(NIFTY candles) = None ; ideas.session_vwap last = None
+
+=== T7 Supertrend(7,3) on NIFTY 5m: orchestrator vs oracle (both published variants) vs chart JS port vs Athena (10,3 ewm) ===
+  orchestrator supertrend value vs oracle[compare=prev]: n=5011 defined prod@14 ref@6 only_prod=0 only_ref=8 | max_abs=0.000e+00 mean_abs=0.000e+00 max_rel=0.000e+00 | converge(rel<tol from bar): 1e-09->14 1e-06->14 0.0001->14 0.01->14 | last: prod=22491.349865 ref=22491.349865
+  orchestrator supertrend value vs oracle[compare=cur] (Pine built-in): n=5011 defined prod@14 ref@6 only_prod=0 only_ref=8 | max_abs=0.000e+00 mean_abs=0.000e+00 max_rel=0.000e+00 | converge(rel<tol from bar): 1e-09->14 1e-06->14 0.0001->14 0.01->14 | last: prod=22491.349865 ref=22491.349865
+  direction disagreements vs oracle prev=0, vs oracle cur=0 of 5011 bars; production crossovers=136, oracle[cur] crossovers=136
+  first exposed bar: production=14 (=2*period), oracle first ATR bar=6
+  CHART JS supertrend value vs orchestrator supertrend: n=5011 defined prod@7 ref@14 only_prod=7 only_ref=0 | max_abs=2.616e+00 mean_abs=6.252e-03 max_rel=1.093e-04 | converge(rel<tol from bar): 1e-09->112 1e-06->48 0.0001->24 0.01->14 | last: prod=22491.349865 ref=22491.349865
+  direction disagreement chart-JS vs orchestrator: 0 of 5011
+  Athena 'Supertrend (10,3)' (ewm span=10 ATR, current-band flip) vs Pine ta.supertrend(3,10): direction disagreements 49 of 5011
+  Athena (10,3) vs oracle (10,3,Wilder,cur): disagreements 158 of 5011
+
+=== T8 ADX(14): insight adx_value, replay regime.adx, Athena ewm ADX vs oracle (NIFTY 5m) ===
+  insight adx_value vs oracle on identical 400-bar windows: n=123 max_abs=0.0050 (insight rounds to 2dp)
+  replay regime.adx (first-value seeded, alpha 1/n) vs oracle Wilder-sum ADX: n=4998 defined prod@0 ref@27 only_prod=27 only_ref=0 | max_abs=4.642e+00 mean_abs=2.449e-02 max_rel=1.652e-01 | converge(rel<tol from bar): 0.01->76 0.1->63 1->27 | last: prod=20.515029 ref=20.515029
+  DAILY regime.adx vs oracle (63 sessions): n=40 defined prod@0 ref@27 only_prod=27 only_ref=0 | max_abs=5.014e+00 mean_abs=2.976e+00 max_rel=3.215e-01 | converge(rel<tol from bar): 0.01->67 0.1->52 1->27 | last: prod=41.678367 ref=40.170303
+  daily last: regime.adx=41.68 oracle=40.17
+  Athena market_regime._adx (ewm span=14, transcribed) vs oracle: n=4998 defined prod@2 ref@27 only_prod=25 only_ref=0 | max_abs=3.320e+01 mean_abs=9.561e+00 max_rel=1.379e+00 | converge(rel<tol from bar): 0.01->5025 1->4244 3->27 | last: prod=25.690540 ref=20.515029
+  Athena ADX vs Wilder ADX abs difference (ADX points): mean=9.56 p95=22.30 max=33.20
+
+=== T9 MACD(12,26,9) histogram: ideas.series.macd_histogram vs oracle (pandas-style and TA-Lib style) ===
+  daily NIFTY ideas.macd_histogram vs oracle first-seed (pandas style): n=67 defined prod@0 ref@0 only_prod=0 only_ref=0 | max_abs=0.000e+00 mean_abs=0.000e+00 max_rel=0.000e+00 | converge(rel<tol from bar): 1e-09->0 1e-06->0 0.0001->0 0.01->0 | last: prod=-63.395374 ref=-63.395374
+  daily NIFTY ideas.macd_histogram vs oracle SMA-seed (TA-Lib style): n=34 defined prod@0 ref@33 only_prod=33 only_ref=0 | max_abs=2.687e+01 mean_abs=5.631e+00 max_rel=5.367e-01 | converge(rel<tol from bar): 0.01->65 0.1->60 1->33 | last: prod=-63.395374 ref=-63.974968
+  5m NIFTY ideas.macd_histogram vs oracle SMA-seed: n=4992 defined prod@0 ref@33 only_prod=33 only_ref=0 | max_abs=8.164e-01 mean_abs=2.225e-03 max_rel=1.468e+01 | converge(rel<tol from bar): 0.0001->149 0.01->87 0.1->63 | last: prod=-2.348527 ref=-2.348527
+  5m NIFTY ideas.macd_histogram vs oracle first-seed: n=5025 defined prod@0 ref@0 only_prod=0 only_ref=0 | max_abs=0.000e+00 mean_abs=0.000e+00 max_rel=0.000e+00 | converge(rel<tol from bar): 1e-09->0 1e-06->0 0.0001->0 0.01->0 | last: prod=-2.348527 ref=-2.348527
+  daily: prod last hist=-63.3954, TA-Lib-style last=-63.9750 (63 daily bars); defined from bar 0 in production (no warm-up gate)
+
+=== T10 Bollinger(20,2): orchestrator (population std) vs oracle; Athena pandas std (ddof=1) ===
+  orchestrator.bollinger_bands upper vs oracle ddof=0: n=5006 defined prod@19 ref@19 only_prod=0 only_ref=0 | max_abs=1.091e-11 mean_abs=2.163e-12 max_rel=4.604e-16 | converge(rel<tol from bar): 1e-09->19 1e-06->19 0.0001->19 0.01->19 | last: prod=22567.219104 ref=22567.219104
+  orchestrator.bollinger_bands lower vs oracle ddof=0: n=5006 defined prod@19 ref@19 only_prod=0 only_ref=0 | max_abs=1.091e-11 mean_abs=2.160e-12 max_rel=4.614e-16 | converge(rel<tol from bar): 1e-09->19 1e-06->19 0.0001->19 0.01->19 | last: prod=22514.390896 ref=22514.390896
+  Athena pandas rolling.std (ddof=1) upper vs oracle ddof=0: n=5006 defined prod@19 ref@19 only_prod=0 only_ref=0 | max_abs=7.837e+00 mean_abs=1.234e+00 max_rel=3.223e-04 | converge(rel<tol from bar): 0.0001->4969 0.001->19 0.01->19 | last: prod=22567.905299 ref=22567.219104
+  band width ratio Athena/orchestrator mean = 1.02598 (theory sqrt(20/19) = 1.02598)
+
+=== T11 OTT(2,1.4) and AlphaTrend(14,1): insight_data.signals vs oracle ports ===
+  NIFTY 5m OTT mavg: n=5025 defined prod@0 ref@0 only_prod=0 only_ref=0 | max_abs=0.000e+00 mean_abs=0.000e+00 max_rel=0.000e+00 | converge(rel<tol from bar): 1e-09->0 1e-06->0 0.0001->0 0.01->0 | last: prod=22536.840028 ref=22536.840028
+  NIFTY 5m OTT line: n=5025 defined prod@0 ref@0 only_prod=0 only_ref=0 | max_abs=0.000e+00 mean_abs=0.000e+00 max_rel=0.000e+00 | converge(rel<tol from bar): 1e-09->0 1e-06->0 0.0001->0 0.01->0 | last: prod=22436.405528 ref=22436.405528
+  NIFTY 5m AlphaTrend line: n=5011 defined prod@14 ref@14 only_prod=0 only_ref=0 | max_abs=0.000e+00 mean_abs=0.000e+00 max_rel=0.000e+00 | converge(rel<tol from bar): 1e-09->14 1e-06->14 0.0001->14 0.01->14 | last: prod=22517.942857 ref=22517.942857
+  HDFCBANK 5m OTT mavg: n=4893 defined prod@0 ref@0 only_prod=0 only_ref=0 | max_abs=0.000e+00 mean_abs=0.000e+00 max_rel=0.000e+00 | converge(rel<tol from bar): 1e-09->0 1e-06->0 0.0001->0 0.01->0 | last: prod=705.216017 ref=705.216017
+  HDFCBANK 5m OTT line: n=4893 defined prod@0 ref@0 only_prod=0 only_ref=0 | max_abs=0.000e+00 mean_abs=0.000e+00 max_rel=0.000e+00 | converge(rel<tol from bar): 1e-09->0 1e-06->0 0.0001->0 0.01->0 | last: prod=707.034491 ref=707.034491
+  HDFCBANK 5m AlphaTrend line: n=4879 defined prod@14 ref@14 only_prod=0 only_ref=0 | max_abs=0.000e+00 mean_abs=0.000e+00 max_rel=0.000e+00 | converge(rel<tol from bar): 1e-09->14 1e-06->14 0.0001->14 0.01->14 | last: prod=705.000000 ref=705.000000
+  NOTE: the oracle OTT/AlphaTrend are ports written from the Pine logic; they confirm internal consistency with the public script rules, NOT numerical agreement with TradingView (no TradingView export available offline). UNVERIFIED against TV.
+
+=== T12 time-of-day relative volume: scanner.build_rvol_profile / rel_volume vs oracle ===
+  HDFCBANK 2026-10-05: profile definedness mismatches=0, max rel diff=0.00e+00, sessions used=10
+     after 15 minutes: prod rel_volume=5.0531 oracle=5.0531
+     after 60 minutes: prod rel_volume=3.9622 oracle=3.9622
+     after 150 minutes: prod rel_volume=2.9765 oracle=2.9765
+     after 300 minutes: prod rel_volume=2.3438 oracle=2.3438
+  RELIANCE 2026-10-05: profile definedness mismatches=0, max rel diff=0.00e+00, sessions used=10
+     after 15 minutes: prod rel_volume=1.7261 oracle=1.7261
+     after 60 minutes: prod rel_volume=1.7187 oracle=1.7187
+     after 150 minutes: prod rel_volume=1.6092 oracle=1.6092
+     after 300 minutes: prod rel_volume=1.2774 oracle=1.2774
+  ABB 2026-10-05: profile definedness mismatches=0, max rel diff=0.00e+00, sessions used=10
+     after 15 minutes: prod rel_volume=0.9183 oracle=0.9183
+     after 60 minutes: prod rel_volume=0.8521 oracle=0.8521
+     after 150 minutes: prod rel_volume=1.0432 oracle=1.0432
+     after 300 minutes: prod rel_volume=0.9334 oracle=0.9334
+  equity daily volume_ratio[25] prod=0.845850 oracle=0.845850
+  equity daily volume_ratio[59] prod=1.153374 oracle=1.153374
+  expected_volume_share(15 min, 60 min, 375) = [0.105, 0.277, 1.0] (power-law 0.7, an assumed curve)
+  empirical cumulative volume share (mean over sessions x 3 stocks): 15min=0.099, 60min=0.225, 180min=0.474  vs power-law curve: 15=0.105 60=0.277 180=0.598
+
+=== T13 PDH/PDL/PDC and opening range vs Kite DAILY candles and oracle ===
+  no daily history for HDFCBANK
+  no daily history for RELIANCE
+  no daily history for ABB
+  NIFTY_50: sessions compared=66  day-high differs from max(1m high) in 0, day-low differs in 0, official close differs from last 1m close in 23 (mean |gap| 0.0443%, max 0.1787%)
+     prev_day_levels(2026-10-05): pdh=22610.6 pdl=22217.3 close(last 1m)=22421.95 | Kite daily 2026-10-01: H=22610.6 L=22217.3 C=22421.95
+  stale guard: expected_prev != stored last session -> {'pdh': None, 'pdl': None, 'stale': True}
+  HDFCBANK ORB high/low prod=(734.2,725.3) oracle=(734.2,725.3) formed=True
+  RELIANCE ORB high/low prod=(1180.0,1171.2) oracle=(1180.0,1171.2) formed=True
+  orchestrator pipeline opening range = candles with open_time < 09:15+15min of 5m bars = 09:15,09:20,09:25 bars = same 15 minutes (code reading).
+
+=== T14 forming-candle and duplicate/missing-bar behaviour (deterministic probes) ===
+  aggregate(7 minutes, include_partial=False) -> 1 5m bars (second bucket 09:20 has 2 of 5 minutes; must be excluded) 
+  aggregate with duplicated minutes keeps 2 bars; volumes [10757123, 2689789] vs clean [10757123, 2689789]
+  aggregate with one missing minute (09:20) -> 2 bars; second bucket volume 2133222 (bucket treated as complete: its last minute 09:24 present) -> bucket silently built from 4 of 5 minutes
+  parse_zerodha_candles at 10:08: is_closed = [True, False] (10:05 bar still forming)
+  CandleBuffer.MAX_SIZE = 300
+
+DONE

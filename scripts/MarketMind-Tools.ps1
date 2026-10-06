@@ -1,7 +1,7 @@
 #Requires -Version 5.1
 <#
   MarketMind Tools (T-343): ONE menu for every small operation, so the desktop needs one icon instead of a dozen.
-  Interactive: numbered choices.   Direct: MarketMind-Tools.ps1 -Name morning|study|export|import|phone-on|phone-off|remote-on|remote-off|ban-list|engine|status|data|drills
+  Interactive: numbered choices.   Direct: MarketMind-Tools.ps1 -Name morning|study|export|import|phone-on|phone-off|remote-on|remote-off|ban-list|engine|status|data|drills|crash
   Each entry just runs the existing launcher .cmd of the repo root (they keep working on their own).  -List prints the table.
 #>
 [CmdletBinding()]
@@ -22,7 +22,8 @@ $tools = @(
   @('engine',    'Signal engine mode (observe / submit)',                        'Signal-Engine-Mode.cmd'),
   @('status',    'Status (role, release, services, timers, disk; read-only)',    'Status-MarketMind.cmd'),
   @('data',      'Build data (after the close, Kite logged in)',                 'Build-MarketMind-Data.cmd'),
-  @('drills',    'Run fault drills (after the close only)',                      'Run-Fault-Drills.cmd'))
+  @('drills',    'Run fault drills (after the close only)',                      'Run-Fault-Drills.cmd'),
+  @('crash',     'Crash report (after a crash; read-only, paste it back)',       'Crash-Report.cmd'))
 
 function Invoke-MmTool([string]$Key) {
   $t = $tools | Where-Object { $_[0] -eq $Key -or $_[2] -eq $Key } | Select-Object -First 1

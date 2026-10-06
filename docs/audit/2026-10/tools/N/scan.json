@@ -1,0 +1,101 @@
+{
+ "files": 267,
+ "tests": 2449,
+ "no_assert": {
+  "n": 4,
+  "sample": [
+   "mia/athena/app/ai/tests/test_development_workspace.py::test_peer",
+   "aiad/tests/test_intelligence_market.py::test_the_mia_shaped_fixture_passes_the_input_safety_check",
+   "aiad/tests/test_trade_desk.py::test_evidence_with_every_block_code_passes_the_credential_filter",
+   "aiad/tests/test_intelligence_safety.py::test_ordinary_market_evidence_is_accepted"
+  ]
+ },
+ "weak_only": {
+  "n": 15,
+  "sample": [
+   "mia/athena/app/ai/tests/test_liquidity_service.py::test_high_risk_for_low_score",
+   "mia/athena/app/ai/tests/test_liquidity_service.py::test_adtv_calculation",
+   "mia/athena/app/ai/tests/test_recommendation_schema.py::test_news_detail_payload_includes_standard_recommendation_object",
+   "mia/athena/app/ai/tests/test_signal_calibration_service.py::test_feedback_alignment_bonus_uses_stored_outcomes",
+   "mia/athena/app/ai/tests/test_candle_integrity.py::test_duplicate_dates_detected",
+   "mia/athena/app/ai/tests/test_candle_integrity.py::test_ohlcv_violation_detected",
+   "mia/athena/app/ai/tests/test_candle_integrity.py::test_stale_series_penalised",
+   "mia/athena/app/ai/tests/test_candle_integrity.py::test_gap_detection",
+   "mia/athena/app/ai/tests/test_ticker_intelligence.py::test_sync_ticker_universe_recovers_when_no_active_symbols",
+   "mia/signal_engine/tests/test_scanner.py::test_efficiency_ranking_a_large_universe_is_fast",
+   "mia/orchestrator/tests/test_regime_vocab.py::test_every_live_regime_is_handled_explicitly",
+   "mia/orchestrator/tests/test_selection_pipeline.py::test_scaling_is_fitted_on_training_rows_only",
+   "mia/orchestrator/tests/test_shutdown.py::test_sigterm_with_an_open_event_stream_stops_promptly",
+   "aiad/tests/test_hardware_simulation.py::test_cpu_only_never_picks_a_gpu_strategy",
+   "tests/ops/test_fault_drill.py::test_kite_invalid_mock_makes_go_no_go_say_no_go"
+  ]
+ },
+ "tautology": {
+  "n": 0,
+  "sample": []
+ },
+ "same_call_both_sides": {
+  "n": 34,
+  "sample": [
+   "mia/signal_engine/tests/test_bars.py::test_kite_style_buckets_for_a_full_session: ['at']",
+   "mia/signal_engine/tests/test_config.py::test_hash_changes_with_rules_not_with_cpu: ['parse_config']",
+   "mia/signal_engine/tests/test_validation.py::test_bs_matches_orchestrator_and_has_sane_limits: ['bs_price']",
+   "mia/signal_engine/tests/test_validation.py::test_local_mirrors_match_replay_lab_helpers: ['realised_vol']",
+   "mia/signal_engine/tests/test_validation.py::test_local_mirrors_match_replay_lab_helpers: ['load_costs']",
+   "mia/signal_engine/tests/test_validation.py::test_local_mirrors_match_replay_lab_helpers: ['chronological_split']",
+   "mia/signal_engine/tests/test_validation.py::test_local_mirrors_match_replay_lab_helpers: ['modelled_expiries']",
+   "mia/signal_engine/tests/test_filters.py::test_off_variant_equals_the_plain_replay_and_filters_leave_evidence: ['_digest']",
+   "mia/signal_engine/tests/test_filters.py::test_cli_filter_compare_report_is_deterministic_and_descriptive: ['encode', 'replace']",
+   "mia/signal_engine/tests/test_warmup.py::test_load_history_excludes_today_caps_sessions_and_buckets_like_kite: ['date']",
+   "mia/signal_engine/tests/test_prefilter_replay.py::test_single_variant_equals_run_symbol_and_is_deterministic: ['_digest']",
+   "mia/signal_engine/tests/test_prefilter_replay.py::test_single_variant_equals_run_symbol_and_is_deterministic: ['_digest']",
+   "mia/signal_engine/tests/test_prefilter_replay.py::test_cli_compare_report_is_deterministic_and_descriptive: ['encode', 'replace']",
+   "mia/signal_engine/tests/test_prefilter.py::test_the_engine_hash_still_covers_only_rules_and_gateway: ['parse_config']",
+   "mia/signal_engine/tests/test_replay_report.py::test_run_symbol_is_deterministic_and_sane: ['_digest']",
+   "mia/signal_engine/tests/test_scanner.py::test_rebuild_equals_incremental: ['getattr']",
+   "mia/signal_engine/tests/test_rules.py::test_pe_mirror_values_match_ce: ['cond']",
+   "mia/orchestrator/tests/test_evidence_photo.py::test_image_is_deterministic_and_rejects_future: ['render']",
+   "mia/orchestrator/tests/test_baseline.py::test_shuffle_baseline_matches_closed_form_on_a_driftless_walk: ['shuffle_baseline']",
+   "mia/orchestrator/tests/test_ws_a_http.py::test_guard_window_after_switch_on_and_max_age: ['timedelta']",
+   "mia/orchestrator/tests/test_t229_inbox.py::test_monitoring_timings_do_not_change_the_idea_or_gate_config_version: ['load_params']",
+   "mia/orchestrator/tests/test_backtest_gate_cache.py::test_nifty_2018_is_monthly_only_and_weeklies_follow_dated_ranges: ['date']",
+   "mia/orchestrator/tests/test_backtest_gate_cache.py::test_nifty_2018_is_monthly_only_and_weeklies_follow_dated_ranges: ['date']",
+   "mia/orchestrator/tests/test_backtest_gate_cache.py::test_nifty_2018_is_monthly_only_and_weeklies_follow_dated_ranges: ['date']",
+   "mia/orchestrator/tests/test_backtest_gate_cache.py::test_nifty_2018_is_monthly_only_and_weeklies_follow_dated_ranges: ['date']"
+  ]
+ },
+ "broad_except_pass": {
+  "n": 0,
+  "sample": []
+ },
+ "mock_heavy": {
+  "n": 20,
+  "sample": [
+   "mia/athena/app/ai/tests/test_event_sinks.py::test_market_ingested_event_persists_and_updates_metrics",
+   "mia/athena/app/ai/tests/test_signal_snapshot.py::test_fresh_snapshot_returned_without_recomputing",
+   "mia/athena/app/ai/tests/test_signal_snapshot.py::test_stale_snapshot_triggers_fresh_computation",
+   "mia/athena/app/ai/tests/test_signal_snapshot.py::test_force_flag_bypasses_fresh_snapshot",
+   "mia/athena/app/ai/tests/test_api_endpoints.py::test_domain_endpoints_contracts",
+   "mia/athena/app/ai/tests/test_kite_credential_refresh.py::test_persisted_rotation_invalidates_verification_fingerprint",
+   "mia/athena/app/ai/tests/test_kite_auth_service.py::test_verify_token_cache_is_keyed_by_credentials",
+   "mia/athena/app/ai/tests/test_market_data.py::test_fetch_candles_prefers_kite_when_configured",
+   "mia/athena/app/ai/tests/test_market_data.py::test_fetch_candles_uses_incremental_window_for_stale_cache",
+   "mia/athena/app/ai/tests/test_market_data.py::test_fetch_candles_uses_recent_stale_cache_when_sources_are_temporarily_offline",
+   "mia/athena/app/ai/tests/test_market_data.py::test_fetch_candles_withholds_expired_cache_when_sources_are_offline",
+   "mia/athena/app/ai/tests/test_market_data.py::test_analyze_ticker_uses_cached_multi_source_candles",
+   "mia/athena/app/ai/tests/test_market_data.py::test_analyze_ticker_rejects_intraday_breakout_without_close_confirmation",
+   "mia/athena/app/ai/tests/test_ticker_intelligence.py::test_run_ticker_scan_respects_priority_before_max_symbols",
+   "mia/athena/app/ai/tests/test_ticker_intelligence.py::test_run_ticker_scan_rotates_budgeted_non_priority_symbols",
+   "mia/athena/app/ai/tests/test_ticker_intelligence.py::test_sync_ticker_universe_keeps_existing_active_when_universe_degraded",
+   "mia/athena/app/ai/tests/test_ticker_intelligence.py::test_sync_ticker_universe_recovers_when_no_active_symbols",
+   "mia/athena/app/ai/tests/test_holdings_sync_kite_only.py::test_kite_connected_without_legacy_account_syncs_through_the_kite_api",
+   "mia/orchestrator/tests/test_ban_list_reliability.py::test_timer_mode_exits_zero_when_nse_is_unreachable",
+   "mia/orchestrator/tests/test_ws_a_http.py::test_watch_chart_hits_kite_once_per_bar_and_serves_stale_on_failure"
+  ]
+ },
+ "asserts_total": 6515,
+ "membership_range_only": {
+  "n": 0,
+  "sample": []
+ }
+}

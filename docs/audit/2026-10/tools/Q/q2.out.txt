@@ -1,0 +1,7 @@
+POST /api/tracker/trades -> 200
+risk-day before: {"trade_date": "2026-10-06", "source": "TRACKER", "trades_taken": 0, "trades_closed": 0, "consecutive_losses": 0, "daily_loss_premium_points": 0.0, "net_premium_points": 0, "daily_loss_rupees": 0.0, "closes_with_unknown_pnl": 0, "last_stop_at": null, "last_trade_at": null}
+risk-day after a Rs 2,600 recorded loss: {"trade_date": "2026-10-06", "source": "TRACKER", "trades_taken": 0, "trades_closed": 0, "consecutive_losses": 0, "daily_loss_premium_points": 0.0, "net_premium_points": 0, "daily_loss_rupees": 0.0, "closes_with_unknown_pnl": 0, "last_stop_at": null, "last_trade_at": null}
+performance (same Tracker) sees: {"date": "2026-10-06", "total_trades": 1, "closed_trades": 1, "winning_trades": 0, "losing_trades": 1, "win_rate_pct": 0.0, "total_pnl_points": -40.0, "open_trades": 0}
+tables: ['paper_trades', 'tracked_setups', 'lifecycle_events', 'notification_outbox', 'equity_setups', 'daily_summaries', 'personal_positions', 'personal_events']
+tracked_setups rows (the only risk-day input): 0
+VERDICT: FALSE REASSURANCE: realised loss invisible to the daily-loss gate

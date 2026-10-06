@@ -1,0 +1,6 @@
+require_vwap_side: True
+WATCHLIST: ('09:45', 25197, ['above previous-day high 25,000.00 since 09:15 IST', 'above session VWAP 25,197.00'])
+printed VWAP == spot at watch: True
+equal-weight typical-price mean of the session (what a VWAP with uniform volume would be): 25296.83
+find_breakout_at (index excluded upstream anyway): None
+find_approaching with zero volume: None

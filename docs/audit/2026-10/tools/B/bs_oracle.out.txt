@@ -1,0 +1,49 @@
+[ncdf] erfc form vs series form, |x|<=6: max abs diff 5.52e-11
+[grid] S=22500, 9 strikes x 7 tenors (1 min .. 30 d) x 4 vols x CE/PE; max abs differences vs oracle:
+   ideas.price    2.728e-12
+   guide.price    2.728e-12
+   valid.price    2.728e-12
+   insight.price  2.728e-12
+   ideas.delta    1.110e-16
+   guide.delta    1.110e-16
+   guide.theta    8.882e-16
+   parity         5.343e-12
+   fd.delta       4.205e-05
+   fd.gamma_rel   2.617e-04
+   fd.theta       1.074e-01
+[edge] years=0 / vol=0 / missing IV:
+   ideas.bs_price                     -> 100.0
+   guide.bs_price                     -> 100.0
+   valid.bs_price                     -> 100.0
+   insight.bs_price T=0               -> RAISES ZeroDivisionError: division by zero
+   ideas.bs_delta T=0                 -> RAISES ZeroDivisionError: division by zero
+   guide.bs_delta T=0                 -> RAISES ZeroDivisionError: division by zero
+   guide.bs_theta T=0                 -> RAISES ZeroDivisionError: division by zero
+   ideas.bs_delta vol=0               -> RAISES ZeroDivisionError: division by zero
+   insight.IV(None)                   -> None
+   ideas.implied_vol T=0              -> None
+   guide.years_between after close    -> 0.0
+[iv] round trip true vol 0.13 (ideas.implied_vol / insight.implied_volatility):
+   K=21000 CE 30min(expiry day 15:00)  premium= 1500.078 ideas=0.010000000000000002 insight=None
+   K=21000 PE 30min(expiry day 15:00)  premium=    0.000 ideas=0.010000000000000002 insight=None
+   K=21000 CE 1d                       premium= 1503.739 ideas=0.010000000000000002 insight=None
+   K=21000 PE 1d                       premium=    0.000 ideas=0.16802920963904316 insight=16.7
+   K=21000 PE 7d                       premium=    0.004 ideas=0.1300000000010917 insight=13.0
+   K=22000 CE 30min(expiry day 15:00)  premium=  500.082 ideas=0.010000000000000002 insight=None
+   K=22000 PE 30min(expiry day 15:00)  premium=    0.000 ideas=0.37196621013496545 insight=37.44
+   K=22000 PE 1d                       premium=    0.017 ideas=0.13000000000041578 insight=13.0
+   K=22400 PE 30min(expiry day 15:00)  premium=    0.000 ideas=0.1299999998922926 insight=13.0
+   K=22600 CE 30min(expiry day 15:00)  premium=    0.000 ideas=0.12999999993716443 insight=13.0
+   K=23000 CE 30min(expiry day 15:00)  premium=    0.000 ideas=0.3849339582312127 insight=36.98
+   K=23000 PE 30min(expiry day 15:00)  premium=  499.915 ideas=0.010000000000000002 insight=None
+   K=23000 CE 1d                       premium=    0.028 ideas=0.12999999999993056 insight=13.0
+   K=24000 CE 30min(expiry day 15:00)  premium=    0.000 ideas=0.010000000000000002 insight=None
+   K=24000 PE 30min(expiry day 15:00)  premium= 1499.911 ideas=0.010000000000000002 insight=None
+   K=24000 CE 1d                       premium=    0.000 ideas=0.15151198319493908 insight=15.87
+   K=24000 PE 1d                       premium= 1495.726 ideas=0.010000000000000002 insight=None
+   K=24000 CE 7d                       premium=    0.023 ideas=0.1299999999998912 insight=13.0
+   (rows printed only where premium < 1 tick or inversion fails / differs > 0.1 vol pt)
+[forward] q=0 vs q=0.013 (NIFTY dividend yield, approximate) ATM 22500 CE, vol 0.13:
+   1d   price 63.10 vs 62.69  delta 0.5118 vs 0.5097
+   7d   price 175.90 vs 172.93  delta 0.5312 vs 0.5255
+   30d  price 396.99 vs 383.57  delta 0.5643 vs 0.5524

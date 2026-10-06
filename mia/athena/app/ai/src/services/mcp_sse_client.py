@@ -33,6 +33,7 @@ _SSE_TIMEOUT = 30        # seconds to wait for the full tool-call round-trip
 _POST_TIMEOUT = 15       # seconds for each individual POST
 _INIT_REQ_ID = 1
 _TOOL_REQ_ID = 2
+_TRANSPORT: httpx.AsyncBaseTransport | None = None  # test seam only; None = real network
 
 
 # ---------------------------------------------------------------------------
@@ -58,6 +59,14 @@ def call_tool(
     Auth: reads ZERODHA_API_KEY + ZERODHA_ACCESS_TOKEN from the environment.
     If both are present, they are sent as a Kite-style Authorization header.
     """
+    from src.services import broker_config_service
+
+    problem = broker_config_service.mcp_url_problem(server_url)
+    if problem:
+        # R-004: never attach credentials to a destination off the allowlist (URL deliberately not logged).
+        log.warning("Refusing MCP call: %s. Account marked config_invalid.", problem)
+        broker_config_service.mark_config_invalid(server_url)
+        return None
     auth_headers = _build_auth_headers()
     coro = _call_tool_async(server_url, tool_name, arguments, auth_headers)
 
@@ -111,7 +120,9 @@ async def _call_tool_async(
 
     try:
         async with httpx.AsyncClient(
-            timeout=httpx.Timeout(connect=10, read=_SSE_TIMEOUT, write=_POST_TIMEOUT, pool=5)
+            timeout=httpx.Timeout(connect=10, read=_SSE_TIMEOUT, write=_POST_TIMEOUT, pool=5),
+            follow_redirects=False,  # R-004: a redirect must never carry the Authorization header elsewhere
+            transport=_TRANSPORT,
         ) as client:
 
             async def _post(payload: dict[str, Any]) -> None:
@@ -159,6 +170,10 @@ async def _call_tool_async(
                             # Build the absolute message URL
                             base = server_url.rsplit("/sse", 1)[0]
                             ep = data if data.startswith("http") else base + data
+                            from src.services import broker_config_service as _bcs
+                            if _bcs.mcp_url_problem(ep):
+                                log.warning("MCP server sent an off-allowlist message endpoint; ignoring")
+                                return None
                             msg_url.append(ep)
                             log.debug("MCP message endpoint: %s", ep)
 

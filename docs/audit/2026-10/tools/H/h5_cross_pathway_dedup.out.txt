@@ -1,0 +1,10 @@
+staged CE 10:00 + intraday-option PE 11:00 (opposite directions):
+    reaches the inbox -> ['STAGED_BREAKOUT/CE', 'INTRADAY_BREAKDOWN/PE']
+staged CE 10:00 + staged PE 13:00 (same engine, opposite):
+    reaches the inbox -> ['STAGED_BREAKOUT/CE']
+staged CE 10:00 + intraday-option CE 10:30 (same direction):
+    reaches the inbox -> ['STAGED_BREAKOUT/CE']
+equity SELL 10:00 + staged CE 10:15 (stock short vs call buy):
+    reaches the inbox -> ['BREAKOUT/SELL', 'STAGED_BREAKOUT/CE']
+
+Note: the signal-engine family (INTRADAY_44EMA_PULLBACK, submit mode) is saved by signal_router.handle -> live.save_ideas directly (signal_router.py:351) without any of these three functions.

@@ -1,0 +1,2 @@
+{"case": "inputs-missing", "gateStatus": "passed", "reasons": []}
+{"case": "inputs-present-and-bad", "gateStatus": "rejected", "reasons": ["trend_misaligned", "insufficient_history"]}

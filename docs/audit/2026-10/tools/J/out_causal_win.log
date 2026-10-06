@@ -1,0 +1,5 @@
+# variant=causal_path underlyings=219 trades=7298 root=/opt/marketmind/mia/replay_lab/data
+
+real	27m47.825s
+user	13m19.228s
+sys	0m33.221s

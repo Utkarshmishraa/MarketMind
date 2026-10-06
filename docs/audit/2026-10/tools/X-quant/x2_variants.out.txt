@@ -1,0 +1,27 @@
+== baseline: rows 6916 sessions 57
+  INTRADAY_BREAKDOWN   n=  986 gross -0.058 [-0.199,+0.073] cost 0.125 net -0.183 [-0.327,-0.046]
+  INTRADAY_BREAKOUT    n=  478 gross -0.093 [-0.208,+0.018] cost 0.095 net -0.189 [-0.303,-0.081]
+  STAGED_BREAKDOWN     n= 3111 gross -0.019 [-0.123,+0.081] cost 0.111 net -0.130 [-0.231,-0.032]
+  STAGED_BREAKOUT      n= 2341 gross -0.143 [-0.213,-0.078] cost 0.099 net -0.242 [-0.311,-0.176]
+== horizon1: rows 6890 sessions 57
+  INTRADAY_BREAKDOWN   n= 1021 gross +0.001 [-0.095,+0.088] cost 0.125 net -0.124 [-0.221,-0.032]
+  INTRADAY_BREAKOUT    n=  491 gross -0.014 [-0.097,+0.064] cost 0.095 net -0.109 [-0.192,-0.031]
+  STAGED_BREAKDOWN     n= 3070 gross +0.042 [-0.030,+0.110] cost 0.111 net -0.070 [-0.139,-0.003]
+  STAGED_BREAKOUT      n= 2308 gross -0.048 [-0.096,-0.001] cost 0.100 net -0.147 [-0.197,-0.103]
+== vol130: rows 6770 sessions 57
+  INTRADAY_BREAKDOWN   n=  981 gross -0.070 [-0.215,+0.056] cost 0.117 net -0.188 [-0.333,-0.060]
+  INTRADAY_BREAKOUT    n=  476 gross -0.117 [-0.235,-0.006] cost 0.092 net -0.209 [-0.328,-0.098]
+  STAGED_BREAKDOWN     n= 3031 gross -0.051 [-0.157,+0.049] cost 0.116 net -0.167 [-0.269,-0.069]
+  STAGED_BREAKOUT      n= 2282 gross -0.176 [-0.248,-0.106] cost 0.106 net -0.281 [-0.354,-0.212]
+
+== IV-proxy sensitivity: slope per +0.15 multiplier and linear extrapolation to x1.05 (stock proxy/market ~1.10) ==
+  INTRADAY_BREAKDOWN   d(gross)/0.15 = -0.012, d(net)/0.15 = -0.005 -> extrapolated x1.05: gross -0.050, net -0.180
+  INTRADAY_BREAKOUT    d(gross)/0.15 = -0.024, d(net)/0.15 = -0.021 -> extrapolated x1.05: gross -0.077, net -0.175
+  STAGED_BREAKDOWN     d(gross)/0.15 = -0.032, d(net)/0.15 = -0.037 -> extrapolated x1.05: gross +0.003, net -0.105
+  STAGED_BREAKOUT      d(gross)/0.15 = -0.033, d(net)/0.15 = -0.039 -> extrapolated x1.05: gross -0.121, net -0.216
+
+== Live exit policy (horizon1) combined with IV correction (additive, approximate) ==
+  INTRADAY_BREAKDOWN   horizon1 net -0.124 - IV adj -0.003 -> -0.121 (cost 0.125; gross +0.001)
+  INTRADAY_BREAKOUT    horizon1 net -0.109 - IV adj -0.014 -> -0.095 (cost 0.095; gross -0.014)
+  STAGED_BREAKDOWN     horizon1 net -0.070 - IV adj -0.025 -> -0.045 (cost 0.111; gross +0.042)
+  STAGED_BREAKOUT      horizon1 net -0.147 - IV adj -0.026 -> -0.121 (cost 0.100; gross -0.048)

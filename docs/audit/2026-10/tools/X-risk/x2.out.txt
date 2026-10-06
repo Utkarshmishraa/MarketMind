@@ -1,0 +1,88 @@
+MCP SSE connection returned HTTP 404 for https://mcp.kite.trade/sse
+MCP SSE connection returned HTTP 404 for https://MCP.KITE.TRADE/sse
+Refusing MCP call: mcpServer host is not on the operator allowlist (MIA_MCP_ALLOWED_HOSTS). Account marked config_invalid.
+MCP SSE connection returned HTTP 404 for https://mcp.kite.trade:443/sse
+MCP SSE connection returned HTTP 404 for https://mcp.kite.trade:0443/sse
+Refusing MCP call: mcpServer host is not on the operator allowlist (MIA_MCP_ALLOWED_HOSTS). Account marked config_invalid.
+Refusing MCP call: mcpServer host is not on the operator allowlist (MIA_MCP_ALLOWED_HOSTS). Account marked config_invalid.
+Refusing MCP call: mcpServer host is not on the operator allowlist (MIA_MCP_ALLOWED_HOSTS). Account marked config_invalid.
+Refusing MCP call: mcpServer host is not on the operator allowlist (MIA_MCP_ALLOWED_HOSTS). Account marked config_invalid.
+Refusing MCP call: mcpServer must not contain user info. Account marked config_invalid.
+Refusing MCP call: mcpServer must not contain user info. Account marked config_invalid.
+Refusing MCP call: mcpServer must not contain user info. Account marked config_invalid.
+Refusing MCP call: mcpServer host is not on the operator allowlist (MIA_MCP_ALLOWED_HOSTS). Account marked config_invalid.
+Refusing MCP call: mcpServer host is not on the operator allowlist (MIA_MCP_ALLOWED_HOSTS). Account marked config_invalid.
+Refusing MCP call: mcpServer host is not on the operator allowlist (MIA_MCP_ALLOWED_HOSTS). Account marked config_invalid.
+MCP SSE connection returned HTTP 404 for https://mcp.kite.trade#@evil.com/sse
+MCP SSE connection returned HTTP 404 for https://mcp.kite.trade?x=@evil.com
+Refusing MCP call: mcpServer contains illegal characters. Account marked config_invalid.
+MCP SSE connection returned HTTP 404 for https://mcp.\u212aite.trade/sse
+Refusing MCP call: mcpServer host is not on the operator allowlist (MIA_MCP_ALLOWED_HOSTS). Account marked config_invalid.
+Refusing MCP call: mcpServer host is not on the operator allowlist (MIA_MCP_ALLOWED_HOSTS). Account marked config_invalid.
+Refusing MCP call: mcpServer host is not on the operator allowlist (MIA_MCP_ALLOWED_HOSTS). Account marked config_invalid.
+Refusing MCP call: mcpServer host is not on the operator allowlist (MIA_MCP_ALLOWED_HOSTS). Account marked config_invalid.
+Refusing MCP call: mcpServer is not a valid URL. Account marked config_invalid.
+Refusing MCP call: mcpServer must not be an IP address. Account marked config_invalid.
+Refusing MCP call: mcpServer must not be an IP address. Account marked config_invalid.
+Refusing MCP call: mcpServer host is not on the operator allowlist (MIA_MCP_ALLOWED_HOSTS). Account marked config_invalid.
+Refusing MCP call: mcpServer host is not on the operator allowlist (MIA_MCP_ALLOWED_HOSTS). Account marked config_invalid.
+Refusing MCP call: mcpServer host is not on the operator allowlist (MIA_MCP_ALLOWED_HOSTS). Account marked config_invalid.
+Refusing MCP call: mcpServer host is not on the operator allowlist (MIA_MCP_ALLOWED_HOSTS). Account marked config_invalid.
+Refusing MCP call: mcpServer must use https. Account marked config_invalid.
+Refusing MCP call: mcpServer contains illegal characters. Account marked config_invalid.
+Refusing MCP call: mcpServer contains illegal characters. Account marked config_invalid.
+Refusing MCP call: mcpServer host is not on the operator allowlist (MIA_MCP_ALLOWED_HOSTS). Account marked config_invalid.
+{"url": "https://mcp.kite.trade/sse", "save": "ACCEPTED", "call_time": "ALLOWED", "is_sse_url": true, "httpx_host": "mcp.kite.trade", "requests": [{"host": "mcp.kite.trade", "port": null, "auth": true}], "CREDENTIAL_TO_NON_KITE": false}
+{"url": "https://MCP.KITE.TRADE/sse", "save": "ACCEPTED", "call_time": "ALLOWED", "is_sse_url": true, "httpx_host": "mcp.kite.trade", "requests": [{"host": "mcp.kite.trade", "port": null, "auth": true}], "CREDENTIAL_TO_NON_KITE": false}
+{"url": "https://mcp.kite.trade./sse", "save": "refused: mcpServer host is not on the operator allowlist (MIA_MCP_ALLOWED_HOSTS)", "call_time": "mcpServer host is not on the operator allowlist (MIA_MCP_ALLOWED_HOSTS)", "is_sse_url": true, "httpx_host": "mcp.kite.trade.", "requests": [], "CREDENTIAL_TO_NON_KITE": false}
+{"url": "https://mcp.kite.trade:443/sse", "save": "ACCEPTED", "call_time": "ALLOWED", "is_sse_url": true, "httpx_host": "mcp.kite.trade", "requests": [{"host": "mcp.kite.trade", "port": null, "auth": true}], "CREDENTIAL_TO_NON_KITE": false}
+{"url": "https://mcp.kite.trade:0443/sse", "save": "ACCEPTED", "call_time": "ALLOWED", "is_sse_url": true, "httpx_host": "mcp.kite.trade", "requests": [{"host": "mcp.kite.trade", "port": null, "auth": true}], "CREDENTIAL_TO_NON_KITE": false}
+{"url": "https://mcp.kite.trade:8443/sse", "save": "refused: mcpServer host is not on the operator allowlist (MIA_MCP_ALLOWED_HOSTS)", "call_time": "mcpServer host is not on the operator allowlist (MIA_MCP_ALLOWED_HOSTS)", "is_sse_url": true, "httpx_host": "mcp.kite.trade", "requests": [], "CREDENTIAL_TO_NON_KITE": false}
+{"url": "https://mcp.kite.trade.evil.com/sse", "save": "refused: mcpServer host is not on the operator allowlist (MIA_MCP_ALLOWED_HOSTS)", "call_time": "mcpServer host is not on the operator allowlist (MIA_MCP_ALLOWED_HOSTS)", "is_sse_url": true, "httpx_host": "mcp.kite.trade.evil.com", "requests": [], "CREDENTIAL_TO_NON_KITE": false}
+{"url": "https://evil.com/mcp.kite.trade/sse", "save": "refused: mcpServer host is not on the operator allowlist (MIA_MCP_ALLOWED_HOSTS)", "call_time": "mcpServer host is not on the operator allowlist (MIA_MCP_ALLOWED_HOSTS)", "is_sse_url": true, "httpx_host": "evil.com", "requests": [], "CREDENTIAL_TO_NON_KITE": false}
+{"url": "https://evil.mcp.kite.trade/sse", "save": "refused: mcpServer host is not on the operator allowlist (MIA_MCP_ALLOWED_HOSTS)", "call_time": "mcpServer host is not on the operator allowlist (MIA_MCP_ALLOWED_HOSTS)", "is_sse_url": true, "httpx_host": "evil.mcp.kite.trade", "requests": [], "CREDENTIAL_TO_NON_KITE": false}
+{"url": "https://mcp.kite.trade@evil.com/sse", "save": "refused: mcpServer must not contain user info", "call_time": "mcpServer must not contain user info", "is_sse_url": true, "httpx_host": "evil.com", "requests": [], "CREDENTIAL_TO_NON_KITE": false}
+{"url": "https://evil.com@mcp.kite.trade/sse", "save": "refused: mcpServer must not contain user info", "call_time": "mcpServer must not contain user info", "is_sse_url": true, "httpx_host": "mcp.kite.trade", "requests": [], "CREDENTIAL_TO_NON_KITE": false}
+{"url": "https://user:pw@mcp.kite.trade/sse", "save": "refused: mcpServer must not contain user info", "call_time": "mcpServer must not contain user info", "is_sse_url": true, "httpx_host": "mcp.kite.trade", "requests": [], "CREDENTIAL_TO_NON_KITE": false}
+{"url": "https://mcp.kite.trade%40evil.com/sse", "save": "refused: mcpServer host is not on the operator allowlist (MIA_MCP_ALLOWED_HOSTS)", "call_time": "mcpServer host is not on the operator allowlist (MIA_MCP_ALLOWED_HOSTS)", "is_sse_url": true, "httpx_host": "mcp.kite.trade%40evil.com", "requests": [], "CREDENTIAL_TO_NON_KITE": false}
+{"url": "https://evil.com#@mcp.kite.trade/sse", "save": "refused: mcpServer host is not on the operator allowlist (MIA_MCP_ALLOWED_HOSTS)", "call_time": "mcpServer host is not on the operator allowlist (MIA_MCP_ALLOWED_HOSTS)", "is_sse_url": true, "httpx_host": "evil.com", "requests": [], "CREDENTIAL_TO_NON_KITE": false}
+{"url": "https://evil.com?@mcp.kite.trade/sse", "save": "refused: mcpServer host is not on the operator allowlist (MIA_MCP_ALLOWED_HOSTS)", "call_time": "mcpServer host is not on the operator allowlist (MIA_MCP_ALLOWED_HOSTS)", "is_sse_url": true, "httpx_host": "evil.com", "requests": [], "CREDENTIAL_TO_NON_KITE": false}
+{"url": "https://mcp.kite.trade#@evil.com/sse", "save": "ACCEPTED", "call_time": "ALLOWED", "is_sse_url": true, "httpx_host": "mcp.kite.trade", "requests": [{"host": "mcp.kite.trade", "port": null, "auth": true}], "CREDENTIAL_TO_NON_KITE": false}
+{"url": "https://mcp.kite.trade?x=@evil.com", "save": "ACCEPTED", "call_time": "ALLOWED", "is_sse_url": true, "httpx_host": "mcp.kite.trade", "requests": [{"host": "mcp.kite.trade", "port": null, "auth": true}], "CREDENTIAL_TO_NON_KITE": false}
+{"url": "https://mcp.kite.trade\\@evil.com/sse", "save": "refused: mcpServer contains illegal characters", "call_time": "mcpServer contains illegal characters", "is_sse_url": true, "httpx_host": "evil.com", "requests": [], "CREDENTIAL_TO_NON_KITE": false}
+{"url": "https:\\\\evil.com\\sse", "save": "refused: mcpServer contains illegal characters", "call_time": "mcpServer contains illegal characters", "is_sse_url": false, "httpx_host": "", "requests": [], "CREDENTIAL_TO_NON_KITE": false}
+{"url": "https:/mcp.kite.trade/sse", "save": "refused: mcpServer has no host", "call_time": "mcpServer has no host", "is_sse_url": false, "httpx_host": "", "requests": [], "CREDENTIAL_TO_NON_KITE": false}
+{"url": "https:mcp.kite.trade/sse", "save": "refused: mcpServer has no host", "call_time": "mcpServer has no host", "is_sse_url": false, "httpx_host": "", "requests": [], "CREDENTIAL_TO_NON_KITE": false}
+{"url": "https://mcp.\u212aite.trade/sse", "save": "ACCEPTED", "call_time": "ALLOWED", "is_sse_url": true, "httpx_host": "mcp.kite.trade", "requests": [{"host": "mcp.kite.trade", "port": null, "auth": true}], "CREDENTIAL_TO_NON_KITE": false}
+{"url": "https://mcp.kite\u3002trade/sse", "save": "refused: mcpServer host is not on the operator allowlist (MIA_MCP_ALLOWED_HOSTS)", "call_time": "mcpServer host is not on the operator allowlist (MIA_MCP_ALLOWED_HOSTS)", "is_sse_url": true, "httpx_host": "mcp.kite.trade", "requests": [], "CREDENTIAL_TO_NON_KITE": false}
+{"url": "https://mcp.kite\uff0etrade/sse", "save": "refused: mcpServer host is not on the operator allowlist (MIA_MCP_ALLOWED_HOSTS)", "call_time": "mcpServer host is not on the operator allowlist (MIA_MCP_ALLOWED_HOSTS)", "is_sse_url": true, "httpx_host": "mcp.kite.trade", "requests": [], "CREDENTIAL_TO_NON_KITE": false}
+{"url": "https://mcp.kit\u0435.trade/sse", "save": "refused: mcpServer host is not on the operator allowlist (MIA_MCP_ALLOWED_HOSTS)", "call_time": "mcpServer host is not on the operator allowlist (MIA_MCP_ALLOWED_HOSTS)", "is_sse_url": true, "httpx_host": "mcp.xn--kit-tdd.trade", "requests": [], "CREDENTIAL_TO_NON_KITE": false}
+{"url": "https://xn--mcp-kite-trade/sse", "save": "refused: mcpServer host is not on the operator allowlist (MIA_MCP_ALLOWED_HOSTS)", "call_time": "mcpServer host is not on the operator allowlist (MIA_MCP_ALLOWED_HOSTS)", "is_sse_url": true, "httpx_host": "httpx error InvalidCodepoint", "requests": [], "CREDENTIAL_TO_NON_KITE": false}
+{"url": "https://[mcp.kite.trade]/sse", "save": "refused: mcpServer is not a valid URL", "call_time": "mcpServer is not a valid URL", "is_sse_url": true, "httpx_host": "httpx error InvalidURL", "requests": [], "CREDENTIAL_TO_NON_KITE": false}
+{"url": "https://[::1]/sse", "save": "refused: mcpServer must not be an IP address", "call_time": "mcpServer must not be an IP address", "is_sse_url": true, "httpx_host": "::1", "requests": [], "CREDENTIAL_TO_NON_KITE": false}
+{"url": "https://127.0.0.1/sse", "save": "refused: mcpServer must not be an IP address", "call_time": "mcpServer must not be an IP address", "is_sse_url": true, "httpx_host": "127.0.0.1", "requests": [], "CREDENTIAL_TO_NON_KITE": false}
+{"url": "https://2130706433/sse", "save": "refused: mcpServer host is not on the operator allowlist (MIA_MCP_ALLOWED_HOSTS)", "call_time": "mcpServer host is not on the operator allowlist (MIA_MCP_ALLOWED_HOSTS)", "is_sse_url": true, "httpx_host": "2130706433", "requests": [], "CREDENTIAL_TO_NON_KITE": false}
+{"url": "https://0x7f.1/sse", "save": "refused: mcpServer host is not on the operator allowlist (MIA_MCP_ALLOWED_HOSTS)", "call_time": "mcpServer host is not on the operator allowlist (MIA_MCP_ALLOWED_HOSTS)", "is_sse_url": true, "httpx_host": "0x7f.1", "requests": [], "CREDENTIAL_TO_NON_KITE": false}
+{"url": "https://localhost/sse", "save": "refused: mcpServer host is not on the operator allowlist (MIA_MCP_ALLOWED_HOSTS)", "call_time": "mcpServer host is not on the operator allowlist (MIA_MCP_ALLOWED_HOSTS)", "is_sse_url": true, "httpx_host": "localhost", "requests": [], "CREDENTIAL_TO_NON_KITE": false}
+{"url": "https://localtest.me/sse", "save": "refused: mcpServer host is not on the operator allowlist (MIA_MCP_ALLOWED_HOSTS)", "call_time": "mcpServer host is not on the operator allowlist (MIA_MCP_ALLOWED_HOSTS)", "is_sse_url": true, "httpx_host": "localtest.me", "requests": [], "CREDENTIAL_TO_NON_KITE": false}
+{"url": "http://mcp.kite.trade/sse", "save": "refused: mcpServer must use https", "call_time": "mcpServer must use https", "is_sse_url": true, "httpx_host": "mcp.kite.trade", "requests": [], "CREDENTIAL_TO_NON_KITE": false}
+{"url": "HTTPS://mcp.kite.trade/sse", "save": "ACCEPTED", "call_time": "ALLOWED", "is_sse_url": false, "httpx_host": "mcp.kite.trade", "requests": [], "CREDENTIAL_TO_NON_KITE": false}
+{"url": "hTtPs://evil.com/sse", "save": "refused: mcpServer host is not on the operator allowlist (MIA_MCP_ALLOWED_HOSTS)", "call_time": "mcpServer host is not on the operator allowlist (MIA_MCP_ALLOWED_HOSTS)", "is_sse_url": false, "httpx_host": "evil.com", "requests": [], "CREDENTIAL_TO_NON_KITE": false}
+{"url": " https://mcp.kite.trade/sse", "save": "ACCEPTED", "call_time": "mcpServer contains illegal characters", "is_sse_url": false, "httpx_host": "mcp.kite.trade", "requests": [], "CREDENTIAL_TO_NON_KITE": false}
+{"url": "https://mcp.kite.trade/sse\n", "save": "ACCEPTED", "call_time": "mcpServer contains illegal characters", "is_sse_url": true, "httpx_host": "mcp.kite.trade", "requests": [], "CREDENTIAL_TO_NON_KITE": false}
+{"url": "https://mcp.kite.trade\t.evil.com/sse", "save": "refused: mcpServer contains illegal characters", "call_time": "mcpServer contains illegal characters", "is_sse_url": true, "httpx_host": "httpx error InvalidURL", "requests": [], "CREDENTIAL_TO_NON_KITE": false}
+{"url": "https://mcp.kite.trade%2e/sse", "save": "refused: mcpServer host is not on the operator allowlist (MIA_MCP_ALLOWED_HOSTS)", "call_time": "mcpServer host is not on the operator allowlist (MIA_MCP_ALLOWED_HOSTS)", "is_sse_url": true, "httpx_host": "mcp.kite.trade%2e", "requests": [], "CREDENTIAL_TO_NON_KITE": false}
+{"url": "wss://mcp.kite.trade/sse", "save": "refused: mcpServer must use https", "call_time": "mcpServer must use https", "is_sse_url": false, "httpx_host": "mcp.kite.trade", "requests": [], "CREDENTIAL_TO_NON_KITE": false}
+{"url": "kite-mcp-server", "save": "ACCEPTED", "call_time": "mcpServer must use https", "is_sse_url": false, "httpx_host": "", "requests": [], "CREDENTIAL_TO_NON_KITE": false}
+{"url": "evil.com", "save": "ACCEPTED", "call_time": "mcpServer must use https", "is_sse_url": false, "httpx_host": "", "requests": [], "CREDENTIAL_TO_NON_KITE": false}
+{"url": "evil.com:443", "save": "refused: mcpServer must use https", "call_time": "mcpServer must use https", "is_sse_url": false, "httpx_host": "", "requests": [], "CREDENTIAL_TO_NON_KITE": false}
+{"url": "../../etc/passwd", "save": "refused: mcpServer must use https", "call_time": "mcpServer must use https", "is_sse_url": false, "httpx_host": "", "requests": [], "CREDENTIAL_TO_NON_KITE": false}
+{"url": "-rf", "save": "refused: mcpServer must be an allowlisted https URL or a plain server name", "call_time": "mcpServer must use https", "is_sse_url": false, "httpx_host": "", "requests": [], "CREDENTIAL_TO_NON_KITE": false}
+{"url": "--help", "save": "refused: mcpServer must be an allowlisted https URL or a plain server name", "call_time": "mcpServer must use https", "is_sse_url": false, "httpx_host": "", "requests": [], "CREDENTIAL_TO_NON_KITE": false}
+{"endpoint_event": "@evil.com/m", "joined": "https://mcp.kite.trade@evil.com/m", "call_time": "mcpServer must not contain user info", "httpx_host": "evil.com"}
+{"endpoint_event": ".evil.com/m", "joined": "https://mcp.kite.trade.evil.com/m", "call_time": "mcpServer host is not on the operator allowlist (MIA_MCP_ALLOWED_HOSTS)", "httpx_host": "mcp.kite.trade.evil.com"}
+{"endpoint_event": "//evil.com/m", "joined": "https://mcp.kite.trade//evil.com/m", "call_time": "ALLOWED", "httpx_host": "mcp.kite.trade"}
+{"endpoint_event": ":8443/m", "joined": "https://mcp.kite.trade:8443/m", "call_time": "mcpServer host is not on the operator allowlist (MIA_MCP_ALLOWED_HOSTS)", "httpx_host": "mcp.kite.trade"}
+{"endpoint_event": "https://evil.com/m", "joined": "https://evil.com/m", "call_time": "mcpServer host is not on the operator allowlist (MIA_MCP_ALLOWED_HOSTS)", "httpx_host": "evil.com"}
+{"endpoint_event": "/messages?x=1", "joined": "https://mcp.kite.trade/messages?x=1", "call_time": "ALLOWED", "httpx_host": "mcp.kite.trade"}
+ANY CREDENTIAL LEAK: False

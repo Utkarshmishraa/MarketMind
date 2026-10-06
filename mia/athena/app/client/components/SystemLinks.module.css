@@ -19,3 +19,18 @@
 .grid { gap: 6px; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); }
 .card { padding: 6px 10px; gap: 0 8px; }
 .name { font-size: 13px; }
+
+/* 6 Oct: header navigation + 4/3/2/1 grid + Comfort density */
+.page { max-width: none; }
+.grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+@media (max-width: 759px) { .grid { grid-template-columns: minmax(0, 1fr); } }
+@media (min-width: 1100px) { .grid { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
+@media (min-width: 1500px) { .grid { grid-template-columns: repeat(4, minmax(0, 1fr)); } }
+:global(html[data-density='comfort']) .page { gap: 16px; padding: 4px 0; }
+:global(html[data-density='comfort']) .group h2 { font-size: 14px; margin-bottom: 8px; }
+:global(html[data-density='comfort']) .grid { gap: 10px; }
+:global(html[data-density='comfort']) .card { padding: 12px 14px; gap: 2px 10px; min-height: 64px; }
+:global(html[data-density='comfort']) .name { font-size: 15.5px; }
+:global(html[data-density='comfort']) .status { font-size: 13px; }
+:global(html[data-density='comfort']) .desc { font-size: 14px; }
+:global(html[data-density='comfort']) .dot { width: 11px; height: 11px; }

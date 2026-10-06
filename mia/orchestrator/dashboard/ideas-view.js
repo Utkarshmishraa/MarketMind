@@ -327,7 +327,9 @@
   alertsFlood.hidden = true;
   alertsSec.append(alertsSummary, alertsTools, alertsFlood, alertsFeed);
   const replayOnly = el('p', 'mon-note replay-only', 'REPLAY / TEST DATA below. Your live positions, approved ideas and alerts stay on top; replay rows never link to a position.');
-  deskLeft.append(activeSec, waitSec, replayOnly, watchSec);
+  // T-345: the waiting strip and the replay note sit ABOVE Active trades so, in the 3/4-column grid, the first column holds
+  // everything that needs action (waiting, game plan, active trades) and Today's picks start the second column.
+  deskLeft.append(replayOnly, waitSec, activeSec, watchSec);
   deskRight.append(queueSec, alertsSec);
 
   // ── MIA ideas (paper) ─────────────────────────────────────────────────────────────────────────────────────────────

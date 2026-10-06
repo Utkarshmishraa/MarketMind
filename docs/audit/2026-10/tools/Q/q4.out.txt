@@ -1,0 +1,5 @@
+case | live event: type @ price (return%) | labeller exit | realistic fill | live understates loss by (Rs/lot 65)
+G1 option gaps from 98 to open 60 (through stop 85) | [('STOP_HIT', 85.0, -15.0)] | STOP @ 60.0 | 60.0 | 1,625
+G2 option bar spans stop and T1 (open 100, low 80, high 120) | [('STOP_HIT', 85.0, -15.0)] | STOP @ 85.0 | - | 0
+G3 option gaps UP through T1 and T2 (open 125) | [('TARGET_1_HIT', 115.0, 15.0), ('TARGET_2_HIT', 122.5, 22.5)] | T1 @ 115.0 | - | 0
+G4 equity overnight gap 100 -> open 88 (stop 95) | [('STOP_HIT', 95.0, -5.0)] | realistic fill 88 (-12%)

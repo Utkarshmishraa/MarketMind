@@ -1,0 +1,13 @@
+ORB trades with a label at entry: 1122
+ALL                                        n=1122 meanR= 0.074 CI[ 0.008, 0.139]
+label ALIGNED with breakout side           n= 640 meanR= 0.079 CI[-0.002, 0.168]
+label AGAINST breakout side                n= 168 meanR= 0.200 CI[-0.010, 0.436]
+label NEUTRAL (RANGE/LOWVOL/UNCERTAIN)     n= 314 meanR=-0.004 CI[-0.128, 0.133]
+aligned & STRONG                           n= 160 meanR=-0.046 CI[-0.208, 0.122]
+aligned & MODERATE                         n= 480 meanR= 0.120 CI[ 0.022, 0.215]
+label=TRENDING_BULLISH                     n= 343 meanR= 0.083 CI[-0.038, 0.217]
+label=TRENDING_BEARISH                     n= 267 meanR= 0.141 CI[ 0.016, 0.274]
+label=BREAKOUT_FORMING                     n= 102 meanR= 0.050 CI[-0.174, 0.299]
+label=BREAKDOWN_FORMING                    n=  96 meanR= 0.131 CI[-0.078, 0.351]
+label=LOW_VOLATILITY                       n= 176 meanR=-0.031 CI[-0.189, 0.126]
+label=UNCERTAIN                            n= 137 meanR= 0.030 CI[-0.170, 0.226]

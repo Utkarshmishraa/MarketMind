@@ -1,0 +1,3 @@
+{'n': 34801, 'FUTURE': 653, 'WEEKLY': 864, 'MONTHLY': 33284}
+weekly-style roots Counter({'NIFTY': 864})
+FUT expiry weekday & is-last-of-month Counter({('Tue', True): 435, ('Mon', False): 218})

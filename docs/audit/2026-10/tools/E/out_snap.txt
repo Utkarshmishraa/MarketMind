@@ -1,0 +1,31 @@
+per day/symbol: [('2026-10-05', 'BANKNIFTY', 375, '2026-10-05T09:15:00+05:30', '2026-10-05T15:29:00+05:30', '2026-10-27', 'KITE_LIVE'), ('2026-10-05', 'NIFTY', 375, '2026-10-05T09:15:00+05:30', '2026-10-05T15:29:00+05:30', '2026-10-06', 'KITE_LIVE')]
+index: [('2026-10-05', 'BANKNIFTY', 375, '2026-10-05T09:15:00+05:30', '2026-10-05T15:29:00+05:30', 'KITE_LIVE'), ('2026-10-05', 'FINNIFTY', 375, '2026-10-05T09:15:00+05:30', '2026-10-05T15:29:00+05:30', 'KITE_LIVE'), ('2026-10-05', 'MIDCPNIFTY', 375, '2026-10-05T09:15:00+05:30', '2026-10-05T15:29:00+05:30', 'KITE_LIVE'), ('2026-10-05', 'NIFTY', 375, '2026-10-05T09:15:00+05:30', '2026-10-05T15:29:00+05:30', 'KITE_LIVE')]
+NIFTY n 375 gap dist [(1, 374)] first 2026-10-05T09:15:00+05:30 last 2026-10-05T15:29:00+05:30
+BANKNIFTY n 375 gap dist [(1, 374)] first 2026-10-05T09:15:00+05:30 last 2026-10-05T15:29:00+05:30
+FINNIFTY NO CHAIN SNAPSHOTS
+MIDCPNIFTY NO CHAIN SNAPSHOTS
+captured-quote lag s: min -4.0 p50 -3.0 p95 -2.0 p99 0.0 max 1.0 share>120 0.0 negative 735
+worst [(1.0, 'NIFTY', '2026-10-05T15:25:00+05:30', '2026-10-05T15:24:59+05:30', 'KITE_LIVE'), (1.0, 'NIFTY', '2026-10-05T12:20:00+05:30', '2026-10-05T12:19:59+05:30', 'KITE_LIVE'), (1.0, 'NIFTY', '2026-10-05T11:46:00+05:30', '2026-10-05T11:45:59+05:30', 'KITE_LIVE'), (1.0, 'NIFTY', '2026-10-05T10:31:00+05:30', '2026-10-05T10:30:59+05:30', 'KITE_LIVE'), (0.0, 'NIFTY', '2026-10-05T15:10:00+05:30', '2026-10-05T15:10:00+05:30', 'KITE_LIVE')]
+source dist: [('KITE_LIVE', 750)]
+quote_time stuck (same quote_time for consecutive snaps): [(0,)]
+quote_time time part dist (hour): [('09', 90), ('10', 120), ('11', 120), ('12', 120), ('13', 120), ('14', 120), ('15', 60)]
+rows total (61500,)
+ltp null (0, 0.0)
+ltp<=0 (0, 0.0)
+bid null (12, 0.02)
+ask null (18, 0.03)
+crossed bid>ask (0, 0.0)
+oi null (0, 0.0)
+oi<0 (0, 0.0)
+iv null (6219, 10.11)
+oi_change null (98, 0.16)
+volume null (0, 0.0)
+volume<0 (0, 0.0)
+snapshots with spot null/0: [(0,)]
+atm vs spot step check: [('BANKNIFTY', 0.09999999999854481, 50.0), ('NIFTY', 0.0, 24.849999999998545)]
+ltp<intrinsic (CE ltp < spot-strike -tol): [(589,)]
+PE ltp<intrinsic: [(6674,)]
+rows per snapshot dist: [(82, 750)]
+spot vs index_snapshot diff pct: [('BANKNIFTY', 0.030478039842288675, 0.004634759116383525), ('NIFTY', 0.02885650547718671, 0.0035061699866333817)]
+index symbols: [('BANKNIFTY',), ('FINNIFTY',), ('MIDCPNIFTY',), ('NIFTY',)]
+oi_change==oi (prev oi 0?) share: [(0,)]

@@ -1,0 +1,4 @@
+early_exit_cause_failed cause=UNDERLYING_INVALIDATION error=KeyError('invalidation')
+early_exit_cause_failed cause=UNDERLYING_INVALIDATION error=KeyError('invalidation')
+{"index_volume": 0, "warnings": ["VWAP_EMA_RECLAIM_AGAINST"], "INDEX_TURNED_AGAINST": false, "not_evaluated": {"UNDERLYING_INVALIDATION": "evaluation error (KeyError)", "INDEX_TURNED_AGAINST": "index alignment at entry is unknown"}}
+{"index_volume": 1000, "warnings": ["VWAP_EMA_RECLAIM_AGAINST", "INDEX_TURNED_AGAINST"], "INDEX_TURNED_AGAINST": true, "not_evaluated": {"UNDERLYING_INVALIDATION": "evaluation error (KeyError)"}}

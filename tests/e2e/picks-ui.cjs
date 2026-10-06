@@ -98,7 +98,8 @@ const server = http.createServer((req, res) => {
     // header + 5 collapsed rows fit ~260 px (measured, closed footers)
     console.log('picks panel height at 1366x768:', place.h, 'px (top', place.top, ')');
     console.log(await page.evaluate(() => ['.pk-summary','.pk-statusline','.pk-head','.pk-rows','.pk-foot'].map(s => s + ':' + Math.round(document.querySelector('#picks-panel ' + s).getBoundingClientRect().height)).join(' ')));
-    assert.ok(place.h <= 275, `panel height ${place.h} should be about 260`);
+    const pkCards = await page.evaluate(() => getComputedStyle(document.querySelector('#picks-panel .pk-headrow')).display === 'none'); // T-345: a 1/3-width column uses the card layout (taller rows)
+    assert.ok(place.h <= (pkCards ? 600 : 275), `panel height ${place.h} should be about 260 (table) / 600 (cards)`);
     const rows = () => page.evaluate(() => [...document.querySelectorAll('#picks-panel .pk-rows')[0].querySelectorAll('.pk-data')].map(n => {
       n.__id = n.__id || Math.random(); const r = n.getBoundingClientRect();
       return {id: n.__id, sym: n.querySelector('.kite-symbol')?.textContent || '', top: Math.round(r.top), h: Math.round(r.height), entry: n.querySelector('.pk-entry').textContent, ltp: n.querySelector('.pk-ltpv').textContent, st: n.querySelector('.pk-status').textContent};
@@ -106,7 +107,7 @@ const server = http.createServer((req, res) => {
     const first = await rows();
     assert.equal(first.length, 5);
     assert.deepEqual(first.map(r => r.sym), ['RELIANCE', 'TATASTEEL', 'HDFCBANK', 'INFY', 'BAJAJ-AUTO']);
-    assert.ok(first.every(r => r.h <= 34), 'rows are compact: ' + first.map(r => r.h));
+    assert.ok(first.every(r => r.h <= (pkCards ? 70 : 34)), 'rows are compact: ' + first.map(r => r.h));
     assert.equal(await page.locator('#picks-panel .pk-status-head').textContent(), 'Triggered today 1 of 5 · engine OK · next re-rank ' + (await page.locator('#picks-panel .pk-status-head').textContent()).split('next re-rank ')[1]);
     assert.match(await page.locator('#picks-panel .pk-unproven').textContent(), /Decision support · not orders · UNPROVEN selection/);
     assert.equal((await page.locator('#picks-panel .pk-lock:not([hidden])').count()), 1, 'one locked (triggered) row');
@@ -145,6 +146,7 @@ const server = http.createServer((req, res) => {
     assert.equal(await row2.getAttribute('aria-expanded'), 'false');
     // hover freeze: membership change held back, pill shown, numbers still patch, applied on leave
     await ctl('reorder=1&tick=20');
+    await page.locator('#picks-panel .pk-rows .pk-data').nth(3).scrollIntoViewIfNeeded();
     const box = await page.locator('#picks-panel .pk-rows .pk-data').nth(3).boundingBox();
     await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
     const before = await rows();

@@ -115,3 +115,11 @@ the same model family: the only independent gates are the automated release gate
    approval or auto-promote a trade or a model.
 9. Start work without PMO go and an R-id; change a design the architect decided; edit the Insight original.
 10. Resolve a data inconsistency by tuning a rule, or mark a finding fixed without its evidence path.
+
+## Verification of market rules and trading logic (user decision 6 Oct 2026, D-004)
+The user decides WHAT is built and what it can do. He does not decide what the market rules or the correct trading logic are.
+Every market rule, exchange constant and trading-logic assumption (lot sizes, expiry rules, session timings, charges, margin and product rules,
+indicator definitions, option mechanics, OI interpretation) must be verified from reliable primary sources (NSE, SEBI, exchange and broker
+documentation, original literature), recorded with the source URL and the date checked, and re-verified when it can change. A user statement
+about the market is never evidence. Unverified rules are shown as UNVERIFIED and never silently relied on. The rules matrix lives in
+docs/audit/2026-10/RULES-VERIFICATION.md.

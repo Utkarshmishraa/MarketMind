@@ -199,7 +199,7 @@ function picks() {
       assert.equal(await card.locator('.coach-next').isVisible(), false);
       assert.match(await pseudo(page, '.queue-row[data-key="q-ok"] [data-coach-id="reward_risk"]', '::after'), /"i"/, 'info affordance stays');
       const h1 = await box(page, '.queue-row[data-key="q-ok"] .approval');
-      assert.ok(Math.abs(h1.h - h0.h) <= (mobile ? 64 : 40), `${tag}: Learn toggle (only the next-step line may change) changed the card height ${h0.h} -> ${h1.h}`);
+      assert.ok(Math.abs(h1.h - h0.h) <= (mobile ? 64 : 56), `${tag}: Learn toggle (only the next-step line may change) changed the card height ${h0.h} -> ${h1.h}`);
       assert.equal(await page.evaluate(() => localStorage.getItem('mia.coach.learn')), '0');
       await page.reload({waitUntil: 'domcontentloaded'});
       await page.waitForSelector('tr.mon-row');

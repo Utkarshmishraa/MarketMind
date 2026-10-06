@@ -1,0 +1,6 @@
+files with NIFTY+FUT in name: 2 ['/opt/marketmind/mia/replay_lab/data/market_minds/ticks/symbol=NIFTY_50__FUT', '/opt/marketmind/mia/replay_lab/data/market_minds/ticks/symbol=NIFTY_BANK__FUT']
+day files: ['/opt/marketmind/mia/replay_lab/data/minute_history/day/NIFTY_50.json', '/opt/marketmind/mia/replay_lab/data/history/NIFTY_50_day.json']
+PRE n 23 |dayclose-last1m| % median 0.0338 max 0.179 exact(<0.001%) 1 | vs 15:14 close median 0.0074
+POST n 44 |dayclose-last1m| % median 0.0 max 0.0 exact(<0.001%) 44 | vs 15:14 close median 0.1183
+NIFTY post-CAS non-flat 15:15-15:28 bars: 19 Counter({'2026-08-04': 1, '2026-08-05': 1, '2026-08-06': 1, '2026-08-12': 1, '2026-08-14': 1, '2026-08-17': 1, '2026-08-25': 1, '2026-08-26': 1, '2026-08-27': 1, '2026-09-03': 1, '2026-09-04': 1, '2026-09-09': 1, '2026-09-17': 1, '2026-09-18': 1, '2026-09-21': 1, '2026-09-22': 1, '2026-09-24': 1, '2026-09-25': 1, '2026-09-30': 1})
+signal_engine.yaml:   index_volume_from: FUT      # indices carry no volume; nearest-expiry FUT supplies it

@@ -1,0 +1,3 @@
+{"engine_close": 24557.3, "market": 24557.3, "gap_pct": 0.0, "gateway": {"status": "blocked", "idea_id": null, "reason": "RISK_GATE: Risk per trade: Rs 1,755 for 1 lot exceeds the Rs 1,500 per-trade limit; Daily loss left: today's realised loss is unknown; Trades today: today's ideas could not be read; Cooldown after stop: today's ideas could not be read"}, "card": null}
+{"engine_close": 25050.0, "market": 24557.3, "gap_pct": 2.01, "gateway": {"status": "blocked", "idea_id": null, "reason": "LEVELS: premium levels unavailable for NIFTY26OCT25100CE"}, "card": null}
+{"engine_close": 25500.0, "market": 24557.3, "gap_pct": 3.84, "gateway": {"status": "blocked", "idea_id": null, "reason": "LEVELS: premium levels unavailable for NIFTY26OCT25550CE"}, "card": null}

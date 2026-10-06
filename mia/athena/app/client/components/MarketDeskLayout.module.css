@@ -76,3 +76,16 @@
 .filters label { gap: 2px; }
 .filters input, .filters select { padding: 4px 7px; }
 .news .pinned { margin: 4px 0 8px; }
+
+/* 6 Oct: header navigation + 4/3/2/1 grid + Comfort density */
+.news { max-width: none; }
+@media (min-width: 1500px) { .pinGrid, .feedGrid { grid-template-columns: repeat(4, minmax(0, 1fr)); } }
+@media (min-width: 1100px) and (max-width: 1499px) { .pinGrid, .feedGrid { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
+:global(html[data-density='comfort']) .pinGrid, :global(html[data-density='comfort']) .feedGrid { gap: 14px; }
+:global(html[data-density='comfort']) .story { padding: 16px 18px; }
+:global(html[data-density='comfort']) .story h2 { font-size: 17px; line-height: 1.4; margin: 8px 0; }
+:global(html[data-density='comfort']) .story details { font-size: 14.5px; }
+:global(html[data-density='comfort']) .meta, :global(html[data-density='comfort']) .story time, :global(html[data-density='comfort']) .sectionHeading span { font-size: 13px; }
+:global(html[data-density='comfort']) .sectionHeading h2 { font-size: 16px; }
+:global(html[data-density='comfort']) .filters label, :global(html[data-density='comfort']) .filters span { font-size: 13.5px; }
+:global(html[data-density='comfort']) .filters input, :global(html[data-density='comfort']) .filters select { padding: 8px 10px; font-size: 14.5px; min-height: 38px; }

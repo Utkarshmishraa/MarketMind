@@ -1,0 +1,4 @@
+{"case": "X1a", "quote_stale": true, "ltp_used": 91.0, "warnings": [["NEAR_STOP_ADVERSE_MOMENTUM", "high", "Price 91.00 is 10% of the initial risk above the stop 90.00 and the last 2 5m closes were "]]}
+{"case": "X1c-control", "quote_stale": false, "ltp_used": 99.0, "warnings": []}
+{"case": "X1b", "now": "2026-10-07T14:00:00+05:30", "last_bar_open": "2026-10-07T09:55:00+05:30", "warnings": [["VWAP_EMA_RECLAIM_AGAINST", "2026-10-07T14:00:00+05:30", "A closed 5m bar (09:55) closed at 100.50, back below VWAP 103.54 and EMA20 102.78 after your entry."]], "not_evaluated": {"UNDERLYING_INVALIDATION": "no underlying invalidation level or direction", "INDEX_TURNED_AGAINST": "no closed index bars"}}
+annotate reads quote_stale: False

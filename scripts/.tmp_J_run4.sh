@@ -1,0 +1,1 @@
+cd /mnt/d/Projects/MarketMind/mia && ( time /opt/marketmind/mia/.venv/bin/python -m signal_engine.validation --out /mnt/d/Projects/MarketMind/docs/audit/2026-10/tools/J/13-rerun.md --folds 4 ) > /mnt/d/Projects/MarketMind/docs/audit/2026-10/tools/J/13-rerun.log 2>&1

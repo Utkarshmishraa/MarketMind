@@ -1,0 +1,2 @@
+{"case": "a-scanner-row-tick_age_900", "status": "WATCHING", "blocked_by": ["STALE_QUOTE", "NO_BACKTEST_EVIDENCE"], "triggered_price": null, "events": []}
+{"case": "b-indicators-lookup-tick_age_None", "status": "TRIGGERED", "blocked_by": ["NO_BACKTEST_EVIDENCE"], "triggered_price": 1003.0, "events": ["TRIGGERED"]}

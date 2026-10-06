@@ -1,0 +1,8 @@
+Kite candle fetch failed HTTP 429 for token 1 interval 1m
+Kite candle fetch failed HTTP 500 for token 1 interval 1m
+Kite candle fetch failed HTTP 502 for token 1 interval 1m
+429 -> [] (empty list = indistinguishable from 'no new bars')
+500 -> [] (empty list = indistinguishable from 'no new bars')
+502 -> [] (empty list = indistinguishable from 'no new bars')
+before 1
+after merge(fresh=[], replace=True) 0

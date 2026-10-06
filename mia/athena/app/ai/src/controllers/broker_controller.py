@@ -82,7 +82,7 @@ def broker_add(payload: BrokerAccountCreateDTO) -> dict:
     try:
         return _facade().broker_config_service.add_account(payload.nickname, payload.broker, payload.mcpServer)
     except ValueError as exc:
-        raise HTTPException(status_code=400, detail=str(exc)) from exc
+        raise HTTPException(status_code=422 if "mcpServer" in str(exc) else 400, detail=str(exc)) from exc
 
 
 @router.put("/broker/accounts/{account_id}/activate")
@@ -95,7 +95,10 @@ def broker_activate(account_id: str) -> dict:
 
 @router.patch("/broker/accounts/{account_id}")
 def broker_update(account_id: str, payload: dict) -> dict:
-    result = _facade().broker_config_service.update_account(account_id, payload)
+    try:
+        result = _facade().broker_config_service.update_account(account_id, payload)
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
     if result is None:
         raise HTTPException(status_code=404, detail=f"Account '{account_id}' not found")
     return result

@@ -1,0 +1,4 @@
+bars compared 4025 from 2026-07-20T11:20 to 2026-10-05T15:25
+seed weight after 100 steps (1-a)^100 = 0.3679
+|live300 - continuous| points: median 6.45 p95 15.77 max 25.92
+close>EMA200 disagreement: 63 of 4025 = 1.57%

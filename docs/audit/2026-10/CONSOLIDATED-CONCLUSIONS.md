@@ -1,0 +1,16 @@
+# Consolidated conclusions for the final adversarial convergence round (lead, 6 Oct 2026)
+
+Each reviewer must try to PROVE THESE WRONG. For every conclusion answer: "what evidence would prove this wrong?", then go and look for it (re-run oracles, read code, query data read-only). Report AGREE / AGREE WITH CORRECTION / DISAGREE / CANNOT VERIFY with evidence.
+
+- C1 Foundational data/time defects exist: NSE closing auction since 3 Aug 2026 is not modelled (E-001, verified from NSE circulars); NIFTY index candles have zero volume so index VWAP is always None (A-001/C-002); the live staged fast pass evaluates the forming 5m bar (F-002/H-001, verified twice); staged replay uses whole-day bars (F-013/K-011, verified on real data: 41 of 405 cases); live EMA200 uses a sliding 300-bar window (C-001/K-010); the LIVE idea store contains replayed past-dated items (K-003/K-004); published backtest stats are stale and in-sample (J-001).
+- C2 No strategy has a demonstrated positive expectancy after costs: the 44-EMA engine about -0.08R gross and about -0.5R net (A-006, re-run J); every option idea family loses after costs in 11 of 11 years of a 10-year clean test on 28 stocks and in all regimes (J-003/J-018); the loss is mostly gross, not costs. Corollary: no 'edge', 'conviction' or 'confidence' claim is supportable.
+- C3 The trend/range regime layer has no decision value (G-003/G-004: +0.45 bp per 30 min vs about 2 bp cost; trend-aligned breakouts did no better; label flickers 11.6 times per session).
+- C4 Gates: approval fails open when a check cannot run (I-001/Q-001); the Rs 2,500 daily loss limit never binds (I-002/Q-004, verified by two agents); the premium-chase limit is enforced nowhere (B-004/I-004); the quote is fetched at approval but never compared with the card (Q-002). User decision D-006 removes personal limits as gates; alert-quality gates must fail CLOSED.
+- C5 Insight confluence/certainty/smart-money numbers are arbitrary weighted sums, direction-circular (D-001, D-007), and folklore claims (high call OI = resistance, max pain) are unsupported (D).
+- C6 The test suite is weak: 68 of 148 injected bugs survive; defects above stayed green (N).
+- C7 Replay cannot yet reproduce a live session (K); equity/intraday-option replay is deterministic and matches 41 of 43 live ideas.
+- C8 No LLM output reaches trading state (O): AI explains only.
+- C9 Security: Athena could send Kite credentials to an arbitrary host (R-004: fixed in the working tree); local unauthenticated mutating routes can forge tracker events and wipe the ban list (R-001/R-002).
+- C10 Observability: no code/commit stamp on any decision, four unlinked config identifiers, intraday inputs not stored (P).
+- C11 The UI overstates: unenforced limits shown as protections, 'Enter the trade now', 'STRONG BUY', 'certainty %', 'PROVEN' (S).
+- C12 PROPOSED VERDICT (to be challenged): overall PREVIEW ONLY. Signal engine and observed signals: SHADOW MODE READY (observation and tracking only, no action claims). Personal trades tracking/analytics: supervised use. No component is above T5; most decision logic is T2-T4. Not eligible for SUPERVISED DECISION-SUPPORT until C1 defects are fixed and a clean out-of-sample test shows a positive after-cost expectancy for something.

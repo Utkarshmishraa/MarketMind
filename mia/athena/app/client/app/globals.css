@@ -2653,3 +2653,99 @@ button:focus-visible,a:focus-visible,summary:focus-visible {outline:2px solid va
 :root { --accent: #e6eadc; --accent-ink: #11160b; }
 :root[data-theme='light'] { --accent: #1b1f17; --accent-ink: #f6f7f3; }
 .sidebar-mode span { background: var(--muted) !important; box-shadow: none !important; }
+
+/* 6 Oct: header navigation + 4/3/2/1 grid + Comfort density */
+/* ======================================================================================================
+   Top header navigation + density (user 6 Oct 2026, after the first live session): the left rail is gone, links live in
+   a sticky top bar, content uses the full width; Comfort density (default) is larger and higher-contrast, Compact keeps
+   the previous density. Overrides only; ids/aria/test hooks unchanged.
+   ====================================================================================================== */
+.app-shell.viewport-layout { display: flex; flex-direction: column; grid-template-columns: none; }
+.viewport-layout .app-content { height: auto; flex: 1 1 0; min-height: 0; }
+.sidebar { display: none; }   /* legacy rail rules above are inert now */
+
+.topbar { position: relative; z-index: 60; flex-shrink: 0; background: #141711; border-bottom: 1px solid var(--border); }
+:root[data-theme='light'] .topbar { background: var(--surface); }
+.topbar-row { display: flex; align-items: center; gap: 12px; min-height: 52px; padding: 4px 20px; }
+.topbar-brand { display: flex; flex-direction: column; flex-shrink: 0; color: var(--text); text-decoration: none; line-height: 1.15; }
+.topbar-brand-name { font-size: 18px; font-weight: 700; letter-spacing: .3px; }
+.topbar-brand-sub { font-size: 11px; color: var(--muted); }
+.topbar-nav { display: flex; align-items: center; flex: 1 1 auto; min-width: 0; }
+.topbar-group { position: relative; display: flex; align-items: center; gap: 2px; padding: 0 8px; }
+.topbar-group + .topbar-group { border-left: 1px solid var(--border); }
+.topbar-link { display: inline-flex; align-items: center; min-height: 36px; padding: 6px 10px; border: 1px solid transparent; border-radius: 8px;
+  background: transparent; color: var(--pill-text); font: inherit; font-size: 14px; line-height: 1.2; text-decoration: none; white-space: nowrap; cursor: pointer; }
+.topbar-link:hover { background: var(--surface-soft); }
+.topbar-link.active { color: var(--text); background: var(--surface-soft); border-color: var(--border-strong); box-shadow: inset 0 -2px 0 var(--text); font-weight: 650; }
+.topbar-link:focus-visible, .topbar-toggle:focus-visible, .density-toggle button:focus-visible, .mobile-link:focus-visible { outline: 2px solid var(--focus); outline-offset: 1px; }
+.topbar-menu { position: absolute; top: calc(100% + 6px); left: 0; z-index: 70; min-width: 210px; display: grid; gap: 2px; padding: 6px;
+  border: 1px solid var(--border-strong); border-radius: 10px; background: var(--surface); box-shadow: 0 14px 36px rgba(0, 0, 0, .5); }
+.topbar-menu .topbar-link { width: 100%; }
+.topbar-side { display: flex; align-items: center; gap: 8px; margin-left: auto; flex-shrink: 0; }
+.topbar-chip { display: inline-flex; align-items: center; gap: 6px; height: 28px; padding: 0 10px; border: 1px solid var(--chip-border); border-radius: 999px;
+  background: var(--chip-bg); color: var(--pill-text); font-size: 12px; font-weight: 600; white-space: nowrap; }
+.topbar-dot { width: 7px; height: 7px; border-radius: 50%; background: var(--muted); }
+.density-toggle { display: inline-flex; padding: 2px; gap: 2px; border: 1px solid var(--border); border-radius: 8px; background: var(--page-bg); }
+.density-toggle button { min-height: 28px; padding: 0 10px; border: 0; border-radius: 6px; background: transparent; color: var(--muted); font: inherit; font-size: 12.5px; font-weight: 550; cursor: pointer; }
+.density-toggle button:hover { color: var(--text); }
+.density-toggle button[aria-pressed='true'] { background: var(--surface-soft); color: var(--text); box-shadow: inset 0 0 0 1px var(--border-strong); }
+.topbar-logout { min-height: 32px; font-size: 13px; }
+.topbar-toggle { display: none; align-items: center; gap: 6px; min-height: 36px; padding: 0 12px; border: 1px solid var(--border-strong); border-radius: 8px;
+  background: var(--surface-soft); color: var(--text); font: inherit; font-size: 14px; cursor: pointer; }
+.mobile-nav { display: none; }
+@media (min-width: 1500px) { .topbar-row { padding-inline: 24px; } }
+@media (max-width: 1499px) {
+  .topbar-chip-long, .topbar-chip-short, .topbar-brand-sub, .topbar-chip[data-chip='session'] { display: none; }
+  .topbar-chip[data-chip='mode'] { padding: 0 9px; }
+  .topbar-row { gap: 8px; padding-inline: 14px; }
+  .topbar-group { padding: 0 4px; }
+  .topbar-link, html[data-density='comfort'] .topbar-link { padding: 6px 7px; font-size: 13.5px; }
+}
+@media (max-width: 1339px) {
+  .topbar-nav { display: none; }
+  .topbar-toggle { display: inline-flex; }
+  .app-shell.viewport-layout .mobile-nav { display: grid; grid-template-columns: repeat(auto-fill, minmax(190px, 1fr)); gap: 4px; position: absolute; top: 100%; left: 0; right: 0; z-index: 80;
+    max-height: calc(100dvh - 60px); overflow-y: auto; padding: 10px 16px 14px; border-bottom: 1px solid var(--border-strong); background: var(--surface); box-shadow: 0 18px 40px rgba(0, 0, 0, .5); }
+  .mobile-link { display: flex; align-items: center; min-height: 44px; padding: 8px 12px; border: 1px solid var(--border); border-radius: 8px; background: var(--surface-soft);
+    color: var(--pill-text); font: inherit; font-size: 15px; text-decoration: none; white-space: normal; }
+  .mobile-link.active { color: var(--text); border-color: var(--text); font-weight: 650; }
+}
+@media (max-width: 760px) {
+  .topbar-row { gap: 8px; padding: 4px 12px; min-height: 52px; }
+  .topbar-brand-sub, .topbar-chip { display: none; }
+  .density-toggle button { padding: 0 8px; }
+  .app-shell.viewport-layout .mobile-nav { grid-template-columns: 1fr 1fr; padding-inline: 12px; }
+}
+@media (max-width: 420px) { .app-shell.viewport-layout .mobile-nav { grid-template-columns: 1fr; } }
+
+/* Full width: no side rail, no max-width on pages (system links, news). */
+.viewport-layout .content-wrap { padding: 8px 12px; }
+@media (min-width: 761px) { .viewport-layout .content-wrap { padding: 12px 20px; } }
+.viewport-layout .content-wrap > main, .viewport-layout .content-wrap > div { max-width: none; }
+.viewport-layout .container { max-width: none; }
+
+/* ---------- Comfort density (default) ---------- */
+html[data-density='comfort'] { --muted: #bcc6b4; }   /* >= 9:1 on --page-bg: secondary text no dimmer than WCAG AA */
+html[data-density='comfort'][data-theme='light'] { --muted: #4a5243; }
+html[data-density='comfort'] body { font-size: 15px; line-height: 1.5; }
+html[data-density='comfort'] table, html[data-density='comfort'] .data-table { font-variant-numeric: tabular-nums; font-size: 14.5px; }
+html[data-density='comfort'] .data-table th, html[data-density='comfort'] .data-table td { padding: 10px 12px; line-height: 1.4; }
+html[data-density='comfort'] .workspace-modal td, html[data-density='comfort'] .workspace-modal th { padding: 10px; font-size: 14px; }
+html[data-density='comfort'] .panel { padding: 14px; margin-bottom: 12px; }
+html[data-density='comfort'] .panel-title { font-size: 17px; }
+html[data-density='comfort'] .panel-sub, html[data-density='comfort'] .sub, html[data-density='comfort'] .page-purpose { font-size: 14px; }
+html[data-density='comfort'] .chip, html[data-density='comfort'] .tag, html[data-density='comfort'] .meta-chip, html[data-density='comfort'] .legend-item,
+html[data-density='comfort'] .tone-chip, html[data-density='comfort'] .pill { font-size: 12.5px; }
+html[data-density='comfort'] .empty-state, html[data-density='comfort'] .empty-state strong { font-size: 14.5px; }
+html[data-density='comfort'] .viewport-layout .page-title, html[data-density='comfort'] .viewport-layout .content-wrap main>header h1 { font-size: 24px; }
+html[data-density='comfort'] .viewport-layout :is(button, select, input:not([type='checkbox']):not([type='radio'])):not(.metric-help > button):not(.topbar-link):not(.density-toggle button) { min-height: 36px; }
+html[data-density='comfort'] .viewport-layout :is(button, select, input):not(.density-toggle button) { font-size: 14px; }
+html[data-density='comfort'] .compact-view-tabs button { padding: 7px 14px; font-size: 14px; }
+html[data-density='comfort'] .compact-view-tabs { gap: 6px; margin-bottom: 10px; }
+html[data-density='comfort'] .viewport-layout .content-wrap { padding: 16px 20px; }
+html[data-density='comfort'] .compact-index-card, html[data-density='comfort'] .compact-trade-card { padding: 14px 16px; }
+html[data-density='comfort'] .details-fold > summary { font-size: 14px; padding: 9px 12px; min-height: 36px; }
+@media (max-width: 760px) { html[data-density='comfort'] .viewport-layout .content-wrap { padding: 12px; } }
+@media (min-width: 1500px) { html[data-density='comfort'] .topbar-link { font-size: 14.5px; } }
+html[data-density='comfort'] .topbar-chip { font-size: 12.5px; }
+.topbar-menu-note { grid-column: 1 / -1; padding: 8px 10px 4px; border-top: 1px solid var(--border); font-size: 12.5px; color: var(--muted); }

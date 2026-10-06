@@ -1,0 +1,25 @@
+cash intraday, Rs 1 lakh, R = 0.363 % of price (13/A-006 spec):
+  statutory Rs 82.7 + slippage Rs 100.0 = Rs 182.7; cost R 0.503 (statutory only 0.228); net R -0.580
+sweep (net R = gross -0.077 - cost R):
+  cash Rs1L slip0.05                           R=0.36%  cost R 0.503  net R -0.580
+  cash Rs1L slip0.05                           R=0.60%  cost R 0.304  net R -0.381
+  cash Rs1L slip0.05                           R=1.00%  cost R 0.183  net R -0.260
+  cash Rs1L slip0                              R=0.36%  cost R 0.228  net R -0.305
+  cash Rs1L slip0                              R=0.60%  cost R 0.138  net R -0.215
+  cash Rs1L slip0                              R=1.00%  cost R 0.083  net R -0.160
+  cash Rs10L slip0.02                          R=0.36%  cost R 0.221  net R -0.298
+  cash Rs10L slip0.02                          R=0.60%  cost R 0.134  net R -0.211
+  cash Rs10L slip0.02                          R=1.00%  cost R 0.080  net R -0.157
+  cash Rs10L slip0                             R=0.36%  cost R 0.111  net R -0.188
+  cash Rs10L slip0                             R=0.60%  cost R 0.067  net R -0.144
+  cash Rs10L slip0                             R=1.00%  cost R 0.040  net R -0.117
+  stock fut Rs8L slip0.01 STT0.05%             R=0.36%  cost R 0.227  net R -0.304
+  stock fut Rs8L slip0.01 STT0.05%             R=0.60%  cost R 0.137  net R -0.214
+  stock fut Rs8L slip0.01 STT0.05%             R=1.00%  cost R 0.082  net R -0.159
+  stock fut Rs8L slip0 STT0.05%                R=0.36%  cost R 0.172  net R -0.249
+  stock fut Rs8L slip0 STT0.05%                R=0.60%  cost R 0.104  net R -0.181
+  stock fut Rs8L slip0 STT0.05%                R=1.00%  cost R 0.062  net R -0.139
+  stock fut Rs8L slip0 STT0.02% (pre-Apr-2026) R=0.36%  cost R 0.089  net R -0.166
+  stock fut Rs8L slip0 STT0.02% (pre-Apr-2026) R=0.60%  cost R 0.054  net R -0.131
+  stock fut Rs8L slip0 STT0.02% (pre-Apr-2026) R=1.00%  cost R 0.032  net R -0.109
+=> with gross <= 0 no cost specification can make net > 0; the magnitude (-0.08 to -0.57 R) is spec-dependent.

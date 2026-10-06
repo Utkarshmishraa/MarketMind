@@ -1,0 +1,15 @@
+== ../J/out_baseline_long8.jsonl
+  INTRADAY_BREAKDOWN   gross -0.057 statutory 0.082 (lot-inv 0.011) slippage@0.5% 0.129 | net@0slip -0.139 (lot-inv -0.068) | break-even slippage -0.54 %/side (lot-inv -0.26)
+  INTRADAY_BREAKOUT    gross +0.021 statutory 0.055 (lot-inv 0.011) slippage@0.5% 0.090 | net@0slip -0.034 (lot-inv +0.010) | break-even slippage -0.19 %/side (lot-inv 0.06)
+  STAGED_BREAKDOWN     gross -0.066 statutory 0.059 (lot-inv 0.011) slippage@0.5% 0.087 | net@0slip -0.125 (lot-inv -0.077) | break-even slippage -0.72 %/side (lot-inv -0.44)
+  STAGED_BREAKOUT      gross -0.037 statutory 0.051 (lot-inv 0.012) slippage@0.5% 0.080 | net@0slip -0.088 (lot-inv -0.049) | break-even slippage -0.55 %/side (lot-inv -0.31)
+== out_h1_v115_long8.jsonl
+  INTRADAY_BREAKDOWN   gross +0.044 statutory 0.082 (lot-inv 0.011) slippage@0.5% 0.129 | net@0slip -0.038 (lot-inv +0.033) | break-even slippage -0.15 %/side (lot-inv 0.13)
+  INTRADAY_BREAKOUT    gross +0.017 statutory 0.055 (lot-inv 0.011) slippage@0.5% 0.090 | net@0slip -0.038 (lot-inv +0.005) | break-even slippage -0.21 %/side (lot-inv 0.03)
+  STAGED_BREAKDOWN     gross +0.046 statutory 0.059 (lot-inv 0.012) slippage@0.5% 0.086 | net@0slip -0.014 (lot-inv +0.034) | break-even slippage -0.08 %/side (lot-inv 0.20)
+  STAGED_BREAKOUT      gross +0.005 statutory 0.051 (lot-inv 0.012) slippage@0.5% 0.080 | net@0slip -0.046 (lot-inv -0.007) | break-even slippage -0.29 %/side (lot-inv -0.05)
+== out_h1_v105_long8.jsonl
+  INTRADAY_BREAKDOWN   gross +0.051 statutory 0.087 (lot-inv 0.010) slippage@0.5% 0.133 | net@0slip -0.035 (lot-inv +0.041) | break-even slippage -0.13 %/side (lot-inv 0.15)
+  INTRADAY_BREAKOUT    gross +0.026 statutory 0.057 (lot-inv 0.011) slippage@0.5% 0.090 | net@0slip -0.031 (lot-inv +0.015) | break-even slippage -0.17 %/side (lot-inv 0.08)
+  STAGED_BREAKDOWN     gross +0.051 statutory 0.060 (lot-inv 0.011) slippage@0.5% 0.085 | net@0slip -0.009 (lot-inv +0.040) | break-even slippage -0.05 %/side (lot-inv 0.24)
+  STAGED_BREAKOUT      gross +0.017 statutory 0.051 (lot-inv 0.011) slippage@0.5% 0.079 | net@0slip -0.034 (lot-inv +0.006) | break-even slippage -0.22 %/side (lot-inv 0.04)

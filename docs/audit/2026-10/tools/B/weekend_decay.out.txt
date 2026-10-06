@@ -1,0 +1,3 @@
+IV 0.11: Fri 172.17 -> Mon open 124.94  change -27.4 % (calendar-time BS, spot unchanged)
+IV 0.13: Fri 189.54 -> Mon open 133.37  change -29.6 % (calendar-time BS, spot unchanged)
+IV 0.16: Fri 216.28 -> Mon open 146.93  change -32.1 % (calendar-time BS, spot unchanged)

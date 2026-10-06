@@ -1,0 +1,10 @@
+IDEAS inbox: 288 past-dated 249 same-day 39
+payload mode values (past-dated): Counter({'ALERT': 249})
+payload event_type (past-dated): Counter({'NEW_IDEA': 122, 'TARGET_HIT': 71, 'CONVERTED': 25, 'STOP_HIT': 10, 'STOP_TRAILED': 8, 'TARGET_1_HIT': 4, 'TRAILING_STOP_HIT': 4, 'TARGET_2_HIT': 3, 'TARGET_3_HIT': 2})
+decision_note (past-dated): [('lapsed: T-229 migration: end of session (1 session(s) after the idea)', 131), ('lapsed: T-229 migration: idea invalidated (TARGET_HIT)', 73), ('lapsed: T-229 migration: end of session', 26), ('lapsed: T-229 migration: idea invalidated (STOP_HIT)', 12), ('lapsed: T-229 migration: idea invalidated (TRAILING_STOP_HIT)', 5)]
+seconds from received to LAPSED decision: n 249 min [3876.841067] p50 24723.767611 max [24723.854866]
+received_at range past-dated: 2026-10-05T03:54:59.141581+00:00 2026-10-05T09:42:26.155651+00:00
+sample history: [{"at":"2026-10-05T10:47:02.995421+00:00","by":"T-229 migration","from":"PENDING_APPROVAL","note":"lapsed: T-229 migration: idea invalidated (TARGET_HIT)","to":"LAPSED"}]
+same-day statuses: Counter({'LAPSED': 39})
+idea_events at format sample: [('2026-09-21T10:30:00+05:30', None, None), ('2026-09-22T09:30:00+05:30', None, None), ('2026-09-23T09:30:00+05:30', None, None)]
+ideas payload keys sample: ['ambiguous_bars', 'annotations', 'contract', 'entry', 'entry_at', 'exit_state', 'family', 'horizon', 'idea_id', 'kind', 'leg_entry', 'notify', 'opened_session', 'realised_legs', 'reasons', 'score', 'sessions_held', 'side', 'silent_events', 'status', 'stop', 'symbol', 'targets', 'targets_hit', 'underlying_invalidation']

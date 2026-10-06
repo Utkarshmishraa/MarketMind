@@ -1,0 +1,76 @@
+N sessions 2580 2016-05-10 2026-10-05
+SYSTEM trend dist: {np.str_('RANGE'): '1183 (45.9%)', np.str_('TREND_UP'): '833 (32.3%)', np.str_('TREND_DOWN'): '536 (20.8%)', np.str_('UNAVAILABLE'): '28 (1.1%)'}
+SYSTEM vix dist: {np.str_('NORMAL_VOL'): '2066 (80.1%)', np.str_('HIGH_VOL'): '513 (19.9%)', np.str_('UNAVAILABLE'): '1 (0.0%)'}
+gate trend: changes=208 per100=8.15 median_run=8 mean_run=12.2 runs<=2=22% runs<=5=41% (run count 209)
+   A-B-A whipsaw flips (middle run<=3): 32
+gate vix_status: changes=112 per100=4.34 median_run=4 mean_run=22.8 runs<=2=39% runs<=5=57% (run count 113)
+   A-B-A whipsaw flips (middle run<=3): 53
+combined dist: {np.str_('RANGE|NORMAL_VOL'): '982 (38.1%)', np.str_('TREND_UP|NORMAL_VOL'): '731 (28.3%)', np.str_('TREND_DOWN|NORMAL_VOL'): '333 (12.9%)', np.str_('TREND_DOWN|HIGH_VOL'): '203 (7.9%)', np.str_('RANGE|HIGH_VOL'): '201 (7.8%)', np.str_('TREND_UP|HIGH_VOL'): '102 (4.0%)', np.str_('UNAVAILABLE|NORMAL_VOL'): '20 (0.8%)', np.str_('UNAVAILABLE|HIGH_VOL'): '7 (0.3%)', np.str_('UNAVAILABLE|UNAVAILABLE'): '1 (0.0%)'}
+2016 {np.str_('RANGE'): '62 (38.3%)', np.str_('TREND_UP'): '41 (25.3%)', np.str_('TREND_DOWN'): '31 (19.1%)', np.str_('UNAVAILABLE'): '28 (17.3%)'}
+2017 {np.str_('TREND_UP'): '143 (57.7%)', np.str_('RANGE'): '84 (33.9%)', np.str_('TREND_DOWN'): '21 (8.5%)'}
+2018 {np.str_('RANGE'): '127 (51.6%)', np.str_('TREND_DOWN'): '66 (26.8%)', np.str_('TREND_UP'): '53 (21.5%)'}
+2019 {np.str_('RANGE'): '100 (40.8%)', np.str_('TREND_UP'): '97 (39.6%)', np.str_('TREND_DOWN'): '48 (19.6%)'}
+2020 {np.str_('RANGE'): '116 (46.0%)', np.str_('TREND_UP'): '103 (40.9%)', np.str_('TREND_DOWN'): '33 (13.1%)'}
+2021 {np.str_('RANGE'): '119 (48.0%)', np.str_('TREND_UP'): '92 (37.1%)', np.str_('TREND_DOWN'): '37 (14.9%)'}
+2022 {np.str_('RANGE'): '111 (44.8%)', np.str_('TREND_UP'): '73 (29.4%)', np.str_('TREND_DOWN'): '64 (25.8%)'}
+2023 {np.str_('TREND_UP'): '105 (42.7%)', np.str_('RANGE'): '75 (30.5%)', np.str_('TREND_DOWN'): '66 (26.8%)'}
+2024 {np.str_('RANGE'): '163 (65.5%)', np.str_('TREND_DOWN'): '46 (18.5%)', np.str_('TREND_UP'): '40 (16.1%)'}
+2025 {np.str_('RANGE'): '111 (44.6%)', np.str_('TREND_UP'): '73 (29.3%)', np.str_('TREND_DOWN'): '65 (26.1%)'}
+2026 {np.str_('RANGE'): '115 (61.5%)', np.str_('TREND_DOWN'): '59 (31.6%)', np.str_('TREND_UP'): '13 (7.0%)'}
+REFERENCE trend dist: {np.str_('RANGE'): '1456 (56.4%)', np.str_('TREND_UP'): '748 (29.0%)', np.str_('TREND_DOWN'): '315 (12.2%)', np.str_('UNAVAILABLE'): '61 (2.4%)'}
+reference trend: changes=304 per100=12.07 median_run=4 mean_run=8.3 runs<=2=38% runs<=5=55% (run count 305)
+   A-B-A whipsaw flips (middle run<=3): 145
+AGREE trend gate vs ER/SMA ref: n=2519 raw=0.685 cohen_kappa=0.482
+    sys=RANGE      ref=RANGE      916
+    sys=RANGE      ref=TREND_DOWN 42
+    sys=RANGE      ref=TREND_UP   212
+    sys=TREND_DOWN ref=RANGE      263
+    sys=TREND_DOWN ref=TREND_DOWN 273
+    sys=TREND_UP   ref=RANGE      277
+    sys=TREND_UP   ref=TREND_UP   536
+AGREE vol gate(VIX pct>=.8) vs realised-vol pct>=.8: n=2307 raw=0.848 cohen_kappa=0.530
+    sys=HIGH_VOL   ref=HIGH_VOL   293
+    sys=HIGH_VOL   ref=NORMAL_VOL 180
+    sys=NORMAL_VOL ref=HIGH_VOL   171
+    sys=NORMAL_VOL ref=NORMAL_VOL 1663
+
+== session i return by label known before open ==
+  gate o->c RANGE       n= 1183 mean=  -5.72bp  CI[  -9.02,  -2.38] hit_up=47.6%  abs_mean=52.5bp
+  gate o->c TREND_DOWN  n=  536 mean=  -5.56bp  CI[ -10.95,  -0.79] hit_up=47.9%  abs_mean=77.3bp
+  gate o->c TREND_UP    n=  833 mean=  -8.90bp  CI[ -13.65,  -4.31] hit_up=44.8%  abs_mean=47.5bp
+  gate o->c UNAVAILABLE n=   28 mean=   3.29bp  CI[  -7.82,   7.74] hit_up=53.6%  abs_mean=52.5bp
+  ref  o->c RANGE       n= 1456 mean=  -5.73bp  CI[  -9.49,  -1.99] hit_up=47.2%  abs_mean=54.2bp
+  ref  o->c TREND_DOWN  n=  315 mean=  -7.83bp  CI[ -17.11,   2.90] hit_up=45.7%  abs_mean=86.8bp
+  ref  o->c TREND_UP    n=  748 mean=  -8.94bp  CI[ -13.57,  -4.46] hit_up=46.1%  abs_mean=47.2bp
+  ref  o->c UNAVAILABLE n=   61 mean=   7.05bp  CI[  -6.99,  15.90] hit_up=52.5%  abs_mean=49.3bp
+  gate c->c RANGE       n= 1183 mean=   5.25bp  CI[   1.05,   9.69] hit_up=54.4%  abs_mean=62.9bp
+  gate c->c TREND_DOWN  n=  536 mean=   4.07bp  CI[  -4.92,  12.72] hit_up=52.4%  abs_mean=97.7bp
+  gate c->c TREND_UP    n=  833 mean=   2.16bp  CI[  -3.46,   7.72] hit_up=54.4%  abs_mean=56.5bp
+  gate c->c UNAVAILABLE n=   27 mean=  11.69bp  CI[ -21.89,  23.44] hit_up=51.9%  abs_mean=62.8bp
+  ref  c->c RANGE       n= 1456 mean=   5.74bp  CI[   0.84,  10.69] hit_up=53.6%  abs_mean=65.7bp
+  ref  c->c TREND_DOWN  n=  315 mean=  -5.99bp  CI[ -24.96,   9.87] hit_up=48.9%  abs_mean=109.6bp
+  ref  c->c TREND_UP    n=  748 mean=   4.32bp  CI[  -0.40,   9.05] hit_up=56.7%  abs_mean=56.0bp
+  ref  c->c UNAVAILABLE n=   60 mean=  13.34bp  CI[   4.19,  23.44] hit_up=55.0%  abs_mean=58.0bp
+
+== session range (H-L)/O in bp by vol state (value of the volatility dimension) ==
+  gate vix HIGH_VOL    n=  513 mean= 151.42bp  CI[ 123.16, 189.04] hit_up=100.0%  abs_mean=151.4bp
+  gate vix NORMAL_VOL  n= 2066 mean=  95.82bp  CI[  91.12, 101.00] hit_up=100.0%  abs_mean=95.8bp
+  ref rv  HIGH_VOL    n=  464 mean= 149.29bp  CI[ 117.74, 198.24] hit_up=100.0%  abs_mean=149.3bp
+  ref rv  NORMAL_VOL  n= 1843 mean=  99.21bp  CI[  93.86, 105.04] hit_up=100.0%  abs_mean=99.2bp
+  ref rv  UNAVAILABLE n=  273 mean=  86.45bp  CI[  77.00,  97.68] hit_up=100.0%  abs_mean=86.5bp
+corr(range_t, prev_range)=0.549
+corr(range_t, VIX_{t-1})=0.624
+turning points (zigzag 5%): 52; gate lag to matching TREND label: median=13 sessions, never within 120 sess=2% | ref median=18, never=0%
+   price already moved at gate label flip (median) = 5.4%; median swing duration 37 sessions
+turning points (zigzag 8%): 26; gate lag to matching TREND label: median=13 sessions, never within 120 sess=0% | ref median=18, never=0%
+   price already moved at gate label flip (median) = 5.3%; median swing duration 73 sessions
+
+== forward 20-session return by label (overlapping; 20-session blocks as clusters) ==
+  gate f20 RANGE       n= 1182 mean=  77.35bp  CI[ -22.92, 169.10] hit_up=62.3%  abs_mean=345.8bp
+  gate f20 TREND_DOWN  n=  517 mean= 106.51bp  CI[  -6.88, 225.97] hit_up=60.5%  abs_mean=376.0bp
+  gate f20 TREND_UP    n=  833 mean= 104.64bp  CI[  34.84, 175.85] hit_up=66.1%  abs_mean=283.1bp
+  gate f20 UNAVAILABLE n=   28 mean= 306.20bp  CI[ 297.97, 326.77] hit_up=89.3%  abs_mean=322.3bp
+  ref  f20 RANGE       n= 1456 mean=  65.73bp  CI[ -34.61, 146.62] hit_up=60.9%  abs_mean=342.8bp
+  ref  f20 TREND_DOWN  n=  295 mean= 114.82bp  CI[  22.99, 205.19] hit_up=61.0%  abs_mean=396.5bp
+  ref  f20 TREND_UP    n=  748 mean= 128.10bp  CI[  57.71, 202.26] hit_up=67.4%  abs_mean=286.5bp
+  ref  f20 UNAVAILABLE n=   61 mean= 275.90bp  CI[ 134.31, 396.13] hit_up=88.5%  abs_mean=289.0bp

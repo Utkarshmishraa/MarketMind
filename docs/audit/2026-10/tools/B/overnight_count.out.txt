@@ -1,0 +1,14 @@
+﻿('MODELLED', 'index', 'NEITHER(horizon)') 2
+('MODELLED', 'index', 'later_session') 48
+('MODELLED', 'index', 'same_session') 99
+('MODELLED', 'index-FRIDAY', 'STOP_FIRST', 'later') 8
+('MODELLED', 'index-FRIDAY', 'STOP_FIRST', 'same') 8
+('MODELLED', 'index-FRIDAY', 'T1_BEFORE_STOP', 'later') 3
+('MODELLED', 'index-FRIDAY', 'T1_BEFORE_STOP', 'same') 8
+('MODELLED', 'stock', 'NEITHER(horizon)') 966
+('MODELLED', 'stock', 'later_session') 6322
+('MODELLED', 'stock', 'same_session') 8536
+('REAL_OPTION', 'index', 'same_session') 2
+('REAL_OPTION', 'stock', 'NEITHER(horizon)') 23
+('REAL_OPTION', 'stock', 'later_session') 44
+('REAL_OPTION', 'stock', 'same_session') 215

@@ -1,0 +1,11 @@
+deployed staged.py sha256 18f68014055e996d
+session 2026-10-01 rows with any first stage 185
+  SAME 163
+  replay_AT__live_AT+future_stamp 1
+  replay_NONE__live_AT+future_stamp 2
+  replay_WATCH__live_AT 9
+  replay_WATCH__live_AT+future_stamp 10
+## replay_WATCH__live_AT+future_stamp [('ADANIGREEN', 'CE', '09:53', '09:45', '09:44'), ('AMBER', 'PE', '12:26', '12:15', '12:13'), ('BANDHANBNK', 'PE', '12:59', '12:55', '12:54'), ('BHEL', 'CE', '10:40', '10:25', '10:24'), ('DABUR', 'PE', '13:07', '12:55', '12:54'), ('GAIL', 'PE', '13:45', '13:35', '13:31'), ('MAZDOCK', 'PE', '12:22', '12:10', '12:09'), ('PNBHOUSING', 'PE', '13:45', '13:00', '12:59')]
+## replay_WATCH__live_AT [('ADANIPOWER', 'PE', '12:17', '12:05', '12:05'), ('BAJAJHLDNG', 'PE', '12:18', '12:10', '12:10'), ('BDL', 'PE', '12:58', '12:45', '12:45'), ('CHOLAFIN', 'PE', '13:02', '12:50', '12:50'), ('HAL', 'PE', '13:36', '13:25', '13:25'), ('INDIANB', 'PE', '13:03', '13:00', '13:00'), ('SIEMENS', 'CE', '11:53', '11:40', '11:40'), ('SOLARINDS', 'PE', '13:04', '12:50', '12:50')]
+## replay_NONE__live_AT+future_stamp [('HDFCAMC', 'CE', None, '14:50', '14:49'), ('PREMIERENE', 'CE', None, '10:15', '10:12')]
+## replay_AT__live_AT+future_stamp [('INFY', 'CE', '15:15', '14:45', '14:42')]

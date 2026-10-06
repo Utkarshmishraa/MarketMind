@@ -1,0 +1,20 @@
+R1 determinism: ideas 243 243 ideas-hash equal: True report(sans generated_at) equal: True
+R1 notes: {'EXTENDED_SKIPPED': 18, 'GAP_SKIPPED': 1, 'STALE_OPTION_PREMIUM': 8, 'ACTIVE_IDEA_EXISTS': 3, 'OPTION_HISTORY_MISSING': 1} option_history_fetch: None
+R1 config_version 63b0f7026114 algorithm_version ideas-v1
+== parity 5 Oct vs LIVE: store=43 replay(now)=43 common=41 store_only=2 replay_only=2 common_entry_differs=2
+   STORE_ONLY PULLBACK AEROFLEX BUY 2026-10-05 09:30:00+05:30 540.54 ACTIVE
+   STORE_ONLY INTRADAY_BREAKDOWN TIINDIA BUY 2026-10-05 14:25:00+05:30 66.0 ACTIVE
+   REPLAY_ONLY BREAKOUT OLECTRA SELL 2026-10-05T15:30:00+05:30 1075.12 ACTIVE
+   REPLAY_ONLY BREAKOUT MEDPLUS SELL 2026-10-05T15:30:00+05:30 641.96 ACTIVE
+   ENTRY_DIFF ('COFORGE', 'PULLBACK', ('2026-10-05T09:30:00+05:30', 1839.4), ('2026-10-05T09:30:00+05:30', 1840.0))
+   ENTRY_DIFF ('KIMS', 'BREAKOUT', ('2026-10-05T12:15:00+05:30', 711.1), ('2026-10-05T12:15:00+05:30', 711.55))
+   status(store, replay-now) on common: {('CLOSED', 'CLOSED'): 11, ('ACTIVE', 'ACTIVE'): 30}
+== parity 5 Oct vs REPLAY-STORE: store=43 replay(now)=43 common=42 store_only=1 replay_only=1 common_entry_differs=0
+   STORE_ONLY PULLBACK AEROFLEX BUY 2026-10-05 09:30:00+05:30 540.54 ACTIVE
+   REPLAY_ONLY PULLBACK SKYGOLD BUY 2026-10-05T14:00:00+05:30 833.6 ACTIVE
+   status(store, replay-now) on common: {('CLOSED', 'CLOSED'): 11, ('ACTIVE', 'ACTIVE'): 31}
+== equity live-walk (15m clock) symbol-sessions=308 future-stamps=0 walk_only=0 replay_only=0
+== options live-walk (5m clock) symbols=79 future-stamps=0 walk_only=0 replay_only=3
+    ('CONCOR', '2026-10-01', 'TRAILING_STOP_HIT', '15:20', 10.1)
+    ('JSWSTEEL', '2026-10-01', 'TRAILING_STOP_HIT', '15:20', 29.05)
+    ('SUNPHARMA', '2026-10-05', 'TARGET_1_HIT', '15:20', 27.0)

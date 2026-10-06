@@ -1,0 +1,45 @@
+config_version(now) 63b0f7026114 staged params {'earliest': '09:45', 'latest_watch': '14:30', 'watch_hold_minutes': 15, 'at_volume_ratio': 3.0, 'gap_level': 'prev_day'}
+future reads by live/causal walk (max bar end > clock): 0
+rows with any stage: 88
+  2026-10-05  REPLAY==LIVE: 77
+  2026-10-05  REPLAY==LIVE & LIVE_AT_STAMPED_IN_FUTURE(F-002): 1
+  2026-10-05  REPLAY_WATCH_vs_LIVE_AT: 4
+  2026-10-05  REPLAY_WATCH_vs_LIVE_AT & LIVE_AT_STAMPED_IN_FUTURE(F-002): 5
+  2026-10-05  REPLAY_WATCH_vs_LIVE_AT & LIVE_AT_STAMPED_IN_FUTURE(F-002) & LIVE!=CAUSAL: 1
+## REPLAY==LIVE & LIVE_AT_STAMPED_IN_FUTURE(F-002) 1
+    {"session": "2026-10-05", "symbol": "ADANIGREEN", "side": "CE", "replay": ["AT", "13:45", 1299.2], "live": ["AT", "13:45", 1300.7, "13:42"], "causal": ["AT", "13:45", 1299.2, "13:45"]}
+## REPLAY_WATCH_vs_LIVE_AT 4
+    {"session": "2026-10-05", "symbol": "BSE", "side": "CE", "replay": ["WATCH", "12:56", 3140.0], "live": ["AT", "12:30", 3148.4, "12:30"], "causal": ["AT", "12:30", 3148.4, "12:30"]}
+    {"session": "2026-10-05", "symbol": "OIL", "side": "CE", "replay": ["WATCH", "13:13", 449.25], "live": ["AT", "09:50", 450.05, "09:50"], "causal": ["AT", "09:50", 450.05, "09:50"]}
+    {"session": "2026-10-05", "symbol": "PGEL", "side": "CE", "replay": ["WATCH", "09:56", 500.45], "live": ["AT", "09:45", 499.1, "09:45"], "causal": ["AT", "09:45", 499.1, "09:45"]}
+    {"session": "2026-10-05", "symbol": "UNITDSPR", "side": "CE", "replay": ["WATCH", "14:24", 1363.9], "live": ["AT", "14:15", 1356.6, "14:15"], "causal": ["AT", "14:15", 1356.6, "14:15"]}
+## REPLAY_WATCH_vs_LIVE_AT & LIVE_AT_STAMPED_IN_FUTURE(F-002) 5
+    {"session": "2026-10-05", "symbol": "GODREJCP", "side": "PE", "replay": ["WATCH", "11:58", 836.3], "live": ["AT", "11:55", 835.75, "11:54"], "causal": ["AT", "11:55", 835.75, "11:55"]}
+    {"session": "2026-10-05", "symbol": "HYUNDAI", "side": "PE", "replay": ["WATCH", "10:40", 1984.1], "live": ["AT", "10:30", 1998.1, "10:29"], "causal": ["AT", "10:30", 1991.5, "10:30"]}
+    {"session": "2026-10-05", "symbol": "PAGEIND", "side": "CE", "replay": ["WATCH", "10:00", 37600.0], "live": ["AT", "09:50", 37480.0, "09:46"], "causal": ["AT", "09:50", 37760.0, "09:50"]}
+    {"session": "2026-10-05", "symbol": "PIIND", "side": "PE", "replay": ["WATCH", "13:05", 2213.5], "live": ["AT", "12:55", 2212.0, "12:52"], "causal": ["AT", "12:55", 2203.8, "12:55"]}
+    {"session": "2026-10-05", "symbol": "UPL", "side": "PE", "replay": ["WATCH", "12:16", 508.45], "live": ["AT", "12:05", 509.8, "12:03"], "causal": ["AT", "12:05", 509.8, "12:05"]}
+## REPLAY_WATCH_vs_LIVE_AT & LIVE_AT_STAMPED_IN_FUTURE(F-002) & LIVE!=CAUSAL 1
+    {"session": "2026-10-05", "symbol": "ICICIGI", "side": "CE", "replay": ["WATCH", "12:34", 1600.7], "live": ["AT", "11:05", 1602.0, "11:01"], "causal": ["WATCH", "12:34", 1600.7, "12:34"]}
+== 5 Oct parity live store vs replay (first stage per symbol/side): {'MATCH_REPLAY': 80, 'REPLAY_ONLY': 1, 'MATCH_REPLAY+LIVE_HAS_AT_AND_WATCH': 7}
+## MATCH_REPLAY 80
+    {"key": ["360ONE", "CE"], "live_store": ["WATCH", "09:45", 1054.6], "received_at": null, "replay": ["WATCH", "09:45", 1054.6], "live_walk": ["WATCH", "09:45", 1054.6, "09:45"]}
+    {"key": ["ADANIGREEN", "CE"], "live_store": ["AT", "13:45", 47.3], "received_at": null, "replay": ["AT", "13:45", 1299.2], "live_walk": ["AT", "13:45", 1300.7, "13:42"]}
+    {"key": ["ANGELONE", "CE"], "live_store": ["WATCH", "10:05", 281.35], "received_at": null, "replay": ["WATCH", "10:05", 281.35], "live_walk": ["WATCH", "10:05", 281.35, "10:05"]}
+    {"key": ["ASIANPAINT", "PE"], "live_store": ["WATCH", "10:29", 2360.6], "received_at": null, "replay": ["WATCH", "10:29", 2360.6], "live_walk": ["WATCH", "10:29", 2360.6, "10:29"]}
+    {"key": ["AUBANK", "CE"], "live_store": ["WATCH", "09:48", 1014.7], "received_at": null, "replay": ["WATCH", "09:48", 1014.7], "live_walk": ["WATCH", "09:48", 1014.7, "09:48"]}
+    {"key": ["BAJAJFINSV", "CE"], "live_store": ["WATCH", "10:13", 1753.3], "received_at": null, "replay": ["WATCH", "10:13", 1753.3], "live_walk": ["WATCH", "10:13", 1753.3, "10:13"]}
+    {"key": ["BAJAJHLDNG", "CE"], "live_store": ["WATCH", "09:57", 10844.0], "received_at": null, "replay": ["WATCH", "09:57", 10844.0], "live_walk": ["WATCH", "09:57", 10844.0, "09:57"]}
+    {"key": ["BAJFINANCE", "CE"], "live_store": ["WATCH", "09:45", 985.95], "received_at": null, "replay": ["WATCH", "09:45", 985.95], "live_walk": ["WATCH", "09:45", 985.95, "09:45"]}
+    {"key": ["BANKBARODA", "CE"], "live_store": ["WATCH", "09:45", 236.25], "received_at": null, "replay": ["WATCH", "09:45", 236.25], "live_walk": ["WATCH", "09:45", 236.25, "09:45"]}
+    {"key": ["BANKINDIA", "CE"], "live_store": ["WATCH", "09:45", 134.81], "received_at": null, "replay": ["WATCH", "09:45", 134.81], "live_walk": ["WATCH", "09:45", 134.81, "09:45"]}
+## REPLAY_ONLY 1
+    {"key": ["BANDHANBNK", "PE"], "live_store": null, "received_at": null, "replay": ["WATCH", "09:45", 171.35], "live_walk": ["WATCH", "09:45", 171.35, "09:45"]}
+## MATCH_REPLAY+LIVE_HAS_AT_AND_WATCH 7
+    {"key": ["BSE", "CE"], "live_store": ["WATCH", "12:56", 3140.0], "received_at": null, "replay": ["WATCH", "12:56", 3140.0], "live_walk": ["AT", "12:30", 3148.4, "12:30"]}
+    {"key": ["HYUNDAI", "PE"], "live_store": ["WATCH", "10:40", 1984.1], "received_at": null, "replay": ["WATCH", "10:40", 1984.1], "live_walk": ["AT", "10:30", 1998.1, "10:29"]}
+    {"key": ["OIL", "CE"], "live_store": ["WATCH", "13:13", 449.25], "received_at": null, "replay": ["WATCH", "13:13", 449.25], "live_walk": ["AT", "09:50", 450.05, "09:50"]}
+    {"key": ["PAGEIND", "CE"], "live_store": ["WATCH", "10:00", 37600.0], "received_at": "2026-10-05T04:48:53.969751+00:00", "replay": ["WATCH", "10:00", 37600.0], "live_walk": ["AT", "09:50", 37480.0, "09:46"]}
+    {"key": ["PIIND", "PE"], "live_store": ["WATCH", "13:05", 2213.5], "received_at": null, "replay": ["WATCH", "13:05", 2213.5], "live_walk": ["AT", "12:55", 2212.0, "12:52"]}
+    {"key": ["UNITDSPR", "CE"], "live_store": ["WATCH", "14:24", 1363.9], "received_at": null, "replay": ["WATCH", "14:24", 1363.9], "live_walk": ["AT", "14:15", 1356.6, "14:15"]}
+    {"key": ["UPL", "PE"], "live_store": ["WATCH", "12:16", 508.45], "received_at": null, "replay": ["WATCH", "12:16", 508.45], "live_walk": ["AT", "12:05", 509.8, "12:03"]}

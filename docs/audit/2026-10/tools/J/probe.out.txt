@@ -1,0 +1,118 @@
+rows 16257
+keys {'layer': 16257, 'interval': 16257, 'symbol': 16257, 'family': 16257, 'side': 16257, 'session': 16257, 'entry_at': 16257, 'entry': 16257, 'stop': 16257, 't1': 16257, 'lot_size': 16257, 'contract': 16257, 'expiry': 16257, 'strike': 16257, 'outcome': 16257, 'net_rupees': 16257, 'gross_rupees': 16257, 'cost_rupees': 16257, 'time_to_t1_minutes': 16257, 'ambiguous': 16257, 'exit_reason': 16257, 'first_touch_at': 16257, 'iv': 15973, 'iv_source': 16257, 'regime': 16257, 'data_basis': 16257, 'months_to_expiry': 284}
+layer|interval Counter({'MODELLED|5minute': 7997, 'MODELLED|minute': 7976, 'REAL_OPTION|minute': 284})
+family Counter({('MODELLED', 'STAGED_BREAKDOWN', 'PE'): 7026, ('MODELLED', 'STAGED_BREAKOUT', 'CE'): 5579, ('MODELLED', 'INTRADAY_BREAKDOWN', 'PE'): 2148, ('MODELLED', 'INTRADAY_BREAKOUT', 'CE'): 1220, ('REAL_OPTION', 'STAGED_BREAKDOWN', 'PE'): 189, ('REAL_OPTION', 'STAGED_BREAKOUT', 'CE'): 52, ('REAL_OPTION', 'INTRADAY_BREAKDOWN', 'PE'): 40, ('REAL_OPTION', 'INTRADAY_BREAKOUT', 'CE'): 3})
+outcome Counter({'T1_BEFORE_STOP': 8430, 'STOP_FIRST': 6832, 'NEITHER': 991, 'NO_DATA': 4})
+sessions 66 2026-07-01 2026-10-01
+stats keys ['schema', 'generated_at', 'config_version', 'holdout_fraction', 'costs_version', 'ideas_version', 'horizon_sessions', 'ambiguous_bar_rule', 'lots', 'symbols', 'elapsed_seconds', 'layers', 'universe', 'regime']
+schema 1
+generated_at "2026-10-04T21:52:52.893002+00:00"
+config_version "fd1ec691f0f9"
+holdout_fraction 0.25
+split null
+layers {"MODELLED|5minute": {"trades": 7997, "sessions": 66, "development": {"from": "2026-07-01", "to": "2026-09-07", "sessions": 49}, "holdout": {"from": "2026-09-08", "to": "2026-10-01", "sessions": 17}}, "MODELLED|minute": {"trades": 7976, "sessions": 66, "development": {"from": "2026-07-01", "to": "2026-09-07", "sessions": 49}, "holdout": {"from": "2026-09-08", "to": "2026-10-01", "sessions": 17}}, "REAL_OPTION|minute": {"trades": 284, "sessions": 3, "development": {"from": "2026-09-28", "to": "2026-09-30", "sessions": 2}, "holdout": {"from": "2026-10-01", "to": "2026-10-01", "sessions": 1}}}
+meta schema 1
+meta generated_at "2026-10-04T21:52:52.893002+00:00"
+meta config_version "fd1ec691f0f9"
+meta holdout_fraction 0.25
+meta costs_version "8be40cf52ec9"
+meta ideas_version "63b0f7026114"
+meta horizon_sessions 2
+meta ambiguous_bar_rule "stop_first"
+meta lots 1
+meta elapsed_seconds 301.1
+gate_report {
+ "cache_run": null,
+ "cells": [],
+ "certification": {
+  "reason": "latest gate run is missing or for another config version (None vs fd8ec344b5a5)",
+  "status": "SKIPPED"
+ },
+ "config_version": "fd8ec344b5a5",
+ "generated_at": "2026-10-05T18:41:06.954445+00:00",
+ "mode": "shadow",
+ "thresholds": "UNCALIBRATED",
+ "track_record": {
+  "codes": {
+   "REGIME_UNAVAILABLE": 1685,
+   "UNPROVEN_FAMILY": 6310
+  },
+  "months": [
+   {
+    "ELIGIBLE": {
+     "n": 0,
+     "net_rupees": 0.0
+    },
+    "HOLD": {
+     "n": 2894,
+     "net_rupees": -1702636.6
+    },
+    "as_of": "2026-07-01",
+    "month": "2026-07"
+   },
+   {
+    "ELIGIBLE": {
+     "n": 0,
+     "net_rupees": 0.0
+    },
+    "HOLD": {
+     "n": 2371,
+     "net_rupees": -2017513.53
+    },
+    "as_of": "2026-08-03",
+    "month": "2026-08"
+   },
+   {
+    "ELIGIBLE": {
+     "n": 0,
+     "net_rupees": 0.0
+    },
+    "HOLD": {
+     "n": 2497,
+     "net_rupees": -994898.83
+    },
+    "as_of": "2026-09-01",
+    "month": "2026-09"
+   },
+   {
+    "ELIGIBLE": {
+     "n": 0,
+     "net_rupees": 0.0
+    },
+    "HOLD": {
+     "n": 233,
+     "net_rupees": 35380.11
+    },
+    "as_of": "2026-10-01",
+    "month": "2026-10"
+   }
+  ],
+  "note": "as-of cells per month; certification and the S1 direction filter not replayed",
+  "total": {
+   "ELIGIBLE": {
+    "expectancy": null,
+    "n": 0,
+    "net_rupees": 0.0
+   },
+   "HOLD": {
+    "expectancy": -585.32,
+    "n": 7995,
+    "net_rupees": -4679668.85
+   }
+  }
+ }
+}
+TABLE cells 0 CREATE TABLE cells (
+    scope TEXT NOT NULL, symbol TEXT NOT NULL, family TEXT NOT NULL, side TEXT NOT NULL, regime_key TEXT NOT NULL,
+    layer TEXT NOT NULL, config_version TEXT NOT NULL, n INTEGER NOT NULL, t1_rate REAL, expectancy REAL,
+    ci_low REAL, ci_high REAL, p_value REAL, stressed_expe
+TABLE certifications 0 CREATE TABLE certifications (
+    family TEXT NOT NULL, side TEXT NOT NULL, market_regime TEXT NOT NULL, layer TEXT NOT NULL,
+    config_version TEXT NOT NULL, dev_json TEXT, holdout_json TEXT, verdict TEXT, evaluated_at TEXT NOT NULL,
+    repeat INTEGER NOT NULL DEFAULT 0)
+TABLE regime_daily 0 CREATE TABLE regime_daily (
+    session TEXT PRIMARY KEY, nifty_trend TEXT, adx REAL, ema_slope_atr REAL, vix_level REAL, vix_percentile REAL,
+    vix_state TEXT, breadth REAL)
+TABLE runs 0 CREATE TABLE runs (
+    run_id TEXT PRIMARY KEY, started_at TEXT NOT NULL, finished_at TEXT, config_version TEXT NOT NULL, as_of TEXT,
+    trials INTEGER, cells INTEGER, status TEXT NOT NULL, detail TEXT)

@@ -101,7 +101,8 @@ const server = http.createServer((req, res) => {
     assert.deepEqual(first.map(r => r.key), ['e2e00004', 'e2e00003', 'e2e00002', 'e2e00001'], 'newest first');
     assert.deepEqual(first.map(r => r.st), ['RUNNING', '1R HIT', 'STOP', 'TIME EXIT']);
     assert.deepEqual(first.map(r => r.side), ['CE', 'PE', 'CE', 'PE']);
-    assert.ok(first.every(r => r.h <= 34), 'rows compact: ' + first.map(r => r.h));
+    const cardsLayout = await page.evaluate(() => getComputedStyle(document.querySelector('#observed-panel .ob-headrow')).display === 'none'); // T-345: narrow columns use the card layout
+    assert.ok(first.every(r => r.h <= (cardsLayout ? 100 : 34)), 'rows compact: ' + first.map(r => r.h));
     const txt = await page.locator('#observed-panel').innerText();
     assert.match(txt, /MAE .* MFE/); assert.match(txt, /5m close above 15m EMA200/); assert.match(txt, /not approvable/); assert.match(txt, /sampled, not tick-by-tick/);
     // no approve / reject / act control anywhere in the panel; only the three filter chips + the (hidden) updates pill are buttons
@@ -129,6 +130,7 @@ const server = http.createServer((req, res) => {
     await page.screenshot({path: path.join(SHOTS, 'd-filter-closed.png')});
     await page.locator('#observed-panel .ob-filter', {hasText: 'All'}).click();
     // hover freeze: a new signal arrives while the pointer is over the panel -> pill, no row jump; applied on leave
+    await page.locator('#observed-panel .ob-rows .ob-data').nth(1).scrollIntoViewIfNeeded();
     const box = await page.locator('#observed-panel .ob-rows .ob-data').nth(1).boundingBox();
     await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
     await ctl('extra=1&tick=7');
@@ -136,7 +138,7 @@ const server = http.createServer((req, res) => {
     await poll(page); await sleep(200);
     const during = await rows();
     assert.deepEqual(during.map(r => r.key), before.map(r => r.key), 'membership frozen while hovering');
-    assert.ok(during.every((r, k) => r.top === before[k].top));
+    assert.ok(during.every((r, k) => r.top === before[k].top), 'tops ' + JSON.stringify([before.map(r => r.top), during.map(r => r.top)]));
     assert.match(await page.locator('#observed-panel .ob-pill').textContent(), /1 update ▲/);
     assert.equal(await page.locator('#observed-panel .ob-pill').isVisible(), true);
     await page.screenshot({path: path.join(SHOTS, 'd-hover-pill.png')});

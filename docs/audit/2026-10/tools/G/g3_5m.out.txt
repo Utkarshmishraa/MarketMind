@@ -1,0 +1,65 @@
+=== timeframe 5m: bars=87091 sessions=1167 2022-01-03..2026-10-05
+regime dist: {'TRENDING_BULLISH': '28655 (32.9%)', 'TRENDING_BEARISH': '23460 (26.9%)', 'LOW_VOLATILITY': '18931 (21.7%)', 'BREAKOUT_FORMING': '6967 (8.0%)', 'BREAKDOWN_FORMING': '6664 (7.7%)', 'UNCERTAIN': '2351 (2.7%)', 'RANGE_BOUND': '63 (0.1%)'}
+volatility_category dist: {'LOW': '86771 (99.6%)', 'NORMAL': '314 (0.4%)', 'HIGH': '6 (0.0%)'}
+confidence dist (all bars): {'MODERATE': '38944 (44.7%)', 'STRONG': '26802 (30.8%)', 'WEAK': '21345 (24.5%)'}
+trend_score dist: {np.int64(-4): 11949, np.int64(-3): 11718, np.int64(-2): 6882, np.int64(-1): 6909, np.int64(0): 6096, np.int64(1): 7446, np.int64(2): 7182, np.int64(3): 14056, np.int64(4): 14853}
+supertrend crossover bars: 2351 (2.70% of bars) -> each forces UNCERTAIN for 1 bar
+label changes WITHIN sessions: 13512 = 11.6 per session (15.7% of consecutive bar pairs)
+run length bars: median=2 mean=5.9 share of runs of 1 bar=42.7% <=2=55.8% <=3=64.3%
+   LOW_VOLATILITY     runs=  3902 median=3 mean=4.9 1-bar=28%
+   BREAKOUT_FORMING   runs=  2513 median=2 mean=2.8 1-bar=45%
+   BREAKDOWN_FORMING  runs=  2458 median=2 mean=2.7 1-bar=44%
+   UNCERTAIN          runs=  2351 median=1 mean=1.0 1-bar=100%
+   TRENDING_BULLISH   runs=  1823 median=7 mean=15.7 1-bar=17%
+   TRENDING_BEARISH   runs=  1619 median=6 mean=14.5 1-bar=18%
+   RANGE_BOUND        runs=    13 median=4 mean=4.8 1-bar=8%
+direction reversals (bull<->bear, skipping neutral bars) within a session: 1217 = 1.04 per session
+per-session label changes: median=11 p90=20 max=33  sessions with >=10 changes=60%
+
+[C-001] label differs between live sliding-300 EMA200 and a continuous EMA200: 3.22% of bars; score differs 5.63%
+        close>EMA200 side differs on 2.64% of bars; |ema200 - cont| median=8.4 p95=27.2 NIFTY pts
+        changed-label transitions: {('BREAKOUT_FORMING', 'TRENDING_BULLISH'): 656, ('BREAKDOWN_FORMING', 'TRENDING_BEARISH'): 614, ('LOW_VOLATILITY', 'BREAKOUT_FORMING'): 271, ('TRENDING_BEARISH', 'BREAKDOWN_FORMING'): 256, ('TRENDING_BULLISH', 'BREAKOUT_FORMING'): 217, ('LOW_VOLATILITY', 'BREAKDOWN_FORMING'): 214}
+[A-001/C-002] share of bars whose trend class could change if the two missing factors (VWAP, breadth) moved the score by +-1: 62.2%
+[A-001/C-002] share of bars whose trend class could change if the two missing factors (VWAP, breadth) moved the score by +-2: 100.0%
+        score range reachable without VWAP/breadth: [-4,+4]; STRONG needs |score|>=4: share of bars at |score|>=4: 30.77%
+
+reference classifier (window 24 bars same-session; trend if efficiency ratio>=0.30): dist {'RANGE': '43659 (50.1%)', 'NA': '27931 (32.1%)', 'UP': '8232 (9.5%)', 'DOWN': '7269 (8.3%)'}
+agreement trend-vs-nontrend: raw=0.461 kappa=0.124 (n=59160)
+when BOTH call a trend, direction agrees on 99.2% (n=13757)
+    sys=DOWN      ref=DOWN   6380
+    sys=DOWN      ref=RANGE  13932
+    sys=DOWN      ref=UP     66
+    sys=NONTREND  ref=DOWN   840
+    sys=NONTREND  ref=RANGE  13494
+    sys=NONTREND  ref=UP     904
+    sys=UP        ref=DOWN   49
+    sys=UP        ref=RANGE  16233
+    sys=UP        ref=UP     7262
+
+== signed forward return: 30-minute and to-session-close; sign = +1 bullish label / -1 bearish label (session-cluster bootstrap) ==
+  TRENDING_BULLISH 30m                         n= 26556 (sessions 797) mean=   0.53bp CI[   0.13,   0.94] hit=53.4%
+  TRENDING_BULLISH to close                    n= 28297 (sessions 823) mean=   0.67bp CI[  -2.19,   3.19] hit=52.4%
+  BREAKOUT_FORMING 30m                         n=  6351 (sessions 835) mean=   0.01bp CI[  -0.80,   0.81] hit=51.4%
+  BREAKOUT_FORMING to close                    n=  6865 (sessions 878) mean=   0.38bp CI[  -3.67,   4.28] hit=54.1%
+  TRENDING_BEARISH 30m                         n= 21688 (sessions 693) mean=   0.54bp CI[  -0.10,   1.17] hit=51.0%
+  TRENDING_BEARISH to close                    n= 23183 (sessions 708) mean=  -0.68bp CI[  -4.28,   2.86] hit=49.9%
+  BREAKDOWN_FORMING 30m                        n=  6031 (sessions 787) mean=   0.25bp CI[  -0.56,   1.07] hit=49.7%
+  BREAKDOWN_FORMING to close                   n=  6542 (sessions 823) mean=   0.59bp CI[  -2.59,   3.94] hit=51.7%
+  ANY directional label 30m (signed)           n= 60626 (sessions 1166) mean=   0.45bp CI[   0.13,   0.77] hit=52.0%
+  ANY directional label to close (signed)      n= 64887 (sessions 1166) mean=   0.15bp CI[  -1.68,   1.90] hit=51.6%
+    ...excluding first 45min, 30m              n= 52785 (sessions 1166) mean=   0.47bp CI[   0.16,   0.79] hit=52.0%
+  RANGE_BOUND 30m (unsigned drift)             n=    59 (sessions 8) mean=   0.26bp CI[ -11.22,  16.13] hit=44.1%
+       |30m move| mean=37.8bp
+  LOW_VOLATILITY 30m (unsigned drift)          n= 17284 (sessions 1007) mean=  -0.25bp CI[  -0.78,   0.27] hit=50.6%
+       |30m move| mean=12.5bp
+  UNCERTAIN 30m (unsigned drift)               n=  2125 (sessions 1019) mean=  -0.43bp CI[  -1.33,   0.44] hit=50.4%
+       |30m move| mean=15.0bp
+  ALL bars 30m (drift baseline)                n= 80094 (sessions 1166) mean=  -0.05bp CI[  -0.37,   0.26] hit=51.1%
+  baseline |30m move| mean=12.0bp
+  NAIVE sign of last 60min return, 30m (signed) n= 66097 (sessions 1162) mean=   0.36bp CI[   0.11,   0.60] hit=50.3%
+  NAIVE sign of last 60min return, to close    n= 71902 (sessions 1162) mean=   0.73bp CI[  -0.14,   1.61] hit=50.7%
+
+turning points (intraday zigzag 0.35%): 2252; bars from pivot to first MATCHING label: system median=8 (never in session 15%) | reference ER median=24 (never 28%) | supertrend-only median=7 (never 6%)   [1 bar = 5 min]
+
+share of bars with a directional label by hour (IST):
+  09h 75%;  10h 80%;  11h 77%;  12h 75%;  13h 73%;  14h 73%;  15h 73%;

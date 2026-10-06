@@ -1,0 +1,9 @@
+rows 16253; |oracle cost - published cost| max 0.00 Rs, mean 0.002 Rs; rows within Rs 1: 16253
+('MODELLED', 'INTRADAY_BREAKDOWN') n=2148 mean statutoryR 0.030 slippageR 0.091 grossR -0.029 median entry premium 23.40; net R at zero slippage -0.059; net R at 1%/side slippage -0.241
+('MODELLED', 'INTRADAY_BREAKOUT') n=1220 mean statutoryR 0.024 slippageR 0.068 grossR -0.048 median entry premium 36.47; net R at zero slippage -0.072; net R at 1%/side slippage -0.208
+('MODELLED', 'STAGED_BREAKDOWN') n=7026 mean statutoryR 0.030 slippageR 0.079 grossR -0.030 median entry premium 25.10; net R at zero slippage -0.061; net R at 1%/side slippage -0.219
+('MODELLED', 'STAGED_BREAKOUT') n=5575 mean statutoryR 0.027 slippageR 0.071 grossR -0.116 median entry premium 32.20; net R at zero slippage -0.142; net R at 1%/side slippage -0.285
+('REAL_OPTION', 'INTRADAY_BREAKDOWN') n=40 mean statutoryR 0.028 slippageR 0.122 grossR +0.512 median entry premium 24.85; net R at zero slippage +0.485; net R at 1%/side slippage +0.240
+('REAL_OPTION', 'INTRADAY_BREAKOUT') n=3 mean statutoryR 0.022 slippageR 0.104 grossR -1.000 median entry premium 5.68; net R at zero slippage -1.022; net R at 1%/side slippage -1.231
+('REAL_OPTION', 'STAGED_BREAKDOWN') n=189 mean statutoryR 0.032 slippageR 0.089 grossR +0.347 median entry premium 26.40; net R at zero slippage +0.315; net R at 1%/side slippage +0.138
+('REAL_OPTION', 'STAGED_BREAKOUT') n=52 mean statutoryR 0.026 slippageR 0.071 grossR -0.478 median entry premium 15.35; net R at zero slippage -0.504; net R at 1%/side slippage -0.647

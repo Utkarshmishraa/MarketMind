@@ -1,0 +1,35 @@
+inbox by event day -> received day:
+   ('2026-09-15', '2026-10-05', 15)
+   ('2026-09-16', '2026-10-05', 10)
+   ('2026-09-17', '2026-10-05', 11)
+   ('2026-09-18', '2026-10-05', 16)
+   ('2026-09-21', '2026-10-05', 14)
+   ('2026-09-22', '2026-10-05', 20)
+   ('2026-09-23', '2026-10-05', 16)
+   ('2026-09-24', '2026-10-05', 17)
+   ('2026-09-25', '2026-10-05', 16)
+   ('2026-09-28', '2026-10-05', 28)
+   ('2026-09-29', '2026-10-05', 21)
+   ('2026-09-30', '2026-10-05', 28)
+   ('2026-10-01', '2026-10-05', 37)
+   ('2026-10-05', '2026-10-05', 138)
+LIVE ideas: opened_session -> first inbox received day
+  5Oct ('IDEAS', 'INDEX_PLAN', '?') n 1 min 399 median 399 max 399 negative 0
+  5Oct ('IDEAS', 'OPTION_IDEA', 'ACTIVATED') n 3 min 515 median 560 max 1098 negative 0
+  5Oct ('IDEAS', 'OPTION_IDEA', 'IDEA') n 4 min 755 median 1134 max 1218 negative 0
+  5Oct ('IDEAS', 'OPTION_IDEA', 'IDEA_EXPIRED') n 1 min -16866 median -16866 max -16866 negative 1
+  5Oct ('IDEAS', 'OPTION_IDEA', 'NEW_IDEA') n 1 min 980 median 980 max 980 negative 0
+  5Oct ('IDEAS', 'OPTION_IDEA', 'STOP_HIT') n 1 min 1220 median 1220 max 1220 negative 0
+  5Oct ('IDEAS', 'OPTION_IDEA', 'STOP_TRAILED') n 3 min 1060 median 1325 max 1326 negative 0
+  5Oct ('IDEAS', 'OPTION_IDEA', 'TARGET_1_HIT') n 1 min 721 median 721 max 721 negative 0
+  5Oct ('IDEAS', 'OPTION_IDEA', 'TRAILING_STOP_HIT') n 3 min 510 median 902 max 1223 negative 0
+  5Oct ('IDEAS', 'STOCK_IDEA', 'NEW_IDEA') n 10 min 409 median 510 max 1055 negative 0
+  5Oct ('IDEAS', 'STOCK_IDEA', 'STOP_HIT') n 2 min 510 median 836 max 836 negative 0
+  5Oct ('IDEAS', 'STOCK_IDEA', 'TARGET_HIT') n 6 min 318 median 1055 max 1218 negative 0
+  5Oct ('IDEAS', 'WATCHLIST', 'WATCHLIST') n 3 min 880 median 1132 max 1134 negative 0
+  5Oct ('TRACKER', 'PERSONAL_TRADE', '?') n 99 min 0 median 1 max 3 negative 0
+events RECEIVED BEFORE their stamped time (future-stamped), 5 Oct: 1
+   ('PAGEIND', 'IDEA_EXPIRED', '15:00:00', '2026-10-05T04:48:53.970266+00:00', -16866)
+5 Oct live idea payload config/algorithm versions:
+   {(None, None): 132}
+voided events: [('IDEA_EXPIRED', 'premature expiry (RC5)', 33)]

@@ -108,9 +108,12 @@ const RISK = {available: true, date: '2026-10-06', daily_loss_rupees: 1650, dail
   const URL0 = `http://127.0.0.1:${server.address().port}/`;
   const browser = await chromium.launch({headless: true});
   const tag0 = process.env.TAG || 'after';
-  for (const vp of [{width: 1366, height: 768}, {width: 390, height: 844, isMobile: true, hasTouch: true}]) {
+  // T-345: VPS="1920x1080,1366x768,390x844" picks the viewports; DENSITY=compact|comfort sets the stored preference first
+  const VPS = (process.env.VPS || '1366x768,390x844').split(',').map(s => { const [w, h] = s.split('x').map(Number); return {width: w, height: h, isMobile: w < 500}; });
+  for (const vp of VPS) {
     const ctx = await browser.newContext({viewport: {width: vp.width, height: vp.height}, isMobile: Boolean(vp.isMobile), hasTouch: Boolean(vp.isMobile)});
     const page = await ctx.newPage();
+    if (process.env.DENSITY) await page.addInitScript(d => { try { localStorage.setItem('mia.density', d); } catch {} }, process.env.DENSITY);
     const errs = []; page.on('pageerror', e => errs.push(String(e)));
     const t = `${vp.width}x${vp.height}`;
     await page.goto(URL0, {waitUntil: 'domcontentloaded'});
@@ -119,6 +122,23 @@ const RISK = {available: true, date: '2026-10-06', daily_loss_rupees: 1650, dail
     await page.evaluate(() => { document.getElementById('nifty-price').textContent = '24,512.35'; document.getElementById('nifty-change').textContent = '+0.42%'; });
     console.log(t, 'topbar overflow px:', await page.evaluate(() => { const b = document.querySelector('.compact-topbar'); return b.scrollWidth - b.clientWidth; }));
     if (process.env.WIDTHS) console.log(await page.evaluate(() => [...document.querySelector('.compact-topbar').children, ...document.querySelector('.topbar-right').children].map(c => (c.className || c.id || c.tagName) + ':' + Math.round(c.getBoundingClientRect().width)).join(' | ')));
+    if (process.env.OVER) console.log(await page.evaluate(() => [...document.querySelectorAll("body *")].filter(n => n.getBoundingClientRect().right > 392 && n.offsetParent && !n.closest(".topbar-tabs")).slice(0,12).map(n => (n.className || n.id || n.tagName) + ":" + Math.round(n.getBoundingClientRect().right))));
+    if (process.env.MEASURE) console.log(t, JSON.stringify(await page.evaluate(() => {
+      const q = s => document.querySelector(s), cs = n => getComputedStyle(n), rgb = c => (c.match(/[d.]+/g) || []).map(Number);
+      const lum = c => { const [r, g, b] = c.map(v => { v /= 255; return v <= 0.03928 ? v / 12.92 : Math.pow((v + 0.055) / 1.055, 2.4); }); return 0.2126 * r + 0.7152 * g + 0.0722 * b; };
+      const bgOf = n => { for (; n; n = n.parentElement) { const c = rgb(cs(n).backgroundColor); if (c.length >= 3 && (c[3] === undefined || c[3] > 0.9)) return c; } return [6, 6, 8]; };
+      let worst = [99, ''], low = 0;
+      for (const n of document.querySelectorAll('body *')) {
+        if (!n.offsetParent || !n.childNodes.length || ![...n.childNodes].some(c => c.nodeType === 3 && c.textContent.trim())) continue;
+        const c = rgb(cs(n).color), b = bgOf(n), l1 = lum(c), l2 = lum(b), r = (Math.max(l1, l2) + 0.05) / (Math.min(l1, l2) + 0.05);
+        if (r < 4.5) { low++; if (r < worst[0]) worst = [+r.toFixed(2), (n.className || n.tagName) + ':' + n.textContent.trim().slice(0, 24)]; }
+      }
+      const td = q('.mon-table td.col-ltp') || q('.mon-table td'), r0 = q('tr.mon-row');
+      const lefts = [...new Set([...document.querySelectorAll('.desk-left > .mon-section:not([hidden]), .desk-right > .mon-section:not([hidden])')].map(n => Math.round(n.getBoundingClientRect().left)))];
+      const chips = [...document.querySelectorAll('.mon-chip,.verdict-chip,.q-chip,.pk-chip,.scan-badge,.pk-badge')].filter(n => n.offsetParent).map(n => parseFloat(cs(n).fontSize));
+      const btns = [...document.querySelectorAll('.q-actions .btn, .dock-tf, .density-ctl button, .compact-topbar .icon-btn')].filter(n => n.offsetParent).map(n => Math.round(n.getBoundingClientRect().height));
+      return {bodyFs: cs(document.body).fontSize, rowH: r0 && Math.round(r0.getBoundingClientRect().height), ltpFs: td && cs(td).fontSize, ltpW: td && cs(td).fontWeight, padPanel: cs(q('.mon-active')).paddingTop, columns: lefts.length, lefts, minChip: Math.min(...chips), minBtnH: Math.min(...btns), lowContrast: low, worst, appW: Math.round(q('#app').getBoundingClientRect().width), vw: innerWidth, barH: Math.round(q('.compact-topbar').getBoundingClientRect().height), hov: document.documentElement.scrollWidth - innerWidth};
+    })));
     if (process.env.WIDE) console.log(await page.evaluate(() => [...document.querySelectorAll('.compact-topbar *')].filter(n => n.getBoundingClientRect().right > innerWidth + 1).map(n => (n.className || n.id || n.tagName) + ':' + Math.round(n.getBoundingClientRect().right)).slice(0, 8).join(' | ')));
     if (process.env.TOUR) {
       await page.waitForSelector('#lm-tour'); await sleep(900);

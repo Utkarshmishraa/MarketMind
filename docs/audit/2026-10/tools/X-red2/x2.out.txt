@@ -1,0 +1,2 @@
+{"case": "X2a-gap", "status": "R1_HIT", "stopped": false, "partial": false, "price_now": 102.4, "price_at": "2026-10-07T10:40:00+05:30", "stale": null, "samples": 2, "engine": "OK"}
+{"case": "X2b-frozen", "status": "RUNNING", "stopped": false, "partial": false, "price_now": 100.5, "price_at": "2026-10-07T12:41:00+05:30", "stale": null, "samples": 9, "engine": "OK"}

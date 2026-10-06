@@ -1,0 +1,18 @@
+(a) label on last-308-bar history vs full history over the last 1000 sessions: differs on 0.00% of sessions
+    last-100-bar history: differs on 0.60%
+(b) sensitivity of the label (share of sessions whose label changes vs baseline), last 1000 sessions:
+   adx_trend_min=16: changed  18.4%  dist {np.str_('RANGE'): 310, np.str_('TREND_DOWN'): 296, np.str_('TREND_UP'): 394}
+   adx_trend_min=18: changed  10.0%  dist {np.str_('RANGE'): 394, np.str_('TREND_DOWN'): 277, np.str_('TREND_UP'): 329}
+   adx_trend_min=22: changed   8.9%  dist {np.str_('RANGE'): 583, np.str_('TREND_DOWN'): 218, np.str_('TREND_UP'): 199}
+   adx_trend_min=25: changed  21.8%  dist {np.str_('RANGE'): 712, np.str_('TREND_DOWN'): 159, np.str_('TREND_UP'): 129}
+   slope_min_atr=0.15: changed   2.6%  dist {np.str_('RANGE'): 468, np.str_('TREND_DOWN'): 267, np.str_('TREND_UP'): 265}
+   slope_min_atr=0.2: changed   1.2%  dist {np.str_('RANGE'): 482, np.str_('TREND_DOWN'): 260, np.str_('TREND_UP'): 258}
+   slope_min_atr=0.3: changed   1.8%  dist {np.str_('RANGE'): 512, np.str_('TREND_DOWN'): 241, np.str_('TREND_UP'): 247}
+   slope_min_atr=0.4: changed   6.2%  dist {np.str_('RANGE'): 556, np.str_('TREND_DOWN'): 207, np.str_('TREND_UP'): 237}
+   ema_period=15: changed   3.6%  dist {np.str_('RANGE'): 484, np.str_('TREND_DOWN'): 254, np.str_('TREND_UP'): 262}
+   ema_period=25: changed   3.4%  dist {np.str_('RANGE'): 516, np.str_('TREND_DOWN'): 238, np.str_('TREND_UP'): 246}
+   slope_sessions=3: changed   8.4%  dist {np.str_('RANGE'): 562, np.str_('TREND_DOWN'): 205, np.str_('TREND_UP'): 233}
+   slope_sessions=8: changed   7.2%  dist {np.str_('TREND_UP'): 261, np.str_('RANGE'): 469, np.str_('TREND_DOWN'): 270}
+   adx_period=10: changed  17.5%  dist {np.str_('RANGE'): 325, np.str_('TREND_DOWN'): 303, np.str_('TREND_UP'): 372}
+   adx_period=20: changed  23.4%  dist {np.str_('RANGE'): 716, np.str_('TREND_DOWN'): 146, np.str_('TREND_UP'): 138}
+baseline dist: {np.str_('RANGE'): 494, np.str_('TREND_DOWN'): 252, np.str_('TREND_UP'): 254}

@@ -1,0 +1,5 @@
+# variant=horizon1 underlyings=219 trades=6964 root=/opt/marketmind/mia/replay_lab/data
+
+real	15m35.388s
+user	10m59.301s
+sys	0m19.936s

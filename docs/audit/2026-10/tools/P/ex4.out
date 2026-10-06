@@ -1,0 +1,113 @@
+﻿
+##### staged option activated->target bfe9d103f9c6805f STAGED_BREAKOUT CLOSED BANKBARODA 2026-10-05
+IDEA payload keys: ['ambiguous_bars', 'annotations', 'contract', 'entry', 'entry_at', 'exit_state', 'family', 'horizon', 'idea_id', 'kind', 'leg_entry', 'notify', 'opened_session', 'realised_legs', 'reasons', 'score', 'sessions_held', 'side', 'silent_events', 'status', 'stop', 'symbol', 'targets', 'targets_hit', 'underlying_invalidation']
+{"ambiguous_bars": 0, "annotations": {}, "contract": {"display_name": "BANKBARODA OCT 237.5 CE", "exchange": "NFO", "expiry": "2026-10-27", "expiry_display": "27 Oct 2026", "instrument_token": 22293506, "label": "BANKBARODA OCT 237.5 CE", "lot_size": 2925, "option_type": "CE", "strike": 237.5, "strike_display": "237.5", "tradingsymbol": "BANKBARODA26OCT237.5CE", "underlying": "BANKBARODA"}, "entry": 6.1, "entry_at": "2026-10-05 09:46:00+05:30", "family": "STAGED_BREAKOUT", "horizon": "OPTION", "idea_id": "bfe9d103f9c6805f", "kind": "OPTION", "leg_entry": 6.1, "notify": true, "opened_session": "2026-10-05", "reasons": ["above previous-day high 233.99 since 09:15 IST", "above session VWAP 235.92", "entry above the last completed 5-minute premium high (IV 27%)"], "score": null, "sessions_held": 0, "side": "BUY", "silent_events": ["3aaa1efc188bb899", "617445a1d2be0c9b", "85325defa2fbd3ed", "cdc87389253f67f7"], "status": "CLOSED", "stop": 5.15, "symbol": "BANKBARODA", "targets": [6.75, 7.35, 8.0], "targets_hit": 0, "underlying_invalidation": 234.25}
+ EVENT WATCHLIST 2026-10-05T09:45:00+05:30 5.9 bar None det None  msg: 👀 BANKBARODA 237.5 CE - 27TH OCT
+ADD TO WATCHLIST
+BANKBARODA holding above previous-day high ₹233.99 (spot ₹236.25). Entry alert follows only if the setup confi
+   detail keys ['backtest_gate', 'level', 'reasons', 'spot']
+   DETAIL {"backtest_gate": {"cache_age_sessions": null, "cache_config_version": null, "cache_covered_through": null, "cell": {"own": null, "peer": null, "peer_source": null, "real_option": null, "source": null}, "certification": null, "ci_level": 0.9, "code": "UNPROVEN_FAMILY", "config_version": "fd8ec344b5a5", "evaluated_at": "2026-10-05T04:35:17.770052+00:00", "event_id": "3aaa1efc188bb899", "event_type": "WATCHLIST", "family": "STAGED_BREAKOUT", "kind": "OPTION", "layer": "MODELLED|5minute", "mode": "shadow", "reason": "STAGED_BREAKOUT is UNPROVEN (class UNPROVEN)", "reasons": [{"code": "UNPROVEN_FAMILY", "detail": "STAGED_BREAKOUT is UNPROVEN (class UNPROVEN)"}, {"code": "VIX_UNAVAILABLE", "detail": "India VIX unavailable as of the previous close"}, {"code": "DIRECTION_FILTER_DISAGREES", "detail": "S1_TSMOM is short; idea is CE"}, {"code": "NO_CACHE", "detail": "no gate cache at /opt/marketmind/mia/replay_lab/data/backtest/gate.sqlite3"}], "regime": {"alignment": "AGAINST", "as_of_previous_close": "2026-10-01", "market_regime": "TREND_DOWN|UNAVAILABLE", "market_trend": "TREND_DOWN", "market_vol": "UNAVAILABLE", "regime_key": "TREND_DOWN|UNAVAILABLE|AGAINST", "s1_direction": -1, "vix_percentile": null}, "routing": "UNCHANGED", "run_id": null, "schema": 1, "session": "2026-10-05", "side": "CE", "symbol": "BANKBARODA", "thresholds": "UNCALIBRATED", "verdict": "HOLD"}, "level": 233.99, "reasons": ["above previous-day high 233.99 since 09:15 IST", "above session VWAP 235.92"], "spot": 236.25}
+ EVENT IDEA 2026-10-05T09:45:00+05:30 6.1 bar None det None  msg: 🚨 New Options Idea — Market Inteli Assist
+BUY BANKBARODA OCT 237.5 CE above ₹6.10
+🚀 Potential returns: 31.1%
+🎯 Target 1: ₹6.75
+🎯 Target 2: ₹7.35
+🎯 Target 3: ₹8
+
+   detail keys ['backtest_gate', 'condition', 'cycle', 'horizon', 'reasons', 'score', 'stop', 'targets', 'underlying_invalidation']
+   DETAIL {"backtest_gate": {"cache_age_sessions": null, "cache_config_version": null, "cache_covered_through": null, "cell": {"own": null, "peer": null, "peer_source": null, "real_option": null, "source": null}, "certification": null, "ci_level": 0.9, "code": "UNPROVEN_FAMILY", "config_version": "fd8ec344b5a5", "evaluated_at": "2026-10-05T04:35:17.771004+00:00", "event_id": "cdc87389253f67f7", "event_type": "IDEA", "family": "STAGED_BREAKOUT", "kind": "OPTION", "layer": "MODELLED|5minute", "mode": "shadow", "reason": "STAGED_BREAKOUT is UNPROVEN (class UNPROVEN)", "reasons": [{"code": "UNPROVEN_FAMILY", "detail": "STAGED_BREAKOUT is UNPROVEN (class UNPROVEN)"}, {"code": "VIX_UNAVAILABLE", "detail": "India VIX unavailable as of the previous close"}, {"code": "DIRECTION_FILTER_DISAGREES", "detail": "S1_TSMOM is short; idea is CE"}, {"code": "NO_CACHE", "detail": "no gate cache at /opt/marketmind/mia/replay_lab/data/backtest/gate.sqlite3"}], "regime": {"alignment": "AGAINST", "as_of_previous_close": "2026-10-01", "market_regime": "TREND_DOWN|UNAVAILABLE", "market_trend": "TREND_DOWN", "market_vol": "UNAVAILABLE", "regime_key": "TREND_DOWN|UNAVAILABLE|AGAINST", "s1_direction": -1, "vix_percentile": null}, "routing": "UNCHANGED", "run_id": null, "schema": 1, "session": "2026-10-05", "side": "CE", "symbol": "BANKBARODA", "thresholds": "UNCALIBRATED", "verdict": "HOLD"}, "condition": "above", "cycle": 1, "horizon": "OPTION", "reasons": ["above previous-day high 233.99 since 09:15 IST", "above session VWAP 235.92", "entry above the last completed 5-minute premium high (IV 27%)"], "score": null, "stop": 5.15, "targets": [6.75, 7.35, 8.0], "underlying_invalidation": 234.25}
+ EVENT ACTIVATED 2026-10-05T09:46:00+05:30 6.1 bar None det None  msg: ✅ TRADE ACTIVATED
+🎯 Entry alert: BANKBARODA OCT 237.5 CE
+Trade activated: ₹6.10 ✅
+Targets: T1 ₹6.75 · T2 ₹7.35 · T3 ₹8
+🔴 Stoploss: ₹5.15
+Enter the trade now ✅
+🕒
+   detail keys ['backtest_gate', 'stop', 'targets']
+   DETAIL {"backtest_gate": {"cache_age_sessions": null, "cache_config_version": null, "cache_covered_through": null, "cell": {"own": null, "peer": null, "peer_source": null, "real_option": null, "source": null}, "certification": null, "ci_level": 0.9, "code": "UNPROVEN_FAMILY", "config_version": "fd8ec344b5a5", "evaluated_at": "2026-10-05T04:35:17.771928+00:00", "event_id": "85325defa2fbd3ed", "event_type": "ACTIVATED", "family": "STAGED_BREAKOUT", "kind": "OPTION", "layer": "MODELLED|5minute", "mode": "shadow", "reason": "STAGED_BREAKOUT is UNPROVEN (class UNPROVEN)", "reasons": [{"code": "UNPROVEN_FAMILY", "detail": "STAGED_BREAKOUT is UNPROVEN (class UNPROVEN)"}, {"code": "VIX_UNAVAILABLE", "detail": "India VIX unavailable as of the previous close"}, {"code": "DIRECTION_FILTER_DISAGREES", "detail": "S1_TSMOM is short; idea is CE"}, {"code": "NO_CACHE", "detail": "no gate cache at /opt/marketmind/mia/replay_lab/data/backtest/gate.sqlite3"}], "regime": {"alignment": "AGAINST", "as_of_previous_close": "2026-10-01", "market_regime": "TREND_DOWN|UNAVAILABLE", "market_trend": "TREND_DOWN", "market_vol": "UNAVAILABLE", "regime_key": "TREND_DOWN|UNAVAILABLE|AGAINST", "s1_direction": -1, "vix_percentile": null}, "routing": "UNCHANGED", "run_id": null, "schema": 1, "session": "2026-10-05", "side": "CE", "symbol": "BANKBARODA", "thresholds": "UNCALIBRATED", "verdict": "HOLD"}, "stop": 5.15, "targets": [6.75, 7.35, 8.0]}
+ EVENT STOP_HIT 2026-10-05T11:07:00+05:30 5.15 bar None det None  msg: 🛑 Stop loss hit — BANKBARODA OCT 237.5 CE
+Exit at ₹5.15 (-15.57%). Idea closed.
+🕒 05 Oct 2026 11:07 IST
+Market Inteli Assist · decision support only, not invest
+   detail keys ['return_pct', 'targets_hit']
+
+##### staged expired watchlist 706a3b69fd8785f1 STAGED_BREAKDOWN EXPIRED BEL 2026-10-05
+IDEA payload keys: ['ambiguous_bars', 'annotations', 'contract', 'entry', 'entry_at', 'exit_state', 'family', 'horizon', 'idea_id', 'kind', 'leg_entry', 'notify', 'opened_session', 'realised_legs', 'reasons', 'score', 'sessions_held', 'side', 'silent_events', 'status', 'stop', 'symbol', 'targets', 'targets_hit', 'underlying_invalidation']
+{"ambiguous_bars": 0, "annotations": {}, "contract": {"display_name": "BEL OCT 375 PE", "exchange": "NFO", "expiry": "2026-10-27", "expiry_display": "27 Oct 2026", "instrument_token": 19981826, "label": "BEL OCT 375 PE", "lot_size": 1425, "option_type": "PE", "strike": 375.0, "strike_display": "375", "tradingsymbol": "BEL26OCT375PE", "underlying": "BEL"}, "entry": 7.8, "entry_at": "2026-10-05 10:53:00+05:30", "family": "STAGED_BREAKDOWN", "horizon": "OPTION", "idea_id": "706a3b69fd8785f1", "kind": "OPTION", "leg_entry": null, "notify": true, "opened_session": "2026-10-05", "reasons": ["below previous-day low 378.65 since 10:38 IST", "below session VWAP 379.91", "entry above the last completed 5-minute premium high (IV 27%)"], "score": null, "sessions_held": 0, "side": "BUY", "silent_events": ["015cc0c848c65db4", "6d69828381a38655", "af54b0d84224ec7c"], "status": "EXPIRED", "stop": 6.55, "symbol": "BEL", "targets": [8.7, 9.5, 10.5], "targets_hit": 0, "underlying_invalidation": 381.21}
+ EVENT WATCHLIST 2026-10-05T10:53:00+05:30 7.45 bar None det None  msg: 👀 BEL 375 PE - 27TH OCT
+ADD TO WATCHLIST
+BEL holding below previous-day low ₹378.65 (spot ₹378). Entry alert follows only if the setup confirms.
+🕒 05 Oct 2026 1
+   detail keys ['backtest_gate', 'level', 'reasons', 'spot']
+   DETAIL {"backtest_gate": {"cache_age_sessions": null, "cache_config_version": null, "cache_covered_through": null, "cell": {"own": null, "peer": null, "peer_source": null, "real_option": null, "source": null}, "certification": null, "ci_level": 0.9, "code": "UNPROVEN_FAMILY", "config_version": "fd8ec344b5a5", "evaluated_at": "2026-10-05T05:43:51.731067+00:00", "event_id": "015cc0c848c65db4", "event_type": "WATCHLIST", "family": "STAGED_BREAKDOWN", "kind": "OPTION", "layer": "MODELLED|5minute", "mode": "shadow", "reason": "STAGED_BREAKDOWN is UNPROVEN (class UNPROVEN)", "reasons": [{"code": "UNPROVEN_FAMILY", "detail": "STAGED_BREAKDOWN is UNPROVEN (class UNPROVEN)"}, {"code": "VIX_UNAVAILABLE", "detail": "India VIX unavailable as of the previous close"}, {"code": "NO_CACHE", "detail": "no gate cache at /opt/marketmind/mia/replay_lab/data/backtest/gate.sqlite3"}], "regime": {"alignment": "ALIGNED", "as_of_previous_close": "2026-10-01", "market_regime": "TREND_DOWN|UNAVAILABLE", "market_trend": "TREND_DOWN", "market_vol": "UNAVAILABLE", "regime_key": "TREND_DOWN|UNAVAILABLE|ALIGNED", "s1_direction": -1, "vix_percentile": null}, "routing": "UNCHANGED", "run_id": null, "schema": 1, "session": "2026-10-05", "side": "PE", "symbol": "BEL", "thresholds": "UNCALIBRATED", "verdict": "HOLD"}, "level": 378.65, "reasons": ["below previous-day low 378.65 since 10:38 IST", "below session VWAP 379.91"], "spot": 378.0}
+ EVENT IDEA 2026-10-05T10:53:00+05:30 7.8 bar None det None  msg: 🚨 New Options Idea — Market Inteli Assist
+BUY BEL OCT 375 PE above ₹7.80
+🚀 Potential returns: 34.6%
+🎯 Target 1: ₹8.70
+🎯 Target 2: ₹9.50
+🎯 Target 3: ₹10.50
+🔴 Sto
+   detail keys ['backtest_gate', 'condition', 'cycle', 'horizon', 'reasons', 'score', 'stop', 'targets', 'underlying_invalidation']
+   DETAIL {"backtest_gate": {"cache_age_sessions": null, "cache_config_version": null, "cache_covered_through": null, "cell": {"own": null, "peer": null, "peer_source": null, "real_option": null, "source": null}, "certification": null, "ci_level": 0.9, "code": "UNPROVEN_FAMILY", "config_version": "fd8ec344b5a5", "evaluated_at": "2026-10-05T05:43:51.732101+00:00", "event_id": "6d69828381a38655", "event_type": "IDEA", "family": "STAGED_BREAKDOWN", "kind": "OPTION", "layer": "MODELLED|5minute", "mode": "shadow", "reason": "STAGED_BREAKDOWN is UNPROVEN (class UNPROVEN)", "reasons": [{"code": "UNPROVEN_FAMILY", "detail": "STAGED_BREAKDOWN is UNPROVEN (class UNPROVEN)"}, {"code": "VIX_UNAVAILABLE", "detail": "India VIX unavailable as of the previous close"}, {"code": "NO_CACHE", "detail": "no gate cache at /opt/marketmind/mia/replay_lab/data/backtest/gate.sqlite3"}], "regime": {"alignment": "ALIGNED", "as_of_previous_close": "2026-10-01", "market_regime": "TREND_DOWN|UNAVAILABLE", "market_trend": "TREND_DOWN", "market_vol": "UNAVAILABLE", "regime_key": "TREND_DOWN|UNAVAILABLE|ALIGNED", "s1_direction": -1, "vix_percentile": null}, "routing": "UNCHANGED", "run_id": null, "schema": 1, "session": "2026-10-05", "side": "PE", "symbol": "BEL", "thresholds": "UNCALIBRATED", "verdict": "HOLD"}, "condition": "above", "cycle": 1, "horizon": "OPTION", "reasons": ["below previous-day low 378.65 since 10:38 IST", "below session VWAP 379.91", "entry above the last completed 5-minute premium high (IV 27%)"], "score": null, "stop": 6.55, "targets": [8.7, 9.5, 10.5], "underlying_invalidation": 381.21}
+ EVENT IDEA_EXPIRED 2026-10-05T15:00:00+05:30 7.8 bar None det None  msg: ⌛ Idea not activated — BEL OCT 375 PE
+Entry ₹7.80 did not trade before 15:00. Cancel any pending order.
+🕒 05 Oct 2026 15:00 IST
+Market Inteli Assist · decision 
+   detail keys ['reason']
+
+##### equity breakout closed c362f493d5aca6b3 BREAKOUT CLOSED AARTIPHARM 2026-09-23
+IDEA payload keys: ['ambiguous_bars', 'annotations', 'contract', 'entry', 'entry_at', 'exit_state', 'family', 'horizon', 'idea_id', 'kind', 'leg_entry', 'notify', 'opened_session', 'realised_legs', 'reasons', 'score', 'sessions_held', 'side', 'silent_events', 'status', 'stop', 'symbol', 'targets', 'targets_hit', 'underlying_invalidation']
+{"ambiguous_bars": 0, "annotations": {}, "contract": null, "entry": 910.41, "entry_at": "2026-09-23 09:30:00+05:30", "family": "BREAKOUT", "horizon": "FLASH", "idea_id": "c362f493d5aca6b3", "kind": "EQUITY", "leg_entry": 910.41, "notify": true, "opened_session": "2026-09-23", "reasons": ["20-session high 909.50 breakout", "volume 2.3x of 20-session average", "RSI 63", "above EMA20 833.76 / EMA50 797.57", "session volume pace 5.0x normal at trigger"], "score": 75.4, "sessions_held": 0, "side": "BUY", "silent_events": [], "status": "CLOSED", "stop": 851.65, "symbol": "AARTIPHARM", "targets": [939.8], "targets_hit": 0, "underlying_invalidation": null}
+ EVENT NEW_IDEA 2026-09-23T09:30:00+05:30 910.41 bar None det None  msg: 🚨 New Flash Trade idea — Market Inteli Assist
+BUY AARTIPHARM at ₹910.41
+⏱ Horizon: Flash Trade (0-10 days)
+🎯 Target: ₹939.80 (+3.23%)
+🛑 Stop loss: ₹851.65 (-6.4
+   detail keys ['backtest_gate', 'horizon', 'reasons', 'score', 'stop', 'targets', 'underlying_invalidation']
+   DETAIL {"backtest_gate": {"cache_age_sessions": null, "cache_config_version": null, "cache_covered_through": null, "cell": {"own": null, "peer": null, "peer_source": null, "real_option": null, "source": null}, "certification": null, "ci_level": 0.9, "code": "VIX_UNAVAILABLE", "config_version": "fd8ec344b5a5", "evaluated_at": "2026-10-05T03:54:57.592514+00:00", "event_id": "69b801d7f35a4fa3", "event_type": "NEW_IDEA", "family": "BREAKOUT", "kind": "EQUITY", "layer": "EQUITY|15minute", "mode": "shadow", "reason": "India VIX unavailable as of the previous close", "reasons": [{"code": "VIX_UNAVAILABLE", "detail": "India VIX unavailable as of the previous close"}, {"code": "DIRECTION_FILTER_DISAGREES", "detail": "S1_TSMOM is flat; idea is BUY"}, {"code": "NO_CACHE", "detail": "no gate cache at /opt/marketmind/mia/replay_lab/data/backtest/gate.sqlite3"}], "regime": {"alignment": "ALIGNED", "as_of_previous_close": "2026-09-22", "market_regime": "TREND_DOWN|UNAVAILABLE", "market_trend": "TREND_DOWN", "market_vol": "UNAVAILABLE", "regime_key": "TREND_DOWN|UNAVAILABLE|ALIGNED", "s1_direction": 0, "vix_percentile": null}, "routing": "UNCHANGED", "run_id": null, "schema": 1, "session": "2026-09-23", "side": "BUY", "symbol": "AARTIPHARM", "thresholds": "UNCALIBRATED", "verdict": "HOLD"}, "horizon": "FLASH", "reasons": ["20-session high 909.50 breakout", "volume 2.3x of 20-session average", "RSI 63", "above EMA20 833.76 / EMA50 797.57", "session volume pace 5.0x normal at trigger"], "score": 75.4, "stop": 851.65, "targets": [939.8], "underlying_invalidation": null}
+ EVENT TARGET_HIT 2026-09-23T09:45:00+05:30 939.8 bar None det None  msg: ✅ AARTIPHARM hit the target on 23 Sep '26, 9:45 am
+Recco. price ₹910.41 · Target ₹939.80 · Returns +3.23%
+Book profit at ₹939.80. Idea closed.
+Market Inteli Ass
+   detail keys ['horizon', 'return_pct']
+ INBOX 69b801d7f35a4fa3 STOCK_IDEA LAPSED payload keys ['backtest_gate', 'contract', 'detail', 'event_type', 'idea_id', 'kind', 'mode', 'price', 'side', 'symbol'] snap None hist [{"at":"2026-10-05T10:47:02.995421+00:00","by":"T-229 migration","from":"PENDING_APPROVAL","note":"lapsed: T-229 migration: idea invalidated (TARGET_HIT)","to":"LAPSED"}]
+ INBOX fd0ae23969d87366 STOCK_IDEA LAPSED payload keys ['contract', 'detail', 'event_type', 'idea_id', 'kind', 'mode', 'price', 'side', 'symbol'] snap None hist [{"at":"2026-10-05T10:47:02.995648+00:00","by":"T-229 migration","from":"PENDING_APPROVAL","note":"lapsed: T-229 migration: end of session (1 session(s) after the idea)","to":"LAPSED"}]
+
+##### intraday breakdown option 113e55355869b801 INTRADAY_BREAKDOWN CLOSED 360ONE 2026-09-28
+IDEA payload keys: ['ambiguous_bars', 'annotations', 'contract', 'entry', 'entry_at', 'exit_state', 'family', 'horizon', 'idea_id', 'kind', 'leg_entry', 'notify', 'opened_session', 'realised_legs', 'reasons', 'score', 'sessions_held', 'side', 'silent_events', 'status', 'stop', 'symbol', 'targets', 'targets_hit', 'underlying_invalidation']
+{"ambiguous_bars": 0, "annotations": {}, "contract": {"display_name": "360ONE OCT 1040 PE", "exchange": "NFO", "expiry": "2026-10-27", "expiry_display": "27 Oct 2026", "instrument_token": 13489922, "label": "360ONE OCT 1040 PE", "lot_size": 500, "option_type": "PE", "strike": 1040.0, "strike_display": "1040", "tradingsymbol": "360ONE26OCT1040PE", "underlying": "360ONE"}, "entry": 33.0, "entry_at": "2026-09-28 12:55:00+05:30", "family": "INTRADAY_BREAKDOWN", "horizon": "OPTION", "idea_id": "113e55355869b801", "kind": "OPTION", "leg_entry": 33.0, "notify": false, "opened_session": "2026-09-28", "reasons": ["broke below opening-range low 1,050.70 and prior-day low 1,062.30", "below session VWAP 1,054.65", "5m volume 3.1x the session average", "daily momentum negative (MACD histogram -1.03, close below EMA9)", "IV 34%, delta -0.427"], "score": null, "sessions_held": 0, "side": "BUY", "silent_events": [], "status": "CLOSED", "stop": 39.0, "symbol": "360ONE", "targets": [39.0, 42.0, 47.0], "targets_hit": 2, "underlying_invalidation": 1062.3}
+ EVENT NEW_IDEA 2026-09-28T12:55:00+05:30 33.0 bar None det None  msg: 🚨 New Options idea — Market Inteli Assist
+BUY 360ONE OCT 1040 PE at ₹33
+🚀 Potential returns: 42.4%
+🎯 Target 1: ₹39
+🎯 Target 2: ₹42
+🎯 Target 3: ₹47
+🛑 Stop loss: 
+   detail keys ['backtest_gate', 'horizon', 'reasons', 'score', 'stop', 'targets', 'underlying_invalidation']
+   DETAIL {"backtest_gate": {"cache_age_sessions": null, "cache_config_version": null, "cache_covered_through": null, "cell": {"own": null, "peer": null, "peer_source": null, "real_option": null, "source": null}, "certification": null, "ci_level": 0.9, "code": "VIX_UNAVAILABLE", "config_version": "fd8ec344b5a5", "evaluated_at": "2026-10-05T03:54:58.679500+00:00", "event_id": "2e9ea66a85786c34", "event_type": "NEW_IDEA", "family": "INTRADAY_BREAKDOWN", "kind": "OPTION", "layer": "MODELLED|5minute", "mode": "shadow", "reason": "India VIX unavailable as of the previous close", "reasons": [{"code": "VIX_UNAVAILABLE", "detail": "India VIX unavailable as of the previous close"}, {"code": "DIRECTION_FILTER_DISAGREES", "detail": "S1_TSMOM is flat; idea is PE"}, {"code": "NO_CACHE", "detail": "no gate cache at /opt/marketmind/mia/replay_lab/data/backtest/gate.sqlite3"}], "regime": {"alignment": "ALIGNED", "as_of_previous_close": "2026-09-25", "market_regime": "TREND_DOWN|UNAVAILABLE", "market_trend": "TREND_DOWN", "market_vol": "UNAVAILABLE", "regime_key": "TREND_DOWN|UNAVAILABLE|ALIGNED", "s1_direction": 0, "vix_percentile": null}, "routing": "UNCHANGED", "run_id": null, "schema": 1, "session": "2026-09-28", "side": "PE", "symbol": "360ONE", "thresholds": "UNCALIBRATED", "verdict": "HOLD"}, "horizon": "OPTION", "reasons": ["broke below opening-range low 1,050.70 and prior-day low 1,062.30", "below session VWAP 1,054.65", "5m volume 3.1x the session average", "daily momentum negative (MACD histogram -1.03, close below EMA9)", "IV 34%, delta -0.427"], "score": null, "stop": 27.0, "targets": [39.0, 42.0, 47.0], "underlying_invalidation": 1062.3}
+ EVENT STOP_TRAILED 2026-09-28T15:40:00+05:30 36.75 bar None det None  msg: 🔒 Trail your stop loss — 360ONE OCT 1040 PE
+The trade is moving in our favour: premium ₹36.75 (+11.36% from entry ₹33). Premium made a new high of ₹36.75.
+✅ Mov
+   detail keys ['final_target', 'locked_pct', 'new_stop', 'next_target', 'next_target_number', 'peak', 'previous_stop', 'reason', 'return_pct']
+ EVENT TARGET_1_HIT 2026-09-29T09:35:00+05:30 39.0 bar None det None  msg: 🎯 Target 1 hit — 360ONE OCT 1040 PE
+Book partial profit at the current price ₹39 (+18.18%).
+✅ Book partial lot and move the stop loss to ₹33 (cost).
+🔒 Hold the 
+   detail keys ['final', 'new_stop', 'return_pct']
+ EVENT TARGET_2_HIT 2026-09-29T09:40:00+05:30 42.0 bar None det None  msg: 🎯 Target 2 hit — 360ONE OCT 1040 PE
+Book partial profit at the current price ₹42 (+27.27%).
+✅ Book partial lot and move the stop loss to ₹39 (Target 1).
+🔒 Hold 
+   detail keys ['final', 'new_stop', 'return_pct']
+ EVENT TRAILING_STOP_HIT 2026-09-29T09:50:00+05:30 39.0 bar None det None  msg: 🔒 Trailing stop hit — 360ONE OCT 1040 PE
+Remaining quantity exits at ₹39 (+18.18% from entry). Idea closed.
+🕒 29 Sep 2026 09:50 IST
+Market Inteli Assist · decis
+   detail keys ['return_pct', 'targets_hit']
+
+##### INDEX_PLAN INDEX_PLAN:NIFTY:2026-10-05 {"atr":222.89,"bearish_below":22506.35,"bullish_above":22610.6,"contracts":{"CE":{"display_name":"NIFTY 13th w OCT 22600 CE","exchange":"NFO","expiry":"2026-10-13","expiry_display":"13 Oct 2026","instrument_token":11421698,"label":"NIFTY 13th w OCT 22600 CE","lot_size":65,"option_type":"CE","strike":22600.0,"strike_display":"22600","tradingsymbol":"NIFTY26O1322600CE","underlying":"NIFTY"},"PE":{"display_name":"NIFTY 13th w OCT 22600 PE","exchange":"NFO","expiry":"2026-10-13","expiry_display":"13 Oct 2026","instrument_token":11421954,"label":"NIFTY 13th w OCT 22600 PE","lot_size":65,"option_type":"PE","strike":22600.0,"strike_display":"22600","tradingsymbol":"NIFTY26O1322600PE","underlying":"NIFTY"}},"downside":[22448,22399,22306],"previous_close":22421.95,"session":"2026-10-05","symbol":"NIFTY","upside":[22669,22718,22811]}
+Traceback (most recent call last):
+  File "/mnt/d/Projects/MarketMind/docs/audit/2026-10/tools/P/ex4.py", line 27, in <module>
+    print("\n##### APPROVED personal",r["event_id"],r["payload_json"][:1500],r["history_json"][:600])
+TypeError: 'NoneType' object is not subscriptable
+

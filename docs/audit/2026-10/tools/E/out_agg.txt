@@ -1,0 +1,1 @@
+{'5minute_cmp': 54012, '15minute_cmp': 15467}

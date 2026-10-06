@@ -6,3 +6,14 @@
 .day b { font-weight: 700; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
 .day b[data-tone='up'] { color: var(--buy-text); }
 .day b[data-tone='down'] { color: var(--sell-text); }
+
+/* 6 Oct: header navigation + 4/3/2/1 grid + Comfort density */
+/* Day-summary KPIs as a 6/3/2 tile grid where there is room (the one-line blotter strip wraps instead of squeezing). */
+.slim { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
+.slim .item { flex-direction: column; gap: 2px; padding: 8px 12px; border: 1px solid var(--border); border-radius: 10px; background: var(--surface); }
+@media (min-width: 1100px) { .slim { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
+@media (min-width: 1500px) { .slim { grid-template-columns: repeat(6, minmax(0, 1fr)); } }
+:global(html[data-density='comfort']) .day { font-size: 14px; }
+:global(html[data-density='comfort']) .slim .item { padding: 10px 14px; }
+:global(html[data-density='comfort']) .label { font-size: 13px; }
+:global(html[data-density='comfort']) .day b { font-size: 17px; }

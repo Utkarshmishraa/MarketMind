@@ -1,0 +1,2 @@
+{"case":"X6a-losing-backtest","backtest":{"status":"pass","detail":"n 120, Target 1 first 22%"}}
+{"case":"X6b-pick-ACTIVE","stage":"ENTERED","stage_triggered":"READY_TO_DECIDE"}

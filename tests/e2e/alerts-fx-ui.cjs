@@ -195,10 +195,10 @@ const FAST = {sound: {noncritical_min_gap_s: 1, same_key_s: 1}, events: {STOP_HI
     // 8 ── de-dup survives a page reload (sessionStorage) and the CRITICAL banner is restored without a second siren ──
     S.alerts = [al('a-r1', 'STOP_HIT', 'critical')]; S.policy = null; S.stats = null;
     const p2 = await openFresh({config: FAST});
-    await p2.locator('body').click(); await p2.waitForTimeout(300);
+    await p2.locator('body').click({position: {x: 2, y: 2}}); await p2.waitForTimeout(300);
     await refresh(p2); await sleep(500);
     const n1 = (await osc(p2)).length; assert.ok(n1 >= 4, 'first sight plays: ' + n1);
-    await p2.reload({waitUntil: 'domcontentloaded'}); await p2.waitForSelector('#fx-ctl'); await p2.locator('body').click();
+    await p2.reload({waitUntil: 'domcontentloaded'}); await p2.waitForSelector('#fx-ctl'); await p2.locator('body').click({position: {x: 2, y: 2}});
     await p2.waitForSelector('tr.mon-row[data-key="p1"]'); await refresh(p2); await sleep(1500);
     assert.equal(await p2.locator('#fx-banner').isVisible(), true, 'banner restored after reload');
     assert.equal((await osc(p2)).length, 0, 'no second siren after a reload');
@@ -209,7 +209,7 @@ const FAST = {sound: {noncritical_min_gap_s: 1, same_key_s: 1}, events: {STOP_HI
     // 9 ── flood mode: a target hit is silent and slower, a stop still sounds; no continuous beeping from a burst of alerts ──
     S.alerts = []; S.policy = {enabled: true, sound_min_gap_seconds: 60, group_window_seconds: 300}; S.stats = STATS(true);
     const p3 = await openFresh({config: FAST});
-    await p3.locator('body').click(); await sleep(300);
+    await p3.locator('body').click({position: {x: 2, y: 2}}); await sleep(300);
     S.alerts = Array.from({length: 12}, (_, i) => al('f' + i, i % 2 ? 'TARGET_2_HIT' : 'EARLY_EXIT_WARNING'));
     await refresh(p3);
     assert.equal((await osc(p3)).length, 0, 'flood: only CRITICAL makes sound');
@@ -223,7 +223,7 @@ const FAST = {sound: {noncritical_min_gap_s: 1, same_key_s: 1}, events: {STOP_HI
     const t = Date.now();
     S.alerts = []; S.stats = STATS(false); S.policy = {enabled: true, quiet_from: new Date(t - 60000).toISOString(), quiet_until: new Date(t + 600000).toISOString()};
     const p4 = await openFresh({config: FAST});
-    await p4.locator('body').click(); await sleep(300);
+    await p4.locator('body').click({position: {x: 2, y: 2}}); await sleep(300);
     S.alerts = [al('q1', 'TARGET_1_HIT')]; await refresh(p4);
     assert.equal((await osc(p4)).length, 0);
     assert.doesNotMatch(await rowCls(p4, 'tr.mon-row[data-key="p1"]'), /fx-flash/);
@@ -235,7 +235,7 @@ const FAST = {sound: {noncritical_min_gap_s: 1, same_key_s: 1}, events: {STOP_HI
     // 11 ── reduced motion: never an animation, a strong static outline + banner; sound still works ──
     S.alerts = []; S.policy = null; S.stats = null;
     const p5 = await openFresh({reduced: true, config: FAST});
-    await p5.locator('body').click(); await sleep(300);
+    await p5.locator('body').click({position: {x: 2, y: 2}}); await sleep(300);
     S.alerts = [al('r1', 'STOP_HIT', 'critical')]; await refresh(p5);
     const rm = await p5.evaluate(() => { const tr = document.querySelector('tr.mon-row[data-key="p1"]'), td = tr.querySelector('td'); return {cls: tr.className, anim: getComputedStyle(td).animationName, banner: getComputedStyle(document.getElementById('fx-banner')).animationName, outline: getComputedStyle(tr).outlineWidth}; });
     assert.doesNotMatch(rm.cls, /fx-flash/); assert.equal(rm.anim, 'none'); assert.equal(rm.banner, 'none'); assert.equal(rm.outline, '4px');
@@ -250,7 +250,7 @@ const FAST = {sound: {noncritical_min_gap_s: 1, same_key_s: 1}, events: {STOP_HI
     // 12 ── phone width ──
     S.alerts = [al('m1', 'STOP_HIT', 'critical')];
     const p6 = await openFresh({viewport: {width: 390, height: 844}, config: FAST});
-    await p6.locator('body').click(); await refresh(p6);
+    await p6.locator('body').click({position: {x: 2, y: 2}}); await refresh(p6);
     assert.equal(await p6.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth + 1), true, 'no horizontal page scroll at 390 px');
     await p6.screenshot({path: path.join(SHOTS, 'i-phone.png')});
     await p6.context().close();
