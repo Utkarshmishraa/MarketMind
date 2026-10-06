@@ -21,10 +21,14 @@ def calendar(tmp_path, monkeypatch):
 
 
 def test_phases():
+    # T-360 schedule: the scanner session is F&O continuous trading, 09:15-15:40 from 3 Aug 2026 (NSE/FAOP/74467)
     assert ms.scan_phase(ist(2026, 10, 6, 10)) == "session"
     assert ms.scan_phase(ist(2026, 10, 6, 9, 14)) == "idle"
-    assert ms.scan_phase(ist(2026, 10, 6, 15, 31)) == "post_close"
+    assert ms.scan_phase(ist(2026, 10, 6, 15, 31)) == "session"    # CAS era: derivatives still trade
+    assert ms.scan_phase(ist(2026, 10, 6, 15, 41)) == "post_close"
     assert ms.scan_phase(ist(2026, 10, 6, 23)) == "post_close"
+    assert ms.scan_phase(ist(2026, 7, 28, 15, 30)) == "session"    # pre-CAS era (Tue 28 Jul 2026): F&O to 15:30
+    assert ms.scan_phase(ist(2026, 7, 28, 15, 31)) == "post_close"
     assert ms.scan_phase(ist(2026, 10, 10, 11)) == "idle"      # Saturday
     assert ms.scan_phase(ist(2026, 10, 20, 11)) == "idle"      # holiday
     assert ms.scan_phase(ist(2026, 10, 20, 17)) == "idle"
@@ -41,10 +45,14 @@ def test_gate_startup_session_and_one_post_close_run():
     assert run is True                                          # startup run even on a holiday
     assert tis._scanner_should_run(ist(2026, 10, 20, 11, 2), False, None)[0] is False
     assert tis._scanner_should_run(ist(2026, 10, 6, 10), False, None)[0] is True
-    run, mark = tis._scanner_should_run(ist(2026, 10, 6, 15, 32), False, None)
+    assert tis._scanner_should_run(ist(2026, 10, 6, 15, 32), False, None) == (True, None)   # CAS era: still in session
+    run, mark = tis._scanner_should_run(ist(2026, 10, 6, 15, 42), False, None)            # after the 15:40 F&O close
     assert run is True and mark == date(2026, 10, 6)
-    assert tis._scanner_should_run(ist(2026, 10, 6, 15, 40), False, mark)[0] is False
+    assert tis._scanner_should_run(ist(2026, 10, 6, 15, 50), False, mark)[0] is False
     assert tis._scanner_should_run(ist(2026, 10, 7, 8, 0), False, mark)[0] is False
+    run, mark = tis._scanner_should_run(ist(2026, 7, 28, 15, 32), False, None)            # pre-CAS era: close 15:30
+    assert run is True and mark == date(2026, 7, 28)
+    assert tis._scanner_should_run(ist(2026, 7, 28, 15, 40), False, mark)[0] is False
 
 
 def test_loop_with_fake_clock(monkeypatch):

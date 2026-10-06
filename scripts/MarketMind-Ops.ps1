@@ -283,7 +283,7 @@ function Invoke-MmWslRootText([string]$Distro, [string]$Command) {
   try { $out = & wsl.exe -d $Distro -u root -- bash -c "source <(echo $b64 | base64 -d)" 2>&1 } finally { $ErrorActionPreference = $prev }
   return @{ code = $LASTEXITCODE; out = (($out | Out-String).Trim()) }
 }
-$script:MmWebAccessSh = '. /etc/mia/mia.conf && bash "$APP_DIR/scripts/web-access.sh"'
+$script:MmWebAccessSh = 'set -e; . /etc/mia/mia.conf; bash "$APP_DIR/scripts/web-access.sh"'
 
 function Get-MmPortProxyRows {
   foreach ($line in @(& netsh.exe interface portproxy show v4tov4 2>$null)) {
@@ -453,14 +453,14 @@ function Invoke-MmEnsureWebAccess([string]$Root, [string]$Distro = 'Ubuntu-22.04
       if ($r.code -eq 0) { & $say "[DONE] MIA allows $($lanHostAct[0].Value) (web client restarted)" 'Green'; $S.LanHost = $lanHostAct[0].Value } else { $out.Pending += "MIA did not accept the new address: $($r.out -split "`n" | Select-Object -Last 1)" }
     } elseif ($bindAct.Count) {
       $b = $wantBind
-      $cmd = 'f=/etc/mia/lan-gateway.env; [ -f "$f" ] || printf "MIA_LAN_GATEWAY_BIND=\n" > "$f"; ' +
+      $cmd = 'f=/etc/mia/lan-gateway.env; if [ ! -f "$f" ]; then printf "MIA_LAN_GATEWAY_BIND=\n" > "$f"; fi; ' +
              "if grep -q '^MIA_LAN_GATEWAY_BIND=' `"`$f`"; then sed -i 's/^MIA_LAN_GATEWAY_BIND=.*/MIA_LAN_GATEWAY_BIND=$b/' `"`$f`"; else printf 'MIA_LAN_GATEWAY_BIND=%s\n' '$b' >> `"`$f`"; fi; " +
-             'systemctl restart mia-lan-gateway.service && sleep 2 && systemctl is-active mia-lan-gateway.service'
+             'if systemctl restart mia-lan-gateway.service; then sleep 2; systemctl is-active mia-lan-gateway.service; else exit 1; fi'
       $r = Invoke-MmWslRootText $Distro $cmd
       if ($r.code -eq 0) { & $say "[DONE] gateway bind address -> '$b' (gateway restarted)" 'Green' } else { $out.Pending += "gateway bind change failed: $($r.out -split "`n" | Select-Object -Last 1)" }
     }
     if (@($wsl | Where-Object { $_.Id -eq 'gateway-start' }).Count -and -not $lanHostAct.Count) {
-      $r = Invoke-MmWslRootText $Distro 'systemctl start mia-lan-gateway.service && sleep 2 && systemctl is-active mia-lan-gateway.service'
+      $r = Invoke-MmWslRootText $Distro 'if systemctl start mia-lan-gateway.service; then sleep 2; systemctl is-active mia-lan-gateway.service; else exit 1; fi'
       if ($r.code -eq 0) { & $say '[DONE] mia-lan-gateway started' 'Green' } else { $out.Pending += 'mia-lan-gateway did not start (journalctl -u mia-lan-gateway)' }
     }
     $tailHostAct = @($wsl | Where-Object { $_.Id -eq 'tail-hosts' })

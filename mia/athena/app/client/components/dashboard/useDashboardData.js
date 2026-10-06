@@ -44,7 +44,12 @@ export function useOrchestratorIdeas() {
 export function useInsightIndices() {
   const [state, setState] = useState({data: null, error: ''});
   const load = useCallback(async () => {
-    try { setState({data: await getJson(`${ORCHESTRATOR_URL}/api/market/indices`), error: ''}); }
+    try {
+      const body = await getJson(`${ORCHESTRATOR_URL}/api/market/indices`);
+      // An unavailable provider answers 200 with status UNAVAILABLE: keep the last values and show the reason.
+      if (body?.status === 'UNAVAILABLE') { setState(previous => ({...previous, error: body.detail || 'Index feed unavailable'})); return; }
+      setState({data: body, error: ''});
+    }
     catch (error) {
       const reason = error?.name === 'AbortError' ? 'Index feed timed out' : error?.message || 'Index feed unavailable';
       setState(previous => ({...previous, error: reason}));

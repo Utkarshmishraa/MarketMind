@@ -932,12 +932,22 @@ def create_app(
     @app.get("/api/market/indices")
     async def market_indices() -> dict[str, Any]:
         """T-213: index levels, India VIX and breadth from MIA's Kite-built Insight data service (:8004), with the
-        Orchestrator's verdict (status, source timestamp, age). The dashboard index strip reads this."""
+        Orchestrator's verdict (status, source timestamp, age). The dashboard index strip reads this.
+        An unavailable provider is a state, not a failed request: HTTP 200 with status UNAVAILABLE, no index rows
+        and the reason (e.g. "Kite session expired"); dashboards show '--' (same pattern as the scanner proxy's
+        engine: UNREACHABLE)."""
         try:
             return await manager.fetch_kite_indices()
         except ProviderError as exc:
-            status_code = 502 if exc.status.value == "INVALID" else 503
-            raise HTTPException(status_code=status_code, detail=str(exc)) from exc
+            return {
+                "status": "UNAVAILABLE",
+                "provider_status": exc.status.value,
+                "detail": str(exc),
+                "source": None,
+                "indices": [],
+                "orchestrator": {"status": "UNAVAILABLE", "observed_at": None, "feed": "INSIGHT_DATA",
+                                 "label": "Kite via MIA Insight data (unavailable)", "note": str(exc)},
+            }
 
     @app.get("/api/market/quotes")
     async def market_quotes(

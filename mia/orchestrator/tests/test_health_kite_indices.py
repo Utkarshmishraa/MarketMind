@@ -159,14 +159,19 @@ def test_market_indices_name_an_expired_session(app_factory):
     app, _ = app_factory(_upstreams(indices_status=503))
     with TestClient(app) as client:
         response = client.get("/api/market/indices")
-    assert response.status_code == 503 and "Kite session expired" in response.json()["detail"]
+    # 7 Oct: an unavailable provider answers 200 with status UNAVAILABLE (a browser must not count a failed request).
+    body = response.json()
+    assert response.status_code == 200 and body["status"] == "UNAVAILABLE" and body["indices"] == []
+    assert "Kite session expired" in body["detail"] and body["orchestrator"]["status"] == "UNAVAILABLE"
 
 
 def test_market_indices_never_fall_back_to_the_remote_feed(app_factory):
     app, _ = app_factory(_upstreams(), option_base=None)
     with TestClient(app) as client:
         response = client.get("/api/market/indices")
-    assert response.status_code == 503 and "INSIGHT_OPTION_BASE_URL" in response.json()["detail"]
+    body = response.json()
+    assert response.status_code == 200 and body["status"] == "UNAVAILABLE" and body["indices"] == []
+    assert "INSIGHT_OPTION_BASE_URL" in body["detail"]
 
 
 def test_reference_pass_through_without_timestamp_is_not_verified_live(app_factory):

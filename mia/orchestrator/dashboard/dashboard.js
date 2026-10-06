@@ -40,6 +40,7 @@ function renderBankNifty(body) {
   } else { change.textContent = '—'; change.className = 'price-change'; }
   const verdict = body?.orchestrator || {};
   const box = document.getElementById('bn-quote');
+  // An unavailable provider answers 200 with status UNAVAILABLE and no rows: the dashes above stand, the reason goes in the tooltip.
   if (box) box.title = `BANK NIFTY · ${verdict.label || 'Kite via MIA Insight data'}${verdict.note ? ' · ' + verdict.note : ''}${row?.timestamp ? ' · as of ' + row.timestamp : ''}`;
 }
 setInterval(tickClock, 1000);

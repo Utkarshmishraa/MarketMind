@@ -214,15 +214,24 @@ def drive_scheduler(monkeypatch, day: date, start=(8, 0), end=(16, 0)):
     return sched, runner.runs
 
 
-def test_decision_scheduler_runs_09_00_to_15_29_on_a_trading_day(monkeypatch):
-    sched, runs = drive_scheduler(monkeypatch, TRADING)
+# T-360 (config/session_schedule.yaml): decisions follow the published INDEX continuous session. Before 3 Aug 2026 it
+# ran 09:15-15:30; from 3 Aug 2026 (NSE/CMTR/74466 closing auction 15:15-15:35, index frozen per NSE/CMTR/73362) it
+# ends at 15:15 and CLOSING_AUCTION (15:15-15:40, F&O still trading per NSE/FAOP/74467) makes no new decisions.
+PRE_CAS_TRADING = date(2026, 7, 28)     # Tuesday, era NSE-PRE-CAS (no 2026 holiday in July)
+
+
+@pytest.mark.parametrize("day,last_run,live_minutes", [
+    (TRADING, (15, 14, 30), 6 * 60),            # CAS era: last cycle 15:14:30, index close 15:15
+    (PRE_CAS_TRADING, (15, 29, 30), 6 * 60 + 15),   # pre-CAS era: unchanged 09:00-15:29:30
+])
+def test_decision_scheduler_runs_from_09_00_to_the_index_close_on_a_trading_day(monkeypatch, day, last_run, live_minutes):
+    sched, runs = drive_scheduler(monkeypatch, day)
     assert runs, "no cycles on a trading day"
-    assert runs[0] == at(TRADING, 9, 0) and runs[-1] == at(TRADING, 15, 29, 30)
-    assert all(at(TRADING, 9, 0) <= r < at(TRADING, 15, 30) for r in runs)
-    pre = [r for r in runs if r < at(TRADING, 9, 15)]
-    live = [r for r in runs if r >= at(TRADING, 9, 15)]
+    assert runs[0] == at(day, 9, 0) and runs[-1] == at(day, *last_run)
+    pre = [r for r in runs if r < at(day, 9, 15)]
+    live = [r for r in runs if r >= at(day, 9, 15)]
     assert len(pre) == 15 and {(b - a).total_seconds() for a, b in zip(pre, pre[1:])} == {60.0}   # pre-open every 60 s
-    assert len(live) == 6 * 60 * 2 + 30 and {(b - a).total_seconds() for a, b in zip(live, live[1:])} == {30.0}
+    assert len(live) == live_minutes * 2 and {(b - a).total_seconds() for a, b in zip(live, live[1:])} == {30.0}
     assert sched.session == "POST_MARKET" and "no cycles outside market hours" in sched.idle_reason
 
 
@@ -238,11 +247,22 @@ def test_decision_scheduler_is_idle_when_the_calendar_year_is_unverified(monkeyp
 
 
 @pytest.mark.parametrize("hh,mm,expected", [(8, 59, "CLOSED"), (9, 0, "PRE_MARKET"), (9, 14, "PRE_MARKET"), (9, 15, "OPENING"),
-                                            (9, 30, "ACTIVE"), (14, 59, "ACTIVE"), (15, 0, "LATE_SESSION"), (15, 20, "CLOSING"),
-                                            (15, 29, "CLOSING"), (15, 30, "POST_MARKET")])
+                                            (9, 30, "ACTIVE"), (14, 44, "ACTIVE"), (14, 45, "LATE_SESSION"), (15, 4, "LATE_SESSION"),
+                                            (15, 5, "CLOSING"), (15, 14, "CLOSING"), (15, 15, "CLOSING_AUCTION"),
+                                            (15, 39, "CLOSING_AUCTION"), (15, 40, "POST_MARKET")])
 def test_session_engine_boundaries(hh, mm, expected):
+    # CAS era (6 Oct 2026): index close 15:15 (late = close-30, closing = close-10), F&O close 15:40 ends the auction phase
     from orchestrator.session import MarketSessionEngine
     assert MarketSessionEngine().current_session(at(TRADING, hh, mm)).value == expected
+
+
+@pytest.mark.parametrize("hh,mm,expected", [(8, 59, "CLOSED"), (9, 0, "PRE_MARKET"), (9, 15, "OPENING"), (9, 30, "ACTIVE"),
+                                            (14, 59, "ACTIVE"), (15, 0, "LATE_SESSION"), (15, 20, "CLOSING"),
+                                            (15, 29, "CLOSING"), (15, 30, "POST_MARKET")])
+def test_session_engine_boundaries_before_the_closing_auction(hh, mm, expected):
+    # pre-CAS era keeps the old fixed table exactly (no CLOSING_AUCTION phase: index and F&O both closed at 15:30)
+    from orchestrator.session import MarketSessionEngine
+    assert MarketSessionEngine().current_session(at(PRE_CAS_TRADING, hh, mm)).value == expected
 
 
 # ------------------------------------------------------------------------------------------------ picks board
@@ -329,8 +349,10 @@ def last_completed(now: datetime) -> date:
 
 
 @pytest.mark.parametrize("now,expected", [
-    (at(TRADING, 15, 29), date(2026, 10, 5)),       # before the close: yesterday's session is the last completed one
-    (at(TRADING, 15, 30), TRADING),                 # at the close today's scan becomes due
+    (at(TRADING, 15, 34), date(2026, 10, 5)),       # CAS era: official close known 15:35 (auction matching ends)
+    (at(TRADING, 15, 35), TRADING),                 # at the official close today's scan becomes due
+    (at(PRE_CAS_TRADING, 15, 29), date(2026, 7, 27)),   # pre-CAS era: official close 15:30
+    (at(PRE_CAS_TRADING, 15, 30), PRE_CAS_TRADING),
     (at(WEEKEND, 11, 0), date(2026, 10, 9)),        # Saturday -> Friday
     (at(date(2026, 10, 5), 8, 0), date(2026, 10, 1)),   # Mon after a Friday holiday (2 Oct) -> Thu
     (at(HOLIDAY, 16, 0), date(2026, 10, 19)),       # a holiday never counts as a completed session
@@ -375,11 +397,14 @@ def engine_calendar() -> dict:
 
 
 @pytest.mark.parametrize("day,hh,mm,ss,expected", [
-    ("trading", 9, 14, 59, False), ("trading", 9, 15, 0, True), ("trading", 12, 0, 0, True), ("trading", 15, 29, 59, True),
-    ("trading", 15, 30, 0, False), ("weekend", 11, 0, 0, False), ("holiday", 11, 0, 0, False)])
+    ("trading", 9, 14, 59, False), ("trading", 9, 15, 0, True), ("trading", 12, 0, 0, True), ("trading", 15, 14, 59, True),
+    ("trading", 15, 15, 0, False),            # CAS era: F&O-stock continuous session ends 15:15 (auction is not continuous)
+    ("pre_cas", 15, 29, 59, True), ("pre_cas", 15, 30, 0, False),   # pre-CAS era: 09:15-15:30
+    ("weekend", 11, 0, 0, False), ("holiday", 11, 0, 0, False)])
 def test_scanner_session_open_flag(day, hh, mm, ss, expected):
     service = engine_mod()
-    assert service.session_open(at(DAYS[day], hh, mm, ss), engine_calendar()) is expected
+    when = PRE_CAS_TRADING if day == "pre_cas" else DAYS[day]
+    assert service.session_open(at(when, hh, mm, ss), engine_calendar()) is expected
 
 
 def test_engine_session_loop_opens_at_watch_from_and_closes_once_at_idle_after():
@@ -455,11 +480,14 @@ def test_engine_session_loop_late_launch_starts_the_session_at_once_and_after_id
 
 # ------------------------------------------------------------------------------------------------ insight minute recorder
 @pytest.mark.parametrize("day,hh,mm,expected", [
-    ("trading", 9, 14, False), ("trading", 9, 15, True), ("trading", 15, 30, True), ("trading", 15, 31, False),
+    ("trading", 9, 14, False), ("trading", 9, 15, True), ("trading", 15, 30, True), ("trading", 15, 39, True),
+    ("trading", 15, 40, False),               # CAS era: F&O (option chain) trades 09:15-15:40 (NSE/FAOP/74467)
+    ("pre_cas", 15, 29, True), ("pre_cas", 15, 30, False),   # pre-CAS era: F&O 09:15-15:30, end-exclusive
     ("weekend", 11, 0, False), ("holiday", 11, 0, False)])
 def test_insight_snapshot_recorder_gate(day, hh, mm, expected):
     chain = pytest.importorskip("insight_data.chain")
-    assert chain.market_session(at(DAYS[day], hh, mm))["is_market_open"] is expected
+    when = PRE_CAS_TRADING if day == "pre_cas" else DAYS[day]
+    assert chain.market_session(at(when, hh, mm))["is_market_open"] is expected
 
 
 # ------------------------------------------------------------------------------------------------ alerts quiet window
