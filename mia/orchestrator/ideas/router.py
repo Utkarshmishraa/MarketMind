@@ -356,6 +356,25 @@ def build_router(config, service: IdeasService, live: IdeaStore) -> APIRouter:
         except Exception:  # noqa: BLE001 - the cards load without it
             return None
 
+    def _attach_rr(item: dict, subject: dict, risk: dict) -> None:
+        """T-349: the card shows reward:risk on the SAME basis the gate used (risk.yaml entry.rr_basis), additively."""
+        from orchestrator import reward_risk
+        from orchestrator.ideas import risk_gate
+        try:
+            entry_cfg = risk.get("entry") or {}
+            levels = risk_gate._levels(subject, "risk_reward")
+            if isinstance(levels, dict):
+                return
+            basis = reward_risk.basis_of(entry_cfg)
+            m = reward_risk.measure(levels[0], levels[1], subject.get("targets"), basis)
+            rs = m["rs"] + [None] * (3 - len(m["rs"]))
+            item["rr_basis"] = basis
+            item["reward_risk"] = m["value"]
+            item["rr_used"] = m["used"]
+            item["rr_t1"], item["rr_t2"], item["rr_t3"] = rs[0], rs[1], rs[2]
+        except Exception:  # noqa: BLE001 - display only; the gate verdict is unaffected
+            pass
+
     async def annotate_gate(store: IdeaStore, items: list[dict], mode: str) -> None:
         """T-181 phase 1: add item["risk_gate"] (PASS / BLOCK / UNAVAILABLE / N/A) to idea items. Never hides one,
         and a failure here only marks the verdict UNAVAILABLE; the inbox always loads."""
@@ -418,6 +437,7 @@ def build_router(config, service: IdeasService, live: IdeaStore) -> APIRouter:
                         context["day_state_reason"] = (f"idea_gate.daily_loss_source.{mode} not configured"
                                                        if source is None else "today's realised loss is unknown")
                     item["risk_gate"] = risk_gate.evaluate(subject, context, risk)
+                    _attach_rr(item, subject, risk)
                     _flag_invalid_levels(item, subject, idea)
                     if item.get("status") == "PENDING_APPROVAL" and subject.get("event_type") in set(gate.get("entry_events") or []):
                         sizing_budget = sizing_budget or await _sizing_budget(risk)   # T-323: display only, never decides
@@ -662,6 +682,7 @@ def build_router(config, service: IdeasService, live: IdeaStore) -> APIRouter:
         limits = {"max_daily_loss_rupees": (risk.get("trading") or {}).get("max_daily_loss_rupees"),
                   "max_risk_per_trade_rupees": (risk.get("trading") or {}).get("max_risk_per_trade_rupees"),
                   "min_risk_reward": (risk.get("entry") or {}).get("min_risk_reward"),
+                  "rr_basis": (risk.get("entry") or {}).get("rr_basis") or "t1",
                   "mode": risk.get("mode"), "idea_gate": risk.get("idea_gate"), "config_version": risk_version}
         # T-225: the backtest gate block (mode shadow: the card shows each event's stored verdict; nothing re-decides it)
         gate = risk.get("backtest_gate") if isinstance(risk.get("backtest_gate"), dict) else None

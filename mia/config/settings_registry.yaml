@@ -244,6 +244,21 @@ settings:
   status: UNVALIDATED
   decided_by: ARCHITECT
   how_to_change: 'Changes are checked and logged: ask your developer or assistant to make the change.'
+- id: rules.rr_basis
+  group: rules
+  source:
+    kind: yaml
+    file: mia/config/risk.yaml
+    path: entry.rr_basis
+  default: t2
+  label: Which target the reward-to-risk gate measures
+  meaning: 't1 measures to the first target (1.0R on option cards, so none passes 1.5), t2 to the second target (1.5R, equality passes), blended is the mean of the available targets. Advisor decision of 6 Oct 2026, T-349. A missing T2 falls back to the highest available target and the card says so.'
+  unit: choice
+  range: t1 | t2 | blended
+  risk_class: TRADING_RULE
+  status: UNVALIDATED
+  decided_by: ARCHITECT
+  how_to_change: 'Changes are checked and logged: ask your developer or assistant to make the change.'
 - id: rules.max_entry_distance_pct
   group: rules
   source:
@@ -822,6 +837,91 @@ settings:
   status: UNCALIBRATED
   decided_by: ARCHITECT
   how_to_change: 'Changes are checked and logged: ask your developer or assistant to make the change.'
+- id: rules.nifty_weekly_enabled
+  group: rules
+  source:
+    kind: yaml
+    file: mia/config/risk.yaml
+    path: option_quality.nifty_weekly.enabled
+  default: false
+  label: NIFTY weekly liquidity limits on
+  meaning: 'Switch for the separate NIFTY-index weekly option limits (nothing reads them while off). UNVERIFIED practitioner rule of thumb (advisor, 6 Oct 2026); disabled until live evidence, T-345.'
+  unit: switch
+  range: true/false
+  risk_class: TRADING_RULE
+  status: UNVALIDATED
+  decided_by: ARCHITECT
+  how_to_change: 'Changes are checked and logged: ask your developer or assistant to make the change.'
+- id: rules.nifty_weekly_min_volume_lots
+  group: rules
+  source:
+    kind: yaml
+    file: mia/config/risk.yaml
+    path: option_quality.nifty_weekly.min_volume_lots
+  default: 1000
+  label: NIFTY weekly smallest volume
+  meaning: 'Proposed minimum day volume in lots for NIFTY ATM +/- 2 strikes. UNVERIFIED practitioner rule of thumb (advisor, 6 Oct 2026); disabled until live evidence, T-345.'
+  unit: lots
+  range: 100-50000
+  risk_class: TRADING_RULE
+  status: UNVALIDATED
+  decided_by: ARCHITECT
+  how_to_change: 'Changes are checked and logged: ask your developer or assistant to make the change.'
+- id: rules.nifty_weekly_min_oi_lots
+  group: rules
+  source:
+    kind: yaml
+    file: mia/config/risk.yaml
+    path: option_quality.nifty_weekly.min_oi_lots
+  default: 5000
+  label: NIFTY weekly smallest open interest
+  meaning: 'Proposed minimum open interest in lots for NIFTY ATM +/- 2 strikes. UNVERIFIED practitioner rule of thumb (advisor, 6 Oct 2026); disabled until live evidence, T-345.'
+  unit: lots
+  range: 500-200000
+  risk_class: TRADING_RULE
+  status: UNVALIDATED
+  decided_by: ARCHITECT
+  how_to_change: 'Changes are checked and logged: ask your developer or assistant to make the change.'
+- id: rules.nifty_weekly_max_spread_pct
+  group: rules
+  source:
+    kind: yaml
+    file: mia/config/risk.yaml
+    path: option_quality.nifty_weekly.max_spread_pct
+  default: 1.0
+  label: NIFTY weekly widest spread
+  meaning: 'Proposed maximum bid-ask spread as percent of premium for NIFTY weekly options. UNVERIFIED practitioner rule of thumb (advisor, 6 Oct 2026); disabled until live evidence, T-345.'
+  unit: percent
+  range: 0.2-3.0
+  risk_class: TRADING_RULE
+  status: UNVALIDATED
+  decided_by: ARCHITECT
+  how_to_change: 'Changes are checked and logged: ask your developer or assistant to make the change.'
+- id: rules.costs_futures
+  group: rules
+  source:
+    kind: yaml
+    file: mia/config/costs.yaml
+    path: futures
+  default:
+    brokerage:
+      pct_per_order: 0.03
+      cap_rupees_per_order: 20
+      orders_per_round_trip: 2
+    stt_sell_pct: 0.05
+    nse_txn_pct: 0.00183
+    sebi_rupees_per_crore: 10
+    stamp_buy_pct: 0.002
+    ipft_rupees_per_crore: 0.01
+    gst_pct: 18
+  label: Futures costs
+  meaning: Zerodha futures tariff read on 6 Oct 2026 (T-349). Data only for now, nothing reads this block yet.
+  unit: block
+  range: percent / rupees
+  risk_class: TRADING_RULE
+  status: UNVALIDATED
+  decided_by: ARCHITECT
+  how_to_change: 'Changes are checked and logged: ask your developer or assistant to make the change.'
 - id: rules.costs_equity_intraday
   group: rules
   source:
@@ -835,7 +935,7 @@ settings:
       orders_per_round_trip: 2
     stt_sell_pct: 0.025
     stt_buy_pct: 0.0
-    nse_txn_pct: 0.00297
+    nse_txn_pct: 0.00307
     sebi_rupees_per_crore: 10
     stamp_buy_pct: 0.003
     dp_rupees_per_sell: 0

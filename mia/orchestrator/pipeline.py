@@ -265,9 +265,12 @@ async def run_analysis(
             metrics = option_metrics(oi_payload, atm_strike, bias_side, symbol=option_symbol, now=now,
                                      freshness_seconds=settings.freshness_seconds, contract_facts=facts,
                                      atm_window=_payload_atm_window(oi_payload, atm_strike))
-            option_oi, option_volume = metrics['open_interest'], metrics['volume']
+            # T-345: Insight reports UNITS (contracts x lot); risk.yaml limits are in LOTS. A missing lot size makes
+            # both None, which the risk engine reads as unavailable (fail-safe), as before.
+            option_oi, option_volume = units_to_lots(metrics['open_interest'], facts.lot_size), units_to_lots(metrics['volume'], facts.lot_size)
             option_premium, option_spread_pct = metrics['premium'], metrics['bid_ask_spread_pct']
-            option_evidence = {'status': 'VALID', **metrics}
+            option_evidence = {'status': 'VALID', **metrics, 'lot_size': facts.lot_size,
+                               'open_interest_lots': option_oi, 'volume_lots': option_volume}
         except (ProviderError, ValueError, TypeError, KeyError) as exc:
             option_evidence = {'status': 'UNAVAILABLE', 'reason': str(exc)}
             if option_blocks:
@@ -397,6 +400,15 @@ def _payload_atm_window(payload, atm_strike) -> int:
     if window < 1:
         raise ValueError('Insight option chain has no strikes on both sides of the ATM strike')
     return window
+
+
+def units_to_lots(units, lot_size) -> float | None:
+    """Insight volume/OI are in units (contracts x lot size); the risk limits are in lots. None when unknown."""
+    if isinstance(units, bool) or not isinstance(units, (int, float)):
+        return None
+    if isinstance(lot_size, bool) or not isinstance(lot_size, (int, float)) or lot_size <= 0:
+        return None
+    return float(units) / lot_size
 
 
 def _positive(value) -> float | None:

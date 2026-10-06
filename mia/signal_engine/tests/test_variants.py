@@ -182,3 +182,17 @@ def test_import_boundary_and_no_order_calls():
             mods.append(n.module or "")
     assert not any(m.split(".")[0] in ("replay_lab", "orchestrator", "athena") for m in mods)
     assert not any(w in src for w in ("place_order", "modify_order", "cancel_order"))
+
+
+def test_strict_split_is_chronological_and_clean():
+    days = [f"2026-09-{d:02d}" for d in range(1, 31)] + ["2026-10-01", "2026-10-02", "2026-10-05"]
+    val = {"split": {"calibration_sessions": ["2026-09-29", "2026-09-30", "2026-10-01"]}}
+    dev, hold = v.strict_split(days, val, 8)
+    cal = set(val["split"]["calibration_sessions"])
+    assert not set(dev) & set(hold)
+    assert min(hold) > max(dev)
+    assert not set(hold) & cal
+    assert hold == ["2026-10-02", "2026-10-05"]          # only two non-calibration sessions exist after calibration
+    assert set(dev) | set(hold) == set(days)
+    dev2, hold2 = v.strict_split(days[:20], {"split": {"calibration_sessions": []}}, 8)
+    assert len(hold2) == 8 and min(hold2) > max(dev2)

@@ -1,6 +1,6 @@
 # Signal engine variants: exits, selection, vehicle (T-316) - REPLAY, UNPROVEN, observe-only
 
-> **Status: REPLAY data on about two months of one market regime. Not live recommendations. Nothing here is promoted, enabled or changed: the engine stays in observe mode and the backtest gate stays shadow. Every variant and parameter was fixed in `mia/config/signal_variants.yaml` (sha256 `0bc9cfa97bc1f35a`) before any result was read; nothing was tuned. The option leg is MODELLED, never real premiums.**
+> **Status: REPLAY data on about two months of one market regime. Not live recommendations. Nothing here is promoted, enabled or changed: the engine stays in observe mode and the backtest gate stays shadow. Every variant and parameter was fixed in `mia/config/signal_variants.yaml` (sha256 `2c30273dcd9319bb`) before any result was read; nothing was tuned. The option leg is MODELLED, never real premiums.**
 
 ## 1. Verdict (computed from the data below)
 
@@ -8,25 +8,25 @@
 
 | Variant (selection @ exit) | Verdict | n dev | Net R dev | n held-out | Net R held-out | Held-out 95% CI | Holm p (held-out) |
 |---|---|---|---|---|---|---|---|
-| `all @ fixed_1r` | negative | 909 | -0.565 | 232 | -0.545 | [-0.611, -0.475] | 1.0000 |
-| `all @ fixed_2r` | negative | 909 | -0.546 | 232 | -0.520 | [-0.620, -0.403] | 1.0000 |
-| `all @ fixed_3r` | negative | 909 | -0.539 | 232 | -0.513 | [-0.624, -0.377] | 1.0000 |
-| `all @ chandelier` | negative | 909 | -0.537 | 232 | -0.480 | [-0.612, -0.299] | 1.0000 |
-| `all @ swing_trail` | negative | 909 | -0.515 | 232 | -0.502 | [-0.639, -0.323] | 1.0000 |
-| `all @ partial_trail` | negative | 909 | -0.574 | 232 | -0.541 | [-0.621, -0.445] | 1.0000 |
-| `all @ time_exit` | negative | 909 | -0.530 | 232 | -0.486 | [-0.610, -0.318] | 1.0000 |
-| `rvol_1_5 @ fixed_1r` | no edge (n < 30: not testable) | 115 | -0.332 | 28 | -0.349 | [-0.742, -0.120] | 1.0000 |
-| `rvol_1_5 @ chandelier` | no edge (n < 30: not testable) | 115 | -0.318 | 28 | -0.263 | [-0.652, +0.000] | 1.0000 |
-| `rvol_2_0 @ fixed_1r` | no edge (n < 30: not testable) | 54 | -0.340 | 18 | -0.650 | [-1.000, -0.342] | 1.0000 |
-| `rvol_2_0 @ chandelier` | no edge (n < 30: not testable) | 54 | -0.312 | 18 | -0.647 | [-0.929, -0.396] | 1.0000 |
-| `first_90m @ fixed_1r` | no edge (n < 30: not testable) | 99 | -0.400 | 27 | -0.410 | [-0.628, -0.249] | 1.0000 |
-| `first_90m @ chandelier` | no edge (n < 30: not testable) | 99 | -0.271 | 27 | -0.352 | [-0.664, -0.037] | 1.0000 |
-| `index_trend @ fixed_1r` | negative | 515 | -0.609 | 131 | -0.437 | [-0.563, -0.331] | 1.0000 |
-| `index_trend @ chandelier` | negative | 515 | -0.594 | 131 | -0.303 | [-0.509, -0.035] | 1.0000 |
-| `cost_to_risk @ fixed_1r` | negative | 103 | -0.259 | 36 | -0.446 | [-0.613, -0.302] | 1.0000 |
-| `cost_to_risk @ chandelier` | negative | 103 | -0.193 | 36 | -0.298 | [-0.485, -0.049] | 1.0000 |
-| `stack @ fixed_1r` | no edge (n < 30: not testable) | 13 | -0.194 | 5 | +0.056 | [-0.422, +0.537] | 1.0000 |
-| `stack @ chandelier` | no edge (n < 30: not testable) | 13 | -0.022 | 5 | +0.235 | [-0.654, +1.814] | 1.0000 |
+| `all @ fixed_1r` | no edge (n < 30: not testable) | 1123 | -0.563 | 18 | -0.442 | [-0.442, -0.442] | 1.0000 |
+| `all @ fixed_2r` | no edge (n < 30: not testable) | 1123 | -0.543 | 18 | -0.390 | [-0.390, -0.390] | 1.0000 |
+| `all @ fixed_3r` | no edge (n < 30: not testable) | 1123 | -0.535 | 18 | -0.460 | [-0.460, -0.460] | 1.0000 |
+| `all @ chandelier` | no edge (n < 30: not testable) | 1123 | -0.525 | 18 | -0.524 | [-0.524, -0.524] | 1.0000 |
+| `all @ swing_trail` | no edge (n < 30: not testable) | 1123 | -0.514 | 18 | -0.416 | [-0.416, -0.416] | 1.0000 |
+| `all @ partial_trail` | no edge (n < 30: not testable) | 1123 | -0.568 | 18 | -0.505 | [-0.505, -0.505] | 1.0000 |
+| `all @ time_exit` | no edge (n < 30: not testable) | 1123 | -0.522 | 18 | -0.460 | [-0.460, -0.460] | 1.0000 |
+| `rvol_1_5 @ fixed_1r` | no edge (n < 30: not testable) | 138 | -0.332 | 5 | -0.416 | [-0.416, -0.416] | 1.0000 |
+| `rvol_1_5 @ chandelier` | no edge (n < 30: not testable) | 138 | -0.315 | 5 | -0.094 | [-0.094, -0.094] | 1.0000 |
+| `rvol_2_0 @ fixed_1r` | no edge (n < 30: not testable) | 70 | -0.391 | 2 | -1.345 | [-1.345, -1.345] | 1.0000 |
+| `rvol_2_0 @ chandelier` | no edge (n < 30: not testable) | 70 | -0.373 | 2 | -1.189 | [-1.189, -1.189] | 1.0000 |
+| `first_90m @ fixed_1r` | no edge (n < 30: not testable) | 123 | -0.395 | 3 | -0.675 | [-0.675, -0.675] | 1.0000 |
+| `first_90m @ chandelier` | no edge (n < 30: not testable) | 123 | -0.267 | 3 | -1.158 | [-1.158, -1.158] | 1.0000 |
+| `index_trend @ fixed_1r` | no edge (n < 30: not testable) | 643 | -0.573 | 3 | -0.753 | [-0.753, -0.753] | 1.0000 |
+| `index_trend @ chandelier` | no edge (n < 30: not testable) | 643 | -0.533 | 3 | -0.942 | [-0.942, -0.942] | 1.0000 |
+| `cost_to_risk @ fixed_1r` | no edge (n < 30: not testable) | 136 | -0.292 | 3 | -0.988 | [-0.988, -0.988] | 1.0000 |
+| `cost_to_risk @ chandelier` | no edge (n < 30: not testable) | 136 | -0.213 | 3 | -0.559 | [-0.559, -0.559] | 1.0000 |
+| `stack @ fixed_1r` | no edge (n < 30: not testable) | 18 | -0.125 | 0 | n/a | n/a | 1.0000 |
+| `stack @ chandelier` | no edge (n < 30: not testable) | 18 | +0.049 | 0 | n/a | n/a | 1.0000 |
 
 ## 2. What was run (fixed up front)
 
@@ -35,8 +35,7 @@
 - **Exits:** `fixed_1r` = {'kind': 'target', 'r': 1.0}; `fixed_2r` = {'kind': 'target', 'r': 2.0}; `fixed_3r` = {'kind': 'target', 'r': 3.0}; `chandelier` = {'kind': 'chandelier', 'atr_period': 22, 'atr_mult': 3.0}; `swing_trail` = {'kind': 'swing_trail', 'fractal_bars': 2}; `partial_trail` = {'kind': 'partial_trail', 'partial_r': 1.0, 'partial_fraction': 0.5, 'atr_period': 22, 'atr_mult': 3.0}; `time_exit` = {'kind': 'time'}.
 - **Selection:** `rvol_1_5` = {'kind': 'rvol_min', 'value': 1.5}; `rvol_2_0` = {'kind': 'rvol_min', 'value': 2.0}; `first_90m` = {'kind': 'window_end', 'value': '10:45'}; `index_trend` = {'kind': 'index_aligned', 'index': 'NIFTY 50'}; `cost_to_risk` = {'kind': 'cost_r_max', 'value': 0.25}; `stack` = {'kind': 'all_of', 'of': ['rvol_1_5', 'first_90m', 'index_trend']}; each is evaluated under `fixed_1r`, `chandelier`. India VIX / volatility regime: not tested - no VIX series in the cached history (no proxy invented).
 - **Costs (underlying), `costs.yaml` `equity_intraday` as_of `2026-10-05`, hash `e88ca28c82ff`:** brokerage 0.03% per order capped at Rs 20, STT 0.025% sell, exchange 0.00297%, SEBI Rs 10/crore, stamp 0.003% buy, GST 18%, slippage 0.05% per side (UNCALIBRATED; the equity tariff was recalled, not re-fetched). Units = floor(Rs 100,000 / entry); cost in R = cost / (units x R). A partial exit is costed as two round trips.
-- **COMMITTEE NOTE (6 Oct, review 20-committee2-trading.md):** the two date ranges below overlap as printed (development ends 2026-10-01, held out starts 2026-09-18) and the three calibration sessions 2026-09-29, 2026-09-30 and 2026-10-01 appear in both. The signals themselves are partitioned (909 + 232 = 1141, none counted twice), but the held-out result must be treated as CONTAMINATED by sessions that were seen when the rules were calibrated. Every cell is negative or untestable either way, so the verdict (nothing qualifies) does not change; a clean chronological split with the held-out sessions after every calibration session must be re-run before any positive claim (T-346).
-- **Split:** development 35 sessions (2026-08-04 to 2026-10-01); held out 8 sessions (2026-09-18 to 2026-10-05); calibration sessions 2026-09-29, 2026-09-30, 2026-10-01 can never be held out. The held-out period is evaluated once, here.
+- **Split:** development 42 sessions (2026-08-04 to 2026-10-01); held out 1 sessions (2026-10-05 to 2026-10-05); calibration sessions 2026-09-29, 2026-09-30, 2026-10-01 can never be held out; held-out = the last N sessions strictly after every calibration and development session (T-346), so the ranges never overlap. The held-out period is evaluated once, here.
 - **Statistics:** Wilson 95% for win rates; session-clustered bootstrap (4000 resamples, seed 20261016) for mean net R: 95% interval, plus the Bonferroni-adjusted interval at level 1 - 0.05/19. One-sided p ('net expectancy <= 0'), Holm over all 19 variants, separately for development and held-out. Signals of one session are correlated; intervals remain optimistic about independence.
 
 ## 3. Break-even arithmetic (why wider targets can help, and why they still need a real win rate)
@@ -58,73 +57,71 @@ The catch: a wider target is also hit less often. Whether it pays depends on the
 
 | Variant | n | Sessions | Win rate [Wilson 95%] | Avg win R | Avg loss R | Break-even win rate | Gross R | Cost R | Net R | Net R 95% CI | Bonferroni CI | Holm p | Net Rs/trade |
 |---|---|---|---|---|---|---|---|---|---|---|---|---|---|
-| `all @ fixed_1r` | 909 | 35 | 44.6% [41.4% - 47.8%] | +0.75 | 0.74 | 82.6% | -0.075 | 0.490 | -0.565 | [-0.639, -0.487] | [-0.678, -0.442] | 1.0000 | -206 |
-| `all @ fixed_2r` | 909 | 35 | 40.7% [37.6% - 43.9%] | +0.94 | 0.74 | 73.3% | -0.056 | 0.490 | -0.546 | [-0.643, -0.439] | [-0.685, -0.383] | 1.0000 | -200 |
-| `all @ fixed_3r` | 909 | 35 | 40.3% [37.1% - 43.5%] | +0.97 | 0.74 | 71.8% | -0.049 | 0.490 | -0.539 | [-0.644, -0.422] | [-0.692, -0.342] | 1.0000 | -200 |
-| `all @ chandelier` | 909 | 35 | 38.8% [35.7% - 42.0%] | +0.90 | 0.65 | 73.3% | -0.047 | 0.490 | -0.537 | [-0.636, -0.417] | [-0.677, -0.349] | 1.0000 | -195 |
-| `all @ swing_trail` | 909 | 35 | 38.8% [35.7% - 42.0%] | +0.91 | 0.62 | 72.6% | -0.025 | 0.490 | -0.515 | [-0.609, -0.405] | [-0.655, -0.343] | 1.0000 | -186 |
-| `all @ partial_trail` | 909 | 35 | 44.6% [41.4% - 47.8%] | +0.77 | 0.74 | 82.7% | -0.067 | 0.507 | -0.574 | [-0.659, -0.479] | [-0.702, -0.402] | 1.0000 | -212 |
-| `all @ time_exit` | 909 | 35 | 40.2% [37.0% - 43.4%] | +1.00 | 0.74 | 70.7% | -0.040 | 0.490 | -0.530 | [-0.645, -0.399] | [-0.696, -0.331] | 1.0000 | -196 |
-| `rvol_1_5 @ fixed_1r` | 115 | 34 | 49.6% [40.6% - 58.6%] | +0.83 | 0.76 | 70.4% | +0.032 | 0.363 | -0.332 | [-0.482, -0.177] | [-0.562, -0.074] | 1.0000 | -180 |
-| `rvol_1_5 @ chandelier` | 115 | 34 | 41.7% [33.1% - 50.9%] | +1.03 | 0.66 | 60.6% | +0.046 | 0.363 | -0.318 | [-0.520, -0.097] | [-0.617, +0.053] | 1.0000 | -153 |
-| `rvol_2_0 @ fixed_1r` | 54 | 27 | 48.1% [35.4% - 61.1%] | +0.81 | 0.76 | 69.8% | -0.007 | 0.333 | -0.340 | [-0.551, -0.135] | [-0.660, -0.033] | 1.0000 | -140 |
-| `rvol_2_0 @ chandelier` | 54 | 27 | 38.9% [27.0% - 52.2%] | +1.06 | 0.64 | 57.3% | +0.021 | 0.333 | -0.312 | [-0.544, -0.046] | [-0.640, +0.152] | 1.0000 | -150 |
-| `first_90m @ fixed_1r` | 99 | 32 | 43.4% [34.1% - 53.3%] | +0.91 | 0.88 | 65.8% | -0.106 | 0.294 | -0.400 | [-0.567, -0.218] | [-0.650, -0.117] | 1.0000 | -241 |
-| `first_90m @ chandelier` | 99 | 32 | 35.4% [26.6% - 45.2%] | +1.26 | 0.65 | 49.6% | +0.023 | 0.294 | -0.271 | [-0.497, +0.016] | [-0.593, +0.157] | 1.0000 | -181 |
-| `index_trend @ fixed_1r` | 515 | 35 | 41.9% [37.8% - 46.2%] | +0.75 | 0.72 | 83.2% | -0.105 | 0.504 | -0.609 | [-0.718, -0.488] | [-0.775, -0.432] | 1.0000 | -223 |
-| `index_trend @ chandelier` | 515 | 35 | 35.7% [31.7% - 40.0%] | +0.92 | 0.65 | 73.7% | -0.090 | 0.504 | -0.594 | [-0.741, -0.418] | [-0.792, -0.319] | 1.0000 | -204 |
-| `cost_to_risk @ fixed_1r` | 103 | 34 | 47.6% [38.2% - 57.1%] | +0.67 | 0.73 | 66.0% | -0.063 | 0.196 | -0.259 | [-0.413, -0.111] | [-0.517, -0.044] | 1.0000 | -253 |
-| `cost_to_risk @ chandelier` | 103 | 34 | 42.7% [33.6% - 52.4%] | +0.73 | 0.54 | 57.9% | +0.003 | 0.196 | -0.193 | [-0.361, -0.012] | [-0.444, +0.087] | 1.0000 | -170 |
-| `stack @ fixed_1r` | 13 | 11 | 53.8% [29.1% - 76.8%] | +0.88 | 0.91 | 64.7% | +0.058 | 0.252 | -0.194 | [-0.732, +0.368] | [-0.981, +0.587] | 1.0000 | -44 |
-| `stack @ chandelier` | 13 | 11 | 46.2% [23.2% - 70.9%] | +0.99 | 0.42 | 47.7% | +0.230 | 0.252 | -0.022 | [-0.522, +0.659] | [-0.695, +1.098] | 1.0000 | +12 |
+| `all @ fixed_1r` | 1123 | 42 | 44.4% [41.6% - 47.4%] | +0.74 | 0.73 | 82.7% | -0.074 | 0.489 | -0.563 | [-0.625, -0.500] | [-0.658, -0.462] | 1.0000 | -212 |
+| `all @ fixed_2r` | 1123 | 42 | 40.8% [37.9% - 43.7%] | +0.92 | 0.73 | 73.6% | -0.055 | 0.489 | -0.543 | [-0.624, -0.454] | [-0.663, -0.392] | 1.0000 | -205 |
+| `all @ fixed_3r` | 1123 | 42 | 40.3% [37.5% - 43.2%] | +0.96 | 0.73 | 72.0% | -0.046 | 0.489 | -0.535 | [-0.625, -0.437] | [-0.668, -0.380] | 1.0000 | -206 |
+| `all @ chandelier` | 1123 | 42 | 38.6% [35.8% - 41.4%] | +0.93 | 0.64 | 72.1% | -0.037 | 0.489 | -0.525 | [-0.611, -0.425] | [-0.651, -0.363] | 1.0000 | -196 |
+| `all @ swing_trail` | 1123 | 42 | 38.4% [35.6% - 41.3%] | +0.91 | 0.61 | 72.1% | -0.025 | 0.489 | -0.514 | [-0.596, -0.420] | [-0.637, -0.367] | 1.0000 | -192 |
+| `all @ partial_trail` | 1123 | 42 | 44.4% [41.6% - 47.4%] | +0.77 | 0.73 | 82.4% | -0.062 | 0.506 | -0.568 | [-0.639, -0.489] | [-0.676, -0.438] | 1.0000 | -216 |
+| `all @ time_exit` | 1123 | 42 | 40.2% [37.4% - 43.1%] | +1.00 | 0.73 | 70.5% | -0.034 | 0.489 | -0.522 | [-0.618, -0.418] | [-0.666, -0.351] | 1.0000 | -201 |
+| `rvol_1_5 @ fixed_1r` | 138 | 41 | 49.3% [41.1% - 57.5%] | +0.80 | 0.72 | 71.2% | +0.029 | 0.361 | -0.332 | [-0.475, -0.191] | [-0.559, -0.126] | 1.0000 | -193 |
+| `rvol_1_5 @ chandelier` | 138 | 41 | 41.3% [33.4% - 49.6%] | +1.00 | 0.62 | 60.7% | +0.046 | 0.361 | -0.315 | [-0.493, -0.115] | [-0.604, +0.009] | 1.0000 | -162 |
+| `rvol_2_0 @ fixed_1r` | 70 | 34 | 45.7% [34.6% - 57.3%] | +0.74 | 0.72 | 72.5% | -0.055 | 0.336 | -0.391 | [-0.573, -0.210] | [-0.665, -0.129] | 1.0000 | -208 |
+| `rvol_2_0 @ chandelier` | 70 | 34 | 35.7% [25.5% - 47.4%] | +0.98 | 0.60 | 59.2% | -0.037 | 0.336 | -0.373 | [-0.570, -0.156] | [-0.655, -0.023] | 1.0000 | -214 |
+| `first_90m @ fixed_1r` | 123 | 39 | 43.1% [34.7% - 51.9%] | +0.91 | 0.87 | 65.3% | -0.105 | 0.290 | -0.395 | [-0.542, -0.246] | [-0.609, -0.168] | 1.0000 | -267 |
+| `first_90m @ chandelier` | 123 | 39 | 35.0% [27.1% - 43.7%] | +1.20 | 0.61 | 49.7% | +0.023 | 0.290 | -0.267 | [-0.457, -0.038] | [-0.528, +0.106] | 1.0000 | -187 |
+| `index_trend @ fixed_1r` | 643 | 42 | 43.7% [39.9% - 47.6%] | +0.75 | 0.71 | 83.0% | -0.070 | 0.503 | -0.573 | [-0.666, -0.474] | [-0.714, -0.422] | 1.0000 | -213 |
+| `index_trend @ chandelier` | 643 | 42 | 37.6% [34.0% - 41.4%] | +0.97 | 0.63 | 70.9% | -0.030 | 0.503 | -0.533 | [-0.668, -0.380] | [-0.726, -0.295] | 1.0000 | -186 |
+| `cost_to_risk @ fixed_1r` | 136 | 41 | 44.9% [36.8% - 53.2%] | +0.66 | 0.71 | 66.2% | -0.098 | 0.195 | -0.292 | [-0.411, -0.170] | [-0.487, -0.125] | 1.0000 | -296 |
+| `cost_to_risk @ chandelier` | 136 | 41 | 39.0% [31.2% - 47.4%] | +0.76 | 0.52 | 55.6% | -0.018 | 0.195 | -0.213 | [-0.349, -0.064] | [-0.417, +0.016] | 1.0000 | -203 |
+| `stack @ fixed_1r` | 18 | 15 | 55.6% [33.7% - 75.4%] | +0.83 | 0.78 | 63.3% | +0.115 | 0.240 | -0.125 | [-0.553, +0.307] | [-0.740, +0.483] | 1.0000 | -2 |
+| `stack @ chandelier` | 18 | 15 | 44.4% [24.6% - 66.3%] | +1.14 | 0.39 | 41.2% | +0.289 | 0.240 | +0.049 | [-0.433, +0.707] | [-0.592, +1.075] | 1.0000 | +88 |
 
 ### HELD-OUT final period
 
 | Variant | n | Sessions | Win rate [Wilson 95%] | Avg win R | Avg loss R | Break-even win rate | Gross R | Cost R | Net R | Net R 95% CI | Bonferroni CI | Holm p | Net Rs/trade |
 |---|---|---|---|---|---|---|---|---|---|---|---|---|---|
-| `all @ fixed_1r` | 232 | 8 | 44.0% [37.7% - 50.4%] | +0.73 | 0.69 | 82.3% | -0.069 | 0.476 | -0.545 | [-0.611, -0.475] | [-0.642, -0.446] | 1.0000 | -236 |
-| `all @ fixed_2r` | 232 | 8 | 41.4% [35.2% - 47.8%] | +0.88 | 0.70 | 74.3% | -0.044 | 0.476 | -0.520 | [-0.620, -0.403] | [-0.660, -0.337] | 1.0000 | -227 |
-| `all @ fixed_3r` | 232 | 8 | 40.9% [34.8% - 47.4%] | +0.92 | 0.70 | 72.7% | -0.037 | 0.476 | -0.513 | [-0.624, -0.377] | [-0.672, -0.286] | 1.0000 | -231 |
-| `all @ chandelier` | 232 | 8 | 37.5% [31.5% - 43.9%] | +1.00 | 0.61 | 67.5% | -0.005 | 0.476 | -0.480 | [-0.612, -0.299] | [-0.680, -0.190] | 1.0000 | -203 |
-| `all @ swing_trail` | 232 | 8 | 37.1% [31.1% - 43.4%] | +0.92 | 0.58 | 70.6% | -0.026 | 0.476 | -0.502 | [-0.639, -0.323] | [-0.695, -0.205] | 1.0000 | -217 |
-| `all @ partial_trail` | 232 | 8 | 44.0% [37.7% - 50.4%] | +0.78 | 0.69 | 80.7% | -0.048 | 0.493 | -0.541 | [-0.621, -0.445] | [-0.657, -0.389] | 1.0000 | -234 |
-| `all @ time_exit` | 232 | 8 | 40.9% [34.8% - 47.4%] | +0.98 | 0.70 | 69.8% | -0.010 | 0.476 | -0.486 | [-0.610, -0.318] | [-0.673, -0.187] | 1.0000 | -222 |
-| `rvol_1_5 @ fixed_1r` | 28 | 8 | 50.0% [32.6% - 67.4%] | +0.61 | 0.59 | 79.0% | +0.007 | 0.356 | -0.349 | [-0.742, -0.120] | [-0.939, -0.060] | 1.0000 | -254 |
-| `rvol_1_5 @ chandelier` | 28 | 8 | 42.9% [26.5% - 60.9%] | +0.89 | 0.50 | 61.8% | +0.093 | 0.356 | -0.263 | [-0.652, +0.000] | [-0.866, +0.200] | 1.0000 | -168 |
-| `rvol_2_0 @ fixed_1r` | 18 | 8 | 33.3% [16.3% - 56.3%] | +0.43 | 0.67 | 92.1% | -0.304 | 0.345 | -0.650 | [-1.000, -0.342] | [-1.135, -0.236] | 1.0000 | -472 |
-| `rvol_2_0 @ chandelier` | 18 | 8 | 22.2% [9.0% - 45.2%] | +0.59 | 0.56 | 78.7% | -0.301 | 0.345 | -0.647 | [-0.929, -0.396] | [-1.071, -0.292] | 1.0000 | -453 |
-| `first_90m @ fixed_1r` | 27 | 8 | 40.7% [24.5% - 59.3%] | +0.92 | 0.85 | 64.0% | -0.129 | 0.282 | -0.410 | [-0.628, -0.249] | [-0.720, -0.189] | 1.0000 | -378 |
-| `first_90m @ chandelier` | 27 | 8 | 29.6% [15.9% - 48.5%] | +0.96 | 0.50 | 53.7% | -0.070 | 0.282 | -0.352 | [-0.664, -0.037] | [-0.870, +0.189] | 1.0000 | -256 |
-| `index_trend @ fixed_1r` | 131 | 8 | 50.4% [41.9% - 58.8%] | +0.75 | 0.64 | 81.9% | +0.063 | 0.500 | -0.437 | [-0.563, -0.331] | [-0.642, -0.282] | 1.0000 | -179 |
-| `index_trend @ chandelier` | 131 | 8 | 45.0% [36.8% - 53.6%] | +1.13 | 0.57 | 62.9% | +0.197 | 0.500 | -0.303 | [-0.509, -0.035] | [-0.622, +0.164] | 1.0000 | -121 |
-| `cost_to_risk @ fixed_1r` | 36 | 8 | 33.3% [20.2% - 49.7%] | +0.59 | 0.67 | 68.6% | -0.253 | 0.193 | -0.446 | [-0.613, -0.302] | [-0.736, -0.244] | 1.0000 | -462 |
-| `cost_to_risk @ chandelier` | 36 | 8 | 25.0% [13.8% - 41.1%] | +0.90 | 0.44 | 47.2% | -0.105 | 0.193 | -0.298 | [-0.485, -0.049] | [-0.588, +0.053] | 1.0000 | -319 |
-| `stack @ fixed_1r` | 5 | 4 | 60.0% [23.1% - 88.2%] | +0.70 | 0.39 | 54.8% | +0.263 | 0.207 | +0.056 | [-0.422, +0.537] | [-0.782, +0.816] | 1.0000 | +108 |
-| `stack @ chandelier` | 5 | 4 | 40.0% [11.8% - 76.9%] | +1.58 | 0.32 | 27.6% | +0.442 | 0.207 | +0.235 | [-0.654, +1.814] | [-0.918, +2.724] | 1.0000 | +287 |
+| `all @ fixed_1r` | 18 | 1 | 44.4% [24.6% - 66.3%] | +0.84 | 0.77 | 71.9% | -0.052 | 0.390 | -0.442 | [-0.442, -0.442] | [-0.442, -0.442] | 1.0000 | -250 |
+| `all @ fixed_2r` | 18 | 1 | 44.4% [24.6% - 66.3%] | +0.96 | 0.77 | 67.0% | -0.000 | 0.390 | -0.390 | [-0.390, -0.390] | [-0.390, -0.390] | 1.0000 | -223 |
+| `all @ fixed_3r` | 18 | 1 | 44.4% [24.6% - 66.3%] | +0.80 | 0.77 | 73.8% | -0.071 | 0.390 | -0.460 | [-0.460, -0.460] | [-0.460, -0.460] | 1.0000 | -244 |
+| `all @ chandelier` | 18 | 1 | 38.9% [20.3% - 61.4%] | +0.70 | 0.67 | 77.1% | -0.134 | 0.390 | -0.524 | [-0.524, -0.524] | [-0.524, -0.524] | 1.0000 | -247 |
+| `all @ swing_trail` | 18 | 1 | 44.4% [24.6% - 66.3%] | +0.78 | 0.67 | 73.0% | -0.026 | 0.390 | -0.416 | [-0.416, -0.416] | [-0.416, -0.416] | 1.0000 | -198 |
+| `all @ partial_trail` | 18 | 1 | 44.4% [24.6% - 66.3%] | +0.73 | 0.77 | 78.2% | -0.102 | 0.403 | -0.505 | [-0.505, -0.505] | [-0.505, -0.505] | 1.0000 | -270 |
+| `all @ time_exit` | 18 | 1 | 44.4% [24.6% - 66.3%] | +0.80 | 0.77 | 73.8% | -0.071 | 0.390 | -0.460 | [-0.460, -0.460] | [-0.460, -0.460] | 1.0000 | -244 |
+| `rvol_1_5 @ fixed_1r` | 5 | 1 | 60.0% [23.1% - 88.2%] | +0.63 | 1.00 | 85.5% | -0.024 | 0.392 | -0.416 | [-0.416, -0.416] | [-0.416, -0.416] | 1.0000 | -214 |
+| `rvol_1_5 @ chandelier` | 5 | 1 | 60.0% [23.1% - 88.2%] | +1.06 | 0.84 | 64.9% | +0.298 | 0.392 | -0.094 | [-0.094, -0.094] | [-0.094, -0.094] | 1.0000 | -2 |
+| `rvol_2_0 @ fixed_1r` | 2 | 1 | 0.0% [0.0% - 65.8%] | +0.00 | 1.00 | 134.5% | -1.000 | 0.345 | -1.345 | [-1.345, -1.345] | [-1.345, -1.345] | 1.0000 | -746 |
+| `rvol_2_0 @ chandelier` | 2 | 1 | 0.0% [0.0% - 65.8%] | +0.00 | 0.84 | 140.9% | -0.843 | 0.345 | -1.189 | [-1.189, -1.189] | [-1.189, -1.189] | 1.0000 | -631 |
+| `first_90m @ fixed_1r` | 3 | 1 | 33.3% [6.1% - 79.2%] | +1.00 | 1.00 | 67.1% | -0.333 | 0.341 | -0.675 | [-0.675, -0.675] | [-0.675, -0.675] | 1.0000 | -380 |
+| `first_90m @ chandelier` | 3 | 1 | 0.0% [0.0% - 56.1%] | +0.00 | 0.82 | 141.8% | -0.817 | 0.342 | -1.158 | [-1.158, -1.158] | [-1.158, -1.158] | 1.0000 | -614 |
+| `index_trend @ fixed_1r` | 3 | 1 | 33.3% [6.1% - 79.2%] | +1.00 | 1.00 | 71.0% | -0.333 | 0.420 | -0.753 | [-0.753, -0.753] | [-0.753, -0.753] | 1.0000 | -399 |
+| `index_trend @ chandelier` | 3 | 1 | 33.3% [6.1% - 79.2%] | +0.43 | 1.00 | 99.2% | -0.523 | 0.420 | -0.942 | [-0.942, -0.942] | [-0.942, -0.942] | 1.0000 | -467 |
+| `cost_to_risk @ fixed_1r` | 3 | 1 | 0.0% [0.0% - 56.1%] | +0.00 | 0.76 | 129.5% | -0.763 | 0.225 | -0.988 | [-0.988, -0.988] | [-0.988, -0.988] | 1.0000 | -810 |
+| `cost_to_risk @ chandelier` | 3 | 1 | 0.0% [0.0% - 56.1%] | +0.00 | 0.33 | 167.4% | -0.334 | 0.225 | -0.559 | [-0.559, -0.559] | [-0.559, -0.559] | 1.0000 | -434 |
+| `stack @ fixed_1r` | 0 | n/a | n/a | n/a | n/a | n/a | n/a | n/a | n/a | n/a | n/a | n/a | n/a |
+| `stack @ chandelier` | 0 | n/a | n/a | n/a | n/a | n/a | n/a | n/a | n/a | n/a | n/a | n/a | n/a |
 
 ### Exit mix (held-out): how trades ended
 
 | Variant | TARGET | STOP | TRAIL | TIME |
 |---|---|---|---|---|
-| `all @ fixed_1r` | 62 | 73 | 0 | 97 |
-| `all @ fixed_2r` | 25 | 77 | 0 | 130 |
-| `all @ fixed_3r` | 6 | 78 | 0 | 148 |
-| `all @ chandelier` | 0 | 38 | 83 | 111 |
-| `all @ swing_trail` | 0 | 44 | 97 | 91 |
-| `all @ partial_trail` | 0 | 73 | 29 | 130 |
-| `all @ time_exit` | 0 | 78 | 0 | 154 |
-| `rvol_1_5 @ fixed_1r` | 5 | 6 | 0 | 17 |
-| `rvol_1_5 @ chandelier` | 0 | 2 | 11 | 15 |
-| `rvol_2_0 @ fixed_1r` | 0 | 6 | 0 | 12 |
-| `rvol_2_0 @ chandelier` | 0 | 2 | 9 | 7 |
-| `first_90m @ fixed_1r` | 10 | 11 | 0 | 6 |
-| `first_90m @ chandelier` | 0 | 1 | 23 | 3 |
-| `index_trend @ fixed_1r` | 42 | 33 | 0 | 56 |
-| `index_trend @ chandelier` | 0 | 16 | 42 | 73 |
-| `cost_to_risk @ fixed_1r` | 6 | 13 | 0 | 17 |
-| `cost_to_risk @ chandelier` | 0 | 0 | 29 | 7 |
-| `stack @ fixed_1r` | 2 | 0 | 0 | 3 |
-| `stack @ chandelier` | 0 | 0 | 4 | 1 |
+| `all @ fixed_1r` | 5 | 7 | 0 | 6 |
+| `all @ fixed_2r` | 2 | 7 | 0 | 9 |
+| `all @ fixed_3r` | 0 | 7 | 0 | 11 |
+| `all @ chandelier` | 0 | 5 | 6 | 7 |
+| `all @ swing_trail` | 0 | 5 | 6 | 7 |
+| `all @ partial_trail` | 0 | 7 | 3 | 8 |
+| `all @ time_exit` | 0 | 7 | 0 | 11 |
+| `rvol_1_5 @ fixed_1r` | 1 | 2 | 0 | 2 |
+| `rvol_1_5 @ chandelier` | 0 | 1 | 1 | 3 |
+| `rvol_2_0 @ fixed_1r` | 0 | 2 | 0 | 0 |
+| `rvol_2_0 @ chandelier` | 0 | 1 | 1 | 0 |
+| `first_90m @ fixed_1r` | 1 | 2 | 0 | 0 |
+| `first_90m @ chandelier` | 0 | 1 | 2 | 0 |
+| `index_trend @ fixed_1r` | 1 | 2 | 0 | 0 |
+| `index_trend @ chandelier` | 0 | 2 | 0 | 1 |
+| `cost_to_risk @ fixed_1r` | 0 | 2 | 0 | 1 |
+| `cost_to_risk @ chandelier` | 0 | 0 | 2 | 1 |
 
 ## 5. Vehicle: modelled option (descriptive, outside the multiple-testing family)
 
@@ -132,25 +129,25 @@ Black-Scholes at-the-money premium as in T-301 (`backtest.yaml` `engine.modelled
 
 | Variant | n dev | Net % of premium dev | n held-out | Net % of premium held-out |
 |---|---|---|---|---|
-| `all @ fixed_1r` | 909 | -2.56% | 232 | -3.78% |
-| `all @ fixed_2r` | 909 | -2.42% | 232 | -2.35% |
-| `all @ fixed_3r` | 909 | -2.22% | 232 | -0.74% |
-| `all @ chandelier` | 909 | -2.20% | 232 | +0.30% |
-| `all @ swing_trail` | 909 | -1.81% | 232 | -0.61% |
-| `all @ partial_trail` | 654 | -7.48% | 170 | -10.27% |
-| `all @ time_exit` | 909 | -2.11% | 232 | -0.19% |
-| `rvol_1_5 @ fixed_1r` | 115 | -0.14% | 28 | -4.46% |
-| `rvol_1_5 @ chandelier` | 115 | +0.35% | 28 | -1.44% |
-| `rvol_2_0 @ fixed_1r` | 54 | -0.11% | 18 | -10.62% |
-| `rvol_2_0 @ chandelier` | 54 | +0.50% | 18 | -10.81% |
-| `first_90m @ fixed_1r` | 99 | -1.99% | 27 | -7.20% |
-| `first_90m @ chandelier` | 99 | +0.19% | 27 | -3.06% |
-| `index_trend @ fixed_1r` | 515 | -2.99% | 131 | -2.29% |
-| `index_trend @ chandelier` | 515 | -2.48% | 131 | +5.52% |
-| `cost_to_risk @ fixed_1r` | 103 | -1.61% | 36 | -8.20% |
-| `cost_to_risk @ chandelier` | 103 | -0.10% | 36 | -3.40% |
-| `stack @ fixed_1r` | 13 | +9.31% | 5 | +6.94% |
-| `stack @ chandelier` | 13 | +10.57% | 5 | +16.71% |
+| `all @ fixed_1r` | 1123 | -2.84% | 18 | -0.90% |
+| `all @ fixed_2r` | 1123 | -2.44% | 18 | -0.61% |
+| `all @ fixed_3r` | 1123 | -1.94% | 18 | -0.98% |
+| `all @ chandelier` | 1123 | -1.68% | 18 | -2.40% |
+| `all @ swing_trail` | 1123 | -1.58% | 18 | -0.76% |
+| `all @ partial_trail` | 811 | -8.09% | 13 | -5.93% |
+| `all @ time_exit` | 1123 | -1.73% | 18 | -0.98% |
+| `rvol_1_5 @ fixed_1r` | 138 | -0.93% | 5 | -2.56% |
+| `rvol_1_5 @ chandelier` | 138 | -0.09% | 5 | +2.41% |
+| `rvol_2_0 @ fixed_1r` | 70 | -2.42% | 2 | -14.13% |
+| `rvol_2_0 @ chandelier` | 70 | -2.07% | 2 | -11.17% |
+| `first_90m @ fixed_1r` | 123 | -3.08% | 3 | -4.12% |
+| `first_90m @ chandelier` | 123 | -0.23% | 3 | -11.91% |
+| `index_trend @ fixed_1r` | 643 | -2.84% | 3 | -4.28% |
+| `index_trend @ chandelier` | 643 | -0.84% | 3 | -5.62% |
+| `cost_to_risk @ fixed_1r` | 136 | -3.13% | 3 | -11.87% |
+| `cost_to_risk @ chandelier` | 136 | -0.81% | 3 | -7.49% |
+| `stack @ fixed_1r` | 18 | +8.65% | 0 | n/a |
+| `stack @ chandelier` | 18 | +12.28% | 0 | n/a |
 
 ## 6. Limitations
 
@@ -166,14 +163,6 @@ Black-Scholes at-the-money premium as in T-301 (`backtest.yaml` `engine.modelled
 ```
 cd /mnt/d/Projects/MarketMind/mia && /opt/marketmind/mia/.venv/bin/python -m signal_engine.variants --out docs/reviews/2026-10/16-variant-replay.md --data-dir "/opt/marketmind/mia/replay_lab/data/minute_history/minute"
 ```
-- signal_engine.yaml sha256 `b9af103d590c9576`; signal_variants.yaml `0bc9cfa97bc1f35a`; costs.yaml `e88ca28c82ff`; data `/opt/marketmind/mia/replay_lab/data/minute_history/minute` fingerprint `546b1dee13ff29d9`; elapsed 522s.
+- signal_engine.yaml sha256 `b9af103d590c9576`; signal_variants.yaml `2c30273dcd9319bb`; costs.yaml `e88ca28c82ff`; data `/opt/marketmind/mia/replay_lab/data/minute_history/minute` fingerprint `546b1dee13ff29d9`; elapsed 413s.
 
 **The engine stays observe-only. This report changes no engine value, no gate and no config; the lead and the user decide.**
-
-## 8. Reading of the results (written by hand after the run; sections 1-7 are generated)
-
-- Baseline reproduces T-301: `all @ fixed_1r` net R -0.565 development (T-301: -0.567), cost 0.490 R. Win rate here counts any exit with gross R > 0 (time exits included), so it is higher than T-301's target-hit rate.
-- Wider or trailing exits barely move expectancy: held-out net R is -0.545 (1R), -0.520 (2R), -0.513 (3R), -0.480 (Chandelier), -0.502 (swing trail), -0.541 (partial then trail), -0.486 (time exit). Gross R stays about zero because the entries show no measurable continuation edge; the break-even win rate falls as the target grows (82% to 67-73%), but the observed win rate falls with it.
-- Selection lowers cost R (0.49 to 0.19-0.36) yet every selected set still loses; `index_trend` is the only one with a large held-out sample (131) and it is negative (-0.30 to -0.44).
-- Cells with fewer than 30 held-out trades (`rvol_*`, `first_90m`, `cost_to_risk` dev aside, `stack`) cannot support a verdict; the only positive held-out means are the 5-trade `stack` cells, whose intervals span zero widely.
-- Conclusion: none of the textbook fixes qualifies. Nothing is promoted; the lead and the user decide.

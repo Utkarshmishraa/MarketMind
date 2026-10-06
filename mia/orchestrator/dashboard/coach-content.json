@@ -48,8 +48,8 @@
       "if_bad": "Ignore it for now. Look at the setups that are nearer."
     },
     "reward_risk": {
-      "label": "Reward : risk (to Target 1)",
-      "why": "It compares what you can gain at Target 1 with what you lose at the stop. A trade must win often enough for that ratio to pay. The break-even win rate is 1 / (1 + reward:risk): at 1.5 it is 40 percent before costs, at 1.0 it is 50 percent.",
+      "label": "Reward : risk (to Target 2)",
+      "why": "It compares what you can gain at Target 2 with what you lose at the stop. A trade must win often enough for that ratio to pay. The break-even win rate is 1 / (1 + reward:risk): at 1.5 it is 40 percent before costs, at 1.0 it is 50 percent.",
       "good": "At or above the configured minimum. Costs and spread raise the real break-even, so more room is better.",
       "bad": "Below the minimum. A low ratio needs a high win rate just to break even, and nothing here promises one.",
       "if_bad": "Skip, or wait for a better entry price. Do not move the stop to improve the ratio."

@@ -32,3 +32,5 @@ vix_regime: unavailable
 sizing_notional_rupees: 100000     # same sizing as validation.py / backtest.yaml equity.notional_rupees (cost in R = cost / (units x R))
 bootstrap: {samples: 4000, seed: 20261016}
 alpha: 0.05
+
+split: {heldout_sessions: 8}       # T-346: held-out = last N sessions strictly after every calibration session; development = everything before them

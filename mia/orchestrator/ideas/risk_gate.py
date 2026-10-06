@@ -13,11 +13,12 @@ from typing import Any
 
 import yaml
 
+from orchestrator import reward_risk
 from orchestrator.ideas.series import IST
 from orchestrator.risk import _RISK_CONFIG as RISK_CONFIG  # one path for the RiskEngine and the idea gate
 
 CLOSE_EVENTS = {"STOP_HIT", "TRAILING_STOP_HIT", "EXPIRY_EXIT", "TIME_EXIT"}
-LABELS = {"risk_reward": "Reward : risk (T1)", "per_trade_risk": "Risk per trade", "daily_loss_remaining":
+LABELS = {"risk_reward": "Reward : risk", "per_trade_risk": "Risk per trade", "daily_loss_remaining":
           "Daily loss left", "last_entry_time": "Last entry time", "trades_per_day": "Trades today",
           "cooldown_after_stop": "Cooldown after stop", "opening_window": "Opening window",
           "bid_ask_spread": "Bid-ask spread", "option_volume": "Option volume", "option_oi": "Open interest",
@@ -184,19 +185,20 @@ def _lot_risk(subject: dict, name: str, gate: dict) -> float | dict:
 
 
 def _risk_reward(subject, context, config, gate):
-    limit = _num((config.get("entry") or {}).get("min_risk_reward"))
+    entry_cfg = config.get("entry") or {}
+    limit = _num(entry_cfg.get("min_risk_reward"))
     if limit is None:
         return _missing("risk_reward", "entry.min_risk_reward")
     levels = _levels(subject, "risk_reward")
     if isinstance(levels, dict):
         return levels
-    target = _num((subject.get("targets") or [None])[0])
-    if target is None:
-        return _check("risk_reward", "UNAVAILABLE", limit=limit, reason="no first target on this event")
-    rr = round(abs(target - levels[0]) / abs(levels[0] - levels[1]), 2)
+    m = reward_risk.measure(levels[0], levels[1], subject.get("targets"), reward_risk.basis_of(entry_cfg), limit)
+    if m["status"] != "OK":
+        return _check("risk_reward", "UNAVAILABLE", limit=limit, reason=m["reason"])
+    rr = m["value"]
     ok = rr >= limit
     return _check("risk_reward", "PASS" if ok else "FAIL", rr, limit, "ratio",
-                  f"{rr:.2f} to T1 {'meets' if ok else 'is below'} the minimum {limit:g}")
+                  f"R:R {m['shown']}; gate uses {m['used']}{m['note']}: {rr:.2f} {'meets' if ok else 'is below'} the minimum {limit:g}")
 
 
 def _per_trade_risk(subject, context, config, gate):

@@ -48,6 +48,18 @@ from .validation import (CONFIG_DIR, INDEX_NAMES, OptionModel, bootstrap_mean, b
                          equity_costs, holm, load_costs, load_validation)
 from .warmup import load_minute_history
 
+def strict_split(sessions: Sequence[str], validation: dict, n_hold: int) -> tuple[list, list]:
+    """T-346: strictly chronological split. Held-out = the LAST ``n_hold`` sessions that lie after every calibration session;
+    development = every session before the first held-out session. No overlap; fewer held-out sessions if fewer exist."""
+    ordered = sorted(set(sessions))
+    cal = calibration_sessions(validation)
+    last_cal = cal[-1] if cal else ""
+    cand = [d for d in ordered if d > last_cal]
+    hold = cand[-int(n_hold):] if int(n_hold) > 0 else []
+    dev = [d for d in ordered if not hold or d < hold[0]]
+    return dev, hold
+
+
 MIN_VERDICT_N = 30                     # below this a held-out cell cannot support any verdict beyond "no edge"
 DEFAULT_OUT = "docs/reviews/2026-10/16-variant-replay.md"
 DEFAULT_CONFIG_PATH = CONFIG_DIR / "signal_variants.yaml"
@@ -414,7 +426,7 @@ def build_report(*, vcfg: dict, variants: Sequence[tuple], cells: dict, adj: dic
       f"{eq['slippage_pct_per_side']}% per side (UNCALIBRATED; the equity tariff was recalled, not re-fetched). Units = floor(Rs {notional:,.0f} / entry); "
       "cost in R = cost / (units x R). A partial exit is costed as two round trips.")
     w(f"- **Split:** development {len(dev)} sessions ({dev[0] if dev else 'n/a'} to {dev[-1] if dev else 'n/a'}); held out {len(hold)} sessions "
-      f"({hold[0] if hold else 'n/a'} to {hold[-1] if hold else 'n/a'}); calibration sessions {', '.join(calibration) or 'none'} can never be held out. "
+      f"({hold[0] if hold else 'n/a'} to {hold[-1] if hold else 'n/a'}); calibration sessions {', '.join(calibration) or 'none'} can never be held out; held-out = the last N sessions strictly after every calibration and development session (T-346), so the ranges never overlap. "
       "The held-out period is evaluated once, here.")
     w(f"- **Statistics:** Wilson 95% for win rates; session-clustered bootstrap ({samples} resamples, seed {vcfg['bootstrap']['seed']}) for mean net R: 95% interval, "
       f"plus the Bonferroni-adjusted interval at level 1 - {vcfg['alpha']}/{m}. One-sided p ('net expectancy <= 0'), Holm over all {m} variants, separately for "
@@ -520,7 +532,7 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
         recs.extend(r)
         warm |= wset
     validation = load_validation()
-    dev, hold = chronological_split(sorted(warm), validation)
+    dev, hold = strict_split(sorted(warm), validation, int(vcfg.get("split", {}).get("heldout_sessions", 8)))
     variants = variant_list(vcfg)
     m = len(variants)
     S = int(args.bootstrap_samples or vcfg["bootstrap"]["samples"])

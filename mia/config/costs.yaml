@@ -2,7 +2,7 @@
 # Primary sources and reasoning: docs/research/costs-zerodha-options.md. Re-check every source when a rate
 # changes (Union Budget, NSE circulars, broker tariff) and bump `as_of`; every scoreboard records this file's hash.
 schema_version: 1
-as_of: "2026-10-05"            # date the rates below were read from the sources
+as_of: "2026-10-06"            # date the rates below were read from the sources
 broker: ZERODHA
 segment: NSE_FO_OPTIONS
 
@@ -61,7 +61,7 @@ equity_intraday:
   brokerage: {pct_per_order: 0.03, cap_rupees_per_order: 20, orders_per_round_trip: 2}
   stt_sell_pct: 0.025
   stt_buy_pct: 0.0
-  nse_txn_pct: 0.00297
+  nse_txn_pct: 0.00307   # 6 Oct 2026: 0.00297 -> 0.00307 (zerodha.com/charges; advisor round 2)
   sebi_rupees_per_crore: 10
   stamp_buy_pct: 0.003
   dp_rupees_per_sell: 0
@@ -79,3 +79,16 @@ equity_delivery:
   dp_rupees_per_sell: 15.34       # CDSL + broker DP charge incl. GST, per scrip per sell day
   gst_pct: 18
   slippage_pct_per_side: 0.05
+
+# Futures (T-349, 6 Oct 2026). Source: https://zerodha.com/charges (fetched 6 Oct 2026, page carries no date) and the
+# IPFT note at support.zerodha.com (Rs 0.01 per crore). NOTHING READS THIS BLOCK YET: it is data only, for a future
+# futures backtest layer; the option labeller and the equity layer ignore it. Options IPFT above stays Rs 0.01 per crore.
+# Editing ANY part of costs.yaml changes gate_config_version(): run the nightly backtest_run after the deploy.
+futures:
+  brokerage: {pct_per_order: 0.03, cap_rupees_per_order: 20, orders_per_round_trip: 2}
+  stt_sell_pct: 0.05
+  nse_txn_pct: 0.00183
+  sebi_rupees_per_crore: 10
+  stamp_buy_pct: 0.002
+  ipft_rupees_per_crore: 0.01
+  gst_pct: 18                     # on brokerage + exchange transaction charge + SEBI fee (+ IPFT), as in the other blocks

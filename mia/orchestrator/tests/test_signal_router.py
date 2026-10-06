@@ -215,11 +215,12 @@ def test_budget_blocks_the_fourth_idea(tmp_path, cfg_file, no_gate_block):
     assert body["status"] == "blocked" and body["reason"].startswith("BUDGET")
 
 
-def test_real_risk_gate_blocks_a_one_r_first_target(tmp_path, cfg_file):
-    """Design D10: with targets_r[0] = 1.0 the committed 1.5 reward:risk gate blocks; the engine does not widen targets."""
+def test_real_risk_gate_measures_reward_risk_on_t2_not_the_one_r_first_target(tmp_path, cfg_file):
+    """Design D10 / T-349: targets_r[0] = 1.0 no longer fails the 1.5 gate on its own (entry.rr_basis = t2, advisor
+    6 Oct 2026); the engine does not widen targets. The card is still blocked here by the rupee-risk check."""
     h = Harness(tmp_path, cfg_file("submit"))
     body = h.post(payload()).json()
-    assert body["status"] == "blocked" and body["reason"].startswith("RISK_GATE") and "Reward" in body["reason"], body
+    assert body["status"] == "blocked" and body["reason"].startswith("RISK_GATE") and "Reward" not in body["reason"], body
     assert h.inbox() == []
 
 

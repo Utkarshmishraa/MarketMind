@@ -17,6 +17,11 @@ trading:
 
 entry:
   min_risk_reward: 1.5           # UNVALIDATED — minimum 1.5:1 RR (reward to T1 / risk to the stop; a ratio)
+  # T-349 (advisor decision of 6 Oct 2026): which target the reward:risk gate measures. t1 = first target (old
+  # behaviour, 1.0R on option cards, so every card failed 1.5 in enforce mode); t2 = second target (1.5R; equality
+  # passes); blended = mean R of the available targets. A missing T2 falls back to the highest available target and
+  # the check text says so. Missing targets read UNAVAILABLE, never PASS. min_risk_reward stays 1.5.
+  rr_basis: t2                    # t1 | t2 | blended
   max_entry_distance_percent: 0.3 # UNVALIDATED — price must not have moved >0.3% past trigger
   max_premium_chase_percent: 10.0 # UNVALIDATED — option premium must not have jumped >10% (of the entry premium) since watch
   max_trigger_latency_seconds: 30 # UNVALIDATED — trigger must fire within 30s of condition met
@@ -26,6 +31,14 @@ option_quality:
   max_bid_ask_spread_percent: 2.0 # UNVALIDATED — spread as % of option premium
   min_option_volume: 100          # UNVALIDATED — minimum traded contracts (day volume from the quote)
   min_option_oi: 500              # UNVALIDATED — minimum open interest (contracts, from the quote)
+  # T-345 / advisor 6 Oct 2026: NIFTY-index weekly limits, in LOTS (ATM +/- 2 strikes). UNVERIFIED practitioner
+  # rules of thumb, not published standards; DISABLED until live evidence (tune from archived chain snapshots
+  # T-164/T-183 after 20 sessions). Nothing reads this block while enabled is false; the limits above still apply.
+  nifty_weekly:
+    enabled: false
+    min_volume_lots: 1000
+    min_oi_lots: 5000
+    max_spread_pct: 1.0
   min_days_to_expiry: 1           # do not trade on expiry unless configured otherwise
 
 data_quality:

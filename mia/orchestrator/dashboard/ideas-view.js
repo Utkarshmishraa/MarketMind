@@ -1129,8 +1129,14 @@
     const entry = idea?.entry ?? pay.price;
     const stop = d.stop ?? idea?.stop;
     const targets = d.targets ?? idea?.targets ?? [];
-    const rr = num(entry) && num(stop) && num(targets[0]) && entry !== stop ? Math.abs(targets[0] - entry) / Math.abs(entry - stop) : null;
-    return {pay, idea, c, d, entry, stop, targets, rr};
+    const rrT1 = num(entry) && num(stop) && num(targets[0]) && entry !== stop ? Math.abs(targets[0] - entry) / Math.abs(entry - stop) : null;
+    // T-349: the server sends reward_risk on the basis the gate used (risk.yaml entry.rr_basis) with rr_used / rr_t1..3;
+    // without it (older server, replay) fall back to the first target, labelled as such.
+    const serverRR = num(item.reward_risk) ? item.reward_risk : null;
+    const rr = serverRR ?? rrT1;
+    const rrLabel = serverRR !== null ? (item.rr_used === 'blended' ? 'blended' : `to ${item.rr_used || 'T1'}`) : 'to T1';
+    const rrTip = [['T1', item.rr_t1 ?? rrT1], ['T2', item.rr_t2], ['T3', item.rr_t3]].filter(([, v]) => num(v)).map(([k, v]) => `${k} ${Number(v).toFixed(2)}`).join(', ');
+    return {pay, idea, c, d, entry, stop, targets, rr, rrLabel, rrTip};
   }
   // T-278 / T-318 / T-335: server blockers on an entry card (blocked_by LIQUIDITY_THIN / LIQUIDITY_NO_QUOTE / INVALID_LEVELS).
   // The server answers 409 to an approve anyway and there is no override, so the button is disabled with the reason.
@@ -1167,7 +1173,7 @@
   // T-179 approval card: contract, levels, 1-lot risk against the daily loss limit, reasons, invalidation and the
   // idea chart. Built only when the row is opened.
   function approvalBody(row, item, handles) {
-    const {pay, idea, c, d, entry, stop, targets, rr} = itemLevels(item);
+    const {pay, idea, c, d, entry, stop, targets, rr, rrLabel, rrTip} = itemLevels(item);
     const box = el('div', 'approval');
     const head = el('div', 'idea-row');
     if (c?.option_type) head.appendChild(el('span', 'idea-side', `BUY ${c.option_type} · ${c.option_type === 'PE' ? 'bearish' : 'bullish'}`));
@@ -1203,13 +1209,14 @@
       const lotRisk = num(entry) && num(stop) && c?.lot_size ? Math.abs(entry - stop) * c.lot_size : null;
       const minRR = riskLimits.min_risk_reward;
       for (const [name, value] of [['Entry', num(entry) ? price(entry) : '—'], ['Stop', num(stop) ? price(stop) : '—'],
-        ['Targets', targets.map(price).join(' / ') || '—'], ['Reward : risk', rr ? `${rr.toFixed(2)} (T1)` : '—']]) {
+        ['Targets', targets.map(price).join(' / ') || '—'], ['Reward : risk', rr ? `${rr.toFixed(2)} (${rrLabel})` : '—']]) {
         const cell = el('div', 'idea-kpi');
         cell.append(el('span', 'idea-kpi-label', name), el('span', 'idea-kpi-value', value));
         if (name === 'Reward : risk' && rr && num(minRR) && rr < minRR) {
           cell.classList.add('is-over');
           cell.title = `Below the configured minimum ${minRR} (risk.yaml entry.min_risk_reward)`;
         }
+        if (name === 'Reward : risk' && rrTip) cell.title = `${cell.title ? cell.title + '. ' : ''}R:R ${rrTip}`;
         kpis.appendChild(cell);
       }
       box.appendChild(kpis);
@@ -1268,7 +1275,7 @@
     input.focus();
   }
   function queueSummary(entry, item, kind) {
-    const {pay, c, entry: entryPrice, stop, targets, rr} = itemLevels(item);
+    const {pay, c, entry: entryPrice, stop, targets, rr, rrLabel, rrTip} = itemLevels(item);
     const s = entry.summary;
     const parts = [Object.assign(el('span', 'q-time', stamp(itemTimeIso(item))), {title: itemTimeIso(item) ? `${ist(itemTimeIso(item))} IST` : ''})];
     const name = el('strong', 'q-name', (c && (kiteName(c) || c.tradingsymbol)) || pay.symbol || item.symbol || item.title);
@@ -1287,7 +1294,7 @@
       const minRR = riskLimits.min_risk_reward;
       const low = num(minRR) && rr < minRR;
       parts.push(Object.assign(el('span', `q-rr${low ? ' is-over' : ''}`, `R:R ${rr.toFixed(2)}`),
-        {title: low ? `Below the configured minimum ${minRR} (risk.yaml entry.min_risk_reward)` : 'Reward to risk at Target 1'}));
+        {title: (low ? `Below the configured minimum ${minRR} (risk.yaml entry.min_risk_reward). ` : '') + `Reward to risk ${rrLabel}` + (rrTip ? ` (${rrTip})` : '')}));
     }
     const g = item.risk_gate;
     if (g && g.verdict !== 'N/A') {

@@ -65,6 +65,8 @@ class RiskContext:
     # Kite lot size. None (no plan) blocks with a named reason; levels are never inferred here.
     option_stop: float | None = None
     option_target_1: float | None = None
+    option_target_2: float | None = None   # T-349: optional; with rr_basis t2 a missing T2 falls back to T1
+    option_target_3: float | None = None
 
 
 @dataclass
@@ -408,10 +410,14 @@ class RiskEngine:
                             f"Kite lot size for {ctx.instrument} unavailable ({reason}); rupee risk is unknown"))
 
         if levels_ok and min_rr is not None:
-            ratio = (target - premium) / (premium - stop)
-            if ratio < min_rr:
+            from orchestrator import reward_risk   # T-349: same basis logic as the idea gate (entry.rr_basis)
+            m = reward_risk.measure(premium, stop, [target, number(ctx.option_target_2), number(ctx.option_target_3)],
+                                    reward_risk.basis_of(entry), min_rr)
+            if m["status"] != "OK":
+                out.append(("RISK_REWARD_UNAVAILABLE", f"Reward:risk cannot be measured: {m['reason']}"))
+            elif m["value"] < min_rr:
                 out.append(("RISK_REWARD_BELOW_MIN",
-                            f"Reward:risk {ratio:.2f} to T1 is below the minimum {min_rr:g}"))
+                            f"Reward:risk {m['value']:.2f} to {m['used']} is below the minimum {min_rr:g}{m['note']}"))
 
         planned = (premium - stop) * quantity if levels_ok and quantity is not None else None
         if planned is not None and max_trade is not None and planned > max_trade:

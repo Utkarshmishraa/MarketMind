@@ -317,3 +317,34 @@ def test_mode_mismatch_is_logged_once(tmp_path, caplog):
 def test_repo_risk_yaml_mode_matches_the_default_env_mode():
     cfg = yaml.safe_load(RISK_YAML.read_text(encoding="utf-8"))
     assert cfg["mode"] == "SHADOW"
+
+
+# ── T-349: the engine measures reward:risk on entry.rr_basis, like the idea gate ──────────────────────────────
+def test_rr_basis_t2_uses_the_second_target_and_t1_basis_keeps_the_old_check():
+    e = engine()
+    e._config["entry"]["rr_basis"] = "t2"
+    p = plan(option_target_1=110, option_target_2=115)           # T1 1.0R, T2 1.5R: passes on T2
+    assert "RISK_REWARD_BELOW_MIN" not in e.evaluate(p).blocks
+    e._config["entry"]["rr_basis"] = "t1"
+    assert e.evaluate(p).blocks == ["RISK_REWARD_BELOW_MIN"]
+
+
+def test_rr_basis_t2_without_t2_falls_back_to_the_highest_available_target_and_says_so():
+    e = engine()
+    e._config["entry"]["rr_basis"] = "t2"
+    result = e.evaluate(plan(option_target_1=110))
+    assert result.blocks == ["RISK_REWARD_BELOW_MIN"]
+
+
+def test_unknown_rr_basis_is_unavailable_not_pass():
+    e = engine()
+    e._config["entry"]["rr_basis"] = "bogus"
+    assert "RISK_REWARD_UNAVAILABLE" in e.evaluate(plan(option_target_1=115)).blocks
+
+
+def test_shared_reward_risk_helper():
+    from orchestrator import reward_risk as rr
+    assert rr.per_target(100, 90, [110, 115, 123.3]) == [1.0, 1.5, 2.33]
+    assert rr.measure(100, 90, [110, 115, 123.3], "t2")["value"] == 1.5
+    assert rr.measure(100, 100, [110], "t2")["status"] == "UNAVAILABLE"
+    assert rr.basis_of({}) == "t1"
