@@ -103,34 +103,42 @@ def vix_block(indices: Any) -> dict:
 
 
 # -- (b) risk budget in words ----------------------------------------------------------------------------------------------
-def risk_block(risk: dict | None, budget: dict | None) -> dict:
-    trading = ((risk or {}).get("trading") or {}) if isinstance((risk or {}).get("trading"), dict) else {}
-    per_trade, per_day = _num(trading.get("max_risk_per_trade_rupees")), _num(trading.get("max_daily_loss_rupees"))
-    allowed, open_max = trading.get("max_trades_per_day"), trading.get("max_open_trades")
+def risk_block(risk: dict | None, budget: dict | None, guard: dict | None = None) -> dict:
+    # T-362 / D-006: personal limits are not gates; they are the OPTIONAL advisory guardrails (config/guardrails.yaml,
+    # default off). The old risk.yaml `trading` block is gone and is not read. Shown only when the guardrails are on.
+    if guard is None:
+        from orchestrator import guardrails
+        guard = guardrails.load()
+    on = isinstance(guard, dict) and guard.get("enabled") is True
+    g = guard if on else {}
+    per_trade, per_day = _num(g.get("per_trade_loss_rupees")), _num(g.get("daily_loss_rupees"))
+    allowed = g.get("trades_per_day")
+    cooldown = _num(g.get("cooldown_after_loss_minutes"))
     b = budget or {}
     equity, one_r = _num(b.get("equity")), _num(b.get("one_r"))
+    off = "personal guardrails are off (config/guardrails.yaml; ADVISORY only, never a gate)"
     out = {"max_loss_per_trade_rupees": per_trade, "max_loss_per_day_rupees": per_day,
-           "trades_allowed_per_day": allowed if isinstance(allowed, int) else None,
-           "max_open_trades": open_max if isinstance(open_max, int) else None,
-           "max_consecutive_losses": trading.get("max_consecutive_losses") if isinstance(trading.get("max_consecutive_losses"), int) else None,
+           "trades_allowed_per_day": allowed if isinstance(allowed, int) and not isinstance(allowed, bool) else None,
+           "max_open_trades": None, "max_consecutive_losses": None, "guardrails_enabled": on,
            "equity": equity, "risk_pct": _num(b.get("risk_pct")) if equity else None, "one_r_rupees": one_r,
            "risk_pct_confirmed": b.get("confirmed") if b else None}
     out = _reasoned(out, {
-        "max_loss_per_trade_rupees": "risk.yaml missing or unreadable", "max_loss_per_day_rupees": "risk.yaml missing or unreadable",
-        "trades_allowed_per_day": "risk.yaml missing or unreadable", "max_open_trades": "risk.yaml missing or unreadable",
-        "max_consecutive_losses": "risk.yaml missing or unreadable",
+        "max_loss_per_trade_rupees": off, "max_loss_per_day_rupees": off, "trades_allowed_per_day": off,
+        "max_open_trades": "not a rule (D-006)", "max_consecutive_losses": "not a rule (D-006)",
         "equity": "equity unknown (no manual figure and no read-only funds route)", "risk_pct": "equity unknown",
         "one_r_rupees": "equity unknown: 1R in rupees cannot be computed", "risk_pct_confirmed": "risk budget not available"})
     parts = []
+    advisory = []
     if per_trade is not None:
-        parts.append(f"No single trade may risk more than {_rs(per_trade)}.")
+        advisory.append(f"a trade losing more than {_rs(per_trade)}")
     if per_day is not None:
-        parts.append(f"Stop for the day once losses reach {_rs(per_day)}.")
+        advisory.append(f"a day's loss reaching {_rs(per_day)}")
     if out["trades_allowed_per_day"] is not None:
-        parts.append(f"At most {out['trades_allowed_per_day']} trades today"
-                     + (f", {out['max_open_trades']} open at a time." if out["max_open_trades"] is not None else "."))
-    if out["max_consecutive_losses"] is not None:
-        parts.append(f"Pause after {out['max_consecutive_losses']} stops in a row.")
+        advisory.append(f"{out['trades_allowed_per_day']} trades in a day")
+    if cooldown is not None:
+        advisory.append(f"a new trade within {cooldown:g} min of a loss")
+    if advisory:
+        parts.append("Advisory guardrails (warn only, never block): " + "; ".join(advisory) + ".")
     if one_r is not None and out["risk_pct"] is not None:
         parts.append(f"1R = {_rs(one_r)} ({out['risk_pct']:g} percent of equity).")
     else:

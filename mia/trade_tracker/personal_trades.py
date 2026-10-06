@@ -23,8 +23,9 @@ from typing import Any
 from urllib.parse import urlparse
 
 import httpx
-from fastapi import APIRouter, HTTPException, Query
+from fastapi import APIRouter, Body, HTTPException, Query
 
+import market_schedule
 from trade_tracker import fills_basis
 
 IST = timezone(timedelta(hours=5, minutes=30))
@@ -53,6 +54,15 @@ CREATE INDEX IF NOT EXISTS idx_personal_events ON personal_events(position_id, a
 """
 
 
+def _provenance() -> dict:
+    """T-365: {code_commit, config_id} of this process (the shared, stdlib-only stamp module; never raises)."""
+    try:
+        from orchestrator.provenance import stamp
+        return {k: v for k, v in stamp("TRACKER").items() if k != "data_source"}
+    except Exception:  # noqa: BLE001 - a stamp must never stop tracking
+        return {"code_commit": "unknown", "config_id": "unknown"}
+
+
 def _env(name: str, default: str) -> str:
     return os.getenv(name, default).strip()
 
@@ -68,7 +78,9 @@ def _float_env(name: str, default: float) -> float:
 class PersonalConfig:
     """Every interval, window and threshold comes from the environment (defaults documented in PERSONAL_TRADES.md)."""
     enabled: bool = field(default_factory=lambda: _env("PERSONAL_TRADES_ENABLED", "true").lower() in {"1", "true", "yes"})
-    poll_seconds: float = field(default_factory=lambda: _float_env("PERSONAL_TRADES_POLL_SECONDS", 60))
+    # T-374 (M-013): stop/target breach latency budget = poll (10 s) + quote age (Athena stamps the fetch, so about 0) +
+    # inbox/dashboard poll (15 s) = about 25 s worst case, was 60 + 180 + 15 s.
+    poll_seconds: float = field(default_factory=lambda: _float_env("PERSONAL_TRADES_POLL_SECONDS", 10))
     # Outside the session positions and levels still load (user, 5 Oct: a carried position must show before the
     # open); price alerts (stop/target/trail) only run in session hours, so a stale close never raises one.
     offhours_seconds: float = field(default_factory=lambda: _float_env("PERSONAL_TRADES_OFFHOURS_SECONDS", 900))
@@ -80,18 +92,31 @@ class PersonalConfig:
     stop_near_pct_of_risk: float = field(default_factory=lambda: _float_env("PERSONAL_STOP_NEAR_PCT_OF_RISK", 25))
     # T-253: price alerts need a quote at most this old, taken inside the session (no alert from a stale or
     # off-session price). The positions read carries one timestamp (Athena's fetch time of last_price).
-    quote_max_age_seconds: float = field(default_factory=lambda: _float_env("PERSONAL_QUOTE_MAX_AGE_SECONDS", 180))
+    quote_max_age_seconds: float = field(default_factory=lambda: _float_env("PERSONAL_QUOTE_MAX_AGE_SECONDS", 30))
     # Standard circuit-breaker convention (trading-domain decision 2): ONE information alert when the day's realised
-    # loss reaches the configured daily limit (risk.yaml max_daily_loss_rupees, via the levels payload). Switchable.
+    # loss reaches the configured daily limit (T-362 / D-006: the OPTIONAL advisory guardrails.yaml daily_loss_rupees,
+    # via the levels payload; no limit and no alert while the guardrails are off). Switchable.
     daily_limit_alert: bool = field(
         default_factory=lambda: _env("PERSONAL_DAILY_LIMIT_ALERT", "true").lower() in {"1", "true", "yes"})
     levels_retry_seconds: float = field(default_factory=lambda: _float_env("PERSONAL_LEVELS_RETRY_SECONDS", 300))
     sync_min_seconds: float = field(default_factory=lambda: _float_env("PERSONAL_SYNC_MIN_SECONDS", 10))
     http_timeout: float = field(default_factory=lambda: _float_env("PERSONAL_TRADES_HTTP_TIMEOUT_SECONDS", 10))
-    session_open: str = field(default_factory=lambda: _env("PERSONAL_SESSION_OPEN_IST", "09:15"))
-    session_close: str = field(default_factory=lambda: _env("PERSONAL_SESSION_CLOSE_IST", "15:30"))
+    # T-360: empty = from config/session_schedule.yaml for the day (CAS era 09:15-15:40: F&O trades to 15:40); an
+    # explicit env value is an operator override.
+    session_open: str = field(default_factory=lambda: _env("PERSONAL_SESSION_OPEN_IST", ""))
+    session_close: str = field(default_factory=lambda: _env("PERSONAL_SESSION_CLOSE_IST", ""))
     calendar_path: Path = field(default_factory=lambda: Path(_env(
         "MARKET_CALENDAR_PATH", str(Path(__file__).resolve().parents[1] / "config" / "market_calendar.json"))))
+
+
+def session_bounds(cfg: PersonalConfig, day: date) -> tuple[time, time] | None:
+    """Fill/quote window of ``day``: the schedule's trading window (T-360) unless the env overrides set one."""
+    window = market_schedule.load().trading_window(day)
+    if window is None:
+        return None
+    start = time.fromisoformat(cfg.session_open) if cfg.session_open else window[0]
+    end = time.fromisoformat(cfg.session_close) if cfg.session_close else window[1]
+    return start, end
 
 
 def market_open(now: datetime, cfg: PersonalConfig) -> tuple[bool, str]:
@@ -108,7 +133,10 @@ def market_open(now: datetime, cfg: PersonalConfig) -> tuple[bool, str]:
     if local.weekday() >= 5 or day in calendar.get("holidays", []) or \
             day in calendar.get("special_sessions_pending_times", []):
         return False, "MARKET_CLOSED_TODAY"
-    if not time.fromisoformat(cfg.session_open) <= local.time() <= time.fromisoformat(cfg.session_close):
+    bounds = session_bounds(cfg, local.date())
+    if bounds is None:
+        return False, "SCHEDULE_UNVERIFIED"
+    if not bounds[0] <= local.time() <= bounds[1]:
         return False, "OUTSIDE_SESSION_HOURS"
     return True, "OPEN"
 
@@ -297,6 +325,7 @@ class PersonalTracker:
                    "levels": {k: levels.get(k) for k in ("stop", "targets", "underlying_invalidation", "method",
                                                          "label", "config_version")},
                    "current_stop": pos.get("current_stop"),
+                   "provenance": _provenance(),   # T-365: code commit + effective config id that raised it
                    "message": f"{PREFIX}. {text}"}
         cursor = conn.execute("INSERT OR IGNORE INTO personal_events (event_id, position_id, type, at, payload)"
                               " VALUES (?,?,?,?,?)", (event_id, pos["id"], type_, _iso(now),
@@ -509,7 +538,10 @@ class PersonalTracker:
                    leg_pnl=leg["realised"], avg_price=leg["entry_avg"], entry_price=leg["entry_avg"],
                    closed_quantity=leg["opened_qty"], max_quantity=leg["max_quantity"], leg_no=leg["leg_no"],
                    quantity=sign * leg["opened_qty"], avg_basis=fills_basis.BASIS, pnl_basis=fills_basis.BASIS,
-                   leg_fills=leg["fills"], carry_basis=leg.get("carry_basis"))
+                   leg_fills=leg["fills"], carry_basis=leg.get("carry_basis"),
+                   # charges inputs (6 Oct): each executed order's value and the leg's buy/sell turnover
+                   order_values=leg.get("order_values"), buy_value=leg.get("buy_value"),
+                   sell_value=leg.get("sell_value"))
         if pos.get("anchor_entry") is None:
             pos["anchor_entry"] = leg["first_entry_price"]
 
@@ -585,8 +617,9 @@ class PersonalTracker:
             return False
         if abs((now - quote_at).total_seconds()) > self.cfg.quote_max_age_seconds:
             return False
-        local = quote_at.astimezone(IST).time()
-        return time.fromisoformat(self.cfg.session_open) <= local <= time.fromisoformat(self.cfg.session_close)
+        local = quote_at.astimezone(IST)
+        bounds = session_bounds(self.cfg, local.date())
+        return bounds is not None and bounds[0] <= local.time() <= bounds[1]
 
     async def _ensure_levels(self, client, pos: dict, now: datetime) -> None:
         asked = _parse(pos.get("levels_requested_at"))
@@ -596,6 +629,7 @@ class PersonalTracker:
         levels = await self._levels(client, pos)
         pos["levels_requested_at"] = _iso(now)
         if levels.get("status") == "AVAILABLE":
+            levels = {**levels, "provenance": _provenance()}   # T-365 (additive)
             pos["levels"] = levels
             pos["current_stop"] = levels.get("stop")
             pos["trail_state"] = (levels.get("trailing") or {}).get("state")
@@ -779,8 +813,10 @@ class PersonalTracker:
         limit = next((v for v in (_num(((r.get("levels") or {}).get("risk") or {}).get("max_trades_per_day"))
                                   for r in records) if v), None)
         costs_cfg = self._costs_cfg()
-        items = [{**r, "costs": self._leg_costs(r, costs_cfg) if r.get("status") == "CLOSED" else None}
-                 for r in records]
+        items = []
+        for r in records:
+            ch = fills_basis.leg_charges(r, costs_cfg) if r.get("status") == "CLOSED" else None
+            items.append({**r, "costs": ch.get("total") if ch else None, "charges": ch})
         return fills_basis.day_summary(items, today, int(limit) if limit else None)
 
     @staticmethod
@@ -793,13 +829,8 @@ class PersonalTracker:
 
     @staticmethod
     def _leg_costs(pos: dict, costs_cfg) -> float | None:
-        if costs_cfg is None or pos.get("kind") != "OPTION" or pos.get("side") != "BUY" or pos.get("realised") is None:
-            return None
-        entry, exit_, qty, lot = pos.get("entry_price"), pos.get("exit_price"), pos.get("closed_quantity"), pos.get("lot_size")
-        if None in (entry, exit_, qty, lot) or not lot or qty % lot:
-            return None
-        from replay_lab.outcomes import costs_for
-        return costs_for(entry, exit_, int(lot), int(qty) // int(lot), costs_cfg)["total"]
+        """Charges of a closed leg (fills_basis.leg_charges: per executed order, no modelled slippage)."""
+        return fills_basis.leg_charges(pos, costs_cfg).get("total")
 
     def _view(self, pos: dict) -> dict:
         levels = pos.get("levels") or {}
@@ -840,6 +871,7 @@ class PersonalTracker:
                             "retired": e["event_type"] in RETIRED_EVENT_TYPES,
                             "retired_label": "retired rule" if e["event_type"] in RETIRED_EVENT_TYPES else None}
                            for e in self.events_for(pos["id"])]}
+        view["user_plan"] = pos.get("user_plan")
         view["first_seen"] = pos.get("first_seen")
         view["anchor_entry"] = pos.get("anchor_entry")
         # R-083: ONE verdict (HOLD / BOOK / EXIT) from the technical stop, trail and targets only; the clients
@@ -848,13 +880,38 @@ class PersonalTracker:
         view["sizing"] = sizing_for({**view, "risk": {"per_trade_limit": risk.get("per_trade_limit")}}) if is_open else None
         return view
 
-    def closed_trades(self, start: date, end: date) -> dict:
-        from replay_lab.outcomes import costs_for, load_costs
+    def set_plan(self, position_id: str, stop: float, targets: list[float] | None = None,
+                 now: datetime | None = None) -> dict:
+        """The user's OWN stop (and optional targets) for an OPEN position (6 Oct: "no stop set" must be fixable in
+        the UI). Recorded with its time; used only for the trade's R-multiple and outcome after it closes. It is not
+        the MIA rule stop, raises no alert and changes no verdict; it can only be set while the position is open
+        (never after the outcome is known)."""
         self.initialize()
-        try:
-            costs_cfg = load_costs()
-        except (OSError, ValueError):
-            costs_cfg = None
+        now = now or datetime.now(timezone.utc)
+        stop = _num(stop)
+        if stop is None or stop <= 0:
+            raise ValueError("stop must be a positive price")
+        clean = [t for t in (_num(v) for v in (targets or [])) if t is not None and t > 0][:3]
+        with self.repo.connect() as conn:
+            row = conn.execute("SELECT payload FROM personal_positions WHERE id=?", (position_id,)).fetchone()
+            if row is None:
+                raise LookupError("position not found")
+            pos = json.loads(row["payload"])
+            if pos.get("status") != "OPEN":
+                raise ValueError("a stop can only be recorded while the position is open")
+            entry = _num(pos.get("anchor_entry")) or _num(pos.get("avg_price"))
+            buy = pos.get("side") == "BUY"
+            if entry is not None and ((buy and stop >= entry) or (not buy and stop <= entry)):
+                raise ValueError(f"stop must be {'below' if buy else 'above'} the entry {entry:g} to define the risk")
+            pos["user_plan"] = {"stop": stop, "targets": clean, "set_at": _iso(now), "entry_at_set": entry,
+                                "source": "USER"}
+            self._save(conn, pos, now)
+        return {"id": position_id, "user_plan": pos["user_plan"]}
+
+    def closed_trades(self, start: date, end: date) -> dict:
+        self.initialize()
+        costs_cfg = self._costs_cfg()
+        costs_for = None
         with self.repo.connect() as conn:
             rows = conn.execute("SELECT payload FROM personal_positions WHERE status='CLOSED'").fetchall()
         items = []
@@ -869,8 +926,11 @@ class PersonalTracker:
                 "limitations": ["Per-leg entry, exit and P&L come from the day's fills (FIFO, "
                                 f"{fills_basis.BASIS}); Kite's day-average price is never used.",
                                 "A closed leg without fills has an unknown P&L (null), never 0.",
-                                "Net P&L uses config/costs.yaml, which covers bought options only; other kinds "
-                                "report gross only."]}
+                                "Net = gross - charges from config/costs.yaml (brokerage per executed order, STT, "
+                                "exchange, SEBI, stamp, GST); no slippage is added to real fills. Options exercise "
+                                "STT at expiry is not modelled.",
+                                "Outcome NO_STOP_RECORDED: no stop was recorded for the leg (the MIA rule levels "
+                                "were unavailable or the leg opened and closed between two reads), so R is unknown."]}
 
     def _closed_view(self, pos: dict, costs_cfg, costs_for) -> dict:
         sign = 1 if pos.get("side") == "BUY" else -1
@@ -878,27 +938,32 @@ class PersonalTracker:
             pos.get("exit_price")
         quantity = abs(pos.get("closed_quantity") or pos.get("quantity") or 0) or None
         gross = pos.get("realised")   # the single fills-based figure; never recomputed from averages here
-        net, costs, net_reason = None, None, None
         lot = pos.get("lot_size")
-        if gross is None:
-            net_reason = "entry, exit or quantity unknown (no fills for this leg)"
-        elif pos.get("kind") != "OPTION" or pos.get("side") != "BUY":
-            net_reason = "costs.yaml covers bought options only"
-        elif not lot or None in (entry, exit_, quantity) or quantity % lot or costs_cfg is None:
-            net_reason = "lot size or costs config unavailable"
-        else:
-            costs = costs_for(entry, exit_, int(lot), quantity // int(lot), costs_cfg)
-            net = round(gross - costs["total"], 2)
+        charges = fills_basis.leg_charges(pos, costs_cfg)
+        costs = charges if charges.get("total") is not None else None
+        net = round(gross - charges["total"], 2) if costs is not None and gross is not None else None
+        net_reason = None if net is not None else charges.get("reason")
         at_entry = pos.get("levels_at_entry") or {}
-        stop = at_entry.get("stop")
+        stop, stop_source = at_entry.get("stop"), "MIA_RULE" if at_entry.get("stop") is not None else None
+        user_plan = pos.get("user_plan") or {}
+        if stop is None and _num(user_plan.get("stop")) is not None:   # the user's own recorded stop
+            stop, stop_source = user_plan["stop"], "USER"
         anchor = pos.get("anchor_entry") or entry
         r_multiple = (round(sign * (exit_ - anchor) / abs(anchor - stop), 2)
                       if None not in (anchor, exit_, stop) and anchor != stop else None)
         opened, closed = _parse(pos.get("opened_at")), _parse(pos.get("closed_at"))
         types = [e["event_type"] for e in self.events_for(pos["id"])]
         first = next((t for t in types if t in {"TARGET_1_HIT", "STOP_HIT"}), None)
+        # 6 Oct ("outcome is coming as no levels"): the old NO_LEVELS hid WHY. A leg has a stop only when the MIA rule
+        # levels were AVAILABLE while it was open; a leg that opened and closed between two reads (backfilled from
+        # fills) or whose levels request failed has none. Nothing is invented after the fact.
+        has_stop = _num(stop) is not None
         outcome = ("T1_BEFORE_STOP" if first == "TARGET_1_HIT" else "STOP_FIRST" if first == "STOP_HIT"
-                   else "NEITHER" if at_entry else "NO_LEVELS")
+                   else "NEITHER" if has_stop else "NO_STOP_RECORDED")
+        levels = pos.get("levels") or {}
+        no_stop_reason = None if has_stop else (
+            "opened and closed between two Tracker reads: no levels were requested" if not pos.get("levels_requested_at")
+            else "; ".join(str(r) for r in (levels.get("reasons") or [])[:2]) or "MIA rule levels were unavailable")
         return {"id": pos["id"], "source": SOURCE, "tradingsymbol": pos["tradingsymbol"],
                 "name": pos.get("display_name") or pos["tradingsymbol"], "kind": pos.get("kind"),
                 "underlying": pos.get("underlying"), "side": pos.get("side"), "product": pos.get("product"),
@@ -909,7 +974,13 @@ class PersonalTracker:
                 "net_pnl_reason": net_reason, "pnl_basis": pos.get("pnl_basis"),
                 "r_multiple": r_multiple,
                 "hold_minutes": round((closed - opened).total_seconds() / 60, 1) if opened and closed else None,
-                "outcome": outcome, "levels_at_entry": at_entry or None, "events": types}
+                "outcome": outcome, "no_stop_reason": no_stop_reason, "stop": stop, "stop_source": stop_source,
+                "user_plan": user_plan or None,
+                "levels_at_entry": at_entry or None, "events": types,
+                "opened_at_utc": pos.get("opened_at"), "lots": (quantity // int(lot)) if lot and quantity and not quantity % int(lot) else None,
+                "option_type": pos.get("option_type"), "expiry": pos.get("expiry"), "strike": pos.get("strike"),
+                "exchange": pos.get("exchange"), "max_quantity": pos.get("max_quantity"),
+                "carried": bool(pos.get("carried"))}
 
 
 def personal_router(tracker: PersonalTracker) -> APIRouter:
@@ -933,6 +1004,16 @@ def personal_router(tracker: PersonalTracker) -> APIRouter:
         if to < from_:
             raise HTTPException(422, "'to' is before 'from'")
         return await asyncio.to_thread(tracker.closed_trades, from_, to)
+
+    @router.post("/api/tracker/personal/positions/{position_id}/plan")
+    async def personal_plan(position_id: str, body: dict = Body(...)) -> dict[str, Any]:
+        """Record the user's own stop (+ optional targets) for an OPEN position (for R and outcome only)."""
+        try:
+            return await asyncio.to_thread(tracker.set_plan, position_id, body.get("stop"), body.get("targets"))
+        except LookupError as exc:
+            raise HTTPException(404, str(exc)) from exc
+        except ValueError as exc:
+            raise HTTPException(422, str(exc)) from exc
 
     @router.post("/api/tracker/personal/sync")
     async def personal_sync() -> dict[str, Any]:

@@ -57,9 +57,7 @@ def test_limits_come_from_risk_yaml():
     cfg = yaml.safe_load(RISK_YAML.read_text(encoding="utf-8"))
     loaded = RiskEngine()._config
     assert loaded["entry"]["min_risk_reward"] == cfg["entry"]["min_risk_reward"]
-    assert loaded["trading"]["max_risk_per_trade_rupees"] == cfg["trading"]["max_risk_per_trade_rupees"]
-    assert loaded["trading"]["max_daily_loss_rupees"] == cfg["trading"]["max_daily_loss_rupees"]
-    assert loaded["idea_gate"]["lots"] == cfg["idea_gate"]["lots"]
+    assert "trading" not in loaded and "lots" not in loaded["idea_gate"]     # T-362 / D-006: no personal limits
 
 
 def test_complete_index_plan_within_limits_is_allowed():
@@ -95,42 +93,19 @@ def test_reward_risk_limit_is_read_from_config():
     assert e.evaluate(plan(option_target_1=110)).decision is RiskDecision.ALLOWED
 
 
-def test_one_lot_rupee_risk_over_limit_blocks():
-    result = engine().evaluate(plan(option_stop=70, option_target_1=160))   # 30 x 65 = Rs 1,950 > 1,500
-    assert result.blocks == ["RISK_PER_TRADE_EXCEEDED"]
+def test_personal_rupee_limits_no_longer_block_an_index_plan():
+    """T-362 / D-006: one-lot rupee risk, the daily loss remaining and an unknown realised loss are not gates."""
+    assert engine().evaluate(plan(option_stop=70, option_target_1=160)).decision is RiskDecision.ALLOWED   # Rs 1,950
+    assert engine(rupees=99000).evaluate(plan()).decision is RiskDecision.ALLOWED
+    assert RiskEngine(contract_facts=nifty_facts()).evaluate(plan()).decision is RiskDecision.ALLOWED   # Tracker down
 
 
-def test_rupee_risk_uses_the_kite_lot_size():
-    assert engine(facts=nifty_facts(lot=150)).evaluate(plan()).decision is RiskDecision.ALLOWED   # Rs 1,500 = limit
-    assert engine(facts=nifty_facts(lot=151)).evaluate(plan()).blocks == ["RISK_PER_TRADE_EXCEEDED"]   # Rs 1,510
-
-
-def test_daily_loss_remaining_blocks_a_trade_that_could_breach_the_day_limit():
-    result = engine(rupees=2000).evaluate(plan())          # Rs 650 at risk, Rs 500 left of Rs 2,500
-    assert result.blocks == ["DAILY_LOSS_REMAINING_EXCEEDED"]
-    assert engine(rupees=1850).evaluate(plan()).decision is RiskDecision.ALLOWED   # Rs 650 left
-
-
-@pytest.mark.parametrize("state", ["missing_rupees", "tracker_down"])
-def test_unknown_realised_loss_blocks(state):
-    e = RiskEngine(contract_facts=nifty_facts())
-    if state == "missing_rupees":
-        day(e, rupees=None)
-    blocks = e.evaluate(plan()).blocks
-    assert "DAILY_LOSS_REMAINING_UNAVAILABLE" in blocks
-
-
-def test_missing_kite_lot_size_blocks_rupee_checks():
-    result = engine(facts=ContractFactsStore()).evaluate(plan())
-    assert result.decision is RiskDecision.BLOCKED
-    assert "LOT_SIZE_UNVERIFIED_CONTRACT_FACTS_MISSING" in result.blocks
+def test_missing_kite_lot_size_no_longer_matters_without_rupee_checks():
+    assert engine(facts=ContractFactsStore()).evaluate(plan()).decision is RiskDecision.ALLOWED
 
 
 @pytest.mark.parametrize("section,key,code", [
     ("entry", "min_risk_reward", "RISK_REWARD_LIMIT_UNCONFIGURED"),
-    ("trading", "max_risk_per_trade_rupees", "RISK_PER_TRADE_LIMIT_UNCONFIGURED"),
-    ("trading", "max_daily_loss_rupees", "DAILY_LOSS_REMAINING_UNAVAILABLE"),
-    ("idea_gate", "lots", "RISK_LOTS_UNCONFIGURED"),
 ])
 @pytest.mark.parametrize("value", ["drop", None, "1.5", 0, -1, float("nan")])
 def test_missing_or_invalid_limit_blocks(section, key, code, value):

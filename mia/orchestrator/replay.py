@@ -6,11 +6,20 @@ from zoneinfo import ZoneInfo
 from typing import Literal
 
 from pydantic import BaseModel, Field, model_validator
+import market_schedule
 from orchestrator.candles import Candle
 from orchestrator.indicators import compute_snapshot
 from orchestrator.regime import classify_regime
 
 IST = ZoneInfo("Asia/Kolkata")
+
+
+def _index_minutes(day: date) -> tuple[int, int] | None:
+    """(open, close) of the published index's continuous session in minutes after midnight IST (T-360 schedule):
+    09:15-15:30 before 3 Aug 2026, 09:15-15:15 since (the index is frozen during the closing auction and its 15:29 bar
+    carries the official close published after 15:30: never replayed as known, D-X2)."""
+    w = market_schedule.load().window(day, "INDEX")
+    return (w[0].hour * 60 + w[0].minute, w[1].hour * 60 + w[1].minute) if w else None
 
 
 def broader_context(candles: list[Candle], as_of: datetime):
@@ -21,8 +30,11 @@ def broader_context(candles: list[Candle], as_of: datetime):
         groups = {}
         for candle in candles:
             local = candle.open_time.astimezone(IST)
-            elapsed = local.hour*60+local.minute - (9*60+15)
-            if elapsed < 0 or elapsed >= 375 or candle.close_time > as_of:
+            window = _index_minutes(local.date())
+            if window is None:
+                continue
+            elapsed = local.hour*60+local.minute - window[0]
+            if elapsed < 0 or elapsed >= window[1] - window[0] or candle.close_time > as_of:
                 continue
             key = (local.date(), elapsed // minutes)
             groups.setdefault(key, []).append(candle)
@@ -103,7 +115,10 @@ async def fetch_replay_session(client, settings, session_date: date):
     if not instrument or not instrument.zerodha_token:
         raise ValueError("Canonical NIFTY token is unavailable")
     start = datetime.combine(session_date-timedelta(days=14), time(9,15), IST)
-    end = min(datetime.combine(session_date, time(15,30), IST), now)
+    window = _index_minutes(session_date)
+    if window is None:
+        raise ValueError(f"No session schedule row covers {session_date.isoformat()}")
+    end = min(datetime.combine(session_date, time(window[1] // 60, window[1] % 60), IST), now)
     candles = await fetch_zerodha_candles(client=client,
         api_base=settings.zerodha_api_base_url, api_key=api_key,
         access_token=access_token, instrument_token=instrument.zerodha_token,
@@ -129,7 +144,8 @@ def replay_day(request: ReplayRequest, recorded_decisions: list[dict]):
         local = bar.open_time.astimezone(IST)
         if local.date() != request.session_date:
             continue
-        if not (9*60+15 <= local.hour*60+local.minute < 15*60+30):
+        window = _index_minutes(local.date())
+        if window is None or not (window[0] <= local.hour*60+local.minute < window[1]):
             continue
         session = [c for c in prefix if c.open_time.astimezone(IST).date() == request.session_date]
         tech = compute_snapshot(prefix, "NIFTY", session_candles=session)

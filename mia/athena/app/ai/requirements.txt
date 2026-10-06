@@ -41,7 +41,6 @@ vaderSentiment>=3.3,<4
 
 # Zerodha and MCP (Module C)
 kiteconnect>=5.0,<6
-mcp>=1.27,<2
 
 # Infrastructure
 apscheduler>=3.10,<4

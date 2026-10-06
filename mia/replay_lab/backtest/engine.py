@@ -33,6 +33,7 @@ from functools import lru_cache
 from pathlib import Path
 from typing import Any, Callable, Iterable
 
+import market_rates
 from orchestrator.ideas.equity import DailyContext, daily_contexts
 from orchestrator.ideas.options import (Contract, bs_price, choose_contract, find_intraday_signal, premium_levels)
 from orchestrator.ideas.params import load_params
@@ -119,7 +120,21 @@ def weekly_active(underlying: str, day: date, model: dict) -> bool:
     return underlying in set(model.get("weekly_expiry_underlyings") or [])
 
 
-def modelled_expiries(underlying: str, session: date, model: dict, months: int = 3) -> list[date]:
+def previous_trading_day(day: date, holidays: dict | None = None) -> date:
+    """``day`` itself when it is a trading day, else the previous one. NSE/SEBI rule (T-377): an expiry that falls on an
+    exchange holiday moves to the previous trading day (SEBI/HO/MRD/MRD-TPD-1/P/CIR/2025/76, 26 May 2025; NSE F&O contract
+    specifications). ``holidays`` maps year -> ISO dates for VERIFIED years only (default: config/market_calendar.json via
+    market_schedule); a day in a year without a verified list is only moved off weekends (documented approximation)."""
+    if holidays is None:
+        import market_schedule
+        holidays = market_schedule.load().holidays
+    while day.weekday() >= 5 or day.isoformat() in (holidays.get(day.year) or ()):
+        day -= timedelta(days=1)
+    return day
+
+
+def modelled_expiries(underlying: str, session: date, model: dict, months: int = 3,
+                      holidays: dict | None = None) -> list[date]:
     out = set()
     year, month = session.year, session.month
     for _ in range(months + 1):
@@ -131,7 +146,8 @@ def modelled_expiries(underlying: str, session: date, model: dict, months: int =
         if day.weekday() == expiry_weekday(day, model) and weekly_active(underlying, day, model):
             out.add(day)
         day += timedelta(days=1)
-    return sorted(d for d in out if d >= session)
+    shifted = {previous_trading_day(d, holidays) for d in out}           # T-377: holiday -> previous trading day
+    return sorted(e for e in shifted if e >= session)
 
 
 def nice_step(value: float) -> float:
@@ -240,7 +256,7 @@ class Context:
         self.model = engine.get("modelled") or {}
         self.equity = engine.get("equity") or {}
         self.families = set(engine.get("families") or list(STAGED.values()) + list(INTRADAY.values()))
-        self.rate = float(self.model.get("risk_free_rate", 0.065))
+        self.rate = float(self.model.get("risk_free_rate", market_rates.risk_free_rate()))   # T-377: dated config value
 
 
 def _staged_ideas(ctx: Context, underlying: str, prev: DailyContext, bars: list[Bar], contracts: list[Contract],
@@ -288,7 +304,7 @@ def modelled_trades(ctx: Context, underlying: str, interval: str, regime: Callab
         prev = ctx_by_session[prior[-1]]
         daily_before = [b for b in daily if b.session < session]
         vol = realised_vol(daily_before, model)
-        if vol is None or prev.atr <= 0:
+        if vol is None or prev.atr is None or prev.atr <= 0:   # T-369: ATR None = fewer than 14 sessions
             continue
         bars = sessions_bars[session]
         spot0 = bars[0].open

@@ -139,4 +139,62 @@ Remove-Item $t382 -Recurse -Force -ErrorAction SilentlyContinue   # only the uni
 $env:MARKETMIND_SHARED_ROOT = $null; $env:MARKETMIND_SHARED_FALLBACK = $null
 Check ((Get-Content (Join-Path $root 'scripts\Install-DesktopLauncher.ps1') -Raw) -match 'Initialize-MmSharedDir') 'T-382 the elevated Repair path (Install-DesktopLauncher) initialises the shared folder'
 Check ((Get-Content (Join-Path $root 'docs\OPERATIONS.md') -Raw) -match '## Two Windows users on one PC') 'T-382 OPERATIONS.md documents two Windows users'
+
+# ---- T-383: LAN / Tailscale access survives restarts (pure decisions with fake inputs; nothing touches the machine) ----
+. (Join-Path $root 'scripts\MarketMind-Ops.ps1')
+function New-WaState([hashtable]$Over = @{}) {
+  $s = @{ LanOn = $true; LanHost = '192.168.1.14'; PcAddress = '192.168.1.14'; LoopbackOk = $true; WslAddress = '172.24.80.5'; GatewayBind = ''; GatewayActive = $true
+          LanProxies = @([pscustomobject]@{ ListenAddress = '192.168.1.14'; ConnectAddress = '127.0.0.1' }); IpHelperRunning = $true; LanRuleAddress = '192.168.1.14'
+          TailOn = $false; TailIp = ''; TailHosts = @(); TailProxies = @(); TailRuleAddress = ''; ClientRestartAllowed = $true }
+  foreach ($k in $Over.Keys) { $s[$k] = $Over[$k] }
+  return [pscustomobject]$s
+}
+function Ids($plan) { (@($plan) | ForEach-Object { $_.Id }) -join ',' }
+Check ((Ids (Get-MmWebAccessPlan (New-WaState))) -eq '') 'T-383 everything current: nothing to re-apply'
+Check ((Ids (Get-MmWebAccessPlan (New-WaState @{ LanOn = $false }))) -eq '') 'T-383 access OFF: nothing is touched'
+$p = @(Get-MmWebAccessPlan (New-WaState @{ PcAddress = '192.168.1.77' }))
+Check ((Ids $p) -eq 'lan-host,lan-proxy,lan-firewall') 'T-383 DHCP changed the PC address: host + proxy + firewall re-applied'
+Check ((-not $p[0].Deferred) -and ($p[0].Needs -eq 'wsl') -and ($p[1].Needs -eq 'admin')) 'T-383 DHCP change outside the session: web client restart allowed'
+$p = @(Get-MmWebAccessPlan (New-WaState @{ PcAddress = '192.168.1.77'; ClientRestartAllowed = $false }))
+Check ($p[0].Id -eq 'lan-host' -and $p[0].Deferred -and -not $p[1].Deferred) 'T-383 inside 09:15-15:30 the web client restart is deferred (reported), proxy/firewall still fixed'
+$p = @(Get-MmWebAccessPlan (New-WaState @{ LoopbackOk = $false; GatewayBind = '172.24.80.5'; WslAddress = '172.24.80.9'; LanProxies = @([pscustomobject]@{ ListenAddress = '192.168.1.14'; ConnectAddress = '172.24.80.5' }) }))
+Check ((Ids $p) -eq 'gateway-bind,lan-proxy') 'T-383 WSL VM address changed (fallback): gateway bind + proxy follow it, no web client restart'
+Check ((-not @($p | Where-Object { $_.Deferred }).Count) -and ($p[0].Value -eq '172.24.80.9') -and ($p[1].Value -eq '172.24.80.9')) 'T-383 gateway restart is never deferred; both use the new WSL address'
+$p = @(Get-MmWebAccessPlan (New-WaState @{ LoopbackOk = $false; GatewayBind = '172.24.80.5'; WslAddress = '172.24.80.5'; LanProxies = @([pscustomobject]@{ ListenAddress = '192.168.1.14'; ConnectAddress = '172.24.80.5' }) }))
+Check ((Ids $p) -eq '') 'T-383 fallback in use and unchanged: nothing to do'
+$p = @(Get-MmWebAccessPlan (New-WaState @{ LoopbackOk = $true; GatewayBind = '172.24.80.5'; WslAddress = '172.24.80.9'; LanProxies = @([pscustomobject]@{ ListenAddress = '192.168.1.14'; ConnectAddress = '172.24.80.5' }) }))
+Check ((Ids $p) -eq 'gateway-bind,lan-proxy') 'T-383 loopback works and the old WSL bind is stale: bind dropped, proxy -> 127.0.0.1'
+Check ((Ids (Get-MmWebAccessPlan (New-WaState @{ LoopbackOk = $true; GatewayBind = '172.24.80.5'; LanProxies = @([pscustomobject]@{ ListenAddress = '192.168.1.14'; ConnectAddress = '172.24.80.5' }) }))) -eq '') 'T-383 loopback works and the bind is still the live WSL address: left alone (no needless restart)'
+Check ((Ids (Get-MmWebAccessPlan (New-WaState @{ GatewayActive = $false }))) -eq 'gateway-start') 'T-383 gateway unit inactive: started'
+Check ((Ids (Get-MmWebAccessPlan (New-WaState @{ LanProxies = @() }))) -eq 'lan-proxy') 'T-383 proxy missing (reboot cleared it): re-added'
+Check ((Ids (Get-MmWebAccessPlan (New-WaState @{ LanRuleAddress = '' }))) -eq 'lan-firewall') 'T-383 firewall rule missing: re-created'
+Check ((Ids (Get-MmWebAccessPlan (New-WaState @{ IpHelperRunning = $false }))) -eq 'iphelper') 'T-383 IP Helper stopped: started'
+Check ((Ids (Get-MmWebAccessPlan (New-WaState @{ PcAddress = '' }))) -eq 'lan-no-address') 'T-383 no Private home address: reported, nothing invented'
+$p = @(Get-MmWebAccessPlan (New-WaState @{ LanOn = $false; TailOn = $true; TailIp = '100.101.1.2'; TailHosts = @('100.101.1.1'); TailProxies = @('100.101.1.1'); TailRuleAddress = '100.101.1.1' }))
+Check ((Ids $p) -eq 'tail-hosts,tail-proxy,tail-firewall') 'T-383 tailnet IP changed: hosts + proxy + firewall re-applied'
+Check ((Ids (Get-MmWebAccessPlan (New-WaState @{ LanOn = $false; TailOn = $true; TailIp = '100.101.1.2'; TailHosts = @('100.101.1.2'); TailProxies = @('100.101.1.2'); TailRuleAddress = '100.101.1.2' }))) -eq '') 'T-383 tailnet current: nothing to do'
+Check ((Ids (Get-MmWebAccessPlan (New-WaState @{ LanOn = $false; TailOn = $true; TailIp = '' }))) -eq 'tail-not-running') 'T-383 Tailscale down: reported, no proxy invented'
+$st = ConvertFrom-MmWebAccessStatus "access:   on`nhosts:    192.168.1.14,100.101.1.2,pc.tail1.ts.net`npasscode: set`ngateway:  active" "gateway-unit: active`ngateway-http: 200`ngateway-bind: 172.24.80.5`nwsl-address:  172.24.80.5"
+Check ($st.On -and $st.LanHost -eq '192.168.1.14' -and @($st.TailHosts).Count -eq 2 -and $st.GatewayActive -and $st.GatewayBind -eq '172.24.80.5' -and $st.WslAddress -eq '172.24.80.5') 'T-383 status/selftest text parsed'
+Check (-not (ConvertFrom-MmWebAccessStatus "access:   off`nhosts:    " "gateway-unit: inactive").On) 'T-383 access off parsed'
+$pass = @([pscustomobject]@{ Id = 'a'; Name = 'x'; Pass = $true }, [pscustomobject]@{ Id = 'f'; Name = 'y'; Pass = $true })
+Check ((Get-MmWebAccessSummary 'LAN access' ([pscustomobject]@{ On = $true; Url = 'http://192.168.1.14:3000'; SelfTest = $pass; Deferred = ''; Pending = '' })) -eq 'LAN access: ON http://192.168.1.14:3000 (self-test PASS)') 'T-383 summary line: PASS'
+$bad = @([pscustomobject]@{ Id = 'd'; Name = 'proxy'; Pass = $false }, [pscustomobject]@{ Id = 'f'; Name = 'y'; Pass = $null })
+Check ((Get-MmWebAccessSummary 'LAN access' ([pscustomobject]@{ On = $true; Url = 'u'; SelfTest = $bad; Deferred = ''; Pending = '' })) -match 'FAIL at layer d: proxy') 'T-383 summary line names the failing layer'
+Check ((Get-MmWebAccessSummary 'LAN access' ([pscustomobject]@{ On = $true; Url = 'u'; SelfTest = @($pass[0], [pscustomobject]@{ Id = 'f'; Name = 'y'; Pass = $null }); Deferred = ''; Pending = '' })) -match 'PASS; layer f cannot be judged') 'T-383 summary: layer f unjudged is not a failure'
+Check ((Get-MmWebAccessSummary 'LAN access' ([pscustomobject]@{ On = $false })) -eq 'LAN access: OFF') 'T-383 summary: off'
+Check (-not (Test-MmPrivateIPv4 '8.8.8.8') -and (Test-MmPrivateIPv4 '172.31.0.1') -and (Test-MmTailnetHost '100.64.0.1') -and -not (Test-MmTailnetHost '100.128.0.1') -and (Test-MmTailnetHost 'pc.tail1.ts.net')) 'T-383 address classifiers'
+Check (-not (Test-MmMarketSession $root (At '2026-10-06 15:31'))) 'T-383 market session ends 15:30'
+Check ((Test-MmMarketSession $root (At '2026-10-06 09:15')) -and (Test-MmMarketSession $root (At '2026-10-06 15:30'))) 'T-383 market session 09:15-15:30 inclusive'
+Check (-not (Test-MmMarketSession $root (At '2026-10-06 09:14'))) 'T-383 market session starts 09:15'
+Check (-not (Test-MmMarketSession $root (At '2026-10-10 11:00'))) 'T-383 weekend is not a market session'
+$wsrc = Get-Content (Join-Path $root 'scripts\Watch-MarketMindWsl.ps1') -Raw
+$osrc = Get-Content (Join-Path $root 'scripts\MarketMind-Ops.ps1') -Raw
+Check (($wsrc -match 'Invoke-MmEnsureWebAccess') -and ($wsrc -match 'WebAccessOnly')) 'T-383 Windows watchdog re-applies web access after it started WSL'
+Check ((Get-Content (Join-Path $root 'scripts\Start-MarketMind.ps1') -Raw) -match 'Invoke-MmEnsureWebAccess') 'T-383 launcher re-applies web access on every launch'
+$ensure = $osrc.Substring($osrc.IndexOf('function Invoke-MmEnsureWebAccess'))
+Check (($ensure -notmatch 'Read-Host|set-passcode|-Verb RunAs|Get-Credential') -and ($ensure -notmatch 'systemctl restart mia-client')) 'T-383 re-apply never prompts, never touches the passcode, never restarts the web client itself'
+$wp = $null; [void][System.Management.Automation.Language.Parser]::ParseFile((Join-Path $root 'scripts\Set-PhoneAccess.ps1'), [ref]$null, [ref]$wp)
+Check ($wp.Count -eq 0) 'T-383 parses: Set-PhoneAccess.ps1'
+Check ((Get-Content (Join-Path $root 'docs\OPERATIONS.md') -Raw) -match 'Web access survives restarts') 'T-383 OPERATIONS.md documents the re-apply'
 if ($fail) { Write-Host "$fail FAILED"; exit 1 } else { Write-Host 'ALL PASSED' }

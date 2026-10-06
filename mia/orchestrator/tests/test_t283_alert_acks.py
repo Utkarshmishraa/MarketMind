@@ -102,10 +102,23 @@ def test_migration_is_idempotent_and_keeps_rows(repo, clock):
         assert c.execute("PRAGMA journal_mode").fetchone()[0].lower() == "wal"
 
 
-def test_old_acks_fall_out_of_the_window(acks, clock):
+def test_an_acknowledgement_never_expires_and_is_found_by_event_id(acks, clock):   # T-366 (X4a): no 36-hour limit
+    acks.ack("friday-stop", kind="STOP_HIT")
+    clock.now += timedelta(hours=40)   # Monday morning
+    assert [a["key"] for a in acks.current()["acks"]] == ["friday-stop"] and acks.current()["acks"][0]["acked"] is True
+    only = acks.current(keys=["friday-stop", "unknown"])["acks"]
+    assert [a["key"] for a in only] == ["friday-stop"]
+    clock.now += timedelta(days=30)
+    assert acks.current(keys=["friday-stop"])["acks"][0]["acked"] is True
+
+
+def test_an_old_snooze_still_expires_and_the_event_listing_stays_bounded(acks, clock):
+    acks.snooze("n", 5, kind="STOP_NEAR")
     acks.ack("old")
     clock.now += timedelta(hours=40)
-    assert acks.current()["acks"] == []
+    state = {a["key"]: a for a in acks.current(events=True)["acks"]}
+    assert "n" not in state and state["old"]["acked"] is True   # the expired snooze is gone, the ack remains
+    assert acks.current(events=True)["events"] == []   # the optional raw event listing is still the recent window
 
 
 def test_router_endpoints(acks):
@@ -131,7 +144,9 @@ def at(day, hh, mm):
 
 @pytest.mark.parametrize("when,expected", [
     (at(6, 8, 30), "PRE_OPEN"), (at(6, 9, 5), "PRE_OPEN"), (at(6, 9, 15), "LIVE"), (at(6, 12, 0), "LIVE"),
-    (at(6, 15, 25), "CLOSING"), (at(6, 15, 30), "CLOSED"), (at(6, 20, 0), "CLOSED"), (at(6, 6, 0), "CLOSED"),
+    # T-360: CAS era (since 3 Aug 2026): closing window 15:05-15:15, closing auction 15:15-15:40 (F&O still trading)
+    (at(6, 15, 25), "CLOSING"), (at(6, 15, 30), "CLOSING"), (at(6, 15, 40), "CLOSED"),
+    (at(6, 20, 0), "CLOSED"), (at(6, 6, 0), "CLOSED"),
     (at(20, 10, 0), "HOLIDAY"),     # 20 Oct 2026 is in the exchange holiday list
     (at(10, 10, 0), "CLOSED"),      # Saturday
 ])
@@ -144,7 +159,11 @@ def test_session_mode_unknown_when_calendar_unverified_and_countdowns():
     pre = session_mode.mode(MarketSessionEngine(), at(6, 9, 0))
     assert pre["opens_in_seconds"] == 15 * 60 and pre["closes_in_seconds"] is None
     live = session_mode.mode(MarketSessionEngine(), at(6, 15, 0))
-    assert live["closes_in_seconds"] == 30 * 60
+    assert live["closes_in_seconds"] == 15 * 60            # T-360: index continuous close 15:15 in the CAS era
+    auction = session_mode.mode(MarketSessionEngine(), at(6, 15, 30))
+    assert auction["session"] == "CLOSING_AUCTION" and auction["closes_in_seconds"] == 10 * 60   # F&O close 15:40
+    july = session_mode.mode(MarketSessionEngine(), datetime(2026, 7, 30, 15, 0, tzinfo=IST))
+    assert july["closes_in_seconds"] == 30 * 60            # pre-CAS era keeps the 15:30 close
 
 
 def test_wiring_and_display_only_js():

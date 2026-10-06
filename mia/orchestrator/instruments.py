@@ -16,24 +16,26 @@ try:
 except ImportError:
     _YAML_AVAILABLE = False
 
+import index_constituents
+
 _CONFIG_PATH = Path(__file__).resolve().parent.parent / "config" / "instruments.yaml"
 
-# Fallback NIFTY-50 constituent list (NSE: prefixed for Zerodha batch-quote API).
-# Update when NSE announces index reconstitution; YAML nifty50_constituents key overrides.
+# Last-resort NIFTY-50 constituent list (NSE: prefixed), used only if config/nifty50_constituents.json is unreadable.
+# Corrected 6 Oct 2026 from the official list (T-377); the dated file is the source of truth, refreshed nightly.
 _NIFTY50_FALLBACK: list[str] = [
     "NSE:ADANIENT",   "NSE:ADANIPORTS",  "NSE:APOLLOHOSP",  "NSE:ASIANPAINT",
     "NSE:AXISBANK",   "NSE:BAJAJ-AUTO",  "NSE:BAJFINANCE",  "NSE:BAJAJFINSV",
-    "NSE:BPCL",       "NSE:BHARTIARTL",  "NSE:BRITANNIA",   "NSE:CIPLA",
-    "NSE:COALINDIA",  "NSE:DIVISLAB",    "NSE:DRREDDY",     "NSE:EICHERMOT",
+    "NSE:BEL",        "NSE:BHARTIARTL",  "NSE:BSE",         "NSE:CIPLA",
+    "NSE:COALINDIA",  "NSE:DRREDDY",     "NSE:EICHERMOT",   "NSE:ETERNAL",
     "NSE:GRASIM",     "NSE:HCLTECH",     "NSE:HDFCBANK",    "NSE:HDFCLIFE",
-    "NSE:HEROMOTOCO", "NSE:HINDALCO",    "NSE:HINDUNILVR",  "NSE:ICICIBANK",
-    "NSE:INDUSINDBK", "NSE:INFY",        "NSE:ITC",         "NSE:JSWSTEEL",
-    "NSE:KOTAKBANK",  "NSE:LT",          "NSE:LTIM",        "NSE:M&M",
-    "NSE:MARUTI",     "NSE:NESTLEIND",   "NSE:NTPC",        "NSE:ONGC",
+    "NSE:HINDALCO",   "NSE:HINDUNILVR",  "NSE:ICICIBANK",   "NSE:INDIGO",
+    "NSE:INFY",       "NSE:ITC",         "NSE:JIOFIN",      "NSE:JSWSTEEL",
+    "NSE:KOTAKBANK",  "NSE:LT",          "NSE:M&M",         "NSE:MARUTI",
+    "NSE:MAXHEALTH",  "NSE:NESTLEIND",   "NSE:NTPC",        "NSE:ONGC",
     "NSE:POWERGRID",  "NSE:RELIANCE",    "NSE:SBILIFE",     "NSE:SBIN",
-    "NSE:SHRIRAMFIN", "NSE:SUNPHARMA",   "NSE:TATACONSUM",  "NSE:TATAMOTORS",
-    "NSE:TATASTEEL",  "NSE:TCS",         "NSE:TECHM",       "NSE:TITAN",
-    "NSE:ULTRACEMCO", "NSE:WIPRO",
+    "NSE:SHRIRAMFIN", "NSE:SUNPHARMA",   "NSE:TATACONSUM",  "NSE:TATASTEEL",
+    "NSE:TCS",        "NSE:TECHM",       "NSE:TITAN",       "NSE:TMPV",
+    "NSE:TRENT",      "NSE:ULTRACEMCO",
 ]
 
 
@@ -97,9 +99,18 @@ class InstrumentRegistry:
             )
             self._instruments[inst.instrument_id] = inst
 
-        self._constituents = data.get("nifty50_constituents", []) or _NIFTY50_FALLBACK
-        # sector_map: bare symbol (no NSE: prefix) → sector label
-        self._sector_map = {str(k): str(v) for k, v in (data.get("nifty50_sector_map") or {}).items()}
+        # T-377 (audit RV-002/RV-004): for the shipped config the dated official list (config/nifty50_constituents.json,
+        # refreshed nightly by market_events) wins over the legacy yaml keys and the static fallback; a custom config
+        # path (tests, tools) keeps using its own yaml.
+        official = index_constituents.load_nifty50() if Path(path) == _CONFIG_PATH else None
+        self.constituents_status = official.as_dict() if official else None
+        if official is not None and official.rows:
+            self._constituents = official.quoted_symbols
+            self._sector_map = official.industries      # official NSE industry names
+        else:
+            self._constituents = data.get("nifty50_constituents", []) or _NIFTY50_FALLBACK
+            # sector_map: bare symbol (no NSE: prefix) → sector label
+            self._sector_map = {str(k): str(v) for k, v in (data.get("nifty50_sector_map") or {}).items()}
 
         # Always ensure NIFTY is present even if yaml is missing
         if "NIFTY" not in self._instruments:

@@ -1,6 +1,6 @@
 """T-323 capital-based risk budget: computed, DISPLAYED sizing numbers. Decision support only.
 
-Nothing here enforces anything: the risk gate and RiskEngine keep deciding on the rupee ceilings in risk.yaml. Nothing
+Nothing here enforces anything (T-362 / D-006: the rupee limits are advisory personal guardrails, guardrails.yaml). Nothing
 places, sizes or routes an order, and no stop is ever tightened to make a lot fit (R-083): a lot that does not fit at the
 technical stop is reported DOES_NOT_FIT. Unknown inputs yield null with a note, never a guess.
 Design: docs/designs/T-323-risk-budget.md.
@@ -64,7 +64,8 @@ def resolve_equity(cfg: dict, fetched: Any = None) -> tuple[float | None, str, s
 
 def build_budget(cfg: dict, risk: dict, equity: float | None, source: str = "UNKNOWN",
                  equity_note: str | None = None) -> dict:
-    """The GET /api/orchestrator/risk-budget body. `risk` is risk.yaml (the enforced ceilings)."""
+    """The GET /api/orchestrator/risk-budget body. `risk` is risk.yaml (kept for the signature; no limit is read from
+    it). The rupee ceilings come from the advisory guardrails (config/guardrails.yaml) while enabled."""
     notes: list[str] = []
     lo, hi = _num(cfg.get("risk_pct_min")) or 0.5, _num(cfg.get("risk_pct_max")) or 2.0
     pct = _num(cfg.get("risk_pct"))
@@ -75,8 +76,13 @@ def build_budget(cfg: dict, risk: dict, equity: float | None, source: str = "UNK
         notes.append(f"risk_pct {pct} is outside the allowed {lo}-{hi}; clamped for display.")
         pct = min(max(pct, lo), hi)
     k = _num(cfg.get("daily_limit_r")) or 3.0
-    trading = risk.get("trading") if isinstance(risk.get("trading"), dict) else {}
-    cap_trade, cap_day = _num(trading.get("max_risk_per_trade_rupees")), _num(trading.get("max_daily_loss_rupees"))
+    # T-362 / D-006: the rupee "ceilings" are the user's OPTIONAL ADVISORY guardrails (config/guardrails.yaml), shown
+    # only while enabled; nothing blocks on them. `risk` (risk.yaml) holds no personal limit any more.
+    from orchestrator import guardrails
+    guard = guardrails.load()
+    on = guard.get("enabled") is True
+    cap_trade = _num(guard.get("per_trade_loss_rupees")) if on else None
+    cap_day = _num(guard.get("daily_loss_rupees")) if on else None
     one_r = round(equity * pct / 100.0, 2) if equity else None
     daily = round(one_r * k, 2) if one_r is not None else None
     eff_trade = min((v for v in (one_r, cap_trade) if v is not None), default=None)
@@ -97,14 +103,16 @@ def build_budget(cfg: dict, risk: dict, equity: float | None, source: str = "UNK
     if equity is None or equity_note:
         notes.append(equity_note or "Equity unknown.")
     if one_r is not None and cap_trade is not None:
-        notes.append("Calculated 1R is above the emergency ceiling; the ceiling binds." if one_r > cap_trade
-                     else "Calculated 1R is below the emergency ceiling; the calculated value is the lower.")
+        notes.append("Calculated 1R is above your advisory per-trade guardrail; the guardrail is the lower." if one_r > cap_trade
+                     else "Calculated 1R is below your advisory per-trade guardrail; the calculated value is the lower.")
     if not confirmed:
         notes.append("Risk percent NOT confirmed by the user: shown for review only (risk_budget.confirmed_by_user).")
-    notes.append("Enforcement is unchanged: the risk gate still decides on the rupee ceilings.")
+    notes.append("Personal rupee limits are ADVISORY (D-006): no gate decides on them; the alert gates check alert "
+                 "quality only.")
     return {"label": LABEL, "equity": equity, "equity_source": source, "risk_pct": pct,
             "allowed_risk_pct": [lo, hi], "one_r": one_r, "daily_limit_r": k, "daily_limit_rupees": daily,
-            "ceilings": {"per_trade": cap_trade, "daily": cap_day, "source": "config/risk.yaml"},
+            "ceilings": {"per_trade": cap_trade, "daily": cap_day, "source": "config/guardrails.yaml",
+                         "enforcement": "ADVISORY", "enabled": on},
             "max_capital_per_trade_pct": cpct, "max_capital_per_trade_rupees": cap_rs,
             "per_trade_binding": "ceiling" if ceiling_binds else "risk" if one_r is not None else None,
             "effective_per_trade": eff_trade, "effective_daily": eff_day, "confirmed": confirmed,
@@ -273,5 +281,5 @@ def item_sizing(budget: dict, cfg: dict, subject: dict, backtest: Any = None) ->
         out["reason"] = out["notes"][0] if out.get("notes") else "sizing not computed"
     out["unit"] = "lots" if kind == "OPTION" else "shares"
     out["information_only"] = True
-    out["decides"] = "the Rs 1,500 / 2,500 risk-gate ceilings still decide; this block is information only"
+    out["decides"] = "nothing: personal limits are advisory (D-006); this block is information only"
     return out

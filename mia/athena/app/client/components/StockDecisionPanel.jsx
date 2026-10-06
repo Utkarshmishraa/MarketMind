@@ -147,8 +147,8 @@ export default function StockDecisionPanel({ symbol, exchange = '', initialAnaly
         <Metric label="Investment view" value={investmentView} color="#fbbf24" />
         <Metric label="Portfolio action" value={portfolioAction.label} color="#7dd3fc" />
         <Metric label={entryMetric.label} value={entryMetric.value} color="#7dd3fc" />
-        <Metric label="Trigger confidence" value={`${triggerConfidence}%`} />
-        <Metric label="Decision confidence" value={`${decisionConfidence}%`} color="#7dd3fc" />
+        <Metric label="Trigger score (uncalibrated, not a probability)" value={`${triggerConfidence}`} />
+        <Metric label="Decision score (uncalibrated, not a probability)" value={`${decisionConfidence}`} color="#7dd3fc" />
         <Metric label="LTP" value={fmtPrice(price.current)} />
         <Metric label="Day H/L" value={`${fmtPrice(price.dayHigh)} / ${fmtPrice(price.dayLow)}`} />
         <Metric label="1D change" value={`${Number(price.pctChange || 0) >= 0 ? '+' : ''}${price.pctChange ?? 0}%`} color={Number(price.pctChange || 0) >= 0 ? '#54d18a' : '#ff7373'} />
@@ -217,7 +217,7 @@ export default function StockDecisionPanel({ symbol, exchange = '', initialAnaly
 
           <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(270px, 1fr))', gap: 10 }}>
             <div style={{ border: '1px solid var(--border)', borderRadius: 9, padding: 10 }}>
-              <div style={{ fontSize: 10, color: '#8ab5a0', fontWeight: 700, marginBottom: 7 }}>WHY THIS TRIGGER CONFIDENCE?</div>
+              <div style={{ fontSize: 10, color: '#8ab5a0', fontWeight: 700, marginBottom: 7 }}>HOW THIS TRIGGER SCORE IS BUILT (UNCALIBRATED)</div>
               {(envelope.confidence?.evidence || []).map((item) => (
                 <div key={item.factor} style={{ display: 'grid', gridTemplateColumns: '82px 62px 1fr', gap: 7, fontSize: 10, padding: '4px 0', borderBottom: '1px solid rgba(138,181,160,0.08)' }}>
                   <strong style={{ color: '#c7e6d8' }}>{item.factor}</strong>

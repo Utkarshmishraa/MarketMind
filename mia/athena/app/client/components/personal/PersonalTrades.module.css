@@ -158,3 +158,47 @@
 .import { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; padding-top: 6px; border-top: 1px solid var(--border); }
 .result { margin: 0; font-size: 12px; color: var(--text); }
 .result ul { margin: 2px 0 0; padding-left: 16px; color: var(--danger); font-size: 11.5px; max-height: 80px; overflow: auto; }
+
+/* 6 Oct feedback: one compact KPI strip (replaces the big day tiles on this page) */
+.kpis { display: flex; flex-wrap: wrap; align-items: stretch; gap: 4px; }
+.kpis > .kpi { flex: 1 1 112px; max-width: 170px; }
+.kpiSep { width: 1px; background: var(--border); margin: 0 2px; }
+.kpiPeriod { align-self: center; font-size: 11px; color: var(--muted); text-transform: capitalize; }
+.kpi { display: flex; flex-direction: column; gap: 0; padding: 4px 8px; border: 1px solid var(--border); border-radius: 6px; background: var(--surface); min-width: 0; line-height: 1.25; }
+.kpiLabel { font-size: 11px; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.kpi b { font-size: 14px; font-weight: 700; font-variant-numeric: tabular-nums; }
+.kpi small { font-size: 10.5px; color: var(--muted); line-height: 1.2; }
+.kpi [data-tone='up'], .fixes [data-tone='up'] { color: var(--buy-text); }
+.kpi [data-tone='down'], .fixes [data-tone='down'] { color: var(--sell-text); }
+.strip > [data-testid='day-summary'] { flex: 1 1 100%; min-width: 0; }
+.noStop { color: var(--muted); font-style: italic; }
+.stopForm { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; margin: 6px 0; font-size: 12.5px; }
+.stopForm input { width: 90px; margin-left: 4px; }
+
+/* Performance (T-353) */
+.segmented { display: inline-flex; border: 1px solid var(--border); border-radius: 6px; overflow: hidden; }
+.segmented button { border: 0; background: transparent; padding: 3px 10px; font: inherit; font-size: 12px; color: inherit; cursor: pointer; }
+.segmented button[aria-pressed='true'] { background: var(--border); font-weight: 700; }
+.perfGrid { display: grid; grid-template-columns: minmax(0, 3fr) minmax(0, 2fr); gap: 12px; }
+@media (max-width: 900px) { .perfGrid { grid-template-columns: minmax(0, 1fr); } }
+.subTitle { font-size: 13px; margin: 8px 0 4px; }
+.chart { margin: 0; }
+.chartSvg { width: 100%; height: 180px; display: block; }
+.zero { stroke: var(--border); stroke-dasharray: 3 3; }
+.eqLine { fill: none; stroke: var(--accent, #3b82f6); stroke-width: 2; vector-effect: non-scaling-stroke; }
+.eqDot { fill: var(--accent, #3b82f6); }
+.ddBand { fill: var(--sell-text); fill-opacity: 0.16; stroke: none; }
+.calendars { display: flex; flex-wrap: wrap; gap: 12px; }
+.calendar { min-width: 0; }
+.calTitle { font-size: 12px; font-weight: 700; margin-bottom: 2px; }
+.calGrid { display: grid; grid-template-columns: repeat(7, 54px); gap: 2px; font-size: 10.5px; }
+.calHead { color: var(--muted); text-align: center; }
+.calCell { display: flex; flex-direction: column; padding: 2px 3px; min-height: 32px; border: 1px solid var(--border); border-radius: 3px; color: var(--muted); }
+.calCell small { font-size: 9.5px; white-space: nowrap; font-variant-numeric: tabular-nums; color: var(--text, inherit); }
+.calCell[data-tone='up'] { background: color-mix(in srgb, var(--buy-text) calc(var(--s) * 45%), transparent); color: inherit; }
+.calCell[data-tone='down'] { background: color-mix(in srgb, var(--sell-text) calc(var(--s) * 45%), transparent); color: inherit; }
+.fixes { font-size: 12.5px; }
+.fixList { margin: 0; padding-left: 18px; display: grid; gap: 8px; }
+.fixTrades { margin: 4px 0; padding-left: 16px; font-size: 12px; }
+.allChecks ul { margin: 4px 0; padding-left: 16px; font-size: 12px; }
+@media (max-width: 520px) { .calGrid { grid-template-columns: repeat(7, minmax(0, 1fr)); } }

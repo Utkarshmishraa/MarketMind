@@ -51,11 +51,20 @@ print("yes" if mm_policy.is_trading_day(d, mm_policy.load_conf()) else "no")
 PY
 )"
 HM="$(TZ=Asia/Kolkata date +%H%M)"
+# T-360: session end = the F&O close of today's era in mia/config/session_schedule.yaml (15:40 since 3 Aug 2026).
+SESSION_END="$(python3 - "$SUITE_DIR" <<'PY' 2>/dev/null || echo 1540
+import sys, datetime, zoneinfo
+sys.path.insert(0, sys.argv[1] + "/scripts")
+import mm_policy
+t = mm_policy.fo_close(datetime.datetime.now(zoneinfo.ZoneInfo("Asia/Kolkata")).date())
+print(t.strftime("%H%M") if t else "2359")
+PY
+)"
 IN_SESSION=no
-if [ "$TRADING_TODAY" = yes ] && [ "$HM" -ge 0900 ] && [ "$HM" -lt 1530 ]; then IN_SESSION=yes; fi
+if [ "$TRADING_TODAY" = yes ] && [ "$HM" -ge 0900 ] && [ "$HM" -lt "$SESSION_END" ]; then IN_SESSION=yes; fi
 
-printf 'MarketMind cold-start drill\nNow: %s | machine role: %s | trading day: %s | in session (09:00-15:30): %s\nFreeze: %s\n' \
-  "$IST_NOW" "$ROLE" "$TRADING_TODAY" "$IN_SESSION" "$STATE_LINE"
+printf 'MarketMind cold-start drill\nNow: %s | machine role: %s | trading day: %s | in session (09:00-%s): %s\nFreeze: %s\n' \
+  "$IST_NOW" "$ROLE" "$TRADING_TODAY" "$SESSION_END" "$IN_SESSION" "$STATE_LINE"
 
 # ----------------------------------------------------------------------------------------------- optional cold start
 if [ "$RESTART" = 1 ]; then

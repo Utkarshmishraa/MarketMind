@@ -181,5 +181,8 @@ def test_the_real_registry_builds_against_the_real_files():
     assert FAKE_TOKEN not in json.dumps(data, default=str) and FAKE_BOT not in json.dumps(data, default=str)
     tags = {g["tag"]: g for g in data["glance"]}
     risk = yaml.safe_load((so.MIA_DIR / "config" / "risk.yaml").read_text(encoding="utf-8"))
-    assert tags["daily_loss"]["value"] == str(risk["trading"]["max_daily_loss_rupees"])
+    # T-362 / D-006: the daily loss is an ADVISORY personal guardrail in guardrails.yaml (risk.yaml has no trading block)
+    guard = yaml.safe_load((so.MIA_DIR / "config" / "guardrails.yaml").read_text(encoding="utf-8"))
+    assert "trading" not in risk
+    assert tags["daily_loss"]["value"] == str(guard["daily_loss_rupees"])
     assert tags["backtest_gate"]["value"] == risk["backtest_gate"]["mode"]

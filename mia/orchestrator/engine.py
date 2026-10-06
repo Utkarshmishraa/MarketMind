@@ -347,6 +347,11 @@ class DecisionEngine:
         decision["trade_setup"] = (analysis or {}).get("trade_setup")
         from orchestrator.release import configuration_version
         decision['configuration_version'] = configuration_version(self.settings.config_dir)
+        # T-365 (P-001 / P-002): the code commit and the full effective-config id behind this decision; the config
+        # files + env values behind the id are kept in this database (config_registry) for reconstruction.
+        from orchestrator import provenance
+        provenance.record(self.repository.connect, self.settings.config_dir)
+        decision.update({k: v for k, v in provenance.stamp(None, self.settings.config_dir).items() if k != 'data_source'})
         if self.settings.trading_mode == 'ALERT' and decision['decision'] in {'ALERT_CE', 'ALERT_PE'}:
             # T-220: an ALERT entry needs the FULL release gate set (release.release_status: strategy validation,
             # fresh live provider agreement, complete risk-ALLOWED plan, frozen trigger candles, verified exchange
@@ -375,6 +380,7 @@ class DecisionEngine:
         self.repository.save_decision(decision, evidence={
             "schema_version": "decision-evidence-v1",
             "configuration_version": decision["configuration_version"],
+            "code_commit": decision["code_commit"], "config_id": decision["config_id"],
             "decision_id": decision["decision_id"],
             "created_at": decision["created_at"],
             "methodology_version": decision["methodology_version"],

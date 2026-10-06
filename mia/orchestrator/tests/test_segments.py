@@ -110,5 +110,6 @@ def test_ideas_config_serves_the_risk_limits_from_risk_yaml(tmp_path: Path):
     settings = make_settings(tmp_path / "orchestrator.sqlite3", insight=False)
     with TestClient(create_app(settings)) as client:
         limits = client.get("/api/orchestrator/ideas/config").json()["risk_limits"]
-    assert limits["max_daily_loss_rupees"] == risk["trading"]["max_daily_loss_rupees"]
+    # T-362 / D-006: rupee limits are ADVISORY guardrails (off by default -> null), never in risk.yaml
+    assert "trading" not in risk and limits["max_daily_loss_rupees"] is None and limits["limits_enforcement"] == "ADVISORY"
     assert limits["min_risk_reward"] == risk["entry"]["min_risk_reward"]

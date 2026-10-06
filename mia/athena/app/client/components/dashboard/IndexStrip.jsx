@@ -3,12 +3,12 @@ import styles from './Dashboard.module.css';
 import {HoverRows} from './HoverCard';
 import {direction, isNum, istDateTime, istDay, istParts, pct, price} from './format';
 
-const SHORT = {NIFTY: 'Nifty 50', BANKNIFTY: 'Bank Nifty', FINNIFTY: 'Fin Nifty', MIDCPNIFTY: 'Midcap Select'};
-// Kite instrument names for the same indices, so a tile can switch the heatmap universe.
+// Kite instrument names (tradingsymbol of the INDICES segment) for the same indices. The row label is this exchange name
+// ('NIFTY BANK', not 'Bank'/'BANK NIFTY'), and a row can switch the heatmap universe.
 export const KITE_SYMBOL = {NIFTY: 'NSE:NIFTY 50', BANKNIFTY: 'NSE:NIFTY BANK', FINNIFTY: 'NSE:NIFTY FIN SERVICE', MIDCPNIFTY: 'NSE:NIFTY MID SELECT'};
 
 function RangeBar({low, high, last, previous}) {
-  if (![low, high, last].every(isNum) || Number(high) <= Number(low)) return <div className={styles.range} />;
+  if (![low, high, last].every(isNum) || Number(high) <= Number(low)) return <div className={styles.range} aria-hidden="true" />;
   const at = value => `${Math.min(100, Math.max(0, ((Number(value) - Number(low)) / (Number(high) - Number(low))) * 100))}%`;
   return (
     <div className={styles.range} aria-hidden="true">
@@ -44,61 +44,79 @@ export function stripVerdict(feed, now = Date.now()) {
   };
 }
 
-export default function IndexStrip({feed, selected, onSelect, hover}) {
+export const kiteName = row => (KITE_SYMBOL[row.symbol] || '').replace(/^NSE:/, '') || row.name;
+
+const gapPct = (value, base) => (isNum(value) && isNum(base) && Number(base) > 0 ? ((Number(value) / Number(base) - 1) * 100) : null);
+
+// Dense index table (7 Oct): one row per index and India VIX, instead of tiles that showed two values each.
+// `selectable` = provider symbols whose official constituent list is known (catalogue has_members); other rows are level-only.
+export default function IndexStrip({feed, selected, onSelect, hover, selectable = new Set()}) {
   const rows = feed.data?.indices || [];
-  const vix = feed.data?.vix, breadth = feed.data?.breadth;
+  const vix = feed.data?.vix;
   const verdict = stripVerdict(feed);
   const {stale} = verdict;
-  const status = [['Source', verdict.label], ['As of', verdict.asOf], ['Status', verdict.statusText]];
   const footer = verdict.note && <small>{verdict.note}</small>;
   if (!rows.length) {
-    return <section className={styles.indexStrip} aria-label="Index levels"><div className={styles.stripEmpty}>{feed.error || 'Loading index levels…'}</div></section>;
+    return <section className={`${styles.panel} ${styles.indexPanel}`} aria-label="Index levels"><div className={styles.stripEmpty}>{feed.error || 'Loading index levels…'}</div></section>;
   }
   return (
-    <section className={styles.indexStrip} aria-label="Index levels">
-      {rows.map(row => {
-        const kite = KITE_SYMBOL[row.symbol];
-        const active = kite && kite === selected;
-        return (
-          <button key={row.symbol} type="button" className={styles.indexTile} data-dir={direction(row.percent_change)} data-stale={stale || undefined} aria-pressed={active}
-            onClick={() => kite && onSelect(kite)}
-            {...hover.bind(<>
-              <strong>{row.name}</strong>
-              <HoverRows rows={[
-                ['Last', price(row.last)], ['Change', `${price(Math.abs(row.change))} (${pct(row.percent_change)})`],
-                ['Open', price(row.open)], ['High · Low', `${price(row.high)} · ${price(row.low)}`],
-                ['Prev close', price(row.previous_close)], ['Source', verdict.label],
-                ['Quote time', row.timestamp ? istDateTime(row.timestamp) || row.timestamp : 'Not supplied by source'],
-                ['Status', verdict.statusText],
-              ]} />
-              {footer}
-              <small>{stale ? `${verdict.closed ? 'Last session close' : 'Last received level'} — not a current price. ` : ''}{kite ? 'Click to load its companies in the heatmap.' : 'Index level only.'}</small>
-            </>)}>
-            <span className={styles.tileLabel}>{SHORT[row.symbol] || row.name}</span>
-            <span className={styles.tileValue}>{price(row.last)}</span>
-            <span className={styles.tileChange}>{pct(row.percent_change)}</span>
-            <RangeBar low={row.low} high={row.high} last={row.last} previous={row.previous_close} />
-          </button>
-        );
-      })}
-      {vix && (
-        <div className={styles.indexTile} data-dir="flat" data-stale={stale || undefined} tabIndex={0}
-          {...hover.bind(<><strong>India VIX</strong><HoverRows rows={[['Level', price(vix.current)], ['Change', `${price(Math.abs(vix.change))} (${pct(vix.percent_change)})`], ['Reading', Number(vix.current) > 20 ? 'Elevated expected volatility' : Number(vix.current) < 13 ? 'Low expected volatility' : 'Normal range'], ...status]} />{footer}{stale && <small>Last received level — not a current reading.</small>}</>)}>
-          <span className={styles.tileLabel}>India VIX</span>
-          <span className={styles.tileValue}>{price(vix.current)}</span>
-          <span className={styles.tileChange}>{pct(vix.percent_change)}</span>
-          <div className={styles.range} />
-        </div>
-      )}
-      {breadth && (
-        <div className={`${styles.indexTile} ${styles.breadthTile}`} data-stale={stale || undefined} tabIndex={0}
-          {...hover.bind(<><strong>Market breadth (NIFTY 50)</strong><HoverRows rows={[['Advancing', breadth.advances], ['Declining', breadth.declines], ['A/D ratio', breadth.ratio ?? '—'], ...(breadth.constituents_quoted != null ? [['Quoted', breadth.constituents_quoted]] : []), ...status]} />{footer}{stale && <small>Counts from the last received quotes — not current.</small>}</>)}>
-          <span className={styles.tileLabel}>Breadth</span>
-          <span className={styles.tileValue}>{breadth.advances}<em>▲</em> {breadth.declines}<em>▼</em></span>
-          <span className={styles.tileChange}>A/D {breadth.ratio ?? '—'}</span>
-          <div className={styles.split} aria-hidden="true"><b style={{flex: breadth.advances}} /><i style={{flex: breadth.declines}} /></div>
-        </div>
-      )}
+    <section className={`${styles.panel} ${styles.indexPanel}`} aria-label="Index levels">
+      <div className={styles.panelHead}>
+        <h2>Indices</h2>
+        <span className={styles.note} title={`${verdict.label} · as of ${verdict.asOf}`}>{verdict.statusText}</span>
+      </div>
+      <div className={styles.tableScroll}>
+        <table className={styles.dense} data-stale={stale || undefined}>
+          <thead><tr>
+            <th scope="col">Index</th><th scope="col" className={styles.num}>Last</th><th scope="col" className={`${styles.num} ${styles.optCol}`}>Chg</th><th scope="col" className={styles.num}>Chg %</th>
+            <th scope="col" className={`${styles.num} ${styles.optCol}`}>Low</th><th scope="col" className={`${styles.num} ${styles.optCol}`}>High</th>
+            <th scope="col" className={styles.rangeCol}>Day range</th>
+          </tr></thead>
+          <tbody>
+            {rows.map(row => {
+              const kite = KITE_SYMBOL[row.symbol];
+              const canSelect = Boolean(kite) && selectable.has(kite);
+              const dir = direction(row.percent_change);
+              return (
+                <tr key={row.symbol} data-dir={dir} data-active={(canSelect && kite === selected) || undefined}
+                  {...hover.bind(<>
+                    <strong>{kiteName(row)}</strong>
+                    <HoverRows rows={[
+                      ['Last', price(row.last)], ['Open', price(row.open)], ['High · Low', `${price(row.high)} · ${price(row.low)}`],
+                      ['Prev close', price(row.previous_close)],
+                      ['From day high', isNum(gapPct(row.last, row.high)) ? pct(gapPct(row.last, row.high)) : '—'],
+                      ['From day low', isNum(gapPct(row.last, row.low)) ? pct(gapPct(row.last, row.low)) : '—'],
+                      ['Source', verdict.label], ['Quote time', row.timestamp ? istDateTime(row.timestamp) || row.timestamp : 'Not supplied by source'],
+                    ]} />
+                    {footer}
+                    <small>{stale ? `${verdict.closed ? 'Last session close' : 'Last received level'} — not a current price. ` : ''}{canSelect ? 'Click to load its companies in the heatmap.' : 'Index level only.'}</small>
+                  </>)}>
+                  <th scope="row">{canSelect
+                    ? <button type="button" aria-pressed={kite === selected} onClick={() => onSelect(kite)}>{kiteName(row)}</button>
+                    : <span>{kiteName(row)}</span>}</th>
+                  <td className={styles.num}>{price(row.last)}</td>
+                  <td className={`${styles.num} ${styles.dir} ${styles.optCol}`}>{isNum(row.change) ? `${Number(row.change) > 0 ? '+' : Number(row.change) < 0 ? '−' : ''}${price(Math.abs(row.change))}` : '—'}</td>
+                  <td className={`${styles.num} ${styles.dir}`}>{pct(row.percent_change)}</td>
+                  <td className={`${styles.num} ${styles.optCol}`}>{price(row.low)}</td>
+                  <td className={`${styles.num} ${styles.optCol}`}>{price(row.high)}</td>
+                  <td className={styles.rangeCol}><RangeBar low={row.low} high={row.high} last={row.last} previous={row.previous_close} /></td>
+                </tr>
+              );
+            })}
+            {vix && (
+              <tr data-dir={direction(vix.percent_change)}
+                {...hover.bind(<><strong>INDIA VIX</strong><HoverRows rows={[['Level', price(vix.current)], ['Change', `${price(Math.abs(vix.change))} (${pct(vix.percent_change)})`], ['Reading', Number(vix.current) > 20 ? 'Elevated expected volatility' : Number(vix.current) < 13 ? 'Low expected volatility' : 'Normal range'], ['Source', verdict.label], ['As of', verdict.asOf]]} />{footer}{stale && <small>Last received level — not a current reading.</small>}</>)}>
+                <th scope="row"><span>INDIA VIX</span></th>
+                <td className={styles.num}>{price(vix.current)}</td>
+                <td className={`${styles.num} ${styles.dir} ${styles.optCol}`}>{isNum(vix.change) ? `${Number(vix.change) > 0 ? '+' : Number(vix.change) < 0 ? '−' : ''}${price(Math.abs(vix.change))}` : '—'}</td>
+                <td className={`${styles.num} ${styles.dir}`}>{pct(vix.percent_change)}</td>
+                <td className={`${styles.num} ${styles.optCol}`}>—</td><td className={`${styles.num} ${styles.optCol}`}>—</td>
+                <td className={styles.rangeCol} />
+              </tr>
+            )}
+          </tbody>
+        </table>
+      </div>
     </section>
   );
 }

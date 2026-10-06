@@ -48,6 +48,8 @@ from typing import Iterable, Optional, Sequence
 
 import yaml
 
+import market_schedule
+
 from .bars import to_ist
 from .config import DEFAULT_CONFIG, MIA_ROOT, load_config
 from .replay_report import (TARGETS_R, TIME_EXIT, VARIANTS, fingerprint, find_data_dir, run_symbol_variants, wilson)
@@ -136,7 +138,17 @@ def _weekly_active(underlying: str, day: date, model: dict) -> bool:
     return underlying in set(model.get("weekly_expiry_underlyings") or [])
 
 
-def modelled_expiries(underlying: str, session: date, model: dict, months: int = 3) -> list[date]:
+def _previous_trading_day(day: date, holidays: dict | None = None) -> date:
+    """Mirror of the backtest engine's previous_trading_day (T-377: expiry on a holiday moves to the previous trading day)."""
+    if holidays is None:
+        holidays = market_schedule.load().holidays
+    while day.weekday() >= 5 or day.isoformat() in (holidays.get(day.year) or ()):
+        day -= timedelta(days=1)
+    return day
+
+
+def modelled_expiries(underlying: str, session: date, model: dict, months: int = 3,
+                      holidays: dict | None = None) -> list[date]:
     """Mirror of the backtest engine's modelled_expiries (parity unit-tested)."""
     out = set()
     year, month = session.year, session.month
@@ -148,7 +160,7 @@ def modelled_expiries(underlying: str, session: date, model: dict, months: int =
         if day.weekday() == _expiry_weekday(day, model) and _weekly_active(underlying, day, model):
             out.add(day)
         day += timedelta(days=1)
-    return sorted(d for d in out if d >= session)
+    return sorted(e for e in {_previous_trading_day(d, holidays) for d in out} if e >= session)
 
 
 def nice_step(value: float) -> float:
@@ -219,7 +231,7 @@ class OptionModel:
         step = nice_step(entry * self.step_pct / 100.0)
         strike = round(entry / step) * step
         opt = "CE" if side == "CE" else "PE"
-        close = datetime.combine(expiries[0], datetime.min.time().replace(hour=15, minute=30), entry_ts.tzinfo)
+        close = market_schedule.option_expiry_at(expiries[0])     # T-360: schedule (15:30, XD-007)
         t0 = max((close - entry_ts).total_seconds() / (365 * 86400), 1e-6)
         t1 = max((close - (entry_ts + timedelta(minutes=minutes))).total_seconds() / (365 * 86400), 1e-6)
         p0 = bs_price(entry, strike, t0, vol, self.rate, opt)

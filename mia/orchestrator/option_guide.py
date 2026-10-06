@@ -23,12 +23,14 @@ from zoneinfo import ZoneInfo
 
 import yaml
 
+import market_rates
+import market_schedule
+
 CONFIG_DIR = Path(__file__).resolve().parent.parent / "config"
 IST = ZoneInfo("Asia/Kolkata")
-EXPIRY_CLOSE = time(15, 30)
 DAYS_PER_YEAR = 365.0
 DISCLAIMER = "Information only, not a recommendation. Modelled figures are not quotes; closed-market data is not a live quote."
-MODEL_NOTE = ("Black-Scholes, European approximation (no dividends, stock options are American), "
+MODEL_NOTE = ("Black-Scholes, European exercise (index options and all NSE stock options are European; no dividends), "
               "priced from the chain implied volatility; MODELLED, not exchange Greeks.")
 
 
@@ -42,7 +44,7 @@ def _yaml(name: str) -> dict:
 
 
 DEFAULTS: dict[str, Any] = {
-    "model": {"risk_free_rate": 0.065, "iv_min_pct": 5.0, "iv_max_pct": 80.0},
+    "model": {"risk_free_rate": market_rates.risk_free_rate(), "iv_min_pct": 5.0, "iv_max_pct": 80.0},
     "plan": {"default_exit_minutes": 60, "spread_width_steps": 2},
     "flags": {"delta_low": 0.2, "delta_high": 0.7, "iv_percentile_high": 80},
     "iv_history": {"min_days": 20, "db": ""},
@@ -53,7 +55,12 @@ def load_config() -> dict:
     """config/option_guide.yaml over the documented defaults, plus the risk ceilings, costs and calendars."""
     loaded = _yaml("option_guide.yaml")
     cfg = {k: {**v, **(loaded.get(k) or {})} for k, v in DEFAULTS.items()}
-    cfg["risk"] = (_yaml("risk.yaml").get("trading") or {})
+    # T-362 / D-006: the rupee budget is the user's OPTIONAL ADVISORY guardrails (config/guardrails.yaml), shown only
+    # while enabled; risk.yaml has no personal limits any more. Information only, never a gate.
+    from orchestrator import guardrails
+    guard = guardrails.load()
+    cfg["risk"] = ({"max_risk_per_trade_rupees": guard.get("per_trade_loss_rupees"),
+                    "max_daily_loss_rupees": guard.get("daily_loss_rupees")} if guard.get("enabled") is True else {})
     cfg["option_quality"] = (_yaml("risk.yaml").get("option_quality") or {})
     cfg["costs"] = _yaml("costs.yaml")
     cfg["events"] = load_events()
@@ -166,7 +173,7 @@ def _round(value: float | None, digits: int = 2) -> float | None:
 
 
 def years_between(now: datetime, expiry: date) -> float:
-    close = datetime.combine(expiry, EXPIRY_CLOSE, tzinfo=IST)
+    close = market_schedule.option_expiry_at(expiry)      # T-360: schedule-driven (15:30, XD-007)
     return max(0.0, (close - now.astimezone(IST)).total_seconds() / 86400.0 / DAYS_PER_YEAR)
 
 

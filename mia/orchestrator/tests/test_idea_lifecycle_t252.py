@@ -62,11 +62,24 @@ def test_a_terminal_idea_is_frozen_a_later_trigger_cannot_re_arm_it(tmp_path):
 
 
 def test_a_history_that_disagrees_with_the_record_is_not_written(tmp_path):
+    # Non-staged families: the record stays as recorded (no withdrawal machinery).
+    s = store(tmp_path)
+    s.save_ideas([make("B", [WATCH, IDEA], "PENDING", family="OTHER")])
+    s.save_ideas([make("B", [IDEA, ACTIVATED], "ACTIVE", family="OTHER")])
+    assert stored_types(s, "B") == ["WATCHLIST", "IDEA"] and s.idea("B")["status"] == "PENDING"
+    assert s.last_save["conflicts"] == ["B"]
+
+
+def test_a_staged_history_that_disagrees_is_withdrawn_and_the_new_derivation_is_saved(tmp_path):
+    # T-361 (H-002, superseding the keep-as-recorded rule for staged ideas): the recorded history is never rewritten
+    # (append-only), it is WITHDRAWN with a reason; this pass's derivation is saved under the successor id.
+    from orchestrator.ideas.store import successor_id
     s = store(tmp_path)
     s.save_ideas([make("B", [WATCH, IDEA], "PENDING")])
     s.save_ideas([make("B", [IDEA, ACTIVATED], "ACTIVE")])   # different first event: a re-simulation that disagrees
-    assert stored_types(s, "B") == ["WATCHLIST", "IDEA"] and s.idea("B")["status"] == "PENDING"
+    assert stored_types(s, "B") == ["WATCHLIST", "IDEA", "IDEA_WITHDRAWN"] and s.idea("B")["status"] == "WITHDRAWN"
     assert s.last_save["conflicts"] == ["B"]
+    assert stored_types(s, successor_id("B")) == ["IDEA", "ACTIVATED"]
 
 
 def test_a_pass_that_has_seen_fewer_events_changes_nothing(tmp_path):

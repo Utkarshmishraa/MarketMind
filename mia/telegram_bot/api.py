@@ -36,20 +36,17 @@ def _format_message(alert: dict[str, Any]) -> str:
     token = alert.get("event_type") or alert.get("decision", "UNKNOWN")
     label = _DECISION_EMOJI.get(token, f"[{token}]")
     instrument = alert.get("underlying") or alert.get("instrument", "UNKNOWN")
-    confidence = alert.get("data_confidence", "")
     mode = alert.get("mode", "SHADOW")
     setup = alert.get("setup") or {}
     entry = setup.get("entry_trigger")
     watch = setup.get("watch_level")
     inv = setup.get("invalidation")
-    regime = alert.get("regime_name", "")
     lines = [
         f"Market Inteli Assist — {label}",
         f"Instrument: {instrument}",
-        f"Mode: {mode}  |  Confidence: {confidence}",
+        # T-363 / D-005: no confidence or certainty line and no trend/range regime line: nothing validates them.
+        f"Mode: {mode}",
     ]
-    if regime:
-        lines.append(f"Regime: {regime}")
     if watch:
         lines.append(f"Watch level: {watch}")
     if entry:
@@ -186,6 +183,9 @@ def create_app(repository: NotificationRepository | None = None) -> FastAPI:
     @app.post("/api/telegram/alert")
     async def send_alert(body: dict[str, Any]) -> dict[str, Any]:
         """Receive an alert dict from the Orchestrator and forward to Telegram."""
+        # TODO(T-367): require the same local API token as the other mutating routes once that scheme lands (the
+        # token scheme is owned by the T-367 security work; do not invent one here). Until then this route relies on
+        # the loopback-only bind and the cross-site guard installed in create_app.
         token = body.get("decision", "")
         mode = body.get("mode", "SHADOW")
         if mode == "SHADOW":

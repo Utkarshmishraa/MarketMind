@@ -19,7 +19,7 @@ from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
 from typing import Callable, Dict, List, Optional, Protocol, Sequence, Set, Tuple
 
-from .bars import IST, SESSION_CLOSE, SESSION_OPEN, minute_floor
+from .bars import IST, current_schedule, in_session, minute_floor
 from .spool import SpoolWriter, read_ack, replay_spool_seq
 from .types import Tick
 
@@ -280,8 +280,10 @@ def tick_from_kite(d: dict, symbol: str, recv: datetime) -> Optional[Tick]:
 
 # --- gap tracking -----------------------------------------------------------------------------------
 def market_open(now_epoch: float) -> bool:
+    """Verified trading day AND inside that day's continuous session (T-360 schedule; was weekday-only 09:15-15:30,
+    so the watchdog recycled a silent socket on holidays, E-016)."""
     t = datetime.fromtimestamp(now_epoch, IST)
-    return t.weekday() < 5 and SESSION_OPEN <= t.timetz().replace(tzinfo=None) < SESSION_CLOSE
+    return current_schedule().is_trading_day(t.date()) is True and in_session(t)
 
 
 @dataclass(frozen=True)
@@ -316,7 +318,7 @@ class GapTracker:
         mins: List[datetime] = []
         m = minute_floor(s.astimezone(IST))
         while m <= e.astimezone(IST) and len(mins) < 400:
-            if SESSION_OPEN <= m.timetz().replace(tzinfo=None) < SESSION_CLOSE:
+            if in_session(m):
                 mins.append(m)
             m += timedelta(minutes=1)
         syms = tuple(sorted(symbols_seen))

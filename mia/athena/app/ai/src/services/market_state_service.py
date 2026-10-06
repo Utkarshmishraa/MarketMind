@@ -6,21 +6,52 @@ come from right now?":
   market CLOSED                  -> historical/offline data (last close)
   Kite NOT reachable (any time)  -> offline SSD store (data/tickers/, snapshot)
 
-NSE/BSE equity market hours: 09:15-15:30 IST, Monday-Friday. Indian market
-holidays are not modelled here (would require a holiday calendar feed) —
-worth revisiting if false "market open" on a holiday becomes a problem.
+Session hours come from the shared, effective-dated schedule mia/config/session_schedule.yaml through
+mia/market_schedule.py (T-360), loaded BY PATH: Athena's PYTHONPATH does not contain the mia root and Athena must not
+import another service's package; market_schedule.py is standard-library only. "Open" = F&O continuous trading
+(09:15-15:40 since 3 Aug 2026, 09:15-15:30 before) on a trading day of the shared holiday calendar. A day the schedule
+cannot verify is reported closed with session "unverified" (fail closed; was weekday-only, E-016/RV-011).
 """
 from __future__ import annotations
 
+import importlib.util
 import json
 import os
+import sys
 from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any
 
 _IST = timezone(timedelta(hours=5, minutes=30))
-_MARKET_OPEN_HOUR, _MARKET_OPEN_MIN = 9, 15
-_MARKET_CLOSE_HOUR, _MARKET_CLOSE_MIN = 15, 30
+_MIA_ROOT = Path(__file__).resolve().parents[5]
+
+
+def _schedule_module():
+    """mia/market_schedule.py loaded from its file (the same reader every service uses; no package import)."""
+    mod = sys.modules.get("market_schedule")
+    if mod is None:
+        spec = importlib.util.spec_from_file_location("market_schedule", _MIA_ROOT / "market_schedule.py")
+        mod = importlib.util.module_from_spec(spec)
+        sys.modules["market_schedule"] = mod
+        spec.loader.exec_module(mod)
+    return mod
+
+
+def _schedule():
+    env = os.environ.get("MARKET_CALENDAR_FILE")
+    return _schedule_module().load(calendar_path=Path(env) if env else None)
+
+
+def _fo_window(day: date) -> tuple[int, int] | None:
+    """(open, close) of F&O continuous trading in minutes after midnight IST from the schedule; None = no row."""
+    w = _schedule().window(day, "FO")
+    return (w[0].hour * 60 + w[0].minute, w[1].hour * 60 + w[1].minute) if w else None
+
+
+def fo_close_minutes(day: date) -> int | None:
+    """F&O close of ``day`` in minutes after midnight IST (last moment a fill can occur); None = no schedule row."""
+    w = _fo_window(day)
+    return w[1] if w else None
 
 
 def _calendar_path() -> Path:
@@ -45,14 +76,15 @@ def is_trading_day(day: date) -> bool:
 
 
 def scan_phase(now: datetime | None = None) -> str:
-    """'session' (trading day 09:15-15:30 IST), 'post_close' (trading day after 15:30) or 'idle'."""
+    """'session' (trading day, F&O session of the schedule), 'post_close' (trading day after it) or 'idle'."""
     ist_now = (now or datetime.now(timezone.utc)).astimezone(_IST)
-    if not is_trading_day(ist_now.date()):
+    window = _fo_window(ist_now.date())
+    if not is_trading_day(ist_now.date()) or window is None:
         return "idle"
     minutes = ist_now.hour * 60 + ist_now.minute
-    if minutes < _MARKET_OPEN_HOUR * 60 + _MARKET_OPEN_MIN:
+    if minutes < window[0]:
         return "idle"
-    return "session" if minutes <= _MARKET_CLOSE_HOUR * 60 + _MARKET_CLOSE_MIN else "post_close"
+    return "session" if minutes <= window[1] else "post_close"
 
 
 def get_market_state(now: datetime | None = None) -> dict[str, Any]:
@@ -60,11 +92,17 @@ def get_market_state(now: datetime | None = None) -> dict[str, Any]:
     ist_now = (now or datetime.now(timezone.utc)).astimezone(_IST)
     weekday = ist_now.weekday()  # 0=Mon .. 6=Sun
     minutes_now = ist_now.hour * 60 + ist_now.minute
-    open_min = _MARKET_OPEN_HOUR * 60 + _MARKET_OPEN_MIN
-    close_min = _MARKET_CLOSE_HOUR * 60 + _MARKET_CLOSE_MIN
 
     if weekday >= 5:
         return {"isOpen": False, "session": "closed_weekend", "istTime": ist_now.isoformat(), "reason": "weekend"}
+    window = _fo_window(ist_now.date())
+    status = _schedule().status(ist_now.date())
+    if window is None or status.state == "UNVERIFIED":
+        return {"isOpen": False, "session": "unverified", "istTime": ist_now.isoformat(),
+                "reason": "; ".join(status.reasons) or "session schedule unavailable"}
+    if status.state == "HOLIDAY":
+        return {"isOpen": False, "session": "closed_holiday", "istTime": ist_now.isoformat(), "reason": "holiday"}
+    open_min, close_min = window
     if minutes_now < open_min:
         return {"isOpen": False, "session": "pre_market", "istTime": ist_now.isoformat(), "reason": "before_open"}
     if minutes_now > close_min:

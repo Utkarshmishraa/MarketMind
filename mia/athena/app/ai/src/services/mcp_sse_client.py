@@ -22,7 +22,6 @@ import asyncio
 import concurrent.futures
 import json
 import logging
-import os
 from typing import Any
 
 import httpx
@@ -34,6 +33,23 @@ _POST_TIMEOUT = 15       # seconds for each individual POST
 _INIT_REQ_ID = 1
 _TOOL_REQ_ID = 2
 _TRANSPORT: httpx.AsyncBaseTransport | None = None  # test seam only; None = real network
+
+# W5-1 / T-367: deny-by-default, READ-ONLY tool allowlist. Order, GTT, login and every unknown
+# (future) tool name is refused BEFORE any network call. Never add a mutating tool here.
+READ_ONLY_TOOLS: frozenset[str] = frozenset({
+    "get_profile", "get_margins", "get_holdings", "get_positions", "get_mf_holdings",
+    "get_orders", "get_trades", "get_order_history", "get_order_trades",
+    "get_quotes", "get_ltp", "get_ohlc", "get_historical_data", "search_instruments",
+    "get_gtts",
+})
+
+
+class McpToolRefused(Exception):
+    """Raised for a tool name outside READ_ONLY_TOOLS (never reaches the network)."""
+
+
+def tool_allowed(tool_name: object) -> bool:
+    return isinstance(tool_name, str) and tool_name in READ_ONLY_TOOLS
 
 
 # ---------------------------------------------------------------------------
@@ -56,9 +72,14 @@ def call_tool(
 
     Returns None on any failure (connection refused, auth error, timeout, etc.).
 
-    Auth: reads ZERODHA_API_KEY + ZERODHA_ACCESS_TOKEN from the environment.
-    If both are present, they are sent as a Kite-style Authorization header.
+    Raises McpToolRefused for any tool outside READ_ONLY_TOOLS, before any network I/O.
+    No Kite REST credentials are sent to the MCP host (W5-2): the hosted server authenticates
+    through its own per-session login.
     """
+    if not tool_allowed(tool_name):
+        # Log the refusal without payloads (arguments are never logged).
+        log.warning("Refusing MCP tool call: tool name is not on the read-only allowlist")
+        raise McpToolRefused("MCP tool is not on the read-only allowlist")
     from src.services import broker_config_service
 
     problem = broker_config_service.mcp_url_problem(server_url)
@@ -67,8 +88,7 @@ def call_tool(
         log.warning("Refusing MCP call: %s. Account marked config_invalid.", problem)
         broker_config_service.mark_config_invalid(server_url)
         return None
-    auth_headers = _build_auth_headers()
-    coro = _call_tool_async(server_url, tool_name, arguments, auth_headers)
+    coro = _call_tool_async(server_url, tool_name, arguments, {})
 
     # Run in a dedicated thread so we never conflict with an existing event loop
     # (FastAPI runs sync handlers in a threadpool that may share the main loop).
@@ -87,17 +107,6 @@ def call_tool(
 # ---------------------------------------------------------------------------
 # Internal async implementation
 # ---------------------------------------------------------------------------
-
-def _build_auth_headers() -> dict[str, str]:
-    api_key = os.environ.get("ZERODHA_API_KEY", "").strip()
-    access_token = os.environ.get("ZERODHA_ACCESS_TOKEN", "").strip()
-    if api_key and access_token:
-        return {
-            "Authorization": f"token {api_key}:{access_token}",
-            "X-Kite-Version": "3",
-        }
-    return {}
-
 
 async def _call_tool_async(
     server_url: str,

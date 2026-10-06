@@ -7,7 +7,8 @@ Rules (all from the design):
 * 1m volume = delta of the cumulative day volume (a decrease is a reset: the new cumulative value is the delta);
 * minutes without ticks produce no bar (Kite history omits them too);
 * higher timeframes are aggregated from CLOSED 1m bars only, anchored at 09:15 IST; 60m buckets are
-  09:15, 10:15 ... 14:15 and a 15-minute 15:15 bucket (the same as Kite's ``60minute``).
+  09:15, 10:15 ... 14:15 and, before 3 Aug 2026, a 15-minute 15:15 bucket (the same as Kite's ``60minute``); every
+  bucket is clipped at the day's continuous close from the session schedule (15:15 in the closing-auction era).
 """
 from __future__ import annotations
 
@@ -17,15 +18,43 @@ from dataclasses import dataclass, field
 from datetime import date, datetime, time as dtime, timedelta, timezone
 from typing import Dict, Iterable, List, Optional, Sequence, Tuple
 
+from functools import lru_cache
+
+import market_schedule
+
 from .types import Bar, Tick
 
 log = logging.getLogger("signal_engine.bars")
 
 IST = timezone(timedelta(hours=5, minutes=30), "IST")
 UTC = timezone.utc
-SESSION_OPEN = dtime(9, 15)
-SESSION_CLOSE = dtime(15, 30)            # exclusive: the last 1m bar opens at 15:29
+SESSION_OPEN = dtime(9, 15)              # bucket anchor (Kite 09:15-anchored candles); the open of every schedule era
+# T-360: the continuous-session END is NOT a constant: it comes from config/session_schedule.yaml for the bar's date
+# (09:15-15:30 before 3 Aug 2026; 09:15-15:15 for F&O stocks and the published index from then on: closing auction).
+SEGMENT = "CM_CAS"                       # engine universe: F&O stocks; indices share the same continuous window
 ONE_MIN = timedelta(minutes=1)
+_SCHEDULE: list = []
+
+
+def use_schedule(schedule) -> None:
+    """Install a schedule (tests: a fake one); None reloads the configured file."""
+    _SCHEDULE[:] = [schedule] if schedule is not None else []
+    session_window.cache_clear()
+
+
+def current_schedule():
+    if not _SCHEDULE:
+        _SCHEDULE.append(market_schedule.load())
+    return _SCHEDULE[0]
+
+
+_schedule = current_schedule
+
+
+@lru_cache(maxsize=2048)
+def session_window(day: date, segment: str = SEGMENT) -> Optional[Tuple[dtime, dtime]]:
+    """[open, close) of continuous trading on ``day`` from the schedule; None when no era covers the day."""
+    return _schedule().window(day, segment)
 TF_MINUTES = {"5m": 5, "15m": 15, "60m": 60}
 
 
@@ -45,9 +74,15 @@ def minute_floor(dt_ist: datetime) -> datetime:
     return dt_ist.replace(second=0, microsecond=0)
 
 
-def in_session(ts_ist: datetime) -> bool:
+def in_session(ts_ist: datetime, segment: str = SEGMENT) -> bool:
+    """Continuous session of that date's schedule era. Closing-auction minutes (CAS era, 15:15-15:35) are NOT
+    continuous trading: those bars (and the frozen index bars, and the 15:29 index bar that carries the official close
+    published after 15:30) never enter the engine. No schedule row -> False (fail closed)."""
+    w = session_window(ts_ist.date(), segment)
+    if w is None:
+        return False
     t = ts_ist.timetz().replace(tzinfo=None)
-    return SESSION_OPEN <= t < SESSION_CLOSE
+    return w[0] <= t < w[1]
 
 
 # --- bucket arithmetic -----------------------------------------------------------------------
@@ -62,7 +97,10 @@ def bucket_start(ts_open: datetime, tf: str) -> datetime:
 
 def bucket_end(start: datetime, tf: str) -> datetime:
     end = start + timedelta(minutes=TF_MINUTES[tf])
-    close = start.replace(hour=15, minute=30, second=0, microsecond=0)
+    w = session_window(start.date())
+    if w is None:
+        return end
+    close = start.replace(hour=w[1].hour, minute=w[1].minute, second=0, microsecond=0)
     return min(end, close)
 
 
@@ -85,7 +123,7 @@ def aggregate(bars_1m: Sequence[Bar], tf: str, include_partial: bool = False) ->
     """1m -> tf bars (09:15-anchored, Kite compatible). The input need not be sorted; duplicates by
     ``ts_open`` keep the last one given. A bucket is complete when the last 1m bar's close time reaches
     the bucket end, or when a later bucket exists; the final incomplete bucket is returned only with
-    ``include_partial``. Bars outside 09:15-15:30 are ignored."""
+    ``include_partial``. Bars outside the day's continuous session (schedule, T-360) are ignored."""
     if tf not in TF_MINUTES:
         raise ValueError(f"unsupported timeframe {tf!r}")
     by_open: Dict[datetime, Bar] = {}
@@ -301,11 +339,13 @@ class TimeframeStack:
 # --- previous-day close ----------------------------------------------------------------------
 def check_pdc(tick_pdc: Optional[float], stored_close: Optional[float], warn_pct: float = 0.3
               ) -> Tuple[Optional[float], Optional[float]]:
-    """(pdc, mismatch_pct). The tick's previous close wins (design 3.5); a deviation from the prior
-    session's last stored 1m close above ``warn_pct`` is returned so the caller logs ``pdc_mismatch``.
-    A missing tick value falls back to the stored close (the condition may still be marked unknown)."""
+    """(pdc, mismatch_pct). PDC is the OFFICIAL previous close only: the tick's ``prev_close`` (Kite ``ohlc.close``),
+    T-360 / E-003. The last stored 1m close is never a substitute: the official close was a 30-minute VWAP before
+    3 Aug 2026 and is the closing-auction price since (15.1 / 38.9 percent of days differed by >0.3 percent). A missing
+    tick value gives None (the pdc condition reports 'previous day close unavailable' and fails closed). A deviation
+    from the stored 1m close above ``warn_pct`` is still reported as a data diagnostic (``pdc_mismatch``)."""
     if tick_pdc is None or tick_pdc <= 0:
-        return (stored_close if stored_close and stored_close > 0 else None), None
+        return None, None
     if stored_close and stored_close > 0:
         pct = abs(tick_pdc - stored_close) / stored_close * 100.0
         if pct > warn_pct:

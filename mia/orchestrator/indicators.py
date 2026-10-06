@@ -3,8 +3,34 @@ from __future__ import annotations
 import math
 from dataclasses import dataclass
 from datetime import datetime
+from pathlib import Path
 
 from orchestrator.candles import Candle
+
+# T-369 (audit C-007): config/indicators.yaml `minimum_candles` is the warm-up gate of the technical snapshot. It is
+# read once; a missing or malformed block fails closed (ImportError-like ValueError at first use), never silently.
+_INDICATORS_CONFIG = Path(__file__).resolve().parent.parent / "config" / "indicators.yaml"
+_MINIMUM_KEYS = ("EMA_20", "EMA_44", "EMA_200", "SUPERTREND", "RSI", "BOLLINGER_BANDS")
+_minimum_candles: dict[str, int] | None = None
+
+
+def minimum_candles() -> dict[str, int]:
+    """`minimum_candles` from config/indicators.yaml (bars a 5m/15m indicator needs before it is trusted)."""
+    global _minimum_candles
+    if _minimum_candles is None:
+        import yaml
+        data = yaml.safe_load(_INDICATORS_CONFIG.read_text(encoding="utf-8")) or {}
+        block = data.get("minimum_candles") if isinstance(data, dict) else None
+        if not isinstance(block, dict):
+            raise ValueError(f"{_INDICATORS_CONFIG} has no minimum_candles block (T-369 warm-up gate)")
+        parsed: dict[str, int] = {}
+        for key in _MINIMUM_KEYS:
+            value = block.get(key)
+            if isinstance(value, bool) or not isinstance(value, int) or value < 1:
+                raise ValueError(f"indicators.yaml minimum_candles.{key} must be a positive integer, got {value!r}")
+            parsed[key] = value
+        _minimum_candles = parsed
+    return _minimum_candles
 
 
 # ─── VWAP ─────────────────────────────────────────────────────────────────────
@@ -355,7 +381,7 @@ class TechnicalSnapshot:
     bollinger_percent_b: float | None
     roc_14: float | None
     candle_count: int
-    sufficient_data: bool              # True when ema_20 is not None
+    sufficient_data: bool              # True when every indicators.yaml minimum_candles gate is met (T-369)
 
 
 def compute_snapshot(
@@ -363,21 +389,29 @@ def compute_snapshot(
     instrument: str,
     session_candles: list[Candle] | None = None,
 ) -> TechnicalSnapshot | None:
-    """Compute all indicators and return a snapshot. Returns None if fewer than 5 candles."""
+    """Compute all indicators and return a snapshot. Returns None if fewer than 5 candles.
+
+    T-369 warm-up gate (audit C-007): an indicator is None, never a partial value, until the candle list holds at
+    least config/indicators.yaml `minimum_candles[<indicator>]` CLOSED candles. The EMA/RSI/ATR maths is a continuous
+    recursion over the whole list (SMA seed at the oldest bar), so callers must pass the full retained history
+    (CandleManager.closed_history), never a trailing window.
+    """
     if len(candles) < 5:
         return None
+    n = len(candles)
+    need = minimum_candles()
 
     vwap_src = session_candles if session_candles is not None else candles
     vwap_data = vwap_bands(vwap_src)
 
-    ema_20_val = ema(candles, 20)
-    ema_44_val = ema(candles, 44)
-    ema_200_val = ema(candles, 200)
+    ema_20_val = ema(candles, 20) if n >= need["EMA_20"] else None
+    ema_44_val = ema(candles, 44) if n >= need["EMA_44"] else None
+    ema_200_val = ema(candles, 200) if n >= need["EMA_200"] else None
 
     atr_val = atr(candles, 14)
-    st = supertrend(candles, 7, 3.0)
-    rsi_val = rsi(candles, 14)
-    bb = bollinger_bands(candles, 20, 2.0)
+    st = supertrend(candles, 7, 3.0) if n >= need["SUPERTREND"] else None
+    rsi_val = rsi(candles, 14) if n >= need["RSI"] else None
+    bb = bollinger_bands(candles, 20, 2.0) if n >= need["BOLLINGER_BANDS"] else None
     roc_val = roc(candles, 14)
 
     last = candles[-1]
@@ -412,5 +446,5 @@ def compute_snapshot(
         bollinger_percent_b=bb.percent_b if bb is not None else None,
         roc_14=roc_val,
         candle_count=len(candles),
-        sufficient_data=ema_20_val is not None,
+        sufficient_data=n >= max(need.values()),
     )

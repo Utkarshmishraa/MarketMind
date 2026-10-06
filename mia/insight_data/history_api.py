@@ -150,13 +150,18 @@ def smart_oi(store, symbol: str, interval: int, day: str | None, range_mode: str
 
 
 # ── Strike Buildup Lab ───────────────────────────────────────────────────────────────────────────────────────
-def _entries(rows: dict, first: dict, atm, step, n: int) -> tuple[list, int]:
+def _materiality(store, symbol: str, day: str | None, cfg: dict | None) -> dict:
+    """Thresholds for both axes (signals.materiality_for): median absolute change of the sessions before `day`."""
+    return sg.materiality_for(store, symbol, cfg or sg.load_config(), exclude_day=day)
+
+
+def _entries(rows: dict, first: dict, atm, step, n: int, mat: dict) -> tuple[list, int]:
     out, skipped = [], 0
     for k in sorted(rows):
         if atm is None or step is None or abs(k - atm) > n * step + 1e-9:
             continue
         for side in ("CE", "PE"):
-            c = sg.side_change((first.get(k) or {}).get(side), rows[k].get(side))
+            c = sg.side_change((first.get(k) or {}).get(side), rows[k].get(side), mat)
             f = (first.get(k) or {}).get(side) or {}
             if None in (c["ltp"], c["oi"], c["price_pct"], c["oi_chg"]) or not f.get("oi"):
                 skipped += 1
@@ -168,28 +173,31 @@ def _entries(rows: dict, first: dict, atm, step, n: int) -> tuple[list, int]:
     return out, skipped
 
 
-def buildup_strikes(store, symbol: str, n: int, time_str: str | None, day: str | None) -> dict:
+def buildup_strikes(store, symbol: str, n: int, time_str: str | None, day: str | None, cfg: dict | None = None) -> dict:
     day, heads, rows, expiry, days = _load(store, symbol, day)
     if not heads:
         return {**_empty(symbol, day, _no_day(symbol, day, days), days, strikes=[]), "success": True}
+    mat = _materiality(store, symbol, day, cfg)
     pick = [h for h in heads if not time_str or h["at"][11:16] <= time_str] or heads[:1]
     h = pick[-1]
     cur, first = rows.get(h["id"], {}), rows.get(heads[0]["id"], {})
     atm = _atm(h, cur)
-    entries, skipped = _entries(cur, first, atm, _step(cur), n)
+    entries, skipped = _entries(cur, first, atm, _step(cur), n, mat)
     status, reason = ("OK", None) if entries and h["id"] != heads[0]["id"] else \
         ("INSUFFICIENT_DATA", "needs a snapshot later than the first of the session to measure price and OI change")
     if h["id"] == heads[0]["id"]:
         entries = []
     return {**_head(symbol, day, status, reason, heads[:heads.index(h) + 1]), "success": True, "spot_price": h["spot"],
             "atm_strike": atm, "time": h["at"][11:16], "expiry": expiry, "range": n, "strikes": entries,
-            "skipped_contracts": skipped, "change_basis": "since first snapshot of the session", "available_dates": days}
+            "skipped_contracts": skipped, "change_basis": "since first snapshot of the session", "available_dates": days,
+            "buildup_materiality": mat}
 
 
-def buildup_timeline(store, symbol: str, n: int, day: str | None, every: int) -> dict:
+def buildup_timeline(store, symbol: str, n: int, day: str | None, every: int, cfg: dict | None = None) -> dict:
     day, heads, rows, expiry, days = _load(store, symbol, day)
     if not heads:
         return {**_empty(symbol, day, _no_day(symbol, day, days), days, timeline=[])}
+    mat = _materiality(store, symbol, day, cfg)
     first, timeline = rows.get(heads[0]["id"], {}), []
     for i, h in enumerate(heads[1:], start=1):
         t = _stamp(h["at"])
@@ -197,12 +205,12 @@ def buildup_timeline(store, symbol: str, n: int, day: str | None, every: int) ->
             continue
         cur = rows.get(h["id"], {})
         atm = _atm(h, cur)
-        entries, _ = _entries(cur, first, atm, _step(cur), n)
+        entries, _ = _entries(cur, first, atm, _step(cur), n, mat)
         if entries:
             timeline.append({"time": h["at"][11:16], "spot_price": h["spot"], "atm_strike": atm, "strikes": entries})
     status, reason = ("OK", None) if timeline else ("INSUFFICIENT_DATA", "needs at least two snapshots in the session")
     return {**_head(symbol, day, status, reason, heads), "success": True, "expiry": expiry, "range": n, "timeline": timeline,
-            "timeline_minutes": every, "available_dates": days}
+            "timeline_minutes": every, "available_dates": days, "buildup_materiality": mat}
 
 
 # ── Price vs OI ──────────────────────────────────────────────────────────────────────────────────────────────
@@ -271,11 +279,11 @@ def install(app: FastAPI, store, cfg: dict) -> None:
     @app.get("/api/buildup-lab/strikes/{symbol}")
     async def lab_strikes(symbol: str, range: int = Query(h["default_range"], ge=1, le=20), time_str: str | None = Query(None, pattern=r"^\d{2}:\d{2}$"),
                           trade_date: str | None = Query(None, pattern=r"^\d{4}-\d{2}-\d{2}$")):
-        return await asyncio.to_thread(buildup_strikes, store, sym(symbol), range, time_str, trade_date)
+        return await asyncio.to_thread(buildup_strikes, store, sym(symbol), range, time_str, trade_date, cfg)
 
     @app.get("/api/buildup-lab/timeline/{symbol}")
     async def lab_timeline(symbol: str, range: int = Query(h["default_range"], ge=1, le=20), trade_date: str | None = Query(None, pattern=r"^\d{4}-\d{2}-\d{2}$")):
-        return await asyncio.to_thread(buildup_timeline, store, sym(symbol), range, trade_date, int(h["timeline_minutes"]))
+        return await asyncio.to_thread(buildup_timeline, store, sym(symbol), range, trade_date, int(h["timeline_minutes"]), cfg)
 
     @app.get("/api/buildup-lab/dates/{symbol}")
     async def lab_dates(symbol: str):

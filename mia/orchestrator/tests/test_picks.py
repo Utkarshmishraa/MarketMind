@@ -55,13 +55,16 @@ def test_config_resolves_from_risk_and_ideas_yaml():
     assert sum(cfg["weights"].values()) == 100
 
 
-def test_risk_yaml_daily_cap_is_five_and_loss_ceilings_are_unchanged():
+def test_personal_daily_cap_is_an_advisory_guardrail_of_five_and_loss_values_are_unchanged():
+    """T-362 / D-006: the user's values moved from risk.yaml trading.* to the ADVISORY guardrails (default off)."""
     risk = yaml.safe_load((CONFIG / "risk.yaml").read_text(encoding="utf-8"))
-    assert risk["trading"]["max_trades_per_day"] == 5
-    assert risk["trading"]["max_daily_loss_rupees"] == 2500 and risk["trading"]["max_risk_per_trade_rupees"] == 1500
+    guard = yaml.safe_load((CONFIG / "guardrails.yaml").read_text(encoding="utf-8"))
+    assert "trading" not in risk and guard["enabled"] is False
+    assert guard["trades_per_day"] == 5
+    assert guard["daily_loss_rupees"] == 2500 and guard["per_trade_loss_rupees"] == 1500
     registry = yaml.safe_load((CONFIG / "settings_registry.yaml").read_text(encoding="utf-8"))
     entry = next(e for e in registry["settings"] if e["id"] == "limits.max_trades_per_day")
-    assert entry["default"] == 5
+    assert entry["default"] == 5 and entry["enforcement"] == "ADVISORY"
 
 
 def test_missing_config_fails_closed(tmp_path):
@@ -617,3 +620,30 @@ def test_rules_block_says_the_cap_is_not_the_risk_gate_limit():
     state = picks.new_state("2026-10-06")
     view = picks.build_view(state, make_cfg(), now=at(10, 0), session_open=True, engine="OK", notes=[])
     assert "NOT the risk gate's max_trades_per_day" in view["rules"]["note"]
+
+
+# -- T-366 (audit X3): a tick of unknown age is NOT fresh -------------------------------------------------------------
+
+@pytest.mark.parametrize("tick_age", [None, 900.0])
+def test_a_quote_with_unknown_or_old_tick_age_never_triggers_a_pick(tick_age):
+    cfg = make_cfg(confirm_on_close=False)
+    src = source("ABC", entry=1000.0, stop=980.0, target=1030.0)
+    state = picks.new_state("2026-10-06")
+    row = picks.new_row(src, at(10, 30))
+    state["rows"][row["key"]] = row
+    live = {"ltp": 1003.0, "tick_age_s": tick_age, "closed5": 1002.5}   # beyond the trigger on a frozen quote
+    picks.refresh_row(row, live, None, cfg)
+    picks.advance_row(state, row, live, at(10, 30), cfg)
+    assert "STALE_QUOTE" in row["blocked_by"] and row["status"] != "TRIGGERED" and row["triggered_price"] is None
+
+
+def test_a_fresh_tick_of_known_age_still_triggers():   # control
+    cfg = make_cfg(confirm_on_close=False)
+    src = source("ABC", entry=1000.0, stop=980.0, target=1030.0)
+    state = picks.new_state("2026-10-06")
+    row = picks.new_row(src, at(10, 30))
+    state["rows"][row["key"]] = row
+    live = {"ltp": 1003.0, "tick_age_s": 2.0, "closed5": 1002.5}
+    picks.refresh_row(row, live, None, cfg)
+    picks.advance_row(state, row, live, at(10, 30), cfg)
+    assert "STALE_QUOTE" not in row["blocked_by"]

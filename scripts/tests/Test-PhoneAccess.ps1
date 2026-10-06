@@ -80,6 +80,10 @@ $fake = @(
   [pscustomobject]@{ Id = 'e'; Name = 'firewall'; Pass = $false; Fix = 'set Private' })
 $v = @(Get-LanVerdict $fake)
 Check 'verdict lists failed layers in order' ($v -join '|') '1. Blocked at layer c (win->wsl): re-run Enable|2. Blocked at layer e (firewall): set Private'
+Check 'layer f: passes stay PASS' (Resolve-LanLayerF $true $true) $true
+Check 'layer f: fails with a-e passing = cannot judge (null), not FAIL' ($null -eq (Resolve-LanLayerF $false $true)) $true
+Check 'layer f: fails with an earlier layer failing stays FAIL' (Resolve-LanLayerF $false $false) $false
+Check 'verdict: unjudged layer f is not a blocker' ((Get-LanVerdict @([pscustomobject]@{ Id = 'a'; Name = 'u'; Pass = $true; Fix = '' }, [pscustomobject]@{ Id = 'f'; Name = 'f'; Pass = $null; Fix = '' })) -match 'All layers PASS') $true
 Check 'verdict all pass mentions AP isolation' ((Get-LanVerdict @($fake[0])) -match 'isolation') $true
 
 if ($failures) { Write-Host "$failures check(s) failed" -ForegroundColor Red; exit 1 }

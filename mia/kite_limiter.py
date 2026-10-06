@@ -1,0 +1,89 @@
+"""One shared request budget per Kite endpoint family (T-374, M-005).
+
+Kite Connect limits are per API key, and one key is shared by every process here (Orchestrator, Athena, Insight data,
+the signal engine, batch jobs). Documented limits (https://kite.trade/docs/connect/v3/exceptions/, read 6 Oct 2026):
+historical candles 3 req/s, quote 1 req/s, orders 10 req/s, everything else 10 req/s; HTTP 429 on excess.
+This module spaces calls to a TARGET below each limit. The next-free slot of each family lives in a small file guarded by
+an exclusive lock (POSIX flock), so separate processes share it; without the lock facility it degrades to one budget per
+process. No network and no credentials here. Hooks: `await acquire(family)` for async clients, `acquire_sync(family)` for
+threads and scripts; `family_for_path(path)` maps a Kite URL path to its family.
+"""
+from __future__ import annotations
+
+import asyncio
+import os
+import tempfile
+import threading
+import time
+from pathlib import Path
+
+# family -> (documented limit per second, target per second used here)
+LIMITS = {"quote": (1.0, 0.8), "historical": (3.0, 2.5), "other": (10.0, 8.0)}
+_local = threading.Lock()
+_local_next: dict[str, float] = {}
+
+
+def family_for_path(path: str) -> str:
+    path = str(path)
+    if "/quote" in path or path.rstrip("/").endswith(("/ltp", "/ohlc")):
+        return "quote"
+    if "/instruments/historical" in path:
+        return "historical"
+    return "other"
+
+
+def interval(family: str) -> float:
+    target = LIMITS.get(family, LIMITS["other"])[1]
+    try:
+        target = float(os.getenv(f"KITE_LIMIT_{family.upper()}_PER_SECOND", "") or target)
+    except ValueError:
+        pass
+    return 1.0 / max(target, 0.01)
+
+
+def _state_file(family: str) -> Path:
+    return Path(os.getenv("KITE_LIMITER_DIR") or Path(tempfile.gettempdir()) / "marketmind-kite-limit") / f"{family}.next"
+
+
+def reserve(family: str, now=time.time) -> float:
+    """Claim the next slot of `family`; returns the seconds the caller must wait before using it (0 = go now)."""
+    step = interval(family)
+    path = _state_file(family)
+    try:
+        import fcntl
+        path.parent.mkdir(parents=True, exist_ok=True)
+        with open(path, "a+") as handle:
+            fcntl.flock(handle.fileno(), fcntl.LOCK_EX)
+            try:
+                handle.seek(0)
+                try:
+                    nxt = float(handle.read().strip() or 0)
+                except ValueError:
+                    nxt = 0.0
+                current = now()
+                slot = max(current, nxt)
+                handle.seek(0)
+                handle.truncate()
+                handle.write(repr(slot + step))
+                handle.flush()
+            finally:
+                fcntl.flock(handle.fileno(), fcntl.LOCK_UN)
+        return max(0.0, slot - current)
+    except (ImportError, OSError):
+        with _local:
+            current = now()
+            slot = max(current, _local_next.get(family, 0.0))
+            _local_next[family] = slot + step
+            return max(0.0, slot - current)
+
+
+async def acquire(family: str) -> None:
+    wait = await asyncio.to_thread(reserve, family)
+    if wait > 0:
+        await asyncio.sleep(wait)
+
+
+def acquire_sync(family: str) -> None:
+    wait = reserve(family)
+    if wait > 0:
+        time.sleep(wait)

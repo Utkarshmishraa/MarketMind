@@ -225,17 +225,17 @@ def test_runtime_params_fall_back_to_defaults_when_db_is_locked(monkeypatch, tmp
     assert params == scs.DEFAULT_RUNTIME_PARAMS
 
 
-def test_runtime_params_use_active_regime_profile(monkeypatch, tmp_path):
+def test_runtime_params_ignore_market_regime_profile(monkeypatch, tmp_path):
+    """D-005: a stored trend/range profile is never auto-selected from the market regime."""
     _reset_state(monkeypatch, tmp_path)
 
     scs.save_runtime_params({"buy_score_threshold": 0.66}, profile="global-base", regime="GLOBAL", source="manual")
     scs.save_runtime_params({"buy_score_threshold": 0.58}, profile="trend-fast", regime="TRENDING_LOW", source="manual")
 
-    monkeypatch.setattr(scs, "_current_market_regime_name", lambda: "TRENDING_LOW")
-
+    assert scs._current_market_regime_name() == "GLOBAL"
     params = scs.get_runtime_params(force_refresh=True)
 
-    assert params["buy_score_threshold"] == 0.58
+    assert params["buy_score_threshold"] == 0.66
 
 
 def test_activate_runtime_profile_switches_active_profile(monkeypatch, tmp_path):

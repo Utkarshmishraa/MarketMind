@@ -1,15 +1,22 @@
-"""T-181 idea risk gate (phase 1: annotate, never hide).
+"""T-181 idea risk gate; T-362 (audit 6 Oct 2026, decision D-006): ALERT-QUALITY checks only, failing closed.
 
 Pure functions: every entry-type idea event is checked against `config/risk.yaml`. Each check reads its limit
 from config; a missing limit, level or input makes that check UNAVAILABLE, never PASS. Exit and update events
 get verdict N/A. Decision support only: nothing here sizes, places or routes an order.
+
+D-006 (user, 6 Oct): the system creates alerts and tracks the user's trades; how many trades the user takes does not
+matter to it. The personal limits (per-trade rupees, daily loss, trades per day, cooldown after a stop) are therefore
+NOT gate checks any more: their names are in REMOVED_CHECKS and are skipped even if an old risk.yaml still lists them.
+They live on only as OPTIONAL ADVISORY personal guardrails (config/guardrails.yaml, orchestrator/guardrails.py),
+which warn and never block. What stays here: fresh live quote, liquidity/spread, live price vs the card (stop already
+breached, T2 already reached, entry drift, premium chase), ban list, market session, last entry and opening window
+judged at the APPROVAL time (`context["now"]`, I-004), contract expiry sanity, reward:risk (display).
 """
 from __future__ import annotations
 
-from datetime import date, datetime, time, timedelta
+from datetime import date, datetime, time, timedelta, timezone
 from hashlib import sha256
 from pathlib import Path
-from typing import Any
 
 import yaml
 
@@ -17,14 +24,18 @@ from orchestrator import reward_risk
 from orchestrator.ideas.series import IST
 from orchestrator.risk import _RISK_CONFIG as RISK_CONFIG  # one path for the RiskEngine and the idea gate
 
-CLOSE_EVENTS = {"STOP_HIT", "TRAILING_STOP_HIT", "EXPIRY_EXIT", "TIME_EXIT"}
-LABELS = {"risk_reward": "Reward : risk", "per_trade_risk": "Risk per trade", "daily_loss_remaining":
-          "Daily loss left", "last_entry_time": "Last entry time", "trades_per_day": "Trades today",
-          "cooldown_after_stop": "Cooldown after stop", "opening_window": "Opening window",
+LABELS = {"risk_reward": "Reward : risk", "per_trade_risk": "Risk per trade (advisory)",
+          "daily_loss_remaining": "Daily loss left (advisory)", "last_entry_time": "Last entry time",
+          "opening_window": "Opening window", "market_session": "Market session", "expiry": "Contract expiry",
           "bid_ask_spread": "Bid-ask spread", "option_volume": "Option volume", "option_oi": "Open interest",
-          "premium_chase": "Premium chase", "historical_expectancy": "Backtest expectancy",
-          "fo_ban": "F&O ban list"}
+          "premium_chase": "Premium chase", "quote_vs_levels": "Live price vs card",
+          "historical_expectancy": "Backtest expectancy", "fo_ban": "F&O ban list"}
 QUOTE_REASON = "needs a live quote at approval"
+# D-006: personal limits are not gates. Listed names are skipped by evaluate() (a stale config cannot revive them).
+REMOVED_CHECKS = frozenset({"per_trade_risk", "daily_loss_remaining", "trades_per_day", "cooldown_after_stop"})
+# A FAIL of these can never be approved, with or without an override reason (exchange rule / the card is void).
+DEFAULT_NON_OVERRIDABLE = ("fo_ban", "quote_vs_levels", "expiry", "market_session")
+IDEAS_CONFIG = Path(__file__).resolve().parents[2] / "config" / "ideas.yaml"
 
 
 def load_config(path: Path | None = None) -> tuple[dict, str | None]:
@@ -37,8 +48,22 @@ def load_config(path: Path | None = None) -> tuple[dict, str | None]:
         return {}, None
 
 
+def approval_quote_config(path: Path | None = None) -> dict:
+    """ideas.yaml `approval_quote` (T-362): how the live quote fetched at approval is compared with the card.
+    {} when unreadable: the comparison then reports UNAVAILABLE (fail closed), never PASS."""
+    try:
+        data = yaml.safe_load(Path(path or IDEAS_CONFIG).read_text(encoding="utf-8")) or {}
+        block = data.get("approval_quote") if isinstance(data, dict) else None
+        return block if isinstance(block, dict) else {}
+    except (OSError, yaml.YAMLError):
+        return {}
+
+
 def _num(value) -> float | None:
-    return float(value) if isinstance(value, (int, float)) and not isinstance(value, bool) else None
+    """A finite number or None (NaN/inf/bool/str are not numbers: I-006)."""
+    if isinstance(value, bool) or not isinstance(value, (int, float)) or value != value or value in (float("inf"), float("-inf")):
+        return None
+    return float(value)
 
 
 def _hhmm(value) -> time | None:
@@ -61,12 +86,15 @@ def event_time(value) -> datetime | None:
 def subject_from_item(item: dict, idea: dict | None = None) -> dict:
     """The event an inbox item announces, with levels from its payload (falling back to the stored idea)."""
     pay = item.get("payload") or {}
-    detail = pay.get("detail") or {}
+    detail = pay.get("detail") if isinstance(pay.get("detail"), dict) else {}
     idea = idea or {}
     targets = detail.get("targets") if detail.get("targets") is not None else idea.get("targets") or []
+    # A malformed targets field (a number, a string) is not coerced: it is kept as "no usable targets" so the
+    # level checks report it, instead of raising and skipping the whole gate (Q-011).
+    targets = list(targets) if isinstance(targets, (list, tuple)) else []
     return {"idea_id": pay.get("idea_id"), "event_type": pay.get("event_type"), "kind": pay.get("kind") or idea.get("kind"),
             "entry": _num(pay.get("price")) if pay.get("event_type") != "WATCHLIST" else None,
-            "stop": _num(detail.get("stop", idea.get("stop"))), "targets": list(targets),
+            "stop": _num(detail.get("stop", idea.get("stop"))), "targets": targets,
             "contract": pay.get("contract") or idea.get("contract"),
             "at": item.get("event_at") or next((e["at"] for e in idea.get("events", [])
                                                 if e.get("event_id") == item.get("event_id")), None)}
@@ -82,75 +110,43 @@ def _missing(name: str, key: str) -> dict:
     return _check(name, "UNAVAILABLE", reason=f"limit {key} not configured in risk.yaml")
 
 
-def _notified(idea: dict, event: dict, only_notified: bool) -> bool:
-    return not only_notified or (idea.get("notify", True) and event["event_id"] not in set(idea.get("silent_events") or []))
-
-
-def _day_events(subject: dict, context: dict, gate: dict, types: set[str]) -> list[tuple[datetime, dict, dict]]:
-    """Same-kind events of `types` on the subject's IST day strictly before it (point in time), other ideas only."""
-    at = event_time(subject["at"])
-    out = []
-    for idea in context.get("day_ideas") or []:
-        if idea.get("kind") != subject["kind"] or idea.get("idea_id") == subject["idea_id"]:
-            continue
-        for event in idea.get("events") or []:
-            when = event_time(event.get("at"))
-            if (event.get("type") in types and when is not None and when.date() == at.date() and when < at
-                    and _notified(idea, event, gate.get("count_only_notified", True))):
-                out.append((when, idea, event))
-    return out
-
-
-def realised_loss_from_ideas(subject: dict, context: dict, gate: dict, lots: float) -> float | None:
-    """Net realised loss (rupees, >= 0) of the day's closed option ideas before the subject event."""
-    at = event_time(subject["at"])
-    net = 0.0
-    for idea in context.get("day_ideas") or []:
-        if idea.get("kind") != "OPTION" or idea.get("idea_id") == subject["idea_id"]:
-            continue
-        lot = _num((idea.get("contract") or {}).get("lot_size"))
-        entry = _num(idea.get("entry"))
-        for event in idea.get("events") or []:
-            when = event_time(event.get("at"))
-            final = event.get("type") in CLOSE_EVENTS or (str(event.get("type", "")).startswith("TARGET_")
-                                                          and (event.get("detail") or {}).get("final"))
-            if (final and when is not None and when.date() == at.date() and when < at
-                    and _notified(idea, event, gate.get("count_only_notified", True))):
-                if lot is None or entry is None or _num(event.get("price")) is None:
-                    return None
-                net += (event["price"] - entry) * lot * lots
-                break
-    return round(max(0.0, -net), 2)
-
-
 def evaluate(item_or_idea: dict, context: dict | None, config: dict | None) -> dict:
-    """Gate verdict for one inbox item (or a prepared subject dict with event_type/entry/stop/targets/at)."""
+    """Gate verdict for one inbox item (or a prepared subject dict with event_type/entry/stop/targets/at).
+
+    Verdicts: PASS | BLOCK (a blocking check FAILed) | UNAVAILABLE (a blocking check could not be evaluated) | N/A.
+    `hard_failures` names FAILed checks that no override reason can release (idea_gate.non_overridable_checks).
+    `context["now"]` (aware datetime) is the APPROVAL / read instant: time checks use it when present (I-004);
+    without it (entry stamping, replay) they use the event time. `context["quote_required"]` + `context["quote"]`
+    carry the live quote fetched at approval; without `quote_required` the quote checks are N/A (not checked here)."""
     context, config = context or {}, config or {}
     subject = (subject_from_item(item_or_idea, context.get("idea")) if "payload" in item_or_idea else item_or_idea)
     gate = config.get("idea_gate") if isinstance(config.get("idea_gate"), dict) else None
     source = {"file": "config/risk.yaml", "version": context.get("config_version"),
               "mode": (gate or {}).get("mode")}
     result = {"verdict": "N/A", "checks": [], "reasons": [], "config_source": source,
-              "event_type": subject.get("event_type")}
+              "event_type": subject.get("event_type"), "hard_failures": [], "unavailable": []}
     if gate is None:
-        return {**result, "verdict": "UNAVAILABLE", "reasons": ["idea_gate is not configured in risk.yaml"]}
+        return {**result, "verdict": "UNAVAILABLE", "reasons": ["idea_gate is not configured in risk.yaml"],
+                "unavailable": ["idea_gate"]}
     if subject.get("event_type") not in set(gate.get("entry_events") or []):
         return {**result, "reasons": ["exit / update event: the entry gate does not apply"]}
-    names = (gate.get("checks") or {}).get(subject.get("kind")) or []
+    names = [n for n in (gate.get("checks") or {}).get(subject.get("kind")) or [] if n not in REMOVED_CHECKS]
     if not names:
-        return {**result, "verdict": "UNAVAILABLE",
+        return {**result, "verdict": "UNAVAILABLE", "unavailable": ["idea_gate.checks"],
                 "reasons": [f"no idea_gate checks configured for {subject.get('kind') or 'unknown'} ideas"]}
     checks = [_run(name, subject, context, config, gate) for name in names]
-    advisory = set(gate.get("advisory_checks") or [])
-    # non_blocking_checks (T-190 historical_expectancy, phase 1): shown on the card, never decide the verdict.
+    # non_blocking_checks: shown on the card, never decide the verdict (reward:risk display, backtest evidence).
     informational = set(gate.get("non_blocking_checks") or [])
     for c in checks:
         if c["name"] in informational:
             c["non_blocking"] = True
     failed = [c for c in checks if c["status"] == "FAIL" and c["name"] not in informational]
-    missing = [c for c in checks if c["status"] == "UNAVAILABLE" and c["name"] not in advisory | informational]
+    missing = [c for c in checks if c["status"] == "UNAVAILABLE" and c["name"] not in informational]
+    hard = set(gate.get("non_overridable_checks") or DEFAULT_NON_OVERRIDABLE)
     verdict = "BLOCK" if failed else "UNAVAILABLE" if missing else "PASS"
     return {**result, "verdict": verdict, "checks": checks,
+            "hard_failures": [c["name"] for c in failed if c["name"] in hard],
+            "unavailable": [c["name"] for c in missing],
             "reasons": [f"{c['label']}: {c['reason']}" for c in failed + missing]}
 
 
@@ -176,15 +172,18 @@ def _lot_risk(subject: dict, name: str, gate: dict) -> float | dict:
     levels = _levels(subject, name)
     if isinstance(levels, dict):
         return levels
-    lot, lots = _num((subject.get("contract") or {}).get("lot_size")), _num(gate.get("lots"))
-    if lot is None:
-        return _check(name, "UNAVAILABLE", reason="contract lot size missing")
-    if lots is None:
+    contract = subject.get("contract") if isinstance(subject.get("contract"), dict) else {}
+    lot, lots = _num(contract.get("lot_size")), _num(gate.get("lots"))
+    if lot is None or lot <= 0:
+        return _check(name, "UNAVAILABLE", reason="contract lot size missing or not positive")
+    if lots is None or lots <= 0:
         return _missing(name, "idea_gate.lots")
     return round(abs(levels[0] - levels[1]) * lot * lots, 2)
 
 
 def _risk_reward(subject, context, config, gate):
+    """Reward:risk on the configured basis (entry.rr_basis). Listed in idea_gate.non_blocking_checks: it is shown on
+    the card as the basis the user reads, it does not decide approval (valid levels do: INVALID_LEVELS)."""
     entry_cfg = config.get("entry") or {}
     limit = _num(entry_cfg.get("min_risk_reward"))
     if limit is None:
@@ -201,54 +200,101 @@ def _risk_reward(subject, context, config, gate):
                   f"R:R {m['shown']}; gate uses {m['used']}{m['note']}: {rr:.2f} {'meets' if ok else 'is below'} the minimum {limit:g}")
 
 
+# ── D-006: personal limits. NOT gate checks (REMOVED_CHECKS); kept as helpers for the personal-trades levels display
+# (orchestrator/ideas/levels.py). Limits come from the OPTIONAL advisory guardrails (config/guardrails.yaml); when the
+# guardrails are off the helper reports N/A. A legacy risk.yaml `trading` block, if a machine still has one, is ignored.
+def _personal_limit(name: str, key: str):
+    from orchestrator import guardrails
+    cfg = guardrails.load()
+    if cfg.get("enabled") is not True:
+        return _check(name, "N/A", reason="personal guardrails are off (config/guardrails.yaml, ADVISORY only)")
+    limit = _num(cfg.get(key))
+    if limit is None or limit <= 0:
+        return _check(name, "UNAVAILABLE", reason=f"guardrails.yaml {key} not configured")
+    return limit
+
+
 def _per_trade_risk(subject, context, config, gate):
-    limit = _num((config.get("trading") or {}).get("max_risk_per_trade_rupees"))
-    if limit is None:
-        return _missing("per_trade_risk", "trading.max_risk_per_trade_rupees")
+    limit = _personal_limit("per_trade_risk", "per_trade_loss_rupees")
+    if isinstance(limit, dict):
+        return limit
     risk = _lot_risk(subject, "per_trade_risk", gate)
     if isinstance(risk, dict):
         return risk
     ok = risk <= limit
     return _check("per_trade_risk", "PASS" if ok else "FAIL", risk, limit, "rupees",
-                  f"Rs {risk:,.0f} for {gate.get('lots')} lot {'within' if ok else 'exceeds'} the Rs {limit:,.0f} per-trade limit")
+                  f"ADVISORY: Rs {risk:,.0f} for {gate.get('lots')} lot {'within' if ok else 'above'} your "
+                  f"Rs {limit:,.0f} per-trade guardrail (never blocks)")
 
 
 def _daily_loss_remaining(subject, context, config, gate):
-    limit = _num((config.get("trading") or {}).get("max_daily_loss_rupees"))
-    if limit is None:
-        return _missing("daily_loss_remaining", "trading.max_daily_loss_rupees")
+    limit = _personal_limit("daily_loss_remaining", "daily_loss_rupees")
+    if isinstance(limit, dict):
+        return limit
     risk = _lot_risk(subject, "daily_loss_remaining", gate)
     if isinstance(risk, dict):
         return risk
     state = context.get("day_state")
-    if state is None:
+    loss = _num((state or {}).get("daily_loss_rupees"))
+    if loss is None:
         return _check("daily_loss_remaining", "UNAVAILABLE", risk, limit, "rupees",
                       context.get("day_state_reason") or "today's realised loss is unknown")
-    loss = _num(state.get("daily_loss_rupees"))
-    if loss is None:
-        return _check("daily_loss_remaining", "UNAVAILABLE", risk, limit, "rupees", "realised loss missing in day state")
     remaining = round(limit - loss, 2)
     ok = risk <= remaining
     return _check("daily_loss_remaining", "PASS" if ok else "FAIL", risk, remaining, "rupees",
-                  f"Rs {risk:,.0f} at risk vs Rs {remaining:,.0f} left of the Rs {limit:,.0f} daily limit "
-                  f"(realised loss Rs {loss:,.0f}, {state.get('source', 'unknown source')})")
+                  f"ADVISORY: Rs {risk:,.0f} at risk vs Rs {remaining:,.0f} left of your Rs {limit:,.0f} daily guardrail")
 
 
-def _subject_time(subject: dict, name: str) -> datetime | dict:
+def _eval_time(subject: dict, context: dict, name: str) -> tuple[datetime, str] | dict:
+    """(instant, word): the APPROVAL / read time when the caller supplies `context["now"]` (I-004: a card created at
+    14:44 is judged at 15:13 when it is approved then), else the event time (entry stamping, replay)."""
+    now = context.get("now")
+    if isinstance(now, datetime):
+        if now.tzinfo is None:
+            return _check(name, "UNAVAILABLE", reason="approval time has no timezone")
+        return now.astimezone(IST), "approval"
     at = event_time(subject.get("at"))
-    return at if at is not None else _check(name, "UNAVAILABLE", reason="event time missing")
+    return (at, "event") if at is not None else _check(name, "UNAVAILABLE", reason="event time missing")
+
+
+def _schedule():
+    """The one exchange session schedule (mia/market_schedule.py, T-360/D-003); None when it cannot be imported."""
+    try:
+        import market_schedule
+        return market_schedule.load()
+    except Exception:   # noqa: BLE001 - the session checks then report UNAVAILABLE (fail closed)
+        return None
+
+
+def _segment(subject: dict) -> str:
+    # F&O stocks are in the closing-auction cash segment (continuous to 15:15); options trade in FO. Stock ideas use
+    # CM_CAS for every symbol (the earlier close is the safe side for a non-F&O stock, whose continuous session ends 15:30).
+    return "FO" if subject.get("kind") == "OPTION" else "CM_CAS"
 
 
 def _last_entry_time(subject, context, config, gate):
-    cutoff = _hhmm((config.get("entry") or {}).get("last_new_entry_time_ist"))
-    if cutoff is None:
-        return _missing("last_entry_time", "entry.last_new_entry_time_ist")
-    at = _subject_time(subject, "last_entry_time")
-    if isinstance(at, dict):
-        return at
-    ok = at.time() <= cutoff
+    """OPTION: entry.last_new_entry_time_ist. EQUITY (Q-012): idea_gate.equity_entry_cutoff_minutes_before_close
+    before the exchange's continuous close of the cash segment (market_schedule), so a 09:40 card cannot be approved
+    in the closing auction."""
+    when = _eval_time(subject, context, "last_entry_time")
+    if isinstance(when, dict):
+        return when
+    at, word = when
+    if subject.get("kind") == "EQUITY":
+        minutes = _num(gate.get("equity_entry_cutoff_minutes_before_close"))
+        if minutes is None or minutes < 0:
+            return _missing("last_entry_time", "idea_gate.equity_entry_cutoff_minutes_before_close")
+        schedule = _schedule()
+        cutoff = schedule.minutes_before_close(at.date(), "CM_CAS", int(minutes)) if schedule else None
+        if cutoff is None:
+            return _check("last_entry_time", "UNAVAILABLE", reason="session schedule has no cash-market close for this day")
+    else:
+        cutoff = _hhmm((config.get("entry") or {}).get("last_new_entry_time_ist"))
+        if cutoff is None:
+            return _missing("last_entry_time", "entry.last_new_entry_time_ist")
+    ok = at.time().replace(tzinfo=None) <= cutoff
     return _check("last_entry_time", "PASS" if ok else "FAIL", at.strftime("%H:%M"), cutoff.strftime("%H:%M"), "IST",
-                  f"event at {at:%H:%M} IST {'before' if ok else 'after'} the {cutoff:%H:%M} cut-off")
+                  f"{word} at {at:%H:%M} IST {'before' if ok else 'after'} the {cutoff:%H:%M} last-entry cut-off")
 
 
 def _opening_window(subject, context, config, gate):
@@ -258,57 +304,114 @@ def _opening_window(subject, context, config, gate):
     start = _hhmm(gate.get("market_open_ist"))
     if start is None:
         return _missing("opening_window", "idea_gate.market_open_ist")
-    at = _subject_time(subject, "opening_window")
-    if isinstance(at, dict):
-        return at
+    when = _eval_time(subject, context, "opening_window")
+    if isinstance(when, dict):
+        return when
+    at, word = when
     opens = datetime.combine(at.date(), start, IST) + timedelta(minutes=minutes)
     ok = at >= opens
     return _check("opening_window", "PASS" if ok else "FAIL", at.strftime("%H:%M"), opens.strftime("%H:%M"), "IST",
-                  f"event at {at:%H:%M} IST {'after' if ok else 'inside'} the first {minutes:g} minutes "
+                  f"{word} at {at:%H:%M} IST {'after' if ok else 'inside'} the first {minutes:g} minutes "
                   f"(no new entries before {opens:%H:%M})")
 
 
-def _trades_per_day(subject, context, config, gate):
-    limit = _num((config.get("trading") or {}).get("max_trades_per_day"))
-    if limit is None:
-        return _missing("trades_per_day", "trading.max_trades_per_day")
-    if event_time(subject.get("at")) is None:
-        return _check("trades_per_day", "UNAVAILABLE", limit=limit, reason="event time missing")
-    if context.get("day_ideas") is None:
-        return _check("trades_per_day", "UNAVAILABLE", limit=limit, reason="today's ideas could not be read")
-    taken = len({i["idea_id"] for _, i, _ in _day_events(subject, context, gate, set(gate.get("activation_events") or []))})
-    ok = taken < limit
-    return _check("trades_per_day", "PASS" if ok else "FAIL", taken, limit, "trades",
-                  f"{taken} idea(s) already activated today; limit {limit:g} per day")
+def _market_session(subject, context, config, gate):
+    """The exchange must be in its continuous session at the evaluation instant (a weekday that is not a holiday, a
+    verified calendar year, inside the segment's continuous window). An unverified day is UNAVAILABLE."""
+    when = _eval_time(subject, context, "market_session")
+    if isinstance(when, dict):
+        return when
+    at, word = when
+    schedule = _schedule()
+    if schedule is None:
+        return _check("market_session", "UNAVAILABLE", reason="session schedule (market_schedule.py) unavailable")
+    status = schedule.status(at.date())
+    seg = _segment(subject)
+    if status.state == "UNVERIFIED":
+        return _check("market_session", "UNAVAILABLE", at.strftime("%Y-%m-%d %H:%M"), seg, "",
+                      "session schedule unverified for this day: " + "; ".join(status.reasons))
+    if status.state != "OPEN":
+        return _check("market_session", "FAIL", at.strftime("%Y-%m-%d %H:%M"), seg, "",
+                      f"{word} on {at:%a %d %b}: the exchange is closed ({status.state.lower()})")
+    window = schedule.window(at.date(), seg)
+    ok = schedule.in_continuous(at, seg)
+    span = f"{window[0]:%H:%M}-{window[1]:%H:%M}" if window else "unknown"
+    return _check("market_session", "PASS" if ok else "FAIL", at.strftime("%H:%M"), span, "IST",
+                  f"{word} at {at:%H:%M} IST {'inside' if ok else 'outside'} the {seg} continuous session {span}")
 
 
-def _cooldown_after_stop(subject, context, config, gate):
-    minutes = _num((config.get("trading") or {}).get("cooldown_after_stop_minutes"))
-    if minutes is None:
-        return _missing("cooldown_after_stop", "trading.cooldown_after_stop_minutes")
-    at = _subject_time(subject, "cooldown_after_stop")
-    if isinstance(at, dict):
-        return at
-    if context.get("day_ideas") is None:
-        return _check("cooldown_after_stop", "UNAVAILABLE", limit=minutes, reason="today's ideas could not be read")
-    stops = _day_events(subject, context, gate, set(gate.get("stop_events") or []))
-    if not stops:
-        return _check("cooldown_after_stop", "PASS", None, minutes, "minutes", "no stop hit earlier today")
-    when, idea, _ = max(stops, key=lambda s: s[0])
-    since = round((at - when).total_seconds() / 60, 1)
-    ok = since >= minutes
-    return _check("cooldown_after_stop", "PASS" if ok else "FAIL", since, minutes, "minutes",
-                  f"{since:g} min since {idea.get('symbol')} stop at {when:%H:%M}; cooldown {minutes:g} min")
+def _expiry_date(contract: dict) -> date | None:
+    for text, fmt in ((contract.get("expiry"), None), (contract.get("expiry_display"), "%d %b %Y")):
+        try:
+            if text:
+                return date.fromisoformat(str(text)[:10]) if fmt is None else datetime.strptime(str(text), fmt).date()
+        except ValueError:
+            continue
+    return None
+
+
+def _expiry(subject, context, config, gate):
+    """Contract sanity: a dict contract with a parseable expiry that has not passed, and at least
+    option_quality.min_days_to_expiry calendar days left (0 = expiry-day entries allowed)."""
+    contract = subject.get("contract")
+    if not isinstance(contract, dict):
+        return _check("expiry", "UNAVAILABLE", reason="the card's contract is missing or malformed")
+    minimum = _num((config.get("option_quality") or {}).get("min_days_to_expiry"))
+    if minimum is None or minimum < 0:
+        return _missing("expiry", "option_quality.min_days_to_expiry")
+    expiry = _expiry_date(contract)
+    if expiry is None:
+        return _check("expiry", "UNAVAILABLE", reason="contract expiry missing or unreadable")
+    when = _eval_time(subject, context, "expiry")
+    if isinstance(when, dict):
+        return when
+    days = (expiry - when[0].date()).days
+    if days < 0:
+        return _check("expiry", "FAIL", days, minimum, "days", f"contract expired on {expiry.isoformat()}")
+    ok = days >= minimum
+    return _check("expiry", "PASS" if ok else "FAIL", days, minimum, "days",
+                  f"{days} day(s) to the {expiry.isoformat()} expiry vs minimum {minimum:g}")
+
+
+def _is_check(value) -> bool:
+    return isinstance(value, dict) and {"name", "status", "passed"} <= set(value)
+
+
+def _quote(name: str, context: dict) -> dict:
+    """The live quote supplied at approval, or a check result: N/A when this read does not need one (entry stamping,
+    replay, a card that is not pending), UNAVAILABLE when it is required but missing, stale or from the future."""
+    if not context.get("quote_required"):
+        return _check(name, "N/A", reason="checked against the live quote at approval")
+    quote = context.get("quote") if isinstance(context.get("quote"), dict) else None
+    if not quote:
+        return _check(name, "UNAVAILABLE", reason=QUOTE_REASON)
+    now = context.get("now") if isinstance(context.get("now"), datetime) else datetime.now(timezone.utc)
+    max_age = _num((context.get("approval_quote") or {}).get("max_quote_age_seconds"))
+    max_age = 60.0 if max_age is None or max_age <= 0 else max_age
+    try:
+        stamp = datetime.fromisoformat(str(quote.get("as_of")).replace("Z", "+00:00"))
+        age = (now - stamp).total_seconds() if stamp.tzinfo else None
+    except (TypeError, ValueError):
+        age = None
+    if age is None:
+        return _check(name, "UNAVAILABLE", reason="live quote has no valid timestamp")
+    if age < -5:   # I-008: a quote stamped in the future is not fresh
+        return _check(name, "UNAVAILABLE", round(age), max_age, "seconds", f"live quote stamped {-age:.0f}s in the future")
+    if age > max_age:
+        return _check(name, "UNAVAILABLE", round(age), max_age, "seconds", f"live quote is stale ({age:.0f}s old)")
+    return quote
 
 
 def _bid_ask_spread(subject, context, config, gate):
     limit = _num((config.get("option_quality") or {}).get("max_bid_ask_spread_percent"))
     if limit is None:
         return _missing("bid_ask_spread", "option_quality.max_bid_ask_spread_percent")
-    quote = context.get("quote") if isinstance(context.get("quote"), dict) else None
-    bid, ask = (_num(quote.get("bid")), _num(quote.get("ask"))) if quote else (None, None)
+    quote = _quote("bid_ask_spread", context)
+    if _is_check(quote):
+        return quote
+    bid, ask = _num(quote.get("bid")), _num(quote.get("ask"))
     if bid is None or ask is None or bid <= 0 or ask < bid:
-        return _check("bid_ask_spread", "UNAVAILABLE", limit=limit, unit="percent", reason=QUOTE_REASON)
+        return _check("bid_ask_spread", "UNAVAILABLE", limit=limit, unit="percent", reason="no two-sided bid/ask in the live quote")
     spread = round((ask - bid) / ((ask + bid) / 2) * 100, 2)
     ok = spread <= limit
     return _check("bid_ask_spread", "PASS" if ok else "FAIL", spread, limit, "percent",
@@ -320,28 +423,75 @@ def _minimum(name: str, key: str, quote_key: str, word: str):
         limit = _num((config.get("option_quality") or {}).get(key))
         if limit is None:
             return _missing(name, f"option_quality.{key}")
-        quote = context.get("quote") if isinstance(context.get("quote"), dict) else None
-        value = _num(quote.get(quote_key)) if quote else None
+        quote = _quote(name, context)
+        if _is_check(quote):
+            return quote
+        value = _num(quote.get(quote_key))
         if value is None:
-            return _check(name, "UNAVAILABLE", limit=limit, unit="contracts", reason=QUOTE_REASON)
+            return _check(name, "UNAVAILABLE", limit=limit, unit="lots", reason=f"{word} missing from the live quote")
         ok = value >= limit
-        return _check(name, "PASS" if ok else "FAIL", value, limit, "contracts",
-                      f"{word} {value:,.0f} vs minimum {limit:,.0f}")
+        return _check(name, "PASS" if ok else "FAIL", value, limit, "lots",
+                      f"{word} {value:,.0f} lots vs minimum {limit:,.0f}")
     return check
 
 
 def _premium_chase(subject, context, config, gate):
+    """B-004 / I-004(a): what a buyer pays NOW (the ask; the last price when no ask) against the card's entry premium.
+    FAIL above entry.max_premium_chase_percent."""
     limit = _num((config.get("entry") or {}).get("max_premium_chase_percent"))
     if limit is None:
         return _missing("premium_chase", "entry.max_premium_chase_percent")
-    quote = context.get("quote") if isinstance(context.get("quote"), dict) else None
-    ltp, entry = (_num(quote.get("ltp")) if quote else None), _num(subject.get("entry"))
-    if ltp is None or entry is None or entry <= 0:
-        return _check("premium_chase", "UNAVAILABLE", limit=limit, unit="percent", reason=QUOTE_REASON)
-    chase = round((ltp - entry) / entry * 100, 2)
+    if subject.get("event_type") == "WATCHLIST":
+        return _check("premium_chase", "N/A", reason="a watch has no entry yet")
+    quote = _quote("premium_chase", context)
+    if _is_check(quote):
+        return quote
+    price, entry = _num(quote.get("ask")) or _num(quote.get("ltp")), _num(subject.get("entry"))
+    if price is None or price <= 0 or entry is None or entry <= 0:
+        return _check("premium_chase", "UNAVAILABLE", limit=limit, unit="percent",
+                      reason="live price or card entry missing")
+    chase = round((price - entry) / entry * 100, 2)
     ok = chase <= limit
     return _check("premium_chase", "PASS" if ok else "FAIL", chase, limit, "percent",
-                  f"premium {chase:+g}% from the idea entry vs maximum {limit:g}%")
+                  f"buy price {price:g} is {chase:+g}% from the card entry {entry:g} vs maximum +{limit:g}%")
+
+
+def _quote_vs_levels(subject, context, config, gate):
+    """Q-002: the live option price fetched at approval compared with the card (a bought option: premium levels).
+    FAIL when the price is already at or below the stop, already at or beyond T2 (the highest target when fewer than
+    two), or further than ideas.yaml approval_quote.max_entry_drift_percent from the entry in either direction."""
+    if subject.get("event_type") == "WATCHLIST":
+        return _check("quote_vs_levels", "N/A", reason="a watch has no entry or stop yet")
+    quote = _quote("quote_vs_levels", context)
+    if _is_check(quote):
+        return quote
+    cfg = context.get("approval_quote") if isinstance(context.get("approval_quote"), dict) else {}
+    drift_limit = _num(cfg.get("max_entry_drift_percent"))
+    if drift_limit is None or drift_limit <= 0:
+        return _check("quote_vs_levels", "UNAVAILABLE", reason="ideas.yaml approval_quote.max_entry_drift_percent not configured")
+    entry, stop = _num(subject.get("entry")), _num(subject.get("stop"))
+    targets = [t for t in (_num(x) for x in subject.get("targets") or []) if t is not None]
+    ltp = _num(quote.get("ltp"))
+    bid, ask = _num(quote.get("bid")), _num(quote.get("ask"))
+    price = ltp if ltp is not None and ltp > 0 else (round((bid + ask) / 2, 2) if bid and ask else None)
+    if entry is None or stop is None or not targets or entry <= 0:
+        return _check("quote_vs_levels", "UNAVAILABLE", reason="card entry, stop or targets missing")
+    if price is None or price <= 0:
+        return _check("quote_vs_levels", "UNAVAILABLE", reason="no live price in the quote")
+    far = targets[1] if len(targets) >= 2 else max(targets)
+    far_name = "T2" if len(targets) >= 2 else "the highest target"
+    drift = round((price - entry) / entry * 100, 2)
+    if price <= stop:
+        return _check("quote_vs_levels", "FAIL", price, stop, "premium",
+                      f"live price {price:g} is already at or below the stop {stop:g}: the idea is void")
+    if price >= far:
+        return _check("quote_vs_levels", "FAIL", price, far, "premium",
+                      f"live price {price:g} has already reached {far_name} {far:g}: the move is over")
+    if abs(drift) > drift_limit:
+        return _check("quote_vs_levels", "FAIL", drift, drift_limit, "percent",
+                      f"live price {price:g} is {drift:+g}% from the card entry {entry:g} (maximum +/-{drift_limit:g}%)")
+    return _check("quote_vs_levels", "PASS", drift, drift_limit, "percent",
+                  f"live price {price:g} ({drift:+g}% from entry {entry:g}) between stop {stop:g} and {far_name} {far:g}")
 
 
 def _historical_expectancy(subject, context, config, gate):
@@ -396,22 +546,12 @@ def _fo_ban(subject, context, config, gate):
                   else f"{symbol} not in the {ban.get('date')} ban list")
 
 
-CHECKS = {"risk_reward": _risk_reward, "fo_ban": _fo_ban, "per_trade_risk": _per_trade_risk,
-          "daily_loss_remaining": _daily_loss_remaining, "last_entry_time": _last_entry_time,
-          "opening_window": _opening_window, "trades_per_day": _trades_per_day,
-          "cooldown_after_stop": _cooldown_after_stop, "bid_ask_spread": _bid_ask_spread,
+CHECKS = {"risk_reward": _risk_reward, "fo_ban": _fo_ban, "last_entry_time": _last_entry_time,
+          "opening_window": _opening_window, "market_session": _market_session, "expiry": _expiry,
+          "bid_ask_spread": _bid_ask_spread,
           "option_volume": _minimum("option_volume", "min_option_volume", "volume", "volume"),
           "option_oi": _minimum("option_oi", "min_option_oi", "oi", "open interest"),
-          "premium_chase": _premium_chase, "historical_expectancy": _historical_expectancy}
-
-
-def day_state_from_tracker(state: Any, day: date) -> tuple[dict | None, str | None]:
-    """Validate a Tracker /api/tracker/risk-day body for `day`: (state, None) or (None, reason)."""
-    if not isinstance(state, dict):
-        return None, "Trade Tracker day state unavailable"
-    if state.get("trade_date") != day.isoformat():
-        return None, "Trade Tracker day state covers today only"
-    loss = _num(state.get("daily_loss_rupees"))
-    if loss is None or loss < 0:
-        return None, "Trade Tracker day state has no valid realised loss"
-    return {"daily_loss_rupees": loss, "source": "Trade Tracker"}, None
+          "premium_chase": _premium_chase, "quote_vs_levels": _quote_vs_levels,
+          "historical_expectancy": _historical_expectancy,
+          # D-006 advisory helpers for the personal-trades levels display; never run by evaluate() (REMOVED_CHECKS)
+          "per_trade_risk": _per_trade_risk, "daily_loss_remaining": _daily_loss_remaining}

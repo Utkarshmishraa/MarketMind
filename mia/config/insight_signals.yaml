@@ -61,7 +61,7 @@ atm_signals: {steps: 2, buy_score_min: 65, sell_score_min: 55, writer_ratio: 1.1
 # Smart OI, buildup lab and price-vs-OI history views.
 history: {timeline_minutes: 5, default_range: 5, intervals: [1, 3, 5, 15]}
 regime:
-  buyer_min_certainty_pct: 50   # certainty = |score - 50| * 2
+  buyer_min_certainty_pct: 50   # legacy key name; the value is an AGREEMENT INDEX |score - 50| * 2 (not a certainty or probability)
   buyer_max_decay_pct: 2        # straddle already decaying faster than this = seller regime
 
 # Strategy templates (rules, not predictions). Both are decision-support cards.
@@ -74,3 +74,13 @@ buyer:
   target1_pct: 50
   target2_pct: 120
   stop_pct: 30
+# T-372: build-up quadrant (price vs OI change over the window). The four classes are the published table (Zerodha Varsity, Open
+# Interest chapter: https://zerodha.com/varsity/chapter/open-interest/, opened 6 Oct 2026; NSE-style build-up labels); only
+# the sign is published, NO source publishes a materiality threshold. So the threshold is DATA-DRIVEN and labelled as such:
+# mode median_abs_change = the median absolute session change (first to last snapshot, percent) of the ATM +- analysis_steps
+# contracts over the last `lookback_sessions` recorded prior sessions, median across sessions, applied to BOTH axes (price % and OI %).
+# A change under the threshold on either axis gives no class. min_*_change_pct is a floor under the median (and the value used
+# in mode "fixed" or when no prior session is recorded; 0 = plain sign rule). The thresholds used are returned in every payload.
+buildup_materiality: {mode: median_abs_change, lookback_sessions: 5, min_price_change_pct: 0.0, min_oi_change_pct: 0.0}
+# OI walls: a wall whose OI leads the runner-up strike by less than this percent is marked WEAK (its identity flips on small changes).
+walls: {weak_margin_pct: 15.0}

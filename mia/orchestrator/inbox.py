@@ -81,6 +81,8 @@ class Inbox:
                 conn.execute("ALTER TABLE notification_inbox ADD COLUMN history_json TEXT")
             if "decision_snapshot" not in columns:   # T-250 ADR-9: what the person saw when deciding (nullable JSON)
                 conn.execute("ALTER TABLE notification_inbox ADD COLUMN decision_snapshot TEXT")
+            if "provenance" not in columns:   # T-365: REPLAYED_INTO_LIVE rows are hidden from reads by default
+                conn.execute("ALTER TABLE notification_inbox ADD COLUMN provenance TEXT")
             conn.execute("CREATE TABLE IF NOT EXISTS inbox_migrations (name TEXT PRIMARY KEY, applied_at TEXT NOT NULL,"
                          " rows INTEGER NOT NULL)")
             for event_id, category, body in conn.execute("SELECT event_id, category, payload_json FROM notification_inbox"
@@ -185,21 +187,32 @@ class Inbox:
                     found[row["event_id"]] = self._row(row)
         return found
 
+    @staticmethod
+    def _visible(conn: sqlite3.Connection, include_quarantined: bool) -> str:
+        """T-365: SQL condition hiding REPLAYED_INTO_LIVE rows (empty when shown or the column does not exist)."""
+        if include_quarantined:
+            return ""
+        columns = {row[1] for row in conn.execute("PRAGMA table_info(notification_inbox)")}
+        return "(provenance IS NULL OR provenance <> 'REPLAYED_INTO_LIVE')" if "provenance" in columns else ""
+
     def items(self, status: str | None = None, category: str | None = None, limit: int = 50,
-              segment: str | None = None) -> list[dict]:
+              segment: str | None = None, include_quarantined: bool = False) -> list[dict]:
         clauses, values = [], []
         for column, value in (("status", status), ("category", category), ("segment", segment)):
             if value:
                 clauses.append(f"{column}=?")
                 values.append(value)
-        where = f"WHERE {' AND '.join(clauses)}" if clauses else ""
         with self.connect() as conn:
+            visible = self._visible(conn, include_quarantined)
+            clauses += [visible] if visible else []
+            where = f"WHERE {' AND '.join(clauses)}" if clauses else ""
             rows = conn.execute(f"SELECT * FROM notification_inbox {where} ORDER BY COALESCE(event_at, received_at) DESC,"
                                 " rowid DESC LIMIT ?", (*values, limit)).fetchall()
         return [self._row(row) for row in rows]
 
     def select(self, *, statuses: Iterable[str], categories: Iterable[str] | None = None,
-               segment: str | None = None, oldest_first: bool = True, limit: int = 500) -> list[dict]:
+               segment: str | None = None, oldest_first: bool = True, limit: int = 500,
+               include_quarantined: bool = False) -> list[dict]:
         """T-229 read for the approval queue and the alerts feed. Oldest first (event time, then arrival) keeps the
         queue order fixed: new items append below and nothing reorders on refresh."""
         statuses = sorted(statuses)
@@ -213,21 +226,26 @@ class Inbox:
             values.append(segment)
         order = "ASC" if oldest_first else "DESC"
         with self.connect() as conn:
+            visible = self._visible(conn, include_quarantined)
+            clauses += [visible] if visible else []
             rows = conn.execute(f"SELECT * FROM notification_inbox WHERE {' AND '.join(clauses)}"
                                 f" ORDER BY COALESCE(event_at, received_at) {order}, rowid {order} LIMIT ?",
                                 (*values, limit)).fetchall()
         return [self._row(row) for row in rows]
 
-    def counts(self) -> dict[str, int]:
+    def counts(self, include_quarantined: bool = False) -> dict[str, int]:
         with self.connect() as conn:
-            rows = conn.execute("SELECT status, COUNT(*) AS n FROM notification_inbox GROUP BY status").fetchall()
+            visible = self._visible(conn, include_quarantined)
+            rows = conn.execute("SELECT status, COUNT(*) AS n FROM notification_inbox"
+                                + (f" WHERE {visible}" if visible else "") + " GROUP BY status").fetchall()
         return {row["status"]: row["n"] for row in rows}
 
     def pending_by_segment(self) -> dict[str, int]:
         """PENDING_APPROVAL only: ALERT_ONLY, LAPSED, HELD_BACKTEST and INFO_ONLY are never counted as pending."""
         with self.connect() as conn:
+            visible = self._visible(conn, False)
             rows = conn.execute("SELECT segment, COUNT(*) AS n FROM notification_inbox WHERE status='PENDING_APPROVAL'"
-                                " GROUP BY segment").fetchall()
+                                + (f" AND {visible}" if visible else "") + " GROUP BY segment").fetchall()
         found = {row["segment"]: row["n"] for row in rows}
         return {segment: found.get(segment, 0) for segment in SEGMENTS}
 

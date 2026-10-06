@@ -2738,7 +2738,7 @@ html[data-density='comfort'] .chip, html[data-density='comfort'] .tag, html[data
 html[data-density='comfort'] .tone-chip, html[data-density='comfort'] .pill { font-size: 12.5px; }
 html[data-density='comfort'] .empty-state, html[data-density='comfort'] .empty-state strong { font-size: 14.5px; }
 html[data-density='comfort'] .viewport-layout .page-title, html[data-density='comfort'] .viewport-layout .content-wrap main>header h1 { font-size: 24px; }
-html[data-density='comfort'] .viewport-layout :is(button, select, input:not([type='checkbox']):not([type='radio'])):not(.metric-help > button):not(.topbar-link):not(.density-toggle button) { min-height: 36px; }
+html[data-density='comfort'] .viewport-layout :is(button, select, input:not([type='checkbox']):not([type='radio'])):not(.metric-help > button):not(.topbar-link):not(.density-toggle button):not(.statusbar-refresh):not(.section-tabs button) { min-height: 36px; }
 html[data-density='comfort'] .viewport-layout :is(button, select, input):not(.density-toggle button) { font-size: 14px; }
 html[data-density='comfort'] .compact-view-tabs button { padding: 7px 14px; font-size: 14px; }
 html[data-density='comfort'] .compact-view-tabs { gap: 6px; margin-bottom: 10px; }
@@ -2749,3 +2749,68 @@ html[data-density='comfort'] .details-fold > summary { font-size: 14px; padding:
 @media (min-width: 1500px) { html[data-density='comfort'] .topbar-link { font-size: 14.5px; } }
 html[data-density='comfort'] .topbar-chip { font-size: 12.5px; }
 .topbar-menu-note { grid-column: 1 / -1; padding: 8px 10px 4px; border-top: 1px solid var(--border); font-size: 12.5px; color: var(--muted); }
+
+/* ======================================================================================================
+   6 Oct (UI review): LAYERED HEADER. Layer 1 = brand, navigation, More, density, Log out. Layer 2 = status strip
+   (page name, session, Kite, data source, read-only, the ONE clock, the ONE refresh control). Layer 3 = page tabs
+   (SectionDeck `.section-tabs`), only on pages that have them. Each layer is one line (~36-40px in Comfort); the
+   header never scrolls away (the content area scrolls under it). Page titles are not repeated below the header.
+   ====================================================================================================== */
+.topbar { position: sticky; top: 0; }
+.topbar-row { min-height: 40px; padding: 2px 16px; gap: 10px; }
+.topbar-brand { flex-direction: row; align-items: baseline; gap: 6px; }
+.topbar-brand-name { font-size: 16px; }
+.topbar-link { min-height: 30px; padding: 4px 9px; }
+.topbar-group { padding: 0 6px; }
+.density-toggle button { min-height: 24px; }
+.topbar-logout { min-height: 28px; }
+.topbar-toggle { min-height: 30px; }
+html[data-density='comfort'] .topbar-row { min-height: 40px; }
+
+.statusbar { display: flex; align-items: center; gap: 10px; min-height: 34px; padding: 2px 16px; border-top: 1px solid var(--border);
+  background: var(--page-bg); font-size: 12.5px; white-space: nowrap; }
+.statusbar-page { flex-shrink: 0; font-size: 14px; font-weight: 650; color: var(--text); letter-spacing: .1px; }
+.statusbar-chips { display: flex; align-items: center; gap: 6px; flex: 1 1 auto; min-width: 0; overflow-x: auto; scrollbar-width: none; }
+.statusbar-chips::-webkit-scrollbar { display: none; }
+.statusbar-chip { display: inline-flex; align-items: center; height: 24px; padding: 0 9px; border: 1px solid var(--chip-border); border-radius: 999px;
+  background: var(--chip-bg); color: var(--pill-text); font-size: 12px; font-weight: 600; flex-shrink: 0; cursor: default; }
+.statusbar-chip[data-tone='warn'] { color: var(--watch-text); background: var(--watch-bg); border-color: transparent; }
+.statusbar-chip[data-tone='bad'] { color: var(--sell-text); background: var(--sell-bg); border-color: var(--sell-text); }
+.statusbar-chip[data-tone='good'] { color: var(--text); }
+.statusbar-side { display: flex; align-items: center; gap: 8px; flex-shrink: 0; margin-left: auto; }
+.statusbar-clock { font-variant-numeric: tabular-nums; font-weight: 600; color: var(--text); font-size: 13px; }
+.statusbar-tz { color: var(--muted); font-weight: 500; }
+.statusbar-refresh.statusbar-refresh { display: inline-flex; align-items: center; gap: 6px; min-height: 26px; height: 26px; padding: 0 10px;
+  border: 1px solid var(--border-strong); border-radius: 8px; background: var(--surface-soft); color: var(--text); font: inherit; font-size: 12.5px; cursor: pointer; }
+.statusbar-refresh:hover:not(:disabled) { border-color: var(--text); }
+.statusbar-refresh:disabled { opacity: .7; cursor: progress; }
+.statusbar-refresh:focus-visible { outline: 2px solid var(--focus); outline-offset: 1px; }
+.statusbar-ago { color: var(--muted); font-variant-numeric: tabular-nums; }
+.statusbar-spin { display: inline-flex; animation: spin 1s linear infinite; }
+@keyframes spin { to { transform: rotate(360deg); } }
+html[data-density='comfort'] .statusbar { min-height: 36px; font-size: 13px; }
+html[data-density='comfort'] .statusbar-chip { font-size: 12.5px; }
+html[data-density='comfort'] .statusbar-clock { font-size: 14px; }
+html[data-density='comfort'] .viewport-layout .statusbar-refresh { min-height: 28px; height: 28px; font-size: 13px; }
+@media (max-width: 1100px) { .statusbar-chip[data-chip='mode'] { display: none; } }
+@media (max-width: 760px) {
+  .statusbar { gap: 8px; padding: 2px 12px; }
+  .statusbar-date, .statusbar-tz, .statusbar-chip[data-chip='data'] { display: none; }
+  .statusbar-ago { display: none; }
+  .statusbar-refresh.statusbar-refresh { padding: 0 8px; }
+  .topbar-row { min-height: 40px; padding: 2px 12px; }
+}
+@media (prefers-reduced-motion: reduce) { .statusbar-spin { animation: none; } }
+
+/* Layer 3: page tabs. One line; extra tabs scroll sideways inside the bar, never the page. */
+.section-tabs-row { display: flex; align-items: center; gap: 8px; flex-shrink: 0; margin: 0 0 6px; border-bottom: 1px solid var(--border); }
+.viewport-layout .section-tabs { flex: 1 1 auto; min-width: 0; flex-wrap: nowrap; overflow-x: auto; scrollbar-width: thin; gap: 4px; margin: 0; padding: 0 0 4px; }
+.viewport-layout .section-tabs button { flex-shrink: 0; white-space: nowrap; }
+.section-tabs-aside { padding-bottom: 4px; flex-shrink: 0; display: inline-flex; align-items: center; }
+html[data-density='comfort'] .section-tabs-row { margin-bottom: 8px; }
+html[data-density='comfort'] .viewport-layout .section-tabs button { padding: 4px 12px; min-height: 30px; }
+
+/* Pages start right under the header: less top padding now that the page title is not repeated. */
+html[data-density='comfort'] .viewport-layout .content-wrap { padding: 10px 20px; }
+@media (max-width: 760px) { html[data-density='comfort'] .viewport-layout .content-wrap { padding: 8px 12px; } }
+.section-tabs-aside details > p.page-purpose { left: auto; right: 0; }

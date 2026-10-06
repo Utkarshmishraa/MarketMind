@@ -17,10 +17,17 @@ from uuid import uuid4
 from fastapi import APIRouter, HTTPException, Query
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
+import market_schedule
+
 IST = timezone(timedelta(hours=5, minutes=30))
-SESSION_OPEN = time(9, 15)
-SESSION_CLOSE = time(15, 30)
 FUTURE_SKEW = timedelta(minutes=2)
+
+
+def fill_window(session: date) -> tuple[time, time] | None:
+    """Window in which a fill on ``session`` can be valid, from config/session_schedule.yaml (T-360, RV-005): the
+    era's earliest continuous open to the latest close of continuous trading or the closing auction (since 3 Aug 2026
+    F&O trades to 15:40; before that 15:30). None when no schedule row covers the date (rejected: fail closed)."""
+    return market_schedule.load().trading_window(session)
 
 _SCHEMA = """
 CREATE TABLE IF NOT EXISTS manual_trades (
@@ -49,8 +56,11 @@ def _check_in_session(value: datetime, session: date, name: str, now: datetime) 
     local = value.astimezone(IST)
     if local.date() != session:
         raise ValueError(f"{name} must be on the session date {session.isoformat()} (IST)")
-    if not SESSION_OPEN <= local.time() <= SESSION_CLOSE:
-        raise ValueError(f"{name} must be within market hours 09:15-15:30 IST")
+    window = fill_window(session)
+    if window is None:
+        raise ValueError(f"{name}: no verified exchange session schedule for {session.isoformat()}")
+    if not window[0] <= local.time() <= window[1]:
+        raise ValueError(f"{name} must be within market hours {window[0]:%H:%M}-{window[1]:%H:%M} IST")
     if value > now + FUTURE_SKEW:
         raise ValueError(f"{name} is in the future")
 

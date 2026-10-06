@@ -92,7 +92,7 @@ class RiskEngine:
     def __init__(self, config_path: Path = _RISK_CONFIG, contract_facts: ContractFactsStore | None = None) -> None:
         self._config = self._load_config(config_path)
         self._stats = DailyStats(date=self._today())
-        # Fail closed until the first successful sync_daily_state (review 5 Oct): no day state, no ALLOWED.
+        # Until the first successful sync_daily_state the ADVISORY meter reads unavailable (T-362: not a gate).
         self._day_state_unavailable = True
         # T-220: True only when the Tracker's day state carried daily_loss_rupees; otherwise the daily loss
         # remaining for a new index entry is unknown (fail closed, never assume Rs 0).
@@ -113,8 +113,9 @@ class RiskEngine:
 
     def sync_daily_state(self, state: dict[str, Any] | None) -> None:
         """Replace today's counters with the Trade Tracker's account-wide day state (T-020 part 2), so limits
-        survive restarts and count every tracked trade. None = the Tracker could not be read: entries block
-        with DAILY_RISK_STATE_UNAVAILABLE until it can (fail closed, never assume a clean day)."""
+        survive restarts and count every tracked trade. None = the Tracker could not be read: the display meter then
+        reads unavailable (never a clean day). T-362 / D-006: these counters feed only the ADVISORY risk_today meter;
+        no entry is blocked on them."""
         self._reset_if_new_day()
         # Codex re-review of T-020: anything but a JSON object (list, string, number) is unavailable, not a crash.
         if not isinstance(state, dict) or state.get("trade_date") != self._stats.date:
@@ -166,7 +167,6 @@ class RiskEngine:
     def evaluate(self, ctx: RiskContext) -> RiskResult:
         self._reset_if_new_day()
         cfg = self._config
-        trading = cfg.get("trading", {})
         entry = cfg.get("entry", {})
         option = cfg.get("option_quality", {})
         session = cfg.get("session_rules", {})
@@ -240,51 +240,11 @@ class RiskEngine:
         except ValueError:
             pass
 
-        if self._day_state_unavailable:
-            issues.append("DAILY_RISK_STATE_UNAVAILABLE")
-            human.append("Today's trade count, losses and cooldown could not be read from the Trade Tracker")
-
-        max_trades: int = trading.get("max_trades_per_day", 2)
-        if self._stats.trades_taken >= max_trades:
-            issues.append("MAX_TRADES_PER_DAY_REACHED")
-            human.append(
-                f"Daily trade limit reached ({self._stats.trades_taken}/{max_trades})"
-            )
-
-        max_consec: int = trading.get("max_consecutive_losses", 2)
-        if self._stats.consecutive_losses >= max_consec:
-            issues.append("MAX_CONSECUTIVE_LOSSES_REACHED")
-            human.append(
-                f"Consecutive loss limit reached ({self._stats.consecutive_losses}) — session paused"
-            )
-
-        # T-152 (user, 5 Oct): the daily loss limit is in rupees. A config that still uses the old points key is
-        # honoured only as a fallback; with neither key the engine fails closed rather than allowing unlimited loss.
-        max_rupees = trading.get("max_daily_loss_rupees")
-        max_points = trading.get("max_daily_loss_points")
-        if max_rupees is not None:
-            if self._stats.daily_loss_rupees >= float(max_rupees):
-                issues.append("MAX_DAILY_LOSS_REACHED")
-                human.append(f"Daily loss of Rs {self._stats.daily_loss_rupees:,.0f} reached the Rs {float(max_rupees):,.0f} limit — no further entries")
-        elif max_points is not None:
-            if self._stats.daily_loss_points >= float(max_points):
-                issues.append("MAX_DAILY_LOSS_REACHED")
-                human.append(f"Daily loss limit of {max_points} points reached — no further entries")
-        else:
-            issues.append("DAILY_LOSS_LIMIT_UNCONFIGURED")
-            human.append("No daily loss limit is configured (risk.yaml trading.max_daily_loss_rupees)")
-
-        cooldown: float = trading.get("cooldown_after_stop_minutes", 30.0)
-        if self._stats.last_stop_at is not None:
-            elapsed = (
-                ctx.now - self._stats.last_stop_at.astimezone(timezone.utc)
-            ).total_seconds() / 60.0
-            if elapsed < cooldown:
-                remaining = round(cooldown - elapsed, 1)
-                issues.append("COOLDOWN_ACTIVE")
-                human.append(
-                    f"Cooldown after stop-loss: {remaining} minutes remaining"
-                )
+        # T-362 / D-006 (user, 6 Oct 2026): personal limits are not gates. The former MAX_TRADES_PER_DAY_REACHED,
+        # MAX_CONSECUTIVE_LOSSES_REACHED, MAX_DAILY_LOSS_REACHED, DAILY_LOSS_LIMIT_UNCONFIGURED, COOLDOWN_ACTIVE and
+        # DAILY_RISK_STATE_UNAVAILABLE blocks are removed as CODE (not only their risk.yaml keys), so no built-in
+        # default (2 trades, 2 losses, 30 min) can come back. The Tracker day state is still read for the display
+        # meter (risk_today), labelled ADVISORY.
 
         if ctx.bid_ask_spread_pct is not None:
             max_spread: float = option.get("max_bid_ask_spread_percent", 2.0)
@@ -319,21 +279,10 @@ class RiskEngine:
             human.append("High-volatility regime — premium is elevated; size and stops with care")
 
         if ctx.is_expiry_day:
-            avoid_until_str: str = session.get("avoid_expiry_day_until_ist", "11:00")
-            try:
-                eh, em = map(int, avoid_until_str.split(":"))
-                avoid_until = now_ist.replace(hour=eh, minute=em, second=0, microsecond=0)
-                if now_ist < avoid_until:
-                    issues.append("EXPIRY_DAY_EARLY_BLOCK")
-                    human.append(
-                        f"Expiry day: entries blocked before {avoid_until_str} IST"
-                    )
-                else:
-                    issues.append("EXPIRY_DAY_CAUTION")
-                    human.append("Expiry day — gamma risk is elevated; use reduced size")
-            except ValueError:
-                issues.append("EXPIRY_DAY_CAUTION")
-                human.append("Expiry day — proceed with elevated caution")
+            # T-362 / D-007: the expiry-morning block (session_rules.avoid_expiry_day_until_ist) was read only here, on a
+            # path that can never alert (L-001); the key is removed and the block with it. A soft caution remains.
+            issues.append("EXPIRY_DAY_CAUTION")
+            human.append("Expiry day — gamma risk is elevated; use reduced size")
 
         hard_blocks = [c for c in issues if c not in _SOFT_CODES]
         soft_warnings = [c for c in issues if c in _SOFT_CODES]
@@ -359,15 +308,12 @@ class RiskEngine:
         )
 
     def _index_plan_blocks(self, ctx: RiskContext) -> list[tuple[str, str]]:
-        """T-220: reward:risk, one-trade rupee risk and daily loss remaining for an index option entry.
-
-        Limits come from risk.yaml (entry.min_risk_reward, trading.max_risk_per_trade_rupees,
-        trading.max_daily_loss_rupees, and idea_gate.lots: the lots every rupee check assumes, shared with the
-        idea risk gate); the lot size comes from today's Kite contract facts (position_quantity). Every missing or
-        invalid input is a named block: these checks fail or are unavailable, they never pass by default."""
-        trading = self._config.get("trading") or {}
+        """T-220: the index option plan must exist and be coherent: option stop, first target, stop < premium < target
+        and reward:risk (entry.min_risk_reward, basis entry.rr_basis). Every missing or invalid input is a named block.
+        T-362 / D-006: the rupee per-trade and daily-loss-remaining checks are removed (personal limits are not gates).
+        L-001 / D-007: the pipeline never supplies an option plan, so OPTION_STOP_UNAVAILABLE always fires and this
+        path cannot reach ALLOWED (documented in docs/designs/T-362.md)."""
         entry = self._config.get("entry") or {}
-        gate = self._config.get("idea_gate") or {}
         out: list[tuple[str, str]] = []
 
         def number(value):
@@ -376,16 +322,9 @@ class RiskEngine:
             return float(value) if value > 0 else None
 
         min_rr = number(entry.get("min_risk_reward"))
-        max_trade = number(trading.get("max_risk_per_trade_rupees"))
-        max_day = number(trading.get("max_daily_loss_rupees"))
-        lots = gate.get("lots")
         if min_rr is None:
             out.append(("RISK_REWARD_LIMIT_UNCONFIGURED",
                         "No minimum reward:risk is configured (risk.yaml entry.min_risk_reward)"))
-        if max_trade is None:
-            out.append(("RISK_PER_TRADE_LIMIT_UNCONFIGURED",
-                        "No per-trade rupee limit is configured (risk.yaml trading.max_risk_per_trade_rupees)"))
-
         # A missing/invalid premium is already OPTION_PREMIUM_UNAVAILABLE in evaluate().
         premium = number(ctx.premium)
         stop = number(ctx.option_stop)
@@ -398,17 +337,6 @@ class RiskEngine:
         if levels_ok and not stop < premium < target:
             out.append(("OPTION_LEVELS_INVALID", "A bought option needs stop < entry premium < first target"))
             levels_ok = False
-
-        quantity = None
-        if isinstance(lots, bool) or not isinstance(lots, int) or lots <= 0:
-            out.append(("RISK_LOTS_UNCONFIGURED",
-                        "No lot count is configured for rupee risk checks (risk.yaml idea_gate.lots)"))
-        else:
-            quantity, reason = self.position_quantity(ctx.instrument, lots, now=ctx.now)
-            if quantity is None:
-                out.append((f"LOT_SIZE_UNVERIFIED_{reason}",
-                            f"Kite lot size for {ctx.instrument} unavailable ({reason}); rupee risk is unknown"))
-
         if levels_ok and min_rr is not None:
             from orchestrator import reward_risk   # T-349: same basis logic as the idea gate (entry.rr_basis)
             m = reward_risk.measure(premium, stop, [target, number(ctx.option_target_2), number(ctx.option_target_3)],
@@ -418,24 +346,6 @@ class RiskEngine:
             elif m["value"] < min_rr:
                 out.append(("RISK_REWARD_BELOW_MIN",
                             f"Reward:risk {m['value']:.2f} to {m['used']} is below the minimum {min_rr:g}{m['note']}"))
-
-        planned = (premium - stop) * quantity if levels_ok and quantity is not None else None
-        if planned is not None and max_trade is not None and planned > max_trade:
-            out.append(("RISK_PER_TRADE_EXCEEDED",
-                        f"Rs {planned:,.0f} at risk for {lots} lot(s) exceeds the Rs {max_trade:,.0f} per-trade limit"))
-
-        if max_day is None:
-            out.append(("DAILY_LOSS_REMAINING_UNAVAILABLE",
-                        "No rupee daily loss limit is configured (risk.yaml trading.max_daily_loss_rupees)"))
-        elif self._day_state_unavailable or not self._daily_rupees_reported:
-            out.append(("DAILY_LOSS_REMAINING_UNAVAILABLE",
-                        "Today's realised rupee loss is unknown; the daily loss remaining cannot be checked"))
-        elif planned is not None:
-            remaining = max_day - self._stats.daily_loss_rupees
-            if planned > remaining:
-                out.append(("DAILY_LOSS_REMAINING_EXCEEDED",
-                            f"Rs {planned:,.0f} at risk exceeds the Rs {max(remaining, 0.0):,.0f} left of the "
-                            f"Rs {max_day:,.0f} daily loss limit"))
         return out
 
     def _stock_blocks(self, ctx: RiskContext) -> list[str]:
@@ -478,19 +388,12 @@ class RiskEngine:
         valid_levels = all(finite(value) for value in levels) and levels[0] < levels[1] < levels[2]
         if not valid_levels:
             blocks.append('STOCK_PREMIUM_LEVELS_INVALID')
-        limits = [cfg.get(name) for name in ('max_risk_per_trade_rupees', 'max_daily_loss_rupees', 'min_risk_reward')]
-        if not all(finite(value) for value in limits):
-            blocks.append('STOCK_CASH_RISK_LIMITS_UNCONFIGURED')
-        elif valid_levels and 'STOCK_QUANTITY_INVALID' not in blocks:
-            planned_risk = (ctx.premium - evidence.option_stop) * evidence.lot_size * evidence.lots
-            if planned_risk > limits[0]:
-                blocks.append('STOCK_MAX_CASH_RISK_EXCEEDED')
-            if (evidence.target_1 - ctx.premium)/(ctx.premium - evidence.option_stop) < limits[2]:
-                blocks.append('STOCK_RISK_REWARD_INSUFFICIENT')
-            if not finite(evidence.daily_loss_rupees, False):
-                blocks.append('STOCK_DAILY_LOSS_UNKNOWN')
-            elif evidence.daily_loss_rupees + planned_risk > limits[1]:
-                blocks.append('STOCK_DAILY_CASH_RISK_EXCEEDED')
+        # T-362 / D-006: no rupee per-trade or daily cash limit here (personal limits are not gates).
+        min_rr = cfg.get('min_risk_reward')
+        if not finite(min_rr):
+            blocks.append('STOCK_RISK_REWARD_UNCONFIGURED')
+        elif valid_levels and (evidence.target_1 - ctx.premium)/(ctx.premium - evidence.option_stop) < min_rr:
+            blocks.append('STOCK_RISK_REWARD_INSUFFICIENT')
         return blocks
 
     def record_trade_entry(self, direction: str) -> None:
@@ -511,14 +414,17 @@ class RiskEngine:
         return self._stats
 
     def risk_today(self) -> dict[str, Any]:
-        """Read-only snapshot for the page's top-bar meter: what the risk gate already holds, no new decision.
+        """Read-only snapshot for the page's top-bar meter (no decision). T-362 / D-006: the limits are the user's
+        OPTIONAL ADVISORY guardrails (config/guardrails.yaml; null while off) and never block anything.
         `available` is False until the Trade Tracker's day state was read (never shows a clean day as fact)."""
         stats = self.daily_stats()
-        trading = self._config.get("trading") or {}
+        from orchestrator import guardrails
+        guard = guardrails.load()
+        on = guard.get("enabled") is True
         def limit(key):
-            value = trading.get(key)
+            value = guard.get(key) if on else None
             return float(value) if isinstance(value, (int, float)) and not isinstance(value, bool) and value > 0 else None
-        max_loss, max_trades = limit("max_daily_loss_rupees"), limit("max_trades_per_day")
+        max_loss, max_trades = limit("daily_loss_rupees"), limit("trades_per_day")
         available = not self._day_state_unavailable
         used = float(stats.daily_loss_rupees) if available and self._daily_rupees_reported else None
         trades = int(stats.trades_taken) if available else None
@@ -531,4 +437,6 @@ class RiskEngine:
             "daily_loss_pct": pct(used, max_loss),
             "trades_taken": trades,
             "max_trades_per_day": int(max_trades) if max_trades is not None else None,
+            "enforcement": "ADVISORY",
+            "guardrails_enabled": on,
         }

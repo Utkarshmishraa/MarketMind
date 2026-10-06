@@ -14,7 +14,6 @@ Sync strategy (idempotent, append-only):
 Fetch order:
   1. Kite REST API directly (requires ZERODHA_API_KEY + ZERODHA_ACCESS_TOKEN)
   2. Remote SSE MCP  (https://mcp.kite.trade/sse)
-  3. Local MCP CLI subprocess  (legacy, kite-mcp-server)
 
 If all sources are unavailable the sync is skipped silently so the app keeps
 running with stale-but-valid data.
@@ -30,7 +29,6 @@ import json
 import logging
 import os
 import re
-import subprocess
 import threading
 from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
@@ -53,7 +51,6 @@ _HOLDINGS_SNAPSHOT = _CANDLE_DIR / "holdings_snapshot.json"
 INITIAL_LOOKBACK_DAYS: int = int(os.environ.get("CANDLE_LOOKBACK_DAYS", "1825"))
 
 # Kite MCP server name registered in mcp config
-_MCP_SERVER = os.environ.get("KITE_MCP_SERVER", "kite-mcp-server")
 
 _REPORT_CACHE_TTL_S = int(os.environ.get("CANDLE_REPORT_CACHE_TTL_S", "20"))
 _report_cache_lock = threading.Lock()
@@ -62,6 +59,14 @@ _report_cache: dict[str, Any] = {"at": 0.0, "sampleLimit": None, "payload": None
 # ---------------------------------------------------------------------------
 # Helpers
 # ---------------------------------------------------------------------------
+
+
+try:  # T-374: shared per-key Kite budget; absent in a standalone checkout = no extra spacing
+    import kite_limiter as _kite_limiter
+    _kite_wait = _kite_limiter.acquire_sync
+except ImportError:  # pragma: no cover
+    def _kite_wait(family):
+        return None
 
 
 def _candle_path(symbol: str) -> Path:
@@ -142,6 +147,7 @@ def _fetch_via_kite_api(
         f"?from={_add_time(from_date, '00:00:00')}&to={_add_time(to_date, '23:59:59')}&continuous=0&oi=0"
     )
     try:
+        _kite_wait("historical")   # T-374: shared per-key Kite budget
         resp = httpx.get(
             url,
             headers={
@@ -191,7 +197,7 @@ def _fetch_via_mcp(
 ) -> list[dict]:
     """
     Call the Kite MCP server to fetch historical daily candles.
-    Tries the remote SSE MCP server first, then the local CLI subprocess.
+    Tries the remote SSE MCP server (read-only tools only).
     Falls back to empty list on any error.
     """
     mcp_args = {
@@ -212,22 +218,6 @@ def _fetch_via_mcp(
             data = mcp_sse_client.call_tool(mcp_server, "get_historical_data", mcp_args)
             if data:
                 return _normalize_candle_response(data)
-    except Exception:
-        pass
-
-    # --- Try local CLI subprocess (legacy kite-mcp-server) --------------------
-    try:
-        result = subprocess.run(
-            ["mcp", "call", _MCP_SERVER, "get_historical_data", json.dumps(mcp_args)],
-            capture_output=True,
-            text=True,
-            timeout=30,
-        )
-        if result.returncode == 0:
-            data = json.loads(result.stdout)
-            candles = _normalize_candle_response(data)
-            if candles:
-                return candles
     except Exception:
         pass
 
@@ -309,7 +299,6 @@ def sync_symbol(symbol: str, instrument_token: int | None = None, exchange_hint:
     Fetch priority:
       1. Kite REST API directly (fastest, no MCP process needed)
       2. Kite MCP SSE server (https://mcp.kite.trade/sse)
-      3. Local MCP CLI subprocess (legacy)
 
     Returns a result dict:
       {"symbol": str, "added": int, "total": int, "status": "ok"|"skipped"|"error",

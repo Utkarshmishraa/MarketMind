@@ -57,14 +57,18 @@ def load_calendar(path: Path = CALENDAR_PATH) -> dict:
 def is_trading_day(day: date, calendar: dict) -> bool:
     """Same rule as the Orchestrator's session engine: weekday, verified calendar for the year, not a holiday and not
     a special session with pending times. An unverified calendar means NOT a trading day (fail closed)."""
+    from .bars import current_schedule
     verified = calendar.get("year") == day.year and bool(calendar.get("sources"))
     return (verified and day.weekday() < 5 and day.isoformat() not in calendar.get("holidays", [])
-            and day.isoformat() not in calendar.get("special_sessions_pending_times", []))
+            and day.isoformat() not in calendar.get("special_sessions_pending_times", [])
+            and current_schedule().status(day).verified)       # T-360: UNVERIFIED schedule -> no session, no signals
 
 
 def session_open(now: datetime, calendar: dict) -> bool:
+    """Trading day AND inside that day's continuous session from config/session_schedule.yaml (T-360)."""
+    from .bars import in_session
     t = now.astimezone(IST)
-    return is_trading_day(t.date(), calendar) and (9, 15) <= (t.hour, t.minute) < (15, 30)
+    return is_trading_day(t.date(), calendar) and in_session(t)
 
 
 IDLE_RETRY_ENV = "MARKETMIND_COLLECTOR_IDLE_RETRY_S"
@@ -151,6 +155,7 @@ class Engine:
         self.backfills = 0
         self.scanner = None              # scanner.ScannerState (R-088); display/observe only
         self.reconcile_last: dict | None = None      # T-281: summary of the last reconcile sample (reconcile.live_enabled)
+        self.schedule_check: dict | None = None      # T-360: last data-vs-schedule validation (start of session)
         self._reconcile_at = 0.0
         self._reconcile_slot = 0
         self._warm_cred_missing = False  # R-095: start_session ran with no usable Kite credential; re-warm once on login
@@ -324,7 +329,7 @@ class Engine:
         sample = rs.pick_sample(warm, int(rc.sample), day.isoformat(), self._reconcile_slot)
         if not sample:
             return None
-        limiter = self._mods["warmup"].RateLimiter(self.cfg.warmup.rest_calls_per_second)
+        limiter = self._mods["warmup"].RateLimiter(self.cfg.warmup.rest_calls_per_second, shared_family="historical")
         kite: dict[str, list[Bar]] = {}
         engine: dict[str, list[Bar]] = {}
         try:
@@ -446,6 +451,21 @@ class Engine:
         return [Bar(b.symbol, b.tf, b.ts_open, b.o, b.h, b.l, b.c, vols.get(b.ts_open, 0), b.source, b.n_ticks)
                 for b in history]
 
+    def _validate_schedule(self, observed: list[dict]) -> dict:
+        """Startup validation (T-360): the stored history's last bar per stock must match the session schedule of
+        that day's era. Any contradiction is a HIGH operations alert (data_contradicts_schedule) shown in /health;
+        it means the exchange timings changed without a new schedule era, or the data is wrong. Never auto-fixed."""
+        from .bars import current_schedule
+        found = current_schedule().check_observed(observed)
+        self.schedule_check = {"checked": len(observed), "contradictions": len(found),
+                               "symbols": sorted({c["symbol"] for c in found})[:50], "examples": found[:5],
+                               "at": self.now().isoformat()}
+        if found:
+            emit("data_contradicts_schedule", severity="HIGH", checked=len(observed), contradictions=len(found),
+                 symbols=self.schedule_check["symbols"][:20],
+                 example={k: str(v) for k, v in found[0].items()})
+        return self.schedule_check
+
     async def start_session(self, day: date) -> None:
         """Warm-up: prior-session history (thread), today's missing minutes by REST, then today's spool."""
         self.session_day = day
@@ -454,7 +474,7 @@ class Engine:
         self.warmup.update(state="loading history", done=0, total=len(self.runtimes), failed=0)
         sessions = self._sessions_needed()
         warm = self._mods["warmup"]
-        limiter = warm.RateLimiter(self.cfg.warmup.rest_calls_per_second)
+        limiter = warm.RateLimiter(self.cfg.warmup.rest_calls_per_second, shared_family="historical")
         restored = self.state_store.today_state(day.isoformat())
         for rt in self.runtimes.values():
             rt.state = restored.get(rt.symbol) or SymbolState(rt.symbol)
@@ -462,19 +482,26 @@ class Engine:
             if rt.scan is not None:
                 rt.scan.new_session(day)
             self._new_builders(rt)
+        observed: list[dict] = []
         for rt in list(self.runtimes.values()):
+            seen: dict = {}
             try:
                 history = await asyncio.to_thread(warm.load_minute_history, self._history_path(rt.symbol), day, sessions,
-                                                  self.parquet.root if self.parquet is not None else None)
+                                                  self.parquet.root if self.parquet is not None else None, seen)
                 if rt.has_fut and self.auto_backfill:
                     history = await self._overlay_index_volume(rt, history, day, limiter)
                 extra = await asyncio.to_thread(self._prev_extra, rt.symbol, history, day)
                 series = await asyncio.to_thread(self._build_series, rt.symbol, history, [], day, None, extra)
                 self._install(rt, series)
+                # T-360: stocks only (F&O stocks: CM_CAS). Index files carry frozen/official-close bars after the
+                # continuous close by exchange design, so they are not a contradiction signal.
+                if rt.kind == "STOCK" and seen:
+                    observed.append({"symbol": rt.symbol, "segment": "CM_CAS", **seen})
             except Exception as exc:
                 self.warmup["failed"] += 1
                 emit("warmup_symbol_failed", symbol=rt.symbol, error=type(exc).__name__)
             self.warmup["done"] += 1
+        self._validate_schedule(observed)
         self.warmup["state"] = "backfilling today"
         if self.auto_backfill:
             await self._backfill(list(self.runtimes), day, full_day=True)
@@ -537,7 +564,7 @@ class Engine:
         if now < open_at or end < open_at:
             return                                               # before the open there is nothing to fill
         m = self._mods
-        limiter = m["warmup"].RateLimiter(self.cfg.warmup.rest_calls_per_second)
+        limiter = m["warmup"].RateLimiter(self.cfg.warmup.rest_calls_per_second, shared_family="historical")
         sessions = self._sessions_needed()
         for sym in symbols:
             rt = self.runtimes.get(sym)
@@ -749,7 +776,8 @@ class Engine:
     def health(self) -> dict:
         now = self.now()
         skew = round(statistics.median(self.skews), 3) if len(self.skews) >= 20 else None
-        return build_health(
+        from .bars import current_schedule
+        out = build_health(
             cfg=self.cfg, packages=self.packages, universe_error=self.universe_error, config_error=None,
             session_open=session_open(now, self.calendar),
             collector=self.collector.stats() if self.collector else None,
@@ -758,6 +786,8 @@ class Engine:
             indicator_backend=self.indicator_backend, store_error=self.store_error,
             gateway=getattr(self.gateway, "stats", None),
             scanner=self.scanner.stats() if self.scanner is not None else None, reconcile=self.reconcile_last)
+        out["session_schedule"] = {**current_schedule().health(now), "data_check": self.schedule_check}  # T-360
+        return out
 
     # -- scanner / per-stock indicators (R-088; display only) -------------------------------------------------------
     def scanner_payload(self) -> dict:

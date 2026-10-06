@@ -93,7 +93,11 @@ def capture(client=None, session_date=None):
             'reviewed_fills':len(notes),'costs_verified':False,'overnight_basis_verified':False,
             'system_comparison':'USER_RECORDED_REFERENCES_ONLY','liquid_comparison':'USER_RECORDED_OBSERVATIONS_ONLY'}
         local=now.astimezone(ZoneInfo('Asia/Kolkata'))
-        if items and (selected<today or (local.hour,local.minute)>=(15,30)):
+        # T-360: freeze today's report only after the F&O close of the session schedule (15:40 since 3 Aug 2026), so a
+        # valid 15:30-15:40 fill is never left out; no schedule row -> not frozen today.
+        from src.services.market_state_service import fo_close_minutes
+        fo_close=fo_close_minutes(local.date())
+        if items and (selected<today or (fo_close is not None and local.hour*60+local.minute>=fo_close)):
             encoded=json.dumps(report,sort_keys=True);digest=hashlib.sha256(encoded.encode()).hexdigest()
             conn=connection()
             try:

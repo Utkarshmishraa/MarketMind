@@ -111,3 +111,29 @@
 :global(html[data-density='comfort']) .inlineForm :is(input, select), :global(html[data-density='comfort']) .shotForm input { height: 36px; font-size: 14px; }
 :global(html[data-density='comfort']) .shotForm label { font-size: 13px; }
 :global(html[data-density='comfort']) .tooltip { font-size: 13.5px; }
+
+/* 6 Oct (UI review): control manager. One row per feature: read-only switch | name, state, affects, where changed.
+   Two columns of rows on wide screens; the "Affects/Change" lines wrap instead of running across the full width. */
+.controlsNote { margin: 0 0 6px; font-size: 12px; color: var(--muted); }
+.controls { display: grid; grid-template-columns: minmax(0, 1fr); gap: 0 18px; margin: 0; padding: 0; list-style: none; }
+@media (min-width: 1500px) { .controls { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+.control { display: grid; grid-template-columns: 58px minmax(0, 1fr); gap: 10px; align-items: start; padding: 8px 0; border-top: 1px solid var(--border); }
+.switch { position: relative; display: inline-flex; align-items: center; justify-content: flex-end; gap: 4px; width: 52px; height: 24px; padding: 0 7px 0 22px;
+  border-radius: 999px; border: 1px solid var(--border-strong); background: var(--chip-bg); color: var(--muted); font-size: 11px; font-weight: 700; cursor: default; }
+.knob { position: absolute; left: 4px; top: 50%; width: 14px; height: 14px; margin-top: -7px; border-radius: 50%; background: var(--muted); }
+.switch[data-state='on'] { justify-content: flex-start; padding: 0 22px 0 8px; color: var(--text); border-color: var(--text); }
+.switch[data-state='on'] .knob { left: auto; right: 4px; background: var(--text); }
+.switch[data-state='unknown'] { color: var(--watch-text); background: var(--watch-bg); border-color: transparent; justify-content: center; padding: 0; }
+.switch[data-state='unknown'] .knob { display: none; }
+.controlText { display: grid; gap: 1px; min-width: 0; line-height: 1.35; }
+.controlText strong { font-size: 13px; font-weight: 600; color: var(--text); }
+.controlText strong a { font-weight: 500; color: var(--focus); }
+.controlValue { font-size: 12.5px; color: var(--text); overflow-wrap: anywhere; }
+.controlMeta { font-size: 12px; color: var(--muted); }
+.controlMeta b { display: inline-block; min-width: 52px; font-weight: 600; color: var(--pill-text); }
+:global(html[data-density='comfort']) .controlText strong { font-size: 15px; }
+:global(html[data-density='comfort']) .controlValue { font-size: 14px; }
+:global(html[data-density='comfort']) .controlMeta, :global(html[data-density='comfort']) .controlsNote { font-size: 13px; }
+:global(html[data-density='comfort']) .control { padding: 10px 0; }
+@media (min-width: 1100px) and (max-width: 1499px) { .layout { grid-template-columns: minmax(0, 7fr) minmax(0, 5fr); } }
+@media (min-width: 1500px) { .layout > .controlsPanel { grid-column: span 3; } .layout > .column { grid-column: span 1; } }

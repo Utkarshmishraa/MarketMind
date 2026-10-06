@@ -16,7 +16,16 @@ from orchestrator.ideas.lifecycle import (Idea, close_session_equity, expiry_exi
 from orchestrator.ideas.options import Contract, choose_contract, find_intraday_signal, premium_levels
 from orchestrator.ideas.series import IST, Bar
 
-SESSION_CLOSE = time(15, 30)
+import market_schedule
+
+
+def session_close_at(session: date) -> datetime:
+    """When the day's official close of an F&O stock is known, from config/session_schedule.yaml (T-360): 15:30 before
+    3 Aug 2026, 15:35 (end of the closing-auction matching) from then on. Session-close exits use that close price."""
+    known = market_schedule.load().official_close_known_at(session, "CM_CAS")
+    if known is None:
+        raise ValueError(f"no session schedule row covers {session.isoformat()}")
+    return datetime.combine(session, known, IST)
 
 
 @dataclass(frozen=True)
@@ -75,12 +84,20 @@ def simulate_equity(symbol: str, daily_bars: list[Bar], intraday_bars: list[Bar]
             reasons = list(setup.reasons)
             if result.volume_pace is not None:
                 reasons.append(f"session volume pace {result.volume_pace:.1f}x normal at trigger")
+            moved = None
+            if result.level is not None:   # T-361 (H-003): the price at alert time and how far it is past the trigger
+                moved = round((result.entry - result.level) * (1 if setup.side == "BUY" else -1), 2)
+                reasons.append(f"entry = close of the trigger bar {result.entry:,.2f}; trigger level {result.level:,.2f};"
+                               f" moved {moved:+,.2f} ({moved / result.level * 100:+.2f}%,"
+                               f" {moved / prev.atr if prev.atr else 0.0:+.2f} ATR) since the trigger")
             idea = open_idea(idea_id=stable_id("EQUITY", symbol, setup.side, setup.family, session), kind="EQUITY",
                              symbol=symbol, side=setup.side, family=setup.family, horizon="FLASH",
                              entry=result.entry, entry_at=result.bar.ts + timedelta(minutes=bar_minutes), stop=stop,
                              targets=[target], reasons=reasons, opened_session=session, score=setup.score)
             idea.events[0].detail["evidence"] = entry_evidence(entry=result.entry, stop=stop, targets=[target],
                                                                lot_size=None, underlying_price=result.entry)
+            if result.level is not None:
+                idea.events[0].detail.update(trigger_level=result.level, moved_since_trigger=moved)
             ideas.append(idea)
             opened[idea.idea_id] = bars.index(result.bar) + 1
         for idea in ideas:
@@ -90,7 +107,7 @@ def simulate_equity(symbol: str, daily_bars: list[Bar], intraday_bars: list[Bar]
                 step_equity(idea, bar, bar_minutes, prev, params, can_convert=short_term_free(idea))
         if session in today_ctx:
             for idea in ideas:
-                close_session_equity(idea, today_ctx[session], datetime.combine(session, SESSION_CLOSE, IST), params,
+                close_session_equity(idea, today_ctx[session], session_close_at(session), params,
                                      can_convert=short_term_free(idea))
     return ideas
 

@@ -33,7 +33,7 @@ def equity_quote_problem(setup: EquityIdea, observed_at: datetime, quality: str 
 
 def equity_transition(setup: dict, state: str, price: float) -> str:
     """State machine for a cash-equity idea given a fresh spot price."""
-    terminal = {"TARGET_HIT", "STOP_HIT", "CLOSED"}
+    terminal = {"TARGET_HIT", "STOP_HIT", "CLOSED", "EXPIRED"}
     if state in terminal:
         return state
     side = setup["side"]

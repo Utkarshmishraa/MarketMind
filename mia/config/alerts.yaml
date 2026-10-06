@@ -49,3 +49,13 @@ load:
   amber_max: 10                     # <= 10 per window: amber; more than this is a flood
   flood_threshold: 10               # current window count above this switches the UI to calm flood mode
   stats_scan_limit: 2000            # newest rows read per source for today's statistics (bounded read)
+
+user_cap:
+  # R-101 (user 6 Oct): the per-user daily alert cap set from the Orchestrator header ("Alerts/day"). Stored server-side
+  # (ui_prefs table, newest row wins) so the phone and the PC agree. When today's ACTION / INFO alerts reach the cap,
+  # further ones are collapsed into one "N more alerts today (cap reached)" line; CRITICAL stop / exit alerts on taken
+  # trades are NEVER capped, and the load control above still applies. Every alert is still kept in the alert history.
+  default: null                     # null = no cap until the user picks one
+  min: 1
+  max: 200
+  choices: [5, 10, 20, 30, 50]      # offered in the header menu (plus "No cap")

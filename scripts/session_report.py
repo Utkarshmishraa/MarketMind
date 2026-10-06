@@ -318,6 +318,46 @@ def ideas_section(orch, day: str) -> tuple[dict, dict, dict[str, str]]:
     return ideas_out, gate_out, families
 
 
+def provenance_section(orch, day: str) -> dict:
+    """T-365: how many of the day's stored records each (code_commit, config_id) produced, and how many idea events
+    are quarantined as REPLAYED_INTO_LIVE. Rows written before T-365 count as 'unstamped'."""
+    have = tables(orch)
+    out: dict = {"available": False, "by_stamp": {}, "unstamped": 0, "replayed_into_live": 0}
+    sources = []
+    if "idea_events" in have:
+        cols = {r[1] for r in orch.execute("PRAGMA table_info(idea_events)")}
+        if {"code_commit", "config_id"} <= cols:
+            sources.append(("idea_events", "COALESCE(bar_time, at)",
+                            "provenance" if "provenance" in cols else "NULL"))
+    if "engine_signals" in have and {"code_commit", "config_id"} <= {r[1] for r in orch.execute(
+            "PRAGMA table_info(engine_signals)")}:
+        sources.append(("engine_signals", "received_at", "NULL"))
+    if not sources:
+        return out
+    counts: Counter = Counter()
+    for table_name, at, prov in sources:
+        for r in orch.execute(f"SELECT {at} AS at, code_commit, config_id, {prov} AS prov FROM {table_name}"):
+            if ist_day(r["at"]) != day:
+                continue
+            if r["prov"] == "REPLAYED_INTO_LIVE":
+                out["replayed_into_live"] += 1
+            if not r["code_commit"] and not r["config_id"]:
+                out["unstamped"] += 1
+                continue
+            counts[f"{r['code_commit'] or 'unknown'} / {(r['config_id'] or 'unknown')[:12]}"] += 1
+    if "decisions" in have:
+        for r in orch.execute("SELECT created_at, payload_json FROM decisions"):
+            if ist_day(r["created_at"]) != day:
+                continue
+            d = loads(r["payload_json"])
+            if d.get("code_commit") or d.get("config_id"):
+                counts[f"{d.get('code_commit') or 'unknown'} / {(d.get('config_id') or 'unknown')[:12]}"] += 1
+            else:
+                out["unstamped"] += 1
+    out.update(available=True, by_stamp=dict(counts.most_common()))
+    return out
+
+
 def personal_section(tracker, day: str) -> dict:
     have = tables(tracker)
     if "personal_positions" not in have:
@@ -583,9 +623,19 @@ def cat_status(block: dict) -> list[str]:
 
 
 # ── alert load (R-090) ───────────────────────────────────────────────────────
+_ALERT_BUDGET: tuple | None = None
+
+
 def _load_alert_budget():
     """orchestrator/alert_budget.py loaded by path (it is pure) plus its validated config. The config needs PyYAML; this
     script runs under the system python3, so without PyYAML the MIA venv python dumps it as JSON instead."""
+    global _ALERT_BUDGET
+    if _ALERT_BUDGET is None:
+        _ALERT_BUDGET = _load_alert_budget_once()
+    return _ALERT_BUDGET
+
+
+def _load_alert_budget_once():
     import importlib.util
     for base in (os.getenv("SESSION_MIA_DIR"), str(HERE.parent / "mia")):
         path = Path(base) / "orchestrator" / "alert_budget.py" if base else None
@@ -622,16 +672,7 @@ def alert_load_section(orch, day: str) -> dict:
     mod, cfg, why = _load_alert_budget()
     if cfg is None:
         return {"available": False, "reason": why}
-    alerts = []
-    for r in orch.execute("SELECT event_id, event_at, received_at, category, status, symbol, payload_json "
-                          "FROM notification_inbox"):
-        payload = loads(r["payload_json"])
-        alert = {"event_id": r["event_id"], "category": r["category"], "status": r["status"], "symbol": r["symbol"],
-                 "event_at": r["event_at"] or r["received_at"],
-                 "event_type": payload.get("event_type") or payload.get("decision"),
-                 "position_id": payload.get("position_id"), "tradingsymbol": payload.get("tradingsymbol")}
-        if ist_day(alert["event_at"]) == day and mod.is_alert_row(alert, cfg):
-            alerts.append(alert)
+    alerts = _inbox_alert_rows(orch, day, mod, cfg)
     stats = mod.compute_stats(alerts, datetime.combine(date.fromisoformat(day), datetime.max.time(), IST), cfg)
     times = sorted(t for a in alerts if mod.tier_of(a, cfg) in cfg["count_tiers"] and (t := mod.parse_time(a["event_at"])))
     counts = mod.window_counts(times, cfg["window_minutes"])
@@ -647,6 +688,196 @@ def alert_load_section(orch, day: str) -> dict:
             "green_max": cfg["green_max"], "amber_max": cfg["amber_max"],
             "opening_quiet_minutes": cfg["opening_quiet_minutes"],
             "ten_minute_rule": "ISA-18.2 / EEMUA 191: about 1 new alarm per 10 minutes sustained, a burst of ~10 at most"}
+
+
+def _inbox_alert_rows(orch, day: str, mod, cfg) -> list[dict]:
+    """The day's alert rows of the approval inbox, tiered like the live monitor (no account data is read)."""
+    alerts = []
+    for r in orch.execute("SELECT event_id, event_at, received_at, category, status, symbol, payload_json "
+                          "FROM notification_inbox"):
+        payload = loads(r["payload_json"])
+        alert = {"event_id": r["event_id"], "category": r["category"], "status": r["status"], "symbol": r["symbol"],
+                 "event_at": r["event_at"] or r["received_at"],
+                 "event_type": payload.get("event_type") or payload.get("decision"),
+                 "position_id": payload.get("position_id"), "tradingsymbol": payload.get("tradingsymbol")}
+        if ist_day(alert["event_at"]) == day and mod.is_alert_row(alert, cfg):
+            alert["tier"] = mod.tier_of(alert, cfg)
+            alerts.append(alert)
+    return alerts
+
+
+# ── alerts study (alert history, acks / snoozes, early-exit false alarms) ────
+# The alert-history table is owned by orchestrator/alert_history.py (every generated alert, persisted); its name and
+# columns are detected so the report works before and after that table lands. Fallback: the inbox alert rows.
+ALERT_HISTORY_TABLES = ("alert_history", "alerts_history", "alert_log", "alert_events")
+ALERT_TIME_COLUMNS = ("event_at", "generated_at", "created_at", "fired_at", "received_at", "timestamp", "at")
+ALERT_TYPE_COLUMNS = ("event_type", "kind", "type", "event")
+ALERT_OUTCOME_COLUMNS = ("outcome", "result", "status", "state")
+ALERT_ID_COLUMNS = ("event_id", "alert_id", "alert_key", "id")
+STOP_LIKE = {"STOP_HIT", "TRAILING_STOP_HIT", "LIMIT_LOSS_EXIT"}
+SESSION_SLOTS = [f"{h:02d}:{m:02d}" for h in range(9, 16) for m in (0, 30) if (h, m) <= (15, 30)]
+
+
+def _first(cols: list[str], wanted: tuple[str, ...]) -> str | None:
+    return next((c for c in wanted if c in cols), None)
+
+
+def _slot(value) -> str | None:
+    dt = parse_ts(value)
+    if not dt:
+        return None
+    dt = dt.astimezone(IST)
+    return f"{dt.hour:02d}:{30 if dt.minute >= 30 else 0:02d}"
+
+
+def _history_alert_rows(orch, day: str, table: str, mod, cfg) -> list[dict]:
+    cols = [r[1] for r in orch.execute(f'PRAGMA table_info("{table}")')]
+    tcol, ycol = _first(cols, ALERT_TIME_COLUMNS), _first(cols, ALERT_TYPE_COLUMNS)
+    ocol, icol = _first(cols, ALERT_OUTCOME_COLUMNS), _first(cols, ALERT_ID_COLUMNS)
+    rows = []
+    for r in orch.execute(f'SELECT * FROM "{table}"'):
+        at = r[tcol] if tcol else None
+        if ist_day(at) != day:
+            continue
+        payload = loads(r["payload_json"]) if "payload_json" in cols else {}
+        alert = {"event_id": r[icol] if icol else None, "event_at": at,
+                 "event_type": str(r[ycol] if ycol else payload.get("event_type") or "?").upper(),
+                 "category": r["category"] if "category" in cols else payload.get("category"),
+                 "status": r["status"] if "status" in cols else None,
+                 "symbol": r["symbol"] if "symbol" in cols else None,
+                 "position_id": r["position_id"] if "position_id" in cols else payload.get("position_id"),
+                 "tradingsymbol": payload.get("tradingsymbol"),
+                 "outcome": str(r[ocol]) if ocol and r[ocol] is not None else None}
+        tier = str(r["tier"]).lower() if "tier" in cols and r["tier"] else None
+        alert["tier"] = tier or (mod.tier_of(alert, cfg) if cfg else "?")
+        rows.append(alert)
+    return rows
+
+
+def _acks_block(orch, day: str, alert_ids: set[str]) -> dict:
+    if "alert_acks" not in tables(orch):
+        return {"available": False, "reason": "no alert_acks table in the study"}
+    acks, snoozes, by_source, by_kind = set(), set(), Counter(), Counter()
+    rows = 0
+    for r in orch.execute("SELECT alert_key, kind, action, acked_at, source FROM alert_acks"):
+        if ist_day(r["acked_at"]) != day:
+            continue
+        rows += 1
+        by_source[f"{r['action']} {r['source'] or '?'}"] += 1
+        if r["action"] == "ACK":
+            acks.add(r["alert_key"]); by_kind[str(r["kind"] or "?").upper()] += 1
+        else:
+            snoozes.add(r["alert_key"])
+    matched = len({k for k in acks | snoozes if k in alert_ids or k.split("|")[0] in alert_ids})
+    return {"available": True, "rows_today": rows, "acked_alerts": len(acks), "snoozed_alerts": len(snoozes),
+            "acked_and_snoozed": len(acks & snoozes), "keys_matching_an_alert_of_the_day": matched,
+            "ack_share_of_alerts": round(len(acks) / len(alert_ids), 3) if alert_ids else None,
+            "by_action_source": dict(sorted(by_source.items())), "acked_by_event_type": dict(by_kind.most_common(15))}
+
+
+def _early_exit_block(orch, tracker, day: str) -> dict:
+    """False-alarm candidates (R-096 study): early-exit warnings on positions that later hit a target; the opposite
+    (a stop after the warning) is the useful-warning candidate. Per position, from the Tracker's personal events;
+    counts only, nothing about which position."""
+    if "early_exit_warnings" not in tables(orch):
+        return {"available": False, "reason": "no early_exit_warnings table in the study (feature off or never fired)"}
+    warnings = [dict(r) for r in orch.execute(
+        "SELECT position_key, cause, fired_at, severity, merged_stop_near FROM early_exit_warnings WHERE session=?", (day,))]
+    first_at: dict[str, str] = {}
+    for w in warnings:
+        first_at[w["position_key"]] = min(first_at.get(w["position_key"], w["fired_at"]), w["fired_at"])
+    out = {"available": True, "warnings_today": len(warnings), "positions_warned": len(first_at),
+           "by_cause": dict(sorted(Counter(w["cause"] for w in warnings).items())),
+           "by_severity": dict(sorted(Counter(w["severity"] for w in warnings).items())),
+           "merged_with_stop_near": sum(1 for w in warnings if w["merged_stop_near"])}
+    if tracker is None or not {"personal_positions", "personal_events"} <= tables(tracker):
+        out["outcomes"] = {"available": False, "reason": "no Tracker personal-trade tables in the study: outcomes after the warnings unknown"}
+        return out
+    ids: dict[str, set[str]] = defaultdict(set)
+    for r in tracker.execute("SELECT id, position_key FROM personal_positions"):
+        if r["position_key"] in first_at:
+            ids[r["position_key"]].add(r["id"])
+    later: dict[str, set[str]] = defaultdict(set)
+    for r in tracker.execute("SELECT position_id, type, at FROM personal_events"):
+        for key, members in ids.items():
+            if r["position_id"] in members and (parse_ts(r["at"]) or datetime.max.replace(tzinfo=timezone.utc)) > \
+                    (parse_ts(first_at[key]) or datetime.min.replace(tzinfo=timezone.utc)):
+                later[key].add(str(r["type"]).upper())
+    target = stop = closed_flat = unresolved = untracked = 0
+    for key in first_at:
+        if key not in ids:
+            untracked += 1; continue
+        kinds = later.get(key, set())
+        if any(k.startswith("TARGET_") and k.endswith("HIT") or k == "TARGET_HIT" for k in kinds):
+            target += 1
+        elif kinds & STOP_LIKE:
+            stop += 1
+        elif "PERSONAL_CLOSED" in kinds:
+            closed_flat += 1
+        else:
+            unresolved += 1
+    n = target + stop + closed_flat
+    out["outcomes"] = {"available": True, "false_alarm_candidates_target_after_warning": target,
+                       "useful_warning_candidates_stop_after_warning": stop,
+                       "closed_without_target_or_stop": closed_flat, "still_open_or_no_later_event": unresolved,
+                       "position_not_in_tracker": untracked, "resolved": n,
+                       "false_alarm_rate": round(target / n, 3) if n else None,
+                       "false_alarm_wilson95": list(wilson(target, n)) if n else None}
+    return out
+
+
+def alerts_section(orch, tracker, day: str) -> dict:
+    """Alert study for the evening review (counts and rates only): every alert of the day by tier, type and outcome,
+    a 30-minute time-of-day histogram, acknowledged / snoozed / collapsed counts and the early-exit false-alarm
+    candidates. Source: the Orchestrator alert-history table when the study has one, else the inbox alert rows."""
+    if orch is None:
+        return {"available": False, "reason": "no orchestrator database in the study"}
+    mod, cfg, why = _load_alert_budget()
+    table = next((t for t in ALERT_HISTORY_TABLES if t in tables(orch)), None)
+    if table:
+        rows = _history_alert_rows(orch, day, table, mod, cfg)
+        source = f"table {table}"
+    elif cfg is not None and "notification_inbox" in tables(orch):
+        rows = _inbox_alert_rows(orch, day, mod, cfg)
+        source = "notification_inbox alert rows (no alert-history table in the study yet)"
+    else:
+        return {"available": False, "reason": why or "no alert-history table and no inbox in the study"}
+    slots: Counter = Counter(s for a in rows if (s := _slot(a["event_at"])))
+    histogram = {s: slots.get(s, 0) for s in SESSION_SLOTS}
+    histogram.update({s: n for s, n in sorted(slots.items()) if s not in histogram})
+    ids = {str(a["event_id"]) for a in rows if a.get("event_id")}
+    collapsed = None
+    if cfg is not None and rows:
+        groups = mod.group_alerts(rows, cfg)
+        collapsed = {"visible_groups": len(groups), "rows_folded_into_a_group": len(rows) - len(groups),
+                     "groups_with_repeats": sum(1 for g in groups if g["count"] > 1),
+                     "largest_group": max((g["count"] for g in groups), default=0),
+                     "group_window_seconds": cfg["group_window_seconds"]}
+    outcome = Counter(str(a.get("outcome") or a.get("status") or "—") for a in rows)
+    return {"available": True, "source": source, "alerts_today": len(rows),
+            "by_tier": dict(sorted(Counter(a["tier"] for a in rows).items())),
+            "by_type": dict(Counter(str(a["event_type"] or "?") for a in rows).most_common(30)),
+            "by_tier_and_type": [{"tier": t, "event_type": e, "count": n} for (t, e), n in
+                                 sorted(Counter((a["tier"], str(a["event_type"] or "?")) for a in rows).items())],
+            "by_outcome": dict(sorted(outcome.items())),
+            "time_of_day_30min": histogram,
+            "acks": _acks_block(orch, day, ids), "collapsed": collapsed, "tiering": None if cfg else why,
+            "early_exit": _early_exit_block(orch, tracker, day),
+            "label": "Counts and rates only; a few sessions prove nothing. Review input, never a rule change."}
+
+
+def alert_history_section(orch, day: str) -> dict:
+    """R-101: counts from the append-only alert_history table (every generated alert, incl. collapsed / capped /
+    snoozed) and its display marks. Counts only; the rows themselves are exported from the dashboard as CSV."""
+    if "alert_history" not in tables(orch):
+        return {"available": False, "reason": "no alert_history table (the dashboard history was never opened)"}
+    tiers = Counter(r["tier"] for r in orch.execute("SELECT tier FROM alert_history WHERE session=?", (day,)))
+    states: Counter = Counter()
+    if "alert_history_marks" in tables(orch):
+        states.update(r["state"] for r in orch.execute(
+            "SELECT m.state FROM alert_history_marks m JOIN alert_history h ON h.event_id=m.event_id WHERE h.session=?", (day,)))
+    return {"available": True, "count": sum(tiers.values()), "by_tier": {t: tiers.get(t, 0) for t in ("critical", "action", "info")},
+            "by_state": {s.lower(): states.get(s, 0) for s in ("SHOWN", "COLLAPSED", "CAPPED", "ACKED", "SNOOZED")}}
 
 
 def picks_section(orch, day: str) -> dict:
@@ -749,7 +980,15 @@ def render(s: dict) -> str:
          "## Deployment", "",
          f"- Session commit: `{m.get('git_commit')}` · exported {m.get('created_at')} · report generated {s['generated_at']}",
          f"- Missing on the source machine: {', '.join(m.get('missing') or []) or 'nothing'}",
-         f"- Journal: {m.get('journal')}", ""]
+         f"- Journal: {m.get('journal')}"]
+    pv = s.get("provenance") or {}
+    if pv.get("available"):
+        L.append("- Provenance (records by code_commit / config_id): "
+                 + (", ".join(f"`{k}` {v}" for k, v in pv["by_stamp"].items()) or "none stamped")
+                 + f"; unstamped {pv['unstamped']}; replayed into live (quarantined) {pv['replayed_into_live']}")
+    else:
+        L.append("- Provenance: not recorded in this study (database predates T-365)")
+    L += [""]
     if s.get("labels_missing"):
         L[2:2] = ["> **OUTCOME LABELS MISSING.** The scoreboard has not (fully) labelled this session's ideas yet "
                   "(after-close minute bars or scoreboard not finished here). Accuracy and rupee figures below are "
@@ -880,6 +1119,63 @@ def render(s: dict) -> str:
         L += [""] + table(["Tier", "Event type", "Count"], [[r["tier"], r["event_type"], r["count"]] for r in al["by_tier_and_event_type"]]) + [""]
     else:
         L += [f"_Not available: {al.get('reason') or 'no inbox in the study'}_", ""]
+    ah = s.get("alert_history") or {}
+    if ah.get("available"):
+        st = ah["by_state"]
+        L += [f"- Alerts {day} (alert history, R-101): {ah['count']} recorded (critical {ah['by_tier']['critical']}, action "
+              f"{ah['by_tier']['action']}, info {ah['by_tier']['info']}); shown {st['shown']}, collapsed {st['collapsed']}, "
+              f"capped {st['capped']}, acked {st['acked']}, snoozed {st['snoozed']}.", ""]
+    else:
+        L += [f"- Alerts (alert history, R-101): not available ({ah.get('reason') or 'no study database'}).", ""]
+
+    at = s.get("alerts") or {}
+    L += ["## Alerts (study, counts only)", ""]
+    if at.get("available"):
+        L += [f"> **{at['label']}** Source: {at['source']}.", "",
+              f"Alerts {day}: {at['alerts_today']} — by tier: {kv(at['by_tier']) or 'none'}; by outcome / status: "
+              f"{kv(at['by_outcome']) or 'none'}." + (f" Tiering unavailable: {at['tiering']}." if at.get("tiering") else ""), ""]
+        L += table(["Tier", "Event type", "Count"], [[r["tier"], r["event_type"], r["count"]] for r in at["by_tier_and_type"]])
+        L += ["", "Time of day (IST, 30-minute slots):", ""]
+        L += table(["Slot"] + list(at["time_of_day_30min"]), [["alerts"] + list(at["time_of_day_30min"].values())])
+        ak, co = at["acks"], at.get("collapsed")
+        if ak.get("available"):
+            L += ["", f"- Acknowledged: {ak['acked_alerts']} alert key(s); snoozed: {ak['snoozed_alerts']}; both: "
+                      f"{ak['acked_and_snoozed']}; ack/snooze rows today {ak['rows_today']} ({kv(ak['by_action_source']) or 'none'}); "
+                      f"keys matching an alert of the day: {ak['keys_matching_an_alert_of_the_day']}; acknowledged share of the "
+                      f"day's alerts: {ak['ack_share_of_alerts'] if ak['ack_share_of_alerts'] is not None else '—'}.",
+                  f"- Acknowledged by event type: {kv(ak['acked_by_event_type']) or 'none'}."]
+        else:
+            L += ["", f"- Acknowledge / snooze: not available ({ak.get('reason')})."]
+        if co:
+            L += [f"- Collapsed by the alert budget ({co['group_window_seconds']:g} s window): {co['visible_groups']} visible group(s), "
+                  f"{co['rows_folded_into_a_group']} row(s) folded, {co['groups_with_repeats']} group(s) with repeats, "
+                  f"largest group {co['largest_group']}."]
+        ee = at["early_exit"]
+        if ee.get("available"):
+            L += [f"- Early-exit warnings (R-096) {day}: {ee['warnings_today']} on {ee['positions_warned']} position(s); by cause "
+                  f"{kv(ee['by_cause']) or 'none'}; by severity {kv(ee['by_severity']) or 'none'}; merged with STOP_NEAR "
+                  f"{ee['merged_with_stop_near']}."]
+            oc = ee["outcomes"]
+            if oc.get("available"):
+                fa = oc["false_alarm_wilson95"]
+                L += [f"- **False-alarm candidates** (warned position later hit a target): {oc['false_alarm_candidates_target_after_warning']} "
+                      f"of {oc['resolved']} resolved position(s)"
+                      + (f" = {oc['false_alarm_rate']:.0%} [Wilson 95% {fa[0]:.0%}-{fa[1]:.0%}]" if fa else "")
+                      + f"; useful-warning candidates (stop after the warning): {oc['useful_warning_candidates_stop_after_warning']}; "
+                      f"closed without target or stop: {oc['closed_without_target_or_stop']}; still open / no later event: "
+                      f"{oc['still_open_or_no_later_event']}; not in the Tracker: {oc['position_not_in_tracker']}. "
+                      "Candidates, not verdicts: a target after a warning does not prove the warning was wrong at the time."]
+            else:
+                L += [f"- Early-exit outcomes: {oc.get('reason')}."]
+        else:
+            L += [f"- Early-exit warnings: not available ({ee.get('reason')})."]
+        L += ["", "Alert review (evening study step; answer in Findings): which event types dominated and were any of them "
+                  "noise for a held position; did the 30-minute histogram show a burst (opening window, a single symbol); "
+                  "were CRITICAL alerts acknowledged and how many ACTION alerts were snoozed; did any early-exit warning "
+                  "precede a target (false-alarm candidate) and which cause; do the engine shadow outcomes below agree "
+                  "with the alerts the user saw. Record a count and the section, never a rule change.", ""]
+    else:
+        L += [f"_Not available: {at.get('reason')}_", ""]
 
     pk = s.get("picks") or {}
     L += ["## Picks board (R-093)", ""]
@@ -981,7 +1277,9 @@ def build(study: Path, live: bool, scoreboard: bool) -> dict:
                                                       "journal", "missing")},
             "inbox": inbox_section(orch, day, families), "ideas": ideas, "backtest_gate": gate,
             "personal": personal_section(tracker, day), "alert_load": alert_load_section(orch, day),
+            "alert_history": alert_history_section(orch, day),
             "operations": operations_section(orch, day),
+            "provenance": provenance_section(orch, day),
             "picks": picks_section(orch, day),
             "engine_outcomes": engine_outcomes_section(study, day, live),
             "journal": journal_section(study / "logs" / "journal.txt", scrub),

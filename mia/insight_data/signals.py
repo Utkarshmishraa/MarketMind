@@ -10,12 +10,19 @@ Definitions
 - OI change     = OI(now) - OI(window start) per contract. Window start = first recorded snapshot of the session (config).
 - Build-up      = per contract over that window: price up & OI up = LONG_BUILDUP; price down & OI up = SHORT_BUILDUP;
                   price down & OI down = LONG_UNWINDING; price up & OI down = SHORT_COVERING (options.buildup).
-- Directional reading for the UNDERLYING: CE long build-up / CE short covering / PE short build-up (put writing) /
-                  PE long unwinding are bullish; the mirror images are bearish.
+                  Materiality: a change under the threshold on EITHER axis gives no class (materiality_for: median absolute
+                  session change of prior sessions, data-driven; no published threshold exists).
+- Directional reading for the UNDERLYING (T-372): only FRESH positions (OI rising) are directional: CE long build-up and
+                  PE short build-up (consistent with put writing) bullish; CE short build-up and PE long build-up bearish.
+                  Closing positions (short covering / long unwinding) are non-directional. Quadrant labels, NOT observed
+                  facts about writers or institutions. The build-up flow is displayed but carries no directional weight.
 - Flow (Rs)     = |OI change| x LTP (units x premium), summed per class; PE/CE "writing flow" = the SHORT_BUILDUP class.
+- PCR windows   = PE/CE per named window: ATM+-2, +-5, +-10 strikes and all recorded strikes (pcr_windows).
 - Writer pressure = (dPE - dCE) / (|dPE| + |dCE|) over ATM +- N: put OI added vs call OI added (assumes additions are writing).
-- OI walls      = strike of max PE OI (support) / max CE OI (resistance) within the recorded ATM +- 20 window.
-- Max pain      = strike minimising total option-writer payout at expiry, over the same window.
+- OI walls      = strike of max PE OI (support label) / max CE OI (resistance label) within the recorded ATM +- 20 window,
+                  with the margin to the runner-up and WEAK under walls.weak_margin_pct (config).
+- Max pain      = strike minimising the summed intrinsic value of all options at expiry (descriptive; no evidence it
+                  attracts price).
 - AlphaTrend    = Kivanc Ozbilgic's published TradingView indicator: ATR (SMA of true range) x multiplier trailing line that
                   ratchets under price when RSI >= 50 (MFI when volume exists; indices and these option series use the
                   published "no volume data" RSI mode) and over price otherwise. State = line above/below its value two bars
@@ -26,7 +33,9 @@ Definitions
                   with a percent (1.4) trailing stop; state = moving average above/below the OTT line two bars back.
                   Deviation: the VIDYA is seeded with the first price instead of Pine's nz()=0 (a short series would never converge).
 - ADX          = Wilder's ADX(14) on the 5-minute bars; velocity = WEAK / MODERATE / STRONG from ADX bands 20 and 25.
-- Confluence    = weighted mean of group scores; a group score = 50 + 50 x weighted mean of its component votes (+1/0/-1).
+- Confluence    = weighted mean of group scores; a group score = 50 + 50 x mean over INDEPENDENT SOURCES of the weighted mean
+                  of that source's component votes (+1/0/-1): each source (price trend, OI level, OI change, build-up) counts
+                  once. The score is an agreement index, not a probability.
 """
 from __future__ import annotations
 
@@ -38,7 +47,8 @@ from pathlib import Path
 
 import yaml
 
-from insight_data.options import IST, _norm_cdf, bs_price, buildup, years_to_expiry
+from insight_data.options import (DEFAULT_WALL_WEAK_MARGIN_PCT, IST, MAX_PAIN_CAVEAT, MAX_PAIN_DEFINITION, _norm_cdf, bs_price,
+                                  buildup, wall_summary, years_to_expiry)
 
 CONFIG_PATH = Path(os.getenv("INSIGHT_SIGNALS_CONFIG") or Path(__file__).resolve().parent.parent / "config" / "insight_signals.yaml")
 
@@ -62,7 +72,9 @@ DEFAULTS: dict = {
     "adx": {"period": 14, "moderate_at": 20, "strong_at": 25},
     "atm_signals": {"steps": 2, "buy_score_min": 65, "sell_score_min": 55, "writer_ratio": 1.15},
     "history": {"timeline_minutes": 5, "default_range": 5, "intervals": [1, 3, 5, 15]},
-    "regime": {"buyer_min_certainty_pct": 50, "buyer_max_decay_pct": 2},
+    "regime": {"buyer_min_certainty_pct": 50, "buyer_max_decay_pct": 2},   # key name kept for the config file; it is an agreement index, not a certainty
+    "buildup_materiality": {"mode": "median_abs_change", "lookback_sessions": 5, "min_price_change_pct": 0.0, "min_oi_change_pct": 0.0},
+    "walls": {"weak_margin_pct": DEFAULT_WALL_WEAK_MARGIN_PCT},
     "seller": {"wing_steps": 2, "short_min_otm_steps": 2, "target_decay_pct": 70, "stop_credit_multiple": 1.0},
     "buyer": {"target1_pct": 50, "target2_pct": 120, "stop_pct": 30},
 }
@@ -70,12 +82,25 @@ GROUPS = {"positioning": ("pcr_oi", "pcr_volume", "writer_pressure", "buildup_fl
           "price_action": ("underlying_alphatrend", "underlying_trenddir", "option_trend"),
           "wall_proximity": ("wall_position", "max_pain_gravity")}
 # (side, build-up) -> direction for the underlying, and the plain-language reading.
+# T-372: wording says "consistent with": the quadrant (price vs OI change) does not observe who bought or wrote.
+# T-372 (D-001): under the standard quadrant the direction is always the sign of the PREMIUM change, so a vote equal to it
+# only restates price. Only FRESH positions (OI rising) keep a directional reading; closing positions (OI falling: short
+# covering / long unwinding) are non-directional (0): positions were closed, no new conviction arrived.
 READING = {
-    ("CE", "LONG_BUILDUP"): (1, "Call buying"), ("CE", "SHORT_BUILDUP"): (-1, "Call writing (resistance building)"),
-    ("CE", "SHORT_COVERING"): (1, "Call short covering"), ("CE", "LONG_UNWINDING"): (-1, "Call long unwinding"),
-    ("PE", "LONG_BUILDUP"): (-1, "Put buying"), ("PE", "SHORT_BUILDUP"): (1, "Put writing (support building)"),
-    ("PE", "SHORT_COVERING"): (-1, "Put short covering"), ("PE", "LONG_UNWINDING"): (1, "Put long unwinding"),
+    ("CE", "LONG_BUILDUP"): (1, "Consistent with call buying"), ("CE", "SHORT_BUILDUP"): (-1, "Consistent with call writing"),
+    ("CE", "SHORT_COVERING"): (0, "Consistent with call short covering (closing positions; non-directional)"),
+    ("CE", "LONG_UNWINDING"): (0, "Consistent with call long unwinding (closing positions; non-directional)"),
+    ("PE", "LONG_BUILDUP"): (-1, "Consistent with put buying"), ("PE", "SHORT_BUILDUP"): (1, "Consistent with put writing"),
+    ("PE", "SHORT_COVERING"): (0, "Consistent with put short covering (closing positions; non-directional)"),
+    ("PE", "LONG_UNWINDING"): (0, "Consistent with put long unwinding (closing positions; non-directional)"),
 }
+# T-372 (D-001/D-007): each INDEPENDENT information source counts once inside a group. Components reading the same series
+# (three price-trend indicators) are ONE source; OI levels, OI changes, build-up classes are others.
+SOURCE_OF = {"pcr_oi": "oi_level", "pcr_volume": "oi_level", "wall_position": "oi_level", "max_pain_gravity": "oi_level",
+             "writer_pressure": "oi_change", "buildup_flow": "oi_change", "oi_change_balance": "oi_change",
+             "ce_buildup": "buildup", "pe_buildup": "buildup",
+             "underlying_alphatrend": "price", "underlying_trenddir": "price", "option_trend": "price"}
+PCR_WINDOWS = ((2, "ATM+-2"), (5, "ATM+-5"), (10, "ATM+-10"))
 
 
 def _merge(base: dict, over: dict) -> dict:
@@ -269,13 +294,79 @@ def max_pain_strike(rows: dict):
     return min((k for k, _, _ in use), key=lambda x: (sum(ce * max(0.0, x - s) + pe * max(0.0, s - x) for s, ce, pe in use), x))
 
 
-def walls(rows: dict) -> dict:
+def walls(rows: dict, weak_margin_pct: float = DEFAULT_WALL_WEAK_MARGIN_PCT) -> dict:
+    """OI walls with the margin to the runner-up (T-372 D-006); WEAK when the margin is under `weak_margin_pct`."""
     ce = [(v["CE"]["oi"], k) for k, v in rows.items() if v.get("CE", {}).get("oi")]
     pe = [(v["PE"]["oi"], k) for k, v in rows.items() if v.get("PE", {}).get("oi")]
-    sup, res = (max(pe, key=lambda t: (t[0], -t[1])) if pe else None), (max(ce, key=lambda t: (t[0], -t[1])) if ce else None)
-    return {"support_strike": sup[1] if sup else None, "support_oi": sup[0] if sup else None,
-            "resistance_strike": res[1] if res else None, "resistance_oi": res[0] if res else None,
-            "wall_range_pts": (res[1] - sup[1]) if sup and res else None}
+    return wall_summary(pe, ce, float(weak_margin_pct))
+
+
+def pcr_windows(rows: dict, atm, step) -> dict:
+    """PCR per NAMED window (T-372 D-005): ATM+-2, +-5, +-10 strikes and every recorded strike. {name: {oi, volume, strikes, window}}."""
+    out = {}
+    for n, name in PCR_WINDOWS + ((None, "ALL_RECORDED"),):
+        keep = [v for k, v in rows.items() if n is None or (atm is not None and step and abs(k - atm) <= n * step + 1e-9)]
+        ce, pe = _sum(v.get("CE", {}).get("oi") for v in keep), _sum(v.get("PE", {}).get("oi") for v in keep)
+        cv, pv = _sum(v.get("CE", {}).get("volume") for v in keep), _sum(v.get("PE", {}).get("volume") for v in keep)
+        out[name] = {"oi": _ratio(pe, ce), "volume": _ratio(pv, cv), "strikes": len(keep),
+                     "window": "all recorded strikes (the stored ATM+-20 window)" if n is None else f"{name} strikes"}
+    return out
+
+
+def _median(values):
+    s = sorted(values)
+    if not s:
+        return None
+    mid = len(s) // 2
+    return s[mid] if len(s) % 2 else (s[mid - 1] + s[mid]) / 2
+
+
+def materiality_for(store, symbol: str, cfg: dict, exclude_day: str | None = None) -> dict:
+    """Build-up materiality thresholds (T-372 D-002), in percent, for BOTH axes (price and OI).
+
+    No published source gives a materiality threshold for the build-up quadrant (Zerodha Varsity and NSE only publish the
+    four-way table), so the default is DATA-DRIVEN: the median absolute session change (first to last snapshot) of the
+    contracts in ATM +- analysis_steps over the last `lookback_sessions` recorded sessions, then the median across sessions.
+    A configured floor (min_*_change_pct) is a minimum under it. No prior session recorded: the fixed floors, labelled."""
+    m = cfg.get("buildup_materiality") or {}
+    floor_p, floor_o = float(m.get("min_price_change_pct") or 0.0), float(m.get("min_oi_change_pct") or 0.0)
+    fixed = {"mode": "fixed", "min_price_change_pct": floor_p, "min_oi_change_pct": floor_o, "sessions": 0,
+             "source": "fixed floors from config buildup_materiality (no published threshold; 0 = sign-only quadrant)"}
+    if m.get("mode") != "median_abs_change":
+        return fixed
+    look = max(1, int(m.get("lookback_sessions") or 5))
+    n = int(cfg["analysis_steps"])
+    price_meds, oi_meds = [], []
+    for day in [d for d in store.recorded_days(symbol, look + 2) if d != exclude_day][:look]:
+        heads = [h for h in store.chain_headers(symbol, [day]) if h["spot"] and h["expiry"]]
+        heads = [h for h in heads if heads and h["expiry"] == heads[-1]["expiry"]]
+        if len(heads) < 2:
+            continue
+        rows = store.chain_rows(symbol, ids=[heads[0]["id"], heads[-1]["id"]])
+        first, last = rows.get(heads[0]["id"], {}), rows.get(heads[-1]["id"], {})
+        step, atm = _step(last), heads[-1]["atm"]
+        if not step or atm is None:
+            continue
+        dp, do = [], []
+        for k, v in last.items():
+            if abs(k - atm) > n * step + 1e-9:
+                continue
+            for side in ("CE", "PE"):
+                a, b = (first.get(k) or {}).get(side) or {}, v.get(side) or {}
+                if a.get("ltp") and b.get("ltp") is not None:
+                    dp.append(abs(b["ltp"] - a["ltp"]) / a["ltp"] * 100)
+                if a.get("oi") and b.get("oi") is not None:
+                    do.append(abs(b["oi"] - a["oi"]) / a["oi"] * 100)
+        if dp and do:
+            price_meds.append(_median(dp))
+            oi_meds.append(_median(do))
+    if not price_meds:
+        return {**fixed, "source": "no prior recorded session to measure from: " + fixed["source"]}
+    return {"mode": "median_abs_change", "sessions": len(price_meds),
+            "min_price_change_pct": round(max(_median(price_meds), floor_p), 2),
+            "min_oi_change_pct": round(max(_median(oi_meds), floor_o), 2),
+            "source": f"data-driven: median absolute session change over {len(price_meds)} prior recorded session(s) "
+                      "(no published materiality threshold exists; the Varsity/NSE table is sign-only)"}
 
 
 def _sum(values):
@@ -287,8 +378,9 @@ def _ratio(num, den):
     return round(num / den, 3) if num is not None and den else None
 
 
-def side_change(first: dict | None, last: dict | None) -> dict:
-    """Window change for one contract. All None when either end is missing; build-up None when a change is exactly 0."""
+def side_change(first: dict | None, last: dict | None, materiality: dict | None = None) -> dict:
+    """Window change for one contract. All None when either end is missing; build-up None when a change is exactly 0
+    or below the optional materiality thresholds (config buildup_materiality; default sign-only)."""
     last = last or {}
     ltp, oi = last.get("ltp"), last.get("oi")
     out = {"ltp": ltp, "oi": oi, "volume": last.get("volume"), "iv": last.get("iv"), "bid": last.get("bid"),
@@ -298,7 +390,10 @@ def side_change(first: dict | None, last: dict | None) -> dict:
         out["price_chg"], out["price_pct"] = round(ltp - f_ltp, 2), round((ltp - f_ltp) / f_ltp * 100, 2)
     if oi is not None and f_oi is not None:
         out["oi_chg"] = int(oi - f_oi)
-    out["buildup"] = buildup(out["price_chg"], out["oi_chg"])
+    oi_pct = None if out["oi_chg"] is None or not f_oi else out["oi_chg"] / f_oi * 100
+    m = materiality or {}
+    out["buildup"] = buildup(out["price_chg"], out["oi_chg"], out["price_pct"], oi_pct,
+                             float(m.get("min_price_change_pct") or 0.0), float(m.get("min_oi_change_pct") or 0.0))
     return out
 
 
@@ -315,30 +410,50 @@ def vote_band(x, up, down):
     return 1 if x >= up else -1 if x <= down else 0
 
 
-def _comp(cid, group, label, value, vote, detail, status="OK", reason=None):
+def _comp(cid, group, label, value, vote, detail, status="OK", reason=None, directional=True):
+    """`directional=False`: shown with its value but carries NO weight in the directional score (T-372 D-001)."""
     return {"id": cid, "group": group, "label": label, "value": value, "vote": vote, "detail": detail,
             "status": status if vote is not None else "INSUFFICIENT_DATA", "reason": reason, "weight_pct": None,
-            "contribution_pct": None}
+            "contribution_pct": None, "source": SOURCE_OF.get(cid, cid), "directional": directional}
+
+
+def by_source(comps: list[dict], weights: dict) -> dict:
+    """{source: (components, weight sum, weighted mean vote)}: each independent source is ONE vote (T-372 D-001/D-007)."""
+    groups: dict = {}
+    for c in comps:
+        if c["vote"] is not None and c.get("directional", True):
+            groups.setdefault(c.get("source") or c["id"], []).append(c)
+    out = {}
+    for s, cs in groups.items():
+        wsum = sum(weights.get(c["id"], 1) for c in cs)
+        if wsum:
+            out[s] = (cs, wsum, sum(weights.get(c["id"], 1) * c["vote"] for c in cs) / wsum)
+    return out
 
 
 def combine(components: list[dict], cfg: dict) -> dict:
-    """Group scores, directional score and effective weights. Missing components drop out and the rest re-weight."""
+    """Group scores, directional score and effective weights. Missing components drop out and the rest re-weight.
+    Inside a group every independent SOURCE counts once (its components are averaged first), so three price-trend
+    indicators are one vote, not three. Non-directional components carry no weight."""
     gw, cw = cfg["confluence_weights"], cfg["component_weights"]
     groups, avail = {}, {}
+    for c in components:
+        if not c.get("directional", True):
+            c["weight_pct"] = c["contribution_pct"] = None
     for g in GROUPS:
-        comps = [c for c in components if c["group"] == g and c["vote"] is not None]
-        wsum = sum(cw.get(c["id"], 1) for c in comps)
-        groups[g] = round(50 + 50 * sum(cw.get(c["id"], 1) * c["vote"] for c in comps) / wsum, 1) if comps and wsum else None
+        srcs = by_source([c for c in components if c["group"] == g], cw)
+        groups[g] = round(50 + 50 * sum(v[2] for v in srcs.values()) / len(srcs), 1) if srcs else None
         if groups[g] is not None:
-            avail[g] = (comps, wsum)
+            avail[g] = srcs
     total_w = sum(gw.get(g, 0) for g in avail)
     score = None
     if total_w:
         score = round(sum(gw.get(g, 0) * groups[g] for g in avail) / total_w, 1)
-        for g, (comps, wsum) in avail.items():
-            for c in comps:
-                c["weight_pct"] = round(gw.get(g, 0) / total_w * cw.get(c["id"], 1) / wsum * 100, 1)
-                c["contribution_pct"] = round(c["weight_pct"] * c["vote"], 1)
+        for g, srcs in avail.items():
+            for cs, wsum, _mean in srcs.values():
+                for c in cs:
+                    c["weight_pct"] = round(gw.get(g, 0) / total_w / len(srcs) * cw.get(c["id"], 1) / wsum * 100, 1)
+                    c["contribution_pct"] = round(c["weight_pct"] * c["vote"], 1)
     return {"groups": groups, "score": score}
 
 
@@ -494,7 +609,8 @@ def compute(store, symbol: str, cfg: dict, *, live: Snap | None = None, now: dat
     n = int(cfg["analysis_steps"])
     near = {k: v for k, v in last.rows.items() if abs(k - atm) <= n * step + 1e-9}
     first_rows = (first.rows if first else {})
-    ch = {k: {s: side_change(first_rows.get(k, {}).get(s) if first else None, v.get(s)) for s in ("CE", "PE")}
+    mat = materiality_for(store, symbol, cfg, exclude_day=session_day)
+    ch = {k: {s: side_change(first_rows.get(k, {}).get(s) if first else None, v.get(s), mat) for s in ("CE", "PE")}
           for k, v in last.rows.items()}
     has_hist = first is not None
 
@@ -534,14 +650,19 @@ def compute(store, symbol: str, cfg: dict, *, live: Snap | None = None, now: dat
     if not has_hist:
         d_ce = d_pe = None
     pressure = balance(d_pe, d_ce)
-    flows = {"bullish_inr": 0.0, "bearish_inr": 0.0, "pe_writing_inr": 0.0, "ce_writing_inr": 0.0, "by_class": {}, "classified": 0}
+    flows = {"bullish_inr": 0.0, "bearish_inr": 0.0, "pe_writing_inr": 0.0, "ce_writing_inr": 0.0, "by_class": {}, "classified": 0,
+             "fresh_inr": 0.0, "closing_inr": 0.0}
     for k in near:
         for side in ("CE", "PE"):
             c = ch[k][side]
             if c["buildup"] and c["oi_chg"] is not None and c["ltp"]:
                 direction = READING[(side, c["buildup"])][0]
                 inr = abs(c["oi_chg"]) * c["ltp"]
-                flows["bullish_inr" if direction > 0 else "bearish_inr"] += inr
+                if direction == 0:                      # closing positions: counted, but not a direction (T-372 D-001)
+                    flows["closing_inr"] += inr
+                else:
+                    flows["fresh_inr"] += inr
+                    flows["bullish_inr" if direction > 0 else "bearish_inr"] += inr
                 flows["by_class"][f"{side}_{c['buildup']}"] = flows["by_class"].get(f"{side}_{c['buildup']}", 0.0) + inr
                 flows["classified"] += 1
                 if c["buildup"] == "SHORT_BUILDUP":
@@ -549,8 +670,9 @@ def compute(store, symbol: str, cfg: dict, *, live: Snap | None = None, now: dat
     flow_total = flows["bullish_inr"] + flows["bearish_inr"]
     flow_dom = (flows["bullish_inr"] - flows["bearish_inr"]) / flow_total if has_hist and flow_total else None
 
-    wl = walls(last.rows)
+    wl = walls(last.rows, cfg["walls"]["weak_margin_pct"])
     mp = max_pain_strike(last.rows)
+    pcr_by_window = pcr_windows(last.rows, atm, step)
     sup, res = wl["support_strike"], wl["resistance_strike"]
     wall_pos = (last.spot - sup) / (res - sup) if sup is not None and res is not None and res > sup else None
 
@@ -580,10 +702,13 @@ def compute(store, symbol: str, cfg: dict, *, live: Snap | None = None, now: dat
               vote_band(pressure, v["balance_threshold"], -v["balance_threshold"]),
               f"put OI change {fmt_qty(d_pe, True)} vs call OI change {fmt_qty(d_ce, True)}",
               reason=None if pressure is not None else (why_hist if not has_hist else "no OI change on either side")),
-        _comp("buildup_flow", "positioning", f"Build-up flow dominance ATM+-{n}", None if flow_dom is None else round(flow_dom, 3),
-              vote_band(flow_dom, v["balance_threshold"], -v["balance_threshold"]),
-              f"bullish Rs {flows['bullish_inr'] / 1e7:.2f} Cr vs bearish Rs {flows['bearish_inr'] / 1e7:.2f} Cr over {flows['classified']} contracts",
-              reason=None if flow_dom is not None else (why_hist if not has_hist else "no classified build-up")),
+        # T-372 D-001: shown, not voted. The quadrant direction is the premium's sign, i.e. the price trend again.
+        _comp("buildup_flow", "positioning", f"Build-up flow (fresh positions; non-directional display) ATM+-{n}",
+              None if flow_dom is None else round(flow_dom, 3), None if flow_dom is None else 0,
+              f"fresh OI-increasing flow: bullish Rs {flows['bullish_inr'] / 1e7:.2f} Cr vs bearish Rs {flows['bearish_inr'] / 1e7:.2f} Cr; "
+              f"closing positions Rs {flows['closing_inr'] / 1e7:.2f} Cr; {flows['classified']} contracts; not in the directional score "
+              "(its direction is the premium's sign)",
+              reason=None if flow_dom is not None else (why_hist if not has_hist else "no fresh build-up"), directional=False),
         _comp("underlying_alphatrend", "price_action", "Underlying AlphaTrend", u_at.get("state"),
               {"BULLISH": 1, "BEARISH": -1, "NEUTRAL": 0}.get(u_at.get("state")),
               f"{u_at.get('position', 'n/a')} the line; {u_at['bars']} x {bar_min}m bars",
@@ -609,16 +734,18 @@ def compute(store, symbol: str, cfg: dict, *, live: Snap | None = None, now: dat
     mp_steps = None if mp is None else (mp - last.spot) / step
     comps.append(_comp("max_pain_gravity", "wall_proximity", "Max-pain pull", None if mp is None else mp,
                        None if mp_steps is None else (1 if mp_steps >= v["max_pain_min_steps"] else -1 if mp_steps <= -v["max_pain_min_steps"] else 0),
-                       f"max pain {mp} vs spot {last.spot:g} ({'n/a' if mp_steps is None else f'{mp_steps:+.1f}'} strikes)",
+                       f"max pain {mp} vs spot {last.spot:g} ({'n/a' if mp_steps is None else f'{mp_steps:+.1f}'} strikes); {MAX_PAIN_CAVEAT}",
                        reason=None if mp is not None else "no strike with OI on both sides"))
     combined = combine(comps, cfg)
     score = combined["score"]
     gband = cfg["direction_bands"]
     direction = None if score is None else "BULLISH" if score >= gband["bullish_at_least"] else "BEARISH" if score <= gband["bearish_at_most"] else "NEUTRAL"
-    certainty = None if score is None else round(abs(score - 50) * 2, 1)
+    # T-372: |score - 50| x 2 is an AGREEMENT INDEX of the weighted votes (0 = split, 100 = unanimous), not a certainty
+    # or a probability; it is uncalibrated and nothing has been fitted to outcomes.
+    agreement = None if score is None else round(abs(score - 50) * 2, 1)
     dec = straddle["decay_pct"] if straddle else None
     reg = cfg["regime"]
-    buyer = certainty is not None and certainty >= reg["buyer_min_certainty_pct"] and direction != "NEUTRAL" and \
+    buyer = agreement is not None and agreement >= reg["buyer_min_certainty_pct"] and direction != "NEUTRAL" and \
         (dec is None or dec <= reg["buyer_max_decay_pct"])
     straddle_score = None if dec is None else round(max(0.0, min(100.0, 50 + 5 * dec)), 1)
     n_ok = sum(1 for c in comps if c["vote"] is not None)
@@ -628,8 +755,11 @@ def compute(store, symbol: str, cfg: dict, *, live: Snap | None = None, now: dat
              (f"{len(comps) - n_ok} of {len(comps)} components unavailable: " + "; ".join(
                  f"{c['id']} ({c['reason']})" for c in comps if c["vote"] is None)),
              "snapshots_used": n_used, "lot_size": lot_size, "lot_size_source": lot_source,
-             "components": comps, "groups": combined["groups"], "score": score, "direction": direction, "certainty_pct": certainty,
+             "components": comps, "groups": combined["groups"], "score": score, "direction": direction, "agreement_index": agreement,
              "regime": "BUYER_REGIME" if buyer else "SELLER_REGIME", "straddle": straddle, "straddle_score": straddle_score,
+             "agreement_index_meaning": "Agreement of the weighted rule votes, 0 = split, 100 = one-sided; uncalibrated, not a probability",
+             "buildup_materiality": mat, "pcr_window": f"ATM+-{n} strikes", "pcr_by_window": pcr_by_window,
+             "max_pain_definition": MAX_PAIN_DEFINITION, "max_pain_caveat": MAX_PAIN_CAVEAT,
              "pcr_oi": pcr_oi, "pcr_volume": pcr_vol, "oi_change_ce": d_ce, "oi_change_pe": d_pe, "writer_pressure": pressure,
              "flows": flows, "walls": wl, "max_pain": mp, "wall_position": wall_pos, "underlying_alphatrend": u_at,
              "underlying_trend": u_tr, "has_history": has_hist, "window_start": first.at.isoformat() if first else None,
@@ -663,10 +793,14 @@ def strike_model(model: dict, k: float, cfg: dict) -> dict:
                   "vote": None if om is None else (1 if om >= 0.5 else -1 if om <= -0.5 else 0),
                   "detail": f"CE {opt.get((k, 'CE'), {}).get('state')}, PE {opt.get((k, 'PE'), {}).get('state')}"})
     w = cfg["strike_component_weights"]
-    avail = [c for c in comps if c["vote"] is not None]
-    wsum = sum(w.get(c["id"], 1) for c in avail)
-    score = round(50 + 50 * sum(w.get(c["id"], 1) * c["vote"] for c in avail) / wsum, 1) if avail and wsum else None
     for c in comps:
+        c["source"], c["directional"] = SOURCE_OF.get(c["id"], c["id"]), True
         c["status"] = "OK" if c["vote"] is not None else "INSUFFICIENT_DATA"
-        c["weight_pct"] = round(w.get(c["id"], 1) / wsum * 100, 1) if c["vote"] is not None and wsum else None
+        c["weight_pct"] = None
+    # T-372: each independent source (build-up classes, OI change, price trend) is one vote; see by_source
+    srcs = by_source(comps, w)
+    score = round(50 + 50 * sum(v[2] for v in srcs.values()) / len(srcs), 1) if srcs else None
+    for cs, wsum, _mean in srcs.values():
+        for c in cs:
+            c["weight_pct"] = round(1 / len(srcs) * w.get(c["id"], 1) / wsum * 100, 1)
     return {"score": score, "components": comps}

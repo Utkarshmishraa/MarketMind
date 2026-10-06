@@ -147,6 +147,7 @@ def build_router(config, service: IdeasService, live: IdeaStore) -> APIRouter:
     @router.get("/api/orchestrator/ideas")
     def ideas(mode: str = "live", status: str | None = None, limit: int = Query(default=100, ge=1, le=500),   # T-250 V2: threadpool
                     notified_only: bool = False, segment: str | None = None, session: date | None = None,
+                    include_quarantined: bool = False,   # T-365: REPLAYED_INTO_LIVE ideas are hidden by default
                     offset: int = Query(default=0, ge=0),
                     events: str = Query(default="compact", pattern="^(full|compact|none)$")):
         # T-252: `events=compact` (default) leaves out notification texts and heavy detail keys except on the first
@@ -158,7 +159,7 @@ def build_router(config, service: IdeasService, live: IdeaStore) -> APIRouter:
         items = store.ideas(status=status, limit=5000 if filtered else limit,
                             session=session.isoformat() if session else None,
                             events="compact" if filtered and events == "none" else events,
-                            offset=0 if filtered else offset)
+                            offset=0 if filtered else offset, include_quarantined=include_quarantined)
         from orchestrator.ideas.level_check import annotate_levels   # T-335: read-time only, nothing is rewritten
         for item in items:
             item["segment"] = idea_segment(item)
@@ -297,7 +298,8 @@ def build_router(config, service: IdeasService, live: IdeaStore) -> APIRouter:
     @router.get("/api/orchestrator/inbox")
     async def inbox(mode: str = "live", status: str | None = None, category: str | None = None,
                     segment: str | None = None, limit: int = Query(default=100, ge=1, le=500),
-                    view: str | None = Query(default=None, pattern="^(queue|all)$")):
+                    view: str | None = Query(default=None, pattern="^(queue|all)$"),
+                    include_quarantined: bool = False):   # T-365: REPLAYED_INTO_LIVE rows hidden by default
         store = store_for(mode)
         if segment is not None and segment.upper() not in SEGMENTS:
             raise HTTPException(422, "segment must be STOCK or FNO")
@@ -309,33 +311,45 @@ def build_router(config, service: IdeasService, live: IdeaStore) -> APIRouter:
             except MonitoringConfigError as exc:
                 raise HTTPException(503, f"Monitoring config invalid: {exc}") from exc
             items = await asyncio.to_thread(store.inbox.select, statuses=["PENDING_APPROVAL"], categories=categories,
-                                            segment=segment.upper() if segment else None, limit=limit)
+                                            segment=segment.upper() if segment else None, limit=limit,
+                                            include_quarantined=include_quarantined)
         else:
             items = await asyncio.to_thread(store.inbox.items, status, category, limit,
-                                            segment.upper() if segment else None)
+                                            segment.upper() if segment else None, include_quarantined)
         await annotate_gate(store, items, mode)   # T-250: its store reads still run inline (WS-C: ideas store/gate)
-        counts, pending = await asyncio.to_thread(lambda: (store.inbox.counts(), store.inbox.pending_by_segment()))
+        counts, pending = await asyncio.to_thread(lambda: (store.inbox.counts(include_quarantined),
+                                                                  store.inbox.pending_by_segment()))
         return {"mode": mode.upper(), "test": mode == "replay", "items": items,
                 "counts": counts, "pending_by_segment": pending,
                 "forwarding_enabled": forwarding_enabled() and mode == "live",
                 "label": test_mode.status()["label"] if mode == "replay" else None}
 
-    tracker_cache: dict[str, Any] = {"at": None, "state": None}
+    guard_cache: dict[str, Any] = {"at": None, "body": None, "reason": None}
 
-    async def tracker_day(gate: dict) -> Any:
-        """Tracker /api/tracker/risk-day body (reused for idea_gate.tracker_cache_seconds); None when down."""
+    async def personal_positions_today() -> tuple[dict | None, str | None]:
+        """T-362 / D-006 ADVISORY guardrails only: the user's own positions (Tracker personal read, status=all),
+        cached 30 s. Never used for a gate decision."""
+        import httpx
         url = getattr(config, "trade_tracker_url", None)
         if not url:
-            return None
-        ttl = gate.get("tracker_cache_seconds")
+            return None, "Trade Tracker not configured"
         now = time.monotonic()
-        if tracker_cache["at"] is None or not isinstance(ttl, (int, float)) or now - tracker_cache["at"] >= ttl:
-            from orchestrator.pipeline import _tracker_day_state
-            tracker_cache["state"], tracker_cache["at"] = await _tracker_day_state(url), now
-        return tracker_cache["state"]
+        if guard_cache["at"] is not None and now - guard_cache["at"] < 30:
+            return guard_cache["body"], guard_cache["reason"]
+        try:
+            async with httpx.AsyncClient(timeout=5) as client:
+                response = await client.get(f"{url.rstrip('/')}/api/tracker/personal/positions", params={"status": "all"})
+            response.raise_for_status()
+            body = response.json()
+            body, reason = (body, None) if isinstance(body, dict) else (None, "unexpected Trade Tracker response")
+        except Exception as exc:  # noqa: BLE001 - advisory: unknown is shown as unknown
+            body, reason = None, f"Trade Tracker unreachable ({type(exc).__name__})"
+        guard_cache.update(at=now, body=body, reason=reason)
+        return body, reason
 
     def ban_status(day: date | None) -> dict | None:
-        """The exchange F&O ban list for the event's IST day (None when no ban store is configured)."""
+        """The exchange F&O ban list for the IST day the card is judged on (the approval day for a pending live
+        card, else the event day); None when no ban store is configured."""
         store = getattr(service, "ban_list", None)
         if store is None or day is None:
             return None
@@ -375,18 +389,71 @@ def build_router(config, service: IdeasService, live: IdeaStore) -> APIRouter:
         except Exception:  # noqa: BLE001 - display only; the gate verdict is unaffected
             pass
 
+    def _option_entry(item: dict, gate: dict) -> bool:
+        """An option entry card (from the raw item, so it holds even when the payload is malformed)."""
+        pay = item.get("payload") or {}
+        return ((item.get("category") == "OPTION_IDEA" or pay.get("kind") == "OPTION")
+                and pay.get("event_type") in set(gate.get("entry_events") or []))
+
+    def approval_decision(item: dict, gate: dict, mode: str, config_ok: bool) -> dict:
+        """T-362 (fail closed): what approving this card needs, shown on the card (item["approval"]) and applied by the
+        approve endpoint. state OK | OVERRIDE (a written reason of min_override_chars) | REFUSED (never approvable)."""
+        from orchestrator.ideas import liquidity
+        pay = item.get("payload") or {}
+        never: list[str] = []
+        override: list[str] = []
+        if pay.get("idea_id"):
+            event_type = pay.get("event_type")
+            if not config_ok:
+                never.append("risk.yaml is unreadable, so no gate can run: approvals are refused until it is fixed")
+            if event_type in set(gate.get("not_approvable_events") or []):
+                never.append(f"{event_type} is a notice, not an entry: it cannot be approved")
+            if mode == "live" and item.get("status") == "PENDING_APPROVAL" and _option_entry(item, gate):
+                quote = item.get("liquidity")
+                if not isinstance(quote, dict):
+                    never.append("no live option quote was fetched for this card (the gate could not run): approval "
+                                 "needs a live quote")
+                elif liquidity.block_reason(quote):
+                    never.append(liquidity.block_reason(quote) + " (approval needs a live quote that meets the "
+                                 "option_quality limits)")
+            if "INVALID_LEVELS" in (item.get("blocked_by") or []):
+                never.append(f"INVALID_LEVELS: {item.get('levels_issue')}: the entry, stop and targets are not coherent")
+            from orchestrator.ideas.risk_gate import event_time
+            if event_type in set(gate.get("entry_events") or []) and event_time(item.get("event_at")) is None:
+                override.append("event time missing: the card's age cannot be checked (and it never lapses)")
+            verdict = item.get("risk_gate") or {}
+            if gate.get("mode") != "annotate":   # enforce, also when the mode is missing (fail closed)
+                reasons = "; ".join(verdict.get("reasons") or []) or "no reason recorded"
+                if verdict.get("verdict") == "BLOCK":
+                    hard = verdict.get("hard_failures") or []
+                    (never if hard else override).append(
+                        f"Risk gate BLOCK{' (not overridable: ' + ', '.join(hard) + ')' if hard else ''}: {reasons}")
+                elif verdict.get("verdict") == "UNAVAILABLE":
+                    unknown = ", ".join(verdict.get("unavailable") or []) or "the gate"
+                    override.append(f"Risk gate UNAVAILABLE (could not verify: {unknown}): {reasons}")
+        state = "REFUSED" if never else "OVERRIDE" if override else "OK"
+        return {"state": state, "never": never, "override": override,
+                "min_override_chars": int(gate.get("min_override_chars") or 10),
+                "why": never or override}
+
     async def annotate_gate(store: IdeaStore, items: list[dict], mode: str) -> None:
-        """T-181 phase 1: add item["risk_gate"] (PASS / BLOCK / UNAVAILABLE / N/A) to idea items. Never hides one,
-        and a failure here only marks the verdict UNAVAILABLE; the inbox always loads."""
+        """T-181/T-362: add item["risk_gate"] (PASS / BLOCK / UNAVAILABLE / N/A) and item["approval"] (what approving
+        needs, with the reasons) to idea items. Never hides one; a failure here marks the card UNAVAILABLE with
+        blocked_by GATE_ERROR (approval then needs an override, and an option card needs its live quote), so an
+        exception can never make a card approvable without checks (Q-011, X-R-001)."""
         import logging
+        from orchestrator import guardrails
         from orchestrator.ideas import risk_gate
         try:
             risk, version = risk_gate.load_config()
             gate = risk.get("idea_gate") if isinstance(risk.get("idea_gate"), dict) else {}
-            source = (gate.get("daily_loss_source") or {}).get(mode)
+            quote_cfg = risk_gate.approval_quote_config()
+            # I-004: time checks at the approval / read instant, on the same clock as the lapse check (monitor.clock)
+            from orchestrator.ideas import monitor as _monitor
+            now = _monitor.clock().astimezone(IST) if mode == "live" else None
             day_ideas: dict[date, list[dict] | None] = {}
-            raw_tracker, tracker_read = None, False
             sizing_budget = None
+            guard_cfg = None
             for item in items:
                 payload = item.get("payload") or {}
                 if not payload.get("idea_id"):
@@ -399,61 +466,69 @@ def build_router(config, service: IdeasService, live: IdeaStore) -> APIRouter:
                     if day is not None and day not in day_ideas:
                         try:
                             day_ideas[day] = store.ideas(limit=5000, session=day.isoformat())
-                        except Exception:  # the store read failing makes the day-based checks UNAVAILABLE
+                        except Exception:  # the stored idea is only a fallback for the card's own levels
                             day_ideas[day] = None
                     ideas_today = day_ideas.get(day) if day else None
                     idea = next((i for i in ideas_today or [] if i["idea_id"] == payload["idea_id"]), None)
                     item["backtest"] = idea_backtest(item, idea)
-                    context = {"idea": idea, "day_ideas": ideas_today, "config_version": version,
-                               "day_state": None, "day_state_reason": None, "backtest": item["backtest"],
-                               "ban": ban_status(day)}
+                    pending = item.get("status") == "PENDING_APPROVAL"
                     subject = risk_gate.subject_from_item(item, idea)
-                    if (mode == "live" and subject.get("kind") == "OPTION" and item.get("status") == "PENDING_APPROVAL"
-                            and subject.get("event_type") in set(gate.get("entry_events") or [])):
-                        # T-278/T-318 (R-092): a live quote (Insight chain, cached, loopback) is needed to approve.
+                    when = now if (now is not None and pending) else None
+                    context = {"idea": idea, "config_version": version, "backtest": item["backtest"],
+                               "ban": ban_status(when.date() if when else day), "now": when,
+                               "approval_quote": quote_cfg}
+                    if mode == "live" and pending and _option_entry(item, gate):
+                        # T-278/T-318 (R-092) + T-362 (Q-002): the live quote is fetched at approval AND compared with
+                        # the card (quote_vs_levels, premium_chase, spread/volume/OI checks in the gate).
                         from orchestrator.ideas import liquidity
+                        contract = subject.get("contract") if isinstance(subject.get("contract"), dict) else None
                         item["liquidity"] = await liquidity.option_quote(
-                            (idea or {}).get("symbol") or item.get("symbol"), subject.get("contract"),
-                            risk.get("option_quality") or {})
+                            (idea or {}).get("symbol") or item.get("symbol"), contract, risk.get("option_quality") or {})
                         if liquidity.block_reason(item["liquidity"]):
                             item["blocked_by"] = ["LIQUIDITY_" + item["liquidity"]["verdict"]]
-                    if source == "TRACKER":
-                        if not getattr(config, "trade_tracker_url", None):
-                            context["day_state_reason"] = "Trade Tracker not configured"
-                        elif day != datetime.now(IST).date():
-                            context["day_state_reason"] = "Trade Tracker day state covers today only"
-                        else:
-                            if not tracker_read:
-                                raw_tracker, tracker_read = await tracker_day(gate), True
-                            context["day_state"], context["day_state_reason"] = \
-                                risk_gate.day_state_from_tracker(raw_tracker, day)
-                    elif source == "IDEAS" and ideas_today is not None and day is not None:
-                        loss = risk_gate.realised_loss_from_ideas(subject, context, gate, gate.get("lots") or 1)
-                        if loss is None:
-                            context["day_state_reason"] = "an earlier exit today lacks entry, price or lot size"
-                        else:
-                            context["day_state"] = {"daily_loss_rupees": loss, "source": "recorded idea exits"}
-                    else:
-                        context["day_state_reason"] = (f"idea_gate.daily_loss_source.{mode} not configured"
-                                                       if source is None else "today's realised loss is unknown")
+                        q = item["liquidity"]
+                        context["quote_required"] = True
+                        context["quote"] = ({"bid": q.get("bid"), "ask": q.get("ask"), "ltp": q.get("ltp"),
+                                             "volume": q.get("volume_lots"), "oi": q.get("oi_lots"),
+                                             "as_of": q.get("as_of")} if q.get("verdict") in ("OK", "THIN") else None)
                     item["risk_gate"] = risk_gate.evaluate(subject, context, risk)
                     _attach_rr(item, subject, risk)
                     _flag_invalid_levels(item, subject, idea)
-                    if item.get("status") == "PENDING_APPROVAL" and subject.get("event_type") in set(gate.get("entry_events") or []):
+                    if pending and subject.get("event_type") in set(gate.get("entry_events") or []):
                         sizing_budget = sizing_budget or await _sizing_budget(risk)   # T-323: display only, never decides
                         if sizing_budget:
                             from orchestrator import risk_budget as _rb
                             item["sizing"] = _rb.item_sizing(sizing_budget[1], sizing_budget[0], subject, item.get("backtest"))
+                        guard_cfg = guard_cfg or guardrails.load()
+                        if guard_cfg.get("enabled") is True:   # D-006: ADVISORY only, never part of the verdict
+                            positions, why = await personal_positions_today()
+                            item["guardrails"] = guardrails.evaluate(guard_cfg, positions, now or datetime.now(IST),
+                                                                     _one_lot_risk(subject), why)
                 except Exception as exc:
                     item["risk_gate"] = {"verdict": "UNAVAILABLE", "checks": [], "config_source": None,
+                                         "gate_error": True, "unavailable": ["gate_error"], "hard_failures": [],
                                          "reasons": [f"risk gate could not be evaluated ({type(exc).__name__})"]}
+                    item["blocked_by"] = [*(item.get("blocked_by") or []), "GATE_ERROR"]
                     item.setdefault("backtest", {"status": "UNAVAILABLE", "layers": {}, "primary": None,
                                                  "reason": "backtest lookup skipped (inbox annotation failed)"})
+                item["approval"] = approval_decision(item, gate, mode, version is not None)
         except Exception as exc:
             logging.getLogger(__name__).warning("idea_risk_gate_failed error=%s", type(exc).__name__)
             for item in items:
                 item.setdefault("risk_gate", {"verdict": "UNAVAILABLE", "checks": [], "config_source": None,
+                                              "gate_error": True, "unavailable": ["gate_error"], "hard_failures": [],
                                               "reasons": ["risk gate could not be evaluated"]})
+                if (item.get("payload") or {}).get("idea_id"):
+                    item["approval"] = {"state": "REFUSED", "never": ["the risk gate could not run"], "override": [],
+                                        "min_override_chars": 10, "why": ["the risk gate could not run"]}
+
+    def _one_lot_risk(subject: dict) -> float | None:
+        """Rupees from entry to stop for one lot (advisory guardrails display); None when unknown."""
+        contract = subject.get("contract") if isinstance(subject.get("contract"), dict) else {}
+        entry, stop, lot = subject.get("entry"), subject.get("stop"), contract.get("lot_size")
+        if not all(isinstance(v, (int, float)) and not isinstance(v, bool) for v in (entry, stop, lot)) or lot <= 0:
+            return None
+        return round(abs(entry - stop) * lot, 2)
 
     def _flag_invalid_levels(item: dict, subject: dict, idea: dict | None) -> None:
         """T-335: an entry card whose levels are incoherent is never approvable (blocked_by INVALID_LEVELS)."""
@@ -510,7 +585,7 @@ def build_router(config, service: IdeasService, live: IdeaStore) -> APIRouter:
                                          f"{exc}") from exc
             if lapsed:
                 raise HTTPException(409, f"Lapsed: {lapsed}. This item is no longer actionable.")
-        risk, _ = risk_gate.load_config()
+        risk, risk_version = risk_gate.load_config()
         gate = risk.get("idea_gate") if isinstance(risk.get("idea_gate"), dict) else {}
         also_from = None
         current = store_for(mode).inbox.get(event_id)
@@ -533,33 +608,29 @@ def build_router(config, service: IdeasService, live: IdeaStore) -> APIRouter:
             note = (f"OVERRIDE of backtest gate HOLD ({why}): {reason}" + (f" | {body.note}" if body.note else ""))
             body = Decision(note=note[:500], override_reason=body.override_reason)
             also_from = HELD_BACKTEST
-        # T-250 ADR-9: the verdicts shown at this moment are always evaluated (not only in enforce) so they can be
-        # stored with the approval; enforce behaviour below is unchanged.
+        # T-250 ADR-9: the verdicts shown at this moment are always evaluated so they are stored with the approval.
+        # T-362 (fail closed, I-001/Q-001..Q-003/Q-011/X-R-001): approval needs a positive result, not the absence of
+        # a negative one. REFUSED (no live quote on an option, INVALID_LEVELS, a hard FAIL such as the ban list or a
+        # live price past the stop, a notice, risk.yaml unreadable) is never approvable; BLOCK or UNAVAILABLE needs a
+        # written override reason, which is stored with the approval.
         store = store_for(mode)
         item = store.inbox.get(event_id)
         annotated = None
         if item is not None:
             annotated = [dict(item)]
             await annotate_gate(store, annotated, mode)
-            from orchestrator.ideas import liquidity
-            blocked = liquidity.block_reason(annotated[0].get("liquidity"))
-            if blocked:   # T-278/T-318: no approval without a live, liquid quote; never silent, no override
-                raise HTTPException(409, blocked + ". Approval needs a live quote that meets the option_quality limits.")
-            if "INVALID_LEVELS" in (annotated[0].get("blocked_by") or []):   # T-335: no override
-                raise HTTPException(409, f"INVALID_LEVELS: {annotated[0].get('levels_issue')}. The entry, stop and "
-                                         "target of this idea are not coherent, so it cannot be approved.")
-        if gate.get("mode") == "enforce":
-            if item is not None:
-                verdict = annotated[0].get("risk_gate") or {}
-                if verdict.get("verdict") == "BLOCK":
-                    minimum = int(gate.get("min_override_chars") or 10)
-                    reason = body.override_reason.strip()
-                    if len(reason) < minimum:
-                        raise HTTPException(409, "Risk gate BLOCK: " + "; ".join(verdict.get("reasons") or [])
-                                            + f". Approving needs an override reason (at least {minimum} characters).")
-                    note = (f"OVERRIDE of risk gate BLOCK ({'; '.join(verdict.get('reasons') or [])}): {reason}"
-                            + (f" | {body.note}" if body.note else ""))
-                    body = Decision(note=note[:500])
+            decision = approval_decision(annotated[0], gate, mode, risk_version is not None)
+            if decision["never"]:
+                raise HTTPException(409, "Not approvable: " + "; ".join(decision["never"]) + ".")
+            if decision["override"]:
+                minimum = decision["min_override_chars"]
+                reason = body.override_reason.strip()
+                if len(reason) < minimum:
+                    raise HTTPException(409, "; ".join(decision["override"]) + f". Approving needs an override reason "
+                                             f"(at least {minimum} characters) that says what you checked yourself.")
+                note = (f"OVERRIDE ({' | '.join(decision['override'])}): {reason}"
+                        + (f" | {body.note}" if body.note else ""))
+                body = Decision(note=note[:500], override_reason=body.override_reason)
         snapshot = decision_snapshot(annotated[0], gate_mode=gate.get("mode"), also_from=also_from) if annotated else None
         extra = None
         if mode == "live" and (current or {}).get("category") == "STOCK_IDEA":
@@ -679,8 +750,14 @@ def build_router(config, service: IdeasService, live: IdeaStore) -> APIRouter:
         from orchestrator.ideas.risk_gate import load_config
         risk, risk_version = load_config()
         # Limits the approval cards check against; read from risk.yaml, never duplicated in the dashboard.
-        limits = {"max_daily_loss_rupees": (risk.get("trading") or {}).get("max_daily_loss_rupees"),
-                  "max_risk_per_trade_rupees": (risk.get("trading") or {}).get("max_risk_per_trade_rupees"),
+        # T-362 / D-006: the rupee limits are the user's OPTIONAL ADVISORY guardrails (config/guardrails.yaml): null
+        # while the guardrails are off; they never block (limits_enforcement says so).
+        from orchestrator import guardrails
+        guard = guardrails.load()
+        on = guard.get("enabled") is True
+        limits = {"max_daily_loss_rupees": guard.get("daily_loss_rupees") if on else None,
+                  "max_risk_per_trade_rupees": guard.get("per_trade_loss_rupees") if on else None,
+                  "limits_enforcement": "ADVISORY", "guardrails_enabled": on,
                   "min_risk_reward": (risk.get("entry") or {}).get("min_risk_reward"),
                   "rr_basis": (risk.get("entry") or {}).get("rr_basis") or "t1",
                   "mode": risk.get("mode"), "idea_gate": risk.get("idea_gate"), "config_version": risk_version}

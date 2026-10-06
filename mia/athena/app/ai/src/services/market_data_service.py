@@ -82,13 +82,11 @@ def _safe(series: "pd.Series", decimals: int = 2) -> float:
         return 0.0
 
 
-def _rsi(close: "pd.Series", period: int = 14) -> float:
-    delta = close.diff()
-    gain = delta.clip(lower=0).rolling(period).mean()
-    loss = (-delta.clip(upper=0)).rolling(period).mean()
-    rs = gain / loss.replace(0, float("nan"))
-    val = float((100 - 100 / (1 + rs)).iloc[-1])
-    return round(val, 2) if val == val else 50.0
+def _rsi(close: "pd.Series", period: int = 14) -> "float | None":
+    """Wilder RSI (C-003). None when undefined (too few bars or a flat window), never 50."""
+    from src.services import wilder_indicators as _wi
+    val = float(_wi.rsi(close, period).iloc[-1])
+    return round(val, 2) if val == val else None
 
 
 def _macd(close: "pd.Series") -> tuple[float, float, float]:
@@ -102,17 +100,13 @@ def _macd(close: "pd.Series") -> tuple[float, float, float]:
 
 def _bollinger(close: "pd.Series", period: int = 20) -> tuple[float, float, float]:
     sma = close.rolling(period).mean()
-    std = close.rolling(period).std()
+    std = close.rolling(period).std(ddof=0)  # Bollinger's definition: population standard deviation
     return _safe(sma + 2 * std), _safe(sma), _safe(sma - 2 * std)
 
 
 def _atr(high: "pd.Series", low: "pd.Series", close: "pd.Series", period: int = 14) -> float:
-    tr = pd.concat([
-        high - low,
-        (high - close.shift()).abs(),
-        (low - close.shift()).abs(),
-    ], axis=1).max(axis=1)
-    return _safe(tr.ewm(span=period, adjust=False).mean())
+    from src.services import wilder_indicators as _wi
+    return _safe(_wi.atr(high, low, close, period))  # Wilder ATR (C-003)
 
 
 def _weekly_trend_confirmation(close: "pd.Series") -> tuple[bool, dict]:
@@ -197,7 +191,7 @@ def _build_breakout_context(
     close_near_high = bool(price > 0 and ((day_high - price) / price * 100.0) <= near_high_pct)
     positive_close = pct_change > 0
     volume_confirmed = vol_ratio >= volume_floor
-    daily_trend_confirmed = price > sma20 > sma50
+    daily_trend_confirmed = sma50 is not None and price > sma20 > sma50
     weekly_confirmed, weekly_context = _weekly_trend_confirmation(close)
     multi_timeframe_confirmed = daily_trend_confirmed and weekly_confirmed
     quality_checks = [
@@ -448,10 +442,10 @@ def _apply_entry_confidence_penalty(
 
     rsi_watch = float(runtime_params["confidence_penalty_rsi_watch_threshold"])
     rsi_block = float(runtime_params["confidence_penalty_rsi_block_threshold"])
-    if rsi >= rsi_block:
+    if rsi is not None and rsi >= rsi_block:
         penalty += float(runtime_params["confidence_penalty_rsi_block"]) * relief
         reasons.append("rsi_overextended")
-    elif rsi >= rsi_watch:
+    elif rsi is not None and rsi >= rsi_watch:
         penalty += float(runtime_params["confidence_penalty_rsi_watch"]) * relief
         reasons.append("rsi_near_overextended")
 
@@ -567,7 +561,9 @@ def _technical_score_components(
 ) -> list[dict]:
     components: list[dict] = []
 
-    if rsi < 30:
+    if rsi is None:
+        rsi_score = None  # undefined RSI contributes nothing (never a fake neutral 50)
+    elif rsi < 30:
         rsi_score = float(runtime_params["rsi_oversold_strong_weight"])
     elif rsi < 40:
         rsi_score = float(runtime_params["rsi_oversold_weight"])
@@ -577,7 +573,8 @@ def _technical_score_components(
         rsi_score = -float(runtime_params["rsi_overbought_weight"])
     else:
         rsi_score = float(runtime_params["rsi_neutral_weight"])
-    components.append({"factor": "RSI", "rawScore": rsi_score})
+    if rsi_score is not None:
+        components.append({"factor": "RSI", "rawScore": rsi_score})
 
     components.extend([
         {
@@ -588,22 +585,22 @@ def _technical_score_components(
                 else -float(runtime_params["macd_positive_weight"])
             ),
         },
-        {
+        *([{
             "factor": "SMA 200 trend",
             "rawScore": (
                 float(runtime_params["sma200_trend_weight"])
                 if price > sma200
                 else -float(runtime_params["sma200_trend_weight"])
             ),
-        },
-        {
+        }] if sma200 is not None else []),
+        *([{
             "factor": "SMA 50 trend",
             "rawScore": (
                 float(runtime_params["sma50_trend_weight"])
                 if price > sma50
                 else -float(runtime_params["sma50_trend_weight"])
             ),
-        },
+        }] if sma50 is not None else []),
         {
             "factor": "SMA 20 trend",
             "rawScore": (
@@ -616,13 +613,14 @@ def _technical_score_components(
 
     trend_bonus = finite_or(runtime_params.get("trend_alignment_bonus"), 0.20)
     trend_penalty = finite_or(runtime_params.get("trend_alignment_penalty"), 0.25)
-    if sma20 > sma50 > sma200:
-        trend_score = trend_bonus
-    elif sma20 < sma50 < sma200:
-        trend_score = -trend_bonus
-    else:
-        trend_score = -trend_penalty
-    components.append({"factor": "Trend alignment", "rawScore": trend_score})
+    if sma50 is not None and sma200 is not None:  # needs all three full windows
+        if sma20 > sma50 > sma200:
+            trend_score = trend_bonus
+        elif sma20 < sma50 < sma200:
+            trend_score = -trend_bonus
+        else:
+            trend_score = -trend_penalty
+        components.append({"factor": "Trend alignment", "rawScore": trend_score})
 
     bb_range = max(bb_upper - bb_lower, 0.01)
     bb_position = (price - bb_lower) / bb_range
@@ -733,13 +731,13 @@ def _detect_crossovers_from_df(df: "pd.DataFrame", lookback_bars: int = 3) -> li
 
         # RSI series — shared by strategies 3 and 5
         delta  = close.diff()
-        gain   = delta.clip(lower=0).rolling(14).mean()
-        loss   = (-delta.clip(upper=0)).rolling(14).mean()
-        rsi_s  = 100 - 100 / (1 + gain / loss.replace(0, float("nan")))
+        from src.services import wilder_indicators as _wi
+        rsi_s  = _wi.rsi(close, 14)  # Wilder (C-003)
 
         def _rv(i: int) -> float:
+            # Undefined RSI (warm-up or flat window) is NaN: it satisfies no crossing test below.
             v = rsi_s.iloc[i]
-            return float(v) if v == v else 50.0
+            return float(v) if v == v else float("nan")
 
         # ── Strategy 1: EMA 9/21 Crossover ───────────────────────────
         ema9  = close.ewm(span=9,  adjust=False).mean()
@@ -788,8 +786,7 @@ def _detect_crossovers_from_df(df: "pd.DataFrame", lookback_bars: int = 3) -> li
                               "note": f"RSI exited overbought ({rc:.1f})"})
 
         # ── Strategy 4: Supertrend (10, 3) — numpy arrays to avoid mutation issues
-        atr_v  = pd.concat([high - low, (high - close.shift()).abs(), (low - close.shift()).abs()],
-                           axis=1).max(axis=1).ewm(span=10, adjust=False).mean().to_numpy(dtype=float)
+        atr_v  = _wi.atr(high, low, close, 10).to_numpy(dtype=float)  # Wilder ATR(10) (C-003)
         hl2_v  = ((high + low) / 2).to_numpy(dtype=float)
         cl_v   = close.to_numpy(dtype=float)
         upper_v = (hl2_v + 3.0 * atr_v).copy()
@@ -812,7 +809,7 @@ def _detect_crossovers_from_df(df: "pd.DataFrame", lookback_bars: int = 3) -> li
                               "note": "Price crossed below Supertrend line"})
 
         # ── Strategy 5: Golden / Death Cross (EMA 50/200) ────────────
-        if n >= 60:
+        if n >= 200:  # C-003: EMA200 needs a full window (was n >= 60)
             ema50_s  = close.ewm(span=50,  adjust=False).mean()
             ema200_s = close.ewm(span=200, adjust=False).mean()
             for i in range(start, n):
@@ -830,7 +827,7 @@ def _detect_crossovers_from_df(df: "pd.DataFrame", lookback_bars: int = 3) -> li
 
         # ── Strategy 6: Bollinger Band Mean Reversion ────────────────
         sma20_s = close.rolling(20).mean()
-        std20_s = close.rolling(20).std()
+        std20_s = close.rolling(20).std(ddof=0)
         bb_u_s  = sma20_s + 2 * std20_s
         bb_l_s  = sma20_s - 2 * std20_s
         for i in range(start, n):
@@ -979,8 +976,9 @@ def analyze_ticker(symbol: str, exchange: str = "NSE") -> dict:
         atr                    = _atr(high_s, low_s, close)
 
         sma20  = _safe(close.rolling(20).mean())
-        sma50  = _safe(close.rolling(min(50, n)).mean())
-        sma200 = _safe(close.rolling(min(200, n)).mean())
+        # Strict windows (C-003): fewer bars than the period -> None, never a shorter window.
+        sma50  = _safe(close.rolling(50).mean()) if n >= 50 else None
+        sma200 = _safe(close.rolling(200).mean()) if n >= 200 else None
         ema20  = _safe(close.ewm(span=20, adjust=False).mean())
 
         vol_avg = float(vol.rolling(20).mean().iloc[-1]) or 1.0
@@ -998,8 +996,8 @@ def analyze_ticker(symbol: str, exchange: str = "NSE") -> dict:
         low52      = round(float(low_s.min()), 2)
 
         trend = (
-            "BULLISH"  if price > sma20 > sma50 else
-            "BEARISH"  if price < sma20 < sma50 else
+            "BULLISH"  if (sma50 is not None and price > sma20 > sma50) else
+            "BEARISH"  if (sma50 is not None and price < sma20 < sma50) else
             "SIDEWAYS"
         )
         try:

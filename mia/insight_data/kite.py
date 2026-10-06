@@ -69,6 +69,8 @@ class KiteClient:
             wait = self._last_call + MIN_INTERVAL - time.monotonic()
             if wait > 0:
                 await asyncio.sleep(wait)
+            import kite_limiter     # T-374: shared per-key budget by endpoint family (quote 1/s, historical 3/s)
+            await kite_limiter.acquire(kite_limiter.family_for_path(path))
             self._last_call = time.monotonic()
             try:
                 r = await self.client.get(f"{KITE_BASE}{path}", params=params,

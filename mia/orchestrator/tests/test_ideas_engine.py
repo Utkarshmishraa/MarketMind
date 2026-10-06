@@ -63,7 +63,8 @@ def setup(side="BUY", trigger=103.0, **overrides) -> EquitySetup:
 def test_trigger_entry_rules():
     crossing = [bar(0, 101, 102, 100, 101.5, 400, span=15), bar(1, 101.5, 104, 101, 103.8, 400, span=15)]
     hit = find_trigger(setup(), crossing, PARAMS, 15)
-    assert hit.entry == pytest.approx(103.1) and hit.bar == crossing[1]
+    # T-361 (H-003): the entry is the close of the bar the alert is first visible on (103.8), not the level 103.1
+    assert hit.entry == pytest.approx(103.8) and hit.bar == crossing[1] and hit.level == pytest.approx(103.1)
     gap = [bar(0, 106, 107, 105.5, 106.5, 2000, span=15)]
     assert find_trigger(setup(), gap, PARAMS, 15) == "GAP_SKIPPED"
     thin = [bar(0, 101, 104, 100, 103.5, 1, span=15)]
@@ -86,7 +87,7 @@ def test_option_ladder_trails_stop_and_messages_carry_identity():
     events = step_option(idea, bar(21, 60, 66, 59, 65, 1), 5, PARAMS)
     assert [e.type for e in events] == ["TARGET_2_HIT"] and idea.stop == 60.0
     text = render(idea, events[0], test=True)
-    assert text.startswith(TEST_LABEL) and "move the stop loss to ₹60 (Target 1)" in text and "X 27 OCT 2140 PE" in text
+    assert text.startswith(TEST_LABEL) and "book a partial lot and move the stop to ₹60 (Target 1)" in text and "X 27 OCT 2140 PE" in text
     assert step_option(idea, bar(22, 64, 64, 59, 60, 1), 5, PARAMS)[0].type == "TRAILING_STOP_HIT"
 
 

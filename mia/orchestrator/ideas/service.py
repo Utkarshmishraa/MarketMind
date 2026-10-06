@@ -30,11 +30,11 @@ from orchestrator.ideas.params import load_params
 from orchestrator.ideas.policy import (STAGED_FAMILIES, apply_notification_budget, apply_staged_budget,
                                        silence_duplicate_options)
 from orchestrator.ideas.scan import rank_universe
-from orchestrator.ideas.staged import (choose_staged_contract, find_breakout_at, find_watch, index_levels,
-                                       simulate_staged)
+from orchestrator.ideas.staged import (choose_staged_contract, find_breakout_at, find_watch, first_stage,  # noqa: F401
+                                       index_levels, simulate_staged)
 from orchestrator.ideas.series import IST, Bar
-from orchestrator.ideas.simulate import simulate_equity, simulate_options
-from orchestrator.ideas.store import IdeaStore
+from orchestrator.ideas.simulate import session_close_at, simulate_equity, simulate_options
+from orchestrator.ideas.store import ABSENT_REASON, WITHDRAWN, IdeaStore, rekey_idea, successor_id
 
 UNIVERSE_SOURCE = "https://niftyindices.com/IndexConstituent/ind_niftytotalmarket_list.csv"
 LIVE_SESSIONS = {"OPENING", "ACTIVE", "LATE_SESSION", "CLOSING"}
@@ -42,6 +42,7 @@ CREDENTIAL_RETRY_S = float(__import__("os").environ.get("IDEAS_CREDENTIAL_RETRY_
 
 
 _log = logging.getLogger(__name__)
+STAGED_SIDES = {"STAGED_BREAKOUT": "CE", "STAGED_BREAKDOWN": "PE"}   # staged family -> option side (T-361)
 ARMED_STATUSES = {"APPROACHING", "WATCH", "PENDING", "ACTIVE"}   # an idea that can still produce an event
 IDEA_ENTRY_EVENTS = {"IDEA", "ACTIVATED", "NEW_IDEA"}
 
@@ -182,7 +183,8 @@ class IdeasService:
     def last_completed_session(self, now: datetime | None = None) -> date:
         now_ist = (now or datetime.now(timezone.utc)).astimezone(IST)
         day = now_ist.date()
-        if self.sessions.is_market_open_today(day) and now_ist.time() >= datetime.strptime("15:30", "%H:%M").time():
+        # T-360: today is complete once its official close is known (schedule: 15:30 pre-CAS, 15:35 CAS era)
+        if self.sessions.is_market_open_today(day) and now_ist >= session_close_at(day):
             return day
         day -= timedelta(days=1)
         for _ in range(15):
@@ -267,7 +269,7 @@ class IdeasService:
 
     async def refresh_daily(self, symbols: list[str], tokens: dict[str, int], target: date) -> None:
         self.state.update(phase="DAILY_BARS", done=0, total=len(symbols))
-        end = datetime.combine(target, datetime.strptime("15:30", "%H:%M").time(), IST)
+        end = session_close_at(target)          # T-360: schedule-driven (official close known)
         for symbol in symbols:
             last = self.store.last_daily_session(symbol)
             if not last or last < target:
@@ -332,7 +334,8 @@ class IdeasService:
         key = (symbol, today)
         if key not in self._prev:
             daily = self.store.daily_bars("NIFTY_50" if symbol == "NIFTY 50" else symbol)
-            prev = [c for c in daily_contexts(symbol, daily) if c.session < today] if daily else []
+            # T-369: only contexts with a warmed-up ATR (14 sessions) can size anything; earlier ones are unusable
+            prev = [c for c in daily_contexts(symbol, daily) if c.session < today and c.atr is not None] if daily else []
             self._prev[key] = prev[-1] if prev else None
         return self._prev[key]
 
@@ -347,10 +350,21 @@ class IdeasService:
         async with self.save_lock:
             today = now.astimezone(IST).date()
             stored = await asyncio.to_thread(self.store.ideas, None, 5000, today.isoformat(), False, 0, "full")
+            # T-361 (H-002): a withdrawn staged idea takes no budget slot and never silences the genuine setup; a fresh
+            # derivation of a withdrawn id is budgeted under the successor id it is saved with.
+            withdrawn = {i["idea_id"] for i in stored if i.get("status") == WITHDRAWN}
+            if withdrawn:
+                for position, idea in enumerate(fresh_staged):
+                    for _ in range(8):
+                        if idea.idea_id not in withdrawn:
+                            break
+                        idea = rekey_idea(idea, successor_id(idea.idea_id))
+                    fresh_staged[position] = idea
+                fresh = fresh_slow + fresh_staged
             fresh_ids = {i.idea_id for i in fresh}
             ghosts = []
             for item in stored:
-                if item["idea_id"] in fresh_ids or not item.get("events"):
+                if item["idea_id"] in fresh_ids or not item.get("events") or item.get("status") == WITHDRAWN:
                     continue
                 try:
                     ghosts.append(idea_from_stored(item))
@@ -377,7 +391,10 @@ class IdeasService:
                 silence_duplicate_options(universe_slow + universe_staged, set(screen.held_ideas) | held_ideas)
             detected = self.clock()
             # T-225: saving also reads the backtest gate cache (file + SQLite I/O); keep it off the event loop.
-            created = len(await asyncio.to_thread(self.store.save_ideas, fresh, None, screen, detected))
+            # T-365 (K-003): a live pass observes today only; past-session ideas it re-simulates are context, never
+            # new live records (they belong to the replay store) and past-dated events are never routed as alerts.
+            created = len(await asyncio.to_thread(self.store.save_ideas, fresh, None, screen, detected,
+                                                  live_session=today))
             self._note_latency(self.store.last_save, detected)
             await asyncio.to_thread(self._record_outcomes, fresh, bars_for)
         return created
@@ -563,7 +580,7 @@ class IdeasService:
         for symbol, _, _ in targets:
             prev = self._prev_context(symbol, today)
             price = (prices or {}).get(symbol)
-            if prev is None or price is None or prev.atr <= 0:
+            if prev is None or price is None or prev.atr is None or prev.atr <= 0:
                 distances[symbol] = None
                 continue
             to_high, to_low = (prev.high - price) / prev.atr, (price - prev.low) / prev.atr
@@ -602,6 +619,7 @@ class IdeasService:
         order.sort(key=lambda item: item[0])
         deadline = clock + self.tuning.fast_budget_s
         ideas: list[Idea] = []
+        gone: list[str] = []
         processed = skipped = 0
         chunk = max(2, self.tuning.concurrency * 3)
         for start in range(0, len(order), chunk):
@@ -624,9 +642,8 @@ class IdeasService:
                 if symbol == "NIFTY 50":
                     await self._post_index_plan(prev, bars, today, params, contracts.get(root, []))
                 for side in ("CE", "PE"):
-                    setup = find_watch(symbol, prev, bars, side, params["staged"])
-                    signal = None if setup or symbol == "NIFTY 50" else find_breakout_at(prev, bars, side,
-                                                                                         params["staged"])
+                    # T-361: the same causal, closed-bucket first stage as simulate_staged (never a forming bucket)
+                    setup, signal = first_stage(symbol, prev, bars, side, params["staged"], now)
                     spot = setup.spot_at_watch if setup else signal[1] if signal else None
                     if spot is None:
                         continue
@@ -642,10 +659,31 @@ class IdeasService:
                                          lambda c: self.cache.bars(c.instrument_token, "1m", session_start),
                                          params["staged"], now=now)
                 processed += 1
+                gone += self._vanished_triggers(symbol, root, prev, bars, params["staged"], now, ideas_today)
+        if gone:
+            withdrawn = await asyncio.to_thread(self.store.withdraw_ideas, gone, ABSENT_REASON, now)
+            view = self.state.setdefault("timeliness", {})
+            view["withdrawn_ideas"] = view.get("withdrawn_ideas", 0) + len(withdrawn)
         self.state.setdefault("timeliness", {}).update(
             fast_universe=len(targets), fast_checked=processed, fast_skipped=skipped,
             fast_hot=len(order), fast_screened=screened)
         return ideas
+
+    @staticmethod
+    def _vanished_triggers(symbol: str, root: str, prev, bars: list[Bar], params: dict, now: datetime,
+                           ideas_today: list[dict]) -> list[str]:
+        """T-361 (H-002): stored PENDING / ACTIVE staged ideas of this underlying whose side no longer has any first
+        stage (watchlist or immediate entry) on today's closed bars: the bar they were derived from did not close that
+        way. Only the trigger is re-checked (not premiums or contracts), so a missing option series never withdraws."""
+        out = []
+        for item in ideas_today:
+            if item.get("symbol") != root or item.get("family") not in STAGED_SIDES \
+                    or item.get("status") not in ("PENDING", "ACTIVE"):
+                continue
+            setup, signal = first_stage(symbol, prev, bars, STAGED_SIDES[item["family"]], params, now)
+            if setup is None and signal is None:
+                out.append(item["idea_id"])
+        return out
 
     async def _post_index_plan(self, prev, bars: list[Bar], today: date, params: dict,
                                contracts: list[Contract] | None = None) -> None:

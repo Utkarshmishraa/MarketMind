@@ -1,0 +1,13 @@
+# Personal guardrails: ADVISORY ONLY (T-362, decision D-006 of 6 Oct 2026).
+#
+# The system has two jobs: create alerts and track the user's own trades. How many trades the user takes does not
+# matter to it, so these numbers NEVER block an alert, an approval or anything else. When enabled, every entry card
+# in the approval inbox carries an "ADVISORY personal guardrails" block with a warning per limit reached, computed
+# from the user's OWN tracked trades (the Trade Tracker personal positions read: /api/tracker/personal/positions,
+# fills basis, today in IST). When the personal trades cannot be read the block says so (UNKNOWN); it never assumes a
+# clean day. Values are the user's earlier personal limits (5 Oct 2026); they are preferences, not market rules.
+enabled: false                     # default OFF (D-006); true = show the advisory warnings
+per_trade_loss_rupees: 1500        # warn when one closed trade today lost more, or the card's one-lot risk is above it
+daily_loss_rupees: 2500            # warn when today's realised loss on the user's own trades reaches it
+trades_per_day: 5                  # warn when the user has opened this many positions today
+cooldown_after_loss_minutes: 30    # warn when the user's last losing trade closed less than this many minutes ago

@@ -12,7 +12,19 @@
 //   MIA_WEB_ACCESS=on|off, MIA_WEB_ALLOWED_HOSTS=192.168.1.20[,pc.lan], MIA_WEB_SESSION_SECRET=<hex>,
 //   MIA_WEB_SESSION_HOURS=12
 export const GATEWAY_HEADER = 'x-mia-lan-gateway';
+// T-381: the gateway reports the connecting socket's address (overwrites anything the client sent).
+export const CLIENT_IP_HEADER = 'x-mia-client-ip';
 export const SESSION_COOKIE = 'mia_session';
+// T-381 device approval: a random device id (set once, kept for a year) and, once the owner approved the
+// device on the PC, a signed token bound to the pairing record (HMAC with the session secret).
+export const DEVICE_ID_COOKIE = 'mia_device_id';
+export const DEVICE_COOKIE = 'mia_device';
+export const DEVICE_ID_SECONDS = 365 * 24 * 3600;
+export const DEVICE_PAGE = '/device';
+// The owner-only device routes (list, approve, revoke): never through the gateway, whatever the session.
+const DEVICE_ADMIN_PATH = /^\/api\/web-access\/devices(\/|$)/;
+// Reachable with a session but without an approved device: the pending-device page and its status API.
+const DEVICE_PATHS = [/^\/device\/?$/, /^\/api\/web-access\/device$/];
 export const LOOPBACK_ORIGIN = 'http://127.0.0.1:3000';
 const LOOPBACK_HOSTS = new Set(['127.0.0.1', 'localhost', '[::1]']);
 const SAFE = new Set(['GET', 'HEAD', 'OPTIONS']);
@@ -41,6 +53,9 @@ export function webAccessConfig(env = process.env) {
     // T-290 / S1: phone sessions are read-only while the Wi-Fi leg is plain HTTP. MIA_WEB_PHONE_WRITES=allow lifts it
     // (also lifted per request when the gateway reports https, i.e. once TLS exists).
     phoneReadOnly: String(env.MIA_WEB_PHONE_WRITES || '').trim().toLowerCase() !== 'allow',
+    // T-381: a remote device must be approved on the PC (pairing code) before it sees anything past the login.
+    // MIA_WEB_DEVICE_APPROVAL=off switches the check off (not recommended).
+    deviceApproval: String(env.MIA_WEB_DEVICE_APPROVAL || 'on').trim().toLowerCase() !== 'off',
   };
 }
 
@@ -103,6 +118,43 @@ export async function verifySession(token, secret, now = Date.now()) {
   }
 }
 
+// ---- T-381 device approval token: same format, payload {v:1, t:'device', d:<id_hash>, iat, exp} ----
+/** `idHash` is the SHA-256 hex of the device id cookie (the store never holds the cookie value itself). */
+export async function signDeviceToken(secret, { idHash, now = Date.now(), expiresAt }) {
+  const exp = Math.floor(new Date(expiresAt).getTime() / 1000);
+  const payload = b64url(enc.encode(JSON.stringify({ v: 1, t: 'device', d: String(idHash), iat: Math.floor(now / 1000), exp })));
+  return `${payload}.${b64url(await hmac(secret, payload))}`;
+}
+
+/** Returns the payload of a valid, unexpired device token (and never a session token), otherwise null. */
+export async function verifyDeviceToken(token, secret, now = Date.now()) {
+  const data = await verifySession(token, secret, now);
+  return data && data.t === 'device' && typeof data.d === 'string' && data.d.length >= 16 ? data : null;
+}
+
+/** Unsigned payload of a token, for the gateway's revocation check (it has no secret; the signature is checked by Next). */
+export function peekTokenPayload(token) {
+  try {
+    const [payload] = String(token || '').split('.');
+    return payload ? JSON.parse(new TextDecoder().decode(fromB64url(payload))) : null;
+  } catch {
+    return null;
+  }
+}
+
+export function deviceIdCookie(id, { secure } = {}) {
+  return `${DEVICE_ID_COOKIE}=${id}; Path=/; Max-Age=${DEVICE_ID_SECONDS}; HttpOnly; SameSite=Strict${secure ? '; Secure' : ''}`;
+}
+export function deviceCookie(token, { seconds, secure }) {
+  return `${DEVICE_COOKIE}=${token}; Path=/; Max-Age=${Math.max(0, Math.floor(seconds))}; HttpOnly; SameSite=Strict${secure ? '; Secure' : ''}`;
+}
+export function clearedDeviceCookie({ secure } = {}) {
+  return `${DEVICE_COOKIE}=; Path=/; Max-Age=0; HttpOnly; SameSite=Strict${secure ? '; Secure' : ''}`;
+}
+
+export const isDeviceAdminPath = (pathname) => DEVICE_ADMIN_PATH.test(pathname);
+export const isDevicePath = (pathname) => DEVICE_PATHS.some(re => re.test(pathname));
+
 export function sessionCookie(token, { seconds, secure }) {
   return `${SESSION_COOKIE}=${token}; Path=/; Max-Age=${seconds}; HttpOnly; SameSite=Strict${secure ? '; Secure' : ''}`;
 }
@@ -132,13 +184,16 @@ function readCookie(cookieHeader, name) {
 
 /**
  * Decision for one request that arrived through the LAN gateway (no I/O; unit-tested).
- * Returns {action: 'next'} | {action: 'deny', status, reason} | {action: 'login', reason}.
+ * Returns {action: 'next'} | {action: 'deny', status, reason} | {action: 'login', reason} |
+ * {action: 'device', reason} (T-381: logged in, but this device is not approved yet -> pending-device page).
  * `crossSite` is the T-214 check (lib/cross-site.js) evaluated by the caller with the LAN origins allowed.
  */
 export async function gateRemoteRequest({ pathname, method, headers }, config, crossSite, now = Date.now()) {
   if (!config.enabled) return { action: 'deny', status: 403, reason: 'Phone access is switched off on this PC' };
   const hostProblem = hostRefusal(headers.get('host'), { remote: true, config });
   if (hostProblem) return { action: 'deny', status: 403, reason: hostProblem };
+  // T-381: a remote device can never list, approve or revoke devices, logged in or not (PC only).
+  if (isDeviceAdminPath(pathname)) return { action: 'deny', status: 403, reason: 'Devices are approved on the PC only' };
   // Live sockets (portfolio, scan status) are not offered on the LAN: the gateway refuses them too.
   if (String(headers.get('upgrade') || '').toLowerCase() === 'websocket') {
     return { action: 'deny', status: 403, reason: 'WebSockets are not available over home Wi-Fi' };
@@ -148,13 +203,21 @@ export async function gateRemoteRequest({ pathname, method, headers }, config, c
   if (config.phoneReadOnly && !SAFE.has(String(method || 'GET').toUpperCase()) && headers.get('x-forwarded-proto') !== 'https') {
     return { action: 'deny', status: 403, reason: 'Phone access is read-only until HTTPS is set up: approve and change things on the PC' };
   }
-  const session = await verifySession(readCookie(headers.get('cookie'), SESSION_COOKIE), config.secret, now);
-  if (session) return { action: 'next' };
-  return isDataPath(pathname) ? { action: 'deny', status: 401, reason: 'Login required' } : { action: 'login', reason: 'Login required' };
+  const cookies = headers.get('cookie');
+  const session = await verifySession(readCookie(cookies, SESSION_COOKIE), config.secret, now);
+  if (!session) return isDataPath(pathname) ? { action: 'deny', status: 401, reason: 'Login required' } : { action: 'login', reason: 'Login required' };
+  // T-381: after the passcode, the device itself must have been approved on the PC (signed, expiring token).
+  // Read-only (above) stays in force whatever the approval says.
+  if (!config.deviceApproval || isDevicePath(pathname)) return { action: 'next' };
+  const device = await verifyDeviceToken(readCookie(cookies, DEVICE_COOKIE), config.secret, now);
+  if (device) return { action: 'next' };
+  return isDataPath(pathname)
+    ? { action: 'deny', status: 403, reason: 'This device is not approved yet: approve its pairing code on the PC (MarketMind Tools > lan-approve)' }
+    : { action: 'device', reason: 'Device approval required' };
 }
 
 /** Safe post-login destination: a local path only (never another site). */
 export function safeNextPath(value) {
   const path = String(value || '');
-  return /^\/(?![/\\])[^\s]*$/.test(path) && !path.startsWith('/login') && !path.startsWith('/api/') ? path : '/dashboard';
+  return /^\/(?![/\\])[^\s]*$/.test(path) && !path.startsWith('/login') && !path.startsWith(DEVICE_PAGE) && !path.startsWith('/api/') ? path : '/dashboard';
 }

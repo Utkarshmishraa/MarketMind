@@ -4,6 +4,7 @@ import hashlib
 import asyncio
 import json
 import logging
+import math
 import os
 import queue
 import re
@@ -13,6 +14,7 @@ import time
 import traceback
 import uuid
 from datetime import datetime, timezone
+from urllib.error import HTTPError
 from urllib.request import Request, urlopen
 
 from market_observability.redact import redact_text
@@ -22,19 +24,25 @@ request_id = contextvars.ContextVar('telemetry_request_id', default=None)
 SENSITIVE = re.compile(r'token|secret|password|authorization|cookie|credential|api.?key|account|email|phone|chat.?id', re.I)
 
 
-def sanitize(value, depth=0):
+def sanitize(value, depth=0, flags=None):
+    """Redact and bound a value. M-001: NaN/Infinity become None (never reach json.dumps(allow_nan=False)); `flags`
+    (a list) receives 'non_finite' when that happened."""
     if depth > 5:
         return '[DEPTH LIMIT]'
     if isinstance(value, dict):
-        return {str(k): '[REDACTED]' if SENSITIVE.search(str(k)) and k != 'instrument_token' else sanitize(v, depth+1)
+        return {str(k): '[REDACTED]' if SENSITIVE.search(str(k)) and k != 'instrument_token' else sanitize(v, depth+1, flags)
                 for k, v in list(value.items())[:40]}
     if isinstance(value, (list, tuple)):
-        return [sanitize(v, depth+1) for v in value[:20]]
+        return [sanitize(v, depth+1, flags) for v in value[:20]]
     if isinstance(value, str):
         value = re.sub(r'(?i)(bearer|token)\s+\S+', r'\1 [REDACTED]', value)
         value = re.sub(r'(?i)(/bot)[^/\s]+', r'\1[REDACTED]', value)
         value = re.sub(r'(?i)((?:access_token|request_token|refresh_token|enctoken|api_key|secret|password)=)[^&\s]+', r'\1[REDACTED]', value)
         return value[:500]
+    if isinstance(value, float) and not math.isfinite(value):
+        if flags is not None:
+            flags.append('non_finite')
+        return None
     if value is None or isinstance(value, (bool, int, float)):
         return value
     return type(value).__name__
@@ -45,6 +53,7 @@ class TelemetryClient:
         self.service, self.sink = service, sink
         self.queue = queue.Queue(maxsize=1000)
         self.dropped = 0
+        self.poisoned = 0     # M-001: events dropped as undeliverable (serialisation / 4xx / retries exhausted)
         self.closed = False
         self.started = time.monotonic()
         self.url = os.getenv('MARKET_TELEMETRY_URL', 'http://127.0.0.1:8001/api/operations/events')
@@ -64,7 +73,10 @@ class TelemetryClient:
             return
         # T-251 (ADR-3): message and traceback are kept (redacted, size-capped), not cut to sanitize()'s 500 chars.
         long_text = {k: data.pop(k) for k in ('message', 'traceback') if data.get(k)}
-        clean = sanitize(data)
+        flags = []
+        clean = sanitize(data, 0, flags)
+        if flags:
+            clean['non_finite_sanitised'] = True
         for key, text in long_text.items():
             clean[key] = redact_text(text, int(get_setting('logging', 'traceback_max_chars' if key == 'traceback'
                                                            else 'message_max_chars')))
@@ -76,8 +88,10 @@ class TelemetryClient:
         except queue.Full:
             self.dropped += 1
 
+    MAX_ATTEMPTS = 5
+
     def _work(self):
-        pending = None
+        pending, attempts = None, 0
         while True:
             pending = pending or self.queue.get()
             if pending is False:
@@ -89,12 +103,20 @@ class TelemetryClient:
                     body = json.dumps(pending, allow_nan=False).encode()
                     with urlopen(Request(self.url, body, {'Content-Type': 'application/json'}), timeout=2) as response:
                         response.read(512)
-                pending = None
+                pending, attempts = None, 0
                 if self.closed and self.queue.empty():
                     return
-            except Exception:
+            except Exception as error:
                 if self.closed:
                     return
+                attempts += 1
+                # M-001: a record that can never succeed (bad value, rejected 4xx) or has failed MAX_ATTEMPTS times
+                # is dropped and counted; the head of the queue can never wedge. Only network/5xx errors retry.
+                permanent = isinstance(error, (ValueError, TypeError)) or                     (isinstance(error, HTTPError) and 400 <= error.code < 500)
+                if permanent or attempts >= self.MAX_ATTEMPTS:
+                    self.poisoned += 1
+                    pending, attempts = None, 0
+                    continue
                 time.sleep(2)
 
 
@@ -218,7 +240,8 @@ class RequestTelemetry:
                     memory = counters.WorkingSetSize
             response = JSONResponse({'service': self.client.service, 'pid': os.getpid(),
                 'cpu_seconds': time.process_time(), 'working_set_bytes': memory,
-                'telemetry_queue_depth': self.client.queue.qsize(), 'telemetry_dropped': self.client.dropped})
+                'telemetry_queue_depth': self.client.queue.qsize(), 'telemetry_dropped': self.client.dropped,
+                'telemetry_poisoned': getattr(self.client, 'poisoned', 0)})
             return await response(scope, receive, send)
         if scope['type'] != 'http' or scope['path'].startswith('/api/operations'):
             return await self.app(scope, receive, send)

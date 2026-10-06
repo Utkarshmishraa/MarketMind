@@ -209,15 +209,16 @@ def _rsi(prices: np.ndarray, period: int = 14) -> np.ndarray:
     loss = np.where(deltas < 0, -deltas, 0.0)
     avg_gain = np.mean(gain[:period])
     avg_loss = np.mean(loss[:period])
-    for i in range(period, len(prices)):
-        idx = i - period
-        avg_gain = (avg_gain * (period - 1) + gain[idx]) / period
-        avg_loss = (avg_loss * (period - 1) + loss[idx]) / period
-        if avg_loss == 0:
-            out[i] = 100.0
-        else:
-            rs = avg_gain / avg_loss
-            out[i] = 100 - (100 / (1 + rs))
+    def _val(ag, al):
+        if al == 0:
+            return np.nan if ag == 0 else 100.0  # flat window: undefined, not 50
+        return 100 - (100 / (1 + ag / al))
+
+    out[period] = _val(avg_gain, avg_loss)  # first value uses the SMA seed only (Wilder)
+    for i in range(period + 1, len(prices)):
+        avg_gain = (avg_gain * (period - 1) + gain[i - 1]) / period
+        avg_loss = (avg_loss * (period - 1) + loss[i - 1]) / period
+        out[i] = _val(avg_gain, avg_loss)
     return out
 
 

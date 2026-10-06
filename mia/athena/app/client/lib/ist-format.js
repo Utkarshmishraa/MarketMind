@@ -33,6 +33,24 @@ export function istDateTimeLong(value, seconds = false) {
   return fmt(date, {day: 'numeric', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit', ...(seconds ? {second: '2-digit'} : {})});
 }
 
+// 6 Oct (layered header): the ONE clock of the app, shown in the header status strip: "12:23 · 6 Oct 2026" (IST).
+export function istHeaderClock(value = Date.now()) {
+  const date = toDate(value);
+  if (!valid(date)) return '';
+  return `${istClock(date)} · ${fmt(date, {day: 'numeric', month: 'short', year: 'numeric'})}`;
+}
+
+// "refreshed 15 s ago" / "refreshed 3 min ago" / "refreshed 2 h ago"; '' for a missing stamp.
+export function refreshedAgo(stamp, now = Date.now()) {
+  const at = stamp instanceof Date ? stamp.getTime() : Number(stamp);
+  if (!Number.isFinite(at) || at <= 0) return '';
+  const s = Math.max(0, Math.round((now - at) / 1000));
+  if (s < 5) return 'refreshed just now';
+  if (s < 60) return `refreshed ${s} s ago`;
+  if (s < 3600) return `refreshed ${Math.floor(s / 60)} min ago`;
+  return `refreshed ${Math.floor(s / 3600)} h ago`;
+}
+
 // FT-32: the one stamp used on cards and headers: "5 Oct 2026, 17:50 IST". Empty for a missing or invalid value.
 export function istStamp(value, seconds = false) {
   const text = istDateTimeLong(value, seconds);

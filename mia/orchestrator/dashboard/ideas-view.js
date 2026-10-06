@@ -486,7 +486,7 @@
   document.addEventListener('keydown', event => { if (event.key === 'Escape' && dock.expanded) setExpanded(false); });
 
   const itemTimeIso = item => item.event_at || item.received_at;
-  // T-323: the additive information-only `sizing` block (risk_budget.item_sizing). The Rs 1,500 / 2,500 risk-gate ceilings still decide.
+  // T-323: the additive information-only `sizing` block (risk_budget.item_sizing). Information only: personal limits are advisory (D-006) and decide nothing.
   const sizingText = s => {
     const unit = s.unit === 'shares' ? 'shares' : 'lots', n = v => (num(v) ? v.toLocaleString('en-IN', {maximumFractionDigits: 1}) : '—');
     if (s.fit === 'DOES_NOT_FIT') return `Sizing (info): does not fit · one ${unit === 'shares' ? 'share' : 'lot'} ${money(s.one_lot_notional)}${s.reason ? ` · ${s.reason}` : ''}`;
@@ -500,7 +500,7 @@
   // T-331 (R-096): the server's early-exit warning (config/early_exit.yaml), shown as text only; the rule stop is unchanged.
   const earlyExitText = r => {
     const w = !r.closing && r.early_exit && Array.isArray(r.early_exit.active) ? r.early_exit.active[0] : null;
-    return w ? `Consider exiting before the stop: ${w.reason}${r.early_exit.active.length > 1 ? ` (+${r.early_exit.active.length - 1} more)` : ''}` : '';
+    return w ? `Early-exit warning (uncalibrated; acting on every warning lost R in MIA's study): ${w.reason}${r.early_exit.active.length > 1 ? ` (+${r.early_exit.active.length - 1} more)` : ''}` : '';
   };
   // T-335: the idea / position `stop` is the CURRENT stop (it trails to cost and to the previous target); the stop at entry is
   // `initial_stop`. A trailed stop at or above entry is protection, not an error. Text only; no rule is changed here.
@@ -797,7 +797,7 @@
     chips.appendChild(el('span', 'idea-when', `Triggered ${ist(idea.entry_at)}`));
     const kpis = el('div', 'idea-kpis');
     for (const [name, value] of [['Entry', money(idea.entry)], ['Current stop', money(idea.stop)],
-      ['Targets', (idea.targets || []).map(money).join(' / ') || '—'], ['Score', idea.score != null ? String(idea.score) : '—']]) {
+      ['Targets', (idea.targets || []).map(money).join(' / ') || '—'], ['Rank points (uncalibrated, not a probability)', idea.score != null ? String(idea.score) : '—']]) {
       const cell = el('div', 'idea-kpi');
       cell.append(el('span', 'idea-kpi-label', name), el('span', 'idea-kpi-value', value));
       if (name === 'Current stop' && initialStopText(idea)) cell.appendChild(el('span', 'idea-kpi-sub', initialStopText(idea)));
@@ -1022,9 +1022,9 @@
     const v = item.payload?.backtest_gate;
     if (!v || v.verdict === 'N/A') return null;
     const shadow = btShadow(v);
-    const box = el('div', `approval-gate gate-${v.verdict === 'ELIGIBLE' ? 'pass' : shadow ? 'na' : 'block'}`);
+    const box = el('div', `approval-gate gate-${v.verdict === 'ELIGIBLE' ? 'na' : shadow ? 'na' : 'block'}`);   // amber while thresholds are UNCALIBRATED
     const head = el('div', 'idea-row');
-    head.appendChild(el('span', 'gate-chip', v.verdict === 'ELIGIBLE' ? 'Backtest gate: ELIGIBLE'
+    head.appendChild(el('span', 'gate-chip', v.verdict === 'ELIGIBLE' ? 'Backtest gate: passed UNCALIBRATED thresholds'
       : `Backtest gate: HOLD — ${v.reason || v.code || 'no reason recorded'}`));
     if (shadow) head.appendChild(el('span', 'gate-config', 'shadow · not enforced'));
     const fmt = n => typeof n === 'number' ? money(n) : '—';
@@ -1049,20 +1049,32 @@
 
   // T-181 / T-198 risk gate: verdict from the server (risk.yaml), failed checks with value vs limit. Advisory checks
   // (need a live quote) are listed but do not decide the verdict.
+  // T-363 (S-013): the chip shows the REAL verdict. PASS only when every check ran; any unavailable check makes it
+  // UNAVAILABLE (incomplete), never green. BLOCKED when a check failed.
+  function gateVerdict(g) {
+    const checks = g.checks || [];
+    const unavailable = checks.filter(c => c.status === 'UNAVAILABLE').length;
+    const ran = checks.filter(c => c.status === 'PASS' || c.status === 'FAIL').length;
+    if (g.verdict === 'BLOCK') return {text: 'BLOCKED', cls: 'block', unavailable, ran, total: checks.length};
+    if (unavailable || g.verdict === 'UNAVAILABLE') return {text: 'UNAVAILABLE', cls: 'na', unavailable, ran, total: checks.length};
+    if (g.verdict === 'PASS') return {text: 'PASS', cls: 'pass', unavailable, ran, total: checks.length};
+    return {text: String(g.verdict || 'UNAVAILABLE'), cls: 'na', unavailable, ran, total: checks.length};
+  }
   const gateValue = (v, unit) => v == null ? '—' : unit === 'rupees' ? money(v) : unit === 'percent' ? `${v}%`
     : unit === 'ratio' && typeof v === 'number' ? v.toFixed(2) : `${typeof v === 'number' ? v.toLocaleString('en-IN') : v}${unit && unit !== 'IST' ? ` ${unit}` : ''}`;
   function gateBlock(item) {
     const g = item.risk_gate;
     if (!g || g.verdict === 'N/A') return null;
-    const box = el('div', `approval-gate gate-${g.verdict === 'BLOCK' ? 'block' : g.verdict === 'PASS' ? 'pass' : 'na'}`);
+    const gv = gateVerdict(g);
+    const box = el('div', `approval-gate gate-${gv.cls}`);
     const head = el('div', 'idea-row');
     // F4-8: a PASS on a watchlist event (levels only, quote checks UNAVAILABLE) must not read like an approval.
-    const watchOnly = g.verdict === 'PASS' && item.payload?.event_type === 'WATCHLIST';
-    head.appendChild(Object.assign(el('span', 'gate-chip', watchOnly ? 'Risk gate PASS · watch only' : `Risk gate ${g.verdict}`),
+    const watchOnly = gv.text === 'PASS' && item.payload?.event_type === 'WATCHLIST';
+    head.appendChild(Object.assign(el('span', 'gate-chip', watchOnly ? 'Risk checks PASS · watch only' : gv.unavailable ? `Risk checks UNAVAILABLE · INCOMPLETE: ${gv.unavailable} check${gv.unavailable === 1 ? '' : 's'} could not run` : `Risk checks ${gv.text} · ${gv.ran} of ${gv.total} evaluated`),
       watchOnly ? {title: 'A watchlist event has no entry to approve; checks that need a live quote are shown as unavailable.'} : {}));
     const checks = g.checks || [];
     const passed = checks.filter(c => c.status === 'PASS');
-    if (passed.length) head.appendChild(Object.assign(el('span', 'idea-chip', `${passed.length}/${checks.length} checks pass`),
+    if (passed.length) head.appendChild(Object.assign(el('span', 'idea-chip', `${passed.length}/${checks.length} checks passed (no limit breached; advisory limits are not enforced)`),
       {title: passed.map(c => `${c.label}: ${c.reason}`).join('\n')}));
     const versions = [ideasConfigVersion && `ideas ${ideasConfigVersion}`, g.config_source?.version && `risk ${g.config_source.version}`,
       g.config_source?.mode && `mode ${g.config_source.mode}`].filter(Boolean).join(' · ');
@@ -1105,7 +1117,10 @@
     const text = mine?.n
       ? `${btMonth(mine.from)}–${btMonth(mine.to)} · ${btStats(mine)} · worst ${money(mine.worst_trade_rupees)}`
       : 'no trades for this symbol';
-    box.appendChild(el('span', `bt-text${mine?.n && mine.expectancy_rupees < 0 ? ' is-neg' : ''}`, text));
+    const negative = mine?.n && mine.expectancy_rupees < 0;
+    if (negative) box.appendChild(el('span', 'bt-loses', `LOSES MONEY in MIA's own backtest: ${money(mine.expectancy_rupees)} per lot after costs, n ${mine.n}`));
+    box.appendChild(el('span', `bt-text${negative ? ' is-neg' : ''}`, text));
+    box.appendChild(el('span', 'bt-status', `${key && key.startsWith('REAL_OPTION') ? 'REAL option prices' : 'MODELLED option prices'} · UNPROVEN`));
     if (fam?.n) box.appendChild(el('span', 'bt-family', `all ${b.family?.replaceAll('_', ' ').toLowerCase()} ${b.side}: ${btStats(fam)}`));
     if (b.status === 'STALE') box.appendChild(el('span', 'bt-family', 'stale'));
     const lines = [`${b.symbol} ${b.family} ${b.side} — 1 lot after costs (config/costs.yaml), T1 or stop first,`,
@@ -1188,6 +1203,7 @@
     if (c && lotOf(c.lot_size, item.liquidity?.lot_size)) head.appendChild(el('span', 'idea-chip idea-lot', `Lot ${lotOf(c.lot_size, item.liquidity?.lot_size)}`));
     if (item.contract_state && item.contract_state !== 'VALID') head.appendChild(el('span', `idea-chip ${item.contract_state === 'UNVERIFIED' ? 'is-unverified' : 'is-invalid'}`,
       item.contract_state === 'UNVERIFIED' ? 'contract not verified' : `contract ${words(item.contract_state).toLowerCase()}`));
+    head.appendChild(Object.assign(el('span', 'idea-chip is-unproven', 'UNPROVEN rule match'), {title: 'A rule matched. No statistical edge is shown for this setup; see the backtest line (n, sign after costs, modelled or real) before deciding. Education, not advice.'}));
     box.appendChild(head);
     const blockWhy = approveBlockReason(item);
     if (blockWhy) box.appendChild(el('p', 'approval-invalid approval-blocked', `Cannot be approved: ${blockWhy}. No override.`));
@@ -1195,7 +1211,7 @@
     if (quote) box.appendChild(quote);
     if (isNewSizing(item.sizing)) {
       const sz = el('p', `approval-sizing${item.sizing.fit === 'DOES_NOT_FIT' ? ' is-nofit' : ''}`, sizingText(item.sizing));
-      sz.title = item.sizing.decides || 'Information only: the Rs 1,500 per trade / Rs 2,500 per day risk-gate ceilings still decide.';
+      sz.title = 'Information only: sizing is a calculation from the amounts you set. Your personal limits are advisory; the system does not enforce them or count your own trades.';
       box.appendChild(sz);
     }
     const gate = gateBlock(item);
@@ -1211,13 +1227,14 @@
       const lotRisk = num(entry) && num(stop) && c?.lot_size ? Math.abs(entry - stop) * c.lot_size : null;
       const minRR = riskLimits.min_risk_reward;
       for (const [name, value] of [['Entry', num(entry) ? price(entry) : '—'], ['Stop', num(stop) ? price(stop) : '—'],
-        ['Targets', targets.map(price).join(' / ') || '—'], ['Reward : risk', rr ? `${rr.toFixed(2)} (${rrLabel})` : '—']]) {
+        ['Targets', targets.map(price).join(' / ') || '—'], ['Reward : risk', rr ? `${rrLabel === 'to T1' || !num(item.rr_t1) ? '' : `T1 ${Number(item.rr_t1).toFixed(2)} · `}${rr.toFixed(2)} (${rrLabel})` : '—']]) {
         const cell = el('div', 'idea-kpi');
         cell.append(el('span', 'idea-kpi-label', name), el('span', 'idea-kpi-value', value));
         if (name === 'Reward : risk' && rr && num(minRR) && rr < minRR) {
           cell.classList.add('is-over');
           cell.title = `Below the configured minimum ${minRR} (risk.yaml entry.min_risk_reward)`;
         }
+        if (name === 'Reward : risk' && rr) cell.title = `${cell.title ? cell.title + '. ' : ''}Break-even hit rate at ${rr.toFixed(2)} is about ${Math.round(100 / (1 + rr))}% before costs and higher after costs`;
         if (name === 'Reward : risk' && rrTip) cell.title = `${cell.title ? cell.title + '. ' : ''}R:R ${rrTip}`;
         kpis.appendChild(cell);
       }
@@ -1227,8 +1244,8 @@
         const over = num(limit) && lotRisk > limit;
         box.appendChild(el('p', `approval-risk${over || !num(limit) ? ' is-over' : ''}`, `1 lot risks ${money(lotRisk)} to the stop`
           + (num(entry) && c?.lot_size ? ` · capital ${money(entry * c.lot_size)}` : '')
-          + (!num(limit) ? ' · daily loss limit not configured'
-            : over ? ` · exceeds the ${money(limit)} daily loss limit` : ` · within the ${money(limit)} daily limit`)));
+          + (!num(limit) ? ' · personal daily loss amount not set'
+            : over ? ` · exceeds the ${money(limit)} personal daily loss amount (advisory)` : ` · ${money(limit)} personal daily loss amount (advisory; not tracked against your own trades)`)));
       }
     }
     const reasons = d.reasons || idea?.reasons || [];
@@ -1246,7 +1263,7 @@
     }
     const raw = el('details', 'approval-raw');
     raw.append(el('summary', null, 'Notification text'), el('pre', 'inbox-message', item.message));
-    window.MIA_COACH && MIA_COACH.attach(box, {kind: 'approval', item, levels: {entry, stop, targets, rr, lotRisk: num(entry) && num(stop) && c?.lot_size ? Math.abs(entry - stop) * c.lot_size : null}, limits: () => riskLimits});   // T-340 (information only)
+    window.MIA_COACH && MIA_COACH.attach(box, {kind: 'approval', item, levels: {entry, stop, targets, rr, lotRisk: num(entry) && num(stop) && c?.lot_size ? Math.abs(entry - stop) * c.lot_size : null}, limits: () => ({...riskLimits, backtest_min_trades: backtestGateConfig?.min_trades})});   // T-340 (information only)
     row.append(box, raw);
     row.appendChild(el('p', 'mon-note dock-hint', 'The chart for this idea is in the chart panel (select the row).'));
   }
@@ -1301,14 +1318,14 @@
     const g = item.risk_gate;
     if (g && g.verdict !== 'N/A') {
       const failed = (g.checks || []).filter(x => x.status === 'FAIL').map(x => `✗ ${x.label}: ${x.reason}`);
-      parts.push(Object.assign(el('span', `q-gate gate-${g.verdict === 'BLOCK' ? 'block' : g.verdict === 'PASS' ? 'pass' : 'na'}`, `Risk ${g.verdict}`),
-        {title: [...failed, ...(failed.length ? [] : g.reasons || [])].join('\n') || `Risk gate ${g.verdict}`}));
+      parts.push(Object.assign(el('span', `q-gate gate-${gateVerdict(g).cls}`, `Risk ${gateVerdict(g).text}${gateVerdict(g).unavailable ? ` (${gateVerdict(g).unavailable} unavailable)` : ''}`),
+        {title: [...failed, ...(failed.length ? [] : g.reasons || [])].join('\n') || `Risk checks ${gateVerdict(g).text}`}));
     }
     const v = pay.backtest_gate;
     if (v && v.verdict !== 'N/A') {
       const shadow = btShadow(v);
-      parts.push(Object.assign(el('span', `q-gate gate-${v.verdict === 'ELIGIBLE' ? 'pass' : shadow ? 'na' : 'block'}`,
-        `BT ${v.verdict}${shadow ? ' · shadow' : ''}`), {title: `Backtest gate ${v.verdict}: ${v.reason || v.code || 'no reason recorded'}`}));
+      parts.push(Object.assign(el('span', `q-gate gate-${v.verdict === 'ELIGIBLE' ? 'na' : shadow ? 'na' : 'block'}`,
+        `BT ${v.verdict === 'ELIGIBLE' ? 'passed (uncalibrated)' : v.verdict}${shadow ? ' · shadow' : ''}`), {title: `Backtest gate ${v.verdict}: ${v.reason || v.code || 'no reason recorded'}`}));
     }
     if (kind === 'held') {
       const hold = pay.backtest_hold || {};
@@ -2071,12 +2088,15 @@
     entry.sig = sig;
     const node = entry.node;
     node.className = `alert-row tier-${tier}${acked ? ' is-acked' : ''}${a.position_id ? ' is-link' : ''}`;
+    node.dataset.tone = toneOf(a, tier);   // R-101 colour code: red = alert / stop, yellow = warning, green = target hit
     const kind = a.category === 'PERSONAL_TRADE' ? 'yours' : a.category === 'TRADE' ? 'trade' : words(a.category).toLowerCase();
     const win = Math.round((Number(policy()?.group_window_seconds) || Number(monitor?.config?.dedupe_seconds) || 300) / 60);
     const count = g.count > 1 ? Object.assign(el('span', 'alert-count', `×${g.count}`), {title: `${g.count} repeats within ${win} min`}) : null;
-    const ack = el('button', 'alert-ack', acked ? '✓' : 'Ack');
+    // R-101 (user 6 Oct): a small icon button instead of a big "Ack" button; the snooze icon is added by alert-acks.js
+    const ack = el('button', `alert-ack alert-icon${acked ? ' is-done' : ''}`, '✓');
     ack.type = 'button';
     ack.title = acked ? 'Acknowledged' : 'Acknowledge: stops the highlight (the row stays in the feed)';
+    ack.setAttribute('aria-label', acked ? 'Acknowledged' : 'Acknowledge this alert');
     ack.disabled = acked;
     ack.addEventListener('click', event => { event.stopPropagation(); ackGroup(g); saveAcks(); renderAlerts(lastAlertList); });
     node.dataset.groupId = String(g.id); node.dataset.eventType = String(a.event_type || ''); node.dataset.tier = tier;   // the server key: alert-acks.js decorates by it
@@ -2088,6 +2108,19 @@
       activeRows.get(a.position_id)?.tr.scrollIntoView({block: 'nearest'});
     } : null;
   }
+  // R-101 colour code for every alert class: stop / exit / loss / daily limit (and every CRITICAL) = red, any target = green,
+  // the remaining ACTION alerts (stop near, trail / stop moved, early-exit warning, limit advice) = yellow, INFO = neutral.
+  function toneOf(a, tier) {
+    const t = String(a.event_type || '').toUpperCase();
+    if (tier === 'info') return 'info';
+    if (/TARGET/.test(t)) return 'target';
+    if (tier === 'critical' || /(STOP_HIT|LOSS_EXIT|LIMIT_LOSS|DAILY_LIMIT|STOPPED)/.test(t)) return 'stop';
+    return 'warn';
+  }
+  // R-101 per-user daily cap (header "Alerts/day", stored server-side by alert-acks.js): today's ACTION rows past the cap
+  // collapse into one "N more alerts today (cap reached)" line. CRITICAL is never capped; info is already one summary line.
+  const alertCap = () => { const v = window.MIA_ALERT_CAP?.value; return Number.isInteger(v) && v > 0 ? v : null; };
+  window.addEventListener('mia-alert-cap', () => { if (alertsLoaded) renderAlerts(lastAlertList); });
   function renderAlerts(list) {
     lastAlertList = list;
     const groups = groupAlerts(list);
@@ -2096,7 +2129,10 @@
     const before = alertsFeed.scrollHeight, top = alertsFeed.scrollTop;
     const flood = flooding(), quiet = inQuiet();
     let newCritical = false;
-    const info = [], byType = new Map(), top_ = [];   // top_: {at, node}
+    const info = [], byType = new Map(), top_ = [], capped = [];   // top_: {at, node}
+    const cap = alertCap(), today = todayIst();
+    const isToday = g => { try { return new Date(g.first).toLocaleDateString('en-CA', {timeZone: 'Asia/Kolkata'}) === today; } catch { return true; } };
+    const capSlots = new Set(groups.filter(g => g.tier === 'action' && isToday(g)).sort((x, y) => x.first - y.first).slice(0, cap ?? Infinity).map(g => g.id));
     for (const g of groups) {
       let entry = alertRows.get(g.id);
       if (!entry) {
@@ -2111,7 +2147,8 @@
         const type = String(g.latest.event_type || '');
         if (!byType.has(type)) byType.set(type, []);
         byType.get(type).push({g, node: entry.node});
-      } else top_.push({at: g.first, node: entry.node});
+      } else if (g.tier === 'action' && cap != null && isToday(g) && !capSlots.has(g.id)) capped.push({g, node: entry.node});
+      else top_.push({at: g.first, node: entry.node});
     }
     const used = new Set();
     const summarise = (key, label, title, members) => {
@@ -2132,7 +2169,20 @@
       const node = summarise(`flood:${type}`, `ACTION · ${words(type)} ×${events(members)}`, 'Flood mode: grouped by type; expand to read every alert (nothing is dropped).', members);
       top_.push({at: Math.max(...members.map(m => m.g.first)), node});
     });
+    if (capped.length) {
+      const n = events(capped);
+      const node = summarise('cap', `${n} more alert${n === 1 ? '' : 's'} today (cap reached)`,
+        `Your daily cap of ${cap} alerts is reached: further ACTION alerts are collapsed here (expand to read them) and kept in the alert history. CRITICAL stop / exit alerts are never capped.`, capped);
+      node.classList.add('alert-cap-line');
+      top_.push({at: -Infinity, node});
+    }
     alertSummaries.forEach((s, key) => { if (!used.has(key)) { s.node.remove(); alertSummaries.delete(key); } });
+    // R-101: tell the alert history which alerts were shown, collapsed (info / flood) or capped (alert-acks.js records it)
+    try {
+      const ids = arr => arr.flatMap(m => m.g.ids);
+      const shown = groups.filter(g => g.tier === 'critical' || (g.tier === 'action' && !flood && !capped.some(c => c.g === g))).flatMap(g => g.ids);
+      window.dispatchEvent(new CustomEvent('mia-alert-display', {detail: {shown, collapsed: [...ids(info), ...[...byType.values()].flatMap(ids)], capped: ids(capped)}}));
+    } catch { /* history is a study aid; the feed itself never depends on it */ }
     top_.sort((a, b) => b.at - a.at);
     placeNodes(alertsFeed, top_.map(t => t.node), alertsEmpty);
     const keep = new Set(top_.map(t => t.node));

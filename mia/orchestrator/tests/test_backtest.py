@@ -150,7 +150,9 @@ def test_expiry_calendar_moves_to_tuesday_in_september_2025():
     assert engine.modelled_expiries("RELIANCE", date(2025, 7, 1), model)[0] == date(2025, 7, 31)   # Thursday
     assert engine.modelled_expiries("RELIANCE", date(2026, 10, 5), model)[0] == date(2026, 10, 27)  # Tuesday
     weekly = engine.modelled_expiries("NIFTY", date(2026, 10, 5), model)
-    assert weekly[0] == date(2026, 10, 6) and all(d.weekday() == 1 for d in weekly)
+    # T-377: Tuesday 20 Oct 2026 is an exchange holiday, so that expiry moves to Monday 19 Oct (previous trading day)
+    assert weekly[0] == date(2026, 10, 6) and all(d.weekday() == 1 or d in (date(2026, 10, 19), date(2026, 11, 9), date(2026, 11, 23)) for d in weekly)
+    assert date(2026, 10, 20) not in weekly
 
 
 def test_premium_bars_follow_the_underlying_extremes():
@@ -244,7 +246,8 @@ def gate_item():
     return {"event_id": "i1-ACTIVATED", "event_at": "2026-10-01T10:30:00+05:30", "category": "OPTION_IDEA",
             "payload": {"idea_id": "i1", "event_type": "ACTIVATED", "price": 10.0, "kind": "OPTION",
                         "detail": {"stop": 9.0, "targets": [11.6, 13.0]},
-                        "contract": {"lot_size": 100, "option_type": "CE", "underlying": "TESTSTOCK"}}}
+                        "contract": {"lot_size": 100, "option_type": "CE", "underlying": "TESTSTOCK",
+                                     "expiry": "2026-10-27"}}}   # T-362: a contract without an expiry is UNAVAILABLE
 
 
 def backtest(n, expectancy, layer="MODELLED|5minute"):
@@ -307,7 +310,9 @@ def test_inbox_items_carry_the_backtest(tmp_path, monkeypatch):
         assert item["backtest"]["layers"]["MODELLED|5minute"]["symbol"]["development"]["n"] == 6
         checks = {c["name"]: c for c in item["risk_gate"]["checks"]}
         assert checks["historical_expectancy"]["status"] == "UNAVAILABLE"   # 6 trades < min_backtest_trades
-        assert item["risk_gate"]["verdict"] == "BLOCK"                        # from the other checks, not this one
+        # T-362: not PASS (Insight is down: no live quote, fail closed), and never because of the advisory backtest
+        assert item["risk_gate"]["verdict"] in ("BLOCK", "UNAVAILABLE")
+        assert "historical_expectancy" not in item["risk_gate"]["unavailable"]
 
         def broken(*_, **__):
             raise RuntimeError("boom")

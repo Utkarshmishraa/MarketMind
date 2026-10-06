@@ -4,7 +4,7 @@
 // validation status, who decides, how to change) and nothing here edits a setting. Data: GET /api/orchestrator/settings-overview
 // through the same-origin proxy. Nothing is kept in browser storage; all text is rendered through JSX (no HTML injection).
 import { useEffect, useMemo, useState } from 'react';
-import { READ_ONLY_BANNER, filterRows, groupRows, loadSettingsOverview, rowChips } from '@/lib/settings-overview';
+import { ENFORCEMENT_LABEL, READ_ONLY_BANNER, decidedByLabel, filterRows, groupRows, loadSettingsOverview, readByCode, rowChips } from '@/lib/settings-overview';
 import styles from './RulesAndLimits.module.css';
 
 function Chips({ row }) {
@@ -20,10 +20,11 @@ export function Glance({ items }) {
       <h3 className={styles.groupTitle}>Your limits at a glance</h3>
       <div className={styles.glance}>
         {items.map((g) => (
-          <div key={g.tag} className={styles.cell} title={`${g.meaning} Decided by ${g.decided_by === 'USER' ? 'you' : 'the architect'}. ${g.how_to_change}`}>
+          <div key={g.tag} className={styles.cell} title={`${g.meaning} Decided by ${decidedByLabel(g)}. ${g.how_to_change}`}>
             <div className={styles.cellLabel}>{g.label}</div>
             <div className={styles.cellValue}>{g.value}{g.unit && !['mode', 'yes/no', 'IST HH:MM', 'block'].includes(g.unit) ? ` ${g.unit}` : ''}</div>
             <div className={styles.cellMeaning}>{g.meaning}</div>
+            <div className={styles.small}>{ENFORCEMENT_LABEL[g.enforcement] || 'enforcement unknown'}</div>
           </div>
         ))}
       </div>
@@ -54,7 +55,7 @@ export function RulesAndLimitsView({ data, query = '', group = 'all', onQuery = 
   return (
     <section className={styles.wrap} aria-label="Rules and limits">
       <h2 className={styles.title}>Rules &amp; limits</h2>
-      <p className={styles.sub}>Every setting that matters, in plain words, with who decides it and how it is changed. Nothing is hidden: a new setting cannot be added without appearing here.</p>
+      <p className={styles.sub}>Every setting that matters, in plain words, with who decides it, how it is changed and whether any code actually uses it. Every registered setting is listed; the Enforcement column says whether code reads it. A setting marked NOT enforced is not a protection.</p>
       <div className={styles.banner} role="note">{data?.notice || READ_ONLY_BANNER}</div>
       <Glance items={data?.glance} />
       <ChangedList rows={data?.changed_since_last_release} />
@@ -74,13 +75,13 @@ export function RulesAndLimitsView({ data, query = '', group = 'all', onQuery = 
           <h3 className={styles.groupTitle}>{g.title}</h3>
           <p className={styles.groupBlurb}>{g.blurb}</p>
           <table className={styles.table}>
-            <thead><tr><th className={styles.name}>Setting and meaning</th><th className={styles.value}>Value now</th><th className={styles.status}>Status, decided by, how to change</th></tr></thead>
+            <thead><tr><th className={styles.name}>Setting and meaning</th><th className={styles.value}>Value now</th><th className={styles.status}>Enforcement, decided by, how to change</th></tr></thead>
             <tbody>
               {g.rows.map((r) => (
                 <tr key={r.id}>
                   <td className={styles.name}>{r.label}<div className={styles.meaning}>{r.meaning}</div>{r.note ? <div className={styles.small}>{r.note}</div> : null}</td>
                   <td className={styles.value}>{r.display}{r.unit && ['rupees', 'minutes', 'seconds', 'percent', 'days', 'trades', 'GB', 'MB', 'sessions'].includes(r.unit) && r.value !== null && typeof r.value !== 'object' ? ` ${r.unit}` : ''}<div className={styles.small}>{r.origin}; usual range {r.range}</div></td>
-                  <td className={styles.status}><Chips row={r} /><div className={styles.small}>Decided by {r.decided_by === 'USER' ? 'you' : 'the architect'} &middot; {r.risk_class.toLowerCase().replace('_', ' ')}</div><div className={styles.small}>{r.how_to_change}</div><div className={`${styles.small} ${styles.where}`}>{r.where}</div></td>
+                  <td className={styles.status}><Chips row={r} /><div className={styles.small}>Decided by {decidedByLabel(r)} &middot; {r.risk_class.toLowerCase().replace('_', ' ')}</div><div className={styles.small}>Read by code: {readByCode(r) || 'unknown'}</div>{r.enforcement_evidence ? <div className={styles.small}>{r.enforcement_evidence}</div> : null}<div className={styles.small}>{r.how_to_change}</div><div className={`${styles.small} ${styles.where}`}>{r.where}</div></td>
                 </tr>
               ))}
             </tbody>

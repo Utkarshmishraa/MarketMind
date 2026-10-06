@@ -3,9 +3,12 @@ import {researchTiming,mergeStories,researchRows} from '../lib/market-display';
 describe('research presentation does not approve entries',()=>{
   const now=new Date('2026-10-02T06:00:00Z');
   it('never treats an old or untimed trigger as a buy-now',()=>{
-    expect(researchTiming({status:'TRIGGERED'},null,now).label).toContain('DO NOT CHASE');
-    expect(researchTiming({status:'TRIGGERED'},'2026-10-01',now).stale).toBe(true);
-    expect(researchTiming({status:'TRIGGERED',entry_at:'2026-10-02T05:59:00Z'},null,now).label).toContain('VERIFY');
+    expect(researchTiming({status:'TRIGGERED'},null,now).label).toBe('UNTIMED · DO NOT CHASE');
+    expect(researchTiming({status:'TRIGGERED'},'2026-10-01',now)).toMatchObject({stale:true,label:'TRIGGERED 1 Oct · DO NOT CHASE'});
+    // a real timestamp is shown, never called "untimed"; a fresh trigger carries no caveat
+    expect(researchTiming({status:'TRIGGERED',entry_at:'2026-10-02T05:30:00Z'},null,now).label).toBe('TRIGGERED 11:00 · DO NOT CHASE');
+    expect(researchTiming({status:'TRIGGERED',entry_at:'2026-10-01T05:30:00Z'},null,now).label).toBe('TRIGGERED 1 Oct 11:00 · DO NOT CHASE');
+    expect(researchTiming({status:'TRIGGERED',entry_at:'2026-10-02T05:59:00Z'},null,now).label).toBe('TRIGGERED 11:29');
   });
   it('watch is not entered; stop/partial profit is an exit review',()=>{
     expect(researchTiming({status:'APPROACHING'},'2026-10-02',now).label).toContain('NOT ENTERED');

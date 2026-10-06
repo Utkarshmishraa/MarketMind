@@ -18,15 +18,24 @@
     if (!c) return null;
     return c.status === 'PASS' ? 'pass' : c.status === 'FAIL' ? 'warn' : 'unknown';
   };
-  function backtestFacts(item) {
+  // T-363 (S-014, X6a): "pass" means the history SUPPORTS the setup (n at least the configured minimum AND an after-cost
+  // expectancy that is not negative). Presence of a backtest is not evidence. Anything else is a warning that names the sign.
+  const DEFAULT_MIN_N = 30;   // config/risk.yaml backtest_gate.min_trades; the host passes the live value as limits.backtest_min_trades
+  function backtestFacts(item, minN) {
+    const need = num(minN) && minN > 0 ? minN : DEFAULT_MIN_N;
     const b = item && item.backtest;
     if (!b || typeof b !== 'object') return {status: 'unknown', detail: 'No backtest block on this card.'};
     const layers = b.layers || {};
     const key = b.primary || Object.keys(layers)[0];
     const dev = key && layers[key] && layers[key].symbol && layers[key].symbol.development;
-    if (!dev || !num(dev.n) || dev.n <= 0) return {status: 'warn', detail: 'No backtest evidence for this symbol and setup.'};
+    if (!dev || !num(dev.n) || dev.n <= 0) return {status: 'warn', detail: 'Evidence: insufficient. No backtest evidence for this symbol and setup.'};
     const rate = num(dev.t1_rate) ? `, Target 1 first ${Math.round(dev.t1_rate * 100)}%` : '';
-    return {status: 'pass', detail: `n ${dev.n}${rate}${dev.n < 30 ? ' (small sample)' : ''}`};
+    const exp = num(dev.expectancy_rupees) ? `, ${dev.expectancy_rupees < 0 ? '-' : '+'}Rs ${Math.abs(Math.round(dev.expectancy_rupees)).toLocaleString('en-IN')} per lot after costs` : ', expectancy after costs unavailable';
+    const facts = `n ${dev.n}${rate}${exp}`;
+    if (num(dev.expectancy_rupees) && dev.expectancy_rupees < 0) return {status: 'warn', detail: `Evidence: negative. LOSES MONEY in MIA's own backtest (${facts}).`};
+    if (dev.n < need) return {status: 'warn', detail: `Evidence: insufficient. ${facts} (small sample: fewer than the ${need} trades required)`};
+    if (!num(dev.expectancy_rupees)) return {status: 'warn', detail: `Evidence: insufficient. ${facts}`};
+    return {status: 'pass', detail: `Evidence: not negative after costs (still unproven). ${facts}`};
   }
   function evaluateChecklist(ctx) {
     const item = ctx.item || {}, lv = ctx.levels || {}, lim = ctx.limits || {};
@@ -44,7 +53,7 @@
     const q = item.liquidity && item.liquidity.verdict ? String(item.liquidity.verdict).toUpperCase() : '';
     out.quote = !q ? {status: 'unknown', detail: 'No live quote on this card.'}
       : {status: q === 'OK' ? 'pass' : 'warn', detail: `Quote ${q.replaceAll('_', ' ')}${num(item.liquidity.spread_pct) ? ` · spread ${item.liquidity.spread_pct.toFixed(2)}%` : ''}`};
-    out.backtest = backtestFacts(item);
+    out.backtest = backtestFacts(item, lim.backtest_min_trades);
     const gate = (name, label) => { const s = gateCheck(item, name); return {status: s || 'unknown', detail: s ? `Risk gate: ${label} ${s === 'pass' ? 'clear' : s === 'warn' ? 'failed' : 'unavailable'}` : `${label}: no risk-gate result on this card.`}; };
     out.quiet_window = gate('opening_window', 'opening window');
     out.last_entry = gate('last_entry_time', 'last entry time');

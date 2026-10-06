@@ -1,0 +1,535 @@
+"""Exchange session schedule: the single reader of mia/config/session_schedule.yaml (T-360, decision D-003).
+
+Every MIA service asks THIS module when the market opens, when continuous trading ends for a segment, when the
+official close is known and whether a day is verified. Nothing else may hard-code 15:30 / 375 minutes.
+
+Standalone on purpose (like signal_mode.py): standard library only, no imports from orchestrator, signal_engine,
+insight_data, trade_tracker or athena, so every service can use it without importing another service's package.
+Services that run with the mia root on PYTHONPATH ``import market_schedule``; Athena (whose PYTHONPATH does not
+contain the mia root) loads this same file by path (see ``athena/.../market_state_service.py``).
+
+Behaviour:
+  * Effective-dated eras: a date uses the era whose [valid_from, valid_to] covers it, so a replay of a session
+    before 3 Aug 2026 keeps the pre-CAS timings and later sessions use the CAS timings.
+  * Fail closed: a missing/unparsable file, a date with no era, a year with no verified holiday list or a pending
+    special session gives state UNVERIFIED (callers stop NEW alerts and show it in health/status).
+  * ``check_observed`` compares observed last-bar times with the schedule and returns contradictions
+    (data-contradicts-schedule alert), which is how an unannounced or missed change is caught within a day.
+"""
+from __future__ import annotations
+
+import json
+import os
+import re
+from dataclasses import dataclass, field
+from datetime import date, datetime, time, timedelta, timezone
+from pathlib import Path
+from typing import Any, Iterable
+
+IST = timezone(timedelta(hours=5, minutes=30), "IST")
+SEGMENTS = ("CM_CAS", "CM_NONCAS", "FO", "INDEX")
+SCHEDULE_ENV = "MIA_SESSION_SCHEDULE_FILE"
+DEFAULT_PATH = Path(__file__).resolve().parent / "config" / "session_schedule.yaml"
+
+OPEN, HOLIDAY, WEEKEND, UNVERIFIED = "OPEN", "HOLIDAY", "WEEKEND", "UNVERIFIED"
+
+
+class ScheduleError(ValueError):
+    pass
+
+
+# --- minimal YAML subset reader (block maps, block lists, flow lists of scalars, quoted scalars, comments) -----
+def _strip_comment(line: str) -> str:
+    quote = None
+    for i, ch in enumerate(line):
+        if quote:
+            if ch == quote:
+                quote = None
+        elif ch in "\"'":
+            quote = ch
+        elif ch == "#" and (i == 0 or line[i - 1] in " \t"):
+            return line[:i]
+    return line
+
+
+def _split_flow(text: str) -> list[str]:
+    parts, cur, quote = [], "", None
+    for ch in text:
+        if quote:
+            cur += ch
+            if ch == quote:
+                quote = None
+        elif ch in "\"'":
+            quote = ch
+            cur += ch
+        elif ch == ",":
+            parts.append(cur)
+            cur = ""
+        else:
+            cur += ch
+    if cur.strip():
+        parts.append(cur)
+    return [p.strip() for p in parts]
+
+
+def _scalar(text: str) -> Any:
+    s = text.strip()
+    if s.startswith("[") and s.endswith("]"):
+        inner = s[1:-1].strip()
+        return [_scalar(p) for p in _split_flow(inner)] if inner else []
+    if s.startswith('"') and s.endswith('"') and len(s) >= 2:
+        return json.loads(s)
+    if s.startswith("'") and s.endswith("'") and len(s) >= 2:
+        return s[1:-1].replace("''", "'")
+    if s in ("", "~", "null", "Null", "NULL"):
+        return None
+    if s in ("true", "True", "TRUE"):
+        return True
+    if s in ("false", "False", "FALSE"):
+        return False
+    if re.fullmatch(r"[-+]?\d+", s):
+        return int(s)
+    if re.fullmatch(r"[-+]?\d+\.\d*", s):
+        return float(s)
+    if s[0] in "{&*!|>%@`":
+        raise ScheduleError(f"unsupported YAML construct: {s[:30]!r}")
+    return s
+
+
+_KEY = re.compile(r"^([A-Za-z0-9_.\-]+):(?:\s+(.*))?$")
+
+
+def parse_yaml_subset(text: str) -> Any:
+    lines = []
+    for raw in text.splitlines():
+        body = _strip_comment(raw).rstrip()
+        if not body.strip():
+            continue
+        if "\t" in body[: len(body) - len(body.lstrip())]:
+            raise ScheduleError("tabs are not allowed for indentation")
+        lines.append((len(body) - len(body.lstrip(" ")), body.strip()))
+    if not lines:
+        return None
+    value, i = _block(lines, 0, lines[0][0])
+    if i != len(lines):
+        raise ScheduleError(f"unexpected indentation near: {lines[i][1][:40]!r}")
+    return value
+
+
+def _is_item(text: str) -> bool:
+    return text == "-" or text.startswith("- ")
+
+
+def _block(lines, i, indent):
+    if _is_item(lines[i][1]):
+        return _sequence(lines, i, indent)
+    return _mapping(lines, i, indent)
+
+
+def _sequence(lines, i, indent):
+    out = []
+    while i < len(lines) and lines[i][0] == indent and _is_item(lines[i][1]):
+        item = lines[i][1][1:].strip()
+        if not item:
+            if i + 1 >= len(lines) or lines[i + 1][0] <= indent:
+                out.append(None)
+                i += 1
+            else:
+                val, i = _block(lines, i + 1, lines[i + 1][0])
+                out.append(val)
+        elif _KEY.match(item) and not item.startswith(("\"", "'", "[")):
+            sub = [(indent + 2, item)]
+            j = i + 1
+            while j < len(lines) and lines[j][0] > indent:
+                sub.append(lines[j])
+                j += 1
+            val, k = _mapping(sub, 0, indent + 2)
+            if k != len(sub):
+                raise ScheduleError(f"bad list item near: {item[:40]!r}")
+            out.append(val)
+            i = j
+        else:
+            out.append(_scalar(item))
+            i += 1
+    return out, i
+
+
+def _mapping(lines, i, indent):
+    out: dict = {}
+    while i < len(lines) and lines[i][0] == indent and not _is_item(lines[i][1]):
+        m = _KEY.match(lines[i][1])
+        if not m:
+            raise ScheduleError(f"expected 'key: value' near: {lines[i][1][:40]!r}")
+        key, rest = m.group(1), m.group(2)
+        if key in out:
+            raise ScheduleError(f"duplicate key {key!r}")
+        i += 1
+        if rest is not None and rest.strip():
+            out[key] = _scalar(rest)
+        elif i < len(lines) and lines[i][0] > indent:
+            out[key], i = _block(lines, i, lines[i][0])
+        elif i < len(lines) and lines[i][0] == indent and _is_item(lines[i][1]):
+            out[key], i = _sequence(lines, i, indent)
+        else:
+            out[key] = None
+    if i < len(lines) and lines[i][0] > indent:
+        raise ScheduleError(f"unexpected indentation near: {lines[i][1][:40]!r}")
+    return out, i
+
+
+# --- schedule model -----------------------------------------------------------------------------------------
+def _hm(value: Any) -> time:
+    if not isinstance(value, str) or not re.fullmatch(r"\d{2}:\d{2}", value):
+        raise ScheduleError(f"time must be a quoted 'HH:MM' string, got {value!r}")
+    return time(int(value[:2]), int(value[3:]))
+
+
+def _day(value: Any) -> date:
+    if not isinstance(value, str):
+        raise ScheduleError(f"date must be a quoted 'YYYY-MM-DD' string, got {value!r}")
+    return date.fromisoformat(value)
+
+
+def _window(value: Any) -> tuple[time, time]:
+    if not (isinstance(value, list) and len(value) == 2):
+        raise ScheduleError(f"window must be [start, end], got {value!r}")
+    start, end = _hm(value[0]), _hm(value[1])
+    if not start < end:
+        raise ScheduleError(f"window start must be before end: {value!r}")
+    return start, end
+
+
+def _minutes(a: time, b: time) -> int:
+    return (b.hour * 60 + b.minute) - (a.hour * 60 + a.minute)
+
+
+@dataclass(frozen=True)
+class Era:
+    id: str
+    valid_from: date
+    valid_to: date | None
+    verified_on: str | None
+    sources: tuple[str, ...]
+    circulars: tuple[str, ...]
+    index_option_expiry_instant: time
+    segments: dict
+
+    def covers(self, day: date) -> bool:
+        return self.valid_from <= day and (self.valid_to is None or day <= self.valid_to)
+
+
+@dataclass(frozen=True)
+class DayStatus:
+    day: date
+    state: str                     # OPEN | HOLIDAY | WEEKEND | UNVERIFIED
+    reasons: tuple[str, ...]
+    era_id: str | None
+    sources: tuple[str, ...] = ()
+
+    @property
+    def verified(self) -> bool:
+        return self.state != UNVERIFIED
+
+    def as_dict(self) -> dict:
+        return {"date": self.day.isoformat(), "state": self.state, "verified": self.verified,
+                "reasons": list(self.reasons), "era": self.era_id, "sources": list(self.sources)}
+
+
+def _parse_era(raw: dict) -> Era:
+    segs = raw.get("segments") or {}
+    unknown = set(segs) - set(SEGMENTS)
+    if unknown:
+        raise ScheduleError(f"era {raw.get('id')}: unknown segments {sorted(unknown)}")
+    parsed: dict = {}
+    for name, body in segs.items():
+        body = body or {}
+        seg = {"continuous": _window(body.get("continuous"))}
+        for key in ("preopen", "auction", "postclose", "frozen"):
+            if body.get(key) is not None:
+                seg[key] = _window(body[key])
+        for key in ("official_close_known_at", "trade_modification_end"):
+            if body.get(key) is not None:
+                seg[key] = _hm(body[key])
+        seg["close_method"] = body.get("close_method")
+        seg["auction_phases"] = {k: _window(v) for k, v in (body.get("auction_phases") or {}).items()}
+        parsed[name] = seg
+    missing = set(SEGMENTS) - set(parsed)
+    if missing:
+        raise ScheduleError(f"era {raw.get('id')}: missing segments {sorted(missing)}")
+    valid_to = raw.get("valid_to")
+    era = Era(id=str(raw.get("id") or ""), valid_from=_day(raw.get("valid_from")),
+              valid_to=_day(valid_to) if valid_to is not None else None,
+              verified_on=raw.get("verified_on"), sources=tuple(raw.get("sources") or ()),
+              circulars=tuple(raw.get("circulars") or ()),
+              index_option_expiry_instant=_hm(raw.get("index_option_expiry_instant")), segments=parsed)
+    if not era.id:
+        raise ScheduleError("era without id")
+    if era.valid_to is not None and era.valid_to < era.valid_from:
+        raise ScheduleError(f"era {era.id}: valid_to before valid_from")
+    return era
+
+
+@dataclass
+class Schedule:
+    eras: tuple[Era, ...] = ()
+    holidays: dict = field(default_factory=dict)        # year -> set of ISO dates (verified years only)
+    pending_special: frozenset = frozenset()
+    holiday_sources: tuple[str, ...] = ()
+    errors: tuple[str, ...] = ()
+    path: str = ""
+
+    # ---- lookups ----
+    def era_for(self, day: date) -> Era | None:
+        for era in self.eras:
+            if era.covers(day):
+                return era
+        return None
+
+    def _seg(self, day: date, segment: str) -> dict | None:
+        if segment not in SEGMENTS:
+            raise ValueError(f"unknown segment {segment!r}")
+        era = self.era_for(day)
+        return era.segments[segment] if era else None
+
+    def window(self, day: date, segment: str, phase: str = "continuous") -> tuple[time, time] | None:
+        """[start, end) of a phase for that day's era, or None (no era / phase not defined)."""
+        seg = self._seg(day, segment)
+        return seg.get(phase) if seg else None
+
+    def open_time(self, day: date, segment: str) -> time | None:
+        w = self.window(day, segment)
+        return w[0] if w else None
+
+    def close_time(self, day: date, segment: str) -> time | None:
+        """End (exclusive) of CONTINUOUS trading for the segment on that day."""
+        w = self.window(day, segment)
+        return w[1] if w else None
+
+    def last_bar_open(self, day: date, segment: str) -> time | None:
+        """Open time of the last continuous-session 1-minute bar."""
+        c = self.close_time(day, segment)
+        return (datetime.combine(day, c) - timedelta(minutes=1)).time() if c else None
+
+    def session_minutes(self, day: date, segment: str) -> int | None:
+        w = self.window(day, segment)
+        return _minutes(*w) if w else None
+
+    def trading_window(self, day: date) -> tuple[time, time] | None:
+        """[earliest continuous open, latest end of continuous trading or closing auction] over all segments: the
+        span in which a user's fill can be valid (CAS era 09:15-15:40: F&O trades to 15:40; pre-CAS 09:15-15:30)."""
+        era = self.era_for(day)
+        if era is None:
+            return None
+        starts, ends = [], []
+        for seg in era.segments.values():
+            starts.append(seg["continuous"][0])
+            ends.append(seg["continuous"][1])
+            if "auction" in seg:
+                ends.append(seg["auction"][1])
+        return min(starts), max(ends)
+
+    def official_close_known_at(self, day: date, segment: str) -> time | None:
+        seg = self._seg(day, segment)
+        return seg.get("official_close_known_at") if seg else None
+
+    def index_option_expiry_instant(self, day: date) -> time | None:
+        era = self.era_for(day)
+        return era.index_option_expiry_instant if era else None
+
+    def at(self, day: date, t: time | None) -> datetime | None:
+        return datetime.combine(day, t, IST) if t is not None else None
+
+    def in_continuous(self, ts: datetime, segment: str) -> bool:
+        ist = ts.astimezone(IST) if ts.tzinfo else ts
+        w = self.window(ist.date(), segment)
+        if not w:
+            return False
+        t = ist.time().replace(tzinfo=None)
+        return w[0] <= t < w[1]
+
+    def minutes_before_close(self, day: date, segment: str, minutes: int) -> time | None:
+        """Anchor helper: e.g. 'last new entry = 30 minutes before the F&O stock continuous close'."""
+        c = self.close_time(day, segment)
+        return (datetime.combine(day, c) - timedelta(minutes=int(minutes))).time() if c else None
+
+    # ---- verification ----
+    def status(self, day: date) -> DayStatus:
+        reasons = list(self.errors)
+        era = self.era_for(day)
+        if era is None:
+            reasons.append(f"no session schedule row covers {day.isoformat()}")
+        elif not era.verified_on or not era.sources:
+            reasons.append(f"schedule era {era.id} has no verified_on/sources")
+        if day.year not in self.holidays:
+            reasons.append(f"holiday calendar not verified for {day.year}")
+        if day.isoformat() in self.pending_special:
+            reasons.append(f"special session {day.isoformat()} has timings pending")
+        era_id = era.id if era else None
+        sources = (era.sources if era else ()) + self.holiday_sources
+        if reasons:
+            return DayStatus(day, UNVERIFIED, tuple(reasons), era_id, sources)
+        if day.weekday() >= 5:
+            return DayStatus(day, WEEKEND, (), era_id, sources)
+        if day.isoformat() in self.holidays[day.year]:
+            return DayStatus(day, HOLIDAY, (), era_id, sources)
+        return DayStatus(day, OPEN, (), era_id, sources)
+
+    def is_trading_day(self, day: date) -> bool | None:
+        """True/False on a verified day, None when UNVERIFIED (callers fail closed for new alerts)."""
+        st = self.status(day)
+        return None if st.state == UNVERIFIED else st.state == OPEN
+
+    def health(self, now: datetime | None = None) -> dict:
+        now_ist = (now or datetime.now(timezone.utc)).astimezone(IST)
+        st = self.status(now_ist.date())
+        era = self.era_for(now_ist.date())
+        out = st.as_dict()
+        out.update({"schedule_file": self.path, "new_alerts_allowed": st.state != UNVERIFIED,
+                    "verified_on": era.verified_on if era else None,
+                    "circulars": list(era.circulars) if era else []})
+        if era:
+            out["segments"] = {name: {"continuous": [s["continuous"][0].strftime("%H:%M"),
+                                                     s["continuous"][1].strftime("%H:%M")],
+                                      "close_method": s.get("close_method")}
+                               for name, s in era.segments.items()}
+        return out
+
+    def check_observed(self, observations: Iterable[dict], tolerance_minutes: int = 0) -> list[dict]:
+        """Data-vs-schedule monitor. Each observation: {symbol, segment, date (date|ISO), last_bar_open
+        ('HH:MM'|time)} and optionally ``bars`` (count of continuous-session 1m bars). Returns one HIGH
+        contradiction per observation whose last bar (or bar count) disagrees with that day's schedule.
+        A bar AFTER the scheduled close, or a full-day series ending early, both mean the schedule (or the data)
+        is wrong; neither is ever 'fixed' silently."""
+        out = []
+        for ob in observations:
+            day = ob["date"] if isinstance(ob["date"], date) else date.fromisoformat(str(ob["date"]))
+            seg = ob.get("segment") or "CM_CAS"
+            last = ob["last_bar_open"]
+            last = last if isinstance(last, time) else _hm(str(last))
+            expected = self.last_bar_open(day, seg)
+            base = {"severity": "HIGH", "code": "DATA_CONTRADICTS_SCHEDULE", "symbol": ob.get("symbol"),
+                    "segment": seg, "date": day.isoformat()}
+            if expected is None:
+                out.append({**base, "reason": "no schedule row for this date",
+                            "observed_last_bar": last.strftime("%H:%M"), "expected_last_bar": None})
+                continue
+            diff = _minutes(expected, last)
+            if abs(diff) > int(tolerance_minutes):
+                era = self.era_for(day)
+                out.append({**base, "observed_last_bar": last.strftime("%H:%M"),
+                            "expected_last_bar": expected.strftime("%H:%M"), "era": era.id if era else None,
+                            "reason": ("bars after the scheduled continuous close" if diff > 0
+                                       else "series ends before the scheduled continuous close")})
+                continue
+            bars = ob.get("bars")
+            want = self.session_minutes(day, seg)
+            if bars is not None and want is not None and int(bars) > want:
+                out.append({**base, "observed_bars": int(bars), "expected_bars": want,
+                            "reason": "more 1m bars than the scheduled continuous session"})
+        return out
+
+
+_ANCHOR = re.compile(r"^(CM_CAS|CM_NONCAS|FO|INDEX)\.(open|close|official_close)(?:\s*([+-])\s*(\d{1,3})m)?$")
+
+
+def is_anchor(value: Any) -> bool:
+    return isinstance(value, str) and bool(_ANCHOR.match(value.strip()))
+
+
+def resolve_time(value: Any, day: date, schedule: Schedule | None = None) -> time | None:
+    """A config time: either a fixed 'HH:MM' (a policy literal) or a schedule anchor such as 'FO.close',
+    'CM_CAS.close-30m' or 'CM_CAS.official_close+5m', resolved for ``day``'s era. None when the anchor's era/segment
+    is missing (callers fail closed). Raises ScheduleError for anything else."""
+    text = str(value).strip()
+    m = _ANCHOR.match(text)
+    if not m:
+        return _hm(text)
+    sched = schedule or load()
+    seg, what, sign, mins = m.groups()
+    base = {"open": sched.open_time, "close": sched.close_time,
+            "official_close": sched.official_close_known_at}[what](day, seg)
+    if base is None:
+        return None
+    delta = int(mins or 0) * (-1 if sign == "-" else 1)
+    return (datetime.combine(day, base) + timedelta(minutes=delta)).time()
+
+
+def option_expiry_at(expiry: date, schedule: Schedule | None = None) -> datetime:
+    """Pricing instant of an option expiring on ``expiry`` (variance clock end; settlement value fixed by the close)."""
+    t = (schedule or load()).index_option_expiry_instant(expiry)
+    if t is None:
+        raise ScheduleError(f"no session schedule row covers {expiry.isoformat()}")
+    return datetime.combine(expiry, t, IST)
+
+
+def _read_calendar(path: Path) -> tuple[dict, frozenset, tuple[str, ...], list[str]]:
+    errors: list[str] = []
+    try:
+        cal = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, ValueError) as exc:
+        return {}, frozenset(), (), [f"holiday calendar unreadable: {type(exc).__name__}"]
+    years: dict = {}
+    if cal.get("sources") and isinstance(cal.get("year"), int):
+        years[cal["year"]] = set(cal.get("holidays") or [])
+    for y in cal.get("years") or []:          # optional multi-year form: [{year, holidays, sources}]
+        if isinstance(y, dict) and isinstance(y.get("year"), int) and y.get("sources"):
+            years[y["year"]] = set(y.get("holidays") or [])
+    for y, days in years.items():
+        bad = [d for d in days if not str(d).startswith(f"{y}-")]
+        if bad:
+            errors.append(f"holiday list {y} contains dates of another year: {bad[:3]}")
+    pending = frozenset(cal.get("special_sessions_pending_times") or [])
+    return years, pending, tuple(cal.get("sources") or ()), errors
+
+
+def parse_schedule(text: str, calendar_path: Path | None = None, path: str = "") -> Schedule:
+    try:
+        raw = parse_yaml_subset(text) or {}
+        if raw.get("schema_version") != 1:
+            raise ScheduleError(f"unsupported schema_version {raw.get('schema_version')!r}")
+        eras = tuple(sorted((_parse_era(e) for e in raw.get("eras") or []), key=lambda e: e.valid_from))
+        if not eras:
+            raise ScheduleError("no eras")
+        for a, b in zip(eras, eras[1:]):
+            if a.valid_to is None or a.valid_to >= b.valid_from:
+                raise ScheduleError(f"eras {a.id} and {b.id} overlap")
+            if a.valid_to + timedelta(days=1) != b.valid_from:
+                raise ScheduleError(f"gap between eras {a.id} and {b.id}")
+    except (ScheduleError, ValueError, KeyError, TypeError, AttributeError) as exc:
+        return Schedule(errors=(f"session schedule invalid: {exc}",), path=path)
+    cal_name = raw.get("holiday_calendar") or "market_calendar.json"
+    cal_path = calendar_path or (Path(path).parent / cal_name if path else DEFAULT_PATH.parent / cal_name)
+    years, pending, cal_sources, errors = _read_calendar(cal_path)
+    return Schedule(eras=eras, holidays=years, pending_special=pending,
+                    holiday_sources=tuple(raw.get("holiday_sources") or ()) or cal_sources,
+                    errors=tuple(errors), path=path)
+
+
+def default_path() -> Path:
+    env = os.environ.get(SCHEDULE_ENV)
+    return Path(env) if env else DEFAULT_PATH
+
+
+_CACHE: dict = {}
+
+
+def load(path: Path | str | None = None, calendar_path: Path | str | None = None) -> Schedule:
+    """Parse the schedule (cached by file path + mtimes). Never raises: problems yield an UNVERIFIED schedule."""
+    p = Path(path) if path else default_path()
+    try:
+        text = p.read_text(encoding="utf-8")
+        mtime = p.stat().st_mtime_ns
+    except OSError as exc:
+        return Schedule(errors=(f"session schedule unreadable: {type(exc).__name__}",), path=str(p))
+    cal = Path(calendar_path) if calendar_path else None
+    try:
+        cal_m = (cal or p.parent / "market_calendar.json").stat().st_mtime_ns
+    except OSError:
+        cal_m = None
+    key = (str(p), mtime, str(cal), cal_m)
+    hit = _CACHE.get(key)
+    if hit is None:
+        hit = parse_schedule(text, cal, str(p))
+        _CACHE.clear()
+        _CACHE[key] = hit
+    return hit

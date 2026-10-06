@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+import asyncio
+import dataclasses
 import logging
 from datetime import datetime, timedelta, timezone
 from typing import Any
@@ -22,6 +24,28 @@ from orchestrator.storage import Repository, utc_iso
 from orchestrator.replay import broader_context
 
 _log = logging.getLogger(__name__)
+
+# D-007 / T-370 (audit L-001, H-008; call-graph proof in docs/designs/T-362.md): the NIFTY pipeline can NEVER produce
+# ALERT_CE / ALERT_PE. (1) ForecastEngine.evaluate never sets ENTRY_TRIGGERED (only contracts.py defines it and
+# engine._map_decision reads it); (2) this module passes option_stop=None / option_target_1=None, so the RiskEngine
+# always blocks OPTION_STOP_UNAVAILABLE / OPTION_TARGET_UNAVAILABLE; (3) nothing produces analysis["trade_setup"].
+# The ALERT hand-off chain downstream (engine.py ALERT branch, handoff.tracked_setup, storage tracker_handoffs,
+# api.deliver_handoffs, release ALERT gate, evidence_image entry plan) is therefore DISABLED BY CONSTRUCTION. This
+# flag names that state; nothing may set it True without implementing and testing an option plan first.
+NIFTY_ALERT_PATH_ENABLED = False
+
+
+# T-364 (D-002, audit A-001/C-002/H-005): the pipeline reads the NIFTY 50 INDEX token; an index has no traded volume
+# (Kite index candles and ticks carry none), so VWAP and its bands are UNAVAILABLE by definition, also if a data source
+# ever reports a volume. Every consumer treats None explicitly: regime price_vs_vwap = UNAVAILABLE (no vote), the
+# direction VWAP weight is not scored and not redistributed (DirectionEvidence.unavailable_factors), the forecast
+# invalidation reports its fallback basis, and no VWAP level is tracked. A futures-VWAP proxy is NOT implemented (P2).
+INDEX_VWAP_STATUS = "UNAVAILABLE: index has no traded volume"
+
+
+def _without_index_vwap(tech):
+    return dataclasses.replace(tech, vwap=None, vwap_upper_1=None, vwap_lower_1=None, vwap_upper_2=None,
+                               vwap_lower_2=None)
 
 
 def _nifty_token() -> int:
@@ -78,7 +102,7 @@ async def run_analysis(
     candle_manager.update(candles_5m, "5m")
 
     # Indicators use only confirmed closed candles (no live partial candle)
-    closed = candle_manager.latest_closed("5m", 300)
+    closed = candle_manager.closed_history("5m")   # T-369 (C-001): whole retained history, continuous EMA, no re-seed
     if len(closed) < 5:
         return _unavailable("Insufficient closed candles for analysis")
 
@@ -90,6 +114,7 @@ async def run_analysis(
     tech = compute_snapshot(closed, "NIFTY", session_candles=session_candles)
     if tech is None:
         return _unavailable("Not enough candle data to compute indicators")
+    tech = _without_index_vwap(tech)
 
     # Update named levels from the current session's candles
     if session_candles:
@@ -109,6 +134,7 @@ async def run_analysis(
         "timestamp": tech.timestamp.isoformat(),
         "close": tech.close,
         "vwap": tech.vwap,
+        "vwap_status": INDEX_VWAP_STATUS,
         "vwap_upper_1": tech.vwap_upper_1,
         "vwap_lower_1": tech.vwap_lower_1,
         "vwap_upper_2": tech.vwap_upper_2,
@@ -130,10 +156,11 @@ async def run_analysis(
         "candle_count": tech.candle_count,
         "sufficient_data": tech.sufficient_data,
     }
-    repo.save_technical_snapshot(tech_dict)
+    await asyncio.to_thread(repo.save_technical_snapshot, tech_dict)   # T-374 (M-003): off the event loop
 
-    # Fetch NIFTY-50 constituent quotes for real breadth; fall back to NEUTRAL on any failure
-    breadth_signal = "NEUTRAL"
+    # Fetch NIFTY-50 constituent quotes for real breadth. T-374 (M-005): a failed batch is UNAVAILABLE, never a
+    # silent NEUTRAL; every consumer treats it as "no vote" (it is neither BULLISH nor BEARISH nor a confirmation).
+    breadth_signal = "UNAVAILABLE"
     breadth_metrics = None
     constituents = get_registry().nifty50_constituents()
     if constituents and api_key and access_token:
@@ -182,7 +209,7 @@ async def run_analysis(
         "reasons": list(regime_ev.reasons),
         "conflicts": list(regime_ev.conflicts),
     }
-    repo.save_regime_snapshot(regime_dict)
+    await asyncio.to_thread(repo.save_regime_snapshot, regime_dict)
 
     # 15m higher-timeframe regime for confluence
     higher_tf_regime: str | None = None
@@ -204,6 +231,7 @@ async def run_analysis(
             closed_15 = candle_manager.latest_closed("15m", 300)
             if len(closed_15) >= 5:
                 tech_15 = compute_snapshot(closed_15, "NIFTY", session_candles=[c for c in closed_15 if c.open_time >= session_open_utc])
+                tech_15 = _without_index_vwap(tech_15) if tech_15 is not None else None
                 if tech_15 is not None:
                     regime_15 = classify_regime(
                         close=tech_15.close,
@@ -291,10 +319,10 @@ async def run_analysis(
         breadth_signal=breadth_signal,
         provider_agreement=provider_agreement,
     )
-    repo.save_forecast(forecast.to_dict())
+    await asyncio.to_thread(repo.save_forecast, forecast.to_dict())
 
     if breadth_metrics is not None:
-        repo.save_breadth_snapshot({
+        await asyncio.to_thread(repo.save_breadth_snapshot, {
             "instrument": "NIFTY50_CONSTITUENTS",
             "total": breadth_metrics.total_constituents,
             "advancers": breadth_metrics.advancers,
@@ -332,10 +360,11 @@ async def run_analysis(
         # contract's premium (above), its planned option stop / first target and the Kite lot size. This pipeline
         # does not build an option stop/target plan yet and never infers one, so both are None and the index
         # RiskEngine blocks with OPTION_STOP_UNAVAILABLE / OPTION_TARGET_UNAVAILABLE (fail closed).
+        # D-007 / T-370 (L-001, H-008): with NIFTY_ALERT_PATH_ENABLED False this path is a market-state card only.
         option_stop=None,
         option_target_1=None,
     )
-    # Fail closed: no Tracker configured means today's trades and losses are unknown (Codex review of T-020).
+    # T-362 / D-006: the Tracker day state now feeds only the ADVISORY risk_today meter (no entry is blocked on it).
     risk_engine.sync_daily_state(await _tracker_day_state(settings.trade_tracker_url) if settings.trade_tracker_url else None)
     risk_result = risk_engine.evaluate(risk_ctx)
     context = broader_context(closed, now)
@@ -362,6 +391,7 @@ async def run_analysis(
             "opposing_factors": list(dir_ev.opposing_factors),
             "reasons": list(dir_ev.reasons),
             "block_reasons": list(dir_ev.block_reasons),
+            "unavailable_factors": list(dir_ev.unavailable_factors),
         },
         "forecast": forecast.to_dict(),
         "risk": {
@@ -424,14 +454,15 @@ def _iso_date(value):
 
 
 async def _tracker_day_state(base_url: str) -> dict[str, Any] | None:
-    """Account-wide daily risk state from the Trade Tracker; None when it cannot be read (risk fails closed)."""
+    """Account-wide daily state from the Trade Tracker for the ADVISORY risk_today meter (T-362 / D-006: not a gate);
+    None when it cannot be read (the meter then reads unavailable)."""
     try:
         async with httpx.AsyncClient(timeout=3.0) as client:
             response = await client.get(f"{base_url.rstrip('/')}/api/tracker/risk-day")
             response.raise_for_status()
             return response.json()
     except (httpx.HTTPError, ValueError):
-        _log.warning("Trade Tracker day state unavailable; new entries blocked")
+        _log.warning("Trade Tracker day state unavailable; the advisory day meter reads unavailable")
         return None
 
 

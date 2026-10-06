@@ -39,7 +39,9 @@ class Limiter(Protocol):
 class RateLimiter:
     """Spaces calls at least ``1/calls_per_second`` apart (design: <= 2.5 calls/s)."""
 
-    def __init__(self, calls_per_second: float = 2.5, clock=time.monotonic, sleep=asyncio.sleep):
+    def __init__(self, calls_per_second: float = 2.5, clock=time.monotonic, sleep=asyncio.sleep,
+                 shared_family: str | None = None):
+        self.shared_family = shared_family
         self.interval = 1.0 / calls_per_second
         self._clock, self._sleep = clock, sleep
         self._next = 0.0
@@ -52,6 +54,9 @@ class RateLimiter:
         self.calls += 1
         if wait > 0:
             await self._sleep(wait)
+        if self.shared_family:
+            import kite_limiter     # T-374: the cross-process per-key budget (3 req/s documented for historical)
+            await kite_limiter.acquire(self.shared_family)
 
 
 def parse_kite_ts(value) -> datetime:
@@ -83,8 +88,32 @@ def _candles_to_bars(symbol: str, candles, source: str) -> List[Bar]:
     return out
 
 
+def observe_last_session(candles, upto: date) -> Optional[dict]:
+    """RAW (not session-filtered) last stored session before ``upto``: its date, the open time of its last 1m candle
+    and the candle count. Input to the data-vs-schedule check (T-360): filtered bars could never show a bar AFTER
+    the scheduled close. Scans from the end (Kite files are in time order)."""
+    day, last, n = None, None, 0
+    for c in reversed(candles or []):
+        try:
+            ts = parse_kite_ts(c[0])
+        except (ValueError, TypeError, IndexError):
+            continue
+        d = ts.date()
+        if d >= upto:
+            continue
+        if day is None:
+            day, last = d, ts
+        elif d != day:
+            break
+        last = max(last, ts)
+        n += 1
+    if day is None:
+        return None
+    return {"date": day, "last_bar_open": last.time().replace(second=0, microsecond=0), "bars": n}
+
+
 def load_minute_history(path: Path, upto: date, max_sessions: Optional[int] = None,
-                        store_root: Optional[Path] = None) -> List[Bar]:
+                        store_root: Optional[Path] = None, observe: Optional[dict] = None) -> List[Bar]:
     """1m bars from a ``replay_lab/data/minute_history/minute/<SYMBOL>.json`` file (``candles`` =
     ``[[ts,o,h,l,c,v]]``), source ``HIST``. Only sessions strictly BEFORE ``upto`` are returned (today's
     minutes come from REST/spool); ``max_sessions`` keeps the newest N sessions (bounded memory). A missing
@@ -105,6 +134,10 @@ def load_minute_history(path: Path, upto: date, max_sessions: Optional[int] = No
         if store_root is None:
             return []
         candles = []
+    if observe is not None:                       # T-360: raw last-session facts for the schedule validation
+        seen = observe_last_session(candles, upto)
+        if seen:
+            observe.update(seen)
     bars = [b for b in _candles_to_bars(symbol, candles, "HIST") if b.ts_open.date() < upto]
     if store_root is not None:
         bars = _fill_from_store(bars, Path(store_root), symbol, upto)

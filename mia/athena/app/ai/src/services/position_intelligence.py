@@ -879,7 +879,6 @@ def build_position_intelligence(
     checks += _unavailable_checks()
     evidence = decision_evidence or {}
     for category, label in (
-        ("market", "Market Regime"),
         ("sector", "Sector Relative Strength"),
         ("news", "Symbol News"),
         ("historical", "Historical Strategy Evidence"),
@@ -909,7 +908,7 @@ def build_position_intelligence(
     valuation, _   = _score_bucket(checks, {"valuation"})
     risk, _        = _score_bucket(checks, {"risk"})
     sector = float(evidence["sector"]["score"]) if evidence.get("sector") else None
-    market = float(evidence["market"]["score"]) if evidence.get("market") else None
+    market = None  # D-005: the market trend/range regime no longer feeds the health score
     news = float(evidence["news"]["score"]) if evidence.get("news") else None
     historical = float(evidence["historical"]["score"]) if evidence.get("historical") else None
     ownership = float(evidence["ownership"]["score"]) if evidence.get("ownership") else None

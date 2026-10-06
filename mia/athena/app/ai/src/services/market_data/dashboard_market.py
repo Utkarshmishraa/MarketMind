@@ -18,7 +18,26 @@ MEMBERSHIP={
     'NIFTYMIDCAP100':'ind_niftymidcap100list.csv', 'NIFTYMIDCAP150':'ind_niftymidcap150list.csv',
     'NIFTYSMALLCAP100':'ind_niftysmallcap100list.csv', 'NIFTYBANK':'ind_niftybanklist.csv',
     'NIFTYIT':'ind_niftyitlist.csv', 'NIFTYFINSERVICE':'ind_niftyfinancelist.csv',
+    # Official niftyindices.com files already used by replay_lab (nifty_total_market) and the selection universe.
+    'NIFTYSMALLCAP250':'ind_niftysmallcap250list.csv', 'NIFTYTOTALMARKET':'ind_niftytotalmarket_list.csv',
 }
+# Kite's instrument list spells some indices differently from niftyindices.com ("NIFTY SMLCAP 100", "NIFTY TOTAL MKT").
+_KITE_SPELLINGS=(('SMLCAP','SMALLCAP'),('TOTALMKT','TOTALMARKET'))
+
+
+try:  # T-374: shared per-key Kite budget; absent in a standalone checkout = no extra spacing
+    import kite_limiter as _kite_limiter
+    _kite_wait = _kite_limiter.acquire_sync
+except ImportError:  # pragma: no cover
+    def _kite_wait(family):
+        return None
+
+
+def membership_file(symbol):
+    """Official constituent file for an index named as Kite names it (tradingsymbol), or None when no verified list exists."""
+    normalized=re.sub('[^A-Z0-9]','',str(symbol or '').upper())
+    for kite,official in _KITE_SPELLINGS:normalized=normalized.replace(kite,official)
+    return MEMBERSHIP.get(normalized)
 
 
 def headers():
@@ -36,7 +55,8 @@ def catalogue(client=None):
     try:
         response=client.get('https://api.kite.trade/instruments/NSE',headers=headers());response.raise_for_status()
         rows=[{'instrument_token':int(row['instrument_token']),'provider_symbol':f"NSE:{row['tradingsymbol']}",
-            'symbol':row['tradingsymbol'],'display_name':row.get('name') or row['tradingsymbol']}
+            'symbol':row['tradingsymbol'],'display_name':row.get('name') or row['tradingsymbol'],
+            'has_members':membership_file(row['tradingsymbol']) is not None}
             for row in csv.DictReader(io.StringIO(response.text)) if row.get('segment')=='INDICES']
         if not rows: raise ValueError('No provider index catalogue')
         result={'indices':rows,'as_of':datetime.now(timezone.utc).isoformat(),'source':'KITE_INSTRUMENTS','mode':'MONITOR_ONLY'}
@@ -47,7 +67,7 @@ def catalogue(client=None):
 
 
 def members(symbol,client=None):
-    normalized=re.sub('[^A-Z0-9]','',symbol.upper());filename=MEMBERSHIP.get(normalized)
+    filename=membership_file(symbol)
     if not filename: return {'members':[],'status':'UNSUPPORTED','source':None}
     with _lock:
         cached=_cache.get(filename)
@@ -72,6 +92,7 @@ def quotes(symbols,client=None):
         raise ValueError('Invalid quote selection')
     owned=client is None; client=client or httpx.Client(timeout=8)
     try:
+        _kite_wait('quote')   # T-374: shared per-key Kite budget
         response=client.get('https://api.kite.trade/quote',headers=headers(),params=[('i',symbol) for symbol in symbols]);response.raise_for_status()
         payload=response.json()
         if payload.get('status')!='success':raise ValueError('Quote provider rejected read')

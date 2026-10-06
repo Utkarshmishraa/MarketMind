@@ -1,7 +1,7 @@
 'use client';
 
 import {
-  DASH, LEVELS_LABEL, PERSONAL_LABEL, computeTotals, displayNameOf, fmtDateTime, fmtHold, fmtInt, fmtPct, fmtPrice, fmtR, fmtRupees, isNum, toneOf,
+  DASH, LEVELS_LABEL, PERSONAL_LABEL, chargesTitle, computeTotals, outcomeLabel, displayNameOf, fmtDateTime, fmtHold, fmtInt, fmtPct, fmtPrice, fmtR, fmtRupees, isNum, toneOf,
 } from '@/lib/personal-trades';
 import CopyKiteSymbol from './CopyKiteSymbol';
 import styles from './PersonalTrades.module.css';
@@ -27,6 +27,7 @@ export default function ClosedTradesTable({ items }) {
         <th scope="col" className={styles.num}>Exit ₹</th>
         <th scope="col" className={styles.num}>Qty</th>
         <th scope="col" className={styles.num}>Gross</th>
+        <th scope="col" className={styles.num} title="Charges from config/costs.yaml: brokerage per executed order, STT, exchange, SEBI, stamp, GST. Hover a value for its breakdown.">Charges</th>
         <th scope="col" className={styles.num}>Net</th>
         <th scope="col" className={styles.num}>R</th>
         <th scope="col" className={styles.num}>Hold</th>
@@ -43,20 +44,24 @@ export default function ClosedTradesTable({ items }) {
           <td className={styles.num}>{fmtPrice(t.exit_price)}</td>
           <td className={styles.num}>{fmtInt(t.quantity)}</td>
           <td className={styles.num} data-tone={toneOf(t.gross_pnl)}>{fmtRupees(t.gross_pnl)}</td>
-          <td className={styles.num} data-tone={toneOf(t.net_pnl)}>{fmtRupees(t.net_pnl)}</td>
+          <td className={styles.num} title={chargesTitle(t.costs)}>{fmtRupees(t.costs?.total ?? null, { signed: false })}</td>
+          <td className={styles.num} data-tone={toneOf(t.net_pnl)} title={isNum(t.net_pnl) ? `Net = gross ${fmtRupees(t.gross_pnl)} − charges ${fmtRupees(t.costs?.total, { signed: false })}` : (t.net_pnl_reason || undefined)}>{fmtRupees(t.net_pnl)}</td>
           <td className={styles.num} data-tone={toneOf(t.r_multiple)}>{fmtR(t.r_multiple)}</td>
           <td className={styles.num}>{fmtHold(t.hold_minutes)}</td>
-          <td>{t.outcome || DASH}</td>
+          <td>{(() => { const o = outcomeLabel(t); return o.noStop
+            ? <span className={styles.noStop} title={o.title} data-testid="no-stop">{o.label}</span>
+            : <span title={o.title}>{o.label}</span>; })()}</td>
           <td title={LEVELS_LABEL}>{levelsText(t.levels_at_entry)}</td>
         </tr>)}
       </tbody>
       <tfoot><tr>
-        <td colSpan={6}>
+        <td colSpan={6} title={`Gross ${fmtRupees(totals.gross)} over ${totals.grossCount} trades · charges ${fmtRupees(totals.charges, { signed: false })}`}>
           {totals.count} trade{totals.count === 1 ? '' : 's'} · win rate {totals.winRate == null ? DASH : fmtPct(totals.winRate).replace(/^\+/, '')}
           {totals.priced < totals.count ? ` (of ${totals.priced} with net P&L)` : ''}
         </td>
-        <td className={styles.num}>Net</td>
-        <td className={styles.num} data-tone={toneOf(totals.net)}>{fmtRupees(totals.net)}</td>
+        <td className={styles.num} data-tone={toneOf(totals.gross)}>{fmtRupees(totals.gross)}</td>
+        <td className={styles.num}>{fmtRupees(totals.charges, { signed: false })}</td>
+        <td className={styles.num} data-tone={toneOf(totals.net)} title="Σ net of the trades with known charges">{fmtRupees(totals.net)}</td>
         <td className={styles.num} data-tone={toneOf(totals.avgR)} title="Average R-multiple">{fmtR(totals.avgR)}</td>
         <td colSpan={3}>Worst: {totals.worst ? `${totals.worst.tradingsymbol ? displayNameOf(totals.worst) : DASH} ${fmtRupees(totals.worst.net_pnl)}` : DASH}</td>
       </tr></tfoot>

@@ -2,14 +2,19 @@
 
 import Link from 'next/link';
 import { cloneElement, useCallback, useEffect, useId, useRef, useState } from 'react';
-import { addSessionNote, addSessionScreenshot, backendFetch, confirmSessionStep, getSessionNotes, getSessionToday } from '@/lib/api-client';
+import { addSessionNote, addSessionScreenshot, backendFetch, confirmSessionStep, getBatchHealth, getSessionNotes, getSessionToday } from '@/lib/api-client';
 import { orchestratorBaseUrl } from '@/lib/backend-transport';
 import PageHeader from './ui/PageHeader';
-import IconButton from './ui/IconButton';
-import ManualTradeJournal from './ManualTradeJournal';
 import styles from './SessionControl.module.css';
 import {istClock} from '@/lib/ist-format';
+import {loadSettingsOverview} from '@/lib/settings-overview';
+import {buildControls} from '@/lib/session-controls';
+import {markRefreshed, useMiaRefresh} from '@/lib/mia-refresh';
 
+// 6 Oct (UI review): Session control is the CONTROL MANAGER: one row per feature/service (state, what it affects,
+// where it is changed) plus the pre-open checklist and session evidence. Trade details live on Personal trades.
+// Every switch is READ-ONLY here: no write endpoint exists for them and none is added (lib/session-controls.js).
+// The page name, clock, market session and refresh live in the app header; this page subscribes to 'mia-refresh'.
 // One place for everything the operator does on a market day. Each action states its warning in a
 // tooltip (hover or keyboard focus, linked with aria-describedby), so nothing is clicked without knowing the effect.
 const STEPS = [
@@ -35,53 +40,18 @@ const STEPS = [
   },
 ];
 
-// Header pills: short words per state; the full detail is in the tooltip and the screen-reader text.
-const PILLS = [
-  { check: 'Zerodha session', PASS: 'Zerodha live', FAIL: 'Zerodha login needed', UNKNOWN: 'Zerodha ?' },
-  { check: 'Services', PASS: 'Services OK', FAIL: 'Service down', UNKNOWN: 'Services ?' },
-  { check: 'Trading mode SHADOW', PASS: 'SHADOW', FAIL: null, UNKNOWN: 'Mode ?' },
-  { check: 'Telegram forwarding OFF', PASS: 'Forwarding OFF', FAIL: 'Forwarding ON', UNKNOWN: 'Forwarding ?' },
-  { check: 'Session recorder', PASS: 'Recorder on', FAIL: 'Recorder stale', UNKNOWN: 'Recorder idle' },
-  { check: 'AI analysis (AIAD)', PASS: 'AI ready', FAIL: 'AI off', UNKNOWN: 'AI ?' },
-];
-
 const TONE = { PASS: 'good', FAIL: 'bad', UNKNOWN: 'warn' };
 const istTime = value => istClock(value);
-const istNow = () => istTime(Date.now());
+const SWITCH_TEXT = { on: 'ON', off: 'OFF', unknown: '?' };
 
-const istDate = value => new Date(new Date(value).getTime() + 5.5 * 3600 * 1000).toISOString().slice(0, 10);
-
-// T-195: the Orchestrator's market session (versioned NSE calendar in config/market_calendar.json) is read
-// from GET /api/orchestrator/test-mode (read-only). Returns null when unavailable: the pill then says the
-// holiday check is missing instead of guessing.
-async function getCalendarSession() {
+async function getJson(url) {
   const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), 5000);
+  const timer = setTimeout(() => controller.abort(), 6000);
   try {
-    const response = await backendFetch(`${orchestratorBaseUrl()}/api/orchestrator/test-mode`, { cache: 'no-store', signal: controller.signal });
-    if (!response.ok) return null;
-    const body = await response.json();
-    return body?.market_session && body?.as_of ? { session: String(body.market_session), date: istDate(body.as_of) } : null;
+    const response = await backendFetch(url, { cache: 'no-store', signal: controller.signal });
+    return response.ok ? await response.json() : null;
   } catch { return null; }
   finally { clearTimeout(timer); }
-}
-
-// NSE session state: the clock gives the intraday phase; the exchange calendar (when reachable, for today)
-// says whether today is a holiday or an uncertain day. The Zerodha/recorder pills show the real feed.
-function marketState(now = new Date(), calendar = null) {
-  const ist = new Date(now.getTime() + 5.5 * 3600 * 1000);
-  const day = ist.getUTCDay();
-  const minutes = ist.getUTCHours() * 60 + ist.getUTCMinutes();
-  const session = calendar && calendar.date === ist.toISOString().slice(0, 10) ? calendar.session : null;
-  if (session === 'HOLIDAY') return { label: 'Market closed (holiday)', tone: 'neutral', detail: 'NSE holiday (exchange calendar)' };
-  if (day === 0 || day === 6) return { label: 'Market closed', tone: 'neutral', detail: 'Weekend' };
-  const note = session === null ? 'holidays not checked (exchange calendar unavailable)'
-    : session === 'UNKNOWN' ? 'exchange calendar does not confirm today (unverified year or special session)'
-      : 'NSE holiday calendar checked';
-  const uncertain = session === null || session === 'UNKNOWN';
-  if (minutes >= 9 * 60 && minutes < 9 * 60 + 15) return { label: 'Pre-open', tone: 'warn', detail: `09:00-09:15 IST; ${note}` };
-  if (minutes >= 9 * 60 + 15 && minutes <= 15 * 60 + 30) return { label: 'Market open', tone: uncertain ? 'warn' : 'good', detail: `09:15-15:30 IST by the clock; ${note}` };
-  return { label: 'Market closed', tone: 'neutral', detail: `Outside 09:15-15:30 IST; ${note}` };
 }
 
 function localIso(value) {
@@ -111,19 +81,31 @@ export default function SessionControl() {
   const [noteCategory, setNoteCategory] = useState('observation');
   const [shot, setShot] = useState({ file: null, receivedAt: nowLocalValue(), symbol: '', note: '' });
   const [message, setMessage] = useState('');
-  const [market, setMarket] = useState(() => marketState());
+  const [sources, setSources] = useState({});
+  const [remoteViewer, setRemoteViewer] = useState(null);
   const fileInput = useRef(null);
 
   const load = useCallback(async () => {
     setBusy(true);
     try {
-      const [day, list] = await Promise.all([getSessionToday(), getSessionNotes()]);
-      setToday(day); setNotes(list.items || []); setError('');
+      const base = orchestratorBaseUrl();
+      const [day, list, overview, testMode, engine, batch] = await Promise.all([
+        getSessionToday(), getSessionNotes(),
+        loadSettingsOverview().catch(() => null),
+        getJson(`${base}/api/orchestrator/test-mode`),
+        getJson(`${base}/api/orchestrator/signal-engine`),
+        getBatchHealth().catch(() => null),
+      ]);
+      setToday(day); setNotes(list.items || []); setSources({ overview, testMode, engine, batch }); setError('');
+      markRefreshed();
     } catch (e) { setError(e instanceof Error ? e.message : 'Session status unavailable'); }
-    finally { setBusy(false); setMarket(marketState(new Date(), await getCalendarSession())); }
+    finally { setBusy(false); }
   }, []);
 
   useEffect(() => { load(); const t = setInterval(load, 60000); return () => clearInterval(t); }, [load]);
+  useEffect(() => setRemoteViewer(!['localhost', '127.0.0.1', '[::1]'].includes(window.location.hostname)), []);
+  useMiaRefresh(load);
+  const controls = buildControls({ ...sources, today, remoteViewer });
 
   const checks = Object.fromEntries((today?.checks || []).map(c => [c.name, c]));
   const stepStatus = s => {
@@ -135,14 +117,14 @@ export default function SessionControl() {
   };
 
   async function confirm(step) {
-    try { await confirmSessionStep(step); setMessage(`Recorded at ${istNow()} IST`); await load(); }
+    try { await confirmSessionStep(step); setMessage('Recorded'); await load(); }
     catch (e) { setMessage(e instanceof Error ? e.message : 'Could not record'); }
   }
 
   async function saveNote(event) {
     event.preventDefault();
     if (!noteText.trim()) return;
-    try { await addSessionNote(noteText.trim(), noteCategory); setNoteText(''); setMessage(`Note saved at ${istNow()} IST`); await load(); }
+    try { await addSessionNote(noteText.trim(), noteCategory); setNoteText(''); setMessage('Note saved'); await load(); }
     catch (e) { setMessage(e instanceof Error ? e.message : 'Note not saved'); }
   }
 
@@ -166,36 +148,33 @@ export default function SessionControl() {
   }
 
   const passCount = (today?.checks || []).filter(c => c.status === 'PASS').length;
-  const meta = today
-    ? `${today.date} · ${passCount}/${today.checks.length} checks pass${today.checked_at ? ` · checked ${istTime(today.checked_at)} IST` : ''}`
-    : 'Loading…';
+  const meta = today ? `${passCount}/${today.checks.length} checks pass` : 'Loading…';
 
   return <main className={styles.page}>
-    <PageHeader title="Session control" meta={meta} purpose="Is everything ready for the trading day? Start with the status pills, then the checklist below."
-      actions={<IconButton icon="refresh" label="Re-check everything (read-only)" busy={busy} onClick={load} />} />
-
-    <div className={styles.strip}>
-      <ul className={styles.pills} aria-label="Session status">
-        <li className={styles.pill} data-tone={market.tone} title={market.detail}>
-          {market.label}<span className={styles.srOnly}>: {market.detail}</span>
-        </li>
-        {PILLS.map(p => {
-          const c = checks[p.check];
-          const status = c?.status || 'UNKNOWN';
-          const label = (status === 'FAIL' && !p.FAIL) ? (c?.detail || 'Mode not SHADOW') : p[status];
-          const detail = c?.detail || (today ? 'Not reported' : 'Checking…');
-          return <li key={p.check} className={styles.pill} data-tone={TONE[status]} title={`${p.check}: ${detail}`}>
-            {label}<span className={styles.srOnly}>: {detail}</span>
-          </li>;
-        })}
-      </ul>
-      <p className={styles.notice}>Read-only: never changes mode, approvals or Telegram; never places orders.</p>
-    </div>
+    <PageHeader title="Session control" meta={meta}
+      purpose="The control manager: every feature switch with what it affects and where it is changed, then the pre-open checklist. Read-only: nothing here changes a mode, an approval or Telegram, and nothing places orders." />
 
     {error && <p role="alert" className={styles.error}>{error}</p>}
     {message && <p role="status" className={styles.message}>{message}</p>}
 
     <div className={styles.layout}>
+      <section aria-labelledby="controls-title" className={`${styles.panel} ${styles.controlsPanel}`}>
+        <h2 id="controls-title" className={styles.panelTitle}>Controls</h2>
+        <p className={styles.controlsNote}>Shown read-only: there is no safe write route for these switches in MIA yet, so each row says where it is changed.</p>
+        <ul className={styles.controls}>
+          {controls.map(c => <li key={c.id} className={styles.control} data-control={c.id}>
+            <span className={styles.switch} data-state={c.state} role="img" aria-label={`${c.name}: ${SWITCH_TEXT[c.state]} (read-only)`}
+              title="Read-only state; change it where the row says"><span className={styles.knob} />{SWITCH_TEXT[c.state]}</span>
+            <div className={styles.controlText}>
+              <strong>{c.name}{c.link ? <> · <Link href={c.link}>open</Link></> : null}</strong>
+              <span className={styles.controlValue} title={c.detail || c.value}>{c.value}</span>
+              <span className={styles.controlMeta}><b>Affects</b> {c.affects}</span>
+              <span className={styles.controlMeta}><b>Change</b> {c.change}</span>
+            </div>
+          </li>)}
+        </ul>
+      </section>
+
       <div className={styles.column}>
         <section aria-labelledby="pre-open-title" className={styles.panel}>
           <h2 id="pre-open-title" className={styles.panelTitle}>Pre-open checklist</h2>
@@ -262,10 +241,6 @@ export default function SessionControl() {
             </form>
           </details>
         </section>
-      </div>
-
-      <div className={styles.column}>
-        <ManualTradeJournal session={today?.date} />
       </div>
     </div>
   </main>;

@@ -18,20 +18,28 @@ def before(bars: list[Bar], session: date) -> list[Bar]:
     return [b for b in bars if b.session < session]
 
 
-def adx(bars: list[Bar], period: int) -> list[float]:
-    """Wilder ADX; index i uses bars[0..i] only."""
-    plus, minus, tr = [0.0], [0.0], [bars[0].high - bars[0].low] if bars else []
+def adx(bars: list[Bar], period: int) -> list[float | None]:
+    """Wilder ADX (T-369: SMA-seeded smoothing, directional movement from the second bar); index i uses bars[0..i]
+    only. None until the first ADX exists (index 2*period-1), never a partial value."""
+    plus, minus, tr = [], [], []
     for prev, bar in zip(bars, bars[1:]):
         up, down = bar.high - prev.high, prev.low - bar.low
         plus.append(up if up > down and up > 0 else 0.0)
         minus.append(down if down > up and down > 0 else 0.0)
         tr.append(max(bar.high - bar.low, abs(bar.high - prev.close), abs(bar.low - prev.close)))
     s_tr, s_plus, s_minus = wilder(tr, period), wilder(plus, period), wilder(minus, period)
-    dx = []
+    dx: list[float | None] = []
     for t, p, m in zip(s_tr, s_plus, s_minus):
+        if t is None:
+            dx.append(None)
+            continue
         di_p, di_m = (100 * p / t, 100 * m / t) if t > 0 else (0.0, 0.0)
         dx.append(100 * abs(di_p - di_m) / (di_p + di_m) if di_p + di_m > 0 else 0.0)
-    return wilder(dx, period)
+    first = next((i for i, v in enumerate(dx) if v is not None), None)
+    smoothed: list[float | None] = [None] * len(dx)
+    if first is not None:
+        smoothed[first:] = wilder(dx[first:], period)
+    return [None] * len(bars[:1]) + smoothed
 
 
 def trend(bars_before: list[Bar], config: dict) -> dict:
@@ -43,8 +51,11 @@ def trend(bars_before: list[Bar], config: dict) -> dict:
     closes = [b.close for b in bars_before]
     line = ema(closes, cfg["ema_period"])
     vol = atr(bars_before)[-1]
-    slope = (line[-1] - line[-1 - cfg["slope_sessions"]]) / vol if vol > 0 else 0.0
     strength = adx(bars_before, cfg["adx_period"])[-1]
+    now, then = line[-1], line[-1 - cfg["slope_sessions"]]
+    if None in (vol, strength, now, then):    # T-369 warm-up: an unavailable input is never replaced by a number
+        return {"trend": UNAVAILABLE, "trend_sign": 0, "adx": None, "ema_slope_atr": None}
+    slope = (now - then) / vol if vol > 0 else 0.0
     sign = 0
     if strength >= cfg["adx_trend_min"] and abs(slope) >= cfg["slope_min_atr"]:
         sign = 1 if slope > 0 else -1
@@ -59,6 +70,8 @@ def own_trend_sign(bars_before: list[Bar], config: dict) -> int:
         return 0
     closes = [b.close for b in bars_before]
     fast, slow = ema(closes, cfg["own_ema_fast"])[-1], ema(closes, cfg["own_ema_slow"])[-1]
+    if fast is None or slow is None:
+        return 0
     return 1 if closes[-1] > fast > slow else -1 if closes[-1] < fast < slow else 0
 
 
@@ -67,7 +80,8 @@ def atr_percentile(bars_before: list[Bar], lookback: int, period: int) -> float 
     given (T-225 symbol volatility; pass ``before(daily, session)``). None when there are too few bars."""
     if len(bars_before) < period + 1:
         return None
-    ratios = [a / b.close for a, b in zip(atr(bars_before, period), bars_before) if b.close > 0][-lookback:]
+    ratios = [a / b.close for a, b in zip(atr(bars_before, period), bars_before)
+              if a is not None and b.close > 0][-lookback:]
     if not ratios:
         return None
     window = sorted(ratios)
@@ -80,7 +94,7 @@ def atr_percentile_by_bar(daily: list[Bar], lookback: int, period: int) -> list[
     out: list[float | None] = []
     valid: list[float] = []
     for i, (bar, value) in enumerate(zip(daily, atr(daily, period))):
-        if bar.close > 0:
+        if value is not None and bar.close > 0:
             valid.append(value / bar.close)
         if i + 1 < period + 1 or not valid:
             out.append(None)

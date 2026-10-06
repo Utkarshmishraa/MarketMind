@@ -13,6 +13,8 @@ from zoneinfo import ZoneInfo
 
 import httpx
 
+import kite_limiter
+
 from orchestrator.adapters import (
     InsightAdapter,
     ZerodhaAdapter,
@@ -415,6 +417,7 @@ class ProviderManager:
             raise ProviderError(
                 "Zerodha credentials are not configured", DataStatus.UNCONFIGURED
             )
+        await kite_limiter.acquire("quote")   # T-374: shared per-key budget
         response = await self._get_json(
             f"{self.settings.zerodha_api_base_url}/quote",
             params=[("i", self.settings.zerodha_instrument)],
@@ -461,11 +464,44 @@ class ProviderManager:
         self,
         instruments: list[str],
     ) -> list[dict[str, Any]]:
+        """T-374 (M-005): one Kite /quote result is shared for KITE_QUOTE_CACHE_SECONDS (default 2) and concurrent
+        identical requests are coalesced, so Tracker polling, browser quotes and the decision cycle cannot multiply
+        calls on the 1 req/s quote budget. Failures are never cached."""
+        import os
+        try:
+            ttl = float(os.getenv("KITE_QUOTE_CACHE_SECONDS", "") or 2.0)
+        except ValueError:
+            ttl = 2.0
+        if ttl <= 0:
+            return await self._fetch_zerodha_quotes(instruments)
+        cache = self.__dict__.setdefault("_quote_cache", {})
+        key = (self.zerodha_credentials(), tuple(instruments))   # a rotated token must not see a stale answer
+        hit = cache.get(key)
+        if hit and time.monotonic() - hit[0] < ttl:
+            return [dict(row) for row in hit[1]]
+        flights = self.__dict__.setdefault("_quote_flights", {})
+        flight = flights.get(key)
+        if flight is None:
+            flight = asyncio.ensure_future(self._fetch_zerodha_quotes(instruments))
+            flights[key] = flight
+            flight.add_done_callback(lambda _f, k=key: flights.pop(k, None))
+        rows = await asyncio.shield(flight)
+        cache[key] = (time.monotonic(), rows)
+        if len(cache) > 64:
+            for old in sorted(cache, key=lambda k: cache[k][0])[:32]:
+                cache.pop(old, None)
+        return [dict(row) for row in rows]
+
+    async def _fetch_zerodha_quotes(
+        self,
+        instruments: list[str],
+    ) -> list[dict[str, Any]]:
         api_key, access_token = self.zerodha_credentials()
         if not api_key or not access_token:
             raise ProviderError(
                 "Zerodha credentials are not configured", DataStatus.UNCONFIGURED
             )
+        await kite_limiter.acquire("quote")   # T-374: shared per-key budget
         response = await self._get_json(
             f"{self.settings.zerodha_api_base_url}/quote",
             params=[("i", instrument) for instrument in instruments],

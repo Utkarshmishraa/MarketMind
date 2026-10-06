@@ -113,7 +113,7 @@ function EvidenceTable({ whySources }) {
                   {row.signal}
                 </span>
               </td>
-              <td className="ev-conf">{row.confidence}%</td>
+              <td className="ev-conf" title="Uncalibrated score, not a probability">{row.confidence}</td>
               <td className="ev-src">{row.sources}</td>
               <td className="ev-driver">{row.driver === 'no strong macro trigger' ? '—' : row.driver}</td>
             </tr>
@@ -148,7 +148,7 @@ export default function NewsCard({ item, onOpen }) {
     <article className="card news-card" onClick={() => onOpen?.(item.consolidatedTicker || item.tickers?.[0] || item.id)}>
       {/* ── Header ─────────────────────────────── */}
       <div className="row">
-        <span className={`signal ${signal}`}>{signal} {confidence}%</span>
+        <span className={`signal ${signal}`} title="Uncalibrated score, not a probability">{signal} · score {confidence}</span>
         <span className="meta-chip">Top Score {Number(item.rankScore || 0).toFixed(1)}</span>
         <span className="meta-chip">{Number(item?.verification?.sourceCount || 0)} independent sources</span>
       </div>

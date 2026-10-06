@@ -5,8 +5,19 @@ from orchestrator.ideas.lifecycle import HORIZONS, Idea, IdeaEvent
 from orchestrator.ideas.series import IST
 
 TEST_LABEL = "🧪 TEST / HISTORICAL REPLAY — not a live recommendation"
-STAGED_EVENTS = {"APPROACHING", "WATCHLIST", "IDEA", "ACTIVATED", "IDEA_EXPIRED"}
-FOOTER = "Market Inteli Assist · decision support only, not investment advice · no orders placed"
+STAGED_EVENTS = {"APPROACHING", "WATCHLIST", "IDEA", "ACTIVATED", "IDEA_EXPIRED", "IDEA_CANCELLED"}
+FOOTER = ("Market Inteli Assist · UNPROVEN rules: no validated edge; the card shows the backtest n and its sign after costs "
+          "(do not trade on this message alone) · most retail F&O traders lose money (SEBI FY25: 91%) · "
+          "Education, not advice · no orders placed")
+
+
+def _if_reached(event_price: float, targets: list, stop: float) -> str:
+    """Both sides of the arithmetic, never the best case alone."""
+    t1 = (targets[0] - event_price) / event_price * 100
+    tl = (targets[-1] - event_price) / event_price * 100
+    sl = (stop - event_price) / event_price * 100
+    return (f"If Target 1 / last target is reached: {t1:+.1f}% / {tl:+.1f}% of premium; if the stop is hit: {sl:+.1f}%. "
+            "Hit rates are not established.")
 
 
 def money(value: float) -> str:
@@ -41,7 +52,7 @@ def _stock_exit(idea: Idea, event: IdeaEvent) -> list[str] | None:
     if event.type == "TARGET_HIT":
         return [f"✅ {idea.symbol} hit the target on {_stamp(event)}",
                 f"{recco} · Target {money(event.price)} · {returns}",
-                f"Book profit at {money(event.price)}. Idea closed."]
+                f"Plan rule: take profit at {money(event.price)}. Your decision. Idea closed."]
     if event.type == "STOP_HIT":
         return [f"🛑 {idea.symbol} hit stop loss on {_stamp(event)}",
                 f"{recco} · Stoploss {money(event.price)} · {returns}",
@@ -59,9 +70,9 @@ def _new_idea(idea: Idea, event: IdeaEvent) -> list[str]:
     stop, targets, horizon = d["stop"], d["targets"], d["horizon"]
     if idea.kind == "OPTION":
         c = idea.contract
-        lines = ["🚨 New Options idea — Market Inteli Assist",
-                 f"BUY {c['label']} at {money(event.price)}",
-                 f"🚀 Potential returns: {(targets[-1] - event.price) / event.price * 100:.1f}%"]
+        lines = ["RULE-MATCH (unproven): options setup — Market Inteli Assist",
+                 f"If you buy: {c['label']} at {money(event.price)} (limit)",
+                 _if_reached(event.price, targets, stop)]
         lines += [f"🎯 Target {i}: {money(t)}" for i, t in enumerate(targets, 1)]
         lines += [f"🛑 Stop loss: {money(stop)}",
                   f"📄 Contract: {c['tradingsymbol']} · expiry {c['expiry_display']} · strike {c['strike_display']}"
@@ -71,8 +82,14 @@ def _new_idea(idea: Idea, event: IdeaEvent) -> list[str]:
                   f" {money(d['underlying_invalidation'])}"]
         return lines
     verb = "BUY" if idea.side == "BUY" else "SELL"
-    return [f"🚨 New {HORIZONS[horizon].split(' (')[0]} idea — Market Inteli Assist",
-            f"{verb} {idea.symbol} at {money(event.price)}",
+    where = (f"If you {verb.lower()}: {idea.symbol} trigger level {money(event.price)} (check the live price first; "
+             "the level may already be passed)")
+    if d.get("trigger_level") is not None:   # T-361 (H-003): the price at alert time and the move since the trigger
+        moved = d.get("moved_since_trigger") or 0.0
+        where = (f"If you {verb.lower()}: {idea.symbol} near {money(event.price)} (close of the trigger bar; trigger "
+                 f"level {money(d['trigger_level'])}, moved {moved:+,.2f} since the trigger; check the live price first)")
+    return [f"RULE-MATCH (unproven): {HORIZONS[horizon].split(' (')[0]} setup — Market Inteli Assist",
+            where,
             f"⏱ Horizon: {HORIZONS[horizon]}",
             f"🎯 Target: {money(targets[0])} ({pct(idea.move_pct(targets[0]))})",
             f"🛑 Stop loss: {money(stop)} ({pct(idea.move_pct(stop))})",
@@ -94,34 +111,42 @@ def _staged(idea: Idea, event: IdeaEvent) -> list[str] | None:
         return [f"👀 {idea.symbol} approaching its {where} {money(d['level'])}",
                 f"Spot {money(d['spot'])} is {d['distance_atr']:.2f} ATR away on rising volume ({d['volume_ratio']:.1f}x).",
                 f"Contract to watch: {c['label']} (lot {c['lot_size']}). No entry yet — a watchlist or entry alert "
-                "follows only if the break happens and holds."]
+                "follows only if the listed conditions are met (a rule match, not a validation)."]
     if event.type == "WATCHLIST":
         where = "above previous-day high" if c["option_type"] == "CE" else "below previous-day low"
         return [f"👀 {idea.symbol} {c['strike_display']} {c['option_type']} - {_expiry_tag(idea)}",
-                "ADD TO WATCHLIST",
+                "WATCH (rule match, not a validation)",
                 f"{idea.symbol} holding {where} {money(d['level'])} (spot {money(d['spot'])}). Entry alert follows only "
-                "if the setup confirms."]
+                "if the listed conditions are met (rule match, not a validation)."]
     if event.type == "IDEA":
         targets = d["targets"]
         verb = "at" if d.get("condition") == "at" else "above"
-        lines = ["🚨 New Options Idea — Market Inteli Assist",
-                 f"BUY {c['label']} {verb} {money(event.price)}",
-                 f"🚀 Potential returns: {(targets[-1] - event.price) / event.price * 100:.1f}%"]
+        lines = ["RULE-MATCH (unproven): staged options setup — Market Inteli Assist",
+                 f"If you buy: {c['label']} {verb} {money(event.price)} (limit)",
+                 _if_reached(event.price, targets, d["stop"])]
         lines += [f"🎯 Target {i}: {money(t)}" for i, t in enumerate(targets, 1)]
         lines += [f"🔴 Stoploss: {money(d['stop'])}"]
         if verb == "above":
-            lines.append("⏳ Wait for ENTRY — use LIMIT orders; the idea activates only if the premium trades through.")
+            lines.append("⏳ Wait for ENTRY — use LIMIT orders; the entry level counts as reached only if the premium trades through.")
         lines += [f"📄 {c['tradingsymbol']} · expiry {c['expiry_display']} · lot {c['lot_size']}",
                   f"Why: {' · '.join(d['reasons'])}"]
         return lines
     if event.type == "ACTIVATED":
         targets = d["targets"]
-        return ["✅ TRADE ACTIVATED", f"🎯 Entry alert: {c['label']}", f"Trade activated: {money(event.price)} ✅",
+        return ["ENTRY LEVEL REACHED (paper idea, not your trade)", f"Entry condition met: {c['label']} at {money(event.price)}",
                 "Targets: " + " · ".join(f"T{i} {money(t)}" for i, t in enumerate(targets, 1)),
-                f"🔴 Stoploss: {money(d['stop'])}", "Enter the trade now ✅"]
+                f"Stoploss: {money(d['stop'])}",
+                "Rule match, unproven; no statistical edge shown. Your decision; check the live quote first."]
+    if event.type == "IDEA_CANCELLED":   # T-361 (H-004): the setup failed before the entry traded
+        side = "below" if c["option_type"] == "CE" else "above"
+        return [f"❌ Idea cancelled before entry — {c['label']}",
+                f"{idea.symbol} closed {side} the idea's invalidation {money(d['invalidation'])} (spot "
+                f"{money(d['underlying'])}) before the entry {money(event.price)} traded.",
+                "The idea is no longer a rule match; any pending order for it no longer matches the plan."]
     if event.type == "IDEA_EXPIRED":
-        return [f"⌛ Idea not activated — {c['label']}",
-                f"Entry {money(event.price)} did not trade before {event.at.astimezone(IST):%H:%M}. Cancel any pending order."]
+        return [f"⌛ Idea expired untriggered — {c['label']}",
+                f"Entry {money(event.price)} did not trade before {event.at.astimezone(IST):%H:%M}; "
+                "any pending order for it no longer matches the plan."]
     return None
 
 
@@ -160,14 +185,13 @@ def render(idea: Idea, event: IdeaEvent, test: bool = False) -> str:
     elif event.type == "TARGET_HIT":
         lines = [f"🎉 Target hit — {label}",
                  f"Your {label} idea has given {pct(d['return_pct'])} (entry {money(idea.entry)}).",
-                 f"✅ Suggested: book profit at {money(event.price)}."]
+                 f"Plan rule: take profit at {money(event.price)}. Your decision."]
     elif event.type.startswith("TARGET_") and not d.get("final"):
         number = event.type.split("_")[1]
         moved = "cost" if number == "1" else f"Target {int(number) - 1}"
         lines = [f"🎯 Target {number} hit — {label}",
                  f"Book partial profit at the current price {money(event.price)} ({pct(d['return_pct'])}).",
-                 f"✅ Book partial lot and move the stop loss to {money(d['new_stop'])} ({moved}).",
-                 "🔒 Hold the remaining quantity."]
+                 f"Plan rule: book a partial lot and move the stop to {money(d['new_stop'])} ({moved}). Your decision."]
     elif event.type.startswith("TARGET_"):
         number = event.type.split("_")[1]
         lines = [f"🏁 Target {number} hit — {label}",
@@ -185,18 +209,18 @@ def render(idea: Idea, event: IdeaEvent, test: bool = False) -> str:
                  "Revised levels:",
                  f"🎯 Updated target: {money(d['new_target'])}",
                  f"🛑 Updated stop loss: {money(d['new_stop'])}",
-                 f"Hold your position in {label} for {HORIZONS['SHORT_TERM']} ✅"]
+                 f"Plan rule: the idea continues as {HORIZONS['SHORT_TERM']}. Your decision whether to hold."]
     elif event.type == "STOP_TRAILED":
         why = ("Stop moved to cost" if d["reason"] == "STOP_TO_COST" else
                f"Premium made a new high of {money(d['peak'])}")
         lines = [f"🔒 Trail your stop loss — {label}",
                  f"The trade is moving in our favour: premium {money(event.price)} ({pct(d['return_pct'])} from entry"
                  f" {money(idea.entry)}). {why}.",
-                 f"✅ Move the stop loss to {money(d['new_stop'])} (was {money(d['previous_stop'])}; locks"
+                 f"Plan rule: move the stop to {money(d['new_stop'])} (was {money(d['previous_stop'])}; locks"
                  f" {pct(d['locked_pct'])}).",
                  f"🎯 Next target: Target {d['next_target_number']} {money(d['next_target'])} · final target"
                  f" {money(d['final_target'])}.",
-                 "🔒 Hold the position."]
+                 "Your decision whether to hold."]
     elif event.type == "STOP_HIT" and d.get("reason") == "UNDERLYING_INVALIDATION":
         side = "above" if (idea.contract or {}).get("option_type") == "PE" else "below"
         lines = [f"❌ Setup invalidated — {label}",

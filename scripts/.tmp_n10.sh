@@ -1,1 +1,0 @@
-/opt/marketmind/mia/.venv/bin/python /mnt/d/Projects/MarketMind/docs/audit/2026-10/tools/N/scan_tests.py /tmp/N/base > /mnt/d/Projects/MarketMind/docs/audit/2026-10/tools/N/scan.json; cat /tmp/N/run1.log | wc -l

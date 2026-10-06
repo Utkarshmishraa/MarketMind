@@ -10,19 +10,6 @@ from __future__ import annotations
 import math
 
 
-def kelly_fraction(win_rate: float, avg_win_loss_ratio: float) -> float:
-    """
-    Full Kelly fraction.  Caller should half-Kelly (multiply by 0.5) for real use.
-
-    win_rate          : decimal probability of a winning trade (e.g. 0.55)
-    avg_win_loss_ratio: avg_win / avg_loss (e.g. 2.0 means wins are twice losses)
-    """
-    if avg_win_loss_ratio <= 0:
-        return 0.0
-    k = (win_rate * avg_win_loss_ratio - (1 - win_rate)) / avg_win_loss_ratio
-    return max(0.0, k)
-
-
 def calculate_position_size(
     account_value: float,
     entry_price: float,

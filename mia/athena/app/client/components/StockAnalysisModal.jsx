@@ -7,100 +7,9 @@ import { RSIPanel, MACDPanel, VolumePanel } from '@/components/holdings/Indicato
 import StrategyPanel from '@/components/holdings/StrategyPanel';
 import PeerTable from '@/components/holdings/PeerTable';
 import StockDecisionPanel from '@/components/StockDecisionPanel';
+import { computeIndicatorTally } from '@/lib/indicator-tally';
 
 const CandleChart = dynamic(() => import('@/components/holdings/CandleChart'), { ssr: false });
-
-// ── composite rating engine ────────────────────────────────────────────────
-function computeCompositeRating(data, holdingRow) {
-  const { summary = {}, strategies = [] } = data;
-
-  const rsi    = summary.currentRsi;
-  const macdH  = summary.currentMacdHist;
-  const st     = summary.supertrend;
-  const lc     = summary.lastClose;
-  const ema200 = summary.ema200;
-  const ema50  = summary.ema50;
-
-  let score = 0;
-  const factors = [];
-  const votes = { BUY: 0, SELL: 0, HOLD: 0 };
-
-  // ── strategy contributions ─────────────────────────────────────────────
-  for (const strat of strategies) {
-    const sigs = strat.signals || [];
-    const bt   = strat.backtest || {};
-    const winRate = (bt.winRate || 50) / 100;
-
-    if (!sigs.length) { votes.HOLD++; continue; }
-
-    const lastSig = sigs[sigs.length - 1];
-    const sigDate = new Date(lastSig.date);
-    const daysAgo = Math.max(0, Math.floor((Date.now() - sigDate.getTime()) / 86_400_000));
-    const recencyW = daysAgo <= 30 ? 1.0 : daysAgo <= 90 ? 0.6 : daysAgo <= 180 ? 0.35 : 0.15;
-    const wrW      = 0.5 + winRate;
-    const weight   = recencyW * wrW;
-
-    if (lastSig.signal === 'BUY') {
-      score += weight;
-      votes.BUY++;
-      factors.push({ label: strat.name, dir: 'BUY', note: `last signal ${daysAgo}d ago · ${bt.winRate ?? 0}% win rate` });
-    } else if (lastSig.signal === 'SELL') {
-      score -= weight;
-      votes.SELL++;
-      factors.push({ label: strat.name, dir: 'SELL', note: `last signal ${daysAgo}d ago · ${bt.winRate ?? 0}% win rate` });
-    } else {
-      votes.HOLD++;
-    }
-  }
-
-  // ── indicator contributions ─────────────────────────────────────────────
-  if (rsi != null) {
-    if (rsi < 35)      { score += 0.6; factors.push({ label: 'RSI', dir: 'BUY',  note: `${rsi.toFixed(1)} — oversold zone` }); }
-    else if (rsi > 65) { score -= 0.6; factors.push({ label: 'RSI', dir: 'SELL', note: `${rsi.toFixed(1)} — overbought zone` }); }
-    else               { factors.push({ label: 'RSI', dir: 'NEUTRAL', note: `${rsi.toFixed(1)} — neutral` }); }
-  }
-  if (macdH != null) {
-    if (macdH > 0)  { score += 0.4; factors.push({ label: 'MACD', dir: 'BUY',  note: `histogram +${macdH.toFixed(2)} (positive)` }); }
-    else            { score -= 0.4; factors.push({ label: 'MACD', dir: 'SELL', note: `histogram ${macdH.toFixed(2)} (negative)` }); }
-  }
-  if (st === 'bullish') { score += 0.7; factors.push({ label: 'Supertrend', dir: 'BUY',  note: 'trend bullish' }); }
-  else if (st === 'bearish') { score -= 0.7; factors.push({ label: 'Supertrend', dir: 'SELL', note: 'trend bearish' }); }
-
-  if (ema200 && lc) {
-    if (lc > ema200) { score += 0.4; factors.push({ label: 'EMA 200', dir: 'BUY',  note: `price ₹${lc?.toFixed(2)} above EMA200 ₹${ema200?.toFixed(2)}` }); }
-    else             { score -= 0.4; factors.push({ label: 'EMA 200', dir: 'SELL', note: `price ₹${lc?.toFixed(2)} below EMA200 ₹${ema200?.toFixed(2)}` }); }
-  }
-  if (ema50 && lc) {
-    if (lc > ema50) { score += 0.3; factors.push({ label: 'EMA 50', dir: 'BUY',  note: `price above EMA50 ₹${ema50?.toFixed(2)}` }); }
-    else            { score -= 0.3; factors.push({ label: 'EMA 50', dir: 'SELL', note: `price below EMA50 ₹${ema50?.toFixed(2)}` }); }
-  }
-
-  // ── final rating ───────────────────────────────────────────────────────
-  let rating, ratingColor, ratingBg;
-  if      (score >= 3.5)  { rating = 'STRONG BUY';  ratingColor = '#26a69a'; ratingBg = 'rgba(38,166,154,0.18)'; }
-  else if (score >= 1.5)  { rating = 'BUY';         ratingColor = '#54d18a'; ratingBg = 'rgba(84,209,138,0.15)'; }
-  else if (score >= -1.5) { rating = 'HOLD';        ratingColor = '#ffd700'; ratingBg = 'rgba(255,215,0,0.13)'; }
-  else if (score >= -3.5) { rating = 'SELL';        ratingColor = '#ff9500'; ratingBg = 'rgba(255,149,0,0.15)'; }
-  else                    { rating = 'STRONG SELL'; ratingColor = '#ef5350'; ratingBg = 'rgba(239,83,80,0.15)'; }
-
-  // ── confidence ────────────────────────────────────────────────────────
-  const totalVotes = votes.BUY + votes.SELL + votes.HOLD;
-  const dominantVotes = Math.max(votes.BUY, votes.SELL, votes.HOLD);
-  const agreement = totalVotes > 0 ? dominantVotes / totalVotes : 0;
-  let confidence = 40 + agreement * 38 + Math.min(14, Math.abs(score) * 2.8);
-  confidence = Math.min(93, Math.max(35, Math.round(confidence)));
-
-  // ── holding P&L ───────────────────────────────────────────────────────
-  let holdingPnl = null;
-  if (holdingRow?.avgCost && lc) {
-    const qty  = holdingRow.qty || 0;
-    const pct  = ((lc - holdingRow.avgCost) / holdingRow.avgCost) * 100;
-    const abs  = (lc - holdingRow.avgCost) * qty;
-    holdingPnl = { pct: pct.toFixed(2), abs: abs.toFixed(0), entry: holdingRow.avgCost, current: lc, qty };
-  }
-
-  return { rating, ratingColor, ratingBg, score: Number(score).toFixed(2), confidence, votes, factors, holdingPnl };
-}
 
 // ── small helpers ──────────────────────────────────────────────────────────
 function fmt(v, d = 2) { return Number(v || 0).toFixed(d); }
@@ -124,20 +33,6 @@ function FactorRow({ factor }) {
       </span>
       <span style={{ fontSize: 12, fontWeight: 600, color: '#d2e9da', minWidth: 120 }}>{factor.label}</span>
       <span style={{ fontSize: 11, color: '#9ab5a7', flex: 1 }}>{factor.note}</span>
-    </div>
-  );
-}
-
-function ConfidenceMeter({ value, color }) {
-  return (
-    <div style={{ marginTop: 4 }}>
-      <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 11, color: '#9ab5a7', marginBottom: 4 }}>
-        <span>Analysis Confidence</span>
-        <span style={{ color, fontWeight: 700 }}>{value}%</span>
-      </div>
-      <div style={{ height: 6, background: 'rgba(255,255,255,0.08)', borderRadius: 4 }}>
-        <div style={{ width: `${value}%`, height: '100%', borderRadius: 4, background: `linear-gradient(90deg, ${color}99, ${color})`, transition: 'width 0.6s ease' }} />
-      </div>
     </div>
   );
 }
@@ -232,7 +127,7 @@ function PositionIntelligenceCard({ pi }) {
         <div style={{ marginLeft: 'auto', textAlign: 'right', minWidth: 150 }}>
           <div style={{ fontSize: 10, color: '#9ab5a7' }}>Checks scored</div>
           <div style={{ fontSize: 26, fontWeight: 800, color }}>{pi.checksGraded}/{pi.checksTotal}</div>
-          <div style={{ fontSize: 10, color: '#6b8f82' }}>Confidence is shown once in the header</div>
+          <div style={{ fontSize: 10, color: '#6b8f82' }}>Score is shown once in the header (uncalibrated)</div>
         </div>
       </div>
 
@@ -313,7 +208,6 @@ function PositionIntelligenceCard({ pi }) {
             <ScoreDial label={SCORE_LABELS.valuation} value={hs.valuation} />
             <ScoreDial label={SCORE_LABELS.risk} value={hs.risk} />
             <ScoreDial label={SCORE_LABELS.sector} value={hs.sector} />
-            <ScoreDial label={SCORE_LABELS.market} value={hs.market} />
           </div>
         </div>
 
@@ -476,7 +370,7 @@ export default function StockAnalysisModal({
     setRefreshTick(t => t + 1);
   };
 
-  const rating = data ? computeCompositeRating(data, holdingRow) : null;
+  const rating = data ? computeIndicatorTally(data, holdingRow) : null;
   const summary = data?.summary || {};
   const candles = data?.candles || [];
   const srLevels = data?.srLevels || [];
@@ -496,9 +390,10 @@ export default function StockAnalysisModal({
   // Prefer the Position Intelligence decision for the header; fall back to composite rating.
   const pi = data?.positionIntelligence || null;
   const hasActivePosition = pi?.hasActivePosition === true;
-  const headerLabel = pi?.recommendationLabel || rating?.rating || null;
-  const headerConfidence = pi?.confidence ?? rating?.confidence ?? null;
-  const headerColor = pi?.recommendationColor || rating?.ratingColor || '#54d18a';
+  const headerLabel = pi?.recommendationLabel || null;
+  // D-008: a bare number is shown only as an uncalibrated score, never as a confidence/probability.
+  const headerConfidence = pi?.confidence ?? null;
+  const headerColor = pi?.recommendationColor || rating?.ratingColor || '#9ab5a7';
   const decisionPrice = data?.decisionPanelAnalysis?.price || {};
   const availableFundamentalChecks = (pi?.checks || []).filter(
     check => ['fundamental', 'valuation'].includes(check.category) && check.verdict !== 'na'
@@ -586,7 +481,7 @@ export default function StockAnalysisModal({
               )}
               {headerConfidence != null && (
                 <span style={{ fontSize: 11, color: '#9ab5a7' }}>
-                  {pi ? (hasActivePosition ? 'Position Intelligence' : 'Trade decision') : `Score: ${rating.score}`} · Confidence: <strong style={{ color: headerColor }}>{headerConfidence}%</strong>
+                  {hasActivePosition ? 'Position Intelligence' : 'Trade decision'} · Score (uncalibrated, not a probability): <strong style={{ color: headerColor }}>{Math.round(headerConfidence)}</strong>
                 </span>
               )}
             </div>
@@ -752,7 +647,7 @@ export default function StockAnalysisModal({
                         <div style={{ padding: '14px 16px', borderRadius: 12, background: 'rgba(0,0,0,0.18)', border: '1px solid rgba(154,181,167,0.2)' }}>
                           <div style={{ fontSize: 10, color: '#6b8f82', fontFamily: "'IBM Plex Mono',monospace", marginBottom: 8, letterSpacing: '0.06em' }}>TECHNICAL SIGNAL INPUTS</div>
                           <div style={{ fontSize: 11, color: '#9ab5a7', marginBottom: 10 }}>
-                            Raw vote across 6 strategies + 5 indicators — score <strong style={{ color: '#d2e9da' }}>{rating.score}</strong>
+                            Count of rule-based factors by direction ({rating.total} factors; unproven)
                           </div>
                           <div style={{ display: 'flex', gap: 8 }}>
                             {[['BUY', '#54d18a'], ['HOLD', '#ffd700'], ['SELL', '#ef5350']].map(([v, c]) => (
@@ -764,20 +659,16 @@ export default function StockAnalysisModal({
                             ))}
                           </div>
                           <div style={{ marginTop: 10, fontSize: 10, color: '#6b8f82', lineHeight: 1.5 }}>
-                            ↑ These raw technical votes are one input to {hasActivePosition ? 'Position Intelligence' : 'the trade decision'} above. The context-aware decision takes precedence.
+                            ↑ These counts are one input to {hasActivePosition ? 'Position Intelligence' : 'the trade decision'} above. Rule-based and unproven.
                           </div>
                         </div>
                       ) : (
                         // No PI — show as the primary recommendation
                         <div style={{ padding: '16px 18px', borderRadius: 12, background: rating.ratingBg, border: `1px solid ${rating.ratingColor}44` }}>
-                          <div style={{ fontSize: 11, color: '#9ab5a7', fontFamily: "'IBM Plex Mono',monospace", marginBottom: 10 }}>COMPOSITE SIGNAL RATING</div>
-                          <div style={{ fontSize: 36, fontWeight: 900, color: rating.ratingColor, letterSpacing: '0.02em', marginBottom: 4 }}>
+                          <div style={{ fontSize: 11, color: '#9ab5a7', fontFamily: "'IBM Plex Mono',monospace", marginBottom: 10 }}>INDICATOR TALLY (RULE-BASED, UNPROVEN)</div>
+                          <div style={{ fontSize: 16, fontWeight: 700, color: '#d2e9da', marginBottom: 12 }}>
                             {rating.rating}
                           </div>
-                          <div style={{ fontSize: 12, color: '#9ab5a7', marginBottom: 12 }}>
-                            Weighted score across 6 strategies + 5 indicators = <strong style={{ color: rating.ratingColor }}>{rating.score}</strong>
-                          </div>
-                          <ConfidenceMeter value={rating.confidence} color={rating.ratingColor} />
                           <div style={{ display: 'flex', gap: 10, marginTop: 12 }}>
                             {[['BUY', '#54d18a'], ['HOLD', '#ffd700'], ['SELL', '#ef5350']].map(([v, c]) => (
                               <div key={v} style={{ flex: 1, textAlign: 'center', padding: '6px', borderRadius: 7, background: 'rgba(0,0,0,0.2)' }}>
@@ -831,7 +722,7 @@ export default function StockAnalysisModal({
                         <div style={{ fontSize: 11, color: '#9ab5a7', fontFamily: "'IBM Plex Mono',monospace", marginBottom: 10 }}>
                           {pi
                             ? 'SIGNAL BREAKDOWN — technical factors analyzed'
-                            : `SIGNAL BREAKDOWN — what drove the ${rating.rating} rating`}
+                            : 'SIGNAL BREAKDOWN — the factors counted in the tally'}
                         </div>
                         {rating.factors.map((f, i) => <FactorRow key={i} factor={f} />)}
                       </div>

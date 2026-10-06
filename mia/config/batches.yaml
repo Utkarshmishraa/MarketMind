@@ -10,8 +10,10 @@ settings:
   state_file: orchestrator/data/batch_scheduler/state.json   # git-ignored runtime folder
   # NSE holiday calendar (same file MarketSessionEngine uses). Years without a verified calendar have no sessions.
   calendar_file: config/market_calendar.json
-  # Regular NSE close (IST); `after_close_minutes` offsets are added to this.
-  market_close_ist: "15:30"
+  # Close the `after_close_minutes` offsets are added to (IST). T-360: a schedule anchor from
+  # config/session_schedule.yaml resolved per session date: "CM_NONCAS.close" = the cash-market close (15:30 in both
+  # eras so far), so the job times in the comments below stay as they were; a future exchange change moves them.
+  market_close_ist: "CM_NONCAS.close"
   # How many past trading sessions a run may catch up on.
   recovery_sessions: 5
   # Seconds between retries of a failed job inside one run.
@@ -19,9 +21,10 @@ settings:
   # State entries older than this many days are pruned.
   state_retention_days: 120
   # R-095: jobs marked `kite_heavy` are DEFERRED (not run) while the live session is open on a trading day, so an
-  # on-boot / Persistent catch-up at 09:15-15:30 cannot compete with warm-up for Kite REST limits.
+  # on-boot / Persistent catch-up during the session cannot compete with warm-up for Kite REST limits.
+  # T-360 (RV R-28): the window ends at the F&O close of the day's schedule era (15:40 since 3 Aug 2026, 15:30 before).
   live_window_start_ist: "09:15"
-  live_window_end_ist: "15:30"
+  live_window_end_ist: "FO.close"
 
 # Job fields:
 #   name               unique id (state key)
@@ -49,6 +52,7 @@ jobs:
     catch_up: latest
     timeout_seconds: 600
     max_retries: 2
+    kite_heavy: true                          # T-374 (M-007): Kite NFO instrument download, never inside the live window
 
 
   - name: market_events
@@ -60,6 +64,7 @@ jobs:
     catch_up: latest
     timeout_seconds: 600
     max_retries: 2
+    kite_heavy: true                          # T-374 (M-007): reads Kite expiries; deferred inside the live window
 
 
   - name: minute_history
@@ -85,7 +90,7 @@ jobs:
     catch_up: each
     timeout_seconds: 300
     max_retries: 1
-    kite_heavy: false
+    kite_heavy: true                          # T-374 (M-007): it does call Kite historical
     require_output: true
 
 
@@ -126,6 +131,7 @@ jobs:
     catch_up: latest
     timeout_seconds: 1800
     max_retries: 1
+    kite_heavy: true                          # T-374 (M-007): Kite-built snapshots; deferred inside the live window
 
 
   - name: scoreboard
@@ -166,6 +172,7 @@ jobs:
     catch_up: latest
     timeout_seconds: 7200   # T-225: the gate cache over 10 years can exceed an hour
     max_retries: 1
+    kite_heavy: true        # T-374 (M-007): hours of CPU beside the live stack; also under the live-window guard
     require_output: true
 
 
@@ -180,3 +187,4 @@ jobs:
     catch_up: latest
     timeout_seconds: 3600
     max_retries: 1
+    kite_heavy: true        # T-374 (M-007): CPU-heavy; never inside the live window

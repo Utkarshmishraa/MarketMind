@@ -39,17 +39,18 @@ def create_app(repo: TradeRepository | None = None) -> FastAPI:
                 await asyncio.sleep(2)
 
     async def monitor_quotes():
-        from trade_tracker.monitor import poll_once, poll_equity_once
+        from trade_tracker.monitor import poll_once, poll_equity_once, QuoteCache
+        cache = QuoteCache()   # T-374 (M-005): one quote per key per TTL, shared by every tracked item
         base=os.getenv('ORCHESTRATOR_API_BASE_URL','http://127.0.0.1:8001').rstrip('/')
         async with httpx.AsyncClient(timeout=4) as client:
             while True:
                 try:
-                    await poll_once(_repo,client,base)
+                    await poll_once(_repo,client,base,cache=cache)
                 except Exception as error:
                     import logging
                     logging.getLogger(__name__).warning('tracker_monitor_failed',extra={'error_class':type(error).__name__})
                 try:
-                    await poll_equity_once(_repo,client,base)
+                    await poll_equity_once(_repo,client,base,cache=cache)
                 except Exception as error:
                     import logging
                     logging.getLogger(__name__).warning('equity_monitor_failed',extra={'error_class':type(error).__name__})
@@ -91,6 +92,8 @@ def create_app(repo: TradeRepository | None = None) -> FastAPI:
     from trade_tracker.manual_trades import manual_trades_router
     app.include_router(manual_trades_router(_repo))  # T-166: evidence only, never a trading decision
     app.include_router(personal_router(_personal))  # personal trades: never a decision, never in risk_day
+    from trade_tracker.analytics_router import analytics_router
+    app.include_router(analytics_router(_personal))  # T-353: read-only analytics of the stored personal legs
 
     @app.post("/api/trades")
     async def accept_setup(body: TrackedSetup):
@@ -113,7 +116,7 @@ def create_app(repo: TradeRepository | None = None) -> FastAPI:
 
     @app.get("/api/equity-ideas/active")
     async def active_equity_ideas():
-        terminal = {"TARGET_HIT", "STOP_HIT", "CLOSED"}
+        terminal = {"TARGET_HIT", "STOP_HIT", "CLOSED", "EXPIRED"}
         return {"items": [row for row in _repo.tracked_equity_setups() if row["state"] not in terminal]}
 
     @app.get("/api/trades/active")

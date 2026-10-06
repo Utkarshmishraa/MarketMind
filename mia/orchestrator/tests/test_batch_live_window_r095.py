@@ -50,8 +50,14 @@ def test_boot_at_1600_runs_everything(tmp_path):
 
 
 def test_window_edges(tmp_path):
-    for hhmm, deferred in (("09:14", False), ("09:15", True), ("15:29", True), ("15:30", False)):
+    # T-360 (RV R-28): the live window ends at the F&O close of the day's schedule era: 15:40 since 3 Aug 2026 (F&O
+    # trades 15:30-15:40, so Kite-heavy jobs still wait), 15:30 before.
+    for hhmm, deferred in (("09:14", False), ("09:15", True), ("15:29", True), ("15:30", True), ("15:39", True),
+                           ("15:40", False)):
         _, outcomes, _ = run_at(tmp_path / hhmm.replace(":", ""), date(2026, 10, 6), hhmm)
+        assert (DEFERRED in {o.status for o in outcomes}) is deferred, hhmm
+    for hhmm, deferred in (("15:29", True), ("15:30", False)):          # pre-CAS era session (Thu 30 Jul 2026)
+        _, outcomes, _ = run_at(tmp_path / ("jul" + hhmm.replace(":", "")), date(2026, 7, 30), hhmm)
         assert (DEFERRED in {o.status for o in outcomes}) is deferred, hhmm
 
 
@@ -72,4 +78,6 @@ def test_forced_session_bypasses_the_guard(tmp_path):
 def test_parse_marks_and_defaults(tmp_path):
     s = settings_for(tmp_path, jobs())
     assert [j.kite_heavy for j in s.jobs] == [False, True]
-    assert (s.live_window_start.hour, s.live_window_end.minute) == (9, 30)
+    assert s.live_window_start.hour == 9 and s.live_window_end_spec == "FO.close"      # T-360: schedule anchor
+    assert s.live_end_on(date(2026, 10, 6)).strftime("%H:%M") == "15:40"
+    assert s.live_end_on(date(2026, 7, 30)).strftime("%H:%M") == "15:30"

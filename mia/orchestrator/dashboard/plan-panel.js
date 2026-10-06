@@ -163,7 +163,7 @@
     setText(srcSpan, nifty.source ? `Options data: ${nifty.source}${nifty.stale ? ' (stale)' : ''}` : '');
 
     const rk = plan.risk || {};
-    setText(riskWords, rk.words || 'Risk limits unknown.');
+    setText(riskWords, rk.words ? `Personal guardrails (advisory, not enforced by the system): ${rk.words}` : 'Personal guardrails unknown (advisory).');
     put(riskEq, num(rk.equity) ? `Equity ${rs(rk.equity)}` : 'equity unknown', reasonOf(rk, 'equity'));
     riskEq.classList.toggle('pl-null', !num(rk.equity)); if (!num(rk.equity)) { setText(riskEq, 'Equity unknown'); setTitle(riskEq, reasonOf(rk, 'equity')); }
     setText(riskR, num(rk.one_r_rupees) ? `1R = ${rs(rk.one_r_rupees)}${rk.risk_pct_confirmed === false ? ' (risk % not confirmed)' : ''}` : '1R unknown');

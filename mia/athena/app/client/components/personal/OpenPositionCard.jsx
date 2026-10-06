@@ -5,6 +5,7 @@ import {
   eventLabel, sizingOf, sortedEvents, statusTone, toneOf, verdictOf,
 } from '@/lib/personal-trades';
 import CopyKiteSymbol from './CopyKiteSymbol';
+import SetStopForm from './SetStopForm';
 import styles from './PersonalTrades.module.css';
 
 // The detail strip of one open personal position (shown when its blotter row is expanded). Display only: no order
@@ -63,6 +64,8 @@ Config version: ${lv.config_version}` : ''}`}>ⓘ</span> : null}
           <dt>{p.underlying || 'Spot'} inval.</dt><dd>{fmtPrice(lv.underlying_invalidation)}</dd><small>&nbsp;</small></div> : null}
       </dl>
     </div> : <p className={styles.empty}>No MIA rule levels yet for this position ({DASH}).</p>}
+
+    <SetStopForm position={p} onSaved={onSync} />
 
     {bar ? <div className={styles.ladder} role="img"
       aria-label={`LTP ${fmtPrice(p.ltp)} on the stop to target range: ${bar.marks.map(m => `${m.label} ${fmtPrice(m.value)}`).join(', ')}`}>

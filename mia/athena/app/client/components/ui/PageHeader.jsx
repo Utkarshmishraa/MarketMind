@@ -20,16 +20,23 @@ export function Details({summary = 'Details', children, open}) {
   return <details className="details-fold" open={open}><summary>{summary}</summary><div>{children}</div></details>;
 }
 
-// One compact line per page: title, optional inline context, then status and icon actions on the right.
-// `purpose` is the one plain-words line under it: what the page is for and what to look at first.
+// 6 Oct (layered header): the page NAME is shown once, in the app header's status strip; the clock and the refresh
+// control live there too. So the <h1> here is for screen readers only, and the visible part is one slim toolbar line
+// (meta, status, actions) that is left out entirely when a page has none. `purpose` (the plain-words line on what the
+// page is for) folds into an "About" disclosure on that line instead of taking a full-width row.
+// Backward compatible: same props as before; nothing a page passes is dropped.
 /** @param {{title: import('react').ReactNode, meta?: import('react').ReactNode, status?: import('react').ReactNode, actions?: import('react').ReactNode, children?: import('react').ReactNode, purpose?: import('react').ReactNode}} props */
 export default function PageHeader({title, meta, status, actions, children, purpose}) {
-  const header = (
+  const about = purpose ? <PageAbout>{purpose}</PageAbout> : null;
+  const visible = meta || status || actions || children || about;
+  if (!visible) return <h1 className={styles.srTitle}>{title}</h1>;
+  return (
     <header className={styles.pageHeader}>
       <div className={styles.headingGroup}>
-        <h1>{title}</h1>
+        <h1 className={styles.srTitle}>{title}</h1>
         {meta && <span className={styles.meta}>{meta}</span>}
         {children}
+        {about}
       </div>
       {(status || actions) && (
         <div className={styles.headerSide}>
@@ -39,7 +46,16 @@ export default function PageHeader({title, meta, status, actions, children, purp
       )}
     </header>
   );
-  return purpose ? <>{header}<p className="page-purpose">{purpose}</p></> : header;
+}
+
+/** The page's "About" disclosure on its own (PageFrame puts it at the end of the tab line). */
+export function PageAbout({children}) {
+  return (
+    <details className={styles.about}>
+      <summary title="What this page is for"><Icon name="info" size={14} /><span>About</span></summary>
+      <p className={`page-purpose ${styles.aboutText}`}>{children}</p>
+    </details>
+  );
 }
 
 export function StatusPill({tone = 'neutral', children, title}) {

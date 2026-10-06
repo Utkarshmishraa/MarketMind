@@ -1,0 +1,315 @@
+"""Live-chart history service (6 Oct 2026 feedback): Kite paging within interval limits through the rate limiter,
+disk cache reuse, Wilder/EMA/Bollinger/VWAP indicators checked against the audit oracle, and key levels.
+No Kite call is ever made: every test injects a fake async client."""
+from __future__ import annotations
+
+import asyncio
+import importlib.util
+import math
+import random
+import sys
+from datetime import datetime, timedelta, timezone
+from pathlib import Path
+
+import pytest
+
+AI_APP_ROOT = Path(__file__).resolve().parents[1]
+REPO_ROOT = Path(__file__).resolve().parents[3]
+for p in (REPO_ROOT, AI_APP_ROOT):
+    if str(p) not in sys.path:
+        sys.path.insert(0, str(p))
+
+from src.services import chart_history_service as svc  # noqa: E402
+
+ORACLE = Path(__file__).resolve().parents[5] / "docs" / "audit" / "2026-10" / "tools" / "C" / "oracle.py"
+IST = svc.IST
+CREDS = ("test-key", "test-token")
+
+
+def _oracle():
+    if not ORACLE.exists():
+        pytest.skip("audit oracle not present in this checkout")
+    spec = importlib.util.spec_from_file_location("audit_oracle_c", ORACLE)
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    return mod
+
+
+def _run(coro):
+    return asyncio.run(coro)
+
+
+class FakeResponse:
+    def __init__(self, status, payload):
+        self.status_code, self._payload = status, payload
+
+    def json(self):
+        return self._payload
+
+
+class FakeKite:
+    """Serves synthetic 5-minute (or day) candles for any window; records every request window."""
+
+    def __init__(self, interval_minutes=5, status=200, earliest=None):
+        self.calls: list[dict] = []
+        self.step = interval_minutes * 60
+        self.status = status
+        self.earliest = earliest
+        self.closed = False
+
+    async def get(self, url, headers=None, params=None):
+        self.calls.append({"url": url, "params": dict(params or {}), "auth": headers.get("Authorization", "")})
+        if self.status != 200:
+            return FakeResponse(self.status, {})
+        start = datetime.strptime(params["from"], "%Y-%m-%d %H:%M:%S").replace(tzinfo=IST)
+        end = datetime.strptime(params["to"], "%Y-%m-%d %H:%M:%S").replace(tzinfo=IST)
+        if self.earliest:
+            start = max(start, self.earliest)
+        rows, t, i = [], start, 0
+        while t <= end:
+            if t.weekday() < 5 and (self.step >= 86400 or 9 * 60 + 15 <= t.hour * 60 + t.minute < 15 * 60 + 30):
+                p = 100 + (i % 17) * 0.5
+                rows.append([t.strftime("%Y-%m-%dT%H:%M:%S+0530"), p, p + 1, p - 1, p + 0.25, 1000 + i])
+            t += timedelta(seconds=self.step)
+            i += 1
+        return FakeResponse(200, {"status": "success", "data": {"candles": rows[-5000:]}})
+
+    async def aclose(self):
+        self.closed = True
+
+
+class NoSleepLimiter(svc.RateLimiter):
+    def __init__(self):
+        super().__init__(calls_per_second=2.5, clock=lambda: 0.0, sleep=self._sleep)
+        self.waits = []
+
+    async def _sleep(self, s):
+        self.waits.append(s)
+
+
+def _deps(fake, tmp_path, limiter=None):
+    return {"client_factory": lambda: fake, "credentials": CREDS, "cache_base": tmp_path, "limiter": limiter or NoSleepLimiter()}
+
+
+# ----------------------------------------------------------------------------- paging and rate limit
+
+def test_page_windows_respect_kite_limits_per_interval():
+    to = datetime(2026, 10, 6, 10, tzinfo=timezone.utc)
+    for interval, cap in svc.KITE_MAX_DAYS.items():
+        wins = svc.page_windows(interval, to - timedelta(days=cap * 3 + 1), to)
+        assert len(wins) == 4, interval
+        assert all((e - s) <= timedelta(days=cap) for s, e in wins)
+        assert wins[0][1] == to and wins[-1][0] == to - timedelta(days=cap * 3 + 1)   # newest first, oldest last
+
+
+def test_minute_year_is_paged_through_the_rate_limiter(tmp_path):
+    fake, lim = FakeKite(1), NoSleepLimiter()
+    now = datetime(2026, 10, 6, 10, tzinfo=timezone.utc)
+    out = _run(svc.get_candles("NIFTY", "minute", now - timedelta(days=200), now, **_deps(fake, tmp_path, lim), token=1))
+    assert len(fake.calls) == 4 and lim.calls == 4             # 200 days / 60-day cap -> 4 requests, all spaced
+    assert all(c["auth"] == "token test-key:test-token" for c in fake.calls)
+    assert "/instruments/historical/1/minute" in fake.calls[0]["url"]
+    assert out["candles"] and out["source"] == "kite+cache" and fake.closed
+
+
+def test_paging_stops_at_the_first_empty_page(tmp_path):
+    fake = FakeKite(1440, earliest=datetime(2026, 9, 1, tzinfo=IST))
+    now = datetime(2026, 10, 6, 10, tzinfo=timezone.utc)
+    _run(svc.get_candles("NIFTY", "day", now - timedelta(days=7000), now, **_deps(fake, tmp_path)))
+    assert len(fake.calls) == 2   # 2000-day page with data, then an empty one -> stop (no 4 blind requests)
+
+
+def test_session_expiry_and_rate_limit_map_to_statuses(tmp_path):
+    now = datetime(2026, 10, 6, 10, tzinfo=timezone.utc)
+    for status, expected in ((403, 503), (429, 429), (500, 502)):
+        with pytest.raises(svc.KiteHistoryError) as exc:
+            _run(svc.get_candles("NIFTY", "5minute", now - timedelta(days=1), now, **_deps(FakeKite(status=status), tmp_path)))
+        assert exc.value.status == expected
+
+
+def test_not_connected_without_cache_is_503(tmp_path):
+    now = datetime(2026, 10, 6, 10, tzinfo=timezone.utc)
+    with pytest.raises(svc.KiteHistoryError) as exc:
+        _run(svc.get_candles("NIFTY", "5minute", now - timedelta(days=1), now, client_factory=FakeKite, credentials=("", ""), cache_base=tmp_path))
+    assert exc.value.status == 503
+
+
+# ----------------------------------------------------------------------------- cache
+
+def test_cache_serves_repeat_requests_and_only_fetches_the_missing_head(tmp_path):
+    now = datetime(2026, 10, 6, 10, tzinfo=timezone.utc)
+    fake = FakeKite(5)
+    _run(svc.get_candles("NIFTY", "5minute", now - timedelta(days=5), now, **_deps(fake, tmp_path)))
+    assert svc.cache_path("NIFTY", "5minute", tmp_path).exists()
+    n1 = len(fake.calls)
+    # scroll-back: an older window -> one request for the head only, the overlap comes from disk
+    older = _run(svc.get_candles("NIFTY", "5minute", now - timedelta(days=12), now - timedelta(days=5), **_deps(fake, tmp_path)))
+    assert len(fake.calls) == n1 + 1 and older["candles"]
+    # fully covered window, apart from the trailing candle refresh
+    fake2 = FakeKite(5)
+    again = _run(svc.get_candles("NIFTY", "5minute", now - timedelta(days=3), now - timedelta(hours=1), **_deps(fake2, tmp_path)))
+    assert again["candles"] and fake2.calls == []
+    assert again["source"] == "cache"
+
+
+def test_day_cache_shares_candle_sync_file_shape(tmp_path):
+    now = datetime(2026, 10, 6, 10, tzinfo=timezone.utc)
+    _run(svc.get_candles("INFY", "day", now - timedelta(days=30), now, **_deps(FakeKite(1440), tmp_path), token=99))
+    import json
+    rows = json.loads(svc.cache_path("INFY", "day", tmp_path).read_text())
+    assert svc.cache_path("INFY", "day", tmp_path).name == "candles_INFY_day.json"
+    assert set(rows[0]) == {"date", "open", "high", "low", "close", "volume"} and len(rows[0]["date"]) == 10
+    assert svc.load_cache("INFY", "day", tmp_path)[0]["time"] == int(datetime.fromisoformat(rows[0]["date"]).replace(tzinfo=IST).timestamp())
+
+
+def test_kite_failure_with_cache_degrades_to_partial(tmp_path):
+    now = datetime(2026, 10, 6, 10, tzinfo=timezone.utc)
+    _run(svc.get_candles("NIFTY", "5minute", now - timedelta(days=5), now, **_deps(FakeKite(5), tmp_path)))
+    out = _run(svc.get_candles("NIFTY", "5minute", now - timedelta(days=20), now, **_deps(FakeKite(status=500), tmp_path)))
+    assert out["partial"] and "cached" in out["error"] and out["candles"]
+
+
+# ----------------------------------------------------------------------------- indicators vs the audit oracle
+
+def _series(n=400, seed=7):
+    rnd = random.Random(seed)
+    c, h, l, v = [], [], [], []
+    p = 100.0
+    for _ in range(n):
+        p = max(1.0, p + rnd.gauss(0, 1.2))
+        c.append(p); h.append(p + abs(rnd.gauss(0, 0.8))); l.append(p - abs(rnd.gauss(0, 0.8))); v.append(rnd.randint(100, 5000))
+    return h, l, c, v
+
+
+def _same(a, b, tol=1e-6):
+    assert len(a) == len(b)
+    for x, y in zip(a, b):
+        xn, yn = x is None or (isinstance(x, float) and math.isnan(x)), y is None or (isinstance(y, float) and math.isnan(y))
+        assert xn == yn, (x, y)
+        if not xn:
+            assert abs(x - y) <= tol, (x, y)
+
+
+def test_indicators_match_the_audit_oracle():
+    o = _oracle()
+    h, l, c, v = _series()
+    t0 = int(datetime(2026, 9, 1, 9, 15, tzinfo=IST).timestamp())
+    candles = [{"time": t0 + i * 300, "open": c[i], "high": h[i], "low": l[i], "close": c[i], "volume": v[i]} for i in range(len(c))]
+    ind = svc.compute_indicators(candles, index=False)
+    for n in (9, 20, 50, 200):
+        _same(ind[f"ema{n}"], o.ema_sma_seed(c, n), 1e-3)
+    _same(ind["rsi14"], o.rsi_wilder(c, 14), 1e-3)
+    _same(ind["atr14"], o.atr_wilder(h, l, c, 14), 1e-3)
+    _same(ind["adx14"], o.adx_wilder(h, l, c, 14)[0], 1e-3)
+    mid, up, lo = o.bollinger(c, 20, 2.0)
+    _same(ind["bb_mid"], mid, 1e-3); _same(ind["bb_upper"], up, 1e-3); _same(ind["bb_lower"], lo, 1e-3)
+    ts = [datetime.fromtimestamp(x["time"], IST) for x in candles]
+    _same(ind["vwap"], o.vwap_session(ts, h, l, c, [float(x) for x in v]), 1e-3)
+    _same(ind["vol_sma20"], o.sma([float(x) for x in v], 20), 1e-3)
+    assert ind["rvol"][25] == pytest.approx(v[25] / (sum(v[6:26]) / 20), rel=1e-4)
+
+
+def test_vwap_is_withheld_for_indices():
+    candles = [{"time": 1_700_000_000 + i * 300, "open": 1, "high": 2, "low": 0.5, "close": 1.5, "volume": 0} for i in range(30)]
+    ind = svc.compute_indicators(candles, index=True)
+    assert ind["vwap"] is None and ind["vwap_note"] == "VWAP: not available for indices"
+
+
+# ----------------------------------------------------------------------------- levels
+
+def _intraday(days, minutes=5):
+    out, i = [], 0
+    for d in range(days):
+        day = datetime(2026, 9, 28, 9, 15, tzinfo=IST) + timedelta(days=d)
+        if day.weekday() >= 5:
+            continue
+        t = day
+        while t.hour * 60 + t.minute < 15 * 60 + 30:
+            base = 100 + d * 2 + ((i * 7) % 11) * 0.3
+            out.append({"time": int(t.timestamp()), "date": t.isoformat(), "open": base, "high": base + 1 + (0.5 if t.minute == 20 else 0),
+                        "low": base - 1, "close": base + 0.2, "volume": 10})
+            t += timedelta(minutes=minutes); i += 1
+    return out
+
+
+def test_levels_previous_day_opening_range_and_swings():
+    candles = _intraday(8)
+    lv = svc.compute_levels(candles, [], "5minute")
+    sessions = sorted({datetime.fromtimestamp(c["time"], IST).date() for c in candles})
+    prev = [c for c in candles if datetime.fromtimestamp(c["time"], IST).date() == sessions[-2]]
+    assert lv["prev_session"] == sessions[-2].isoformat()
+    assert lv["pdh"] == max(c["high"] for c in prev) and lv["pdl"] == min(c["low"] for c in prev) and lv["pdc"] == prev[-1]["close"]
+    today = [c for c in candles if datetime.fromtimestamp(c["time"], IST).date() == sessions[-1]]
+    assert lv["or_high"] == max(c["high"] for c in today[:3]) and lv["or_low"] == min(c["low"] for c in today[:3])
+    assert lv["swings"] and all(s["kind"] in ("swing_high", "swing_low") for s in lv["swings"])
+    assert lv["high_20d"] == max(c["high"] for c in candles if datetime.fromtimestamp(c["time"], IST).date() < sessions[-1])
+
+
+def test_levels_use_day_candles_for_20d_and_52w():
+    daily = []
+    for i in range(300):
+        d = datetime(2025, 7, 1, tzinfo=IST) + timedelta(days=i)
+        if d.weekday() < 5:
+            daily.append({"time": int(d.timestamp()), "date": d.isoformat(), "open": 100, "high": 100 + i * 0.1, "low": 90 - i * 0.05, "close": 100, "volume": 1})
+    intraday = _intraday(3)
+    lv = svc.compute_levels(intraday, daily, "5minute")
+    done = daily[:-0 or None]
+    assert lv["high_52w"] == max(c["high"] for c in daily[-250:]) and lv["low_52w"] == min(c["low"] for c in daily[-250:])
+    assert lv["high_20d"] == max(c["high"] for c in daily[-20:]) and lv["sessions_20d"] == 20
+    assert lv["or_high"] is not None   # opening range from the intraday candles
+    # day interval: no opening range
+    assert svc.compute_levels(daily, daily, "day")["or_high"] is None
+
+
+def test_swing_points_are_fractals():
+    base = [{"time": i, "open": 1, "high": 10, "low": 5, "close": 1, "volume": 0} for i in range(12)]
+    base[6]["high"] = 20; base[3]["low"] = 1
+    sw = svc.swing_points(base, k=2)
+    assert [(s["kind"], s["time"], s["price"]) for s in sw] == [("swing_low", 3, 1), ("swing_high", 6, 20)]
+
+
+# ----------------------------------------------------------------------------- endpoint payload
+
+def test_chart_history_payload_and_scroll_back(tmp_path):
+    now = datetime(2026, 10, 6, 10, tzinfo=timezone.utc)   # a Tuesday
+    fake = FakeKite(5)
+    out = _run(svc.chart_history("NIFTY", "5minute", "1D", now=now, **_deps(fake, tmp_path)))
+    assert out["is_index"] and out["indicators"]["vwap"] is None
+    sessions = {datetime.fromtimestamp(c["time"], IST).date() for c in out["candles"]}
+    assert len(sessions) == 1                                # 1D = the last session only
+    assert out["levels"]["pdh"] is not None                  # from the day candles fetched for levels
+    assert set(out["levels"]) >= {"pdh", "pdl", "pdc", "or_high", "or_low", "high_20d", "low_20d", "high_52w", "low_52w", "swings"}
+    assert out["limits"]["kite_max_days"]["minute"] == 60 and "5Y" in out["limits"]["ranges"]
+    assert len(out["indicators"]["rsi14"]) == len(out["candles"])
+    first = out["candles"][0]["time"]
+    older = _run(svc.chart_history("NIFTY", "5minute", "5D", before=first, now=now, **_deps(fake, tmp_path)))
+    assert older["candles"] and older["candles"][-1]["time"] < first and older["has_more"]
+
+
+def test_chart_history_rejects_bad_interval_or_range(tmp_path):
+    with pytest.raises(svc.KiteHistoryError):
+        _run(svc.chart_history("NIFTY", "2minute", "1D", **_deps(FakeKite(), tmp_path)))
+    with pytest.raises(svc.KiteHistoryError):
+        _run(svc.chart_history("NIFTY", "5minute", "9Y", **_deps(FakeKite(), tmp_path)))
+
+
+def test_http_endpoint_wires_the_service(monkeypatch, tmp_path):
+    from fastapi import FastAPI
+    from fastapi.testclient import TestClient
+    from src.controllers.holdings_controller import router
+
+    fake = FakeKite(5)
+    monkeypatch.setattr(svc, "_default_client", lambda: fake)
+    monkeypatch.setattr(svc, "_credentials", lambda: CREDS)
+    monkeypatch.setattr(svc, "CANDLE_DIR", tmp_path)
+    app = FastAPI(); app.include_router(router)
+    with TestClient(app) as client:
+        r = client.get("/zerodha/candles/history", params={"symbol": "NIFTY", "interval": "5minute", "range": "5D"})
+        assert r.status_code == 200, r.text
+        body = r.json()
+        assert body["candles"] and body["indicators"]["ema20"] and "levels" in body
+        assert "test-token" not in r.text
+        assert client.get("/zerodha/candles/history", params={"symbol": "NIFTY", "interval": "bad"}).status_code == 422
+        fake.status = 403
+        monkeypatch.setattr(svc, "CANDLE_DIR", tmp_path / "empty")
+        assert client.get("/zerodha/candles/history", params={"symbol": "BANKNIFTY", "interval": "minute"}).status_code == 503

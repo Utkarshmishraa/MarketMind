@@ -908,3 +908,23 @@ is skipped with a one-line note. Its summary now has a block `MARKET HOURS <date
 `/proc/uptime` vs Windows boot time) and `No Windows crash in market hours` when no reboot/BugCheck/GPU/WHEA/update/sleep
 event falls in the window (otherwise each event is listed). `-Date YYYY-MM-DD` reports another day; an evening update
 restart (e.g. 18:26, event 19) is reported but no longer confused with an in-session crash.
+
+## Web access survives restarts (T-383, 7 Oct 2026)
+
+LAN access and Tailscale remote access no longer need a click after a reboot, a DHCP change or a WSL restart. On **every launch**
+(step "Web access") and from the **Windows WSL watchdog after it started WSL again**, `Invoke-MmEnsureWebAccess`
+(`scripts/MarketMind-Ops.ps1`) checks `/etc/mia/web-access.env`. When `MIA_WEB_ACCESS=on` it silently re-applies what changed: the
+port proxy (this PC's LAN address or the WSL VM fallback address changed), the gateway bind address, IP Helper, the firewall rule,
+the `mia-lan-gateway` unit, and the tailnet proxy/hosts/rule when the Tailscale address changed. Then it runs the same layer
+self-test as Enable LAN Access and prints one line: `LAN access: ON http://192.168.x.y:3000 (self-test PASS)` or the failing layer.
+It never prompts, never reads or changes the passcode, never asks for administrator rights.
+
+- **Market session 09:15-15:30 IST:** the gateway may be restarted, the web client may not. A changed LAN/tailnet address needs a web
+  client restart (allowed-host list), so inside the session it is only reported ("waits until after 15:30 IST"); the launch after
+  15:30 applies it.
+- **Administrator part (netsh, firewall, IP Helper):** done through the on-demand scheduled task `MarketMind Web Access Reapply`
+  (highest privileges, no trigger, runs `Watch-MarketMindWsl.ps1 -WebAccessOnly`). It is registered by an elevated run (Repair MarketMind,
+  Update MarketMind or any elevated launch); until then the line says "needs administrator once" and Enable LAN Access fixes it.
+- **Layer f** (this PC opens its own LAN address) can fail only because a PC often cannot reach its own LAN IP through a port proxy. When
+  layers a-e pass, f is reported as `cannot be judged from this PC: test from another device`, not FAIL (also in Enable LAN Access).
+- Decisions are the pure function `Get-MmWebAccessPlan`; fake-input tests are in `scripts/tests/Test-OpsScripts.ps1`.

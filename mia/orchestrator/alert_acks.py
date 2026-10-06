@@ -6,6 +6,9 @@ acknowledgement hides nothing from the feed, approves nothing, sends nothing and
 * The same on the phone and the desktop and across a reload: the dashboard reads GET /alerts/acks.
 * A CRITICAL alert (stop hit / exit / daily limit on a held position: alerts.yaml tiers.critical.events) can be
   acknowledged but never snoozed; the server refuses it even if a client mislabels the tier.
+* T-366 (audit X4a): an ACKNOWLEDGEMENT never expires: the state of an alert key is looked up by key with no age limit
+  (the old 36-hour window let a Friday acknowledgement lapse so the alert re-escalated on Monday). ``ALERT_ACK_LOOKBACK_HOURS``
+  now bounds only the optional ``events`` listing and snoozes.
 * A snooze expires on its own (``snooze_until``); the allowed lengths come from ALERT_SNOOZE_MINUTES (default 5,15).
 """
 from __future__ import annotations
@@ -119,12 +122,17 @@ class AlertAcks:
         return self._insert(key, _clean(symbol, "symbol"), kind, "SNOOZE", until, _clean(by, "by", default="operator"),
                             _clean(source, "source", default="dashboard"))
 
-    def current(self, events: bool = False, limit: int = 500) -> dict:
+    def current(self, events: bool = False, limit: int = 500, keys: list[str] | None = None) -> dict:
         self.ensure()
         now = self._clock().astimezone(timezone.utc)
         since = (now - timedelta(hours=lookback_hours())).isoformat()
+        wanted = sorted({str(k) for k in keys or [] if str(k)})[:500]
         with self.repo.connect() as c:
-            rows = [dict(r) for r in c.execute("SELECT * FROM alert_acks WHERE acked_at >= ? ORDER BY id", (since,))]
+            if wanted:   # by event id: every row of those keys, however old
+                marks = ",".join("?" * len(wanted))
+                rows = [dict(r) for r in c.execute(f"SELECT * FROM alert_acks WHERE alert_key IN ({marks}) ORDER BY id", wanted)]
+            else:        # acknowledgements never expire; only snoozes are bounded by the lookback
+                rows = [dict(r) for r in c.execute("SELECT * FROM alert_acks WHERE action='ACK' OR acked_at >= ? ORDER BY id", (since,))]
         state: dict[str, dict] = {}
         for r in rows:
             s = state.setdefault(r["alert_key"], {"key": r["alert_key"], "symbol": r["symbol"], "kind": r["kind"], "acked": False,
@@ -139,5 +147,5 @@ class AlertAcks:
                 s["snooze_until"] = None   # expired on its own
         out = {"as_of": now.isoformat(), "snooze_minutes": list(snooze_minutes()), "acks": list(state.values())}
         if events:
-            out["events"] = rows[-max(1, min(limit, 2000)):]
+            out["events"] = [r for r in rows if r["acked_at"] >= since][-max(1, min(limit, 2000)):]
         return out

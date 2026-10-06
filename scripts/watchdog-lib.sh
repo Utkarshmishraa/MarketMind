@@ -33,6 +33,12 @@ backoff_wait_seconds() {
   [ "$since" -ge "$gap" ] && echo 0 || echo $(( gap - since ))
 }
 
+# in_market_session HHMM DATE ISO_DOW - 0 inside 09:15-15:30 IST on an NSE trading day (T-374, M-008): the watchdog does
+# not restart a service that still has a process in this window, however slow its health answers are.
+in_market_session() {
+  [ "$(( 10#$1 ))" -ge 915 ] && [ "$(( 10#$1 ))" -le 1530 ] && is_trading_day "$2" "$3"
+}
+
 # is_trading_day DATE(YYYY-MM-DD) ISO_DOW(1=Mon..7=Sun) - 0 on an NSE trading day: weekday and not listed in the
 # holiday calendar (CALENDAR_FILE in ops.conf, default mia/config/market_calendar.json; MARKET_CALENDAR overrides for
 # tests). A missing/unreadable calendar means weekdays only (the advisory then behaves as before: noise at worst).

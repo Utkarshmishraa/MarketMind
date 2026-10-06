@@ -50,8 +50,9 @@ def build_router(acks) -> APIRouter:
         return {"ok": True, "ack": await run(acks.snooze, **body.model_dump())}
 
     @router.get("/api/orchestrator/alerts/acks")
-    async def listing(events: bool = False, limit: int = 500):
-        return await run(acks.current, events, limit)
+    async def listing(events: bool = False, limit: int = 500, keys: str | None = None):
+        """``keys`` (comma separated event ids) looks those alerts up directly, with no age limit (T-366)."""
+        return await run(acks.current, events, limit, [k for k in (keys or "").split(",") if k.strip()] or None)
 
     @router.get("/api/orchestrator/session/mode")
     async def mode():

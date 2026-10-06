@@ -10,6 +10,8 @@ from pathlib import Path
 
 import yaml
 
+import index_constituents
+import market_schedule
 from insight_data.kite import KiteClient, KiteError
 from insight_data.options import IST, analytics, atm_strike, option_side
 
@@ -21,7 +23,8 @@ VIX = "NSE:INDIA VIX"
 def _instrument_config() -> tuple[dict[str, dict], list[str]]:
     data = yaml.safe_load((CONFIG_DIR / "instruments.yaml").read_text(encoding="utf-8")) or {}
     symbols = {i["instrument_id"]: i for i in data.get("instruments", []) if i.get("option_root")}
-    return symbols, list(data.get("nifty50_constituents") or [])
+    official = index_constituents.load_nifty50()      # T-377: dated official list wins over the legacy yaml key
+    return symbols, (official.quoted_symbols if official.rows else list(data.get("nifty50_constituents") or []))
 
 
 def _holidays() -> set[str]:
@@ -32,21 +35,34 @@ def _holidays() -> set[str]:
 
 
 def market_session(now: datetime | None = None) -> dict:
+    """Session of the option chain (F&O segment) from config/session_schedule.yaml (T-360): OPEN = F&O continuous
+    trading (09:15-15:40 since 3 Aug 2026, 09:15-15:30 before). ``index_frozen`` is true while the published index is
+    frozen by the closing auction (15:15-15:35): spot-derived values are stale then. A day the schedule cannot verify
+    (no era, no holiday list for the year, pending special session) is UNVERIFIED and never OPEN (fail closed)."""
     now = (now or datetime.now(IST)).astimezone(IST)
-    t, day = now.time(), now.date()
+    t, day = now.time().replace(tzinfo=None), now.date()
+    sched = market_schedule.load()
+    status = sched.status(day)
+    fo = sched.window(day, "FO")
+    pre = sched.window(day, "CM_CAS", "preopen")
+    frozen = sched.window(day, "INDEX", "frozen")
     if now.weekday() >= 5:
         state = "WEEKEND CLOSED"
     elif day.isoformat() in _holidays():
         state = "HOLIDAY CLOSED"
-    elif dtime(9, 0) <= t < dtime(9, 15):
+    elif status.state == market_schedule.UNVERIFIED or fo is None:
+        state = "UNVERIFIED"
+    elif pre and pre[0] <= t < pre[1]:
         state = "PRE-OPEN"
-    elif dtime(9, 15) <= t <= dtime(15, 30):
+    elif fo[0] <= t < fo[1]:
         state = "OPEN"
-    elif t > dtime(15, 30):
+    elif t >= fo[1]:
         state = "POST-CLOSE"
     else:
         state = "CLOSED"
     return {"session_state": state, "is_market_open": state == "OPEN",
+            "index_frozen": bool(state == "OPEN" and frozen and frozen[0] <= t < frozen[1]),
+            "schedule_era": status.era_id, "schedule_reasons": list(status.reasons),
             "current_time_ist": now.strftime("%H:%M:%S"), "current_date_ist": day.isoformat(),
             "timestamp_iso": now.isoformat(), "weekday": now.strftime("%A"), "provider": "KITE"}
 

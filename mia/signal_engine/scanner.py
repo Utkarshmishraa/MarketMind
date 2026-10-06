@@ -25,7 +25,9 @@ from .bars import IST, aggregate, in_session, to_ist
 from .types import Bar
 
 SESSION_OPEN = time(9, 15)                  # exchange fact (same anchor as bars.py)
-SESSION_MINUTES = 375                       # 09:15 .. 15:29 inclusive
+SESSION_MINUTES = 375                       # CAPACITY, intentionally fixed (T-360): >= the longest continuous session of
+                                            # every schedule era (375 pre-CAS, 360 CAS era; test_t360 checks it). Minutes a
+                                            # day does not trade simply stay empty; in_session() decides what is trading.
 UP_TAGS = ("BREAKOUT_PDH", "ORB_UP")
 DOWN_TAGS = ("BREAKDOWN_PDL", "ORB_DOWN")
 PRIMARY_ORDER = ("BREAKOUT_PDH", "BREAKDOWN_PDL", "ORB_UP", "ORB_DOWN", "INSIDE")

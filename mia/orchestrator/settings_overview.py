@@ -41,6 +41,11 @@ NOTICE = "Settings are changed through the validated route, not here."
 ORCHESTRATOR_ENV_PREFIXES = ("ORCHESTRATOR_", "DECISION_SCHEDULER_", "IDEAS_WORKER_", "NOTIFICATION_FORWARDING_",
                              "CANDLE_", "MIA_HOST_GUARD", "MIA_ALLOWED_", "MIA_TEST_MODE", "ZERODHA_",
                              "MIA_SIGNAL_ENGINE_OVERRIDE")
+# S-030..032 / T-363: what the CODE does with a setting. Derived from the registry field, never from a build-time map.
+#   ENFORCED     code reads the value and acts on it (blocks, limits, schedules or delivers)
+#   ADVISORY     read only to warn, label, order or display; nothing is blocked by it
+#   NOT_ENFORCED no code reads it (or no blocking path does); the page must not present it as a protection
+ENFORCEMENT_VALUES = ("ENFORCED", "ADVISORY", "NOT_ENFORCED")
 GROUP_ALIASES = {"limits": "limits", "rules": "rules", "engine": "engine", "alerts": "alerts", "data": "data",
                  "ops": "ops", "safety": "safety"}
 
@@ -368,7 +373,8 @@ def uncovered(registry: dict, root: Path | None = None) -> list[tuple[str, str]]
 def registry_problems(registry: dict, root: Path | None = None) -> list[str]:
     """Entries whose file or key does not exist, duplicate ids, missing fields, ignore rules that match nothing."""
     files, problems, seen = Files(root), [], set()
-    required = ("id", "group", "source", "label", "meaning", "unit", "range", "risk_class", "status", "decided_by", "how_to_change")
+    required = ("id", "group", "source", "label", "meaning", "unit", "range", "risk_class", "status", "decided_by", "how_to_change",
+                "enforcement")
     risk = {"TRADING_RULE", "SAFETY_LIMIT", "OPERATIONS", "DISPLAY"}
     status = {"VALIDATED", "UNVALIDATED", "UNCALIBRATED", "DECISION_PENDING", "NOT_APPLICABLE"}
     for entry in registry["settings"]:
@@ -387,6 +393,8 @@ def registry_problems(registry: dict, root: Path | None = None) -> list[str]:
             problems.append(f"{rid}: bad status {entry.get('status')}")
         if entry.get("decided_by") not in ("USER", "ARCHITECT"):
             problems.append(f"{rid}: bad decided_by")
+        if entry.get("enforcement") not in ENFORCEMENT_VALUES:
+            problems.append(f"{rid}: bad enforcement {entry.get('enforcement')}")
         src = entry.get("source") or {}
         kind = src.get("kind")
         if kind == "yaml":
@@ -423,7 +431,8 @@ def build_rows(registry: dict, files: Files, environ: dict[str, str], environ_sc
                  else f"{src.get('file')} : {src.get('key')}" if src.get("kind") == "conf"
                  else f"environment variable {src.get('name')}" if src.get("kind") == "env" else "not a file setting")
         row = {k: entry.get(k) for k in ("id", "group", "label", "meaning", "unit", "range", "risk_class", "status",
-                                         "decided_by", "how_to_change", "note", "glance")}
+                                         "decided_by", "how_to_change", "note", "glance", "enforcement",
+                                         "enforcement_evidence")}
         row.update({"where": where, "default": entry.get("default") if not src.get("secret") else None,
                     "value": eff.get("value"), "display": eff.get("display"), "origin": eff.get("origin"),
                     "observable": eff.get("observable", True), "secret": bool(src.get("secret")),
@@ -457,6 +466,7 @@ def glance(rows: list[dict]) -> list[dict]:
         if r:
             out.append({"tag": tag, "id": r["id"], "label": r["label"], "value": r["display"], "unit": r["unit"],
                         "meaning": r["meaning"], "status": r["status"], "decided_by": r["decided_by"],
+                        "enforcement": r.get("enforcement"),
                         "how_to_change": r["how_to_change"]})
     return out
 

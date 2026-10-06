@@ -96,6 +96,15 @@ try {
   } catch { Note "registrations skipped: $($_.Exception.Message)" }
   finally { $ErrorActionPreference = 'Stop' }
 
+  # T-383: LAN / Tailscale access survives restarts: re-applied silently when it is ON (never prompts, never touches the passcode,
+  # no web client restart 09:15-15:30). One summary line; never blocks or fails the launch.
+  Step 'Web access (LAN / Tailscale re-apply and self-test)'
+  try {
+    $ErrorActionPreference = 'Continue'
+    [void](Invoke-MmEnsureWebAccess -Root $root -Distro $Distro)
+  } catch { Note "web access check skipped: $($_.Exception.Message)" }
+  finally { $ErrorActionPreference = 'Stop' }
+
   # R-095: launch-time work. Never blocks or fails the launch; a NO-GO is shown, not acted on.
   Step 'Launch checks (recorder, F&O ban list, morning go/no-go)'
   try {

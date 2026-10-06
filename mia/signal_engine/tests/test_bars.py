@@ -128,12 +128,25 @@ def test_60m_hand_computed_and_partial_rules():
 
 
 def test_kite_style_buckets_for_a_full_session():
-    full = table_bars(375)                                              # 09:15 .. 15:29
+    # Pre-CAS era (before 3 Aug 2026): 09:15-15:30, a 15-minute 15:15 bucket.
+    july = datetime(2026, 7, 30, 9, 15, tzinfo=IST)
+    full = table_bars(375, start=july)                                  # 09:15 .. 15:29
     sixty = aggregate(full, "60m")
     assert [b.ts_open.strftime("%H:%M") for b in sixty] == ["09:15", "10:15", "11:15", "12:15", "13:15", "14:15", "15:15"]
     assert sixty[-1].v == sum(10 * (i + 1) for i in range(360, 375))   # 15-minute last bucket
     assert len(aggregate(full, "5m")) == 75 and len(aggregate(full, "15m")) == 25
-    assert bucket_start(at(15, 29), "60m") == at(15, 15)
+    assert bucket_start(july.replace(hour=15, minute=29), "60m") == july.replace(hour=15, minute=15)
+
+
+def test_closing_auction_era_session_ends_at_1515():
+    # T-360: since 3 Aug 2026 F&O stocks trade continuously only to 15:15 (NSE/CMTR/74466); 15:15-15:29 minutes
+    # (auction / frozen index / the 15:29 bar that carries the official close) never enter the series.
+    full = table_bars(375)                                              # 09:15 .. 15:29 on 6 Oct 2026
+    sixty = aggregate(full, "60m")
+    assert [b.ts_open.strftime("%H:%M") for b in sixty] == ["09:15", "10:15", "11:15", "12:15", "13:15", "14:15"]
+    assert sixty[-1].v == sum(10 * (i + 1) for i in range(300, 360))
+    assert len(aggregate(full, "5m")) == 72 and len(aggregate(full, "15m")) == 24
+    assert aggregate(table_bars(360), "60m")[-1].ts_open == at(14, 15)   # 15:14 completes the last bucket
 
 
 def test_aggregate_ignores_out_of_session_and_duplicates():
@@ -199,7 +212,10 @@ def test_pdc_tick_wins_and_mismatch_is_reported():
     assert check_pdc(100.0, 100.1) == (100.0, None)
     pdc, pct = check_pdc(100.0, 101.0, warn_pct=0.3)
     assert pdc == 100.0 and pct == pytest.approx(0.990099, rel=1e-4)
-    assert check_pdc(None, 99.5) == (99.5, None) and check_pdc(None, None) == (None, None)
+    # T-360 / E-003: PDC is the official close (tick prev_close) only; the last stored 1m close is never a substitute
+    # (it differed from the official close by >0.3 percent on 15.1 percent of pre-CAS and 38.9 percent of CAS days).
+    assert check_pdc(None, 99.5) == (None, None) and check_pdc(None, None) == (None, None)
+    assert check_pdc(0.0, 99.5) == (None, None)
 
 
 def test_last_close_before():

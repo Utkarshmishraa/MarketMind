@@ -36,17 +36,29 @@ def test_parse_kite_ts_variants():
 
 def test_load_history_excludes_today_caps_sessions_and_buckets_like_kite(tmp_path):
     f = tmp_path / "NIFTY_50.json"
-    write_history(f, [date(2026, 10, 1), date(2026, 10, 2), date(2026, 10, 5), date(2026, 10, 6)])
-    bars = load_minute_history(f, upto=date(2026, 10, 6))
+    # pre-CAS sessions (before 3 Aug 2026): 375 continuous minutes
+    write_history(f, [date(2026, 7, 27), date(2026, 7, 28), date(2026, 7, 29), date(2026, 7, 30)])
+    bars = load_minute_history(f, upto=date(2026, 7, 30))
     assert len(bars) == 3 * 375 and bars[0].symbol == "NIFTY 50" and bars[0].source == "HIST"
-    assert max(b.ts_open for b in bars).date() == date(2026, 10, 5)
-    assert len(load_minute_history(f, upto=date(2026, 10, 6), max_sessions=1)) == 375
-    one_day = [b for b in bars if b.ts_open.date() == date(2026, 10, 1)]
+    assert max(b.ts_open for b in bars).date() == date(2026, 7, 29)
+    assert len(load_minute_history(f, upto=date(2026, 7, 30), max_sessions=1)) == 375
+    one_day = [b for b in bars if b.ts_open.date() == date(2026, 7, 27)]
     five, fifteen, sixty = (aggregate(one_day, tf) for tf in ("5m", "15m", "60m"))
     assert (len(five), len(fifteen), len(sixty)) == (75, 25, 7)
     assert [b.ts_open.strftime("%H:%M") for b in sixty][-2:] == ["14:15", "15:15"]
     assert sixty[0].o == 100 and sixty[0].c == 160 and sixty[0].v == 18300
     assert all(b.source == "HIST" for b in sixty)
+
+
+def test_cas_era_history_drops_auction_minutes_and_reports_the_raw_last_bar(tmp_path):
+    # T-360: since 3 Aug 2026 the continuous session ends at 15:15; a file holding minutes to 15:29 keeps 360 per day
+    # for the engine, while ``observe`` reports the RAW last minute (15:29) so the schedule check can see it.
+    f = tmp_path / "X.json"
+    write_history(f, [date(2026, 10, 1), date(2026, 10, 5)])
+    seen = {}
+    bars = load_minute_history(f, upto=date(2026, 10, 6), observe=seen)
+    assert len(bars) == 2 * 360 and max(b.ts_open for b in bars).strftime("%H:%M") == "15:14"
+    assert seen == {"date": date(2026, 10, 5), "last_bar_open": datetime(2026, 1, 1, 15, 29).time(), "bars": 375}
 
 
 def test_load_history_ignores_garbage_and_missing_files(tmp_path):

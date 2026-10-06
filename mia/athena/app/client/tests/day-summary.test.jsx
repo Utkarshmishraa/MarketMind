@@ -1,7 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 import { renderToStaticMarkup } from 'react-dom/server';
 import DaySummary from '../components/DaySummary.jsx';
-import HeaderStats from '../components/dashboard/HeaderStats.jsx';
 import { KiteTodayBody } from '../components/ManualTradeJournal.jsx';
 import { dayFigures, dayRows, getPersonalDay } from '../lib/day-summary';
 import { kiteView } from '../lib/journal-view';
@@ -12,13 +11,7 @@ import { DASH } from '../lib/personal-trades';
 const DAY = { date: '2026-10-05', trades: 18, open_legs: 2, entries_today: 17, entries_limit: 2, wins: 7, losses: 11,
   realised: -2410.5, unrealised: 312.25, total: -2098.25, costs: null };
 const json = (body, status = 200) => ({ ok: status < 300, status, json: async () => body });
-const hover = { bind: () => ({}), hide: () => {} };
 const text = html => html.replace(/<[^>]+>/g, ' ').replace(/&amp;/g, '&').replace(/\s+/g, ' ');
-
-const noop = { data: null, error: '' };
-const stats = { up: 0, down: 0, flat: 0, missing: 0, avg: null, sectors: [] };
-const headerHtml = day => renderToStaticMarkup(<HeaderStats universe={{ name: 'NIFTY 50' }} stats={stats} ideas={noop} news={noop} health={noop}
-  hover={hover} insight={noop} day={day} />);
 
 describe('one day summary everywhere', () => {
   const fig = dayFigures(DAY);
@@ -29,12 +22,10 @@ describe('one day summary everywhere', () => {
     expect(dayRows(DAY).map(r => r[0])).toEqual(['Day P&L', 'Realised', 'Open P&L', 'Trades', 'Win rate', 'Entries']);
   });
 
-  it('Session control (Kite section) and the Dashboard "My trades" header print the same figures', () => {
+  it('Session control (Kite section) and the standalone summary print the same figures', () => {
     const view = kiteView({ items: [], day: DAY }, { items: [] });
     const session = text(renderToStaticMarkup(<KiteTodayBody view={view} />));
-    const header = text(headerHtml({ data: DAY, error: '' }));
     for (const part of [fig.total, fig.realised, fig.unrealised, fig.counts, fig.entries]) expect(session).toContain(part);
-    expect(header).toContain(`My trades ${fig.total}`);
     const alone = text(renderToStaticMarkup(<DaySummary day={DAY} />));
     for (const part of [fig.total, fig.realised, fig.unrealised, fig.counts, fig.entries]) expect(alone).toContain(part);
   });
@@ -44,10 +35,7 @@ describe('one day summary everywhere', () => {
     const f = dayFigures(unknown);
     expect([f.total, f.realised, f.unrealised, f.closed]).toEqual([DASH, DASH, DASH, DASH]);
     expect(f.entries).toBe('17 entries today');
-    expect(text(headerHtml({ data: unknown, error: '' }))).toContain(`My trades ${DASH}`);
     expect(text(renderToStaticMarkup(<DaySummary day={null} />))).toContain(`Day P&L ${DASH}`);
-    expect(text(headerHtml({ data: null, error: '' }))).toContain(`My trades ${DASH}`);
-    expect(text(headerHtml({ data: null, error: 'Trade Tracker unreachable' }))).toContain('My trades Offline');
     expect(dayFigures(null).counts).toBe(DASH);
   });
 

@@ -49,16 +49,16 @@
     },
     "reward_risk": {
       "label": "Reward : risk (to Target 2)",
-      "why": "It compares what you can gain at Target 2 with what you lose at the stop. A trade must win often enough for that ratio to pay. The break-even win rate is 1 / (1 + reward:risk): at 1.5 it is 40 percent before costs, at 1.0 it is 50 percent.",
+      "why": "It compares the gain at a target with the loss at the stop (Target 1 is 1.0). A trade must win often enough for that ratio to pay. The break-even win rate is 1 / (1 + reward:risk): 50 percent at 1.0 and 40 percent at 1.5, before costs (higher after).",
       "good": "At or above the configured minimum. Costs and spread raise the real break-even, so more room is better.",
       "bad": "Below the minimum. A low ratio needs a high win rate just to break even, and nothing here promises one.",
       "if_bad": "Skip, or wait for a better entry price. Do not move the stop to improve the ratio."
     },
     "stop_risk": {
       "label": "Stop risk (one lot)",
-      "why": "It is the rupee loss if the stop is hit, for one lot. It must sit inside your per-trade loss limit.",
-      "good": "Within the per-trade limit with room to spare.",
-      "bad": "Above the limit. One lot already risks more than you allowed.",
+      "why": "It is the rupee loss if the stop is hit, for one lot. Compare it with the per-trade loss amount you set for yourself. The system shows it; it does not enforce your limit.",
+      "good": "Within the per-trade amount you set, with room to spare.",
+      "bad": "Above the amount you set. One lot already risks more than you planned.",
       "if_bad": "Skip it. Never tighten the stop only to make the numbers fit: a stop that is too tight gets hit by normal noise."
     },
     "stop_distance": {
@@ -70,7 +70,7 @@
     },
     "sizing": {
       "label": "Sizing (lots that fit)",
-      "why": "It shows how many lots fit your risk limit and your capital. The binding limit is the one that stops you first.",
+      "why": "It shows how many lots fit the risk amount and capital you set. These figures are advisory; nothing here enforces them.",
       "good": "At least one lot fits by both risk and capital.",
       "bad": "Does not fit, or not available.",
       "if_bad": "Reject the trade. Trading a size you did not plan is how small mistakes become large ones."
@@ -83,10 +83,10 @@
       "if_bad": "Do not take it. In enforce mode the risk gate also blocks approval; in annotate mode only you stand in the way."
     },
     "backtest": {
-      "label": "Backtest evidence",
-      "why": "It shows how this kind of setup behaved on recorded history: how many trades (n) and how often Target 1 came first. A small n is a weak signal, and the past does not promise the future.",
+      "label": "Backtest result",
+      "why": "It shows how this kind of setup behaved on recorded history: how many trades (n), how often Target 1 came first and the average result per lot after costs (its sign matters most). A negative result means the setup lost money in MIA's own history. A small n is a weak signal, and the past does not promise the future.",
       "good": "A reasonable number of trades and a hit rate whose range sits clearly above the break-even rate.",
-      "bad": "No backtest evidence, a very small n, or a range that includes the break-even rate.",
+      "bad": "No backtest evidence, a very small n, a negative result after costs, or a range that includes the break-even rate.",
       "if_bad": "Treat the setup as unproven. Use a smaller size or skip it."
     },
     "market_alignment": {
@@ -98,7 +98,7 @@
     },
     "rel_volume": {
       "label": "Relative volume",
-      "why": "It compares volume now with usual volume at this time. Breakouts on heavy volume are often more reliable than on thin volume, though this is a tendency, not a rule.",
+      "why": "It compares volume now with usual volume at this time. Common rule of thumb, not tested here: breakouts on heavy volume are said to be more reliable than on thin volume. It is a tendency at most, not a rule.",
       "good": "1.0 means usual volume. Above 1.0 starts to count in the pick score, and 3 times usual earns the full credit; a trigger bar needs about 3 times the earlier bars. Below 1.0 the move may be thin.",
       "bad": "Below 1.0, or blank. A blank means the data is missing, not that volume is fine.",
       "if_bad": "Wait for a close beyond the level before trusting the move."
@@ -200,9 +200,9 @@
     "footer": "Information only. It never blocks or approves anything. The risk gate and your decision are separate.",
     "items": [
       {"id": "reward_risk", "field": "reward_risk", "label": "Reward : risk clears the minimum"},
-      {"id": "stop_risk", "field": "stop_risk", "label": "Stop risk is within the per-trade limit"},
+      {"id": "stop_risk", "field": "stop_risk", "label": "Stop risk is within the per-trade amount you set"},
       {"id": "quote", "field": "quote", "label": "Quote is OK"},
-      {"id": "backtest", "field": "backtest", "label": "Backtest evidence is present"},
+      {"id": "backtest", "field": "backtest", "label": "Backtest result is not negative after costs (n at least the minimum)"},
       {"id": "quiet_window", "field": "time_of_day", "label": "Not inside the opening quiet window"},
       {"id": "last_entry", "field": "time_of_day", "label": "Before the last entry time"},
       {"id": "ban", "field": "flags", "label": "Not in the F&O ban list"},
@@ -233,7 +233,7 @@
   },
   "discipline": {
     "title": "Trading discipline",
-    "intro": "Habits that matter more than any single signal. These are rules of thumb for learning and for a quick pre-trade pause. They explain; they never approve, block or recommend a trade. Numbers such as the cooldown and the opening window are as set at the time of writing; your own limits are on the Rules and limits page.",
+    "intro": "Habits that matter more than any single signal. These are rules of thumb for learning and for a quick pre-trade pause. They explain; they never approve, block or recommend a trade. Numbers such as the cooldown and the opening window are as set at the time of writing; your own limits are on the Rules and limits page and are advisory: the system does not enforce them.",
     "basics_title": "Before your first trade",
     "basics": [
       "An option buyer can lose the whole premium. Most individual F&O traders lose money: SEBI's study of FY25 found about 91 percent did. This tool does not change those odds.",
@@ -251,12 +251,12 @@
       "Event calendar: results, RBI, Budget, expiry day, ban list.",
       "Is the stock in play: relative volume against the same time on recent days (1.0 is usual; about 3x earns full credit in the pick score).",
       "Liquidity: bid-ask spread under about 1 to 2 percent of the premium (index options are usually tighter), with enough volume and open interest.",
-      "Level quality: a clean prior high or low, or an opening-range edge, tested more than once.",
+      "Level quality (common rule of thumb, not tested here): a clean prior high or low, or an opening-range edge, tested more than once.",
       "Candle confirmation: a closed 5-minute bar beyond the level, not a wick.",
       "Trend agreement: price on the right side of VWAP and the key EMA, and not stretched far from them.",
       "Room: distance to the next obstacle is at least 1.5 times the risk (reward:risk).",
       "Cost check: round-trip cost under about a quarter of the risk; otherwise skip.",
-      "Size and exit plan written first: risk in rupees, stop, target or trail, time exit and the daily limit left."
+      "Size and exit plan written first: risk in rupees, stop, target or trail, time exit and how much you are willing to lose today (the system does not track your own P&L)."
     ],
     "mistakes_title": "Ten common newbie mistakes and the remedy",
     "mistakes": [
@@ -282,7 +282,7 @@
       },
       {
         "mistake": "Oversizing",
-        "remedy": "One lot until the setup is validated. Risk 1 percent of your equity or less per trade while learning; your Rs per-trade limit is the hard cap."
+        "remedy": "One lot until the setup is validated. Risk 1 percent of your equity or less per trade while learning; your own Rs per-trade amount is a personal guardrail only; the system does not enforce it."
       },
       {
         "mistake": "Ignoring liquidity",
@@ -298,7 +298,7 @@
       },
       {
         "mistake": "Trading against the index",
-        "remedy": "If NIFTY disagrees the odds fall; skip or cut size."
+        "remedy": "Common rule of thumb, not tested here: if NIFTY disagrees, the setup may be weaker; skip or cut size."
       }
     ]
   },

@@ -1,0 +1,53 @@
+'use client';
+
+import { DASH, chargesTitle, fmtInt, fmtR, fmtRate, fmtRupees, isNum, metricText, toneOf } from '@/lib/personal-trades';
+import styles from './PersonalTrades.module.css';
+
+// 6 Oct: ONE compact KPI strip instead of the big Open/Closed/Realised cards. Today's money figures come from the
+// Tracker's day block (fills basis, charges per executed order); the rate metrics come from the analytics API for the
+// selected period, each with its n, and "needs n ≥ k" instead of a number below the minimum sample.
+function Kpi({ label, value, note, tone, title, testid }) {
+  return <div className={styles.kpi} title={title} data-testid={testid}>
+    <span className={styles.kpiLabel}>{label}</span>
+    <b data-tone={tone}>{value}</b>
+    {note ? <small>{note}</small> : null}
+  </div>;
+}
+
+export default function KpiStrip({ day, analytics, periodLabel = 'period' }) {
+  const d = day || null;
+  const o = analytics?.overview || null;
+  const breakdown = d?.charges_breakdown ? { ...d.charges_breakdown, total: d.costs } : (isNum(d?.costs) ? { total: d.costs } : null);
+  const win = o?.win_rate;
+  const winText = !win ? { value: DASH, note: 'no data' }
+    : !win.n ? { value: DASH, note: 'n=0' }
+      : { value: fmtRate(win.value), note: `n=${win.n}${win.ci95 ? ` · ${fmtRate(win.ci95[0])}–${fmtRate(win.ci95[1])}` : ''}${win.headline ? '' : ' · small sample'}` };
+  const exp = metricText(o?.expectancy, v => fmtRupees(v));
+  const expR = metricText(o?.expectancy_r, v => fmtR(v));
+  const dd = o?.max_drawdown;
+  const ddText = metricText(dd, v => fmtRupees(v));
+  const grossClosed = d?.closed_gross;
+  return <div className={styles.kpis} role="group" aria-label="Key figures">
+    <Kpi label="Net today" testid="kpi-net" value={fmtRupees(d?.closed_net)} tone={toneOf(d?.closed_net)}
+      note={d ? `${fmtInt(d.trades)} closed` : 'no data'}
+      title={isNum(d?.closed_net) ? `Closed legs today: gross ${fmtRupees(grossClosed)} − charges ${fmtRupees(d.costs, { signed: false })}` : 'Net unknown: a closed leg has no fills or no charges model'} />
+    <Kpi label="Gross today" testid="kpi-gross" value={fmtRupees(grossClosed)} tone={toneOf(grossClosed)} note="closed, FIFO fills"
+      title="Gross realised of today's closed legs (FIFO from fills), before charges" />
+    <Kpi label="Charges" testid="kpi-charges" value={fmtRupees(d?.costs, { signed: false })} note="hover: breakdown" title={chargesTitle(breakdown)} />
+    <Kpi label="Open P&L" value={fmtRupees(d?.unrealised)} tone={toneOf(d?.unrealised)} note={d ? `${fmtInt(d.open_legs)} open` : undefined}
+      title="Open legs at the last price, gross" />
+    <Kpi label="Day (gross)" value={fmtRupees(d?.total)} tone={toneOf(d?.total)} note="realised + open"
+      title="Realised (all legs, incl. partial exits) + open P&L, before charges" />
+    <Kpi label="Trades today" value={fmtInt(d?.entries_today)} note={d?.entries_limit ? `limit ${d.entries_limit} (info)` : 'entries'} />
+    <span className={styles.kpiSep} aria-hidden="true" />
+    <span className={styles.kpiPeriod}>{periodLabel}:</span>
+    <Kpi label="Win rate" testid="kpi-win" value={winText.value} note={winText.note}
+      title="Winners / (winners + losers) on net P&L; Wilson 95% interval. Headline needs n ≥ 20." />
+    <Kpi label="Expectancy" value={exp.value} tone={exp.low ? undefined : toneOf(o?.expectancy?.value)} note={exp.note}
+      title="Mean net P&L per trade with a bootstrap 95% interval (needs n ≥ 20)" />
+    <Kpi label="Avg R" value={expR.value} note={o?.expectancy_r ? `${expR.note}${isNum(o.expectancy_r.r_unknown) ? ` · ${o.expectancy_r.r_unknown} no stop` : ''}` : expR.note}
+      title="Mean R over trades with a recorded stop only; never imputed (needs n ≥ 20)" />
+    <Kpi label="Max drawdown" value={ddText.value} tone={isNum(dd?.value) && dd.value < 0 ? 'down' : undefined} note={ddText.note}
+      title="Largest fall of realised net equity from a running peak (exit order)" />
+  </div>;
+}

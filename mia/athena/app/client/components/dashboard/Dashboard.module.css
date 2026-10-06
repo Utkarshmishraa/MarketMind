@@ -224,32 +224,81 @@ a.stat, button.stat { cursor: pointer; }
 .emptyWrap { padding: 12px; }
 
 /* 6 Oct: header navigation + 4/3/2/1 grid + Comfort density */
-/* ===== 6 Oct: 4/3/2/1 column grid (>=1500 / >=1100 / >=760 / phone) and Comfort density ===== */
+/* ===== 4/3/2/1 column grid (>=1500 / >=1100 / >=760 / phone) and Comfort density =====
+   7 Oct: the index table is a panel of the grid (not a strip above it), so it costs no extra height. */
 .dash { overflow-y: auto; scrollbar-width: thin; }
 .dash > * { flex-shrink: 0; }
-.indexStrip { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
 .body { display: grid; grid-template-columns: minmax(0, 1fr); gap: 12px; flex: 1 0 auto; min-height: 0; }
-.rail { display: contents; }   /* movers and research become separate grid cells */
+.rail { display: contents; }
+.indexPanel { min-height: max-content; }   /* auto grid row: size to the rows, never clip them */
 .heatPanel { grid-column: 1 / -1; }
 .heatPanel .heatScroll { max-height: 70vh; flex: none; }
 .moversPanel, .researchPanel { min-height: 0; }
-@media (min-width: 760px) { .body { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+@media (min-width: 760px) {
+  .body { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .indexPanel { grid-column: 1 / -1; }
+}
 @media (min-width: 1100px) {
-  .indexStrip { grid-template-columns: repeat(3, minmax(0, 1fr)); }
-  .body { grid-template-columns: repeat(3, minmax(0, 1fr)); grid-template-rows: auto minmax(0, 1fr); flex: 1 0 460px; }
-  .heatPanel { grid-column: 1 / 3; grid-row: 1 / 3; }
+  .body { grid-template-columns: repeat(3, minmax(0, 1fr)); grid-template-rows: auto auto minmax(0, 1fr); flex: 1 0 720px; }
+  .indexPanel { grid-column: 3; grid-row: 1; }
+  .heatPanel { grid-column: 1 / 3; grid-row: 1 / 4; }
   .heatPanel .heatScroll { max-height: none; flex: 1; }
-  .moversPanel { grid-column: 3; grid-row: 1; }
-  .researchPanel { grid-column: 3; grid-row: 2; }
+  .moversPanel { grid-column: 3; grid-row: 2; }
+  .researchPanel { grid-column: 3; grid-row: 3; }
+  .optCol { display: none; }
 }
 @media (min-width: 1500px) {
-  .indexStrip { grid-template-columns: repeat(4, minmax(0, 1fr)); }
-  .body { grid-template-columns: repeat(4, minmax(0, 1fr)); grid-template-rows: minmax(0, 1fr); }
-  .heatPanel { grid-column: 1 / 3; grid-row: 1; }
-  .moversPanel { grid-column: 3; grid-row: 1; }
-  .researchPanel { grid-column: 4; grid-row: 1; }
+  .body { grid-template-columns: repeat(4, minmax(0, 1fr)); grid-template-rows: auto minmax(0, 1fr); }
+  .indexPanel { grid-column: 3 / 5; grid-row: 1; }
+  .heatPanel { grid-column: 1 / 3; grid-row: 1 / 3; }
+  .moversPanel { grid-column: 3; grid-row: 2; }
+  .researchPanel { grid-column: 4; grid-row: 2; }
+  .optCol { display: table-cell; }
 }
-@media (max-width: 759px) { .indexStrip { display: flex; } }
+@media (max-width: 759px) { .optCol, .rangeCol { display: none; } }
+
+/* KPI strip: one small line, scrolls sideways on a phone instead of wrapping */
+.kpiStrip { display: flex; align-items: center; gap: 0; min-width: 0; overflow-x: auto; scrollbar-width: none; white-space: nowrap; border: 1px solid var(--border); border-radius: 8px; background: var(--surface); }
+.kpi { display: inline-flex; align-items: baseline; gap: 5px; flex-shrink: 0; padding: 4px 10px; border-left: 1px solid var(--border); color: var(--text); text-decoration: none; font-size: 12px; line-height: 1.4; }
+.kpi:first-child { border-left: 0; }
+a.kpi:hover, .kpi:hover, .kpi:focus-visible { background: var(--surface-soft); outline: none; }
+.kpi:focus-visible { box-shadow: inset 0 0 0 2px var(--focus); }
+.kpiLabel { font-size: 10.5px; color: var(--muted); }
+.kpiValue { font-weight: 650; font-size: 12px; }
+.kpiValue em { font-style: normal; font-weight: 650; color: var(--muted); }
+.kpiValue em[data-dir='up'] { color: var(--up); }
+.kpiValue em[data-dir='down'] { color: var(--down); }
+.kpiValue sup { color: var(--watch-text); }
+.kpi[data-tone='warn'] .kpiValue { color: var(--watch-text); }
+.kpi[data-tone='bad'] .kpiValue { color: var(--sell-text); }
+.kpi .dots { height: auto; }
+
+/* Dense tables: index levels and movers */
+.tableScroll { overflow: auto; min-height: 0; scrollbar-width: thin; }
+.dense { width: 100%; border-collapse: collapse; font-size: 11.5px; font-variant-numeric: tabular-nums; }
+.dense th, .dense td { padding: 3px 8px; text-align: left; white-space: nowrap; font-weight: 500; border-bottom: 1px solid var(--border); }
+.dense tbody tr:last-child > * { border-bottom: 0; }
+.dense thead th { position: sticky; top: 0; background: var(--surface); font-size: 10.5px; color: var(--muted); font-weight: 600; z-index: 1; }
+.dense thead th button { padding: 0; border: 0; background: transparent; color: inherit; font: inherit; cursor: pointer; }
+.dense thead th button:hover { color: var(--text); }
+.dense th[scope='row'] { font-weight: 650; color: var(--text); }
+.dense th[scope='row'] button { padding: 0; border: 0; background: transparent; color: inherit; font: inherit; cursor: pointer; text-align: left; }
+.dense th[scope='row'] button:hover { text-decoration: underline; }
+.dense th[scope='row'] button[aria-pressed='true'] { text-decoration: underline; text-underline-offset: 3px; }
+.dense tbody tr { cursor: default; }
+.dense tbody tr[tabindex] { cursor: pointer; }
+.dense tbody tr:hover, .dense tbody tr:focus-visible { background: var(--surface-soft); outline: none; }
+.dense tr[data-active] th { box-shadow: inset 2px 0 0 var(--text); }
+.dense .num { text-align: right; }
+.dense .dir { color: var(--dir, var(--text)); font-weight: 600; }
+.dense[data-stale] tbody td { opacity: .75; }
+.dense sup { color: var(--watch-text); }
+.dense .sectorCell { color: var(--muted); max-width: 120px; overflow: hidden; text-overflow: ellipsis; }
+.dense .rangeCol { width: 34%; min-width: 64px; }
+.dense .rangeCol .range { margin: 0; }
+.dense .range b { top: -3px; }
+.moversPanel .tableScroll { flex: 1; }
+.indexPanel .tableScroll { overflow: visible; }   /* the panel sits in an auto grid row: it must size to its rows, not scroll */
 
 :global(html[data-density='comfort']) .dash { gap: 12px; font-size: 15px; }
 :global(html[data-density='comfort']) .indexTile { padding: 14px 16px; row-gap: 4px; }
@@ -298,3 +347,10 @@ a.stat, button.stat { cursor: pointer; }
   :global(html[data-density='comfort']) .tileSym, :global(html[data-density='comfort']) .tilePct { font-size: 14px; }
   :global(html[data-density='comfort']) .sectorBlock { min-width: 140px; gap: 6px; }
 }
+
+:global(html[data-density='comfort']) .kpi { font-size: 14.5px; padding: 8px 14px; }
+:global(html[data-density='comfort']) .kpiLabel { font-size: 12.5px; }
+:global(html[data-density='comfort']) .kpiValue { font-size: 14.5px; }
+:global(html[data-density='comfort']) .dense { font-size: 14px; }
+:global(html[data-density='comfort']) .dense th, :global(html[data-density='comfort']) .dense td { padding: 5px 9px; }
+:global(html[data-density='comfort']) .dense thead th { font-size: 12.5px; }

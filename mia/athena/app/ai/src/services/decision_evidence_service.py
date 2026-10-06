@@ -79,18 +79,13 @@ def get_market_evidence() -> dict | None:
     if regime.get("error") or not regime.get("regime"):
         _market_cache = (time.monotonic(), None)
         return None
-    regime_name = str(regime["regime"]).upper()
-    score = {
-        "TRENDING_LOW": 68,
-        "TRENDING_HIGH": 55,
-        "RANGING_LOW": 52,
-        "RANGING_HIGH": 35,
-    }.get(regime_name, 50)
-    label = regime_name.replace("_", " ").title()
+    # D-005: a plain volatility context only. No trend/range score; it never enters a health score.
+    label = str(regime["regime"]).replace("VOLATILITY_", "Volatility ").title()
+    atr_pct = float(regime.get("atrPct") or regime.get("atr_pct") or 0) * 100
     result = {
-        "score": score,
+        "score": None,
         "label": label,
-        "note": f"Nifty regime {label}; ADX {float(regime.get('adx') or 0):.1f}, ATR {float(regime.get('atrPct') or regime.get('atr_pct') or 0) * 100:.2f}%",
+        "note": f"Nifty volatility context (information only, not a signal): ATR {atr_pct:.2f}% of close",
         "completion": 100,
         "capturedAt": regime.get("capturedAt") or regime.get("classifiedAt"),
     }

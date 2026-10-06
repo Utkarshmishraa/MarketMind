@@ -50,15 +50,21 @@ def test_unvalidated_stock_cannot_inherit_nifty_approval():
     ('event_risk_status','UNKNOWN','STOCK_EVENT_RISK_UNKNOWN_OR_ACTIVE'),
     ('exit_before',context().now,'STOCK_EXPIRY_EXIT_CUTOFF'),
     ('lot_size',True,'STOCK_QUANTITY_INVALID'),
-    ('lots',2,'STOCK_MAX_CASH_RISK_EXCEEDED'),
     ('option_stop',float('nan'),'STOCK_PREMIUM_LEVELS_INVALID'),
     ('target_1',120,'STOCK_RISK_REWARD_INSUFFICIENT'),
-    ('daily_loss_rupees',6000,'STOCK_DAILY_CASH_RISK_EXCEEDED'),
-    ('daily_loss_rupees',None,'STOCK_DAILY_LOSS_UNKNOWN'),
 ])
 def test_stock_hard_blocks(field,value,code):
     ctx=replace(context(),instrument='RELIANCE',stock_evidence=replace(evidence(),**{field:value}))
     assert code in configured_engine().evaluate(ctx).blocks
+
+
+@pytest.mark.parametrize('field,value',[('lots',2),('daily_loss_rupees',6000),('daily_loss_rupees',None)])
+def test_stock_path_has_no_personal_cash_limits(field,value):
+    """T-362 / D-006: per-trade cash risk, the daily cash loss and an unknown daily loss are not gates."""
+    ctx=replace(context(),instrument='RELIANCE',stock_evidence=replace(evidence(),**{field:value}))
+    blocks=set(configured_engine().evaluate(ctx).blocks)
+    assert not blocks & {'STOCK_MAX_CASH_RISK_EXCEEDED','STOCK_DAILY_CASH_RISK_EXCEEDED','STOCK_DAILY_LOSS_UNKNOWN',
+                         'STOCK_CASH_RISK_LIMITS_UNCONFIGURED'}
 
 
 def test_cash_risk_uses_option_premium_and_actual_lot_size():

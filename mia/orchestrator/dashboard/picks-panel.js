@@ -42,7 +42,7 @@
   const STATUS = {
     WATCHING: ['WATCHING', 'st-watching', 'Qualifies for the board; not yet near its trigger level.'],
     NEAR: ['NEAR', 'st-near', 'Within the near-trigger distance (ATR) of its entry level.'],
-    TRIGGERED: ['TRIGGERED', 'st-trig', 'The trigger level broke (confirmed on a closed candle when the rule says so). The pick is locked for today.'],
+    TRIGGERED: ['TRIGGERED', 'st-trig', 'The trigger level was crossed and the rule was met on a closed candle (a rule match, not a validation). The pick is locked for today.'],
     ACTIVE: ['ACTIVE', 'st-trig', 'Triggered and still running; entry, SL and targets are locked.'],
     T1: ['T1 HIT', 'st-hit', 'Target 1 reached.'], T2: ['T2 HIT', 'st-hit', 'Target 2 reached.'], T3: ['T3 HIT', 'st-hit', 'Target 3 reached.'],
     STOP: ['STOP', 'st-stop', 'The stop was hit.'],
@@ -64,7 +64,7 @@
   root.setAttribute('aria-label', "Today's picks");
   root.open = pref('picks-open', !phone());
   const summary = el('summary', 'pk-summary');
-  const title = el('span', 'pk-title', "Today's picks (max 5)");
+  const title = el('span', 'pk-title', 'Watchlist candidates (max 5, ranked by uncalibrated points)');
   const unproven = el('span', 'pk-unproven', 'Decision support · not orders · UNPROVEN selection');
   unproven.title = 'These are candidates for you to look at, not instructions. The ranking rules are UNCALIBRATED and not validated on this system. Nothing here creates an alert, an approval or an order.';
   const engineBadge = el('span', 'pk-badge pk-badge-na', 'LOADING');
@@ -293,19 +293,19 @@
     const buy = str(p.side).toUpperCase() === 'BUY', sell = str(p.side).toUpperCase() === 'SELL';
     put(c.side, buy ? '▲ BUY' : sell ? '▼ SELL' : '—', q);
     c.trig.hidden = false;
-    put(c.trig, kindText(p), q, p.trigger ? `${KIND_HELP[p.trigger.kind] || 'Trigger level'}${num(p.trigger.level) ? ` ${price(p.trigger.level)}` : ''}${state.rules.confirm_on_close ? ' · confirmed on a candle close' : ''}` : 'No trigger level');
+    put(c.trig, kindText(p), q, p.trigger ? `${KIND_HELP[p.trigger.kind] || 'Trigger level'}${num(p.trigger.level) ? ` ${price(p.trigger.level)}` : ''}${state.rules.confirm_on_close ? ' · rule met on a closed candle' : ''}` : 'No trigger level');
     put(c.rvol, num(p.rel_volume) ? `vol ${p.rel_volume.toFixed(1)}×` : 'vol —', q, 'Volume relative to its usual level at this time of day');
     const ak = ACK[str(p.ack && p.ack.state).toUpperCase()] || ACK.NONE;
     put(c.ack, ak[0], q, `${ak[2]}${p.ack && p.ack.at ? ` · ${clockHM(p.ack.at)} IST` : ''}${p.ack && p.ack.by ? ` · by ${p.ack.by}` : ''}`);
     setClass(c.ack, `pk-chip pk-ack ${ak[1]}`);
     put(c.stChip, sdef[0], q, sdef[2]);
     setClass(c.stChip, `pk-chip pk-status ${sdef[1]}`);
-    put(c.score, num(p.score) ? `score ${Math.round(p.score * 10) / 10}` : 'score —', q, 'Rank score of the selection rules (UNPROVEN). Expand the row to see its parts.');
+    put(c.score, num(p.score) ? `board points ${Math.round(p.score * 10) / 10}` : 'board points —', q, 'Rank points of the selection rules: uncalibrated, not a probability and not expected profit (UNPROVEN). The order is by points, not by expected profit. Expand the row to see its parts.');
     const miss = arr(p.score_missing).map(str).filter(Boolean);
     c.partial.hidden = !(p.score_is_partial === true || miss.length);
     put(c.partial, 'partial', true, `Partial score: no data for ${miss.join(', ') || 'some components'}; the rank was computed without them.`);
     const L = p.levels || {}, tg = arr(L.targets);
-    put(c.entry, price(L.entry), q, 'Entry (trigger confirmation level)');
+    put(c.entry, price(L.entry), q, 'Entry (trigger level)');
     put(c.sl, price(L.stop), q, 'Stop-loss');
     put(c.t1, price(tg[0]), q, 'Target 1'); put(c.t2, price(tg[1]), q, 'Target 2');
     put(c.rr, num(L.rr_t1) ? L.rr_t1.toFixed(1) : '—', q, 'Reward : risk to target 1');
@@ -439,17 +439,17 @@
       put(d.part[k].val, num(v) ? String(Math.round(v * 100) / 100) : '—', quiet);
     }
     fillList(d.why, arr(p.why), 'No reasons supplied.', 'why', d);
-    fillList(d.blocked, arr(p.blocked_by), 'Nothing blocks it.', 'blk', d);
+    fillList(d.blocked, arr(p.blocked_by), 'No block rule applies to picks except a stale quote. This is not a risk check.', 'blk', d);
     d.blockBox.classList.toggle('has-blockers', arr(p.blocked_by).length > 0);
     const bt = p.backtest && typeof p.backtest === 'object' ? p.backtest : null;
     const btOk = Boolean(bt) && str(bt.status).toUpperCase() !== 'MISSING' && (str(bt.verdict) !== '' || num(bt.n));
     let btText;
-    if (!bt || !btOk) btText = 'Backtest: no backtest evidence for this setup (do not treat the rank as validated).';
+    if (!bt || !btOk) btText = 'Backtest: no backtest evidence for this setup (UNPROVEN: do not treat the rank as validated).';
     else {
       const ci = arr(bt.hit_rate_ci);
       const hr = num(bt.hit_rate) ? `${(bt.hit_rate <= 1 ? bt.hit_rate * 100 : bt.hit_rate).toFixed(0)}%${num(ci[0]) && num(ci[1]) ? ` (${(ci[0] <= 1 ? ci[0] * 100 : ci[0]).toFixed(0)}–${(ci[1] <= 1 ? ci[1] * 100 : ci[1]).toFixed(0)}%)` : ''}` : '—';
       const mr = num(bt.mean_r_after_costs) ? `${bt.mean_r_after_costs > 0 ? '+' : bt.mean_r_after_costs < 0 ? '−' : ''}${Math.abs(bt.mean_r_after_costs).toFixed(2)}R` : '—';
-      btText = `Backtest: ${str(bt.verdict) || '—'} · n ${num(bt.n) ? bt.n : '—'} · hit rate ${hr} · mean ${mr} after costs · ${str(bt.window) || '—'} · ${str(bt.source) || '—'}${bt.status ? ` · ${str(bt.status)}` : ''}`;
+      btText = `Backtest${num(bt.mean_r_after_costs) && bt.mean_r_after_costs < 0 ? ' (LOSES MONEY after costs)' : ''}: ${str(bt.verdict) || '—'} · n ${num(bt.n) ? bt.n : '—'} · hit rate ${hr} · mean ${mr} after costs · ${str(bt.window) || '—'} · ${str(bt.source) || '—'}${bt.status ? ` · ${str(bt.status)}` : ''}`;
     }
     put(d.backtest, btText, true);
     d.backtest.classList.toggle('is-missing', !bt || !btOk);

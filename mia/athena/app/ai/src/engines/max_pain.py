@@ -39,8 +39,10 @@ class MaxPainEngine:
         strikes = sorted({option.contract.strike for option in input_data})
         losses = {
             candidate: sum(
+                # D-011: payoff to the option HOLDER if the expiry settles at `candidate`: a call is worth
+                # (settle - strike)+, a put (strike - settle)+. (The two were swapped before.)
                 max(0.0, candidate - option.contract.strike) * option.quote.open_interest
-                if option.contract.option_type == "PE"
+                if option.contract.option_type == "CE"
                 else max(0.0, option.contract.strike - candidate) * option.quote.open_interest
                 for option in input_data
             )

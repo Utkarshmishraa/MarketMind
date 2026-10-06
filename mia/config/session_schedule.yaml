@@ -1,0 +1,104 @@
+# NSE session schedule: the ONE source of exchange session timings for every MIA service (T-360, decision D-003).
+#
+# Read ONLY through mia/market_schedule.py (standard library, no package imports between services). Every service
+# (Orchestrator, signal engine, Insight data, Athena, Trade Tracker, batch scheduler) parses this same file.
+#
+# Rules for editing (the system follows the real exchange schedule, also when it changes in future):
+#   * Never edit an existing era's times: add a NEW era with its own valid_from (the effective date in the circular)
+#     and set valid_to on the previous one. Replays/backtests of older sessions keep the timings of their own era.
+#   * Every era names its primary sources (NSE circular ids + URLs) and verified_on (date the text was read).
+#   * Holidays stay in market_calendar.json (holiday_calendar below). A day whose year has no verified holiday
+#     list, or a pending special session (e.g. Muhurat with timings not yet notified), is UNVERIFIED: no new alerts.
+#   * All dates and clock times are QUOTED strings (the reader parses a small YAML subset; unquoted 09:15 would be
+#     a sexagesimal integer in YAML 1.1). Times are IST, "HH:MM", windows are [start, end) end-exclusive.
+#
+# Segments:
+#   CM_CAS     equity cash, stocks with derivatives on any exchange (closing auction stocks; all MIA F&O stocks)
+#   CM_NONCAS  equity cash, stocks without derivatives
+#   FO         equity derivatives (index and stock futures/options)
+#   INDEX      published index values (an index has no trades; its value is computed from constituent LTPs)
+schema_version: 1
+exchange: "NSE"
+timezone: "Asia/Kolkata"
+holiday_calendar: "market_calendar.json"
+holiday_sources:
+  - "https://nsearchives.nseindia.com/content/circulars/FAOP71777.pdf"
+  - "https://www.nseindia.com/api/holiday-master?type=trading"
+eras:
+  - id: "NSE-PRE-CAS"
+    valid_from: "2000-01-01"
+    valid_to: "2026-08-02"
+    verified_on: "2026-10-06"
+    verified_by: "T-360 (sources read in W4-EXPERT-decisions.md section 0, 6 Oct 2026)"
+    circulars: ["NSE/CMTR/74466", "NSE/FAOP/74467"]
+    sources:
+      - "https://nsearchives.nseindia.com/content/circulars/CMTR74466.zip"
+      - "https://nsearchives.nseindia.com/content/circulars/FAOP74467.zip"
+    notes: "Schedule before the Closing Auction Session: all equity and derivatives continuous 09:15-15:30; close = VWAP of the last 30 minutes (the change circulars describe this as the existing method)."
+    index_option_expiry_instant: "15:30"
+    segments:
+      CM_CAS:
+        preopen: ["09:00", "09:15"]
+        continuous: ["09:15", "15:30"]
+        official_close_known_at: "15:30"
+        close_method: "VWAP_LAST_30_MIN"
+      CM_NONCAS:
+        preopen: ["09:00", "09:15"]
+        continuous: ["09:15", "15:30"]
+        official_close_known_at: "15:30"
+        close_method: "VWAP_LAST_30_MIN"
+      FO:
+        continuous: ["09:15", "15:30"]
+        official_close_known_at: "15:30"
+        close_method: "VWAP_LAST_30_MIN"
+      INDEX:
+        continuous: ["09:15", "15:30"]
+        official_close_known_at: "15:30"
+        close_method: "INDEX_FROM_CONSTITUENT_CLOSES"
+  - id: "NSE-CAS-2026-08"
+    valid_from: "2026-08-03"
+    valid_to: null
+    verified_on: "2026-10-06"
+    verified_by: "T-360 (sources read in W4-EXPERT-decisions.md section 0 and X-data-temporal-crossexam.md, 6 Oct 2026)"
+    circulars: ["NSE/CMTR/74466", "NSE/FAOP/74467", "NSE/CMTR/73362"]
+    sources:
+      - "https://nsearchives.nseindia.com/content/circulars/CMTR74466.zip"
+      - "https://nsearchives.nseindia.com/content/circulars/FAOP74467.zip"
+      - "https://nsearchives.nseindia.com/content/circulars/CMTR73362.pdf"
+    notes: "Closing Auction Session (CAS) for stocks with derivatives, live from 3 Aug 2026. The internal pre-open split from 7 Sep 2026 (09:00-09:05 / 09:05-09:10 / 09:10-09:12 matching / 09:12-09:15 buffer) is search-confirmed only and is used by no MIA rule, so it is not encoded."
+    # Index options settle on the index closing value, which comes from the CAS closing prices (determined about
+    # 15:28-15:30, matched 15:30-15:35). Options keep trading to 15:40 at intrinsic: the variance clock ends at
+    # 15:30, NOT 15:40 (derivatives cross-exam XD-007 reverses RULES-VERIFICATION RV-007).
+    index_option_expiry_instant: "15:30"
+    segments:
+      CM_CAS:
+        preopen: ["09:00", "09:15"]
+        continuous: ["09:15", "15:15"]
+        auction: ["15:15", "15:35"]
+        auction_phases:
+          reference_price: ["15:15", "15:20"]
+          order_entry: ["15:20", "15:25"]
+          limit_only_random_close: ["15:25", "15:30"]
+          matching: ["15:30", "15:35"]
+        postclose: ["15:50", "16:00"]
+        official_close_known_at: "15:35"
+        close_method: "CAS_EQUILIBRIUM_PRICE"
+      CM_NONCAS:
+        preopen: ["09:00", "09:15"]
+        continuous: ["09:15", "15:30"]
+        official_close_known_at: "15:30"
+        close_method: "VWAP_LAST_30_MIN"
+      FO:
+        preopen: ["09:00", "09:08"]
+        continuous: ["09:15", "15:40"]
+        trade_modification_end: "16:15"
+        official_close_known_at: "15:40"
+        close_method: "VWAP_15:10-15:40"
+      INDEX:
+        # The published index uses the continuous-session LTP of CAS stocks: frozen from 15:15 until the
+        # official close is disseminated after the auction (NSE/CMTR/73362 section 6.5). Spot-derived values
+        # (VWAP, ATR, IV/delta, spot vs strike) after 15:15 are stale.
+        continuous: ["09:15", "15:15"]
+        frozen: ["15:15", "15:35"]
+        official_close_known_at: "15:35"
+        close_method: "INDEX_FROM_CAS_CLOSES"

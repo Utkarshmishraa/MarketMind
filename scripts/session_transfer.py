@@ -5,12 +5,14 @@
     marketmind session import <file.tgz>                       (study machine, root)
     marketmind session list                                    (imported studies)
 
-Export takes a consistent online copy of every runtime SQLite database (sqlite3 backup API, read-only source,
-busy_timeout 30 s, WAL-safe), plus that day's recorder log, Athena session notes/screenshots, Insight archive,
-batch scheduler state, watchdog incidents, verify reports and the journald log of the mia-*/aiad-*/marketmind-*
-units. Paths come from the same sources the services use: /etc/mia/mia.conf (APP_DIR), the whitelisted path
-keys of /etc/mia/orchestrator.env and /etc/mia/athena.env, the Environment= lines of the installed mia-* units,
-mia/config/batches.yaml, else the code defaults. No other line of those env files is kept or printed.
+Export takes a consistent online copy of every runtime SQLite database (Orchestrator, Tracker, Notifier and the
+signal engine's state/engine.sqlite3 with its T-300 signal_outcomes; sqlite3 backup API, read-only source,
+busy_timeout 30 s, WAL-safe), the day's alert-history and ack/snooze rows as CSV (alerts/), plus that day's recorder
+log, Athena session notes/screenshots, Insight archive, batch scheduler state, watchdog incidents, verify reports and
+the journald log of the mia-*/aiad-*/marketmind-* units. Paths come from the same sources the services use:
+/etc/mia/mia.conf (APP_DIR), the whitelisted path keys of /etc/mia/orchestrator.env and /etc/mia/athena.env, the
+Environment= lines of the installed mia-* units, mia/config/batches.yaml, else the code defaults. No other line of
+those env files is kept or printed.
 
 Never exported: .env files, tokens, secrets, credentials, keys, cookies (refused by path) and symlinks.
 Import never touches this machine's live databases: it extracts into <study root>/<host>-<date>/ and verifies
@@ -41,7 +43,15 @@ IST = timezone(timedelta(hours=5, minutes=30))
 FORMAT = "marketmind-session/1"
 # Path keys the services read for their data locations. Only these lines are taken from the env files.
 PATH_KEYS = ("ORCHESTRATOR_DB_PATH", "TRACKER_DB_PATH", "NOTIFICATION_DB_PATH", "INSIGHT_DATA_CACHE",
-             "MIA_ARCHIVE_DIR", "BATCH_SCHEDULER_STATE", "ATHENA_DATA_DIR")
+             "MIA_ARCHIVE_DIR", "BATCH_SCHEDULER_STATE", "ATHENA_DATA_DIR", "MIA_SIGNAL_DATA_DIR")
+# Alert study evidence (R-090 / T-331 / alert history): the day's rows of these Orchestrator tables are also written as
+# CSV next to the databases so the alerts can be studied later without SQL. The first alert-history table that exists
+# is used (the name is owned by orchestrator/alert_history.py; the candidates cover its likely spellings).
+ALERT_HISTORY_TABLES = ("alert_history", "alerts_history", "alert_log", "alert_events")
+ALERT_TIME_COLUMNS = ("event_at", "generated_at", "created_at", "fired_at", "received_at", "timestamp", "at")
+# Columns never written to the CSV even when the table has them (the study is counts and rates, never account data).
+ALERT_DROP_COLUMNS = re.compile(r"(?i)^(quantity|qty|lots?|avg_price|average_price|pnl|pnl_pct|realised|account.*|"
+                                r"user_id|client_id|token|access_token|api_key|api_secret)$")
 SECRET = re.compile(r"(^|/)\.env|\.env(\.|$)|token|secret|credential|passw|api[_-]?key|cookie|\.netrc$|id_rsa|"
                     r"(^|/)\.ssh(/|$)|\.pem$|\.key$|\.p12$|\.pfx$", re.I)
 # Journal lines are free text: redact credential-looking assignments before they enter the archive.
@@ -107,6 +117,9 @@ def discover(day: str) -> dict:
         state = m.group(1)
     cache = rel(env.get("INSIGHT_DATA_CACHE"), app / "insight_data" / ".cache")
     athena_data = rel(env.get("ATHENA_DATA_DIR"), app / "athena" / "app" / "ai" / "data", app / "athena" / "app" / "ai")
+    # Signal engine data root: MIA_SIGNAL_DATA_DIR (unit Environment= / env file) else the code default
+    # (signal_engine/config.py). Its state/engine.sqlite3 holds signals, transitions and the T-300 signal_outcomes.
+    engine_root = rel(env.get("MIA_SIGNAL_DATA_DIR"), app / "replay_lab" / "data" / "market_minds")
     logs = Path(os.getenv("SESSION_LOG_DIR", "/var/log/marketmind"))
     stamp = day.replace("-", "")
     return {
@@ -115,6 +128,7 @@ def discover(day: str) -> dict:
             "orchestrator.sqlite3": rel(env.get("ORCHESTRATOR_DB_PATH"), app / "orchestrator" / "data" / "orchestrator.sqlite3"),
             "tracker.sqlite3": rel(env.get("TRACKER_DB_PATH"), app / "trade_tracker" / "data" / "tracker.sqlite3"),
             "notifications.sqlite3": rel(env.get("NOTIFICATION_DB_PATH"), app / "telegram_bot" / "data" / "notifications.sqlite3"),
+            "engine.sqlite3": engine_root / "state" / "engine.sqlite3",
         },
         "files": {
             "batch_scheduler/state.json": rel(env.get("BATCH_SCHEDULER_STATE") or state,
@@ -221,6 +235,67 @@ def slim_copy(db: Path, day: str) -> dict:
     return report
 
 
+def _ist_day(value) -> str | None:
+    try:
+        dt = datetime.fromisoformat(str(value).strip().replace("Z", "+00:00").replace(" ", "T", 1))
+    except (TypeError, ValueError):
+        return None
+    return (dt if dt.tzinfo else dt.replace(tzinfo=timezone.utc)).astimezone(IST).date().isoformat()
+
+
+def alert_history_table(conn: sqlite3.Connection) -> str | None:
+    have = {t for (t,) in conn.execute("SELECT name FROM sqlite_master WHERE type='table'")}
+    return next((t for t in ALERT_HISTORY_TABLES if t in have), None)
+
+
+def write_alert_csv(db: Path, day: str, dst_dir: Path) -> dict:
+    """The day's alert evidence as CSV (study without SQL): every row of the alert-history table (when the Orchestrator
+    has one) and of ``alert_acks`` whose IST day is ``day``. Read-only source; account-looking columns are dropped.
+    Returns ``{file: {table, rows}}`` or a ``note`` when the database or the tables are absent."""
+    if not db.is_file():
+        return {"note": f"{db} not found"}
+    import csv
+    uri = "file:" + urllib.parse.quote(str(db)) + "?mode=ro"
+    conn = sqlite3.connect(uri, uri=True, timeout=30)
+    conn.row_factory = sqlite3.Row
+    out: dict = {}
+    try:
+        conn.execute("PRAGMA busy_timeout=30000")
+        tables = [(alert_history_table(conn), f"alert_history-{day}.csv"), ("alert_acks", f"alert_acks-{day}.csv")]
+        have = {t for (t,) in conn.execute("SELECT name FROM sqlite_master WHERE type='table'")}
+        for table, name in tables:
+            if not table or table not in have:
+                out[name] = {"table": table, "rows": 0, "note": "table not present"}
+                continue
+            cols = [r[1] for r in conn.execute(f'PRAGMA table_info("{table}")')]
+            tcol = next((c for c in ALERT_TIME_COLUMNS if c in cols), None) or ("acked_at" if "acked_at" in cols else None)
+            keep = [c for c in cols if not ALERT_DROP_COLUMNS.match(c)]
+            rows = []
+            query = f'SELECT {", ".join(chr(34) + c + chr(34) for c in keep)} FROM "{table}"'
+            if tcol:   # cheap pre-filter on the stored ISO day (UTC or IST), exact IST-day filter in Python
+                lo = (date.fromisoformat(day) - timedelta(days=1)).isoformat()
+                hi = (date.fromisoformat(day) + timedelta(days=1)).isoformat()
+                query += f' WHERE substr("{tcol}",1,10) BETWEEN ? AND ?'
+                cursor = conn.execute(query, (lo, hi))
+            else:
+                cursor = conn.execute(query)
+            for r in cursor:
+                if tcol is None or _ist_day(r[tcol]) == day:
+                    rows.append([r[c] for c in keep])
+            if not rows:
+                out[name] = {"table": table, "rows": 0, "note": "no rows for the day"}
+                continue
+            dst_dir.mkdir(parents=True, exist_ok=True)
+            with open(dst_dir / name, "w", newline="", encoding="utf-8") as fh:
+                w = csv.writer(fh)
+                w.writerow(keep)
+                w.writerows(rows)
+            out[name] = {"table": table, "rows": len(rows), "time_column": tcol}
+    finally:
+        conn.close()
+    return out
+
+
 def export(args) -> None:
     day = args.date or datetime.now(IST).date().isoformat()
     date.fromisoformat(day)
@@ -250,6 +325,14 @@ def export(args) -> None:
                 databases[f"db/{name}"]["slim"] = slim_copy(stage / "db" / name, day)
             sources[f"db/{name}"] = str(src)
             print(f"  db   {name:28s} {src}  ({sum(databases[f'db/{name}']['tables'].values())} rows)")
+        # Alert study evidence: the day's alert-history and ack/snooze rows as CSV (from the live Orchestrator DB,
+        # read-only), so the alerts can be studied later without SQL. Absent tables are noted, never fatal.
+        alerts = write_alert_csv(cfg["databases"]["orchestrator.sqlite3"], day, stage / "alerts")
+        for name, info in alerts.items():
+            if name != "note":
+                print(f"  csv  alerts/{name:21s} {info.get('table') or '-'}: {info['rows']} row(s){' (' + info['note'] + ')' if info.get('note') else ''}")
+        if (stage / "alerts").is_dir():
+            sources["alerts"] = str(cfg["databases"]["orchestrator.sqlite3"])
         for rel, src in cfg["files"].items():
             if SECRET.search(str(src)):
                 refused.append(str(src)); continue
@@ -302,7 +385,7 @@ def export(args) -> None:
                                 capture_output=True, text=True).stdout.strip() or "unknown"
         manifest = {"format": FORMAT, "hostname": socket.gethostname(), "session_date": day,
                     "created_at": datetime.now(IST).isoformat(timespec="seconds"), "git_commit": commit,
-                    "app_dir": str(cfg["app_dir"]), "sources": sources, "databases": databases,
+                    "app_dir": str(cfg["app_dir"]), "sources": sources, "databases": databases, "alerts": alerts,
                     "journal": jnote, "missing": missing, "excluded": refused, "contains_personal_data": True,
                     "note": "Account/trade data of the operator. Do not share or commit.", "files": files}
         (stage / "manifest.json").write_text(json.dumps(manifest, indent=1), encoding="utf-8")
@@ -428,7 +511,10 @@ Study it (as root inside WSL; every tool below reads the study copy, never the l
       /opt/mia/.venv/bin/python -m insight_data.archive --verify --date {day}
   (same with --restore {day} --db $S/db/snapshots-{day}.db)
   # tracker / personal trades, operations events, logs
-  sqlite3 -readonly $S/db/tracker.sqlite3 .tables ;  less $S/logs/journal.txt ;  ls $S/logs/incidents"""
+  sqlite3 -readonly $S/db/tracker.sqlite3 .tables ;  less $S/logs/journal.txt ;  ls $S/logs/incidents
+  # alerts study: the day's alert rows + acks as CSV, engine shadow outcomes (T-300) in the engine copy
+  ls $S/alerts ;  sqlite3 -readonly $S/db/engine.sqlite3 'SELECT status, first_event, COUNT(*) FROM signal_outcomes GROUP BY 1,2'
+  (the session report folds both into its "Alerts" and "Signal engine shadow outcomes" sections)"""
 
 
 def list_(args) -> None:

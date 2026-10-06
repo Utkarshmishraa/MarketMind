@@ -76,7 +76,13 @@ def _new_leg(key: str, number: int, side: str) -> dict:
     return {"key": key, "leg_no": number, "side": side, "status": "OPEN", "carried": False,
             "entry_at": None, "exit_at": None, "first_entry_price": None, "opened_qty": 0, "_open_value": 0.0,
             "closed_qty": 0, "_close_value": 0.0, "max_quantity": 0, "realised": 0.0, "fills": 0,
-            "carry_basis": None, "_lots": deque(), "_unknown": False}
+            "carry_basis": None, "_lots": deque(), "_unknown": False, "_orders": {}}
+
+
+def _order_key(fill: dict) -> str:
+    """Brokerage is charged per EXECUTED ORDER: partial fills of one order share its order_id. A fill without an
+    order_id counts as its own order (an upper bound on brokerage, never a lower one)."""
+    return str(fill.get("order_id") or f"fill:{fill.get('trade_id')}")
 
 
 def build_legs(fills: list[dict], carries: dict[str, dict] | None = None) -> dict[str, list[dict]]:
@@ -102,6 +108,8 @@ def build_legs(fills: list[dict], carries: dict[str, dict] | None = None) -> dic
             else:
                 leg["_open_value"], leg["first_entry_price"] = price * abs(qty), price
             leg["_lots"].append([abs(qty), price])
+            # the carried quantity was bought/sold in an earlier session: one order of its value (assumed)
+            leg["_orders"]["carry"] = None if price is None else price * abs(qty)
             legs.append(leg)
         for fill in rows:
             remaining, price, side = int(fill["quantity"]), float(fill["price"]), fill["side"]
@@ -112,7 +120,9 @@ def build_legs(fills: list[dict], carries: dict[str, dict] | None = None) -> dic
                     leg["first_entry_price"] = price
                     legs.append(leg)
                 leg["fills"] += 1
+                okey = _order_key(fill)
                 if side == leg["side"]:
+                    leg["_orders"][okey] = (leg["_orders"].get(okey) or 0.0) + remaining * price
                     leg["opened_qty"] += remaining
                     leg["_open_value"] += remaining * price
                     leg["_lots"].append([remaining, price])
@@ -132,6 +142,7 @@ def build_legs(fills: list[dict], carries: dict[str, dict] | None = None) -> dic
                     leg["_close_value"] += matched * price
                     lot[0] -= matched
                     remaining -= matched
+                    leg["_orders"][okey] = (leg["_orders"].get(okey) or 0.0) + matched * price
                     if not lot[0]:
                         leg["_lots"].popleft()
                 leg["exit_at"] = fill["at"]
@@ -146,6 +157,11 @@ def _finish(leg: dict) -> dict:
     unknown = leg.pop("_unknown")
     open_value = leg.pop("_open_value")
     close_value = leg.pop("_close_value")
+    orders = leg.pop("_orders")
+    # value of each executed order in this leg (brokerage is per order; a capped-% tariff needs each order's value)
+    leg["order_values"] = None if any(v is None for v in orders.values()) else [round(v, 2) for v in orders.values()]
+    side_values = (open_value, close_value) if leg["side"] == "BUY" else (close_value, open_value)
+    leg["buy_value"], leg["sell_value"] = (None, None) if unknown else (round(side_values[0], 4), round(side_values[1], 4))
     open_qty = sum(q for q, _ in lots)
     priced = all(p is not None for _, p in lots)
     leg["open_quantity"] = open_qty
@@ -173,6 +189,88 @@ def leg_pnl(leg: dict, ltp: float | None) -> dict:
             "total": None if realised is None or un is None else round(realised + un, 2), "basis": BASIS}
 
 
+CHARGE_PARTS = ("brokerage", "stt", "exchange", "sebi", "ipft", "stamp_duty", "gst", "dp")
+
+
+def _tariff(kind: str | None, product: str | None, cfg: dict) -> tuple[str, dict] | None:
+    """The costs.yaml block for a leg, normalised to one shape. None: segment not modelled (net stays unknown)."""
+    if kind == "OPTION":
+        gst = cfg.get("gst") or {}
+        return "NSE_FO_OPTIONS", {
+            "per_order": float((cfg.get("brokerage") or {}).get("per_executed_order_rupees", 0.0)),
+            "stt_sell": float((cfg.get("stt") or {}).get("sell_side_pct_of_premium", 0.0)), "stt_buy": 0.0,
+            "txn": float((cfg.get("exchange") or {}).get("nse_txn_pct_of_premium", 0.0)),
+            "ipft_crore": float((cfg.get("exchange") or {}).get("ipft_rupees_per_crore", 0.0)),
+            "sebi_crore": float((cfg.get("sebi") or {}).get("turnover_fee_rupees_per_crore", 0.0)),
+            "stamp_buy": float((cfg.get("stamp_duty") or {}).get("buy_side_pct", 0.0)), "dp_per_sell": 0.0,
+            "gst": float(gst.get("pct", 0.0))}
+    block = {"FUTURE": "futures"}.get(kind or "") or (
+        ("equity_intraday" if str(product).upper() == "MIS" else "equity_delivery" if str(product).upper() == "CNC"
+         else None) if kind == "EQUITY" else None)
+    raw = cfg.get(block) if block else None
+    if not isinstance(raw, dict):
+        return None
+    brk = raw.get("brokerage") or {}
+    return block.upper(), {
+        "pct_per_order": float(brk.get("pct_per_order", 0.0)), "cap": float(brk.get("cap_rupees_per_order", 0.0)),
+        "stt_sell": float(raw.get("stt_sell_pct", 0.0)), "stt_buy": float(raw.get("stt_buy_pct", 0.0)),
+        "txn": float(raw.get("nse_txn_pct", 0.0)), "ipft_crore": float(raw.get("ipft_rupees_per_crore", 0.0)),
+        "sebi_crore": float(raw.get("sebi_rupees_per_crore", 0.0)), "stamp_buy": float(raw.get("stamp_buy_pct", 0.0)),
+        "dp_per_sell": float(raw.get("dp_rupees_per_sell", 0.0)), "gst": float(raw.get("gst_pct", 0.0))}
+
+
+def charges(kind: str | None, product: str | None, buy_value: float | None, sell_value: float | None,
+            order_values: list[float] | None, cfg: dict | None, orders_basis: str = "FILLS_ORDER_IDS") -> dict:
+    """Broker + statutory charges of ONE completed leg from config/costs.yaml (zerodha.com/charges), contract-note
+    style: each part rounded to paise, total = sum of the rounded parts (so the hover breakdown adds up exactly).
+
+    Actual fills already contain the spread, so NO slippage is added here (the backtest's ``costs_for`` adds a
+    modelled slippage; using it on real fills overstated the charges: the 6 Oct "net does not match" report).
+    Brokerage is per executed order (partial fills of one order = one order). Unknown input -> total None + reason."""
+    if cfg is None:
+        return {"total": None, "reason": "costs config unavailable"}
+    if buy_value is None or sell_value is None or not order_values:
+        return {"total": None, "reason": "fills (order values) unknown for this leg"}
+    tariff = _tariff(kind, product, cfg)
+    if tariff is None:
+        return {"total": None, "reason": f"costs.yaml has no tariff for {kind or 'this instrument'} {product or ''}".strip()}
+    segment, t = tariff
+    turnover = buy_value + sell_value
+    if "per_order" in t:
+        brokerage = t["per_order"] * len(order_values)
+    else:
+        brokerage = sum(min(v * t["pct_per_order"] / 100.0, t["cap"]) for v in order_values)
+    exchange = turnover * t["txn"] / 100.0
+    sebi = turnover * t["sebi_crore"] / 1e7
+    ipft = turnover * t["ipft_crore"] / 1e7
+    raw = {"brokerage": brokerage, "stt": sell_value * t["stt_sell"] / 100.0 + buy_value * t["stt_buy"] / 100.0,
+           "exchange": exchange, "sebi": sebi, "ipft": ipft, "stamp_duty": buy_value * t["stamp_buy"] / 100.0,
+           "gst": (brokerage + exchange + sebi + ipft) * t["gst"] / 100.0,
+           "dp": t["dp_per_sell"] if sell_value and t["dp_per_sell"] else 0.0}
+    parts = {k: round(v, 2) for k, v in raw.items()}
+    return {"total": round(sum(parts.values()), 2), **parts, "orders": len(order_values), "orders_basis": orders_basis,
+            "buy_value": round(buy_value, 2), "sell_value": round(sell_value, 2), "segment": segment,
+            "config_version": cfg.get("config_version"), "slippage": "not added (actual fill prices)"}
+
+
+def leg_charges(pos: dict, cfg: dict | None) -> dict:
+    """Charges of a stored CLOSED leg record. Records written before order values were kept fall back to one order
+    per side (labelled), from the leg's entry/exit averages x closed quantity."""
+    if pos.get("realised") is None:
+        return {"total": None, "reason": "entry, exit or quantity unknown (no fills for this leg)"}
+    values, basis = pos.get("order_values"), "FILLS_ORDER_IDS"
+    buy, sell = _num(pos.get("buy_value")), _num(pos.get("sell_value"))
+    if not values or buy is None or sell is None:
+        entry, exit_ = _num(pos.get("entry_price")), _num(pos.get("exit_price"))
+        qty = abs(_num(pos.get("closed_quantity")) or _num(pos.get("quantity")) or 0)
+        if entry is None or exit_ is None or not qty:
+            return {"total": None, "reason": "entry, exit or quantity unknown"}
+        open_v, close_v = entry * qty, exit_ * qty
+        buy, sell = (open_v, close_v) if pos.get("side") == "BUY" else (close_v, open_v)
+        values, basis = [open_v, close_v], "ASSUMED_ONE_ORDER_PER_SIDE"
+    return charges(pos.get("kind"), pos.get("product"), buy, sell, values, cfg, basis)
+
+
 def day_summary(items: list[dict], day: str, entries_limit: int | None = None) -> dict:
     """The one set of day numbers, computed from per-leg records (each carries status, realised, unrealised,
     carried, costs). trades = completed legs; entries_today = legs opened today (carried excluded) and is
@@ -187,6 +285,11 @@ def day_summary(items: list[dict], day: str, entries_limit: int | None = None) -
     unreal = None if any(p is None for p in un_parts) else round(sum(un_parts), 2)
     closed_pnl = [i.get("realised") for i in closed]
     cost_parts = [i.get("costs") for i in closed]
+    costs = None if not closed or any(c is None for c in cost_parts) else round(sum(cost_parts), 2)
+    closed_gross = None if any(p is None for p in closed_pnl) else round(sum(closed_pnl), 2)
+    breakdown = None
+    if costs is not None and all(isinstance(i.get("charges"), dict) for i in closed):
+        breakdown = {k: round(sum(i["charges"].get(k) or 0.0 for i in closed), 2) for k in CHARGE_PARTS}
     return {"date": day, "basis": BASIS, "trades": len(closed), "open_legs": len(opened),
             "entries_today": len(entries), "entries_limit": entries_limit,
             "entries_label": (f"{len(entries)} entries today (limit {entries_limit})" if entries_limit else None),
@@ -194,7 +297,10 @@ def day_summary(items: list[dict], day: str, entries_limit: int | None = None) -
             "losses": sum(1 for p in closed_pnl if p is not None and p < 0),
             "realised": realised, "unrealised": unreal,
             "total": None if realised is None or unreal is None else round(realised + unreal, 2),
-            "costs": None if not closed or any(c is None for c in cost_parts) else round(sum(cost_parts), 2),
+            "costs": costs,
+            # closed legs only: gross realised, charges (costs.yaml, per executed order) and net = gross - charges
+            "closed_gross": closed_gross, "closed_net": None if closed_gross is None or costs is None
+            else round(closed_gross - costs, 2), "charges_breakdown": breakdown,
             "note": "gross, FIFO from fills; trade = a completed leg; unknown figures are null (shown as a dash)"}
 
 
@@ -208,6 +314,7 @@ def parse_fill(raw: dict) -> dict | None:
         return None
     if quantity <= 0 or price <= 0 or side not in ("BUY", "SELL") or raw.get("exchange") is None:
         return None
-    return {"trade_id": str(raw.get("trade_id")), "symbol": raw.get("symbol"), "exchange": raw.get("exchange"),
+    return {"trade_id": str(raw.get("trade_id")), "order_id": str(raw["order_id"]) if raw.get("order_id") else None,
+            "symbol": raw.get("symbol"), "exchange": raw.get("exchange"),
             "product": raw.get("product"), "side": side, "quantity": quantity, "price": price,
             "at": at.astimezone(timezone.utc).isoformat()}

@@ -1,0 +1,29 @@
+costs.yaml version 7637afa831f8
+
+A one buy order, one sell order: 1 lot 100 -> 120
+  oracle   {'brokerage': '40.00', 'stt': '11.70', 'exchange': '5.08', 'sebi': '0.01', 'ipft': '0.00', 'stamp': '0.20', 'gst': '8.12', 'total': '65.11', 'gross': '1300.00'}
+  costs_for statutory_and_broker 65.11 slippage 71.5 total 136.61
+  Tracker _leg_costs (used for net) = 136.61
+  diff statutory vs oracle = +0.00 ; Tracker cost - oracle = +71.50
+  net: oracle 1234.89 vs Tracker 1163.39
+
+B 2 lots, bought in 1 order, sold in 2 orders (partial exit) 100 -> 110/130
+  oracle   {'brokerage': '60.00', 'stt': '23.40', 'exchange': '10.16', 'sebi': '0.03', 'ipft': '0.00', 'stamp': '0.39', 'gst': '12.63', 'total': '106.61', 'gross': '2600.00'}
+  costs_for statutory_and_broker 83.01 slippage 143.0 total 226.01
+  Tracker _leg_costs (used for net) = 226.01
+  diff statutory vs oracle = -23.60 ; Tracker cost - oracle = +119.40
+  net: oracle 2493.39 vs Tracker 2373.99
+
+C scale-in 2 orders 100/90, exit 1 order 115 (2 lots)
+  oracle   {'brokerage': '60.00', 'stt': '22.43', 'exchange': '9.70', 'sebi': '0.03', 'ipft': '0.00', 'stamp': '0.37', 'gst': '12.55', 'total': '105.08', 'gross': '2600.00'}
+  costs_for statutory_and_broker 81.47 slippage 136.5 total 217.97
+  Tracker _leg_costs (used for net) = 217.97
+  diff statutory vs oracle = -23.61 ; Tracker cost - oracle = +112.89
+  net: oracle 2494.92 vs Tracker 2382.03
+
+D cheap option 1 lot 8.00 -> 9.00
+  oracle   {'brokerage': '40.00', 'stt': '0.88', 'exchange': '0.39', 'sebi': '0.00', 'ipft': '0.00', 'stamp': '0.02', 'gst': '7.27', 'total': '48.56', 'gross': '65.00'}
+  costs_for statutory_and_broker 48.56 slippage 6.5 total 55.06
+  Tracker _leg_costs (used for net) = 55.06
+  diff statutory vs oracle = +0.00 ; Tracker cost - oracle = +6.50
+  net: oracle 16.44 vs Tracker 9.94

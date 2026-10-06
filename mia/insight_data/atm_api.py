@@ -37,9 +37,10 @@ def _signal(model, cfg, k, call, put, sm):
     score, spot = sm["score"], model["spot"]
     bull_min, bear_max = a["buy_score_min"], 100 - a["buy_score_min"]
     action = "NEUTRAL"
-    if call["opt_above_ott"] and score >= bull_min and call["buildup"] in ("LONG_BUILDUP", "SHORT_COVERING"):
+    # T-372: a buy rule needs FRESH buying (OI rising with the premium); covering is closing, not a directional agreement
+    if call["opt_above_ott"] and score >= bull_min and call["buildup"] == "LONG_BUILDUP":
         action = "BUY_CE"
-    elif put["opt_above_ott"] and score <= bear_max and put["buildup"] in ("LONG_BUILDUP", "SHORT_COVERING"):
+    elif put["opt_above_ott"] and score <= bear_max and put["buildup"] == "LONG_BUILDUP":
         action = "BUY_PE"
     elif score >= a["sell_score_min"] and k < spot and put["buildup"] == "SHORT_BUILDUP":
         action = "SELL_PE"
@@ -47,7 +48,12 @@ def _signal(model, cfg, k, call, put, sm):
         action = "SELL_CE"
     tqs = score if action in ("NEUTRAL", "BUY_CE", "SELL_PE") else round(100 - score, 1)
     out = {"action": action, "tqs_score": tqs, "strike_score": score,
-           "conviction": "NEUTRAL" if action == "NEUTRAL" else "HIGH" if tqs >= 85 else "MEDIUM" if tqs >= 70 else "LOW"}
+           # T-372: a score band, not conviction. The key `conviction` stays for the unmodified frontend.
+           "score_band": "NEUTRAL" if action == "NEUTRAL" else "HIGH" if tqs >= 85 else "MEDIUM" if tqs >= 70 else "LOW",
+           "conviction": "NEUTRAL" if action == "NEUTRAL" else "HIGH" if tqs >= 85 else "MEDIUM" if tqs >= 70 else "LOW",
+           "meaning": "`conviction` is an alias of `score_band` (a band of the uncalibrated score); it is not conviction and not a probability",
+           "label": "Rule match (unvalidated)" if action != "NEUTRAL" else "No rule match",
+           "score_note": "Score (uncalibrated): the strike score aligned with the trade side; not a probability or conviction"}
     if action == "NEUTRAL":
         out["reason"] = f"No rule met (strike score {score})"
         return out
@@ -101,7 +107,8 @@ def symbol_entry(model: dict, cfg: dict) -> dict:
                "oi_chg_diff": None if d_ce is None or d_pe is None else d_pe - d_ce,
                "oi_chg_diff_formatted": sg.fmt_qty(None if d_ce is None or d_pe is None else d_pe - d_ce, True),
                "strike_pcr": pcr, "writer_bias": "BULLISH_SUPPORT" if pcr >= ratio else "BEARISH_RESISTANCE" if pcr <= 1 / ratio else "BALANCED",
-               "dominant_writer": "PUT WRITERS DOMINANT" if pcr >= ratio else "CALL WRITERS DOMINANT" if pcr <= 1 / ratio else "BALANCED OI",
+               "dominant_writer": "PUT OI SHARE HIGHER" if pcr >= ratio else "CALL OI SHARE HIGHER" if pcr <= 1 / ratio else "BALANCED OI",
+               "writer_bias_note": "Legacy key name (the frontend colours by it): it means put-OI-heavy / call-OI-heavy, not support or resistance", "dominant_writer_note": "Strike PCR (put OI / call OI) only; it does not observe who wrote the options",
                "signal": _signal(model, cfg, k, call, put, sm)}
         rows.append(row)
     base.update(strikes_matrix=rows, excluded_strikes=excluded, technical_indicators=tech)
@@ -114,7 +121,8 @@ def symbol_entry(model: dict, cfg: dict) -> dict:
             "corridor_oi_diff": pe_t - ce_t, "corridor_oi_diff_formatted": sg.fmt_qty(pe_t - ce_t, True),
             "corridor_oi_chg_diff": None if dce is None or dpe is None else dpe - dce,
             "corridor_oi_chg_diff_formatted": sg.fmt_qty(None if dce is None or dpe is None else dpe - dce, True),
-            "corridor_pcr": sg._ratio(pe_t, ce_t)}
+            "corridor_pcr": sg._ratio(pe_t, ce_t), "corridor_pcr_window": f"ATM+-{n} strikes"}
+        base["pcr_by_window"] = sg.pcr_windows(last.rows, atm, step)
     lot, years = model.get("lot_size"), None
     try:
         years = years_to_expiry(date.fromisoformat(model["expiry"]), last.at)
@@ -129,7 +137,9 @@ def symbol_entry(model: dict, cfg: dict) -> dict:
         base["best_buyer_trade"] = {
             "strike": r["strike"], "strike_label": f"{r['strike']:g} {'CE' if ce else 'PE'}", "option_type": "CE" if ce else "PE",
             "oi_formatted": leg["oi_formatted"], "oi_chg": leg["oi_chg"], "oi_chg_formatted": leg["oi_chg_formatted"],
-            "option_ott_confirmed": bool(leg["opt_above_ott"]), "ltp": leg["ltp"], "target1_price": r["signal"]["target_price"],
+            "option_ott_confirmed": bool(leg["opt_above_ott"]),
+            "rule_match": "Option price above its OTT line (rule match, unvalidated; not a confirmation)",
+            "ltp": leg["ltp"], "target1_price": r["signal"]["target_price"],
             "stop_loss_price": r["signal"]["stop_loss_price"], "tqs_score": r["signal"]["tqs_score"]}
     if sellers and lot and years:
         best = None
@@ -140,7 +150,9 @@ def symbol_entry(model: dict, cfg: dict) -> dict:
             if theta is not None:
                 best = {"strike": r["strike"], "strike_label": f"{r['strike']:g} {'CE' if ce else 'PE'}", "option_type": "CE" if ce else "PE",
                         "oi_formatted": leg["oi_formatted"], "oi_chg": leg["oi_chg"], "oi_chg_formatted": leg["oi_chg_formatted"],
-                        "option_ott_confirmed": bool(leg["opt_above_ott"]), "ltp": leg["ltp"],
+                        "option_ott_confirmed": bool(leg["opt_above_ott"]),
+                        "rule_match": "Option price above its OTT line (rule match, unvalidated; not a confirmation)",
+                        "ltp": leg["ltp"],
                         "net_credit_inr": round(leg["ltp"] * lot, 2), "daily_theta_inr": round(theta * lot, 2),
                         "tqs_score": r["signal"]["tqs_score"]}
                 break
@@ -148,7 +160,8 @@ def symbol_entry(model: dict, cfg: dict) -> dict:
     picks = [t for t in (base["best_buyer_trade"], base["best_seller_trade"]) if t]
     if picks:
         top = max(picks, key=lambda t: t["tqs_score"])
-        base["top_recommendation"] = {"role": "BUYER" if top is base["best_buyer_trade"] else "SELLER", "strike": top["strike_label"]}
+        base["top_recommendation"] = {"role": "BUYER" if top is base["best_buyer_trade"] else "SELLER", "strike": top["strike_label"],
+                                      "label": "Highest-scoring rule match (unvalidated; the score is uncalibrated, not a probability)"}
     return base
 
 

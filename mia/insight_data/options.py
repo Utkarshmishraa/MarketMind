@@ -10,6 +10,8 @@ from __future__ import annotations
 import math
 from datetime import date, datetime, time, timedelta, timezone
 
+import market_schedule
+
 IST = timezone(timedelta(hours=5, minutes=30))
 RISK_FREE_RATE = 0.065  # annual, used only for implied volatility
 
@@ -60,13 +62,29 @@ def implied_volatility(price, spot, strike, years, call: bool):
 
 
 def years_to_expiry(expiry: date, now: datetime) -> float:
-    close = datetime.combine(expiry, time(15, 30), tzinfo=IST)
+    # T-360: the settlement instant from the session schedule (15:30 in both eras: the index close is set by the
+    # closing auction, options trade on at intrinsic to 15:40; XD-007). No schedule row -> 15:30 (unchanged value).
+    instant = market_schedule.load().index_option_expiry_instant(expiry) or time(15, 30)
+    close = datetime.combine(expiry, instant, tzinfo=IST)
     return max((close - now).total_seconds(), 60.0) / (365.0 * 24 * 3600)
 
 
-def buildup(price_change, oi_change):
-    """Standard futures/options buildup classification from price change and OI change."""
+def buildup(price_change, oi_change, price_pct=None, oi_pct=None, min_price_pct=0.0, min_oi_pct=0.0):
+    """Standard price-versus-OI-change quadrants (T-372; NSE-style futures/options build-up classification):
+
+        price up   & OI up   = LONG_BUILDUP     price down & OI up   = SHORT_BUILDUP
+        price down & OI down = LONG_UNWINDING   price up   & OI down = SHORT_COVERING
+
+    These names are LABELS OF A QUADRANT, not observed facts about who traded: "short build-up" is CONSISTENT WITH
+    writing/shorting, it does not prove it. Materiality: when `min_price_pct` / `min_oi_pct` are above 0, a window
+    change smaller than that percentage (needs `price_pct` / `oi_pct`) gives no class. The default 0 is the plain
+    sign rule: no primary source publishes a materiality threshold, so none is assumed (config buildup_materiality).
+    """
     if price_change is None or oi_change is None or price_change == 0 or oi_change == 0:
+        return None
+    if min_price_pct and (price_pct is None or abs(price_pct) < min_price_pct):
+        return None
+    if min_oi_pct and (oi_pct is None or abs(oi_pct) < min_oi_pct):
         return None
     if oi_change > 0:
         return "LONG_BUILDUP" if price_change > 0 else "SHORT_BUILDUP"
@@ -128,14 +146,59 @@ def _sum(rows, side, field):
     return sum(vals) if vals else None
 
 
-def analytics(rows: list[dict], spot, atm: float, step: float) -> dict:
-    """Totals, PCR (all strikes and ATM±5), max pain, OI walls, writer pressure and ATM straddle."""
+# T-372 (D-005/D-006/D-012): definitions and caveats that travel with the numbers.
+MAX_PAIN_DEFINITION = ("Strike at which the summed intrinsic value of all options (CE and PE open interest x payoff) at expiry "
+                       "is smallest, over the recorded strike window.")
+MAX_PAIN_CAVEAT = ("Descriptive only: no evidence it attracts price (pinning is documented for single stocks on expiry day, "
+                   "not as an index target).")
+WALLS_DEFINITION = "Strike with the largest put OI (support label) / call OI (resistance label) in the recorded window."
+WALLS_CAVEAT = ("There is no evidence that largest OI by strike is support or resistance: holder side is not observable from "
+                "OI, and the wall's identity flips when its margin to the runner-up is small.")
+DEFAULT_WALL_WEAK_MARGIN_PCT = 15.0
+
+
+def wall_summary(pe_pairs, ce_pairs, weak_margin_pct: float = DEFAULT_WALL_WEAK_MARGIN_PCT) -> dict:
+    """OI walls from [(oi, strike)] per side: top strike, runner-up, margin = (top - runner-up) / top x 100 and WEAK when the
+    margin is under `weak_margin_pct` (ties and near-ties flip the wall). Zero or missing OI is no wall."""
+    out: dict = {}
+    for label, pairs in (("support", pe_pairs), ("resistance", ce_pairs)):
+        ranked = sorted(((oi, k) for oi, k in pairs if oi), key=lambda t: (-t[0], t[1]))
+        top = ranked[0] if ranked else None
+        nxt = ranked[1] if len(ranked) > 1 else None
+        margin = round((top[0] - nxt[0]) / top[0] * 100, 1) if top and nxt else None
+        out[f"{label}_strike"], out[f"{label}_oi"] = (top[1], top[0]) if top else (None, None)
+        out[f"{label}_runner_up_strike"], out[f"{label}_runner_up_oi"] = (nxt[1], nxt[0]) if nxt else (None, None)
+        out[f"{label}_margin_pct"] = margin
+        out[f"{label}_strength"] = None if not top else "SINGLE_STRIKE" if nxt is None else \
+            "WEAK" if margin < weak_margin_pct else "CLEAR"
+        out[f"{label}_top3"] = [[k, oi] for oi, k in ranked[:3]]
+    out.update(wall_range_pts=(out["resistance_strike"] - out["support_strike"])
+               if out["support_strike"] is not None and out["resistance_strike"] is not None else None,
+               weak_margin_pct=weak_margin_pct, definition=WALLS_DEFINITION, caveat=WALLS_CAVEAT)
+    return out
+
+
+def _window_pcr(rows: list[dict], atm, step, half_width) -> dict:
+    keep = [r for r in rows if half_width is None or abs(r["strikePrice"] - atm) <= half_width * step + 1e-9]
+    ce, pe = _sum(keep, "CE", "openInterest"), _sum(keep, "PE", "openInterest")
+    cv = _sum([{"CE": {"v": r["CE"].get("totalTradedVolume")}} for r in keep], "CE", "v")
+    pv = _sum([{"PE": {"v": r["PE"].get("totalTradedVolume")}} for r in keep], "PE", "v")
+    return {"oi": round(pe / ce, 3) if ce and pe is not None else None,
+            "volume": round(pv / cv, 3) if cv and pv is not None else None, "strikes": len(keep),
+            "window": "ALL_RECORDED strikes (the quoted window)" if half_width is None else f"ATM+-{half_width} strikes"}
+
+
+def analytics(rows: list[dict], spot, atm: float, step: float, weak_margin_pct: float = DEFAULT_WALL_WEAK_MARGIN_PCT) -> dict:
+    """Totals, PCR per named window (ATM±2/5/10 and all quoted strikes), max pain, OI walls with their margin, writer
+    pressure and ATM straddle."""
     ce_oi, pe_oi = _sum(rows, "CE", "openInterest"), _sum(rows, "PE", "openInterest")
-    near = [r for r in rows if abs(r["strikePrice"] - atm) <= 5 * step]
-    n_ce, n_pe = _sum(near, "CE", "openInterest"), _sum(near, "PE", "openInterest")
+    windows = {f"ATM+-{n}": _window_pcr(rows, atm, step, n) for n in (2, 5, 10)}
+    windows["ALL_RECORDED"] = _window_pcr(rows, atm, step, None)
     with_oi = [r for r in rows if r["CE"]["openInterest"] is not None and r["PE"]["openInterest"] is not None]
-    support = max(with_oi, key=lambda r: r["PE"]["openInterest"]) if with_oi else None
-    resistance = max(with_oi, key=lambda r: r["CE"]["openInterest"]) if with_oi else None
+    wl = wall_summary([(r["PE"]["openInterest"], r["strikePrice"]) for r in with_oi],
+                      [(r["CE"]["openInterest"], r["strikePrice"]) for r in with_oi], weak_margin_pct)
+    support = next((r for r in with_oi if r["strikePrice"] == wl["support_strike"]), None)
+    resistance = next((r for r in with_oi if r["strikePrice"] == wl["resistance_strike"]), None)
     atm_row = next((r for r in rows if r["strikePrice"] == atm), None)
     straddle = None
     if atm_row and atm_row["CE"]["lastPrice"] is not None and atm_row["PE"]["lastPrice"] is not None:
@@ -170,15 +233,11 @@ def analytics(rows: list[dict], spot, atm: float, step: float) -> dict:
             "oi_difference": diff})
     return {
         "total_ce_oi": ce_oi, "total_pe_oi": pe_oi,
-        "pcr": round(pe_oi / ce_oi, 3) if ce_oi and pe_oi is not None else None,
-        "pcr_atm_5": round(n_pe / n_ce, 3) if n_ce and n_pe is not None else None,
-        "max_pain": mp,
-        "walls": {"support_strike": support["strikePrice"] if support else None,
-                  "support_oi": support["PE"]["openInterest"] if support else None,
-                  "resistance_strike": resistance["strikePrice"] if resistance else None,
-                  "resistance_oi": resistance["CE"]["openInterest"] if resistance else None,
-                  "wall_range_pts": (resistance["strikePrice"] - support["strikePrice"]) if support and resistance else None,
-                  "migration_velocity_pts_hr": None,  # needs recorded intraday snapshots (phase B)
+        "pcr": windows["ALL_RECORDED"]["oi"],
+        "pcr_window": "ALL_RECORDED (the quoted ATM+-20 window, not every listed strike)",
+        "pcr_atm_5": windows["ATM+-5"]["oi"], "pcr_windows": windows,
+        "max_pain": mp, "max_pain_definition": MAX_PAIN_DEFINITION, "max_pain_caveat": MAX_PAIN_CAVEAT,
+        "walls": {**wl, "migration_velocity_pts_hr": None,  # needs recorded intraday snapshots (phase B)
                   "status": None},
         "pressure": pressure, "straddle": straddle, "strike_comparison": comparison,
     }

@@ -9,7 +9,7 @@ import yaml
 
 ROOT = Path(__file__).resolve().parents[1]
 SETTINGS_PATH = ROOT / "replay_lab" / "settings.yaml"
-_LIVE_SESSIONS = {"PRE_MARKET", "OPENING", "ACTIVE", "LATE_SESSION", "CLOSING", "UNKNOWN"}
+_LIVE_SESSIONS = {"PRE_MARKET", "OPENING", "ACTIVE", "LATE_SESSION", "CLOSING", "CLOSING_AUCTION", "UNKNOWN"}
 
 
 def load_settings(path: Path = SETTINGS_PATH) -> dict:
@@ -44,11 +44,14 @@ def status(now: datetime | None = None, path: Path = SETTINGS_PATH, session_engi
 def last_sessions(now: datetime, session_engine=None, count: int = 3) -> list[str]:
     """The last `count` completed NSE trading sessions before `now` (T-180: replaces fixed dates in settings).
     Today counts only after the close. Candles for them come from Kite's historical API (fetched on demand)."""
-    from datetime import time, timedelta
+    from datetime import timedelta
     from orchestrator.session import IST, MarketSessionEngine
     engine = session_engine if hasattr(session_engine, 'is_market_open_today') else MarketSessionEngine()
+    import market_schedule
     local = now.astimezone(IST)
-    day = local.date() if local.time() >= time(15, 30) else local.date() - timedelta(days=1)
+    # T-360: today is complete once its official close is known (schedule: 15:30 pre-CAS, 15:35 CAS era); no row -> not yet
+    known = market_schedule.load().official_close_known_at(local.date(), "CM_CAS")
+    day = local.date() if known is not None and local.time() >= known else local.date() - timedelta(days=1)
     out: list[str] = []
     for _ in range(30):
         if engine.is_market_open_today(day):

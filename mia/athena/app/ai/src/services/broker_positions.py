@@ -23,6 +23,13 @@ from zoneinfo import ZoneInfo
 
 import httpx
 
+try:  # T-374: shared per-key Kite budget; absent in a standalone checkout = no extra spacing
+    import kite_limiter as _kite_limiter
+    _kite_wait = _kite_limiter.acquire_sync
+except ImportError:  # pragma: no cover
+    def _kite_wait(family):
+        return None
+
 from src.services import kite_auth_service, trade_journal
 
 IST = ZoneInfo("Asia/Kolkata")
@@ -89,6 +96,7 @@ def _headers() -> dict:
 def _get(client: httpx.Client, path: str, headers: dict) -> httpx.Response:
     """Read-only GET. 403 -> KiteSessionInvalid; any other failure -> KiteUnavailable (class name only)."""
     try:
+        _kite_wait("quote" if "/quote" in path else "historical" if "/historical" in path else "other")   # T-374
         response = client.get(f"{_base()}{path}", headers=headers)
     except httpx.HTTPError as exc:
         raise KiteUnavailable(f"Kite unreachable ({type(exc).__name__})") from exc

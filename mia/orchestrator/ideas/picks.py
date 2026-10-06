@@ -343,7 +343,10 @@ def new_row(src: dict, now: datetime) -> dict:
 def refresh_row(row: dict, live: dict, index: dict | None, cfg: dict) -> None:
     """Update display fields, blocks and the score of one row from its static source and the live data (any phase)."""
     src, side = row["src"], row["side"]
-    stale = (live.get("tick_age_s") is not None and live["tick_age_s"] > cfg["max_tick_age"])
+    # T-366 (X3): an unknown tick age is NOT fresh (fail closed): a pick cannot become TRIGGERED without a tick of known age
+    age = live.get("tick_age_s")
+    stale = live.get("ltp") is not None and not (isinstance(age, (int, float)) and not isinstance(age, bool)
+                                                 and age == age and age <= cfg["max_tick_age"])   # no quote at all: nothing to be stale
     usable = live.get("ltp") if not stale else None
     row["ltp"] = live.get("ltp")
     row["change_pct"] = live.get("change_pct")
@@ -900,7 +903,7 @@ class PicksService:
                 continue
             price = reply[1].get("price") or {}
             entry_live = live.setdefault(symbol, {"ltp": price.get("ltp"), "change_pct": price.get("change_pct"),
-                                                  "rel_volume": None, "tags": price.get("tags") or [], "tick_age_s": None,
+                                                  "rel_volume": None, "tags": price.get("tags") or [], "tick_age_s": price.get("tick_age_s"),   # None unless the engine sends one: then STALE_QUOTE
                                                   "instrument_token": reply[1].get("instrument_token")})
             entry_live["closed5"] = ((reply[1].get("tf") or {}).get("5m") or {}).get("close")
 

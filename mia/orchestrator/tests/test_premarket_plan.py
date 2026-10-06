@@ -58,7 +58,8 @@ def test_full_data_plan():
     assert nifty["pcr"] == 1.2 and nifty["max_pain"] == 24500 and nifty["support_wall"]["strike"] == 24400
     assert plan["backdrop"]["indices"]["BANKNIFTY"]["spot"] is None
     assert plan["backdrop"]["regime"]["canonical"] == "TREND_UP" and plan["backdrop"]["india_vix"]["value"] == 13.4
-    assert plan["risk"]["one_r_rupees"] == 5000 and "Rs 1,500" in plan["risk"]["words"] and "1R = Rs 5,000" in plan["risk"]["words"]
+    # T-362 / D-006: a legacy risk.yaml `trading` block is ignored; personal limits are advisory guardrails (off here)
+    assert plan["risk"]["one_r_rupees"] == 5000 and "Rs 1,500" not in plan["risk"]["words"] and "1R = Rs 5,000" in plan["risk"]["words"]
     assert plan["calendar"]["events_today"][0]["kind"] == "RBI_POLICY" and plan["calendar"]["fno_ban"] == ["IDEA"]
     assert plan["calendar"]["holiday_adjacent"] == ["Tomorrow is an exchange holiday"]
     pick = plan["watch"]["picks"][0]

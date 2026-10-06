@@ -169,7 +169,7 @@ class Runner:
             if only and job.name not in only:
                 continue
             days = self.calendar.recent_days(today, self.settings.recovery_sessions, job.trading_days_only)
-            due = [d for d in days if job.due_at(d, self.settings.market_close) <= now]
+            due = [d for d in days if job.due_at(d, self.settings.close_on(d)) <= now]   # T-360: per-session close
             done = state["jobs"].get(job.name, {})
             succeeded = lambda d: (done.get(d.isoformat()) or {}).get("status") == SUCCESS  # noqa: E731
             if job.catch_up == "latest":
@@ -185,7 +185,21 @@ class Runner:
         """R-095: True while the live NSE session is open (trading day, inside the configured IST window)."""
         local = now.astimezone(IST)
         return (self.calendar.is_trading_day(local.date())
-                and self.settings.live_window_start <= local.time() < self.settings.live_window_end)
+                and self.settings.live_window_start <= local.time() < self.settings.live_end_on(local.date()))
+
+    def seconds_to_live_window(self, now: datetime) -> float | None:
+        """T-374 (M-007): seconds until the next live-session window opens (None if none within 4 days). 0 while open."""
+        if self.in_live_window(now):
+            return 0.0
+        local = now.astimezone(IST)
+        for ahead in range(0, 5):
+            day = local.date() + timedelta(days=ahead)
+            if not self.calendar.is_trading_day(day):
+                continue
+            opens = datetime.combine(day, self.settings.live_window_start, IST)
+            if opens > now:
+                return (opens - now).total_seconds()
+        return None
 
     def _run_one(self, job: Job, session: date, previous: dict | None, *, guard_live: bool = True) -> Outcome:
         started = self.clock()
@@ -193,7 +207,8 @@ class Runner:
         if guard_live and job.kite_heavy and self.in_live_window(started):
             # On-boot / Persistent catch-up during the live session must not compete with warm-up and the ideas
             # worker for Kite REST limits. DEFERRED is not final: the next run after the close picks it up.
-            why = (f"live session open ({self.settings.live_window_start:%H:%M}-{self.settings.live_window_end:%H:%M} "
+            why = (f"live session open ({self.settings.live_window_start:%H:%M}-"
+                   f"{self.settings.live_end_on(started.astimezone(IST).date()):%H:%M} "
                    "IST): Kite history job deferred until after the close")
             return Outcome(job.name, session.isoformat(), DEFERRED, prior_attempts, None, why,
                            started.isoformat(), self.clock().isoformat())
@@ -211,8 +226,18 @@ class Runner:
             result_file.unlink(missing_ok=True)
             previous_env = os.environ.get(job_result.ENV)
             os.environ[job_result.ENV] = str(result_file)
+            timeout, capped = float(job.timeout_seconds), False
+            if guard_live and job.kite_heavy:
+                # M-007: a heavy job must yield at the window start. It is stopped when the window opens (DEFERRED,
+                # not final); a job that cannot even finish a start-up before the open is not started.
+                to_open = self.seconds_to_live_window(self.clock())
+                if to_open is not None and to_open < timeout:
+                    if to_open < 1:
+                        status, reason = DEFERRED, "live session about to open: Kite-heavy job deferred until after the close"
+                        break
+                    timeout, capped = to_open, True
             try:
-                code, reason = self.executor(job, job.argv(session), job.timeout_seconds)
+                code, reason = self.executor(job, job.argv(session), timeout)
             except OSError as exc:
                 code, reason = None, f"could not start: {type(exc).__name__}"
             finally:
@@ -220,6 +245,9 @@ class Runner:
                     os.environ.pop(job_result.ENV, None)
                 else:
                     os.environ[job_result.ENV] = previous_env
+            if capped and code is None and reason and reason.startswith("timed out"):
+                status, reason = DEFERRED, "stopped at the live-session open (09:15 IST): Kite-heavy job resumes after the close"
+                break
             if code == 0:
                 verdict, why = job_result.judge(job_result.read(result_file), job.require_output)
                 detail = why

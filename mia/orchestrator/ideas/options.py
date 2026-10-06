@@ -5,6 +5,7 @@ import math
 from dataclasses import dataclass
 from datetime import date, datetime, time, timedelta
 
+import market_schedule
 from market_contracts.kite_names import kite_display_name
 from orchestrator.ideas.equity import DailyContext
 from orchestrator.ideas.series import IST, Bar, session_vwap
@@ -53,6 +54,8 @@ def round_premium(value: float) -> float:
 
 
 def option_bias(prev: DailyContext) -> str | None:
+    if prev.macd_hist is None or prev.ema9 is None:
+        return None      # T-369: MACD/EMA9 not warmed up yet: no bias
     if prev.macd_hist < 0 and prev.close < prev.ema9:
         return "PE"
     if prev.macd_hist > 0 and prev.close > prev.ema9:
@@ -168,7 +171,7 @@ def premium_levels(entry: float, spot: float, invalidation: float, contract: Con
                    params: dict) -> OptionLevels | None:
     """Map the underlying invalidation to a premium stop with the entry's implied volatility; targets are R multiples."""
     opts = params["options"]
-    expiry_close = datetime.combine(contract.expiry, time(15, 30), IST)
+    expiry_close = market_schedule.option_expiry_at(contract.expiry)     # T-360: schedule (15:30, XD-007)
     years = (expiry_close - at).total_seconds() / (365 * 86400)
     rate = opts["risk_free_rate"]
     vol = implied_vol(entry, spot, contract.strike, years, rate, contract.option_type)

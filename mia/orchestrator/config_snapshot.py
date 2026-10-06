@@ -50,6 +50,10 @@ class ConfigSnapshot:
     def _ensure(self, conn) -> None:
         if not self._ready:
             conn.executescript(SCHEMA)
+            columns = {row[1] for row in conn.execute("PRAGMA table_info(config_snapshots)")}
+            for name in ("config_id", "code_commit", "env_json"):   # T-365: the same id stamped on every record
+                if name not in columns:
+                    conn.execute(f"ALTER TABLE config_snapshots ADD COLUMN {name} TEXT")
             self._ready = True
 
     def check(self, force: bool = False) -> str | None:
@@ -61,12 +65,15 @@ class ConfigSnapshot:
         try:
             files = read_config(self._dir)
             sha = digest(files)
+            from orchestrator import provenance
+            effective = provenance.effective_config(self._dir)
             moment = self._clock()
             session = moment.astimezone(IST).date().isoformat()
             with self._connect() as conn:
                 self._ensure(conn)
                 row = conn.execute("SELECT sha256 FROM config_snapshots WHERE session_date=? ORDER BY snapshot_id DESC LIMIT 1",
                                    (session,)).fetchone()
+                provenance.record_in(conn, effective)   # T-365: files + env behind the config_id
                 if row is not None and row[0] == sha:
                     return None
                 kind = "BASELINE" if row is None else "CHANGED"
@@ -75,8 +82,10 @@ class ConfigSnapshot:
                     prev = conn.execute("SELECT files_json FROM config_snapshots WHERE sha256=? ORDER BY snapshot_id LIMIT 1",
                                         (row[0],)).fetchone()
                     old = json.loads(prev[0]) if prev else {}
-                conn.execute("INSERT INTO config_snapshots (session_date, captured_at, sha256, kind, files_json) VALUES (?,?,?,?,?)",
-                             (session, moment.astimezone(timezone.utc).isoformat(), sha, kind, json.dumps(files, sort_keys=True)))
+                conn.execute("INSERT INTO config_snapshots (session_date, captured_at, sha256, kind, files_json, config_id,"
+                             " code_commit, env_json) VALUES (?,?,?,?,?,?,?,?)",
+                             (session, moment.astimezone(timezone.utc).isoformat(), sha, kind, json.dumps(files, sort_keys=True),
+                              effective["config_id"], provenance.code_commit(), json.dumps(effective["env"], sort_keys=True)))
             if kind == "CHANGED" and self._emit:
                 changed = sorted(n for n in set(old) | set(files) if old.get(n) != files.get(n))
                 self._emit(EVENT, level="WARNING", session_date=session, previous_sha256=row[0], sha256=sha,

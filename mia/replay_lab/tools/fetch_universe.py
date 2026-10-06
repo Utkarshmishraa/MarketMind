@@ -36,6 +36,8 @@ class RateLimiter:
         if now < self.next_at:
             await asyncio.sleep(self.next_at - now)
         self.next_at = max(now, self.next_at) + self.interval
+        import kite_limiter     # T-374: shared per-key historical budget across processes
+        await kite_limiter.acquire("historical")
 
 
 def is_current(path: Path, end_date: str) -> bool:

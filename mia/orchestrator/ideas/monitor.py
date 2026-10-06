@@ -537,8 +537,10 @@ def _alert_load(store, cfg: dict, alerts: list[dict], lifecycle: list[dict], now
 
 
 async def build_monitor(store,tracker_url: str | None, catalogue: tuple, annotate: Callable[[list], Awaitable[None]],
-                        segment: str | None = None, now: datetime | None = None) -> dict:
-    """GET /api/orchestrator/monitor body (§3). Runs the lapse sweep, link lapses, auto-link and link closing first."""
+                        segment: str | None = None, now: datetime | None = None,
+                        persist_early_exit: bool = False) -> dict:
+    """GET /api/orchestrator/monitor body (§3). Runs the lapse sweep, link lapses, auto-link and link closing first.
+    ``persist_early_exit`` is True only for the server-side early-exit worker; the browser GET never writes warnings."""
     cfg = load_monitoring()
     now = now or clock()
     today = now.astimezone(IST).date()
@@ -621,7 +623,7 @@ async def build_monitor(store,tracker_url: str | None, catalogue: tuple, annotat
                 "idea": _idea_summary(idea), "hint": hint, "link_candidates": ambiguous.get(position["id"], [])})
         # T-331 (R-096): additive `early_exit: {active, history}` per row; LIVE only, never raises into this read.
         if getattr(store, "mode", "LIVE") == "LIVE":
-            early_exit.annotate_positions(store, active, by_id, now)
+            early_exit.annotate_positions(store, active, by_id, now, persist=persist_early_exit)
         # T-253 (FT-02): the Tracker's single day summary (fills basis); nothing is recomputed from averages here.
         day = body.get("day") or {}
         # an older Tracker without `day`: the count of closed rows, P&L unknown (never recomputed from averages)

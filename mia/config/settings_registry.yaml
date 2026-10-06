@@ -12,6 +12,12 @@
 # and deploy/ops.conf must be covered by a registry entry or by an `ignored` pattern with a reason; every registry path
 # must exist. A NEW SETTING THEREFORE CANNOT BE ADDED WITHOUT BEING EXPLAINED HERE.
 # Status values come from the inline comments of each file and docs/BOARD.md; they are not assessments.
+#
+# enforcement (REQUIRED on every entry; T-363, S-030..032): what the code does with the value, so the Rules page never
+# shows an unenforced setting as a protection. ENFORCED = code reads it and acts on it (blocks, limits, schedules,
+# delivers). ADVISORY = read only to warn, label, order or display; nothing is blocked by it. NOT_ENFORCED = no code
+# reads it, or no blocking path does. `status` says whether a VALUE was validated; `enforcement` says whether the code
+# USES it; `decided_by` says who chose it. Optional `enforcement_evidence` gives the code reference for contested rows.
 schema_version: 1
 groups:
   limits:
@@ -40,98 +46,95 @@ settings:
   group: limits
   source:
     kind: yaml
-    file: mia/config/risk.yaml
-    path: trading.max_risk_per_trade_rupees
+    file: mia/config/guardrails.yaml
+    path: per_trade_loss_rupees
   default: 1500
-  label: Most one trade may lose
-  meaning: 'The most you can lose on one trade (one lot): the gap between entry and stop premium times the lot size. An idea above it is blocked.'
+  label: 'Personal guardrail: loss per trade (advisory)'
+  meaning: A warning (never a block) when one of your closed trades today lost more than this, or the card's one-lot risk to the stop is above it.
   unit: rupees
   range: '> 0'
-  risk_class: SAFETY_LIMIT
-  status: VALIDATED
+  risk_class: DISPLAY
+  status: UNVALIDATED
+  enforcement: ADVISORY
+  enforcement_evidence: 'ADVISORY by design (D-006, 6 Oct 2026): config/guardrails.yaml, read by orchestrator/guardrails.py only to warn on inbox cards when enabled (default off); computed from your own tracked trades; never blocks (T-362).'
   decided_by: USER
   how_to_change: 'Changes are checked and logged: ask your developer or assistant to make the change.'
-  note: User decision 5 Oct 2026 (T-181).
+  note: 'D-006 (user, 6 Oct 2026): personal limits are not gates; moved from risk.yaml trading.* to guardrails.yaml.'
   glance: per_trade_loss
 - id: limits.daily_loss
   group: limits
   source:
     kind: yaml
-    file: mia/config/risk.yaml
-    path: trading.max_daily_loss_rupees
+    file: mia/config/guardrails.yaml
+    path: daily_loss_rupees
   default: 2500
-  label: Most you may lose in a day
-  meaning: Once today's realised loss across tracked trades reaches this, new ideas are blocked for the rest of the day.
+  label: 'Personal guardrail: loss per day (advisory)'
+  meaning: A warning (never a block) once your realised loss today on your own tracked trades reaches this.
   unit: rupees
   range: '> 0'
-  risk_class: SAFETY_LIMIT
-  status: VALIDATED
+  risk_class: DISPLAY
+  status: UNVALIDATED
+  enforcement: ADVISORY
+  enforcement_evidence: 'ADVISORY by design (D-006, 6 Oct 2026): config/guardrails.yaml, read by orchestrator/guardrails.py only to warn on inbox cards when enabled (default off); computed from your own tracked trades; never blocks (T-362).'
   decided_by: USER
   how_to_change: 'Changes are checked and logged: ask your developer or assistant to make the change.'
-  note: User decision 5 Oct 2026 (T-152), raised from 1,500.
+  note: 'D-006 (user, 6 Oct 2026): personal limits are not gates; moved from risk.yaml trading.* to guardrails.yaml.'
   glance: daily_loss
 - id: limits.max_trades_per_day
   group: limits
   source:
     kind: yaml
-    file: mia/config/risk.yaml
-    path: trading.max_trades_per_day
+    file: mia/config/guardrails.yaml
+    path: trades_per_day
   default: 5
-  label: Trades per day
-  meaning: After this many trades have been taken in a day, further ideas are blocked.
+  label: 'Personal guardrail: trades per day (advisory)'
+  meaning: A warning (never a block) once you have opened this many positions today.
   unit: trades
-  range: 1-5
-  risk_class: SAFETY_LIMIT
+  range: '>= 1'
+  risk_class: DISPLAY
   status: UNVALIDATED
+  enforcement: ADVISORY
+  enforcement_evidence: 'ADVISORY by design (D-006, 6 Oct 2026): config/guardrails.yaml, read by orchestrator/guardrails.py only to warn on inbox cards when enabled (default off); computed from your own tracked trades; never blocks (T-362).'
   decided_by: USER
   how_to_change: 'Changes are checked and logged: ask your developer or assistant to make the change.'
-  note: User decision 5 Oct 2026 night, raised from 2 (at most 5 trades a day); the per-trade and daily loss limits are unchanged and bind first.
+  note: 'D-006 (user, 6 Oct 2026): personal limits are not gates; moved from risk.yaml trading.* to guardrails.yaml.'
   glance: max_trades
-- id: limits.max_open_trades
-  group: limits
-  source:
-    kind: yaml
-    file: mia/config/risk.yaml
-    path: trading.max_open_trades
-  default: 1
-  label: Open trades at once
-  meaning: How many option trades may be open at the same time (one at a time for option buying).
-  unit: trades
-  range: 1-3
-  risk_class: SAFETY_LIMIT
-  status: VALIDATED
-  decided_by: USER
-  how_to_change: 'Changes are checked and logged: ask your developer or assistant to make the change.'
-- id: limits.max_consecutive_losses
-  group: limits
-  source:
-    kind: yaml
-    file: mia/config/risk.yaml
-    path: trading.max_consecutive_losses
-  default: 2
-  label: Stops in a row before pause
-  meaning: Trading pauses for the day after this many stop-outs in a row.
-  unit: stops
-  range: 1-4
-  risk_class: SAFETY_LIMIT
-  status: UNVALIDATED
-  decided_by: USER
-  how_to_change: 'Changes are checked and logged: ask your developer or assistant to make the change.'
 - id: limits.cooldown_after_stop
   group: limits
   source:
     kind: yaml
-    file: mia/config/risk.yaml
-    path: trading.cooldown_after_stop_minutes
+    file: mia/config/guardrails.yaml
+    path: cooldown_after_loss_minutes
   default: 30
-  label: Cooldown after a stop
-  meaning: Minutes after a stop is hit during which no new entry is allowed.
+  label: 'Personal guardrail: cooldown after a loss (advisory)'
+  meaning: A warning (never a block) while your last losing trade closed less than this many minutes ago.
   unit: minutes
   range: 0-120
-  risk_class: SAFETY_LIMIT
+  risk_class: DISPLAY
   status: UNVALIDATED
+  enforcement: ADVISORY
+  enforcement_evidence: 'ADVISORY by design (D-006, 6 Oct 2026): config/guardrails.yaml, read by orchestrator/guardrails.py only to warn on inbox cards when enabled (default off); computed from your own tracked trades; never blocks (T-362).'
   decided_by: USER
   how_to_change: 'Changes are checked and logged: ask your developer or assistant to make the change.'
+  note: 'D-006 (user, 6 Oct 2026): personal limits are not gates; moved from risk.yaml trading.* to guardrails.yaml.'
+- id: limits.guardrails_enabled
+  group: limits
+  source:
+    kind: yaml
+    file: mia/config/guardrails.yaml
+    path: enabled
+  default: false
+  label: Personal guardrails on (advisory)
+  meaning: Shows ADVISORY warnings from your own tracked trades on entry cards (loss per trade, loss per day, trades per day, cooldown). Never blocks an alert or an approval. Off by default (D-006).
+  unit: switch
+  range: true | false
+  risk_class: DISPLAY
+  status: VALIDATED
+  enforcement: ADVISORY
+  enforcement_evidence: 'ADVISORY by design (D-006, 6 Oct 2026): config/guardrails.yaml, read by orchestrator/guardrails.py only to warn on inbox cards when enabled (default off); computed from your own tracked trades; never blocks (T-362).'
+  decided_by: USER
+  how_to_change: 'Changes are checked and logged: ask your developer or assistant to make the change.'
+  note: D-006 (user, 6 Oct 2026).
 - id: limits.no_trade_opening
   group: limits
   source:
@@ -145,6 +148,7 @@ settings:
   range: 0-60
   risk_class: SAFETY_LIMIT
   status: UNVALIDATED
+  enforcement: ENFORCED
   decided_by: USER
   how_to_change: 'Changes are checked and logged: ask your developer or assistant to make the change.'
   glance: no_trade_window
@@ -161,39 +165,10 @@ settings:
   range: 09:30-15:15
   risk_class: SAFETY_LIMIT
   status: VALIDATED
+  enforcement: ENFORCED
   decided_by: USER
   how_to_change: 'Changes are checked and logged: ask your developer or assistant to make the change.'
   glance: last_entry
-- id: limits.expiry_day_until
-  group: limits
-  source:
-    kind: yaml
-    file: mia/config/risk.yaml
-    path: session_rules.avoid_expiry_day_until_ist
-  default: '11:00'
-  label: Expiry-day caution until
-  meaning: On an expiry day, new entries wait until this time (IST).
-  unit: IST HH:MM
-  range: 09:15-13:00
-  risk_class: SAFETY_LIMIT
-  status: UNVALIDATED
-  decided_by: USER
-  how_to_change: 'Changes are checked and logged: ask your developer or assistant to make the change.'
-- id: limits.lots
-  group: limits
-  source:
-    kind: yaml
-    file: mia/config/risk.yaml
-    path: idea_gate.lots
-  default: 1
-  label: Lots assumed in every rupee check
-  meaning: Number of lots used when the gate computes rupee loss; decision support only, no order sizing.
-  unit: lots
-  range: '1'
-  risk_class: SAFETY_LIMIT
-  status: VALIDATED
-  decided_by: USER
-  how_to_change: 'Changes are checked and logged: ask your developer or assistant to make the change.'
 - id: limits.market_open
   group: limits
   source:
@@ -207,6 +182,7 @@ settings:
   range: 09:15
   risk_class: TRADING_RULE
   status: VALIDATED
+  enforcement: ENFORCED
   decided_by: ARCHITECT
   how_to_change: 'Changes are checked and logged: ask your developer or assistant to make the change.'
 - id: limits.stock_options
@@ -218,15 +194,15 @@ settings:
   default:
     calibrated: false
     validation_report_id: null
-    max_risk_per_trade_rupees: null
-    max_daily_loss_rupees: null
     min_risk_reward: null
   label: Stock-option limits (not calibrated)
-  meaning: Separate limits for stock options; empty until a validation report exists, so stock options use the general limits and are labelled not calibrated.
+  meaning: 'Stock-option calibration switch and reward:risk for the NIFTY RiskEngine stock path (which cannot alert, L-001). T-362 / D-006: the per-trade and daily rupee limits were removed (personal limits are not gates).'
   unit: block
   range: calibrated true/false + limits
   risk_class: SAFETY_LIMIT
   status: DECISION_PENDING
+  enforcement: NOT_ENFORCED
+  enforcement_evidence: Read only by the NIFTY RiskEngine stock-option hard gate (orchestrator/risk.py); the idea gate does not read it.
   decided_by: USER
   how_to_change: 'Changes are checked and logged: ask your developer or assistant to make the change.'
 - id: rules.min_risk_reward
@@ -237,13 +213,15 @@ settings:
     path: entry.min_risk_reward
   default: 1.5
   label: Minimum reward to risk
-  meaning: Reward to the first target divided by the risk to the stop must be at least this ratio.
+  meaning: 'Reward:risk on the entry.rr_basis target, shown on every card. T-362: displayed, not a gate (idea_gate.non_blocking_checks); valid levels (stop < entry < targets) decide approval.'
   unit: ratio
   range: 1.0-3.0
   risk_class: TRADING_RULE
   status: UNVALIDATED
+  enforcement: ADVISORY
   decided_by: ARCHITECT
   how_to_change: 'Changes are checked and logged: ask your developer or assistant to make the change.'
+  enforcement_evidence: risk_reward is in risk.yaml idea_gate.non_blocking_checks (T-362); INVALID_LEVELS blocks instead.
 - id: rules.rr_basis
   group: rules
   source:
@@ -252,28 +230,15 @@ settings:
     path: entry.rr_basis
   default: t2
   label: Which target the reward-to-risk gate measures
-  meaning: 't1 measures to the first target (1.0R on option cards, so none passes 1.5), t2 to the second target (1.5R, equality passes), blended is the mean of the available targets. Advisor decision of 6 Oct 2026, T-349. A missing T2 falls back to the highest available target and the card says so.'
+  meaning: t1 measures to the first target (1.0R on option cards, so none passes 1.5), t2 to the second target (1.5R, equality passes), blended is the mean of the available targets. Advisor decision of 6 Oct 2026, T-349. A missing T2 falls back to the highest available target and the card says so.
   unit: choice
   range: t1 | t2 | blended
   risk_class: TRADING_RULE
   status: UNVALIDATED
+  enforcement: ADVISORY
   decided_by: ARCHITECT
   how_to_change: 'Changes are checked and logged: ask your developer or assistant to make the change.'
-- id: rules.max_entry_distance_pct
-  group: rules
-  source:
-    kind: yaml
-    file: mia/config/risk.yaml
-    path: entry.max_entry_distance_percent
-  default: 0.3
-  label: Entry distance limit
-  meaning: Price must not have moved more than this far beyond the trigger.
-  unit: percent
-  range: 0.1-1.0
-  risk_class: TRADING_RULE
-  status: UNVALIDATED
-  decided_by: ARCHITECT
-  how_to_change: 'Changes are checked and logged: ask your developer or assistant to make the change.'
+  enforcement_evidence: Basis of the displayed reward:risk (non-blocking since T-362).
 - id: rules.max_premium_chase_pct
   group: rules
   source:
@@ -282,28 +247,15 @@ settings:
     path: entry.max_premium_chase_percent
   default: 10.0
   label: Premium chase limit
-  meaning: The option premium must not have jumped more than this since the idea was watched.
+  meaning: At approval, the live ask (what a buyer pays now) may be at most this many percent above the card's entry premium; above it the card cannot be approved without a written reason (T-362, B-004).
   unit: percent
   range: 5-20
   risk_class: TRADING_RULE
   status: UNVALIDATED
+  enforcement: ENFORCED
   decided_by: ARCHITECT
   how_to_change: 'Changes are checked and logged: ask your developer or assistant to make the change.'
-- id: rules.max_trigger_latency_s
-  group: rules
-  source:
-    kind: yaml
-    file: mia/config/risk.yaml
-    path: entry.max_trigger_latency_seconds
-  default: 30
-  label: Trigger latency limit
-  meaning: The trigger must fire within this many seconds of the condition being met.
-  unit: seconds
-  range: 5-120
-  risk_class: TRADING_RULE
-  status: UNVALIDATED
-  decided_by: ARCHITECT
-  how_to_change: 'Changes are checked and logged: ask your developer or assistant to make the change.'
+  enforcement_evidence: premium_chase check in orchestrator/ideas/risk_gate.py, fed by the approval quote (router annotate_gate).
 - id: rules.max_spread_pct
   group: rules
   source:
@@ -317,6 +269,7 @@ settings:
   range: 0.5-5
   risk_class: TRADING_RULE
   status: UNVALIDATED
+  enforcement: ENFORCED
   decided_by: ARCHITECT
   how_to_change: 'Changes are checked and logged: ask your developer or assistant to make the change.'
 - id: rules.min_option_volume
@@ -332,6 +285,7 @@ settings:
   range: 50-5000
   risk_class: TRADING_RULE
   status: UNVALIDATED
+  enforcement: ENFORCED
   decided_by: ARCHITECT
   how_to_change: 'Changes are checked and logged: ask your developer or assistant to make the change.'
 - id: rules.min_option_oi
@@ -347,6 +301,7 @@ settings:
   range: 100-10000
   risk_class: TRADING_RULE
   status: UNVALIDATED
+  enforcement: ENFORCED
   decided_by: ARCHITECT
   how_to_change: 'Changes are checked and logged: ask your developer or assistant to make the change.'
 - id: rules.min_days_to_expiry_option
@@ -357,32 +312,15 @@ settings:
     path: option_quality.min_days_to_expiry
   default: 1
   label: Days to expiry (risk check)
-  meaning: Options closer to expiry than this are not traded.
+  meaning: Calendar days from the approval date to the contract expiry; fewer, or an expired contract, and the card cannot be approved (T-362 expiry check, not overridable).
   unit: days
   range: 0-5
   risk_class: TRADING_RULE
   status: VALIDATED
+  enforcement: ENFORCED
   decided_by: ARCHITECT
   how_to_change: 'Changes are checked and logged: ask your developer or assistant to make the change.'
-- id: rules.data_quality
-  group: rules
-  source:
-    kind: yaml
-    file: mia/config/risk.yaml
-    path: data_quality
-  default:
-    min_data_confidence: PARTIAL
-    min_trade_quality: MODERATE
-    max_provider_disagreement_pct: 0.1
-    max_data_age_seconds: 60
-  label: Data quality floors
-  meaning: Minimum data confidence, trade quality, provider agreement and data age before an idea may be raised.
-  unit: block
-  range: see keys
-  risk_class: SAFETY_LIMIT
-  status: UNVALIDATED
-  decided_by: ARCHITECT
-  how_to_change: 'Changes are checked and logged: ask your developer or assistant to make the change.'
+  enforcement_evidence: expiry check in orchestrator/ideas/risk_gate.py (non_overridable_checks).
 - id: rules.risk_gate_mode
   group: rules
   source:
@@ -391,11 +329,12 @@ settings:
     path: idea_gate.mode
   default: enforce
   label: Risk gate mode
-  meaning: 'enforce: a blocked idea is not pending and needs a written reason to approve. annotate: shows the verdict only.'
+  meaning: 'enforce (fail closed, T-362): a BLOCK or UNAVAILABLE card needs a written reason to approve; a hard FAIL (ban list, live price past the stop or T2, expired contract, closed market), INVALID_LEVELS or an option without a live quote is never approvable. annotate: shows the verdict only.'
   unit: mode
   range: enforce | annotate
   risk_class: SAFETY_LIMIT
   status: VALIDATED
+  enforcement: ENFORCED
   decided_by: USER
   how_to_change: 'Changes are checked and logged: ask your developer or assistant to make the change.'
   note: User decision 5 Oct 2026 (T-198).
@@ -413,6 +352,7 @@ settings:
   range: 5-100
   risk_class: SAFETY_LIMIT
   status: VALIDATED
+  enforcement: ENFORCED
   decided_by: USER
   how_to_change: 'Changes are checked and logged: ask your developer or assistant to make the change.'
 - id: rules.backtest_gate_mode
@@ -428,6 +368,8 @@ settings:
   range: off | shadow | enforce
   risk_class: SAFETY_LIMIT
   status: DECISION_PENDING
+  enforcement: ADVISORY
+  enforcement_evidence: 'backtest_gate.mode is shadow: the gate records and shows its verdict and blocks nothing.'
   decided_by: USER
   how_to_change: 'Changes are checked and logged: ask your developer or assistant to make the change.'
   note: Stays in annotate (shadow) mode; enforcing it needs your approval.
@@ -445,6 +387,8 @@ settings:
   range: true | false
   risk_class: SAFETY_LIMIT
   status: DECISION_PENDING
+  enforcement: ADVISORY
+  enforcement_evidence: Only matters when the backtest gate blocks; it is in shadow mode.
   decided_by: USER
   how_to_change: 'Changes are checked and logged: ask your developer or assistant to make the change.'
 - id: rules.trading_mode
@@ -460,6 +404,7 @@ settings:
   range: SHADOW | PAPER | ALERT
   risk_class: SAFETY_LIMIT
   status: DECISION_PENDING
+  enforcement: ENFORCED
   decided_by: USER
   how_to_change: 'Service environment on the machine (set by the installer); ask Claude: changes are logged and need a restart outside market hours.'
   glance: trading_mode
@@ -476,6 +421,8 @@ settings:
   range: keep equal to the environment
   risk_class: DISPLAY
   status: NOT_APPLICABLE
+  enforcement: ADVISORY
+  enforcement_evidence: Legacy NIFTY pipeline mode (SHADOW|PAPER|ALERT); its alert path is unreachable (L-001).
   decided_by: ARCHITECT
   how_to_change: 'Changes are checked and logged: ask your developer or assistant to make the change.'
 - id: rules.trailing
@@ -496,6 +443,7 @@ settings:
   range: mode off | apply
   risk_class: TRADING_RULE
   status: UNVALIDATED
+  enforcement: ENFORCED
   decided_by: USER
   how_to_change: 'Changes are checked and logged: ask your developer or assistant to make the change.'
   note: On from 5 Oct 2026 at your request; re-check in the 20-session replay (T-186).
@@ -514,6 +462,7 @@ settings:
   range: enabled
   risk_class: TRADING_RULE
   status: UNVALIDATED
+  enforcement: ENFORCED
   decided_by: ARCHITECT
   how_to_change: 'Changes are checked and logged: ask your developer or assistant to make the change.'
 - id: rules.time_stop
@@ -531,6 +480,7 @@ settings:
   range: enabled
   risk_class: TRADING_RULE
   status: UNVALIDATED
+  enforcement: ENFORCED
   decided_by: ARCHITECT
   how_to_change: 'Changes are checked and logged: ask your developer or assistant to make the change.'
 - id: rules.underlying_invalidation
@@ -547,6 +497,7 @@ settings:
   range: enabled
   risk_class: TRADING_RULE
   status: UNVALIDATED
+  enforcement: ENFORCED
   decided_by: ARCHITECT
   how_to_change: 'Changes are checked and logged: ask your developer or assistant to make the change.'
 - id: rules.ambiguous_bar_rule
@@ -562,6 +513,7 @@ settings:
   range: stop_first | open_heuristic
   risk_class: TRADING_RULE
   status: VALIDATED
+  enforcement: ENFORCED
   decided_by: USER
   how_to_change: 'Changes are checked and logged: ask your developer or assistant to make the change.'
   note: User decision T-053, 5 Oct 2026.
@@ -603,6 +555,7 @@ settings:
   range: see keys
   risk_class: TRADING_RULE
   status: UNVALIDATED
+  enforcement: ENFORCED
   decided_by: ARCHITECT
   how_to_change: 'Changes are checked and logged: ask your developer or assistant to make the change.'
   note: 'Fitted to 15 external reference events: a hypothesis, not validated.'
@@ -621,7 +574,7 @@ settings:
     - 1.0
     - 1.5
     - 2.33
-    risk_free_rate: 0.065
+    risk_free_rate: 0.052
     exit_days_before_expiry: 2
   label: Intraday option idea levels
   meaning: Opening-range minutes, volume ratio, minimum risk, targets in R and expiry exit for intraday option ideas.
@@ -629,6 +582,7 @@ settings:
   range: see keys
   risk_class: TRADING_RULE
   status: UNVALIDATED
+  enforcement: ENFORCED
   decided_by: ARCHITECT
   how_to_change: 'Changes are checked and logged: ask your developer or assistant to make the change.'
 - id: rules.stock_idea_levels
@@ -667,6 +621,7 @@ settings:
   range: see keys
   risk_class: TRADING_RULE
   status: UNVALIDATED
+  enforcement: ENFORCED
   decided_by: ARCHITECT
   how_to_change: 'Changes are checked and logged: ask your developer or assistant to make the change.'
   note: Fitted to three external alerts; the flash trade needs a >67 % hit rate (reward:risk 0.5).
@@ -687,6 +642,7 @@ settings:
   range: see keys
   risk_class: TRADING_RULE
   status: UNVALIDATED
+  enforcement: ENFORCED
   decided_by: ARCHITECT
   how_to_change: 'Changes are checked and logged: ask your developer or assistant to make the change.'
 - id: rules.entry_timing
@@ -711,6 +667,7 @@ settings:
   range: enabled flags
   risk_class: TRADING_RULE
   status: UNVALIDATED
+  enforcement: ENFORCED
   decided_by: ARCHITECT
   how_to_change: 'Changes are checked and logged: ask your developer or assistant to make the change.'
 - id: rules.costs_brokerage
@@ -728,6 +685,7 @@ settings:
   range: rupees
   risk_class: TRADING_RULE
   status: VALIDATED
+  enforcement: ENFORCED
   decided_by: ARCHITECT
   how_to_change: 'Changes are checked and logged: ask your developer or assistant to make the change.'
   note: Published tariff, as_of in costs.yaml.
@@ -746,6 +704,7 @@ settings:
   range: percent
   risk_class: TRADING_RULE
   status: VALIDATED
+  enforcement: ENFORCED
   decided_by: ARCHITECT
   how_to_change: 'Changes are checked and logged: ask your developer or assistant to make the change.'
   note: Union Budget 2026-27 rate.
@@ -764,6 +723,7 @@ settings:
   range: percent
   risk_class: TRADING_RULE
   status: VALIDATED
+  enforcement: ENFORCED
   decided_by: ARCHITECT
   how_to_change: 'Changes are checked and logged: ask your developer or assistant to make the change.'
 - id: rules.costs_sebi
@@ -780,6 +740,7 @@ settings:
   range: rupees per crore
   risk_class: TRADING_RULE
   status: VALIDATED
+  enforcement: ENFORCED
   decided_by: ARCHITECT
   how_to_change: 'Changes are checked and logged: ask your developer or assistant to make the change.'
 - id: rules.costs_stamp
@@ -796,6 +757,7 @@ settings:
   range: percent
   risk_class: TRADING_RULE
   status: VALIDATED
+  enforcement: ENFORCED
   decided_by: ARCHITECT
   how_to_change: 'Changes are checked and logged: ask your developer or assistant to make the change.'
 - id: rules.costs_gst
@@ -817,6 +779,7 @@ settings:
   range: percent
   risk_class: TRADING_RULE
   status: VALIDATED
+  enforcement: ENFORCED
   decided_by: ARCHITECT
   how_to_change: 'Changes are checked and logged: ask your developer or assistant to make the change.'
 - id: rules.costs_slippage
@@ -835,6 +798,7 @@ settings:
   range: percent / rupees
   risk_class: TRADING_RULE
   status: UNCALIBRATED
+  enforcement: ENFORCED
   decided_by: ARCHITECT
   how_to_change: 'Changes are checked and logged: ask your developer or assistant to make the change.'
 - id: rules.nifty_weekly_enabled
@@ -850,6 +814,7 @@ settings:
   range: true/false
   risk_class: TRADING_RULE
   status: UNVALIDATED
+  enforcement: ENFORCED
   decided_by: ARCHITECT
   how_to_change: 'Changes are checked and logged: ask your developer or assistant to make the change.'
 - id: rules.nifty_weekly_min_volume_lots
@@ -865,6 +830,7 @@ settings:
   range: 100-50000
   risk_class: TRADING_RULE
   status: UNVALIDATED
+  enforcement: ENFORCED
   decided_by: ARCHITECT
   how_to_change: 'Changes are checked and logged: ask your developer or assistant to make the change.'
 - id: rules.nifty_weekly_min_oi_lots
@@ -880,6 +846,7 @@ settings:
   range: 500-200000
   risk_class: TRADING_RULE
   status: UNVALIDATED
+  enforcement: ENFORCED
   decided_by: ARCHITECT
   how_to_change: 'Changes are checked and logged: ask your developer or assistant to make the change.'
 - id: rules.nifty_weekly_max_spread_pct
@@ -895,6 +862,7 @@ settings:
   range: 0.2-3.0
   risk_class: TRADING_RULE
   status: UNVALIDATED
+  enforcement: ENFORCED
   decided_by: ARCHITECT
   how_to_change: 'Changes are checked and logged: ask your developer or assistant to make the change.'
 - id: rules.costs_futures
@@ -920,6 +888,7 @@ settings:
   range: percent / rupees
   risk_class: TRADING_RULE
   status: UNVALIDATED
+  enforcement: ENFORCED
   decided_by: ARCHITECT
   how_to_change: 'Changes are checked and logged: ask your developer or assistant to make the change.'
 - id: rules.costs_equity_intraday
@@ -947,6 +916,7 @@ settings:
   range: percent / rupees
   risk_class: TRADING_RULE
   status: VALIDATED
+  enforcement: ENFORCED
   decided_by: ARCHITECT
   how_to_change: 'Changes are checked and logged: ask your developer or assistant to make the change.'
 - id: rules.costs_equity_delivery
@@ -962,7 +932,7 @@ settings:
       orders_per_round_trip: 2
     stt_sell_pct: 0.1
     stt_buy_pct: 0.1
-    nse_txn_pct: 0.00297
+    nse_txn_pct: 0.00307
     sebi_rupees_per_crore: 10
     stamp_buy_pct: 0.015
     dp_rupees_per_sell: 15.34
@@ -974,6 +944,8 @@ settings:
   range: percent / rupees
   risk_class: TRADING_RULE
   status: VALIDATED
+  enforcement: ADVISORY
+  enforcement_evidence: Read only by the replay backtest engine.
   decided_by: ARCHITECT
   how_to_change: 'Changes are checked and logged: ask your developer or assistant to make the change.'
 - id: rules.indicator_evidence_weights
@@ -995,6 +967,8 @@ settings:
   range: points
   risk_class: TRADING_RULE
   status: UNVALIDATED
+  enforcement: NOT_ENFORCED
+  enforcement_evidence: No code reads indicators.yaml evidence_weights (C-007).
   decided_by: ARCHITECT
   how_to_change: 'Changes are checked and logged: ask your developer or assistant to make the change.'
 - id: rules.indicator_min_candles
@@ -1016,6 +990,8 @@ settings:
   range: candles
   risk_class: TRADING_RULE
   status: VALIDATED
+  enforcement: NOT_ENFORCED
+  enforcement_evidence: No code reads indicators.yaml minimum_candles (C-007).
   decided_by: ARCHITECT
   how_to_change: 'Changes are checked and logged: ask your developer or assistant to make the change.'
 - id: rules.indicator_set
@@ -1115,6 +1091,7 @@ settings:
   range: indicator names
   risk_class: TRADING_RULE
   status: UNVALIDATED
+  enforcement: ENFORCED
   decided_by: ARCHITECT
   how_to_change: 'Changes are checked and logged: ask your developer or assistant to make the change.'
 - id: rules.strategy_library
@@ -1285,6 +1262,8 @@ settings:
   range: see keys
   risk_class: TRADING_RULE
   status: UNVALIDATED
+  enforcement: ADVISORY
+  enforcement_evidence: Strategy class labels and status text read for evidence cards; blocks nothing.
   decided_by: ARCHITECT
   how_to_change: 'Changes are checked and logged: ask your developer or assistant to make the change.'
   note: Citations were not re-verified (citation_verified false).
@@ -1312,6 +1291,8 @@ settings:
   range: labels
   risk_class: TRADING_RULE
   status: VALIDATED
+  enforcement: ADVISORY
+  enforcement_evidence: Replay/backtest labelling only (replay_lab/backtest/engine.py); no live decision reads it (D-005).
   decided_by: ARCHITECT
   how_to_change: 'Changes are checked and logged: ask your developer or assistant to make the change.'
 - id: rules.instrument_list
@@ -1383,6 +1364,7 @@ settings:
   range: instrument names
   risk_class: TRADING_RULE
   status: VALIDATED
+  enforcement: ENFORCED
   decided_by: ARCHITECT
   how_to_change: 'Changes are checked and logged: ask your developer or assistant to make the change.'
   note: Lot sizes verified against the Kite list on 4 Oct 2026 (T-146).
@@ -1399,6 +1381,7 @@ settings:
   range: observe | submit
   risk_class: SAFETY_LIMIT
   status: UNVALIDATED
+  enforcement: ENFORCED
   decided_by: USER
   how_to_change: Signal Engine Mode icon (or `marketmind engine mode observe|submit`); the switch is per machine and survives updates.
   note: A machine-local override file wins over the committed value; a damaged override means observe.
@@ -1416,6 +1399,7 @@ settings:
   range: true | false
   risk_class: OPERATIONS
   status: NOT_APPLICABLE
+  enforcement: ENFORCED
   decided_by: ARCHITECT
   how_to_change: 'Changes are checked and logged: ask your developer or assistant to make the change.'
 - id: engine.max_ideas_per_session
@@ -1431,6 +1415,7 @@ settings:
   range: 1-10
   risk_class: SAFETY_LIMIT
   status: UNCALIBRATED
+  enforcement: ENFORCED
   decided_by: ARCHITECT
   how_to_change: 'Changes are checked and logged: ask your developer or assistant to make the change.'
 - id: engine.max_signal_age_min
@@ -1446,6 +1431,7 @@ settings:
   range: 1-15
   risk_class: SAFETY_LIMIT
   status: UNVALIDATED
+  enforcement: ENFORCED
   decided_by: ARCHITECT
   how_to_change: 'Changes are checked and logged: ask your developer or assistant to make the change.'
 - id: engine.universe
@@ -1468,6 +1454,7 @@ settings:
   range: see keys
   risk_class: TRADING_RULE
   status: UNVALIDATED
+  enforcement: ENFORCED
   decided_by: ARCHITECT
   how_to_change: 'Changes are checked and logged: ask your developer or assistant to make the change.'
 - id: engine.scanner_enabled
@@ -1483,6 +1470,7 @@ settings:
   range: true | false
   risk_class: DISPLAY
   status: UNCALIBRATED
+  enforcement: ADVISORY
   decided_by: ARCHITECT
   how_to_change: 'Changes are checked and logged: ask your developer or assistant to make the change.'
 - id: engine.env_switch
@@ -1498,6 +1486,7 @@ settings:
   range: 'off'
   risk_class: OPERATIONS
   status: NOT_APPLICABLE
+  enforcement: ENFORCED
   decided_by: ARCHITECT
   how_to_change: 'Service environment on the machine (set by the installer); ask Claude: changes are logged and need a restart outside market hours.'
 - id: engine.mode_override_file
@@ -1513,6 +1502,7 @@ settings:
   range: path
   risk_class: OPERATIONS
   status: NOT_APPLICABLE
+  enforcement: ENFORCED
   decided_by: ARCHITECT
   how_to_change: Signal Engine Mode icon (or `marketmind engine mode observe|submit`); the switch is per machine and survives updates.
 - id: alerts.forwarding
@@ -1528,6 +1518,7 @@ settings:
   range: true | false
   risk_class: SAFETY_LIMIT
   status: DECISION_PENDING
+  enforcement: ENFORCED
   decided_by: USER
   how_to_change: 'Service environment on the machine (set by the installer); ask Claude: changes are logged and need a restart outside market hours.'
   note: 'Core safety rule: forwarding stays OFF.'
@@ -1545,6 +1536,7 @@ settings:
   range: true | false
   risk_class: SAFETY_LIMIT
   status: DECISION_PENDING
+  enforcement: ENFORCED
   decided_by: USER
   how_to_change: 'Service environment on the machine (set by the installer); ask Claude: changes are logged and need a restart outside market hours.'
 - id: alerts.telegram_bot_token
@@ -1560,6 +1552,7 @@ settings:
   range: set / not set
   risk_class: SAFETY_LIMIT
   status: NOT_APPLICABLE
+  enforcement: ENFORCED
   decided_by: USER
   how_to_change: 'Service environment on the machine (set by the installer); ask Claude: changes are logged and need a restart outside market hours.'
 - id: alerts.telegram_chat_id
@@ -1575,6 +1568,7 @@ settings:
   range: set / not set
   risk_class: SAFETY_LIMIT
   status: NOT_APPLICABLE
+  enforcement: ENFORCED
   decided_by: USER
   how_to_change: 'Service environment on the machine (set by the installer); ask Claude: changes are logged and need a restart outside market hours.'
 - id: alerts.budget
@@ -1596,6 +1590,7 @@ settings:
   range: counts
   risk_class: TRADING_RULE
   status: UNCALIBRATED
+  enforcement: ENFORCED
   decided_by: ARCHITECT
   how_to_change: 'Changes are checked and logged: ask your developer or assistant to make the change.'
   note: Uncalibrated; the external app showed about 5 watchlists and 3-4 ideas a day.
@@ -1636,6 +1631,7 @@ settings:
   range: see keys
   risk_class: TRADING_RULE
   status: VALIDATED
+  enforcement: ENFORCED
   decided_by: ARCHITECT
   how_to_change: 'Changes are checked and logged: ask your developer or assistant to make the change.'
   note: User decisions D1-D5, 5 Oct 2026 (T-229).
@@ -1661,6 +1657,7 @@ settings:
   range: see keys
   risk_class: TRADING_RULE
   status: VALIDATED
+  enforcement: ENFORCED
   decided_by: ARCHITECT
   how_to_change: 'Changes are checked and logged: ask your developer or assistant to make the change.'
   note: User decisions D2 and D5 (T-229).
@@ -1677,6 +1674,7 @@ settings:
   range: 0-300
   risk_class: DISPLAY
   status: VALIDATED
+  enforcement: ADVISORY
   decided_by: ARCHITECT
   how_to_change: 'Changes are checked and logged: ask your developer or assistant to make the change.'
   note: User decision D3 (T-229).
@@ -1693,6 +1691,7 @@ settings:
   range: 5-60
   risk_class: OPERATIONS
   status: NOT_APPLICABLE
+  enforcement: ENFORCED
   decided_by: ARCHITECT
   how_to_change: 'Changes are checked and logged: ask your developer or assistant to make the change.'
 - id: alerts.quote_stale
@@ -1708,6 +1707,7 @@ settings:
   range: 30-300
   risk_class: DISPLAY
   status: NOT_APPLICABLE
+  enforcement: ADVISORY
   decided_by: ARCHITECT
   how_to_change: 'Changes are checked and logged: ask your developer or assistant to make the change.'
 - id: alerts.personal_enabled
@@ -1723,6 +1723,7 @@ settings:
   range: true | false
   risk_class: OPERATIONS
   status: NOT_APPLICABLE
+  enforcement: ENFORCED
   decided_by: ARCHITECT
   how_to_change: 'Service environment on the machine (set by the installer); ask Claude: changes are logged and need a restart outside market hours.'
 - id: alerts.personal_poll
@@ -1738,6 +1739,7 @@ settings:
   range: 15-300
   risk_class: OPERATIONS
   status: NOT_APPLICABLE
+  enforcement: ENFORCED
   decided_by: ARCHITECT
   how_to_change: 'Service environment on the machine (set by the installer); ask Claude: changes are logged and need a restart outside market hours.'
 - id: alerts.personal_stop_near
@@ -1753,6 +1755,8 @@ settings:
   range: 10-50
   risk_class: TRADING_RULE
   status: UNVALIDATED
+  enforcement: ADVISORY
+  enforcement_evidence: Alert threshold for a near-stop warning; blocks nothing.
   decided_by: ARCHITECT
   how_to_change: 'Service environment on the machine (set by the installer); ask Claude: changes are logged and need a restart outside market hours.'
 - id: alerts.personal_quote_age
@@ -1768,6 +1772,7 @@ settings:
   range: 30-600
   risk_class: SAFETY_LIMIT
   status: NOT_APPLICABLE
+  enforcement: ENFORCED
   decided_by: ARCHITECT
   how_to_change: 'Service environment on the machine (set by the installer); ask Claude: changes are logged and need a restart outside market hours.'
 - id: alerts.personal_daily_limit
@@ -1783,6 +1788,8 @@ settings:
   range: true | false
   risk_class: SAFETY_LIMIT
   status: NOT_APPLICABLE
+  enforcement: ADVISORY
+  enforcement_evidence: Raises an alert only (PERSONAL_DAILY_LIMIT_ALERT); never blocks a trade.
   decided_by: ARCHITECT
   how_to_change: 'Service environment on the machine (set by the installer); ask Claude: changes are logged and need a restart outside market hours.'
 - id: alerts.personal_session_open
@@ -1791,13 +1798,14 @@ settings:
     kind: env
     name: PERSONAL_SESSION_OPEN_IST
     service: tracker
-  default: 09:15
+  default: schedule
   label: Personal session start
-  meaning: Start of the window in which personal alerts run (IST).
+  meaning: Start of the window in which personal alerts run (IST). Unset = from config/session_schedule.yaml (T-360); a value overrides it.
   unit: IST HH:MM
   range: 09:15
   risk_class: OPERATIONS
   status: NOT_APPLICABLE
+  enforcement: ENFORCED
   decided_by: ARCHITECT
   how_to_change: 'Service environment on the machine (set by the installer); ask Claude: changes are logged and need a restart outside market hours.'
 - id: alerts.personal_session_close
@@ -1806,13 +1814,14 @@ settings:
     kind: env
     name: PERSONAL_SESSION_CLOSE_IST
     service: tracker
-  default: '15:30'
+  default: schedule
   label: Personal session end
-  meaning: End of the window in which personal alerts run (IST).
+  meaning: End of the window in which personal alerts run (IST). Unset = from config/session_schedule.yaml (F&O close, 15:40 since 3 Aug 2026; T-360); a value overrides it.
   unit: IST HH:MM
-  range: '15:30'
+  range: '15:30-15:40'
   risk_class: OPERATIONS
   status: NOT_APPLICABLE
+  enforcement: ENFORCED
   decided_by: ARCHITECT
   how_to_change: 'Service environment on the machine (set by the installer); ask Claude: changes are logged and need a restart outside market hours.'
 - id: alerts.tracker_quote_age
@@ -1828,6 +1837,7 @@ settings:
   range: 15-300
   risk_class: SAFETY_LIMIT
   status: NOT_APPLICABLE
+  enforcement: ENFORCED
   decided_by: ARCHITECT
   how_to_change: 'Service environment on the machine (set by the installer); ask Claude: changes are logged and need a restart outside market hours.'
 - id: alerts.tracker_outbox_attempts
@@ -1843,6 +1853,7 @@ settings:
   range: 1-10
   risk_class: OPERATIONS
   status: NOT_APPLICABLE
+  enforcement: ENFORCED
   decided_by: ARCHITECT
   how_to_change: 'Service environment on the machine (set by the installer); ask Claude: changes are logged and need a restart outside market hours.'
 - id: data.insight_remote
@@ -1858,6 +1869,7 @@ settings:
   range: http(s) URL or empty
   risk_class: OPERATIONS
   status: NOT_APPLICABLE
+  enforcement: ENFORCED
   decided_by: ARCHITECT
   how_to_change: 'Service environment on the machine (set by the installer); ask Claude: changes are logged and need a restart outside market hours.'
 - id: data.insight_record
@@ -1873,6 +1885,7 @@ settings:
   range: on | off
   risk_class: OPERATIONS
   status: NOT_APPLICABLE
+  enforcement: ENFORCED
   decided_by: USER
   how_to_change: Settings page > Data source selector.
 - id: data.snapshot_days
@@ -1888,6 +1901,7 @@ settings:
   range: 7-120
   risk_class: OPERATIONS
   status: NOT_APPLICABLE
+  enforcement: ENFORCED
   decided_by: ARCHITECT
   how_to_change: 'Service environment on the machine (set by the installer); ask Claude: changes are logged and need a restart outside market hours.'
 - id: data.snapshot_symbols
@@ -1903,6 +1917,7 @@ settings:
   range: symbols
   risk_class: OPERATIONS
   status: NOT_APPLICABLE
+  enforcement: ENFORCED
   decided_by: ARCHITECT
   how_to_change: 'Service environment on the machine (set by the installer); ask Claude: changes are logged and need a restart outside market hours.'
 - id: data.kite_until
@@ -1918,6 +1933,7 @@ settings:
   range: YYYY-MM-DD
   risk_class: OPERATIONS
   status: DECISION_PENDING
+  enforcement: ENFORCED
   decided_by: USER
   how_to_change: 'Service environment on the machine (set by the installer); ask Claude: changes are logged and need a restart outside market hours.'
   note: Kite subscription runs until about 4 Nov 2026; the source selector (T-150) must land first.
@@ -1934,6 +1950,7 @@ settings:
   range: 0-30
   risk_class: OPERATIONS
   status: NOT_APPLICABLE
+  enforcement: ENFORCED
   decided_by: ARCHITECT
   how_to_change: 'Service environment on the machine (set by the installer); ask Claude: changes are logged and need a restart outside market hours.'
 - id: data.kite_api_key
@@ -1949,6 +1966,7 @@ settings:
   range: set / not set
   risk_class: SAFETY_LIMIT
   status: NOT_APPLICABLE
+  enforcement: ENFORCED
   decided_by: USER
   how_to_change: 'Service environment on the machine (set by the installer); ask Claude: changes are logged and need a restart outside market hours.'
 - id: data.kite_access_token
@@ -1964,6 +1982,7 @@ settings:
   range: set / not set
   risk_class: SAFETY_LIMIT
   status: NOT_APPLICABLE
+  enforcement: ENFORCED
   decided_by: USER
   how_to_change: 'Service environment on the machine (set by the installer); ask Claude: changes are logged and need a restart outside market hours.'
 - id: data.candle_history
@@ -1979,6 +1998,7 @@ settings:
   range: 100-400
   risk_class: OPERATIONS
   status: NOT_APPLICABLE
+  enforcement: ENFORCED
   decided_by: ARCHITECT
   how_to_change: 'Service environment on the machine (set by the installer); ask Claude: changes are logged and need a restart outside market hours.'
 - id: data.candle_refresh
@@ -1994,6 +2014,7 @@ settings:
   range: 15-300
   risk_class: OPERATIONS
   status: NOT_APPLICABLE
+  enforcement: ENFORCED
   decided_by: ARCHITECT
   how_to_change: 'Service environment on the machine (set by the installer); ask Claude: changes are logged and need a restart outside market hours.'
 - id: data.context_pcr
@@ -2011,6 +2032,7 @@ settings:
   range: ratios
   risk_class: DISPLAY
   status: UNCALIBRATED
+  enforcement: ADVISORY
   decided_by: ARCHITECT
   how_to_change: 'Changes are checked and logged: ask your developer or assistant to make the change.'
 - id: data.context_freshness
@@ -2026,6 +2048,7 @@ settings:
   range: 60-600
   risk_class: DISPLAY
   status: UNCALIBRATED
+  enforcement: ADVISORY
   decided_by: ARCHITECT
   how_to_change: 'Changes are checked and logged: ask your developer or assistant to make the change.'
 - id: data.context_walls
@@ -2043,6 +2066,7 @@ settings:
   range: percent / timeframe
   risk_class: DISPLAY
   status: UNCALIBRATED
+  enforcement: ADVISORY
   decided_by: ARCHITECT
   how_to_change: 'Changes are checked and logged: ask your developer or assistant to make the change.'
 - id: data.context_hint
@@ -2067,6 +2091,7 @@ settings:
   range: scores
   risk_class: DISPLAY
   status: UNCALIBRATED
+  enforcement: ADVISORY
   decided_by: ARCHITECT
   how_to_change: 'Changes are checked and logged: ask your developer or assistant to make the change.'
 - id: data.context_writer
@@ -2083,6 +2108,7 @@ settings:
   range: percent
   risk_class: DISPLAY
   status: UNCALIBRATED
+  enforcement: ADVISORY
   decided_by: ARCHITECT
   how_to_change: 'Changes are checked and logged: ask your developer or assistant to make the change.'
 - id: data.context_buildup
@@ -2099,6 +2125,7 @@ settings:
   range: strikes
   risk_class: DISPLAY
   status: UNCALIBRATED
+  enforcement: ADVISORY
   decided_by: ARCHITECT
   how_to_change: 'Changes are checked and logged: ask your developer or assistant to make the change.'
 - id: data.insight_signals_window
@@ -2114,6 +2141,7 @@ settings:
   range: 3-10
   risk_class: DISPLAY
   status: UNCALIBRATED
+  enforcement: ADVISORY
   decided_by: ARCHITECT
   how_to_change: 'Changes are checked and logged: ask your developer or assistant to make the change.'
 - id: data.insight_signals_weights
@@ -2133,6 +2161,7 @@ settings:
   range: percent
   risk_class: DISPLAY
   status: UNCALIBRATED
+  enforcement: ADVISORY
   decided_by: ARCHITECT
   how_to_change: 'Changes are checked and logged: ask your developer or assistant to make the change.'
 - id: data.insight_signals_votes
@@ -2153,6 +2182,7 @@ settings:
   range: bands
   risk_class: DISPLAY
   status: UNCALIBRATED
+  enforcement: ADVISORY
   decided_by: ARCHITECT
   how_to_change: 'Changes are checked and logged: ask your developer or assistant to make the change.'
 - id: data.insight_signals_direction
@@ -2170,6 +2200,7 @@ settings:
   range: score
   risk_class: DISPLAY
   status: UNCALIBRATED
+  enforcement: ADVISORY
   decided_by: ARCHITECT
   how_to_change: 'Changes are checked and logged: ask your developer or assistant to make the change.'
 - id: data.insight_signals_regime
@@ -2187,6 +2218,7 @@ settings:
   range: percent
   risk_class: DISPLAY
   status: UNCALIBRATED
+  enforcement: ADVISORY
   decided_by: ARCHITECT
   how_to_change: 'Changes are checked and logged: ask your developer or assistant to make the change.'
 - id: data.insight_signals_buyer
@@ -2205,6 +2237,7 @@ settings:
   range: percent
   risk_class: DISPLAY
   status: UNCALIBRATED
+  enforcement: ADVISORY
   decided_by: ARCHITECT
   how_to_change: 'Changes are checked and logged: ask your developer or assistant to make the change.'
 - id: data.insight_signals_seller
@@ -2224,6 +2257,7 @@ settings:
   range: steps / percent
   risk_class: DISPLAY
   status: UNCALIBRATED
+  enforcement: ADVISORY
   decided_by: ARCHITECT
   how_to_change: 'Changes are checked and logged: ask your developer or assistant to make the change.'
 - id: data.events_retention
@@ -2239,6 +2273,7 @@ settings:
   range: 100-800
   risk_class: OPERATIONS
   status: NOT_APPLICABLE
+  enforcement: ENFORCED
   decided_by: ARCHITECT
   how_to_change: 'Changes are checked and logged: ask your developer or assistant to make the change.'
 - id: data.events_scope
@@ -2254,6 +2289,7 @@ settings:
   range: true | false
   risk_class: OPERATIONS
   status: NOT_APPLICABLE
+  enforcement: ENFORCED
   decided_by: ARCHITECT
   how_to_change: 'Changes are checked and logged: ask your developer or assistant to make the change.'
 - id: data.events_fo_ban
@@ -2269,6 +2305,7 @@ settings:
   range: true | false
   risk_class: SAFETY_LIMIT
   status: VALIDATED
+  enforcement: ENFORCED
   decided_by: ARCHITECT
   how_to_change: 'Changes are checked and logged: ask your developer or assistant to make the change.'
 - id: data.events_calendar
@@ -2284,6 +2321,7 @@ settings:
   range: true | false
   risk_class: OPERATIONS
   status: NOT_APPLICABLE
+  enforcement: ENFORCED
   decided_by: ARCHITECT
   how_to_change: 'Changes are checked and logged: ask your developer or assistant to make the change.'
 - id: data.events_board
@@ -2299,6 +2337,7 @@ settings:
   range: true | false
   risk_class: OPERATIONS
   status: NOT_APPLICABLE
+  enforcement: ENFORCED
   decided_by: ARCHITECT
   how_to_change: 'Changes are checked and logged: ask your developer or assistant to make the change.'
 - id: data.events_rbi
@@ -2314,6 +2353,7 @@ settings:
   range: true | false
   risk_class: OPERATIONS
   status: NOT_APPLICABLE
+  enforcement: ENFORCED
   decided_by: ARCHITECT
   how_to_change: 'Changes are checked and logged: ask your developer or assistant to make the change.'
 - id: data.events_expiries
@@ -2329,6 +2369,7 @@ settings:
   range: true | false
   risk_class: OPERATIONS
   status: NOT_APPLICABLE
+  enforcement: ENFORCED
   decided_by: ARCHITECT
   how_to_change: 'Changes are checked and logged: ask your developer or assistant to make the change.'
 - id: ops.freeze_start
@@ -2344,6 +2385,7 @@ settings:
   range: 08:00-09:15
   risk_class: SAFETY_LIMIT
   status: VALIDATED
+  enforcement: ENFORCED
   decided_by: USER
   how_to_change: Edit deploy/ops.conf outside the freeze window (08:30-15:45 on trading days); ask Claude, the change is logged.
   note: docs/PROCESS.md change freeze.
@@ -2360,6 +2402,7 @@ settings:
   range: 15:30-16:30
   risk_class: SAFETY_LIMIT
   status: VALIDATED
+  enforcement: ENFORCED
   decided_by: USER
   how_to_change: Edit deploy/ops.conf outside the freeze window (08:30-15:45 on trading days); ask Claude, the change is logged.
 - id: ops.freeze_tz
@@ -2375,6 +2418,7 @@ settings:
   range: Asia/Kolkata
   risk_class: OPERATIONS
   status: NOT_APPLICABLE
+  enforcement: ENFORCED
   decided_by: ARCHITECT
   how_to_change: Edit deploy/ops.conf outside the freeze window (08:30-15:45 on trading days); ask Claude, the change is logged.
 - id: ops.eve_warn
@@ -2390,6 +2434,8 @@ settings:
   range: 18:00-22:00
   risk_class: OPERATIONS
   status: NOT_APPLICABLE
+  enforcement: ADVISORY
+  enforcement_evidence: Warning only.
   decided_by: ARCHITECT
   how_to_change: Edit deploy/ops.conf outside the freeze window (08:30-15:45 on trading days); ask Claude, the change is logged.
 - id: ops.disk_warn
@@ -2405,6 +2451,8 @@ settings:
   range: 10-100
   risk_class: OPERATIONS
   status: NOT_APPLICABLE
+  enforcement: ADVISORY
+  enforcement_evidence: Warning threshold only.
   decided_by: ARCHITECT
   how_to_change: Edit deploy/ops.conf outside the freeze window (08:30-15:45 on trading days); ask Claude, the change is logged.
 - id: ops.disk_fail
@@ -2420,6 +2468,7 @@ settings:
   range: 5-50
   risk_class: OPERATIONS
   status: NOT_APPLICABLE
+  enforcement: ENFORCED
   decided_by: ARCHITECT
   how_to_change: Edit deploy/ops.conf outside the freeze window (08:30-15:45 on trading days); ask Claude, the change is logged.
 - id: ops.disk_stores
@@ -2435,6 +2484,7 @@ settings:
   range: any
   risk_class: OPERATIONS
   status: NOT_APPLICABLE
+  enforcement: ENFORCED
   decided_by: ARCHITECT
   how_to_change: Edit deploy/ops.conf outside the freeze window (08:30-15:45 on trading days); ask Claude, the change is logged.
 - id: ops.clock_warn
@@ -2450,6 +2500,8 @@ settings:
   range: 1-60
   risk_class: OPERATIONS
   status: NOT_APPLICABLE
+  enforcement: ADVISORY
+  enforcement_evidence: Warning threshold only.
   decided_by: ARCHITECT
   how_to_change: Edit deploy/ops.conf outside the freeze window (08:30-15:45 on trading days); ask Claude, the change is logged.
 - id: ops.clock_fail
@@ -2465,6 +2517,7 @@ settings:
   range: 10-300
   risk_class: OPERATIONS
   status: NOT_APPLICABLE
+  enforcement: ENFORCED
   decided_by: ARCHITECT
   how_to_change: Edit deploy/ops.conf outside the freeze window (08:30-15:45 on trading days); ask Claude, the change is logged.
 - id: ops.batch_max_age
@@ -2480,6 +2533,7 @@ settings:
   range: 1-3
   risk_class: OPERATIONS
   status: NOT_APPLICABLE
+  enforcement: ENFORCED
   decided_by: ARCHITECT
   how_to_change: Edit deploy/ops.conf outside the freeze window (08:30-15:45 on trading days); ask Claude, the change is logged.
 - id: ops.batch_live_window
@@ -2491,18 +2545,19 @@ settings:
   default:
     state_file: orchestrator/data/batch_scheduler/state.json
     calendar_file: config/market_calendar.json
-    market_close_ist: '15:30'
+    market_close_ist: CM_NONCAS.close
     recovery_sessions: 5
     retry_delay_seconds: 60
     state_retention_days: 120
     live_window_start_ist: '09:15'
-    live_window_end_ist: '15:30'
+    live_window_end_ist: FO.close
   label: Heavy Kite batch jobs wait for the close
   meaning: Batch jobs marked kite_heavy (minute history, session options, replay universe, backtest fetch) are deferred while the market is open on a trading day, so a late restart never competes with the live session for the Kite rate limit; they run after the close.
   unit: IST time window
   range: market hours
   risk_class: OPERATIONS
   status: NOT_APPLICABLE
+  enforcement: ENFORCED
   decided_by: ARCHITECT
   how_to_change: Edit mia/config/batches.yaml settings outside the freeze window; ask Claude, the change is logged.
 - id: ops.advisory_batch_jobs
@@ -2518,6 +2573,7 @@ settings:
   range: job names
   risk_class: OPERATIONS
   status: NOT_APPLICABLE
+  enforcement: ENFORCED
   decided_by: ARCHITECT
   how_to_change: Edit deploy/ops.conf outside the freeze window (08:30-15:45 on trading days); ask Claude, the change is logged.
 - id: ops.ready_fail_limit
@@ -2533,6 +2589,7 @@ settings:
   range: 2-10
   risk_class: OPERATIONS
   status: NOT_APPLICABLE
+  enforcement: ENFORCED
   decided_by: ARCHITECT
   how_to_change: Edit deploy/ops.conf outside the freeze window (08:30-15:45 on trading days); ask Claude, the change is logged.
 - id: ops.restart_budget
@@ -2548,6 +2605,7 @@ settings:
   range: 1-6
   risk_class: OPERATIONS
   status: NOT_APPLICABLE
+  enforcement: ENFORCED
   decided_by: ARCHITECT
   how_to_change: Edit deploy/ops.conf outside the freeze window (08:30-15:45 on trading days); ask Claude, the change is logged.
 - id: ops.restart_backoff
@@ -2563,6 +2621,7 @@ settings:
   range: list
   risk_class: OPERATIONS
   status: NOT_APPLICABLE
+  enforcement: ENFORCED
   decided_by: ARCHITECT
   how_to_change: Edit deploy/ops.conf outside the freeze window (08:30-15:45 on trading days); ask Claude, the change is logged.
 - id: ops.win_watchdog_interval
@@ -2578,6 +2637,7 @@ settings:
   range: 1-10
   risk_class: OPERATIONS
   status: NOT_APPLICABLE
+  enforcement: ENFORCED
   decided_by: ARCHITECT
   how_to_change: Edit deploy/ops.conf outside the freeze window (08:30-15:45 on trading days); ask Claude, the change is logged.
 - id: ops.batch_jobs
@@ -2588,6 +2648,7 @@ settings:
     path: jobs
   default:
   - name: replay_catalogue
+    kite_heavy: true
     module: replay_lab.tools.catalogue
     args: []
     schedule:
@@ -2597,6 +2658,7 @@ settings:
     timeout_seconds: 600
     max_retries: 2
   - name: market_events
+    kite_heavy: true
     module: market_events.cli
     args:
     - download
@@ -2634,7 +2696,7 @@ settings:
     catch_up: each
     timeout_seconds: 300
     max_retries: 1
-    kite_heavy: false
+    kite_heavy: true
     require_output: true
   - name: session_options
     module: replay_lab.tools.fetch_session_options
@@ -2663,6 +2725,7 @@ settings:
     kite_heavy: true
     require_output: true
   - name: insight_archive
+    kite_heavy: true
     module: insight_data.archive
     args:
     - --pending
@@ -2701,6 +2764,7 @@ settings:
     kite_heavy: true
     require_output: true
   - name: backtest_run
+    kite_heavy: true
     module: replay_lab.backtest.cli
     args:
     - run
@@ -2713,6 +2777,7 @@ settings:
     max_retries: 1
     require_output: true
   - name: backtest_certify
+    kite_heavy: true
     module: replay_lab.backtest.certify
     args: []
     schedule:
@@ -2727,6 +2792,7 @@ settings:
   range: job names
   risk_class: OPERATIONS
   status: NOT_APPLICABLE
+  enforcement: ENFORCED
   decided_by: ARCHITECT
   how_to_change: 'Changes are checked and logged: ask your developer or assistant to make the change.'
 - id: ops.batch_recovery
@@ -2742,6 +2808,7 @@ settings:
   range: 1-10
   risk_class: OPERATIONS
   status: NOT_APPLICABLE
+  enforcement: ENFORCED
   decided_by: ARCHITECT
   how_to_change: 'Changes are checked and logged: ask your developer or assistant to make the change.'
 - id: ops.log_level
@@ -2757,6 +2824,7 @@ settings:
   range: DEBUG | INFO | WARNING
   risk_class: OPERATIONS
   status: NOT_APPLICABLE
+  enforcement: ENFORCED
   decided_by: ARCHITECT
   how_to_change: 'Changes are checked and logged: ask your developer or assistant to make the change.'
 - id: ops.journald_days
@@ -2772,6 +2840,7 @@ settings:
   range: 14-120
   risk_class: OPERATIONS
   status: NOT_APPLICABLE
+  enforcement: ENFORCED
   decided_by: ARCHITECT
   how_to_change: 'Changes are checked and logged: ask your developer or assistant to make the change.'
 - id: ops.retention_events
@@ -2787,6 +2856,7 @@ settings:
   range: 7-60
   risk_class: OPERATIONS
   status: NOT_APPLICABLE
+  enforcement: ENFORCED
   decided_by: ARCHITECT
   how_to_change: 'Changes are checked and logged: ask your developer or assistant to make the change.'
 - id: ops.archive_root
@@ -2802,6 +2872,7 @@ settings:
   range: path
   risk_class: OPERATIONS
   status: NOT_APPLICABLE
+  enforcement: ENFORCED
   decided_by: ARCHITECT
   how_to_change: 'Changes are checked and logged: ask your developer or assistant to make the change.'
 - id: ops.bundle_time
@@ -2817,6 +2888,7 @@ settings:
   range: 19:00-23:00
   risk_class: OPERATIONS
   status: NOT_APPLICABLE
+  enforcement: ENFORCED
   decided_by: ARCHITECT
   how_to_change: 'Changes are checked and logged: ask your developer or assistant to make the change.'
 - id: ops.decision_scheduler
@@ -2832,6 +2904,7 @@ settings:
   range: true | false
   risk_class: OPERATIONS
   status: NOT_APPLICABLE
+  enforcement: ENFORCED
   decided_by: ARCHITECT
   how_to_change: 'Service environment on the machine (set by the installer); ask Claude: changes are logged and need a restart outside market hours.'
 - id: ops.decision_interval
@@ -2847,6 +2920,7 @@ settings:
   range: 10-120
   risk_class: OPERATIONS
   status: NOT_APPLICABLE
+  enforcement: ENFORCED
   decided_by: ARCHITECT
   how_to_change: 'Service environment on the machine (set by the installer); ask Claude: changes are logged and need a restart outside market hours.'
 - id: ops.decision_preopen
@@ -2862,6 +2936,7 @@ settings:
   range: 30-300
   risk_class: OPERATIONS
   status: NOT_APPLICABLE
+  enforcement: ENFORCED
   decided_by: ARCHITECT
   how_to_change: 'Service environment on the machine (set by the installer); ask Claude: changes are logged and need a restart outside market hours.'
 - id: ops.decision_idle
@@ -2877,6 +2952,7 @@ settings:
   range: 5-60
   risk_class: OPERATIONS
   status: NOT_APPLICABLE
+  enforcement: ENFORCED
   decided_by: ARCHITECT
   how_to_change: 'Service environment on the machine (set by the installer); ask Claude: changes are logged and need a restart outside market hours.'
 - id: ops.ideas_worker
@@ -2892,6 +2968,7 @@ settings:
   range: true | false
   risk_class: OPERATIONS
   status: NOT_APPLICABLE
+  enforcement: ENFORCED
   decided_by: ARCHITECT
   how_to_change: 'Service environment on the machine (set by the installer); ask Claude: changes are logged and need a restart outside market hours.'
 - id: ops.replay_defaults
@@ -2912,6 +2989,7 @@ settings:
   range: see keys
   risk_class: OPERATIONS
   status: NOT_APPLICABLE
+  enforcement: ENFORCED
   decided_by: ARCHITECT
   how_to_change: 'Changes are checked and logged: ask your developer or assistant to make the change.'
 - id: ops.selection_model
@@ -2933,6 +3011,8 @@ settings:
   range: see keys
   risk_class: TRADING_RULE
   status: UNCALIBRATED
+  enforcement: ADVISORY
+  enforcement_evidence: Picks ranking (ordering) only; nothing is blocked by it.
   decided_by: ARCHITECT
   how_to_change: 'Changes are checked and logged: ask your developer or assistant to make the change.'
 - id: ops.selection_publish
@@ -2950,6 +3030,8 @@ settings:
   range: rupees / probability
   risk_class: TRADING_RULE
   status: UNCALIBRATED
+  enforcement: ADVISORY
+  enforcement_evidence: Picks publishing thresholds (ordering/display).
   decided_by: ARCHITECT
   how_to_change: 'Changes are checked and logged: ask your developer or assistant to make the change.'
 - id: ops.selection_regime
@@ -2975,6 +3057,8 @@ settings:
   range: see keys
   risk_class: TRADING_RULE
   status: UNCALIBRATED
+  enforcement: ADVISORY
+  enforcement_evidence: 'Picks ranking context only (D-005: no decision value).'
   decided_by: ARCHITECT
   how_to_change: 'Changes are checked and logged: ask your developer or assistant to make the change.'
 - id: ops.validation_split
@@ -2997,6 +3081,7 @@ settings:
   range: see keys
   risk_class: TRADING_RULE
   status: VALIDATED
+  enforcement: ENFORCED
   decided_by: USER
   how_to_change: 'Changes are checked and logged: ask your developer or assistant to make the change.'
   note: User decision T-052, 5 Oct 2026.
@@ -3016,6 +3101,7 @@ settings:
   range: counts
   risk_class: TRADING_RULE
   status: UNCALIBRATED
+  enforcement: ENFORCED
   decided_by: ARCHITECT
   how_to_change: 'Changes are checked and logged: ask your developer or assistant to make the change.'
 - id: ops.reporting_baseline
@@ -3036,6 +3122,7 @@ settings:
   range: counts / share
   risk_class: DISPLAY
   status: UNCALIBRATED
+  enforcement: ADVISORY
   decided_by: ARCHITECT
   how_to_change: 'Changes are checked and logged: ask your developer or assistant to make the change.'
 - id: ops.validation_promotion
@@ -3054,6 +3141,7 @@ settings:
   range: rupees / share
   risk_class: TRADING_RULE
   status: UNCALIBRATED
+  enforcement: ENFORCED
   decided_by: ARCHITECT
   how_to_change: 'Changes are checked and logged: ask your developer or assistant to make the change.'
 - id: ops.validation_labelling
@@ -3073,6 +3161,7 @@ settings:
   range: see keys
   risk_class: TRADING_RULE
   status: UNCALIBRATED
+  enforcement: ENFORCED
   decided_by: USER
   how_to_change: 'Changes are checked and logged: ask your developer or assistant to make the change.'
   note: Ambiguous-bar rule is your decision T-053; horizon is uncalibrated.
@@ -3093,6 +3182,8 @@ settings:
   range: see keys
   risk_class: TRADING_RULE
   status: UNCALIBRATED
+  enforcement: ADVISORY
+  enforcement_evidence: Gate eligibility thresholds; the backtest gate is in shadow mode.
   decided_by: ARCHITECT
   how_to_change: 'Changes are checked and logged: ask your developer or assistant to make the change.'
 - id: ops.backtest_stats
@@ -3131,6 +3222,8 @@ settings:
   range: see keys
   risk_class: TRADING_RULE
   status: UNCALIBRATED
+  enforcement: ADVISORY
+  enforcement_evidence: Cache of the backtest gate statistics, which are shown, not enforced (shadow mode).
   decided_by: ARCHITECT
   how_to_change: 'Changes are checked and logged: ask your developer or assistant to make the change.'
 - id: ops.backtest_modelled
@@ -3140,7 +3233,7 @@ settings:
     file: mia/config/backtest.yaml
     path: engine.modelled
   default:
-    risk_free_rate: 0.065
+    risk_free_rate: 0.052
     realised_vol_lookback_sessions: 20
     realised_vol_multiplier: 1.15
     iv_floor: 0.1
@@ -3172,6 +3265,7 @@ settings:
   range: see keys
   risk_class: TRADING_RULE
   status: UNCALIBRATED
+  enforcement: ENFORCED
   decided_by: ARCHITECT
   how_to_change: 'Changes are checked and logged: ask your developer or assistant to make the change.'
 - id: ops.backtest_equity
@@ -3195,6 +3289,7 @@ settings:
   range: see keys
   risk_class: TRADING_RULE
   status: UNCALIBRATED
+  enforcement: ENFORCED
   decided_by: ARCHITECT
   how_to_change: 'Changes are checked and logged: ask your developer or assistant to make the change.'
 - id: ops.backtest_blackout
@@ -3212,6 +3307,7 @@ settings:
   range: IST HH:MM
   risk_class: OPERATIONS
   status: NOT_APPLICABLE
+  enforcement: ENFORCED
   decided_by: ARCHITECT
   how_to_change: 'Changes are checked and logged: ask your developer or assistant to make the change.'
 - id: ops.backtest_rate
@@ -3227,6 +3323,7 @@ settings:
   range: 0.5-3
   risk_class: OPERATIONS
   status: NOT_APPLICABLE
+  enforcement: ENFORCED
   decided_by: ARCHITECT
   how_to_change: 'Changes are checked and logged: ask your developer or assistant to make the change.'
 - id: safety.host_guard
@@ -3242,6 +3339,7 @@ settings:
   range: on | off
   risk_class: SAFETY_LIMIT
   status: DECISION_PENDING
+  enforcement: ENFORCED
   decided_by: ARCHITECT
   how_to_change: 'Service environment on the machine (set by the installer); ask Claude: changes are logged and need a restart outside market hours.'
 - id: safety.allowed_hosts
@@ -3257,6 +3355,7 @@ settings:
   range: host names
   risk_class: SAFETY_LIMIT
   status: NOT_APPLICABLE
+  enforcement: ENFORCED
   decided_by: ARCHITECT
   how_to_change: 'Service environment on the machine (set by the installer); ask Claude: changes are logged and need a restart outside market hours.'
 - id: safety.allowed_origins
@@ -3272,6 +3371,7 @@ settings:
   range: origins
   risk_class: SAFETY_LIMIT
   status: NOT_APPLICABLE
+  enforcement: ENFORCED
   decided_by: ARCHITECT
   how_to_change: 'Service environment on the machine (set by the installer); ask Claude: changes are logged and need a restart outside market hours.'
 - id: safety.phone_writes
@@ -3287,6 +3387,7 @@ settings:
   range: read-only | allow
   risk_class: SAFETY_LIMIT
   status: NOT_APPLICABLE
+  enforcement: ENFORCED
   decided_by: ARCHITECT
   how_to_change: 'Service environment on the machine (set by the installer); ask Claude: changes are logged and need a restart outside market hours.'
 - id: safety.clock_warn
@@ -3302,6 +3403,8 @@ settings:
   range: 0.5-30
   risk_class: SAFETY_LIMIT
   status: NOT_APPLICABLE
+  enforcement: ADVISORY
+  enforcement_evidence: Warning threshold only.
   decided_by: ARCHITECT
   how_to_change: 'Service environment on the machine (set by the installer); ask Claude: changes are logged and need a restart outside market hours.'
 - id: safety.config_snapshot_check
@@ -3317,6 +3420,7 @@ settings:
   range: 5-600
   risk_class: SAFETY_LIMIT
   status: NOT_APPLICABLE
+  enforcement: ENFORCED
   decided_by: ARCHITECT
   how_to_change: 'Service environment on the machine (set by the installer); ask Claude: changes are logged and need a restart outside market hours.'
 - id: safety.test_mode
@@ -3332,6 +3436,7 @@ settings:
   range: true | false
   risk_class: SAFETY_LIMIT
   status: UNVALIDATED
+  enforcement: ENFORCED
   decided_by: USER
   how_to_change: 'Changes are checked and logged: ask your developer or assistant to make the change.'
   note: Environment MIA_TEST_MODE=0 forces it off; it can never force it on.
@@ -3348,6 +3453,7 @@ settings:
   range: 'false'
   risk_class: SAFETY_LIMIT
   status: VALIDATED
+  enforcement: ENFORCED
   decided_by: ARCHITECT
   how_to_change: 'Changes are checked and logged: ask your developer or assistant to make the change.'
 - id: safety.test_mode_env
@@ -3363,6 +3469,7 @@ settings:
   range: 0 | empty
   risk_class: SAFETY_LIMIT
   status: NOT_APPLICABLE
+  enforcement: ENFORCED
   decided_by: ARCHITECT
   how_to_change: 'Service environment on the machine (set by the installer); ask Claude: changes are logged and need a restart outside market hours.'
 - id: safety.web_session_hours
@@ -3378,6 +3485,7 @@ settings:
   range: 1-72
   risk_class: SAFETY_LIMIT
   status: NOT_APPLICABLE
+  enforcement: ENFORCED
   decided_by: USER
   how_to_change: '`Enable Phone Access` icon (scripts/Set-PhoneAccess.ps1).'
 - id: safety.phone_access
@@ -3392,6 +3500,8 @@ settings:
   range: on | off
   risk_class: SAFETY_LIMIT
   status: NOT_APPLICABLE
+  enforcement: ENFORCED
+  enforcement_evidence: Applied by the Enable/Disable-Phone-Access scripts (firewall rules), not read from this registry.
   decided_by: USER
   how_to_change: '`Enable Phone Access` icon (scripts/Set-PhoneAccess.ps1).'
 - id: safety.engine_loopback
@@ -3409,6 +3519,7 @@ settings:
   range: '127.0.0.1 : 8005'
   risk_class: SAFETY_LIMIT
   status: VALIDATED
+  enforcement: ENFORCED
   decided_by: ARCHITECT
   how_to_change: 'Changes are checked and logged: ask your developer or assistant to make the change.'
 - id: safety.strict_stack
@@ -3424,6 +3535,7 @@ settings:
   range: 'true'
   risk_class: SAFETY_LIMIT
   status: VALIDATED
+  enforcement: ENFORCED
   decided_by: ARCHITECT
   how_to_change: 'Changes are checked and logged: ask your developer or assistant to make the change.'
 - id: safety.orchestrator_host
@@ -3439,6 +3551,7 @@ settings:
   range: 127.0.0.1
   risk_class: SAFETY_LIMIT
   status: VALIDATED
+  enforcement: ENFORCED
   decided_by: ARCHITECT
   how_to_change: 'Service environment on the machine (set by the installer); ask Claude: changes are logged and need a restart outside market hours.'
 - id: safety.orchestrator_port
@@ -3454,6 +3567,7 @@ settings:
   range: '8001'
   risk_class: OPERATIONS
   status: NOT_APPLICABLE
+  enforcement: ENFORCED
   decided_by: ARCHITECT
   how_to_change: 'Service environment on the machine (set by the installer); ask Claude: changes are logged and need a restart outside market hours.'
 - id: alerts.tiers
@@ -3492,6 +3606,7 @@ settings:
   range: event names
   risk_class: DISPLAY
   status: UNCALIBRATED
+  enforcement: ADVISORY
   decided_by: ARCHITECT
   how_to_change: 'Changes are checked and logged: ask your developer or assistant to make the change.'
   note: Presentation only; never hides an alert that protects your money.
@@ -3509,6 +3624,7 @@ settings:
   range: seconds
   risk_class: DISPLAY
   status: UNCALIBRATED
+  enforcement: ADVISORY
   decided_by: ARCHITECT
   how_to_change: 'Changes are checked and logged: ask your developer or assistant to make the change.'
 - id: alerts.sound
@@ -3526,6 +3642,7 @@ settings:
   range: seconds
   risk_class: DISPLAY
   status: UNCALIBRATED
+  enforcement: ADVISORY
   decided_by: ARCHITECT
   how_to_change: 'Changes are checked and logged: ask your developer or assistant to make the change.'
 - id: alerts.opening_quiet
@@ -3542,6 +3659,7 @@ settings:
   range: minutes or null
   risk_class: DISPLAY
   status: UNCALIBRATED
+  enforcement: ADVISORY
   decided_by: ARCHITECT
   how_to_change: 'Changes are checked and logged: ask your developer or assistant to make the change.'
 - id: alerts.queue
@@ -3559,6 +3677,7 @@ settings:
   range: count
   risk_class: DISPLAY
   status: UNCALIBRATED
+  enforcement: ADVISORY
   decided_by: ARCHITECT
   how_to_change: 'Changes are checked and logged: ask your developer or assistant to make the change.'
 - id: alerts.load
@@ -3582,8 +3701,35 @@ settings:
   range: alerts per window
   risk_class: DISPLAY
   status: UNCALIBRATED
+  enforcement: ADVISORY
   decided_by: ARCHITECT
   how_to_change: 'Changes are checked and logged: ask your developer or assistant to make the change.'
+- id: alerts.user_cap
+  group: alerts
+  source:
+    kind: yaml
+    file: mia/config/alerts.yaml
+    path: user_cap
+  default:
+    default: null
+    min: 1
+    max: 200
+    choices:
+    - 5
+    - 10
+    - 20
+    - 30
+    - 50
+  label: Alerts per day (your cap)
+  meaning: Bounds and menu choices for the daily alert cap you pick in the Orchestrator header; past the cap ACTION / INFO
+    alerts collapse into one line (still kept in the alert history). CRITICAL stop / exit alerts are never capped.
+  unit: block
+  range: 1-200 alerts per day, or no cap
+  risk_class: DISPLAY
+  status: UNCALIBRATED
+  enforcement: ADVISORY
+  decided_by: USER
+  how_to_change: The value itself is set from the "Alerts/day" menu in the Orchestrator header; the bounds are changed by your developer or assistant.
 - id: rules.strategy_families
   group: rules
   source:
@@ -3655,6 +3801,8 @@ settings:
   range: see keys
   risk_class: TRADING_RULE
   status: UNVALIDATED
+  enforcement: ADVISORY
+  enforcement_evidence: Family labels and status for evidence and picks display; the gate they feed is in shadow mode.
   decided_by: ARCHITECT
   how_to_change: 'Changes are checked and logged: ask your developer or assistant to make the change.'
 - id: data.context_live_sources
@@ -3673,6 +3821,7 @@ settings:
   range: source labels
   risk_class: DISPLAY
   status: UNCALIBRATED
+  enforcement: ADVISORY
   decided_by: ARCHITECT
   how_to_change: 'Changes are checked and logged: ask your developer or assistant to make the change.'
 - id: data.insight_signals_components
@@ -3697,6 +3846,7 @@ settings:
   range: weights
   risk_class: DISPLAY
   status: UNCALIBRATED
+  enforcement: ADVISORY
   decided_by: ARCHITECT
   how_to_change: 'Changes are checked and logged: ask your developer or assistant to make the change.'
 - id: data.events_fo_ban_cutoff
@@ -3712,6 +3862,7 @@ settings:
   range: '16:00'
   risk_class: SAFETY_LIMIT
   status: NOT_APPLICABLE
+  enforcement: ENFORCED
   decided_by: ARCHITECT
   how_to_change: 'Changes are checked and logged: ask your developer or assistant to make the change.'
 - id: engine.gateway_retries
@@ -3727,6 +3878,7 @@ settings:
   range: 1-5
   risk_class: OPERATIONS
   status: NOT_APPLICABLE
+  enforcement: ENFORCED
   decided_by: ARCHITECT
   how_to_change: 'Changes are checked and logged: ask your developer or assistant to make the change.'
 - id: engine.sessions
@@ -3745,6 +3897,7 @@ settings:
   range: IST HH:MM
   risk_class: OPERATIONS
   status: NOT_APPLICABLE
+  enforcement: ENFORCED
   decided_by: ARCHITECT
   how_to_change: 'Changes are checked and logged: ask your developer or assistant to make the change.'
 - id: engine.ws
@@ -3765,6 +3918,7 @@ settings:
   range: see keys
   risk_class: OPERATIONS
   status: NOT_APPLICABLE
+  enforcement: ENFORCED
   decided_by: ARCHITECT
   how_to_change: 'Changes are checked and logged: ask your developer or assistant to make the change.'
 - id: engine.reconcile
@@ -3785,6 +3939,7 @@ settings:
   range: see keys
   risk_class: OPERATIONS
   status: NOT_APPLICABLE
+  enforcement: ENFORCED
   decided_by: ARCHITECT
   how_to_change: 'Changes are checked and logged: ask your developer or assistant to make the change.'
 - id: data.insight_signals_atm
@@ -3804,6 +3959,7 @@ settings:
   range: scores / ratio
   risk_class: DISPLAY
   status: UNCALIBRATED
+  enforcement: ADVISORY
   decided_by: ARCHITECT
   how_to_change: 'Changes are checked and logged: ask your developer or assistant to make the change.'
 - id: rules.risk_gate_details
@@ -3815,45 +3971,38 @@ settings:
   default:
     mode: enforce
     min_override_chars: 10
-    lots: 1
     market_open_ist: 09:15
     entry_events:
     - NEW_IDEA
     - IDEA
     - ACTIVATED
     - WATCHLIST
-    activation_events:
-    - NEW_IDEA
-    - ACTIVATED
-    stop_events:
-    - STOP_HIT
-    count_only_notified: true
-    daily_loss_source:
-      live: TRACKER
-      replay: IDEAS
-    tracker_cache_seconds: 30
+    not_approvable_events:
+    - APPROACHING
+    equity_entry_cutoff_minutes_before_close: 15
     checks:
       OPTION:
       - fo_ban
-      - risk_reward
-      - per_trade_risk
-      - daily_loss_remaining
+      - market_session
+      - expiry
       - last_entry_time
-      - trades_per_day
-      - cooldown_after_stop
       - opening_window
       - bid_ask_spread
       - option_volume
       - option_oi
+      - quote_vs_levels
       - premium_chase
+      - risk_reward
       - historical_expectancy
       EQUITY:
+      - market_session
+      - last_entry_time
       - risk_reward
-    advisory_checks:
-    - bid_ask_spread
-    - option_volume
-    - option_oi
-    - premium_chase
+    non_overridable_checks:
+    - fo_ban
+    - quote_vs_levels
+    - expiry
+    - market_session
     ban_exempt_underlyings:
     - NIFTY
     - BANKNIFTY
@@ -3864,6 +4013,7 @@ settings:
     - BANKEX
     non_blocking_checks:
     - historical_expectancy
+    - risk_reward
     min_backtest_trades: 30
     min_backtest_expectancy_rupees: 0
     backtest_layer_order:
@@ -3871,11 +4021,31 @@ settings:
     - MODELLED|5minute
     - MODELLED|minute
   label: Risk gate details
-  meaning: 'Every key of the idea risk gate: which checks run, which events count as an entry, a trade taken or a stop, where today''s loss is read from, indices exempt from the F&O ban, advisory and non-blocking checks.'
+  meaning: 'Every key of the idea risk gate (T-362: alert-quality checks only, fail closed): which checks run per idea kind, which events are entries or never approvable, the stock-idea cut-off before the close, which FAILs are not overridable, indices exempt from the F&O ban, non-blocking display checks.'
   unit: block
   range: see keys
   risk_class: SAFETY_LIMIT
   status: VALIDATED
+  enforcement: ENFORCED
+  decided_by: ARCHITECT
+  how_to_change: 'Changes are checked and logged: ask your developer or assistant to make the change.'
+- id: rules.approval_quote
+  group: rules
+  source:
+    kind: yaml
+    file: mia/config/ideas.yaml
+    path: approval_quote
+  default:
+    max_entry_drift_percent: 10.0
+    max_quote_age_seconds: 60
+  label: Live price vs card at approval
+  meaning: 'At approval the live option quote is compared with the card: refused when the price is already at or below the stop, at or beyond T2, or further than max_entry_drift_percent from the entry; a quote older than max_quote_age_seconds or stamped in the future counts as unavailable (T-362, Q-002).'
+  unit: block
+  range: percent / seconds
+  risk_class: SAFETY_LIMIT
+  status: UNCALIBRATED
+  enforcement: ENFORCED
+  enforcement_evidence: quote_vs_levels check (orchestrator/ideas/risk_gate.py, non-overridable) fed by the approval quote in ideas/router.py annotate_gate.
   decided_by: ARCHITECT
   how_to_change: 'Changes are checked and logged: ask your developer or assistant to make the change.'
 - id: rules.backtest_gate_thresholds
@@ -3919,6 +4089,8 @@ settings:
   range: see keys
   risk_class: TRADING_RULE
   status: UNCALIBRATED
+  enforcement: ADVISORY
+  enforcement_evidence: Thresholds of the backtest gate, which is in shadow mode (shows a verdict, blocks nothing).
   decided_by: ARCHITECT
   how_to_change: 'Changes are checked and logged: ask your developer or assistant to make the change.'
 - id: engine.rules_all
@@ -3978,6 +4150,7 @@ settings:
   range: see keys
   risk_class: TRADING_RULE
   status: UNCALIBRATED
+  enforcement: ENFORCED
   decided_by: ARCHITECT
   how_to_change: 'Changes are checked and logged: ask your developer or assistant to make the change.'
   note: Window, cooldown minutes, volume 1.5x, macro filter and RSI zone are your specification; the rest is uncalibrated.
@@ -4014,6 +4187,7 @@ settings:
   range: see keys
   risk_class: DISPLAY
   status: UNCALIBRATED
+  enforcement: ADVISORY
   decided_by: ARCHITECT
   how_to_change: 'Changes are checked and logged: ask your developer or assistant to make the change.'
 - id: engine.candidate_filters
@@ -4037,6 +4211,7 @@ settings:
   range: see keys
   risk_class: TRADING_RULE
   status: UNVALIDATED
+  enforcement: ENFORCED
   decided_by: ARCHITECT
   how_to_change: 'Changes are checked and logged: ask your developer or assistant to make the change.'
   note: Not part of your specification; offered from your draft. Nothing is enabled until replay and shadow evidence says so.
@@ -4059,6 +4234,7 @@ settings:
   range: see keys
   risk_class: TRADING_RULE
   status: UNCALIBRATED
+  enforcement: ENFORCED
   decided_by: USER
   how_to_change: 'Changes are checked and logged: ask your developer or assistant to make the change.'
 - id: rules.picks_tracking
@@ -4082,6 +4258,7 @@ settings:
   range: see keys
   risk_class: TRADING_RULE
   status: UNCALIBRATED
+  enforcement: ENFORCED
   decided_by: ARCHITECT
   how_to_change: 'Changes are checked and logged: ask your developer or assistant to make the change.'
 - id: rules.picks_selection
@@ -4119,6 +4296,7 @@ settings:
   range: see keys
   risk_class: TRADING_RULE
   status: UNCALIBRATED
+  enforcement: ENFORCED
   decided_by: ARCHITECT
   how_to_change: 'Changes are checked and logged: ask your developer or assistant to make the change.'
 - id: limits.risk_budget
@@ -4152,6 +4330,8 @@ settings:
   range: risk_pct 0.5-2.0; daily_limit_r > 0
   risk_class: SAFETY_LIMIT
   status: DECISION_PENDING
+  enforcement: ADVISORY
+  enforcement_evidence: 'Computed sizing display only (orchestrator/api.py: "computed sizing display, no enforcement").'
   decided_by: USER
   how_to_change: 'Changes are checked and logged: ask your developer or assistant to make the change.'
   note: Design agreed 5 Oct 2026 (T-323, R-092). Information only; no enforcement change.
@@ -4162,7 +4342,7 @@ settings:
     file: mia/config/option_guide.yaml
     path: model
   default:
-    risk_free_rate: 0.065
+    risk_free_rate: 0.052
     iv_min_pct: 5.0
     iv_max_pct: 80.0
   label: 'Option guide: pricing model'
@@ -4171,6 +4351,7 @@ settings:
   range: rate 0-0.2; IV percent 1-200
   risk_class: DISPLAY
   status: UNCALIBRATED
+  enforcement: ADVISORY
   decided_by: ARCHITECT
   how_to_change: 'Changes are checked and logged: ask your developer or assistant to make the change.'
   note: T-316 / R-092. Nothing here selects, ranks or approves a contract.
@@ -4189,6 +4370,7 @@ settings:
   range: minutes 1-1440; steps 1-10
   risk_class: DISPLAY
   status: UNCALIBRATED
+  enforcement: ADVISORY
   decided_by: ARCHITECT
   how_to_change: 'Changes are checked and logged: ask your developer or assistant to make the change.'
 - id: rules.option_guide_flags
@@ -4207,6 +4389,7 @@ settings:
   range: delta 0-1; percentile 0-100
   risk_class: DISPLAY
   status: UNCALIBRATED
+  enforcement: ADVISORY
   decided_by: ARCHITECT
   how_to_change: 'Changes are checked and logged: ask your developer or assistant to make the change.'
 - id: data.option_guide_iv_history
@@ -4224,6 +4407,7 @@ settings:
   range: days 5-250
   risk_class: DISPLAY
   status: UNCALIBRATED
+  enforcement: ADVISORY
   decided_by: ARCHITECT
   how_to_change: 'Changes are checked and logged: ask your developer or assistant to make the change.'
 - id: data.event_calendar
@@ -4239,6 +4423,7 @@ settings:
   range: date, kind, label, symbols, source per entry
   risk_class: DISPLAY
   status: NOT_APPLICABLE
+  enforcement: ADVISORY
   decided_by: ARCHITECT
   how_to_change: 'Edit mia/config/event_calendar.yaml (see the schema in its header); no restart of trading logic is involved.'
   note: T-320 / R-092. No dates are invented.
@@ -4255,6 +4440,7 @@ settings:
   range: 0-60
   risk_class: OPERATIONS
   status: UNCALIBRATED
+  enforcement: ENFORCED
   decided_by: ARCHITECT
   how_to_change: 'Service environment on the machine (set by the installer); ask Claude: changes are logged and need a restart outside market hours.'
 - id: rules.idea_quote_timeout
@@ -4270,6 +4456,7 @@ settings:
   range: 1-10
   risk_class: OPERATIONS
   status: UNCALIBRATED
+  enforcement: ENFORCED
   decided_by: ARCHITECT
   how_to_change: 'Service environment on the machine (set by the installer); ask Claude: changes are logged and need a restart outside market hours.'
 - id: rules.idea_quote_max_age
@@ -4285,6 +4472,7 @@ settings:
   range: 10-300
   risk_class: OPERATIONS
   status: UNCALIBRATED
+  enforcement: ENFORCED
   decided_by: ARCHITECT
   how_to_change: 'Service environment on the machine (set by the installer); ask Claude: changes are logged and need a restart outside market hours.'
 - id: alerts.early_exit.enabled
@@ -4300,6 +4488,7 @@ settings:
   range: on/off
   risk_class: DISPLAY
   status: UNCALIBRATED
+  enforcement: ADVISORY
   decided_by: USER
   how_to_change: 'Changes are checked and logged: ask your developer or assistant to make the change.'
   note: 'T-331 / R-096. Warning only: never moves a stop or places an order (R-083). Uncalibrated until the replay study docs/reviews/2026-10/14-early-exit-study.md is repeated on more sessions.'
@@ -4316,9 +4505,44 @@ settings:
   range: 1-60
   risk_class: DISPLAY
   status: UNCALIBRATED
+  enforcement: ADVISORY
   decided_by: USER
   how_to_change: 'Changes are checked and logged: ask your developer or assistant to make the change.'
   note: 'T-331 / R-096. Warning only: never moves a stop or places an order (R-083). Uncalibrated until the replay study docs/reviews/2026-10/14-early-exit-study.md is repeated on more sessions.'
+- id: alerts.early_exit.max_bar_age_bars
+  group: alerts
+  source:
+    kind: yaml
+    file: mia/config/early_exit.yaml
+    path: max_bar_age_bars
+  default: 3
+  label: 'Early-exit maximum bar age'
+  meaning: 'A bar-based early-exit cause is reported not evaluated (stale data) when its newest closed bar is older than this many bars.'
+  unit: bars
+  range: 1-12
+  risk_class: DISPLAY
+  status: UNCALIBRATED
+  enforcement: ADVISORY
+  decided_by: ARCHITECT
+  how_to_change: 'Changes are checked and logged: ask your developer or assistant to make the change.'
+  note: 'T-366 / audit M-002, X1b. Warning only: never moves a stop or places an order (R-083).'
+- id: alerts.early_exit.worker_interval_seconds
+  group: alerts
+  source:
+    kind: yaml
+    file: mia/config/early_exit.yaml
+    path: worker_interval_seconds
+  default: 30
+  label: 'Early-exit server evaluation period'
+  meaning: 'How often the Orchestrator evaluates open positions for early-exit warnings on the server (no browser needed).'
+  unit: seconds
+  range: 5-300
+  risk_class: DISPLAY
+  status: UNCALIBRATED
+  enforcement: ADVISORY
+  decided_by: ARCHITECT
+  how_to_change: 'Changes are checked and logged: ask your developer or assistant to make the change.'
+  note: 'T-366 / audit M-002, X1b. Warning only: never moves a stop or places an order (R-083).'
 - id: alerts.early_exit.severity
   group: alerts
   source:
@@ -4332,6 +4556,7 @@ settings:
   range: high / medium / low
   risk_class: DISPLAY
   status: UNCALIBRATED
+  enforcement: ADVISORY
   decided_by: USER
   how_to_change: 'Changes are checked and logged: ask your developer or assistant to make the change.'
   note: 'T-331 / R-096. Warning only: never moves a stop or places an order (R-083). Uncalibrated until the replay study docs/reviews/2026-10/14-early-exit-study.md is repeated on more sessions.'
@@ -4348,6 +4573,7 @@ settings:
   range: enabled
   risk_class: DISPLAY
   status: UNCALIBRATED
+  enforcement: ADVISORY
   decided_by: USER
   how_to_change: 'Changes are checked and logged: ask your developer or assistant to make the change.'
   note: 'T-331 / R-096. Warning only: never moves a stop or places an order (R-083). Uncalibrated until the replay study docs/reviews/2026-10/14-early-exit-study.md is repeated on more sessions.'
@@ -4364,6 +4590,7 @@ settings:
   range: period, bars
   risk_class: DISPLAY
   status: UNCALIBRATED
+  enforcement: ADVISORY
   decided_by: USER
   how_to_change: 'Changes are checked and logged: ask your developer or assistant to make the change.'
   note: 'T-331 / R-096. Warning only: never moves a stop or places an order (R-083). Uncalibrated until the replay study docs/reviews/2026-10/14-early-exit-study.md is repeated on more sessions.'
@@ -4380,6 +4607,7 @@ settings:
   range: bars, ratio
   risk_class: DISPLAY
   status: UNCALIBRATED
+  enforcement: ADVISORY
   decided_by: USER
   how_to_change: 'Changes are checked and logged: ask your developer or assistant to make the change.'
   note: 'T-331 / R-096. Warning only: never moves a stop or places an order (R-083). Uncalibrated until the replay study docs/reviews/2026-10/14-early-exit-study.md is repeated on more sessions.'
@@ -4396,6 +4624,7 @@ settings:
   range: bars
   risk_class: DISPLAY
   status: UNCALIBRATED
+  enforcement: ADVISORY
   decided_by: USER
   how_to_change: 'Changes are checked and logged: ask your developer or assistant to make the change.'
   note: 'T-331 / R-096. Warning only: never moves a stop or places an order (R-083). Uncalibrated until the replay study docs/reviews/2026-10/14-early-exit-study.md is repeated on more sessions.'
@@ -4412,6 +4641,7 @@ settings:
   range: HH:MM, minutes
   risk_class: DISPLAY
   status: UNCALIBRATED
+  enforcement: ADVISORY
   decided_by: USER
   how_to_change: 'Changes are checked and logged: ask your developer or assistant to make the change.'
   note: 'T-331 / R-096. Warning only: never moves a stop or places an order (R-083). Uncalibrated until the replay study docs/reviews/2026-10/14-early-exit-study.md is repeated on more sessions.'
@@ -4428,6 +4658,7 @@ settings:
   range: percent, bars
   risk_class: DISPLAY
   status: UNCALIBRATED
+  enforcement: ADVISORY
   decided_by: USER
   how_to_change: 'Changes are checked and logged: ask your developer or assistant to make the change.'
   note: 'T-331 / R-096. Warning only: never moves a stop or places an order (R-083). Uncalibrated until the replay study docs/reviews/2026-10/14-early-exit-study.md is repeated on more sessions.'
@@ -4444,10 +4675,84 @@ settings:
   range: percent
   risk_class: DISPLAY
   status: UNCALIBRATED
+  enforcement: ADVISORY
   decided_by: USER
   how_to_change: 'Changes are checked and logged: ask your developer or assistant to make the change.'
   note: 'T-331 / R-096. Warning only: never moves a stop or places an order (R-083). Uncalibrated until the replay study docs/reviews/2026-10/14-early-exit-study.md is repeated on more sessions.'
+- id: data.insight_buildup_materiality
+  group: data
+  source:
+    kind: yaml
+    file: mia/config/insight_signals.yaml
+    path: buildup_materiality
+  default:
+    mode: median_abs_change
+    lookback_sessions: 5
+    min_price_change_pct: 0.0
+    min_oi_change_pct: 0.0
+  label: Build-up materiality (Insight)
+  meaning: 'A window change in price or OI smaller than the threshold gets no build-up class. No primary source publishes a threshold, so mode median_abs_change uses the median absolute session change of the last lookback_sessions recorded sessions (data-driven, labelled in every payload); min_*_change_pct is a floor under it (0 = none).'
+  unit: percent
+  range: '>= 0'
+  risk_class: DISPLAY
+  status: UNCALIBRATED
+  enforcement: ADVISORY
+  enforcement_evidence: 'Read by insight_data/signals.py side_change; it only changes a label (the class feeds an uncalibrated score), nothing is blocked.'
+  decided_by: ARCHITECT
+  how_to_change: 'Changes are checked and logged: ask your developer or assistant to make the change.'
+  note: T-372 (audit D-002). Data-driven median threshold; with no prior recorded session the floors apply (0 = sign-only). No value is claimed to be standard.
+- id: data.insight_walls_weak_margin
+  group: data
+  source:
+    kind: yaml
+    file: mia/config/insight_signals.yaml
+    path: walls.weak_margin_pct
+  default: 15.0
+  label: OI wall weak margin (Insight)
+  meaning: 'An OI wall whose open interest leads the runner-up strike by less than this percent is marked WEAK, because its identity flips on small OI changes. A label only.'
+  unit: percent
+  range: '>= 0'
+  risk_class: DISPLAY
+  status: UNCALIBRATED
+  enforcement: ADVISORY
+  enforcement_evidence: 'Read by insight_data/signals.py walls; it only sets a label.'
+  decided_by: ARCHITECT
+  how_to_change: 'Changes are checked and logged: ask your developer or assistant to make the change.'
+  note: T-372 (audit D-006). 15 percent is a starting value, not a standard.
+- id: rules.risk_free_rate
+  group: rules
+  source:
+    kind: yaml
+    file: mia/config/market_rates.yaml
+    path: risk_free_rate
+  default: 0.052
+  label: Risk-free rate for option pricing
+  meaning: 'Annual rate used by every Black-Scholes calculation (option guide Greeks, intraday option levels, modelled backtest premiums, IV inversion). Dated data: RBI 91-day T-bill cut-off 5.2089 percent (9 Sep 2026). The per-feature values in ideas.yaml, backtest.yaml, selection.yaml and option_guide.yaml must equal it (a test enforces this).'
+  unit: fraction per year
+  range: 0-0.2
+  risk_class: TRADING_RULE
+  status: VALIDATED
+  enforcement: ENFORCED
+  enforcement_evidence: 'Read by mia/market_rates.py (code default of the option guide and the backtest engine); the four feature yaml copies are checked equal by orchestrator/tests/test_t377_rules_verification.py.'
+  decided_by: ARCHITECT
+  how_to_change: 'Changes are checked and logged: ask your developer or assistant to make the change.'
+  note: T-377 (audit R-18). Re-read the RBI sources and bump as_of after each policy review.
 ignored:
+- file: mia/config/market_rates.yaml
+  pattern: as_of
+  reason: Date the rate was read from the source (documentation).
+- file: mia/config/market_rates.yaml
+  pattern: basis
+  reason: Text naming the source observation behind the rate (documentation).
+- file: mia/config/market_rates.yaml
+  pattern: sources
+  reason: Source URLs of the rate (documentation).
+- file: mia/config/market_events.yaml
+  pattern: sources.nifty50_constituents.*
+  reason: 'Download plumbing for the official NIFTY 50 constituent file (URL, timeout, attempts); the data itself is reference data, not a setting.'
+- file: mia/config/session_schedule.yaml
+  pattern: '*'
+  reason: 'Exchange data, not a setting (T-360): NSE session timings per effective-dated era with circular ids and source URLs. Changed only by adding a new era from an NSE circular (never by editing an old era); read by every service through mia/market_schedule.py.'
 - file: mia/config/signal_variants.yaml
   pattern: '*'
   reason: Offline research harness (exit and selection variants for the replay study); nothing here is read by the live system or any gate, so it is not a setting a person changes during trading.

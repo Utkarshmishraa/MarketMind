@@ -43,11 +43,11 @@ export default function TopPicks({ items, onOpen }) {
         {picks.map((item) => (
             <article key={item.id} className="pick-card" onClick={() => onOpen(item.consolidatedTicker || item.tickers?.[0] || item.id)}>
             <div className="row">
-              <span className={`signal ${item.signal || 'HOLD'}`}>{item.signal || 'HOLD'} {Math.round((item.confidence || 0) * 100)}%</span>
+              <span className={`signal ${item.signal || 'HOLD'}`}>{item.signal || 'HOLD'} · score {Math.round((item.confidence || 0) * 100)}</span>
               <span className="meta-chip">Score {Number(item.rankScore || 0).toFixed(1)}</span>
             </div>
             <h3 className="headline">{sanitizeHeadline(item.title) || 'Untitled story'}</h3>
-            <div className="desc">{sanitizeHeadline(item.whyThisCall) || 'Strong setup from source checks and confidence.'}</div>
+            <div className="desc">{sanitizeHeadline(item.whyThisCall) || 'Ranked by an uncalibrated source-agreement score (rule-based, unproven).'}</div>
             {(item.tickers || []).length > 0 && (
               <div className="tags">
                 {(item.tickers || []).map((t) => <span key={t} className="tag">{t}</span>)}

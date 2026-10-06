@@ -151,6 +151,26 @@ def candle_sync_symbol(symbol: str) -> dict:
     return sync_symbol(symbol.upper())
 
 
+@router.get("/zerodha/candles/history")
+async def candle_history(
+    symbol: str = Query(default="NIFTY", max_length=40, pattern=r"^[A-Za-z0-9&\-_. ]+$"),
+    interval: str = Query(default="5minute"),
+    range: str | None = Query(default="1D"),
+    before: int | None = Query(default=None, ge=0),
+    days: int | None = Query(default=None, ge=1, le=7305),
+) -> dict:
+    """Live chart history: paged Kite candles with indicators and key levels.
+
+    range: 1D 5D 1M 3M 6M 1Y 5Y MAX; before: epoch seconds, returns the window ending there (scroll-back).
+    """
+    from src.services import chart_history_service as svc
+
+    try:
+        return await svc.chart_history(symbol, interval, range, before=before, days=days)
+    except svc.KiteHistoryError as exc:
+        raise HTTPException(status_code=exc.status, detail=str(exc)) from exc
+
+
 @router.get("/zerodha/candles/report")
 def candle_storage_report() -> dict:
     from src.services.candle_sync import storage_report

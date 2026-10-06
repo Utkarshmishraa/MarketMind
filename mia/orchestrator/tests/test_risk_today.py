@@ -13,8 +13,10 @@ class RiskTodayTests(unittest.TestCase):
         self.assertFalse(block["available"])
         self.assertIsNone(block["daily_loss_rupees"])
         self.assertIsNone(block["trades_taken"])
-        self.assertEqual(block["daily_loss_limit_rupees"], 2500.0)
-        self.assertEqual(block["max_trades_per_day"], 5)
+        # T-362 / D-006: limits are the ADVISORY guardrails, off by default -> null, never a gate
+        self.assertIsNone(block["daily_loss_limit_rupees"])
+        self.assertIsNone(block["max_trades_per_day"])
+        self.assertEqual(block["enforcement"], "ADVISORY")
 
     def test_reports_counters_and_percentage(self) -> None:
         engine = RiskEngine()
@@ -24,7 +26,7 @@ class RiskTodayTests(unittest.TestCase):
         block = engine.risk_today()
         self.assertTrue(block["available"])
         self.assertEqual(block["daily_loss_rupees"], 1500.0)
-        self.assertEqual(block["daily_loss_pct"], 60.0)
+        self.assertIsNone(block["daily_loss_pct"])         # no advisory limit while the guardrails are off
         self.assertEqual(block["trades_taken"], 3)
 
 
@@ -49,4 +51,4 @@ class StatusPayloadTests(unittest.TestCase):
         self.assertIn("providers", body)                      # existing keys untouched
         block = body["risk_today"]
         self.assertEqual(set(block), {"available", "date", "daily_loss_rupees", "daily_loss_limit_rupees", "daily_loss_pct",
-                                      "trades_taken", "max_trades_per_day"})
+                                      "trades_taken", "max_trades_per_day", "enforcement", "guardrails_enabled"})

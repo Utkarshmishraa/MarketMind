@@ -48,20 +48,26 @@ def _ctx():
                        is_opening_period=False, is_expiry_day=False, minutes_to_close=200.0)
 
 
-def test_risk_engine_fails_closed_without_tracker_state_and_applies_it_when_present():
+PERSONAL = {"DAILY_RISK_STATE_UNAVAILABLE", "MAX_TRADES_PER_DAY_REACHED", "MAX_CONSECUTIVE_LOSSES_REACHED", "COOLDOWN_ACTIVE", "MAX_DAILY_LOSS_REACHED", "DAILY_LOSS_LIMIT_UNCONFIGURED"}
+
+
+def test_tracker_day_state_feeds_the_advisory_meter_only_never_a_block():
+    """T-362 / D-006 (replaces the T-020 fail-closed block): the Tracker day state is read for the ADVISORY meter;
+    unknown, stale or terrible day states never add a block."""
     engine = RiskEngine()
     today = engine._today()
     engine.sync_daily_state(None)
-    assert "DAILY_RISK_STATE_UNAVAILABLE" in engine.evaluate(_ctx()).blocks
+    assert not PERSONAL & set(engine.evaluate(_ctx()).blocks) and engine.risk_today()["available"] is False
     engine.sync_daily_state({"trade_date": "2000-01-01", "trades_taken": 0, "consecutive_losses": 0,
                              "daily_loss_premium_points": 0})
-    assert "DAILY_RISK_STATE_UNAVAILABLE" in engine.evaluate(_ctx()).blocks   # stale day is not today's state
+    assert engine.risk_today()["available"] is False      # a stale day is not today's state
     stop = datetime.now(timezone.utc) - timedelta(minutes=5)
-    engine.sync_daily_state({"trade_date": today, "trades_taken": 5, "consecutive_losses": 2,   # limit is 5 (user decision 5 Oct night)
-                             "daily_loss_premium_points": 6.0, "last_stop_at": stop.isoformat(), "last_trade_at": None})
-    blocks = engine.evaluate(_ctx()).blocks
-    assert "DAILY_RISK_STATE_UNAVAILABLE" not in blocks
-    assert {"MAX_TRADES_PER_DAY_REACHED", "MAX_CONSECUTIVE_LOSSES_REACHED", "COOLDOWN_ACTIVE"} <= set(blocks)
+    engine.sync_daily_state({"trade_date": today, "trades_taken": 50, "consecutive_losses": 9,
+                             "daily_loss_premium_points": 600.0, "daily_loss_rupees": 39000.0,
+                             "last_stop_at": stop.isoformat(), "last_trade_at": None})
+    assert not PERSONAL & set(engine.evaluate(_ctx()).blocks)
+    meter = engine.risk_today()
+    assert meter["available"] is True and meter["trades_taken"] == 50 and meter["enforcement"] == "ADVISORY"
 
 
 def test_pipeline_helpers_take_kite_facts_and_ignore_labels():
@@ -73,19 +79,21 @@ def test_pipeline_helpers_take_kite_facts_and_ignore_labels():
     assert _positive(50.0) == 50.0 and _positive(0) is None and _positive(True) is None and _positive("50") is None
 
 
-def test_codex_findings_invalid_day_state_fails_closed():
-    """Codex review of T-020: negative, non-finite, bool or naive-time values never become today's state."""
+def test_codex_findings_invalid_day_state_is_never_shown_as_fact():
+    """Codex review of T-020: negative, non-finite, bool or naive-time values never become today's state (the ADVISORY
+    meter reads unavailable); since T-362 they also never block an entry."""
     engine = RiskEngine()
     today = engine._today()
     good = {"trade_date": today, "trades_taken": 0, "consecutive_losses": 0, "daily_loss_premium_points": 0.0,
             "last_stop_at": None, "last_trade_at": None}
     engine.sync_daily_state(good)
-    assert "DAILY_RISK_STATE_UNAVAILABLE" not in engine.evaluate(_ctx()).blocks
+    assert engine.risk_today()["available"] is True
     for bad in ({"trades_taken": -1}, {"consecutive_losses": 1.5}, {"trades_taken": True},
                 {"daily_loss_premium_points": float("nan")}, {"daily_loss_premium_points": -3},
                 {"last_stop_at": "2026-10-05T10:00:00"}):
         engine.sync_daily_state({**good, **bad})
-        assert "DAILY_RISK_STATE_UNAVAILABLE" in engine.evaluate(_ctx()).blocks, bad
+        assert engine.risk_today()["available"] is False, bad
+        assert not PERSONAL & set(engine.evaluate(_ctx()).blocks), bad
 
 
 def test_unknown_pnl_close_never_resets_the_loss_streak(tmp_path):
@@ -102,22 +110,19 @@ def test_unknown_pnl_close_never_resets_the_loss_streak(tmp_path):
     assert state["consecutive_losses"] == 2          # the price-less expiry does not reset the streak
 
 
-def test_daily_loss_limit_is_2500_rupees():
-    """T-152 (user, 5 Oct): max daily loss Rs 2,500 across the day's tracked trades."""
+def test_no_daily_loss_limit_is_a_gate_any_more():
+    """T-152 limit removed as a gate by D-006 (6 Oct): risk.yaml has no trading block; a Rs 25,000 day still allows."""
     engine = RiskEngine()
-    assert engine._config["trading"]["max_daily_loss_rupees"] == 2500
-    base = {"trade_date": engine._today(), "trades_taken": 1, "consecutive_losses": 1,
-            "daily_loss_premium_points": 20.0, "last_stop_at": None, "last_trade_at": None}
-    engine.sync_daily_state({**base, "daily_loss_rupees": 2499.0})
-    assert "MAX_DAILY_LOSS_REACHED" not in engine.evaluate(_ctx()).blocks
-    engine.sync_daily_state({**base, "daily_loss_rupees": 2500.0})
-    result = engine.evaluate(_ctx())
-    assert "MAX_DAILY_LOSS_REACHED" in result.blocks and any("2,500" in r for r in result.reasons)
+    assert "trading" not in engine._config
+    engine.sync_daily_state({"trade_date": engine._today(), "trades_taken": 1, "consecutive_losses": 1,
+                             "daily_loss_premium_points": 20.0, "daily_loss_rupees": 25000.0,
+                             "last_stop_at": None, "last_trade_at": None})
+    assert not PERSONAL & set(engine.evaluate(_ctx()).blocks)
 
 
 def test_non_object_tracker_payload_fails_closed():
-    """Codex re-review of T-020: list/string/number JSON must not crash the analysis."""
+    """Codex re-review of T-020: list/string/number JSON must not crash the analysis (meter reads unavailable)."""
     engine = RiskEngine()
     for payload in ([], "x", 3, None):
         engine.sync_daily_state(payload)
-        assert "DAILY_RISK_STATE_UNAVAILABLE" in engine.evaluate(_ctx()).blocks
+        assert engine.risk_today()["available"] is False and not PERSONAL & set(engine.evaluate(_ctx()).blocks)

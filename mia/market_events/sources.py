@@ -18,7 +18,17 @@ from urllib.parse import urlsplit
 
 import httpx
 
+import market_schedule
 from market_events.store import IST
+
+
+def _expiry_hhmm(day: str) -> str:
+    """Expiry instant shown on the calendar, from config/session_schedule.yaml (T-360); '' when no era covers it."""
+    try:
+        t = market_schedule.load().index_option_expiry_instant(date.fromisoformat(day))
+    except ValueError:
+        return ""
+    return t.strftime("%H:%M") if t else ""
 
 RETRY_STATUS = {401, 403, 429, 500, 502, 503, 504}
 
@@ -300,7 +310,7 @@ def kite_expiry_events(catalogue: dict, underlyings: Iterable[str], *, source_ur
         name = str(row.get("name") or "").upper()
         if name in wanted and row.get("expiry"):
             seen.add((name, str(row["expiry"])[:10]))
-    return [{"event_type": "EXPIRY", "symbol": name, "date": day, "time": "15:30", "title": f"{name} options expiry",
+    return [{"event_type": "EXPIRY", "symbol": name, "date": day, "time": _expiry_hhmm(day), "title": f"{name} options expiry",
              "source_url": source_url, "known_at": known.isoformat(), "fetched_at": fetched_at.isoformat(),
              "source": "kite_expiries", "details": {"segment": "NFO-OPT"}}
             for name, day in sorted(seen, key=lambda item: (item[1], item[0]))]

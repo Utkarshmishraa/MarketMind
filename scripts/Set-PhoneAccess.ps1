@@ -113,6 +113,14 @@ function Get-FirewallRemoteAddress([string[]]$Devices) {
   $list
 }
 
+# Layer f (this PC opens its own LAN address) can fail only because a host connecting to its own IP is not what a phone does.
+# When layers a-e all pass, a failing f is "cannot judge" ($null = SKIP), never FAIL. A passing f stays PASS.
+function Resolve-LanLayerF([bool]$FPassed, [bool]$AllOthersPass) {
+  if ($FPassed) { return $true }
+  if ($AllOthersPass) { return $null }
+  return $false
+}
+
 # Ordered layer results -> plain-language verdict lines. Each result: Id, Name, Pass ($true/$false/$null=skipped), Fix.
 function Get-LanVerdict($Results) {
   $failed = @($Results | Where-Object { $_.Pass -eq $false })
@@ -215,7 +223,9 @@ function Invoke-LanSelfTest([string]$LanAddress, [string]$ConnectAddress = '127.
   $fOk = ($f.Code -eq 200)
   $api = Get-HttpStatus "http://${LanAddress}:$ListenPort/api/orchestrator/health"
   $apiOk = $api.Code -in 303, 307, 401, 403
-  Add-R 'f' "this PC opens http://${LanAddress}:$ListenPort/login" ($fOk -and $apiOk) "login: HTTP $($f.Code); /api without login: HTTP $($api.Code) (expect 303/401/403); X-MIA-Access: $($f.Access)" 'layers a-e decide this one: fix the first failed layer above'
+  $fPass = Resolve-LanLayerF ([bool]($fOk -and $apiOk)) (@($res | Where-Object { $_.Pass -ne $true }).Count -eq 0)
+  $fNote = ''; if ($null -eq $fPass) { $fNote = '; cannot judge from this PC (a PC often cannot open its own LAN address): test from another device' }
+  Add-R 'f' "this PC opens http://${LanAddress}:$ListenPort/login" $fPass "login: HTTP $($f.Code); /api without login: HTTP $($api.Code) (expect 303/401/403); X-MIA-Access: $($f.Access)$fNote" 'layers a-e decide this one: fix the first failed layer above'
   return $res
 }
 

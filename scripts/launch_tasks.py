@@ -24,6 +24,8 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 import mm_policy  # noqa: E402
 
 IST = ZoneInfo("Asia/Kolkata")
+# T-360: intentionally fixed OPERATIONS windows (when a late launch still starts a unit), not exchange timings: the
+# recorder stops itself at 15:35 and new alerts end at 15:15, so these do not follow config/session_schedule.yaml.
 RECORDER_FROM, RECORDER_TO = "08:50", "15:30"
 BAN_LIST_TO = "15:30"
 PREOPEN_FROM, PREOPEN_TO = "08:30", "15:30"

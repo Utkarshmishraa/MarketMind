@@ -238,9 +238,15 @@ export function computeTotals(items) {
   const rs = rows.filter(t => isNum(t.r_multiple));
   const wins = pnl.filter(t => Number(t.net_pnl) > 0).length;
   const worst = pnl.reduce((w, t) => (w == null || Number(t.net_pnl) < Number(w.net_pnl) ? t : w), null);
+  const gross = rows.filter(t => isNum(t.gross_pnl));
+  const charged = rows.filter(t => isNum(t.costs?.total ?? t.costs));
   return {
     count: rows.length,
     priced: pnl.length,
+    // gross and charges over the rows that have them; net = Σ net of rows with known charges (counts shown)
+    gross: gross.length ? gross.reduce((s, t) => s + Number(t.gross_pnl), 0) : null,
+    grossCount: gross.length,
+    charges: charged.length ? charged.reduce((s, t) => s + Number(t.costs?.total ?? t.costs), 0) : null,
     winRate: pnl.length ? (wins / pnl.length) * 100 : null,
     net: pnl.length ? pnl.reduce((s, t) => s + Number(t.net_pnl), 0) : null,
     avgR: rs.length ? rs.reduce((s, t) => s + Number(t.r_multiple), 0) / rs.length : null,
@@ -334,4 +340,48 @@ export function eventName(type) {
   if (!type) return DASH;
   const words = String(type).toLowerCase().replace(/_+/g, ' ').trim();
   return words ? words.charAt(0).toUpperCase() + words.slice(1) : DASH;
+}
+
+// ── 6 Oct feedback: outcome wording, charges hover, the user's own stop, analytics (T-353) ─────────────────────
+// Outcome codes from the Tracker in words. NO_STOP_RECORDED (formerly NO_LEVELS) says no stop was recorded, never a
+// made-up level; the reason comes from the Tracker unchanged.
+const OUTCOME_WORDS = { T1_BEFORE_STOP: 'T1 before stop', STOP_FIRST: 'Stop first', NEITHER: 'Neither level hit',
+  NO_STOP_RECORDED: 'No stop set', NO_LEVELS: 'No stop set' };
+export function outcomeLabel(t = {}) {
+  const code = t.outcome;
+  if (!code) return { label: DASH, title: undefined, noStop: false };
+  const noStop = code === 'NO_STOP_RECORDED' || code === 'NO_LEVELS';
+  const src = t.stop_source === 'USER' ? ' (your stop)' : t.stop_source === 'MIA_RULE' ? ' (MIA rule stop)' : '';
+  return { label: `${OUTCOME_WORDS[code] || eventName(code)}${noStop ? '' : src}`, noStop,
+    title: noStop ? `No stop was recorded for this trade${t.no_stop_reason ? `: ${t.no_stop_reason}` : ''}. R is unknown. Set your own stop on an open position (Open positions → expand → "Set my stop").` : undefined };
+}
+
+const CHARGE_ROWS = [['brokerage', 'Brokerage'], ['stt', 'STT'], ['exchange', 'Exchange txn'], ['sebi', 'SEBI'],
+  ['ipft', 'IPFT'], ['stamp_duty', 'Stamp duty'], ['gst', 'GST'], ['dp', 'DP']];
+// Hover text for a charges breakdown ({brokerage, stt, ...total, orders}); every part shown adds up to the total.
+export function chargesTitle(c) {
+  if (!c || !isNum(c.total)) return c?.reason ? `Charges unknown: ${c.reason}` : 'Charges unknown';
+  const lines = CHARGE_ROWS.filter(([k]) => isNum(c[k]) && (Number(c[k]) !== 0 || k === 'brokerage'))
+    .map(([k, label]) => `${label}: ${fmtRupees(c[k], { signed: false })}${k === 'brokerage' && isNum(c.orders) ? ` (${c.orders} order${Number(c.orders) === 1 ? '' : 's'}${c.orders_basis === 'ASSUMED_ONE_ORDER_PER_SIDE' ? ', assumed 1 per side' : ''})` : ''}`);
+  return [...lines, `Total: ${fmtRupees(c.total, { signed: false })}`, 'config/costs.yaml (zerodha.com/charges); no slippage on real fills'].join('\n');
+}
+
+// A metric object from the analytics API ({value, n, reason, min_n, ci95}) -> display text. Never a number without n.
+export function metricText(m, fmt = v => String(v)) {
+  if (!m || typeof m !== 'object') return { value: DASH, note: 'no data' };
+  if (m.reason === 'LOW_SAMPLE') return { value: DASH, note: `needs n ≥ ${m.min_n} (have ${m.n ?? 0})`, low: true };
+  if (!isNum(m.value)) return { value: DASH, note: m.reason ? String(m.reason).replace(/_/g, ' ').toLowerCase() : `n=${m.n ?? 0}` };
+  return { value: fmt(Number(m.value)), note: `n=${m.n}` };
+}
+export const fmtRate = v => (isNum(v) ? `${Math.round(Number(v) * 100)}%` : DASH);
+
+export async function getPersonalAnalytics(period = 'month', fetcher) {
+  const q = new URLSearchParams({ period });
+  return call(fetcher, `${trackerBaseUrl()}/api/tracker/analytics?${q}`, undefined, 'Trade Tracker');
+}
+
+// The user's own stop for an OPEN position (used for R and the outcome only; not the MIA rule stop, no alert).
+export async function setPersonalStop(id, stop, fetcher) {
+  return call(fetcher, `${trackerBaseUrl()}/api/tracker/personal/positions/${encodeURIComponent(id)}/plan`,
+    { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ stop: Number(stop) }) }, 'Trade Tracker');
 }

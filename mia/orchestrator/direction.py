@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, field, replace
 from datetime import datetime, timezone
 
 from orchestrator.contracts import DirectionBias, MarketRegime
@@ -19,6 +19,8 @@ class DirectionEvidence:
     regime: str
     reasons: list[str]
     block_reasons: list[str]
+    # T-364 (D-002): evidence that could not be computed, stated explicitly (never scored, never redistributed).
+    unavailable_factors: list[str] = field(default_factory=list)
 
 
 # Weights excluding OI (15%), redistributed proportionally.
@@ -66,7 +68,24 @@ def _strength(winning_score: float, margin: float) -> str:
     return "WEAK"
 
 
-def determine_direction(
+def vwap_unavailable_note() -> str:
+    """T-364 (D-002, audit A-001/C-002/H-005): the NIFTY 50 index has no traded volume, so VWAP is UNAVAILABLE. Its
+    weight is NOT redistributed to the other factors: the CE/PE scores keep their documented scale and the attainable
+    maximum is lower. Thresholds (55 / 15 margin) are unchanged; this is disclosed, not tuned."""
+    weight = _W["VWAP"]
+    return (f"VWAP: UNAVAILABLE (index has no traded volume); its weight {weight:.1f} of 100 is not scored and not "
+            f"redistributed, so the attainable directional score is {100 - weight:.1f}")
+
+
+def determine_direction(regime_evidence: RegimeEvidence, close: float, vwap: float | None, *args,
+                        **kwargs) -> DirectionEvidence:
+    evidence = _determine_direction(regime_evidence, close, vwap, *args, **kwargs)
+    if vwap is None or vwap <= 0:
+        return replace(evidence, unavailable_factors=[vwap_unavailable_note()])
+    return evidence
+
+
+def _determine_direction(
     regime_evidence: RegimeEvidence,
     close: float,
     vwap: float | None,

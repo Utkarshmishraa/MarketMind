@@ -7,7 +7,16 @@ import pytest
 
 from orchestrator import risk_budget as rb
 
-RISK = {"trading": {"max_risk_per_trade_rupees": 1500, "max_daily_loss_rupees": 2500}}
+RISK = {}   # T-362 / D-006: risk.yaml holds no personal limit; the ceilings below are the ADVISORY guardrails
+GUARD_ON = {"enabled": True, "per_trade_loss_rupees": 1500, "daily_loss_rupees": 2500, "trades_per_day": 5,
+            "cooldown_after_loss_minutes": 30}
+
+
+@pytest.fixture(autouse=True)
+def advisory_guardrails_on(monkeypatch):
+    """These display tests use the user's guardrail values as the advisory ceilings (switched on for the test)."""
+    from orchestrator import guardrails
+    monkeypatch.setattr(guardrails, "load", lambda path=None: dict(GUARD_ON))
 CFG = {"max_capital_per_trade_pct": 100, "max_capital_per_trade_pct_max": 100, "risk_pct": 1.0, "risk_pct_min": 0.5, "risk_pct_max": 2.0, "daily_limit_r": 3, "confirmed_by_user": False,
        "allowance": {"include_costs": False, "include_slippage": False},
        "expectancy": {"wilson_z": 1.96, "kelly_fraction": 0.25}}
@@ -27,7 +36,15 @@ def test_effective_is_the_lower_of_calculated_and_ceiling():
     assert b["one_r"] == 1000 and b["daily_limit_rupees"] == 3000
     assert b["effective_per_trade"] == 1000 and b["effective_daily"] == 2500
     b = rb.build_budget(CFG, RISK, 500000, "MANUAL")      # 1R = 5000: the ceiling binds
-    assert b["effective_per_trade"] == 1500 and any("ceiling binds" in n for n in b["notes"])
+    assert b["effective_per_trade"] == 1500 and any("guardrail is the lower" in n for n in b["notes"])
+    assert b["ceilings"]["enforcement"] == "ADVISORY" and b["ceilings"]["source"] == "config/guardrails.yaml"
+
+
+def test_guardrails_off_means_no_ceiling_and_the_calculated_value_alone(monkeypatch):
+    from orchestrator import guardrails
+    monkeypatch.setattr(guardrails, "load", lambda path=None: {"enabled": False})
+    b = rb.build_budget(CFG, RISK, 500000, "MANUAL")
+    assert b["ceilings"]["per_trade"] is None and b["effective_per_trade"] == 5000
 
 
 def test_risk_pct_clamped_and_noted():
@@ -163,7 +180,7 @@ def test_item_sizing_option_card_shows_lots_by_risk_capital_and_binding():
     assert s["unit"] == "lots" and s["information_only"] and s["enforced"] is False
     assert s["lots_that_fit_by_risk"] == 3 and s["lots_that_fit_by_capital"] == 8    # 1500//500, 40000//5000
     assert s["binding"] == "ceiling" and s["one_lot_notional"] == 5000.0 and s["fit"] == "FITS"
-    assert "ceilings still decide" in s["decides"]
+    assert "advisory" in s["decides"]
 
 
 def test_item_sizing_does_not_fit_has_a_reason_and_unknown_equity_gives_nulls():

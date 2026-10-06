@@ -21,6 +21,8 @@ if [ -f "$MAINT" ]; then
   rm -f "$MAINT"; echo "maintenance flag older than 2 h removed; healing resumed"
 fi
 ist_hm=$(TZ=Asia/Kolkata date +%H%M); ist_dow=$(TZ=Asia/Kolkata date +%u)
+in_session=0
+in_market_session "$ist_hm" "$(TZ=Asia/Kolkata date +%F)" "$ist_dow" && in_session=1   # T-374 (M-008)
 
 log() { echo "$*"; }
 redact() {
@@ -99,6 +101,14 @@ for check in "${CHECKS[@]}"; do
   state="$(systemctl is-active "$unit" 2>/dev/null)"
   # F-01-06: activating/deactivating are transitions (a deliberate stop/restart); systemd ends a stuck one itself.
   if [ "$state" != active ] && [ "$state" != activating ] && [ "$state" != deactivating ]; then
+    # T-374 (M-008): inside the market session even a dead process must stay dead for FAIL_LIMIT consecutive minutes
+    # (health down AND process absent) before a restart; outside the session it is healed at once as before.
+    if [ "$in_session" = 1 ]; then
+      fails=$(( $(cat "$STATE/$unit.fails" 2>/dev/null || echo 0) + 1 )); echo "$fails" > "$STATE/$unit.fails"
+      summary+=("$unit=$state($fails/$FAIL_LIMIT)"); is_required "$unit" && required_bad+=("$unit")
+      if [ "$fails" -ge "$FAIL_LIMIT" ]; then rm -f "$STATE/$unit.fails"; heal "$unit" "service is $state and health is down for $FAIL_LIMIT minutes (in session)"; fi
+      continue
+    fi
     heal "$unit" "service is $state"; summary+=("$unit=$state"); is_required "$unit" && required_bad+=("$unit"); continue
   fi
   code="$(probe "$url" "$hdr" 10)"
@@ -107,7 +117,19 @@ for check in "${CHECKS[@]}"; do
   fails=$(( $(cat "$STATE/$unit.fails" 2>/dev/null || echo 0) + 1 )); echo "$fails" > "$STATE/$unit.fails"
   what="HTTP $code"; [ "$code" = 599 ] && what="NOT READY (health says ready=false: failed worker or unwritable database)"
   summary+=("$unit=$([ "$code" = 599 ] && echo notready || echo "http$code")($fails/$FAIL_LIMIT)")
-  if [ "$fails" -ge "$FAIL_LIMIT" ]; then rm -f "$STATE/$unit.fails"; heal "$unit" "health check: $what for $FAIL_LIMIT minutes"; fi
+  if [ "$fails" -ge "$FAIL_LIMIT" ]; then
+    if [ "$in_session" = 1 ]; then
+      # T-374 (M-008): the process is present: a slow or failing health answer in market hours is reported, never a
+      # restart (a restart discards the live in-memory state). Report once an hour; the process is healed only if it dies.
+      if [ ! -f "$STATE/$unit.session-hold" ] || [ $((now - $(cat "$STATE/$unit.session-hold"))) -ge 3600 ]; then
+        echo "$now" > "$STATE/$unit.session-hold"
+        incident "$unit" session-hold "health check: $what for $fails minutes, but the process is running and the market session is open: NOT restarting (restart only if the process is absent)."
+      fi
+      log "session-hold $unit: $what (no restart in market hours while the process runs)"
+    else
+      rm -f "$STATE/$unit.fails"; heal "$unit" "health check: $what for $FAIL_LIMIT minutes"
+    fi
+  fi
 done
 
 # ── Advisories (report once per window, never restart) ───────────────────────

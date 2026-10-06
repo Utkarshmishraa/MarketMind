@@ -57,7 +57,7 @@ def price_features(signal: Signal, prev: DailyContext | None, today_known: list[
     """Breakout strength, volume, VWAP distance, gap and return since the previous close (direction-signed)."""
     out = dict.fromkeys(("breakout_strength_atr", "volume_pace", "recent_volume_ratio", "vwap_distance_atr",
                          "gap_atr", "ret_since_prev_close_pct", "spot"))
-    if prev is None or not today_known or prev.atr <= 0:
+    if prev is None or not today_known or prev.atr is None or prev.atr <= 0:
         return out
     d, atr, last = signal.direction, prev.atr, today_known[-1]
     level = signal.level if signal.level else (prev.high if d > 0 else prev.low)
@@ -94,7 +94,7 @@ def option_features(signal: Signal, option_known: list[Bar], spot: float | None,
     if option_known and spot:
         premium = option_known[-1].close
         out["premium"] = premium
-        years = (datetime.combine(expiry, time(15, 30), IST) - signal.at).total_seconds() / (365 * 86400)
+        years = (datetime.combine(expiry, time(15, 30), IST) - signal.at).total_seconds() / (365 * 86400)   # T-360: option expiry settles at 15:30, not the cash close
         out["option_iv"] = implied_vol(premium, spot, strike, years, config["features"]["risk_free_rate"],
                                        contract.get("option_type") or ("CE" if signal.direction > 0 else "PE"))
     return out

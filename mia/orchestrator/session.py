@@ -12,45 +12,79 @@ from zoneinfo import ZoneInfo
 import json
 from pathlib import Path
 
+import market_schedule
+
 IST = ZoneInfo("Asia/Kolkata")
 UTC = ZoneInfo("UTC")
 
 
 class MarketSession(StrEnum):
-    PRE_MARKET = "PRE_MARKET"      # 09:00–09:14
-    OPENING = "OPENING"            # 09:15–09:29
-    ACTIVE = "ACTIVE"              # 09:30–14:59
-    LATE_SESSION = "LATE_SESSION"  # 15:00–15:19
-    CLOSING = "CLOSING"            # 15:20–15:29
-    POST_MARKET = "POST_MARKET"    # 15:30+
+    # Boundaries come from config/session_schedule.yaml for the day's era (T-360). "close" below is the
+    # continuous close of the published index (NIFTY decisions): 15:30 before 3 Aug 2026, 15:15 from then on.
+    PRE_MARKET = "PRE_MARKET"      # pre-open start .. open
+    OPENING = "OPENING"            # open .. open+15 min
+    ACTIVE = "ACTIVE"              # open+15 .. close-30
+    LATE_SESSION = "LATE_SESSION"  # close-30 .. close-10
+    CLOSING = "CLOSING"            # close-10 .. close
+    CLOSING_AUCTION = "CLOSING_AUCTION"  # close .. F&O close (CAS era 15:15-15:40: index frozen, derivatives trade;
+                                         # in no decision LIVE set, so no NEW decisions)
+    POST_MARKET = "POST_MARKET"    # F&O close onwards
     CLOSED = "CLOSED"              # outside market hours / weekend
     HOLIDAY = "HOLIDAY"            # exchange holiday (stub — detect from config later)
     UNKNOWN = "UNKNOWN"
 
 
-_SESSION_BOUNDARIES: tuple[tuple[time, MarketSession], ...] = (
-    (time(9, 0),  MarketSession.PRE_MARKET),
-    (time(9, 15), MarketSession.OPENING),
-    (time(9, 30), MarketSession.ACTIVE),
-    (time(15, 0), MarketSession.LATE_SESSION),
-    (time(15, 20), MarketSession.CLOSING),
-    (time(15, 30), MarketSession.POST_MARKET),
-)
+# Offsets (policy, not exchange facts) applied to the scheduled times of the day's era. Before 3 Aug 2026 they give
+# exactly the old fixed table 09:00 / 09:15 / 09:30 / 15:00 / 15:20 / 15:30.
+_OPENING_MINUTES = 15
+_LATE_BEFORE_CLOSE = 30
+_CLOSING_BEFORE_CLOSE = 10
+_DECISION_SEGMENT = "INDEX"
+
+
+def _shift(day: date, t: time, minutes: int) -> time:
+    return (datetime.combine(day, t) + timedelta(minutes=minutes)).time()
+
+
+def session_boundaries(schedule: "market_schedule.Schedule", day: date) -> tuple[tuple[time, MarketSession], ...] | None:
+    """Phase boundaries for ``day`` from the schedule; None when no era covers the day (fail closed: UNKNOWN)."""
+    window = schedule.window(day, _DECISION_SEGMENT)
+    fo_close = schedule.close_time(day, "FO")
+    if window is None or fo_close is None:
+        return None
+    open_, close = window
+    pre = schedule.window(day, "CM_CAS", "preopen")
+    out = [(pre[0] if pre else open_, MarketSession.PRE_MARKET), (open_, MarketSession.OPENING),
+           (_shift(day, open_, _OPENING_MINUTES), MarketSession.ACTIVE),
+           (_shift(day, close, -_LATE_BEFORE_CLOSE), MarketSession.LATE_SESSION),
+           (_shift(day, close, -_CLOSING_BEFORE_CLOSE), MarketSession.CLOSING)]
+    if fo_close > close:
+        out.append((close, MarketSession.CLOSING_AUCTION))
+    out.append((fo_close, MarketSession.POST_MARKET))
+    return tuple(out)
 
 # 105 minutes from session open = 09:15 + 1h45m = 11:00
 _EXPIRY_CAUTION_END = time(11, 0)
 
 
 class MarketSessionEngine:
-    def __init__(self, calendar_path: Path | None = None):
+    def __init__(self, calendar_path: Path | None = None, schedule_path: Path | None = None):
         path = calendar_path or Path(__file__).resolve().parents[1] / 'config' / 'market_calendar.json'
         try:
             self.calendar = json.loads(path.read_text(encoding='utf-8'))
         except (OSError, ValueError):
             self.calendar = {}
+        # T-360: session timings from the shared effective-dated schedule (the same file every service reads).
+        self.schedule = market_schedule.load(schedule_path, calendar_path=path)
 
     def calendar_verified(self, day: date) -> bool:
-        return self.calendar.get('year') == day.year and bool(self.calendar.get('sources'))
+        """Holiday year verified AND a verified schedule era covers the day (otherwise UNVERIFIED: no new alerts)."""
+        return (self.calendar.get('year') == day.year and bool(self.calendar.get('sources'))
+                and self.schedule.status(day).verified)
+
+    def schedule_status(self, now: datetime | None = None) -> dict:
+        """Health/status block: today's schedule state, era, sources and whether new alerts may be created."""
+        return self.schedule.health(self._now_ist(now))
 
     def _to_ist(self, dt: datetime) -> datetime:
         if dt.tzinfo is None or dt.utcoffset() is None:
@@ -74,23 +108,29 @@ class MarketSessionEngine:
             return MarketSession.CLOSED
 
         t = dt_ist.time()
+        boundaries = session_boundaries(self.schedule, dt_ist.date())
+        if boundaries is None:
+            return MarketSession.UNKNOWN
 
-        if t < _SESSION_BOUNDARIES[0][0]:
+        if t < boundaries[0][0]:
             return MarketSession.CLOSED
 
         result = MarketSession.CLOSED
-        for boundary_time, session in _SESSION_BOUNDARIES:
+        for boundary_time, session in boundaries:
             if t >= boundary_time:
                 result = session
 
         return result
 
     def is_trading_active(self, now: datetime | None = None) -> bool:
+        """Some instrument MIA follows is trading (derivatives trade through the closing auction). New decisions
+        use their own LIVE sets, which exclude CLOSING_AUCTION."""
         return self.current_session(now) in (
             MarketSession.OPENING,
             MarketSession.ACTIVE,
             MarketSession.LATE_SESSION,
             MarketSession.CLOSING,
+            MarketSession.CLOSING_AUCTION,
         )
 
     def is_market_open_today(self, date: date | None = None) -> bool:
@@ -99,13 +139,23 @@ class MarketSessionEngine:
             and d.isoformat() not in self.calendar.get('holidays', [])
             and d.isoformat() not in self.calendar.get('special_sessions_pending_times', []))
 
+    def _scheduled(self, d: date, t: time | None) -> datetime:
+        if t is None:
+            raise ValueError(f'no session schedule row covers {d.isoformat()}')
+        return datetime.combine(d, t, IST).astimezone(UTC)
+
     def session_open_time(self, date: date | None = None) -> datetime:
         d = date if date is not None else self._now_ist().date()
-        return datetime(d.year, d.month, d.day, 9, 15, tzinfo=IST).astimezone(UTC)
+        return self._scheduled(d, self.schedule.open_time(d, _DECISION_SEGMENT))
 
-    def session_close_time(self, date: date | None = None) -> datetime:
+    def session_close_time(self, date: date | None = None, segment: str = _DECISION_SEGMENT) -> datetime:
+        """Continuous close of ``segment`` (default: the published index the decisions use) from the schedule."""
         d = date if date is not None else self._now_ist().date()
-        return datetime(d.year, d.month, d.day, 15, 30, tzinfo=IST).astimezone(UTC)
+        return self._scheduled(d, self.schedule.close_time(d, segment))
+
+    def derivatives_close_time(self, date: date | None = None) -> datetime:
+        d = date if date is not None else self._now_ist().date()
+        return self._scheduled(d, self.schedule.close_time(d, "FO"))
 
     def minutes_to_close(self, now: datetime | None = None) -> float | None:
         dt_ist = self._now_ist(now)
@@ -115,6 +165,7 @@ class MarketSessionEngine:
             MarketSession.HOLIDAY,
             MarketSession.UNKNOWN,
             MarketSession.PRE_MARKET,
+            MarketSession.CLOSING_AUCTION,
             MarketSession.POST_MARKET,
         ):
             return None
@@ -131,4 +182,5 @@ class MarketSessionEngine:
         if expiry_date is None or dt_ist.date() != expiry_date:
             return False
         t = dt_ist.time()
-        return time(9, 15) <= t < _EXPIRY_CAUTION_END
+        open_ = self.schedule.open_time(dt_ist.date(), _DECISION_SEGMENT) or time(9, 15)
+        return open_ <= t < _EXPIRY_CAUTION_END

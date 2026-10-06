@@ -5,9 +5,13 @@ from orchestrator.release import sample_availability, strategy_validation
 
 
 def test_samples_blocked_through_market_close():
-    for hour, minute in [(9, 0), (9, 15), (10, 0), (15, 20), (15, 29)]:
+    # T-360: blocked until the F&O close of the day's schedule era (15:40 since 3 Aug 2026: derivatives trade through
+    # the closing auction), 15:30 before.
+    for hour, minute in [(9, 0), (9, 15), (10, 0), (15, 20), (15, 29), (15, 30), (15, 39)]:
         assert not sample_availability(datetime(2026, 10, 1, hour, minute, tzinfo=ZoneInfo('Asia/Kolkata')))['enabled']
-    assert sample_availability(datetime(2026, 10, 1, 15, 30, tzinfo=ZoneInfo('Asia/Kolkata')))['enabled']
+    assert sample_availability(datetime(2026, 10, 1, 15, 40, tzinfo=ZoneInfo('Asia/Kolkata')))['enabled']
+    assert not sample_availability(datetime(2026, 7, 30, 15, 29, tzinfo=ZoneInfo('Asia/Kolkata')))['enabled']
+    assert sample_availability(datetime(2026, 7, 30, 15, 30, tzinfo=ZoneInfo('Asia/Kolkata')))['enabled']
 
 
 def test_holiday_sample_allowed_unknown_calendar_blocked():

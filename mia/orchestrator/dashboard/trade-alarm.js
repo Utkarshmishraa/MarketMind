@@ -9,7 +9,7 @@
   const acknowledge=document.createElement('button');acknowledge.className='btn';acknowledge.textContent='Acknowledge / stop sound';
   panel.append(message,acknowledge);
   document.getElementById('app').querySelector('.topbar')?.after(panel);
-  document.getElementById('refresh-btn')?.before(enable);
+  { const tools=document.querySelector('.topbar-tools'); if(tools) tools.appendChild(enable); else document.getElementById('refresh-btn')?.before(enable); }   // R-101: sound lives on header row 2
   let audio=null,enabled=false,timer=null,busy=false;
   const pending=new Map();let acknowledged=new Set();
   try{acknowledged=new Set(JSON.parse(localStorage.getItem('acknowledged-trade-events')||'[]'));}catch{}

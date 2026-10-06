@@ -58,6 +58,9 @@ def chain_fixture():
 def cfg(**over):
     c = og.load_config()
     c["events"] = []
+    c["model"] = {**c["model"], "risk_free_rate": 0.065}   # T-377: the hand-computed oracle values below use 6.5 % (shipped rate is now 5.2 %)
+    # T-362 / D-006: the rupee budget is the ADVISORY guardrails (off by default); these tests show it switched on
+    c["risk"] = {"max_risk_per_trade_rupees": 1500, "max_daily_loss_rupees": 2500}
     c.update(over)
     return c
 

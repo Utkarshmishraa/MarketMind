@@ -174,10 +174,10 @@ function picks() {
       assert.equal(rows.length, 8);
       const st = Object.fromEntries(rows.map(([c, l]) => [l, c]));
       assert.equal(st['Reward : risk clears the minimum'], 'is-pass');
-      assert.equal(st['Stop risk is within the per-trade limit'], 'is-pass');
+      assert.equal(st['Stop risk is within the per-trade amount you set'], 'is-pass');
       assert.equal(st['Quote is OK'], 'is-pass');
       assert.equal(st['At least one lot fits'], 'is-pass');
-      assert.equal(st['Backtest evidence is present'], 'is-unknown', 'no backtest block on the card means unknown, not pass');
+      assert.equal(st['Backtest result is not negative after costs (n at least the minimum)'], 'is-unknown', 'no backtest block on the card means unknown, not pass');
       assert.equal(st['Not in the F&O ban list'], 'is-unknown');
       assert.match(await pop.textContent(), /never blocks or approves anything/);
       assert.equal(await pop.locator('button').count(), 0, 'the checklist has no action button');

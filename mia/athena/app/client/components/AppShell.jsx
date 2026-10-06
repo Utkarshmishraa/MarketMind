@@ -4,9 +4,12 @@ import Link from 'next/link';
 import { usePathname } from 'next/navigation';
 import {useCallback, useEffect, useRef, useState} from 'react';
 import CardGuide from './CardGuide';
+import HeaderStatus from './HeaderStatus';
 
 import { AIAD_URL } from '@/lib/aiad';
 
+// Layered header (user 6 Oct, UI review): layer 1 = brand, navigation, More, density, Log out; layer 2 = HeaderStatus
+// (status strip); layer 3 = page tabs, only on pages that have them (SectionDeck). Each layer is one slim line.
 // Top header navigation (user 6 Oct, after the first live session): the left rail is gone so pages use the full width.
 // Primary links sit in the bar; rarely used ones live under "More". Everything collapses into a menu on narrow screens.
 const PRIMARY_GROUPS = [
@@ -37,6 +40,21 @@ const MORE_ITEMS = [
   { href: AIAD_URL, label: 'AI & Data (AIAD) ↗', external: true, localOnly: true },
 ];
 
+// Pages reached outside the bar (links, redirects); the status strip names the page once, so pages carry no visible title.
+const OTHER_PAGES = {
+  '/': 'Dashboard', '/audit': 'Audit', '/ledger-maintenance': 'Ledger maintenance', '/fno': 'F&O', '/signals': 'Signals',
+  '/analysis': 'Analysis', '/chat': 'Chat',
+};
+
+/** The one page name shown in the header (layer 2). */
+export function pageNameFor(pathname) {
+  const all = [...PRIMARY_GROUPS.flat(), ...MORE_ITEMS].filter((item) => !item.external);
+  const exact = all.find((item) => item.href === pathname);
+  if (exact) return exact.label;
+  const prefix = all.find((item) => pathname && pathname.startsWith(`${item.href}/`));
+  return prefix ? prefix.label : OTHER_PAGES[pathname] || '';
+}
+
 const DENSITY_KEY = 'athena.density';   // UI preference only (comfort | compact); nothing sensitive
 const visible = (items, local) => items.filter((item) => !item.localOnly || local);
 
@@ -50,23 +68,12 @@ function NavLink({item, active, className, onNavigate}) {
   );
 }
 
-// Weekday clock in IST only; exchange holidays are not known here, so this never claims the market is open.
-function sessionChip(now = new Date()) {
-  const parts = Object.fromEntries(new Intl.DateTimeFormat('en-GB', {timeZone: 'Asia/Kolkata', weekday: 'short', hour: '2-digit', minute: '2-digit', hourCycle: 'h23'})
-    .formatToParts(now).map((p) => [p.type, p.value]));
-  const minutes = Number(parts.hour) * 60 + Number(parts.minute);
-  if (['Sat', 'Sun'].includes(parts.weekday)) return 'Weekend';
-  if (minutes >= 555 && minutes < 930) return 'Session hours';
-  return minutes < 555 ? 'Pre-open' : 'After close';
-}
-
 export default function AppShell({ children }) {
   const pathname = usePathname();
   const [local,setLocal]=useState(null);   // null until known: no Log out flash on this PC
   const [menuOpen, setMenuOpen] = useState(false);   // phone / narrow hamburger
   const [moreOpen, setMoreOpen] = useState(false);   // "More" dropdown on wide screens
   const [density, setDensity] = useState('comfort');
-  const [session, setSession] = useState('');
   const moreRef = useRef(null);
   const headerRef = useRef(null);
 
@@ -77,11 +84,6 @@ export default function AppShell({ children }) {
     if (stored === 'compact' || stored === 'comfort') setDensity(stored);
   }, []);
   useEffect(() => { document.documentElement.dataset.density = density; }, [density]);
-  useEffect(() => {
-    setSession(sessionChip());
-    const timer = setInterval(() => setSession(sessionChip()), 60000);
-    return () => clearInterval(timer);
-  }, []);
   // A page change closes any open menu.
   useEffect(() => { setMenuOpen(false); setMoreOpen(false); }, [pathname]);
   // Esc closes menus (focus returns to the trigger); a click outside the header closes the "More" dropdown.
@@ -119,7 +121,6 @@ export default function AppShell({ children }) {
         <div className="topbar-row">
           <Link className="topbar-brand" href="/dashboard" aria-label="Athena Market Intelligence: dashboard">
             <span className="topbar-brand-name">Athena</span>
-            <span className="topbar-brand-sub">Market Intelligence</span>
           </Link>
 
           <nav className="topbar-nav" aria-label="Primary">
@@ -148,10 +149,6 @@ export default function AppShell({ children }) {
           </nav>
 
           <div className="topbar-side">
-            {session ? <span className="topbar-chip" data-chip="session" title="Weekday clock in IST; exchange holidays are not checked here">{session}</span> : null}
-            <span className="topbar-chip" data-chip="mode" title="Read-only: Athena never places orders">
-              <span aria-hidden="true" className="topbar-dot" /><span className="topbar-chip-short">Read-only</span><span className="topbar-chip-long"> · No live orders</span>
-            </span>
             <div className="density-toggle" role="group" aria-label="Display density">
               <button type="button" aria-pressed={density === 'comfort'} onClick={() => chooseDensity('comfort')} title="Larger text and spacing (default)">Comfort</button>
               <button type="button" aria-pressed={density === 'compact'} onClick={() => chooseDensity('compact')} title="Smaller text, more on screen">Compact</button>
@@ -171,9 +168,11 @@ export default function AppShell({ children }) {
                 active={pathname === item.href || false} />
             ))}
             {local === false ? <button type="button" className="mobile-link logout-link" onClick={logout}>Log out</button> : null}
-            <div className="topbar-menu-note">Read-only · No live orders{session ? ` · ${session}` : ''}</div>
+            <div className="topbar-menu-note">Read-only · No live orders</div>
           </nav>
         ) : null}
+        {/* Layer 2: status strip (page name, session, Kite, data source, the one clock, the one refresh control). */}
+        <HeaderStatus pageName={pageNameFor(pathname)} />
       </header>
 
       <div className="app-content">

@@ -108,6 +108,9 @@ for t in test-session-export test-session-report test-runtime-perms test-signal-
   [ -f "$WORK/scripts/$t.sh" ] && run "$t" "$WORK" bash "scripts/$t.sh"
 done
 
+# T-375 (N-009): can the tests fail? Informational only for now, never adds to `failed` (MUTATION_FLOOR_SKIP=1 skips it).
+[ "${MUTATION_FLOOR_SKIP:-0}" = 1 ] || [ ! -f "$WORK/scripts/mutation_floor.py" ] || echo "[INFO] $(cd "$WORK" && timeout 900 "$MIA_PY" scripts/mutation_floor.py --mia "$WORK/mia" --python "$MIA_PY" --set semantic --floor 0.5 --workers 4 2>&1 | tail -1)"
+
 if [ "${#failed[@]}" -eq 0 ]; then
   echo "RELEASE GATE PASSED for $sha — safe to push develop and main."
   exit 0

@@ -20,6 +20,8 @@ from orchestrator.ideas.series import IST, Bar
 from orchestrator.ideas.simulate import contract_payload
 
 INDEX_ROOTS = {"NIFTY", "BANKNIFTY", "FINNIFTY", "MIDCPNIFTY"}
+# T-364 (D-002): shown on index cards instead of a VWAP value; the VWAP condition is not applied to an index.
+INDEX_VWAP_NOTE = "VWAP: not available for the index (an index has no traded volume); VWAP condition not applied"
 
 
 def staged_defaults() -> dict:
@@ -28,9 +30,24 @@ def staged_defaults() -> dict:
     return dict(load_params()["staged"])
 
 
-def find_breakout_at(prev: DailyContext, bars: list[Bar], side: str, params: dict) -> tuple[datetime, float] | None:
+def is_index_symbol(symbol: str) -> bool:
+    """NIFTY / BANKNIFTY / FINNIFTY / MIDCPNIFTY (and the 'NIFTY 50' spot name): index instruments have no traded
+    volume (Kite index candles and ticks carry none), so no volume-based quantity is ever computed for them (D-002)."""
+    return symbol in INDEX_ROOTS or symbol.startswith("NIFTY")
+
+
+def find_breakout_at(prev: DailyContext, bars: list[Bar], side: str, params: dict,
+                     now: datetime | None = None) -> tuple[datetime, float] | None:
     """Immediate entry: a 5-minute close at a new session extreme beyond the previous-day level, on the VWAP
-    side, with bar volume ≥ at_volume_ratio × the session's earlier bar average. No daily-trend filter."""
+    side, with bar volume ≥ at_volume_ratio × the session's earlier bar average. No daily-trend filter.
+
+    T-361 (F-002/H-001): only COMPLETE 5-minute buckets are evaluated. A bucket is complete once its last minute
+    (start + 4 min) has closed; when that minute has no bar, once the first later bar has closed. The returned time is
+    that moment (never later than the bars it was decided on), so a pass at 10:17 can never emit an event stamped 10:20
+    and the same closed bars always give the same answer (live == replay). ``now`` (the live pass clock) additionally
+    ignores any bar that has not closed by then. No volume (VWAP undefined) fails the VWAP condition closed."""
+    if now is not None:
+        bars = [b for b in bars if b.ts + timedelta(minutes=1) <= now]
     level = prev.high if side == "CE" else prev.low
     earliest = time.fromisoformat(params["earliest"])
     buckets: dict[datetime, list[Bar]] = {}
@@ -40,23 +57,28 @@ def find_breakout_at(prev: DailyContext, bars: list[Bar], side: str, params: dic
     pv = vol = 0.0
     extreme = None
     volumes: list[float] = []
-    for start, group in ordered:
+    for position, (start, group) in enumerate(ordered):
+        end = start + timedelta(minutes=5)
+        if group[-1].ts + timedelta(minutes=1) >= end:
+            known_at = end
+        elif position + 1 < len(ordered):
+            known_at = ordered[position + 1][1][0].ts + timedelta(minutes=1)
+        else:
+            break   # the forming bucket: not decided until it is complete
         for bar in group:
             pv += (bar.high + bar.low + bar.close) / 3 * bar.volume
             vol += bar.volume
         close, volume = group[-1].close, sum(b.volume for b in group)
         high, low = max(b.high for b in group), min(b.low for b in group)
-        end = start + timedelta(minutes=5)
-        vwap = pv / vol if vol else close
+        vwap = pv / vol if vol else None   # T-364: never substitute the close for a missing VWAP
         average = sum(volumes[1:]) / len(volumes[1:]) if len(volumes) > 1 else None
         if extreme is not None and end.astimezone(IST).time() >= earliest and average:
             fresh = close > extreme if side == "CE" else close < extreme
             beyond = close > level if side == "CE" else close < level
-            vwap_ok = close >= vwap if side == "CE" else close <= vwap
+            vwap_ok = vwap is not None and (close >= vwap if side == "CE" else close <= vwap)
             if fresh and beyond and vwap_ok and volume >= params["at_volume_ratio"] * average:
-                return end, close
-        extreme = (high if extreme is None else max(extreme, high)) if side == "CE" else \
-            (low if extreme is None else min(extreme, low))
+                return known_at, close
+        extreme = (high if extreme is None else max(extreme, high)) if side == "CE" else             (low if extreme is None else min(extreme, low))
         volumes.append(volume)
     return None
 
@@ -159,12 +181,15 @@ def find_watch(symbol: str, prev: DailyContext, bars: list[Bar], side: str, para
         level = max(b.high for b in opening) if side == "CE" else min(b.low for b in opening)
     setup = StagedSetup(symbol, side, bars[0].session, round(level, 2))
     earliest, latest = time.fromisoformat(params["earliest"]), time.fromisoformat(params["latest_watch"])
+    index = is_index_symbol(symbol)
     pv = vol = 0.0
     hold_start = None
     for bar in bars:
         pv += (bar.high + bar.low + bar.close) / 3 * bar.volume
         vol += bar.volume
-        vwap = pv / vol if vol else bar.close
+        # T-364 (D-002): an index has no traded volume, so its VWAP is UNAVAILABLE (never the close). For an index the
+        # VWAP condition is simply not applied (and the card says so); for a stock a missing VWAP fails closed.
+        vwap = None if index or not vol else pv / vol
         beyond = bar.close > level if side == "CE" else bar.close < level
         if not beyond:
             hold_start = None
@@ -174,15 +199,38 @@ def find_watch(symbol: str, prev: DailyContext, bars: list[Bar], side: str, para
             setup.breakout_at = bar.ts
         local = (bar.ts + timedelta(minutes=1)).astimezone(IST).time()
         held = (bar.ts - hold_start).total_seconds() / 60 + 1 >= params["watch_hold_minutes"]
-        vwap_ok = not params["require_vwap_side"] or (bar.close >= vwap if side == "CE" else bar.close <= vwap)
+        if index or not params["require_vwap_side"]:
+            vwap_ok = True
+        else:
+            vwap_ok = vwap is not None and (bar.close >= vwap if side == "CE" else bar.close <= vwap)
         if held and vwap_ok and earliest <= local <= latest:
             setup.watch_at = bar.ts + timedelta(minutes=1)
             setup.spot_at_watch = bar.close
             setup.reasons = [f"{'above previous-day high' if side == 'CE' else 'below previous-day low'} {level:,.2f}"
                              f" since {hold_start.astimezone(IST):%H:%M} IST",
-                             f"{'above' if side == 'CE' else 'below'} session VWAP {vwap:,.2f}"]
+                             INDEX_VWAP_NOTE if index else
+                             f"{'above' if side == 'CE' else 'below'} session VWAP {vwap:,.2f}" if vwap is not None
+                             else "VWAP condition not applied"]
             return setup
     return None
+
+
+def first_stage(symbol: str, prev: DailyContext, bars: list[Bar], side: str, params: dict,
+                now: datetime | None = None) -> tuple[StagedSetup | None, tuple[datetime, float] | None]:
+    """The first stage of one side, decided causally (T-361 / F-013): (watch setup, None), (None, immediate entry) or
+    (None, None). The immediate "at" path is taken when its complete 5-minute bucket closed BEFORE any watchlist had
+    formed; a watchlist that forms later the same day does not erase it (replay used to look at the whole day). Both
+    finders return the first qualifying time from bars closed by then, so the answer for time t depends only on bars
+    closed by t: the live pass and the full-day replay agree. Index underlyings have no immediate path (no volume)."""
+    if now is not None:
+        bars = [b for b in bars if b.ts + timedelta(minutes=1) <= now]
+    setup = find_watch(symbol, prev, bars, side, params)
+    if is_index_symbol(symbol):
+        return setup, None
+    at_signal = find_breakout_at(prev, bars, side, params, now)
+    if at_signal is not None and (setup is None or at_signal[0] < setup.watch_at):
+        return None, at_signal
+    return setup, None
 
 
 def _five_minute_highs(bars: list[Bar]) -> list[tuple[datetime, float, float]]:
@@ -267,7 +315,7 @@ def find_approaching(prev: DailyContext, bars: list[Bar], side: str, rule: dict,
     previous-day level but within `within_atr` × ATR of it, and that window's volume is at least `volume_ratio` ×
     the session's earlier windows. Returns (time, spot, distance in ATR, volume ratio). The daily scan's
     APPROACHING rows (scan.py) use the same ATR-distance idea on daily closes; this is its intraday form."""
-    if prev.atr <= 0:
+    if prev.atr is None or prev.atr <= 0:   # T-369: ATR None = fewer than 14 daily sessions
         return None
     ce = side == "CE"
     level = prev.high if ce else prev.low
@@ -319,9 +367,13 @@ def simulate_staged(symbol: str, prev: DailyContext, bars: list[Bar], contracts:
     T-229 (RC5): an untriggered idea expires only once the session clock has passed ``staged.idea_expiry``: the
     bars reach the cut-off (replay / full sessions) or the live pass's ``now`` is at or after it. Before that the
     idea stays PENDING; an IDEA_EXPIRED stamped at a cut-off that has not arrived is never emitted."""
-    index = symbol in INDEX_ROOTS or symbol.startswith("NIFTY")
+    index = is_index_symbol(symbol)
     root = "NIFTY" if symbol == "NIFTY 50" else symbol
     ideas: list[Idea] = []
+    if now is not None:   # T-361: a live pass decides on bars closed by its clock only (never a forming minute)
+        bars = [b for b in bars if b.ts + timedelta(minutes=1) <= now]
+        raw_option_bars = option_bars
+        option_bars = lambda c: [b for b in raw_option_bars(c) if b.ts + timedelta(minutes=1) <= now]  # noqa: E731
     if not bars:
         return ideas
     timing = params.get("entry_timing") or {}
@@ -329,11 +381,10 @@ def simulate_staged(symbol: str, prev: DailyContext, bars: list[Bar], contracts:
     approaching = timing.get("approaching") or {}
     spot_by_minute = {b.ts: b for b in bars}
     for side in ("CE", "PE"):
-        setup = find_watch(symbol, prev, bars, side, params)
-        at_signal = None if index or setup is not None else find_breakout_at(prev, bars, side, params)
+        setup, at_signal = first_stage(symbol, prev, bars, side, params)
         approach = find_approaching(prev, bars, side, approaching, params) if approaching.get("enabled") else None
-        first_stage = setup.watch_at if setup else at_signal[0] if at_signal else None
-        if approach is not None and first_stage is not None and approach[0] >= first_stage:
+        first_at = setup.watch_at if setup else at_signal[0] if at_signal else None
+        if approach is not None and first_at is not None and approach[0] >= first_at:
             approach = None
         if setup is None and at_signal is None:
             if approach is not None:
@@ -402,6 +453,15 @@ def simulate_staged(symbol: str, prev: DailyContext, bars: list[Bar], contracts:
                 activated = next((b for b in premium if b.ts + timedelta(minutes=1) > posted_at and b.ts < expiry
                                   and b.high >= entry), None)
                 activated_at = activated.ts + timedelta(minutes=1) if activated else None
+                # T-361 (H-004): before activation the underlying must not close beyond the idea's own invalidation.
+                broken = next((b for b in bars if b.ts + timedelta(minutes=1) > posted_at and b.ts < expiry
+                               and (b.close < invalidation if side == "CE" else b.close > invalidation)), None)
+                broken_at = broken.ts + timedelta(minutes=1) if broken else None
+                if broken_at is not None and (activated_at is None or broken_at < activated_at):
+                    idea.status = "CANCELLED"
+                    idea.emit("IDEA_CANCELLED", broken_at, entry, reason="UNDERLYING_INVALIDATION",
+                              invalidation=invalidation, underlying=broken.close)
+                    break
             if activated_at is None:
                 clock_past = (now is not None and now >= expiry) or bars[-1].ts + timedelta(minutes=1) >= expiry
                 if not clock_past:

@@ -4,7 +4,9 @@ Every position and bar here is SIMULATED. Thresholds are the uncalibrated defaul
 prove the mechanism, not that the thresholds are right (that is the replay study's job)."""
 from __future__ import annotations
 
+import asyncio
 import json
+import sqlite3
 from datetime import datetime, time, timedelta
 
 import pytest
@@ -14,7 +16,7 @@ from orchestrator import alert_budget
 from orchestrator.ideas import early_exit as ee
 from orchestrator.ideas import monitor
 from orchestrator.ideas.series import Bar
-from orchestrator.tests.test_monitor_links import DAY, at, build, env, position  # noqa: F401
+from orchestrator.tests.test_monitor_links import DAY, _no_gate, at, build, env, position  # noqa: F401
 
 CFG = ee.load_config()
 
@@ -104,8 +106,17 @@ def test_close_back_through_vwap_and_ema_against_the_trade_after_entry():
     bars = RISING + [bar("10:15", 10.5, 10.5, 9.5, 9.6)]
     found = ee.evaluate(row(9.6), bars, ctx("10:20"))
     warning = next(w for w in found if w["id"] == ee.VWAP_EMA)
-    assert {level["level"] for level in warning["evidence"]["levels"]} == {"VWAP", "EMA20"}
+    # T-369: the EMA is SMA-seeded and None before its 20th bar; these 5 bars give no EMA20 (never a partial value)
+    assert {level["level"] for level in warning["evidence"]["levels"]} == {"VWAP"}
     assert warning["evidence"]["close"] == 9.6 and "back below" in warning["reason"]
+
+
+def test_ema_level_is_judged_once_the_ema_has_enough_bars():
+    cfg = {**CFG, "vwap_ema": {**CFG["vwap_ema"], "ema_period": 4}}     # 5 bars hold an SMA-seeded EMA4: seed 10.375, last 10.065
+    found = ee.evaluate(row(9.6), RISING + [bar("10:15", 10.5, 10.5, 9.5, 9.6)], ctx("10:20", cfg=cfg))
+    warning = next(w for w in found if w["id"] == ee.VWAP_EMA)
+    levels = {level["level"]: level["value"] for level in warning["evidence"]["levels"]}
+    assert set(levels) == {"VWAP", "EMA4"} and levels["EMA4"] == pytest.approx(10.07, abs=0.01)
 
 
 def test_no_warning_while_the_close_stays_on_the_right_side():
@@ -262,7 +273,7 @@ def test_each_cause_fires_once_per_position_and_files_one_action_alert(env):
     subject = row(8.6)
     source = lambda trade: {"bars": FALLING}   # noqa: E731
     for minute in ("10:15", "10:16", "10:17"):
-        ee.annotate_positions(store, [subject], {"p1": {"option_type": "CE"}}, at(minute), bars_source=source)
+        ee.annotate_positions(store, [subject], {"p1": {"option_type": "CE"}}, at(minute), bars_source=source, persist=True)
     early = subject["early_exit"]
     assert [w["id"] for w in early["active"]] == [ee.NEAR_STOP]
     assert [h["id"] for h in early["history"]] == [ee.NEAR_STOP] and early["history"][0]["fired_at"] == at("10:15").isoformat()
@@ -276,7 +287,7 @@ def test_each_cause_fires_once_per_position_and_files_one_action_alert(env):
 def test_a_cause_merged_with_stop_near_is_recorded_without_a_second_alert(env):
     store, _ = env
     subject = row(8.6, alerts=[{"type": "STOP_NEAR", "at": at("10:12").isoformat()}])
-    ee.annotate_positions(store, [subject], {"p1": {"option_type": "CE"}}, at("10:15"), bars_source=lambda t: {"bars": FALLING})
+    ee.annotate_positions(store, [subject], {"p1": {"option_type": "CE"}}, at("10:15"), bars_source=lambda t: {"bars": FALLING}, persist=True)
     assert subject["early_exit"]["history"][0]["merged_with_stop_near"] is True
     assert store.inbox.select(statuses=["ALERT_ONLY"], limit=50) == []
 
@@ -296,7 +307,7 @@ def test_schema_migration_is_idempotent_and_keeps_history(env):
 def test_closed_positions_show_history_but_no_active_warning(env):
     store, _ = env
     subject = row(8.6)
-    ee.annotate_positions(store, [subject], {"p1": {"option_type": "CE"}}, at("10:15"), bars_source=lambda t: {"bars": FALLING})
+    ee.annotate_positions(store, [subject], {"p1": {"option_type": "CE"}}, at("10:15"), bars_source=lambda t: {"bars": FALLING}, persist=True)
     closed = row(8.6, status="CLOSED", closing=True)
     ee.annotate_positions(store, [closed], {}, at("10:20"))
     assert closed["early_exit"]["active"] == [] and len(closed["early_exit"]["history"]) == 1
@@ -338,13 +349,20 @@ def test_cache_bars_source_reads_only_the_cache():
 def test_monitor_rows_carry_early_exit_additively_and_alert_is_action_tier(env):
     store, tracker = env
     tracker.items = [position("p1", "X100CE", "10:00", ltp=10.5)]
-    body = build(store, "15:00")
+    tracker.sync = at("15:00")   # a fresh quote: a stale one is "not evaluated" (T-366)
+    # T-366 / M-002: the browser GET is READ-ONLY: it shows the warning but writes no ledger row and files no alert
+    get_body = build(store, "15:00")
+    assert [w["id"] for w in get_body["active"][0]["early_exit"]["active"]] == [ee.TIME_STOP]
+    assert get_body["active"][0]["early_exit"]["history"] == []
+    assert [a for a in get_body["alerts"] if a["event_type"] == ee.EVENT_TYPE] == []
+    body = asyncio.run(monitor.build_monitor(store, "http://tracker.test", (None, None), _no_gate, now=at("15:00"),
+                                             persist_early_exit=True))   # what the server worker does
     early = body["active"][0]["early_exit"]
     assert [w["id"] for w in early["active"]] == [ee.TIME_STOP] and early["history"][0]["id"] == ee.TIME_STOP
     assert early["uncalibrated"] is True and "bars" in early["not_evaluated"]
     feed = [a for a in body["alerts"] if a["event_type"] == ee.EVENT_TYPE]
     assert len(feed) == 1 and feed[0]["tier"] == "action"
-    again = build(store, "15:01")
+    again = build(store, "15:01")   # the GET now shows the filed alert, still without writing anything
     assert [a["event_id"] for a in again["alerts"] if a["event_type"] == ee.EVENT_TYPE] == [feed[0]["event_id"]]
     assert json.dumps(body["active"][0]["early_exit"], default=str)   # serialisable
 
@@ -354,3 +372,113 @@ def test_monitor_without_a_warning_has_empty_active(env):
     tracker.items = [position("p1", "X100CE", "10:00", ltp=10.5)]
     body = build(store, "11:00")
     assert body["active"][0]["early_exit"]["active"] == [] and body["active"][0]["early_exit"]["history"] == []
+
+
+# ── T-363 / T-366: freshness (audit X1a/X1b), lost-alert window (M-002b), server-side evaluation (M-002) ─────────────
+
+def test_a_stale_quote_is_never_evaluated_and_never_fires():   # X1a repro: quote_stale with ltp 1.0 above the stop
+    stale = row(8.1, quote_stale=True, quote_age_seconds=900)
+    found, skipped = ee.evaluate_detailed(stale, FALLING, ctx("10:15"))
+    assert found == [] and "not evaluated: stale data" in skipped["*"]
+    fresh_found = ee.evaluate(row(8.6, quote_stale=False), FALLING, ctx("10:15"))
+    assert ee.NEAR_STOP in ids(fresh_found)   # control: the same position with a fresh quote does fire
+
+
+def test_bars_older_than_the_configured_number_of_bars_are_not_evaluated():   # X1b repro: feed frozen, now much later
+    bars = RISING + [bar("10:15", 10.5, 10.5, 9.5, 9.6)]
+    assert ee.VWAP_EMA in ids(ee.evaluate(row(9.6), bars, ctx("10:20")))
+    found, skipped = ee.evaluate_detailed(row(9.6), bars, ctx("14:00"))
+    assert ee.VWAP_EMA not in ids(found) and "not evaluated: stale data" in skipped[ee.VWAP_EMA]
+    # a one-bar-old series is still fresh at the edge of the limit (3 bars = 15 minutes after the bar closed)
+    assert ee.VWAP_EMA in ids(ee.evaluate(row(9.6), bars, ctx("10:35")))
+    assert ee.VWAP_EMA not in ids(ee.evaluate(row(9.6), bars, ctx("10:36")))
+
+
+def test_the_ledger_row_and_the_alert_are_one_transaction(env):   # M-002b repro: filing the alert raises "database is locked"
+    store, _ = env
+    ee.ensure_schema(store)
+    trade = ee.trade_from(row(8.6), {"option_type": "CE"})
+    warning = ee.evaluate(trade, FALLING, ctx("10:15"))[0]
+    real = store.inbox.accept_in
+
+    def boom(*args, **kwargs):
+        raise sqlite3.OperationalError("database is locked")
+    store.inbox.accept_in = boom
+    with pytest.raises(sqlite3.OperationalError):
+        ee.record(store, trade, warning, at("10:15"))
+    assert ee.history(store, "p1") == []   # rolled back with the alert: nothing is marked as fired
+    store.inbox.accept_in = real
+    assert ee.record(store, trade, warning, at("10:20")) is True   # the next pass retries and files it
+    assert len(ee.history(store, "p1")) == 1 and len(store.inbox.select(statuses=["ALERT_ONLY"], limit=50)) == 1
+
+
+def test_annotate_survives_a_failed_record_and_retries_next_pass(env, monkeypatch):
+    store, _ = env
+    real = ee.record
+    calls = []
+
+    def flaky(*args, **kwargs):
+        calls.append(1)
+        if len(calls) == 1:
+            raise sqlite3.OperationalError("database is locked")
+        return real(*args, **kwargs)
+    monkeypatch.setattr(ee, "record", flaky)
+    for minute in ("10:15", "10:16"):
+        subject = row(8.6)
+        ee.annotate_positions(store, [subject], {"p1": {"option_type": "CE"}}, at(minute),
+                              bars_source=lambda t: {"bars": FALLING}, persist=True)
+    assert len(store.inbox.select(statuses=["ALERT_ONLY"], limit=50)) == 1
+
+
+def test_the_server_worker_files_the_alert_without_any_browser_request(env):   # M-002a: no GET /monitor involved
+    store, tracker = env
+    ee.set_bars_source(lambda trade: {"bars": FALLING})
+    tracker.items = [position("p1", "X100CE", "10:00", ltp=8.6)]
+    tracker.sync = at("10:15")
+    fixed = at("10:15")
+    result = asyncio.run(ee.run_once(store, "http://tracker.test", now=fixed))
+    assert result["positions"] == 1 and result["warnings_active"] >= 1
+    rows = store.inbox.select(statuses=["ALERT_ONLY"], limit=50)
+    assert len(rows) == 1 and rows[0]["payload"]["event_type"] == ee.EVENT_TYPE
+    asyncio.run(ee.run_once(store, "http://tracker.test", now=at("10:16")))   # idempotent
+    assert len(store.inbox.select(statuses=["ALERT_ONLY"], limit=50)) == 1
+
+
+def test_the_worker_is_single_flight(env):
+    store, _ = env
+    started, release = [], None
+
+    async def slow(*args, **kwargs):
+        started.append(1)
+        await asyncio.sleep(0.05)
+        return {"active": []}
+
+    async def two():
+        first = asyncio.create_task(ee.run_once(store, None, build=slow))
+        await asyncio.sleep(0.01)
+        second = await ee.run_once(store, None, build=slow)
+        return second, await first
+    second, first = asyncio.run(two())
+    assert second == {"skipped": "busy"} and first["positions"] == 0 and len(started) == 1
+
+
+def test_the_worker_loop_survives_a_failing_pass(env, monkeypatch):
+    store, _ = env
+    runs = []
+
+    async def failing(*args, **kwargs):
+        runs.append(1)
+        raise RuntimeError("tracker exploded")
+    monkeypatch.setattr(ee, "run_once", failing)
+
+    async def drive():
+        beats = []
+
+        async def sleep(seconds):
+            beats.append(seconds)
+            if len(beats) >= 3:
+                raise asyncio.CancelledError
+        with pytest.raises(asyncio.CancelledError):
+            await ee.worker(store, None, interval_seconds=1, sleep=sleep)
+        return beats
+    assert asyncio.run(drive()) == [1, 1, 1] and len(runs) == 3

@@ -73,7 +73,7 @@ equity_delivery:
   brokerage: {pct_per_order: 0.0, cap_rupees_per_order: 0, orders_per_round_trip: 2}
   stt_sell_pct: 0.1
   stt_buy_pct: 0.1
-  nse_txn_pct: 0.00297
+  nse_txn_pct: 0.00307   # T-377 (7 Oct 2026): 0.00297 -> 0.00307, https://zerodha.com/charges "NSE 0.00307%" for equity delivery (audit R-49)
   sebi_rupees_per_crore: 10
   stamp_buy_pct: 0.015
   dp_rupees_per_sell: 15.34       # CDSL + broker DP charge incl. GST, per scrip per sell day

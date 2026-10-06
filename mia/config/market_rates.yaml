@@ -1,0 +1,13 @@
+# Risk-free rate for every Black-Scholes caller (T-377, audit R-18 / RV-010). DATED DATA, not a tuning knob.
+# The per-feature yaml values (ideas.yaml options.risk_free_rate, backtest.yaml engine.modelled.risk_free_rate,
+# selection.yaml features.risk_free_rate, option_guide.yaml model.risk_free_rate) must equal this value; a test enforces it.
+# Re-read the sources and bump `as_of` after each RBI policy review (Feb, Apr, Jun, Aug, Oct, Dec) or when the 91-day
+# T-bill cut-off yield moves by more than 25 basis points.
+schema_version: 1
+as_of: "2026-10-07"
+risk_free_rate: 0.052            # annual, continuous-compounding approximation; rounded from the 91-day T-bill cut-off below
+basis: "91-day Treasury bill cut-off implicit yield 5.2089 percent, RBI auction of 9 Sep 2026 (latest result read 7 Oct 2026)"
+sources:
+  - "https://www.rbi.org.in/Scripts/BS_PressReleaseDisplay.aspx?prid=63554"   # T-bill cut-off, opened 7 Oct 2026: 91-day 5.2089, 182-day 5.6174, 364-day 5.9148 percent
+# Cross-check, NOT a primary source: policy repo 5.25 percent after the 5 Aug 2026 MPC (secondary summaries only; the RBI
+# release was not opened). The 5-7 Oct 2026 MPC decision is not reflected here yet.

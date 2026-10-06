@@ -188,7 +188,7 @@ def test_health_reports_a_failed_required_worker_with_http_200(build_app, monkey
 
 def test_health_is_degraded_when_the_database_is_not_writable(build_app, monkeypatch):
     app, repo = build_app()
-    monkeypatch.setattr(repo, "writable", lambda timeout=1.0: (False, "OperationalError: database is locked"))
+    monkeypatch.setattr(repo, "readable", lambda timeout=0.5: (False, "OperationalError: unable to open database file"))
     with TestClient(app) as client:
         body = client.get("/health").json()
     assert body["ready"] is False and body["ready_detail"]["database_writable"] is False

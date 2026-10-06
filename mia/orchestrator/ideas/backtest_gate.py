@@ -419,15 +419,20 @@ def regime_for(session: date, nifty: list, vix: list, own: list, side: str, sele
 
 # ── cache bundle (read-only GateStore lookups) ────────────────────────────────────────────────────────────────
 
-def covered_through(run: dict, close: time = time(15, 30)) -> str | None:
+def covered_through(run: dict, close: time | None = None) -> str | None:
     """Last session the run's cells can include: the day before ``as_of`` when the run was as of a date, else the
-    finish date (IST), or the day before it when the run finished before the close."""
+    finish date (IST), or the day before it when the run finished before the close. ``close`` None = when that day's
+    official close is known from config/session_schedule.yaml (T-360: 15:30 pre-CAS, 15:35 CAS era; no row: not yet)."""
     if run.get("as_of"):
         return (date.fromisoformat(str(run["as_of"])[:10]) - timedelta(days=1)).isoformat()
     if not run.get("finished_at"):
         return None
     done = datetime.fromisoformat(str(run["finished_at"])).astimezone(IST)
-    return (done.date() if done.time() >= close else done.date() - timedelta(days=1)).isoformat()
+    if close is None:
+        import market_schedule
+        close = market_schedule.load().official_close_known_at(done.date(), "CM_CAS")
+    complete = close is not None and done.time().replace(tzinfo=None) >= close
+    return (done.date() if complete else done.date() - timedelta(days=1)).isoformat()
 
 
 def age_sessions(covered: str | None, session: date, calendar=None) -> int | None:

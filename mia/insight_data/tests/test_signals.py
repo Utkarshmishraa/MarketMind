@@ -179,9 +179,9 @@ def test_confluence_contract_with_a_full_session(tmp_path):
         assert r["confluence"]["final_bias"] in ("STRONG BULLISH", "BULLISH", "NEUTRAL", "BEARISH", "STRONG BEARISH")
         assert isinstance(r["indicators"]["ind2"]["strength"], float) and set(r["indicators"]) == {"ind1", "ind2", "ind3", "ind4"}
         assert all(c["status"] == "OK" for c in r["confluence"]["components"])
-    assert m["certainty_pct"] == round(abs(m["score"] - 50) * 2, 1) and m["direction"] in ("BULLISH", "BEARISH", "NEUTRAL")
+    assert m["agreement_index"] == round(abs(m["score"] - 50) * 2, 1) and "certainty_pct" not in m and m["direction"] in ("BULLISH", "BEARISH", "NEUTRAL")
     # every component lists value, vote and weight; effective weights add up to 100
-    assert abs(sum(c["weight_pct"] for c in m["components"] if c["vote"] is not None) - 100) < 0.6
+    assert abs(sum(c["weight_pct"] for c in m["components"] if c["weight_pct"] is not None) - 100) < 0.6   # T-372: buildup_flow is display-only
     assert p["weights"]["groups"]["positioning"] == 35 and p["uncalibrated"] is True
     assert api.confluence_payload(m, CFG, 1)["strikes"][0]["step_tag"] == "ATM-1"
 
@@ -218,7 +218,7 @@ def test_buyer_card_follows_the_direction_and_uses_rule_percentages(tmp_path):
     assert why is None and b["name"].startswith(f"Long 22550 {side}") and b["target1"].startswith("Rs ")
     assert b["risk_reward_ratio"] == f"1 : {50 / 30:.2f}" and -1 < b["delta"] < 0
     m["direction"] = "NEUTRAL"
-    assert api.buyer_strategy(m, CFG) == (None, "no directional edge (score inside the neutral band)")
+    assert api.buyer_strategy(m, CFG) == (None, "no directional rule match (score inside the neutral band)")
 
 
 # ── edge cases ───────────────────────────────────────────────────────────────────────────────────────────────

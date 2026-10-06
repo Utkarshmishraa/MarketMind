@@ -10,6 +10,10 @@ recommendations play out live (user, 6 Oct 2026).
   Orchestrator never imports the engine package). Samples are sparse: MAE/MFE and target/stop touches BETWEEN samples
   can be missed, so the block says ``source: LTP_SAMPLES`` and ``partial`` when the first sample is late. The post-close
   T-300 outcome stays the authoritative record.
+* T-366 (audit X2): a target touch is only claimed when the samples before it have no gap longer than GAP_MAX_MINUTES;
+  otherwise the status is UNCERTAIN (the stop may have been touched between samples). The price is stamped with the time
+  it last CHANGED (or the engine's own tick age when it supplies one), never with the reader's clock, and a price that has
+  not changed for FROZEN_AFTER_MINUTES is flagged ``stale``.
 * Engine unreachable -> ``tracking`` is null with a reason (or the last cached walk marked ``stale``), never invented.
 """
 from __future__ import annotations
@@ -33,6 +37,8 @@ DEFAULT_EXIT = dtime(14, 30)
 MAX_BUCKETS = 500                # minutes kept per signal (a session is 375)
 PARTIAL_AFTER_MIN = 2.0          # first sample later than this after the signal close -> extremes before it are unknown
 MEMO_SECONDS = 2.0
+GAP_MAX_MINUTES = 3              # T-366 (X2a): a sampling gap longer than this before a target touch makes the touch UNCERTAIN
+FROZEN_AFTER_MINUTES = 5.0       # T-366 (X2b): a price that has not changed for this long during the session is flagged stale
 
 
 class Bar(NamedTuple):
@@ -121,9 +127,18 @@ class SampleCache:
         self._last: dict[str, tuple[float, datetime]] = {}
         self._first: dict[str, datetime] = {}
         self._count: dict[str, int] = {}
+        self._changed: dict[str, datetime] = {}                      # id -> when the price value last differed from the one before
+        self._tick_age: dict[str, float] = {}                        # id -> the engine's own tick age in seconds, when supplied
 
-    def add(self, signal_id: str, ltp: float, at: datetime) -> None:
+    def add(self, signal_id: str, ltp: float, at: datetime, tick_age_s: float | None = None) -> None:
         at = to_ist(at)
+        previous = self._last.get(signal_id)
+        if previous is None or previous[0] != ltp:
+            self._changed[signal_id] = at - timedelta(seconds=tick_age_s) if tick_age_s else at
+        if tick_age_s is not None:
+            self._tick_age[signal_id] = tick_age_s
+        else:
+            self._tick_age.pop(signal_id, None)
         minute = at.replace(second=0, microsecond=0)
         buckets = self._bars.setdefault(signal_id, {})
         cur = buckets.get(minute)
@@ -146,6 +161,13 @@ class SampleCache:
     def first_at(self, signal_id: str) -> Optional[datetime]:
         return self._first.get(signal_id)
 
+    def price_since(self, signal_id: str) -> Optional[datetime]:
+        """When the current price value was first seen (or ticked, if the engine said so)."""
+        return self._changed.get(signal_id)
+
+    def tick_age(self, signal_id: str) -> Optional[float]:
+        return self._tick_age.get(signal_id)
+
     def count(self, signal_id: str) -> int:
         return self._count.get(signal_id, 0)
 
@@ -159,8 +181,26 @@ def levels(side: str, entry: float, stop: float) -> dict:
             "target_1_5r": round(entry + sign * risk * TARGETS_R[1], 4) if ok else None}
 
 
+def sampling_gap_minutes(bars: Sequence[Bar], entry_at: datetime, upto_minutes: float | None) -> float:
+    """Longest run of minutes with no sample between the signal close and the minute of a target touch (inclusive).
+    A touch seen after a long gap proves nothing about what the price did inside the gap."""
+    if upto_minutes is None:
+        return 0.0
+    stamps = [to_ist(b.ts_open) for b in sorted(bars, key=lambda b: b.ts_open)
+              if (to_ist(b.ts_open) - entry_at).total_seconds() / 60.0 <= upto_minutes + 1e-9]
+    if not stamps:
+        return 0.0
+    longest, previous = 0.0, None
+    for stamp in stamps:
+        if previous is not None:
+            longest = max(longest, (stamp - previous).total_seconds() / 60.0 - 1.0)
+        previous = stamp
+    return round(max(0.0, longest), 2)
+
+
 def track(side: str, entry: float, stop: float, entry_at: datetime, exit_at: datetime, bars: Sequence[Bar],
-          last: Optional[tuple[float, datetime]], first_at: Optional[datetime], samples: int, now: datetime) -> dict:
+          last: Optional[tuple[float, datetime]], first_at: Optional[datetime], samples: int, now: datetime,
+          price_since: Optional[datetime] = None, tick_age_s: float | None = None) -> dict:
     """The LIVE TRACKING block from the T-300 walk over the sampled bars."""
     res = evaluate(side, entry, stop, entry_at, bars, exit_at)
     if res["status"] == "INVALID_RISK":
@@ -183,11 +223,26 @@ def track(side: str, entry: float, stop: float, entry_at: datetime, exit_at: dat
         status, closed = "TIME_EXIT", True
     else:
         status, closed = "RUNNING", False
+    # T-366 (X2a): never claim a target touch across a sampling gap: the stop may have been touched inside it
+    hit_at = res["r1_minutes"] if r1 else None
+    gap = sampling_gap_minutes(bars, entry_at, hit_at) if (r1 or r15) and not stopped else 0.0
+    uncertain = (r1 or r15) and not stopped and gap > GAP_MAX_MINUTES
+    if uncertain:
+        status, closed = "UNCERTAIN", timed_out
+    # T-366 (X2b): the price carries the time it last changed, not the reader's clock; an unchanged price is flagged
+    shown_at = price_since if price_since is not None else (last[1] if last else None)
+    frozen = bool(not timed_out and shown_at is not None and last is not None
+                  and (now - shown_at).total_seconds() / 60.0 > FROZEN_AFTER_MINUTES)
     r_now = None if price is None else round(sign * (price - entry) / risk, 3)
     r_so_far = -1.0 if stopped else r_now
     partial = bool(first_at is not None and (first_at - entry_at).total_seconds() / 60.0 > PARTIAL_AFTER_MIN)
     return {"status": status, "closed": closed, "stopped": stopped, "price_now": price,
-            "price_at": last[1].isoformat() if last else None, "r_so_far": r_so_far, "r_now": r_now,
+            "price_at": shown_at.isoformat() if shown_at else None, "r_so_far": r_so_far, "r_now": r_now,
+            "uncertain": bool(uncertain), "sampling_gap_minutes": gap,
+            "uncertain_reason": (f"A target touch was seen after a {gap:g}-minute sampling gap; the stop may have been touched first. "
+                                 "The post-close outcome is the record.") if uncertain else None,
+            "stale": frozen, "stale_reason": (f"Price unchanged for {round((now - shown_at).total_seconds() / 60.0)} minutes: "
+                                              "the feed may be frozen. Not a live price.") if frozen else None,
             "mae_r": res["mae_r"], "mfe_r": res["mfe_r"], "r1_minutes": res["r1_minutes"], "r15_minutes": res["r15_minutes"],
             "stop_minutes": res["stop_minutes"],
             "r_at_1r": res["r_at_1r"], "r_at_1_5r": res["r_at_1_5r"],
@@ -210,7 +265,7 @@ def why_line(conditions: list) -> str:
     return head + (f" (+{len(ok) - 3} more)" if len(ok) > 3 else "")
 
 
-LtpFetch = Callable[[str], Awaitable[Any]]   # symbol -> (ltp, None) | (None, reason_code)
+LtpFetch = Callable[[str], Awaitable[Any]]   # symbol -> (ltp, None[, tick_age_s]) | (None, reason_code)
 
 
 class ObservedSignals:
@@ -240,9 +295,12 @@ class ObservedSignals:
                 body = reply.json()
         except (httpx.HTTPError, ValueError):
             return None, "ENGINE_UNREACHABLE"
-        ltp = ((body.get("price") or {}) if isinstance(body, dict) else {}).get("ltp")
+        price = (body.get("price") or {}) if isinstance(body, dict) else {}
+        ltp = price.get("ltp")
         if isinstance(ltp, (int, float)) and not isinstance(ltp, bool) and ltp > 0:
-            return float(ltp), None
+            age = price.get("tick_age_s")   # the engine does not send one today (X2b); used when it does
+            age = float(age) if isinstance(age, (int, float)) and not isinstance(age, bool) and age >= 0 else None
+            return float(ltp), None, age
         return None, "NO_LTP"
 
     def _rows(self, session: str) -> list[dict]:
@@ -302,9 +360,10 @@ class ObservedSignals:
                         reasons[sym] = "ENGINE_UNREACHABLE"
                     elif res[0] is not None:
                         ok = True
+                        age = res[2] if len(res) > 2 and isinstance(res[2], (int, float)) and not isinstance(res[2], bool) else None
                         for r in wanted:
                             if r["row"]["symbol"] == sym:
-                                self.cache.add(r["row"]["signal_id"], res[0], now)
+                                self.cache.add(r["row"]["signal_id"], res[0], now, age)
                     else:
                         reasons[sym] = res[1] or "NO_LTP"
                 engine_state = "OK" if ok else "UNREACHABLE" if "ENGINE_UNREACHABLE" in reasons.values() else "NO_PRICE"
@@ -330,7 +389,8 @@ class ObservedSignals:
                     reason = reasons.get(sym) or "NO_SAMPLES_YET"
                 else:
                     tracking = track(r["side"], r["entry"], r["stop"], r["entry_at"], exit_at, self.cache.bars(sid), last,
-                                     self.cache.first_at(sid), self.cache.count(sid), now)
+                                     self.cache.first_at(sid), self.cache.count(sid), now,
+                                     price_since=self.cache.price_since(sid), tick_age_s=self.cache.tick_age(sid))
                     status, closed = tracking["status"], tracking["closed"]
                     if sym in reasons:           # older samples exist but this poll failed: say so, never refresh silently
                         tracking["stale"], tracking["reason"] = True, reasons[sym]

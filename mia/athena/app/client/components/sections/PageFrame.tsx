@@ -1,8 +1,9 @@
+'use client';
+import { useEffect } from 'react';
 import type { ReactNode } from 'react';
 import SectionDeck from '../SectionDeck';
-import PageHeader from '../ui/PageHeader';
-import IconButton from '../ui/IconButton';
-import { istStamp } from '@/lib/ist-format';
+import PageHeader, { PageAbout } from '../ui/PageHeader';
+import { markRefreshed, useMiaRefresh } from '@/lib/mia-refresh';
 
 type PageFrameProps = {
   title: string;
@@ -10,19 +11,22 @@ type PageFrameProps = {
   onRefresh?: () => void;
   actions?: ReactNode;
   purpose?: ReactNode;
+  /** Label (or the start of it) of the section tab to open first; that tab is also listed first. */
+  initialSection?: string;
   children: ReactNode;
 };
 
-export default function PageFrame({ title, lastUpdated, onRefresh, actions, purpose, children }: PageFrameProps) {
+// 6 Oct (layered header): the page name, the clock and the ONE refresh control live in the app header. The frame
+// subscribes `onRefresh` to the header's 'mia-refresh' event and reports `lastUpdated` back ("refreshed 15 s ago"),
+// so pages no longer show their own refresh button or "Updated ..." stamp. Section tabs form header layer 3.
+export default function PageFrame({ title, lastUpdated, onRefresh, actions, purpose, initialSection, children }: PageFrameProps) {
+  useMiaRefresh(() => { if (onRefresh) onRefresh(); });
+  const stamp = lastUpdated instanceof Date ? lastUpdated.getTime() : null;
+  useEffect(() => { if (stamp) markRefreshed(stamp); }, [stamp]);
   return (
     <main className="container framed-workspace">
-      <PageHeader
-        title={title}
-        purpose={purpose}
-        meta={lastUpdated ? `Updated ${istStamp(lastUpdated)}` : undefined}
-        actions={(onRefresh || actions) && <>{actions}{onRefresh && <IconButton icon="refresh" label="Refresh" onClick={onRefresh} />}</>}
-      />
-      <SectionDeck>{children}</SectionDeck>
+      <PageHeader title={title} actions={actions} />
+      <SectionDeck initial={initialSection} aside={purpose ? <PageAbout>{purpose}</PageAbout> : null}>{children}</SectionDeck>
     </main>
   );
 }

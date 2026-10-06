@@ -1,0 +1,12 @@
+A) Overnight carry of a RE-ENTERED leg (leg 2 on day 1) -> day 2 first poll
+  events: ['PERSONAL_OPENED', 'PERSONAL_CLOSED', 'PERSONAL_OPENED']
+  records: [('CLOSED', 1, '2026-10-05', 325.0, 'FILLS_FIFO_V1'), ('CLOSED', 2, '2026-10-05', None, 'UNKNOWN_NO_FILLS'), ('OPEN', 1, '2026-10-06', 0.0, 'FILLS_FIFO_V1')]
+B) Exit fill not yet in the trade journal when Kite positions already show the contract flat
+  records: [('CLOSED', 1, None, 'UNKNOWN_NO_FILLS')]
+  day: {'trades': 1, 'realised': None, 'total': None}
+C) Leg carried from day 1 (leg 1) and closed on day 2
+  day 2 open, day block: {'open_legs': 0, 'unrealised': 0, 'total': 0} | open items: 1
+  records: [('CLOSED', 1, '2026-10-05', 650.0), ('CLOSED', 1, '2026-10-06', 650.0)]
+  day block trades/realised: 1 650.0 | closed-trades table rows/gross: 2 [650.0, 650.0]
+D) Scalp opened and closed between two polls; and levels UNAVAILABLE at first ask
+  scalp outcome: ['NO_LEVELS'] events: []

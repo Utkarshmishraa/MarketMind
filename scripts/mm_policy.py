@@ -63,6 +63,32 @@ def holidays(conf: dict[str, str], root: Path = ROOT) -> set[str]:
         return set()   # no calendar: weekdays only (the safe side for a freeze)
 
 
+def market_schedule(root: Path = ROOT):
+    """mia/market_schedule.py (T-360 session schedule reader, standard library only) loaded by path: the scripts run
+    outside the mia package path. None when the file is missing (callers fall back to their documented default)."""
+    import importlib.util
+    path = root / "mia" / "market_schedule.py"
+    name = "_mm_market_schedule"
+    if name in sys.modules and getattr(sys.modules[name], "__file__", None) == str(path):
+        return sys.modules[name]
+    if not path.is_file():
+        return None
+    spec = importlib.util.spec_from_file_location(name, path)
+    mod = importlib.util.module_from_spec(spec)
+    sys.modules[name] = mod
+    spec.loader.exec_module(mod)
+    return mod
+
+
+def fo_close(day: date, root: Path = ROOT) -> time | None:
+    """F&O close of ``day`` from mia/config/session_schedule.yaml (15:40 since 3 Aug 2026, 15:30 before); None when
+    the schedule cannot say."""
+    mod = market_schedule(root)
+    if mod is None:
+        return None
+    return mod.load(root / "mia" / "config" / "session_schedule.yaml").close_time(day, "FO")
+
+
 def is_trading_day(day: date, conf: dict[str, str], root: Path = ROOT) -> bool:
     return day.weekday() < 5 and day.isoformat() not in holidays(conf, root)
 

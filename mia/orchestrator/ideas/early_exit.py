@@ -4,6 +4,11 @@ User, 6 Oct 2026: "the system should avoid hitting stop-loss scenarios and try t
 such signal appears." Design: docs/designs/T-331-early-exit.md. Values: config/early_exit.yaml (UNCALIBRATED defaults,
 registered in config/settings_registry.yaml). Evidence of usefulness: docs/reviews/2026-10/14-early-exit-study.md.
 
+T-363/T-366 (audit M-002, X1): evaluation runs in a server-side periodic worker (``worker`` below, spawned by the Orchestrator
+supervisor) so a warning no longer needs an open browser; GET /monitor is read-only (``persist=False``). The ledger row and
+the alert are written in ONE transaction. A position whose quote is stale, or whose bars are older than
+``max_bar_age_bars`` bars, is reported "not evaluated: stale data" and never fires.
+
 Decision support only. A warning never moves, tightens or replaces a stop (R-083: the technical rule stop stays the one
 exit level), never places, modifies or cancels an order and never approves anything. ``evaluate`` is pure (no I/O, no
 clock, no database); the persistence and alert emission below it are bookkeeping. Each cause fires ONCE per position per
@@ -13,8 +18,10 @@ missing bars switch a cause off with a visible reason; nothing is invented.
 """
 from __future__ import annotations
 
+import asyncio
 import json
 import logging
+import sqlite3
 from datetime import date, datetime, time, timedelta, timezone
 from pathlib import Path
 from typing import Any, Callable
@@ -96,6 +103,10 @@ def load_config(path: Path | None = None) -> dict:
                           "adverse_closes": _number(raw["near_stop"], "adverse_closes", "near_stop", integer=True)},
             "quiet_stop_within_pct": _number(raw["opening_quiet"], "stop_within_pct_of_risk", "opening_quiet",
                                              minimum=0.0, strict=False),
+            # T-366 (X1b): bar-based causes are not evaluated when the newest closed bar is older than this many bars
+            "max_bar_age_bars": _number(raw, "max_bar_age_bars", "early_exit", integer=True) if "max_bar_age_bars" in raw else 3,
+            "worker_interval_seconds": (_number(raw, "worker_interval_seconds", "early_exit")
+                                        if "worker_interval_seconds" in raw else 30.0),
         }
     except EarlyExitConfigError:
         raise
@@ -199,7 +210,8 @@ def trade_from(subject: dict, raw: dict | None = None) -> dict | None:
         usign = sign
     return {"key": key, "kind": kind, "name": name, "entry": entry, "initial_stop": initial, "stop": stop,
             "risk": abs(entry - initial), "ltp": ltp, "entry_at": entry_at, "sign": sign, "usign": usign,
-            "invalidation": invalidation, "underlying": underlying, "instrument_token": token}
+            "invalidation": invalidation, "underlying": underlying, "instrument_token": token,
+            "quote_stale": bool(subject.get("quote_stale")) if is_position else False}
 
 
 def r_now(trade: dict, price: float) -> float:
@@ -365,6 +377,8 @@ def evaluate_detailed(trade_or_subject: dict, bars: list[Bar] | None, context: d
         else trade_from(trade_or_subject, context.get("raw"))
     if not cfg["enabled"] or trade is None:
         return [], {} if trade is not None else {"*": "entry, stop or entry time unknown"}
+    if trade.get("quote_stale") or context.get("quote_stale"):   # T-366 (X1a): a stale quote is never evaluated, never fired on
+        return [], {"*": "not evaluated: stale data (the price quote for this position is stale)"}
     day = trade["entry_at"].astimezone(IST).date()
     step_minutes = cfg["bar_minutes"]
     sess = closed_session_bars(bars, day, now, step_minutes)
@@ -383,8 +397,15 @@ def evaluate_detailed(trade_or_subject: dict, bars: list[Bar] | None, context: d
     near_enough = trade["sign"] * (price - trade["stop"]) <= trade["risk"] * cfg["quiet_stop_within_pct"] / 100
     now_r = r_now(trade, price)
     warnings, skipped = [], {}
+    max_age = timedelta(minutes=step_minutes * cfg.get("max_bar_age_bars", 3))
+    series_of = {UNDERLYING_INVALIDATION: ctx["underlying"], VWAP_EMA: sess, MOMENTUM: sess, INDEX_AGAINST: ctx["index"], NEAR_STOP: sess}
     for cause, block, function in _CAUSE_FUNCTIONS:
         if not cfg[block]["enabled"]:
+            continue
+        series = series_of.get(cause)
+        if series and now - (series[-1].ts + ctx["step"]) > max_age:   # T-366 (X1b): the feed behind this cause is frozen
+            skipped[cause] = (f"not evaluated: stale data (newest closed bar {_hhmm(series[-1].ts)} is more than "
+                              f"{cfg.get('max_bar_age_bars', 3)} bars old)")
             continue
         try:
             found = function(trade, sess, ctx)
@@ -427,9 +448,12 @@ def ensure_schema(store) -> None:
 
 
 def history(store, key: str) -> list[dict]:
-    with store.connect() as conn:
-        rows = conn.execute("SELECT * FROM early_exit_warnings WHERE position_key=? ORDER BY fired_at, cause",
-                            (key,)).fetchall()
+    try:
+        with store.connect() as conn:
+            rows = conn.execute("SELECT * FROM early_exit_warnings WHERE position_key=? ORDER BY fired_at, cause",
+                                (key,)).fetchall()
+    except sqlite3.OperationalError:   # the read-only GET path may run before the worker created the ledger
+        return []
     return [{"id": r["cause"], "severity": r["severity"], "reason": r["reason"], "fired_at": r["fired_at"],
              "price": r["price"], "r_lost": r["r_lost"], "evidence": json.loads(r["evidence_json"]),
              "merged_with_stop_near": bool(r["merged_stop_near"])} for r in rows]
@@ -437,7 +461,9 @@ def history(store, key: str) -> list[dict]:
 
 def record(store, trade: dict, warning: dict, now: datetime) -> bool:
     """Persist the first firing of this cause for this position; True only the first time. A cause merged with an
-    existing STOP_NEAR is recorded but files no second alert. Idempotent under concurrent monitor reads."""
+    existing STOP_NEAR is recorded but files no second alert. T-366 (M-002b): the ledger row and the alert are written
+    in ONE transaction: if filing the alert fails for any reason except a same-id content conflict, the ledger row rolls
+    back too and the next pass retries, so a warning can never be marked fired without its alert."""
     event_id = f"EARLYEXIT-{trade['key']}-{warning['id']}"
     merged = bool(warning.get("merges_stop_near"))
     with store.connect() as conn:
@@ -449,18 +475,19 @@ def record(store, trade: dict, warning: dict, now: datetime) -> bool:
              json.dumps(warning["evidence"], sort_keys=True, default=str, allow_nan=False), int(merged),
              None if merged else event_id))
         first = cursor.rowcount == 1
-    if first and not merged:
-        _file_alert(store, trade, warning, now, event_id)
+        if first and not merged:
+            _file_alert(store, trade, warning, now, event_id, conn)
     return first
 
 
-def _file_alert(store, trade: dict, warning: dict, now: datetime, event_id: str) -> None:
+def _file_alert(store, trade: dict, warning: dict, now: datetime, event_id: str, conn) -> None:
     """ACTION-tier alert in the alerts feed (ALERT_ONLY: never pending, never approvable, never forwarded). Held-position
     category + position_id make alert_budget tier it ACTION; repeats within the grouping window fold with a count."""
     from orchestrator.inbox import ALERT_ONLY
     name = trade.get("name") or trade["key"]
-    message = (f"{PREFIX}. Consider exiting {name} before the stop: {warning['reason']} "
-               f"(severity {warning['severity']}, R now {warning['r_now']:+.2f}). The rule stop is unchanged. This is a rule-based prompt, not a prediction.")
+    message = (f"{PREFIX}. Early-exit warning for {name}: {warning['reason']} "
+               f"(severity {warning['severity']}, R now {warning['r_now']:+.2f}). Uncalibrated: acting on every such warning lost R in MIA's own study. "
+               "The rule stop is unchanged. This is a rule-based prompt, not a prediction. Your decision.")
     payload = {"event_type": EVENT_TYPE, "cause": warning["id"], "severity": warning["severity"],
                "position_id": trade["key"] if trade["kind"] == "position" else None,
                "idea_id": trade["key"] if trade["kind"] == "idea" else None,
@@ -468,9 +495,9 @@ def _file_alert(store, trade: dict, warning: dict, now: datetime, event_id: str)
                "r_lost": warning["r_lost"], "evidence": warning["evidence"], "price": warning["price"],
                "category": "PERSONAL_TRADE", "source": "ORCHESTRATOR"}
     try:
-        store.inbox.accept(event_id=event_id, source="ORCHESTRATOR", category="PERSONAL_TRADE",
-                           title=f"{EVENT_TYPE} · {name} · {warning['id']}", message=message, payload=payload,
-                           symbol=trade.get("underlying"), event_at=now.isoformat(), status=ALERT_ONLY)
+        store.inbox.accept_in(conn, event_id=event_id, source="ORCHESTRATOR", category="PERSONAL_TRADE",
+                              title=f"{EVENT_TYPE} · {name} · {warning['id']}", message=message, payload=payload,
+                              symbol=trade.get("underlying"), event_at=now.isoformat(), status=ALERT_ONLY)
     except ValueError as exc:   # same id with different content: keep the first, never raise into the monitor
         _log.warning("early_exit_alert_conflict event_id=%s error=%s", event_id, exc)
 
@@ -512,9 +539,11 @@ def _empty(history_rows: list[dict] | None = None, **extra) -> dict:
 
 
 def annotate_positions(store, rows: list[dict], raw_by_id: dict[str, dict], now: datetime,
-                       bars_source: BarsSource | None = None, cfg: dict | None = None) -> None:
+                       bars_source: BarsSource | None = None, cfg: dict | None = None, persist: bool = False) -> None:
     """Add ``early_exit: {active, history, ...}`` to each /monitor active row (additive). ``active`` = causes true now;
-    ``history`` = every cause that has fired for the position (once each). Never raises into the monitor read."""
+    ``history`` = every cause that has fired for the position (once each). Never raises into the monitor read.
+    ``persist=False`` (the GET /monitor path) is READ-ONLY: nothing is written, no alert is filed. Only the server
+    worker (``run_once``) passes ``persist=True``."""
     try:
         cfg = cfg or load_config()
     except EarlyExitConfigError as exc:
@@ -527,22 +556,24 @@ def annotate_positions(store, rows: list[dict], raw_by_id: dict[str, dict], now:
             row["early_exit"] = _empty(enabled=False)
         return
     source = bars_source or _bars_source
-    try:
-        ensure_schema(store)
-    except Exception as exc:   # noqa: BLE001 - a read model must survive a locked or read-only database
-        _log.warning("early_exit_schema_failed error=%r", exc)
-        for row in rows:
-            row["early_exit"] = _empty(enabled=True, error="warning ledger unavailable")
-        return
+    if persist:
+        try:
+            ensure_schema(store)
+        except Exception as exc:   # noqa: BLE001 - a read model must survive a locked or read-only database
+            _log.warning("early_exit_schema_failed error=%r", exc)
+            for row in rows:
+                row["early_exit"] = _empty(enabled=True, error="warning ledger unavailable")
+            return
     for row in rows:
         try:
-            row["early_exit"] = _annotate_one(store, row, raw_by_id.get(row.get("position_id")) or {}, now, source, cfg)
+            row["early_exit"] = _annotate_one(store, row, raw_by_id.get(row.get("position_id")) or {}, now, source, cfg, persist)
         except Exception as exc:   # noqa: BLE001
             _log.warning("early_exit_row_failed key=%s error=%r", row.get("key"), exc)
             row["early_exit"] = _empty(enabled=True, error="evaluation failed")
 
 
-def _annotate_one(store, row: dict, raw: dict, now: datetime, source: BarsSource | None, cfg: dict) -> dict:
+def _annotate_one(store, row: dict, raw: dict, now: datetime, source: BarsSource | None, cfg: dict,
+                  persist: bool = False) -> dict:
     key = str(row.get("position_id") or row.get("key") or "")
     past = history(store, key) if key else []
     if row.get("closing") or row.get("status") != "OPEN":
@@ -562,7 +593,58 @@ def _annotate_one(store, row: dict, raw: dict, now: datetime, source: BarsSource
     warnings, skipped = evaluate_detailed(trade, inputs.get("bars"), context)
     if source is None:
         skipped = {**skipped, "bars": "no bar source wired: bar-based causes were not evaluated"}
-    for warning in warnings:
-        record(store, trade, warning, now)
+    if persist:
+        for warning in warnings:
+            try:
+                record(store, trade, warning, now)
+            except Exception as exc:   # noqa: BLE001 - rolled back as one unit: the next pass retries (M-002b)
+                _log.warning("early_exit_record_failed key=%s cause=%s error=%r", key, warning.get("id"), exc)
     return {"active": warnings, "history": history(store, key), "enabled": True, "not_evaluated": skipped,
             "uncalibrated": True}
+
+
+# -- server-side periodic evaluation (M-002): no browser needed ---------------------------------------------------
+
+_running = False   # single-flight flag (one event loop thread: check-and-set is atomic): a slow pass is never overlapped
+
+
+async def run_once(store, tracker_url: str | None, now: datetime | None = None, build=None) -> dict:
+    """One server-side evaluation pass over the user's open positions: files each warning once (ledger and alert in one
+    transaction) exactly as the browser-driven path used to, but without any browser. Single-flight: returns
+    ``{"skipped": "busy"}`` if a pass is already running. ``build`` is injectable for tests (default monitor.build_monitor)."""
+    global _running
+    if _running:
+        return {"skipped": "busy"}
+    _running = True
+    try:
+        from orchestrator.ideas import monitor
+
+        async def no_annotation(items: list) -> None:   # the approval-queue annotation is not needed here
+            return None
+        builder = build or monitor.build_monitor
+        try:
+            catalogue = store.catalogue_source() if getattr(store, "catalogue_source", None) else (None, None)
+        except Exception:   # noqa: BLE001 - no catalogue only means contract checks are skipped, as on the GET path
+            catalogue = (None, None)
+        body = await builder(store, tracker_url, catalogue, no_annotation, None, now, persist_early_exit=True)
+        rows = body.get("active") or []
+        return {"positions": sum(1 for r in rows if not r.get("closing")),
+                "warnings_active": sum(len((r.get("early_exit") or {}).get("active") or []) for r in rows)}
+    finally:
+        _running = False
+
+
+async def worker(store, tracker_url: str | None, interval_seconds: float | None = None, sleep=asyncio.sleep) -> None:
+    """Supervised loop (api.py spawns it like the other workers): one pass every ``worker_interval_seconds``. A failing pass
+    is logged and retried on the next tick; the supervisor restarts the loop itself if it ever dies."""
+    while True:
+        try:
+            wait = interval_seconds or load_config().get("worker_interval_seconds", 30.0)
+        except EarlyExitConfigError:
+            wait = interval_seconds or 30.0
+        try:
+            if getattr(store, "mode", "LIVE") == "LIVE":
+                await run_once(store, tracker_url)
+        except Exception as exc:   # noqa: BLE001 - one failed pass never stops the loop
+            _log.warning("early_exit_pass_failed error=%s", type(exc).__name__)
+        await sleep(wait)

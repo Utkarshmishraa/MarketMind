@@ -142,17 +142,17 @@ def create_app(
             notification_ready.clear()
             for event in await asyncio.to_thread(repo.pending_deliveries):
                 if event.get("mode") == "SHADOW":
-                    repo.accept_delivery(event["event_id"])
+                    await asyncio.to_thread(repo.accept_delivery, event["event_id"])   # T-374 (M-003)
                     continue
                 title, message = trade_event_text(event)
                 try:
-                    idea_store.inbox.accept(event_id=event["event_id"], source="ORCHESTRATOR",
+                    await asyncio.to_thread(lambda: idea_store.inbox.accept(event_id=event["event_id"], source="ORCHESTRATOR",
                         category="TRADE", title=title, message=message, payload=event,
                         symbol=event.get("underlying") or event.get("instrument"),
-                        event_at=event.get("event_timestamp"))
+                        event_at=event.get("event_timestamp")))
                 except ValueError:
                     _log.warning("Outbox event %s conflicts with an existing inbox item", event["event_id"])
-                repo.accept_delivery(event["event_id"])
+                await asyncio.to_thread(repo.accept_delivery, event["event_id"])
             try:
                 await asyncio.wait_for(notification_ready.wait(), timeout=2)
             except asyncio.TimeoutError:
@@ -174,7 +174,7 @@ def create_app(
                 for item in await asyncio.to_thread(idea_store.inbox.pending_forward):
                     if not enabled_now or not config.notification_service_url:
                         if item["forward_status"] != "FORWARDING_DISABLED":
-                            idea_store.inbox.mark_forward(item["event_id"], "FORWARDING_DISABLED")
+                            await asyncio.to_thread(idea_store.inbox.mark_forward, item["event_id"], "FORWARDING_DISABLED")
                         continue
                     payload = {**item["payload"], "event_id": item["event_id"], "message": item["message"]}
                     payload.setdefault("mode", "ALERT")
@@ -183,7 +183,7 @@ def create_app(
                             f"{config.notification_service_url.rstrip('/')}/api/telegram/alert", json=payload)
                         response.raise_for_status()
                         if response.json().get("status") == "accepted":
-                            idea_store.inbox.mark_forward(item["event_id"], "FORWARDED")
+                            await asyncio.to_thread(idea_store.inbox.mark_forward, item["event_id"], "FORWARDED")
                     except (httpx.HTTPError, ValueError):
                         break
                 await asyncio.sleep(3)
@@ -272,6 +272,8 @@ def create_app(
         if os.getenv("IDEAS_WORKER_ENABLED", "true").lower() in {"1", "true", "yes"}:
             sv.spawn("ideas_worker", ideas_service.worker)
             sv.spawn("picks_board", app.state.picks_service.worker, required=False)   # R-093 (same switch as the ideas worker)
+            from orchestrator.ideas import early_exit as early_exit_module   # M-002: early-exit warnings are evaluated here, not by a browser GET
+            sv.spawn("early_exit_worker", lambda: early_exit_module.worker(idea_store, getattr(config, "trade_tracker_url", None)), required=False)
         # T-189: Kite contract facts (lot, strike step, expiries) load now and refresh daily / after 08:35 IST.
         if os.getenv("CONTRACT_FACTS_WORKER_ENABLED", "true").lower() in {"1", "true", "yes"}:
             sv.spawn("contract_facts", lambda: contract_facts_worker(insight_contract_fetch(manager)), required=False)
@@ -414,6 +416,7 @@ def create_app(
     from orchestrator.premarket_plan_router import build_router as build_premarket_plan_router; app.include_router(build_premarket_plan_router(repo, idea_store, app.state.picks_service, ban_list_store, manager, config))   # T-337 game plan, read-only
     from orchestrator.session_outcomes_router import build_router as build_session_outcomes_router; app.include_router(build_session_outcomes_router(idea_store))   # T-236 (R-082) session outcomes
     from orchestrator.alert_acks import AlertAcks; from orchestrator.alert_acks_router import build_router as build_alert_acks_router; app.include_router(build_alert_acks_router(AlertAcks(repo)))   # T-283 ack/snooze + session mode
+    from orchestrator.alert_history import AlertHistory, default_source; from orchestrator.alert_history_router import build_router as build_alert_history_router; app.include_router(build_alert_history_router(AlertHistory(repo, default_source(idea_store))))   # R-101 alert history + daily alert cap
 
     @app.get('/api/orchestrator/ban-list')
     async def get_ban_list():
@@ -440,7 +443,7 @@ def create_app(
                 raise ValueError(f'source must be one of {", ".join(_BAN_SOURCES)}')
         except (ValueError, TypeError) as exc:
             raise HTTPException(422, f'Invalid ban-list payload: {exc}') from exc
-        ban_list_store.set_ban_list(symbols, as_of=as_of, source=source)
+        await asyncio.to_thread(ban_list_store.set_ban_list, symbols, as_of=as_of, source=source)   # T-374 (M-003)
         return {'set': len(symbols), 'as_of': as_of.isoformat(), 'source': source}
 
     # T-216: after-close batch failures, UNAVAILABLE event sources and a missing F&O ban list, read-only.
@@ -678,6 +681,8 @@ def create_app(
             raise HTTPException(status_code=404, detail="Documentation not found")
         return FileResponse(document, media_type="text/markdown")
 
+    health_probe_cache: dict[str, Any] = {}   # T-374 (M-008): outbound probe results shared for a few seconds
+
     @app.get("/health")
     async def health() -> dict[str, Any]:
         """Aggregated platform health — checks all configured services.
@@ -687,13 +692,14 @@ def create_app(
         open too. `insight` is MIA's Kite-built Insight data service (INSIGHT_OPTION_BASE_URL, :8004) and is healthy
         only while its Kite token is valid; the remote reference feed (INSIGHT_API_BASE_URL) is `insight_reference`."""
         import asyncio as _asyncio
+        import time as _time
         now = datetime.now(timezone.utc)
         results: dict[str, str] = {"orchestrator": "healthy"}
         details: dict[str, str] = {}
 
         async def _probe(url: str, key: str) -> None:
             try:
-                r = await manager.client.get(url, timeout=3)
+                r = await manager.client.get(url, timeout=1.5)
                 results[key] = "healthy" if r.status_code < 400 else "degraded"
             except Exception:
                 results[key] = "unreachable"
@@ -702,7 +708,7 @@ def create_app(
 
         async def _probe_insight_data(base: str) -> None:
             try:
-                r = await manager.client.get(f"{base}/health", timeout=3)
+                r = await manager.client.get(f"{base}/health", timeout=1.5)
                 body = r.json() if r.status_code < 400 else {}
             except Exception:
                 results["insight"], details["insight"] = "unreachable", "Insight data service (Kite) did not answer"
@@ -719,7 +725,7 @@ def create_app(
 
         async def _probe_reference(base: str) -> None:
             try:
-                r = await manager.client.get(f"{base}{config.insight_fyers_status_path or '/api/fyers/status'}", timeout=3)
+                r = await manager.client.get(f"{base}{config.insight_fyers_status_path or '/api/fyers/status'}", timeout=1.5)
                 body = r.json() if r.status_code < 400 else {}
             except Exception:
                 results["insight_reference"] = "unreachable"
@@ -741,7 +747,18 @@ def create_app(
             probes.append(_probe_insight_data(insight_data_base))
         if reference_base:
             probes.append(_probe_reference(reference_base))
-        await _asyncio.gather(*probes, return_exceptions=True)
+        # M-008: /health is polled by the dashboard, the launchers and the watchdog; the outbound probes (short timeouts)
+        # are shared for HEALTH_PROBE_CACHE_SECONDS (default 10) so a poll costs no network work.
+        try:
+            probe_ttl = float(os.getenv("HEALTH_PROBE_CACHE_SECONDS", "") or 10)
+        except ValueError:
+            probe_ttl = 10.0
+        cached_probes = health_probe_cache.get("probes")
+        if cached_probes and _time.monotonic() - cached_probes[0] < probe_ttl:
+            results.update(cached_probes[1]); details.update(cached_probes[2]); insight_witness.update(cached_probes[3])
+        else:
+            await _asyncio.gather(*probes, return_exceptions=True)
+            health_probe_cache["probes"] = (_time.monotonic(), dict(results), dict(details), dict(insight_witness))
 
         try:
             key, token = manager.zerodha_credentials()
@@ -775,17 +792,23 @@ def create_app(
         # T-250 ADR-2: real readiness. A required worker that is failed/stale, or a database that cannot take a
         # write, makes this service (and so the platform) degraded. HTTP status and existing keys are unchanged.
         workers_ok, bad_workers = supervisor.ready()
-        db_ok, db_error = await _asyncio.to_thread(repo.writable)
+        db_ok, db_error = await _asyncio.to_thread(repo.readable)   # M-008: read probe, never a write lock
         ready = workers_ok and db_ok
         results["orchestrator"] = "healthy" if ready else "degraded"
         overall = ("healthy" if all(results.get(name) == "healthy" for name in required) and zerodha != "expired"
                    else "degraded")
+
+        def _session_schedule_status() -> dict[str, Any]:
+            from orchestrator.session import MarketSessionEngine
+            return MarketSessionEngine().schedule_status()
 
         return {
             "ready": ready,
             "ready_detail": {"failed_workers": bad_workers, "database_writable": db_ok, "database_error": db_error},
             "workers": supervisor.states(),
             "scheduler": decision_scheduler.status(),
+            # T-360: today's exchange session schedule (UNVERIFIED -> no new alerts; reasons and sources shown).
+            "session_schedule": _session_schedule_status(),
             "platform": overall,
             "required": required,
             "optional": optional,
@@ -830,7 +853,7 @@ def create_app(
         from orchestrator.session import MarketSession, MarketSessionEngine
         session_now = MarketSessionEngine().current_session(now)
         market_open = session_now in {MarketSession.PRE_MARKET, MarketSession.OPENING, MarketSession.ACTIVE,
-                                      MarketSession.LATE_SESSION, MarketSession.CLOSING}
+                                      MarketSession.LATE_SESSION, MarketSession.CLOSING, MarketSession.CLOSING_AUCTION}
         for row in health_rows:
             upstream = str(row.get("upstream_source") or "")
             row["role"] = (f"pass-through of {upstream.split('/')[0].strip().title()} ({upstream})" if "/" in upstream

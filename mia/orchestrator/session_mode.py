@@ -32,7 +32,9 @@ def mode(engine: MarketSessionEngine | None = None, now: datetime | None = None)
         m, label = "LIVE", "In session"
     elif session is MarketSession.CLOSING:
         m, label = "CLOSING", "Closing window"
-    elif trading_day and now.time() < time(9, 15) and (session is MarketSession.PRE_MARKET or now.time() >= _pre_open_from()):
+    elif session is MarketSession.CLOSING_AUCTION:
+        m, label = "CLOSING", "Closing auction: index frozen, derivatives still trading"
+    elif trading_day and now < engine.session_open_time(now.date()) and (session is MarketSession.PRE_MARKET or now.time() >= _pre_open_from()):
         m, label = "PRE_OPEN", "Pre-open"
     else:
         m, label = "CLOSED", "Closed"
@@ -41,6 +43,10 @@ def mode(engine: MarketSessionEngine | None = None, now: datetime | None = None)
            "opens_in_seconds": None, "closes_in_seconds": None}
     if m == "PRE_OPEN":
         out["opens_in_seconds"] = max(0, int((engine.session_open_time(now.date()) - now.astimezone(timezone.utc)).total_seconds()))
+    elif session is MarketSession.CLOSING_AUCTION:
+        out["closes_in_seconds"] = max(0, int((engine.derivatives_close_time(now.date()) - now.astimezone(timezone.utc)).total_seconds()))
     elif m in ("LIVE", "CLOSING"):
         out["closes_in_seconds"] = max(0, int((engine.session_close_time(now.date()) - now.astimezone(timezone.utc)).total_seconds()))
+    if hasattr(engine, "schedule_status"):
+        out["schedule"] = engine.schedule_status(now)     # T-360: era, sources, UNVERIFIED reasons
     return out

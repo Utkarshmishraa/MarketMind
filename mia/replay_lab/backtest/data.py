@@ -238,6 +238,8 @@ class Pacer:
             await asyncio.sleep(self.next_at - current)
         self.next_at = max(current, self.next_at) + self.interval
         self.requests += 1
+        import kite_limiter     # T-374: shared per-key historical budget across processes
+        await kite_limiter.acquire("historical")
 
 
 # ── fetching ──────────────────────────────────────────────────────────────────────────────────────────────────

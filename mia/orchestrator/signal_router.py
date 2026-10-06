@@ -184,6 +184,10 @@ def build_reasons(signal: SignalIn, root: str) -> list[str]:
                f"engine config {signal.config_hash or 'unknown'} · signal {signal.signal_id}"])
 
 
+# Blocks caused by a lookup that may succeed a minute later (M-006); every other block is a final verdict.
+TRANSIENT_BLOCKS = ("NO_PREMIUM", "NO_CONTRACT", "STALE_PREMIUM", "EVALUATION_ERROR")
+
+
 def build_router(config, service, live, *, now: Callable[[], datetime] | None = None,
                  catalogue: Callable | None = None, premium: Callable | None = None,
                  settings_path: Path | None = None, engine_url: str | None = None,
@@ -204,6 +208,10 @@ def build_router(config, service, live, *, now: Callable[[], datetime] | None = 
         if not state["ready"]:
             with live.connect() as conn:
                 conn.executescript(_SCHEMA)
+                columns = {row[1] for row in conn.execute("PRAGMA table_info(engine_signals)")}
+                for name in ("code_commit", "config_id", "data_source"):   # T-365: stamped on receipt
+                    if name not in columns:
+                        conn.execute(f"ALTER TABLE engine_signals ADD COLUMN {name} TEXT")
             state["ready"] = True
 
     async def default_catalogue():
@@ -231,20 +239,29 @@ def build_router(config, service, live, *, now: Callable[[], datetime] | None = 
         return bool(h.get("origin")) or any(h.get(k) for k in ("sec-fetch-site", "sec-fetch-mode", "sec-fetch-dest"))
 
     def record(signal: SignalIn, status: str, reason: str, idea_id: str | None, would_be: dict | None, raw: dict) -> bool:
+        from orchestrator import provenance
+        prov = provenance.stamp("SIGNAL_ENGINE")   # T-365: the Orchestrator code/config that judged this signal
+        provenance.record(live.connect)            # once per process: the config behind config_id stays resolvable
         try:
             with live.connect() as conn:
                 conn.execute(
                     "INSERT INTO engine_signals (signal_id, session, symbol, side, bar_open, received_at, status, reason,"
-                    " idea_id, would_be_json, payload_json) VALUES (?,?,?,?,?,?,?,?,?,?,?)",
+                    " idea_id, would_be_json, payload_json, code_commit, config_id, data_source)"
+                    " VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
                     (signal.signal_id, signal.session, signal.symbol, signal.side, signal.trigger_bar.ts_open.isoformat(),
                      clock().isoformat(), status, reason[:400], idea_id,
                      json.dumps(would_be, separators=(",", ":")) if would_be else None,
-                     json.dumps(raw, separators=(",", ":"), default=str)))
+                     json.dumps(raw, separators=(",", ":"), default=str), prov["code_commit"], prov["config_id"],
+                     prov["data_source"]))
             return True
         except Exception as exc:     # PRIMARY KEY race: a concurrent identical POST won; that is a duplicate
             if "UNIQUE" in str(exc).upper() or "PRIMARY" in str(exc).upper():
                 return False
             raise
+
+    def forget_blocked(signal_id: str) -> None:
+        with live.connect() as conn:
+            conn.execute("DELETE FROM engine_signals WHERE signal_id=? AND status='blocked'", (signal_id,))
 
     def existing(signal_id: str):
         with live.connect() as conn:
@@ -326,6 +343,11 @@ def build_router(config, service, live, *, now: Callable[[], datetime] | None = 
         await asyncio.to_thread(ensure)
         async with write_lock:       # one signal at a time: budget counting and idempotency stay exact
             prior = await asyncio.to_thread(existing, signal.signal_id)
+            if prior is not None and prior["status"] == "blocked" and str(prior["reason"]).startswith(TRANSIENT_BLOCKS):
+                # T-374 (M-006): a transient dependency failure (premium/contract lookup, evaluation error) is not a
+                # permanent verdict: the engine's own STALE bound is the only expiry, so the same signal is re-evaluated.
+                await asyncio.to_thread(forget_blocked, signal.signal_id)
+                prior = None
             if prior is not None:
                 return JSONResponse({"status": "duplicate", "idea_id": prior["idea_id"],
                                      "reason": f"already {prior['status']}", "previous_status": prior["status"]})
@@ -346,9 +368,11 @@ def build_router(config, service, live, *, now: Callable[[], datetime] | None = 
             if idea is None:
                 await asyncio.to_thread(record, signal, "blocked", reason, None, None, raw)
                 return JSONResponse({"status": "blocked", "idea_id": None, "reason": reason})
+            # T-374 (M-006): the idea is written FIRST (an idempotent upsert by idea_id) and the engine_signals marker
+            # second, so a crash between the two leaves a retryable signal, never an "accepted" row without an idea.
+            await asyncio.to_thread(live.save_ideas, [idea], None, None, at_now)
             if not await asyncio.to_thread(record, signal, "accepted", reason, idea.idea_id, None, raw):
                 return JSONResponse({"status": "duplicate", "idea_id": idea.idea_id, "reason": "concurrent duplicate"})
-            await asyncio.to_thread(live.save_ideas, [idea], None, None, at_now)
             return JSONResponse({"status": "accepted", "idea_id": idea.idea_id, "reason": reason})
 
     @router.post("/api/orchestrator/signals")
@@ -376,6 +400,8 @@ def build_router(config, service, live, *, now: Callable[[], datetime] | None = 
                         "trigger_close": payload.get("trigger_close"), "invalidation": payload.get("invalidation"),
                         "pdc": payload.get("pdc"), "conditions": payload.get("conditions") or [],
                         "config_hash": payload.get("config_hash"), "family": FAMILY, "family_status": "UNPROVEN",
+                        "code_commit": row["code_commit"] if "code_commit" in row.keys() else None,
+                        "config_id": row["config_id"] if "config_id" in row.keys() else None,
                         "calibrated": False})
         return out
 

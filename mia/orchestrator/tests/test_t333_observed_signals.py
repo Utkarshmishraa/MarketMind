@@ -213,6 +213,56 @@ def test_partial_flag_when_tracking_started_late(live):
     assert s["tracking"]["partial"] is True and "earlier extremes are unknown" in s["tracking"]["note"]
 
 
+# -- T-366 (audit X2a / X2b): sparse samples and frozen prices ---------------------------------------------------------
+
+def test_a_target_touch_after_a_long_sampling_gap_is_uncertain_not_r1_hit(live):   # X2a repro
+    add(live, "gap00001")   # CE entry 100, stop 99 (1 point risk), signal closes 10:25
+    feed = Feed(OPEN_AT)
+    svc = service(live, feed)
+    assert one(step(svc, feed, OPEN_AT + timedelta(minutes=1), 100.2), "gap00001")["status"] == "RUNNING"
+    # nobody polled for 39 minutes: the true path may have touched 98.5 (the stop) and come back; only 101.2 (+1.2R) is seen
+    s = one(step(svc, feed, OPEN_AT + timedelta(minutes=40), 101.2), "gap00001")
+    assert s["status"] == "UNCERTAIN" and s["tracking"]["uncertain"] is True
+    assert "stop may have been touched first" in s["tracking"]["uncertain_reason"]
+    assert s["tracking"]["sampling_gap_minutes"] > ob.GAP_MAX_MINUTES
+
+
+def test_a_target_touch_with_continuous_samples_is_still_r1_hit(live):   # control for X2a
+    add(live, "gap00002")
+    feed = Feed(OPEN_AT)
+    svc = service(live, feed)
+    step(svc, feed, OPEN_AT + timedelta(minutes=1), 100.2)
+    step(svc, feed, OPEN_AT + timedelta(minutes=2), 100.6)
+    s = one(step(svc, feed, OPEN_AT + timedelta(minutes=3), 101.2), "gap00002")
+    assert s["status"] == "R1_HIT" and s["tracking"]["uncertain"] is False
+
+
+def test_a_frozen_price_is_not_stamped_with_the_current_time(live):   # X2b repro
+    add(live, "frz00001")
+    feed = Feed(OPEN_AT)
+    svc = service(live, feed)
+    first = OPEN_AT + timedelta(minutes=1)
+    for i in range(9):   # the feed froze at 100.5: every poll returns the same price for 160 minutes
+        s = one(step(svc, feed, first + timedelta(minutes=20 * i), 100.5), "frz00001")
+    t = s["tracking"]
+    assert t["price_at"] == first.isoformat()            # when the value was first seen, not the latest poll
+    assert t["stale"] is True and "Not a live price" in t["stale_reason"]
+    fresh = one(step(svc, feed, first + timedelta(minutes=161), 100.7), "frz00001")["tracking"]   # the price moved again
+    assert fresh["stale"] is False and fresh["price_at"] == (first + timedelta(minutes=161)).isoformat()
+
+
+def test_the_engines_own_tick_age_is_used_when_it_sends_one(live):
+    add(live, "frz00002")
+    feed = Feed(OPEN_AT)
+
+    async def fetch(symbol):
+        return 100.5, None, 1200.0        # the engine says the last tick is 20 minutes old
+    svc = ObservedSignals(live, clock=lambda: feed.now, ltp_fetch=fetch, window_end=lambda: EXIT_AT.timetz().replace(tzinfo=None))
+    feed.now = OPEN_AT + timedelta(minutes=30)
+    t = one(asyncio.run(svc.view()), "frz00002")["tracking"]
+    assert t["price_at"] == (feed.now - timedelta(seconds=1200)).isoformat() and t["stale"] is True
+
+
 def run_app(app, method, url, **kw):
     async def go():
         transport = httpx.ASGITransport(app=app, client=("127.0.0.1", 50000))

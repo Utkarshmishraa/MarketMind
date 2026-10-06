@@ -20,15 +20,19 @@ def _json(value: Any) -> str:
     return json.dumps(value, separators=(",", ":"), sort_keys=True, allow_nan=False)
 
 
+READ_BUSY_MS = 500   # T-374: short busy_timeout for read paths (the 30 s default stays for writers)
+
+
 class Repository:
     def __init__(self, database_path: Path) -> None:
         self.database_path = database_path
 
     @contextmanager
-    def connect(self) -> Iterator[sqlite3.Connection]:
+    def connect(self, busy_ms: int = 30000) -> Iterator[sqlite3.Connection]:
+        # T-374 (M-003): read paths on a request/loop thread pass a short busy_ms (BUSY = retry on the next tick).
         self.database_path.parent.mkdir(parents=True, exist_ok=True)
-        connection = sqlite3.connect(self.database_path, timeout=10)
-        connection.execute("PRAGMA busy_timeout = 30000")
+        connection = sqlite3.connect(self.database_path, timeout=min(10, busy_ms / 1000))
+        connection.execute(f"PRAGMA busy_timeout = {int(busy_ms)}")
         connection.row_factory = sqlite3.Row
         connection.execute("PRAGMA foreign_keys = ON")
         connection.execute("PRAGMA journal_mode = WAL")
@@ -239,7 +243,7 @@ class Repository:
             )
 
     def provider_health(self) -> list[dict[str, Any]]:
-        with self.connect() as connection:
+        with self.connect(busy_ms=READ_BUSY_MS) as connection:
             rows = connection.execute(
                 "SELECT * FROM provider_health ORDER BY source"
             ).fetchall()
@@ -372,7 +376,7 @@ class Repository:
         return json.loads(row["payload_json"]) if row else None
 
     def latest_decision(self) -> dict[str, Any] | None:
-        with self.connect() as connection:
+        with self.connect(busy_ms=READ_BUSY_MS) as connection:
             row = connection.execute(
                 "SELECT payload_json FROM decisions ORDER BY created_at DESC LIMIT 1"
             ).fetchone()
@@ -413,6 +417,20 @@ class Repository:
                 args.append(since)
             rows = connection.execute(query + " ORDER BY created_at DESC LIMIT ?", (*args, limit)).fetchall()
         return (latest["id"] if latest else None), [json.loads(row["payload_json"]) for row in rows]
+
+    def readable(self, timeout: float = 0.5) -> tuple[bool, str | None]:
+        """T-374 (M-008): the liveness probe reads one row; it never takes the write lock, so a long writer cannot make
+        the service look dead (and the watchdog never contends with the writers)."""
+        try:
+            connection = sqlite3.connect(self.database_path, timeout=timeout)
+            try:
+                connection.execute(f"PRAGMA busy_timeout = {int(timeout * 1000)}")
+                connection.execute("SELECT 1 FROM sqlite_master LIMIT 1").fetchone()
+            finally:
+                connection.close()
+            return True, None
+        except (sqlite3.Error, OSError) as exc:
+            return False, f"{type(exc).__name__}: {exc}"[:200]
 
     def writable(self, timeout: float = 1.0) -> tuple[bool, str | None]:
         """Cheap write-lock probe for /health: BEGIN IMMEDIATE then ROLLBACK, short timeout, no data written."""

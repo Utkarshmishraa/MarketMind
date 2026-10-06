@@ -1,0 +1,485 @@
+"""Live-chart history: paged Kite candles with a disk cache, server-side indicators and key levels (6 Oct 2026).
+
+User feedback (6 Oct): the Live chart showed at most 1 day; ranges up to MAX and scroll-back are needed, breakout
+levels must be clearly marked and more indicators are wanted. One implementation serves all of it:
+
+- Kite historical limits per request (Kite Connect v3 historical API; the per-interval caps are the ones Kite
+  enforces with "interval exceeds limit" — minute 60 days, 3/5/10/15/30-minute 100 days, 60minute 400 days,
+  day 2000 days). A longer window is paged server-side, oldest page last, through the project's rate limiter
+  (signal_engine.warmup.RateLimiter, 2.5 calls/s; Kite allows 3/s on this endpoint).
+- Cache: one JSON file per symbol+interval under data/zerodha (the day file is the existing
+  candles_{SYMBOL}_day.json kept by candle_sync, same row shape). Only the missing head/tail of a request is fetched.
+- Indicators are computed here (one implementation, the Wilder set from wilder_indicators.py certified by audit
+  C-003) and returned under ``indicators`` aligned to ``candles`` (null where undefined). VWAP is null for indices
+  (audit C-002: index candles carry no volume).
+- Levels (PDH/PDL/PDC, opening range, fractal swings, 20-day and 52-week high/low) are derived from the candles.
+
+Read-only market data; no orders, no credentials in the payload. Every network call goes through an injectable
+client so tests use fakes (never Kite).
+"""
+from __future__ import annotations
+
+import asyncio
+import json
+import logging
+import math
+import os
+import threading
+import time
+from datetime import date, datetime, timedelta, timezone
+from pathlib import Path
+from typing import Any, Callable
+
+import numpy as np
+
+from src.services import wilder_indicators as wi
+
+try:  # mia root is on sys.path at runtime (main.py) and in tests; keep a local fallback with the same contract
+    from signal_engine.warmup import RateLimiter
+except Exception:  # pragma: no cover
+    class RateLimiter:  # type: ignore[no-redef]
+        def __init__(self, calls_per_second: float = 2.5, clock=time.monotonic, sleep=asyncio.sleep):
+            self.interval = 1.0 / calls_per_second
+            self._clock, self._sleep, self._next, self.calls = clock, sleep, 0.0, 0
+
+        async def acquire(self) -> None:
+            now = self._clock()
+            wait = self._next - now
+            self._next = max(now, self._next) + self.interval
+            self.calls += 1
+            if wait > 0:
+                await self._sleep(wait)
+
+_log = logging.getLogger(__name__)
+
+IST = timezone(timedelta(hours=5, minutes=30))
+KITE_API_BASE = "https://api.kite.trade"
+CANDLE_DIR = Path(__file__).resolve().parents[4] / "data" / "zerodha"
+
+INTERVAL_MINUTES: dict[str, int] = {"minute": 1, "3minute": 3, "5minute": 5, "10minute": 10, "15minute": 15,
+                                    "30minute": 30, "60minute": 60, "day": 375}
+# Maximum calendar days Kite returns per historical request, by interval.
+KITE_MAX_DAYS: dict[str, int] = {"minute": 60, "3minute": 100, "5minute": 100, "10minute": 100, "15minute": 100,
+                                 "30minute": 100, "60minute": 400, "day": 2000}
+# Ranges the UI offers (calendar days) and the timeframes that make sense for each — Kite keeps intraday
+# candles for a limited history, so the long ranges are day candles only.
+RANGE_DAYS: dict[str, int] = {"1D": 1, "5D": 7, "1M": 31, "3M": 92, "6M": 183, "1Y": 366, "5Y": 1827, "MAX": 7305}
+RANGE_INTERVALS: dict[str, list[str]] = {
+    "1D": ["minute", "5minute", "15minute", "60minute"],
+    "5D": ["minute", "5minute", "15minute", "60minute", "day"],
+    "1M": ["5minute", "15minute", "60minute", "day"],
+    "3M": ["15minute", "60minute", "day"],
+    "6M": ["60minute", "day"],
+    "1Y": ["60minute", "day"],
+    "5Y": ["day"],
+    "MAX": ["day"],
+}
+INDEX_TOKENS: dict[str, int] = {"NIFTY": 256265, "BANKNIFTY": 260105, "FINNIFTY": 257801}
+MAX_CACHED_ROWS = 80_000          # per symbol+interval file (minute candles: ~ 200 sessions)
+_limiter = RateLimiter(calls_per_second=2.5)
+_file_locks: dict[str, threading.Lock] = {}
+_locks_guard = threading.Lock()
+
+
+class KiteHistoryError(RuntimeError):
+    def __init__(self, message: str, status: int = 502):
+        super().__init__(message)
+        self.status = status
+
+
+# ----------------------------------------------------------------------------- symbols and credentials
+
+def is_index(symbol: str) -> bool:
+    return symbol.strip().upper() in INDEX_TOKENS
+
+
+def resolve_token(symbol: str, exchange_hint: str = "") -> int | None:
+    s = symbol.strip().upper()
+    if s in INDEX_TOKENS:
+        return INDEX_TOKENS[s]
+    try:
+        from src.services.candle_sync import _instrument_token_for
+        return _instrument_token_for(s, exchange_hint=exchange_hint)
+    except Exception:
+        return None
+
+
+def _credentials() -> tuple[str, str]:
+    from src.services.kite_auth_service import _read_env
+    return _read_env("ZERODHA_API_KEY"), _read_env("ZERODHA_ACCESS_TOKEN")
+
+
+# ----------------------------------------------------------------------------- Kite paging
+
+def _ist(dt: datetime) -> datetime:
+    return dt.astimezone(IST) if dt.tzinfo else dt.replace(tzinfo=IST)
+
+
+def page_windows(interval: str, from_dt: datetime, to_dt: datetime) -> list[tuple[datetime, datetime]]:
+    """Split [from, to] into Kite-sized windows, newest first (so a user paging back sees recent data first)."""
+    cap = timedelta(days=KITE_MAX_DAYS.get(interval, 60))
+    out: list[tuple[datetime, datetime]] = []
+    end = to_dt
+    while end > from_dt:
+        start = max(from_dt, end - cap)
+        out.append((start, end))
+        end = start - timedelta(seconds=1)
+    return out
+
+
+def parse_rows(raw: list, interval: str) -> list[dict]:
+    """Kite rows [ts, o, h, l, c, v(, oi)] -> {time (epoch s), date (ISO IST), open, high, low, close, volume}."""
+    out: list[dict] = []
+    for item in raw or []:
+        if not isinstance(item, (list, tuple)) or len(item) < 6:
+            continue
+        ts = str(item[0]).strip()
+        if len(ts) > 5 and ts[-5] in "+-" and ts[-3] != ":":
+            ts = ts[:-2] + ":" + ts[-2:]
+        try:
+            dt = datetime.fromisoformat(ts.replace(" ", "T", 1))
+        except ValueError:
+            continue
+        dt = dt.replace(tzinfo=IST) if dt.tzinfo is None else dt.astimezone(IST)
+        try:
+            out.append({"time": int(dt.timestamp()), "date": dt.isoformat(), "open": float(item[1]),
+                        "high": float(item[2]), "low": float(item[3]), "close": float(item[4]),
+                        "volume": int(float(item[5]))})
+        except (TypeError, ValueError):
+            continue
+    out.sort(key=lambda c: c["time"])
+    return out
+
+
+async def fetch_kite_pages(client: Any, token: int, interval: str, from_dt: datetime, to_dt: datetime, *,
+                           api_key: str, access_token: str, limiter: RateLimiter | None = None,
+                           api_base: str = KITE_API_BASE) -> list[dict]:
+    """Page through Kite within its per-interval limits. ``client`` is an httpx.AsyncClient-like object
+    (``await client.get(url, headers=, params=)``); tests pass a fake."""
+    limiter = limiter or _limiter
+    headers = {"X-Kite-Version": "3", "Authorization": f"token {api_key}:{access_token}"}
+    rows: dict[int, dict] = {}
+    for start, end in page_windows(interval, from_dt, to_dt):
+        await limiter.acquire()
+        params = {"from": _ist(start).strftime("%Y-%m-%d %H:%M:%S"), "to": _ist(end).strftime("%Y-%m-%d %H:%M:%S")}
+        response = await client.get(f"{api_base}/instruments/historical/{token}/{interval}", headers=headers, params=params)
+        status = int(getattr(response, "status_code", 0))
+        if status in (401, 403):
+            raise KiteHistoryError("Zerodha session expired. Reconnect Kite in Settings.", 503)
+        if status == 429:
+            raise KiteHistoryError("Zerodha rate limit hit; try again in a moment.", 429)
+        if status != 200:
+            raise KiteHistoryError(f"Zerodha historical API returned HTTP {status}", 502)
+        try:
+            payload = response.json()
+            raw = (payload.get("data") or {}).get("candles") or []
+        except Exception as exc:
+            raise KiteHistoryError(f"Unreadable Zerodha response: {exc}", 502) from exc
+        page = parse_rows(raw, interval)
+        for c in page:
+            rows[c["time"]] = c
+        if not page:
+            break   # nothing older on Kite for this instrument: stop paging back
+    return [rows[t] for t in sorted(rows)]
+
+
+# ----------------------------------------------------------------------------- cache
+
+def cache_path(symbol: str, interval: str, base: Path | None = None) -> Path:
+    return (base or CANDLE_DIR) / f"candles_{symbol.upper()}_{interval}.json"
+
+
+def _lock_for(path: Path) -> threading.Lock:
+    with _locks_guard:
+        return _file_locks.setdefault(str(path), threading.Lock())
+
+
+def _normalise_cached(rows: list, interval: str) -> list[dict]:
+    """Rows from disk (day files written by candle_sync carry only ``date`` = YYYY-MM-DD) -> the service shape."""
+    out: dict[int, dict] = {}
+    for c in rows or []:
+        if not isinstance(c, dict):
+            continue
+        t = c.get("time")
+        if t is None:
+            d = str(c.get("date") or "")
+            try:
+                dt = datetime.fromisoformat(d)   # a day row (YYYY-MM-DD) is midnight IST, as Kite stamps day candles
+            except ValueError:
+                continue
+            dt = dt.replace(tzinfo=IST) if dt.tzinfo is None else dt
+            t = int(dt.timestamp())
+        try:
+            out[int(t)] = {"time": int(t), "date": c.get("date") or datetime.fromtimestamp(int(t), IST).isoformat(),
+                           "open": float(c["open"]), "high": float(c["high"]), "low": float(c["low"]),
+                           "close": float(c["close"]), "volume": int(float(c.get("volume") or 0))}
+        except (KeyError, TypeError, ValueError):
+            continue
+    return [out[t] for t in sorted(out)]
+
+
+def load_cache(symbol: str, interval: str, base: Path | None = None) -> list[dict]:
+    p = cache_path(symbol, interval, base)
+    if not p.exists():
+        return []
+    try:
+        with _lock_for(p):
+            return _normalise_cached(json.loads(p.read_text(encoding="utf-8")), interval)
+    except Exception:
+        return []
+
+
+def save_cache(symbol: str, interval: str, rows: list[dict], base: Path | None = None) -> None:
+    p = cache_path(symbol, interval, base)
+    p.parent.mkdir(parents=True, exist_ok=True)
+    rows = rows[-MAX_CACHED_ROWS:]
+    if interval == "day":   # keep candle_sync's row shape (date = YYYY-MM-DD) so both services share the file
+        payload = [{"date": c["date"][:10], "open": c["open"], "high": c["high"], "low": c["low"], "close": c["close"],
+                    "volume": c["volume"]} for c in rows]
+    else:
+        payload = rows
+    with _lock_for(p):
+        tmp = p.with_suffix(".tmp")
+        tmp.write_text(json.dumps(payload, ensure_ascii=False), encoding="utf-8")
+        os.replace(tmp, p)
+
+
+def missing_windows(cached: list[dict], interval: str, from_dt: datetime, to_dt: datetime,
+                    now: datetime | None = None) -> list[tuple[datetime, datetime]]:
+    """Which parts of [from, to] the cache cannot answer. The tail after the newest cached candle is always
+    refetched from that candle (it may still have been forming when it was stored)."""
+    if not cached:
+        return [(from_dt, to_dt)]
+    first = datetime.fromtimestamp(cached[0]["time"], timezone.utc)
+    last = datetime.fromtimestamp(cached[-1]["time"], timezone.utc)
+    out: list[tuple[datetime, datetime]] = []
+    if from_dt < first - timedelta(days=1):
+        out.append((from_dt, first))
+    if to_dt > last:
+        out.append((last, to_dt))
+    return out
+
+
+async def get_candles(symbol: str, interval: str, from_dt: datetime, to_dt: datetime, *, client_factory: Callable[[], Any] | None = None,
+                      credentials: tuple[str, str] | None = None, limiter: RateLimiter | None = None,
+                      cache_base: Path | None = None, token: int | None = None) -> dict[str, Any]:
+    """Candles for [from, to]: cache first, Kite for the missing parts, cache updated. Never raises on a partial
+    failure once some data exists: the payload says ``partial`` and ``error`` instead so the chart still draws."""
+    symbol = symbol.strip().upper()
+    if interval not in INTERVAL_MINUTES:
+        raise KiteHistoryError("Unsupported interval", 422)
+    cached = load_cache(symbol, interval, cache_base)
+    windows = missing_windows(cached, interval, from_dt, to_dt)
+    fetched = 0
+    error = ""
+    source = "cache"
+    if windows:
+        api_key, access_token = credentials if credentials is not None else _credentials()
+        if not api_key or not access_token:
+            if not cached:
+                raise KiteHistoryError("Zerodha is not connected. Connect Kite in Settings to load candles.", 503)
+            error = "Zerodha not connected; showing cached candles only."
+        else:
+            tok = token or resolve_token(symbol)
+            if tok is None:
+                raise KiteHistoryError(f"No Kite instrument token for '{symbol}'.", 404)
+            try:
+                factory = client_factory or _default_client
+                client = factory()
+                try:
+                    merged = {c["time"]: c for c in cached}
+                    for start, end in windows:
+                        for c in await fetch_kite_pages(client, tok, interval, start, end, api_key=api_key,
+                                                        access_token=access_token, limiter=limiter):
+                            merged[c["time"]] = c
+                            fetched += 1
+                finally:
+                    close = getattr(client, "aclose", None)
+                    if close:
+                        await close()
+                cached = [merged[t] for t in sorted(merged)]
+                save_cache(symbol, interval, cached, cache_base)
+                source = "kite+cache" if fetched else "cache"
+            except KiteHistoryError as exc:
+                if not cached:
+                    raise
+                error = f"{exc} Showing cached candles only."
+    lo, hi = int(from_dt.timestamp()), int(to_dt.timestamp())
+    rows = [c for c in cached if lo <= c["time"] <= hi]
+    return {"symbol": symbol, "interval": interval, "candles": rows, "source": source, "fetched": fetched,
+            "partial": bool(error), "error": error,
+            "earliest_cached": cached[0]["date"] if cached else None, "is_index": is_index(symbol)}
+
+
+def _default_client():
+    import httpx
+    return httpx.AsyncClient(timeout=20)
+
+
+# ----------------------------------------------------------------------------- indicators
+
+def _clean(arr) -> list[float | None]:
+    return [None if (v is None or (isinstance(v, float) and not math.isfinite(v))) else round(float(v), 4) for v in arr]
+
+
+def ema(values, period: int) -> np.ndarray:
+    """EMA seeded with the SMA of the first ``period`` values (oracle ema_sma_seed), first value at index period-1."""
+    x = np.asarray(values, dtype=float)
+    out = np.full(len(x), np.nan)
+    if len(x) < period:
+        return out
+    a = 2.0 / (period + 1)
+    cur = float(np.mean(x[:period]))
+    out[period - 1] = cur
+    for i in range(period, len(x)):
+        cur = cur + a * (x[i] - cur)
+        out[i] = cur
+    return out
+
+
+def bollinger(values, period: int = 20, k: float = 2.0) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
+    x = np.asarray(values, dtype=float)
+    mid = np.full(len(x), np.nan); up = mid.copy(); lo = mid.copy()
+    for i in range(period - 1, len(x)):
+        w = x[i - period + 1:i + 1]
+        m = float(np.mean(w)); sd = float(np.sqrt(np.mean((w - m) ** 2)))   # population sd (ddof=0), as TradingView
+        mid[i], up[i], lo[i] = m, m + k * sd, m - k * sd
+    return mid, up, lo
+
+
+def session_vwap(candles: list[dict]) -> np.ndarray:
+    """Typical-price VWAP cumulative within each IST session date; NaN while the session volume is 0."""
+    out = np.full(len(candles), np.nan)
+    cur, pv, vol = None, 0.0, 0.0
+    for i, c in enumerate(candles):
+        key = datetime.fromtimestamp(c["time"], IST).date()
+        if key != cur:
+            cur, pv, vol = key, 0.0, 0.0
+        v = float(c.get("volume") or 0)
+        pv += (c["high"] + c["low"] + c["close"]) / 3.0 * v
+        vol += v
+        out[i] = pv / vol if vol > 0 else np.nan
+    return out
+
+
+def compute_indicators(candles: list[dict], *, index: bool) -> dict[str, Any]:
+    if not candles:
+        return {}
+    close = np.asarray([c["close"] for c in candles], dtype=float)
+    high = np.asarray([c["high"] for c in candles], dtype=float)
+    low = np.asarray([c["low"] for c in candles], dtype=float)
+    vol = np.asarray([float(c.get("volume") or 0) for c in candles], dtype=float)
+    mid, up, lo = bollinger(close, 20, 2.0)
+    vol_sma = wi.sma(vol, 20)
+    with np.errstate(divide="ignore", invalid="ignore"):
+        rvol = np.where(vol_sma > 0, vol / vol_sma, np.nan)
+    out = {
+        "ema9": _clean(ema(close, 9)), "ema20": _clean(ema(close, 20)), "ema50": _clean(ema(close, 50)),
+        "ema200": _clean(ema(close, 200)),
+        "bb_mid": _clean(mid), "bb_upper": _clean(up), "bb_lower": _clean(lo),
+        "rsi14": _clean(wi.rsi(close, 14)), "atr14": _clean(wi.atr(high, low, close, 14)),
+        "adx14": _clean(wi.adx(high, low, close, 14)),
+        "vol_sma20": _clean(vol_sma), "rvol": _clean(rvol),
+        "vwap": None if index else _clean(session_vwap(candles)),
+        "vwap_note": "VWAP: not available for indices" if index else "",
+        "definitions": {"ema": "SMA-seeded, alpha 2/(n+1)", "rsi": "Wilder 14", "atr": "Wilder 14", "adx": "Wilder 14",
+                        "bollinger": "20, 2 sd (population)", "vwap": "session (IST date), typical price",
+                        "rvol": "volume / SMA20(volume)"},
+    }
+    return out
+
+
+# ----------------------------------------------------------------------------- levels
+
+def _session(c: dict) -> date:
+    return datetime.fromtimestamp(c["time"], IST).date()
+
+
+def _by_session(candles: list[dict]) -> dict[date, list[dict]]:
+    out: dict[date, list[dict]] = {}
+    for c in candles:
+        out.setdefault(_session(c), []).append(c)
+    return out
+
+
+def swing_points(candles: list[dict], k: int = 2, last_n: int = 8) -> list[dict]:
+    """Fractal swings: a high above the k bars on both sides (and lows below). Newest ``last_n`` of each kind."""
+    highs, lows = [], []
+    n = len(candles)
+    for i in range(k, n - k):
+        h, l = candles[i]["high"], candles[i]["low"]
+        if all(h > candles[j]["high"] for j in range(i - k, i + k + 1) if j != i):
+            highs.append({"kind": "swing_high", "time": candles[i]["time"], "price": h})
+        if all(l < candles[j]["low"] for j in range(i - k, i + k + 1) if j != i):
+            lows.append({"kind": "swing_low", "time": candles[i]["time"], "price": l})
+    return sorted(highs[-last_n:] + lows[-last_n:], key=lambda s: s["time"])
+
+
+def compute_levels(candles: list[dict], daily: list[dict], interval: str) -> dict[str, Any]:
+    """PDH/PDL/PDC, opening range (first 15 min), swings, 20-day and 52-week high/low. ``daily`` are day candles
+    (may be the same list when interval == 'day')."""
+    out: dict[str, Any] = {"pdh": None, "pdl": None, "pdc": None, "prev_session": None, "or_high": None, "or_low": None,
+                           "or_session": None, "high_20d": None, "low_20d": None, "high_52w": None, "low_52w": None,
+                           "swings": [], "session": None}
+    if not candles:
+        return out
+    last_session = _session(candles[-1])
+    out["session"] = last_session.isoformat()
+    sessions = _by_session(daily or candles)
+    prev = [d for d in sorted(sessions) if d < last_session]
+    if prev:
+        p = sessions[prev[-1]]
+        out["prev_session"] = prev[-1].isoformat()
+        out["pdh"], out["pdl"], out["pdc"] = max(c["high"] for c in p), min(c["low"] for c in p), p[-1]["close"]
+    minutes = INTERVAL_MINUTES.get(interval, 375)
+    if minutes <= 15:
+        today = [c for c in candles if _session(c) == last_session]
+        open_ts = int(datetime.combine(last_session, datetime.min.time(), IST).timestamp()) + (9 * 60 + 15) * 60
+        orb = [c for c in today if open_ts <= c["time"] < open_ts + 15 * 60]
+        if orb:
+            out["or_high"], out["or_low"], out["or_session"] = max(c["high"] for c in orb), min(c["low"] for c in orb), last_session.isoformat()
+    days = sorted(sessions)
+    done = [d for d in days if d < last_session] or days   # completed sessions only; the live one is excluded
+    for key, n in (("20d", 20), ("52w", 250)):
+        window = done[-n:]
+        if len(window) >= min(n, 5):
+            out[f"high_{key}"] = max(max(c["high"] for c in sessions[d]) for d in window)
+            out[f"low_{key}"] = min(min(c["low"] for c in sessions[d]) for d in window)
+            out[f"sessions_{key}"] = len(window)
+    out["swings"] = swing_points(candles)
+    return out
+
+
+# ----------------------------------------------------------------------------- endpoint payload
+
+async def chart_history(symbol: str, interval: str, range_key: str | None = None, *, before: int | None = None,
+                        days: int | None = None, now: datetime | None = None, **deps) -> dict[str, Any]:
+    """Payload for GET /zerodha/candles/history. ``range_key`` picks the window (1D..MAX); ``before`` (epoch s)
+    asks for candles ending there (scroll-back), ``days`` overrides the range length."""
+    now = now or datetime.now(timezone.utc)
+    if interval not in INTERVAL_MINUTES:
+        raise KiteHistoryError("Unsupported interval", 422)
+    if range_key and range_key not in RANGE_DAYS:
+        raise KiteHistoryError("Unsupported range", 422)
+    span = days or RANGE_DAYS.get(range_key or "1D", 1)
+    to_dt = datetime.fromtimestamp(before - 1, timezone.utc) if before else now
+    from_dt = to_dt - timedelta(days=span)
+    if range_key == "1D" and not before:   # weekends/holidays: the last session, not an empty day
+        from_dt = to_dt - timedelta(days=4)
+    data = await get_candles(symbol, interval, from_dt, to_dt, **deps)
+    candles = data["candles"]
+    if range_key == "1D" and not before and candles:
+        last_session = _session(candles[-1])
+        candles = [c for c in candles if _session(c) == last_session]
+    daily = candles if interval == "day" else None
+    if interval != "day" and candles:
+        try:   # 52-week / 20-day levels need day candles: cached day file, or one Kite request (cached afterwards)
+            daily = (await get_candles(symbol, "day", now - timedelta(days=400), now, **deps))["candles"]
+        except KiteHistoryError:
+            daily = None
+    return {**data, "candles": candles, "range": range_key, "from": from_dt.isoformat(), "to": to_dt.isoformat(),
+            "count": len(candles), "has_more": bool(candles),
+            "indicators": compute_indicators(candles, index=data["is_index"]),
+            "levels": compute_levels(candles, daily or [], interval),
+            "limits": {"kite_max_days": KITE_MAX_DAYS, "ranges": RANGE_DAYS, "range_intervals": RANGE_INTERVALS},
+            "disclaimer": "Research only. Candles come from Zerodha Kite; levels and indicators are display aids, not signals."}

@@ -11,8 +11,10 @@ Runs AFTER the after-close batches (waits up to bundle.wait_minutes for the jobs
 next morning). Writes <archive.root>/<yyyy>/<mm>/bundle-<day>/ :
 
     session-<host>-<day>.tgz      the existing `session export` (slimmed copy of the Orchestrator DB: evidence and
-                                  Operations rows of other days are NOT repeated; Tracker DB, notes, Insight archive,
-                                  batch state, incidents, verify reports, journal.txt)
+                                  Operations rows of other days are NOT repeated; Tracker DB, the signal engine's
+                                  engine.sqlite3 with its T-300 signal_outcomes, the day's alert-history and
+                                  ack/snooze rows as CSV under alerts/, notes, Insight archive, batch state,
+                                  incidents, verify reports, journal.txt)
     journal.jsonl.gz              that day's journald (JSON lines, credentials redacted)
     ops_events.jsonl.gz           that day's Operations events in full
     scoreboard/                   replay_lab/reports/scoreboard_<day>_*   (outcome labels)
@@ -217,6 +219,27 @@ def copy_settings(day: str, cfg: dict, dst: Path) -> list[str]:
     return [p.name for p in found]
 
 
+def study_evidence(cfg: dict) -> dict:
+    """What the evening alert / outcome study will find inside this bundle's session export: the engine database
+    (T-300 shadow outcomes) and the Orchestrator alert tables. Information for the manifest, never a completeness gate
+    (an engine that never ran, or an Orchestrator without the alert-history table yet, is a legitimate session)."""
+    out = {"engine_db": "present" if Path(cfg["databases"]["engine.sqlite3"]).is_file() else "missing",
+           "alert_history_table": None, "alert_acks_table": False}
+    src = Path(cfg["databases"]["orchestrator.sqlite3"])
+    if not src.is_file():
+        return out
+    conn = sqlite3.connect("file:" + urllib.parse.quote(str(src)) + "?mode=ro", uri=True, timeout=30)
+    try:
+        conn.execute("PRAGMA busy_timeout=30000")
+        out["alert_history_table"] = st.alert_history_table(conn)
+        out["alert_acks_table"] = bool(conn.execute("SELECT 1 FROM sqlite_master WHERE name='alert_acks'").fetchone())
+    except sqlite3.Error as exc:
+        out["note"] = f"{type(exc).__name__}: {exc}"[:200]
+    finally:
+        conn.close()
+    return out
+
+
 def file_entries(stage: Path) -> list[dict]:
     return [{"path": p.relative_to(stage).as_posix(), "sha256": sha256_file(p), "bytes": p.stat().st_size}
             for p in sorted(stage.rglob("*")) if p.is_file() and p.name != "manifest.json"]
@@ -295,7 +318,8 @@ def default_day(now: datetime | None = None) -> str:
     conf = mm_policy.load_conf()
     now = (now or datetime.now(IST)).astimezone(IST)
     d = now.date()
-    if not (mm_policy.is_trading_day(d, conf) and now.time() >= dtime(15, 30)):
+    close = mm_policy.fo_close(d) or dtime(23, 59)   # T-360: F&O close of the day's schedule era; unknown -> not yet
+    if not (mm_policy.is_trading_day(d, conf) and now.time() >= close):
         d -= timedelta(days=1)
     for _ in range(14):
         if mm_policy.is_trading_day(d, conf):
@@ -354,6 +378,7 @@ def run(args) -> int:
                         "created_at": datetime.now(IST).isoformat(timespec="seconds"),
                         "complete": not reasons, "incomplete_reasons": reasons, "batch_status": status,
                         "journal": journal, "operations_events": ops, "scoreboard_files": scoreboard,
+                        "study_evidence": study_evidence(cfg),
                         "retention": "indefinite (never pruned; low disk only warns)",
                         "contains_personal_data": True, "files": file_entries(incoming)}
             (incoming / "manifest.json").write_text(json.dumps(manifest, indent=1), encoding="utf-8")

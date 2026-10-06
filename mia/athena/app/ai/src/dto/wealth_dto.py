@@ -127,15 +127,17 @@ class RecommendationDTO(BaseModel):
     symbol:        str
     signal:        str
     direction:     str
-    confidence:    float
+    alertScore:    float | None = None
+    alertScoreStatus: str = "UNCALIBRATED_NOT_A_PROBABILITY"
     entryPrice:    float
     stopLoss:      float
     takeProfit:    float
     positionSize:  int
     positionValue: float
     riskReward:    float
-    winRate:       float
-    kellyFraction: float
+    strategyStats: dict | None = None
+    basis:         str = "NO_DATA"
+    sizingBasis:   str = ""
     atrUsed:       float
     generatedAt:   str
 
@@ -194,7 +196,7 @@ class SentimentSummaryDTO(BaseModel):
 
 class RegimeDTO(BaseModel):
     regime:      str
-    adx:         float
+    adx:         float | None = None
     atrPct:      float
     niftyClose:  float
     capturedAt:  str

@@ -9,10 +9,38 @@ let secondsLeft = REFRESH_INTERVAL;
 let isRefreshing = false;
 
 // ── Clock ────────────────────────────────────────────────────────────────────
+// R-101: the ONE clock of the page, "12:23 · 6 Oct 2026" (IST), and "refreshed 15 s ago" beside the single refresh control.
+let lastRefreshedAt = 0;
 function tickClock() {
   const now = new Date();
-  const ist = now.toLocaleTimeString('en-IN', { timeZone: 'Asia/Kolkata', hour12: false });
-  document.getElementById('ist-clock').textContent = ist;
+  const hm = now.toLocaleTimeString('en-GB', { timeZone: 'Asia/Kolkata', hour: '2-digit', minute: '2-digit', hour12: false });
+  const day = now.toLocaleDateString('en-GB', { timeZone: 'Asia/Kolkata', day: 'numeric', month: 'short', year: 'numeric' });
+  const text = `${hm} · ${day}`;
+  const clock = document.getElementById('ist-clock');
+  if (clock.textContent !== text) clock.textContent = text;
+  const ago = document.getElementById('refreshed-ago');
+  if (ago) {
+    const s = lastRefreshedAt ? Math.max(0, Math.round((Date.now() - lastRefreshedAt) / 1000)) : null;
+    const label = s == null ? 'not refreshed yet' : s < 60 ? `refreshed ${s} s ago` : `refreshed ${Math.floor(s / 60)} min ago`;
+    if (ago.textContent !== label) ago.textContent = label;
+    ago.dataset.stale = String(s != null && s > 90);
+  }
+}
+// BANKNIFTY level for the header (Kite via MIA Insight data); an unavailable feed shows a dash, never a guess.
+function renderBankNifty(body) {
+  const row = (body?.indices || []).find(r => r && r.symbol === 'BANKNIFTY');
+  const price = document.getElementById('bn-price'), change = document.getElementById('bn-change');
+  if (!price || !change) return;
+  const real = v => typeof v === 'number' && Number.isFinite(v);
+  price.textContent = real(row?.last) ? row.last.toLocaleString('en-IN', { maximumFractionDigits: 2 }) : '—';
+  if (real(row?.change) && real(row?.percent_change)) {
+    change.textContent = `${row.change >= 0 ? '+' : '−'}${Math.abs(row.change).toFixed(2)}`;   // same form as NIFTY; % in the tooltip
+    change.title = `${row.percent_change >= 0 ? '+' : '−'}${Math.abs(row.percent_change).toFixed(2)}% on the previous close`;
+    change.className = `price-change ${row.change >= 0 ? 'up' : 'down'}`;
+  } else { change.textContent = '—'; change.className = 'price-change'; }
+  const verdict = body?.orchestrator || {};
+  const box = document.getElementById('bn-quote');
+  if (box) box.title = `BANK NIFTY · ${verdict.label || 'Kite via MIA Insight data'}${verdict.note ? ' · ' + verdict.note : ''}${row?.timestamp ? ' · as of ' + row.timestamp : ''}`;
 }
 setInterval(tickClock, 1000);
 tickClock();
@@ -392,7 +420,11 @@ async function fetchAll() {
     safeFetch(`${API_BASE}/api/orchestrator/history?limit=20`),
     safeFetch(`${API_BASE}/api/orchestrator/signals`),
     safeFetch(`${API_BASE}/api/orchestrator/market/nifty`),
+    safeFetch(`${API_BASE}/api/market/indices`),
   ]);
+  lastRefreshedAt = Date.now();
+  try { renderBankNifty(reads[4].status === 'fulfilled' ? reads[4].value : null); } catch { /* header convenience */ }
+  tickClock();
   status = reads[0].status === 'fulfilled' ? reads[0].value : null;
   const decisions = reads[1].status === 'fulfilled' ? reads[1].value?.items ?? [] : [];
   const signals = reads[2].status === 'fulfilled' ? reads[2].value : null;
@@ -596,7 +628,9 @@ window.MIA_POLISH = (function () {
       item.append(el('span', 'rm-label', label), el('span', 'rm-value', '—'), bar);
       meter.appendChild(item);
     }
-    host.insertBefore(meter, doc.querySelector('.provider-badges') || null);
+    // R-101: header row 2 starts with the risk meter (before the providers); falls back to the bar itself
+    const providers = doc.querySelector('.provider-badges');
+    (providers && providers.parentNode ? providers.parentNode : host).insertBefore(meter, providers && providers.parentNode ? providers : null);
     return meter;
   }
   function risk(r) {
@@ -613,10 +647,10 @@ window.MIA_POLISH = (function () {
     const tradePct = have && r.trades_taken != null && r.max_trades_per_day ? r.trades_taken / r.max_trades_per_day * 100 : null;
     set('loss', lossPct == null ? '—' : `${money(r.daily_loss_rupees)}/${Math.round(r.daily_loss_limit_rupees).toLocaleString('en-IN')} ${Math.round(lossPct)}%`, lossPct,
       lossPct == null ? "Today's realised loss is unknown: the Trade Tracker's day state has not been read. Unknown is never shown as zero."
-        : 'Realised loss today against the daily loss limit. New entries are blocked at the limit. Amber from 60%, red from 90%.');
+        : 'Realised loss today of MIA-tracked cards against your personal daily loss amount. Advisory only (D-006): nothing is blocked and your own trades are not counted here. Amber from 60%, red from 90%.');
     set('trades', tradePct == null ? '—' : `${r.trades_taken}/${r.max_trades_per_day}`, tradePct,
       tradePct == null ? "Today's trade count is unknown: the Trade Tracker's day state has not been read."
-        : 'Trades taken today against the daily cap. New entries are blocked at the cap. Amber from 60%, red from 90%.');
+        : 'MIA idea cards counted today against your personal trade count. Advisory only (D-006): nothing is blocked and this is not the number of trades you took. Amber from 60%, red from 90%.');
   }
 
   // 2) Learn menu + Trading discipline sheet + first-run tour (all text from coach-content.json)

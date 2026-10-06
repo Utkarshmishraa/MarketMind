@@ -21,10 +21,13 @@ from insight_data.options import years_to_expiry
 
 log = logging.getLogger(__name__)
 DOC = "docs/OPERATIONS.md#insight-computed-analytics"
-POSITION = {("CE", "SHORT_BUILDUP"): "Call Writing", ("CE", "LONG_BUILDUP"): "Call Buying",
-            ("CE", "SHORT_COVERING"): "Call Short Covering", ("CE", "LONG_UNWINDING"): "Call Unwinding",
-            ("PE", "SHORT_BUILDUP"): "Put Writing", ("PE", "LONG_BUILDUP"): "Put Buying",
-            ("PE", "SHORT_COVERING"): "Put Short Covering", ("PE", "LONG_UNWINDING"): "Put Unwinding"}
+# T-372: quadrant labels of price vs OI change; "consistent with" because nobody observed who traded.
+POSITION = {("CE", "SHORT_BUILDUP"): "Consistent with call writing", ("CE", "LONG_BUILDUP"): "Consistent with call buying",
+            ("CE", "SHORT_COVERING"): "Consistent with call short covering", ("CE", "LONG_UNWINDING"): "Consistent with call unwinding",
+            ("PE", "SHORT_BUILDUP"): "Consistent with put writing", ("PE", "LONG_BUILDUP"): "Consistent with put buying",
+            ("PE", "SHORT_COVERING"): "Consistent with put short covering", ("PE", "LONG_UNWINDING"): "Consistent with put unwinding"}
+AGREEMENT_NOTE = ("Agreement index 0-100 = |score - 50| x 2 of the weighted votes: how one-sided the rule readings are. "
+                  "Uncalibrated; NOT a probability, certainty or confidence.")
 
 
 def labels(model: dict, cfg: dict) -> dict:
@@ -35,6 +38,8 @@ def labels(model: dict, cfg: dict) -> dict:
             "window_start": model.get("window_start"), "snapshots_used": model.get("snapshots_used", 0),
             "session_date": model.get("session_day"), "used_live_chain": model.get("used_live_chain", False),
             "timestamp": model.get("snapshot_last"), "definitions": DOC, "uncalibrated": True,
+            # D-011 / T-372: Kite reports open interest and volume in UNITS (quantity = contracts x lot size), not contracts.
+            "oi_unit": "units (quantity = contracts x lot size); not a contract count",
             "weights": {"groups": cfg["confluence_weights"], "components": cfg["component_weights"]}}
 
 
@@ -96,8 +101,8 @@ def confluence_payload(model: dict, cfg: dict, rng: int) -> dict:
         agree = sum(1 for c in voted if c["vote"] * (1 if score >= 50 else -1) > 0)
         top = sorted(voted, key=lambda c: -(c["weight_pct"] or 0) * abs(c["vote"]))[:2]
         against = sum(1 for c in voted if c["vote"] * (1 if score >= 50 else -1) < 0)
-        signal = ("NO CLEAR EDGE (mixed components)" if label == "NEUTRAL" else
-                  f"{label} CONFLUENCE ({agree} for, {against} against, {len(voted) - agree - against} neutral)")
+        signal = ("Mixed readings: no rule match" if label == "NEUTRAL" else
+                  f"Score (uncalibrated): {label}; {agree} components for, {against} against, {len(voted) - agree - against} neutral")
 
         def item(side, c):
             r = sg.READING.get((side, c["buildup"]))
@@ -214,7 +219,7 @@ def seller_strategy(model: dict, cfg: dict):
         "action": f"Sell {sp:g} PE and {sc:g} CE; buy {wp:g} PE and {wc:g} CE (decision support, not an order)",
         "net_credit_pts": credit, "net_credit_inr": round(credit * lot, 2), "max_risk_inr": round((width - credit) * lot, 2),
         "daily_theta_decay_inr": round(daily, 2), "probability_of_profit_pct": round(pop * 100, 1),
-        "safety_cushion": f"{(spot - sp) / spot * 100:.1f}% to {sp:g} PE / {(sc - spot) / spot * 100:.1f}% to {sc:g} CE; "
+        "safety_cushion": f"Distance to the short strikes (a reference, not protection): {(spot - sp) / spot * 100:.1f}% to {sp:g} PE / {(sc - spot) / spot * 100:.1f}% to {sc:g} CE; "
                           f"breakevens {be_lo:g} - {be_hi:g}",
         "breakevens": [round(be_lo, 2), round(be_hi, 2)],
         "target_rule": f"Exit at {sc_cfg['target_decay_pct']:g}% of the credit decayed",
@@ -230,7 +235,7 @@ def seller_strategy(model: dict, cfg: dict):
 def buyer_strategy(model: dict, cfg: dict):
     direction = model.get("direction")
     if direction not in ("BULLISH", "BEARISH"):
-        return None, "no directional edge (score inside the neutral band)"
+        return None, "no directional rule match (score inside the neutral band)"
     last, atm = model["_last"], model["atm"]
     side = "CE" if direction == "BULLISH" else "PE"
     leg = _leg(last.rows, atm, side)
@@ -267,7 +272,7 @@ def decision_payload(model: dict, cfg: dict) -> dict:
         why = model.get("reason") or "insufficient data"
         return {"success": True, "symbol": model["symbol"], "spot_price": model.get("spot"), "confluence_score": None,
                 "direction": None, "operational_state": "INSUFFICIENT_DATA", "active_regime": "UNDETERMINED",
-                "market_certainty_pct": None, "regime_title": f"INSUFFICIENT DATA: {why}"[:160], "regime_description": why,
+                "agreement_index": None, "market_certainty_pct": None, "regime_title": f"INSUFFICIENT DATA: {why}"[:160], "regime_description": why,
                 "lot_size": model.get("lot_size"), "top_recommendation": {}, "seller_strategy": {}, "buyer_strategy": {},
                 "factors": {"positioning_score": None, "price_action_score": None, "wall_proximity_score": None,
                             "straddle_decay_score": None}, "components": [], **head}
@@ -278,15 +283,20 @@ def decision_payload(model: dict, cfg: dict) -> dict:
     dec = (model["straddle"] or {}).get("decay_pct")
     closed = model.get("source") == "KITE_CLOSED"
     n_ok = sum(1 for c in model["components"] if c["vote"] is not None)
-    title = (f"DIRECTIONAL {model['direction']} (BUYER REGIME)" if regime == "BUYER_REGIME"
-             else "MIXED OR LOW-CERTAINTY SIGNALS (SELLER REGIME)")
-    desc = (f"Confluence {model['score']}/100 from {n_ok} of {len(model['components'])} components; certainty "
-            f"{model['certainty_pct']}%; ATM straddle decay {'n/a' if dec is None else f'{dec}%'}. Uncalibrated weights.")
+    title = (f"Rule match (unvalidated): directional {model['direction']}, buyer-side rule" if regime == "BUYER_REGIME"
+             else "Rule match (unvalidated): mixed or low-agreement readings, seller-side rule")
+    desc = (f"Score (uncalibrated) {model['score']}/100 from {n_ok} of {len(model['components'])} components; agreement index "
+            f"{model['agreement_index']} of 100; ATM straddle decay {'n/a' if dec is None else f'{dec}%'}. Uncalibrated weights; "
+            "not a probability.")
     pick = (buyer if regime == "BUYER_REGIME" else seller) or seller or buyer
     return {"success": True, "symbol": model["symbol"], "spot_price": model["spot"], "atm_strike": model["atm"],
             "confluence_score": model["score"], "direction": model["direction"],
-            "operational_state": "MARKET_CLOSED" if closed else "ACTIVE" if model["certainty_pct"] >= cfg["regime"]["buyer_min_certainty_pct"] else "WATCH",
-            "active_regime": regime, "market_certainty_pct": model["certainty_pct"], "regime_title": title,
+            "operational_state": "MARKET_CLOSED" if closed else "ACTIVE" if model["agreement_index"] >= cfg["regime"]["buyer_min_certainty_pct"] else "WATCH",
+            "active_regime": regime, "agreement_index": model["agreement_index"], "agreement_note": AGREEMENT_NOTE,
+            # Compatibility alias for the unmodified read-only Insight frontend, which still reads this key and prints
+            # "certainty". It carries the SAME agreement index, never a certainty or probability.
+            "market_certainty_pct": model["agreement_index"], "market_certainty_pct_is": "alias of agreement_index (not a probability)",
+            "regime_title": title,
             "regime_description": desc, "lot_size": model.get("lot_size"), "lot_size_source": model.get("lot_size_source"),
             "top_recommendation": {"mode": "BUYER" if pick is buyer and buyer else "SELLER" if pick else None,
                                    "name": (pick or {}).get("name"), "reason": desc},
@@ -307,7 +317,7 @@ def smart_money_payload(model: dict, cfg: dict) -> dict:
     if model["status"] == "INSUFFICIENT_DATA" or not model.get("has_history") or model["flows"]["classified"] == 0:  # noqa
         why = model.get("reason") or ("needs >= 2 recorded snapshots of the session" if not model.get("has_history")
                                       else "no contract has both a price and an OI change")
-        return {"success": True, "symbol": model["symbol"], "conviction_score": None, "net_flow_cr": None,
+        return {"success": True, "symbol": model["symbol"], "agreement_index": None, "conviction_score": None, "net_flow_cr": None,
                 "pe_flow_cr": None, "ce_flow_cr": None, "bias": "INSUFFICIENT_DATA", "label": f"INSUFFICIENT DATA: {why}"[:200],
                 **head, "status": "INSUFFICIENT_DATA", "reason": why}
     f = model["flows"]
@@ -317,14 +327,20 @@ def smart_money_payload(model: dict, cfg: dict) -> dict:
     bias = "BULLISH" if dom >= thr else "BEARISH" if dom <= -thr else "NEUTRAL"
     cr = lambda x: round(x / 1e7, 2)  # noqa: E731
     pw, cw = cr(f["pe_writing_inr"]), cr(f["ce_writing_inr"])
-    label = (f"{bias.title()} flow: bullish classes Rs {cr(f['bullish_inr'])} Cr vs bearish Rs {cr(f['bearish_inr'])} Cr "
-             f"(put writing {pw} Cr, call writing {cw} Cr; ATM+-{cfg['analysis_steps']}, since {model['window_start'][11:16]})")
-    return {"success": True, "symbol": model["symbol"], "conviction_score": round(abs(dom) * 100),
+    label = (f"{bias.title()} OI-change premium flow (price-direction weighted): bullish classes Rs {cr(f['bullish_inr'])} Cr vs bearish "
+             f"Rs {cr(f['bearish_inr'])} Cr (SHORT_BUILDUP class, consistent with put writing {pw} Cr / call writing {cw} Cr; "
+             f"ATM+-{cfg['analysis_steps']}, since {model['window_start'][11:16]})")
+    return {"success": True, "symbol": model["symbol"], "agreement_index": round(abs(dom) * 100),
+            "agreement_note": "Agreement index 0-100 = |bullish - bearish| / (bullish + bearish) x 100 of the classed OI-change premium; "
+                              "it is a split measure, not conviction and not a statement about institutions.",
+            # Compatibility alias for the unmodified read-only frontend (it prints "conviction"); same number, not conviction.
+            "conviction_score": round(abs(dom) * 100), "conviction_score_is": "alias of agreement_index (not conviction)",
             "net_flow_cr": cr(f["bullish_inr"] - f["bearish_inr"]), "pe_flow_cr": pw, "ce_flow_cr": cw, "bias": bias,
             "label": label, "bullish_flow_cr": cr(f["bullish_inr"]), "bearish_flow_cr": cr(f["bearish_inr"]),
             "by_class_cr": {k: cr(v) for k, v in sorted(f["by_class"].items())},
-            "flow_definition": "sum over ATM+-N contracts of |OI change| x LTP (Rs), classed by build-up; conviction = "
-                               "|bullish - bearish| / (bullish + bearish) x 100; neutral inside the balance threshold",
+            "flow_definition": "sum over ATM+-N contracts of |OI change| x LTP (Rs), classed by build-up quadrant (price vs OI change); "
+                               "agreement index = |bullish - bearish| / (bullish + bearish) x 100; neutral inside the balance threshold. "
+                               "Build-up class names are consistent-with labels, not observed writing or institutional activity",
             "walls": model["walls"], "max_pain": model["max_pain"], "straddle": model["straddle"], "components": _components(model),
             **{k: v for k, v in head.items() if k not in ("status", "reason")}, "status": model["status"], "reason": model["reason"]}
 

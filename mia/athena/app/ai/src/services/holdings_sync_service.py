@@ -1,11 +1,9 @@
 """
 Holdings sync — pull live holdings from a broker MCP server and write to snapshot.
 
-Supports two transport modes:
-  • Remote SSE  — any URL starting with http(s)://  (e.g. https://mcp.kite.trade/sse)
-                  Uses mcp_sse_client; auth via stored ZERODHA_API_KEY/ACCESS_TOKEN.
-  • Local CLI   — a plain server name (e.g. "kite-mcp-server")
-                  Calls the `mcp` CLI via subprocess (legacy fallback).
+Transport: remote SSE only — any URL starting with http(s):// (e.g. https://mcp.kite.trade/sse),
+through mcp_sse_client (read-only tool allowlist; no Kite REST credentials are sent to the MCP host).
+The local CLI fallback was removed (W5 F-W5-3).
 
 No broker credentials are stored here.
 """
@@ -13,7 +11,6 @@ from __future__ import annotations
 
 import math
 import json
-import subprocess
 import time
 from datetime import datetime, timezone
 from pathlib import Path
@@ -67,27 +64,13 @@ _HOLDINGS_SNAPSHOT = _CANDLE_DIR / "holdings_snapshot.json"
 
 
 def _call_mcp(mcp_server: str, tool: str, args: dict, timeout: int = 30) -> list | dict | None:
-    """
-    Call an MCP tool.
-    - If mcp_server is an HTTP(S) URL → use the async SSE client.
-    - Otherwise → invoke the `mcp` CLI via subprocess (local server).
+    """Call a READ-ONLY MCP tool through the SSE client (host + tool-name allowlists apply).
+
+    The legacy local `mcp call` CLI fallback was removed (W5 F-W5-3): it was unverifiable.
     """
     if mcp_sse_client.is_sse_url(mcp_server):
         return mcp_sse_client.call_tool(mcp_server, tool, args)
-
-    # Legacy: local MCP server installed as a CLI tool
-    try:
-        result = subprocess.run(
-            ["mcp", "call", mcp_server, tool, json.dumps(args)],
-            capture_output=True,
-            text=True,
-            timeout=timeout,
-        )
-        if result.returncode != 0:
-            return None
-        return json.loads(result.stdout)
-    except (subprocess.TimeoutExpired, json.JSONDecodeError, FileNotFoundError, OSError):
-        return None
+    return None
 
 
 def _known(value) -> float | None:

@@ -47,8 +47,14 @@ test('an acknowledged event has no effect at all', () => {
   assert.deepEqual([e.visual, e.sound, e.banner], ['none', null, false]);
 });
 test('stale events never flash or sound; old non-critical ones fade, CRITICAL stays until acknowledged', () => {
+  // T-366 (Q-009): a late CRITICAL stop STILL alerts (sound + banner) and is labelled LATE with the delay
   const old = one([alert('STOP_HIT', {event_at: iso(3600)})]);
-  assert.deepEqual([old.visual, old.sound, old.banner], ['static', null, true]);
+  assert.deepEqual([old.visual, old.sound, old.banner], ['flash', 'stop', true]);
+  assert.match(old.text, /LATE: the event is 60 min old/);
+  const late11 = one([alert('STOP_HIT', {event_at: iso(660)})]);
+  assert.equal(late11.sound, 'stop'); assert.match(late11.text, /LATE: the event is 11 min old/);
+  assert.doesNotMatch(one([alert('STOP_HIT', {event_at: iso(30)})]).text, /LATE/);
+  assert.equal(one([alert('TARGET_1_HIT', {event_at: iso(3600)})]).sound, null);   // only critical events override the age gate
   assert.equal(one([alert('STOP_NEAR', {event_at: iso(7200)})]).visual, 'none');
   assert.equal(one([alert('TARGET_1_HIT', {event_at: iso(7200)})]).banner, true);
   assert.equal(one([alert('STOP_HIT', {event_at: 'not a time'})]).sound, null);   // an unreadable time is never treated as fresh
@@ -102,7 +108,11 @@ test('derived: stop approaching and target approaching from a live row; stale or
   assert.deepEqual(near.map(e => e.event), ['TARGET_APPROACHING']);
   assert.equal(near[0].level, 1);
   assert.equal(fx.classify({now: NOW, active: [{...row, ltp: 100}]}).length, 0);
-  assert.equal(fx.classify({now: NOW, active: [{...row, quote_stale: true}]}).length, 0);
+  // T-366 (Q-009): a stale quote on a held trade is a visible warning, never silence and never a price-based approach event
+  const blind = fx.plan(fx.classify({now: NOW, active: [{...row, quote_stale: true, quote_age_seconds: 900}]}), ctx());
+  assert.deepEqual(blind.map(e => e.event), ['QUOTE_STALE']);
+  assert.equal(blind[0].banner, true); assert.match(blind[0].text, /STALE PRICE \(15 min old\).*NOT being watched/);
+  assert.equal(fx.classify({now: NOW, active: [{...row, quote_stale: true, ltp: 91.5}]}).some(e => e.event === 'STOP_APPROACHING'), false);
   assert.equal(fx.classify({now: NOW, active: [{...row, closing: true}]}).length, 0);
   assert.equal(fx.classify({now: NOW, active: [{...row, ltp: 89}]}).length, 0);   // through the stop: the server STOP_HIT alert owns that
   const short = {...row, side: 'SELL', avg_price: 100, ltp: 108.5, stop: 110, current_stop: 110, targets: [88]};
@@ -154,4 +164,23 @@ test('stop-related alert types use plan-framed wording, not an instruction', () 
   assert.equal(one([alert('STOP_HIT')]).text, 'NIFTY 24500 CE: Stop level reached: your plan says exit');
   assert.match(one([alert('TRAILING_STOP_HIT')]).text, /Trailing stop reached: your plan says exit/);
   assert.match(one([alert('LIMIT_LOSS_EXIT')]).text, /Daily loss limit reached: your plan says stop for the day/);
+});
+
+test('T-366: events from an earlier IST day or older than the cap never reach the effects layer (X4a Friday stop on Monday)', () => {
+  const monday = Date.parse('2026-10-12T09:20:00+05:30');
+  const fri = alert('STOP_HIT', {event_id: 'TRK-STOP-P77', position_id: 'P77', event_at: '2026-10-09T10:00:00+05:30'});
+  assert.equal(fx.classify({now: monday, alerts: [fri], active: []}).length, 0);
+  const today = alert('STOP_HIT', {event_id: 'TRK-STOP-P78', event_at: '2026-10-12T09:19:50+05:30'});
+  assert.equal(fx.classify({now: monday, alerts: [today], active: []}).length, 1);
+  const lastNight = alert('STOP_HIT', {event_id: 'N', event_at: '2026-10-11T23:50:00+05:30'});   // yesterday, 9.5 h old
+  assert.equal(fx.classify({now: monday, alerts: [lastNight], active: []}).length, 0);
+  const capped = {...fx.CONFIG, max_event_age_seconds: 600};
+  const sameDay = alert('STOP_HIT', {event_id: 'S', event_at: '2026-10-12T09:00:00+05:30'});
+  assert.equal(fx.classify({now: monday, alerts: [sameDay], active: []}, capped).length, 0);
+  assert.equal(fx.classify({now: monday, alerts: [sameDay], active: []}).length, 1);
+});
+test('T-366: volume 0 is silence and the control says Muted (X4c)', () => {
+  const src = fs.readFileSync(path.join(dashboard, 'alerts-fx.js'), 'utf8');
+  assert.match(src, /silent = prefs\.muted \|\| prefs\.volume <= 0/);
+  assert.match(src, /silent \? 'Muted' : 'Sound on'/);
 });

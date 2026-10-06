@@ -1,0 +1,369 @@
+"""T-362 (audit I-001, I-003, I-004, B-004, Q-001..Q-003, Q-011, Q-012, X-R-001, decision D-006): the approve endpoint
+fails CLOSED on alert quality and never gates on the user's personal limits.
+
+Fixtures are ported from the audit reproductions (docs/audit/2026-10/tools/I/approve_bypass.py, tools/Q/q1_approval_
+bypass.py, tools/X-risk/x1_gate_crossexam.py). Every expected value below is written from the hazard, not read from the
+gate code: a price already under the stop, at T2, a closed market, an unreadable config or a missing quote must be
+refused; a valid, freshly quoted, liquid card at 10:35 on a trading day must be approvable without an override. All
+cards are SIMULATED; no port, no Kite, temp SQLite only.
+"""
+from __future__ import annotations
+
+import dataclasses
+from datetime import date, datetime, timedelta, timezone
+
+import pytest
+from fastapi.testclient import TestClient
+
+from orchestrator import guardrails
+from orchestrator.api import create_app
+from orchestrator.ban_list import BanListStore
+from orchestrator.ideas import liquidity, monitor, risk_gate
+from orchestrator.ideas.series import IST
+from orchestrator.ideas.store import IdeaStore
+from orchestrator.risk import RiskContext, RiskEngine
+from orchestrator.tests.test_runtime import make_settings
+
+DAY = date(2026, 10, 7)                                   # a Wednesday trading day (verified 2026 calendar)
+NOW = {"t": datetime(2026, 10, 7, 10, 35, tzinfo=IST)}
+NIFTY = {"label": "NIFTY 13 OCT 25000 CE", "tradingsymbol": "NIFTY26O1325000CE", "option_type": "CE", "lot_size": 65,
+         "underlying": "NIFTY", "strike": 25000, "expiry": "2026-10-13"}
+SBIN = {"label": "SBIN OCT 800 CE", "tradingsymbol": "SBIN26OCT800CE", "option_type": "CE", "lot_size": 750,
+        "underlying": "SBIN", "strike": 800, "expiry": "2026-10-27"}
+STATE: dict = {"legs": {}}
+OVERRIDE = {"override_reason": "SIMULATED: I checked this myself on the broker screen"}
+
+
+def leg(symbol, bid=99.5, ask=100.0, ltp=100.0):
+    return {"tradingsymbol": symbol, "bidprice": bid, "askPrice": ask, "lastPrice": ltp,
+            "totalTradedVolume": 65 * 50_000, "openInterest": 750 * 90_000}
+
+
+def chain():
+    if STATE.get("down"):
+        return None
+    legs = STATE["legs"]
+    return {"symbol": "X", "source": "KITE_LIVE", "timestamp": NOW["t"].astimezone(timezone.utc).isoformat(),
+            "strikes": [{"strikePrice": 25000.0, "CE": legs.get("NIFTY", leg("NIFTY26O1325000CE")), "PE": {}},
+                        {"strikePrice": 800.0, "CE": legs.get("SBIN", leg("SBIN26OCT800CE", 9.95, 10.0, 10.0)), "PE": {}}]}
+
+
+@pytest.fixture
+def app(tmp_path, monkeypatch):
+    """The real app; the live quote is the production build_quote over a stubbed chain, judged at the frozen NOW."""
+    NOW["t"] = datetime(2026, 10, 7, 10, 35, tzinfo=IST)
+    STATE.clear()
+    STATE["legs"] = {}
+    monkeypatch.setattr(monitor, "clock", lambda: NOW["t"])
+
+    async def quote(symbol, contract, limits, client_factory=None):
+        return liquidity.build_quote(chain(), contract, limits, now=NOW["t"].astimezone(timezone.utc))
+    monkeypatch.setattr(liquidity, "option_quote", quote)
+    settings = dataclasses.replace(make_settings(tmp_path / "orch.sqlite3", insight=False),
+                                   trade_tracker_url="http://127.0.0.1:9")    # Tracker DOWN throughout (D-006)
+    store = IdeaStore(settings.database_path, "LIVE")
+    store.initialize()
+    bans = BanListStore(settings.database_path)
+    bans.initialize()
+    with TestClient(create_app(settings)) as client:
+        yield client, store, bans
+
+
+def seed(store, eid, contract=NIFTY, entry=100.0, stop=85.0, targets=(115.0, 122.5, 130.0), event_type="NEW_IDEA",
+         at="default", category="OPTION_IDEA", kind="OPTION", detail=None):
+    at = (NOW["t"] - timedelta(minutes=5)).isoformat() if at == "default" else at
+    payload = {"idea_id": f"idea-{eid}", "kind": kind, "event_type": event_type, "price": entry, "contract": contract,
+               "detail": detail if detail is not None else {"stop": stop, "targets": list(targets)}}
+    if kind == "EQUITY":
+        payload.update(side="BUY", symbol="XYZ")
+        payload.pop("contract")
+    store.inbox.accept(event_id=eid, source="IDEAS", category=category, title=f"SIMULATED {eid}",
+                       message="SIMULATED", symbol="NIFTY", event_at=at, payload=payload)
+
+
+def approve(client, eid, body=None):
+    return client.post(f"/api/orchestrator/inbox/{eid}/approve", json=body or {})
+
+
+def card(client, eid):
+    return next(i for i in client.get("/api/orchestrator/inbox").json()["items"] if i["event_id"] == eid)
+
+
+# ── positive control and D-006 ─────────────────────────────────────────────────────────────────────────────────────────
+def test_a_fresh_liquid_valid_index_card_is_approvable_without_override_even_with_the_tracker_down(app):
+    client, store, _ = app
+    seed(store, "ok")
+    shown = card(client, "ok")
+    assert shown["approval"]["state"] == "OK", shown["approval"]
+    assert {c["name"] for c in shown["risk_gate"]["checks"]}.isdisjoint(risk_gate.REMOVED_CHECKS)
+    assert approve(client, "ok").status_code == 200
+
+
+def test_personal_losses_and_trade_counts_never_block(app, monkeypatch):
+    """X1 / Q-004 under D-006: however much the user lost or traded today, alerts are not gated on it."""
+    client, store, _ = app
+    monkeypatch.setattr(guardrails, "load", lambda path=None: {"enabled": True, "per_trade_loss_rupees": 1500,
+                                                               "daily_loss_rupees": 2500, "trades_per_day": 5,
+                                                               "cooldown_after_loss_minutes": 30})
+    seed(store, "x1", entry=100.0, stop=60.0, targets=(140.0, 160.0, 180.0))   # Rs 2,600 one-lot risk
+    shown = card(client, "x1")
+    assert shown["guardrails"]["blocking"] is False and shown["guardrails"]["enforcement"] == "ADVISORY"
+    assert approve(client, "x1").status_code == 200
+
+
+# ── live quote vs card (Q-002, B-004, I-008) ───────────────────────────────────────────────────────────────────────────
+@pytest.mark.parametrize("bid,ask,ltp,why", [
+    (79.5, 80.0, 80.0, "already below the stop 85"),
+    (122.0, 122.5, 122.5, "already at T2 122.5"),
+    (88.0, 88.5, 88.5, "11.5 percent below the entry, past the 10 percent drift"),
+])
+def test_live_price_past_the_card_is_never_approvable(app, bid, ask, ltp, why):
+    client, store, _ = app
+    STATE["legs"]["NIFTY"] = leg("NIFTY26O1325000CE", bid, ask, ltp)
+    seed(store, "q")
+    for body in (None, OVERRIDE):
+        response = approve(client, "q", body)
+        assert response.status_code == 409, (why, response.text)
+        assert "Live price vs card" in response.json()["detail"]
+
+
+def test_premium_chase_is_enforced_from_the_ask_and_needs_a_written_reason(app):
+    client, store, _ = app
+    STATE["legs"]["NIFTY"] = leg("NIFTY26O1325000CE", 109.0, 111.0, 109.5)   # ask +11 percent, ltp +9.5 percent
+    seed(store, "chase")
+    refused = approve(client, "chase")
+    assert refused.status_code == 409 and "Premium chase" in refused.json()["detail"]
+    assert approve(client, "chase", OVERRIDE).status_code == 200
+
+
+def test_a_quote_stamped_in_the_future_is_not_fresh(app, monkeypatch):
+    client, store, _ = app
+    future = NOW["t"] + timedelta(minutes=10)
+
+    async def quote(symbol, contract, limits, client_factory=None):
+        c = chain()
+        c["timestamp"] = future.astimezone(timezone.utc).isoformat()
+        return liquidity.build_quote(c, contract, limits, now=NOW["t"].astimezone(timezone.utc))
+    monkeypatch.setattr(liquidity, "option_quote", quote)
+    seed(store, "fut")
+    assert "quote_vs_levels" in card(client, "fut")["risk_gate"]["unavailable"]
+    assert approve(client, "fut").status_code == 409
+
+
+# ── fail closed on own errors and missing inputs (I-001, Q-003, Q-011, X-R-001) ─────────────────────────────────────────
+def test_risk_yaml_unreadable_refuses_every_idea_approval(app, monkeypatch):
+    client, store, _ = app
+    seed(store, "a5")
+    monkeypatch.setattr(risk_gate, "load_config", lambda path=None: ({}, None))
+    for body in (None, OVERRIDE):
+        assert approve(client, "a5", body).status_code == 409
+
+
+def test_malformed_targets_with_insight_down_is_never_approvable(app):
+    client, store, _ = app
+    STATE["down"] = True
+    seed(store, "a9", detail={"stop": 85.0, "targets": 115.0})
+    for body in (None, OVERRIDE):
+        assert approve(client, "a9", body).status_code == 409
+
+
+def test_malformed_contract_with_insight_down_is_never_approvable(app):
+    client, store, _ = app
+    STATE["down"] = True
+    seed(store, "x4", contract="NIFTY26O1325000CE")
+    for body in (None, OVERRIDE):
+        assert approve(client, "x4", body).status_code == 409
+
+
+def test_a_gate_exception_marks_the_card_and_never_skips_the_quote(app, monkeypatch):
+    client, store, _ = app
+    seed(store, "boom")
+
+    def broken(*_a, **_k):
+        raise RuntimeError("boom")
+    monkeypatch.setattr(risk_gate, "subject_from_item", broken)
+    shown = card(client, "boom")
+    assert "GATE_ERROR" in shown["blocked_by"] and shown["approval"]["state"] == "REFUSED"
+    assert approve(client, "boom", OVERRIDE).status_code == 409
+
+
+def test_event_time_missing_is_refused(app):
+    """X5: a card with no event time cannot be judged for age; it is refused (lapsed or override), never plain 200."""
+    client, store, _ = app
+    seed(store, "x5", at=None)
+    assert approve(client, "x5").status_code == 409
+
+
+# ── ban list (I-001 case A, X3) ────────────────────────────────────────────────────────────────────────────────────────
+def test_ban_list_not_loaded_needs_a_written_reason(app):
+    client, store, _ = app
+    seed(store, "x3", contract=SBIN, entry=10.0, stop=9.0, targets=(11.0, 11.5, 12.0))
+    refused = approve(client, "x3")
+    assert refused.status_code == 409 and "F&O ban list" in refused.json()["detail"]
+    assert approve(client, "x3", OVERRIDE).status_code == 200
+
+
+def test_a_banned_stock_is_never_approvable(app):
+    client, store, bans = app
+    bans.set_ban_list(["SBIN"], as_of=DAY, source="NSE")     # before the app's first read (the store caches per day)
+    seed(store, "x3b", contract=SBIN, entry=10.0, stop=9.0, targets=(11.0, 11.5, 12.0))
+    for body in (None, OVERRIDE):
+        response = approve(client, "x3b", body)
+        assert response.status_code == 409 and "not overridable" in response.json()["detail"]
+
+
+# ── time at APPROVAL (I-004b, Q-012) ───────────────────────────────────────────────────────────────────────────────────
+def test_a_card_from_14_44_approved_at_15_13_is_judged_at_15_13(app):
+    client, store, _ = app
+    NOW["t"] = datetime(2026, 10, 7, 15, 13, tzinfo=IST)
+    seed(store, "late", at=datetime(2026, 10, 7, 15, 10, tzinfo=IST).isoformat())
+    refused = approve(client, "late")
+    assert refused.status_code == 409 and "15:13" in refused.json()["detail"]
+
+
+def test_closed_market_is_never_approvable(app):
+    client, store, _ = app
+    NOW["t"] = datetime(2026, 10, 11, 11, 0, tzinfo=IST)     # Sunday
+    seed(store, "sun")
+    for body in (None, OVERRIDE):
+        assert approve(client, "sun", body).status_code == 409
+
+
+def test_stock_idea_cannot_be_approved_in_the_closing_auction(app):
+    client, store, _ = app
+    NOW["t"] = datetime(2026, 10, 7, 15, 29, tzinfo=IST)
+    seed(store, "a8", category="STOCK_IDEA", kind="EQUITY", entry=100.0, stop=97.0, targets=(106.0,),
+         at=datetime(2026, 10, 7, 14, 59, tzinfo=IST).isoformat())
+    for body in (None, OVERRIDE):
+        assert approve(client, "a8", body).status_code == 409    # CM_CAS continuous session ended at 15:15
+
+
+def test_approaching_notice_is_never_approvable(app):
+    client, store, _ = app
+    seed(store, "i", event_type="APPROACHING", detail={"level": 101.0})
+    for body in (None, OVERRIDE):
+        assert approve(client, "i", body).status_code == 409
+
+
+def test_expired_contract_is_never_approvable(app):
+    client, store, _ = app
+    seed(store, "exp", contract={**NIFTY, "expiry": "2026-10-06"})
+    for body in (None, OVERRIDE):
+        assert approve(client, "exp", body).status_code == 409
+
+
+# ── RiskEngine: personal limits removed as code, so no stricter built-in default can return (X-R-006) ──────────────────
+def _ctx():
+    return RiskContext(instrument="NIFTY", direction="CE_BIAS", regime="TRENDING_UP", regime_confidence="STRONG",
+                       direction_strength="STRONG", data_confidence="HIGH", provider_agreement=True,
+                       bid_ask_spread_pct=0.5, option_volume=1000, option_oi=5000, premium=100.0,
+                       entry_trigger_level=25000.0, current_price=25010.0, vwap=None, atr=20.0,
+                       is_opening_period=False, is_expiry_day=False, minutes_to_close=200.0,
+                       now=datetime(2026, 10, 7, 5, 30, tzinfo=timezone.utc),
+                       option_stop=85.0, option_target_1=115.0, option_target_2=122.5)
+
+
+def test_risk_engine_has_no_personal_limit_blocks_even_with_a_terrible_day(tmp_path):
+    cfg = tmp_path / "risk.yaml"
+    cfg.write_text("entry:\n  min_risk_reward: 1.5\n  rr_basis: t2\n  last_new_entry_time_ist: '14:45'\n", encoding="utf-8")
+    engine = RiskEngine(config_path=cfg)
+    engine.sync_daily_state({"trade_date": datetime.now(IST).date().isoformat(), "trades_taken": 9,
+                             "consecutive_losses": 6, "daily_loss_premium_points": 500.0, "daily_loss_rupees": 99999.0,
+                             "last_stop_at": datetime.now(timezone.utc).isoformat()})
+    blocks = set(engine.evaluate(_ctx()).blocks)
+    personal = {"MAX_TRADES_PER_DAY_REACHED", "MAX_CONSECUTIVE_LOSSES_REACHED", "MAX_DAILY_LOSS_REACHED",
+                "DAILY_LOSS_LIMIT_UNCONFIGURED", "COOLDOWN_ACTIVE", "DAILY_RISK_STATE_UNAVAILABLE",
+                "RISK_PER_TRADE_EXCEEDED", "DAILY_LOSS_REMAINING_EXCEEDED", "DAILY_LOSS_REMAINING_UNAVAILABLE",
+                "RISK_PER_TRADE_LIMIT_UNCONFIGURED", "RISK_LOTS_UNCONFIGURED"}
+    assert not blocks & personal, blocks
+    assert engine.risk_today()["enforcement"] == "ADVISORY"
+    unread = RiskEngine(config_path=cfg)            # no Tracker day state at all
+    assert "DAILY_RISK_STATE_UNAVAILABLE" not in unread.evaluate(_ctx()).blocks
+
+
+# ── advisory guardrails (pure) ─────────────────────────────────────────────────────────────────────────────────────────
+def test_guardrails_warn_from_the_users_own_trades_and_never_block():
+    cfg = {"enabled": True, "per_trade_loss_rupees": 1500, "daily_loss_rupees": 2500, "trades_per_day": 5,
+           "cooldown_after_loss_minutes": 30}
+    now = datetime(2026, 10, 7, 11, 0, tzinfo=IST)
+    positions = {"day": {"realised": -2600.0, "entries_today": 5},
+                 "items": [{"status": "CLOSED", "realised": -1700.0, "closed_at": "2026-10-07T10:50:00+05:30"},
+                           {"status": "CLOSED", "realised": -900.0, "closed_at": "2026-10-07T10:00:00+05:30"}]}
+    out = guardrails.evaluate(cfg, positions, now, card_one_lot_risk=975.0)
+    status = {c["name"]: c["status"] for c in out["checks"]}
+    assert status == {"card_risk": "OK", "daily_loss": "WARN", "trades_today": "WARN", "trade_loss": "WARN",
+                      "cooldown": "WARN"}
+    assert out["blocking"] is False and len(out["warnings"]) == 4 and out["enforcement"] == "ADVISORY"
+    unknown = guardrails.evaluate(cfg, None, now, None, "Trade Tracker unreachable")
+    assert {c["status"] for c in unknown["checks"]} == {"UNKNOWN"}
+    assert guardrails.evaluate({"enabled": False}, positions, now)["checks"] == []
+    assert guardrails.load()["enabled"] is False      # D-006: committed default is OFF
+
+
+# ── pure gate cases ported from docs/audit/2026-10/tools/I/gate_fuzz.py (D-006: personal-limit cases dropped) ─────────────
+def _subject(**kw):
+    base = {"idea_id": "s", "event_type": "NEW_IDEA", "kind": "OPTION", "entry": 100.0, "stop": 80.0,
+            "targets": [120.0, 130.0, 150.0], "contract": {"lot_size": 50, "underlying": "NIFTY", "expiry": "2026-10-13"},
+            "at": "2026-10-07T10:30:00+05:30"}
+    base.update(kw)
+    return base
+
+
+def _status(name, subj, ctx=None):
+    cfg, _ = risk_gate.load_config()
+    return risk_gate._run(name, subj, ctx or {}, cfg, cfg["idea_gate"])["status"]
+
+
+@pytest.mark.parametrize("at", ["2026-10-07T15:20:00", "yesterday", None])
+def test_time_checks_without_a_usable_time_are_unavailable_never_pass(at):
+    for name in ("last_entry_time", "opening_window", "market_session"):
+        assert _status(name, _subject(at=at)) == "UNAVAILABLE", name
+
+
+def test_sunday_is_a_closed_market_even_when_the_clock_checks_pass():
+    sunday = datetime(2026, 10, 4, 11, 0, tzinfo=IST)
+    assert _status("market_session", _subject(), {"now": sunday}) == "FAIL"
+    cfg, _ = risk_gate.load_config()
+    verdict = risk_gate.evaluate(_subject(), {"now": sunday}, cfg)
+    assert verdict["verdict"] == "BLOCK" and "market_session" in verdict["hard_failures"]
+
+
+def test_ban_list_by_lowercase_name_and_unloaded_list():
+    banned = {"ban": {"loaded": True, "symbols": {"IDEA"}, "date": "x"}}
+    assert _status("fo_ban", _subject(contract={"lot_size": 50, "name": "idea"}), banned) == "FAIL"
+    assert _status("fo_ban", _subject(contract={"lot_size": 50, "underlying": "IDEA"}),
+                   {"ban": {"loaded": False, "symbols": set(), "date": "x"}}) == "UNAVAILABLE"
+
+
+def test_premium_chase_with_a_supplied_fresh_quote_fails_and_without_one_is_unavailable():
+    now = datetime(2026, 10, 7, 10, 35, tzinfo=IST)
+    quote = {"bid": 15.0, "ask": 15.1, "ltp": 15.0, "volume": 10**7, "oi": 10**7, "as_of": now.isoformat()}
+    subj = _subject(entry=10.0, stop=8.0, targets=[12.0, 13.0, 15.5])
+    ctx = {"now": now, "quote_required": True, "quote": quote, "approval_quote": {"max_entry_drift_percent": 10}}
+    assert _status("premium_chase", subj, ctx) == "FAIL"                     # +51% vs the 10% limit
+    assert _status("quote_vs_levels", subj, ctx) == "FAIL"                   # +50% drift
+    assert _status("premium_chase", subj, {**ctx, "quote": None}) == "UNAVAILABLE"
+
+
+@pytest.mark.parametrize("config,subject_kw", [({}, {}), (None, {"kind": "OPTION_STOCK"})])
+def test_unreadable_config_or_unknown_kind_is_unavailable(config, subject_kw):
+    cfg = risk_gate.load_config()[0] if config is None else config
+    assert risk_gate.evaluate(_subject(**subject_kw), {}, cfg)["verdict"] == "UNAVAILABLE"
+
+
+def test_a_stale_config_listing_old_personal_checks_cannot_revive_them():
+    cfg, _ = risk_gate.load_config()
+    gate = {**cfg["idea_gate"], "checks": {"OPTION": ["per_trade_risk", "daily_loss_remaining", "trades_per_day",
+                                                      "cooldown_after_stop"]}}
+    out = risk_gate.evaluate(_subject(), {"day_state": {"daily_loss_rupees": 99999.0}}, {**cfg, "idea_gate": gate})
+    assert out["checks"] == [] and out["verdict"] == "UNAVAILABLE"   # nothing left to check: fail closed, never PASS
+
+
+def test_premarket_plan_states_personal_limits_as_advisory_only():
+    from orchestrator import premarket_plan
+    off = premarket_plan.risk_block({"trading": {"max_risk_per_trade_rupees": 1500}}, None, {"enabled": False})
+    assert off["max_loss_per_trade_rupees"] is None and "Advisory" not in off["words"]
+    on = premarket_plan.risk_block({}, None, {"enabled": True, "per_trade_loss_rupees": 1500, "daily_loss_rupees": 2500,
+                                              "trades_per_day": 5, "cooldown_after_loss_minutes": 30})
+    assert on["max_loss_per_day_rupees"] == 2500 and on["trades_allowed_per_day"] == 5
+    assert "never block" in on["words"] and "may risk" not in on["words"] and "Stop for the day" not in on["words"]

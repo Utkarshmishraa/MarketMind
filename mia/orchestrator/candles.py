@@ -2,11 +2,13 @@ from __future__ import annotations
 
 import logging
 from dataclasses import dataclass
-from datetime import datetime, timedelta
+from datetime import datetime, time, timedelta
 from zoneinfo import ZoneInfo
 
 import httpx
 
+import kite_limiter
+import market_schedule
 from orchestrator.kite_messages import KITE_LOGIN_MESSAGE
 
 _log = logging.getLogger(__name__)
@@ -31,7 +33,8 @@ _INTERVAL_MINUTES: dict[str, int] = {
     "5m": 5,
     "15m": 15,
     "60m": 60,
-    # A full NSE session is 375 min; "day" candles never appear mid-session in practice
+    # Intentionally fixed placeholder (T-360): a "day" candle's close_time is NOT open+375 min; parse_zerodha_candles
+    # sets it from the session schedule (official close known at 15:30 pre-CAS / 15:35 CAS era).
     "day": 375,
 }
 
@@ -50,9 +53,16 @@ class Candle:
 
 
 class CandleBuffer:
-    """Rolling FIFO candle store, keyed by open_time."""
+    """Rolling FIFO candle store, keyed by open_time.
 
-    MAX_SIZE = 300
+    T-369 (audit C-001 / K-010): the buffer is the indicator history. The old cap of 300 made the live EMA200 an
+    EMA re-seeded (SMA of the oldest 200 bars) on a sliding 300-bar window every bar, up to 25.9 NIFTY points off the
+    continuous EMA200 and different from the replay prefix. 1500 bars = 20 sessions of 5m (60 of 15m) bars: the
+    SMA seed sits >= 1300 bars behind the newest bar once the cap is reached, so its residual weight is
+    (1 - 2/201)^1300 ~ 2e-6 and the value is continuous to far below 0.05 points.
+    """
+
+    MAX_SIZE = 1500
 
     def __init__(self) -> None:
         self._data: dict[datetime, Candle] = {}
@@ -110,7 +120,11 @@ def parse_zerodha_candles(
         open_time_utc = open_time_ist.astimezone(UTC)
         close_time_utc = open_time_utc + timedelta(minutes=interval_minutes)
         if interval == "day":
-            close_time_utc = open_time_ist.astimezone(IST).replace(hour=15, minute=30, second=0).astimezone(UTC)
+            # T-360: a day candle is final once the official close is known (schedule: 15:30 before 3 Aug 2026,
+            # 15:35 after the closing auction since); no schedule row -> end of day (never 'closed' early).
+            day_ist = open_time_ist.astimezone(IST)
+            known = market_schedule.load().official_close_known_at(day_ist.date(), "CM_CAS") or time(23, 59)
+            close_time_utc = day_ist.replace(hour=known.hour, minute=known.minute, second=0).astimezone(UTC)
         candles.append(
             Candle(
                 open_time=open_time_utc,
@@ -165,6 +179,14 @@ class CandleManager:
     def latest_closed(self, interval: str, n: int = 100) -> list[Candle]:
         return self.buffer(interval).closed(n)
 
+    def closed_history(self, interval: str) -> list[Candle]:
+        """Every closed candle the buffer holds (up to CandleBuffer.MAX_SIZE), oldest first: the indicator input.
+
+        T-369: indicators must see the whole retained history so that the EMA seed is fixed at the oldest bar and
+        each new bar only updates the recursion (continuous EMA), never a re-seed on a trailing window.
+        """
+        return self.buffer(interval).closed(CandleBuffer.MAX_SIZE)
+
     def last_close(self, interval: str) -> float | None:
         confirmed = self.buffer(interval).closed(1)
         return confirmed[-1].close if confirmed else None
@@ -200,6 +222,7 @@ async def fetch_zerodha_batch_quotes(
     params = [("i", sym) for sym in symbols]
 
     try:
+        await kite_limiter.acquire("quote")       # T-374: shared per-key budget (1 req/s documented)
         response = await client.get(url, headers=headers, params=params)
         response.raise_for_status()
         payload = response.json()
@@ -249,6 +272,7 @@ async def fetch_zerodha_candles(
     params: dict[str, str] = {"from": from_str, "to": to_str}
 
     try:
+        await kite_limiter.acquire("historical")  # T-374: shared per-key budget (3 req/s documented)
         response = await client.get(url, headers=headers, params=params)
         if response.status_code in (401, 403):
             raise PermissionError(

@@ -1,4 +1,9 @@
+import {istClock, istDate} from './ist-format';
+
 // Presentation only: never approves a trade or changes strategy levels.
+// 7 Oct: the "OLD / UNTIMED" caveat was printed for every trigger older than 15 minutes although entry_at is a real
+// timestamp. Root cause: one label for two different facts. Now a missing time says UNTIMED, an old time shows its own
+// date/clock, and a fresh trigger carries no caveat at all.
 export function researchTiming(item, fallbackDate, now = new Date()) {
   const at = item.entry_at || item.timestamp || item.as_of || fallbackDate;
   const dateOnly = /^\d{4}-\d{2}-\d{2}$/.test(at || '');
@@ -9,7 +14,10 @@ export function researchTiming(item, fallbackDate, now = new Date()) {
   const status = String(item.status || 'UNKNOWN').toUpperCase();
   const exits = /STOP|CLOSED|EXIT|EXPIRED|INVALID|TARGET|CONVERTED|PARTIAL|PROFIT|TRAIL/.test(status);
   const watching = ['APPROACHING','WATCH_ONLY','WATCHLIST','WATCH_CE','WATCH_PE','WATCHING','ARMED','SETUP_FORMING','WAIT'].includes(status);
-  return {at, stale, unknown, label: exits ? 'EXIT / REVIEW' : watching ? 'WATCH · NOT ENTERED' : stale ? 'OLD / UNTIMED · DO NOT CHASE' : 'TRIGGER RECORDED · VERIFY',
+  const when = unknown ? '' : dateOnly || istDate(parsed) !== istDate(now) ? `${istDate(parsed)}${dateOnly ? '' : ` ${istClock(parsed)}`}` : istClock(parsed);
+  const label = exits ? 'EXIT / REVIEW' : watching ? 'WATCH · NOT ENTERED'
+    : unknown ? 'UNTIMED · DO NOT CHASE' : stale ? `TRIGGERED ${when} · DO NOT CHASE` : `TRIGGERED ${when}`;
+  return {at, stale, unknown, when, label,
     note: exits ? 'Review the recorded lifecycle event; this is not a new entry.' : watching ? 'Wait for a new confirmed trigger and risk approval.' : 'A historical trigger is not approval to enter at the current price.'};
 }
 

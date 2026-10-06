@@ -78,7 +78,7 @@ test('R-090 alert load control is config-driven and keeps CRITICAL always visibl
 });
 test('ideas-view adopts the T-283 hooks and the T-335 / T-278 labels, text only (SIMULATED source checks)',()=>{
   const view=source('ideas-view.js'), acks=source('alert-acks.js');
-  for(const needle of ['isAckedGroup','MIA_ALERT_ACKS?.ack?.','isSnoozed','mia-alert-acks','dataset.groupId','Current stop','Initial stop','INVALID_LEVELS','LIQUIDITY_','approval-quote','mia-observed-counts','Consider exiting before the stop'])
+  for(const needle of ['isAckedGroup','MIA_ALERT_ACKS?.ack?.','isSnoozed','mia-alert-acks','dataset.groupId','Current stop','Initial stop','INVALID_LEVELS','LIQUIDITY_','approval-quote','mia-observed-counts','Early-exit warning'])
     assert.ok(view.includes(needle),`ideas-view.js lacks ${needle}`);
   for(const needle of ['isAckedGroup','isSnoozed','ack:','mia-alert-acks','row.dataset.groupId'])
     assert.ok(acks.includes(needle),`alert-acks.js lacks ${needle}`);

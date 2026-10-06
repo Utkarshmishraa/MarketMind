@@ -93,9 +93,8 @@ def _compute_indicators(df: "pd.DataFrame") -> dict:
     vol   = df["Volume"]
 
     rsi_d = close.diff()
-    gain  = rsi_d.clip(lower=0).rolling(14).mean()
-    loss  = (-rsi_d.clip(upper=0)).rolling(14).mean()
-    rsi_s = 100 - 100 / (1 + gain / loss.replace(0, float("nan")))
+    from src.services import wilder_indicators as _wi
+    rsi_s = _wi.rsi(close, 14)  # Wilder (C-003)
 
     ema12  = close.ewm(span=12, adjust=False).mean()
     ema26  = close.ewm(span=26, adjust=False).mean()
@@ -103,15 +102,12 @@ def _compute_indicators(df: "pd.DataFrame") -> dict:
 
     sma20  = close.rolling(20).mean()
     sma50  = close.rolling(50).mean()
-    sma200 = close.rolling(200).mean()
-    bb_std = close.rolling(20).std()
+    sma200 = close.rolling(200).mean()  # NaN until 200 bars (strict window)
+    bb_std = close.rolling(20).std(ddof=0)
     bb_up  = sma20 + 2 * bb_std
     bb_lo  = sma20 - 2 * bb_std
 
-    tr = pd.concat([high - low,
-                    (high - close.shift()).abs(),
-                    (low  - close.shift()).abs()], axis=1).max(axis=1)
-    atr14 = tr.ewm(span=14, adjust=False).mean()
+    atr14 = _wi.atr(high, low, close, 14)  # Wilder (C-003)
 
     vol_ma = vol.rolling(20).mean()
 

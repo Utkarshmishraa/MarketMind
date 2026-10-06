@@ -4,11 +4,12 @@ import Link from 'next/link';
 import { useCallback, useEffect, useState } from 'react';
 import { backendFetch } from '@/lib/api-client';
 import {
-  DASH, PERSONAL_LABEL, defaultRange, fmtTime, getPersonalPositions, getPersonalTrades, syncPersonal,
+  DASH, PERSONAL_LABEL, defaultRange, fmtTime, getPersonalAnalytics, getPersonalPositions, getPersonalTrades, syncPersonal,
 } from '@/lib/personal-trades';
+import { markRefreshed, useMiaRefresh } from '@/lib/mia-refresh';
 import PageHeader, {EmptyState} from '../ui/PageHeader';
-import IconButton from '../ui/IconButton';
-import DaySummary from '../DaySummary';
+import KpiStrip from './KpiStrip';
+import Performance, { PERIODS } from './Performance';
 import OpenPositionsTable from './OpenPositionsTable';
 import ClosedTradesTable from './ClosedTradesTable';
 import TradebookImport from './TradebookImport';
@@ -27,6 +28,9 @@ export default function PersonalTrades() {
   const [range, setRange] = useState(() => defaultRange());
   const [trades, setTrades] = useState(null);
   const [tradeError, setTradeError] = useState('');
+  const [period, setPeriod] = useState('month');
+  const [analytics, setAnalytics] = useState(null);
+  const [anaError, setAnaError] = useState('');
 
   const loadPositions = useCallback(async () => {
     try { setPositions(await getPersonalPositions(backendFetch)); setPosError(''); }
@@ -39,7 +43,14 @@ export default function PersonalTrades() {
     catch (e) { setTradeError(message(e, 'Closed trades unavailable')); }
   }, [range]);
 
-  // Auto-refresh open positions every 15 s while the page is visible; refresh at once when it becomes visible.
+  const loadAnalytics = useCallback(async () => {
+    try { setAnalytics(await getPersonalAnalytics(period, backendFetch)); setAnaError(''); }
+    catch (e) { setAnaError(message(e, 'Analytics unavailable')); }
+  }, [period]);
+
+  // Open positions are re-read quietly while the page is visible; the header's single refresh control ('mia-refresh')
+  // re-reads everything on demand (6 Oct: no per-page refresh notice or button).
+  useMiaRefresh(() => { Promise.all([loadPositions(), loadTrades(), loadAnalytics()]).then(() => markRefreshed()); });
   useEffect(() => {
     loadPositions();
     const tick = () => { if (document.visibilityState === 'visible') loadPositions(); };
@@ -48,32 +59,33 @@ export default function PersonalTrades() {
     return () => { clearInterval(timer); document.removeEventListener('visibilitychange', tick); };
   }, [loadPositions]);
   useEffect(() => { loadTrades(); }, [loadTrades]);
+  useEffect(() => { loadAnalytics(); }, [loadAnalytics]);
 
   async function sync() {
     setSyncing(true); setSyncMsg('');
     try {
       const r = await syncPersonal(backendFetch);
       setSyncMsg(`Sync ${r?.status || 'requested'}`);
-      await Promise.all([loadPositions(), loadTrades()]);
+      await Promise.all([loadPositions(), loadTrades(), loadAnalytics()]);
     } catch (e) { setSyncMsg(''); setPosError(message(e, 'Sync failed')); }
     finally { setSyncing(false); }
   }
 
   const items = positions?.items || [];
   const meta = positions
-    ? `${items.length} open · Kite positions via Trade Tracker${positions.as_of ? ` · as of ${fmtTime(positions.as_of)} IST` : ''} · refreshes every 15 s`
+    ? `${items.length} open · Kite positions via Trade Tracker${positions.as_of ? ` · as of ${fmtTime(positions.as_of)} IST` : ''}`
     : 'Loading…';
   const setDate = key => event => setRange(r => ({ ...r, [key]: event.target.value }));
 
   return <main className={styles.page}>
-    <PageHeader title="Personal trades" meta={meta} purpose="Your own Kite trades, read-only. Open positions come first, closed trades follow; nothing here places an order."
-      actions={<IconButton icon="refresh" label="Refresh (read-only)" onClick={() => { loadPositions(); loadTrades(); }} />} />
+    <PageHeader title="Personal trades" meta={meta} purpose="Your own Kite trades, read-only. Open positions come first, closed trades follow; nothing here places an order." />
 
     <div className={styles.strip}>
-      {positions?.day ? <div data-testid="day-summary"
-        title="One day summary from the Trade Tracker (fills basis, FIFO). A trade is a completed leg; entries vs the limit is information only.">
-        <DaySummary day={positions.day} title="Today" compact />
-      </div> : null}
+      <div data-testid="day-summary"
+        title="Today's figures from the Trade Tracker (fills basis, FIFO; charges per executed order from costs.yaml). A trade is a completed leg; entries vs the limit is information only.">
+        <KpiStrip day={positions?.day} analytics={analytics}
+          periodLabel={(PERIODS.find(([k]) => k === period) || [])[1]?.toLowerCase() || period} />
+      </div>
       <p className={styles.notice}>
         Your own positions, marked “{PERSONAL_LABEL}”: rule levels are decision support, not advice; MIA never places, modifies or cancels orders.
       </p>
@@ -110,5 +122,7 @@ export default function PersonalTrades() {
       <TradebookImport fetcher={backendFetch} onImported={loadTrades} />
       <p className={styles.notice}>Kite&apos;s API gives only today&apos;s orders and fills; older history comes from the Console tradebook import.</p>
     </details>
+
+    <Performance data={analytics} error={anaError} period={period} onPeriod={setPeriod} />
   </main>;
 }

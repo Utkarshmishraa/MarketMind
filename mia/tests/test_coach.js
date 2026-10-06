@@ -10,7 +10,7 @@ const limits = {min_risk_reward: 1.5, max_risk_per_trade_rupees: 1500};
 const good = () => ({
   item: {liquidity: {verdict: 'OK', spread_pct: 0.8},
     sizing: {fit: 'FITS', lots_that_fit: 2, unit: 'lots'},
-    backtest: {primary: 'k', layers: {k: {symbol: {development: {n: 40, t1_rate: 0.55}}}}},
+    backtest: {primary: 'k', layers: {k: {symbol: {development: {n: 40, t1_rate: 0.55, expectancy_rupees: 120}}}}},
     risk_gate: {checks: [{name: 'opening_window', status: 'PASS'}, {name: 'last_entry_time', status: 'PASS'}, {name: 'fo_ban', status: 'PASS'}]}},
   levels: {rr: 1.8, lotRisk: 900}, limits});
 const ids = content.checklist.items.map(i => i.id);
@@ -46,7 +46,18 @@ test('unknown values are unknown, never pass', () => {
 });
 test('missing backtest evidence says so', () => {
   assert.match(coach.backtestFacts({backtest: {primary: 'k', layers: {k: {symbol: {development: {n: 0}}}}}}).detail, /No backtest evidence/);
-  assert.match(coach.backtestFacts({backtest: {primary: 'k', layers: {k: {symbol: {development: {n: 12, t1_rate: 0.5}}}}}}).detail, /small sample/);
+  assert.match(coach.backtestFacts({backtest: {primary: 'k', layers: {k: {symbol: {development: {n: 12, t1_rate: 0.5, expectancy_rupees: 5}}}}}}).detail, /small sample/);
+});
+test('T-363: backtest passes only with n >= minimum AND a non-negative expectancy after costs (audit X6a)', () => {
+  const bt = dev => ({backtest: {primary: 'k', layers: {k: {symbol: {development: dev}}}}});
+  const neg = coach.backtestFacts(bt({n: 120, t1_rate: 0.22, expectancy_rupees: -400}));   // X6a repro: a losing history
+  assert.equal(neg.status, 'warn'); assert.match(neg.detail, /Evidence: negative/); assert.match(neg.detail, /LOSES MONEY/);
+  const small = coach.backtestFacts(bt({n: 12, t1_rate: 0.6, expectancy_rupees: 50}));
+  assert.equal(small.status, 'warn'); assert.match(small.detail, /Evidence: insufficient/);
+  assert.equal(coach.backtestFacts(bt({n: 40, t1_rate: 0.6})).status, 'warn');   // no expectancy figure: not a pass
+  assert.equal(coach.backtestFacts(bt({n: 40, t1_rate: 0.6, expectancy_rupees: 0})).status, 'pass');
+  assert.equal(coach.backtestFacts(bt({n: 40, expectancy_rupees: 10}), 50).status, 'warn');   // configured minimum from the host
+  assert.equal(coach.backtestFacts(bt({n: 60, expectancy_rupees: 10}), 50).status, 'pass');
 });
 test('stage mapping', () => {
   assert.equal(coach.stageFor('approval', {}), 'READY_TO_DECIDE');

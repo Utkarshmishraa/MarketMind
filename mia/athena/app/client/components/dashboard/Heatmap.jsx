@@ -58,7 +58,7 @@ export default function Heatmap({universe, sectors, hover, onOpen, choices, more
           <select className={styles.compactSelect} aria-label="Choose another index" value={choices.some(c => c.value === selected) ? '' : selected}
             onChange={e => e.target.value && onSelect(e.target.value)}>
             <option value="">More indices</option>
-            {more.map(row => <option key={row.instrument_token || row.provider_symbol} value={row.provider_symbol}>{row.display_name || row.symbol}</option>)}
+            {more.map(row => <option key={row.instrument_token || row.provider_symbol} value={row.provider_symbol}>{row.symbol}</option>)}
           </select>
         )}
         <select className={styles.compactSelect} aria-label="Filter sector" value={sector} onChange={e => setSector(e.target.value)}>

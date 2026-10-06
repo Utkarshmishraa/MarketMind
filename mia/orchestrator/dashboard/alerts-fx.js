@@ -16,7 +16,9 @@
   const DEFAULT_CONFIG = {
     uncalibrated: true,
     approach: {stop_fraction: 0.25, target_fraction: 0.15, min_denominator_pct: 0.03},  // share of the entry-to-level distance still left
-    fresh_seconds: 600,           // an event older than this never flashes or sounds (static highlight only while unacknowledged)
+    fresh_seconds: 600,           // a NON-critical event older than this never flashes or sounds (static highlight only while unacknowledged)
+    late_seconds: 600,            // T-366 (Q-009): a CRITICAL stop event older than this STILL alerts, labelled LATE with the delay
+    max_event_age_seconds: 43200, // T-366 (X4a): an event older than this, or from an earlier IST day, never produces a banner or a sound
     transient_hold_seconds: 1800, // non-critical server alerts keep their static highlight this long (CRITICAL / target hit: until acknowledged)
     flash: {period_ms: 800, flood_period_ms: 1600, max_seconds: 5, min_period_ms: 334},   // 334 ms = 2.99 flashes/s ceiling
     sound: {default_volume: 0.7, noncritical_min_gap_s: 8, noncritical_per_5min: 6, same_key_s: 300},
@@ -24,11 +26,13 @@
     events: {
       STOP_HIT:           {severity: 'critical', sound: 'stop',     repeat: {every_s: 20, times: 3}, banner: true,  hold: true,  stopRelated: true, label: 'Stop level reached: your plan says exit'},
       STOP_APPROACHING:   {severity: 'warn',     sound: 'twotone',  banner: false, hold: false, stopRelated: true, label: 'Stop approaching'},
-      EARLY_EXIT_WARNING: {severity: 'warn',     sound: 'consider', banner: false, hold: true,  stopRelated: true, label: 'Consider exiting before the stop'},
+      EARLY_EXIT_WARNING: {severity: 'warn',     sound: 'consider', banner: false, hold: true,  stopRelated: true, label: "Early-exit warning (uncalibrated; acting on every warning lost R in MIA's study)"},
       TARGET_APPROACHING: {severity: 'good',     sound: 'rise',     banner: false, hold: false, label: 'Target approaching'},
       TARGET_HIT:         {severity: 'good',     sound: 'double',   banner: true,  hold: true,  label: 'Target reached: time for the exit you planned (take profit or trail)'},
-      DAILY_LIMIT_NEAR:   {severity: 'critical', sound: 'twotone',  banner: true,  hold: true,  stopRelated: true, label: 'Daily loss limit near'},
-      DAILY_LIMIT_HIT:    {severity: 'critical', sound: 'stop',     repeat: {every_s: 20, times: 3}, banner: true, hold: true, stopRelated: true, label: 'Daily loss limit reached'},
+      DAILY_LIMIT_NEAR:   {severity: 'critical', sound: 'twotone',  banner: true,  hold: true,  stopRelated: true, label: 'Daily loss limit near (MIA-tracked cards only; your own P&L today is not tracked here)'},
+      DAILY_LIMIT_HIT:    {severity: 'critical', sound: 'stop',     repeat: {every_s: 20, times: 3}, banner: true, hold: true, stopRelated: true, label: 'Daily loss limit reached (MIA-tracked cards only; your own P&L today is not tracked here)'},
+      // T-366 (Q-009): a held position whose quote is stale is NOT being watched: say so instead of staying silent
+      QUOTE_STALE:        {severity: 'warn',     sound: 'consider', banner: true,  hold: false, stopRelated: true, label: 'STALE PRICE: this position is not being watched'},
     },
     // server alert type -> effect event (types come from alerts.yaml tiers and early_exit.yaml)
     alert_types: {
@@ -38,7 +42,7 @@
     },
   };
   // Per-alert-type wording for stop-related events that share the STOP_HIT effect. The exit is the user's own plan, never an instruction.
-  const TYPE_LABELS = {TRAILING_STOP_HIT: 'Trailing stop reached: your plan says exit', LIMIT_LOSS_EXIT: 'Daily loss limit reached: your plan says stop for the day'};
+  const TYPE_LABELS = {TRAILING_STOP_HIT: 'Trailing stop reached: your plan says exit', LIMIT_LOSS_EXIT: 'Daily loss limit reached: your plan says stop for the day (MIA-tracked cards only; your own P&L today is not tracked here)'};
   const isObj = v => v && typeof v === 'object' && !Array.isArray(v);
   const merge = (a, b) => { const o = {...a}; for (const k of Object.keys(b || {})) o[k] = isObj(b[k]) && isObj(a[k]) ? merge(a[k], b[k]) : b[k]; return o; };
   const CONFIG = merge(DEFAULT_CONFIG, root.MIA_FX_CONFIG || {});
@@ -51,6 +55,9 @@
     const f = cfg.flash, period = Math.max(f.min_period_ms, flood ? f.flood_period_ms : f.period_ms);
     return {period_ms: period, count: Math.max(1, Math.floor((f.max_seconds * 1000) / period))};   // count * period <= max_seconds
   }
+  // IST calendar day (YYYY-MM-DD) of an instant; '' when it cannot be computed (then the day filter is skipped, the age cap stays).
+  const istDayOf = ms => { try { return new Date(ms).toLocaleDateString('en-CA', {timeZone: 'Asia/Kolkata'}); } catch { return ''; } };
+  const minutesText = s => { const m = Math.max(1, Math.round(s / 60)); return m >= 120 ? `${Math.floor(m / 60)} h ${m % 60} min` : `${m} min`; };
   const levelOf = type => { const m = /TARGET_(\d)/.exec(type); return m ? Number(m[1]) : null; };
   function isLong(row) {
     const side = str(row.side).toUpperCase(), stop = num(row.current_stop ?? row.stop), avg = num(row.avg_price);
@@ -60,7 +67,7 @@
   }
   // Candidate events from the monitor payload. Pure: no clock except input.now, no DOM.
   function classify(input, cfg = CONFIG) {
-    const out = [], now = input.now, alerts = input.alerts || [], active = input.active || [];
+    const out = [], now = input.now, alerts = input.alerts || [], active = input.active || [], day = input.day || istDayOf(now);
     const byPos = new Map(active.map(r => [str(r.position_id || r.key), r]));
     for (const a of alerts) {
       const type = str(a.event_type).toUpperCase(), ev = cfg.alert_types[type];
@@ -70,14 +77,26 @@
       const row = byPos.get(str(a.position_id));
       const at = Date.parse(a.event_at);
       const ageS = Number.isFinite(at) ? Math.max(0, (now - at) / 1000) : Infinity;
+      // T-366 (X4a): an event from an earlier session day, or older than the configured cap, never reaches the effects layer
+      // (a Friday stop must not raise an URGENT banner on Monday). An unreadable time is kept but is never treated as fresh.
+      if (Number.isFinite(at) && ((day && istDayOf(at) !== day) || ageS > cfg.max_event_age_seconds)) continue;
       const level = levelOf(type);
+      const late = Number.isFinite(at) && ageS > cfg.late_seconds;
       out.push({id: str(a.event_id), event: ev, source: 'alert', symbol: str((row && row.name) || a.name || a.tradingsymbol || a.symbol || a.title),
         positionId: str(a.position_id), tradingsymbol: str(a.tradingsymbol || (row && row.tradingsymbol)), ageS, level,
-        dedupe: `${a.position_id || a.tradingsymbol || a.symbol}|${ev}`, detail: ev === 'TARGET_HIT' && level ? `T${level} reached: time for the exit you planned (take profit or trail)` : '', label: TYPE_LABELS[type] || ''});
+        dedupe: `${a.position_id || a.tradingsymbol || a.symbol}|${ev}`, detail: ev === 'TARGET_HIT' && level ? `T${level} reached: time for the exit you planned (take profit or trail)` : '', label: TYPE_LABELS[type] || '',
+        late, lateText: late ? `LATE: the event is ${minutesText(ageS)} old` : ''});
     }
     const ap = cfg.approach;
     for (const r of active) {
-      if (r.closing || r.quote_stale || !fin(r.ltp) || !fin(r.avg_price)) continue;   // a stale quote is never trusted
+      if (r.closing) continue;
+      if (r.quote_stale) {   // a stale quote is never trusted for approach logic, and the user is told that nothing is being watched (Q-009)
+        const k = str(r.position_id || r.key), age = num(r.quote_age_seconds);
+        out.push({id: `d:${k}:STALE`, event: 'QUOTE_STALE', source: 'derived', symbol: str(r.name || r.tradingsymbol), positionId: k, tradingsymbol: str(r.tradingsymbol),
+          ageS: 0, dedupe: `${k}|QUOTE_STALE`, detail: `STALE PRICE${Number.isFinite(age) ? ` (${minutesText(age)} old)` : ' (age unknown)'}: stop and target are NOT being watched. Check the price yourself`});
+        continue;
+      }
+      if (!fin(r.ltp) || !fin(r.avg_price)) continue;
       const key = str(r.position_id || r.key), ltp = num(r.ltp), avg = num(r.avg_price), sgn = isLong(r) ? 1 : -1;
       const stop = num(r.current_stop ?? r.stop);
       if (Number.isFinite(stop)) {
@@ -105,9 +124,11 @@
     for (const e of events) {
       const def = cfg.events[e.event];
       if (!def) continue;
-      const critical = def.severity === 'critical', isNew = !ctx.fired.has(e.id), fresh = e.ageS <= cfg.fresh_seconds;
+      const critical = def.severity === 'critical', isNew = !ctx.fired.has(e.id);
+      // a CRITICAL server event on a held position is never silenced for being late (Q-009): it alerts and says LATE
+      const fresh = e.ageS <= cfg.fresh_seconds || (critical && e.source === 'alert' && Number.isFinite(e.ageS));
       const eff = {id: e.id, event: e.event, severity: def.severity, symbol: e.symbol, positionId: e.positionId, tradingsymbol: e.tradingsymbol, source: e.source,
-        level: e.level || null, label: e.label || def.label, text: `${e.symbol ? e.symbol + ': ' : ''}${e.detail || e.label || def.label}`, banner: false, hold: Boolean(def.hold),
+        level: e.level || null, label: e.label || def.label, text: `${e.symbol ? e.symbol + ': ' : ''}${e.detail || e.label || def.label}${e.late ? ` · ${e.lateText}` : ''}`, banner: false, hold: Boolean(def.hold),
         visual: 'none', sound: null, repeat: null, period_ms: timing.period_ms, count: timing.count, dedupe: e.dedupe, why: [], isNew};
       out.push(eff);
       if (ctx.acked(e.id)) { eff.why.push('acknowledged'); continue; }
@@ -156,7 +177,7 @@
     double:   [[784, 0, .14, 'sine'], [1047, .17, .3, 'sine'], [784, .6, .14, 'sine'], [1047, .77, .35, 'sine']],                  // short celebratory double chime
     tick:     [[1320, 0, .05, 'square']],
   };
-  const api = {CONFIG, DEFAULT_CONFIG, TONES, classify, plan, flashTiming, soundBudget, isLong};
+  const api = {CONFIG, DEFAULT_CONFIG, TONES, classify, plan, flashTiming, soundBudget, isLong, istDayOf};
   if (typeof module === 'object' && module.exports) { module.exports = api; return; }
   if (typeof document === 'undefined') return;
 
@@ -359,8 +380,9 @@
   ctl.append(chip, mute, vol, test);
   function syncCtl() {
     chip.hidden = soundReady();
-    mute.textContent = prefs.muted ? 'Muted' : 'Sound on'; mute.setAttribute('aria-pressed', String(prefs.muted));
-    mute.title = prefs.muted ? 'Alert sounds are muted (visual effects stay)' : 'Mute alert sounds (visual effects stay)';
+    const silent = prefs.muted || prefs.volume <= 0;   // volume 0 is silence: never say 'Sound on' while every siren is dropped
+    mute.textContent = silent ? 'Muted' : 'Sound on'; mute.setAttribute('aria-pressed', String(silent));
+    mute.title = silent ? (prefs.muted ? 'Alert sounds are muted (visual effects stay)' : 'Volume is 0: alert sounds are silent (visual effects stay)') : 'Mute alert sounds (visual effects stay)';
     if (document.activeElement !== vol) vol.value = String(Math.round(prefs.volume * 100));
     ctl.dataset.muted = String(prefs.muted);
   }

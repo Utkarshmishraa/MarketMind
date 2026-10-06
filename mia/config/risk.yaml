@@ -2,18 +2,11 @@
 # Values marked UNVALIDATED must be calibrated from replay/paper-trade results
 # before being treated as production thresholds.
 
-trading:
-  max_trades_per_day: 5          # UNVALIDATED; user decision 5 Oct night (was 2); the per-trade and daily loss ceilings are unchanged and bind first
-  max_open_trades: 1             # one trade at a time for option buying
-  max_consecutive_losses: 2      # UNVALIDATED — pause after 2 stops in a row
-  # User decision 5 Oct 2026 (T-152): the daily loss limit is in rupees across all tracked trades of the day
-  # (premium change x lot size, from the Trade Tracker). Replaces the ambiguous max_daily_loss_points.
-  # Set to 1,500 first, raised to 2,500 by the user the same night.
-  max_daily_loss_rupees: 2500
-  # User decision 5 Oct 2026 (T-181): the most one trade may lose, in rupees, for ONE lot
-  # (|entry premium - stop premium| x lot size). Checked on every idea card by the idea risk gate.
-  max_risk_per_trade_rupees: 1500
-  cooldown_after_stop_minutes: 30 # UNVALIDATED — minutes after a stop hit with no new entry
+# D-006 (user, 6 Oct 2026; T-362): the system creates alerts and tracks the user's trades; how many trades the user
+# takes does not matter to it. The personal limits that used to sit here (Rs 1,500 per trade, Rs 2,500 per day,
+# 5 trades a day, 1 open trade, 2 losses in a row, 30 min cooldown) are NOT gates any more. They moved, as OPTIONAL
+# ADVISORY warnings computed from the user's own tracked trades, to config/guardrails.yaml (default enabled: false).
+# Nothing in this file limits the user's trade count or rupee loss.
 
 entry:
   min_risk_reward: 1.5           # UNVALIDATED — minimum 1.5:1 RR (reward to T1 / risk to the stop; a ratio)
@@ -22,9 +15,9 @@ entry:
   # passes); blended = mean R of the available targets. A missing T2 falls back to the highest available target and
   # the check text says so. Missing targets read UNAVAILABLE, never PASS. min_risk_reward stays 1.5.
   rr_basis: t2                    # t1 | t2 | blended
-  max_entry_distance_percent: 0.3 # UNVALIDATED — price must not have moved >0.3% past trigger
-  max_premium_chase_percent: 10.0 # UNVALIDATED — option premium must not have jumped >10% (of the entry premium) since watch
-  max_trigger_latency_seconds: 30 # UNVALIDATED — trigger must fire within 30s of condition met
+  # T-362 (B-004): ENFORCED at approval from the live quote: the ask (what a buyer pays now) may be at most this many
+  # percent above the card's entry premium. Practitioner convention, no exchange standard exists (docs/designs/T-362.md).
+  max_premium_chase_percent: 10.0 # UNVALIDATED
   last_new_entry_time_ist: "14:45" # no new entries after this time (HH:MM, IST)
 
 option_quality:
@@ -39,56 +32,47 @@ option_quality:
     min_volume_lots: 1000
     min_oi_lots: 5000
     max_spread_pct: 1.0
-  min_days_to_expiry: 1           # do not trade on expiry unless configured otherwise
-
-data_quality:
-  min_data_confidence: PARTIAL    # LOW | PARTIAL | HIGH
-  min_trade_quality: MODERATE     # WEAK | MODERATE | STRONG
-  max_provider_disagreement_pct: 0.1  # matches Orchestrator freshness setting
-  max_data_age_seconds: 60        # matches Orchestrator freshness setting
+  # T-362: ENFORCED by the idea gate `expiry` check (calendar days from the approval date to the contract expiry;
+  # an expired contract always fails). 1 = no fresh entry on the expiry day itself.
+  min_days_to_expiry: 1
 
 session_rules:
   opening_session_no_trade_minutes: 15  # no new entries in first 15 min (09:15–09:30)
   # UNVALIDATED — some strategies avoid the opening 30 min
-  avoid_expiry_day_until_ist: "11:00"   # UNVALIDATED — caution in first 1h45m on expiry day
 
-# T-181 idea risk gate: every stock / option idea card in the approval inbox is checked against the limits
-# above. Each check reads its limit from this file; a missing limit makes that check UNAVAILABLE (never PASS).
-# Exit and update events (targets, stops, expiry) get verdict N/A.
+# T-181 idea risk gate, T-362 (audit 6 Oct 2026, D-006): every stock / option idea card in the approval inbox is
+# checked for ALERT QUALITY only (fresh live quote, liquidity/spread, live price vs the card, ban list, market session,
+# entry time, contract expiry). Each check reads its limit from this file; a missing limit or input makes that check
+# UNAVAILABLE (never PASS). Exit and update events (targets, stops, expiry) get verdict N/A.
+# Personal limits (per-trade rupees, daily loss, trades per day, cooldown) are NOT checks here (D-006): they are
+# optional ADVISORY warnings in config/guardrails.yaml. Old check names, if listed, are ignored by the code.
 idea_gate:
-  # annotate: the verdict (PASS / BLOCK / UNAVAILABLE) and its reasons are shown on the card; nothing is hidden
-  #           and approval routing is unchanged (a BLOCK card's button reads "Approve anyway").
-  # enforce:  phase 2 (T-198) — BLOCKed ideas are not pending approval; approving one needs an override reason.
-  # T-198 (user, 5 Oct "wrap up T-198"): enforce = BLOCKed ideas are not pending approval; approving one needs a
-  # written override reason (min_override_chars). annotate = show the verdict only.
+  # enforce (FAIL CLOSED, T-362): approval is refused when a blocking check FAILs (BLOCK) or cannot be evaluated
+  #   (UNAVAILABLE: Tracker/ban list/quote/schedule missing, malformed card, gate error). A BLOCK or UNAVAILABLE can
+  #   be approved only with a written reason of min_override_chars, EXCEPT a FAIL of a non_overridable_checks entry,
+  #   an INVALID_LEVELS card or an option with no usable live quote: those are never approvable.
+  # annotate: show the verdict only (approval not gated). Any other or missing value is treated as enforce.
   mode: enforce
   min_override_chars: 10
-  lots: 1                         # lots assumed for every rupee check (decision support only; no order sizing)
-  #                                 T-220: the index (NIFTY) RiskEngine uses this same value for its per-trade and
-  #                                 daily-remaining rupee checks (missing -> RISK_LOTS_UNCONFIGURED block)
   market_open_ist: "09:15"        # session start (HH:MM, IST) that opening_session_no_trade_minutes counts from
   entry_events: [NEW_IDEA, IDEA, ACTIVATED, WATCHLIST]   # events the gate evaluates; every other event gets N/A
-  # Events that count as a trade taken (trading.max_trades_per_day). Entry event by design: ACTIVATED for STAGED_*
-  # families; NEW_IDEA for BREAKOUT / PULLBACK / INTRADAY_* (opened only when the trigger fires, never ACTIVATED).
-  activation_events: [NEW_IDEA, ACTIVATED]
-  stop_events: [STOP_HIT]         # events that start trading.cooldown_after_stop_minutes
-  count_only_notified: true       # silenced ideas (never shown to the user) do not count as trades, stops or losses
-  # Where today's realised loss comes from for the daily-loss check: TRACKER = Trade Tracker /api/tracker/risk-day
-  # (today only; UNAVAILABLE when the Tracker is down), IDEAS = rebuilt from the day's recorded idea exits.
-  daily_loss_source: {live: TRACKER, replay: IDEAS}
-  tracker_cache_seconds: 30       # seconds one Tracker day-state read is reused across inbox polls
+  # I-003: notices that are shown in the queue but are not an entry; they can never be approved (409).
+  not_approvable_events: [APPROACHING]
+  # Q-012: stock ideas cannot be approved later than this many minutes before the continuous close of the cash
+  # market (mia/market_schedule.py, segment CM_CAS: 15:15 since 3 Aug 2026 -> last approval 15:00).
+  equity_entry_cutoff_minutes_before_close: 15
   checks:                         # which checks apply per idea kind
-    OPTION: [fo_ban, risk_reward, per_trade_risk, daily_loss_remaining, last_entry_time, trades_per_day,
-             cooldown_after_stop, opening_window, bid_ask_spread, option_volume, option_oi, premium_chase,
-             historical_expectancy]
-    EQUITY: [risk_reward]         # session / trade-count rules above are intraday option-buying rules
-  # Checks that need a live quote at approval (phase 1 fetches none). Their UNAVAILABLE status is listed on the
-  # card but does not make the verdict UNAVAILABLE; a FAIL from them (when a quote is supplied) still blocks.
-  advisory_checks: [bid_ask_spread, option_volume, option_oi, premium_chase]
+    OPTION: [fo_ban, market_session, expiry, last_entry_time, opening_window, bid_ask_spread, option_volume,
+             option_oi, quote_vs_levels, premium_chase, risk_reward, historical_expectancy]
+    EQUITY: [market_session, last_entry_time, risk_reward]
+  # A FAIL of these is never approvable, not even with an override reason (exchange ban, a void card, an expired
+  # contract, a closed market).
+  non_overridable_checks: [fo_ban, quote_vs_levels, expiry, market_session]
   # fo_ban: an underlying in the exchange F&O ban period FAILs; a ban list not loaded for the day is UNAVAILABLE.
   ban_exempt_underlyings: [NIFTY, BANKNIFTY, FINNIFTY, MIDCPNIFTY, NIFTYNXT50, SENSEX, BANKEX]
-  # Shown on the card, never decide the verdict (neither FAIL nor UNAVAILABLE blocks). T-190 phase 1.
-  non_blocking_checks: [historical_expectancy]
+  # Shown on the card, never decide the verdict (neither FAIL nor UNAVAILABLE blocks). T-190 phase 1 backtest evidence;
+  # reward:risk is the basis display (T-362: valid levels, not the ratio, decide approval).
+  non_blocking_checks: [historical_expectancy, risk_reward]
   # T-190 historical_expectancy (docs/BACKTEST.md): the idea's symbol + family in the precomputed backtest
   # (development sessions only, 1 lot after costs). The first layer below with >= min_backtest_trades decides.
   # UNCALIBRATED: 30 = the validation.yaml development_trades rule of thumb; 0 = "not losing money on average".
@@ -128,7 +112,7 @@ backtest_gate:
   min_expectancy_rupees: 0                   # per lot after costs, development
   min_expectancy_ci_low_rupees: 0            # lower end of the session-clustered bootstrap interval
   min_stressed_expectancy_rupees: 0          # expectancy at backtest.yaml gate_cache.cost_stress_multiplier
-  max_drawdown_rupees: 7500                  # 1 lot, development (3 x trading.max_daily_loss_rupees on 5 Oct 2026)
+  max_drawdown_rupees: 7500                  # 1 lot, development; a backtest statistic (set 5 Oct 2026), not a personal limit
   min_walk_forward_positive_share: 0.5       # share of month folds with positive expectancy
   max_stats_age_sessions: 1                  # 1 = the cache must include the previous session
   layers: {OPTION: "MODELLED|5minute", EQUITY: "EQUITY|15minute"}   # deciding layer per idea kind (design 3.3)
@@ -146,8 +130,6 @@ mode: SHADOW   # SHADOW | PAPER | ALERT
 stock_options:
   calibrated: false
   validation_report_id: null
-  max_risk_per_trade_rupees: null
-  max_daily_loss_rupees: null
   min_risk_reward: null
 # SHADOW:  calculate everything, send no Telegram trade alerts
 # PAPER:   generate alerts labelled [PAPER], track paper results

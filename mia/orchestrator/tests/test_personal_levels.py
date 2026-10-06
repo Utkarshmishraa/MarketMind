@@ -50,10 +50,11 @@ def test_option_levels_reuse_staged_engine_and_label():
     assert out["config_version"] == PARAMS["config_version"] and out["inputs"]["implied_vol"] == vol
     risk = out["risk"]
     assert risk["rupees_to_stop"] == round((51.0 - stop) * 700, 2) and risk["lots"] == 2
-    assert risk["per_trade_limit"] == 1500 and risk["within_limit"] == (risk["rupees_to_stop"] <= 1500)
+    # T-362 / D-006: the per-trade budget is an advisory guardrail, off by default -> no limit shown
+    assert risk["per_trade_limit"] is None and risk["within_limit"] is None
     assert risk["reward_risk_t1"] == round((targets[0] - 51.0) / (51.0 - stop), 2)
     daily = next(c for c in risk["checks"] if c["name"] == "daily_loss_remaining")
-    assert daily["status"] == "UNAVAILABLE"  # personal trades are not in MIA's risk-day state
+    assert daily["status"] == "N/A" and "guardrails" in daily["reason"]   # T-362 / D-006: advisory, off by default
     assert out["trailing"]["mode"] == PARAMS["exits"]["trailing"]["mode"]
     assert out["trailing"]["trailing_stop"] == stop and out["trailing"]["moved"] is False
 
@@ -234,8 +235,12 @@ def test_personal_positions_without_tracker_url_is_503(tmp_path):
     assert client.get("/api/orchestrator/personal/positions").status_code == 503
 
 
-def test_risk_block_reports_sizing_only_never_a_stop():
-    """R-083: the per-trade budget is SIZE information: lots that fit, OVER_BUDGET or SKIP_SIZE; stop is unchanged."""
+def test_risk_block_reports_sizing_only_never_a_stop(monkeypatch):
+    """R-083: the per-trade budget is SIZE information: lots that fit, OVER_BUDGET or SKIP_SIZE; stop is unchanged.
+    T-362 / D-006: the budget comes from the OPTIONAL advisory guardrails (switched on here), not risk.yaml."""
+    from orchestrator import guardrails
+    monkeypatch.setattr(guardrails, "load", lambda path=None: {"enabled": True, "per_trade_loss_rupees": 1500,
+                                                               "daily_loss_rupees": 2500, "trades_per_day": 5})
     risk = RISK[0]
     skip = lv.risk_block(50.0, 42.0, [60.0], 350, 350, risk, "v")          # one lot risks 2,800 > 1,500
     assert skip["lots_that_fit"] == 0 and skip["size_flag"] == "SKIP_SIZE"
@@ -245,3 +250,12 @@ def test_risk_block_reports_sizing_only_never_a_stop():
     assert over["risk_at_stop"] == 2100.0 and over["one_lot_risk"] == 700.0
     fine = lv.risk_block(50.0, 48.0, [60.0], 350, 350, risk, "v")
     assert fine["size_flag"] is None and fine["lots_that_fit"] == 2
+
+
+def test_risk_block_ignores_a_legacy_trading_block_and_shows_nothing_while_guardrails_are_off(monkeypatch):
+    """D-006: a stale risk.yaml `trading` block never revives a limit; guardrails off -> no budget, no daily limit."""
+    from orchestrator import guardrails
+    monkeypatch.setattr(guardrails, "load", lambda path=None: {"enabled": False, "per_trade_loss_rupees": 1500})
+    out = lv.risk_block(50.0, 42.0, [60.0], 350, 350, RISK[0], "v")
+    assert out["budget"] is None and out["daily_limit"] is None and out["max_trades_per_day"] is None
+    assert out["size_flag"] is None and out["within_limit"] is None

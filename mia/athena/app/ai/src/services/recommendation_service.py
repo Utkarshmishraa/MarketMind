@@ -1,15 +1,15 @@
 """
-Recommendation Service — Phase 2.
+Recommendation Service.
 
-Converts an active ticker alert into an actionable trade card:
-  - Entry price (current close)
-  - ATR-based stop-loss and take-profit
-  - Risk-based position size (Kelly-adjusted)
-  - Risk-reward ratio
+Converts an active ticker alert into a FACTUAL level sheet:
+  - Entry reference (current close)
+  - ATR-based stop-loss and take-profit reference levels
+  - Fixed-fraction risk sizing (an illustrative parameter, not a statistic)
+  - Reward-to-risk of the reference levels
 
-Reads strategy win-rates from the strategy_performance table seeded by
-backtest runs and/or user feedback.  Falls back to safe defaults when no
-historical data is available.
+D-008 (6 Oct 2026): no invented win rates, no Kelly sizing, no confidence-scaled size.
+Strategy statistics are returned ONLY when a measured strategy_performance row exists, and are
+labelled IN_SAMPLE_BACKTEST_UNVALIDATED. No row -> null with basis NO_DATA.
 
 No AI calls; entirely deterministic.
 """
@@ -23,23 +23,16 @@ from src.services.wealth_db import connect_db, ensure_wealth_schema
 from src.services.position_sizing import (
     atr_stop_targets,
     calculate_position_size,
-    kelly_fraction,
 )
 
-_DEFAULT_PERF: dict[str, dict] = {
-    "BREAKOUT":           {"win_rate": 0.55, "avg_win_loss": 2.5},
-    "BREAKDOWN":          {"win_rate": 0.50, "avg_win_loss": 2.0},
-    "BUY WATCH":          {"win_rate": 0.48, "avg_win_loss": 1.8},
-    "BUY":                {"win_rate": 0.52, "avg_win_loss": 2.0},
-    "SELL":               {"win_rate": 0.50, "avg_win_loss": 2.0},
-    "SUPPORT REACHED":    {"win_rate": 0.54, "avg_win_loss": 1.9},
-    "RESISTANCE REACHED": {"win_rate": 0.49, "avg_win_loss": 1.7},
-    "AVERAGE WATCH":      {"win_rate": 0.45, "avg_win_loss": 1.6},
-    "BOOK PROFIT WATCH":  {"win_rate": 0.51, "avg_win_loss": 1.8},
-}
+# Illustrative fixed fraction of the account risked between entry and stop (not a statistic).
+_RISK_FRACTION = 0.01
+EVIDENCE_STATUS_NO_DATA = "NO_DATA"
+EVIDENCE_STATUS_MEASURED = "IN_SAMPLE_BACKTEST_UNVALIDATED"
 
 
-def _get_strategy_perf(signal_type: str) -> dict:
+def _get_strategy_perf(signal_type: str) -> dict | None:
+    """Measured strategy statistics, or None when no row exists (never a default)."""
     ensure_wealth_schema()
     try:
         with connect_db() as conn:
@@ -51,7 +44,7 @@ def _get_strategy_perf(signal_type: str) -> dict:
             return {"win_rate": float(row[0]), "avg_win_loss": float(row[1])}
     except Exception:
         pass
-    return _DEFAULT_PERF.get(signal_type.upper(), {"win_rate": 0.50, "avg_win_loss": 2.0})
+    return None
 
 
 def _current_price_and_atr(symbol: str) -> tuple[float, float]:
@@ -79,16 +72,11 @@ def _fetch_live_price_atr(symbol: str) -> tuple[float, float]:
             with suppress_yf_output():
                 df = yf.Ticker(ts).history(period="30d", auto_adjust=True)
             if df is not None and not df.empty and len(df) >= 5:
-                import pandas as pd
+                from src.services import wilder_indicators as _wi
                 close = df["Close"]
-                high  = df["High"]
-                low   = df["Low"]
-                tr = pd.concat([
-                    high - low,
-                    (high - close.shift()).abs(),
-                    (low  - close.shift()).abs(),
-                ], axis=1).max(axis=1)
-                atr = float(tr.ewm(span=14, adjust=False).mean().iloc[-1])
+                atr = float(_wi.atr(df["High"], df["Low"], close, 14).iloc[-1])  # Wilder ATR (C-003)
+                if atr != atr:
+                    continue
                 price = float(close.iloc[-1])
                 return price, atr
     except Exception:
@@ -111,7 +99,7 @@ def generate_recommendation(
     ----------
     symbol         : NSE symbol (e.g. 'SBIN')
     signal         : signal type (e.g. 'BREAKOUT')
-    confidence     : 0-1 float from the alert
+    confidence     : 0-1 alert score (uncalibrated; echoed as alertScore, never used for sizing)
     account_value  : portfolio value in ₹ (default ₹1 lakh)
     current_price  : override live price fetch (optional)
     atr            : override live ATR fetch (optional)
@@ -136,19 +124,21 @@ def generate_recommendation(
     stop_loss, take_profit = atr_stop_targets(current_price, atr, direction)
 
     perf = _get_strategy_perf(signal)
-    win_rate    = perf["win_rate"]
-    avg_wl      = perf["avg_win_loss"]
-
-    # Half-Kelly capped at 25 % of account
-    raw_kelly   = kelly_fraction(win_rate, avg_wl)
-    half_kelly  = max(0.0, min(0.25, raw_kelly * 0.5))
+    if perf:
+        strategy_stats = {
+            "winRate": round(perf["win_rate"], 4),
+            "avgWinLoss": round(perf["avg_win_loss"], 4),
+            "evidenceStatus": EVIDENCE_STATUS_MEASURED,
+        }
+    else:
+        strategy_stats = None
 
     pos_size    = calculate_position_size(
         account_value  = account_value,
         entry_price    = current_price,
         stop_loss      = stop_loss,
-        signal_confidence = confidence,
-        max_risk_fraction = 0.02,
+        signal_confidence = 1.0,
+        max_risk_fraction = _RISK_FRACTION,
     )
     pos_size = max(0, round(pos_size))
 
@@ -161,15 +151,17 @@ def generate_recommendation(
         "symbol":         symbol.upper(),
         "signal":         signal.upper(),
         "direction":      direction,
-        "confidence":     round(confidence, 4),
+        "alertScore":     round(confidence, 4),
+        "alertScoreStatus": "UNCALIBRATED_NOT_A_PROBABILITY",
         "entryPrice":     round(current_price, 2),
         "stopLoss":       round(stop_loss, 2),
         "takeProfit":     round(take_profit, 2),
         "positionSize":   pos_size,
         "positionValue":  round(pos_size * current_price, 2),
         "riskReward":     round(risk_reward, 2),
-        "winRate":        round(win_rate, 4),
-        "kellyFraction":  round(half_kelly, 4),
+        "strategyStats":  strategy_stats,
+        "basis":          EVIDENCE_STATUS_MEASURED if strategy_stats else EVIDENCE_STATUS_NO_DATA,
+        "sizingBasis":    f"fixed {_RISK_FRACTION:.0%} of account risked to the stop (illustrative; not an edge estimate)",
         "atrUsed":        round(atr, 2),
         "generatedAt":    datetime.now(timezone.utc).isoformat(),
     }

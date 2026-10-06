@@ -162,7 +162,7 @@ class TradeRepository:
         with self.connect() as conn:
             conn.execute("BEGIN IMMEDIATE")
             row = conn.execute("SELECT * FROM equity_setups WHERE idea_id=?", (idea_id,)).fetchone()
-            terminal = {"TARGET_HIT", "STOP_HIT", "CLOSED"}
+            terminal = {"TARGET_HIT", "STOP_HIT", "CLOSED", "EXPIRED"}
             if not row or row["state"] in terminal or row["state"] == state:
                 return
             setup = json.loads(row["payload"])
@@ -175,6 +175,23 @@ class TradeRepository:
             conn.execute("INSERT INTO notification_outbox(event_id,payload) VALUES(?,?)",
                          (event["event_id"], _json(event)))
             conn.execute("UPDATE equity_setups SET state=? WHERE idea_id=?", (state, idea_id))
+
+    def expire_equity(self, idea_id: str, now: datetime, reason: str) -> bool:
+        """T-374 (M-005): an equity setup that outlived its horizon stops being polled (state EXPIRED, terminal). One
+        lifecycle event is kept as evidence; no notification (an expiry is not a trade event)."""
+        with self.connect() as conn:
+            conn.execute("BEGIN IMMEDIATE")
+            row = conn.execute("SELECT * FROM equity_setups WHERE idea_id=?", (idea_id,)).fetchone()
+            if not row or row["state"] in {"TARGET_HIT", "STOP_HIT", "CLOSED", "EXPIRED"}:
+                return False
+            setup = json.loads(row["payload"])
+            event = {"event_id": f"{idea_id}:EXPIRED", "idea_id": idea_id, "event_type": "EXPIRED",
+                     "previous_state": row["state"], "event_timestamp": now.isoformat(), "mode": setup["mode"],
+                     "symbol": setup["symbol"], "instrument": setup["symbol"], "changed": True, "reason": reason,
+                     "price_available": False, "kind": "EQUITY"}
+            conn.execute("INSERT OR IGNORE INTO lifecycle_events VALUES(?,?,?)", (event["event_id"], idea_id, _json(event)))
+            conn.execute("UPDATE equity_setups SET state='EXPIRED' WHERE idea_id=?", (idea_id,))
+        return True
 
     def accept_setup(self, setup):
         payload = setup.model_dump_json()

@@ -1,1 +1,0 @@
-tail -c 600 /tmp/N/cov_run.log; 

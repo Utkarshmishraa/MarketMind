@@ -99,3 +99,14 @@ sources:
     # NFO index underlyings only (SENSEX/BANKEX expire on BFO, which this catalogue does not cache).
     underlyings: ["NIFTY", "BANKNIFTY", "FINNIFTY", "MIDCPNIFTY"]
     source_url: "https://api.kite.trade/instruments/NFO"
+
+  nifty50_constituents:
+    enabled: true
+    # T-377: the official NIFTY 50 constituent download (same file as https://www.niftyindices.com/IndexConstituent/
+    # ind_nifty50list.csv). Written to <data_dir>/index_nifty50.json with fetched_on, source_url and the official
+    # NSE industry per symbol; mia/index_constituents.py serves the freshest copy and marks it STALE after 200 days
+    # (NSE reviews the index every March and September). A rejected download keeps the last good file.
+    url: "https://archives.nseindia.com/content/indices/ind_nifty50list.csv"
+    timeout_seconds: 12
+    attempts: 3
+    retry_gap_seconds: 25

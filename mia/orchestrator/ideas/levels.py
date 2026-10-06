@@ -18,6 +18,7 @@ from orchestrator.ideas.lifecycle import Idea, manage_exits
 from orchestrator.ideas.options import Contract
 from orchestrator.ideas.params import load_params
 from orchestrator.ideas.series import IST, Bar
+from orchestrator.ideas.simulate import session_close_at
 from orchestrator.ideas.staged import staged_levels
 
 LABEL = "MIA rule levels — decision support, not advice"
@@ -137,8 +138,14 @@ def risk_block(entry: float, stop: float, targets: list[float], quantity: int, l
                "day_state_reason": "personal trades are not part of MIA's daily risk state (evidence only)"}
     checks = [risk_gate._run(name, subject, context, risk, gate)
               for name in ("risk_reward", "per_trade_risk", "daily_loss_remaining")]
-    trading = risk.get("trading") or {}
-    per_trade, daily = _num(trading.get("max_risk_per_trade_rupees")), _num(trading.get("max_daily_loss_rupees"))
+    # T-362 / D-006: the per-trade / daily / trades-per-day numbers are the OPTIONAL advisory personal guardrails
+    # (config/guardrails.yaml, null while off); the removed risk.yaml `trading` block is not read.
+    from orchestrator import guardrails
+    guard = guardrails.load()
+    on = guard.get("enabled") is True
+    per_trade = _num(guard.get("per_trade_loss_rupees")) if on else None
+    daily = _num(guard.get("daily_loss_rupees")) if on else None
+    trading = {"max_trades_per_day": guard.get("trades_per_day") if on else None}
     rupees = round(abs(entry - stop) * quantity, 2)
     rr = round(abs(targets[0] - entry) / abs(entry - stop), 2) if targets and entry != stop else None
     # R-083 (user, 5 Oct: "don't tighten anything for me - it should be all market standard"): the per-trade budget
@@ -250,7 +257,7 @@ async def gather(service, req: dict, now: datetime | None = None) -> tuple[Daily
         if not last or last < target:
             start_day = last + timedelta(days=1) if last else target - timedelta(days=450)
             bars = await service._history(token, "day", datetime.combine(start_day, time(9, 15), IST),
-                                          datetime.combine(target, time(15, 30), IST))
+                                          session_close_at(target))      # T-360: schedule-driven
             service.store.upsert_daily_bars(key, [b for b in bars if b.session <= target])
         prior = [c for c in daily_contexts(symbol, service.store.daily_bars(key)) if c.session < entry_day]
         ctx = prior[-1] if prior else None

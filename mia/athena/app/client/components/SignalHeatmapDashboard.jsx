@@ -8,7 +8,7 @@ import IconButton from './ui/IconButton';
 import styles from './dashboard/Dashboard.module.css';
 import IndexStrip, {stripVerdict} from './dashboard/IndexStrip';
 import DataSourceSelector from './DataSourceSelector';
-import HeaderStats from './dashboard/HeaderStats';
+import KpiStrip from './dashboard/KpiStrip';
 import Heatmap from './dashboard/Heatmap';
 import Movers from './dashboard/Movers';
 import ResearchRail from './dashboard/ResearchRail';
@@ -16,10 +16,11 @@ import {useHoverCard} from './dashboard/HoverCard';
 import {isNum, istDay} from './dashboard/format';
 import {
   ORCHESTRATOR_URL, useIndexCatalogue, useIndexUniverse, useInsightIndices,
-  useLatestNews, useOrchestratorIdeas, usePersonalDay, useScanStatus, useServiceHealth,
+  useOrchestratorIdeas, useScanStatus, useServiceHealth,
 } from './dashboard/useDashboardData';
 
-const FAVOURITES = [['NIFTY 50', 'Nifty 50'], ['NIFTY BANK', 'Bank'], ['NIFTY NEXT 50', 'Next 50'], ['NIFTY 100', 'Nifty 100']];
+// Labels are the exchange (Kite) index names, never a shortened or invented one ('NIFTY BANK', not 'Bank').
+const FAVOURITES = ['NIFTY 50', 'NIFTY BANK', 'NIFTY NEXT 50', 'NIFTY 100'];
 
 function sessionLabel(now = new Date()) {
   const parts = Object.fromEntries(new Intl.DateTimeFormat('en-GB', {timeZone: 'Asia/Kolkata', weekday: 'short', hour: '2-digit', minute: '2-digit', hourCycle: 'h23'})
@@ -60,16 +61,17 @@ export default function SignalHeatmapDashboard() {
   const insight = useInsightIndices();
   const ideas = useOrchestratorIdeas();
   const health = useServiceHealth();
-  const news = useLatestNews();
-  const day = usePersonalDay();
   const scan = useScanStatus(getTickerScanStatus);
 
   const stats = useMemo(() => summarise(universe.items), [universe.items]);
-  const choices = useMemo(() => FAVOURITES.map(([symbol, label]) => {
-    const row = catalogue.rows.find(item => item.symbol === symbol);
-    return {value: row?.provider_symbol || `NSE:${symbol}`, label, title: symbol};
-  }), [catalogue.rows]);
-  const extraIndices = useMemo(() => catalogue.rows.filter(row => !FAVOURITES.some(([symbol]) => symbol === row.symbol)), [catalogue.rows]);
+  // Only indices with a verified official constituent list are offered (catalogue has_members); nothing without data.
+  // While the catalogue is still loading the favourites stay so the page is not blank.
+  const verified = useMemo(() => catalogue.rows.filter(row => row.has_members === true), [catalogue.rows]);
+  const selectable = useMemo(() => new Set(verified.map(row => row.provider_symbol)), [verified]);
+  const choices = useMemo(() => FAVOURITES
+    .filter(symbol => !catalogue.rows.length || verified.some(row => row.symbol === symbol))
+    .map(symbol => ({value: `NSE:${symbol}`, label: symbol, title: symbol})), [catalogue.rows.length, verified]);
+  const extraIndices = useMemo(() => verified.filter(row => !FAVOURITES.includes(row.symbol)), [verified]);
 
   const scanning = Boolean(scan.data?.running);
   const runScan = useCallback(async () => {
@@ -114,15 +116,15 @@ export default function SignalHeatmapDashboard() {
           <IconButton icon="scan" label={scanning ? `Scanning ${scan.data?.symbolsProcessed || 0}/${scan.data?.symbolsTotal || 50}` : 'Run research scan'} busy={scanning || startingScan} onClick={runScan} />
           <IconButton icon="refresh" label="Refresh research" onClick={() => { ideas.reload(); scan.reload(); }} />
         </>}>
-        <HeaderStats universe={universe} stats={stats} ideas={ideas} news={news} health={health} hover={hover} insight={insight} day={day} />
       </PageHeader>
+      <KpiStrip universe={universe} stats={stats} ideas={ideas} health={health} hover={hover} insight={insight} stale={indexStale} />
       {(scanning || startingScan) && <div className={styles.progress} role="progressbar" aria-label="Scan progress" aria-valuenow={Math.round(progress)}><span style={{width: `${progress}%`}} /></div>}
       {(scanError || scan.error) && <p className={styles.alert} role="alert">{scanError || scan.error}</p>}
 
-      <IndexStrip feed={insight} selected={selected} onSelect={setSelected} hover={hover} />
       <DataSourceSelector compact />
 
       <div className={styles.body}>
+        <IndexStrip feed={insight} selected={selected} onSelect={setSelected} hover={hover} selectable={selectable} />
         <Heatmap key={selected} universe={universe} sectors={stats.sectors} hover={hover} onOpen={setResearchSymbol}
           choices={choices} more={extraIndices} selected={selected} onSelect={setSelected} closeDay={closeDay} />
         <div className={styles.rail}>

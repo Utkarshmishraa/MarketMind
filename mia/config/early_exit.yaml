@@ -12,6 +12,8 @@ schema_version: 1
 enabled: true
 
 bar_minutes: 5                      # closed bars of this size are the evidence (the idea engine's 5-minute bars)
+max_bar_age_bars: 3                 # T-366 (X1b): a bar-based cause is NOT evaluated when its newest closed bar is older than this many bars
+worker_interval_seconds: 30         # M-002: the server evaluates open positions on this period (no browser needed); GET /monitor never writes
 
 severity:                           # shown on the warning; presentation only (the alert tier is always ACTION)
   UNDERLYING_INVALIDATION: high

@@ -19,11 +19,13 @@ from typing import Callable
 
 import httpx
 
+import index_constituents
 from market_events import sources as src
 from market_events.store import EventStore, data_dir, events_between, load_config, resolve
 
 log = logging.getLogger("market_events")
-SOURCE_ORDER = ("nse_fo_ban", "nse_board_meetings", "nse_event_calendar", "rbi_mpc", "kite_expiries")
+SOURCE_ORDER = ("nse_fo_ban", "nse_board_meetings", "nse_event_calendar", "rbi_mpc", "kite_expiries",
+                "nifty50_constituents")
 
 
 # T-216: an UNAVAILABLE source or a failed ban-list push is a WARNING in the Operations collector.
@@ -99,6 +101,22 @@ def download(config: dict, *, only: list[str] | None = None, http: src.PoliteHtt
                             _event("market_events_ban_push_failed", severity="WARNING", source=name,
                                    trade_date=trade_date.isoformat(), error=type(exc).__name__,
                                    action=_manual_ban_action(cfg))
+                elif name == "nifty50_constituents":
+                    # T-377 (audit RV-002): official index constituent CSV -> dated runtime file (fetched_on = today,
+                    # source_url, official NSE industry). A short/blocked/HTML body is rejected and the last good file stays.
+                    body, fetched = http.get_static(url, attempts=int(cfg.get("attempts", 3)),
+                                                    retry_gap_seconds=float(cfg.get("retry_gap_seconds", 90)),
+                                                    timeout_seconds=float(cfg.get("timeout_seconds", 12)))
+                    try:
+                        rows = index_constituents.parse_nifty50_csv(body.decode("utf-8-sig", "replace"))
+                    except index_constituents.ConstituentsError as exc:
+                        raise src.SourceUnavailable(f"constituent file rejected: {exc}") from exc
+                    target = data_dir(config) / index_constituents.RUNTIME_FILE_NAME
+                    before = index_constituents.load_nifty50(target, today=fetched.date())
+                    index_constituents.write_nifty50(target, rows, fetched_on=fetched.date(), source_url=url)
+                    changed = sorted(set(r["symbol"] for r in rows) ^ set(before.symbols)) if before.rows else []
+                    events = []
+                    meta = {"constituents": len(rows), "fetched_on": fetched.date().isoformat(), "changed_symbols": changed}
                 elif name == "rbi_mpc":
                     events = src.rbi_mpc_events(cfg, fetched_at=attempted)
                     meta = {"reviewed_on": str(cfg.get("reviewed_on") or ""), "kind": "REVIEWED_DATA"}
@@ -148,7 +166,7 @@ def age_days(last_success_at: str | None, now: datetime) -> int | None:
         return None
 
 
-ADVISORY_SOURCES = ("nse_fo_ban", "nse_board_meetings", "nse_event_calendar")   # the NSE downloads that stall (T-216)
+ADVISORY_SOURCES = ("nse_fo_ban", "nse_board_meetings", "nse_event_calendar", "nifty50_constituents")   # the NSE downloads that stall (T-216)
 
 
 def is_advisory() -> bool:

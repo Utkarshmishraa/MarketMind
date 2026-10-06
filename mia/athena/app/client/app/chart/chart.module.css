@@ -133,3 +133,15 @@
 @media(max-width:600px) { .page { padding:4px; gap:6px; } .subtitle { max-width:240px; } .controls { display:grid; } .pill { padding:4px 8px; } }
 /* Short screens retain a single internal scroll owner instead of clipping controls. */
 @media(max-height:600px) { .page { overflow:auto; } .chartContainer { flex:0 0 220px; } }
+/* Range/timeframe, legend, loading (6 Oct feedback). The page scrolls; the chart keeps a usable height. */
+.page { overflow:auto; }
+.chartContainer { position:relative; flex:1 0 460px; min-height:460px; }
+.symbolForm { display:flex; gap:4px; align-items:center; }
+.symbolInput { width:130px; padding:2px 8px; border-radius:99px; border:1px solid var(--border,#30363d); background:transparent; color:inherit; font-size:0.8rem; }
+.pill:disabled { opacity:0.35; cursor:not-allowed; }
+.note { flex-shrink:0; padding:6px 10px; border:1px solid var(--border,#30363d); border-radius:8px; font-size:12px; color:var(--muted,#8b949e); }
+.loading { position:absolute; inset:0; display:flex; align-items:center; justify-content:center; z-index:2; pointer-events:none; color:var(--muted,#8b949e); font-size:13px; }
+.legend { flex-shrink:0; display:flex; flex-wrap:wrap; gap:4px 14px; font-size:12px; margin:0; }
+.legendItem { display:inline-flex; align-items:center; gap:6px; }
+.swatch { display:inline-block; width:22px; height:0; border-top-width:2px; }
+@media(max-height:600px) { .chartContainer { flex:0 0 360px; min-height:360px; } }

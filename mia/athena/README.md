@@ -274,7 +274,6 @@ Create `athena-clean/.env` (or `.env.local`). All values have safe defaults.
 |----------|---------|-------------|
 | `ZERODHA_API_KEY` | (none) | Kite Connect API key |
 | `ZERODHA_ACCESS_TOKEN` | (none) | Kite Connect access token |
-| `KITE_MCP_SERVER` | (none) | MCP server URL for Kite |
 | `CANDLE_LOOKBACK_DAYS` | `1825` | Calendar-day candle history to sync/backfill (about five years) |
 
 ---

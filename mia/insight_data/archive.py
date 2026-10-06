@@ -29,7 +29,8 @@ Configuration (environment, documented in docs/OPERATIONS.md):
     MIA_MINUTE_HISTORY_DIR   default <repo>/replay_lab/data/minute_history (where fetch_minute_history writes)
     INSIGHT_ARCHIVE_REQUIRED default on: pruning keeps any day without a verified archive
     MIA_ARCHIVE_UNTIL        default 2026-11-04 (Kite subscription end) for the size estimate
-    MIA_ARCHIVE_CLOSE_MARGIN_MIN  default 10: today counts as completed this many minutes after 15:30 IST
+    MIA_ARCHIVE_CLOSE_MARGIN_MIN  default 10: today counts as completed this many minutes after the F&O close of the
+                             day's session schedule (config/session_schedule.yaml: 15:40 since 3 Aug 2026, 15:30 before)
 Read-only towards trading and towards the source data; writes only under MIA_ARCHIVE_DIR (and --restore's --db).
 """
 from __future__ import annotations
@@ -46,6 +47,7 @@ import sys
 from datetime import date, datetime, time as dtime, timedelta
 from pathlib import Path
 
+import market_schedule
 from insight_data.chain import market_session
 from insight_data.options import IST
 from insight_data.snapshots import SnapshotStore
@@ -109,7 +111,10 @@ def is_session(day: date) -> bool:
 
 def is_completed(day: date, now: datetime | None = None) -> bool:
     now = (now or datetime.now(IST)).astimezone(IST)
-    close = datetime.combine(day, dtime(15, 30), IST) + close_margin()
+    fo_close = market_schedule.load().close_time(day, "FO")
+    if fo_close is None:
+        return False                     # no schedule row: never declare a day complete (fail closed)
+    close = datetime.combine(day, fo_close, IST) + close_margin()
     return now >= close
 
 

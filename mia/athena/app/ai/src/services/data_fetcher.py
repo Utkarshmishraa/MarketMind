@@ -64,6 +64,14 @@ _BACKFILL_GAP_TOLERANCE_DAYS: int = 10
 # Cache helpers
 # ---------------------------------------------------------------------------
 
+try:  # T-374: shared per-key Kite budget; absent in a standalone checkout = no extra spacing
+    import kite_limiter as _kite_limiter
+    _kite_wait = _kite_limiter.acquire_sync
+except ImportError:  # pragma: no cover
+    def _kite_wait(family):
+        return None
+
+
 def _candle_path(symbol: str) -> Path:
     return _CANDLE_DIR / f"candles_{symbol.upper()}_day.json"
 
@@ -698,6 +706,7 @@ def _fetch_kite(
         start_iso = (start or (date.today() - timedelta(days=_FETCH_PERIOD_DAYS))).isoformat()
         end_iso = (end or date.today()).isoformat()
 
+        _kite_wait("historical")   # T-374: shared per-key Kite budget
         resp = httpx.get(
             f"https://api.kite.trade/instruments/historical/{token}/day",
             params={"from": f"{start_iso} 00:00:00", "to": f"{end_iso} 23:59:59"},

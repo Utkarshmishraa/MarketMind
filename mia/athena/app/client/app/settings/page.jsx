@@ -1604,13 +1604,10 @@ return ( <PageFrame
    purpose="Connect your broker, import data and tune service options. Fix any red item at the top first; the rest is optional."
    lastUpdated={lastUpdated}
    onRefresh={refresh}
+   initialSection="Zerodha API Connection"
  >
-<div className={styles.refreshBar}>
-  <span>Manage connections, imports and service settings.</span>
-  <button type="button" onClick={refresh} disabled={loading} title="Reload broker accounts, connection diagnostics and system settings">
-    {loading ? 'Refreshing…' : 'Refresh settings'}
-  </button>
-</div>
+{/* 6 Oct: the page's own "Refresh settings" bar is gone: the header's single refresh control re-reads this page
+    (PageFrame subscribes `refresh` to the 'mia-refresh' event). Default tab: Zerodha API Connection (user 6 Oct). */}
 {/* Broker Connections */}
 <section className={styles.section}
 style={{

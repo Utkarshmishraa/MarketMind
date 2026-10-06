@@ -1,0 +1,11 @@
+1) Worked partial-fill case: BUY 130@100, BUY 65@90, SELL 65@110, LTP 105
+  FIFO realised 650.0 open 130 | AVG realised 866.67 avg 96.6667 | production realised 650.0 open_avg 95.0 unrealised@105 1300.0
+  FIFO unrealised@105 1300.0 | AVG unrealised@105 1083.33 -> totals equal: 1950.0 1950.0
+2) Randomised: 5000 sequences incl. flips; production vs independent FIFO; flat => method-independent
+  production != oracle FIFO: 0/5000 ; flat sequences 385, flat realised != cash balance: 0
+3) Duplicate fill (same trade_id delivered twice) -> build_legs has no dedupe
+  legs: [('CLOSED', 'BUY', 65, 1300.0), ('OPEN', 'SELL', 65, 0.0)]
+4) Carry price derivation (Kite net average blends carry + today's opening fills)
+  carry 65 @100, add 65 @120, Kite net avg 110 -> (100.0, 'DERIVED_FROM_KITE_NET_AVERAGE')
+  flat contract, carry 65 BUY, sold 65 @130 today, Kite realised (whole contract) 1950 -> (100.0, 'DERIVED_FROM_KITE_REALISED')
+  same but Kite realised measured vs previous close 115 (M2M convention, 975) -> (115.0, 'DERIVED_FROM_KITE_REALISED')

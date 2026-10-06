@@ -1,4 +1,4 @@
-"""T-181 risk gate on every idea (phase 1: annotate, never hide). Limits come from config/risk.yaml."""
+"""T-181 risk gate on every idea; T-362 (D-006): alert-quality checks only, fail closed. Limits from config/risk.yaml."""
 import copy
 from pathlib import Path
 
@@ -12,7 +12,8 @@ from orchestrator.tests.test_ideas_engine import option_idea
 from orchestrator.tests.test_runtime import make_settings
 
 CONFIG, VERSION = risk_gate.load_config()
-CONTRACT = {"label": "SWIGGY 27 OCT 255 PE", "lot_size": 1300, "option_type": "PE", "underlying": "SWIGGY"}
+CONTRACT = {"label": "SWIGGY 27 OCT 255 PE", "lot_size": 1300, "option_type": "PE", "underlying": "SWIGGY",
+            "expiry": "2026-10-27"}
 BAN_LOADED = {"date": "2026-10-01", "loaded": True, "symbols": set()}   # a ban list was loaded and bans nothing
 
 
@@ -40,10 +41,12 @@ def other(idea_id, events, kind="OPTION", silent=(), entry=20.0, lot=100):
                        for n, (t, at, p, d) in enumerate(events)]}
 
 
-def test_risk_yaml_keeps_engine_keys_and_adds_the_user_limits():
-    assert CONFIG["trading"]["max_risk_per_trade_rupees"] == 1500  # user decision 5 Oct 2026
-    assert CONFIG["trading"]["max_daily_loss_rupees"] == 2500
-    assert CONFIG["idea_gate"]["mode"] in ("annotate", "enforce") and CONFIG["idea_gate"]["lots"] == 1
+def test_risk_yaml_has_no_personal_limits_and_the_gate_no_personal_checks():
+    """T-362 / D-006: no trading.* personal limits; no per-trade/daily/trades/cooldown check name in any kind."""
+    assert "trading" not in CONFIG
+    for names in CONFIG["idea_gate"]["checks"].values():
+        assert not set(names) & {"per_trade_risk", "daily_loss_remaining", "trades_per_day", "cooldown_after_stop"}
+    assert CONFIG["idea_gate"]["mode"] == "enforce" and "lots" not in CONFIG["idea_gate"]
     assert RiskEngine()._config["entry"]["min_risk_reward"] == CONFIG["entry"]["min_risk_reward"]
 
 
@@ -99,43 +102,49 @@ def test_rr_missing_basis_key_keeps_the_old_t1_behaviour():
     assert rr_check((11.0, 11.5), None)["value"] == 1.0
 
 
-def test_swiggy_card_blocks_on_reward_risk_and_rupee_risk():
-    # Replay example: reward:risk 0.85 to T1 and Rs 2,464 at risk for one lot (T1 basis pinned: T-349 default is t2).
+def test_swiggy_card_shows_reward_risk_but_no_rupee_limit_blocks_it():
+    # Replay example: reward:risk 0.85 to T1 and Rs 2,464 at risk for one lot. T-362: reward:risk is shown (non-blocking)
+    # and the per-trade rupee limit is not a gate any more (D-006).
     result = risk_gate.evaluate(item(), ctx(), with_basis("t1"))
     checks = by_name(result)
-    assert result["verdict"] == "BLOCK"
     assert checks["risk_reward"]["status"] == "FAIL" and checks["risk_reward"]["value"] == 0.85
-    assert checks["risk_reward"]["limit"] == CONFIG["entry"]["min_risk_reward"]
-    assert checks["per_trade_risk"]["status"] == "FAIL" and checks["per_trade_risk"]["value"] == 2464.02
-    assert checks["per_trade_risk"]["limit"] == 1500
-    assert any("Reward : risk" in r for r in result["reasons"]) and any("Risk per trade" in r for r in result["reasons"])
+    assert checks["risk_reward"]["non_blocking"] is True and "per_trade_risk" not in checks
+    assert result["verdict"] == "PASS", result["reasons"]
     assert result["config_source"]["version"] == VERSION and result["config_source"]["mode"] == CONFIG["idea_gate"]["mode"]
 
 
-def test_good_idea_passes_while_quote_checks_stay_listed_as_unavailable():
+def test_good_idea_passes_and_quote_checks_wait_for_the_approval_quote():
     result = risk_gate.evaluate(item(price=10.0, stop=9.0, targets=(12.0,)), ctx(), CONFIG)
     checks = by_name(result)
     assert result["verdict"] == "PASS", result["reasons"]
-    for name in ("bid_ask_spread", "option_volume", "option_oi", "premium_chase"):
-        assert checks[name]["status"] == "UNAVAILABLE" and checks[name]["reason"] == risk_gate.QUOTE_REASON
+    for name in ("bid_ask_spread", "option_volume", "option_oi", "premium_chase", "quote_vs_levels"):
+        assert checks[name]["status"] == "N/A"
+    required = risk_gate.evaluate(item(price=10.0, stop=9.0, targets=(12.0,)), ctx(quote_required=True), CONFIG)
+    assert required["verdict"] == "UNAVAILABLE"   # required but missing: fail closed
+    assert by_name(required)["premium_chase"]["reason"] == risk_gate.QUOTE_REASON
 
 
 def test_quote_checks_use_a_supplied_quote():
-    quote = {"bid": 9.0, "ask": 10.0, "volume": 50, "oi": 800, "ltp": 11.5}
-    result = risk_gate.evaluate(item(price=10.0, stop=9.0, targets=(12.0,)), ctx(quote=quote), CONFIG)
+    from datetime import datetime
+    now = datetime.fromisoformat("2026-10-01T10:31:00+05:30")
+    quote = {"bid": 9.0, "ask": 10.0, "volume": 50, "oi": 800, "ltp": 11.5, "as_of": "2026-10-01T10:30:50+05:30"}
+    result = risk_gate.evaluate(item(price=10.0, stop=9.0, targets=(12.0, 13.0)),
+                                ctx(quote=quote, quote_required=True, now=now,
+                                    approval_quote={"max_entry_drift_percent": 10, "max_quote_age_seconds": 60}), CONFIG)
     checks = by_name(result)
     assert checks["bid_ask_spread"]["status"] == "FAIL" and checks["option_volume"]["status"] == "FAIL"
-    assert checks["option_oi"]["status"] == "PASS" and checks["premium_chase"]["status"] == "FAIL"
-    assert result["verdict"] == "BLOCK"
+    assert checks["option_oi"]["status"] == "PASS" and checks["premium_chase"]["status"] == "PASS"   # ask 10 = entry
+    assert checks["quote_vs_levels"]["status"] == "FAIL"   # ltp 11.5 is 15 percent from the entry 10
+    assert result["verdict"] == "BLOCK" and "quote_vs_levels" in result["hard_failures"]
 
 
 def test_missing_limit_is_unavailable_not_pass():
     config = copy.deepcopy(CONFIG)
-    del config["trading"]["max_risk_per_trade_rupees"]
+    del config["entry"]["last_new_entry_time_ist"]
     result = risk_gate.evaluate(item(price=10.0, stop=9.0, targets=(12.0,)), ctx(), config)
-    check = by_name(result)["per_trade_risk"]
-    assert check["status"] == "UNAVAILABLE" and "max_risk_per_trade_rupees" in check["reason"]
-    assert result["verdict"] == "UNAVAILABLE"
+    check = by_name(result)["last_entry_time"]
+    assert check["status"] == "UNAVAILABLE" and "last_new_entry_time_ist" in check["reason"]
+    assert result["verdict"] == "UNAVAILABLE" and result["unavailable"] == ["last_entry_time"]
     assert risk_gate.evaluate(item(), ctx(), {"entry": {}})["verdict"] == "UNAVAILABLE"  # no idea_gate section
 
 
@@ -148,7 +157,7 @@ def test_exit_and_update_events_are_not_gated():
 def test_watchlist_skips_level_checks_but_keeps_session_checks():
     result = risk_gate.evaluate(item(event_type="WATCHLIST", stop=None, targets=()), ctx(), CONFIG)
     checks = by_name(result)
-    assert {checks[n]["status"] for n in ("risk_reward", "per_trade_risk", "daily_loss_remaining")} == {"N/A"}
+    assert checks["risk_reward"]["status"] == "N/A"
     assert checks["last_entry_time"]["status"] == "PASS" and result["verdict"] == "PASS"
 
 
@@ -159,61 +168,24 @@ def test_session_time_rules():
     assert early["opening_window"]["status"] == "FAIL" and early["opening_window"]["limit"] == "09:30"
 
 
-def test_trades_per_day_counts_earlier_notified_activations_only():
-    earlier = [other("a", [("ACTIVATED", "2026-10-01T09:45:00+05:30", 20, None)]),
-               other("b", [("NEW_IDEA", "2026-10-01T10:00:00+05:30", 20, None)]),
-               other("c", [("ACTIVATED", "2026-10-01T10:05:00+05:30", 20, None)], silent=["c-0"]),
-               other("d", [("ACTIVATED", "2026-10-01T11:00:00+05:30", 20, None)]),       # after the subject
-               other("e", [("NEW_IDEA", "2026-10-01T10:00:00+05:30", 20, None)], kind="EQUITY")]
-    limit2 = {**CONFIG, "trading": {**CONFIG["trading"], "max_trades_per_day": 2}}   # the committed limit is 5 since 5 Oct night
-    check = by_name(risk_gate.evaluate(item(price=10, stop=9, targets=(12,)), ctx(earlier), limit2))["trades_per_day"]
-    assert check["value"] == 2 and check["status"] == "FAIL"
-    check = by_name(risk_gate.evaluate(item(price=10, stop=9, targets=(12,)), ctx(earlier[:1]), limit2))["trades_per_day"]
-    assert check["value"] == 1 and check["status"] == "PASS"
-
-
-def test_cooldown_after_a_stop_today():
-    stopped = [other("a", [("ACTIVATED", "2026-10-01T09:40:00+05:30", 20, None),
-                           ("STOP_HIT", "2026-10-01T10:20:00+05:30", 15, None)])]
-    check = by_name(risk_gate.evaluate(item(price=10, stop=9, targets=(12,)), ctx(stopped), CONFIG))["cooldown_after_stop"]
-    assert check["status"] == "FAIL" and check["value"] == 10.0
-    later = item(price=10, stop=9, targets=(12,), at="2026-10-01T11:00:00+05:30")
-    assert by_name(risk_gate.evaluate(later, ctx(stopped), CONFIG))["cooldown_after_stop"]["status"] == "PASS"
-
-
-def test_daily_loss_remaining_uses_realised_loss_and_fails_safe_when_unknown():
-    subject = item(price=10, stop=9, targets=(12,), contract={"lot_size": 700})   # Rs 700 at risk
-    check = by_name(risk_gate.evaluate(subject, ctx(loss=2000), CONFIG))["daily_loss_remaining"]
-    assert check["status"] == "FAIL" and check["value"] == 700 and check["limit"] == 500
-    check = by_name(risk_gate.evaluate(subject, ctx(loss=None, day_state_reason="Trade Tracker day state unavailable"),
-                                       CONFIG))["daily_loss_remaining"]
-    assert check["status"] == "UNAVAILABLE" and check["reason"] == "Trade Tracker day state unavailable"
-
-
-def test_realised_loss_rebuilt_from_idea_exits():
-    gate = CONFIG["idea_gate"]
-    day = [other("a", [("ACTIVATED", "2026-10-01T09:40:00+05:30", 20, None),
-                       ("STOP_HIT", "2026-10-01T10:00:00+05:30", 15, None)]),            # -5 x 100 = -500
-           other("b", [("ACTIVATED", "2026-10-01T09:50:00+05:30", 20, None),
-                       ("TARGET_3_HIT", "2026-10-01T10:10:00+05:30", 22, {"final": True})]),  # +200
-           other("c", [("STOP_HIT", "2026-10-01T12:00:00+05:30", 10, None)])]            # after the subject
-    subject = risk_gate.subject_from_item(item())
-    assert risk_gate.realised_loss_from_ideas(subject, {"day_ideas": day}, gate, 1) == 300.0
-
-
-def test_tracker_day_state_validation():
-    from datetime import date
-    state, reason = risk_gate.day_state_from_tracker({"trade_date": "2026-10-01", "daily_loss_rupees": 400}, date(2026, 10, 1))
-    assert state["daily_loss_rupees"] == 400 and reason is None
-    assert risk_gate.day_state_from_tracker(None, date(2026, 10, 1))[0] is None
-    assert risk_gate.day_state_from_tracker({"trade_date": "2026-09-30", "daily_loss_rupees": 0}, date(2026, 10, 1))[0] is None
+def test_personal_limit_names_are_ignored_even_if_an_old_config_lists_them():
+    """T-362 / X-risk order rule: a stale risk.yaml that still lists the personal checks (and has no trading block)
+    must neither block nor turn the verdict UNAVAILABLE."""
+    config = copy.deepcopy(CONFIG)
+    config["idea_gate"]["checks"]["OPTION"] = [*config["idea_gate"]["checks"]["OPTION"], "per_trade_risk",
+                                               "daily_loss_remaining", "trades_per_day", "cooldown_after_stop"]
+    result = risk_gate.evaluate(item(price=10.0, stop=9.0, targets=(12.0,), contract={**CONTRACT, "lot_size": 100000}),
+                                ctx(loss=99999), config)
+    names = {c["name"] for c in result["checks"]}
+    assert not names & risk_gate.REMOVED_CHECKS and result["verdict"] == "PASS", result["reasons"]
 
 
 def test_equity_ideas_only_get_the_configured_equity_checks():
     result = risk_gate.evaluate(item(event_type="NEW_IDEA", kind="EQUITY", contract=None, price=100, stop=95,
                                      targets=(103,)), ctx(), CONFIG)
     assert [c["name"] for c in result["checks"]] == CONFIG["idea_gate"]["checks"]["EQUITY"]
-    assert result["verdict"] == "BLOCK"   # 0.6 reward:risk
+    assert by_name(result)["risk_reward"]["status"] == "FAIL"   # 0.6 reward:risk, shown
+    assert result["verdict"] == "PASS"                          # T-362: reward:risk is display, not a gate
 
 
 def test_a_broken_check_reports_unavailable():
@@ -225,6 +197,10 @@ def test_a_broken_check_reports_unavailable():
 
 
 def test_inbox_items_carry_the_verdict_and_config_exposes_the_limits(tmp_path: Path, monkeypatch):
+    from datetime import datetime
+    from orchestrator.ideas import monitor
+    from orchestrator.ideas.series import IST
+    monkeypatch.setattr(monitor, "clock", lambda: datetime(2026, 10, 5, 10, 35, tzinfo=IST))
     settings = make_settings(tmp_path / "orchestrator.sqlite3", insight=False)
     store = IdeaStore(settings.database_path, "LIVE")
     store.initialize()
@@ -232,12 +208,14 @@ def test_inbox_items_carry_the_verdict_and_config_exposes_the_limits(tmp_path: P
     with TestClient(create_app(settings)) as client:
         items = client.get("/api/orchestrator/inbox").json()["items"]
         gate = items[0]["risk_gate"]
-        assert gate["verdict"] == "BLOCK"
+        assert gate["verdict"] in ("BLOCK", "UNAVAILABLE", "PASS")
+        assert items[0]["approval"]["state"] in ("OK", "OVERRIDE", "REFUSED")
         checks = by_name(gate)
-        assert checks["per_trade_risk"]["value"] == 3150 and checks["risk_reward"]["value"] == 1.56   # T2 basis (T-349)
-        assert checks["daily_loss_remaining"]["status"] == "UNAVAILABLE"
+        assert "per_trade_risk" not in checks and checks["risk_reward"]["value"] == 1.56   # T2 basis (T-349)
         limits = client.get("/api/orchestrator/ideas/config").json()["risk_limits"]
-        assert limits["max_risk_per_trade_rupees"] == 1500 and limits["idea_gate"]["mode"] in ("annotate", "enforce")
+        # D-006: rupee limits are advisory guardrails, off by default -> null, labelled ADVISORY
+        assert limits["max_risk_per_trade_rupees"] is None and limits["limits_enforcement"] == "ADVISORY"
+        assert limits["idea_gate"]["mode"] in ("annotate", "enforce")
         assert limits["config_version"] == VERSION
 
         def broken(*_):
@@ -279,7 +257,7 @@ def test_enforce_mode_requires_an_override_reason_to_approve_a_blocked_idea(tmp_
         ok = client.post("/api/orchestrator/inbox/blocked-1/approve",
                          json={"override_reason": "SIMULATED: testing the override path"})
         assert ok.status_code == 200
-        assert store.inbox.get("blocked-1")["decision_note"].startswith("OVERRIDE of risk gate BLOCK")
+        assert store.inbox.get("blocked-1")["decision_note"].startswith("OVERRIDE (Risk gate")
 
 
 def test_fo_ban_check_unknown_when_list_not_loaded_and_fails_for_a_banned_stock(tmp_path):

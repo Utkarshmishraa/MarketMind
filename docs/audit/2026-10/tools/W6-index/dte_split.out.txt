@@ -1,0 +1,12 @@
+('BANKNIFTY', 'dte4-7') n 333 grossR +0.077
+('BANKNIFTY', 'dte8+') n 235 grossR +0.023
+('BANKNIFTY', 'dte<=3') n 829 grossR -0.387
+('BANKNIFTY', 'exit=HORIZON_CLOSE') n 358 grossR -0.131
+('BANKNIFTY', 'exit=STOP') n 589 grossR -1.000
+('BANKNIFTY', 'exit=T1') n 450 grossR +0.769
+('NIFTY', 'dte4-7') n 374 grossR +0.027
+('NIFTY', 'dte8+') n 284 grossR +0.066
+('NIFTY', 'dte<=3') n 744 grossR -0.380
+('NIFTY', 'exit=HORIZON_CLOSE') n 353 grossR -0.106
+('NIFTY', 'exit=STOP') n 571 grossR -1.000
+('NIFTY', 'exit=T1') n 478 grossR +0.741

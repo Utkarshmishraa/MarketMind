@@ -5,17 +5,17 @@ import json
 import logging
 import sqlite3
 from contextlib import contextmanager
-from dataclasses import asdict
+from dataclasses import asdict, replace
 from datetime import date, datetime, timezone
 from hashlib import sha256
 from pathlib import Path
 from typing import Iterator
 
 from orchestrator.ideas.level_check import ENTRY_TYPES, levels_issue
-from orchestrator.ideas.lifecycle import Idea
+from orchestrator.ideas.lifecycle import Idea, IdeaEvent, stable_id
 from orchestrator.ideas.messages import render
 from orchestrator.ideas.series import IST, Bar
-from orchestrator.inbox import HELD_BACKTEST, Inbox
+from orchestrator.inbox import ALERT_ONLY, HELD_BACKTEST, Inbox
 
 TERMINAL = {"TARGET_HIT", "STOP_HIT", "TRAILING_STOP_HIT", "TIME_EXIT", "EXPIRY_EXIT"}
 # T-229 (RC5): an IDEA_EXPIRED followed by a later ACTIVATED / NEW_IDEA of the same idea was stamped at a cut-off that
@@ -51,6 +51,25 @@ CREATE TABLE IF NOT EXISTS idea_annotations (
 DOUBLE_LIFECYCLE = "DOUBLE_LIFECYCLE"
 ENTRY_STAGE_TYPES = {"WATCHLIST", "IDEA", "NEW_IDEA", "ACTIVATED", "APPROACHING"}
 IDEA_TERMINAL_STATUS = {"CLOSED", "EXPIRED"}   # one idea = one lifecycle (ADR-10 / FT-08): terminal ideas are frozen
+# T-361 (H-002 / H-004): a pending idea cancelled before entry (underlying beyond its invalidation) and an idea withdrawn
+# because later passes no longer derive its trigger from closed bars are terminal too.
+CANCELLED, WITHDRAWN = "CANCELLED", "WITHDRAWN"
+IDEA_TERMINAL_STATUS |= {CANCELLED, WITHDRAWN}
+WITHDRAWAL_EVENT = "IDEA_WITHDRAWN"
+CONFLICT_REASON = "a later pass on closed bars derives a different entry for this setup (history conflict)"
+ABSENT_REASON = "the trigger is no longer found on closed bars (the bar it came from did not close that way)"
+CANCELLED_REASON = "the underlying closed beyond the idea's invalidation level before the entry traded"
+STAGED_IDEA_FAMILIES = {"STAGED_BREAKOUT", "STAGED_BREAKDOWN"}
+# T-365 (P-001 / K-003 / K-004): provenance stamp columns on idea_events (additive) and the quarantine of events a live
+# pass re-simulated for an earlier session. Quarantined ideas live in idea_quarantine (never deleted; the ideas row
+# is left untouched); reads skip them unless include_quarantined.
+PROVENANCE_COLUMNS = ("code_commit", "config_id", "data_source", "provenance")
+QUARANTINE_MIGRATION = "t365_quarantine_replayed_into_live"
+_QUARANTINE_SCHEMA = """
+CREATE TABLE IF NOT EXISTS idea_quarantine (
+  idea_id TEXT PRIMARY KEY, provenance TEXT NOT NULL, reason TEXT NOT NULL, marked_at TEXT NOT NULL);
+CREATE TABLE IF NOT EXISTS provenance_migrations (name TEXT PRIMARY KEY, applied_at TEXT NOT NULL, rows INTEGER NOT NULL);
+"""
 # Event-detail keys dropped from non-first events in the compact list view (the full record stays one call away).
 _COMPACT_DROP = {"backtest_gate", "backtest_hold", "evidence", "reasons"}
 _log = logging.getLogger(__name__)   # routed to the central Operations collector by market_observability
@@ -65,13 +84,46 @@ def second_lifecycle_start(events: list[tuple[str, str, bool]]) -> int | None:
             return index
         if kind in ("ACTIVATED", "NEW_IDEA"):
             entered = True
-        if kind in TERMINAL or kind == "IDEA_EXPIRED" or (kind.startswith("TARGET_") and final):
+        if kind in TERMINAL or kind in ("IDEA_EXPIRED", "IDEA_CANCELLED", WITHDRAWAL_EVENT) or (
+                kind.startswith("TARGET_") and final):
             ended = True
     return None
 
 
+def successor_id(idea_id: str) -> str:
+    """T-361 (H-002): the id a re-derived idea takes once the stored idea with this id was withdrawn, so a withdrawn
+    (phantom) idea can never block the genuine later setup that the stable id scheme maps to the same id."""
+    return stable_id(idea_id, "after-withdrawal")
+
+
+def rekey_idea(idea: Idea, new_id: str) -> Idea:
+    """The same idea under ``new_id``: event ids are re-derived exactly as ``Idea.emit`` derives them (positional), and
+    the budget / silencing marks follow their events."""
+    mapping, events = {}, []
+    for index, event in enumerate(idea.events):
+        fresh = IdeaEvent(stable_id(new_id, event.type, index), new_id, event.type, event.at, event.price, event.detail)
+        mapping[event.event_id] = fresh.event_id
+        events.append(fresh)
+    return replace(idea, idea_id=new_id, events=events,
+                   silent_events={mapping.get(e, e) for e in idea.silent_events},
+                   annotations={mapping.get(k, k): v for k, v in idea.annotations.items()})
+
+
 def _json(value) -> str:
     return json.dumps(value, separators=(",", ":"), sort_keys=True, allow_nan=False, default=str)
+
+
+def _ist_day(value) -> str | None:
+    """IST calendar day (YYYY-MM-DD) of an ISO timestamp; a naive timestamp is taken as UTC; None when unparsable."""
+    if not value:
+        return None
+    try:
+        moment = datetime.fromisoformat(str(value).replace("Z", "+00:00"))
+    except ValueError:
+        return None
+    if moment.tzinfo is None:
+        moment = moment.replace(tzinfo=timezone.utc)
+    return moment.astimezone(IST).date().isoformat()
 
 
 def idea_payload(idea: Idea) -> dict:
@@ -87,6 +139,8 @@ class IdeaStore:
         self.inbox = Inbox(self.database_path, test=mode == "REPLAY")
         # T-229: () -> (catalogue rows | None, loaded_at | None) from the cached Kite instrument list (never a fetch).
         self.catalogue_source = None
+        # T-365: where this store's bars come from (stamped on every new event); the live worker reads Kite historical
+        self.data_source = "ZERODHA_HISTORICAL" if mode == "LIVE" else "REPLAY"
         self.last_save: dict = {"latencies": [], "terminal": 0, "conflicts": [], "behind": 0, "new_events": 0}
 
     @contextmanager
@@ -127,9 +181,15 @@ class IdeaStore:
             for name in ("bar_time", "detected_at"):   # T-252: when the market did it / when MIA saw it
                 if name not in columns:
                     conn.execute(f"ALTER TABLE idea_events ADD COLUMN {name} TEXT")
+            for name in PROVENANCE_COLUMNS:   # T-365: which code / config / data produced it; quarantine flag
+                if name not in columns:
+                    conn.execute(f"ALTER TABLE idea_events ADD COLUMN {name} TEXT")
             conn.executescript(_EVIDENCE_SCHEMA)
+            conn.executescript(_QUARANTINE_SCHEMA)
             self._void_premature_expiries(conn)
             self._annotate_double_lifecycles(conn)
+            if self.mode == "LIVE":
+                self._quarantine_replayed(conn)
         if self.mode == "LIVE":   # T-229 migration 2 (D4): the pre-today pending backlog lapses by the sweep's rule
             from orchestrator.ideas.monitor import MonitoringConfigError, migrate_backlog
             try:
@@ -189,6 +249,74 @@ class IdeaStore:
             Inbox.mark_migration(conn, "t252_double_lifecycle", flagged)
             _log.warning("t252_double_lifecycle flagged=%d", flagged)
         return flagged
+
+    def _quarantine_replayed(self, conn: sqlite3.Connection) -> int:
+        """T-365 migration (one-time, idempotent; nothing is deleted): mark live-store events that were not observed
+        on their own session day as ``REPLAYED_INTO_LIVE`` (K-003: a live pass re-simulated past sessions).
+
+        An event is replayed when the day MIA saw it (``detected_at``, else the inbox ``received_at`` of its alert) is
+        later than the IST day of its bar (``bar_time``, else ``at``); every IDEAS inbox row whose ``event_at`` day is
+        before its ``received_at`` day is replayed too. An idea is quarantined when its first event is replayed, or
+        when none of its events has any detection time and the idea was written (``updated_at``) after its session.
+        A quarantined idea's events are all marked. Pending inbox rows of marked events are lapsed (reversible)."""
+        if conn.execute("SELECT 1 FROM provenance_migrations WHERE name=?", (QUARANTINE_MIGRATION,)).fetchone():
+            return 0
+        received = {r["event_id"]: (r["event_at"], r["received_at"]) for r in conn.execute(
+            "SELECT event_id, event_at, received_at FROM notification_inbox WHERE source='IDEAS'")}
+        events = conn.execute("SELECT event_id, idea_id, at, bar_time, detected_at FROM idea_events"
+                              " WHERE provenance IS NULL ORDER BY idea_id, rowid").fetchall()
+        marked_events: set[str] = set()
+        first: dict[str, str] = {}
+        seen_any: set[str] = set()
+        for e in events:
+            first.setdefault(e["idea_id"], e["event_id"])
+            seen = e["detected_at"] or (received.get(e["event_id"]) or (None, None))[1]
+            if seen:
+                seen_any.add(e["idea_id"])
+            if seen and _ist_day(seen) and _ist_day(e["bar_time"] or e["at"]) and \
+                    _ist_day(seen) > _ist_day(e["bar_time"] or e["at"]):
+                marked_events.add(e["event_id"])
+        quarantined = {idea for idea, event_id in first.items() if event_id in marked_events}
+        for row in conn.execute("SELECT idea_id, opened_session, updated_at FROM ideas"):
+            if row["idea_id"] in first and row["idea_id"] not in seen_any and row["updated_at"] and \
+                    row["opened_session"] and (_ist_day(row["updated_at"]) or "") > row["opened_session"]:
+                quarantined.add(row["idea_id"])
+        marked_events |= {e["event_id"] for e in events if e["idea_id"] in quarantined}
+        inbox_rows = {event_id for event_id, (event_at, received_at) in received.items()
+                      if event_at and received_at and _ist_day(event_at) and _ist_day(received_at)
+                      and _ist_day(event_at) < _ist_day(received_at)}
+        inbox_rows |= marked_events & set(received)
+        now = datetime.now(timezone.utc).isoformat()
+        from orchestrator.provenance import REPLAYED_INTO_LIVE
+        for event_id in sorted(marked_events):
+            conn.execute("UPDATE idea_events SET provenance=? WHERE event_id=? AND provenance IS NULL",
+                         (REPLAYED_INTO_LIVE, event_id))
+        for idea_id in sorted(quarantined):
+            conn.execute("INSERT OR IGNORE INTO idea_quarantine (idea_id, provenance, reason, marked_at)"
+                         " VALUES (?,?,?,?)", (idea_id, REPLAYED_INTO_LIVE,
+                                               "first seen after its session day (re-simulated by a live pass)", now))
+        for event_id in sorted(inbox_rows):
+            conn.execute("UPDATE notification_inbox SET provenance=? WHERE event_id=?", (REPLAYED_INTO_LIVE, event_id))
+            self.inbox.lapse(event_id, "replayed into live: event seen after its session day (T-365)",
+                             by="T-365 migration", conn=conn)
+        count = len(marked_events) + len(inbox_rows - marked_events)
+        conn.execute("INSERT OR IGNORE INTO provenance_migrations (name, applied_at, rows) VALUES (?,?,?)",
+                     (QUARANTINE_MIGRATION, now, count))   # one-time marker (also when nothing was marked)
+        if count:
+            Inbox.mark_migration(conn, QUARANTINE_MIGRATION, count)
+        if marked_events or inbox_rows:
+            _log.warning("t365_quarantine events=%d ideas=%d inbox=%d", len(marked_events), len(quarantined),
+                         len(inbox_rows))
+        return len(marked_events)
+
+    def quarantined_ids(self, conn: sqlite3.Connection | None = None) -> set[str]:
+        """Idea ids marked REPLAYED_INTO_LIVE (T-365)."""
+        if conn is None:
+            with self.connect() as own:
+                return self.quarantined_ids(own)
+        if not conn.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='idea_quarantine'").fetchone():
+            return set()
+        return {r[0] for r in conn.execute("SELECT idea_id FROM idea_quarantine")}
 
     def upsert_daily_bars(self, symbol: str, bars: list[Bar]) -> None:
         with self.connect() as conn:
@@ -279,14 +407,18 @@ class IdeaStore:
         return stamp
 
     def save_ideas(self, ideas: list[Idea], label: str | None = None, screen=None,
-                   detected_at: datetime | None = None) -> list[dict]:
+                   detected_at: datetime | None = None, live_session: date | None = None) -> list[dict]:
         """Upsert ideas; append unseen events and route each to the approval inbox. Returns new inbox items.
 
         ``screen`` (``backtest_gate.Screen``): the T-225 gate routing the caller already used for the notification
         budget; computed here when absent. In shadow it only carries the verdicts (routing unchanged).
         ``detected_at``: the wall clock at which MIA saw these events (default now); every new event stores it next
         to its bar time. A stored idea only grows by appended events (``history_check``); ``self.last_save`` reports
-        what the call did (new event latencies, frozen / conflicting ideas)."""
+        what the call did (new event latencies, frozen / conflicting ideas).
+        ``live_session`` (T-365, K-003; passed by the live ideas pass): the session a live pass observes. An idea opened
+        before it that is not already stored is never created by a live pass (past sessions belong to the replay
+        store), and a new event of a stored idea whose bar is before it is stored as REPLAYED_INTO_LIVE, never routed
+        to the inbox. Every new event carries code_commit / config_id / data_source (P-001 / P-002)."""
         created: list[dict] = []
         triggered: list[tuple[dict, object]] = []  # live ideas whose entry triggered now, for AIAD analysis
         test = self.mode == "REPLAY"
@@ -304,11 +436,25 @@ class IdeaStore:
                 gate_config[0] = risk_gate.load_config()[0]
             except Exception:
                 gate_config[0] = {}
+        from orchestrator import provenance
+        prov = provenance.stamp(self.data_source)
+        guard = live_session if (live_session is not None and not test) else None
+        self.last_save["past_session_skipped"] = 0
         with self.connect() as conn:
+            try:
+                provenance.record_in(conn)   # the config behind config_id stays reconstructable from this database
+            except Exception:  # noqa: BLE001 - evidence helper; never blocks saving
+                _log.warning("t365_config_registry_failed", exc_info=True)
             stored = self._stored_state(conn, [i.idea_id for i in ideas])
             for idea in ideas:
                 prior = stored.get(idea.idea_id)
+                if guard is not None and prior is None and idea.opened_session < guard:
+                    self.last_save["past_session_skipped"] += 1   # T-365: a live pass never creates past ideas
+                    continue
                 event_ids = [e.event_id for e in idea.events]
+                if prior is not None and prior["status"] == WITHDRAWN and idea.family in STAGED_IDEA_FAMILIES:
+                    idea, prior = self._successor(conn, idea)   # T-361: a withdrawn idea never blocks the real one
+                    event_ids = [e.event_id for e in idea.events]
                 if prior is not None:
                     outcome = self.history_check(prior, event_ids)
                     if outcome == "TERMINAL":
@@ -318,7 +464,17 @@ class IdeaStore:
                         self.last_save["conflicts"].append(idea.idea_id)
                         _log.warning("idea_history_conflict idea_id=%s stored_events=%d pass_events=%d",
                                      idea.idea_id, len(prior["event_ids"]), len(event_ids))
-                        continue
+                        if idea.family not in STAGED_IDEA_FAMILIES:
+                            continue
+                        # T-361 (H-002): the stored staged history is no longer derived from closed bars (e.g. an entry
+                        # taken from a forming bar). Withdraw it with a recorded reason, lapse its pending inbox rows,
+                        # and save this pass's derivation under the successor id so the genuine setup is not blocked.
+                        self._withdraw(conn, idea.idea_id, CONFLICT_REASON, detected)
+                        self.last_save.setdefault("withdrawn", []).append(idea.idea_id)
+                        idea, prior = self._successor(conn, idea)
+                        event_ids = [e.event_id for e in idea.events]
+                        if prior is not None and self.history_check(prior, event_ids) != "OK":
+                            continue
                     if outcome == "BEHIND":
                         self.last_save["behind"] += 1
                         continue
@@ -343,11 +499,22 @@ class IdeaStore:
                     if not test and event.type in self.EVIDENCE_EVENT_TYPES:
                         detail = {**detail, "evidence": {**(detail.get("evidence") or {}),
                                                          **self._entry_stamp(idea, event, gate_config)}}
+                    replayed = guard is not None and event.at.astimezone(IST).date() < guard
                     conn.execute("INSERT INTO idea_events (event_id, idea_id, mode, type, at, price, detail_json,"
-                                 " message, bar_time, detected_at) VALUES (?,?,?,?,?,?,?,?,?,?)",
+                                 " message, bar_time, detected_at, code_commit, config_id, data_source, provenance)"
+                                 " VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
                                  (event.event_id, idea.idea_id, self.mode, event.type, event.at.isoformat(), event.price,
-                                  _json(detail), message, event.at.isoformat(), None if test else now))
+                                  _json(detail), message, event.at.isoformat(), None if test else now,
+                                  prov["code_commit"], prov["config_id"], prov["data_source"],
+                                  provenance.REPLAYED_INTO_LIVE if replayed else None))
                     self.last_save["new_events"] += 1
+                    if replayed:   # T-365: stored as evidence of what the pass derived, never an alert
+                        self.last_save["replayed_into_live"] = self.last_save.get("replayed_into_live", 0) + 1
+                        continue
+                    if event.type == "IDEA_CANCELLED":   # T-361 (H-004): the pending entry stops being approvable now
+                        for earlier in known | {e.event_id for e in idea.events if e is not event}:
+                            self.inbox.lapse(earlier, f"idea cancelled: {CANCELLED_REASON}", by="idea cancellation",
+                                             conn=conn)
                     if not test:
                         self.last_save["latencies"].append(
                             {"idea_id": idea.idea_id, "symbol": idea.symbol, "type": event.type,
@@ -373,6 +540,8 @@ class IdeaStore:
                     if verdict is not None:   # shadow: stored and shown only; status/category/routing unchanged
                         payload["backtest_gate"] = verdict
                     extra = {}
+                    if event.type == "IDEA_CANCELLED":   # T-361: a cancellation notice is shown, never approvable
+                        extra["status"] = ALERT_ONLY
                     if hold is not None:      # enforce: recorded and listed as held, never pending
                         payload["backtest_hold"] = hold
                         extra["status"] = HELD_BACKTEST
@@ -386,6 +555,64 @@ class IdeaStore:
             for payload, event in triggered:
                 aiad_validation.submit_idea(self, payload, event)
         return created
+
+    def _successor(self, conn: sqlite3.Connection, idea: Idea) -> tuple[Idea, dict | None]:
+        """``idea`` re-keyed past every withdrawn id in its chain, with the stored state of the id it lands on."""
+        prior = None
+        for _ in range(8):   # bounded: one successor per withdrawal of the same setup
+            idea = rekey_idea(idea, successor_id(idea.idea_id))
+            prior = self._stored_state(conn, [idea.idea_id]).get(idea.idea_id)
+            if prior is None or prior["status"] != WITHDRAWN:
+                return idea, prior
+        return idea, prior
+
+    def _withdraw(self, conn: sqlite3.Connection, idea_id: str, reason: str, at: datetime) -> bool:
+        """Mark a stored non-terminal idea WITHDRAWN: append an IDEA_WITHDRAWN event with the reason (append-only
+        evidence; nothing is deleted), lapse its still-pending inbox rows and post a not-approvable notice."""
+        row = conn.execute("SELECT status, payload_json FROM ideas WHERE idea_id=?", (idea_id,)).fetchone()
+        if row is None or row["status"] in IDEA_TERMINAL_STATUS:
+            return False
+        test = self.mode == "REPLAY"
+        stamp = at.isoformat()
+        payload = json.loads(row["payload_json"])
+        payload["status"] = WITHDRAWN
+        conn.execute("UPDATE ideas SET status=?, updated_at=?, payload_json=? WHERE idea_id=?",
+                     (WITHDRAWN, stamp, _json(payload), idea_id))
+        stored = [r["event_id"] for r in conn.execute("SELECT event_id FROM idea_events WHERE idea_id=? ORDER BY rowid",
+                                                      (idea_id,))]
+        event_id = stable_id(idea_id, WITHDRAWAL_EVENT, len(stored))
+        subject = (payload.get("contract") or {}).get("label") or payload.get("symbol")
+        message = "\n".join([f"Alert withdrawn: {subject}", f"Reason: {reason}.",
+                             "Do not act on the earlier entry alert for this idea; it is no longer a rule match.",
+                             f"{at.astimezone(IST):%d %b %Y %H:%M IST}"])
+        from orchestrator import provenance
+        prov = provenance.stamp(self.data_source)   # T-365
+        conn.execute("INSERT OR IGNORE INTO idea_events (event_id, idea_id, mode, type, at, price, detail_json, message,"
+                     " bar_time, detected_at, code_commit, config_id, data_source) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)",
+                     (event_id, idea_id, self.mode, WITHDRAWAL_EVENT, stamp, payload.get("entry") or 0.0,
+                      _json({"reason": reason}), message, stamp, None if test else stamp, prov["code_commit"],
+                      prov["config_id"], prov["data_source"]))
+        for earlier in stored:
+            self.inbox.lapse(earlier, f"idea withdrawn: {reason}", by="idea withdrawal", conn=conn)
+        # A visible notice (alerts feed), never approvable and never pending.
+        self.inbox.accept_in(conn, event_id=event_id, source="REPLAY" if test else "IDEAS", category="OPTION_IDEA",
+                             title=f"WITHDRAWN · {subject}", message=message,
+                             payload={"idea_id": idea_id, "event_type": WITHDRAWAL_EVENT, "price": 0.0,
+                                      "detail": {"reason": reason}, "mode": "TEST" if test else "ALERT",
+                                      "kind": payload.get("kind"), "symbol": payload.get("symbol"),
+                                      "side": payload.get("side"), "contract": payload.get("contract")},
+                             symbol=payload.get("symbol"), event_at=stamp, status=ALERT_ONLY)
+        _log.warning("idea_withdrawn idea_id=%s reason=%s", idea_id, reason)
+        return True
+
+    def withdraw_ideas(self, idea_ids, reason: str, at: datetime) -> list[str]:
+        """Withdraw stored non-terminal ideas (T-361 H-002: their trigger is no longer found on closed bars)."""
+        done = []
+        with self.connect() as conn:
+            for idea_id in sorted(set(idea_ids)):
+                if self._withdraw(conn, idea_id, reason, at):
+                    done.append(idea_id)
+        return done
 
     def _contract_screen(self, ideas: list[Idea]) -> list[Idea]:
         """T-229: never create an idea on an EXPIRED or INVALID_CONTRACT contract. EXPIRED compares the contract
@@ -590,14 +817,17 @@ class IdeaStore:
 
     def ideas(self, status: str | None = None, limit: int = 200, session: str | None = None,
               include_void: bool = False, offset: int = 0, events: str = "full",
-              idea_id: str | None = None, idea_ids: list[str] | None = None) -> list[dict]:
+              idea_id: str | None = None, idea_ids: list[str] | None = None,
+              include_quarantined: bool = False) -> list[dict]:
         """Newest first; `session` (IST trading date, YYYY-MM-DD) selects ideas opened on that day. Voided events
         (T-229) are skipped unless ``include_void`` (audit), which marks them with their void_reason.
 
         T-252 read path: events of all returned ideas come from one query per 500 ideas (was one per idea).
         ``events``: "full" (default, every field), "compact" (list view: no message, heavy detail keys only on the
         first event; roughly a third of the size), "none" (no events). ``offset`` paginates. Ideas carry
-        ``lifecycle_flags`` (e.g. DOUBLE_LIFECYCLE) when the migration recorded any."""
+        ``lifecycle_flags`` (e.g. DOUBLE_LIFECYCLE) when the migration recorded any.
+        T-365: ideas quarantined as REPLAYED_INTO_LIVE are left out unless ``include_quarantined`` (then they carry
+        ``provenance``); events carry their code_commit / config_id / data_source / provenance when stored."""
         if events not in ("full", "compact", "none"):
             raise ValueError("events must be full, compact or none")
         where, params = [], []
@@ -616,11 +846,21 @@ class IdeaStore:
             wanted = sorted(set(idea_ids))[:900]
             where.append(f"idea_id IN ({','.join('?' * len(wanted))})")
             params += wanted
-        query ="SELECT payload_json FROM ideas" + (" WHERE " + " AND ".join(where) if where else "") + \
-            " ORDER BY entry_at DESC, idea_id LIMIT ? OFFSET ?"
         with self.connect() as conn:
+            quarantine = conn.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='idea_quarantine'"
+                                      ).fetchone() is not None
+            if quarantine and not include_quarantined:
+                where.append("idea_id NOT IN (SELECT idea_id FROM idea_quarantine)")
+            query ="SELECT payload_json FROM ideas" + (" WHERE " + " AND ".join(where) if where else "") + \
+                " ORDER BY entry_at DESC, idea_id LIMIT ? OFFSET ?"
             rows = conn.execute(query, (*params, limit, max(0, offset))).fetchall()
             ideas = [json.loads(r["payload_json"]) for r in rows]
+            if quarantine and include_quarantined and ideas:
+                marked = self.quarantined_ids(conn)
+                from orchestrator.provenance import REPLAYED_INTO_LIVE
+                for idea in ideas:
+                    if idea["idea_id"] in marked:
+                        idea["provenance"] = REPLAYED_INTO_LIVE
             # SELECT-only readers (replay_lab tools) may open a database that was never migrated
             columns = {c["name"] for c in conn.execute("PRAGMA table_info(idea_events)")}
             voidable = "void_reason" in columns
@@ -644,6 +884,9 @@ class IdeaStore:
                             item["bar_time"], item["detected_at"] = e["bar_time"] or e["at"], e["detected_at"]
                         if voidable and e["void_reason"]:
                             item["void_reason"] = e["void_reason"]
+                        for name in PROVENANCE_COLUMNS:   # T-365 stamp (absent on rows written before it)
+                            if name in columns and e[name] is not None:
+                                item[name] = e[name]
                         by_id[e["idea_id"]]["events"].append(item)
                 if "idea_annotations" in tables:
                     for a in conn.execute(f"SELECT idea_id, kind, note, created_at FROM idea_annotations"
@@ -665,7 +908,7 @@ class IdeaStore:
 
     def idea(self, idea_id: str, events: str = "full") -> dict | None:
         """One idea by id (indexed lookup; replaces scanning the newest N ideas)."""
-        found = self.ideas(limit=1, idea_id=idea_id, events=events)
+        found = self.ideas(limit=1, idea_id=idea_id, events=events, include_quarantined=True)
         return found[0] if found else None
 
     def record_outcomes(self, rows: list[dict]) -> int:

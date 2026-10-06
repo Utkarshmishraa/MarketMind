@@ -77,7 +77,7 @@ def _assess_trade_quality(
     provider_agreement: bool,
     breadth_signal: str,
 ) -> str:
-    breadth_confirms = breadth_signal not in ("", "NEUTRAL", "WEAK", "DIVERGING", "CONFLICTING", "INSUFFICIENT")
+    breadth_confirms = breadth_signal not in ("", "NEUTRAL", "WEAK", "DIVERGING", "CONFLICTING", "INSUFFICIENT", "UNAVAILABLE")
     if (
         direction_strength == "STRONG"
         and regime_confidence == "STRONG"
@@ -295,7 +295,11 @@ class ForecastEngine:
             data_confidence=data_confidence,
             directional_evidence=direction_strength,
             trade_quality=trade_quality,
-            technical_evidence={"vwap": vwap, "ema_20": ema_20, "atr": atr, "close": close},
+            technical_evidence={"vwap": vwap, "ema_20": ema_20, "atr": atr, "close": close,
+                                # T-364 (D-002): say which basis the invalidation used; VWAP is UNAVAILABLE for an
+                                # index (no traded volume), so the level is the fixed close +/- 0.5 % fallback.
+                                "invalidation_basis": "VWAP" if vwap is not None else
+                                "CLOSE_0.5PCT_FALLBACK (VWAP unavailable: index has no traded volume)"},
             breadth_evidence={"signal": breadth_signal},
             oi_evidence={},
             provider_evidence={"agreement": provider_agreement},

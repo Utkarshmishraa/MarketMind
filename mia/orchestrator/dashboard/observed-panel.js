@@ -38,6 +38,7 @@
     RUNNING: ['RUNNING', 'st-run', 'Tracking: neither the stop nor 1R has been touched.'],
     R1_HIT: ['1R HIT', 'st-hit', '1R was reached before the stop. Still tracking toward 1.5R (or the stop / time exit).'],
     R15_HIT: ['1.5R HIT', 'st-hit', '1.5R was reached before the stop.'],
+    UNCERTAIN: ['UNCERTAIN', 'st-off', 'A target touch was seen after a long gap between price samples: the stop may have been touched first. The post-close outcome is the record.'],
     STOP: ['STOP', 'st-stop', 'The stop (the signal invalidation) was touched before any target.'],
     TIME_EXIT: ['TIME EXIT', 'st-time', 'The time exit passed with neither the stop nor 1R touched; R is measured at the last price.'],
     EXPIRED: ['EXPIRED', 'st-off', 'The session ended and no tracking data was captured for this signal.'],
@@ -177,7 +178,7 @@
     setClass(c.r, `ob-v ob-rv${t && num(t.r_so_far) ? (t.r_so_far > 0 ? ' up' : t.r_so_far < 0 ? ' down' : '') : ''}`);
     put(c.px, t && num(t.price_now) ? price(t.price_now) : '—', true);
     setClass(c.px, `ob-v ob-pxv${t && t.stale ? ' is-stale' : ''}`);
-    c.px.title = t && t.stale ? 'Last price read; the engine could not be reached just now.' : (t && t.price_at ? `Read ${clockHMS(t.price_at)} IST` : '');
+    c.px.title = t && t.stale ? (t.stale_reason || 'Last price read; the engine could not be reached just now.') : (t && t.price_at ? `Price last changed ${clockHMS(t.price_at)} IST` : '');
     put(c.age, t ? mins(t.minutes_since_signal) : '—');
     put(c.why, str(s.why));
     c.why.title = `${str(s.label_text)} · ${str(s.family)} · config ${str(s.config_hash)}`;

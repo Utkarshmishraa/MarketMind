@@ -9,6 +9,7 @@ from zoneinfo import ZoneInfo
 
 import yaml
 
+import market_schedule
 from orchestrator.session import MarketSessionEngine
 
 IST = ZoneInfo("Asia/Kolkata")
@@ -57,17 +58,54 @@ class Job:
         return [a.replace("{session}", session.isoformat()) for a in self.args]
 
 
+# T-360: defaults are schedule anchors (config/session_schedule.yaml), never clock literals: the cash-market close
+# (15:30 in both eras so far) and the F&O close (15:40 since 3 Aug 2026, 15:30 before).
+DEFAULT_CLOSE_SPEC = "CM_NONCAS.close"
+DEFAULT_LIVE_END_SPEC = "FO.close"
+
+
 @dataclass(frozen=True)
 class Settings:
     state_file: Path
     calendar_file: Path
-    market_close: time = time(15, 30)
+    market_close: time | None = None        # fixed HH:MM override; None = schedule anchor DEFAULT_CLOSE_SPEC (T-360)
     recovery_sessions: int = 5
     retry_delay_seconds: float = 60
     state_retention_days: int = 120
     live_window_start: time = time(9, 15)   # R-095: Kite-heavy jobs are deferred inside [start, end) on trading days
-    live_window_end: time = time(15, 30)
+    live_window_end: time | None = None     # fixed HH:MM override; None = schedule anchor DEFAULT_LIVE_END_SPEC (T-360)
     jobs: tuple[Job, ...] = field(default_factory=tuple)
+    # T-360: a schedule anchor such as "FO.close" (config/session_schedule.yaml) resolved PER SESSION DATE, so an
+    # exchange timing change moves the batch times with it; None = the fixed time above (tests, legacy HH:MM config).
+    market_close_spec: str | None = None
+    live_window_end_spec: str | None = None
+
+    def close_on(self, day: date) -> time:
+        if self.market_close_spec is None and self.market_close is not None:
+            return self.market_close
+        return _resolve_on(self.market_close_spec or DEFAULT_CLOSE_SPEC, day, time(23, 59))
+
+    def live_end_on(self, day: date) -> time:
+        if self.live_window_end_spec is None and self.live_window_end is not None:
+            return self.live_window_end
+        return _resolve_on(self.live_window_end_spec or DEFAULT_LIVE_END_SPEC, day, time(23, 59))
+
+
+def _resolve_on(spec: str | None, day: date, fixed: time) -> time:
+    if not spec:
+        return fixed
+    resolved = market_schedule.resolve_time(spec, day)
+    # No schedule row for that day: the latest time of the known eras' F&O close would be a guess; use end of day so
+    # 'after close' jobs never run early and the Kite-heavy live window stays closed to them (fail closed).
+    return resolved if resolved is not None else time(23, 59)
+
+
+def _time_or_anchor(value, what: str) -> tuple[time, str | None]:
+    """'HH:MM' -> (that time, None); a schedule anchor -> (today's resolution, the anchor)."""
+    if market_schedule.is_anchor(value):
+        today = datetime.now(IST).date()
+        return _resolve_on(str(value).strip(), today, time(23, 59)), str(value).strip()
+    return _hhmm(value, what), None
 
 
 def parse_config(raw: dict) -> Settings:
@@ -96,14 +134,17 @@ def parse_config(raw: dict) -> Settings:
                         require_output=bool(entry.get("require_output", False)),
                         kite_heavy=bool(entry.get("kite_heavy", False))))
     state = os.getenv("BATCH_SCHEDULER_STATE") or settings.get("state_file") or "orchestrator/data/batch_scheduler/state.json"
+    market_close, market_close_spec = _time_or_anchor(settings.get("market_close_ist", DEFAULT_CLOSE_SPEC),
+                                                      "market_close_ist")
+    live_end, live_end_spec = _time_or_anchor(settings.get("live_window_end_ist", DEFAULT_LIVE_END_SPEC), "live_window_end_ist")
     return Settings(state_file=resolve(state),
                     calendar_file=resolve(settings.get("calendar_file") or "config/market_calendar.json"),
-                    market_close=_hhmm(settings.get("market_close_ist", "15:30"), "market_close_ist"),
+                    market_close=market_close, market_close_spec=market_close_spec,
+                    live_window_end=live_end, live_window_end_spec=live_end_spec,
                     recovery_sessions=max(1, int(settings.get("recovery_sessions", 5))),
                     retry_delay_seconds=float(settings.get("retry_delay_seconds", 60)),
                     state_retention_days=int(settings.get("state_retention_days", 120)),
                     live_window_start=_hhmm(settings.get("live_window_start_ist", "09:15"), "live_window_start_ist"),
-                    live_window_end=_hhmm(settings.get("live_window_end_ist", "15:30"), "live_window_end_ist"),
                     jobs=tuple(jobs))
 
 

@@ -622,6 +622,9 @@ body,button,input,select { font-family:'Segoe UI',system-ui,sans-serif; }
 .approval-backtest .bt-na { background:#374151; color:#d1d5db; }
 .approval-backtest .bt-text { font-variant-numeric:tabular-nums; }
 .approval-backtest .bt-text.is-neg { color:#fca5a5; }
+.approval-backtest .bt-loses { color:#fecaca; background:#7f1d1d; font-weight:700; padding:1px 7px; border-radius:6px; }
+.approval-backtest .bt-status { font-size:10.5px; opacity:.85; }
+.idea-chip.is-unproven { background:#78350f; color:#fde68a; }
 .approval-backtest .bt-family { color:var(--muted); font-size:10.5px; }
 .chart-legend-chip { display:inline-block; margin-right:8px; font-size:12px; font-weight:600; white-space:nowrap; }
 .override-box { display:flex; gap:6px; margin-top:6px; }
@@ -1963,3 +1966,126 @@ html.density-comfort .monitor.desk .mon-table td.col-tg { font-size:15.5px; font
 /* Compact: the added Comfort | Compact switch must not push the one-line bar past the viewport; it wraps when it has to */
 html.density-compact .compact-topbar { flex-wrap:wrap; row-gap:4px; }
 html.density-compact .density-ctl button { padding:2px 7px; font-size:11px; min-height:24px; }
+
+/* ====== R-101 (user 6 Oct, refine 2): two header rows, compact alert controls, colour code, alert cap + history, denser sub-tabs ====== */
+/* header: row 1 = brand, tabs, NIFTY / BANKNIFTY, session, one clock, the single refresh; row 2 = risk, providers, mode, tools */
+.compact-topbar.two-row-topbar { display:flex; flex-direction:column; align-items:stretch; gap:4px; flex-wrap:nowrap; padding:4px 0; }
+.two-row-topbar .topbar-row { display:flex; align-items:center; gap:10px; min-width:0; flex-wrap:nowrap; white-space:nowrap; }
+.two-row-topbar .topbar-row1 .topbar-tabs { flex-shrink:0; order:0; flex-basis:auto; }
+.two-row-topbar .topbar-quote { order:0; flex-basis:auto; margin-left:0; flex-shrink:0; }
+.two-row-topbar .topbar-row1 .topbar-quote:first-of-type { margin-left:auto; }
+.two-row-topbar .topbar-quote .price-sub { display:none !important; }
+.two-row-topbar .topbar-session { display:inline-flex; flex-shrink:0; }
+.two-row-topbar .topbar-session:empty { display:none; }
+.two-row-topbar .topbar-now { display:inline-flex; align-items:center; gap:6px; flex-shrink:0; }
+.two-row-topbar .refreshed-ago { font-size:11.5px; color:var(--muted); min-width:9.5em; font-variant-numeric:tabular-nums; }
+.two-row-topbar .refreshed-ago[data-stale=true] { color:var(--amber); }
+.two-row-topbar .countdown[hidden] { display:none !important; }
+.two-row-topbar .topbar-row2 { font-size:12px; border-top:1px solid rgba(255,255,255,.05); padding-top:3px; }
+.two-row-topbar .topbar-row2 .topbar-tools { margin-left:auto; display:flex; align-items:center; gap:8px; flex-shrink:0; }
+.two-row-topbar .topbar-row2 .provider-badges, .two-row-topbar .topbar-row2 .mode-badge, .two-row-topbar .topbar-row2 .risk-meter { flex-shrink:0; }
+html.density-comfort .two-row-topbar .topbar-quote .price-value { font-size:16px; }
+html.density-comfort .two-row-topbar .refreshed-ago { font-size:12.5px; }
+.alert-cap-ctl { display:inline-flex; align-items:center; gap:4px; font-size:12px; color:var(--muted); }
+.alert-cap-ctl select { padding:2px 4px; font-size:12px; min-height:24px; }
+@media (max-width: 1250px) { .two-row-topbar .topbar-row { flex-wrap:wrap; row-gap:4px; } .two-row-topbar .topbar-row1 .topbar-quote:first-of-type { margin-left:0; } }
+@media (max-width: 700px) {
+  .compact-topbar.two-row-topbar { position:static; }
+  .two-row-topbar .topbar-row1 .topbar-tabs { order:9; flex-basis:100%; overflow-x:auto; }
+  .two-row-topbar .refreshed-ago { min-width:0; }
+  .two-row-topbar .topbar-row2 .topbar-tools { margin-left:0; flex-wrap:wrap; }
+  .two-row-topbar .pname { display:none; }
+}
+
+/* compact ack / snooze icon cluster (one small icon each, tooltips, keyboard menu for the snooze length) */
+.alert-row .alert-icon { width:24px; height:22px; padding:0; display:inline-flex; align-items:center; justify-content:center; font-size:12px; line-height:1;
+  border:1px solid #475569; border-radius:6px; background:transparent; color:#cbd5e1; cursor:pointer; flex:none; }
+.alert-row .alert-icon:hover:not(:disabled), .alert-row .alert-icon:focus-visible { border-color:#93c5fd; color:#fff; outline:none; box-shadow:0 0 0 2px rgba(147,197,253,.35); }
+.alert-row .alert-icon:disabled, .alert-row .alert-icon.is-done { border-color:transparent; color:#86efac; cursor:default; }
+html.density-comfort .alert-row .alert-icon { width:28px; height:26px; font-size:13px; }
+.alert-snooze-wrap { position:relative; display:inline-flex; gap:4px; align-items:center; flex:none; }
+.alert-snooze-menu { display:inline-flex; gap:4px; }
+.alert-snooze-menu[hidden] { display:none; }
+.alert-row .alert-snooze { margin:0; font-size:11px; padding:0 6px; height:22px; border:1px solid #475569; border-radius:6px; background:#111827; color:#e2e8f0; cursor:pointer; }
+.alert-row .alert-snooze:focus-visible { outline:2px solid #93c5fd; }
+
+/* colour code: red = alert / stop, yellow = warning, green = target hit (every alert class maps to one of them) */
+.alert-row[data-tone=stop] { border-left-color:#ef4444; }
+.alert-row[data-tone=warn] { border-left-color:#f59e0b; }
+.alert-row[data-tone=target] { border-left-color:#22c55e; background:rgba(34,197,94,.07); }
+.alert-row[data-tone=target] .alert-tier { color:#86efac; }
+.alert-row[data-tone=warn] .alert-tier { color:#fbbf24; }
+.alert-row[data-tone=stop] .alert-tier { color:#fca5a5; }
+.alert-summary.alert-cap-line { border-left-color:#64748b; font-style:italic; }
+
+/* alert history (bottom of the Triggered tab) */
+.ah-panel { margin-top:var(--gap, 12px); padding:6px var(--pad, 12px); border:1px solid var(--border); border-radius:10px; background:var(--card); }
+.ah-panel > summary { cursor:pointer; font-weight:650; }
+.ah-tools { display:flex; gap:10px; align-items:center; flex-wrap:wrap; margin:6px 0; font-size:12px; color:var(--muted); }
+.ah-wrap { max-height:420px; overflow:auto; }
+.ah-table { width:100%; border-collapse:collapse; font-size:12.5px; font-variant-numeric:tabular-nums; }
+.ah-table th { position:sticky; top:0; background:var(--card); text-align:left; font-size:11px; color:var(--muted); padding:3px 6px; }
+.ah-table td { padding:2px 6px; border-bottom:1px solid #1c2638; white-space:nowrap; }
+.ah-table td:last-child { white-space:normal; color:#cbd5e1; }
+.ah-table tr { border-left:3px solid transparent; }
+.ah-table tr[data-tone=stop] td:first-child { box-shadow:inset 3px 0 #ef4444; } .ah-table tr[data-tone=warn] td:first-child { box-shadow:inset 3px 0 #f59e0b; }
+.ah-table tr[data-tone=target] td:first-child { box-shadow:inset 3px 0 #22c55e; } .ah-table tr[data-tone=info] td:first-child { box-shadow:inset 3px 0 #475569; }
+html.density-comfort .ah-table { font-size:14px; }
+
+/* sub-tabs (Markets, Replay, Evidence, Operations): Comfort tokens, the 4/3/2/1 grid, no repeated titles, less dead space */
+#app > section.sub-tab-panel { padding:var(--pad, 12px) !important; margin-top:8px !important; }
+.sub-tab-panel > p { margin:6px 0; }
+.sub-tab-note { color:var(--muted); font-size:calc(var(--fs, 14px) - 1px); }
+.replay-panel { display:flex; flex-wrap:wrap; gap:8px 14px; align-items:end; }
+.replay-panel > .sub-tab-note, .replay-panel > #replay-summary, .replay-panel > #replay-chart, .replay-panel > #replay-detail, .replay-panel > label:has(#replay-position) { flex-basis:100%; }
+.replay-panel #replay-chart { height:clamp(300px, 52vh, 560px) !important; }
+.replay-panel #replay-detail { font-size:calc(var(--fs, 14px) - 1px) !important; margin:4px 0 0; }
+#option-alert-workspace { display:grid; gap:var(--gap, 10px); grid-template-columns:minmax(0,1fr); }
+#option-alert-workspace details { margin:0; }
+.intel-grid { grid-template-columns:minmax(0,1fr); gap:var(--gap, 10px); margin-top:8px; }
+.intel-card { padding:var(--pad, 12px); }
+.setup-panel { padding:var(--pad, 12px) calc(var(--pad, 12px) + 4px); margin-top:var(--gap, 10px); }
+.health-bar { padding:6px 0; margin-top:var(--gap, 10px); }
+.audit-section { margin-top:var(--gap, 10px); }
+.audit-scroll { max-height:calc(100vh - var(--topbar-h, 64px) - 160px); overflow:auto; }
+.audit-table td, .audit-table th { padding-top:4px; padding-bottom:4px; }
+.operations-report { padding:var(--pad, 12px); }
+.operations-report pre { max-height:calc(100vh - var(--topbar-h, 64px) - 220px); }
+html.density-comfort .card-big { font-size:24px; }
+@media (min-width: 900px) { .intel-grid, #option-alert-workspace { grid-template-columns:repeat(2,minmax(0,1fr)); } }
+@media (min-width: 1280px) { .intel-grid, #option-alert-workspace { grid-template-columns:repeat(3,minmax(0,1fr)); } }
+@media (min-width: 1700px) { .intel-grid, #option-alert-workspace { grid-template-columns:repeat(4,minmax(0,1fr)); } }
+#option-alert-workspace details[open] { grid-column:1 / -1; }   /* an open contract keeps its full-width chart grid; closed ones tile */
+/* R-101: the explicit two-row header replaces the T-345 display:contents emulation (higher specificity, Comfort and Compact) */
+html body:not(.embedded-workspace) .compact-topbar.two-row-topbar { flex-direction:column; flex-wrap:nowrap; align-items:stretch; row-gap:4px; min-height:0; padding:4px 0; }
+html body:not(.embedded-workspace) .compact-topbar.two-row-topbar::after { display:none; }
+html body:not(.embedded-workspace) .compact-topbar.two-row-topbar .topbar-row2 .topbar-tools { display:flex; margin-left:auto; gap:8px; align-items:center; }
+html body:not(.embedded-workspace) .compact-topbar.two-row-topbar .topbar-row > * { order:0; margin-right:0; }
+html body:not(.embedded-workspace) .compact-topbar.two-row-topbar .topbar-tools > * { order:0; margin-left:0; }
+html body:not(.embedded-workspace) .compact-topbar.two-row-topbar .topbar-row1 .brand { margin:0; }
+html body:not(.embedded-workspace) .compact-topbar.two-row-topbar .topbar-quote { margin-left:0; gap:6px; }
+html body:not(.embedded-workspace) .compact-topbar.two-row-topbar .topbar-quote:not(.topbar-quote-bn) { margin-left:auto; }
+html body:not(.embedded-workspace) .compact-topbar.two-row-topbar .topbar-quote .price-label { font-size:11.5px; }
+html body:not(.embedded-workspace) .compact-topbar.two-row-topbar .topbar-quote .price-value { font-size:17px; font-weight:800; }
+html body:not(.embedded-workspace) .compact-topbar.two-row-topbar .topbar-quote .price-change { font-size:13px; font-weight:700; }
+html body:not(.embedded-workspace) .compact-topbar.two-row-topbar .topbar-tabs .workspace-tabs button { font-size:13px; padding:4px 9px; min-height:30px; }
+html body:not(.embedded-workspace) .compact-topbar.two-row-topbar .clock { font-size:14px; font-weight:700; }
+html body:not(.embedded-workspace) .compact-topbar.two-row-topbar .refreshed-ago { min-width:8.6em; font-size:12px; }
+html body:not(.embedded-workspace) .compact-topbar.two-row-topbar .session-mode { font-size:12px; padding:3px 8px; }
+html body:not(.embedded-workspace) .compact-topbar.two-row-topbar .icon-btn { width:30px; height:30px; min-width:30px; }
+@media (max-width: 1500px) { html body:not(.embedded-workspace) .compact-topbar.two-row-topbar .brand-name { display:none; } }
+@media (max-width: 1250px) { html body:not(.embedded-workspace) .compact-topbar.two-row-topbar .topbar-row { flex-wrap:wrap; } }
+@media (max-width: 700px) {
+  html body:not(.embedded-workspace) .compact-topbar.two-row-topbar .topbar-row { flex-wrap:wrap; row-gap:4px; column-gap:8px; white-space:normal; }
+  html body:not(.embedded-workspace) .compact-topbar.two-row-topbar .topbar-quote:not(.topbar-quote-bn) { margin-left:0; }
+  html body:not(.embedded-workspace) .compact-topbar.two-row-topbar .topbar-row2 .topbar-tools { margin-left:0; flex-wrap:wrap; min-width:0; max-width:100%; }
+  html body:not(.embedded-workspace) .compact-topbar.two-row-topbar .topbar-tabs { max-width:100%; min-width:0; }
+  html body:not(.embedded-workspace) .compact-topbar.two-row-topbar .refreshed-ago { min-width:0; }
+}
+html body:not(.embedded-workspace) .compact-topbar.two-row-topbar #mode-badge, html body:not(.embedded-workspace) .compact-topbar.two-row-topbar #ist-clock { order:0; }
+/* R-101: one alert per line where it fits; the chip and the icon cluster stay together at the row's end */
+.alerts-feed .alert-row .alert-name { flex:1 1 90px; min-width:0; }
+.alerts-feed .alert-row .mon-chip { margin-left:auto; }
+html body:not(.embedded-workspace) .compact-topbar.two-row-topbar .topbar-tools > .coach-toggle:not(.lm-caret) { order:9; }
+html body:not(.embedded-workspace) .compact-topbar.two-row-topbar .topbar-tools > .lm-caret { order:10; }
+.alerts-feed .alert-row { flex-wrap:nowrap; } .alerts-feed .alert-row .alert-name { overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }

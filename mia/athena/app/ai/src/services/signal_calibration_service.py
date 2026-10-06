@@ -175,16 +175,7 @@ def _is_locked_error(exc: Exception) -> bool:
 
 
 def _current_market_regime_name() -> str:
-    ensure_wealth_schema()
-    with _connect_db() as conn:
-        try:
-            row = conn.execute(
-                "SELECT regime FROM market_regime_log ORDER BY captured_at DESC LIMIT 1"
-            ).fetchone()
-        except sqlite3.OperationalError:
-            row = None
-    if row and row[0]:
-        return _normalize_regime(row[0])
+    """D-005: runtime parameters are no longer selected by a trend/range market regime."""
     return _GLOBAL_REGIME
 
 

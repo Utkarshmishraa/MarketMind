@@ -1,0 +1,109 @@
+'use client';
+
+// 6 Oct (layered header, layer 2): the one status strip under the navigation. It shows, once for every page:
+// the page name, the market session, the Kite connection, the data source, the read-only notice, the ONE clock
+// (IST) and the ONE refresh control ("refreshed 15 s ago"). Pages do not repeat any of these.
+// Read-only: every value here is a GET; the refresh button only re-reads data (window event 'mia-refresh').
+import {useCallback, useEffect, useState} from 'react';
+import {backendFetch, getKiteConnection} from '@/lib/api-client';
+import {orchestratorBaseUrl} from '@/lib/backend-transport';
+import {fetchDataSources, providerLabel} from '@/lib/data-sources';
+import {istHeaderClock, refreshedAgo} from '@/lib/ist-format';
+import {MIA_REFRESHED_EVENT, requestRefresh, useMiaRefresh} from '@/lib/mia-refresh';
+import Icon from './ui/Icon';
+
+const POLL_MS = 60000;
+const SESSION_TONE = {LIVE: 'good', PRE_OPEN: 'warn', CLOSING: 'warn', UNKNOWN: 'warn', HOLIDAY: 'neutral', CLOSED: 'neutral'};
+const SESSION_LABEL = {LIVE: 'Market open', PRE_OPEN: 'Pre-open', CLOSING: 'Closing', UNKNOWN: 'Session ?', HOLIDAY: 'Holiday', CLOSED: 'Market closed'};
+
+// Weekday clock fallback when the Orchestrator's exchange calendar cannot be read; it never claims "open".
+export function clockSession(now = new Date()) {
+  const parts = Object.fromEntries(new Intl.DateTimeFormat('en-GB', {timeZone: 'Asia/Kolkata', weekday: 'short', hour: '2-digit', minute: '2-digit', hourCycle: 'h23'})
+    .formatToParts(now).map((p) => [p.type, p.value]));
+  const minutes = Number(parts.hour) * 60 + Number(parts.minute);
+  if (['Sat', 'Sun'].includes(parts.weekday)) return 'Weekend';
+  if (minutes >= 555 && minutes < 930) return 'Session hours';
+  return minutes < 555 ? 'Pre-open' : 'After close';
+}
+
+async function getSessionMode() {
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), 4000);
+  try {
+    const response = await backendFetch(`${orchestratorBaseUrl()}/api/orchestrator/session/mode`, {cache: 'no-store', signal: controller.signal});
+    if (!response.ok) return null;
+    const body = await response.json();
+    return body && typeof body.mode === 'string' ? body : null;
+  } catch { return null; } finally { clearTimeout(timer); }
+}
+
+/** One short chip text for the data sources: "Data: Kite", or the mix when families differ. */
+export function dataSourceChip(payload) {
+  const selection = payload && typeof payload === 'object' ? payload.selection || {} : {};
+  const names = [...new Set(Object.values(selection).filter(Boolean))];
+  if (!names.length) return null;
+  const label = names.map((n) => `${providerLabel(n).tone === 'remote' ? 'REMOTE ' : ''}${providerLabel(n).short}`).join(' + ');
+  const detail = Object.entries(selection).map(([family, name]) => `${family.replace(/_/g, ' ')}: ${providerLabel(name).long}`).join(' · ');
+  return {label: `Data: ${label}`, detail, remote: names.some((n) => providerLabel(n).tone === 'remote')};
+}
+
+export default function HeaderStatus({pageName}) {
+  const [now, setNow] = useState(null);           // null until mounted: no server/client clock mismatch
+  const [session, setSession] = useState(null);   // {mode,label,...} from the exchange calendar, or null
+  const [kite, setKite] = useState(undefined);    // undefined = checking, null = unreadable, {connected}
+  const [sources, setSources] = useState(null);
+  const [stamp, setStamp] = useState(null);
+  const [busy, setBusy] = useState(false);
+
+  const load = useCallback(async () => {
+    const [mode, connection, data] = await Promise.all([
+      getSessionMode(), getKiteConnection(), fetchDataSources().catch(() => null),
+    ]);
+    setSession(mode); setKite(connection); setSources(dataSourceChip(data));
+  }, []);
+
+  useEffect(() => {
+    setNow(Date.now()); setStamp(Date.now());
+    load();
+    const tick = setInterval(() => setNow(Date.now()), 5000);
+    const poll = setInterval(load, POLL_MS);
+    const onRefreshed = (event) => setStamp(Number(event?.detail?.at) || Date.now());
+    window.addEventListener(MIA_REFRESHED_EVENT, onRefreshed);
+    return () => { clearInterval(tick); clearInterval(poll); window.removeEventListener(MIA_REFRESHED_EVENT, onRefreshed); };
+  }, [load]);
+
+  useMiaRefresh(async () => {
+    setBusy(true); setStamp(Date.now());
+    try { await load(); } finally { setBusy(false); }
+  });
+
+  const sessionText = session ? (SESSION_LABEL[session.mode] || session.label) : now ? clockSession(new Date(now)) : '';
+  const sessionTitle = session
+    ? `${session.label}${session.calendar_verified === false ? ' · exchange calendar not verified for today' : ''} (Orchestrator exchange calendar)`
+    : 'Weekday clock in IST only: the exchange calendar is unreachable, holidays are not checked';
+  const clock = now ? istHeaderClock(now).split(' · ') : [''];
+  const kiteText = kite === undefined ? 'Kite …' : kite === null ? 'Kite ?' : kite.connected ? 'Kite connected' : 'Kite login needed';
+  const kiteTone = kite === undefined || kite === null ? 'warn' : kite.connected ? 'good' : 'bad';
+
+  return (
+    <div className="statusbar" role="region" aria-label="Status">
+      {pageName ? <span className="statusbar-page" aria-hidden="true">{pageName}</span> : null}
+      <div className="statusbar-chips">
+        {sessionText ? <span className="statusbar-chip" data-chip="session" data-tone={session ? SESSION_TONE[session.mode] || 'neutral' : 'neutral'} title={sessionTitle}>{sessionText}</span> : null}
+        <span className="statusbar-chip" data-chip="kite" data-tone={kiteTone} title="Zerodha Kite session for live market data (read-only; no orders)">{kiteText}</span>
+        {sources ? <span className="statusbar-chip" data-chip="data" data-tone={sources.remote ? 'warn' : 'neutral'} title={sources.detail}>{sources.label}</span> : null}
+        <span className="statusbar-chip" data-chip="mode" title="Read-only: MIA never places, modifies or cancels orders">Read-only · No live orders</span>
+      </div>
+      <div className="statusbar-side">
+        <time className="statusbar-clock" data-chip="clock" title="Indian Standard Time" dateTime={now ? new Date(now).toISOString() : undefined}>
+          {clock[0]}{clock[1] ? <span className="statusbar-date"> · {clock[1]}</span> : null}{now ? <span className="statusbar-tz"> IST</span> : null}
+        </time>
+        <button type="button" className="statusbar-refresh" onClick={() => requestRefresh('header')} disabled={busy}
+          aria-label="Refresh this page's data (read-only)" title="Re-read the data on this page and the status above. Read-only: nothing is changed.">
+          <span className={busy ? 'statusbar-spin' : undefined}><Icon name="refresh" size={14} /></span>
+          <span className="statusbar-ago">{now && stamp ? refreshedAgo(stamp, now) : 'Refresh'}</span>
+        </button>
+      </div>
+    </div>
+  );
+}

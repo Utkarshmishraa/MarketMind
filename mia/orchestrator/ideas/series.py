@@ -34,27 +34,56 @@ def bars_from_kite(rows: list[list]) -> list[Bar]:
     return sorted(bars, key=lambda bar: bar.ts)
 
 
-def ema(values: list[float], span: int) -> list[float]:
-    k = 2 / (span + 1)
-    out: list[float] = []
-    for value in values:
-        out.append(value if not out else out[-1] + k * (value - out[-1]))
+# T-369 (audit C-004, C-006): ONE convention for every consumer of this module (ideas, backtest, selection regime,
+# early exit), the same as signal_engine.indicators and orchestrator.indicators:
+#   EMA(n)    alpha = 2/(n+1), seeded with the SMA of the first n values, first value at index n-1.
+#   RMA(n)    Wilder smoothing alpha = 1/n, seeded with the SMA of the first n values, first value at index n-1.
+#   RSI(n)    Wilder: RMA of gains / RMA of losses over the n deltas; first value at index n; 100 when the loss
+#             average is 0 (never None for "no losses").
+#   ATR(n)    RMA of the true range (first TR = high - low); first value at index n-1.
+#   MACD      EMA12 - EMA26, signal = EMA9 of the line seeded on its first 9 defined values (TA-Lib convention);
+#             the histogram is defined from index 33.
+# Warm-up gate: an output is None (never a partial / first-value-seeded number) before its first defined index.
+# The old first-value seeding (pandas ewm adjust=False) differed from this by up to 32 NIFTY points (EMA200, 5m)
+# for the first ~900 bars; see docs/designs/T-369-indicators.md.
+
+
+def _sma_seeded(values: list[float], period: int, alpha: float) -> list[float | None]:
+    if period < 1:
+        raise ValueError("period must be >= 1")
+    out: list[float | None] = [None] * len(values)
+    if len(values) < period:
+        return out
+    current = sum(values[:period]) / period
+    out[period - 1] = current
+    for i in range(period, len(values)):
+        current = current + alpha * (values[i] - current)
+        out[i] = current
     return out
 
 
-def wilder(values: list[float], period: int) -> list[float]:
-    alpha = 1 / period
-    out: list[float] = []
-    for value in values:
-        out.append(value if not out else out[-1] + alpha * (value - out[-1]))
-    return out
+def ema(values: list[float], span: int) -> list[float | None]:
+    """EMA(span), SMA-seeded; None before index span-1."""
+    return _sma_seeded(values, span, 2 / (span + 1))
+
+
+def wilder(values: list[float], period: int) -> list[float | None]:
+    """Wilder RMA(period) (alpha 1/period), SMA-seeded; None before index period-1."""
+    return _sma_seeded(values, period, 1 / period)
 
 
 def rsi(closes: list[float], period: int = 14) -> list[float | None]:
-    deltas = [0.0] + [b - a for a, b in zip(closes, closes[1:])]
+    """Wilder RSI(period); None before index period; 100 when the average loss is 0."""
+    deltas = [b - a for a, b in zip(closes, closes[1:])]
     gains = wilder([max(d, 0.0) for d in deltas], period)
     losses = wilder([max(-d, 0.0) for d in deltas], period)
-    return [None if loss == 0 else 100 - 100 / (1 + gain / loss) for gain, loss in zip(gains, losses)]
+    out: list[float | None] = [None]
+    for gain, loss in zip(gains, losses):
+        if gain is None or loss is None:
+            out.append(None)
+        else:
+            out.append(100.0 if loss == 0 else 100 - 100 / (1 + gain / loss))
+    return out
 
 
 def true_range(bars: list[Bar]) -> list[float]:
@@ -65,13 +94,23 @@ def true_range(bars: list[Bar]) -> list[float]:
     return out
 
 
-def atr(bars: list[Bar], period: int = 14) -> list[float]:
+def atr(bars: list[Bar], period: int = 14) -> list[float | None]:
+    """Wilder ATR(period); None before index period-1."""
     return wilder(true_range(bars), period)
 
 
-def macd_histogram(closes: list[float]) -> list[float]:
-    line = [a - b for a, b in zip(ema(closes, 12), ema(closes, 26))]
-    return [a - b for a, b in zip(line, ema(line, 9))]
+def macd_histogram(closes: list[float]) -> list[float | None]:
+    """MACD(12,26,9) histogram, TA-Lib convention; None before index 33."""
+    fast, slow = ema(closes, 12), ema(closes, 26)
+    line = [a - b if a is not None and b is not None else None for a, b in zip(fast, slow)]
+    first = next((i for i, v in enumerate(line) if v is not None), None)
+    out: list[float | None] = [None] * len(closes)
+    if first is None:
+        return out
+    signal = ema([v for v in line[first:]], 9)
+    for i, s in enumerate(signal, start=first):
+        out[i] = line[i] - s if s is not None else None
+    return out
 
 
 def session_vwap(bars: list[Bar]) -> list[float | None]:

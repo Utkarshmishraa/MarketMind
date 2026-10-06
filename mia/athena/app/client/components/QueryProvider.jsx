@@ -30,5 +30,13 @@ export default function QueryProvider({ children }) {
     window.__TANSTACK_QUERY_CLIENT__ = client;
   }, [client]);
 
+  // 6 Oct: the header's single refresh control (window event 'mia-refresh', lib/mia-refresh.js) re-reads every
+  // active query, so React Query pages refresh without wiring anything themselves.
+  useEffect(() => {
+    const onRefresh = () => { client.invalidateQueries(); };
+    window.addEventListener('mia-refresh', onRefresh);
+    return () => window.removeEventListener('mia-refresh', onRefresh);
+  }, [client]);
+
   return <QueryClientProvider client={client}>{children}</QueryClientProvider>;
 }

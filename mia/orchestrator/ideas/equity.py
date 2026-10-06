@@ -17,13 +17,15 @@ class DailyContext:
     low: float
     close: float
     volume: float
-    ema9: float
-    ema20: float
-    ema50: float
-    ema200: float
+    # T-369 (C-004): indicator fields are None until the SMA-seeded series has its first value (ema9 after 9 bars,
+    # ema20 20, ema50 50, ema200 200, atr 14, macd_hist 34, rsi 15): "not enough history", never a partial number.
+    ema9: float | None
+    ema20: float | None
+    ema50: float | None
+    ema200: float | None
     rsi: float | None
-    atr: float
-    macd_hist: float
+    atr: float | None
+    macd_hist: float | None
     volume_ratio: float | None
     avg_volume20: float | None
     turnover_cr: float | None
@@ -99,12 +101,13 @@ def _rsi_quality(value: float | None, centre: float) -> float:
 def _score(ctx: DailyContext, side: str, distance: float, params: dict) -> float:
     approach = params["equity"]["approach_atr"]
     volume = min((ctx.volume_ratio or 0) / 3, 1) * 30
+    have_ema = None not in (ctx.ema20, ctx.ema50, ctx.ema200)   # no EMA200 yet (short history): no stacked bonus
     if side == "BUY":
-        stacked = ctx.close > ctx.ema20 > ctx.ema50 > ctx.ema200
+        stacked = have_ema and ctx.close > ctx.ema20 > ctx.ema50 > ctx.ema200
         extreme = min(max((ctx.close / ctx.hh252 - 0.85) / 0.15, 0), 1)
         quality = _rsi_quality(ctx.rsi, 63)
     else:
-        stacked = ctx.close < ctx.ema20 < ctx.ema50 < ctx.ema200
+        stacked = have_ema and ctx.close < ctx.ema20 < ctx.ema50 < ctx.ema200
         extreme = min(max((ctx.ll50 / ctx.close - 0.85) / 0.15, 0), 1)
         quality = _rsi_quality(ctx.rsi, 37)
     proximity = max(0.0, 1 - distance / approach)
@@ -113,11 +116,15 @@ def _score(ctx: DailyContext, side: str, distance: float, params: dict) -> float
 
 def find_setups(ctx: DailyContext, params: dict) -> list[EquitySetup]:
     eq, universe = params["equity"], params["universe"]
-    if ctx.sessions < universe["min_history_sessions"] or ctx.atr <= 0 or ctx.close < universe["min_price"]:
+    if ctx.sessions < universe["min_history_sessions"] or ctx.close < universe["min_price"]:
+        return []
+    # T-369: the warm-up gate. ATR/EMA20/EMA50/RSI are needed by every rule; a None is "not enough data", not a guess.
+    if ctx.atr is None or ctx.atr <= 0 or None in (ctx.ema20, ctx.ema50, ctx.rsi):
         return []
     if ctx.turnover_cr is not None and ctx.turnover_cr < universe["min_avg_turnover_cr"]:
         return []
-    rsi_value = ctx.rsi if ctx.rsi is not None else 50.0
+    rsi_value = ctx.rsi
+    ema200 = ctx.ema200    # None below 200 sessions: the pullback rules (they need EMA200) are skipped, breakouts are not
     vr = f"{ctx.volume_ratio:.1f}x" if ctx.volume_ratio else "n/a"
     setups: list[EquitySetup] = []
 
@@ -133,8 +140,8 @@ def find_setups(ctx: DailyContext, params: dict) -> list[EquitySetup]:
         add("BUY", "BREAKOUT", ctx.hh20, [
             f"{b['lookback_sessions']}-session high {ctx.hh20:,.2f} breakout", f"volume {vr} of 20-session average",
             f"RSI {rsi_value:.0f}", f"above EMA20 {ctx.ema20:,.2f} / EMA50 {ctx.ema50:,.2f}"])
-    if (not any(s.side == "BUY" for s in setups) and ctx.close > ctx.ema50 and ctx.ema20 > ctx.ema50 > ctx.ema200
-            and ctx.low3 <= ctx.ema20 * (1 + touch) and ctx.close >= ctx.ema20 * (1 - touch)
+    if (not any(s.side == "BUY" for s in setups) and ema200 is not None and ctx.close > ctx.ema50
+            and ctx.ema20 > ctx.ema50 > ema200 and ctx.low3 <= ctx.ema20 * (1 + touch) and ctx.close >= ctx.ema20 * (1 - touch)
             and p["rsi_min"] <= rsi_value <= p["rsi_max"]):
         add("BUY", "PULLBACK", ctx.high, [
             f"uptrend pullback held EMA20 {ctx.ema20:,.2f} (low {ctx.low3:,.2f})",
@@ -143,8 +150,8 @@ def find_setups(ctx: DailyContext, params: dict) -> list[EquitySetup]:
         add("SELL", "BREAKOUT", ctx.ll20, [
             f"{b['lookback_sessions']}-session low {ctx.ll20:,.2f} breakdown", f"volume {vr} of 20-session average",
             f"RSI {rsi_value:.0f}", f"below EMA20 {ctx.ema20:,.2f} / EMA50 {ctx.ema50:,.2f}"])
-    if (not any(s.side == "SELL" for s in setups) and ctx.close < ctx.ema50 and ctx.ema20 < ctx.ema50 < ctx.ema200
-            and ctx.high3 >= ctx.ema20 * (1 - touch) and ctx.close <= ctx.ema20 * (1 + touch)
+    if (not any(s.side == "SELL" for s in setups) and ema200 is not None and ctx.close < ctx.ema50
+            and ctx.ema20 < ctx.ema50 < ema200 and ctx.high3 >= ctx.ema20 * (1 - touch) and ctx.close <= ctx.ema20 * (1 + touch)
             and 100 - p["rsi_max"] <= rsi_value <= 100 - p["rsi_min"]):
         add("SELL", "PULLBACK", ctx.low, [
             f"downtrend rally rejected at EMA20 {ctx.ema20:,.2f} (high {ctx.high3:,.2f})",
@@ -159,6 +166,7 @@ class EquityTrigger:
     entry: float
     gap_entry: bool
     volume_pace: float | None
+    level: float | None = None        # T-361 (H-003): the trigger level (incl. buffer) the bar crossed
 
 
 SESSION_MINUTES = 375
@@ -173,8 +181,11 @@ def find_trigger(setup: EquitySetup, session_bars: list[Bar], params: dict,
                  bar_minutes: int) -> EquityTrigger | str | None:
     """Evaluated at each bar close using only bars so far.
 
-    Entry is the trigger level when this bar itself crossed it (a resting stop-entry fills there),
-    otherwise the bar close. Returns 'GAP_SKIPPED' / 'EXTENDED_SKIPPED' instead of chasing.
+    T-361 (H-003): the entry is the close of the bar on which the trigger first becomes visible (the live pass sees a
+    15-minute bar only after it closes, so a price inside that bar is not obtainable from the alert), also when the bar
+    itself crossed the level; the trigger level is reported next to it. A close back through the level waits for a
+    later bar. Returns 'GAP_SKIPPED' / 'EXTENDED_SKIPPED' (close beyond max_gap_atr x ATR from the trigger, either
+    branch) instead of chasing.
     """
     eq = params["equity"]
     buy = setup.side == "BUY"
@@ -197,9 +208,7 @@ def find_trigger(setup: EquitySetup, session_bars: list[Bar], params: dict,
             if pace < needed:
                 continue
         crossed_inside = touched and (bar.open < level if buy else bar.open > level)
-        if crossed_inside:
-            return EquityTrigger(setup, bar, round(level, 2), False, pace)
-        if index == 0 and abs(bar.open - setup.trigger) > max_gap:
+        if not crossed_inside and index == 0 and abs(bar.open - setup.trigger) > max_gap:
             return "GAP_SKIPPED"
         entry = bar.close
         still_beyond = entry >= level if buy else entry <= level
@@ -207,7 +216,7 @@ def find_trigger(setup: EquitySetup, session_bars: list[Bar], params: dict,
             continue
         if abs(entry - setup.trigger) > max_gap:
             return "EXTENDED_SKIPPED"
-        return EquityTrigger(setup, bar, round(entry, 2), index == 0, pace)
+        return EquityTrigger(setup, bar, round(entry, 2), index == 0 and not crossed_inside, pace, round(level, 2))
     return None
 
 
@@ -222,6 +231,8 @@ def flash_levels(side: str, entry: float, ctx: DailyContext, params: dict) -> tu
 def short_term_levels(side: str, price: float, ctx: DailyContext, params: dict) -> tuple[float, float] | None:
     """Next structural level plus buffer; stop at the 20-session swing extreme. None if the trend is broken."""
     st = params["equity"]["short_term"]
+    if None in (ctx.ema20, ctx.ema50, ctx.ema200, ctx.atr):
+        return None    # T-369: trend cannot be confirmed without the full EMA stack and ATR (short history)
     if side == "BUY":
         if not (price > ctx.ema50 and ctx.ema20 > ctx.ema50 > ctx.ema200 and price > ctx.ll20):
             return None

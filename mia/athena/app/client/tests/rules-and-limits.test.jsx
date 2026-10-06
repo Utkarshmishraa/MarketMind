@@ -1,12 +1,12 @@
 import { describe, expect, it, vi } from 'vitest';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { RulesAndLimitsView } from '../components/RulesAndLimits.jsx';
-import { filterRows, groupRows, loadSettingsOverview, rowChips } from '../lib/settings-overview.js';
+import { filterRows, groupRows, loadSettingsOverview, readByCode, rowChips } from '../lib/settings-overview.js';
 
 // R-091: fixture in the shape of GET /api/orchestrator/settings-overview. Read-only: no input edits a setting.
 const row = (over) => ({
   id: 'x', group: 'limits', label: 'Label', meaning: 'Meaning.', unit: 'rupees', range: '> 0', risk_class: 'SAFETY_LIMIT',
-  status: 'VALIDATED', decided_by: 'USER', how_to_change: 'Ask Claude: changes go through the validated config route (T-187) and are logged.',
+  status: 'VALIDATED', enforcement: 'ENFORCED', decided_by: 'USER', how_to_change: 'Ask Claude: changes go through the validated config route (T-187) and are logged.',
   where: 'mia/config/risk.yaml : trading.x', default: 1, value: 1, display: '1', origin: 'file', observable: true, secret: false,
   differs_from_default: false, changed_since_last_release: false, changed_since_start: false, previous_value: null, note: null, ...over,
 });
@@ -22,7 +22,7 @@ const FIXTURE = {
   changed_since_start: [],
   settings: [
     row({ id: 'limits.daily_loss', label: 'Most you may lose in a day', meaning: 'Blocks new ideas at this loss.', display: '3000', value: 3000, differs_from_default: true, changed_since_last_release: true }),
-    row({ id: 'limits.max_trades', label: 'Trades per day', unit: 'trades', status: 'UNVALIDATED', display: '2', value: 2 }),
+    row({ id: 'limits.max_trades', label: 'Trades per day', unit: 'trades', status: 'UNVALIDATED', enforcement: 'NOT_ENFORCED', display: '2', value: 2 }),
     row({ id: 'safety.token', group: 'safety', label: 'Kite access token', unit: 'secret', status: 'NOT_APPLICABLE', display: 'set', value: null, secret: true, secret_set: true, origin: 'environment', where: 'environment variable ZERODHA_ACCESS_TOKEN' }),
     row({ id: 'safety.x', group: 'safety', label: '<img src=x onerror=alert(1)>', meaning: '<script>alert(1)</script>', unit: 'text', status: 'UNCALIBRATED', display: '<b>bold</b>', value: 'v' }),
   ],
@@ -89,6 +89,38 @@ describe('Rules & limits view', () => {
   });
 });
 
+describe('enforcement chip (S-030..032, T-363)', () => {
+  it('shows the enforcement chip and read-by-code per row, from the registry field', () => {
+    const out = text(html());
+    expect(out).toContain('enforced');
+    expect(out).toContain('NOT enforced');
+    expect(out).toContain('Read by code: yes');
+    expect(out).toContain('Read by code: no');
+  });
+
+  it('no longer shows a green validated chip: VALIDATED reads "set by you", in a neutral tone', () => {
+    const chips = rowChips(FIXTURE.settings[0]);
+    const status = chips.find((c) => c.key === 'status');
+    expect(status.label).toBe('set by you');
+    expect(status.tone).toBe('plain');
+    expect(html()).not.toMatch(/>validated</);
+    expect(chips.find((c) => c.key === 'enforcement').tone).toBe('ok');
+  });
+
+  it('a row with no enforcement field is flagged, never treated as enforced', () => {
+    const chips = rowChips({ ...FIXTURE.settings[0], enforcement: undefined });
+    expect(chips.find((c) => c.key === 'enforcement').label).toBe('enforcement unknown');
+    expect(readByCode({ enforcement: undefined })).toBeNull();
+    expect(readByCode({ enforcement: 'ADVISORY' })).toBe('yes');
+    expect(readByCode({ enforcement: 'NOT_ENFORCED' })).toBe('no');
+  });
+
+  it('NOT_ENFORCED glance cells say so and are not presented as live protections', () => {
+    const data = { ...FIXTURE, glance: [{ ...FIXTURE.glance[0], enforcement: 'NOT_ENFORCED' }] };
+    expect(text(renderToStaticMarkup(<RulesAndLimitsView data={data} />))).toContain('NOT enforced');
+  });
+});
+
 describe('settings helpers', () => {
   it('filterRows and groupRows', () => {
     expect(filterRows(FIXTURE.settings, { query: 'LOSS' }).map((r) => r.id)).toEqual(['limits.daily_loss']);
@@ -97,8 +129,8 @@ describe('settings helpers', () => {
   });
 
   it('rowChips puts a change before the status', () => {
-    expect(rowChips(FIXTURE.settings[0]).map((c) => c.key)).toEqual(['changed', 'differs', 'status']);
-    expect(rowChips(FIXTURE.settings[2]).map((c) => c.key)).toEqual([]);
+    expect(rowChips(FIXTURE.settings[0]).map((c) => c.key)).toEqual(['changed', 'differs', 'enforcement', 'status']);
+    expect(rowChips(FIXTURE.settings[2]).map((c) => c.key)).toEqual(['enforcement']);
   });
 
   it('loadSettingsOverview reads the same-origin route and surfaces errors', async () => {

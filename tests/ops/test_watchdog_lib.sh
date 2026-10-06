@@ -44,4 +44,14 @@ echo 'not json' > "$WORK/bad.json"; MARKET_CALENDAR="$WORK/bad.json"; is_trading
 unset MARKET_CALENDAR; OPS_CONF="$SUITE_DIR/deploy/ops.conf"
 is_trading_day 2026-10-20 2 && bad "real calendar 20 Oct" trading holiday || ok "real calendar: 20 Oct 2026 is a holiday"
 grep -q 'is_trading_day "' "$SUITE_DIR/scripts/watchdog.sh" && ok "watchdog advisory window uses is_trading_day" || bad "watchdog uses is_trading_day" no yes
+# T-374 (M-008): no restart inside 09:15-15:30 on a trading day unless the process is truly dead
+MARKET_CALENDAR="$WORK/cal.json"
+in_market_session 0915 2026-10-06 2 && ok "09:15 Tue is in session" || bad "09:15 in session" no yes
+in_market_session 1530 2026-10-06 2 && ok "15:30 Tue is in session" || bad "15:30 in session" no yes
+in_market_session 0914 2026-10-06 2 && bad "09:14 Tue" in out || ok "09:14 Tue is before the session"
+in_market_session 1531 2026-10-06 2 && bad "15:31 Tue" in out || ok "15:31 Tue is after the session"
+in_market_session 1030 2026-10-10 6 && bad "Sat 10:30" in out || ok "Saturday is never in session"
+in_market_session 1030 2026-10-20 2 && bad "holiday 10:30" in out || ok "an NSE holiday is never in session"
+grep -q 'session-hold' "$SUITE_DIR/scripts/watchdog.sh" && ok "watchdog holds restarts in session while the process runs" || bad "session hold" no yes
+unset MARKET_CALENDAR
 [ "$fail" = 0 ] && echo "ALL PASSED" || { echo "FAILURES"; exit 1; }

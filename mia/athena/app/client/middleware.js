@@ -1,7 +1,7 @@
 import { NextResponse } from 'next/server';
 import { allowedOrigins, crossSiteRefusal } from './lib/cross-site';
 import {
-  GATEWAY_HEADER, LOOPBACK_ORIGIN, gateRemoteRequest, hostRefusal, isGatewayRequest, isProxiedPath, webAccessConfig,
+  DEVICE_PAGE, GATEWAY_HEADER, LOOPBACK_ORIGIN, gateRemoteRequest, hostRefusal, isGatewayRequest, isProxiedPath, webAccessConfig,
 } from './lib/web-access.mjs';
 
 function refuse(status, detail) {
@@ -30,11 +30,13 @@ export async function middleware(request) {
 
   const decision = await gateRemoteRequest({ pathname, method: request.method, headers: request.headers }, config, crossSite);
   if (decision.action === 'deny') return refuse(decision.status, decision.reason);
-  if (decision.action === 'login') {
+  if (decision.action === 'login' || decision.action === 'device') {
     // Next sees its own address (127.0.0.1/localhost) in request.url, so the redirect is built from the Host the
     // phone used; that Host has just passed the allow-list check in gateRemoteRequest.
+    // T-381: 'device' = logged in but not approved on the PC yet -> the pending-device page shows the pairing code.
     const proto = request.headers.get('x-forwarded-proto') === 'https' ? 'https' : 'http';
-    const location = `${proto}://${request.headers.get('host')}/login?${new URLSearchParams({ next: `${pathname}${search}` })}`;
+    const page = decision.action === 'device' ? DEVICE_PAGE : '/login';
+    const location = `${proto}://${request.headers.get('host')}${page}?${new URLSearchParams({ next: `${pathname}${search}` })}`;
     return new NextResponse(null, { status: 303, headers: { Location: location, 'Cache-Control': 'no-store' } });
   }
   // The internal services' own cross-site guard (market_observability/web_guard.py) accepts loopback origins

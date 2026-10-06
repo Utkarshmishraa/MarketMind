@@ -42,7 +42,7 @@ options:
   min_days_to_expiry: 7
   min_risk_pct: 17.5          # premium stop is at least this far below entry (noise floor)
   targets_r: [1.0, 1.5, 2.33]
-  risk_free_rate: 0.065
+  risk_free_rate: 0.052       # = config/market_rates.yaml (RBI 91-day T-bill cut-off 5.2089 %, 9 Sep 2026)
   exit_days_before_expiry: 2
 
 ranking:
@@ -155,3 +155,14 @@ monitoring:
   poll_seconds: 15                    # /monitor polling from both UIs
   sweep_seconds: 60                   # background lapse sweep (it also runs on every /monitor and /inbox read)
   tracker_timeout_seconds: 5
+
+# T-362 (audit Q-002 / B-004 / I-008, 6 Oct 2026): the live option quote fetched when the user presses Approve is
+# COMPARED with the card (orchestrator/ideas/risk_gate.py quote_vs_levels; premium chase uses risk.yaml
+# entry.max_premium_chase_percent). Approval is refused when the live price is already at/below the stop, already at
+# or beyond T2, or further than max_entry_drift_percent from the card entry in either direction; a quote older than
+# max_quote_age_seconds or stamped in the future is UNAVAILABLE (fails closed). No exchange or regulator publishes a
+# "chase" or "drift" limit: 10 percent is a practitioner convention for long premium entries (docs/designs/T-362.md),
+# equal to the existing premium-chase limit, UNCALIBRATED. 60 s = the liquidity quote age already used at approval.
+approval_quote:
+  max_entry_drift_percent: 10.0
+  max_quote_age_seconds: 60

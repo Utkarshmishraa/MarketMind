@@ -43,7 +43,8 @@ def test_watch_idea_activation_and_ladder():
     assert idea.contract["strike"] == 105.0 and idea.contract["option_type"] == "CE"
     assert any(t.startswith("TARGET_1") for t, _, _ in kinds)
     text = render(idea, idea.events[1], test=True)
-    assert "BUY X OCT 105 CE above ₹5.10" in text and "Wait for ENTRY" in text
+    assert "If you buy: X OCT 105 CE above ₹5.10 (limit)" in text and "Wait for ENTRY" in text   # T-363 wording
+    assert "RULE-MATCH (unproven)" in text and "Potential returns" not in text and "Education, not advice" in text
 
 
 def test_untraded_idea_expires_at_cutoff():
