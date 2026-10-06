@@ -32,7 +32,8 @@ def build_router(repo, idea_store, picks_service, ban_list, manager, config, mar
     from orchestrator.session_outcomes_router import _costs
 
     mctx = market_context or mc_mod.MarketContext()
-    engine_base = lambda: (os.environ.get("SIGNAL_ENGINE_URL") or "http://127.0.0.1:8005").rstrip("/")  # noqa: E731
+    from orchestrator.loopback_url import require_loopback
+    engine_base = lambda: require_loopback(os.environ.get("SIGNAL_ENGINE_URL"), "http://127.0.0.1:8005", "SIGNAL_ENGINE_URL")  # noqa: E731
 
     async def contexts():
         got = await asyncio.gather(*(mctx.get(s) for s in pp.INDICES))
@@ -59,6 +60,7 @@ def build_router(repo, idea_store, picks_service, ban_list, manager, config, mar
         base = str(getattr(config, "insight_option_base_url", "") or "").rstrip("/")
         if not base:
             return None
+        base = require_loopback(base, "http://127.0.0.1:8004", "insight_option_base_url")
         async with httpx.AsyncClient(timeout=3.0) as client:
             reply = await client.get(f"{base}/health")
         return reply.json().get("kite_token_state") if reply.status_code < 400 else None

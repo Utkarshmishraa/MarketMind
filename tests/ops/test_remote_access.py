@@ -32,6 +32,7 @@ def test_script_never_opens_beyond_tailscale():
     ps = text("scripts/Set-RemoteAccess.ps1")
     assert "$TailnetRange = '100.64.0.0/10'" in ps
     assert "RemoteAddress = $TailnetRange" in ps
+    assert "InterfaceAlias = 'Tailscale'" in ps
     for forbidden in ("RemoteAddress Any", "0.0.0.0/0", "listenaddress=0.0.0.0", "-Profile Public", "place_order", "UPnP", "upnp"):
         assert forbidden not in ps
     assert "Funnel" not in ps and "funnel" not in ps   # tailscale funnel would publish to the internet

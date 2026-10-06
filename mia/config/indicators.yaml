@@ -9,9 +9,9 @@ indicators:
     parameters:
       bands: [1.0, 2.0]   # standard deviation band multipliers
     role: CONTEXT
-    bullish_interpretation: price above VWAP — intraday buyers in control
-    bearish_interpretation: price below VWAP — intraday sellers in control
-    neutral_interpretation: price at VWAP — contested zone, wait for resolution
+    bullish_interpretation: price above VWAP - intraday buyers in control
+    bearish_interpretation: price below VWAP - intraday sellers in control
+    neutral_interpretation: price at VWAP - contested zone, wait for resolution
     notes: Session-based. Weight heavily for intraday direction.
 
   - name: EMA_20
@@ -30,8 +30,8 @@ indicators:
     parameters:
       period: 44
     role: CONTEXT
-    bullish_interpretation: EMA20 above EMA44 — short trend bullish
-    bearish_interpretation: EMA20 below EMA44 — short trend bearish
+    bullish_interpretation: EMA20 above EMA44 - short trend bullish
+    bearish_interpretation: EMA20 below EMA44 - short trend bearish
     neutral_interpretation: EMAs crossed or converging
 
   - name: EMA_200
@@ -40,8 +40,8 @@ indicators:
     parameters:
       period: 200
     role: CONTEXT
-    bullish_interpretation: price above EMA200 — macro trend bullish
-    bearish_interpretation: price below EMA200 — macro trend bearish
+    bullish_interpretation: price above EMA200 - macro trend bullish
+    bearish_interpretation: price below EMA200 - macro trend bearish
     neutral_interpretation: price at EMA200
 
   - name: SUPERTREND
@@ -51,11 +51,11 @@ indicators:
       atr_period: 7
       multiplier: 3.0
     role: TRIGGER
-    bullish_interpretation: Supertrend below price — trend bullish
-    bearish_interpretation: Supertrend above price — trend bearish
-    neutral_interpretation: recent crossover — wait for confirmation
+    bullish_interpretation: Supertrend below price - trend bullish
+    bearish_interpretation: Supertrend above price - trend bearish
+    neutral_interpretation: recent crossover - wait for confirmation
     notes: >
-      Most reliable when combined with EMA alignment.
+      Often used together with EMA direction.
       A Supertrend crossover without EMA alignment is low confidence.
 
   - name: RSI
@@ -67,8 +67,8 @@ indicators:
       oversold: 30
       midline: 50
     role: CONFIRMATION
-    bullish_interpretation: RSI > 50 and rising — momentum bullish
-    bearish_interpretation: RSI < 50 and falling — momentum bearish
+    bullish_interpretation: RSI > 50 and rising - momentum bullish
+    bearish_interpretation: RSI < 50 and falling - momentum bearish
     neutral_interpretation: RSI near 50 or diverging
 
   - name: ATR
@@ -89,8 +89,8 @@ indicators:
       period: 20
       std_dev: 2.0
     role: EXIT_CONTEXT
-    bullish_interpretation: price near lower band with RSI oversold — potential long
-    bearish_interpretation: price near upper band with RSI overbought — potential short
+    bullish_interpretation: price near lower band with RSI oversold - potential long
+    bearish_interpretation: price near upper band with RSI overbought - potential short
     neutral_interpretation: price in middle band
 
 # Correlated indicators — do NOT count these as independent votes

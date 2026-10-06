@@ -644,15 +644,22 @@ window.MIA_POLISH = (function () {
       }, d.title, anchor);
     });
   }
+  function openBasics(anchor) {
+    load().then(() => {
+      const d = content && content.discipline; if (!d || !d.basics) return;
+      openSheet(() => [el('h2', null, d.basics_title || 'Before your first trade'), list(d.basics), el('p', 'lm-note', d.basics_source || ''), disclaimer()], d.basics_title || 'Before your first trade', anchor);
+    });
+  }
   function mountMenu() {
     const toggle = doc.querySelector('.coach-toggle');
     if (!toggle || doc.getElementById('lm-caret')) return Boolean(toggle);
     const caret = el('button', 'lm-caret', '▾'); caret.id = 'lm-caret'; caret.type = 'button';
-    caret.setAttribute('aria-haspopup', 'menu'); caret.setAttribute('aria-expanded', 'false'); caret.setAttribute('aria-label', 'Learn menu'); caret.title = 'Learn menu: trading discipline and the tour';
+    caret.setAttribute('aria-haspopup', 'menu'); caret.setAttribute('aria-expanded', 'false'); caret.setAttribute('aria-label', 'Learn menu'); caret.title = 'Learn menu: before your first trade, trading discipline and the tour';
     toggle.after(caret);
     menu = el('div', 'lm-menu'); menu.id = 'lm-menu'; menu.setAttribute('role', 'menu'); menu.hidden = true;
     const item = (text, fn) => { const b = el('button', null, text); b.type = 'button'; b.setAttribute('role', 'menuitem'); b.addEventListener('click', () => { closeMenu(); fn(); }); return b; };
     menu.append(
+      item('Before your first trade', () => openBasics(caret)),
       item('Trading discipline', () => openDiscipline(caret)),
       item('Take the 3-step tour', () => startTour(true)),
       item('Learn mode on / off', () => toggle.click()));

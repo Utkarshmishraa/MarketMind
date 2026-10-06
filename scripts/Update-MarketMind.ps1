@@ -26,8 +26,14 @@ if ($branch -eq 'HEAD' -or -not $branch) { Write-Host '  Detached checkout: git 
 $onRemote = (& git -C $root rev-parse --verify --quiet "refs/remotes/origin/$branch" 2>$null)
 if (-not $onRemote) {
   Write-Host "  Branch '$branch' is not on GitHub: switching this checkout to main (the release branch)." -ForegroundColor Yellow
-  cmd /c "git -C `"$root`" checkout main >nul 2>&1"
-  if ($LASTEXITCODE -ne 0) { Write-Host "  Could not switch to main (local changes?). Nothing was deployed. Run: git checkout main" -ForegroundColor Red; Done 1 }
+  # Never carry tracked, uncommitted work onto main: if the tree is dirty, stop and say what to do (untracked files are ignored).
+  $dirty = @(& git -C $root status --porcelain --untracked-files=no 2>$null)
+  if ($dirty.Count -gt 0) {
+    Write-Host "  This checkout has unsaved changes to tracked files, so it was NOT switched to main and nothing was deployed. Close VS Code / other editors, then run Repair MarketMind (or discard the changes), and run Update again." -ForegroundColor Red
+    Done 1
+  }
+  $coOut = (& git -C $root checkout main 2>&1 | Out-String).Trim()
+  if ($LASTEXITCODE -ne 0) { Write-Host "  Could not switch to main. Nothing was deployed. Git said: $coOut" -ForegroundColor Red; Done 1 }
   $branch = (& git -C $root rev-parse --abbrev-ref HEAD).Trim()
 }
 
@@ -57,6 +63,9 @@ if ($curBranch -and $curBranch.Trim() -ne 'main') {
     cmd /c "git -C `"$root`" branch main-backup-$stampM refs/heads/main >nul 2>&1"
     cmd /c "git -C `"$root`" branch -f main refs/remotes/origin/main >nul 2>&1"
     Write-Host "  Local main aligned with GitHub main (previous main kept as branch main-backup-$stampM)." -ForegroundColor Yellow
+    # Keep only the newest 3 backups (names carry a sortable timestamp).
+    $oldBackups = @(& git -C $root for-each-ref --format='%(refname:short)' 'refs/heads/main-backup-*' 2>$null | Sort-Object -Descending | Select-Object -Skip 3)
+    foreach ($ob in $oldBackups) { if ($ob) { cmd /c "git -C `"$root`" branch -D $ob >nul 2>&1" } }
   }
 }
 $behind = [int](& git -C $root rev-list --count "HEAD..origin/$branch")

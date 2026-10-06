@@ -76,6 +76,10 @@ test('content: ids unique, every reference exists, every entry referenced, no pr
   assert.deepEqual(Object.keys(content.stages), coach.STAGES);
   assert.match(content.disclaimer, /^Education, not advice/);
   assert.equal(typeof content.version, 'number');
+  assert.match(content.disclaimer, /not a SEBI-registered investment adviser/);
+  assert.equal(content.discipline.basics_title, 'Before your first trade');
+  assert.ok(content.discipline.basics.length >= 7 && /91 percent/.test(content.discipline.basics[0]) && /MIS/.test(content.discipline.basics.join(' ')));
+  assert.ok(!/plan was not followed|already inside your plan|add only to a winner/i.test(JSON.stringify(content)), 'false or conflicting teaching copy');
   const text = JSON.stringify(content).toLowerCase();
   for (const banned of ['guaranteed', 'sure shot', 'you should buy', 'you should sell', 'risk-free', 'will profit', 'accuracy of']) assert.ok(!text.includes(banned), banned);
 });

@@ -45,7 +45,8 @@ def _ttl() -> float:
 
 
 def _base() -> str:
-    return (os.getenv("INSIGHT_OPTION_BASE_URL") or "http://127.0.0.1:8004").rstrip("/")
+    from orchestrator.loopback_url import require_loopback
+    return require_loopback(os.getenv("INSIGHT_OPTION_BASE_URL"), "http://127.0.0.1:8004", "INSIGHT_OPTION_BASE_URL")
 
 
 def _num(value) -> float | None:

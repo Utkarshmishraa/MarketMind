@@ -1,16 +1,16 @@
 {
   "version": 1,
   "id": "mia-trade-coach",
-  "disclaimer": "Education, not advice. These notes explain what a value means and how to read it. They are rules of thumb, not promises, and they never approve, block or recommend a trade.",
+  "disclaimer": "Education, not advice. These notes explain what a value means and how to read it. They are rules of thumb, not promises, and they never approve, block or recommend a trade. MIA is a decision-support tool, not a SEBI-registered investment adviser. You make and own every trade decision.",
   "stages": {
     "WATCHING": {
       "title": "Watching: near its trigger",
-      "next_step": "Nothing to do yet. Check the trigger level and how far price is from it, then wait for the trigger.",
+      "next_step": "Nothing to do yet. Check the trigger level and how far price is from it, then wait for the trigger. Most days only one or two setups are worth taking; skipping a day is a valid result.",
       "look_at": ["trigger_level", "distance_to_trigger", "reward_risk", "rel_volume", "market_alignment", "time_of_day"]
     },
     "READY_TO_DECIDE": {
       "title": "Ready to decide",
-      "next_step": "Check Reward:risk, Stop risk, Sizing and Quote, then Approve or Skip.",
+      "next_step": "Check Reward:risk, Stop risk, Sizing and Quote, then Approve or Reject.",
       "look_at": ["reward_risk", "stop_risk", "sizing", "quote", "backtest", "flags"],
       "by_kind": {
         "pick": ["trigger_level", "reward_risk", "rel_volume", "backtest", "market_alignment", "flags"]
@@ -23,7 +23,7 @@
     },
     "EXITING": {
       "title": "Exiting: act on the plan",
-      "next_step": "Follow the plan you made before entry: book or trail at Target 1, exit at the stop, no averaging down.",
+      "next_step": "Follow the plan you made before entry: take profit or trail at Target 1, exit at the stop, no averaging down.",
       "look_at": ["at_target", "current_stop", "early_exit", "stop_hit", "time_in_trade", "r_so_far"]
     },
     "CLOSED": {
@@ -63,7 +63,7 @@
     },
     "stop_distance": {
       "label": "Stop distance",
-      "why": "How far the stop is from the entry, in price and in rupees. It decides how much a wrong trade costs.",
+      "why": "How far the stop is from the entry, in price and in rupees. It decides how much a wrong trade costs. Stop (stop-loss): the price where you exit if the idea is wrong.",
       "good": "Placed at a level where the idea is wrong, not at a convenient distance.",
       "bad": "Very tight (hit by noise) or very wide (a loss bigger than the plan).",
       "if_bad": "Skip, or take a smaller size. Never widen a stop after entry."
@@ -73,14 +73,14 @@
       "why": "It shows how many lots fit your risk limit and your capital. The binding limit is the one that stops you first.",
       "good": "At least one lot fits by both risk and capital.",
       "bad": "Does not fit, or not available.",
-      "if_bad": "Skip the trade. Trading a size you did not plan is how small mistakes become large ones."
+      "if_bad": "Reject the trade. Trading a size you did not plan is how small mistakes become large ones."
     },
     "quote": {
       "label": "Quote (liquidity and spread)",
       "why": "The spread is a cost you pay immediately. A thin quote also makes it hard to leave at the price you expect.",
       "good": "Quote OK: a tight spread with enough volume and open interest.",
       "bad": "Quote THIN or no usable quote. Wide spreads eat the reward before the trade starts.",
-      "if_bad": "Do not take it. The system will not let a thin quote be approved."
+      "if_bad": "Do not take it. In enforce mode the risk gate also blocks approval; in annotate mode only you stand in the way."
     },
     "backtest": {
       "label": "Backtest evidence",
@@ -98,14 +98,14 @@
     },
     "rel_volume": {
       "label": "Relative volume",
-      "why": "It compares volume now with usual volume at this time. Breakouts on heavy volume are more likely to hold than breakouts on thin volume.",
-      "good": "Above 1.0 times usual, and higher is stronger.",
+      "why": "It compares volume now with usual volume at this time. Breakouts on heavy volume are often more reliable than on thin volume, though this is a tendency, not a rule.",
+      "good": "1.0 means usual volume. Above 1.0 starts to count in the pick score, and 3 times usual earns the full credit; a trigger bar needs about 3 times the earlier bars. Below 1.0 the move may be thin.",
       "bad": "Below 1.0, or blank. A blank means the data is missing, not that volume is fine.",
       "if_bad": "Wait for a close beyond the level before trusting the move."
     },
     "time_of_day": {
       "label": "Time of day",
-      "why": "The opening minutes are noisy and spreads are wide. Late entries have little time to work. The system has an opening quiet window and a last entry time.",
+      "why": "The opening minutes are noisy and spreads are wide. Late entries have little time to work. The system has an opening quiet window and a last entry time. The opening range used for levels is the first 30 minutes; the no-new-entry window is the first 15.",
       "good": "After the opening quiet window and before the last entry time.",
       "bad": "Inside the opening window or after the last entry time.",
       "if_bad": "Wait, or skip the trade for today."
@@ -115,7 +115,7 @@
       "why": "A stock in the F&O ban list, a scheduled event, or a risk-gate block can change the trade completely.",
       "good": "No flags and nothing listed under Blocked by.",
       "bad": "Any flag, ban or block is present.",
-      "if_bad": "Read the reason. A blocked idea is blocked for a reason, so do not look for a way around it."
+      "if_bad": "Read the reason. A blocked idea is blocked for a reason: in enforce mode the risk gate stops approval, in annotate mode only you do, so treat it as a no."
     },
     "lot_size": {
       "label": "Lot size",
@@ -168,21 +168,21 @@
     },
     "r_so_far": {
       "label": "R so far",
-      "why": "R is your initial risk. Plus 1 R means you are ahead by the amount you risked. It lets you compare trades of different size.",
+      "why": "R is the amount you risk on one trade. Plus 1 R means you gained that amount. It lets you compare trades of different size.",
       "good": "Positive and not slipping back.",
       "bad": "Negative and approaching minus 1 R, which is the stop.",
-      "if_bad": "A loss of 1 R is the plan working. A loss bigger than 1 R means the plan was not followed."
+      "if_bad": "A loss near 1 R is the plan working. A loss clearly bigger than 1 R can come from a gap, slippage or costs; note it, then check whether you widened the stop or added size."
     },
     "at_target": {
       "label": "At Target 1",
-      "why": "Target 1 is the first planned exit. Many traders book part of the position and move the stop up to cost so the rest cannot turn into a loss.",
+      "why": "Target 1 is the first planned exit. Many traders take part of the profit and move the stop up to cost so the rest cannot turn into a loss. With a single lot you cannot take part: choose to exit all or to trail the stop.",
       "good": "You know before entry what you do at Target 1.",
       "bad": "Deciding in the moment, with price moving fast.",
       "if_bad": "Make the decision from your written plan, not from the last candle."
     },
     "stop_hit": {
       "label": "When the stop is hit",
-      "why": "The stop is the price at which the idea is wrong. The loss is already inside your plan.",
+      "why": "The stop is the price at which your idea is wrong. The loss is planned, but the exit price can be worse than the stop in a fast market.",
       "good": "You exit at once and note it.",
       "bad": "You average down, widen the stop, or wait for it to come back.",
       "if_bad": "Those three actions turn a planned loss into an unplanned one. Exit, then review."
@@ -215,7 +215,7 @@
     "steps": [
       {"id": "tg_stop", "field": "current_stop", "text": "Write down the current stop and Target 1. Everything else is measured against them."},
       {"id": "tg_verdict", "field": "verdict", "text": "Read the Tracker verdict and the early-exit warning when they change, not every tick."},
-      {"id": "tg_target", "field": "at_target", "text": "At Target 1, do what you planned: book part, or move the stop up. Do not invent a new plan."},
+      {"id": "tg_target", "field": "at_target", "text": "At Target 1, do what you planned: exit all, or trail the stop (a single lot cannot be split). Do not invent a new plan."},
       {"id": "tg_stop_hit", "field": "stop_hit", "text": "If the stop is hit, exit. Do not average down, do not widen the stop."},
       {"id": "tg_time", "field": "time_in_trade", "text": "Watch the clock. A trade that is going nowhere near the last-exit time is a reason to leave."},
       {"id": "tg_review", "field": "outcome_vs_plan", "text": "After closing, compare what happened with your plan."}
@@ -233,13 +233,24 @@
   },
   "discipline": {
     "title": "Trading discipline",
-    "intro": "Habits that matter more than any single signal. These are rules of thumb for learning and for a quick pre-trade pause. They explain; they never approve, block or recommend a trade.",
+    "intro": "Habits that matter more than any single signal. These are rules of thumb for learning and for a quick pre-trade pause. They explain; they never approve, block or recommend a trade. Numbers such as the cooldown and the opening window are as set at the time of writing; your own limits are on the Rules and limits page.",
+    "basics_title": "Before your first trade",
+    "basics": [
+      "An option buyer can lose the whole premium. Most individual F&O traders lose money: SEBI's study of FY25 found about 91 percent did. This tool does not change those odds.",
+      "Order types: a limit order sets the price you accept; a market order takes whatever price is there, which can be bad when the spread is wide. Prefer limit orders on options.",
+      "MIS is an intraday product and your broker closes it near 3:20 to 3:25 pm (check your broker's time), usually with a fee (Zerodha: Rs 50 plus GST per square-off order). NRML keeps the position overnight and needs more care.",
+      "A stop-loss order does not fix your exit price. In a gap or a fast market the exit can be worse than your stop.",
+      "Margin: buying an option needs the premium in your account. Check the amount before you place the order.",
+      "Charges are paid on every trade, win or lose: brokerage, STT (0.15 percent of premium on the sell side), exchange fees, GST and stamp duty. Keep the cost small compared with your stop.",
+      "Never average down. Lot sizes change: check the lot size on the contract before you size anything."
+    ],
+    "basics_source": "SEBI study of FY25 F&O traders, as reported by Moneylife (https://moneylife.in/article/91-percentage-of-retail-traders-lost-money-in-derivatives-losses-in-fo-surged-41-percentage-to-rs105-lakh-crore-in-fy25-sebi-study/77613.html); Zerodha auto square-off support page. Broker times and fees are broker-specific.",
     "pro_title": "Ten things a pro checks before an intraday breakout, in order",
     "pro": [
       "Index trend and open: is NIFTY trending with the trade, or fighting it?",
       "Event calendar: results, RBI, Budget, expiry day, ban list.",
-      "Is the stock in play: relative volume against the same time on recent days (2x or more).",
-      "Liquidity: bid-ask spread under about 1 to 2 percent of the premium, with enough volume and open interest.",
+      "Is the stock in play: relative volume against the same time on recent days (1.0 is usual; about 3x earns full credit in the pick score).",
+      "Liquidity: bid-ask spread under about 1 to 2 percent of the premium (index options are usually tighter), with enough volume and open interest.",
       "Level quality: a clean prior high or low, or an opening-range edge, tested more than once.",
       "Candle confirmation: a closed 5-minute bar beyond the level, not a wick.",
       "Trend agreement: price on the right side of VWAP and the key EMA, and not stretched far from them.",
@@ -255,7 +266,7 @@
       },
       {
         "mistake": "Averaging down",
-        "remedy": "Never add to a loser; add only to a winner, within the plan."
+        "remedy": "Never add to a loser. Do not add to a winner either until you have a written plan for it; the app sizes for one trade at a time."
       },
       {
         "mistake": "Widening stops",
@@ -271,7 +282,7 @@
       },
       {
         "mistake": "Oversizing",
-        "remedy": "One lot until the setup is validated; risk about 2 percent of equity at most."
+        "remedy": "One lot until the setup is validated. Risk 1 percent of your equity or less per trade while learning; your Rs per-trade limit is the hard cap."
       },
       {
         "mistake": "Ignoring liquidity",
@@ -283,7 +294,7 @@
       },
       {
         "mistake": "Profit-taking too early or too late",
-        "remedy": "Decide the target or the trail before entry; partial exits cost an extra order."
+        "remedy": "Decide the target or the trail before entry; with one lot you exit all or trail, and partial exits cost an extra order."
       },
       {
         "mistake": "Trading against the index",
@@ -296,7 +307,7 @@
       "title": "Scanner: how to read the list",
       "what": "A ranked list of liquid stocks by how unusual their movement is today. It is a list to look at, not a list to trade.",
       "look_at": [
-        "Relative volume: 2x or more against the same time on recent days means the stock is in play.",
+        "Relative volume: 1.0 is usual; well above it (3x earns full credit in the score) against the same time on recent days means the stock is in play.",
         "Position against the previous day high or low: a close beyond the level counts for more than a wick.",
         "Liquidity and spread: a wide spread eats a small move before it starts.",
         "Market direction: is NIFTY moving the same way as the stock?"
@@ -329,7 +340,7 @@
       {
         "target": ".mon-queue",
         "title": "Decide here",
-        "text": "New ideas wait in the approval queue. Nothing is placed for you: read the checks, then Approve or Reject."
+        "text": "New ideas wait in the approval queue. Nothing is placed for you: read the checks, then Approve or Reject. R is the amount you risk on one trade; +1 R means you gained that amount."
       },
       {
         "target": ".coach-toggle",

@@ -62,8 +62,8 @@ def test_full_data_plan():
     assert plan["calendar"]["events_today"][0]["kind"] == "RBI_POLICY" and plan["calendar"]["fno_ban"] == ["IDEA"]
     assert plan["calendar"]["holiday_adjacent"] == ["Tomorrow is an exchange holiday"]
     pick = plan["watch"]["picks"][0]
-    assert pick["triggers"][0].startswith("If price trades above 1,500 then") and "1,480" in pick["triggers"][0]
-    assert plan["watch"]["rising"][0]["triggers"][0] == "If price trades above PDH 815 then it is a breakout of yesterday's high."
+    assert pick["triggers"][0].startswith("If a 5-minute bar closes above 1,500 then") and "1,480" in pick["triggers"][0]
+    assert plan["watch"]["rising"][0]["triggers"][0] == "If a 5-minute bar closes above PDH 815 then it is a breakout of yesterday's high (a brief touch is not enough)."
     assert plan["yesterday"]["total_r"] == 0.5 and plan["yesterday"]["r_known"] == 2   # the DEMO row is excluded
     states = {c["id"]: c["state"] for c in plan["checklist"]}
     assert states == {"kite": "OK", "go_no_go": "OK", "engine": "OK", "session": "OK", "quiet": "INFO"}
@@ -72,7 +72,7 @@ def test_full_data_plan():
 
 def test_sell_pick_triggers_use_existing_levels_only():
     lines = pp.pick_triggers({"side": "SELL", "levels": {"entry": 100, "stop": 102, "targets": [97]}})
-    assert lines[0].startswith("If price trades below 100 then") and "stop 102" in lines[0] and "97" in lines[0]
+    assert lines[0].startswith("If a 5-minute bar closes below 100 then") and "stop 102" in lines[0] and "97" in lines[0]
     assert pp.pick_triggers({"side": "BUY", "levels": {"entry": None, "stop": 1}}) == []
 
 

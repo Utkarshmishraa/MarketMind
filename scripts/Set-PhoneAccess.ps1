@@ -52,7 +52,8 @@ function ConvertFrom-PortProxyTable([string[]]$Lines) {
 
 # Port proxies this script owns: <any>:3000 -> 127.0.0.1:3001.
 function Select-OwnPortProxy($Entries) {
-  @($Entries | Where-Object { $_.ListenPort -eq $ListenPort -and $_.ConnectAddress -eq '127.0.0.1' -and $_.ConnectPort -eq $GatewayPort })
+  # Tailscale remote-access proxies (listen address 100.64.0.0/10, owned by Set-RemoteAccess.ps1) are not ours to remove.
+  @($Entries | Where-Object { $_.ListenPort -eq $ListenPort -and $_.ConnectAddress -eq '127.0.0.1' -and $_.ConnectPort -eq $GatewayPort -and $_.ListenAddress -notmatch '^100\.(6[4-9]|[7-9][0-9]|1[01][0-9]|12[0-7])\.' })
 }
 
 function Get-PhoneUrl([string]$Address) { "http://${Address}:$ListenPort" }

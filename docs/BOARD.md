@@ -13,14 +13,14 @@ history. MIA's **Development** page reads this file.
 **Statuses**: TODO → IN PROGRESS → IN REVIEW → DONE (or BLOCKED with the reason). Work happens on MarketMind `develop`.
 
 <!-- status:start -->
-**Status at a glance** — generated 06 Oct 2026 04:32 IST (after `2156f26`) by `python scripts/board_summary.py`; do not edit by hand.
+**Status at a glance** — generated 06 Oct 2026 11:34 IST (after `118bcff`) by `python scripts/board_summary.py`; do not edit by hand.
 
 | Owner | IN PROGRESS | IN REVIEW | BLOCKED | TODO | DONE |
 |---|---|---|---|---|---|
-| Claude | 8 | 95 | 8 | 15 | 100 |
+| Claude | 8 | 95 | 8 | 18 | 100 |
 | Codex |  |  |  |  | 5 |
 | User |  | 1 | 1 | 3 | 8 |
-| **All (244)** | **8** | **96** | **9** | **18** | **113** |
+| **All (247)** | **8** | **96** | **9** | **21** | **113** |
 
 **In Progress:** T-263 (Claude), T-264 (Claude), T-265 (Claude), T-274 (Claude), T-275 (Claude), T-276 (Claude), T-251 (Claude), T-255 (Claude)
 
@@ -113,6 +113,9 @@ One ticket per workstream-level finding group; defect ids FT-xx are from 02-func
 | T-337 | Todays game plan: pre-market plan panel (backdrop, risk budget in rupees, calendar/ban flags, watch plan with levels, yesterday recap, before-you-trade checklist) | Claude | Claude review agent | IN REVIEW (built 6 Oct, `2156f26`; index PDH/PDL null until the scanner context carries them) | Panel shows real data on a live morning; unknown values are null with a reason |
 | T-342 | Live-machine incidents 5-6 Oct: market_events NSE ReadTimeouts and backtest_run ZeroDivisionError: NSE cookie handshake, bounded backoff, last-good data with age, advisory failures are warnings and exit 0; the zero-close crash guarded | Claude | Claude review agent | IN REVIEW (built 6 Oct; NSE flow tested with fakes only) | Next night batch completes; ban list loads or the paste-in panel is used |
 | T-343 | One launcher (user 6 Oct): MarketMind launch ensures all Windows registrations (icons, study task, watchdog task, WSL timers), four desktop icons plus a Tools menu, Update uses the same function | Claude | Claude review agent | IN REVIEW (built 6 Oct; verify on the live machine) | No other icon needs clicking to register anything |
+| T-345 | Committee 6 Oct (trading): the NIFTY decision pipeline compares Insight option volume/OI in UNITS to risk.yaml min_option_volume/min_option_oi that are documented as contracts (lots): pipeline.py:268 feeds metrics['volume'] and risk.py:295-308 compares without dividing by lot size, so the pipeline liquidity check is far too permissive; the ideas path (liquidity.py) converts correctly and blocks approval. Fix = divide by lot size (a stricter gate: needs the advisor/user go-ahead per R-083 and a replay check) | Claude | Claude review agent | TODO (decision: apply after the advisor review; the approval path is already protected by the quote check) | Both paths give the same verdict for the same contract |
+| T-346 | Committee 6 Oct: re-run the variants study with a clean chronological split (held-out sessions after every calibration session); today's held-out overlaps the calibration sessions (verdict unchanged, all negative) | Claude | Claude review agent | TODO (next session) | Split printed unambiguously, no overlap |
+| T-347 | Committee 6 Oct (observation): max_trades_per_day 5 is practically unreachable because the Rs 2,500 daily ceiling binds after one full-size stop (Rs 1,500); the 4 percent capital cap and 2 percent risk are display-only; first option target is 1.0R in ideas.yaml while the risk gate wants 1.5R (docs/reviews/2026-10/20-content-open-questions.md); IPFT 0.01 in costs looks wrong: all need the advisor's review, no values changed | Claude | User | TODO (advisor then user) | Each documented question answered |
 | T-338 | R-099 Orchestrator page density rework: audit every panel at 1366x768 and phone, remove wasted space, reorder so the decision-critical blocks are above the fold, compact rows, consistent number formats, readable contrast and type scale | Claude | Claude review agent | IN REVIEW (built 6 Oct, `2156f26`: page height 2,225 to 1,225 px at 1366x768; two-column desk, risk meter, first-run tour; phone view still ~21px horizontal scroll width on the top bar: check on a real phone) | Measured: more data above the fold, no horizontal scroll, existing tests green |
 | T-339 | R-099 Athena pages density and readability rework (dashboard, personal trades, settings, news, chart, research, batch): same audit and rework | Claude | Claude review agent | IN REVIEW (built 6 Oct, `2156f26`: dense rail/tables, urgency-only colour tokens, purpose lines on 13 pages, one 24h IST format, empty states; open: research-rail caveat truncation A-11, Details disclosures, light-theme override untested) | Measured before/after screenshots; client tests green |
 | T-340 | R-099 Trade coach: stage-aware 'what to look at' guidance on every idea, approval card, position and pick (hover/tap/keyboard), editable plain-language content, a Learn mode toggle, before-you-take-it checklist and after-entry tracking guide; no accuracy claims, education only | Claude | Claude review agent | IN REVIEW (built 6 Oct, `2156f26`: Look-at strips, i-marks, Learn mode, before-you-take-it checklist, tracking guide, trading discipline popover; scanner/observed panels have how-to notes) | Every card field that matters has a coach tip; Learn mode off hides nothing important; tests green |

@@ -101,7 +101,7 @@ const FAST = {sound: {noncritical_min_gap_s: 1, same_key_s: 1}, events: {STOP_HI
     assert.match(cls, /fx-on fx-critical fx-flash/, 'position row flashes red: ' + cls);
     assert.match(await rowCls(page, '.alert-row[data-group-id="a-stop"]'), /fx-critical/);
     assert.equal(await page.locator('#fx-banner').isVisible(), true);
-    assert.match(await page.locator('#fx-banner').textContent(), /NIFTY 24500 CE: STOP HIT: exit now/);
+    assert.match(await page.locator('#fx-banner').textContent(), /NIFTY 24500 CE: Stop level reached: your plan says exit/);
     assert.equal((await osc(page)).length, 0, 'no sound before a user gesture');
     assert.match(await page.locator('#fx-banner').textContent(), /click Enable sound/);
     await page.screenshot({path: path.join(SHOTS, 'a-stop-before-enable.png')});
@@ -129,7 +129,7 @@ const FAST = {sound: {noncritical_min_gap_s: 1, same_key_s: 1}, events: {STOP_HI
     // 2 ── title flashes for CRITICAL while the tab is hidden ──
     await page.evaluate(() => { Object.defineProperty(document, 'hidden', {configurable: true, get: () => true}); document.dispatchEvent(new Event('visibilitychange')); });
     await sleep(200);
-    const t1 = await page.title(); assert.match(t1, /^\(!\) STOP HIT/, t1);
+    const t1 = await page.title(); assert.match(t1, /^\(!\) Stop level reached/, t1);
     const seen = new Set(); for (let i = 0; i < 12; i += 1) { seen.add((await page.title()).startsWith('(!)')); await sleep(250); }
     assert.equal(seen.size, 2, 'title alternates between the alert text and the normal title');
     await page.evaluate(() => { Object.defineProperty(document, 'hidden', {configurable: true, get: () => false}); document.dispatchEvent(new Event('visibilitychange')); });
@@ -145,7 +145,7 @@ const FAST = {sound: {noncritical_min_gap_s: 1, same_key_s: 1}, events: {STOP_HI
     S.alerts = [al('a-t1', 'TARGET_1_HIT')];
     await refresh(page);
     assert.match(await rowCls(page, 'tr.mon-row[data-key="p1"]'), /fx-good/);
-    assert.match(await page.locator('#fx-banner').textContent(), /T1 hit: consider booking \/ trailing/);
+    assert.match(await page.locator('#fx-banner').textContent(), /T1 reached: time for the exit you planned/);
     tones = (await osc(page)).slice(before);
     assert.deepEqual(tones.map(t => Math.round(t.f)), [784, 1047, 784, 1047], 'double chime');
     await page.screenshot({path: path.join(SHOTS, 'c-target-hit.png')});

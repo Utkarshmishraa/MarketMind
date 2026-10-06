@@ -27,7 +27,7 @@ test('each event maps to its severity, tone and banner', () => {
   assert.notDeepEqual(fx.TONES.stop, fx.TONES.double);   // stop and target sound different
   assert.equal(one([alert('STOP_HIT')]).repeat.every_s, 20);
   assert.equal(one([alert('STOP_HIT')]).repeat.times, 3);
-  assert.equal(one([alert('TARGET_1_HIT')]).text, 'NIFTY 24500 CE: T1 hit: consider booking / trailing');
+  assert.equal(one([alert('TARGET_1_HIT')]).text, 'NIFTY 24500 CE: T1 reached: time for the exit you planned (take profit or trail)');
 });
 test('unknown, info and non-held alerts make no effect; expired ideas are ignored', () => {
   assert.equal(effects([alert('PERSONAL_OPENED'), alert('IDEA_EXPIRED'), alert('SCANNER_NOTE')]).length, 0);
@@ -149,4 +149,9 @@ test('wiring: routes and allowlists carry both new files', () => {
   assert.match(api, /'alerts-fx'/);
   assert.match(api, /"\/alerts-fx\.css"/);
   assert.match(fs.readFileSync(path.join(dashboard, 'trade-alarm.js'), 'utf8'), /alerts-fx\.js/);
+});
+test('stop-related alert types use plan-framed wording, not an instruction', () => {
+  assert.equal(one([alert('STOP_HIT')]).text, 'NIFTY 24500 CE: Stop level reached: your plan says exit');
+  assert.match(one([alert('TRAILING_STOP_HIT')]).text, /Trailing stop reached: your plan says exit/);
+  assert.match(one([alert('LIMIT_LOSS_EXIT')]).text, /Daily loss limit reached: your plan says stop for the day/);
 });

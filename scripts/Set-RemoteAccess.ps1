@@ -85,9 +85,12 @@ function Select-OwnPortProxy($Entries) {
 # Commands as argument arrays (tests compare them; building them runs nothing).
 function Get-PortProxyAddArgs([string]$Address) { @('interface', 'portproxy', 'add', 'v4tov4', "listenaddress=$Address", "listenport=$ListenPort", 'connectaddress=127.0.0.1', "connectport=$GatewayPort") }
 function Get-PortProxyDeleteArgs([string]$Address) { @('interface', 'portproxy', 'delete', 'v4tov4', "listenaddress=$Address", "listenport=$ListenPort") }
+# Profile stays 'Any' on purpose: Windows often classifies the Tailscale interface as Public, so narrowing the profile
+# to Private/Domain could silently block the phone. The rule is instead bound to the Tailscale interface
+# (InterfaceAlias) plus the tailnet LocalAddress and the 100.64.0.0/10 RemoteAddress, so it matches nothing else.
 function Get-FirewallParams([string]$Address) {
   @{ Name = $RuleName; DisplayName = $RuleDisplay; Direction = 'Inbound'; Action = 'Allow'; Protocol = 'TCP'; LocalPort = $ListenPort
-     LocalAddress = $Address; RemoteAddress = $TailnetRange; Profile = 'Any'
+     LocalAddress = $Address; RemoteAddress = $TailnetRange; Profile = 'Any'; InterfaceAlias = 'Tailscale'
      Description = 'MarketMind T-304: phone access to the MIA login page over Tailscale only. Remove with Disable-Remote-Access.cmd.' }
 }
 function Get-ServeArgs { @('serve', '--bg', '--https=443', "http://127.0.0.1:$GatewayPort") }

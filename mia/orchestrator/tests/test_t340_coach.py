@@ -31,4 +31,6 @@ def test_content_is_versioned_and_disclaims_advice():
     content = json.loads((DASHBOARD / "coach-content.json").read_text(encoding="utf-8"))
     assert isinstance(content["version"], int)
     assert content["disclaimer"].startswith("Education, not advice")
+    assert "not a SEBI-registered investment adviser" in content["disclaimer"]
+    assert content["discipline"]["basics_title"] == "Before your first trade" and len(content["discipline"]["basics"]) >= 7
     assert set(content["stages"]) == {"WATCHING", "READY_TO_DECIDE", "ENTERED", "EXITING", "CLOSED"}

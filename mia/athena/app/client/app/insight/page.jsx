@@ -9,7 +9,7 @@ export default function InsightPage() {
     <main className="insight-embed-page">
       <PageHeader
         title="Market insights"
-        purpose="See where traders are positioned in index options (open interest, put/call). Start with the index and expiry selectors."
+        purpose="See where traders are positioned in index options (open interest, put/call). Open interest (OI) is contracts still open; put/call ratio (PCR) compares puts with calls. Start with the index and expiry selectors."
         meta="Option chain and OI workspace · market data from Kite via MIA (original remote Insight: System links → Insight original)"
         actions={<IconButton icon="external" label="Open Insight standalone" href={INSIGHT_URL} />}
       />

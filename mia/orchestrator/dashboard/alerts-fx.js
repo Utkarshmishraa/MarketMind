@@ -22,11 +22,11 @@
     sound: {default_volume: 0.7, noncritical_min_gap_s: 8, noncritical_per_5min: 6, same_key_s: 300},
     poll_seconds: {monitor: 15},
     events: {
-      STOP_HIT:           {severity: 'critical', sound: 'stop',     repeat: {every_s: 20, times: 3}, banner: true,  hold: true,  stopRelated: true, label: 'STOP HIT: exit now'},
+      STOP_HIT:           {severity: 'critical', sound: 'stop',     repeat: {every_s: 20, times: 3}, banner: true,  hold: true,  stopRelated: true, label: 'Stop level reached: your plan says exit'},
       STOP_APPROACHING:   {severity: 'warn',     sound: 'twotone',  banner: false, hold: false, stopRelated: true, label: 'Stop approaching'},
       EARLY_EXIT_WARNING: {severity: 'warn',     sound: 'consider', banner: false, hold: true,  stopRelated: true, label: 'Consider exiting before the stop'},
       TARGET_APPROACHING: {severity: 'good',     sound: 'rise',     banner: false, hold: false, label: 'Target approaching'},
-      TARGET_HIT:         {severity: 'good',     sound: 'double',   banner: true,  hold: true,  label: 'Target hit: consider booking / trailing'},
+      TARGET_HIT:         {severity: 'good',     sound: 'double',   banner: true,  hold: true,  label: 'Target reached: time for the exit you planned (take profit or trail)'},
       DAILY_LIMIT_NEAR:   {severity: 'critical', sound: 'twotone',  banner: true,  hold: true,  stopRelated: true, label: 'Daily loss limit near'},
       DAILY_LIMIT_HIT:    {severity: 'critical', sound: 'stop',     repeat: {every_s: 20, times: 3}, banner: true, hold: true, stopRelated: true, label: 'Daily loss limit reached'},
     },
@@ -37,6 +37,8 @@
       TARGET_HIT: 'TARGET_HIT', TARGET_REACHED: 'TARGET_HIT', DAILY_LIMIT_REACHED: 'DAILY_LIMIT_HIT', DAILY_LIMIT_NEAR: 'DAILY_LIMIT_NEAR',
     },
   };
+  // Per-alert-type wording for stop-related events that share the STOP_HIT effect. The exit is the user's own plan, never an instruction.
+  const TYPE_LABELS = {TRAILING_STOP_HIT: 'Trailing stop reached: your plan says exit', LIMIT_LOSS_EXIT: 'Daily loss limit reached: your plan says stop for the day'};
   const isObj = v => v && typeof v === 'object' && !Array.isArray(v);
   const merge = (a, b) => { const o = {...a}; for (const k of Object.keys(b || {})) o[k] = isObj(b[k]) && isObj(a[k]) ? merge(a[k], b[k]) : b[k]; return o; };
   const CONFIG = merge(DEFAULT_CONFIG, root.MIA_FX_CONFIG || {});
@@ -71,7 +73,7 @@
       const level = levelOf(type);
       out.push({id: str(a.event_id), event: ev, source: 'alert', symbol: str((row && row.name) || a.name || a.tradingsymbol || a.symbol || a.title),
         positionId: str(a.position_id), tradingsymbol: str(a.tradingsymbol || (row && row.tradingsymbol)), ageS, level,
-        dedupe: `${a.position_id || a.tradingsymbol || a.symbol}|${ev}`, detail: ev === 'TARGET_HIT' && level ? `T${level} hit: consider booking / trailing` : ''});
+        dedupe: `${a.position_id || a.tradingsymbol || a.symbol}|${ev}`, detail: ev === 'TARGET_HIT' && level ? `T${level} reached: time for the exit you planned (take profit or trail)` : '', label: TYPE_LABELS[type] || ''});
     }
     const ap = cfg.approach;
     for (const r of active) {
@@ -105,7 +107,7 @@
       if (!def) continue;
       const critical = def.severity === 'critical', isNew = !ctx.fired.has(e.id), fresh = e.ageS <= cfg.fresh_seconds;
       const eff = {id: e.id, event: e.event, severity: def.severity, symbol: e.symbol, positionId: e.positionId, tradingsymbol: e.tradingsymbol, source: e.source,
-        level: e.level || null, label: def.label, text: `${e.symbol ? e.symbol + ': ' : ''}${e.detail || def.label}`, banner: false, hold: Boolean(def.hold),
+        level: e.level || null, label: e.label || def.label, text: `${e.symbol ? e.symbol + ': ' : ''}${e.detail || e.label || def.label}`, banner: false, hold: Boolean(def.hold),
         visual: 'none', sound: null, repeat: null, period_ms: timing.period_ms, count: timing.count, dedupe: e.dedupe, why: [], isNew};
       out.push(eff);
       if (ctx.acked(e.id)) { eff.why.push('acknowledged'); continue; }

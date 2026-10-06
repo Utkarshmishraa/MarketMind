@@ -224,7 +224,7 @@ def _cause_invalidation(trade, bars, ctx):
     name = trade["underlying"] or "Underlying"
     word = "below" if usign > 0 else "above"
     return {"reason": f"{name} closed {_fmt(last.close)} {word} the invalidation level {_fmt(level)} "
-                      f"(5m bar {_hhmm(last.ts)}): the idea's premise is broken.",
+                      f"(5m bar {_hhmm(last.ts)}): the level your idea depended on has failed on a closed bar.",
             "evidence": {"underlying_close": last.close, "invalidation": level, "bar_time": last.ts.isoformat()}}
 
 
@@ -320,7 +320,7 @@ def _cause_time(trade, bars, ctx):
         return None
     left = round((last_exit - now).total_seconds() / 60, 1)
     return {"reason": f"{left:g} minutes to the last-exit time {cfg['last_exit'].strftime('%H:%M')}: do not carry the "
-                      f"trade past it by accident.",
+                      f"trade past it by accident (your broker may square off an MIS position for a fee).",
             "evidence": {"minutes_left": left, "last_exit_ist": cfg["last_exit"].strftime("%H:%M")}}
 
 
@@ -337,7 +337,8 @@ def _cause_near_stop(trade, bars, ctx):
     if not all(sign * (closes[i + 1] - closes[i]) < 0 for i in range(k)):
         return None
     pct = round(100 * distance / risk, 1)
-    return {"reason": f"Price {_fmt(price)} is {pct:g}% of the initial risk above the stop {_fmt(stop)} and the last {k} "
+    side = "above" if sign > 0 else "below"
+    return {"reason": f"Price {_fmt(price)} is {pct:g}% of the initial risk {side} the stop {_fmt(stop)} and the last {k} "
                       f"5m closes were all against you.",
             "evidence": {"price": price, "stop": stop, "distance_pct_of_risk": pct, "closes": closes,
                          "stop_near_seen": bool(ctx.get("stop_near_seen"))}}
@@ -459,7 +460,7 @@ def _file_alert(store, trade: dict, warning: dict, now: datetime, event_id: str)
     from orchestrator.inbox import ALERT_ONLY
     name = trade.get("name") or trade["key"]
     message = (f"{PREFIX}. Consider exiting {name} before the stop: {warning['reason']} "
-               f"(severity {warning['severity']}, R now {warning['r_now']:+.2f}). The rule stop is unchanged.")
+               f"(severity {warning['severity']}, R now {warning['r_now']:+.2f}). The rule stop is unchanged. This is a rule-based prompt, not a prediction.")
     payload = {"event_type": EVENT_TYPE, "cause": warning["id"], "severity": warning["severity"],
                "position_id": trade["key"] if trade["kind"] == "position" else None,
                "idea_id": trade["key"] if trade["kind"] == "idea" else None,

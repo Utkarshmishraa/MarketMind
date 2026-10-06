@@ -177,7 +177,7 @@ def pick_triggers(row: dict) -> list[str]:
     if entry is None or stop is None:
         return []
     side_word, away = ("above", "below") if buy else ("below", "above")
-    out = [f"If price trades {side_word} {_fmt(entry)} then the setup has triggered: stop {_fmt(stop)}"
+    out = [f"If a 5-minute bar closes {side_word} {_fmt(entry)} then the setup has triggered (a brief touch is not enough): stop {_fmt(stop)}"
            + (f", first target {_fmt(targets[0])}." if targets else ".")]
     if targets:
         out.append(f"If price reaches {_fmt(targets[0])} then target 1 is hit: the plan's first take-profit level.")
@@ -190,12 +190,12 @@ def scan_triggers(row: dict, direction: str) -> list[str]:
     out = []
     if direction == "RISING":
         if pdh is not None:
-            out.append(f"If price trades above PDH {_fmt(pdh)} then it is a breakout of yesterday's high.")
+            out.append(f"If a 5-minute bar closes above PDH {_fmt(pdh)} then it is a breakout of yesterday's high (a brief touch is not enough).")
         if pdc is not None:
             out.append(f"If price falls back below PDC {_fmt(pdc)} then the day's gain is gone.")
     else:
         if pdl is not None:
-            out.append(f"If price trades below PDL {_fmt(pdl)} then it is a breakdown of yesterday's low.")
+            out.append(f"If a 5-minute bar closes below PDL {_fmt(pdl)} then it is a breakdown of yesterday's low (a brief touch is not enough).")
         if pdc is not None:
             out.append(f"If price recovers above PDC {_fmt(pdc)} then the day's loss is gone.")
     return out
