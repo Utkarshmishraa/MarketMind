@@ -110,6 +110,8 @@ def test_flash_stop_converts_with_loss_recorded_only_when_trend_and_book_allow()
     assert event.type == "CONVERTED" and idea.horizon == "SHORT_TERM"
     assert event.detail["new_target"] == 355.8 and event.detail["flash_leg_return_pct"] == -5.95
     assert idea.realised_legs[0]["return_pct"] == -5.95
+    text = render(idea, event)   # 2026-10-07 desk review item 4: the converted card never invites holding as if intraday
+    assert "whether to hold" not in text and "POSITIONAL" in text and "do not carry it overnight" in text
     blocked = equity_idea()
     final = step_equity(blocked, bar(5, 330, 331, 324, 325, 1, day=date(2026, 9, 30), span=15), 15, prev, PARAMS,
                         can_convert=False)[0]
@@ -121,7 +123,7 @@ def test_new_idea_message_keeps_original_levels_after_conversion():
     idea = equity_idea()
     step_equity(idea, bar(5, 330, 331, 324, 325, 1, day=date(2026, 9, 30), span=15), 15, prev, PARAMS)
     text = render(idea, idea.events[0])
-    assert "Flash Trade (0-10 days)" in text and "₹357.15" in text
+    assert "Flash Trade (POSITIONAL 0-10 days, NOT intraday)" in text   # 2026-10-07 review item 4 label and "₹357.15" in text
 
 
 def test_review_reports_excursions_and_avoidable_failure_flags():
@@ -197,3 +199,10 @@ def test_test_mode_switch(tmp_path: Path, monkeypatch):
     monkeypatch.delenv("MIA_TEST_MODE")
     settings.write_text("test_mode:\n  enabled: false\n", encoding="utf-8")
     assert test_mode.status(path=settings, session_engine=Closed())["active"] is False
+
+
+def test_horizon_labels_say_intraday_or_positional():   # 2026-10-07 desk review item 4 (labels only)
+    from orchestrator.ideas.lifecycle import HORIZONS
+    assert "INTRADAY" in HORIZONS["OPTION"] and "no overnight carry" in HORIZONS["OPTION"]
+    assert all("POSITIONAL" in HORIZONS[k] and "NOT intraday" in HORIZONS[k] for k in ("FLASH", "SHORT_TERM"))
+    assert "expiry week" not in HORIZONS["OPTION"]

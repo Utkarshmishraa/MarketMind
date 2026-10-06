@@ -91,6 +91,8 @@
     for (const r of active) {
       if (r.closing) continue;
       if (r.quote_stale) {   // a stale quote is never trusted for approach logic, and the user is told that nothing is being watched (Q-009)
+        // 2026-10-07 desk review item 3: the STALE PRICE warning only while the market is open (input.marketOpen false = closed)
+        if (input.marketOpen === false) continue;
         const k = str(r.position_id || r.key), age = num(r.quote_age_seconds);
         out.push({id: `d:${k}:STALE`, event: 'QUOTE_STALE', source: 'derived', symbol: str(r.name || r.tradingsymbol), positionId: k, tradingsymbol: str(r.tradingsymbol),
           ageS: 0, dedupe: `${k}|QUOTE_STALE`, detail: `STALE PRICE${Number.isFinite(age) ? ` (${minutesText(age)} old)` : ' (age unknown)'}: stop and target are NOT being watched. Check the price yourself`});
@@ -177,7 +179,16 @@
     double:   [[784, 0, .14, 'sine'], [1047, .17, .3, 'sine'], [784, .6, .14, 'sine'], [1047, .77, .35, 'sine']],                  // short celebratory double chime
     tick:     [[1320, 0, .05, 'square']],
   };
-  const api = {CONFIG, DEFAULT_CONFIG, TONES, classify, plan, flashTiming, soundBudget, isLong, istDayOf};
+  // Banner tone (2026-10-07 desk review item 3): CRITICAL is URGENT; any warn item (STALE PRICE: stop and target not watched)
+  // is red DANGER, never a green NOTE; green only when every item is good news (target reached). Pure.
+  function bannerTone(items) {
+    const sev = !items.length ? '' : items.some(e => e.severity === 'critical') ? 'critical' : items.some(e => e.severity === 'warn') ? 'danger' : 'good';
+    const label = e => e.severity === 'critical' ? 'URGENT' : e.event === 'QUOTE_STALE' ? 'STALE PRICE' : e.severity === 'warn' ? 'WARNING' : 'NOTE';
+    return {sev, labels: items.map(label)};
+  }
+  // Session modes in which the market is closed (header badge from alert-acks.js); unknown counts as open (fail visible).
+  const marketOpenFor = mode => !['PRE_OPEN', 'CLOSED', 'HOLIDAY'].includes(String(mode || 'UNKNOWN'));
+  const api = {CONFIG, DEFAULT_CONFIG, TONES, classify, plan, flashTiming, soundBudget, isLong, istDayOf, bannerTone, marketOpenFor};
   if (typeof module === 'object' && module.exports) { module.exports = api; return; }
   if (typeof document === 'undefined') return;
 
@@ -244,7 +255,7 @@
 
   function ingest() {
     if (!monitor) return;
-    const effects = plan(classify({now: Date.now(), alerts: monitor.alerts || [], active: monitor.active || [], day: istDay()}), context());
+    const effects = plan(classify({now: Date.now(), alerts: monitor.alerts || [], active: monitor.active || [], day: istDay(), marketOpen: marketOpenFor(root.MIA_SESSION_MODE)}), context());
     const seen = new Set();
     for (const eff of effects) {
       seen.add(eff.id);
@@ -320,15 +331,16 @@
     const recs = [...live.values()].filter(r => r.eff.banner), items = recs.map(r => r.eff);
     const sig = items.map(e => e.id + (e.why.some(w => /audio/.test(w)) && !soundReady() ? '!' : '')).join('|');
     banner.hidden = !items.length;
-    banner.dataset.sev = items.some(e => e.severity === 'critical') ? 'critical' : items.length ? 'good' : '';
+    const tone = bannerTone(items);
+    banner.dataset.sev = tone.sev;
     banner.classList.toggle('fx-flash', banner.dataset.sev === 'critical' && recs.some(r => r.flashUntil > Date.now()) && !reduced());
     if (banner.dataset.sig === sig) return;
     banner.dataset.sig = sig;
     bannerList.replaceChildren();
-    for (const e of items) {
+    for (const [i, e] of items.entries()) {
       const line = el('div', `fx-banner-item fx-${e.severity}`), btn = el('button', 'btn fx-ack', 'Acknowledge');
       btn.type = 'button'; btn.dataset.fxId = e.id; btn.title = "Acknowledge: stops this row's highlight and sound (the alert stays in the feed)";
-      line.append(el('strong', 'fx-banner-label', e.severity === 'critical' ? 'URGENT' : 'NOTE'), el('span', 'fx-banner-text', e.text));
+      line.append(el('strong', 'fx-banner-label', tone.labels[i]), el('span', 'fx-banner-text', e.text));
       if (!soundReady() && e.sound !== null) line.append(el('span', 'fx-banner-note', 'Sound blocked: click Enable sound'));
       line.append(btn);
       bannerList.appendChild(line);

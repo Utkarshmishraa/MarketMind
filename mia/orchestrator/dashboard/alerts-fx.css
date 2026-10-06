@@ -25,12 +25,14 @@
   border: 2px solid rgb(var(--fx-good)); background: rgba(var(--fx-good), .14); color: inherit; }
 .fx-banner[hidden] { display: none; }
 .fx-banner[data-sev="critical"] { border-color: rgb(var(--fx-critical)); background: rgba(var(--fx-critical), .16); }
+/* a warn item (STALE PRICE: stop and target not watched) is red danger, never the green note style */
+.fx-banner[data-sev="danger"] { border-color: rgb(var(--fx-critical)); background: rgba(var(--fx-critical), .16); }
 .fx-banner.fx-flash { animation: fx-banner var(--fx-banner-period, 800ms) ease-in-out 6; }
 @keyframes fx-banner { 0%, 100% { background-color: rgba(var(--fx-critical), .14); } 50% { background-color: rgba(var(--fx-critical), .5); } }
 .fx-banner-list { display: flex; flex-direction: column; gap: 4px; flex: 1 1 320px; min-width: 0; }
 .fx-banner-item { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
 .fx-banner-label { font-size: 12px; letter-spacing: .06em; padding: 1px 8px; border-radius: 10px; background: rgb(var(--fx-good)); color: #04210f; }
-.fx-banner-item.fx-critical .fx-banner-label { background: rgb(var(--fx-critical)); color: #fff; }
+.fx-banner-item.fx-critical .fx-banner-label, .fx-banner-item.fx-warn .fx-banner-label { background: rgb(var(--fx-critical)); color: #fff; }
 .fx-banner-text { font-weight: 700; overflow-wrap: anywhere; }
 .fx-banner-note { font-size: 12px; opacity: .85; }
 .fx-ack, .fx-ack-all { cursor: pointer; }

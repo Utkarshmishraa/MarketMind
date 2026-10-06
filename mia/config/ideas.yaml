@@ -25,18 +25,18 @@ equity:
     ema_touch_pct: 1.0
     rsi_min: 45
     rsi_max: 70
-  flash:                      # Flash Trade, 0–10 sessions
+  flash:                      # Flash Trade, 0–10 sessions: POSITIONAL, not intraday (label only; not for an intraday-only desk)
     target_atr: 0.75
     min_target_pct: 2.5
     stop_atr: 1.5             # reward:risk is 0.5 — needs a >67% hit rate; calibrate before live use
     max_sessions: 10
-  short_term:                 # Short Term, 1–3 months
+  short_term:                 # Short Term, 1–3 months: POSITIONAL, not intraday (label only)
     resistance_buffer_atr: 0.35
     fallback_target_atr: 3.0
     max_sessions: 63
   convert_on_flash_stop: true # convert (with the flash loss recorded) only if the daily trend is intact
 
-options:
+options:                      # option cards are labelled INTRADAY: exit the same session, no overnight carry (labels only)
   opening_range_minutes: 30
   min_bar_volume_ratio: 3.0   # trigger 5m bar volume / mean of earlier bars in the session
   min_days_to_expiry: 7

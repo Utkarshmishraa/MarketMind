@@ -1,7 +1,7 @@
 """Notification text for idea events. Our own branding; replay events carry an explicit TEST label."""
 from __future__ import annotations
 
-from orchestrator.ideas.lifecycle import HORIZONS, Idea, IdeaEvent
+from orchestrator.ideas.lifecycle import HORIZONS, INTRADAY_EXIT_LINE, Idea, IdeaEvent
 from orchestrator.ideas.series import IST
 
 TEST_LABEL = "🧪 TEST / HISTORICAL REPLAY — not a live recommendation"
@@ -72,7 +72,7 @@ def _new_idea(idea: Idea, event: IdeaEvent) -> list[str]:
         c = idea.contract
         lines = ["RULE-MATCH (unproven): options setup — Market Inteli Assist",
                  f"If you buy: {c['label']} at {money(event.price)} (limit)",
-                 _if_reached(event.price, targets, stop)]
+                 _if_reached(event.price, targets, stop), INTRADAY_EXIT_LINE]
         lines += [f"🎯 Target {i}: {money(t)}" for i, t in enumerate(targets, 1)]
         lines += [f"🛑 Stop loss: {money(stop)}",
                   f"📄 Contract: {c['tradingsymbol']} · expiry {c['expiry_display']} · strike {c['strike_display']}"
@@ -122,12 +122,15 @@ def _staged(idea: Idea, event: IdeaEvent) -> list[str] | None:
         targets = d["targets"]
         verb = "at" if d.get("condition") == "at" else "above"
         lines = ["RULE-MATCH (unproven): staged options setup — Market Inteli Assist",
-                 f"If you buy: {c['label']} {verb} {money(event.price)} (limit)",
-                 _if_reached(event.price, targets, d["stop"])]
+                 (f"If you buy: {c['label']} at {money(event.price)} (limit)" if verb == "at" else
+                  f"If you buy: {c['label']} only if the premium trades above {money(event.price)} (stop-limit: trigger"
+                  f" {money(event.price)}, limit slightly above the trigger)"),
+                 _if_reached(event.price, targets, d["stop"]), INTRADAY_EXIT_LINE]
         lines += [f"🎯 Target {i}: {money(t)}" for i, t in enumerate(targets, 1)]
         lines += [f"🔴 Stoploss: {money(d['stop'])}"]
         if verb == "above":
-            lines.append("⏳ Wait for ENTRY — use LIMIT orders; the entry level counts as reached only if the premium trades through.")
+            lines.append("⏳ Wait for ENTRY: a plain limit buy above the current premium fills at once, before the trigger;"
+                         " the entry level counts as reached only if the premium trades through.")
         lines += [f"📄 {c['tradingsymbol']} · expiry {c['expiry_display']} · lot {c['lot_size']}",
                   f"Why: {' · '.join(d['reasons'])}"]
         return lines
@@ -209,7 +212,8 @@ def render(idea: Idea, event: IdeaEvent, test: bool = False) -> str:
                  "Revised levels:",
                  f"🎯 Updated target: {money(d['new_target'])}",
                  f"🛑 Updated stop loss: {money(d['new_stop'])}",
-                 f"Plan rule: the idea continues as {HORIZONS['SHORT_TERM']}. Your decision whether to hold."]
+                 f"Plan rule: the idea continues as {HORIZONS['SHORT_TERM']}. It is POSITIONAL: on an intraday-only"
+                 " desk exit by the session close and do not carry it overnight."]
     elif event.type == "STOP_TRAILED":
         why = ("Stop moved to cost" if d["reason"] == "STOP_TO_COST" else
                f"Premium made a new high of {money(d['peak'])}")

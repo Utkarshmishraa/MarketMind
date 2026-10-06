@@ -276,9 +276,9 @@ class AlertHistory:
             set_at, source = row["set_at"], row["source"]
         return {"value": value, "set_at": set_at, "source": source, **{k: cfg[k] for k in ("min", "max", "choices")},
                 "default": cfg["default"],
-                "rule": "A daily cap on ACTION / INFO alerts shown in the feed; further alerts are collapsed into one "
-                        "line and still recorded in the alert history. CRITICAL stop / exit alerts on taken trades are "
-                        "never capped. The alert budget's own limits still apply."}
+                "rule": "A daily cap on new-idea style ACTION / INFO alerts shown in the feed; further alerts are collapsed "
+                        "into one line and still recorded in the alert history. Alerts about your own open / taken trades "
+                        "(targets, trails, early-exit warnings, stops) are never capped. The alert budget's own limits still apply."}
 
     def set_cap(self, value: Any, source: str = "dashboard") -> dict:
         cfg = cap_config(self._config_path)

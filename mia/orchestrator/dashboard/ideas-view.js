@@ -749,7 +749,7 @@
   function identityText(idea) {
     const c = idea.contract;
     if (c) return `NFO:${c.tradingsymbol} · underlying ${c.underlying} · expiry ${c.expiry_display} · strike ${c.strike_display} · ${c.option_type} · lot ${c.lot_size}`;
-    return `NSE:${idea.symbol} · cash equity · ${idea.horizon === 'SHORT_TERM' ? 'Short Term (1-3 months)' : 'Flash Trade (0-10 days)'}`;
+    return `NSE:${idea.symbol} · cash equity · ${idea.horizon === 'SHORT_TERM' ? 'Short Term (POSITIONAL 1-3 months, NOT intraday)' : 'Flash Trade (POSITIONAL 0-10 days, NOT intraday)'}`;
   }
   function invalidationText(idea) {
     if (idea.kind === 'OPTION') {
@@ -757,7 +757,7 @@
       const initial = idea.events?.[0]?.detail?.stop ?? idea.stop;
       return `${idea.symbol} trading ${pe ? 'back above' : 'back below'} ${money(idea.underlying_invalidation)}, or the premium falling to the stop ${money(initial)}. After Target 1 the stop moves to cost; after Target 2 to Target 1.`;
     }
-    return `${idea.side === 'BUY' ? 'A trade below' : 'A trade above'} ${money(idea.stop)} (current stop). A flash trade converts to Short Term only while the daily trend holds; the flash loss is then recorded.`;
+    return `${idea.side === 'BUY' ? 'A trade below' : 'A trade above'} ${money(idea.stop)} (current stop). A flash trade converts to Short Term only while the daily trend holds; the flash loss is then recorded. POSITIONAL, not intraday: on an intraday-only desk exit by the session close.`;
   }
   const cardSig = idea => JSON.stringify([idea.status, idea.stored_status, idea.contract_state, idea.contract_reason,
     (idea.events || []).length, idea.events?.at(-1)?.event_id, idea.stop, idea.initial_stop, idea.stop_trailed, idea.levels_valid, idea.levels_issue, idea.targets, idea.approval, notified(idea), idea.score]);
@@ -2120,6 +2120,9 @@
   // R-101 per-user daily cap (header "Alerts/day", stored server-side by alert-acks.js): today's ACTION rows past the cap
   // collapse into one "N more alerts today (cap reached)" line. CRITICAL is never capped; info is already one summary line.
   const alertCap = () => { const v = window.MIA_ALERT_CAP?.value; return Number.isInteger(v) && v > 0 ? v : null; };
+  // 2026-10-07 desk review item 1: the cap never hides an alert about the user's OWN open / taken trade (target hit, trail,
+  // early-exit warning, stop): only new-idea style rows (no position, not a personal / tracked trade) count or collapse.
+  function capEligible(g) { const a = (g && g.latest) || {}; return !(a.position_id || a.category === 'PERSONAL_TRADE' || a.category === 'TRADE'); }
   window.addEventListener('mia-alert-cap', () => { if (alertsLoaded) renderAlerts(lastAlertList); });
   function renderAlerts(list) {
     lastAlertList = list;
@@ -2132,7 +2135,7 @@
     const info = [], byType = new Map(), top_ = [], capped = [];   // top_: {at, node}
     const cap = alertCap(), today = todayIst();
     const isToday = g => { try { return new Date(g.first).toLocaleDateString('en-CA', {timeZone: 'Asia/Kolkata'}) === today; } catch { return true; } };
-    const capSlots = new Set(groups.filter(g => g.tier === 'action' && isToday(g)).sort((x, y) => x.first - y.first).slice(0, cap ?? Infinity).map(g => g.id));
+    const capSlots = new Set(groups.filter(g => g.tier === 'action' && isToday(g) && capEligible(g)).sort((x, y) => x.first - y.first).slice(0, cap ?? Infinity).map(g => g.id));
     for (const g of groups) {
       let entry = alertRows.get(g.id);
       if (!entry) {
@@ -2147,7 +2150,7 @@
         const type = String(g.latest.event_type || '');
         if (!byType.has(type)) byType.set(type, []);
         byType.get(type).push({g, node: entry.node});
-      } else if (g.tier === 'action' && cap != null && isToday(g) && !capSlots.has(g.id)) capped.push({g, node: entry.node});
+      } else if (g.tier === 'action' && cap != null && isToday(g) && capEligible(g) && !capSlots.has(g.id)) capped.push({g, node: entry.node});
       else top_.push({at: g.first, node: entry.node});
     }
     const used = new Set();
@@ -2172,7 +2175,7 @@
     if (capped.length) {
       const n = events(capped);
       const node = summarise('cap', `${n} more alert${n === 1 ? '' : 's'} today (cap reached)`,
-        `Your daily cap of ${cap} alerts is reached: further ACTION alerts are collapsed here (expand to read them) and kept in the alert history. CRITICAL stop / exit alerts are never capped.`, capped);
+        `Your daily cap of ${cap} alerts is reached: further new-idea alerts are collapsed here (expand to read them) and kept in the alert history. Alerts about your own open / taken trades (targets, trails, early-exit warnings, stops) are never capped.`, capped);
       node.classList.add('alert-cap-line');
       top_.push({at: -Infinity, node});
     }

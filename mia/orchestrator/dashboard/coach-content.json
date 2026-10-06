@@ -237,7 +237,7 @@
     "basics_title": "Before your first trade",
     "basics": [
       "An option buyer can lose the whole premium. Most individual F&O traders lose money: SEBI's study of FY25 found about 91 percent did. This tool does not change those odds.",
-      "Order types: a limit order sets the price you accept; a market order takes whatever price is there, which can be bad when the spread is wide. Prefer limit orders on options.",
+      "Order types: a limit order sets the price you accept; a market order takes whatever price is there, which can be bad when the spread is wide. On options prefer a limit at about the current price; to buy only if the premium trades above a level, use a stop-limit (trigger at the level, limit slightly above it): a plain limit buy above the current price fills at once.",
       "MIS is an intraday product and your broker closes it near 3:20 to 3:25 pm (check your broker's time), usually with a fee (Zerodha: Rs 50 plus GST per square-off order). NRML keeps the position overnight and needs more care.",
       "A stop-loss order does not fix your exit price. In a gap or a fast market the exit can be worse than your stop.",
       "Margin: buying an option needs the premium in your account. Check the amount before you place the order.",

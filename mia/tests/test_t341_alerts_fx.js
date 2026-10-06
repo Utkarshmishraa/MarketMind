@@ -184,3 +184,18 @@ test('T-366: volume 0 is silence and the control says Muted (X4c)', () => {
   assert.match(src, /silent = prefs\.muted \|\| prefs\.volume <= 0/);
   assert.match(src, /silent \? 'Muted' : 'Sound on'/);
 });
+test('2026-10-07 desk review item 3: STALE PRICE banner is red danger, never a green NOTE, and only while the market is open', () => {
+  const row = {position_id: 'P9', key: 'P9', name: 'X CE', tradingsymbol: 'X', side: 'BUY', avg_price: 100, ltp: 91.5, stop: 90, targets: [112], quote_stale: true, quote_age_seconds: 900};
+  const blind = fx.plan(fx.classify({now: NOW, active: [row], marketOpen: true}), ctx());
+  const tone = fx.bannerTone(blind.filter(e => e.banner));
+  assert.equal(tone.sev, 'danger'); assert.deepEqual(tone.labels, ['STALE PRICE']);
+  assert.equal(fx.classify({now: NOW, active: [row], marketOpen: false}).length, 0);   // market closed: no stale banner
+  assert.equal(fx.classify({now: NOW, active: [], marketOpen: true}).length, 0);       // no open taken trade: nothing
+  for (const mode of ['PRE_OPEN', 'CLOSED', 'HOLIDAY']) assert.equal(fx.marketOpenFor(mode), false, mode);
+  for (const mode of ['LIVE', 'CLOSING', undefined]) assert.equal(fx.marketOpenFor(mode), true, String(mode));
+  assert.equal(fx.bannerTone([{severity: 'good', event: 'TARGET_HIT'}]).sev, 'good');
+  assert.equal(fx.bannerTone([{severity: 'critical', event: 'STOP_HIT'}, {severity: 'warn', event: 'QUOTE_STALE'}]).sev, 'critical');
+  const css = fs.readFileSync(path.join(dashboard, 'alerts-fx.css'), 'utf8');
+  assert.match(css, /\.fx-banner\[data-sev="danger"\] \{ border-color: rgb\(var\(--fx-critical\)\)/);
+  assert.match(css, /\.fx-banner-item\.fx-warn \.fx-banner-label \{ background: rgb\(var\(--fx-critical\)\)/);
+});

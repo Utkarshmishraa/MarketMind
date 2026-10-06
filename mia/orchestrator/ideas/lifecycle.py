@@ -9,8 +9,12 @@ from hashlib import sha256
 from orchestrator.ideas.equity import DailyContext, short_term_levels
 from orchestrator.ideas.series import Bar
 
-HORIZONS = {"FLASH": "Flash Trade (0-10 days)", "SHORT_TERM": "Short Term (1-3 months)",
-            "OPTION": "Options (until targets, stop or expiry week)"}
+# Labels only (2026-10-07 desk review item 4): the live desk is intraday-only with no overnight carry, so every label says
+# whether the idea family is intraday or positional. The rules behind each horizon are unchanged.
+HORIZONS = {"FLASH": "Flash Trade (POSITIONAL 0-10 days, NOT intraday)",
+            "SHORT_TERM": "Short Term (POSITIONAL 1-3 months, NOT intraday)",
+            "OPTION": "Options (INTRADAY: exit the same session, no overnight carry)"}
+INTRADAY_EXIT_LINE = "🕒 INTRADAY only: exit the same session by the close; no overnight carry."
 # Used only when a caller's params lack the key: the conservative rule the user chose (T-053, 5 Oct 2026).
 STOP_FIRST = "stop_first"
 TRAILING_MODES = {"off", "apply"}  # notify-only is deliberately unsupported: see config/ideas.yaml exits.trailing
