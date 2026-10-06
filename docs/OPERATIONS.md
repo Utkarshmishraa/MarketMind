@@ -823,7 +823,20 @@ MarketMind runs the same function (`Invoke-MmEnsureRegistrations` in `scripts/Ma
 | **MarketMind** | Launch + all registrations + the Morning Check verdict |
 | **MarketMind Update** | As before (outside market hours) |
 | **MarketMind Repair** | As before |
-| **MarketMind Tools** | Numbered menu: Morning Check, Study session (export/import), Phone access on/off, F&O ban list, Signal engine mode, Status, Build data, Fault drills. Also `MarketMind-Tools.cmd morning` etc. |
+| **MarketMind Tools** | Numbered menu: Morning Check, Study session (export/import), Phone access on/off, Remote access (Tailscale) on/off, F&O ban list, Signal engine mode, Status, Build data, Fault drills. Also `MarketMind-Tools.cmd morning` etc. |
 
 The older per-task icons are removed from the Desktop (only shortcuts pointing into this folder); their `.cmd` files stay in the repo
 and keep working.
+
+
+## Remote access over Tailscale (T-304, 6 Oct 2026; not a public IP)
+
+Use MIA from the phone anywhere (mobile data, another Wi-Fi) over a private Tailscale (WireGuard) network. There is no public IP and no router port forwarding: only devices signed in to YOUR Tailscale account can reach the PC.
+
+1. Install Tailscale on the PC (tailscale.com/download) and on the phone (App Store / Google Play); sign in with the SAME account on both.
+2. Run **MarketMind Tools > Remote access ON** (or `Enable-Remote-Access.cmd`; administrator once). It sets/keeps the same passcode as phone access.
+3. Open the printed address on the phone (`http://100.x.y.z:3000` or `http://<pc>.<tailnet>.ts.net:3000`) with Tailscale switched on.
+4. Plain HTTP is READ-ONLY on the phone (T-290). For read/write run `Enable-Remote-Access.cmd -Https` (uses `tailscale serve`; needs HTTPS certificates enabled in the Tailscale admin DNS page) and open `https://<pc>.<tailnet>.ts.net`.
+5. **Remote access OFF** (`Disable-Remote-Access.cmd`) removes only the Tailscale port proxy, its own firewall rule (`MarketMind-RemoteAccess`, TCP 3000 from 100.64.0.0/10 only), its own `tailscale serve` and its own hosts; home Wi-Fi phone access is untouched.
+
+Notes: without Tailscale installed and signed in the script prints these steps and changes nothing. Running Enable Phone Access resets the allowed hosts (and its proxy cleanup removes any `:3000 -> 127.0.0.1:3001` proxy): run Enable Remote Access again afterwards. Never use `tailscale funnel` (it publishes to the internet). Rationale: `docs/designs/T-304-remote-access.md`.

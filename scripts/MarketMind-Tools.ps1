@@ -1,7 +1,7 @@
 #Requires -Version 5.1
 <#
   MarketMind Tools (T-343): ONE menu for every small operation, so the desktop needs one icon instead of a dozen.
-  Interactive: numbered choices.   Direct: MarketMind-Tools.ps1 -Name morning|study|export|import|phone-on|phone-off|ban-list|engine|status|data|drills
+  Interactive: numbered choices.   Direct: MarketMind-Tools.ps1 -Name morning|study|export|import|phone-on|phone-off|remote-on|remote-off|ban-list|engine|status|data|drills
   Each entry just runs the existing launcher .cmd of the repo root (they keep working on their own).  -List prints the table.
 #>
 [CmdletBinding()]
@@ -16,6 +16,8 @@ $tools = @(
   @('import',    'Import a session file from another machine',                   'Import-MarketMind-Session.cmd'),
   @('phone-on',  'Phone access ON (home Wi-Fi, login required)',                 'Enable-Phone-Access.cmd'),
   @('phone-off', 'Phone access OFF',                                             'Disable-Phone-Access.cmd'),
+  @('remote-on', 'Remote access ON (anywhere, private Tailscale, login required)', 'Enable-Remote-Access.cmd'),
+  @('remote-off','Remote access OFF',                                             'Disable-Remote-Access.cmd'),
   @('ban-list',  'Load F&O ban list',                                            'Load-FNO-Ban-List.cmd'),
   @('engine',    'Signal engine mode (observe / submit)',                        'Signal-Engine-Mode.cmd'),
   @('status',    'Status (role, release, services, timers, disk; read-only)',    'Status-MarketMind.cmd'),
