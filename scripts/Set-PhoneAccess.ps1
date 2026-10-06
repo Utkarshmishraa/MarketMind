@@ -5,12 +5,15 @@
   only, behind a login screen. Enable-LAN-Access.cmd (= Enable-Phone-Access.cmd) runs this script;
   Disable-LAN-Access.cmd (= Disable-Phone-Access.cmd) runs it with -Disable.
 
+  Mode:    detects WSL networking (.wslconfig networkingMode + whether WSL holds the LAN address). MIRRORED: no
+           port proxy; the gateway listens on <LAN IP>:3010 inside WSL (URL http://<LAN IP>:3010); Windows Firewall
+           rule + Hyper-V firewall rule (WSL VM, TCP 3010, Private, local subnet or device list). NAT: the port proxy path below.
   Enable:  passcode (stored only as a salted hash inside WSL); this PC's Wi-Fi/Ethernet address (Private network
            only); MIA LAN gateway on; Windows port proxy <LAN IP>:3000 -> gateway :3001; firewall rule TCP 3000,
            Private profile, local subnet (or only the devices listed with -AllowDevice). Then it TESTS every layer
            from this PC and prints PASS/FAIL per layer. If Windows cannot reach WSL's 127.0.0.1 it falls back to the
            WSL VM address (changes when WSL restarts: run Enable again).
-  Disable: removes the port proxy, the firewall rule, switches LAN access off in MIA and verifies it is closed.
+  Disable: removes the port proxy, the firewall rule, the Hyper-V firewall rule (mirrored), switches LAN access off in MIA and verifies it is closed.
   Devices: -ListDevices / -AllowDevice <ip> / -RevokeDevice <ip> / -ManageDevices (menu). The list lives in
            %ProgramData%\MarketMind\lan-devices.json. Empty list = whole local subnet (passcode still required).
 
@@ -26,6 +29,7 @@ $RuleName = 'MarketMind-PhoneAccess'
 $RuleDisplay = 'MarketMind LAN access (TCP 3000, home network only)'
 $ListenPort = 3000
 $GatewayPort = 3001
+$MirroredPort = 3010   # T-380: the gateway's own LAN port under WSL mirrored networking (host :3000 is shared with WSL)
 $DeviceFile = Join-Path $env:ProgramData 'MarketMind\lan-devices.json'
 $ReadOnlyLine = 'READ-ONLY: viewing only; approve/skip/settings writes are refused (HTTP 403) until HTTPS exists.'
 
@@ -73,7 +77,7 @@ function Select-OwnPortProxy($Entries) {
     })
 }
 
-function Get-PhoneUrl([string]$Address) { "http://${Address}:$ListenPort" }
+function Get-PhoneUrl([string]$Address, [int]$Port = $ListenPort) { "http://${Address}:$Port" }
 
 # .wslconfig text -> networkingMode (nat|mirrored|...) and localhostForwarding (true/false/'' = default true).
 function ConvertFrom-WslConfig([string]$Text) {
@@ -121,6 +125,76 @@ function Resolve-LanLayerF([bool]$FPassed, [bool]$AllOthersPass) {
   return $false
 }
 
+# -- T-380 mirrored networking (docs/designs/T-380-mirrored-mode.md) ---------------------------------------------
+# Under networkingMode=mirrored WSL shares the Windows LAN address AND port space: WSL's Next.js on 127.0.0.1:3000
+# shadows a Windows port proxy on <LAN IP>:3000 (5070 Ti, 7 Oct: proxy rows present, nothing answers). So the gateway
+# listens on <LAN IP>:3010 itself and the LAN port proxy is removed. Inbound LAN traffic to WSL is then
+# filtered by the Windows Firewall AND the Hyper-V firewall (WSL VM creator id below), so both get a rule scoped to
+# the Private profile, the LAN address, TCP 3010 and the local subnet (or the device list).
+$WslVmCreatorId = '{40E0AC32-46A5-438A-A0B2-2B479E8F2E90}'
+$HyperVRuleName = 'MarketMind-PhoneAccess-HyperV'
+$HyperVRuleDisplay = 'MarketMind LAN access into WSL (TCP 3010, home network only)'
+
+# Effective mode from facts, never guessed: .wslconfig says what is configured, `hostname -I` inside WSL says what
+# runs (mirrored = WSL holds the Windows LAN address). Configured-but-not-running = 'pending' (needs wsl --shutdown).
+function Resolve-WslNetMode([string]$ConfiguredMode, [string[]]$WslAddresses, [string]$LanAddress) {
+  $cfg = "$ConfiguredMode".ToLower(); if (-not $cfg) { $cfg = 'nat' }
+  $holds = [bool]($LanAddress -and (@($WslAddresses | ForEach-Object { "$_".Trim() }) -contains $LanAddress))
+  $mode = if ($holds) { 'mirrored' } else { 'nat' }
+  $note = if ($holds -and $cfg -eq 'mirrored') { "mirrored networking active: WSL holds $LanAddress (no port proxy; Hyper-V firewall rule)" }
+          elseif ($holds) { "WSL holds the Windows address $LanAddress although .wslconfig says '$cfg': treated as mirrored" }
+          elseif ($cfg -eq 'mirrored') { ".wslconfig says mirrored but WSL does not hold $LanAddress yet (run: wsl --shutdown, then start MarketMind): using the NAT path for now" }
+          else { "NAT networking ('$cfg'): Windows port proxy <LAN IP>:3000 -> gateway :3001" }
+  [pscustomobject]@{ Mode = $mode; Configured = $cfg; Pending = [bool]($cfg -eq 'mirrored' -and -not $holds); Note = $note }
+}
+
+# `wsl --version` prints UTF-16 text; first line "WSL version: 2.x.y.z" (language-neutral: first dotted number).
+function ConvertFrom-WslVersion([string]$Text) {
+  $clean = "$Text" -replace "`0", ''
+  if ($clean -match '(\d+\.\d+\.\d+(\.\d+)?)') { return $Matches[1] }
+  return ''
+}
+
+# 192.168.1.14 + 24 -> 192.168.1.0/24 (Hyper-V rules take addresses/subnets, not the 'LocalSubnet' keyword).
+function Get-LanSubnet([string]$Address, [int]$PrefixLength) {
+  if (-not (Test-PrivateIPv4 $Address) -or $PrefixLength -lt 8 -or $PrefixLength -gt 32) { return '' }
+  $b = ([Net.IPAddress]::Parse($Address)).GetAddressBytes()
+  [Array]::Reverse($b); $n = [BitConverter]::ToUInt32($b, 0)
+  $mask = if ($PrefixLength -eq 32) { [uint32]::MaxValue } else { [uint32]([uint32]::MaxValue - ([math]::Pow(2, 32 - $PrefixLength) - 1)) }
+  $net = [BitConverter]::GetBytes([uint32]($n -band $mask)); [Array]::Reverse($net)
+  "$(([Net.IPAddress]$net).ToString())/$PrefixLength"
+}
+
+# Hyper-V rule remote scope: the device list, else the LAN subnet. Never 'Any'; empty when nothing safe is known.
+function Get-HyperVRemoteAddress([string[]]$Devices, [string]$Subnet) {
+  $list = @($Devices | Where-Object { $_ -and (Test-PrivateIPv4 $_) })
+  if ($list.Count) { return $list }
+  if ($Subnet -match '^(\d{1,3}(\.\d{1,3}){3})/(\d+)$' -and (Test-PrivateIPv4 $Matches[1]) -and [int]$Matches[3] -ge 16) { return @($Subnet) }
+  return @()
+}
+
+# Parameters for New-NetFirewallHyperVRule (documented cmdlet; Microsoft Learn hyper-v-firewall). Built without side effects.
+function Get-HyperVRuleParams([string]$LanAddress, [string[]]$Remote) {
+  Assert-SafeBindAddress $LanAddress
+  if (@($Remote).Count -eq 0) { throw 'Refusing a Hyper-V rule without a local-subnet or device scope.' }
+  @{ Name = $HyperVRuleName; DisplayName = $HyperVRuleDisplay; Direction = 'Inbound'; Action = 'Allow'; VMCreatorId = $WslVmCreatorId
+     Protocol = 'TCP'; LocalPorts = "$MirroredPort"; LocalAddresses = $LanAddress; RemoteAddresses = @($Remote); Profiles = 'Private' }
+}
+
+# Layer g: this PC cannot judge LAN reachability; the exact lines to run on the other device and the likeliest causes.
+function Get-OtherDeviceTest([string]$LanAddress, [int]$Port = $ListenPort) {
+  $ListenPort = $Port
+  @(
+    "On the phone: open http://${LanAddress}:$ListenPort/login (expect the MarketMind login page)",
+    "Other Windows PC (PowerShell): Test-NetConnection $LanAddress -Port $ListenPort   (expect TcpTestSucceeded : True)",
+    "Other PC (any shell):          curl -I http://${LanAddress}:$ListenPort/login   (expect HTTP/1.1 200)",
+    'If it fails, the 3 likeliest causes:',
+    '  1. Router Wi-Fi "AP/client isolation" (or a guest network): devices cannot see each other; switch it off in the router.',
+    "  2. Hyper-V firewall rule missing ('$HyperVRuleName'): run MarketMind Tools > lan-on again (as administrator).",
+    '  3. Windows calls this Wi-Fi Public: Settings > Network & internet > Wi-Fi > (network) > Private, then lan-on again.'
+  )
+}
+
 # Ordered layer results -> plain-language verdict lines. Each result: Id, Name, Pass ($true/$false/$null=skipped), Fix.
 function Get-LanVerdict($Results) {
   $failed = @($Results | Where-Object { $_.Pass -eq $false })
@@ -151,6 +225,23 @@ function Invoke-WslRoot([string]$Command, [string]$StdinText = $null) {
 $WebAccess = '. /etc/mia/mia.conf && bash "$APP_DIR/scripts/web-access.sh"'
 
 function Get-OwnPortProxies { Select-OwnPortProxy (ConvertFrom-PortProxyTable (& netsh.exe interface portproxy show v4tov4)) }
+function Remove-OwnLanPortProxies { foreach ($p in @(Get-OwnPortProxies)) { & netsh.exe interface portproxy delete v4tov4 listenaddress=$($p.ListenAddress) listenport=$($p.ListenPort) | Out-Null; "$($p.ListenAddress):$($p.ListenPort)" } }
+
+# T-380 mirrored: Hyper-V firewall rule through the documented cmdlets only (administrator). Returns a status text.
+function Test-HyperVFirewallCmdlets { [bool](Get-Command New-NetFirewallHyperVRule -ErrorAction SilentlyContinue) }
+function Set-OwnHyperVRule([string]$LanAddress, [string[]]$Remote) {
+  if (-not (Test-HyperVFirewallCmdlets)) { return 'Hyper-V firewall cmdlets are not available on this Windows (needs Windows 11 22H2+): nothing to add' }
+  $params = Get-HyperVRuleParams $LanAddress $Remote
+  if (Get-NetFirewallHyperVRule -Name $HyperVRuleName -ErrorAction SilentlyContinue) { Remove-NetFirewallHyperVRule -Name $HyperVRuleName }
+  New-NetFirewallHyperVRule @params | Out-Null
+  "Hyper-V rule '$HyperVRuleName' (WSL, TCP $MirroredPort, $LanAddress, Private, from $(@($Remote) -join ', '))"
+}
+function Remove-OwnHyperVRule {
+  if (-not (Test-HyperVFirewallCmdlets)) { return 'no Hyper-V firewall on this Windows' }
+  if (Get-NetFirewallHyperVRule -Name $HyperVRuleName -ErrorAction SilentlyContinue) { Remove-NetFirewallHyperVRule -Name $HyperVRuleName; return "removed Hyper-V rule '$HyperVRuleName'" }
+  'no Hyper-V rule'
+}
+function Get-WslAddresses { @(((& wsl.exe -d $Distro -- hostname -I 2>$null) -join ' ') -split '\s+' | Where-Object { $_ }) }
 
 function Get-LanCandidates {
   foreach ($cfg in Get-NetIPConfiguration -ErrorAction SilentlyContinue) {
@@ -160,7 +251,7 @@ function Get-LanCandidates {
       [pscustomobject]@{
         InterfaceAlias = $cfg.InterfaceAlias; Address = $addr.IPAddress; Category = "$($netProfile.NetworkCategory)"
         Metric = [int]((Get-NetIPInterface -InterfaceIndex $cfg.InterfaceIndex -AddressFamily IPv4 -ErrorAction SilentlyContinue).InterfaceMetric)
-        HasGateway = [bool]$cfg.IPv4DefaultGateway; Network = "$($netProfile.Name)"
+        HasGateway = [bool]$cfg.IPv4DefaultGateway; Network = "$($netProfile.Name)"; PrefixLength = [int]$addr.PrefixLength
       }
     }
   }
@@ -196,7 +287,7 @@ function Write-DeviceList([string[]]$Devices) {
 }
 
 # Every layer of the path, tested from this PC. Read-only. Returns ordered results (Id, Name, Pass, Detail, Fix).
-function Invoke-LanSelfTest([string]$LanAddress, [string]$ConnectAddress = '127.0.0.1') {
+function Invoke-LanSelfTest([string]$LanAddress, [string]$ConnectAddress = '127.0.0.1', [switch]$Mirrored) {
   $res = New-Object System.Collections.ArrayList
   function Add-R($id, $name, $pass, $detail, $fix) { [void]$res.Add([pscustomobject]@{ Id = $id; Name = $name; Pass = $pass; Detail = $detail; Fix = $fix }) }
   $st = Invoke-WslRoot "$WebAccess selftest"
@@ -204,28 +295,49 @@ function Invoke-LanSelfTest([string]$LanAddress, [string]$ConnectAddress = '127.
   $gw = if ($st.out -match 'gateway-http:\s*(\d+)') { [int]$Matches[1] } else { 0 }
   Add-R 'a' 'mia-lan-gateway service inside WSL' ($unit -eq 'active') "systemctl is-active: $unit" 'run Enable LAN Access again; if it repeats: wsl -u root journalctl -u mia-lan-gateway -n 50'
   Add-R 'b' 'gateway answers on 127.0.0.1:3001 inside WSL' ($gw -gt 0) "HTTP $gw" 'the gateway is not listening: Repair MarketMind, or check journalctl -u mia-lan-gateway / mia-client'
-  $c = Get-HttpStatus "http://${ConnectAddress}:$GatewayPort/login"
-  Add-R 'c' "Windows reaches the gateway at ${ConnectAddress}:$GatewayPort" ($c.Code -gt 0) "HTTP $($c.Code) (403 'not an allowed LAN host' is fine here)" 'run Enable LAN Access again: it switches to the WSL VM address automatically'
-  $proxy = @(Get-OwnPortProxies | Where-Object { $_.ListenAddress -eq $LanAddress -and $_.ConnectAddress -eq $ConnectAddress })
-  $svc = Get-Service iphlpsvc -ErrorAction SilentlyContinue
-  $dOk = ($proxy.Count -gt 0) -and $svc -and $svc.Status -eq 'Running'
-  Add-R 'd' 'Windows port proxy + IP Helper service' $dOk "proxy rows: $($proxy.Count); IP Helper: $(if ($svc) { $svc.Status } else { 'missing' })" 'run Enable LAN Access again (it re-creates the proxy and starts IP Helper)'
+  if ($Mirrored) {
+    # T-380 mirrored: the gateway itself listens on <LAN IP>:3000 inside WSL; no Windows port proxy may hold that port.
+    $lanHttp = if ($st.out -match 'gateway-lan-http:\s*(\d+)') { [int]$Matches[1] } else { 0 }
+    $bindIp = if ($st.out -match 'gateway-bind:\s*(\S+)') { $Matches[1] } else { '' }
+    $bindPort = if ($st.out -match 'gateway-bind-port:\s*(\d+)') { $Matches[1] } else { '' }
+    $cOk = ($bindIp -eq $LanAddress) -and ($bindPort -eq "$MirroredPort") -and ($lanHttp -gt 0)
+    Add-R 'c' "gateway listens on ${LanAddress}:$MirroredPort inside WSL (mirrored networking)" $cOk "bind: $bindIp`:$bindPort; HTTP from inside WSL: $lanHttp" 'run Enable LAN Access again (it sets the gateway to the LAN address); if it repeats: wsl -u root journalctl -u mia-lan-gateway -n 50'
+    $proxy = @(Get-OwnPortProxies | Where-Object { $_.ListenAddress -eq $LanAddress })
+    $hv = $null; $hvDetail = 'Hyper-V firewall cmdlets not available on this Windows'
+    if (Get-Command Get-NetFirewallHyperVRule -ErrorAction SilentlyContinue) {
+      $hv = @(Get-NetFirewallHyperVRule -Name $HyperVRuleName -ErrorAction SilentlyContinue)
+      $hvDetail = if ($hv.Count) { "rule '$HyperVRuleName' enabled: $($hv[0].Enabled); local: $(@($hv[0].LocalAddresses) -join ','):$(@($hv[0].LocalPorts) -join ','); remote: $(@($hv[0].RemoteAddresses) -join ',')" } else { "no rule '$HyperVRuleName'" }
+    }
+    $dOk = ($proxy.Count -eq 0) -and $hv -and $hv.Count -gt 0 -and ("$($hv[0].Enabled)" -eq 'True')
+    Add-R 'd' "Hyper-V firewall lets TCP $MirroredPort into WSL; no port proxy on the LAN address" $dOk "$hvDetail; own port proxy rows on ${LanAddress}: $($proxy.Count)" 'run Enable LAN Access again as administrator (it removes the proxy and adds the Hyper-V rule)'
+  } else {
+    $c = Get-HttpStatus "http://${ConnectAddress}:$GatewayPort/login"
+    Add-R 'c' "Windows reaches the gateway at ${ConnectAddress}:$GatewayPort" ($c.Code -gt 0) "HTTP $($c.Code) (403 'not an allowed LAN host' is fine here)" 'run Enable LAN Access again: it switches to the WSL VM address automatically'
+    $proxy = @(Get-OwnPortProxies | Where-Object { $_.ListenAddress -eq $LanAddress -and $_.ConnectAddress -eq $ConnectAddress })
+    $svc = Get-Service iphlpsvc -ErrorAction SilentlyContinue
+    $dOk = ($proxy.Count -gt 0) -and $svc -and $svc.Status -eq 'Running'
+    Add-R 'd' 'Windows port proxy + IP Helper service' $dOk "proxy rows: $($proxy.Count); IP Helper: $(if ($svc) { $svc.Status } else { 'missing' })" 'run Enable LAN Access again (it re-creates the proxy and starts IP Helper)'
+  }
   $rule = Get-NetFirewallRule -Name $RuleName -ErrorAction SilentlyContinue
   $eOk = $false; $eDetail = 'no rule'
   if ($rule) {
     $netProfile = (Get-LanCandidates | Where-Object Address -eq $LanAddress | Select-Object -First 1).Category
     $addr = ($rule | Get-NetFirewallAddressFilter).RemoteAddress -join ','
-    $eOk = ("$($rule.Enabled)" -eq 'True') -and ("$($rule.Profile)" -match 'Private') -and ($netProfile -eq 'Private')
-    $eDetail = "enabled: $($rule.Enabled); rule profile: $($rule.Profile); network profile: $netProfile; allowed: $addr"
+    $rulePort = (($rule | Get-NetFirewallPortFilter).LocalPort -join ',')
+    $wantPort = if ($Mirrored) { "$MirroredPort" } else { "$ListenPort" }
+    $eOk = ($rulePort -eq $wantPort) -and ("$($rule.Enabled)" -eq 'True') -and ("$($rule.Profile)" -match 'Private') -and ($netProfile -eq 'Private')
+    $eDetail = "port: $rulePort (want $wantPort); enabled: $($rule.Enabled); rule profile: $($rule.Profile); network profile: $netProfile; allowed: $addr"
   }
   Add-R 'e' 'Windows Firewall rule (Private profile)' $eOk $eDetail 'set the Wi-Fi to Private (Settings > Network & internet > Wi-Fi > Private network) and run Enable LAN Access again'
-  $f = Get-HttpStatus "http://${LanAddress}:$ListenPort/login"
+  $pubPort = if ($Mirrored) { $MirroredPort } else { $ListenPort }
+  $f = Get-HttpStatus "http://${LanAddress}:$pubPort/login"
   $fOk = ($f.Code -eq 200)
-  $api = Get-HttpStatus "http://${LanAddress}:$ListenPort/api/orchestrator/health"
+  $api = Get-HttpStatus "http://${LanAddress}:$pubPort/api/orchestrator/health"
   $apiOk = $api.Code -in 303, 307, 401, 403
   $fPass = Resolve-LanLayerF ([bool]($fOk -and $apiOk)) (@($res | Where-Object { $_.Pass -ne $true }).Count -eq 0)
   $fNote = ''; if ($null -eq $fPass) { $fNote = '; cannot judge from this PC (a PC often cannot open its own LAN address): test from another device' }
-  Add-R 'f' "this PC opens http://${LanAddress}:$ListenPort/login" $fPass "login: HTTP $($f.Code); /api without login: HTTP $($api.Code) (expect 303/401/403); X-MIA-Access: $($f.Access)$fNote" 'layers a-e decide this one: fix the first failed layer above'
+  Add-R 'f' "this PC opens http://${LanAddress}:$pubPort/login" $fPass "login: HTTP $($f.Code); /api without login: HTTP $($api.Code) (expect 303/401/403); X-MIA-Access: $($f.Access)$fNote" 'layers a-e decide this one: fix the first failed layer above'
+  Add-R 'g' 'test from the other device (this PC cannot judge it)' $null ((Get-OtherDeviceTest $LanAddress $pubPort)[1..2] -join ' | ') ((Get-OtherDeviceTest $LanAddress $pubPort)[3..6] -join ' ')
   return $res
 }
 
@@ -267,6 +379,11 @@ function Update-FirewallDevices([string[]]$Devices) {
     Set-NetFirewallRule -Name $RuleName -RemoteAddress $remote
     Ok "firewall rule now allows: $($remote -join ', ')"
   } else { Ok "saved; applied the next time LAN access is switched on (allowed: $($remote -join ', '))" }
+  if ((Test-HyperVFirewallCmdlets) -and (Get-NetFirewallHyperVRule -Name $HyperVRuleName -ErrorAction SilentlyContinue)) {
+    $lanNow = Select-LanCandidate (Get-LanCandidates)
+    $hvRemote = if ($lanNow) { Get-HyperVRemoteAddress $Devices (Get-LanSubnet $lanNow.Address $lanNow.PrefixLength) } else { @(Get-HyperVRemoteAddress $Devices '') }
+    if (@($hvRemote).Count) { Set-NetFirewallHyperVRule -Name $HyperVRuleName -RemoteAddresses $hvRemote; Ok "Hyper-V rule now allows: $($hvRemote -join ', ')" }
+  }
 }
 
 # -- devices (T-380) ---------------------------------------------------------------------------------------------
@@ -312,11 +429,14 @@ try {
     if ($own.Count -eq 0) { Ok 'none' } else { foreach ($p in $own) { & netsh.exe interface portproxy delete v4tov4 listenaddress=$($p.ListenAddress) listenport=$($p.ListenPort) | Out-Null; Ok "removed $($p.ListenAddress):$($p.ListenPort)" } }
     Step 'Windows Firewall'
     if (Get-NetFirewallRule -Name $RuleName -ErrorAction SilentlyContinue) { Remove-NetFirewallRule -Name $RuleName; Ok "removed rule '$RuleName'" } else { Ok 'no rule' }
+    Step 'Hyper-V firewall (WSL mirrored networking)'
+    Ok (Remove-OwnHyperVRule)
     Step 'MIA (inside WSL)'
     $r = Invoke-WslRoot "$WebAccess disable"
     if ($r.code -ne 0) { Note "MIA did not confirm: $($r.out)" } else { Ok ($r.out -split "`n" | Select-Object -Last 1) }
     Step 'Verify it is closed'
     $left = @(Get-OwnPortProxies).Count; $ruleLeft = [bool](Get-NetFirewallRule -Name $RuleName -ErrorAction SilentlyContinue)
+    if ((Test-HyperVFirewallCmdlets) -and (Get-NetFirewallHyperVRule -Name $HyperVRuleName -ErrorAction SilentlyContinue)) { $ruleLeft = $true; Note 'Hyper-V rule still present' }
     $lan = Select-LanCandidate (Get-LanCandidates)
     $code = if ($lan) { (Get-HttpStatus "http://$($lan.Address):$ListenPort/login").Code } else { 0 }
     $st = Invoke-WslRoot "$WebAccess selftest"
@@ -368,14 +488,37 @@ try {
 
   Confirm-RestartDuringMarket
 
+  Step 'WSL networking mode (.wslconfig + the addresses WSL holds)'
+  $wslNet = Get-WslNetworkState
+  $wslVer = ConvertFrom-WslVersion ((& wsl.exe --version 2>$null) | Out-String)
+  $netMode = Resolve-WslNetMode $wslNet.NetworkingMode (Get-WslAddresses) $lan.Address
+  $isMirrored = $netMode.Mode -eq 'mirrored'
+  Ok "WSL $(if ($wslVer) { $wslVer } else { '(version unknown)' }); .wslconfig networkingMode=$($netMode.Configured)"
+  if ($netMode.Pending) { Note $netMode.Note } else { Ok $netMode.Note }
+  if ($isMirrored) {
+    $hasMirror = (Invoke-WslRoot '. /etc/mia/mia.conf && grep -q -- "--bind-port" "$APP_DIR/scripts/web-access.sh"').code -eq 0
+    if (-not $hasMirror) { Stop-WithError 'WSL uses mirrored networking but the installed MIA cannot listen on the LAN address yet. Run "Update MarketMind" first (outside market hours), then this again.' }
+  }
+
+  if ($isMirrored) {
+    # The gateway takes <LAN IP>:3000 itself, so a Windows port proxy must not hold that address/port first.
+    Step 'Windows port proxy (not used with mirrored networking)'
+    $gone = @(Remove-OwnLanPortProxies)
+    if ($gone.Count) { Ok "removed $($gone -join ', ')" } else { Ok 'none' }
+    Step "MIA (inside WSL): gateway on $($lan.Address):$MirroredPort, allow this address, restart the web client"
+    Assert-SafeBindAddress $lan.Address
+    $r = Invoke-WslRoot "$WebAccess enable $($lan.Address) --bind $($lan.Address) --bind-port $MirroredPort"
+    if ($r.code -ne 0) { Stop-WithError "MIA did not switch LAN access on: $($r.out)" }
+    Ok ($r.out -split "`n" | Select-Object -Last 1)
+    $target = [pscustomobject]@{ Mode = 'mirrored'; Address = '127.0.0.1'; Note = 'mirrored networking' }
+  } else {
   Step 'MIA (inside WSL): allow this address, start the login gateway, restart the web client'
   $r = Invoke-WslRoot "$WebAccess enable $($lan.Address)"
   if ($r.code -ne 0) { Stop-WithError "MIA did not switch LAN access on: $($r.out)" }
   Ok ($r.out -split "`n" | Select-Object -Last 1)
 
   Step 'How Windows reaches WSL'
-  $wslNet = Get-WslNetworkState
-  $mirrored = $wslNet.NetworkingMode -eq 'mirrored'
+  $mirrored = $false
   Ok "WSL networking: $($wslNet.NetworkingMode)$(if ($wslNet.LocalhostForwarding) { ", localhostForwarding=$($wslNet.LocalhostForwarding)" })"
   $loopOk = (Get-HttpStatus "http://127.0.0.1:$GatewayPort/login").Code -gt 0
   $wslIp = ''
@@ -409,27 +552,40 @@ try {
   & netsh.exe interface portproxy add v4tov4 listenaddress=$($lan.Address) listenport=$ListenPort connectaddress=$($target.Address) connectport=$GatewayPort | Out-Null
   if ($LASTEXITCODE -ne 0 -or -not (Get-OwnPortProxies | Where-Object ListenAddress -eq $lan.Address)) { Stop-WithError 'netsh could not add the port proxy.' }
   Ok 'added'
+  # A Hyper-V rule left from an earlier mirrored setup is not needed in NAT mode.
+  $hvOld = Remove-OwnHyperVRule; if ($hvOld -match '^removed') { Ok $hvOld }
+  }
 
   $devices = Read-DeviceList
   $remote = Get-FirewallRemoteAddress $devices
-  Step "Windows Firewall (Private profile, TCP $ListenPort, allowed: $($remote -join ', '))"
+  $fwPort = if ($isMirrored) { $MirroredPort } else { $ListenPort }
+  Step "Windows Firewall (Private profile, TCP $fwPort, allowed: $($remote -join ', '))"
   if (Get-NetFirewallRule -Name $RuleName -ErrorAction SilentlyContinue) { Remove-NetFirewallRule -Name $RuleName }
   New-NetFirewallRule -Name $RuleName -DisplayName $RuleDisplay -Description 'MarketMind T-231/T-380: LAN access to the MIA login page from the home network. Remove with Disable-LAN-Access.cmd.' `
-    -Direction Inbound -Action Allow -Protocol TCP -LocalPort $ListenPort -LocalAddress $lan.Address -RemoteAddress $remote -Profile Private | Out-Null
-  Ok "rule '$RuleDisplay'"
+    -Direction Inbound -Action Allow -Protocol TCP -LocalPort $fwPort -LocalAddress $lan.Address -RemoteAddress $remote -Profile Private | Out-Null
+  Ok "rule '$RuleDisplay' (TCP $fwPort)"
+
+  if ($isMirrored) {
+    $hvRemote = Get-HyperVRemoteAddress $devices (Get-LanSubnet $lan.Address $lan.PrefixLength)
+    Step "Hyper-V firewall (traffic into WSL: TCP $MirroredPort, Private, allowed: $($hvRemote -join ', '))"
+    if (@($hvRemote).Count -eq 0) { Stop-WithError "The home network's subnet could not be read for $($lan.Address); nothing was opened into WSL. Run Diagnose LAN Access and send the file." }
+    Ok (Set-OwnHyperVRule $lan.Address $hvRemote)
+  }
 
   Step 'Self-test from this PC (every layer)'
   Start-Sleep 2
-  $results = Invoke-LanSelfTest $lan.Address $target.Address
+  $results = Invoke-LanSelfTest $lan.Address $target.Address -Mirrored:$isMirrored
   Write-SelfTest $results
   $verdict = @(Get-LanVerdict $results)
   $allPass = -not ($results | Where-Object { $_.Pass -eq $false })
 
-  $url = Get-PhoneUrl $lan.Address
+  $url = if ($isMirrored) { Get-PhoneUrl $lan.Address $MirroredPort } else { Get-PhoneUrl $lan.Address }
   if ($allPass) { Write-Host "`n  [PASS] LAN access is ON (home network only, login required)." -ForegroundColor Green }
   else { Write-Host "`n  [FAIL] LAN access is switched on but a layer failed:" -ForegroundColor Red }
   $verdict | ForEach-Object { Write-Host "    $_" }
   Write-Host "`n      Open on the phone / other PC:   $url`n" -ForegroundColor White
+  Write-Host '  (g) This PC cannot judge whether other devices reach it. Run on the other device:' -ForegroundColor Cyan
+  Get-OtherDeviceTest $lan.Address $(if ($isMirrored) { $MirroredPort } else { $ListenPort }) | ForEach-Object { Write-Host "      $_" }
   Write-Host "  $ReadOnlyLine" -ForegroundColor Yellow
   Write-Host '  - The device must be on the same Wi-Fi/LAN. Traffic is not encrypted (plain HTTP).'
   Write-Host "  - Limit it to your devices: MarketMind Tools > lan-devices (now: $($remote -join ', '))."

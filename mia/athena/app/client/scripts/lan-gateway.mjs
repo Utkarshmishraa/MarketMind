@@ -3,6 +3,7 @@
 //   phone / other PC -> <LAN IP>:3000 (Windows port proxy, Private network, firewall rule) -> this gateway (WSL)
 //         -> 127.0.0.1:3000 (Next, unchanged for the PC)
 //
+// T-380 mirrored mode: MIA_LAN_GATEWAY_BIND=<LAN IP> + MIA_LAN_GATEWAY_BIND_PORT=3010 (no Windows port proxy).
 // The gateway always listens on 127.0.0.1:3001. When Windows cannot reach WSL's loopback (localhost forwarding off
 // or broken after a WSL restart), Set-PhoneAccess.ps1 falls back to the WSL VM address and web-access.sh sets
 // MIA_LAN_GATEWAY_BIND to that address (a private 172.16/12 NAT address that only this PC can reach). The gateway
@@ -55,6 +56,17 @@ export function bindAddresses(extra) {
   const value = String(extra || '').trim();
   if (value && isPrivateBindAddress(value) && !list.includes(value)) list.push(value);
   return list;
+}
+
+/**
+ * T-380 mirrored mode: [{address, port}] to listen on. 127.0.0.1 always uses `port`; the optional private extra
+ * address uses `extraPort` (3010 under WSL mirrored networking: the phone opens <LAN IP>:3010 directly, no Windows
+ * port proxy, never the host's :3000 that WSL's Next.js shares) or `port` when not given. Only 3010/3001 are accepted for the extra port.
+ */
+export function listenPlan(extra, port = 3001, extraPort = '') {
+  const ep = Number(extraPort);
+  const second = ep === 3010 || ep === 3001 ? ep : port;
+  return bindAddresses(extra).map((address) => ({ address, port: address === '127.0.0.1' ? port : second }));
 }
 
 export function pathClass(pathname, accept = '') {
@@ -176,9 +188,9 @@ if (import.meta.url === pathToFileURL(process.argv[1] || '').href) {
   const readOnly = String(process.env.MIA_WEB_PHONE_WRITES || '').trim().toLowerCase() !== 'allow';
   const extra = process.env.MIA_LAN_GATEWAY_BIND || '';
   if (extra && !isPrivateBindAddress(extra)) log(`refusing MIA_LAN_GATEWAY_BIND=${extra}: only a private (RFC 1918) address is allowed`);
-  for (const address of bindAddresses(extra)) {
+  for (const { address, port: p } of listenPlan(extra, port, process.env.MIA_LAN_GATEWAY_BIND_PORT || '')) {
     const server = createGateway({ upstreamPort, log, monitor, readOnly });
-    server.on('error', (err) => log(`cannot listen on ${address}:${port}: ${err.code || err.message}`));
-    server.listen(port, address, () => log(`listening on ${address}:${port} -> 127.0.0.1:${upstreamPort} (${readOnly ? 'read-only' : 'writes allowed'})`));
+    server.on('error', (err) => log(`cannot listen on ${address}:${p}: ${err.code || err.message}`));
+    server.listen(p, address, () => log(`listening on ${address}:${p} -> 127.0.0.1:${upstreamPort} (${readOnly ? 'read-only' : 'writes allowed'})`));
   }
 }

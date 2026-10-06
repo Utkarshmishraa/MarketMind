@@ -41,8 +41,32 @@ Out-Line "  .wslconfig: networkingMode=$($wsl.NetworkingMode) localhostForwardin
 $ver = (& wsl.exe --version 2>$null | Out-String) -replace "`0", ''
 $firstVer = ($ver -split "`r?`n" | Where-Object { $_.Trim() } | Select-Object -First 1)
 Out-Line "  wsl --version: $firstVer"
-$wslIp = ((& wsl.exe -d $Distro -- hostname -I 2>$null) -split '\s+' | Where-Object { $_ } | Select-Object -First 1)
-Out-Line "  WSL VM address: $wslIp"
+$wslAll = @(Get-WslAddresses)
+$wslIp = $wslAll | Select-Object -First 1
+Out-Line "  WSL VM address: $wslIp   (all: $($wslAll -join ' '))"
+$netMode = Resolve-WslNetMode $wsl.NetworkingMode $wslAll $(if ($lan) { $lan.Address } else { '' })
+$isMirrored = $netMode.Mode -eq 'mirrored'
+Out-Line "  effective mode: $($netMode.Mode) - $($netMode.Note)" $(if ($netMode.Pending) { 'Yellow' } else { 'White' })
+if ($isMirrored) { Out-Line "  mirrored: phone URL is http://$($lan.Address):$MirroredPort (gateway on the LAN address itself; host :$ListenPort is shared with WSL's web client)" 'White' }
+
+Section 'Hyper-V firewall (filters LAN traffic into WSL; Microsoft Learn: hyper-v-firewall)'
+if (Test-HyperVFirewallCmdlets) {
+  $hvs = Get-NetFirewallHyperVVMSetting -PolicyStore ActiveStore -Name $WslVmCreatorId -ErrorAction SilentlyContinue
+  if ($hvs) { Out-Line "  WSL VM setting: enabled=$($hvs.Enabled) default-inbound=$($hvs.DefaultInboundAction) loopback=$($hvs.LoopbackEnabled)" }
+  Get-NetFirewallHyperVProfile -PolicyStore ActiveStore -ErrorAction SilentlyContinue | ForEach-Object { Out-Line "  profile $($_.Profile): enabled=$($_.Enabled) default-inbound=$($_.DefaultInboundAction) allow-local-rules=$($_.AllowLocalFirewallRules)" }
+  $hvRules = @(Get-NetFirewallHyperVRule -VMCreatorId $WslVmCreatorId -ErrorAction SilentlyContinue)
+  foreach ($h in $hvRules) { Out-Line "  rule $($h.Name): enabled=$($h.Enabled) action=$($h.Action) dir=$($h.Direction) ports=$(@($h.LocalPorts) -join ',') local=$(@($h.LocalAddresses) -join ',') remote=$(@($h.RemoteAddresses) -join ',') profiles=$($h.Profiles)" }
+  if (-not @($hvRules | Where-Object { $_.Name -eq $HyperVRuleName }).Count) { Out-Line "  no MarketMind Hyper-V rule ('$HyperVRuleName')" $(if ($isMirrored) { 'Red' } else { 'Gray' }) }
+} else { Out-Line '  Hyper-V firewall cmdlets not available (Windows older than 11 22H2)' }
+
+Section 'Listeners on 3000/3001/3010 (who really holds the port)'
+foreach ($c in @(Get-NetTCPConnection -LocalPort 3000, 3001, 3010 -State Listen -ErrorAction SilentlyContinue | Sort-Object LocalPort, LocalAddress)) {
+  $pn = (Get-Process -Id $c.OwningProcess -ErrorAction SilentlyContinue).ProcessName
+  Out-Line ("  Get-NetTCPConnection  {0,-16} :{1,-5} pid={2,-6} {3}" -f $c.LocalAddress, $c.LocalPort, $c.OwningProcess, $pn)
+}
+@(& netstat.exe -ano 2>$null | Select-String -Pattern ':3000\s|:3001\s|:3010\s' | Where-Object { $_ -match 'LISTEN' }) | ForEach-Object { Out-Line "  netstat $(("$_").Trim())" }
+$wslListen = Invoke-WslRoot 'ss -ltnH 2>/dev/null | awk ''{print $4}'' | grep -E ":(3000|3001|3010)$" || true'
+Out-Line "  inside WSL (ss -ltn): $(($wslListen.out -split "`n" | Where-Object { $_ }) -join '  ')"
 
 Section 'MIA inside WSL'
 $status = Invoke-WslRoot "$WebAccess status"
@@ -64,6 +88,7 @@ Section 'Windows port proxy (netsh interface portproxy show v4tov4)'
 $table = & netsh.exe interface portproxy show v4tov4
 $table | Where-Object { $_.Trim() } | ForEach-Object { Out-Line "  $_" }
 $own = @(Get-OwnPortProxies)
+if ($isMirrored -and $own.Count) { Out-Line "  MIRRORED CONFLICT: port proxy rows on the LAN address compete with WSL for the host port; Enable LAN Access removes them" 'Red' }
 $connect = if ($own.Count) { $own[0].ConnectAddress } else { '127.0.0.1' }
 if ($bind -and $connect -ne $bind -and $connect -ne '127.0.0.1') { Out-Line "  proxy forwards to $connect but the gateway listens on $bind" 'Red' }
 if ($connect -ne '127.0.0.1' -and $wslIp -and $connect -ne $wslIp) { Out-Line "  WSL ADDRESS CHANGED: proxy -> $connect, WSL is now $wslIp (run Enable LAN Access again)" 'Red' }
@@ -82,8 +107,10 @@ Out-Line "  devices list: $((Read-DeviceList) -join ', ')$(if (-not (Read-Device
 
 Section 'Reachability from this PC'
 if ($lan) {
-  $tnc = Test-NetConnection -ComputerName $lan.Address -Port $ListenPort -WarningAction SilentlyContinue
-  Out-Line "  Test-NetConnection $($lan.Address):$ListenPort -> TcpTestSucceeded=$($tnc.TcpTestSucceeded)"
+  foreach ($port in @($ListenPort) + @($(if ($isMirrored) { $MirroredPort }))) {
+    $tnc = Test-NetConnection -ComputerName $lan.Address -Port $port -WarningAction SilentlyContinue
+    Out-Line "  Test-NetConnection $($lan.Address):$port -> TcpTestSucceeded=$($tnc.TcpTestSucceeded)$(if ($isMirrored) { ' (mirrored: this PC reaching its own LAN address needs hostAddressLoopback; False here is not proof)' })"
+  }
 }
 $wslCurl = Invoke-WslRoot 'curl -s -o /dev/null -m 5 -w "%{http_code}" http://127.0.0.1:3001/login || true'
 Out-Line "  WSL curl 127.0.0.1:3001/login -> HTTP $($wslCurl.out)"
@@ -91,10 +118,10 @@ Out-Line "  WSL curl 127.0.0.1:3001/login -> HTTP $($wslCurl.out)"
 Section 'Layer checks'
 $results = @()
 if ($lan) {
-  $results = Invoke-LanSelfTest $lan.Address $connect
+  $results = Invoke-LanSelfTest $lan.Address $connect -Mirrored:$isMirrored
   foreach ($r in $results) {
     $tag = if ($null -eq $r.Pass) { 'SKIP' } elseif ($r.Pass) { 'PASS' } else { 'FAIL' }
-    Out-Line ("  [{0}] ({1}) {2} - {3}" -f $tag, $r.Id, $r.Name, $r.Detail) $(if ($tag -eq 'PASS') { 'Green' } else { 'Red' })
+    Out-Line ("  [{0}] ({1}) {2} - {3}" -f $tag, $r.Id, $r.Name, $r.Detail) $(if ($tag -eq 'PASS') { 'Green' } elseif ($tag -eq 'SKIP') { 'Yellow' } else { 'Red' })
   }
 }
 
@@ -110,6 +137,10 @@ else {
   if ($virtual.Count) { $verdict += 'Note: a VPN adapter is up; some VPNs block LAN traffic ("kill switch" / "LAN access off"). Disconnect it and test again.' }
 }
 $verdict | ForEach-Object { Out-Line "  $_" 'White' }
+if ($lan) {
+  Out-Line '  (g) Run on the other device:' 'Cyan'
+  Get-OtherDeviceTest $lan.Address $(if ($isMirrored) { $MirroredPort } else { $ListenPort }) | ForEach-Object { Out-Line "    $_" }
+}
 
 $dir = Join-Path $env:LOCALAPPDATA 'MarketMind'
 if (-not (Test-Path $dir)) { New-Item -ItemType Directory -Force $dir | Out-Null }

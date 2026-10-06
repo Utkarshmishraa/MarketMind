@@ -14,6 +14,7 @@
 export const GATEWAY_HEADER = 'x-mia-lan-gateway';
 export const SESSION_COOKIE = 'mia_session';
 export const LOOPBACK_ORIGIN = 'http://127.0.0.1:3000';
+export const MIRRORED_LAN_PORT = 3010;
 const LOOPBACK_HOSTS = new Set(['127.0.0.1', 'localhost', '[::1]']);
 const SAFE = new Set(['GET', 'HEAD', 'OPTIONS']);
 const MIN_SECRET_LENGTH = 32;
@@ -47,7 +48,8 @@ export function webAccessConfig(env = process.env) {
 /** Origins the T-214 cross-site guard accepts: loopback, MIA_ALLOWED_ORIGINS and, only while access is on, the LAN hosts. */
 export function lanOrigins(config) {
   if (!config?.enabled) return [];
-  return [...config.allowedHosts].flatMap(h => [`http://${h}:3000`, `https://${h}:3000`]);
+  // T-380: :3010 is the gateway's own port under WSL mirrored networking (no Windows port proxy on :3000).
+  return [...config.allowedHosts].flatMap(h => [`http://${h}:3000`, `https://${h}:3000`, `http://${h}:${MIRRORED_LAN_PORT}`]);
 }
 
 export const isGatewayRequest = (headers) => headers.get(GATEWAY_HEADER) === '1';

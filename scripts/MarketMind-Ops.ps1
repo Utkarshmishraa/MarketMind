@@ -213,7 +213,9 @@ function ConvertFrom-MmWebAccessStatus([string]$StatusText, [string]$SelfTestTex
     LanHost = @($hosts | Where-Object { Test-MmPrivateIPv4 $_ } | Select-Object -First 1) -join ''
     TailHosts = @($hosts | Where-Object { Test-MmTailnetHost $_ })
     GatewayActive = ("$SelfTestText" -match 'gateway-unit:\s*active')
-    GatewayBind = $(if ("$SelfTestText" -match 'gateway-bind:\s*(\S+)') { $Matches[1] } else { '' })
+    GatewayBind = $(if ("$SelfTestText" -match '(?m)^gateway-bind:[ \t]*(\d\S*)') { $Matches[1] } else { '' })
+    GatewayBindPort = $(if ("$SelfTestText" -match 'gateway-bind-port:\s*(\d+)') { [int]$Matches[1] } else { 3001 })
+    WslAddresses = $(if ("$SelfTestText" -match '(?m)^wsl-addresses:[ \t]*(.*)$') { @($Matches[1].Trim() -split '\s+' | Where-Object { $_ }) } else { @() })
     WslAddress = $(if ("$SelfTestText" -match 'wsl-address:\s*(\d{1,3}(\.\d{1,3}){3})') { $Matches[1] } else { '' })
   }
 }
@@ -221,7 +223,9 @@ function ConvertFrom-MmWebAccessStatus([string]$StatusText, [string]$SelfTestTex
 # PURE decision. $S (all plain values): LanOn, LanHost, PcAddress, LoopbackOk, WslAddress, GatewayBind, GatewayActive,
 # LanProxies (objects ListenAddress/ConnectAddress for :3000 -> :3001 rows with a private listen address), IpHelperRunning,
 # LanRuleAddress ('' = no enabled rule), TailOn, TailIp, TailHosts, TailProxies (tailnet listen addresses), TailRuleAddress,
-# ClientRestartAllowed. Returns actions: Id, Needs (wsl | admin | none), Why, Deferred (true = restarts the web client, not now).
+# ClientRestartAllowed; T-380: Mirrored (WSL holds PcAddress), GatewayBindPort, HyperVRuleAddress ('' = no rule).
+# Mirrored: the gateway listens on PcAddress:3010 itself, NO LAN port proxy (lan-proxy-remove), Hyper-V rule (lan-hyperv).
+# Returns actions: Id, Needs (wsl | admin | none), Why, Deferred (true = restarts the web client, not now).
 function Get-MmWebAccessPlan($S) {
   $plan = New-Object System.Collections.ArrayList
   $add = { param($id, $needs, $why, $client, $extra)
@@ -232,6 +236,13 @@ function Get-MmWebAccessPlan($S) {
   if ($S.LanOn) {
     if (-not $S.PcAddress) { & $add 'lan-no-address' 'none' 'no home-network (Private) address on this PC' $false '' }
     else {
+      if ($S.Mirrored) {
+        if ("$($S.GatewayBind)" -ne $S.PcAddress -or [int]$S.GatewayBindPort -ne 3010) { [void]$plan.Add([pscustomobject]@{ Id = 'gateway-bind'; Needs = 'wsl'; Why = "mirrored networking: gateway '$($S.GatewayBind):$($S.GatewayBindPort)' -> '$($S.PcAddress):3010'"; Deferred = $false; Value = "$($S.PcAddress)" }) }
+        if ($S.PcAddress -ne $S.LanHost) { & $add 'lan-host' 'wsl' "this PC is now $($S.PcAddress), MIA allows '$($S.LanHost)' (web client restart)" $true $S.PcAddress }
+        if (@($S.LanProxies).Count) { & $add 'lan-proxy-remove' 'admin' "mirrored networking: remove the LAN port proxy ($(@($S.LanProxies | ForEach-Object { $_.ListenAddress }) -join ', '))" $false '' }
+        if ("$($S.LanRuleAddress)" -ne $S.PcAddress -or ($S.LanRulePort -and "$($S.LanRulePort)" -ne '3010')) { & $add 'lan-firewall' 'admin' "firewall rule for $($S.PcAddress):3010" $false $S.PcAddress }
+        if ("$($S.HyperVRuleAddress)" -ne $S.PcAddress) { & $add 'lan-hyperv' 'admin' "Hyper-V firewall rule for $($S.PcAddress):3010 (WSL)" $false $S.PcAddress }
+      } else {
       $privWsl = Test-MmPrivateIPv4 $S.WslAddress
       if ($S.LoopbackOk) { if ($wantBind -and $wantBind -ne $S.WslAddress) { $wantBind = '' } }
       else { if ($privWsl) { $wantBind = $S.WslAddress } else { $wantBind = '' } }
@@ -244,6 +255,9 @@ function Get-MmWebAccessPlan($S) {
         if ($good.Count -eq 0) { & $add 'lan-proxy' 'admin' "port proxy $($S.PcAddress):3000 -> $($connects[0]):3001" $false $connects[0] }
         if ("$($S.LanRuleAddress)" -ne $S.PcAddress) { & $add 'lan-firewall' 'admin' "firewall rule for $($S.PcAddress)" $false $S.PcAddress }
       }
+      if ($S.GatewayBindPort -and [int]$S.GatewayBindPort -eq 3010 -and -not @($plan | Where-Object { $_.Id -eq 'gateway-bind' }).Count) { & $add 'gateway-bind' 'wsl' 'NAT networking: gateway back to port 3001' $false $wantBind }
+      if ($S.HyperVRuleAddress) { & $add 'lan-hyperv-remove' 'admin' 'NAT networking: Hyper-V rule not needed' $false '' }
+      }
     }
   }
   if ($S.TailOn) {
@@ -254,7 +268,7 @@ function Get-MmWebAccessPlan($S) {
       if ("$($S.TailRuleAddress)" -ne $S.TailIp) { & $add 'tail-firewall' 'admin' "firewall rule for $($S.TailIp)" $false $S.TailIp }
     }
   }
-  $needsProxy = (($S.LanOn -and [bool]$S.PcAddress) -or ($S.TailOn -and [bool]$S.TailIp))
+  $needsProxy = (($S.LanOn -and [bool]$S.PcAddress -and -not $S.Mirrored) -or ($S.TailOn -and [bool]$S.TailIp))
   if ((-not $S.IpHelperRunning) -and $needsProxy) {
     & $add 'iphelper' 'admin' 'IP Helper service (iphlpsvc) is not running' $false ''
   }
@@ -296,22 +310,42 @@ function Get-MmFirewallLocalAddress([string]$Name) {
   return (@(($rule | Get-NetFirewallAddressFilter -ErrorAction SilentlyContinue).LocalAddress) -join ',')
 }
 
+function Get-MmFirewallLocalPort([string]$Name) {
+  $rule = Get-NetFirewallRule -Name $Name -ErrorAction SilentlyContinue
+  if (-not $rule) { return '' }
+  return (@(($rule | Get-NetFirewallPortFilter -ErrorAction SilentlyContinue).LocalPort) -join ',')
+}
+
 # The LAN side of the picture, read with the helpers of Set-PhoneAccess.ps1 (dot-sourced -LoadOnly into THIS scope only).
-function Get-MmLanFacts([string]$Distro) {
+function Get-MmLanFacts([string]$Distro, [string[]]$WslAddresses = @()) {
   . (Join-Path $PSScriptRoot 'Set-PhoneAccess.ps1') -LoadOnly -Distro $Distro
   $ErrorActionPreference = 'Continue'
   $lan = Select-LanCandidate (Get-LanCandidates)
   $pc = ''; if ($lan -and $lan.Category -eq 'Private') { $pc = $lan.Address }
   $loop = (Get-HttpStatus "http://127.0.0.1:${GatewayPort}/login").Code -gt 0
   $rows = @(Get-MmPortProxyRows | Where-Object { $_.ListenPort -eq $ListenPort -and $_.ConnectPort -eq $GatewayPort -and (Test-PrivateIPv4 $_.ListenAddress) })
-  [pscustomobject]@{ PcAddress = $pc; PcAdapter = $(if ($lan) { "$($lan.InterfaceAlias) ($($lan.Category))" } else { 'none' }); LoopbackOk = $loop; LanProxies = $rows }
+  $mode = Resolve-WslNetMode (Get-WslNetworkState).NetworkingMode $WslAddresses $pc
+  $hvAddr = ''
+  if (Test-HyperVFirewallCmdlets) { $hv = Get-NetFirewallHyperVRule -Name $HyperVRuleName -ErrorAction SilentlyContinue | Select-Object -First 1; if ($hv -and "$($hv.Enabled)" -eq 'True') { $hvAddr = (@($hv.LocalAddresses) -join ',') } }
+  [pscustomobject]@{ PcAddress = $pc; PcAdapter = $(if ($lan) { "$($lan.InterfaceAlias) ($($lan.Category))" } else { 'none' }); LoopbackOk = $loop; LanProxies = $rows
+    Mirrored = ($mode.Mode -eq 'mirrored'); ModeNote = $mode.Note; HyperVRuleAddress = $hvAddr }
 }
 function Invoke-MmLanAdminActions([string]$Distro, $Actions) {
   . (Join-Path $PSScriptRoot 'Set-PhoneAccess.ps1') -LoadOnly -Distro $Distro
   $ErrorActionPreference = 'Stop'
   $done = @()
   foreach ($a in $Actions) {
-    if ($a.Id -eq 'lan-proxy') {
+    if ($a.Id -eq 'lan-proxy-remove') {
+      $gone = @(Remove-OwnLanPortProxies); $done += "removed LAN port proxy $($gone -join ', ')"
+    } elseif ($a.Id -eq 'lan-hyperv') {
+      Assert-SafeBindAddress $a.Value
+      $lanNow = @(Get-LanCandidates | Where-Object { $_.Address -eq $a.Value }) | Select-Object -First 1
+      $subnet = ''; if ($lanNow) { $subnet = Get-LanSubnet $a.Value $lanNow.PrefixLength }
+      $remote = @(Get-HyperVRemoteAddress (Read-DeviceList) $subnet)
+      if ($remote.Count -eq 0) { $done += 'Hyper-V rule NOT added: the LAN subnet could not be read (run Enable LAN Access)' } else { $done += (Set-OwnHyperVRule $a.Value $remote) }
+    } elseif ($a.Id -eq 'lan-hyperv-remove') {
+      $done += (Remove-OwnHyperVRule)
+    } elseif ($a.Id -eq 'lan-proxy') {
       $pc = $a.Why -replace '^port proxy (\S+):3000.*$', '$1'
       Assert-SafeBindAddress $pc; Assert-SafeBindAddress $a.Value -AllowLoopback
       foreach ($p in @(Get-OwnPortProxies)) { & netsh.exe interface portproxy delete v4tov4 listenaddress=$($p.ListenAddress) listenport=$($p.ListenPort) | Out-Null }
@@ -321,18 +355,19 @@ function Invoke-MmLanAdminActions([string]$Distro, $Actions) {
       Assert-SafeBindAddress $a.Value
       $remote = Get-FirewallRemoteAddress (Read-DeviceList)
       if (Get-NetFirewallRule -Name $RuleName -ErrorAction SilentlyContinue) { Remove-NetFirewallRule -Name $RuleName }
+      $fwPort = $ListenPort; if ($a.Why -match ':3010$') { $fwPort = $MirroredPort }
       New-NetFirewallRule -Name $RuleName -DisplayName $RuleDisplay -Description 'MarketMind T-231/T-380: LAN access to the MIA login page from the home network. Remove with Disable-LAN-Access.cmd.' `
-        -Direction Inbound -Action Allow -Protocol TCP -LocalPort $ListenPort -LocalAddress $a.Value -RemoteAddress $remote -Profile Private | Out-Null
+        -Direction Inbound -Action Allow -Protocol TCP -LocalPort $fwPort -LocalAddress $a.Value -RemoteAddress $remote -Profile Private | Out-Null
       $done += "firewall rule for $($a.Value)"
     }
   }
   return $done
 }
-function Invoke-MmLanSelfTest([string]$Distro, [string]$PcAddress, [string]$ConnectAddress) {
+function Invoke-MmLanSelfTest([string]$Distro, [string]$PcAddress, [string]$ConnectAddress, [switch]$Mirrored) {
   . (Join-Path $PSScriptRoot 'Set-PhoneAccess.ps1') -LoadOnly -Distro $Distro
   $ErrorActionPreference = 'Continue'
   if (-not (Get-Command Invoke-LanSelfTest -ErrorAction SilentlyContinue)) { return $null }
-  return @(Invoke-LanSelfTest $PcAddress $ConnectAddress)
+  return @(Invoke-LanSelfTest $PcAddress $ConnectAddress -Mirrored:$Mirrored)
 }
 
 # The Tailscale side, with the helpers of Set-RemoteAccess.ps1 (dot-sourced -LoadOnly into THIS scope only; its own
@@ -423,13 +458,14 @@ function Invoke-MmEnsureWebAccess([string]$Root, [string]$Distro = 'Ubuntu-22.04
       $out.Lan = 'LAN access: OFF'; $out.Tail = 'Remote access: OFF'
       & $say "$($out.Lan); $($out.Tail)" 'Gray'; Write-MmLaunchLog 'web access' 'OK' 'off'; return $out
     }
-    $lan = Get-MmLanFacts $Distro
+    $lan = Get-MmLanFacts $Distro $wa.WslAddresses
     $tail = Get-MmTailFacts
     $svc = Get-Service iphlpsvc -ErrorAction SilentlyContinue
     $S = [pscustomobject]@{
       LanOn = $lanOn; LanHost = $wa.LanHost; PcAddress = $lan.PcAddress; LoopbackOk = $lan.LoopbackOk; WslAddress = $wa.WslAddress
       GatewayBind = $wa.GatewayBind; GatewayActive = $wa.GatewayActive; LanProxies = $lan.LanProxies
-      IpHelperRunning = [bool]($svc -and $svc.Status -eq 'Running'); LanRuleAddress = (Get-MmFirewallLocalAddress $script:MmLanRuleName)
+      Mirrored = $lan.Mirrored; GatewayBindPort = $wa.GatewayBindPort; HyperVRuleAddress = $lan.HyperVRuleAddress
+      IpHelperRunning = [bool]($svc -and $svc.Status -eq 'Running'); LanRuleAddress = (Get-MmFirewallLocalAddress $script:MmLanRuleName); LanRulePort = (Get-MmFirewallLocalPort $script:MmLanRuleName)
       TailOn = $tailOn; TailIp = $tail.TailIp; TailHosts = $wa.TailHosts; TailProxies = $tail.TailProxies
       TailRuleAddress = (Get-MmFirewallLocalAddress $script:MmTailRuleName); ClientRestartAllowed = -not (Test-MmMarketSession $Root)
     }
@@ -446,15 +482,17 @@ function Invoke-MmEnsureWebAccess([string]$Root, [string]$Distro = 'Ubuntu-22.04
     $lanHostAct = @($wsl | Where-Object { $_.Id -eq 'lan-host' })
     $bindAct = @($wsl | Where-Object { $_.Id -eq 'gateway-bind' })
     $wantBind = "$($S.GatewayBind)"; if ($bindAct.Count) { $wantBind = $bindAct[0].Value }
+    $wantPort = ''; if ($S.Mirrored) { $wantPort = '3010' }
     if ($wantBind -and -not (Test-MmPrivateIPv4 $wantBind)) { $wantBind = '' }
     if ($lanHostAct.Count) {
-      $cmd = "$script:MmWebAccessSh enable $($lanHostAct[0].Value)"; if ($wantBind) { $cmd += " --bind $wantBind" }
+      $cmd = "$script:MmWebAccessSh enable $($lanHostAct[0].Value)"; if ($wantBind) { $cmd += " --bind $wantBind" }; if ($wantBind -and $wantPort) { $cmd += " --bind-port $wantPort" }
       $r = Invoke-MmWslRootText $Distro $cmd
       if ($r.code -eq 0) { & $say "[DONE] MIA allows $($lanHostAct[0].Value) (web client restarted)" 'Green'; $S.LanHost = $lanHostAct[0].Value } else { $out.Pending += "MIA did not accept the new address: $($r.out -split "`n" | Select-Object -Last 1)" }
     } elseif ($bindAct.Count) {
       $b = $wantBind
       $cmd = 'f=/etc/mia/lan-gateway.env; if [ ! -f "$f" ]; then printf "MIA_LAN_GATEWAY_BIND=\n" > "$f"; fi; ' +
              "if grep -q '^MIA_LAN_GATEWAY_BIND=' `"`$f`"; then sed -i 's/^MIA_LAN_GATEWAY_BIND=.*/MIA_LAN_GATEWAY_BIND=$b/' `"`$f`"; else printf 'MIA_LAN_GATEWAY_BIND=%s\n' '$b' >> `"`$f`"; fi; " +
+             "if grep -q '^MIA_LAN_GATEWAY_BIND_PORT=' `"`$f`"; then sed -i 's/^MIA_LAN_GATEWAY_BIND_PORT=.*/MIA_LAN_GATEWAY_BIND_PORT=$wantPort/' `"`$f`"; else printf 'MIA_LAN_GATEWAY_BIND_PORT=%s\n' '$wantPort' >> `"`$f`"; fi; " +
              'if systemctl restart mia-lan-gateway.service; then sleep 2; systemctl is-active mia-lan-gateway.service; else exit 1; fi'
       $r = Invoke-MmWslRootText $Distro $cmd
       if ($r.code -eq 0) { & $say "[DONE] gateway bind address -> '$b' (gateway restarted)" 'Green' } else { $out.Pending += "gateway bind change failed: $($r.out -split "`n" | Select-Object -Last 1)" }
@@ -473,7 +511,7 @@ function Invoke-MmEnsureWebAccess([string]$Root, [string]$Distro = 'Ubuntu-22.04
     # 2. Windows side: directly when elevated, else through the helper task (never a UAC prompt).
     if ($admin.Count) {
       if (Test-MmElevated) {
-        $lanAdm = @($admin | Where-Object { $_.Id -in 'lan-proxy', 'lan-firewall' }); $tailAdm = @($admin | Where-Object { $_.Id -in 'tail-proxy', 'tail-firewall' })
+        $lanAdm = @($admin | Where-Object { $_.Id -in 'lan-proxy', 'lan-firewall', 'lan-proxy-remove', 'lan-hyperv', 'lan-hyperv-remove' }); $tailAdm = @($admin | Where-Object { $_.Id -in 'tail-proxy', 'tail-firewall' })
         if (@($admin | Where-Object { $_.Id -eq 'iphelper' }).Count) {
           if ($svc -and $svc.StartType -eq 'Disabled') { Set-Service iphlpsvc -StartupType Automatic }
           Start-Service iphlpsvc -ErrorAction SilentlyContinue; & $say '[DONE] IP Helper started' 'Green'
@@ -492,12 +530,12 @@ function Invoke-MmEnsureWebAccess([string]$Root, [string]$Distro = 'Ubuntu-22.04
     # 3. Self-test (same layers as Enable LAN Access) and the summary lines.
     $lanInfo = [pscustomobject]@{ On = $lanOn; Url = ''; SelfTest = $null; Deferred = (($out.Deferred | Where-Object { $_ -notmatch 'tailnet' }) -join '; '); Pending = (($out.Pending | Where-Object { $_ -notmatch 'tailnet' }) -join '; ') }
     if ($lanOn -and $S.PcAddress) {
-      $lanInfo.Url = "http://$($S.PcAddress):3000"
-      $connect = '127.0.0.1'; if (-not $S.LoopbackOk -and $wantBind) { $connect = $wantBind }
+      $lanInfo.Url = "http://$($S.PcAddress):$(if ($S.Mirrored) { 3010 } else { 3000 })"
+      $connect = '127.0.0.1'; if (-not $S.LoopbackOk -and $wantBind -and -not $S.Mirrored) { $connect = $wantBind }
       $rows = @(Get-MmPortProxyRows | Where-Object { $_.ListenAddress -eq $S.PcAddress -and $_.ListenPort -eq 3000 })
-      if ($rows.Count) { $connect = $rows[0].ConnectAddress }
-      $lanInfo.SelfTest = Invoke-MmLanSelfTest $Distro $S.PcAddress $connect
-      if ($lanInfo.SelfTest -and -not $Quiet) { foreach ($r in $lanInfo.SelfTest) { $tag = 'FAIL'; $c = 'Red'; if ($r.Pass) { $tag = 'PASS'; $c = 'Green' }; Write-Host ("      [{0}] ({1}) {2} - {3}" -f $tag, $r.Id, $r.Name, $r.Detail) -ForegroundColor $c } }
+      if ($rows.Count -and -not $S.Mirrored) { $connect = $rows[0].ConnectAddress }
+      $lanInfo.SelfTest = Invoke-MmLanSelfTest $Distro $S.PcAddress $connect -Mirrored:([bool]$S.Mirrored)
+      if ($lanInfo.SelfTest -and -not $Quiet) { foreach ($r in $lanInfo.SelfTest) { $tag = 'FAIL'; $c = 'Red'; if ($r.Pass) { $tag = 'PASS'; $c = 'Green' } elseif ($null -eq $r.Pass) { $tag = 'SKIP'; $c = 'Yellow' }; Write-Host ("      [{0}] ({1}) {2} - {3}" -f $tag, $r.Id, $r.Name, $r.Detail) -ForegroundColor $c } }
     } elseif ($lanOn) { $lanInfo.Url = "(MIA allows $($S.LanHost))" }
     if ($lanInfo.Deferred) { $lanInfo.Deferred = "waits until after 15:30 IST (web client restart): $($lanInfo.Deferred)" }
     $out.Lan = Get-MmWebAccessSummary 'LAN access' $lanInfo

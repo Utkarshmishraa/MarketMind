@@ -86,5 +86,34 @@ Check 'layer f: fails with an earlier layer failing stays FAIL' (Resolve-LanLaye
 Check 'verdict: unjudged layer f is not a blocker' ((Get-LanVerdict @([pscustomobject]@{ Id = 'a'; Name = 'u'; Pass = $true; Fix = '' }, [pscustomobject]@{ Id = 'f'; Name = 'f'; Pass = $null; Fix = '' })) -match 'All layers PASS') $true
 Check 'verdict all pass mentions AP isolation' ((Get-LanVerdict @($fake[0])) -match 'isolation') $true
 
+# -- T-380 mirrored networking -----------------------------------------------------------------------------------
+$m = Resolve-WslNetMode 'mirrored' @('192.168.1.14', '100.96.191.4') '192.168.1.14'
+Check 'mode: mirrored when WSL holds the LAN address' "$($m.Mode)/$($m.Pending)" 'mirrored/False'
+$m = Resolve-WslNetMode 'mirrored' @('172.26.210.5') '192.168.1.14'
+Check 'mode: configured mirrored but not active = pending, NAT path' "$($m.Mode)/$($m.Pending)" 'nat/True'
+Check 'mode: default NAT' (Resolve-WslNetMode '' @('172.26.210.5') '192.168.1.14').Mode 'nat'
+Check 'mode: no LAN address never mirrored' (Resolve-WslNetMode 'mirrored' @('') '').Mode 'nat'
+Check 'wsl --version parse (UTF-16 NULs)' (ConvertFrom-WslVersion ("W`0S`0L`0 version: 3.0.2.0`r`nKernel version: 6.6.87.2")) '3.0.2.0'
+Check 'wsl --version parse empty' (ConvertFrom-WslVersion '') ''
+Check 'subnet /24' (Get-LanSubnet '192.168.1.14' 24) '192.168.1.0/24'
+Check 'subnet /20' (Get-LanSubnet '10.0.37.9' 20) '10.0.32.0/20'
+Check 'subnet refuses public' (Get-LanSubnet '8.8.8.8' 24) ''
+Check 'hyper-v remote: device list wins' ((Get-HyperVRemoteAddress @('192.168.1.5', '8.8.8.8') '192.168.1.0/24') -join ',') '192.168.1.5'
+Check 'hyper-v remote: subnet when no devices' ((Get-HyperVRemoteAddress @() '192.168.1.0/24') -join ',') '192.168.1.0/24'
+Check 'hyper-v remote: never a wide/public scope' (@(Get-HyperVRemoteAddress @() '8.8.0.0/16').Count + @(Get-HyperVRemoteAddress @() '10.0.0.0/8').Count) 0
+$hp = Get-HyperVRuleParams '192.168.1.14' @('192.168.1.0/24')
+Check 'hyper-v rule: WSL creator, TCP 3010 (mirrored port), Private, LAN address' "$($hp.VMCreatorId)|$($hp.Protocol)|$($hp.LocalPorts)|$($hp.Profiles)|$($hp.LocalAddresses)|$($hp.Direction)|$($hp.Action)" '{40E0AC32-46A5-438A-A0B2-2B479E8F2E90}|TCP|3010|Private|192.168.1.14|Inbound|Allow'
+foreach ($bad in '0.0.0.0', '8.8.8.8') { $threw = $false; try { Get-HyperVRuleParams $bad @('192.168.1.0/24') | Out-Null } catch { $threw = $true }; Check "hyper-v rule refuses '$bad'" $threw $true }
+$threw = $false; try { Get-HyperVRuleParams '192.168.1.14' @() | Out-Null } catch { $threw = $true }
+Check 'hyper-v rule refuses an unscoped remote' $threw $true
+$g = @(Get-OtherDeviceTest '192.168.1.14' 3010)
+Check 'layer g: Test-NetConnection line' ($g -match 'Test-NetConnection 192\.168\.1\.14 -Port 3010').Count 1
+Check 'layer g: curl line' ($g -match 'curl -I http://192\.168\.1\.14:3010/login').Count 1
+Check 'layer g: 3 causes (isolation, Hyper-V, Public)' (($g -match 'isolation').Count + ($g -match 'Hyper-V').Count + ($g -match 'Public').Count) 3
+Check 'layer g: NAT default port 3000' ((@(Get-OtherDeviceTest '192.168.1.14') -match ':3000/login').Count) 2
+Check 'mirrored phone URL uses 3010' (Get-PhoneUrl '192.168.1.14' $MirroredPort) 'http://192.168.1.14:3010'
+$gv = @(Get-LanVerdict @([pscustomobject]@{ Id = 'a'; Name = 'u'; Pass = $true; Fix = '' }, [pscustomobject]@{ Id = 'g'; Name = 'g'; Pass = $null; Fix = '' }))
+Check 'layer g (unjudged) is not a blocker' ($gv -match 'All layers PASS').Count 1
+
 if ($failures) { Write-Host "$failures check(s) failed" -ForegroundColor Red; exit 1 }
 Write-Host 'All phone-access helper checks passed.' -ForegroundColor Green

@@ -12,7 +12,11 @@
 #                                         T-380 fallback: the gateway also listens on the WSL VM address (private
 #                                         172.16/12 NAT address, only this PC reaches it) when Windows cannot reach
 #                                         WSL's 127.0.0.1 (localhost forwarding off/broken)
-#   web-access.sh selftest                T-380: gateway unit state + HTTP code from 127.0.0.1:3001 (read-only)
+#   web-access.sh enable <LAN-IPv4> --bind <LAN-IPv4> --bind-port 3010
+#                                         T-380 WSL mirrored networking: WSL shares the Windows LAN address, so the
+#                                         gateway listens on <LAN IP>:3010 itself (no Windows port proxy; :3000 is
+#                                         shared with WSL's Next.js under mirrored networking, so it is never reused)
+#   web-access.sh selftest               T-380: gateway unit state + HTTP code from 127.0.0.1:3001 (read-only)
 #   web-access.sh lan-host                T-380: the stored LAN host (DHCP change detection)
 #   web-access.sh traffic-peak            T-380: highest requests/minute through the gateway in the last hour
 #
@@ -126,37 +130,44 @@ set_passcode() {
 
 gw_env_value() { [ -f "$GW_ENV_FILE" ] && sed -n "s/^$1=//p" "$GW_ENV_FILE" | tail -1 || true; }
 
-write_gw_env() {   # bind-address (may be empty)
+write_gw_env() {   # bind-address (may be empty) [bind-port: 3010 under mirrored networking, empty = gateway port]
   local rate max; rate="$(gw_env_value MIA_WEB_RATE_ALERT_PER_MIN)"; [[ "$rate" =~ ^[0-9]+$ ]] || rate=300
   max="$(gw_env_value MIA_WEB_MAX_SESSIONS)"; [[ "$max" =~ ^[0-9]+$ ]] || max=5
   [ -d "$ETC" ] || install -d -m 0751 "$ETC"
   local tmp; tmp="$(mktemp "$ETC/.lan-gateway.env.XXXXXX")"
   chmod 0644 "$tmp"
-  printf '# T-380 LAN gateway settings (written by web-access.sh; no secrets)\nMIA_LAN_GATEWAY_BIND=%s\nMIA_WEB_RATE_ALERT_PER_MIN=%s\nMIA_WEB_MAX_SESSIONS=%s\n' \
-    "$1" "$rate" "$max" > "$tmp"
+  printf '# T-380 LAN gateway settings (written by web-access.sh; no secrets)\nMIA_LAN_GATEWAY_BIND=%s\nMIA_LAN_GATEWAY_BIND_PORT=%s\nMIA_WEB_RATE_ALERT_PER_MIN=%s\nMIA_WEB_MAX_SESSIONS=%s\n' \
+    "$1" "${2:-}" "$rate" "$max" > "$tmp"
   chown root:root "$tmp"; mv -f "$tmp" "$GW_ENV_FILE"
 }
 
 enable_access() {
   need_root
-  local host="${1:-}" bind=""
+  local host="${1:-}" bind="" bport=""
   if [ "${2:-}" = --bind ]; then
     bind="${3:-}"
-    # Never 0.0.0.0 or a public address: the WSL VM address is a private NAT address.
+    # Never 0.0.0.0 or a public address: the WSL VM address (NAT) or the shared LAN address (mirrored) is private.
     valid_lan_ipv4 "$bind" || die "'$bind' is not a private address; refusing to bind the gateway to it"
+    if [ "${4:-}" = --bind-port ]; then
+      bport="${5:-}"
+      case "$bport" in 3010|3001) ;; *) die "--bind-port must be 3010 or 3001" ;; esac
+      # T-380 mirrored networking only: the gateway itself takes the phone's port on the shared LAN address.
+      [ "$bport" != 3010 ] || [ "$bind" = "$host" ] || die "--bind-port 3010 needs --bind equal to the LAN host (mirrored networking)"
+    fi
   fi
   valid_lan_ipv4 "$host" || die "'$host' is not a private home-network IPv4 address (10.x, 172.16-31.x, 192.168.x)"
   [ -s "$HASH_FILE" ] || die "no passcode set: run set-passcode first"
   [ -f "$APP_DIR/deploy/systemd/mia-lan-gateway.service.in" ] || die "this MIA version has no phone access yet: run Update MarketMind first"
   local secret; secret="$(env_value MIA_WEB_SESSION_SECRET)"; [ "${#secret}" -ge 32 ] || secret="$(new_secret)"
   write_env on "$host" "$secret"
-  write_gw_env "$bind"
+  write_gw_env "$bind" "$bport"
   install_units
   systemctl enable --now mia-lan-gateway.service >/dev/null 2>&1 || die "mia-lan-gateway did not start (journalctl -u mia-lan-gateway)"
   systemctl restart mia-lan-gateway.service
   systemctl restart mia-client.service
   wait_client || die "mia-client did not come back on :3000 (journalctl -u mia-client)"
-  ok "LAN access on for http://$host:3000 (gateway 127.0.0.1:3001${bind:+ and $bind:3001}, login required, read-only)"
+  local pub=3000; [ "$bport" = 3010 ] && pub=3010
+  ok "LAN access on for http://$host:$pub (gateway 127.0.0.1:3001${bind:+ and $bind:${bport:-3001}}, login required, read-only)"
 }
 
 add_hosts() {
@@ -196,7 +207,7 @@ disable_access() {
   need_root
   local secret; secret="$(env_value MIA_WEB_SESSION_SECRET)"; [ "${#secret}" -ge 32 ] || secret="$(new_secret)"
   write_env off "" "$secret"
-  write_gw_env ""
+  write_gw_env "" ""
   systemctl disable --now mia-lan-gateway.service >/dev/null 2>&1 || true
   if [ -f "$SYSTEMD_DIR/mia-client.service.d/web-access.conf" ]; then
     systemctl restart mia-client.service
@@ -212,8 +223,15 @@ selftest() {   # read-only; one line per layer
   c="$(curl -s -o /dev/null -m 5 -w '%{http_code}' http://127.0.0.1:3000/login 2>/dev/null || true)"
   echo "gateway-http: ${g:-000}"
   echo "client-http:  ${c:-000}"
-  echo "gateway-bind: $(gw_env_value MIA_LAN_GATEWAY_BIND)"
+  local b bp
+  b="$(gw_env_value MIA_LAN_GATEWAY_BIND)"; bp="$(gw_env_value MIA_LAN_GATEWAY_BIND_PORT)"
+  echo "gateway-bind: $b"
+  echo "gateway-bind-port: ${bp:-3001}"
+  if [ -n "$b" ] && valid_lan_ipv4 "$b"; then
+    echo "gateway-lan-http: $(curl -s -o /dev/null -m 5 -w '%{http_code}' "http://$b:${bp:-3001}/login" 2>/dev/null || true)"
+  fi
   echo "wsl-address:  $(hostname -I 2>/dev/null | awk '{print $1}')"
+  echo "wsl-addresses: $(hostname -I 2>/dev/null | xargs || true)"
 }
 
 traffic_peak() {   # highest total in the last hour from the gateway's per-minute lines (journald)
@@ -245,5 +263,5 @@ case "${1:-}" in
   traffic-peak) traffic_peak ;;
   is-bind-ok) valid_lan_ipv4 "${2:-}" ;;   # used by the tests
   is-lan-ipv4) valid_lan_ipv4 "${2:-}" ;;   # used by the tests
-  *) sed -n '2,26p' "$0"; exit 2 ;;
+  *) sed -n '2,28p' "$0"; exit 2 ;;
 esac

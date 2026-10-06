@@ -134,7 +134,9 @@ try {
     Ok 'enabled automatic tasks (backup: settings.json.bak-marketmind)'
   }
   $wslRoot = ((& wsl.exe -d $Distro -- wslpath -a ($root -replace '\\', '/')) | Select-Object -First 1).Trim()
-  & $code --new-window --remote "wsl+$Distro" "$wslRoot/MarketMind.code-workspace"
+  # No --new-window: when this workspace is already open VS Code focuses that window instead of opening another one
+  # (a new window per launch also started two more terminals every time).
+  & $code --remote "wsl+$Distro" "$wslRoot/MarketMind.code-workspace"
   Ok 'one window: MIA + AIAD, terminals: MIA servers | AIAD servers'
   Note "First time only: if VS Code asks 'Do you trust the authors?', tick the parent-folder option and click Yes."
 

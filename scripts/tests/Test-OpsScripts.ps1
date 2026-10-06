@@ -177,6 +177,24 @@ Check ((Ids (Get-MmWebAccessPlan (New-WaState @{ LanOn = $false; TailOn = $true;
 $st = ConvertFrom-MmWebAccessStatus "access:   on`nhosts:    192.168.1.14,100.101.1.2,pc.tail1.ts.net`npasscode: set`ngateway:  active" "gateway-unit: active`ngateway-http: 200`ngateway-bind: 172.24.80.5`nwsl-address:  172.24.80.5"
 Check ($st.On -and $st.LanHost -eq '192.168.1.14' -and @($st.TailHosts).Count -eq 2 -and $st.GatewayActive -and $st.GatewayBind -eq '172.24.80.5' -and $st.WslAddress -eq '172.24.80.5') 'T-383 status/selftest text parsed'
 Check (-not (ConvertFrom-MmWebAccessStatus "access:   off`nhosts:    " "gateway-unit: inactive").On) 'T-383 access off parsed'
+# ---- T-380 mirrored networking: no LAN port proxy, gateway on <LAN IP>:3010, Hyper-V rule ----
+$mir = @{ Mirrored = $true; GatewayBind = '192.168.1.14'; GatewayBindPort = 3010; LanProxies = @(); HyperVRuleAddress = '192.168.1.14'; WslAddress = '192.168.1.14' }
+Check ((Ids (Get-MmWebAccessPlan (New-WaState $mir))) -eq '') 'T-380 mirrored and current: nothing to re-apply (no proxy expected)'
+$m2 = $mir.Clone(); $m2.GatewayBind = ''; $m2.GatewayBindPort = 3001; $m2.HyperVRuleAddress = ''; $m2.LanProxies = @([pscustomobject]@{ ListenAddress = '192.168.1.14'; ConnectAddress = '127.0.0.1' })
+$p = @(Get-MmWebAccessPlan (New-WaState $m2))
+Check ((Ids $p) -eq 'gateway-bind,lan-proxy-remove,lan-hyperv') 'T-380 switched to mirrored: gateway to LAN:3010, old proxy removed, Hyper-V rule added'
+Check ($p[0].Value -eq '192.168.1.14' -and -not $p[0].Deferred -and $p[1].Needs -eq 'admin' -and $p[2].Needs -eq 'admin') 'T-380 mirrored actions: gateway (wsl, not deferred), proxy/Hyper-V (admin)'
+Check ((Ids (Get-MmWebAccessPlan (New-WaState ($mir + @{})) )) -eq '') 'T-380 mirrored: IP Helper not required for the LAN'
+$m3 = $mir.Clone(); $m3.IpHelperRunning = $false
+Check ((Ids (Get-MmWebAccessPlan (New-WaState $m3))) -eq '') 'T-380 mirrored: stopped IP Helper is not an action'
+$m4 = $mir.Clone(); $m4.PcAddress = '192.168.1.77'; $m4.WslAddress = '192.168.1.77'
+Check ((Ids (Get-MmWebAccessPlan (New-WaState $m4))) -eq 'gateway-bind,lan-host,lan-firewall,lan-hyperv') 'T-380 mirrored + DHCP change: gateway, host, firewall and Hyper-V rule follow'
+$p = @(Get-MmWebAccessPlan (New-WaState @{ GatewayBind = '192.168.1.14'; GatewayBindPort = 3010; HyperVRuleAddress = '192.168.1.14'; WslAddress = '172.24.80.5' }))
+Check ((Ids $p) -eq 'gateway-bind,lan-hyperv-remove') 'T-380 back to NAT: gateway back to :3001 on loopback, Hyper-V rule removed, proxy kept'
+$st = ConvertFrom-MmWebAccessStatus "access:   on`nhosts:    192.168.1.14" "gateway-unit: active`ngateway-bind: 192.168.1.14`ngateway-bind-port: 3010`ngateway-lan-http: 200`nwsl-address:  192.168.1.14`nwsl-addresses: 192.168.1.14 100.96.191.4"
+Check ($st.GatewayBind -eq '192.168.1.14' -and $st.GatewayBindPort -eq 3010 -and (@($st.WslAddresses) -join ',') -eq '192.168.1.14,100.96.191.4') 'T-380 selftest bind port and all WSL addresses parsed'
+$st = ConvertFrom-MmWebAccessStatus "access:   on" "gateway-bind: `ngateway-bind-port: 3001`nwsl-address:  172.24.80.5"
+Check ($st.GatewayBind -eq '' -and $st.GatewayBindPort -eq 3001) 'T-380 empty bind not confused with the next line'
 $pass = @([pscustomobject]@{ Id = 'a'; Name = 'x'; Pass = $true }, [pscustomobject]@{ Id = 'f'; Name = 'y'; Pass = $true })
 Check ((Get-MmWebAccessSummary 'LAN access' ([pscustomobject]@{ On = $true; Url = 'http://192.168.1.14:3000'; SelfTest = $pass; Deferred = ''; Pending = '' })) -eq 'LAN access: ON http://192.168.1.14:3000 (self-test PASS)') 'T-383 summary line: PASS'
 $bad = @([pscustomobject]@{ Id = 'd'; Name = 'proxy'; Pass = $false }, [pscustomobject]@{ Id = 'f'; Name = 'y'; Pass = $null })

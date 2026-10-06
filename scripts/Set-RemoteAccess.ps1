@@ -191,6 +191,13 @@ try {
   Step 'Tailscale'
   if (-not $ts -or -not $state) { Write-Host (Get-SetupSteps) -ForegroundColor Yellow; Write-Host "`n  Press Enter to close."; [void](Read-Host); exit 0 }
   Ok "signed in: this PC is $($state.IPv4)$(if ($state.DnsName) { " ($($state.DnsName))" })"
+  # T-380: under WSL mirrored networking the host's :3000 is shared with WSL's web client, so a port proxy on
+  # <tailnet IP>:3000 may never answer (5070 Ti, 7 Oct). `tailscale serve` (-Https) runs on Windows and connects to
+  # 127.0.0.1:3001, which mirrored loopback reaches: that is the supported path there (docs/designs/T-380-mirrored-mode.md).
+  $wslCfg = Join-Path $env:USERPROFILE '.wslconfig'
+  if ((Test-Path $wslCfg) -and ((Get-Content $wslCfg -Raw) -match '(?m)^\s*networkingMode\s*=\s*mirrored')) {
+    Note 'WSL uses mirrored networking: the plain http://<tailnet IP>:3000 address may not answer. Use -Https (tailscale serve) and open the https://<name>.ts.net address.'
+  }
 
   Step 'MIA version inside WSL'
   $r = Invoke-WslRoot '. /etc/mia/mia.conf && grep -q add-hosts "$APP_DIR/scripts/web-access.sh" && test -f "$APP_DIR/deploy/systemd/mia-lan-gateway.service.in"'

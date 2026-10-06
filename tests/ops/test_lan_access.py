@@ -129,3 +129,32 @@ def test_docs():
     assert "## 11. LAN access" in ops and "READ-ONLY" in ops
     assert "Diagnose LAN Access" in ops
     assert "firewall" in text("docs/designs/T-380-lan-access.md")
+
+
+@needs_bash
+def test_mirrored_bind_port_3010(tmp_path):
+    """T-380 mirrored networking: the gateway listens on the LAN address itself on :3010 (never the shared :3000)."""
+    r = run(tmp_path, "enable", "192.168.1.14", "--bind", "192.168.1.14", "--bind-port", "3010")
+    assert r.returncode == 0, r.stderr
+    g = env_of(tmp_path, "lan-gateway.env")
+    assert g["MIA_LAN_GATEWAY_BIND"] == "192.168.1.14" and g["MIA_LAN_GATEWAY_BIND_PORT"] == "3010"
+    assert "http://192.168.1.14:3010" in r.stdout
+    run(tmp_path, "disable")
+    g = env_of(tmp_path, "lan-gateway.env")
+    assert g["MIA_LAN_GATEWAY_BIND"] == "" and g["MIA_LAN_GATEWAY_BIND_PORT"] == ""
+
+
+@needs_bash
+@pytest.mark.parametrize("args", [("--bind", "192.168.1.14", "--bind-port", "3000"), ("--bind", "192.168.1.14", "--bind-port", "80"),
+                                  ("--bind", "172.24.80.5", "--bind-port", "3010"), ("--bind", "0.0.0.0", "--bind-port", "3010")])
+def test_mirrored_bind_port_refusals(tmp_path, args):
+    assert run(tmp_path, "enable", "192.168.1.14", *args).returncode != 0
+
+
+def test_mirrored_topology_in_scripts():
+    ps = text("scripts/Set-PhoneAccess.ps1")
+    assert "New-NetFirewallHyperVRule" in ps and "{40E0AC32-46A5-438A-A0B2-2B479E8F2E90}" in ps and "Remove-OwnHyperVRule" in ps
+    assert "Set-NetFirewallHyperVVMSetting" not in ps   # never opens every port of the WSL VM
+    assert "-DefaultInboundAction Allow" not in ps
+    assert "Get-NetTCPConnection" in text("scripts/Diagnose-LanAccess.ps1")
+    assert "Hyper-V" in text("docs/designs/T-380-mirrored-mode.md")

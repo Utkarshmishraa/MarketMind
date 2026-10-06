@@ -2,7 +2,7 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import http from 'node:http';
 import {
-  ACCESS_HEADER, bindAddresses, createGateway, createTrafficMonitor, isPrivateBindAddress, pathClass,
+  ACCESS_HEADER, bindAddresses, listenPlan, createGateway, createTrafficMonitor, isPrivateBindAddress, pathClass,
 } from '../scripts/lan-gateway.mjs';
 
 describe('bind addresses (never 0.0.0.0 or public)', () => {
@@ -17,6 +17,11 @@ describe('bind addresses (never 0.0.0.0 or public)', () => {
     expect(bindAddresses('0.0.0.0')).toEqual(['127.0.0.1']);
     expect(bindAddresses('203.0.113.9')).toEqual(['127.0.0.1']);
     expect(bindAddresses('172.24.80.5')).toEqual(['127.0.0.1', '172.24.80.5']);
+    // T-380 mirrored mode: the LAN address listens on :3010 directly; loopback stays :3001; never 0.0.0.0
+    expect(listenPlan('192.168.1.14', 3001, '3010')).toEqual([{ address: '127.0.0.1', port: 3001 }, { address: '192.168.1.14', port: 3010 }]);
+    expect(listenPlan('192.168.1.14', 3001, '')).toEqual([{ address: '127.0.0.1', port: 3001 }, { address: '192.168.1.14', port: 3001 }]);
+    expect(listenPlan('192.168.1.14', 3001, '22')).toEqual([{ address: '127.0.0.1', port: 3001 }, { address: '192.168.1.14', port: 3001 }]);
+    expect(listenPlan('0.0.0.0', 3001, '3010')).toEqual([{ address: '127.0.0.1', port: 3001 }]);
   });
 });
 

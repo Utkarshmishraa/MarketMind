@@ -140,6 +140,9 @@ describe('web-access config and helpers', () => {
     const allowed = allowedOrigins({ MIA_WEB_ACCESS: 'on', MIA_WEB_ALLOWED_HOSTS: LAN, MIA_WEB_SESSION_SECRET: SECRET });
     expect(crossSiteRefusal({ method: 'POST', origin: `http://${LAN}:3000` }, allowed)).toBeNull();
     expect(crossSiteRefusal({ method: 'POST', origin: 'http://192.168.1.99:3000' }, allowed)).toMatch(/foreign origin/);
+    // T-380 mirrored networking: the gateway's own LAN port 3010 is same-site; other ports are not
+    expect(crossSiteRefusal({ method: 'POST', origin: `http://${LAN}:3010` }, allowed)).toBeNull();
+    expect(crossSiteRefusal({ method: 'POST', origin: `http://${LAN}:4000` }, allowed)).toMatch(/foreign origin/);
   });
   it('session tokens verify and expire', async () => {
     const now = Date.now();
