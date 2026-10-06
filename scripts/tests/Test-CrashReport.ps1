@@ -79,8 +79,57 @@ Check 'WSL restarted verdict' (@($v | Where-Object { $_.Finding -like 'WSL itsel
 Check 'no "no evidence" when something found' (@($v | Where-Object { $_.Finding -like 'No crash evidence*' }).Count) 0
 Check 'garbage wsl output is harmless' (@(Get-CrashVerdict @() 'garbage' @{}).Count) 1
 
+# T-382: market-hours classification from fake journal text (does the stack restart during 09:15-15:30?)
+$wsl2 = @'
+## uptime
+ 19:05:00 up 3:40,  0 users,  load average: 1.00, 1.00, 1.00
+uptime_seconds 13200
+
+## wsl_boot
+boot_epoch 1759750500
+boot_local 2026-10-06 15:25:00
+report_date 2026-10-06
+
+## restarts_market_hours
+window 2026-10-06 09:15:00 .. 2026-10-06 15:30:00
+RESTART mia-orchestrator.service 2026-10-06T11:02:14+0530 Stopped MIA Orchestrator.
+RESTART mia-orchestrator.service 2026-10-06T11:02:15+0530 Started MIA Orchestrator.
+RESTART mia-athena.service 2026-10-06T13:40:01+0530 Scheduled restart job for mia-athena.service, restart counter is at 1.
+RESTART mia-athena.service 2026-10-06T13:40:02+0530 Started MIA Athena API.
+
+## units
+UNIT mia-athena.service NRestarts=1 ExecMainStatus=0 ActiveState=active ActiveEnterTimestamp=Tue 2026-10-06 13:40:02 IST
+'@
+$rs = @(ConvertFrom-WslRestarts (Get-WslSection $wsl2 'restarts_market_hours'))
+Check 'restart lines parsed' $rs.Count 4
+Check 'restart unit' $rs[0].Unit 'mia-orchestrator.service'
+Check 'restart time parsed' $rs[0].Time.ToString('HH:mm:ss') '11:02:14'
+$info2 = @{ WindowsBootTime = [datetime]'2026-10-06 08:50:00' }
+$rep = @(Get-MarketHoursReport @() $wsl2 $info2 '2026-10-06')
+Check 'restart block says YES with the count' (@($rep | Where-Object { $_ -like '- Service restarts during market hours: YES, 4 event(s)' }).Count) 1
+Check 'per-unit line with times' (@($rep | Where-Object { $_ -like '*mia-orchestrator.service: 2 x (Stopped/Started) at 11:02:14, 11:02:15' }).Count) 1
+Check 'WSL boot inside market hours is called out' (@($rep | Where-Object { $_ -like '- WSL restarts: YES, the WSL VM booted at 2026-10-06 15:25 (inside market hours*' }).Count) 1
+Check 'no Windows crash in market hours stated explicitly' (@($rep | Where-Object { $_ -like '- No Windows crash in market hours (2026-10-06 09:15-15:30)*' }).Count) 1
+# evening update restart (18:26, event 19) must NOT count as a market-hours crash; a 11:02 reboot must
+$evening = @((Ev 19 'Microsoft-Windows-WindowsUpdateClient' '2026-10-06 18:26:00'))
+Check 'evening update is outside market hours' (@(Get-MarketHoursEvents $evening '2026-10-06').Count) 0
+$inside = @((Ev 41 'Microsoft-Windows-Kernel-Power' '2026-10-06 11:02:10'))
+Check 'reboot at 11:02 is inside market hours' (@(Get-MarketHoursEvents $inside '2026-10-06').Count) 1
+Check 'market-hours Windows event reported' (@(Get-MarketHoursReport $inside $wsl2 $info2 '2026-10-06' | Where-Object { $_ -like '- Windows event in market hours: 11:02 id=41*' }).Count) 1
+# no restarts, WSL booted with Windows, no events -> three explicit "none" lines
+$quiet = "## wsl_boot`nboot_local 2026-10-06 08:52:00`n`n## restarts_market_hours`nwindow 2026-10-06 09:15:00 .. 2026-10-06 15:30:00`n"
+$rq = @(Get-MarketHoursReport @() $quiet $info2 '2026-10-06')
+Check 'quiet day: service restarts none' (@($rq | Where-Object { $_ -like '- Service restarts during market hours: none*' }).Count) 1
+Check 'quiet day: WSL restarts none' (@($rq | Where-Object { $_ -like '- WSL restarts: none since Windows started*' }).Count) 1
+Check 'quiet day: no Windows crash' (@($rq | Where-Object { $_ -like '- No Windows crash in market hours*' }).Count) 1
+Check 'WSL silent -> UNKNOWN, never a false none' (@(Get-MarketHoursReport @() '' @{} '2026-10-06' | Where-Object { $_ -like '*UNKNOWN*' }).Count) 2
+
 # static guarantees
 $src = Get-Content (Join-Path $root 'scripts\Collect-CrashReport.ps1') -Raw
+Check 'admin-only powercfg /requests is guarded' ($src -match "'/requests' -and -not \`$isAdmin") $true
+Check 'report goes to the shared folder' ($src -match "Get-MmSharedDir 'CrashReports'") $true
+$sh = Get-Content (Join-Path $root 'scripts\crash_report_wsl.sh') -Raw
+Check 'WSL collector has the market-hours sections' (($sh -match 'sec restarts_market_hours') -and ($sh -match 'sec wsl_boot') -and ($sh -match 'REPORT_DATE')) $true
 Check 'no restart/shutdown calls' ($src -match '(?i)wsl(\.exe)?\s+(--shutdown|--update|--terminate)|Restart-Computer|Stop-Service|Start-Service') $false
 $cmd = [IO.File]::ReadAllBytes((Join-Path $root 'Crash-Report.cmd'))
 Check 'cmd is CRLF' ([Text.Encoding]::ASCII.GetString($cmd).Replace("`r`n", '').Contains("`n")) $false

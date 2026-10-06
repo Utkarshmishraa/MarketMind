@@ -118,8 +118,16 @@ class FakeEnv(go_no_go.Env):
     def http_date(self, url, timeout=8):
         return self.now() + timedelta(seconds=self.offset)
 
+    branch = "main"
+
     def git(self, *args):
-        return {"rev-parse": self.deployed, "ls-remote": f"{self.origin}\trefs/heads/main"}[args[0]] if args[0] in ("rev-parse", "ls-remote") else None
+        if args[:2] == ("rev-parse", "--abbrev-ref"):
+            return self.branch
+        if args[0] == "rev-parse":
+            return self.deployed
+        if args[0] == "ls-remote":
+            return f"{self.origin}\trefs/heads/{self.branch}" if args[-1].endswith(self.branch) else ""
+        return None
 
     bundle = None
 
@@ -240,3 +248,11 @@ def test_replay_mode_while_the_market_is_closed_is_expected_but_not_in_session(c
     assert code == 0 and "switches itself off" in out
     code, out = verdict(FakeEnv({"test-mode": (200, {"active": True, "market_session": "ACTIVE"})}), capsys)
     assert code == 1 and "TEST/REPLAY" in out
+
+
+def test_deployed_commit_is_compared_with_the_checkout_branch_not_main(capsys):
+    # 6 Oct 2026: the live machine ran the review branch; comparing with main gave a false NO-GO.
+    env = FakeEnv({})
+    env.branch = "product-review-2026-10"
+    code, out = verdict(env, capsys)
+    assert code == 0 and "origin/product-review-2026-10" in out

@@ -50,9 +50,47 @@ def test_collectors_are_read_only():
 
 def test_script_prints_expected_sections_and_redacts():
     body = SH.read_text(encoding="utf-8")
-    for sec in ("uptime", "free", "oom", "failed", "units", "journal_errors", "watchdog", "top_rss", "ollama", "orchestrator_health"):
+    for sec in ("uptime", "wsl_boot", "free", "oom", "failed", "units", "restarts_market_hours", "journal_errors", "watchdog",
+                "top_rss", "ollama", "orchestrator_health"):
         assert f"sec {sec}" in body
     assert "redact" in body
+    # T-382: the market-hours window comes from REPORT_DATE and is 09:15-15:30; units are read from systemd's own journal lines
+    assert 'REPORT_DATE="${REPORT_DATE:-$(date +%F)}"' in body
+    assert '09:15:00' in body and '15:30:00' in body
+    assert 'journalctl --no-pager -o short-iso -u "$u" --since "$MH_START" --until "$MH_END"' in body
+
+
+def test_powershell_side_runs_without_admin_and_writes_to_the_shared_folder():
+    ps = PS.read_text(encoding="utf-8")
+    assert "'/requests' -and -not $isAdmin" in ps            # admin-only command skipped with a note, never a failure
+    assert "Get-MmSharedDir 'CrashReports'" in ps              # T-382 shared folder for both Windows accounts
+    assert "No Windows crash in market hours" in ps
+    assert "Service restarts during market hours" in ps
+    assert "-Verb RunAs" not in ps                              # never asks for elevation
+
+
+@pytest.mark.skipif(not shutil.which("bash"), reason="bash not available")
+def test_restart_section_parses_fake_journal_lines():
+    """The awk/sed pipeline of the restarts section turns systemd journal lines into RESTART <unit> <time> <text>."""
+    body = SH.read_text(encoding="utf-8")
+    start = body.index('journalctl --no-pager -o short-iso -u "$u"')
+    pipeline = body[body.index("| grep -E", start): body.index("| cut -c1-200", start)].replace("\\\n", " ")
+    fake = (
+        "2026-10-06T11:02:14+0530 laptop systemd[1]: Stopped MIA Orchestrator.\n"
+        "2026-10-06T11:02:15+0530 laptop systemd[1]: Started MIA Orchestrator.\n"
+        "2026-10-06T11:02:15+0530 laptop python[123]: INFO Started the app (not a systemd line)\n"
+        "2026-10-06T13:40:01+0530 laptop systemd[1]: mia-athena.service: Scheduled restart job, restart counter is at 1.\n"
+        "2026-10-06T13:40:01+0530 laptop systemd[1]: mia-athena.service: Main process exited, code=killed, status=9/KILL\n"
+    )
+    r = subprocess.run([shutil.which("bash"), "-c", "u=mia-athena.service; cat " + pipeline], input=fake,
+                       capture_output=True, text=True, timeout=30)
+    assert r.returncode == 0, r.stderr
+    lines = r.stdout.strip().splitlines()
+    assert len(lines) == 4, r.stdout
+    assert lines[0] == "RESTART mia-athena.service 2026-10-06T11:02:14+0530 Stopped MIA Orchestrator."
+    assert lines[2].startswith("RESTART mia-athena.service 2026-10-06T13:40:01+0530 mia-athena.service: Scheduled restart")
+    assert "Main process exited" in lines[3]
+    assert "not a systemd line" not in r.stdout
 
 
 @pytest.mark.skipif(not shutil.which("bash"), reason="bash not available")

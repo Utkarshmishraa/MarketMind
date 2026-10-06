@@ -54,13 +54,21 @@ function Test-MmCommand([string]$Distro, [string]$Name) {
 
 # ---- T-343 one launcher: the ONE implementation of "make every Windows-side registration exist and be current" ----
 # Called by Start-MarketMind.ps1 (every launch) and Update-MarketMind.ps1. Idempotent, never throws, never blocks: each step is
-# try/caught and reported as one line (console + %LOCALAPPDATA%\MarketMind\launch.log). Needs MarketMind-Policy.ps1 dot-sourced first.
+# try/caught and reported as one line (console + C:\ProgramData\MarketMind\Logs\launch.log, T-382). Needs MarketMind-Policy.ps1 dot-sourced first.
 $script:MmIconSetVersion = 'T343-1'
 
 function Get-MmStateDir { $d = Join-Path $env:LOCALAPPDATA 'MarketMind'; if (-not (Test-Path $d)) { New-Item -ItemType Directory -Force -Path $d | Out-Null }; return $d }
 
+# T-382: launch.log lives in the shared folder (C:\ProgramData\MarketMind\Logs) so both Windows accounts read the same log;
+# falls back to %LOCALAPPDATA%\MarketMind when the shared folder is not writable. The per-user stamp files stay in LOCALAPPDATA.
+function Get-MmLaunchLogPath {
+  try {
+    if (-not (Get-Command Get-MmSharedDir -ErrorAction SilentlyContinue)) { . (Join-Path $PSScriptRoot 'MarketMind-Shared.ps1') }
+    return (Join-Path (Get-MmSharedDir 'Logs' -Quiet) 'launch.log')
+  } catch { return (Join-Path (Get-MmStateDir) 'launch.log') }
+}
 function Write-MmLaunchLog([string]$Step, [string]$State, [string]$Detail = '') {
-  try { Add-Content -Path (Join-Path (Get-MmStateDir) 'launch.log') -Value ("{0:s} {1}: {2} - {3}" -f (Get-Date), $Step, $State, $Detail) -Encoding UTF8 } catch { }
+  try { Add-Content -Path (Get-MmLaunchLogPath) -Value ("{0:s} {1}: {2} - {3}" -f (Get-Date), $Step, $State, $Detail) -Encoding UTF8 } catch { }
 }
 
 function Get-MmFileHash([string[]]$Paths) {

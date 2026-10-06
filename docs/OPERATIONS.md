@@ -247,43 +247,59 @@ first and export again (`--force` replaces the file).
 **The file contains your account and trade data.** Move it only between your own machines; never share it,
 attach it to tickets or commit it. Tests: `bash scripts/test-session-export.sh` (no root needed).
 
-## 11. Phone access on the home Wi-Fi (T-231)
+## 11. LAN access: phone and other PC at home, READ-ONLY (T-231, T-380)
 
-MIA can be opened from the phone (or another computer) **on the same home Wi-Fi only**, behind a login screen.
-Nothing is opened to the internet and every MIA service keeps listening on 127.0.0.1. This PC is unchanged:
-`localhost:3000` and `localhost:8001` work exactly as before and never ask for a login.
+Open MIA from the phone or another computer **on the same home network only**, behind a passcode, **read-only**.
+Nothing is opened to the internet (no public IP; for away-from-home use the Tailscale scripts, T-304). Every MIA
+service keeps listening on 127.0.0.1; this PC's `localhost:3000` is unchanged and never asks for a login.
 
-**Switch it on** (needs administrator; a Windows permission prompt appears):
+**READ-ONLY:** viewing only; approve/skip/settings writes are refused (HTTP 403) until HTTPS exists. Remote pages
+carry the response header `X-MIA-Access: read-only`.
 
-1. Make sure Windows calls the home Wi-Fi a **Private** network (Settings → Network & internet → Wi-Fi → your
-   network → *Private network*). The script refuses on a Public network.
-2. Run **Update MarketMind** once (outside market hours) so the installed MIA has phone access.
-3. Double-click **Enable Phone Access** (or `Enable-Phone-Access.cmd` in the MarketMind folder). Type a passcode
-   twice (at least 6 characters; it is hidden). Re-running later: press Enter to keep the current passcode.
-4. It prints the address, e.g. `http://192.168.1.20:3000`. Open it on the phone, enter the passcode.
-   The login lasts 12 hours (`MIA_WEB_SESSION_HOURS` in `/etc/mia/web-access.env`); **Log out** is in the menu.
+**Switch ON** (MarketMind Tools > `lan-on`, or `Enable-LAN-Access.cmd`; old name `Enable-Phone-Access.cmd`):
 
-**Switch it off:** **Disable Phone Access** removes the port proxy and the firewall rule and turns LAN access
-off in MIA (the passcode hash is kept for next time).
+1. Windows must call the home Wi-Fi a **Private** network (Settings > Network & internet > Wi-Fi > your network >
+   Private network). The script refuses on a Public network.
+2. Type a passcode twice (at least 8 characters, hidden; Enter keeps the current one).
+3. The script switches the gateway on, adds the port proxy and the firewall rule, then **tests every layer from
+   this PC** and prints PASS/FAIL:
+   (a) `mia-lan-gateway` active in WSL, (b) gateway answers on 127.0.0.1:3001 inside WSL, (c) Windows reaches the
+   gateway, (d) port proxy + IP Helper, (e) firewall rule enabled on the Private profile and the adapter is
+   Private, (f) `http://<LAN IP>:3000/login` loads and `/api/...` without login answers 303/401/403.
+4. Open the printed address (e.g. `http://192.168.1.14:3000`) on the phone / other PC and enter the passcode.
 
-**How it works:** Windows forwards `<PC Wi-Fi address>:3000` (port proxy, firewall rule limited to the Private
-profile and the local subnet) to the MIA login gateway on `127.0.0.1:3001` (`mia-lan-gateway` service), which
-passes the request to the web client. The web client asks for the login, accepts only the configured address as
-Host, refuses cross-site writes and serves the Orchestrator dashboard at `/orchestrator-ui`. Only a salted
-scrypt hash of the passcode is stored (`/etc/mia/web-access.json`, readable only by the MIA user); a new
-passcode ends every existing login. After 5 wrong passcodes in 15 minutes the login pauses for everyone on the
-Wi-Fi for up to 15 minutes (this PC is never affected).
+If (c) fails (WSL localhost forwarding off or broken after a WSL restart), the script **falls back** to the WSL VM
+address (`wsl hostname -I`, a private 172.x address only this PC can reach): the gateway also listens there and
+the port proxy points to it. That address changes when WSL restarts: run Enable LAN Access again. With
+`networkingMode=mirrored` the loopback path works and is used (the port proxy stays: skipping it would need the
+gateway to listen on the LAN address, which the 127.0.0.1-only rule forbids).
 
-**Good to know**
+**Switch OFF** (`lan-off`, `Disable-LAN-Access.cmd`): removes the port proxy and the firewall rule, stops the
+gateway and **verifies** nothing answers on `<LAN IP>:3000` ([PASS] LAN access is OFF).
 
-- The router may give the PC a new address (DHCP). Then the phone link stops working: run **Enable Phone
-  Access** again, or reserve the PC's address in the router's DHCP settings once.
-- Wi-Fi traffic is plain HTTP: someone on the same Wi-Fi could read pages and the session cookie. Use it on
-  your own home network only. HTTPS with a self-signed certificate can be added later if wanted.
-- Live WebSocket feeds and AIAD (:3100) are not offered over the Wi-Fi; live prices refresh through the page.
-- Check: `wsl -u root -- bash -c '. /etc/mia/mia.conf; bash "$APP_DIR/scripts/web-access.sh" status'`
-  and in PowerShell `netsh interface portproxy show v4tov4`.
+**Devices** (`lan-devices`, or `Set-PhoneAccess.ps1 -ListDevices | -AllowDevice <ip> | -RevokeDevice <ip>`):
+with no device listed the firewall allows the whole local subnet. List the phone's and the other PC's IP
+addresses to allow only them (stored in `%ProgramData%\MarketMind\lan-devices.json`, shared by all Windows users).
+The gateway cannot see the client's address behind the Windows port proxy, so device control is the **firewall
+rule's RemoteAddress**; the passcode stays required. Reserve the devices' addresses in the router (DHCP) or
+update the list when they change.
 
+**Diagnose** (`lan-diagnose`, `Diagnose-LAN-Access.cmd`, Diagnose LAN Access): read-only. All layer checks plus
+DHCP change (this PC's address vs the stored one), `netsh interface portproxy show v4tov4`, firewall rule vs the
+adapter's profile, third-party firewall / VPN adapters, `Test-NetConnection`, WSL curl, and the gateway's
+last-hour traffic peak. Prints "Blocked at layer X: do Y" and saves
+`%LOCALAPPDATA%\MarketMind\lan-diagnose-<stamp>.txt` (no secrets). If every layer passes on the PC but the phone
+still cannot connect: same Wi-Fi (not guest, not mobile data), router "AP/client isolation" off, VPN on the phone
+off.
+
+**Traffic monitor:** the gateway writes one JSON line per minute (requests per class: page/api/static/events/
+login) to its journal (`journalctl -u mia-lan-gateway`), a WARNING line when a minute exceeds
+`MIA_WEB_RATE_ALERT_PER_MIN` (default 300) and refuses a 6th concurrently logged-in device
+(`MIA_WEB_MAX_SESSIONS`, default 5; HTTP 429). Both in `/etc/mia/lan-gateway.env` (no secrets).
+
+**Rules:** the port proxy and the firewall never use 0.0.0.0 / any or a public address and never the Public
+profile; Tailscale proxies (100.64.0.0/10) are never touched. Wi-Fi traffic is plain HTTP (read-only for that
+reason). A new passcode ends every login; 5 wrong passcodes in 15 minutes pause the login for the network.
 
 ## Keeping all logs: logging, retention and the nightly session bundle (T-251, R-077)
 
@@ -840,3 +856,55 @@ Use MIA from the phone anywhere (mobile data, another Wi-Fi) over a private Tail
 5. **Remote access OFF** (`Disable-Remote-Access.cmd`) removes only the Tailscale port proxy, its own firewall rule (`MarketMind-RemoteAccess`, TCP 3000 from 100.64.0.0/10 only), its own `tailscale serve` and its own hosts; home Wi-Fi phone access is untouched.
 
 Notes: without Tailscale installed and signed in the script prints these steps and changes nothing. Running Enable Phone Access resets the allowed hosts (and its proxy cleanup removes any `:3000 -> 127.0.0.1:3001` proxy): run Enable Remote Access again afterwards. Never use `tailscale funnel` (it publishes to the internet). Rationale: `docs/designs/T-304-remote-access.md`.
+
+## Two Windows users on one PC (T-382, 6 Oct 2026)
+
+**The fact first (Microsoft docs, verified 6 Oct 2026).** "Linux distributions installed with WSL are a per-user
+installation and can't be shared with other Windows user accounts" (learn.microsoft.com/windows/wsl/setup/environment).
+On the live laptop the stack was installed by the account `vasun`, so the Ubuntu-22.04 instance, the `mia`/`aiad` services,
+the databases and the 24x7 logon task exist **only inside that account's WSL**. The other account has no such instance:
+`wsl -l` shows nothing (or an empty new distro), `http://127.0.0.1:3000` answers nothing, and the one-click icons that
+run `wsl.exe -d Ubuntu-22.04` fail there. Do not try to share or copy the distro between accounts: it is unsupported,
+and two copies would mean two databases and two Kite sessions.
+
+**Recommended setup: ONE account owns and runs the stack; the other uses it over the LAN.**
+
+| | Owner account (`vasun`, installed WSL) | Second account (his own) |
+|---|---|---|
+| Starts/stops the stack, Update, Repair, Kite login | yes (logon task keeps it running 24x7) | no (no WSL instance; icons fail) |
+| Opens the app | `http://localhost:3000` | `http://<laptop-LAN-IP>:3000` after **MarketMind Tools > Phone access ON** (read-only until HTTPS, T-290), or switch user to the owner account |
+| Session export / study / crash report icons | yes | export/study need WSL: no; crash report runs but its WSL section says "did not answer" |
+| Sees exports, crash reports, launch log, study reports | yes | yes: everything is in `C:\ProgramData\MarketMind\` (below) |
+| Evening study scheduled task | registered from this account (runs only while it is signed in) | not registered |
+
+Switching user (not signing out) keeps the owner's session and the stack alive; signing the owner out stops WSL.
+
+**Shared Windows-side folder.** Every Windows-side artifact both accounts should see now lives in
+`C:\ProgramData\MarketMind\` instead of one user's Desktop or `%LOCALAPPDATA%` (`scripts/MarketMind-Shared.ps1`):
+
+| What | Shared path | Old per-user path (files are COPIED, never moved or deleted; a README is left there) |
+|---|---|---|
+| Session exports (`mia-<host>-<date>-<HHMM>.tgz` + `mia-<host>-<date>-latest.tgz`) | `Sessions\` | `Desktop\MarketMind-Sessions\` |
+| Crash reports | `CrashReports\` | `%LOCALAPPDATA%\MarketMind\crash-report-*.txt` |
+| Launch log (`launch.log`) | `Logs\` | `%LOCALAPPDATA%\MarketMind\launch.log` |
+| Study report copies (`sessions\<date>-<host>\REPORT.md`, `summary.json`) | `Reports\` | (checkout `evidence\sessions\` stays the committed copy) |
+| LAN diagnose files (Set-PhoneAccess, other agent) | `Diagnostics\` | — |
+
+Permissions: a folder under `ProgramData` created by one user is readable but not writable by the other. **Repair
+MarketMind** (administrator) runs `Install-DesktopLauncher.ps1` elevated, which grants `BUILTIN\Users` Modify
+(`icacls ... /grant *S-1-5-32-545:(OI)(CI)M`) once on `C:\ProgramData\MarketMind`. Until that has run, the other account
+reads but cannot write there; a tool that cannot write the shared folder falls back to the old per-user path with a
+yellow `[WARN]` line and keeps working. Inside WSL nothing changes (one instance, one set of databases).
+Per-user state that must stay per-user (desktop-icon stamp, repair/install logs, Windows Terminal fragment) stays in
+`%LOCALAPPDATA%`.
+
+**Session export never refuses.** Each export gets its own name `mia-<host>-<date>-<HHMM>.tgz`; the `-latest.tgz`
+hard link (or copy) always points at the newest one. Import and Study accept either name; Study picks the newest of the day.
+
+**Crash report without administrator.** `Crash-Report.cmd` runs as a normal user; `powercfg /requests` (admin-only)
+is skipped with a one-line note. Its summary now has a block `MARKET HOURS <date> 09:15-15:30` with three explicit lines:
+`Service restarts during market hours: none | YES, n event(s)` (per unit: count, what, times, from
+`journalctl -u <unit> --since 09:15 --until 15:30`), `WSL restarts: none | YES, the WSL VM booted at ...` (WSL boot time from
+`/proc/uptime` vs Windows boot time) and `No Windows crash in market hours` when no reboot/BugCheck/GPU/WHEA/update/sleep
+event falls in the window (otherwise each event is listed). `-Date YYYY-MM-DD` reports another day; an evening update
+restart (e.g. 18:26, event 19) is reported but no longer confused with an in-session crash.

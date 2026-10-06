@@ -5,7 +5,9 @@
   runs Study-MarketMindSession.ps1 -Yes -Publish (export today's session, import it into a study folder in WSL,
   build the aggregate report, commit ONLY evidence/sessions/<date>-<host>/ and push it to develop through the
   release gate). Idempotent; run by Update MarketMind. Remove with -Remove.
-  Runs only while this Windows user is signed in (no stored password).
+  Runs only while this Windows user is signed in (no stored password): register it from the account that runs the stack.
+  T-382: the session export goes to C:\ProgramData\MarketMind\Sessions\ and a copy of the report to
+  C:\ProgramData\MarketMind\Reports\sessions\<date>-<host>\, readable by every Windows account on the PC.
 #>
 [CmdletBinding()]
 param([switch]$Remove, [string]$At = '19:45', [string]$RerunAt = '08:00')

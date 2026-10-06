@@ -118,22 +118,27 @@ def run_checks(env: Env, conf: dict[str, str], root: Path = mm_policy.ROOT) -> l
     ist = ZoneInfo(conf["FREEZE_TZ"])
     today = now.astimezone(ist).date()
 
-    # 1. deployed commit = origin/main, and every service runs it
+    # 1. deployed commit = the tip of the branch this checkout tracks on GitHub (main for a release checkout,
+    #    develop or a review branch while the user tests a candidate: 6 Oct the live machine ran the review branch
+    #    and the old main-only comparison produced a false NO-GO), and every service runs it
     deployed = env.git("rev-parse", "HEAD")
-    remote_line = env.git("ls-remote", "origin", "refs/heads/main")
+    branch = (env.git("rev-parse", "--abbrev-ref", "HEAD") or "main").strip() or "main"
+    if branch == "HEAD":
+        branch = "main"
+    remote_line = env.git("ls-remote", "origin", f"refs/heads/{branch}")
     origin = remote_line.split()[0] if remote_line else None
-    origin_src = "origin"
+    origin_src = f"origin/{branch}"
     if origin is None:
-        origin = env.git("rev-parse", "refs/remotes/origin/main")
-        origin_src = "last fetched origin/main"
+        origin = env.git("rev-parse", f"refs/remotes/origin/{branch}")
+        origin_src = f"last fetched origin/{branch}"
     if not deployed:
         add("Deployed commit", FAIL, "cannot read the deployed commit", "double-click Status MarketMind")
     elif not origin:
-        add("Deployed commit", WARN, f"{deployed[:8]} deployed; origin/main unknown (offline?)", "check the network, then run this again")
+        add("Deployed commit", WARN, f"{deployed[:8]} deployed; origin/{branch} unknown (offline?)", "check the network, then run this again")
     elif deployed == origin:
-        add("Deployed commit", PASS, f"{deployed[:8]} = origin/main" + ("" if origin_src == "origin" else " (offline: last fetched)"))
+        add("Deployed commit", PASS, f"{deployed[:8]} = origin/{branch}" + ("" if not origin_src.startswith("last fetched") else " (offline: last fetched)"))
     else:
-        add("Deployed commit", FAIL, f"deployed {deployed[:8]} but origin/main is {origin[:8]}",
+        add("Deployed commit", FAIL, f"deployed {deployed[:8]} but origin/{branch} is {origin[:8]}",
             "run the session on the deployed known-good release; update only in the evening window")
     stale = []
     for name, base in (("athena", ATHENA), ("orchestrator", ORCH), ("tracker", TRACKER)):

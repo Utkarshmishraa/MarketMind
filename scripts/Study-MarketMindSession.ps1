@@ -48,7 +48,8 @@ if ($rerun) {
   $prev = $ist.Date.AddDays(-1); while ($prev.DayOfWeek -in 'Saturday', 'Sunday') { $prev = $prev.AddDays(-1) }
   $today = $prev.ToString('yyyy-MM-dd')
 }
-$folder = Join-Path ([Environment]::GetFolderPath('Desktop')) 'MarketMind-Sessions'
+. (Join-Path $PSScriptRoot 'MarketMind-Shared.ps1')      # T-382: exports and report copies in the shared folder (both Windows accounts)
+$folder = Get-MmSharedDir 'Sessions'
 Write-Host "`n  MarketMind session study`n" -ForegroundColor White
 if ($Publish) {
   if ($ist.DayOfWeek -in 'Saturday', 'Sunday') { Write-Host '  Weekend: no session to study.'; Done 0 }
@@ -71,14 +72,13 @@ if ($rerun) {
     Write-Host "  The report for $today already has its outcome labels: nothing to redo."; Done 0
   }
   # Replace the evening export so the rerun sees the finished data.
-  Get-ChildItem -Path $folder -Filter "mia-*-$today.tgz" -File -ErrorAction SilentlyContinue |
+  Get-ChildItem -Path $folder -Filter "mia-*-$today*.tgz" -File -ErrorAction SilentlyContinue |
     ForEach-Object { Rename-Item $_.FullName ($_.Name + '.superseded-' + (Get-Date -Format 'yyyyMMddHHmm')) }
 }
 
-# 1. The session file: today's newest export, or export today's session now.
+# 1. The session file: today's newest export (timestamped names, T-382), or export today's session now.
 if (-not $File) {
-  $found = @(Get-ChildItem -Path $folder -Filter "mia-*-$today.tgz" -File -ErrorAction SilentlyContinue |
-             Sort-Object LastWriteTime -Descending)
+  $found = @(Get-MmNewestSession $folder $today)
   if ($found.Count -eq 0) {
     Write-Host "  No session file for $today yet: exporting today's session first." -ForegroundColor Cyan
     if ($ist.DayOfWeek -notin 'Saturday', 'Sunday' -and $ist.TimeOfDay -lt [TimeSpan]'15:50') {
@@ -86,8 +86,7 @@ if (-not $File) {
       if (-not $Yes -and (Read-Host) -notmatch '^[yY]') { Done 1 }
     }
     & (Join-Path $PSScriptRoot 'Export-MarketMindSession.ps1') -Distro $Distro -Date $today -Yes
-    $found = @(Get-ChildItem -Path $folder -Filter "mia-*-$today.tgz" -File -ErrorAction SilentlyContinue |
-               Sort-Object LastWriteTime -Descending)
+    $found = @(Get-MmNewestSession $folder $today)
     if ($found.Count -eq 0) { Fail 'The export did not produce a session file (see above).' }
   }
   $File = $found[0].FullName
@@ -122,6 +121,13 @@ if ($code -ne 0 -or -not (Test-Path (Join-Path $dest 'REPORT.md'))) { Fail "Repo
 
 $rel = "evidence/sessions/$sessionDate-$sessionHost"
 Write-Host "`n  [OK] $dest\REPORT.md and summary.json" -ForegroundColor Green
+# T-382: a copy of the report where BOTH Windows accounts can read it (the checkout copy above is what gets committed).
+try {
+  $shareRep = Join-Path (Get-MmSharedDir 'Reports' -Quiet) "sessions\$sessionDate-$sessionHost"
+  New-Item -ItemType Directory -Force -Path $shareRep | Out-Null
+  Copy-Item -Path (Join-Path $dest '*') -Destination $shareRep -Force -ErrorAction Stop
+  Write-Host "       shared copy: $shareRep" -ForegroundColor Gray
+} catch { Write-Host "  [WARN] could not copy the report to the shared folder: $($_.Exception.Message)" -ForegroundColor Yellow }
 if ($Publish) {
   # Only the report folder is committed (aggregates; personal trades as counts). Push goes through the release gate.
   & git -C $root config core.hooksPath .githooks

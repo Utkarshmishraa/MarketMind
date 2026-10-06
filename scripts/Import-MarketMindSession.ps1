@@ -13,9 +13,10 @@ Write-Host "`n  MarketMind session import`n" -ForegroundColor White
 if (-not $File) {
   Add-Type -AssemblyName System.Windows.Forms
   $dialog = New-Object System.Windows.Forms.OpenFileDialog
-  $dialog.Title = 'Pick the MarketMind session file (mia-<machine>-<date>.tgz)'
+  $dialog.Title = 'Pick the MarketMind session file (mia-<machine>-<date>-<time>.tgz or -latest.tgz)'
   $dialog.Filter = 'MarketMind session (*.tgz)|*.tgz'
-  $start = Join-Path ([Environment]::GetFolderPath('Desktop')) 'MarketMind-Sessions'
+  . (Join-Path $PSScriptRoot 'MarketMind-Shared.ps1')                     # T-382: shared folder, both Windows accounts
+  $start = Get-MmSharedDir 'Sessions'
   $dialog.InitialDirectory = $(if (Test-Path $start) { $start } else { [Environment]::GetFolderPath('Desktop') })
   if ($dialog.ShowDialog() -ne [System.Windows.Forms.DialogResult]::OK) { Write-Host '  Nothing picked.'; Done 1 }
   $File = $dialog.FileName

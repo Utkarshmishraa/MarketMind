@@ -11,6 +11,9 @@
 param([string]$Destination = [Environment]::GetFolderPath('Desktop'))
 $ErrorActionPreference = 'Stop'
 . (Join-Path $PSScriptRoot 'MarketMind-Ops.ps1')
+# T-382: shared data folder for both Windows accounts. Repair MarketMind runs this script elevated, so this is the step
+# that grants BUILTIN\Users Modify on C:\ProgramData\MarketMind once; non-elevated runs only create the folder.
+try { . (Join-Path $PSScriptRoot 'MarketMind-Shared.ps1'); [void](Initialize-MmSharedDir) } catch { }
 $root = (Resolve-Path (Join-Path $PSScriptRoot '..')).Path
 $csc = Join-Path $env:WINDIR 'Microsoft.NET\Framework64\v4.0.30319\csc.exe'
 if (-not (Test-Path $csc)) { $csc = Join-Path $env:WINDIR 'Microsoft.NET\Framework\v4.0.30319\csc.exe' }

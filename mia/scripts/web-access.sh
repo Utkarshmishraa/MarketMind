@@ -8,10 +8,20 @@
 #   web-access.sh add-hosts <h>...        T-304: add Tailscale hosts (100.64.0.0/10 or *.ts.net), keep the LAN host
 #   web-access.sh remove-hosts <h>...     T-304: remove only those hosts; access goes off when none are left
 #   web-access.sh status                  on/off, allowed host, passcode set (never prints secrets)
+#   web-access.sh enable <LAN-IPv4> --bind <WSL-IPv4>
+#                                         T-380 fallback: the gateway also listens on the WSL VM address (private
+#                                         172.16/12 NAT address, only this PC reaches it) when Windows cannot reach
+#                                         WSL's 127.0.0.1 (localhost forwarding off/broken)
+#   web-access.sh selftest                T-380: gateway unit state + HTTP code from 127.0.0.1:3001 (read-only)
+#   web-access.sh lan-host                T-380: the stored LAN host (DHCP change detection)
+#   web-access.sh traffic-peak            T-380: highest requests/minute through the gateway in the last hour
 #
 # Files: /etc/mia/web-access.json (passcode hash, owner $MIA_USER, 0600)
 #        /etc/mia/web-access.env  (MIA_WEB_ACCESS, MIA_WEB_ALLOWED_HOSTS, MIA_WEB_SESSION_SECRET,
 #                                  MIA_WEB_SESSION_HOURS; root, 0600, read by systemd for mia-client)
+#        /etc/mia/lan-gateway.env (MIA_LAN_GATEWAY_BIND, MIA_WEB_RATE_ALERT_PER_MIN, MIA_WEB_MAX_SESSIONS; no secrets;
+#                                  read by systemd for mia-lan-gateway)
+# Rule: nothing ever binds 0.0.0.0 or a public address (the bind address must be RFC 1918).
 # Every service keeps listening on 127.0.0.1 only.
 set -euo pipefail
 PATH="$(printf '%s' "$PATH" | tr ':' '\n' | grep -v '^/mnt/' | paste -sd:)"; export PATH
@@ -24,6 +34,7 @@ APP_DIR="${APP_DIR:-$(cd "$(dirname "$(readlink -f "${BASH_SOURCE[0]}")")/.." &&
 ETC="${MIA_ETC:-/etc/mia}"
 HASH_FILE="$ETC/web-access.json"
 ENV_FILE="$ETC/web-access.env"
+GW_ENV_FILE="$ETC/lan-gateway.env"
 SYSTEMD_DIR="${MIA_SYSTEMD_DIR:-/etc/systemd/system}"
 NODE_BIN="${NODE_BIN:-/usr/bin/node}"
 CLIENT_DIR="$APP_DIR/athena/app/client"
@@ -31,6 +42,14 @@ CLIENT_DIR="$APP_DIR/athena/app/client"
 die() { echo "[FAILED] $*" >&2; exit 1; }
 ok() { echo "[OK] $*"; }
 need_root() { [ "$(id -u)" -eq 0 ] || die "run as root (wsl -u root)"; }
+# Test hook (tests/ops/test_lan_access.py only): MIA_WEB_ACCESS_TEST=1 runs against MIA_ETC/MIA_SYSTEMD_DIR temp
+# dirs with systemctl/chown/curl replaced by no-ops. It changes nothing on a real system.
+if [ "${MIA_WEB_ACCESS_TEST:-}" = 1 ]; then
+  need_root() { :; }
+  systemctl() { echo "systemctl $*" >> "$ETC/.systemctl.log"; [ "${1:-}" = is-active ] && echo inactive; return 0; }
+  chown() { :; }
+  wait_client_override=1
+fi
 
 # Private IPv4 (RFC 1918) only: the home Wi-Fi, never a public address.
 valid_lan_ipv4() {
@@ -72,11 +91,15 @@ install_units() {
   sed -e "s#@APP_DIR@#$APP_DIR#g" -e "s#@USER@#$MIA_USER#g" -e "s#@NODE@#$NODE_BIN#g" \
     "$APP_DIR/deploy/systemd/mia-lan-gateway.service.in" > "$SYSTEMD_DIR/mia-lan-gateway.service.tmp"
   mv -f "$SYSTEMD_DIR/mia-lan-gateway.service.tmp" "$SYSTEMD_DIR/mia-lan-gateway.service"
+  install -d "$SYSTEMD_DIR/mia-lan-gateway.service.d"
+  printf '[Service]\n# T-380: optional WSL VM bind address and traffic limits (no secrets)\nEnvironmentFile=-%s\n' "$GW_ENV_FILE" \
+    >"$SYSTEMD_DIR/mia-lan-gateway.service.d/lan.conf"
   systemctl daemon-reload
 }
 
 wait_client() {
   local i
+  [ "${wait_client_override:-0}" = 1 ] && return 0
   for i in $(seq 1 40); do
     [ "$(curl -s -o /dev/null -m 5 -w '%{http_code}' http://127.0.0.1:3000/login 2>/dev/null || echo 000)" = 200 ] && return 0
     sleep 3
@@ -101,20 +124,39 @@ set_passcode() {
   ok "passcode stored as a salted scrypt hash in $HASH_FILE (owner $MIA_USER, 0600); existing sessions ended"
 }
 
+gw_env_value() { [ -f "$GW_ENV_FILE" ] && sed -n "s/^$1=//p" "$GW_ENV_FILE" | tail -1 || true; }
+
+write_gw_env() {   # bind-address (may be empty)
+  local rate max; rate="$(gw_env_value MIA_WEB_RATE_ALERT_PER_MIN)"; [[ "$rate" =~ ^[0-9]+$ ]] || rate=300
+  max="$(gw_env_value MIA_WEB_MAX_SESSIONS)"; [[ "$max" =~ ^[0-9]+$ ]] || max=5
+  [ -d "$ETC" ] || install -d -m 0751 "$ETC"
+  local tmp; tmp="$(mktemp "$ETC/.lan-gateway.env.XXXXXX")"
+  chmod 0644 "$tmp"
+  printf '# T-380 LAN gateway settings (written by web-access.sh; no secrets)\nMIA_LAN_GATEWAY_BIND=%s\nMIA_WEB_RATE_ALERT_PER_MIN=%s\nMIA_WEB_MAX_SESSIONS=%s\n' \
+    "$1" "$rate" "$max" > "$tmp"
+  chown root:root "$tmp"; mv -f "$tmp" "$GW_ENV_FILE"
+}
+
 enable_access() {
   need_root
-  local host="${1:-}"
+  local host="${1:-}" bind=""
+  if [ "${2:-}" = --bind ]; then
+    bind="${3:-}"
+    # Never 0.0.0.0 or a public address: the WSL VM address is a private NAT address.
+    valid_lan_ipv4 "$bind" || die "'$bind' is not a private address; refusing to bind the gateway to it"
+  fi
   valid_lan_ipv4 "$host" || die "'$host' is not a private home-network IPv4 address (10.x, 172.16-31.x, 192.168.x)"
   [ -s "$HASH_FILE" ] || die "no passcode set: run set-passcode first"
   [ -f "$APP_DIR/deploy/systemd/mia-lan-gateway.service.in" ] || die "this MIA version has no phone access yet: run Update MarketMind first"
   local secret; secret="$(env_value MIA_WEB_SESSION_SECRET)"; [ "${#secret}" -ge 32 ] || secret="$(new_secret)"
   write_env on "$host" "$secret"
+  write_gw_env "$bind"
   install_units
   systemctl enable --now mia-lan-gateway.service >/dev/null 2>&1 || die "mia-lan-gateway did not start (journalctl -u mia-lan-gateway)"
   systemctl restart mia-lan-gateway.service
   systemctl restart mia-client.service
   wait_client || die "mia-client did not come back on :3000 (journalctl -u mia-client)"
-  ok "phone access on for http://$host:3000 (gateway 127.0.0.1:3001, login required)"
+  ok "LAN access on for http://$host:3000 (gateway 127.0.0.1:3001${bind:+ and $bind:3001}, login required, read-only)"
 }
 
 add_hosts() {
@@ -154,12 +196,33 @@ disable_access() {
   need_root
   local secret; secret="$(env_value MIA_WEB_SESSION_SECRET)"; [ "${#secret}" -ge 32 ] || secret="$(new_secret)"
   write_env off "" "$secret"
+  write_gw_env ""
   systemctl disable --now mia-lan-gateway.service >/dev/null 2>&1 || true
   if [ -f "$SYSTEMD_DIR/mia-client.service.d/web-access.conf" ]; then
     systemctl restart mia-client.service
     wait_client || die "mia-client did not come back on :3000 (journalctl -u mia-client)"
   fi
-  ok "phone access off (passcode hash kept; Enable Phone Access switches it on again)"
+  ok "LAN access off (passcode hash kept; Enable LAN Access switches it on again)"
+}
+
+selftest() {   # read-only; one line per layer
+  echo "gateway-unit: $(systemctl is-active mia-lan-gateway.service 2>/dev/null || true)"
+  local g c
+  g="$(curl -s -o /dev/null -m 5 -w '%{http_code}' http://127.0.0.1:3001/login 2>/dev/null || true)"
+  c="$(curl -s -o /dev/null -m 5 -w '%{http_code}' http://127.0.0.1:3000/login 2>/dev/null || true)"
+  echo "gateway-http: ${g:-000}"
+  echo "client-http:  ${c:-000}"
+  echo "gateway-bind: $(gw_env_value MIA_LAN_GATEWAY_BIND)"
+  echo "wsl-address:  $(hostname -I 2>/dev/null | awk '{print $1}')"
+}
+
+traffic_peak() {   # highest total in the last hour from the gateway's per-minute lines (journald)
+  local peak warn
+  peak="$(journalctl -u mia-lan-gateway.service --since '-1h' -o cat 2>/dev/null \
+    | sed -n 's/.*"event":"mia-lan-gateway-traffic".*"total":\([0-9]*\).*/\1/p' | sort -n | tail -1)"
+  warn="$(journalctl -u mia-lan-gateway.service --since '-1h' -o cat 2>/dev/null | grep -c '"level":"WARNING"' || true)"
+  echo "peak-per-minute: ${peak:-0}"
+  echo "warnings: ${warn:-0}"
 }
 
 status() {
@@ -171,12 +234,16 @@ status() {
 
 case "${1:-}" in
   set-passcode) set_passcode ;;
-  enable) enable_access "${2:-}" ;;
+  enable) shift; enable_access "$@" ;;
   disable) disable_access ;;
   add-hosts) shift; add_hosts "$@" ;;
   remove-hosts) shift; remove_hosts "$@" ;;
   is-tailnet-host) valid_tailnet_host "${2:-}" ;;   # used by the tests
   status) status ;;
+  selftest) selftest ;;
+  lan-host) env_value MIA_WEB_ALLOWED_HOSTS | tr ',' '\n' | grep -E '^(10|172|192)\.' | head -1 || true ;;
+  traffic-peak) traffic_peak ;;
+  is-bind-ok) valid_lan_ipv4 "${2:-}" ;;   # used by the tests
   is-lan-ipv4) valid_lan_ipv4 "${2:-}" ;;   # used by the tests
-  *) sed -n '2,15p' "$0"; exit 2 ;;
+  *) sed -n '2,26p' "$0"; exit 2 ;;
 esac

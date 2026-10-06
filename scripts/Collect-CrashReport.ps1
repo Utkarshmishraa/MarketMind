@@ -2,11 +2,14 @@
 <#
 .SYNOPSIS
   T-350: ONE-CLICK, READ-ONLY crash report. Run it right after MarketMind "crashed" and paste the screen back.
-  Prints a short plain-words summary and writes the full details to %LOCALAPPDATA%\MarketMind\crash-report-<time>.txt.
+  Prints a short plain-words summary and writes the full details to C:\ProgramData\MarketMind\CrashReports\crash-report-<time>.txt
+  (shared by every Windows account on this PC, T-382; falls back to %LOCALAPPDATA%\MarketMind).
   Changes NOTHING: no restart, no setting, no Kite, no .env. Secrets are redacted. Every step is try/catch.
+  Runs WITHOUT administrator: admin-only commands (powercfg /requests) are skipped with a one-line note.
+  -Date YYYY-MM-DD (default today): the session whose market hours (09:15-15:30) the restart sections classify.
 #>
 [CmdletBinding()]
-param([string]$Distro = 'Ubuntu-22.04', [int]$Hours = 24, [switch]$LoadOnly)
+param([string]$Distro = 'Ubuntu-22.04', [int]$Hours = 24, [string]$Date = '', [switch]$LoadOnly)
 $ErrorActionPreference = 'Continue'
 
 # -- pure helpers (unit-tested by scripts/tests/Test-CrashReport.ps1) -------------------------------------------
@@ -57,6 +60,68 @@ function Get-WslOomLines([string]$Text) {
 
 function Format-Hm($t) { if ($t -is [datetime]) { return $t.ToString('HH:mm') } else { return "$t" } }
 
+# ---- T-382: market-hours classification (so an in-session "crash" can be told apart from an evening update) --------
+function Get-MarketHoursWindow([string]$Day) {
+  $d = [datetime]::ParseExact($Day, 'yyyy-MM-dd', $null)
+  return @{ Start = $d.AddHours(9).AddMinutes(15); End = $d.AddHours(15).AddMinutes(30); Day = $Day }
+}
+
+# "RESTART <unit> <ISO time> <text>" lines (crash_report_wsl.sh, section restarts_market_hours) -> objects, oldest first.
+function ConvertFrom-WslRestarts([string]$Text) {
+  @(($Text -split "`r?`n") | ForEach-Object {
+      if ($_ -match '^RESTART\s+(\S+)\s+(\S+)\s*(.*)$') {
+        $t = $null; $raw = $Matches[2]
+        try { $t = [datetime]::Parse(($raw -replace '([+-]\d{2})(\d{2})$', '$1:$2'), [Globalization.CultureInfo]::InvariantCulture) } catch { }
+        [pscustomobject]@{ Unit = $Matches[1]; Time = $t; Text = ($Matches[3] -replace '^\S+\.(service|timer):\s*', ''); Raw = $raw }
+      }
+    } | Sort-Object Time)
+}
+
+# Windows crash-type events whose time lies inside the market hours of $Day.
+function Get-MarketHoursEvents($Events, [string]$Day) {
+  $w = Get-MarketHoursWindow $Day
+  @(Select-CrashEvents $Events | Where-Object { $_.Time -is [datetime] -and $_.Time -ge $w.Start -and $_.Time -le $w.End })
+}
+
+# Plain-words block for the summary: service restarts per unit inside market hours, WSL restarts, Windows crashes, each with
+# an explicit "none" when nothing happened. $Info: WslBootEpoch (from the wsl_boot section), WindowsBootTime (datetime).
+function Get-MarketHoursReport($Events, [string]$WslText, $Info, [string]$Day) {
+  $w = Get-MarketHoursWindow $Day
+  $lines = New-Object System.Collections.ArrayList
+  [void]$lines.Add("MARKET HOURS $Day 09:15-15:30 (so an in-session crash is not confused with an evening restart)")
+  # 1. service restarts per unit
+  $sect = Get-WslSection $WslText 'restarts_market_hours'
+  $rs = @(ConvertFrom-WslRestarts $sect)
+  if (-not $sect) { [void]$lines.Add('- Service restarts during market hours: UNKNOWN (WSL did not answer; the journal was not read)') }
+  elseif (-not $rs.Count) { [void]$lines.Add('- Service restarts during market hours: none (no mia-*/aiad-*/marketmind-* unit started, stopped or failed in the window)') }
+  else {
+    [void]$lines.Add("- Service restarts during market hours: YES, $($rs.Count) event(s)")
+    foreach ($g in ($rs | Group-Object Unit | Sort-Object Name)) {
+      $times = ($g.Group | ForEach-Object { if ($_.Time) { $_.Time.ToString('HH:mm:ss') } else { $_.Raw } }) -join ', '
+      $kinds = ($g.Group | ForEach-Object { ($_.Text -split '\s+')[0] } | Select-Object -Unique) -join '/'
+      [void]$lines.Add("    $($g.Name): $($g.Count) x ($kinds) at $times")
+    }
+  }
+  # 2. WSL restarts: the VM's boot time inside the window means WSL itself went down during the session
+  $boot = Get-WslSection $WslText 'wsl_boot'
+  $wslBoot = $null
+  if ($boot -match 'boot_local (\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2})') { try { $wslBoot = [datetime]::ParseExact($Matches[1], 'yyyy-MM-dd HH:mm:ss', $null) } catch { } }
+  elseif ($Info.WslBootTime -is [datetime]) { $wslBoot = $Info.WslBootTime }
+  $winBoot = $null; if ($Info.WindowsBootTime -is [datetime]) { $winBoot = $Info.WindowsBootTime }
+  if ($wslBoot -eq $null) { [void]$lines.Add('- WSL restarts: UNKNOWN (WSL boot time not read)') }
+  else {
+    $wb = $wslBoot.ToString('yyyy-MM-dd HH:mm'); $ww = if ($winBoot) { $winBoot.ToString('yyyy-MM-dd HH:mm') } else { '?' }
+    if ($wslBoot -ge $w.Start -and $wslBoot -le $w.End) { [void]$lines.Add("- WSL restarts: YES, the WSL VM booted at $wb (inside market hours; Windows booted $ww). Every service started again then.") }
+    elseif ($winBoot -and ($wslBoot - $winBoot).TotalMinutes -gt 30) { [void]$lines.Add("- WSL restarts: WSL booted at $wb, $([int]($wslBoot - $winBoot).TotalMinutes) min after Windows ($ww): outside market hours.") }
+    else { [void]$lines.Add("- WSL restarts: none since Windows started (WSL booted $wb, Windows $ww).") }
+  }
+  # 3. Windows crashes in the window
+  $mh = @(Get-MarketHoursEvents $Events $Day)
+  if (-not $mh.Count) { [void]$lines.Add("- No Windows crash in market hours ($Day 09:15-15:30): no reboot, BugCheck, GPU reset, WHEA, update restart or sleep event in the window.") }
+  else { foreach ($e in $mh) { [void]$lines.Add("- Windows event in market hours: $($e.Time.ToString('HH:mm')) id=$($e.Id) $($e.Provider)") } }
+  return @($lines)
+}
+
 # Input: $Events, $WslText (crash_report_wsl.sh output or ''), $Info hashtable: WslUptimeSeconds, WindowsUptimeSeconds.
 # Output: list of {Finding; Next}
 function Get-CrashVerdict($Events, [string]$WslText = '', $Info = @{}) {
@@ -99,9 +164,16 @@ if ($LoadOnly) { return }
 
 # -- collection (each step guarded; never throws) ---------------------------------------------------------------
 $stamp = Get-Date -Format 'yyyyMMdd-HHmmss'
-$dir = Join-Path $env:LOCALAPPDATA 'MarketMind'
+if (-not $Date) { $Date = (Get-Date).ToString('yyyy-MM-dd') }
+try { [void][datetime]::ParseExact($Date, 'yyyy-MM-dd', $null) } catch { Write-Host "  -Date must be YYYY-MM-DD (got '$Date'); using today." -ForegroundColor Yellow; $Date = (Get-Date).ToString('yyyy-MM-dd') }
+# T-382: shared folder for both Windows accounts; falls back to %LOCALAPPDATA%\MarketMind with a warning.
+$dir = $null
+try { . (Join-Path $PSScriptRoot 'MarketMind-Shared.ps1'); $dir = Get-MmSharedDir 'CrashReports' } catch { }
+if (-not $dir) { $dir = Join-Path $env:LOCALAPPDATA 'MarketMind' }
 New-Item -ItemType Directory -Force $dir -ErrorAction SilentlyContinue | Out-Null
 $file = Join-Path $dir "crash-report-$stamp.txt"
+$isAdmin = $false
+try { $isAdmin = ([Security.Principal.WindowsPrincipal][Security.Principal.WindowsIdentity]::GetCurrent()).IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator) } catch { }
 $full = New-Object System.Text.StringBuilder
 function Add-Full([string]$Title, [string]$Body) { [void]$full.AppendLine(''); [void]$full.AppendLine("=== $Title ==="); [void]$full.AppendLine((Protect-Secrets $Body)) }
 function Step([string]$Title, [scriptblock]$Do) {
@@ -118,6 +190,7 @@ Write-Host 'Collecting (read-only, about 20-60 seconds)...'
 Step 'Windows boot times' {
   $os = Get-CimInstance Win32_OperatingSystem
   $info.WindowsUptimeSeconds = ((Get-Date) - $os.LastBootUpTime).TotalSeconds
+  $info.WindowsBootTime = $os.LastBootUpTime
   $prev = Get-WinEvent -FilterHashtable @{ LogName = 'System'; Id = 6005 } -MaxEvents 3 -ErrorAction SilentlyContinue | Select-Object -ExpandProperty TimeCreated
   "Last boot: $($os.LastBootUpTime)"; "Event-log starts (6005, newest first): $(($prev | ForEach-Object { $_.ToString('yyyy-MM-dd HH:mm') }) -join ' | ')"
 } | Out-Null
@@ -146,7 +219,14 @@ $gpuTxt = Step 'GPU (nvidia-smi, once)' {
   & nvidia-smi --query-gpu=name,temperature.gpu,memory.used,memory.total,power.draw,utilization.gpu,clocks.sm,clocks_throttle_reasons.active --format=csv 2>&1
 }
 Step 'Power plan and sleep' {
-  & powercfg /getactivescheme; & powercfg /lastwake; & powercfg /requests; & powercfg /a
+  # Each powercfg call on its own: an admin-only one (/requests) is skipped with a note instead of failing the report.
+  foreach ($arg in '/getactivescheme', '/lastwake', '/requests', '/a') {
+    if ($arg -eq '/requests' -and -not $isAdmin) { "powercfg $arg skipped (needs administrator; run Crash-Report.cmd as administrator to see which process keeps the PC awake)"; continue }
+    try {
+      $o = (& powercfg $arg 2>&1 | Out-String)
+      if ($o -match 'requires administrator|elevated command prompt|administrator privileges') { "powercfg $arg skipped (needs administrator)" } else { "--- powercfg $arg"; $o.TrimEnd() }
+    } catch { "powercfg $arg skipped ($($_.Exception.Message))" }
+  }
 } | Out-Null
 Step '.wslconfig and wsl --status' {
   $c = Join-Path $env:USERPROFILE '.wslconfig'
@@ -157,8 +237,8 @@ Step 'Inside WSL' {
   $sh = Join-Path $PSScriptRoot 'crash_report_wsl.sh'
   $body = ((Get-Content $sh -Raw) -replace "`r`n", "`n")
   $b64 = [Convert]::ToBase64String([Text.Encoding]::UTF8.GetBytes($body))
-  $script:wslText = (Wsl-Run "echo $b64 | base64 -d | bash") -join "`n"
-  if ((Get-WslSection $script:wslText 'uptime') -match 'uptime_seconds (\d+)') { $info.WslUptimeSeconds = [double]$Matches[1] }
+  $script:wslText = (Wsl-Run "echo $b64 | base64 -d | REPORT_DATE=$Date bash") -join "`n"
+  if ((Get-WslSection $script:wslText 'uptime') -match 'uptime_seconds (\d+)') { $info.WslUptimeSeconds = [double]$Matches[1]; $info.WslBootTime = (Get-Date).AddSeconds(-$info.WslUptimeSeconds) }
   $script:wslText
 } | Out-Null
 
@@ -172,6 +252,8 @@ $summary = New-Object System.Collections.ArrayList
 [void]$summary.Add('')
 [void]$summary.Add('WHAT LIKELY HAPPENED')
 foreach ($x in $verdict) { [void]$summary.Add("- $($x.Finding)"); [void]$summary.Add("    Next: $($x.Next)") }
+[void]$summary.Add('')
+foreach ($l in @(Get-MarketHoursReport $events $wslText $info $Date)) { [void]$summary.Add($l) }
 [void]$summary.Add('')
 $mem = Get-WslSection $wslText 'free'
 if ($mem) { [void]$summary.Add('WSL memory (MB):'); ($mem -split "`n" | Select-Object -First 3) | ForEach-Object { [void]$summary.Add("  $_") } }

@@ -40,5 +40,47 @@ $own = @(Select-OwnPortProxy $rows)
 Check 'only own proxies (:3000 -> 127.0.0.1:3001)' ($own.ListenAddress -join ',') '192.168.1.20,192.168.1.9'
 Check 'phone URL' (Get-PhoneUrl '192.168.1.20') 'http://192.168.1.20:3000'
 
+# -- T-380 -------------------------------------------------------------------------------------------------------
+$t380 = @('192.168.1.14    3000        172.24.80.5     3001', '100.101.1.2     3000        127.0.0.1       3001',
+  '192.168.1.14    3000        8.8.8.8         3001')
+$own2 = @(Select-OwnPortProxy (ConvertFrom-PortProxyTable $t380))
+Check 'own proxy incl. WSL VM target, never Tailscale or public target' ($own2 | ForEach-Object { "$($_.ListenAddress)>$($_.ConnectAddress)" }) '192.168.1.14>172.24.80.5'
+Check 'tailnet listen detected' (Test-TailnetListen '100.101.1.2') $true
+
+$vpn = [pscustomobject]@{ InterfaceAlias = 'NordLynx'; Address = '10.5.0.2'; Category = 'Public'; Metric = 1; HasGateway = $true }
+$wifi = [pscustomobject]@{ InterfaceAlias = 'Wi-Fi'; Address = '192.168.1.14'; Category = 'Private'; Metric = 40; HasGateway = $true }
+Check 'candidate: VPN adapter never chosen' (Select-LanCandidate @($vpn, $wifi)).Address '192.168.1.14'
+
+foreach ($bad in '0.0.0.0', '8.8.8.8', '100.64.0.1', '') {
+  $threw = $false; try { Assert-SafeBindAddress $bad } catch { $threw = $true }
+  Check "never binds '$bad'" $threw $true
+}
+$threw = $false; try { Assert-SafeBindAddress '127.0.0.1' -AllowLoopback } catch { $threw = $true }
+Check 'loopback connect target allowed' $threw $false
+$threw = $false; try { Assert-SafeBindAddress '127.0.0.1' } catch { $threw = $true }
+Check 'loopback not a listen address' $threw $true
+
+Check 'wslconfig default' (ConvertFrom-WslConfig '').NetworkingMode 'nat'
+$wc = ConvertFrom-WslConfig "[wsl2]`r`nnetworkingMode=mirrored`r`nlocalhostForwarding=false"
+Check 'wslconfig mirrored' "$($wc.NetworkingMode)/$($wc.LocalhostForwarding)" 'mirrored/false'
+
+Check 'fallback: loopback works' (Select-ConnectTarget ([pscustomobject]@{ Mirrored = $false; LoopbackOk = $true; WslAddress = '172.24.80.5' })).Address '127.0.0.1'
+Check 'fallback: loopback broken -> WSL VM' (Select-ConnectTarget ([pscustomobject]@{ Mirrored = $false; LoopbackOk = $false; WslAddress = '172.24.80.5' })).Mode 'wsl-vm'
+Check 'fallback: mirrored keeps loopback' (Select-ConnectTarget ([pscustomobject]@{ Mirrored = $true; LoopbackOk = $true; WslAddress = '' })).Mode 'loopback'
+Check 'fallback: public WSL address refused' (Select-ConnectTarget ([pscustomobject]@{ Mirrored = $false; LoopbackOk = $false; WslAddress = '8.8.8.8' })).Mode 'none'
+
+Check 'devices merge (sorted, unique, private only)' ((Merge-DeviceList @('192.168.1.20') @('192.168.1.5', '192.168.1.20', '8.8.8.8', '0.0.0.0') @()) -join ',') '192.168.1.5,192.168.1.20'
+Check 'devices revoke' ((Merge-DeviceList @('192.168.1.5', '192.168.1.20') @() @('192.168.1.5')) -join ',') '192.168.1.20'
+Check 'firewall: empty list = LocalSubnet' ((Get-FirewallRemoteAddress @()) -join ',') 'LocalSubnet'
+Check 'firewall: listed devices only' ((Get-FirewallRemoteAddress @('192.168.1.5', '192.168.1.20')) -join ',') '192.168.1.5,192.168.1.20'
+
+$fake = @(
+  [pscustomobject]@{ Id = 'a'; Name = 'unit'; Pass = $true; Fix = 'x' },
+  [pscustomobject]@{ Id = 'c'; Name = 'win->wsl'; Pass = $false; Fix = 're-run Enable' },
+  [pscustomobject]@{ Id = 'e'; Name = 'firewall'; Pass = $false; Fix = 'set Private' })
+$v = @(Get-LanVerdict $fake)
+Check 'verdict lists failed layers in order' ($v -join '|') '1. Blocked at layer c (win->wsl): re-run Enable|2. Blocked at layer e (firewall): set Private'
+Check 'verdict all pass mentions AP isolation' ((Get-LanVerdict @($fake[0])) -match 'isolation') $true
+
 if ($failures) { Write-Host "$failures check(s) failed" -ForegroundColor Red; exit 1 }
 Write-Host 'All phone-access helper checks passed.' -ForegroundColor Green
