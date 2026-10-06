@@ -72,3 +72,29 @@ def test_a_stale_ignore_rule_is_reported(registry):
     stale = copy.deepcopy(registry)
     stale["ignored"].append({"file": "mia/config/risk.yaml", "pattern": "nothing.*", "reason": "stale"})
     assert any("matches no key" in p for p in so.registry_problems(stale))
+
+
+def _yaml_default_mismatches(registry: dict) -> list[str]:
+    """O-03/O-04: every yaml-sourced entry that has a path and a `default` must equal the value in the file."""
+    files = so.Files()
+    bad = []
+    for entry in registry["settings"]:
+        src = entry.get("source") or {}
+        if src.get("kind") != "yaml" or not src.get("path") or "default" not in entry:
+            continue
+        actual = so.get_path(files.load(src["file"]), src["path"])
+        if so._norm(actual) != so._norm(entry["default"]):
+            bad.append(f"{entry['id']} ({src['file']}:{src['path']}): registry default differs from the file value")
+    return bad
+
+
+def test_yaml_registry_defaults_equal_the_file_values(registry):
+    mismatches = _yaml_default_mismatches(registry)
+    assert not mismatches, "registry `default` differs from the yaml it documents:\n" + "\n".join(mismatches)
+
+
+def test_the_default_comparison_catches_a_wrong_default(registry):
+    broken = copy.deepcopy(registry)
+    entry = next(e for e in broken["settings"] if e["id"] == "ops.batch_recovery")
+    entry["default"] = 99
+    assert any(m.startswith("ops.batch_recovery") for m in _yaml_default_mismatches(broken))

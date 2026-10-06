@@ -84,6 +84,30 @@ else
   echo "[FAIL] browser smoke — tests/e2e/run-smoke.sh missing from this commit"; failed+=("browser-smoke")
 fi
 
+# O-08: browser panel tests (tests/e2e/*-ui.cjs) on the archived commit. Each serves the real dashboard files plus a
+# SIMULATED fixture API on a spare port (no Kite, no servers). 120 s timeout, ONE automatic retry per script (a retry
+# that rescues a script is reported as [RETRY-PASS]). Missing Playwright/Chromium is a [SKIP], as for vitest.
+PW_MOD="${PLAYWRIGHT_MODULE:-/opt/marketmind/mia/athena/app/client/node_modules/@playwright/test}"
+if [ -d "$PW_MOD" ] && ls "${PLAYWRIGHT_BROWSERS_PATH:-$HOME/.cache/ms-playwright}"/chromium* >/dev/null 2>&1; then
+  ui_bad=0; ui_n=0
+  for f in "$WORK"/tests/e2e/*-ui.cjs; do
+    n="$(basename "$f" .cjs)"; ui_n=$((ui_n+1)); ulog="$WORK/e2e-$n.log"; ok=0; retried=0
+    for attempt in 1 2; do
+      (cd "$WORK" && SHOTS="$WORK/e2e-shots/$n" PLAYWRIGHT_MODULE="$PW_MOD" timeout 120 node "$f") >"$ulog" 2>&1 && { ok=1; break; }
+      retried=1
+    done
+    if [ "$ok" = 1 ]; then
+      [ "$retried" = 1 ] && echo "[RETRY-PASS] e2e $n passed only on the automatic retry"
+    else echo "[FAIL] e2e $n (after retry)"; tail -15 "$ulog"; ui_bad=1; fi
+  done
+  if [ "$ui_bad" = 0 ]; then echo "[PASS] browser panels (e2e) — $ui_n scripts"; else failed+=("browser-panels-e2e"); fi
+else echo "[SKIP] browser panels (e2e) — Playwright/Chromium not found ($PW_MOD)"; fi
+
+# O-07: shell tests that run unprivileged on temp trees (no root, no network, no machine changes).
+for t in test-session-export test-session-report test-runtime-perms test-signal-engine-installer; do
+  [ -f "$WORK/scripts/$t.sh" ] && run "$t" "$WORK" bash "scripts/$t.sh"
+done
+
 if [ "${#failed[@]}" -eq 0 ]; then
   echo "RELEASE GATE PASSED for $sha — safe to push develop and main."
   exit 0

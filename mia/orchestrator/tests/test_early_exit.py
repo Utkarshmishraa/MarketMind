@@ -191,6 +191,7 @@ def test_near_stop_with_adverse_closes_fires_and_far_from_stop_does_not():
     warning = next(w for w in found if w["id"] == ee.NEAR_STOP)
     assert warning["severity"] == "high" and warning["evidence"]["distance_pct_of_risk"] == 30.0
     assert warning["merges_stop_near"] is False
+    assert "above the stop" in warning["reason"]   # a long sits above its stop
     assert ee.NEAR_STOP not in ids(ee.evaluate(row(9.4), FALLING, ctx("10:15")))   # 70 % of risk away
 
 
@@ -215,6 +216,7 @@ def test_a_short_trade_mirrors_every_rule():
     found = ee.evaluate(short, bars, {**ctx("10:15"), "raw": {}})
     warning = next(w for w in found if w["id"] == ee.NEAR_STOP)
     assert warning["r_now"] == -0.8 and warning["r_lost"] == 0.8   # short: price above entry is a loss
+    assert "below the stop" in warning["reason"] and "above the stop" not in warning["reason"]   # O-05: a short sits below its stop
 
 
 # ── quiet opening window ───────────────────────────────────────────────────────────────────────────────────────────

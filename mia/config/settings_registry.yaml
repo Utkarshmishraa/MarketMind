@@ -1006,8 +1006,8 @@ settings:
       period: 20
       std_dev: 2.0
     role: EXIT_CONTEXT
-    bullish_interpretation: price near the lower band with a low RSI shows a stretched move; context, not a buy signal
-    bearish_interpretation: price near the upper band with a high RSI shows a stretched move; context, not a sell signal
+    bullish_interpretation: price near lower band with RSI oversold - potential long
+    bearish_interpretation: price near upper band with RSI overbought - potential short
     neutral_interpretation: price in middle band
   label: Indicator set
   meaning: Which indicators are enabled, their timeframe, parameters and role.
@@ -2389,6 +2389,12 @@ settings:
     file: mia/config/batches.yaml
     path: settings
   default:
+    state_file: orchestrator/data/batch_scheduler/state.json
+    calendar_file: config/market_calendar.json
+    market_close_ist: '15:30'
+    recovery_sessions: 5
+    retry_delay_seconds: 60
+    state_retention_days: 120
     live_window_start_ist: '09:15'
     live_window_end_ist: '15:30'
   label: Heavy Kite batch jobs wait for the close
@@ -2513,6 +2519,7 @@ settings:
     catch_up: each
     timeout_seconds: 5400
     max_retries: 1
+    kite_heavy: true
     require_output: true
   - name: vix_history
     module: replay_lab.tools.vix_history
@@ -2540,6 +2547,7 @@ settings:
     catch_up: each
     timeout_seconds: 3600
     max_retries: 1
+    kite_heavy: true
     require_output: true
   - name: replay_universe
     module: replay_lab.tools.fetch_universe
@@ -2552,6 +2560,7 @@ settings:
     catch_up: latest
     timeout_seconds: 5400
     max_retries: 1
+    kite_heavy: true
     require_output: true
   - name: insight_archive
     module: insight_data.archive
@@ -2589,6 +2598,7 @@ settings:
     catch_up: latest
     timeout_seconds: 5400
     max_retries: 0
+    kite_heavy: true
     require_output: true
   - name: backtest_run
     module: replay_lab.backtest.cli
