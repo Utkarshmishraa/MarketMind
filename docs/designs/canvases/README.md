@@ -1,0 +1,15 @@
+# Design canvases (source of every UI/UX design)
+
+Each folder is the full source of one design canvas (the `project/` files of a claude.ai Design artifact:
+`canvas.json` + one `.dc.html` per artboard). They are kept here so every design can be referred to, modified and
+reviewed at any time, also without the canvas. The live canvas link, spec and review status of each design are in
+`docs/designs/ux-register.json` and on the app's **UX designs** page (/ux-designs).
+
+Rule (user, 7 Oct 2026): designs are approved on the UX designs page; code is built only from an approved design; any
+design can be reopened. When a canvas is republished, its folder here is updated in the same commit.
+
+| Folder | Page | Canvas | Spec |
+|---|---|---|---|
+| orchestrator-desk | Orchestrator desk | https://claude.ai/artifact/S8pe2QPzaa9a5KsFyvFJwD | ../T-389-orchestrator-desk-redesign.md |
+| personal-trades | Personal trades | https://claude.ai/artifact/JX7uRkKMjvRQUHjJfvgGua | ../T-391-personal-trades-redesign.md |
+| market-insight | Market insight | https://claude.ai/artifact/B2659bXPZMzj7R69cENNyg | ../T-392-market-insight-redesign.md |

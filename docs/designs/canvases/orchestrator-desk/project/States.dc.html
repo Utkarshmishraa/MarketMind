@@ -1,0 +1,118 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8"><title>Lifecycle and states</title><script src="./support.js"></script></head><body><x-dc><helmet><link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500&amp;family=IBM+Plex+Sans:wght@400;500;600;700&amp;display=swap"></link><style>
+body{margin:0;background:#0e1116;color:#e7eaef;font-family:"IBM Plex Sans",system-ui,sans-serif;font-size:13px;line-height:1.4}
+*{box-sizing:border-box}
+:root{--crit:#ff8a80;--crit-bg:#3b1c1e;--act:#f2b544;--act-bg:#33290f;--dec:#86c5ff;--dec-bg:#142738;--info:#9aa9bd;--ok:#7fd8b4;--mu:#a9b2bf;--dim:#8f99a8;--line:#2b3340}
+.wrap{max-width:1440px;margin:0 auto;padding:18px 16px 24px}
+h1{font-size:19px;margin:0 0 4px}
+h2{font-size:14px;letter-spacing:.06em;color:var(--dim);text-transform:uppercase;margin:22px 0 10px}
+.sub{color:var(--mu);margin:0}
+.demo{display:inline-block;background:#f2d16b;color:#1a1300;font-weight:700;font-size:11px;letter-spacing:.05em;border-radius:999px;padding:1px 8px;margin-left:8px;vertical-align:middle}
+.lane{background:#151a21;border:1px solid var(--line);border-radius:10px;padding:12px;margin-bottom:10px}
+.lane h3{margin:0 0 8px;font-size:14px}
+.lane h3 span{color:var(--mu);font-weight:400;font-size:12.5px;margin-left:8px}
+.path{display:flex;flex-wrap:wrap;align-items:stretch;gap:6px}
+.st{background:#1b212a;border:1px solid var(--line);border-radius:8px;padding:6px 9px;min-width:118px;max-width:190px}
+.st b{display:block;font-family:"IBM Plex Mono",monospace;font-size:11.5px;letter-spacing:.03em}
+.st span{display:block;font-size:12px;color:var(--mu)}
+.st.k-crit{border-color:#7a3236;background:#21181b}.st.k-crit b{color:var(--crit)}
+.st.k-act{border-color:#5f4a1e}.st.k-act b{color:var(--act)}
+.st.k-dec{border-color:#2d4f70}.st.k-dec b{color:var(--dec)}
+.st.k-ok b{color:var(--ok)}
+.st.k-end{border-style:dashed}.st.k-end b{color:var(--dim)}
+.arr{align-self:center;color:#6b7686;font-family:"IBM Plex Mono",monospace}
+.branch{margin-top:8px;display:flex;flex-wrap:wrap;gap:6px;align-items:center}
+.branch em{font-style:normal;color:var(--dim);font-size:12px;margin-right:4px}
+.tiles{display:grid;grid-template-columns:repeat(auto-fill,minmax(320px,1fr));gap:12px}
+.tile{background:#151a21;border:1px solid var(--line);border-radius:10px;overflow:hidden;display:flex;flex-direction:column}
+.th{padding:8px 12px;border-bottom:1px solid var(--line);display:flex;justify-content:space-between;align-items:center;gap:8px}
+.th b{font-size:13px}
+.chip{font-size:10.5px;font-weight:700;letter-spacing:.05em;border-radius:4px;padding:1px 6px;white-space:nowrap}
+.t-crit{color:var(--crit);background:var(--crit-bg)}.t-act{color:var(--act);background:var(--act-bg)}.t-dec{color:var(--dec);background:var(--dec-bg)}.t-info{color:var(--info);background:#1e2530}.t-ok{color:var(--ok);background:#13302a}.t-mute{color:var(--dim);background:#1b2028}
+.mock{padding:10px 12px;flex:1}
+.mock .strip{font-family:"IBM Plex Mono",monospace;font-size:11.5px;color:var(--mu);border:1px solid var(--line);border-radius:6px;padding:5px 8px;margin-bottom:8px}
+.mock .msg{border-radius:6px;padding:8px 10px;font-size:12.5px}
+.msg.amber{background:#2d2611;border:1px solid #6d5a1d;color:#f7e3a3}
+.msg.red{background:var(--crit-bg);border:1px solid #7a3236;color:#ffd9d5}
+.msg.grey{background:#1b212a;border:1px dashed #3a4352;color:var(--mu)}
+.msg.hatch{background:repeating-linear-gradient(135deg,#2d2611 0 10px,#241f0e 10px 20px);border:1px solid #6d5a1d;color:#f7e3a3}
+.msg.blue{background:var(--dec-bg);border:1px solid #2d4f70;color:#d6ebff}
+.rule{padding:8px 12px;border-top:1px solid var(--line);font-size:12px;color:var(--dim)}
+.leg{display:flex;flex-wrap:wrap;gap:14px;margin-top:10px;color:var(--mu);font-size:12.5px}
+.g{display:inline-block;width:10px;height:10px;margin-right:6px;vertical-align:-1px}
+.g-crit{background:var(--crit);border-radius:1px}
+.g-act{width:0;height:0;border-left:6px solid transparent;border-right:6px solid transparent;border-bottom:10px solid var(--act)}
+.g-dec{border:2px solid var(--dec);transform:rotate(45deg);width:9px;height:9px}
+.g-info{border:2px solid var(--info);border-radius:50%}
+.g-acked{border:2px solid var(--dim);border-radius:2px}
+</style></helmet>
+<div class="wrap">
+  <h1>Lifecycle and states<span class="demo">DEMO DATA</span></h1>
+  <p class="sub">Every status a row can have, what the list shows, and the honest empty / stale / UNAVAILABLE / TEST states. A row moves only when it enters or leaves a lane; every other change recolours it in place.</p>
+  <div class="leg"><span><i class="g g-crit"></i>Critical: sound + banner, never grouped, capped or snoozed</span><span><i class="g g-act"></i>Action: chip, quiet dot, snooze 5 / 15 min</span><span><i class="g g-dec"></i>Needs decision: highlight only</span><span><i class="g g-info"></i>Info: no badge, no sound</span><span><i class="g g-acked"></i>Acknowledged: state stays, alarm stops</span></div>
+
+  <h2>Lifecycles</h2>
+  <sc-for list="{{lanes}}" as="ln" hint-placeholder-count="4">
+    <div class="lane">
+      <h3>{{ln.title}}<span>{{ln.note}}</span></h3>
+      <div class="path">
+        <sc-for list="{{ln.main}}" as="s" hint-placeholder-count="5">
+          <div class="{{s.cls}}"><b>{{s.code}}</b><span>{{s.ui}}</span></div>
+          <sc-if value="{{s.arrow}}" hint-placeholder-val="{{true}}"><span class="arr" aria-hidden="true">-&gt;</span></sc-if>
+        </sc-for>
+      </div>
+      <div class="branch"><em>{{ln.branchLabel}}</em>
+        <sc-for list="{{ln.branch}}" as="s" hint-placeholder-count="3"><div class="{{s.cls}}"><b>{{s.code}}</b><span>{{s.ui}}</span></div></sc-for>
+      </div>
+    </div>
+  </sc-for>
+
+  <h2>Empty, stale, unavailable and TEST states</h2>
+  <div class="tiles">
+    <sc-for list="{{tiles}}" as="t" hint-placeholder-count="6">
+      <div class="tile">
+        <div class="th"><b>{{t.title}}</b><span class="{{t.chipCls}}">{{t.chip}}</span></div>
+        <div class="mock"><div class="strip">{{t.strip}}</div><div class="{{t.msgCls}}">{{t.msg}}</div></div>
+        <div class="rule">{{t.rule}}</div>
+      </div>
+    </sc-for>
+  </div>
+</div>
+</x-dc><script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":1440,"height":1560}}'>class Component extends DCLogic {
+  renderVals() {
+    var mk = function (list) {
+      return list.map(function (s, i) { return { code: s[0], ui: s[1], cls: 'st k-' + s[2], arrow: i < list.length - 1 }; });
+    };
+    var lanes = [
+      { title: 'MIA idea (F&O option or stock)', note: 'one row per idea_id; later events update the same row and its timeline',
+        main: mk([['WATCHLIST', 'Watching lane, info', 'ok'], ['APPROACHING', 'distance to trigger shown', 'ok'], ['IDEA · PENDING', 'To approve, DECIDE chip', 'dec'], ['APPROVED', 'Waiting lane, lapse countdown', 'ok'], ['ENTERED', 'joins My trades as the idea chip on the position row', 'ok'], ['TARGET n HIT / STOP_TRAILED', 'ACTION on a held trade', 'act'], ['STOP_HIT / TRAILING_STOP_HIT', 'CRITICAL on a held trade', 'crit'], ['CLOSED', 'grey 60 s, then Done today', 'end']]),
+        branchLabel: 'Leaves early:',
+        branch: mk([['HELD', 'gate held; Approve anyway needs a written reason', 'act'], ['BLOCKED', 'fail-closed gate; no override', 'crit'], ['UNAVAILABLE', 'a check could not run; shown as UNAVAILABLE, never PASS', 'act'], ['REJECTED', 'Done today, by you', 'end'], ['LAPSED', 'Done today, with the reason', 'end'], ['SKIPPED', 'approved, not taken', 'end'], ['INVALID CONTRACT', 'never reaches To approve', 'end'], ['TIME_EXIT', 'intraday cut-off reached', 'act']]).map(function (s) { s.arrow = false; return s; }) },
+      { title: 'My trade (Kite fills, personal or linked)', note: 'keyed by position_id; order = opened time, newest first',
+        main: mk([['OPEN', 'My trades, LTP + age, P&L basis', 'ok'], ['STOP_NEAR', 'ACTION chip', 'act'], ['EARLY_EXIT_WARNING', 'ACTION, "review, not a stop"', 'act'], ['TARGET n HIT', 'ACTION', 'act'], ['STOP REACHED', 'CRITICAL banner + sound', 'crit'], ['CLOSING', 'row greys 60 s with closed P&L', 'end'], ['CLOSED', 'Done today, outcome step filled', 'end']]),
+        branchLabel: 'Attributes:',
+        branch: mk([['NO STOP SET', 'risk step UNKNOWN, amber', 'act'], ['QUOTE STALE', 'LTP age amber; CRITICAL after the limit while open', 'act'], ['CONTRACT INVALID', 'still shown (you hold it), critical', 'crit'], ['LINKED', 'idea chip; steps 2-5 filled from the idea', 'ok']]).map(function (s) { s.arrow = false; return s; }) },
+      { title: 'Alert (belongs to one row)', note: 'never its own list; grouped by row + type inside 300 s',
+        main: mk([['NEW', 'glyph + chip on its row', 'dec'], ['GROUPED xN', 'same line, count and latest time', 'ok'], ['ACKED', 'hollow glyph; state stays', 'end'], ['CLEARED', 'condition ended (logged)', 'end']]),
+        branchLabel: 'Other paths:',
+        branch: mk([['SNOOZED', 'action only, 5 / 15 min, chip shows the end time', 'act'], ['RE-ARMED', 'acked critical sounds again only if it gets worse or recurs', 'crit'], ['CAPPED', 'new-idea alerts past the daily cap fold into a line; own trades never', 'end']]).map(function (s) { s.arrow = false; return s; }) },
+      { title: 'Watch, pick, observed signal (information only)', note: 'no Approve / Reject ever',
+        main: mk([['WATCHING', 'Watching lane', 'ok'], ['TRIGGERED', 'observe-only chip', 'ok'], ['RUNNING', 'R so far, MAE / MFE', 'ok'], ['1R / 1.5R / STOP / TIME_EXIT', 'chip recolours in place', 'ok'], ['CLOSED', 'evening outcomes', 'end']]),
+        branchLabel: 'Never:', branch: mk([['APPROVE', 'not offered on a watch, pick or observed signal', 'end'], ['SOUND', 'never makes a sound', 'end']]).map(function (s) { s.arrow = false; return s; }) }
+    ];
+    var tiles = [
+      ['Pre-open, nothing yet', 'PRE-OPEN', 't-info', 'PRE-OPEN · opens in 23 min · Feed live', 'msg grey', 'My trades: none open. To approve: ideas start after 09:30 (entries 09:30-14:45). Today\'s plan is pinned at the top of Watching.', 'Pre-open selects the game plan row by default.'],
+      ['In session, nothing to do', 'QUIET', 't-ok', 'IN SESSION 12:10 · Feed live 2 s', 'msg grey', 'Nothing needs you. 2 trades open, no alerts in 25 min.', 'Calm is a state, not an empty page: lanes keep their headers.'],
+      ['Opening quiet window', 'QUIET 09:15-09:30', 't-info', 'IN SESSION 09:21 · opening window', 'msg blue', 'New ideas collect silently until 09:30. Gap moves stay visible. Critical alerts on trades you hold still interrupt.', 'From risk.yaml opening_session_no_trade_minutes.'],
+      ['Feed stale while trades are open', 'STALE', 't-act', 'Feed STALE · last quote 11:41:10 (52 s)', 'msg amber', 'Prices are 52 s old. Stops and targets are NOT being watched until the feed returns. Rows show the last known values.', 'Amber, never green. Beyond the limit with trades open it becomes CRITICAL. Suppressed outside the F&O session.'],
+      ['Gate check unavailable', 'UNAVAILABLE', 't-act', 'Risk gate · 5 of 6 checks ran', 'msg amber', 'Ban list not loaded: UNAVAILABLE. The gate fails closed; the verdict is not PASS. Approve anyway needs a written reason.', 'Alert-quality gates fail CLOSED. Unknown is never shown as zero or PASS.'],
+      ['Tracker unreachable', 'UNKNOWN', 't-act', 'Positions unknown since 11:38', 'msg amber', 'Your positions could not be read. The last known rows stay with an amber frame. This is not "no positions".', 'Monitor error text: "Rows below are the last known; nothing is inferred."'],
+      ['Monitor unavailable', 'UNAVAILABLE', 't-crit', 'Orchestrator not answering · retry in 15 s', 'msg red', 'Approval queue unavailable. No approval status is inferred. Your trades: check Kite directly.', 'Full-width, red only because nothing on the desk can be trusted.'],
+      ['TEST data', 'TEST', 't-act', 'TEST data · replay of 03 Oct', 'msg hatch', 'Hatched frame on every TEST row and the chart. TEST rows are never approvable and never forwarded. Live trades stay on top.', 'Opens in Live every time; TEST is never remembered.'],
+      ['Market closed', 'CLOSED', 't-mute', 'CLOSED · last prices 15:30 · no stale warnings', 'msg grey', 'To approve is frozen ("closed for today"). Done today expands; the outcome step is filled for every trade and idea.', 'Evening: Session outcomes replaces To approve.'],
+      ['Last 30 minutes', 'EXIT WINDOW', 't-act', 'IN SESSION 14:52 · flat by 15:15 (plan) · 23 min', 'msg amber', 'No new approvals after 14:45. Every open trade shows "exit by 15:15 · 23 min left". A time-stop warning is ACTION.', 'Times from the session schedule (config/session_schedule.yaml), never literals.'],
+      ['Kite session expired', 'NO DATA', 't-mute', 'Zerodha: session expired · since 08:55', 'msg grey', 'Live prices and fills are unavailable. Log in on the live machine. On the dev machine this is normal (it never logs in).', 'Never shown as zero P&L.'],
+      ['Phone / LAN', 'READ-ONLY', 't-info', 'Read-only (LAN) · 192.168.x.x:3010', 'msg blue', 'Everything visible; Acknowledge, Snooze, Approve and Reject are done on the desk PC.', 'Remote writes get HTTP 403 until HTTPS exists.']
+    ].map(function (t) { return { title: t[0], chip: t[1], chipCls: 'chip ' + t[2], strip: t[3], msgCls: t[4], msg: t[5], rule: t[6] }; });
+    return { lanes: lanes, tiles: tiles };
+  }
+}</script></body></html>

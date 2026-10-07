@@ -1,0 +1,772 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8"><title>Orchestrator Desk</title><script src="./support.js"></script></head><body><x-dc><helmet><link rel="preconnect" href="https://fonts.googleapis.com"></link><link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500;600&amp;family=IBM+Plex+Sans:wght@400;500;600;700&amp;display=swap"></link><style>
+body{margin:0;background:#0e1116;color:#e7eaef;font-family:"IBM Plex Sans",system-ui,sans-serif;font-size:14px;line-height:1.4}
+*{box-sizing:border-box}
+:root{--bg:#0e1116;--s1:#151a21;--s2:#1b212a;--s3:#232a35;--line:#2b3340;--tx:#e7eaef;--mu:#a9b2bf;--dim:#8f99a8;--crit:#ff8a80;--crit-bg:#3b1c1e;--act:#f2b544;--act-bg:#33290f;--dec:#86c5ff;--dec-bg:#142738;--info:#9aa9bd;--up:#79b8ff;--down:#f0883e;--ok:#7fd8b4;--focus:#f6f0a0}
+.num,.mono{font-family:"IBM Plex Mono",ui-monospace,monospace;font-variant-numeric:tabular-nums}
+.sr{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap}
+button,a{font:inherit}
+button:focus-visible,a:focus-visible,.desk:focus-visible,.list:focus-visible{outline:2px solid var(--focus);outline-offset:2px}
+.page{max-width:1880px;margin:0 auto;padding:10px 16px 18px}
+/* strip */
+.strip{display:flex;flex-wrap:wrap;align-items:center;gap:6px 14px;background:var(--s1);border:1px solid var(--line);border-radius:8px;padding:8px 12px}
+.strip .grp{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.phase{font-weight:700;letter-spacing:.04em;color:var(--tx)}
+.phase small{font-weight:500;color:var(--mu);letter-spacing:0;margin-left:6px}
+.q{display:flex;gap:6px;align-items:baseline}
+.q b{font-weight:600;color:var(--mu);font-size:12px;letter-spacing:.04em}
+.q .v{font-weight:600}
+.up{color:var(--up)}.down{color:var(--down)}.flat{color:var(--mu)}
+.pill{display:inline-flex;align-items:center;gap:6px;border:1px solid var(--line);border-radius:999px;padding:2px 10px;font-size:12px;color:var(--mu);background:var(--s2);white-space:nowrap}
+.pill .dot{width:7px;height:7px;border-radius:50%;background:var(--ok)}
+.pill.demo{color:#1a1300;background:#f2d16b;border-color:#f2d16b;font-weight:700;letter-spacing:.05em}
+.pill.mode{color:var(--tx)}
+.spacer{flex:1 1 auto}
+.seg{display:inline-flex;border:1px solid var(--line);border-radius:6px;overflow:hidden}
+.seg button{background:var(--s2);color:var(--mu);border:0;padding:4px 10px;cursor:pointer;font-size:12px}
+.seg button[aria-pressed="true"]{background:var(--s3);color:var(--tx);font-weight:600}
+/* banners */
+.banner{margin-top:8px;display:flex;flex-wrap:wrap;align-items:center;gap:8px 12px;border-radius:8px;padding:8px 12px;border:1px solid}
+.banner.crit{background:var(--crit-bg);border-color:#7a3236;color:#ffd9d5}
+.banner.test{background:repeating-linear-gradient(135deg,#2d2611 0 10px,#241f0e 10px 20px);border-color:#6d5a1d;color:#f7e3a3}
+.banner strong{letter-spacing:.04em}
+.banner .grow{flex:1 1 280px}
+/* buttons */
+.btn{display:inline-flex;align-items:center;gap:6px;border:1px solid var(--line);background:var(--s2);color:var(--tx);border-radius:6px;padding:6px 12px;cursor:pointer;text-decoration:none;font-size:13px;min-height:32px}
+.btn:hover{background:var(--s3)}
+.btn svg{width:15px;height:15px}
+.btn-pri{background:#1f4f7a;border-color:#2f6da3;color:#fff}
+.btn-pri:hover{background:#26608f}
+.btn-neg{background:transparent;border-color:#6b4a4a;color:#ffd0cc}
+.btn-off{opacity:.75;cursor:not-allowed;border-style:dashed;color:var(--mu)}
+.btn-crit{background:#5a2226;border-color:#8a3a3f;color:#fff}
+/* desk */
+.desk{display:grid;grid-template-columns:minmax(280px,350px) minmax(0,1fr);gap:12px;margin-top:10px;align-items:start}
+.listcol{background:var(--s1);border:1px solid var(--line);border-radius:8px;display:flex;flex-direction:column;min-height:0}
+.listhead{padding:8px 10px;border-bottom:1px solid var(--line);display:flex;flex-direction:column;gap:8px}
+.listhead h2{margin:0;font-size:13px;letter-spacing:.06em;color:var(--mu);font-weight:600}
+.chips{display:flex;flex-wrap:wrap;gap:6px}
+.chip{border:1px solid var(--line);background:var(--s2);color:var(--mu);border-radius:999px;padding:3px 10px;font-size:12px;cursor:pointer;display:inline-flex;gap:6px;align-items:center}
+.chip[aria-pressed="true"]{background:var(--s3);color:var(--tx);border-color:#4a5566;font-weight:600}
+.chip .n{font-family:"IBM Plex Mono",monospace}
+.list{overflow:auto;max-height:calc(100vh - 210px);min-height:420px;padding:4px 0 8px}
+.lane{padding:6px 0 2px}
+.lanehead{display:flex;justify-content:space-between;align-items:baseline;padding:4px 12px;font-size:11.5px;letter-spacing:.07em;color:var(--dim);font-weight:600;text-transform:uppercase}
+.lanehead .ln{font-family:"IBM Plex Mono",monospace;letter-spacing:0}
+.lane-empty{padding:4px 12px 8px;color:var(--dim);font-size:12.5px}
+.row{display:grid;grid-template-columns:14px minmax(0,1fr) auto;gap:8px;align-items:center;width:100%;text-align:left;background:transparent;border:0;border-top:1px solid #1f252e;color:var(--tx);padding:7px 12px;cursor:pointer;height:52px}
+.row:hover{background:#19202a}
+.row.is-sel{background:#1d2938;box-shadow:inset 0 0 0 1px #3b5875}
+.row.is-dim{opacity:.62}
+.r-main{min-width:0;display:flex;flex-direction:column}
+.r-name{font-weight:600;font-size:13.5px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.r-sub{font-size:12px;color:var(--mu);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.r-side{display:flex;flex-direction:column;align-items:flex-end;gap:2px}
+.r-metric{font-family:"IBM Plex Mono",monospace;font-variant-numeric:tabular-nums;font-size:13px;font-weight:600}
+.r-chip{font-size:10.5px;letter-spacing:.05em;font-weight:700;border-radius:4px;padding:1px 6px;white-space:nowrap}
+.t-crit{color:var(--crit);background:var(--crit-bg)}
+.t-act{color:var(--act);background:var(--act-bg)}
+.t-dec{color:var(--dec);background:var(--dec-bg)}
+.t-info{color:var(--info);background:#1e2530}
+.t-ok{color:var(--ok);background:#13302a}
+.t-mute{color:var(--dim);background:#1b2028}
+/* tier glyphs: shape + colour, so tier is never colour-only */
+.g{display:inline-block;width:10px;height:10px}
+.g-crit{background:var(--crit);border-radius:1px}
+.g-act{width:0;height:0;border-left:6px solid transparent;border-right:6px solid transparent;border-bottom:10px solid var(--act)}
+.g-dec{border:2px solid var(--dec);transform:rotate(45deg);width:9px;height:9px}
+.g-info{border:2px solid var(--info);border-radius:50%}
+.g-none{border:1px dashed #4a5361;border-radius:50%}
+.g-acked{border:2px solid var(--dim);border-radius:2px;background:transparent}
+.listfoot{border-top:1px solid var(--line);padding:8px 12px;font-size:12px;color:var(--dim);display:flex;flex-wrap:wrap;gap:4px 12px}
+kbd{font-family:"IBM Plex Mono",monospace;font-size:11px;border:1px solid #3a4352;border-bottom-width:2px;border-radius:4px;padding:0 5px;color:var(--mu);background:var(--s2)}
+/* case file */
+.case{background:var(--s1);border:1px solid var(--line);border-radius:8px;min-width:0}
+.casehead{padding:12px 14px;border-bottom:1px solid var(--line);display:flex;flex-wrap:wrap;gap:10px 14px;align-items:center}
+.casehead h2{margin:0;font-size:19px;font-weight:700;letter-spacing:.01em}
+.casehead .kind{color:var(--mu);font-size:12.5px}
+.tags{display:flex;flex-wrap:wrap;gap:6px}
+.tag{font-size:11px;letter-spacing:.05em;font-weight:600;border:1px solid var(--line);border-radius:4px;padding:2px 7px;color:var(--mu);background:var(--s2)}
+.tag.warn{color:var(--act);border-color:#5a4720}
+.tag.blue{color:var(--dec);border-color:#2c4a66}
+.casehead .acts{display:flex;gap:8px;flex-wrap:wrap;margin-left:auto}
+.copied{width:100%;font-size:12.5px;color:var(--ok)}
+.casebody{display:grid;grid-template-columns:minmax(0,1fr) minmax(300px,43%);gap:12px;padding:12px}
+.flow{display:flex;flex-direction:column;gap:8px;min-width:0}
+.step{background:var(--s2);border:1px solid var(--line);border-radius:8px;padding:10px 12px}
+.step.st-now{border-color:#7a3a3d;background:#21181b}
+.step.st-warn{border-color:#5f4a1e}
+.step.st-dec{border-color:#2d4f70}
+.step.st-na{background:transparent;border-style:dashed}
+.st-head{display:flex;align-items:center;gap:10px}
+.st-n{font-family:"IBM Plex Mono",monospace;font-size:12px;width:22px;height:22px;border-radius:50%;display:inline-flex;align-items:center;justify-content:center;border:1px solid #4a5464;color:var(--mu);flex:none}
+.st-head h3{margin:0;font-size:13.5px;font-weight:600;letter-spacing:.02em}
+.st-head .r-chip{margin-left:auto}
+.st-head .why{flex:none}
+.kv{margin:8px 0 0;display:grid;grid-template-columns:repeat(auto-fill,minmax(170px,1fr));gap:6px 14px}
+.kv-row{display:flex;flex-direction:column;min-width:0}
+.kv dt{font-size:11.5px;color:var(--dim);letter-spacing:.03em}
+.kv dd{margin:0;font-family:"IBM Plex Mono",monospace;font-variant-numeric:tabular-nums;font-size:13px;overflow-wrap:anywhere}
+.kv dd.c-crit{color:var(--crit)}.kv dd.c-act{color:var(--act)}.kv dd.c-ok{color:var(--ok)}.kv dd.c-up{color:var(--up)}.kv dd.c-down{color:var(--down)}.kv dd.c-mu{color:var(--mu)}
+.st-note{margin:8px 0 0;font-size:12.5px;color:var(--mu)}
+.st-actions{display:flex;flex-wrap:wrap;gap:8px;margin-top:10px}
+.bar{margin-top:10px}
+.bar-track{position:relative;height:10px;border-radius:5px;background:#2a2f38;overflow:visible}
+.bar-zone{position:absolute;top:0;bottom:0;left:0;border-radius:5px 0 0 5px;background:#5a2a2c}
+.bar-entry{position:absolute;top:-3px;width:2px;height:16px;background:#c9d1dc}
+.bar-ltp{position:absolute;top:-5px;width:12px;height:20px;margin-left:-6px;border-radius:3px;background:#e7eaef;border:2px solid #0e1116}
+.bar-lbl{display:flex;justify-content:space-between;font-family:"IBM Plex Mono",monospace;font-size:11.5px;color:var(--mu);margin-top:6px}
+.side{display:flex;flex-direction:column;gap:12px;min-width:0}
+.card{background:var(--s2);border:1px solid var(--line);border-radius:8px;padding:10px 12px}
+.card h3{margin:0 0 6px;font-size:12px;letter-spacing:.07em;color:var(--dim);font-weight:600;text-transform:uppercase;display:flex;align-items:center;gap:8px}
+.card h3 .seg{margin-left:auto;text-transform:none;letter-spacing:0}
+.plot{position:relative}
+.chart svg{width:100%;height:auto;display:block}
+.ch-bg{fill:#12161c}
+.ch-line{fill:none;stroke:#c9d4e3;stroke-width:1.6}
+.lvl{position:absolute;left:4px;right:4px;height:0;border-top:1px solid;pointer-events:none}
+.lvl span{position:absolute;right:0;top:-9px;font-family:"IBM Plex Mono",monospace;font-size:11px;line-height:16px;padding:0 5px;border-radius:3px;background:#12161c;white-space:nowrap}
+.lvl-stop{border-color:var(--crit)}.lvl-stop span{color:var(--crit)}
+.lvl-entry{border-top-style:dashed;border-color:#8fa3bf}.lvl-entry span{color:#c3cdda}
+.lvl-target{border-top-style:dotted;border-color:var(--up)}.lvl-target span{color:var(--up)}
+.lvl-trig{border-top-style:dashed;border-color:var(--act)}.lvl-trig span{color:var(--act)}
+.ch-cap{font-size:11.5px;color:var(--dim);margin-top:6px}
+.tl{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:6px}
+.tl li{display:grid;grid-template-columns:44px 14px minmax(0,1fr);gap:8px;align-items:center;font-size:12.5px}
+.tl .tm{font-family:"IBM Plex Mono",monospace;color:var(--mu)}
+.pill-btn{cursor:pointer;font:inherit;font-size:12px}
+.pill-btn:hover{background:var(--s3);color:var(--tx)}
+.learnbtn[aria-pressed="true"]{background:#173a33;border-color:#2e6b5d;color:#bff0dc}
+.why{background:transparent;border:1px solid #3a4352;color:var(--mu);border-radius:999px;font-size:11px;padding:0 8px;min-height:22px;cursor:pointer}
+.why:hover,.why[aria-expanded="true"]{color:var(--tx);border-color:#5b6677}
+.whytext{margin:8px 0 0;font-size:12.5px;color:#d9e2ee;background:#17212c;border:1px solid #2c3e52;border-radius:6px;padding:7px 10px}
+.whytext a{color:var(--dec)}
+.learnline{margin:6px 0 0;font-size:12.5px;color:#bfe9d8;background:#132620;border:1px solid #23463b;border-radius:6px;padding:6px 10px}
+.glossrow{display:flex;flex-wrap:wrap;gap:6px;align-items:center;padding:8px 14px;border-bottom:1px solid var(--line);font-size:12px;color:var(--dim)}
+.gchip{background:var(--s2);border:1px dashed #4a5566;color:var(--mu);border-radius:999px;padding:2px 9px;font-size:12px;cursor:help}
+.gchip:hover{color:var(--tx)}
+.pop{margin:10px 14px 0;background:#18202b;border:1px solid #34506c;border-radius:8px;padding:10px 12px;display:grid;gap:4px;position:relative}
+.pop h4{margin:0;font-size:13.5px;padding-right:60px}
+.pop p{margin:0;font-size:12.5px;color:#d5dde8}
+.pop .src{font-size:11.5px;color:var(--dim);font-family:"IBM Plex Mono",monospace}
+.pop .x{position:absolute;top:6px;right:6px}
+.tour{margin-top:8px;display:flex;flex-wrap:wrap;gap:8px 14px;align-items:center;background:#16222f;border:1px solid #2d4f70;border-radius:8px;padding:8px 12px;color:#d6ebff}
+.tour .grow{flex:1 1 300px}
+.nudge{font-size:12.5px;color:var(--mu)}
+.foot{margin-top:12px;color:var(--dim);font-size:12px;display:flex;flex-wrap:wrap;gap:6px 18px}
+@media (max-width:1180px){.casebody{grid-template-columns:minmax(0,1fr)}}
+@media (max-width:780px){.desk{grid-template-columns:minmax(0,1fr)}.list{max-height:none;min-height:0}.casehead .acts{margin-left:0}.row{height:auto;min-height:52px}}
+</style></helmet>
+<div class="page">
+  <header class="strip" aria-label="Session status">
+    <div class="grp">
+      <span class="phase">IN SESSION<small class="num">11:42:07 IST</small></span>
+      <span class="pill">entries 09:30-14:45 · flat by 15:15 (plan)</span>
+    </div>
+    <div class="grp">
+      <span class="q"><b>NIFTY</b><span class="v num">25,184.30</span><span class="num up">▲ +0.42%</span></span>
+      <span class="q"><b>BANKNIFTY</b><span class="v num">56,412.10</span><span class="num down">▼ -0.18%</span></span>
+      <span class="q"><b>VIX</b><span class="v num">12.84</span></span>
+    </div>
+    <div class="spacer"></div>
+    <div class="grp">
+      <span class="pill"><span class="dot"></span>Feed live · 3 s</span>
+      <button type="button" class="pill pill-btn mode" onClick="{{termShadow}}" aria-label="What SHADOW mode means">SHADOW · forwarding OFF · no orders</button>
+      <span class="pill">Sound: critical only ON</span>
+      <span class="pill">Alert load GREEN · 2 in 10 min</span>
+      <span class="pill">Risk used (advisory) <span class="num">₹693 / ₹2,500</span></span>
+      <div class="seg" role="group" aria-label="Data source">
+        <button type="button" aria-pressed="{{liveP}}" onClick="{{setLive}}">Live</button>
+        <button type="button" aria-pressed="{{testP}}" onClick="{{setTest}}">TEST data</button>
+      </div>
+      <button type="button" class="pill pill-btn learnbtn" aria-pressed="{{learnP}}" onClick="{{toggleLearn}}">Learn mode {{learnWord}}</button>
+      <button type="button" class="pill pill-btn" onClick="{{startTour}}">Tour</button>
+      <span class="pill demo">DEMO DATA</span>
+    </div>
+  </header>
+  <sc-if value="{{showNudge}}" hint-placeholder-val="{{true}}">
+    <div class="tour" role="status"><span class="grow nudge">The market is open. Learn mode adds explanation lines; switch to compact for the session? The why-buttons and the glossary stay available either way.</span><button type="button" class="btn" onClick="{{toggleLearn}}">Compact for now</button><button type="button" class="btn" onClick="{{hideNudge}}">Keep Learn on</button></div>
+  </sc-if>
+  <sc-if value="{{tourOn}}" hint-placeholder-val="{{false}}">
+    <div class="tour" role="dialog" aria-label="Desk tour" aria-modal="false"><strong>Tour {{tourN}} of 4</strong><span class="grow">{{tourText}}</span><button type="button" class="btn" onClick="{{tourNext}}">{{tourNextLabel}}</button><button type="button" class="btn" onClick="{{tourSkip}}">Skip</button></div>
+  </sc-if>
+
+  <sc-if value="{{showTest}}" hint-placeholder-val="{{false}}">
+    <div class="banner test" role="status"><strong>TEST DATA</strong><span class="grow">Replay of 03 Oct shown in the To approve lane. TEST rows are never approvable and never forwarded. Your live trades above stay live.</span></div>
+  </sc-if>
+  <sc-if value="{{hasCritBanner}}" hint-placeholder-val="{{true}}">
+    <div class="banner crit" role="alert">
+      <span class="g g-crit" aria-hidden="true"></span>
+      <strong>CRITICAL</strong>
+      <span class="grow">{{critText}}</span>
+      <button type="button" class="btn btn-crit" onClick="{{critShow}}">Show</button>
+      <button type="button" class="btn" onClick="{{critAck}}" aria-label="Acknowledge the critical alert">Acknowledge</button>
+    </div>
+  </sc-if>
+
+  <div class="desk">
+    <section class="listcol" aria-label="Desk list">
+      <div class="listhead">
+        <h2>EVERYTHING TODAY · ONE ROW PER TRADE OR IDEA</h2>
+        <div class="chips" role="group" aria-label="Filter by tier">
+          <sc-for list="{{filters}}" as="f" hint-placeholder-count="5">
+            <button type="button" class="chip" aria-pressed="{{f.pressed}}" onClick="{{f.pick}}"><span class="{{f.glyph}}" aria-hidden="true"></span>{{f.label}} <span class="n">{{f.count}}</span></button>
+          </sc-for>
+        </div>
+      </div>
+      <div class="list" tabindex="0" onKeyDown="{{onKey}}" aria-label="Rows. j and k move, a acknowledges, s snoozes, Esc clears the filter">
+        <sc-for list="{{lanes}}" as="lane" hint-placeholder-count="5">
+          <div class="lane" role="group" aria-label="{{lane.title}}">
+            <div class="lanehead"><span>{{lane.title}}</span><span class="ln">{{lane.countText}}</span></div>
+            <sc-if value="{{lane.isEmpty}}" hint-placeholder-val="{{false}}"><div class="lane-empty">{{lane.emptyText}}</div></sc-if>
+            <sc-for list="{{lane.items}}" as="it" hint-placeholder-count="3">
+              <button type="button" class="{{it.rowClass}}" onClick="{{it.pick}}" aria-current="{{it.current}}">
+                <span class="{{it.glyph}}" aria-hidden="true"></span>
+                <span class="r-main"><span class="r-name">{{it.name}}</span><span class="r-sub">{{it.line2}}</span></span>
+                <span class="r-side"><span class="{{it.metricCls}}">{{it.metric}}</span><span class="{{it.chipCls}}">{{it.chip}}</span></span>
+                <span class="sr">{{it.tierLabel}}</span>
+              </button>
+            </sc-for>
+          </div>
+        </sc-for>
+      </div>
+      <div class="listfoot"><span><kbd>j</kbd> <kbd>k</kbd> next / prev</span><span><kbd>Enter</kbd> open</span><span><kbd>a</kbd> ack</span><span><kbd>s</kbd> snooze</span><span><kbd>c</kbd> copy symbol</span><span><kbd>Esc</kbd> clear filter</span><span>Approve / Reject: click only</span></div>
+    </section>
+
+    <section class="case" aria-label="Case file of the selected row">
+      <div class="casehead">
+        <div>
+          <h2>{{sel.name}}</h2>
+          <div class="kind">{{sel.kind}}</div>
+        </div>
+        <div class="tags">
+          <sc-for list="{{sel.tags}}" as="t" hint-placeholder-count="3"><span class="{{t.cls}}">{{t.text}}</span></sc-for>
+          <button type="button" class="why" aria-expanded="{{rowWhyOpen}}" onClick="{{toggleRowWhy}}">Why am I seeing this?</button>
+        </div>
+        <div class="acts">
+          <sc-if value="{{sel.tradable}}" hint-placeholder-val="{{true}}">
+            <button type="button" class="btn" onClick="{{copySym}}" aria-label="Copy the Kite trading symbol"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="9" y="9" width="11" height="11" rx="2"></rect><path d="M5 15V5a2 2 0 0 1 2-2h8"></path></svg>Copy Kite symbol</button>
+            <a class="btn" href="https://kite.zerodha.com/" target="_blank" rel="noopener noreferrer"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M14 4h6v6"></path><path d="M20 4l-9 9"></path><path d="M19 14v5a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V6a1 1 0 0 1 1-1h5"></path></svg>Open Kite (you place the order)</a>
+          </sc-if>
+        </div>
+        <sc-if value="{{hasCopied}}" hint-placeholder-val="{{false}}"><div class="copied" role="status">{{copiedText}}</div></sc-if>
+      </div>
+      <sc-if value="{{rowWhyShown}}" hint-placeholder-val="{{false}}"><p class="whytext" style="margin:10px 14px 0">{{sel.why}} <a href="#glossary" onClick="{{openGloss}}">Learn more</a></p></sc-if>
+      <sc-if value="{{learn}}" hint-placeholder-val="{{true}}">
+        <div class="glossrow"><span>Terms in this case:</span>
+          <sc-for list="{{sel.terms}}" as="g" hint-placeholder-count="3"><button type="button" class="gchip" onClick="{{g.open}}">{{g.label}}</button></sc-for>
+        </div>
+      </sc-if>
+      <sc-if value="{{hasTerm}}" hint-placeholder-val="{{false}}">
+        <div class="pop" role="note" aria-label="Glossary">
+          <h4>{{term.title}}</h4>
+          <p>{{term.plain}}</p>
+          <p><strong>In MarketMind:</strong> {{term.inProduct}}</p>
+          <p class="src">Example: {{term.example}}</p>
+          <p class="src">Source: {{term.source}}</p>
+          <button type="button" class="why x" onClick="{{closeTerm}}" aria-label="Close the glossary card">Close</button>
+        </div>
+      </sc-if>
+      <div class="casebody">
+        <div class="flow">
+          <sc-for list="{{sel.steps}}" as="st" hint-placeholder-count="7">
+            <section class="{{st.cls}}" aria-label="{{st.aria}}">
+              <div class="st-head"><span class="st-n">{{st.n}}</span><h3>{{st.title}}</h3><span class="{{st.badgeCls}}">{{st.badge}}</span><button type="button" class="why" aria-expanded="{{st.whyOpen}}" onClick="{{st.whyClick}}" aria-label="{{st.whyAria}}">why?</button></div>
+              <sc-if value="{{st.showWhy}}" hint-placeholder-val="{{false}}"><p class="whytext">{{st.why}}</p></sc-if>
+              <sc-if value="{{st.showLearn}}" hint-placeholder-val="{{true}}"><p class="learnline">{{st.learn}}</p></sc-if>
+              <sc-if value="{{st.hasRows}}" hint-placeholder-val="{{true}}">
+                <dl class="kv"><sc-for list="{{st.rows}}" as="r" hint-placeholder-count="4"><div class="kv-row"><dt>{{r.k}}</dt><dd class="{{r.cls}}">{{r.v}}</dd></div></sc-for></dl>
+              </sc-if>
+              <sc-if value="{{st.hasBar}}" hint-placeholder-val="{{false}}">
+                <div class="bar" role="img" aria-label="{{st.bar.aria}}">
+                  <div class="bar-track"><div class="bar-zone" style="{{st.bar.zoneStyle}}"></div><div class="bar-entry" style="{{st.bar.entryStyle}}"></div><div class="bar-ltp" style="{{st.bar.ltpStyle}}"></div></div>
+                  <div class="bar-lbl"><span>{{st.bar.left}}</span><span>{{st.bar.mid}}</span><span>{{st.bar.right}}</span></div>
+                </div>
+              </sc-if>
+              <sc-if value="{{st.hasNote}}" hint-placeholder-val="{{true}}"><p class="st-note">{{st.note}}</p></sc-if>
+              <sc-if value="{{st.hasActions}}" hint-placeholder-val="{{false}}">
+                <div class="st-actions">
+                  <sc-for list="{{st.actions}}" as="ac" hint-placeholder-count="2">
+                    <sc-if value="{{ac.on}}" hint-placeholder-val="{{true}}"><button type="button" class="{{ac.cls}}" onClick="{{ac.onClick}}" aria-label="{{ac.aria}}">{{ac.label}}</button></sc-if>
+                    <sc-if value="{{ac.off}}" hint-placeholder-val="{{false}}"><span class="btn btn-off" aria-disabled="true" title="{{ac.why}}">{{ac.label}}</span></sc-if>
+                  </sc-for>
+                </div>
+              </sc-if>
+            </section>
+          </sc-for>
+        </div>
+        <div class="side">
+          <div class="card chart">
+            <h3>Chart · {{sel.chartWhat}}
+              <span class="seg" role="group" aria-label="Timeframe">
+                <sc-for list="{{tfs}}" as="tf" hint-placeholder-count="4"><button type="button" aria-pressed="{{tf.pressed}}" onClick="{{tf.pick}}">{{tf.label}}</button></sc-for>
+              </span>
+            </h3>
+            <div class="plot">
+              <svg viewBox="0 0 520 220" role="img" aria-label="{{sel.chartAria}}"><rect class="ch-bg" x="0" y="0" width="520" height="220" rx="4"></rect><polyline class="ch-line" points="{{sel.chart.points}}"></polyline></svg>
+              <sc-for list="{{sel.chart.levels}}" as="lv" hint-placeholder-count="3"><div class="{{lv.cls}}" style="{{lv.style}}"><span>{{lv.label}}</span></div></sc-for>
+            </div>
+            <div class="ch-cap">Closed {{tfLabel}} bars + last price. Scroll = page · Ctrl + scroll = zoom · levels are read-only.</div>
+          </div>
+          <div class="card">
+            <h3>This row's events · newest first</h3>
+            <ul class="tl">
+              <sc-for list="{{sel.timeline}}" as="ev" hint-placeholder-count="4">
+                <li><span class="tm">{{ev.t}}</span><span class="{{ev.glyph}}" aria-hidden="true"></span><span>{{ev.text}}</span></li>
+              </sc-for>
+            </ul>
+          </div>
+          <div class="card">
+            <h3>Market context (Insight, information only)</h3>
+            <dl class="kv"><sc-for list="{{sel.context}}" as="cx" hint-placeholder-count="3"><div class="kv-row"><dt>{{cx.k}}</dt><dd class="c-mu">{{cx.v}}</dd></div></sc-for></dl>
+          </div>
+        </div>
+      </div>
+    </section>
+  </div>
+  <div class="foot"><span>DEMO DATA · illustrative prices and lot sizes · prototype of T-389</span><span>MarketMind is decision support only: it never places, modifies or cancels an order.</span><span>Personal limits are advisory, never gates.</span></div>
+</div>
+</x-dc><script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":1440,"height":900}}'>class Component extends DCLogic {
+  constructor(props) {
+    super(props);
+    this.state = { sel: 'P1', tier: 'all', acks: {}, snoozes: {}, decisions: {}, copied: '', test: false, tf: '5m', learn: true, nudge: true, term: '', rowWhy: false, stepWhy: '', tour: 0 };
+  }
+  wave(start, end, n, amp, seed) {
+    var out = [];
+    for (var i = 0; i < n; i++) {
+      var t = i / (n - 1);
+      out.push(start + (end - start) * t + Math.sin(i * 0.9 + seed) * amp + Math.sin(i * 0.37 + seed * 2) * amp * 0.6);
+    }
+    out[n - 1] = end;
+    return out;
+  }
+  chart(values, levels) {
+    var all = values.slice();
+    for (var i = 0; i < levels.length; i++) all.push(levels[i].value);
+    var lo = Math.min.apply(null, all), hi = Math.max.apply(null, all);
+    var pad = (hi - lo) * 0.1 || 1; lo -= pad; hi += pad;
+    var y = function (v) { return 10 + (hi - v) / (hi - lo) * 200; };
+    var pts = [];
+    for (var j = 0; j < values.length; j++) pts.push((8 + j * 400 / (values.length - 1)).toFixed(1) + ',' + y(values[j]).toFixed(1));
+    var lv = levels.map(function (l) { return { label: l.label, cls: 'lvl lvl-' + l.kind, style: 'top:' + (y(l.value) / 220 * 100).toFixed(2) + '%' }; });
+    return { points: pts.join(' '), levels: lv };
+  }
+  bar(stop, entry, ltp, t1) {
+    var span = t1 - stop;
+    var pct = function (v) { return Math.max(0, Math.min(100, (v - stop) / span * 100)); };
+    return { zoneStyle: 'width:12%', entryStyle: 'left:' + pct(entry).toFixed(1) + '%', ltpStyle: 'left:' + pct(ltp).toFixed(1) + '%',
+      left: 'SL ' + stop.toFixed(2), mid: 'entry ' + entry.toFixed(2) + ' · LTP ' + ltp.toFixed(2), right: 'T1 ' + t1.toFixed(2),
+      aria: 'Price between stop ' + stop.toFixed(2) + ' and target 1 ' + t1.toFixed(2) + ': last price ' + ltp.toFixed(2) };
+  }
+  subjects() {
+    var gate = [['F&O ban', 'PASS', 'c-ok'], ['Session / last entry 14:45', 'PASS', 'c-ok'], ['Expiry', 'PASS · 6 days', 'c-ok'], ['Spread', 'PASS · 0.6%', 'c-ok'], ['Option volume / OI', 'PASS', 'c-ok'], ['Reward : risk', '1.62 to T1 (min 1.5)', 'c-ok']];
+    return [
+      { id: 'P1', lane: 'trades', tier: 'critical', name: 'BANKNIFTY OCT 56500 PE', sym: 'BANKNIFTY26OCT56500PE', tradable: true,
+        kind: 'My trade · linked to MIA idea I-0412 (approved by you 10:58)', line2: '1 lot · opened 10:58 · LTP 182.40 · 3 s',
+        metric: '-₹693', mtone: 'down', chip: 'STOP REACHED', alert: 'Rule stop reached: LTP 182.40 at or below stop 184.00',
+        tags: [['INTRADAY · exit by 15:15 (plan)', 'tag warn'], ['RULE-MATCH (UNPROVEN)', 'tag'], ['exp 27 Oct', 'tag']],
+        chartWhat: 'premium', series: this.wave(205, 182.4, 34, 3.2, 1), levels: [['T1 246.00', 246, 'target'], ['Entry 205.50', 205.5, 'entry'], ['SL 184.00', 184, 'stop']],
+        steps: [
+          { k: 'alert', t: 'Alert', st: 'now', rows: [['What', 'STOP_HIT on a trade you hold'], ['When', '11:41:52 IST · 1 event'], ['Price', 'LTP 182.40 · stop 184.00'], ['Tier', 'CRITICAL · sound, banner, never capped']], note: 'Rule stop reached. Your decision: exit in Kite if you follow the plan. MarketMind places no orders.' },
+          { k: 'idea', t: 'Idea', st: 'done', badge: 'I-0412', rows: [['Setup', 'Staged breakdown · BUY PE'], ['Underlying invalid if', 'BANKNIFTY above 56,620 (points)'], ['Horizon', 'INTRADAY · exit by 15:15'], ['Triggered', '10:51 · approved 10:58']] },
+          { k: 'evid', t: 'Evidence (as at approval)', st: 'done', badge: 'GATE PASS', rows: gate.concat([['Backtest', 'n 41 · after costs -0.06 R/trade · CI -0.34 to +0.22'], ['Edge', 'NONE SHOWN (unproven)', 'c-act']]) },
+          { k: 'risk', t: 'Risk and size', st: 'done', rows: [['1 lot risk to stop', '₹645 (21.50 x 30)'], ['Per-trade amount (advisory)', '₹1,500 · 2 lots fit'], ['Capital for 1 lot', '₹6,165'], ['You hold', '1 lot']] },
+          { k: 'dec', t: 'Approval', st: 'done', badge: 'APPROVED', rows: [['By you', '10:58 · recorded only'], ['Override', 'none']] },
+          { k: 'trade', t: 'My trade (from Kite fills)', st: 'now', bar: [184, 205.5, 182.4, 246], rows: [['Entry fill', '205.50 x 30 · 10:58:41'], ['LTP', '182.40 · 3 s old', 'c-down'], ['Open P&L (fills, gross)', '-₹693', 'c-down'], ['Current stop', '184.00 (rule stop)', 'c-crit'], ['Targets', 'T1 246.00 · T2 270.00'], ['Charges', 'est. ₹62 (fills basis)']] },
+          { k: 'out', t: 'Outcome', st: 'wait', badge: 'OPEN', note: 'Written when the position closes: exit reason, R, net after charges, MAE / MFE.' }
+        ],
+        timeline: [['11:41', 'crit', 'Rule stop reached · LTP 182.40'], ['11:33', 'act', 'Stop near (within 0.3 R)'], ['11:02', 'info', 'Position opened from fills · linked to I-0412'], ['10:58', 'dec', 'Approved by you'], ['10:51', 'dec', 'Idea triggered: BUY PE breakdown']],
+        context: [['PCR (BANKNIFTY, window)', '1.08 · Kite · 2 min'], ['Put wall', '56,000'], ['Buildup', 'short build-up in PE 56500']] },
+      { id: 'P2', lane: 'trades', tier: 'action', name: 'NIFTY 13th w OCT 25200 CE', sym: 'NIFTY26O1325200CE', tradable: true,
+        kind: 'My trade · personal (no MIA idea linked)', line2: '1 lot · opened 11:12 · LTP 131.60 · 3 s',
+        metric: '+₹871', mtone: 'up', chip: 'EARLY EXIT', alert: 'Early-exit warning: NIFTY lost VWAP against the trade (closed 5m bar 11:35)',
+        tags: [['INTRADAY · exit by 15:15 (plan)', 'tag warn'], ['PERSONAL', 'tag blue'], ['exp 13 Oct', 'tag']],
+        chartWhat: 'premium', series: this.wave(118, 131.6, 34, 2.4, 3), levels: [['T1 140.00', 140, 'target'], ['Entry 118.20', 118.2, 'entry'], ['SL 104.00', 104, 'stop']],
+        steps: [
+          { k: 'alert', t: 'Alert', st: 'warn', rows: [['What', 'EARLY_EXIT_WARNING · cause: VWAP lost'], ['When', '11:38 IST · grouped x2'], ['R so far', '+0.97 R'], ['Tier', 'ACTION · no sound, never capped']], note: 'Review the position; this is not a stop. In MIA\'s own study acting on every warning lost R (small sample).' },
+          { k: 'idea', t: 'Idea', st: 'na', badge: 'N/A', note: 'Personal trade: no MIA idea is linked. A matching idea would show here as "matches MIA idea (not approved)".' },
+          { k: 'evid', t: 'Evidence', st: 'na', badge: 'N/A', note: 'No gate ran: you took this trade yourself.' },
+          { k: 'risk', t: 'Risk and size', st: 'done', rows: [['Risk at your stop', '₹923 (14.20 x 65)'], ['Per-trade amount (advisory)', '₹1,500'], ['You hold', '1 lot']] },
+          { k: 'dec', t: 'Approval', st: 'na', badge: 'N/A', note: 'Personal trade: nothing to approve.' },
+          { k: 'trade', t: 'My trade (from Kite fills)', st: 'done', bar: [104, 118.2, 131.6, 140], rows: [['Entry fill', '118.20 x 65 · 11:12:09'], ['LTP', '131.60 · 3 s old', 'c-up'], ['Open P&L (fills, gross)', '+₹871', 'c-up'], ['Current stop', '104.00 (your stop)'], ['Targets', 'T1 140.00 · T2 158.00']] },
+          { k: 'out', t: 'Outcome', st: 'wait', badge: 'OPEN', note: 'Written when the position closes.' }
+        ],
+        timeline: [['11:38', 'act', 'Early-exit warning: VWAP lost (5m close 11:35)'], ['11:21', 'info', 'Your stop set: 104.00'], ['11:12', 'info', 'Position opened from fills']],
+        context: [['PCR (NIFTY, window)', '0.94 · Kite · 1 min'], ['Call wall', '25,300'], ['Max pain', '25,150']] },
+      { id: 'P3', lane: 'trades', tier: 'info', name: 'NIFTY 13th w OCT 25100 PE', sym: 'NIFTY26O1325100PE', tradable: true,
+        kind: 'My trade · personal', line2: '1 lot · opened 11:20 · No stop set',
+        metric: '+₹179', mtone: 'up', chip: 'NO STOP', alert: 'No stop set for this trade',
+        tags: [['INTRADAY · exit by 15:15 (plan)', 'tag warn'], ['PERSONAL', 'tag blue']],
+        chartWhat: 'premium', series: this.wave(74.1, 76.85, 30, 1.1, 5), levels: [['Entry 74.10', 74.1, 'entry']],
+        steps: [
+          { k: 'alert', t: 'Alert', st: 'done', rows: [['What', 'Position opened (information)'], ['Tier', 'INFO · no badge, no sound']] },
+          { k: 'idea', t: 'Idea', st: 'na', badge: 'N/A', note: 'Personal trade: no MIA idea linked.' },
+          { k: 'evid', t: 'Evidence', st: 'na', badge: 'N/A', note: 'No gate ran: you took this trade yourself.' },
+          { k: 'risk', t: 'Risk and size', st: 'warn', badge: 'UNKNOWN', rows: [['Risk at stop', 'UNKNOWN: no stop set', 'c-act']], note: 'Set your stop on the Personal trades page. Stop and targets are not watched until one is set.' },
+          { k: 'dec', t: 'Approval', st: 'na', badge: 'N/A', note: 'Personal trade: nothing to approve.' },
+          { k: 'trade', t: 'My trade (from Kite fills)', st: 'done', rows: [['Entry fill', '74.10 x 65 · 11:20:30'], ['LTP', '76.85 · 3 s old', 'c-up'], ['Open P&L (fills, gross)', '+₹179', 'c-up'], ['Current stop', 'No stop set', 'c-act']] },
+          { k: 'out', t: 'Outcome', st: 'wait', badge: 'OPEN' }
+        ],
+        timeline: [['11:20', 'info', 'Position opened from fills']],
+        context: [['PCR (NIFTY, window)', '0.94 · Kite · 1 min'], ['Put wall', '25,000']] },
+      { id: 'W1', lane: 'waiting', tier: 'info', name: 'NIFTY 13th w OCT 25300 CE', sym: 'NIFTY26O1325300CE', tradable: true,
+        kind: 'Approved idea I-0431 · waiting for your entry', line2: 'approved 11:31 · lapses 12:01 · LTP 92.40',
+        metric: '92.40', mtone: 'flat', chip: 'WAITING', alert: 'Waiting for your entry',
+        tags: [['INTRADAY · exit by 15:15 (plan)', 'tag warn'], ['RULE-MATCH (UNPROVEN)', 'tag']],
+        chartWhat: 'premium', series: this.wave(88, 92.4, 30, 1.4, 7), levels: [['T1 118.00', 118, 'target'], ['Trigger 96.00', 96, 'trig'], ['SL 80.00', 80, 'stop']],
+        steps: [
+          { k: 'alert', t: 'Alert', st: 'done', rows: [['What', 'Idea triggered, approved by you'], ['Tier', 'INFO until the entry condition is met']] },
+          { k: 'idea', t: 'Idea', st: 'done', badge: 'I-0431', rows: [['Setup', 'Opening-range breakout · BUY CE'], ['Entry condition', 'premium trades above 96.00 (stop-limit: trigger 96.00, limit 97.00)'], ['Underlying invalid if', 'NIFTY below 25,120 (points)']] },
+          { k: 'evid', t: 'Evidence (as at approval)', st: 'done', badge: 'GATE PASS', rows: gate.concat([['Backtest', 'n 63 · after costs +0.02 R/trade · CI -0.21 to +0.25'], ['Edge', 'NONE SHOWN (unproven)', 'c-act']]) },
+          { k: 'risk', t: 'Risk and size', st: 'done', rows: [['1 lot risk to stop', '₹1,040 (16.00 x 65)'], ['Per-trade amount (advisory)', '₹1,500 · 1 lot fits']] },
+          { k: 'dec', t: 'Approval', st: 'done', badge: 'APPROVED', rows: [['By you', '11:31 · recorded only'], ['Lapses', '12:01 if not entered']] },
+          { k: 'trade', t: 'My trade', st: 'wait', badge: 'NOT ENTERED', note: 'Becomes your trade when a Kite fill for NIFTY26O1325300CE is seen (auto-link), or when you pick "I took this".', actions: [['I took this', 'btn', 'took'], ['Skip', 'btn btn-neg', 'skip']] },
+          { k: 'out', t: 'Outcome', st: 'wait', badge: 'OPEN' }
+        ],
+        timeline: [['11:31', 'dec', 'Approved by you'], ['11:29', 'dec', 'Idea to approve: ORB BUY CE']],
+        context: [['Call wall', '25,300'], ['PCR (NIFTY, window)', '0.94']] },
+      { id: 'A1', lane: 'approve', tier: 'decide', name: 'RELIANCE OCT 1420 CE', sym: 'RELIANCE26OCT1420CE', tradable: true,
+        kind: 'MIA idea I-0436 · stock option · needs your decision', line2: '11:40 · E 31.20 · SL 25.40 · T1 40.60',
+        metric: 'RR 1.62', mtone: 'flat', chip: 'DECIDE', alert: 'New idea to approve',
+        tags: [['INTRADAY · exit by 15:15 (plan)', 'tag warn'], ['RULE-MATCH (UNPROVEN)', 'tag'], ['exp 27 Oct', 'tag']],
+        chartWhat: 'underlying', series: this.wave(1398, 1416.5, 34, 2.2, 9), levels: [['Trigger 1,418', 1418, 'trig'], ['Invalid 1,404', 1404, 'stop']],
+        steps: [
+          { k: 'alert', t: 'Alert', st: 'dec', rows: [['What', 'New idea in the approval queue'], ['When', '11:40 IST'], ['Tier', 'Needs decision · highlight only, no sound']] },
+          { k: 'idea', t: 'Idea', st: 'done', badge: 'I-0436', rows: [['Setup', 'Previous-day-high breakout · BUY CE'], ['If you buy', 'only if premium trades above 31.20 (stop-limit: trigger 31.20)'], ['Underlying invalid if', 'RELIANCE below 1,404.0'], ['Price now vs trigger', 'premium 30.10 · 3.5% below trigger']] },
+          { k: 'evid', t: 'Evidence', st: 'done', badge: 'GATE PASS', rows: gate.concat([['Backtest', 'n 38 · after costs -0.04 R/trade · CI -0.31 to +0.23'], ['Edge', 'NONE SHOWN (unproven)', 'c-act'], ['Event flag', 'none today']]) },
+          { k: 'risk', t: 'Risk and size', st: 'done', rows: [['1 lot risk to stop', '₹1,450 (5.80 x 250)'], ['Per-trade amount (advisory)', '₹1,500 · 1 lot fits'], ['Capital for 1 lot', '₹7,800'], ['Break-even hit rate at 1.62', 'about 38% before costs']] },
+          { k: 'dec', t: 'Your decision', st: 'dec', badge: 'PENDING' },
+          { k: 'trade', t: 'My trade', st: 'na', badge: 'N/A', note: 'Appears here after you buy it in Kite.' },
+          { k: 'out', t: 'Outcome', st: 'na', badge: 'N/A', note: 'Paper outcome of an idea you do not take goes to Session outcomes after the close.' }
+        ],
+        timeline: [['11:40', 'dec', 'Idea to approve: PDH breakout BUY CE'], ['11:22', 'info', 'Watchlist: approaching PDH']],
+        context: [['Sector', 'Energy · large cap'], ['Stock PCR', '0.71 · Kite · 4 min']] },
+      { id: 'A2', lane: 'approve', tier: 'decide', name: 'HDFCBANK OCT 1000 PE', sym: 'HDFCBANK26OCT1000PE', tradable: true, held: true,
+        kind: 'MIA idea I-0433 · held by the backtest gate', line2: '11:26 · E 14.80 · SL 11.90 · T1 19.50',
+        metric: 'RR 1.62', mtone: 'flat', chip: 'HELD', alert: 'Idea held by the backtest gate',
+        tags: [['INTRADAY · exit by 15:15 (plan)', 'tag warn'], ['RULE-MATCH (UNPROVEN)', 'tag']],
+        chartWhat: 'underlying', series: this.wave(1008, 1001.5, 34, 1.4, 11), levels: [['Trigger 1,000.5', 1000.5, 'trig'], ['Invalid 1,007', 1007, 'stop']],
+        steps: [
+          { k: 'alert', t: 'Alert', st: 'dec', rows: [['What', 'New idea, held'], ['When', '11:26 IST']] },
+          { k: 'idea', t: 'Idea', st: 'done', badge: 'I-0433', rows: [['Setup', 'Previous-day-low breakdown · BUY PE'], ['Underlying invalid if', 'HDFCBANK above 1,007.0']] },
+          { k: 'evid', t: 'Evidence', st: 'warn', badge: 'HELD', rows: [['Risk gate', 'PASS (6 of 6 checks ran)', 'c-ok'], ['Backtest gate', 'HELD · n 9, needs 30', 'c-act'], ['Edge', 'NONE SHOWN (unproven)', 'c-act']] },
+          { k: 'risk', t: 'Risk and size', st: 'done', rows: [['1 lot risk to stop', '₹1,595 (2.90 x 550)'], ['Per-trade amount (advisory)', '₹1,500 · 0 lots fit (information)', 'c-act']] },
+          { k: 'dec', t: 'Your decision', st: 'dec', badge: 'PENDING' },
+          { k: 'trade', t: 'My trade', st: 'na', badge: 'N/A' },
+          { k: 'out', t: 'Outcome', st: 'na', badge: 'N/A' }
+        ],
+        timeline: [['11:26', 'dec', 'Idea held by the backtest gate (n 9 of 30)']],
+        context: [['Sector', 'Financials · large cap'], ['Stock PCR', '1.12 · Kite · 6 min']] },
+      { id: 'A3', lane: 'approve', tier: 'decide', name: 'SBIN OCT 880 CE', sym: 'SBIN26OCT880CE', tradable: true, blocked: true,
+        kind: 'MIA idea I-0429 · blocked: liquidity', line2: '11:05 · spread 3.8% · cannot be approved',
+        metric: '—', mtone: 'flat', chip: 'BLOCKED', alert: 'Idea blocked: LIQUIDITY_THIN',
+        tags: [['RULE-MATCH (UNPROVEN)', 'tag']],
+        chartWhat: 'underlying', series: this.wave(866, 871.2, 30, 1.6, 13), levels: [['Trigger 872.0', 872, 'trig'], ['Invalid 862.5', 862.5, 'stop']],
+        steps: [
+          { k: 'alert', t: 'Alert', st: 'done', rows: [['What', 'New idea, blocked'], ['When', '11:05 IST']] },
+          { k: 'idea', t: 'Idea', st: 'done', badge: 'I-0429', rows: [['Setup', 'Opening-range breakout · BUY CE']] },
+          { k: 'evid', t: 'Evidence', st: 'now', badge: 'BLOCKED', rows: [['Spread', 'FAIL · 3.8% (limit 2.0%)', 'c-crit'], ['Option volume', 'FAIL · 14 lots today', 'c-crit']] },
+          { k: 'risk', t: 'Risk and size', st: 'na', badge: 'N/A', note: 'Not computed for a blocked idea.' },
+          { k: 'dec', t: 'Your decision', st: 'na', badge: 'BLOCKED' },
+          { k: 'trade', t: 'My trade', st: 'na', badge: 'N/A' },
+          { k: 'out', t: 'Outcome', st: 'na', badge: 'N/A' }
+        ],
+        timeline: [['11:05', 'info', 'Idea blocked: LIQUIDITY_THIN (no override)']],
+        context: [['Sector', 'Financials · large cap']] },
+      { id: 'X1', lane: 'watch', tier: 'info', name: 'NIFTY index plan', sym: '', tradable: false,
+        kind: 'Watch · information only (no Approve / Reject on a watch)', line2: 'above 25,240 CE watch · below 25,120 PE watch',
+        metric: '25,184', mtone: 'flat', chip: 'WATCH', alert: 'Watch levels for today',
+        tags: [['INFORMATION ONLY', 'tag blue']],
+        chartWhat: 'NIFTY 15m', series: this.wave(25120, 25184.3, 34, 14, 15), levels: [['25,240 CE watch', 25240, 'trig'], ['25,120 PE watch', 25120, 'stop']],
+        steps: [
+          { k: 'alert', t: 'Alert', st: 'done', rows: [['What', 'Index plan (game plan)'], ['Tier', 'INFO']] },
+          { k: 'idea', t: 'Watch', st: 'done', badge: 'WATCH', rows: [['Above 25,240', 'NIFTY 13th w OCT 25250 CE is the contract to watch'], ['Below 25,120', 'NIFTY 13th w OCT 25100 PE is the contract to watch'], ['Distance now', '+55.7 pts to CE level · -64.3 pts to PE level']] },
+          { k: 'evid', t: 'Evidence', st: 'na', badge: 'N/A', note: 'A watch is not an entry. Gates run when an idea triggers.' },
+          { k: 'risk', t: 'Risk and size', st: 'na', badge: 'N/A' },
+          { k: 'dec', t: 'Approval', st: 'na', badge: 'NONE', note: 'Watches are information only: there is no Approve or Reject.' },
+          { k: 'trade', t: 'My trade', st: 'na', badge: 'N/A' },
+          { k: 'out', t: 'Outcome', st: 'na', badge: 'N/A' }
+        ],
+        timeline: [['09:05', 'info', 'Game plan published']],
+        context: [['PCR (NIFTY, window)', '0.94'], ['Previous day high / low', '25,236 / 25,051']] },
+      { id: 'X2', lane: 'watch', tier: 'info', name: 'LT · breakout watch (pick 2 of 5)', sym: '', tradable: false,
+        kind: 'Today\'s picks · observation, not an order or approval', line2: 'trigger 3,640.0 · 0.4% away',
+        metric: '3,625.5', mtone: 'flat', chip: 'PICK', alert: 'Nearing trigger',
+        tags: [['UNPROVEN selection rule', 'tag'], ['INFORMATION ONLY', 'tag blue']],
+        chartWhat: 'LT 5m', series: this.wave(3598, 3625.5, 34, 4, 17), levels: [['T1 3,684', 3684, 'target'], ['Entry 3,640', 3640, 'trig'], ['SL 3,612', 3612, 'stop']],
+        steps: [
+          { k: 'alert', t: 'Alert', st: 'done', rows: [['What', 'Pick nearing trigger'], ['Tier', 'INFO']] },
+          { k: 'idea', t: 'Pick', st: 'done', badge: 'PICK', rows: [['Entry / SL', '3,640.0 / 3,612.0'], ['Targets', '3,684 / 3,712 / 3,740'], ['Why chosen', 'PDH test with rising relative volume']] },
+          { k: 'evid', t: 'Evidence', st: 'na', badge: 'N/A', note: 'Selection rule is UNPROVEN.' },
+          { k: 'risk', t: 'Risk and size', st: 'na', badge: 'N/A' },
+          { k: 'dec', t: 'Approval', st: 'na', badge: 'NONE', note: 'Picks are not approvable.' },
+          { k: 'trade', t: 'My trade', st: 'na', badge: 'N/A' },
+          { k: 'out', t: 'Outcome', st: 'na', badge: 'N/A' }
+        ],
+        timeline: [['11:15', 'info', 'Pick re-ranked: slot 2']], context: [['Sector', 'Capital goods · large cap']] },
+      { id: 'X3', lane: 'watch', tier: 'info', name: 'NIFTY 13th w OCT 25250 CE · observed', sym: '', tradable: false,
+        kind: 'Observed signal · engine is observe-only, never approvable', line2: '44-EMA pullback · RUNNING · +0.4 R',
+        metric: '+0.4 R', mtone: 'up', chip: 'OBSERVED', alert: 'Observed signal running',
+        tags: [['OBSERVE-ONLY', 'tag blue'], ['UNPROVEN', 'tag']],
+        chartWhat: 'premium', series: this.wave(101, 106.8, 30, 1.6, 19), levels: [['1R 113.0', 113, 'target'], ['Entry 102.6', 102.6, 'entry'], ['Stop 92.2', 92.2, 'stop']],
+        steps: [
+          { k: 'alert', t: 'Alert', st: 'done', rows: [['What', 'Signal observed 11:10'], ['Tier', 'INFO · never a sound']] },
+          { k: 'idea', t: 'Signal', st: 'done', badge: 'RUNNING', rows: [['Family', '44-EMA pullback'], ['Entry / stop', '102.60 / 92.20'], ['Time exit', '14:30'], ['MAE / MFE', '-0.2 R / +0.6 R']] },
+          { k: 'evid', t: 'Evidence', st: 'na', badge: 'N/A', note: 'Engine edge not shown (audit 6 Oct).' },
+          { k: 'risk', t: 'Risk and size', st: 'na', badge: 'N/A' },
+          { k: 'dec', t: 'Approval', st: 'na', badge: 'NONE', note: 'Observe-only: not approvable.' },
+          { k: 'trade', t: 'My trade', st: 'na', badge: 'N/A' },
+          { k: 'out', t: 'Outcome', st: 'wait', badge: 'RUNNING', note: 'Folded into the evening outcomes.' }
+        ],
+        timeline: [['11:10', 'info', 'Signal observed']], context: [['PCR (NIFTY, window)', '0.94']] },
+      { id: 'D1', lane: 'done', tier: 'none', name: 'NIFTY 13th w OCT 25050 PE', sym: 'NIFTY26O1325050PE', tradable: true,
+        kind: 'My trade · closed 10:12', line2: 'closed 10:12 · T1 reached · held 41 min',
+        metric: '+₹1,140', mtone: 'up', chip: 'CLOSED', alert: 'Closed by you',
+        tags: [['PERSONAL', 'tag blue']],
+        chartWhat: 'premium', series: this.wave(80.7, 98.3, 30, 1.8, 21), levels: [['Exit 98.30', 98.3, 'target'], ['Entry 80.75', 80.75, 'entry'], ['SL 72.00', 72, 'stop']],
+        steps: [
+          { k: 'alert', t: 'Alert', st: 'done', rows: [['What', 'TARGET_1_HIT then closed by you']] },
+          { k: 'idea', t: 'Idea', st: 'na', badge: 'N/A', note: 'Personal trade.' },
+          { k: 'evid', t: 'Evidence', st: 'na', badge: 'N/A' },
+          { k: 'risk', t: 'Risk and size', st: 'done', rows: [['Risk at stop', '₹569']] },
+          { k: 'dec', t: 'Approval', st: 'na', badge: 'N/A' },
+          { k: 'trade', t: 'My trade (from Kite fills)', st: 'done', rows: [['Entry / exit', '80.75 / 98.30 · 65 qty'], ['P&L (fills, gross)', '+₹1,140', 'c-up'], ['Charges', '₹58 · net +₹1,082']] },
+          { k: 'out', st: 'done', t: 'Outcome and what to learn', badge: 'T1 FIRST', rows: [['Result', '+2.0 R net'], ['Exit reason', 'manual after T1'], ['MAE / MFE', '-0.3 R / +2.2 R'], ['Stop set at entry', 'yes (your stop 72.00)', 'c-ok'], ['Entry inside 09:30-14:45', 'yes · 09:31', 'c-ok'], ['Exit before 15:15', 'yes · 10:12', 'c-ok'], ['Alert vs your entry', 'no MIA alert: personal trade'], ['Rule broken', 'none'], ['To learn', 'Nothing broken. Gave back 0.2 R after T1 (MFE +2.2 R, exit +2.0 R).']], note: 'From your own rules and fills, not advice.' }
+        ],
+        timeline: [['10:12', 'info', 'Closed by you at 98.30'], ['10:05', 'act', 'Target 1 reached'], ['09:31', 'info', 'Opened from fills']], context: [['PCR (NIFTY, window)', '0.94']] },
+      { id: 'D2', lane: 'done', tier: 'none', name: 'ICICIBANK OCT 1440 CE', sym: '', tradable: false,
+        kind: 'MIA idea I-0418 · lapsed', line2: 'lapsed 10:30 · entry not triggered by cut-off',
+        metric: '—', mtone: 'flat', chip: 'LAPSED', alert: 'Lapsed',
+        tags: [['RULE-MATCH (UNPROVEN)', 'tag']],
+        chartWhat: 'underlying', series: this.wave(1432, 1429, 30, 2, 23), levels: [['Trigger 1,438', 1438, 'trig']],
+        steps: [
+          { k: 'alert', t: 'Alert', st: 'done', rows: [['What', 'Idea lapsed (information)']] },
+          { k: 'idea', t: 'Idea', st: 'done', badge: 'LAPSED', rows: [['Reason', 'entry not triggered by its cut-off']] },
+          { k: 'evid', t: 'Evidence', st: 'done', rows: [['Risk gate', 'PASS']] },
+          { k: 'risk', t: 'Risk and size', st: 'na', badge: 'N/A' },
+          { k: 'dec', t: 'Approval', st: 'na', badge: 'LAPSED', note: 'No decision recorded before it lapsed.' },
+          { k: 'trade', t: 'My trade', st: 'na', badge: 'N/A' },
+          { k: 'out', t: 'Outcome', st: 'wait', badge: 'AFTER CLOSE', note: 'Paper outcome in Session outcomes.' }
+        ],
+        timeline: [['10:30', 'info', 'Lapsed: not triggered'], ['09:48', 'dec', 'Idea to approve']], context: [['Sector', 'Financials']] }
+    ];
+  }
+  put(patch) { this.setState(patch); }
+  glossary() {
+    return {
+      shadow: ['SHADOW mode', 'The system records and analyses every signal, but nothing is sent to Telegram and nothing is traded.', 'Trading mode is SHADOW by default and cannot be changed from this page. Approvals are recorded only.', 'An approved idea waits for you to buy it in Kite yourself.', 'CLAUDE.md safe defaults; risk.yaml modes'],
+      rmult: ['R-multiple', 'Your result divided by the risk you planned (entry minus stop, times quantity). +1R means you made what you risked; -1R means you lost it.', 'R needs a stop recorded at entry. Trades without one show "R unknown"; it is never guessed afterwards.', 'Entry 118.20, stop 104.00: 1R = 14.20 per unit. Exit at 132.40 = +1.0R.', 'Tracker analytics limitations; T-353'],
+      stop: ['Stop and trail', 'The stop is the price at which the plan says the trade is wrong. A trail moves the stop towards profit after a target is reached.', 'Stops are the rule stop and its trail only. MarketMind never tightens a stop to fit your budget; the budget changes how many lots fit.', 'Stop 184.00; after T1 the trail can move it to cost (205.50).', 'R-083; ideas.yaml exits.trailing'],
+      ack: ['Approval vs acknowledge', 'Approve = your decision on an idea, recorded. Acknowledge = "I have seen this alert": it stops the sound and the banner.', 'Neither places an order. Acknowledging hides nothing: the row keeps its state.', 'Ack a STOP REACHED alert: the banner goes, the row still says STOP REACHED.', 'T-283; alerts.yaml'],
+      unavail: ['UNAVAILABLE and fail-closed', 'UNAVAILABLE means a check could not run (for example the ban list did not load).', 'Alert-quality gates fail closed: an UNAVAILABLE check never counts as PASS. You may still approve with a written reason unless the idea is BLOCKED.', 'Ban list not loaded: the gate shows UNAVAILABLE, not PASS.', 'D-006; risk_gate.py'],
+      early: ['Early-exit warning', 'A prompt that something moved against an open trade before the stop (VWAP lost, momentum turned, index against).', 'Display only; it never moves your stop. In MIA\'s own study acting on every warning lost R (small sample), so it is a reason to look, not a rule to exit.', 'NIFTY closed a 5m bar below VWAP at 11:35 while you hold a CE.', 'T-331; early_exit.yaml; 14-early-exit-study.md'],
+      unproven: ['Rule match (unproven)', 'A rule found this setup. That does not mean the setup makes money.', 'Every idea shows its backtest sample (n), the result after costs and its interval. "No edge shown" is the honest default.', 'n 38, -0.04 R per trade after costs, interval -0.31 to +0.23.', 'D-008, D-009; T-363'],
+      advisory: ['Advisory limit', 'An amount you chose (per trade, per day), shown for information.', 'Personal limits are never gates: nothing is blocked and your trade count is not policed. They decide how many lots fit, not whether you may trade.', 'Per-trade amount 1,500: 1 lot risks 1,450, so 1 lot fits.', 'D-006; risk_budget.yaml'],
+      tiers: ['Alert tiers', 'CRITICAL interrupts (sound, banner). ACTION is visible and quiet. DECIDE is a highlight. INFO never interrupts.', 'Only alerts about trades you hold can be CRITICAL or ACTION.', 'Rule stop reached on a held trade = CRITICAL.', 'alerts.yaml tiers']
+    };
+  }
+  withKey(map, key, val) { var o = {}; for (var k in map) o[k] = map[k]; if (val === null) delete o[key]; else o[key] = val; return o; }
+  laneOf(s) {
+    var d = this.state.decisions[s.id];
+    if (d === 'approved') return 'waiting';
+    if (d === 'rejected') return 'done';
+    return s.lane;
+  }
+  matches(s, tier) {
+    if (tier === 'all') return true;
+    if (tier === 'critical') return s.tier === 'critical';
+    if (tier === 'action') return s.tier === 'action';
+    if (tier === 'decide') return s.tier === 'decide' && this.laneOf(s) === 'approve';
+    return s.tier === 'info' || s.tier === 'none';
+  }
+  renderVals() {
+    var self = this, st = this.state;
+    var subs = this.subjects();
+    var acked = function (s) { return Boolean(st.acks[s.id]); };
+    var snoozed = function (s) { return Boolean(st.snoozes[s.id]); };
+    var tierWord = { critical: 'CRITICAL', action: 'ACTION', decide: 'NEEDS DECISION', info: 'INFO', none: 'DONE' };
+    var glyphOf = function (s) {
+      if ((s.tier === 'critical' || s.tier === 'action') && acked(s)) return 'g g-acked';
+      return { critical: 'g g-crit', action: 'g g-act', decide: 'g g-dec', info: 'g g-info', none: 'g g-none' }[s.tier];
+    };
+    var chipCls = function (s) {
+      var lane = self.laneOf(s);
+      if (lane === 'done') return 'r-chip t-mute';
+      if (s.tier === 'critical') return acked(s) ? 'r-chip t-mute' : 'r-chip t-crit';
+      if (s.tier === 'action') return acked(s) || snoozed(s) ? 'r-chip t-mute' : 'r-chip t-act';
+      if (lane === 'waiting') return 'r-chip t-info';
+      if (s.tier === 'decide') return 'r-chip t-dec';
+      return 'r-chip t-info';
+    };
+    var chipText = function (s) {
+      var d = st.decisions[s.id];
+      if (d === 'approved') return 'APPROVED';
+      if (d === 'rejected') return 'REJECTED';
+      if (snoozed(s)) return 'SNOOZED';
+      if (acked(s) && s.tier === 'critical') return 'ACKED';
+      return s.chip;
+    };
+    var laneDefs = [
+      ['trades', 'My trades · open', 'No open trades. Your Kite fills appear here within one poll.'],
+      ['waiting', 'Approved · waiting for entry', 'Nothing approved and waiting.'],
+      ['approve', 'To approve · one row per idea', 'No ideas to approve right now.'],
+      ['watch', 'Watching · plan, picks, observed (information only)', 'Nothing on watch.'],
+      ['done', 'Done today · closed, lapsed, rejected', 'Nothing closed yet today.']
+    ];
+    var order = [];
+    var lanes = laneDefs.map(function (ld) {
+      // newest entry on top: a row that just entered this lane (decided at 11:42) sorts above older rows
+      var all = subs.filter(function (s) { return self.laneOf(s) === ld[0]; });
+      all = all.filter(function (s) { return st.decisions[s.id]; }).concat(all.filter(function (s) { return !st.decisions[s.id]; }));
+      var shown = all.filter(function (s) { return self.matches(s, st.tier); });
+      var items = shown.map(function (s) {
+        order.push(s.id);
+        var isSel = s.id === st.sel;
+        var dim = self.laneOf(s) === 'done';
+        var line2 = s.line2;
+        if (st.decisions[s.id] === 'approved') line2 = 'approved 11:42 by you · lapses 12:12';
+        if (st.decisions[s.id] === 'rejected') line2 = 'rejected by you 11:42';
+        if (snoozed(s)) line2 = 'snoozed until ' + st.snoozes[s.id] + ' · ' + s.line2;
+        return { name: s.name, line2: line2, metric: s.metric, chip: chipText(s), chipCls: chipCls(s), glyph: glyphOf(s),
+          metricCls: 'r-metric ' + (s.mtone === 'up' ? 'up' : s.mtone === 'down' ? 'down' : 'flat'),
+          rowClass: 'row' + (isSel ? ' is-sel' : '') + (dim ? ' is-dim' : ''), current: isSel ? 'true' : 'false',
+          tierLabel: tierWord[s.tier] + (acked(s) ? ', acknowledged' : '') + (snoozed(s) ? ', snoozed' : ''),
+          pick: function () { self.put({ sel: s.id, copied: '', rowWhy: false, stepWhy: '' }); } };
+      });
+      var hidden = all.length - shown.length;
+      return { title: ld[1], items: items, isEmpty: items.length === 0,
+        emptyText: all.length === 0 ? ld[2] : hidden + ' hidden by the filter',
+        countText: hidden > 0 ? shown.length + ' of ' + all.length : String(all.length) };
+    });
+    var count = function (t) { return subs.filter(function (s) { return self.matches(s, t); }).length; };
+    var filters = [['all', 'All', 'g g-none'], ['critical', 'Critical', 'g g-crit'], ['action', 'Action', 'g g-act'], ['decide', 'Decide', 'g g-dec'], ['info', 'Info', 'g g-info']].map(function (f) {
+      return { label: f[1], glyph: f[2], count: String(count(f[0])), pressed: st.tier === f[0] ? 'true' : 'false', pick: function () { self.put({ tier: f[0] }); } };
+    });
+    var WHY = {
+      P1: 'You hold this trade and its price reached the rule stop, so it is CRITICAL (alerts.yaml tiers.critical). The decision to exit is yours.',
+      P2: 'You hold this trade and the early-exit rule saw NIFTY lose VWAP against it: an ACTION prompt to look, not a stop (early_exit.yaml).',
+      P3: 'A Kite fill opened this trade. It has no stop, so its risk and R cannot be measured yet.',
+      W1: 'You approved this idea at 11:31 and no Kite fill for it has been seen; it lapses at 12:01 if not entered.',
+      A1: 'A rule matched and every quality check passed, so the idea waits for your decision. Approval records it only.',
+      A2: 'A rule matched but the backtest sample is too small (n 9 of 30), so the idea is HELD.',
+      A3: 'A rule matched but the option is too illiquid (spread 3.8% over the 2.0% limit), so it cannot be approved.',
+      X1: 'Today\'s index plan: levels to watch. A watch is information only.',
+      X2: 'One of today\'s five picks is near its trigger. Picks come from an unproven selection rule.',
+      X3: 'The signal engine observed this setup. The engine is observe-only and never approvable.',
+      D1: 'This trade of yours closed today; its outcome and review are in step 7.',
+      D2: 'This idea lapsed: its entry was not triggered before its cut-off.'
+    };
+    var TERMS = { P1: ['stop', 'rmult', 'ack', 'tiers'], P2: ['early', 'stop', 'rmult'], P3: ['stop', 'rmult'], W1: ['ack', 'unproven', 'advisory'],
+      A1: ['unproven', 'advisory', 'ack', 'unavail'], A2: ['unproven', 'unavail', 'advisory'], A3: ['unavail', 'unproven'], X1: ['tiers'], X2: ['unproven'], X3: ['unproven'], D1: ['rmult', 'stop'], D2: ['unproven'] };
+    var LEARN = { alert: 'An alert says something changed on this row. Acknowledge means "I have seen it"; it never changes the trade.',
+      idea: 'The idea is a rule match: the setup, the price that would confirm it, and the underlying level that makes it wrong.',
+      evid: 'Gates check alert quality (ban list, time, spread, volume). A check that cannot run is UNAVAILABLE and never counts as PASS.',
+      risk: 'Risk = (entry - stop) x quantity. Your per-trade amount is advisory: it changes how many lots fit, never the stop.',
+      dec: 'Approval records your decision. MarketMind never places an order; you buy in Kite yourself.',
+      trade: 'P&L comes from your Kite fills (gross). Charges are taken off at the close for net.',
+      out: 'Outcome in R: the result divided by the planned risk. +1R means you made what you risked.' };
+    var STEPWHY = { now: 'Needs you now. ', warn: 'Worth a look. ', dec: 'Your decision is pending. ', na: 'Not applicable. ', done: 'Done. ', wait: 'Waiting. ' };
+    var G = this.glossary();
+    var s = null;
+    for (var i = 0; i < subs.length; i++) if (subs[i].id === st.sel) s = subs[i];
+    if (!s) s = subs[0];
+    var lane = this.laneOf(s);
+    var ackNow = function () { self.put({ acks: self.withKey(st.acks, s.id, '11:42') }); };
+    var snooze = function (min) { return function () { self.put({ snoozes: self.withKey(st.snoozes, s.id, min === 5 ? '11:47' : '11:57') }); }; };
+    var steps = s.steps.map(function (x, idx) {
+      var status = x.st, badge = x.badge, rows = (x.rows || []).map(function (r) { return { k: r[0], v: r[1], cls: r[2] || '' }; });
+      var note = x.note || '', actions = [];
+      if (x.k === 'alert' && (s.tier === 'critical' || s.tier === 'action')) {
+        if (acked(s)) { status = 'done'; badge = 'ACKED ' + st.acks[s.id]; note = 'Acknowledged ' + st.acks[s.id] + '. The state stays on the row; acknowledging hides nothing.'; }
+        else if (snoozed(s)) { status = 'done'; badge = 'SNOOZED'; note = 'Snoozed until ' + st.snoozes[s.id] + '. A critical alert on this trade still interrupts.'; }
+        else {
+          badge = s.tier === 'critical' ? 'CRITICAL' : 'ACTION';
+          actions.push({ on: true, off: false, label: 'Acknowledge', cls: s.tier === 'critical' ? 'btn btn-crit' : 'btn', aria: 'Acknowledge this alert', onClick: ackNow });
+          if (s.tier === 'action') {
+            actions.push({ on: true, off: false, label: 'Snooze 5 min', cls: 'btn', aria: 'Snooze 5 minutes', onClick: snooze(5) });
+            actions.push({ on: true, off: false, label: 'Snooze 15 min', cls: 'btn', aria: 'Snooze 15 minutes', onClick: snooze(15) });
+          } else actions.push({ on: false, off: true, label: 'Snooze', why: 'Critical alerts cannot be snoozed' });
+        }
+      }
+      if (x.k === 'dec' && s.tier === 'decide') {
+        var d = st.decisions[s.id];
+        if (d === 'approved') { status = 'done'; badge = 'APPROVED'; rows = [{ k: 'By you', v: '11:42 · recorded only', cls: '' }, { k: 'Next', v: 'buy it yourself in Kite; the row moves to My trades on the fill', cls: '' }]; }
+        else if (d === 'rejected') { status = 'done'; badge = 'REJECTED'; rows = [{ k: 'By you', v: '11:42', cls: '' }]; }
+        else if (st.test) { badge = 'TEST'; note = 'TEST rows are never approvable.'; actions.push({ on: false, off: true, label: 'Approve', why: 'TEST data' }); }
+        else if (s.blocked) { note = 'Cannot be approved: liquidity check failed. No override.'; actions.push({ on: false, off: true, label: 'Approve', why: 'Blocked by a fail-closed gate' }); }
+        else if (s.held) {
+          note = 'Held: the backtest sample is too small. Approving anyway needs a written reason (logged and reviewed).';
+          actions.push({ on: true, off: false, label: 'Approve anyway (write a reason)', cls: 'btn', aria: 'Open the reason box to approve anyway', onClick: function () { self.put({ copied: 'REASON' }); } });
+          actions.push({ on: true, off: false, label: 'Reject', cls: 'btn btn-neg', aria: 'Reject this idea', onClick: function () { self.put({ decisions: self.withKey(st.decisions, s.id, 'rejected') }); } });
+        } else {
+          note = 'Approval records your decision only. Nothing is ordered; you buy in Kite.';
+          actions.push({ on: true, off: false, label: 'Approve', cls: 'btn btn-pri', aria: 'Approve this idea (recorded only)', onClick: function () { self.put({ decisions: self.withKey(st.decisions, s.id, 'approved') }); } });
+          actions.push({ on: true, off: false, label: 'Reject', cls: 'btn btn-neg', aria: 'Reject this idea', onClick: function () { self.put({ decisions: self.withKey(st.decisions, s.id, 'rejected') }); } });
+        }
+      }
+      if (x.actions) x.actions.forEach(function (a) { actions.push({ on: true, off: false, label: a[0], cls: a[1], aria: a[0], onClick: function () { self.put({ copied: a[2] === 'took' ? 'TOOK' : 'SKIP' }); } }); });
+      var clsMap = { now: 'step st-now', warn: 'step st-warn', dec: 'step st-dec', na: 'step st-na', done: 'step', wait: 'step' };
+      var badgeMap = { now: 'r-chip t-crit', warn: 'r-chip t-act', dec: 'r-chip t-dec', na: 'r-chip t-mute', done: 'r-chip t-ok', wait: 'r-chip t-info' };
+      if (!badge) badge = { now: 'NOW', warn: 'LOOK', dec: 'DECIDE', na: 'N/A', done: 'DONE', wait: 'WAITING' }[status];
+      var hasBar = Boolean(x.bar);
+      var wkey = s.id + ':' + x.k;
+      var whyText = STEPWHY[status] + (x.k === 'alert' ? (WHY[s.id] || '') : (note || (rows[0] ? rows[0].k + ': ' + rows[0].v + '.' : x.t)));
+      return { whyOpen: st.stepWhy === wkey ? 'true' : 'false', showWhy: st.stepWhy === wkey, why: whyText, whyAria: 'Why is step ' + (idx + 1) + ' marked ' + badge + '?',
+        whyClick: function () { self.put({ stepWhy: st.stepWhy === wkey ? '' : wkey }); },
+        showLearn: st.learn, learn: LEARN[x.k] || '',
+        n: String(idx + 1), title: x.t, aria: 'Step ' + (idx + 1) + ': ' + x.t, cls: clsMap[status], badge: badge, badgeCls: badgeMap[status],
+        rows: rows, hasRows: rows.length > 0, note: note, hasNote: note.length > 0, actions: actions, hasActions: actions.length > 0,
+        hasBar: hasBar, bar: hasBar ? self.bar(x.bar[0], x.bar[1], x.bar[2], x.bar[3]) : { zoneStyle: '', entryStyle: '', ltpStyle: '', left: '', mid: '', right: '', aria: '' } };
+    });
+    var lv = s.levels.map(function (l) { return { label: l[0], value: l[1], kind: l[2] }; });
+    var tfShift = { '1m': 0.4, '5m': 0, '15m': 1.3, '1h': 2.1 }[st.tf];
+    var series = s.series.map(function (v, k) { return v + Math.sin(k * 1.7 + tfShift) * (Math.abs(s.series[0]) * 0.002) * (st.tf === '5m' ? 0 : 1); });
+    var tags = s.tags.map(function (t) { return { text: t[0], cls: t[1] }; });
+    if (st.test && lane === 'approve') tags.unshift({ text: 'TEST DATA', cls: 'tag warn' });
+    var crit = subs.filter(function (x) { return x.tier === 'critical' && !acked(x); })[0];
+    var copiedText = st.copied === 'REASON' ? 'Reason box: type why you approve despite the hold, then Confirm override (prototype stops here).'
+      : st.copied === 'TOOK' ? '"I took this": pick your Kite position to link (prototype stops here).'
+      : st.copied === 'SKIP' ? 'Skipped: the idea moves to Done today with "skipped by you".'
+      : st.copied ? 'Copied ' + st.copied + ' · paste it into Kite search. Then place the order yourself.' : '';
+    var keys = function (e) {
+      var k = e && e.key; if (!k) return;
+      var at = order.indexOf(st.sel);
+      if (k === 'j' || k === 'ArrowDown') { if (order[at + 1]) self.put({ sel: order[at + 1], copied: '' }); }
+      else if (k === 'k' || k === 'ArrowUp') { if (at > 0) self.put({ sel: order[at - 1], copied: '' }); }
+      else if (k === 'a' && (s.tier === 'critical' || s.tier === 'action')) ackNow();
+      else if (k === 's' && s.tier === 'action') snooze(15)();
+      else if (k === 'c' && s.tradable) self.put({ copied: s.sym });
+      else if (k === 'Escape') self.put({ tier: 'all' });
+      else return;
+      if (e.preventDefault) e.preventDefault();
+    };
+    var TOUR = ['The list on the left holds everything today: one row per trade or idea, in five fixed lanes. Nothing moves by itself.',
+      'The shape at the start of a row is its alert tier: square = critical, triangle = action, diamond = needs your decision, circle = info.',
+      'Selecting a row opens its case file: the same seven steps, top to bottom, every time. A step that does not apply says N/A.',
+      'Press "why?" on any step or chip for the rule behind it. Learn mode adds explanation lines; switch it off for a compact desk.'];
+    var tg = st.term && G[st.term] ? G[st.term] : null;
+    return {
+      learn: st.learn, learnP: st.learn ? 'true' : 'false', learnWord: st.learn ? 'ON' : 'OFF',
+      toggleLearn: function () { self.put({ learn: !st.learn, nudge: false }); }, hideNudge: function () { self.put({ nudge: false }); },
+      showNudge: st.learn && st.nudge,
+      termShadow: function () { self.put({ term: 'shadow' }); }, closeTerm: function () { self.put({ term: '' }); },
+      openGloss: function (e) { if (e && e.preventDefault) e.preventDefault(); self.put({ term: (TERMS[s.id] || ['tiers'])[0] }); },
+      hasTerm: Boolean(tg), term: tg ? { title: tg[0], plain: tg[1], inProduct: tg[2], example: tg[3], source: tg[4] } : { title: '', plain: '', inProduct: '', example: '', source: '' },
+      rowWhyOpen: st.rowWhy ? 'true' : 'false', rowWhyShown: st.rowWhy, toggleRowWhy: function () { self.put({ rowWhy: !st.rowWhy }); },
+      tourOn: st.tour > 0, tourN: String(st.tour), tourText: st.tour > 0 ? TOUR[st.tour - 1] : '', tourNextLabel: st.tour >= 4 ? 'Done' : 'Next',
+      startTour: function () { self.put({ tour: 1 }); }, tourNext: function () { self.put({ tour: st.tour >= 4 ? 0 : st.tour + 1 }); }, tourSkip: function () { self.put({ tour: 0 }); },
+      lanes: lanes, filters: filters, onKey: keys,
+      liveP: st.test ? 'false' : 'true', testP: st.test ? 'true' : 'false', showTest: st.test,
+      setLive: function () { self.put({ test: false }); }, setTest: function () { self.put({ test: true }); },
+      hasCritBanner: Boolean(crit), critText: crit ? crit.name + ' · ' + crit.alert + ' · your decision, no orders placed' : '',
+      critShow: function () { if (crit) self.put({ sel: crit.id, tier: 'all' }); },
+      critAck: function () { if (crit) self.put({ acks: self.withKey(st.acks, crit.id, '11:42') }); },
+      copySym: function () { self.put({ copied: s.sym }); }, hasCopied: copiedText.length > 0, copiedText: copiedText,
+      tfs: ['1m', '5m', '15m', '1h'].map(function (t) { return { label: t, pressed: st.tf === t ? 'true' : 'false', pick: function () { self.put({ tf: t }); } }; }),
+      tfLabel: st.tf,
+      sel: { why: WHY[s.id] || '', terms: (TERMS[s.id] || []).map(function (k) { return { label: G[k][0], open: function () { self.put({ term: k }); } }; }), name: s.name, kind: s.kind, tags: tags, tradable: s.tradable, steps: steps, chartWhat: s.chartWhat,
+        chart: this.chart(series, lv), chartAria: 'Chart of ' + s.name + ' with ' + s.levels.map(function (l) { return l[0]; }).join(', '),
+        timeline: s.timeline.map(function (e) { return { t: e[0], text: e[2], glyph: { crit: 'g g-crit', act: 'g g-act', dec: 'g g-dec', info: 'g g-info' }[e[1]] }; }),
+        context: s.context.map(function (c) { return { k: c[0], v: c[1] }; }) }
+    };
+  }
+}</script></body></html>

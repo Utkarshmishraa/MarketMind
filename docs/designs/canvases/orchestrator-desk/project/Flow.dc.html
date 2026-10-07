@@ -1,0 +1,44 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8"><title>One-place flow</title><script src="./support.js"></script></head><body><x-dc><helmet><link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500&amp;family=IBM+Plex+Sans:wght@400;500;600;700&amp;display=swap"></link><style>
+body{margin:0;background:#0e1116;color:#e7eaef;font-family:"IBM Plex Sans",system-ui,sans-serif;font-size:13px;line-height:1.4}
+*{box-sizing:border-box}
+.wrap{max-width:1200px;margin:0 auto;padding:18px 16px}
+h1{font-size:18px;margin:0 0 4px}
+.sub{color:#a9b2bf;margin:0 0 16px}
+.demo{display:inline-block;background:#f2d16b;color:#1a1300;font-weight:700;font-size:11px;letter-spacing:.05em;border-radius:999px;padding:1px 8px;margin-left:8px;vertical-align:middle}
+.row{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:22px;position:relative}
+.box{background:#151a21;border:1px solid #2b3340;border-radius:10px;padding:10px;position:relative;min-height:330px;display:flex;flex-direction:column;gap:8px}
+.box:not(:last-child)::after{content:"";position:absolute;right:-19px;top:28px;width:0;height:0;border-top:7px solid transparent;border-bottom:7px solid transparent;border-left:10px solid #6b7686}
+.box:not(:last-child)::before{content:"";position:absolute;right:-12px;top:34px;width:10px;height:2px;background:#6b7686}
+.n{font-family:"IBM Plex Mono",monospace;font-size:12px;width:24px;height:24px;border-radius:50%;border:1px solid #4a5464;display:inline-flex;align-items:center;justify-content:center;color:#a9b2bf}
+.box h2{font-size:14px;margin:0;display:flex;gap:8px;align-items:center}
+.lbl{font-size:10.5px;letter-spacing:.07em;color:#8f99a8;text-transform:uppercase;font-weight:600;margin-top:4px}
+.box p{margin:0;color:#d5dae2}
+.api{font-family:"IBM Plex Mono",monospace;font-size:11px;color:#a9b2bf;overflow-wrap:anywhere}
+.who{margin-top:auto;font-size:12px;border-top:1px solid #2b3340;padding-top:6px;color:#f2b544}
+.who.sys{color:#86c5ff}
+.band{margin-top:22px;display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px}
+.band div{background:#151a21;border:1px solid #2b3340;border-radius:10px;padding:10px 12px;color:#d5dae2}
+.band b{display:block;margin-bottom:4px}
+@media (max-width:900px){.row{grid-template-columns:1fr}.box::after,.box::before{display:none}.box{min-height:0}.band{grid-template-columns:1fr}}
+</style></helmet>
+<div class="wrap">
+  <h1>One place, top to bottom: alert, idea, evidence, risk, decision, my trade, outcome<span class="demo">DEMO</span></h1>
+  <p class="sub">Every row in the desk list opens the same seven-step case file. Steps that do not apply say N/A instead of disappearing, so the eye always finds step 6 in the same place.</p>
+  <div class="row">
+    <div class="box"><h2><span class="n">1</span>Alert</h2><div class="lbl">Shows</div><p>What happened, when, tier, count if grouped, Acknowledge / Snooze (action tier only).</p><div class="lbl">Data</div><div class="api">/monitor alerts[] (tier stamped server-side) · /alerts/acks</div><div class="who sys">System raises · you acknowledge</div></div>
+    <div class="box"><h2><span class="n">2</span>Idea</h2><div class="lbl">Shows</div><p>Setup, side, Kite name, entry condition (stop-limit wording), underlying invalidation in points, INTRADAY exit time.</p><div class="lbl">Data</div><div class="api">/inbox summary row · /ideas/{id} on demand</div><div class="who sys">System proposes (UNPROVEN rule match)</div></div>
+    <div class="box"><h2><span class="n">3</span>Evidence</h2><div class="lbl">Shows</div><p>Risk gate checks with value vs limit, backtest n and after-cost result with interval, Insight context with age.</p><div class="lbl">Data</div><div class="api">inbox risk_gate · backtest_gate · /market-context</div><div class="who sys">Gates decide PASS / HELD / BLOCKED / UNAVAILABLE (fail closed)</div></div>
+    <div class="box"><h2><span class="n">4</span>Risk and size</h2><div class="lbl">Shows</div><p>1-lot risk to the rule stop, capital, lots that fit the per-trade amount (advisory), break-even hit rate.</p><div class="lbl">Data</div><div class="api">inbox sizing (risk_budget.item_sizing)</div><div class="who">Information only: your limits never gate</div></div>
+    <div class="box"><h2><span class="n">5</span>Decision</h2><div class="lbl">Shows</div><p>Approve / Reject for ideas only. Override needs a written reason. Watches, picks and observed signals: none.</p><div class="lbl">Data</div><div class="api">POST /inbox/{event_id}/decision</div><div class="who">You decide · recorded only, nothing ordered</div></div>
+    <div class="box"><h2><span class="n">6</span>My trade</h2><div class="lbl">Shows</div><p>Fills, LTP with age, P&amp;L with its basis, current stop, targets, SL-to-T1 bar, early-exit warning, Copy Kite symbol.</p><div class="lbl">Data</div><div class="api">/monitor active[] (Tracker fills) · links</div><div class="who">You trade in Kite · system tracks</div></div>
+    <div class="box"><h2><span class="n">7</span>Outcome</h2><div class="lbl">Shows</div><p>Exit reason, R and rupees net of charges, MAE / MFE, T1-before-stop; paper outcome for ideas not taken.</p><div class="lbl">Data</div><div class="api">/session-outcomes?date= · closed_today</div><div class="who sys">System records · you review after the close</div></div>
+  </div>
+  <div class="band">
+    <div><b>Left list = where to look</b>Fixed lanes: My trades, Waiting, To approve, Watching, Done. Newest first by an immutable time; state changes recolour in place.</div>
+    <div><b>Case file = everything about it</b>Seven steps plus the chart, the row's own events and market context. Loaded on selection from cache, then refreshed.</div>
+    <div><b>Banner = only what cannot wait</b>Unacknowledged CRITICAL on a trade you hold. Show jumps the selection; nothing else ever moves it.</div>
+  </div>
+</div>
+</x-dc><script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":1200,"height":620}}'>class Component extends DCLogic {
+  renderVals() { return {}; }
+}</script></body></html>

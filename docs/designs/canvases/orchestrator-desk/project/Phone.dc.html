@@ -1,0 +1,141 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8"><title>Desk Phone</title><script src="./support.js"></script></head><body><x-dc><helmet><link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500;600&amp;family=IBM+Plex+Sans:wght@400;500;600;700&amp;display=swap"></link><style>
+body{margin:0;background:#0e1116;color:#e7eaef;font-family:"IBM Plex Sans",system-ui,sans-serif;font-size:15px;line-height:1.4}
+*{box-sizing:border-box}
+:root{--s1:#151a21;--s2:#1b212a;--s3:#232a35;--line:#2b3340;--mu:#a9b2bf;--dim:#8f99a8;--crit:#ff8a80;--crit-bg:#3b1c1e;--act:#f2b544;--act-bg:#33290f;--dec:#86c5ff;--dec-bg:#142738;--info:#9aa9bd;--up:#79b8ff;--down:#f0883e;--ok:#7fd8b4}
+.num{font-family:"IBM Plex Mono",monospace;font-variant-numeric:tabular-nums}
+button{font:inherit}
+button:focus-visible{outline:2px solid #f6f0a0;outline-offset:2px}
+.app{width:100%;max-width:430px;margin:0 auto;min-height:100vh;display:flex;flex-direction:column}
+.top{position:sticky;top:0;background:var(--s1);border-bottom:1px solid var(--line);padding:8px 16px;z-index:2}
+.top .l1{display:flex;justify-content:space-between;align-items:baseline;gap:8px}
+.top .l2{display:flex;flex-wrap:wrap;gap:6px;margin-top:6px}
+.ph{font-weight:700;font-size:14px;letter-spacing:.04em}
+.ph span{color:var(--mu);font-weight:500;margin-left:6px}
+.up{color:var(--up)}.down{color:var(--down)}.flat{color:var(--mu)}
+.pill{font-size:11.5px;border:1px solid var(--line);border-radius:999px;padding:1px 8px;color:var(--mu);background:var(--s2)}
+.pill.demo{background:#f2d16b;border-color:#f2d16b;color:#1a1300;font-weight:700}
+.pill.ro{color:#f7e3a3;border-color:#6d5a1d}
+.crit{margin:10px 16px 0;background:var(--crit-bg);border:1px solid #7a3236;border-radius:8px;padding:10px 12px;color:#ffd9d5;display:flex;gap:10px;align-items:flex-start}
+.crit b{display:block;letter-spacing:.04em}
+.crit button{margin-left:auto;flex:none}
+.g{display:inline-block;width:10px;height:10px;flex:none;margin-top:5px}
+.g-crit{background:var(--crit);border-radius:1px}
+.g-act{width:0;height:0;border-left:6px solid transparent;border-right:6px solid transparent;border-bottom:10px solid var(--act)}
+.g-dec{border:2px solid var(--dec);transform:rotate(45deg);width:9px;height:9px}
+.g-info{border:2px solid var(--info);border-radius:50%}
+.tabs{display:flex;gap:6px;padding:10px 16px 4px}
+.tabs button{flex:1;background:var(--s2);border:1px solid var(--line);color:var(--mu);border-radius:8px;padding:8px 4px;min-height:44px;font-size:14px}
+.tabs button[aria-pressed="true"]{background:var(--s3);color:#e7eaef;font-weight:600;border-color:#4a5566}
+.list{padding:6px 16px 16px;display:flex;flex-direction:column;gap:8px}
+.card{display:block;width:100%;text-align:left;background:var(--s1);border:1px solid var(--line);border-radius:10px;padding:10px 12px;color:#e7eaef;cursor:pointer;min-height:44px}
+.c1{display:flex;gap:8px;align-items:flex-start}
+.c1 .nm{font-weight:600;font-size:15px;flex:1;min-width:0}
+.chip{font-size:11px;font-weight:700;letter-spacing:.05em;border-radius:4px;padding:1px 6px;white-space:nowrap}
+.t-crit{color:var(--crit);background:var(--crit-bg)}.t-act{color:var(--act);background:var(--act-bg)}.t-dec{color:var(--dec);background:var(--dec-bg)}.t-info{color:var(--info);background:#1e2530}.t-ok{color:var(--ok);background:#13302a}.t-mute{color:var(--dim);background:#1b2028}
+.c2{display:flex;justify-content:space-between;margin-top:6px;font-size:14px}
+.c2 .big{font-size:17px;font-weight:600}
+.c3{font-size:13px;color:var(--mu);margin-top:4px}
+.det{padding:8px 16px 20px}
+.back{background:transparent;border:1px solid var(--line);color:#e7eaef;border-radius:8px;padding:8px 12px;min-height:44px}
+.det h2{font-size:18px;margin:12px 0 2px}
+.det .kind{color:var(--mu);font-size:13px}
+.step{background:var(--s1);border:1px solid var(--line);border-radius:10px;padding:10px 12px;margin-top:8px}
+.step.na{background:transparent;border-style:dashed}
+.sh{display:flex;align-items:center;gap:8px}
+.sn{font-family:"IBM Plex Mono",monospace;font-size:12px;width:22px;height:22px;border-radius:50%;border:1px solid #4a5464;display:inline-flex;align-items:center;justify-content:center;color:var(--mu)}
+.sh h3{margin:0;font-size:14px;font-weight:600}
+.sh .chip{margin-left:auto}
+.kv{margin:6px 0 0;display:grid;grid-template-columns:1fr;gap:4px}
+.kv div{display:flex;justify-content:space-between;gap:12px}
+.kv dt{color:var(--dim);font-size:13px}
+.kv dd{margin:0;font-family:"IBM Plex Mono",monospace;font-size:13px;text-align:right}
+.note{font-size:13px;color:var(--mu);margin:6px 0 0}
+.ro-act{margin-top:12px;border:1px dashed var(--line);border-radius:8px;padding:10px 12px;color:var(--mu);font-size:13px}
+.foot{margin-top:auto;padding:10px 16px;color:var(--dim);font-size:12px;border-top:1px solid var(--line)}
+</style></helmet>
+<div class="app">
+  <header class="top">
+    <div class="l1"><span class="ph">IN SESSION<span class="num">11:42 IST</span></span><span class="num">NIFTY 25,184 <span class="up">▲ +0.42%</span></span></div>
+    <div class="l2"><span class="pill">Feed live 3 s</span><span class="pill">SHADOW · no orders</span><span class="pill ro">Read-only (LAN)</span><span class="pill demo">DEMO DATA</span></div>
+  </header>
+  <sc-if value="{{showCrit}}" hint-placeholder-val="{{true}}">
+    <div class="crit" role="alert"><span class="g g-crit" aria-hidden="true"></span><div><b>CRITICAL · STOP REACHED</b>BANKNIFTY OCT 56500 PE · LTP 182.40 at or below stop 184.00. Your decision.</div><button type="button" class="back" onClick="{{openCrit}}">Show</button></div>
+  </sc-if>
+  <sc-if value="{{isList}}" hint-placeholder-val="{{true}}">
+    <div class="tabs" role="group" aria-label="Section">
+      <sc-for list="{{tabs}}" as="t" hint-placeholder-count="3"><button type="button" aria-pressed="{{t.pressed}}" onClick="{{t.pick}}">{{t.label}}</button></sc-for>
+    </div>
+    <div class="list">
+      <sc-for list="{{cards}}" as="c" hint-placeholder-count="3">
+        <button type="button" class="card" onClick="{{c.open}}">
+          <div class="c1"><span class="{{c.glyph}}" aria-hidden="true"></span><span class="nm">{{c.name}}</span><span class="{{c.chipCls}}">{{c.chip}}</span></div>
+          <div class="c2"><span class="num">{{c.left}}</span><span class="{{c.bigCls}}">{{c.big}}</span></div>
+          <div class="c3">{{c.sub}}</div>
+        </button>
+      </sc-for>
+      <sc-if value="{{noCards}}" hint-placeholder-val="{{false}}"><p class="note">Nothing here right now.</p></sc-if>
+    </div>
+  </sc-if>
+  <sc-if value="{{isDetail}}" hint-placeholder-val="{{false}}">
+    <div class="det">
+      <button type="button" class="back" onClick="{{close}}" aria-label="Back to the list">Back</button>
+      <h2>{{d.name}}</h2>
+      <div class="kind">{{d.kind}}</div>
+      <sc-for list="{{d.steps}}" as="s" hint-placeholder-count="5">
+        <section class="{{s.cls}}">
+          <div class="sh"><span class="sn">{{s.n}}</span><h3>{{s.t}}</h3><span class="{{s.chipCls}}">{{s.chip}}</span></div>
+          <dl class="kv"><sc-for list="{{s.rows}}" as="r" hint-placeholder-count="2"><div><dt>{{r.k}}</dt><dd>{{r.v}}</dd></div></sc-for></dl>
+          <sc-if value="{{s.hasNote}}" hint-placeholder-val="{{false}}"><p class="note">{{s.note}}</p></sc-if>
+        </section>
+      </sc-for>
+      <div class="ro-act">Read-only over Wi-Fi: Acknowledge, Snooze, Approve and Reject are done on the desk PC. Writes from a remote session are refused (HTTP 403).</div>
+    </div>
+  </sc-if>
+  <div class="foot">DEMO DATA · MarketMind places no orders · personal limits are advisory</div>
+</div>
+</x-dc><script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":390,"height":844}}'>class Component extends DCLogic {
+  constructor(props) { super(props); this.state = { tab: 'trades', open: '' }; }
+  data() {
+    return [
+      { id: 'P1', tab: 'trades', tier: 'crit', name: 'BANKNIFTY OCT 56500 PE', chip: 'STOP REACHED', left: 'LTP 182.40 · 3 s', big: '-₹693', tone: 'down', sub: 'SL 184.00 · T1 246.00 · linked idea I-0412',
+        kind: 'My trade · linked to idea I-0412', steps: [['Alert', 'crit', 'CRITICAL', [['Event', 'Rule stop reached'], ['At', '11:41:52']], 'Your decision: exit in Kite if you follow the plan.'], ['Idea', 'ok', 'I-0412', [['Setup', 'Staged breakdown · BUY PE'], ['Invalid if', 'BANKNIFTY above 56,620']], ''], ['Evidence', 'ok', 'GATE PASS', [['Backtest', 'n 41 · -0.06 R after costs'], ['Edge', 'none shown']], ''], ['My trade (fills)', 'crit', 'OPEN', [['Entry', '205.50 x 30'], ['LTP', '182.40'], ['Open P&L', '-₹693 gross'], ['Stop', '184.00']], ''], ['Outcome', 'mute', 'OPEN', [], 'Written when the position closes.']] },
+      { id: 'P2', tab: 'trades', tier: 'act', name: 'NIFTY 13th w OCT 25200 CE', chip: 'EARLY EXIT', left: 'LTP 131.60 · 3 s', big: '+₹871', tone: 'up', sub: 'SL 104.00 · T1 140.00 · personal',
+        kind: 'My trade · personal', steps: [['Alert', 'act', 'ACTION', [['Event', 'Early-exit warning'], ['Cause', 'VWAP lost (5m close 11:35)']], 'Review the position; not a stop.'], ['My trade (fills)', 'ok', 'OPEN', [['Entry', '118.20 x 65'], ['LTP', '131.60'], ['Open P&L', '+₹871 gross'], ['Stop', '104.00']], ''], ['Outcome', 'mute', 'OPEN', [], '']] },
+      { id: 'P3', tab: 'trades', tier: 'info', name: 'NIFTY 13th w OCT 25100 PE', chip: 'NO STOP', left: 'LTP 76.85 · 3 s', big: '+₹179', tone: 'up', sub: 'No stop set · personal',
+        kind: 'My trade · personal', steps: [['Risk', 'act', 'UNKNOWN', [['Risk at stop', 'no stop set']], 'Set a stop on the desk PC.'], ['My trade (fills)', 'ok', 'OPEN', [['Entry', '74.10 x 65'], ['Open P&L', '+₹179 gross']], '']] },
+      { id: 'A1', tab: 'ideas', tier: 'dec', name: 'RELIANCE OCT 1420 CE', chip: 'DECIDE', left: 'E 31.20 · SL 25.40', big: 'RR 1.62', tone: 'flat', sub: '11:40 · gate PASS · backtest: no edge shown',
+        kind: 'MIA idea I-0436 · needs your decision (on the PC)', steps: [['Idea', 'dec', 'I-0436', [['Setup', 'PDH breakout · BUY CE'], ['If you buy', 'above 31.20 (stop-limit)']], ''], ['Evidence', 'ok', 'GATE PASS', [['Backtest', 'n 38 · -0.04 R after costs'], ['Edge', 'none shown']], ''], ['Risk and size', 'ok', '1 LOT', [['1 lot to stop', '₹1,450'], ['Per-trade (advisory)', '₹1,500']], ''], ['Decision', 'dec', 'PENDING', [], 'Approve or reject on the desk PC.']] },
+      { id: 'W1', tab: 'ideas', tier: 'info', name: 'NIFTY 13th w OCT 25300 CE', chip: 'WAITING', left: 'LTP 92.40', big: 'trig 96.00', tone: 'flat', sub: 'approved 11:31 · lapses 12:01',
+        kind: 'Approved idea I-0431 · waiting for your entry', steps: [['Approval', 'ok', 'APPROVED', [['By you', '11:31'], ['Lapses', '12:01']], ''], ['My trade', 'mute', 'NOT ENTERED', [], 'Moves to My trades when a Kite fill is seen.']] },
+      { id: 'X1', tab: 'watch', tier: 'info', name: 'NIFTY index plan', chip: 'WATCH', left: 'NIFTY 25,184', big: '25,240 / 25,120', tone: 'flat', sub: 'information only · no Approve / Reject',
+        kind: 'Watch · information only', steps: [['Watch', 'ok', 'WATCH', [['Above 25,240', '25250 CE to watch'], ['Below 25,120', '25100 PE to watch']], 'A watch is not an entry.']] },
+      { id: 'X3', tab: 'watch', tier: 'info', name: 'NIFTY 25250 CE · observed', chip: 'OBSERVED', left: '44-EMA pullback', big: '+0.4 R', tone: 'up', sub: 'observe-only · UNPROVEN',
+        kind: 'Observed signal · never approvable', steps: [['Signal', 'ok', 'RUNNING', [['Entry / stop', '102.60 / 92.20'], ['MAE / MFE', '-0.2 R / +0.6 R']], '']] }
+    ];
+  }
+  renderVals() {
+    var self = this, st = this.state, rows = this.data();
+    var glyph = { crit: 'g g-crit', act: 'g g-act', dec: 'g g-dec', info: 'g g-info' };
+    var chipCls = { crit: 'chip t-crit', act: 'chip t-act', dec: 'chip t-dec', info: 'chip t-info', ok: 'chip t-ok', mute: 'chip t-mute' };
+    var cards = rows.filter(function (r) { return r.tab === st.tab; }).map(function (r) {
+      return { name: r.name, chip: r.chip, chipCls: chipCls[r.tier], glyph: glyph[r.tier], left: r.left, big: r.big, bigCls: 'num big ' + r.tone, sub: r.sub,
+        open: function () { self.setState({ open: r.id }); } };
+    });
+    var d = null;
+    for (var i = 0; i < rows.length; i++) if (rows[i].id === st.open) d = rows[i];
+    var counts = { trades: 0, ideas: 0, watch: 0 };
+    rows.forEach(function (r) { counts[r.tab] += 1; });
+    return {
+      isList: !d, isDetail: Boolean(d), noCards: cards.length === 0, cards: cards, showCrit: !d,
+      openCrit: function () { self.setState({ open: 'P1' }); },
+      close: function () { self.setState({ open: '' }); },
+      tabs: [['trades', 'My trades'], ['ideas', 'Ideas'], ['watch', 'Watch']].map(function (t) {
+        return { label: t[1] + ' ' + counts[t[0]], pressed: st.tab === t[0] ? 'true' : 'false', pick: function () { self.setState({ tab: t[0] }); } };
+      }),
+      d: d ? { name: d.name, kind: d.kind, steps: d.steps.map(function (s, k) {
+        return { n: String(k + 1), t: s[0], chip: s[2], chipCls: chipCls[s[1]], cls: s[1] === 'mute' ? 'step na' : 'step',
+          rows: s[3].map(function (x) { return { k: x[0], v: x[1] }; }), note: s[4], hasNote: s[4].length > 0 };
+      }) } : { name: '', kind: '', steps: [] }
+    };
+  }
+}</script></body></html>

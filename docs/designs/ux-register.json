@@ -1,0 +1,41 @@
+{
+  "_comment": "T-390 UX design register. Edited by the lead in git only. lead_status: DRAFT | IN_REVIEW | BUILDING | BUILT. The user's approvals, change requests, reopens and comments are NOT stored here: they are appended on the PC to mia/athena/data/ux-reviews.jsonl (or UX_REVIEWS_PATH) from the /ux-designs page. Read that log before building.",
+  "designs": [
+    {
+      "id": "orchestrator-desk",
+      "page": "Orchestrator",
+      "title": "Orchestrator desk: one row, one case file",
+      "ticket": "T-389",
+      "canvas_url": "https://claude.ai/artifact/S8pe2QPzaa9a5KsFyvFJwD",
+      "spec_path": "docs/designs/T-389-orchestrator-desk-redesign.md",
+      "version": 1,
+      "lead_status": "IN_REVIEW",
+      "lead_status_at": "2026-10-07T23:59:00+05:30",
+      "notes": "Five fixed lanes, one case file per row with the same seven steps. Prototype figures are DEMO data."
+    },
+    {
+      "id": "personal-trades",
+      "page": "Personal trades",
+      "title": "Personal trades redesign",
+      "ticket": "T-391",
+      "canvas_url": "https://claude.ai/artifact/JX7uRkKMjvRQUHjJfvgGua",
+      "spec_path": "docs/designs/T-391-personal-trades-redesign.md",
+      "version": 1,
+      "lead_status": "IN_REVIEW",
+      "lead_status_at": "2026-10-07T23:59:00+05:30",
+      "notes": "Prototype figures are DEMO data."
+    },
+    {
+      "id": "market-insight",
+      "page": "Market insight",
+      "title": "Market insight redesign",
+      "ticket": "T-392",
+      "canvas_url": "https://claude.ai/artifact/B2659bXPZMzj7R69cENNyg",
+      "spec_path": "docs/designs/T-392-market-insight-redesign.md",
+      "version": 1,
+      "lead_status": "IN_REVIEW",
+      "lead_status_at": "2026-10-07T23:59:00+05:30",
+      "notes": "Prototype figures are DEMO data."
+    }
+  ]
+}

@@ -123,3 +123,17 @@ indicator definitions, option mechanics, OI interpretation) must be verified fro
 documentation, original literature), recorded with the source URL and the date checked, and re-verified when it can change. A user statement
 about the market is never evidence. Unverified rules are shown as UNVERIFIED and never silently relied on. The rules matrix lives in
 docs/audit/2026-10/RULES-VERIFICATION.md.
+
+## Design review (T-390)
+- **Where:** every UI/UX design is approved on the Athena page **/ux-designs** (More menu, this PC only) before it is
+  built (user, 7 Oct 2026). The first phase covers the main pages only.
+- **Register:** `docs/designs/ux-register.json`, edited by the lead in git. One entry per design: id, page, title,
+  ticket, canvas URL, spec path (`docs/designs/<ticket>-*.md`), version and `lead_status` DRAFT | IN_REVIEW |
+  BUILDING | BUILT with `lead_status_at`. A changed design gets a new version and IN_REVIEW again.
+- **Review log:** the user's APPROVE, REQUEST_CHANGES, REOPEN and COMMENT entries are appended on the PC to
+  `mia/athena/data/ux-reviews.jsonl` (override: `UX_REVIEWS_PATH`). It is runtime data, never committed, and moves with
+  `scripts/state_transfer.py`. Writes are accepted only from a page open on this PC, never over the home Wi-Fi.
+- **Status:** the page shows the later of the lead's status and the user's last decision. REOPEN is offered only for
+  APPROVED or BUILT designs. Comments left on the canvas reach Claude only through the canvas's "Send to Claude".
+- **The lead reads the log before building** and builds only a version the user APPROVED. Change requests and reopens
+  are answered with a revised version (or a reply in the board ticket) before more building.

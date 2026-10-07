@@ -17,7 +17,7 @@ const pages = [
   ['/', 'Dashboard'], ['/dashboard', 'Dashboard'], ['/news', 'Market news'],
   ['/portfolio', 'Portfolio'], ['/backtesting', 'Research lab'], ['/session', 'Session control'], ['/system', 'System'],
   ['/settings', 'Settings'], ['/batches', 'Batch jobs'],
-  ['/development', 'Development board'], ['/chart', 'Live chart'],
+  ['/development', 'Development board'], ['/ux-designs', 'UX designs'], ['/chart', 'Live chart'],
   ['/orchestrator', 'Orchestrator'],
   ['/insight', 'Market insights (original)'], ['/market-insight', 'Market insights'], ['/kite-callback', null],
   ['/audit', 'Settings'], ['/ledger-maintenance', 'Settings'],
