@@ -1,0 +1,85 @@
+# Migration checklist: moving development to another Windows machine (7 Oct 2026)
+
+## 1. Context now stored in the repository
+| Topic | File |
+|---|---|
+| Permanent rules, navigation, workflow | `CLAUDE.md` |
+| Product purpose, history, why | `docs/PROJECT_CONTEXT.md` |
+| Services, boundaries, data flows, AI routing, topology, remote access | `docs/ARCHITECTURE.md` |
+| What works, what is open, doc-vs-code discrepancies | `docs/CURRENT_STATE.md` |
+| Decisions, rejected approaches, assumptions to revalidate | `docs/DECISIONS.md` |
+| Immediate / short-term / later / deferred | `docs/ROADMAP.md` |
+| Agent roles, verification, commands, release flow | `docs/AGENT_GUIDE.md` |
+| Tickets and requirements (R-xxx, T-xxx) | `docs/BOARD.md` |
+| Operator guide, ports, data paths | `docs/OPERATIONS.md`, `README.md` |
+| Process, freeze, go/no-go | `docs/PROCESS.md` |
+| Forensic audit and decisions D-001..D-010 | `docs/audit/2026-10/` |
+| Design notes per ticket | `docs/designs/` |
+| Reviews | `docs/reviews/` |
+
+Facts moved from Claude's local auto-memory into these docs:
+- the live machine and dev machine roles, and the Kite one-session rule
+- the release flow and the branch quirk
+- the user decisions of 2, 5 and 6 Oct
+- the Liquide benchmark summary
+- the LAN fix for mirrored mode
+- the M1 milestone
+- collaboration lanes
+- the frozen originals
+
+## 2. Context still local-only on the old dev machine (RTX 2060)
+| Item | Where | Action |
+|---|---|---|
+| Parked T-368 work (git stash) | stash `bb166d72be86` | **pushed** as branch `parked/t-368-partial` on GitHub; resume with `git checkout parked/t-368-partial -- <paths>` or cherry-pick |
+| Claude auto-memory | `C:\Users\utkar\.claude\projects\D--Projects-Market-Inteli-Assist\memory\` | content summarised in the docs above; copying is optional (memory dirs are keyed by the project path, so they only load if the path matches) |
+| Session transcripts | `C:\Users\utkar\.claude\projects\...\*.jsonl` | not needed; do not commit |
+| Untracked evidence | `evidence/feedback/2026-10-05/session-notes-handwritten.webp`, `evidence/testing/2026-10-04/*`, `evidence/testing/2026-10-06/` | may contain personal info: copy by hand if wanted, never commit without checking |
+| Private UI screenshots | `evidence/private/` (gitignored) | optional copy |
+| Uncommitted partial edit | `mia/athena/app/client/app/orchestrator/page.jsx` | finish or discard before moving |
+| Codex config | `C:\Users\utkar\.codex\` (contains `auth.json`) | never copy into the repo; log in again on the new machine |
+| Dev WSL runtime data (DBs, caches, replay data, history) | `/opt/mia/*/data`, `/var/lib/mia`, `/opt/mia/replay_lab/data` inside WSL | rebuildable; to keep it use **Export MarketMind Session** / **Import MarketMind Session** (`C:\ProgramData\MarketMind\Sessions`) |
+
+## 3. Configuration to set up on the new machine
+- **Clone:** `git clone https://github.com/Utkarshmishraa/MarketMind.git`, then
+  `git checkout product-review-2026-10`, then `git config core.hooksPath .githooks`.
+- **Git identity:** `git config user.name` and `user.email` (the user's own).
+- **Run `Launch-MarketMind.cmd` once.** It installs:
+  - WSL Ubuntu-22.04 with systemd
+  - Node 20 and the Python venvs
+  - the systemd units and desktop icons
+  - Ollama models sized to the GPU
+
+  It needs one administrator prompt.
+- **WSL networking:** `.wslconfig` mirrored mode is used on the live machine. Choose deliberately on a dev
+  machine. The LAN scripts detect the mode.
+- **Claude Code:** sign in. Project instructions load from `CLAUDE.md`.
+- **Codex:** sign in separately if it is used.
+- **Second Windows user** on the same PC, if any: run
+  `git config --global --add safe.directory <checkout path>` as that user.
+
+## 4. Credentials and secrets: never commit, never copy through the repo
+- **Kite API key and secret, access tokens:** `/opt/mia/athena/app/ai/.env.local`, `/etc/mia/athena.env`,
+  `/etc/mia/orchestrator.env`.
+- **AIAD service-client token, cloud CLI logins:** `AIAD_ANALYSIS_PROVIDERS` machines only.
+- **LAN/remote passcode and allowed hosts:** `/etc/mia/web-access.json`, `web-access.env`.
+- **Telegram bot token,** if ever configured.
+- **Personal data:** `auth.json` files, Tailscale login, GitHub credentials, and any broker statements or
+  screenshots with account data.
+
+**A new DEV machine must never log in to Kite.** Only the live RTX 5070 Ti does: one session per API key.
+Leave the dev machine's Kite unconfigured, or with an expired token.
+
+## 5. Install and verify on the new machine
+1. Windows 10 21H2+ or 11, Git, VS Code with the WSL extension, the latest NVIDIA driver (570+ for RTX 50-series),
+   and Claude Code.
+2. Run `Launch-MarketMind.cmd` and wait until health is PASS. Then run:
+   ```powershell
+   wsl -- marketmind health
+   ```
+3. Run the release gate on HEAD to prove the toolchain works. Expect PASS:
+   ```powershell
+   wsl -d Ubuntu-22.04 -- bash /mnt/<drive>/<path>/MarketMind/scripts/release-gate.sh HEAD
+   ```
+   Paths in docs use `D:\Projects\MarketMind`. Adjust if the new checkout lives elsewhere: scripts derive their
+   own paths.
+4. Read `CLAUDE.md`, then `docs/CURRENT_STATE.md`, and continue with `docs/ROADMAP.md` "Immediate".

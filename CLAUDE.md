@@ -1,21 +1,63 @@
 # MarketMind — instructions for all coding agents
 
-**All development happens in this repository (`D:\Projects\MarketMind`) only** (user, 4 Oct 2026).
+MarketMind is two projects in one repository. **MIA** (Market Inteli Assist) handles market data, Orchestrator decisions and risk, trade tracking and the dashboards. **AIAD** is the local AI app. Both run inside WSL Ubuntu-22.04 under systemd on Windows machines.
+MarketMind is decision support only: **the system never places, modifies or cancels a broker order.**
 
-- `mia/` and `aiad/` are this project's own copies. Change, refactor and move code here.
-- The original projects are frozen reference copies: never edit, commit, push or tag in
-  `D:\Projects\Market Inteli Assist`, `D:\Projects\AIAD`, or the GitHub repositories
-  `Utkarshmishraa/MIA` and `Utkarshmishraa/AIAD`.
-- One board for everything: `docs/BOARD.md` (owners Claude / Codex / User). Codex runs on its smallest model:
-  give it only small tickets with named files, acceptance and a test command. The old trackers are history.
-- Board discipline: every commit that starts, finishes or changes a ticket updates its row in `docs/BOARD.md`
-  (status + commit) and runs `python scripts/board_summary.py` in the same commit. Finished tickets move to
-  the Done table. Once per clone: `git config core.hooksPath .githooks` (pre-push reminder).
-- AI providers (user, 4 Oct 2026): local Qwen first-class; Claude/Codex CLIs only on machines that opt in via
-  `AIAD_ANALYSIS_PROVIDERS` (the RTX 5070 Ti analysis machine), evidence-only, never credentials, every answer
-  labelled with its provider; goal is local-only (`docs/RTX5070TI_SETUP.md`). This supersedes MIA's old
-  "AI explanation local only" rule for those machines only. AI never approves or executes trades.
-- `main` = tested release, `develop` = integration branch. Deploy with `marketmind update` (see README).
-- Project rules still apply inside the folders: `mia/AGENTS.md`, `mia/SKILL.md`, `mia/CLAUDE.md` (safety rules,
-  service boundaries) and `aiad/AGENTS.md`; where they name `mia/docs/PROJECT_TRACKER.md`, use `docs/BOARD.md`. Their checkout/branch
-  instructions that name the old folders or branches are superseded by this file.
+New session? Read in this order: this file → `docs/CURRENT_STATE.md` → `docs/AGENT_GUIDE.md` →
+`docs/BOARD.md` (status block + your tickets). Deeper: `docs/PROJECT_CONTEXT.md`, `docs/ARCHITECTURE.md`,
+`docs/DECISIONS.md`, `docs/ROADMAP.md`, `docs/OPERATIONS.md`, `docs/PROCESS.md`,
+`docs/audit/2026-10/FINAL-VERDICT.md`. Moving to a new machine: `docs/MIGRATION_CHECKLIST.md`.
+
+## Where to work
+- **This repository only** (user, 4 Oct 2026). The originals are frozen: `D:\Projects\Market Inteli Assist`,
+  `D:\Projects\AIAD`, and the GitHub repositories `Utkarshmishraa/MIA` and `Utkarshmishraa/AIAD`. Never edit,
+  commit, push or tag there.
+- **Active branch** (7 Oct 2026): `product-review-2026-10`.
+  - Once the release gate passes, it is pushed to `develop` (integration) and `main` (tested release).
+  - It is also pushed under its own name, because the live machine's checkout tracks that branch.
+- **Agents:** no worktrees and no branch switching unless the user asks. Parallel agents share the checkout with
+  disjoint files and never `git stash`, `checkout` or `reset` another agent's work. Only the lead commits.
+- **One board:** `docs/BOARD.md`, owners Claude, Codex and the user.
+  - Only the lead edits it. Every commit that changes a ticket updates its row (status + commit) and runs
+    `python scripts/board_summary.py` in the same commit.
+  - Codex runs on its smallest model, so give it small tickets: named files, acceptance and a test command.
+
+## Non-negotiable rules (details and reasons: `docs/DECISIONS.md`)
+- **No order execution.** `place_order`, `modify_order` and `cancel_order` are never called. Kite MCP is limited
+  to a read-only allowlist.
+- **No credential exposure.** Secrets live only on the machine, in `/opt/mia/athena/app/ai/.env.local` and
+  `/etc/mia/*.env`. Never read, print, log or commit them.
+- **Safe defaults stay on.** Orchestrator approval comes first, Telegram forwarding stays OFF, trading mode is
+  SHADOW, and the signal engine is observe-only.
+- **Honest data.** Demo, replay and simulated data are always labelled.
+- **AI.** AI never approves, sizes or executes trades.
+  - Local Qwen is first-class.
+  - Claude and Codex CLIs are allowed only on machines that opt in via `AIAD_ANALYSIS_PROVIDERS`. They receive
+    evidence only and never credentials, and every answer is labelled with its provider.
+  - New AI features go to AIAD, not MIA (`docs/AI_MIGRATION_PLAN.md`).
+- **Market rules from primary sources.** Market rules and trading logic are verified from primary sources (NSE,
+  SEBI, exchange or broker docs) with URL and date, never from the user's statements (D-004). The user decides
+  WHAT is built; the lead decides technical correctness.
+- **Shared plumbing.** Logging goes only through `market_observability`. SQLite connections go only through
+  `connect_db()` or `Repository.connect()` (WAL + busy_timeout).
+- **Gates.** Alert-quality gates fail CLOSED. Personal limits are advisory, never gates (D-006).
+- **No Kite on the dev machine.** The RTX 2060 dev machine never logs in to Kite. Kite allows one session per
+  API key, so a login there would log the live machine out.
+- **Change freeze.** No changes 08:30–15:45 IST on trading days; the release window is 15:45–20:00
+  (`docs/PROCESS.md`).
+- **DONE needs the user.** DONE on the board needs the user's acceptance on the live machine. Agent review alone
+  means IN REVIEW (R-086).
+
+## Workflow
+1. Read the board and `git status`, then claim the ticket in `docs/BOARD.md`.
+2. Change code with tests that fail on the old behaviour, and run the affected suites. Commands are in
+   `docs/AGENT_GUIDE.md`.
+3. Commit by explicit path. `git push origin product-review-2026-10:develop` runs the release gate
+   (`.githooks/pre-push` → `scripts/release-gate.sh`); never use `--no-verify`. Once per clone, run
+   `git config core.hooksPath .githooks`.
+4. When the gate passes, push `:main` and `:product-review-2026-10`. The user then clicks **Update MarketMind** on
+   the live machine.
+
+Folder rules still apply inside `mia/` (`mia/AGENTS.md`, `mia/SKILL.md`, `mia/CLAUDE.md`) and `aiad/`
+(`aiad/AGENTS.md`). Where they name old folders, the `enable-notification` branch or `docs/PROJECT_TRACKER.md`,
+this file and `docs/BOARD.md` supersede them. The discrepancy list is in `docs/CURRENT_STATE.md`.

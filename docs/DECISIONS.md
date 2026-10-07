@@ -1,0 +1,64 @@
+# Decisions (do not reverse without an explicit review with the user)
+
+The full audit decisions with evidence are in `docs/audit/2026-10/DECISION-LEDGER.md` (D-001..D-010).
+Requirements are recorded as R-xxx in `docs/BOARD.md`. This file collects the decisions a new agent must know.
+
+## Safety and authority (permanent)
+| Decision | Why |
+|---|---|
+| No broker order placement, ever. Kite MCP is limited to a read-only allowlist, and order tools are permanently excluded | the user executes manually; the system is decision support |
+| Secrets only in the machine's env files. Never read, printed, logged or committed | credential leak risk; R-004 fix (host allowlist, https only) |
+| Orchestrator approval first; Telegram forwarding OFF; trading mode SHADOW; signal engine observe-only | no validated edge (audit verdict PREVIEW ONLY) |
+| AI never approves, sizes or executes trades; AI work lives in AIAD | user 4 Oct; audit confirmed no LLM output reaches trading state |
+| D-004: market rules are verified from primary sources with URL and date; the user's statements are not evidence. The user decides products, the lead decides technical correctness | several believed rules were wrong (15:30 close after 3 Aug 2026) |
+| R-086: DONE needs the user's acceptance on the live machine | agents marked work DONE on their own review |
+
+## Product and trading-logic decisions
+| ID | Decision |
+|---|---|
+| D-001 | Intraday only by default. No overnight or weekend carry; cards say INTRADAY, exit same session |
+| D-002 | Remove volume from index calculations (index VWAP is shown as unavailable); futures VWAP later |
+| D-003 | Follow the real exchange schedule, including future changes: one effective-dated schedule (`config/session_schedule.yaml`) |
+| D-005 | Regime layer has no decision value; keep only volatility context (OPEN for final removal) |
+| D-006 | Personal limits (Rs 1,500 per trade, Rs 2,500 per day, 5 trades, cooldown) are NOT gates. Alert gates keep only alert-quality checks and fail closed. Optional advisory guardrails are in `config/guardrails.yaml`, default off |
+| D-007 | Remove dead code and dead settings after a call-graph check; hide when in doubt |
+| D-008 | No hard-coded win rates, half-Kelly sizing, or STRONG BUY/certainty wording |
+| D-009 | No conviction score. Show checkable facts and, later, measured hit rates with n and intervals |
+| D-010 | Personal analytics page from read-only Kite data |
+| R-100 (6 Oct) | Risk 2% per trade (display); capital cap 4% per trade; reference capital Rs 3 lakh; NIFTY options first, stocks on paper; no stop-the-day rule; weekly/monthly brakes display-only; event days annotated, not blocked; sound/flash only for taken trades; renew Kite after 4 Nov and keep the data layer provider-neutral |
+| 2 Oct | Every notification goes to the Orchestrator first and needs approval; dashboards show the top buy/sell, not the universe |
+| 5 Oct | Accuracy = T1 before stop, always with net rupees after costs; the most recent 25% of sessions is the holdout; an ambiguous bar counts as stop |
+| 7 Oct | Alerts-per-day cap never hides alerts about the user's own trades; buy-above cards say stop-limit |
+
+## Platform and operations decisions
+| Decision | Why |
+|---|---|
+| One repo (MarketMind); the original MIA/AIAD folders and repos are frozen | single project from 4 Oct |
+| One live machine (5070 Ti), dev machine never on Kite | one Kite session per API key |
+| WSL + systemd only; Windows only runs launch/ops scripts; everything on the live machine is a one-click script | reliability; the live-machine agent cannot run root WSL commands |
+| Release gate on every push to develop/main; change freeze 08:30–15:45 IST | stable live sessions |
+| No paid services (6 Oct): Tailscale for off-network, no Cloudflare domain, no paid data vendors | user cost decision |
+| Remote access read-only until HTTPS; never a public IP; LAN on port 3010 in mirrored mode | security design T-381; mirrored-mode finding 7 Oct |
+| Shared data for both Windows users in `C:\ProgramData\MarketMind` | T-382 |
+| Comfort density default, header navigation, condensed but readable trading UI | user 6–7 Oct |
+
+## Rejected approaches
+- **Exposing plain HTTP plus a passcode on a public IP:** refused. Also refused: "the password is your IP".
+  Device approval with a pairing code is the designed alternative, and it is deferred.
+- **Cloudflare Tunnel with a paid domain:** rejected as a paid service.
+- **Netsh port proxy on port 3000 in WSL mirrored mode:** never listens. Replaced by a gateway on `:3010`.
+- **A conviction or certainty score, and hard-coded win rates:** rejected (D-008, D-009).
+- **Personal limits as alert gates:** rejected (D-006).
+- **Copying Liquide's selection:** not reproducible. The engine reproduces 16 of 17 timing events but not the
+  selection. The goal is better outcomes, with agreement only as a diagnostic.
+
+## Assumptions to revalidate periodically
+- **Kite subscription and API limits:** the subscription runs to about 4 Nov 2026, then is renewed.
+  Per-request history limits are unverified. Re-check them against the Kite docs.
+- **NSE session schedule and holiday list:** re-read the circulars at each change and each year.
+- **Lot sizes, weekly expiry day, cost rates, risk-free rate:** costs are in `config/costs.yaml`; the risk-free
+  rate is in `config/market_rates.yaml` (dated 9 Sep 2026); constituents are in
+  `config/nifty50_constituents.json` (STALE after 200 days).
+- **Edge:** no family has a positive after-cost expectancy yet. Re-test as data grows: the recorder collects
+  index option minute data.
+- **Live machine networking:** WSL mirrored mode, LAN IP `192.168.1.14`. Reserve it in the router.
