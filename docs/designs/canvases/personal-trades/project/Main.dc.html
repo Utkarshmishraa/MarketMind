@@ -1,0 +1,474 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8"><title>Personal Trades</title><script src="./support.js"></script></head><body><x-dc><helmet><link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500;600&amp;family=IBM+Plex+Sans:wght@400;500;600;700&amp;display=swap"></link><style>
+body{margin:0;background:#0e1116;color:#e7eaef;font-family:"IBM Plex Sans",system-ui,sans-serif;font-size:14px;line-height:1.4}
+*{box-sizing:border-box}
+:root{--s1:#151a21;--s2:#1b212a;--s3:#232a35;--line:#2b3340;--tx:#e7eaef;--mu:#a9b2bf;--dim:#8f99a8;--crit:#ff8a80;--crit-bg:#3b1c1e;--act:#f2b544;--act-bg:#33290f;--dec:#86c5ff;--dec-bg:#142738;--info:#9aa9bd;--up:#79b8ff;--down:#f0883e;--ok:#7fd8b4}
+.num{font-family:"IBM Plex Mono",monospace;font-variant-numeric:tabular-nums}
+button,a,input{font:inherit}
+button:focus-visible,a:focus-visible,input:focus-visible{outline:2px solid #f6f0a0;outline-offset:2px}
+.up{color:var(--up)}.down{color:var(--down)}.flat{color:var(--mu)}
+.page{max-width:1880px;margin:0 auto;padding:10px 16px 18px}
+.strip{display:flex;flex-wrap:wrap;align-items:center;gap:8px 16px;background:var(--s1);border:1px solid var(--line);border-radius:8px;padding:8px 12px}
+.k{display:flex;flex-direction:column;min-width:92px}
+.k span{font-size:11px;color:var(--dim);letter-spacing:.04em}
+.k b{font-family:"IBM Plex Mono",monospace;font-size:15px;font-weight:600}
+.k small{font-size:11px;color:var(--mu)}
+.spacer{flex:1 1 auto}
+.pill{display:inline-flex;align-items:center;gap:6px;border:1px solid var(--line);border-radius:999px;padding:2px 10px;font-size:12px;color:var(--mu);background:var(--s2);white-space:nowrap}
+.pill-btn{cursor:pointer}
+.pill-btn:hover{color:var(--tx);background:var(--s3)}
+.learnbtn[aria-pressed="true"]{background:#173a33;border-color:#2e6b5d;color:#bff0dc}
+.demo{color:#1a1300;background:#f2d16b;border-color:#f2d16b;font-weight:700}
+.views{display:flex;gap:6px;margin-top:10px;flex-wrap:wrap}
+.views button{background:var(--s2);border:1px solid var(--line);color:var(--mu);border-radius:8px;padding:6px 14px;cursor:pointer;min-height:34px}
+.views button[aria-pressed="true"]{background:var(--s3);color:var(--tx);font-weight:600;border-color:#4a5566}
+.tour{margin-top:8px;display:flex;flex-wrap:wrap;gap:8px 14px;align-items:center;background:#16222f;border:1px solid #2d4f70;border-radius:8px;padding:8px 12px;color:#d6ebff}
+.tour .grow{flex:1 1 300px}
+.btn{display:inline-flex;align-items:center;gap:6px;border:1px solid var(--line);background:var(--s2);color:var(--tx);border-radius:6px;padding:6px 12px;cursor:pointer;text-decoration:none;font-size:13px;min-height:32px}
+.btn:hover{background:var(--s3)}
+.btn svg{width:15px;height:15px}
+.btn-pri{background:#1f4f7a;border-color:#2f6da3;color:#fff}
+.grid{display:grid;grid-template-columns:minmax(280px,360px) minmax(0,1fr);gap:12px;margin-top:10px;align-items:start}
+.listcol,.file,.panel{background:var(--s1);border:1px solid var(--line);border-radius:8px;min-width:0}
+.listhead{padding:8px 10px;border-bottom:1px solid var(--line);display:flex;flex-direction:column;gap:8px}
+.chips{display:flex;flex-wrap:wrap;gap:6px}
+.chip{border:1px solid var(--line);background:var(--s2);color:var(--mu);border-radius:999px;padding:3px 10px;font-size:12px;cursor:pointer}
+.chip[aria-pressed="true"]{background:var(--s3);color:var(--tx);border-color:#4a5566;font-weight:600}
+.range{display:flex;gap:8px;flex-wrap:wrap;font-size:12px;color:var(--mu)}
+.range label{display:flex;flex-direction:column;gap:2px}
+.range input{background:var(--s2);border:1px solid var(--line);color:var(--tx);border-radius:6px;padding:3px 6px}
+.list{max-height:calc(100vh - 230px);min-height:420px;overflow:auto;padding-bottom:8px}
+.lanehead{display:flex;justify-content:space-between;padding:8px 12px 4px;font-size:11.5px;letter-spacing:.07em;color:var(--dim);font-weight:600;text-transform:uppercase}
+.row{display:grid;grid-template-columns:14px minmax(0,1fr) auto;gap:8px;align-items:center;width:100%;text-align:left;background:transparent;border:0;border-top:1px solid #1f252e;color:var(--tx);padding:7px 12px;cursor:pointer;height:52px}
+.row:hover{background:#19202a}
+.row.is-sel{background:#1d2938;box-shadow:inset 0 0 0 1px #3b5875}
+.r-main{min-width:0;display:flex;flex-direction:column}
+.r-name{font-weight:600;font-size:13.5px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.r-sub{font-size:12px;color:var(--mu);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.r-side{display:flex;flex-direction:column;align-items:flex-end;gap:2px}
+.r-metric{font-family:"IBM Plex Mono",monospace;font-weight:600;font-size:13px}
+.tag{font-size:10.5px;letter-spacing:.05em;font-weight:700;border-radius:4px;padding:1px 6px;white-space:nowrap}
+.t-crit{color:var(--crit);background:var(--crit-bg)}.t-act{color:var(--act);background:var(--act-bg)}.t-dec{color:var(--dec);background:var(--dec-bg)}.t-info{color:var(--info);background:#1e2530}.t-ok{color:var(--ok);background:#13302a}.t-mute{color:var(--dim);background:#1b2028}
+.g{display:inline-block;width:10px;height:10px}
+.g-crit{background:var(--crit);border-radius:1px}
+.g-act{width:0;height:0;border-left:6px solid transparent;border-right:6px solid transparent;border-bottom:10px solid var(--act)}
+.g-info{border:2px solid var(--info);border-radius:50%}
+.g-none{border:1px dashed #4a5361;border-radius:50%}
+.g-bad{border:2px solid var(--crit);width:10px;height:10px;transform:rotate(45deg)}
+.filehead{padding:12px 14px;border-bottom:1px solid var(--line);display:flex;flex-wrap:wrap;gap:10px 14px;align-items:center}
+.filehead h2{margin:0;font-size:19px}
+.filehead .kind{color:var(--mu);font-size:12.5px}
+.filehead .acts{margin-left:auto;display:flex;gap:8px;flex-wrap:wrap}
+.status{width:100%;font-size:12.5px;color:var(--ok)}
+.why{background:transparent;border:1px solid #3a4352;color:var(--mu);border-radius:999px;font-size:11px;padding:0 8px;min-height:22px;cursor:pointer;flex:none}
+.why:hover,.why[aria-expanded="true"]{color:var(--tx);border-color:#5b6677}
+.whytext{margin:8px 0 0;font-size:12.5px;color:#d9e2ee;background:#17212c;border:1px solid #2c3e52;border-radius:6px;padding:7px 10px}
+.learnline{margin:6px 0 0;font-size:12.5px;color:#bfe9d8;background:#132620;border:1px solid #23463b;border-radius:6px;padding:6px 10px}
+.glossrow{display:flex;flex-wrap:wrap;gap:6px;align-items:center;padding:8px 14px;border-bottom:1px solid var(--line);font-size:12px;color:var(--dim)}
+.gchip{background:var(--s2);border:1px dashed #4a5566;color:var(--mu);border-radius:999px;padding:2px 9px;font-size:12px;cursor:help}
+.pop{margin:10px 14px 0;background:#18202b;border:1px solid #34506c;border-radius:8px;padding:10px 12px;display:grid;gap:4px;position:relative}
+.pop h4{margin:0;font-size:13.5px;padding-right:60px}
+.pop p{margin:0;font-size:12.5px;color:#d5dde8}
+.pop .src{font-size:11.5px;color:var(--dim);font-family:"IBM Plex Mono",monospace}
+.pop .x{position:absolute;top:6px;right:6px}
+.body{display:grid;grid-template-columns:minmax(0,1fr) minmax(260px,32%);gap:12px;padding:12px}
+.flow{display:flex;flex-direction:column;gap:8px;min-width:0}
+.step{background:var(--s2);border:1px solid var(--line);border-radius:8px;padding:10px 12px}
+.step.st-now{border-color:#7a3a3d;background:#21181b}.step.st-warn{border-color:#5f4a1e}.step.st-na{background:transparent;border-style:dashed}.step.st-bad{border-color:#7a3a3d}
+.st-head{display:flex;align-items:center;gap:10px}
+.st-n{font-family:"IBM Plex Mono",monospace;font-size:12px;width:22px;height:22px;border-radius:50%;display:inline-flex;align-items:center;justify-content:center;border:1px solid #4a5464;color:var(--mu);flex:none}
+.st-head h3{margin:0;font-size:13.5px;font-weight:600}
+.st-head .tag{margin-left:auto}
+.kv{margin:8px 0 0;display:grid;grid-template-columns:repeat(auto-fill,minmax(170px,1fr));gap:6px 14px}
+.kv div{display:flex;flex-direction:column;min-width:0}
+.kv dt{font-size:11.5px;color:var(--dim)}
+.kv dd{margin:0;font-family:"IBM Plex Mono",monospace;font-size:13px;overflow-wrap:anywhere}
+.c-crit{color:var(--crit)}.c-act{color:var(--act)}.c-ok{color:var(--ok)}.c-up{color:var(--up)}.c-down{color:var(--down)}.c-mu{color:var(--mu)}
+.note{margin:8px 0 0;font-size:12.5px;color:var(--mu)}
+.link{color:var(--dec)}
+.fills{width:100%;border-collapse:collapse;margin-top:8px;font-size:12.5px}
+.fills th,.fills td{text-align:left;padding:4px 6px;border-top:1px solid #262d38}
+.fills th{font-size:11px;color:var(--dim);font-weight:600;border-top:0}
+.fills td.n{font-family:"IBM Plex Mono",monospace;text-align:right}
+.bar{margin-top:10px}
+.bar-track{position:relative;height:10px;border-radius:5px;background:#2a2f38}
+.bar-zone{position:absolute;top:0;bottom:0;left:0;width:12%;border-radius:5px 0 0 5px;background:#5a2a2c}
+.bar-entry{position:absolute;top:-3px;width:2px;height:16px;background:#c9d1dc}
+.bar-ltp{position:absolute;top:-5px;width:12px;height:20px;margin-left:-6px;border-radius:3px;background:#e7eaef;border:2px solid #0e1116}
+.bar-lbl{display:flex;justify-content:space-between;font-family:"IBM Plex Mono",monospace;font-size:11.5px;color:var(--mu);margin-top:6px}
+.stopform{display:flex;flex-wrap:wrap;gap:8px;align-items:flex-end;margin-top:10px;padding:8px;border:1px dashed #5f4a1e;border-radius:6px}
+.stopform label{display:flex;flex-direction:column;font-size:12px;color:var(--mu)}
+.stopform input{background:var(--s1);border:1px solid var(--line);color:var(--tx);border-radius:6px;padding:5px 8px;width:120px}
+.review{margin-top:8px;display:grid;gap:2px}
+.review div{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:10px;font-size:12.5px;border-top:1px solid #262d38;padding:4px 0}
+.review div span:last-child{font-family:"IBM Plex Mono",monospace;text-align:right}
+.side{display:flex;flex-direction:column;gap:12px;min-width:0}
+.card{background:var(--s2);border:1px solid var(--line);border-radius:8px;padding:10px 12px}
+.card h3{margin:0 0 6px;font-size:12px;letter-spacing:.07em;color:var(--dim);font-weight:600;text-transform:uppercase}
+.card svg{width:100%;height:auto;display:block}
+.tl{list-style:none;margin:0;padding:0;display:grid;gap:6px;font-size:12.5px}
+.tl li{display:grid;grid-template-columns:44px minmax(0,1fr);gap:8px}
+.tl .tm{font-family:"IBM Plex Mono",monospace;color:var(--mu)}
+.perf{margin-top:10px;display:grid;gap:12px}
+.panel{padding:12px}
+.panel h2{margin:0 0 8px;font-size:13px;letter-spacing:.06em;color:var(--dim);text-transform:uppercase;display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+.kpis{display:grid;grid-template-columns:repeat(auto-fill,minmax(160px,1fr));gap:8px}
+.kpi{background:var(--s2);border:1px solid var(--line);border-radius:8px;padding:8px 10px}
+.kpi span{display:block;font-size:11.5px;color:var(--dim)}
+.kpi b{display:block;font-family:"IBM Plex Mono",monospace;font-size:17px}
+.kpi small{display:block;font-size:11.5px;color:var(--mu)}
+.two{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}
+.hist{display:flex;align-items:flex-end;gap:8px;height:120px;padding-top:8px}
+.hist div{flex:1;display:flex;flex-direction:column;align-items:center;justify-content:flex-end;gap:4px;font-size:11px;color:var(--mu);height:100%}
+.hist i{display:block;width:100%;border-radius:3px 3px 0 0}
+.fix{border-top:1px solid #262d38;padding:8px 0;font-size:12.5px}
+.fix b{display:block}
+.cal{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:4px;max-width:420px}
+.cal span{font-family:"IBM Plex Mono",monospace;font-size:11px;padding:6px 4px;border-radius:4px;background:#1b2028;color:var(--mu);text-align:center;min-height:38px}
+.cal .pos{background:#16304a;color:#cfe6ff}.cal .neg{background:#3a2616;color:#ffd9bd}.cal .hd{background:transparent;min-height:0;padding:0 0 2px}
+.jform{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:8px;margin-top:8px}
+.jform label{display:flex;flex-direction:column;font-size:12px;color:var(--mu)}
+.jform input{background:var(--s2);border:1px solid var(--line);color:var(--tx);border-radius:6px;padding:5px 8px}
+.drawer{position:fixed;top:0;right:0;bottom:0;width:min(720px,100%);background:#11161d;border-left:1px solid #3a4352;padding:14px;overflow:auto;z-index:20;display:flex;flex-direction:column;gap:10px}
+.drawer-foot{display:flex;flex-wrap:wrap;gap:10px;align-items:center;justify-content:space-between;font-size:12px;color:var(--dim)}
+.foot{margin-top:12px;color:var(--dim);font-size:12px;display:flex;flex-wrap:wrap;gap:6px 18px}
+@media (max-width:1180px){.body{grid-template-columns:minmax(0,1fr)}.two{grid-template-columns:1fr}}
+@media (max-width:780px){.grid{grid-template-columns:minmax(0,1fr)}.list{max-height:none;min-height:0}.filehead .acts{margin-left:0}}
+</style></helmet>
+<div class="page">
+  <header class="strip" aria-label="Today">
+    <div class="k"><span>Net today</span><b class="down">-₹331.96</b><small>2 closed · after charges</small></div>
+    <div class="k"><span>Gross today</span><b class="down">-₹211.25</b><small>closed · FIFO fills</small></div>
+    <div class="k"><span>Charges</span><b>₹120.71</b><small>costs.yaml · STT 0.15% sell</small></div>
+    <div class="k"><span>Open P&amp;L</span><b class="up">+₹357.00</b><small>3 open · gross</small></div>
+    <div class="k"><span>Open risk to stops</span><b>₹1,794</b><small>0.30 R · 1 trade no stop</small></div>
+    <div class="k"><span>Trades today</span><b>5</b><small>count</small></div>
+    <div class="spacer"></div>
+    <span class="pill">Kite fills synced 11:42:03 · 4 s</span>
+    <button type="button" class="pill pill-btn" onClick="{{sync}}">Sync now</button>
+    <button type="button" class="pill pill-btn learnbtn" aria-pressed="{{learnP}}" onClick="{{toggleLearn}}">Learn mode {{learnWord}}</button>
+    <button type="button" class="pill pill-btn" onClick="{{startTour}}">Tour</button>
+    <span class="pill demo">DEMO DATA</span>
+  </header>
+  <sc-if value="{{tourOn}}" hint-placeholder-val="{{false}}">
+    <div class="tour" role="dialog" aria-modal="false" aria-label="Page tour"><strong>Tour {{tourN}} of 5</strong><span class="grow">{{tourText}}</span><button type="button" class="btn" onClick="{{tourNext}}">{{tourNextLabel}}</button><button type="button" class="btn" onClick="{{tourSkip}}">Skip</button></div>
+  </sc-if>
+  <nav class="views" aria-label="View">
+    <sc-for list="{{views}}" as="v" hint-placeholder-count="3"><button type="button" aria-pressed="{{v.pressed}}" onClick="{{v.pick}}">{{v.label}}</button></sc-for>
+  </nav>
+
+  <sc-if value="{{isTrades}}" hint-placeholder-val="{{true}}">
+  <div class="grid">
+    <section class="listcol" aria-label="Your trades">
+      <div class="listhead">
+        <div class="chips" role="group" aria-label="Filter">
+          <sc-for list="{{filters}}" as="f" hint-placeholder-count="5"><button type="button" class="chip" aria-pressed="{{f.pressed}}" onClick="{{f.pick}}">{{f.label}} {{f.count}}</button></sc-for>
+        </div>
+        <div class="range"><label>From<input type="date" value="2026-09-08"></input></label><label>To<input type="date" value="2026-10-07"></input></label><span style="align-self:flex-end">Earlier trades: last 30 days</span></div>
+      </div>
+      <div class="list">
+        <sc-for list="{{lanes}}" as="lane" hint-placeholder-count="3">
+          <div role="group" aria-label="{{lane.title}}">
+            <div class="lanehead"><span>{{lane.title}}</span><span class="num">{{lane.count}}</span></div>
+            <sc-for list="{{lane.items}}" as="it" hint-placeholder-count="3">
+              <button type="button" class="{{it.rowCls}}" onClick="{{it.pick}}" aria-current="{{it.current}}">
+                <span class="{{it.glyph}}" aria-hidden="true"></span>
+                <span class="r-main"><span class="r-name">{{it.name}}</span><span class="r-sub">{{it.sub}}</span></span>
+                <span class="r-side"><span class="{{it.mCls}}">{{it.metric}}</span><span class="{{it.chipCls}}">{{it.chip}}</span></span>
+              </button>
+            </sc-for>
+          </div>
+        </sc-for>
+      </div>
+    </section>
+
+    <section class="file" aria-label="Trade file">
+      <div class="filehead">
+        <div><h2>{{t.name}}</h2><div class="kind">{{t.kind}}</div></div>
+        <span class="{{t.chipCls}}">{{t.chip}}</span>
+        <button type="button" class="why" aria-expanded="{{rowWhyP}}" onClick="{{toggleRowWhy}}">Why am I seeing this?</button>
+        <div class="acts">
+          <button type="button" class="btn" onClick="{{openChart}}" aria-keyshortcuts="F">Open chart (F)</button>
+          <button type="button" class="btn" onClick="{{copy}}" aria-label="Copy the Kite trading symbol"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><rect x="9" y="9" width="11" height="11" rx="2"></rect><path d="M5 15V5a2 2 0 0 1 2-2h8"></path></svg>Copy Kite symbol</button>
+          <sc-if value="{{t.linked}}" hint-placeholder-val="{{true}}"><a class="btn" href="#orchestrator-case">Open the alert's case file (Orchestrator)</a></sc-if>
+        </div>
+        <sc-if value="{{hasStatus}}" hint-placeholder-val="{{false}}"><div class="status" role="status">{{statusText}}</div></sc-if>
+      </div>
+      <sc-if value="{{rowWhy}}" hint-placeholder-val="{{false}}"><p class="whytext" style="margin:10px 14px 0">{{t.why}}</p></sc-if>
+      <sc-if value="{{learn}}" hint-placeholder-val="{{true}}">
+        <div class="glossrow"><span>Terms here:</span><sc-for list="{{t.terms}}" as="g" hint-placeholder-count="3"><button type="button" class="gchip" onClick="{{g.open}}">{{g.label}}</button></sc-for></div>
+      </sc-if>
+      <sc-if value="{{hasTerm}}" hint-placeholder-val="{{false}}">
+        <div class="pop" role="note" aria-label="Glossary"><h4>{{term.title}}</h4><p>{{term.plain}}</p><p><strong>In MarketMind:</strong> {{term.product}}</p><p class="src">Source: {{term.source}}</p><button type="button" class="why x" onClick="{{closeTerm}}" aria-label="Close the glossary card">Close</button></div>
+      </sc-if>
+      <div class="body">
+        <div class="flow">
+          <sc-for list="{{t.steps}}" as="st" hint-placeholder-count="7">
+            <section class="{{st.cls}}" aria-label="{{st.aria}}">
+              <div class="st-head"><span class="st-n">{{st.n}}</span><h3>{{st.title}}</h3><span class="{{st.badgeCls}}">{{st.badge}}</span><button type="button" class="why" aria-expanded="{{st.whyP}}" onClick="{{st.whyClick}}" aria-label="{{st.whyAria}}">why?</button></div>
+              <sc-if value="{{st.showWhy}}" hint-placeholder-val="{{false}}"><p class="whytext">{{st.why}}</p></sc-if>
+              <sc-if value="{{st.showLearn}}" hint-placeholder-val="{{true}}"><p class="learnline">{{st.learn}}</p></sc-if>
+              <sc-if value="{{st.hasRows}}" hint-placeholder-val="{{true}}"><dl class="kv"><sc-for list="{{st.rows}}" as="r" hint-placeholder-count="4"><div><dt>{{r.k}}</dt><dd class="{{r.cls}}">{{r.v}}</dd></div></sc-for></dl></sc-if>
+              <sc-if value="{{st.hasFills}}" hint-placeholder-val="{{false}}">
+                <table class="fills"><caption class="note" style="text-align:left">Kite fills (read-only)</caption><thead><tr><th scope="col">Time</th><th scope="col">Side</th><th scope="col">Qty</th><th scope="col">Price</th></tr></thead>
+                <tbody><sc-for list="{{st.fills}}" as="f" hint-placeholder-count="2"><tr><td class="n">{{f.t}}</td><td>{{f.side}}</td><td class="n">{{f.q}}</td><td class="n">{{f.p}}</td></tr></sc-for></tbody></table>
+              </sc-if>
+              <sc-if value="{{st.hasBar}}" hint-placeholder-val="{{false}}">
+                <div class="bar" role="img" aria-label="{{st.bar.aria}}"><div class="bar-track"><div class="bar-zone"></div><div class="bar-entry" style="{{st.bar.entry}}"></div><div class="bar-ltp" style="{{st.bar.ltp}}"></div></div><div class="bar-lbl"><span>{{st.bar.l}}</span><span>{{st.bar.m}}</span><span>{{st.bar.r}}</span></div></div>
+              </sc-if>
+              <sc-if value="{{st.hasStopForm}}" hint-placeholder-val="{{false}}">
+                <div class="stopform"><label for="mystop">Set my stop ₹<input id="mystop" type="number" step="0.05" min="0.05" inputmode="decimal" value="70.00"></input></label><button type="button" class="btn btn-pri" onClick="{{saveStop}}">Save my stop</button><span class="note" style="margin:0">Recorded for risk, R and the outcome only. No order is placed.</span></div>
+              </sc-if>
+              <sc-if value="{{st.hasReview}}" hint-placeholder-val="{{false}}">
+                <div class="review" aria-label="What happened and what to learn"><sc-for list="{{st.review}}" as="r" hint-placeholder-count="5"><div><span>{{r.k}}</span><span class="{{r.cls}}">{{r.v}}</span></div></sc-for></div>
+              </sc-if>
+              <sc-if value="{{st.hasNote}}" hint-placeholder-val="{{true}}"><p class="note">{{st.note}}</p></sc-if>
+            </section>
+          </sc-for>
+        </div>
+        <div class="side">
+<div class="card"><h3>Events of this trade</h3><ul class="tl"><sc-for list="{{t.events}}" as="e" hint-placeholder-count="3"><li><span class="tm">{{e.t}}</span><span>{{e.x}}</span></li></sc-for></ul></div>
+          <div class="card"><h3>Charges breakdown</h3><dl class="kv"><sc-for list="{{t.charges}}" as="c" hint-placeholder-count="4"><div><dt>{{c.k}}</dt><dd>{{c.v}}</dd></div></sc-for></dl><p class="note">Model from config/costs.yaml (versioned). Reconcile with the Console P&amp;L report (T-376).</p></div>
+        </div>
+      </div>
+    </section>
+  </div>
+  </sc-if>
+
+  <sc-if value="{{isPerf}}" hint-placeholder-val="{{false}}">
+  <div class="perf">
+    <section class="panel" aria-label="Performance figures">
+      <h2>Performance · your own closed trades · net of charges · descriptive, not advice
+        <span class="views" style="margin:0"><sc-for list="{{periods}}" as="p" hint-placeholder-count="4"><button type="button" aria-pressed="{{p.pressed}}" onClick="{{p.pick}}">{{p.label}}</button></sc-for></span>
+      </h2>
+      <p class="note">23 closed trades · 9 sessions · 08 Sep to 07 Oct · 2 without net P&amp;L · 4 without a stop (R unknown)</p>
+      <div class="kpis">
+        <div class="kpi"><span>Net P&amp;L</span><b class="up">+₹4,212</b><small>n 21 priced · after charges</small></div>
+        <div class="kpi"><span>Win rate</span><b>52%</b><small>n 21 · interval 32%-72% · headline needs n 20</small></div>
+        <div class="kpi"><span>Expectancy</span><b class="up">+₹201</b><small>per trade · interval -₹180 to +₹560</small></div>
+        <div class="kpi"><span>Average R</span><b class="up">+0.18 R</b><small>n 17 with a stop · 4 R unknown</small></div>
+        <div class="kpi"><span>Max drawdown</span><b class="down">-₹2,940</b><small>realised net, exit order</small></div>
+        <div class="kpi"><span>Charges paid</span><b>₹1,226</b><small>22% of gross profit</small></div>
+      </div>
+      <p class="note">1R = ₹6,000 (2% of ₹3,00,000) and the capital cap ₹12,000 (4%) come from risk_budget.yaml; the daily figure 3R = ₹18,000 is information only, never a limit. Worst day: -₹2,140 (06 Oct) = 0.36 R.</p>
+    </section>
+    <div class="two">
+      <section class="panel"><h2>Equity and drawdown</h2>
+        <svg viewBox="0 0 400 150" role="img" aria-label="Realised net equity over 21 trades ends at plus 4,212 rupees with a deepest drawdown of minus 2,940"><rect x="0" y="0" width="400" height="150" rx="4" fill="#12161c"></rect><line x1="8" x2="392" y1="110" y2="110" stroke="#3a4352" stroke-dasharray="3 3"></line><polyline points="8,110 26,98 44,104 62,90 80,96 98,120 116,132 134,128 152,112 170,100 188,92 206,80 224,86 242,70 260,62 278,74 296,58 314,50 332,56 350,44 368,38 392,30" fill="none" stroke="#79b8ff" stroke-width="1.8"></polyline></svg>
+        <p class="note">Starts at ₹0; the dip at trades 6-8 is the 05 Oct drawdown. Table version below the chart in the product.</p></section>
+      <section class="panel"><h2>R distribution (trades with a stop, n 17)</h2>
+        <div class="hist" role="img" aria-label="R distribution: below -1R 3 trades, -1R to 0 5, 0 to 1R 4, 1R to 2R 3, above 2R 2">
+          <div><i style="height:36%;background:#f0883e"></i>&lt; -1R · 3</div><div><i style="height:60%;background:#c97a43"></i>-1..0 · 5</div><div><i style="height:48%;background:#5f8fbf"></i>0..1 · 4</div><div><i style="height:36%;background:#79b8ff"></i>1..2 · 3</div><div><i style="height:24%;background:#a9d3ff"></i>&gt; 2R · 2</div>
+        </div>
+        <p class="note">Losses beyond -1R mean exits past the stop. 3 of 17 here.</p></section>
+    </div>
+    <div class="two">
+      <section class="panel"><h2>What to fix (measured on your trades)</h2>
+        <div class="fix"><b>Exits past the stop</b>3 of 17 trades closed below -1R · rule: exit R below -1.1 · avg net of these -₹980 vs +₹390 for the rest (n 14) · impact -₹4,110 <a class="link" href="#fix-1">Show the 3 trades</a></div>
+        <div class="fix"><b>Entries in the first minutes</b>4 of 23 entries before 09:30 · avg net -₹410 vs +₹320 (n 19) · impact -₹2,920</div>
+        <div class="fix"><b>Bigger entries right after a loss</b>not enough data (need 5 cases, have 2)</div>
+        <p class="note">Descriptive: each check names its rule, n and the trades behind it. Nothing is blocked.</p></section>
+      <section class="panel"><h2>Calendar · net by day · Oct 2026</h2>
+        <div class="cal" role="group" aria-label="Net P&amp;L by day, October 2026"><span class="hd">M</span><span class="hd">T</span><span class="hd">W</span><span class="hd">T</span><span class="hd">F</span><span class="hd">S</span><span class="hd">S</span>
+          <span></span><span></span><span>1</span><span class="pos">2<br></br>+840</span><span class="pos">3<br></br>+1,210</span><span>4</span><span>5</span>
+          <span class="neg">6<br></br>-2,140</span><span class="pos">7<br></br>+370</span><span>8</span><span>9</span><span>10</span><span>11</span><span>12</span></div>
+        <p class="note">An empty day means "no trades recorded", not a confirmed zero.</p></section>
+    </div>
+  </div>
+  </sc-if>
+
+  <sc-if value="{{isJournal}}" hint-placeholder-val="{{false}}">
+  <div class="perf">
+    <section class="panel"><h2>Manual trade journal · trades outside this Kite account · labelled MANUAL</h2>
+      <p class="note">Evidence for your review only. Manual records never feed limits, approvals or the Kite figures above.</p>
+      <div class="jform"><label>Contract<input type="text" value="NIFTY 13th w OCT 25000 CE"></input></label><label>Side<input type="text" value="BUY"></input></label><label>Lots<input type="number" value="1"></input></label><label>Lot size<input type="number" value="65"></input></label><label>Entry IST<input type="text" value="10:05"></input></label><label>Entry ₹<input type="number" value="96.40"></input></label><label>Exit IST<input type="text" value="10:40"></input></label><label>Exit ₹<input type="number" value="104.10"></input></label><label>Reason<input type="text" value="ORB on another account"></input></label></div>
+      <p class="note">The form stays collapsed by default in the product; one manual record today.</p></section>
+    <section class="panel"><h2>Console tradebook import</h2><p class="note">Kite's API returns only today's orders and fills. For older history, download the tradebook from Console (CSV or XLSX, up to 365 days) and import it here. Imported rows are labelled with their source.</p><button type="button" class="btn">Choose tradebook file</button></section>
+  </div>
+  </sc-if>
+  <sc-if value="{{chartOpen}}" hint-placeholder-val="{{false}}">
+    <div class="drawer" role="dialog" aria-modal="false" aria-label="Chart of the selected trade">
+          <div class="card"><h3>Price path · {{t.chartWhat}}</h3>
+            <svg viewBox="0 0 400 160" role="img" aria-label="{{t.chartAria}}"><rect x="0" y="0" width="400" height="160" rx="4" fill="#12161c"></rect><polyline points="{{t.points}}" fill="none" stroke="#c9d4e3" stroke-width="1.6"></polyline></svg>
+            <p class="note">{{t.chartNote}}</p></div>
+                <div class="drawer-foot"><span>Reference only. Nothing loads until you open it. Esc closes.</span><button type="button" class="btn" onClick="{{closeChart}}">Close chart</button></div>
+    </div>
+  </sc-if>
+  <div class="foot"><span>DEMO DATA · illustrative prices, charges and lot sizes · prototype of T-391</span><span>Read-only towards the broker: MarketMind never places, modifies or cancels an order.</span><span>Personal limits are advisory, never gates (D-006).</span></div>
+</div>
+</x-dc><script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":1440,"height":1000}}'>class Component extends DCLogic {
+  constructor(props) { super(props); this.state = { view: 'trades', sel: 'T1', filter: 'all', learn: true, term: '', rowWhy: false, stepWhy: '', tour: 0, status: '', stopSaved: false, period: 'month', chartOpen: false }; }
+  pts(a, b, n, amp, seed) {
+    var out = [], vals = [];
+    for (var i = 0; i < n; i++) vals.push(a + (b - a) * i / (n - 1) + Math.sin(i * 0.9 + seed) * amp);
+    vals[n - 1] = b;
+    var lo = Math.min.apply(null, vals), hi = Math.max.apply(null, vals), sp = (hi - lo) || 1;
+    for (var j = 0; j < n; j++) out.push((8 + j * 384 / (n - 1)).toFixed(1) + ',' + (10 + (hi - vals[j]) / sp * 140).toFixed(1));
+    return out.join(' ');
+  }
+  bar(stop, entry, ltp, t1) {
+    var f = function (v) { return Math.max(0, Math.min(100, (v - stop) / (t1 - stop) * 100)).toFixed(1); };
+    return { entry: 'left:' + f(entry) + '%', ltp: 'left:' + f(ltp) + '%', l: 'SL ' + stop.toFixed(2), m: 'entry ' + entry.toFixed(2) + ' · LTP ' + ltp.toFixed(2), r: 'T1 ' + t1.toFixed(2),
+      aria: 'Last price ' + ltp.toFixed(2) + ' between stop ' + stop.toFixed(2) + ' and target ' + t1.toFixed(2) };
+  }
+  gloss() {
+    return {
+      rmult: ['Trade R and account R', 'Trade R = result divided by this trade\'s own planned risk. Account R = rupees divided by your 1R (₹6,000).', 'Outcomes use trade R (needs a stop at entry; never guessed). Sizing and open risk use account R.', 'Tracker analytics (T-353); risk_budget.yaml'],
+      fills: ['Fills basis (gross / net)', 'P&L from your actual Kite fills, first-in first-out. Gross is before charges; net is after.', 'One P&L figure per trade, always with its basis.', 'T-253, T-270; fills_basis.py'],
+      charges: ['Charges', 'Brokerage per executed order, STT, exchange fee, SEBI fee, stamp duty and GST.', 'A versioned model from config/costs.yaml; reconciled against the Console report (T-376).', 'costs.yaml'],
+      stop: ['Stop and trail', 'The stop is where the plan says the trade is wrong; a trail moves it towards profit after a target.', 'Rule stop or your own stop. MarketMind never tightens a stop to fit a budget.', 'R-083'],
+      advisory: ['1R and the capital cap', '1R is the rupee risk of one standard trade, a percent of capital; the cap limits premium per trade.', 'risk_budget.yaml: 1R = 2% of ₹3,00,000 = ₹6,000; cap 4% = ₹12,000. Information only, never a limit (D-006).', 'risk_budget.yaml; D-006'],
+      early: ['Early-exit warning', 'A prompt that something moved against an open trade before the stop.', 'Display only; never moves your stop. Review the position; it is not a stop.', 'T-331; early_exit.yaml'],
+      mae: ['MAE / MFE', 'The worst and best move against and for you while the trade was open, in R.', 'Shown when minute bars exist; otherwise "not measurable".', 'T-353'],
+      chase: ['Chase limit', 'How far the premium may move past the idea\'s entry before entering counts as chasing.', 'risk.yaml max_premium_chase_percent (10%, unvalidated). The review compares your fill with it.', 'risk.yaml entry']
+    };
+  }
+  trades() {
+    return [
+      { id: 'T1', lane: 'open', glyph: 'g g-crit', name: 'BANKNIFTY OCT 56500 PE', sub: '1 lot · 10:58 · LTP 182.40 · 3 s', metric: '-₹693', tone: 'down', chip: 'STOP REACHED', chipCls: 'tag t-crit', linked: true,
+        kind: 'Open · linked to MIA idea I-0412 (approved 10:58)', why: 'This trade is open and its price reached the rule stop (184.00). The exit decision is yours; MarketMind places no orders.',
+        terms: ['stop', 'fills', 'rmult', 'chase'], chartWhat: 'premium since entry', series: [205, 182.4, 4], chartNote: 'Premium from your fill to now; rule stop 184.00.',
+        events: [['11:41', 'Rule stop reached · LTP 182.40'], ['11:33', 'Stop near'], ['10:58', 'Fill 205.50 x 30 · linked to I-0412'], ['10:51', 'MIA alert: idea I-0412 to approve']],
+        charges: [['Brokerage', '₹20.00 (1 order)'], ['Exchange 0.03553%', '₹2.19'], ['Stamp (buy)', '₹0.18'], ['GST 18%', '₹4.00'], ['STT 0.15%', 'on the sell, at close']],
+        steps: [
+          ['alert', 'The alert that led to it', 'done', 'I-0412', [['MIA alert', '10:51 · idea to approve'], ['Your fill', '10:58 (+7 min)'], ['Premium at alert / fill', '200.70 / 205.50 (+2.4%)'], ['Chase limit 10%', 'within', 'c-ok']], 'The full alert, evidence and approval are in the Orchestrator case file.'],
+          ['idea', 'Idea', 'done', 'RULE MATCH', [['Setup', 'Staged breakdown · BUY PE'], ['Invalid if', 'BANKNIFTY above 56,620 (points)'], ['Horizon', 'INTRADAY · exit by 15:15']]],
+          ['risk', 'Risk and size', 'done', '', [['Stop', '184.00 · MIA rule stop'], ['Risk at stop', '₹645 (21.50 x 30) = 0.11 R'], ['Lots by risk / by capital cap', '9 / 1 (1 lot = ₹6,165)'], ['Lots held', '1']]],
+          ['dec', 'Approval', 'done', 'APPROVED', [['By you', '10:58 · recorded only']]],
+          ['trade', 'My trade (Kite fills)', 'now', 'OPEN', [['Avg (FIFO)', '205.50 · lot 30'], ['LTP', '182.40 · 3 s old', 'c-down'], ['Open P&L (fills, gross)', '-₹693.00 · -23.10 pts · -1.07 R', 'c-down'], ['Current stop', '184.00 reached (-21.50 pts = -₹645 = -1R)', 'c-crit'], ['Targets', 'T1 246.00 (+₹1,215) · T2 270.00 (+₹1,935)'], ['Time left', 'exp 27 Oct · exit by 15:15 (3 h 33 m)']], 'Exit in Kite if you follow the plan. Charges are added at the close.', { fills: [['10:58:41', 'BUY', '30', '205.50']], bar: [184, 205.5, 182.4, 246] }],
+          ['out', 'Outcome and what to learn', 'wait', 'OPEN', [], 'Written when the trade closes: R, net after charges, rules kept or broken, alert timing.']
+        ] },
+      { id: 'T2', lane: 'open', glyph: 'g g-act', name: 'NIFTY 13th w OCT 25200 CE', sub: '1 lot · 11:12 · LTP 131.60 · 3 s', metric: '+₹871', tone: 'up', chip: 'EARLY EXIT', chipCls: 'tag t-act', linked: false,
+        kind: 'Open · personal (no MIA idea linked)', why: 'The early-exit rule saw NIFTY lose VWAP against this CE (5m close 11:35). It is a prompt to look, not a stop.',
+        terms: ['early', 'stop', 'fills'], chartWhat: 'premium since entry', series: [118, 131.6, 2.4], chartNote: 'Your stop 104.00 · T1 140.00.',
+        events: [['11:38', 'Early-exit warning · VWAP lost'], ['11:21', 'Your stop set · 104.00'], ['11:12', 'Fill 118.20 x 65']],
+        charges: [['Brokerage', '₹20.00'], ['Exchange + SEBI', '₹2.76'], ['Stamp', '₹0.23'], ['GST', '₹4.10']],
+        steps: [
+          ['alert', 'The alert that led to it', 'na', 'NONE', [], 'No MIA alert led to this trade: you took it yourself. No matching MIA idea today.'],
+          ['idea', 'Idea', 'na', 'N/A', [], 'Personal trade.'],
+          ['risk', 'Risk and size', 'done', '', [['Stop', '104.00 · your stop'], ['Risk at stop', '₹923 (14.20 x 65) = 0.15 R'], ['Lots by risk / by capital cap', '6 / 1 (1 lot = ₹7,683)'], ['Facts', 'stop moved 108.00 → 104.00 at 11:30 (away from price) · trade 4 of today']]],
+          ['dec', 'Approval', 'na', 'N/A', [], 'Nothing to approve.'],
+          ['trade', 'My trade (Kite fills)', 'warn', 'OPEN', [['Avg (FIFO)', '118.20'], ['LTP', '131.60 · 3 s old', 'c-up'], ['Open P&L (fills, gross)', '+₹871.00', 'c-up'], ['Early-exit warning', 'VWAP lost · 11:38', 'c-act'], ['R so far', '+0.94 R', 'c-up']], 'Review the position; the warning does not move your stop.', { fills: [['11:12:09', 'BUY', '65', '118.20']], bar: [104, 118.2, 131.6, 140] }],
+          ['out', 'Outcome and what to learn', 'wait', 'OPEN', [], 'Written at the close.']
+        ] },
+      { id: 'T3', lane: 'open', glyph: 'g g-act', name: 'NIFTY 13th w OCT 25100 PE', sub: '1 lot · 11:20 · No stop set', metric: '+₹179', tone: 'up', chip: 'NO STOP', chipCls: 'tag t-act', linked: false, noStop: true,
+        kind: 'Open · personal', why: 'This trade has no stop recorded, so its risk and R cannot be measured. Set your stop to record them; no order is placed.',
+        terms: ['stop', 'rmult', 'fills'], chartWhat: 'premium since entry', series: [74.1, 76.85, 1], chartNote: 'No stop line until you set one.',
+        events: [['11:20', 'Fill 74.10 x 65']], charges: [['Brokerage', '₹20.00'], ['GST', '₹3.80']],
+        steps: [
+          ['alert', 'The alert that led to it', 'na', 'NONE', [], 'Personal trade.'],
+          ['idea', 'Idea', 'na', 'N/A', [], 'Personal trade.'],
+          ['risk', 'Risk and size', 'warn', 'UNKNOWN', [['Stop', 'No stop set', 'c-act'], ['Risk at stop', 'unknown']], '', { stopForm: true }],
+          ['dec', 'Approval', 'na', 'N/A', [], ''],
+          ['trade', 'My trade (Kite fills)', 'done', 'OPEN', [['Avg (FIFO)', '74.10'], ['LTP', '76.85 · 3 s old', 'c-up'], ['Open P&L (fills, gross)', '+₹178.75', 'c-up']], '', { fills: [['11:20:30', 'BUY', '65', '74.10']] }],
+          ['out', 'Outcome and what to learn', 'wait', 'OPEN', [], 'Without a stop the outcome will read NO_STOP_RECORDED and R stays unknown.']
+        ] },
+      { id: 'C1', lane: 'today', glyph: 'g g-none', name: 'NIFTY 13th w OCT 25050 PE', sub: 'closed 10:12 · held 41 min · T1 first', metric: '+2.0 R', tone: 'up', chip: 'KEPT RULES', chipCls: 'tag t-ok', linked: false,
+        kind: 'Closed today · personal', why: 'This trade closed today. Its review checks your own rules against the fills.',
+        terms: ['rmult', 'charges', 'mae'], chartWhat: 'entry to exit', series: [80.75, 98.3, 1.8], chartNote: 'Entry 80.75 · exit 98.30 · your stop 72.00.',
+        events: [['10:12', 'Fill SELL 98.30 x 65 · closed'], ['10:05', 'Target 1 reached'], ['09:31', 'Fill BUY 80.75 x 65']],
+        charges: [['Brokerage', '₹40.00 (2 orders)'], ['STT 0.15% (sell)', '₹9.58'], ['Exchange 0.03553%', '₹4.14'], ['SEBI', '₹0.01'], ['Stamp (buy)', '₹0.16'], ['GST 18%', '₹7.95'], ['Total', '₹61.84']],
+        steps: [
+          ['alert', 'The alert that led to it', 'na', 'NONE', [], 'Personal trade.'],
+          ['idea', 'Idea', 'na', 'N/A', [], ''],
+          ['risk', 'Risk and size', 'done', '', [['Stop', '72.00 · your stop'], ['Risk at stop', '₹568.75 (8.75 x 65) = 0.09 R'], ['Lots by risk / by capital cap', '10 / 2 (1 lot = ₹5,249) · held 1']]],
+          ['dec', 'Approval', 'na', 'N/A', [], ''],
+          ['trade', 'My trade (Kite fills)', 'done', 'CLOSED', [['Entry / exit', '80.75 / 98.30 · +17.55 pts'], ['Gross', '+₹1,140.75', 'c-up'], ['Charges', '₹61.84 (0.07R)'], ['Net', '+₹1,078.91 · +1.9 R', 'c-up']], '', { fills: [['09:31:12', 'BUY', '65', '80.75'], ['10:12:40', 'SELL', '65', '98.30']] }],
+          ['out', 'Outcome and what to learn', 'done', 'T1 FIRST', [['Result', '+2.0 R net'], ['MAE / MFE', '-0.3 R / +2.2 R']], 'From your own rules and fills, not advice.', { review: [['Stop set at entry', 'yes', 'c-ok'], ['Entry inside 09:30-14:45', 'yes · 09:31', 'c-ok'], ['Exited at or before the stop', 'not needed', 'c-ok'], ['Exit before 15:15', 'yes · 10:12', 'c-ok'], ['Alert vs your entry', 'no MIA alert'], ['To learn', 'Nothing broken. 0.2 R given back after T1.']] }]
+        ] },
+      { id: 'C2', lane: 'today', glyph: 'g g-bad', name: 'NIFTY 13th w OCT 25150 CE', sub: 'closed 09:52 · held 8 min · stop first', metric: '-1.3 R', tone: 'down', chip: 'RULE BROKEN', chipCls: 'tag t-crit', linked: true,
+        kind: 'Closed today · linked to MIA idea I-0401', why: 'This trade closed today with two of your rules broken: the entry chased the premium and the exit came after the stop.',
+        terms: ['chase', 'rmult', 'stop', 'charges'], chartWhat: 'entry to exit', series: [92.6, 71.8, 2], chartNote: 'Rule stop 76.60 · exit 71.80.',
+        events: [['09:52', 'Fill SELL 71.80 x 65 · closed'], ['09:49', 'Rule stop reached · 76.60'], ['09:44', 'Fill BUY 92.60 x 65'], ['09:41', 'MIA alert: idea I-0401']],
+        charges: [['Brokerage', '₹40.00 (2 orders)'], ['STT 0.15% (sell)', '₹7.00'], ['Exchange 0.03553%', '₹3.80'], ['SEBI', '₹0.01'], ['Stamp (buy)', '₹0.18'], ['GST 18%', '₹7.88'], ['Total', '₹58.87']],
+        steps: [
+          ['alert', 'The alert that led to it', 'bad', 'I-0401', [['MIA alert', '09:41 · idea to approve'], ['Your fill', '09:44 (+3 min)'], ['Premium at alert / fill', '82.80 / 92.60 (+11.8%)', 'c-crit'], ['Chase limit 10%', 'exceeded', 'c-crit']], 'Open the case file to see the alert and its evidence.'],
+          ['idea', 'Idea', 'done', 'RULE MATCH', [['Setup', 'Opening-range breakout · BUY CE'], ['Entry condition', 'premium above 82.80 (stop-limit)']]],
+          ['risk', 'Risk and size', 'done', '', [['Stop', '76.60 · MIA rule stop'], ['Risk at stop (your fill)', '₹1,040 (16.00 x 65) = 0.17 R'], ['Lots by risk / by capital cap', '5 / 1 (1 lot = ₹6,019)']]],
+          ['dec', 'Approval', 'done', 'APPROVED', [['By you', '09:42 · recorded only']]],
+          ['trade', 'My trade (Kite fills)', 'done', 'CLOSED', [['Entry / exit', '92.60 / 71.80 · -20.80 pts'], ['Gross', '-₹1,352.00', 'c-down'], ['Charges', '₹58.87'], ['Net', '-₹1,410.87 · -1.36 R', 'c-down']], '', { fills: [['09:44:02', 'BUY', '65', '92.60'], ['09:52:18', 'SELL', '65', '71.80']] }],
+          ['out', 'Outcome and what to learn', 'bad', 'STOP FIRST', [['Result', '-1.3 R net'], ['MAE / MFE', '-1.4 R / +0.1 R']], 'From your own rules and fills, not advice.', { review: [['Stop set at entry', 'yes · rule stop', 'c-ok'], ['Entry inside 09:30-14:45', 'yes · 09:44', 'c-ok'], ['Entry vs chase limit (10%)', '+11.8% · broken', 'c-crit'], ['Exited at or before the stop', 'no · 4.80 past the stop', 'c-crit'], ['Alert vs your entry', '+3 min'], ['To learn', 'Two rules broken: chase limit and stop. The exit past the stop cost 0.3 R more than the plan.']] }]
+        ] },
+      { id: 'E1', lane: 'earlier', glyph: 'g g-none', name: 'BANKNIFTY OCT 56000 PE', sub: '06 Oct · closed 13:05 · neither', metric: '-0.4 R', tone: 'down', chip: 'KEPT RULES', chipCls: 'tag t-ok', linked: false,
+        kind: 'Closed 06 Oct · personal', why: 'An earlier closed trade in the selected range.', terms: ['rmult'], chartWhat: 'entry to exit', series: [210, 199, 3], chartNote: '06 Oct.',
+        events: [['13:05', 'Closed by you'], ['12:20', 'Opened']], charges: [['Total', '₹56.40']],
+        steps: [['alert', 'The alert that led to it', 'na', 'NONE', [], ''], ['idea', 'Idea', 'na', 'N/A', [], ''], ['risk', 'Risk and size', 'done', '', [['Stop', '182.00 · your stop']]], ['dec', 'Approval', 'na', 'N/A', [], ''],
+          ['trade', 'My trade (Kite fills)', 'done', 'CLOSED', [['Net', '-₹386.40', 'c-down']], ''], ['out', 'Outcome and what to learn', 'done', 'NEITHER', [['Result', '-0.4 R']], '', { review: [['Rules', 'all kept', 'c-ok'], ['To learn', 'Closed before T1 or stop by choice; nothing broken.']] }]] },
+      { id: 'E2', lane: 'earlier', glyph: 'g g-none', name: 'NIFTY 6th w OCT 24900 CE', sub: '03 Oct · closed 11:40 · no stop recorded', metric: 'R ?', tone: 'flat', chip: 'NO STOP', chipCls: 'tag t-act', linked: false,
+        kind: 'Closed 03 Oct · personal', why: 'Its R is unknown: no stop was recorded while it was open (it opened and closed between two Tracker reads).', terms: ['rmult', 'stop'], chartWhat: 'entry to exit', series: [88, 96, 2], chartNote: '03 Oct.',
+        events: [['11:40', 'Closed'], ['11:36', 'Opened']], charges: [['Total', '₹57.10']],
+        steps: [['alert', 'The alert that led to it', 'na', 'NONE', [], ''], ['idea', 'Idea', 'na', 'N/A', [], ''], ['risk', 'Risk and size', 'warn', 'UNKNOWN', [['Stop', 'none recorded', 'c-act']], 'Opened and closed between two Tracker reads: no levels were requested.'], ['dec', 'Approval', 'na', 'N/A', [], ''],
+          ['trade', 'My trade (Kite fills)', 'done', 'CLOSED', [['Net', '+₹462.90', 'c-up']], ''], ['out', 'Outcome and what to learn', 'warn', 'NO STOP', [['Result', 'R unknown, net +₹462.90']], '', { review: [['Stop set at entry', 'no', 'c-act'], ['To learn', 'Without a stop the trade cannot be measured in R. Set your stop right after the fill.']] }]] }
+    ];
+  }
+  renderVals() {
+    var self = this, st = this.state, all = this.trades(), G = this.gloss();
+    var put = function (p) { self.setState(p); };
+    var match = function (t) {
+      if (st.filter === 'open') return t.lane === 'open';
+      if (st.filter === 'closed') return t.lane !== 'open';
+      if (st.filter === 'broken') return t.chip === 'RULE BROKEN';
+      if (st.filter === 'nostop') return t.chip === 'NO STOP' && !(t.id === 'T3' && st.stopSaved);
+      return true;
+    };
+    var fdefs = [['all', 'All'], ['open', 'Open'], ['closed', 'Closed'], ['broken', 'Rule broken'], ['nostop', 'No stop']];
+    var filters = fdefs.map(function (f) { var save = st.filter; st.filter = f[0]; var n = all.filter(match).length; st.filter = save; return { label: f[1], count: String(n), pressed: st.filter === f[0] ? 'true' : 'false', pick: function () { put({ filter: f[0] }); } }; });
+    var lanes = [['open', 'Open now'], ['today', 'Closed today'], ['earlier', 'Earlier · selected range']].map(function (l) {
+      var rows = all.filter(function (t) { return t.lane === l[0] && match(t); });
+      return { title: l[1], count: String(rows.length), items: rows.map(function (t) {
+        var fixed = t.id === 'T3' && st.stopSaved;
+        return { name: t.name, sub: fixed ? '1 lot · 11:20 · your stop 70.00' : t.sub, metric: t.metric, mCls: 'r-metric ' + t.tone, chip: fixed ? 'HOLD' : t.chip, chipCls: fixed ? 'tag t-info' : t.chipCls, glyph: fixed ? 'g g-info' : t.glyph,
+          rowCls: 'row' + (t.id === st.sel ? ' is-sel' : ''), current: t.id === st.sel ? 'true' : 'false', pick: function () { put({ sel: t.id, rowWhy: false, stepWhy: '', status: '' }); } };
+      }) };
+    });
+    var t = all.filter(function (x) { return x.id === st.sel; })[0] || all[0];
+    var LEARN = { alert: 'If an MIA alert led to this trade, its time and premium are compared with your fill. Entering far past the idea\'s price is chasing.',
+      idea: 'The idea the alert proposed: setup, entry condition and the underlying level that makes it wrong.',
+      risk: 'Risk = (entry - stop) x quantity, also shown as account R (1R = ₹6,000 from risk_budget.yaml). Lots that fit = the smaller of the risk count and the capital-cap count. Information only.',
+      dec: 'If the trade came from an approved idea, your approval time is shown here. Approval never places an order.',
+      trade: 'Every figure comes from your Kite fills (FIFO). Gross until the close; net after charges.',
+      out: 'The review checks only rules the product can measure from your fills: stop set, entry window, chase limit, exit at the stop, exit before 15:15.' };
+    var CLS = { now: 'step st-now', warn: 'step st-warn', na: 'step st-na', done: 'step', wait: 'step', bad: 'step st-bad' };
+    var BCLS = { now: 'tag t-crit', warn: 'tag t-act', na: 'tag t-mute', done: 'tag t-ok', wait: 'tag t-info', bad: 'tag t-crit' };
+    var steps = t.steps.map(function (x, i) {
+      var extra = x[6] || {};
+      var status = x[2], rows = x[4], note = x[5] || '';
+      if (t.id === 'T3' && st.stopSaved && x[0] === 'risk') { status = 'done'; rows = [['Stop', '70.00 · your stop (saved 11:43)'], ['Risk at stop', '₹266.50 (4.10 x 65) = 0.04 R'], ['Lots by risk / by capital cap', '22 / 2 (1 lot = ₹4,817)']]; extra = {}; }
+      var key = t.id + ':' + x[0];
+      return { n: String(i + 1), title: x[1], cls: CLS[status], badge: x[3] || ({ now: 'NOW', warn: 'LOOK', na: 'N/A', done: 'DONE', wait: 'WAITING', bad: 'BROKEN' })[status], badgeCls: BCLS[status], aria: 'Step ' + (i + 1) + ': ' + x[1],
+        rows: rows.map(function (r) { return { k: r[0], v: r[1], cls: r[2] || '' }; }), hasRows: rows.length > 0, note: note, hasNote: note.length > 0,
+        hasFills: Boolean(extra.fills), fills: (extra.fills || []).map(function (f) { return { t: f[0], side: f[1], q: f[2], p: f[3] }; }),
+        hasBar: Boolean(extra.bar), bar: extra.bar ? self.bar(extra.bar[0], extra.bar[1], extra.bar[2], extra.bar[3]) : { entry: '', ltp: '', l: '', m: '', r: '', aria: '' },
+        hasStopForm: Boolean(extra.stopForm), hasReview: Boolean(extra.review), review: (extra.review || []).map(function (r) { return { k: r[0], v: r[1], cls: r[2] || '' }; }),
+        showLearn: st.learn, learn: LEARN[x[0]],
+        whyP: st.stepWhy === key ? 'true' : 'false', showWhy: st.stepWhy === key, whyAria: 'Why is step ' + (i + 1) + ' marked ' + (x[3] || status) + '?',
+        why: (status === 'na' ? 'Not applicable to this trade. ' : '') + (note || (rows[0] ? rows[0][0] + ': ' + rows[0][1] + '.' : x[1])),
+        whyClick: function () { put({ stepWhy: st.stepWhy === key ? '' : key }); } };
+    });
+    var tg = st.term && G[st.term] ? G[st.term] : null;
+    var TOUR = ['Today in one line: net, gross, charges and open P&L, each with its basis. Nothing here is a limit.',
+      'Your trades: open first, then closed today, then earlier ones. One row per trade (per leg).',
+      'Select a trade: the same steps as the Orchestrator case file, from the alert that led to it to its outcome.',
+      'After a trade closes, step 7 reviews it: rules kept or broken, alert timing against your fill, outcome in R.',
+      'Performance shows your results over a period, each figure with its n and interval, and the measured "what to fix".'];
+    return {
+      views: [['trades', 'Trades'], ['perf', 'Performance'], ['journal', 'Journal and import']].map(function (v) { return { label: v[1], pressed: st.view === v[0] ? 'true' : 'false', pick: function () { put({ view: v[0] }); } }; }),
+      isTrades: st.view === 'trades', isPerf: st.view === 'perf', isJournal: st.view === 'journal',
+      periods: [['today', 'Today'], ['week', 'This week'], ['month', 'This month'], ['all', 'All']].map(function (p) { return { label: p[1], pressed: st.period === p[0] ? 'true' : 'false', pick: function () { put({ period: p[0] }); } }; }),
+      chartOpen: st.chartOpen, openChart: function () { put({ chartOpen: true }); }, closeChart: function () { put({ chartOpen: false }); },
+      filters: filters, lanes: lanes,
+      learn: st.learn, learnP: st.learn ? 'true' : 'false', learnWord: st.learn ? 'ON' : 'OFF', toggleLearn: function () { put({ learn: !st.learn }); },
+      tourOn: st.tour > 0, tourN: String(st.tour), tourText: st.tour ? TOUR[st.tour - 1] : '', tourNextLabel: st.tour >= 5 ? 'Done' : 'Next',
+      startTour: function () { put({ tour: 1 }); }, tourNext: function () { put({ tour: st.tour >= 5 ? 0 : st.tour + 1 }); }, tourSkip: function () { put({ tour: 0 }); },
+      sync: function () { put({ status: 'Sync requested: the Tracker re-reads Kite positions and fills (read-only).' }); },
+      copy: function () { put({ status: 'Copied the Kite symbol · paste it into Kite search. You place any order yourself.' }); },
+      saveStop: function () { put({ stopSaved: true, status: 'Your stop 70.00 is recorded for risk, R and the outcome. No order was placed.' }); },
+      hasStatus: st.status.length > 0, statusText: st.status,
+      rowWhy: st.rowWhy, rowWhyP: st.rowWhy ? 'true' : 'false', toggleRowWhy: function () { put({ rowWhy: !st.rowWhy }); },
+      hasTerm: Boolean(tg), term: tg ? { title: tg[0], plain: tg[1], product: tg[2], source: tg[3] } : { title: '', plain: '', product: '', source: '' }, closeTerm: function () { put({ term: '' }); },
+      t: { name: t.name, kind: t.kind, chip: t.id === 'T3' && st.stopSaved ? 'HOLD' : t.chip, chipCls: t.chipCls, linked: t.linked, why: t.why, chartWhat: t.chartWhat,
+        points: this.pts(t.series[0], t.series[1], 30, t.series[2], t.name.length), chartAria: 'Price path of ' + t.name, chartNote: t.chartNote,
+        terms: t.terms.map(function (k) { return { label: G[k][0], open: function () { put({ term: k }); } }; }),
+        events: t.events.map(function (e) { return { t: e[0], x: e[1] }; }), charges: t.charges.map(function (c) { return { k: c[0], v: c[1] }; }), steps: steps }
+    };
+  }
+}</script></body></html>

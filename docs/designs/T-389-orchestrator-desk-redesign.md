@@ -1,97 +1,109 @@
 # T-389: Orchestrator desk redesign, "one row, one case file"
 
-Date: 7 Oct 2026 (evening, after the close). Author: Claude design agent (product/UX, trading terminals).
-Status: **PROPOSAL for the user's sign-off.** Nothing here is built. Docs-only change; no code, config or service touched.
-Prototype (clickable, DEMO DATA): Design canvas in the session scratchpad, `desk-design/project/` (`Main.dc.html`,
-`Phone.dc.html`, `Flow.dc.html`, `States.dc.html`, `canvas.json`). Figures in this file and the prototype are
-**illustrative DEMO values**, not the user's account data and not measured results.
+Date: 7-8 Oct 2026. Author: Claude design agent (product/UX, trading terminals).
+Status: **PROPOSAL, revised after the independent trader review** (`docs/reviews/2026-10/ux-T-389-trader-review.md`,
+verdict SHIP WITH CHANGES; every must-fix is applied below). Docs only: no code, config or service was touched.
+Canvas: `docs/designs/canvases/orchestrator-desk/` (`canvas.json`, `Main`, `Phone`, `Flow`, `States`, `Teaching`
+`.dc.html`). Every figure in this file and the canvas is **illustrative DEMO data**. The arithmetic is checked in section 7.4.
 
-Decision support only: nothing in this design places, modifies or cancels an order, pre-fills a broker order ticket,
-forwards to Telegram, or lets AI approve, size or execute anything. SHADOW mode, approval-first, observe-only signal
-engine, fail-closed alert-quality gates and advisory personal limits (D-006) are unchanged.
+Decision support only. Nothing in this design places, modifies or cancels an order, pre-fills a broker order ticket,
+forwards to Telegram, or lets AI approve, size or execute. SHADOW mode, approval-first, the observe-only engine,
+fail-closed alert-quality gates and advisory personal figures (D-006) are unchanged.
 
 ---
 
 ## 0. The design in ten lines
 
-1. Every thing on the desk is a **row**: one open trade, one idea, one watch/pick/observed signal. Never one row per event.
-2. Rows live in **five fixed lanes** in one list: My trades, Approved waiting, To approve, Watching, Done today.
-3. An **alert is not a separate list**: it is a tier glyph and chip on the row it belongs to, plus a line in that row's events.
-4. Selecting a row opens **one case file** that always has the same seven steps in the same place:
-   1 Alert, 2 Idea, 3 Evidence, 4 Risk and size, 5 Decision, 6 My trade, 7 Outcome. A step that does not apply says N/A.
-5. The chart, that row's own events and its market context sit **beside** the steps, never on another tab.
-6. One **status strip** replaces the two-row header; one **banner slot** holds only CRITICAL, TEST and data-health messages.
-7. Tiers are shape + colour (square / triangle / diamond / circle); only CRITICAL interrupts, and nothing ever moves a row
-   or the selection by itself.
-8. The keyboard walks the list (`j`/`k`, `a` ack, `s` snooze, `c` copy Kite symbol); Approve/Reject stay click-only.
-9. The page polls once per source, patches rows in place (fixed 52 px rows, layout shift 0) and loads detail only on selection.
-10. Why it ends "left-and-right checking": today one trade's facts sit in 4 to 6 regions and 2 tabs; here they sit in one
-    column read top to bottom, and the list tells you which row to open next.
+1. Every thing on the desk is a **row**: one open trade, one idea, one watch, pick or observed signal. Never one row per event.
+2. Rows sit in **five fixed lanes** in one list: My trades, Approved waiting, To approve, Watching, Done today.
+3. An **alert is not a separate list**. It is a tier mark and chip on its own row, plus a line in that row's events.
+4. Selecting a row opens **one case file** with the same seven steps every time: 1 Alert, 2 Idea, 3 Evidence,
+   4 Risk and size, 5 Decision, 6 My trade, 7 Outcome. A step that does not apply says N/A and keeps its place.
+5. **Charts are reference only** (user decision, 7 Oct). No chart is shown or loaded by default. `F` or "Open chart"
+   opens it in a drawer; `Esc` closes it. The space goes to the seven steps, the row's events and the market context.
+6. **The money layer is always complete**: every level in points, rupees per lot and R; live premium against entry
+   with its age and a CHASE chip; bid/ask and liquidity in lots; open risk to stops in the strip.
+7. One **status strip** and one **banner slot**. The banner holds only CRITICAL on a held trade, TEST data and data health.
+8. Tiers differ by shape and colour (square / triangle / diamond / circle). Only CRITICAL interrupts. Nothing moves a
+   row or the selection by itself.
+9. **Teaching in place**: "why?" on every alert, step and verdict, glossary terms, a replayable tour, Learn mode, and a
+   "what happened, what to learn" review on every closed trade. All of it from the product's own rules.
+10. Why this ends "left-and-right checking": today one trade's facts sit in 4 to 6 regions and 2 tabs. Here they sit in
+    one column read from top to bottom, and the list tells you which row to open next.
 
 ---
 
 ## 1. Problem statement, with evidence
 
-The user (7 Oct): the Orchestrator page "is really becoming hectic"; trade-alert information should be "at one place";
-"the user doesn't need to rush and do left-and-right checking"; "a proper UI flow must be maintained, with high performance".
-
-What the code and the reviews show:
+The user (7 Oct): the Orchestrator page "is really becoming hectic". Trade-alert information should be "at one
+place", and "the user doesn't need to rush and do left-and-right checking". A proper UI flow and high performance
+are required.
 
 | # | Problem | Evidence |
 |---|---|---|
-| P1 | **One trade is spread over many regions.** On the Triggered tab, the open position is in *Active trades* (left column), its alerts in the *Alerts* feed (right column), its idea and gates in the *Approval queue* history or the collapsed *MIA ideas (paper)* grid, its chart in the *chart dock*, its outcome in *Session outcomes* at the bottom of the page. | `ideas-view.js:200-330` builds `deskLeft = [replayOnly, waitSec, activeSec, watchSec]`, `deskRight = [queueSec, alertsSec]`, then `ideasSec` and the dock separately; `index.html:220-230` adds plan, picks, observed, scanner and outcomes as more panels |
-| P2 | **Six context changes per trade.** "Session control (checklist) -> Orchestrator Triggered (approve) -> Kite (buy) -> Orchestrator Triggered (row appears) -> Markets tab (chart) -> back -> Personal trades (levels). Six context changes per trade. Target: Desk -> Kite -> Desk." | `docs/reviews/2026-10/04-ui-ux.md` section 3.2 |
-| P3 | **The same position is drawn five ways.** "the same position is drawn in five places with five layouts, the chart the user needs is never next to the row it belongs to" | `04-ui-ux.md` section 1 and table 3.1 |
-| P4 | **The alert feed is a separate flat stream.** "LIMIT LOSS EXIT (act now) and PERSONAL OPENED (information) look identical" (O-12); tiers were added (T-273) but the feed is still its own region that must be matched to the position row by eye. | `04-ui-ux.md` O-12; `ideas-view.js:2127-2207` |
-| P5 | **Counts and colours contradict.** "Alerts · 1" while the body says "2 info events"; the STALE PRICE banner ("stop and target are NOT being watched") is green with a NOTE pill; "HOLD" with "SKIP SIZE · 0 lot(s) fit" under it on an open trade. | `docs/reviews/2026-10-07-orchestrator-desk-trader-review.md` section 1; `alerts-fx.js:323`, `alerts-fx.css:23-24`, `ideas-view.js:497-499` |
-| P6 | **Headers explain the system instead of the state.** "Alerts · 30 newest · your positions' stop / target / trail / limit events (not approvals)" | `04-ui-ux.md` O-18 |
-| P7 | **Too many panels on one tab.** The density pass (T-338) cut the page from 2,225 px to 1,225 px at 1366x768, but "a second grid column for the queue/alerts" was not done, and the tab still stacks game plan, picks, observed signals, scanner, waiting, active, watch, queue, alerts, paper ideas, dock and outcomes. | `docs/reviews/2026-10/17-ui-audit-orchestrator.md`; `index.html` comments T-310/T-327/T-337/T-333/T-236 |
-| P8 | **Header chrome is crowded and duplicated.** Header clips at 1600 px; the client page shows the title "Orchestrator" again above the embedded desk's own "Orchestrator" brand. | trader review section 1; `docs/CURRENT_STATE.md` "duplicated page title"; `app/orchestrator/page.jsx` |
-| P9 | **Many independent timers.** Two separate `/monitor` polls (`ideas-view.js:2334` and `alerts-fx.js:458`), plus acks 15 s, decorate 2 s, mode 30 s, history and cap 60 s, engine 30 s, observed 10 s, picks 10 s, scanner 15 s, context 30 s, plan 60 s, operations 15 s, option charts 60 s, dock 30 s, tour placement 400 ms. `alert-acks.js`, `engine-strip.js` and `option-alerts.js` have no hidden-tab check. | `grep setInterval mia/orchestrator/dashboard/*.js` (7 Oct) |
-| P10 | **Phone shows a desktop table.** "On 390 px the Active trades table shows only the Name column" (O-5, partly fixed by T-272 phone cards). | `04-ui-ux.md` O-5 |
+| P1 | One trade is spread over many regions: Active trades on the left, its alerts on the right, its idea in the queue history or the paper grid, the chart in the dock, the outcome at the bottom | `ideas-view.js:200-330` builds `deskLeft` / `deskRight` / `ideasSec` and the dock separately; `index.html` adds plan, picks, observed, scanner and outcomes as more panels |
+| P2 | Six context changes per trade: "Target: Desk -> Kite -> Desk." | `docs/reviews/2026-10/04-ui-ux.md` 3.2 |
+| P3 | "the same position is drawn in five places with five layouts" | `04-ui-ux.md` section 1, table 3.1 |
+| P4 | The alert feed is a separate stream that must be matched to the position by eye (O-12) | `04-ui-ux.md`; `ideas-view.js:2127-2207` |
+| P5 | Counts and colours contradict: "Alerts · 1" vs "2 info events"; a green STALE banner; "HOLD" with "SKIP SIZE" on an open trade | `2026-10-07-orchestrator-desk-trader-review.md` section 1 |
+| P6 | Headers explain the system instead of the state (O-18) | `04-ui-ux.md` |
+| P7 | Too many panels on one tab, even after T-338 (2,225 px down to 1,225 px at 1366x768) | `17-ui-audit-orchestrator.md` |
+| P8 | Crowded header that clips at 1600 px; duplicate "Orchestrator" title | trader review section 1; `CURRENT_STATE.md` |
+| P9 | About 20 independent timers, two of them polling `/monitor` (`ideas-view.js:2334`, `alerts-fx.js:458`); `alert-acks.js`, `engine-strip.js` and `option-alerts.js` have no hidden-tab check | `grep setInterval mia/orchestrator/dashboard/*.js` |
+| P10 | The money layer is incomplete: R:R without rupees, no open risk, liquidity as PASS words, sizing against retired amounts | `ux-T-389-trader-review.md` section 2 |
 
-Root cause: the page is organised by **data source** (one panel per endpoint and per ticket: T-327 picks, T-333 observed,
-T-337 plan, T-310 scanner, T-236 outcomes, T-341 effects), not by **the thing the trader is deciding about**. Every new
-ticket added a panel. This redesign re-groups the same data by subject.
+Root cause: the page is organised by data source (one panel per endpoint and per ticket), not by the thing the trader
+is deciding about. This redesign regroups the same data by subject.
 
-What is already right and is kept: positions first, rows keyed and patched in place, newest on top with hover freeze
-(T-229/T-272), one row per idea (T-269), watches without Approve/Reject, CRITICAL never grouped/capped/snoozed, own-trade
-alerts never capped (`ideas-view.js:2125` `capEligible`), wheel never zooms (T-254), server-side ack/snooze (T-283),
-alert load meter and quiet window (R-090).
+Kept from today: positions first, keyed rows patched in place, newest first with hover freeze (T-229, T-272), one row
+per idea (T-269), watches without Approve/Reject, CRITICAL never grouped, capped or snoozed, own-trade alerts never
+capped (`capEligible`), the wheel never zooms (T-254), server-side ack/snooze (T-283), the load meter and quiet window (R-090).
 
 ---
 
-## 2. User and jobs to be done
+## 2. The trader and the trading day
 
-One main trader: intraday NIFTY options first, stock options and cash stocks on paper; takes every trade manually in
-Kite; uses a 1366x768 laptop and a 1920x1080 screen; sometimes a phone on the home Wi-Fi (read-only). Pro and newbie
-modes both matter (R-099: "TEACH"). Session times come from the schedule (`config/session_schedule.yaml`, T-360):
-entries 09:30-14:45, flat by 15:15 (R-100 plan), F&O trades to 15:30, closing-auction rules for stocks.
+One main trader: intraday NIFTY options first, stock options on paper. Every order is placed by hand in Kite.
+Screens: a 1366x768 laptop and a 1920x1080 monitor, sometimes a phone on the home Wi-Fi (read-only).
 
-| Phase (IST) | Job ("when ..., I want to ..., so I can ...") | What the desk must put first |
+Session facts used by this design. All are read from config, never typed into the UI:
+
+| Fact | Value | Source |
 |---|---|---|
-| **Pre-open** (to 09:15) | When I sit down, I want today's plan, levels, ban/event flags and whether the system is healthy, so I can decide whether and what to watch. | Watching lane with **Today's plan** row pre-selected; strip shows data health; carried positions (if any) in My trades |
-| **First 15 min** (09:15-09:30, opening quiet window) | When the market opens, I want to see gap moves and my carried trades without a flood of new ideas, so I don't chase. | Ideas collect silently (count only); CRITICAL on held trades still interrupts; banner "opening window: quiet until 09:30" |
-| **In session** (09:30-14:45) | When something happens, I want to know which row it is about and see everything about it in one place, so I can approve/reject or manage my trade without hunting. | Tier glyphs on rows; critical banner with Show; case file steps 1-7; Copy Kite symbol |
-| **Last 30 min** (14:45-15:15/15:30) | When the day ends, I want every open trade to show its exit-by time and no new ideas offered, so I am flat on plan. | "exit by 15:15 · 23 min" on each open trade; To approve shows "closed for new entries after 14:45"; time-stop warnings are ACTION |
-| **After close** | When the session is over, I want what happened to each alert, idea and trade, so I can learn and review. | Done today expanded; Outcome step filled; Session outcomes and Alert history (CSV) in Review |
+| Pre-open | 09:00-09:15 | `session_schedule.yaml` era NSE-CAS-2026-08 |
+| Opening quiet window | 09:15-09:30, no new entries | `risk.yaml session_rules.opening_session_no_trade_minutes: 15` |
+| Last new entry | 14:45 | `risk.yaml entry.last_new_entry_time_ist` |
+| Plan exit for intraday options | 15:15 | `early_exit.yaml` (R-100 "flat by 15:15") |
+| Cash (CAS stocks) continuous / closing auction | to 15:15 / 15:15-15:35 | `session_schedule.yaml` CM_CAS |
+| Index spot | frozen 15:15-15:35 (built from auction stocks) | RULES-VERIFICATION RV-003 |
+| F&O continuous | to **15:40** since 3 Aug 2026 | `session_schedule.yaml` FO; NSE/FAOP/74467 |
+| Broker auto square-off (Zerodha MIS, F&O) | 15:26; Zerodha "may adjust" | Zerodha support page "intraday auto square-off timings", read 6 Oct 2026 (W4-EXPERT P9, D-004) |
+| Expiry | Tuesday; a holiday Tuesday moves to the previous trading day (20 Oct 2026 → Mon 19 Oct) | NSE contract specifications; NSE/FAOP/68747; RV-006 |
+| No fresh entry on the expiring series | `min_days_to_expiry: 1` | `risk.yaml option_quality` |
+| Lots | NIFTY 65, BANKNIFTY 30 (live lot from Kite) | RULES R-01, R-02 |
+| Charges | Rs 20 per executed order, STT 0.15% of premium on the sell, NSE 0.03553%, SEBI, stamp, GST 18% | `costs.yaml` (as of 6 Oct 2026) |
 
-Jobs that are **not** this page's: placing orders (Kite), portfolio, news, Insight analytics in depth, AI chat (AIAD).
+| Phase (IST) | Job to be done | What the desk puts first |
+|---|---|---|
+| 09:00-09:15 pre-open | Today's plan, gap, VIX, ban list and its date, event flags, expiries (holiday shifts), Kite login state | Watching lane, "Today's plan" row pre-selected |
+| 09:15-09:30 opening | See gaps and carried trades without chasing the first move | Ideas collect silently with their age; CRITICAL on held trades still interrupts |
+| 09:30-14:45 in session | Know which row an event is about, decide or manage in seconds | Tier marks; the critical banner with Show; the seven steps; Copy with the symbol printed |
+| 14:45-15:40 last hour | No new entries; every open trade shows its time left | "plan exit 15:15 · 23 min · F&O close 15:40"; time and expiry exits are CRITICAL |
+| Expiry Tuesday | The expiring series behaves differently | EXPIRES TODAY with a countdown; spot frozen from 15:15 |
+| After the close | What happened and what to learn | Done today expanded; Outcome step; Session outcomes |
 
 ---
 
-## 3. Design principles (used to settle every layout choice)
+## 3. Design principles
 
-1. **Organise by subject, not by source.** One trade or idea = one row = one case file.
-2. **Same place, every time.** Lanes never disappear (an empty lane keeps its header and says why); the seven steps never
-   reorder; a step that does not apply says N/A. The eye learns where step 6 (My trade) is.
-3. **Nothing moves by itself.** Order = immutable time, newest first. State changes recolour in place. A row moves only
-   when it enters or leaves a lane. Alerts never change the selection, never open a panel, never switch a tab.
-4. **Interrupt only for money at risk now.** CRITICAL interrupts; everything else is visible but quiet (R-090, ISA-18.2).
-5. **Honest by default.** UNPROVEN, UNAVAILABLE, UNKNOWN, TEST, DEMO are words on screen, never colours alone; unknown is
-   never zero; P&L always states its basis.
-6. **Explain on demand.** Labels state the state; explanations go to a `?` popover or the Learn coach (O-18, T-340).
-7. **Cheap updates.** One poll per source, patch in place, detail on demand.
+1. Organise by subject, not by source.
+2. Same place every time: fixed lanes, fixed steps, N/A rather than gone.
+3. Nothing moves by itself: order by immutable time, state recolours in place.
+4. Interrupt only for money at risk now (ISA-18.2 load rules, R-090).
+5. Honest by default: UNPROVEN, UNAVAILABLE, UNKNOWN, TEST and DEMO are words. Unknown is never zero, and P&L states its basis.
+6. The number that matters first, then its unit, then its age. Tabular numerals, no decorative motion, colour never alone.
+7. Make the disciplined action the easy one, without nagging or blocking: state facts, never police (D-006).
+8. Cheap updates: one poll per source, patch in place, detail and charts on demand.
 
 ---
 
@@ -100,480 +112,440 @@ Jobs that are **not** this page's: placing orders (Kite), portfolio, news, Insig
 ```
 Orchestrator
 ├─ Desk (default; opens in Live every time)
-│  ├─ A  Status strip (sticky): phase + clock · NIFTY / BANKNIFTY / VIX · feed state + age · SHADOW · forwarding OFF ·
-│  │     sound · alert load · risk used (advisory) · Live | TEST data · refresh · ? (help, Learn, display, alert settings)
-│  ├─ B  Banner slot (0-3 lines): CRITICAL on a held trade · TEST data · feed stale / service down · market closed
-│  ├─ C  Desk list (left)
-│  │     filter chips: All · Critical · Action · Decide · Info      segment: F&O | Stocks | All      list mode: Desk | Scanner
-│  │     lanes (fixed order):
-│  │       1 My trades · open             (positions from Kite fills; personal or linked to an idea)
-│  │       2 Approved · waiting for entry (approved ideas not yet bought; lapse countdown)
-│  │       3 To approve                   (one row per idea; HELD / BLOCKED / UNAVAILABLE shown on the row)
-│  │       4 Watching                     (Today's plan · index watch · Today's picks (5 slots) · observed signals ·
-│  │                                       watchlist/approaching paper ideas · user-added contracts)
-│  │       5 Done today                   (closed trades, rejected, lapsed, skipped; collapsed after 3)
-│  └─ D  Case file (right) for the selected row
-│        header: Kite name · kind · tags (INTRADAY exit-by, RULE-MATCH UNPROVEN, PERSONAL, exp date, TEST) ·
-│                Copy Kite symbol · Open Kite (you place the order)
-│        flow:   1 Alert · 2 Idea · 3 Evidence · 4 Risk and size · 5 Decision · 6 My trade · 7 Outcome
-│        side:   chart (one instance) · this row's events (newest first) · market context (Insight, with age)
-└─ Review (after-the-fact and diagnostics; never needed to act in session)
-   ├─ Session outcomes (T-236)          ├─ Alert history + CSV (T-283/R-101)
-   ├─ Day replay + TEST data runs        ├─ Signal diagnostics (today's "Evidence" tab: regime, direction, technicals, breadth, setup)
-   └─ Operations (health, batch, decision audit trail, release readiness)
+│  ├─ A  Status strip: phase + clock · NIFTY / BANKNIFTY / VIX (spot greyed "frozen" 15:15-15:35) ·
+│  │     Kite age · Insight age · SHADOW · forwarding OFF · Day P&L (realised net · open gross) ·
+│  │     Open risk to stops (₹ and R) · sound · alert load · Live | TEST data · Learn · Tour · ?
+│  ├─ B  Banner slot (0-3 lines): CRITICAL on a held trade · TEST data · stale Kite feed · service down
+│  ├─ C  Desk list: tier filter (All · Critical · Action · Decide · Info) · segment F&O | Stocks
+│  │     lanes: 1 My trades · 2 Approved, waiting · 3 To approve · 4 Watching · 5 Done today
+│  └─ D  Case file of the selected row
+│        header: Kite name · Kite symbol as text · Copy · Open Kite · Open chart (F) · tags (INTRADAY,
+│                expiry with days left, lot and premium per lot, UNPROVEN, PERSONAL, TEST) · "Why am I seeing this?"
+│        steps 1-7 (wide column) | side: this row's events · market context (Insight, with its age)
+│        drawer (on demand): the chart of the selected row
+└─ Review: Session outcomes · Alert history + CSV · Day replay + TEST runs · Signal diagnostics · Operations
 ```
 
-Selection is the organising idea (as in `04-ui-ux.md` 4.2): exactly one row is selected; on load the first unacknowledged
-CRITICAL row, else the first open trade, else (pre-open) Today's plan. If the selected trade closes, the selection stays
-on its greyed row and follows it into Done today.
+Lanes and rows:
 
-### 4.1 Lanes: membership, order and row anatomy
-
-| Lane | Rows come from | Order (immutable key, newest first) | Row line 1 / line 2 / right side |
+| Lane | Rows from | Order (newest first) | Row line 1 / line 2 / right |
 |---|---|---|---|
-| 1 My trades | `/monitor` `active[]` (Tracker fills) | pinned first, then `opened_at` desc; carried positions under a "carried" divider by `first_seen` | Kite name / `N lot · opened HH:MM · LTP x · age` / P&L (signed, with arrow) + state chip (STOP REACHED, EARLY EXIT, T1 HIT, NO STOP, HOLD) |
-| 2 Approved waiting | `/monitor` `waiting[]` | `approved_at` desc | Kite name / `approved HH:MM · lapses HH:MM · LTP x` / LTP + WAITING |
-| 3 To approve | `/inbox?view=queue` summary rows (live; TEST only when TEST data is on) | `first_event_at` desc; display cap `alerts.yaml queue.visible_max` (7) then "+N more (older)" | Kite name / `HH:MM · E x · SL y · T1 z` / R:R + DECIDE / HELD / BLOCKED / UNAVAILABLE |
-| 4 Watching | `/premarket-plan`, `/inbox` watch rows, `/picks`, `/observed-signals`, `/ideas` (WATCHLIST/APPROACHING) | sub-groups in fixed order: Plan, Index watch, Picks (5 fixed slots), Observed, Approaching; each newest first | name / levels + distance / figure + WATCH / PICK / OBSERVED |
-| 5 Done today | `closed_today.items`, inbox history (rejected/lapsed/skipped) | time closed/decided desc | name / reason / P&L or `—` + CLOSED / LAPSED / REJECTED |
+| My trades | `/monitor active[]` | pinned, then `opened_at`; carried under a divider | Kite name with expiry / `N lot (qty) · opened · LTP · age` / P&L + chip |
+| Approved, waiting | `/monitor waiting[]` | `approved_at` | name / `approved · lapses · now x (±%) · age` / LTP + WAITING |
+| To approve | `/inbox view=queue` | `first_event_at`; display cap `alerts.yaml queue.visible_max` | name / `HH:MM · E x · SL -₹/lot (R) · now x (±%) · age` / R:R to T2 + DECIDE, CHASE, BLOCK, UNAVAILABLE |
+| Watching | plan, index watch, picks (5 fixed slots), observed signals, approaching ideas | fixed sub-groups, each newest first | name / levels + distance / figure + chip |
+| Done today | closed trades, rejected, lapsed, skipped | time closed | name / reason / net or `—` + chip |
 
-Rows are 52 px, two lines, fixed height (no wrapping; full text in the case file). The tier glyph sits at the left of the
-row, inside it (no coloured left borders).
+Rows are 52 px with two lines and a fixed height. Monthly contracts carry the expiry date in the name.
 
 ---
 
 ## 5. Layouts
 
-### 5.1 Laptop 1366x768 (about 1366x650 usable inside the browser and the client header)
+### 5.1 Laptop 1366x768 (about 1366x650 usable)
 
-The page itself does not scroll; the list and the case-file flow scroll inside their own regions.
+The page does not scroll. The list and the case-file steps scroll inside their own regions.
 
 ```
 ┌──────────────────────────────────────────────────────────────────────────────────────────────────────────────┐
-│ IN SESSION 11:42:07 │ NIFTY 25,184.30 ▲+0.42% │ BANKNIFTY 56,412.10 ▼-0.18% │ VIX 12.84 │ ● Feed 3 s │ SHADOW·no orders │ A strip
-│ Sound: critical ON │ Load GREEN 2/10 min │ Risk used (advisory) ₹693/₹2,500 │ [Live|TEST data] │ ↻ 11:42:05 │ ?    │   (2 rows at 1366)
+│ IN SESSION 11:42:07 · entries 09:30-14:45 · plan exit 15:15 · F&O 15:40 │ NIFTY 25,184.30 ▲+0.42% │ BNF ▼ │ VIX  │ A strip
+│ Kite 3 s · Insight 4 s │ SHADOW │ Day P&L -₹331.96 net · +₹357 open │ Open risk ₹1,794 = 0.30 R │ Learn │ ? │   (2 rows)
 ├──────────────────────────────────────────────────────────────────────────────────────────────────────────────┤
-│ ■ CRITICAL  BANKNIFTY OCT 56500 PE · rule stop reached: LTP 182.40 ≤ stop 184.00 · your decision  [Show] [Ack] │ B banner (only if needed)
+│ ■ CRITICAL BANKNIFTY OCT 56500 PE · rule stop reached: LTP 182.40, 1.60 below 184.00 · your decision [Show][Ack]│ B
 ├─────────────────────────────────┬────────────────────────────────────────────────────────────────────────────┤
-│ [All 12][■ 1][▲ 1][◇ 3][○ 7] F&O│ BANKNIFTY OCT 56500 PE      [INTRADAY · exit by 15:15][UNPROVEN][exp 27 Oct] │ D header
-│ MY TRADES · OPEN              3 │ My trade · linked to idea I-0412          [Copy Kite symbol] [Open Kite]     │
-│■ BANKNIFTY OCT 56500 PE   -₹693 │┌ flow (scrolls) ─────────────────────────┐┌ chart · premium [1m 5m 15m 1h]┐│
-│  1 lot·10:58·182.40·3s STOP RCH ││1 ALERT  STOP_HIT 11:41:52  CRITICAL      ││ T1 246.00 ··················  ││
-│▲ NIFTY 13th w OCT 25200 CE +₹871││  Rule stop reached. Your decision.       ││ Entry 205.50 - - - - -        ││
-│  1 lot·11:12·131.60  EARLY EXIT ││  [Acknowledge]  (no snooze on critical)  ││   ╲╱╲                          ││
-│○ NIFTY 13th w OCT 25100 PE +₹179││2 IDEA   staged breakdown · BUY PE        ││ SL 184.00 ──────╲╱──          ││
-│ APPROVED · WAITING            1 ││  invalid if BANKNIFTY > 56,620 (points)  │└───────────────── 425 x 260 ──┘│
-│○ NIFTY 13th w OCT 25300 CE 92.40││3 EVIDENCE gate PASS 6/6 · backtest n 41, ││┌ this row's events ───────────┐│
-│ TO APPROVE · ONE ROW PER IDEA 3 ││  -0.06 R after costs · NO EDGE SHOWN     │││11:41 ■ rule stop reached     ││
-│◇ RELIANCE OCT 1420 CE   RR 1.62 ││4 RISK   ₹645 / lot to stop · 2 lots fit  │││11:33 ▲ stop near             ││
-│◇ HDFCBANK OCT 1000 PE     HELD  ││         the ₹1,500 amount (advisory)     │││11:02 ○ opened from fills     ││
-│◇ SBIN OCT 880 CE       BLOCKED  ││5 APPROVAL approved by you 10:58          ││└──────────────────────────────┘│
-│ WATCHING · PLAN PICKS OBSERVED 3││6 MY TRADE fills 205.50 x 30 → LTP 182.40 ││┌ market context (Insight) ────┐│
-│○ NIFTY index plan      25,184   ││  -₹693 (fills, gross) · stop 184.00      │││PCR 1.08 · 2 min · put wall   ││
-│○ LT breakout watch    3,625.5   ││  SL ▓▓░░●░░░░░░░░░░░░░░░ T1               ││└──────────────────────────────┘│
-│ DONE TODAY                    2 ││7 OUTCOME open · written at close         ││                                │
-│ j k Enter a s c Esc             │└──────────────────────────────────────────┘└────────────────────────────────┘│
+│ [All 13][■1][▲1][◇3][○8]   F&O  │ BANKNIFTY OCT 56500 PE  BANKNIFTY26OCT56500PE [Copy] [Open Kite] [Chart F] │ D header
+│ MY TRADES · OPEN              3 │ [INTRADAY plan exit 15:15][exp Tue 27 Oct · 13 tr. days][UNPROVEN] [why?]   │
+│■ BANKNIFTY OCT 56500 PE   -₹693 │┌ steps (scroll) ──────────────────────────────────────┐┌ events ──────────┐│
+│  1 lot (30)·10:58·182.40·3s STOP││1 ALERT STOP_HIT 11:41 · 1.60 past = ₹48 · exit qty 30 ││11:41 ■ stop      ││
+│▲ NIFTY 13th w OCT 25200 CE +₹871││  trade R -1.07 · [Acknowledge] (no snooze)       why? ││11:33 ▲ stop near ││
+│○ NIFTY 13th w OCT 25100 PE +₹179││2 IDEA  SL 184.00 -21.50 pts -₹645/lot 0.11 R         ││11:02 ○ opened    ││
+│ APPROVED · WAITING            1 ││        T1 246.00 +₹1,215 · T2 270.00 +₹1,935          │├ context ─────────┤│
+│ TO APPROVE                    3 ││3 EVIDENCE bid/ask 200.40/200.90 · ₹15/lot · 52,400 lots││PCR ATM±2 1.24   ││
+│◇ RELIANCE OCT 1420 CE  T2 2.10  ││  checks PASS · edge NONE SHOWN                        ││Insight 4 s      ││
+│  E 31.20·SL -₹1,450 (0.24R)·now ││4 RISK 1R ₹6,000 · by risk 9 · by cap 1 · fits 1       │└──────────────────┘│
+│◇ HDFCBANK OCT 1000 PE CHASE+12.8││5 APPROVAL approved 10:58 (recorded)                   │                    │
+│ WATCHING                      3 ││6 MY TRADE -₹693 gross · trade R -1.07 · 3 h 33 m left │                    │
+│ DONE TODAY                    3 ││7 OUTCOME open                                         │                    │
+│ j k Enter a s c t F Esc         │└───────────────────────────────────────────────────────┘                    │
 └─────────────────────────────────┴────────────────────────────────────────────────────────────────────────────┘
-  C list 340 px                       D case file ~990 px: flow ~550 px | side ~425 px; F = chart full screen 1100x560
+  list 340 px                        steps ~650 px | side ~320 px    chart: drawer over the case file, on demand
 ```
-
-Trade-off at 1366: the docked chart is **425x260**, smaller than the 640x380 dock accepted in T-272, so that the seven
-steps sit beside it without scrolling the page. `F` (or the expand button) opens the chart at 1100x560 over the case file
-with the list still visible. This is open question 2.
 
 ### 5.2 Desktop 1920x1080
 
-Three columns: the side column is wide enough for the T-272 chart size.
-
-```
-┌──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────┐
-│ IN SESSION 11:42:07 │ NIFTY ▲ │ BANKNIFTY ▼ │ VIX │ ● Feed 3 s │ SHADOW · forwarding OFF · no orders │ Sound │ Load │ Risk used (adv.) │ Live|TEST │ ↻ │ ? │ A (1 row)
-├──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────┤
-│ ■ CRITICAL  ... [Show] [Acknowledge]                                                                                                 │ B
-├──────────────────────────┬─────────────────────────────────────────────┬─────────────────────────────────────────────────────────────┤
-│ C list 380 px            │ D flow 600 px                               │ D side 860 px                                               │
-│ filters                  │ header + tags + Copy / Open Kite            │ chart 860 x 420 (≥ 640 x 380, T-272)                        │
-│ 1 MY TRADES (≤ 8 rows)   │ 1 Alert                                     │                                                             │
-│ 2 APPROVED WAITING       │ 2 Idea                                      ├──────────────────────────────┬──────────────────────────────┤
-│ 3 TO APPROVE (≤ 7 rows)  │ 3 Evidence                                  │ this row's events             │ market context (Insight)     │
-│ 4 WATCHING               │ 4 Risk and size                             │ (newest first, grouped ×N)    │ PCR, walls, buildup, age     │
-│ 5 DONE TODAY             │ 5 Decision   6 My trade   7 Outcome         │                               │ coach (Learn mode)           │
-└──────────────────────────┴─────────────────────────────────────────────┴──────────────────────────────┴──────────────────────────────┘
-```
-
-All seven steps are visible without scrolling at 1080 px height for a typical row (steps 2-4 collapse to two lines when
-they are DONE and not selected for expansion).
+List 380 px | steps ~900 px (two-column key/value grid, so most rows show all seven steps without scrolling) |
+side 560 px (events, context, the Learn coach). The chart drawer opens at 760 px wide from the right and leaves the
+list visible.
 
 ### 5.3 Phone 390x844 (LAN, read-only)
 
-```
-┌──────────────────────────────────────┐
-│ IN SESSION 11:42   NIFTY 25,184 ▲0.4%│ strip (sticky, 2 lines)
-│ Feed 3 s · SHADOW · Read-only · DEMO │
-├──────────────────────────────────────┤
-│ ■ CRITICAL · STOP REACHED      [Show]│ banner (only while unacknowledged on the PC)
-│ BANKNIFTY OCT 56500 PE · LTP 182.40  │
-├──────────────────────────────────────┤
-│ [My trades 3] [Ideas 2] [Watch 2]    │ 44 px segmented control
-│ ┌──────────────────────────────────┐ │
-│ │■ BANKNIFTY OCT 56500 PE  STOP RCH│ │ card = whole tap target
-│ │ LTP 182.40 · 3 s          -₹693  │ │ P&L largest text, with sign
-│ │ SL 184.00 · T1 246.00 · I-0412   │ │
-│ └──────────────────────────────────┘ │
-│ ┌──────────────────────────────────┐ │
-│ │▲ NIFTY 13th w OCT 25200 CE EARLY │ │
-│ │ LTP 131.60 · 3 s          +₹871  │ │
-│ └──────────────────────────────────┘ │
-├──────────────────────────────────────┤
-│ tap → full-screen case file: Back,   │
-│ the same steps (N/A steps hidden on  │
-│ the phone), then "Read-only over     │
-│ Wi-Fi: acknowledge / approve on the  │
-│ desk PC (HTTP 403 for remote writes)"│
-└──────────────────────────────────────┘
-```
-
-Phone rules: no horizontal scroll; My trades always the default tab; no write controls rendered (not merely disabled);
-the chart is a fixed 358x220 block that never captures a one-finger drag.
+Sticky strip with NIFTY and BANKNIFTY, Kite age, "Read-only (LAN) · this phone does not sound" and DEMO. The critical
+banner only while unacknowledged on the PC. Tabs My trades / Ideas / Watch with 44 px targets. Cards are tap targets;
+a card opens a full-screen case file with the same steps (N/A steps hidden), **Copy with the symbol** (the clipboard
+is not a write), and one line: "Acknowledge, Snooze, Approve and Reject are done on the desk PC; charts open there."
+No chart and no write control is rendered on the phone.
 
 ---
 
-## 6. The one-place flow (case file steps)
-
-The flow is the same for every row kind. For each kind, what each step shows:
+## 6. The one-place flow (case-file steps)
 
 | Step | Idea (to approve / waiting) | My trade linked to an idea | My trade, personal | Watch / pick / observed |
 |---|---|---|---|---|
-| **1 Alert** | "New idea to approve" (DECIDE); later events of the idea | the newest unacknowledged alert of the trade: type, time, count ×N, price, tier; Acknowledge; Snooze 5/15 (ACTION only) | same as linked | info line; no ack needed |
-| **2 Idea** | setup, side (BUY CE/PE), Kite name, entry condition in stop-limit words, underlying invalidation in points, horizon INTRADAY + exit-by, why (reasons, max 5), notification text (disclosure) | the linked idea, frozen as approved | N/A: "Personal trade; no MIA idea linked" (+ "matches MIA idea (not approved)" hint when the server sends one) | the watch levels / pick levels / signal family; "information only" |
-| **3 Evidence** | risk-gate checks with value vs limit (PASS / FAIL / UNAVAILABLE), backtest gate (n, after-cost result, interval, modelled or real), liquidity, event flag, Insight context | the same, "as at approval" | N/A: "No gate ran: you took this trade yourself" | N/A or "selection rule UNPROVEN" |
-| **4 Risk and size** | 1-lot risk to the rule stop, capital for 1 lot, lots that fit the per-trade amount (advisory), break-even hit rate for the R:R | risk at the **current** stop for the lots held; entry sizing is **not** shown on an open trade (fixes "HOLD + SKIP SIZE") | risk at the user's stop, or UNKNOWN "no stop set" | N/A |
-| **5 Decision** | Approve / Reject (click only); HELD: "Approve anyway (write a reason)"; BLOCKED: "Cannot be approved: <reason>. No override."; TEST: never approvable | "Approved by you HH:MM (recorded only)" | N/A: nothing to approve | **No Approve / Reject**: "information only / observe-only" |
-| **6 My trade** | waiting: "Not entered" + I took this / Skip; Copy Kite symbol | fills (price × qty, time), LTP with age, P&L with basis (fills, gross / net after charges), current stop (rule or trailed, marked), targets, SL-to-T1 bar, early-exit warning, exit-by countdown | same | N/A |
-| **7 Outcome** | after close: paper outcome (T1 before stop / stop first / expired) from Session outcomes | OPEN until closed; then exit reason, R, net ₹ after charges, MAE/MFE | same | RUNNING → 1R / 1.5R / STOP / TIME_EXIT; folded into evening outcomes |
+| 1 Alert | "new idea to approve" (DECIDE), age | newest unacknowledged alert: type, time, ×N, price, tier; on a stop: slip past the stop in points and ₹, trade R if exited now, quantity to exit, "exit is your limit order in Kite (no SL-M on options, 05 section 3)"; Acknowledge; Snooze 5 / 15 (ACTION only) | same | info line |
+| 2 Idea | setup; entry condition as trigger and limit; stop, T1, T2 each in points, ₹ per lot and R; live premium vs trigger with its age; underlying invalidation in points; expiry and time left | the linked idea as approved | N/A ("matches MIA idea (not approved)" hint when sent) | levels; information only |
+| 3 Evidence | quality checks with value vs limit: ban list and its date, session, expiry (trading days), bid/ask, spread in ₹ per lot and %, volume and OI in lots (gate floors in contracts, labelled), premium vs entry vs the chase limit, R:R to T2 (shown, not blocking); backtest n, after-cost trade R and interval; badge "CHECKS PASS · NO EDGE" | as at approval | N/A | N/A or "selection rule UNPROVEN" |
+| 4 Risk and size | 1R from config; 1 lot to stop in ₹ and R; lots by risk / by capital cap / fits; round-trip charges; break-even hit rate after costs; **what you already hold** (opposite or correlated) | risk at the current stop for the lots held; no entry sizing on an open trade | risk at your stop, or UNKNOWN | N/A |
+| 5 Decision | Approve / Reject (click only); BLOCK on an overridable check: "Approve with a written reason (10+ characters)"; BLOCKED (ban, expiry, session, void levels, illiquid, no quote): "Cannot be approved. No override."; TEST: never | "approved by you HH:MM (recorded only)" | N/A | none: information only |
+| 6 My trade | waiting: "not entered", I took this / Skip | fills, LTP with Kite age, P&L with basis, points and trade R; current stop (rule, yours, or "idea stop (not yours)" for an unlinked fill on an approved contract); T1/T2 in ₹; time left; early-exit warning; **facts** (section 12) | same | N/A |
+| 7 Outcome | paper outcome after the close | exit reason, trade R gross and net, net ₹ after charges, MAE/MFE, what price did after the exit, rules kept or broken, alert-to-fill time | same | RUNNING → 1R / 1.5R / STOP / TIME_EXIT |
 
-Data per step (all existing endpoints; no new backend is required for v1):
-
-| Step | Source | Loaded |
-|---|---|---|
-| list rows | `/monitor?mode=live` (active, waiting, alerts, closed_today, alerts_policy, alert_stats, version), `/inbox?mode=live&view=queue`, `/picks`, `/observed-signals`, `/premarket-plan` | polled (section 11) |
-| 1 Alert | `/monitor` `alerts[]` (tier stamped server-side, `alert_budget.tier_of`), `/alerts/acks` | with the list |
-| 2-5 | inbox summary row (levels, risk_gate, backtest_gate, sizing, liquidity, contract_state) + `GET /ideas/{id}` for reasons, events, notification text | summary with the list; idea detail **on selection**, cached by `(idea_id, version)` |
-| 3 context | `/market-context` (`context-panel.js`) | on selection, 30 s while selected |
-| 6 | `/monitor` `active[]` (Tracker fills basis, `early_exit`, `link`) | with the list |
-| 7 | `/session-outcomes?date=` | on selection of a Done row and after the close |
-| chart | `/ideas/{id}/chart`, `/watch/chart?instrument_token=` | on selection; one instance, `setData` |
+Data per step: `/monitor` (active, waiting, alerts, closed_today, version), `/inbox?view=queue` summary rows (levels,
+risk_gate, backtest_gate, sizing, liquidity with `volume_lots` / `oi_lots`, contract_state), `GET /ideas/{id}` on
+selection (cached by `(idea_id, version)`), `/market-context` for the selected row, `/session-outcomes` for Done rows,
+and the chart endpoints **only when the drawer opens**.
 
 ---
 
-## 7. State model
+## 7. The money layer
 
-### 7.1 Idea (`idea_id`; inbox status + lifecycle events)
+### 7.1 Two kinds of R, always labelled
 
-| State (code) | Lane | Row chip | Tier of the change | Case file | Actions |
-|---|---|---|---|---|---|
-| WATCHLIST, APPROACHING | Watching (Approaching group) | WATCH / "0.4% to trigger" | Info | steps 1-2, distance to trigger | none |
-| IDEA, inbox PENDING, gates PASS | To approve | DECIDE | Needs decision (highlight, no sound) | 1-5 filled; 5 current | Approve, Reject |
-| PENDING, gate HELD (backtest/advisory) | To approve | HELD | Needs decision | 3 amber with the failed check | Approve anyway (written reason), Reject |
-| PENDING, gate UNAVAILABLE (a check could not run) | To approve | UNAVAILABLE | Needs decision | 3 says which check did not run; verdict is not PASS | Approve anyway (written reason), Reject |
-| PENDING, BLOCKED (fo_ban, LIQUIDITY_THIN, LIQUIDITY_NO_QUOTE, INVALID_LEVELS) | To approve | BLOCKED | Info | 3 red with value vs limit | none ("No override") |
-| TEST row (replay) | To approve, only while TEST data is on | TEST (hatched) | never interrupts | banner "TEST DATA" | none, never approvable |
-| APPROVED → link WAITING_ENTRY | Approved waiting | WAITING + lapse time | Info | 5 done; 6 "Not entered" | I took this, Skip |
-| ENTERED (link to a position) | leaves Waiting; appears as the `idea I-xxxx` tag on the My trades row | — | Info | steps 2-5 frozen "as at approval" | — |
-| ACTIVATED → TARGET_n_HIT / STOP_TRAILED / STOP_TO_COST (held) | My trades | T1 HIT / TRAILED | Action | 6 updates; event line | Ack, Snooze |
-| STOP_HIT / TRAILING_STOP_HIT / LIMIT_LOSS_EXIT (held) | My trades | STOP REACHED | Critical | 1 current, red | Acknowledge |
-| TIME_EXIT / EXPIRY_EXIT (held) | My trades | TIME EXIT | Action today (proposed Critical, Q3) | 6 shows exit-by | Ack |
-| CLOSED | My trades greyed 60 s (`closed_linger_seconds`) → Done today | CLOSED + P&L | Info | 7 filled | — |
-| REJECTED / SKIPPED / LAPSED / EXPIRED / INVALID contract | Done today | REJECTED / SKIPPED / LAPSED (+reason) | Info | 5 says by whom / why | — |
-| Paper path of an idea never approved | not on the desk lanes after it lapses | — | never interrupts | Review → Session outcomes | — |
+- **Account R** = rupees ÷ 1R. 1R comes from `risk_budget.yaml`: `risk_pct: 2.0` × reference equity
+  `manual_rupees: 300000` = **Rs 6,000**. Used for sizing, open risk and the day figures. Shown as "0.24 R (acct)".
+- **Trade R** = result ÷ this trade's own planned risk (entry minus stop), the Tracker's `r_multiple`. Used for
+  outcomes and "R so far". Shown as "trade R -1.07". It needs a stop at entry; otherwise "R unknown", never guessed.
 
-### 7.2 My trade (`position_id`, from Kite fills via the Tracker)
+### 7.2 Sizing (information only, D-006)
 
-| State | Row chip | Tier | Notes |
-|---|---|---|---|
-| OPEN, stop set | HOLD (or the Tracker verdict) | — | LTP + age, P&L (fills basis), SL-to-T1 bar |
-| OPEN, no stop set | NO STOP | Info (amber text) | risk step UNKNOWN; "Set my stop" link to Personal trades |
-| STOP_NEAR | STOP NEAR | Action | escalates in place to STOP REACHED; never a second row |
-| EARLY_EXIT_WARNING (T-331) | EARLY EXIT | Action | "Review the position; not a stop." + cause + R so far |
-| TARGET_n_HIT | T1 HIT | Action | "Plan rule: T1 reached at HH:MM (price then x). Your decision." |
-| STOP REACHED | STOP REACHED | Critical | banner + sound; "your decision; MarketMind places no orders" |
-| QUOTE STALE (open) | age in amber | Action; Critical past the limit while open (trader review #3; Q3) | never green; suppressed outside the F&O session |
-| CONTRACT INVALID (held) | CONTRACT? | Critical | still shown: the user holds it |
-| CLOSING → CLOSED | CLOSED +₹x (basis) | Info | grey 60 s then Done today |
-| Tracker unreachable | — | strip amber | last rows kept, amber frame, "positions unknown since HH:MM" |
+`lots that fit = min(floor(1R ÷ risk per lot), floor(capital cap ÷ premium per lot))`, with the capital cap
+`max_capital_per_trade_pct: 4` × Rs 3,00,000 = **Rs 12,000**. Both inputs and the source are named in step 4. The
+retired Rs 1,500 / Rs 2,500 amounts never appear: `guardrails.yaml` has `enabled: false`. Guardrail lines and
+LIMIT_LOSS_EXIT appear only when that file is enabled, and are labelled advisory. The strip shows **Day P&L** (realised net · open gross) and **Open risk to stops** (Σ(LTP − stop) × qty, in ₹ and R, with
+"N trades without a stop").
 
-### 7.3 Alert (belongs to exactly one row)
+### 7.3 Levels, chase and liquidity
 
-NEW → GROUPED ×N (same row + type within `grouping.window_seconds` = 300) → ACKED (hollow glyph; the row keeps its
-state) / SNOOZED (Action only, 5 or 15 min, chip shows the end time) → CLEARED (condition ended, logged). An acked
-CRITICAL re-arms only if it gets materially worse or recurs. New-idea alerts beyond the user's daily cap fold into a
-"+N more today (cap reached)" line at the bottom of To approve; alerts about the user's own trades are never capped.
-Every transition is recorded in the alert history (SHOWN / COLLAPSED / CAPPED / ACKED / SNOOZED).
+- Every level is written as `price · ±points · ±₹/lot · R`. For example: `SL 25.40 · -5.80 pts · -₹1,450/lot · 0.24 R`
+  and `T2 43.40 · +12.20 pts · +₹3,050/lot · 0.51 R · 2.10 x risk`.
+- Idea rows show `now 30.10 (-3.5%) · 3 s`. A **CHASE +x%** chip appears when the ask is above entry by more than
+  `risk.yaml entry.max_premium_chase_percent` (10, UNVALIDATED). This is the existing `premium_chase` gate check,
+  which is overridable with a written reason.
+- Liquidity: bid / ask, spread in ₹ per lot and %, against `max_bid_ask_spread_percent: 2.0`; volume and OI in lots.
+  The gate floors `min_option_volume: 100` / `min_option_oi: 500` are in contracts and are labelled as such (T-345).
+- R:R is measured to T2 (`rr_basis: t2`, `min_risk_reward: 1.5`) and is in `non_blocking_checks`: it is shown, never PASS/FAIL.
+- Break-even hit rate is shown **after costs**: `(risk + costs) ÷ (risk + reward)`.
 
-### 7.4 Watch, pick, observed signal
+### 7.4 Arithmetic of the DEMO figures (checked)
 
-WATCHING → TRIGGERED → RUNNING → 1R / 1.5R / STOP / TIME_EXIT → CLOSED (evening outcomes). Never approvable, never a
-sound, never a Telegram message (T-269, T-327, T-333).
-
-The prototype's `States.dc.html` draws these four lifecycles.
+| Row | Check |
+|---|---|
+| P1 BANKNIFTY 56500 PE, 1 lot 30 | (182.40 − 205.50) × 30 = −693; stop risk 21.50 × 30 = 645 = 0.11 R; trade R −23.10 ÷ 21.50 = −1.07; slip 1.60 × 30 = 48; T1 40.50 × 30 = 1,215; T2 64.50 × 30 = 1,935, R:R T2 3.00; by risk ⌊6,000 ÷ 645⌋ = 9; by cap ⌊12,000 ÷ 6,165⌋ = 1 |
+| P2 NIFTY 25200 CE, 65 | 13.40 × 65 = 871; trade R 13.40 ÷ 14.20 = 0.94; risk 923 = 0.15 R; by cap ⌊12,000 ÷ 7,683⌋ = 1 |
+| A1 RELIANCE 1420 CE, lot 250 (illustrative) | 5.80 × 250 = 1,450 = 0.24 R; T1 9.40 → 2,350, 1.62; T2 12.20 → 3,050, 2.10; spread 0.10 × 250 = 25 (0.33%); by risk 4, by cap ⌊12,000 ÷ 7,800⌋ = 1; break-even (1,450 + 60) ÷ (1,450 + 2,350) = 39.7% |
+| A2 HDFCBANK 1000 PE, lot 550 (illustrative) | ask 16.70 vs 14.80 = +12.8% > 10 → CHASE; at the ask 4.80 × 550 = 2,640 = 0.44 R |
+| W1 NIFTY 25300 CE | risk 16 × 65 = 1,040 = 0.17 R; T1 22 → 1,430 (1.38); T2 28 → 1,820 (1.75); now 92.40 vs 96.00 = −3.8% |
+| D1 NIFTY 25050 PE | gross 17.55 × 65 = 1,140.75; charges 40 + STT 9.58 + NSE 4.14 + SEBI 0.01 + stamp 0.16 + GST 7.95 = 61.84; net 1,078.91; trade R 2.01 gross, 1,078.91 ÷ 568.75 = 1.90 net |
+| D3 NIFTY 25150 CE | gross −20.80 × 65 = −1,352; charges 58.87; net −1,410.87 = −1.36 trade R; slip 4.80 × 65 = 312 |
+| Strip | realised net 1,078.91 − 1,410.87 = −331.96; open gross −693 + 871 + 179 = +357; open risk to stops: P2 (131.60 − 104.00) × 65 = 1,794 = 0.30 R, P1 already past its stop, P3 no stop |
 
 ---
 
-## 8. Alert tiers and interruption rules
+## 8. State model
 
-Tier membership stays in `config/alerts.yaml` (server-stamped `tier`); the client fallback (`ideas-view.js:1984`) stays
-"fail towards visibility".
+### 8.1 Idea
 
-| Tier | Glyph | Events (today's config) | Presentation | Sound | Grouping / cap / snooze |
-|---|---|---|---|---|---|
-| **Critical** | filled square, red | on a **held** trade: STOP_HIT, TRAILING_STOP_HIT, LIMIT_LOSS_EXIT, DAILY_LIMIT_REACHED. Proposed (Q3): TIME_EXIT / EXPIRY_EXIT on held, feed stale beyond the limit while a trade is open, held contract invalid | banner line (max 3, then "+N"), row glyph + chip, tab title `(n)`, row pulse ≤ 3 flashes/s for ≤ 5 s then static (WCAG 2.3.1) | two-tone, at most one per `sound.min_gap_seconds` (60); only if sound is on; a visible "Sound off" pill in the strip while a trade is open | never grouped, never capped, never snoozed |
-| **Action** | triangle, amber | on a held trade: TARGET_n_HIT, TRAIL_MOVED / STOP_TRAILED / STOP_TO_COST, STOP_NEAR, EARLY_EXIT_WARNING | row chip, quiet dot in the tab title, event line | none (unchanged; `04-ui-ux.md` 6.1 proposed a chime: not adopted) | grouped ×N in 300 s; snooze 5/15 min; never capped for own trades |
-| **Needs decision** | diamond, blue | a new idea in To approve; an approved idea's lapse in 5 min | row highlight once (2 s), lane count | none | display cap 7 rows + "+N more"; user daily cap folds older ones |
-| **Info** | hollow circle, grey | everything else: opened/closed notices, engine/scanner/batch notices, idea lifecycle notes, picks, observed signals, lapses | row only; Info filter | none | collapsed by filter |
+| State | Lane | Chip | Tier | Actions |
+|---|---|---|---|---|
+| WATCHLIST, APPROACHING | Watching | WATCH / distance | Info | none |
+| IDEA PENDING, checks PASS | To approve | DECIDE | Needs decision | Approve, Reject |
+| PENDING, ask past the chase limit | To approve | CHASE +x% | Needs decision | Approve with a written reason, Reject |
+| PENDING, a check UNAVAILABLE (for example the ban list not loaded) | To approve | UNAVAILABLE | Needs decision | Approve with a written reason, Reject |
+| PENDING, BLOCKED (fo_ban, expiry, market_session, quote_vs_levels, LIQUIDITY_THIN/NO_QUOTE, INVALID_LEVELS) | To approve | BLOCKED | Info | none: "No override" |
+| Backtest verdict HOLD, gate in shadow mode (committed) | stays where it is | `backtest: HOLD (shadow)` tag | none | unchanged |
+| Backtest HOLD with the gate in enforce mode (future) | Watching → "Held by backtest gate" | HELD | Info | none: `allow_override: false` |
+| TEST row | To approve, TEST only | TEST, hatched | never interrupts | none |
+| APPROVED → WAITING_ENTRY | Approved, waiting | WAITING + lapse time | Info | I took this, Skip |
+| ENTERED | becomes the idea tag on the My trades row | — | Info | — |
+| TARGET_n_HIT, STOP_TRAILED, STOP_TO_COST (held) | My trades | T1 HIT / TRAILED | Action | Ack, Snooze |
+| STOP_HIT, TRAILING_STOP_HIT (held) | My trades | STOP REACHED | Critical | Acknowledge |
+| TIME_EXIT, EXPIRY_EXIT (held) | My trades | TIME EXIT / EXPIRES TODAY | **Critical** (settled by the review) | Acknowledge |
+| CLOSED | grey 60 s, then Done today | CLOSED + net | Info | — |
+| REJECTED, SKIPPED, LAPSED, EXPIRED, INVALID | Done today | with the reason | Info | — |
 
-Interruption rules:
-- **Opening quiet window** 09:15-09:30 (`risk.yaml opening_session_no_trade_minutes`): Needs-decision and Info arrive
-  silently; Critical on held trades is unaffected.
-- **Flood mode** (`alerts.yaml load.flood_threshold`, > 10 per 10 min): Action rows show grouped by type; Critical is
-  unaffected; the strip load pill turns amber/red.
-- **Never**: an alert moves a row, changes the selection, opens or closes a panel, switches a tab or mode. TEST data,
-  AI text, picks, observed signals and paper outcomes never interrupt.
-- **Show** in the banner is the only way an alert changes the selection, and it needs a click.
-- Interrupt budget (from `04-ui-ux.md` 6.3): ≤ 6 interrupting alerts per hour, action limit 12; reported in the evening
-  alert-load section.
+### 8.2 My trade
+
+OPEN → STOP NEAR (Action) → EARLY EXIT (Action, "review, not a stop") → T1 HIT (Action) → STOP REACHED (Critical) →
+CLOSING (grey 60 s) → CLOSED. Attributes: NO STOP (risk UNKNOWN), QUOTE STALE (section 9.1), CONTRACT INVALID
+(Critical, still shown), LINKED (idea tag), "idea stop (not yours)" for an unlinked fill on an approved contract.
+
+### 8.3 Alert (belongs to one row)
+
+NEW → GROUPED ×N (300 s) → ACKED (hollow mark; the state stays) / SNOOZED (Action only) → CLEARED. An acked CRITICAL
+re-arms only if it gets materially worse or recurs. New-idea alerts beyond the daily cap fold into a line at the
+bottom of To approve. Own-trade alerts are never capped.
+
+### 8.4 Watch, pick, observed
+
+WATCHING → TRIGGERED → RUNNING → 1R / 1.5R / STOP / TIME_EXIT → CLOSED. Never approvable and never a sound.
 
 ---
 
-## 9. Keyboard flow
+## 9. Alert tiers and interruption rules
 
-Focus starts in the list. Keys work when focus is in the list or the case file and not in a text field.
+| Tier | Mark | Events | Presentation | Sound |
+|---|---|---|---|---|
+| Critical | filled square | on a held trade: STOP_HIT, TRAILING_STOP_HIT, TIME_EXIT, EXPIRY_EXIT, contract invalid; Kite stale past the critical limit while a trade is open; DAILY_LIMIT_REACHED and LIMIT_LOSS_EXIT **only when `guardrails.yaml` is enabled**, labelled advisory | banner (max 3 + "+N"), row chip, tab title `(n)`, at most 3 flashes/s for 5 s, then static | two-tone; at most one per `sound.min_gap_seconds` (60) |
+| Action | triangle | held: TARGET_n_HIT, TRAIL_MOVED/STOP_TRAILED/STOP_TO_COST, STOP_NEAR, EARLY_EXIT_WARNING | row chip, quiet dot | none |
+| Needs decision | diamond | new idea to approve; a waiting idea lapsing in 5 min | highlight once, lane count | none (Q2) |
+| Info | hollow circle | everything else | row only | none |
+
+Rules: the opening quiet window (09:15-09:30) silences Needs-decision and Info. Flood mode (> 10 per 10 min) groups
+Action alerts by type. An alert never moves a row, changes the selection, opens a panel or switches a tab; "Show" in
+the banner is the only exception, and it needs a click. TEST data, AI text, picks, observed signals and paper outcomes
+never interrupt. The interrupt budget is ≤ 6 per hour, with the action limit at 12 (`04-ui-ux.md` 6.3).
+
+### 9.1 Stale data, defined from config
+
+- **Kite stale** when the quote age exceeds `ideas.yaml monitoring.quote_stale_seconds` (120 s today). The strip
+  pill turns amber. LTP and P&L are greyed "as of 11:41:10". Step 6 says "stop and target alerts paused". The banner
+  slot shows the amber line.
+- **CRITICAL** while a trade is open once the age exceeds `alerts.yaml stale.critical_after_seconds`. This is a new
+  key whose default is the same 120 s, so no new number is invented. One sound. The value is open question 3.
+- **Insight age** is separate (`STALE_AFTER_SECONDS` 120 on the page, `market_context.yaml stale_after_seconds` 180).
+  A stale Insight greys the context card only and never raises an alert.
+- Outside the F&O session, nothing is flagged stale.
+
+### 9.2 Expiry day and the last hour
+
+On an expiring contract the row line 2 reads `EXPIRES TODAY · plan exit 15:15 · 5 min`. The tooltip adds "Zerodha
+MIS square-off 15:26 (Zerodha support, read 6 Oct 2026) · F&O close 15:40". No fresh entry on the expiring series
+(`min_days_to_expiry: 1`). From 15:15, NIFTY and BANKNIFTY spot in the strip are greyed "frozen: closing auction",
+and every "underlying invalid if" line and every spot-based value reads UNAVAILABLE until 15:35. Option premiums stay live.
+
+---
+
+## 10. Keyboard
 
 | Key | Action |
 |---|---|
-| `j` / `↓`, `k` / `↑` | next / previous row across lanes (skips collapsed lanes) |
-| `Enter` | move focus into the case file (step 1); `Tab` walks the step actions |
-| `Esc` | from the case file: back to the list; in the list: clear the filter; closes the chart overlay |
-| `a` | acknowledge the selected row's Critical or Action alert |
-| `Shift+A` | acknowledge all Action alerts (never Critical; those are one by one) |
-| `s` | snooze the selected Action alert 15 min (`s` twice within 2 s: 5 min); does nothing on Critical |
-| `c` | copy the Kite trading symbol of the selection |
-| `g` then `1`..`5` | jump to lane 1-5 |
-| `f` | cycle the tier filter; `1`..`4` with the chart focused: timeframe |
-| `F` | chart full screen |
-| `?` | shortcut sheet |
+| `j` / `↓`, `k` / `↑` | next / previous row |
+| `Enter` | focus the case file; `Tab` walks the step actions |
+| `Esc` | close the chart drawer, else leave the case file, else clear the filter |
+| `a` | acknowledge the selected Critical or Action alert |
+| `Shift+A` | acknowledge all Action alerts (Critical one by one) |
+| `s` | snooze the selected Action alert 15 min (5 min is a button only) |
+| `c` | copy the Kite symbol |
+| `F` | open the chart drawer of the selected row |
+| `t` | cycle the tier filter (moved off `f`: a missed Shift must never hide rows) |
+| `g` then `1`..`5` | jump to a lane |
+| `?` | shortcut sheet and glossary |
 
-**No key approves or rejects** (error prevention, `04-ui-ux.md` section 5). Approve and Reject are buttons in step 5,
-and Approve anyway needs a typed reason (the server checks it too).
+No key approves or rejects.
 
 ---
 
-## 10. Empty, stale, unavailable, TEST and phase states
+## 11. Empty, stale, unavailable, TEST and phase states
 
-| State | Strip | Banner slot | List / case file wording |
+| State | Strip | Banner | Wording |
 |---|---|---|---|
-| Pre-open, nothing yet | PRE-OPEN · opens in 23 min | — | My trades: "No open trades." To approve: "Ideas start after 09:30." Today's plan selected |
-| In session, quiet | IN SESSION | — | lanes keep their headers; "Nothing needs you." |
-| Opening window | IN SESSION · opening window | info line until 09:30 | new ideas counted, not highlighted |
-| Feed stale, trades open | Feed STALE · last quote HH:MM:SS (52 s) | **amber** "Prices 52 s old: stops and targets are not watched" | LTP age amber; CRITICAL past the limit (Q3) |
-| Gate check unavailable | — | — | step 3 "UNAVAILABLE: ban list not loaded"; verdict never PASS; chip UNAVAILABLE |
-| Tracker unreachable | Positions UNKNOWN since HH:MM | amber | last rows kept with an amber frame; never "no positions" |
-| Monitor unavailable | Orchestrator not answering · retry in 15 s | red | "Approval queue unavailable. No approval status is inferred." |
-| Kite session expired | Zerodha: expired since HH:MM | amber on the live machine; none on the dev machine | prices "—" with reason; P&L never shown as 0 |
-| TEST data on | TEST data pill pressed | hatched "TEST DATA · replay of DD Mon" | TEST rows hatched in To approve; never approvable; live lanes unchanged |
-| Simulated / demo | DEMO / SIMULATED pill | hatched | every number labelled; never in live totals |
-| Last 30 min | IN SESSION · flat by 15:15 (plan) · 23 min | — | each open trade "exit by 15:15 · 23 min"; To approve "closed for new entries after 14:45" |
-| Market closed / holiday | CLOSED · last prices 15:30 | one line for 10 s on the change | To approve frozen; Done today expanded; step 7 filled |
-| Phone / LAN | Read-only (LAN) | — | no write controls; one line saying where to act |
-
-All times above are read from the session schedule and `risk.yaml`, never literals in the UI (T-360).
+| Pre-open | PRE-OPEN 09:08 · opens 09:15 · Kite logged in 08:52 · ban list 07 Oct | — | "Ideas start after 09:30"; Today's plan selected, with gap, VIX, ban-list date and count, events, expiries and holiday shifts |
+| In session, quiet | Kite 2 s · Insight 3 s | — | "Nothing needs you." |
+| Opening window | opening window | info line to 09:30 | ideas counted with their age |
+| Kite stale with trades open | Kite STALE 2 min 10 s · Insight 4 s | amber | P&L "as of 11:41:10"; stop alerts paused |
+| Check unavailable | — | — | "UNAVAILABLE: ban list not loaded"; never PASS; written-reason approve |
+| Tracker unreachable | Positions UNKNOWN since HH:MM | amber | last rows with an amber frame; never "no positions" |
+| Monitor unavailable | Orchestrator not answering | red | "No approval status is inferred." The client iframe shows "Orchestrator unreachable" instead of a blank frame |
+| Kite session expired | Zerodha: expired since HH:MM | amber on the live machine | prices "—" with the reason |
+| TEST data | TEST pressed | hatched | TEST rows hatched and never approvable |
+| Last hour | plan exit 15:15 · F&O close 15:40 | — | "No new entries after 14:45" |
+| Expiry Tuesday 15:20 | EXPIRY DAY · spot frozen | amber | section 9.2 |
+| Market closed | CLOSED · F&O closed 15:40 | 10 s line | To approve frozen; Outcome filled |
+| Phone | Read-only (LAN) · does not sound | — | no write controls; Copy works |
 
 ---
 
-## 11. Honest wording (T-363, trader review section 2)
+## 12. Discipline facts (plain, silent, never blocking)
 
-| Never on the desk | Use instead |
+The desk makes the disciplined action easy by stating facts where the decision is made. A fact line has no colour of
+its own, makes no sound and raises no alert (D-006). The Tracker data already exists (fills, user stops, analytics behaviour checks):
+
+| Failure mode | Fact shown | Where |
+|---|---|---|
+| FOMO / chasing | `now 16.70 (+12.8%) · CHASE` (the existing gate check) | idea row and step 3 |
+| Moving the stop away | "your stop moved 108.00 → 104.00 at 11:30 (away from price)" | step 6, events, review |
+| Averaging down | "added 1 lot at 180.10 at trade R −0.9" | step 6, events, review |
+| Revenge / over-trading | "trade 4 of today · last loss closed 09:52 (1 h 50 m ago)" | step 6 |
+| Correlated or opposite exposure | "you hold BANKNIFTY OCT 56500 PE (opposite direction, correlated index)" | step 4 of a new idea |
+| Ignoring stale data | greyed "as of", paused stop alerts | everywhere a price shows |
+| Alert fatigue | tiers, grouping, cap; the load pill | strip, list |
+
+Step 7 counts these facts for the review: "2 rules broken: chase limit, stop".
+
+---
+
+## 13. Teaching the user
+
+One consistent system for the desk, Personal trades and Market insight. It builds on the T-340 coach
+(`coach-content.json`, Learn mode, tour).
+
+| Pattern | What | Rules |
+|---|---|---|
+| "Why am I seeing this?" | one plain sentence on every alert, state chip, verdict and step, built from the rule that produced it with its config key, plus "Learn more" | opens on click, hover or focus; Esc closes; non-modal; never covers an action button |
+| Glossary | dotted underline on a term, plus "Terms in this case" chips in Learn mode. Each card gives a plain meaning (≤ 2 sentences), "In MarketMind" (how the product uses it, with live config values), an example with the trader's own numbers, and the source | terms: trade R and account R, stop and trail, 1R and the capital cap, approval vs acknowledge, SHADOW, UNAVAILABLE and fail-closed, early-exit warning, rule match (unproven), alert tiers, stop-limit entry, chase limit, OI build-up, PCR window, IV, ATM ±2 |
+| Tour | 4-5 non-modal steps per page, Skip on every step, replay from `?` | offered once per page version outside market hours; never starts by itself 09:15-15:40 |
+| Learn mode | ON adds one explanation line per step and the glossary chips; OFF is compact | at 09:15 with Learn ON, a one-line offer to switch; never automatic, never modal; learn lines have reserved space, so toggling moves no row or button |
+| After the close | "Outcome and what to learn" on every closed trade: rules kept or broken (stop at entry, entry window, chase limit, exit at the stop, exit before 15:15), alert time vs your fill, trade R gross and net, MAE/MFE, what price did after the exit, and one "to learn" line naming the broken rule | "From your own rules and fills, not advice"; no generic tips |
+
+Content: one versioned file shared by both apps (proposed `mia/config/teach-content.yaml`, superseding
+`coach-content.json`). Each entry carries `source` (DECISIONS id, config key, review section). Numbers are templated
+from live config. A test checks that every source exists, and the T-363 grep covers teaching text.
+
+---
+
+## 14. Honest wording
+
+| Never on the desk | Instead |
 |---|---|
-| "Enter the trade now", "TRADE ACTIVATED", "OPTION BUY CONFIRMED" | "Entry condition met: premium above 96.00. Your decision." / "Idea triggered (rule match)" |
-| "STRONG BUY", "AI TOP PICK", "certainty %", "Confidence", "validated", "Potential returns" | "RULE-MATCH (UNPROVEN)" + backtest n, after-cost R and its interval, modelled or real |
-| "If you buy: X above ₹Y (limit)", "use LIMIT orders" | "Only if the premium trades above Y (stop-limit: trigger Y, limit Y + buffer)" |
-| "Invalidation: NIFTY below ₹22,700" | "NIFTY below 22,700 (points)"; ₹ only for premiums and rupee amounts |
-| "HOLD" with "SKIP SIZE · 0 lots fit" on an open trade | entry sizing hidden on open trades; "Risk at current stop ₹x" |
-| "acting on every warning lost R in MIA's study" as the headline | "Review the position; this is not a stop." (study link in the coach) |
-| "Book partial profit at the current price ₹X" | "Plan rule: T1 reached at 11:05 (price then 140.10). Your decision." |
-| green STALE banner with NOTE | amber "Prices N s old: stops and targets are not watched" |
-| "Flash Trade (0-10 days)", CONVERTED "continues as Short Term" on the live desk | "INTRADAY · exit by 15:15 (plan)"; positional cards labelled "POSITIONAL, not intraday" and off by default |
-| "Approve" alone | "Approve (recorded only; nothing is ordered)" in the tooltip and step 5 note |
-| P&L without basis; unknown as 0 | "-₹693 (fills, gross)", "net after charges ₹x"; "UNKNOWN: <reason>" |
-| "Buy" / "Sell" buttons | "Copy Kite symbol" and "Open Kite (you place the order)"; no order ticket is pre-filled (05 trading-domain section 12) |
-
-A grep test (T-363) keeps the banned strings out of `mia/orchestrator/dashboard/*.js` and `mia/orchestrator/dashboard/coach-content.json`.
+| "Enter the trade now", "TRADE ACTIVATED", "OPTION BUY CONFIRMED" | "Entry condition met: trigger 96.00. Your decision." |
+| STRONG BUY, AI TOP PICK, certainty %, Confidence, validated, Potential returns | RULE-MATCH (UNPROVEN) + backtest n, after-cost trade R and its interval |
+| "If you buy: X above ₹Y (limit)", "use LIMIT orders" | "Entry condition: trigger 31.20, limit 31.50 (stop-limit)" |
+| "Invalidation: NIFTY below ₹22,700" | "NIFTY below 22,700 (points)" |
+| "GATE PASS" | "CHECKS PASS · NO EDGE" (quality is not a good trade) |
+| R:R without rupees | every level in points, ₹ per lot and R |
+| "Risk used ₹693 / ₹2,500" | "Day P&L -₹331.96 net · +₹357 open" and "Open risk ₹1,794 = 0.30 R" |
+| "acting on every warning lost R" as the early-exit headline | "Review the position; this is not a stop." |
+| "Approve anyway" on a backtest HOLD | backtest verdict shown honestly (shadow); written reason only for an overridable BLOCK or UNAVAILABLE |
+| green STALE banner | amber "as of HH:MM:SS · stop alerts paused" |
+| "Buy" / "Sell" buttons | "Copy Kite symbol" (symbol printed) and "Open Kite (you place the order)"; no ticket is pre-filled |
 
 ---
 
-## 12. Performance budget
-
-Keeps T-260..T-262: decisions are server-side every 30 s, history by SSE, hidden tabs stop polling, list payloads are
-summaries.
+## 15. Performance budget
 
 | Item | Budget | How |
 |---|---|---|
-| Polling | **one** poll per source, each pausing while `document.hidden` or the Desk is not the active view | a small `desk-bus.js` owns timers; `alerts-fx.js` subscribes to the bus instead of its own `/monitor` poll; `alert-acks.js`, `engine-strip.js`, `option-alerts.js` get the hidden check |
-| Cadence | `/monitor` at `monitoring.poll_seconds` (≥ 5 s, today 15 s); `/inbox` queue with it; picks / observed 10 s; plan 60 s; context 30 s only for the selected row; acks 15 s; clock 1 s (text only) | existing config; nothing faster than today |
-| Unchanged poll | **zero DOM writes** except age labels | `/monitor` `version` hash (exists) |
-| Payload | `/monitor` ≤ 60 KB gzipped with 10 trades + 50 alerts; list rows are summaries (no events arrays except the newest); idle page < 2 MB/min (T-262 acceptance) | detail only from `/ideas/{id}` on selection |
-| Poll diff and patch | ≤ 4 ms scripting for 100 rows on the 1366 laptop | keyed `Map` of rows; text set only when changed (`setText`) |
-| Layout stability | CLS = 0 during polls | fixed 52 px rows; chips and metrics in reserved slots; lane headers persistent; inserts held while the pointer is over the list ("N new ▲" pill) |
-| Selection | case file shows cached data ≤ 100 ms; fresh detail ≤ 600 ms p95 on LAN | cache by `(id, version)`; prefetch `j`/`k` neighbours on idle |
-| Chart | one chart instance on the desk (four only in the 2x2 overlay); `setData` on selection, never destroy/create; closed candles + last price line | existing `MIA_CHART.create` (T-254) |
-| Long lists | virtualise any lane above 60 rows (Done today, Watching on busy days); DOM ≤ 3,000 nodes | windowed rendering with fixed row height |
-| Effects | ≤ 3 flashes/s, ≤ 5 s, then static; `prefers-reduced-motion` = outline only | `alerts-fx.js` rules kept |
-| Timers to remove | tour placement every 400 ms (`dashboard.js:749`), decorate every 2 s (`alert-acks.js:200`) | run on events (resize, render) instead |
+| Polling | one poll per source; paused while hidden or off the Desk | `desk-bus.js`; `alerts-fx.js` subscribes; hidden checks added to `alert-acks.js`, `engine-strip.js`, `option-alerts.js` |
+| Cadence | `/monitor` at `monitoring.poll_seconds` (≥ 5 s); picks and observed 10 s; plan 60 s; context 30 s for the selected row only | config |
+| Unchanged poll | zero DOM writes except ages | `/monitor` version hash |
+| Payload | `/monitor` ≤ 60 KB gzipped; list rows are summaries; idle page < 2 MB/min | T-262 |
+| Patch | ≤ 4 ms scripting per poll for 100 rows on the laptop | keyed Map, `setText` |
+| Layout | CLS 0 during polls and Learn toggles | fixed 52 px rows, reserved chip slots and learn lines, hover freeze |
+| Selection | cached case file ≤ 100 ms; fresh detail ≤ 600 ms p95 on the LAN | cache `(id, version)`; prefetch `j`/`k` neighbours |
+| Charts | **zero chart instances and zero candle requests until `F`**; one instance in the drawer, `setData` on selection change, destroyed on close after 60 s idle | `MIA_CHART.create` (T-254) |
+| Long lists | virtualise lanes over 60 rows; DOM ≤ 3,000 nodes | fixed row height |
+| Effects | ≤ 3 flashes/s for ≤ 5 s; `prefers-reduced-motion` | `alerts-fx.js` rules |
+| Removed timers | tour placement every 400 ms; decorate every 2 s | event-driven |
 
 ---
 
-## 13. Migration plan
+## 16. Migration plan and mapping
 
-Host: **the existing Orchestrator static dashboard** (`mia/orchestrator/dashboard/`, served at `:8001/dashboard`, embedded
-by the client at `/orchestrator`). The Next.js Desk (T-288) was DROPPED on 6 Oct; this design does not depend on it and
-reuses the existing same-origin APIs, the release gate's headless smoke and the e2e scripts. Moving the desk into Next.js
-later is a separate decision (Q1).
+Host: the existing Orchestrator static dashboard (`mia/orchestrator/dashboard/`), behind `?desk=v2` and a "New desk
+layout" item in `?`. One release as opt-in, one as default with "Old layout", then deletion after five sessions the
+user has accepted (R-086). Releases only in 15:45-20:00.
 
-1. **Ship behind a switch.** `?desk=v2` and a "New desk layout" item in the `?` menu (localStorage preference). The
-   current layout stays the default for one release, then v2 becomes default with "Old layout" kept for one more
-   release, then the old layout code is deleted. Releases only in the 15:45-20:00 window (`docs/PROCESS.md`).
-2. **Model before markup.** A pure `desk-model.js` turns the existing payloads into rows and lanes (unit-tested in node).
-   The existing renderers' pieces (`gateBlock`, `backtestBlock`, `sizingText`, `itemLevels`, `kiteName`, `stamp`) move
-   out of `ideas-view.js` into `desk-format.js` so both layouts share them during the switch period.
-3. **Panels become row sources.** `picks-panel.js`, `observed-panel.js`, `plan-panel.js` keep their fetch and patch logic
-   but render into the Watching lane instead of their own `<details>`.
-4. **Tabs fold into Review.** `workspace.js` keeps two views: Desk and Review (Session outcomes, Alert history, Day replay,
-   TEST data runs, Signal diagnostics, Operations).
-5. **Client page.** `app/orchestrator/page.jsx` drops its duplicate title (keeps the "open standalone" icon). Note: that
-   file has an uncommitted partial edit from another agent (`CURRENT_STATE.md`); coordinate before touching it.
-6. **Acceptance on the live machine** for five sessions before the old layout is deleted (R-086).
-
-### 13.1 Mapping: today's element → new location (nothing silently dropped)
-
-| Today (file) | New location | Change |
+| Today | New place | Change |
 |---|---|---|
-| Top bar brand "Orchestrator" (`index.html`) | standalone mode only | hidden when embedded (fixes duplicate title) |
-| Tabs Triggered / Markets / Replay / Evidence / Operations (`workspace.js`) | Desk / Review | Triggered → Desk; Markets → chart overlay + "Add contract" in Watching; Replay, Evidence, Operations → Review |
-| NIFTY, BANKNIFTY quotes, session slot, IST clock (`index.html`, `dashboard.js`) | strip | VIX added from the existing market-context strip |
-| Refresh button, "refreshed ago", countdown | strip | countdown stays hidden; one refresh |
-| Risk meter Loss / Trades (`dashboard.js` MIA_POLISH) | strip "Risk used (advisory)" pill + popover | wording keeps "advisory, nothing is blocked" |
-| Provider badges Zerodha / Insight | strip feed pill (one), details in popover | amber/red by state, never green for stale |
-| Mode badge SHADOW | strip | "SHADOW · forwarding OFF · no orders" |
-| Learn menu, Learn mode, Trading discipline, first-run tour (`dashboard.js`, `coach.js`) | `?` menu; coach attaches to case-file steps 2-4 | tour rewritten for the new regions |
-| Sound / mute / volume (`alerts-fx.js`, `ideas-view.js`) | strip sound pill | "Sound off" amber while a trade is open |
-| Density Comfort / Compact (T-345) | `?` menu → Display | kept |
-| Alerts/day cap (`alert-acks.js`) | `?` menu → Alert settings; cap line at the bottom of To approve | own trades never capped (kept) |
-| Demo banner (SIMULATED) | banner slot, hatched | — |
-| Evidence tab: regime, direction, technical snapshot, breadth, trade setup | Review → Signal diagnostics | unchanged content |
-| Service health bar | Review → Operations; strip feed pill | — |
-| Decision audit trail | Review → Operations | — |
-| Release readiness (`release-ui.js`) | Review → Operations | — |
-| "Trade monitor" heading | removed | lanes carry their own names |
-| Segment F&O / Stocks with counts | list header segment control | counts move to lane headers |
-| Live / Replay toggle | strip "Live / TEST data" | renamed (O-13); opens in Live every time |
-| "Run test replay" button | Review → TEST data runs | — |
-| "Untracked" and "Short stock ideas" checkboxes | list filter menu | same defaults |
-| ideas banner, replay-only note | banner slot | — |
-| Desk status strip, engine strip (`engine-strip.js`) | strip popover "Engine: observe-only · N signals today" | — |
-| Approved — waiting for entry (`waitSec`) | lane 2 | I took this / Skip → step 6 |
-| Active trades table (Name, Side, Qty·avg, LTP, P&L, Current stop, T1, Verdict, Last alert) | lane 1 rows + case step 6 | Name/LTP/age/P&L/verdict on the row; side, qty·avg, stop, targets, bar in step 6; last alert = row glyph + step 1 |
-| Active row detail (`fillActiveDetail`), link chooser (`openChooser`) | case steps 2 and 6 | — |
-| Closed today | lane 5 Done today | — |
-| Watch (index plan) | lane 4 Watching | still no Approve/Reject |
-| Approval queue rows, chips, fold ×N, "show all" | lane 3 | one row per idea kept; fold count on the row |
-| Queue Blocked / Held sub-lists | lane 3 rows with BLOCKED / HELD chips | no longer hidden in sub-accordions |
-| Queue TEST backlog | Review → TEST data runs | — |
-| "Decided & lapsed today (history)" | lane 5 Done today | — |
-| Approval card: side, Kite name, event chip, expiry, lot, contract state, UNPROVEN chip | case header tags | — |
-| Approval card: block reason, quote line, sizing, gate block, backtest block, backtest gate, Insight evidence | steps 3 and 4 | — |
-| Approval card: KPIs (entry, stop, targets, R:R), 1-lot risk | steps 2 and 4 | — |
-| Approval card: reasons, invalidation | step 2 | — |
-| Approval card: lifecycle timeline | side "this row's events" | — |
-| Approval card: notification text | step 2 disclosure | — |
-| Override box (written reason) | step 5 | — |
-| Coach strip (T-340) | steps 2-4 hover / Learn mode | — |
-| Early-exit text (T-331) | step 1 + step 6 | reworded (section 11) |
-| Alerts feed rows | row glyph + chip on the owning row; side "this row's events" | no separate feed |
-| Alerts: info summary line | Info filter | — |
-| Alerts: flood note, meter | strip load pill; flood grouping in lanes | — |
-| Alerts: Acknowledge all | `Shift+A` and the list menu (Action only) | Critical one by one |
-| Alerts: observed-signals info line | Watching lane count | — |
-| Alert effects: row pulse, banner, tones (`alerts-fx.js`) | banner slot + row pulse | stale banner amber; suppressed outside session |
-| Trade alarm SSE (`trade-alarm.js`, `/events`, `/history/latest`) | feeds the alert store via the bus | — |
-| Alert acks / snooze / session mode / history marks (`alert-acks.js`) | step 1 actions; strip phase | — |
-| Alert history + CSV | Review → Alert history | — |
-| MIA ideas (paper): Triggered, History, Watchlist & pending | Watching → Approaching; Review → Session outcomes | paper history leaves the live desk |
-| Chart dock (`ideas-view.js` dock) | case side chart | same component, one instance |
-| Today's game plan (`plan-panel.js`) | Watching lane, pinned "Today's plan" row; case shows backdrop, risk budget, flags, checklist | auto-selected pre-open |
-| Today's picks (`picks-panel.js`), 5 slots | Watching → Picks group (5 fixed slots) | dock level lines kept |
-| Observed signals (`observed-panel.js`) | Watching → Observed group | observe-only labels kept |
-| Scanner + per-stock indicators (`scanner-panel.js`) | list mode "Scanner"; selection uses the same case file and chart | — |
-| Markets tab: watch controls, contract picker | Watching → "Add contract" | manual watches only |
-| Markets tab: "Load sample CE + PE charts" (SIMULATED) | Review → TEST data runs only | removed from the live desk |
-| Markets tab: option-alert workspace, related 2x2 charts (`option-alerts.js`, `related-charts.js`) | chart full-screen overlay, 2x2 mode | — |
-| Replay tab (`replay-view.js`) | Review → Day replay | — |
-| Session outcomes (`outcomes-panel.js`) | step 7 per row; Review → Session outcomes | — |
-| Market context (`context-panel.js`) | case side "Market context" | — |
-| Stale-price banner | banner slot, amber | fix of trader review issue 3 |
-| Client page header + purpose text (`page.jsx`) | one-line purpose kept; duplicate title removed | — |
+| Brand "Orchestrator" in the top bar | standalone only | duplicate title removed |
+| Tabs Triggered / Markets / Replay / Evidence / Operations | Desk / Review | Markets → chart drawer + "Add contract" in Watching; others → Review |
+| NIFTY, BANKNIFTY, session, clock, refresh | strip | VIX added; spot frozen state |
+| Risk meter Loss / Trades | strip Day P&L + Open risk | retired limits removed |
+| Provider badges Zerodha / Insight | strip: Kite age · Insight age | separate ages |
+| SHADOW badge | strip, a glossary button | — |
+| Learn menu, Learn mode, tour, discipline sheet | strip Learn / Tour / `?` | section 13 |
+| Sound, density, Alerts/day cap | strip / `?` | — |
+| Demo banner | banner slot, hatched | — |
+| Evidence tab cards, health bar, audit trail, release readiness | Review | — |
+| Trade monitor heading, segment, Live/Replay, Run test replay, Untracked, Short stock ideas | lanes; list header; strip Live/TEST; Review; filter menu | renamed Live / TEST data |
+| Approved — waiting | lane 2 | I took this / Skip → step 6 |
+| Active trades table (Name, Side, Qty·avg, LTP, P&L, Current stop, T1, Verdict, Last alert) | lane 1 row + step 6 | — |
+| Closed today | lane 5 | — |
+| Watch (index plan) | lane 4 | pre-open facts added |
+| Approval queue rows, chips, fold ×N, Blocked, Held, TEST backlog, history, show more | lane 3 (chips), Review, lane 5 | no sub-accordions |
+| Approval card blocks (side, name, chips, block reason, quote, sizing, gate, backtest, Insight, KPIs, 1-lot risk, reasons, invalidation, timeline, notification text, override, coach) | header tags; steps 2-5; events; step 2 disclosure | money layer completed |
+| Early-exit text | steps 1 and 6 | reworded |
+| Alerts feed rows, info summary, flood note, meter, Ack all, observed line | row marks and events; Info filter; strip; `Shift+A`; Watching count | no separate feed |
+| alerts-fx effects, trade-alarm SSE, alert-acks | banner + row pulse; the bus; step 1 | stale banner amber |
+| Alert history + CSV | Review | — |
+| MIA ideas (paper) | Watching (Approaching); Review | — |
+| **Chart dock** | **chart drawer, on demand (`F`)** | user decision 7 Oct |
+| Game plan, picks, observed signals | Watching sub-groups | — |
+| Scanner + indicators | list mode "Scanner" | — |
+| Markets: watch controls / sample charts / option-alert workspace + related charts | Watching "Add contract" / Review TEST only / drawer 2x2 mode | — |
+| Replay tab, outcomes panel, market context | Review; step 7; side card | — |
+| Stale-price banner | banner slot, amber | — |
+| Client page title and purpose | one line; "Orchestrator unreachable" fallback | — |
 
 ---
 
-## 14. Open questions for the user (5)
+## 17. Trader's checklist (self-check before hand-over)
 
-1. **Host.** Build the new desk inside the existing Orchestrator dashboard (recommended: lowest risk, same tests), or
-   restart the Next.js desk (T-288, dropped 6 Oct)?
-2. **Chart size on the laptop.** At 1366x768 the docked chart becomes about 425x260 so the seven steps fit beside it
-   (`F` opens 1100x560). Accept, or keep the 640x380 dock from T-272 and put the steps under the chart (more scrolling)?
-3. **What else is CRITICAL** on a trade you hold: time exit / expiry exit, feed stale while a trade is open, held
-   contract invalid? (Trader review issues 3 and 5. Today they are Info or an unclassed banner.)
-4. **New ideas to approve:** keep them silent (highlight only, today's rule), or one short chime outside the opening
-   window?
-5. **Stocks (paper) and observed signals:** keep them in the Watching lane on the live desk, or move them to Review so
-   the live desk is NIFTY options and your own trades only?
+- **Decide in under 10 seconds without looking elsewhere?** Yes. The row carries the premium now, its age, the chase
+  state, SL in ₹/lot and R, and the R:R to T2. The case file adds liquidity in lots, sizing from config and what you already hold.
+- **Are points, ₹, lots, R and data age always shown together?** Yes, in steps 2, 4 and 6. The strip shows Kite and
+  Insight ages separately.
+- **Does anything imply certainty or advice?** No. "CHECKS PASS · NO EDGE", "RULE-MATCH (UNPROVEN)", "your decision",
+  "recorded only", and facts without judgement. The T-363 grep covers this.
+- **09:16:** the quiet window; ideas collected with their age. CRITICAL on carried trades still interrupts.
+- **15:20 on expiry Tuesday:** EXPIRES TODAY with the countdown. TIME/EXPIRY exits on held trades are CRITICAL. Spot
+  frozen, spot-based lines UNAVAILABLE, premiums live. No fresh entry on the expiring series. Times shown: MIS 15:26
+  (cited), F&O close 15:40.
+- **Kite stale:** amber after 120 s (config); P&L "as of"; stop alerts paused; CRITICAL with one sound while a trade
+  is open (Q3); never shown as live.
 
 ---
 
-## 15. Implementation tickets (small; owner, files, acceptance, test)
+## 18. Open questions for the user (5)
 
-Each ticket needs an R-id before it is claimed (R-085). Suggested R: a new user requirement "one place per alert"
-(7 Oct), with R-081, R-090, R-099 as parents. Tickets marked *Codex* are sized for the small model.
+Settled by the user or the review: charts are reference only, with no docked chart (old Q2: answered by the user on
+7 Oct); time and expiry exits on held trades are CRITICAL (old Q3, settled by the trader review).
+
+1. **Host:** confirm building inside the existing Orchestrator dashboard (T-288 Next.js desk stays dropped).
+2. **New ideas:** keep them silent (highlight only), or one short chime outside the opening window?
+3. **Stale CRITICAL limit:** keep `stale.critical_after_seconds` equal to `quote_stale_seconds` (120 s), or a shorter
+   value such as 60 s? The trader reviewer suggested amber at 15 s and CRITICAL at 60 s.
+4. **Stocks (paper) and observed signals:** keep them in Watching on the live desk, or move them to Review?
+5. **Domain assumptions to confirm:** the prototype's stock lot sizes (RELIANCE 250, HDFCBANK 550, SBIN 750) are
+   illustrative. Live lots always come from Kite. The Zerodha MIS 15:26 time is from Zerodha's support page as read
+   on 6 Oct 2026. Should the desk re-read it each release, or drop it?
+
+---
+
+## 19. Implementation tickets
 
 | Ticket | Scope | Files | Acceptance | Test |
 |---|---|---|---|---|
-| T-389.1 | Desk bus: one timer per source, pause when hidden; `alerts-fx.js` subscribes instead of polling `/monitor`; hidden check in `alert-acks.js`, `engine-strip.js`, `option-alerts.js` | new `dashboard/desk-bus.js`; `alerts-fx.js`, `alert-acks.js`, `engine-strip.js`, `option-alerts.js`, `index.html` | one `/monitor` request per poll period with two consumers; zero requests while hidden | `node --test mia/tests/test_t389_bus.js`; headless request count |
-| T-389.2 | Pure row model: rows and lanes from `/monitor`, `/inbox`, picks, observed, plan; order and membership rules of section 4.1 and 7 | new `dashboard/desk-model.js`; fixtures under `mia/tests/fixtures/desk/` | fixture of 5 Oct: one row per idea; order by immutable key; a state change never reorders | `node --test mia/tests/test_t389_model.js` |
-| T-389.3 | Shared formatters extracted from `ideas-view.js` (no behaviour change) | new `dashboard/desk-format.js`; `ideas-view.js` | old layout renders identically | existing e2e + `mia/orchestrator/tests/test_t254_desk.py` |
-| T-389.4 | Status strip (one row at 1920, two at 1366), banner slot, `?` menu | `index.html`, `dashboard.css`, `dashboard.js`, new `desk-strip.js` | no clipping at 1366/1600/1920; stale banner amber; no stale banner when CLOSED | headless screenshots; `node --test` for banner tone |
-| T-389.5 | Desk list: lanes, 52 px rows, filters, hover freeze, "N new" pill, virtualisation > 60 | new `desk-list.js`, `dashboard.css` | CLS 0 across 20 polls; rows stable; filter keeps lane headers | e2e `tests/e2e/desk-list.cjs` |
-| T-389.6 | Case file: header, steps 1-7, N/A rules, actions wired to existing endpoints | new `desk-case.js`; uses `desk-format.js`, `alert-acks.js` | each row kind shows the table in section 6; no Approve on watch/pick/observed/TEST/BLOCKED | `node --test` per kind + e2e |
-| T-389.7 | Chart card + full-screen overlay using `MIA_CHART`; one instance | `desk-case.js`, `ideas-view.js` dock code | one chart instance; `setData` on selection; ≥ 640x380 at 1920 | e2e instance count |
-| T-389.8 | Alerts on rows + critical banner + Show; ack/snooze in step 1 | `desk-list.js`, `desk-case.js`, `alerts-fx.js` | Critical never grouped/snoozed/capped; selection changes only on Show | replay of 5 Oct: ≤ 12 interrupts/hour |
-| T-389.9 | Watching lane sources: plan, picks, observed, approaching ideas render as rows | `plan-panel.js`, `picks-panel.js`, `observed-panel.js` | picks keep 5 fixed slots; no row moves across polls | existing panel e2e updated |
-| T-389.10 | Keyboard (section 9) *Codex* | new `desk-keys.js` | keys as specified; no approve key; ignored inside inputs | `node --test mia/tests/test_t389_keys.js` |
-| T-389.11 | Phase modes: pre-open selection, quiet window, last-30 countdown, closed state | `desk-model.js`, `desk-strip.js` | times read from `/session/mode` and the schedule; no 15:30 / 15:15 literal in new files | `node --test` with a fake clock; grep test |
-| T-389.12 | Review view: Session outcomes, Alert history, Day replay, TEST runs, Signal diagnostics, Operations | `workspace.js`, `index.html` | every element in 13.1 marked Review is reachable | e2e tab walk |
-| T-389.13 | Phone layout (read-only cards + full-screen case) | `dashboard.css`, `desk-list.js`, `desk-case.js` | 390x844: no horizontal scroll; no write control rendered over LAN | e2e at 390x844 via the LAN gateway |
-| T-389.14 | Honest wording pass for the new desk (section 11) *Codex* | `desk-case.js`, `mia/orchestrator/dashboard/coach-content.json`, `mia/orchestrator/ideas/messages.py` strings listed in the trader review | grep test finds none of the banned strings | `pytest mia/orchestrator/tests/test_t363_message_wording.py`; `node --test mia/tests/test_t363_wording.js` (extend both) |
-| T-389.15 | Client page duplicate title *Codex* (after the other agent's `page.jsx` edit is resolved) | `mia/athena/app/client/app/orchestrator/page.jsx` | one title on the Orchestrator page | client vitest |
-| T-389.16 | Switch `?desk=v2`, release-gate smoke at 1366x768, 1920x1080, 390x844, performance budget checks | `index.html`, `scripts/release-gate.sh` smoke list, `tests/e2e/` | budgets of section 12 measured in the gate; old layout still default | release gate |
-| T-389.17 | Retire the old layout after five accepted sessions | `ideas-view.js` layout code, dead CSS | old layout code removed; tests green | release gate |
-
-Order: .1 → .2 → .3 → .4/.5 → .6/.7 → .8/.9 → .10/.11 → .12/.13 → .14/.15 → .16, then the user's acceptance, then .17.
+| T-389.1 | Desk bus: one timer per source, hidden pause; `alerts-fx.js` subscribes | new `desk-bus.js`; `alerts-fx.js`, `alert-acks.js`, `engine-strip.js`, `option-alerts.js`, `index.html` | one `/monitor` request per period; zero while hidden | `node --test mia/tests/test_t389_bus.js` |
+| T-389.2 | Pure row model: lanes, order, membership | new `desk-model.js`; fixtures | 5 Oct fixture: one row per idea; a state change never reorders | `node --test mia/tests/test_t389_model.js` |
+| T-389.3 | Shared formatters out of `ideas-view.js`, including `levelText(price, entry, lot, oneR)` → points · ₹/lot · R | new `desk-format.js` | old layout unchanged; formatter unit tests | `mia/orchestrator/tests/test_t254_desk.py` + node |
+| T-389.4 | Strip: Day P&L, open risk, Kite / Insight ages, frozen spot, phase times from the schedule | `desk-strip.js`, `index.html`, CSS | no clipping at 1366/1600/1920; no 15:30 literal | headless + grep test |
+| T-389.5 | Desk list: lanes, rows with live premium, age, CHASE chip, filters (`t`) | `desk-list.js` | CLS 0 over 20 polls; CHASE at the config limit | e2e `desk-list.cjs` |
+| T-389.6 | Case file steps 1-7 with the money layer (section 7) | `desk-case.js` | each kind matches section 6; sizing reads `risk_budget.yaml`; no retired amounts | node per kind + grep |
+| T-389.7 | Chart drawer on demand (`F`, button, `Esc`) | `desk-case.js`, dock code | zero chart requests before `F`; one instance | e2e request count |
+| T-389.8 | Alerts on rows, critical banner + Show, ack/snooze; TIME/EXPIRY exits critical; LIMIT_LOSS_EXIT only with guardrails on | `desk-list.js`, `desk-case.js`, `alerts-fx.js`, `alerts.yaml` | 5 Oct replay ≤ 12 interrupts/hour | replay test |
+| T-389.9 | Stale rules: `stale.critical_after_seconds` key, greyed "as of", paused stop alerts | `alerts.yaml`, `alert_budget.py`, `desk-case.js` | thresholds from config; nothing stale outside the session | pytest + node |
+| T-389.10 | Discipline facts (section 12) from Tracker events | `desk-case.js`; Tracker read only | facts render with no colour or sound | node |
+| T-389.11 | Watching sources: plan (with pre-open facts), picks, observed, approaching | `plan-panel.js`, `picks-panel.js`, `observed-panel.js` | picks keep 5 slots; nothing moves | panel e2e |
+| T-389.12 | Keyboard *Codex* | `desk-keys.js` | section 10; no approve key | `node --test test_t389_keys.js` |
+| T-389.13 | Phase and expiry modes (section 9.2) | `desk-model.js`, `desk-strip.js` | fake clock at 09:16, 15:20 Tuesday, 19 Oct holiday shift | node |
+| T-389.14 | Teaching layer: shared content file, why / glossary / tour / Learn / review | `teach-content.yaml`, `coach.js` | every entry has an existing source; no layout shift on toggle | node + T-363 grep |
+| T-389.15 | Review view; phone layout (Copy allowed, no write, no chart) | `workspace.js`, CSS | 390x844: no horizontal scroll | e2e via LAN gateway |
+| T-389.16 | Client page title and "Orchestrator unreachable" fallback *Codex* | `app/orchestrator/page.jsx` (after the other agent's edit) | one title; fallback text | vitest |
+| T-389.17 | Switch `?desk=v2`, release-gate smoke at 1366, 1920 and 390, budget checks; then retire the old layout | `index.html`, `release-gate.sh`, `tests/e2e/` | budgets measured | release gate |
 
 ---
 
-## 16. Prototype
+## 20. Canvas and review log
 
-Design canvas (DEMO DATA, not production code), scratchpad `desk-design/project/`:
-- `Main.dc.html`: the desk at desktop width; fluid (stacks at phone width). Select a row to see its case file; tier
-  filter chips; Acknowledge and Snooze change the row and the banner; Approve/Reject on ideas move the row between lanes;
-  HELD and BLOCKED ideas show the override / no-override paths; TEST data toggle shows the hatched banner and makes
-  approvals unavailable; `j`/`k`/`a`/`s`/`c`/`Esc` on the focused list.
-- `Phone.dc.html`: 390x844 read-only view with tabs, cards and a full-screen case file.
-- `Flow.dc.html`: the seven steps with what each shows, its data and who acts.
-- `States.dc.html`: the four lifecycles and twelve empty / stale / UNAVAILABLE / TEST / phase states.
+Canvas `docs/designs/canvases/orchestrator-desk/`, DEMO DATA throughout:
+- `Main.dc.html`: the desk, interactive. Select rows, filter tiers, Ack and Snooze, Approve and Reject (the A2 chase
+  case asks for a written reason), TEST toggle, chart drawer (`F`), why and glossary, Learn mode, tour.
+- `Phone.dc.html`: read-only cards, full-screen case file, Copy.
+- `Flow.dc.html`: the seven steps with their data and who acts.
+- `States.dc.html`: lifecycles and fourteen states, including expiry Tuesday and frozen spot.
+- `Teaching.dc.html`: the five teaching patterns, the glossary, the tour, Learn ON vs OFF, the content rules.
+
+Review log: 8 Oct, trader review SHIP WITH CHANGES. Must-fix 1-10 and domain errors applied (sections 2, 7, 8, 9, 10,
+12, 14, 18). Should-fix applied: slip, R and quantity on a stop; early-exit wording; entry trigger and limit;
+"CHECKS PASS · NO EDGE"; phone no-sound line and BANKNIFTY; no double-`s` gesture; idea stop for unlinked fills; the
+unreachable fallback.

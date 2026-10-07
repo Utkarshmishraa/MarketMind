@@ -1,0 +1,289 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8"><title>Market Insight</title><script src="./support.js"></script></head><body><x-dc><helmet><link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500;600&amp;family=IBM+Plex+Sans:wght@400;500;600;700&amp;display=swap"></link><style>
+body{margin:0;background:#0e1116;color:#e7eaef;font-family:"IBM Plex Sans",system-ui,sans-serif;font-size:14px;line-height:1.4}
+*{box-sizing:border-box}
+:root{--s1:#151a21;--s2:#1b212a;--s3:#232a35;--line:#2b3340;--tx:#e7eaef;--mu:#a9b2bf;--dim:#8f99a8;--crit:#ff8a80;--act:#f2b544;--act-bg:#33290f;--dec:#86c5ff;--dec-bg:#142738;--info:#9aa9bd;--up:#79b8ff;--down:#f0883e;--ok:#7fd8b4}
+.num{font-family:"IBM Plex Mono",monospace;font-variant-numeric:tabular-nums}
+button,a{font:inherit}
+button:focus-visible,a:focus-visible{outline:2px solid #f6f0a0;outline-offset:2px}
+.up{color:var(--up)}.down{color:var(--down)}.flat{color:var(--mu)}
+.page{max-width:1880px;margin:0 auto;padding:10px 16px 18px}
+.strip{display:flex;flex-wrap:wrap;align-items:center;gap:8px 12px;background:var(--s1);border:1px solid var(--line);border-radius:8px;padding:8px 12px}
+.seg{display:inline-flex;border:1px solid var(--line);border-radius:6px;overflow:hidden}
+.seg button{background:var(--s2);color:var(--mu);border:0;padding:5px 11px;cursor:pointer;font-size:12.5px;min-height:30px}
+.seg button[aria-pressed="true"]{background:var(--s3);color:var(--tx);font-weight:600}
+.pill{display:inline-flex;align-items:center;gap:6px;border:1px solid var(--line);border-radius:999px;padding:2px 10px;font-size:12px;color:var(--mu);background:var(--s2);white-space:nowrap}
+.pill .dot{width:7px;height:7px;border-radius:50%;background:var(--ok)}
+.pill-btn{cursor:pointer}.pill-btn:hover{color:var(--tx)}
+.learnbtn[aria-pressed="true"]{background:#173a33;border-color:#2e6b5d;color:#bff0dc}
+.demo{color:#1a1300;background:#f2d16b;border-color:#f2d16b;font-weight:700}
+.spacer{flex:1 1 auto}
+.tour{margin-top:8px;display:flex;flex-wrap:wrap;gap:8px 14px;align-items:center;background:#16222f;border:1px solid #2d4f70;border-radius:8px;padding:8px 12px;color:#d6ebff}
+.tour .grow{flex:1 1 300px}
+.btn{display:inline-flex;align-items:center;gap:6px;border:1px solid var(--line);background:var(--s2);color:var(--tx);border-radius:6px;padding:6px 12px;cursor:pointer;font-size:13px;min-height:32px;text-decoration:none}
+.btn:hover{background:var(--s3)}
+.btn svg{width:15px;height:15px}
+.band{margin-top:10px;display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:8px}
+.bc{background:var(--s1);border:1px solid var(--line);border-radius:8px;padding:9px 11px;display:flex;flex-direction:column;gap:3px;min-width:0}
+.bc .h{display:flex;align-items:center;gap:6px;font-size:11px;letter-spacing:.07em;color:var(--dim);text-transform:uppercase;font-weight:600}
+.bc .h .why{margin-left:auto}
+.bc b{font-family:"IBM Plex Mono",monospace;font-size:16px;font-weight:600}
+.bc small{font-size:12px;color:var(--mu)}
+.why{background:transparent;border:1px solid #3a4352;color:var(--mu);border-radius:999px;font-size:11px;padding:0 8px;min-height:22px;cursor:pointer;text-transform:none;letter-spacing:0;font-weight:400}
+.why:hover,.why[aria-expanded="true"]{color:var(--tx);border-color:#5b6677}
+.whytext{margin:8px 0 0;font-size:12.5px;color:#d9e2ee;background:#17212c;border:1px solid #2c3e52;border-radius:6px;padding:7px 10px}
+.learnline{margin:8px 0 0;font-size:12.5px;color:#bfe9d8;background:#132620;border:1px solid #23463b;border-radius:6px;padding:6px 10px}
+.term{background:none;border:0;padding:0;color:inherit;border-bottom:1px dotted #8fa3bf;cursor:help}
+.pop{margin-top:10px;background:#18202b;border:1px solid #34506c;border-radius:8px;padding:10px 12px;display:grid;gap:4px;position:relative}
+.pop h4{margin:0;font-size:13.5px;padding-right:60px}
+.pop p{margin:0;font-size:12.5px;color:#d5dde8}
+.pop .src{font-size:11.5px;color:var(--dim);font-family:"IBM Plex Mono",monospace}
+.pop .x{position:absolute;top:6px;right:6px}
+.layout{display:grid;grid-template-columns:minmax(220px,270px) minmax(0,1fr);gap:12px;margin-top:10px;align-items:start}
+.qnav{background:var(--s1);border:1px solid var(--line);border-radius:8px;padding:6px;display:flex;flex-direction:column;gap:4px}
+.qnav .lbl{font-size:11px;letter-spacing:.07em;color:var(--dim);text-transform:uppercase;padding:6px 8px 2px;font-weight:600}
+.q{display:block;width:100%;text-align:left;background:transparent;border:1px solid transparent;color:var(--tx);border-radius:6px;padding:8px 10px;cursor:pointer}
+.q:hover{background:#19202a}
+.q[aria-current="true"]{background:#1d2938;border-color:#3b5875}
+.q b{display:block;font-size:13.5px;font-weight:600}
+.q span{display:block;font-size:12px;color:var(--mu)}
+.main{display:flex;flex-direction:column;gap:12px;min-width:0}
+.answer{background:var(--s1);border:1px solid #2d4f70;border-radius:8px;padding:12px 14px}
+.answer h2{margin:0 0 6px;font-size:17px;display:flex;flex-wrap:wrap;gap:8px;align-items:center}
+.answer p.lead{margin:0;font-size:14px;color:#dfe6ef}
+.answer .meta{margin-top:8px;font-size:12px;color:var(--dim);display:flex;flex-wrap:wrap;gap:4px 14px}
+.terms{display:flex;flex-wrap:wrap;gap:6px;margin-top:8px;font-size:12px;color:var(--dim);align-items:center}
+.gchip{background:var(--s2);border:1px dashed #4a5566;color:var(--mu);border-radius:999px;padding:2px 9px;font-size:12px;cursor:help}
+.panel{background:var(--s1);border:1px solid var(--line);border-radius:8px;padding:10px 12px;min-width:0}
+.panel h3{margin:0 0 8px;font-size:12.5px;letter-spacing:.06em;color:var(--dim);text-transform:uppercase;font-weight:600;display:flex;flex-wrap:wrap;gap:8px;align-items:center}
+.panel h3 .from{text-transform:none;letter-spacing:0;font-weight:400;color:var(--dim);font-size:11.5px}
+.panel h3 .btn{margin-left:auto;text-transform:none;letter-spacing:0;font-weight:500}
+.tbl{width:100%;border-collapse:collapse;font-size:12.5px}
+.tbl th,.tbl td{padding:5px 6px;border-top:1px solid #232a35;text-align:right;white-space:nowrap}
+.tbl th{font-size:11px;color:var(--dim);font-weight:600;border-top:0}
+.tbl td.l,.tbl th.l{text-align:left}
+.tbl td.k{text-align:center;font-family:"IBM Plex Mono",monospace;font-weight:600;background:#1b212a}
+.tbl tr.atm td.k{background:#1d2938;color:#d6ebff}
+.tbl td{font-family:"IBM Plex Mono",monospace}
+.cls{font-family:"IBM Plex Sans",sans-serif;font-size:11px;font-weight:700;border-radius:4px;padding:1px 5px}
+.c-LB{color:#a9d3ff;background:#16283a}.c-SB{color:#ffc58a;background:#3a2616}.c-SC{color:#cfe6ff;background:#1e2a36}.c-LU{color:#ffd9bd;background:#2f241a}.c-UN{color:var(--dim);background:#1b2028}
+.wrapx{overflow-x:auto}
+.bars{display:grid;gap:4px}
+.bars .r{display:grid;grid-template-columns:56px 1fr 1fr;gap:6px;align-items:center;font-family:"IBM Plex Mono",monospace;font-size:11.5px}
+.bars .ce,.bars .pe{height:12px;border-radius:2px}
+.bars .ce{background:#f0883e;justify-self:end}
+.bars .pe{background:#79b8ff}
+.legend{display:flex;gap:14px;font-size:11.5px;color:var(--mu);margin-top:6px;flex-wrap:wrap}
+.sw{display:inline-block;width:10px;height:10px;border-radius:2px;margin-right:4px;vertical-align:-1px}
+.two{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}
+.kv{margin:0;display:grid;grid-template-columns:repeat(auto-fill,minmax(160px,1fr));gap:6px 14px}
+.kv div{display:flex;flex-direction:column}
+.kv dt{font-size:11.5px;color:var(--dim)}
+.kv dd{margin:0;font-family:"IBM Plex Mono",monospace;font-size:13px}
+.pills{display:flex;flex-wrap:wrap;gap:6px;margin-bottom:8px}
+.pills button{background:var(--s2);border:1px solid var(--line);color:var(--mu);border-radius:999px;padding:3px 10px;cursor:pointer;font-family:"IBM Plex Mono",monospace;font-size:12px}
+.pills button[aria-pressed="true"]{background:var(--s3);color:var(--tx);border-color:#4a5566}
+.note{margin:6px 0 0;font-size:12px;color:var(--dim)}
+.ondemand{display:flex;flex-wrap:wrap;gap:8px;align-items:center;justify-content:space-between;border:1px dashed #3a4352;border-radius:6px;padding:8px 10px;font-size:12.5px;color:var(--mu)}
+.drawer{position:fixed;top:0;right:0;bottom:0;width:min(760px,100%);background:#11161d;border-left:1px solid #3a4352;padding:14px;overflow:auto;z-index:20;display:flex;flex-direction:column;gap:10px}
+.drawer svg{width:100%;height:auto;display:block}
+.drawer-foot{display:flex;flex-wrap:wrap;gap:10px;align-items:center;justify-content:space-between;font-size:12px;color:var(--dim)}
+.feed{background:var(--s1);border:1px dashed #3a4352;border-radius:8px;padding:10px 12px;font-size:12.5px;color:var(--mu)}
+.foot{margin-top:12px;color:var(--dim);font-size:12px;display:flex;flex-wrap:wrap;gap:6px 18px}
+@media (max-width:1100px){.two{grid-template-columns:1fr}}
+@media (max-width:780px){.layout{grid-template-columns:minmax(0,1fr)}.qnav{flex-direction:row;overflow-x:auto}.q{min-width:180px}}
+</style></helmet>
+<div class="page">
+  <header class="strip" aria-label="Insight status">
+    <div class="seg" role="group" aria-label="Index pair"><sc-for list="{{pairs}}" as="p" hint-placeholder-count="2"><button type="button" aria-pressed="{{p.pressed}}" onClick="{{p.pick}}">{{p.label}}</button></sc-for></div>
+    <div class="seg" role="group" aria-label="Context index"><sc-for list="{{indices}}" as="x" hint-placeholder-count="2"><button type="button" aria-pressed="{{x.pressed}}" onClick="{{x.pick}}">{{x.label}}</button></sc-for></div>
+    <span class="pill">OPEN · 11:42:05 IST</span>
+    <span class="pill"><span class="dot"></span>KITE_LIVE · snapshot 4 s</span>
+    <button type="button" class="pill pill-btn" onClick="{{termKite}}" aria-label="What Kite-derived means">Kite-derived: not independent confirmation</button>
+    <div class="spacer"></div>
+    <button type="button" class="pill pill-btn learnbtn" aria-pressed="{{learnP}}" onClick="{{toggleLearn}}">Learn mode {{learnWord}}</button>
+    <button type="button" class="pill pill-btn" onClick="{{startTour}}">Tour</button>
+    <span class="pill demo">DEMO DATA</span>
+  </header>
+  <sc-if value="{{tourOn}}" hint-placeholder-val="{{false}}">
+    <div class="tour" role="dialog" aria-modal="false" aria-label="Page tour"><strong>Tour {{tourN}} of 5</strong><span class="grow">{{tourText}}</span><button type="button" class="btn" onClick="{{tourNext}}">{{tourNextLabel}}</button><button type="button" class="btn" onClick="{{tourSkip}}">Skip</button></div>
+  </sc-if>
+
+  <section class="band" aria-label="Market context now">
+    <sc-for list="{{band}}" as="b" hint-placeholder-count="6">
+      <div class="bc"><div class="h">{{b.h}}<button type="button" class="why" aria-expanded="{{b.whyP}}" onClick="{{b.whyClick}}" aria-label="{{b.whyAria}}">why?</button></div><b class="{{b.cls}}">{{b.v}}</b><small>{{b.s}}</small>
+        <sc-if value="{{b.showWhy}}" hint-placeholder-val="{{false}}"><p class="whytext">{{b.why}}</p></sc-if></div>
+    </sc-for>
+  </section>
+  <sc-if value="{{hasTerm}}" hint-placeholder-val="{{false}}">
+    <div class="pop" role="note" aria-label="Glossary"><h4>{{term.title}}</h4><p>{{term.plain}}</p><p><strong>In MarketMind:</strong> {{term.product}}</p><p class="src">Source: {{term.source}}</p><button type="button" class="why x" onClick="{{closeTerm}}" aria-label="Close the glossary card">Close</button></div>
+  </sc-if>
+
+  <div class="layout">
+    <nav class="qnav" aria-label="Questions">
+      <span class="lbl">Ask a question</span>
+      <sc-for list="{{qs}}" as="q" hint-placeholder-count="5"><button type="button" class="q" aria-current="{{q.current}}" onClick="{{q.pick}}"><b>{{q.title}}</b><span>{{q.sub}}</span></button></sc-for>
+    </nav>
+    <div class="main">
+      <section class="answer" aria-label="Answer">
+        <h2>{{a.title}} <button type="button" class="why" aria-expanded="{{aWhyP}}" onClick="{{toggleAWhy}}">why these readings?</button></h2>
+        <p class="lead">{{a.lead}}</p>
+        <sc-if value="{{aWhy}}" hint-placeholder-val="{{false}}"><p class="whytext">{{a.why}}</p></sc-if>
+        <sc-if value="{{learn}}" hint-placeholder-val="{{true}}"><p class="learnline">{{a.learn}}</p>
+          <div class="terms"><span>Terms:</span><sc-for list="{{a.terms}}" as="g" hint-placeholder-count="3"><button type="button" class="gchip" onClick="{{g.open}}">{{g.label}}</button></sc-for></div></sc-if>
+        <div class="meta"><span>{{a.meta}}</span><span>Rule readings are unvalidated; nothing here is a recommendation.</span></div>
+      </section>
+      <sc-if value="{{notNifty}}" hint-placeholder-val="{{false}}"><p class="note">DEMO: the detail tables below are filled for NIFTY only; the context band above shows {{ctxName}}.</p></sc-if>
+
+      <sc-if value="{{isQ1}}" hint-placeholder-val="{{true}}">
+        <div class="two">
+          <section class="panel"><h3>Strike OI · ATM ±4 <span class="from">from Call vs put OI analytics</span></h3>
+            <div class="bars" role="img" aria-label="Call and put open interest by strike from 25,000 to 25,400; largest put OI at 25,000, largest call OI at 25,300">
+              <sc-for list="{{oiBars}}" as="r" hint-placeholder-count="5"><div class="r"><span>{{r.k}}</span><span class="ce" style="{{r.ceStyle}}"></span><span class="pe" style="{{r.peStyle}}"></span></div></sc-for>
+            </div>
+            <div class="legend"><span><i class="sw" style="background:#f0883e"></i>Call OI (left)</span><span><i class="sw" style="background:#79b8ff"></i>Put OI (right)</span><span>units, lakh</span></div></section>
+          <section class="panel"><h3>Walls and max pain <span class="from">from Smart money &amp; walls, Option chain matrix</span></h3>
+            <dl class="kv"><div><dt>Put support wall</dt><dd>25,000 · 95.0 L · 184 pts below</dd></div><div><dt>Call resistance wall</dt><dd>25,300 · 92.5 L · 116 pts above</dd></div><div><dt>Range between walls</dt><dd>300 pts</dd></div><div><dt>Max pain</dt><dd>25,150 (a reading, not a target)</dd></div><div><dt>ATM straddle</dt><dd>₹175.80 (79.60 + 96.20) · 0.70% of spot</dd></div><div><dt>Near a wall?</dt><dd>no · 0.46% from the call wall (near = 0.3%)</dd></div></dl></section>
+        </div>
+        <section class="panel"><h3>Intraday OI timeline (ATM ±20) <span class="from">from Call vs put OI analytics</span></h3>
+          <div class="ondemand"><span>Chart, reference only: put OI, call OI and spot through the day. Not loaded until you open it.</span><button type="button" class="btn" onClick="{{openOiChart}}">Open chart</button></div></section>
+      </sc-if>
+
+      <sc-if value="{{isQ2}}" hint-placeholder-val="{{false}}">
+        <section class="panel"><h3>Build-up near the money · ATM ±2 <span class="from">from Live ATM ± 2 signals &amp; matrix, Option chain matrix</span></h3>
+          <div class="wrapx"><table class="tbl"><thead><tr><th>CE OI (L)</th><th>CE ΔOI</th><th>CE LTP</th><th class="l">CE class</th><th>Strike</th><th class="l">PE class</th><th>PE LTP</th><th>PE ΔOI</th><th>PE OI (L)</th><th>Strike PCR</th></tr></thead>
+            <tbody><sc-for list="{{chain}}" as="c" hint-placeholder-count="5"><tr class="{{c.rowCls}}"><td>{{c.ceOi}}</td><td>{{c.ceD}}</td><td>{{c.ceL}}</td><td class="l"><span class="{{c.ceCls}}">{{c.ceC}}</span></td><td class="k">{{c.k}}</td><td class="l"><span class="{{c.peCls}}">{{c.peC}}</span></td><td>{{c.peL}}</td><td>{{c.peD}}</td><td>{{c.peOi}}</td><td>{{c.pcr}}</td></tr></sc-for></tbody></table></div>
+          <p class="note">Classes exactly as the Insight service gives them; below the materiality threshold they read Unclassified. "Consistent with", never proof of who traded.</p></section>
+        <div class="two">
+          <section class="panel"><h3>OI-change premium flow <span class="from">from Smart money &amp; walls</span></h3>
+            <dl class="kv"><div><dt>Net classed premium flow</dt><dd>+₹1.25 Cr</dd></div><div><dt>PE short build-up premium</dt><dd>₹2.10 Cr (consistent with put writing)</dd></div><div><dt>CE short build-up premium</dt><dd>₹0.85 Cr (consistent with call writing)</dd></div><div><dt>Flow agreement index</dt><dd>64 / 100 · not a probability</dd></div></dl></section>
+          <section class="panel"><h3>Strike build-up lab · Smart OI trends <span class="from">quadrant and OI-flow charts</span></h3>
+            <div class="ondemand"><span>Charts, reference only: the strike quadrant (OI change % vs price change %) and the Smart OI flow over the day.</span><button type="button" class="btn" onClick="{{openLabChart}}">Open chart</button></div></section>
+        </div>
+      </sc-if>
+
+      <sc-if value="{{isQ3}}" hint-placeholder-val="{{false}}">
+        <section class="panel"><h3>Pick a strike · ATM ±2 <span class="from">from Option chain matrix, Price vs OI matrix</span></h3>
+          <div class="pills" role="group" aria-label="Strike and side"><sc-for list="{{strikes}}" as="s" hint-placeholder-count="5"><button type="button" aria-pressed="{{s.pressed}}" onClick="{{s.pick}}">{{s.label}}</button></sc-for></div>
+          <dl class="kv"><sc-for list="{{liq}}" as="l" hint-placeholder-count="8"><div><dt>{{l.k}}</dt><dd class="{{l.cls}}">{{l.v}}</dd></div></sc-for></dl>
+          <p class="note">Bid-ask spread is not in the Insight feed; the Orchestrator gate reads it from the live quote (limit 2.0%) when an idea uses this contract.</p></section>
+        <section class="panel"><h3>Price vs OI and option chart <span class="from">from Price vs OI matrix, Option chart</span></h3>
+          <div class="ondemand"><span>Charts, reference only: CE and PE price vs OI for this strike, straddle and strike PCR through the day, and the 5-minute option chart with OTT and ADX.</span><button type="button" class="btn" onClick="{{openOptChart}}">Open chart</button></div></section>
+      </sc-if>
+
+      <sc-if value="{{isQ4}}" hint-placeholder-val="{{false}}">
+        <section class="panel"><h3>Rule readings · ATM ±2 <span class="from">from Live ATM ± 2 signals, Option confluence, Signal radar</span></h3>
+          <div class="wrapx"><table class="tbl"><thead><tr><th class="l">Strike</th><th class="l">Reading</th><th>Score (uncalibrated)</th><th class="l">Why</th></tr></thead>
+            <tbody><sc-for list="{{rules}}" as="r" hint-placeholder-count="4"><tr><td class="l">{{r.k}}</td><td class="l">{{r.read}}</td><td>{{r.score}}</td><td class="l" style="white-space:normal;font-family:IBM Plex Sans,sans-serif">{{r.why}}</td></tr></sc-for></tbody></table></div>
+          <p class="note">"Rule match (unvalidated)": a rule condition is met; no edge is shown. Option-seller strategies from the original radar (with a model POP) are kept under "Seller view" for reference; MarketMind's ideas are long options only.</p></section>
+        <section class="panel"><h3>Confluence and radar <span class="from">from Option confluence, Signal radar &amp; trade guide</span></h3>
+          <dl class="kv"><div><dt>Corridor confluence</dt><dd>62.5 / 100 (uncalibrated)</dd></div><div><dt>Agreement index</dt><dd>38 / 100 · not a probability</dd></div><div><dt>Radar weights</dt><dd>positioning 35 · price 30 · straddle 20 · walls 15</dd></div><div><dt>State</dt><dd>WATCH</dd></div><div><dt>AlphaTrend / TrendDir</dt><dd>BULLISH / +0.31</dd></div><div><dt>Seller view (reference)</dt><dd>iron condor 24900 PE - 25300 CE · model POP 61% (risk-neutral)</dd></div></dl></section>
+      </sc-if>
+
+      <sc-if value="{{isQ5}}" hint-placeholder-val="{{false}}">
+        <section class="panel"><h3>NIFTY 5m · the chart is the answer here <span class="from">from Index chart</span></h3>
+          <svg viewBox="0 0 640 220" role="img" aria-label="NIFTY 5-minute line from 25,078 at the open to 25,184 now, with the put wall at 25,000 and the call wall at 25,300 marked" style="width:100%;height:auto;display:block"><rect x="0" y="0" width="640" height="220" rx="4" fill="#12161c"></rect><line x1="8" x2="560" y1="34" y2="34" stroke="#f0883e" stroke-dasharray="4 3"></line><text x="566" y="38" fill="#f0883e" font-size="11" font-family="IBM Plex Mono">25,300 CE wall</text><line x1="8" x2="560" y1="196" y2="196" stroke="#79b8ff" stroke-dasharray="4 3"></line><text x="566" y="200" fill="#79b8ff" font-size="11" font-family="IBM Plex Mono">25,000 PE wall</text><polyline points="8,150 40,142 72,152 104,130 136,124 168,132 200,112 232,104 264,110 296,96 328,100 360,88 392,92 424,82 456,86 488,78 520,84 552,80" fill="none" stroke="#c9d4e3" stroke-width="1.8"></polyline></svg>
+          <dl class="kv" style="margin-top:8px"><div><dt>Open / high / low</dt><dd>25,078 / 25,201 / 25,061</dd></div><div><dt>Previous close</dt><dd>25,079.6 · +104.7 pts</dd></div><div><dt>India VIX</dt><dd>12.84 · -2.1%</dd></div><div><dt>Breadth (NIFTY 50)</dt><dd>31 up / 18 down · 49 quoted</dd></div><div><dt>Index VWAP</dt><dd>UNAVAILABLE · index has no volume (D-002)</dd></div></dl></section>
+      </sc-if>
+
+      <sc-if value="{{isRef}}" hint-placeholder-val="{{false}}">
+        <section class="panel"><h3>Smart trade bot (paper trading) · reference only</h3>
+          <p class="note" style="font-size:13px;color:var(--mu)">The original Insight UI ran a paper-trading bot. MarketMind never trades, so the bot's controls are not applicable. Its journal and statistics stay readable here for comparison: day P&amp;L and limit, concurrency, net after brokerage, win rate and expectancy, buyer and seller rule P&amp;L, P&amp;L by index and by time of day, active positions, quality gates, completed-trades journal with MAE and MFE.</p></section>
+      </sc-if>
+
+      <div class="feed"><strong style="color:var(--tx)">Feeds the Orchestrator case file.</strong> The same context summary (corridor PCR with its window, the walls and their distance, build-up at the idea's strike, agreement index, data age) fills the "Market context" card of the selected row on the desk. It is shown as context, never counted as confirmation in any gate. "Open in Market insight" on that card opens this page on the right question and strike.</div>
+    </div>
+  </div>
+  <sc-if value="{{chartOpen}}" hint-placeholder-val="{{false}}">
+    <div class="drawer" role="dialog" aria-modal="false" aria-label="Chart">
+      <h3 style="margin:0;font-size:14px">{{chartTitle}}</h3>
+      <svg viewBox="0 0 640 260" role="img" aria-label="{{chartTitle}} (DEMO shape)"><rect x="0" y="0" width="640" height="260" rx="4" fill="#12161c"></rect><polyline points="8,200 60,190 112,180 164,170 216,150 268,154 320,140 372,128 424,120 476,110 528,104 632,96" fill="none" stroke="#79b8ff" stroke-width="1.8"></polyline><polyline points="8,120 60,124 112,130 164,128 216,140 268,150 320,148 372,160 424,164 476,170 528,176 632,180" fill="none" stroke="#f0883e" stroke-width="1.8"></polyline></svg>
+      <div class="drawer-foot"><span>Reference only. Opened by you; Esc closes. Kite-derived.</span><button type="button" class="btn" onClick="{{closeChart}}">Close chart</button></div>
+    </div>
+  </sc-if>
+  <div class="foot"><span>DEMO DATA · illustrative OI and prices · prototype of T-392</span><span>Decision support only: MarketMind never places, modifies or cancels an order.</span><span>Every Insight number is Kite-derived.</span></div>
+</div>
+</x-dc><script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":1440,"height":1100}}'>class Component extends DCLogic {
+  constructor(props) { super(props); this.state = { pair: 'NB', idx: 'NIFTY', q: 'q1', learn: true, term: '', bandWhy: '', aWhy: false, tour: 0, strike: '25200 CE', chart: '' }; }
+  gloss() {
+    return {
+      kite: ['Kite-derived', 'Every Insight number comes from Kite data, reshaped by the Insight data service.', 'It never counts as independent confirmation of Kite in a gate or in idea evidence.', 'ARCHITECTURE.md insight_data; labels.js PROVIDER_NOTE'],
+      pcr: ['PCR and its window', 'Put open interest divided by call open interest over a named set of strikes.', 'Every PCR names its window: ATM ±2 corridor, one strike, or all quoted strikes (ATM ±20). Bands 0.7 and 1.2 are a market convention, uncalibrated.', 'market_context.yaml pcr; T-372'],
+      buildup: ['OI build-up', 'Long build-up: price up, OI up. Short build-up: price down, OI up. Short covering: price up, OI down. Long unwinding: price down, OI down.', 'Shown exactly as the service classes it; small changes read Unclassified. "Consistent with", never proof of who traded.', 'labels.js buildupLabel; T-372'],
+      wall: ['OI wall', 'The strike with the largest put OI (support) or call OI (resistance).', 'Where many contracts are open; not a price the market must respect. "Near" = within 0.3% of spot.', 'market_context.yaml walls'],
+      maxpain: ['Max pain', 'The strike at which option buyers in total would lose the most at expiry.', 'A reading of open positions, not a target or a forecast.', 'Option chain'],
+      agree: ['Agreement index', 'How one-sided the rule readings are, from 0 to 100.', 'Uncalibrated; not a probability, certainty or conviction.', 'labels.js AGREEMENT_NOTE; D-009'],
+      atm: ['ATM ±2', 'The at-the-money strike (nearest to spot) and two strikes on each side: five strikes.', 'NIFTY strikes are 50 points apart here, so ATM ±2 spans 200 points.', 'market_context.yaml buildup'],
+      iv: ['IV and IV percentile', 'Implied volatility: the volatility that makes the option model match the market premium. Higher IV means dearer options.', 'IV percentile compares today with past sessions; it reads n/a until 20 sessions are recorded (T-320).', 'Option chain; T-320'],
+      vol: ['Volatility context', 'India VIX: the market\'s implied volatility for NIFTY over the next 30 days.', 'Shown as context only: the regime layer has no decision value (D-005).', 'D-005'],
+      rule: ['Rule match (unvalidated)', 'A rule condition is met at this strike.', 'No edge is shown for these rules; the score is uncalibrated and never a probability.', 'labels.js RULE_MATCH; T-363']
+    };
+  }
+  renderVals() {
+    var self = this, st = this.state, G = this.gloss(), put = function (p) { self.setState(p); };
+    var CTX = {
+      NIFTY: [['Spot · expiry', '25,184.30', 'up', '▲ +0.42% · ATM 25,200 · weekly 13 Oct, 4 trading days', 'The ATM strike is the one nearest to spot (step 50). Weekly NIFTY expires on Tuesday; a holiday Tuesday moves it to the previous trading day.', 'atm'],
+        ['PCR by window', '0.80 · 0.94', 'flat', 'ATM ±2 corridor · all quoted (ATM ±20)', 'Both windows sit between 0.7 and 1.2 (market_context.yaml), so neither side dominates. The two windows differ: always read the named one.', 'pcr'],
+        ['OI walls', '25,000 / 25,300', 'flat', 'put support -184 pts · call resistance +116 pts', 'Largest put OI is at 25,000 and largest call OI at 25,300. Spot is 0.46% from the call wall; "near" starts at 0.3%.', 'wall'],
+        ['Build-up ATM ±2', 'CE LB · PE SB', 'flat', 'calls: long build-up at 25,150-25,250 · puts: short build-up at 25,100-25,150', 'Classes come from price change and OI change at each strike, as the Insight service classes them. Consistent with call buying and put writing; not proof.', 'buildup'],
+        ['Agreement index', '64 / 100', 'flat', 'readings lean bullish · not a probability', 'An uncalibrated measure of how one-sided the rule readings are. It is not a chance of the market going up.', 'agree'],
+        ['Volatility · data', 'VIX 12.84', 'flat', 'context only (D-005) · KITE_LIVE 4 s · Kite-derived', 'India VIX is shown as volatility context only; the regime layer has no decision value. All numbers here are Kite-derived and 4 s old.', 'vol']],
+      BANKNIFTY: [['Spot · expiry', '56,412.10', 'down', '▼ -0.18% · ATM 56,400 · monthly 27 Oct', 'BANKNIFTY has monthly expiries only; step 100.', 'atm'],
+        ['PCR by window', '1.24 · 1.06', 'flat', 'ATM ±2 corridor · all quoted (ATM ±20)', 'The corridor PCR is above 1.2: more put OI than call OI near the money. All-quoted is balanced.', 'pcr'],
+        ['OI walls', '56,000 / 57,000', 'flat', 'put support -412 pts · call resistance +588 pts', 'Largest put OI at 56,000, largest call OI at 57,000.', 'wall'],
+        ['Build-up ATM ±2', 'CE SB · PE LB', 'flat', 'calls: short build-up at 56,400-56,600', 'Consistent with call writing and put buying near the money; not proof.', 'buildup'],
+        ['Agreement index', '41 / 100', 'flat', 'mixed readings · not a probability', 'Readings disagree.', 'agree'],
+        ['Volatility · data', 'VIX 12.84', 'flat', 'context only · KITE_LIVE 4 s', 'Same VIX as NIFTY.', 'vol']]
+    };
+    var band = CTX[st.idx].map(function (b, i) {
+      var key = st.idx + i;
+      return { h: b[0], v: b[1], cls: b[2] === 'flat' ? '' : b[2], s: b[3], why: b[4] + ' Learn more: ' + G[b[5]][0] + '.', whyP: st.bandWhy === key ? 'true' : 'false', showWhy: st.bandWhy === key, whyAria: 'Why: ' + b[0],
+        whyClick: function () { put({ bandWhy: st.bandWhy === key ? '' : key, term: st.bandWhy === key ? st.term : b[5] }); } };
+    });
+    var Q = [
+      ['q1', 'Where are support and resistance?', 'OI walls, strike OI, max pain', 'Put OI is largest at 25,000 and call OI at 25,300: a 300-point range with spot 116 points under the call wall. Max pain reads 25,150.', 'Walls are the strikes with the largest open interest on each side; they show where many contracts are open, not where price must turn.', 'OI walls are where the most contracts are open. Look at the distance from spot in points, and whether OI at the wall is still growing.', ['wall', 'maxpain', 'atm']],
+      ['q2', 'Who is building positions?', 'build-up near the money, premium flow', 'Near the money, call OI is rising with call prices (long build-up) at 25,150-25,250, and put OI is rising while puts fall (short build-up) at 25,100-25,150. Consistent with call buying and put writing.', 'Each class combines the price change and the OI change at one strike since the open, as the Insight service classes it.', 'Build-up classes pair price change with OI change. Read the strikes nearest spot and check whether CE and PE agree.', ['buildup', 'atm', 'agree']],
+      ['q3', 'Is this option liquid and fair?', 'volume and OI in lots, IV, straddle', 'NIFTY 13th w OCT 25200 CE: 9,84,000 lots traded today, 1,36,000 lots open, IV 12.1%. ATM straddle ₹175.80.', 'Liquidity is read in lots so it compares with what you buy; IV shows whether the premium is dear relative to the model.', 'Look at volume and OI in lots first, then IV. The spread itself comes from the live quote at approval.', ['iv', 'atm']],
+      ['q4', 'What do the rules read?', 'rule matches (unvalidated), scores', 'At 25200 CE a rule condition is met (option above its OTT, OI rising). Agreement index 38/100: readings are mixed. No rule here is validated.', 'These readings come from the original Insight rules; their scores are uncalibrated and carry no measured edge.', 'A rule match is a condition, not a forecast. Read the reason column, not the score.', ['rule', 'agree']],
+      ['q5', 'How is the index moving?', 'index chart, VIX, breadth', 'NIFTY is up 104.7 points from the previous close, between the 25,000 put wall and the 25,300 call wall; VIX 12.84 is lower than yesterday.', 'Price, range and breadth from Kite; the index has no volume, so its VWAP is unavailable (D-002).', 'This is the one question where the chart is the answer, so it is shown directly.', ['vol', 'wall']],
+      ['ref', 'Reference: original paper bot', 'not applicable to MarketMind', 'The original Insight paper-trading bot is kept readable for comparison only.', 'MarketMind never trades; the bot is not applicable.', 'Reference material, not used in session.', ['kite']]
+    ];
+    var q = Q.filter(function (x) { return x[0] === st.q; })[0];
+    var chainRows = [[25100, '41.2', '-2.1', '142.60', 'SC', 'SB', '58.40', '+6.8', '72.6', '1.76'], [25150, '52.0', '+3.4', '108.90', 'LB', 'SB', '74.20', '+5.2', '68.1', '1.31'],
+      [25200, '88.4', '+4.6', '79.60', 'LB', 'LU', '96.20', '-1.8', '60.3', '0.68'], [25250, '71.0', '+5.9', '57.10', 'LB', 'LU', '123.40', '-0.9', '44.0', '0.62'], [25300, '92.5', '+0.3', '39.80', 'UN', 'UN', '155.10', '+0.2', '30.2', '0.33']];
+    var CN = { LB: 'Long build-up', SB: 'Short build-up', SC: 'Short covering', LU: 'Long unwinding', UN: 'Unclassified' };
+    var oi = [[25000, 30.1, 95.0], [25050, 33.4, 80.2], [25100, 41.2, 72.6], [25150, 52.0, 68.1], [25200, 88.4, 60.3], [25250, 71.0, 44.0], [25300, 92.5, 30.2], [25350, 64.0, 18.4], [25400, 58.2, 12.1]];
+    var strikes = ['25100 CE', '25150 CE', '25200 CE', '25250 CE', '25300 CE', '25100 PE', '25200 PE'];
+    var LIQ = { '25200 CE': ['79.60', '9,84,000 lots', '1,36,000 lots', '12.1%', 'n/a (needs 20 sessions)', '₹5,174 per lot (65)'], '25100 CE': ['142.60', '6,12,000 lots', '63,380 lots', '12.6%', 'n/a (needs 20 sessions)', '₹9,269 per lot'],
+      '25150 CE': ['108.90', '7,41,000 lots', '80,000 lots', '12.3%', 'n/a (needs 20 sessions)', '₹7,079 per lot'], '25250 CE': ['57.10', '8,96,000 lots', '1,09,230 lots', '11.9%', 'n/a (needs 20 sessions)', '₹3,712 per lot'],
+      '25300 CE': ['39.80', '11,20,000 lots', '1,42,310 lots', '11.8%', 'n/a (needs 20 sessions)', '₹2,587 per lot'], '25100 PE': ['58.40', '8,30,000 lots', '1,11,690 lots', '13.8%', 'n/a (needs 20 sessions)', '₹3,796 per lot'], '25200 PE': ['96.20', '5,95,000 lots', '92,770 lots', '13.2%', 'n/a (needs 20 sessions)', '₹6,253 per lot'] };
+    var lq = LIQ[st.strike];
+    var tg = st.term && G[st.term] ? G[st.term] : null;
+    var TOUR = ['The context band: spot and expiry, PCR by named window, OI walls, build-up near the money, agreement index and the data state.',
+      'Ask a question on the left instead of hunting through twelve tabs. Every field of the old tabs is still inside one of the questions.',
+      'Each question opens with a short factual answer, its source and age, then the detail panels.',
+      'Charts are reference only: they open on request, except "How is the index moving?", where the chart is the answer.',
+      'The same context feeds the Orchestrator case file. Dotted terms and "why?" explain each reading from the product\'s own rules.'];
+    var CHARTS = { oi: 'Intraday OI timeline · NIFTY · put OI, call OI, spot', lab: 'Strike build-up lab and Smart OI flow · NIFTY', opt: 'NIFTY 13th w OCT ' + st.strike + ' · price vs OI · 5m option chart' };
+    return {
+      pairs: [['NB', 'NIFTY & BANKNIFTY'], ['FM', 'FINNIFTY & MIDCAP']].map(function (p) { return { label: p[1], pressed: st.pair === p[0] ? 'true' : 'false', pick: function () { put({ pair: p[0] }); } }; }),
+      indices: ['NIFTY', 'BANKNIFTY'].map(function (x) { return { label: x, pressed: st.idx === x ? 'true' : 'false', pick: function () { put({ idx: x, bandWhy: '' }); } }; }),
+      band: band, notNifty: st.idx !== 'NIFTY', ctxName: st.idx,
+      learn: st.learn, learnP: st.learn ? 'true' : 'false', learnWord: st.learn ? 'ON' : 'OFF', toggleLearn: function () { put({ learn: !st.learn }); },
+      tourOn: st.tour > 0, tourN: String(st.tour), tourText: st.tour ? TOUR[st.tour - 1] : '', tourNextLabel: st.tour >= 5 ? 'Done' : 'Next',
+      startTour: function () { put({ tour: 1 }); }, tourNext: function () { put({ tour: st.tour >= 5 ? 0 : st.tour + 1 }); }, tourSkip: function () { put({ tour: 0 }); },
+      termKite: function () { put({ term: 'kite' }); }, closeTerm: function () { put({ term: '' }); },
+      hasTerm: Boolean(tg), term: tg ? { title: tg[0], plain: tg[1], product: tg[2], source: tg[3] } : { title: '', plain: '', product: '', source: '' },
+      qs: Q.map(function (x) { return { title: x[1], sub: x[2], current: st.q === x[0] ? 'true' : 'false', pick: function () { put({ q: x[0], aWhy: false }); } }; }),
+      a: { title: q[1], lead: q[3], why: q[4], learn: q[5], meta: 'NIFTY · KITE_LIVE · snapshot 11:42:01 (4 s) · Kite-derived', terms: q[6].map(function (k) { return { label: G[k][0], open: function () { put({ term: k }); } }; }) },
+      aWhy: st.aWhy, aWhyP: st.aWhy ? 'true' : 'false', toggleAWhy: function () { put({ aWhy: !st.aWhy }); },
+      isQ1: st.q === 'q1', isQ2: st.q === 'q2', isQ3: st.q === 'q3', isQ4: st.q === 'q4', isQ5: st.q === 'q5', isRef: st.q === 'ref',
+      oiBars: oi.map(function (r) { return { k: String(r[0]), ceStyle: 'width:' + (r[1] / 95 * 100).toFixed(0) + '%', peStyle: 'width:' + (r[2] / 95 * 100).toFixed(0) + '%' }; }),
+      chain: chainRows.map(function (c) { return { k: String(c[0]), ceOi: c[1], ceD: c[2], ceL: c[3], ceC: CN[c[4]], ceCls: 'cls c-' + c[4], peC: CN[c[5]], peCls: 'cls c-' + c[5], peL: c[6], peD: c[7], peOi: c[8], pcr: c[9], rowCls: c[0] === 25200 ? 'atm' : '' }; }),
+      strikes: strikes.map(function (s) { return { label: s, pressed: st.strike === s ? 'true' : 'false', pick: function () { put({ strike: s }); } }; }),
+      liq: [['Premium (LTP)', lq[0] + ' · 4 s', ''], ['Volume today', lq[1], ''], ['Open interest', lq[2], ''], ['IV', lq[3], ''], ['IV percentile', lq[4], 'flat'], ['Cost of 1 lot', lq[5], ''], ['Against the gate floor', 'volume ≥ 100 · OI ≥ 500 contracts: met', 'up'], ['Expiry', '13 Oct · 4 trading days · theta grows into Tuesday', '']].map(function (l) { return { k: l[0], v: l[1], cls: l[2] }; }),
+      rules: [['25200 CE', 'Rule match (unvalidated): option above its OTT', '72', 'premium 3.25 above OTT; OI +4.6 L long build-up'], ['25150 PE', 'Rule match (unvalidated): short build-up', '58', 'OI +5.2 L while premium falls'], ['25250 CE', 'No rule met', '55', 'below its OTT'], ['25100 PE', 'No rule met', '49', 'mixed readings']].map(function (r) { return { k: r[0], read: r[1], score: r[2] + ' /100', why: r[3] }; }),
+      chartOpen: Boolean(st.chart), chartTitle: st.chart ? CHARTS[st.chart] : '',
+      openOiChart: function () { put({ chart: 'oi' }); }, openLabChart: function () { put({ chart: 'lab' }); }, openOptChart: function () { put({ chart: 'opt' }); }, closeChart: function () { put({ chart: '' }); }
+    };
+  }
+}</script></body></html>

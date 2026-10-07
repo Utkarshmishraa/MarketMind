@@ -1,0 +1,66 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8"><title>Insight Phone</title><script src="./support.js"></script></head><body><x-dc><helmet><link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500;600&amp;family=IBM+Plex+Sans:wght@400;500;600;700&amp;display=swap"></link><style>
+body{margin:0;background:#0e1116;color:#e7eaef;font-family:"IBM Plex Sans",system-ui,sans-serif;font-size:15px;line-height:1.4}
+*{box-sizing:border-box}
+:root{--s1:#151a21;--s2:#1b212a;--s3:#232a35;--line:#2b3340;--mu:#a9b2bf;--dim:#8f99a8;--up:#79b8ff;--down:#f0883e;--ok:#7fd8b4}
+.num{font-family:"IBM Plex Mono",monospace;font-variant-numeric:tabular-nums}
+button{font:inherit}
+button:focus-visible{outline:2px solid #f6f0a0;outline-offset:2px}
+.app{max-width:430px;margin:0 auto;min-height:100vh;display:flex;flex-direction:column}
+.top{position:sticky;top:0;z-index:2;background:var(--s1);border-bottom:1px solid var(--line);padding:8px 16px}
+.l1{display:flex;justify-content:space-between;align-items:baseline;gap:8px}
+.seg{display:inline-flex;border:1px solid var(--line);border-radius:6px;overflow:hidden;margin-top:6px}
+.seg button{background:var(--s2);color:var(--mu);border:0;padding:8px 14px;min-height:40px}
+.seg button[aria-pressed="true"]{background:var(--s3);color:#e7eaef;font-weight:600}
+.pills{display:flex;flex-wrap:wrap;gap:6px;margin-top:6px}
+.pill{font-size:11.5px;border:1px solid var(--line);border-radius:999px;padding:1px 8px;color:var(--mu);background:var(--s2)}
+.pill.demo{background:#f2d16b;border-color:#f2d16b;color:#1a1300;font-weight:700}
+.band{display:grid;grid-template-columns:1fr 1fr;gap:6px;padding:10px 16px 0}
+.bc{background:var(--s1);border:1px solid var(--line);border-radius:8px;padding:8px 10px}
+.bc span{display:block;font-size:11px;color:var(--dim);text-transform:uppercase;letter-spacing:.05em}
+.bc b{display:block;font-family:"IBM Plex Mono",monospace;font-size:15px}
+.bc small{display:block;font-size:12px;color:var(--mu)}
+.up{color:var(--up)}.down{color:var(--down)}
+.qs{padding:10px 16px;display:flex;flex-direction:column;gap:6px}
+.q{text-align:left;background:var(--s1);border:1px solid var(--line);border-radius:10px;padding:10px 12px;color:#e7eaef;min-height:44px;cursor:pointer}
+.q[aria-current="true"]{border-color:#3b5875;background:#1d2938}
+.q b{display:block}
+.q span{display:block;font-size:13px;color:var(--mu)}
+.ans{margin:0 16px 12px;background:var(--s1);border:1px solid #2d4f70;border-radius:10px;padding:10px 12px}
+.ans h2{margin:0 0 6px;font-size:16px}
+.ans p{margin:0;font-size:14px}
+.ans small{display:block;margin-top:8px;font-size:12px;color:var(--dim)}
+.rows div{display:flex;justify-content:space-between;gap:10px;font-size:13px;padding:4px 0;border-top:1px solid #222a35}
+.rows span:last-child{font-family:"IBM Plex Mono",monospace;text-align:right}
+.foot{margin-top:auto;padding:10px 16px;color:var(--dim);font-size:12px;border-top:1px solid var(--line)}
+</style></helmet>
+<div class="app">
+  <header class="top">
+    <div class="l1"><b>Market insight</b><span class="num">OPEN 11:42</span></div>
+    <div class="seg" role="group" aria-label="Index"><sc-for list="{{idx}}" as="x" hint-placeholder-count="2"><button type="button" aria-pressed="{{x.pressed}}" onClick="{{x.pick}}">{{x.label}}</button></sc-for></div>
+    <div class="pills"><span class="pill">KITE_LIVE 4 s · Kite-derived</span><span class="pill">Read-only</span><span class="pill demo">DEMO DATA</span></div>
+  </header>
+  <section class="band" aria-label="Market context"><sc-for list="{{band}}" as="b" hint-placeholder-count="4"><div class="bc"><span>{{b.h}}</span><b class="{{b.cls}}">{{b.v}}</b><small>{{b.s}}</small></div></sc-for></section>
+  <nav class="qs" aria-label="Questions"><sc-for list="{{qs}}" as="q" hint-placeholder-count="5"><button type="button" class="q" aria-current="{{q.current}}" onClick="{{q.pick}}"><b>{{q.title}}</b><span>{{q.sub}}</span></button></sc-for></nav>
+  <section class="ans" aria-label="Answer"><h2>{{a.title}}</h2><p>{{a.lead}}</p><div class="rows"><sc-for list="{{a.rows}}" as="r" hint-placeholder-count="3"><div><span>{{r.k}}</span><span>{{r.v}}</span></div></sc-for></div><small>Charts open on the desk PC on request, except the index chart in "How is the index moving?". Rule readings are unvalidated.</small></section>
+  <div class="foot">DEMO DATA · decision support only · Kite-derived, not independent confirmation</div>
+</div>
+</x-dc><script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":390,"height":844}}'>class Component extends DCLogic {
+  constructor(props) { super(props); this.state = { idx: 'NIFTY', q: 'q1' }; }
+  renderVals() {
+    var self = this, st = this.state;
+    var B = { NIFTY: [['Spot', '25,184.30', 'up', '▲ +0.42% · ATM 25,200'], ['PCR', '0.80 · 0.94', '', 'ATM ±2 · all quoted'], ['Walls', '25,000 / 25,300', '', '-184 / +116 pts'], ['Agreement', '64 / 100', '', 'not a probability']],
+      BANKNIFTY: [['Spot', '56,412.10', 'down', '▼ -0.18% · ATM 56,400'], ['PCR', '1.24 · 1.06', '', 'ATM ±2 · all quoted'], ['Walls', '56,000 / 57,000', '', '-412 / +588 pts'], ['Agreement', '41 / 100', '', 'not a probability']] };
+    var Q = [['q1', 'Where are support and resistance?', 'walls, strike OI, max pain', 'Put OI largest at 25,000, call OI at 25,300; spot 116 pts under the call wall.', [['Put wall', '25,000 · 95.0 L'], ['Call wall', '25,300 · 92.5 L'], ['Max pain', '25,150 (a reading)']]],
+      ['q2', 'Who is building positions?', 'build-up near the money', 'Calls: long build-up at 25,150-25,250. Puts: short build-up at 25,100-25,150. Consistent with, not proof.', [['25200 CE', 'Long build-up · +4.6 L'], ['25150 PE', 'Short build-up · +5.2 L'], ['Flow agreement', '64 / 100']]],
+      ['q3', 'Is this option liquid and fair?', 'lots, IV, straddle', '25200 CE: 9,84,000 lots traded, 1,36,000 lots open, IV 12.1%.', [['Premium', '79.60 · ₹5,174 per lot'], ['IV percentile', 'n/a (20 sessions)'], ['Straddle', '₹175.80']]],
+      ['q4', 'What do the rules read?', 'rule matches (unvalidated)', 'At 25200 CE a rule condition is met (above its OTT). Readings mixed: agreement 38/100.', [['25200 CE', 'rule match · score 72 (uncalibrated)'], ['25250 CE', 'no rule met']]],
+      ['q5', 'How is the index moving?', 'price, VIX, breadth', 'NIFTY +104.7 pts from the previous close, between the walls; VIX 12.84.', [['High / low', '25,201 / 25,061'], ['Breadth', '31 up / 18 down'], ['Index VWAP', 'UNAVAILABLE (D-002)']]]];
+    var q = Q.filter(function (x) { return x[0] === st.q; })[0];
+    return {
+      idx: ['NIFTY', 'BANKNIFTY'].map(function (x) { return { label: x, pressed: st.idx === x ? 'true' : 'false', pick: function () { self.setState({ idx: x }); } }; }),
+      band: B[st.idx].map(function (b) { return { h: b[0], v: b[1], cls: b[2], s: b[3] }; }),
+      qs: Q.map(function (x) { return { title: x[1], sub: x[2], current: st.q === x[0] ? 'true' : 'false', pick: function () { self.setState({ q: x[0] }); } }; }),
+      a: { title: q[1], lead: st.idx === 'NIFTY' ? q[3] : 'DEMO answers are filled for NIFTY; the band above shows BANKNIFTY.', rows: q[4].map(function (r) { return { k: r[0], v: r[1] }; }) }
+    };
+  }
+}</script></body></html>
