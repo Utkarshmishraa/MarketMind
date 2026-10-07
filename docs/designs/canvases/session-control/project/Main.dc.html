@@ -1,0 +1,211 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8"><title>Session and checks</title><script src="./support.js"></script></head><body><x-dc><helmet><link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500;600&amp;family=IBM+Plex+Sans:wght@400;500;600;700&amp;display=swap"></link><style>
+body{margin:0;background:var(--bg);color:var(--tx);font-family:"IBM Plex Sans",system-ui,sans-serif;font-size:14px;line-height:1.42}
+*{box-sizing:border-box}
+:root{--bg:#0e1116;--s1:#151a21;--s2:#1b212a;--s3:#232a35;--plot:#12161c;--line:#2b3340;--line2:#3a4352;--tx:#e7eaef;--mu:#a9b2bf;--dim:#8f99a8;--focus:#f6f0a0;--pri:#1f4f7a;--priL:#2f6da3;--onpri:#fff;--up:#79b8ff;--down:#f0883e;--crit:#ff8a80;--critBg:#3b1c1e;--critL:#7a3236;--act:#f2b544;--actBg:#33290f;--actL:#5f4a1e;--dec:#86c5ff;--decBg:#142738;--decL:#2d4f70;--info:#9aa9bd;--infoBg:#1e2530;--ok:#7fd8b4;--okBg:#13302a;--learn:#bfe9d8;--learnBg:#132620;--learnL:#23463b;--demo:#f2d16b;--onDemo:#1a1300;--tA:#2d2611;--tB:#241f0e;--tT:#f7e3a3}
+.light{--bg:#f6f7f9;--s1:#ffffff;--s2:#f0f2f5;--s3:#e6e9ee;--plot:#fbfcfd;--line:#d5dae1;--line2:#b8c0cb;--tx:#161b22;--mu:#4a5462;--dim:#5f6977;--focus:#1f5f99;--pri:#1f5f99;--priL:#174a78;--up:#1f5f99;--down:#b0520f;--crit:#b3261e;--critBg:#fde8e6;--critL:#e6a29c;--act:#8a5a00;--actBg:#fdf1d8;--actL:#e3c27a;--dec:#1f5f99;--decBg:#e3effa;--decL:#9cc3e6;--info:#4c5b70;--infoBg:#eef1f5;--ok:#1d6b4f;--okBg:#e0f3ea;--learn:#17543f;--learnBg:#e4f4ec;--learnL:#a8d8c2;--tA:#fbf0cc;--tB:#f6e7b4;--tT:#5c4300;background:var(--bg);color:var(--tx)}
+.num,.mono{font-family:"IBM Plex Mono",ui-monospace,monospace;font-variant-numeric:tabular-nums}
+button,a,input,select,textarea{font:inherit;color:inherit}
+button:focus-visible,a:focus-visible,input:focus-visible,select:focus-visible,[tabindex]:focus-visible{outline:2px solid var(--focus);outline-offset:2px}
+.sr{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap}
+.up{color:var(--up)}.down{color:var(--down)}.flat{color:var(--mu)}.c-crit{color:var(--crit)}.c-act{color:var(--act)}.c-ok{color:var(--ok)}.c-dec{color:var(--dec)}.c-mu{color:var(--mu)}.c-dim{color:var(--dim)}
+.page{max-width:1880px;margin:0 auto;padding:10px 16px 18px}
+.strip{display:flex;flex-wrap:wrap;align-items:center;gap:6px 12px;background:var(--s1);border:1px solid var(--line);border-radius:8px;padding:8px 12px}
+.strip .grow,.spacer{flex:1 1 auto}
+.pill{display:inline-flex;align-items:center;gap:6px;border:1px solid var(--line);border-radius:999px;padding:2px 10px;font-size:12px;color:var(--mu);background:var(--s2);white-space:nowrap}
+.pill .dot{width:7px;height:7px;border-radius:50%;background:var(--ok)}
+.pill .dot.stale{background:var(--act)}.pill .dot.bad{background:var(--crit)}
+.pill-btn{cursor:pointer}.pill-btn:hover{color:var(--tx);background:var(--s3)}
+.pill.demo{color:var(--onDemo);background:var(--demo);border-color:var(--demo);font-weight:700;letter-spacing:.04em}
+.pill.ro{color:var(--dec);border-color:var(--decL)}
+.learnbtn[aria-pressed="true"]{background:var(--learnBg);border-color:var(--learnL);color:var(--learn)}
+.seg{display:inline-flex;border:1px solid var(--line);border-radius:6px;overflow:hidden;flex-wrap:wrap}
+.seg button{background:var(--s2);color:var(--mu);border:0;padding:5px 11px;cursor:pointer;font-size:12.5px;min-height:30px}
+.seg button[aria-pressed="true"]{background:var(--s3);color:var(--tx);font-weight:600}
+.btn{display:inline-flex;align-items:center;gap:6px;border:1px solid var(--line);background:var(--s2);color:var(--tx);border-radius:6px;padding:6px 12px;cursor:pointer;text-decoration:none;font-size:13px;min-height:32px}
+.btn:hover{background:var(--s3)}
+.btn svg{width:15px;height:15px}
+.btn-pri{background:var(--pri);border-color:var(--priL);color:var(--onpri)}
+.btn-neg{background:transparent;border-color:var(--critL);color:var(--crit)}
+.btn-crit{background:var(--critBg);border-color:var(--critL);color:var(--crit)}
+.btn-off{opacity:.8;cursor:not-allowed;border-style:dashed;color:var(--mu)}
+.btn-ghost{background:transparent}
+.tag{font-size:10.5px;letter-spacing:.05em;font-weight:700;border-radius:4px;padding:1px 6px;white-space:nowrap;display:inline-block}
+.t-crit{color:var(--crit);background:var(--critBg)}.t-act{color:var(--act);background:var(--actBg)}.t-dec{color:var(--dec);background:var(--decBg)}.t-info{color:var(--info);background:var(--infoBg)}.t-ok{color:var(--ok);background:var(--okBg)}.t-mute{color:var(--dim);background:var(--s2)}.t-demo{color:var(--onDemo);background:var(--demo)}
+.t-out{border:1px solid currentColor;background:transparent}
+.g{display:inline-block;width:10px;height:10px;flex:none}
+.g-crit{background:var(--crit);border-radius:1px}
+.g-act{width:0;height:0;border-left:6px solid transparent;border-right:6px solid transparent;border-bottom:10px solid var(--act)}
+.g-dec{border:2px solid var(--dec);transform:rotate(45deg);width:9px;height:9px}
+.g-info{border:2px solid var(--info);border-radius:50%}
+.g-none{border:1px dashed var(--line2);border-radius:50%}
+.g-acked{border:2px solid var(--dim);border-radius:2px}
+.chips{display:flex;flex-wrap:wrap;gap:6px}
+.chip{border:1px solid var(--line);background:var(--s2);color:var(--mu);border-radius:999px;padding:3px 10px;font-size:12px;cursor:pointer;display:inline-flex;gap:6px;align-items:center}
+.chip[aria-pressed="true"]{background:var(--s3);color:var(--tx);border-color:var(--line2);font-weight:600}
+.card{background:var(--s1);border:1px solid var(--line);border-radius:8px;padding:10px 12px;min-width:0}
+.card.inset{background:var(--s2)}
+.card h3,.panel-h{margin:0 0 8px;font-size:11.5px;letter-spacing:.07em;color:var(--dim);text-transform:uppercase;font-weight:600;display:flex;flex-wrap:wrap;gap:8px;align-items:center}
+.card h3 .grow{flex:1}
+.from{text-transform:none;letter-spacing:0;font-weight:400;font-size:11.5px;color:var(--dim)}
+.kv{margin:0;display:grid;grid-template-columns:repeat(auto-fill,minmax(160px,1fr));gap:6px 14px}
+.kv>div{display:flex;flex-direction:column;min-width:0}
+.kv dt{font-size:11.5px;color:var(--dim)}
+.kv dd{margin:0;font-family:"IBM Plex Mono",monospace;font-variant-numeric:tabular-nums;font-size:13px;overflow-wrap:anywhere}
+.kpis{display:grid;grid-template-columns:repeat(auto-fill,minmax(140px,1fr));gap:8px}
+.kpi{background:var(--s1);border:1px solid var(--line);border-radius:8px;padding:7px 10px;min-width:0}
+.kpi span{display:block;font-size:11px;color:var(--dim);letter-spacing:.04em}
+.kpi b{display:block;font-family:"IBM Plex Mono",monospace;font-variant-numeric:tabular-nums;font-size:16px;font-weight:600}
+.kpi small{display:block;font-size:11.5px;color:var(--mu)}
+.tbl{width:100%;border-collapse:collapse;font-size:12.5px}
+.tbl th,.tbl td{padding:6px 8px;border-top:1px solid var(--line);text-align:left;vertical-align:top}
+.tbl th{font-size:11px;color:var(--dim);font-weight:600;letter-spacing:.04em;border-top:0;background:var(--s2)}
+.tbl td.n,.tbl th.n{text-align:right;font-family:"IBM Plex Mono",monospace;font-variant-numeric:tabular-nums;white-space:nowrap}
+.tbl tr.sel td{background:var(--s3)}
+.wrapx{overflow-x:auto}
+.row{display:grid;grid-template-columns:14px minmax(0,1fr) auto;gap:8px;align-items:center;width:100%;text-align:left;background:transparent;border:0;border-top:1px solid var(--line);color:var(--tx);padding:7px 12px;cursor:pointer;min-height:52px}
+.row:hover{background:var(--s2)}
+.row.is-sel{background:var(--s3);box-shadow:inset 0 0 0 1px var(--decL)}
+.r-main{min-width:0;display:flex;flex-direction:column}
+.r-name{font-weight:600;font-size:13.5px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.r-sub{font-size:12px;color:var(--mu);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.r-side{display:flex;flex-direction:column;align-items:flex-end;gap:2px}
+.r-metric{font-family:"IBM Plex Mono",monospace;font-variant-numeric:tabular-nums;font-weight:600;font-size:13px}
+.lanehead{display:flex;justify-content:space-between;padding:8px 12px 4px;font-size:11.5px;letter-spacing:.07em;color:var(--dim);font-weight:600;text-transform:uppercase}
+.step{background:var(--s2);border:1px solid var(--line);border-radius:8px;padding:10px 12px}
+.step.st-now{border-color:var(--critL);background:var(--critBg)}.step.st-warn{border-color:var(--actL)}.step.st-dec{border-color:var(--decL)}.step.st-na{background:transparent;border-style:dashed}
+.st-head{display:flex;align-items:center;gap:10px}
+.st-n{font-family:"IBM Plex Mono",monospace;font-size:12px;width:22px;height:22px;border-radius:50%;display:inline-flex;align-items:center;justify-content:center;border:1px solid var(--line2);color:var(--mu);flex:none}
+.st-head h3{margin:0;font-size:13.5px;font-weight:600}
+.st-head .tag{margin-left:auto}
+.banner{display:flex;flex-wrap:wrap;align-items:center;gap:8px 12px;border-radius:8px;padding:8px 12px;border:1px solid;margin-top:8px}
+.banner .grow{flex:1 1 260px}
+.banner.crit{background:var(--critBg);border-color:var(--critL);color:var(--crit)}
+.banner.warn{background:var(--actBg);border-color:var(--actL);color:var(--act)}
+.banner.info{background:var(--decBg);border-color:var(--decL);color:var(--dec)}
+.banner.test,.hatch{background:repeating-linear-gradient(135deg,var(--tA) 0 10px,var(--tB) 10px 20px);border-color:var(--actL);color:var(--tT)}
+.banner strong{letter-spacing:.04em}
+.why{background:transparent;border:1px solid var(--line2);color:var(--mu);border-radius:999px;font-size:11px;padding:0 8px;min-height:22px;cursor:pointer;flex:none;text-transform:none;letter-spacing:0;font-weight:400}
+.why:hover,.why[aria-expanded="true"]{color:var(--tx)}
+.whytext{margin:8px 0 0;font-size:12.5px;color:var(--tx);background:var(--decBg);border:1px solid var(--decL);border-radius:6px;padding:7px 10px}
+.learnline{margin:6px 0 0;font-size:12.5px;color:var(--learn);background:var(--learnBg);border:1px solid var(--learnL);border-radius:6px;padding:6px 10px}
+.term{background:none;border:0;padding:0;border-bottom:1px dotted var(--info);cursor:help}
+.gchip{background:var(--s2);border:1px dashed var(--line2);color:var(--mu);border-radius:999px;padding:2px 9px;font-size:12px;cursor:help}
+.pop{margin-top:10px;background:var(--s2);border:1px solid var(--decL);border-radius:8px;padding:10px 12px;display:grid;gap:4px;position:relative;box-shadow:0 6px 18px rgba(0,0,0,.35)}
+.pop h4{margin:0;font-size:13.5px;padding-right:60px}
+.pop p{margin:0;font-size:12.5px}
+.pop .src{font-size:11.5px;color:var(--dim);font-family:"IBM Plex Mono",monospace}
+.pop .x{position:absolute;top:6px;right:6px}
+.tour{margin-top:8px;display:flex;flex-wrap:wrap;gap:8px 14px;align-items:center;background:var(--decBg);border:1px solid var(--decL);border-radius:8px;padding:8px 12px;color:var(--tx)}
+.tour .grow{flex:1 1 300px}
+.drawer{position:fixed;top:0;right:0;bottom:0;width:min(760px,100%);background:var(--s1);border-left:1px solid var(--line2);padding:14px;overflow:auto;z-index:20;display:flex;flex-direction:column;gap:10px;box-shadow:0 16px 48px rgba(0,0,0,.55)}
+.drawer svg{width:100%;height:auto;display:block}
+.drawer-foot{display:flex;flex-wrap:wrap;gap:10px;align-items:center;justify-content:space-between;font-size:12px;color:var(--dim)}
+.ondemand{display:flex;flex-wrap:wrap;gap:8px;align-items:center;justify-content:space-between;border:1px dashed var(--line2);border-radius:6px;padding:8px 10px;font-size:12.5px;color:var(--mu)}
+.empty{border:1px dashed var(--line2);border-radius:8px;padding:14px;color:var(--mu);font-size:13px}
+.empty b{display:block;color:var(--tx);margin-bottom:4px}
+.note{margin:6px 0 0;font-size:12px;color:var(--dim)}
+.foot{margin-top:12px;color:var(--dim);font-size:12px;display:flex;flex-wrap:wrap;gap:6px 18px}
+.grid2{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}
+.grid3{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px}
+.stack{display:flex;flex-direction:column;gap:12px;min-width:0}
+.split{display:grid;grid-template-columns:minmax(280px,360px) minmax(0,1fr);gap:12px;align-items:start}
+h1.pt{font-size:19px;margin:0}
+kbd{font-family:"IBM Plex Mono",monospace;font-size:11px;border:1px solid var(--line2);border-bottom-width:2px;border-radius:4px;padding:0 5px;color:var(--mu);background:var(--s2)}
+/* phone frame */
+.app{max-width:430px;margin:0 auto;min-height:100vh;display:flex;flex-direction:column}
+.ptop{position:sticky;top:0;z-index:2;background:var(--s1);border-bottom:1px solid var(--line);padding:8px 16px}
+.ptabs{display:flex;gap:6px;padding:10px 16px 4px;overflow-x:auto}
+.ptabs button{flex:1;min-width:84px;background:var(--s2);border:1px solid var(--line);color:var(--mu);border-radius:8px;min-height:44px;cursor:pointer}
+.ptabs button[aria-pressed="true"]{background:var(--s3);color:var(--tx);font-weight:600;border-color:var(--line2)}
+.plist{padding:6px 16px 16px;display:flex;flex-direction:column;gap:8px}
+.pcard{display:block;width:100%;text-align:left;background:var(--s1);border:1px solid var(--line);border-radius:10px;padding:10px 12px;min-height:44px;cursor:pointer;color:var(--tx)}
+.pfoot{margin-top:auto;padding:10px 16px;color:var(--dim);font-size:12px;border-top:1px solid var(--line)}
+@media (max-width:1100px){.grid3{grid-template-columns:repeat(2,minmax(0,1fr))}}
+@media (max-width:780px){.split,.grid2,.grid3{grid-template-columns:minmax(0,1fr)}}
+
+.chk{display:grid;grid-template-columns:96px minmax(0,1fr) auto;gap:10px;align-items:center;border-top:1px solid var(--line);padding:9px 4px}
+.chk:first-of-type{border-top:0}
+.chk b{display:block;font-size:13.5px}
+.chk small{display:block;color:var(--mu);font-size:12px}
+.chk .acts{display:flex;gap:6px;flex-wrap:wrap;justify-content:flex-end}
+.ctl{display:grid;grid-template-columns:minmax(0,1.2fr) minmax(0,1fr) minmax(0,1.4fr);gap:10px;border-top:1px solid var(--line);padding:8px 4px;font-size:13px;align-items:start}
+.ctl b{font-weight:600}
+.ctl small{color:var(--dim);display:block}
+textarea,.inp{background:var(--s2);border:1px solid var(--line);color:var(--tx);border-radius:6px;padding:6px 8px;width:100%}
+@media (max-width:780px){.chk{grid-template-columns:1fr}.chk .acts{justify-content:flex-start}.ctl{grid-template-columns:1fr}}
+</style></helmet>
+<div class="page">
+  <header class="strip"><span class="pill">{{phaseText}}</span>
+    <div class="seg" role="group" aria-label="Preview the phase"><sc-for list="{{phases}}" as="p" hint-placeholder-count="3"><button type="button" aria-pressed="{{p.pr}}" onClick="{{p.pick}}">{{p.l}}</button></sc-for></div>
+    <span class="pill"><span class="{{passDot}}"></span>{{passText}}</span><div class="spacer"></div>
+    <button type="button" class="pill pill-btn learnbtn" aria-pressed="{{learnP}}" onClick="{{toggleLearn}}">Learn {{learnWord}}</button><span class="pill demo">DEMO DATA</span></header>
+  <div class="split" style="margin-top:10px;grid-template-columns:minmax(0,7fr) minmax(0,5fr)">
+    <section class="card" aria-label="Before you trade"><h3>Before you trade · {{checkDate}}<span class="grow"></span><span class="from">each check reads the system; "Mark done" only records that you looked</span></h3>
+      <sc-for list="{{checks}}" as="c" hint-placeholder-count="7"><div class="chk"><span class="{{c.tagCls}}">{{c.state}}</span><div><b>{{c.t}}</b><small>{{c.detail}}</small><sc-if value="{{c.showWhy}}" hint-placeholder-val="{{false}}"><p class="whytext">{{c.why}}</p></sc-if><sc-if value="{{learn}}" hint-placeholder-val="{{false}}"><p class="learnline">{{c.learnTxt}}</p></sc-if></div>
+        <div class="acts"><button type="button" class="why" aria-expanded="{{c.whyP}}" onClick="{{c.whyClick}}">why?</button><sc-if value="{{c.hasAct}}" hint-placeholder-val="{{true}}"><button type="button" class="btn" onClick="{{c.act}}">{{c.actLabel}}</button></sc-if><button type="button" class="btn btn-ghost" onClick="{{c.mark}}">{{c.markLabel}}</button></div></div></sc-for>
+      <sc-if value="{{banOpen}}" hint-placeholder-val="{{false}}"><div class="card inset" style="margin-top:8px"><h3>Load today's F&amp;O ban list</h3><label for="ban" class="note">Paste the NSE securities-in-ban text (fo_secban). Trade date and source are recorded.</label><textarea id="ban" rows="3">Securities in ban period for 08-OCT-2026: NIL</textarea>
+        <div class="chips" style="margin-top:6px"><label class="chip"><input type="checkbox" checked="checked"></input> No stocks in ban</label><button type="button" class="btn btn-pri" onClick="{{loadBan}}">Load ban list</button></div><p class="note">An unloaded list makes the ban check UNAVAILABLE (fail closed) for stock ideas; indices are exempt.</p></div></sc-if>
+      <sc-if value="{{msg}}" hint-placeholder-val="{{false}}"><p class="note c-ok" role="status">{{msgText}}</p></sc-if>
+    </section>
+    <div class="stack">
+      <section class="card" aria-label="Your risk settings today"><h3>Your risk settings today <span class="from">read-only · change in Settings → Rules and limits</span></h3>
+        <dl class="kv"><div><dt>Kite start-of-day cash</dt><dd>₹3,00,000.00 · read 09:02</dd></div><div><dt>1R</dt><dd>₹6,000 = your 2% (recommended 0.5-1%)</dd></div><div><dt>Daily budget</dt><dd>3 R = ₹18,000 · information only</dd></div><div><dt>Capital cap per trade</dt><dd>4% = ₹12,000</dd></div></dl>
+        <p class="note">From T-400 (pending review). Nothing here blocks a trade (D-006).</p></section>
+      <section class="card" aria-label="Day notes"><h3>Notes for the evening review <span class="from">{{notesCount}}</span></h3>
+        <div class="chips"><select class="inp" style="width:auto" aria-label="Category"><option>observation</option><option>price</option><option>alert</option><option>ai</option><option>system</option></select><input class="inp" style="flex:1;min-width:160px" aria-label="What did you see?" value="Insight PCR stale 3 min at 10:12"></input><button type="button" class="btn" onClick="{{addNote}}">Save note</button></div>
+        <ul class="note" style="padding-left:16px"><sc-for list="{{notes}}" as="n" hint-placeholder-count="2"><li><span class="num">{{n.t}}</span> · {{n.c}} · {{n.x}}</li></sc-for></ul>
+        <p class="note">Do not paste passwords or tokens. Liquide screenshots: the "Add screenshot" drawer (crop names and account details first).</p></section>
+    </div>
+  </div>
+  <section class="card" style="margin-top:12px" aria-label="Controls"><h3>Controls <span class="from">one can change here; the rest change only on the machine, and each row says why</span></h3>
+    <div class="ctl" style="color:var(--dim);font-size:11.5px;text-transform:uppercase;letter-spacing:.06em"><span>Setting</span><span>Now</span><span>What it affects · how it changes</span></div>
+    <div class="ctl"><div><b>Alerts shown per day (display cap)</b><small>can change here · saved for every device</small></div><div><select class="inp" aria-label="Alerts per day" onChange="{{setCap}}"><option>No cap</option><option>10 / day</option><option>20 / day</option></select></div><div>New-idea alerts past the cap fold into one line; alerts about your own trades are never capped. Display only: nothing is approved, sent or ordered.</div></div>
+    <sc-for list="{{ctls}}" as="c" hint-placeholder-count="8"><div class="ctl"><div><b>{{c.n}}</b><small>{{c.why}}</small></div><div><span class="{{c.tag}}">{{c.v}}</span></div><div>{{c.affects}}</div></div></sc-for>
+  </section>
+  <div class="foot"><span>DEMO DATA · prototype of T-396</span><span>Session and checks never changes a mode, an approval or Telegram, and never places orders.</span></div>
+</div>
+</x-dc><script type="text/x-dc" data-dc-script data-props='{"$preview": {"width": 1440, "height": 1000}}'>class Component extends DCLogic {
+  constructor(props) { super(props); this.state = { phase: 'pre', done: {}, why: '', ban: false, banLoaded: false, learn: true, notes: 1, msg: '' }; }
+  renderVals() {
+    var self = this, st = this.state, put = function (p) { self.setState(p); };
+    var C = [
+      ['kite', 'Zerodha Kite login', 'PASS', 'logged in 08:52 on this PC (live machine)', 'Kite allows one session per API key; the live machine owns it. Prices, fills and start-of-day cash need it.', 'Open Settings', 'Logging in on another PC logs this one out.'],
+      ['health', 'Services healthy', 'PASS', 'Orchestrator, Athena, Tracker, Insight data, signal engine: 5/5 ready · checked 09:04', 'Read from each service /health/ready. A FAIL names the service.', 'Re-check', 'Data from a service that is down is never shown as live.'],
+      ['mode', 'SHADOW mode, forwarding OFF', 'PASS', 'SHADOW · Telegram forwarding OFF · no orders', 'Safe defaults that only change on the machine, never from a browser.', 'Open the desk', 'SHADOW records and analyses; nothing is sent or traded.'],
+      ['rec', 'Session recorder', 'PASS', 'writing since 09:00 · last write 09:04:10', 'Records the session for the evening review and replay.', 'Re-check', 'The age is shown as a time, not as seconds.'],
+      ['ban', 'F&O ban list for today', 'FAIL', 'not loaded for 08 Oct · stock-option ideas read UNAVAILABLE until it is', 'NSE publishes the securities-in-ban file in the evening for the next day. Without it the ban check fails closed for stock ideas.', 'Load ban list', 'Indices are exempt from the ban.'],
+      ['cal', 'Exchange calendar and expiries', 'PASS', 'trading day verified · NIFTY weekly Tue 13 Oct (4 trading days) · next Mon 19 Oct (20 Oct holiday)', 'From market_calendar.json and session_schedule.yaml; a year without a verified list means no new alerts.', '', 'A holiday Tuesday moves the expiry to the previous trading day.'],
+      ['risk', 'Start-of-day cash read', 'PASS', '₹3,00,000.00 read 09:02 · 1R ₹6,000 for today', '1R is frozen for the day from the first read at or after 09:00 (T-400).', 'Open Settings', 'A morning win does not raise the afternoon 1R.']
+    ];
+    var checks = C.map(function (c) {
+      var state = c[0] === 'ban' && st.banLoaded ? 'PASS' : c[2];
+      var detail = c[0] === 'ban' && st.banLoaded ? 'loaded 09:06 · 0 names in ban (08 Oct)' : c[3];
+      var d = st.done[c[0]];
+      return { t: c[1], state: state, tagCls: 'tag ' + (state === 'PASS' ? 't-ok' : 't-crit'), detail: detail + (d ? ' · you checked ' + d : ''), why: c[4], learnTxt: c[6],
+        showWhy: st.why === c[0], whyP: st.why === c[0] ? 'true' : 'false', whyClick: function () { put({ why: st.why === c[0] ? '' : c[0] }); },
+        hasAct: Boolean(c[5]), actLabel: c[5], act: c[0] === 'ban' ? function () { put({ ban: true }); } : function () { put({ msg: c[5] + ' (read-only; prototype)' }); },
+        markLabel: d ? 'Done ' + d : 'Mark done', mark: function () { var o = {}; for (var k in st.done) o[k] = st.done[k]; o[c[0]] = '09:07'; put({ done: o }); } };
+    });
+    var pass = checks.filter(function (c) { return c.state === 'PASS'; }).length;
+    var CT = [['Signal engine', 'mode observe-only · engine running', 'tag t-info', 'Collects and observes signals; never forwards. Changes only on the machine (safe default).', 'read-only on purpose'],
+      ['Alert forwarding (Telegram)', 'OFF', 'tag t-info', 'Nothing leaves this PC. Changes only on the machine.', 'read-only on purpose'],
+      ['Trading mode', 'SHADOW', 'tag t-info', 'SHADOW calculates and sends nothing. Never places orders in any mode.', 'read-only on purpose'],
+      ['Replay / TEST mode', 'off · opens in Live', 'tag t-info', 'TEST data is never approvable; the desk opens in Live every time.', 'read-only: no safe write endpoint'],
+      ['Personal trade alerts', 'ON', 'tag t-info', 'Stop near, stop reached, early exit, plan exit, daily budget (T-400 H1-H7).', 'read-only: no safe write endpoint'],
+      ['Batch jobs', '11 jobs · last night green', 'tag t-ok', 'History, backtest, scoreboard and the session bundle after the close. Details: System → Batch jobs.', 'read-only'],
+      ['LAN / phone access', 'ON · read-only', 'tag t-info', 'Phones see everything and change nothing (HTTP 403).', 'read-only'],
+      ['Learn mode default', 'ON outside the session · OFF 09:15-15:40', 'tag t-info', 'Per browser.', 'per browser'],
+      ['AI analysis (AIAD)', 'local Qwen · cloud CLIs off on this PC', 'tag t-info', 'AI explains evidence; it never approves, sizes or executes a trade.', 'read-only']];
+    var PH = { pre: 'PRE-OPEN 09:07 · opens 09:15', in: 'IN SESSION 11:42 · checks done', closed: 'CLOSED · checks for tomorrow open at 09:00' };
+    return {
+      phaseText: PH[st.phase], phases: [['pre', 'Pre-open'], ['in', 'In session'], ['closed', 'Closed']].map(function (p) { return { l: p[1], pr: st.phase === p[0] ? 'true' : 'false', pick: function () { put({ phase: p[0] }); } }; }),
+      passText: pass + '/' + checks.length + ' checks pass', passDot: pass === checks.length ? 'dot' : 'dot bad', checkDate: 'Thu 08 Oct',
+      checks: checks, banOpen: st.ban && !st.banLoaded, loadBan: function () { put({ banLoaded: true, ban: false, msg: 'Ban list loaded for 08 Oct: 0 names.' }); },
+      msg: Boolean(st.msg), msgText: st.msg, learn: st.learn, learnP: st.learn ? 'true' : 'false', learnWord: st.learn ? 'ON' : 'OFF', toggleLearn: function () { put({ learn: !st.learn }); },
+      notesCount: st.notes + ' today',
+      notes: [['09:05', 'system', 'Recorder started 09:00'], ['10:12', 'price', 'Insight PCR stale 3 min at 10:12']].slice(0, st.notes).map(function (n) { return { t: n[0], c: n[1], x: n[2] }; }),
+      addNote: function () { put({ notes: 2, msg: 'Note saved 11:42.' }); }, setCap: function () { put({ msg: 'Alerts per day saved for every device.' }); },
+      ctls: CT.map(function (c) { return { n: c[0], v: c[1], tag: c[2], affects: c[3], why: c[4] }; })
+    };
+  }
+}</script></body></html>

@@ -1,0 +1,232 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8"><title>Dashboard</title><script src="./support.js"></script></head><body><x-dc><helmet><link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500;600&amp;family=IBM+Plex+Sans:wght@400;500;600;700&amp;display=swap"></link><style>
+body{margin:0;background:var(--bg);color:var(--tx);font-family:"IBM Plex Sans",system-ui,sans-serif;font-size:14px;line-height:1.42}
+*{box-sizing:border-box}
+:root{--bg:#0e1116;--s1:#151a21;--s2:#1b212a;--s3:#232a35;--plot:#12161c;--line:#2b3340;--line2:#3a4352;--tx:#e7eaef;--mu:#a9b2bf;--dim:#8f99a8;--focus:#f6f0a0;--pri:#1f4f7a;--priL:#2f6da3;--onpri:#fff;--up:#79b8ff;--down:#f0883e;--crit:#ff8a80;--critBg:#3b1c1e;--critL:#7a3236;--act:#f2b544;--actBg:#33290f;--actL:#5f4a1e;--dec:#86c5ff;--decBg:#142738;--decL:#2d4f70;--info:#9aa9bd;--infoBg:#1e2530;--ok:#7fd8b4;--okBg:#13302a;--learn:#bfe9d8;--learnBg:#132620;--learnL:#23463b;--demo:#f2d16b;--onDemo:#1a1300;--tA:#2d2611;--tB:#241f0e;--tT:#f7e3a3}
+.light{--bg:#f6f7f9;--s1:#ffffff;--s2:#f0f2f5;--s3:#e6e9ee;--plot:#fbfcfd;--line:#d5dae1;--line2:#b8c0cb;--tx:#161b22;--mu:#4a5462;--dim:#5f6977;--focus:#1f5f99;--pri:#1f5f99;--priL:#174a78;--up:#1f5f99;--down:#b0520f;--crit:#b3261e;--critBg:#fde8e6;--critL:#e6a29c;--act:#8a5a00;--actBg:#fdf1d8;--actL:#e3c27a;--dec:#1f5f99;--decBg:#e3effa;--decL:#9cc3e6;--info:#4c5b70;--infoBg:#eef1f5;--ok:#1d6b4f;--okBg:#e0f3ea;--learn:#17543f;--learnBg:#e4f4ec;--learnL:#a8d8c2;--tA:#fbf0cc;--tB:#f6e7b4;--tT:#5c4300;background:var(--bg);color:var(--tx)}
+.num,.mono{font-family:"IBM Plex Mono",ui-monospace,monospace;font-variant-numeric:tabular-nums}
+button,a,input,select,textarea{font:inherit;color:inherit}
+button:focus-visible,a:focus-visible,input:focus-visible,select:focus-visible,[tabindex]:focus-visible{outline:2px solid var(--focus);outline-offset:2px}
+.sr{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap}
+.up{color:var(--up)}.down{color:var(--down)}.flat{color:var(--mu)}.c-crit{color:var(--crit)}.c-act{color:var(--act)}.c-ok{color:var(--ok)}.c-dec{color:var(--dec)}.c-mu{color:var(--mu)}.c-dim{color:var(--dim)}
+.page{max-width:1880px;margin:0 auto;padding:10px 16px 18px}
+.strip{display:flex;flex-wrap:wrap;align-items:center;gap:6px 12px;background:var(--s1);border:1px solid var(--line);border-radius:8px;padding:8px 12px}
+.strip .grow,.spacer{flex:1 1 auto}
+.pill{display:inline-flex;align-items:center;gap:6px;border:1px solid var(--line);border-radius:999px;padding:2px 10px;font-size:12px;color:var(--mu);background:var(--s2);white-space:nowrap}
+.pill .dot{width:7px;height:7px;border-radius:50%;background:var(--ok)}
+.pill .dot.stale{background:var(--act)}.pill .dot.bad{background:var(--crit)}
+.pill-btn{cursor:pointer}.pill-btn:hover{color:var(--tx);background:var(--s3)}
+.pill.demo{color:var(--onDemo);background:var(--demo);border-color:var(--demo);font-weight:700;letter-spacing:.04em}
+.pill.ro{color:var(--dec);border-color:var(--decL)}
+.learnbtn[aria-pressed="true"]{background:var(--learnBg);border-color:var(--learnL);color:var(--learn)}
+.seg{display:inline-flex;border:1px solid var(--line);border-radius:6px;overflow:hidden;flex-wrap:wrap}
+.seg button{background:var(--s2);color:var(--mu);border:0;padding:5px 11px;cursor:pointer;font-size:12.5px;min-height:30px}
+.seg button[aria-pressed="true"]{background:var(--s3);color:var(--tx);font-weight:600}
+.btn{display:inline-flex;align-items:center;gap:6px;border:1px solid var(--line);background:var(--s2);color:var(--tx);border-radius:6px;padding:6px 12px;cursor:pointer;text-decoration:none;font-size:13px;min-height:32px}
+.btn:hover{background:var(--s3)}
+.btn svg{width:15px;height:15px}
+.btn-pri{background:var(--pri);border-color:var(--priL);color:var(--onpri)}
+.btn-neg{background:transparent;border-color:var(--critL);color:var(--crit)}
+.btn-crit{background:var(--critBg);border-color:var(--critL);color:var(--crit)}
+.btn-off{opacity:.8;cursor:not-allowed;border-style:dashed;color:var(--mu)}
+.btn-ghost{background:transparent}
+.tag{font-size:10.5px;letter-spacing:.05em;font-weight:700;border-radius:4px;padding:1px 6px;white-space:nowrap;display:inline-block}
+.t-crit{color:var(--crit);background:var(--critBg)}.t-act{color:var(--act);background:var(--actBg)}.t-dec{color:var(--dec);background:var(--decBg)}.t-info{color:var(--info);background:var(--infoBg)}.t-ok{color:var(--ok);background:var(--okBg)}.t-mute{color:var(--dim);background:var(--s2)}.t-demo{color:var(--onDemo);background:var(--demo)}
+.t-out{border:1px solid currentColor;background:transparent}
+.g{display:inline-block;width:10px;height:10px;flex:none}
+.g-crit{background:var(--crit);border-radius:1px}
+.g-act{width:0;height:0;border-left:6px solid transparent;border-right:6px solid transparent;border-bottom:10px solid var(--act)}
+.g-dec{border:2px solid var(--dec);transform:rotate(45deg);width:9px;height:9px}
+.g-info{border:2px solid var(--info);border-radius:50%}
+.g-none{border:1px dashed var(--line2);border-radius:50%}
+.g-acked{border:2px solid var(--dim);border-radius:2px}
+.chips{display:flex;flex-wrap:wrap;gap:6px}
+.chip{border:1px solid var(--line);background:var(--s2);color:var(--mu);border-radius:999px;padding:3px 10px;font-size:12px;cursor:pointer;display:inline-flex;gap:6px;align-items:center}
+.chip[aria-pressed="true"]{background:var(--s3);color:var(--tx);border-color:var(--line2);font-weight:600}
+.card{background:var(--s1);border:1px solid var(--line);border-radius:8px;padding:10px 12px;min-width:0}
+.card.inset{background:var(--s2)}
+.card h3,.panel-h{margin:0 0 8px;font-size:11.5px;letter-spacing:.07em;color:var(--dim);text-transform:uppercase;font-weight:600;display:flex;flex-wrap:wrap;gap:8px;align-items:center}
+.card h3 .grow{flex:1}
+.from{text-transform:none;letter-spacing:0;font-weight:400;font-size:11.5px;color:var(--dim)}
+.kv{margin:0;display:grid;grid-template-columns:repeat(auto-fill,minmax(160px,1fr));gap:6px 14px}
+.kv>div{display:flex;flex-direction:column;min-width:0}
+.kv dt{font-size:11.5px;color:var(--dim)}
+.kv dd{margin:0;font-family:"IBM Plex Mono",monospace;font-variant-numeric:tabular-nums;font-size:13px;overflow-wrap:anywhere}
+.kpis{display:grid;grid-template-columns:repeat(auto-fill,minmax(140px,1fr));gap:8px}
+.kpi{background:var(--s1);border:1px solid var(--line);border-radius:8px;padding:7px 10px;min-width:0}
+.kpi span{display:block;font-size:11px;color:var(--dim);letter-spacing:.04em}
+.kpi b{display:block;font-family:"IBM Plex Mono",monospace;font-variant-numeric:tabular-nums;font-size:16px;font-weight:600}
+.kpi small{display:block;font-size:11.5px;color:var(--mu)}
+.tbl{width:100%;border-collapse:collapse;font-size:12.5px}
+.tbl th,.tbl td{padding:6px 8px;border-top:1px solid var(--line);text-align:left;vertical-align:top}
+.tbl th{font-size:11px;color:var(--dim);font-weight:600;letter-spacing:.04em;border-top:0;background:var(--s2)}
+.tbl td.n,.tbl th.n{text-align:right;font-family:"IBM Plex Mono",monospace;font-variant-numeric:tabular-nums;white-space:nowrap}
+.tbl tr.sel td{background:var(--s3)}
+.wrapx{overflow-x:auto}
+.row{display:grid;grid-template-columns:14px minmax(0,1fr) auto;gap:8px;align-items:center;width:100%;text-align:left;background:transparent;border:0;border-top:1px solid var(--line);color:var(--tx);padding:7px 12px;cursor:pointer;min-height:52px}
+.row:hover{background:var(--s2)}
+.row.is-sel{background:var(--s3);box-shadow:inset 0 0 0 1px var(--decL)}
+.r-main{min-width:0;display:flex;flex-direction:column}
+.r-name{font-weight:600;font-size:13.5px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.r-sub{font-size:12px;color:var(--mu);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.r-side{display:flex;flex-direction:column;align-items:flex-end;gap:2px}
+.r-metric{font-family:"IBM Plex Mono",monospace;font-variant-numeric:tabular-nums;font-weight:600;font-size:13px}
+.lanehead{display:flex;justify-content:space-between;padding:8px 12px 4px;font-size:11.5px;letter-spacing:.07em;color:var(--dim);font-weight:600;text-transform:uppercase}
+.step{background:var(--s2);border:1px solid var(--line);border-radius:8px;padding:10px 12px}
+.step.st-now{border-color:var(--critL);background:var(--critBg)}.step.st-warn{border-color:var(--actL)}.step.st-dec{border-color:var(--decL)}.step.st-na{background:transparent;border-style:dashed}
+.st-head{display:flex;align-items:center;gap:10px}
+.st-n{font-family:"IBM Plex Mono",monospace;font-size:12px;width:22px;height:22px;border-radius:50%;display:inline-flex;align-items:center;justify-content:center;border:1px solid var(--line2);color:var(--mu);flex:none}
+.st-head h3{margin:0;font-size:13.5px;font-weight:600}
+.st-head .tag{margin-left:auto}
+.banner{display:flex;flex-wrap:wrap;align-items:center;gap:8px 12px;border-radius:8px;padding:8px 12px;border:1px solid;margin-top:8px}
+.banner .grow{flex:1 1 260px}
+.banner.crit{background:var(--critBg);border-color:var(--critL);color:var(--crit)}
+.banner.warn{background:var(--actBg);border-color:var(--actL);color:var(--act)}
+.banner.info{background:var(--decBg);border-color:var(--decL);color:var(--dec)}
+.banner.test,.hatch{background:repeating-linear-gradient(135deg,var(--tA) 0 10px,var(--tB) 10px 20px);border-color:var(--actL);color:var(--tT)}
+.banner strong{letter-spacing:.04em}
+.why{background:transparent;border:1px solid var(--line2);color:var(--mu);border-radius:999px;font-size:11px;padding:0 8px;min-height:22px;cursor:pointer;flex:none;text-transform:none;letter-spacing:0;font-weight:400}
+.why:hover,.why[aria-expanded="true"]{color:var(--tx)}
+.whytext{margin:8px 0 0;font-size:12.5px;color:var(--tx);background:var(--decBg);border:1px solid var(--decL);border-radius:6px;padding:7px 10px}
+.learnline{margin:6px 0 0;font-size:12.5px;color:var(--learn);background:var(--learnBg);border:1px solid var(--learnL);border-radius:6px;padding:6px 10px}
+.term{background:none;border:0;padding:0;border-bottom:1px dotted var(--info);cursor:help}
+.gchip{background:var(--s2);border:1px dashed var(--line2);color:var(--mu);border-radius:999px;padding:2px 9px;font-size:12px;cursor:help}
+.pop{margin-top:10px;background:var(--s2);border:1px solid var(--decL);border-radius:8px;padding:10px 12px;display:grid;gap:4px;position:relative;box-shadow:0 6px 18px rgba(0,0,0,.35)}
+.pop h4{margin:0;font-size:13.5px;padding-right:60px}
+.pop p{margin:0;font-size:12.5px}
+.pop .src{font-size:11.5px;color:var(--dim);font-family:"IBM Plex Mono",monospace}
+.pop .x{position:absolute;top:6px;right:6px}
+.tour{margin-top:8px;display:flex;flex-wrap:wrap;gap:8px 14px;align-items:center;background:var(--decBg);border:1px solid var(--decL);border-radius:8px;padding:8px 12px;color:var(--tx)}
+.tour .grow{flex:1 1 300px}
+.drawer{position:fixed;top:0;right:0;bottom:0;width:min(760px,100%);background:var(--s1);border-left:1px solid var(--line2);padding:14px;overflow:auto;z-index:20;display:flex;flex-direction:column;gap:10px;box-shadow:0 16px 48px rgba(0,0,0,.55)}
+.drawer svg{width:100%;height:auto;display:block}
+.drawer-foot{display:flex;flex-wrap:wrap;gap:10px;align-items:center;justify-content:space-between;font-size:12px;color:var(--dim)}
+.ondemand{display:flex;flex-wrap:wrap;gap:8px;align-items:center;justify-content:space-between;border:1px dashed var(--line2);border-radius:6px;padding:8px 10px;font-size:12.5px;color:var(--mu)}
+.empty{border:1px dashed var(--line2);border-radius:8px;padding:14px;color:var(--mu);font-size:13px}
+.empty b{display:block;color:var(--tx);margin-bottom:4px}
+.note{margin:6px 0 0;font-size:12px;color:var(--dim)}
+.foot{margin-top:12px;color:var(--dim);font-size:12px;display:flex;flex-wrap:wrap;gap:6px 18px}
+.grid2{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}
+.grid3{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px}
+.stack{display:flex;flex-direction:column;gap:12px;min-width:0}
+.split{display:grid;grid-template-columns:minmax(280px,360px) minmax(0,1fr);gap:12px;align-items:start}
+h1.pt{font-size:19px;margin:0}
+kbd{font-family:"IBM Plex Mono",monospace;font-size:11px;border:1px solid var(--line2);border-bottom-width:2px;border-radius:4px;padding:0 5px;color:var(--mu);background:var(--s2)}
+/* phone frame */
+.app{max-width:430px;margin:0 auto;min-height:100vh;display:flex;flex-direction:column}
+.ptop{position:sticky;top:0;z-index:2;background:var(--s1);border-bottom:1px solid var(--line);padding:8px 16px}
+.ptabs{display:flex;gap:6px;padding:10px 16px 4px;overflow-x:auto}
+.ptabs button{flex:1;min-width:84px;background:var(--s2);border:1px solid var(--line);color:var(--mu);border-radius:8px;min-height:44px;cursor:pointer}
+.ptabs button[aria-pressed="true"]{background:var(--s3);color:var(--tx);font-weight:600;border-color:var(--line2)}
+.plist{padding:6px 16px 16px;display:flex;flex-direction:column;gap:8px}
+.pcard{display:block;width:100%;text-align:left;background:var(--s1);border:1px solid var(--line);border-radius:10px;padding:10px 12px;min-height:44px;cursor:pointer;color:var(--tx)}
+.pfoot{margin-top:auto;padding:10px 16px;color:var(--dim);font-size:12px;border-top:1px solid var(--line)}
+@media (max-width:1100px){.grid3{grid-template-columns:repeat(2,minmax(0,1fr))}}
+@media (max-width:780px){.split,.grid2,.grid3{grid-template-columns:minmax(0,1fr)}}
+
+.dgrid{display:grid;grid-template-columns:minmax(0,5fr) minmax(0,7fr);gap:12px;margin-top:10px}
+.dgrid3{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px;margin-top:12px}
+.heat{display:grid;grid-template-columns:repeat(auto-fill,minmax(96px,1fr));gap:4px;max-height:28vh;min-height:150px;overflow:auto}
+.tile{border:0;border-radius:4px;padding:6px 7px;text-align:left;cursor:pointer;display:flex;flex-direction:column;gap:1px;min-height:44px;color:var(--tx)}
+.tile b{font-size:12px}.tile span{font-family:"IBM Plex Mono",monospace;font-size:12px}
+.sech{grid-column:1/-1;font-size:11px;letter-spacing:.06em;color:var(--dim);text-transform:uppercase;padding:4px 2px 0}
+.rng{position:relative;height:6px;background:var(--s3);border-radius:3px;min-width:80px}
+.rng i{position:absolute;top:-3px;width:2px;height:12px;background:var(--tx)}
+.rng em{position:absolute;top:-2px;width:2px;height:10px;background:var(--dim)}
+@media (max-width:1100px){.dgrid,.dgrid3{grid-template-columns:minmax(0,1fr)}}
+</style></helmet>
+<div class="page">
+  <header class="strip"><span class="pill">{{phaseLabel}}</span>
+    <div class="seg" role="group" aria-label="Preview the phase"><sc-for list="{{phases}}" as="p" hint-placeholder-count="3"><button type="button" aria-pressed="{{p.pr}}" onClick="{{p.pick}}">{{p.l}}</button></sc-for></div>
+    <span class="pill"><span class="dot"></span>Kite quotes 3 s</span><div class="spacer"></div>
+    <button type="button" class="pill pill-btn learnbtn" aria-pressed="{{learnP}}" onClick="{{toggleLearn}}">Learn {{learnWord}}</button><button type="button" class="pill pill-btn" onClick="{{startTour}}">Tour</button><span class="pill demo">DEMO DATA</span></header>
+  <sc-if value="{{tourOn}}" hint-placeholder-val="{{false}}"><div class="tour" role="dialog" aria-modal="false" aria-label="Tour"><strong>Tour {{tourN}} of 4</strong><span class="grow">{{tourText}}</span><button type="button" class="btn" onClick="{{tourNext}}">{{tourNextLabel}}</button><button type="button" class="btn" onClick="{{tourSkip}}">Skip</button></div></sc-if>
+
+  <section class="kpis" style="margin-top:10px" aria-label="Market at a glance">
+    <sc-for list="{{kpis}}" as="k" hint-placeholder-count="6"><div class="kpi"><span>{{k.h}} <button type="button" class="why" aria-expanded="{{k.whyP}}" onClick="{{k.whyClick}}" aria-label="{{k.whyAria}}">why?</button></span><b class="{{k.cls}}">{{k.v}}</b><small>{{k.s}}</small><sc-if value="{{k.showWhy}}" hint-placeholder-val="{{false}}"><p class="whytext">{{k.why}}</p></sc-if></div></sc-for>
+  </section>
+  <sc-if value="{{isPre}}" hint-placeholder-val="{{false}}">
+    <section class="card" style="margin-top:10px"><h3>Pre-open · before you trade</h3>
+      <dl class="kv"><div><dt>Gap (pre-open vs previous close)</dt><dd>NIFTY +0.02% · BANKNIFTY -0.11%</dd></div><div><dt>India VIX</dt><dd>13.12 (prev 13.40)</dd></div><div><dt>F&amp;O ban list</dt><dd>list of 07 Oct · 0 names</dd></div><div><dt>Expiries</dt><dd>NIFTY weekly Tue 13 Oct (4 trading days) · next Mon 19 Oct (20 Oct holiday)</dd></div><div><dt>Events today</dt><dd>none in event_calendar.yaml</dd></div><div><dt>Kite</dt><dd>logged in 08:52</dd></div></dl>
+      <p class="note">Facts only. The game plan with levels is the "Today's plan" row on the desk.</p></section>
+  </sc-if>
+
+  <div class="dgrid">
+    <section class="card" aria-label="Indices"><h3>Indices <span class="from">{{idxNote}}</span></h3>
+      <div class="wrapx"><table class="tbl"><thead><tr><th>Index</th><th class="n">Last</th><th class="n">Chg</th><th class="n">Chg %</th><th>Day range</th></tr></thead>
+        <tbody><sc-for list="{{indices}}" as="x" hint-placeholder-count="6"><tr class="{{x.rowCls}}"><td><button type="button" class="term" style="border:0" onClick="{{x.pick}}">{{x.n}}</button></td><td class="n">{{x.last}}</td><td class="{{x.cCls}}">{{x.chg}}</td><td class="{{x.cCls}}">{{x.pct}}</td><td><div class="rng" role="img" aria-label="{{x.rangeAria}}"><em style="{{x.prev}}"></em><i style="{{x.pos}}"></i></div></td></tr></sc-for></tbody></table></div>
+      <p class="note">Click an index to load its companies in the heatmap. The bar marks the previous close (grey) and the last price (white) inside the day's low-high.</p></section>
+    <section class="card" aria-label="Heatmap"><h3>{{heatTitle}} · price move only, not a recommendation<span class="grow"></span>
+      <div class="seg" role="group" aria-label="Arrange"><button type="button" aria-pressed="{{bySecP}}" onClick="{{bySec}}">By sector</button><button type="button" aria-pressed="{{byRankP}}" onClick="{{byRank}}">By move</button></div></h3>
+      <div class="heat" role="list"><sc-for list="{{tiles}}" as="t" hint-placeholder-count="12"><sc-if value="{{t.isHead}}" hint-placeholder-val="{{false}}"><div class="sech">{{t.label}}</div></sc-if><sc-if value="{{t.isTile}}" hint-placeholder-val="{{true}}"><button type="button" role="listitem" class="tile" style="{{t.style}}" onClick="{{t.open}}" aria-label="{{t.aria}}"><b>{{t.sym}}</b><span>{{t.pct}}</span></button></sc-if></sc-for></div>
+      <p class="note">Band height 28% of the screen; scrolls inside. Colour = size and direction of the move (blue up, orange down) and the sign is printed.</p></section>
+  </div>
+
+  <div class="dgrid3">
+    <section class="card" aria-label="Movers"><h3>Movers · NIFTY 50<span class="grow"></span><div class="seg" role="group" aria-label="Direction"><button type="button" aria-pressed="{{upP}}" onClick="{{showUp}}">Rising</button><button type="button" aria-pressed="{{dnP}}" onClick="{{showDn}}">Falling</button></div></h3>
+      <table class="tbl"><thead><tr><th>Symbol</th><th class="n">Chg %</th><th>Sector</th></tr></thead><tbody><sc-for list="{{movers}}" as="m" hint-placeholder-count="5"><tr><td><button type="button" class="term" style="border:0" onClick="{{m.open}}">{{m.sym}}</button></td><td class="{{m.cls}}">{{m.pct}}</td><td>{{m.sec}}</td></tr></sc-for></tbody></table>
+      <p class="note">A ranking of moves, not a signal.</p></section>
+    <section class="card" aria-label="From the desk"><h3>From the desk <span class="from">summary; decisions happen on the desk</span></h3>
+      <dl class="kv"><div><dt>Your day</dt><dd class="down">-₹331.96 net · <span class="up">+₹356.75 open</span></dd></div><div><dt>Open risk to stops</dt><dd>₹1,794 = 0.30 R (acct) + UNKNOWN (1 without a stop)</dd></div><div><dt>Needs you</dt><dd><span class="g g-crit"></span> 1 critical · 3 to decide</dd></div></dl>
+      <table class="tbl" style="margin-top:8px"><thead><tr><th>To approve</th><th class="n">Now vs entry</th><th>State</th></tr></thead><tbody><tr><td>RELIANCE OCT 1420 CE</td><td class="n">-3.5% · 3 s</td><td><span class="tag t-dec">DECIDE</span></td></tr><tr><td>HDFCBANK OCT 1000 PE</td><td class="n c-act">+12.8% · 2 s</td><td><span class="tag t-act">CHASE</span></td></tr></tbody></table>
+      <a class="btn" style="margin-top:8px" href="#desk">Open the desk</a></section>
+    <section class="card" aria-label="Sectors and breadth"><h3>Sectors · breadth</h3>
+      <dl class="kv"><div><dt>Breadth (NIFTY 50, 49 quoted)</dt><dd>31 ▲ · 18 ▼ · A/D 1.72</dd></div><div><dt>Best sector</dt><dd class="up">Capital goods +1.84%</dd></div><div><dt>Worst sector</dt><dd class="down">Metals -1.17%</dd></div></dl>
+      <table class="tbl" style="margin-top:8px"><thead><tr><th>Sector</th><th class="n">Avg %</th><th class="n">n</th></tr></thead><tbody><sc-for list="{{sectors}}" as="s" hint-placeholder-count="5"><tr><td>{{s.n}}</td><td class="{{s.cls}}">{{s.v}}</td><td class="n">{{s.c}}</td></tr></sc-for></tbody></table>
+      <p class="note">Equal-weighted average of priced companies. One breadth figure for the whole app (the strip uses the same).</p></section>
+  </div>
+  <sc-if value="{{drawer}}" hint-placeholder-val="{{false}}">
+    <div class="drawer" role="dialog" aria-modal="false" aria-label="Company research">
+      <h3 style="margin:0">{{co.sym}} · {{co.sec}} · company research</h3>
+      <dl class="kv"><div><dt>Price</dt><dd>{{co.price}} · Kite 3 s</dd></div><div><dt>Since previous close</dt><dd class="{{co.cls}}">{{co.pct}}</dd></div><div><dt>Index</dt><dd>NIFTY 50</dd></div></dl>
+      <div class="card inset"><h3>Research summary (cited sources)</h3><p style="margin:0;font-size:13px">2 documents indexed: quarterly results date announced; sector note on order inflows. Each with its publication time and a link to the original.</p><p class="note">Research evidence is context; it does not approve a trade or validate a risk check.</p></div>
+      <div class="ondemand"><span>Price chart, reference only.</span><a class="btn" href="#chart">Open in Live chart</a></div>
+      <div class="drawer-foot"><span>Ask a follow-up in AIAD (this PC only). Esc closes.</span><button type="button" class="btn" onClick="{{closeDrawer}}">Close</button></div>
+    </div>
+  </sc-if>
+  <div class="foot"><span>DEMO DATA · prototype of T-395</span><span>Decision support only.</span></div>
+</div>
+</x-dc><script type="text/x-dc" data-dc-script data-props='{"$preview": {"width": 1440, "height": 1000}}'>class Component extends DCLogic {
+  constructor(props) { super(props); this.state = { phase: 'in', idx: 'NIFTY 50', bySector: true, up: true, learn: true, why: '', tour: 0, co: '' }; }
+  renderVals() {
+    var self = this, st = this.state, put = function (p) { self.setState(p); }, S = [["HDFCBANK", "Financials", 0.42], ["ICICIBANK", "Financials", 0.85], ["SBIN", "Financials", -0.31], ["KOTAKBANK", "Financials", 0.12], ["AXISBANK", "Financials", 1.24], ["RELIANCE", "Energy", 0.66], ["ONGC", "Energy", -0.92], ["NTPC", "Utilities", -0.18], ["POWERGRID", "Utilities", 0.05], ["TCS", "IT", -0.74], ["INFY", "IT", -1.12], ["HCLTECH", "IT", -0.48], ["WIPRO", "IT", -0.21], ["LT", "Capital goods", 1.62], ["BEL", "Capital goods", 2.05], ["MARUTI", "Auto", 0.38], ["M&M", "Auto", 1.04], ["TATASTEEL", "Metals", -1.46], ["JSWSTEEL", "Metals", -0.88], ["ITC", "FMCG", 0.21], ["HINDUNILVR", "FMCG", -0.15], ["SUNPHARMA", "Pharma", 0.57], ["BHARTIARTL", "Telecom", 0.94], ["ASIANPAINT", "Consumer", -0.63]];
+    var IDX = [['NIFTY 50', '25,184.30', '+104.70', '+0.42%', 25061, 25201, 25079.6, 25184.3], ['NIFTY BANK', '56,412.10', '-101.60', '-0.18%', 56280, 56650, 56513.7, 56412.1], ['NIFTY NEXT 50', '68,940.25', '+372.10', '+0.54%', 68520, 69010, 68568.15, 68940.25], ['FIN NIFTY', '26,210.40', '+18.30', '+0.07%', 26150, 26290, 26192.1, 26210.4], ['MIDCAP SELECT', '13,082.55', '+64.20', '+0.49%', 13010, 13110, 13018.35, 13082.55], ['INDIA VIX', '12.84', '-0.28', '-2.13%', 12.6, 13.4, 13.12, 12.84]];
+    var tone = function (p) { var a = Math.min(1, Math.abs(p) / 2); return p >= 0 ? 'background:rgba(121,184,255,' + (0.15 + a * 0.55).toFixed(2) + ')' : 'background:rgba(240,136,62,' + (0.15 + a * 0.55).toFixed(2) + ')'; };
+    var fmt = function (p) { return (p >= 0 ? '+' : '') + p.toFixed(2) + '%'; };
+    var tiles = [];
+    var list = S.slice();
+    if (st.bySector) { var secs = []; list.forEach(function (s) { if (secs.indexOf(s[1]) < 0) secs.push(s[1]); });
+      secs.forEach(function (sec) { tiles.push({ isHead: true, isTile: false, label: sec }); list.filter(function (s) { return s[1] === sec; }).forEach(function (s) { tiles.push(mk(s)); }); }); }
+    else list.sort(function (a, b) { return b[2] - a[2]; }).forEach(function (s) { tiles.push(mk(s)); });
+    function mk(s) { return { isHead: false, isTile: true, sym: s[0], pct: fmt(s[2]), style: tone(s[2]), aria: s[0] + ' ' + fmt(s[2]) + ', ' + s[1], label: '', open: function () { put({ co: s[0] }); } }; }
+    var movers = S.slice().sort(function (a, b) { return st.up ? b[2] - a[2] : a[2] - b[2]; }).slice(0, 6);
+    var secAvg = {}; S.forEach(function (s) { (secAvg[s[1]] = secAvg[s[1]] || []).push(s[2]); });
+    var sectors = Object.keys(secAvg).map(function (k) { var a = secAvg[k]; return [k, a.reduce(function (x, y) { return x + y; }, 0) / a.length, a.length]; }).sort(function (a, b) { return b[1] - a[1]; });
+    var co = S.filter(function (s) { return s[0] === st.co; })[0];
+    var PH = { pre: 'PRE-OPEN 09:08 · opens 09:15', in: 'IN SESSION 11:42 · entries to 14:45 · F&O to 15:40', closed: 'CLOSED · last session 07 Oct · F&O closed 15:40' };
+    var K = [['NIFTY 50', '25,184.30', 'up', '▲ +104.70 · +0.42%', 'Last price from Kite, 3 s old; change against the previous close 25,079.60.'],
+      ['India VIX', '12.84', 'down', '▼ -2.13% · volatility context only', 'The market\'s 30-day implied volatility for NIFTY. Shown as context only; the regime layer has no decision value (D-005).'],
+      ['Breadth', '31 ▲ · 18 ▼', '', 'NIFTY 50 · 49 quoted', 'Advancing vs declining constituents with a live quote. One figure for the whole app.'],
+      ['Best / worst sector', 'Cap goods / Metals', '', '+1.84% / -1.17%', 'Equal-weighted average move of priced companies per sector.'],
+      ['Your day', '-₹331.96', 'down', 'realised net · open +₹356.75 gross', 'From Personal trades (Kite fills). Open P&L is gross; charges are taken at the close.'],
+      ['Needs you', '1 critical · 3 decide', 'c-crit', 'on the desk', 'Counts from the desk lanes. Decisions happen on the desk, not here.']];
+    var TOUR = ['The strip and KPIs: the market in one line, each with its age and a why.', 'Indices on the left; click one to load its companies in the heatmap band.', 'Movers and sectors rank moves; they are not signals.', 'From the desk: your day and what needs you, with a link; no decisions here.'];
+    return {
+      phaseLabel: PH[st.phase], isPre: st.phase === 'pre',
+      phases: [['pre', 'Pre-open'], ['in', 'In session'], ['closed', 'Closed']].map(function (p) { return { l: p[1], pr: st.phase === p[0] ? 'true' : 'false', pick: function () { put({ phase: p[0] }); } }; }),
+      learnP: st.learn ? 'true' : 'false', learnWord: st.learn ? 'ON' : 'OFF', toggleLearn: function () { put({ learn: !st.learn }); },
+      tourOn: st.tour > 0, tourN: String(st.tour), tourText: st.tour ? TOUR[st.tour - 1] : '', tourNextLabel: st.tour >= 4 ? 'Done' : 'Next',
+      startTour: function () { put({ tour: 1 }); }, tourNext: function () { put({ tour: st.tour >= 4 ? 0 : st.tour + 1 }); }, tourSkip: function () { put({ tour: 0 }); },
+      kpis: K.map(function (k, i) { return { h: k[0], v: k[1], cls: k[2], s: st.phase === 'closed' && i < 4 ? k[3] + ' · last close' : k[3], why: k[4], showWhy: st.why === String(i), whyP: st.why === String(i) ? 'true' : 'false', whyAria: 'Why: ' + k[0], whyClick: function () { put({ why: st.why === String(i) ? '' : String(i) }); } }; }),
+      idxNote: st.phase === 'closed' ? 'last session close · 07 Oct 15:40' : 'Kite · 3 s',
+      indices: IDX.map(function (x) { var span = x[5] - x[4]; var f = function (v) { return 'left:' + ((v - x[4]) / span * 100).toFixed(1) + '%'; };
+        return { n: x[0], last: x[1], chg: x[2], pct: x[3], cCls: 'n ' + (x[2].charAt(0) === '+' ? 'up' : 'down'), prev: f(x[6]), pos: f(x[7]), rangeAria: 'Day range ' + x[4] + ' to ' + x[5] + ', last ' + x[1], rowCls: st.idx === x[0] ? 'sel' : '', pick: function () { put({ idx: x[0] }); } }; }),
+      heatTitle: st.idx + ' companies', tiles: tiles,
+      bySecP: st.bySector ? 'true' : 'false', byRankP: st.bySector ? 'false' : 'true', bySec: function () { put({ bySector: true }); }, byRank: function () { put({ bySector: false }); },
+      upP: st.up ? 'true' : 'false', dnP: st.up ? 'false' : 'true', showUp: function () { put({ up: true }); }, showDn: function () { put({ up: false }); },
+      movers: movers.map(function (m) { return { sym: m[0], pct: fmt(m[2]), cls: 'n ' + (m[2] >= 0 ? 'up' : 'down'), sec: m[1], open: function () { put({ co: m[0] }); } }; }),
+      sectors: sectors.slice(0, 6).map(function (s) { return { n: s[0], v: fmt(s[1]), cls: 'n ' + (s[1] >= 0 ? 'up' : 'down'), c: String(s[2]) }; }),
+      drawer: Boolean(co), closeDrawer: function () { put({ co: '' }); },
+      co: co ? { sym: co[0], sec: co[1], pct: fmt(co[2]), cls: co[2] >= 0 ? 'up' : 'down', price: '₹' + (1000 + co[0].length * 137).toLocaleString('en-IN') + '.40' } : { sym: '', sec: '', pct: '', cls: '', price: '' }
+    };
+  }
+}</script></body></html>

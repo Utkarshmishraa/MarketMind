@@ -1,0 +1,60 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8"><title>Dashboard states</title><script src="./support.js"></script></head><body><x-dc><helmet><link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500&amp;family=IBM+Plex+Sans:wght@400;500;600;700&amp;display=swap"></link><style>
+body{margin:0;background:#0e1116;color:#e7eaef;font-family:"IBM Plex Sans",system-ui,sans-serif;font-size:13px;line-height:1.4}
+*{box-sizing:border-box}
+:root{--crit:#ff8a80;--crit-bg:#3b1c1e;--act:#f2b544;--act-bg:#33290f;--dec:#86c5ff;--dec-bg:#142738;--info:#9aa9bd;--ok:#7fd8b4;--mu:#a9b2bf;--dim:#8f99a8;--line:#2b3340}
+.wrap{max-width:1440px;margin:0 auto;padding:18px 16px 24px}
+h1{font-size:19px;margin:0 0 4px}
+h2{font-size:14px;letter-spacing:.06em;color:var(--dim);text-transform:uppercase;margin:22px 0 10px}
+.sub{color:var(--mu);margin:0;max-width:1000px}
+.demo{display:inline-block;background:#f2d16b;color:#1a1300;font-weight:700;font-size:11px;letter-spacing:.05em;border-radius:999px;padding:1px 8px;margin-left:8px;vertical-align:middle}
+.lane{background:#151a21;border:1px solid var(--line);border-radius:10px;padding:12px;margin-bottom:10px}
+.lane h3{margin:0 0 8px;font-size:14px}
+.lane h3 span{color:var(--mu);font-weight:400;font-size:12.5px;margin-left:8px}
+.path{display:flex;flex-wrap:wrap;align-items:stretch;gap:6px}
+.st{background:#1b212a;border:1px solid var(--line);border-radius:8px;padding:6px 9px;min-width:118px;max-width:210px}
+.st b{display:block;font-family:"IBM Plex Mono",monospace;font-size:11.5px}
+.st span{display:block;font-size:12px;color:var(--mu)}
+.st.k-crit{border-color:#7a3236;background:#21181b}.st.k-crit b{color:var(--crit)}
+.st.k-act{border-color:#5f4a1e}.st.k-act b{color:var(--act)}
+.st.k-dec{border-color:#2d4f70}.st.k-dec b{color:var(--dec)}
+.st.k-ok b{color:var(--ok)}
+.st.k-end{border-style:dashed}.st.k-end b{color:var(--dim)}
+.arr{align-self:center;color:#6b7686;font-family:"IBM Plex Mono",monospace}
+.tiles{display:grid;grid-template-columns:repeat(auto-fill,minmax(320px,1fr));gap:12px}
+.tile{background:#151a21;border:1px solid var(--line);border-radius:10px;overflow:hidden;display:flex;flex-direction:column}
+.th{padding:8px 12px;border-bottom:1px solid var(--line);display:flex;justify-content:space-between;align-items:center;gap:8px}
+.chip{font-size:10.5px;font-weight:700;letter-spacing:.05em;border-radius:4px;padding:1px 6px;white-space:nowrap}
+.t-crit{color:var(--crit);background:var(--crit-bg)}.t-act{color:var(--act);background:var(--act-bg)}.t-dec{color:var(--dec);background:var(--dec-bg)}.t-info{color:var(--info);background:#1e2530}.t-ok{color:var(--ok);background:#13302a}.t-mute{color:var(--dim);background:#1b2028}
+.mock{padding:10px 12px;flex:1}
+.strip{font-family:"IBM Plex Mono",monospace;font-size:11.5px;color:var(--mu);border:1px solid var(--line);border-radius:6px;padding:5px 8px;margin-bottom:8px}
+.msg{border-radius:6px;padding:8px 10px;font-size:12.5px}
+.msg.amber{background:#2d2611;border:1px solid #6d5a1d;color:#f7e3a3}
+.msg.red{background:var(--crit-bg);border:1px solid #7a3236;color:#ffd9d5}
+.msg.grey{background:#1b212a;border:1px dashed #3a4352;color:var(--mu)}
+.msg.hatch{background:repeating-linear-gradient(135deg,#2d2611 0 10px,#241f0e 10px 20px);border:1px solid #6d5a1d;color:#f7e3a3}
+.msg.blue{background:var(--dec-bg);border:1px solid #2d4f70;color:#d6ebff}
+.rule{padding:8px 12px;border-top:1px solid var(--line);font-size:12px;color:var(--dim)}
+</style></helmet>
+<div class="wrap">
+  <h1>Dashboard: phases and data states<span class="demo">DEMO DATA</span></h1>
+  <p class="sub">The dashboard is the market at a glance. Its states follow the session phase and the quote feed; it never shows a stale price as live and never fills a missing list with a substitute.</p>
+  <h2>What the dashboard leads with</h2>
+  <sc-for list="{{lanes}}" as="ln" hint-placeholder-count="3">
+    <div class="lane"><h3>{{ln.title}}<span>{{ln.note}}</span></h3>
+      <div class="path"><sc-for list="{{ln.items}}" as="s" hint-placeholder-count="5"><div class="{{s.cls}}"><b>{{s.code}}</b><span>{{s.ui}}</span></div><sc-if value="{{s.arrow}}" hint-placeholder-val="{{true}}"><span class="arr" aria-hidden="true">-&gt;</span></sc-if></sc-for></div>
+    </div>
+  </sc-for>
+  <h2>States</h2>
+  <div class="tiles"><sc-for list="{{tiles}}" as="t" hint-placeholder-count="6">
+    <div class="tile"><div class="th"><b>{{t.title}}</b><span class="{{t.chipCls}}">{{t.chip}}</span></div><div class="mock"><div class="strip">{{t.strip}}</div><div class="{{t.msgCls}}">{{t.msg}}</div></div><div class="rule">{{t.rule}}</div></div>
+  </sc-for></div>
+</div>
+</x-dc><script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":1440,"height":1300}}'>class Component extends DCLogic {
+  renderVals() {
+    var D = {"lanes": [["Trading day", "phase from the exchange calendar", true, [["PRE-OPEN", "gap, VIX, ban list, expiries, events", "dec"], ["OPENING", "indices and movers; noise caveat", "act"], ["IN SESSION", "indices, heatmap band, movers, desk summary", "ok"], ["CLOSED", "last session close with its date", "end"]]]], "tiles": [["Quotes stale", "STALE", "t-act", "Kite quotes 2 min 10 s", "amber", "Every price greys with \"as of\"; movers and the heatmap say \"last received\".", "monitoring.quote_stale_seconds."], ["Kite not logged in", "NO QUOTES", "t-act", "Kite expired", "amber", "Heatmap shows membership only; no substitute list. \"Reconnect the broker session in Settings.\"", ""], ["No company list", "UNAVAILABLE", "t-crit", "NIFTY 100 · no verified list", "red", "The index button is disabled with the reason \"Not in the current Kite index catalogue\".", "index_constituents.py."], ["Scan running", "SCANNING", "t-info", "Research scan 23/50", "blue", "Progress shown in the desk summary card; nothing jumps.", ""], ["After close", "CLOSED", "t-mute", "Last session close · 07 Oct 15:40", "grey", "Values labelled \"last close\"; no stale warnings.", "F&O to 15:40; CAS stocks close via the auction."], ["Spot frozen", "FROZEN", "t-act", "NIFTY 15:15 (closing auction)", "amber", "Index levels between 15:15 and 15:35 are greyed \"frozen\".", "RV-003."], ["Holiday", "HOLIDAY", "t-mute", "Holiday · next session Mon 19 Oct", "grey", "Last session shown with its date.", ""], ["Phone", "READ-ONLY", "t-info", "Read-only (LAN)", "blue", "KPIs 2 x 2, indices, movers and a desk summary; heatmap on the PC.", ""]]};
+    return {
+      lanes: D.lanes.map(function (l) { return { title: l[0], note: l[1], items: l[3].map(function (s, i) { return { code: s[0], ui: s[1], cls: 'st k-' + s[2], arrow: l[2] && i < l[3].length - 1 }; }) }; }),
+      tiles: D.tiles.map(function (t) { return { title: t[0], chip: t[1], chipCls: 'chip ' + t[2], strip: t[3], msgCls: 'msg ' + t[4], msg: t[5], rule: t[6] }; })
+    };
+  }
+}</script></body></html>

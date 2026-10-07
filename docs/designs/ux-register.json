@@ -60,6 +60,30 @@
       "lead_status": "IN_REVIEW",
       "lead_status_at": "2026-10-08T01:00:00+05:30",
       "notes": ""
+    },
+    {
+      "id": "dashboard",
+      "page": "Dashboard",
+      "title": "Dashboard: phase-aware market overview, heatmap band, movers, from-the-desk summary",
+      "ticket": "T-395",
+      "canvas_url": "https://claude.ai/artifact/FE4x6KmZ23QopoEbsPmKpE",
+      "spec_path": "docs/designs/T-395-dashboard-redesign.md",
+      "version": 1,
+      "lead_status": "IN_REVIEW",
+      "lead_status_at": "2026-10-08T01:20:00+05:30",
+      "notes": ""
+    },
+    {
+      "id": "session-control",
+      "page": "Session control",
+      "title": "Session and checks: pre-open checks with why/action, ban list, risk settings (read-only), notes, honest controls",
+      "ticket": "T-396",
+      "canvas_url": "https://claude.ai/artifact/Y2jXzBn1BPiJGMv4DyxvGs",
+      "spec_path": "docs/designs/T-396-session-control-redesign.md",
+      "version": 1,
+      "lead_status": "IN_REVIEW",
+      "lead_status_at": "2026-10-08T01:30:00+05:30",
+      "notes": ""
     }
   ]
 }
