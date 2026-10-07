@@ -1,24 +1,23 @@
 # Current state — 8 Oct 2026, ~02:20 IST (update this file at the end of every working session)
 
 ## Session of 7-8 Oct night (live laptop, Claude lead) — read this first
-- **Live machine = LAPTOP-33V4IGM1, owner account "Utkarsh Mishra"** (moved from vasun on 7 Oct 23:15, T-384;
-  vasun is a guest, its copy disabled). Kite API key/secret must be entered once in Settings > Zerodha on this
-  account. WSL networking is mirrored again (works once vasun's WSL is off). Deployed build: `0c061db` (gate-passed).
-- **On GitHub (develop = main = product-review-2026-10):** `0c061db`. Pushes are made by exact SHA through the
-  pre-push gate; deploy only the exact SHA after `git ls-remote` shows it (memory: deploy-only-after-push).
-- **Committed locally, being pushed:** `e2d377a` (desk v2 + T-389.1 poller + test fixes, gate in progress),
-  `b3565c0` (all UX design docs). Push them by SHA; then `marketmind update <sha>` as root.
-- **UX redesign (T-389..T-404, skipping T-400):** every page designed; canvases published (links in
-  docs/designs/canvases/README.md and docs/designs/ux-register.json; sources under docs/designs/canvases/<id>).
-  Trader reviews applied for T-389, T-391, T-392, T-395, T-396, T-397; review of T-393/394/398/399/401-404 was
-  running (outputs docs/reviews/2026-10/ux-T-<n>-review.md). Process: designs approved on /ux-designs (T-390).
-- **Built behind switches:** desk v2 (`?desk=v2`, T-389). In progress when this was written (uncommitted, agents):
-  Market insight v2 (`?mi=v2`, components/market-insight/v2), Dashboard v2 (`?dash=v2`, components/dashboard-v2),
-  T-400 risk and sizing backend (margins route margins_service.py, risk_budget, complete removal of the per-trade and
-  daily rupee test values). Personal trades, Session control, Settings builds start after T-400 (shared files).
-- **T-400:** design docs/designs/T-400-risk-and-sizing.md + independent review docs/reviews/2026-10/T-400-risk-review.md
-  (BUILD WITH CHANGES, M1-M8). User questions open: risk % (2% now, experts 0.5-1%), capital base, 4% cap,
-  trades/day + cooldown, Kite margin calculator allowlist.
+- **Live machine = LAPTOP-33V4IGM1, owner account "Utkarsh Mishra"** (moved from vasun on 7 Oct, T-384; vasun is a
+  guest). Kite API key/secret are stored; the daily Kite login is the user's (after 06:00).
+- **Deployed and on GitHub (develop = main = product-review-2026-10): `c5dabc7`** (8 Oct 04:43, gate passed, all
+  verify checks passed). It contains: T-400 risk and sizing (1R from Kite start-of-day cash, lots min(risk, cash,
+  cap) failing closed, daily budget from entry, test limits removed, trade R from the entry stop); desk v2 (behind
+  "New desk layout" / 127.0.0.1:8001/?desk=v2, full-page; the Athena-embedded page always shows the current desk)
+  with Review view, tour, after-close review; Dashboard v2 (?dash=v2), Market insight v2 (?mi=v2), Personal trades
+  v2 (?pt=v2), Session control v2 (?session=v2), Settings v2 (?settings=v2); Settings security (LAN refusal of
+  credential/connect/margins on HTTP and HTTPS, request token never shown); the Orchestrator event-loop freeze fix;
+  the app-shell scroll fix; the gate now runs the client production build.
+- **Process:** push by exact SHA through the pre-push gate; deploy only that SHA after `git ls-remote` shows it
+  (memory: deploy-only-after-push). Hotfix lane trial 8-15 Oct (docs/PROCESS.md §5a). Scheduled read-only health
+  check every 15 min in market hours: task `marketmind-market-watch`.
+- **Open (backlog):** AIAD answers rejected by the advice guard need a clearer message and a better prompt
+  (request 447); v2 backend tickets (ban-list fetch trigger, T-391 BE1-BE6, masked Kite user id); M8 collateral check
+  on the live machine; the user's 8 Oct direction notes (docs/backlog/2026-10-08-user-direction.md) await specialist
+  review after market hours.
 - **Design work paused (user, 8 Oct ~02:45: build approved UI first; design resumes after 20:00).** Resume point:
   the eight review revisions (T-393/394/398/399/401/402/403/404, reviews in docs/reviews/2026-10/ux-T-<n>-review.md)
   are NOT done; only docs/designs/design-system/tokens.json v1.1 (contrast, target sizes, new status words) is done.

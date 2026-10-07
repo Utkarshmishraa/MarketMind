@@ -61,6 +61,19 @@ Roll back first, diagnose after. Any breach of L1/L3 in session, a failed mornin
 user saying "it is worse" -> `marketmind update known-good-<date>` (after 15:45, or as a declared incident inside the
 freeze). No forward-fix during market hours.
 
+## 5a. Hotfix lane during market hours — trial week 8-15 Oct 2026 (user decision 8 Oct)
+
+For one week the freeze does not block a **fix** during market hours (the system is a local development install on
+the owner's laptop). Feature work still releases after 15:45. A hotfix:
+1. fixes a defect seen live (wrong data, a broken page, a failed service), nothing else;
+2. passes the full release gate on the exact commit (`git push origin <sha>:refs/heads/develop ...`, never
+   `--no-verify`);
+3. deploys only that SHA after `git ls-remote` shows it on main:
+   `wsl -u root -- marketmind update <sha> --force-reason "<what broke>"` (logged as an incident);
+4. is announced first: a deploy restarts the services for about a minute.
+Claude watches the session (live, plus a 15-minute scheduled health check in market hours) and ships hotfixes this
+way. Review the trial on 15 Oct: keep, change or end it.
+
 ## 6. Incident (the only freeze exception)
 
 A required service down and not self-healed in 5 minutes, wrong or stale data shown as live, or a safety rule at risk.
