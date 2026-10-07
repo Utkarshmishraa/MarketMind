@@ -1,6 +1,6 @@
 # T-397: Settings redesign
 
-Date: 8 Oct 2026. Author: Claude design agent. Status: **PROPOSAL**. Docs only.
+Date: 8 Oct 2026. Author: Claude design agent. Status: **PROPOSAL, revised after the independent trader review** (`docs/reviews/2026-10/ux-T-397-trader-review.md`, SHIP WITH CHANGES; see the last section, which wins over older text). Docs only.
 Canvas: `docs/designs/canvases/settings/` (`Main`, `Phone`, `States`, `Teaching`). DEMO data; no secret is ever shown.
 
 ## 0. Summary
@@ -83,7 +83,7 @@ glossary covers enforced, advisory, not enforced, 1R, daily budget and capital c
 
 | Today | Instead |
 |---|---|
-| "Token is valid… expire daily at midnight IST" | "valid for today's session · exact expiry per Kite Connect docs (UNVERIFIED here)" |
+| "Token is valid… expire daily at midnight IST" | "valid until 06:00 tomorrow (Kite Connect docs, read 8 Oct 2026)" |
 | "No credentials are stored here" (MCP) next to stored Kite keys | MCP: "nickname and server only"; Kite: "key and secret stored on this machine only, never displayed" |
 | "Personal guardrail: loss per trade (advisory) 1,500" etc. | removed (T-400) |
 | `session_close 15:30` | "F&O session 09:15-15:40 (session_schedule.yaml)" |
@@ -116,11 +116,13 @@ header refresh. The 3,342-line page is split into section components.
 
 ## 10. Open questions (5)
 
-1. Should the manual request-token paste remain as a fallback?
-2. Should MCP broker accounts stay at all, given the Kite API connection is the primary path?
-3. When a second data provider is added, should switching be per data type (as today) or one global switch?
-4. Should Rules and limits allow editing on this PC (with validation and the release window), or stay read-only?
-5. Confirm the Kite token expiry time from Kite Connect's own documentation (D-004) before the page states it.
+Answered by the trader review: no request-token paste (Q1); keep MCP accounts only if they add something the API does not (Q2); Rules and limits stay read-only here, with edits through the release window (Q4); Kite expiry verified as 06:00 the next day (Q5).
+
+1. When a second data provider is added, should switching be per data type or one global switch?
+2. Should the risk-change effect panel also show the effect on the lots that fit for today's open ideas?
+3. Should a mid-day Kite session end raise a CRITICAL on the desk when trades are open?
+4. Static-IP registration under SEBI's retail-API framework: confirm it does not apply to read-only use (UNVERIFIED).
+5. Should the Kite Connect plan contents (market data, historical) be checked and stated (UNVERIFIED today)?
 
 ## 11. Tickets
 
@@ -131,3 +133,33 @@ header refresh. The 3,342-line page is split into section components.
 | T-397.3 | Registry rows with recommendation and enforcement; remove retired guardrails | `RulesAndLimits.jsx`, `settings_registry.yaml`, `lib/settings-overview.js` | grep finds no 1,500/2,500 guardrail rows; no 15:30 session_close | vitest + grep |
 | T-397.4 | Data sources here, health only *Codex* | `DataSourceSelector.jsx` | no switch with one provider | vitest |
 | T-397.5 | Wrapping everywhere | CSS | no horizontal scroll at 390/1366 | e2e |
+| T-397.6 | Gateway refuses credential, connect, disconnect, account, import, margins and diagnostics calls from any LAN request | `athena/app/client/scripts/lan-gateway.mjs`, `lib/web-access.mjs` | 403 over HTTP and HTTPS for each route | node test + e2e via the gateway |
+| T-397.7 | Request token stripped from the URL and logs; paste fallback removed | `app/kite-callback/page.jsx`, `app/settings/page.jsx`, Athena access-log filter | token never in history or logs | vitest + log grep |
+| T-397.8 | Redirect URL from configuration with Copy | Athena config endpoint, `KiteConnection.jsx` | matches the configured value | vitest |
+| T-397.9 | Risk-change effect panel (UNAVAILABLE without a margins read) | `RulesAndLimits.jsx`, T-400 sizing endpoint | no default figure used | vitest |
+
+
+---
+
+## 12. Revision after the trader review (8 Oct)
+
+| Must-fix | Change in spec and canvas |
+|---|---|
+| 1 The server refuses credentials over the LAN | the gateway denies every request marked `x-mia-lan-gateway`, over HTTP and HTTPS alike, for: Kite credential save, complete, connect and disconnect; MCP account writes; holdings import; `/broker/kite/margins`; diagnostics. No form field is rendered on the LAN. The phone shows "Connected 08:52" with no user ID, cash or key hint. Acceptance tests: a LAN request gets 403 over HTTP and over HTTPS (T-397.6) |
+| 2 The request token is never shown, kept or pasted | the query is stripped with `history.replaceState` straight after it is read and is kept out of server logs. On failure: "Open Kite login again" with the error. The paste fallback is removed |
+| 3 Expiry from Kite's docs; mid-day end | "valid until 06:00 tomorrow (Kite Connect docs, read 8 Oct 2026)". In session, an ended session reads "Kite session ended 11:02 · quotes, fills and positions stopped · today's 1R stays frozen from 09:02 · log in again now (step 2, live PC)". 06:00-09:00: "Log in before 09:00 so today's start-of-day cash can be read" |
+| 4 Redirect URL from configuration | read from the Athena configuration and shown with "must match your Kite app's redirect URL exactly" and a Copy button (today: `http://localhost:3000/kite-callback`) |
+| 5 Risk % change shows its effect in money | the effect panel shows 1R, the daily budget and the capital cap now and at the proposed value. Each reads UNAVAILABLE when no margins read exists; it never falls back to a default. It also shows the 6-loss streak cost from the `risk_budget.yaml` note (6.2% at 1%, 12.1% at 2%), "lots are recalculated; the stop never moves", "takes effect from the next session's first margins read", the release window, and "never clamped" |
+| 6 Overridable vs never | chips "ENFORCED · override with written reason" (min_override_chars 10) and "ENFORCED · never overridable" (fo_ban, quote_vs_levels, expiry, market_session). Added rows: fo_ban, min_days_to_expiry 1, option volume 100 / OI 500 (contracts), idea_gate.mode enforce, equity entry cut-off 15:00, guardrails ADVISORY · OFF, plan exit 15:15 (policy), Zerodha MIS 15:26 (broker fact), trading capital cap. The count is computed from the data |
+| 7 Risk rows on the corrected basis; own teaching | daily budget "realised net loss + loss if every stop fills, from entry, charges included"; the base "lower of the Kite opening balance (collateral relation UNVERIFIED) and your cap · binding: …"; Teaching rebuilt around enforced, override, advisory, not enforced, 1R, base, daily budget and capital cap |
+
+Should-fix applied:
+- key hint "abcd···· (first 4 characters shown)";
+- probe failures name the likely cause (plan contents UNVERIFIED);
+- Disconnect says exactly what it does;
+- saving a new key warns that the session ends;
+- the stale row notes that a pause is itself a risk;
+- machine identity at the top;
+- the user ID masked;
+- the instrument catalogue read time;
+- static IP "not needed: no order tools" (UNVERIFIED).

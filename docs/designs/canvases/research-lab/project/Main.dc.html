@@ -1,0 +1,192 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8"><title>Research lab</title><script src="./support.js"></script></head><body><x-dc><helmet><link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500;600&amp;family=IBM+Plex+Sans:wght@400;500;600;700&amp;display=swap"></link><style>
+body{margin:0;background:var(--bg);color:var(--tx);font-family:"IBM Plex Sans",system-ui,sans-serif;font-size:14px;line-height:1.42}
+*{box-sizing:border-box}
+:root{--bg:#0e1116;--s1:#151a21;--s2:#1b212a;--s3:#232a35;--plot:#12161c;--line:#2b3340;--line2:#3a4352;--tx:#e7eaef;--mu:#a9b2bf;--dim:#8f99a8;--focus:#f6f0a0;--pri:#1f4f7a;--priL:#2f6da3;--onpri:#fff;--up:#79b8ff;--down:#f0883e;--crit:#ff8a80;--critBg:#3b1c1e;--critL:#7a3236;--act:#f2b544;--actBg:#33290f;--actL:#5f4a1e;--dec:#86c5ff;--decBg:#142738;--decL:#2d4f70;--info:#9aa9bd;--infoBg:#1e2530;--ok:#7fd8b4;--okBg:#13302a;--learn:#bfe9d8;--learnBg:#132620;--learnL:#23463b;--demo:#f2d16b;--onDemo:#1a1300;--tA:#2d2611;--tB:#241f0e;--tT:#f7e3a3}
+.light{--bg:#f6f7f9;--s1:#ffffff;--s2:#f0f2f5;--s3:#e6e9ee;--plot:#fbfcfd;--line:#d5dae1;--line2:#b8c0cb;--tx:#161b22;--mu:#4a5462;--dim:#5f6977;--focus:#1f5f99;--pri:#1f5f99;--priL:#174a78;--up:#1f5f99;--down:#b0520f;--crit:#b3261e;--critBg:#fde8e6;--critL:#e6a29c;--act:#8a5a00;--actBg:#fdf1d8;--actL:#e3c27a;--dec:#1f5f99;--decBg:#e3effa;--decL:#9cc3e6;--info:#4c5b70;--infoBg:#eef1f5;--ok:#1d6b4f;--okBg:#e0f3ea;--learn:#17543f;--learnBg:#e4f4ec;--learnL:#a8d8c2;--tA:#fbf0cc;--tB:#f6e7b4;--tT:#5c4300;background:var(--bg);color:var(--tx)}
+.num,.mono{font-family:"IBM Plex Mono",ui-monospace,monospace;font-variant-numeric:tabular-nums}
+button,a,input,select,textarea{font:inherit;color:inherit}
+button:focus-visible,a:focus-visible,input:focus-visible,select:focus-visible,[tabindex]:focus-visible{outline:2px solid var(--focus);outline-offset:2px}
+.sr{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap}
+.up{color:var(--up)}.down{color:var(--down)}.flat{color:var(--mu)}.c-crit{color:var(--crit)}.c-act{color:var(--act)}.c-ok{color:var(--ok)}.c-dec{color:var(--dec)}.c-mu{color:var(--mu)}.c-dim{color:var(--dim)}
+.page{max-width:1880px;margin:0 auto;padding:10px 16px 18px}
+.strip{display:flex;flex-wrap:wrap;align-items:center;gap:6px 12px;background:var(--s1);border:1px solid var(--line);border-radius:8px;padding:8px 12px}
+.strip .grow,.spacer{flex:1 1 auto}
+.pill{display:inline-flex;align-items:center;gap:6px;border:1px solid var(--line);border-radius:999px;padding:2px 10px;font-size:12px;color:var(--mu);background:var(--s2);white-space:nowrap}
+.pill .dot{width:7px;height:7px;border-radius:50%;background:var(--ok)}
+.pill .dot.stale{background:var(--act)}.pill .dot.bad{background:var(--crit)}
+.pill-btn{cursor:pointer}.pill-btn:hover{color:var(--tx);background:var(--s3)}
+.pill.demo{color:var(--onDemo);background:var(--demo);border-color:var(--demo);font-weight:700;letter-spacing:.04em}
+.pill.ro{color:var(--dec);border-color:var(--decL)}
+.learnbtn[aria-pressed="true"]{background:var(--learnBg);border-color:var(--learnL);color:var(--learn)}
+.seg{display:inline-flex;border:1px solid var(--line);border-radius:6px;overflow:hidden;flex-wrap:wrap}
+.seg button{background:var(--s2);color:var(--mu);border:0;padding:5px 11px;cursor:pointer;font-size:12.5px;min-height:30px}
+.seg button[aria-pressed="true"]{background:var(--s3);color:var(--tx);font-weight:600}
+.btn{display:inline-flex;align-items:center;gap:6px;border:1px solid var(--line);background:var(--s2);color:var(--tx);border-radius:6px;padding:6px 12px;cursor:pointer;text-decoration:none;font-size:13px;min-height:32px}
+.btn:hover{background:var(--s3)}
+.btn svg{width:15px;height:15px}
+.btn-pri{background:var(--pri);border-color:var(--priL);color:var(--onpri)}
+.btn-neg{background:transparent;border-color:var(--critL);color:var(--crit)}
+.btn-crit{background:var(--critBg);border-color:var(--critL);color:var(--crit)}
+.btn-off{opacity:.8;cursor:not-allowed;border-style:dashed;color:var(--mu)}
+.btn-ghost{background:transparent}
+.tag{font-size:10.5px;letter-spacing:.05em;font-weight:700;border-radius:4px;padding:1px 6px;white-space:nowrap;display:inline-block}
+.t-crit{color:var(--crit);background:var(--critBg)}.t-act{color:var(--act);background:var(--actBg)}.t-dec{color:var(--dec);background:var(--decBg)}.t-info{color:var(--info);background:var(--infoBg)}.t-ok{color:var(--ok);background:var(--okBg)}.t-mute{color:var(--dim);background:var(--s2)}.t-demo{color:var(--onDemo);background:var(--demo)}
+.t-out{border:1px solid currentColor;background:transparent}
+.g{display:inline-block;width:10px;height:10px;flex:none}
+.g-crit{background:var(--crit);border-radius:1px}
+.g-act{width:0;height:0;border-left:6px solid transparent;border-right:6px solid transparent;border-bottom:10px solid var(--act)}
+.g-dec{border:2px solid var(--dec);transform:rotate(45deg);width:9px;height:9px}
+.g-info{border:2px solid var(--info);border-radius:50%}
+.g-none{border:1px dashed var(--line2);border-radius:50%}
+.g-acked{border:2px solid var(--dim);border-radius:2px}
+.chips{display:flex;flex-wrap:wrap;gap:6px}
+.chip{border:1px solid var(--line);background:var(--s2);color:var(--mu);border-radius:999px;padding:3px 10px;font-size:12px;cursor:pointer;display:inline-flex;gap:6px;align-items:center}
+.chip[aria-pressed="true"]{background:var(--s3);color:var(--tx);border-color:var(--line2);font-weight:600}
+.card{background:var(--s1);border:1px solid var(--line);border-radius:8px;padding:10px 12px;min-width:0}
+.card.inset{background:var(--s2)}
+.card h3,.panel-h{margin:0 0 8px;font-size:11.5px;letter-spacing:.07em;color:var(--dim);text-transform:uppercase;font-weight:600;display:flex;flex-wrap:wrap;gap:8px;align-items:center}
+.card h3 .grow{flex:1}
+.from{text-transform:none;letter-spacing:0;font-weight:400;font-size:11.5px;color:var(--dim)}
+.kv{margin:0;display:grid;grid-template-columns:repeat(auto-fill,minmax(160px,1fr));gap:6px 14px}
+.kv>div{display:flex;flex-direction:column;min-width:0}
+.kv dt{font-size:11.5px;color:var(--dim)}
+.kv dd{margin:0;font-family:"IBM Plex Mono",monospace;font-variant-numeric:tabular-nums;font-size:13px;overflow-wrap:anywhere}
+.kpis{display:grid;grid-template-columns:repeat(auto-fill,minmax(140px,1fr));gap:8px}
+.kpi{background:var(--s1);border:1px solid var(--line);border-radius:8px;padding:7px 10px;min-width:0}
+.kpi span{display:block;font-size:11px;color:var(--dim);letter-spacing:.04em}
+.kpi b{display:block;font-family:"IBM Plex Mono",monospace;font-variant-numeric:tabular-nums;font-size:16px;font-weight:600}
+.kpi small{display:block;font-size:11.5px;color:var(--mu)}
+.tbl{width:100%;border-collapse:collapse;font-size:12.5px}
+.tbl th,.tbl td{padding:6px 8px;border-top:1px solid var(--line);text-align:left;vertical-align:top}
+.tbl th{font-size:11px;color:var(--dim);font-weight:600;letter-spacing:.04em;border-top:0;background:var(--s2)}
+.tbl td.n,.tbl th.n{text-align:right;font-family:"IBM Plex Mono",monospace;font-variant-numeric:tabular-nums;white-space:nowrap}
+.tbl tr.sel td{background:var(--s3)}
+.wrapx{overflow-x:auto}
+.row{display:grid;grid-template-columns:14px minmax(0,1fr) auto;gap:8px;align-items:center;width:100%;text-align:left;background:transparent;border:0;border-top:1px solid var(--line);color:var(--tx);padding:7px 12px;cursor:pointer;min-height:52px}
+.row:hover{background:var(--s2)}
+.row.is-sel{background:var(--s3);box-shadow:inset 0 0 0 1px var(--decL)}
+.r-main{min-width:0;display:flex;flex-direction:column}
+.r-name{font-weight:600;font-size:13.5px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.r-sub{font-size:12px;color:var(--mu);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.r-side{display:flex;flex-direction:column;align-items:flex-end;gap:2px}
+.r-metric{font-family:"IBM Plex Mono",monospace;font-variant-numeric:tabular-nums;font-weight:600;font-size:13px}
+.lanehead{display:flex;justify-content:space-between;padding:8px 12px 4px;font-size:11.5px;letter-spacing:.07em;color:var(--dim);font-weight:600;text-transform:uppercase}
+.step{background:var(--s2);border:1px solid var(--line);border-radius:8px;padding:10px 12px}
+.step.st-now{border-color:var(--critL);background:var(--critBg)}.step.st-warn{border-color:var(--actL)}.step.st-dec{border-color:var(--decL)}.step.st-na{background:transparent;border-style:dashed}
+.st-head{display:flex;align-items:center;gap:10px}
+.st-n{font-family:"IBM Plex Mono",monospace;font-size:12px;width:22px;height:22px;border-radius:50%;display:inline-flex;align-items:center;justify-content:center;border:1px solid var(--line2);color:var(--mu);flex:none}
+.st-head h3{margin:0;font-size:13.5px;font-weight:600}
+.st-head .tag{margin-left:auto}
+.banner{display:flex;flex-wrap:wrap;align-items:center;gap:8px 12px;border-radius:8px;padding:8px 12px;border:1px solid;margin-top:8px}
+.banner .grow{flex:1 1 260px}
+.banner.crit{background:var(--critBg);border-color:var(--critL);color:var(--crit)}
+.banner.warn{background:var(--actBg);border-color:var(--actL);color:var(--act)}
+.banner.info{background:var(--decBg);border-color:var(--decL);color:var(--dec)}
+.banner.test,.hatch{background:repeating-linear-gradient(135deg,var(--tA) 0 10px,var(--tB) 10px 20px);border-color:var(--actL);color:var(--tT)}
+.banner strong{letter-spacing:.04em}
+.why{background:transparent;border:1px solid var(--line2);color:var(--mu);border-radius:999px;font-size:11px;padding:0 8px;min-height:22px;cursor:pointer;flex:none;text-transform:none;letter-spacing:0;font-weight:400}
+.why:hover,.why[aria-expanded="true"]{color:var(--tx)}
+.whytext{margin:8px 0 0;font-size:12.5px;color:var(--tx);background:var(--decBg);border:1px solid var(--decL);border-radius:6px;padding:7px 10px}
+.learnline{margin:6px 0 0;font-size:12.5px;color:var(--learn);background:var(--learnBg);border:1px solid var(--learnL);border-radius:6px;padding:6px 10px}
+.term{background:none;border:0;padding:0;border-bottom:1px dotted var(--info);cursor:help}
+.gchip{background:var(--s2);border:1px dashed var(--line2);color:var(--mu);border-radius:999px;padding:2px 9px;font-size:12px;cursor:help}
+.pop{margin-top:10px;background:var(--s2);border:1px solid var(--decL);border-radius:8px;padding:10px 12px;display:grid;gap:4px;position:relative;box-shadow:0 6px 18px rgba(0,0,0,.35)}
+.pop h4{margin:0;font-size:13.5px;padding-right:60px}
+.pop p{margin:0;font-size:12.5px}
+.pop .src{font-size:11.5px;color:var(--dim);font-family:"IBM Plex Mono",monospace}
+.pop .x{position:absolute;top:6px;right:6px}
+.tour{margin-top:8px;display:flex;flex-wrap:wrap;gap:8px 14px;align-items:center;background:var(--decBg);border:1px solid var(--decL);border-radius:8px;padding:8px 12px;color:var(--tx)}
+.tour .grow{flex:1 1 300px}
+.drawer{position:fixed;top:0;right:0;bottom:0;width:min(760px,100%);background:var(--s1);border-left:1px solid var(--line2);padding:14px;overflow:auto;z-index:20;display:flex;flex-direction:column;gap:10px;box-shadow:0 16px 48px rgba(0,0,0,.55)}
+.drawer svg{width:100%;height:auto;display:block}
+.drawer-foot{display:flex;flex-wrap:wrap;gap:10px;align-items:center;justify-content:space-between;font-size:12px;color:var(--dim)}
+.ondemand{display:flex;flex-wrap:wrap;gap:8px;align-items:center;justify-content:space-between;border:1px dashed var(--line2);border-radius:6px;padding:8px 10px;font-size:12.5px;color:var(--mu)}
+.empty{border:1px dashed var(--line2);border-radius:8px;padding:14px;color:var(--mu);font-size:13px}
+.empty b{display:block;color:var(--tx);margin-bottom:4px}
+.note{margin:6px 0 0;font-size:12px;color:var(--dim)}
+.foot{margin-top:12px;color:var(--dim);font-size:12px;display:flex;flex-wrap:wrap;gap:6px 18px}
+.grid2{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}
+.grid3{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px}
+.stack{display:flex;flex-direction:column;gap:12px;min-width:0}
+.split{display:grid;grid-template-columns:minmax(280px,360px) minmax(0,1fr);gap:12px;align-items:start}
+h1.pt{font-size:19px;margin:0}
+kbd{font-family:"IBM Plex Mono",monospace;font-size:11px;border:1px solid var(--line2);border-bottom-width:2px;border-radius:4px;padding:0 5px;color:var(--mu);background:var(--s2)}
+/* phone frame */
+.app{max-width:430px;margin:0 auto;min-height:100vh;display:flex;flex-direction:column}
+.ptop{position:sticky;top:0;z-index:2;background:var(--s1);border-bottom:1px solid var(--line);padding:8px 16px}
+.ptabs{display:flex;gap:6px;padding:10px 16px 4px;overflow-x:auto}
+.ptabs button{flex:1;min-width:84px;background:var(--s2);border:1px solid var(--line);color:var(--mu);border-radius:8px;min-height:44px;cursor:pointer}
+.ptabs button[aria-pressed="true"]{background:var(--s3);color:var(--tx);font-weight:600;border-color:var(--line2)}
+.plist{padding:6px 16px 16px;display:flex;flex-direction:column;gap:8px}
+.pcard{display:block;width:100%;text-align:left;background:var(--s1);border:1px solid var(--line);border-radius:10px;padding:10px 12px;min-height:44px;cursor:pointer;color:var(--tx)}
+.pfoot{margin-top:auto;padding:10px 16px;color:var(--dim);font-size:12px;border-top:1px solid var(--line)}
+@media (max-width:1100px){.grid3{grid-template-columns:repeat(2,minmax(0,1fr))}}
+@media (max-width:780px){.split,.grid2,.grid3{grid-template-columns:minmax(0,1fr)}}
+
+.form{display:grid;grid-template-columns:repeat(auto-fill,minmax(170px,1fr));gap:8px}
+.form label{display:flex;flex-direction:column;gap:3px;font-size:12px;color:var(--mu)}
+.form input,.form select{background:var(--s2);border:1px solid var(--line);color:var(--tx);border-radius:6px;padding:6px 8px}
+.verdict{border:1px solid var(--actL);background:var(--actBg);color:var(--act);border-radius:8px;padding:10px 12px;font-size:13.5px}
+.verdict b{display:block;font-size:14.5px}
+</style></helmet>
+<div class="page">
+  <header class="strip"><span class="pill">Backtests on recorded history · nothing here approves a trade</span><div class="spacer"></div>
+    <div class="seg" role="group" aria-label="View"><sc-for list="{{views}}" as="v" hint-placeholder-count="3"><button type="button" aria-pressed="{{v.p}}" onClick="{{v.pick}}">{{v.l}}</button></sc-for></div>
+    <button type="button" class="pill pill-btn learnbtn" aria-pressed="{{learnP}}" onClick="{{toggleLearn}}">Learn {{learnWord}}</button><span class="pill demo">DEMO DATA</span></header>
+  <sc-if value="{{isRun}}" hint-placeholder-val="{{true}}">
+  <div class="split" style="margin-top:10px;grid-template-columns:minmax(0,5fr) minmax(0,7fr)">
+    <div class="stack">
+      <section class="card"><h3>Run a backtest</h3>
+        <div class="form"><label>Symbol<input value="RELIANCE"></input></label><label>Strategy<select><option>PDH breakout (staged)</option><option>44-EMA pullback</option><option>ORB</option></select></label><label>From<input type="date" value="2024-10-01"></input></label><label>To<input type="date" value="2026-09-30"></input></label><label>Candles<select><option>daily (this engine)</option></select></label><label>Costs<select><option>costs.yaml as of 06 Oct 2026</option></select></label></div>
+        <details style="margin-top:8px"><summary class="note">Advanced: configuration JSON (horizon_days, signal_params)</summary><pre class="note">{ "horizon_days": 1 }</pre></details>
+        <div class="chips" style="margin-top:8px"><button type="button" class="btn btn-pri" onClick="{{run}}">Run backtest</button><span class="note">Inspect sample and costs before the result. A run never approves a trade.</span></div></section>
+      <section class="card"><h3>Saved runs <span class="from">newest first · compare two</span></h3>
+        <table class="tbl"><thead><tr><th>Run</th><th>Symbol · strategy</th><th class="n">n</th><th class="n">Net/trade</th><th>Verdict</th></tr></thead><tbody><sc-for list="{{runs}}" as="r" hint-placeholder-count="4"><tr class="{{r.cls}}"><td><button type="button" class="term" style="border:0" onClick="{{r.open}}">{{r.id}}</button></td><td>{{r.s}}</td><td class="n">{{r.n}}</td><td class="n">{{r.e}}</td><td><span class="{{r.vc}}">{{r.v}}</span></td></tr></sc-for></tbody></table></section>
+    </div>
+    <section class="card" aria-label="Result"><h3>Result · {{res.title}}</h3>
+      <div class="verdict"><b>{{res.verdict}}</b>{{res.verdictNote}}</div>
+      <h3 style="margin-top:12px">1 · Sample</h3><dl class="kv"><sc-for list="{{res.sample}}" as="x" hint-placeholder-count="4"><div><dt>{{x.k}}</dt><dd>{{x.v}}</dd></div></sc-for></dl>
+      <h3 style="margin-top:12px">2 · After costs (the headline)</h3><dl class="kv"><sc-for list="{{res.net}}" as="x" hint-placeholder-count="4"><div><dt>{{x.k}}</dt><dd class="{{x.c}}">{{x.v}}</dd></div></sc-for></dl>
+      <h3 style="margin-top:12px">3 · Shape</h3><dl class="kv"><sc-for list="{{res.shape}}" as="x" hint-placeholder-count="4"><div><dt>{{x.k}}</dt><dd>{{x.v}}</dd></div></sc-for></dl>
+      <sc-if value="{{learn}}" hint-placeholder-val="{{false}}"><p class="learnline">Read the sample first, then the after-cost expectancy and its interval. A win rate means little alone: compare it with the break-even hit rate for the same reward:risk.</p></sc-if>
+      <div class="ondemand" style="margin-top:10px"><span>Equity curve and trade list, on request.</span><button type="button" class="btn" onClick="{{openChart}}">Open equity chart</button></div>
+      <details style="margin-top:8px"><summary class="note">Full result and run settings (JSON)</summary><pre class="note">{ ... }</pre></details></section>
+  </div>
+  </sc-if>
+  <sc-if value="{{isGate}}" hint-placeholder-val="{{false}}">
+    <section class="card" style="margin-top:10px"><h3>Backtest gate evidence <span class="from">read-only · risk.yaml backtest_gate (mode shadow) · cache from the nightly backtest_run</span></h3>
+      <table class="tbl"><thead><tr><th>Family · layer</th><th>Regime cell</th><th class="n">n (dev)</th><th class="n">T1 rate vs break-even</th><th class="n">Expectancy/lot (interval)</th><th>Verdict</th></tr></thead>
+        <tbody><tr><td>Staged option · MODELLED 5m</td><td>low VIX · trend</td><td class="n">41</td><td class="n">39% vs 41%</td><td class="n">-₹38 (-₹160 to +₹70)</td><td><span class="tag t-act">HOLD · negative</span></td></tr><tr><td>ORB option · MODELLED 5m</td><td>low VIX · range</td><td class="n">63</td><td class="n">43% vs 42%</td><td class="n">+₹12 (-₹95 to +₹110)</td><td><span class="tag t-act">HOLD · CI low &lt; 0</span></td></tr><tr><td>PDL breakdown (stock option)</td><td>any</td><td class="n">9</td><td class="n">—</td><td class="n">—</td><td><span class="tag t-act">HOLD · n &lt; 30</span></td></tr></tbody></table>
+      <p class="note">Shadow mode: verdicts are shown on cards and hold nothing. Every threshold is UNCALIBRATED (risk.yaml); changes go through T-187 and you.</p></section>
+  </sc-if>
+  <sc-if value="{{isKb}}" hint-placeholder-val="{{false}}">
+    <section class="card" style="margin-top:10px"><h3>Knowledge (managed by AIAD)</h3><p class="note" style="color:var(--mu);font-size:13px">MarketMind publishes session bundles, outcomes and notes to AIAD for search. Evidence search and AI questions live in AIAD (this PC only).</p>
+      <div class="chips"><button type="button" class="btn" onClick="{{publish}}">Publish MIA data to AIAD now</button><a class="btn" href="#aiad">Open AIAD Knowledge</a></div><p class="note">{{pubText}}</p></section>
+  </sc-if>
+  <sc-if value="{{chart}}" hint-placeholder-val="{{false}}"><div class="drawer" role="dialog" aria-modal="false" aria-label="Equity chart"><h3 style="margin:0">Equity after costs · {{res.title}}</h3><svg viewBox="0 0 640 220" role="img" aria-label="Equity line (DEMO)"><rect x="0" y="0" width="640" height="220" rx="4" style="fill:var(--plot)"></rect><polyline points="8,110 80,118 150,104 220,130 290,126 360,140 430,128 500,146 570,138 632,150" fill="none" style="stroke:var(--down)" stroke-width="1.6"></polyline></svg><div class="drawer-foot"><span>Reference only. Esc closes.</span><button type="button" class="btn" onClick="{{closeChart}}">Close</button></div></div></sc-if>
+  <div class="foot"><span>DEMO DATA · prototype of T-399</span><span>No result here is an approval or a recommendation.</span></div>
+</div>
+</x-dc><script type="text/x-dc" data-dc-script data-props='{"$preview": {"width": 1440, "height": 1000}}'>class Component extends DCLogic {
+  constructor(props) { super(props); this.state = { view: 'run', sel: 'R-118', learn: false, chart: false, pub: '' }; }
+  renderVals() {
+    var self = this, st = this.state, put = function (p) { self.setState(p); };
+    var RUNS = { 'R-118': ['RELIANCE · PDH breakout', 38, '-₹21', 'NO EDGE SHOWN', 'tag t-act', 'RELIANCE · PDH breakout · 01 Oct 2024-30 Sep 2026', 'The after-cost expectancy is negative and its interval spans zero: nothing here supports taking this setup.'],
+      'R-117': ['NIFTY · ORB', 63, '+₹9', 'NO EDGE SHOWN', 'tag t-act', 'NIFTY · ORB · 2 years', 'Positive on average, but the interval spans zero and the sample is small.'],
+      'R-116': ['HDFCBANK · PDL breakdown', 9, '—', 'SAMPLE TOO SMALL', 'tag t-mute', 'HDFCBANK · PDL breakdown', 'n 9 is below the 30-trade minimum; no figure is shown as a result.'] };
+    var r = RUNS[st.sel];
+    var small = r[1] < 30;
+    return {
+      views: [['run', 'Backtests'], ['gate', 'Gate evidence'], ['kb', 'Knowledge']].map(function (v) { return { l: v[1], p: st.view === v[0] ? 'true' : 'false', pick: function () { put({ view: v[0] }); } }; }),
+      isRun: st.view === 'run', isGate: st.view === 'gate', isKb: st.view === 'kb',
+      learn: st.learn, learnP: st.learn ? 'true' : 'false', learnWord: st.learn ? 'ON' : 'OFF', toggleLearn: function () { put({ learn: !st.learn }); },
+      run: function () { put({ sel: 'R-118' }); },
+      runs: Object.keys(RUNS).map(function (k) { var x = RUNS[k]; return { id: k, s: x[0], n: String(x[1]), e: x[2], v: x[3], vc: x[4], cls: st.sel === k ? 'sel' : '', open: function () { put({ sel: k }); } }; }),
+      res: { title: r[5], verdict: r[3], verdictNote: ' ' + r[6],
+        sample: [['Trades', String(r[1]) + (small ? ' (minimum 30)' : '')], ['Sessions', small ? '7' : '312'], ['Window', '01 Oct 2024 - 30 Sep 2026 · development sessions only'], ['Candles', 'daily (this engine); intraday families use the replay lab']],
+        net: small ? [['Net expectancy per trade', 'not shown: sample too small', 'c-mu']] : [['Net expectancy per trade', r[2] + ' per lot', r[2].charAt(0) === '-' ? 'down' : 'up'], ['Interval (bootstrap 95%)', '-₹160 to +₹118', ''], ['In trade R (net)', '-0.03', 'down'], ['Costs included', 'costs.yaml 06 Oct 2026 · STT 0.15% sell · slippage 0.5% per side (UNCALIBRATED)', '']],
+        shape: small ? [['Profit factor', '—'], ['Max drawdown', '—']] : [['Profit factor', '0.94'], ['Max drawdown', '-₹4,820 per lot'], ['Win rate', '41% (break-even at this R:R: 43% after costs)'], ['Longest losing streak', '6']] },
+      chart: st.chart, openChart: function () { put({ chart: true }); }, closeChart: function () { put({ chart: false }); },
+      publish: function () { put({ pub: 'Publishing… accepted 42 · rejected 0 · AIAD indexes them for search. Status is checked every 2 s while this tab is visible (max 3 min).' }); }, pubText: st.pub || 'Last publish 07 Oct 20:12 · accepted 40 · rejected 0'
+    };
+  }
+}</script></body></html>

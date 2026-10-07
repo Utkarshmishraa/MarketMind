@@ -108,6 +108,66 @@
       "lead_status": "IN_REVIEW",
       "lead_status_at": "2026-10-08T01:40:00+05:30",
       "notes": ""
+    },
+    {
+      "id": "research-lab",
+      "page": "Research lab",
+      "title": "Research lab (backtesting): honest evidence, embargoed splits, replay",
+      "ticket": "T-399",
+      "canvas_url": "https://claude.ai/artifact/GLkCPZfzFniR6ZWT4Fvqrt",
+      "spec_path": "docs/designs/T-399-research-lab-redesign.md",
+      "version": 1,
+      "lead_status": "IN_REVIEW",
+      "lead_status_at": "2026-10-08T01:50:00+05:30",
+      "notes": ""
+    },
+    {
+      "id": "portfolio",
+      "page": "Portfolio",
+      "title": "Portfolio: Kite holdings primary, no advice labels, no scenario probabilities or win rates",
+      "ticket": "T-401",
+      "canvas_url": "https://claude.ai/artifact/HR6uFPzQCPtAkuKkeWGfhx",
+      "spec_path": "docs/designs/T-401-portfolio-redesign.md",
+      "version": 1,
+      "lead_status": "IN_REVIEW",
+      "lead_status_at": "2026-10-08T01:55:00+05:30",
+      "notes": ""
+    },
+    {
+      "id": "news",
+      "page": "News",
+      "title": "News redesign",
+      "ticket": "T-402",
+      "canvas_url": "https://claude.ai/artifact/QMMCxvnknJZacbTjurKrTH",
+      "spec_path": "docs/designs/T-402-news-redesign.md",
+      "version": 1,
+      "lead_status": "IN_REVIEW",
+      "lead_status_at": "2026-10-08T02:00:00+05:30",
+      "notes": ""
+    },
+    {
+      "id": "secondary-pages",
+      "page": "Secondary pages",
+      "title": "System links, Batch jobs, Development, Audit, Ledger, F&O, Signals, Analysis, Chat, UX designs",
+      "ticket": "T-403",
+      "canvas_url": "https://claude.ai/artifact/ViQqXkLQDFV57cws4VMBir",
+      "spec_path": "docs/designs/T-403-secondary-pages-redesign.md",
+      "version": 1,
+      "lead_status": "IN_REVIEW",
+      "lead_status_at": "2026-10-08T02:05:00+05:30",
+      "notes": ""
+    },
+    {
+      "id": "aiad",
+      "page": "AIAD",
+      "title": "AIAD: provider label and attempt path on every answer, honest badges, grouped navigation, design-system tokens",
+      "ticket": "T-404",
+      "canvas_url": "https://claude.ai/artifact/JyTugov7MvSs8o1CYKy43y",
+      "spec_path": "docs/designs/T-404-aiad-redesign.md",
+      "version": 1,
+      "lead_status": "IN_REVIEW",
+      "lead_status_at": "2026-10-08T02:15:00+05:30",
+      "notes": ""
     }
   ]
 }

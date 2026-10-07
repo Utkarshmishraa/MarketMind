@@ -123,18 +123,18 @@ kbd{font-family:"IBM Plex Mono",monospace;font-size:11px;border:1px solid var(--
 @media (max-width:1100px){.grid3{grid-template-columns:repeat(2,minmax(0,1fr))}}
 @media (max-width:780px){.split,.grid2,.grid3{grid-template-columns:minmax(0,1fr)}}
 </style></helmet>
-<div class="app"><header class="ptop"><div style="display:flex;justify-content:space-between"><b>Dashboard</b><span class="num">11:42 IST</span></div><div class="chips" style="margin-top:6px"><span class="pill"><span class="dot"></span>Kite 3 s</span><span class="pill ro">Read-only</span><span class="pill demo">DEMO</span></div></header>
-  <div class="kpis" style="padding:10px 16px;grid-template-columns:1fr 1fr"><div class="kpi"><span>NIFTY 50</span><b class="up">25,184.30</b><small>+0.42%</small></div><div class="kpi"><span>India VIX</span><b>12.84</b><small>-2.13%</small></div><div class="kpi"><span>Breadth</span><b>31 ▲ 18 ▼</b><small>49 quoted</small></div><div class="kpi"><span>Your day</span><b class="down">-₹331.96</b><small>net · open +₹356.75</small></div></div>
+<div class="app"><header class="ptop"><div style="display:flex;justify-content:space-between"><b>Dashboard</b><span class="num">11:42 IST</span></div><div class="chips" style="margin-top:6px"><span class="pill"><span class="dot"></span>as of 11:42:07 · 38 s</span><span class="pill ro">Read-only</span><span class="pill demo">DEMO</span></div></header>
+  <div class="kpis" style="padding:10px 16px;grid-template-columns:1fr 1fr"><div class="kpi"><span>Needs you</span><b class="c-crit">1 critical</b><small>3 to decide · on the desk</small></div><div class="kpi"><span>NIFTY 50 · 38 s</span><b class="up">25,184.30</b><small>+0.42% vs prev close</small></div><div class="kpi"><span>India VIX · 38 s</span><b>12.84</b><small>-2.13% · context only</small></div><div class="kpi"><span>Your day</span><b class="down">-₹331.96</b><small>realised net · open +₹356.75</small></div></div>
   <div class="ptabs" role="group" aria-label="Section"><sc-for list="{{tabs}}" as="t" hint-placeholder-count="3"><button type="button" aria-pressed="{{t.p}}" onClick="{{t.pick}}">{{t.l}}</button></sc-for></div>
   <div class="plist"><sc-for list="{{rows}}" as="r" hint-placeholder-count="5"><div class="pcard" style="display:flex;justify-content:space-between"><span>{{r.a}}</span><span class="{{r.cls}}">{{r.b}}</span></div></sc-for></div>
-  <div class="pfoot">DEMO DATA · heatmap and charts on the PC</div></div>
+  <div class="pfoot">DEMO DATA · heatmap on the PC</div></div>
 </x-dc><script type="text/x-dc" data-dc-script data-props='{"$preview": {"width": 390, "height": 844}}'>class Component extends DCLogic {
   constructor(props) { super(props); this.state = { tab: 'idx' }; }
   renderVals() {
     var self = this, st = this.state;
-    var D = { idx: [['NIFTY 50', '25,184.30 +0.42%', 'num up'], ['NIFTY BANK', '56,412.10 -0.18%', 'num down'], ['FIN NIFTY', '26,210.40 +0.07%', 'num up'], ['INDIA VIX', '12.84 -2.13%', 'num down']],
+    var D = { idx: [['NIFTY 50', '25,184.30 +0.42%', 'num up'], ['NIFTY BANK', '56,412.10 -0.18%', 'num down'], ['NIFTY FINANCIAL SERVICES', '26,210.40 +0.07%', 'num up'], ['INDIA VIX', '12.84 -2.13%', 'num down']],
       mov: [['BEL', '+2.05%', 'num up'], ['LT', '+1.62%', 'num up'], ['AXISBANK', '+1.24%', 'num up'], ['TATASTEEL', '-1.46%', 'num down'], ['INFY', '-1.12%', 'num down']],
-      desk: [['Critical', '1 · BANKNIFTY 56500 PE', 'c-crit'], ['To decide', '3 ideas', 'c-dec'], ['Open risk', '₹1,794 + UNKNOWN', 'num']] };
+      desk: [['Critical', '1 · BANKNIFTY OCT 56500 PE', 'c-crit'], ['To decide', '3 ideas', 'c-dec'], ['Daily budget used', 'UNAVAILABLE (a trade has no stop)', 'c-act']] };
     return { tabs: [['idx', 'Indices'], ['mov', 'Movers'], ['desk', 'Desk']].map(function (t) { return { l: t[1], p: st.tab === t[0] ? 'true' : 'false', pick: function () { self.setState({ tab: t[0] }); } }; }),
       rows: D[st.tab].map(function (r) { return { a: r[0], b: r[1], cls: r[2] }; }) };
   }

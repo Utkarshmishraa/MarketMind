@@ -1,6 +1,6 @@
 # T-396: Session and checks (today's /session "Session control")
 
-Date: 8 Oct 2026. Author: Claude design agent. Status: **PROPOSAL**. Docs only.
+Date: 8 Oct 2026. Author: Claude design agent. Status: **PROPOSAL, revised after the independent trader review** (`docs/reviews/2026-10/ux-T-396-trader-review.md`, SHIP WITH CHANGES; see the last section, which wins over older text). Docs only.
 Canvas: `docs/designs/canvases/session-control/` (`Main`, `Phone`, `States`, `Teaching`). DEMO data.
 
 ## 0. Summary
@@ -108,11 +108,13 @@ Shared shell status; hidden-tab pause; blocks load independently with their own 
 
 ## 10. Open questions (5)
 
-1. Should the ban list be loaded automatically from the NSE file (T-?) instead of pasted?
-2. Should "Mark done" exist at all, given every check reads the system?
-3. Move the Liquide screenshot upload to Research lab or keep it here?
-4. Should the alerts-per-day cap move to Settings with the other preferences?
-5. Should the checklist block the desk view until it is read (proposed: no; only the strip link)?
+Answered by the trader review: the ban list is fetched automatically, paste is a fallback (Q1); one "I read the checks" instead of per-check marks (Q2); the alerts/day cap moves to Settings (Q4); never block the desk (Q5).
+
+1. Move the Liquide screenshot upload to Research lab or keep it here?
+2. Should the instrument-catalogue check compare lot sizes and expiries with yesterday and flag any change?
+3. Should the Kite user ID be shown masked here as well as in Settings?
+4. Should a ban-list fetch failure also raise an INFO line on the desk?
+5. Domain assumption to confirm: intraday MWPL monitoring since 3 Nov 2025 (search-level, R-61).
 
 ## 11. Tickets
 
@@ -124,3 +126,31 @@ Shared shell status; hidden-tab pause; blocks load independently with their own 
 | T-396.4 | Risk settings block from T-400 | new block; reads the T-400 sizing endpoint | no typed capital shown | vitest |
 | T-396.5 | Independent block loading + hidden pause | `SessionControl.jsx` | a 500 on notes leaves the rest intact | vitest |
 | T-396.6 | Recorder age as a time *Codex* | session today mapping | "last write 09:04:10" | vitest |
+
+
+---
+
+## 12. Revision after the trader review (8 Oct)
+
+| Must-fix | Change in spec and canvas |
+|---|---|
+| 1 Routine from 06:00 | checks are live from 06:00 on a trading day, when the Kite token expires. The cash check reads UNKNOWN ("waits for the first margins read at or after 09:00", T-400 §4.1), not FAIL. The ban list is ready from its 08:05 fetch. After the close: "checks for tomorrow go live at 06:00" |
+| 2 Ban list fetched automatically | "source NSE fo_secban.csv · Securities in Ban For Trade Date 08-OCT-2026 · fetched 08:05 · 0 names" (`market_events.yaml` nse_fo_ban; timer 08:05, 08:40, 17:30). FAIL shows each attempt and error with Retry NSE fetch. "NSE unreachable? Paste" is a fallback that refuses text whose trade date is not today |
+| 3 Data-health check | instrument catalogue read today (lots, strikes, expiries); 2026 holiday list verified (a year without one fails closed); previous-session candles synced; Kite quote age; Insight first snapshot after 09:15 (UNKNOWN before the open, never FAIL) |
+| 4 Kite check | "verified by a profile call 08:52 · user ID AB••12 · expires 06:00 tomorrow" (kite.trade/docs/connect/v3/user/, read 8 Oct 2026). FAIL lists what stops: prices, fills, start-of-day cash → 1R → lots. Fix path: Settings → Kite step 2, live PC only |
+| 5 Risk block names its source; never on the LAN | "base ₹3,00,000 = lower of Kite opening balance ₹3,42,500 (collateral relation UNVERIFIED) and your cap ₹3,00,000 · binding: your cap". Daily budget "used ₹0 = realised net loss + loss if every stop fills, from entry, charges included". "(pending review)" removed. The phone shows "PASS · read 09:02" with no rupee figures |
+| 6 Nothing dropped; LAN told truthfully | restored "Alerts per session (cap)" (options 3 · staged ideas 4 · equity 5 per side; ideas past it are tracked, never shown), "Study schedule" and "Phone / remote changes". The LAN row reads "read-only until HTTPS is set up; after that writes are allowed, except credentials and account data, which the gateway always refuses (T-397)" |
+| 7 Calendar facts; one readiness owner | the calendar check lists the NIFTY weekly (Tue 13 Oct), the BANKNIFTY and stock F&O monthly (Tue 27 Oct), the next weekly Mon 19 Oct (Tue 20 Oct holiday; next session after it Wed 21 Oct), events, and on an expiry day "EXPIRES TODAY · no fresh entry · plan exit 15:15 · MIS 15:26 · F&O close 15:40". This page owns PASS/FAIL; the dashboard links here |
+
+Should-fix applied:
+- one "I read the checks · 09:07";
+- each FAIL with its consequence today and the fix path (`docs/OPERATIONS.md`);
+- the strip line is quiet (no sound, no pop-up);
+- the ban "why" says "as of the file" (intraday MWPL monitoring UNVERIFIED);
+- "4 trading days" defined;
+- notes get a "rule / mistake" category, IST time and an optional symbol;
+- the alerts/day cap moves to Settings;
+- machine identity at the top (Live machine, from the environment);
+- the user ID masked;
+- the backtest cache age in Batch jobs;
+- Teaching rebuilt with checklist terms.

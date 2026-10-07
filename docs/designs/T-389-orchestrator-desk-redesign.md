@@ -229,7 +229,7 @@ Following T-400 sections 5 and 7:
   **break-even after costs** at the `rr_basis` target.
 - **Daily budget** = `daily_limit_r` (3) × 1R. Used = realised net loss + open risk to stops. An open leg without a
   stop makes "used" UNAVAILABLE and names the leg.
-- The strip shows: realised net · open (gross) · open risk to stops (or UNAVAILABLE with the leg named) · daily budget used.
+- The strip shows: realised net · open (gross) · **daily budget used** = realised net loss + loss if every stop fills, **measured from entry, charges included** (T-400 review M1). If any open position has no stop, the total is UNAVAILABLE and shown as a floor naming the position ("at least ₹2,026.96 · NIFTY 25100 PE has no stop"), never a number with "+ UNKNOWN" (M3 fail-closed).
 
 The retired Rs 1,500 / Rs 2,500 amounts never appear (T-400 section 10; `guardrails.yaml` `enabled: false`).
 
@@ -256,7 +256,7 @@ The retired Rs 1,500 / Rs 2,500 amounts never appear (T-400 section 10; `guardra
 | W1 NIFTY 25300 CE | risk 16 × 65 = 1,040, all-in 1,102 = 0.18 R; T1 22 → 1,430 (1.38); T2 28 → 1,820 (1.75); now 92.40 vs 96.00 = −3.8%; by risk 5, by cash 45, by cap 1 |
 | D1 NIFTY 25050 PE | gross 17.55 × 65 = 1,140.75; charges 40 + STT 9.58 + NSE 4.14 + SEBI 0.01 + stamp 0.16 + GST 7.95 = 61.84; net 1,078.91; trade R 2.01 gross, 1,078.91 ÷ 568.75 = 1.90 net |
 | D3 NIFTY 25150 CE | gross −20.80 × 65 = −1,352; charges 58.87; net −1,410.87 = −1.36 trade R; slip 4.80 × 65 = 312 |
-| Strip | realised net 1,078.91 − 1,410.87 = −331.96; open gross −693 + 871 + 179 = +357; open risk: P2 (131.60 − 104.00) × 65 = 1,794 = 0.30 R known, P1 already past its stop, P3 has no stop → open risk and daily budget used UNAVAILABLE (T-400 5.6); daily budget 3 × 6,000 = 18,000 |
+| Strip | realised net 1,078.91 − 1,410.87 = −331.96; open gross −693 + 871 + 179 = +357; daily budget used (from entry, M1): realised loss 331.96 + P1 all-in 710 + P2 at its current stop (118.20 − 104.00) × 65 = 923 + charges 55 + slippage 7 = 985 → floor 2,026.96; P3 has no stop → UNAVAILABLE; budget 3 × 6,000 = 18,000 |
 
 ---
 

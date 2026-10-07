@@ -123,12 +123,12 @@ kbd{font-family:"IBM Plex Mono",monospace;font-size:11px;border:1px solid var(--
 @media (max-width:1100px){.grid3{grid-template-columns:repeat(2,minmax(0,1fr))}}
 @media (max-width:780px){.split,.grid2,.grid3{grid-template-columns:minmax(0,1fr)}}
 </style></helmet>
-<div class="app"><header class="ptop"><b>Session and checks</b><div class="chips" style="margin-top:6px"><span class="pill">PRE-OPEN 09:07</span><span class="pill"><span class="dot bad"></span>6/7 pass</span><span class="pill ro">Read-only</span><span class="pill demo">DEMO</span></div></header>
-  <div class="plist"><sc-for list="{{rows}}" as="r" hint-placeholder-count="7"><div class="pcard"><div style="display:flex;justify-content:space-between;gap:8px"><b>{{r.t}}</b><span class="{{r.cls}}">{{r.s}}</span></div><div class="note">{{r.d}}</div></div></sc-for>
-  <div class="empty">Loading the ban list, notes and the alerts-per-day cap are done on the desk PC.</div></div><div class="pfoot">DEMO DATA</div></div>
+<div class="app"><header class="ptop"><b>Session and checks</b><div class="chips" style="margin-top:6px"><span class="pill">Live machine</span><span class="pill">PRE-OPEN 09:07</span><span class="pill"><span class="dot"></span>8/8 pass</span><span class="pill ro">Read-only</span><span class="pill demo">DEMO</span></div></header>
+  <div class="plist"><sc-for list="{{rows}}" as="r" hint-placeholder-count="8"><div class="pcard"><div style="display:flex;justify-content:space-between;gap:8px"><b>{{r.t}}</b><span class="{{r.cls}}">{{r.s}}</span></div><div class="note">{{r.d}}</div></div></sc-for>
+  <div class="empty">No rupee figures over the Wi-Fi. Ban-list fallback, notes and settings are on the desk PC.</div></div><div class="pfoot">DEMO DATA</div></div>
 </x-dc><script type="text/x-dc" data-dc-script data-props='{"$preview": {"width": 390, "height": 844}}'>class Component extends DCLogic {
   renderVals() {
-    var R = [['Kite login', 'PASS', 'logged in 08:52'], ['Services', 'PASS', '5/5 ready'], ['SHADOW, forwarding OFF', 'PASS', 'no orders'], ['Recorder', 'PASS', 'last write 09:04:10'], ['F&O ban list', 'FAIL', 'not loaded for 08 Oct'], ['Calendar and expiries', 'PASS', 'NIFTY Tue 13 Oct · next Mon 19 Oct'], ['Start-of-day cash', 'PASS', '₹3,00,000 · 1R ₹6,000']];
+    var R = [['Kite login', 'PASS', 'verified 08:52 · expires 06:00 tomorrow'], ['Services', 'PASS', '5/5 ready'], ['Data health', 'PASS', 'catalogue, calendar, candles today'], ['SHADOW, forwarding OFF', 'PASS', 'no orders'], ['Recorder', 'PASS', 'last write 09:04:10'], ['F&O ban list', 'PASS', 'NSE file for 08-OCT-2026 · 0 names'], ['Calendar and expiries', 'PASS', 'NIFTY Tue 13 Oct · monthly Tue 27 Oct'], ['Start-of-day cash', 'PASS', 'read 09:02']];
     return { rows: R.map(function (r) { return { t: r[0], s: r[1], cls: 'tag ' + (r[1] === 'PASS' ? 't-ok' : 't-crit'), d: r[2] }; }) };
   }
 }</script></body></html>

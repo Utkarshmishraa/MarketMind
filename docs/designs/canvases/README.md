@@ -19,3 +19,8 @@ design can be reopened. When a canvas is republished, its folder here is updated
 | session-control | Session and checks | https://claude.ai/artifact/Y2jXzBn1BPiJGMv4DyxvGs | ../T-396-session-control-redesign.md |
 | settings | Settings | https://claude.ai/artifact/BhCBDiYgicm6zuFrUAMaVq | ../T-397-settings-redesign.md |
 | live-chart | Live chart (chart-first) | https://claude.ai/artifact/J3XH648ETyuXqSNuQpDy8d | ../T-398-live-chart-redesign.md |
+| research-lab | Research lab | https://claude.ai/artifact/GLkCPZfzFniR6ZWT4Fvqrt | ../T-399-research-lab-redesign.md |
+| portfolio | Portfolio | https://claude.ai/artifact/HR6uFPzQCPtAkuKkeWGfhx | ../T-401-portfolio-redesign.md |
+| news | News | https://claude.ai/artifact/QMMCxvnknJZacbTjurKrTH | ../T-402-news-redesign.md |
+| secondary-pages | System links, Batch jobs, Development, Audit, Ledger, F&O, Signals, Analysis, Chat, UX designs | https://claude.ai/artifact/ViQqXkLQDFV57cws4VMBir | ../T-403-secondary-pages-redesign.md |
+| aiad | AIAD (separate app :3100) | https://claude.ai/artifact/JyTugov7MvSs8o1CYKy43y | ../T-404-aiad-redesign.md |

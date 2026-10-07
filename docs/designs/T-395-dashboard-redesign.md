@@ -1,6 +1,6 @@
 # T-395: Dashboard redesign, "the market at a glance"
 
-Date: 8 Oct 2026. Author: Claude design agent. Status: **PROPOSAL**. Docs only.
+Date: 8 Oct 2026. Author: Claude design agent. Status: **PROPOSAL, revised after the independent trader review** (`docs/reviews/2026-10/ux-T-395-trader-review.md`, SHIP WITH CHANGES; see the last section, which wins over older text). Docs only.
 Canvas: `docs/designs/canvases/dashboard/` (`Main`, `Phone`, `States`, `Teaching`). Uses T-393 tokens and components,
 the T-394 shell, and the lessons of the T-389/391/392 trader reviews. DEMO data.
 
@@ -129,11 +129,13 @@ tiles have a fixed height, and rows are patched in place.
 
 ## 11. Open questions (5)
 
+Answered by the trader review: "Run research scan" lives on the desk only (Q3); the heatmap opens on the last index chosen, NIFTY 50 the first time (Q4); the daily budget used is shown (Q5).
+
 1. Is the heatmap band acceptable as a tile table shown by default, or should it also open on request, like a chart?
 2. Should company research open in a drawer here, or route to Live chart with the research beside it?
-3. Keep the "Run research scan" button on the dashboard, or only on the desk?
-4. Which index should the heatmap open with: NIFTY 50 always, or the last one chosen?
-5. Should "Your day" here show only the realised and open figures, or also the T-400 daily budget used?
+3. Should setups from `/ideas/top` that are outside the approval queue (budget-folded, end-of-day equity research) appear as a "tracked, not shown" line?
+4. Should NIFTY futures (pre-open price, basis) be a permanent KPI?
+5. Domain assumption to confirm: India VIX has no pre-open value (NSE VIX methodology).
 
 ## 12. Tickets
 
@@ -146,3 +148,27 @@ tiles have a fixed height, and rows are patched in place.
 | T-395.5 | Research drawer instead of the dialog | `MarketResearchPanel.jsx` | Esc closes; Live chart link | vitest |
 | T-395.6 | Data-source selector moved to Settings *Codex* | `SignalHeatmapDashboard.jsx`, `app/settings/page.jsx` | not on the dashboard | vitest |
 | T-395.7 | Phone tabs | CSS | 390x844: no horizontal scroll | e2e |
+
+
+---
+
+## 13. Revision after the trader review (8 Oct)
+
+| Must-fix | Change in spec and canvas |
+|---|---|
+| 1 A state before 09:00, honest pre-open values | New EARLY phase (06:00-09:00): "Gap: UNAVAILABLE · pre-open prices from about 09:08"; India VIX "previous close 13.12 · updates from 09:15" (options have no pre-open); NIFTY FUT pre-open from 09:08; previous-day H/L/C; "GIFT Nifty: not available from Kite". From 09:08 the gap carries its time (`session_schedule.yaml` FO pre-open 09:00-09:08, CM_CAS 09:00-09:15) |
+| 2 One place for readiness | the pre-open card keeps market facts only; readiness is one link, "Checks 6/7 · F&O ban list FAIL → Session and checks" (owned by T-396) |
+| 3 09:16 on a gap day | the day-range bar marks the open; indices get a "vs open" column; Movers has a "vs prev close / vs open" toggle; the opening pill reads "no new entries until 09:30 (risk.yaml opening_session_no_trade_minutes 15)" |
+| 4 The closing auction covers every F&O stock | from 15:15 the heatmap, movers, breadth and sectors grey "auction 15:15-15:35 · official close after 15:35" with a banner; the pill reads "options trade to 15:40 · spot frozen · Zerodha MIS 15:26"; after the close "index close 15:35 · F&O 15:40" |
+| 5 Daily budget on the corrected T-400 basis | "Daily budget used (3 R = ₹18,000) = realised net loss + loss if every stop fills, measured from entry, charges included". With any position lacking a stop it reads "UNAVAILABLE · at least ₹2,026.96 · NIFTY 25100 PE has no stop" (331.96 realised + 710 + 985), never "+ UNKNOWN". "account R" spelled out. The same correction is applied to the desk (T-389) and Personal trades (T-391) strips |
+| 6 Honest data age | the age is computed from the quote timestamp and counts up between polls ("as of 11:42:07 · 38 s · stale after 120 s"); values grey at `monitoring.quote_stale_seconds` |
+| 7 Teaching for this page | rebuilt with India VIX, breadth, previous close, gap, day range, closing auction, "a colour is a move" and data age; Learn mode is offered and never switched automatically (the §6 contradiction removed) |
+
+Should-fix applied:
+- idea rows read "30.10 vs 31.20 (-3.5%) · 3 s";
+- "top 2 of 3";
+- consistent demo prices (RELIANCE ₹1,416.50 everywhere);
+- NSE index names (NIFTY FINANCIAL SERVICES, NIFTY MIDCAP SELECT);
+- events show the event_calendar update date and coverage;
+- the phone puts "Needs you" first, with an age on each price;
+- the holiday state reads "Tue 20 Oct · next session Wed 21 Oct".

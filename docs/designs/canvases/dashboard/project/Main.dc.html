@@ -128,105 +128,119 @@ kbd{font-family:"IBM Plex Mono",monospace;font-size:11px;border:1px solid var(--
 .heat{display:grid;grid-template-columns:repeat(auto-fill,minmax(96px,1fr));gap:4px;max-height:28vh;min-height:150px;overflow:auto}
 .tile{border:0;border-radius:4px;padding:6px 7px;text-align:left;cursor:pointer;display:flex;flex-direction:column;gap:1px;min-height:44px;color:var(--tx)}
 .tile b{font-size:12px}.tile span{font-family:"IBM Plex Mono",monospace;font-size:12px}
+.frozen .tile,.frozen td{opacity:.55}
 .sech{grid-column:1/-1;font-size:11px;letter-spacing:.06em;color:var(--dim);text-transform:uppercase;padding:4px 2px 0}
 .rng{position:relative;height:6px;background:var(--s3);border-radius:3px;min-width:80px}
 .rng i{position:absolute;top:-3px;width:2px;height:12px;background:var(--tx)}
 .rng em{position:absolute;top:-2px;width:2px;height:10px;background:var(--dim)}
+.rng u{position:absolute;top:-2px;width:0;height:0;border-left:4px solid transparent;border-right:4px solid transparent;border-top:6px solid var(--act);transform:translateX(-4px)}
 @media (max-width:1100px){.dgrid,.dgrid3{grid-template-columns:minmax(0,1fr)}}
 </style></helmet>
 <div class="page">
   <header class="strip"><span class="pill">{{phaseLabel}}</span>
-    <div class="seg" role="group" aria-label="Preview the phase"><sc-for list="{{phases}}" as="p" hint-placeholder-count="3"><button type="button" aria-pressed="{{p.pr}}" onClick="{{p.pick}}">{{p.l}}</button></sc-for></div>
-    <span class="pill"><span class="dot"></span>Kite quotes 3 s</span><div class="spacer"></div>
+    <div class="seg" role="group" aria-label="Preview the time"><sc-for list="{{phases}}" as="p" hint-placeholder-count="6"><button type="button" aria-pressed="{{p.pr}}" onClick="{{p.pick}}">{{p.l}}</button></sc-for></div>
+    <span class="pill"><span class="{{ageDot}}"></span>{{ageText}}</span><div class="spacer"></div>
     <button type="button" class="pill pill-btn learnbtn" aria-pressed="{{learnP}}" onClick="{{toggleLearn}}">Learn {{learnWord}}</button><button type="button" class="pill pill-btn" onClick="{{startTour}}">Tour</button><span class="pill demo">DEMO DATA</span></header>
+  <sc-if value="{{auction}}" hint-placeholder-val="{{false}}"><div class="banner warn"><strong>CLOSING AUCTION</strong><span class="grow">15:15-15:35: index spot and every F&amp;O stock price are frozen (official close after 15:35). Options trade to 15:40 · Zerodha MIS square-off 15:26 (Zerodha support, read 6 Oct 2026).</span></div></sc-if>
   <sc-if value="{{tourOn}}" hint-placeholder-val="{{false}}"><div class="tour" role="dialog" aria-modal="false" aria-label="Tour"><strong>Tour {{tourN}} of 4</strong><span class="grow">{{tourText}}</span><button type="button" class="btn" onClick="{{tourNext}}">{{tourNextLabel}}</button><button type="button" class="btn" onClick="{{tourSkip}}">Skip</button></div></sc-if>
 
   <section class="kpis" style="margin-top:10px" aria-label="Market at a glance">
-    <sc-for list="{{kpis}}" as="k" hint-placeholder-count="6"><div class="kpi"><span>{{k.h}} <button type="button" class="why" aria-expanded="{{k.whyP}}" onClick="{{k.whyClick}}" aria-label="{{k.whyAria}}">why?</button></span><b class="{{k.cls}}">{{k.v}}</b><small>{{k.s}}</small><sc-if value="{{k.showWhy}}" hint-placeholder-val="{{false}}"><p class="whytext">{{k.why}}</p></sc-if></div></sc-for>
+    <sc-for list="{{kpis}}" as="k" hint-placeholder-count="6"><div class="kpi" style="position:relative"><span>{{k.h}} <button type="button" class="why" aria-expanded="{{k.whyP}}" onClick="{{k.whyClick}}" aria-label="{{k.whyAria}}">why?</button></span><b class="{{k.cls}}">{{k.v}}</b><small>{{k.s}}</small><sc-if value="{{k.showWhy}}" hint-placeholder-val="{{false}}"><p class="whytext" style="position:absolute;left:4px;right:4px;top:100%;z-index:6;margin:4px 0 0">{{k.why}}</p></sc-if></div></sc-for>
   </section>
-  <sc-if value="{{isPre}}" hint-placeholder-val="{{false}}">
-    <section class="card" style="margin-top:10px"><h3>Pre-open · before you trade</h3>
-      <dl class="kv"><div><dt>Gap (pre-open vs previous close)</dt><dd>NIFTY +0.02% · BANKNIFTY -0.11%</dd></div><div><dt>India VIX</dt><dd>13.12 (prev 13.40)</dd></div><div><dt>F&amp;O ban list</dt><dd>list of 07 Oct · 0 names</dd></div><div><dt>Expiries</dt><dd>NIFTY weekly Tue 13 Oct (4 trading days) · next Mon 19 Oct (20 Oct holiday)</dd></div><div><dt>Events today</dt><dd>none in event_calendar.yaml</dd></div><div><dt>Kite</dt><dd>logged in 08:52</dd></div></dl>
-      <p class="note">Facts only. The game plan with levels is the "Today's plan" row on the desk.</p></section>
+  <sc-if value="{{showPre}}" hint-placeholder-val="{{false}}">
+    <section class="card" style="margin-top:10px"><h3>Before the open · market facts<span class="grow"></span><a class="btn" href="#session">Checks 6/7 · F&amp;O ban list FAIL → Session and checks</a></h3>
+      <dl class="kv"><sc-for list="{{pre}}" as="x" hint-placeholder-count="6"><div><dt>{{x.k}}</dt><dd class="{{x.c}}">{{x.v}}</dd></div></sc-for></dl>
+      <p class="note">Market facts only. Readiness (Kite, ban list, expiries) is owned by Session and checks; the game plan with levels is the desk's "Today's plan" row.</p></section>
   </sc-if>
 
   <div class="dgrid">
     <section class="card" aria-label="Indices"><h3>Indices <span class="from">{{idxNote}}</span></h3>
-      <div class="wrapx"><table class="tbl"><thead><tr><th>Index</th><th class="n">Last</th><th class="n">Chg</th><th class="n">Chg %</th><th>Day range</th></tr></thead>
-        <tbody><sc-for list="{{indices}}" as="x" hint-placeholder-count="6"><tr class="{{x.rowCls}}"><td><button type="button" class="term" style="border:0" onClick="{{x.pick}}">{{x.n}}</button></td><td class="n">{{x.last}}</td><td class="{{x.cCls}}">{{x.chg}}</td><td class="{{x.cCls}}">{{x.pct}}</td><td><div class="rng" role="img" aria-label="{{x.rangeAria}}"><em style="{{x.prev}}"></em><i style="{{x.pos}}"></i></div></td></tr></sc-for></tbody></table></div>
-      <p class="note">Click an index to load its companies in the heatmap. The bar marks the previous close (grey) and the last price (white) inside the day's low-high.</p></section>
-    <section class="card" aria-label="Heatmap"><h3>{{heatTitle}} · price move only, not a recommendation<span class="grow"></span>
+      <div class="wrapx"><table class="tbl"><thead><tr><th>Index</th><th class="n">Last</th><th class="n">vs prev close</th><th class="n">vs open</th><th>Day range</th></tr></thead>
+        <tbody><sc-for list="{{indices}}" as="x" hint-placeholder-count="6"><tr class="{{x.rowCls}}"><td><button type="button" class="term" style="border:0" onClick="{{x.pick}}">{{x.n}}</button></td><td class="n">{{x.last}}</td><td class="{{x.cCls}}">{{x.chg}}</td><td class="{{x.oCls}}">{{x.fromOpen}}</td><td><div class="rng" role="img" aria-label="{{x.rangeAria}}"><em style="{{x.prev}}"></em><u style="{{x.open}}"></u><i style="{{x.pos}}"></i></div></td></tr></sc-for></tbody></table></div>
+      <p class="note">Range bar: grey = previous close, orange mark = today's open, white = last price, inside the day's low-high. Click an index to load its companies.</p></section>
+    <section class="{{heatCls}}" aria-label="Heatmap"><h3>{{heatTitle}} · price move only, not a recommendation<span class="grow"></span>
       <div class="seg" role="group" aria-label="Arrange"><button type="button" aria-pressed="{{bySecP}}" onClick="{{bySec}}">By sector</button><button type="button" aria-pressed="{{byRankP}}" onClick="{{byRank}}">By move</button></div></h3>
       <div class="heat" role="list"><sc-for list="{{tiles}}" as="t" hint-placeholder-count="12"><sc-if value="{{t.isHead}}" hint-placeholder-val="{{false}}"><div class="sech">{{t.label}}</div></sc-if><sc-if value="{{t.isTile}}" hint-placeholder-val="{{true}}"><button type="button" role="listitem" class="tile" style="{{t.style}}" onClick="{{t.open}}" aria-label="{{t.aria}}"><b>{{t.sym}}</b><span>{{t.pct}}</span></button></sc-if></sc-for></div>
-      <p class="note">Band height 28% of the screen; scrolls inside. Colour = size and direction of the move (blue up, orange down) and the sign is printed.</p></section>
+      <p class="note">{{heatNote}}</p></section>
   </div>
 
   <div class="dgrid3">
-    <section class="card" aria-label="Movers"><h3>Movers · NIFTY 50<span class="grow"></span><div class="seg" role="group" aria-label="Direction"><button type="button" aria-pressed="{{upP}}" onClick="{{showUp}}">Rising</button><button type="button" aria-pressed="{{dnP}}" onClick="{{showDn}}">Falling</button></div></h3>
-      <table class="tbl"><thead><tr><th>Symbol</th><th class="n">Chg %</th><th>Sector</th></tr></thead><tbody><sc-for list="{{movers}}" as="m" hint-placeholder-count="5"><tr><td><button type="button" class="term" style="border:0" onClick="{{m.open}}">{{m.sym}}</button></td><td class="{{m.cls}}">{{m.pct}}</td><td>{{m.sec}}</td></tr></sc-for></tbody></table>
+    <section class="{{movCls}}" aria-label="Movers"><h3>Movers · NIFTY 50<span class="grow"></span><div class="seg" role="group" aria-label="Basis"><button type="button" aria-pressed="{{pcP}}" onClick="{{basisPc}}">vs prev close</button><button type="button" aria-pressed="{{opP}}" onClick="{{basisOp}}">vs open</button></div><div class="seg" role="group" aria-label="Direction"><button type="button" aria-pressed="{{upP}}" onClick="{{showUp}}">Rising</button><button type="button" aria-pressed="{{dnP}}" onClick="{{showDn}}">Falling</button></div></h3>
+      <table class="tbl"><thead><tr><th>Symbol</th><th class="n">{{basisLabel}}</th><th>Sector</th></tr></thead><tbody><sc-for list="{{movers}}" as="m" hint-placeholder-count="5"><tr><td><button type="button" class="term" style="border:0" onClick="{{m.open}}">{{m.sym}}</button></td><td class="{{m.cls}}">{{m.pct}}</td><td>{{m.sec}}</td></tr></sc-for></tbody></table>
       <p class="note">A ranking of moves, not a signal.</p></section>
-    <section class="card" aria-label="From the desk"><h3>From the desk <span class="from">summary; decisions happen on the desk</span></h3>
-      <dl class="kv"><div><dt>Your day</dt><dd class="down">-₹331.96 net · <span class="up">+₹356.75 open</span></dd></div><div><dt>Open risk to stops</dt><dd>₹1,794 = 0.30 R (acct) + UNKNOWN (1 without a stop)</dd></div><div><dt>Needs you</dt><dd><span class="g g-crit"></span> 1 critical · 3 to decide</dd></div></dl>
-      <table class="tbl" style="margin-top:8px"><thead><tr><th>To approve</th><th class="n">Now vs entry</th><th>State</th></tr></thead><tbody><tr><td>RELIANCE OCT 1420 CE</td><td class="n">-3.5% · 3 s</td><td><span class="tag t-dec">DECIDE</span></td></tr><tr><td>HDFCBANK OCT 1000 PE</td><td class="n c-act">+12.8% · 2 s</td><td><span class="tag t-act">CHASE</span></td></tr></tbody></table>
-      <a class="btn" style="margin-top:8px" href="#desk">Open the desk</a></section>
-    <section class="card" aria-label="Sectors and breadth"><h3>Sectors · breadth</h3>
-      <dl class="kv"><div><dt>Breadth (NIFTY 50, 49 quoted)</dt><dd>31 ▲ · 18 ▼ · A/D 1.72</dd></div><div><dt>Best sector</dt><dd class="up">Capital goods +1.84%</dd></div><div><dt>Worst sector</dt><dd class="down">Metals -1.17%</dd></div></dl>
-      <table class="tbl" style="margin-top:8px"><thead><tr><th>Sector</th><th class="n">Avg %</th><th class="n">n</th></tr></thead><tbody><sc-for list="{{sectors}}" as="s" hint-placeholder-count="5"><tr><td>{{s.n}}</td><td class="{{s.cls}}">{{s.v}}</td><td class="n">{{s.c}}</td></tr></sc-for></tbody></table>
-      <p class="note">Equal-weighted average of priced companies. One breadth figure for the whole app (the strip uses the same).</p></section>
+    <section class="card" aria-label="From the desk"><h3>From the desk <span class="from">decisions happen on the desk</span></h3>
+      <dl class="kv"><div><dt>Your day</dt><dd><span class="down">-₹331.96</span> realised net · <span class="up">+₹356.75</span> open gross</dd></div><div><dt>Daily budget used (3 R = ₹18,000)</dt><dd class="c-act">UNAVAILABLE · at least ₹2,026.96 · NIFTY 25100 PE has no stop</dd></div><div><dt>Needs you</dt><dd><span class="g g-crit"></span> 1 critical · 3 to decide</dd></div></dl>
+      <table class="tbl" style="margin-top:8px"><thead><tr><th>To approve · top 2 of 3</th><th class="n">Now vs entry</th><th>State</th></tr></thead><tbody><tr><td>RELIANCE OCT 1420 CE</td><td class="n">30.10 vs 31.20 (-3.5%) · 3 s</td><td><span class="tag t-dec">DECIDE</span></td></tr><tr><td>HDFCBANK OCT 1000 PE</td><td class="n c-act">16.70 vs 14.80 (+12.8%) · 2 s</td><td><span class="tag t-act">CHASE</span></td></tr></tbody></table>
+      <p class="note">Daily budget used = realised net loss + loss if every stop fills, measured from entry, charges included (T-400, review M1). With any position lacking a stop the total is UNAVAILABLE, shown as a floor.</p>
+      <a class="btn" style="margin-top:4px" href="#desk">Open the desk</a></section>
+    <section class="{{secCls}}" aria-label="Sectors and breadth"><h3>Sectors · breadth</h3>
+      <dl class="kv"><div><dt>Breadth (NIFTY 50, 49 quoted)</dt><dd>31 ▲ · 18 ▼ · A/D 1.72</dd></div><div><dt>Best sector</dt><dd class="up">{{bestSec}}</dd></div><div><dt>Worst sector</dt><dd class="down">{{worstSec}}</dd></div></dl>
+      <table class="tbl" style="margin-top:8px"><thead><tr><th>Sector</th><th class="n">Avg % vs prev close</th><th class="n">n</th></tr></thead><tbody><sc-for list="{{sectors}}" as="s" hint-placeholder-count="5"><tr><td>{{s.n}}</td><td class="{{s.cls}}">{{s.v}}</td><td class="n">{{s.c}}</td></tr></sc-for></tbody></table>
+      <p class="note">Equal-weighted average of priced companies; index points contributed would need free-float weights, which no source provides today.</p></section>
   </div>
   <sc-if value="{{drawer}}" hint-placeholder-val="{{false}}">
     <div class="drawer" role="dialog" aria-modal="false" aria-label="Company research">
       <h3 style="margin:0">{{co.sym}} · {{co.sec}} · company research</h3>
-      <dl class="kv"><div><dt>Price</dt><dd>{{co.price}} · Kite 3 s</dd></div><div><dt>Since previous close</dt><dd class="{{co.cls}}">{{co.pct}}</dd></div><div><dt>Index</dt><dd>NIFTY 50</dd></div></dl>
-      <div class="card inset"><h3>Research summary (cited sources)</h3><p style="margin:0;font-size:13px">2 documents indexed: quarterly results date announced; sector note on order inflows. Each with its publication time and a link to the original.</p><p class="note">Research evidence is context; it does not approve a trade or validate a risk check.</p></div>
+      <dl class="kv"><div><dt>Price</dt><dd>₹{{co.price}} · as of 11:42:07</dd></div><div><dt>vs previous close</dt><dd class="{{co.cls}}">{{co.pct}}</dd></div><div><dt>vs open</dt><dd>{{co.op}}</dd></div></dl>
+      <div class="card inset"><h3>Research summary (cited sources)</h3><p style="margin:0;font-size:13px">Indexed documents with their publication time and a link to the original.</p><p class="note">Research evidence is context; it does not approve a trade or validate a risk check.</p></div>
       <div class="ondemand"><span>Price chart, reference only.</span><a class="btn" href="#chart">Open in Live chart</a></div>
       <div class="drawer-foot"><span>Ask a follow-up in AIAD (this PC only). Esc closes.</span><button type="button" class="btn" onClick="{{closeDrawer}}">Close</button></div>
     </div>
   </sc-if>
-  <div class="foot"><span>DEMO DATA · prototype of T-395</span><span>Decision support only.</span></div>
+  <div class="foot"><span>DEMO DATA · prototype of T-395 (revised after the trader review)</span><span>Decision support only.</span></div>
 </div>
 </x-dc><script type="text/x-dc" data-dc-script data-props='{"$preview": {"width": 1440, "height": 1000}}'>class Component extends DCLogic {
-  constructor(props) { super(props); this.state = { phase: 'in', idx: 'NIFTY 50', bySector: true, up: true, learn: true, why: '', tour: 0, co: '' }; }
+  constructor(props) { super(props); this.state = { phase: 'in', idx: 'NIFTY 50', bySector: true, up: true, basis: 'pc', learn: false, why: '', tour: 0, co: '' }; }
   renderVals() {
-    var self = this, st = this.state, put = function (p) { self.setState(p); }, S = [["HDFCBANK", "Financials", 0.42], ["ICICIBANK", "Financials", 0.85], ["SBIN", "Financials", -0.31], ["KOTAKBANK", "Financials", 0.12], ["AXISBANK", "Financials", 1.24], ["RELIANCE", "Energy", 0.66], ["ONGC", "Energy", -0.92], ["NTPC", "Utilities", -0.18], ["POWERGRID", "Utilities", 0.05], ["TCS", "IT", -0.74], ["INFY", "IT", -1.12], ["HCLTECH", "IT", -0.48], ["WIPRO", "IT", -0.21], ["LT", "Capital goods", 1.62], ["BEL", "Capital goods", 2.05], ["MARUTI", "Auto", 0.38], ["M&M", "Auto", 1.04], ["TATASTEEL", "Metals", -1.46], ["JSWSTEEL", "Metals", -0.88], ["ITC", "FMCG", 0.21], ["HINDUNILVR", "FMCG", -0.15], ["SUNPHARMA", "Pharma", 0.57], ["BHARTIARTL", "Telecom", 0.94], ["ASIANPAINT", "Consumer", -0.63]];
-    var IDX = [['NIFTY 50', '25,184.30', '+104.70', '+0.42%', 25061, 25201, 25079.6, 25184.3], ['NIFTY BANK', '56,412.10', '-101.60', '-0.18%', 56280, 56650, 56513.7, 56412.1], ['NIFTY NEXT 50', '68,940.25', '+372.10', '+0.54%', 68520, 69010, 68568.15, 68940.25], ['FIN NIFTY', '26,210.40', '+18.30', '+0.07%', 26150, 26290, 26192.1, 26210.4], ['MIDCAP SELECT', '13,082.55', '+64.20', '+0.49%', 13010, 13110, 13018.35, 13082.55], ['INDIA VIX', '12.84', '-0.28', '-2.13%', 12.6, 13.4, 13.12, 12.84]];
+    var self = this, st = this.state, put = function (p) { self.setState(p); }, S = [["HDFCBANK", "Financials", 0.42, 0.1, 1001.8], ["ICICIBANK", "Financials", 0.85, 0.31, 1388.2], ["SBIN", "Financials", -0.31, -0.52, 871.2], ["KOTAKBANK", "Financials", 0.12, -0.2, 2140.5], ["AXISBANK", "Financials", 1.24, 0.66, 1192.4], ["RELIANCE", "Energy", 0.66, 0.4, 1416.5], ["ONGC", "Energy", -0.92, -0.35, 244.1], ["NTPC", "Utilities", -0.18, 0.02, 338.6], ["POWERGRID", "Utilities", 0.05, 0.11, 297.4], ["TCS", "IT", -0.74, -0.2, 3540.2], ["INFY", "IT", -1.12, -0.48, 1548.3], ["HCLTECH", "IT", -0.48, -0.1, 1612.0], ["WIPRO", "IT", -0.21, 0.05, 251.3], ["LT", "Capital goods", 1.62, 0.92, 3625.5], ["BEL", "Capital goods", 2.05, -0.4, 412.7], ["MARUTI", "Auto", 0.38, 0.12, 12840.0], ["M&M", "Auto", 1.04, 0.7, 3204.1], ["TATASTEEL", "Metals", -1.46, -0.9, 158.2], ["JSWSTEEL", "Metals", -0.88, -0.41, 1052.3], ["ITC", "FMCG", 0.21, 0.08, 418.6], ["HINDUNILVR", "FMCG", -0.15, -0.05, 2510.4], ["SUNPHARMA", "Pharma", 0.57, 0.2, 1688.9], ["BHARTIARTL", "Telecom", 0.94, 0.5, 1952.0], ["ASIANPAINT", "Consumer", -0.63, -0.3, 2302.8]];
+    var ph = st.phase, frozen = ph === 'late', closed = ph === 'closed', early = ph === 'early', pre = ph === 'pre';
+    var IDX = [['NIFTY 50', '25,184.30', '+104.70', '+0.42%', 25061, 25201, 25079.6, 25184.3, 25078.0, '+0.43%'], ['NIFTY BANK', '56,412.10', '-101.60', '-0.18%', 56280, 56650, 56513.7, 56412.1, 56480.0, '-0.12%'], ['NIFTY NEXT 50', '68,940.25', '+372.10', '+0.54%', 68520, 69010, 68568.15, 68940.25, 68610.0, '+0.48%'], ['NIFTY FINANCIAL SERVICES', '26,210.40', '+18.30', '+0.07%', 26150, 26290, 26192.1, 26210.4, 26201.0, '+0.04%'], ['NIFTY MIDCAP SELECT', '13,082.55', '+64.20', '+0.49%', 13010, 13110, 13018.35, 13082.55, 13030.0, '+0.40%'], ['INDIA VIX', '12.84', '-0.28', '-2.13%', 12.6, 13.4, 13.12, 12.84, 13.05, '-1.61%']];
     var tone = function (p) { var a = Math.min(1, Math.abs(p) / 2); return p >= 0 ? 'background:rgba(121,184,255,' + (0.15 + a * 0.55).toFixed(2) + ')' : 'background:rgba(240,136,62,' + (0.15 + a * 0.55).toFixed(2) + ')'; };
     var fmt = function (p) { return (p >= 0 ? '+' : '') + p.toFixed(2) + '%'; };
-    var tiles = [];
-    var list = S.slice();
+    var bi = st.basis === 'pc' ? 2 : 3;
+    var tiles = [], list = S.slice();
+    function mk(s) { return { isHead: false, isTile: true, sym: s[0], pct: fmt(s[2]), style: tone(s[2]), aria: s[0] + ' ' + fmt(s[2]) + ' vs previous close, ' + s[1], label: '', open: function () { put({ co: s[0] }); } }; }
     if (st.bySector) { var secs = []; list.forEach(function (s) { if (secs.indexOf(s[1]) < 0) secs.push(s[1]); });
       secs.forEach(function (sec) { tiles.push({ isHead: true, isTile: false, label: sec }); list.filter(function (s) { return s[1] === sec; }).forEach(function (s) { tiles.push(mk(s)); }); }); }
     else list.sort(function (a, b) { return b[2] - a[2]; }).forEach(function (s) { tiles.push(mk(s)); });
-    function mk(s) { return { isHead: false, isTile: true, sym: s[0], pct: fmt(s[2]), style: tone(s[2]), aria: s[0] + ' ' + fmt(s[2]) + ', ' + s[1], label: '', open: function () { put({ co: s[0] }); } }; }
-    var movers = S.slice().sort(function (a, b) { return st.up ? b[2] - a[2] : a[2] - b[2]; }).slice(0, 6);
+    var movers = S.slice().sort(function (a, b) { return st.up ? b[bi] - a[bi] : a[bi] - b[bi]; }).slice(0, 6);
     var secAvg = {}; S.forEach(function (s) { (secAvg[s[1]] = secAvg[s[1]] || []).push(s[2]); });
     var sectors = Object.keys(secAvg).map(function (k) { var a = secAvg[k]; return [k, a.reduce(function (x, y) { return x + y; }, 0) / a.length, a.length]; }).sort(function (a, b) { return b[1] - a[1]; });
     var co = S.filter(function (s) { return s[0] === st.co; })[0];
-    var PH = { pre: 'PRE-OPEN 09:08 · opens 09:15', in: 'IN SESSION 11:42 · entries to 14:45 · F&O to 15:40', closed: 'CLOSED · last session 07 Oct · F&O closed 15:40' };
-    var K = [['NIFTY 50', '25,184.30', 'up', '▲ +104.70 · +0.42%', 'Last price from Kite, 3 s old; change against the previous close 25,079.60.'],
-      ['India VIX', '12.84', 'down', '▼ -2.13% · volatility context only', 'The market\'s 30-day implied volatility for NIFTY. Shown as context only; the regime layer has no decision value (D-005).'],
-      ['Breadth', '31 ▲ · 18 ▼', '', 'NIFTY 50 · 49 quoted', 'Advancing vs declining constituents with a live quote. One figure for the whole app.'],
-      ['Best / worst sector', 'Cap goods / Metals', '', '+1.84% / -1.17%', 'Equal-weighted average move of priced companies per sector.'],
+    var PH = { early: 'EARLY 08:55 · pre-open 09:00-09:08 (F&O) · 09:00-09:15 (stocks)', pre: 'PRE-OPEN 09:10 · opens 09:15', open: 'OPENING 09:16 · no new entries until 09:30 (risk.yaml opening_session_no_trade_minutes 15)', in: 'IN SESSION 11:42 · entries to 14:45 · F&O to 15:40', late: 'AUCTION 15:20 · options trade to 15:40 · spot and F&O stocks frozen · Zerodha MIS 15:26', closed: 'CLOSED · index close 15:35 · F&O closed 15:40 · 08 Oct' };
+    var age = { early: ['dot stale', 'Kite: previous session values · 07 Oct'], pre: ['dot', 'pre-open prices as of 09:08:02'], open: ['dot', 'as of 09:16:04 · 2 s'], in: ['dot', 'as of 11:42:07 · 38 s · stale after 120 s'], late: ['dot stale', 'spot frozen since 15:15 · options as of 15:20:03'], closed: ['dot stale', 'last session close · 08 Oct'] }[ph];
+    var preRows = early ? [['Gap (pre-open vs previous close)', 'UNAVAILABLE · pre-open prices from about 09:08', 'c-act'], ['India VIX', 'previous close 13.12 · updates from 09:15 (options have no pre-open)', ''], ['NIFTY FUT pre-open', 'from 09:08 (F&O pre-open 09:00-09:08)', ''], ['Previous day H / L / C', '25,236 / 25,051 / 25,079.60', ''], ['GIFT Nifty', 'not available from Kite', 'c-mu'], ['Events today', 'none in event_calendar.yaml (updated 07 Oct; covers results of F&O names, RBI, Budget)', ''], ['Expiries', 'NIFTY weekly Tue 13 Oct (4 trading days, counting today and the expiry day) · BANKNIFTY and stock F&O monthly Tue 27 Oct', '']]
+      : [['Gap (pre-open vs previous close)', 'NIFTY +0.02% · BANKNIFTY -0.11% · at 09:08', ''], ['India VIX', 'previous close 13.12 · updates from 09:15', ''], ['NIFTY FUT pre-open', '25,092.40 · basis +7.60 at 09:08', ''], ['Previous day H / L / C', '25,236 / 25,051 / 25,079.60', ''], ['GIFT Nifty', 'not available from Kite', 'c-mu'], ['Events today', 'none in event_calendar.yaml (updated 07 Oct)', ''], ['Expiries', 'NIFTY weekly Tue 13 Oct · monthly Tue 27 Oct · next weekly Mon 19 Oct (Tue 20 Oct holiday)', '']];
+    var K = [['NIFTY 50', early ? '25,079.60' : '25,184.30', early ? '' : 'up', early ? 'previous close · 07 Oct' : (frozen ? 'frozen 15:15 · ' : '') + '▲ +104.70 · +0.42% vs prev close', 'Change against the previous close 25,079.60; the day-range bar also marks today\'s open.'],
+      ['India VIX', early || pre ? '13.12' : '12.84', early || pre ? '' : 'down', early || pre ? 'previous close · updates from 09:15' : '▼ -2.13% · context only (D-005)', 'Computed from NIFTY option quotes, so it has no pre-open value. Context only: the regime layer has no decision value (D-005).'],
+      ['Breadth', early || pre ? '—' : '31 ▲ · 18 ▼', '', early || pre ? 'from 09:15' : (frozen ? 'frozen (auction) · ' : '') + 'NIFTY 50 · 49 quoted', 'Advancing vs declining NIFTY 50 constituents with a live quote. During the 15:15-15:35 auction their prices are frozen.'],
+      ['Best / worst sector', early || pre ? '—' : 'Cap goods / Metals', '', early || pre ? 'from 09:15' : '+1.84% / -1.17% vs prev close', 'Equal-weighted average move of priced companies per sector.'],
       ['Your day', '-₹331.96', 'down', 'realised net · open +₹356.75 gross', 'From Personal trades (Kite fills). Open P&L is gross; charges are taken at the close.'],
-      ['Needs you', '1 critical · 3 decide', 'c-crit', 'on the desk', 'Counts from the desk lanes. Decisions happen on the desk, not here.']];
-    var TOUR = ['The strip and KPIs: the market in one line, each with its age and a why.', 'Indices on the left; click one to load its companies in the heatmap band.', 'Movers and sectors rank moves; they are not signals.', 'From the desk: your day and what needs you, with a link; no decisions here.'];
+      ['Needs you', '1 critical · 3 decide', 'c-crit', 'on the desk', 'Counts from the desk lanes. Decisions happen on the desk.']];
+    var TOUR = ['The strip and KPIs: the market in one line; ages come from the quote timestamps.', 'Indices: change vs the previous close and vs the open; click one to load its companies.', 'Movers and sectors rank moves; they are not signals. During the closing auction they are frozen.', 'From the desk: your day, the daily budget used, and what needs you; decisions happen on the desk.'];
+    var preLike = early || pre;
     return {
-      phaseLabel: PH[st.phase], isPre: st.phase === 'pre',
-      phases: [['pre', 'Pre-open'], ['in', 'In session'], ['closed', 'Closed']].map(function (p) { return { l: p[1], pr: st.phase === p[0] ? 'true' : 'false', pick: function () { put({ phase: p[0] }); } }; }),
+      phaseLabel: PH[ph], ageDot: age[0], ageText: age[1], auction: frozen, showPre: preLike,
+      phases: [['early', '08:55'], ['pre', '09:10'], ['open', '09:16'], ['in', '11:42'], ['late', '15:20'], ['closed', 'closed']].map(function (p) { return { l: p[1], pr: ph === p[0] ? 'true' : 'false', pick: function () { put({ phase: p[0] }); } }; }),
       learnP: st.learn ? 'true' : 'false', learnWord: st.learn ? 'ON' : 'OFF', toggleLearn: function () { put({ learn: !st.learn }); },
       tourOn: st.tour > 0, tourN: String(st.tour), tourText: st.tour ? TOUR[st.tour - 1] : '', tourNextLabel: st.tour >= 4 ? 'Done' : 'Next',
       startTour: function () { put({ tour: 1 }); }, tourNext: function () { put({ tour: st.tour >= 4 ? 0 : st.tour + 1 }); }, tourSkip: function () { put({ tour: 0 }); },
-      kpis: K.map(function (k, i) { return { h: k[0], v: k[1], cls: k[2], s: st.phase === 'closed' && i < 4 ? k[3] + ' · last close' : k[3], why: k[4], showWhy: st.why === String(i), whyP: st.why === String(i) ? 'true' : 'false', whyAria: 'Why: ' + k[0], whyClick: function () { put({ why: st.why === String(i) ? '' : String(i) }); } }; }),
-      idxNote: st.phase === 'closed' ? 'last session close · 07 Oct 15:40' : 'Kite · 3 s',
+      kpis: K.map(function (k, i) { return { h: k[0], v: k[1], cls: k[2], s: k[3], why: k[4], showWhy: st.why === String(i), whyP: st.why === String(i) ? 'true' : 'false', whyAria: 'Why: ' + k[0], whyClick: function () { put({ why: st.why === String(i) ? '' : String(i) }); } }; }),
+      pre: preRows.map(function (x) { return { k: x[0], v: x[1], c: x[2] }; }),
+      idxNote: early ? 'previous session values · 07 Oct' : closed ? 'index close 15:35 · 08 Oct' : frozen ? 'frozen 15:15 (closing auction)' : 'Kite · ' + age[1],
       indices: IDX.map(function (x) { var span = x[5] - x[4]; var f = function (v) { return 'left:' + ((v - x[4]) / span * 100).toFixed(1) + '%'; };
-        return { n: x[0], last: x[1], chg: x[2], pct: x[3], cCls: 'n ' + (x[2].charAt(0) === '+' ? 'up' : 'down'), prev: f(x[6]), pos: f(x[7]), rangeAria: 'Day range ' + x[4] + ' to ' + x[5] + ', last ' + x[1], rowCls: st.idx === x[0] ? 'sel' : '', pick: function () { put({ idx: x[0] }); } }; }),
+        return { n: x[0], last: early ? '—' : x[1], chg: early ? '—' : x[2] + ' (' + x[3] + ')', fromOpen: preLike ? '—' : x[9], cCls: 'n ' + (x[2].charAt(0) === '+' ? 'up' : 'down'), oCls: 'n ' + (x[9].charAt(0) === '+' ? 'up' : 'down'), prev: f(x[6]), open: f(x[8]), pos: f(x[7]), rangeAria: 'Day range ' + x[4] + ' to ' + x[5] + ', open ' + x[8] + ', last ' + x[1], rowCls: st.idx === x[0] ? 'sel' : '', pick: function () { put({ idx: x[0] }); } }; }),
+      heatCls: 'card' + (frozen ? ' frozen' : ''), movCls: 'card' + (frozen ? ' frozen' : ''), secCls: 'card' + (frozen ? ' frozen' : ''),
       heatTitle: st.idx + ' companies', tiles: tiles,
+      heatNote: frozen ? 'Frozen: F&O stocks are in the closing auction 15:15-15:35; official closes after 15:35.' : preLike ? 'Tiles show the previous session until 09:15 (stocks pre-open 09:00-09:15).' : 'Band height 28% of the screen. Colour = size and direction of the move vs the previous close (blue up, orange down); the sign is printed.',
       bySecP: st.bySector ? 'true' : 'false', byRankP: st.bySector ? 'false' : 'true', bySec: function () { put({ bySector: true }); }, byRank: function () { put({ bySector: false }); },
+      pcP: st.basis === 'pc' ? 'true' : 'false', opP: st.basis === 'op' ? 'true' : 'false', basisPc: function () { put({ basis: 'pc' }); }, basisOp: function () { put({ basis: 'op' }); }, basisLabel: st.basis === 'pc' ? 'vs prev close' : 'vs open',
       upP: st.up ? 'true' : 'false', dnP: st.up ? 'false' : 'true', showUp: function () { put({ up: true }); }, showDn: function () { put({ up: false }); },
-      movers: movers.map(function (m) { return { sym: m[0], pct: fmt(m[2]), cls: 'n ' + (m[2] >= 0 ? 'up' : 'down'), sec: m[1], open: function () { put({ co: m[0] }); } }; }),
+      movers: movers.map(function (m) { return { sym: m[0], pct: fmt(m[bi]), cls: 'n ' + (m[bi] >= 0 ? 'up' : 'down'), sec: m[1], open: function () { put({ co: m[0] }); } }; }),
       sectors: sectors.slice(0, 6).map(function (s) { return { n: s[0], v: fmt(s[1]), cls: 'n ' + (s[1] >= 0 ? 'up' : 'down'), c: String(s[2]) }; }),
+      bestSec: sectors[0][0] + ' ' + fmt(sectors[0][1]), worstSec: sectors[sectors.length - 1][0] + ' ' + fmt(sectors[sectors.length - 1][1]),
       drawer: Boolean(co), closeDrawer: function () { put({ co: '' }); },
-      co: co ? { sym: co[0], sec: co[1], pct: fmt(co[2]), cls: co[2] >= 0 ? 'up' : 'down', price: '₹' + (1000 + co[0].length * 137).toLocaleString('en-IN') + '.40' } : { sym: '', sec: '', pct: '', cls: '', price: '' }
+      co: co ? { sym: co[0], sec: co[1], pct: fmt(co[2]), op: fmt(co[3]), cls: co[2] >= 0 ? 'up' : 'down', price: co[4].toLocaleString('en-IN', { minimumFractionDigits: 2 }) } : { sym: '', sec: '', pct: '', op: '', cls: '', price: '' }
     };
   }
 }</script></body></html>

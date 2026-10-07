@@ -152,7 +152,7 @@ limit named. Risk at the stop includes exit charges and slippage.
 **Strip.**
 - Realised today (net, **including partial exits**).
 - Open P&L (gross) with Kite age.
-- Open risk to stops: "₹1,794 = 0.30 R (acct) + UNKNOWN (1 trade without a stop) · from LTP".
+- Loss if every stop fills, measured from entry with charges (T-400 review M1): UNAVAILABLE while any position has no stop, shown as a floor ("at least ₹1,695 · NIFTY 25100 PE has no stop"); never "+ UNKNOWN".
 - Reconcile state.
 
 The retired Rs 1,500 / Rs 2,500 amounts and "limit 5" never appear. "Trades today" is a count. The 3R daily figure is
