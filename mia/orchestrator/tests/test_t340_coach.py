@@ -15,7 +15,8 @@ def test_files_are_loaded_served_and_phone_proxied():
     assert '<link rel="stylesheet" href="/coach.css" />' in html
     assert html.index("/coach.js") < html.index("/ideas-view.js")          # MIA_COACH exists before the cards are built
     api = (ORCH / "api.py").read_text(encoding="utf-8")
-    assert "'coach'}" in api and '"/coach.css"' in api and '"/coach-content.json"' in api
+    allow = api.split("async def operational_script", 1)[1].split("raise HTTPException", 1)[0]
+    assert "'coach'" in allow and '"/coach.css"' in api and '"/coach-content.json"' in api   # coach.js is in the script allow-list
     lib = CLIENT_LIB.read_text(encoding="utf-8")
     for name in ("'coach.js'", "'coach.css'", "'coach-content.json'"):
         assert name in lib

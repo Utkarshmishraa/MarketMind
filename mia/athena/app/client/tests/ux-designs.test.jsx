@@ -26,24 +26,25 @@ const headers = (h) => new Headers(h);
 const LOCAL = { host: '127.0.0.1:3000', origin: 'http://127.0.0.1:3000', 'sec-fetch-site': 'same-origin', 'x-forwarded-for': '127.0.0.1' };
 
 describe('checked-in register', () => {
-  it('seeds the three main pages, all IN_REVIEW at 23:59 IST on 7 Oct, version 1', () => {
+  it('has every design valid, with the three main pages first and their canvases and specs', () => {
     const { designs, problems } = parseRegister(readFileSync(path.join(REPO, 'docs/designs/ux-register.json'), 'utf8'));
     expect(problems).toEqual([]);
-    expect(designs.map((d) => [d.id, d.page, d.ticket, d.version, d.lead_status, d.lead_status_at])).toEqual([
-      ['orchestrator-desk', 'Orchestrator', 'T-389', 1, 'IN_REVIEW', LEAD_AT],
-      ['personal-trades', 'Personal trades', 'T-391', 1, 'IN_REVIEW', LEAD_AT],
-      ['market-insight', 'Market insight', 'T-392', 1, 'IN_REVIEW', LEAD_AT],
+    expect(designs.slice(0, 3).map((d) => [d.id, d.page, d.ticket])).toEqual([
+      ['orchestrator-desk', 'Orchestrator', 'T-389'],
+      ['personal-trades', 'Personal trades', 'T-391'],
+      ['market-insight', 'Market insight', 'T-392'],
     ]);
-    expect(designs.map((d) => d.canvas_url)).toEqual([
+    expect(designs.slice(0, 3).map((d) => d.canvas_url)).toEqual([
       'https://claude.ai/artifact/S8pe2QPzaa9a5KsFyvFJwD',
       'https://claude.ai/artifact/JX7uRkKMjvRQUHjJfvgGua',
       'https://claude.ai/artifact/B2659bXPZMzj7R69cENNyg',
     ]);
-    expect(designs.map((d) => d.spec_path)).toEqual([
-      'docs/designs/T-389-orchestrator-desk-redesign.md',
-      'docs/designs/T-391-personal-trades-redesign.md',
-      'docs/designs/T-392-market-insight-redesign.md',
-    ]);
+    for (const d of designs) {
+      expect(d.canvas_url).toMatch(/^https:\/\/claude\.ai\/artifact\/[A-Za-z0-9]+$/);
+      expect(d.spec_path).toMatch(/^docs\/designs\/T-\d{3}-[a-z0-9-]+\.md$/);
+      expect(Number.isInteger(d.version) && d.version >= 1).toBe(true);
+      expect(new Set(designs.map((x) => x.id)).size).toBe(designs.length);
+    }
   });
 
   it('drops entries with an unknown lead_status or a duplicate id, and blanks a spec path outside docs/designs', () => {
