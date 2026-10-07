@@ -476,6 +476,9 @@ def _quote_vs_levels(subject, context, config, gate):
     price = ltp if ltp is not None and ltp > 0 else (round((bid + ask) / 2, 2) if bid and ask else None)
     if entry is None or stop is None or not targets or entry <= 0:
         return _check("quote_vs_levels", "UNAVAILABLE", reason="card entry, stop or targets missing")
+    if stop <= 0:
+        # T375-F1: a bought option's premium cannot fall below zero, so a stop at or below 0 is not a stop level
+        return _check("quote_vs_levels", "UNAVAILABLE", reason=f"card stop {stop:g} is not a valid premium stop (must be above 0)")
     if price is None or price <= 0:
         return _check("quote_vs_levels", "UNAVAILABLE", reason="no live price in the quote")
     far = targets[1] if len(targets) >= 2 else max(targets)

@@ -8,7 +8,8 @@ idea card can show them.
 """
 from __future__ import annotations
 
-from dataclasses import dataclass
+import math
+from dataclasses import dataclass, fields, replace
 from datetime import datetime, time, timedelta, timezone
 from typing import Any, Optional, Sequence
 
@@ -100,6 +101,32 @@ def _pairs(ctx: MarketContext, st: SymbolState, rules_cfg) -> list[tuple[Bar, Sn
     return out
 
 
+def _nonfinite(x: Any) -> bool:
+    """A float that is NaN or +-inf: not a reading (T375-F10). Other types are left to the existing checks."""
+    return isinstance(x, float) and not math.isfinite(x)
+
+
+_SNAP_NUMBERS = tuple(f.name for f in fields(Snapshot) if f.name not in ("ts_open", "warm"))
+
+
+def _clean_snap(sn: Optional[Snapshot]) -> Optional[Snapshot]:
+    """The snapshot with every NaN / +-inf indicator turned into None (= unavailable, so its condition is unknown).
+    A comparison against an infinity is always true or always false, so an infinite RSI/EMA must never decide."""
+    if sn is None or not any(_nonfinite(getattr(sn, k)) for k in _SNAP_NUMBERS):
+        return sn
+    return replace(sn, **{k: None for k in _SNAP_NUMBERS if _nonfinite(getattr(sn, k))})
+
+
+def _clean_ctx(ctx: MarketContext) -> MarketContext:
+    snaps5 = tuple(_clean_snap(x) for x in ctx.snaps5)
+    snap15, snap60 = _clean_snap(ctx.snap15), _clean_snap(ctx.snap60)
+    pdc = None if _nonfinite(ctx.pdc) else ctx.pdc
+    if (pdc is ctx.pdc and snap15 is ctx.snap15 and snap60 is ctx.snap60
+            and all(a is b for a, b in zip(snaps5, ctx.snaps5))):
+        return ctx
+    return replace(ctx, snaps5=snaps5, snap15=snap15, snap60=snap60, pdc=pdc)
+
+
 def _touched(s: int, b: Bar, sn: Snapshot, rules_cfg) -> Optional[bool]:
     """Touched or pierced the 5m EMA44 within tolerance, but did not collapse through it (>max_pierce ATR)."""
     if sn.ema44 is None or sn.atr14 is None:
@@ -114,6 +141,7 @@ def _touched(s: int, b: Bar, sn: Snapshot, rules_cfg) -> Optional[bool]:
 def evaluate(side: Side, ctx: MarketContext, st: SymbolState, rules_cfg) -> Evaluation:
     r = rules_cfg
     s = 1 if side == "CE" else -1
+    ctx = _clean_ctx(ctx)       # T375-F10: NaN / +-inf indicators and PDC are unavailable, never a satisfied condition
     b = ctx.bar5
     sn = ctx.snaps5[-1] if ctx.snaps5 else None
     prev_sn = ctx.snaps5[-2] if len(ctx.snaps5) >= 2 else None
@@ -280,8 +308,16 @@ def evaluate(side: Side, ctx: MarketContext, st: SymbolState, rules_cfg) -> Eval
     else:
         macro_ok = None
 
+    # T375-F10: a trigger bar with a NaN / +-inf price or volume is not a reading (an infinite open makes any body
+    # "big", an infinite volume beats any average): the bar is unknown, so the setup neither arms nor triggers on it.
+    bad_bar = [k for k in ("o", "h", "l", "c", "v") if _nonfinite(getattr(b, k))]
+    if bad_bar:
+        conds["bar_data"] = Condition("bar_data", f"5m bar {'/'.join(bad_bar)} not a finite number", None, None, None)
+        ordered = ordered + (conds["bar_data"],)
+        unknown = unknown + ("bar_data",)
+
     base = yes("macro_ema200_15m", "macro_rsi_60m", "pdc", *(("prefilter",) if "prefilter" in conds else ()))
-    arm_ok = base and touch_seen and zone_seen
+    arm_ok = base and touch_seen and zone_seen and not bad_bar
     trigger_ok = (arm_ok and yes("big_candle", "rsi_cross", "volume", "atr", "window", "cooldown", *(c.id for c in extra)))
 
     # invalidation = structural extreme of the pullback: CE lowest low / PE highest high from the first touch bar through
@@ -294,6 +330,8 @@ def evaluate(side: Side, ctx: MarketContext, st: SymbolState, rules_cfg) -> Eval
     if armed_here and st.touch_extreme is not None:
         highs_lows.append(st.touch_extreme)
     inval = min(highs_lows) if s > 0 else max(highs_lows)
+    if _nonfinite(inval):
+        trigger_ok = False      # T375-F10: no finite invalidation level, so no signal can be issued on it
 
     return Evaluation(side=side, arm_ok=arm_ok, trigger_ok=trigger_ok, touch=touch_seen, zone_visited=zone_seen,
                       conditions=ordered, invalidation=inval, macro_ok=macro_ok, window_ok=w_ok,

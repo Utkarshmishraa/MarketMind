@@ -32,16 +32,6 @@ ALL_BAD = UNKNOWN + [INF, -INF, -1, 0]
 ALL_IDS = UNKNOWN_IDS + ["inf", "-inf", "neg", "zero"]
 
 
-def known(request, finding: str, condition: bool = True) -> None:
-    if condition:
-        request.applymarker(pytest.mark.xfail(reason=f"T-375 finding {finding}: see docs/designs/T-375-tests.md", strict=True))
-
-
-def hit(field, value, pairs) -> bool:
-    """(field, value) is one of ``pairs``; compares floats only (lists and dicts are unhashable and never listed)."""
-    return isinstance(value, float) and any(f == field and (v == value or (v != v and value != value)) for f, v in pairs)
-
-
 def triggers(ctx, side="CE") -> bool:
     try:
         return evaluate(side, ctx, SymbolState("NIFTY"), R).trigger_ok
@@ -67,21 +57,18 @@ def snap_last(ctx, **kw):
 
 @pytest.mark.parametrize("value", UNKNOWN + [INF, -INF], ids=UNKNOWN_IDS + ["inf", "-inf"])
 @pytest.mark.parametrize("field", ["o", "h", "l", "c"])
-def test_rules_bad_trigger_bar_price_never_triggers(request, field, value):
-    known(request, "T375-F10", hit(field, value, {("o", -INF)}))
+def test_rules_bad_trigger_bar_price_never_triggers(field, value):
     assert triggers(bar_with(control(), **{field: value})) is False, (field, value)
 
 
 @pytest.mark.parametrize("value", UNKNOWN + [INF, -INF, -1], ids=UNKNOWN_IDS + ["inf", "-inf", "neg"])
-def test_rules_bad_trigger_bar_volume_never_triggers(request, value):
-    known(request, "T375-F10", value == INF)
+def test_rules_bad_trigger_bar_volume_never_triggers(value):
     assert triggers(bar_with(control(), v=value)) is False, value
 
 
 @pytest.mark.parametrize("value", ALL_BAD, ids=ALL_IDS)
 @pytest.mark.parametrize("field", ["atr14", "ema44", "rsi14", "vol_ma20_prev"])
-def test_rules_bad_snapshot_value_never_triggers(request, field, value):
-    known(request, "T375-F10", hit(field, value, {("rsi14", INF)}))
+def test_rules_bad_snapshot_value_never_triggers(field, value):
     if field == "rsi14" and value in (0, -1, -INF):
         pytest.skip("RSI 0 / -1 is a legal low reading on the pullback side for the PE mirror; the cross rule decides")
     if field == "atr14" and value == INF:
@@ -90,9 +77,8 @@ def test_rules_bad_snapshot_value_never_triggers(request, field, value):
 
 
 @pytest.mark.parametrize("value", UNKNOWN + [INF, -INF], ids=UNKNOWN_IDS + ["inf", "-inf"])
-def test_rules_bad_macro_and_pdc_inputs_never_trigger(request, value):
+def test_rules_bad_macro_and_pdc_inputs_never_trigger(value):
     ctx = control()
-    known(request, "T375-F10", value == INF)
     for broken in (replace(ctx, snap15=None if value is None else replace(ctx.snap15, ema200=value)),
                    replace(ctx, snap60=None if value is None else replace(ctx.snap60, rsi14=value)),
                    replace(ctx, pdc=value)):
@@ -148,7 +134,7 @@ def test_outcomes_control_clean_walk_scores():
 @pytest.mark.parametrize("value", ALL_BAD, ids=ALL_IDS)
 @pytest.mark.parametrize("field", ["entry", "stop"])
 @pytest.mark.parametrize("side", ["CE", "PE"])
-def test_outcomes_bad_entry_or_stop_is_invalid_risk_or_raises(request, side, field, value):
+def test_outcomes_bad_entry_or_stop_is_invalid_risk_or_raises(side, field, value):
     entry, stop = (100.0, 99.0) if side == "CE" else (100.0, 101.0)
     if field == "entry":
         entry = value
@@ -158,10 +144,6 @@ def test_outcomes_bad_entry_or_stop_is_invalid_risk_or_raises(request, side, fie
         # a finite stop/entry of -1 or 0 can be a coherent (if silly) risk of ~100 points: only INF must be refused
         if (side == "CE" and field == "stop") or (side == "PE" and field == "entry"):
             pytest.skip("finite value on the loss side forms a positive risk")
-    known(request, "T375-F11", value in (INF, -INF) and ((side == "CE" and field == "entry" and value == INF)
-                                                          or (side == "CE" and field == "stop" and value == -INF)
-                                                          or (side == "PE" and field == "stop" and value == INF)
-                                                          or (side == "PE" and field == "entry" and value == -INF)))
     try:
         r = outcomes.evaluate(side, entry, stop, DAY_ENTRY, walk_bars(), DAY_EXIT)
     except Exception:    # noqa: BLE001
@@ -180,8 +162,7 @@ def test_outcomes_unknown_side_is_invalid_risk_never_scored(side):
 
 @pytest.mark.parametrize("value", ALL_BAD, ids=ALL_IDS)
 @pytest.mark.parametrize("field", ["o", "h", "l", "c"])
-def test_outcomes_bad_bar_value_never_yields_a_non_finite_result(request, field, value):
-    known(request, "T375-F12", hit(field, value, {("h", INF), ("l", -INF)}))
+def test_outcomes_bad_bar_value_never_yields_a_non_finite_result(field, value):
     bars = walk_bars()
     bars[5] = replace(bars[5], **{field: value})
     try:

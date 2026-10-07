@@ -311,7 +311,9 @@ def _modelled(strike: float, side: str, leg: dict, spot: float, entry: float, st
 
 
 def _lots_fit(risk_per_lot: float | None, effective: float | None) -> int | None:
-    if risk_per_lot is None or effective is None or risk_per_lot <= 0:
+    # T375-F8: a negative (or non-finite) budget is not a budget: no lot count, so no row can claim FITS
+    if (risk_per_lot is None or effective is None or risk_per_lot <= 0 or effective < 0
+            or not math.isfinite(risk_per_lot) or not math.isfinite(effective)):
         return None
     return int(math.floor(effective / risk_per_lot))
 

@@ -22,6 +22,7 @@ from __future__ import annotations
 import argparse
 import json
 import logging
+import math
 import sqlite3
 import sys
 from datetime import date, datetime, timedelta
@@ -99,6 +100,10 @@ def evaluate(side: str, entry: float, stop: float, entry_at: datetime, bars: Seq
            "mfe_r": None, "risk_points": None, "bars_walked": 0, "exit_at": exit_at.isoformat(), "note": ""}
     long = side == "CE"
     risk = (entry - stop) if long else (stop - entry)
+    # T375-F11: an infinite entry or stop gives an infinite "positive" risk; it is not a level, so never scored
+    if not all(isinstance(x, (int, float)) and not isinstance(x, bool) and math.isfinite(x) for x in (entry, stop)):
+        out.update(status="INVALID_RISK", note="entry or stop is not a finite number")
+        return out
     out["risk_points"] = round(risk, 4)
     if side not in ("CE", "PE") or not risk > 0:
         out.update(status="INVALID_RISK", note="risk is not positive on the stop side of the entry")
@@ -117,6 +122,11 @@ def evaluate(side: str, entry: float, stop: float, entry_at: datetime, bars: Seq
         return round((to_ist(b.ts_open) - entry_at).total_seconds() / 60.0, 2)
 
     for b in walk:
+        if not all(isinstance(x, (int, float)) and not isinstance(x, bool) and math.isfinite(x) for x in (b.o, b.h, b.l, b.c)):
+            # T375-F12: a NaN / +-inf price is not a reading; scoring past it would give non-finite or invented R
+            # values. Nothing is scored; the row stays NO_DATA (re-evaluated on the next run).
+            out.update(bars_walked=n, note=f"1m bar at {to_ist(b.ts_open).strftime('%H:%M')} has a non-finite price: not scored")
+            return out
         n += 1
         last = b
         adverse = ((entry - b.l) if long else (b.h - entry)) / risk          # >0 = against the trade

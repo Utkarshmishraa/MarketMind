@@ -197,7 +197,13 @@ class RiskEngine:
                     or (value <= 0 if positive else value < 0)):
                 issues.append(code)
                 human.append(f"Mandatory entry evidence missing or invalid: {code}")
-        if ctx.minutes_to_close is None:
+        # T375-F2: NaN (or a non-number) is an unknown clock, not "far from the close": NaN < 15 is False, so it must be
+        # caught here or the close-time rules below would be skipped.
+        minutes_to_close = ctx.minutes_to_close
+        if (isinstance(minutes_to_close, bool) or not isinstance(minutes_to_close, (int, float))
+                or math.isnan(minutes_to_close)):
+            minutes_to_close = None
+        if minutes_to_close is None:
             issues.append("MARKET_SESSION_UNAVAILABLE")
             human.append("No active market session available for a new entry")
 
@@ -221,11 +227,11 @@ class RiskEngine:
                 f"Within the first {opening_minutes} minutes of the session — no entries allowed"
             )
 
-        if ctx.minutes_to_close is not None:
-            if ctx.minutes_to_close < 15:
+        if minutes_to_close is not None:
+            if minutes_to_close < 15:
                 issues.append("LAST_15_MINUTES")
                 human.append("Fewer than 15 minutes to market close — no new entries")
-            elif ctx.minutes_to_close < 30:
+            elif minutes_to_close < 30:
                 issues.append("TOO_CLOSE_TO_MARKET_CLOSE")
                 human.append("Fewer than 30 minutes to market close — entry window closed")
 

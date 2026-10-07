@@ -17,7 +17,7 @@ The conftest perfect-quote stub was NOT removed (the gates agent decides when). 
 
 Known xfails are `strict=True`: each flips to a failure (XPASS) the day the production bug is fixed, which is the signal to delete the marker.
 
-## 2. Findings (production bugs the new tests expose; not fixed here)
+## 2. Findings (production bugs the new tests exposed; all F1-F12 FIXED 7 Oct 2026, xfail markers removed: fail closed on NaN, inf, non-numbers and impossible zero/negative values; no threshold changed)
 
 | ID | Module | Finding | Test |
 |---|---|---|---|

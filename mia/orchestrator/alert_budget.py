@@ -11,6 +11,7 @@ Standalone on purpose: stdlib plus a lazy PyYAML import, so scripts/session_repo
 from __future__ import annotations
 
 import json
+import math
 import sys
 from collections import Counter, defaultdict
 from datetime import date, datetime, time, timedelta, timezone
@@ -47,6 +48,9 @@ def _hhmm(value: Any, name: str) -> time:
 def _positive(value: Any, name: str, *, integer: bool = False, allow_zero: bool = False) -> float:
     if isinstance(value, bool) or not isinstance(value, (int, float)):
         raise AlertConfigError(f"{name} must be a number, got {value!r}")
+    if not math.isfinite(value):
+        # T375-F9: NaN compares False with every bound and inf passes them all (an infinite flood threshold never flags)
+        raise AlertConfigError(f"{name} must be a finite number, got {value!r}")
     if value < 0 or (value == 0 and not allow_zero) or (integer and int(value) != value):
         raise AlertConfigError(f"{name} out of range: {value!r}")
     return float(value)

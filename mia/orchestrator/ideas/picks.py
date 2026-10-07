@@ -14,6 +14,7 @@ from __future__ import annotations
 
 import asyncio
 import json
+import math
 import logging
 import os
 from datetime import datetime, time as dtime, timedelta, timezone
@@ -70,7 +71,10 @@ def _hhmm(value: Any, name: str) -> dtime:
 
 
 def _num(value: Any) -> float | None:
-    return float(value) if isinstance(value, (int, float)) and not isinstance(value, bool) else None
+    """A finite number or None (T375-F3: NaN and +-inf are not levels; bool and str are not numbers)."""
+    if isinstance(value, bool) or not isinstance(value, (int, float)) or not math.isfinite(value):
+        return None
+    return float(value)
 
 
 def load_config(picks_path: Path | None = None, risk_path: Path | None = None,
@@ -211,7 +215,8 @@ def build_source(scan_row: dict, side: str, member_name: str | None, bars: list,
     """Static facts of one candidate from the daily scan row (levels reused as scanned) and stored daily bars."""
     lv = scan_row.get("levels_if_triggered") or {}
     entry, stop, target = _num(lv.get("entry")), _num(lv.get("stop")), _num(lv.get("target"))
-    if entry is None or stop is None or entry <= 0 or side_sign(side) * (entry - stop) <= 0:
+    # T375-F3: a share price (and so a stop level) of 0 or below is impossible: no source on it
+    if entry is None or stop is None or entry <= 0 or stop <= 0 or side_sign(side) * (entry - stop) <= 0:
         return None
     atr = abs(entry - stop) / cfg["flash_stop_atr"] if cfg["flash_stop_atr"] else None
     turnover = compression = None
@@ -343,10 +348,11 @@ def new_row(src: dict, now: datetime) -> dict:
 def refresh_row(row: dict, live: dict, index: dict | None, cfg: dict) -> None:
     """Update display fields, blocks and the score of one row from its static source and the live data (any phase)."""
     src, side = row["src"], row["side"]
-    # T-366 (X3): an unknown tick age is NOT fresh (fail closed): a pick cannot become TRIGGERED without a tick of known age
+    # T-366 (X3): an unknown tick age is NOT fresh (fail closed): a pick cannot become TRIGGERED without a tick of known age.
+    # T375-F4: a negative age (clock skew / corrupt feed) is not fresh either.
     age = live.get("tick_age_s")
     stale = live.get("ltp") is not None and not (isinstance(age, (int, float)) and not isinstance(age, bool)
-                                                 and age == age and age <= cfg["max_tick_age"])   # no quote at all: nothing to be stale
+                                                 and age == age and 0 <= age <= cfg["max_tick_age"])   # no quote at all: nothing to be stale
     usable = live.get("ltp") if not stale else None
     row["ltp"] = live.get("ltp")
     row["change_pct"] = live.get("change_pct")

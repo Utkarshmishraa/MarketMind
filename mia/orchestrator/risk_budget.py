@@ -83,7 +83,14 @@ def build_budget(cfg: dict, risk: dict, equity: float | None, source: str = "UNK
     on = guard.get("enabled") is True
     cap_trade = _num(guard.get("per_trade_loss_rupees")) if on else None
     cap_day = _num(guard.get("daily_loss_rupees")) if on else None
-    one_r = round(equity * pct / 100.0, 2) if equity else None
+    # T375-F6: only a finite, positive equity sizes anything; NaN / inf / zero / negative / non-numbers are unknown
+    eq = _num(equity)
+    if eq is not None and eq <= 0:
+        eq = None
+    if equity is not None and eq is None and not equity_note:
+        equity_note = f"Equity {equity!r} is not a usable positive number: treated as unknown."
+    equity = _num(equity)
+    one_r = round(eq * pct / 100.0, 2) if eq else None
     daily = round(one_r * k, 2) if one_r is not None else None
     eff_trade = min((v for v in (one_r, cap_trade) if v is not None), default=None)
     eff_day = min((v for v in (daily, cap_day) if v is not None), default=None)
@@ -98,7 +105,7 @@ def build_budget(cfg: dict, risk: dict, equity: float | None, source: str = "UNK
     if not clo <= cpct <= chi:
         notes.append(f"max_capital_per_trade_pct {cpct} is outside the allowed {clo}-{chi}; clamped for display.")
         cpct = min(max(cpct, clo), chi)
-    cap_rs = round(equity * cpct / 100.0, 2) if equity else None
+    cap_rs = round(eq * cpct / 100.0, 2) if eq else None
     ceiling_binds = cap_trade is not None and (one_r is None or cap_trade < one_r)
     if equity is None or equity_note:
         notes.append(equity_note or "Equity unknown.")
@@ -181,7 +188,9 @@ def idea_sizing(budget: dict, cfg: dict, *, entry: float | None, stop: float | N
                            "capital_cap_rupees": budget.get("max_capital_per_trade_rupees"), "fit": None, "required_reward_risk": None,
                            "reward_risk_t1": None, "hit_rate_lb": None, "kelly_full": None, "kelly_fractional": None,
                            "notes": notes}
-    if not (entry and stop and lot_size and entry != stop and lot_size > 0):
+    # T375-F7: NaN / inf levels are truthy and unequal to everything, so they are refused explicitly (not computed)
+    if (any(_num(v) is None for v in (entry, stop, lot_size))
+            or not (entry and stop and lot_size and entry != stop and lot_size > 0)):
         notes.append("Entry, stop or lot size missing: sizing not computed.")
         return out
     gross = abs(entry - stop) * lot_size

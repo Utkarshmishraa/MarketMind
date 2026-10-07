@@ -35,12 +35,6 @@ IDS = ["None", "nan", "inf", "-inf", "neg", "zero", "str", "bool", "list", "dict
 bad = pytest.mark.parametrize("value", BAD, ids=IDS)
 
 
-def known(request, finding: str, condition: bool = True) -> None:
-    """Mark the running test xfail (strict: it turns red the day the production bug is fixed) with the T-375 finding id."""
-    if condition:
-        request.applymarker(pytest.mark.xfail(reason=f"T-375 finding {finding}: see docs/designs/T-375-tests.md", strict=True))
-
-
 def finite(v) -> bool:
     return isinstance(v, (int, float)) and not isinstance(v, bool) and math.isfinite(v)
 
@@ -91,8 +85,7 @@ def test_gate_bad_card_entry_never_passes_the_price_checks(value):
 
 
 @bad
-def test_gate_bad_card_stop_never_passes_quote_vs_levels(request, value):
-    known(request, "T375-F1", isinstance(value, int) and not isinstance(value, bool) and value <= 0)
+def test_gate_bad_card_stop_never_passes_quote_vs_levels(value):
     result = gate(stop=value)
     assert by_name(result)["quote_vs_levels"]["status"] in ("UNAVAILABLE", "FAIL"), (value, by_name(result)["quote_vs_levels"])
 
@@ -136,8 +129,7 @@ def test_gate_bad_limit_in_config_is_unavailable_not_pass(value):
         assert status == "UNAVAILABLE", (section, key, value, status)
 
 
-def test_gate_zero_and_negative_stop_are_not_a_valid_premium_stop(request):
-    known(request, "T375-F1")
+def test_gate_zero_and_negative_stop_are_not_a_valid_premium_stop():
     """An option premium stop of 0 or below cannot be a stop level: the live-price-vs-card check must not pass on it."""
     for stop in (0, -1):
         assert by_name(gate(stop=stop))["quote_vs_levels"]["status"] in ("UNAVAILABLE", "FAIL"), stop
@@ -162,8 +154,7 @@ def _raises_or_blocks(call):
 @bad
 @pytest.mark.parametrize("field", ["premium", "bid_ask_spread_pct", "option_volume", "option_oi", "entry_trigger_level",
                                    "option_stop", "option_target_1", "minutes_to_close"])
-def test_risk_bad_number_never_allows_an_entry(request, field, value):
-    known(request, "T375-F2", field == "minutes_to_close" and isinstance(value, float) and math.isnan(value))
+def test_risk_bad_number_never_allows_an_entry(field, value):
     if field in ("bid_ask_spread_pct", "option_volume", "option_oi") and value in (0,) and not isinstance(value, bool):
         pytest.skip("zero spread / zero volume are measured readings, covered by the limit tests")
     if field == "minutes_to_close" and (value == INF):
@@ -207,10 +198,7 @@ from orchestrator.tests.test_picks import at as picks_at, lv, make_cfg, scan_row
 
 @bad
 @pytest.mark.parametrize("field", ["entry", "stop", "target"])
-def test_picks_bad_level_builds_no_source(request, field, value):
-    nonfinite = isinstance(value, float) and not math.isfinite(value)
-    known(request, "T375-F3", (field == "entry" and (value is NAN or value == INF and isinstance(value, float))) or (field == "stop" and (value is NAN or value == -INF and isinstance(value, float) or value in (-1, 0) and not isinstance(value, bool)))
-          or (field == "target" and nonfinite))
+def test_picks_bad_level_builds_no_source(field, value):
     row = scan_row("AAA")
     row["levels_if_triggered"][field] = value
     src = picks.build_source(row, "BUY", None, [], make_cfg())
@@ -238,8 +226,7 @@ def test_picks_bad_live_price_never_triggers(value):
 
 
 @bad
-def test_picks_bad_tick_age_is_stale_not_fresh(request, value):
-    known(request, "T375-F4", (isinstance(value, float) and value == -INF) or (value == -1 and not isinstance(value, bool)))
+def test_picks_bad_tick_age_is_stale_not_fresh(value):
     cfg = make_cfg(confirm_on_close=False)
     row_src = picks.build_source(scan_row("AAA"), "BUY", None, [], cfg)
     state = picks.new_state("2026-10-06")
@@ -361,10 +348,9 @@ def test_liquidity_bad_chain_timestamp_and_source_are_no_quote(value):
 
 
 @bad
-def test_liquidity_bad_limits_never_turn_a_thin_quote_ok(request, value):
+def test_liquidity_bad_limits_never_turn_a_thin_quote_ok(value):
     if finite(value) and not isinstance(value, bool):
         pytest.skip("a finite -1 or 0 is a configured limit, not a malformed one")
-    known(request, "T375-F5")
     thin = leg(totalTradedVolume=5_000)      # 5 lots, far below any sane minimum
     limits = {**LIMITS, "min_option_volume": value}
     q = liquidity.build_quote(chain(ce=thin), CONTRACT, limits, LQ_NOW)
@@ -445,8 +431,7 @@ def guardrails_on(monkeypatch):
 
 
 @bad
-def test_risk_budget_bad_equity_gives_no_one_r(request, value, guardrails_on):
-    known(request, "T375-F6", value in (NAN, INF, -INF, -1))
+def test_risk_budget_bad_equity_gives_no_one_r(value, guardrails_on):
     try:
         b = rb.build_budget(RB_CFG, {}, value)
     except Exception:    # noqa: BLE001 - a clear error is acceptable
@@ -463,8 +448,7 @@ def test_risk_budget_bad_equity_in_funds_body_is_unknown(value):
 
 @bad
 @pytest.mark.parametrize("field", ["entry", "stop", "lot_size"])
-def test_risk_budget_bad_sizing_input_never_fits(request, field, value, guardrails_on):
-    known(request, "T375-F7", field == "stop" and isinstance(value, float) and math.isnan(value))
+def test_risk_budget_bad_sizing_input_never_fits(field, value, guardrails_on):
     if field == "lot_size" and value is True:
         pytest.skip("a bool lot size is a typing slip, item_sizing converts through _num first")
     budget = rb.build_budget(RB_CFG, {}, 100_000, "MANUAL")
@@ -558,8 +542,7 @@ def test_option_guide_bad_budget_inputs_never_give_a_positive_budget(value):
     assert eff is None or (finite(eff) and eff >= 0), (value, eff)
 
 
-def test_option_guide_negative_budget_never_fits(request):
-    known(request, "T375-F8")
+def test_option_guide_negative_budget_never_fits():
     cfg = og_cfg()
     cfg["risk"] = {"max_risk_per_trade_rupees": -1500, "max_daily_loss_rupees": -2500}
     assert _no_fit_claimed(og_guide(cfg=cfg))
@@ -630,10 +613,7 @@ def test_alert_budget_bad_clock_inputs(value):
                          + [(("queue", "visible_max"), v) for v in [None, NAN, INF, -1, 0, 2.5, "7", True]]
                          + [(("sound", "min_gap_seconds"), v) for v in [None, NAN, INF, -1, "60", True]],
                          ids=lambda p: str(p).replace(" ", ""))
-def test_alert_budget_bad_config_number_is_refused(request, tmp_path, path, value):
-    known(request, "T375-F9", isinstance(value, float) and not math.isfinite(value)
-          and path in (("grouping", "window_seconds"), ("load", "flood_threshold"), ("sound", "min_gap_seconds"))
-          and not (value != value and path == ("load", "flood_threshold")))
+def test_alert_budget_bad_config_number_is_refused(tmp_path, path, value):
     import yaml
     from pathlib import Path
     raw = yaml.safe_load((Path(ab.__file__).resolve().parent.parent / "config" / "alerts.yaml").read_text(encoding="utf-8"))

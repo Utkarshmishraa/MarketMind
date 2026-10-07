@@ -102,8 +102,8 @@ engine:
     iv_cap: 1.20
     sessions_per_year: 252
     # Modelled contract calendar. NSE expiries moved from Thursday to Tuesday on 1 Sep 2025 (weekday 0 = Monday).
-    # Holiday shift (T-377): an expiry that falls on an exchange holiday moves to the previous trading day (SEBI
-    # CIR/2025/76 of 26 May 2025 + NSE contract specifications). Holidays come from config/market_calendar.json, so only
+    # Holiday shift (T-377): an expiry that falls on an exchange holiday moves to the previous trading day (NSE
+    # contract specifications 'Expiry Day' row + NSE/FAOP/68747 of 25 Jun 2025, verified 7 Oct 2026). Holidays come from config/market_calendar.json, so only
     # years with a verified holiday list (2026) are shifted; earlier history keeps the plain weekday rule (approximation).
     expiry_weekday: [{from: "2000-01-01", weekday: 3}, {from: "2025-09-01", weekday: 1}]
     # Weekly expiries only inside these dated ranges (T-225); outside them, and for every other underlying, the

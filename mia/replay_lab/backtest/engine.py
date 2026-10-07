@@ -122,8 +122,8 @@ def weekly_active(underlying: str, day: date, model: dict) -> bool:
 
 def previous_trading_day(day: date, holidays: dict | None = None) -> date:
     """``day`` itself when it is a trading day, else the previous one. NSE/SEBI rule (T-377): an expiry that falls on an
-    exchange holiday moves to the previous trading day (SEBI/HO/MRD/MRD-TPD-1/P/CIR/2025/76, 26 May 2025; NSE F&O contract
-    specifications). ``holidays`` maps year -> ISO dates for VERIFIED years only (default: config/market_calendar.json via
+    exchange holiday moves to the previous trading day (NSE equity derivatives contract specifications, 'Expiry Day' row,
+    and NSE/FAOP/68747 of 25 Jun 2025; verified 7 Oct 2026. SEBI CIR/2025/76 only limits expiries to Tue/Thu). ``holidays`` maps year -> ISO dates for VERIFIED years only (default: config/market_calendar.json via
     market_schedule); a day in a year without a verified list is only moved off weekends (documented approximation)."""
     if holidays is None:
         import market_schedule

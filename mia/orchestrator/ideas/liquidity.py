@@ -154,6 +154,13 @@ def build_quote(chain: dict | None, contract: dict | None, limits: dict, now: da
     if units_v is None or units_oi is None:
         return no("volume or open interest missing from the live quote")
     lim, thin = out["limits"], []
+    # T375-F5: a missing or unreadable limit (None, NaN, inf, string...) must not silently switch its check off.
+    # The quote cannot be judged, so it fails closed (NO_QUOTE), matching the gate's UNAVAILABLE for the same config.
+    unreadable = [key for key, name in (("max_bid_ask_spread_percent", "max_spread_pct"),
+                                        ("min_option_volume", "min_volume_lots"), ("min_option_oi", "min_oi_lots"))
+                  if lim[name] is None]
+    if unreadable:
+        return no("risk.yaml option_quality limit missing or not a number: " + ", ".join(unreadable))
     if lim["max_spread_pct"] is not None and out["spread_pct"] > lim["max_spread_pct"]:
         thin.append(f"spread {out['spread_pct']:g}% above maximum {lim['max_spread_pct']:g}%")
     if lim["min_volume_lots"] is not None and out["volume_lots"] < lim["min_volume_lots"]:
