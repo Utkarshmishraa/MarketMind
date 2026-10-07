@@ -62,6 +62,8 @@ button:focus-visible,a:focus-visible,input:focus-visible{outline:2px solid #f6f0
 .why{background:transparent;border:1px solid #3a4352;color:var(--mu);border-radius:999px;font-size:11px;padding:0 8px;min-height:22px;cursor:pointer;flex:none}
 .why:hover,.why[aria-expanded="true"]{color:var(--tx);border-color:#5b6677}
 .whytext{margin:8px 0 0;font-size:12.5px;color:#d9e2ee;background:#17212c;border:1px solid #2c3e52;border-radius:6px;padding:7px 10px}
+.step{position:relative}.step .whytext{position:absolute;top:30px;right:8px;width:min(440px,92%);z-index:6;margin:0;box-shadow:0 6px 18px rgba(0,0,0,.45)}
+.pop{position:fixed;right:16px;bottom:16px;width:min(420px,92vw);z-index:25;box-shadow:0 6px 18px rgba(0,0,0,.45)}
 .learnline{margin:6px 0 0;font-size:12.5px;color:#bfe9d8;background:#132620;border:1px solid #23463b;border-radius:6px;padding:6px 10px}
 .glossrow{display:flex;flex-wrap:wrap;gap:6px;align-items:center;padding:8px 14px;border-bottom:1px solid var(--line);font-size:12px;color:var(--dim)}
 .gchip{background:var(--s2);border:1px dashed #4a5566;color:var(--mu);border-radius:999px;padding:2px 9px;font-size:12px;cursor:help}
@@ -136,14 +138,14 @@ button:focus-visible,a:focus-visible,input:focus-visible{outline:2px solid #f6f0
 </style></helmet>
 <div class="page">
   <header class="strip" aria-label="Today">
-    <div class="k"><span>Net today</span><b class="down">-₹331.96</b><small>2 closed · after charges</small></div>
+    <div class="k"><span>Realised today</span><b class="down">-₹331.96</b><small>net · incl. partial exits</small></div>
     <div class="k"><span>Gross today</span><b class="down">-₹211.25</b><small>closed · FIFO fills</small></div>
     <div class="k"><span>Charges</span><b>₹120.71</b><small>costs.yaml · STT 0.15% sell</small></div>
-    <div class="k"><span>Open P&amp;L</span><b class="up">+₹357.00</b><small>3 open · gross</small></div>
-    <div class="k"><span>Open risk to stops</span><b>₹1,794</b><small>0.30 R · 1 trade no stop</small></div>
-    <div class="k"><span>Trades today</span><b>5</b><small>count</small></div>
+    <div class="k"><span>Open P&amp;L</span><b class="up">+₹356.75</b><small>3 open · gross · Kite 3 s</small></div>
+    <div class="k"><span>Open risk to stops</span><b class="c-act">₹1,794 + UNKNOWN</b><small>0.30 R (acct) known · 1 no stop · from LTP</small></div>
+        <div class="k"><span>Trades today</span><b>5</b><small>count</small></div>
     <div class="spacer"></div>
-    <span class="pill">Kite fills synced 11:42:03 · 4 s</span>
+    <span class="pill">Kite logged in · fills synced 11:42:03 (4 s)</span><span class="pill">Reconcile 06 Oct: matched</span>
     <button type="button" class="pill pill-btn" onClick="{{sync}}">Sync now</button>
     <button type="button" class="pill pill-btn learnbtn" aria-pressed="{{learnP}}" onClick="{{toggleLearn}}">Learn mode {{learnWord}}</button>
     <button type="button" class="pill pill-btn" onClick="{{startTour}}">Tour</button>
@@ -240,38 +242,27 @@ button:focus-visible,a:focus-visible,input:focus-visible{outline:2px solid #f6f0
       <h2>Performance · your own closed trades · net of charges · descriptive, not advice
         <span class="views" style="margin:0"><sc-for list="{{periods}}" as="p" hint-placeholder-count="4"><button type="button" aria-pressed="{{p.pressed}}" onClick="{{p.pick}}">{{p.label}}</button></sc-for></span>
       </h2>
-      <p class="note">23 closed trades · 9 sessions · 08 Sep to 07 Oct · 2 without net P&amp;L · 4 without a stop (R unknown)</p>
-      <div class="kpis">
-        <div class="kpi"><span>Net P&amp;L</span><b class="up">+₹4,212</b><small>n 21 priced · after charges</small></div>
-        <div class="kpi"><span>Win rate</span><b>52%</b><small>n 21 · interval 32%-72% · headline needs n 20</small></div>
-        <div class="kpi"><span>Expectancy</span><b class="up">+₹201</b><small>per trade · interval -₹180 to +₹560</small></div>
-        <div class="kpi"><span>Average R</span><b class="up">+0.18 R</b><small>n 17 with a stop · 4 R unknown</small></div>
-        <div class="kpi"><span>Max drawdown</span><b class="down">-₹2,940</b><small>realised net, exit order</small></div>
-        <div class="kpi"><span>Charges paid</span><b>₹1,226</b><small>22% of gross profit</small></div>
-      </div>
-      <p class="note">1R = ₹6,000 (2% of ₹3,00,000) and the capital cap ₹12,000 (4%) come from risk_budget.yaml; the daily figure 3R = ₹18,000 is information only, never a limit. Worst day: -₹2,140 (06 Oct) = 0.36 R.</p>
+      <p class="note">{{perf.coverage}}</p>
+      <div class="kpis"><sc-for list="{{perf.kpis}}" as="k" hint-placeholder-count="6"><div class="kpi"><span>{{k.h}}</span><b class="{{k.cls}}">{{k.v}}</b><small>{{k.s}}</small></div></sc-for></div>
+      <p class="note">{{perf.adherence}}</p>
     </section>
     <div class="two">
-      <section class="panel"><h2>Equity and drawdown</h2>
-        <svg viewBox="0 0 400 150" role="img" aria-label="Realised net equity over 21 trades ends at plus 4,212 rupees with a deepest drawdown of minus 2,940"><rect x="0" y="0" width="400" height="150" rx="4" fill="#12161c"></rect><line x1="8" x2="392" y1="110" y2="110" stroke="#3a4352" stroke-dasharray="3 3"></line><polyline points="8,110 26,98 44,104 62,90 80,96 98,120 116,132 134,128 152,112 170,100 188,92 206,80 224,86 242,70 260,62 278,74 296,58 314,50 332,56 350,44 368,38 392,30" fill="none" stroke="#79b8ff" stroke-width="1.8"></polyline></svg>
-        <p class="note">Starts at ₹0; the dip at trades 6-8 is the 05 Oct drawdown. Table version below the chart in the product.</p></section>
-      <section class="panel"><h2>R distribution (trades with a stop, n 17)</h2>
-        <div class="hist" role="img" aria-label="R distribution: below -1R 3 trades, -1R to 0 5, 0 to 1R 4, 1R to 2R 3, above 2R 2">
-          <div><i style="height:36%;background:#f0883e"></i>&lt; -1R · 3</div><div><i style="height:60%;background:#c97a43"></i>-1..0 · 5</div><div><i style="height:48%;background:#5f8fbf"></i>0..1 · 4</div><div><i style="height:36%;background:#79b8ff"></i>1..2 · 3</div><div><i style="height:24%;background:#a9d3ff"></i>&gt; 2R · 2</div>
-        </div>
-        <p class="note">Losses beyond -1R mean exits past the stop. 3 of 17 here.</p></section>
+      <section class="panel"><h2>Equity by day · net · newest last</h2>
+        <table class="fills"><thead><tr><th scope="col">Day</th><th scope="col">Net</th><th scope="col">Cumulative</th><th scope="col">Drawdown</th></tr></thead><tbody><sc-for list="{{perf.equity}}" as="e" hint-placeholder-count="4"><tr><td>{{e.d}}</td><td class="n">{{e.net}}</td><td class="n">{{e.cum}}</td><td class="n">{{e.dd}}</td></tr></sc-for></tbody></table>
+        <div class="ondemand" style="margin-top:8px;display:flex;justify-content:space-between;gap:8px;border:1px dashed #3a4352;border-radius:6px;padding:8px 10px;font-size:12.5px;color:var(--mu)"><span>Equity and drawdown chart, reference only.</span><button type="button" class="btn" onClick="{{openChart}}">Open chart</button></div></section>
+      <section class="panel"><h2>Trade R buckets (net, trades with a stop)</h2>
+        <table class="fills"><thead><tr><th scope="col">Bucket</th><th scope="col">Trades</th></tr></thead><tbody><sc-for list="{{perf.buckets}}" as="r" hint-placeholder-count="5"><tr><td>{{r.b}}</td><td class="n">{{r.n}}</td></tr></sc-for></tbody></table>
+        <p class="note">Below -1 trade R means an exit past the stop. Chart on request.</p></section>
     </div>
     <div class="two">
       <section class="panel"><h2>What to fix (measured on your trades)</h2>
-        <div class="fix"><b>Exits past the stop</b>3 of 17 trades closed below -1R · rule: exit R below -1.1 · avg net of these -₹980 vs +₹390 for the rest (n 14) · impact -₹4,110 <a class="link" href="#fix-1">Show the 3 trades</a></div>
-        <div class="fix"><b>Entries in the first minutes</b>4 of 23 entries before 09:30 · avg net -₹410 vs +₹320 (n 19) · impact -₹2,920</div>
-        <div class="fix"><b>Bigger entries right after a loss</b>not enough data (need 5 cases, have 2)</div>
+        <sc-for list="{{perf.fixes}}" as="f" hint-placeholder-count="3"><div class="fix"><b>{{f.t}}</b>{{f.d}}</div></sc-for>
         <p class="note">Descriptive: each check names its rule, n and the trades behind it. Nothing is blocked.</p></section>
-      <section class="panel"><h2>Calendar · net by day · Oct 2026</h2>
-        <div class="cal" role="group" aria-label="Net P&amp;L by day, October 2026"><span class="hd">M</span><span class="hd">T</span><span class="hd">W</span><span class="hd">T</span><span class="hd">F</span><span class="hd">S</span><span class="hd">S</span>
-          <span></span><span></span><span>1</span><span class="pos">2<br></br>+840</span><span class="pos">3<br></br>+1,210</span><span>4</span><span>5</span>
-          <span class="neg">6<br></br>-2,140</span><span class="pos">7<br></br>+370</span><span>8</span><span>9</span><span>10</span><span>11</span><span>12</span></div>
-        <p class="note">An empty day means "no trades recorded", not a confirmed zero.</p></section>
+      <section class="panel"><h2>Calendar · net by day · Oct 2026 (NSE trading days)</h2>
+        <div class="cal" role="table" aria-label="Net P&amp;L by day, October 2026"><span class="hd">Mon</span><span class="hd">Tue</span><span class="hd">Wed</span><span class="hd">Thu</span><span class="hd">Fri</span><span class="hd">Sat</span><span class="hd">Sun</span>
+          <span></span><span></span><span></span><span class="pos">1 Thu<br></br>+1,210</span><span>2 Fri<br></br>HOLIDAY</span><span>3</span><span>4</span>
+          <span class="pos">5<br></br>+840</span><span class="neg">6<br></br>-2,140</span><span class="neg">7<br></br>-331.96</span><span>8</span><span>9</span><span>10</span><span>11</span></div>
+        <p class="note">Built from market_calendar.json: 2 Oct is an NSE holiday (Gandhi Jayanti); weekends blank. An empty trading day means "no trades recorded", not a confirmed zero.</p></section>
     </div>
   </div>
   </sc-if>
@@ -282,7 +273,11 @@ button:focus-visible,a:focus-visible,input:focus-visible{outline:2px solid #f6f0
       <p class="note">Evidence for your review only. Manual records never feed limits, approvals or the Kite figures above.</p>
       <div class="jform"><label>Contract<input type="text" value="NIFTY 13th w OCT 25000 CE"></input></label><label>Side<input type="text" value="BUY"></input></label><label>Lots<input type="number" value="1"></input></label><label>Lot size<input type="number" value="65"></input></label><label>Entry IST<input type="text" value="10:05"></input></label><label>Entry ₹<input type="number" value="96.40"></input></label><label>Exit IST<input type="text" value="10:40"></input></label><label>Exit ₹<input type="number" value="104.10"></input></label><label>Reason<input type="text" value="ORB on another account"></input></label></div>
       <p class="note">The form stays collapsed by default in the product; one manual record today.</p></section>
-    <section class="panel"><h2>Console tradebook import</h2><p class="note">Kite's API returns only today's orders and fills. For older history, download the tradebook from Console (CSV or XLSX, up to 365 days) and import it here. Imported rows are labelled with their source.</p><button type="button" class="btn">Choose tradebook file</button></section>
+    <section class="panel"><h2>Reconcile the day (record of truth: Console tradebook and contract note)</h2>
+      <table class="fills"><thead><tr><th scope="col">Day</th><th scope="col">Fills vs tradebook</th><th scope="col">Charges: modelled vs contract note</th><th scope="col">State</th></tr></thead>
+        <tbody><tr><td>Tue 06 Oct</td><td class="n">14 / 14 matched by trade id, qty, price</td><td class="n">₹1,218.40 / ₹1,218.37 (₹0.03)</td><td>MATCHED</td></tr><tr><td>Wed 07 Oct</td><td class="n">pending · tradebook after the close</td><td class="n">₹120.71 / not yet</td><td>PENDING</td></tr><tr><td>Mon 05 Oct</td><td class="n">9 / 10 · 1 unmatched (manual fill on another account?)</td><td class="n">₹612.10 / ₹632.10 (₹20.00)</td><td>DIFFERENCE</td></tr></tbody></table>
+      <p class="note">Differences are shown, never corrected automatically (T-376). An RMS auto square-off charge is not in costs.yaml yet: net for a trade closed by the broker reads "charges model may be incomplete".</p></section>
+    <section class="panel"><h2>Console tradebook import</h2><p class="note">Kite's API returns only today's orders and fills. For older history, download the tradebook from Console and import it here (the export range is Zerodha's; check the current limit on Console, UNVERIFIED here). Imported rows are labelled with their source.</p><button type="button" class="btn">Choose tradebook file</button></section>
   </div>
   </sc-if>
   <sc-if value="{{chartOpen}}" hint-placeholder-val="{{false}}">
@@ -296,7 +291,7 @@ button:focus-visible,a:focus-visible,input:focus-visible{outline:2px solid #f6f0
   <div class="foot"><span>DEMO DATA · illustrative prices, charges and lot sizes · prototype of T-391</span><span>Read-only towards the broker: MarketMind never places, modifies or cancels an order.</span><span>Personal limits are advisory, never gates (D-006).</span></div>
 </div>
 </x-dc><script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":1440,"height":1000}}'>class Component extends DCLogic {
-  constructor(props) { super(props); this.state = { view: 'trades', sel: 'T1', filter: 'all', learn: true, term: '', rowWhy: false, stepWhy: '', tour: 0, status: '', stopSaved: false, period: 'month', chartOpen: false }; }
+  constructor(props) { super(props); this.state = { view: 'trades', sel: 'T1', filter: 'all', learn: false, term: '', rowWhy: false, stepWhy: '', tour: 0, status: '', stopSaved: false, period: 'month', chartOpen: false }; }
   pts(a, b, n, amp, seed) {
     var out = [], vals = [];
     for (var i = 0; i < n; i++) vals.push(a + (b - a) * i / (n - 1) + Math.sin(i * 0.9 + seed) * amp);
@@ -315,89 +310,95 @@ button:focus-visible,a:focus-visible,input:focus-visible{outline:2px solid #f6f0
       rmult: ['Trade R and account R', 'Trade R = result divided by this trade\'s own planned risk. Account R = rupees divided by your 1R (₹6,000).', 'Outcomes use trade R (needs a stop at entry; never guessed). Sizing and open risk use account R.', 'Tracker analytics (T-353); risk_budget.yaml'],
       fills: ['Fills basis (gross / net)', 'P&L from your actual Kite fills, first-in first-out. Gross is before charges; net is after.', 'One P&L figure per trade, always with its basis.', 'T-253, T-270; fills_basis.py'],
       charges: ['Charges', 'Brokerage per executed order, STT, exchange fee, SEBI fee, stamp duty and GST.', 'A versioned model from config/costs.yaml; reconciled against the Console report (T-376).', 'costs.yaml'],
-      stop: ['Stop and trail', 'The stop is where the plan says the trade is wrong; a trail moves it towards profit after a target.', 'Rule stop or your own stop. MarketMind never tightens a stop to fit a budget.', 'R-083'],
-      advisory: ['1R and the capital cap', '1R is the rupee risk of one standard trade, a percent of capital; the cap limits premium per trade.', 'risk_budget.yaml: 1R = 2% of ₹3,00,000 = ₹6,000; cap 4% = ₹12,000. Information only, never a limit (D-006).', 'risk_budget.yaml; D-006'],
-      early: ['Early-exit warning', 'A prompt that something moved against an open trade before the stop.', 'Display only; never moves your stop. Review the position; it is not a stop.', 'T-331; early_exit.yaml'],
+      stop: ['Stop and trail', 'The stop is where the plan says the trade is wrong; a trail moves it towards profit after a target.', 'Either the MIA rule stop or your own stop (Set my stop). Trade R is measured on the stop recorded at entry; a later move is shown as a fact. MarketMind never tightens a stop to fit a budget.', 'R-083; personal_trades.py'],
+      advisory: ['1R, daily budget and the capital cap', '1R is the rupee risk of one standard trade, a percent of Kite start-of-day cash. The daily budget is a number of R; the cap limits premium per trade.', 'T-400: 1R = your 2% (recommended 0.5-1%) of start-of-day cash, frozen for the day; daily budget 3 R counts realised net loss plus open risk. Information only (D-006).', 'T-400 (pending review); risk_budget.yaml; D-006'],
+      early: ['Early-exit warning', 'A prompt that something moved against an open trade before the stop (for example NIFTY futures losing their VWAP; index VWAP is unavailable, D-002).', 'Display only; never moves your stop. Review the position; it is not a stop.', 'T-331; early_exit.yaml'],
       mae: ['MAE / MFE', 'The worst and best move against and for you while the trade was open, in R.', 'Shown when minute bars exist; otherwise "not measurable".', 'T-353'],
       chase: ['Chase limit', 'How far the premium may move past the idea\'s entry before entering counts as chasing.', 'risk.yaml max_premium_chase_percent (10%, unvalidated). The review compares your fill with it.', 'risk.yaml entry']
     };
   }
   trades() {
+    // DEMO. Account R: 1R = your 2% of Kite start-of-day cash Rs 3,00,000 = Rs 6,000 (T-400). Trade R: result / risk to the
+    // stop recorded AT ENTRY (MIA rule stop preferred when present, as the Tracker does), never the current stop.
+    var TIME = ['Time left', 'plan exit 15:15 (3 h 33 m) · Zerodha MIS square-off 15:26 (Zerodha support, read 6 Oct 2026) · F&O close 15:40'];
     return [
-      { id: 'T1', lane: 'open', glyph: 'g g-crit', name: 'BANKNIFTY OCT 56500 PE', sub: '1 lot · 10:58 · LTP 182.40 · 3 s', metric: '-₹693', tone: 'down', chip: 'STOP REACHED', chipCls: 'tag t-crit', linked: true,
-        kind: 'Open · linked to MIA idea I-0412 (approved 10:58)', why: 'This trade is open and its price reached the rule stop (184.00). The exit decision is yours; MarketMind places no orders.',
+      { id: 'T1', lane: 'open', glyph: 'g g-crit', name: 'BANKNIFTY OCT 56500 PE', sym: 'BANKNIFTY26OCT56500PE', sub: 'MIS · 1 lot (30) · 10:58 · LTP 182.40 · 3 s', metric: '-₹693', tone: 'down', chip: 'STOP REACHED', chipCls: 'tag t-crit', linked: true,
+        kind: 'Open · MIS · linked to MIA idea I-0412 (approved 10:58)', why: 'This trade is open and its price is 1.60 below the rule stop 184.00 since 11:41. The exit decision is yours; MarketMind places no orders.',
         terms: ['stop', 'fills', 'rmult', 'chase'], chartWhat: 'premium since entry', series: [205, 182.4, 4], chartNote: 'Premium from your fill to now; rule stop 184.00.',
-        events: [['11:41', 'Rule stop reached · LTP 182.40'], ['11:33', 'Stop near'], ['10:58', 'Fill 205.50 x 30 · linked to I-0412'], ['10:51', 'MIA alert: idea I-0412 to approve']],
+        events: [['11:41', 'Rule stop reached · LTP 182.40'], ['11:33', 'Stop near (1 ATR of 15m)'], ['10:58', 'Fill 205.50 x 30 · linked to I-0412'], ['10:51', 'MIA alert: idea I-0412 to approve']],
         charges: [['Brokerage', '₹20.00 (1 order)'], ['Exchange 0.03553%', '₹2.19'], ['Stamp (buy)', '₹0.18'], ['GST 18%', '₹4.00'], ['STT 0.15%', 'on the sell, at close']],
         steps: [
-          ['alert', 'The alert that led to it', 'done', 'I-0412', [['MIA alert', '10:51 · idea to approve'], ['Your fill', '10:58 (+7 min)'], ['Premium at alert / fill', '200.70 / 205.50 (+2.4%)'], ['Chase limit 10%', 'within', 'c-ok']], 'The full alert, evidence and approval are in the Orchestrator case file.'],
-          ['idea', 'Idea', 'done', 'RULE MATCH', [['Setup', 'Staged breakdown · BUY PE'], ['Invalid if', 'BANKNIFTY above 56,620 (points)'], ['Horizon', 'INTRADAY · exit by 15:15']]],
-          ['risk', 'Risk and size', 'done', '', [['Stop', '184.00 · MIA rule stop'], ['Risk at stop', '₹645 (21.50 x 30) = 0.11 R'], ['Lots by risk / by capital cap', '9 / 1 (1 lot = ₹6,165)'], ['Lots held', '1']]],
+          ['alert', 'The alert that led to it', 'done', 'I-0412', [['MIA alert', '10:51 · idea to approve'], ['Your fill', '10:58 (+7 min after the alert)'], ['Idea entry / your fill', '200.70 / 205.50 (+2.4%, chase limit 10%)', 'c-ok'], ['Risk at stop: idea / your fill', '16.70 → 21.50 pts (₹501 → ₹645)']], 'The full alert, evidence and approval are in the Orchestrator case file.'],
+          ['idea', 'Idea', 'done', 'RULE MATCH', [['Setup', 'Staged breakdown · BUY PE'], ['Invalid if', 'BANKNIFTY above 56,620 (points)'], ['Horizon', 'INTRADAY · plan exit 15:15']]],
+          ['risk', 'Risk and size', 'done', '', [['Stop recorded at entry', '184.00 · MIA rule stop (R uses this)'], ['Risk at stop', '₹645 (21.50 x 30) = 0.11 R (acct)'], ['Lots that fit at entry', '1 (risk 8 · cash 46 · cap 1)'], ['Lots held', '1']]],
           ['dec', 'Approval', 'done', 'APPROVED', [['By you', '10:58 · recorded only']]],
-          ['trade', 'My trade (Kite fills)', 'now', 'OPEN', [['Avg (FIFO)', '205.50 · lot 30'], ['LTP', '182.40 · 3 s old', 'c-down'], ['Open P&L (fills, gross)', '-₹693.00 · -23.10 pts · -1.07 R', 'c-down'], ['Current stop', '184.00 reached (-21.50 pts = -₹645 = -1R)', 'c-crit'], ['Targets', 'T1 246.00 (+₹1,215) · T2 270.00 (+₹1,935)'], ['Time left', 'exp 27 Oct · exit by 15:15 (3 h 33 m)']], 'Exit in Kite if you follow the plan. Charges are added at the close.', { fills: [['10:58:41', 'BUY', '30', '205.50']], bar: [184, 205.5, 182.4, 246] }],
-          ['out', 'Outcome and what to learn', 'wait', 'OPEN', [], 'Written when the trade closes: R, net after charges, rules kept or broken, alert timing.']
+          ['trade', 'My trade (Kite fills)', 'now', 'OPEN · MIS', [['Avg (FIFO)', '205.50 · lot 30'], ['LTP', '182.40 · Kite 3 s', 'c-down'], ['Open P&L (fills, gross)', '-₹693.00 · -23.10 pts · -1.07 trade R', 'c-down'], ['Past the stop', '1.60 pts · ₹48 · since 11:41', 'c-crit'], ['Quantity to exit', '30 (1 lot) · exit is a limit order (no SL-M on options)'], ['Targets', 'T1 246.00 (+₹1,215) · T2 270.00 (+₹1,935)'], TIME], 'Exit in Kite if you follow the plan. Charges are added at the close.', { fills: [['10:58:41', 'BUY', '30', '205.50']], bar: [184, 205.5, 182.4, 246] }],
+          ['out', 'Outcome and what to learn', 'wait', 'OPEN', [], 'Written when the trade closes: trade R gross and net, net after charges, rules kept or broken, alert timing.']
         ] },
-      { id: 'T2', lane: 'open', glyph: 'g g-act', name: 'NIFTY 13th w OCT 25200 CE', sub: '1 lot · 11:12 · LTP 131.60 · 3 s', metric: '+₹871', tone: 'up', chip: 'EARLY EXIT', chipCls: 'tag t-act', linked: false,
-        kind: 'Open · personal (no MIA idea linked)', why: 'The early-exit rule saw NIFTY lose VWAP against this CE (5m close 11:35). It is a prompt to look, not a stop.',
-        terms: ['early', 'stop', 'fills'], chartWhat: 'premium since entry', series: [118, 131.6, 2.4], chartNote: 'Your stop 104.00 · T1 140.00.',
-        events: [['11:38', 'Early-exit warning · VWAP lost'], ['11:21', 'Your stop set · 104.00'], ['11:12', 'Fill 118.20 x 65']],
-        charges: [['Brokerage', '₹20.00'], ['Exchange + SEBI', '₹2.76'], ['Stamp', '₹0.23'], ['GST', '₹4.10']],
+      { id: 'T2', lane: 'open', glyph: 'g g-act', name: 'NIFTY 13th w OCT 25200 CE', sym: 'NIFTY26O1325200CE', sub: 'MIS · 1 lot (65) · 11:12 · LTP 131.60 · 3 s', metric: '+₹871', tone: 'up', chip: 'EARLY EXIT', chipCls: 'tag t-act', linked: false,
+        kind: 'Open · MIS · personal (no MIA idea linked)', why: 'The early-exit rule saw NIFTY futures close a 5m bar below their VWAP (11:35) against this CE. It is a prompt to look, not a stop.',
+        terms: ['early', 'stop', 'rmult', 'fills'], chartWhat: 'premium since entry', series: [118, 131.6, 2.4], chartNote: 'Rule stop at entry 108.00; your stop now 104.00.',
+        events: [['11:38', 'Early-exit warning · NIFTY FUT VWAP lost'], ['11:30', 'Your stop moved 108.00 → 104.00 (away from price)'], ['11:13', 'Your stop set · 108.00'], ['11:12', 'Fill 118.20 x 65']],
+        charges: [['Brokerage', '₹20.00'], ['Exchange 0.03553%', '₹2.73'], ['Stamp (buy)', '₹0.23'], ['GST 18%', '₹4.09']],
         steps: [
           ['alert', 'The alert that led to it', 'na', 'NONE', [], 'No MIA alert led to this trade: you took it yourself. No matching MIA idea today.'],
-          ['idea', 'Idea', 'na', 'N/A', [], 'Personal trade.'],
-          ['risk', 'Risk and size', 'done', '', [['Stop', '104.00 · your stop'], ['Risk at stop', '₹923 (14.20 x 65) = 0.15 R'], ['Lots by risk / by capital cap', '6 / 1 (1 lot = ₹7,683)'], ['Facts', 'stop moved 108.00 → 104.00 at 11:30 (away from price) · trade 4 of today']]],
+          ['idea', 'MIA rule levels for this position (not an idea)', 'done', 'RULE LEVELS', [['Rule stop', '108.00 · -10.20 pts · -₹663/lot · 0.11 R (acct)'], ['T1 / T2', '140.00 (+21.80 = +₹1,417) / 158.00 (+39.80 = +₹2,587)'], ['Underlying invalid if', 'NIFTY below 25,120 (points)']], 'Requested by the Tracker for every position; decision support, not advice.'],
+          ['risk', 'Risk and size', 'done', '', [['Stop recorded at entry', '108.00 (MIA rule; your own stop was also 108.00) · R uses this'], ['Your stop now', '104.00 · risk ₹923 (14.20 x 65) = 0.15 R (acct)'], ['Lots that fit at entry', '1 (risk 8 · cash 36 · cap 1)']]],
           ['dec', 'Approval', 'na', 'N/A', [], 'Nothing to approve.'],
-          ['trade', 'My trade (Kite fills)', 'warn', 'OPEN', [['Avg (FIFO)', '118.20'], ['LTP', '131.60 · 3 s old', 'c-up'], ['Open P&L (fills, gross)', '+₹871.00', 'c-up'], ['Early-exit warning', 'VWAP lost · 11:38', 'c-act'], ['R so far', '+0.94 R', 'c-up']], 'Review the position; the warning does not move your stop.', { fills: [['11:12:09', 'BUY', '65', '118.20']], bar: [104, 118.2, 131.6, 140] }],
+          ['trade', 'My trade (Kite fills)', 'warn', 'OPEN · MIS', [['Avg (FIFO)', '118.20 · lot 65'], ['LTP', '131.60 · Kite 3 s', 'c-up'], ['Open P&L (fills, gross)', '+₹871.00 · +13.40 pts · +1.31 trade R', 'c-up'], ['Early-exit warning', 'NIFTY FUT VWAP lost · 11:38', 'c-act'], ['Facts', 'your stop moved 108.00 → 104.00 at 11:30 (away from price) · trade 4 of today'], TIME], 'Review the position; the warning does not move your stop. Trade R stays measured on the stop at entry (108.00).', { fills: [['11:12:09', 'BUY', '65', '118.20']], bar: [104, 118.2, 131.6, 140] }],
           ['out', 'Outcome and what to learn', 'wait', 'OPEN', [], 'Written at the close.']
         ] },
-      { id: 'T3', lane: 'open', glyph: 'g g-act', name: 'NIFTY 13th w OCT 25100 PE', sub: '1 lot · 11:20 · No stop set', metric: '+₹179', tone: 'up', chip: 'NO STOP', chipCls: 'tag t-act', linked: false, noStop: true,
-        kind: 'Open · personal', why: 'This trade has no stop recorded, so its risk and R cannot be measured. Set your stop to record them; no order is placed.',
+      { id: 'T3', lane: 'open', glyph: 'g g-act', name: 'NIFTY 13th w OCT 25100 PE', sym: 'NIFTY26O1325100PE', sub: 'MIS · 1 lot (65) · 11:20 · No stop set', metric: '+₹178.75', tone: 'up', chip: 'NO STOP', chipCls: 'tag t-act', linked: false, noStop: true,
+        kind: 'Open · MIS · personal', why: 'This trade has no stop recorded, so its risk and trade R cannot be measured and no stop alert can fire. Set your stop to record them; no order is placed.',
         terms: ['stop', 'rmult', 'fills'], chartWhat: 'premium since entry', series: [74.1, 76.85, 1], chartNote: 'No stop line until you set one.',
-        events: [['11:20', 'Fill 74.10 x 65']], charges: [['Brokerage', '₹20.00'], ['GST', '₹3.80']],
+        events: [['11:20', 'Fill 74.10 x 65 · rule levels request returned no quote']], charges: [['Brokerage', '₹20.00'], ['GST 18%', '₹3.80']],
         steps: [
           ['alert', 'The alert that led to it', 'na', 'NONE', [], 'Personal trade.'],
-          ['idea', 'Idea', 'na', 'N/A', [], 'Personal trade.'],
-          ['risk', 'Risk and size', 'warn', 'UNKNOWN', [['Stop', 'No stop set', 'c-act'], ['Risk at stop', 'unknown']], '', { stopForm: true }],
+          ['idea', 'MIA rule levels for this position', 'warn', 'UNAVAILABLE', [['Rule levels', 'UNAVAILABLE: the levels request at 11:20 returned no quote', 'c-act']], 'The Tracker retries on the next read.'],
+          ['risk', 'Risk and size', 'warn', 'UNKNOWN', [['Stop', 'No stop set', 'c-act'], ['Risk at stop', 'UNKNOWN · no stop alert can fire']], '', { stopForm: true }],
           ['dec', 'Approval', 'na', 'N/A', [], ''],
-          ['trade', 'My trade (Kite fills)', 'done', 'OPEN', [['Avg (FIFO)', '74.10'], ['LTP', '76.85 · 3 s old', 'c-up'], ['Open P&L (fills, gross)', '+₹178.75', 'c-up']], '', { fills: [['11:20:30', 'BUY', '65', '74.10']] }],
-          ['out', 'Outcome and what to learn', 'wait', 'OPEN', [], 'Without a stop the outcome will read NO_STOP_RECORDED and R stays unknown.']
+          ['trade', 'My trade (Kite fills)', 'done', 'OPEN · MIS', [['Avg (FIFO)', '74.10'], ['LTP', '76.85 · Kite 3 s', 'c-up'], ['Open P&L (fills, gross)', '+₹178.75 · +2.75 pts · trade R unknown', 'c-up'], ['Facts', 'opposite to your NIFTY 25200 CE (same expiry) · trade 5 of today'], TIME], '', { fills: [['11:20:30', 'BUY', '65', '74.10']] }],
+          ['out', 'Outcome and what to learn', 'wait', 'OPEN', [], 'Without a stop the outcome will read NO_STOP_RECORDED and trade R stays unknown.']
         ] },
-      { id: 'C1', lane: 'today', glyph: 'g g-none', name: 'NIFTY 13th w OCT 25050 PE', sub: 'closed 10:12 · held 41 min · T1 first', metric: '+2.0 R', tone: 'up', chip: 'KEPT RULES', chipCls: 'tag t-ok', linked: false,
-        kind: 'Closed today · personal', why: 'This trade closed today. Its review checks your own rules against the fills.',
-        terms: ['rmult', 'charges', 'mae'], chartWhat: 'entry to exit', series: [80.75, 98.3, 1.8], chartNote: 'Entry 80.75 · exit 98.30 · your stop 72.00.',
+      { id: 'C1', lane: 'today', glyph: 'g g-none', name: 'NIFTY 13th w OCT 25050 PE', sym: 'NIFTY26O1325050PE', sub: 'MIS · closed 10:12 · held 41 min · T1 first', metric: '+1.90 trade R', tone: 'up', chip: 'KEPT RULES', chipCls: 'tag t-ok', linked: false,
+        kind: 'Closed today · MIS · personal', why: 'This trade closed today. Its review checks your own rules against the fills.',
+        terms: ['rmult', 'charges', 'mae'], chartWhat: 'entry to exit', series: [80.75, 98.3, 1.8], chartNote: 'Entry 80.75 · exit 98.30 · stop at entry 72.00.',
         events: [['10:12', 'Fill SELL 98.30 x 65 · closed'], ['10:05', 'Target 1 reached'], ['09:31', 'Fill BUY 80.75 x 65']],
         charges: [['Brokerage', '₹40.00 (2 orders)'], ['STT 0.15% (sell)', '₹9.58'], ['Exchange 0.03553%', '₹4.14'], ['SEBI', '₹0.01'], ['Stamp (buy)', '₹0.16'], ['GST 18%', '₹7.95'], ['Total', '₹61.84']],
         steps: [
           ['alert', 'The alert that led to it', 'na', 'NONE', [], 'Personal trade.'],
-          ['idea', 'Idea', 'na', 'N/A', [], ''],
-          ['risk', 'Risk and size', 'done', '', [['Stop', '72.00 · your stop'], ['Risk at stop', '₹568.75 (8.75 x 65) = 0.09 R'], ['Lots by risk / by capital cap', '10 / 2 (1 lot = ₹5,249) · held 1']]],
+          ['idea', 'MIA rule levels at entry (not an idea)', 'done', 'RULE LEVELS', [['Rule stop', '72.00 · -8.75 pts · -₹568.75/lot'], ['T1', '97.00 · +16.25 pts · +₹1,056/lot']]],
+          ['risk', 'Risk and size', 'done', '', [['Stop recorded at entry', '72.00 · MIA rule stop (R uses this)'], ['Risk at stop', '₹568.75 (8.75 x 65) = 0.09 R (acct)'], ['Lots that fit at entry', '2 (risk 9 · cash 54 · cap 2) · held 1']]],
           ['dec', 'Approval', 'na', 'N/A', [], ''],
-          ['trade', 'My trade (Kite fills)', 'done', 'CLOSED', [['Entry / exit', '80.75 / 98.30 · +17.55 pts'], ['Gross', '+₹1,140.75', 'c-up'], ['Charges', '₹61.84 (0.07R)'], ['Net', '+₹1,078.91 · +1.9 R', 'c-up']], '', { fills: [['09:31:12', 'BUY', '65', '80.75'], ['10:12:40', 'SELL', '65', '98.30']] }],
-          ['out', 'Outcome and what to learn', 'done', 'T1 FIRST', [['Result', '+2.0 R net'], ['MAE / MFE', '-0.3 R / +2.2 R']], 'From your own rules and fills, not advice.', { review: [['Stop set at entry', 'yes', 'c-ok'], ['Entry inside 09:30-14:45', 'yes · 09:31', 'c-ok'], ['Exited at or before the stop', 'not needed', 'c-ok'], ['Exit before 15:15', 'yes · 10:12', 'c-ok'], ['Alert vs your entry', 'no MIA alert'], ['To learn', 'Nothing broken. 0.2 R given back after T1.']] }]
+          ['trade', 'My trade (Kite fills)', 'done', 'CLOSED', [['Entry / exit', '80.75 / 98.30 · +17.55 pts'], ['Gross', '+₹1,140.75 · +2.01 trade R', 'c-up'], ['Charges', '₹61.84 = 0.11 trade R = 0.01 R (acct)'], ['Net', '+₹1,078.91 · +1.90 trade R', 'c-up']], '', { fills: [['09:31:12', 'BUY', '65', '80.75'], ['10:12:40', 'SELL', '65', '98.30']] }],
+          ['out', 'Outcome and what to learn', 'done', 'T1 FIRST', [['Result', '+2.01 trade R gross · +1.90 net'], ['MAE / MFE', '-0.3 / +2.2 trade R'], ['After your exit', 'premium high 101.20 by 10:40']], 'From your own rules and fills, not advice.', { review: [['Stop set at entry', 'yes', 'c-ok'], ['Entry inside 09:30-14:45', 'yes · 09:31', 'c-ok'], ['Exited at or before the stop', 'not needed', 'c-ok'], ['Exit before 15:15', 'yes · 10:12', 'c-ok'], ['Alert vs your entry', 'no MIA alert'], ['To learn', 'Nothing broken. 0.2 trade R given back after the MFE.']] }]
         ] },
-      { id: 'C2', lane: 'today', glyph: 'g g-bad', name: 'NIFTY 13th w OCT 25150 CE', sub: 'closed 09:52 · held 8 min · stop first', metric: '-1.3 R', tone: 'down', chip: 'RULE BROKEN', chipCls: 'tag t-crit', linked: true,
-        kind: 'Closed today · linked to MIA idea I-0401', why: 'This trade closed today with two of your rules broken: the entry chased the premium and the exit came after the stop.',
+      { id: 'C2', lane: 'today', glyph: 'g g-bad', name: 'NIFTY 13th w OCT 25150 CE', sym: 'NIFTY26O1325150CE', sub: 'MIS · closed 09:52 · held 8 min · stop first', metric: '-1.36 trade R', tone: 'down', chip: 'RULE BROKEN', chipCls: 'tag t-crit', linked: true,
+        kind: 'Closed today · MIS · linked to MIA idea I-0401', why: 'This trade closed today with two of your rules broken: the fill chased the idea entry by 11.8% and the exit came 4.80 below the stop.',
         terms: ['chase', 'rmult', 'stop', 'charges'], chartWhat: 'entry to exit', series: [92.6, 71.8, 2], chartNote: 'Rule stop 76.60 · exit 71.80.',
-        events: [['09:52', 'Fill SELL 71.80 x 65 · closed'], ['09:49', 'Rule stop reached · 76.60'], ['09:44', 'Fill BUY 92.60 x 65'], ['09:41', 'MIA alert: idea I-0401']],
+        events: [['09:52', 'Fill SELL 71.80 x 65 · closed (3 min after the stop)'], ['09:49', 'Rule stop reached · 76.60'], ['09:44', 'Fill BUY 92.60 x 65'], ['09:41', 'MIA alert: idea I-0401']],
         charges: [['Brokerage', '₹40.00 (2 orders)'], ['STT 0.15% (sell)', '₹7.00'], ['Exchange 0.03553%', '₹3.80'], ['SEBI', '₹0.01'], ['Stamp (buy)', '₹0.18'], ['GST 18%', '₹7.88'], ['Total', '₹58.87']],
         steps: [
-          ['alert', 'The alert that led to it', 'bad', 'I-0401', [['MIA alert', '09:41 · idea to approve'], ['Your fill', '09:44 (+3 min)'], ['Premium at alert / fill', '82.80 / 92.60 (+11.8%)', 'c-crit'], ['Chase limit 10%', 'exceeded', 'c-crit']], 'Open the case file to see the alert and its evidence.'],
-          ['idea', 'Idea', 'done', 'RULE MATCH', [['Setup', 'Opening-range breakout · BUY CE'], ['Entry condition', 'premium above 82.80 (stop-limit)']]],
-          ['risk', 'Risk and size', 'done', '', [['Stop', '76.60 · MIA rule stop'], ['Risk at stop (your fill)', '₹1,040 (16.00 x 65) = 0.17 R'], ['Lots by risk / by capital cap', '5 / 1 (1 lot = ₹6,019)']]],
+          ['alert', 'The alert that led to it', 'bad', 'I-0401', [['MIA alert', '09:41 · idea to approve'], ['Your fill', '09:44 (+3 min)'], ['Idea entry / your fill', '82.80 / 92.60 (+11.8%; chase limit 10%)', 'c-crit'], ['Slippage', '+9.80 pts = ₹637/lot = 0.11 R (acct)', 'c-crit'], ['Risk at stop: idea / your fill', '6.20 → 16.00 pts (₹403 → ₹1,040), 2.6x', 'c-crit']], 'Open the case file to see the alert and its evidence.'],
+          ['idea', 'Idea', 'done', 'RULE MATCH', [['Setup', 'Opening-range breakout · BUY CE'], ['Entry condition', 'trigger 82.80, limit 83.80 (stop-limit)']]],
+          ['risk', 'Risk and size', 'done', '', [['Stop recorded at entry', '76.60 · MIA rule stop (R uses this)'], ['Risk at stop (your fill)', '₹1,040 (16.00 x 65) = 0.17 R (acct)'], ['Lots that fit at your fill', '1 (risk 5 · cash 47 · cap 1)']]],
           ['dec', 'Approval', 'done', 'APPROVED', [['By you', '09:42 · recorded only']]],
-          ['trade', 'My trade (Kite fills)', 'done', 'CLOSED', [['Entry / exit', '92.60 / 71.80 · -20.80 pts'], ['Gross', '-₹1,352.00', 'c-down'], ['Charges', '₹58.87'], ['Net', '-₹1,410.87 · -1.36 R', 'c-down']], '', { fills: [['09:44:02', 'BUY', '65', '92.60'], ['09:52:18', 'SELL', '65', '71.80']] }],
-          ['out', 'Outcome and what to learn', 'bad', 'STOP FIRST', [['Result', '-1.3 R net'], ['MAE / MFE', '-1.4 R / +0.1 R']], 'From your own rules and fills, not advice.', { review: [['Stop set at entry', 'yes · rule stop', 'c-ok'], ['Entry inside 09:30-14:45', 'yes · 09:44', 'c-ok'], ['Entry vs chase limit (10%)', '+11.8% · broken', 'c-crit'], ['Exited at or before the stop', 'no · 4.80 past the stop', 'c-crit'], ['Alert vs your entry', '+3 min'], ['To learn', 'Two rules broken: chase limit and stop. The exit past the stop cost 0.3 R more than the plan.']] }]
+          ['trade', 'My trade (Kite fills)', 'done', 'CLOSED', [['Entry / exit', '92.60 / 71.80 · -20.80 pts'], ['Gross', '-₹1,352.00 · -1.30 trade R', 'c-down'], ['Charges', '₹58.87 = 0.06 trade R'], ['Net', '-₹1,410.87 · -1.36 trade R', 'c-down'], ['Exit slip', '4.80 pts past the stop = ₹312 = 0.30 trade R · exit 3 min after the stop was reached', 'c-crit']], '', { fills: [['09:44:02', 'BUY', '65', '92.60'], ['09:52:18', 'SELL', '65', '71.80']] }],
+          ['out', 'Outcome and what to learn', 'bad', 'STOP FIRST', [['Result', '-1.30 trade R gross · -1.36 net'], ['MAE / MFE', '-1.4 / +0.1 trade R']], 'From your own rules and fills, not advice.', { review: [['Stop set at entry', 'yes · rule stop', 'c-ok'], ['Entry inside 09:30-14:45', 'yes · 09:44', 'c-ok'], ['Fill vs chase limit (10%)', '+11.8% · broken · risk per lot 2.6x', 'c-crit'], ['Exited at or before the stop', 'no · 4.80 pts past (₹312)', 'c-crit'], ['Alert → fill', '3 min'], ['To learn', 'Two rules broken: the chased fill raised the risk per lot 2.6x, and the slip past the stop cost 0.30 trade R.']] }]
         ] },
-      { id: 'E1', lane: 'earlier', glyph: 'g g-none', name: 'BANKNIFTY OCT 56000 PE', sub: '06 Oct · closed 13:05 · neither', metric: '-0.4 R', tone: 'down', chip: 'KEPT RULES', chipCls: 'tag t-ok', linked: false,
-        kind: 'Closed 06 Oct · personal', why: 'An earlier closed trade in the selected range.', terms: ['rmult'], chartWhat: 'entry to exit', series: [210, 199, 3], chartNote: '06 Oct.',
-        events: [['13:05', 'Closed by you'], ['12:20', 'Opened']], charges: [['Total', '₹56.40']],
-        steps: [['alert', 'The alert that led to it', 'na', 'NONE', [], ''], ['idea', 'Idea', 'na', 'N/A', [], ''], ['risk', 'Risk and size', 'done', '', [['Stop', '182.00 · your stop']]], ['dec', 'Approval', 'na', 'N/A', [], ''],
-          ['trade', 'My trade (Kite fills)', 'done', 'CLOSED', [['Net', '-₹386.40', 'c-down']], ''], ['out', 'Outcome and what to learn', 'done', 'NEITHER', [['Result', '-0.4 R']], '', { review: [['Rules', 'all kept', 'c-ok'], ['To learn', 'Closed before T1 or stop by choice; nothing broken.']] }]] },
-      { id: 'E2', lane: 'earlier', glyph: 'g g-none', name: 'NIFTY 6th w OCT 24900 CE', sub: '03 Oct · closed 11:40 · no stop recorded', metric: 'R ?', tone: 'flat', chip: 'NO STOP', chipCls: 'tag t-act', linked: false,
-        kind: 'Closed 03 Oct · personal', why: 'Its R is unknown: no stop was recorded while it was open (it opened and closed between two Tracker reads).', terms: ['rmult', 'stop'], chartWhat: 'entry to exit', series: [88, 96, 2], chartNote: '03 Oct.',
+      { id: 'E1', lane: 'earlier', glyph: 'g g-none', name: 'BANKNIFTY OCT 56000 PE', sym: 'BANKNIFTY26OCT56000PE', sub: 'Tue 06 Oct · partial exit · 2 lots → 0', metric: '-0.01 trade R', tone: 'down', chip: 'PARTIAL EXIT', chipCls: 'tag t-info', linked: false,
+        kind: 'Closed 06 Oct · MIS · personal · two exits', why: 'An earlier trade closed in two parts: 1 of 2 lots at 224.00, the other at 199.00. The third order adds ₹20 brokerage + GST.',
+        terms: ['rmult', 'charges'], chartWhat: 'entry to exits', series: [210, 199, 3], chartNote: 'Entry 210.00 · exits 224.00 and 199.00 · rule stop 196.00.',
+        events: [['13:05', 'Fill SELL 199.00 x 30 · closed'], ['12:48', 'Fill SELL 224.00 x 30 · partial exit, 1 of 2 lots'], ['12:20', 'Fill BUY 210.00 x 60']], charges: [['Brokerage', '₹60.00 (3 orders)'], ['STT 0.15% (sells)', '₹19.04'], ['Exchange 0.03553%', '₹8.99'], ['SEBI', '₹0.03'], ['Stamp (buy)', '₹0.38'], ['GST 18%', '₹12.42'], ['Total', '₹100.86']],
+        steps: [['alert', 'The alert that led to it', 'na', 'NONE', [], ''], ['idea', 'MIA rule levels at entry (not an idea)', 'done', 'RULE LEVELS', [['Rule stop', '196.00 · -14.00 pts · -₹420/lot']]],
+          ['risk', 'Risk and size', 'done', '', [['Stop recorded at entry', '196.00 · R uses this'], ['Risk at stop', '₹840 (14.00 x 60) = 0.14 R (acct)']]], ['dec', 'Approval', 'na', 'N/A', [], ''],
+          ['trade', 'My trade (Kite fills)', 'done', 'CLOSED', [['While open', 'after 12:48: held 1 of 2 lots · realised +₹420.00 gross on 1 lot · open lot +₹420.00 gross at 224.00'], ['Exits', '224.00 x 30 (+14.00) · 199.00 x 30 (-11.00)'], ['Gross', '+₹90.00 · +0.11 trade R'], ['Charges', '₹100.86 (3 orders)'], ['Net', '-₹10.86 · -0.01 trade R', 'c-down']], '', { fills: [['12:20:05', 'BUY', '60', '210.00'], ['12:48:31', 'SELL', '30', '224.00'], ['13:05:10', 'SELL', '30', '199.00']] }],
+          ['out', 'Outcome and what to learn', 'done', 'NEITHER', [['Result', '+0.11 trade R gross · -0.01 net']], 'From your own rules and fills, not advice.', { review: [['Rules', 'all kept', 'c-ok'], ['Partial exit', 'the third order turned +₹90 gross into -₹10.86 net'], ['To learn', 'Nothing broken. On 2 lots, a split exit costs one more order (₹20 + GST).']] }]] },
+      { id: 'E2', lane: 'earlier', glyph: 'g g-none', name: 'NIFTY 6th w OCT 24900 CE', sym: 'NIFTY26O0624900CE', sub: 'Thu 01 Oct · closed 11:40 · no stop recorded', metric: 'trade R ?', tone: 'flat', chip: 'NO STOP', chipCls: 'tag t-act', linked: false,
+        kind: 'Closed 01 Oct · MIS · personal', why: 'Its trade R is unknown: no stop was recorded while it was open (it opened and closed between two Tracker reads).', terms: ['rmult', 'stop'], chartWhat: 'entry to exit', series: [88, 96, 2], chartNote: 'Thu 01 Oct.',
         events: [['11:40', 'Closed'], ['11:36', 'Opened']], charges: [['Total', '₹57.10']],
-        steps: [['alert', 'The alert that led to it', 'na', 'NONE', [], ''], ['idea', 'Idea', 'na', 'N/A', [], ''], ['risk', 'Risk and size', 'warn', 'UNKNOWN', [['Stop', 'none recorded', 'c-act']], 'Opened and closed between two Tracker reads: no levels were requested.'], ['dec', 'Approval', 'na', 'N/A', [], ''],
-          ['trade', 'My trade (Kite fills)', 'done', 'CLOSED', [['Net', '+₹462.90', 'c-up']], ''], ['out', 'Outcome and what to learn', 'warn', 'NO STOP', [['Result', 'R unknown, net +₹462.90']], '', { review: [['Stop set at entry', 'no', 'c-act'], ['To learn', 'Without a stop the trade cannot be measured in R. Set your stop right after the fill.']] }]] }
+        steps: [['alert', 'The alert that led to it', 'na', 'NONE', [], ''], ['idea', 'MIA rule levels', 'warn', 'NONE', [], 'Opened and closed between two Tracker reads: no levels were requested.'], ['risk', 'Risk and size', 'warn', 'UNKNOWN', [['Stop', 'none recorded', 'c-act']], ''], ['dec', 'Approval', 'na', 'N/A', [], ''],
+          ['trade', 'My trade (Kite fills)', 'done', 'CLOSED', [['Net', '+₹462.90', 'c-up']], ''], ['out', 'Outcome and what to learn', 'warn', 'NO STOP', [['Result', 'trade R unknown · net +₹462.90']], '', { review: [['Stop set at entry', 'no', 'c-act'], ['To learn', 'Without a stop the trade cannot be measured in R. Set your stop right after the fill.']] }]] }
     ];
   }
   renderVals() {
@@ -416,14 +417,14 @@ button:focus-visible,a:focus-visible,input:focus-visible{outline:2px solid #f6f0
       var rows = all.filter(function (t) { return t.lane === l[0] && match(t); });
       return { title: l[1], count: String(rows.length), items: rows.map(function (t) {
         var fixed = t.id === 'T3' && st.stopSaved;
-        return { name: t.name, sub: fixed ? '1 lot · 11:20 · your stop 70.00' : t.sub, metric: t.metric, mCls: 'r-metric ' + t.tone, chip: fixed ? 'HOLD' : t.chip, chipCls: fixed ? 'tag t-info' : t.chipCls, glyph: fixed ? 'g g-info' : t.glyph,
+        return { name: t.name, sub: fixed ? 'MIS · 1 lot (65) · 11:20 · your stop 70.00' : t.sub, metric: t.metric, mCls: 'r-metric ' + t.tone, chip: fixed ? 'OPEN · STOP SET' : t.chip, chipCls: fixed ? 'tag t-info' : t.chipCls, glyph: fixed ? 'g g-info' : t.glyph,
           rowCls: 'row' + (t.id === st.sel ? ' is-sel' : ''), current: t.id === st.sel ? 'true' : 'false', pick: function () { put({ sel: t.id, rowWhy: false, stepWhy: '', status: '' }); } };
       }) };
     });
     var t = all.filter(function (x) { return x.id === st.sel; })[0] || all[0];
     var LEARN = { alert: 'If an MIA alert led to this trade, its time and premium are compared with your fill. Entering far past the idea\'s price is chasing.',
       idea: 'The idea the alert proposed: setup, entry condition and the underlying level that makes it wrong.',
-      risk: 'Risk = (entry - stop) x quantity, also shown as account R (1R = ₹6,000 from risk_budget.yaml). Lots that fit = the smaller of the risk count and the capital-cap count. Information only.',
+      risk: 'Risk at the stop includes exit charges and slippage, shown in ₹ and in R (1R from Kite start-of-day cash, T-400). Lots that fit = the smallest of risk, cash and capital cap. Information only.',
       dec: 'If the trade came from an approved idea, your approval time is shown here. Approval never places an order.',
       trade: 'Every figure comes from your Kite fills (FIFO). Gross until the close; net after charges.',
       out: 'The review checks only rules the product can measure from your fills: stop set, entry window, chase limit, exit at the stop, exit before 15:15.' };
@@ -432,7 +433,7 @@ button:focus-visible,a:focus-visible,input:focus-visible{outline:2px solid #f6f0
     var steps = t.steps.map(function (x, i) {
       var extra = x[6] || {};
       var status = x[2], rows = x[4], note = x[5] || '';
-      if (t.id === 'T3' && st.stopSaved && x[0] === 'risk') { status = 'done'; rows = [['Stop', '70.00 · your stop (saved 11:43)'], ['Risk at stop', '₹266.50 (4.10 x 65) = 0.04 R'], ['Lots by risk / by capital cap', '22 / 2 (1 lot = ₹4,817)']]; extra = {}; }
+      if (t.id === 'T3' && st.stopSaved && x[0] === 'risk') { status = 'done'; rows = [['Stop recorded', '70.00 · your stop (saved 11:43; R uses this)'], ['Risk at stop', '₹266.50 (4.10 x 65) = 0.04 R (acct)'], ['Lots that fit at entry', '2 (risk 18 · cash 58 · cap 2)']]; extra = {}; }
       var key = t.id + ':' + x[0];
       return { n: String(i + 1), title: x[1], cls: CLS[status], badge: x[3] || ({ now: 'NOW', warn: 'LOOK', na: 'N/A', done: 'DONE', wait: 'WAITING', bad: 'BROKEN' })[status], badgeCls: BCLS[status], aria: 'Step ' + (i + 1) + ': ' + x[1],
         rows: rows.map(function (r) { return { k: r[0], v: r[1], cls: r[2] || '' }; }), hasRows: rows.length > 0, note: note, hasNote: note.length > 0,
@@ -451,21 +452,35 @@ button:focus-visible,a:focus-visible,input:focus-visible{outline:2px solid #f6f0
       'After a trade closes, step 7 reviews it: rules kept or broken, alert timing against your fill, outcome in R.',
       'Performance shows your results over a period, each figure with its n and interval, and the measured "what to fix".'];
     return {
-      views: [['trades', 'Trades'], ['perf', 'Performance'], ['journal', 'Journal and import']].map(function (v) { return { label: v[1], pressed: st.view === v[0] ? 'true' : 'false', pick: function () { put({ view: v[0] }); } }; }),
+      views: [['trades', 'Trades'], ['perf', 'Performance'], ['journal', 'Journal, import and reconcile']].map(function (v) { return { label: v[1], pressed: st.view === v[0] ? 'true' : 'false', pick: function () { put({ view: v[0] }); } }; }),
       isTrades: st.view === 'trades', isPerf: st.view === 'perf', isJournal: st.view === 'journal',
       periods: [['today', 'Today'], ['week', 'This week'], ['month', 'This month'], ['all', 'All']].map(function (p) { return { label: p[1], pressed: st.period === p[0] ? 'true' : 'false', pick: function () { put({ period: p[0] }); } }; }),
       chartOpen: st.chartOpen, openChart: function () { put({ chartOpen: true }); }, closeChart: function () { put({ chartOpen: false }); },
+      perf: st.period === 'all' ? {
+          coverage: 'All: 64 closed trades · 21 sessions · 08 Sep to 07 Oct · 2 without net P&L · 6 without a stop (trade R unknown)',
+          kpis: [['Net P&L', '+₹4,102', 'up', 'n 62 priced · after charges'], ['Win rate', '52%', '', 'n 62 · interval 40%-64%'], ['Expectancy', '+₹68', 'up', 'per trade · interval -₹120 to +₹250'], ['Average trade R (net)', '+0.08', 'up', 'n 58 with a stop'], ['Max drawdown', '-₹5,880', 'down', '= 0.98 R (acct)'], ['Charges paid', '₹3,946', '', '28% of gross profit']].map(function (k) { return { h: k[0], v: k[1], cls: k[2], s: k[3] }; }),
+          adherence: 'Rule adherence (all): stop at entry 58/64 · entry window 61/64 · fill within chase 19/24 (linked) · exit at or before the stop 42/48 · exit before 15:15 63/64.',
+          equity: [['Thu 01 Oct', '+1,210.00', '+5,733.96', '0'], ['Mon 05 Oct', '+840.00', '+6,573.96', '0'], ['Tue 06 Oct', '-2,140.00', '+4,433.96', '-2,140.00 (0.36 R)'], ['Wed 07 Oct', '-331.96', '+4,102.00', '-2,471.96 (0.41 R)']].map(function (e) { return { d: e[0], net: e[1], cum: e[2], dd: e[3] }; }),
+          buckets: [['below -1', 6], ['-1 to 0', 21], ['0 to 1', 16], ['1 to 2', 11], ['above 2', 4]].map(function (r) { return { b: r[0] + ' trade R', n: String(r[1]) }; }),
+          fixes: [['Exits past the stop', '6 of 48 trades closed below -1.1 trade R (convention, unvalidated) · avg net -₹980 vs +₹160 for the rest (n 42) · impact -₹4,110'], ['Entries in the first minutes', '4 of 64 entries before 09:30 · avg net -₹410 vs +₹80 (n 60) · impact -₹1,960'], ['Bigger entries right after a loss', 'not enough data (need 5 cases, have 2)']].map(function (f) { return { t: f[0], d: f[1] }; }) }
+        : {
+          coverage: 'This month (Oct): 9 closed trades · 4 sessions · 7 with a stop · rates need n 20, so they show the sample instead',
+          kpis: [['Net P&L', '-₹421.96', 'down', 'n 9 · after charges'], ['Win rate', 'needs n 20', 'c-mu', 'have 9'], ['Expectancy', 'needs n 20', 'c-mu', 'have 9'], ['Average trade R (net)', '-0.05', 'down', 'n 7 with a stop · small sample'], ['Max drawdown', '-₹2,471.96', 'down', '= 0.41 R (acct)'], ['Charges paid', '₹540.20', '', '9 trades']].map(function (k) { return { h: k[0], v: k[1], cls: k[2], s: k[3] }; }),
+          adherence: 'Rule adherence (Oct): stop at entry 7/9 · entry window 9/9 · fill within chase 2/3 (linked) · exit at or before the stop 4/5 · exit before 15:15 9/9.',
+          equity: [['Thu 01 Oct', '+1,210.00', '+1,210.00', '0'], ['Mon 05 Oct', '+840.00', '+2,050.00', '0'], ['Tue 06 Oct', '-2,140.00', '-90.00', '-2,140.00 (0.36 R)'], ['Wed 07 Oct', '-331.96', '-421.96', '-2,471.96 (0.41 R)']].map(function (e) { return { d: e[0], net: e[1], cum: e[2], dd: e[3] }; }),
+          buckets: [['below -1', 1], ['-1 to 0', 3], ['0 to 1', 2], ['1 to 2', 1], ['above 2', 0]].map(function (r) { return { b: r[0] + ' trade R', n: String(r[1]) }; }),
+          fixes: [['Not enough data this month', 'Every behaviour check needs its minimum sample; switch the period to All for the measured checks.']].map(function (f) { return { t: f[0], d: f[1] }; }) },
       filters: filters, lanes: lanes,
       learn: st.learn, learnP: st.learn ? 'true' : 'false', learnWord: st.learn ? 'ON' : 'OFF', toggleLearn: function () { put({ learn: !st.learn }); },
       tourOn: st.tour > 0, tourN: String(st.tour), tourText: st.tour ? TOUR[st.tour - 1] : '', tourNextLabel: st.tour >= 5 ? 'Done' : 'Next',
       startTour: function () { put({ tour: 1 }); }, tourNext: function () { put({ tour: st.tour >= 5 ? 0 : st.tour + 1 }); }, tourSkip: function () { put({ tour: 0 }); },
       sync: function () { put({ status: 'Sync requested: the Tracker re-reads Kite positions and fills (read-only).' }); },
       copy: function () { put({ status: 'Copied the Kite symbol · paste it into Kite search. You place any order yourself.' }); },
-      saveStop: function () { put({ stopSaved: true, status: 'Your stop 70.00 is recorded for risk, R and the outcome. No order was placed.' }); },
+      saveStop: function () { put({ stopSaved: true, status: 'Your stop 70.00 is recorded for risk, R and the stop alerts. No order was placed.' }); },
       hasStatus: st.status.length > 0, statusText: st.status,
       rowWhy: st.rowWhy, rowWhyP: st.rowWhy ? 'true' : 'false', toggleRowWhy: function () { put({ rowWhy: !st.rowWhy }); },
       hasTerm: Boolean(tg), term: tg ? { title: tg[0], plain: tg[1], product: tg[2], source: tg[3] } : { title: '', plain: '', product: '', source: '' }, closeTerm: function () { put({ term: '' }); },
-      t: { name: t.name, kind: t.kind, chip: t.id === 'T3' && st.stopSaved ? 'HOLD' : t.chip, chipCls: t.chipCls, linked: t.linked, why: t.why, chartWhat: t.chartWhat,
+      t: { name: t.name, kind: t.kind, chip: t.id === 'T3' && st.stopSaved ? 'OPEN · STOP SET' : t.chip, chipCls: t.chipCls, linked: t.linked, why: t.why, chartWhat: t.chartWhat,
         points: this.pts(t.series[0], t.series[1], 30, t.series[2], t.name.length), chartAria: 'Price path of ' + t.name, chartNote: t.chartNote,
         terms: t.terms.map(function (k) { return { label: G[k][0], open: function () { put({ term: k }); } }; }),
         events: t.events.map(function (e) { return { t: e[0], x: e[1] }; }), charges: t.charges.map(function (c) { return { k: c[0], v: c[1] }; }), steps: steps }

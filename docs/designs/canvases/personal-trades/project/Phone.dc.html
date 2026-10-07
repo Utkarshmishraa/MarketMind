@@ -47,13 +47,13 @@ button:focus-visible{outline:2px solid #f6f0a0;outline-offset:2px}
 <div class="app">
   <header class="top">
     <div class="l1"><b>Personal trades</b><span class="num">11:42 IST</span></div>
-    <div class="ks"><div><span>Net today</span><b class="down">-₹331.96</b></div><div><span>Open P&amp;L</span><b class="up">+₹357.00</b></div><div><span>Trades</span><b>5</b></div></div>
+    <div class="ks"><div><span>Realised today</span><b class="down">-₹331.96</b></div><div><span>Open P&amp;L</span><b class="up">+₹356.75</b></div><div><span>No stop</span><b class="c-act">1</b></div></div>
     <div class="pills"><span class="pill">Fills 4 s</span><span class="pill">Read-only (LAN)</span><span class="pill demo">DEMO DATA</span></div>
   </header>
   <sc-if value="{{isList}}" hint-placeholder-val="{{true}}">
     <div class="tabs" role="group" aria-label="Section"><sc-for list="{{tabs}}" as="t" hint-placeholder-count="3"><button type="button" aria-pressed="{{t.pressed}}" onClick="{{t.pick}}">{{t.label}}</button></sc-for></div>
     <sc-if value="{{isPerf}}" hint-placeholder-val="{{false}}">
-      <div class="list perf"><div><span>Net this month<small>n 21 priced · after charges</small></span><b class="num up">+₹4,212</b></div><div><span>Average R<small>n 17 with a stop · 4 R unknown</small></span><b class="num up">+0.18 R</b></div><div><span>Win rate<small>interval 32%-72%</small></span><b class="num">52%</b></div><div><span>Max drawdown</span><b class="num down">-₹2,940</b></div><div><span>What to fix<small>Exits past the stop · 3 of 17 · impact -₹4,110</small></span><b class="num">1</b></div></div>
+      <div class="list perf"><div><span>Net this month<small>n 9 · after charges</small></span><b class="num down">-₹421.96</b></div><div><span>Average trade R (net)<small>n 7 with a stop · small sample</small></span><b class="num down">-0.05</b></div><div><span>Win rate<small>needs n 20 (have 9)</small></span><b class="num">—</b></div><div><span>Max drawdown</span><b class="num down">-₹2,471.96 = 0.41 R</b></div><div><span>What to fix<small>needs its minimum sample this month</small></span><b class="num">—</b></div></div>
     </sc-if>
     <sc-if value="{{isCards}}" hint-placeholder-val="{{true}}">
       <div class="list"><sc-for list="{{cards}}" as="c" hint-placeholder-count="3">
@@ -68,34 +68,34 @@ button:focus-visible{outline:2px solid #f6f0a0;outline-offset:2px}
       <sc-for list="{{d.steps}}" as="s" hint-placeholder-count="3">
         <section class="step"><h3>{{s.t}}<span class="{{s.chipCls}}">{{s.chip}}</span></h3><div class="kv"><sc-for list="{{s.rows}}" as="r" hint-placeholder-count="3"><div><span>{{r.k}}</span><span class="{{r.cls}}">{{r.v}}</span></div></sc-for></div></section>
       </sc-for>
-      <div class="ro">Read-only over Wi-Fi: set your stop or add notes on the desk PC. Charts open there on request.</div>
+      <button type="button" class="back" style="margin-top:12px" onClick="{{copy}}">Copy {{d.sym}}</button><sc-if value="{{copied}}" hint-placeholder-val="{{false}}"><p class="note" role="status">Copied. You place any order in Kite yourself.</p></sc-if><div class="ro">Read-only over Wi-Fi: set your stop or add notes on the desk PC. Copy works (the clipboard is not a write). Charts open on the PC.</div>
     </div>
   </sc-if>
   <div class="foot">DEMO DATA · read-only towards the broker · limits are advisory</div>
 </div>
 </x-dc><script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":390,"height":844}}'>class Component extends DCLogic {
-  constructor(props) { super(props); this.state = { tab: 'open', open: '' }; }
+  constructor(props) { super(props); this.state = { tab: 'open', open: '', copied: false }; }
   renderVals() {
     var self = this, st = this.state;
     var rows = [
-      { id: 'T1', tab: 'open', name: 'BANKNIFTY OCT 56500 PE', chip: 'STOP REACHED', cc: 'chip t-crit', left: 'LTP 182.40 · 3 s', big: '-₹693 · -1.07R', tone: 'down', sub: 'stop 184.00 · from idea I-0412', kind: 'Open · linked to MIA idea I-0412',
-        steps: [['Alert that led to it', 't-ok', 'I-0412', [['Alert / your fill', '10:51 / 10:58'], ['Premium move', '+2.4% · within 10%', 'c-ok']]], ['Risk', 't-ok', '1R ₹645', [['Stop', '184.00 · rule']]], ['My trade', 't-crit', 'OPEN', [['Fill', '205.50 x 30'], ['Open P&L', '-₹693 gross', 'c-crit']]]] },
-      { id: 'T2', tab: 'open', name: 'NIFTY 13th w OCT 25200 CE', chip: 'EARLY EXIT', cc: 'chip t-act', left: 'LTP 131.60 · 3 s', big: '+₹871 · +0.94R', tone: 'up', sub: 'your stop 104.00 · personal', kind: 'Open · personal',
-        steps: [['Early-exit warning', 't-act', 'LOOK', [['Cause', 'VWAP lost · 11:35 bar'], ['Meaning', 'review, not a stop']]], ['My trade', 't-ok', 'OPEN', [['Fill', '118.20 x 65'], ['Open P&L', '+₹871 gross']]]] },
-      { id: 'T3', tab: 'open', name: 'NIFTY 13th w OCT 25100 PE', chip: 'NO STOP', cc: 'chip t-act', left: 'LTP 76.85 · 3 s', big: '+₹179 · R ?', tone: 'up', sub: 'no stop set: R cannot be measured', kind: 'Open · personal',
+      { id: 'T1', sym: 'BANKNIFTY26OCT56500PE', tab: 'open', name: 'BANKNIFTY OCT 56500 PE', chip: 'STOP REACHED', cc: 'chip t-crit', left: 'LTP 182.40 · 3 s', big: '-₹693 · -1.07 trade R', tone: 'down', sub: 'stop 184.00 · from idea I-0412', kind: 'Open · linked to MIA idea I-0412',
+        steps: [['Alert that led to it', 't-ok', 'I-0412', [['Alert / your fill', '10:51 / 10:58'], ['Premium move', '+2.4% · within 10%', 'c-ok']]], ['Risk', 't-ok', '0.11 R (acct)', [['Stop at entry', '184.00 · rule'], ['Risk at stop', '₹645 = 0.11 R (acct)'], ['Past the stop', '1.60 pts · ₹48 · since 11:41', 'c-crit']]], ['My trade', 't-crit', 'OPEN', [['Fill', '205.50 x 30'], ['Open P&L', '-₹693 gross', 'c-crit']]]] },
+      { id: 'T2', sym: 'NIFTY26O1325200CE', tab: 'open', name: 'NIFTY 13th w OCT 25200 CE', chip: 'EARLY EXIT', cc: 'chip t-act', left: 'LTP 131.60 · 3 s', big: '+₹871 · +1.31 trade R', tone: 'up', sub: 'MIS · stop at entry 108.00 · now 104.00 · personal', kind: 'Open · personal',
+        steps: [['Early-exit warning', 't-act', 'LOOK', [['Cause', 'NIFTY FUT VWAP lost · 11:35 bar'], ['Meaning', 'review, not a stop']]], ['My trade', 't-ok', 'OPEN', [['Fill', '118.20 x 65'], ['Open P&L', '+₹871 gross']]]] },
+      { id: 'T3', sym: 'NIFTY26O1325100PE', tab: 'open', name: 'NIFTY 13th w OCT 25100 PE', chip: 'NO STOP', cc: 'chip t-act', left: 'LTP 76.85 · 3 s', big: '+₹178.75 · trade R ?', tone: 'up', sub: 'MIS · no stop set: no stop alert can fire', kind: 'Open · personal',
         steps: [['Risk', 't-act', 'UNKNOWN', [['Stop', 'not set', 'c-act']]], ['My trade', 't-ok', 'OPEN', [['Fill', '74.10 x 65']]]] },
-      { id: 'C2', tab: 'closed', name: 'NIFTY 13th w OCT 25150 CE', chip: 'RULE BROKEN', cc: 'chip t-crit', left: 'closed 09:52', big: '-1.3 R', tone: 'down', sub: 'net -₹1,410.87 · chased +11.8% · exit past stop', kind: 'Closed today · from idea I-0401',
-        steps: [['What happened', 't-crit', 'STOP FIRST', [['Net', '-₹1,410.87 · -1.36 R', 'c-crit'], ['Charges', '₹58.87']]], ['What to learn', 't-crit', '2 RULES', [['Chase limit 10%', '+11.8% · broken', 'c-crit'], ['Exit at the stop', '4.80 pts past', 'c-crit']]]] },
-      { id: 'C1', tab: 'closed', name: 'NIFTY 13th w OCT 25050 PE', chip: 'KEPT RULES', cc: 'chip t-ok', left: 'closed 10:12', big: '+2.0 R', tone: 'up', sub: 'net +₹1,078.91 · T1 first', kind: 'Closed today · personal',
-        steps: [['What happened', 't-ok', 'T1 FIRST', [['Net', '+₹1,078.91 · +1.9 R', 'c-ok'], ['MAE / MFE', '-0.3 R / +2.2 R']]], ['What to learn', 't-ok', 'NONE', [['Rules', 'all kept', 'c-ok']]]] }
+      { id: 'C2', sym: 'NIFTY26O1325150CE', tab: 'closed', name: 'NIFTY 13th w OCT 25150 CE', chip: 'RULE BROKEN', cc: 'chip t-crit', left: 'closed 09:52', big: '-1.36 trade R', tone: 'down', sub: 'net -₹1,410.87 · chased +11.8% · exit past stop', kind: 'Closed today · from idea I-0401',
+        steps: [['What happened', 't-crit', 'STOP FIRST', [['Net', '-₹1,410.87 · -1.36 trade R', 'c-crit'], ['Charges', '₹58.87']]], ['What to learn', 't-crit', '2 RULES', [['Idea entry / fill', '82.80 / 92.60 (+11.8%)', 'c-crit'], ['Risk per lot', '₹403 → ₹1,040 (2.6x)', 'c-crit'], ['Exit at the stop', '4.80 pts past = ₹312', 'c-crit']]]] },
+      { id: 'C1', sym: 'NIFTY26O1325050PE', tab: 'closed', name: 'NIFTY 13th w OCT 25050 PE', chip: 'KEPT RULES', cc: 'chip t-ok', left: 'closed 10:12', big: '+1.90 trade R', tone: 'up', sub: 'net +₹1,078.91 · T1 first', kind: 'Closed today · personal',
+        steps: [['What happened', 't-ok', 'T1 FIRST', [['Net', '+₹1,078.91 · +1.90 trade R', 'c-ok'], ['MAE / MFE', '-0.3 / +2.2 trade R']]], ['What to learn', 't-ok', 'NONE', [['Rules', 'all kept', 'c-ok']]]] }
     ];
     var d = rows.filter(function (r) { return r.id === st.open; })[0];
     return {
       isList: !d, isDetail: Boolean(d), isPerf: st.tab === 'perf', isCards: st.tab !== 'perf',
       tabs: [['open', 'Open 3'], ['closed', 'Closed 2'], ['perf', 'Results']].map(function (t) { return { label: t[1], pressed: st.tab === t[0] ? 'true' : 'false', pick: function () { self.setState({ tab: t[0] }); } }; }),
       cards: rows.filter(function (r) { return r.tab === st.tab; }).map(function (r) { return { name: r.name, chip: r.chip, chipCls: r.cc, left: r.left, big: r.big, bigCls: 'num big ' + r.tone, sub: r.sub, open: function () { self.setState({ open: r.id }); } }; }),
-      close: function () { self.setState({ open: '' }); },
-      d: d ? { name: d.name, kind: d.kind, steps: d.steps.map(function (s) { return { t: s[0], chipCls: 'chip ' + s[1], chip: s[2], rows: s[3].map(function (x) { return { k: x[0], v: x[1], cls: x[2] || '' }; }) }; }) } : { name: '', kind: '', steps: [] }
+      close: function () { self.setState({ open: '', copied: false }); }, copied: st.copied, copy: function () { self.setState({ copied: true }); },
+      d: d ? { sym: d.sym || '', name: d.name, kind: d.kind, steps: d.steps.map(function (s) { return { t: s[0], chipCls: 'chip ' + s[1], chip: s[2], rows: s[3].map(function (x) { return { k: x[0], v: x[1], cls: x[2] || '' }; }) }; }) } : { sym: '', name: '', kind: '', steps: [] }
     };
   }
 }</script></body></html>

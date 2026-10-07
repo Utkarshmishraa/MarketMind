@@ -1,6 +1,8 @@
 # T-392: Market insight redesign, "context first, then questions"
 
-Date: 8 Oct 2026. Author: Claude design agent. Status: **PROPOSAL** for the user's sign-off on the UX design page.
+Date: 8 Oct 2026. Author: Claude design agent. Status: **PROPOSAL, revised after the independent trader review**
+(`docs/reviews/2026-10/ux-T-392-trader-review.md`, SHIP WITH CHANGES; every must-fix applied, see section 16. Where
+this section and older text below disagree, section 16 wins).
 Docs only. Canvas: `docs/designs/canvases/market-insight/` (`canvas.json`, `Main`, `Phone`, `States`, `Teaching`
 `.dc.html`). All figures are **DEMO data**; the internal arithmetic is checked in section 6.
 
@@ -13,19 +15,19 @@ number is Kite-derived and never counts as independent confirmation of Kite. Dec
 ## 0. Summary
 
 1. **Context first.** One band answers "what is the market doing near the money right now". It shows spot and expiry
-   (ATM, step, trading days), PCR **by named window** (ATM ±2 corridor and all quoted ATM ±20), OI walls with their
-   distance in points, build-up near the money, the **agreement index ("not a probability")**, VIX as volatility
+   (ATM, step, trading days), PCR **by named window** (ATM ±2 corridor and recorded ATM ±20 window), OI walls with their
+   distance in points, build-up near the money, the **flow and rule agreement indexes ("not a probability", named separately)**, VIX as volatility
    context only (D-005), and the data state (source, Kite age, "Kite-derived").
 2. **Then questions, not tabs.** Twelve tabs become five questions plus a Reference corner:
-   - Where are support and resistance?
+   - Where is open interest concentrated?
    - Who is building positions?
-   - Is this option liquid and fair?
+   - Is this option liquid, and what does it cost?
    - What do the rules read?
    - How is the index moving?
 3. Each question opens with a **factual answer card** (one or two sentences, with source and age, "why these
    readings?", and glossary terms), then the detail panels taken from the old tabs, each labelled "from <old tab>".
 4. **Charts are reference only**: on-demand drawers, except where the chart is the answer. That is the index chart in
-   "How is the index moving?" and the strike OI bars in "Where are support and resistance?".
+   "How is the index moving?" and the strike OI bars in "Where is open interest concentrated?".
 5. **The same context feeds the Orchestrator case file**: one context summary per underlying, built once. The desk's
    "Market context" card is a subset of it with a deep link back to the right question and strike.
 
@@ -69,7 +71,7 @@ Market insight
 ├─ Context band (selected index), each card with "why?":
 │     Spot · expiry │ PCR by window │ OI walls │ Build-up ATM ±2 │ Agreement index │ Volatility · data
 ├─ Questions (left rail; a top row of chips on the phone)
-│  Q1 Where are support and resistance?   Q2 Who is building positions?   Q3 Is this option liquid and fair?
+│  Q1 Where is open interest concentrated?   Q2 Who is building positions?   Q3 Is this option liquid, and what does it cost?
 │  Q4 What do the rules read?             Q5 How is the index moving?     Reference: original paper bot
 └─ Question view: answer card → detail panels ("from <old tab>") → on-demand chart drawers
 ```
@@ -88,7 +90,7 @@ Market insight
 │ 25,184.30 ▲0.42│ 0.80 · 0.94      │ 25,000 / 25,300  │ CE LB · PE SB   │ 64 / 100     │ VIX 12.84           │
 │ ATM 25,200 · 4d│ ATM±2 · all ATM±20│ -184 / +116 pts │ 25,150-25,250   │ not a prob.  │ context only · 4 s  │
 ├─────────────────────┬────────────────────────────────────────────────────────────────────────────────────┤
-│ ASK A QUESTION      │ Where are support and resistance?                        [why these readings?]     │
+│ ASK A QUESTION      │ Where is open interest concentrated?                        [why these readings?]     │
 │▸Support/resistance  │ Put OI is largest at 25,000 and call OI at 25,300: a 300-point range, spot 116    │
 │ Who is building?    │ points under the call wall. Max pain 25,150.        NIFTY · KITE_LIVE 4 s          │
 │ Liquid and fair?    ├──────────────────────────────────────┬─────────────────────────────────────────────┤
@@ -119,9 +121,9 @@ Read-only; nothing to write.
 
 | Question | Answer card (facts) | Panels shown | On demand (drawer) |
 |---|---|---|---|
-| Q1 Where are support and resistance? | the walls with OI and the distance in points, the range between them, max pain ("a reading, not a target"), near-wall flag (`market_context.yaml walls.near_wall_pct` 0.3%) | strike OI bars ATM ±4 (**the answer, shown**); walls, max pain, ATM straddle | intraday OI timeline (ATM ±20) |
+| Q1 Where is open interest concentrated? | the walls with OI and the distance in points, the range between them, max pain ("a reading, not a target"), near-wall flag (`market_context.yaml walls.near_wall_pct` 0.3%) | strike OI bars ATM ±4 (**the answer, shown**); walls, max pain, ATM straddle | intraday OI timeline (ATM ±20) |
 | Q2 Who is building positions? | build-up classes at the strikes nearest spot, CE and PE, "consistent with, not proof" | the ATM ±2 build-up table (CE OI, ΔOI, LTP, class \| strike \| PE class, LTP, ΔOI, OI, strike PCR); OI-change premium flow (net, PE/CE short-build-up premium, flow agreement index) | strike build-up lab quadrant (with play); Smart OI trends (OHLC + Smart OI flow + volume) |
-| Q3 Is this option liquid and fair? | for the chosen strike: premium with age, volume and OI **in lots**, IV, IV percentile ("n/a until 20 sessions", T-320), cost of 1 lot, the gate floors met or not, expiry with trading days and the theta note | the strike picker ATM ±2 for CE and PE; liquidity and fairness card; "bid-ask is not in the Insight feed; the Orchestrator gate reads it from the live quote" | price vs OI for the strike (CE/PE price, straddle + strike PCR, OI, OI change); 5-minute option chart with OTT and ADX/DMI |
+| Q3 Is this option liquid, and what does it cost? | for the chosen strike: premium with age, volume and OI **in lots**, IV, IV percentile ("n/a until 20 sessions", T-320), cost of 1 lot, the gate floors met or not, expiry with trading days and the theta note | the strike picker ATM ±2 for CE and PE; liquidity and fairness card; "bid-ask is not in the Insight feed; the Orchestrator gate reads it from the live quote" | price vs OI for the strike (CE/PE price, straddle + strike PCR, OI, OI change); 5-minute option chart with OTT and ADX/DMI |
 | Q4 What do the rules read? | which strikes meet a rule condition (unvalidated), the agreement index, "no edge shown" | the rule readings table (reading, score (uncalibrated), reason); confluence and radar summary (corridor confluence, radar weights, state, AlphaTrend/TrendDir, Shonya, proximity); "Seller view (reference)" for option-seller strategies with model POP (risk-neutral) | the full ATM ±2 signals matrix with 5m chart buttons |
 | Q5 How is the index moving? | change from the previous close in points and %, position between the walls, VIX change | **the index chart (the answer, shown)**: 1/3/5/15 m, walls marked; open/high/low, previous close, VIX, breadth (with the number quoted), index VWAP UNAVAILABLE (D-002) | — |
 | Reference | "MarketMind never trades; the original paper bot is kept for comparison" | the bot's statistics and journal, read-only | — |
@@ -134,7 +136,7 @@ The ticker cards (all indices with range bars) move to the strip popover and to 
 
 - No certainty %, conviction or "AI top pick" (checklist honesty test). The "Agreement index" always carries "not a
   probability". "Score (uncalibrated)". "Rule match (unvalidated)". "Model POP (risk-neutral)".
-- Every PCR names its window: "ATM ±2 corridor", "strike", "all quoted (ATM ±20)". Bands 0.7 / 1.2 come from
+- Every PCR names its window: "ATM ±2 corridor", "strike", "recorded ATM ±20 window". Bands 0.7 / 1.2 come from
   `market_context.yaml pcr` and are labelled "convention, uncalibrated".
 - Build-up classes are shown as the service gives them; "Unclassified" below materiality.
 - "Kite-derived: not independent confirmation" sits in the strip and in the Orchestrator context card.
@@ -241,13 +243,13 @@ regrouping can never silently drop one.
 
 ## 13. Open questions (5)
 
-1. Are the five questions the right ones, or should "Is this option liquid and fair?" merge with "What do the rules read?"
-2. Should the option-seller strategies (iron condor with model POP) stay visible at all? MarketMind's ideas are long
-   options only (proposed: Reference, collapsed).
-3. The strike OI bars and the index chart are shown as answers; all other charts are on demand. Agree?
-4. Should the context summary move server-side into one shared builder now (recommended), or keep the two readers until a later release?
-5. Domain assumption for the trader reviewer: on expiry Tuesday after 15:15, should the band switch to the next weekly
-   series by default?
+Answered by the trader review: the seller view goes to Reference, collapsed (Q2); no chart is shown by default, and numbers answer Q1 and Q5 (Q3); one shared builder now, with one stale threshold (Q4); never switch series by itself, show the next series alongside on expiry day (Q5).
+
+1. Which single stale limit for the band and the desk card: 120 s (labels.js) or 180 s (market_context.yaml)?
+2. Should NIFTY FUT (price, basis, futures VWAP) become a permanent band card, not only the 15:15 proxy?
+3. Are the five questions the right ones after the renames ("Where is open interest concentrated?", "Is this option liquid, and what does it cost?")?
+4. Should delta and theta per lot also appear on the desk case file's step 4?
+5. Domain assumption to confirm: India VIX before 09:15 (options have no pre-open; NSE VIX methodology, D-004).
 
 ---
 
@@ -275,3 +277,32 @@ regrouping can never silently drop one.
 - `Phone.dc.html`: band, questions, answer card.
 - `States.dc.html`: data lifecycle, build-up classes, rule readings, page states.
 - `Teaching.dc.html`: patterns, glossary, tour.
+
+
+---
+
+## 16. Revision after the trader review (8 Oct)
+
+| Must-fix | Change in spec and canvas |
+|---|---|
+| 1 Charts on demand | No chart by default anywhere on the page. Q1 is a numeric strike table (CE OI \| strike \| PE OI, in L and lots, with ΔOI; shading only). Q5 answers with numbers: O/H/L, previous session H/L/C, change, position between the largest OI strikes, VIX, breadth, NIFTY FUT and basis. "Open chart" and "Open in Live chart" are available |
+| 2 Not support/resistance | Q1 renamed "Where is open interest concentrated?". Each side shows the top strike, runner-up, margin and WEAK under 15% (call 25,300 at 4.4% over 25,200 = WEAK; put 25,000 at 15.6%), the recorded ATM ±20 window, and the WALLS_CAVEAT text (`options.py:153-155`) |
+| 3 Two indexes, two names | "Flow agreement index" (band, Q2) and "Rule agreement index" (Q4), phone included, each with its source; "lean bullish" dropped |
+| 4 No cherry-picking | the band shows counts per side ("C 3·1·1 · P 2·2·1": calls 3 LB · 1 SC · 1 UN, puts 2 SB · 2 LU · 1 UN), with the strikes under "why?" |
+| 5 Q3 from the real quote | renamed "Is this option liquid, and what does it cost?". Bid/ask from Kite depth with its age; spread in ₹, ₹/lot and % of premium against 2.0%; volume and OI in lots. Delta in ₹/lot per 10 index points and theta in ₹/lot per day, both "model, IV x%". On expiry day IV and theta are labelled unstable. Cost of 1 lot and lots that fit the capital cap; the largest OI strike in the way, with its distance |
+| 6 Baselines | every Δ reads "vs previous session (06 Oct)"; `oi_change_status` LOADING is a state; at 09:10 all option data is dated previous session |
+| 7 PCR window | "recorded ATM ±20 window", never "all" |
+| 8 Seller view | moved to Reference, collapsed: "Short strangle: sell 24900 PE and 25300 CE (two legs; not an iron condor). Model POP 61% (risk-neutral), not a measured hit rate" |
+| 9 Teaching review | context at entry and at exit shown as facts only; no PCR threshold (1.0 or the 0.7/1.2 bands) is taught as a signal; PCR's two readings (writing or hedging) are taught |
+| 10 Expiry and stale | one stale limit shared by the band and the desk card (Q1). Real expiry with holiday shift (next weekly Mon 19 Oct, 20 Oct holiday); never an automatic series switch. From 15:15: "spot frozen · expiring series settles on the 15:30 index close · options trade to 15:40", with NIFTY FUT as a labelled live proxy and spot-based values UNAVAILABLE |
+
+Should-fix applied:
+- a deep-linked strike is added to the Q3 picker;
+- writer pressure and dominant writer placed in Q2;
+- radar weights and confluence labelled uncalibrated;
+- band "why?" is one action per click and an overlay;
+- the phone band has expiry, per-card age and the stale limit;
+- the OI glossary explains units vs lots (NSE contract = lot);
+- "expiring OI unwinds by design" replaced by "extinguished at settlement, often builds intraday from same-day writing";
+- max pain defined as the strike with the smallest summed intrinsic value (`options.py:150-152`);
+- "VIX from the pre-open" marked UNVERIFIED.

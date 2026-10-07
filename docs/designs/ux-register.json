@@ -48,6 +48,18 @@
       "lead_status": "IN_REVIEW",
       "lead_status_at": "2026-10-08T00:45:00+05:30",
       "notes": "Tokens in docs/designs/design-system/tokens.json"
+    },
+    {
+      "id": "app-shell",
+      "page": "App shell (all pages)",
+      "title": "Header, navigation, Ctrl+K palette, LAN read-only mode, global critical banner",
+      "ticket": "T-394",
+      "canvas_url": "https://claude.ai/artifact/AJUgSvaBBNis8JYcMmpeQB",
+      "spec_path": "docs/designs/T-394-app-shell.md",
+      "version": 1,
+      "lead_status": "IN_REVIEW",
+      "lead_status_at": "2026-10-08T01:00:00+05:30",
+      "notes": ""
     }
   ]
 }

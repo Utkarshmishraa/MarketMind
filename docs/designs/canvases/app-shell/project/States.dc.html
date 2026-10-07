@@ -1,0 +1,60 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8"><title>Shell states</title><script src="./support.js"></script></head><body><x-dc><helmet><link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500&amp;family=IBM+Plex+Sans:wght@400;500;600;700&amp;display=swap"></link><style>
+body{margin:0;background:#0e1116;color:#e7eaef;font-family:"IBM Plex Sans",system-ui,sans-serif;font-size:13px;line-height:1.4}
+*{box-sizing:border-box}
+:root{--crit:#ff8a80;--crit-bg:#3b1c1e;--act:#f2b544;--act-bg:#33290f;--dec:#86c5ff;--dec-bg:#142738;--info:#9aa9bd;--ok:#7fd8b4;--mu:#a9b2bf;--dim:#8f99a8;--line:#2b3340}
+.wrap{max-width:1440px;margin:0 auto;padding:18px 16px 24px}
+h1{font-size:19px;margin:0 0 4px}
+h2{font-size:14px;letter-spacing:.06em;color:var(--dim);text-transform:uppercase;margin:22px 0 10px}
+.sub{color:var(--mu);margin:0;max-width:1000px}
+.demo{display:inline-block;background:#f2d16b;color:#1a1300;font-weight:700;font-size:11px;letter-spacing:.05em;border-radius:999px;padding:1px 8px;margin-left:8px;vertical-align:middle}
+.lane{background:#151a21;border:1px solid var(--line);border-radius:10px;padding:12px;margin-bottom:10px}
+.lane h3{margin:0 0 8px;font-size:14px}
+.lane h3 span{color:var(--mu);font-weight:400;font-size:12.5px;margin-left:8px}
+.path{display:flex;flex-wrap:wrap;align-items:stretch;gap:6px}
+.st{background:#1b212a;border:1px solid var(--line);border-radius:8px;padding:6px 9px;min-width:118px;max-width:210px}
+.st b{display:block;font-family:"IBM Plex Mono",monospace;font-size:11.5px}
+.st span{display:block;font-size:12px;color:var(--mu)}
+.st.k-crit{border-color:#7a3236;background:#21181b}.st.k-crit b{color:var(--crit)}
+.st.k-act{border-color:#5f4a1e}.st.k-act b{color:var(--act)}
+.st.k-dec{border-color:#2d4f70}.st.k-dec b{color:var(--dec)}
+.st.k-ok b{color:var(--ok)}
+.st.k-end{border-style:dashed}.st.k-end b{color:var(--dim)}
+.arr{align-self:center;color:#6b7686;font-family:"IBM Plex Mono",monospace}
+.tiles{display:grid;grid-template-columns:repeat(auto-fill,minmax(320px,1fr));gap:12px}
+.tile{background:#151a21;border:1px solid var(--line);border-radius:10px;overflow:hidden;display:flex;flex-direction:column}
+.th{padding:8px 12px;border-bottom:1px solid var(--line);display:flex;justify-content:space-between;align-items:center;gap:8px}
+.chip{font-size:10.5px;font-weight:700;letter-spacing:.05em;border-radius:4px;padding:1px 6px;white-space:nowrap}
+.t-crit{color:var(--crit);background:var(--crit-bg)}.t-act{color:var(--act);background:var(--act-bg)}.t-dec{color:var(--dec);background:var(--dec-bg)}.t-info{color:var(--info);background:#1e2530}.t-ok{color:var(--ok);background:#13302a}.t-mute{color:var(--dim);background:#1b2028}
+.mock{padding:10px 12px;flex:1}
+.strip{font-family:"IBM Plex Mono",monospace;font-size:11.5px;color:var(--mu);border:1px solid var(--line);border-radius:6px;padding:5px 8px;margin-bottom:8px}
+.msg{border-radius:6px;padding:8px 10px;font-size:12.5px}
+.msg.amber{background:#2d2611;border:1px solid #6d5a1d;color:#f7e3a3}
+.msg.red{background:var(--crit-bg);border:1px solid #7a3236;color:#ffd9d5}
+.msg.grey{background:#1b212a;border:1px dashed #3a4352;color:var(--mu)}
+.msg.hatch{background:repeating-linear-gradient(135deg,#2d2611 0 10px,#241f0e 10px 20px);border:1px solid #6d5a1d;color:#f7e3a3}
+.msg.blue{background:var(--dec-bg);border:1px solid #2d4f70;color:#d6ebff}
+.rule{padding:8px 12px;border-top:1px solid var(--line);font-size:12px;color:var(--dim)}
+</style></helmet>
+<div class="wrap">
+  <h1>App shell: states of the strip and navigation<span class="demo">DEMO DATA</span></h1>
+  <p class="sub">The shell is the one place that tells the trader whether the system can be trusted right now: session phase from the exchange calendar, the Kite login, data ages, the mode and the device. Every page inherits these states.</p>
+  <h2>Session phase in the strip (from the exchange calendar, never the browser clock alone)</h2>
+  <sc-for list="{{lanes}}" as="ln" hint-placeholder-count="3">
+    <div class="lane"><h3>{{ln.title}}<span>{{ln.note}}</span></h3>
+      <div class="path"><sc-for list="{{ln.items}}" as="s" hint-placeholder-count="5"><div class="{{s.cls}}"><b>{{s.code}}</b><span>{{s.ui}}</span></div><sc-if value="{{s.arrow}}" hint-placeholder-val="{{true}}"><span class="arr" aria-hidden="true">-&gt;</span></sc-if></sc-for></div>
+    </div>
+  </sc-for>
+  <h2>Shell states</h2>
+  <div class="tiles"><sc-for list="{{tiles}}" as="t" hint-placeholder-count="6">
+    <div class="tile"><div class="th"><b>{{t.title}}</b><span class="{{t.chipCls}}">{{t.chip}}</span></div><div class="mock"><div class="strip">{{t.strip}}</div><div class="{{t.msgCls}}">{{t.msg}}</div></div><div class="rule">{{t.rule}}</div></div>
+  </sc-for></div>
+</div>
+</x-dc><script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":1440,"height":1300}}'>class Component extends DCLogic {
+  renderVals() {
+    var D = {"lanes": [["Trading day", "session_schedule.yaml era NSE-CAS-2026-08", true, [["PRE-OPEN", "09:00-09:15", "dec"], ["OPENING", "09:15-09:30 quiet window", "act"], ["IN SESSION", "entries to 14:45", "ok"], ["LAST HOUR", "plan exit 15:15 · F&O to 15:40", "act"], ["CLOSED", "after 15:40 · batches run", "end"]]], ["Other days", "market_calendar.json", false, [["HOLIDAY", "named, with the next trading day", "end"], ["WEEKEND", "next session date", "end"], ["UNVERIFIED", "calendar has no verified list for this year: no new alerts", "act"], ["SPECIAL SESSION", "e.g. Muhurat, only when notified", "dec"]]]], "tiles": [["Kite logged in", "LIVE", "t-ok", "Kite logged in 08:52 · quotes 3 s", "grey", "Normal. The age is the newest quote age the page uses.", ""], ["Kite token expired", "EXPIRED", "t-act", "Kite expired 00:00 · log in on the live PC", "amber", "Every page shows prices as \"—\" with the reason; Settings opens on the Zerodha connection. On the dev PC this is normal: it never logs in.", "Kite allows one session per API key."], ["Quotes stale", "STALE", "t-act", "Kite quotes 2 min 10 s", "amber", "Numbers grey with \"as of\"; the desk pauses stop alerts.", "monitoring.quote_stale_seconds (120 s)."], ["Critical on another page", "CRITICAL", "t-crit", "Market insight · banner", "red", "A critical alert on a held trade shows in the shell banner on every page with \"Show on the desk\". Sound plays from one tab only (the desk tab owns sound).", "Never steals the page."], ["Orchestrator unreachable", "UNAVAILABLE", "t-crit", "Orchestrator not answering", "red", "Desk, alerts and the session phase say UNAVAILABLE with the reason; other pages keep working.", "Phase falls back to \"calendar unknown\", never \"open\"."], ["LAN / phone session", "READ-ONLY", "t-dec", "Read-only (LAN) · this device does not sound", "blue", "Write controls are not rendered (not just disabled). Log out shown. Development, UX designs and AIAD hidden.", "T-381: remote writes get HTTP 403."], ["Holiday", "HOLIDAY", "t-mute", "Holiday · next session Mon 19 Oct", "grey", "No stale warnings; pages show the last session with its date.", "20 Oct 2026 is a Tuesday holiday; NIFTY weekly moves to Mon 19 Oct."], ["Calendar unverified", "UNVERIFIED", "t-act", "Exchange calendar not verified for today", "amber", "No new alerts (session_schedule rule); the strip says why.", ""], ["Pre-open", "PRE-OPEN", "t-dec", "PRE-OPEN 09:08 · opens 09:15", "blue", "The strip links to Session and checks while any pre-open check FAILs.", ""], ["After close", "CLOSED", "t-mute", "CLOSED · F&O closed 15:40 · batches 16:00-20:00", "grey", "Review views come first on the desk.", ""], ["Demo", "DEMO", "t-act", "DEMO DATA", "hatch", "A demo build shows the pill on every page.", ""], ["Release in progress", "UPDATING", "t-act", "Update running · release window 15:45-20:00", "amber", "Shown only during an update; never in market hours (change freeze).", "docs/PROCESS.md."]]};
+    return {
+      lanes: D.lanes.map(function (l) { return { title: l[0], note: l[1], items: l[3].map(function (s, i) { return { code: s[0], ui: s[1], cls: 'st k-' + s[2], arrow: l[2] && i < l[3].length - 1 }; }) }; }),
+      tiles: D.tiles.map(function (t) { return { title: t[0], chip: t[1], chipCls: 'chip ' + t[2], strip: t[3], msgCls: 'msg ' + t[4], msg: t[5], rule: t[6] }; })
+    };
+  }
+}</script></body></html>
