@@ -14,11 +14,16 @@
   running (outputs docs/reviews/2026-10/ux-T-<n>-review.md). Process: designs approved on /ux-designs (T-390).
 - **Built behind switches:** desk v2 (`?desk=v2`, T-389). In progress when this was written (uncommitted, agents):
   Market insight v2 (`?mi=v2`, components/market-insight/v2), Dashboard v2 (`?dash=v2`, components/dashboard-v2),
-  T-400 risk and sizing backend (margins route margins_service.py, risk_budget, removal of the Rs 1,500/2,500 test
-  values). Personal trades, Session control, Settings builds start after T-400 (shared files).
+  T-400 risk and sizing backend (margins route margins_service.py, risk_budget, complete removal of the per-trade and
+  daily rupee test values). Personal trades, Session control, Settings builds start after T-400 (shared files).
 - **T-400:** design docs/designs/T-400-risk-and-sizing.md + independent review docs/reviews/2026-10/T-400-risk-review.md
   (BUILD WITH CHANGES, M1-M8). User questions open: risk % (2% now, experts 0.5-1%), capital base, 4% cap,
   trades/day + cooldown, Kite margin calculator allowlist.
+- **Design work paused (user, 8 Oct ~02:45: build approved UI first; design resumes after 20:00).** Resume point:
+  the eight review revisions (T-393/394/398/399/401/402/403/404, reviews in docs/reviews/2026-10/ux-T-<n>-review.md)
+  are NOT done; only docs/designs/design-system/tokens.json v1.1 (contrast, target sizes, new status words) is done.
+  Generator scripts for every canvas are in docs/designs/canvases/_tools (ds_build.py = shared CSS, *_pages.py per
+  page, gen_teaching.py); re-running a page script regenerates its canvas with the new base CSS.
 - **Rules from the user this session (all in memory):** knowledge comes from experts and primary sources, the
   user's feedback is information; every design gets an expert-trader review; charts only on demand except the
   Live chart page; push gate-passing work to main as it lands (never 08:30-15:45).
@@ -99,4 +104,4 @@
 | `mia/SERVICE_RESPONSIBILITIES.md` (2 Oct) | Insight is Fyers-backed; Tracker "not built"; breadth stubbed | Insight is Kite-built (`insight_data`); Tracker live with personal trades and analytics |
 | Old memory and early notes | Windows launcher `start-market-stack.ps1`, venv in `athena/app/ai/.venv` | WSL-only stack, `Launch-MarketMind.cmd`, venv `/opt/marketmind/mia/.venv` |
 | `README.md` | from Windows use 127.0.0.1 | still true locally; LAN users use `http://<LAN-IP>:3010` |
-| Morning check "YOUR LIMITS AT A GLANCE" | Rs 1,500 / 2,500 / 5 trades shown as limits | personal limits are advisory, not gates (D-006, T-362) |
+| Morning check "YOUR LIMITS AT A GLANCE" | fixed rupee test amounts per trade and per day, and 5 trades, shown as limits | T-400: 1R (your `risk_pct` x Kite start-of-day cash, capped by `trading_capital_cap_rupees`), the daily budget (`daily_limit_r` x 1R) and the capital base, live from GET /api/orchestrator/risk-budget, or "UNAVAILABLE: Kite margins not read yet"; personal limits are advisory, not gates (D-006, T-362) |
