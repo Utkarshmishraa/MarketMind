@@ -879,6 +879,18 @@ and two copies would mean two databases and two Kite sessions.
 
 Switching user (not signing out) keeps the owner's session and the stack alive; signing the owner out stops WSL.
 
+**Owner record and hand-over (T-384, 7 Oct 2026).** `C:\ProgramData\MarketMind\owner.json` names the owner account
+(written by the installer on the first install). In every other account the MarketMind icon opens the owner's
+dashboards, and Update, Repair and the WSL watchdog refuse to start a second copy. To move the stack and all its
+data to another account: in the current owner's account double-click `Move-MarketMind-Owner.cmd`, pick the account,
+type MOVE (exports via `scripts/state_transfer.py` to `C:\ProgramData\MarketMind\Transfer\`, disables this copy's
+units, removes its scheduled tasks); then click the MarketMind icon in the new owner's account (imports, saves the
+previous data to `/var/lib/marketmind/state-backups/`, deletes the transfer file). /etc and every `.env`/token file are
+never moved: enter the Kite API key/secret once in Settings > Zerodha afterwards and switch LAN/remote access on
+again if it was on. Undo in the old account: `wsl -u root -- sh -c 'systemctl enable --now $(cat /var/lib/marketmind/handed-over.units)'`.
+**Mirrored networking:** if WSL has no network under `networkingMode=mirrored` (seen with two accounts on one PC),
+the installer switches `.wslconfig` to NAT (backup `.wslconfig.mirrored.bak`); LAN access then uses the port-proxy path.
+
 **Shared Windows-side folder.** Every Windows-side artifact both accounts should see now lives in
 `C:\ProgramData\MarketMind\` instead of one user's Desktop or `%LOCALAPPDATA%` (`scripts/MarketMind-Shared.ps1`):
 

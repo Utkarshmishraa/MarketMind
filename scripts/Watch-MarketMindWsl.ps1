@@ -60,6 +60,9 @@ function Show-MmNotice([string]$Text) {
 }
 
 function Invoke-MmWatchdog {
+  # Another Windows account owns MarketMind: never start this account's copy (two copies = two Kite sessions).
+  . (Join-Path $PSScriptRoot 'MarketMind-Shared.ps1')
+  if (Test-MmGuest) { if ($DryRun) { Write-Host 'decision: none-guest-account' }; return 'none-guest-account' }
   $isLive = $AnyMachine -or (Test-MmLiveMachine $root)
   $frozen = (Get-MmFreeze $root).State -eq 'FROZEN'     # trading day, FREEZE_START..FREEZE_END = market hours
   $wsl = Test-MmWslRunning $Distro

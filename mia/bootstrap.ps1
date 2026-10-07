@@ -111,6 +111,26 @@ if (-not (Test-Path $wslConfig)) {
 }
 Pass '.wslconfig'
 
+# ── 4b. Internet from inside WSL ─────────────────────────────────────────────
+# Mirrored networking does not work on every Windows build (7 Oct 2026, build 29680: WSL came up with only a
+# loopback interface, so apt could not resolve archive.ubuntu.com). NAT always works and the suite supports it
+# (LAN access uses the port-proxy path; Ollama is installed inside WSL), so fall back to NAT instead of failing.
+function WslOnline { (InWsl 'for i in 1 2 3 4 5; do getent hosts archive.ubuntu.com >/dev/null 2>&1 && exit 0; sleep 2; done; exit 1') -eq 0 }
+if (-not (WslOnline)) {
+  $cfg = if (Test-Path $wslConfig) { Get-Content $wslConfig -Raw } else { '' }
+  if ($cfg -match '(?m)^\s*networkingMode\s*=\s*mirrored\s*$') {
+    Warn 'WSL has no network with networkingMode=mirrored on this PC; switching WSL to NAT networking.'
+    Copy-Item $wslConfig "$wslConfig.mirrored.bak" -Force
+    $cfg = $cfg -replace '(?m)^\s*networkingMode\s*=\s*mirrored\s*$', "# networkingMode=mirrored gave WSL no network here; MarketMind installer switched to NAT ($(Get-Date -Format 'yyyy-MM-dd')).`r`nnetworkingMode=nat"
+    Set-Content -Path $wslConfig -Value $cfg.TrimEnd() -Encoding ascii
+    & wsl.exe --shutdown; Start-Sleep 3
+  }
+  if (-not (WslOnline)) {
+    Fail 'WSL cannot reach the internet (archive.ubuntu.com does not resolve inside Ubuntu).' 'Check that Windows is online (VPN/proxy/firewall), run "wsl --shutdown", then re-run. Test: wsl -d Ubuntu-22.04 -u root -- getent hosts archive.ubuntu.com'
+  }
+}
+Pass 'internet reachable from WSL'
+
 # ── 5. Bootstrap inside WSL ──────────────────────────────────────────────────
 $wslRepo = (& wsl.exe -d $Distro -u root -- wslpath -a ($repo -replace '\\', '/')).Trim()
 $bootArgs = @('--source', $wslRepo, '--ref', $Ref, '--app-dir', $AppDir)

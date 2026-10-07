@@ -33,6 +33,19 @@ try {
   if ($behind -gt 0) { Write-Host "  Update available: $behind new commit(s) on $branch. Close this and double-click 'MarketMind Update' (or run Update-MarketMind.cmd).`n" -ForegroundColor Yellow }
 } catch { }
 try {
+  # Owner (7 Oct 2026): one Windows account runs MarketMind, the others open its dashboards (scripts\MarketMind-Shared.ps1).
+  . (Join-Path $PSScriptRoot 'MarketMind-Shared.ps1')
+  $handFile = Join-Path (Get-MmSharedRoot) 'Transfer\handover.json'
+  $hand = $null; if (Test-Path -LiteralPath $handFile) { try { $hand = Get-Content -LiteralPath $handFile -Raw | ConvertFrom-Json } catch { } }
+  if ($hand -and $hand.ToSid -eq (Get-MmMe).Sid) {
+    Step "MarketMind is being moved to this account from '$($hand.FromName)': finishing the move (administrator)"
+    $p = Start-Process powershell.exe -Verb RunAs -Wait -PassThru -ArgumentList @('-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', (Join-Path $PSScriptRoot 'Move-MarketMindOwner.ps1'), '-Distro', $Distro, '-Elevated')
+    if ($p.ExitCode -ne 0) { Stop-WithError 'The move did not finish (see its window). Run Move-MarketMind-Owner.cmd again.' }
+  } elseif (Test-MmGuest) {
+    [void](Invoke-MmGuestOpen -NoBrowser:$NoBrowser)
+    Write-Host ''; [void](Read-Host '  Press Enter to close'); exit 0
+  }
+
   # 0. First run: install everything (needs administrator; a UAC prompt appears once).
   $distros = @((& wsl.exe --list --quiet 2>$null) -replace "`0", '' | ForEach-Object { $_.Trim() } | Where-Object { $_ })
   # F-01-07: `systemctl list-unit-files X` exits 0 even for a missing unit (systemd 249); `systemctl cat` fails for one.

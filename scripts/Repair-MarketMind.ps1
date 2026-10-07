@@ -11,6 +11,8 @@ param([string]$Distro = 'Ubuntu-22.04', [switch]$Elevated, [switch]$CheckOnly,  
       [switch]$Force, [string]$Reason = '', [string]$ReasonB64 = '')              # T-255: freeze override (typed reason, logged)
 $ErrorActionPreference = 'Continue'
 $root = (Resolve-Path (Join-Path $PSScriptRoot '..')).Path
+. (Join-Path $PSScriptRoot 'MarketMind-Shared.ps1')
+if (Test-MmGuest) { Write-Host "`n  MarketMind on this PC is run by the Windows account '$((Get-MmOwner).Name)': repair it from that account." -ForegroundColor Yellow; [void](Read-Host 'Press Enter to close'); exit 0 }
 $log = Join-Path $env:LOCALAPPDATA 'MarketMind\repair.log'
 New-Item -ItemType Directory -Force (Split-Path $log) | Out-Null
 . (Join-Path $PSScriptRoot 'MarketMind-Policy.ps1')

@@ -138,6 +138,49 @@ function Set-MmLatestCopy([string]$File, [string]$Latest) {
   catch { try { Copy-Item -LiteralPath $File -Destination $Latest -Force -ErrorAction Stop; return 'copy' } catch { return '' } }
 }
 
+# -- Owner of the install (user, 7 Oct 2026) -----------------------------------------------------------------------
+# WSL distributions are per Windows account, so ONE account owns and runs the stack (services, Kite login, data) and
+# every other account on the PC is a guest that opens the owner's dashboards. <shared root>\owner.json names the owner
+# (SID + name); it is written by the installer on first install and by Move-MarketMindOwner.ps1 on a hand-over.
+# No owner.json = legacy machine: every account behaves as before.
+function Get-MmOwnerFile { Join-Path (Get-MmSharedRoot) 'owner.json' }
+function Get-MmMe {
+  $id = [Security.Principal.WindowsIdentity]::GetCurrent()
+  [pscustomobject]@{ Name = $id.Name; Sid = $id.User.Value }
+}
+function Get-MmOwner {
+  $f = Get-MmOwnerFile
+  if (-not (Test-Path -LiteralPath $f)) { return $null }
+  try { $o = Get-Content -LiteralPath $f -Raw | ConvertFrom-Json; if ($o.Sid) { return $o } } catch { }
+  return $null
+}
+function Set-MmOwner([string]$Name, [string]$Sid, [string]$Note = '') {
+  [void](Initialize-MmSharedDir)
+  $o = [ordered]@{ Name = $Name; Sid = $Sid; Since = (Get-Date).ToString('yyyy-MM-ddTHH:mm:ss'); Note = $Note }
+  Set-Content -LiteralPath (Get-MmOwnerFile) -Value ($o | ConvertTo-Json) -Encoding ASCII
+}
+# $true when another account owns the install (this account must not start, update or repair a copy of its own).
+function Test-MmGuest {
+  $o = Get-MmOwner
+  return [bool]($o -and $o.Sid -ne (Get-MmMe).Sid)
+}
+# Guest launch: open the owner's dashboards when they answer, else say what to do. Returns $true when they answer.
+function Invoke-MmGuestOpen([switch]$NoBrowser) {
+  $o = Get-MmOwner
+  Write-Host "  MarketMind on this PC is owned and run by the Windows account '$($o.Name)'." -ForegroundColor Cyan
+  Write-Host '  This account uses that copy (one copy per PC: one Kite login, one set of data).' -ForegroundColor Gray
+  $up = $false
+  try { $null = Invoke-WebRequest -UseBasicParsing 'http://127.0.0.1:3000/dashboard' -TimeoutSec 8; $up = $true } catch { }
+  if ($up) {
+    if (-not $NoBrowser) { Start-Process 'http://127.0.0.1:3000/dashboard'; Start-Process 'http://127.0.0.1:3100/' }
+    Write-Host '  [OK] opened the dashboards (MIA :3000, AIAD :3100).' -ForegroundColor Green
+  } else {
+    Write-Host "  [!] It is not answering: '$($o.Name)' must be signed in with MarketMind started." -ForegroundColor Yellow
+    Write-Host "      Switch user to '$($o.Name)' (do not sign out), click MarketMind there, then switch back and click it again." -ForegroundColor Yellow
+  }
+  return $up
+}
+
 # Newest session file of a day in a folder (timestamped names first, then the old single-name form), excluding "latest".
 function Get-MmNewestSession([string]$Folder, [string]$Date) {
   @(Get-ChildItem -LiteralPath $Folder -Filter "mia-*-$Date*.tgz" -File -ErrorAction SilentlyContinue |

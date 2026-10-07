@@ -17,6 +17,8 @@ function Step($m) { Write-Host "`n> $m" -ForegroundColor Cyan }
 function Done($code) { Write-Host ''; if (-not $Yes) { [void](Read-Host 'Press Enter to close') }; exit $code }
 
 Write-Host "`n  MarketMind update`n" -ForegroundColor White
+. (Join-Path $PSScriptRoot 'MarketMind-Shared.ps1')
+if (Test-MmGuest) { Write-Host "  MarketMind on this PC is run by the Windows account '$((Get-MmOwner).Name)': update it from that account." -ForegroundColor Yellow; Done 0 }
 $branch = (& git -C $root rev-parse --abbrev-ref HEAD).Trim()
 if ($branch -eq 'HEAD' -or -not $branch) { Write-Host '  Detached checkout: git checkout main, then run this again.' -ForegroundColor Red; Done 1 }
 
