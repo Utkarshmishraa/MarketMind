@@ -16,7 +16,9 @@
   check every 15 min in market hours: task `marketmind-market-watch`.
 - **Open (backlog):** AIAD answers rejected by the advice guard need a clearer message and a better prompt
   (request 447); v2 backend tickets (ban-list fetch trigger, T-391 BE1-BE6, masked Kite user id); M8 collateral check
-  on the live machine; the user's 8 Oct direction notes (docs/backlog/2026-10-08-user-direction.md) await specialist
+  on the live machine; Athena reported the Kite token as EXPIRED for a few minutes right after the 04:43 restart
+  although it was valid (a failed first profile call misread as expiry? investigate before it sends the user to
+  re-login); the user's 8 Oct direction notes (docs/backlog/2026-10-08-user-direction.md) await specialist
   review after market hours.
 - **Design work paused (user, 8 Oct ~02:45: build approved UI first; design resumes after 20:00).** Resume point:
   the eight review revisions (T-393/394/398/399/401/402/403/404, reviews in docs/reviews/2026-10/ux-T-<n>-review.md)
