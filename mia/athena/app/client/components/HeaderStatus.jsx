@@ -47,7 +47,7 @@ export function dataSourceChip(payload) {
   return {label: `Data: ${label}`, detail, remote: names.some((n) => providerLabel(n).tone === 'remote')};
 }
 
-export default function HeaderStatus({pageName}) {
+export default function HeaderStatus({pageName, inNav = false}) {
   const [now, setNow] = useState(null);           // null until mounted: no server/client clock mismatch
   const [session, setSession] = useState(null);   // {mode,label,...} from the exchange calendar, or null
   const [kite, setKite] = useState(undefined);    // undefined = checking, null = unreadable, {connected}
@@ -87,7 +87,8 @@ export default function HeaderStatus({pageName}) {
 
   return (
     <div className="statusbar" role="region" aria-label="Status">
-      {pageName ? <span className="statusbar-page" aria-hidden="true">{pageName}</span> : null}
+      {/* T-385: data-in-nav lets globals.css hide this copy while the top bar shows the same name as its active link. */}
+      {pageName ? <span className="statusbar-page" data-in-nav={inNav ? 'true' : undefined} aria-hidden="true">{pageName}</span> : null}
       <div className="statusbar-chips">
         {sessionText ? <span className="statusbar-chip" data-chip="session" data-tone={session ? SESSION_TONE[session.mode] || 'neutral' : 'neutral'} title={sessionTitle}>{sessionText}</span> : null}
         <span className="statusbar-chip" data-chip="kite" data-tone={kiteTone} title="Zerodha Kite session for live market data (read-only; no orders)">{kiteText}</span>

@@ -1,0 +1,177 @@
+'use client';
+import { useState } from 'react';
+import s from './MarketInsight.module.css';
+import { BtnGroup, BuildupPill, DataStateBar, Empty, Panel, Pill } from './ui';
+import { DASH, enumLabel, fixed, isNum, price, rupees, strike as fmtStrike } from './lib/format';
+import { RULE_MATCH, SCORE_NOTE, SYMBOLS, pcrWindowLabel } from './lib/labels';
+
+// Original atm_signals_table.js (LIVE ATM ± 2 SIGNALS & STRIKE MATRIX): index pills, filter modes (strike matrix,
+// buy signals only, sell signals only, top picks across the four indices), corridor summary banner, the 7-column
+// ATM ± 2 matrix and the top-picks table, each row with CE / PE 5m chart links. Words changed for honesty (T-372):
+// "AI top picks" -> top rule matches, "TQS" -> score (uncalibrated) with its band, "Opt confirmed with OTT" -> rule match.
+
+const ACTION = {
+  BUY_CE: { text: 'BUY CE', tone: 'bull' }, BUY_PE: { text: 'BUY PE', tone: 'bear' },
+  SELL_CE: { text: 'SELL CE', tone: 'bear' }, SELL_PE: { text: 'SELL PE', tone: 'bull' }, NEUTRAL: { text: 'NO RULE MATCH', tone: 'neutral' },
+};
+export const actionLabel = a => ACTION[a] || ACTION.NEUTRAL;
+
+export function filterMatrix(rows, mode) {
+  const list = Array.isArray(rows) ? rows : [];
+  if (mode === 'BUYER') return list.filter(r => r.signal?.role === 'BUYER');
+  if (mode === 'SELLER') return list.filter(r => r.signal?.role === 'SELLER');
+  return list;
+}
+
+function ottText(side) {
+  if (side?.opt_above_ott === true) return `▲ Option above its OTT${isNum(side.opt_distance) ? ` (+₹${fixed(side.opt_distance, 2)})` : ''}`;
+  if (side?.opt_above_ott === false) return '▼ Option under its OTT';
+  return `OTT ${side?.ott_state ? enumLabel(side.ott_state) : 'n/a (not enough option bars)'}`;
+}
+
+function Leg({ side, align }) {
+  return (
+    <div style={{ textAlign: align }}>
+      <div><strong>{rupees(side?.ltp)}</strong> <span className={isNum(side?.pchange) && side.pchange < 0 ? s.bear : s.bull}>{isNum(side?.pchange) ? `${side.pchange >= 0 ? '+' : ''}${side.pchange.toFixed(1)}%` : DASH}</span></div>
+      <div>OI: <strong>{side?.oi_formatted || DASH}</strong> <span className={s.muted}>({side?.oi_chg_formatted || DASH})</span></div>
+      <div><BuildupPill value={side?.buildup} /> <span className={s.tiny}>{ottText(side)}</span></div>
+      {side?.reading ? <div className={`${s.tiny} ${s.muted}`}>{side.reading}</div> : null}
+      {isNum(side?.iv) ? <div className={`${s.tiny} ${s.muted}`}>IV {fixed(side.iv, 1)}</div> : null}
+    </div>
+  );
+}
+
+function SignalCell({ sig }) {
+  const a = actionLabel(sig?.action);
+  const role = sig?.role;
+  return (
+    <div className="wrap">
+      <Pill tone={a.tone}>{sig?.action_label || a.text}</Pill> <span className={s.tiny}>{sig?.label || (sig?.action && sig.action !== 'NEUTRAL' ? RULE_MATCH : 'No rule match')}</span>
+      {role === 'BUYER' && <div className={s.tiny}>T1: {rupees(sig.target_price)} | SL: {rupees(sig.stop_loss_price)}</div>}
+      {role === 'SELLER' && <div className={s.tiny}>Credit: {rupees(sig.net_credit)} | Tgt: {rupees(sig.target_price)}</div>}
+      <div className={`${s.tiny} ${s.muted}`}>{sig?.reason || DASH}</div>
+    </div>
+  );
+}
+
+export function CorridorSummary({ entry }) {
+  const c = entry?.atm_corridor_summary || {};
+  const t = entry?.technical_indicators || {};
+  const windows = entry?.pcr_by_window || null;
+  return (
+    <div className={s.stats}>
+      <div className={s.stat}><span className={s.statLabel}>{entry?.symbol} spot &amp; ATM</span>
+        <span className={s.statValue}>{price(entry?.spot_price, 1)}</span><span className={s.statSub}>(ATM: {fmtStrike(entry?.atm_strike)}) · lot {entry?.lot_size ?? DASH}</span></div>
+      <div className={s.stat}><span className={s.statLabel}>ATM ± 2 corridor total OI</span>
+        <span className={s.statValue}>{c.total_corridor_oi_formatted || DASH}</span>
+        <span className={s.statSub}>({c.total_call_oi_chg_formatted || DASH} CE : {c.total_put_oi_chg_formatted || DASH} PE change)</span></div>
+      <div className={s.stat}><span className={s.statLabel}>Difference in OI (PE - CE)</span>
+        <span className={s.statValue}>{c.corridor_oi_diff_formatted || DASH}</span>
+        <span className={s.statSub}>ΔOI diff: {c.corridor_oi_chg_diff_formatted || DASH}</span></div>
+      <div className={s.stat}><span className={s.statLabel}>Corridor PCR · {pcrWindowLabel(c.corridor_pcr_window ? c.corridor_pcr_window.replace(' strikes', '') : null)}</span>
+        <span className={s.statValue}>{fixed(c.corridor_pcr, 2)}</span>
+        <span className={s.statSub}>{isNum(c.corridor_pcr) ? (c.corridor_pcr >= 1.15 ? 'Put OI heavier' : c.corridor_pcr <= 0.85 ? 'Call OI heavier' : 'Balanced') : DASH}</span></div>
+      <div className={s.stat}><span className={s.statLabel}>Spot OTT &amp; ADX</span>
+        <span className={s.statValue}>OTT {enumLabel(t.ott_state)}{isNum(t.ott_value) ? ` · ${fixed(t.ott_value, 2)}` : ''}</span>
+        <span className={s.statSub}>ADX {fixed(t.adx, 1)} {t.velocity ? `(${enumLabel(t.velocity)})` : ''}{t.adx_status && t.adx_status !== 'OK' ? ` · ${t.adx_status}` : ''}{t.ott_status && t.ott_status !== 'OK' ? ` · ${t.ott_status}` : ''}</span></div>
+      {windows ? <div className={s.stat}><span className={s.statLabel}>PCR by window (OI / volume)</span>
+        <span className={s.statSub}>{Object.entries(windows).map(([k, w]) => `${pcrWindowLabel(k)}: ${fixed(w?.oi, 2)} / ${fixed(w?.volume, 2)}`).join(' · ')}</span></div> : null}
+    </div>
+  );
+}
+
+export function MatrixTable({ entry, mode, onOpenChart }) {
+  const rows = filterMatrix(entry?.strikes_matrix, mode);
+  return (
+    <div className={s.tableWrap}>
+      <table className={s.table}>
+        <thead><tr>
+          <th className="left">Strike / tag</th><th className="left">Call (CE) contract &amp; OI</th><th className="center">OI difference &amp; PCR</th>
+          <th className="left">Put (PE) contract &amp; OI</th><th className="left">Action signal (rule match)</th><th title={SCORE_NOTE}>Score (uncalibrated)</th><th>5m chart</th>
+        </tr></thead>
+        <tbody>
+          {rows.length ? rows.map(r => (
+            <tr key={r.strike} className={r.step_tag === 'ATM' ? s.atmRow : undefined}>
+              <td className="left"><strong>{fmtStrike(r.strike)}</strong> <Pill>{r.step_tag}</Pill>
+                <div className={s.tiny}>{isNum(r.dist_from_spot) ? `${r.dist_from_spot > 0 ? '+' : ''}${r.dist_from_spot}` : DASH} pts from spot</div></td>
+              <td className="left"><Leg side={r.call} align="left" /></td>
+              <td className="center"><div>{r.oi_diff_formatted || DASH}</div><div>ΔOI: <strong>{r.oi_chg_diff_formatted || DASH}</strong></div>
+                <div>Strike PCR: <strong>{fixed(r.strike_pcr, 2)}</strong></div><div className={s.tiny} title={r.dominant_writer_note}>{r.dominant_writer || DASH}</div></td>
+              <td className="left"><Leg side={r.put} align="left" /></td>
+              <td className="wrap"><SignalCell sig={r.signal} /></td>
+              <td title={r.signal?.score_note || SCORE_NOTE}><div>{fixed(r.signal?.tqs_score, 0)} <span className={s.muted}>/100</span></div>
+                <div className={s.tiny}>band {r.signal?.score_band || r.signal?.conviction || DASH}</div></td>
+              <td><button type="button" className={s.btn} onClick={() => onOpenChart && onOpenChart(entry.symbol, r.strike, 'CE')}>CE 5m</button>{' '}
+                <button type="button" className={s.btn} onClick={() => onOpenChart && onOpenChart(entry.symbol, r.strike, 'PE')}>PE 5m</button></td>
+            </tr>
+          )) : <tr><td colSpan={7} className="center">No strikes matched filter mode &quot;{mode}&quot; for {entry?.symbol || 'this index'}.</td></tr>}
+        </tbody>
+      </table>
+      {entry?.excluded_strikes?.length ? <p className={s.caveat}>Left out: {entry.excluded_strikes.map(x => `${fmtStrike(x.strike)} (${x.reason})`).join('; ')}</p> : null}
+    </div>
+  );
+}
+
+export function TopPicksTable({ entries, onOpenChart }) {
+  const rows = [];
+  (entries || []).forEach(e => {
+    const top = e.top_recommendation || {};
+    if (e.best_buyer_trade) rows.push({ e, t: e.best_buyer_trade, role: 'BUYER', isTop: top.role === 'BUYER' });
+    if (e.best_seller_trade) rows.push({ e, t: e.best_seller_trade, role: 'SELLER', isTop: top.role === 'SELLER' });
+  });
+  return (
+    <div className={s.tableWrap}>
+      <table className={s.table}>
+        <thead><tr><th className="left">Index / spot</th><th className="left">OTT trend</th><th className="left">Role</th><th className="left">Top strike (ATM ± 2)</th>
+          <th>LTP</th><th>Target / credit</th><th title={SCORE_NOTE}>Score (uncalibrated)</th><th className="left">Bot status · chart</th></tr></thead>
+        <tbody>
+          {rows.length ? rows.map(({ e, t, role, isTop }) => (
+            <tr key={`${e.symbol}-${role}`}>
+              <td className="left"><strong>{e.symbol}</strong> {isTop ? <Pill tone="watch" title={e.top_recommendation?.label}>★ Highest-scoring rule match</Pill> : null}
+                <div className={s.tiny}>Spot {price(e.spot_price, 1)} | ATM {fmtStrike(e.atm_strike)}</div></td>
+              <td className="left">OTT {enumLabel(e.technical_indicators?.ott_state)}<div className={s.tiny}>ADX {fixed(e.technical_indicators?.adx, 1)}</div></td>
+              <td className="left">{role === 'BUYER' ? 'Buyer (momentum rule)' : 'Seller (decay rule)'}</td>
+              <td className="left"><strong>{t.strike_label || fmtStrike(t.strike)}</strong>
+                <div className={s.tiny}>OI {t.oi_formatted || DASH} ({t.oi_chg_formatted || DASH})</div>
+                <div className={s.tiny}>{t.option_ott_confirmed ? '▲ Option above its OTT' : '▼ Option not above its OTT'} · {t.rule_match || RULE_MATCH}</div></td>
+              <td>{rupees(t.ltp)}</td>
+              <td>{role === 'BUYER'
+                ? <><div>T1: {rupees(t.target1_price, 1)}</div><div>SL: {rupees(t.stop_loss_price, 1)}</div></>
+                : <><div>Credit: {rupees(t.net_credit_inr)}</div><div>Theta: {rupees(t.daily_theta_inr)}/d</div></>}</td>
+              <td>{fixed(t.tqs_score, 0)} <span className={s.muted}>/100</span></td>
+              <td className="left"><div className={s.tiny}>{e.bot_status || DASH}</div>
+                <button type="button" className={s.btn} onClick={() => onOpenChart && onOpenChart(e.symbol, t.strike, t.option_type || (role === 'BUYER' ? 'CE' : 'PE'))}>View 5m chart</button></td>
+            </tr>
+          )) : <tr><td colSpan={8} className="center">No index has a buyer or seller rule match right now.</td></tr>}
+        </tbody>
+      </table>
+    </div>
+  );
+}
+
+export default function AtmSignalsTable({ data, error, loading, session, now, onOpenChart, initialSymbol = 'NIFTY' }) {
+  const [mode, setMode] = useState('MATRIX');
+  const [symbol, setSymbol] = useState(initialSymbol);
+  const entries = Array.isArray(data?.data) ? data.data : [];
+  const entry = entries.find(e => e.symbol === symbol) || entries[0];
+  return (
+    <Panel title="Live ATM ± 2 signals & strike matrix"
+      actions={<Pill tone={data?.status === 'OK' ? 'live' : 'watch'}>{entries.length ? `${entries.length} indices · ${data?.status || 'status n/a'}` : 'no data'}</Pill>}>
+      <p className={`${s.small} ${s.muted}`}>ATM ± 2 strikes (ATM-2 … ATM+2) | total OI, ΔOI, strike PCR, net OI difference and the OTT rule engine. {RULE_MATCH}; scores are uncalibrated. Signals are decision support, never orders.</p>
+      <div className={s.headerGroup}>
+        <span className={s.tiny}>INDEX:</span>
+        <BtnGroup label="ATM signals index" value={symbol} onChange={setSymbol} options={SYMBOLS.map(x => [x, x])} />
+        <BtnGroup label="ATM signals filter" value={mode} onChange={setMode}
+          options={[['MATRIX', 'Strike matrix (5)'], ['BUYER', 'Buy signals only'], ['SELLER', 'Sell signals only'], ['TOP', 'Top rule matches (4 indices)']]} />
+      </div>
+      <DataStateBar data={data} error={error} loading={loading} session={session} now={now} />
+      {!entries.length ? <Empty>Waiting for the ATM ± 2 option chain and OTT indicators…</Empty>
+        : mode === 'TOP' ? <TopPicksTable entries={entries} onOpenChart={onOpenChart} />
+          : <>
+            {entry?.status === 'INSUFFICIENT_DATA' ? <p className={s.watch}>{entry.symbol}: INSUFFICIENT DATA — {entry.reason}</p> : null}
+            <CorridorSummary entry={entry} />
+            <MatrixTable entry={entry} mode={mode} onOpenChart={onOpenChart} />
+          </>}
+    </Panel>
+  );
+}

@@ -1,0 +1,99 @@
+import s from './MarketInsight.module.css';
+import { buildupLabel, dataState, PROVIDER_NOTE } from './lib/labels';
+import { DASH, istTime } from './lib/format';
+
+/** Toggle buttons; `options` = [[value, label, title?]]. */
+export function BtnGroup({ options, value, onChange, label }) {
+  return (
+    <div className={s.btnGroup} role="group" aria-label={label}>
+      {options.map(([v, text, title]) => (
+        <button key={String(v)} type="button" className={s.btn} aria-pressed={v === value} title={title}
+          onClick={() => onChange && onChange(v)}>{text}</button>
+      ))}
+    </div>
+  );
+}
+
+export function Pill({ tone = 'neutral', children, title }) {
+  return <span className={s.pill} data-tone={tone} title={title}>{children}</span>;
+}
+
+export function Stat({ label, value, sub, tone, title }) {
+  return (
+    <div className={s.stat} title={title}>
+      <span className={s.statLabel}>{label}</span>
+      <span className={`${s.statValue} ${tone ? s[tone] || '' : ''}`}>{value ?? DASH}</span>
+      {sub ? <span className={s.statSub}>{sub}</span> : null}
+    </div>
+  );
+}
+
+export function Empty({ children }) {
+  return <div className={s.empty} role="status">{children}</div>;
+}
+
+/** The build-up class exactly as the backend gave it (null -> Unclassified). */
+export function BuildupPill({ value, full = true }) {
+  const b = buildupLabel(value);
+  return <Pill tone={b.tone} title={value ? `${b.name} (backend class)` : 'No class: zero change or below the materiality threshold'}>{full ? b.name : b.short}</Pill>;
+}
+
+/** Provider and source stamp: who produced the numbers and whether they are live. Remote feeds are marked REMOTE. */
+export function SourceBadge({ data }) {
+  if (!data) return null;
+  const provider = String(data.provider || 'KITE').toUpperCase();
+  const remote = provider !== 'KITE';
+  return (
+    <Pill tone={remote ? 'remote' : data.source === 'KITE_LIVE' ? 'live' : 'neutral'}
+      title={remote ? 'Remote Insight server (reference feed)' : PROVIDER_NOTE}>
+      {remote ? `REMOTE · ${provider}` : `KITE · ${data.source || 'source not reported'}`}
+    </Pill>
+  );
+}
+
+/** One line per panel saying whether its numbers can be read as live, and why not. */
+export function DataStateBar({ data, error, loading, session, now, extra }) {
+  const st = dataState({ data, error, loading, session, now });
+  return (
+    <div className={s.state} data-kind={st.kind} role="status">
+      <Pill tone={st.tone}>{st.label}</Pill>
+      {st.detail ? <span className={s.muted}>{st.detail}</span> : null}
+      {data?.snapshot_last && st.kind !== 'UNAVAILABLE' ? <span className={s.muted}>· last snapshot {istTime(data.snapshot_last)} IST</span> : null}
+      {data ? <SourceBadge data={data} /> : null}
+      {extra}
+    </div>
+  );
+}
+
+/** Radial 0-100 dial (the original's confluence / conviction ring), labelled by the caller. */
+export function Dial({ value, label, tone }) {
+  const v = typeof value === 'number' && Number.isFinite(value) ? Math.max(0, Math.min(100, value)) : null;
+  const colour = tone === 'bull' ? 'var(--buy-text)' : tone === 'bear' ? 'var(--sell-text)' : 'var(--watch-text)';
+  return (
+    <div className={s.dial}>
+      <svg width="120" height="120" viewBox="0 0 140 140" aria-hidden="true">
+        <circle cx="70" cy="70" r="54" fill="none" stroke="var(--border)" strokeWidth="12" />
+        {v !== null && <circle cx="70" cy="70" r="54" fill="none" stroke={colour} strokeWidth="12" strokeDasharray="339"
+          strokeDashoffset={339 - (339 * v) / 100} strokeLinecap="round" transform="rotate(-90 70 70)" />}
+      </svg>
+      <div className={s.dialCenter}>
+        <span className={`${s.dialScore} ${s.mono}`}>{v === null ? DASH : Math.round(v)}</span>
+        <span className={s.tiny}>{label}</span>
+      </div>
+    </div>
+  );
+}
+
+export function Panel({ title, actions, children }) {
+  return (
+    <section className={s.panel}>
+      {(title || actions) && (
+        <div className={s.panelHead}>
+          {title ? <h3 className={s.panelTitle}>{title}</h3> : <span />}
+          {actions}
+        </div>
+      )}
+      {children}
+    </section>
+  );
+}

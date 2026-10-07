@@ -2770,6 +2770,9 @@ html[data-density='comfort'] .topbar-row { min-height: 40px; }
 .statusbar { display: flex; align-items: center; gap: 10px; min-height: 34px; padding: 2px 16px; border-top: 1px solid var(--border);
   background: var(--page-bg); font-size: 12.5px; white-space: nowrap; }
 .statusbar-page { flex-shrink: 0; font-size: 14px; font-weight: 650; color: var(--text); letter-spacing: .1px; }
+/* T-385 one page name only: while the top bar is visible (same breakpoint as `.topbar-nav { display: none }` below
+   1340 px) its active link names the page, so the strip does not repeat it. */
+@media (min-width: 1340px) { .statusbar-page[data-in-nav='true'] { display: none; } }
 .statusbar-chips { display: flex; align-items: center; gap: 6px; flex: 1 1 auto; min-width: 0; overflow-x: auto; scrollbar-width: none; }
 .statusbar-chips::-webkit-scrollbar { display: none; }
 .statusbar-chip { display: inline-flex; align-items: center; height: 24px; padding: 0 9px; border: 1px solid var(--chip-border); border-radius: 999px;

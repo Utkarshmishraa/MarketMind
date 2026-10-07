@@ -1,0 +1,111 @@
+'use client';
+import { useEffect, useState } from 'react';
+import s from './MarketInsight.module.css';
+import AtmSignalsTable from './AtmSignalsTable';
+import CandlesChart, { cleanCandles } from './CandlesChart';
+import { insightApi } from './lib/api';
+import { usePoll } from './usePoll';
+import { BtnGroup, BuildupPill, DataStateBar, Empty, Panel, Pill, Stat } from './ui';
+import { DASH, enumLabel, fixed, isNum, lakhs, rupees, strike as fmtStrike } from './lib/format';
+import { SYMBOLS } from './lib/labels';
+
+// Original option_chart.js (OPTION PINESCRIPT CHART): index, CALLS / PUTS, ATM ± 2 strike pills (strike, tag, LTP,
+// OTT state), the contract status banner (premium, OTT line, distance from OTT, OI and change, build-up, option ADX),
+// the 5-minute candle chart with OTT / MAVG lines and buy / exit markers, the ADX & DMI panel and the ATM ± 2 table.
+// MIA's service returns the candles but no option OTT / MAVG / ADX series or markers (indicators {}, signals []), so
+// those parts say so instead of drawing invented lines; the OTT state per strike comes from the ATM signals payload.
+
+export function strikePills(active, optionType) {
+  return (active?.active_contracts || []).filter(c => c.option_type === optionType);
+}
+
+/** OTT reading of one contract from the ATM signals payload (null when that strike is outside ATM ± 2). */
+export function ottFor(atmData, symbol, strike, optionType) {
+  const entry = (atmData?.data || []).find(e => e.symbol === symbol);
+  const row = (entry?.strikes_matrix || []).find(r => r.strike === strike);
+  if (!row) return null;
+  return optionType === 'CE' ? row.call : row.put;
+}
+
+export function optionCandles(payload) {
+  return cleanCandles((payload?.data?.candles || []).map(c => ({
+    time: c.timestamp ? Math.floor(Date.parse(c.timestamp) / 1000) : null, open: c.open, high: c.high, low: c.low, close: c.close, volume: c.volume, oi: c.oi,
+  })));
+}
+
+export function OptionChartView({ symbol, setSymbol, optionType, setOptionType, strike, setStrike, active, candles, atm, session, now, onOpenChart }) {
+  const pills = strikePills(active.data, optionType);
+  const contract = pills.find(c => c.strike === strike);
+  const bars = optionCandles(candles.data);
+  const last = bars[bars.length - 1];
+  const ott = ottFor(atm.data, symbol, strike, optionType);
+  const meta = candles.data?.data || {};
+  const label = `${symbol} ${fmtStrike(strike)} ${optionType}`;
+  const trigger = ott?.opt_above_ott === true ? 'Option above its OTT (rule reading, unvalidated)' : ott?.opt_above_ott === false ? 'Option under its OTT' : 'OTT reading n/a';
+  return (
+    <div className={s.column}>
+      <Panel title="Option chart" actions={<Pill tone="live">5-MIN CANDLES</Pill>}>
+        <div className={s.headerGroup}>
+          <span className={s.tiny}>Index:</span>
+          <BtnGroup label="Option chart index" value={symbol} onChange={setSymbol} options={SYMBOLS.map(x => [x, x])} />
+          <span className={s.tiny}>Option:</span>
+          <BtnGroup label="Option side" value={optionType} onChange={setOptionType} options={[['CE', 'Calls (CE)'], ['PE', 'Puts (PE)']]} />
+        </div>
+        <div className={s.headerGroup}>
+          <span className={s.tiny}>ATM ± 2 strikes:</span>
+          {pills.length ? pills.map(c => {
+            const o = ottFor(atm.data, symbol, c.strike, optionType);
+            return (
+              <button key={c.strike} type="button" className={s.btn} aria-pressed={c.strike === strike} onClick={() => setStrike(c.strike)}>
+                <strong>{fmtStrike(c.strike)}</strong> <Pill>{c.strike_tag}</Pill> {rupees(c.ltp, 1)}{' '}
+                <span className={s.tiny}>{o?.opt_above_ott === true ? '▲ OTT' : o?.opt_above_ott === false ? '▼ OTT' : 'OTT n/a'}</span>
+              </button>
+            );
+          }) : <span className={s.muted}>{active.error ? `Strikes unavailable: ${active.error}` : 'Loading ATM ± 2 strikes…'}</span>}
+        </div>
+        <DataStateBar data={active.data} error={active.error} loading={active.loading} session={session} now={now} />
+      </Panel>
+      <Panel title={`${label} (5-min option chart)`} actions={<Pill tone={ott?.opt_above_ott ? 'bull' : 'neutral'}>{trigger}</Pill>}>
+        <div className={s.stats}>
+          <Stat label="Option premium (LTP)" value={rupees(contract?.ltp ?? last?.close)} sub={contract ? `bid ${rupees(contract.bid)} / ask ${rupees(contract.ask)}` : last ? 'last candle close' : undefined} />
+          <Stat label="OTT line" value={DASH} sub="The data service sends no option OTT line value" />
+          <Stat label="Distance from OTT" value={isNum(ott?.opt_distance) ? `+${fixed(ott.opt_distance, 2)} pts` : DASH} sub={ott ? trigger : 'Strike outside the ATM ± 2 signals'} />
+          <Stat label="Open interest (OI)" value={lakhs(contract?.oi ?? last?.oi)} sub={`change ${lakhs(contract?.oi_chg, { sign: true })} (vs previous session close)`} />
+          <div className={s.stat}><span className={s.statLabel}>Build-up (backend class)</span><BuildupPill value={contract?.buildup} />
+            {contract?.iv != null ? <span className={s.statSub}>IV {fixed(contract.iv, 1)}</span> : null}</div>
+          <Stat label="Option ADX" value={DASH} sub="Not provided for options by the data service" />
+        </div>
+        <div className={s.legend}>
+          <span>OTT line: not available</span><span>MAVG line: not available</span><span>Buy / exit markers: not available (no option signals from the service)</span>
+          {meta.tradingsymbol ? <span>Contract {meta.tradingsymbol} · {meta.timeframe || '5m'}</span> : null}
+        </div>
+        <DataStateBar data={candles.data ? { provider: meta.provider, source: meta.source } : null}
+          error={candles.error} loading={candles.loading} session={session} now={now} />
+        {bars.length ? <CandlesChart candles={bars} volume contractKey={`${symbol}|${strike}|${optionType}`} height={400} label={`${label} candles`} />
+          : <Empty>Awaiting 5-minute candle data for {label}…</Empty>}
+      </Panel>
+      <Panel title="Option premium ADX & DMI momentum (5-min)">
+        <Empty>Not available: MIA&apos;s Insight data service computes ADX only for the index (see the ATM ± 2 corridor banner), not per option.</Empty>
+      </Panel>
+      <AtmSignalsTable {...atm} session={session} now={now} onOpenChart={onOpenChart} initialSymbol={symbol} />
+    </div>
+  );
+}
+
+export default function OptionChartTab({ request, atm, session, now, onOpenChart }) {
+  const [symbol, setSymbol] = useState(request?.symbol || 'NIFTY');
+  const [optionType, setOptionType] = useState(request?.optionType || 'CE');
+  const [strike, setStrike] = useState(request?.strike ?? null);
+  useEffect(() => {
+    if (!request) return;
+    setSymbol(request.symbol); setOptionType(request.optionType); setStrike(request.strike);
+  }, [request]);
+  const active = usePoll(() => insightApi.activeStrikes(symbol), symbol, 5000);
+  useEffect(() => {
+    if (strike == null && active.data?.atm_strike != null) setStrike(active.data.atm_strike);
+  }, [active.data, strike]);
+  const candles = usePoll(() => (strike == null ? Promise.resolve(null) : insightApi.optionCandles(symbol, strike, optionType)),
+    `${symbol}|${strike}|${optionType}`, 5000);
+  const pickSymbol = v => { setSymbol(v); setStrike(null); };
+  return <OptionChartView {...{ symbol, setSymbol: pickSymbol, optionType, setOptionType, strike, setStrike, active, candles, atm, session, now, onOpenChart }} />;
+}

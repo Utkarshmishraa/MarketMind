@@ -1,0 +1,64 @@
+import s from './MarketInsight.module.css';
+import { DataStateBar, Dial, Panel, Pill, Stat } from './ui';
+import { DASH, enumLabel, isNum, price, rupees, strike as fmtStrike } from './lib/format';
+import { AGREEMENT_LABEL, AGREEMENT_NOTE } from './lib/labels';
+
+// Original smart_money.js (SMART MONEY & WALLS), per symbol: header with spot, the "institutional conviction" dial
+// with bias and label, net capital flow (PE writing flow, CE writing flow, bias) and defense walls & straddle (range,
+// put support floor, call resistance, ATM straddle with decay). T-372: the dial is the service's agreement index of
+// the classed OI-change premium (conviction_score is an alias of it), "writing flow" is the SHORT_BUILDUP class
+// premium, consistent with writing, and nothing here is a statement about institutions. Walls come from OI analytics.
+
+const crore = v => (isNum(v) ? `${v >= 0 ? '+' : '-'}₹${Math.abs(v).toFixed(2)} Cr` : DASH);
+
+export function SmartMoneyBlock({ symbol, sm, oiData, error, loading, session, now }) {
+  const d = sm || {};
+  const walls = oiData?.walls || {};
+  const straddle = oiData?.straddle || d.straddle || null;
+  const agreement = isNum(d.agreement_index) ? d.agreement_index : null;
+  const tone = d.bias === 'BULLISH' ? 'bull' : d.bias === 'BEARISH' ? 'bear' : undefined;
+  return (
+    <div className={s.column}>
+      <div className={s.colHead}>
+        <span className={s.colTitle}>🌊 {symbol} OI-change premium flow</span>
+        <span className={`${s.mono} ${s.small}`}>SPOT: {price(oiData?.spot_price, 1)}</span>
+      </div>
+      <DataStateBar data={sm} error={error} loading={loading} session={session} now={now} />
+      <Panel title={`Flow ${AGREEMENT_LABEL.toLowerCase()}`}>
+        <Dial value={agreement} label={`${AGREEMENT_LABEL} / 100`} tone={tone} />
+        <div style={{ textAlign: 'center' }}><Pill tone={tone || 'watch'}>{enumLabel(d.bias)}</Pill></div>
+        <p className={`${s.small} ${s.muted}`} style={{ textAlign: 'center' }}>{d.label || DASH}</p>
+        <p className={s.caveat}>{d.agreement_note || AGREEMENT_NOTE}</p>
+      </Panel>
+      <Panel title="Net classed premium flow" actions={<Pill tone={tone}>{crore(d.net_flow_cr)} net</Pill>}>
+        <div className={s.stats}>
+          <Stat label="PE short-buildup premium (consistent with put writing)" tone="bull" value={crore(d.pe_flow_cr)} />
+          <Stat label="CE short-buildup premium (consistent with call writing)" tone="bear" value={crore(d.ce_flow_cr)} />
+          <Stat label="Flow bias" tone={tone} value={enumLabel(d.bias)} sub={`bullish classes ${crore(d.bullish_flow_cr)} · bearish ${crore(d.bearish_flow_cr)}`} />
+        </div>
+        {d.by_class_cr ? <div className={`${s.tiny} ${s.muted}`}>By class: {Object.entries(d.by_class_cr).map(([k, v]) => `${enumLabel(k)} ${crore(v)}`).join(' · ')}</div> : null}
+        {d.flow_definition ? <p className={s.caveat}>{d.flow_definition}</p> : null}
+      </Panel>
+      <Panel title="OI walls & straddle" actions={<Pill tone="watch">RANGE: {isNum(walls.wall_range_pts) ? `${walls.wall_range_pts} PTS` : DASH}</Pill>}>
+        <div className={s.stats}>
+          <Stat label="Put support floor (largest put OI)" tone="bull" value={walls.support_strike != null ? `${fmtStrike(walls.support_strike)} PE` : DASH} sub={enumLabel(walls.support_strength)} />
+          <Stat label="Call resistance (largest call OI)" tone="bear" value={walls.resistance_strike != null ? `${fmtStrike(walls.resistance_strike)} CE` : DASH} sub={enumLabel(walls.resistance_strength)} />
+          <Stat label="ATM straddle" tone="watch" value={straddle ? `${rupees(straddle.combined_premium)} (${isNum(straddle.decay_pct) ? `${straddle.decay_pct}%` : DASH})` : DASH}
+            sub={straddle ? `${enumLabel(straddle.status)}${isNum(straddle.atm_strike) ? ` · ATM ${fmtStrike(straddle.atm_strike)}` : ''}` : undefined} />
+        </div>
+        {walls.caveat ? <p className={s.caveat}>{walls.caveat}</p> : null}
+        {isNum(d.max_pain) ? <p className={s.tiny}>Max pain (descriptive only): {fmtStrike(d.max_pain)}</p> : null}
+      </Panel>
+    </div>
+  );
+}
+
+export default function SmartMoneyTab({ symbols, smartMoney, oi, session, now }) {
+  return (
+    <div className={s.dual}>
+      {symbols.map((sym, i) => <SmartMoneyBlock key={sym} symbol={sym} sm={smartMoney[i]?.data} error={smartMoney[i]?.error}
+        loading={smartMoney[i]?.loading} oiData={oi[i]?.data} session={session} now={now} />)}
+    </div>
+  );
+}
+

@@ -83,8 +83,24 @@ export function kiteExpiryLabel(expiry) {
   return `${ordinal(p.day)} ${KITE_MONTHS[p.month - 1][0]}${KITE_MONTHS[p.month - 1].slice(1).toLowerCase()}`;
 }
 
+// T-386: the exact Kite tradingsymbol to copy and parse. Values can arrive as "NFO:NIFTY26O1322550CE" (exchange-qualified,
+// the Kite quote key), with surrounding or non-breaking spaces, zero-width characters or a BOM (CSV import, copy from a
+// web page), or in full-width / lower case. Kite search finds none of those, and the parser below would not match them.
+// Returns the plain symbol (A-Z, 0-9, & - _ .) or null when it is not one symbol (e.g. a display label with spaces).
+// Never invents a symbol: inner spaces are not squeezed out.
+const ZERO_WIDTH = /[\u200b-\u200d\u2060\ufeff]/g;
+const EDGE_SPACE = /^[\s\u00a0\u3000]+|[\s\u00a0\u3000]+$/g;
+export function kiteSymbol(raw) {
+  if (raw == null) return null;
+  let text = String(raw);
+  try { text = text.normalize('NFKC'); } catch { /* old engine: keep as is */ }
+  text = text.replace(ZERO_WIDTH, '').replace(EDGE_SPACE, '').toUpperCase();
+  if (/^[A-Z]{2,4}:/.test(text)) text = text.slice(text.indexOf(':') + 1);
+  return /^[A-Z0-9][A-Z0-9&._-]*$/.test(text) ? text : null;
+}
+
 export function parseTradingsymbol(tradingsymbol, underlying) {
-  const symbol = String(tradingsymbol || '').trim().toUpperCase().split(':').pop();
+  const symbol = kiteSymbol(tradingsymbol) || '';
   const root = String(underlying || '').trim().toUpperCase();
   const tails = root && symbol.startsWith(root) ? [[root, symbol.slice(root.length)]] : [];
   for (const pattern of [KITE_WEEKLY, KITE_MONTHLY, KITE_FUTURE]) {

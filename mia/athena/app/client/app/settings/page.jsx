@@ -4,6 +4,7 @@ import { useState, useEffect, useCallback } from 'react';
 import PageFrame from '@/components/sections/PageFrame';
 import DataSourceSelector from '@/components/DataSourceSelector';
 import RulesAndLimits from '@/components/RulesAndLimits';
+import KeyValueRows from '@/components/ui/KeyValueRows';
 import styles from './settings.module.css';
 import {
 getBrokerAccounts,
@@ -3331,45 +3332,8 @@ required
         System Status
       </div>
 
-      <table className="data-table">
-        <thead>
-          <tr>
-            <th>
-              Setting
-            </th>
-            <th>
-              Current Value
-            </th>
-          </tr>
-        </thead>
-
-        <tbody>
-          {sysSettings.map(
-            (row) => (
-              <tr
-                key={row.key}
-              >
-                <td>
-                  {row.key}
-                </td>
-
-                <td
-                  style={{
-                    fontFamily:
-                      "'IBM Plex Mono', monospace",
-                    fontSize: 12,
-                  }}
-                >
-                  {String(
-                    row.value ??
-                      ''
-                  )}
-                </td>
-              </tr>
-            )
-          )}
-        </tbody>
-      </table>
+      {/* T-385: label / value rows that wrap (was a 2-column table whose long values ran off a phone screen). */}
+      <KeyValueRows label="System status" rows={sysSettings.map((row) => ({ key: row.key, label: row.key, value: String(row.value ?? '') || '—', mono: true }))} />
     </section>
   )}
 <section aria-label="Rules and limits"><RulesAndLimits /></section> {/* R-091: its own LAST tab in the section deck (a bare component is not a <section> node, so it used to stay visible above every tab) */}

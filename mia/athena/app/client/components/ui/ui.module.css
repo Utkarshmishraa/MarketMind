@@ -92,3 +92,15 @@
 @media (max-width: 700px) { .about > summary span { display: none; } }
 /* With the title in the app header there is room for the short meta line on phones too. */
 @media (max-width: 700px) { .meta { display: inline; } }
+
+/* T-385 label / value rows (KeyValueRows): long text wraps inside its row; nothing runs off the screen. */
+.kv { display: grid; gap: 0; margin: 0; min-width: 0; }
+.kvRow { display: grid; grid-template-columns: minmax(110px, 32%) minmax(0, 1fr); gap: 4px 12px; align-items: baseline; padding: 5px 0; border-top: 1px solid var(--border); min-width: 0; }
+.kvRow:first-child { border-top: 0; }
+.kvLabel { margin: 0; color: var(--muted); font-size: 12px; font-weight: 600; overflow-wrap: anywhere; }
+.kvValue { margin: 0; min-width: 0; color: var(--text); white-space: normal; overflow-wrap: anywhere; word-break: break-word; }
+.kvValue[data-mono='true'] { font-family: 'IBM Plex Mono', ui-monospace, Consolas, monospace; font-size: 12px; }
+@media (max-width: 600px) { .kvRow { grid-template-columns: minmax(0, 1fr); gap: 1px; } }
+:global(html[data-density='comfort']) .kvLabel { font-size: 13.5px; }
+:global(html[data-density='comfort']) .kvValue[data-mono='true'] { font-size: 13.5px; }
+:global(html[data-density='comfort']) .kvRow { padding: 8px 0; }

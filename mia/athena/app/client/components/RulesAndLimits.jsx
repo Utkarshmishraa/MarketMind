@@ -5,7 +5,13 @@
 // through the same-origin proxy. Nothing is kept in browser storage; all text is rendered through JSX (no HTML injection).
 import { useEffect, useMemo, useState } from 'react';
 import { ENFORCEMENT_LABEL, READ_ONLY_BANNER, decidedByLabel, filterRows, groupRows, loadSettingsOverview, readByCode, rowChips } from '@/lib/settings-overview';
+import KeyValueRows from './ui/KeyValueRows';
 import styles from './RulesAndLimits.module.css';
+
+const UNIT_SUFFIX = ['rupees', 'minutes', 'seconds', 'percent', 'days', 'trades', 'GB', 'MB', 'sessions'];
+function valueText(r) {
+  return `${r.display}${r.unit && UNIT_SUFFIX.includes(r.unit) && r.value !== null && typeof r.value !== 'object' ? ` ${r.unit}` : ''}`;
+}
 
 function Chips({ row }) {
   return rowChips(row).map((chip) => (
@@ -74,18 +80,28 @@ export function RulesAndLimitsView({ data, query = '', group = 'all', onQuery = 
         <div key={g.id}>
           <h3 className={styles.groupTitle}>{g.title}</h3>
           <p className={styles.groupBlurb}>{g.blurb}</p>
-          <table className={styles.table}>
-            <thead><tr><th className={styles.name}>Setting and meaning</th><th className={styles.value}>Value now</th><th className={styles.status}>Enforcement, decided by, how to change</th></tr></thead>
-            <tbody>
-              {g.rows.map((r) => (
-                <tr key={r.id}>
-                  <td className={styles.name}>{r.label}<div className={styles.meaning}>{r.meaning}</div>{r.note ? <div className={styles.small}>{r.note}</div> : null}</td>
-                  <td className={styles.value}>{r.display}{r.unit && ['rupees', 'minutes', 'seconds', 'percent', 'days', 'trades', 'GB', 'MB', 'sessions'].includes(r.unit) && r.value !== null && typeof r.value !== 'object' ? ` ${r.unit}` : ''}<div className={styles.small}>{r.origin}; usual range {r.range}</div></td>
-                  <td className={styles.status}><Chips row={r} /><div className={styles.small}>Decided by {decidedByLabel(r)} &middot; {r.risk_class.toLowerCase().replace('_', ' ')}</div><div className={styles.small}>Read by code: {readByCode(r) || 'unknown'}</div>{r.enforcement_evidence ? <div className={styles.small}>{r.enforcement_evidence}</div> : null}<div className={styles.small}>{r.how_to_change}</div><div className={`${styles.small} ${styles.where}`}>{r.where}</div></td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
+          {/* T-385 (user 7 Oct): one card per setting with label / value rows that wrap, instead of a 3-column table
+              whose packed third column (chips, evidence, how to change, file path) overflowed on narrow screens. */}
+          <ul className={styles.rows}>
+            {g.rows.map((r) => (
+              <li key={r.id} className={styles.row} data-setting={r.id}>
+                <div className={styles.rowHead}>
+                  <strong className={styles.name}>{r.label}</strong>
+                  <span className={styles.chips}><Chips row={r} /></span>
+                </div>
+                <div className={styles.meaning}>{r.meaning}</div>
+                {r.note ? <div className={styles.small}>{r.note}</div> : null}
+                <KeyValueRows label={`${r.label}: details`} rows={[
+                  { key: 'value', label: 'Value now', value: <><b className={styles.value}>{valueText(r)}</b> <span className={styles.small}>{r.origin}; usual range {r.range}</span></> },
+                  { key: 'decided', label: 'Decided by', value: `${decidedByLabel(r)} · ${String(r.risk_class || '').toLowerCase().replace('_', ' ')}` },
+                  { key: 'read', label: 'Read by code', value: readByCode(r) || 'unknown' },
+                  { key: 'evidence', label: 'Evidence', value: r.enforcement_evidence || null },
+                  { key: 'how', label: 'How to change', value: r.how_to_change },
+                  { key: 'where', label: 'Where', value: r.where, mono: true },
+                ]} />
+              </li>
+            ))}
+          </ul>
         </div>
       ))}
     </section>

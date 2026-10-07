@@ -1,0 +1,259 @@
+'use client';
+import { useState } from 'react';
+import s from './MarketInsight.module.css';
+import { BtnGroup, DataStateBar, Empty, Panel, Stat } from './ui';
+import { DASH, enumLabel, fixed, isNum, lakhs, price, strike as fmtStrike } from './lib/format';
+import { OI_ANALYTICS_PCR5_WINDOW, OI_ANALYTICS_PCR_WINDOW, TIMELINE_PCR_WINDOW } from './lib/labels';
+
+// Original oi_charts.js (CALL vs PUT OI ANALYTICS), per symbol of the pair: KPI strip (PCR, writer pressure, put/call
+// OI walls), the intraday OI timeline 09:15-15:40 (TOTAL / CHANGE / NET DIFF, spot on a second axis, hover HUD) and the
+// strike OI bars (Change + Total / OI Change / Total OI, ATM ±10/15/20, spot and max-pain markers, hover HUD).
+
+const START = 9 * 60 + 15;
+const END = 15 * 60 + 40;
+const TICKS = ['09:15', '10:00', '11:00', '12:00', '13:00', '14:00', '15:00', '15:40'];
+const toMin = t => { const m = /^(\d{1,2}):(\d{2})/.exec(t || ''); return m ? Number(m[1]) * 60 + Number(m[2]) : null; };
+
+/** Points of the latest recorded day inside the session window, as the original filtered them. */
+export function sessionPoints(points) {
+  const list = Array.isArray(points) ? points : [];
+  const day = list.reduce((acc, p) => { const d = String(p.timestamp || '').slice(0, 10); return d > acc ? d : acc; }, '');
+  if (!day) return [];
+  return list.filter(p => String(p.timestamp || '').slice(0, 10) === day && toMin(p.time) !== null
+    && toMin(p.time) >= START && toMin(p.time) <= END + 5);
+}
+
+/** Series for one timeline mode; null where the service sent no value (never 0). */
+export function timelineSeries(points, mode) {
+  if (mode === 'change') return [points.map(p => p.ce_oi_chg ?? null), points.map(p => p.pe_oi_chg ?? null)];
+  if (mode === 'diff') return [points.map(p => (isNum(p.ce_oi) && isNum(p.pe_oi) ? p.ce_oi - p.pe_oi : null))];
+  return [points.map(p => p.ce_oi ?? null), points.map(p => p.pe_oi ?? null)];
+}
+
+export function pcrTone(pcr) {
+  if (!isNum(pcr)) return { tone: undefined, text: 'PCR not reported' };
+  if (pcr >= 1.1) return { tone: 'bull', text: 'Put OI heavier (≥ 1.10)' };
+  if (pcr <= 0.85) return { tone: 'bear', text: 'Call OI heavier (≤ 0.85)' };
+  return { tone: 'watch', text: 'Balanced range' };
+}
+
+function linePath(xs, ys, fx, fy) {
+  let d = '';
+  ys.forEach((y, i) => { if (isNum(y)) d += `${d && isNum(ys[i - 1]) ? 'L' : 'M'} ${fx(xs[i]).toFixed(1)} ${fy(y).toFixed(1)} `; });
+  return d.trim();
+}
+
+export function OiTimeline({ points, mode, symbol }) {
+  const [hover, setHover] = useState(null);
+  const pts = sessionPoints(points);
+  if (!pts.length) return <Empty>Awaiting intraday snapshots (09:15 - 15:40 IST) for {symbol}…</Empty>;
+  const W = 640, H = 210, L = 52, R = 52, T = 22, B = 32, cw = W - L - R, ch = H - T - B;
+  const series = timelineSeries(pts, mode);
+  const all = series.flat().filter(isNum);
+  let lo = all.length ? Math.min(...all) : 0, hi = all.length ? Math.max(...all) : 1;
+  if (lo === hi) { lo -= 100; hi += 100; }
+  const spots = pts.map(p => p.spot).filter(isNum);
+  let slo = spots.length ? Math.min(...spots) : 0, shi = spots.length ? Math.max(...spots) : 1;
+  if (slo === shi) { slo -= 50; shi += 50; }
+  const xs = pts.map(p => toMin(p.time));
+  const fx = m => L + ((Math.max(START, Math.min(END, m)) - START) / (END - START)) * cw;
+  const fy = v => T + ch - ((v - lo) / (hi - lo)) * ch;
+  const fs = v => T + ch - ((v - slo) / (shi - slo)) * ch;
+  const last = pts[pts.length - 1];
+  const h = hover === null ? null : pts[hover];
+  const onMove = e => {
+    const rect = e.currentTarget.getBoundingClientRect();
+    const target = START + Math.max(0, Math.min(1, (e.clientX - rect.left) / rect.width)) * (END - START);
+    let best = 0;
+    xs.forEach((m, i) => { if (Math.abs(m - target) < Math.abs(xs[best] - target)) best = i; });
+    setHover(best);
+  };
+  const shown = h || last;
+  return (
+    <div>
+      <div className={s.hud} aria-live="polite">
+        <span>🕒 {shown.time}</span>
+        <span>SPOT: <b>{fixed(shown.spot, 1)}</b></span>
+        <span>PE OI: <b>{lakhs(shown.pe_oi)}</b></span>
+        <span>CE OI: <b>{lakhs(shown.ce_oi)}</b></span>
+        <span>DIFF (CE - PE): <b>{isNum(shown.ce_oi) && isNum(shown.pe_oi) ? lakhs(shown.ce_oi - shown.pe_oi, { sign: true }) : DASH}</b></span>
+        <span title={TIMELINE_PCR_WINDOW}>PCR ({TIMELINE_PCR_WINDOW}): <b>{fixed(shown.pcr, 2)}</b></span>
+        {!h && <span className={s.muted}>(latest point; hover the chart to inspect)</span>}
+      </div>
+      <div className={s.chartBox}>
+        <svg viewBox={`0 0 ${W} ${H}`} className={s.chart} role="img" aria-label={`${symbol} intraday OI timeline`}>
+          {[0, 0.33, 0.66, 1].map(f => (
+            <g key={f}>
+              <line x1={L} x2={W - R} y1={T + f * ch} y2={T + f * ch} stroke="var(--border)" strokeDasharray="2,2" />
+              <text x={L - 6} y={T + f * ch + 3} fontSize="9" fill="var(--muted)" textAnchor="end">{lakhs(hi - f * (hi - lo))}</text>
+              <text x={W - R + 6} y={T + f * ch + 3} fontSize="9" fill="var(--watch-text)">{(shi - f * (shi - slo)).toFixed(0)}</text>
+            </g>
+          ))}
+          {TICKS.map(t => (
+            <g key={t}>
+              <line x1={fx(toMin(t))} x2={fx(toMin(t))} y1={T} y2={H - B} stroke="var(--border)" strokeDasharray="2,2" />
+              <text x={fx(toMin(t))} y={H - 10} fontSize="9" fill="var(--muted)" textAnchor={t === '09:15' ? 'start' : t === '15:40' ? 'end' : 'middle'}>{t}</text>
+            </g>
+          ))}
+          <path d={linePath(xs, pts.map(p => p.spot ?? null), fx, fs)} fill="none" stroke="var(--watch-text)" strokeWidth="1.6" strokeDasharray="3,3" />
+          {mode === 'diff'
+            ? <path d={linePath(xs, series[0], fx, fy)} fill="none" stroke="var(--hold-text)" strokeWidth="2" />
+            : <>
+              <path d={linePath(xs, series[1], fx, fy)} fill="none" stroke="var(--buy-text)" strokeWidth="2" />
+              <path d={linePath(xs, series[0], fx, fy)} fill="none" stroke="var(--sell-text)" strokeWidth="2" />
+            </>}
+          <line x1={fx(toMin(last.time))} x2={fx(toMin(last.time))} y1={T} y2={H - B} stroke="var(--hold-text)" strokeDasharray="3,3" />
+          <text x={fx(toMin(last.time))} y={T - 6} fontSize="9" fill="var(--hold-text)" textAnchor="middle">{last.time}</text>
+          {h && <line x1={fx(toMin(h.time))} x2={fx(toMin(h.time))} y1={T} y2={H - B} stroke="var(--text)" strokeDasharray="2,2" opacity="0.6" />}
+          <rect x={L} y={T} width={cw} height={ch} fill="transparent" onMouseMove={onMove} onMouseLeave={() => setHover(null)} />
+        </svg>
+      </div>
+      <div className={s.legend}>
+        {mode !== 'diff'
+          ? <><span><i className={s.legendSwatch} style={{ background: 'var(--buy-text)' }} />PUT OI</span>
+            <span><i className={s.legendSwatch} style={{ background: 'var(--sell-text)' }} />CALL OI</span></>
+          : <span><i className={s.legendSwatch} style={{ background: 'var(--hold-text)' }} />NET DIFF (CE - PE)</span>}
+        <span><i className={s.legendSwatch} style={{ background: 'var(--watch-text)' }} />SPOT PRICE (secondary axis)</span>
+        {mode === 'change' && <span>Change = OI against the previous session close, summed over the recorded strikes</span>}
+      </div>
+    </div>
+  );
+}
+
+/** Rows of strike_comparison inside ATM ± range (the original slice). */
+export function visibleStrikes(rows, atm, range) {
+  const list = Array.isArray(rows) ? rows : [];
+  const i = list.findIndex(r => r.strike === atm);
+  if (i === -1) return list.slice(0, range * 2 + 1);
+  return list.slice(Math.max(0, i - range), Math.min(list.length, i + range + 1));
+}
+
+export function StrikeOiBars({ rows, atm, spot, maxPain, mode, range, symbol }) {
+  const [hover, setHover] = useState(null);
+  const vis = visibleStrikes(rows, atm, range);
+  if (!vis.length) return <Empty>Awaiting strike option data for {symbol}…</Empty>;
+  const val = (v) => (isNum(v) ? v : 0);
+  let max = 1;
+  vis.forEach(r => {
+    const ct = Math.max(0, val(r.ce_oi)), pt = Math.max(0, val(r.pe_oi)), cc = val(r.ce_oi_chg), pc = val(r.pe_oi_chg);
+    const peaks = mode === 'total' ? [ct, pt] : mode === 'change' ? [Math.abs(cc), Math.abs(pc)]
+      : [cc < 0 ? ct + Math.abs(cc) : ct, pc < 0 ? pt + Math.abs(pc) : pt];
+    max = Math.max(max, ...peaks);
+  });
+  const nearestSpot = isNum(spot) ? vis.reduce((b, r) => (Math.abs(r.strike - spot) < Math.abs(b.strike - spot) ? r : b), vis[0]).strike : null;
+  const colW = 34, W = Math.max(320, vis.length * colW + 20), H = 220, base = 180, top = 26, hgt = base - top;
+  const segs = (tot, chg) => {
+    const t = Math.max(0, val(tot)), c = val(chg);
+    if (mode === 'total') return [{ k: 'solid', v: t }];
+    if (mode === 'change') return [{ k: c >= 0 ? 'inc' : 'dec', v: Math.abs(c) }];
+    return c >= 0 ? [{ k: 'solid', v: Math.max(0, t - c) }, { k: 'inc', v: c }] : [{ k: 'solid', v: t }, { k: 'dec', v: Math.abs(c) }];
+  };
+  const fill = (side, k) => {
+    const colour = side === 'CE' ? 'var(--sell-text)' : 'var(--buy-text)';
+    return k === 'solid' ? { fill: colour, opacity: 0.85 } : k === 'inc' ? { fill: colour, opacity: 0.4 } : { fill: 'none', stroke: colour, opacity: 0.9 };
+  };
+  const h = hover === null ? null : vis[hover];
+  return (
+    <div>
+      <div className={s.hud} aria-live="polite">
+        {h ? <>
+          <span>STRIKE {fmtStrike(h.strike)}</span>
+          <span>CALL OI: <b>{lakhs(h.ce_oi)} ({lakhs(h.ce_oi_chg, { sign: true })})</b></span>
+          <span>PUT OI: <b>{lakhs(h.pe_oi)} ({lakhs(h.pe_oi_chg, { sign: true })})</b></span>
+          <span>NET DIFF (PE - CE): <b>{lakhs(h.oi_difference, { sign: true })}</b></span>
+          <span>● {isNum(h.oi_difference) ? (h.oi_difference >= 0 ? 'Put OI higher' : 'Call OI higher') : DASH}</span>
+          {h.net_bias ? <span>Service tag: {enumLabel(h.net_bias)}</span> : null}
+        </> : <span className={s.muted}>Hover a strike for its call / put OI and change</span>}
+      </div>
+      <div className={s.chartBox} style={{ overflowX: 'auto' }}>
+        <svg width={W} height={H} viewBox={`0 0 ${W} ${H}`} role="img" aria-label={`${symbol} strike OI bars`}>
+          {vis.map((r, i) => {
+            const x = 10 + i * colW;
+            let yc = base, yp = base;
+            const isAtm = r.strike === atm;
+            return (
+              <g key={r.strike} onMouseEnter={() => setHover(i)} onMouseLeave={() => setHover(null)}>
+                <title>{`Call OI ${fmtStrike(r.strike)}: ${lakhs(r.ce_oi)} (${lakhs(r.ce_oi_chg, { sign: true })}) · Put OI: ${lakhs(r.pe_oi)} (${lakhs(r.pe_oi_chg, { sign: true })})`}</title>
+                <rect x={x} y={top} width={colW - 4} height={base - top} fill={isAtm ? 'rgba(198,242,119,0.06)' : 'transparent'} />
+                {segs(r.ce_oi, r.ce_oi_chg).map((sg, j) => { const hh = (sg.v / max) * hgt; yc -= hh; return <rect key={`c${j}`} x={x + 2} y={yc} width={13} height={Math.max(0, hh)} {...fill('CE', sg.k)} />; })}
+                {segs(r.pe_oi, r.pe_oi_chg).map((sg, j) => { const hh = (sg.v / max) * hgt; yp -= hh; return <rect key={`p${j}`} x={x + 16} y={yp} width={13} height={Math.max(0, hh)} {...fill('PE', sg.k)} />; })}
+                <text x={x + 15} y={base + 14} fontSize="9" textAnchor="middle" fill={isAtm ? 'var(--accent)' : 'var(--muted)'}>{fmtStrike(r.strike)}</text>
+                {r.strike === nearestSpot && <text x={x + 15} y={top - 14} fontSize="9" textAnchor="middle" fill="var(--watch-text)">Spot {fixed(spot, 1)}</text>}
+                {isNum(maxPain) && r.strike === maxPain && r.strike !== nearestSpot && <text x={x + 15} y={top - 4} fontSize="9" textAnchor="middle" fill="var(--hold-text)">Max Pain {fmtStrike(maxPain)}</text>}
+              </g>
+            );
+          })}
+        </svg>
+      </div>
+      <div className={s.legend}>
+        <span><i className={s.legendSwatch} style={{ background: 'var(--sell-text)' }} />Call OI</span>
+        <span><i className={s.legendSwatch} style={{ background: 'var(--sell-text)', opacity: 0.4 }} />Call OI increase</span>
+        <span><i className={s.legendSwatch} style={{ border: '1px solid var(--sell-text)' }} />Call OI decrease</span>
+        <span><i className={s.legendSwatch} style={{ background: 'var(--buy-text)' }} />Put OI</span>
+        <span><i className={s.legendSwatch} style={{ background: 'var(--buy-text)', opacity: 0.4 }} />Put OI increase</span>
+        <span><i className={s.legendSwatch} style={{ border: '1px solid var(--buy-text)' }} />Put OI decrease</span>
+        <span>ATM: {fmtStrike(atm)}</span>
+        <span>Max Pain: {fmtStrike(maxPain)}</span>
+        <span>Spot: {fixed(spot, 1)}</span>
+      </div>
+    </div>
+  );
+}
+
+function wallSub(walls, side) {
+  if (!walls) return DASH;
+  const oi = walls[`${side}_oi`], strength = walls[`${side}_strength`], margin = walls[`${side}_margin_pct`];
+  const runner = walls[`${side}_runner_up_strike`];
+  return `OI ${lakhs(oi)} units · ${enumLabel(strength)}${isNum(margin) ? ` (margin ${margin}% to runner-up ${fmtStrike(runner)})` : ''}`;
+}
+
+export function OiSymbolBlock({ symbol, data, error, loading, session, now }) {
+  const [mode, setMode] = useState('total');
+  const [smode, setSmode] = useState('composite');
+  const [range, setRange] = useState(15);
+  const d = data || {};
+  const walls = d.walls || null;
+  const pressure = d.pressure || null;
+  const pt = pcrTone(d.pcr);
+  return (
+    <div className={s.column}>
+      <div className={s.colHead}>
+        <span className={s.colTitle}>⚡ {symbol}</span>
+        <span className={`${s.mono} ${s.small}`}>SPOT: {price(d.spot_price, 1)}{d.expiry ? ` · expiry ${d.expiry}` : ''}</span>
+      </div>
+      <DataStateBar data={data} error={error} loading={loading} session={session} now={now}
+        extra={d.oi_change_status && d.oi_change_status !== 'READY' ? <span className={s.watch}>OI change: {d.oi_change_status}</span> : null} />
+      <div className={s.stats}>
+        <Stat label={`Put / call ratio (PCR) · ${OI_ANALYTICS_PCR_WINDOW}`} value={fixed(d.pcr, 2)} tone={pt.tone}
+          sub={`${pt.text} · ATM ±5 PCR ${fixed(d.pcr_atm_5, 2)} (${OI_ANALYTICS_PCR5_WINDOW})`} />
+        <Stat label="Writer pressure (OI share)" value={pressure ? `${pressure.put_writer_pressure_pct}% PE : ${pressure.call_writer_pressure_pct}% CE` : DASH}
+          sub={pressure ? `${enumLabel(pressure.dominant_side)} · share of open OI; who holds or wrote it is not observable` : 'Not reported'} />
+        <Stat label="Put support wall (largest put OI)" value={walls?.support_strike != null ? `${fmtStrike(walls.support_strike)} PE` : DASH} tone="bull" sub={wallSub(walls, 'support')} />
+        <Stat label="Call resistance wall (largest call OI)" value={walls?.resistance_strike != null ? `${fmtStrike(walls.resistance_strike)} CE` : DASH} tone="bear" sub={wallSub(walls, 'resistance')} />
+      </div>
+      {walls?.caveat ? <p className={s.caveat}>{walls.caveat}</p> : null}
+      <Panel title={`${symbol} intraday OI timeline (ATM ±20 strikes)`}
+        actions={<BtnGroup label="Timeline mode" value={mode} onChange={setMode} options={[['total', 'Total'], ['change', 'Change'], ['diff', 'Net diff']]} />}>
+        {d.timeline_status ? <p className={s.watch}>{d.timeline_status}</p> : null}
+        <OiTimeline points={d.timeline} mode={mode} symbol={symbol} />
+      </Panel>
+      <Panel title={`${symbol} strike OI (ATM ±${range} strikes)`}
+        actions={<div className={s.headerGroup}>
+          <BtnGroup label="Strike chart mode" value={smode} onChange={setSmode}
+            options={[['composite', 'Change + Total', 'Change stacked on total OI'], ['change', 'OI Change'], ['total', 'Total OI']]} />
+          <BtnGroup label="Strike range" value={range} onChange={setRange} options={[[10, '±10'], [15, '±15'], [20, '±20']]} />
+        </div>}>
+        <StrikeOiBars rows={d.strike_comparison} atm={d.atm_strike} spot={d.spot_price} maxPain={d.max_pain} mode={smode} range={range} symbol={symbol} />
+        <p className={s.caveat}>OI is in units (contracts × lot size), as Kite reports it. Max pain is descriptive only: no evidence it attracts price.</p>
+      </Panel>
+    </div>
+  );
+}
+
+export default function OiAnalyticsTab({ symbols, oi, session, now }) {
+  return (
+    <div className={s.dual}>
+      {symbols.map((sym, i) => <OiSymbolBlock key={sym} symbol={sym} {...(oi[i] || {})} session={session} now={now} />)}
+    </div>
+  );
+}

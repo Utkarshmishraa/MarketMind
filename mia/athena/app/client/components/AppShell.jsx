@@ -17,7 +17,7 @@ const PRIMARY_GROUPS = [
     { href: '/session', label: 'Session control' },
     { href: '/personal-trades', label: 'Personal trades' },
     { href: '/dashboard', label: 'Dashboard' },
-    { href: '/insight', label: 'Market insights' },
+    { href: '/market-insight', label: 'Market insights' },
     { href: '/orchestrator', label: 'Orchestrator' },
     { href: '/news', label: 'News' },
     { href: '/portfolio', label: 'Portfolio' },
@@ -32,6 +32,8 @@ const PRIMARY_GROUPS = [
 ];
 
 const MORE_ITEMS = [
+  // T-387: the embedded original Insight UI stays reachable for side-by-side acceptance of the native page.
+  { href: '/insight', label: 'Market insights (original)' },
   { href: '/system', label: 'System links' },
   { href: '/batches', label: 'Batch jobs' },
   { href: '/development', label: 'Development', localOnly: true },
@@ -53,6 +55,15 @@ export function pageNameFor(pathname) {
   if (exact) return exact.label;
   const prefix = all.find((item) => pathname && pathname.startsWith(`${item.href}/`));
   return prefix ? prefix.label : OTHER_PAGES[pathname] || '';
+}
+
+/**
+ * T-385 (user 7 Oct, "one page name only"): true when the page is a link in the top bar. On a screen wide enough to
+ * show the bar (>= 1340 px, globals.css) the highlighted link already names the page, so the status strip hides its
+ * copy of the name there; narrower screens (menu collapsed) and pages outside the bar keep the strip's name.
+ */
+export function pageInPrimaryNav(pathname) {
+  return PRIMARY_GROUPS.flat().some((item) => item.href === pathname);
 }
 
 const DENSITY_KEY = 'athena.density';   // UI preference only (comfort | compact); nothing sensitive
@@ -172,7 +183,7 @@ export default function AppShell({ children }) {
           </nav>
         ) : null}
         {/* Layer 2: status strip (page name, session, Kite, data source, the one clock, the one refresh control). */}
-        <HeaderStatus pageName={pageNameFor(pathname)} />
+        <HeaderStatus pageName={pageNameFor(pathname)} inNav={pageInPrimaryNav(pathname)} />
       </header>
 
       <div className="app-content">

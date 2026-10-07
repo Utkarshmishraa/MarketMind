@@ -1,0 +1,163 @@
+import { describe, expect, it } from 'vitest';
+import { renderToStaticMarkup } from 'react-dom/server';
+import MarketInsight from '../components/market-insight/MarketInsight.jsx';
+import InsightHeader from '../components/market-insight/InsightHeader.jsx';
+import TickerBar from '../components/market-insight/TickerBar.jsx';
+import AtmSignalsTable from '../components/market-insight/AtmSignalsTable.jsx';
+import { ConfluenceView } from '../components/market-insight/OptionConfluenceTab.jsx';
+import { IndexChartView } from '../components/market-insight/IndexChartTab.jsx';
+import { OptionChartView } from '../components/market-insight/OptionChartTab.jsx';
+import { SignalBlock } from '../components/market-insight/SignalRadarTab.jsx';
+import { TrackerView } from '../components/market-insight/TradeTrackerTab.jsx';
+import { OiSymbolBlock } from '../components/market-insight/OiAnalyticsTab.jsx';
+import { StrikeLabView } from '../components/market-insight/StrikeLabTab.jsx';
+import { PriceVsOiView } from '../components/market-insight/PriceVsOiTab.jsx';
+import { SmartOiView } from '../components/market-insight/SmartOiTab.jsx';
+import { ChainView } from '../components/market-insight/OptionChainTab.jsx';
+import { SmartMoneyBlock } from '../components/market-insight/SmartMoneyTab.jsx';
+import * as F from './market-insight-fixtures.js';
+
+// T-387 field checklist. Every field the ORIGINAL Insight UI shows (mia/insight-reference/source: index.html, header.js,
+// ticker_bar.js and components/*.js), mapped to the label the native page shows it under. [original, native].
+// Where the native wording differs it is a T-372 honesty change (agreement index, rule match, consistent-with,
+// PCR window) or the service does not provide the value and the page says so ("not available", "n/a").
+const noop = () => {};
+const base = { session: F.OPEN, now: F.NOW };
+const text = html => html.replace(/<[^>]+>/g, ' ').replace(/&amp;/g, '&').replace(/&quot;/g, '"').replace(/&#x27;/g, "'").replace(/\s+/g, ' ');
+const R = el => text(renderToStaticMarkup(el));
+const atm = F.q(F.ATM);
+const labCols = [{ live: F.q(F.LAB_STRIKES), timeline: F.q(F.LAB_TIMELINE) }, { live: F.q(F.LAB_STRIKES), timeline: F.q(F.LAB_TIMELINE) }];
+
+const SCREENS = {
+  shell: () => R(<MarketInsight />),
+  header: () => R(<InsightHeader pair="NIFTY_BANKNIFTY" onPair={noop} session={F.OPEN} provider={F.PROVIDER} dataSource="KITE_LIVE" onRefresh={noop} />),
+  ticker: () => R(<TickerBar indices={F.INDICES.indices} vix={F.INDICES.vix} breadth={F.INDICES.breadth} activeSymbols={['NIFTY']} />),
+  atm: () => R(<AtmSignalsTable data={F.ATM} loading={false} {...base} />),
+  confluence: () => R(<ConfluenceView symbol="NIFTY" range={2} filter="ALL" data={F.CONFLUENCE} loading={false} setSymbol={noop} setRange={noop} setFilter={noop} {...base} />),
+  indexChart: () => R(<IndexChartView symbol="NIFTY" setSymbol={noop} interval={5} setInterval={noop} data={F.SMART_OI} loading={false} {...base} />),
+  optionChart: () => R(<OptionChartView symbol="NIFTY" setSymbol={noop} optionType="CE" setOptionType={noop} strike={25000} setStrike={noop}
+    active={F.q(F.ACTIVE)} candles={F.q(F.CANDLES)} atm={atm} {...base} />),
+  radar: () => R(<SignalBlock symbol="NIFTY" sig={F.DECISION} spot={25010.5} loading={false} {...base} />),
+  tracker: () => R(<TrackerView dash={F.q(F.TRACKER)} history={F.q(F.TRACKER_HISTORY)} atm={atm} {...base} />),
+  oi: () => R(<OiSymbolBlock symbol="NIFTY" data={F.OI} loading={false} {...base} />),
+  lab: () => R(<StrikeLabView symbols={['NIFTY', 'BANKNIFTY']} mode="LIVE" setMode={noop} range={5} setRange={noop} filter="ALL" setFilter={noop}
+    dates={['2026-10-07']} date="2026-10-07" setDate={noop} cols={labCols} idx={0} setIdx={noop} playing={false} setPlaying={noop} isOpen {...base} />),
+  pvo: () => R(<PriceVsOiView symbol="NIFTY" setSymbol={noop} mode="HISTORICAL" setMode={noop} dates={['2026-10-07']} date="2026-10-07" setDate={noop}
+    interval={1} setInterval={noop} strike={null} setStrike={noop} data={F.PVO} loading={false} {...base} />),
+  smartOi: () => R(<SmartOiView symbol="NIFTY" setSymbol={noop} interval={5} setInterval={noop} mode="HISTORICAL" setMode={noop} dates={['2026-10-07']}
+    date="2026-10-07" setDate={noop} range="ALL" setRange={noop} data={F.SMART_OI} loading={false} reload={noop} {...base} />),
+  chain: () => R(<ChainView symbols={['NIFTY', 'BANKNIFTY']} active="NIFTY" setActive={noop} chain={F.q(F.CHAIN)} atm={atm} {...base} />),
+  smartMoney: () => R(<SmartMoneyBlock symbol="NIFTY" sm={F.SMART_MONEY} oiData={F.OI} loading={false} {...base} />),
+};
+
+export const CHECKLIST = {
+  shell: [
+    ['Tab: LIVE ATM ± 2 SIGNALS & MATRIX', 'Live ATM ± 2 signals & matrix'], ['Tab: OPTION CONFLUENCE (ATM ± 2)', 'Option confluence (ATM ± 2)'],
+    ['Tab: INDEX PINESCRIPT CHART', 'Index chart'], ['Tab: OPTION PINESCRIPT CHART', 'Option chart'], ['Tab: SIGNAL RADAR & TRADE GUIDE', 'Signal radar & trade guide'],
+    ['Tab: SMART TRADE BOT', 'Smart trade bot'], ['Tab: CALL vs PUT OI ANALYTICS', 'Call vs put OI analytics'], ['Tab: STRIKE BUILDUP LAB', 'Strike buildup lab'],
+    ['Tab: PRICE vs OI MATRIX', 'Price vs OI matrix'], ['Tab: SMART OI TRENDS', 'Smart OI trends'], ['Tab: OPTION CHAIN MATRIX', 'Option chain matrix'],
+    ['Tab: SMART MONEY & WALLS', 'Smart money & walls'],
+  ],
+  header: [['Pair: NIFTY & BANKNIFTY', 'NIFTY & BANKNIFTY'], ['Pair: FINNIFTY & MIDCAP', 'FINNIFTY & MIDCAP'], ['Session state', 'OPEN'],
+    ['Session time IST', '10:05:00 IST'], ['Data source badge', '● KITE_LIVE'], ['Broker session button (KITE …)', 'KITE ACTIVE'], ['Manual refresh', 'Refresh']],
+  ticker: [['Index name', 'NIFTY 50'], ['% change badge', '▲ +0.24%'], ['Last price', '25,010.5'], ['Change', '+60.25'], ['Range bar Low / High', 'L 24940.0 · H 25040.0']],
+  atm: [['Title CONTINUOUS LIVE ATM ± 2 SIGNALS & STRIKE MATRIX', 'Live ATM ± 2 signals & strike matrix'], ['LIVE UPDATING (N INDICES)', '2 indices'],
+    ['INDEX pills', 'MIDCPNIFTY'], ['STRIKE MATRIX (5)', 'Strike matrix (5)'], ['BUY SIGNALS ONLY', 'Buy signals only'], ['SELL SIGNALS ONLY', 'Sell signals only'],
+    ['AI TOP PICKS (4 INDICES)', 'Top rule matches (4 indices)'], ['SPOT & ATM', 'spot & ATM'], ['ATM ± 2 CORRIDOR TOTAL OI', 'ATM ± 2 corridor total OI'],
+    ['corridor CE : PE OI change', '+4.00 L CE : +9.00 L PE change'], ['DIFFERENCE IN OI (NET BIAS)', 'Difference in OI (PE - CE)'], ['ΔOI Diff', 'ΔOI diff: +5.00 L'],
+    ['CORRIDOR PCR', 'Corridor PCR · ATM ±2 strikes'], ['SPOT PINESCRIPT OTT & ADX', 'Spot OTT & ADX'], ['ADX value', 'ADX 23.4'],
+    ['Column STRIKE / TAG', 'Strike / tag'], ['pts from spot', 'pts from spot'], ['Column CALL (CE) CONTRACT & OI', 'Call (CE) contract & OI'],
+    ['CE LTP & %', '₹120.5 +4.2%'], ['OI (OI change)', 'OI: 79.00 L (+1.50 L)'], ['Buildup badge', 'Long buildup'], ['Opt > OTT (+₹d)', 'Option above its OTT (+₹3.25)'],
+    ['Under OTT', 'Option under its OTT'], ['Column OI DIFFERENCE & PCR', 'OI difference & PCR'], ['Strike PCR', 'Strike PCR: 1.11'], ['Dominant writer', 'BALANCED OI'],
+    ['Column PUT (PE) CONTRACT & OI', 'Put (PE) contract & OI'], ['Column ACTION SIGNAL (BUY / SELL)', 'Action signal (rule match)'], ['Buy action label', 'BUY CE 25000'],
+    ['T1 / SL', 'T1: ₹150.6 | SL: ₹90.4'], ['Credit / Tgt', 'Credit: ₹98.2 | Tgt: ₹29.5'], ['NEUTRAL + reason', 'No rule met (strike score 55)'],
+    ['Column TQS SCORE', 'Score (uncalibrated)'], ['TQS /100', '72 /100'], ['Conviction band', 'band MEDIUM'], ['Column 5m CHART (CE 5m / PE 5m)', 'CE 5m'],
+  ],
+  confluence: [['Title OPTION CONFLUENCE ANALYSIS (ATM ± 2)', 'Option confluence analysis (ATM ± 2)'], ['LIVE STREAMING badge', 'KITE_LIVE'],
+    ['INDEX selector', 'BANKNIFTY'], ['CORRIDOR ATM ± 2 (5) / ± 3 (7) / ± 5 (11)', '± 5 (11)'], ['Filter ALL / BULLISH / BEARISH', 'Bearish'],
+    ['HIGH CONVICTION filter', 'High score (≥65 or ≤35)'], ['UNDERLYING SPOT', 'underlying spot'], ['(ATM: x)', '(ATM: 25000)'], ['Step / Scope', 'Step: 50 pts | Scope: ATM ± 2'],
+    ['OVERALL CORRIDOR CONFLUENCE', 'Overall corridor confluence'], ['score /100', '62.5'], ['PCR | Net ΔOI', 'Net ΔOI: +5.00 L'], ['KEY ANCHORS Strong Support', 'Strong support (largest put OI): ₹24900'],
+    ['Strong Resistance', 'Strong resistance (largest call OI): ₹25200'], ['CE & PE POSITIONING FLOW', 'CE & PE positioning flow'], ['PRICE BEHAVIOUR INDICATORS', 'Price behaviour indicators'],
+    ['AlphaTrend state', 'AlphaTrend: BULLISH'], ['TrendDir strength', 'TrendDir: +0.31'], ['Shonya', 'Shonya / MaxPainGravity: ABOVE'], ['Proximity', 'Proximity / CorridorPosition: 37%'],
+    ['STRIKE (ANCHOR) / PRICE / TAG', 'Strike (anchor)'], ['CALL (CE) CONTRACT & POSITIONING', 'Call (CE) contract & positioning'], ['CORRIDOR FLOW', 'Corridor flow'],
+    ['PUT (PE) CONTRACT & POSITIONING', 'Put (PE) contract & positioning'], ['PRICE CONFIRMATION (PINESCRIPT)', 'Price confirmation'], ['FINAL CONFLUENCE & VERDICT', 'Final confluence & verdict'],
+    ['OI', 'OI'], ['ΔOI', 'ΔOI'], ['LTP', 'LTP'], ['VOL', 'Vol'], ['IV', 'IV'], ['FLOW / VIEW', 'Flow / view'], ['ΔDIFF', 'ΔDiff'], ['PCR', 'PCR'], ['ALPHATREND', 'AlphaTrend'],
+    ['TRENDDIR', 'TrendDir'], ['SHONYA', 'Shonya'], ['PROXIMITY', 'Proximity'], ['SCORE', 'Score'], ['BIAS', 'Bias'], ['ACTIONABLE SIGNAL & INTERPRETATION', 'Signal & interpretation'],
+    ['5M CHART', '5m chart'], ['distance | moneyness', '-10.5 pts | CE:ITM PE:OTM'], ['Interpretation text', 'Consistent with call buying (OI +1.50 L, price +4.2%)'],
+  ],
+  indexChart: [['Index: selector', 'Index:'], ['Interval 1M/3M/5M/15M', '15M'], ['LIVE CANDLES', 'LIVE CANDLES']],
+  optionChart: [['Index:', 'Index:'], ['CALLS (CE) / PUTS (PE)', 'Puts (PE)'], ['5-MIN CANDLES', '5-MIN CANDLES'], ['ATM ± 2 Strikes: pills', 'ATM ± 2 strikes:'],
+    ['pill LTP', '₹120.5'], ['pill OTT state', '▲ OTT'], ['Title SYM STRIKE TYPE (5-Min Option Chart)', 'NIFTY 25000 CE (5-min option chart)'],
+    ['Trigger badge', 'Option above its OTT (rule reading, unvalidated)'], ['Option Premium (LTP)', 'Option premium (LTP)'], ['PineScript OTT Line', 'OTT line'],
+    ['Distance from OTT', 'Distance from OTT'], ['Open Interest (OI)', 'Open interest (OI)'], ['Institutional Buildup', 'Build-up (backend class)'], ['Option ADX Speed', 'Option ADX'],
+    ['Legend OTT / MAVG / Buy / Exit markers', 'MAVG line: not available'], ['OPTION PREMIUM ADX & DMI MOMENTUM (5-MIN)', 'Option premium ADX & DMI momentum (5-min)'],
+    ['ATM ± 2 table below', 'Live ATM ± 2 signals & strike matrix']],
+  radar: [['SIGNAL & TRADE RADAR', 'signal & trade radar'], ['SPOT', 'SPOT: 25,010.5'], ['Regime title', 'Rule match (unvalidated): mixed or low-agreement readings'],
+    ['CERTAINTY: x%', 'Agreement index: 25 / 100'], ['Regime description', 'Score (uncalibrated) 62.5/100'], ['CONFLUENCE SCORE & RADAR', 'Confluence score & radar'],
+    ['OUT OF 100', 'score / 100 (uncalibrated)'], ['Direction badge', 'BULLISH ▲'], ['STATE', 'STATE: WATCH'], ['POSITIONING (35%)', 'Positioning (35%)'],
+    ['PRICE ACTION (30%)', 'Price action (30%)'], ['WALL PROXIMITY (15%)', 'Wall proximity (15%)'], ['STRADDLE DECAY (20%)', 'Straddle decay (20%)'],
+    ['AI Top Pick', 'Top rule match'], ['Option Seller (Decay)', 'Option seller (decay)'], ['Option Buyer (Momentum)', 'Option buyer (momentum)'], ['LOT: x QTY', 'LOT: 75 QTY'],
+    ['Strategy name', 'Iron condor 24700/24900 PE - 25200/25400 CE'], ['POP', 'Model POP (risk-neutral): 61.4%'], ['Action legs', 'Sell 24900 PE and 25200 CE'],
+    ['NET CREDIT (MAX PROFIT)', 'Net credit (max profit)'], ['SAFETY CUSHION', 'Safety cushion'], ['DAILY THETA DECAY', 'Daily theta decay (model)'], ['MAX RISK (DEFINED)', 'Max risk (defined)'],
+    ['Target Exit', 'Target exit:'], ['Stop Loss', 'Stop loss:'], ['Seller rationale', 'Short strikes: the OI walls.'], ['MARKET REGIME', 'Market regime:'],
+    ['CONFIDENCE / CERTAINTY', 'Agreement index: 25 / 100 (not a confidence)'], ['EXECUTION TIP', 'Execution note:']],
+  tracker: [['INSTITUTIONAL SMART TRADE BOT', 'Smart trade bot (paper trading)'], ['RUNNING / PAUSED / CIRCUIT BREAKER', 'Not applicable'], ['DAY P&L / Limit', 'Day P&L / limit'],
+    ['CONCURRENCY', 'Concurrency'], ['NET COMBINED P&L (AFTER BROKERAGE)', 'Net combined P&L (after brokerage)'], ['OVERALL WIN RATE & EXPECTANCY', 'Win rate & expectancy'],
+    ['BUYER REGIME PROFIT', 'Buyer rule P&L'], ['SELLER REGIME PROFIT', 'Seller rule P&L'], ['CATEGORY-WISE P&L BY INDEX', 'Category-wise P&L by index'],
+    ['TIME-OF-DAY SESSION PERFORMANCE', 'Time-of-day session performance (net P&L)'], ['MORNING (09:15 - 11:30)', 'Morning (09:15 - 11:30)'],
+    ['MIDDAY (11:30 - 13:30)', 'Midday (11:30 - 13:30)'], ['AFTERNOON (13:30 - 15:35)', 'Afternoon (13:30 - 15:35)'], ['ACTIVE LIVE POSITIONS', 'Active live positions'],
+    ['ADAPTIVE LEARNING & QUALITY GATES', 'Adaptive learning & quality gates'], ['COMPLETED TRADES JOURNAL', 'Completed trades journal'], ['Journal: Symbol … Exit Reason', 'Exit reason'],
+    ['Journal: Peak (MFE) / Max DD (MAE)', 'Max DD (MAE)'], ['ATM ± 2 table in the bot tab', 'Live ATM ± 2 signals & strike matrix']],
+  oi: [['Symbol + source badge', 'KITE · KITE_LIVE'], ['SPOT', 'SPOT: 25,010.5'], ['PUT / CALL RATIO (PCR)', 'Put / call ratio (PCR) · all quoted strikes (ATM ±20 window)'],
+    ['PCR bias text', 'Put OI heavier (≥ 1.10)'], ['WRITER PRESSURE', 'Writer pressure (OI share)'], ['x% PE : y% CE', '52.8% PE : 47.2% CE'],
+    ['PUT SUPPORT WALL', 'Put support wall (largest put OI)'], ['Strength: x Contracts', 'OI 95.00 L units'], ['CALL RESISTANCE WALL', 'Call resistance wall (largest call OI)'],
+    ['INTRADAY OI TIMELINE (ATM ± 20 STRIKES)', 'intraday OI timeline (ATM ±20 strikes)'], ['TOTAL / CHANGE / NET DIFF', 'Net diff'], ['HUD time', '🕒 10:04'],
+    ['HUD SPOT', 'SPOT: 25010.5'], ['HUD PE OI', 'PE OI: 6.94 Cr'], ['HUD CE OI', 'CE OI: 6.20 Cr'], ['HUD DIFF', 'DIFF (CE - PE)'], ['HUD PCR', 'PCR (all recorded strikes per snapshot'],
+    ['Legend PUT OI / CALL OI / SPOT PRICE (Secondary Axis)', 'SPOT PRICE (secondary axis)'], ['STRIKE OI (ATM ± N STRIKES)', 'strike OI (ATM ±15 strikes)'],
+    ['Change + Total / OI Change / Total OI', 'Change + Total'], ['±10 / ±15 / ±20', '±20'], ['Legend Call OI Increase / Decrease', 'Call OI decrease'],
+    ['Legend Put OI Increase / Decrease', 'Put OI increase'], ['Legend ATM', 'ATM: 25000'], ['Legend Max Pain', 'Max Pain: 24950'], ['Legend Spot', 'Spot: 25010.5']],
+  lab: [['Pair badge', 'NIFTY & BANKNIFTY'], ['Live / Historical', 'Historical'], ['±5 / ±7 / ±10 Strikes', '±10 strikes'], ['All (CE + PE) / Calls / Puts', 'All (CE + PE)'],
+    ['Legend Long Buildup + count', 'Long buildup: 2'], ['Legend Short Buildup', 'Short buildup: 2'], ['Legend Short Covering', 'Short covering: 0'], ['Legend Long Unwinding', 'Long unwinding: 0'],
+    ['SYMBOL STRIKE QUADRANT', 'NIFTY strike quadrant'], ['ATM badge', 'ATM: 25000'], ['Spot text', 'Spot: 25,010.5'], ['Axis OI Change %', 'OI change % →'],
+    ['Axis Price Change %', 'Price change % →'], ['Quadrant watermarks', 'Short covering'], ['Bubble label', '25000 PE'], ['PLAY', '▶ Play'], ['LIVE', '● LIVE'],
+    ['Scrubbed time', '🕒 LIVE'], ['Hover card prompt', 'Hover or tap a bubble']],
+  pvo: [['IDX select ‹ ›', '‹'], ['Select Mode', 'Select mode'], ['Date ‹ ›', 'Date 2026-10-07 ‹ ›'], ['Expiry', 'Expiry: 2026-10-13'], ['Timeframe 1m/3m/5m/15m', '15m'],
+    ['Select Strike / ATM', 'Select strike · ATM: 25000'], ['Strike row ATM tag', 'ATM'], ['STRIKE MATRIX hero', '25000 strike matrix'], ['Spot ≈', 'Spot: ≈ ₹25,010.5'],
+    ['Straddle pill', 'Straddle: ₹210'], ['PCR pill', 'Strike PCR: 1.092'], ['LIVE / MARKET CLOSED', '● LIVE'], ['HUD CE Price', 'CE price ₹112'], ['HUD PE Price', 'PE price ₹98'],
+    ['HUD Straddle Premium', 'Straddle premium ₹210'], ['HUD Strike PCR', 'Strike PCR 1.092'], ['HUD CE Open Interest', 'CE open interest 76.00 L'], ['HUD PE Open Interest', 'PE open interest 83.00 L'],
+    ['HUD insight', '💡 Since the session'], ['Panel Price (Call vs Put)', '📈 Price (call vs put)'], ['Panel Straddle Price + PCR', 'straddle price + PCR'],
+    ['Panel OI (Call vs Put)', '📊 OI (call vs put)'], ['Panel OI Change (Call vs Put)', '📊 OI change (call vs put)'], ['Panel CE - Price vs OI', '25000 CE - price vs OI'],
+    ['Panel PE - Price vs OI', '25000 PE - price vs OI']],
+  smartOi: [['Symbol select', 'MIDCPNIFTY'], ['Expiry', 'Expiry: 2026-10-13'], ['1m/3m/5m/15m', '3m'], ['Live / Historical', 'Historical'], ['Date select', '2026-10-07'],
+    ['Range All / ±10 / ±5', '±5'], ['Strike bounds', 'Strikes 24000 - 26000 (41)'], ['SPOT chip', 'NIFTY SPOT 25,010.5'], ['Refresh', '⚡ Refresh'],
+    ['Legend OHLC / Smart OI Flow / Volume', 'OHLC · Smart OI flow · Volume'], ['HUD O H L C', 'H: 25015.0'], ['HUD Smart OI', 'Smart OI: +4,50,000'],
+    ['Put OI (Chg Day)', 'Put OI (chg day)'], ['Call OI (Chg Day)', 'Call OI (chg day)'], ['PE-CE (Chg Day)', 'PE-CE (chg day)'], ['OI PCR', 'OI PCR 1.061'],
+    ['Vol PCR (Total)', 'Vol PCR (total) 0.990'], ['Neutral: 1.00', 'Neutral: 1.00'], ['Selected Candle footer', 'Selected candle: 2026-10-07 ● 09:20 IST (Index: 2/2)']],
+  chain: [['OPTION CHAIN MATRIX', 'Option chain matrix'], ['Symbol switch', 'BANKNIFTY'], ['ATM ± 2 / ±10 / ±15 / ALL', '±15'], ['Centered / Table', 'Centred (compact)'],
+    ['SPOT', 'SPOT: 25,010.5'], ['ATM', 'ATM: 25000'], ['PCR', 'PCR (all quoted strikes (ATM ±20 window)): 1.12'], ['MAX PAIN', 'MAX PAIN: 24950'],
+    ['ATM ± 2 BUYING / SELLING', '1 buying'], ['Source badge', 'KITE · KITE_LIVE'], ['Super header Call / Put', 'Call'], ['Buildup', 'Buildup'], ['Volume', 'Volume'],
+    ['OI Chg%', 'OI chg%'], ['OI', 'OI'], ['LTP', 'LTP'], ['Strike', 'Strike'], ['Signal (ATM±2)', 'Signal (ATM±2)'], ['IV', 'IV (CE / PE)'], ['Max Pain tag', 'Max Pain'],
+    ['Buildup short label', 'LB']],
+  smartMoney: [['SMART MONEY FLOW', 'OI-change premium flow'], ['LIVE badge', 'KITE · KITE_LIVE'], ['SPOT', 'SPOT: 25,010.5'], ['INSTITUTIONAL CONVICTION', 'Flow agreement index'],
+    ['CONVICTION / 100', 'Agreement index / 100'], ['Bias badge', 'BULLISH'], ['Label', 'Bullish OI-change premium flow'], ['NET CAPITAL FLOW (ATM ± 5)', 'Net classed premium flow'],
+    ['CR NET', '+₹1.25 Cr net'], ['PE WRITING FLOW', 'PE short-buildup premium (consistent with put writing)'], ['CE WRITING FLOW', 'CE short-buildup premium (consistent with call writing)'],
+    ['INST. BIAS', 'Flow bias'], ['DEFENSE WALLS & STRADDLE', 'OI walls & straddle'], ['RANGE: x PTS', 'RANGE: 300 PTS'], ['PUT SUPPORT FLOOR', 'Put support floor (largest put OI)'],
+    ['CALL RESISTANCE', 'Call resistance (largest call OI)'], ['ATM STRADDLE (decay %)', '₹215.4 (3.2%)']],
+};
+
+describe('field checklist: every field of the original Insight UI has a place on the native page', () => {
+  for (const [screen, rows] of Object.entries(CHECKLIST)) {
+    it(`${screen}: ${rows.length} fields`, () => {
+      const t = SCREENS[screen]();
+      const missing = rows.filter(([, native]) => !t.includes(native)).map(([orig, native]) => `${orig} -> "${native}"`);
+      expect(missing).toEqual([]);
+    });
+  }
+
+  it('no original honesty-breaking wording survives', () => {
+    const all = Object.keys(CHECKLIST).map(k => SCREENS[k]()).join(' ');
+    for (const bad of [/CERTAINTY:/, /\bAI TOP PICK/i, /INSTITUTIONAL CONVICTION/i, /CONVICTION \/ 100/i, /High Conviction/, /mybullandbear/i, /Pause Bot/, /Square Off/]) {
+      expect(all).not.toMatch(bad);
+    }
+  });
+});

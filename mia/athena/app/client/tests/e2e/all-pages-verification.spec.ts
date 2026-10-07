@@ -19,7 +19,7 @@ const pages = [
   ['/settings', 'Settings'], ['/batches', 'Batch jobs'],
   ['/development', 'Development board'], ['/chart', 'Live chart'],
   ['/orchestrator', 'Orchestrator'],
-  ['/insight', 'Market insights'], ['/kite-callback', null],
+  ['/insight', 'Market insights (original)'], ['/market-insight', 'Market insights'], ['/kite-callback', null],
   ['/audit', 'Settings'], ['/ledger-maintenance', 'Settings'],
 ] as const;
 

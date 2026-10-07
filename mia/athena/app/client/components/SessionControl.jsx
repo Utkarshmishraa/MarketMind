@@ -8,12 +8,13 @@ import PageHeader from './ui/PageHeader';
 import styles from './SessionControl.module.css';
 import {istClock} from '@/lib/ist-format';
 import {loadSettingsOverview} from '@/lib/settings-overview';
-import {buildControls} from '@/lib/session-controls';
+import {ALERT_CAP_PATH, READ_ONLY_TEXT, alertCapBody, buildControls} from '@/lib/session-controls';
 import {markRefreshed, useMiaRefresh} from '@/lib/mia-refresh';
 
 // 6 Oct (UI review): Session control is the CONTROL MANAGER: one row per feature/service (state, what it affects,
 // where it is changed) plus the pre-open checklist and session evidence. Trade details live on Personal trades.
-// Every switch is READ-ONLY here: no write endpoint exists for them and none is added (lib/session-controls.js).
+// T-385: one real control (alerts shown per day, existing display-only endpoint); every other switch is READ-ONLY and
+// says why: a safe default (SHADOW, forwarding OFF, observe-only engine) or no safe endpoint. None is added here.
 // The page name, clock, market session and refresh live in the app header; this page subscribes to 'mia-refresh'.
 // One place for everything the operator does on a market day. Each action states its warning in a
 // tooltip (hover or keyboard focus, linked with aria-describedby), so nothing is clicked without knowing the effect.
@@ -83,20 +84,29 @@ export default function SessionControl() {
   const [message, setMessage] = useState('');
   const [sources, setSources] = useState({});
   const [remoteViewer, setRemoteViewer] = useState(null);
+  const [alertCap, setAlertCap] = useState(undefined);   // undefined = loading, null = unreadable
+  const [capSaving, setCapSaving] = useState(false);
   const fileInput = useRef(null);
 
+  // T-385: each source is read on its own, so one failing read (e.g. the session notes) no longer blanks every control;
+  // the failing part is named in the alert instead.
   const load = useCallback(async () => {
     setBusy(true);
+    const failed = [];
+    const soft = (promise, name, fallback = null) => promise.catch((e) => { failed.push(`${name}: ${e instanceof Error ? e.message : 'unavailable'}`); return fallback; });
     try {
       const base = orchestratorBaseUrl();
-      const [day, list, overview, testMode, engine, batch] = await Promise.all([
-        getSessionToday(), getSessionNotes(),
+      const [day, list, overview, testMode, engine, batch, cap] = await Promise.all([
+        soft(getSessionToday(), 'Session checks'), soft(getSessionNotes(), 'Session notes', { items: [] }),
         loadSettingsOverview().catch(() => null),
         getJson(`${base}/api/orchestrator/test-mode`),
         getJson(`${base}/api/orchestrator/signal-engine`),
         getBatchHealth().catch(() => null),
+        getJson(`${base}${ALERT_CAP_PATH}`),
       ]);
-      setToday(day); setNotes(list.items || []); setSources({ overview, testMode, engine, batch }); setError('');
+      if (day) setToday(day);
+      setNotes(list?.items || []); setSources({ overview, testMode, engine, batch }); setAlertCap(cap);
+      setError(failed.join(' · '));
       markRefreshed();
     } catch (e) { setError(e instanceof Error ? e.message : 'Session status unavailable'); }
     finally { setBusy(false); }
@@ -105,7 +115,23 @@ export default function SessionControl() {
   useEffect(() => { load(); const t = setInterval(load, 60000); return () => clearInterval(t); }, [load]);
   useEffect(() => setRemoteViewer(!['localhost', '127.0.0.1', '[::1]'].includes(window.location.hostname)), []);
   useMiaRefresh(load);
-  const controls = buildControls({ ...sources, today, remoteViewer });
+  const controls = buildControls({ ...sources, today, remoteViewer, alertCap });
+
+  // T-385: the one writable control. Existing endpoint (Orchestrator ui-prefs); phone sessions are refused by the
+  // LAN gate (read-only until HTTPS) and the refusal is shown, never hidden.
+  async function saveAlertCap(selected) {
+    setCapSaving(true);
+    try {
+      const response = await backendFetch(`${orchestratorBaseUrl()}${ALERT_CAP_PATH}`, {
+        method: 'POST', cache: 'no-store', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(alertCapBody(selected)),
+      });
+      const body = await response.json().catch(() => null);
+      if (!response.ok) throw new Error(typeof body?.detail === 'string' ? body.detail : `Not saved (HTTP ${response.status})`);
+      setAlertCap(body); setMessage(body?.value == null ? 'Alerts per day: no cap' : `Alerts per day: ${body.value}`);
+    } catch (e) {
+      setMessage(e instanceof Error ? `Alerts per day not changed: ${e.message}` : 'Alerts per day not changed');
+    } finally { setCapSaving(false); }
+  }
 
   const checks = Object.fromEntries((today?.checks || []).map(c => [c.name, c]));
   const stepStatus = s => {
@@ -152,7 +178,7 @@ export default function SessionControl() {
 
   return <main className={styles.page}>
     <PageHeader title="Session control" meta={meta}
-      purpose="The control manager: every feature switch with what it affects and where it is changed, then the pre-open checklist. Read-only: nothing here changes a mode, an approval or Telegram, and nothing places orders." />
+      purpose="The control manager: every feature switch with what it affects and where it is changed, then the pre-open checklist. Only the alerts-per-day display cap can be changed here; nothing here changes a mode, an approval or Telegram, and nothing places orders." />
 
     {error && <p role="alert" className={styles.error}>{error}</p>}
     {message && <p role="status" className={styles.message}>{message}</p>}
@@ -160,16 +186,25 @@ export default function SessionControl() {
     <div className={styles.layout}>
       <section aria-labelledby="controls-title" className={`${styles.panel} ${styles.controlsPanel}`}>
         <h2 id="controls-title" className={styles.panelTitle}>Controls</h2>
-        <p className={styles.controlsNote}>Shown read-only: there is no safe write route for these switches in MIA yet, so each row says where it is changed.</p>
+        <p className={styles.controlsNote}>Only rows with a safe existing route have a real control. The rest are read-only and say why; SHADOW mode, Telegram forwarding and the signal engine are never switched from a browser.</p>
         <ul className={styles.controls}>
-          {controls.map(c => <li key={c.id} className={styles.control} data-control={c.id}>
-            <span className={styles.switch} data-state={c.state} role="img" aria-label={`${c.name}: ${SWITCH_TEXT[c.state]} (read-only)`}
-              title="Read-only state; change it where the row says"><span className={styles.knob} />{SWITCH_TEXT[c.state]}</span>
+          {controls.map(c => <li key={c.id} className={styles.control} data-control={c.id} data-writable={c.writable ? 'true' : undefined}>
+            {c.writable
+              ? <label className={styles.capControl}>
+                  <span className={styles.srOnly}>{c.name}</span>
+                  <select value={c.selected} disabled={capSaving} onChange={e => saveAlertCap(e.target.value)}
+                    title="Saved for every device. Display only: nothing is approved, sent or ordered.">
+                    {c.choices.map(v => <option key={v || 'none'} value={v}>{v ? `${v}/day` : 'No cap'}</option>)}
+                  </select>
+                </label>
+              : <span className={styles.stateTag} data-state={c.state} role="img" aria-label={`${c.name}: ${SWITCH_TEXT[c.state]} (read-only)`}
+                  title={READ_ONLY_TEXT[c.readOnly] || 'Read-only'}>{SWITCH_TEXT[c.state]}</span>}
             <div className={styles.controlText}>
               <strong>{c.name}{c.link ? <> · <Link href={c.link}>open</Link></> : null}</strong>
               <span className={styles.controlValue} title={c.detail || c.value}>{c.value}</span>
               <span className={styles.controlMeta}><b>Affects</b> {c.affects}</span>
               <span className={styles.controlMeta}><b>Change</b> {c.change}</span>
+              {c.readOnly ? <span className={styles.readOnlyNote}>{READ_ONLY_TEXT[c.readOnly]}</span> : null}
             </div>
           </li>)}
         </ul>

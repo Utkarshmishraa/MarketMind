@@ -141,7 +141,9 @@ function validTime(hhmm) {
   return /^\d{2}:\d{2}$/.test(hhmm) && hhmm >= '09:15' && hhmm <= '15:30';
 }
 
-export default function ManualTradeJournal({ session: sessionProp }) {
+// T-385: `kite={false}` when mounted on Personal trades, which already lists the Kite positions and closed trades: the
+// journal then shows only the hand-recorded trades (no second copy of the Kite rows). `title` names the panel.
+export default function ManualTradeJournal({ session: sessionProp, kite: showKite = true, title }) {
   const session = sessionProp || todayIst();
   const ideas = useOrchestratorIdeas();
   const [data, setData] = useState(null);
@@ -267,14 +269,14 @@ export default function ManualTradeJournal({ session: sessionProp }) {
 
   return <section aria-labelledby="manual-journal-title" className={styles.panel}>
     <header className={styles.head}>
-      <h2 id="manual-journal-title" className={styles.title}>Today&apos;s trades <span className={styles.session}>{session}</span></h2>
+      <h2 id="manual-journal-title" className={styles.title}>{title || 'Today’s trades'} <span className={styles.session}>{session}</span></h2>
       <span className={styles.totals}>
-        {counts.manual && <span className={styles.total} title={`Recorded by hand, separate from the Kite figures above. ${summary.pnl_basis || ''}`}>
+        {counts.manual && <span className={styles.total} title={`Recorded by hand, separate from the Kite figures${showKite ? ' above' : ''}. ${summary.pnl_basis || ''}`}>
           {counts.manual} · <b data-tone={tone(counts.manualPnl)}>{rupees(counts.manualPnl)}</b> gross</span>}
       </span>
     </header>
 
-    <KiteToday onView={setKite} />
+    {showKite ? <KiteToday onView={setKite} /> : null}
 
     <details className={styles.manual}>
       <summary className={styles.manualSummary}>
@@ -320,6 +322,6 @@ export default function ManualTradeJournal({ session: sessionProp }) {
         {manualTable(closedManual)}
       </details>}
     </section>}
-    <p className={styles.foot}>Kite rows are read-only from your account. Manual P&amp;L is gross (exit − entry) × lots × lot size, before brokerage, taxes and slippage. These records never feed MIA's risk limits or approvals.</p>
+    <p className={styles.foot}>{showKite ? 'Kite rows are read-only from your account. ' : 'Kite positions and closed trades are listed above, read-only from your account. '}Manual P&amp;L is gross (exit − entry) × lots × lot size, before brokerage, taxes and slippage. These records never feed MIA's risk limits or approvals.</p>
   </section>;
 }

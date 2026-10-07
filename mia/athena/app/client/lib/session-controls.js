@@ -7,8 +7,15 @@
 //   GET /api/orchestrator/test-mode           (replay/test mode active + reason)
 //   GET /api/orchestrator/signal-engine       (engine health)
 //   GET /api/orchestrator/batch-health        (after-close batch incidents)
-// No write endpoint exists for any of these switches, and none is invented here: each row says where the change is
-// made (Settings, a Windows Tools script, or the service environment). `writable` is false on every row.
+// No write endpoint exists for these switches, and none is invented here: each row says where the change is made
+// (Settings, a Windows Tools script, or the service environment) and WHY it is read-only (`readOnly`):
+//   'safety'      - a safe default from CLAUDE.md (SHADOW mode, forwarding OFF, observe-only engine): deliberately not
+//                   switchable from a browser, even if an endpoint existed;
+//   'no-endpoint' - no safe write endpoint exists yet.
+// T-385 (user 7 Oct): the ONE real control is the alerts-per-day display cap, backed by the EXISTING
+//   GET/POST /api/orchestrator/ui-prefs/alert-cap (orchestrator/alert_history_router.py, also used by the Orchestrator
+//   dashboard's "Alerts/day" selector). It only collapses extra new-idea ACTION / INFO alerts in the feed (they stay in
+//   the alert history); alerts about your own taken trades are never capped. It approves, sends and orders nothing.
 
 const yes = (v) => ['true', 'yes', 'on', '1', 'enabled'].includes(String(v ?? '').trim().toLowerCase());
 const no = (v) => ['false', 'no', 'off', '0', 'disabled'].includes(String(v ?? '').trim().toLowerCase());
@@ -29,17 +36,39 @@ export function switchState(value) {
   return 'unknown';
 }
 
+export const ALERT_CAP_PATH = '/api/orchestrator/ui-prefs/alert-cap';
+export const READ_ONLY_TEXT = {
+  safety: 'Read-only on purpose: a safe default that is changed only on the machine, never from a browser.',
+  'no-endpoint': 'Read-only: no safe write endpoint exists for this yet.',
+};
+const SAFETY_ROWS = new Set(['engine', 'forwarding', 'trading-mode']);
+
+/** Choices for the alert-cap select: '' (no cap) first, then the server's choices, plus the stored value if odd. */
+export function alertCapChoices(cap) {
+  const list = Array.isArray(cap?.choices) && cap.choices.length ? cap.choices.map(Number).filter(Number.isFinite) : [];
+  if (cap?.value != null && !list.includes(Number(cap.value))) list.push(Number(cap.value));
+  return ['', ...list.sort((a, b) => a - b).map(String)];
+}
+
+/** Body for POST ui-prefs/alert-cap from a select value ('' = no cap). Rejects anything that is not a whole number. */
+export function alertCapBody(selected, source = 'athena') {
+  if (selected === '' || selected == null) return {value: null, source};
+  const value = Number(selected);
+  if (!Number.isInteger(value) || value <= 0) throw new Error('Alerts per day must be a whole number or "No cap"');
+  return {value, source};
+}
+
 const how = (row, fallback) => (row?.how_to_change ? String(row.how_to_change) : fallback);
 
 /**
- * @param {{overview?: any, today?: any, testMode?: any, engine?: any, batch?: any, remoteViewer?: boolean|null}} input
- * @returns {Array<{id:string,name:string,state:'on'|'off'|'unknown',value:string,affects:string,change:string,detail:string,writable:false,link?:string}>}
+ * @param {{overview?: any, today?: any, testMode?: any, engine?: any, batch?: any, remoteViewer?: boolean|null, alertCap?: any}} input
+ * @returns {Array<{id:string,name:string,state:'on'|'off'|'unknown',value:string,affects:string,change:string,detail:string,writable:boolean,readOnly:'safety'|'no-endpoint'|null,link?:string,choices?:string[],selected?:string}>}
  */
-export function buildControls({overview = null, today = null, testMode = null, engine = null, batch = null, remoteViewer = null} = {}) {
+export function buildControls({overview = null, today = null, testMode = null, engine = null, batch = null, remoteViewer = null, alertCap = undefined} = {}) {
   const s = byId(overview);
   const c = checkMap(today);
   const out = [];
-  const add = (row) => out.push({writable: false, detail: '', ...row});
+  const add = (row) => out.push({writable: false, detail: '', readOnly: SAFETY_ROWS.has(row.id) ? 'safety' : 'no-endpoint', ...row});
 
   // Signal engine mode: observe = record only, submit = approvable ideas. "off" when the engine is not running.
   const mode = s['engine.mode']?.display || s['engine.mode']?.value;
@@ -75,6 +104,22 @@ export function buildControls({overview = null, today = null, testMode = null, e
     affects: 'Approval queue: how many stock/option ideas per session reach you; the rest are tracked, never shown.',
     change: how(budget, 'mia/config/ideas.yaml (notifications), through the validated settings route.'),
     detail: budget?.meaning || '',
+  });
+
+  // T-385: alerts shown per day (display cap). The only writable row: existing endpoint, display state only.
+  // alertCap: undefined = still loading, null = endpoint unreadable (then read-only, never a guessed value).
+  const capKnown = Boolean(alertCap) && typeof alertCap === 'object';
+  out.push({
+    id: 'alert-cap', name: 'Alerts shown per day (display cap)',
+    state: capKnown ? (alertCap.value == null ? 'off' : 'on') : 'unknown',
+    value: capKnown ? (alertCap.value == null ? 'No cap' : `${alertCap.value} per day`) + (alertCap.set_at ? ` · set ${String(alertCap.set_at).slice(0, 16).replace('T', ' ')} UTC${alertCap.source ? ` from ${alertCap.source}` : ''}` : '')
+      : alertCap === null ? 'not reported (Orchestrator unreachable)' : 'checking…',
+    affects: 'Alert feed only: after this many new-idea ACTION / INFO alerts today the rest collapse into one line and stay in the alert history. Alerts about your own taken trades are never capped. Nothing is approved, sent or ordered.',
+    change: 'Here, or the Alerts/day selector on the Orchestrator dashboard (same saved value for every device).',
+    detail: capKnown && alertCap.rule ? String(alertCap.rule) : '',
+    writable: capKnown, readOnly: capKnown ? null : 'no-endpoint',
+    choices: capKnown ? alertCapChoices(alertCap) : [],
+    selected: capKnown && alertCap.value != null ? String(alertCap.value) : '',
   });
 
   // Personal trade alerts (your own Kite positions).
@@ -173,5 +218,5 @@ export function buildControls({overview = null, today = null, testMode = null, e
   return out;
 }
 
-/** Rows that have no endpoint behind them (for the lead's list). */
+/** Rows that have no endpoint behind them (for the lead's list). The alert cap is the only writable row (T-385). */
 export const NO_ENDPOINT = ['study', 'lan', 'learn'];

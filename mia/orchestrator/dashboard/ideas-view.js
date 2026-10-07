@@ -49,15 +49,29 @@
       const selection = window.getSelection();
       selection.removeAllRanges();
       selection.addRange(range);
-      settle('Selected — Ctrl+C');
+      settle('Select + Ctrl+C');
     };
     button.addEventListener('click', event => {
       event.preventDefault();  // inside <summary>: copy without toggling the card
       event.stopPropagation();
+      // T-386: navigator.clipboard exists only on secure pages (not on the plain-HTTP LAN page), so fall back to a hidden
+      // textarea + execCommand('copy') inside the same click; it puts the plain symbol on the clipboard.
+      const legacyCopy = () => {
+        const area = document.createElement('textarea');
+        area.value = symbol;
+        area.setAttribute('readonly', '');
+        area.style.cssText = 'position:fixed;top:0;left:0;width:1px;height:1px;opacity:0;';
+        document.body.appendChild(area);
+        area.select();
+        let ok = false;
+        try { ok = document.execCommand('copy'); } catch { ok = false; }
+        area.remove();
+        if (ok) settle('Copied'); else selectText();
+      };
       try {
-        if (navigator.clipboard?.writeText) navigator.clipboard.writeText(symbol).then(() => settle('Copied'), selectText);
-        else selectText();
-      } catch { selectText(); }
+        if (navigator.clipboard?.writeText && window.isSecureContext) navigator.clipboard.writeText(symbol).then(() => settle('Copied'), legacyCopy);
+        else legacyCopy();
+      } catch { legacyCopy(); }
     });
     return [code, button];
   }

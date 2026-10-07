@@ -13,6 +13,7 @@ import Performance, { PERIODS } from './Performance';
 import OpenPositionsTable from './OpenPositionsTable';
 import ClosedTradesTable from './ClosedTradesTable';
 import TradebookImport from './TradebookImport';
+import ManualTradeJournal from '../ManualTradeJournal';
 import styles from './PersonalTrades.module.css';
 
 const REFRESH_MS = 15000;
@@ -122,6 +123,10 @@ export default function PersonalTrades() {
       <TradebookImport fetcher={backendFetch} onImported={loadTrades} />
       <p className={styles.notice}>Kite&apos;s API gives only today&apos;s orders and fills; older history comes from the Console tradebook import.</p>
     </details>
+
+    {/* T-385 (user 7 Oct): the manual trade journal (T-166) gets its page here. Kite rows are not repeated (kite={false});
+        records are labelled MANUAL, evidence only, and never feed risk limits or approvals. */}
+    <ManualTradeJournal kite={false} title="Manual trade journal" />
 
     <Performance data={analytics} error={anaError} period={period} onPeriod={setPeriod} />
   </main>;

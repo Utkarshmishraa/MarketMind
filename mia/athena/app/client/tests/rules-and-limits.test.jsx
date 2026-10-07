@@ -94,8 +94,8 @@ describe('enforcement chip (S-030..032, T-363)', () => {
     const out = text(html());
     expect(out).toContain('enforced');
     expect(out).toContain('NOT enforced');
-    expect(out).toContain('Read by code: yes');
-    expect(out).toContain('Read by code: no');
+    expect(out).toContain('Read by code yes');
+    expect(out).toContain('Read by code no');
   });
 
   it('no longer shows a green validated chip: VALIDATED reads "set by you", in a neutral tone', () => {
