@@ -46,8 +46,8 @@ export function IndexChartView({ symbol, setSymbol, interval, setInterval, data,
   );
 }
 
-export default function IndexChartTab({ session, now }) {
-  const [symbol, setSymbol] = useState('NIFTY');
+export default function IndexChartTab({ session, now, initialSymbol = 'NIFTY' }) {
+  const [symbol, setSymbol] = useState(initialSymbol);
   const [interval, setIntervalMin] = useState(5);
   const q = usePoll(() => insightApi.smartOiTrend(symbol, interval, null, 'ALL'), `${symbol}|${interval}`, 5000);
   return <IndexChartView symbol={symbol} setSymbol={setSymbol} interval={interval} setInterval={setIntervalMin} session={session} now={now} {...q} />;

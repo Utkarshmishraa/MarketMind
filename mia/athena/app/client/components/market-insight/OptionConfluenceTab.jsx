@@ -132,8 +132,8 @@ export function ConfluenceView({ symbol, setSymbol, range, setRange, filter, set
   );
 }
 
-export default function OptionConfluenceTab({ session, now, onOpenChart }) {
-  const [symbol, setSymbol] = useState('NIFTY');
+export default function OptionConfluenceTab({ session, now, onOpenChart, initialSymbol = 'NIFTY' }) {
+  const [symbol, setSymbol] = useState(initialSymbol);
   const [range, setRange] = useState(2);
   const [filter, setFilter] = useState('ALL');
   const q = usePoll(() => insightApi.confluence(symbol, range), `${symbol}|${range}`, 5000);

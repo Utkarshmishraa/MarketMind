@@ -1,0 +1,316 @@
+// T-392 Market insight v2 ("context first, then questions"): pure functions behind the band, the five questions and
+// the request plan. No React, no fetch. Every number is Kite-derived (Insight data :8004) and never counts as
+// independent confirmation of Kite. Nothing here approves, sizes or places anything.
+import { DASH, isNum, lakhs, price, signed, strike as fmtStrike } from '../lib/format';
+import { BUILDUP_KEYS, OI_ANALYTICS_PCR_WINDOW, buildupLabel, dataState, pcrWindowLabel } from '../lib/labels';
+
+// ── structure ───────────────────────────────────────────────────────────────────────────────────────────────────────
+export const QUESTIONS = [
+  { id: 'q1', title: 'Where is open interest concentrated?', sub: 'largest OI per side, by strike' },
+  { id: 'q2', title: 'Who is building positions?', sub: 'build-up near the money, flow' },
+  { id: 'q3', title: 'Is this option liquid, and what does it cost?', sub: 'bid/ask, spread per lot, lots' },
+  { id: 'q4', title: 'What do the rules read?', sub: 'rule matches (unvalidated)' },
+  { id: 'q5', title: 'How is the index moving?', sub: 'numbers first; chart on request' },
+  { id: 'ref', title: 'Reference', sub: 'seller view · original paper bot' },
+];
+export const QUESTION_IDS = QUESTIONS.map(q => q.id);
+
+/** Chart drawers: nothing inside is created, and no chart / candle request is made, until the drawer is opened. */
+export const DRAWERS = {
+  oi: { q: 'q1', title: 'Intraday OI timeline and strike OI chart', from: 'Call vs put OI analytics',
+    desc: 'Put OI, call OI and spot through the day, and OI by strike. Drawn from the OI payload already loaded; not drawn until you open it.' },
+  lab: { q: 'q2', title: 'Strike build-up lab', from: 'Strike buildup lab', desc: 'OI change % vs price change % per strike, with play. Loaded only when opened.' },
+  smartOi: { q: 'q2', title: 'Smart OI trends', from: 'Smart OI trends', desc: 'OHLC with the Smart OI flow, OI change and PCR through the day. Loaded only when opened.' },
+  pvo: { q: 'q3', title: 'Price vs OI for a strike', from: 'Price vs OI matrix', desc: 'CE and PE price vs OI, straddle and strike PCR through the day. Loaded only when opened.' },
+  optionChart: { q: 'q3', title: '5-minute option chart', from: 'Option chart', desc: 'Option candles with OTT and ADX/DMI. Loaded only when opened.' },
+  matrix: { q: 'q4', title: 'Full ATM ±2 signals matrix', from: 'Live ATM ± 2 signals & matrix', desc: 'Every strike, filters and the 5-minute chart buttons. Opened on request.' },
+  indexChart: { q: 'q5', title: 'Index chart', from: 'Index chart', desc: 'Index candles at 1/3/5/15 minutes. Loaded only when opened.' },
+};
+
+/** Endpoints that draw a chart (candles or a time series): never requested before their drawer is open. */
+export const CHART_ENDPOINTS = ['smart-oi/trend', 'smart-oi/dates', 'option-chart/candles', 'option-chart/active-strikes',
+  'buildup-lab/strikes', 'buildup-lab/timeline', 'buildup-lab/dates', 'price-vs-oi/data', 'price-vs-oi/dates'];
+
+const BAND = ['market/session', 'market/indices', 'fyers/status', 'oi/analytics', 'signals/atm-signals', 'signals/smart-money', 'context-config'];
+const BY_QUESTION = { q1: [], q2: [], q3: ['market/option-chain'], q4: ['signals/decision', 'confluence'], q5: [], ref: ['signals/decision', 'tracker/dashboard', 'tracker/history'] };
+const BY_DRAWER = {
+  oi: [], matrix: [],
+  lab: ['buildup-lab/dates', 'buildup-lab/strikes', 'buildup-lab/timeline'],
+  smartOi: ['smart-oi/dates', 'smart-oi/trend'],
+  pvo: ['price-vs-oi/dates', 'price-vs-oi/data'],
+  optionChart: ['option-chart/active-strikes', 'option-chart/candles'],
+  indexChart: ['smart-oi/trend'],
+};
+
+/** What the page polls for this question and drawer (the band always; question data only for the open question). */
+export function requestPlan({ q, drawer } = {}) {
+  const set = new Set(BAND);
+  for (const e of BY_QUESTION[q] || []) set.add(e);
+  for (const e of (drawer && BY_DRAWER[drawer]) || []) set.add(e);
+  return set;
+}
+
+// ── deep link ───────────────────────────────────────────────────────────────────────────────────────────────────────
+/** ?index=NIFTY&q=q3&strike=25200CE (the desk's "Open in Market insight" link, design section 8). */
+export function parseDeepLink(params) {
+  const get = k => (params && typeof params.get === 'function' ? params.get(k) : params?.[k]) || '';
+  const index = String(get('index')).toUpperCase();
+  const q = String(get('q')).toLowerCase();
+  const m = /^(\d+(?:\.\d+)?)(CE|PE)$/i.exec(String(get('strike')).trim());
+  return {
+    index: ['NIFTY', 'BANKNIFTY', 'FINNIFTY', 'MIDCPNIFTY'].includes(index) ? index : null,
+    q: QUESTION_IDS.includes(q) ? q : null,
+    strike: m ? { strike: Number(m[1]), type: m[2].toUpperCase() } : null,
+  };
+}
+
+// ── dates, holidays, expiry ─────────────────────────────────────────────────────────────────────────────────────────
+const DAY = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
+const MON = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+const isIso = v => typeof v === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(v);
+const utc = iso => new Date(`${iso}T00:00:00Z`);
+export const addDays = (iso, n) => { const d = utc(iso); d.setUTCDate(d.getUTCDate() + n); return d.toISOString().slice(0, 10); };
+export const dayLabel = iso => (isIso(iso) ? `${DAY[utc(iso).getUTCDay()]} ${utc(iso).getUTCDate()} ${MON[utc(iso).getUTCMonth()]}` : DASH);
+export const shortDate = iso => (isIso(iso) ? `${String(utc(iso).getUTCDate()).padStart(2, '0')} ${MON[utc(iso).getUTCMonth()]}` : DASH);
+const weekend = iso => [0, 6].includes(utc(iso).getUTCDay());
+export const isTradingDay = (iso, holidays) => isIso(iso) && !weekend(iso) && !(holidays || []).includes(iso);
+
+/** IST calendar date of an ISO stamp. */
+export function istDate(stamp) {
+  const t = Date.parse(stamp || '');
+  if (Number.isNaN(t)) return null;
+  return new Date(t + 5.5 * 3600 * 1000).toISOString().slice(0, 10);
+}
+
+export function previousTradingDay(iso, holidays) {
+  if (!isIso(iso) || !Array.isArray(holidays)) return null;
+  let d = addDays(iso, -1);
+  for (let i = 0; i < 15 && !isTradingDay(d, holidays); i += 1) d = addDays(d, -1);
+  return d;
+}
+
+/** Trading sessions from `from` to `to`, both included (today counts while it is a trading day). */
+export function tradingSessions(from, to, holidays) {
+  if (!isIso(from) || !isIso(to) || !Array.isArray(holidays) || to < from) return null;
+  let n = 0;
+  for (let d = from, i = 0; d <= to && i < 400; d = addDays(d, 1), i += 1) if (isTradingDay(d, holidays)) n += 1;
+  return n;
+}
+
+/**
+ * Expiry as Kite lists it (the contract's real date; never inferred from a weekday rule, instruments.yaml) with the
+ * holiday it was moved for: when the next calendar day is a weekday exchange holiday (market_calendar.json), the
+ * series expires on the previous trading day (NSE/FAOP/68747, design section 16: Mon 19 Oct because 20 Oct is a holiday).
+ */
+export function expiryInfo({ expiry, today, holidays, holidaysYear, nextExpiry = null }) {
+  if (!isIso(expiry)) return { known: false, reason: 'expiry not in the Insight payload' };
+  const yearOk = Array.isArray(holidays) && (!holidaysYear || Number(expiry.slice(0, 4)) === Number(holidaysYear));
+  const next = addDays(expiry, 1);
+  const shift = yearOk && !weekend(next) && holidays.includes(next) ? { holiday: next, label: dayLabel(next) } : null;
+  const sessionsLeft = yearOk && isIso(today) ? tradingSessions(today, expiry, holidays) : null;
+  return {
+    known: true, date: expiry, label: dayLabel(expiry), isExpiryDay: today === expiry, shift, sessionsLeft,
+    holidaysKnown: yearOk,
+    holidaysReason: yearOk ? '' : `no verified holiday list for ${expiry.slice(0, 4)} in market_calendar.json`,
+    next: isIso(nextExpiry) ? { date: nextExpiry, label: dayLabel(nextExpiry) } : null,
+  };
+}
+
+/** The next listed expiry after `expiry`, from any loaded payload that lists expiries (never invented). */
+export function nextListedExpiry(expiry, ...lists) {
+  const all = lists.flat().filter(isIso).sort();
+  return all.find(d => d > expiry) || null;
+}
+
+// ── session, freshness, source ──────────────────────────────────────────────────────────────────────────────────────
+/** Spot frozen 15:15-15:35 (closing auction): the service's session flag, the times from session_schedule.yaml. */
+export function frozenInfo(session, schedule) {
+  const frozen = Boolean(session?.index_frozen);
+  const f = schedule?.index_frozen, fo = schedule?.fo_continuous, instant = schedule?.expiry_instant;
+  const parts = [`Index spot is frozen${f ? ` from ${f[0]} to ${f[1]}` : ''} (closing auction).`, 'Spot-based values read UNAVAILABLE.'];
+  if (instant || fo) parts.push(`The expiring series settles on the ${instant || 'official'} index close${fo ? `; options trade to ${fo[1]}` : ''}.`);
+  return { frozen, text: parts.join(' '), since: f ? f[0] : null };
+}
+
+const DEMO = /DEMO|SIMULAT|REPLAY|MOCK|TEST|FIXTURE/i;
+export const isDemoSource = src => Boolean(src && DEMO.test(String(src)));
+
+/** The panel verdict with the ONE shared stale limit (null = limit not loaded: never shown as LIVE). */
+export function cardState(q, { session, now, staleAfter }) {
+  return dataState({ data: q?.data, error: q?.error, loading: q?.loading, session, now, staleAfter: staleAfter ?? null });
+}
+
+/** The age beside a state pill: "30 s", or "no data stamp" for a live payload without one; '' otherwise. */
+export function ageText(st) {
+  if (!st) return '';
+  if (isNum(st.age)) return fmtAge(st.age);
+  return st.kind === 'LIVE' ? 'no data stamp' : '';
+}
+
+/** 42 -> "42 s", 600 -> "10 min", 30734 -> "8 h 32 min". */
+export function fmtAge(sec) {
+  if (!isNum(sec)) return DASH;
+  if (sec < 120) return `${Math.round(sec)} s`;
+  if (sec < 3600) return `${Math.round(sec / 60)} min`;
+  const h = Math.floor(sec / 3600), m = Math.round((sec % 3600) / 60);
+  return `${h} h${m ? ` ${m} min` : ''}`;
+}
+
+// ── units ───────────────────────────────────────────────────────────────────────────────────────────────────────────
+/** OI / volume in UNITS (Kite) -> lots (units ÷ lot size, NSE contract = lot). null when the lot size is unknown. */
+export function toLots(units, lotSize) {
+  return isNum(units) && isNum(lotSize) && lotSize > 0 ? Math.round(units / lotSize) : null;
+}
+export const lotsText = (units, lotSize) => { const l = toLots(units, lotSize); return l === null ? 'lots n/a' : `${l.toLocaleString('en-IN')} lots`; };
+
+export function atmEntry(atm, symbol) {
+  const list = Array.isArray(atm?.data) ? atm.data : [];
+  return list.find(e => e?.symbol === symbol) || null;
+}
+
+export function lotSizeOf({ entry, chain, decision }) {
+  for (const v of [entry?.lot_size, chain?.lot_size, decision?.lot_size]) if (isNum(v) && v > 0) return v;
+  return null;
+}
+
+// ── band ────────────────────────────────────────────────────────────────────────────────────────────────────────────
+export function pcrWindows(entry, oi) {
+  const c = entry?.atm_corridor_summary || {};
+  const key = c.corridor_pcr_window ? String(c.corridor_pcr_window).replace(' strikes', '') : null;
+  return {
+    corridor: isNum(c.corridor_pcr) ? c.corridor_pcr : null,
+    corridorWindow: key ? `${pcrWindowLabel(key)} corridor` : 'corridor window not reported',
+    recorded: isNum(oi?.pcr) ? oi.pcr : null,
+    recordedWindow: OI_ANALYTICS_PCR_WINDOW,
+  };
+}
+
+/** The largest put and call OI strikes, with runner-up, margin, WEAK (the service's flag) and the distance from spot. */
+export function wallsSummary(oi, { spot, nearWallPct = null, frozen = false } = {}) {
+  const w = oi?.walls;
+  if (!w) return null;
+  const side = (k, type) => {
+    const strike = w[`${k}_strike`];
+    if (!isNum(strike)) return null;
+    const distance = !frozen && isNum(spot) ? Math.round((strike - spot) * 100) / 100 : null;
+    const pctAway = distance !== null && spot ? Math.abs(distance) / spot * 100 : null;
+    return {
+      type, strike, oi: w[`${k}_oi`], runnerUp: w[`${k}_runner_up_strike`], margin: w[`${k}_margin_pct`],
+      strength: w[`${k}_strength`] || null, weak: String(w[`${k}_strength`] || '').toUpperCase() === 'WEAK',
+      distance, near: pctAway !== null && isNum(nearWallPct) ? pctAway <= nearWallPct : null,
+    };
+  };
+  return { put: side('support', 'PE'), call: side('resistance', 'CE'), rangePts: w.wall_range_pts ?? null, caveat: w.caveat || null };
+}
+
+const SHORT = { LONG_BUILDUP: 'LB', SHORT_BUILDUP: 'SB', SHORT_COVERING: 'SC', LONG_UNWINDING: 'LU', UNCLASSIFIED: 'UN' };
+export const BUILDUP_ORDER = [...BUILDUP_KEYS, 'UNCLASSIFIED'];
+
+/** Build-up counts per side over the ATM ±2 matrix, as the service classed them (no cherry-picking, must-fix 4). */
+export function buildupCounts(entry) {
+  const rows = (Array.isArray(entry?.strikes_matrix) ? [...entry.strikes_matrix] : []).sort((a, b) => a.strike - b.strike);
+  const blank = () => Object.fromEntries(BUILDUP_ORDER.map(k => [k, []]));
+  const ce = blank(), pe = blank();
+  for (const r of rows) {
+    const c = BUILDUP_KEYS.includes(r?.call?.buildup) ? r.call.buildup : 'UNCLASSIFIED';
+    const p = BUILDUP_KEYS.includes(r?.put?.buildup) ? r.put.buildup : 'UNCLASSIFIED';
+    ce[c].push(r.strike); pe[p].push(r.strike);
+  }
+  return { ce, pe, strikes: rows.length };
+}
+
+export function countsShort(side) {
+  return BUILDUP_ORDER.filter(k => side[k].length).map(k => `${SHORT[k]} ${side[k].length}`).join(' · ') || 'none';
+}
+export function countsWords(side) {
+  return BUILDUP_ORDER.filter(k => side[k].length)
+    .map(k => `${side[k].length} ${(k === 'UNCLASSIFIED' ? 'unclassified' : buildupLabel(k).name.toLowerCase())} (${side[k].map(fmtStrike).join(', ')})`).join(', ') || 'none';
+}
+
+// ── Q3 liquidity ────────────────────────────────────────────────────────────────────────────────────────────────────
+export function chainLeg(chain, strike, type) {
+  const row = (chain?.strikes || []).find(r => r?.strikePrice === strike);
+  return row ? row[type] || null : null;
+}
+
+/** ATM ±2 for CE and PE from the chain, plus a deep-linked contract outside that window (should-fix 1). */
+export function pickerContracts(chain, extra) {
+  const rows = Array.isArray(chain?.strikes) ? chain.strikes : [];
+  const atm = chain?.atm_strike;
+  const i = rows.findIndex(r => r.strikePrice === atm);
+  const near = i < 0 ? [] : rows.slice(Math.max(0, i - 2), i + 3).map(r => r.strikePrice);
+  const list = [];
+  for (const type of ['CE', 'PE']) for (const k of near) list.push({ strike: k, type, atm: k === atm, linked: false });
+  if (extra && !list.some(c => c.strike === extra.strike && c.type === extra.type)) list.push({ ...extra, atm: extra.strike === atm, linked: true });
+  return list;
+}
+
+export function liquidity(leg, { lotSize, maxSpreadPct }) {
+  if (!leg) return null;
+  const ltp = isNum(leg.lastPrice) ? leg.lastPrice : null;
+  const bid = isNum(leg.bidprice) ? leg.bidprice : isNum(leg.bid) ? leg.bid : null;
+  const ask = isNum(leg.askPrice) ? leg.askPrice : isNum(leg.ask) ? leg.ask : null;
+  const spread = bid !== null && ask !== null && ask >= bid ? Math.round((ask - bid) * 100) / 100 : null;
+  const mid = bid !== null && ask !== null ? (bid + ask) / 2 : ltp;
+  const spreadPct = spread !== null && mid ? Math.round((spread / mid) * 10000) / 100 : null;
+  return {
+    ltp, bid, ask, spread, spreadPct,
+    spreadLot: spread !== null && isNum(lotSize) ? Math.round(spread * lotSize * 100) / 100 : null,
+    spreadOk: spreadPct !== null && isNum(maxSpreadPct) ? spreadPct <= maxSpreadPct : null,
+    volume: isNum(leg.totalTradedVolume) ? leg.totalTradedVolume : null, oi: isNum(leg.openInterest) ? leg.openInterest : null,
+    oiChange: isNum(leg.changeinOpenInterest) ? leg.changeinOpenInterest : null,
+    iv: isNum(leg.impliedVolatility) ? leg.impliedVolatility : null,
+    costLot: ltp !== null && isNum(lotSize) ? Math.round(ltp * lotSize * 100) / 100 : null,
+    buildup: leg.buildup ?? null,
+  };
+}
+
+/** The largest-OI strike in the trade's way: a call meets the call concentration above, a put the put one below. */
+export function wallInTheWay(walls, contract) {
+  if (!walls || !contract) return null;
+  const w = contract.type === 'CE' ? walls.call : walls.put;
+  if (!w) return null;
+  const pts = contract.type === 'CE' ? w.strike - contract.strike : contract.strike - w.strike;
+  return { ...w, pts, ahead: pts >= 0 };
+}
+
+// ── answers (facts only, one or two sentences) ──────────────────────────────────────────────────────────────────────
+const wallText = w => (w ? `${fmtStrike(w.strike)} (${lakhs(w.oi)}${isNum(w.margin) ? `, margin ${w.margin}% over ${fmtStrike(w.runnerUp)}` : ''}${w.weak ? ': WEAK, it can flip' : ''})` : 'not reported');
+
+export function answerQ1(walls, oi) {
+  if (!walls) return 'The Insight data service sent no OI concentration for this index.';
+  const parts = [`Put OI is largest at ${wallText(walls.put)} and call OI at ${wallText(walls.call)}.`];
+  const rel = (w, name) => (w && w.distance !== null ? `${Math.abs(w.distance)} points ${w.distance >= 0 ? 'under' : 'over'} the ${name} concentration` : null);
+  const r = [rel(walls.call, 'call'), rel(walls.put, 'put')].filter(Boolean);
+  if (r.length) parts.push(`Spot is ${r.join(' and ')}.`);
+  if (isNum(oi?.max_pain)) parts.push(`Max pain ${fmtStrike(oi.max_pain)} (descriptive).`);
+  return parts.join(' ');
+}
+
+export function answerQ2(counts, baseline) {
+  if (!counts?.strikes) return 'No ATM ±2 build-up rows yet for this index.';
+  return `Near the money ${baseline}: calls ${countsWords(counts.ce)}; puts ${countsWords(counts.pe)}. Consistent with, not proof of, who traded.`;
+}
+
+export function answerQ3(symbol, contract, liq) {
+  if (!contract) return 'Pick a contract to read its quote.';
+  const name = `${symbol} ${fmtStrike(contract.strike)} ${contract.type}`;
+  if (!liq) return `${name}: not in the loaded option chain.`;
+  const spread = liq.spread === null ? 'spread UNAVAILABLE (no bid/ask in this snapshot)' : `spread ₹${liq.spread.toFixed(2)} (${liq.spreadPct}% of premium)`;
+  return `${name}: premium ${liq.ltp === null ? DASH : `₹${price(liq.ltp)}`}, ${spread}, 1 lot ${liq.costLot === null ? 'cost n/a' : `₹${price(liq.costLot)}`}.`;
+}
+
+export function answerQ4(entry, decision) {
+  const rows = Array.isArray(entry?.strikes_matrix) ? entry.strikes_matrix : [];
+  const met = rows.filter(r => r?.signal?.action && r.signal.action !== 'NEUTRAL');
+  const ai = isNum(decision?.agreement_index) ? `${Math.round(decision.agreement_index)} / 100` : DASH;
+  return `${met.length} of ${rows.length} ATM ±2 strikes meet a rule condition (unvalidated). Rule agreement index ${ai}: not a probability. No rule here has a measured edge.`;
+}
+
+export function answerQ5(symbol, row, walls, vix, frozen) {
+  if (!row) return `No index level for ${symbol} from the Insight data service.`;
+  const head = frozen ? `${symbol} spot is FROZEN at ${price(row.last)} (closing auction)` : `${symbol} is ${signed(row.change)} (${signed(row.percent_change, 2, '%')}) vs the previous close`;
+  const between = walls?.put && walls?.call ? `, between the largest OI strikes ${fmtStrike(walls.put.strike)} and ${fmtStrike(walls.call.strike)}` : '';
+  const v = isNum(vix?.current) ? `; India VIX ${vix.current.toFixed(2)} (${signed(vix.percent_change, 2, '%')}), context only` : '';
+  return `${head}${between}${v}.`;
+}

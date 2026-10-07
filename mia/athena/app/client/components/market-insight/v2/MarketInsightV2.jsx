@@ -1,0 +1,214 @@
+'use client';
+import { useCallback, useEffect, useMemo, useState } from 'react';
+import PageHeader from '@/components/ui/PageHeader';
+import s from './MarketInsightV2.module.css';
+import ContextBand from './ContextBand';
+import { QUESTION_VIEWS } from './Questions';
+import { ChartDrawer, GlossaryCard, Pill, Seg, Term, TourBanner } from './parts';
+import { TOUR } from './teach';
+import {
+  DRAWERS, QUESTIONS, atmEntry, expiryInfo, frozenInfo, isDemoSource, istDate, lotSizeOf, nextListedExpiry,
+  previousTradingDay, requestPlan, shortDate, wallsSummary,
+} from './model';
+import InsightHeader from '../InsightHeader';
+import AtmSignalsTable from '../AtmSignalsTable';
+import { OiSymbolBlock } from '../OiAnalyticsTab';
+import StrikeLabTab from '../StrikeLabTab';
+import SmartOiTab from '../SmartOiTab';
+import PriceVsOiTab from '../PriceVsOiTab';
+import OptionChartTab from '../OptionChartTab';
+import IndexChartTab from '../IndexChartTab';
+import OptionConfluenceTab from '../OptionConfluenceTab';
+import TradeTrackerTab from '../TradeTrackerTab';
+import { insightApi, insightGet } from '../lib/api';
+import { usePoll } from '../usePoll';
+import { StaleAfterContext } from '../ui';
+import { DECISION_SUPPORT, PAIRS, PROVIDER_NOTE, pairOf } from '../lib/labels';
+
+// T-392 Market insight v2: context band first, then five questions and a Reference corner, charts on demand, one shared
+// stale limit from config, and the teaching layer. Behind ?mi=v2 (MarketInsightSwitch) until the user accepts it.
+// Read-only: every request is a GET through this app's relays; nothing here writes, sizes, approves or orders.
+
+/** The read-only config route (app/api/market-insight/context): stale limit, option floors, holidays, session times. */
+export const fetchContextConfig = o => insightGet('context', null, o);
+
+/** Self-fetching panels: created only when their drawer / question is open. Tests inject fixture-bound views. */
+export const DEFAULT_RENDERERS = {
+  lab: ({ symbols, session, now }) => <StrikeLabTab key={symbols.join('|')} symbols={symbols} session={session} now={now} />,
+  smartOi: ({ symbol, session, now }) => <SmartOiTab initialSymbol={symbol} session={session} now={now} />,
+  pvo: ({ symbol, session, now }) => <PriceVsOiTab key={symbol} initialSymbol={symbol} session={session} now={now} />,
+  optionChart: ({ request, atm, session, now, onOpenChart }) => <OptionChartTab request={request} atm={atm} session={session} now={now} onOpenChart={onOpenChart} />,
+  indexChart: ({ symbol, session, now }) => <IndexChartTab initialSymbol={symbol} session={session} now={now} />,
+  confluence: ({ symbol, session, now, onOpenChart }) => <OptionConfluenceTab key={symbol} initialSymbol={symbol} session={session} now={now} onOpenChart={onOpenChart} />,
+  tracker: ({ atm, session, now, onOpenChart }) => <TradeTrackerTab atm={atm} session={session} now={now} onOpenChart={onOpenChart} />,
+};
+
+const LEARN_KEY = 'marketmind.mi.v2.learn';
+function readLearn() { try { return window.localStorage.getItem(LEARN_KEY) === '1'; } catch { return false; } }
+function writeLearn(on) { try { window.localStorage.setItem(LEARN_KEY, on ? '1' : '0'); } catch { /* private window: per-visit only */ } }
+
+const off = () => Promise.resolve(null);
+
+export default function MarketInsightV2({ initial = {}, renderers = DEFAULT_RENDERERS }) {
+  const [symbol, setSymbol] = useState(initial.index || 'NIFTY');
+  const [q, setQ] = useState(initial.q || (initial.strike ? 'q3' : 'q1'));
+  const [strike, setStrike] = useState(initial.strike || null);
+  const [drawer, setDrawer] = useState(null);
+  const [chartRequest, setChartRequest] = useState(null);
+  const [ui, setUi] = useState({ bandWhy: '', aWhy: false, term: '', tour: 0, learn: false });
+  const [now, setNow] = useState(() => Date.now());
+  useEffect(() => { const id = setInterval(() => setNow(Date.now()), 10000); return () => clearInterval(id); }, []);
+  useEffect(() => { if (readLearn()) setUi(u => ({ ...u, learn: true })); }, []);
+
+  const pair = pairOf(symbol);
+  const symbols = PAIRS[pair].symbols;
+  const plan = requestPlan({ q, drawer });
+  const on = k => plan.has(k);
+
+  const config = usePoll(o => fetchContextConfig(o), 'context-config', 300000);
+  const session = usePoll(() => insightApi.session(), 'session', 15000);
+  const indices = usePoll(() => insightApi.indices(), 'indices', 5000);
+  const provider = usePoll(() => insightApi.providerStatus(), 'provider', 30000);
+  const oi = usePoll(() => insightApi.oiAnalytics(symbol), `oi|${symbol}`, 5000);
+  const atm = usePoll(() => insightApi.atmSignals(), 'atm', 5000);
+  const smartMoney = usePoll(() => insightApi.smartMoney(symbol), `sm|${symbol}`, 5000);
+  const chainOn = on('market/option-chain');
+  const chain = usePoll(() => (chainOn ? insightApi.optionChain(symbol) : off()), `chain|${symbol}|${chainOn}`, chainOn ? 5000 : 0);
+  const decisionOn = on('signals/decision');
+  const decision = usePoll(() => (decisionOn ? insightApi.decision(symbol) : off()), `dec|${symbol}|${decisionOn}`, decisionOn ? 5000 : 0);
+
+  const pickSymbol = useCallback(v => { setSymbol(v); setStrike(null); setChartRequest(null); setUi(u => ({ ...u, bandWhy: '' })); }, []);
+  const actions = useMemo(() => ({
+    setQ: id => { setQ(id); setUi(u => ({ ...u, aWhy: false })); },
+    setSymbol: pickSymbol,
+    setPair: p => pickSymbol(PAIRS[p].symbols[0]),
+    setStrike: v => { setStrike(v); setChartRequest(null); },
+    openDrawer: id => setDrawer(id),
+    closeDrawer: () => setDrawer(null),
+    openChart: (sym, k, type) => { setSymbol(sym); setStrike({ strike: k, type }); setQ('q3'); setChartRequest({ symbol: sym, strike: k, optionType: type, at: Date.now() }); setDrawer('optionChart'); },
+    openTerm: id => setUi(u => ({ ...u, term: id })),
+    closeTerm: () => setUi(u => ({ ...u, term: '' })),
+    setBandWhy: id => setUi(u => ({ ...u, bandWhy: id })),
+    toggleAWhy: () => setUi(u => ({ ...u, aWhy: !u.aWhy })),
+    toggleLearn: () => setUi(u => { writeLearn(!u.learn); return { ...u, learn: !u.learn }; }),
+    startTour: () => setUi(u => ({ ...u, tour: 1 })),
+    tourNext: () => setUi(u => ({ ...u, tour: u.tour >= TOUR.length ? 0 : u.tour + 1 })),
+    tourSkip: () => setUi(u => ({ ...u, tour: 0 })),
+    refresh: () => [config, session, indices, provider, oi, atm, smartMoney, chain, decision].forEach(x => x.reload()),
+  }), [pickSymbol, config, session, indices, provider, oi, atm, smartMoney, chain, decision]);
+
+  // The ONE shared stale limit: market_context.yaml stale_after_seconds via the config route. null until it is read
+  // (or when it cannot be read): ages are shown, nothing is called LIVE without the limit.
+  const staleAfter = typeof config.data?.stale_after_seconds === 'number' ? config.data.stale_after_seconds : null;
+  // A stable request for the option chart drawer (OptionChartTab re-applies its request whenever the object changes).
+  const strikeKey = strike ? `${strike.strike}${strike.type}` : '';
+  const optionRequest = useMemo(() => chartRequest
+    || (strike ? { symbol, strike: strike.strike, optionType: strike.type, at: 0 } : { symbol, strike: null, optionType: 'CE', at: 0 }),
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  [chartRequest, symbol, strikeKey]);
+  return (
+    <StaleAfterContext.Provider value={staleAfter}>
+      <MarketInsightV2View {...{ symbol, symbols, pair, q, strike, drawer, chartRequest: optionRequest, ui, now, actions, renderers, staleAfter }}
+        data={{ config, session, indices, provider, oi, atm, smartMoney, chain, decision }} />
+    </StaleAfterContext.Provider>
+  );
+}
+
+/** Pure render of the v2 page from the polled queries (the tests render this with fixtures). */
+export function MarketInsightV2View({ symbol, symbols, pair, q, strike, drawer, chartRequest = null, ui, now, actions, renderers = DEFAULT_RENDERERS, data, staleAfter = null }) {
+  const sess = data.session?.data || null;
+  const cfg = data.config?.data || null;
+  const entry = atmEntry(data.atm?.data, symbol);
+  const oiData = data.oi?.data || null;
+  const lotSize = lotSizeOf({ entry, chain: data.chain?.data, decision: data.decision?.data });
+  const frozen = frozenInfo(sess, cfg?.schedule);
+  const today = sess?.current_date_ist || istDate(oiData?.timestamp) || null;
+  // The Δ baseline is the session before the DATA's own date (after the close, yesterday's snapshot vs the day before).
+  const prev = previousTradingDay(istDate(oiData?.timestamp) || today, cfg?.holidays);
+  const baselineText = prev ? `vs previous session (${shortDate(prev)})` : 'vs previous session';
+  const expiryDate = oiData?.expiry || data.chain?.data?.expiry || null;
+  const expiry = expiryInfo({ expiry: expiryDate, today, holidays: cfg?.holidays, holidaysYear: cfg?.holidays_year,
+    nextExpiry: nextListedExpiry(expiryDate, data.chain?.data?.expiries || [], oiData?.expiries || []) });
+  const walls = wallsSummary(oiData, { spot: oiData?.spot_price, nearWallPct: cfg?.near_wall_pct, frozen: frozen.frozen });
+  const source = data.indices?.data?.source || oiData?.source || null;
+  const demo = [source, oiData?.source, data.atm?.data?.source].some(isDemoSource);
+  const tourTarget = ui.tour ? TOUR[ui.tour - 1].target : null;
+  const optionDated = oiData?.timestamp && today && istDate(oiData.timestamp) !== today ? istDate(oiData.timestamp) : null;
+  const mainQuery = id => ({ q1: data.oi, q2: data.atm, q3: data.chain, q4: data.atm, q5: data.indices, ref: data.decision }[id]);
+  const ctx = { symbol, symbols, pair, session: sess, now, staleAfter, config: cfg, data, entry, lotSize, walls,
+    frozen, expiry, baselineText, strike, learn: ui.learn, aWhy: ui.aWhy, tourTarget, actions, renderers, mainQuery };
+  const View = QUESTION_VIEWS[q] || QUESTION_VIEWS.q1;
+
+  return (
+    <main className={s.root} data-layout="market-insight-v2">
+      <PageHeader title="Market insight" meta={`Context first, then questions (v2 preview) · ${PROVIDER_NOTE}`}
+        purpose={`What the market is doing near the money, then one question at a time. Open interest (OI) is reported by Kite in units and shown in lots too; every PCR names its strike window. ${DECISION_SUPPORT}`} />
+      <div className={s.strip} data-tour="strip">
+        <InsightHeader pair={pair} onPair={actions.setPair} session={sess} provider={data.provider?.data} dataSource={source}
+          onRefresh={actions.refresh} refreshing={data.indices?.loading} />
+        <Seg label="Context index" value={symbol} onChange={actions.setSymbol} options={symbols.map(x => [x, x])} />
+        <Term id="kite" onOpen={actions.openTerm}>Kite-derived: not independent confirmation</Term>
+        <span className={s.grow} />
+        {demo ? <Pill tone="demo">DEMO DATA</Pill> : null}
+        <button type="button" className={s.btn} aria-pressed={ui.learn} onClick={actions.toggleLearn}>Learn {ui.learn ? 'ON' : 'OFF'}</button>
+        <button type="button" className={s.btn} onClick={actions.startTour}>Tour</button>
+      </div>
+      <TourBanner step={ui.tour} onNext={actions.tourNext} onSkip={actions.tourSkip} />
+      {cfg === null && data.config && !data.config.loading ? <div className={s.banner} data-tone="warn"><strong>STALE LIMIT NOT LOADED</strong><span>{data.config.error || 'The config route answered nothing'}: ages are shown, nothing is called LIVE.</span></div> : null}
+      {cfg?.problems?.length ? <div className={s.banner} data-tone="warn"><strong>CONFIG</strong><span>{cfg.problems.join('; ')}</span></div> : null}
+      {frozen.frozen ? (
+        <div className={s.banner} data-tone="warn" role="status"><strong>SPOT FROZEN</strong>
+          <span className={s.grow}>{frozen.text} {symbol} FUT as a live proxy: UNAVAILABLE (not in the Insight feed).</span></div>
+      ) : null}
+      {expiry.isExpiryDay ? (
+        <div className={s.banner} data-tone="info" role="status"><strong>EXPIRY DAY</strong>
+          <span className={s.grow}>The expiring series&apos; OI is extinguished at settlement and often builds intraday from same-day writing. IV and theta are unstable (under 1 day to the {cfg?.schedule?.expiry_instant || 'settlement'} instant). No automatic switch to the next series{expiry.next ? `; next series ${expiry.next.label}` : '; the next series is not in the loaded feed'}.</span></div>
+      ) : null}
+      {optionDated ? <div className={s.banner} data-tone="info"><strong>DATED</strong><span>Option data is from {shortDate(optionDated)} (previous session snapshot), not today.</span></div> : null}
+
+      <ContextBand ctx={ctx} open={ui.bandWhy} onWhy={actions.setBandWhy} onTerm={actions.openTerm} tour={tourTarget === 'band'} />
+
+      <div className={s.main}>
+        <nav className={`${s.rail} ${tourTarget === 'questions' ? s.tourTarget : ''}`} aria-label="Questions" data-tour="questions">
+          <div className={s.railHead}>Ask a question</div>
+          {QUESTIONS.map(x => (
+            <button key={x.id} type="button" className={s.qBtn} aria-current={q === x.id ? 'true' : 'false'} onClick={() => actions.setQ(x.id)} data-q={x.id}>
+              <span className={s.qTitle}>{x.title}</span><span className={s.qSub}>{x.sub}</span>
+            </button>
+          ))}
+        </nav>
+        <section className={s.view} aria-live="polite" data-question={q}>
+          <View ctx={ctx} />
+        </section>
+      </div>
+
+      <p className={`${s.footer} ${tourTarget === 'desk' ? s.tourTarget : ''}`} data-tour="desk">
+        The Orchestrator desk&apos;s Market context card reads the same Insight data with the same stale limit ({cfg?.stale_source || 'market_context.yaml'}).
+        Context, never confirmation: nothing on this page is counted by a gate or an approval. {DECISION_SUPPORT}
+      </p>
+
+      {Object.keys(DRAWERS).map(id => (
+        <ChartDrawer key={id} id={id} open={drawer === id} onClose={actions.closeDrawer}>
+          {() => drawerBody(id, ctx, chartRequest)}
+        </ChartDrawer>
+      ))}
+      {ui.term ? <GlossaryCard id={ui.term} onClose={actions.closeTerm} /> : null}
+    </main>
+  );
+}
+
+/** Drawer contents; called only while that drawer is open. */
+export function drawerBody(id, ctx, chartRequest) {
+  const { symbol, symbols, session, now, data, renderers, actions, strike } = ctx;
+  const request = chartRequest || (strike ? { symbol, strike: strike.strike, optionType: strike.type, at: 0 } : { symbol, strike: null, optionType: 'CE', at: 0 });
+  if (id === 'oi') return <OiSymbolBlock symbol={symbol} {...(data.oi || {})} session={session} now={now} />;
+  if (id === 'matrix') return <AtmSignalsTable {...(data.atm || {})} session={session} now={now} onOpenChart={actions.openChart} initialSymbol={symbol} />;
+  if (id === 'lab') return renderers.lab({ symbols, session, now });
+  if (id === 'smartOi') return renderers.smartOi({ symbol, session, now });
+  if (id === 'pvo') return renderers.pvo({ symbol, session, now });
+  if (id === 'optionChart') {
+    return renderers.optionChart({ request, atm: data.atm, session, now, onOpenChart: actions.openChart });
+  }
+  if (id === 'indexChart') return renderers.indexChart({ symbol, session, now });
+  return null;
+}

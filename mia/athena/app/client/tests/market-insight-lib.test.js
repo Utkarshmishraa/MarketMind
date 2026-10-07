@@ -105,7 +105,7 @@ describe('formatting and labels', () => {
   it('names every PCR window', () => {
     expect(pcrWindowLabel('ATM+-2')).toBe('ATM ±2 strikes');
     expect(pcrWindowLabel('ATM+-2 strikes')).toBe('ATM ±2 strikes');
-    expect(pcrWindowLabel('ALL_RECORDED')).toMatch(/all recorded strikes/);
+    expect(pcrWindowLabel('ALL_RECORDED')).toBe('recorded ATM ±20 window');   // T-392 must-fix 7: never "all"
   });
 
   it('keeps the original provider session wording', () => {

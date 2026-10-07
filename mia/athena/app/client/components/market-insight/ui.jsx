@@ -1,5 +1,13 @@
+import { createContext, useContext } from 'react';
 import s from './MarketInsight.module.css';
-import { buildupLabel, dataState, PROVIDER_NOTE } from './lib/labels';
+import { buildupLabel, dataState, PROVIDER_NOTE, STALE_AFTER_SECONDS } from './lib/labels';
+
+/**
+ * T-392: the stale limit every DataStateBar below uses. The current page keeps the T-387 default; the v2 layout
+ * provides the ONE shared limit read from config (market_context.yaml stale_after_seconds, the desk card's limit), so
+ * the band, every panel and the Orchestrator context card agree. null = the limit could not be read (age shown only).
+ */
+export const StaleAfterContext = createContext(STALE_AFTER_SECONDS);
 import { DASH, istTime } from './lib/format';
 
 /** Toggle buttons; `options` = [[value, label, title?]]. */
@@ -53,7 +61,8 @@ export function SourceBadge({ data }) {
 
 /** One line per panel saying whether its numbers can be read as live, and why not. */
 export function DataStateBar({ data, error, loading, session, now, extra }) {
-  const st = dataState({ data, error, loading, session, now });
+  const staleAfter = useContext(StaleAfterContext);
+  const st = dataState({ data, error, loading, session, now, staleAfter });
   return (
     <div className={s.state} data-kind={st.kind} role="status">
       <Pill tone={st.tone}>{st.label}</Pill>

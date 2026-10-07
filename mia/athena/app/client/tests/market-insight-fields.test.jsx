@@ -16,6 +16,8 @@ import { SmartOiView } from '../components/market-insight/SmartOiTab.jsx';
 import { ChainView } from '../components/market-insight/OptionChainTab.jsx';
 import { SmartMoneyBlock } from '../components/market-insight/SmartMoneyTab.jsx';
 import * as F from './market-insight-fixtures.js';
+import { MarketInsightV2View } from '../components/market-insight/v2/MarketInsightV2.jsx';
+import { FIXTURE_RENDERERS, V2_DATA } from './market-insight-v2-fixtures.jsx';
 
 // T-387 field checklist. Every field the ORIGINAL Insight UI shows (mia/insight-reference/source: index.html, header.js,
 // ticker_bar.js and components/*.js), mapped to the label the native page shows it under. [original, native].
@@ -108,11 +110,11 @@ export const CHECKLIST = {
     ['MIDDAY (11:30 - 13:30)', 'Midday (11:30 - 13:30)'], ['AFTERNOON (13:30 - 15:35)', 'Afternoon (13:30 - 15:35)'], ['ACTIVE LIVE POSITIONS', 'Active live positions'],
     ['ADAPTIVE LEARNING & QUALITY GATES', 'Adaptive learning & quality gates'], ['COMPLETED TRADES JOURNAL', 'Completed trades journal'], ['Journal: Symbol … Exit Reason', 'Exit reason'],
     ['Journal: Peak (MFE) / Max DD (MAE)', 'Max DD (MAE)'], ['ATM ± 2 table in the bot tab', 'Live ATM ± 2 signals & strike matrix']],
-  oi: [['Symbol + source badge', 'KITE · KITE_LIVE'], ['SPOT', 'SPOT: 25,010.5'], ['PUT / CALL RATIO (PCR)', 'Put / call ratio (PCR) · all quoted strikes (ATM ±20 window)'],
+  oi: [['Symbol + source badge', 'KITE · KITE_LIVE'], ['SPOT', 'SPOT: 25,010.5'], ['PUT / CALL RATIO (PCR)', 'Put / call ratio (PCR) · recorded ATM ±20 window'],
     ['PCR bias text', 'Put OI heavier (≥ 1.10)'], ['WRITER PRESSURE', 'Writer pressure (OI share)'], ['x% PE : y% CE', '52.8% PE : 47.2% CE'],
     ['PUT SUPPORT WALL', 'Put support wall (largest put OI)'], ['Strength: x Contracts', 'OI 95.00 L units'], ['CALL RESISTANCE WALL', 'Call resistance wall (largest call OI)'],
     ['INTRADAY OI TIMELINE (ATM ± 20 STRIKES)', 'intraday OI timeline (ATM ±20 strikes)'], ['TOTAL / CHANGE / NET DIFF', 'Net diff'], ['HUD time', '🕒 10:04'],
-    ['HUD SPOT', 'SPOT: 25010.5'], ['HUD PE OI', 'PE OI: 6.94 Cr'], ['HUD CE OI', 'CE OI: 6.20 Cr'], ['HUD DIFF', 'DIFF (CE - PE)'], ['HUD PCR', 'PCR (all recorded strikes per snapshot'],
+    ['HUD SPOT', 'SPOT: 25010.5'], ['HUD PE OI', 'PE OI: 6.94 Cr'], ['HUD CE OI', 'CE OI: 6.20 Cr'], ['HUD DIFF', 'DIFF (CE - PE)'], ['HUD PCR', 'PCR (recorded ATM ±20 window, per snapshot'],
     ['Legend PUT OI / CALL OI / SPOT PRICE (Secondary Axis)', 'SPOT PRICE (secondary axis)'], ['STRIKE OI (ATM ± N STRIKES)', 'strike OI (ATM ±15 strikes)'],
     ['Change + Total / OI Change / Total OI', 'Change + Total'], ['±10 / ±15 / ±20', '±20'], ['Legend Call OI Increase / Decrease', 'Call OI decrease'],
     ['Legend Put OI Increase / Decrease', 'Put OI increase'], ['Legend ATM', 'ATM: 25000'], ['Legend Max Pain', 'Max Pain: 24950'], ['Legend Spot', 'Spot: 25010.5']],
@@ -134,7 +136,7 @@ export const CHECKLIST = {
     ['Put OI (Chg Day)', 'Put OI (chg day)'], ['Call OI (Chg Day)', 'Call OI (chg day)'], ['PE-CE (Chg Day)', 'PE-CE (chg day)'], ['OI PCR', 'OI PCR 1.061'],
     ['Vol PCR (Total)', 'Vol PCR (total) 0.990'], ['Neutral: 1.00', 'Neutral: 1.00'], ['Selected Candle footer', 'Selected candle: 2026-10-07 ● 09:20 IST (Index: 2/2)']],
   chain: [['OPTION CHAIN MATRIX', 'Option chain matrix'], ['Symbol switch', 'BANKNIFTY'], ['ATM ± 2 / ±10 / ±15 / ALL', '±15'], ['Centered / Table', 'Centred (compact)'],
-    ['SPOT', 'SPOT: 25,010.5'], ['ATM', 'ATM: 25000'], ['PCR', 'PCR (all quoted strikes (ATM ±20 window)): 1.12'], ['MAX PAIN', 'MAX PAIN: 24950'],
+    ['SPOT', 'SPOT: 25,010.5'], ['ATM', 'ATM: 25000'], ['PCR', 'PCR (recorded ATM ±20 window): 1.12'], ['MAX PAIN', 'MAX PAIN: 24950'],
     ['ATM ± 2 BUYING / SELLING', '1 buying'], ['Source badge', 'KITE · KITE_LIVE'], ['Super header Call / Put', 'Call'], ['Buildup', 'Buildup'], ['Volume', 'Volume'],
     ['OI Chg%', 'OI chg%'], ['OI', 'OI'], ['LTP', 'LTP'], ['Strike', 'Strike'], ['Signal (ATM±2)', 'Signal (ATM±2)'], ['IV', 'IV (CE / PE)'], ['Max Pain tag', 'Max Pain'],
     ['Buildup short label', 'LB']],
@@ -157,6 +159,62 @@ describe('field checklist: every field of the original Insight UI has a place on
   it('no original honesty-breaking wording survives', () => {
     const all = Object.keys(CHECKLIST).map(k => SCREENS[k]()).join(' ');
     for (const bad of [/CERTAINTY:/, /\bAI TOP PICK/i, /INSTITUTIONAL CONVICTION/i, /CONVICTION \/ 100/i, /High Conviction/, /mybullandbear/i, /Pause Bot/, /Square Off/]) {
+      expect(all).not.toMatch(bad);
+    }
+  });
+});
+
+// T-392: the same fields in the v2 layout ("context first, then questions"). Every screen of the checklist above has a
+// LOCATION: the question it now lives in, and the drawer or Reference fold when it is not on the question itself. The v2
+// page is rendered at that location with the same SIMULATED payloads; a regrouping can never silently drop a field.
+// Self-fetching panels (drawers, Q4 confluence, the paper bot) are rendered by the page through injectable renderers,
+// bound to the same fixture views the T-387 screens use (market-insight-v2-fixtures.jsx).
+export const LOCATIONS = {
+  shell: { q: 'all', where: 'every question: panels and drawers labelled "from <old tab>"' },
+  header: { q: 'q1', where: 'strip (on every question)' },
+  ticker: { q: 'q5', where: 'Q5 How is the index moving? · All indices' },
+  atm: { q: 'q4', drawer: 'matrix', where: 'Q4 What do the rules read? · Full ATM ±2 signals matrix drawer' },
+  confluence: { q: 'q4', where: 'Q4 What do the rules read? · Option confluence panel' },
+  indexChart: { q: 'q5', drawer: 'indexChart', where: 'Q5 How is the index moving? · Index chart drawer' },
+  optionChart: { q: 'q3', drawer: 'optionChart', where: 'Q3 Is this option liquid? · 5-minute option chart drawer' },
+  radar: { q: 'ref', where: 'Reference · Seller view (collapsed)' },
+  tracker: { q: 'ref', where: 'Reference · Smart trade bot (collapsed)' },
+  oi: { q: 'q1', drawer: 'oi', where: 'Q1 Where is open interest concentrated? · OI timeline and strike OI drawer' },
+  lab: { q: 'q2', drawer: 'lab', where: 'Q2 Who is building positions? · Strike build-up lab drawer' },
+  pvo: { q: 'q3', drawer: 'pvo', where: 'Q3 Is this option liquid? · Price vs OI drawer' },
+  smartOi: { q: 'q2', drawer: 'smartOi', where: 'Q2 Who is building positions? · Smart OI trends drawer' },
+  chain: { q: 'q3', where: 'Q3 Is this option liquid? · Full chain panel' },
+  smartMoney: { q: 'q2', where: 'Q2 Who is building positions? · OI-change premium flow panel' },
+};
+
+const actions = new Proxy({}, { get: () => noop });
+export function renderV2({ q, drawer = null, ui = {} }) {
+  return R(<MarketInsightV2View symbol="NIFTY" symbols={['NIFTY', 'BANKNIFTY']} pair="NIFTY_BANKNIFTY" q={q} strike={null} drawer={drawer}
+    ui={{ bandWhy: '', aWhy: false, term: '', tour: 0, learn: false, ...ui }} now={F.NOW} actions={actions} renderers={FIXTURE_RENDERERS}
+    data={V2_DATA} staleAfter={F.CONTEXT_CONFIG.stale_after_seconds} />);
+}
+const ALL_Q = ['q1', 'q2', 'q3', 'q4', 'q5', 'ref'];
+
+describe('field checklist, v2 layout: every field is reachable at its new location', () => {
+  it('every checklist screen has a location (none dropped) and the count is unchanged', () => {
+    expect(Object.keys(LOCATIONS).sort()).toEqual(Object.keys(CHECKLIST).sort());
+    const total = Object.values(CHECKLIST).reduce((n, rows) => n + rows.length, 0);
+    expect(total).toBeGreaterThanOrEqual(290);
+  });
+
+  for (const [screen, rows] of Object.entries(CHECKLIST)) {
+    const loc = LOCATIONS[screen];
+    it(`${screen} -> ${loc.where}: ${rows.length} fields`, () => {
+      const t = loc.q === 'all' ? ALL_Q.map(q => renderV2({ q })).join(' ') : renderV2(loc);
+      const native = screen === 'shell' ? rows.map(([orig, label]) => [orig, `from ${label}`]) : rows;
+      const missing = native.filter(([, label]) => !t.includes(label)).map(([orig, label]) => `${orig} -> "${label}"`);
+      expect(missing).toEqual([]);
+    });
+  }
+
+  it('the v2 page carries no honesty-breaking wording either', () => {
+    const all = ALL_Q.map(q => renderV2({ q })).join(' ');
+    for (const bad of [/CERTAINTY:/, /\bAI TOP PICK/i, /INSTITUTIONAL CONVICTION/i, /CONVICTION \/ 100/i, /High Conviction/, /Pause Bot/, /Square Off/, /all quoted/i, /lean bullish/i]) {
       expect(all).not.toMatch(bad);
     }
   });

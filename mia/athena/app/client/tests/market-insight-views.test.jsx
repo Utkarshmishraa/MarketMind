@@ -73,9 +73,9 @@ describe('ATM ± 2 signals', () => {
 describe('OI analytics', () => {
   it('maps KPIs with the PCR window, wall strength and caveat, and both charts', () => {
     const t = R(<OiSymbolBlock symbol="NIFTY" data={F.OI} loading={false} {...base} />);
-    for (const part of ['Put / call ratio (PCR) · all quoted strikes (ATM ±20 window)', '1.12', 'ATM ±5 PCR 0.94 (ATM ±5 strikes)',
+    for (const part of ['Put / call ratio (PCR) · recorded ATM ±20 window', '1.12', 'ATM ±5 PCR 0.94 (ATM ±5 strikes)',
       '52.8% PE : 47.2% CE', 'BALANCED', '24900 PE', 'CLEAR (margin 22.5% to runner-up 24800)', '25200 CE', 'WEAK', 'no evidence',
-      'NIFTY intraday OI timeline (ATM ±20 strikes)', 'PCR (all recorded strikes per snapshot (ATM ±20 window)): 1.12',
+      'NIFTY intraday OI timeline (ATM ±20 strikes)', 'PCR (recorded ATM ±20 window, per snapshot): 1.12',
       'NIFTY strike OI (ATM ±15 strikes)', 'Max Pain: 24950', 'ATM: 25000', 'Spot: 25010.5', 'Live']) expect(t).toContain(part);
     expect(sessionPoints(F.OI.timeline)).toHaveLength(2);
     expect(timelineSeries([{ ce_oi: null, pe_oi: 5 }], 'diff')).toEqual([[null]]);
@@ -121,7 +121,7 @@ describe('option confluence', () => {
 describe('option chain', () => {
   it('uses the backend build-up and the service ATM ± 2 signals, never a client-side guess', () => {
     const t = R(<ChainView symbols={['NIFTY', 'BANKNIFTY']} active="NIFTY" setActive={noop} chain={F.q(F.CHAIN)} atm={F.q(F.ATM)} {...base} />);
-    for (const part of ['SPOT: 25,010.5', 'ATM: 25000', 'PCR (all quoted strikes (ATM ±20 window)): 1.12', 'PCR (ATM ±5 strikes): 0.94', 'MAX PAIN: 24950',
+    for (const part of ['SPOT: 25,010.5', 'ATM: 25000', 'PCR (recorded ATM ±20 window): 1.12', 'PCR (ATM ±5 strikes): 0.94', 'MAX PAIN: 24950',
       '1 buying', '1 selling', 'BUY CE 25000', 'SELL CE 25050', 'Max Pain', '79.00 L', '+2%', 'Signal (ATM±2)', 'IV (CE / PE)']) expect(t).toContain(part);
     const sig = atmSignalIndex(F.ATM, 'NIFTY');
     expect([sig.buying, sig.selling]).toEqual([1, 1]);
@@ -177,7 +177,7 @@ describe('smart OI', () => {
       range="ALL" setRange={noop} data={F.SMART_OI} loading={false} reload={noop} {...base} />);
     for (const part of ['NIFTY SPOT 25,010.5', 'Expiry: 2026-10-13', 'Strikes 24000 - 26000 (41)', 'O: 24990.0', 'C: 25010.5', 'Smart OI: +4,50,000',
       'Put OI (chg day) 0.17 Cr', 'Call OI (chg day) 0.12 Cr', 'PE-CE (chg day) 0.05 Cr', 'OI PCR 1.061', 'Vol PCR (total) 0.990', 'Neutral: 1.00',
-      'Selected candle: 2026-10-07 ● 09:20 IST (Index: 2/2)', 'Window: all recorded strikes']) expect(t).toContain(part);
+      'Selected candle: 2026-10-07 ● 09:20 IST (Index: 2/2)', 'Window: recorded ATM ±20 window']) expect(t).toContain(part);
   });
 });
 

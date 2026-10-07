@@ -1,0 +1,183 @@
+'use client';
+// T-395 Dashboard v2, "the market at a glance" (behind ?dash=v2). One question per region: what is the market doing
+// (KPI line, indices), what is moving (heatmap band, movers, sectors), what needs me (a desk summary with a link).
+// Decides nothing: no Approve/Reject, no buy/sell words, no chart until the user asks for one (Live chart page).
+import {useCallback, useEffect, useMemo, useState} from 'react';
+import {useIndexCatalogue, useIndexUniverse, useInsightIndices} from '../dashboard/useDashboardData';
+import styles from './DashboardV2.module.css';
+import {
+  breadthView, closeWording, dailyBudgetView, deskSummary, eventsView, freezeNote, freshness, gapFor, indexName,
+  movers, newestStamp, prevDayRange, price, PROVIDER, readinessLine, sectorStats, signedPct, signedPts, UNAVAILABLE,
+  vixView, yourDayView, ageSeconds, ageText,
+} from './model';
+import {hmText, phaseAt, phaseLabel, phaseTone} from './schedule';
+import {readLearn, TOUR, WHY, writeLearn} from './teaching';
+import {useAcks, useMonitor, useNow, usePremarketPlan, useRiskBudget, useSessionToday} from './useDashV2';
+import {
+  DeskCard, GlossaryPanel, HeatBand, IndicesCard, KpiLine, MoversCard, PreOpenCard, SectorsCard, TopBar, TourBar,
+} from './parts';
+import ResearchDrawer from './ResearchDrawer';
+
+const FAVOURITES = ['NIFTY 50', 'NIFTY BANK', 'NIFTY NEXT 50', 'NIFTY 100'];
+const INDEX_KEY = 'mia.dash.index';
+const PRE_PHASES = new Set(['EARLY', 'PREOPEN', 'OPENING']);
+
+const readPref = (key, fallback) => { try { return window.localStorage.getItem(key) || fallback; } catch { return fallback; } };
+const writePref = (key, value) => { try { window.localStorage.setItem(key, value); } catch { /* preference only */ } };
+
+/** Pure: everything the page shows, from the raw endpoint bodies, the config and the clock. */
+export function buildView({config, now, insight, universe, catalogue, monitor, acks, risk, plan, today, ui}) {
+  const phase = phaseAt(config, now);
+  const staleSeconds = config?.staleSeconds ?? null;
+  const indexRows = (insight?.data?.indices || []).map(r => ({...r, provider: PROVIDER[r.symbol] || null}));
+  const indexStamp = newestStamp(indexRows.map(r => r.timestamp)) || insight?.data?.orchestrator?.observed_at || null;
+  const indexFresh = {...freshness(indexStamp, now, staleSeconds, phase), error: insight?.error || ''};
+  if (insight?.error) { indexFresh.stale = true; indexFresh.text = `refresh failed (${insight.error}) · ${indexFresh.text}`; }
+  const t = phase.times || {};
+  const indexFrozen = phase.indexFrozen ? `index frozen ${hmText(t.indexFrozen?.[0])}–${hmText(t.indexFrozen?.[1])} · official close after ${hmText(t.indexCloseKnown)}` : '';
+  const frozen = freezeNote(phase);
+
+  const items = universe?.items || [];
+  const heatStamp = newestStamp(items.map(i => i.quoteTimestamp));
+  const heatFresh = freshness(heatStamp, now, staleSeconds, phase);
+  const sectors = sectorStats(items);
+  const order = new Map(sectors.map((s, i) => [s.name, i]));
+  const byMove = (a, b) => (Number.isFinite(Number(b.dayChangePct)) ? Number(b.dayChangePct) : -Infinity) - (Number.isFinite(Number(a.dayChangePct)) ? Number(a.dayChangePct) : -Infinity);
+  let groups;
+  if (ui.heatMode === 'move') groups = [{name: '', items: [...items].sort(byMove)}];
+  else {
+    const map = new Map();
+    items.forEach(i => { if (!map.has(i.sector)) map.set(i.sector, []); map.get(i.sector).push(i); });
+    groups = [...map.entries()].map(([name, rows]) => ({name, items: rows.sort(byMove), avg: sectors.find(s => s.name === name)?.avg}))
+      .sort((a, b) => (order.get(a.name) ?? 999) - (order.get(b.name) ?? 999));
+  }
+
+  const verified = (catalogue?.rows || []).filter(r => r.has_members === true);
+  const selectable = new Set(verified.map(r => r.provider_symbol));
+  const choices = FAVOURITES.filter(s => !(catalogue?.rows || []).length || verified.some(r => r.symbol === s))
+    .map(s => ({value: `NSE:${s}`, label: s}));
+  const more = verified.filter(r => !FAVOURITES.includes(r.symbol));
+
+  const nifty = indexRows.find(r => r.symbol === 'NIFTY');
+  const vix = vixView(insight?.data?.vix, phase);
+  const breadth = breadthView(insight);
+  const best = sectors[0], worst = sectors.length > 1 ? sectors[sectors.length - 1] : null;
+  const desk = deskSummary(monitor?.data, acks?.data, now, {monitorError: monitor?.error, acksError: acks?.error});
+  const yourDay = yourDayView(monitor?.data, monitor?.error);
+  const budget = dailyBudgetView(risk?.data, monitor?.data, {riskError: risk?.error, monitorError: monitor?.error});
+  const readiness = readinessLine(today?.data, today?.error);
+  const closeLabel = closeWording(phase);
+
+  const kpis = [
+    {id: 'nifty', label: 'NIFTY 50', main: nifty ? price(nifty.last) : UNAVAILABLE, tone: nifty ? (Number(nifty.change) > 0 ? 'up' : Number(nifty.change) < 0 ? 'down' : 'flat') : undefined,
+      sub: nifty ? `${signedPts(nifty.change)} · ${signedPct(nifty.percent_change)} · ${indexFrozen || indexFresh.text}` : (insight?.error || 'index feed loading'),
+      stale: indexFresh.stale || Boolean(indexFrozen), why: WHY.nifty},
+    {id: 'needs', label: 'Needs you', href: '/orchestrator', main: desk.available ? `${desk.critical} critical · ${desk.toDecide} to decide` : UNAVAILABLE,
+      tone: desk.available && desk.critical ? 'critical' : undefined, sub: desk.available ? 'on the desk' : desk.reason, why: WHY.needs},
+    {id: 'vix', label: 'India VIX', main: vix.main, sub: vix.sub, tone: vix.preopen ? undefined : (Number(vix.change) > 0 ? 'up' : Number(vix.change) < 0 ? 'down' : 'flat'),
+      stale: indexFresh.stale, why: WHY.vix},
+    {id: 'day', label: 'Your day', main: yourDay.main, sub: yourDay.sub, tone: yourDay.tone, why: WHY.day},
+    {id: 'breadth', label: 'Breadth', main: breadth.main, sub: `${breadth.sub}${frozen ? ' · frozen (auction)' : closeLabel ? ` · ${closeLabel}` : ''}`, stale: Boolean(frozen) || indexFresh.stale, why: WHY.breadth},
+    {id: 'sectors', label: 'Best / worst sector', main: best ? `${best.name}${worst ? ` / ${worst.name}` : ''}` : '—',
+      sub: best ? `${signedPct(best.avg)}${worst ? ` / ${signedPct(worst.avg)}` : ''}${frozen ? ' · frozen (auction)' : ''}` : 'needs company quotes', stale: Boolean(frozen) || heatFresh.stale, why: WHY.sectors},
+  ];
+
+  const gaps = ['NIFTY', 'BANKNIFTY'].map(s => ({symbol: s, name: indexName({symbol: s}), ...gapFor(indexRows.find(r => r.symbol === s), phase)}));
+  const prevRanges = ['NIFTY', 'BANKNIFTY'].map(s => ({symbol: s, name: indexName({symbol: s}), text: prevDayRange(plan?.data, s)}));
+  const events = eventsView(plan?.data, plan?.error);
+
+  return {
+    phase, phaseText: phaseLabel(phase), phaseTone: phaseTone(phase.id), kiteAge: indexFresh, indexRows, indexFresh, indexFrozen,
+    vix, kpis, groups, choices, more, selectable, heatFresh, frozen, sectors, breadth, desk, yourDay, budget, readiness,
+    gaps, prevRanges, events, showPre: PRE_PHASES.has(phase.id),
+    moverLists: movers(items, ui.moversBasis),
+    rowAge: row => { const s = ageSeconds(row.timestamp, now); return s === null ? ' · age unknown' : ` · ${ageText(s)}`; },
+  };
+}
+
+export function DashboardView({view, ui, set, universe, now}) {
+  const {phase} = view;
+  return (
+    <main className={styles.root} data-phase={phase.id} data-tab={ui.phoneTab}>
+      <TopBar phaseText={view.phaseText} phaseTone={view.phaseTone} kiteAge={view.kiteAge} learn={ui.learn}
+        onLearn={set.toggleLearn} onTour={() => set.tour(1)} onGlossary={() => set.glossary(!ui.glossary)} readiness={view.readiness} phoneReadOnly />
+      <TourBar step={ui.tour} onNext={() => set.tour(ui.tour >= TOUR.length ? 0 : ui.tour + 1)} onSkip={() => set.tour(0)} />
+      {ui.glossary && <GlossaryPanel onClose={() => set.glossary(false)} />}
+      <div data-tour="1" className={ui.tour === 1 ? styles.tourFocus : undefined}>
+        <KpiLine kpis={view.kpis} why={ui.why} onWhy={set.why} />
+      </div>
+      {view.showPre && <PreOpenCard phaseId={phase.id} gaps={view.gaps} vix={view.vix} events={view.events} prevRanges={view.prevRanges} learn={ui.learn} />}
+      <nav className={styles.phoneTabs} aria-label="Dashboard sections">
+        {[['idx', 'Indices'], ['mov', 'Movers'], ['desk', 'Desk']].map(([id, label]) => (
+          <button key={id} type="button" aria-pressed={ui.phoneTab === id} onClick={() => set.phoneTab(id)}>{label}</button>))}
+      </nav>
+      <div className={styles.band}>
+        <div className={ui.tour === 2 ? styles.tourFocus : undefined}>
+          <IndicesCard rows={view.indexRows} vix={view.vix} phase={phase} fresh={view.indexFresh} selected={ui.selected} selectable={view.selectable}
+            onSelect={set.selected} frozen={view.indexFrozen} learn={ui.learn} rowAge={view.rowAge} />
+        </div>
+        <HeatBand universe={universe} groups={view.groups} mode={ui.heatMode} onMode={set.heatMode} choices={view.choices} more={view.more}
+          selected={ui.selected} onSelect={set.selected} onOpen={set.research} frozen={view.frozen} fresh={view.heatFresh} learn={ui.learn} />
+      </div>
+      <div className={styles.lower}>
+        <div className={ui.tour === 3 ? styles.tourFocus : undefined}>
+          <MoversCard lists={view.moverLists} basis={ui.moversBasis} onBasis={set.moversBasis} side={ui.moversSide} onSide={set.moversSide}
+            onOpen={set.research} frozen={view.frozen} universeName={universe.name} learn={ui.learn} />
+        </div>
+        <div className={ui.tour === 4 ? styles.tourFocus : undefined}>
+          <DeskCard desk={view.desk} yourDay={view.yourDay} budget={view.budget} learn={ui.learn} why={ui.why} onWhy={set.why} />
+        </div>
+        <SectorsCard breadth={view.breadth} sectors={view.sectors} frozen={view.frozen} universeName={universe.name} learn={ui.learn} />
+      </div>
+      {ui.research && <ResearchDrawer symbol={ui.research} item={universe.items.find(i => i.symbol === ui.research)} indexName={universe.name}
+        now={now} onClose={() => set.research('')} />}
+      <footer className={styles.footer}>Decision support only. MarketMind never places, modifies or cancels an order. Heatmap and research stay on the PC.</footer>
+    </main>
+  );
+}
+
+export default function DashboardV2({config}) {
+  const now = useNow(1000);
+  const [selected, setSelected] = useState('NSE:NIFTY 50');
+  const [heatMode, setHeatMode] = useState('sector');
+  const [moversBasis, setMoversBasis] = useState('prev');
+  const [moversSide, setMoversSide] = useState('up');
+  const [learn, setLearn] = useState(false);
+  const [why, setWhy] = useState('');
+  const [tour, setTour] = useState(0);
+  const [glossary, setGlossary] = useState(false);
+  const [phoneTab, setPhoneTab] = useState('idx');
+  const [research, setResearch] = useState('');
+  const [phone, setPhone] = useState(false);
+
+  useEffect(() => {
+    setLearn(readLearn());
+    setSelected(readPref(INDEX_KEY, 'NSE:NIFTY 50'));
+    const mq = window.matchMedia?.('(max-width: 779px)');
+    const sync = () => setPhone(Boolean(mq?.matches));
+    sync(); mq?.addEventListener?.('change', sync);
+    return () => mq?.removeEventListener?.('change', sync);
+  }, []);
+
+  const insight = useInsightIndices();
+  const catalogue = useIndexCatalogue();
+  const universe = useIndexUniverse(selected);
+  const monitor = useMonitor();
+  const risk = useRiskBudget();
+  const today = useSessionToday();
+  const phaseId = phaseAt(config, now).id;
+  const plan = usePremarketPlan(PRE_PHASES.has(phaseId));
+  const criticalKeys = useMemo(() => (monitor.data?.alerts || []).filter(a => String(a.tier || '').toLowerCase() === 'critical').map(a => a.event_id), [monitor.data]);
+  const acks = useAcks(criticalKeys);
+
+  const ui = {selected, heatMode, moversBasis, moversSide, learn, why, tour, glossary, phoneTab, research};
+  const openResearch = useCallback(symbol => { if (!phone) setResearch(symbol); }, [phone]);
+  const set = {
+    selected: v => { setSelected(v); writePref(INDEX_KEY, v); }, heatMode: setHeatMode, moversBasis: setMoversBasis, moversSide: setMoversSide,
+    toggleLearn: () => setLearn(on => { writeLearn(!on); return !on; }), why: setWhy, tour: setTour, glossary: setGlossary, phoneTab: setPhoneTab,
+    research: v => (v ? openResearch(v) : setResearch('')),
+  };
+  const view = buildView({config, now, insight, universe, catalogue, monitor, acks, risk, plan, today, ui});
+  return <DashboardView view={view} ui={ui} set={set} universe={universe} now={now} />;
+}
+

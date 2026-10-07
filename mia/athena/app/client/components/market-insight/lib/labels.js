@@ -48,15 +48,15 @@ export function providerSessionLabel(status) {
 /** Human label for a PCR window key the service uses (pcr_by_window keys, corridor windows). */
 export function pcrWindowLabel(key) {
   if (!key) return 'window not reported';
-  if (key === 'ALL_RECORDED') return 'all recorded strikes (ATM ±20 window)';
+  if (key === 'ALL_RECORDED') return 'recorded ATM ±20 window';   // T-392 must-fix 7: never "all" (options.py:237)
   const m = /^ATM\+-(\d+)/.exec(key);
   return m ? `ATM ±${m[1]} strikes` : String(key);
 }
 
 // Windows of the PCR fields that carry no window key of their own (insight_data/options.py analytics()).
-export const OI_ANALYTICS_PCR_WINDOW = 'all quoted strikes (ATM ±20 window)';
+export const OI_ANALYTICS_PCR_WINDOW = 'recorded ATM ±20 window';
 export const OI_ANALYTICS_PCR5_WINDOW = 'ATM ±5 strikes';
-export const TIMELINE_PCR_WINDOW = 'all recorded strikes per snapshot (ATM ±20 window)';
+export const TIMELINE_PCR_WINDOW = 'recorded ATM ±20 window, per snapshot';
 
 function ageSeconds(iso, now) {
   if (!iso) return null;
@@ -66,7 +66,7 @@ function ageSeconds(iso, now) {
 
 /**
  * One data-state verdict for a panel: what the user must know before reading its numbers.
- * kind: LOADING | UNAVAILABLE | INSUFFICIENT | NOT_APPLICABLE | STALE | CLOSED | LIVE
+ * kind: LOADING | UNAVAILABLE | INSUFFICIENT | NOT_APPLICABLE | STALE | CLOSED | UNCHECKED | LIVE
  */
 export function dataState({ data, error, loading, session, now = Date.now(), staleAfter = STALE_AFTER_SECONDS } = {}) {
   const open = Boolean(session?.is_market_open);
@@ -82,6 +82,8 @@ export function dataState({ data, error, loading, session, now = Date.now(), sta
   if (error) return { kind: 'STALE', tone: 'watch', label: 'Stale (refresh failed)', detail: `Showing the last values. ${error}`, age };
   if (!open) return { kind: 'CLOSED', tone: 'neutral', label: 'Market closed', detail: stamp ? `Last recorded ${stamp}` : 'Last recorded values', age };
   if (data.source === 'KITE_CLOSED') return { kind: 'STALE', tone: 'watch', label: 'Not live', detail: `Market is open but this panel is built from recorded snapshots${stamp ? ` (last ${stamp})` : ''}`, age };
+  // T-392: staleAfter null = the shared limit could not be read from config: never call the data LIVE without it.
+  if (staleAfter === null) return { kind: 'UNCHECKED', tone: 'watch', label: age === null ? 'Freshness unknown' : `Age ${age} s (stale limit not loaded)`, detail: stamp ? `Data stamp ${stamp}` : '', age };
   if (age !== null && age > staleAfter) return { kind: 'STALE', tone: 'watch', label: `Stale (${Math.round(age / 60)} min old)`, detail: `Data stamp ${stamp}`, age };
   return { kind: 'LIVE', tone: 'live', label: 'Live', detail: stamp ? `Data stamp ${stamp}` : '', age };
 }

@@ -108,7 +108,7 @@ export function SmartOiView(p) {
               <div className={s.headerGroup}>
                 {T('oiPcr', 'OI PCR', fixed(pc.oi_pcr, 3))}
                 {T('volPcr', 'Vol PCR (total)', fixed(pc.vol_pcr, 3))}
-                <span className={s.tiny}>Window: {d.range_mode === 'ALL' || !d.range_mode ? 'all recorded strikes' : `ATM ±${d.range_mode} strikes`}{d.strike_bounds?.label ? ` (${d.strike_bounds.label})` : ''}</span>
+                <span className={s.tiny}>Window: {d.range_mode === 'ALL' || !d.range_mode ? 'recorded ATM ±20 window' : `ATM ±${d.range_mode} strikes`}{d.strike_bounds?.label ? ` (${d.strike_bounds.label})` : ''}</span>
               </div>
               <MultiLine times={times} hover={hover} onHover={setHover} label="PCR trend" fmtLeft={v => v.toFixed(2)}
                 series={[show.oiPcr && { name: 'oi', values: pcrT.map(x => x.oi_pcr ?? null), colour: 'var(--accent)' },
@@ -123,8 +123,8 @@ export function SmartOiView(p) {
   );
 }
 
-export default function SmartOiTab({ session, now }) {
-  const [symbol, setSymbolRaw] = useState('NIFTY');
+export default function SmartOiTab({ session, now, initialSymbol = 'NIFTY' }) {
+  const [symbol, setSymbolRaw] = useState(initialSymbol);
   const [interval, setIntervalMin] = useState(5);
   const [mode, setMode] = useState('LIVE');
   const [date, setDate] = useState(null);

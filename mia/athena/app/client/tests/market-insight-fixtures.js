@@ -101,7 +101,8 @@ export const SMART_MONEY = {
   max_pain: 24950, provider: 'KITE', source: 'KITE_LIVE', status: 'OK', snapshot_last: AT, timestamp: AT,
 };
 
-const leg = o => ({ lastPrice: 120.5, pChange: 4.2, openInterest: 7900000, changeinOpenInterest: 150000, totalTradedVolume: 3200000, impliedVolatility: 11.8, buildup: 'LONG_BUILDUP', ...o });
+const leg = o => ({ lastPrice: 120.5, pChange: 4.2, openInterest: 7900000, changeinOpenInterest: 150000, totalTradedVolume: 3200000, impliedVolatility: 11.8, buildup: 'LONG_BUILDUP',
+  bidprice: 120.4, askPrice: 120.6, ...o });   // bid/ask: best of Kite depth (options.py best, chain.py)
 export const CHAIN = {
   symbol: 'NIFTY', spot_price: 25010.5, atm_strike: 25000, strike_step: 50, lot_size: 75, expiry: '2026-10-13', pcr: 1.12, pcr_atm_5: 0.94, max_pain: 24950,
   strikes: [24800, 24850, 24900, 24950, 25000, 25050, 25100, 25150, 25200].map(k => ({ strikePrice: k, CE: leg(), PE: leg({ buildup: k === 25050 ? null : 'SHORT_BUILDUP', lastPrice: 95 }) })),
@@ -170,5 +171,16 @@ export const CANDLES = { success: true, data: { symbol: 'NIFTY', strike: 25000, 
 export const TRACKER = { success: true, provider: 'KITE', computed: false, status: 'NOT_APPLICABLE',
   reason: 'No paper-trading bot in MIA\'s Insight: Insight never trades.', data: { is_active: false, summary: {}, active_positions: [], learning: {}, risk_status: {}, concurrency: { active_count: 0, max_concurrent: 0 } } };
 export const TRACKER_HISTORY = { success: true, provider: 'KITE', computed: false, status: 'NOT_APPLICABLE', reason: 'No paper-trading bot.', data: [] };
+
+// T-392: the read-only config route's answer (app/api/market-insight/context), in its shape. The real values are read
+// from mia/config by tests/market-insight-v2.test.jsx; these are SIMULATED test values.
+export const CONTEXT_CONFIG = {
+  stale_after_seconds: 180, stale_source: 'mia/config/market_context.yaml stale_after_seconds (shared with the Orchestrator market-context card)',
+  live_sources: ['KITE_LIVE'], near_wall_pct: 0.3, atm_strikes_each_side: 2,
+  option_quality: { max_bid_ask_spread_percent: 2, min_option_volume: 100, min_option_oi: 500, source: 'mia/config/risk.yaml option_quality (UNVALIDATED)' },
+  holidays: ['2026-10-02', '2026-10-20', '2026-11-10'], holidays_year: 2026, holidays_verified_on: '2026-10-02', holiday_source: 'mia/config/market_calendar.json',
+  schedule: { era: 'NSE-CAS-2026-08', index_frozen: ['15:15', '15:35'], fo_continuous: ['09:15', '15:40'], expiry_instant: '15:30', source: 'mia/config/session_schedule.yaml' },
+  problems: [],
+};
 
 export const q = data => ({ data, error: '', loading: false });
