@@ -281,7 +281,8 @@
   try {
     var q = new URLSearchParams(location.search).get('desk');
     if (q === 'v2' || q === 'v1') { try { localStorage.setItem('mia.desk', q); } catch (e) { /* preference only */ } on = q === 'v2'; }
-    else on = localStorage.getItem('mia.desk') === 'v2';
+    // 8 Oct: inside the Athena page (framed) the remembered choice is ignored: desk v2 opens full-page from its button.
+    else on = window.self === window.top && localStorage.getItem('mia.desk') === 'v2';
   } catch (e) { on = false; }
   window.MIA_DESK_V2_ON = on;
   if (!on) return;

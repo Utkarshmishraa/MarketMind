@@ -15,7 +15,13 @@
       return localStorage.getItem(SWITCH_KEY) === 'v2';
     } catch { return false; }
   })();
-  const setSwitch = v => { try { localStorage.setItem(SWITCH_KEY, v); } catch { /* preference only */ } const u = new URL(location.href); u.searchParams.set('desk', v); location.href = u.toString(); };
+  const setSwitch = v => {
+    try { localStorage.setItem(SWITCH_KEY, v); } catch { /* preference only */ }
+    const u = new URL(location.href); u.searchParams.set('desk', v);
+    // 8 Oct: inside the Athena page (framed) desk v2 opens full-page in a new tab; the frame keeps the current layout.
+    if (window.self !== window.top && v === 'v2') { window.open(u.toString(), '_blank', 'noopener'); return; }
+    location.href = u.toString();
+  };
   if (!wanted) {
     // the current layout stays the default; offer the new one as a small, explicit choice
     const offer = () => {
