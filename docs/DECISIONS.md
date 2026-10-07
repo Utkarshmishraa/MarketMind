@@ -20,7 +20,7 @@ Requirements are recorded as R-xxx in `docs/BOARD.md`. This file collects the de
 | D-002 | Remove volume from index calculations (index VWAP is shown as unavailable); futures VWAP later |
 | D-003 | Follow the real exchange schedule, including future changes: one effective-dated schedule (`config/session_schedule.yaml`) |
 | D-005 | Regime layer has no decision value; keep only volatility context (OPEN for final removal) |
-| D-006 | Personal limits (Rs 1,500 per trade, Rs 2,500 per day, 5 trades, cooldown) are NOT gates. Alert gates keep only alert-quality checks and fail closed. Optional advisory guardrails are in `config/guardrails.yaml`, default off |
+| D-006 | Personal limits (1R per trade = your `risk_pct` x the capital base from Kite start-of-day cash; a daily budget of `daily_limit_r` x 1R; 5 trades; cooldown) are NOT gates. The fixed per-trade and daily rupee test amounts were removed completely (user, 8 Oct 2026; T-400). Alert gates keep only alert-quality checks and fail closed. Optional advisory guardrails are in `config/guardrails.yaml`, default off |
 | D-007 | Remove dead code and dead settings after a call-graph check; hide when in doubt |
 | D-008 | No hard-coded win rates, half-Kelly sizing, or STRONG BUY/certainty wording |
 | D-009 | No conviction score. Show checkable facts and, later, measured hit rates with n and intervals |

@@ -199,3 +199,34 @@ test('2026-10-07 desk review item 3: STALE PRICE banner is red danger, never a g
   assert.match(css, /\.fx-banner\[data-sev="danger"\] \{ border-color: rgb\(var\(--fx-critical\)\)/);
   assert.match(css, /\.fx-banner-item\.fx-warn \.fx-banner-label \{ background: rgb\(var\(--fx-critical\)\)/);
 });
+test('T-400.10: the new Tracker event types map to the alerts.yaml tiers (critical / action / info)', () => {
+  const yaml = fs.readFileSync(path.join(__dirname, '../config/alerts.yaml'), 'utf8');
+  const tier = name => {
+    const block = yaml.slice(yaml.indexOf(`  ${name}:`));
+    const list = block.slice(block.indexOf('events: [') + 9, block.indexOf(']'));
+    return list.replace(/#[^\n]*/g, '').split(/[\s,]+/).filter(Boolean);
+  };
+  const critical = tier('critical'), action = tier('action');
+  const account = {position_id: 'DAY-2026-10-06', tradingsymbol: 'ACCOUNT', name: undefined};
+  for (const type of ['DAILY_BUDGET_USED', 'PLAN_EXIT_REACHED']) {
+    assert.ok(critical.includes(type), type);
+    const e = one([alert(type, type.startsWith('DAILY') ? account : {})]);
+    assert.deepEqual([e.severity, e.sound, e.banner, e.visual], ['critical', 'stop', true, 'flash'], type);
+    assert.ok(one([alert(type, type.startsWith('DAILY') ? account : {})], ctx({quiet: true})).sound, `${type} sounds in the quiet window`);
+  }
+  for (const type of ['DAILY_BUDGET_LOW', 'PLAN_EXIT_NEAR', 'WATCH_LOST']) {
+    assert.ok(action.includes(type), type);
+    const e = one([alert(type, type === 'PLAN_EXIT_NEAR' ? {} : account)]);
+    assert.ok(e, type);
+    assert.equal(e.severity, 'warn', type);
+    assert.equal(e.sound, null, `${type}: ACTION tier makes no sound`);
+  }
+  assert.equal(one([alert('WATCH_LOST', account)]).banner, true);   // money at risk with no watcher is visible
+  for (const type of ['POSITION_ADDED', 'USER_STOP_MOVED']) {
+    assert.ok(!critical.includes(type) && !action.includes(type), `${type} is INFO in alerts.yaml`);
+    const e = one([alert(type)]);
+    assert.deepEqual([e.severity, e.sound, e.banner, e.visual], ['info', null, false, 'static'], type);
+  }
+  const labels = Object.values(fx.CONFIG.events).map(d => d.label).join(' ');
+  assert.doesNotMatch(labels, /1,?500|2,?500/);
+});

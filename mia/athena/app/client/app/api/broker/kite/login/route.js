@@ -1,4 +1,5 @@
 import { NextResponse } from 'next/server';
+import { LAN_REFUSAL, lanRouteRefusal } from '../../../../../lib/web-access.mjs';
 
 // T-147: the user navigates here; Athena builds the Kite login URL from the key it saved
 // server-side and answers with a redirect. The key is never sent to the browser in a JSON body.
@@ -12,6 +13,8 @@ function backToSettings(request, code) {
 }
 
 export async function GET(request) {
+  const lan = lanRouteRefusal(request, LAN_REFUSAL.KITE);   // T-397: desk PC only, HTTP and HTTPS alike
+  if (lan) return lan;
   let res;
   try {
     res = await fetch(`${AI()}/broker/kite/login`, {

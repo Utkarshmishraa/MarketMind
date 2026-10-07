@@ -221,7 +221,7 @@ An **entry event** (`idea_gate.entry_events`: NEW_IDEA, IDEA, ACTIVATED, WATCHLI
 | Expectancy per lot after costs | `min_expectancy_rupees` | 0 |
 | Lower confidence bound of expectancy (session-clustered bootstrap) | `min_expectancy_ci_low_rupees`, `ci_level`, `bootstrap_samples` | 0, 0.90, 2000 |
 | Expectancy at stressed costs (slippage × k) | `cost_stress_multiplier` | 2.0, and must still be ≥ 0 |
-| Max drawdown, 1 lot, development | `max_drawdown_rupees` | 7,500 (3 × `max_daily_loss_rupees`) |
+| Max drawdown, 1 lot, development | `max_drawdown_daily_budgets` | 3 daily budgets, resolved when the gate runs from the COMPUTED daily budget (`daily_limit_r` × 1R, 1R = `risk_pct` × Kite start-of-day cash; T-400, review M5). Daily budget unknown → this check is THRESHOLD_MISSING → HOLD (fails closed). Replaces `max_drawdown_rupees`, which was 3 × the removed daily test value |
 | Walk-forward test folds with positive expectancy | `min_walk_forward_positive_share` | 0.5 |
 | Freshness | `max_stats_age_sessions` | 1 (the stats must include the previous session) |
 
@@ -331,7 +331,7 @@ backtest_gate:                       # T-225 / R-071
   ci_level: 0.90
   bootstrap_samples: 2000
   cost_stress_multiplier: 2.0
-  max_drawdown_rupees: 7500
+  max_drawdown_daily_budgets: 3      # T-400: x the computed daily budget; unknown -> THRESHOLD_MISSING (fails closed)
   min_walk_forward_positive_share: 0.5
   max_stats_age_sessions: 1
   layers: {OPTION: "MODELLED|5minute", EQUITY: "EQUITY|15minute"}
@@ -569,7 +569,7 @@ through the same gate.
 | D5 | S6 intraday momentum needs entries after 14:45 (conflicts with `last_new_entry_time_ist`) | Keep it listed but disabled |
 | D6 | Holdout recency: after one-time certification, may the live per-symbol go/no-go statistics include the 25 % holdout (no tuning on it), with later sessions as the forward holdout? | Yes; otherwise today's trades are judged on data ≥ 2.5 years old |
 | D7 | Data volume: 5-minute for all ~750 symbols (needed for equity ideas, ~4.5 h of Kite time, ~3 GB compressed) before the Kite subscription ends (~4 Nov), and full-10-year 1-minute data (+3 GB) or 2 years only | 5-minute for all; 1-minute for 2 years; check free disk (T-159) |
-| D8 | Starting thresholds (min trades 30, expectancy and CI-low ≥ ₹0, drawdown ≤ ₹7,500, 2× cost stress, ≥ 50 % positive folds) | Accept as UNCALIBRATED starting values, changeable only via T-187 |
+| D8 | Starting thresholds (min trades 30, expectancy and CI-low ≥ ₹0, drawdown ≤ 3 daily budgets (T-400: computed from Kite start-of-day cash; was a fixed rupee figure), 2× cost stress, ≥ 50 % positive folds) | Accept as UNCALIBRATED starting values, changeable only via T-187 |
 
 Sources (accessed 5 Oct 2026):
 [Kite historical API](https://kite.trade/docs/connect/v3/historical/) ·

@@ -8,7 +8,9 @@ D-006 (user, 6 Oct): the system creates alerts and tracks the user's trades; how
 matter to it. The personal limits (per-trade rupees, daily loss, trades per day, cooldown after a stop) are therefore
 NOT gate checks any more: their names are in REMOVED_CHECKS and are skipped even if an old risk.yaml still lists them.
 They live on only as OPTIONAL ADVISORY personal guardrails (config/guardrails.yaml, orchestrator/guardrails.py),
-which warn and never block. What stays here: fresh live quote, liquidity/spread, live price vs the card (stop already
+which warn and never block. T-400 (8 Oct 2026): the per-trade and daily rupee helpers are deleted with the old test
+values; the per-trade figure is the computed 1R and the daily one the computed daily budget (orchestrator/risk_budget.py,
+orchestrator/daily_budget.py). Their names stay in REMOVED_CHECKS so an old config cannot revive them. What stays here: fresh live quote, liquidity/spread, live price vs the card (stop already
 breached, T2 already reached, entry drift, premium chase), ban list, market session, last entry and opening window
 judged at the APPROVAL time (`context["now"]`, I-004), contract expiry sanity, reward:risk (display).
 """
@@ -24,8 +26,7 @@ from orchestrator import reward_risk
 from orchestrator.ideas.series import IST
 from orchestrator.risk import _RISK_CONFIG as RISK_CONFIG  # one path for the RiskEngine and the idea gate
 
-LABELS = {"risk_reward": "Reward : risk", "per_trade_risk": "Risk per trade (advisory)",
-          "daily_loss_remaining": "Daily loss left (advisory)", "last_entry_time": "Last entry time",
+LABELS = {"risk_reward": "Reward : risk", "last_entry_time": "Last entry time",
           "opening_window": "Opening window", "market_session": "Market session", "expiry": "Contract expiry",
           "bid_ask_spread": "Bid-ask spread", "option_volume": "Option volume", "option_oi": "Open interest",
           "premium_chase": "Premium chase", "quote_vs_levels": "Live price vs card",
@@ -168,19 +169,6 @@ def _levels(subject: dict, name: str) -> tuple[float, float] | dict:
     return entry, stop
 
 
-def _lot_risk(subject: dict, name: str, gate: dict) -> float | dict:
-    levels = _levels(subject, name)
-    if isinstance(levels, dict):
-        return levels
-    contract = subject.get("contract") if isinstance(subject.get("contract"), dict) else {}
-    lot, lots = _num(contract.get("lot_size")), _num(gate.get("lots"))
-    if lot is None or lot <= 0:
-        return _check(name, "UNAVAILABLE", reason="contract lot size missing or not positive")
-    if lots is None or lots <= 0:
-        return _missing(name, "idea_gate.lots")
-    return round(abs(levels[0] - levels[1]) * lot * lots, 2)
-
-
 def _risk_reward(subject, context, config, gate):
     """Reward:risk on the configured basis (entry.rr_basis). Listed in idea_gate.non_blocking_checks: it is shown on
     the card as the basis the user reads, it does not decide approval (valid levels do: INVALID_LEVELS)."""
@@ -198,51 +186,6 @@ def _risk_reward(subject, context, config, gate):
     ok = rr >= limit
     return _check("risk_reward", "PASS" if ok else "FAIL", rr, limit, "ratio",
                   f"R:R {m['shown']}; gate uses {m['used']}{m['note']}: {rr:.2f} {'meets' if ok else 'is below'} the minimum {limit:g}")
-
-
-# ── D-006: personal limits. NOT gate checks (REMOVED_CHECKS); kept as helpers for the personal-trades levels display
-# (orchestrator/ideas/levels.py). Limits come from the OPTIONAL advisory guardrails (config/guardrails.yaml); when the
-# guardrails are off the helper reports N/A. A legacy risk.yaml `trading` block, if a machine still has one, is ignored.
-def _personal_limit(name: str, key: str):
-    from orchestrator import guardrails
-    cfg = guardrails.load()
-    if cfg.get("enabled") is not True:
-        return _check(name, "N/A", reason="personal guardrails are off (config/guardrails.yaml, ADVISORY only)")
-    limit = _num(cfg.get(key))
-    if limit is None or limit <= 0:
-        return _check(name, "UNAVAILABLE", reason=f"guardrails.yaml {key} not configured")
-    return limit
-
-
-def _per_trade_risk(subject, context, config, gate):
-    limit = _personal_limit("per_trade_risk", "per_trade_loss_rupees")
-    if isinstance(limit, dict):
-        return limit
-    risk = _lot_risk(subject, "per_trade_risk", gate)
-    if isinstance(risk, dict):
-        return risk
-    ok = risk <= limit
-    return _check("per_trade_risk", "PASS" if ok else "FAIL", risk, limit, "rupees",
-                  f"ADVISORY: Rs {risk:,.0f} for {gate.get('lots')} lot {'within' if ok else 'above'} your "
-                  f"Rs {limit:,.0f} per-trade guardrail (never blocks)")
-
-
-def _daily_loss_remaining(subject, context, config, gate):
-    limit = _personal_limit("daily_loss_remaining", "daily_loss_rupees")
-    if isinstance(limit, dict):
-        return limit
-    risk = _lot_risk(subject, "daily_loss_remaining", gate)
-    if isinstance(risk, dict):
-        return risk
-    state = context.get("day_state")
-    loss = _num((state or {}).get("daily_loss_rupees"))
-    if loss is None:
-        return _check("daily_loss_remaining", "UNAVAILABLE", risk, limit, "rupees",
-                      context.get("day_state_reason") or "today's realised loss is unknown")
-    remaining = round(limit - loss, 2)
-    ok = risk <= remaining
-    return _check("daily_loss_remaining", "PASS" if ok else "FAIL", risk, remaining, "rupees",
-                  f"ADVISORY: Rs {risk:,.0f} at risk vs Rs {remaining:,.0f} left of your Rs {limit:,.0f} daily guardrail")
 
 
 def _eval_time(subject: dict, context: dict, name: str) -> tuple[datetime, str] | dict:
@@ -555,6 +498,4 @@ CHECKS = {"risk_reward": _risk_reward, "fo_ban": _fo_ban, "last_entry_time": _la
           "option_volume": _minimum("option_volume", "min_option_volume", "volume", "volume"),
           "option_oi": _minimum("option_oi", "min_option_oi", "oi", "open interest"),
           "premium_chase": _premium_chase, "quote_vs_levels": _quote_vs_levels,
-          "historical_expectancy": _historical_expectancy,
-          # D-006 advisory helpers for the personal-trades levels display; never run by evaluate() (REMOVED_CHECKS)
-          "per_trade_risk": _per_trade_risk, "daily_loss_remaining": _daily_loss_remaining}
+          "historical_expectancy": _historical_expectancy}

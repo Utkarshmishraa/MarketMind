@@ -27,7 +27,7 @@ def build_router(repo, idea_store, picks_service, ban_list, manager, config, mar
     from orchestrator import ban_list as ban_mod, session_mode, session_outcomes, market_context as mc_mod, option_guide
     from orchestrator.alert_budget import ALERTS_CONFIG
     from orchestrator.ideas import risk_gate
-    from orchestrator.risk_budget_router import _budget
+    from orchestrator.risk_budget_router import current_budget as _budget
     from orchestrator.session import MarketSessionEngine
     from orchestrator.session_outcomes_router import _costs
 

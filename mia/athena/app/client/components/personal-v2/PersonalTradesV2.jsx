@@ -1,0 +1,233 @@
+'use client';
+// T-391 Personal trades v2 (behind ?pt=v2): "one trade, one file, one lesson". A strip with today's figures, a trade list
+// (Open now · Closed today · Earlier) and one seven-step trade file; Performance (tables, charts on request) and Journal,
+// import and reconcile as separate views. Reads the Trade Tracker personal payloads and GET /api/orchestrator/risk-day
+// (T-400) only; computes no risk of its own. LAN phones are read-only (no write control renders until this browser is
+// confirmed to be the PC). Decision support only: nothing here places, modifies or cancels an order.
+import {useCallback, useEffect, useMemo, useState} from 'react';
+import {backendFetch} from '@/lib/api-client';
+import {isLoopbackHostname, orchestratorBaseUrl, trackerBaseUrl} from '@/lib/backend-transport';
+import {defaultRange, fmtInt, fmtRupees, getPersonalAnalytics, getPersonalTrades, isNum, syncPersonal} from '@/lib/personal-trades';
+import {markRefreshed, useMiaRefresh} from '@/lib/mia-refresh';
+import {useNow, usePoll} from '../dashboard-v2/useDashV2';
+import CopyKiteSymbol from '../personal/CopyKiteSymbol';
+import {
+  ageText, allRows, budgetLine, buildLanes, FILTERS, istDay, istHMS, matchesFilter, readPlan, rowView, stripFigures,
+  unavailableText, UNAVAILABLE,
+} from './model';
+import {GLOSSARY, readLearn, TOUR, WHY, writeLearn} from './teaching';
+import TradeFile, {Tag} from './TradeFile';
+import PerformanceV2 from './PerformanceV2';
+import JournalView from './JournalView';
+import styles from './PersonalTradesV2.module.css';
+
+const VIEWS = [['trades', 'Trades'], ['performance', 'Performance'], ['journal', 'Journal, import and reconcile']];
+const tone = v => (!isNum(v) || Number(v) === 0 ? undefined : Number(v) > 0 ? 'up' : 'down');
+
+async function getJson(url) {
+  let response;
+  try { response = await backendFetch(url, {cache: 'no-store'}); } catch { throw new Error('unreachable'); }
+  const body = await response.json().catch(() => ({}));
+  if (!response.ok) throw new Error(typeof body?.detail === 'string' ? body.detail : `HTTP ${response.status}`);
+  return body || {};
+}
+export const loadPositionsAll = () => getJson(`${trackerBaseUrl()}/api/tracker/personal/positions?status=all`);
+export const loadRiskDay = () => getJson(`${orchestratorBaseUrl()}/api/orchestrator/risk-day`);
+
+function Strip({strip, budget, phone, demo, learn, onLearn, onTour, onSync, syncing, syncMsg, positionsError}) {
+  const k = (label, value, sub, t, testid) => <div className={styles.k} data-testid={testid}><span>{label}</span><b className={styles.num} data-tone={t}>{value}</b><small>{sub}</small></div>;
+  const r = strip.risk;
+  return <header className={styles.strip} aria-label="Today" data-stale={strip.stale ? 'true' : undefined}>
+    {k(strip.realised.label, fmtRupees(strip.realised.value), strip.realised.sub, tone(strip.realised.value), 'strip-realised')}
+    {k('Gross today', fmtRupees(strip.gross.value), strip.gross.sub, tone(strip.gross.value))}
+    {k('Charges', fmtRupees(strip.charges.value, {signed: false}), strip.charges.sub)}
+    {k('Open P&L', fmtRupees(strip.open.value), `${isNum(strip.open.count) ? `${fmtInt(strip.open.count)} open · ` : ''}gross · Kite ${strip.lastSync ? ageText(strip.age) : UNAVAILABLE}`, strip.stale ? undefined : tone(strip.open.value), 'strip-open')}
+    <div className={styles.k} data-testid="strip-risk" data-state={r.state}><span>Loss if every stop fills</span>
+      <b className={styles.num} data-tone={r.state === 'unavailable' ? 'act' : undefined}>{r.state === 'ok' ? r.text : r.state === 'pc-only' ? 'PC only' : UNAVAILABLE}</b>
+      <small>{r.state === 'ok' ? r.sub : r.state === 'pc-only' ? r.text : [r.reason || r.text.replace(`${UNAVAILABLE}: `, ''), r.floorText, r.noAlert].filter(Boolean).join(' · ')}</small></div>
+    {k('Trades today', fmtInt(strip.trades.value), strip.trades.sub)}
+    <span className={styles.grow} />
+    <span className={styles.pill} data-tone={strip.stale ? 'act' : undefined}>{strip.lastSync ? `${strip.stale ? 'STALE · ' : ''}fills synced ${istHMS(strip.lastSync)} (${ageText(strip.age)})` : `Kite fills: ${positionsError ? UNAVAILABLE : 'not synced yet'}`}</span>
+    <span className={styles.pill} data-testid="reconcile-state" title="No reconcile endpoint exists yet (backend ticket T-391.BE2)">Reconcile: {UNAVAILABLE}</span>
+    {!phone ? <button type="button" className={styles.pill} onClick={onSync} disabled={syncing}>{syncing ? 'Syncing…' : 'Sync now'}</button> : null}
+    <button type="button" className={styles.pill} aria-pressed={learn} onClick={onLearn}>{learn ? '✓ ' : ''}Learn mode {learn ? 'on' : 'off'}</button>
+    <button type="button" className={styles.pill} onClick={onTour}>Tour</button>
+    {phone ? <span className={styles.pill} data-tone="decide" data-testid="read-only">Read-only (LAN)</span> : null}
+    {demo ? <span className={styles.demo}>DEMO DATA</span> : null}
+    {budget ? <p className={styles.budget} data-testid="daily-budget" data-unavailable={/UNAVAILABLE/.test(budget) ? 'true' : undefined}>{budget}</p> : null}
+    {syncMsg ? <p className={styles.budget} role="status">{syncMsg}</p> : null}
+  </header>;
+}
+
+function Lane({title, rows, ctx, selectedId, onSelect, viewed}) {
+  return <div role="group" aria-label={title}>
+    <div className={styles.laneHead}><span>{title}</span><span className={styles.num}>{rows.length}</span></div>
+    {rows.map(row => {
+      const v = rowView(row, ctx);
+      const ready = row.kind === 'closed' && istDay(row.p.exit_at) === istDay(ctx.now) && !viewed?.has(row.id);
+      return <button key={row.id} type="button" className={styles.row} aria-current={selectedId === row.id ? 'true' : undefined} onClick={() => onSelect(row.id)} data-testid="trade-row">
+        <span className={styles.glyph} data-tier={v.chip.tier} aria-hidden="true" />
+        <span className={styles.rMain}><span className={styles.rName}>{v.name}</span><span className={styles.rSub}>{v.sub}</span></span>
+        <span className={styles.rSide}>
+          <span className={styles.num} data-tone={tone(v.metricValue)}>{v.metric}</span>
+          <span className={styles.rTags}>{v.product ? <Tag tier="info">{v.product}</Tag> : null}{ready ? <Tag tier="ok">REVIEW READY</Tag> : null}<Tag tier={v.chip.tier}>{v.chip.word}</Tag></span>
+        </span>
+      </button>;
+    })}
+  </div>;
+}
+
+function Glossary({onClose}) {
+  return <div className={styles.pop} role="dialog" aria-label="Glossary">
+    <button type="button" className={styles.btn} onClick={onClose} style={{float: 'right'}}>Close</button>
+    <h3>Glossary</h3>
+    <dl className={styles.gloss}>{GLOSSARY.map(([term, what, why, src]) => <div key={term}><dt>{term}</dt><dd>{what} {why} <span className={styles.dim}>{src}</span></dd></div>)}</dl>
+  </div>;
+}
+
+/** Pure render of the page (tests use it with simulated payloads). */
+export function PersonalTradesView(props) {
+  const {strip, budget, lanes, filter = 'all', onFilter, range, onRange, selectedId, onSelect, view = 'trades', onView, phone, learn,
+    onLearn, tourStep = null, onTour, onTourNext, onTourSkip, ctx, performance, onImported, errors = {}, demo, viewed, onSync, syncing, syncMsg} = props;
+  const [glossary, setGlossary] = useState(false);
+  const rows = allRows(lanes);
+  const selected = rows.find(r => r.id === selectedId) || null;
+  const pick = list => list.filter(r => matchesFilter(r, filter, ctx));
+  const counts = Object.fromEntries(FILTERS.map(([k]) => [k, rows.filter(r => matchesFilter(r, k, ctx)).length]));
+  return <main className={styles.root} data-phone={phone ? 'true' : 'false'} data-testid="pt-v2">
+    <Strip strip={strip} budget={budget} phone={phone} demo={demo} learn={learn} onLearn={onLearn} onTour={onTour} onSync={onSync} syncing={syncing} syncMsg={syncMsg} positionsError={errors.positions} />
+    {tourStep != null ? <div className={styles.tour} role="dialog" aria-label="Page tour"><b>Tour {tourStep + 1} of {TOUR.length}: {TOUR[tourStep][0]}</b><span className={styles.grow}>{TOUR[tourStep][1]}</span>
+      <button type="button" className={styles.btn} onClick={onTourNext}>{tourStep + 1 < TOUR.length ? 'Next' : 'Done'}</button><button type="button" className={styles.btn} onClick={onTourSkip}>Skip</button></div> : null}
+    <nav className={styles.views} aria-label="View">
+      {VIEWS.map(([k, label]) => <button key={k} type="button" aria-pressed={view === k} onClick={() => onView?.(k)}>{view === k ? '✓ ' : ''}{label}</button>)}
+      <span className={styles.grow} />
+      {learn ? <button type="button" className={styles.btn} onClick={() => setGlossary(g => !g)} aria-expanded={glossary}>Glossary</button> : null}
+      <a className={styles.link} href="?pt=v1" title="Back to the current Personal trades page (remembered in this browser)">Current page</a>
+    </nav>
+    {glossary ? <Glossary onClose={() => setGlossary(false)} /> : null}
+    {errors.positions ? <p className={styles.crit} role="alert">Trade Tracker positions: {UNAVAILABLE} ({errors.positions}). Showing the last rows read, if any.</p> : null}
+    {view === 'trades' ? <div className={styles.grid}>
+      <section className={styles.listCol} aria-label="Your trades">
+        <div className={styles.listHead}>
+          <div className={styles.chips} role="group" aria-label="Filter">
+            {FILTERS.map(([k, label]) => <button key={k} type="button" className={styles.chip} aria-pressed={filter === k} onClick={() => onFilter?.(k)}>{filter === k ? '✓ ' : ''}{label} {counts[k]}</button>)}
+          </div>
+          <div className={styles.range}>
+            <label>From<input type="date" value={range?.from || ''} max={range?.to || undefined} onChange={e => onRange?.({...range, from: e.target.value})} /></label>
+            <label>To<input type="date" value={range?.to || ''} min={range?.from || undefined} onChange={e => onRange?.({...range, to: e.target.value})} /></label>
+            <span className={styles.dim}>Earlier trades in this range</span>
+          </div>
+          {errors.trades ? <p className={styles.crit} role="alert">Closed trades: {UNAVAILABLE} ({errors.trades})</p> : null}
+        </div>
+        <div className={styles.list}>
+          {lanes.carried.length ? <Lane title="Open · carried" rows={pick(lanes.carried)} ctx={ctx} selectedId={selectedId} onSelect={onSelect} viewed={viewed} /> : null}
+          <Lane title="Open now" rows={pick(lanes.open)} ctx={ctx} selectedId={selectedId} onSelect={onSelect} viewed={viewed} />
+          {!lanes.open.length && !lanes.carried.length && !errors.positions ? <p className={styles.empty}>No open positions. Nothing open right now, or Kite is not logged in on the live machine.</p> : null}
+          <Lane title="Closed today" rows={pick(lanes.closedToday)} ctx={ctx} selectedId={selectedId} onSelect={onSelect} viewed={viewed} />
+          <Lane title="Earlier · range" rows={pick(lanes.earlier)} ctx={ctx} selectedId={selectedId} onSelect={onSelect} viewed={viewed} />
+          {!lanes.earlier.length && !errors.trades ? <p className={styles.empty}>No earlier trades recorded in this range (an empty day is no trades recorded, not zero).</p> : null}
+        </div>
+      </section>
+      <TradeFile key={selected?.id || 'none'} row={selected} ctx={ctx} />
+    </div> : null}
+    {view === 'performance' ? <PerformanceV2 {...performance} ctx={ctx} noCharts={phone} /> : null}
+    {view === 'journal' ? <JournalView phone={phone} onImported={onImported} /> : null}
+    <footer className={styles.foot}>
+      <span>Your own Kite trades via the Trade Tracker (fills basis, FIFO). MIA rule levels are decision support, not advice; MIA never places, modifies or cancels an order.</span>
+      <span>Personal limits are ADVISORY (D-006).</span>
+      {selected ? <span>Kite symbol <CopyKiteSymbol symbol={selected.p.tradingsymbol} exchange={selected.p.exchange} compact /></span> : null}
+    </footer>
+    {learn && selected ? <p className={styles.dim}>Why this chip: {WHY[rowView(selected, ctx).chip.why] || ''}</p> : null}
+  </main>;
+}
+
+export default function PersonalTradesV2({config}) {
+  const now = useNow(1000);
+  const [viewer, setViewer] = useState(null);   // null until known: treated as the phone (read-only)
+  useEffect(() => setViewer(isLoopbackHostname(window.location.hostname) ? 'pc' : 'phone'), []);
+  const phone = viewer !== 'pc';
+  const [view, setView] = useState('trades');
+  const [filter, setFilter] = useState('all');
+  const [range, setRange] = useState(() => defaultRange());
+  const [selectedId, setSelectedId] = useState(null);
+  const [viewed, setViewed] = useState(() => new Set());
+  const [learn, setLearn] = useState(false);   // Learn mode default OFF (review should-fix); remembered only when turned on
+  useEffect(() => setLearn(readLearn()), []);
+  const [tourStep, setTourStep] = useState(null);
+  const [trades, setTrades] = useState(null);
+  const [tradesError, setTradesError] = useState('');
+  const [period, setPeriod] = useState('month');
+  const [analytics, setAnalytics] = useState(null);
+  const [anaError, setAnaError] = useState('');
+  const [syncing, setSyncing] = useState(false);
+  const [syncMsg, setSyncMsg] = useState('');
+  const plan = readPlan({view, phone});
+
+  const positions = usePoll(useCallback(() => loadPositionsAll(), []), 15_000, viewer !== null);
+  const riskDay = usePoll(useCallback(() => loadRiskDay(), []), 60_000, viewer === 'pc' && plan.riskDay);
+  const loadTrades = useCallback(async () => {
+    if (range.from && range.to && range.from > range.to) { setTradesError('"From" must be on or before "To".'); return; }
+    try { setTrades(await getPersonalTrades(range, backendFetch)); setTradesError(''); }
+    catch (e) { setTradesError(e?.message || 'unavailable'); }
+  }, [range]);
+  const loadAnalytics = useCallback(async () => {
+    try { setAnalytics(await getPersonalAnalytics(period, backendFetch)); setAnaError(''); }
+    catch (e) { setAnaError(e?.message || 'unavailable'); }
+  }, [period]);
+  useEffect(() => { loadTrades(); }, [loadTrades]);
+  useEffect(() => { if (plan.analytics) loadAnalytics(); }, [plan.analytics, loadAnalytics]);
+  useMiaRefresh(() => {
+    Promise.all([positions.reload(), loadTrades(), plan.riskDay && viewer === 'pc' ? riskDay.reload() : null, plan.analytics ? loadAnalytics() : null]).then(() => markRefreshed());
+  });
+
+  // deep link ?trade=<position_id> opens that trade's file (shared id with the Tracker)
+  useEffect(() => {
+    try { const id = new URLSearchParams(window.location.search).get('trade'); if (id) setSelectedId(id); } catch { /* no URL */ }
+  }, []);
+  // F opens the selected trade's chart (a link to the Live chart page; nothing is requested here before that)
+  useEffect(() => {
+    const onKey = e => {
+      if (e.key !== 'f' && e.key !== 'F') return;
+      if (e.ctrlKey || e.metaKey || e.altKey || /^(INPUT|TEXTAREA|SELECT)$/.test(e.target?.tagName || '')) return;
+      document.querySelector('[data-chart-link="true"]')?.click();
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, []);
+
+  const today = istDay(now);
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  const lanes = useMemo(() => buildLanes({positions: positions.data, trades, now}), [positions.data, trades, today]);
+  const oneR = isNum(riskDay.data?.one_r) ? Number(riskDay.data.one_r)
+    : (positions.data?.items || []).map(p => p?.sizing?.budget).find(isNum) ?? null;
+  const strip = stripFigures({day: positions.data?.day, riskDay: phone ? null : riskDay.data, riskDayError: riskDay.error, sync: positions.data?.sync,
+    asOf: positions.data?.as_of, phone, now, staleSeconds: config?.staleSeconds});
+  const ctx = {config, oneR, now, phone, day: positions.data?.day, learn, strip, onStopSaved: () => positions.reload()};
+
+  // select the first row once data arrives (never steals an existing selection)
+  useEffect(() => {
+    if (selectedId) return;
+    const first = allRows(lanes)[0];
+    if (first) setSelectedId(first.id);
+  }, [lanes, selectedId]);
+  const select = id => { setSelectedId(id); setViewed(v => new Set(v).add(id)); };
+
+  async function sync() {
+    if (phone) return;
+    setSyncing(true); setSyncMsg('');
+    try { const r = await syncPersonal(backendFetch); setSyncMsg(`Sync ${r?.status || 'requested'}`); await Promise.all([positions.reload(), loadTrades()]); }
+    catch (e) { setSyncMsg(`Sync: ${e?.message || 'failed'}`); }
+    finally { setSyncing(false); }
+  }
+
+  return <PersonalTradesView
+    strip={strip} budget={budgetLine(riskDay.data, {phone}) || (riskDay.error && !phone ? `Daily budget ADVISORY: ${unavailableText(`risk-day ${riskDay.error}`)}` : null)}
+    lanes={lanes} filter={filter} onFilter={setFilter} range={range} onRange={setRange} selectedId={selectedId} onSelect={select}
+    view={view} onView={setView} phone={phone} learn={learn} onLearn={() => setLearn(v => { writeLearn(!v); return !v; })}
+    tourStep={tourStep} onTour={() => setTourStep(0)} onTourNext={() => setTourStep(s => (s + 1 < TOUR.length ? s + 1 : null))} onTourSkip={() => setTourStep(null)}
+    ctx={ctx} viewed={viewed} onSync={sync} syncing={syncing} syncMsg={syncMsg}
+    performance={{data: analytics, error: anaError, period, onPeriod: setPeriod, trades: trades?.items || [], tradesRange: range, oneR, holidays: config?.calendar?.holidays || null}}
+    onImported={loadTrades}
+    errors={{positions: positions.error, trades: tradesError}}
+    demo={positions.data?.demo === true || String(positions.data?.mode || '').toUpperCase() === 'DEMO'} />;
+}

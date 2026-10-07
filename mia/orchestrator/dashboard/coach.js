@@ -41,15 +41,19 @@
     const item = ctx.item || {}, lv = ctx.levels || {}, lim = ctx.limits || {};
     const money = v => `Rs ${Math.round(v).toLocaleString('en-IN')}`;
     const out = {};
-    // reward:risk vs the configured minimum (and the break-even win rate it implies, before costs)
+    const sizing = item.sizing && typeof item.sizing === 'object' ? item.sizing : {};
+    // reward:risk vs the configured minimum, with the break-even win rate AFTER costs from the server's sizing block (T-400.10)
     if (!num(lv.rr) || !num(lim.min_risk_reward)) out.reward_risk = {status: 'unknown', detail: 'Reward:risk or the configured minimum is not available.'};
     else {
-      const be = Math.round(100 / (1 + lv.rr));
+      const be = sizing.break_even_hit_rate_after_costs;
       out.reward_risk = {status: lv.rr >= lim.min_risk_reward ? 'pass' : 'warn',
-        detail: `${lv.rr.toFixed(2)} vs minimum ${lim.min_risk_reward} · break-even win rate about ${be}% before costs`};
+        detail: `${lv.rr.toFixed(2)} vs minimum ${lim.min_risk_reward} · break-even win rate after costs `
+          + (num(be) ? `${Math.round(be * 100)}%` : `UNAVAILABLE (about ${Math.round(100 / (1 + lv.rr))}% before costs)`)};
     }
-    if (!num(lv.lotRisk) || !num(lim.max_risk_per_trade_rupees)) out.stop_risk = {status: 'unknown', detail: 'One-lot risk or the per-trade limit is not available.'};
-    else out.stop_risk = {status: lv.lotRisk <= lim.max_risk_per_trade_rupees ? 'pass' : 'warn', detail: `${money(lv.lotRisk)} for one lot vs limit ${money(lim.max_risk_per_trade_rupees)}`};
+    // one lot's all-in loss (stop + charges + slippage, sizing.planned_risk_per_lot) vs your 1R (computed; ADVISORY, D-006)
+    const perLot = sizing.planned_risk_per_lot;
+    if (!num(perLot) || !num(lim.one_r_rupees)) out.stop_risk = {status: 'unknown', detail: 'One-lot all-in risk or your 1R is UNAVAILABLE.'};
+    else out.stop_risk = {status: perLot <= lim.one_r_rupees ? 'pass' : 'warn', detail: `${money(perLot)} for one lot all-in (charges + slippage) vs 1R ${money(lim.one_r_rupees)}`};
     const q = item.liquidity && item.liquidity.verdict ? String(item.liquidity.verdict).toUpperCase() : '';
     out.quote = !q ? {status: 'unknown', detail: 'No live quote on this card.'}
       : {status: q === 'OK' ? 'pass' : 'warn', detail: `Quote ${q.replaceAll('_', ' ')}${num(item.liquidity.spread_pct) ? ` · spread ${item.liquidity.spread_pct.toFixed(2)}%` : ''}`};

@@ -40,7 +40,7 @@ GLOSSARY = {
     "PAST_ENTRY_CUTOFF": "after the last entry time",
     "MAX_TRADES_PER_DAY_REACHED": "the daily trade limit is used up",
     "MAX_CONSECUTIVE_LOSSES_REACHED": "the consecutive-loss limit is reached",
-    "MAX_DAILY_LOSS_REACHED": "the daily loss limit (Rs 2,500) is reached",
+    "MAX_DAILY_LOSS_REACHED": "your daily loss budget is used",
     "COOLDOWN_ACTIVE": "waiting period after a stop-loss",
     "DAILY_RISK_STATE_UNAVAILABLE": "today's trades and losses could not be read from the Trade Tracker",
     "EXPIRY_DAY_EARLY_BLOCK": "expiry day, before the allowed entry time",

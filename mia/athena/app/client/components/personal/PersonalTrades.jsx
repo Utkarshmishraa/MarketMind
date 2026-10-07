@@ -4,7 +4,7 @@ import Link from 'next/link';
 import { useCallback, useEffect, useState } from 'react';
 import { backendFetch } from '@/lib/api-client';
 import {
-  DASH, PERSONAL_LABEL, defaultRange, fmtTime, getPersonalAnalytics, getPersonalPositions, getPersonalTrades, syncPersonal,
+  DASH, PERSONAL_LABEL, dayBudgetLine, defaultRange, disciplineLine, fmtTime, getPersonalAnalytics, getPersonalPositions, getPersonalTrades, syncPersonal,
 } from '@/lib/personal-trades';
 import { markRefreshed, useMiaRefresh } from '@/lib/mia-refresh';
 import PageHeader, {EmptyState} from '../ui/PageHeader';
@@ -18,6 +18,18 @@ import styles from './PersonalTrades.module.css';
 
 const REFRESH_MS = 15000;
 const message = (e, fallback) => (e instanceof Error && e.message ? e.message : fallback);
+
+// T-400 design 9.2 day header: realised net, open risk and the daily budget used, all from the Tracker's day.budget
+// (information only, never a gate, D-006), plus the discipline facts. Nothing is computed here.
+export function DayBudget({ day }) {
+  const line = dayBudgetLine(day);
+  const facts = disciplineLine(day);
+  if (!line && !facts) return null;
+  return <p className={styles.dayBudget} data-testid="day-budget" data-unavailable={line && line.startsWith('Daily budget: UNAVAILABLE') ? 'true' : undefined}
+    title="From the Trade Tracker: daily budget = your daily_limit_r x 1R; used = realised net loss today + the open risk of each open leg to its current stop with all charges. Information only; nothing is blocked.">
+    {line}{line && facts ? ' · ' : ''}{facts}
+  </p>;
+}
 
 // The user's own Kite positions and closed trades (labelled "Personal trade"). Read-only towards the broker:
 // the Trade Tracker reads Kite through Athena; this page never places, modifies or cancels an order.
@@ -87,6 +99,7 @@ export default function PersonalTrades() {
         <KpiStrip day={positions?.day} analytics={analytics}
           periodLabel={(PERIODS.find(([k]) => k === period) || [])[1]?.toLowerCase() || period} />
       </div>
+      <DayBudget day={positions?.day} />
       <p className={styles.notice}>
         Your own positions, marked “{PERSONAL_LABEL}”: rule levels are decision support, not advice; MIA never places, modifies or cancels orders.
       </p>

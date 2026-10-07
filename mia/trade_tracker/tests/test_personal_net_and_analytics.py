@@ -156,7 +156,28 @@ def test_user_stop_only_while_open_and_used_for_r(tracker):
         tracker.set_plan("o", 90.0)               # closed: never after the outcome is known
     row = tracker.closed_trades(date(2026, 10, 6), date(2026, 10, 6))["items"][0]
     # R = (exit avg 102.5 - anchor 100) / (100 - 90) = 0.25
-    assert row["stop_source"] == "USER" and row["r_multiple"] == 0.25 and row["outcome"] == "NEITHER"
+    assert row["stop_source"] == "USER_AT_ENTRY" and row["r_multiple"] == 0.25 and row["outcome"] == "NEITHER"
+
+
+def test_r_uses_the_user_stop_recorded_first_and_a_move_is_an_event(tracker):
+    """Trader review (T-400): R was measured against the LATEST user stop (personal_trades.py _closed_view). It must
+    use the stop recorded at entry; the current stop is a separate field and every move is an event."""
+    open_pos = {"id": "m", "position_key": "|".join(KEY), "status": "OPEN", "first_seen": "2026-10-06T04:00:00+00:00",
+                "tradingsymbol": KEY[1], "exchange": KEY[0], "product": KEY[2], "kind": "OPTION", "side": "BUY",
+                "anchor_entry": 100.0, "avg_price": 100.0, "quantity": 150}
+    _store(tracker, open_pos)
+    first = tracker.set_plan("m", 90.0)["user_plan"]
+    assert first["initial_stop"] == 90.0 and first["moves"] == []
+    moved = tracker.set_plan("m", 95.0)["user_plan"]
+    assert moved["stop"] == 95.0 and moved["initial_stop"] == 90.0
+    assert moved["moves"][0]["from"] == 90.0 and moved["moves"][0]["to"] == 95.0
+    assert [e["event_type"] for e in tracker.events_for("m")] == ["USER_STOP_MOVED"]
+    closed = _closed_pos("m", user_plan=moved, anchor_entry=100.0)
+    _store(tracker, closed)
+    row = tracker.closed_trades(date(2026, 10, 6), date(2026, 10, 6))["items"][0]
+    # R = (exit avg 102.5 - 100) / (100 - 90) = 0.25 from the FIRST stop (the latest, 95, would give 0.5)
+    assert row["stop"] == 90.0 and row["r_multiple"] == 0.25 and row["user_stop_moves"][0]["to"] == 95.0
+    assert "not 1R" in row["r_basis"]
 
 
 def test_plan_route_and_cross_site_guard(tracker):

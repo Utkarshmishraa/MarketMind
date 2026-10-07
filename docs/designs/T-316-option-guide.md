@@ -10,8 +10,9 @@ Spec: `docs/reviews/2026-10/12-option-selection-research.md` section 5.3. Code: 
   quote gives n/a for Greeks and risk; there is no fallback to an implied IV from the mid.
 - Risk per lot at the technical stop = max(delta x |entry-stop| x lot, reprice at the stop level at the planned exit time)
   + round-trip costs (`costs.yaml`) + exit half-spread. The larger estimate stops an optimistic fit. MODELLED, not a quote.
-- Budget = min(per-trade ceiling, daily ceiling - realised loss - open risk); the last two are caller-supplied (0 by default),
-  because this module does not depend on the Tracker or the risk-budget endpoint. Lots = floor(budget / risk); 0 = `DOES_NOT_FIT`.
+- Budget = 1R available = min(1R, daily budget remaining), computed on the server from Kite start-of-day cash and your
+  tracked trades (T-400, 8 Oct 2026; no ceiling, no caller-supplied clean day). Unknown -> no row FITS. Lots =
+  floor(budget / risk); 0 = `DOES_NOT_FIT`.
 - Days to expiry are trading days (sessions after today up to and including expiry) from `market_calendar.json`.
 - IV percentile reads Insight's `snapshots.db` read-only (last snapshot per session, ATM CE/PE average). The table keeps the
   nearest expiry only, so this is a near-expiry IV history, not constant maturity: treat as indicative. Null below

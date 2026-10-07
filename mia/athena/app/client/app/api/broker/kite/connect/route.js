@@ -1,8 +1,11 @@
 import { NextResponse } from 'next/server';
+import { LAN_REFUSAL, lanRouteRefusal } from '../../../../../lib/web-access.mjs';
 
 const AI_BASE = process.env.AI_SERVICE_URL || 'http://localhost:8000';
 
 export async function POST(req) {
+  const lan = lanRouteRefusal(req, LAN_REFUSAL.KITE);   // T-397: desk PC only, HTTP and HTTPS alike
+  if (lan) return lan;
   try {
     const body = await req.json();
     const res = await fetch(`${AI_BASE}/broker/kite/connect`, {

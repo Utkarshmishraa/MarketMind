@@ -33,12 +33,23 @@
       DAILY_LIMIT_HIT:    {severity: 'critical', sound: 'stop',     repeat: {every_s: 20, times: 3}, banner: true, hold: true, stopRelated: true, label: 'Daily loss limit reached (MIA-tracked cards only; your own P&L today is not tracked here)'},
       // T-366 (Q-009): a held position whose quote is stale is NOT being watched: say so instead of staying silent
       QUOTE_STALE:        {severity: 'warn',     sound: 'consider', banner: true,  hold: false, stopRelated: true, label: 'STALE PRICE: this position is not being watched'},
+      // T-400.10 (alerts.yaml tiers): CRITICAL interrupts = budget used and plan exit reached; ACTION = visible, no sound;
+      // INFO = no flash, no sound, no banner. The exit is the user's own plan, never an instruction; nothing is blocked.
+      DAILY_BUDGET_USED:  {severity: 'critical', sound: 'stop',     repeat: {every_s: 20, times: 3}, banner: true, hold: true, stopRelated: true, label: 'Daily loss budget used (realised net loss today, your tracked trades): information only, nothing is blocked'},
+      PLAN_EXIT_REACHED:  {severity: 'critical', sound: 'stop',     banner: true,  hold: true,  stopRelated: true, label: 'Plan exit time reached and the position is still open: your plan says exit'},
+      DAILY_BUDGET_LOW:   {severity: 'warn',     sound: null,       banner: false, hold: true,  stopRelated: true, label: 'Daily loss budget left is less than your 1R (information only)'},
+      PLAN_EXIT_NEAR:     {severity: 'warn',     sound: null,       banner: false, hold: false, stopRelated: true, label: 'Plan exit time near'},
+      WATCH_LOST:         {severity: 'warn',     sound: null,       banner: true,  hold: true,  stopRelated: true, label: 'NOT WATCHED: your open positions could not be read'},
+      POSITION_ADDED:     {severity: 'info',     sound: null,       banner: false, hold: false, label: 'Position added (more quantity)'},
+      USER_STOP_MOVED:    {severity: 'info',     sound: null,       banner: false, hold: false, label: 'You moved your stop'},
     },
     // server alert type -> effect event (types come from alerts.yaml tiers and early_exit.yaml)
     alert_types: {
       STOP_HIT: 'STOP_HIT', TRAILING_STOP_HIT: 'STOP_HIT', LIMIT_LOSS_EXIT: 'STOP_HIT', STOP_NEAR: 'STOP_APPROACHING',
       EARLY_EXIT_WARNING: 'EARLY_EXIT_WARNING', TARGET_1_HIT: 'TARGET_HIT', TARGET_2_HIT: 'TARGET_HIT', TARGET_3_HIT: 'TARGET_HIT',
       TARGET_HIT: 'TARGET_HIT', TARGET_REACHED: 'TARGET_HIT', DAILY_LIMIT_REACHED: 'DAILY_LIMIT_HIT', DAILY_LIMIT_NEAR: 'DAILY_LIMIT_NEAR',
+      DAILY_BUDGET_USED: 'DAILY_BUDGET_USED', DAILY_BUDGET_LOW: 'DAILY_BUDGET_LOW', PLAN_EXIT_REACHED: 'PLAN_EXIT_REACHED', PLAN_EXIT_NEAR: 'PLAN_EXIT_NEAR',
+      WATCH_LOST: 'WATCH_LOST', POSITION_ADDED: 'POSITION_ADDED', USER_STOP_MOVED: 'USER_STOP_MOVED',
     },
   };
   // Per-alert-type wording for stop-related events that share the STOP_HIT effect. The exit is the user's own plan, never an instruction.
@@ -72,7 +83,7 @@
     for (const a of alerts) {
       const type = str(a.event_type).toUpperCase(), ev = cfg.alert_types[type];
       if (!ev || !a.event_id) continue;
-      const held = Boolean(a.position_id) || a.category === 'PERSONAL_TRADE' || a.category === 'TRADE' || /^DAILY_LIMIT/.test(ev);
+      const held = Boolean(a.position_id) || a.category === 'PERSONAL_TRADE' || a.category === 'TRADE' || /^DAILY_(LIMIT|BUDGET)/.test(ev) || ev === 'WATCH_LOST';
       if (!held || /EXPIRED/.test(type)) continue;
       const row = byPos.get(str(a.position_id));
       const at = Date.parse(a.event_at);
@@ -140,6 +151,7 @@
       eff.banner = Boolean(def.banner);
       eff.visual = 'static';
       if (!isNew) continue;
+      if (def.severity === 'info') { eff.why.push('info: no flash, no sound'); continue; }   // alerts.yaml: INFO is collapsed and silent
       if (!fresh) { eff.why.push('stale event: static highlight only'); continue; }
       if (ctx.quiet && !def.stopRelated) { eff.why.push('opening quiet window: no flash, no sound'); continue; }   // stop-related events are never held back
       if (!ctx.reduced) eff.visual = 'flash'; else eff.why.push('reduced motion: static outline');

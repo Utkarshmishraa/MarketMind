@@ -1,0 +1,132 @@
+"""T-400 risk facts for a pending entry card: stop against volatility (T-400.6), option time facts (T-400.7) and
+correlated / opposite positions (T-400.8). Information only (D-006): nothing here gates, approves or sizes an order.
+
+Inputs, all read-only: the signal engine's `/indicators/{symbol}` over loopback (underlying LTP and ATR(14) per
+intraday timeframe), the Orchestrator's own stored Kite daily bars (daily ATR and closes for the correlation) and the
+user's open legs from the Trade Tracker. Every unknown is UNAVAILABLE with a reason; nothing is invented.
+"""
+from __future__ import annotations
+
+import logging
+import os
+from datetime import date, datetime
+from typing import Any
+
+from orchestrator import exposure, option_guide, stop_check
+
+log = logging.getLogger(__name__)
+INDEX_DAILY = {"NIFTY": "NIFTY_50", "NIFTY 50": "NIFTY_50"}   # IdeaStore daily-bar key of the index underlying
+
+
+def _num(value: Any) -> float | None:
+    if isinstance(value, bool) or not isinstance(value, (int, float)) or value != value or abs(value) == float("inf"):
+        return None
+    return float(value)
+
+
+async def indicators(symbol: str | None, timeout: float = 3.0) -> dict | None:
+    """{ltp, as_of, atr: {tf: atr14}} from the signal engine (loopback only); None when unreachable."""
+    if not symbol:
+        return None
+    base = (os.environ.get("SIGNAL_ENGINE_URL") or "http://127.0.0.1:8005").rstrip("/")
+    if not base.startswith(("http://127.0.0.1", "http://localhost")):
+        return None
+    try:
+        import httpx
+        async with httpx.AsyncClient(timeout=timeout) as client:
+            response = await client.get(f"{base}/indicators/{symbol}")
+        body = response.json() if response.status_code == 200 else None
+    except Exception:  # noqa: BLE001 - unknown is an answer
+        return None
+    if not isinstance(body, dict):
+        return None
+    tfs = body.get("tf") if isinstance(body.get("tf"), dict) else {}
+    return {"ltp": _num((body.get("price") or {}).get("ltp")), "as_of": body.get("as_of"),
+            "atr": {tf: _num((v or {}).get("atr14")) for tf, v in tfs.items() if isinstance(v, dict)}}
+
+
+def daily_series(service, underlying: str | None) -> tuple[float | None, list[tuple[date, float]]]:
+    """(daily ATR of the last completed session, [(session, close)]) from the stored Kite daily bars."""
+    if not underlying or service is None or getattr(service, "store", None) is None:
+        return None, []
+    try:
+        from orchestrator.ideas.equity import daily_contexts
+        key = INDEX_DAILY.get(underlying.upper(), underlying.upper())
+        bars = service.store.daily_bars(key)
+        ctxs = daily_contexts(underlying, bars) if bars else []
+    except Exception as exc:  # noqa: BLE001
+        log.warning("card_risk_daily_bars_failed error=%s", type(exc).__name__)
+        return None, []
+    atr = _num(ctxs[-1].atr) if ctxs else None
+    return atr, [(b.session, b.close) for b in bars]
+
+
+def aligned_closes(series: dict[str, list[tuple[date, float]]]) -> dict[str, list[float]]:
+    """Closes of each underlying on the sessions they all share (oldest first)."""
+    if not series:
+        return {}
+    common = set.intersection(*(set(d for d, _ in s) for s in series.values())) if series else set()
+    return {k: [c for d, c in sorted(s) if d in common] for k, s in series.items()}
+
+
+async def card_facts(service, *, subject: dict, idea: dict | None, budget: dict, cfg: dict, og_cfg: dict | None,
+                     day: dict | None, positions: list[dict] | None, positions_reason: str | None,
+                     sizing: dict | None, now: datetime) -> dict:
+    """{stop_check, time_facts, exposure} for one pending entry card. Never raises."""
+    contract = subject.get("contract") if isinstance(subject.get("contract"), dict) else {}
+    idea = idea or {}
+    underlying = str(contract.get("underlying") or contract.get("name") or idea.get("symbol") or "").upper() or None
+    out: dict[str, Any] = {}
+    try:
+        ind = await indicators(underlying)
+        atr_daily, closes = daily_series(service, underlying)
+        tf = stop_check.setup_timeframe({**idea, **{k: v for k, v in subject.items() if k == "setup_timeframe"}}, cfg)
+        invalidation = _num(idea.get("underlying_invalidation"))
+        if invalidation is not None:
+            spot = (ind or {}).get("ltp")
+            out["stop_check"] = stop_check.check(
+                path="UNDERLYING", distance=abs(spot - invalidation) if spot is not None else None,
+                atr_setup=((ind or {}).get("atr") or {}).get(tf) if tf else None, timeframe=tf, atr_daily=atr_daily,
+                intraday=True, underlying=underlying, now=now, cfg=cfg)
+            out["stop_check"]["distance_basis"] = "current underlying LTP (signal engine) to the card's invalidation"
+        else:
+            entry, stop = _num(subject.get("entry")), _num(subject.get("stop"))
+            out["stop_check"] = stop_check.check(
+                path="PREMIUM", distance=abs(entry - stop) if None not in (entry, stop) else None, atr_setup=None,
+                timeframe=tf, cfg=cfg)
+            if out["stop_check"]["reason"] and tf:
+                out["stop_check"]["reason"] = f"ATR(14) of the contract's premium bars on {tf} is not available here"
+        if str(subject.get("kind") or "").upper() == "OPTION" and og_cfg is not None:
+            try:
+                expiry = date.fromisoformat(str(contract.get("expiry"))[:10]) if contract.get("expiry") else None
+            except ValueError:
+                expiry = None
+            out["time_facts"] = option_guide.time_facts(
+                expiry=expiry, now=now, cfg=og_cfg, product=None, strike=_num(contract.get("strike")),
+                side=str(contract.get("option_type") or "").upper() or None, spot=(ind or {}).get("ltp"),
+                iv_pct=_num(contract.get("iv_pct")), premium=_num(subject.get("entry")),
+                lot=_num(contract.get("lot_size")), one_r=budget.get("one_r"))
+            out["time_facts"]["product_note"] = "product not known before the trade: the MIS square-off applies to MIS only"
+        sessions = int(((cfg.get("exposure") or {}).get("correlation_sessions")) or 0)
+        series = {}
+        if underlying and closes:
+            series[underlying] = closes
+        for p in positions or []:
+            u = str(p.get("underlying") or "").upper()
+            if u and u not in series:
+                _, s = daily_series(service, u)
+                if s:
+                    series[u] = s
+        risk_by_name = {leg.get("name"): -leg["pnl_at_stop"] if _num(leg.get("pnl_at_stop")) is not None and
+                        leg["pnl_at_stop"] < 0 else (0.0 if _num(leg.get("pnl_at_stop")) is not None else None)
+                        for leg in (day or {}).get("legs") or []}
+        card = {"underlying": underlying, "kind": subject.get("kind"), "option_type": contract.get("option_type"),
+                "side": subject.get("side") or "BUY"}
+        out["exposure"] = exposure.evaluate(card, positions, positions_reason, closes=aligned_closes(series),
+                                            sessions=sessions, one_r=budget.get("one_r"),
+                                            card_loss_per_lot=(sizing or {}).get("planned_risk_per_lot"),
+                                            open_risk_by_name=risk_by_name)
+    except Exception as exc:  # noqa: BLE001 - display facts must never break the inbox
+        log.warning("card_risk_facts_failed error=%s", type(exc).__name__)
+        out.setdefault("stop_check", {"label": "UNAVAILABLE", "reason": f"not computed ({type(exc).__name__})"})
+    return out

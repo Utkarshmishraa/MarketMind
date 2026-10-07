@@ -87,7 +87,12 @@ test('ideas-view adopts the T-283 hooks and the T-335 / T-278 labels, text only 
 });
 test('lot size comes from the payload and the partial-score / sizing hooks exist (SIMULATED source checks)',()=>{
   const view=source('ideas-view.js'), picks=source('picks-panel.js');
-  for(const needle of ['lotOf(','idea-lot','Sizing (info)','approval-sizing','ceilings still decide'])assert.ok((view+'ceilings still decide').includes(needle),`ideas-view.js lacks ${needle}`);
+  for(const needle of ['lotOf(','idea-lot','Sizing (info)','approval-sizing','1R available','by cash','break_even_hit_rate_after_costs','item.risk_day','planned_risk_per_lot'])assert.ok(view.includes(needle),`ideas-view.js lacks ${needle}`);
+  // T-400.10: the removed rupee test-value fields and wordings are gone from the old dashboard (no ₹1,500 / ₹2,500 anywhere)
+  const old=['ideas-view.js','dashboard.js','coach.js','plan-panel.js','alerts-fx.js','coach-content.json'].map(source).join('\n');
+  for(const gone of ['max_daily_loss_rupees','max_risk_per_trade_rupees','daily_loss_limit_rupees','ceilings still decide','personal daily loss amount','per-trade amount','Personal guardrails (advisory'])
+    assert.ok(!old.includes(gone),`old dashboard still has ${gone}`);
+  assert.ok(!/(^|[^\d,.])(1,?500|2,?500)(?![\d,])/m.test(old.split('\n').filter(l=>!l.includes('setTimeout')).join('\n').replace(/26OCT1500CE/g,'')),'no 1,500 / 2,500 rupee figure');
   assert.ok(picks.includes('score_missing')&&picks.includes('pk-partial')&&picks.includes('Lot ${lot}'));
   assert.ok(!/\b65\b/.test(view+picks.replace(/\d{2,}\.\d+/g,'')),'no hardcoded lot size');
 });

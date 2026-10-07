@@ -91,7 +91,8 @@ variants can be judged on >= 20 sessions; the live session starting 5 Oct adds r
 
 ## Decisions taken by the user (5 Oct)
 
-Per-trade loss limit Rs 1,500 (daily Rs 2,500); accuracy = T1 before the stop, always with net rupees after
+Per-trade loss limit 1R = your `risk_pct` x Kite start-of-day cash, daily budget `daily_limit_r` x 1R, both advisory
+(T-400, 8 Oct 2026: the earlier fixed rupee test amounts were removed completely); accuracy = T1 before the stop, always with net rupees after
 costs; the most recent 25 % of sessions stay untouched for testing (T-052); a bar touching stop and target counts
 as the stop (T-053, research in `docs/research/T-053-ambiguous-bars.md`); trailing-stop notices on.
 

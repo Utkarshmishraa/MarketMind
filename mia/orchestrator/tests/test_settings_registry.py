@@ -38,7 +38,7 @@ def test_registry_has_all_groups_and_a_sensible_size(registry):
 def test_the_limits_at_a_glance_tags_exist_exactly_once(registry):
     tags = [e["glance"] for e in registry["settings"] if e.get("glance")]
     assert sorted(tags) == sorted(set(tags))
-    assert {"per_trade_loss", "daily_loss", "max_trades", "no_trade_window", "last_entry", "engine_mode", "forwarding",
+    assert {"one_r", "daily_budget", "capital_base", "max_trades", "no_trade_window", "last_entry", "engine_mode", "forwarding",
             "risk_gate", "backtest_gate", "trading_mode"} <= set(tags)
 
 

@@ -1,0 +1,353 @@
+import { fileURLToPath } from 'node:url';
+import path from 'node:path';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { renderToStaticMarkup } from 'react-dom/server';
+import { loadPtConfig } from '../components/personal-v2/server-config.js';
+import {
+  BACKEND_TICKETS, buildLanes, budgetLine, closedReview, entryStopOf, fmtAcctR, fmtTradeR, levelMeasure, partialExit, READ_PATHS,
+  readPlan, rBuckets, ruleAdherence, rowChip, ruleLevels, stopReached, stopReachedText, stopRisk, stripFigures, timeState, tradingMonth,
+} from '../components/personal-v2/model.js';
+import { pickPtMode, PT_KEY, queryChoice } from '../components/personal-v2/switch.js';
+import { LEARN_KEY, readLearn, writeLearn } from '../components/personal-v2/teaching.js';
+import TradeFile from '../components/personal-v2/TradeFile.jsx';
+import PerformanceV2 from '../components/personal-v2/PerformanceV2.jsx';
+import PersonalTradesSwitch from '../components/personal-v2/PersonalTradesSwitch.jsx';
+import { loadPositionsAll, loadRiskDay, PersonalTradesView } from '../components/personal-v2/PersonalTradesV2.jsx';
+
+// T-391 Personal trades v2. Config comes from MIA's REAL files (market_calendar.json, early_exit.yaml, broker_rules.yaml,
+// risk.yaml). Every Tracker and risk-day body below is SIMULATED (the trader review's DEMO trades, in the API shape).
+const here = path.dirname(fileURLToPath(import.meta.url));
+const CONFIG_DIR = path.resolve(here, '../../../../config');
+const config = await loadPtConfig(CONFIG_DIR);
+const text = html => html.replace(/<[^>]+>/g, ' ').replace(/&amp;/g, '&').replace(/&quot;/g, '"').replace(/&#x27;/g, "'").replace(/\s+/g, ' ');
+const D = '2026-10-08';   // Thursday, a trading day
+const ist = (hms, day = D) => Date.parse(`${day}T${hms}+05:30`);
+const at = (hms, day = D) => new Date(ist(hms, day)).toISOString();
+const NOW = ist('11:45:00');
+const ONE_R = 6000;
+const ctxFor = (extra = {}) => ({ config, oneR: ONE_R, now: NOW, phone: false, day: { entries_today: 5 }, learn: false, strip: {}, ...extra });
+
+// C1: NIFTY 25050 PE, closed today, MIA rule stop at entry, kept every rule (review must-fix 1 figures).
+const C1 = {
+  id: 'C1', tradingsymbol: 'NIFTY26O1325050PE', display_name: 'NIFTY 13th w OCT 25050 PE', underlying: 'NIFTY', option_type: 'PE', kind: 'OPTION',
+  exchange: 'NFO', product: 'MIS', side: 'BUY', entry_at: at('10:02:00'), exit_at: at('10:40:00'), entry_price: 80.75, exit_price: 98.30,
+  quantity: 65, lots: 1, lot_size: 65, gross_pnl: 1140.75, net_pnl: 1078.91, r_gross: 2.01, r_net: 1.90, r_multiple: 2.01,
+  r_basis: "R-multiple of the trade's own risk |entry - stop recorded at entry| (not 1R)",
+  costs: { brokerage: 40, stt: 9.58, exchange: 4.14, sebi: 0.01, stamp_duty: 0.16, gst: 7.95, total: 61.84, orders: 2 },
+  stop: 72.00, stop_source: 'MIA_RULE', outcome: 'T1_BEFORE_STOP', exit_slip: null, user_stop_moves: [], events: ['TARGET_1_HIT'], hold_minutes: 38,
+  levels_at_entry: { stop: 72.00, targets: [98.25, 115.75], method: 'atr', config_version: 'levels-v3' },
+};
+// C2: NIFTY 25150 CE, chased, stop reached, exit 4.80 past the stop, after... (review must-fix 6/7).
+const C2 = {
+  ...C1, id: 'C2', tradingsymbol: 'NIFTY26O1325150CE', display_name: 'NIFTY 13th w OCT 25150 CE', option_type: 'CE',
+  entry_at: at('09:44:00'), exit_at: at('09:52:00'), entry_price: 92.60, exit_price: 71.80, gross_pnl: -1352, net_pnl: -1410.87, r_gross: -1.30, r_net: -1.36,
+  costs: { brokerage: 40, stt: 7.00, exchange: 3.80, sebi: 0.01, stamp_duty: 0.18, gst: 7.88, total: 58.87, orders: 2 }, stop: 76.60, outcome: 'STOP_FIRST',
+  exit_slip: { points: 4.80, rupees: 312, stop: 76.60, of_trade_risk: 0.30, r: 0.052, text: 'Exit 71.8 was 4.80 beyond the stop 76.6: ₹312.00 slip (0.30 of the trade\'s risk)' },
+  events: ['STOP_HIT'],
+};
+// T2: open, your own stop first 108.00 at 11:13, moved to 104.00 at 11:30 (USER_STOP_MOVED); MIA levels unavailable.
+const T2 = {
+  id: 'T2', status: 'OPEN', tradingsymbol: 'NIFTY26O1325200CE', display_name: 'NIFTY 13th w OCT 25200 CE', underlying: 'NIFTY', option_type: 'CE',
+  kind: 'OPTION', exchange: 'NFO', product: 'NRML', side: 'BUY', quantity: 65, lots: 1, lot_size: 65, max_quantity: 65, avg_price: 118.20, anchor_entry: 118.20,
+  ltp: 131.60, pnl: 871, unrealised: 871, realised: 0, pnl_pct: 11.34, opened_at: at('11:05:00'),
+  levels: { status: 'UNAVAILABLE', stop: null, targets: [], reasons: ['Orchestrator levels unreachable (ConnectError)'] },
+  user_plan: { stop: 104.00, initial_stop: 108.00, initial_set_at: at('11:13:00'), set_at: at('11:30:00'), source: 'USER', moves: [{ from: 108.00, to: 104.00, at: at('11:30:00') }] },
+  risk_inputs: { status: 'OPEN', entry_charges: 20.5, partial_exit_charges: 0, current_stop: 104.00, stop_source: 'USER' },
+  risk_now: { stop: 104.00, stop_source: 'USER', risk_at_stop: 980.4, risk_at_stop_r: 0.16, exit_charges: 30.1, exit_slippage: 6.76, entry_charges: 20.5, r_multiple_now: 1.31 },
+  sizing: { budget: ONE_R, budget_label: '1R (Kite start-of-day cash x your risk_pct)', lots_that_fit: 2 },
+  time_facts: { plan_exit_at: '2026-10-08T15:15+05:30', minutes_before: 20, mis_applies: false, mis_note: 'NRML: not auto squared off by Zerodha; an open position carries overnight (D-001)', mis_square_off_at: '15:26', fo_close_at: '15:40', expires_today: false },
+  events: [{ type: 'USER_STOP_MOVED', at: at('11:30:00'), price: 104, message: 'your stop moved from 108 to 104 (R stays measured from the stop recorded first, 108)' }],
+};
+// T3: open, no stop at all (NO STOP).
+const T3 = {
+  ...T2, id: 'T3', tradingsymbol: 'NIFTY26O1325100PE', display_name: 'NIFTY 13th w OCT 25100 PE', option_type: 'PE', product: 'MIS', avg_price: 71.35, anchor_entry: 71.35, ltp: 74.10,
+  pnl: 178.75, unrealised: 178.75, user_plan: null, events: [],
+  risk_inputs: { status: 'OPEN', entry_charges: 20.1, partial_exit_charges: 0, current_stop: null, stop_source: null },
+  risk_now: { stop: null, stop_source: null, risk_at_stop: null, risk_at_stop_r: null, r_multiple_now: null, text: 'UNKNOWN: no stop set' },
+  time_facts: { ...T2.time_facts, mis_applies: true, mis_note: null },
+};
+// E1: partial exit (BANKNIFTY, lot 30): bought 60 @ 210.00, sold 30 @ 224.00, 30 still open.
+const E1 = {
+  ...T2, id: 'E1', tradingsymbol: 'BANKNIFTY26OCT56500PE', display_name: 'BANKNIFTY OCT 56500 PE', underlying: 'BANKNIFTY', lot_size: 30, quantity: 30, lots: 1,
+  max_quantity: 60, avg_price: 210, anchor_entry: 210, ltp: 205, realised: 420, unrealised: -150, pnl: -150, user_plan: null, events: [],
+  levels: { status: 'AVAILABLE', stop: 196, targets: [238, 252] }, risk_now: { stop: 196, stop_source: 'MIA_RULE', risk_at_stop: 512, risk_at_stop_r: 0.09, r_multiple_now: -0.36 },
+  risk_inputs: { status: 'OPEN', entry_charges: 40.2, partial_exit_charges: 39.95, current_stop: 196, stop_source: 'MIA_RULE' },
+};
+// risk-day (T-400 daily_budget.compute shape): UNAVAILABLE because T3 has no stop; the leg with a stop is known.
+const RISK_DAY_NO_STOP = {
+  enforcement: 'ADVISORY', blocking: false, one_r: ONE_R, daily_limit_r: 3, daily_budget: 18000, realised_net: null, open_risk: null, used: null, used_pct: null,
+  legs: [{ name: 'NIFTY 13th w OCT 25200 CE', pnl_at_stop: -1695.0, reason: null }, { name: 'NIFTY 13th w OCT 25100 PE', pnl_at_stop: null, reason: 'no stop set on NIFTY 13th w OCT 25100 PE' }],
+  unavailable: { used: 'no stop set on NIFTY 13th w OCT 25100 PE' },
+};
+const RISK_DAY_OK = { ...RISK_DAY_NO_STOP, realised_net: -331.96, open_risk: 1794, used: 2125.96, used_pct: 11.8, remaining: 15874.04, unavailable: {},
+  legs: [{ name: 'A', pnl_at_stop: -1794 }] };
+const DAY = { realised: -211.25, closed_gross: -211.25, costs: 120.71, unrealised: 356.75, open_legs: 3, entries_today: 5, minutes_since_last_loss: 113 };
+
+describe('config is read from MIA, not hard-coded', () => {
+  it('plan exit, reminder, MIS square-off, entry window and the NSE holiday calendar', () => {
+    expect(config.facts.planExit).toBe('15:15');
+    expect(config.facts.planExitReminderMin).toBe(20);
+    expect(config.facts.misFo).toBe('15:26');
+    expect(config.facts.marketOpen).toBe('09:15');
+    expect(config.facts.openingMinutes).toBe(15);
+    expect(config.facts.lastEntry).toBe('14:45');
+    expect(config.facts.indices).toContain('NIFTY');
+    expect(config.calendar.holidays).toContain('2026-10-02');
+  });
+});
+
+describe('trade R and R (acct) are always labelled apart', () => {
+  it('formats both with their own label; a bare R never appears', () => {
+    expect(fmtTradeR(1.9)).toBe('+1.90 trade R');
+    expect(fmtTradeR(-1.36)).toBe('−1.36 trade R');
+    expect(fmtTradeR(null)).toBe('trade R UNKNOWN');
+    expect(fmtAcctR(0.11)).toBe('0.11 R (acct)');
+    expect(fmtAcctR(1078.91 / ONE_R, { signed: true })).toBe('+0.18 R (acct)');
+  });
+  it('a closed trade file shows net trade R from the Tracker and R (acct) from today\'s 1R, never mixed', () => {
+    const html = text(renderToStaticMarkup(<TradeFile row={{ id: 'C1', kind: 'closed', p: C1 }} ctx={ctxFor()} />));
+    expect(html).toMatch(/\+2\.01 trade R \/ \+1\.90 trade R/);
+    expect(html).toMatch(/\+0\.18 R \(acct\)/);
+    expect(html).not.toMatch(/\d R net\b/);
+    expect(html).not.toMatch(/[+−-]?\d+\.\d{2}R\b/);   // the old "+1.90R" form
+    // charges in R (acct) for a trade closed today: 61.84 / 6000 = 0.01
+    expect(html).toMatch(/= 0\.01 R \(acct\)/);
+  });
+  it('an earlier day has no stored 1R: R (acct) is UNAVAILABLE with its ticket, trade R still shows', () => {
+    const old = { ...C1, entry_at: at('10:02:00', '2026-10-06'), exit_at: at('10:40:00', '2026-10-06') };
+    const html = text(renderToStaticMarkup(<TradeFile row={{ id: 'C1', kind: 'closed', p: old }} ctx={ctxFor()} />));
+    expect(html).toMatch(/UNAVAILABLE: the 1R of that day is not stored \(backend ticket T-391\.BE5\)/);
+    expect(html).toMatch(/\+1\.90 trade R/);
+  });
+});
+
+describe('trade R is measured from the stop recorded at entry, also after a stop move', () => {
+  it('open leg: your first stop 108 is the denominator; the move to 104 is a fact', () => {
+    expect(entryStopOf(T2)).toMatchObject({ stop: 108, source: 'USER' });
+    // a level 10.20 pts above the entry is +1.00 trade R against the entry stop (it would be 0.71 against the moved stop)
+    expect(levelMeasure(128.4, T2).tradeR).toBeCloseTo(1.0, 6);
+    const html = text(renderToStaticMarkup(<TradeFile row={{ id: 'T2', kind: 'open', p: T2 }} ctx={ctxFor()} />));
+    expect(html).toMatch(/Stop recorded at entry \(trade R uses this\) 108\.00 · your stop · 11:13/);
+    expect(html).toMatch(/Current stop 104\.00 · your stop/);
+    expect(html).toMatch(/Stop moved 108\.00 → 104\.00 at 11:30 \(you\); trade R stays measured from the stop recorded at entry/);
+    expect(html).toMatch(/Now \+1\.31 trade R/);
+  });
+  it('the MIA rule stop at entry is preferred over yours; a closed leg uses the Tracker\'s stop', () => {
+    expect(entryStopOf({ ...T2, levels: { status: 'AVAILABLE', stop: 110, targets: [] } })).toMatchObject({ stop: 110, source: 'MIA_RULE' });
+    expect(entryStopOf({ ...C1, stop: 108, stop_source: 'USER_AT_ENTRY', user_plan: { initial_set_at: at('10:05:00') } })).toMatchObject({ stop: 108, source: 'USER' });
+  });
+  it('MIA rule levels are kept for an unlinked trade, or UNAVAILABLE with the reason', () => {
+    expect(ruleLevels(T2)).toMatchObject({ available: false, reason: 'Orchestrator levels unreachable (ConnectError)' });
+    const lv = ruleLevels(E1);
+    expect(lv.available).toBe(true);
+    expect(lv.rows[0]).toMatchObject({ key: 'stop', value: 196, pts: -14, perLot: -420, tradeR: -1 });
+    expect(lv.rows[1].tradeR).toBeCloseTo(2, 6);
+  });
+});
+
+describe('partial exits', () => {
+  it('held 1 of 2 lots · realised net (gross − partial-exit charges from the Tracker) · open gross', () => {
+    const pe = partialExit(E1);
+    expect(pe).toMatchObject({ held: 1, most: 2, realisedGross: 420, charges: 39.95, openGross: -150 });
+    expect(pe.realisedNet).toBeCloseTo(380.05, 6);
+    expect(pe.text).toBe('held 1 of 2 lots · realised +₹380.05 net · open −₹150.00 gross');
+    expect(partialExit(T2)).toBeNull();
+  });
+  it('unknown partial-exit charges never give a net', () => {
+    const pe = partialExit({ ...E1, risk_inputs: { partial_exit_charges: null } });
+    expect(pe.realisedNet).toBeNull();
+    expect(pe.text).toMatch(/realised \+₹420\.00 gross \(exit charges UNKNOWN\)/);
+  });
+  it('the strip realised figure includes partial exits (risk-day realised_net)', () => {
+    const s = stripFigures({ day: DAY, riskDay: RISK_DAY_OK, phone: false, now: NOW });
+    expect(s.realised).toMatchObject({ value: -331.96, sub: 'net · incl. partial exits · risk-day' });
+  });
+});
+
+describe('daily budget and the loss if every stop fills (risk-day, T-400)', () => {
+  it('a missing stop makes it UNAVAILABLE, names the position, shows the known floor and says no stop alert can fire', () => {
+    const r = stopRisk({ riskDay: RISK_DAY_NO_STOP });
+    expect(r.state).toBe('unavailable');
+    expect(r.value).toBeNull();
+    expect(r.text).toBe('UNAVAILABLE: no stop set on NIFTY 13th w OCT 25100 PE');
+    expect(r.floorText).toBe('at least ₹1,695.00 from entry on the legs with a stop');
+    expect(r.noAlert).toMatch(/no stop alert can fire/);
+    expect(budgetLine(RISK_DAY_NO_STOP)).toBe('Daily budget ADVISORY ₹18,000.00: used UNAVAILABLE (no stop set on NIFTY 13th w OCT 25100 PE)');
+  });
+  it('known: the open risk from entry in ₹ and R (acct), used % advisory', () => {
+    expect(stopRisk({ riskDay: RISK_DAY_OK })).toMatchObject({ state: 'ok', value: 1794, text: '₹1,794.00 = 0.30 R (acct)' });
+    expect(budgetLine(RISK_DAY_OK)).toMatch(/used 11\.8 % .* information only, nothing is blocked/);
+  });
+  it('risk-day unreadable is UNAVAILABLE, never 0; the phone shows it on the PC only', () => {
+    expect(stopRisk({ riskDay: null, riskDayError: 'HTTP 502' }).text).toBe('UNAVAILABLE: risk-day HTTP 502');
+    expect(stopRisk({ riskDay: RISK_DAY_OK, phone: true })).toMatchObject({ state: 'pc-only', value: null });
+  });
+});
+
+describe('stops, time and the closed-trade review', () => {
+  it('stop reached: points, ₹, trade R, since, qty to exit and the limit-order note', () => {
+    const p = { ...T2, ltp: 102.4, quantity: 30, risk_now: { ...T2.risk_now, stop: 104, r_multiple_now: -1.07 },
+      events: [{ type: 'STOP_HIT', at: at('11:41:00'), price: 103.9 }] };
+    expect(stopReachedText(stopReached(p))).toBe('past the stop 1.60 pts · ₹48.00 · −1.07 trade R · since 11:41 · qty to exit 30 · exit is a limit order (no SL-M on options)');
+    expect(rowChip({ kind: 'open', p }, ctxFor()).word).toBe('STOP REACHED');
+  });
+  it('15:15 TIME EXIT is critical; the MIS square-off shows for MIS only; F&O close from the payload', () => {
+    const mis = timeState(T3, ist('15:20:00'), config);
+    expect(mis).toMatchObject({ tier: 'critical', word: 'TIME EXIT' });
+    expect(mis.line).toBe('plan exit 15:15 · Zerodha MIS square-off 15:26 (MIS only) · F&O close 15:40');
+    const nrml = timeState(T2, ist('15:00:00'), config);
+    expect(nrml).toMatchObject({ tier: 'action', word: 'PLAN EXIT IN 15 MIN' });
+    expect(nrml.line).not.toMatch(/MIS square-off 15:26/);
+    expect(timeState(T2, ist('11:00:00'), config).tier).toBeNull();
+  });
+  it('review: the slip past the stop is broken with its cost; a clean trade says Nothing broken', () => {
+    const bad = closedReview(C2, { config, oneR: ONE_R, now: NOW });
+    expect(bad.broken.map(c => c.id)).toEqual(['exitStop']);
+    expect(bad.learn).toMatch(/Exit past the stop cost ₹312\.00 \(0\.30 trade R\)/);
+    const good = closedReview(C1, { config, oneR: ONE_R, now: NOW });
+    expect(good.broken).toEqual([]);
+    expect(good.learn).toBe('Nothing broken.');
+    expect(good.checks.find(c => c.id === 'chase').status).toBe('UNAVAILABLE');   // needs the alert link (T-391.3)
+    const late = closedReview({ ...C1, exit_at: at('15:22:00'), entry_at: at('09:20:00') }, { config, now: NOW });
+    expect(late.broken.map(c => c.id).sort()).toEqual(['plan', 'window']);
+  });
+  it('rule adherence and trade-R buckets count only measured trades', () => {
+    const rows = ruleAdherence([C1, C2], { config, now: NOW });
+    expect(rows.find(r => r.id === 'exitStop')).toMatchObject({ kept: 1, n: 2 });
+    expect(rows.find(r => r.id === 'chase')).toMatchObject({ n: 0, unavailable: 2 });
+    expect(rows.find(r => r.id === 'window')).toMatchObject({ label: 'Entry inside the entry window', kept: 2, n: 2 });
+    const b = rBuckets([C1, C2, { ...C1, id: 'X', r_net: null }]);
+    expect(b.rows.map(r => r.n)).toEqual([1, 0, 0, 1, 0]);
+    expect(b.unknown).toBe(1);
+  });
+});
+
+describe('calendar from market_calendar.json', () => {
+  it('1 Oct 2026 is a Thursday, 2 Oct an NSE holiday, 3 Oct a Saturday; P&L there is flagged, not drawn', () => {
+    const weeks = tradingMonth('2026-10', config.calendar.holidays, [{ date: '2026-10-01', net_pnl: 500, n_trades: 1 }, { date: '2026-10-03', net_pnl: 100, n_trades: 1 }]);
+    expect(weeks[0].slice(0, 3)).toEqual([null, null, null]);
+    expect(weeks[0][3]).toMatchObject({ date: '2026-10-01', kind: 'trading', net: 500 });
+    expect(weeks[0][4]).toMatchObject({ date: '2026-10-02', kind: 'holiday' });
+    expect(weeks[0][5]).toMatchObject({ date: '2026-10-03', kind: 'weekend', conflict: true });
+  });
+});
+
+describe('the switch: the current page stays the default', () => {
+  const store = () => { const m = new Map(); return { getItem: k => m.get(k) ?? null, setItem: (k, v) => m.set(k, v), m }; };
+  it('?pt=v2 turns it on and is remembered; ?pt=v1 returns; no query reads the remembered choice', () => {
+    expect(queryChoice(['v2'])).toBe('v2');
+    expect(queryChoice('x')).toBeNull();
+    const s = store();
+    expect(pickPtMode(null, s)).toBe('v1');
+    expect(pickPtMode('v2', s)).toBe('v2');
+    expect(s.m.get(PT_KEY)).toBe('v2');
+    expect(pickPtMode(null, s)).toBe('v2');
+    expect(pickPtMode('v1', s)).toBe('v1');
+    expect(pickPtMode(null, s)).toBe('v1');
+  });
+  it('a throwing localStorage falls back to the current page', () => {
+    const bad = { getItem: () => { throw new Error('denied'); }, setItem: () => { throw new Error('denied'); } };
+    expect(pickPtMode(null, bad)).toBe('v1');
+    expect(pickPtMode('v2', bad)).toBe('v2');
+    expect(readLearn(bad)).toBe(false);
+    expect(() => writeLearn(true, bad)).not.toThrow();
+    const s = store();
+    writeLearn(true, s);
+    expect(s.m.get(LEARN_KEY)).toBe('on');
+  });
+  it('renders nothing until the choice is known, the current page for v1 and v2 read-only until the PC is confirmed', () => {
+    expect(renderToStaticMarkup(<PersonalTradesSwitch query={null} config={config} />)).toBe('');
+    expect(text(renderToStaticMarkup(<PersonalTradesSwitch query="v1" config={config} />))).toMatch(/Try the new Personal trades layout/);
+    const v2 = renderToStaticMarkup(<PersonalTradesSwitch query="v2" config={config} />);
+    expect(v2).toMatch(/data-testid="pt-v2"/);
+    expect(v2).toMatch(/data-phone="true"/);
+  });
+});
+
+describe('charts open on demand only', () => {
+  const ANALYTICS = {
+    period: { name: 'month', from: '2026-10-01', to: '2026-10-08' }, coverage: { trades: 2, sessions: 1 },
+    overview: { net_pnl: { value: -331.96, n: 2 }, win_rate: { value: null, n: 2, reason: 'LOW_SAMPLE', min_n: 20 }, max_drawdown: { value: -1410.87, n: 2 } },
+    equity: [{ id: 'C2', at: at('09:52:00'), date: D, equity: -1410.87, drawdown: -1410.87 }, { id: 'C1', at: at('10:40:00'), date: D, equity: -331.96, drawdown: -1410.87 }],
+    calendar: [{ date: D, net_pnl: -331.96, n_trades: 2, n_unknown: 0 }], behaviour: [], fixes: [], limitations: ['x'],
+  };
+  it('no chart path is ever read and analytics loads only on the Performance view', () => {
+    expect(Object.values(READ_PATHS).join(' ')).not.toMatch(/chart|candle|history|ohlc/i);
+    expect(readPlan({ view: 'trades', phone: false })).toEqual({ positions: true, trades: true, analytics: false, riskDay: true });
+    expect(readPlan({ view: 'performance', phone: true }).riskDay).toBe(false);
+  });
+  it('the loaders fetch only the Tracker positions and risk-day', async () => {
+    const urls = [];
+    vi.stubGlobal('fetch', vi.fn(async url => { urls.push(String(url)); return { ok: true, status: 200, json: async () => ({ items: [] }) }; }));
+    await loadPositionsAll();
+    await loadRiskDay();
+    expect(urls).toHaveLength(2);
+    expect(urls[0]).toMatch(/\/api\/tracker\/personal\/positions\?status=all$/);
+    expect(urls[1]).toMatch(/\/api\/orchestrator\/risk-day$/);
+    expect(urls.join(' ')).not.toMatch(/chart|candle|history/i);
+  });
+  afterEach(() => vi.unstubAllGlobals());
+  it('Performance shows tables and an "Open chart" button; the SVG appears only once opened', () => {
+    const closed = renderToStaticMarkup(<PerformanceV2 data={ANALYTICS} period="month" trades={[C1, C2]} oneR={ONE_R} holidays={config.calendar.holidays} ctx={ctxFor()} />);
+    expect(closed).not.toMatch(/<svg/);
+    expect(text(closed)).toMatch(/Open chart/);
+    expect(closed).toMatch(/data-testid="equity-table"/);
+    expect(text(closed)).toMatch(/−0\.24 R \(acct\)/);   // drawdown −1,410.87 / 6,000 at today's 1R
+    const open = renderToStaticMarkup(<PerformanceV2 data={ANALYTICS} period="month" trades={[C1, C2]} oneR={ONE_R} holidays={config.calendar.holidays} ctx={ctxFor()} initialCharts={{ equity: true, buckets: true }} />);
+    expect((open.match(/<svg/g) || []).length).toBe(2);
+    const phone = renderToStaticMarkup(<PerformanceV2 data={ANALYTICS} period="month" trades={[C1]} holidays={config.calendar.holidays} ctx={ctxFor()} initialCharts={{ equity: true }} noCharts />);
+    expect(phone).not.toMatch(/<svg/);
+    expect(text(phone)).not.toMatch(/Open chart/);
+  });
+  it('the trade file draws no chart: "Open chart (F)" is a link to the Live chart page', () => {
+    const html = renderToStaticMarkup(<TradeFile row={{ id: 'T2', kind: 'open', p: T2 }} ctx={ctxFor()} />);
+    expect(html).not.toMatch(/<svg|<img|<canvas/);
+    expect(html).toMatch(/href="\/chart\?symbol=NIFTY"/);
+  });
+});
+
+describe('the page: phone read-only, strip, lanes', () => {
+  const positions = { as_of: at('11:44:58'), sync: { last_sync_at: at('11:44:56') }, day: DAY, items: [T2, T3] };
+  const lanes = buildLanes({ positions, trades: { items: [C1, C2] }, now: NOW });
+  const base = {
+    lanes, range: { from: '2026-09-08', to: D }, selectedId: 'T3', view: 'trades', learn: false, viewed: new Set(), errors: {},
+    budget: budgetLine(RISK_DAY_NO_STOP),
+  };
+  it('lanes: open now, closed today (newest first)', () => {
+    expect(lanes.open.map(r => r.id)).toEqual(['T2', 'T3']);
+    expect(lanes.closedToday.map(r => r.id)).toEqual(['C1', 'C2']);
+  });
+  it('PC: strip UNAVAILABLE with the named position, Sync now and Set my stop render', () => {
+    const strip = stripFigures({ day: DAY, riskDay: RISK_DAY_NO_STOP, sync: positions.sync, phone: false, now: NOW, staleSeconds: 30 });
+    const html = renderToStaticMarkup(<PersonalTradesView {...base} strip={strip} phone={false} ctx={ctxFor({ strip })} />);
+    const t = text(html);
+    expect(html).toMatch(/data-testid="strip-risk" data-state="unavailable"/);
+    expect(t).toMatch(/no stop set on NIFTY 13th w OCT 25100 PE · at least ₹1,695\.00 from entry/);
+    expect(t).toMatch(/Daily budget ADVISORY ₹18,000\.00: used UNAVAILABLE/);
+    expect(t).toMatch(/Open P&L \+₹356\.75 3 open · gross · Kite 4 s/);
+    expect(t).toMatch(/Trades today 5 count only/);
+    expect(t).toMatch(/Reconcile: UNAVAILABLE/);
+    expect(t).toMatch(/Sync now/);
+    expect(html).toMatch(/data-testid="set-stop"/);
+    expect(t).toMatch(/NO STOP/);
+    expect(t).toMatch(/MIS/);
+    expect(t).not.toMatch(/limit 5|Per-trade budget/);
+  });
+  it('phone: read-only, no write control, Copy allowed, no chart link', () => {
+    const strip = stripFigures({ day: DAY, riskDay: null, sync: positions.sync, phone: true, now: NOW });
+    const html = renderToStaticMarkup(<PersonalTradesView {...base} budget={budgetLine(null, { phone: true })} strip={strip} phone ctx={ctxFor({ phone: true, strip })} />);
+    const t = text(html);
+    expect(html).toMatch(/data-phone="true"/);
+    expect(t).toMatch(/Read-only \(LAN\)/);
+    expect(html).not.toMatch(/<form|type="number"|type="file"/);
+    expect(t).not.toMatch(/Sync now/);
+    expect(t).toMatch(/Set my stop is done on the PC/);
+    expect(html).toMatch(/aria-label="Copy Kite symbol NIFTY26O1325100PE"/);
+    expect(html).not.toMatch(/\/chart\?symbol=/);
+    expect(t).toMatch(/Loss if every stop fills PC only/);
+    expect(t).toMatch(/Realised today −₹211\.25 gross · incl\. partial exits · Tracker day/);
+  });
+  it('every backend gap is listed with a ticket', () => {
+    expect(BACKEND_TICKETS.map(t => t.id)).toEqual(['T-391.3', 'T-391.BE1', 'T-391.BE2', 'T-391.BE3', 'T-391.BE4', 'T-391.BE5', 'T-391.BE6']);
+  });
+});

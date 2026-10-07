@@ -3,6 +3,7 @@ import {
   DASH, computeTotals, contractParts, defaultRange, directionOf, displayNameOf, distance, fmtHold, fmtPrice, fmtRupees,
   formatStrike, getPersonalPositions, getPersonalTrades, importTradebook, kiteDisplayName, kiteExpiryLabel, ladder, levelRows,
   ordinal, parseTradingsymbol, sortedEvents, statusTone, syncPersonal, verdictOf, sizingOf, entriesLine, dayLine, eventLabel,
+  closedRMultiple, dayBudgetLine, disciplineLine, fmtInR, fmtRMultiple, oneRLine, rMultipleNowLine, riskNowLine, sizingChip, timeFactsLines,
 } from '../lib/personal-trades';
 
 const json = (body, status = 200) => ({ ok: status >= 200 && status < 300, status, json: async () => body });
@@ -216,9 +217,20 @@ describe('server verdict, sizing and day summary (no client-side advice)', () =>
     expect(verdictOf({ levels: { stop: 42 }, ltp: 50 })).toBeNull();   // nothing is computed here
   });
   it('exposes sizing as information with a dash for unknowns', () => {
-    const s = sizingOf({ sizing: { budget: 1500, risk_at_stop: 6300, one_lot_risk: 3150, lots_that_fit: 0, flag: 'SKIP_SIZE', text: 'skip: one lot exceeds the budget' } });
-    expect(s).toMatchObject({ budget: 1500, lotsThatFit: 0, flag: 'SKIP_SIZE' });
+    // T-400: budget is 1R (Kite start-of-day cash x risk_pct); SIMULATED figures, design example 3 (1R 3,000).
+    const s = sizingOf({ sizing: { budget: 3000, budget_label: '1R (Kite start-of-day cash x your risk_pct)', risk_at_stop: 6300,
+      one_lot_risk: 3150, lots_that_fit: 0, flag: 'SKIP_SIZE', text: 'skip: one lot is above 1R', reason: null } });
+    expect(s).toMatchObject({ budget: 3000, lotsThatFit: 0, flag: 'SKIP_SIZE', text: 'skip: one lot is above 1R' });
+    expect(oneRLine(s)).toBe('1R ₹3,000.00 · lots that fit 0');
+    expect(sizingChip({ sizing: { budget: 3000, lots_that_fit: 1 } })).toMatchObject({ label: 'OK', title: 'within 1R' });
     expect(sizingOf({})).toBeNull();
+  });
+  it('says "1R unavailable" when the Tracker has no 1R, never a number', () => {
+    const s = sizingOf({ sizing: { budget: null, risk_at_stop: 1653.89, lots_that_fit: null, flag: null, text: null, reason: '1R unavailable' } });
+    expect(oneRLine(s)).toBe('1R unavailable');
+    expect(oneRLine(sizingOf({ sizing: { budget: null, reason: 'Kite margins not read today' } }))).toBe('1R unavailable (Kite margins not read today)');
+    expect(oneRLine(null)).toBe('1R unavailable');
+    expect(sizingChip({ sizing: { budget: null, reason: '1R unavailable' } }).title).toBe('1R unavailable');
   });
   it('shows entries against the limit as information', () => {
     expect(entriesLine({ entries_today: 7, entries_limit: 2 })).toBe('7 entries today (limit 2)');
@@ -232,5 +244,66 @@ describe('server verdict, sizing and day summary (no client-side advice)', () =>
     expect(eventLabel({ type: 'STOP_HIT' })).toBe('Stop hit');
     expect(eventLabel({ type: 'PERSONAL_OPENED' })).toBe('Personal opened');   // FT-40: no raw enum names
     expect(eventLabel({})).toBe(DASH);
+  });
+});
+
+// T-400 design 9.2 (SIMULATED figures, design example 3: 1R ₹3,000, daily budget ₹9,000). The client renders the
+// Tracker's fields and computes nothing; "R" alone is 1R, "R-multiple" is of the trade's own risk.
+const OPEN_93 = {
+  ltp: 121.5,
+  risk_now: { stop: 96, stop_source: 'MIA_RULE', risk_at_stop: 1653.89, risk_at_stop_r: 0.55, exit_charges: 41.2, exit_slippage: 32.5,
+    entry_charges: 40.69, r_multiple_now: 0.06, r_multiple_basis: "the trade's own risk from the stop recorded at entry", reason: null, text: null },
+  time_facts: { plan_exit_at: '2026-10-08T09:45:00Z', minutes_to_plan_exit: 70.4, mis_square_off_at: '15:26', minutes_to_mis_square_off: 81,
+    mis_applies: true, mis_note: null },
+};
+const DAY_93 = { entries_today: 3, minutes_since_last_loss: 12.4, last_loss_closed_at: '2026-10-08T08:23:00Z',
+  budget: { daily_budget: 9000, realised_net: -2399.65, open_risk: 1653.89, used: 4053.54, remaining: 4946.46, used_pct: 45.0,
+    one_r: 3000, one_r_available: true, daily_budget_pct_of_base: 6.0, unavailable: {} } };
+
+describe('T-400 risk now, time facts and the day budget (design 9.2)', () => {
+  it('formats R (1R units) and R-multiples differently', () => {
+    expect(fmtInR(0.55)).toBe('0.55 R');
+    expect(fmtInR(null)).toBe(DASH);
+    expect(fmtRMultiple(0.06)).toBe('+0.06');
+    expect(fmtRMultiple(-1.2)).toBe('−1.20');
+    expect(fmtRMultiple(undefined)).toBe(DASH);
+  });
+  it('shows risk at the current stop in rupees and R, incl. charges and slippage', () => {
+    const r = riskNowLine(OPEN_93);
+    expect(r.text).toBe('Risk at stop 96.00: ₹1,653.89 = 0.55 R (incl. charges and slippage)');
+    expect(r.unknown).toBe(false);
+    expect(r.title).toContain('exit slippage ₹32.50');
+    expect(rMultipleNowLine(OPEN_93).text).toBe('Now R-multiple +0.06 (LTP 121.50)');
+  });
+  it('says UNKNOWN when there is no stop, never ₹0', () => {
+    const none = { ltp: 121.5, risk_now: { stop: null, risk_at_stop: null, risk_at_stop_r: null, r_multiple_now: null, reason: 'no stop', text: 'UNKNOWN: no stop set' } };
+    expect(riskNowLine(none)).toMatchObject({ text: 'UNKNOWN: no stop set', unknown: true });
+    expect(riskNowLine({})).toMatchObject({ text: 'UNKNOWN: no stop set', unknown: true });
+    expect(rMultipleNowLine(none).text).toBe('Now R-multiple UNKNOWN');
+    const noR = riskNowLine({ risk_now: { ...OPEN_93.risk_now, risk_at_stop_r: null } });
+    expect(noR.text).toBe('Risk at stop 96.00: ₹1,653.89 = R UNKNOWN (1R unavailable) (incl. charges and slippage)');
+  });
+  it('shows plan exit and MIS square-off only when MIS applies; the NRML note otherwise', () => {
+    expect(timeFactsLines(OPEN_93)).toEqual(['Plan exit 15:15 · 70 min', 'MIS square-off 15:26 · 81 min']);
+    const nrml = { time_facts: { ...OPEN_93.time_facts, mis_applies: false,
+      mis_note: 'NRML: not auto squared off by Zerodha; an open position carries overnight (D-001)' } };
+    expect(timeFactsLines(nrml)).toEqual(['Plan exit 15:15 · 70 min', 'NRML: not auto squared off by Zerodha; an open position carries overnight (D-001)']);
+    expect(timeFactsLines({ time_facts: { plan_exit_at: null, mis_applies: null, mis_square_off_at: '15:26' } })).toEqual([]);
+    expect(timeFactsLines({})).toEqual([]);
+  });
+  it('prints the day header from day.budget and UNAVAILABLE with the first reason', () => {
+    expect(dayBudgetLine(DAY_93)).toBe('Realised net −₹2,399.65 · open risk ₹1,653.89 · daily budget ₹9,000.00, used 45.0 %');
+    expect(dayBudgetLine({ budget: { daily_budget: null, one_r: null, unavailable: { one_r: 'Kite margins not read today', open_risk: 'no stop' } } }))
+      .toBe('Daily budget: UNAVAILABLE (Kite margins not read today)');
+    expect(dayBudgetLine(null)).toBeNull();
+    expect(disciplineLine(DAY_93)).toBe('trade 3 today · last loss closed 12 min ago');
+    expect(disciplineLine({ entries_today: 1, minutes_since_last_loss: null })).toBe('trade 1 today');
+    expect(disciplineLine({})).toBeNull();
+  });
+  it('shows closed R-multiples gross / net and averages the net one', () => {
+    expect(closedRMultiple({ r_gross: 1.25, r_net: 1.1, r_basis: 'the stop recorded at entry' })).toMatchObject({ gross: 1.25, net: 1.1, text: '+1.25 / +1.10' });
+    expect(closedRMultiple({ r_multiple: -1 })).toMatchObject({ gross: null, net: -1, text: '— / −1.00' });
+    expect(closedRMultiple({}).text).toBe(DASH);
+    expect(computeTotals([{ r_net: 1, r_multiple: 5 }, { r_multiple: -0.5 }]).avgR).toBe(0.25);
   });
 });

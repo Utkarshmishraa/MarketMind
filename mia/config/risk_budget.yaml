@@ -1,29 +1,70 @@
-# T-323 capital-based risk budget (docs/designs/T-323-risk-budget.md). INFORMATION ONLY: nothing here is read by the
-# risk gate, the RiskEngine or any approval path. The enforced limits stay in risk.yaml (trading.max_risk_per_trade_rupees,
-# trading.max_daily_loss_rupees). The page shows both numbers; the effective value is the LOWER of the two.
+# T-400 risk and sizing (design docs/designs/T-400-risk-and-sizing.md, review docs/reviews/2026-10/T-400-risk-review.md).
+# INFORMATION ONLY (D-006): nothing here is read by the risk gate, the RiskEngine, an approval path or an order path.
+# There is NO rupee ceiling: the per-trade and daily test values were removed on 8 Oct 2026 (user: "get them off
+# completely"). 1R = your risk percent x the capital base read from Kite (start-of-day cash, frozen for the day); the
+# daily budget = your daily R x 1R. A missing input makes the figure UNAVAILABLE with a reason: nothing is invented.
 risk_budget:
-  # The user has NOT yet confirmed the risk percent (5 Oct 2026). Until this is true every output is labelled
-  # "proposed, not confirmed". Only the user flips it, after seeing the computed 1R.
-  confirmed_by_user: true   # user decision 6 Oct 2026: use the market-standard 2 percent (the industry maximum)
-  risk_pct: 2.0            # percent of account equity risked per trade = 1R (industry range 0.5-2)
-  risk_pct_min: 0.5
-  risk_pct_max: 2.0
-  # User decision 6 Oct 2026: at most 4 percent of equity DEPLOYED (position notional) per trade; supersedes 15 and the
-  # earlier 20-30 remark. This is a capital cap, NOT a risk percent. Display only.
-  max_capital_per_trade_pct: 4
-  max_capital_per_trade_pct_min: 1
-  max_capital_per_trade_pct_max: 30
-  daily_limit_r: 3        # daily loss limit = this many R (3 x 1R at 1 percent = 3 percent of equity)
-  # Account equity, read-only. No Orchestrator/Athena route exposes Kite funds today, so the default is "unknown".
+  confirmed_by_user: true   # user decision 6 Oct 2026 (risk percent seen and confirmed)
+  # ── your preferences (decided by you; shown as "your setting: X (recommended Y-Z, sources)"; never clamped) ──
+  risk_pct: 2.0                    # percent of the capital base risked per trade = 1R (your setting 6 Oct 2026, R-100)
+  daily_limit_r: 3                 # daily loss budget = this many 1R (your setting); advisory, never blocks (D-006, R-100)
+  max_capital_per_trade_pct: 4     # premium deployed per trade, percent of the base (your decision 6 Oct 2026)
+  # ── recommended ranges (design section 8; source keys are the design's section 2 table) ──
+  recommended:
+    risk_pct:
+      range: [0.5, 1.0]
+      sources: [L2, L3, L5, L7]
+      note: "2 % is a ceiling quoted in a guest article in Tharp's newsletter (L2) and the Turtle rules (L3); with an unproven edge the bet is cut (L5); a 6-loss streak costs 6.2 % at 1 % and 12.1 % at 2 % (L7, design example 7)"
+    daily_limit_r:
+      range: [2, 3]
+      sources: [L13, L7]
+      note: "practitioner convention only (no primary source); L13 calls a daily limit of 1 % of the account common, so the budget is also shown as a percent of the base"
+    daily_budget_pct_of_base:
+      value: 1.0
+      sources: [L13]
+      note: "practitioner (Topstep, 20 Mar 2026): a daily limit of 1 % of the account is called common"
+    max_capital_per_trade_pct:
+      range: null
+      sources: []
+      note: "no published standard; the worst case of a bought option (premium to zero) is shown in R beside it"
+  # ── capital base (design 4.1, review M8) ──
   equity:
-    manual_rupees: 300000  # user decision 6 Oct 2026 (advisor default): reference capital Rs 3 lakh for this strategy; shown as source MANUAL, display only
-    source_url: null       # optional read-only JSON endpoint returning equity | net | availableCash + utilizedMargin
+    # Athena's read-only Kite margins route (T-400.1): loopback only; it refuses LAN / phone requests.
+    source_url: "http://127.0.0.1:8000/broker/kite/margins"
     timeout_seconds: 3
-  # Loss per lot at the TECHNICAL stop plus costs plus slippage (R-083: the stop is never tightened to fit).
+    # Your optional trading-capital figure (renamed from manual_rupees, T-400.2). When set, base = the LOWER of the Kite
+    # base and this figure (never the higher). Whether it stays is open question 2 of the design.
+    trading_capital_cap_rupees: 300000
+    # Review M8: Kite documents opening_balance only as "Opening balance at the day start" (kite.trade/docs/connect/v3/user,
+    # read 8 Oct 2026). Whether it INCLUDES pledged collateral is UNVERIFIED until the user compares opening_balance with
+    # cash, collateral and intraday_payin on a morning with no pay-in (live machine). UNVERIFIED and INCLUDED: base =
+    # opening_balance - collateral (conservative). EXCLUDED: base = opening_balance.
+    collateral_in_opening_balance: UNVERIFIED
+  # Loss per lot at the TECHNICAL stop plus costs plus slippage (R-083: the stop is never tightened to fit). Unknown
+  # costs or slippage make the all-in loss UNAVAILABLE (review M3), never gross + 0.
   allowance:
     include_costs: true            # round-trip statutory + brokerage from costs.yaml (option buying)
-    include_slippage: true         # slippage from costs.yaml (fallback pct of premium per side, minimum one tick)
-  # Expectancy sizing, display only.
+    include_slippage: true         # half the live spread per side when quoted, else costs.yaml fallback (labelled)
+  # Expectancy sizing, display only (D-008: never sizes anything).
   expectancy:
     wilson_z: 1.96                 # 95 percent (two-sided Wilson, the same z as the picks board and the baseline helper; committee 6 Oct) lower bound of the hit rate from t1_rate and n
     kelly_fraction: 0.25           # fractional Kelly shown beside full Kelly; 0 whenever the edge is not positive
+  # ── stop distance against volatility and STOP_NEAR (design 5.7 / H1, review M2 and should-fix 7) ──
+  stop_check:
+    # Convention, not fitted: TOO_TIGHT below this many ATRs of the setup's own timeframe; STOP_NEAR within it. Tune
+    # only through T-187 evidence. ATR(14, Wilder) is the average true range of one bar (StockCharts, L8); that a stop
+    # inside it is noise is a convention, not part of the definition.
+    atr_multiple: 1.0
+    # TOO_WIDE (intraday, D-001) when the underlying distance is above this many DAILY ATRs (path a only).
+    daily_atr_multiple: 1.0
+    # The bar timeframe each card family is read on (review M2: every card must carry it; never defaulted to 15m).
+    # A family not listed here and a card that carries no setup_timeframe give stop_check UNAVAILABLE.
+    setup_timeframe_by_family:
+      INTRADAY_BREAKOUT: 5m        # ideas.yaml options.entry_rule last_5m_high; simulate.py reads 5-minute premium bars
+      INTRADAY_BREAKDOWN: 5m       # same
+      ENGINE: 5m                   # signal_engine/rules.py C6: the engine triggers and measures on 5m ATR
+    # Your own positions: the Tracker and the early-exit monitor read 5-minute bars (early_exit.yaml bar_minutes 5).
+    personal_setup_timeframe: 5m
+  # ── correlated / opposite positions (design 5.9) ──
+  exposure:
+    correlation_sessions: 60       # method choice, written in the output; fewer completed sessions -> rho UNAVAILABLE

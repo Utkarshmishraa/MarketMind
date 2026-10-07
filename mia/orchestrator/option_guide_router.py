@@ -17,7 +17,19 @@ from orchestrator import option_guide
 _SYMBOL = re.compile(r"^[A-Z0-9][A-Z0-9&_-]{0,29}$")
 
 
-def build_router(insight_base_url: str | None = None, client_factory=None, cfg: dict | None = None, clock=None) -> APIRouter:
+async def _daily_block() -> dict | None:
+    """The daily budget block (risk_budget_router): 1R available; None when it cannot be computed at all."""
+    try:
+        from orchestrator import risk_budget_router as rbr
+        _, budget = await rbr.current_budget()
+        legs, reason = await rbr.fetch_legs(rbr._state.get("tracker_url"))
+        return rbr.day_block(budget, legs, reason)
+    except Exception:  # noqa: BLE001 - unknown budget: no row can claim FITS
+        return None
+
+
+def build_router(insight_base_url: str | None = None, client_factory=None, cfg: dict | None = None, clock=None,
+                 day_source=_daily_block) -> APIRouter:
     api = APIRouter()
     config = cfg if cfg is not None else option_guide.load_config()
     now_fn = clock or (lambda: datetime.now(timezone.utc))
@@ -35,8 +47,7 @@ def build_router(insight_base_url: str | None = None, client_factory=None, cfg: 
                                     stop: float = Query(..., gt=0), entry: float | None = Query(None, gt=0),
                                     expiry: str | None = Query(None, pattern=r"^\d{4}-\d{2}-\d{2}$"),
                                     exit_minutes: int | None = Query(None, ge=1, le=1440),
-                                    hold_trading_days: int = Query(0, ge=0, le=30),
-                                    realised_loss: float = Query(0.0, ge=0), open_risk: float = Query(0.0, ge=0)):
+                                    hold_trading_days: int = Query(0, ge=0, le=30)):
         symbol = symbol.strip().upper()
         if not _SYMBOL.match(symbol):
             raise HTTPException(422, "Invalid symbol")
@@ -54,9 +65,11 @@ def build_router(insight_base_url: str | None = None, client_factory=None, cfg: 
                     "underlying": symbol, "reason": "INSIGHT_UNREACHABLE_OR_NO_CHAIN"}
         now = now_fn()
         history = option_guide.stored_atm_iv(symbol, now.astimezone(option_guide.IST).date().isoformat(), config)
+        # T-400: the budget is 1R AVAILABLE from the daily budget (Kite start-of-day cash, your tracked trades), computed
+        # here on the server; the old realised_loss / open_risk query values (a clean day by default) are gone.
+        day = await day_source() if day_source is not None else None
         return option_guide.build_guide(chain, symbol=symbol, direction=side, entry=entry, stop=stop, now=now, cfg=config,
                                         expiry_requested=expiry, exit_minutes=exit_minutes,
-                                        hold_trading_days=hold_trading_days, realised_loss=realised_loss,
-                                        open_risk=open_risk, iv_history=history)
+                                        hold_trading_days=hold_trading_days, iv_history=history, day=day)
 
     return api

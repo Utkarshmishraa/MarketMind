@@ -3,10 +3,11 @@
 # before being treated as production thresholds.
 
 # D-006 (user, 6 Oct 2026; T-362): the system creates alerts and tracks the user's trades; how many trades the user
-# takes does not matter to it. The personal limits that used to sit here (Rs 1,500 per trade, Rs 2,500 per day,
-# 5 trades a day, 1 open trade, 2 losses in a row, 30 min cooldown) are NOT gates any more. They moved, as OPTIONAL
-# ADVISORY warnings computed from the user's own tracked trades, to config/guardrails.yaml (default enabled: false).
-# Nothing in this file limits the user's trade count or rupee loss.
+# takes does not matter to it. The personal limits that used to sit here (per-trade and daily rupees, 5 trades a day,
+# 1 open trade, 2 losses in a row, 30 min cooldown) are NOT gates any more. T-400 (8 Oct 2026): the per-trade and
+# daily rupee test values are removed completely; 1R and the daily budget are computed from Kite start-of-day cash
+# (config/risk_budget.yaml). The trades-per-day and cooldown warnings stay OPTIONAL and ADVISORY in
+# config/guardrails.yaml (default enabled: false). Nothing in this file limits the user's trade count or rupee loss.
 
 entry:
   min_risk_reward: 1.5           # UNVALIDATED — minimum 1.5:1 RR (reward to T1 / risk to the stop; a ratio)
@@ -112,7 +113,10 @@ backtest_gate:
   min_expectancy_rupees: 0                   # per lot after costs, development
   min_expectancy_ci_low_rupees: 0            # lower end of the session-clustered bootstrap interval
   min_stressed_expectancy_rupees: 0          # expectancy at backtest.yaml gate_cache.cost_stress_multiplier
-  max_drawdown_rupees: 7500                  # 1 lot, development; a backtest statistic (set 5 Oct 2026), not a personal limit
+  # 1 lot, development. T-400 (review M5): the old rupee figure was 3 x the removed daily test value. Re-sourced: the
+  # same T-225 rule (3 daily loss budgets), now from the COMPUTED daily budget (daily R x 1R, Kite start-of-day cash),
+  # resolved when the gate runs. Daily budget unknown -> this check is THRESHOLD_MISSING -> HOLD (fails closed).
+  max_drawdown_daily_budgets: 3
   min_walk_forward_positive_share: 0.5       # share of month folds with positive expectancy
   max_stats_age_sessions: 1                  # 1 = the cache must include the previous session
   layers: {OPTION: "MODELLED|5minute", EQUITY: "EQUITY|15minute"}   # deciding layer per idea kind (design 3.3)

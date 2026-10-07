@@ -129,49 +129,46 @@ def trailing_step(entry: float, initial_stop: float, targets: list[float], param
 
 
 def risk_block(entry: float, stop: float, targets: list[float], quantity: int, lot_size: int, risk: dict,
-               version: str | None) -> dict:
-    """The idea gate's reward:risk and per-trade checks for the whole position; daily state is not personal."""
+               version: str | None, one_r: float | None = None, one_r_reason: str | None = None) -> dict:
+    """The idea gate's reward:risk check for the whole position and the size against 1R (T-400: the guardrail rupee
+    test values are removed; the per-trade figure is the computed 1R, Kite start-of-day cash x your risk_pct)."""
     lots = quantity / lot_size
     subject = {"entry": entry, "stop": stop, "targets": targets, "contract": {"lot_size": lot_size}}
-    gate = {"lots": lots}
     context = {"day_state": None,
                "day_state_reason": "personal trades are not part of MIA's daily risk state (evidence only)"}
-    checks = [risk_gate._run(name, subject, context, risk, gate)
-              for name in ("risk_reward", "per_trade_risk", "daily_loss_remaining")]
-    # T-362 / D-006: the per-trade / daily / trades-per-day numbers are the OPTIONAL advisory personal guardrails
-    # (config/guardrails.yaml, null while off); the removed risk.yaml `trading` block is not read.
+    checks = [risk_gate._run("risk_reward", subject, context, risk, {"lots": lots})]
     from orchestrator import guardrails
     guard = guardrails.load()
-    on = guard.get("enabled") is True
-    per_trade = _num(guard.get("per_trade_loss_rupees")) if on else None
-    daily = _num(guard.get("daily_loss_rupees")) if on else None
-    trading = {"max_trades_per_day": guard.get("trades_per_day") if on else None}
+    trading = {"max_trades_per_day": guard.get("trades_per_day") if guard.get("enabled") is True else None}
     rupees = round(abs(entry - stop) * quantity, 2)
     rr = round(abs(targets[0] - entry) / abs(entry - stop), 2) if targets and entry != stop else None
-    # R-083 (user, 5 Oct: "don't tighten anything for me - it should be all market standard"): the per-trade budget
-    # is SIZING information only. Standard answer = fewer lots, or skip when even one lot exceeds the budget. It never
-    # produces a stop or an exit (docs/reviews/2026-10/05-trading-domain.md decision 3).
+    # R-083 (user, 5 Oct: "don't tighten anything for me - it should be all market standard"): 1R is SIZING
+    # information only. Standard answer = fewer lots, or skip when even one lot is above 1R. It never produces a stop
+    # or an exit (docs/reviews/2026-10/05-trading-domain.md decision 3).
     one_lot = abs(entry - stop) * lot_size
-    fit = None if per_trade is None or one_lot <= 0 else int(per_trade // one_lot)
+    budget = _num(one_r) if _num(one_r) is not None and one_r > 0 else None
+    fit = None if budget is None or one_lot <= 0 else int(budget // one_lot)
     size_flag = None if fit is None else "SKIP_SIZE" if fit < 1 else ("OVER_BUDGET" if lots > fit else None)
-    sizing = {"budget": per_trade, "risk_at_stop": rupees, "one_lot_risk": round(one_lot, 2), "lots_that_fit": fit,
+    sizing = {"budget": budget, "budget_label": "1R (Kite start-of-day cash x your risk_pct)",
+              "budget_reason": None if budget is not None else (one_r_reason or "1R unavailable"),
+              "risk_at_stop": rupees, "one_lot_risk": round(one_lot, 2), "lots_that_fit": fit,
               "size_flag": size_flag,
               "size_text": None if size_flag is None else (
-                  "skip: one lot exceeds the budget" if size_flag == "SKIP_SIZE" else f"over budget: {fit} lots fit")}
+                  "skip: one lot is above 1R" if size_flag == "SKIP_SIZE" else f"over 1R: {fit} lots fit")}
     return {**sizing, "max_trades_per_day": _num(trading.get("max_trades_per_day")),
             "rupees_to_stop": rupees, "rupees_to_stop_per_lot": round(abs(entry - stop) * lot_size, 2),
-            "lots": round(lots, 4), "per_trade_limit": per_trade,
-            "within_limit": None if per_trade is None else rupees <= per_trade,
-            "daily_limit": daily, "within_daily_limit": None if daily is None else rupees <= daily,
+            "lots": round(lots, 4), "one_r": budget,
+            "risk_at_stop_r": round(rupees / budget, 2) if budget else None,
             "reward_risk_t1": rr, "min_reward_risk": _num((risk.get("entry") or {}).get("min_risk_reward")),
             "checks": checks, "config": {"file": "config/risk.yaml", "version": version},
-            "note": "Whole-position rupees (quantity x points). The daily-limit comparison ignores today's realised "
-                    "loss: personal trades are not in MIA's risk-day state."}
+            "note": "Whole-position rupees (quantity x points) to the rule stop, gross; the daily budget (realised "
+                    "net + open risk from your tracked trades) is computed by the Tracker and the Orchestrator."}
 
 
 def compute(req: dict, *, ctx: DailyContext | None, spot: float | None, spot_source: str | None,
             params: dict | None = None, risk: tuple[dict, str | None] | None = None,
-            now: datetime | None = None) -> dict:
+            now: datetime | None = None, one_r: float | None = None, one_r_reason: str | None = None,
+            setup_timeframe: str | None = None) -> dict:
     """Pure: levels for one position from its daily context (ATR) and the underlying spot at entry."""
     now = now or datetime.now(timezone.utc)
     params = params or load_params()
@@ -182,6 +179,8 @@ def compute(req: dict, *, ctx: DailyContext | None, spot: float | None, spot_sou
             "entry_price": norm["entry"], "quantity": norm["quantity"], "lot_size": norm["lot_size"],
             "stop": None, "targets": [], "trailing": None, "underlying_invalidation": None, "method": None,
             "config_version": params.get("config_version"), "risk": None, "reasons": reasons,
+            # T-400 (review M2): the bar timeframe the STOP_NEAR / stop-check ATR is read on (never defaulted to 15m)
+            "setup_timeframe": setup_timeframe,
             "inputs": {"atr": ctx.atr if ctx else None, "atr_session": ctx.session.isoformat() if ctx else None,
                        "spot": spot, "spot_source": spot_source}, "as_of": now.isoformat()}
     if ctx is None or not ctx.atr or ctx.atr <= 0:
@@ -215,7 +214,7 @@ def compute(req: dict, *, ctx: DailyContext | None, spot: float | None, spot_sou
                            + (" on the futures price with the underlying's daily ATR" if norm["kind"] == "FUTURE"
                               else ""))
     base["risk"] = risk_block(entry, base["stop"], targets, norm["quantity"], norm["lot_size"], risk_cfg,
-                              risk_version)
+                              risk_version, one_r, one_r_reason)
     base["risk_config_version"] = risk_version
     base["status"] = "AVAILABLE"
     return base
@@ -302,6 +301,16 @@ async def levels_for(service, req: dict) -> dict:
     except Exception as exc:  # fail closed: UNAVAILABLE, never a guess
         log.warning("personal_levels_gather_failed error=%s", type(exc).__name__)
         ctx, spot, source, notes = None, None, None, [f"inputs unavailable ({type(exc).__name__})"]
-    out = compute(req, ctx=ctx, spot=spot, spot_source=source, now=now)
+    one_r, one_r_reason, timeframe = None, None, None
+    try:   # T-400: 1R from the risk budget (Kite start-of-day cash); unknown stays unknown
+        from orchestrator import risk_budget_router
+        cfg, budget = await risk_budget_router.current_budget(now)
+        one_r = budget.get("one_r")
+        one_r_reason = (budget.get("unavailable") or {}).get("one_r")
+        timeframe = (cfg.get("stop_check") or {}).get("personal_setup_timeframe")
+    except Exception as exc:  # noqa: BLE001
+        one_r_reason = f"risk budget unavailable ({type(exc).__name__})"
+    out = compute(req, ctx=ctx, spot=spot, spot_source=source, now=now, one_r=one_r, one_r_reason=one_r_reason,
+                  setup_timeframe=timeframe)
     out["notes"] = notes
     return out

@@ -127,7 +127,7 @@
 .riskRow { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 4px 8px; margin: 0; padding-top: 4px; border-top: 1px solid var(--border); }
 .riskRow div { display: grid; min-width: 0; }
 .riskRow dt { font-size: 10px; text-transform: uppercase; letter-spacing: .05em; color: var(--muted); white-space: nowrap; }
-.riskRow dd { margin: 0; font-size: 12.5px; font-weight: 600; font-variant-numeric: tabular-nums; color: var(--text); white-space: nowrap; }
+.riskRow dd { margin: 0; font-size: 12.5px; font-weight: 600; font-variant-numeric: tabular-nums; color: var(--text); overflow-wrap: anywhere; }
 .riskRow[data-ok='false'] div:first-child dd, .riskRow[data-ok='false'] div:last-child dd { color: var(--watch-text); }
 /* T-231: phone width (390px): four nowrap labels overlap, use two columns. */
 @media (max-width: 480px) { .riskRow { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
@@ -202,3 +202,10 @@
 .fixTrades { margin: 4px 0; padding-left: 16px; font-size: 12px; }
 .allChecks ul { margin: 4px 0; padding-left: 16px; font-size: 12px; }
 @media (max-width: 520px) { .calGrid { grid-template-columns: repeat(7, minmax(0, 1fr)); } }
+
+/* T-400 design 9.2: risk at the current stop, R-multiple now, time facts; the day budget header. */
+.riskNow { list-style: none; margin: 0; padding: 4px 0 0; display: flex; flex-wrap: wrap; gap: 2px 14px; font-size: 12px; font-variant-numeric: tabular-nums; color: var(--text); }
+.riskNow li { min-width: 0; overflow-wrap: anywhere; }
+.riskNow li[data-unknown] { color: var(--watch-text); font-weight: 600; }
+.dayBudget { margin: 0; font-size: 12px; font-variant-numeric: tabular-nums; color: var(--text); overflow-wrap: anywhere; flex: 1 1 100%; }
+.dayBudget[data-unavailable] { color: var(--watch-text); }

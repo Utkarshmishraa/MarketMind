@@ -95,15 +95,16 @@ describe('3. settings text as label / value rows', () => {
     expect(cssValue(css, '.kvValue', 'white-space', 1366)).toBe('normal');
   });
   it('Rules & limits lists each setting as label / value rows, not a 3-column table', () => {
-    const row = { id: 'limits.x', group: 'limits', label: 'Most you may lose in a day', meaning: 'Blocks new ideas.', unit: 'rupees', range: '> 0',
-      risk_class: 'SAFETY_LIMIT', status: 'VALIDATED', enforcement: 'ENFORCED', enforcement_evidence: 'orchestrator/ideas/risk_gate.py',
-      decided_by: 'USER', how_to_change: 'Ask Claude.', where: 'mia/config/risk.yaml : trading.daily_loss_limit_rupees', value: 2500, display: '2500', origin: 'file' };
+    // T-400: the old rupee limit rows are gone; the 1R row (limits.risk_pct) is the example now.
+    const row = { id: 'limits.risk_pct', group: 'limits', label: 'Risk per trade (1R as a percent of the capital base)', meaning: '1R = this percent x the capital base.', unit: 'percent', range: '> 0',
+      risk_class: 'DISPLAY', status: 'DECISION_PENDING', enforcement: 'ADVISORY', enforcement_evidence: 'orchestrator/risk_budget.py (display only, D-006)',
+      decided_by: 'USER', how_to_change: 'Ask Claude.', where: 'mia/config/risk_budget.yaml : risk_budget.risk_pct', value: 2, display: '2.0', origin: 'file' };
     const html = renderToStaticMarkup(<RulesAndLimitsView data={{ groups: [{ id: 'limits', title: 'Limits', blurb: '', count: 1 }], glance: [], settings: [row],
       changed_since_last_release: [], changed_since_start: [] }} />);
     expect(html).not.toContain('<table');
     for (const label of ['Value now', 'Decided by', 'Read by code', 'Evidence', 'How to change', 'Where']) expect(html).toContain(`>${label}</dt>`);
-    expect(html).toContain('2500 rupees');
-    expect(html).toContain('mia/config/risk.yaml : trading.daily_loss_limit_rupees');
+    expect(html).toContain('2.0 percent');
+    expect(html).toContain('mia/config/risk_budget.yaml : risk_budget.risk_pct');
   });
   it('System Status in Settings uses the label / value rows (no fixed two-column table)', () => {
     const page = read('../app/settings/page.jsx');

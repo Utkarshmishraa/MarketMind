@@ -1,14 +1,24 @@
 // T-231 / R-075: home Wi-Fi access behind a login. Middleware gate, session tokens, Host allow-list, passcode
 // hashing, login rate limit, the LAN gateway's header marking and the Orchestrator proxy mapping.
-import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest';
+import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 import fs from 'node:fs';
 import http from 'node:http';
 import path from 'node:path';
 import { NextRequest } from 'next/server';
 import { middleware } from '../middleware.js';
 import {
-  GATEWAY_HEADER, SESSION_COOKIE, hostRefusal, isProxiedPath, safeNextPath, signSession, verifySession, webAccessConfig,
+  GATEWAY_HEADER, LAN_REFUSAL, SESSION_COOKIE, hostRefusal, isLanDeniedPath, isProxiedPath, lanDenialReason, lanRouteRefusal,
+  safeNextPath, signSession, verifySession, webAccessConfig,
 } from '../lib/web-access.mjs';
+import * as completeRoute from '../app/api/broker/kite/complete/route.js';
+import * as connectRoute from '../app/api/broker/kite/connect/route.js';
+import * as diagnosticsRoute from '../app/api/broker/kite/diagnostics/route.js';
+import * as disconnectRoute from '../app/api/broker/kite/disconnect/route.js';
+import * as loginRoute from '../app/api/broker/kite/login/route.js';
+import * as accountsRoute from '../app/api/broker/accounts/route.js';
+import * as accountRoute from '../app/api/broker/accounts/[id]/route.js';
+import * as importRoute from '../app/api/zerodha/holdings/import/route.js';
+import * as syncRoute from '../app/api/zerodha/holdings/sync/route.js';
 import { allowedOrigins, crossSiteRefusal } from '../lib/cross-site.js';
 import { createLoginLimiter, hashPasscode, passcodeProblem, verifyPasscode } from '../lib/passcode.mjs';
 import { createGateway, upstreamHeaders } from '../scripts/lan-gateway.mjs';
@@ -106,6 +116,25 @@ describe('middleware: home Wi-Fi requests (through the LAN gateway)', () => {
     const token = await signSession(SECRET, { seconds: 3600 });
     expect((await middleware(req('/api/orchestrator/inbox/x/approve', { lan: true, method: 'POST', cookie: token, origin: 'http://evil.example' }))).status).toBe(403);
     expect((await middleware(req('/mia-backend/athena/ws/portfolio', { lan: true, cookie: token, headers: { upgrade: 'websocket' } }))).status).toBe(403);
+  });
+  it('T-400.1 / M6: the Kite margins route is refused from the LAN, even with a valid session', async () => {
+    setAccess(true);
+    const token = await signSession(SECRET, { seconds: 3600 });
+    for (const path of ['/mia-backend/athena/broker/kite/margins', '/mia-backend/athena/broker/kite/margins/',
+      '/mia-backend/athena//broker/kite/margins', '/mia-backend/athena/broker/kite/%6Dargins',
+      '/mia-backend/athena/broker/kite/%256Dargins', '/MIA-BACKEND/athena/broker/kite/MARGINS',
+      '/mia-backend/athena/broker/kite/%E0%A4%A']) {
+      for (const cookie of [token, undefined]) {
+        const res = await middleware(req(path, { lan: true, cookie }));
+        expect(res.status, path).toBe(403);
+        // T-397: an undecodable spelling is refused with its own reason (it cannot be matched to a route).
+        expect((await res.json()).detail).toBe(path.endsWith('%E0%A4%A') ? 'Refused: the address could not be read' : 'Account balances are available on this PC only');
+      }
+    }
+    // Neighbouring routes keep today's behaviour; this PC still reaches the margins route.
+    expect(isNext(await middleware(req('/mia-backend/athena/broker/kite/positions', { lan: true, cookie: token })))).toBe(true);
+    expect(isNext(await middleware(req('/mia-backend/athena/broker/kite/margins-help', { lan: true, cookie: token })))).toBe(true);
+    expect(isNext(await middleware(req('/mia-backend/athena/broker/kite/margins')))).toBe(true);
   });
   it('a same-site write to a proxied service carries the loopback origin and no gateway mark', async () => {
     process.env.MIA_WEB_PHONE_WRITES = 'allow';   // T-290: phone writes are refused by default (tests/phone-readonly.test.js)
@@ -261,5 +290,113 @@ describe('Orchestrator dashboard through :3000', () => {
     expect(orchestratorDashboardUrl({ hostname: LAN, origin: `http://${LAN}:3000` })).toBe(`http://${LAN}:3000/orchestrator-ui`);
     expect(athenaStreamBaseUrl({ hostname: 'localhost', protocol: 'http:' })).toBe('http://localhost:8000');
     expect(athenaStreamBaseUrl({ hostname: LAN, protocol: 'http:' })).toBe('/mia-backend/athena');
+  });
+});
+
+// T-397 must-fix 1: credentials, connection control, account writes, imports, margins and diagnostics are refused for
+// every request marked by the LAN gateway, over HTTP and over HTTPS, with phone writes allowed and a valid session.
+describe('T-397: the server refuses credential and account requests from the LAN (HTTP and HTTPS)', () => {
+  const ANY = [
+    ['GET', '/broker/kite/margins'], ['GET', '/broker/kite/diagnostics'], ['GET', '/broker/kite/login'],
+    ['POST', '/broker/kite/credentials'], ['POST', '/broker/kite/complete'], ['POST', '/broker/kite/connect'],
+    ['POST', '/broker/kite/disconnect'], ['POST', '/broker/kite/ws-start'],
+  ];
+  const WRITES = [
+    ['POST', '/broker/accounts'], ['PUT', '/broker/accounts/acc1/activate'], ['PATCH', '/broker/accounts/acc1'],
+    ['DELETE', '/broker/accounts/acc1'], ['POST', '/zerodha/holdings/import'], ['POST', '/zerodha/holdings/sync'],
+    ['POST', '/zerodha/portfolio/p1/import-csv'],
+  ];
+  const PREFIXES = ['/mia-backend/athena', '/api'];
+  const SCHEMES = ['http', 'https'];
+
+  async function lanCall(method, pathname, proto, token) {
+    return middleware(req(pathname, { lan: true, method, cookie: token, origin: `${proto}://${LAN}:3000`, headers: { 'x-forwarded-proto': proto } }));
+  }
+
+  it('403 for every credential, connection and account route, both prefixes, both schemes, writes allowed, logged in', async () => {
+    process.env.MIA_WEB_PHONE_WRITES = 'allow';   // even with phone writes lifted (the old HTTPS hole)
+    setAccess(true);
+    const token = await signSession(SECRET, { seconds: 3600 });
+    for (const [method, inner] of [...ANY, ...WRITES]) {
+      for (const prefix of PREFIXES) {
+        for (const proto of SCHEMES) {
+          for (const cookie of [token, undefined]) {
+            const res = await lanCall(method, `${prefix}${inner}`, proto, cookie);
+            expect(res.status, `${proto} ${method} ${prefix}${inner}`).toBe(403);
+            expect((await res.json()).detail).toMatch(/this PC only/);
+          }
+        }
+      }
+    }
+  });
+
+  it('also refuses encoded, re-cased and doubled-slash spellings and the Kite callback page', async () => {
+    process.env.MIA_WEB_PHONE_WRITES = 'allow';
+    setAccess(true);
+    const token = await signSession(SECRET, { seconds: 3600 });
+    for (const [method, p] of [['POST', '/MIA-BACKEND/athena/broker/kite/CREDENTIALS'], ['POST', '/mia-backend/athena//broker/kite/%63omplete'],
+      ['GET', '/api/broker/kite/%2564iagnostics'], ['POST', '/api/broker/kite/disconnect/'], ['GET', '/kite-callback'],
+      ['GET', '/kite-callback?request_token=fixture&status=success']]) {
+      for (const proto of SCHEMES) {
+        const res = await lanCall(method, p, proto, token);
+        expect(res.status, `${proto} ${method} ${p}`).toBe(403);
+      }
+    }
+  });
+
+  it('read-only neighbours keep working from the LAN; this PC keeps every route', async () => {
+    process.env.MIA_WEB_PHONE_WRITES = 'allow';
+    setAccess(true);
+    const token = await signSession(SECRET, { seconds: 3600 });
+    for (const p of ['/mia-backend/athena/broker/kite/status', '/mia-backend/athena/broker/accounts', '/api/broker/accounts',
+      '/mia-backend/athena/broker/kite/positions', '/mia-backend/athena/zerodha/holdings/sync']) {
+      expect(isNext(await middleware(req(p, { lan: true, cookie: token }))), p).toBe(true);
+    }
+    for (const [method, inner] of [...ANY, ...WRITES]) {
+      const res = await middleware(req(`/mia-backend/athena${inner}`, { method, origin: 'http://127.0.0.1:3000' }));
+      expect(isNext(res), `PC ${method} ${inner}`).toBe(true);
+    }
+    expect(isNext(await middleware(req('/kite-callback')))).toBe(true);
+  });
+
+  it('lanDenialReason / isLanDeniedPath classify by path and method', () => {
+    expect(lanDenialReason('/mia-backend/athena/broker/kite/margins')).toBe('Account balances are available on this PC only');
+    expect(lanDenialReason('/api/broker/kite/credentials', 'POST')).toBe(LAN_REFUSAL.KITE);
+    expect(lanDenialReason('/api/broker/accounts', 'GET')).toBeNull();
+    expect(lanDenialReason('/api/broker/accounts', 'POST')).toBe(LAN_REFUSAL.ACCOUNTS);
+    expect(lanDenialReason('/api/broker/kite/status')).toBeNull();
+    expect(lanDenialReason('/settings')).toBeNull();
+    expect(isLanDeniedPath('/mia-backend/athena/broker/kite/%E0%A4%A')).toBe(true);
+  });
+
+  it('the route handlers refuse a gateway-marked request themselves (defence in depth) without calling Athena', async () => {
+    const fetchMock = vi.fn();
+    vi.stubGlobal('fetch', fetchMock);
+    try {
+      const mark = (url, init = {}) => new Request(url, { ...init, headers: { [GATEWAY_HEADER]: '1', 'x-forwarded-proto': 'https', 'content-type': 'application/json' } });
+      const base = 'http://127.0.0.1:3000';
+      const calls = [
+        [completeRoute.POST, mark(`${base}/api/broker/kite/complete`, { method: 'POST', body: '{"request_token":"fixture"}' })],
+        [connectRoute.POST, mark(`${base}/api/broker/kite/connect`, { method: 'POST', body: '{}' })],
+        [diagnosticsRoute.GET, mark(`${base}/api/broker/kite/diagnostics`)],
+        [disconnectRoute.POST, mark(`${base}/api/broker/kite/disconnect`, { method: 'POST' })],
+        [loginRoute.GET, mark(`${base}/api/broker/kite/login`)],
+        [accountsRoute.POST, mark(`${base}/api/broker/accounts`, { method: 'POST', body: '{}' })],
+        [importRoute.POST, mark(`${base}/api/zerodha/holdings/import`, { method: 'POST', body: '{}' })],
+        [syncRoute.POST, mark(`${base}/api/zerodha/holdings/sync`, { method: 'POST' })],
+      ];
+      for (const [handler, request] of calls) {
+        const res = await handler(request, { params: { id: 'acc1' } });
+        expect(res.status, request.url).toBe(403);
+      }
+      for (const name of ['PUT', 'PATCH', 'DELETE']) {
+        const res = await accountRoute[name](mark(`${base}/api/broker/accounts/acc1`, { method: name, body: name === 'PATCH' ? '{}' : undefined }), { params: { id: 'acc1' } });
+        expect(res.status, name).toBe(403);
+      }
+      expect(fetchMock).not.toHaveBeenCalled();
+      expect(lanRouteRefusal(new Request(`${base}/api/broker/kite/complete`))).toBeNull();   // this PC: no refusal
+    } finally {
+      vi.unstubAllGlobals();
+    }
   });
 });

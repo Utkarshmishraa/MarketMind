@@ -102,8 +102,7 @@ def test_a_fresh_liquid_valid_index_card_is_approvable_without_override_even_wit
 def test_personal_losses_and_trade_counts_never_block(app, monkeypatch):
     """X1 / Q-004 under D-006: however much the user lost or traded today, alerts are not gated on it."""
     client, store, _ = app
-    monkeypatch.setattr(guardrails, "load", lambda path=None: {"enabled": True, "per_trade_loss_rupees": 1500,
-                                                               "daily_loss_rupees": 2500, "trades_per_day": 5,
+    monkeypatch.setattr(guardrails, "load", lambda path=None: {"enabled": True, "trades_per_day": 5,
                                                                "cooldown_after_loss_minutes": 30})
     seed(store, "x1", entry=100.0, stop=60.0, targets=(140.0, 160.0, 180.0))   # Rs 2,600 one-lot risk
     shown = card(client, "x1")
@@ -283,18 +282,17 @@ def test_risk_engine_has_no_personal_limit_blocks_even_with_a_terrible_day(tmp_p
 
 # ── advisory guardrails (pure) ─────────────────────────────────────────────────────────────────────────────────────────
 def test_guardrails_warn_from_the_users_own_trades_and_never_block():
-    cfg = {"enabled": True, "per_trade_loss_rupees": 1500, "daily_loss_rupees": 2500, "trades_per_day": 5,
-           "cooldown_after_loss_minutes": 30}
+    cfg = {"enabled": True, "trades_per_day": 5, "cooldown_after_loss_minutes": 30,
+           "per_trade_loss_rupees": 999, "daily_loss_rupees": 999}    # T-400: stale rupee keys revive nothing
     now = datetime(2026, 10, 7, 11, 0, tzinfo=IST)
     positions = {"day": {"realised": -2600.0, "entries_today": 5},
                  "items": [{"status": "CLOSED", "realised": -1700.0, "closed_at": "2026-10-07T10:50:00+05:30"},
                            {"status": "CLOSED", "realised": -900.0, "closed_at": "2026-10-07T10:00:00+05:30"}]}
-    out = guardrails.evaluate(cfg, positions, now, card_one_lot_risk=975.0)
+    out = guardrails.evaluate(cfg, positions, now)
     status = {c["name"]: c["status"] for c in out["checks"]}
-    assert status == {"card_risk": "OK", "daily_loss": "WARN", "trades_today": "WARN", "trade_loss": "WARN",
-                      "cooldown": "WARN"}
-    assert out["blocking"] is False and len(out["warnings"]) == 4 and out["enforcement"] == "ADVISORY"
-    unknown = guardrails.evaluate(cfg, None, now, None, "Trade Tracker unreachable")
+    assert status == {"trades_today": "WARN", "cooldown": "WARN"}      # T-400: no rupee rows
+    assert out["blocking"] is False and len(out["warnings"]) == 2 and out["enforcement"] == "ADVISORY"
+    unknown = guardrails.evaluate(cfg, None, now, "Trade Tracker unreachable")
     assert {c["status"] for c in unknown["checks"]} == {"UNKNOWN"}
     assert guardrails.evaluate({"enabled": False}, positions, now)["checks"] == []
     assert guardrails.load()["enabled"] is False      # D-006: committed default is OFF
@@ -361,9 +359,9 @@ def test_a_stale_config_listing_old_personal_checks_cannot_revive_them():
 
 def test_premarket_plan_states_personal_limits_as_advisory_only():
     from orchestrator import premarket_plan
-    off = premarket_plan.risk_block({"trading": {"max_risk_per_trade_rupees": 1500}}, None, {"enabled": False})
-    assert off["max_loss_per_trade_rupees"] is None and "Advisory" not in off["words"]
-    on = premarket_plan.risk_block({}, None, {"enabled": True, "per_trade_loss_rupees": 1500, "daily_loss_rupees": 2500,
+    off = premarket_plan.risk_block({"trading": {"max_risk_per_trade_rupees": 999}}, None, {"enabled": False})
+    assert "max_loss_per_trade_rupees" not in off and "Advisory" not in off["words"]
+    on = premarket_plan.risk_block({}, None, {"enabled": True, "per_trade_loss_rupees": 999, "daily_loss_rupees": 999,
                                               "trades_per_day": 5, "cooldown_after_loss_minutes": 30})
-    assert on["max_loss_per_day_rupees"] == 2500 and on["trades_allowed_per_day"] == 5
+    assert "max_loss_per_day_rupees" not in on and on["trades_allowed_per_day"] == 5 and "Rs 999" not in on["words"]
     assert "never block" in on["words"] and "may risk" not in on["words"] and "Stop for the day" not in on["words"]

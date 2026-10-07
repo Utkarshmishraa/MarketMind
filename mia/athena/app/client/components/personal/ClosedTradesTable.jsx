@@ -1,7 +1,7 @@
 'use client';
 
 import {
-  DASH, LEVELS_LABEL, PERSONAL_LABEL, chargesTitle, computeTotals, outcomeLabel, displayNameOf, fmtDateTime, fmtHold, fmtInt, fmtPct, fmtPrice, fmtR, fmtRupees, isNum, toneOf,
+  DASH, LEVELS_LABEL, PERSONAL_LABEL, chargesTitle, closedRMultiple, computeTotals, outcomeLabel, displayNameOf, fmtDateTime, fmtHold, fmtInt, fmtPct, fmtPrice, fmtRMultiple, fmtRupees, isNum, toneOf,
 } from '@/lib/personal-trades';
 import CopyKiteSymbol from './CopyKiteSymbol';
 import styles from './PersonalTrades.module.css';
@@ -29,7 +29,7 @@ export default function ClosedTradesTable({ items }) {
         <th scope="col" className={styles.num}>Gross</th>
         <th scope="col" className={styles.num} title="Charges from config/costs.yaml: brokerage per executed order, STT, exchange, SEBI, stamp, GST. Hover a value for its breakdown.">Charges</th>
         <th scope="col" className={styles.num}>Net</th>
-        <th scope="col" className={styles.num}>R</th>
+        <th scope="col" className={styles.num} title="R-multiple = a multiple of the trade's own risk (entry to the stop recorded at entry), gross / net of charges. Not 1R.">R-multiple (gross / net)</th>
         <th scope="col" className={styles.num}>Hold</th>
         <th scope="col">Outcome</th>
         <th scope="col" title={LEVELS_LABEL}>MIA levels at entry</th>
@@ -46,7 +46,9 @@ export default function ClosedTradesTable({ items }) {
           <td className={styles.num} data-tone={toneOf(t.gross_pnl)}>{fmtRupees(t.gross_pnl)}</td>
           <td className={styles.num} title={chargesTitle(t.costs)}>{fmtRupees(t.costs?.total ?? null, { signed: false })}</td>
           <td className={styles.num} data-tone={toneOf(t.net_pnl)} title={isNum(t.net_pnl) ? `Net = gross ${fmtRupees(t.gross_pnl)} − charges ${fmtRupees(t.costs?.total, { signed: false })}` : (t.net_pnl_reason || undefined)}>{fmtRupees(t.net_pnl)}</td>
-          <td className={styles.num} data-tone={toneOf(t.r_multiple)}>{fmtR(t.r_multiple)}</td>
+          {(() => { const r = closedRMultiple(t); return <td className={styles.num} data-tone={toneOf(r.net)}
+            title={r.basis ? `R-multiple of ${r.basis}` : undefined}>{r.text}
+            {t.exit_slip?.text ? <small data-testid="exit-slip" title={t.exit_slip.text}>{t.exit_slip.text}</small> : null}</td>; })()}
           <td className={styles.num}>{fmtHold(t.hold_minutes)}</td>
           <td>{(() => { const o = outcomeLabel(t); return o.noStop
             ? <span className={styles.noStop} title={o.title} data-testid="no-stop">{o.label}</span>
@@ -62,7 +64,7 @@ export default function ClosedTradesTable({ items }) {
         <td className={styles.num} data-tone={toneOf(totals.gross)}>{fmtRupees(totals.gross)}</td>
         <td className={styles.num}>{fmtRupees(totals.charges, { signed: false })}</td>
         <td className={styles.num} data-tone={toneOf(totals.net)} title="Σ net of the trades with known charges">{fmtRupees(totals.net)}</td>
-        <td className={styles.num} data-tone={toneOf(totals.avgR)} title="Average R-multiple">{fmtR(totals.avgR)}</td>
+        <td className={styles.num} data-tone={toneOf(totals.avgR)} title="Average net R-multiple (trades with a recorded stop)">{fmtRMultiple(totals.avgR)}</td>
         <td colSpan={3}>Worst: {totals.worst ? `${totals.worst.tradingsymbol ? displayNameOf(totals.worst) : DASH} ${fmtRupees(totals.worst.net_pnl)}` : DASH}</td>
       </tr></tfoot>
     </table>

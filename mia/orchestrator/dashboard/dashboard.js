@@ -623,7 +623,7 @@ window.MIA_POLISH = (function () {
     meter.id = 'risk-meter';
     meter.setAttribute('role', 'group');
     meter.setAttribute('aria-label', "Today's risk used");
-    for (const [id, label] of [['loss', 'Loss'], ['trades', 'Trades']]) {
+    for (const [id, label] of [['loss', 'Day budget'], ['trades', 'Trades']]) {
       const item = el('span', 'rm-item'); item.id = 'rm-' + id; item.dataset.level = 'na';
       const bar = el('i', 'rm-bar'); bar.appendChild(el('b'));
       item.append(el('span', 'rm-label', label), el('span', 'rm-value', '—'), bar);
@@ -634,8 +634,20 @@ window.MIA_POLISH = (function () {
     (providers && providers.parentNode ? providers.parentNode : host).insertBefore(meter, providers && providers.parentNode ? providers : null);
     return meter;
   }
+  // T-400.10: the loss item shows the computed daily budget from GET /api/orchestrator/risk-day (realised net + open risk to
+  // the stops of your tracked trades, all charges). Read at most every 30 s; risk_today.daily_budget_rupees is only the fallback.
+  let day = null, dayAt = 0, dayLoading = false, lastR = null;
+  const fin = v => typeof v === 'number' && Number.isFinite(v);
+  function readDay() {
+    if (dayLoading || Date.now() - dayAt < 30000) return;
+    dayLoading = true;
+    safeFetch(`${API_BASE}/api/orchestrator/risk-day`).then(d => { day = d && typeof d === 'object' ? d : null; }, () => { day = null; })
+      .finally(() => { dayAt = Date.now(); dayLoading = false; try { risk(lastR); } catch { /* the meter is a convenience */ } });
+  }
   function risk(r) {
     if (!mountMeter()) return;
+    lastR = r;
+    readDay();
     const set = (id, value, pct, title) => {
       const item = doc.getElementById('rm-' + id);
       item.dataset.level = level(pct);
@@ -644,13 +656,26 @@ window.MIA_POLISH = (function () {
       item.title = title;
     };
     const have = r && r.available;
-    const lossPct = have && r.daily_loss_rupees != null && r.daily_loss_limit_rupees ? r.daily_loss_rupees / r.daily_loss_limit_rupees * 100 : null;
     const tradePct = have && r.trades_taken != null && r.max_trades_per_day ? r.trades_taken / r.max_trades_per_day * 100 : null;
-    set('loss', lossPct == null ? '—' : `${money(r.daily_loss_rupees)}/${Math.round(r.daily_loss_limit_rupees).toLocaleString('en-IN')} ${Math.round(lossPct)}%`, lossPct,
-      lossPct == null ? "Today's realised loss is unknown: the Trade Tracker's day state has not been read. Unknown is never shown as zero."
-        : 'Realised loss today of MIA-tracked cards against your personal daily loss amount. Advisory only (D-006): nothing is blocked and your own trades are not counted here. Amber from 60%, red from 90%.');
-    set('trades', tradePct == null ? '—' : `${r.trades_taken}/${r.max_trades_per_day}`, tradePct,
-      tradePct == null ? "Today's trade count is unknown: the Trade Tracker's day state has not been read."
+    if (day && fin(day.used) && fin(day.daily_budget) && day.daily_budget > 0) {
+      const pct = fin(day.used_pct) ? day.used_pct : day.used / day.daily_budget * 100;
+      const signed = v => (fin(v) ? `${v < 0 ? '−' : ''}${money(Math.abs(v))}` : 'UNAVAILABLE');
+      set('loss', `${money(day.used)}/${money(day.daily_budget)} ${Math.round(pct)}%`, pct,
+        `Daily loss budget used: realised net ${signed(day.realised_net)} and open risk ${fin(day.open_risk) ? money(day.open_risk) : 'UNAVAILABLE'} to the stops of your tracked trades (all charges), `
+        + `of ${money(day.daily_budget)}${fin(day.daily_limit_r) && fin(day.one_r) ? ` (${day.daily_limit_r} R x 1R ${money(day.one_r)})` : ''}; left ${fin(day.remaining) ? signed(day.remaining) : 'UNAVAILABLE'}. `
+        + 'Advisory only (D-006): nothing is blocked. Amber from 60%, red from 90%.');
+    } else if (day) {
+      set('loss', 'UNAVAILABLE', null, `Daily loss budget UNAVAILABLE: ${Object.values(day.unavailable || {}).join('; ') || 'unknown'}. Unknown is never shown as zero.`);
+    } else if (have && fin(r.daily_loss_rupees) && fin(r.daily_budget_rupees) && r.daily_budget_rupees > 0) {
+      const pct = r.daily_loss_rupees / r.daily_budget_rupees * 100;
+      set('loss', `${money(r.daily_loss_rupees)}/${money(r.daily_budget_rupees)} ${Math.round(pct)}%`, pct,
+        'Realised loss today of MIA-tracked cards against the computed daily budget (the risk-day read failed, so your own trades are not counted here). Advisory only (D-006). Amber from 60%, red from 90%.');
+    } else {
+      set('loss', 'UNAVAILABLE', null, "Daily loss budget UNAVAILABLE: the risk-day read failed and the Trade Tracker's day state is unknown. Unknown is never shown as zero.");
+    }
+    set('trades', tradePct == null ? (have && fin(r.trades_taken) ? `${r.trades_taken}` : 'UNAVAILABLE') : `${r.trades_taken}/${r.max_trades_per_day}`, tradePct,
+      tradePct == null ? (have && fin(r.trades_taken) ? 'MIA idea cards counted today; no advisory trade count is set (config/guardrails.yaml is off).'
+        : "Today's trade count is UNAVAILABLE: the Trade Tracker's day state has not been read.")
         : 'MIA idea cards counted today against your personal trade count. Advisory only (D-006): nothing is blocked and this is not the number of trades you took. Amber from 60%, red from 90%.');
   }
 

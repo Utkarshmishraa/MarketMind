@@ -210,9 +210,11 @@ and the chart endpoints **only when the drawer opens**.
 
 ### 7.1 Two kinds of R, always labelled
 
-- **Account R** = rupees ÷ 1R. Per **T-400** (risk and sizing; pending its independent review), 1R = your setting
+- **Account R** = rupees ÷ 1R. Per **T-400** (risk and sizing; reviewed BUILD WITH CHANGES, M1-M8), 1R = your setting
   `risk_budget.yaml risk_pct` (today 2%, recommended 0.5-1%) × **Kite start-of-day cash** (`/user/margins/equity`
-  `available.opening_balance`, first read at or after 09:00, frozen for the day), not a typed number. The demo assumes
+  `available.opening_balance`, first read at or after 09:00, frozen for the day, through Athena's loopback-only
+  GET /broker/kite/margins; minus collateral until its relation is verified, review M8; capped by
+  `trading_capital_cap_rupees`, the lower wins), not a typed number. The demo assumes
   start-of-day cash Rs 3,00,000, so 1R = **Rs 6,000**, and live cash Rs 2,85,000. Used for sizing, open risk and the
   day figures. Shown as "0.26 R".
 - **Trade R** = result ÷ this trade's own planned risk (entry minus stop), the Tracker's `r_multiple`. Used for

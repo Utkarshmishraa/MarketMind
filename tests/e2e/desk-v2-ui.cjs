@@ -18,12 +18,22 @@ const sleep = ms => new Promise(r => setTimeout(r, ms));
 const T0 = Date.now();   // fixture times are fixed for the run, so immutable keys stay immutable
 const iso = minAgo => new Date(T0 - minAgo * 60000).toISOString();
 const posts = [], requests = [];
-let tick = 0, acks = new Map(), extra = false;
+let slowMonitor = false;
+let tick = 0, acks = new Map(), extra = false, capValue = null, flood = false;
+// T-400 server sizing block (risk_budget.idea_sizing field names), SIMULATED figures
+const sizing = {fit: 'FITS', lots_that_fit: 1, lots_that_fit_by_risk: 4, lots_that_fit_by_cash: 43, lots_that_fit_by_capital: 1, binding: ['capital'],
+  text: 'Lots that fit: 1 (by risk 4 · by cash 43 · by capital 1). Binding: capital.', loss_per_lot_at_stop: 1300, costs_per_lot: 62.7, slippage_per_lot: 70.2,
+  loss_per_lot_all_in: 1432.9, loss_per_lot_all_in_r: 0.24, worst_case_per_lot: 6512.4, worst_case_r: 1.09, break_even_hit_rate_after_costs: 0.4861,
+  break_even_hit_rate_before_costs: 0.4, break_even_target: 't1', one_lot_notional: 6500, one_r_available: 6000, unavailable: {}, notes: []};
+const riskDay = {daily_budget: 18000, daily_limit_r: 3, one_r: 6000, realised_net: -1260.5, open_risk: 1724.28, used: 2984.78, remaining: 15015.22, used_pct: 16.6, unavailable: {}, legs: []};
 const contract = (sym, type, extra = {}) => ({tradingsymbol: sym, option_type: type, lot_size: 65, underlying: 'NIFTY', strike: 25200, instrument_token: 9100, expiry: '2026-10-27', ...extra});
 const qItem = (id, minAgo, over = {}) => ({event_id: id, status: 'PENDING_APPROVAL', category: 'OPTION_IDEA', segment: 'FNO', title: `SIMULATED ${id}`, event_at: iso(minAgo), message: `SIMULATED idea ${id}`,
   payload: {symbol: 'NIFTY', event_type: 'NEW_IDEA', price: 100, idea_id: `i-${id}`, contract: contract(`NIFTY26OCT${id}CE`, 'CE', {display_name: `NIFTY OCT ${id} CE`}), detail: {stop: 80, targets: [130, 150], reasons: ['SIMULATED reason']}},
   risk_gate: {verdict: 'PASS', checks: [{name: 'premium_chase', label: 'Premium chase', status: 'PASS', limit: 10, unit: 'percent'}]},
-  liquidity: {verdict: 'OK', bid: 101, ask: 101.5, as_of: iso(0.05), lot_size: 65, spread_pct: 0.5, volume_lots: 480, oi_lots: 5200, limits: {max_spread_pct: 2.5, min_volume_lots: 50, min_oi_lots: 500}}, ...over});
+  liquidity: {verdict: 'OK', bid: 101, ask: 101.5, as_of: iso(0.05), lot_size: 65, spread_pct: 0.5, volume_lots: 480, oi_lots: 5200, limits: {max_spread_pct: 2.5, min_volume_lots: 50, min_oi_lots: 500}},
+  sizing, risk_day: riskDay, stop_check: {label: 'OK', text: 'Stop 20 pts = 1.20 ATR(15m): OK.'},
+  time_facts: {plan_exit_at: iso(-60), minutes_to_plan_exit: 60, fo_close_at: '15:40', dte_calendar: 14, unavailable: {theta: 'IV unavailable: Greeks not computed'}},
+  exposure: {status: 'NONE', related: []}, ...over});
 const pos = (i, minAgo, over = {}) => ({key: `p${i}`, position_id: `p${i}`, name: `SIMULATED NIFTY 13th w OCT ${25000 + i * 50} CE`, tradingsymbol: `NIFTY26O13${25000 + i * 50}CE`, exchange: 'NFO', kind: 'OPTION', side: 'BUY',
   underlying: 'NIFTY', quantity: 65, lots: 1, lot_size: 65, avg_price: 100, ltp: 110, pnl: 650, stop: 90, current_stop: 90, targets: [130], opened_at: iso(minAgo), instrument_token: 4000 + i,
   quote_age_seconds: 3, quote_stale: false, verdict: {action: 'HOLD', headline: 'Hold (SIMULATED)'}, pnl_basis: 'FILLS_FIFO_V1', source: 'PERSONAL', alerts: [], ...over});
@@ -41,7 +51,7 @@ function monitor() {
     alerts: [{event_id: 'al-crit', event_at: iso(1), event_type: 'STOP_HIT', tier: 'critical', category: 'PERSONAL_TRADE', position_id: 'p3', tradingsymbol: 'NIFTY26O1325150CE', price: 89.5},
       {event_id: 'al-act', event_at: iso(2), event_type: 'TARGET_1_HIT', tier: 'action', category: 'PERSONAL_TRADE', position_id: 'p5', tradingsymbol: 'NIFTY26O1325250CE'}],
     alerts_policy: {enabled: true, group_window_seconds: 300, queue_visible_max: 7, sound_min_gap_seconds: 60, quiet_from: iso(600), quiet_until: iso(590)},
-    alert_stats: {level: 'green', current_window: 2, window_minutes: 10, by_tier: {critical: 1, action: 1, info: 0}},
+    alert_stats: {level: flood ? 'red' : 'green', current_window: flood ? 14 : 2, window_minutes: 10, flood, flood_threshold: 10, by_tier: {critical: 1, action: 1, info: 0}},
     closed_today: {count: 1, basis: 'gross, FIFO from fills', day: {realised: -1200, unrealised: 7800, basis: 'FILLS_FIFO_V1', entries_today: 13},
       items: [{key: 'x1', name: 'SIMULATED NIFTY 13th w OCT 24900 PE', tradingsymbol: 'NIFTY26O1324900PE', closed_at: iso(7), avg_price: 120, exit_price: 101.5, pnl: -1200}]}};
 }
@@ -61,13 +71,35 @@ const server = http.createServer((req, res) => {
   if (p === '/chart-library.js') { res.writeHead(200, {'content-type': 'text/javascript'}); return res.end(fs.readFileSync(LIB)); }
   const m = /^\/([a-z0-9-]+\.(js|css|json))$/.exec(p);
   if (m && fs.existsSync(path.join(DASH, m[1]))) { res.writeHead(200, {'content-type': m[2] === 'js' ? 'text/javascript' : m[2] === 'css' ? 'text/css' : 'application/json'}); return res.end(fs.readFileSync(path.join(DASH, m[1]))); }
+  // a stand-in for the Athena page (localhost:3000/orchestrator framing 127.0.0.1:8001): a cross-site parent with a fixed-size frame
+  if (p === '/__frame') { res.writeHead(200, {'content-type': 'text/html'}); return res.end(`<!doctype html><html><body style="margin:0;background:#222"><h1 style="color:#ccc;font:16px sans-serif;margin:8px">Athena (SIMULATED parent)</h1><iframe id="f" src="${u.searchParams.get('src')}" style="width:1200px;height:640px;border:0" loading="lazy" allow="autoplay"></iframe></body></html>`); }
+  if (p === '/__fixture/slowmon') { slowMonitor = u.searchParams.get('on') === '1'; return json(res, {slowMonitor}); }
   if (p === '/__fixture/extra') { extra = u.searchParams.get('on') === '1'; return json(res, {extra}); }
-  if (p === '/api/orchestrator/monitor') { tick += 1; return json(res, monitor()); }
+  if (p === '/api/orchestrator/monitor') { tick += 1; if (slowMonitor) return setTimeout(() => json(res, monitor()), 2500); return json(res, monitor()); }
   if (p === '/api/orchestrator/picks') return json(res, {picks: [1, 2, 3, 4, 5].map(s => ({slot: s, symbol: `SIMSTK${s}`, side: 'BUY', status: 'WATCHING', trigger: {kind: '20D_HIGH', level: 100 + s}, levels: {entry: 101 + s, stop: 95, targets: [110]}, distance_pct: 0.4 * s}))});
   if (p === '/api/orchestrator/observed-signals') return json(res, {family_status: 'UNPROVEN', counts: {total: 2}, signals: [{signal_id: 'o1', symbol: 'NIFTY', side: 'CE', state: 'RUNNING', triggered_at: iso(40), entry: 25150, stop: 25100, targets: [25200]}]});
   if (p === '/api/orchestrator/premarket-plan') return json(res, {session: 'SIMULATED', as_of: iso(300), backdrop: {indices: {NIFTY: {spot: 25184.3}}, regime: {canonical: 'TREND_UP', confidence: 'MODERATE'}, india_vix: {value: 12.84}}, calendar: {fno_ban: []}, checklist: [], risk: {words: '1R = Rs 6,000 (SIMULATED)'}});
   if (p === '/api/orchestrator/session/mode') return json(res, {mode: 'LIVE', label: 'In session', session: 'ACTIVE', calendar_verified: true, closes_in_seconds: 3 * 3600, schedule});
-  if (p === '/api/orchestrator/risk-budget') return json(res, {one_r: 6000, risk_pct: 2, equity: 300000, effective_per_trade: 6000, max_capital_per_trade_rupees: 12000, max_capital_per_trade_pct: 4, confirmed: true});
+  if (p === '/__fixture/cap') { capValue = u.searchParams.get('v') ? Number(u.searchParams.get('v')) : null; return json(res, {capValue}); }
+  if (p === '/__fixture/flood') { flood = u.searchParams.get('on') === '1'; return json(res, {flood}); }
+  // T-400 payloads (risk_budget.build_budget / daily_budget.compute field names), SIMULATED
+  if (p === '/api/orchestrator/risk-budget') return json(res, {one_r: 6000, risk_pct: 2, equity: 300000, equity_source: 'KITE_START_OF_DAY', equity_as_of: iso(150), live_cash: 285000,
+    daily_limit_r: 3, daily_budget_rupees: 18000, max_capital_per_trade_rupees: 12000, max_capital_per_trade_pct: 4, confirmed: true, enforced: false, unavailable: {}});
+  if (p === '/api/orchestrator/risk-day') return json(res, riskDay);
+  if (p === '/api/orchestrator/ui-prefs/alert-cap') return json(res, {value: capValue, choices: [1, 5, 10, 20]});
+  if (p === '/api/orchestrator/alerts/history') return json(res, {count: 2, by_tier: {critical: 1, action: 1, info: 0}, items: [
+    {event_id: 'al-crit', event_at: iso(1), tier: 'critical', event_type: 'STOP_HIT', tradingsymbol: 'NIFTY26O1325150CE', shown: true, summary: 'SIMULATED stop'},
+    {event_id: 'al-act', event_at: iso(2), tier: 'action', event_type: 'TARGET_1_HIT', tradingsymbol: 'NIFTY26O1325250CE', shown: true, summary: 'SIMULATED target'}]});
+  if (p === '/api/orchestrator/alerts/history/marks') return json(res, {ok: true});
+  if (p === '/api/orchestrator/session-outcomes') return json(res, {session: 'SIMULATED', as_of: iso(0), note: 'SIMULATED fixture', summary: {counts: {triggered: 1, t1_before_stop: 1, entered: 1}, win_rate: 1, net_rupees_1_lot: 900, rupees_known: 1, by_family: {ORB: {t1: 1, stop_first: 0, expired: 0, open: 0}}, by_reason: {}, excluded_from_live: {SIMULATED: 1}},
+    items: [{idea_id: 'oc1', tradingsymbol: 'NIFTY26OCT25100CE', symbol: 'NIFTY', family: 'ORB', entry: 100, stop: 80, targets: [130], outcome: 'T1_BEFORE_STOP', r_multiple: 1.5, net_rupees_1_lot: 900, gross_rupees_1_lot: 950, costs_rupees_1_lot: 50, provenance: 'SIMULATED', entry_at: iso(90)}]});
+  if (p === '/api/orchestrator/replay/ideas/report') return json(res, {sessions: ['2026-10-05'], symbols_with_data: 3, new_ideas_per_session: {'2026-10-05': 4}, outcomes: {T1: 2}, reference_comparison: [{reproduced: true}], validation: {}});
+  if (p === '/api/orchestrator/signal-engine') return json(res, {health: {status: 'READY', last_tick_age_s: 1.2, symbols: {ticking: 50, subscribed: 50}, signals_today: {observed: 1, submitted: 0}, mode: 'observe'},
+    signals: {mode: 'observe', signals: [{bar_open: iso(30), symbol: 'NIFTY', side: 'CE', status: 'observed', trigger_close: 25150, invalidation: 25100, signal_id: 's1', conditions: [{id: 'c1', label: 'SIMULATED condition', ok: true}]}]}});
+  if (p === '/api/orchestrator/scanner') return json(res, {as_of: iso(0.1), session_open: true, ticking: 2, universe: 2, counts: {rising: 1, falling: 1}, thresholds: {min_move_pct: 1, strong_move_pct: 3, gap_min_pct: 0.5, orb_minutes: 15, top_n: 10},
+    rising: [{symbol: 'SIMSTK1', ltp: 101, change_pct: 1.2, gap_pct: 0.3, pdh: 100.5, pdl: 98, tag: 'BREAKOUT_PDH', tags: ['BREAKOUT_PDH'], rel_volume: 1.4}], falling: [{symbol: 'SIMSTK2', ltp: 95, change_pct: -1.5, pdh: 99, pdl: 96, tag: 'BREAKDOWN_PDL'}]});
+  if (p.startsWith('/api/orchestrator/indicators/')) return json(res, {symbol: 'SIMSTK1', as_of: iso(0.1), price: {ltp: 101}, tf: {'5m': {close: 101, rsi14: 61.2}}, rules: {ce: {state: 'WATCH', conditions: [{id: 'x', label: 'SIMULATED', ok: false}]}}});
+  if (p === '/api/orchestrator/ideas/top') return json(res, {stocks: {buy: [], sell: []}});
   if (p === '/api/orchestrator/ideas') return json(res, {items: []});
   if (p === '/api/orchestrator/ideas/config') return json(res, {risk_limits: {mode: 'SHADOW', idea_gate: {mode: 'enforce', min_override_chars: 10, non_overridable_checks: ['fo_ban']}}, backtest_gate: {mode: 'shadow', allow_override: false}});
   if (p === '/api/orchestrator/inbox') return json(res, u.searchParams.get('view') === 'queue' ? {forwarding_enabled: false, items: u.searchParams.get('mode') === 'replay' ? [qItem('T1', 3, {test: true, received_at: iso(3)})] : []} : history());
@@ -90,6 +122,7 @@ const server = http.createServer((req, res) => {
   fs.mkdirSync(SHOTS, {recursive: true});
   await new Promise(r => server.listen(0, '127.0.0.1', r));
   const BASE = `http://127.0.0.1:${server.address().port}/`;
+  const fetchFixture = p => new Promise(r => http.get(BASE + p.replace(/^\//, ''), res => { res.resume(); res.on('end', r); }));
   const browser = await chromium.launch({headless: true});
   const errors = [], external = [], measures = {};
   try {
@@ -112,6 +145,28 @@ const server = http.createServer((req, res) => {
       assert.equal(await page.locator('#desk-v2').count(), 0, '?desk=v1 returns to the current layout');
       await page.context().close();
       console.log('[ok] switch');
+    }
+    // framed (the Athena page): ?desk=v2 inside a cross-site frame renders the desk (not blank) and fits the frame; before
+    // the first /monitor answer the lanes say "Loading…", never "No open trades"
+    {
+      const page = await (await browser.newContext({viewport: {width: 1366, height: 768}, timezoneId: 'Asia/Kolkata'})).newPage();
+      page.on('pageerror', e => errors.push(`framed: ${e}`));
+      await page.evaluate(() => 0).catch(() => {});
+      await fetchFixture('/__fixture/slowmon?on=1');
+      const parent = BASE.replace('127.0.0.1', 'localhost');
+      await page.goto(`${parent}__frame?src=${encodeURIComponent(BASE + '?desk=v2')}`, {waitUntil: 'domcontentloaded'});
+      const frame = await (await page.waitForSelector('#f')).contentFrame();
+      await frame.waitForSelector('#desk-v2 .dv-lane');
+      const early = await frame.locator('.dv-lane[data-lane="mine"] .dv-lane-empty').textContent();
+      assert.match(early, /Loading/, `before the first poll: ${early}`);
+      await frame.waitForSelector('#desk-v2 .dv-row[data-key^="pos:"]', {timeout: 15000});
+      const box = await frame.evaluate(() => { const r = document.getElementById('desk-v2').getBoundingClientRect(); return {w: Math.round(r.width), h: Math.round(r.height), sw: document.documentElement.scrollWidth, ih: innerHeight, rows: document.querySelectorAll('.dv-row').length, framed: document.body.classList.contains('embedded-workspace')}; });
+      measures['framed desk'] = box;
+      assert.ok(box.framed && box.rows > 10 && box.h > 400 && box.h <= box.ih + 1 && box.sw <= 1201, `framed desk: ${JSON.stringify(box)}`);
+      await page.screenshot({path: path.join(SHOTS, 'v2-framed-1366.png')});
+      await fetchFixture('/__fixture/slowmon?on=0');
+      await page.context().close();
+      console.log('[ok] framed');
     }
     for (const vp of [{width: 1366, height: 768}, {width: 1920, height: 1080}, {width: 390, height: 844}]) {
       const tag = `${vp.width}x${vp.height}`, phone = vp.width <= 700;
@@ -215,7 +270,11 @@ const server = http.createServer((req, res) => {
         assert.match(await page.locator('.dv-row[data-key="q:25150"] .dv-rsub').textContent(), /now 112\.00 \(\+12\.0%\)/);
         assert.match(await page.locator('.dv-row[data-key="q:25150"] .dv-tags').textContent(), /CHASE/);
         assert.match(await page.locator('.dv-step[data-step="idea"]').textContent(), /SL 80\.00 \(−20\.00 = −₹1,300\/lot, −0\.22 R\)/);
-        assert.match(await page.locator('.dv-step[data-step="risk"]').textContent(), /by capital 1 → fits 1/);
+        const riskText = await page.locator('.dv-step[data-step="risk"]').textContent();
+        assert.match(riskText, /Lots that fit: 1 \(by risk 4 · by cash 43 · by capital 1\)\. Binding: capital\./);   // T-400 server block
+        assert.match(riskText, /₹18,000 \(3 R\) · used ₹2,984\.78/);
+        assert.match(riskText, /48\.6 % after costs/); assert.doesNotMatch(riskText, /higher after costs/);
+        assert.match(riskText, /Theta.*UNAVAILABLE: IV unavailable/);
         assert.match(await page.locator('.dv-step[data-step="evidence"]').textContent(), /bid 101\.00 \/ ask 101\.50/);
         assert.match(await page.locator('.dv-casehead').textContent(), /exp 27th Oct/, 'monthly name carries the expiry date');
         await page.screenshot({path: path.join(SHOTS, `v2-${tag}-idea.png`)});
@@ -254,13 +313,93 @@ const server = http.createServer((req, res) => {
         assert.ok(posts.some(b => b.path.endsWith('/alerts/ack') && b.key === 'al-crit' && b.tier === 'critical'), JSON.stringify(posts));
         assert.equal(await page.locator('.dv-banner.is-crit').count(), 0, 'acknowledged CRITICAL leaves the banner');
         // TEST data: hatched banner, rows never approvable
-        await page.locator('.dv-seg button', {hasText: 'TEST data'}).click();
+        await page.locator('.dv-seg button', {hasText: 'TEST data'}).click();   // strip at 1366, list header at 1920
         await page.waitForSelector('.dv-row.is-test');
         await page.locator('.dv-row.is-test').first().click();
         assert.equal(await approveCount(), 0, 'TEST rows are never approvable');
         assert.match(await page.locator('.dv-banner.is-test').textContent(), /TEST DATA/);
         await page.screenshot({path: path.join(SHOTS, `v2-${tag}-test.png`)});
         await page.locator('.dv-seg button', {hasText: 'Live'}).click();
+        // T-400 strip: realised net · open risk · daily budget used from /risk-day (never LTP-to-stop)
+        assert.match(await page.locator('.dv-strip').textContent(), /P&L −₹1,200 · open \+₹7,800 gross.*Net −₹1,261 · risk 0\.29 R · budget used 16\.6 %/);
+        // T-389.4: the status strip fits on one row at 1920 (every child on the same line, nothing clipped)
+        if (vp.width >= 1920) {
+          // realistic widths: index values as the header shows them in session (SIMULATED numbers)
+          await page.evaluate(() => { const set = (id, t) => { const n = document.getElementById(id); if (n) n.textContent = t; };
+            set('nifty-price', '25,184.30'); set('nifty-change', '+103.20'); set('bn-price', '56,512.85'); set('bn-change', '−212.40'); set('pstatus-fyers', ''); const d = document.getElementById('dot-fyers'); if (d) d.className = 'dot dot-green'; window.MIA_DESK_V2.render(true); });
+          const strip = await page.evaluate(() => {
+            const s = document.querySelector('.dv-strip'), kids = [...s.children].filter(n => n.offsetParent !== null);
+            const tops = new Set(kids.map(n => Math.round(n.getBoundingClientRect().top + n.getBoundingClientRect().height / 2)));
+            const clipped = kids.filter(n => n.scrollWidth > n.clientWidth + 1 && n.classList.contains('dv-pill')).map(n => n.textContent);
+            return {rows: tops.size, height: Math.round(s.getBoundingClientRect().height), clipped, used: Math.round(kids.reduce((w, n) => w + n.getBoundingClientRect().width, 0)), widths: kids.map(n => [n.className, Math.round(n.getBoundingClientRect().width), n.scrollWidth])};
+          });
+          measures[`${tag} strip`] = strip;
+          assert.equal(strip.rows, 1, `strip wraps: ${JSON.stringify(strip)}`);
+          assert.deepEqual(strip.clipped, [], 'no pill text is cut: ' + JSON.stringify(strip.widths));
+        }
+        // R-101 cap line: with a cap of 1, today's later ideas fold into "+N more today (cap reached)"; a click shows them
+        await page.evaluate(async () => { await fetch('/__fixture/cap?v=1'); await window.MIA_DESK_POLL.refreshNow('/api/orchestrator/ui-prefs/alert-cap'); });
+        await page.waitForFunction(() => /more today \(cap reached\)/.test(document.querySelector('.dv-lane[data-lane="approve"] .dv-capline')?.textContent || ''));
+        const capLine = await page.locator('.dv-lane[data-lane="approve"] .dv-capline').textContent();
+        assert.match(capLine, /^\+3 more today \(cap reached\)$/);   // 4 ideas today (2 pending, blocked, held), cap 1
+        await page.locator('.dv-lane[data-lane="approve"] .dv-capline').click();
+        assert.ok(await page.locator('.dv-row.is-capped').count() >= 3, 'capped rows shown on click');
+        await page.screenshot({path: path.join(SHOTS, `v2-${tag}-capline.png`)});
+        await page.locator('.dv-lane[data-lane="approve"] .dv-capline').click();
+        await page.evaluate(async () => { await fetch('/__fixture/cap'); await window.MIA_DESK_POLL.refreshNow('/api/orchestrator/ui-prefs/alert-cap'); });
+        // flood mode: ACTION grouped by type in one line above the lanes; CRITICAL banner unchanged
+        await page.evaluate(async () => { await fetch('/__fixture/flood?on=1'); await window.MIA_DESK_POLL.refreshNow('/api/orchestrator/monitor?mode=live'); });
+        await page.waitForSelector('.dv-alertline:not([hidden])');
+        assert.match(await page.locator('.dv-alertline').textContent(), /Flood mode.*more than 10 alerts in 10 min.*target 1 hit ×1 on 1 row/i);
+        await page.screenshot({path: path.join(SHOTS, `v2-${tag}-flood.png`)});
+        await page.evaluate(async () => { await fetch('/__fixture/flood?on=0'); await window.MIA_DESK_POLL.refreshNow('/api/orchestrator/monitor?mode=live'); });
+        await page.waitForSelector('.dv-alertline', {state: 'hidden'});
+        // after the close: the closed trade's step 7 is "Outcome and what to learn"; missing inputs say UNAVAILABLE
+        await page.evaluate(() => window.MIA_DESK_V2.select(window.MIA_DESK_V2.model().rows.find(r => r.kind === 'closed').key));
+        const outcome = await page.locator('.dv-step[data-step="outcome"]').textContent();
+        assert.match(outcome, /Outcome and what to learn/); assert.match(outcome, /UNAVAILABLE/); assert.match(outcome, /From your own rules and fills, not advice\./);
+        assert.match(outcome, /To learn/);
+        await page.screenshot({path: path.join(SHOTS, `v2-${tag}-closed-review.png`)});
+        // tour: never starts by itself in session (a strip chip waits); the ? menu replays it; non-modal, Skip ends it
+        assert.equal(await page.locator('.dv-tour:not([hidden])').count(), 0, 'no tour during the session');
+        assert.equal(await page.locator('.dv-tourchip').count(), 1, 'the Tour chip waits');
+        await page.locator('.dv-help').click();
+        await page.locator('.dv-pop button', {hasText: 'Take the tour'}).click();
+        await page.waitForSelector('.dv-tour:not([hidden])');
+        assert.match(await page.locator('.dv-tour').textContent(), /Tour 1 of 6/);
+        await page.locator('.dv-row[data-key="pos:p1"]').click();                   // the tour never blocks a click on the desk
+        assert.equal(await page.evaluate(() => window.MIA_DESK_V2.state.selected), 'pos:p1');
+        await page.locator('.dv-tour button', {hasText: 'Next'}).click();
+        await page.locator('.dv-tour button', {hasText: 'Next'}).click();
+        await page.screenshot({path: path.join(SHOTS, `v2-${tag}-tour.png`)});
+        await page.locator('.dv-tour button', {hasText: 'Skip'}).click();
+        assert.equal(await page.locator('.dv-tour:not([hidden])').count(), 0);
+        assert.equal(await page.evaluate(() => { try { return localStorage.getItem('mia.desk.tour'); } catch { return null; } }), 'desk-v2-tour-1');
+        // T-389.12 Review: every section opens from existing endpoints; CSV kept; no chart until asked; desk keys inactive
+        const chartReqs = () => requests.filter(r => /^\/api\/.*chart/.test(r) && !/catalogue/.test(r)).length;
+        const charts0 = chartReqs();
+        await page.locator('.dv-viewseg button', {hasText: 'Review'}).click();
+        await page.waitForSelector('.dv-review:not([hidden]) .dv-rnav');
+        assert.equal(await page.locator('.dv-desk').isVisible(), false);
+        const sectionChecks = {outcomes: /T1 before stop.*SIMULATED/s, closed: /What happened|PARTLY CHECKED|RULES/, alerts: /stop hit.*SIMULATED stop/s, replay: /Load session from Kite/,
+          test: /Run test replay.*Reference alerts reproduced/s, paper: /Triggered \(paper\)/, scanner: /SIMSTK1.*Breakout PDH/s, markets: /WATCH ONLY/, diagnostics: /READY.*SIMULATED condition|Signals today/s,
+          operations: /Service performance|Session testing/, map: /Old layout.*Desk v2/s};
+        for (const [id, re] of Object.entries(sectionChecks)) {
+          await page.locator(`.dv-rnav button[data-section="${id}"]`).click();
+          await page.waitForFunction(([sid, src]) => new RegExp(src, 's').test(document.querySelector(`.dv-rsec[data-section="${sid}"]`)?.textContent || ''), [id, re.source], {timeout: 8000})
+            .catch(async () => { throw new Error(`Review › ${id}: ${(await page.locator('.dv-rsec').textContent()).slice(0, 300)}`); });
+          if (['outcomes', 'alerts', 'operations'].includes(id)) await page.screenshot({path: path.join(SHOTS, `v2-${tag}-review-${id}.png`)});
+        }
+        await page.locator('.dv-rnav button[data-section="alerts"]').click();
+        assert.match(await page.locator('.dv-rsec a', {hasText: 'Download CSV'}).getAttribute('href'), /\/api\/orchestrator\/alerts\/history\.csv\?date=\d{4}-\d{2}-\d{2}/);
+        await page.keyboard.press('j');
+        assert.equal(await page.evaluate(() => window.MIA_DESK_V2.state.selected), 'pos:p1', 'desk keys do nothing in Review');
+        assert.equal(chartReqs(), charts0, 'opening Review starts no chart request');
+        const ovr = await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
+        const wideEls = ovr > 1 ? await page.evaluate(() => [...document.querySelectorAll('body *')].filter(n => n.getBoundingClientRect().right > innerWidth + 1 && n.offsetParent).slice(0, 6).map(n => `${n.tagName}.${n.className}`).concat([...document.querySelector('.dv-strip').children].map(n => `${n.className}=${Math.round(n.getBoundingClientRect().width)}:${n.textContent.slice(0, 40)}`))) : [];
+        assert.ok(ovr <= 1, `${tag}: Review overflow ${ovr}px ${wideEls.join(' ')}`);
+        await page.locator('.dv-viewseg button', {hasText: 'Desk'}).click();
+        assert.equal(await page.locator('.dv-desk').isVisible(), true);
         // virtualisation: Done today with 80 rows renders a window only
         await page.locator('.dv-lane[data-lane="done"] .dv-more').click();
         await sleep(200);
@@ -298,9 +437,47 @@ const server = http.createServer((req, res) => {
         await page.locator('.dv-row[data-key="q:25100"]').click();
         assert.match(await page.locator('.dv-step[data-step="decision"]').textContent(), /Read-only here/);
         assert.equal(posts.length, 0, 'the phone never posts');
+        // Review on the phone: read-only (no Run buttons that write), no horizontal scroll
+        await page.locator('.dv-case button', {hasText: 'Back'}).click();
+        await page.locator('.dv-viewseg button', {hasText: 'Review'}).click();
+        await page.locator('.dv-rnav button[data-section="test"]').click();
+        await page.waitForSelector('.dv-rsec[data-section="test"]');
+        assert.equal(await page.locator('.dv-rsec button', {hasText: 'Run test replay'}).isDisabled(), true, 'no replay run from the phone');
+        await page.locator('.dv-rnav button[data-section="closed"]').click();
+        const rov = await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
+        assert.ok(rov <= 1, `phone Review overflow ${rov}`);
+        await page.screenshot({path: path.join(SHOTS, `v2-${tag}-review.png`), fullPage: true});
+        assert.equal(posts.length, 0, 'the phone never posts');
       }
       console.log(`[ok] ${tag}`);
       await ctx.close();
+    }
+    // Optional: the same page against a THROWAWAY Orchestrator (temp DB, no Kite; see tests/e2e/run-smoke.sh for how one is
+    // started). Every script is served through the real allow-list and every Review section opens on the real endpoints.
+    if (process.env.ORCH_URL) {
+      const real = process.env.ORCH_URL.replace(/\/$/, '');
+      assert.doesNotMatch(real, /:8001$/, 'never the live Orchestrator');
+      const page = await (await browser.newContext({viewport: {width: 1366, height: 768}, timezoneId: 'Asia/Kolkata'})).newPage();
+      page.on('pageerror', e => errors.push(`orch: ${e}`));
+      const writes = [];
+      page.on('request', r => { if (r.method() !== 'GET' && !/alerts\/history\/marks/.test(r.url())) writes.push(`${r.method()} ${r.url()}`); });
+      await page.goto(`${real}/?desk=v2`, {waitUntil: 'domcontentloaded'});
+      await page.waitForSelector('#desk-v2 .dv-lane');
+      assert.equal(await page.evaluate(() => Boolean(window.MIA_DESK_REVIEW && window.MIA_DESK_TOUR)), true, 'desk-review.js and desk-tour.js served by the allow-list');
+      await page.screenshot({path: path.join(SHOTS, 'v2-orch-load.png')});
+      measures['orch tour on load (outside the session it is offered once)'] = await page.locator('.dv-tour:not([hidden])').count();
+      await page.locator('.dv-viewseg button', {hasText: 'Review'}).click({timeout: 5000});
+      for (const id of ['outcomes', 'closed', 'alerts', 'replay', 'test', 'paper', 'scanner', 'markets', 'diagnostics', 'operations', 'map']) {
+        await page.locator(`.dv-rnav button[data-section="${id}"]`).click();
+        await sleep(700);
+        measures[`orch Review ${id}`] = (await page.locator('.dv-rsec').textContent()).replace(/\s+/g, ' ').slice(0, 90);
+      }
+      await page.screenshot({path: path.join(SHOTS, 'v2-orch-review-map.png')});
+      await page.locator('.dv-viewseg button', {hasText: 'Desk'}).click();
+      await page.screenshot({path: path.join(SHOTS, 'v2-orch-desk.png')});
+      assert.deepEqual(writes, [], 'opening the desk and every Review section writes nothing');
+      await page.context().close();
+      console.log('[ok] throwaway Orchestrator');
     }
     assert.deepEqual(errors, [], 'page errors: ' + errors.join('\n'));
     assert.deepEqual(external, [], 'no external requests');

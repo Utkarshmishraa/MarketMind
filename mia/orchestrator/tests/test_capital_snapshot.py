@@ -1,0 +1,102 @@
+"""T-400.2 capital base from Kite start-of-day cash: frozen for the day, M8 conservative collateral rule, no guess."""
+from __future__ import annotations
+
+from datetime import datetime, timedelta, timezone
+
+import pytest
+
+from orchestrator import capital_snapshot as cs
+from orchestrator import risk_budget as rb
+from orchestrator.storage import Repository
+
+IST = timezone(timedelta(hours=5, minutes=30))
+CFG = {"risk_pct": 1.0, "daily_limit_r": 3, "max_capital_per_trade_pct": 4,
+       "equity": {"collateral_in_opening_balance": "EXCLUDED"}}
+
+
+def margins(opening=300000.0, live=286000.0, collateral=0.0, at="2026-10-08T09:02:00+05:30"):
+    return {"opening_balance": opening, "live_balance": live, "collateral": collateral, "fetched_at": at}
+
+
+@pytest.fixture(autouse=True)
+def store(tmp_path):
+    repo = Repository(tmp_path / "orch.sqlite3")
+    cs.bind(repo)
+    yield repo
+    cs.bind(None)
+    cs.reset_memory()
+
+
+def test_body_parser_keeps_only_the_three_numbers_and_refuses_other_sources():
+    m, why = cs.margins_from_body({"opening_balance": 1.0, "live_balance": "x", "collateral": float("nan"),
+                                   "fetched_at": "t", "source": "KITE_MARGINS", "cash": 5})
+    assert why is None and m == {"opening_balance": 1.0, "live_balance": None, "collateral": None, "fetched_at": "t"}
+    assert cs.margins_from_body({"opening_balance": 1.0})[0] is None
+
+
+def test_first_read_sets_one_r_and_a_later_read_keeps_it():
+    first = cs.capital(CFG, margins(), None, datetime(2026, 10, 8, 9, 2, tzinfo=IST))
+    b = rb.build_budget(CFG, first)
+    assert b["one_r"] == 3000.0 and b["equity_source"] == "KITE_MARGINS" and b["equity_as_of"].startswith("2026-10-08T09:02")
+    later = cs.capital(CFG, margins(opening=350000.0, live=286000.0, at="2026-10-08T11:00:00+05:30"), None,
+                       datetime(2026, 10, 8, 11, 0, tzinfo=IST))
+    b = rb.build_budget(CFG, later)
+    assert b["one_r"] == 3000.0 and b["live_cash"] == 286000.0     # frozen base, live cash from this read
+
+
+def test_a_read_before_the_preopen_is_not_stored():
+    early = cs.capital(CFG, margins(), None, datetime(2026, 10, 8, 8, 30, tzinfo=IST))
+    assert early["base"] is None and "pre-open" in early["unavailable"]["base"]
+
+
+def test_the_trading_capital_cap_takes_the_lower_never_the_higher():
+    cfg = {**CFG, "equity": {**CFG["equity"], "trading_capital_cap_rupees": 200000}}
+    cap = cs.capital(cfg, margins(), None, datetime(2026, 10, 8, 9, 30, tzinfo=IST))
+    b = rb.build_budget(cfg, cap)
+    assert cap["base"] == 200000.0 and cap["source"] == cs.SOURCE_CAPPED and b["one_r"] == 2000.0
+    cs.reset_memory()
+
+
+def test_old_manual_rupees_key_is_read_once_as_the_cap_with_a_note():
+    cfg = {**CFG, "equity": {**CFG["equity"], "manual_rupees": 250000}}
+    cap = cs.capital(cfg, margins(), None, datetime(2026, 10, 8, 9, 30, tzinfo=IST))
+    assert cap["base"] == 250000.0 and any("deprecated" in n for n in cap["notes"])
+
+
+def test_athena_unavailable_gives_no_base_and_no_typed_number():
+    cap = cs.capital(CFG, None, "Kite margins unavailable: Kite session not valid on this machine today",
+                     datetime(2026, 10, 8, 9, 30, tzinfo=IST))
+    b = rb.build_budget(CFG, cap)
+    assert cap["base"] is None and b["one_r"] is None and "Kite margins unavailable" in b["unavailable"]["one_r"]
+
+
+@pytest.mark.parametrize("opening", [0.0, -5000.0])
+def test_a_debit_or_zero_opening_balance_is_unavailable(opening):
+    cap = cs.capital(CFG, margins(opening=opening), None, datetime(2026, 10, 8, 9, 30, tzinfo=IST))
+    assert cap["base"] is None and cap["unavailable"]["base"]
+
+
+def test_m8_unverified_collateral_relation_subtracts_collateral_and_says_so():
+    cfg = {**CFG, "equity": {"collateral_in_opening_balance": "UNVERIFIED"}}
+    cap = cs.capital(cfg, margins(opening=400000.0, collateral=100000.0), None, datetime(2026, 10, 8, 9, 30, tzinfo=IST))
+    assert cap["base"] == 300000.0 and cap["source"] == cs.SOURCE_UNVERIFIED
+    assert any("review M8" in n for n in cap["notes"])
+
+
+def test_m8_unknown_collateral_with_an_unverified_relation_is_unavailable():
+    cfg = {**CFG, "equity": {"collateral_in_opening_balance": "UNVERIFIED"}}
+    cap = cs.capital(cfg, margins(collateral=None), None, datetime(2026, 10, 8, 9, 30, tzinfo=IST))
+    assert cap["base"] is None and "collateral" in cap["unavailable"]["base"]
+
+
+def test_m8_no_collateral_is_plain_kite_margins():
+    cfg = {**CFG, "equity": {"collateral_in_opening_balance": "UNVERIFIED"}}
+    cap = cs.capital(cfg, margins(collateral=0.0), None, datetime(2026, 10, 8, 9, 30, tzinfo=IST))
+    assert cap["base"] == 300000.0 and cap["source"] == cs.SOURCE
+
+
+def test_the_day_row_survives_a_restart(store):
+    cs.capital(CFG, margins(), None, datetime(2026, 10, 8, 9, 5, tzinfo=IST))
+    cs.bind(Repository(store.database_path))          # a new process binding the same database
+    cap = cs.capital(CFG, None, "Athena down", datetime(2026, 10, 8, 12, 0, tzinfo=IST))
+    assert cap["base"] == 300000.0 and cap["live_cash"] is None and cap["unavailable"]["live_cash"] == "Athena down"

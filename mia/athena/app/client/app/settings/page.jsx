@@ -6,6 +6,9 @@ import DataSourceSelector from '@/components/DataSourceSelector';
 import RulesAndLimits from '@/components/RulesAndLimits';
 import KeyValueRows from '@/components/ui/KeyValueRows';
 import styles from './settings.module.css';
+import { consumeRequestToken } from '../kite-callback/consume';
+import { useSettingsConfig } from '@/components/settings-v2/config-context';
+import SettingsSwitch from '@/components/settings-v2/SettingsSwitch';
 import {
 getBrokerAccounts,
 addBrokerAccount,
@@ -522,7 +525,8 @@ Athena will pull your Groww portfolio.
 );
 }
 
-export default function SettingsPage() {
+// T-397: the current Settings page (the default). The LAN refusals and the request-token fix apply here too.
+function LegacySettingsPage({ lanReadOnly = false, kiteRedirect = null }) {
 const [accounts, setAccounts] = useState([]);
 const [sysSettings, setSysSettings] = useState([]);
 const [loading, setLoading] = useState(true);
@@ -711,12 +715,9 @@ try {
   window.location.search
   );
 
-  const tokenFromUrl =
-  (
-  params.get(
-  'request_token'
-  ) || ''
-  ).trim();
+  // T-397 must-fix 2: the one-time request token is read once, kept in memory only and removed from the address
+  // bar (history.replaceState) straight away, so it never stays in the browser history or a later Referer.
+  const tokenFromUrl = consumeRequestToken(window).token;
 
   if (tokenFromUrl) {
   setKiteForm((current) => ({
@@ -1336,7 +1337,7 @@ const {
 
 if (!requestToken.trim()) {
   setKiteError(
-    'Request token is required to complete the connection.'
+    'No Kite login to complete. Open Kite login again: the connection completes when Kite returns here.'
   );
 
   return;
@@ -1609,8 +1610,16 @@ return ( <PageFrame
  >
 {/* 6 Oct: the page's own "Refresh settings" bar is gone: the header's single refresh control re-reads this page
     (PageFrame subscribes `refresh` to the 'mia-refresh' event). Default tab: Zerodha API Connection (user 6 Oct). */}
+{/* T-397 must-fix 1: over the home Wi-Fi no credential, account or import form is rendered (the server refuses those
+    requests too, lib/web-access.mjs). */}
+{lanReadOnly && (
+<section className={styles.section} aria-label="Connection (this PC only)">
+  <div className="panel-title">Connection (this PC only)</div>
+  <p className="panel-sub">Read-only over the home Wi-Fi. The Kite connection, broker accounts and holdings imports are managed on the desk PC; no key, secret, user ID or cash figure is shown here.</p>
+</section>
+)}
 {/* Broker Connections */}
-<section className={styles.section}
+{!lanReadOnly && (<section className={styles.section}
 style={{
 marginBottom: 0,
 }}
@@ -2016,10 +2025,10 @@ Broker Connections </div>
         )}
       </div>
     )}
-  </section>
+  </section>)}
 
   {/* Zerodha Direct API */}
-  <section className={styles.section}
+  {!lanReadOnly && (<section className={styles.section}
     style={{
       marginBottom: 0,
       border:
@@ -2346,13 +2355,15 @@ Broker Connections </div>
             </a>
             . Set the redirect
             URL to{' '}
+            {/* T-397 must-fix 4: the redirect URL is read from this machine's configuration, never typed here. */}
             <code
               style={
                 codeStyle
               }
             >
-              http://localhost:3000/kite-callback
+              {kiteRedirect?.url || 'NOT CONFIGURED'}
             </code>
+            {kiteRedirect?.url ? ' (must match your Kite app exactly)' : ` (set ${kiteRedirect?.key || 'MIA_KITE_REDIRECT_URL'} on this PC; it must match your Kite app exactly)`}
             .
           </li>
 
@@ -2552,60 +2563,8 @@ Broker Connections </div>
               autoComplete="current-password"
             />
           </div>
-
-          <div
-            style={{
-              display: 'flex',
-              flexDirection:
-                'column',
-              gap: 4,
-            }}
-          >
-            <label htmlFor="kite-request-token"
-              style={{
-                fontSize: 12,
-                color:
-                  'var(--muted)',
-                fontFamily:
-                  "'IBM Plex Mono', monospace",
-              }}
-            >
-              Request Token{' '}
-              <span
-                style={{
-                  color:
-                    'var(--muted)',
-                }}
-              >
-                (from callback URL)
-              </span>
-            </label>
-
-            <input id="kite-request-token"
-              type="text"
-              value={
-                kiteForm.requestToken
-              }
-              onChange={(
-                event
-              ) =>
-                setKiteForm(
-                  (current) => ({
-                    ...current,
-                    requestToken:
-                      event
-                        .target
-                        .value,
-                  })
-                )
-              }
-              placeholder="Paste request_token here"
-              style={
-                inputStyle
-              }
-              autoComplete="off"
-            />
-          </div>
+          {/* T-397 must-fix 2: no request-token field. Kite returns to the callback, which completes the connection;
+              the token is never shown, kept in the address bar or pasted. */}
         </div>
 
         {kiteError && (
@@ -2846,7 +2805,7 @@ Broker Connections </div>
           >
             {kiteAutoConnecting
               ? 'Completing automatically…'
-              : 'Request tokens expire in minutes — paste and click promptly.'}
+              : 'The connection completes by itself when Kite returns here. If it fails, open Kite login again.'}
           </span>
         </div>
       </form>
@@ -2888,10 +2847,10 @@ Broker Connections </div>
         holdings.
       </div>
     </div>
-  </section>
+  </section>)}
 
   {/* Manual Holdings Import */}
-  <section className={styles.section}
+  {!lanReadOnly && (<section className={styles.section}
     style={{
       marginBottom: 0,
       border:
@@ -3251,7 +3210,7 @@ required
         </form>
       </div>
     )}
-  </section>
+  </section>)}
 
   {/* T-192: market-data source per data family (Insight data service selection) */}
   <section className={styles.section} aria-labelledby="data-sources-title">
@@ -3339,4 +3298,12 @@ required
 <section aria-label="Rules and limits"><RulesAndLimits /></section> {/* R-091: its own LAST tab in the section deck (a bare component is not a <section> node, so it used to stay visible above every tab) */}
 </PageFrame>
 );
+}
+
+// T-397: ?settings=v2 (or the remembered choice) mounts Settings v2; the current page stays the default. The machine
+// configuration (redirect URL, machine role, whether this request came over the home Wi-Fi) is read on the server by
+// app/settings/layout.jsx.
+export default function SettingsPage() {
+  const config = useSettingsConfig();
+  return <SettingsSwitch config={config} Legacy={LegacySettingsPage} />;
 }

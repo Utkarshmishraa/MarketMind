@@ -13,8 +13,9 @@ class RiskTodayTests(unittest.TestCase):
         self.assertFalse(block["available"])
         self.assertIsNone(block["daily_loss_rupees"])
         self.assertIsNone(block["trades_taken"])
-        # T-362 / D-006: limits are the ADVISORY guardrails, off by default -> null, never a gate
-        self.assertIsNone(block["daily_loss_limit_rupees"])
+        # T-400: no guardrail rupee limit; the meter scale is the computed daily budget when passed, else null
+        self.assertIsNone(block["daily_budget_rupees"])
+        self.assertNotIn("daily_loss_limit_rupees", block)
         self.assertIsNone(block["max_trades_per_day"])
         self.assertEqual(block["enforcement"], "ADVISORY")
 
@@ -26,7 +27,8 @@ class RiskTodayTests(unittest.TestCase):
         block = engine.risk_today()
         self.assertTrue(block["available"])
         self.assertEqual(block["daily_loss_rupees"], 1500.0)
-        self.assertIsNone(block["daily_loss_pct"])         # no advisory limit while the guardrails are off
+        self.assertIsNone(block["daily_loss_pct"])         # no daily budget passed: no percentage
+        self.assertEqual(engine.risk_today(daily_budget_rupees=9000.0)["daily_loss_pct"], 16.7)
         self.assertEqual(block["trades_taken"], 3)
 
 
@@ -50,5 +52,5 @@ class StatusPayloadTests(unittest.TestCase):
                 body = client.get("/api/orchestrator/status").json()
         self.assertIn("providers", body)                      # existing keys untouched
         block = body["risk_today"]
-        self.assertEqual(set(block), {"available", "date", "daily_loss_rupees", "daily_loss_limit_rupees", "daily_loss_pct",
+        self.assertEqual(set(block), {"available", "date", "daily_loss_rupees", "daily_budget_rupees", "daily_loss_pct",
                                       "trades_taken", "max_trades_per_day", "enforcement", "guardrails_enabled"})

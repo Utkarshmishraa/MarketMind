@@ -12,7 +12,7 @@ const NOW = Date.parse('2026-10-13T06:00:00Z');   // Tue 13 Oct 2026 11:30 IST (
 const iso = minAgo => new Date(NOW - minAgo * 60000).toISOString();
 const schedule = {segments: {FO: {continuous: ['09:15', '15:40']}, INDEX: {continuous: ['09:15', '15:15']}, CM_CAS: {continuous: ['09:15', '15:15']}}, verified: true, new_alerts_allowed: true};
 const session = (over = {}) => ({mode: 'LIVE', label: 'In session', calendar_verified: true, closes_in_seconds: 4 * 3600, schedule, ...over});
-const budget = {one_r: 6000, risk_pct: 2, equity: 300000, effective_per_trade: 6000, max_capital_per_trade_rupees: 12000, max_capital_per_trade_pct: 4, confirmed: true};
+const budget = {one_r: 6000, risk_pct: 2, equity: 300000, live_cash: 285000, daily_limit_r: 3, daily_budget_rupees: 18000, max_capital_per_trade_rupees: 12000, max_capital_per_trade_pct: 4, confirmed: true};
 const contract = (sym, type, extra = {}) => ({tradingsymbol: sym, option_type: type, lot_size: 65, underlying: 'NIFTY', strike: 25200, instrument_token: 9100, ...extra});
 const qItem = (id, minAgo, over = {}) => ({event_id: id, status: 'PENDING_APPROVAL', category: 'OPTION_IDEA', segment: 'FNO', title: id, event_at: iso(minAgo), message: 'SIMULATED',
   payload: {symbol: 'NIFTY', event_type: 'NEW_IDEA', price: 100, idea_id: `i-${id}`, contract: contract(`NIFTY26O13${id}CE`, 'CE', {display_name: 'NIFTY 13th w OCT 25200 CE', expiry: '2026-10-13'}),
@@ -137,20 +137,27 @@ test('review 2: every level shows points, ₹ per lot and R from the confirmed 1
   assert.ok(steps[1].lines.some(l => l.k === 'SL' && /−₹1,300\/lot/.test(l.v)));   // (80 - 100) x 65
 });
 
-test('review 3: lots that fit respect the capital cap; the strip shows day P&L and open risk to stops', () => {
-  // 1R 6,000; loss per lot (100-90)x65 = 650 -> 9 lots by risk; notional 100x65 = 6,500 vs cap 12,000 -> 1 lot by capital
+test('review 3 / T-400: lots that fit come from the server block only; without it at most an upper bound (review M3)', () => {
+  // no server block: never "fits"; at most min(1R before the daily budget / loss at stop, capital cap / notional)
   const sz = M.sizingFacts({entry: 100, stop: 90, lotSize: 65, budget});
-  assert.equal(sz.byRisk, 9); assert.equal(sz.byCap, 1); assert.equal(sz.fits, 1); assert.equal(sz.binding, 'capital');
-  // a server block without the capital figure still respects the cap
-  const s2 = M.sizingFacts({entry: 100, stop: 90, lotSize: 65, budget, server: {lots_that_fit_by_risk: 8}});
-  assert.equal(s2.byCap, 1); assert.equal(s2.fits, 1);
-  assert.equal(M.sizingFacts({entry: 100, stop: 90, lotSize: 65, budget: {}}).fits, null);
-  const strip = M.stripFacts(src(), NOW);
-  assert.equal(strip.realised, -1200); assert.equal(strip.unrealised, 1300);
-  assert.equal(strip.openRisk, 2 * (110 - 90) * 65);                  // LTP to current stop, both positions
-  assert.ok(Math.abs(strip.openRiskR - 2600 / 6000) < 1e-9);
-  const src2 = fs.readFileSync(path.join(dash, 'desk-v2.js'), 'utf8');
-  assert.match(src2, /Open risk to stops/); assert.doesNotMatch(src2, /Risk used/);
+  assert.equal(sz.fits, null); assert.equal(sz.fit, 'UNAVAILABLE'); assert.equal(sz.byCap, 1);
+  assert.deepEqual(sz.atMost, {lots: 1, by: 'capital cap'});
+  assert.match(sz.text, /^Lots that fit: UNAVAILABLE .*At most 1 by capital cap\.$/);
+  // server block (risk_budget.idea_sizing field names): its numbers and its binding are shown as they are
+  const server = {fit: 'FITS', lots_that_fit: 1, lots_that_fit_by_risk: 8, lots_that_fit_by_cash: 43, lots_that_fit_by_capital: 1, binding: ['capital'],
+    text: 'Lots that fit: 1 (by risk 8 · by cash 43 · by capital 1). Binding: capital.', loss_per_lot_at_stop: 650, costs_per_lot: 62.7, slippage_per_lot: 70.2,
+    loss_per_lot_all_in: 782.9, loss_per_lot_all_in_r: 0.13, worst_case_per_lot: 6512.4, worst_case_r: 1.09, break_even_hit_rate_after_costs: 0.4861, break_even_hit_rate_before_costs: 0.4444,
+    break_even_target: 't1', one_lot_notional: 6500, one_r_available: 6000, unavailable: {}, notes: []};
+  const s2 = M.sizingFacts({entry: 100, stop: 90, lotSize: 65, budget, server});
+  assert.equal(s2.fits, 1); assert.equal(s2.byCash, 43); assert.equal(s2.binding, 'capital'); assert.equal(s2.text, server.text);
+  const zero = M.sizingFacts({entry: 100, stop: 90, lotSize: 65, budget, server: {...server, fit: 'DOES_NOT_FIT', lots_that_fit: 0, lots_that_fit_by_risk: 0, binding: ['risk'], text: null}});
+  assert.match(zero.text, /^Lots that fit: 0 .*binding: risk\. Less than one lot fits.*never tightened/);
+  const un = M.sizingFacts({entry: 100, stop: 90, lotSize: 65, budget, server: {fit: 'UNAVAILABLE', lots_that_fit: null, lots_that_fit_by_risk: null, lots_that_fit_by_capital: 1,
+    at_most: {by: 'risk (1R before the daily budget)', lots: 9}, unavailable: {risk: 'daily budget UNAVAILABLE: no stop set on X'}, text: null}});
+  assert.match(un.text, /UNAVAILABLE \(risk: daily budget UNAVAILABLE: no stop set on X\)\. At most 9 by risk/);
+  assert.equal(M.sizingFacts({entry: 100, stop: 90, lotSize: 65, budget: {}}).atMost, null);
+  const src2 = fs.readFileSync(path.join(dash, 'desk-model.js'), 'utf8') + fs.readFileSync(path.join(dash, 'desk-v2.js'), 'utf8');
+  assert.doesNotMatch(src2, /effective_per_trade|before costs \(higher after costs\)|Risk used/);
 });
 
 test('review 4: idea rows show live premium vs entry with its age, CHASE beyond the gate limit', () => {
@@ -191,10 +198,11 @@ test('phase modes come from /session/mode and the schedule; no session-time lite
   const exp = M.expiryFacts('2026-10-13', M.phaseOf(session(), null, NOW), NOW);
   assert.equal(exp.today, true); assert.match(exp.text, /^EXPIRES TODAY · F&O close 15:40 · \d+ min$/);   // 15:40 from the schedule fixture
   assert.equal(M.expiryFacts('2026-10-27', null, NOW).daysLeft, 14);
-  for (const f of ['desk-model.js', 'desk-v2.js', 'desk-format.js']) {
+  for (const f of ['desk-model.js', 'desk-v2.js', 'desk-format.js', 'desk-review.js', 'desk-tour.js']) {
     const text = fs.readFileSync(path.join(dash, f), 'utf8');
     assert.doesNotMatch(text, /['"`](09:15|09:30|14:45|15:15|15:26|15:30|15:40)['"`]/, f);
-    assert.doesNotMatch(text, /square.?off/i, f);                                  // no broker square-off time is shown
+    // T-400: a broker square-off time is shown only from the server's time_facts (broker_rules.yaml), never typed here
+    assert.doesNotMatch(text, /square.?off[^`'"]{0,20}\d{1,2}:\d{2}/i, f);
   }
 });
 

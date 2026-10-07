@@ -24,7 +24,7 @@ const qItem = (id, sym, over = {}) => ({event_id: id, status: 'PENDING_APPROVAL'
   payload: {symbol: 'NIFTY', event_type: 'NEW_IDEA', price: 100, idea_id: 'i-' + id, contract: {tradingsymbol: sym, option_type: 'CE', lot_size: 65, underlying: 'NIFTY', strike: 24500, expiry: '2026-10-27', instrument_token: 9000},
     detail: {stop: 80, targets: [130, 150], reasons: ['SIMULATED reason']}}, risk_gate: {verdict: 'PASS', checks: [], reasons: []}, ...over});
 const monitor = () => ({version: 'v1', as_of: NOW(), config: {quote_stale_seconds: 30, dedupe_seconds: 300, closed_linger_seconds: 0}, active: [position], waiting: [], closed_today: [],
-  queue: {items: [qItem('q-ok', 'NIFTY26OCT24500CE', {liquidity: liq('OK'), sizing: {fit: 'FITS', unit: 'lots', lots_that_fit: 2, lots_that_fit_by_risk: 2, lots_that_fit_by_capital: 3, binding: 'risk', one_lot_notional: 7500, required_reward_risk: 1.4, information_only: true, decides: 'the Rs 1,500 / 2,500 risk-gate ceilings still decide; this block is information only'}}), qItem('q-thin', 'NIFTY26OCT24600CE', {liquidity: liq('THIN'), blocked_by: ['LIQUIDITY_THIN']}),
+  queue: {items: [qItem('q-ok', 'NIFTY26OCT24500CE', {liquidity: liq('OK'), sizing: {fit: 'FITS', unit: 'lots', lots_that_fit: 2, lots_that_fit_by_risk: 2, lots_that_fit_by_capital: 3, binding: 'risk', one_lot_notional: 7500, required_reward_risk: 1.4, information_only: true, decides: 'nothing: personal limits are advisory (D-006); this block is information only'}}), qItem('q-thin', 'NIFTY26OCT24600CE', {liquidity: liq('THIN'), blocked_by: ['LIQUIDITY_THIN']}),
     qItem('q-noq', 'NIFTY26OCT24700CE', {liquidity: liq('NO_QUOTE'), blocked_by: ['LIQUIDITY_NO_QUOTE']}), qItem('q-inv', 'NIFTY26OCT24400CE', {blocked_by: ['INVALID_LEVELS'], levels_issue: 'STOP_NOT_BELOW_ENTRY'})],
   blocked: [], held: [], watch: [], backlog: []},
   alerts: [{event_id: 'a-crit', event_at: NOW(), event_type: 'STOP_HIT', tier: 'critical', category: 'PERSONAL_TRADE', position_id: 'p1', title: 'Stop hit', name: 'NIFTY 24500 CE'},
@@ -47,7 +47,7 @@ const server = http.createServer((req, res) => {
   const m = /^\/([a-z-]+\.(js|css|json))$/.exec(p);
   if (m && fs.existsSync(path.join(DASH, m[1]))) { res.writeHead(200, {'content-type': {js: 'text/javascript', css: 'text/css', json: 'application/json'}[m[2]]}); return res.end(fs.readFileSync(path.join(DASH, m[1]))); }
   if (p === '/api/orchestrator/picks') return json(res, picks());
-  if (p === '/api/orchestrator/ideas/config') return json(res, {config_version: 'x', risk_limits: {min_risk_reward: 1.5, max_risk_per_trade_rupees: 1500, max_daily_loss_rupees: 2500, mode: 'enforce', idea_gate: {mode: 'enforce'}}});
+  if (p === '/api/orchestrator/ideas/config') return json(res, {config_version: 'x', risk_limits: {min_risk_reward: 1.5, one_r_rupees: 3000, daily_budget_rupees: 9000, limits_enforcement: 'ADVISORY', mode: 'enforce', idea_gate: {mode: 'enforce'}}});
   if (p === '/api/orchestrator/monitor') return json(res, monitor());
   if (p === '/api/orchestrator/ideas') return json(res, {items: [idea]});
   if (p === '/api/orchestrator/test-mode') return json(res, {enabled: false});

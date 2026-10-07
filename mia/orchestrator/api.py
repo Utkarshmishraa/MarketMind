@@ -453,7 +453,7 @@ def create_app(
     app.include_router(market_context_router())
     from orchestrator.option_guide_router import build_router as option_guide_router; app.include_router(option_guide_router(config.insight_option_base_url))   # R-092 / T-316: information-only option guide
     from orchestrator.settings_overview import router as settings_overview_router; app.include_router(settings_overview_router(config))   # R-091: read-only settings catalogue
-    from orchestrator.risk_budget_router import build_router as build_risk_budget_router; app.include_router(build_risk_budget_router())   # T-323: computed sizing display, no enforcement
+    from orchestrator.risk_budget_router import build_router as build_risk_budget_router; app.include_router(build_risk_budget_router(repo, getattr(config, "trade_tracker_url", None)))   # T-323 / T-400: computed sizing display, no enforcement
 
     @app.get('/api/orchestrator/watch/catalogue')
     async def watch_catalogue():
@@ -546,7 +546,7 @@ def create_app(
     @app.get('/{name}.js', include_in_schema=False)
     async def operational_script(name: str):
         if name not in {'related-charts', 'trade-alarm', 'operations', 'dashboard', 'release-ui', 'ideas-view', 'scanner-panel', 'context-panel', 'picks-panel', 'plan-panel', 'observed-panel', 'outcomes-panel', 'alert-acks', 'alerts-fx', 'coach',
-                        'desk-poll', 'desk-format', 'desk-model', 'desk-v2'}:   # T-389 shared poller + desk v2
+                        'desk-poll', 'desk-format', 'desk-model', 'desk-v2', 'desk-review', 'desk-tour'}:   # T-389 shared poller + desk v2 (+ Review view, tour)
             raise HTTPException(404, 'Script unavailable')
         return FileResponse(_DASHBOARD_DIR / f'{name}.js', media_type='text/javascript')
 

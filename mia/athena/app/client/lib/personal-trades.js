@@ -21,6 +21,11 @@ export function fmtRupees(v, { signed = true } = {}) {
 }
 export function fmtPct(v) { return isNum(v) ? `${sign(Number(v))}${IN(Math.abs(Number(v)))}%` : DASH; }
 export function fmtR(v) { return isNum(v) ? `${sign(Number(v))}${IN(Math.abs(Number(v)))}R` : DASH; }
+// T-400 wording (review should-fix 1): "R" alone is always 1R, the budget unit ("0.55 R"); a multiple of the trade's own
+// risk is an "R-multiple" and is written as a bare signed number ("+0.06") beside that label.
+export function fmtInR(v) { return isNum(v) ? `${Number(v) < 0 ? '−' : ''}${IN(Math.abs(Number(v)))} R` : DASH; }
+export function fmtRMultiple(v) { return isNum(v) ? `${sign(Number(v))}${IN(Math.abs(Number(v)))}` : DASH; }
+const fmtMin = v => (isNum(v) ? `${Math.round(Number(v))} min` : null);
 export function fmtInt(v) { return isNum(v) ? Number(v).toLocaleString('en-IN') : DASH; }
 export function toneOf(v) { return !isNum(v) ? undefined : Number(v) > 0 ? 'up' : Number(v) < 0 ? 'down' : undefined; }
 
@@ -231,11 +236,11 @@ export function lastAlertAt(p = {}) {
   return best ? best.at : null;
 }
 
-// Label for the sizing chip: the Tracker's flag as written, "OK" when sized within budget, "—" when unknown.
+// Label for the sizing chip: the Tracker's flag as written, "OK" when one lot fits within 1R, "—" when unknown.
 export function sizingChip(p = {}) {
   const s = sizingOf(p);
   if (!s) return { label: DASH, tone: undefined, title: 'No sizing information from the Trade Tracker' };
-  const title = s.text || 'within budget';
+  const title = s.text || (s.budget == null ? (s.reason || '1R unavailable') : 'within 1R');
   if (s.flag) return { label: String(s.flag).replace(/_/g, ' '), tone: 'warn', title };
   return { label: isNum(s.lotsThatFit) ? 'OK' : DASH, tone: undefined, title };
 }
@@ -251,7 +256,8 @@ export function sortedEvents(events) {
 export function computeTotals(items) {
   const rows = Array.isArray(items) ? items : [];
   const pnl = rows.filter(t => isNum(t.net_pnl));
-  const rs = rows.filter(t => isNum(t.r_multiple));
+  const rOf = t => (isNum(t.r_net) ? Number(t.r_net) : num(t.r_multiple));   // net R-multiple (T-400), else the older field
+  const rs = rows.filter(t => rOf(t) != null);
   const wins = pnl.filter(t => Number(t.net_pnl) > 0).length;
   const worst = pnl.reduce((w, t) => (w == null || Number(t.net_pnl) < Number(w.net_pnl) ? t : w), null);
   const gross = rows.filter(t => isNum(t.gross_pnl));
@@ -265,7 +271,7 @@ export function computeTotals(items) {
     charges: charged.length ? charged.reduce((s, t) => s + Number(t.costs?.total ?? t.costs), 0) : null,
     winRate: pnl.length ? (wins / pnl.length) * 100 : null,
     net: pnl.length ? pnl.reduce((s, t) => s + Number(t.net_pnl), 0) : null,
-    avgR: rs.length ? rs.reduce((s, t) => s + Number(t.r_multiple), 0) / rs.length : null,
+    avgR: rs.length ? rs.reduce((s, t) => s + rOf(t), 0) / rs.length : null,
     worst: worst ? { id: worst.id, tradingsymbol: worst.tradingsymbol, net_pnl: Number(worst.net_pnl) } : null,
   };
 }
@@ -321,14 +327,87 @@ export function verdictOf(p = {}) {
   return v && typeof v.action === 'string' && v.headline ? v : null;
 }
 
-// Sizing information from the Tracker (budget vs risk at the rule stop). Never a stop or an exit instruction.
+// Sizing information from the Tracker (1R vs risk at the rule stop). Never a stop or an exit instruction.
+// T-400: budget is 1R in rupees (Kite start-of-day cash x your risk_pct), null when 1R is unavailable.
 export function sizingOf(p = {}) {
   const s = p.sizing;
   if (!s) return null;
   return {
-    budget: num(s.budget), riskAtStop: num(s.risk_at_stop), oneLotRisk: num(s.one_lot_risk),
-    lotsThatFit: num(s.lots_that_fit), flag: s.flag || null, text: s.text || null,
+    budget: num(s.budget), budgetLabel: s.budget_label || null, riskAtStop: num(s.risk_at_stop), oneLotRisk: num(s.one_lot_risk),
+    lotsThatFit: num(s.lots_that_fit), flag: s.flag || null, text: s.text || null, reason: s.reason || null,
   };
+}
+
+// "1R ₹3,000.00 · lots that fit 1", or "1R unavailable" (+ the Tracker's reason when it says more). Never 0.
+export function oneRLine(sizing) {
+  if (!sizing) return '1R unavailable';
+  if (sizing.budget == null) {
+    const why = sizing.reason && sizing.reason !== '1R unavailable' ? ` (${sizing.reason})` : '';
+    return `1R unavailable${why}`;
+  }
+  return `1R ${fmtRupees(sizing.budget, { signed: false })} · lots that fit ${isNum(sizing.lotsThatFit) ? sizing.lotsThatFit : DASH}`;
+}
+
+// Design 9.2: risk at the CURRENT stop, from the average entry, incl. entry and exit charges and exit slippage (review M1).
+// Rendered from the Tracker's risk_now unchanged; the client computes nothing.
+export function riskNowLine(p = {}) {
+  const r = p.risk_now;
+  if (!r || !isNum(r.stop)) return { text: r?.text || 'UNKNOWN: no stop set', unknown: true };
+  const src = r.stop_source === 'USER' ? 'your stop' : r.stop_source === 'MIA_RULE' ? 'MIA rule stop' : null;
+  if (!isNum(r.risk_at_stop)) {
+    return { text: `Risk at stop ${fmtPrice(r.stop)}: UNKNOWN${r.reason ? ` (${r.reason})` : ''}`, unknown: true, source: src };
+  }
+  const inR = isNum(r.risk_at_stop_r) ? fmtInR(r.risk_at_stop_r) : 'R UNKNOWN (1R unavailable)';
+  return { text: `Risk at stop ${fmtPrice(r.stop)}: ${fmtRupees(r.risk_at_stop, { signed: false })} = ${inR} (incl. charges and slippage)`,
+    unknown: false, source: src,
+    title: `From the average entry to the current stop (${src || 'stop'}), incl. entry charges ${fmtRupees(r.entry_charges, { signed: false })}, exit charges ${fmtRupees(r.exit_charges, { signed: false })} and exit slippage ${fmtRupees(r.exit_slippage, { signed: false })}. R = 1R, your risk per trade.` };
+}
+
+// "Now R-multiple +0.06 (LTP 121.50)": a multiple of the trade's own risk (stop recorded at entry), not of 1R.
+export function rMultipleNowLine(p = {}) {
+  const r = p.risk_now;
+  if (!r) return null;
+  const basis = r.r_multiple_basis || "the trade's own risk from the stop recorded at entry";
+  if (!isNum(r.r_multiple_now)) return { text: 'Now R-multiple UNKNOWN', title: `R-multiple of ${basis}; unknown without a stop recorded at entry` };
+  return { text: `Now R-multiple ${fmtRMultiple(r.r_multiple_now)} (LTP ${fmtPrice(p.ltp)})`, title: `R-multiple of ${basis}` };
+}
+
+// Time facts from the Tracker: plan exit, MIS square-off only when MIS applies, the NRML note otherwise.
+export function timeFactsLines(p = {}) {
+  const t = p.time_facts;
+  if (!t) return [];
+  const lines = [];
+  if (t.plan_exit_at) lines.push(`Plan exit ${fmtTime(t.plan_exit_at)}${fmtMin(t.minutes_to_plan_exit) ? ` · ${fmtMin(t.minutes_to_plan_exit)}` : ''}`);
+  if (t.mis_applies === true && t.mis_square_off_at) {
+    lines.push(`MIS square-off ${t.mis_square_off_at}${fmtMin(t.minutes_to_mis_square_off) ? ` · ${fmtMin(t.minutes_to_mis_square_off)}` : ''}`);
+  } else if (t.mis_applies !== true && t.mis_note) lines.push(t.mis_note);
+  return lines;
+}
+
+// Day header (design 9.2) from day.budget; "Daily budget: UNAVAILABLE (<first reason>)" when it cannot be computed.
+export function dayBudgetLine(day) {
+  const b = day?.budget;
+  if (!b) return day ? 'Daily budget: UNAVAILABLE (no budget from the Trade Tracker)' : null;
+  const reasons = b.unavailable && typeof b.unavailable === 'object' ? Object.values(b.unavailable).filter(Boolean) : [];
+  if (!isNum(b.daily_budget)) return `Daily budget: UNAVAILABLE (${reasons[0] || '1R unavailable'})`;
+  const used = isNum(b.used_pct) ? `${Number(b.used_pct).toFixed(1)} %` : 'UNKNOWN';
+  return `Realised net ${fmtRupees(b.realised_net)} · open risk ${fmtRupees(b.open_risk, { signed: false })} · daily budget ${fmtRupees(b.daily_budget, { signed: false })}, used ${used}`;
+}
+
+// Discipline facts: "trade 3 today · last loss closed 12 min ago" (information only, never a gate, D-006).
+export function disciplineLine(day) {
+  if (!day) return null;
+  const parts = [];
+  if (isNum(day.entries_today)) parts.push(`trade ${fmtInt(day.entries_today)} today`);
+  if (isNum(day.minutes_since_last_loss)) parts.push(`last loss closed ${Math.round(Number(day.minutes_since_last_loss))} min ago`);
+  return parts.length ? parts.join(' · ') : null;
+}
+
+// Closed row: R-multiple gross / net (multiples of the trade's own risk), falling back to the older r_multiple.
+export function closedRMultiple(t = {}) {
+  const net = isNum(t.r_net) ? Number(t.r_net) : num(t.r_multiple);
+  const gross = num(t.r_gross);
+  return { gross, net, text: gross == null && net == null ? DASH : `${fmtRMultiple(gross)} / ${fmtRMultiple(net)}`, basis: t.r_basis || null };
 }
 
 // "N entries today (limit 2)" — information only, nothing is blocked.

@@ -2,7 +2,7 @@
 
 import {
   DASH, LEVELS_LABEL, contractParts, fmtPct, fmtPrice, fmtRupees, fmtTime, isNum, ladder, levelRows,
-  eventLabel, sizingOf, sortedEvents, statusTone, toneOf, verdictOf,
+  eventLabel, oneRLine, rMultipleNowLine, riskNowLine, sizingOf, sortedEvents, statusTone, timeFactsLines, toneOf, verdictOf,
 } from '@/lib/personal-trades';
 import CopyKiteSymbol from './CopyKiteSymbol';
 import SetStopForm from './SetStopForm';
@@ -19,6 +19,9 @@ export default function PositionDetail({ position: p, onSync, syncing }) {
   const lv = p.levels || {};
   const advice = verdictOf(p);
   const sizing = sizingOf(p);
+  const riskNow = riskNowLine(p);
+  const rNow = rMultipleNowLine(p);
+  const times = timeFactsLines(p);
 
   return <div className={styles.detail}>
     <div className={styles.detailHead}>
@@ -74,12 +77,19 @@ Config version: ${lv.config_version}` : ''}`}>ⓘ</span> : null}
       {bar.ltpPct != null ? <div className={styles.ltp} style={{ left: `${bar.ltpPct}%` }} title={`LTP ${fmtPrice(p.ltp)}`} /> : null}
     </div> : null}
 
+    {/* T-400 design 9.2: the Tracker's risk at the CURRENT stop (from the average entry, all charges and slippage,
+        review M1), the R-multiple now and the time facts. "R" alone is 1R; "R-multiple" is of the trade's own risk. */}
+    <ul className={styles.riskNow} aria-label="Risk now" data-testid="risk-now">
+      <li data-unknown={riskNow.unknown || undefined} title={riskNow.title}>{riskNow.text}</li>
+      {rNow ? <li title={rNow.title}>{rNow.text}</li> : null}
+      {times.map(line => <li key={line}>{line}</li>)}
+    </ul>
+
     <dl className={styles.riskRow} data-ok={sizing?.flag ? 'false' : undefined}
-      title="Sizing information from the Trade Tracker: the per-trade budget (risk.yaml) against the risk at the rule stop. It is never a stop or an exit instruction.">
+      title={`Sizing information from the Trade Tracker: ${sizing?.budgetLabel || '1R (Kite start-of-day cash x your risk_pct)'} against the risk at the rule stop. It is never a stop or an exit instruction.`}>
       <div><dt>Risk at rule stop</dt><dd>{fmtRupees(sizing?.riskAtStop, { signed: false })}</dd></div>
-      <div><dt>Per-trade budget</dt><dd>{fmtRupees(sizing?.budget, { signed: false })}</dd></div>
-      <div><dt>Lots that fit</dt><dd>{isNum(sizing?.lotsThatFit) ? sizing.lotsThatFit : DASH}</dd></div>
-      <div><dt>Size</dt><dd>{sizing?.text || (sizing && isNum(sizing.lotsThatFit) ? 'within budget' : DASH)}</dd></div>
+      <div><dt>Risk per trade</dt><dd data-testid="one-r">{oneRLine(sizing)}</dd></div>
+      <div><dt>Size</dt><dd>{sizing?.text || (sizing && isNum(sizing.lotsThatFit) ? 'within 1R' : DASH)}</dd></div>
       <div><dt>Reward:risk T1</dt><dd>{isNum(risk.reward_risk_t1) ? Number(risk.reward_risk_t1).toFixed(2) : DASH}</dd></div>
     </dl>
 

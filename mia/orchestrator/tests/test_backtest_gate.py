@@ -24,7 +24,22 @@ from replay_lab.backtest.certify import benjamini_hochberg, certify, track_recor
 from replay_lab.splits import load_validation
 
 RISK, _ = risk_config()
-GATE = RISK["backtest_gate"]
+# T-400 (review M5): the drawdown threshold is 3 x the COMPUTED daily budget, resolved when the gate runs. These pure
+# tests use design example 3's daily budget (9,000) -> 27,000.
+GATE = {**RISK["backtest_gate"], "max_drawdown_rupees": RISK["backtest_gate"]["max_drawdown_daily_budgets"] * 9000.0}
+
+
+@pytest.fixture(autouse=True)
+def computed_daily_budget(monkeypatch):
+    """T-400: the live gate resolves the drawdown threshold from today's computed daily budget (Kite start-of-day
+    cash). Tests have no Kite: the budget of design example 3 (9,000) is injected; unknown is tested separately."""
+    real = backtest_gate.resolve_drawdown_limit
+
+    def fake(gate, now=None):
+        out = real(gate, now)
+        out.setdefault("max_drawdown_rupees", (out.get("max_drawdown_daily_budgets") or 0) * 9000.0)
+        return out
+    monkeypatch.setattr(backtest_gate, "resolve_drawdown_limit", fake)
 LIBRARY = gate_store.load_strategies()
 BT = backtest_config()
 CONFIG = {"gate": GATE, "library": LIBRARY, "peer": BT["gate_cache"]["peer"],
@@ -139,7 +154,7 @@ def test_config_is_shadow_and_every_threshold_comes_from_risk_yaml():
     (bundle(own=good_cell(expectancy=-10.0)), regime(), "NEGATIVE_EXPECTANCY"),
     (bundle(own=good_cell(ci_low=-5.0)), regime(), "CI_BELOW_MIN"),
     (bundle(own=good_cell(stressed_expectancy=-1.0)), regime(), "COST_STRESS_FAIL"),
-    (bundle(own=good_cell(max_dd=9000.0)), regime(), "DRAWDOWN_EXCEEDED"),
+    (bundle(own=good_cell(max_dd=30000.0)), regime(), "DRAWDOWN_EXCEEDED"),   # > 3 x the 9,000 daily budget
     (bundle(own=good_cell(wf_positive_share=0.3)), regime(), "WALK_FORWARD_FAIL"),
     (bundle(own=good_cell(t1_rate=0.45)), regime(), "T1_RATE_BELOW_MIN"),
 ])

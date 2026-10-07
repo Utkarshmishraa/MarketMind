@@ -43,12 +43,19 @@
   const API = '/api/orchestrator';
   const URLS = {
     monitor: `${API}/monitor?mode=live`, picks: `${API}/picks`, observed: `${API}/observed-signals`, plan: `${API}/premarket-plan`,
-    session: `${API}/session/mode`, budget: `${API}/risk-budget`, ideas: `${API}/ideas?mode=live&limit=400&notified_only=true`,
+    session: `${API}/session/mode`, budget: `${API}/risk-budget`, riskDay: `${API}/risk-day`, ideas: `${API}/ideas?mode=live&limit=400&notified_only=true`,
     config: `${API}/ideas/config`, history: `${API}/inbox?mode=live&limit=200`, testMode: `${API}/test-mode`,
     testQueue: `${API}/inbox?mode=replay&view=queue&limit=500`, forwarding: `${API}/inbox?mode=live&view=queue&limit=1`, outcomes: `${API}/session-outcomes`,
+    // the SAME source key alert-acks.js polls (60 s): joining it costs no extra request; its loader adds today's IST date
+    alertHistory: `${API}/alerts/history`,
   };
   const CADENCE = {monitor: 15000, picks: 10000, observed: 10000, plan: 60000, session: 30000, budget: 60000, ideas: 60000, config: 300000,
-    history: 60000, testMode: 60000, testQueue: 15000, forwarding: 60000, outcomes: 60000};
+    history: 60000, testMode: 60000, testQueue: 15000, forwarding: 60000, outcomes: 60000, alertHistory: 60000, riskDay: 30000};
+  const LOADERS = {alertHistory: async () => {
+    const r = await fetch(`${API}/alerts/history?date=${encodeURIComponent(F.todayIst())}`, {cache: 'no-store', headers: {Accept: 'application/json'}});
+    if (!r.ok) throw new Error(`HTTP ${r.status}`);
+    return r.json();
+  }};
 
   // ── poller: the shared desk-poll.js when present, else a small adapter with the same subscribe() shape ─────────────
   const POLL = window.MIA_DESK_POLL || (() => {
@@ -71,10 +78,14 @@
   })();
 
   // ── state ────────────────────────────────────────────────────────────────────────────────────────────────────────
-  const data = {monitor: null, monitorError: null, picks: null, observed: null, plan: null, session: null, budget: null, ideas: null,
-    limits: null, history: null, testMode: null, testQueue: null, forwarding: null, outcomes: null};
+  const data = {monitor: null, monitorError: null, picks: null, observed: null, plan: null, session: null, budget: null, ideas: null, riskDay: null,
+    limits: null, history: null, testMode: null, testQueue: null, forwarding: null, outcomes: null, alertHistory: null};
+  // The last /monitor row of each position this page saw while it was open (memory only, never stored): the after-close
+  // review reads its stop, link and early-exit evidence, which the closed-trade rows do not carry.
+  const seen = new Map();
   const ui = {selected: null, filter: 'all', segment: 'ALL', test: false, hover: false, phoneTab: 'mine', doneOpen: false, showAll: false,
-    keysOn: false, gPending: false, caseSig: null, chart: null, lastMonitorVersion: null, firstRender: true};
+    keysOn: false, gPending: false, caseSig: null, chart: null, lastMonitorVersion: null, firstRender: true, view: 'desk', capOpen: false};
+  const alertCap = () => { const v = window.MIA_ALERT_CAP?.value; return Number.isInteger(v) && v > 0 ? v : null; };
   const stats = {renders: 0, lastRenderMs: 0, maxRenderMs: 0, writes: 0, chartInstances: 0, candleRequests: 0, deferred: 0};
   const LOOPBACK = /^(localhost|127\.0\.0\.1|\[::1\]|::1)$/;
   const isPhone = () => window.matchMedia ? window.matchMedia(`(max-width: ${SETTINGS.PHONE_MAX_WIDTH}px)`).matches : false;
@@ -139,10 +150,20 @@
   liveSeg.append(bLive, bTest);
   const refreshBtn = btn('↻', 'dv-btn-small', () => { POLL.refreshNow(URLS.monitor); }, 'Refresh now');
   refreshBtn.setAttribute('aria-label', 'Refresh now');
-  const refreshed = el('span', 'dv-pill num', 'not refreshed yet');
-  const helpBtn = btn('?', 'dv-btn-small', () => togglePop(), 'Help, shortcuts, display and alert settings');
+  const refreshed = el('span', 'dv-pill num dv-refreshed', 'not refreshed yet');
+  const helpBtn = btn('?', 'dv-btn-small', () => togglePop(), 'Help, shortcuts, the tour, display and alert settings');
   helpBtn.setAttribute('aria-haspopup', 'dialog');
-  strip.append(phaseEl, qNifty, qBank, qVix, pRO, pKite, pInsight, pMode, pDay, pRisk, pLoad, el('span', 'dv-grow'), liveSeg, refreshBtn, refreshed, helpBtn);
+  helpBtn.classList.add('dv-help');
+  // T-389.12: Desk | Review. Review holds outcomes, alert history, replay, TEST runs, diagnostics and operations
+  // (desk-review.js, built on first open; its sources poll only while it is shown). A reload always opens the Desk.
+  const viewSeg = el('span', 'dv-seg dv-viewseg'); viewSeg.setAttribute('role', 'group'); viewSeg.setAttribute('aria-label', 'Desk or Review');
+  const bDesk = el('button', null, 'Desk'), bReview = el('button', null, 'Review');
+  bDesk.type = bReview.type = 'button';
+  bReview.title = 'Review: session outcomes, your closed trades (what to learn), alert history + CSV, day replay, TEST runs, paper ideas, scanner, markets, diagnostics, operations';
+  bDesk.addEventListener('click', () => showView('desk')); bReview.addEventListener('click', () => showView('review'));
+  viewSeg.append(bDesk, bReview);
+  const tourSlot = el('span', 'dv-tourslot');   // desk-tour.js: "Tour after the close" chip while the session runs
+  strip.append(phaseEl, qNifty, qBank, qVix, pRO, pKite, pInsight, pMode, pDay, pRisk, pLoad, el('span', 'dv-grow'), viewSeg, liveSeg, refreshBtn, refreshed, tourSlot, helpBtn);
   // B banners
   const banners = el('div', 'dv-banners'); banners.setAttribute('role', 'status');
   // C list
@@ -176,14 +197,19 @@
     const head = el('div', 'dv-lanehead'); const ht = el('span', null, def.title), hn = el('span', 'num', '0'); head.append(ht, hn);
     const rows = el('div', 'dv-lanerows'); const empty = el('p', 'dv-lane-empty', def.empty); const more = el('button', 'dv-more'); more.type = 'button'; more.hidden = true;
     more.addEventListener('click', () => { if (def.id === 'done') ui.doneOpen = !ui.doneOpen; else ui.showAll = !ui.showAll; render(true); });
-    lane.append(head, empty, rows, more); list.appendChild(lane);
-    laneEls.set(def.id, {lane, head, hn, rows, empty, more, nodes: new Map(), virtual: false, data: []});
+    // R-101 daily cap line (To approve only): "+N more today (cap reached)"; a click shows the capped rows, nothing else moves
+    const capLine = el('button', 'dv-capline'); capLine.type = 'button'; capLine.hidden = true;
+    capLine.addEventListener('click', () => { ui.capOpen = !ui.capOpen; render(true); });
+    lane.append(head, empty, rows, more, capLine); list.appendChild(lane);
+    laneEls.set(def.id, {lane, head, hn, rows, empty, more, capLine, nodes: new Map(), virtual: false, data: []});
   }
+  // Flood mode (alert_stats.flood) and alerts that belong to no row: one line above the lanes; CRITICAL is never grouped.
+  const alertLine = el('div', 'dv-alertline'); alertLine.hidden = true; alertLine.setAttribute('role', 'status');
   const listFoot = el('div', 'dv-listfoot');
   listFoot.append(...['j', 'k'].map(k => el('kbd', null, k)), document.createTextNode(' move · '), el('kbd', null, 'Enter'), document.createTextNode(' open · '),
     el('kbd', null, 'a'), document.createTextNode(' ack · '), el('kbd', null, 's'), document.createTextNode(' snooze · '), el('kbd', null, 'c'), document.createTextNode(' copy · '),
     el('kbd', null, 'f'), document.createTextNode(' chart · '), el('kbd', null, 't'), document.createTextNode(' filter · '), el('kbd', null, '?'), document.createTextNode(' keys · Approve is click-only'));
-  listCol.append(listHead, tabs, newPill, list, listFoot);
+  listCol.append(listHead, tabs, alertLine, newPill, list, listFoot);
   // D case file
   const caseCol = el('section', 'dv-case'); caseCol.setAttribute('aria-label', 'Case file'); caseCol.tabIndex = -1;
   desk.append(listCol, caseCol);
@@ -192,8 +218,18 @@
   overlay.addEventListener('mousedown', ev => { if (ev.target === overlay) closeChart(); });
   // ? popover
   const pop = el('div', 'dv-pop'); pop.hidden = true; pop.setAttribute('role', 'dialog'); pop.setAttribute('aria-label', 'Help and settings');
-  root.append(strip, banners, desk);
+  const reviewHost = el('section', 'dv-review'); reviewHost.hidden = true; reviewHost.setAttribute('aria-label', 'Review');
+  root.append(strip, banners, desk, reviewHost);
   document.body.append(root, overlay, pop);
+  function showView(v) {
+    ui.view = v === 'review' ? 'review' : 'desk';
+    desk.hidden = ui.view === 'review';
+    reviewHost.hidden = ui.view !== 'review';
+    setAttr(bDesk, 'aria-pressed', String(ui.view === 'desk')); setAttr(bReview, 'aria-pressed', String(ui.view === 'review'));
+    if (ui.view === 'review') { document.body.classList.remove('dv-case-open'); window.MIA_DESK_REVIEW?.show?.(reviewHost, deskApi); }
+    else { window.MIA_DESK_REVIEW?.hide?.(); render(true); }
+    if (!pop.hidden) togglePop(false);
+  }
   function glossary() {   // Teaching pattern 2: the full list lives here; each entry names its source
     const dl = el('dl', 'dv-gloss');
     M.GLOSSARY.forEach(([term, plain, product, source]) => { dl.append(el('dt', null, term), el('dd', null, `${plain} In MarketMind: ${product}`), el('dd', 'dv-src', `Source: ${source}`)); });
@@ -211,9 +247,10 @@
     if (tools) settings.appendChild(tools);
     pop.replaceChildren(el('h3', null, 'Keys (no key approves or rejects)'), keys, el('h3', null, 'Sound, alerts/day, density, Learn'), settings,
       el('h3', null, 'Learn mode'), btn(learnOn() ? 'Learn mode: ON (switch off)' : 'Learn mode: OFF (switch on)', 'dv-btn-small', () => { window.MIA_COACH?.setLearn?.(!learnOn()); ui.caseSig = null; render(true); buildPop(); }, 'Adds one explanation line per case-file step; never opens anything by itself'),
+      el('h3', null, 'Tour'), btn('Take the tour (5 steps, non-modal)', 'dv-btn-small', () => { togglePop(false); window.MIA_DESK_TOUR?.start?.(); }, 'Replays the first-run tour. Skip ends it at any step; it never blocks a click.'),
       el('h3', null, 'Glossary'), glossary(),
-      el('h3', null, 'Layout'), btn('Old layout', '', () => setSwitch('v1'), 'Back to the current desk layout (remembered)'),
-      el('p', 'dv-note', 'Review (session outcomes, alert history, replay, diagnostics, operations) is in the old layout until T-389.12.'),
+      el('h3', null, 'Layout'), btn('Review', 'dv-btn-small', () => showView('review'), 'Session outcomes, closed-trade review, alert history + CSV, replay, TEST runs, paper ideas, scanner, markets, diagnostics, operations'),
+      btn('Old layout', '', () => setSwitch('v1'), 'Back to the current desk layout (remembered)'),
       btn('Close', 'dv-btn-small', () => togglePop(false)));
   }
   function togglePop(force, term) {
@@ -225,10 +262,16 @@
   const unsub = {};
   function sub(name, onData) {
     if (unsub[name]) return;
-    unsub[name] = POLL.subscribe(URLS[name], CADENCE[name], d => { onData(d); schedule(); }, err => { if (name === 'monitor') { data.monitorError = err?.message || 'unavailable'; schedule(); } });
+    unsub[name] = POLL.subscribe(URLS[name], CADENCE[name], d => { onData(d); schedule(); }, err => {
+      if (name === 'monitor') { data.monitorError = err?.message || 'unavailable'; schedule(); }
+      if (name === 'riskDay') { data.riskDay = null; schedule(); }   // unknown is never the last good figure
+    }, LOADERS[name] ? {load: LOADERS[name]} : undefined);
   }
   const drop = name => { if (unsub[name]) { unsub[name](); delete unsub[name]; } };
-  sub('monitor', d => { data.monitor = d; data.monitorError = null; refreshedAt = Date.now(); });
+  sub('monitor', d => { data.monitor = d; data.monitorError = null; refreshedAt = Date.now(); (d?.active || []).forEach(r => { if (r && r.key != null && !r.closing) seen.set(String(r.key), r); }); });
+  sub('riskDay', d => { data.riskDay = d; });
+  sub('alertHistory', d => { data.alertHistory = Array.isArray(d?.items) ? d.items : []; });
+  window.addEventListener('mia-alert-cap', () => schedule());
   sub('picks', d => { data.picks = d; });
   sub('observed', d => { data.observed = d; });
   sub('plan', d => { data.plan = d; });
@@ -259,14 +302,20 @@
   let deskModel = null;
   function srcBundle() {
     return {monitor: data.monitor, testQueue: data.testQueue, picks: data.picks, observed: data.observed, plan: data.plan, ideas: data.ideas,
-      history: data.history, budget: data.budget, session: data.session, limits: data.limits || {}, outcomes: data.outcomes};
+      history: data.history, budget: data.budget, session: data.session, limits: data.limits || {}, outcomes: data.outcomes,
+      riskDay: data.riskDay, seen, alertHistory: data.alertHistory};
   }
   function render(force) {
     const t0 = performance.now();
     const now = Date.now();
     const phone = isPhone();
     cls(document.body, 'desk-v2-phone', phone);
-    deskModel = M.buildDesk(srcBundle(), {now, filter: ui.filter, segment: ui.segment, test: ui.test, isAcked, isSnoozed, showAll: ui.showAll});
+    // T-389.4: on wide screens Live | TEST data sits in the list header so the strip stays one row; elsewhere in the strip
+    const wide = !phone && window.innerWidth >= 1600;
+    if (wide && liveSeg.parentNode !== listHead) listHead.appendChild(liveSeg);
+    else if (!wide && liveSeg.parentNode !== strip) strip.insertBefore(liveSeg, refreshBtn);
+    deskModel = M.buildDesk(srcBundle(), {now, filter: ui.filter, segment: ui.segment, test: ui.test, isAcked, isSnoozed, showAll: ui.showAll,
+      alertCap: alertCap(), capOpen: ui.capOpen, loading: !data.monitor && !data.monitorError});
     if (!ui.selected || (!deskModel.byKey.has(ui.selected) && !lastRows.has(ui.selected))) {
       // the load-time choice waits for /monitor (or its failure), so a faster source never pre-empts the CRITICAL row
       if (!phone && (data.monitor || data.monitorError)) ui.selected = M.defaultSelection(deskModel);
@@ -279,7 +328,10 @@
     const t3 = performance.now();
     renderCase(now, force);
     stats.parts = {model: t1 - t0, strip: t2 - t1, list: t3 - t2, case: performance.now() - t3};
-    if (deskModel.phase.id === 'closed') sub('outcomes', d => { data.outcomes = d; }); else drop('outcomes');
+    // session outcomes: after the close, or on demand while a closed trade is selected (its linked idea's excursion)
+    const selKind = ui.selected ? (deskModel.byKey.get(ui.selected) || lastRows.get(ui.selected))?.kind : null;
+    if (deskModel.phase.id === 'closed' || selKind === 'closed') sub('outcomes', d => { data.outcomes = d; }); else drop('outcomes');
+    reportDisplay();
     const ms = performance.now() - t0;
     stats.renders += 1; stats.lastRenderMs = ms; stats.maxRenderMs = Math.max(stats.maxRenderMs, ms);
     ui.firstRender = false;
@@ -318,21 +370,25 @@
     setText(pInsight.lastChild, `Insight ${insSt && insSt.textContent ? insSt.textContent : insTone === 'ok' ? 'OK' : 'unknown'}`);
     pInsight.title = document.getElementById('provider-fyers')?.title || 'Insight market-data status from the last decision cycle';
     const mode = (document.getElementById('mode-badge')?.textContent || 'SHADOW').trim();
-    setText(pMode, `${mode} · forwarding ${data.forwarding === true ? 'ON' : data.forwarding === false ? 'OFF' : 'unknown'} · no orders`);
+    setText(pMode, `${mode} · forwarding ${data.forwarding === true ? 'ON' : data.forwarding === false ? 'OFF' : 'unknown'}`);
+    pMode.title = `Trading mode (status, not a button): ${mode}. Telegram forwarding ${data.forwarding === true ? 'ON' : data.forwarding === false ? 'OFF' : 'unknown'}. MarketMind places no orders; you place every order in Kite.`;
     pMode.dataset.tone = /DEMO|SIMULATED/.test(mode) ? 'warn' : '';
-    setText(pDay, `Day P&L realised ${num(sf.realised) ? signedMoney(sf.realised) : '—'} · open ${num(sf.unrealised) ? signedMoney(sf.unrealised) : '—'} (${sf.basis === 'FILLS_FIFO_V1' ? 'fills, gross' : sf.basis ? 'gross' : 'basis unknown'})${num(sf.entriesToday) ? ` · ${sf.entriesToday} trades` : ''}`);
-    pDay.title = data.monitor?.closed_today?.basis || 'Day P&L from your Kite fills (gross; charges not included)';
-    // unknown is never shown as zero: all stops missing = UNKNOWN; some missing = "at least"
-    setText(pRisk, sf.openRiskUnknown && sf.openRiskUnknown === sf.openCount ? `Open risk to stops UNKNOWN (no stop on ${sf.openCount})`
-      : `Open risk to stops ${sf.openRiskUnknown ? 'at least ' : ''}${money(sf.openRisk)}${num(sf.openRiskR) ? ` = ${sf.openRiskR.toFixed(2)} R` : ''}${sf.openRiskUnknown ? ` · ${sf.openRiskUnknown} without stop: UNKNOWN` : ''}`);
-    pRisk.title = `From each open trade's LTP to its current stop × quantity${sf.oneR ? `; R = ${money(sf.oneR)} (risk budget, advisory)` : '; 1R unknown'}. Information only (D-006).`;
-    pRisk.dataset.tone = sf.openRiskUnknown ? 'warn' : '';
+    setText(pDay, `P&L ${num(sf.realised) ? signedMoney(sf.realised) : '—'} · open ${num(sf.unrealised) ? signedMoney(sf.unrealised) : '—'} ${sf.basis ? 'gross' : '(basis unknown)'}`);
+    pDay.title = `${data.monitor?.closed_today?.basis || 'Day P&L from your Kite fills (gross; charges not included)'}${num(sf.entriesToday) ? ` · ${sf.entriesToday} trades today` : ''}`;
+    // T-400 (design 9.1, review M1/M3): realised net · open risk · daily budget used, all from GET /risk-day; a missing
+    // stop makes it UNAVAILABLE with the position named, never a number
+    const rd = sf.riskDay;
+    setText(pRisk, rd.strip);
+    pRisk.title = `GET /api/orchestrator/risk-day: realised net after charges, open risk from each leg's average entry to its current stop with charges and slippage (review M1)${sf.oneR ? `; 1R = ${money(sf.oneR)}` : '; 1R unknown'}. ${rd.text}. Information only (D-006).`;
+    pRisk.dataset.tone = rd.ok ? (num(rd.usedPct) && rd.usedPct >= 100 ? 'bad' : '') : 'warn';
     const s = data.monitor?.alert_stats;
     pLoad.dataset.tone = s ? (s.level === 'green' ? 'ok' : s.level === 'amber' ? 'warn' : 'bad') : '';
-    setText(pLoad.lastChild, s ? `Load ${String(s.level).toUpperCase()} ${s.current_window}/${s.window_minutes} min` : 'Load —');
+    setText(pLoad.lastChild, s ? `Load ${String(s.level).toUpperCase()} ${s.current_window}/${s.window_minutes}m` : 'Load —');
     bTest.hidden = !data.testMode?.enabled;
     setAttr(bLive, 'aria-pressed', String(!ui.test)); setAttr(bTest, 'aria-pressed', String(ui.test));
+    setAttr(bDesk, 'aria-pressed', String(ui.view === 'desk')); setAttr(bReview, 'aria-pressed', String(ui.view === 'review'));
     setText(refreshed, refreshedAt ? `↻ ${new Date(refreshedAt).toLocaleTimeString('en-IN', {timeZone: 'Asia/Kolkata', hour12: false})}` : 'not refreshed yet');
+    refreshBtn.title = `Refresh now · last refreshed ${refreshed.textContent.replace('↻ ', '')}`;
     const crit = deskModel.criticalRows.length;
     document.title = crit ? `(${crit}) Orchestrator desk` : 'Orchestrator desk';
   }
@@ -387,7 +443,7 @@
     return {n, g, name, subl, metric, chips, sig: null};
   }
   function paintRow(entry, row) {
-    const sig = JSON.stringify([row.name, row.sub, row.metric, row.metricTone, row.chip, row.tier, row.flags, row.dim, row.test, row.snoozed, ui.selected === row.key]);
+    const sig = JSON.stringify([row.name, row.sub, row.metric, row.metricTone, row.chip, row.tier, row.flags, row.dim, row.test, row.snoozed, row.capped, ui.selected === row.key]);
     if (entry.sig === sig) return;
     entry.sig = sig;
     const glyph = row.tier === 'acked' ? 'acked' : row.tier || 'none';
@@ -398,11 +454,12 @@
     setText(entry.subl, row.sub);
     setText(entry.metric, row.metric); setAttr(entry.metric, 'data-tone', row.metricTone || '');
     const chips = [...(row.flags || []).map(f => [f, f === 'CHASE' || /EXIT|EXPIRES/.test(f) ? 'act' : 'info']), ...(row.chip ? [[row.chip.text, row.chip.tone]] : []),
-      ...(row.snoozed ? [['SNOOZED', 'mute']] : [])].slice(0, 2);
+      ...(row.snoozed ? [['SNOOZED', 'mute']] : []), ...(row.capped ? [['CAPPED', 'mute']] : [])].slice(0, 2);
     const chipSig = JSON.stringify(chips);
     if (entry.chipSig !== chipSig) { entry.chipSig = chipSig; entry.chips.replaceChildren(...chips.map(([t, tone]) => tag(t, tone))); }
     cls(entry.n, 'is-dim', row.dim);
     cls(entry.n, 'is-test', row.test);
+    cls(entry.n, 'is-capped', row.capped);
     setAttr(entry.n, 'aria-selected', String(ui.selected === row.key));
     setAttr(entry.n, 'aria-label', `${row.name}. ${row.chip ? row.chip.text : ''}`);
   }
@@ -427,12 +484,53 @@
       const moreText = lane.id === 'done' && lane.rows.length > SETTINGS.DONE_COLLAPSED_AFTER ? (ui.doneOpen ? 'Show fewer' : `Show all ${lane.rows.length}`)
         : lane.more ? `+${lane.more} more (older)` : lane.id === 'approve' && ui.showAll ? 'Show fewer' : '';
       hide(L.more, !moreText); setText(L.more, moreText);
+      const capText = lane.capped ? (ui.capOpen ? `Hide the ${lane.capped} capped idea${lane.capped === 1 ? '' : 's'} (cap ${alertCap()} reached)` : `+${lane.capped} more today (cap reached)`) : '';
+      hide(L.capLine, !capText); setText(L.capLine, capText);
+      if (capText) L.capLine.title = `Your daily cap of ${alertCap()} new-idea alerts (Alerts/day in the ? menu, saved for every device) is reached: later ideas fold here and stay in Review → Alert history. Alerts about your own trades are never capped.`;
       rows.forEach(r => lastRows.set(r.key, r));
       deferred += patchLane(L, rows, frozen);
     }
     for (const [id, b] of Object.entries(phoneTabs)) { setText(b, `${{mine: 'My trades', ideas: 'Ideas', watch: 'Watch'}[id]} ${laneCount[id]}`); setAttr(b, 'aria-pressed', String(ui.phoneTab === id)); }
     stats.deferred = deferred;
     hide(newPill, !deferred); if (deferred) setText(newPill, `${deferred} new ▲`);
+    renderAlertLine();
+  }
+  // Flood mode: ACTION alerts grouped by type across the desk (a group click selects its first row; nothing moves by
+  // itself). Alerts tied to no row (for example a daily-budget notice) are listed here too, so none is invisible.
+  function renderAlertLine() {
+    const fl = deskModel.flood, lo = deskModel.looseOpen || [];
+    const sig = JSON.stringify([fl && [fl.threshold, fl.windowMinutes, fl.groups], lo.map(g => [g.id, g.count, g.tier])]);
+    if (alertLine.dataset.sig === sig) return;
+    alertLine.dataset.sig = sig;
+    const kids = [];
+    if (fl) {
+      kids.push(el('strong', null, 'Flood mode'), document.createTextNode(` more than ${fl.threshold ?? '?'} alerts in ${fl.windowMinutes ?? '?'} min: ACTION grouped by type, CRITICAL unchanged, nothing dropped. `));
+      fl.groups.forEach(g => {
+        const b = btn(`${words(g.type).toLowerCase()} ×${g.events}${g.rows ? ` on ${g.rows} row${g.rows === 1 ? '' : 's'}` : ''}`, 'dv-btn-small', g.firstKey ? () => select(g.firstKey, {scroll: true}) : null, g.firstKey ? 'Select the first row with this alert' : 'Not tied to a row: see Review → Alert history');
+        kids.push(b);
+      });
+    }
+    if (lo.length) {
+      kids.push(el('strong', null, `${lo.length} alert${lo.length === 1 ? '' : 's'} not on a row:`));
+      lo.slice(0, 4).forEach(g => kids.push(el('span', `dv-tag t-${g.tier === 'critical' ? 'crit' : 'act'}`, `${words(g.latest.event_type).toLowerCase()} ${hhmm(g.latest.event_at)}${g.count > 1 ? ` ×${g.count}` : ''}`)));
+      if (lo.length > 4) kids.push(document.createTextNode(` +${lo.length - 4} more (Review → Alert history)`));
+    }
+    alertLine.replaceChildren(...kids);
+    alertLine.hidden = !kids.length;
+  }
+  // R-101: tell the alert history which alerts were shown, grouped (flood) or capped (alert-acks.js records the marks)
+  let displaySig = '';
+  function reportDisplay() {
+    if (ui.test) return;
+    const shown = [], collapsed = [], capped = [];
+    for (const lane of deskModel.lanes) {
+      if (lane.id === 'approve') { capped.push(...lane.cappedEvents); lane.rows.filter(r => !r.capped && r.src?.event_id).forEach(r => shown.push(String(r.src.event_id))); }
+    }
+    for (const r of deskModel.rows) r.alerts.forEach(g => { if (g.tier === 'critical' || (g.tier === 'action' && !deskModel.flood)) shown.push(...g.ids.map(String)); else if (g.tier === 'action') collapsed.push(...g.ids.map(String)); });
+    const sig = [shown.join(), collapsed.join(), capped.join()].join('|');
+    if (sig === displaySig) return;
+    displaySig = sig;
+    try { window.dispatchEvent(new CustomEvent('mia-alert-display', {detail: {shown, collapsed, capped: capped.map(String)}})); } catch { /* the history is a study aid */ }
   }
   function patchLane(L, rows, frozen) {
     let deferred = 0;
@@ -468,7 +566,7 @@
       if (!entry) {
         if (frozen) { deferred += 1; continue; }   // a new row never lands under the pointer
         entry = rowNode(row); L.nodes.set(row.key, entry);
-        if (!ui.firstRender && row.tier === 'decide' && !deskModel.phase.quiet) { entry.n.classList.add('is-new'); setTimeout(() => entry.n.classList.remove('is-new'), 2000); }
+        if (!ui.firstRender && row.tier === 'decide' && !deskModel.phase.quiet && !deskModel.flood) { entry.n.classList.add('is-new'); setTimeout(() => entry.n.classList.remove('is-new'), 2000); }
         if (!ui.firstRender && row.tier === 'critical') { entry.n.classList.add('is-pulse'); setTimeout(() => entry.n.classList.remove('is-pulse'), 5000); }
       }
       if (entry.n.style.top) entry.n.style.top = '';
@@ -492,7 +590,7 @@
     render(true);
     if (o.scroll) laneNodeOf(key)?.n.scrollIntoView({block: 'nearest'});
     if (o.focus) caseCol.focus({preventScroll: false});
-    if (ui.chart && !overlay.hidden && changed) openChart();   // the open chart follows the selection (setData, same instance)
+    if (ui.chart && !overlay.hidden && changed && ui.view === 'desk') openChart();   // the open chart follows the selection (setData, same instance)
   }
   const laneNodeOf = key => { for (const L of laneEls.values()) { const e = L.nodes.get(key); if (e) return e; } return null; };
   let contextSpec = null;
@@ -688,6 +786,7 @@
     if (row.kind === 'idea') { const l = M.levelsOfItem(s, row.idea); return {entry: l.entry, stop: l.stop, targets: l.targets || []}; }
     if (row.kind === 'waiting') return {entry: s.idea?.entry, stop: s.idea?.stop, targets: s.idea?.targets || []};
     if (row.kind === 'pick') return {entry: s.levels?.entry, stop: s.levels?.stop, targets: s.levels?.targets || []};
+    if (row.kind === 'paper') return {entry: s.entry, stop: s.stop, targets: s.targets || []};
     return {};
   }
   function ensureChart() {
@@ -705,8 +804,8 @@
     ui.chart = {box, title, tfb, lv, area, status, chart: null, series: null, lines: [], tf: '5m', picked: false, key: null, busy: false, timer: null};
     return ui.chart;
   }
-  function openChart() {
-    const row = ui.selected ? (deskModel.byKey.get(ui.selected) || lastRows.get(ui.selected)) : null;
+  function openChart(rowOverride) {
+    const row = rowOverride && rowOverride.key ? rowOverride : ui.selected ? (deskModel.byKey.get(ui.selected) || lastRows.get(ui.selected)) : null;
     const srcSpec = chartSource(row);
     if (!srcSpec) return;
     const ch = ensureChart();
@@ -772,6 +871,7 @@
       return;
     }
     if (!overlay.hidden) return;   // while the chart is open, only Esc acts
+    if (ui.view === 'review') { if (k === '?') { togglePop(); ev.preventDefault(); } return; }   // desk keys act on the Desk only
     if (ui.gPending && /^[1-5]$/.test(k)) {
       ui.gPending = false;
       const lane = deskModel.lanes[Number(k) - 1]; if (lane?.rows[0]) select(lane.rows[0].key, {scroll: true});
@@ -796,6 +896,10 @@
   // age labels and the clock: text only, once a second
   setInterval(() => { if (!document.hidden && deskModel) { renderStrip(Date.now()); } }, 1000);
   window.addEventListener('resize', () => schedule());
-  window.MIA_DESK_V2 = {stats, state: ui, select, openChart, closeChart, render: (force = true) => render(force), model: () => deskModel, poller: () => POLL.stats()};
+  // The API desk-review.js and desk-tour.js use (read-only views of the state; every write stays a click on this page).
+  const deskApi = {API, POLL, F, M, readOnly, copyText, symbolBits, setTest, showView, openChart, select: (key, o) => { showView('desk'); select(key, o || {scroll: true}); },
+    data: () => data, src: () => srcBundle(), model: () => deskModel, alertCap, closedRows: () => (deskModel ? deskModel.rows.filter(r => r.kind === 'closed') : []),
+    tourSlot, strip, helpBtn, viewSeg, listCol, caseCol};
+  window.MIA_DESK_V2 = {stats, state: ui, select, openChart, closeChart, render: (force = true) => render(force), model: () => deskModel, poller: () => POLL.stats(), api: deskApi, showView};
   render(true);
 })();

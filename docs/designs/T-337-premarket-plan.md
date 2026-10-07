@@ -13,7 +13,7 @@ Built by `mia/orchestrator/premarket_plan.py` (pure `build_plan` + `PremarketPla
 | `backdrop.indices.NIFTY/BANKNIFTY` | `MarketContext.get` (previous close, spot, PCR, OI support/resistance walls, max pain), engine `/scanner` context row (PDC, gap %; PDH/PDL only if the row carries them) |
 | `backdrop.regime` | stored regime snapshot, mapped by `regime_vocab.to_canonical` (TREND_UP / TREND_DOWN / RANGE / UNAVAILABLE) |
 | `backdrop.india_vix` | `manager.fetch_kite_indices()` (Insight data service, loopback), else null |
-| `risk` | `config/risk.yaml` (per-trade and daily rupee ceilings, trades allowed, open trades, consecutive losses) + `risk_budget` (equity, 1R). Plain-words sentence in `words`. Equity unknown -> "1R: equity unknown." |
+| `risk` | `risk_budget` (T-400: 1R = `risk_pct` x the capital base, daily budget = `daily_limit_r` x 1R, capital base = Kite start-of-day cash capped by `trading_capital_cap_rupees`; no rupee ceilings) + `config/risk.yaml` (trades allowed, open trades, consecutive losses). Plain-words sentence in `words`, shown as "YOUR LIMITS AT A GLANCE". Base unknown -> "UNAVAILABLE: Kite margins not read yet." |
 | `calendar` | `config/event_calendar.yaml` entries for today (ships empty), F&O ban list (`null` when no list was loaded - unknown is not "no bans"), holiday-adjacent from `market_calendar.json` |
 | `watch` | picks board state (entry / stop / targets as already computed), scanner top rising / falling with tags |
 | `yesterday` | `session_outcomes.build` for the previous trading day; LIVE rows only; total R over rows with a computable R |

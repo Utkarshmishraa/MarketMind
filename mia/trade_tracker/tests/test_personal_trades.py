@@ -22,11 +22,14 @@ class Upstream:
 
     def __init__(self):
         self.ltp, self.open, self.athena_status = 52.0, True, 200
-        self.limit = 7000  # per-trade limit above the 6,300 rule risk, so only the limit test sees LIMIT_* events
+        # T-400: 1R and the daily R come from the Orchestrator risk budget (Kite start-of-day cash); None = 404
+        self.budget: dict | None = {"one_r": 7000.0, "daily_limit_r": 3, "equity": 350000.0}
+        # the underlying's LTP and ATR(14) per timeframe from the signal engine (None = unavailable)
+        self.underlying: dict | None = None
         self.clock: datetime | None = None
         self.fills: list[dict] | None = None   # None: the trade-journal endpoint is unavailable (404)
         self.positions_body: dict | None = None   # explicit Athena body for scenario tests
-        self.daily_limit, self.max_trades = 2500, 2
+        self.max_trades = 2
         self.calls: list[tuple[str, str, dict | None]] = []
         self.inbox: list[dict] = []
 
@@ -66,9 +69,15 @@ class Upstream:
                 "trailing": {"mode": "apply", "step_r": 0.5, "lock_r": 0.75, "moved": moved, "trailing_stop": stop,
                              "state": {"peak": (trail or {}).get("peak"), "stop": stop, "trail_level": 61.0 if moved else None,
                                        "notices": 1 if moved else 0, "targets_hit": 0}},
-                "risk": {"rupees_to_stop": 6300.0, "per_trade_limit": self.limit, "within_limit": 6300.0 <= self.limit,
-                         "daily_limit": self.daily_limit, "max_trades_per_day": self.max_trades,
-                         "reward_risk_t1": 1.0}})
+                "risk": {"rupees_to_stop": 6300.0, "max_trades_per_day": self.max_trades, "reward_risk_t1": 1.0}})
+        if request.url.path == "/api/orchestrator/risk-budget":
+            return httpx.Response(200, json=self.budget) if self.budget is not None else httpx.Response(503)
+        if request.url.path.startswith("/indicators/"):
+            if self.underlying is None:
+                return httpx.Response(404)
+            as_of = (self.clock or datetime.now(timezone.utc)).astimezone(IST).isoformat()
+            return httpx.Response(200, json={"as_of": as_of, "price": {"ltp": self.underlying["ltp"]},
+                                             "tf": {tf: {"atr14": v} for tf, v in self.underlying["atr"].items()}})
         if request.url.path == "/api/orchestrator/inbox/personal-events":
             self.inbox.append(body)
             return httpx.Response(200, json={"status": "accepted", "event_id": body["event_id"]})
@@ -84,7 +93,7 @@ def setup(tmp_path):
     repo.initialize()
     upstream = Upstream()
     cfg = PersonalConfig()
-    cfg.inbox_path, cfg.stop_near_pct_of_risk, cfg.sync_min_seconds = "/api/orchestrator/inbox/personal-events", 25, 0
+    cfg.inbox_path, cfg.sync_min_seconds = "/api/orchestrator/inbox/personal-events", 0
     tracker = PersonalTracker(repo, cfg, transport=httpx.MockTransport(upstream.handler))
     return tracker, upstream, repo
 
@@ -116,7 +125,8 @@ def test_open_levels_once_events_deduped_and_delivered(setup):
     assert view["source"] == "PERSONAL" and view["status"] == "OPEN" and view["lots"] == 2
     assert view["levels"]["stop"] == 42.0 and view["levels"]["targets"] == [60.0, 65.0, 72.0]
     assert view["levels"]["label"] == "MIA rule levels — decision support, not advice"
-    assert view["risk"]["rupees_to_stop"] == 6300.0 and view["risk"]["within_limit"] is True
+    assert view["risk"]["rupees_to_stop"] == 6300.0 and view["risk"]["one_r"] == 7000.0
+    assert "within_limit" not in view["risk"] and "per_trade_limit" not in view["risk"]
     assert upstream.count("/api/orchestrator/levels") == 1  # asked once per new position
     assert types(tracker) == ["PERSONAL_OPENED"]
     assert [e["event_type"] for e in upstream.inbox] == ["PERSONAL_OPENED"]
@@ -130,9 +140,15 @@ def test_open_levels_once_events_deduped_and_delivered(setup):
 
 
 def test_stop_near_then_stop_hit_once_each(setup):
+    """T-400 (review M2): STOP_NEAR is one ATR(5m) of the UNDERLYING from the invalidation (2178, a long PE), in
+    underlying points; the old 25 %-of-risk premium threshold is gone."""
     tracker, upstream, _ = setup
+    upstream.underlying = {"ltp": 2160.0, "atr": {"5m": 10.0}}      # 18 points = 1.8 ATR away: no alert
     run(sync(upstream, tracker, NOW))
-    upstream.ltp = 44.0  # 2 points above the stop = 22% of the 9-point risk (threshold 25%)
+    upstream.ltp = 44.0                                              # premium near the stop: no longer an alert by itself
+    run(sync(upstream, tracker, NOW + timedelta(minutes=1)))
+    assert types(tracker) == ["PERSONAL_OPENED"]
+    upstream.underlying = {"ltp": 2170.0, "atr": {"5m": 10.0}}      # 8 points = 0.8 ATR: one STOP_NEAR
     run(sync(upstream, tracker, NOW + timedelta(minutes=1)))
     run(sync(upstream, tracker, NOW + timedelta(minutes=2)))
     upstream.ltp = 41.5
@@ -277,6 +293,7 @@ def test_a_rejected_event_does_not_block_later_ones(setup):
 
     tracker.transport = httpx.MockTransport(handler)
     upstream.ltp = 44.0
+    upstream.underlying = {"ltp": 2170.0, "atr": {"5m": 10.0}}      # within one ATR(5m) of the invalidation 2178
     run(sync(upstream, tracker, NOW))
     run(sync(upstream, tracker, NOW + timedelta(minutes=1)))
     assert [e["event_type"] for e in upstream.inbox] == ["STOP_NEAR"]
@@ -379,9 +396,11 @@ def test_partial_exit_uses_fifo_and_keeps_levels_anchored_when_size_is_added(set
     assert after["levels"]["stop"] == 42.0 and after["levels"]["targets"] == [60.0, 65.0, 72.0]
     rule_requests = [b for _, p, b in upstream.calls if p == "/api/orchestrator/levels" and not b.get("trail_state")]
     assert len(rule_requests) == 1 and rule_requests[0]["entry_price"] == 51.0   # asked once, anchored to entry
-    # 2 lots held, stop risk per lot = (55.5-42) x 350 = 4,725 > the 3,500 budget -> over budget (information only)
+    # 2 lots held, stop risk per lot = (55.5-42) x 350 = 4,725; 1R 7,000 -> 1 lot fits -> over 1R (information only)
     assert after["sizing"]["lots_that_fit"] == 1 and after["sizing"]["flag"] == "OVER_BUDGET"
-    assert after["sizing"]["text"] == "over budget: 1 lots fit"
+    assert after["sizing"]["text"] == "over 1R: 1 lots fit"
+    added = [e for e in upstream.inbox if e["event_type"] == "POSITION_ADDED"]
+    assert len(added) == 1 and "Added 1 lot at 60.00" in added[0]["message"]      # T-400 H5 (INFO fact)
     # partial exit of one lot: FIFO realises against the OLDEST lot (51), not the blended average
     scenario(upstream, [kite_row(350, 55.5, 61.0)],
              [fill("BUY", 350, 51.0, t[0], "a"), fill("BUY", 350, 60.0, t[1], "b"), fill("SELL", 350, 63.0, t[2], "c")])
@@ -423,9 +442,10 @@ def test_no_fills_means_unknown_pnl_never_zero_and_never_the_kite_day_average(se
 
 
 def test_limit_stop_alerts_are_retired_and_budget_is_sizing_only(setup):
-    """R-083: the rule stop risks 6,300 against a 1,500 budget -> NO LIMIT_* event, no tighter stop; sizing says skip."""
+    """R-083: one lot risks 3,150 at the rule stop against 1R 3,000 -> NO LIMIT_* event, no tighter stop; sizing
+    says skip (T-400: the budget is 1R, not a guardrail rupee test value)."""
     tracker, upstream, _ = setup
-    upstream.limit = 1500
+    upstream.budget = {"one_r": 3000.0, "daily_limit_r": 3, "equity": 150000.0}
     run(sync(upstream, tracker, NOW))
     upstream.ltp = 48.5      # below the old limit stop (48.86): nothing may fire
     run(sync(upstream, tracker, NOW + timedelta(minutes=1)))
@@ -433,7 +453,7 @@ def test_limit_stop_alerts_are_retired_and_budget_is_sizing_only(setup):
     item = tracker.positions(NOW)["items"][0]
     assert item["verdict"]["action"] == "HOLD" and item["verdict"]["stop"] == 42.0     # never a tighter stop
     assert item["sizing"]["flag"] == "SKIP_SIZE" and item["sizing"]["lots_that_fit"] == 0
-    assert item["sizing"]["text"] == "skip: one lot exceeds the budget"
+    assert item["sizing"]["text"] == "skip: one lot is above 1R"
 
 
 def test_stale_or_undated_quotes_raise_no_price_alert(setup):
@@ -449,27 +469,36 @@ def test_stale_or_undated_quotes_raise_no_price_alert(setup):
     assert hit["latency_seconds"] == 0.0 and hit["quote_at"] and hit["emitted_at"]
 
 
-def test_daily_limit_reached_alert_is_raised_once_and_is_switchable(setup):
+def test_daily_budget_used_alert_is_raised_once_on_the_realised_net_loss(setup):
+    """T-400 H4 / review M7: DAILY_BUDGET_USED (CRITICAL) once a day when the REALISED net loss reaches the computed
+    daily budget (daily R x 1R = 2 x 1,000); it replaces the guardrail DAILY_LIMIT_REACHED."""
     tracker, upstream, _ = setup
+    upstream.budget = {"one_r": 1000.0, "daily_limit_r": 2, "equity": 100000.0}
     t = [NOW + timedelta(minutes=m) for m in (0, 5)]
     scenario(upstream, [kite_row(350, 51.0, 52.0)], [fill("BUY", 350, 51.0, t[0], "a")])
-    run(sync(upstream, tracker, t[0]))                    # levels now known (daily limit 2,500)
+    run(sync(upstream, tracker, t[0]))
+    assert not [e for e in upstream.inbox if e["event_type"] == "DAILY_BUDGET_USED"]   # open risk alone never fires H4
     scenario(upstream, [kite_row(0, 0.0, 43.0, realised=-2800.0)],
              [fill("BUY", 350, 51.0, t[0], "a"), fill("SELL", 350, 43.0, t[1], "b")])
     run(sync(upstream, tracker, t[1]))
     run(sync(upstream, tracker, t[1] + timedelta(minutes=1)))
-    alerts = [e for e in upstream.inbox if e["event_type"] == "DAILY_LIMIT_REACHED"]
-    assert len(alerts) == 1 and "daily limit" in alerts[0]["message"]
-    assert tracker.positions(NOW)["day"]["realised"] == -2800.0
+    alerts = [e for e in upstream.inbox if e["event_type"] == "DAILY_BUDGET_USED"]
+    assert len(alerts) == 1 and "has used your daily budget" in alerts[0]["message"]
+    assert "nothing is blocked and no order is placed" in alerts[0]["message"]
+    assert not [e for e in upstream.inbox if e["event_type"] in ("DAILY_LIMIT_REACHED",)]
+    day = tracker.positions(NOW)["day"]
+    assert day["realised"] == -2800.0 and day["budget"]["realised_net"] < -2800.0 and day["budget"]["daily_budget"] == 2000.0
 
 
 def test_daily_limit_alert_can_be_switched_off(setup):
     tracker, upstream, _ = setup
     tracker.cfg.daily_limit_alert = False
+    upstream.budget = {"one_r": 1000.0, "daily_limit_r": 2, "equity": 100000.0}
     t = [NOW, NOW + timedelta(minutes=5)]
     scenario(upstream, [kite_row(350, 51.0, 52.0)], [fill("BUY", 350, 51.0, t[0], "a")])
     run(sync(upstream, tracker, t[0]))
     scenario(upstream, [kite_row(0, 0.0, 43.0, realised=-2800.0)],
              [fill("BUY", 350, 51.0, t[0], "a"), fill("SELL", 350, 43.0, t[1], "b")])
     run(sync(upstream, tracker, t[1]))
-    assert not [e for e in upstream.inbox if e["event_type"] == "DAILY_LIMIT_REACHED"]
+    assert not [e for e in upstream.inbox if e["event_type"] in ("DAILY_LIMIT_REACHED", "DAILY_BUDGET_USED",
+                                                                  "DAILY_BUDGET_LOW")]

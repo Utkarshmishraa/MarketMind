@@ -368,7 +368,7 @@ kbd{font-family:"IBM Plex Mono",monospace;font-size:11px;border:1px solid #3a435
       aria: 'Price between stop ' + stop.toFixed(2) + ' and target 1 ' + t1.toFixed(2) + ': last price ' + ltp.toFixed(2) };
   }
   subjects() {
-    // DEMO figures. Sizing from mia/config/risk_budget.yaml: 1R = risk_pct 2.0 x equity Rs 3,00,000 (manual) = Rs 6,000;
+    // DEMO figures. Sizing from mia/config/risk_budget.yaml: 1R = risk_pct 2.0 x Kite start-of-day cash Rs 3,00,000 (T-400, GET /broker/kite/margins; no typed amount) = Rs 6,000;
     // capital cap = max_capital_per_trade_pct 4 = Rs 12,000 per trade; daily limit 3R = Rs 18,000 (information only).
     // "R (acct)" = rupees / 1R. "trade R" = result / this trade's own planned risk (Tracker r_multiple).
     return [

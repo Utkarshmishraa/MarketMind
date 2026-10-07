@@ -1,0 +1,362 @@
+import { readFileSync } from 'node:fs';
+import { fileURLToPath } from 'node:url';
+import path from 'node:path';
+import { describe, expect, it } from 'vitest';
+import { renderToStaticMarkup } from 'react-dom/server';
+import { loadSessionConfig, machineRole, nestedValue, timerSlots } from '../components/session-v2/server-config.js';
+import {
+  banCheck, buildChecks, calendarCheck, cashCheck, controlRows, dataCheck, expiryKind, kiteCheck, NEVER_FROM_BROWSER, phoneRiskLine,
+  readiness, readMark, READ_STEPS, riskForPhone, riskRows, routineAt, sessionChecks, tradingDaysTo, validateBanPaste,
+} from '../components/session-v2/model.js';
+import { pickSessionMode, queryChoice, SESSION_KEY } from '../components/session-v2/switch.js';
+import { readLearn, writeLearn, LEARN_KEY } from '../components/session-v2/teaching.js';
+import { noteBody, noteView, READ_PATHS, SessionView } from '../components/session-v2/SessionV2.jsx';
+import SessionSwitch from '../components/session-v2/SessionSwitch.jsx';
+
+// T-396 Session and checks. Config comes from MIA's REAL files (schedule, calendar, risk.yaml, broker_rules.yaml, the
+// ban-list timer), so a config change moves these tests with it. Endpoint bodies below are SIMULATED.
+const here = path.dirname(fileURLToPath(import.meta.url));
+const CONFIG = path.resolve(here, '../../../../config');
+const config = await loadSessionConfig(CONFIG);
+const text = html => html.replace(/<[^>]+>/g, ' ').replace(/&amp;/g, '&').replace(/&quot;/g, '"').replace(/&#x27;/g, "'").replace(/\s+/g, ' ');
+const ist = (day, hms) => Date.parse(`${day}T${hms}+05:30`);
+const D = '2026-10-08';   // Thursday, a trading day in the CAS era
+const R = (hms, day = D) => routineAt(config, ist(day, hms));
+const stamp = (hms, day = D) => new Date(ist(day, hms)).toISOString();
+
+const FACTS = {
+  ready_time_ist: '08:35',
+  symbols: {
+    NIFTY: { symbol: 'NIFTY', lot_size: 65, expiries: ['2026-10-13', '2026-10-19', '2026-10-27', '2026-11-03'], nearest_expiry: '2026-10-13', state: 'FRESH', kite_fetched_at: stamp('08:36:00') },
+    BANKNIFTY: { symbol: 'BANKNIFTY', lot_size: 30, expiries: ['2026-10-27', '2026-11-24'], nearest_expiry: '2026-10-27', state: 'FRESH', kite_fetched_at: stamp('08:36:00') },
+  },
+  config_drift: {},
+};
+const HEALTH_OK = {
+  ban_list: { session: D, trading_day: true, loaded: true },
+  sources: [{ source: 'nse_fo_ban', status: 'OK', last_attempt_at: stamp('08:05:10'), last_success_at: stamp('08:05:10'), meta: { trade_date: D, symbols: [] } }],
+  jobs: [{ job: 'market_events', module: 'market_events.cli', status: 'SUCCESS' }, { job: 'minute_history', status: 'SUCCESS', last_success_session: '2026-10-07', finished_at: stamp('20:10:00', '2026-10-07') },
+    { job: 'backtest_run', status: 'SUCCESS', last_success_session: '2026-10-07' }],
+};
+const BANLIST_OK = { entries: [], loads: [{ as_of_date: D, source: 'NSE', symbols: '', loaded_at: stamp('08:05:20') }] };
+const HEALTH_MISSING = {
+  ban_list: { session: D, trading_day: true, loaded: false },
+  sources: [{ source: 'nse_fo_ban', status: 'UNAVAILABLE', last_attempt_at: stamp('08:40:30'), error: 'ReadTimeout', meta: { trade_date: '2026-10-07' } }],
+  jobs: [{ job: 'market_events', module: 'market_events.cli', status: 'FAILED', session: '2026-10-07', attempts: 3, reason: 'HTTP 503' }],
+};
+const TODAY_OK = {
+  checked_at: stamp('09:04:20'),
+  checks: [
+    { name: 'Zerodha session', status: 'PASS', detail: 'Valid for today' },
+    { name: 'Services', status: 'PASS', detail: 'platform healthy, orchestrator healthy, athena healthy, insight healthy, tracker healthy' },
+    { name: 'Trading mode SHADOW', status: 'PASS', detail: 'Mode SHADOW' },
+    { name: 'Telegram forwarding OFF', status: 'PASS', detail: 'Forwarding off' },
+    { name: 'AI analysis (AIAD)', status: 'PASS', detail: 'Available' },
+    { name: 'Session recorder', status: 'PASS', detail: 'Last write 10 s ago' },
+  ],
+  confirmations: {}, notes: 0, screenshots: 0,
+};
+const RISK = {
+  equity: 300000, equity_source: 'KITE_CAPPED_BY_SETTING', equity_as_of: stamp('09:02:00'), risk_pct: 2, one_r: 6000, daily_limit_r: 3, daily_budget_rupees: 18000,
+  max_capital_per_trade_pct: 4, max_capital_per_trade_rupees: 12000, recommended: { risk_pct: { range: [0.5, 1] } },
+  capital: { base: 300000, as_of: stamp('09:02:00'), opening_balance: 342500, collateral: 0, collateral_relation: 'UNVERIFIED', cap_rupees: 300000, cap_binds: true },
+  unavailable: {},
+};
+const RISK_EMPTY = { equity: null, one_r: null, daily_limit_r: 3, daily_budget_rupees: null, max_capital_per_trade_pct: 4, capital: { base: null }, unavailable: { base: 'Kite margins not read yet today' } };
+
+describe('config is read from MIA, not hard-coded', () => {
+  it('reads the broker MIS time, the ban timer slots, the evening cutoff and risk facts', () => {
+    expect(config.facts.misFo).toBe('15:26');
+    expect(config.facts.planExit).toBe('15:15');
+    expect(config.facts.minDaysToExpiry).toBe(1);
+    expect(config.facts.banExempt).toContain('NIFTY');
+    expect(config.facts.banTimer).toEqual(timerSlots(readFileSync(path.resolve(CONFIG, '../deploy/systemd/mia-ban-list.timer'), 'utf8')));
+    expect(config.facts.banTimer.length).toBeGreaterThan(1);
+    expect(config.facts.banEveningCutoff).toBe('16:00');
+    expect(config.schedule.eras.length).toBeGreaterThan(0);
+    expect(config.calendar.holidays).toContain('2026-10-20');
+  });
+  it('nestedValue and timerSlots', () => {
+    expect(nestedValue('zerodha:\n  mis_square_off_ist:\n    fo: "15:26"   # x\n    cas: "15:12"\n', 'zerodha', 'mis_square_off_ist', 'fo')).toBe('15:26');
+    expect(timerSlots('OnCalendar=Mon..Fri 17:30 Asia/Kolkata\nOnCalendar=Mon..Fri 08:05 Asia/Kolkata')).toEqual(['08:05', '17:30']);
+  });
+  it('machine role: environment, mia.conf, live-machines list; nothing found is "not set", never guessed', () => {
+    expect(machineRole({ env: { MARKETMIND_ROLE: 'dev' } }).role).toBe('dev');
+    expect(machineRole({ env: {}, miaConf: 'MIA_ROLE=live\n' }).role).toBe('live');
+    expect(machineRole({ env: {}, liveMachines: '# x\nTRADER-PC\n', hostname: 'trader-pc' }).role).toBe('live');
+    expect(machineRole({ env: {}, hostname: 'other' }).role).toBe(null);
+  });
+});
+
+describe('routine phases (live from 06:00 on a trading day)', () => {
+  it('before 06:00 the checks wait; from 06:00 they are live', () => {
+    expect(R('05:30:00').id).toBe('OVERNIGHT');
+    expect(R('05:30:00').live).toBe(false);
+    expect(R('05:30:00').text).toMatch(/go live at 06:00/);
+    expect(R('06:00:00').id).toBe('LIVE');
+    expect(R('08:45:00').text).toMatch(/Checks live from 06:00 · pre-open 09:00 · opens 09:15/);
+    expect(R('11:42:00').live).toBe(true);
+  });
+  it('after the F&O close: readings stay, tomorrow goes live at 06:00', () => {
+    const r = R('16:00:00');
+    expect(r.id).toBe('CLOSED');
+    expect(r.text).toMatch(/checks for Fri 09 Oct go live at 06:00/);
+  });
+  it('holiday: no checks, the next session named (Tue 20 Oct 2026 → Wed 21 Oct)', () => {
+    const r = R('08:30:00', '2026-10-20');
+    expect(r.id).toBe('HOLIDAY');
+    expect(r.text).toMatch(/next session Wed 21 Oct/);
+    const checks = buildChecks({ config, routine: r, now: ist('2026-10-20', '08:30:00') });
+    expect(checks.map(c => c.id)).toEqual(['cal']);
+    expect(checks[0].state).toBe('N/A');
+    expect(readiness(checks, r).state).toBe('NO CHECKS');
+  });
+  it('weekend', () => {
+    expect(R('10:00:00', '2026-10-10').id).toBe('WEEKEND');
+  });
+});
+
+describe('1. Kite login', () => {
+  const r = R('08:52:00');
+  it('PASS only from the profile call, with the 06:00-next-day expiry', () => {
+    const c = kiteCheck({ status: { tokenValid: true }, readAt: stamp('08:52:00'), routine: r });
+    expect(c.state).toBe('PASS');
+    expect(c.detail).toMatch(/verified by a Kite profile call/);
+    expect(c.detail).toMatch(/expires 06:00 Fri 09 Oct/);
+    expect(c.detail).not.toMatch(/00:00|midnight/);
+  });
+  it('FAIL names what stops: 1R and lots UNAVAILABLE, fix on the live PC', () => {
+    const c = kiteCheck({ status: { tokenValid: false, tokenExpired: true, hasAccessToken: true }, readAt: stamp('08:52:00'), routine: r });
+    expect(c.state).toBe('FAIL');
+    expect(c.consequence).toMatch(/1R → lots read UNAVAILABLE/);
+    expect(c.fix).toMatch(/live PC only/);
+  });
+  it('unreadable status: UNAVAILABLE with 1R and lots UNAVAILABLE; Kite down: UNKNOWN', () => {
+    const c = kiteCheck({ status: null, error: 'HTTP 502', routine: r });
+    expect(c.state).toBe('UNAVAILABLE');
+    expect(c.detail).toMatch(/1R and lots UNAVAILABLE/);
+    expect(kiteCheck({ status: { tokenValid: false, tokenUnverified: true }, routine: r }).state).toBe('UNKNOWN');
+    expect(kiteCheck({ status: { tokenValid: false, hasAccessToken: false }, routine: r }).detail).toMatch(/not logged in/);
+  });
+  it('development PC: N/A, never log in here', () => {
+    const c = kiteCheck({ status: null, machine: { role: 'dev', source: 'x' }, routine: r });
+    expect(c.state).toBe('N/A');
+    expect(c.detail).toMatch(/never log in here/);
+    expect(c.action).toBe(null);
+  });
+});
+
+describe('2. F&O ban list', () => {
+  const facts = config.facts;
+  it('PASS from the automatic NSE fetch, with the file header and the trade date', () => {
+    const c = banCheck({ health: HEALTH_OK, banList: BANLIST_OK, routine: R('08:52:00'), facts });
+    expect(c.state).toBe('PASS');
+    expect(c.detail).toMatch(/source NSE fo_secban.csv · trade date 08-OCT-2026 · "Securities in Ban For Trade Date 08-OCT-2026" · fetched \d\d:\d\d · 0 names/);
+  });
+  it('missing before the first morning fetch: UNKNOWN; after it: FAIL with attempts, Retry and the paste fallback', () => {
+    expect(banCheck({ health: HEALTH_MISSING, banList: { loads: [] }, routine: R('07:00:00'), facts }).state).toBe('UNKNOWN');
+    const c = banCheck({ health: HEALTH_MISSING, banList: { loads: [] }, routine: R('08:50:00'), facts });
+    expect(c.state).toBe('FAIL');
+    expect(c.lines.join(' ')).toMatch(/last NSE attempt \d\d:\d\d: UNAVAILABLE \(ReadTimeout\)/);
+    expect(c.lines.join(' ')).toMatch(/trade date 07-OCT-2026, not today/);
+    expect(c.consequence).toMatch(/fails closed/);
+    expect(c.consequence).toMatch(/indices are exempt/);
+    expect(c.action).toMatchObject({ kind: 'retry', paste: true });
+    expect(c.detail).toMatch(/next automatic try 17:30 \(that one is for the next trading day\)/);
+  });
+  it('unreadable: UNAVAILABLE (fails closed); not a trading day: N/A', () => {
+    expect(banCheck({ health: null, banList: null, healthError: 'HTTP 500', routine: R('09:00:00'), facts }).state).toBe('UNAVAILABLE');
+    expect(banCheck({ health: { ban_list: { trading_day: false } }, banList: { loads: [] }, routine: R('09:00:00'), facts }).state).toBe('N/A');
+  });
+  it('the paste fallback refuses a wrong-date list and a list without its header', () => {
+    const wrong = validateBanPaste('Securities in Ban For Trade Date 07-OCT-2026: NIL', D);
+    expect(wrong.ok).toBe(false);
+    expect(wrong.error).toBe('Refused: the text is for trade date 07-OCT-2026, not today (08-OCT-2026).');
+    expect(validateBanPaste('SAIL\nRBLBANK', D).ok).toBe(false);
+    const nil = validateBanPaste('Securities in Ban For Trade Date 08-OCT-2026: NIL', D);
+    expect(nil).toMatchObject({ ok: true, payload: { symbols: [], as_of: D, source: 'MANUAL' } });
+    const two = validateBanPaste('Securities in Ban For Trade Date 08-OCT-2026:\n1,SAIL\n2,RBLBANK', D);
+    expect(two.payload.symbols).toEqual(['SAIL', 'RBLBANK']);
+  });
+});
+
+describe('3. Calendar, expiries and events', () => {
+  it('weekly and monthly from Kite\'s list, trading days counted, the 20 Oct holiday and the session after it', () => {
+    const c = calendarCheck({ config, routine: R('08:52:00'), facts: FACTS, plan: { calendar: { events_today: [] } } });
+    expect(c.state).toBe('PASS');
+    const all = c.lines.join(' | ');
+    expect(all).toMatch(/NIFTY weekly Tue 13 Oct · 4 trading days counting today and the expiry day · then weekly Mon 19 Oct/);
+    expect(all).toMatch(/BANKNIFTY monthly Tue 27 Oct/);
+    expect(all).toMatch(/Tue 20 Oct is an exchange holiday · next session after it Wed 21 Oct/);
+    expect(all).toMatch(/min_days_to_expiry 1 \(risk.yaml\) counts calendar days/);
+    expect(all).toMatch(/events today:/);
+  });
+  it('expiry day: EXPIRES TODAY with no fresh entry, plan exit, MIS and F&O close from config', () => {
+    const c = calendarCheck({ config, routine: R('08:52:00', '2026-10-13'), facts: FACTS, plan: null, planError: 'x' });
+    expect(c.lines[0]).toBe('NIFTY EXPIRES TODAY · no fresh entry on expiring contracts (risk.yaml min_days_to_expiry 1) · plan exit 15:15 (early_exit.yaml) · Zerodha MIS 15:26 (broker_rules.yaml) · F&O close 15:40');
+  });
+  it('facts unreadable: UNKNOWN with expiries UNAVAILABLE; a year without a verified calendar FAILs closed', () => {
+    expect(calendarCheck({ config, routine: R('08:52:00'), facts: null, factsError: 'HTTP 503' }).state).toBe('UNKNOWN');
+    const noCal = { ...config, calendar: { ...config.calendar, year: 2025 } };
+    expect(calendarCheck({ config: noCal, routine: routineAt(noCal, ist(D, '08:52:00')), facts: FACTS }).state).toBe('FAIL');
+  });
+  it('helpers', () => {
+    expect(expiryKind(FACTS.symbols.NIFTY.expiries, '2026-10-27')).toBe('monthly');
+    expect(tradingDaysTo(config, '2026-10-19', '2026-10-21')).toBe(2);
+  });
+});
+
+describe('4. Data health', () => {
+  const base = { config, facts: FACTS, health: HEALTH_OK, today: TODAY_OK };
+  it('before the open quote age and the chain are UNKNOWN, never FAIL', () => {
+    const c = dataCheck({ ...base, routine: R('08:45:00'), now: ist(D, '08:45:00'), indices: null });
+    expect(c.state).toBe('UNKNOWN');
+    expect(c.lines.join(' ')).toMatch(/Kite quote age: n\/a before 09:00/);
+    expect(c.lines.join(' ')).toMatch(/first snapshot after 09:15 \(UNKNOWN until then, not a failure\)/);
+    expect(c.lines.join(' ')).toMatch(/holiday list 2026 verified/);
+    expect(c.lines.join(' ')).toMatch(/previous-session candles \(Wed 07 Oct\) synced/);
+    expect(c.lines.join(' ')).toMatch(/lots BANKNIFTY 30, NIFTY 65|lots NIFTY 65, BANKNIFTY 30/);
+  });
+  it('in session with fresh quotes: PASS; stale candles: FAIL', () => {
+    const now = ist(D, '10:00:05');
+    const ok = dataCheck({ ...base, routine: R('10:00:05'), now, indices: { indices: [{ symbol: 'NIFTY', timestamp: stamp('10:00:00') }] } });
+    expect(ok.state).toBe('PASS');
+    const stale = { ...HEALTH_OK, jobs: [{ job: 'minute_history', last_success_session: '2026-10-05' }] };
+    expect(dataCheck({ ...base, health: stale, routine: R('10:00:05'), now, indices: { indices: [{ timestamp: stamp('10:00:00') }] } }).state).toBe('FAIL');
+  });
+});
+
+describe('5-8. Cash read, services, mode, recorder', () => {
+  it('cash read: UNKNOWN before the pre-open, FAIL after it, PASS once read', () => {
+    expect(cashCheck({ risk: RISK_EMPTY, routine: R('08:30:00') }).state).toBe('UNKNOWN');
+    expect(cashCheck({ risk: RISK_EMPTY, routine: R('08:30:00') }).detail).toMatch(/at or after 09:00/);
+    expect(cashCheck({ risk: RISK_EMPTY, routine: R('09:30:00') }).state).toBe('FAIL');
+    expect(cashCheck({ risk: RISK, routine: R('09:30:00') }).state).toBe('PASS');
+    expect(cashCheck({ risk: null, riskError: 'x', routine: R('09:30:00') }).state).toBe('UNAVAILABLE');
+  });
+  it('recorder age as a clock time; mode FAIL when forwarding is ON', () => {
+    const [svc, mode, rec] = sessionChecks({ today: TODAY_OK });
+    expect(svc.state).toBe('PASS');
+    expect(mode.state).toBe('PASS');
+    expect(rec.detail).toMatch(/last write \d\d:\d\d:\d\d/);
+    const bad = { ...TODAY_OK, checks: TODAY_OK.checks.map(c => (c.name === 'Telegram forwarding OFF' ? { ...c, status: 'FAIL', detail: 'FORWARDING ON' } : c)) };
+    expect(sessionChecks({ today: bad })[1].state).toBe('FAIL');
+    expect(sessionChecks({ today: null, error: 'HTTP 500' })[0].state).toBe('UNAVAILABLE');
+  });
+  it('readiness: FAIL names the failing check; UNKNOWN is waiting, not a failure; read mark needs every step', () => {
+    const checks = [{ id: 'a', title: 'A', state: 'PASS' }, { id: 'b', title: 'Ban', state: 'FAIL' }, { id: 'c', title: 'C', state: 'N/A' }];
+    expect(readiness(checks, R('09:05:00'))).toMatchObject({ state: 'FAIL', pass: 1, total: 2 });
+    expect(readiness([{ state: 'PASS' }, { state: 'UNKNOWN' }], R('08:30:00')).state).toBe('WAITING');
+    expect(readiness([{ state: 'PASS' }], R('09:30:00')).state).toBe('PASS');
+    expect(readMark({ confirmations: { zerodha_login: { confirmed_at: stamp('09:07:00') } } })).toBe(null);
+    expect(readMark({ confirmations: Object.fromEntries(READ_STEPS.map(s => [s, { confirmed_at: stamp('09:07:00') }])) })).toBe(stamp('09:07:00'));
+  });
+});
+
+describe('risk settings: sources on the PC, no rupee figure on the phone', () => {
+  it('PC rows name the base source and which figure binds', () => {
+    const rows = riskRows(RISK, { used: 0 }, { routine: R('09:30:00') });
+    expect(rows[0].v).toMatch(/lower of Kite opening balance ₹3,42,500.00 − collateral ₹0.00 \(collateral relation UNVERIFIED\) and your cap ₹3,00,000.00 · binding: your cap/);
+    expect(rows[1].v).toMatch(/₹6,000.00 = your 2% \(recommended 0.5-1%\)/);
+    expect(rows[2].v).toMatch(/used ₹0.00 = realised net loss \+ loss if every stop fills, from entry, charges included/);
+    expect(rows.map(r => r.v).join(' ')).not.toMatch(/pending review/);
+    expect(riskRows(RISK_EMPTY, null, { routine: R('08:30:00') })[0].v).toMatch(/UNKNOWN until the first margins read/);
+  });
+  it('phone: the body is reduced before it reaches state; the line carries no amount', () => {
+    const p = riskForPhone(RISK);
+    expect(JSON.stringify(p)).not.toMatch(/300000|342500|6000|18000|12000/);
+    const line = phoneRiskLine(cashCheck({ risk: p, routine: R('09:30:00'), readAt: stamp('09:02:00') }));
+    expect(line).toMatch(/^PASS · read \d\d:\d\d · amounts on the PC only$/);
+  });
+});
+
+describe('controls: every row of today, honest', () => {
+  const input = { overview: { settings: [{ id: 'alerts.budget', value: { options_per_session: 3, staged_ideas_per_session: 4, equity_per_side_per_session: 5 } }, { id: 'engine.mode', display: 'submit' }] },
+    today: TODAY_OK, alertCap: { value: 5, choices: [3, 5, 10] }, remoteViewer: false, batch: HEALTH_OK };
+  it('keeps all 14 rows, including the three the review restored', () => {
+    const rows = controlRows(input, { phone: false });
+    expect(rows).toHaveLength(14);
+    for (const id of ['alert-budget', 'study', 'phone-writes']) expect(rows.map(r => r.id)).toContain(id);
+    expect(rows.find(r => r.id === 'alert-budget').affects).toMatch(/tracked, never shown/);
+    expect(rows.find(r => r.id === 'lan').affects).toMatch(/read-only until HTTPS is set up \(then writes are allowed\)/);
+    expect(rows.find(r => r.id === 'batches').value).toMatch(/backtest cache: last success 2026-10-07/);
+  });
+  it('engine, forwarding and trading mode are never controllable; only the alert cap, only on the PC', () => {
+    const pc = controlRows(input, { phone: false });
+    for (const id of NEVER_FROM_BROWSER) expect(pc.find(r => r.id === id).writable).toBe(false);
+    expect(pc.filter(r => r.writable).map(r => r.id)).toEqual(['alert-cap']);
+    expect(controlRows(input, { phone: true }).filter(r => r.writable)).toEqual([]);
+  });
+});
+
+describe('the page', () => {
+  const routine = R('08:52:00');
+  const checks = buildChecks({ config, routine, now: ist(D, '08:52:00'), kite: { tokenValid: true }, kiteAt: stamp('08:52:00'), health: HEALTH_MISSING, banList: { loads: [] },
+    contractFacts: FACTS, plan: null, indices: null, risk: RISK_EMPTY, sessionToday: TODAY_OK });
+  const props = { routine, machine: config.machine, checks, ready: readiness(checks, routine), readMark: null, notes: [noteView({ recorded_at: stamp('09:05:00'), category: 'other', text: '[rule / mistake] NIFTY · chased' })],
+    notesError: '', screenshots: 0, learn: true, message: '' };
+  const handlers = { readAll() {}, retry() {}, pasteBan() {}, saveNote() {}, saveShot() {}, saveCap() {} };
+  it('orders the eight checks: Kite, ban, calendar, data, cash, services, mode, recorder', () => {
+    expect(checks.map(c => c.id)).toEqual(['kite', 'ban', 'cal', 'data', 'risk', 'services', 'mode', 'rec']);
+  });
+  it('PC: why, mark-read, paste fallback, notes, the one control, teaching', () => {
+    const html = renderToStaticMarkup(<SessionView {...props} phone={false} risk={riskRows(RISK_EMPTY, null, { routine })} controls={controlRows({ alertCap: { value: null, choices: [5] }, remoteViewer: false }, { phone: false })} handlers={handlers} />);
+    const t = text(html);
+    expect(t).toMatch(/I read the checks/);
+    expect(t).toMatch(/NSE unreachable\? Paste/);
+    expect(t).toMatch(/readiness FAIL/);
+    expect(html).toMatch(/data-control="alert-cap" data-writable="true"/);
+    expect((html.match(/<select/g) || []).length).toBe(2);   // note category + the alert cap
+    expect(t).toMatch(/rule \/ mistake · NIFTY · chased/);
+    expect(t).toMatch(/Learn A stored token can be dead/);
+  });
+  it('phone: read-only, no write control, no rupee figure', () => {
+    const html = renderToStaticMarkup(<SessionView {...props} phone risk={null} phoneRisk="UNKNOWN · amounts on the PC only"
+      controls={controlRows({ alertCap: { value: null, choices: [5] }, remoteViewer: true }, { phone: true })} handlers={{}} />);
+    expect(html).not.toMatch(/<select|<textarea|<form|type="file"/);
+    expect(html).not.toMatch(/>I read the checks<|>NSE unreachable\? Paste<|>Save note<|>Open Settings<|>Retry<|>Re-check</);
+    expect(html).not.toMatch(/₹/);
+    expect(text(html)).toMatch(/Read-only \(phone\)/);
+    expect(html).not.toMatch(/data-writable/);
+  });
+  it('notes keep the API categories: "rule / mistake" is saved as other with a prefix, symbol optional', () => {
+    expect(noteBody('rule / mistake', 'nifty', ' chased ')).toEqual({ category: 'other', text: '[rule / mistake] NIFTY · chased' });
+    expect(noteBody('price', '', 'stale')).toEqual({ category: 'price', text: 'stale' });
+  });
+  it('reads only existing GET routes', () => {
+    expect(Object.keys(READ_PATHS)).toContain('banList');
+    expect(Object.values(READ_PATHS).join(' ')).not.toMatch(/margins/);
+  });
+});
+
+describe('the switch', () => {
+  const store = () => { const m = new Map(); return { getItem: k => m.get(k) ?? null, setItem: (k, v) => m.set(k, v) }; };
+  it('?session=v2 turns it on and is remembered; v1 is the default', () => {
+    const s = store();
+    expect(pickSessionMode(null, s)).toBe('v1');
+    expect(pickSessionMode('v2', s)).toBe('v2');
+    expect(s.getItem(SESSION_KEY)).toBe('v2');
+    expect(pickSessionMode(null, s)).toBe('v2');
+    expect(pickSessionMode('v1', s)).toBe('v1');
+    expect(queryChoice(['v2'])).toBe('v2');
+    expect(queryChoice('x')).toBe(null);
+    const broken = { getItem() { throw new Error('blocked'); }, setItem() { throw new Error('blocked'); } };
+    expect(pickSessionMode(null, broken)).toBe('v1');
+    expect(pickSessionMode('v2', broken)).toBe('v2');
+  });
+  it('mounts the current page by default and v2 on request', () => {
+    expect(renderToStaticMarkup(<SessionSwitch query={null} config={config} />)).toBe('');
+    expect(text(renderToStaticMarkup(<SessionSwitch query="v1" config={config} />))).toMatch(/Try the new Session and checks layout/);
+    const v2 = renderToStaticMarkup(<SessionSwitch query="v2" config={config} />);
+    expect(v2).toMatch(/data-session-v2/);
+    expect(v2).toMatch(/data-phone="true"/);   // read-only until this browser is confirmed to be the PC
+    expect(v2).not.toMatch(/<select|<textarea/);
+  });
+  it('learn preference survives a blocked storage', () => {
+    const s = store();
+    writeLearn(true, s);
+    expect(s.getItem(LEARN_KEY)).toBe('on');
+    expect(readLearn(s)).toBe(true);
+    expect(readLearn({ getItem() { throw new Error('x'); } })).toBe(false);
+  });
+});

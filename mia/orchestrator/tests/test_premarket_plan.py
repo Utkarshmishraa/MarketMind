@@ -22,8 +22,9 @@ def test_all_unknown_is_null_with_reasons_and_never_raises():
         assert _all_null(d, ["spot", "pdc", "pdh", "pdl", "gap_pct", "pcr", "max_pain", "support_wall", "resistance_wall"])
     assert plan["backdrop"]["regime"]["canonical"] is None and plan["backdrop"]["regime"]["reasons"]["canonical"]
     assert plan["backdrop"]["india_vix"]["value"] is None and plan["backdrop"]["india_vix"]["reasons"]["value"]
-    assert plan["risk"]["equity"] is None and "equity unknown" in plan["risk"]["reasons"]["one_r_rupees"]
-    assert "1R: equity unknown." in plan["risk"]["words"]
+    assert plan["risk"]["equity"] is None and "Kite margins not read yet" in plan["risk"]["reasons"]["one_r_rupees"]
+    assert "1R: UNAVAILABLE (Kite margins not read yet)." in plan["risk"]["words"]
+    assert "Daily budget: UNAVAILABLE" in plan["risk"]["words"]
     assert plan["calendar"]["fno_ban"] is None and plan["calendar"]["reasons"]["fno_ban"]
     assert plan["calendar"]["holiday_adjacent"] is None and plan["calendar"]["events_today"] == []
     assert plan["watch"]["picks"] == [] and plan["watch"]["reasons"]["picks"] and plan["watch"]["reasons"]["scanner"]
@@ -44,12 +45,13 @@ def test_full_data_plan():
                         "levels": {"entry": 1500.0, "stop": 1480.0, "targets": [1530.0, 1550.0], "rr_t1": 1.5}}]}
     outcomes = {"session": "2026-10-05", "summary": {"counts": {"triggered": 3, "t1_before_stop": 1, "stop_first": 1, "open": 0, "not_entered": 1}, "win_rate": 0.5},
                 "items": [{"provenance": "LIVE", "r_multiple": 1.5}, {"provenance": "LIVE", "r_multiple": -1.0}, {"provenance": "DEMO", "r_multiple": 9}]}
-    risk = {"trading": {"max_risk_per_trade_rupees": 1500, "max_daily_loss_rupees": 2500, "max_trades_per_day": 5, "max_open_trades": 1, "max_consecutive_losses": 2},
+    risk = {"trading": {"max_risk_per_trade_rupees": 999, "max_daily_loss_rupees": 999, "max_trades_per_day": 5, "max_open_trades": 1, "max_consecutive_losses": 2},
             "session_rules": {"opening_session_no_trade_minutes": 15}, "idea_gate": {"market_open_ist": "09:15"}}
     plan = pp.build_plan({
         "contexts": {"NIFTY": ctx}, "scanner": scanner, "picks": picks, "indices": {"vix": {"value": 13.4}},
         "regime": {"regime": "TRENDING_BULLISH", "confidence": 0.7}, "regime_at": "2026-10-05T10:00:00+05:30",
-        "budget": {"equity": 500000, "one_r": 5000, "risk_pct": 1.0, "confirmed": True}, "risk": risk, "alerts": {},
+        "budget": {"equity": 500000, "one_r": 5000, "risk_pct": 1.0, "confirmed": True, "daily_limit_r": 3,
+                   "daily_budget_rupees": 15000, "equity_source": "KITE_MARGINS"}, "risk": risk, "alerts": {},
         "events": [{"date": date(2026, 10, 6), "kind": "RBI_POLICY", "label": "RBI policy", "symbols": [], "source": "rbi"}],
         "banned": ["IDEA"], "holidays": {"2026-10-07"}, "outcomes": outcomes, "outcomes_date": date(2026, 10, 5),
         "kite_state": "VALID", "go_no_go": {"verdict": "GO", "at": "06/10 08:30"}, "mode": {"mode": "PRE_OPEN", "label": "Pre-open"}}, NOW)
@@ -59,7 +61,10 @@ def test_full_data_plan():
     assert plan["backdrop"]["indices"]["BANKNIFTY"]["spot"] is None
     assert plan["backdrop"]["regime"]["canonical"] == "TREND_UP" and plan["backdrop"]["india_vix"]["value"] == 13.4
     # T-362 / D-006: a legacy risk.yaml `trading` block is ignored; personal limits are advisory guardrails (off here)
-    assert plan["risk"]["one_r_rupees"] == 5000 and "Rs 1,500" not in plan["risk"]["words"] and "1R = Rs 5,000" in plan["risk"]["words"]
+    # T-400: 1R and the daily budget are computed from Kite start-of-day cash; a stale legacy block revives nothing
+    assert plan["risk"]["one_r_rupees"] == 5000 and "Rs 999" not in plan["risk"]["words"]
+    assert "1R Rs 5,000 (1 % of Kite start-of-day cash Rs 500,000)." in plan["risk"]["words"]
+    assert "Daily budget Rs 15,000 (3 R); advisory, nothing is blocked." in plan["risk"]["words"]
     assert plan["calendar"]["events_today"][0]["kind"] == "RBI_POLICY" and plan["calendar"]["fno_ban"] == ["IDEA"]
     assert plan["calendar"]["holiday_adjacent"] == ["Tomorrow is an exchange holiday"]
     pick = plan["watch"]["picks"][0]

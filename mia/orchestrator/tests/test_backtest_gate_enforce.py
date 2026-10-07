@@ -24,6 +24,7 @@ from orchestrator.ideas.policy import apply_notification_budget, apply_staged_bu
 from orchestrator.ideas.series import IST, Bar
 from orchestrator.ideas.staged import simulate_staged, staged_defaults
 from orchestrator.inbox import forwarding_enabled
+from orchestrator.tests.test_backtest_gate import computed_daily_budget  # noqa: F401 (autouse, T-400)
 from orchestrator.tests.test_backtest_gate import (BT, GATE, LAYER, RISK, daily, gate_root, idea,  # noqa: F401
                                                    live_store)
 from orchestrator.tests.test_ideas_engine import PARAMS
@@ -99,7 +100,7 @@ def test_gate_config_version_is_unchanged_by_routing_policy(tmp_path):
                                   "backtest.gate_cache": backtest.get("gate_cache")}, sort_keys=True).encode())
         return digest.hexdigest()[:12]
 
-    block = {k: v for k, v in GATE.items() if k != "index_plan"}
+    block = {k: v for k, v in RISK["backtest_gate"].items() if k != "index_plan"}   # the file, not the resolved gate
     assert gate_store.gate_config_version() == batch2_version(block)
     for name in ("ideas.yaml", "strategies.yaml", "costs.yaml", "validation.yaml", "backtest.yaml"):
         (tmp_path / name).write_bytes((folder / name).read_bytes())

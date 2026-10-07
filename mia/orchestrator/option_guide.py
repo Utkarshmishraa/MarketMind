@@ -52,19 +52,16 @@ DEFAULTS: dict[str, Any] = {
 
 
 def load_config() -> dict:
-    """config/option_guide.yaml over the documented defaults, plus the risk ceilings, costs and calendars."""
+    """config/option_guide.yaml over the documented defaults, plus costs, calendars and the broker rules. T-400: there
+    is no rupee ceiling; the budget is 1R available from the daily budget (`budget(day)`), passed in by the caller."""
     loaded = _yaml("option_guide.yaml")
     cfg = {k: {**v, **(loaded.get(k) or {})} for k, v in DEFAULTS.items()}
-    # T-362 / D-006: the rupee budget is the user's OPTIONAL ADVISORY guardrails (config/guardrails.yaml), shown only
-    # while enabled; risk.yaml has no personal limits any more. Information only, never a gate.
-    from orchestrator import guardrails
-    guard = guardrails.load()
-    cfg["risk"] = ({"max_risk_per_trade_rupees": guard.get("per_trade_loss_rupees"),
-                    "max_daily_loss_rupees": guard.get("daily_loss_rupees")} if guard.get("enabled") is True else {})
     cfg["option_quality"] = (_yaml("risk.yaml").get("option_quality") or {})
     cfg["costs"] = _yaml("costs.yaml")
     cfg["events"] = load_events()
     cfg["holidays"] = holidays()
+    cfg["broker_rules"] = _yaml("broker_rules.yaml")
+    cfg["time_stop"] = (_yaml("early_exit.yaml").get("time_stop") or {})
     return cfg
 
 
@@ -177,37 +174,84 @@ def years_between(now: datetime, expiry: date) -> float:
     return max(0.0, (close - now.astimezone(IST)).total_seconds() / 86400.0 / DAYS_PER_YEAR)
 
 
-def round_trip_costs(buy: float, sell: float, qty: float, costs: dict) -> float:
+def round_trip_costs(buy: float, sell: float, qty: float, costs: dict) -> float | None:
     """Zerodha index/stock option charges for buying at ``buy`` and selling at ``sell`` (premium per unit), in rupees.
 
     Rates come from config/costs.yaml (brokerage per order, STT on the sell side, exchange, SEBI, IPFT, stamp on the
-    buy side, GST on brokerage + exchange + SEBI + IPFT). A leg that is sold first uses the same arithmetic."""
+    buy side, GST on brokerage + exchange + SEBI + IPFT). A leg that is sold first uses the same arithmetic.
+    T-400 (review M3): an unreadable or incomplete costs table gives None, never 0."""
     if not costs:
-        return 0.0
-    buy_t, sell_t = max(buy, 0.0) * qty, max(sell, 0.0) * qty
-    total_t = buy_t + sell_t
-    brokerage = float((costs.get("brokerage") or {}).get("per_executed_order_rupees", 0)) * \
-        float((costs.get("brokerage") or {}).get("orders_per_round_trip", 2))
-    stt = float((costs.get("stt") or {}).get("sell_side_pct_of_premium", 0)) / 100.0 * sell_t
-    exchange = float((costs.get("exchange") or {}).get("nse_txn_pct_of_premium", 0)) / 100.0 * total_t
-    ipft = float((costs.get("exchange") or {}).get("ipft_rupees_per_crore", 0)) / 1e7 * total_t
-    sebi = float((costs.get("sebi") or {}).get("turnover_fee_rupees_per_crore", 0)) / 1e7 * total_t
-    stamp = float((costs.get("stamp_duty") or {}).get("buy_side_pct", 0)) / 100.0 * buy_t
-    gst = float((costs.get("gst") or {}).get("pct", 0)) / 100.0 * (brokerage + exchange + sebi + ipft)
+        return None
+    try:
+        buy_t, sell_t = max(buy, 0.0) * qty, max(sell, 0.0) * qty
+        total_t = buy_t + sell_t
+        brokerage = float(costs["brokerage"]["per_executed_order_rupees"]) * \
+            float(costs["brokerage"]["orders_per_round_trip"])
+        stt = float(costs["stt"]["sell_side_pct_of_premium"]) / 100.0 * sell_t
+        exchange = float(costs["exchange"]["nse_txn_pct_of_premium"]) / 100.0 * total_t
+        ipft = float(costs["exchange"]["ipft_rupees_per_crore"]) / 1e7 * total_t
+        sebi = float(costs["sebi"]["turnover_fee_rupees_per_crore"]) / 1e7 * total_t
+        stamp = float(costs["stamp_duty"]["buy_side_pct"]) / 100.0 * buy_t
+        gst = float(costs["gst"]["pct"]) / 100.0 * (brokerage + exchange + sebi + ipft)
+    except (KeyError, TypeError, ValueError):
+        return None
     return brokerage + stt + exchange + ipft + sebi + stamp + gst
 
 
-def budget(cfg: dict, realised_loss: float = 0.0, open_risk: float = 0.0) -> dict:
-    """Effective per-trade budget from the risk.yaml ceilings. Realised loss and open risk default to 0, so the daily
-    figure is the CEILING unless the caller supplies them (this module does not read the Tracker)."""
-    per_trade = _num(cfg["risk"].get("max_risk_per_trade_rupees"))
-    daily = _num(cfg["risk"].get("max_daily_loss_rupees"))
-    remaining = None if daily is None else max(0.0, daily - max(0.0, realised_loss) - max(0.0, open_risk))
-    parts = [v for v in (per_trade, remaining) if v is not None]
-    return {"per_trade": per_trade, "daily_ceiling": daily, "daily_remaining": remaining,
-            "realised_loss_given": realised_loss, "open_risk_given": open_risk,
-            "effective": min(parts) if parts else None,
-            "note": "Ceilings from risk.yaml; the daily figure subtracts only the realised loss and open risk passed in."}
+def budget(day: dict | None) -> dict:
+    """T-400: the per-trade budget is 1R AVAILABLE = min(1R, daily remaining) from the daily budget block
+    (orchestrator/daily_budget.compute, design 5.6 / review M1). There is no ceiling and no fallback: without the
+    block the budget is UNAVAILABLE and no row can claim FITS."""
+    given = isinstance(day, dict)
+    day = day if given else {}
+    effective = _num(day.get("one_r_available"))
+    if effective is not None and effective < 0:
+        effective = None
+    reasons = list((day.get("unavailable") or {}).values()) if given else ["daily budget not computed"]
+    return {"one_r": _num(day.get("one_r")), "daily_budget": _num(day.get("daily_budget")),
+            "realised_net": _num(day.get("realised_net")), "open_risk": _num(day.get("open_risk")),
+            "remaining": _num(day.get("remaining")), "effective": effective,
+            "reason": None if effective is not None else ("; ".join(str(r) for r in reasons) or "1R available unknown"),
+            "note": "1R available = min(1R, daily budget remaining); realised net and open risk from your tracked "
+                    "trades (review M1). Information only (D-006)."}
+
+
+# ── trading-time clock (review M4) ───────────────────────────────────────────
+def trading_minutes(start: datetime, end: datetime, holiday_set: set[str], schedule=None) -> float | None:
+    """Minutes of the option variance clock between two instants: on each trading day, the F&O continuous open to the
+    index-option expiry instant (config/session_schedule.yaml; 09:15-15:30 in the CAS era). None when a day in the span
+    has no schedule row (callers fall back to the calendar clock and say so)."""
+    sched = schedule or market_schedule.load()
+    s, e = start.astimezone(IST), end.astimezone(IST)
+    if e <= s:
+        return 0.0
+    total, day = 0.0, s.date()
+    while day <= e.date():
+        if is_trading_day(day, holiday_set):
+            opens, ends = sched.open_time(day, "FO"), sched.index_option_expiry_instant(day)
+            if opens is None or ends is None:
+                return None
+            lo = max(s, datetime.combine(day, opens, IST))
+            hi = min(e, datetime.combine(day, ends, IST))
+            if hi > lo:
+                total += (hi - lo).total_seconds() / 60.0
+        day += timedelta(days=1)
+    return total
+
+
+def trading_clock_years_at(now: datetime, later: datetime, expiry: date, holiday_set: set[str]) -> float | None:
+    """Remaining calendar-convention years at ``later`` if variance is consumed only in trading minutes: the total
+    variance time of the chain IV convention (R-17, calendar, UNVERIFIED) is kept and the passage of time from ``now``
+    uses up the trading-minute share of it. None when the schedule cannot measure the span. MODELLED estimate."""
+    years_now = years_between(now, expiry)
+    try:
+        end = market_schedule.option_expiry_at(expiry)
+        left_now, left_later = trading_minutes(now, end, holiday_set), trading_minutes(later, end, holiday_set)
+    except Exception:  # noqa: BLE001 - no schedule row: the trading clock is unknown, never guessed
+        return None
+    if left_now is None or left_later is None or left_now <= 0:
+        return None
+    return years_now * left_later / left_now
 
 
 # ── IV percentile (T-320) ────────────────────────────────────────────────────
@@ -290,23 +334,33 @@ def _modelled(strike: float, side: str, leg: dict, spot: float, entry: float, st
     move = abs(entry - stop)
     ask, mid = leg["ask"], leg["mid"]
     risk_delta = abs(delta) * move * lot                       # underlying move x delta (the linear estimate)
+
+    def intrinsic(x: float) -> float:
+        return max(0.0, x - strike) if side == "CE" else max(0.0, strike - x)
+
+    def value(x: float, y: float) -> float:
+        return bs_price(x, strike, y, vol, rate, side) if y > 0 else intrinsic(x)
+
     # Reprice at the stop level AT the planned exit time: includes gamma and the time already lost. The larger of the
-    # two estimates is used so a fit is never claimed on the optimistic one.
-    if years_exit > 0:
-        at_stop = bs_price(stop, strike, years_exit, vol, rate, side)
-        theta_cost = (bs_price(spot, strike, years, vol, rate, side) - bs_price(spot, strike, years_exit, vol, rate, side)) * lot
-    else:                                                      # exit planned at or after expiry close: intrinsic value
-        def intrinsic(x: float) -> float:
-            return max(0.0, x - strike) if side == "CE" else max(0.0, strike - x)
-        at_stop = intrinsic(stop)
-        theta_cost = (bs_price(spot, strike, years, vol, rate, side) - intrinsic(spot)) * lot
+    # two estimates is used so a fit is never claimed on the optimistic one. Review M4: the exit time is measured on
+    # BOTH clocks (calendar and trading-time); the reprice that loses more is used (conservative). IV held at entry.
+    years_trading = trading_clock_years_at(now, exit_at, expiry, cfg.get("holidays") or set())
+    at_stop = min(value(stop, y) for y in (years_exit, years_trading) if y is not None)
+    now_price = bs_price(spot, strike, years, vol, rate, side)
+    theta_cal = (now_price - value(spot, years_exit)) * lot
+    theta_trd = None if years_trading is None else (now_price - value(spot, years_trading)) * lot
+    theta_cost = theta_trd if theta_trd is not None else theta_cal
     risk_reprice = max(0.0, ask - at_stop) * lot
-    slippage = max((leg["ask"] - leg["bid"]) / 2.0, float((cfg["costs"].get("slippage") or {}).get("min_rupees_per_unit_per_side", 0.0))) * lot
+    slip_floor = _num((cfg["costs"].get("slippage") or {}).get("min_rupees_per_unit_per_side"))
+    slippage = None if slip_floor is None else max((leg["ask"] - leg["bid"]) / 2.0, slip_floor) * lot
     costs = round_trip_costs(ask, max(at_stop, 0.0), lot, cfg["costs"])
     base = max(risk_delta, risk_reprice)
+    # T-400 (review M3): unknown costs or slippage leave the risk per lot unknown (no row can claim FITS)
+    total = None if costs is None or slippage is None else base + costs + slippage
     return {"delta": delta, "theta_day": theta, "risk_delta_only": risk_delta, "risk_reprice": risk_reprice,
-            "exit_slippage_lot": slippage, "costs_lot": costs, "risk_per_lot_at_stop": base + costs + slippage,
-            "theta_to_exit_rupees": theta_cost, "modelled_exit_premium": at_stop,
+            "exit_slippage_lot": slippage, "costs_lot": costs, "risk_per_lot_at_stop": total,
+            "theta_to_exit_rupees": theta_cost, "theta_to_exit_rupees_calendar": theta_cal,
+            "theta_to_exit_rupees_trading": theta_trd, "modelled_exit_premium": at_stop,
             "theta_to_exit_pct_of_premium": (100.0 * theta_cost / (mid * lot)) if mid else None}
 
 
@@ -345,8 +399,8 @@ def _flags(strike: float, dte: int, delta: float | None, numbers: dict, event_hi
 
 def build_guide(chain: dict, *, symbol: str, direction: str, entry: float | None, stop: float, now: datetime,
                 cfg: dict, expiry_requested: str | None = None, exit_minutes: int | None = None,
-                hold_trading_days: int = 0, realised_loss: float = 0.0, open_risk: float = 0.0,
-                iv_history: list[float] | None = None) -> dict:
+                hold_trading_days: int = 0,
+                iv_history: list[float] | None = None, day: dict | None = None) -> dict:
     """The guide for ``direction`` BUY (long CE) or SELL (long PE). Never raises on a thin chain: it says what is missing."""
     side = "CE" if direction == "BUY" else "PE"
     out: dict[str, Any] = {"information_only": True, "disclaimer": DISCLAIMER, "model": MODEL_NOTE, "underlying": symbol,
@@ -382,7 +436,7 @@ def build_guide(chain: dict, *, symbol: str, direction: str, entry: float | None
     dte_trading = trading_days_between(today, expiry, holiday_set)
     window_end = min(add_trading_days(today, max(0, hold_trading_days), holiday_set), expiry)
     event_hits = events_in_window(cfg["events"], symbol, today, window_end)
-    bud = budget(cfg, realised_loss, open_risk)
+    bud = budget(day)
 
     atm_ivs = [_num((by_strike.get(atm) or {}).get(s, {}).get("impliedVolatility")) for s in ("CE", "PE")]
     atm_ivs = [v for v in atm_ivs if v is not None and cfg["model"]["iv_min_pct"] <= v <= cfg["model"]["iv_max_pct"]]
@@ -416,6 +470,9 @@ def build_guide(chain: dict, *, symbol: str, direction: str, entry: float | None
                                "rule": "larger of the first two, plus costs and exit slippage"},
                 "lots_fit": lots, "fit_status": status,
                 "theta_to_exit_rupees": _round(m["theta_to_exit_rupees"], 0),
+                "theta_to_exit_rupees_calendar": _round(m.get("theta_to_exit_rupees_calendar"), 0),
+                "theta_to_exit_label": "MODELLED estimate on the trading-time clock (variance used only in trading "
+                                       "minutes); the calendar clock understates intraday decay on multi-day options",
                 "theta_to_exit_pct_of_premium": _round(m["theta_to_exit_pct_of_premium"], 1),
                 "flags": flags}
 
@@ -434,6 +491,8 @@ def build_guide(chain: dict, *, symbol: str, direction: str, entry: float | None
         "rows": out_rows})
     if not out["live"]:
         out["notes"].append("Chain source is not live: treat every number as a closed-market or replay figure.")
+    if bud["effective"] is None:
+        out["notes"].append(f"Lots that fit: UNAVAILABLE ({bud['reason']}).")
     if all(r["fit_status"] == "DOES_NOT_FIT" for r in out_rows):
         out["notes"].append("No candidate fits one lot inside the budget at this stop: DOES_NOT_FIT. "
                             "The stop was not tightened; skipping is a valid outcome.")
@@ -467,8 +526,11 @@ def _debit_spread(by_strike: dict, side: str, atm: float, step: float, lot: floa
     value_at_stop = bs_price(stop, atm, years_exit, lv, rate, side) - bs_price(stop, short_strike, years_exit, sv, rate, side)
     risk_delta = abs(net_delta) * abs(entry - stop) * lot
     risk_reprice = max(0.0, debit - value_at_stop) * lot
-    costs = (round_trip_costs(long_leg["ask"], bs_price(stop, atm, years_exit, lv, rate, side), lot, cfg["costs"])
-             + round_trip_costs(bs_price(stop, short_strike, years_exit, sv, rate, side), short_leg["bid"], lot, cfg["costs"]))
+    c_long = round_trip_costs(long_leg["ask"], bs_price(stop, atm, years_exit, lv, rate, side), lot, cfg["costs"])
+    c_short = round_trip_costs(bs_price(stop, short_strike, years_exit, sv, rate, side), short_leg["bid"], lot, cfg["costs"])
+    if c_long is None or c_short is None:   # T-400 (review M3): unknown costs, unknown risk
+        return [{**base, "available": False, "reason": "COSTS_UNAVAILABLE"}]
+    costs = c_long + c_short
     slippage = ((long_leg["ask"] - long_leg["bid"]) + (short_leg["ask"] - short_leg["bid"])) / 2.0 * lot
     risk = max(risk_delta, risk_reprice) + costs + slippage
     lots = _lots_fit(risk, bud["effective"])
@@ -479,3 +541,119 @@ def _debit_spread(by_strike: dict, side: str, atm: float, step: float, lot: floa
              "costs_per_lot_four_legs": _round(costs, 0), "lots_fit": lots,
              "fit_status": "DOES_NOT_FIT" if lots == 0 else ("UNAVAILABLE" if lots is None else "FITS"),
              "small_intraday_response": abs(net_delta) < 0.15}]
+
+
+# ── T-400.7 option time facts (design 5.8 / 6, review M4 and should-fixes 5, 9, 10) ────────────────────────────
+def _minutes_until(now: datetime, day: date, at: time | None) -> int | None:
+    if at is None:
+        return None
+    return int(round((datetime.combine(day, at, IST) - now.astimezone(IST)).total_seconds() / 60.0))
+
+
+def time_facts(*, expiry: date | None, now: datetime, cfg: dict, product: str | None = None,
+               strike: float | None = None, side: str | None = None, spot: float | None = None,
+               iv_pct: float | None = None, premium: float | None = None, lot: float | None = None,
+               one_r: float | None = None, plan_exit: datetime | None = None) -> dict:
+    """Facts for one option contract: days to expiry, expiry today, minutes to the plan exit / Zerodha MIS square-off /
+    F&O close, and theta to the plan exit (MODELLED, trading-time clock; the calendar-clock figure beside it). Every
+    time comes from config (early_exit.yaml time_stop, broker_rules.yaml, session_schedule.yaml). A missing IV or
+    leg gives UNAVAILABLE for the Greeks; the times still show."""
+    local = now.astimezone(IST)
+    today = local.date()
+    holiday_set = cfg.get("holidays") or set()
+    out: dict[str, Any] = {"information_only": True, "label": "FACT", "unavailable": {},
+                           "dte_calendar": None, "dte_trading": None, "expires_today": None,
+                           "plan_exit_at": None, "minutes_to_plan_exit": None, "minutes_to_mis_square_off": None,
+                           "mis_square_off_at": None, "mis_applies": None, "mis_note": None,
+                           "auto_square_off_charge": None, "minutes_to_fo_close": None, "fo_close_at": None,
+                           "theta_per_day_points": None,
+                           "theta_per_day_label": "calendar-day Black-Scholes theta (MODELLED)",
+                           "theta_to_plan_exit_rupees_per_lot": None, "theta_to_plan_exit_rupees_per_lot_calendar": None,
+                           "theta_to_plan_exit_r": None, "theta_to_plan_exit_pct_of_premium": None,
+                           "theta_label": "MODELLED estimate: trading-time clock (variance used only in trading minutes); "
+                                          "the calendar clock understates intraday decay on multi-day options. IV held "
+                                          "at the current value; R-17 (IV clock) UNVERIFIED",
+                           "expiry_note": None}
+    if isinstance(expiry, date):
+        out["dte_calendar"] = (expiry - today).days
+        out["dte_trading"] = trading_days_between(today, expiry, holiday_set)
+        out["expires_today"] = expiry == today
+        if out["expires_today"]:
+            out["expiry_note"] = ("EXPIRES TODAY: time value is zero at expiry; holding a bought option to expiry in "
+                                  "the money attracts STT on the intrinsic value (costs.yaml stt.exercised_pct_of_intrinsic)")
+    else:
+        out["unavailable"]["expiry"] = "contract expiry unknown"
+    # plan exit (policy, early_exit.yaml time_stop.last_exit_ist) unless the caller gives one
+    if plan_exit is None:
+        try:
+            last = market_schedule.resolve_time((cfg.get("time_stop") or {}).get("last_exit_ist"), today)
+        except Exception:  # noqa: BLE001
+            last = None
+        plan_exit = datetime.combine(today, last, IST) if last else None
+    if plan_exit is not None:
+        out["plan_exit_at"] = plan_exit.astimezone(IST).isoformat(timespec="minutes")
+        out["minutes_to_plan_exit"] = int(round((plan_exit - now).total_seconds() / 60.0))
+    else:
+        out["unavailable"]["plan_exit"] = "early_exit.yaml time_stop.last_exit_ist not readable"
+    rules = (cfg.get("broker_rules") or {}).get("zerodha") or {}
+    try:
+        mis = market_schedule.resolve_time(((rules.get("mis_square_off_ist") or {}).get("fo")), today)
+    except Exception:  # noqa: BLE001
+        mis = None
+    prod = str(product or "").upper() or None
+    out["mis_applies"] = None if prod is None else prod == "MIS"
+    charge = rules.get("auto_square_off_charge") or {}
+    if _num(charge.get("rupees_per_order")) is not None:
+        out["auto_square_off_charge"] = {"rupees_per_order": charge["rupees_per_order"], "gst_pct": charge.get("gst_pct")}
+    if mis is not None:
+        out["mis_square_off_at"] = mis.strftime("%H:%M")
+        out["minutes_to_mis_square_off"] = _minutes_until(now, today, mis)
+        if prod not in (None, "MIS"):
+            out["mis_note"] = f"{prod}: not auto squared off by Zerodha; an open position carries overnight (D-001)"
+    else:
+        out["unavailable"]["mis_square_off"] = "broker_rules.yaml zerodha.mis_square_off_ist.fo not readable"
+    try:
+        fo_close = market_schedule.load().close_time(today, "FO")
+    except Exception:  # noqa: BLE001
+        fo_close = None
+    if fo_close is not None:
+        out["fo_close_at"] = fo_close.strftime("%H:%M")
+        out["minutes_to_fo_close"] = _minutes_until(now, today, fo_close)
+    else:
+        out["unavailable"]["fo_close"] = "session schedule has no F&O close for today"
+    # Greeks (MODELLED)
+    vol_ok = _num(iv_pct) is not None and cfg["model"]["iv_min_pct"] <= iv_pct <= cfg["model"]["iv_max_pct"]
+    if not (isinstance(expiry, date) and vol_ok and _num(spot) and _num(strike) and side in ("CE", "PE")
+            and _num(lot) and lot > 0):
+        out["unavailable"]["theta"] = "IV, spot, strike or lot unavailable: Greeks not computed"
+        return out
+    years = years_between(now, expiry)
+    if years <= 0:
+        out["unavailable"]["theta"] = "contract already past its expiry instant"
+        return out
+    rate, vol = cfg["model"]["risk_free_rate"], iv_pct / 100.0
+    out["theta_per_day_points"] = round(bs_theta_per_day(spot, strike, years, vol, rate, side), 2)
+    if plan_exit is None:
+        return out
+    now_price = bs_price(spot, strike, years, vol, rate, side)
+
+    def value(y: float | None) -> float | None:
+        if y is None:
+            return None
+        if y > 0:
+            return bs_price(spot, strike, y, vol, rate, side)
+        return max(0.0, spot - strike) if side == "CE" else max(0.0, strike - spot)
+
+    cal = value(years_between(plan_exit, expiry))
+    trd = value(trading_clock_years_at(now, plan_exit, expiry, holiday_set))
+    out["theta_to_plan_exit_rupees_per_lot_calendar"] = round((now_price - cal) * lot, 2)
+    shown = trd if trd is not None else cal
+    if trd is None:
+        out["theta_label"] += "; trading clock unavailable (schedule): calendar clock shown"
+    rupees = round((now_price - shown) * lot, 2)
+    out["theta_to_plan_exit_rupees_per_lot"] = rupees
+    out["theta_to_plan_exit_r"] = round(rupees / one_r, 2) if _num(one_r) and one_r > 0 else None
+    base = _num(premium) if _num(premium) else now_price
+    out["theta_to_plan_exit_pct_of_premium"] = round(100.0 * rupees / (base * lot), 1) if base else None
+    out["model_premium_now"] = round(now_price, 2)
+    return out

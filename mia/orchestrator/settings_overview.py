@@ -457,7 +457,7 @@ def mark_changes(rows: list[dict], prev: dict | None, current: dict | None) -> N
 
 
 def glance(rows: list[dict]) -> list[dict]:
-    order = ["per_trade_loss", "daily_loss", "max_trades", "no_trade_window", "last_entry", "engine_mode", "forwarding",
+    order = ["one_r", "daily_budget", "capital_base", "max_trades", "no_trade_window", "last_entry", "engine_mode", "forwarding",
              "risk_gate", "backtest_gate", "trading_mode"]
     by_tag = {r["glance"]: r for r in rows if r.get("glance")}
     out = []

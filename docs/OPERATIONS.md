@@ -66,7 +66,7 @@ per service, then it writes an incident and waits for you).
 | Insight (:4173) panels empty during the session | Check Kite (above); `curl.exe -s http://localhost:8004/health` must say `"kite_logged_in": true` |
 | Snapshots not recording after 09:15 | `curl.exe -s http://localhost:8004/api/snapshots/status` → read `last_error`; usually Kite login; then `wsl -u root -- systemctl restart mia-insight-data` |
 | Every decision says NO_TRADE | Normal. Read the reasons in the Orchestrator. `DAILY_RISK_STATE_UNAVAILABLE` → `wsl -u root -- systemctl restart mia-tracker`; `OPTION_*_UNAVAILABLE` → Kite login / before 09:15 |
-| "Daily loss of Rs … reached the Rs 2,500 limit" | Working as intended: no new entries for the rest of the day |
+| DAILY_BUDGET_USED "Realised net loss today ₹… has used your daily budget ₹… (3 R)" | Information only (D-006, T-400): nothing is blocked and no order is placed. The daily budget is `daily_limit_r` x 1R, and 1R is your `risk_pct` x Kite start-of-day cash (GET /api/orchestrator/risk-day). You decide whether to trade on |
 | The PC rebooted | Click **MarketMind**, then Connect Zerodha, then health |
 | WSL will not start / everything is down | PowerShell: `wsl --shutdown`, wait 10 s, click **MarketMind** |
 | AI answers are slow or failing | Ignore during the session (advisory only). To switch AI off for MIA: `wsl -u root -- sh -c "echo AIAD_VALIDATION=off >> /etc/mia/orchestrator.env && systemctl restart mia-orchestrator"` |
@@ -178,7 +178,7 @@ Full Monday procedure: [`MONDAY_RUNBOOK.md`](MONDAY_RUNBOOK.md). Tickets and own
 | Piece | Check | If it is wrong |
 |---|---|---|
 | Release gate (every push) | `wsl -d Ubuntu-22.04 -- bash /mnt/d/Projects/MarketMind/scripts/release-gate.sh HEAD` ends with RELEASE GATE PASSED | Do not push; the FAIL lines name the suite and test |
-| Risk gate on approval cards (T-181) | Each pending card shows PASS / BLOCK / UNAVAILABLE with reasons; limits come from `mia/config/risk.yaml` (per trade Rs 1,500, per day Rs 2,500, reward:risk 1.5) | UNAVAILABLE "needs a live quote" is normal in phase 1; BLOCK means a limit is broken — the card is still shown |
+| Risk gate on approval cards (T-181) | Each pending card shows PASS / BLOCK / UNAVAILABLE with reasons; reward:risk 1.5 comes from `mia/config/risk.yaml`; the per-trade and daily rupee checks are removed from the gate (T-400: size is shown against 1R = your `risk_pct` x Kite start-of-day cash, advisory) | UNAVAILABLE "needs a live quote" is normal in phase 1; BLOCK means a limit is broken — the card is still shown |
 | Trailing-stop notices | STOP_TRAILED cards give the new stop, current premium and next/final target (`exits.trailing` in `mia/config/ideas.yaml`) | Set `mode: "off"` there and deploy to stop them |
 | Kite contract facts (T-189) | `curl -s localhost:8001/api/orchestrator/contract-facts` — NIFTY FRESH after 08:35 IST | CONTRACT_FACTS_MISSING/EARLY blocks NIFTY decisions on purpose: check Insight data :8004 is up |
 | After-close batches (T-024) | `wsl -- systemctl list-timers mia-batches.timer`; `wsl -u root -- journalctl -u mia-batches -n 50` | It retries missed days on the next run; exit 75 (busy) is normal |
@@ -596,7 +596,7 @@ Design and score rationale: `docs/designs/T-324-picks.md`.
 
 ## T-323 risk budget (display only)
 
-GET /api/orchestrator/risk-budget shows 1R, the daily limit and the effective budgets (lower of calculated and the risk.yaml ceilings). Equity is null unless risk_budget.equity.manual_rupees (or a loopback source_url) is set in mia/config/risk_budget.yaml. confirmed_by_user stays false until the user confirms the risk percent. Nothing is enforced. See docs/designs/T-323-risk-budget.md.
+GET /api/orchestrator/risk-budget shows `one_r`, `daily_budget_rupees`, `equity`, `equity_source`, `live_cash`, `your_setting`, `recommended` and `unavailable` (T-400: there are no rupee ceilings and no `ceilings` / `effective_per_trade` keys). 1R = `risk_pct` x the capital base; the base is Kite start-of-day cash (`opening_balance` at the first successful read at or after the 09:00 pre-open, frozen for the day), read through Athena's read-only loopback route GET /broker/kite/margins (refused from the LAN / phone). Until the live machine shows whether `opening_balance` includes pledged collateral, base = opening_balance - collateral, labelled "KITE_MARGINS (collateral relation unverified)". The optional `risk_budget.equity.trading_capital_cap_rupees` (was `manual_rupees`) caps it: the lower wins. Margins not read -> 1R and the daily budget are UNAVAILABLE (never a typed fallback). GET /api/orchestrator/risk-day gives the daily budget block (used = realised net loss after charges + each open leg from its average entry to its current stop, charges included). Nothing is enforced (D-006). See docs/designs/T-323-risk-budget.md.
 
 ## T-300 signal engine shadow outcomes (observe-only evidence)
 
@@ -650,16 +650,16 @@ as the "Reporting baseline" section at the end of the session report. Existing f
 
 ## Option selection guide (R-092 / T-316, T-320): information only
 
-`GET /api/orchestrator/option-guide?symbol=NIFTY&side=BUY|SELL&stop=<underlying level>[&entry=&expiry=YYYY-MM-DD&exit_minutes=60&hold_trading_days=0&realised_loss=0&open_risk=0]`
+`GET /api/orchestrator/option-guide?symbol=NIFTY&side=BUY|SELL&stop=<underlying level>[&entry=&expiry=YYYY-MM-DD&exit_minutes=60&hold_trading_days=0]` (T-400: the old `realised_loss` / `open_risk` query values are gone; the server computes the daily budget)
 (`BUY` = long CE, `SELL` = long PE). It reads the chain from the Insight data service on loopback (:8004, never Kite) and returns
 the ATM strike and one strike either side: modelled Black-Scholes delta and theta from the chain IV (European approximation,
 rate from `mia/config/option_guide.yaml`), mid premium, spread %, OI and volume in lots, risk per lot at the TECHNICAL stop
 (MODELLED, the larger of delta x move and a Black-Scholes reprice at the planned exit time, plus costs from `costs.yaml` and exit
-slippage), lots that fit the `risk.yaml` per-trade and daily ceilings (`DOES_NOT_FIT` at 0; the stop is never tightened),
+slippage), lots that fit 1R available = min(1R, daily budget left) from the T-400 daily budget block (`DOES_NOT_FIT` at 0; UNAVAILABLE when the block is missing; the stop is never tightened),
 theta cost to the planned exit, trading-day count to expiry from `market_calendar.json`, IV percentile (null until
 `iv_history.min_days` sessions are stored in the Insight `snapshots.db`) and `EVENT_IN_WINDOW` from `mia/config/event_calendar.yaml`.
 A debit-spread alternative appears only when `hold_trading_days` > 0. A null or implausible IV shows n/a, never a number.
-The daily budget subtracts only the `realised_loss` / `open_risk` the caller passes; otherwise it is the ceiling.
+There is no rupee ceiling and no fallback: without the daily budget block (Kite margins not read) the budget is UNAVAILABLE and no row can claim FITS.
 `event_calendar.yaml` ships empty: add RBI policy, Budget and result dates only from a primary source (schema in its header).
 Nothing is selected, ranked, alerted or ordered. Design and open data gaps: `docs/designs/T-316-option-guide.md`.
 

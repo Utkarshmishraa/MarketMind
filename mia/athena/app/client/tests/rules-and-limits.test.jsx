@@ -15,13 +15,15 @@ const FIXTURE = {
   read_only: true, notice: 'Settings are changed through the validated route, not here.',
   groups: [{ id: 'limits', title: 'Your limits', blurb: 'Loss and trade limits.', count: 2 }, { id: 'safety', title: 'Safety', blurb: 'Guards.', count: 2 }],
   glance: [
-    { tag: 'daily_loss', id: 'limits.daily_loss', label: 'Most you may lose in a day', value: '2500', unit: 'rupees', meaning: 'New ideas are blocked once the day loss reaches this.', status: 'VALIDATED', decided_by: 'USER', how_to_change: 'Ask Claude.' },
+    // T-400: the old rupee limit rows are gone; 1R and the daily budget are computed (glance tags one_r, daily_budget).
+    { tag: 'one_r', id: 'limits.risk_pct', label: '1R (risk per trade)', value: '2.0', unit: 'percent', meaning: '1R = this percent x the capital base (Kite start-of-day cash).', status: 'VALIDATED', decided_by: 'USER', how_to_change: 'Ask Claude.' },
+    { tag: 'daily_budget', id: 'limits.daily_limit_r', label: 'Daily loss budget (in R)', value: '3', unit: 'R', meaning: 'Daily budget = this many 1R. Information only.', status: 'DECISION_PENDING', decided_by: 'USER', how_to_change: 'Ask Claude.' },
     { tag: 'forwarding', id: 'alerts.forwarding', label: 'Forward approvals to the Notifier', value: 'false', unit: 'yes/no', meaning: 'OFF: nothing goes to Telegram.', status: 'DECISION_PENDING', decided_by: 'USER', how_to_change: 'Ask Claude.' },
   ],
-  changed_since_last_release: [row({ id: 'limits.daily_loss', label: 'Most you may lose in a day', display: '3000', previous_value: '2500', changed_since_last_release: true })],
+  changed_since_last_release: [row({ id: 'limits.risk_pct', label: 'Risk per trade (1R as a percent of the capital base)', unit: 'percent', display: '2.0', previous_value: '1.0', changed_since_last_release: true })],
   changed_since_start: [],
   settings: [
-    row({ id: 'limits.daily_loss', label: 'Most you may lose in a day', meaning: 'Blocks new ideas at this loss.', display: '3000', value: 3000, differs_from_default: true, changed_since_last_release: true }),
+    row({ id: 'limits.risk_pct', label: 'Risk per trade (1R as a percent of the capital base)', meaning: '1R = this percent x the capital base.', unit: 'percent', where: 'mia/config/risk_budget.yaml : risk_budget.risk_pct', display: '2.0', value: 2, differs_from_default: true, changed_since_last_release: true }),
     row({ id: 'limits.max_trades', label: 'Trades per day', unit: 'trades', status: 'UNVALIDATED', enforcement: 'NOT_ENFORCED', display: '2', value: 2 }),
     row({ id: 'safety.token', group: 'safety', label: 'Kite access token', unit: 'secret', status: 'NOT_APPLICABLE', display: 'set', value: null, secret: true, secret_set: true, origin: 'environment', where: 'environment variable ZERODHA_ACCESS_TOKEN' }),
     row({ id: 'safety.x', group: 'safety', label: '<img src=x onerror=alert(1)>', meaning: '<script>alert(1)</script>', unit: 'text', status: 'UNCALIBRATED', display: '<b>bold</b>', value: 'v' }),
@@ -37,17 +39,18 @@ describe('Rules & limits view', () => {
     expect(out).toContain('Rules & limits');
     expect(out).toContain('Settings are changed through the validated route, not here.');
     expect(out).toContain('Your limits at a glance');
-    expect(out).toContain('Most you may lose in a day 2500 rupees');
+    expect(out).toContain('1R (risk per trade) 2.0 percent');
+    expect(out).toContain('Daily loss budget (in R) 3 R');
     expect(out).toContain('Forward approvals to the Notifier false');
     expect(out).toContain('Changed since last release');
-    expect(out).toContain('Most you may lose in a day: 2500 → 3000');
+    expect(out).toContain('Risk per trade (1R as a percent of the capital base): 1.0 → 2.0');
   });
 
   it('lists every setting grouped, with meaning, value, status chips, decided by and how to change', () => {
     const out = text(html());
     expect(out).toContain('Your limits');
-    expect(out).toContain('Blocks new ideas at this loss.');
-    expect(out).toContain('3000 rupees');
+    expect(out).toContain('1R = this percent x the capital base.');
+    expect(out).toContain('2.0 percent');
     expect(out).toContain('differs from default');
     expect(out).toContain('changed since last release');
     expect(out).toContain('unvalidated');
@@ -123,7 +126,7 @@ describe('enforcement chip (S-030..032, T-363)', () => {
 
 describe('settings helpers', () => {
   it('filterRows and groupRows', () => {
-    expect(filterRows(FIXTURE.settings, { query: 'LOSS' }).map((r) => r.id)).toEqual(['limits.daily_loss']);
+    expect(filterRows(FIXTURE.settings, { query: 'CAPITAL BASE' }).map((r) => r.id)).toEqual(['limits.risk_pct']);
     expect(filterRows(FIXTURE.settings, { group: 'safety' })).toHaveLength(2);
     expect(groupRows(FIXTURE.settings, FIXTURE.groups).map((g) => [g.id, g.rows.length])).toEqual([['limits', 2], ['safety', 2]]);
   });

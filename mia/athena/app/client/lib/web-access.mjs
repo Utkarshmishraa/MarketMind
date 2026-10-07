@@ -120,6 +120,76 @@ const DATA_PATHS = /^\/(api|mia-backend|_next\/data|documentation)(\/|$)|\.(js|c
 // Paths Next proxies to an internal service (next.config.js rewrites): their Origin is rewritten for the backend.
 const PROXIED_PATHS = /^\/(mia-backend|orchestrator-ui|documentation)(\/|$)|^\/api\/(orchestrator|operations|market|providers)(\/|$)|^\/[a-z-]+\.(js|css)$/;
 
+// T-400.1 / review M6: account balances are for this PC only. Refused for every LAN request, logged in or not,
+// because the Wi-Fi leg is plain HTTP. Matched on a normalised path (decoded, case-folded, repeated and trailing
+// slashes removed) so an encoded or re-cased spelling cannot slip past and still reach Athena through the rewrite.
+//
+// T-397 must-fix 1: credentials and account data are refused for EVERY request marked by the LAN gateway, whatever
+// the scheme (HTTP or HTTPS) and whatever MIA_WEB_PHONE_WRITES says, logged in or not. A server rule, not a UI
+// promise. Each Athena route is reachable under two spellings: the browser's same-origin proxy /mia-backend/athena/...
+// (next.config.js rewrite) and this app's own route handlers /api/... (which refuse it themselves as well).
+const BALANCES = 'Account balances are available on this PC only';
+const KITE = 'Kite credentials, login and connection checks are available on this PC only';
+const ACCOUNTS = 'Broker accounts and holdings imports are changed on this PC only';
+const LAN_DENIED_ROUTES = [
+  // [path below the Athena prefix, which methods ('any' | 'write'), reason]
+  [/^\/broker\/kite\/margins$/, 'any', BALANCES],
+  // Key and secret save, OAuth login redirect, request-token exchange (complete / connect), disconnect, permission
+  // diagnostics and the ticker start: the whole Kite connection lives on the desk PC.
+  [/^\/broker\/kite\/(credentials|login|complete|connect|disconnect|diagnostics|ws-start)$/, 'any', KITE],
+  // MCP broker accounts: add, activate, edit, remove (the read-only list stays, it holds nicknames only).
+  [/^\/broker\/(accounts(\/.*)?|active)$/, 'write', ACCOUNTS],
+  // Holdings imports: manual import, MCP sync and the CSV import.
+  [/^\/zerodha\/holdings\/(import|sync)$/, 'write', ACCOUNTS],
+  [/^\/zerodha\/portfolio\/[^/]+\/import-csv$/, 'write', ACCOUNTS],
+];
+const ATHENA_PREFIX = /^\/(?:mia-backend\/athena|api)(\/.*)$/;
+// Pages that only make sense on the desk PC: the Kite callback consumes a request token.
+const LAN_DENIED_PAGES = [[/^\/kite-callback$/, KITE]];
+
+function normalisedPath(pathname) {
+  let path = String(pathname || '');
+  for (let i = 0; i < 3 && path.includes('%'); i++) {
+    try { path = decodeURIComponent(path); } catch { return null; }
+  }
+  return path.replace(/\\/g, '/').replace(/\/{2,}/g, '/').replace(/\/+$/, '').toLowerCase();
+}
+
+/**
+ * The refusal reason when a LAN (phone) request must never reach this path with this method, otherwise null.
+ * An undecodable path counts as denied.
+ */
+export function lanDenialReason(pathname, method = 'GET') {
+  const path = normalisedPath(pathname);
+  if (path === null) return 'Refused: the address could not be read';
+  const write = !SAFE.has(String(method || 'GET').toUpperCase());
+  const page = LAN_DENIED_PAGES.find(([re]) => re.test(path));
+  if (page) return page[1];
+  const inner = ATHENA_PREFIX.exec(path)?.[1];
+  if (!inner) return null;
+  const hit = LAN_DENIED_ROUTES.find(([re, methods]) => re.test(inner) && (methods === 'any' || write));
+  return hit ? hit[2] : null;
+}
+
+/** True when a LAN (phone) request must never reach this path (any method). */
+export function isLanDeniedPath(pathname, method = 'GET') {
+  return lanDenialReason(pathname, method) !== null;
+}
+
+/**
+ * Defence in depth for this app's own route handlers (the middleware refuses first): a 403 Response when the request
+ * came through the LAN gateway, otherwise null. The middleware keeps the gateway mark on /api/* routes it does not
+ * proxy, so a handler can see it.
+ */
+export function lanRouteRefusal(request, reason = KITE) {
+  const headers = request?.headers;
+  if (!headers || typeof headers.get !== 'function' || !isGatewayRequest(headers)) return null;
+  return new Response(JSON.stringify({ detail: reason }), {
+    status: 403, headers: { 'content-type': 'application/json', 'cache-control': 'no-store' },
+  });
+}
+export const LAN_REFUSAL = { BALANCES, KITE, ACCOUNTS };
+
 export const isPublicPath = (pathname) => PUBLIC_PATHS.some(re => re.test(pathname));
 export const isDataPath = (pathname) => DATA_PATHS.test(pathname);
 export const isProxiedPath = (pathname) => PROXIED_PATHS.test(pathname);
@@ -145,6 +215,9 @@ export async function gateRemoteRequest({ pathname, method, headers }, config, c
   if (String(headers.get('upgrade') || '').toLowerCase() === 'websocket') {
     return { action: 'deny', status: 403, reason: 'WebSockets are not available over home Wi-Fi' };
   }
+  // T-400.1 / T-397: before the scheme, read-only and session checks, so HTTPS or a valid login never lifts it.
+  const lanDenied = lanDenialReason(pathname, method);
+  if (lanDenied) return { action: 'deny', status: 403, reason: lanDenied };
   if (!SAFE.has(String(method || 'GET').toUpperCase()) && crossSite) return { action: 'deny', status: 403, reason: crossSite };
   if (isPublicPath(pathname)) return { action: 'next' };
   if (config.phoneReadOnly && !SAFE.has(String(method || 'GET').toUpperCase()) && headers.get('x-forwarded-proto') !== 'https') {

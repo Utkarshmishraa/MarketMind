@@ -198,11 +198,9 @@ Response 200 (always 200; check `status`):
   "inputs": {"atr": 45.0, "atr_session": "2026-09-30", "spot": 2159.9, "spot_source": "UNDERLYING_1M_CLOSE_AT_ENTRY",
              "implied_vol": 0.31},
   "risk": {"rupees_to_stop": 6300.0, "rupees_to_stop_per_lot": 3150.0, "lots": 2.0,
-           "per_trade_limit": 1500, "within_limit": false, "daily_limit": 2500, "within_daily_limit": false,
+           "one_r": 6000.0, "risk_at_stop_r": 1.05, "budget_label": "1R (Kite start-of-day cash x your risk_pct)",
            "reward_risk_t1": 0.67, "min_reward_risk": 1.5,
-           "checks": [{"name": "risk_reward", "status": "FAIL", "...": "..."},
-                      {"name": "per_trade_risk", "status": "FAIL", "...": "..."},
-                      {"name": "daily_loss_remaining", "status": "UNAVAILABLE", "...": "..."}],
+           "checks": [{"name": "risk_reward", "status": "FAIL", "...": "..."}],
            "config": {"file": "config/risk.yaml", "version": "..."}, "note": "..."},
   "reasons": [], "notes": [], "as_of": "..."
 }
@@ -287,17 +285,22 @@ Each poll does the following:
 | Type | When | Raised |
 |---|---|---|
 | `PERSONAL_OPENED` | A new open position appears | Once per position |
-| `STOP_NEAR` | Distance to the current stop ≤ `PERSONAL_STOP_NEAR_PCT_OF_RISK` % of the initial risk (entry − initial stop) | Once per stop value |
-| `STOP_HIT` | LTP at or through the current stop | Once |
+| `STOP_NEAR` (ACTION) | The underlying is within one ATR of the setup timeframe of the underlying invalidation, measured in underlying points (T-400 H1, review M2; ATR from the signal engine on loopback). Suppressed when the initial distance was already under 1 ATR (TOO TIGHT on the card); a trailed or user stop without an underlying ATR gives no STOP_NEAR (UNAVAILABLE) | Once per stop value |
+| `STOP_HIT` (CRITICAL) | LTP at or through the current stop, or (T-400) the underlying at or through the underlying invalidation before the premium stop | Once |
 | `TARGET_n_HIT` | LTP at or through target n | Once each |
 | `TRAIL_MOVED` | The Orchestrator's trailing rule raised the stop (bought options, `exits.trailing.mode: apply`) | Once per new stop |
 | `PERSONAL_CLOSED` | A successful read no longer lists the position (quantity 0 or gone), or its side flipped | Once |
-| `DAILY_LIMIT_REACHED` | The day's realised loss (fills basis) reached `max_daily_loss_rupees` (risk.yaml, via the levels payload). Information only, blocks nothing (standard circuit-breaker convention; trading-domain decision 2). Switch: `PERSONAL_DAILY_LIMIT_ALERT` (default on) | Once per day |
+| `DAILY_BUDGET_LOW` (ACTION) | The daily budget left is less than 1R (open risk included). Information only. Switch: `PERSONAL_DAILY_LIMIT_ALERT` | Once per day |
+| `DAILY_BUDGET_USED` (CRITICAL) | The day's realised net loss (after actual charges, partial exits included) reached the daily budget = `daily_limit_r` x 1R, with 1R = your `risk_pct` x Kite start-of-day cash (T-400). Information only, blocks nothing and places no order (D-006). Replaces `DAILY_LIMIT_REACHED`, which is no longer produced (stored events keep their type and label). Switch: `PERSONAL_DAILY_LIMIT_ALERT` (default on) | Once per day |
+| `PLAN_EXIT_NEAR` (ACTION) / `PLAN_EXIT_REACHED` (CRITICAL) | `time_stop.minutes_before` before the plan exit, then the plan exit itself, while the leg is open (D-001). The Zerodha MIS square-off at 15:26 is named for MIS positions only. Switch: `PERSONAL_PLAN_EXIT_ALERTS` | Once each per leg |
+| `POSITION_ADDED` (info) | The quantity of an open leg was raised (open risk restated in R) | Once per new quantity |
+| `USER_STOP_MOVED` (info) | You changed your recorded stop; R stays measured from the stop recorded first | Once per move |
+| `WATCH_LOST` (ACTION) | The positions read fails while positions are open: nobody is watching money at risk. Nothing is closed | Once per outage |
 
 **Retired (R-083, user decision 5 Oct: "don't tighten anything for me - it should be all market standard").**
 `LIMIT_STOP_ADVISED` and `LIMIT_LOSS_EXIT` are no longer produced and there is no TIGHTEN verdict. Events already
 stored keep their type and the UI labels them "retired rule". The only stops shown or alerted are the technical rule
-stop and its trail. The per-trade budget is sizing information (see `sizing` below).
+stop and its trail. 1R (T-400) is sizing information (see `sizing` below).
 
 Alert rules (T-253): each alert is evaluated against the leg's own `anchor_entry` and current stop; each fires at most
 once per leg per level (event id = leg id + type + level); no price alert is raised from an undated quote, one older
@@ -315,7 +318,7 @@ Event payload (posted to the inbox):
  "levels": {"stop": 42.0, "targets": [57.0, 62.0, 67.0], "underlying_invalidation": 2179.7, "method": "...",
             "label": "MIA rule levels — decision support, not advice", "config_version": "..."},
  "current_stop": 42.0,
- "message": "Your position (personal trade) — MIA rule levels, decision support only, no orders placed. APLAPOLLO26OCT2140PE at 44.0 is near the MIA rule stop 42.0 (within 25% of the initial risk)."}
+ "message": "Your position (personal trade) — MIA rule levels, decision support only, no orders placed. APLAPOLLO26OCT2140PE: APLAPOLLO 2,165.00 is 14.7 pts (0.8 ATR 15m) from the invalidation 2,179.70: one average bar from your stop."}
 ```
 
 ### `GET /api/tracker/personal/positions`
@@ -334,7 +337,7 @@ Returns open positions plus those closed today (IST):
             "levels": {"status": "AVAILABLE", "stop": 42.0, "targets": [57.0, 62.0, 67.0], "trailing_stop": null,
                        "current_stop": 42.0, "underlying_invalidation": 2179.7, "method": "…",
                        "label": "MIA rule levels — decision support, not advice", "config_version": "…", "reasons": []},
-            "risk": {"rupees_to_stop": 6300.0, "per_trade_limit": 1500, "within_limit": false, "reward_risk_t1": 0.67},
+            "risk": {"rupees_to_stop": 6300.0, "reward_risk_t1": 0.67, "one_r": 6000.0},
             "events": [{"type": "PERSONAL_OPENED", "at": "…", "price": 52.0, "message": "Your position (personal trade) — …"}]}]}
 ```
 
@@ -358,10 +361,11 @@ T-229 additions:
   T1, or to the trail when it is higher); BOOK is offered only with two or more lots. Levels stay anchored to the first
   entry. `trade_tracker.personal_trades.verdict_for` is the only implementation; the Athena client renders it
   (the client `positionAdvice` was removed).
-- **`sizing`** (R-083), information only, never a stop or an exit instruction: `{budget, risk_at_stop, one_lot_risk,
-  lots_that_fit, flag, text}`. `risk_at_stop` is the held quantity x |average - rule stop|; `lots_that_fit` =
-  floor(budget / one-lot risk); `flag` is `OVER_BUDGET` ("over budget: N lots fit") or `SKIP_SIZE` ("skip: one lot
-  exceeds the budget"). The Orchestrator levels `risk` block carries the same `budget`, `lots_that_fit`, `size_flag`
+- **`sizing`** (R-083), information only, never a stop or an exit instruction: `{budget, budget_label, risk_at_stop,
+  one_lot_risk, lots_that_fit, flag, text, reason}`. `budget` is 1R (T-400: your `risk_pct` x Kite start-of-day cash,
+  from GET /api/orchestrator/risk-budget; null with `reason` "1R unavailable" until Kite margins are read, never a typed
+  amount). `risk_at_stop` is the held quantity x |average - rule stop|; `lots_that_fit` = floor(1R / one-lot risk);
+  `flag` is `OVER_BUDGET` ("over 1R: N lots fit") or `SKIP_SIZE` ("skip: one lot is above 1R"). The Orchestrator levels `risk` block carries the same `budget`, `lots_that_fit`, `size_flag`
   and `max_trades_per_day`.
 
 ### `GET /api/tracker/personal/trades?from=YYYY-MM-DD&to=YYYY-MM-DD`
@@ -401,9 +405,11 @@ calls closer together than `PERSONAL_SYNC_MIN_SECONDS` get 429.
 | `ATHENA_API_BASE_URL` [http://127.0.0.1:8000] | Tracker | Athena base URL (local only) |
 | `ORCHESTRATOR_API_BASE_URL` [http://127.0.0.1:8001] | Tracker | Orchestrator base URL (local only) |
 | `PERSONAL_TRADES_INBOX_PATH` [/api/orchestrator/inbox/personal-events] | Tracker | Inbox path; empty means no delivery |
-| `PERSONAL_STOP_NEAR_PCT_OF_RISK` [25] | Tracker | STOP_NEAR threshold, as % of the initial risk |
+| `SIGNAL_ENGINE_URL` [http://127.0.0.1:8005] | Tracker | Underlying LTP and ATR for STOP_NEAR (T-400). `PERSONAL_STOP_NEAR_PCT_OF_RISK` is removed; an old value left in `/etc/mia/*.env` is ignored |
+| `PERSONAL_BUDGET_REFRESH_SECONDS` [60] | Tracker | How often 1R and the daily budget setting are re-read from the Orchestrator risk budget |
 | `PERSONAL_QUOTE_MAX_AGE_SECONDS` [180] | Tracker | No price alert from a quote older than this (or off-session) |
-| `PERSONAL_DAILY_LIMIT_ALERT` [true] | Tracker | Raise the one DAILY_LIMIT_REACHED information alert |
+| `PERSONAL_DAILY_LIMIT_ALERT` [true] | Tracker | Raise the DAILY_BUDGET_LOW and DAILY_BUDGET_USED information alerts (name kept) |
+| `PERSONAL_PLAN_EXIT_ALERTS` [true] | Tracker | Raise PLAN_EXIT_NEAR / PLAN_EXIT_REACHED |
 | `PERSONAL_LEVELS_RETRY_SECONDS` [300] | Tracker | Wait before asking again after UNAVAILABLE levels |
 | `PERSONAL_SYNC_MIN_SECONDS` [10] | Tracker | Minimum gap between manual syncs |
 | `PERSONAL_TRADES_HTTP_TIMEOUT_SECONDS` [10] | Tracker | Upstream HTTP timeout |

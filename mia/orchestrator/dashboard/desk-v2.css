@@ -204,3 +204,59 @@ body.desk-v2-phone .dv-pill, body.desk-v2-phone .dv-q { white-space: normal; max
 .dv-gloss dt.is-hit { color: var(--dv-focus); }
 .dv-gloss dd { margin: 0; color: #d5dde8; }
 .dv-gloss dd.dv-src { font-family: Consolas, monospace; font-size: 11px; color: var(--dv-dim); }
+
+/* T-389.12 Review view, cap / flood lines, after-close review, first-run tour (desk-review.js, desk-tour.js) */
+#desk-v2 .dv-desk[hidden], .dv-review[hidden] { display: none !important; }
+.dv-review { flex: 1 1 auto; min-height: 0; display: grid; grid-template-columns: 210px minmax(0, 1fr); gap: 10px; }
+.dv-rnav { display: flex; flex-direction: column; gap: 4px; background: var(--dv-s1); border: 1px solid var(--dv-line); border-radius: 8px; padding: 8px; overflow: auto; min-height: 0; }
+.dv-rnavbtn { justify-content: flex-start; width: 100%; background: transparent; border-color: transparent; }
+.dv-rnavbtn[aria-pressed="true"] { background: var(--dv-s3); border-color: #4a5566; font-weight: 600; }
+.dv-rpane { background: var(--dv-s1); border: 1px solid var(--dv-line); border-radius: 8px; padding: 10px 14px; overflow: auto; min-height: 0; min-width: 0; }
+.dv-rh { margin: 0; font-size: 17px; }
+.dv-rh3 { margin: 12px 0 4px; font-size: 12px; letter-spacing: .06em; color: var(--dv-dim); text-transform: uppercase; }
+.dv-rtools { display: flex; flex-wrap: wrap; gap: 6px 10px; align-items: center; margin: 8px 0; }
+.dv-rtools input[type="date"] { background: #10151b; color: var(--dv-tx); border: 1px solid var(--dv-line); border-radius: 6px; padding: 2px 6px; min-height: 28px; }
+.dv-check { font-size: 12.5px; color: var(--dv-mu); display: inline-flex; gap: 4px; align-items: center; }
+.dv-rlist { display: flex; flex-direction: column; gap: 6px; }
+.dv-ritem { background: var(--dv-s2); border: 1px solid var(--dv-line); border-radius: 8px; padding: 6px 10px; }
+.dv-ritem > summary { cursor: pointer; display: flex; flex-wrap: wrap; gap: 4px 12px; align-items: center; font-size: 13px; }
+.dv-rtablewrap { overflow-x: auto; max-width: 100%; }
+.dv-rtable { border-collapse: collapse; width: 100%; font-size: 12.5px; }
+.dv-rtable th { text-align: left; color: var(--dv-dim); font-weight: 600; border-bottom: 1px solid var(--dv-line); padding: 3px 8px 3px 0; white-space: nowrap; }
+.dv-rtable td { border-bottom: 1px solid #1f252e; padding: 3px 8px 3px 0; vertical-align: top; font-variant-numeric: tabular-nums; }
+.dv-rcols { display: grid; grid-template-columns: repeat(auto-fit, minmax(420px, 1fr)); gap: 10px; }
+.dv-rcopy { display: flex; flex-direction: column; gap: 10px; }
+.dv-rpane .dv-moved, .dv-rcopy > * { margin: 0 !important; max-width: 100%; box-sizing: border-box; }
+.dv-kv dd[data-tone="ok"] { color: var(--dv-up); }
+.dv-capline { display: block; margin: 2px 10px 6px; font-size: 12px; color: var(--dv-act); background: none; border: 0; cursor: pointer; padding: 0; text-align: left; }
+.dv-capline[hidden] { display: none; }
+.dv-row.is-capped { opacity: .75; }
+.dv-alertline { margin: 4px 8px 0; padding: 4px 8px; border: 1px solid #5a4720; background: var(--dv-act-bg); color: #f7e3a3; border-radius: 6px; font-size: 12px;
+  display: flex; flex-wrap: wrap; gap: 4px 6px; align-items: center; flex: none; }
+.dv-alertline[hidden] { display: none; }
+.dv-tour { position: fixed; z-index: 45; background: #16222f; border: 1px solid #2d4f70; color: #d6ebff; border-radius: 8px; padding: 10px 12px; font-size: 13px;
+  box-shadow: 0 8px 24px rgba(0, 0, 0, .45); }
+.dv-tour[hidden] { display: none; }
+.dv-tour p { margin: 6px 0 8px; }
+/* never blocks a click: only the tour's own buttons take the pointer; everything under the card stays clickable */
+.dv-tour { pointer-events: none; opacity: .97; }
+.dv-tour button { pointer-events: auto; }
+.dv-touracts { display: flex; gap: 6px; }
+.dv-tour-target { outline: 2px solid #4f8fd0 !important; outline-offset: 2px; }
+.dv-tourslot:empty { display: none; }
+/* status strip: one row at 1600 px and wider (T-389.4) */
+@media (min-width: 1600px) {
+  .dv-strip { gap: 4px 5px; padding: 5px 8px; }   /* still wraps (never clips) when a long state text does not fit */
+  .dv-strip .dv-pill { padding: 1px 5px; font-size: 11.5px; gap: 4px; }
+  .dv-strip > * { flex-shrink: 0; }
+  .dv-strip .dv-refreshed { display: none; }   /* the time is in the ↻ button's title */
+  .dv-strip .dv-q b { font-size: 11px; }
+  .dv-strip .dv-phase { font-size: 13px; }
+  .dv-strip .dv-seg button { padding: 3px 7px; }
+  .dv-strip .dv-q .num { font-size: 13px; }
+}
+body.desk-v2-phone .dv-review { display: block; }
+body.desk-v2-phone .dv-rnav { flex-direction: row; flex-wrap: wrap; margin-bottom: 8px; }
+body.desk-v2-phone .dv-rnavbtn { width: auto; }
+body.desk-v2-phone .dv-rcols { grid-template-columns: minmax(0, 1fr); }
+body.desk-v2-phone .dv-strip .dv-refreshed { display: none; }

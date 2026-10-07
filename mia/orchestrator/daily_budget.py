@@ -1,0 +1,167 @@
+"""T-400.4 daily loss budget for the user's own trades. Pure, ADVISORY only (D-006); no "stop the day" rule (R-100).
+
+Design docs/designs/T-400-risk-and-sizing.md section 5.6, corrected by review M1 (docs/reviews/2026-10/T-400-risk-review.md):
+each open leg is measured from its AVERAGE ENTRY to its current stop, with all charges, so a loss already taken
+between entry and the current price is counted:
+
+    realised_net    = sum over closed legs of (gross - actual charges)
+                      + sum over open legs of (partial-exit gross - partial-exit charges)
+    pnl_at_stop     = side x (current_stop - avg_entry) x open_qty - entry charges paid - exit charges at the stop
+                      - exit slippage                                       (per open leg)
+    worst_day_pnl   = realised_net + sum over open legs of min(0, pnl_at_stop)
+    used            = max(0, -worst_day_pnl);  remaining = daily_budget - used
+    one_r_available = max(0, min(1R, remaining))
+
+Clipping each open leg at 0 means a profit locked by a trailed stop is not spent as budget (conservative, symmetric).
+Actual charges come from the fills (contract-note rounding per part, `fills_basis.charges`); the exit at the stop is
+not executed yet, so it is MODELLED from costs.yaml (unrounded parts, total rounded to paise) plus the labelled
+slippage fallback. Any unknown input (charges, a stop, a quantity) makes the figure UNAVAILABLE, never 0.
+"""
+from __future__ import annotations
+
+import math
+from typing import Any
+
+LABEL = "Daily loss budget (ADVISORY, D-006): information only; nothing is blocked and no order is placed"
+
+
+def _num(value: Any) -> float | None:
+    if isinstance(value, bool) or not isinstance(value, (int, float)) or not math.isfinite(value):
+        return None
+    return float(value)
+
+
+# ── modelled charges for a not-yet-executed order (option buying tariff, costs.yaml) ────────────────────────────
+def side_charges(price: float, quantity: float, costs: dict | None, side: str) -> float | None:
+    """Charges of ONE option order of ``quantity`` at ``price`` on ``side`` (BUY: stamp; SELL: STT), rupees rounded to
+    paise. None when costs.yaml is unreadable or a rate is missing (never 0)."""
+    if not costs or _num(price) is None or _num(quantity) is None or price < 0 or quantity <= 0:
+        return None
+    try:
+        value = price * quantity
+        brokerage = float(costs["brokerage"]["per_executed_order_rupees"])
+        exch = value * float(costs["exchange"]["nse_txn_pct_of_premium"]) / 100
+        ipft = value * float(costs["exchange"]["ipft_rupees_per_crore"]) / 1e7
+        sebi = value * float(costs["sebi"]["turnover_fee_rupees_per_crore"]) / 1e7
+        stt = value * float(costs["stt"]["sell_side_pct_of_premium"]) / 100 if side == "SELL" else 0.0
+        stamp = value * float(costs["stamp_duty"]["buy_side_pct"]) / 100 if side == "BUY" else 0.0
+        gst = (brokerage + exch + sebi + ipft) * float(costs["gst"]["pct"]) / 100
+    except (KeyError, TypeError, ValueError):
+        return None
+    return round(brokerage + exch + ipft + sebi + stt + stamp + gst, 2)
+
+
+def fallback_slippage(price: float, quantity: float, costs: dict | None, spread: float | None = None) -> float | None:
+    """Exit slippage for one side: half the live spread when quoted, else costs.yaml's labelled fallback percent
+    (UNCALIBRATED), never less than one tick. None when the costs block is missing."""
+    slip = (costs or {}).get("slippage") if isinstance((costs or {}).get("slippage"), dict) else None
+    if slip is None or _num(price) is None or _num(quantity) is None:
+        return None
+    tick, pct = _num(slip.get("min_rupees_per_unit_per_side")), _num(slip.get("fallback_pct_of_premium_per_side"))
+    if tick is None:
+        return None
+    if _num(spread) is not None and spread >= 0 and slip.get("use_half_spread_when_quoted", True):
+        per_unit = max(spread / 2.0, tick)
+    elif pct is not None:
+        per_unit = max(price * pct / 100.0, tick)
+    else:
+        return None
+    return round(per_unit * quantity, 2)
+
+
+def leg_at_stop(leg: dict, costs: dict | None) -> dict:
+    """{pnl_at_stop, exit_charges, exit_slippage, entry_charges, reason} for one OPEN leg (see the module formula)."""
+    name = leg.get("name") or leg.get("tradingsymbol") or "a position"
+    stop, avg, qty = _num(leg.get("current_stop")), _num(leg.get("avg_entry")), _num(leg.get("open_quantity"))
+    side = 1 if leg.get("side") == "BUY" else -1 if leg.get("side") == "SELL" else None
+    out = {"name": name, "pnl_at_stop": None, "exit_charges": None, "exit_slippage": None,
+           "entry_charges": _num(leg.get("entry_charges")), "current_stop": stop, "reason": None}
+    if stop is None:
+        out["reason"] = f"no stop set on {name}"
+        return out
+    if avg is None or qty is None or qty <= 0 or side is None:
+        out["reason"] = f"entry, quantity or side unknown on {name}"
+        return out
+    if leg.get("kind") != "OPTION":
+        out["reason"] = f"exit charges at the stop are modelled for options only ({name})"
+        return out
+    if out["entry_charges"] is None:
+        out["reason"] = f"entry charges unknown on {name} (fills or costs.yaml unavailable)"
+        return out
+    exit_side = "SELL" if side == 1 else "BUY"
+    out["exit_charges"] = side_charges(stop, qty, costs, exit_side)
+    out["exit_slippage"] = fallback_slippage(stop, qty, costs)
+    if out["exit_charges"] is None or out["exit_slippage"] is None:
+        out["reason"] = f"exit charges or slippage at the stop unknown on {name} (costs.yaml)"
+        return out
+    out["pnl_at_stop"] = round(side * (stop - avg) * qty - out["entry_charges"] - out["exit_charges"]
+                               - out["exit_slippage"], 2)
+    return out
+
+
+def compute(one_r: float | None, daily_limit_r: float | None, legs: list[dict] | None, costs: dict | None,
+            legs_reason: str | None = None, base: float | None = None) -> dict:
+    """The daily budget block. ``legs`` = today's legs from the Tracker (`/api/tracker/personal/positions?status=all`
+    item `risk_inputs`), each {status, side, kind, name, realised_gross, charges (closed), partial_exit_charges,
+    entry_charges, avg_entry, open_quantity, current_stop}. None = the Tracker could not be read (``legs_reason``)."""
+    one_r, k = _num(one_r), _num(daily_limit_r)
+    out: dict[str, Any] = {"label": LABEL, "enforcement": "ADVISORY", "blocking": False,
+                           "daily_limit_r": k, "one_r": one_r, "daily_budget": None, "daily_budget_pct_of_base": None,
+                           "realised_net": None, "open_risk": None, "used": None, "remaining": None,
+                           "one_r_available": None, "used_pct": None, "legs": [], "unavailable": {},
+                           "method": "review M1: open legs from the average entry to the current stop, all charges; "
+                                     "a leg's locked profit is not spent (each open leg clipped at 0)",
+                           "slippage_basis": "costs.yaml fallback percent per side (UNCALIBRATED), labelled"}
+    if one_r is None or one_r <= 0:
+        out["unavailable"]["daily_budget"] = "1R unavailable (risk budget)"
+    elif k is None or k <= 0:
+        out["unavailable"]["daily_budget"] = "daily_limit_r missing or not positive (config/risk_budget.yaml)"
+    else:
+        out["daily_budget"] = round(k * one_r, 2)
+        if _num(base) is not None and base > 0:
+            out["daily_budget_pct_of_base"] = round(100.0 * out["daily_budget"] / base, 2)
+    if legs is None:
+        out["unavailable"]["used"] = legs_reason or "your tracked trades could not be read"
+        return out
+    realised, open_loss, problems = 0.0, 0.0, []
+    for leg in legs:
+        if not isinstance(leg, dict):
+            continue
+        gross = _num(leg.get("realised_gross"))
+        if leg.get("status") == "CLOSED":
+            charges = _num(leg.get("charges"))
+            if gross is None:
+                problems.append(f"realised P&L unknown on {leg.get('name') or 'a closed leg'} (no fills)")
+            elif charges is None:
+                problems.append(f"charges unknown on {leg.get('name') or 'a closed leg'}")
+            else:
+                realised += gross - charges
+            continue
+        if leg.get("status") != "OPEN":
+            continue
+        partial = gross
+        partial_charges = _num(leg.get("partial_exit_charges"))
+        if partial is None:
+            problems.append(f"realised P&L unknown on {leg.get('name') or 'an open leg'} (no fills)")
+        elif partial != 0 and partial_charges is None:
+            problems.append(f"partial-exit charges unknown on {leg.get('name') or 'an open leg'}")
+        else:
+            realised += partial - (partial_charges or 0.0)
+        at = leg_at_stop(leg, costs)
+        out["legs"].append(at)
+        if at["pnl_at_stop"] is None:
+            problems.append(at["reason"])
+        else:
+            open_loss += max(0.0, -at["pnl_at_stop"])
+    if problems:
+        out["unavailable"]["used"] = "; ".join(problems[:3])
+        return out
+    out["realised_net"] = round(realised, 2)
+    out["open_risk"] = round(open_loss, 2)
+    used = max(0.0, -(realised - open_loss))
+    out["used"] = round(used, 2)
+    if out["daily_budget"] is not None:
+        out["remaining"] = round(out["daily_budget"] - used, 2)
+        out["used_pct"] = round(100.0 * used / out["daily_budget"], 1)
+        out["one_r_available"] = round(max(0.0, min(one_r, out["remaining"])), 2)
+    return out

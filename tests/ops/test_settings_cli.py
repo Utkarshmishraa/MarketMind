@@ -27,7 +27,7 @@ def isolated(monkeypatch, tmp_path):
 def test_text_output_groups_explains_and_never_prints_a_secret(capsys):
     assert cli.main([]) == 0
     out = capsys.readouterr().out
-    assert "== Your limits ==" in out and "Most you may lose in a day" in out
+    assert "== Your limits ==" in out and "Daily loss budget" in out
     assert "how to change:" in out and "YOUR LIMITS AT A GLANCE" in out
     assert FAKE not in out
 
@@ -37,7 +37,7 @@ def test_json_group_filter_and_secret_flags(capsys):
     data = json.loads(capsys.readouterr().out)
     assert data["read_only"] is True and {r["group"] for r in data["settings"]} == {"safety"}
     assert FAKE not in json.dumps(data)
-    assert len(data["glance"]) == 10
+    assert len(data["glance"]) == 11
 
 
 def test_changed_without_a_baseline_falls_back_to_the_documented_default(capsys, monkeypatch):
@@ -51,7 +51,7 @@ def test_changed_without_a_baseline_falls_back_to_the_documented_default(capsys,
 
 def test_glance_block_has_the_user_limits():
     text = cli.glance_text()
-    for label in ("Most one trade may lose", "Most you may lose in a day", "Trades per day", "No-trade opening window",
+    for label in ("1R (risk per trade)", "Daily loss budget", "Capital base", "Trades per day", "No-trade opening window",
                   "Last entry time", "Signal engine mode", "Forward to Telegram", "Risk gate", "Backtest gate"):
         assert label in text
 
@@ -84,3 +84,20 @@ def test_session_bundle_carries_the_days_settings(tmp_path):
     assert session_bundle.copy_settings("2026-10-06", cfg, dst) == ["settings-2026-10-06.json", "settings_snapshot.json"]
     assert sorted(p.name for p in dst.iterdir()) == ["settings-2026-10-06.json", "settings_snapshot.json"]
     assert session_bundle.copy_settings("2026-10-07", {"databases": {"orchestrator.sqlite3": tmp_path / "none" / "x.sqlite3"}}, tmp_path / "e") == []
+
+
+def test_glance_shows_live_one_r_or_unavailable_never_a_typed_rupee_limit(tmp_path):
+    """T-400.13: without a stored Kite read the Morning Check says UNAVAILABLE; with today's first read it prints the
+    computed 1R / daily budget / base. The old per-trade and daily test values never appear."""
+    text = cli.glance_text()
+    assert "UNAVAILABLE: Kite margins not read yet" in text
+    assert "Most one trade may lose" not in text and "Rs 1,500" not in text
+    budget = {"one_r": 3000.0, "daily_budget_rupees": 9000.0, "equity": 300000.0, "equity_source": "KITE_MARGINS",
+              "equity_as_of": "2026-10-08T09:02:00+05:30", "unavailable": {},
+              "your_setting": {"risk_pct": "your setting: 1 % (recommended 0.5-1 %, sources L2 L3 L5 L7)",
+                               "daily_limit_r": "your setting: 3 R (recommended 2-3 R, sources L13 L7)",
+                               "daily_budget_pct_of_base": "3 % of the base (L13 calls 1 % common)"}}
+    live = cli.glance_text(budget=budget)
+    assert ("Rs 3,000.00 = your setting: 1 % (recommended 0.5-1 %, sources L2 L3 L5 L7) of Kite start-of-day cash "
+            "Rs 3,00,000.00 (09:02)") in live
+    assert "Rs 9,000.00 = your setting: 3 R" in live and "Rs 3,00,000.00 (KITE_MARGINS, first read 09:02)" in live

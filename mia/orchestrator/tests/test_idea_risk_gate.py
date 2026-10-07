@@ -213,8 +213,9 @@ def test_inbox_items_carry_the_verdict_and_config_exposes_the_limits(tmp_path: P
         checks = by_name(gate)
         assert "per_trade_risk" not in checks and checks["risk_reward"]["value"] == 1.56   # T2 basis (T-349)
         limits = client.get("/api/orchestrator/ideas/config").json()["risk_limits"]
-        # D-006: rupee limits are advisory guardrails, off by default -> null, labelled ADVISORY
-        assert limits["max_risk_per_trade_rupees"] is None and limits["limits_enforcement"] == "ADVISORY"
+        # T-400: no rupee ceiling; the per-trade figure is the computed 1R (null without Kite margins), ADVISORY
+        assert "max_risk_per_trade_rupees" not in limits and "one_r_rupees" in limits
+        assert limits["limits_enforcement"] == "ADVISORY"
         assert limits["idea_gate"]["mode"] in ("annotate", "enforce")
         assert limits["config_version"] == VERSION
 

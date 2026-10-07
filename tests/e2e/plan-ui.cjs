@@ -34,8 +34,8 @@ function plan() {
     backdrop: {indices: {NIFTY: idx('NIFTY', 24500, full), BANKNIFTY: idx('BANKNIFTY', 52000, full)},
       regime: full ? {canonical: 'TREND_UP', native: 'TRENDING_BULLISH', as_of: 'x', reasons: {}} : {canonical: null, reasons: {canonical: 'no regime snapshot'}},
       india_vix: full ? {value: 13.4 + CTL.tick * 0.01, reasons: {}} : {value: null, reasons: {value: 'India VIX not available'}}},
-    risk: full ? {words: 'No single trade may risk more than Rs 1,500. Stop for the day once losses reach Rs 2,500. At most 5 trades today, 1 open at a time. 1R = Rs 5,000 (1 percent of equity).', equity: 500000, one_r_rupees: 5000, risk_pct_confirmed: true, reasons: {}}
-      : {words: 'No single trade may risk more than Rs 1,500. Stop for the day once losses reach Rs 2,500. 1R: equity unknown.', equity: null, one_r_rupees: null, reasons: {equity: 'equity unknown', one_r_rupees: 'equity unknown'}},
+    risk: full ? {words: '1R Rs 5,000 (1 % of Kite start-of-day cash Rs 500,000). Daily budget Rs 15,000 (3 R); advisory, nothing is blocked.', equity: 500000, one_r_rupees: 5000, risk_pct_confirmed: true, reasons: {}}
+      : {words: '1R: UNAVAILABLE (Kite margins not read yet). Daily budget: UNAVAILABLE (Kite margins not read yet).', equity: null, one_r_rupees: null, reasons: {equity: 'equity unknown', one_r_rupees: 'equity unknown'}},
     calendar: full ? {events_today: [{kind: 'RBI_POLICY', label: 'RBI policy', symbols: []}], fno_ban: ['IDEA', 'RBLBANK'], holiday_adjacent: ['Tomorrow is an exchange holiday'], reasons: {}}
       : {events_today: [], events_reason: 'none listed', fno_ban: null, holiday_adjacent: null, reasons: {fno_ban: 'ban list not loaded', holiday_adjacent: 'calendar unreadable'}},
     watch: full ? {picks: [0, 1, 2, 3, 4].map(i => watchRow(i, i % 2 ? 'SELL' : 'BUY')), rising: [0, 1, 2, 3, 4].map(i => scanRow(i, 'up')), falling: [0, 1, 2].map(i => scanRow(i, 'down')), reasons: {}}
@@ -81,7 +81,7 @@ const server = http.createServer((req, res) => {
     assert.equal(place.open, true, 'open before 09:15 (PRE_OPEN)');
     console.log('plan panel at 1366x768:', JSON.stringify(place));
     const text = await page.locator('#plan-panel').innerText();
-    for (const s of ['Decision support - not orders', 'Regime TREND UP', 'India VIX 13.4', 'Rs 1,500', 'RBI_POLICY', 'IDEA, RBLBANK', 'Tomorrow is an exchange holiday', '3 triggered', 'Total +0.5R', 'Kite connected', 'F&O BAN'])
+    for (const s of ['Decision support - not orders', 'Regime TREND UP', 'India VIX 13.4', 'Daily budget Rs 15,000', 'RBI_POLICY', 'IDEA, RBLBANK', 'Tomorrow is an exchange holiday', '3 triggered', 'Total +0.5R', 'Kite connected', 'F&O BAN'])
       assert.ok(text.includes(s), 'missing text: ' + s);
     assert.equal(await page.locator('#plan-panel .pl-w:visible').count(), 5 + 3 + 3);
     await page.screenshot({path: path.join(SHOTS, 'd-open-full.png')});

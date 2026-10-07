@@ -40,7 +40,7 @@ MODES = ("off", "shadow", "enforce")
 DIRECTION = {"CE": 1, "BUY": 1, "PE": -1, "SELL": -1}
 INDEX_DAILY = {"NIFTY": "NIFTY_50", "NIFTY 50": "NIFTY_50"}   # IdeaStore daily-bar key of the index underlying
 REQUIRED = ("min_trades", "min_t1_rate", "min_expectancy_rupees", "min_expectancy_ci_low_rupees",
-            "min_stressed_expectancy_rupees", "max_drawdown_rupees", "min_walk_forward_positive_share",
+            "min_stressed_expectancy_rupees", "max_drawdown_daily_budgets", "min_walk_forward_positive_share",
             "max_stats_age_sessions", "layers")
 TEXT = {
     "INVALID_MODE": "backtest_gate.mode is not off / shadow / enforce",
@@ -511,11 +511,33 @@ def _sectors(root: Path | None, gate_cache: dict) -> dict[str, str]:
     return {str(r["symbol"]).strip(): str(r.get("industry") or "").strip() for r in rows if r.get("symbol")}
 
 
+def resolve_drawdown_limit(gate: dict, now: datetime | None = None) -> dict:
+    """T-400 (review M5): the drawdown threshold in rupees = max_drawdown_daily_budgets x today's COMPUTED daily
+    budget (daily R x 1R from the frozen Kite start-of-day cash). Unknown budget -> no rupee threshold, so the max_dd
+    check reports THRESHOLD_MISSING and the cell is HOLD (fails closed). Never a typed rupee figure."""
+    gate = dict(gate or {})
+    k = _num(gate.get("max_drawdown_daily_budgets"))
+    gate.pop("max_drawdown_rupees", None)
+    if k is None or k <= 0:
+        return gate
+    try:
+        from orchestrator import capital_snapshot, risk_budget
+        cfg = risk_budget.load_config()
+        cap = capital_snapshot.capital(cfg, None, "Kite margins not read yet today", now or datetime.now(timezone.utc))
+        daily = _num(risk_budget.build_budget(cfg, cap).get("daily_budget_rupees"))
+    except Exception:  # noqa: BLE001 - unknown budget: the check fails closed
+        daily = None
+    if daily is not None and daily > 0:
+        gate["max_drawdown_rupees"] = round(k * daily, 2)
+        gate["max_drawdown_basis"] = f"{k:g} x the daily budget {daily:,.2f} (computed, T-400)"
+    return gate
+
+
 def load_settings() -> dict:
     """risk.yaml backtest_gate, strategies.yaml, backtest.yaml and selection.yaml as one evaluation config."""
     from orchestrator.ideas.risk_gate import load_config as risk_config
     risk, _ = risk_config()
-    return {"gate": risk.get("backtest_gate") if isinstance(risk.get("backtest_gate"), dict) else {},
+    return {"gate": resolve_drawdown_limit(risk.get("backtest_gate")) if isinstance(risk.get("backtest_gate"), dict) else {},
             "entry_events": (risk.get("idea_gate") or {}).get("entry_events") or []}
 
 

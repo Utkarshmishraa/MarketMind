@@ -56,9 +56,9 @@
     },
     "stop_risk": {
       "label": "Stop risk (one lot)",
-      "why": "It is the rupee loss if the stop is hit, for one lot. Compare it with the per-trade loss amount you set for yourself. The system shows it; it does not enforce your limit.",
-      "good": "Within the per-trade amount you set, with room to spare.",
-      "bad": "Above the amount you set. One lot already risks more than you planned.",
+      "why": "It is the rupee loss if the stop is hit, for one lot, with charges and slippage. Compare it with your 1R (Kite start-of-day cash x your risk percent). The system shows it; it does not enforce anything.",
+      "good": "Within your 1R, with room to spare.",
+      "bad": "Above your 1R. One lot already risks more than you planned.",
       "if_bad": "Skip it. Never tighten the stop only to make the numbers fit: a stop that is too tight gets hit by normal noise."
     },
     "stop_distance": {
@@ -200,7 +200,7 @@
     "footer": "Information only. It never blocks or approves anything. The risk gate and your decision are separate.",
     "items": [
       {"id": "reward_risk", "field": "reward_risk", "label": "Reward : risk clears the minimum"},
-      {"id": "stop_risk", "field": "stop_risk", "label": "Stop risk is within the per-trade amount you set"},
+      {"id": "stop_risk", "field": "stop_risk", "label": "One lot's all-in stop risk is within your 1R"},
       {"id": "quote", "field": "quote", "label": "Quote is OK"},
       {"id": "backtest", "field": "backtest", "label": "Backtest result is not negative after costs (n at least the minimum)"},
       {"id": "quiet_window", "field": "time_of_day", "label": "Not inside the opening quiet window"},
@@ -282,7 +282,7 @@
       },
       {
         "mistake": "Oversizing",
-        "remedy": "One lot until the setup is validated. Risk 1 percent of your equity or less per trade while learning; your own Rs per-trade amount is a personal guardrail only; the system does not enforce it."
+        "remedy": "One lot until the setup is validated. Risk 1 percent of your equity or less per trade while learning. Your 1R is computed from your Kite start-of-day cash and your risk percent; it is information only and the system does not enforce it."
       },
       {
         "mistake": "Ignoring liquidity",

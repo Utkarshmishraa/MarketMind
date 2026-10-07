@@ -472,16 +472,25 @@
   document.addEventListener('keydown', event => { if (event.key === 'Escape' && dock.expanded) setExpanded(false); });
 
   // T-323: the additive information-only `sizing` block (risk_budget.item_sizing). Information only: personal limits are advisory (D-006) and decide nothing.
+  // T-400.10: a missing figure is UNAVAILABLE, never a number or ₹0. "By risk" is against your 1R available (1R less what today's
+  // tracked trades used of the daily budget); "by cash" against Kite live cash; "by capital" against the capital cap.
+  const rs = v => (num(v) ? money(v) : 'UNAVAILABLE');
   const sizingText = s => {
-    const unit = s.unit === 'shares' ? 'shares' : 'lots', n = v => (num(v) ? v.toLocaleString('en-IN', {maximumFractionDigits: 1}) : '—');
-    if (s.fit === 'DOES_NOT_FIT') return `Sizing (info): does not fit · one ${unit === 'shares' ? 'share' : 'lot'} ${money(s.one_lot_notional)}${s.reason ? ` · ${s.reason}` : ''}`;
-    if (!num(s.lots_that_fit)) return `Sizing (info): not available${s.reason ? ` · ${s.reason}` : (s.notes || [])[0] ? ` · ${s.notes[0]}` : ''}`;
-    return `Sizing (info): ${n(s.lots_that_fit)} ${unit} (by risk ${n(s.lots_that_fit_by_risk)} · by capital ${n(s.lots_that_fit_by_capital)}${s.binding ? ` · binding ${s.binding}` : ''})`
-      + `${num(s.one_lot_notional) ? ` · one ${unit === 'shares' ? 'share' : 'lot'} ${money(s.one_lot_notional)}` : ''}${num(s.required_reward_risk) ? ` · needs R:R ≥ ${s.required_reward_risk}` : ''}${s.reason ? ` · ${s.reason}` : ''}`;
+    const unit = s.unit === 'shares' ? 'shares' : 'lots', one = unit === 'shares' ? 'share' : 'lot';
+    const n = v => (num(v) ? v.toLocaleString('en-IN', {maximumFractionDigits: 1}) : 'UNAVAILABLE');
+    const binding = s.binding_text || (Array.isArray(s.binding) ? s.binding.join(' and ') : s.binding);
+    if (s.fit === 'DOES_NOT_FIT') return `Sizing (info): does not fit${binding ? ` by ${binding}` : ''} · one ${one} ${rs(s.one_lot_notional)}${s.reason ? ` · ${s.reason}` : ''}`;
+    if (s.fit === 'UNAVAILABLE' || !num(s.lots_that_fit)) {
+      const atMost = s.at_most && num(s.at_most.lots) ? ` · at most ${s.at_most.lots} ${unit} by ${s.at_most.by}` : '';
+      return `Sizing (info): ${s.text || `lots that fit UNAVAILABLE${s.reason ? ` · ${s.reason}` : (s.notes || [])[0] ? ` · ${s.notes[0]}` : ''}${atMost}`}`;
+    }
+    return `Sizing (info): ${n(s.lots_that_fit)} ${unit} (by risk ${n(s.lots_that_fit_by_risk)} · by cash ${n(s.lots_that_fit_by_cash)} · by capital ${n(s.lots_that_fit_by_capital)}${binding ? ` · binding ${binding}` : ''})`
+      + ` · 1R available ${rs(s.one_r_available)}${num(s.one_lot_notional) ? ` · one ${one} ${money(s.one_lot_notional)}` : ''}${num(s.required_reward_risk) ? ` · needs R:R ≥ ${s.required_reward_risk}` : ''}`;
   };
   const isNewSizing = s => s && typeof s === 'object' && ('fit' in s || s.information_only);
+  // Personal positions (levels.risk_block): `budget` is 1R (Kite start-of-day cash x your risk_pct), null with budget_reason when unknown.
   const lotsFit = s => (isNewSizing(s) ? sizingText(s) : s && typeof s === 'object'
-    ? `Risk at stop ${money(s.risk_at_stop)} · budget ${money(s.budget)} · ${num(s.lots_that_fit) ? `${s.lots_that_fit} lot(s) fit` : 'lots that fit unknown'}${s.flag ? ` · ${words(s.flag)}` : ''}` : '');
+    ? `Risk at stop ${rs(s.risk_at_stop)} · 1R ${rs(s.budget)}${!num(s.budget) && s.budget_reason ? ` (${s.budget_reason})` : ''} · ${num(s.lots_that_fit) ? `${s.lots_that_fit} lot(s) fit 1R` : 'lots that fit UNAVAILABLE'}${s.size_text ? ` · ${s.size_text}` : s.flag ? ` · ${words(s.flag)}` : ''}` : '');
   // T-331 (R-096): the server's early-exit warning (config/early_exit.yaml), shown as text only; the rule stop is unchanged.
   const earlyExitText = r => {
     const w = !r.closing && r.early_exit && Array.isArray(r.early_exit.active) ? r.early_exit.active[0] : null;
@@ -1166,7 +1175,7 @@
     if (quote) box.appendChild(quote);
     if (isNewSizing(item.sizing)) {
       const sz = el('p', `approval-sizing${item.sizing.fit === 'DOES_NOT_FIT' ? ' is-nofit' : ''}`, sizingText(item.sizing));
-      sz.title = 'Information only: sizing is a calculation from the amounts you set. Your personal limits are advisory; the system does not enforce them or count your own trades.';
+      sz.title = 'Information only (D-006): lots that fit your 1R available, your Kite cash and the capital cap at the technical stop, with charges and slippage. The stop is never tightened and nothing is enforced.';
       box.appendChild(sz);
     }
     const gate = gateBlock(item);
@@ -1189,18 +1198,30 @@
           cell.classList.add('is-over');
           cell.title = `Below the configured minimum ${minRR} (risk.yaml entry.min_risk_reward)`;
         }
-        if (name === 'Reward : risk' && rr) cell.title = `${cell.title ? cell.title + '. ' : ''}Break-even hit rate at ${rr.toFixed(2)} is about ${Math.round(100 / (1 + rr))}% before costs and higher after costs`;
+        if (name === 'Reward : risk' && rr) {
+          const sz = item.sizing && typeof item.sizing === 'object' ? item.sizing : {}, be = sz.break_even_hit_rate_after_costs;
+          cell.title = `${cell.title ? cell.title + '. ' : ''}Break-even hit rate after costs ${num(be) ? `${Math.round(be * 100)}%` : 'UNAVAILABLE'}`
+            + `${num(be) && sz.break_even_target ? ` (at ${sz.break_even_target})` : ''} · about ${Math.round(100 / (1 + rr))}% at ${rr.toFixed(2)} before costs`;
+        }
         if (name === 'Reward : risk' && rrTip) cell.title = `${cell.title ? cell.title + '. ' : ''}R:R ${rrTip}`;
         kpis.appendChild(cell);
       }
       box.appendChild(kpis);
       if (lotRisk != null) {
-        const limit = riskLimits.max_daily_loss_rupees;
-        const over = num(limit) && lotRisk > limit;
-        box.appendChild(el('p', `approval-risk${over || !num(limit) ? ' is-over' : ''}`, `1 lot risks ${money(lotRisk)} to the stop`
+        // T-400.10: one lot's all-in loss is compared with your 1R AVAILABLE (never with the daily amount); the daily budget
+        // left is its own fact. ADVISORY (D-006): nothing is blocked. Unknown is UNAVAILABLE with the server's reason.
+        const sz = item.sizing && typeof item.sizing === 'object' ? item.sizing : {}, day = item.risk_day && typeof item.risk_day === 'object' ? item.risk_day : null;
+        const perLot = num(sz.planned_risk_per_lot) ? sz.planned_risk_per_lot : null, avail = num(sz.one_r_available) ? sz.one_r_available : null;
+        const over = perLot != null && avail != null && perLot > avail;
+        const availWhy = (sz.unavailable || {}).one_r_available || (sz.unavailable || {}).one_r;
+        const dayWhy = day ? Object.values(day.unavailable || {})[0] : 'daily budget not computed for this card';
+        box.appendChild(el('p', `approval-risk${over || avail == null ? ' is-over' : ''}`, `1 lot risks ${money(lotRisk)} to the stop (gross)`
+          + (perLot != null ? ` · ${money(perLot)} all-in (charges + slippage)` : ' · all-in loss UNAVAILABLE')
           + (num(entry) && c?.lot_size ? ` · capital ${money(entry * c.lot_size)}` : '')
-          + (!num(limit) ? ' · personal daily loss amount not set'
-            : over ? ` · exceeds the ${money(limit)} personal daily loss amount (advisory)` : ` · ${money(limit)} personal daily loss amount (advisory; not tracked against your own trades)`)));
+          + (avail == null ? ` · 1R available UNAVAILABLE${availWhy ? ` (${availWhy})` : ''}`
+            : over ? ` · above your 1R available ${money(avail)} (advisory)` : perLot != null ? ` · within your 1R available ${money(avail)} (advisory)` : ` · 1R available ${money(avail)}`)
+          + (day && num(day.remaining) && num(day.daily_budget) ? ` · daily budget left ${money(day.remaining)} of ${money(day.daily_budget)}`
+            : ` · daily budget left UNAVAILABLE${dayWhy ? ` (${dayWhy})` : ''}`)));
       }
     }
     const reasons = d.reasons || idea?.reasons || [];

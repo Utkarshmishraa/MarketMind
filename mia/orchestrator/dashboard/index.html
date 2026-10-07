@@ -291,7 +291,8 @@
   ['triggered-ideas', 'plan-panel', 'picks-panel', 'observed-panel', 'scanner-panel', 'outcomes-panel'].forEach(function (id) {
     var n = document.getElementById(id); if (n) n.remove();
   });
-  window.addEventListener('watch-contract', function (e) { e.stopImmediatePropagation(); }, true);
+  // held back until the user opens Review › Markets (desk-review.js sets MIA_DV_WATCH): no chart starts by itself
+  window.addEventListener('watch-contract', function (e) { if (!window.MIA_DV_WATCH) e.stopImmediatePropagation(); }, true);
 })();
 </script>
 <script>
@@ -394,5 +395,19 @@ window.MIA_CHART = (function () {
 <!-- T-389 desk v2: inactive unless ?desk=v2 or the remembered "New desk layout" choice; the current layout stays the default -->
 <script src="/desk-model.js"></script>
 <script src="/desk-v2.js"></script>
+<script src="/desk-review.js"></script>
+<script src="/desk-tour.js"></script>
+<script>
+// 8 Oct (framed desk was blank): with v2 switched on, the old layout is hidden before the desk scripts run. If desk v2 did
+// not start (a script that did not load, e.g. a proxy without the new file names), say so instead of a blank page.
+window.addEventListener('load', function () {
+  if (!window.MIA_DESK_V2_ON || window.MIA_DESK_V2 || document.getElementById('desk-v2')) return;
+  var p = document.createElement('p'); p.id = 'desk-v2-failed'; p.setAttribute('role', 'alert');
+  p.style.cssText = 'margin:24px;padding:14px 16px;border:1px solid #a33c42;border-radius:8px;background:#3a1416;color:#ffd9d5;font:15px system-ui,sans-serif';
+  p.textContent = 'The new desk (desk v2) could not start: one of its scripts did not load. Nothing is inferred. ';
+  var a = document.createElement('a'); a.href = '?desk=v1'; a.textContent = 'Open the current layout'; a.style.color = '#fff';
+  p.appendChild(a); document.body.appendChild(p);
+});
+</script>
 </body>
 </html>

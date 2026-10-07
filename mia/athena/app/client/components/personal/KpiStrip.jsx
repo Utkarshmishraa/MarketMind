@@ -1,6 +1,6 @@
 'use client';
 
-import { DASH, chargesTitle, fmtInt, fmtR, fmtRate, fmtRupees, isNum, metricText, toneOf } from '@/lib/personal-trades';
+import { DASH, chargesTitle, fmtInt, fmtRMultiple, fmtRate, fmtRupees, isNum, metricText, toneOf } from '@/lib/personal-trades';
 import styles from './PersonalTrades.module.css';
 
 // 6 Oct: ONE compact KPI strip instead of the big Open/Closed/Realised cards. Today's money figures come from the
@@ -23,7 +23,7 @@ export default function KpiStrip({ day, analytics, periodLabel = 'period' }) {
     : !win.n ? { value: DASH, note: 'n=0' }
       : { value: fmtRate(win.value), note: `n=${win.n}${win.ci95 ? ` · ${fmtRate(win.ci95[0])}–${fmtRate(win.ci95[1])}` : ''}${win.headline ? '' : ' · small sample'}` };
   const exp = metricText(o?.expectancy, v => fmtRupees(v));
-  const expR = metricText(o?.expectancy_r, v => fmtR(v));
+  const expR = metricText(o?.expectancy_r, v => fmtRMultiple(v));
   const dd = o?.max_drawdown;
   const ddText = metricText(dd, v => fmtRupees(v));
   const grossClosed = d?.closed_gross;
@@ -45,8 +45,8 @@ export default function KpiStrip({ day, analytics, periodLabel = 'period' }) {
       title="Winners / (winners + losers) on net P&L; Wilson 95% interval. Headline needs n ≥ 20." />
     <Kpi label="Expectancy" value={exp.value} tone={exp.low ? undefined : toneOf(o?.expectancy?.value)} note={exp.note}
       title="Mean net P&L per trade with a bootstrap 95% interval (needs n ≥ 20)" />
-    <Kpi label="Avg R" value={expR.value} note={o?.expectancy_r ? `${expR.note}${isNum(o.expectancy_r.r_unknown) ? ` · ${o.expectancy_r.r_unknown} no stop` : ''}` : expR.note}
-      title="Mean R over trades with a recorded stop only; never imputed (needs n ≥ 20)" />
+    <Kpi label="Avg R-multiple" value={expR.value} note={o?.expectancy_r ? `${expR.note}${isNum(o.expectancy_r.r_unknown) ? ` · ${o.expectancy_r.r_unknown} no stop` : ''}` : expR.note}
+      title="Mean R-multiple (of each trade's own risk, not 1R) over trades with a recorded stop only; never imputed (needs n ≥ 20)" />
     <Kpi label="Max drawdown" value={ddText.value} tone={isNum(dd?.value) && dd.value < 0 ? 'down' : undefined} note={ddText.note}
       title="Largest fall of realised net equity from a running peak (exit order)" />
   </div>;
