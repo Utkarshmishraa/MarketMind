@@ -1,4 +1,5 @@
 import {orchestratorBaseUrl} from './backend-transport';
+import {randomId} from './uuid';
 // One bounded, best-effort browser telemetry transport. Never records URL queries or bodies.
 // F6-09: successful fast GETs are sampled (errors, writes and slow requests are always kept, same rule as the server-side
 // middleware), and what is kept goes out as ONE JSON array every few seconds instead of one POST per request.
@@ -20,11 +21,11 @@ export function recordRequest({path,method,status,duration_ms,request_id}) {
   let safePath;
   try{safePath=new URL(path,window.location.origin).pathname;}catch{return;}
   if(safePath.includes('/api/operations'))return;
-  const id=request_id||crypto.randomUUID();
+  const id=request_id||randomId();
   const kept=keepRate({method,status,duration_ms,request_id:id});
   if(kept===null)return;
   if(pending.length>=MAX_PENDING)pending.shift();
-  pending.push({event_id:crypto.randomUUID(),timestamp:new Date().toISOString(),service:'CLIENT',event:'http_request',
+  pending.push({event_id:randomId(),timestamp:new Date().toISOString(),service:'CLIENT',event:'http_request',
     request_id:id,data:{path:safePath,method,status,duration_ms,...(kept<1?{sampled:kept}:{}),request:{capture:'METADATA_ONLY'},response:{capture:'METADATA_ONLY'}}});
 }
 async function post(base,body){

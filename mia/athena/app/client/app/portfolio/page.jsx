@@ -4,6 +4,7 @@ import { useState, useCallback, useRef, useEffect, useMemo } from 'react';
 import dynamic from 'next/dynamic';
 import PageFrame from '@/components/sections/PageFrame';
 import Icon from '@/components/ui/Icon';
+import { randomId } from '@/lib/uuid';
 import styles from './portfolio.module.css';
 import { getPortfolioInsights, getLivePrices, getKiteConnection, getKiteHoldingsResult, subscribeLivePricesStream } from '@/lib/api-client';
 import { brokerHoldingsState } from '@/lib/portfolio-broker';
@@ -153,7 +154,7 @@ function parseCSV(text) {
     const netChg   = 'netChg'   in colIdx ? parseCell(row[colIdx.netChg])   : invested > 0 ? (pnl / invested) * 100 : 0;
     const dayChg   = 'dayChg'   in colIdx ? parseCell(row[colIdx.dayChg])   : 0;
 
-    rows.push({ id: crypto.randomUUID(), instrument: sym.toUpperCase(), qty, avgCost, ltp, invested, curVal, pnl, netChg, dayChg });
+    rows.push({ id: randomId(), instrument: sym.toUpperCase(), qty, avgCost, ltp, invested, curVal, pnl, netChg, dayChg });
   }
   if (!rows.length) throw new Error('No valid data rows found in CSV.');
   return rows;
@@ -259,7 +260,7 @@ async function parseXLSX(arrayBuffer) {
     // are stored as-is; the backend's yfinance search resolves them at analysis time.
     const instrument = extractBestSymbol(rawSym);
 
-    rows.push({ id: crypto.randomUUID(), instrument, name: rawSym !== instrument ? rawSym : undefined, isin: isin || undefined, qty, avgCost, ltp, invested, curVal, pnl, netChg, dayChg });
+    rows.push({ id: randomId(), instrument, name: rawSym !== instrument ? rawSym : undefined, isin: isin || undefined, qty, avgCost, ltp, invested, curVal, pnl, netChg, dayChg });
   }
 
   if (!rows.length) throw new Error('No valid holdings found in the Excel file. Check that the file contains a holdings table with Qty and Cost columns.');
@@ -464,7 +465,7 @@ function AddRowForm({ onAdd }) {
     const netChg   = invested > 0 ? (pnl / invested) * 100 : 0;
     const dayChg   = n(form.dayChg);
 
-    onAdd({ id: crypto.randomUUID(), instrument: form.instrument.trim().toUpperCase(), qty, avgCost, ltp, invested, curVal, pnl, netChg, dayChg });
+    onAdd({ id: randomId(), instrument: form.instrument.trim().toUpperCase(), qty, avgCost, ltp, invested, curVal, pnl, netChg, dayChg });
     setForm(EMPTY_ROW);
   };
 
