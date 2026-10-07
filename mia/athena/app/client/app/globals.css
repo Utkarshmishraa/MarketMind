@@ -49,7 +49,7 @@
 .card-guide { display:flex; justify-content:flex-end; margin-top:6px; }
 .page-learning-help { position:fixed; right:18px; bottom:12px; z-index:80; }
 .viewport-layout .content-wrap { overflow:hidden; }
-.viewport-layout .content-wrap>main,.viewport-layout .content-wrap>div { height:100%; min-height:0; }
+.viewport-layout .content-wrap>main,.viewport-layout .content-wrap>div { height:100%; min-height:0; overflow:auto; }   /* 8 Oct: pages without their own scroll area (v2 pages) scroll here; pages that fill 100% keep their inner scroll */
 .viewport-layout .framed-workspace { display:flex; flex-direction:column; overflow:hidden; }
 .viewport-layout .framed-workspace>.page-head { flex-shrink:0; margin-bottom:10px; }
 .viewport-layout .framed-workspace>div { flex:1; min-height:0; overflow:hidden; }
