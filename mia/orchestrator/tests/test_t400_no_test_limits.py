@@ -20,10 +20,17 @@ SCAN = ["mia/config", "mia/orchestrator", "mia/trade_tracker", "mia/athena/app/c
 SKIP_PARTS = ("node_modules", "__pycache__", "/tests/", "/dashboard/")   # dashboard: another agent's files (listed)
 
 
+def _listing():
+    # The release gate runs on a `git archive` export (no .git): walk the folders there instead of asking git.
+    res = subprocess.run(["git", "ls-files", "-co", "--exclude-standard", *SCAN], cwd=REPO, capture_output=True, text=True)
+    if res.returncode == 0:
+        return res.stdout.split("\n")
+    return [p.relative_to(REPO).as_posix() for top in SCAN for p in (REPO / top).rglob("*")
+            if p.is_file() and ".next" not in p.parts]
+
+
 def _files():
-    out = subprocess.run(["git", "ls-files", "-co", "--exclude-standard", *SCAN], cwd=REPO, capture_output=True,
-                         text=True, check=True).stdout.split("\n")
-    for rel in out:
+    for rel in _listing():
         if rel and not any(part in f"/{rel}" for part in SKIP_PARTS) and (REPO / rel).is_file():
             if rel.endswith((".py", ".yaml", ".yml", ".js", ".jsx", ".mjs", ".cjs", ".json", ".sh", ".ts", ".tsx")):
                 yield rel
