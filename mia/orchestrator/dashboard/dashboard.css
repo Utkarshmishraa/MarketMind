@@ -1337,6 +1337,8 @@ body { font-variant-numeric:tabular-nums; }
 .rm-item[data-level=amber] { border-color:#b45309; } .rm-item[data-level=amber] .rm-bar b { background:var(--amber); } .rm-item[data-level=amber] .rm-value { color:var(--amber); }
 .rm-item[data-level=red] { border-color:#b91c1c; background:rgba(255,51,85,.12); } .rm-item[data-level=red] .rm-bar b { background:var(--red); } .rm-item[data-level=red] .rm-value { color:#ff7b92; }
 .rm-item[data-level=na] .rm-value { color:var(--muted); font-weight:600; } .rm-item[data-level=na] .rm-bar b { background:var(--dim); }
+/* T-400: an unknown figure is a compact N/A with no bar (the tooltip says UNAVAILABLE and why), so header row 2 fits at 1366 px */
+.rm-item[data-level=na] .rm-bar, html.density-comfort .rm-item[data-level=na] .rm-bar { display:none; }
 @media (max-width: 1500px) {
   /* keep the sticky bar on one line at 1366: no bars, provider names shortened to their initial (full name in the tooltip) */
   .rm-bar { display:none; } .risk-meter { gap:6px; } .rm-item { padding:2px 7px; }

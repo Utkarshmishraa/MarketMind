@@ -24,7 +24,7 @@ const qItem = (id, sym, over = {}) => ({event_id: id, status: 'PENDING_APPROVAL'
   payload: {symbol: 'NIFTY', event_type: 'NEW_IDEA', price: 100, idea_id: 'i-' + id, contract: {tradingsymbol: sym, option_type: 'CE', lot_size: 65, underlying: 'NIFTY', strike: 24500, expiry: '2026-10-27', instrument_token: 9000},
     detail: {stop: 80, targets: [130, 150], reasons: ['SIMULATED reason']}}, risk_gate: {verdict: 'PASS', checks: [], reasons: []}, ...over});
 const monitor = () => ({version: 'v1', as_of: NOW(), config: {quote_stale_seconds: 30, dedupe_seconds: 300, closed_linger_seconds: 0}, active: [position], waiting: [], closed_today: [],
-  queue: {items: [qItem('q-ok', 'NIFTY26OCT24500CE', {liquidity: liq('OK'), sizing: {fit: 'FITS', unit: 'lots', lots_that_fit: 2, lots_that_fit_by_risk: 2, lots_that_fit_by_capital: 3, binding: 'risk', one_lot_notional: 7500, required_reward_risk: 1.4, information_only: true, decides: 'nothing: personal limits are advisory (D-006); this block is information only'}}), qItem('q-thin', 'NIFTY26OCT24600CE', {liquidity: liq('THIN'), blocked_by: ['LIQUIDITY_THIN']}),
+  queue: {items: [qItem('q-ok', 'NIFTY26OCT24500CE', {liquidity: liq('OK'), sizing: {fit: 'FITS', unit: 'lots', lots_that_fit: 2, lots_that_fit_by_risk: 2, lots_that_fit_by_cash: 36, lots_that_fit_by_capital: 3, binding: 'risk', one_r_available: 3000, planned_risk_per_lot: 1342.5, one_lot_notional: 7500, required_reward_risk: 1.4, information_only: true, decides: 'nothing: personal limits are advisory (D-006); this block is information only'}}), qItem('q-thin', 'NIFTY26OCT24600CE', {liquidity: liq('THIN'), blocked_by: ['LIQUIDITY_THIN']}),
     qItem('q-noq', 'NIFTY26OCT24700CE', {liquidity: liq('NO_QUOTE'), blocked_by: ['LIQUIDITY_NO_QUOTE']}), qItem('q-inv', 'NIFTY26OCT24400CE', {blocked_by: ['INVALID_LEVELS'], levels_issue: 'STOP_NOT_BELOW_ENTRY'})],
   blocked: [], held: [], watch: [], backlog: []},
   alerts: [{event_id: 'a-crit', event_at: NOW(), event_type: 'STOP_HIT', tier: 'critical', category: 'PERSONAL_TRADE', position_id: 'p1', title: 'Stop hit', name: 'NIFTY 24500 CE'},
@@ -126,6 +126,8 @@ function picks() {
       const hdr = await page.evaluate(() => { const b = document.querySelector('.coach-toggle'); b.style.display = 'none'; const o = document.documentElement.scrollWidth - innerWidth; b.style.display = ''; return [o, document.documentElement.scrollWidth - innerWidth]; });
       console.log(tag, 'page overflow without / with the Learn button (the without part is not the coach):', hdr);
       assert.ok(hdr[1] - hdr[0] <= 100, 'Learn button is compact');
+      // T-400: the header (with the Day budget meter) fits the 1366 px desktop; unknown figures are a compact N/A, not UNAVAILABLE x2
+      if (!mobile) assert.ok(hdr[1] <= 0, 'top bar fits at 1366 px with the Learn button: overflow ' + hdr[1]);
       // approval card
       const card = page.locator('.queue-row[data-key="q-ok"]');
       await card.locator('summary').click({position: {x: 6, y: 6}});
@@ -174,7 +176,7 @@ function picks() {
       assert.equal(rows.length, 8);
       const st = Object.fromEntries(rows.map(([c, l]) => [l, c]));
       assert.equal(st['Reward : risk clears the minimum'], 'is-pass');
-      assert.equal(st['Stop risk is within the per-trade amount you set'], 'is-pass');
+      assert.equal(st["One lot's all-in stop risk is within your 1R"], 'is-pass');
       assert.equal(st['Quote is OK'], 'is-pass');
       assert.equal(st['At least one lot fits'], 'is-pass');
       assert.equal(st['Backtest result is not negative after costs (n at least the minimum)'], 'is-unknown', 'no backtest block on the card means unknown, not pass');

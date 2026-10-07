@@ -24,7 +24,7 @@ const qItem = (id, sym, over = {}) => ({event_id: id, status: 'PENDING_APPROVAL'
   payload: {symbol: 'NIFTY', event_type: 'NEW_IDEA', price: 100, idea_id: 'i-' + id, contract: {tradingsymbol: sym, option_type: 'CE', lot_size: 65, underlying: 'NIFTY', strike: 24500, expiry: '2026-10-27', instrument_token: 9000},
     detail: {stop: 80, targets: [130, 150], reasons: ['SIMULATED reason']}}, risk_gate: {verdict: 'PASS', checks: [], reasons: []}, ...over});
 const monitor = () => ({version: 'v1', as_of: NOW(), config: {quote_stale_seconds: 30, dedupe_seconds: 300, closed_linger_seconds: 0}, active: [position], waiting: [], closed_today: [],
-  queue: {items: [qItem('q-ok', 'NIFTY26OCT24500CE', {liquidity: liq('OK'), sizing: {fit: 'FITS', unit: 'lots', lots_that_fit: 2, lots_that_fit_by_risk: 2, lots_that_fit_by_capital: 3, binding: 'risk', one_lot_notional: 7500, required_reward_risk: 1.4, information_only: true, decides: 'nothing: personal limits are advisory (D-006); this block is information only'}}), qItem('q-thin', 'NIFTY26OCT24600CE', {liquidity: liq('THIN'), blocked_by: ['LIQUIDITY_THIN']}),
+  queue: {items: [qItem('q-ok', 'NIFTY26OCT24500CE', {liquidity: liq('OK'), sizing: {fit: 'FITS', unit: 'lots', lots_that_fit: 2, lots_that_fit_by_risk: 2, lots_that_fit_by_cash: 36, lots_that_fit_by_capital: 3, binding: 'risk', one_r_available: 3000, one_lot_notional: 7500, required_reward_risk: 1.4, information_only: true, decides: 'nothing: personal limits are advisory (D-006); this block is information only'}}), qItem('q-thin', 'NIFTY26OCT24600CE', {liquidity: liq('THIN'), blocked_by: ['LIQUIDITY_THIN']}),
     qItem('q-noq', 'NIFTY26OCT24700CE', {liquidity: liq('NO_QUOTE'), blocked_by: ['LIQUIDITY_NO_QUOTE']}), qItem('q-inv', 'NIFTY26OCT24400CE', {blocked_by: ['INVALID_LEVELS'], levels_issue: 'STOP_NOT_BELOW_ENTRY'})],
   blocked: [], held: [], watch: [], backlog: []},
   alerts: [{event_id: 'a-crit', event_at: NOW(), event_type: 'STOP_HIT', tier: 'critical', category: 'PERSONAL_TRADE', position_id: 'p1', title: 'Stop hit', name: 'NIFTY 24500 CE'},
@@ -113,8 +113,12 @@ const server = http.createServer((req, res) => {
       const quote = await byId('q-ok').locator('.approval-quote').textContent();
       assert.match(quote, /Quote OK/); assert.match(quote, /spread 1\.20%/); assert.match(quote, /volume 480 lots/); assert.match(quote, /OI 5,200 lots/);
       const sizing = byId('q-ok').locator('.approval-sizing');
-      assert.ok((await sizing.textContent()).startsWith("Sizing (info): 2 lots (by risk 2 · by capital 3 · binding risk)"));
-      assert.match(await sizing.getAttribute('title'), /personal limits are advisory/);
+      // T-400.10: lots = min(by risk against 1R available, by Kite live cash, by the capital cap); 1R available is shown
+      const sizingTxt = await sizing.textContent();
+      assert.ok(sizingTxt.startsWith('Sizing (info): 2 lots (by risk 2 · by cash 36 · by capital 3 · binding risk)'), sizingTxt);
+      assert.match(sizingTxt, /1R available ₹3,000/);
+      const sizingTip = await sizing.getAttribute('title');
+      assert.match(sizingTip, /Information only \(D-006\)/); assert.match(sizingTip, /never tightened and nothing is enforced/);
       await byId('q-thin').locator('summary').click({position: {x: 6, y: 6}});
       assert.match(await byId('q-thin').locator('.approval-blocked').textContent(), /Cannot be approved: Quote too thin: spread 4\.10% above/);
       await byId('q-inv').locator('summary').click({position: {x: 6, y: 6}});

@@ -83,6 +83,10 @@ const server = http.createServer((req, res) => {
     const text = await page.locator('#plan-panel').innerText();
     for (const s of ['Decision support - not orders', 'Regime TREND UP', 'India VIX 13.4', 'Daily budget Rs 15,000', 'RBI_POLICY', 'IDEA, RBLBANK', 'Tomorrow is an exchange holiday', '3 triggered', 'Total +0.5R', 'Kite connected', 'F&O BAN'])
       assert.ok(text.includes(s), 'missing text: ' + s);
+    // T-400: the risk line is the server's words verbatim (1R from Kite start-of-day cash, daily budget), no old prefix or ceilings
+    assert.ok(text.includes('1R Rs 5,000 (1 % of Kite start-of-day cash Rs 500,000). Daily budget Rs 15,000 (3 R); advisory, nothing is blocked.'), 'risk words verbatim');
+    assert.match(text, /1R = /);
+    assert.doesNotMatch(text, /Personal guardrails|1,500|2,500/, 'no old guardrail prefix or fixed Rs 1,500 / 2,500 ceilings');
     assert.equal(await page.locator('#plan-panel .pl-w:visible').count(), 5 + 3 + 3);
     await page.screenshot({path: path.join(SHOTS, 'd-open-full.png')});
     // stability: a refresh patches in place - same DOM nodes, same positions, no layout shift
@@ -98,7 +102,8 @@ const server = http.createServer((req, res) => {
     // all-unknown state: dashes with reasons, no invented numbers
     await ctl('mode=unknown'); await page.evaluate(() => { document.getElementById('plan-panel').open = true; return window.MIA_PLAN.poll(); }); await sleep(400);
     const unk = await page.locator('#plan-panel').innerText();
-    assert.match(unk, /1R: equity unknown/); assert.match(unk, /F&O ban list: unknown/); assert.match(unk, /none right now|picks board has no picks/);
+    assert.match(unk, /1R: UNAVAILABLE \(Kite margins not read yet\)/); assert.match(unk, /Daily budget: UNAVAILABLE/); assert.match(unk, /1R unknown/); assert.match(unk, /Equity unknown/);
+    assert.doesNotMatch(unk, /Personal guardrails|1,500|2,500/, 'unknown risk is UNAVAILABLE, never an invented figure'); assert.match(unk, /F&O ban list: unknown/); assert.match(unk, /none right now|picks board has no picks/);
     assert.equal(await page.locator('#plan-panel .pl-w:visible').count(), 0);
     assert.ok((await page.locator('#plan-panel .pl-null').count()) > 10);
     assert.match(await page.locator('#plan-panel .pl-idx .pl-null').first().getAttribute('title'), /fixture: not held/);

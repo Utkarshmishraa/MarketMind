@@ -611,6 +611,8 @@ window.MIA_POLISH = (function () {
     set: (k, v) => { try { localStorage.setItem(k, v); } catch { /* preference only */ } },
   };
   const money = n => '₹' + Math.round(n).toLocaleString('en-IN');
+  // compact rupees for the header meter (full figures in its tooltip): ₹9,500 · ₹12.3k · ₹1.25L
+  const kmoney = n => { const a = Math.abs(n), s = n < 0 ? '−' : ''; return a < 10000 ? s + money(a) : a < 99950 ? `${s}₹${(a / 1000).toFixed(1).replace(/\.0$/, '')}k` : `${s}₹${(a / 100000).toFixed(2).replace(/\.?0+$/, '')}L`; };
   const level = pct => (pct == null ? 'na' : pct >= 90 ? 'red' : pct >= 60 ? 'amber' : 'ok');
 
   // 1) top-bar meter: realised loss today against the daily limit, trades taken against the daily cap (amber 60%, red 90%)
@@ -623,7 +625,8 @@ window.MIA_POLISH = (function () {
     meter.id = 'risk-meter';
     meter.setAttribute('role', 'group');
     meter.setAttribute('aria-label', "Today's risk used");
-    for (const [id, label] of [['loss', 'Day budget'], ['trades', 'Trades']]) {
+    // Compact labels so header row 2 fits at 1366 px; the full wording is in each item's tooltip (title + aria-label).
+    for (const [id, label] of [['loss', 'Budget'], ['trades', 'Trades']]) {
       const item = el('span', 'rm-item'); item.id = 'rm-' + id; item.dataset.level = 'na';
       const bar = el('i', 'rm-bar'); bar.appendChild(el('b'));
       item.append(el('span', 'rm-label', label), el('span', 'rm-value', '—'), bar);
@@ -648,28 +651,31 @@ window.MIA_POLISH = (function () {
     if (!mountMeter()) return;
     lastR = r;
     readDay();
+    // An unknown figure shows a compact "N/A" (muted, no bar); the tooltip and aria-label say UNAVAILABLE and why. Never zero.
     const set = (id, value, pct, title) => {
       const item = doc.getElementById('rm-' + id);
-      item.dataset.level = level(pct);
-      item.querySelector('.rm-value').textContent = value;
+      const na = value === 'UNAVAILABLE';
+      item.dataset.level = na ? 'na' : level(pct);
+      item.querySelector('.rm-value').textContent = na ? 'N/A' : value;
       item.querySelector('.rm-bar b').style.width = (pct == null ? 0 : Math.max(2, Math.min(100, pct))) + '%';
       item.title = title;
+      item.setAttribute('aria-label', title);
     };
     const have = r && r.available;
     const tradePct = have && r.trades_taken != null && r.max_trades_per_day ? r.trades_taken / r.max_trades_per_day * 100 : null;
     if (day && fin(day.used) && fin(day.daily_budget) && day.daily_budget > 0) {
       const pct = fin(day.used_pct) ? day.used_pct : day.used / day.daily_budget * 100;
       const signed = v => (fin(v) ? `${v < 0 ? '−' : ''}${money(Math.abs(v))}` : 'UNAVAILABLE');
-      set('loss', `${money(day.used)}/${money(day.daily_budget)} ${Math.round(pct)}%`, pct,
-        `Daily loss budget used: realised net ${signed(day.realised_net)} and open risk ${fin(day.open_risk) ? money(day.open_risk) : 'UNAVAILABLE'} to the stops of your tracked trades (all charges), `
+      set('loss', `${kmoney(day.used)}/${kmoney(day.daily_budget)}`, pct,
+        `Daily loss budget used: ${Math.round(pct)}% (${money(day.used)} of ${money(day.daily_budget)}). Realised net ${signed(day.realised_net)} and open risk ${fin(day.open_risk) ? money(day.open_risk) : 'UNAVAILABLE'} to the stops of your tracked trades (all charges), `
         + `of ${money(day.daily_budget)}${fin(day.daily_limit_r) && fin(day.one_r) ? ` (${day.daily_limit_r} R x 1R ${money(day.one_r)})` : ''}; left ${fin(day.remaining) ? signed(day.remaining) : 'UNAVAILABLE'}. `
         + 'Advisory only (D-006): nothing is blocked. Amber from 60%, red from 90%.');
     } else if (day) {
       set('loss', 'UNAVAILABLE', null, `Daily loss budget UNAVAILABLE: ${Object.values(day.unavailable || {}).join('; ') || 'unknown'}. Unknown is never shown as zero.`);
     } else if (have && fin(r.daily_loss_rupees) && fin(r.daily_budget_rupees) && r.daily_budget_rupees > 0) {
       const pct = r.daily_loss_rupees / r.daily_budget_rupees * 100;
-      set('loss', `${money(r.daily_loss_rupees)}/${money(r.daily_budget_rupees)} ${Math.round(pct)}%`, pct,
-        'Realised loss today of MIA-tracked cards against the computed daily budget (the risk-day read failed, so your own trades are not counted here). Advisory only (D-006). Amber from 60%, red from 90%.');
+      set('loss', `${kmoney(r.daily_loss_rupees)}/${kmoney(r.daily_budget_rupees)}`, pct,
+        `Daily loss budget used: ${Math.round(pct)}% (${money(r.daily_loss_rupees)} of ${money(r.daily_budget_rupees)}). ` + 'Realised loss today of MIA-tracked cards against the computed daily budget (the risk-day read failed, so your own trades are not counted here). Advisory only (D-006). Amber from 60%, red from 90%.');
     } else {
       set('loss', 'UNAVAILABLE', null, "Daily loss budget UNAVAILABLE: the risk-day read failed and the Trade Tracker's day state is unknown. Unknown is never shown as zero.");
     }
