@@ -56,6 +56,9 @@ link_modules() {   # per-entry links: tools write caches (node_modules/.vite) in
 if [ -x "$CLIENT_NM/.bin/vitest" ]; then
   link_modules "$CLIENT_NM" "$WORK/mia/athena/app/client/node_modules"
   run "mia-client vitest" "$WORK/mia/athena/app/client" timeout 600 ./node_modules/.bin/vitest run
+  # 8 Oct 2026: a route file exporting a helper passed vitest but failed `next build` at deploy. The production build
+  # (type and route-export checks) runs here so a deploy can never be the first place it fails.
+  [ -x "$CLIENT_NM/.bin/next" ] && run "mia-client production build" "$WORK/mia/athena/app/client" env NEXT_TELEMETRY_DISABLED=1 timeout 900 ./node_modules/.bin/next build
 else echo "[SKIP] mia-client vitest — no node_modules at $CLIENT_NM"; fi
 if [ -x "$AIAD_WEB_NM/.bin/tsc" ]; then
   link_modules "$AIAD_WEB_NM" "$WORK/aiad/apps/web/node_modules"

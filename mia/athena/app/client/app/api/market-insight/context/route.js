@@ -1,20 +1,13 @@
 import { NextResponse } from 'next/server';
 import { readFile } from 'node:fs/promises';
-import { existsSync } from 'node:fs';
 import path from 'node:path';
 import { CONFIG_FILES, buildContextConfig } from '@/components/market-insight/lib/context-config';
+import { configDir } from '@/components/market-insight/lib/context-dir';
 
 // T-392: read-only configuration for the Market insight v2 layout: the ONE shared stale limit
 // (market_context.yaml, the Orchestrator context card's limit), the option floors, the exchange holidays and the
 // current session era's times. Reads four non-secret files in mia/config; writes nothing, relays nothing, takes no
 // input. A static segment, so Next serves it ahead of the [...path] Insight relay (whose allow-list is unchanged).
-
-export function configDir(cwd = process.cwd(), env = process.env) {
-  if (env.MIA_CONFIG_DIR) return path.resolve(env.MIA_CONFIG_DIR);
-  // The client runs from mia/athena/app/client; the Python services read mia/config (Path(__file__).parent.parent).
-  const candidates = [path.resolve(cwd, '../../../config'), path.resolve(cwd, 'mia/config'), path.resolve(cwd, 'config')];
-  return candidates.find(dir => existsSync(path.join(dir, CONFIG_FILES.marketContext))) || candidates[0];
-}
 
 async function read(dir, name) {
   try {

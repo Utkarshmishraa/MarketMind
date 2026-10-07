@@ -12,7 +12,8 @@ import {
 } from '../components/market-insight/v2/model.js';
 import { GLOSSARY, TEACH, TOUR } from '../components/market-insight/v2/teach.js';
 import { buildContextConfig, parseMarketContext, parseOptionQuality, parseSchedule } from '../components/market-insight/lib/context-config.js';
-import { GET as configGET, configDir } from '../app/api/market-insight/context/route.js';
+import { GET as configGET } from '../app/api/market-insight/context/route.js';
+import { configDir } from '../components/market-insight/lib/context-dir.js';
 import { DataStateBar, StaleAfterContext } from '../components/market-insight/ui.jsx';
 import { insightRelayPath } from '../components/market-insight/lib/relay-paths.js';
 import { FIXTURE_RENDERERS, V2_DATA } from './market-insight-v2-fixtures.jsx';
