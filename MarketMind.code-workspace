@@ -56,6 +56,40 @@
         "command": "sudo bash \"${workspaceFolder:MarketMind (suite)}/scripts/marketmind.sh\" restart",
         "presentation": { "reveal": "always", "panel": "shared" },
         "problemMatcher": []
+      },
+      {
+        // The live app (localhost:3000) is a set of systemd services inside WSL: it keeps running when VS Code or
+        // the terminal closes. These two tasks are the on/off switch (Start also clears the operator-stop mark).
+        "label": "MarketMind: Stop all servers",
+        "type": "shell",
+        "command": "sudo bash \"${workspaceFolder:MarketMind (suite)}/scripts/marketmind.sh\" stop",
+        "presentation": { "reveal": "always", "panel": "shared" },
+        "problemMatcher": []
+      },
+      {
+        "label": "MarketMind: Start all servers",
+        "type": "shell",
+        "command": "sudo bash \"${workspaceFolder:MarketMind (suite)}/scripts/marketmind.sh\" start",
+        "presentation": { "reveal": "always", "panel": "shared" },
+        "problemMatcher": []
+      },
+      {
+        "label": "MarketMind: Status (what is running, which build)",
+        "type": "shell",
+        "command": "bash \"${workspaceFolder:MarketMind (suite)}/scripts/marketmind.sh\" overview",
+        "presentation": { "reveal": "always", "panel": "shared" },
+        "problemMatcher": []
+      },
+      {
+        // Change preview: the Athena pages from THIS checkout (uncommitted UI work included) on http://localhost:3017,
+        // using the live servers' data. The live app on :3000 is untouched. Stop it with Ctrl+C or "Terminate Task".
+        // Orchestrator desk changes (mia/orchestrator/dashboard) show only after Update MarketMind (try ?desk=v2).
+        "label": "MarketMind: Preview UI changes (localhost:3017)",
+        "type": "shell",
+        "command": "cd \"${workspaceFolder:MarketMind (suite)}/mia/athena/app/client\" && ( [ -d node_modules ] || npm ci ) && npx next dev -p 3017",
+        "isBackground": true,
+        "presentation": { "reveal": "always", "panel": "dedicated" },
+        "problemMatcher": []
       }
     ]
   }

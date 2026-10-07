@@ -8,10 +8,10 @@
       "ticket": "T-389",
       "canvas_url": "https://claude.ai/artifact/S8pe2QPzaa9a5KsFyvFJwD",
       "spec_path": "docs/designs/T-389-orchestrator-desk-redesign.md",
-      "version": 1,
-      "lead_status": "IN_REVIEW",
-      "lead_status_at": "2026-10-07T23:59:00+05:30",
-      "notes": "Five fixed lanes, one case file per row with the same seven steps. Prototype figures are DEMO data."
+      "version": 2,
+      "lead_status": "BUILDING",
+      "lead_status_at": "2026-10-08T00:45:00+05:30",
+      "notes": "User reviewed the design and said to continue building (chat, 8 Oct 2026 ~00:45 IST); trader review applied."
     },
     {
       "id": "personal-trades",
@@ -21,9 +21,9 @@
       "canvas_url": "https://claude.ai/artifact/JX7uRkKMjvRQUHjJfvgGua",
       "spec_path": "docs/designs/T-391-personal-trades-redesign.md",
       "version": 1,
-      "lead_status": "IN_REVIEW",
-      "lead_status_at": "2026-10-07T23:59:00+05:30",
-      "notes": "Prototype figures are DEMO data."
+      "lead_status": "BUILDING",
+      "lead_status_at": "2026-10-08T00:45:00+05:30",
+      "notes": "User reviewed the design and said to continue building (chat, 8 Oct 2026 ~00:45 IST); trader review applied."
     },
     {
       "id": "market-insight",
@@ -33,9 +33,21 @@
       "canvas_url": "https://claude.ai/artifact/B2659bXPZMzj7R69cENNyg",
       "spec_path": "docs/designs/T-392-market-insight-redesign.md",
       "version": 1,
+      "lead_status": "BUILDING",
+      "lead_status_at": "2026-10-08T00:45:00+05:30",
+      "notes": "User reviewed the design and said to continue building (chat, 8 Oct 2026 ~00:45 IST); trader review applied."
+    },
+    {
+      "id": "design-system",
+      "page": "All pages",
+      "title": "MarketMind design system (tokens, components, status semantics, teaching patterns)",
+      "ticket": "T-393",
+      "canvas_url": "https://claude.ai/artifact/NSmoYDS7L5j5FxEj3jcpQr",
+      "spec_path": "docs/designs/T-393-design-system.md",
+      "version": 1,
       "lead_status": "IN_REVIEW",
-      "lead_status_at": "2026-10-07T23:59:00+05:30",
-      "notes": "Prototype figures are DEMO data."
+      "lead_status_at": "2026-10-08T00:45:00+05:30",
+      "notes": "Tokens in docs/designs/design-system/tokens.json"
     }
   ]
 }

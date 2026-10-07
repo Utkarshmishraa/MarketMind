@@ -13,3 +13,4 @@ design can be reopened. When a canvas is republished, its folder here is updated
 | orchestrator-desk | Orchestrator desk | https://claude.ai/artifact/S8pe2QPzaa9a5KsFyvFJwD | ../T-389-orchestrator-desk-redesign.md |
 | personal-trades | Personal trades | https://claude.ai/artifact/JX7uRkKMjvRQUHjJfvgGua | ../T-391-personal-trades-redesign.md |
 | market-insight | Market insight | https://claude.ai/artifact/B2659bXPZMzj7R69cENNyg | ../T-392-market-insight-redesign.md |
+| design-system | Design system (all pages) | https://claude.ai/artifact/NSmoYDS7L5j5FxEj3jcpQr | ../T-393-design-system.md |
