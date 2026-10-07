@@ -139,8 +139,11 @@ class Operations:
                 results = await asyncio.gather(*(one(name, url) for name, url in self.urls.items()))
             report = {'captured_at': datetime.now(timezone.utc).isoformat(), 'services': results,
                       'interval_seconds': 60, 'probe_is_not_broker_auth_or_data_health': True}
-            with self.repo.connect() as conn:
-                conn.execute('INSERT INTO operational_reports VALUES (?,?)', (report['captured_at'], json.dumps(report)))
+            # 8 Oct: the write runs off the event loop; a writer holding the lock must never freeze /health or the API.
+            def _store():
+                with self.repo.connect() as conn:
+                    conn.execute('INSERT INTO operational_reports VALUES (?,?)', (report['captured_at'], json.dumps(report)))
+            await asyncio.to_thread(_store)
             # T-251 (R-077): never a bare DELETE: rows older than the hot window are archived first (see prune()).
             await asyncio.to_thread(self.prune_due)
             return report

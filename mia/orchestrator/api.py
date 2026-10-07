@@ -702,6 +702,14 @@ def create_app(
         results: dict[str, str] = {"orchestrator": "healthy"}
         details: dict[str, str] = {}
 
+        async def _bounded(fn, default):
+            # 8 Oct: /health must answer fast even while a writer holds the database (M-008); a slow read reports
+            # unknown instead of waiting behind the lock.
+            try:
+                return await _asyncio.wait_for(_asyncio.to_thread(fn), 1.0)
+            except (TimeoutError, _asyncio.TimeoutError):
+                return default
+
         async def _probe(url: str, key: str) -> None:
             try:
                 r = await manager.client.get(url, timeout=1.5)
@@ -778,7 +786,7 @@ def create_app(
                 saved_at = datetime.fromtimestamp(env_file.stat().st_mtime, timezone.utc) if env_file.is_file() else None
             except OSError:
                 saved_at = None
-            row = next((r for r in await _asyncio.to_thread(repo.provider_health) if r["source"] == "ZERODHA"), None)
+            row = next((r for r in await _bounded(repo.provider_health, []) if r["source"] == "ZERODHA"), None)
             kite = kite_token_state(row, has_credentials=has_credentials, now=now, credentials_saved_at=saved_at)
             # No recent Orchestrator call: the Insight data service checks the same session file.
             witness = insight_witness.get("state")
@@ -786,7 +794,7 @@ def create_app(
                 kite = {**kite, "state": "connected" if witness == "VALID" else "expired",
                         "detail": f"{insight_witness.get('detail') or witness} (checked by the Insight data service)"}
         zerodha = kite["state"]
-        last_dec = await _asyncio.to_thread(repo.latest_decision)
+        last_dec = await _bounded(repo.latest_decision, None)
         last_update = last_dec.get("created_at") if last_dec else None
 
         # Required services decide the platform state; optional ones are reported but do not; deferred ones
