@@ -17,3 +17,5 @@ design can be reopened. When a canvas is republished, its folder here is updated
 | app-shell | App shell (header, navigation, palette) | https://claude.ai/artifact/AJUgSvaBBNis8JYcMmpeQB | ../T-394-app-shell.md |
 | dashboard | Dashboard | https://claude.ai/artifact/FE4x6KmZ23QopoEbsPmKpE | ../T-395-dashboard-redesign.md |
 | session-control | Session and checks | https://claude.ai/artifact/Y2jXzBn1BPiJGMv4DyxvGs | ../T-396-session-control-redesign.md |
+| settings | Settings | https://claude.ai/artifact/BhCBDiYgicm6zuFrUAMaVq | ../T-397-settings-redesign.md |
+| live-chart | Live chart (chart-first) | https://claude.ai/artifact/J3XH648ETyuXqSNuQpDy8d | ../T-398-live-chart-redesign.md |

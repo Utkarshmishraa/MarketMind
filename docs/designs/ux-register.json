@@ -84,6 +84,30 @@
       "lead_status": "IN_REVIEW",
       "lead_status_at": "2026-10-08T01:30:00+05:30",
       "notes": ""
+    },
+    {
+      "id": "settings",
+      "page": "Settings",
+      "title": "Settings: Kite 3-step connect with diagnostics, settings registry (ENFORCED/ADVISORY/NOT ENFORCED) with T-400 recommendations, data sources health",
+      "ticket": "T-397",
+      "canvas_url": "https://claude.ai/artifact/BhCBDiYgicm6zuFrUAMaVq",
+      "spec_path": "docs/designs/T-397-settings-redesign.md",
+      "version": 1,
+      "lead_status": "IN_REVIEW",
+      "lead_status_at": "2026-10-08T01:35:00+05:30",
+      "notes": ""
+    },
+    {
+      "id": "live-chart",
+      "page": "Live chart",
+      "title": "Live chart (chart-first): symbol rail, premium/underlying, ranges, indicators and levels, my-trade lines, 15:15 frozen zone",
+      "ticket": "T-398",
+      "canvas_url": "https://claude.ai/artifact/J3XH648ETyuXqSNuQpDy8d",
+      "spec_path": "docs/designs/T-398-live-chart-redesign.md",
+      "version": 1,
+      "lead_status": "IN_REVIEW",
+      "lead_status_at": "2026-10-08T01:40:00+05:30",
+      "notes": ""
     }
   ]
 }

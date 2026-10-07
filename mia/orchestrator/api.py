@@ -545,7 +545,8 @@ def create_app(
 
     @app.get('/{name}.js', include_in_schema=False)
     async def operational_script(name: str):
-        if name not in {'related-charts', 'trade-alarm', 'operations', 'dashboard', 'release-ui', 'ideas-view', 'scanner-panel', 'context-panel', 'picks-panel', 'plan-panel', 'observed-panel', 'outcomes-panel', 'alert-acks', 'alerts-fx', 'coach'}:
+        if name not in {'related-charts', 'trade-alarm', 'operations', 'dashboard', 'release-ui', 'ideas-view', 'scanner-panel', 'context-panel', 'picks-panel', 'plan-panel', 'observed-panel', 'outcomes-panel', 'alert-acks', 'alerts-fx', 'coach',
+                        'desk-poll', 'desk-format', 'desk-model', 'desk-v2'}:   # T-389 shared poller + desk v2
             raise HTTPException(404, 'Script unavailable')
         return FileResponse(_DASHBOARD_DIR / f'{name}.js', media_type='text/javascript')
 
@@ -658,6 +659,10 @@ def create_app(
     @app.get("/alerts-fx.css", include_in_schema=False)
     async def alerts_fx_css() -> FileResponse:   # T-341: urgent-event effects (presentation only)
         return FileResponse(_DASHBOARD_DIR / "alerts-fx.css", media_type="text/css")
+
+    @app.get("/desk-v2.css", include_in_schema=False)
+    async def desk_v2_css() -> FileResponse:   # T-389 desk v2 (behind ?desk=v2)
+        return FileResponse(_DASHBOARD_DIR / "desk-v2.css", media_type="text/css")
 
     @app.get("/coach.css", include_in_schema=False)
     async def coach_css() -> FileResponse:   # T-340

@@ -69,7 +69,7 @@ for f in "$WORK"/mia/orchestrator/dashboard/*.js; do node --check "$f" >/dev/nul
 
 # T-255 (FT-45): the dashboard behaviour test was never executed by the gate. Run it with node's own runner.
 if [ -f "$WORK/mia/tests/test_orchestrator_chart_ui.js" ]; then
-  run "orchestrator dashboard (node --test)" "$WORK/mia" node --test tests/test_orchestrator_chart_ui.js tests/test_coach.js tests/test_t341_alerts_fx.js
+  run "orchestrator dashboard (node --test)" "$WORK/mia" node --test tests/test_orchestrator_chart_ui.js tests/test_coach.js tests/test_t341_alerts_fx.js tests/test_t389_desk_model.js tests/test_desk_poll.js
 fi
 # T-255: freeze policy, machine role, morning go/no-go, watchdog helpers (no live service is touched).
 if [ -d "$WORK/tests/ops" ]; then

@@ -139,11 +139,21 @@
     if(!panel)return;
     panel.frames.forEach(node => node.charts?.forEach(chart => chart.remove())); panel.details.remove(); panels.delete(id);
   }
+  // T-389.1: both 60 s polls below go through the shared desk poller (one timer each, paused while the tab is hidden).
+  const DESK_POLL = window.MIA_DESK_POLL || null;
+  const PERSONAL_URL = '/api/orchestrator/personal/positions', HISTORY_URL = '/api/orchestrator/history?limit=200';
+  async function loadPersonal() {   // null = Tracker answered non-2xx: nothing changes
+    const response = await fetch(PERSONAL_URL);
+    return response.ok ? response.json() : null;
+  }
   async function syncPersonalCharts() {
+    if (DESK_POLL) return DESK_POLL.refreshNow(PERSONAL_URL);
+    try { applyPersonal(await loadPersonal()); } catch { /* Tracker unreachable: personal charts simply not shown */ }
+  }
+  function applyPersonal(body) {
     try {
-      const response = await fetch('/api/orchestrator/personal/positions');
-      if (!response.ok) return;
-      const open = new Map(((await response.json()).items || []).filter(p => p.instrument_token && p.id).map(p => [`personal-${p.id}`, p]));
+      if (!body) return;
+      const open = new Map((body.items || []).filter(p => p.instrument_token && p.id).map(p => [`personal-${p.id}`, p]));
       const linger = Number(window.MIA_MONITOR?.config?.closed_linger_seconds) || 0;
       panels.forEach((panel, id) => {
         if (!panel.personal || open.has(id) || panel.closing) return;
@@ -165,7 +175,8 @@
       });
     } catch { /* Tracker unreachable: personal charts simply not shown */ }
   }
-  syncPersonalCharts(); setInterval(syncPersonalCharts, 60000);
+  if (DESK_POLL) DESK_POLL.subscribe(PERSONAL_URL, 60000, applyPersonal, () => { /* Tracker unreachable: personal charts simply not shown */ }, {load: loadPersonal});
+  else { syncPersonalCharts(); setInterval(syncPersonalCharts, 60000); }
   // Active trades "Charts" button (ideas-view.js): open and show this position's panel; nothing else is collapsed.
   window.addEventListener('focus-position-chart', async event => {
     const id = `personal-${event.detail?.position_id}`;
@@ -192,17 +203,26 @@
       panels.get(id).details.open=true;
     }
   });
-  async function refresh() {
-    if(busy) return; busy=true;
+  async function loadHistory() {
+    const response=await fetch(HISTORY_URL);
+    if(!response.ok) throw new Error('Alert history unavailable');
+    return window.readMarketJson(response);
+  }
+  function historyFailed(error) { if(!panels.size) host.textContent=error.message; }
+  function applyHistory(body) {
     try {
-      const response=await fetch('/api/orchestrator/history?limit=200');
-      if(!response.ok) throw new Error('Alert history unavailable');
-      const alerts=(await window.readMarketJson(response)).items.filter(a=>['ALERT_CE','ALERT_PE'].includes(a.decision));
+      const alerts=body.items.filter(a=>['ALERT_CE','ALERT_PE'].includes(a.decision));
       if(!panels.size) host.textContent=alerts.length?'':'No triggered CE / PE contracts yet. Watch alerts are not entries.';
       alerts.forEach(alert=>{if(!panels.has(alert.decision_id)) addPanel(alert);window.dispatchEvent(new CustomEvent('orchestrator-entry',{detail:alert}));});
       panels.forEach(panel=>{if(panel.details.open) panel.frames.forEach((_,frame)=>loadFrame(panel,frame));});
-    } catch(error) { if(!panels.size) host.textContent=error.message; }
+    } catch(error) { historyFailed(error); }
+  }
+  async function refresh() {
+    if(busy) return; busy=true;
+    try { applyHistory(await loadHistory()); }
+    catch(error) { historyFailed(error); }
     finally { busy=false; }
   }
-  refresh(); setInterval(refresh,60000);
+  if (DESK_POLL) DESK_POLL.subscribe(HISTORY_URL, 60000, applyHistory, historyFailed, {load: loadHistory});
+  else { refresh(); setInterval(refresh,60000); }
 })();

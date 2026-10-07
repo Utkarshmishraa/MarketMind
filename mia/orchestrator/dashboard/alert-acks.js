@@ -22,18 +22,29 @@
   document.head.appendChild(style);
 
   // ── state read from the server ───────────────────────────────────────────────────────────────────────────────────
+  // T-389.1: polled through the shared desk poller (one timer, paused while the tab is hidden); refresh() loads at once.
+  const DESK_POLL = window.MIA_DESK_POLL || null;
+  const ACKS_URL = BASE + '/alerts/acks', MODE_URL = BASE + '/session/mode';
   let acks = new Map(), snoozeChoices = [5, 15], serverOk = false;
-  async function refresh() {
+  function takeAcks(body) {
     try {
-      const r = await fetch(BASE + '/alerts/acks', {cache: 'no-store'});
-      if (!r.ok) throw new Error(String(r.status));
-      const body = await r.json();
+      if (!body) throw new Error('no body');
       acks = new Map((body.acks || []).map(a => [a.key, a]));
       if (Array.isArray(body.snooze_minutes) && body.snooze_minutes.length) snoozeChoices = body.snooze_minutes;
       serverOk = true;
     } catch { serverOk = false; }
     decorate();
     notify();
+  }
+  async function refresh() {
+    if (DESK_POLL) return DESK_POLL.refreshNow(ACKS_URL);
+    let body = null;
+    try {
+      const r = await fetch(ACKS_URL, {cache: 'no-store'});
+      if (!r.ok) throw new Error(String(r.status));
+      body = await r.json();
+    } catch { body = null; }
+    takeAcks(body);
   }
 
   // Tell ideas-view.js when the acknowledged / snoozed set changed (it repaints its badges and the tab title).
@@ -168,11 +179,19 @@
   (document.getElementById('session-slot') || document.querySelector('.topbar-right') || document.querySelector('.topbar'))?.prepend(modeBadge);   // R-101: header row 1
   const mins = s => (s >= 3600 ? Math.floor(s / 3600) + 'h ' + Math.round((s % 3600) / 60) + 'm' : Math.max(1, Math.round(s / 60)) + 'm');
   async function loadMode() {
+    if (DESK_POLL) return DESK_POLL.refreshNow(MODE_URL);
+    let b = null;
+    try {
+      const r = await fetch(MODE_URL, {cache: 'no-store'});
+      if (!r.ok) throw new Error(String(r.status));
+      b = await r.json();
+    } catch { b = null; }
+    paintMode(b);
+  }
+  function paintMode(b) {   // b = the /session/mode body, or null when it could not be read
     let label = 'Session unknown', mode = 'UNKNOWN', title = 'Session mode unavailable';
     try {
-      const r = await fetch(BASE + '/session/mode', {cache: 'no-store'});
-      if (!r.ok) throw new Error(String(r.status));
-      const b = await r.json();
+      if (!b) throw new Error('unavailable');
       mode = String(b.mode || 'UNKNOWN');
       label = {PRE_OPEN: 'PRE-OPEN', LIVE: 'IN SESSION', CLOSING: 'CLOSING', CLOSED: 'CLOSED', HOLIDAY: 'HOLIDAY'}[mode] || 'Session unknown';
       if (mode === 'PRE_OPEN' && b.opens_in_seconds != null) label += ' · opens in ' + mins(b.opens_in_seconds);
@@ -196,8 +215,14 @@
       return post('/alerts/ack', {key, symbol: meta.symbol || '', kind: meta.kind || '', tier: meta.tier}).then(refresh);
     },
   };
-  refresh(); loadMode();
-  setInterval(refresh, POLL_MS); setInterval(decorate, DECORATE_MS); setInterval(loadMode, MODE_MS);
+  if (DESK_POLL) {
+    DESK_POLL.subscribe(ACKS_URL, POLL_MS, takeAcks, () => takeAcks(null));
+    DESK_POLL.subscribe(MODE_URL, MODE_MS, paintMode, () => paintMode(null));
+  } else {
+    refresh(); loadMode();
+    setInterval(refresh, POLL_MS); setInterval(loadMode, MODE_MS);
+  }
+  setInterval(decorate, DECORATE_MS);   // DOM only, no request
 })();
 
 // ── R-101 alert history + the per-user daily alert cap (user 6 Oct) ─────────────────────────────────────────────────
@@ -233,7 +258,10 @@
     window.MIA_ALERT_CAP = {value: body?.value ?? null, ready: true};
     if (prev !== window.MIA_ALERT_CAP.value) { try { window.dispatchEvent(new CustomEvent('mia-alert-cap')); } catch { /* optional */ } }
   }
+  const DESK_POLL = window.MIA_DESK_POLL || null;   // T-389.1: one shared timer per source, paused while the tab is hidden
+  const CAP_URL = BASE + '/ui-prefs/alert-cap', HISTORY_KEY = BASE + '/alerts/history';
   async function loadCap() {
+    if (DESK_POLL) return DESK_POLL.refreshNow(CAP_URL);
     try { const r = await fetch(BASE + '/ui-prefs/alert-cap', {cache: 'no-store'}); if (r.ok) paintCap(await r.json()); } catch { /* no cap shown as no cap */ }
   }
   capSel.addEventListener('change', async () => {
@@ -313,17 +341,27 @@
     }
     rowsById.forEach((entry, id) => { if (!keep.has(id)) { entry.tr.remove(); rowsById.delete(id); } });
   }
-  async function loadHistory() {
+  // the query carries today's IST date, so the source is keyed without it and the loader builds the URL on every load
+  async function fetchHistory() {
     const day = istDay();
     csv.href = BASE + '/alerts/history.csv?date=' + encodeURIComponent(day);
-    try {
-      const r = await fetch(BASE + '/alerts/history?date=' + encodeURIComponent(day), {cache: 'no-store'});
-      if (!r.ok) throw new Error(String(r.status));
-      paint(await r.json());
-    } catch { if (/…/.test(head.textContent)) head.textContent = 'Alert history (unavailable)'; }
+    const r = await fetch(BASE + '/alerts/history?date=' + encodeURIComponent(day), {cache: 'no-store'});
+    if (!r.ok) throw new Error(String(r.status));
+    return r.json();
+  }
+  const historyFailed = () => { if (/…/.test(head.textContent)) head.textContent = 'Alert history (unavailable)'; };
+  const takeHistory = body => { try { paint(body); } catch { historyFailed(); } };
+  async function loadHistory() {
+    if (DESK_POLL) return DESK_POLL.refreshNow(HISTORY_KEY);
+    try { takeHistory(await fetchHistory()); } catch { historyFailed(); }
   }
   panel.addEventListener('toggle', () => { if (panel.open) loadHistory(); });
   window.MIA_ALERT_HISTORY = {reload: loadHistory};
-  loadCap(); loadHistory();
-  setInterval(loadHistory, HISTORY_MS); setInterval(loadCap, HISTORY_MS);
+  if (DESK_POLL) {
+    DESK_POLL.subscribe(CAP_URL, HISTORY_MS, paintCap, () => { /* no cap shown as no cap */ });
+    DESK_POLL.subscribe(HISTORY_KEY, HISTORY_MS, takeHistory, historyFailed, {load: fetchHistory});
+  } else {
+    loadCap(); loadHistory();
+    setInterval(loadHistory, HISTORY_MS); setInterval(loadCap, HISTORY_MS);
+  }
 })();

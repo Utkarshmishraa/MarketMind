@@ -420,19 +420,25 @@
   (document.querySelector('.topbar-right') || document.querySelector('.topbar') || document.body).prepend(ctl);
   syncCtl();
 
-  // polling (read-only GETs of the endpoints ideas-view.js already uses)
+  // polling (read-only GETs of the endpoints ideas-view.js already uses). T-389.1: through the shared desk poller, so a
+  // second /monitor consumer on the page shares one request and one timer. It keeps polling while the tab is hidden
+  // (whileHidden): a CRITICAL stop event must still sound and flash the tab title when the user is on another tab.
+  const MONITOR_URL = BASE + '/monitor?mode=live';
+  const MONITOR_MS = Math.max(5, Number(CONFIG.poll_seconds.monitor) || 15) * 1000;
+  const DESK_POLL = root.MIA_DESK_POLL || null;
   async function getJson(path) {
     const r = await fetch(BASE + path, {headers: {Accept: 'application/json'}, cache: 'no-store'});
     if (!r.ok) throw new Error(String(r.status));
     return r.json();
   }
   let busy = false;
-  async function poll() {
+  async function pollDirect() {   // only when desk-poll.js did not load
     if (busy) return;
     busy = true;
     try { monitor = await getJson('/monitor?mode=live'); } catch { /* keep the last payload: nothing is inferred */ }
     busy = false; ingest();
   }
+  const poll = () => (DESK_POLL ? DESK_POLL.refreshNow(MONITOR_URL) : pollDirect());
   function tick() {
     const now = Date.now();
     for (const rec of live.values()) {
@@ -454,7 +460,12 @@
     poll, ingest, ack, ackAll, enable, play, config: CONFIG,
   };
   root.addEventListener('mia-alert-acks', () => paint());
-  setTimeout(poll, 1500);
-  setInterval(poll, Math.max(5, Number(CONFIG.poll_seconds.monitor) || 15) * 1000);
+  if (DESK_POLL) {
+    DESK_POLL.subscribe(MONITOR_URL, MONITOR_MS, data => { monitor = data; ingest(); }, () => ingest(),   // error: keep the last payload
+      {delayMs: 1500, whileHidden: true});
+  } else {
+    setTimeout(pollDirect, 1500);
+    setInterval(pollDirect, MONITOR_MS);
+  }
   setInterval(tick, 1000);
 })(typeof window !== 'undefined' ? window : globalThis);

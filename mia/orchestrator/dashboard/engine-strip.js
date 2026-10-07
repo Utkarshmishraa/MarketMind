@@ -97,13 +97,19 @@
     renderPop(data.signals || {});
   }
 
+  // T-389.1: polled through the shared desk poller (one timer, paused while the tab is hidden); poll() loads at once.
+  const URL_ENGINE = '/api/orchestrator/signal-engine';
+  const DESK_POLL = window.MIA_DESK_POLL || null;
+  const unreachable = () => render({ health: { status: 'DISABLED', reason: 'ORCHESTRATOR_UNREACHABLE' }, signals: {} });
+  const take = (data) => { try { render(data); } catch { unreachable(); } };
   async function poll() {
+    if (DESK_POLL) return DESK_POLL.refreshNow(URL_ENGINE);
     try {
-      const response = await fetch('/api/orchestrator/signal-engine', { cache: 'no-store' });
+      const response = await fetch(URL_ENGINE, { cache: 'no-store' });
       if (!response.ok) throw new Error(`HTTP ${response.status}`);
       render(await response.json());
     } catch (error) {
-      render({ health: { status: 'DISABLED', reason: 'ORCHESTRATOR_UNREACHABLE' }, signals: {} });
+      unreachable();
     }
   }
 
@@ -114,7 +120,7 @@
   document.addEventListener('keydown', (e) => { if (e.key === 'Escape') { pop.hidden = true; button.setAttribute('aria-expanded', 'false'); } });
 
   mount();
-  poll();
-  setInterval(poll, POLL_MS);
+  if (DESK_POLL) DESK_POLL.subscribe(URL_ENGINE, POLL_MS, take, unreachable);
+  else { poll(); setInterval(poll, POLL_MS); }
   window.MIA_ENGINE_STRIP = { render, poll };
 })();

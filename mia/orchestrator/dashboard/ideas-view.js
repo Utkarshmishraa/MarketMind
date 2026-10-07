@@ -22,15 +22,10 @@
     if (node.textContent !== text) node.textContent = text;
     if (title !== undefined && node.title !== title) node.title = title;
   };
+  // T-389.3: the shared formatting helpers live in desk-format.js (loaded first), so the old and the new desk say the same.
+  const {num, money, price, signedMoney, ist, hhmm, words, istDay, todayIst, stamp, tsOf, kiteName, kiteExpiry, queueKind, itemTimeIso,
+    lotOf, initialStopText, levelsIssueText, gateValue, BT_LAYER, btMonth, btStats, approveBlockReason, pctText, lotsText, ageText, leftText} = window.MIA_FMT;
   // User 5 Oct: names as Zerodha Kite shows them, and the exact Kite tradingsymbol one click from the clipboard.
-  const kiteName = c => (c && (c.display_name || c.label)) || '';
-  const kiteExpiry = iso => {
-    const m = /^(\d{4})-(\d{2})-(\d{2})/.exec(String(iso || ''));
-    if (!m) return null;
-    const day = Number(m[3]);
-    const suffix = day % 100 >= 11 && day % 100 <= 13 ? 'th' : ({1: 'st', 2: 'nd', 3: 'rd'}[day % 10] || 'th');
-    return `${day}${suffix} ${['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'][Number(m[2]) - 1]}`;
-  };
   function kiteSymbolBits(c) {
     const symbol = c?.tradingsymbol;
     if (!symbol) return [];
@@ -75,37 +70,14 @@
     });
     return [code, button];
   }
-  const num = v => typeof v === 'number' && Number.isFinite(v);
-  const money = v => num(v) ? `₹${v.toLocaleString('en-IN', {maximumFractionDigits: 2})}` : '—';
-  const price = v => num(v) ? v.toLocaleString('en-IN', {minimumFractionDigits: 2, maximumFractionDigits: 2}) : '—';
-  const signedMoney = v => num(v) ? `${v > 0 ? '+' : v < 0 ? '−' : ''}₹${Math.abs(v).toLocaleString('en-IN', {maximumFractionDigits: 0})}` : '—';
-  const ist = iso => new Date(iso).toLocaleString('en-IN', {timeZone: 'Asia/Kolkata', day: '2-digit', month: 'short', hour: '2-digit', minute: '2-digit', hour12: false});
-  const hhmm = iso => (iso && !Number.isNaN(Date.parse(iso)))
-    ? new Date(iso).toLocaleTimeString('en-IN', {timeZone: 'Asia/Kolkata', hour: '2-digit', minute: '2-digit', hour12: false}) : '—';
-  const words = s => String(s || '').replaceAll('_', ' ');
-  // T-254: one date/time vocabulary (IST). HH:MM today, "05 Oct 11:35" on another day; never a bare time that could
-  // belong to two sessions (FT-18).
-  const istDay = iso => (iso && !Number.isNaN(Date.parse(iso))) ? new Date(iso).toLocaleDateString('en-CA', {timeZone: 'Asia/Kolkata'}) : '';
-  const todayIst = () => new Date().toLocaleDateString('en-CA', {timeZone: 'Asia/Kolkata'});
-  const stamp = iso => {
-    if (!iso || Number.isNaN(Date.parse(iso))) return '—';
-    return istDay(iso) === todayIst() ? hhmm(iso)
-      : `${new Date(iso).toLocaleDateString('en-GB', {timeZone: 'Asia/Kolkata', day: '2-digit', month: 'short'})} ${hhmm(iso)}`;
-  };
-  const tsOf = iso => Date.parse(iso) || 0;
+  // T-254: one date/time vocabulary (IST): stamp / hhmm / ist come from desk-format.js (FT-18).
   // Hover-freeze (T-254 / "things kept jumping"): while the pointer is over a list, rows are not inserted into it or
   // removed from it; the change is applied when the pointer leaves or when the user clicks the "N new" pill.
   let applyNow = false;
   const hovering = () => !applyNow && Boolean(deskLeft.matches(':hover') || queueSec.matches(':hover') || alertsSec.matches(':hover'));   // anywhere in the left column: nothing shifts under the pointer
   const GHOST_MS = 30000;        // a closed position stays greyed in place at least this long (UI minimum when the server linger is 0)
   const QUEUE_GHOST_MS = 10000;  // a decided / lapsed queue row stays greyed in place this long
-  // Queue classification (mirrors monitor.queue_kind on the server; the replay queue comes straight from /inbox).
-  const LIFECYCLE_RE = /(TARGET(?:_\d+)?_HIT|STOP_HIT|TRAILING|TRAIL_|EXPIRED|INVALID|STOP_MOVED|STOP_TRAIL)/;
-  const queueKind = item => {
-    const type = String(item.payload?.event_type || '');
-    if (item.category === 'INDEX_PLAN' || item.category === 'WATCHLIST' || type === 'WATCHLIST') return 'watch';
-    return LIFECYCLE_RE.test(type) ? 'lifecycle' : 'entry';
-  };
+  // Queue classification: queueKind (desk-format.js) mirrors monitor.queue_kind on the server.
   // UI preferences only (open/closed sections); never trade or account data.
   const pref = (key, fallback) => { try { const v = localStorage.getItem(key); return v === null ? fallback : v === '1'; } catch { return fallback; } };
   const setPref = (key, on) => { try { localStorage.setItem(key, on ? '1' : '0'); } catch {} };
@@ -499,7 +471,6 @@
   expandBtn.addEventListener('click', () => setExpanded(!dock.expanded));
   document.addEventListener('keydown', event => { if (event.key === 'Escape' && dock.expanded) setExpanded(false); });
 
-  const itemTimeIso = item => item.event_at || item.received_at;
   // T-323: the additive information-only `sizing` block (risk_budget.item_sizing). Information only: personal limits are advisory (D-006) and decide nothing.
   const sizingText = s => {
     const unit = s.unit === 'shares' ? 'shares' : 'lots', n = v => (num(v) ? v.toLocaleString('en-IN', {maximumFractionDigits: 1}) : '—');
@@ -518,12 +489,8 @@
   };
   // T-335: the idea / position `stop` is the CURRENT stop (it trails to cost and to the previous target); the stop at entry is
   // `initial_stop`. A trailed stop at or above entry is protection, not an error. Text only; no rule is changed here.
-  // Contract lot size straight from the payload (contract.lot_size / lot_size / the quote block's lot size); never assumed.
-  const lotOf = (...cands) => { for (const v of cands) { const n = Number(v); if (Number.isFinite(n) && n > 0) return n; } return null; };
+  // Contract lot size straight from the payload via lotOf (desk-format.js); never assumed.
   const lotFig = n => (n ? [['Lot', String(n)]] : []);
-  const initialStopText = o => (o && o.stop_trailed && num(o.initial_stop) ? `Initial stop ${price(o.initial_stop)}` : '');
-  const levelsIssueText = o => (o && o.levels_valid === false && o.levels_issue
-    ? (o.levels_issue === 'LEVELS_NOT_PRICED' ? 'Levels not priced yet' : `Invalid levels: ${words(o.levels_issue).toLowerCase()}`) : '');
   function posDesc(r) {
     const t = r.targets || [], now = r.current_stop ?? r.trailing_stop;
     const v = r.verdict;
@@ -1065,17 +1032,7 @@
   // (need a live quote) are listed but do not decide the verdict.
   // T-363 (S-013): the chip shows the REAL verdict. PASS only when every check ran; any unavailable check makes it
   // UNAVAILABLE (incomplete), never green. BLOCKED when a check failed.
-  function gateVerdict(g) {
-    const checks = g.checks || [];
-    const unavailable = checks.filter(c => c.status === 'UNAVAILABLE').length;
-    const ran = checks.filter(c => c.status === 'PASS' || c.status === 'FAIL').length;
-    if (g.verdict === 'BLOCK') return {text: 'BLOCKED', cls: 'block', unavailable, ran, total: checks.length};
-    if (unavailable || g.verdict === 'UNAVAILABLE') return {text: 'UNAVAILABLE', cls: 'na', unavailable, ran, total: checks.length};
-    if (g.verdict === 'PASS') return {text: 'PASS', cls: 'pass', unavailable, ran, total: checks.length};
-    return {text: String(g.verdict || 'UNAVAILABLE'), cls: 'na', unavailable, ran, total: checks.length};
-  }
-  const gateValue = (v, unit) => v == null ? '—' : unit === 'rupees' ? money(v) : unit === 'percent' ? `${v}%`
-    : unit === 'ratio' && typeof v === 'number' ? v.toFixed(2) : `${typeof v === 'number' ? v.toLocaleString('en-IN') : v}${unit && unit !== 'IST' ? ` ${unit}` : ''}`;
+  function gateVerdict(g) { return window.MIA_FMT.gateVerdict(g); }   // T-389.3: one implementation, in desk-format.js
   function gateBlock(item) {
     const g = item.risk_gate;
     if (!g || g.verdict === 'N/A') return null;
@@ -1112,9 +1069,6 @@
   }
   // T-190 backtest row: precomputed history for this symbol + family (replay_lab/backtest, docs/BACKTEST.md).
   // REAL_OPTION and MODELLED numbers are never mixed; development sessions shown, holdout in the tooltip.
-  const BT_LAYER = {'REAL_OPTION|minute': 'Real option 1m', 'MODELLED|5minute': 'Modelled 5m', 'MODELLED|minute': 'Modelled 1m'};
-  const btMonth = d => d ? new Date(`${d}T00:00:00`).toLocaleDateString('en-IN', {month: 'short', year: '2-digit'}) : '?';
-  const btStats = s => s && s.n ? `n ${s.n} · T1 ${Math.round(s.t1_rate * 100)}% · ${money(s.expectancy_rupees)}/lot` : 'n 0';
   function backtestBlock(item) {
     const b = item.backtest;
     if (!b) return null;
@@ -1170,21 +1124,8 @@
     return {pay, idea, c, d, entry, stop, targets, rr, rrLabel, rrTip};
   }
   // T-278 / T-318 / T-335: server blockers on an entry card (blocked_by LIQUIDITY_THIN / LIQUIDITY_NO_QUOTE / INVALID_LEVELS).
-  // The server answers 409 to an approve anyway and there is no override, so the button is disabled with the reason.
-  function approveBlockReason(item) {
-    const codes = Array.isArray(item.blocked_by) ? item.blocked_by.filter(Boolean) : [];
-    if (!codes.length) return '';
-    return codes.map(code => {
-      if (code === 'INVALID_LEVELS') return `Invalid levels${item.levels_issue ? `: ${words(item.levels_issue).toLowerCase()}` : ''} (stop below entry below Target 1 for a buy)`;
-      if (code.startsWith('LIQUIDITY_')) {
-        const why = (item.liquidity?.reasons || []).filter(Boolean).join('; ');
-        return `${code === 'LIQUIDITY_NO_QUOTE' ? 'No usable live quote' : 'Quote too thin'}${why ? `: ${why}` : ''}`;
-      }
-      return words(code).toLowerCase();
-    }).join(' · ');
-  }
-  const pctText = v => (num(v) ? `${v.toFixed(2)}%` : '—');
-  const lotsText = v => (num(v) ? v.toLocaleString('en-IN', {maximumFractionDigits: 1}) : '—');
+  // The server answers 409 to an approve anyway and there is no override, so the button is disabled with the reason
+  // (approveBlockReason, desk-format.js).
   // Compact live-quote line for an option entry: verdict chip, spread %, volume and OI in lots against the configured limits.
   function quoteLine(item) {
     const q = item.liquidity;
@@ -1583,7 +1524,6 @@
   let activeLoaded = false;
   const activeRows = new Map();   // position_id -> {tr, detail, dtd, cells, sig, detailSig, row}
   const VERDICT_TONE = {EXIT: 'bad', BOOK: 'good', HOLD: 'hold'};
-  const ageText = s => num(s) ? (s < 90 ? `${Math.round(s)}s` : `${Math.round(s / 60)}m`) : '';
 
   function activeCells(r) {
     const lotSz = lotOf(r.lot_size);
@@ -1859,12 +1799,6 @@
 
   // ── Approved - waiting for entry ──────────────────────────────────────────────────────────────────────────────────
   const waitRows = new Map();
-  const leftText = iso => {
-    const t = Date.parse(iso);
-    if (Number.isNaN(t)) return 'no lapse time';
-    const mins = Math.round((t - Date.now()) / 60000);
-    return mins > 0 ? `lapses ${hhmm(iso)} · ${mins >= 60 ? `${Math.floor(mins / 60)}h ${mins % 60}m` : `${mins} min`} left` : `lapses ${hhmm(iso)} · due now`;
-  };
   async function postLink(linkId, action, body, stateNode) {
     stateNode.textContent = '…';   // links are always live bookkeeping (the URL below is mode=live); replay never touches them
     try {

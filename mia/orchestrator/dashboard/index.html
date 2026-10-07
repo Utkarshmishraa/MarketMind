@@ -272,6 +272,28 @@
   <details id="outcomes-panel" class="mon-section oc-panel" hidden></details>
 </div><!-- /app -->
 <script>
+// T-389.16: the desk v2 switch, decided BEFORE the panel scripts load. Off by default (the current layout keeps working
+// unchanged); on with ?desk=v2 or the remembered choice (localStorage mia.desk, UI preference only); ?desk=v1 turns it off.
+// With v2 on, the old desk's panel roots are removed so their scripts return at once: no second poll of the same sources and
+// no chart until the user opens one (user 7 Oct). The Markets-tab auto-watch is not started either.
+(function () {
+  var on = false;
+  try {
+    var q = new URLSearchParams(location.search).get('desk');
+    if (q === 'v2' || q === 'v1') { try { localStorage.setItem('mia.desk', q); } catch (e) { /* preference only */ } on = q === 'v2'; }
+    else on = localStorage.getItem('mia.desk') === 'v2';
+  } catch (e) { on = false; }
+  window.MIA_DESK_V2_ON = on;
+  if (!on) return;
+  document.body.classList.add('desk-v2-on');
+  var hide = document.createElement('style'); hide.textContent = 'body.desk-v2-on #app{display:none}'; document.head.appendChild(hide);
+  ['triggered-ideas', 'plan-panel', 'picks-panel', 'observed-panel', 'scanner-panel', 'outcomes-panel'].forEach(function (id) {
+    var n = document.getElementById(id); if (n) n.remove();
+  });
+  window.addEventListener('watch-contract', function (e) { e.stopImmediatePropagation(); }, true);
+})();
+</script>
+<script>
 window.readMarketJson = async function(response) {
   if (!response.headers.get('content-type')?.includes('application/json'))
     throw new Error(`Service returned HTTP ${response.status}; check Operations and retry.`);
@@ -349,12 +371,14 @@ window.MIA_CHART = (function () {
 </script>
 <script src="dashboard.js"></script>
 <script src="/chart-library.js"></script>
+<script src="/desk-poll.js"></script>
 <script src="/trade-alarm.js"></script>
 <script src="/related-charts.js"></script>
 <script src="/option-alerts.js"></script>
 <script src="/operations.js"></script>
 <script src="/release-ui.js"></script>
 <script src="/coach.js"></script>
+<script src="/desk-format.js"></script>
 <script src="/ideas-view.js"></script>
 <script src="/workspace.js"></script>
 <script src="/replay-view.js"></script>
@@ -366,5 +390,8 @@ window.MIA_CHART = (function () {
 <script src="/outcomes-panel.js"></script>
 <script src="/alert-acks.js"></script>
 <script src="/context-panel.js"></script>
+<!-- T-389 desk v2: inactive unless ?desk=v2 or the remembered "New desk layout" choice; the current layout stays the default -->
+<script src="/desk-model.js"></script>
+<script src="/desk-v2.js"></script>
 </body>
 </html>

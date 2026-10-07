@@ -1,0 +1,211 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8"><title>Settings</title><script src="./support.js"></script></head><body><x-dc><helmet><link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500;600&amp;family=IBM+Plex+Sans:wght@400;500;600;700&amp;display=swap"></link><style>
+body{margin:0;background:var(--bg);color:var(--tx);font-family:"IBM Plex Sans",system-ui,sans-serif;font-size:14px;line-height:1.42}
+*{box-sizing:border-box}
+:root{--bg:#0e1116;--s1:#151a21;--s2:#1b212a;--s3:#232a35;--plot:#12161c;--line:#2b3340;--line2:#3a4352;--tx:#e7eaef;--mu:#a9b2bf;--dim:#8f99a8;--focus:#f6f0a0;--pri:#1f4f7a;--priL:#2f6da3;--onpri:#fff;--up:#79b8ff;--down:#f0883e;--crit:#ff8a80;--critBg:#3b1c1e;--critL:#7a3236;--act:#f2b544;--actBg:#33290f;--actL:#5f4a1e;--dec:#86c5ff;--decBg:#142738;--decL:#2d4f70;--info:#9aa9bd;--infoBg:#1e2530;--ok:#7fd8b4;--okBg:#13302a;--learn:#bfe9d8;--learnBg:#132620;--learnL:#23463b;--demo:#f2d16b;--onDemo:#1a1300;--tA:#2d2611;--tB:#241f0e;--tT:#f7e3a3}
+.light{--bg:#f6f7f9;--s1:#ffffff;--s2:#f0f2f5;--s3:#e6e9ee;--plot:#fbfcfd;--line:#d5dae1;--line2:#b8c0cb;--tx:#161b22;--mu:#4a5462;--dim:#5f6977;--focus:#1f5f99;--pri:#1f5f99;--priL:#174a78;--up:#1f5f99;--down:#b0520f;--crit:#b3261e;--critBg:#fde8e6;--critL:#e6a29c;--act:#8a5a00;--actBg:#fdf1d8;--actL:#e3c27a;--dec:#1f5f99;--decBg:#e3effa;--decL:#9cc3e6;--info:#4c5b70;--infoBg:#eef1f5;--ok:#1d6b4f;--okBg:#e0f3ea;--learn:#17543f;--learnBg:#e4f4ec;--learnL:#a8d8c2;--tA:#fbf0cc;--tB:#f6e7b4;--tT:#5c4300;background:var(--bg);color:var(--tx)}
+.num,.mono{font-family:"IBM Plex Mono",ui-monospace,monospace;font-variant-numeric:tabular-nums}
+button,a,input,select,textarea{font:inherit;color:inherit}
+button:focus-visible,a:focus-visible,input:focus-visible,select:focus-visible,[tabindex]:focus-visible{outline:2px solid var(--focus);outline-offset:2px}
+.sr{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap}
+.up{color:var(--up)}.down{color:var(--down)}.flat{color:var(--mu)}.c-crit{color:var(--crit)}.c-act{color:var(--act)}.c-ok{color:var(--ok)}.c-dec{color:var(--dec)}.c-mu{color:var(--mu)}.c-dim{color:var(--dim)}
+.page{max-width:1880px;margin:0 auto;padding:10px 16px 18px}
+.strip{display:flex;flex-wrap:wrap;align-items:center;gap:6px 12px;background:var(--s1);border:1px solid var(--line);border-radius:8px;padding:8px 12px}
+.strip .grow,.spacer{flex:1 1 auto}
+.pill{display:inline-flex;align-items:center;gap:6px;border:1px solid var(--line);border-radius:999px;padding:2px 10px;font-size:12px;color:var(--mu);background:var(--s2);white-space:nowrap}
+.pill .dot{width:7px;height:7px;border-radius:50%;background:var(--ok)}
+.pill .dot.stale{background:var(--act)}.pill .dot.bad{background:var(--crit)}
+.pill-btn{cursor:pointer}.pill-btn:hover{color:var(--tx);background:var(--s3)}
+.pill.demo{color:var(--onDemo);background:var(--demo);border-color:var(--demo);font-weight:700;letter-spacing:.04em}
+.pill.ro{color:var(--dec);border-color:var(--decL)}
+.learnbtn[aria-pressed="true"]{background:var(--learnBg);border-color:var(--learnL);color:var(--learn)}
+.seg{display:inline-flex;border:1px solid var(--line);border-radius:6px;overflow:hidden;flex-wrap:wrap}
+.seg button{background:var(--s2);color:var(--mu);border:0;padding:5px 11px;cursor:pointer;font-size:12.5px;min-height:30px}
+.seg button[aria-pressed="true"]{background:var(--s3);color:var(--tx);font-weight:600}
+.btn{display:inline-flex;align-items:center;gap:6px;border:1px solid var(--line);background:var(--s2);color:var(--tx);border-radius:6px;padding:6px 12px;cursor:pointer;text-decoration:none;font-size:13px;min-height:32px}
+.btn:hover{background:var(--s3)}
+.btn svg{width:15px;height:15px}
+.btn-pri{background:var(--pri);border-color:var(--priL);color:var(--onpri)}
+.btn-neg{background:transparent;border-color:var(--critL);color:var(--crit)}
+.btn-crit{background:var(--critBg);border-color:var(--critL);color:var(--crit)}
+.btn-off{opacity:.8;cursor:not-allowed;border-style:dashed;color:var(--mu)}
+.btn-ghost{background:transparent}
+.tag{font-size:10.5px;letter-spacing:.05em;font-weight:700;border-radius:4px;padding:1px 6px;white-space:nowrap;display:inline-block}
+.t-crit{color:var(--crit);background:var(--critBg)}.t-act{color:var(--act);background:var(--actBg)}.t-dec{color:var(--dec);background:var(--decBg)}.t-info{color:var(--info);background:var(--infoBg)}.t-ok{color:var(--ok);background:var(--okBg)}.t-mute{color:var(--dim);background:var(--s2)}.t-demo{color:var(--onDemo);background:var(--demo)}
+.t-out{border:1px solid currentColor;background:transparent}
+.g{display:inline-block;width:10px;height:10px;flex:none}
+.g-crit{background:var(--crit);border-radius:1px}
+.g-act{width:0;height:0;border-left:6px solid transparent;border-right:6px solid transparent;border-bottom:10px solid var(--act)}
+.g-dec{border:2px solid var(--dec);transform:rotate(45deg);width:9px;height:9px}
+.g-info{border:2px solid var(--info);border-radius:50%}
+.g-none{border:1px dashed var(--line2);border-radius:50%}
+.g-acked{border:2px solid var(--dim);border-radius:2px}
+.chips{display:flex;flex-wrap:wrap;gap:6px}
+.chip{border:1px solid var(--line);background:var(--s2);color:var(--mu);border-radius:999px;padding:3px 10px;font-size:12px;cursor:pointer;display:inline-flex;gap:6px;align-items:center}
+.chip[aria-pressed="true"]{background:var(--s3);color:var(--tx);border-color:var(--line2);font-weight:600}
+.card{background:var(--s1);border:1px solid var(--line);border-radius:8px;padding:10px 12px;min-width:0}
+.card.inset{background:var(--s2)}
+.card h3,.panel-h{margin:0 0 8px;font-size:11.5px;letter-spacing:.07em;color:var(--dim);text-transform:uppercase;font-weight:600;display:flex;flex-wrap:wrap;gap:8px;align-items:center}
+.card h3 .grow{flex:1}
+.from{text-transform:none;letter-spacing:0;font-weight:400;font-size:11.5px;color:var(--dim)}
+.kv{margin:0;display:grid;grid-template-columns:repeat(auto-fill,minmax(160px,1fr));gap:6px 14px}
+.kv>div{display:flex;flex-direction:column;min-width:0}
+.kv dt{font-size:11.5px;color:var(--dim)}
+.kv dd{margin:0;font-family:"IBM Plex Mono",monospace;font-variant-numeric:tabular-nums;font-size:13px;overflow-wrap:anywhere}
+.kpis{display:grid;grid-template-columns:repeat(auto-fill,minmax(140px,1fr));gap:8px}
+.kpi{background:var(--s1);border:1px solid var(--line);border-radius:8px;padding:7px 10px;min-width:0}
+.kpi span{display:block;font-size:11px;color:var(--dim);letter-spacing:.04em}
+.kpi b{display:block;font-family:"IBM Plex Mono",monospace;font-variant-numeric:tabular-nums;font-size:16px;font-weight:600}
+.kpi small{display:block;font-size:11.5px;color:var(--mu)}
+.tbl{width:100%;border-collapse:collapse;font-size:12.5px}
+.tbl th,.tbl td{padding:6px 8px;border-top:1px solid var(--line);text-align:left;vertical-align:top}
+.tbl th{font-size:11px;color:var(--dim);font-weight:600;letter-spacing:.04em;border-top:0;background:var(--s2)}
+.tbl td.n,.tbl th.n{text-align:right;font-family:"IBM Plex Mono",monospace;font-variant-numeric:tabular-nums;white-space:nowrap}
+.tbl tr.sel td{background:var(--s3)}
+.wrapx{overflow-x:auto}
+.row{display:grid;grid-template-columns:14px minmax(0,1fr) auto;gap:8px;align-items:center;width:100%;text-align:left;background:transparent;border:0;border-top:1px solid var(--line);color:var(--tx);padding:7px 12px;cursor:pointer;min-height:52px}
+.row:hover{background:var(--s2)}
+.row.is-sel{background:var(--s3);box-shadow:inset 0 0 0 1px var(--decL)}
+.r-main{min-width:0;display:flex;flex-direction:column}
+.r-name{font-weight:600;font-size:13.5px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.r-sub{font-size:12px;color:var(--mu);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.r-side{display:flex;flex-direction:column;align-items:flex-end;gap:2px}
+.r-metric{font-family:"IBM Plex Mono",monospace;font-variant-numeric:tabular-nums;font-weight:600;font-size:13px}
+.lanehead{display:flex;justify-content:space-between;padding:8px 12px 4px;font-size:11.5px;letter-spacing:.07em;color:var(--dim);font-weight:600;text-transform:uppercase}
+.step{background:var(--s2);border:1px solid var(--line);border-radius:8px;padding:10px 12px}
+.step.st-now{border-color:var(--critL);background:var(--critBg)}.step.st-warn{border-color:var(--actL)}.step.st-dec{border-color:var(--decL)}.step.st-na{background:transparent;border-style:dashed}
+.st-head{display:flex;align-items:center;gap:10px}
+.st-n{font-family:"IBM Plex Mono",monospace;font-size:12px;width:22px;height:22px;border-radius:50%;display:inline-flex;align-items:center;justify-content:center;border:1px solid var(--line2);color:var(--mu);flex:none}
+.st-head h3{margin:0;font-size:13.5px;font-weight:600}
+.st-head .tag{margin-left:auto}
+.banner{display:flex;flex-wrap:wrap;align-items:center;gap:8px 12px;border-radius:8px;padding:8px 12px;border:1px solid;margin-top:8px}
+.banner .grow{flex:1 1 260px}
+.banner.crit{background:var(--critBg);border-color:var(--critL);color:var(--crit)}
+.banner.warn{background:var(--actBg);border-color:var(--actL);color:var(--act)}
+.banner.info{background:var(--decBg);border-color:var(--decL);color:var(--dec)}
+.banner.test,.hatch{background:repeating-linear-gradient(135deg,var(--tA) 0 10px,var(--tB) 10px 20px);border-color:var(--actL);color:var(--tT)}
+.banner strong{letter-spacing:.04em}
+.why{background:transparent;border:1px solid var(--line2);color:var(--mu);border-radius:999px;font-size:11px;padding:0 8px;min-height:22px;cursor:pointer;flex:none;text-transform:none;letter-spacing:0;font-weight:400}
+.why:hover,.why[aria-expanded="true"]{color:var(--tx)}
+.whytext{margin:8px 0 0;font-size:12.5px;color:var(--tx);background:var(--decBg);border:1px solid var(--decL);border-radius:6px;padding:7px 10px}
+.learnline{margin:6px 0 0;font-size:12.5px;color:var(--learn);background:var(--learnBg);border:1px solid var(--learnL);border-radius:6px;padding:6px 10px}
+.term{background:none;border:0;padding:0;border-bottom:1px dotted var(--info);cursor:help}
+.gchip{background:var(--s2);border:1px dashed var(--line2);color:var(--mu);border-radius:999px;padding:2px 9px;font-size:12px;cursor:help}
+.pop{margin-top:10px;background:var(--s2);border:1px solid var(--decL);border-radius:8px;padding:10px 12px;display:grid;gap:4px;position:relative;box-shadow:0 6px 18px rgba(0,0,0,.35)}
+.pop h4{margin:0;font-size:13.5px;padding-right:60px}
+.pop p{margin:0;font-size:12.5px}
+.pop .src{font-size:11.5px;color:var(--dim);font-family:"IBM Plex Mono",monospace}
+.pop .x{position:absolute;top:6px;right:6px}
+.tour{margin-top:8px;display:flex;flex-wrap:wrap;gap:8px 14px;align-items:center;background:var(--decBg);border:1px solid var(--decL);border-radius:8px;padding:8px 12px;color:var(--tx)}
+.tour .grow{flex:1 1 300px}
+.drawer{position:fixed;top:0;right:0;bottom:0;width:min(760px,100%);background:var(--s1);border-left:1px solid var(--line2);padding:14px;overflow:auto;z-index:20;display:flex;flex-direction:column;gap:10px;box-shadow:0 16px 48px rgba(0,0,0,.55)}
+.drawer svg{width:100%;height:auto;display:block}
+.drawer-foot{display:flex;flex-wrap:wrap;gap:10px;align-items:center;justify-content:space-between;font-size:12px;color:var(--dim)}
+.ondemand{display:flex;flex-wrap:wrap;gap:8px;align-items:center;justify-content:space-between;border:1px dashed var(--line2);border-radius:6px;padding:8px 10px;font-size:12.5px;color:var(--mu)}
+.empty{border:1px dashed var(--line2);border-radius:8px;padding:14px;color:var(--mu);font-size:13px}
+.empty b{display:block;color:var(--tx);margin-bottom:4px}
+.note{margin:6px 0 0;font-size:12px;color:var(--dim)}
+.foot{margin-top:12px;color:var(--dim);font-size:12px;display:flex;flex-wrap:wrap;gap:6px 18px}
+.grid2{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}
+.grid3{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px}
+.stack{display:flex;flex-direction:column;gap:12px;min-width:0}
+.split{display:grid;grid-template-columns:minmax(280px,360px) minmax(0,1fr);gap:12px;align-items:start}
+h1.pt{font-size:19px;margin:0}
+kbd{font-family:"IBM Plex Mono",monospace;font-size:11px;border:1px solid var(--line2);border-bottom-width:2px;border-radius:4px;padding:0 5px;color:var(--mu);background:var(--s2)}
+/* phone frame */
+.app{max-width:430px;margin:0 auto;min-height:100vh;display:flex;flex-direction:column}
+.ptop{position:sticky;top:0;z-index:2;background:var(--s1);border-bottom:1px solid var(--line);padding:8px 16px}
+.ptabs{display:flex;gap:6px;padding:10px 16px 4px;overflow-x:auto}
+.ptabs button{flex:1;min-width:84px;background:var(--s2);border:1px solid var(--line);color:var(--mu);border-radius:8px;min-height:44px;cursor:pointer}
+.ptabs button[aria-pressed="true"]{background:var(--s3);color:var(--tx);font-weight:600;border-color:var(--line2)}
+.plist{padding:6px 16px 16px;display:flex;flex-direction:column;gap:8px}
+.pcard{display:block;width:100%;text-align:left;background:var(--s1);border:1px solid var(--line);border-radius:10px;padding:10px 12px;min-height:44px;cursor:pointer;color:var(--tx)}
+.pfoot{margin-top:auto;padding:10px 16px;color:var(--dim);font-size:12px;border-top:1px solid var(--line)}
+@media (max-width:1100px){.grid3{grid-template-columns:repeat(2,minmax(0,1fr))}}
+@media (max-width:780px){.split,.grid2,.grid3{grid-template-columns:minmax(0,1fr)}}
+
+.snav{background:var(--s1);border:1px solid var(--line);border-radius:8px;padding:6px;display:flex;flex-direction:column;gap:2px}
+.snav .lbl{font-size:11px;letter-spacing:.07em;color:var(--dim);text-transform:uppercase;padding:8px 8px 2px;font-weight:600}
+.snav button{display:flex;justify-content:space-between;gap:8px;text-align:left;background:transparent;border:0;color:var(--tx);padding:7px 10px;border-radius:6px;cursor:pointer;font-size:13.5px}
+.snav button[aria-current="true"]{background:var(--s3);font-weight:600}
+.steps{counter-reset:s;display:grid;gap:8px}
+.stp{display:grid;grid-template-columns:28px minmax(0,1fr);gap:10px;align-items:start;border:1px solid var(--line);border-radius:8px;padding:10px;background:var(--s2)}
+.stp.done{border-color:var(--decL)}
+.stp .n{width:24px;height:24px;border-radius:50%;border:1px solid var(--line2);display:flex;align-items:center;justify-content:center;font-family:"IBM Plex Mono",monospace;font-size:12px;color:var(--mu)}
+.field{display:flex;flex-direction:column;gap:4px;font-size:12.5px;color:var(--mu);margin-top:6px}
+.field input{background:var(--s1);border:1px solid var(--line);color:var(--tx);border-radius:6px;padding:7px 9px;max-width:420px}
+.set{border-top:1px solid var(--line);padding:10px 2px;display:grid;grid-template-columns:minmax(0,1.3fr) minmax(0,1fr) minmax(0,1.5fr);gap:12px;font-size:13px;overflow-wrap:anywhere}
+.set b{display:block}
+.set small{display:block;color:var(--dim);font-size:12px}
+@media (max-width:900px){.set{grid-template-columns:1fr}}
+</style></helmet>
+<div class="page">
+  <header class="strip"><span class="pill">{{kiteStateText}}</span><span class="pill">live machine · Kite allows one session per API key</span><div class="spacer"></div>
+    <button type="button" class="pill pill-btn learnbtn" aria-pressed="{{learnP}}" onClick="{{toggleLearn}}">Learn {{learnWord}}</button><span class="pill demo">DEMO DATA</span></header>
+  <div class="split" style="margin-top:10px;grid-template-columns:minmax(220px,260px) minmax(0,1fr)">
+    <nav class="snav" aria-label="Settings sections"><sc-for list="{{nav}}" as="n" hint-placeholder-count="9"><sc-if value="{{n.isLbl}}" hint-placeholder-val="{{false}}"><span class="lbl">{{n.l}}</span></sc-if><sc-if value="{{n.isItem}}" hint-placeholder-val="{{true}}"><button type="button" aria-current="{{n.cur}}" onClick="{{n.go}}"><span>{{n.l}}</span><span class="{{n.tagCls}}">{{n.tag}}</span></button></sc-if></sc-for></nav>
+    <div class="stack">
+      <sc-if value="{{isKite}}" hint-placeholder-val="{{true}}">
+        <section class="card"><h3>Zerodha Kite connection <span class="{{kiteTagCls}}">{{kiteTag}}</span><span class="grow"></span><button type="button" class="why" aria-expanded="{{whyP}}" onClick="{{toggleWhy}}">why?</button></h3>
+          <sc-if value="{{why}}" hint-placeholder-val="{{false}}"><p class="whytext">Kite gives one session per API key. The live machine owns it; logging in on the development PC logs the live machine out. MarketMind reads only (a 15-tool read-only allowlist); order tools are excluded permanently.</p></sc-if>
+          <dl class="kv"><div><dt>Account</dt><dd>API key ···{{keyHint}} (only the first 4 characters are ever shown)</dd></div><div><dt>Session</dt><dd>{{sessionLine}}</dd></div><div><dt>Expiry</dt><dd>valid for today's session · exact expiry time per Kite Connect docs (UNVERIFIED here)</dd></div><div><dt>Start-of-day cash read</dt><dd>₹3,00,000.00 at 09:02 (1R for today, T-400)</dd></div></dl>
+          <div class="steps" style="margin-top:10px">
+            <div class="{{s1Cls}}"><span class="n">1</span><div><b>API key and secret</b><div class="note">From developers.kite.trade; redirect URL http://127.0.0.1:3000/kite-callback on this PC.</div>
+              <sc-if value="{{showForm}}" hint-placeholder-val="{{true}}"><label class="field">Kite API key<input type="text" autocomplete="off" value="abcd··········"></input></label><label class="field">API secret (stored on this machine only, never shown again)<input type="password" autocomplete="off" value="secret"></input></label><button type="button" class="btn" style="margin-top:6px" onClick="{{saveKey}}">Save key and secret</button></sc-if></div></div>
+            <div class="{{s2Cls}}"><span class="n">2</span><div><b>Log in on Kite</b><div class="note">Opens the Kite login in a new tab. After you log in, Kite returns to this PC and the connection completes; no token is typed or copied.</div><button type="button" class="btn btn-pri" style="margin-top:6px" onClick="{{login}}">Open Kite login</button></div></div>
+            <div class="{{s3Cls}}"><span class="n">3</span><div><b>Check the permissions</b><div class="note">Profile, margins, quote, LTP and historical candles are probed read-only.</div><button type="button" class="btn" style="margin-top:6px" onClick="{{diag}}">Run checks</button>
+              <sc-if value="{{diagRan}}" hint-placeholder-val="{{false}}"><table class="tbl" style="margin-top:8px"><thead><tr><th>Check</th><th>Result</th><th class="n">HTTP</th></tr></thead><tbody><sc-for list="{{diagRows}}" as="d" hint-placeholder-count="5"><tr><td>{{d.n}}</td><td><span class="{{d.cls}}">{{d.r}}</span></td><td class="n">{{d.h}}</td></tr></sc-for></tbody></table></sc-if></div></div>
+          </div>
+          <div class="chips" style="margin-top:10px"><button type="button" class="btn btn-neg" onClick="{{disconnect}}">Disconnect</button><span class="note">Disconnect asks to confirm. Reconnect tomorrow morning with step 2 only.</span></div>
+          <sc-if value="{{msg}}" hint-placeholder-val="{{false}}"><p class="note c-ok" role="status">{{msgText}}</p></sc-if></section>
+      </sc-if>
+
+      <sc-if value="{{isRules}}" hint-placeholder-val="{{false}}">
+        <section class="card"><h3>Rules and limits <span class="from">read-only here · changed through the validated route (config + release), each with its source</span></h3>
+          <div class="chips"><input class="field" style="flex:1;min-width:200px;margin:0;padding:6px 9px;background:var(--s2);border:1px solid var(--line);border-radius:6px;color:var(--tx)" aria-label="Search settings" value="{{query}}"></input><sc-for list="{{groups}}" as="g" hint-placeholder-count="5"><button type="button" class="chip" aria-pressed="{{g.p}}" onClick="{{g.pick}}">{{g.l}}</button></sc-for></div>
+          <div class="set" style="color:var(--dim);font-size:11px;text-transform:uppercase;letter-spacing:.06em"><span>Setting</span><span>Value now</span><span>Meaning · enforcement · source</span></div>
+          <sc-for list="{{settings}}" as="x" hint-placeholder-count="8"><div class="set"><div><b>{{x.n}}</b><small>{{x.group}}</small></div><div class="num">{{x.v}}<small>{{x.rec}}</small></div><div>{{x.m}} <span class="{{x.enfCls}}">{{x.enf}}</span><small>{{x.src}}</small></div></div></sc-for>
+          <p class="note">"Enforced" means a gate reads it and fails closed. "Advisory" means it is shown and never blocks (D-006). "Not enforced" means it is not a protection. Retired settings are not listed: they are removed (T-400 section 10).</p></section>
+      </sc-if>
+
+      <sc-if value="{{isData}}" hint-placeholder-val="{{false}}">
+        <section class="card"><h3>Market data sources <span class="from">moved here from the dashboard</span></h3>
+          <table class="tbl"><thead><tr><th>Data</th><th>Source now</th><th>Health</th><th>Change</th></tr></thead><tbody><tr><td>Index quotes</td><td>Kite</td><td><span class="tag t-ok">OK · 3 s</span></td><td class="note">one source today</td></tr><tr><td>Option chain</td><td>Kite via Insight data (:8004)</td><td><span class="tag t-ok">OK · 4 s</span></td><td class="note">Kite-derived</td></tr><tr><td>Candles</td><td>Kite</td><td><span class="tag t-ok">OK</span></td><td class="note">—</td></tr><tr><td>Contract facts</td><td>Kite instruments</td><td><span class="tag t-ok">read 08:30</span></td><td class="note">lots, strikes, expiries</td></tr></tbody></table>
+          <p class="note">With one provider there is nothing to switch; the selector returns when a second source exists (R-067).</p></section>
+        <section class="card"><h3>Holdings import (manual) and mutual funds</h3><p class="note" style="color:var(--mu);font-size:13px">Paste a holdings JSON, or point to the mutual-funds snapshot file. Used by Portfolio only; never by trading decisions. Collapsed by default.</p></section>
+      </sc-if>
+
+      <sc-if value="{{isSystem}}" hint-placeholder-val="{{false}}">
+        <section class="card"><h3>System status</h3><dl class="kv" style="grid-template-columns:repeat(auto-fill,minmax(240px,1fr))"><div><dt>AI</dt><dd>local Qwen (AIAD) · advisory only</dd></div><div><dt>Scheduler</dt><dd>running · next batch 16:00</dd></div><div><dt>Database size</dt><dd>2.4 GB of 20 GB cap</dd></div><div><dt>Feed sources</dt><dd>Kite</dd></div><div><dt>Calibration profile</dt><dd>UNCALIBRATED defaults (labelled)</dd></div><div><dt>Service · port</dt><dd>Athena · 8000</dd></div></dl><p class="note">Values wrap; nothing scrolls sideways.</p></section>
+        <section class="card"><h3>Broker accounts (MCP, read-only)</h3><p class="note" style="color:var(--mu);font-size:13px">Nickname and MCP server only; no credentials are stored in this section. The Kite API key and secret are stored on this machine by the Zerodha Kite connection above.</p></section>
+      </sc-if>
+    </div>
+  </div>
+  <div class="foot"><span>DEMO DATA · prototype of T-397</span><span>Secrets never leave this machine and are never displayed.</span></div>
+</div>
+</x-dc><script type="text/x-dc" data-dc-script data-props='{"$preview": {"width": 1440, "height": 1000}}'>class Component extends DCLogic {
+  constructor(props) { super(props); this.state = { sec: 'kite', step: 2, diag: false, why: false, msg: '', group: 'All', learn: false, connected: false }; }
+  renderVals() {
+    var self = this, st = this.state, put = function (p) { self.setState(p); }, S = [["Risk per trade (1R)", "Risk and sizing", "2%", "your setting · recommended 0.5-1%", "1R = this percent of Kite start-of-day cash; sizes lots (T-400).", "ADVISORY", "risk_budget.yaml risk_pct"], ["Daily budget", "Risk and sizing", "3 R", "your setting · recommended 2-3 R", "Counts realised net loss + open risk; an alert at use, never a block.", "ADVISORY", "risk_budget.yaml daily_limit_r"], ["Capital cap per trade", "Risk and sizing", "4%", "your setting · no published standard", "Limits premium per trade; the worst case is shown beside it.", "ADVISORY", "risk_budget.yaml max_capital_per_trade_pct"], ["Max premium chase", "Idea gate", "10%", "UNVALIDATED", "Ask above the card entry by more than this blocks approval (written-reason override).", "ENFORCED", "risk.yaml entry.max_premium_chase_percent"], ["Last new entry", "Idea gate", "14:45", "policy", "No new entries after this time.", "ENFORCED", "risk.yaml entry.last_new_entry_time_ist"], ["Opening quiet window", "Idea gate", "15 min", "from 09:15", "No new entries 09:15-09:30; ideas collect silently.", "ENFORCED", "risk.yaml session_rules"], ["Bid-ask spread limit", "Idea gate", "2.0%", "UNVALIDATED", "Spread as % of premium.", "ENFORCED", "risk.yaml option_quality"], ["Reward : risk", "Idea gate", "1.5 to T2", "rr_basis t2", "Shown on the card; not blocking.", "NOT ENFORCED", "risk.yaml entry; non_blocking_checks"], ["Backtest gate", "Idea gate", "shadow", "switching needs T-187 + you", "Verdict shown on the card; holds nothing in shadow mode.", "NOT ENFORCED", "risk.yaml backtest_gate.mode"], ["Quote stale after", "Alerts", "120 s", "monitoring", "Prices older than this grey out; stop alerts pause.", "ENFORCED", "ideas.yaml monitoring.quote_stale_seconds"], ["F&O session", "Session", "09:15-15:40", "NSE-CAS-2026-08", "Options trade to 15:40; index spot frozen 15:15-15:35.", "ENFORCED", "session_schedule.yaml"], ["Trading mode", "Safety", "SHADOW", "environment only", "Calculate everything, send nothing, never order.", "ENFORCED", "ORCHESTRATOR_TRADING_MODE"]];
+    var N = [['l', 'Connection'], ['kite', 'Zerodha Kite', st.connected ? 'CONNECTED' : 'EXPIRED'], ['l', 'Rules'], ['rules', 'Rules and limits', '12'], ['l', 'Data'], ['data', 'Market data and imports', ''], ['l', 'System'], ['system', 'Status and broker accounts', '']];
+    var groups = ['All', 'Risk and sizing', 'Idea gate', 'Alerts', 'Session', 'Safety'];
+    var rows = S.filter(function (x) { return st.group === 'All' || x[1] === st.group; });
+    var stp = function (n) { return 'stp' + (st.step > n ? ' done' : ''); };
+    return {
+      nav: N.map(function (n) { var isL = n[0] === 'l'; return { isLbl: isL, isItem: !isL, l: isL ? n[1] : n[1], tag: isL ? '' : n[2], tagCls: n[2] === 'EXPIRED' ? 'tag t-act' : n[2] === 'CONNECTED' ? 'tag t-ok' : 'tag t-mute', cur: st.sec === n[0] ? 'true' : 'false', go: function () { put({ sec: n[0] }); } }; }),
+      isKite: st.sec === 'kite', isRules: st.sec === 'rules', isData: st.sec === 'data', isSystem: st.sec === 'system',
+      kiteStateText: st.connected ? 'Kite connected 08:52' : 'Kite session expired · log in (step 2)', kiteTag: st.connected ? 'CONNECTED' : 'EXPIRED', kiteTagCls: st.connected ? 'tag t-ok' : 'tag t-act',
+      keyHint: 'abcd', sessionLine: st.connected ? 'connected 08:52 today' : 'expired · last session ended overnight',
+      s1Cls: stp(1), s2Cls: stp(2), s3Cls: stp(3), showForm: st.step <= 1,
+      saveKey: function () { put({ step: 2, msg: 'Key and secret saved on this machine. The secret is not shown again.' }); },
+      login: function () { put({ step: 3, connected: true, msg: 'Kite returned to this PC: connected 08:52.' }); },
+      diag: function () { put({ diag: true }); }, diagRan: st.diag,
+      diagRows: [['Profile', 'PASS', '200'], ['Margins', 'PASS', '200'], ['Quote', 'PASS', '200'], ['LTP', 'PASS', '200'], ['Historical candles', st.connected ? 'PASS' : 'FAIL', st.connected ? '200' : '403']].map(function (d) { return { n: d[0], r: d[1], h: d[2], cls: 'tag ' + (d[1] === 'PASS' ? 't-ok' : 't-crit') }; }),
+      disconnect: function () { put({ connected: false, step: 2, msg: 'Disconnected (after your confirmation).' }); },
+      why: st.why, whyP: st.why ? 'true' : 'false', toggleWhy: function () { put({ why: !st.why }); },
+      msg: Boolean(st.msg), msgText: st.msg,
+      learnP: st.learn ? 'true' : 'false', learnWord: st.learn ? 'ON' : 'OFF', toggleLearn: function () { put({ learn: !st.learn }); },
+      query: '', groups: groups.map(function (g) { return { l: g, p: st.group === g ? 'true' : 'false', pick: function () { put({ group: g }); } }; }),
+      settings: rows.map(function (x) { return { n: x[0], group: x[1], v: x[2], rec: x[3], m: x[4], enf: x[5], enfCls: 'tag ' + (x[5] === 'ENFORCED' ? 't-ok' : x[5] === 'ADVISORY' ? 't-dec' : 't-act'), src: x[6] }; })
+    };
+  }
+}</script></body></html>
