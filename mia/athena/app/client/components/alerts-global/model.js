@@ -19,10 +19,13 @@ const str = (v) => (v === null || v === undefined ? '' : String(v));
 /** CRITICAL for the global banner: a critical desk event, or a stop approaching on a held trade (alerts-fx rules). */
 export const isBannerEffect = (e) => Boolean(e) && e.visual !== 'none' && (e.severity === 'critical' || e.event === 'STOP_APPROACHING');
 
-export function readPrefs(storage, defaults = fx.CONFIG.sound.default_volume) {
+// 9 Oct 2026 (user: louder): default volume 100 % (alerts-fx loud.default_volume); a saved volume equal to the old default
+// (0.7, never moved) counts as the new default, exactly as the desk reads it.
+export function readPrefs(storage, defaults = (fx.CONFIG.loud && fx.CONFIG.loud.default_volume) || fx.CONFIG.sound.default_volume) {
   let p = null;
   try { p = JSON.parse(storage?.getItem(PREFS_KEY) || 'null'); } catch { p = null; }
-  const volume = Number.isFinite(Number(p?.volume)) ? Math.min(1, Math.max(0, Number(p.volume))) : defaults;
+  const old = p && p.v !== 2 && Number(p.volume) === Number(fx.CONFIG.sound.default_volume);
+  const volume = !old && Number.isFinite(Number(p?.volume)) ? Math.min(1, Math.max(0, Number(p.volume))) : defaults;
   return {muted: p?.muted === true, volume};
 }
 

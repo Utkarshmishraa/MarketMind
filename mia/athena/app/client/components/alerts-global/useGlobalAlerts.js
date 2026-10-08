@@ -60,7 +60,7 @@ export function useGlobalAlerts(pathname) {
     if (prefs.muted || prefs.volume <= 0 || !soundReady()) return false;
     if (!fx.soundBudget(s.budget, Date.now(), e.severity, e.dedupe)) return false;
     if (!repeat && !fx.coalesce(s.coal, Date.now(), e.sound, coalesceMs())) return false;
-    return fx.synth(s.audio, e.sound, prefs.volume);
+    return fx.synth(s.audio, e.sound, prefs.volume, fx.soundTimes ? fx.soundTimes(e) : 1);   // 9 Oct: CRITICAL siren twice
   }, [s]);
 
   // One payload: banner items for every tab; sounds (and the shared "already handled" ids) only in the tab that plays.

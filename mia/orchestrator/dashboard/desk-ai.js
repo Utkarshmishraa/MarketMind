@@ -167,7 +167,11 @@
 .dai button:disabled { opacity: .55; cursor: default; }
 .dai-block + .dai-block { margin-top: 6px; padding-top: 6px; border-top: 1px dashed var(--dv-line, #2b3340); }
 .dai-q { color: var(--dv-mu, #a9b2bf); font-style: italic; }
-.dai .ai-chip { color: #86c5ff; }`;
+.dai .ai-chip { color: #86c5ff; }
+/* 9 Oct 2026 (user: the description area took the whole width on a full page): the answer and the question box stop at
+   ~75 characters; the panel keeps its fixed height (no layout shift). */
+.dai-out, .dai-ask { max-width: 78ch; }
+.dai-out { font-size: 13.5px; line-height: 20px; }`;
 
   function boot(win) {
     const doc = win.document;

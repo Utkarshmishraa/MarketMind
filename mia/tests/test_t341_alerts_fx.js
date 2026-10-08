@@ -239,7 +239,7 @@ test('8 Oct: event -> sound mapping (siren for stop-side, coins for book-profit,
   for (const t of ['TARGET_1_HIT', 'TARGET_REACHED', 'TRAIL_MOVED', 'STOP_TRAILED', 'PLAN_EXIT_NEAR', 'PLAN_EXIT_REACHED']) assert.equal(sound(t), 'coins', t);
   for (const n of ['siren', 'coins', 'chime']) assert.ok(Array.isArray(fx.TONES[n]) && fx.TONES[n].length, n);
   const sirenLen = Math.max(...fx.TONES.siren.map(([, at, dur]) => at + dur));
-  assert.ok(sirenLen >= 1.2 && sirenLen <= 1.8, `siren lasts about 1.5 s (${sirenLen})`);
+  assert.ok(sirenLen >= 2.0 && sirenLen <= 2.6, `siren lasts about 2.2 s (9 Oct: a bit longer) (${sirenLen})`);
   assert.ok(fx.TONES.siren.every(t => Number.isFinite(t[4])), 'siren rises and falls (glide)');
   const q = (id, over = {}) => ({event_id: id, status: 'PENDING_APPROVAL', category: 'OPTION_IDEA', payload: {event_type: 'IDEA'}, ...over});
   const st = {};
@@ -271,7 +271,7 @@ test('8 Oct: mute is respected (no siren / coins effect sound, no chime); quiet 
 test('8 Oct: Sound test cycles all three sounds', () => {
   assert.deepEqual(fx.SOUND_TEST, ['siren', 'coins', 'chime']);
   const src = fs.readFileSync(path.join(dashboard, 'alerts-fx.js'), 'utf8');
-  assert.match(src, /SOUND_TEST\.forEach\(\(n, i\) => setTimeout\(\(\) => play\(n\)/);
+  assert.match(src, /SOUND_TEST\.forEach\(\(n, i\) => setTimeout\(\(\) => play\(n, 1, at\[i\]\.times\)/);
   assert.match(src, /siren[\s\S]*\|[\s\S]*coins[\s\S]*\|[\s\S]*chime/);   // the mapping table in the code comment
 });
 

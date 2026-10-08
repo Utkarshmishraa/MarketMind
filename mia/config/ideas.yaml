@@ -116,14 +116,17 @@ exits:
   underlying_invalidation:      # T-186 replay variant: exit at the option close when the underlying closes beyond
     enabled: false              # the idea's underlying_invalidation level (only where underlying bars are known)
 
-# Entry timing variants for staged ideas (T-185). Replay experiments; default off.
+# Entry timing variants for staged ideas (T-185). Replay experiments; default off (approaching ON since 9 Oct 2026, user).
 entry_timing:
   retest:                       # enter on a retest of the broken level instead of the premium pullback
     enabled: false
     within_atr: 0.15            # underlying retraces to within this many ATR of the broken level...
     hold_minutes: 3             # ...and then closes beyond it for this many consecutive minutes
   approaching:                  # APPROACHING notice before the break (staged.find_approaching)
-    enabled: false
+    enabled: true               # user 9 Oct 2026: ON for the live demo ("flashing and siren should work accordingly"): the
+                                # desk flashes the row and plays the CHIME once (coalesced, mute, quiet window and the
+                                # 14:45 new-idea rule obeyed; the siren stays for stop-side events on held trades).
+                                # A notice only: never approvable (risk gate), no count cap while fno_count_limits is false.
     within_atr: 0.25            # underlying close within this many ATR short of the previous-day level
     volume_window_minutes: 5    # rising volume: last window's volume ≥ volume_ratio × the session's earlier windows
     volume_ratio: 1.5

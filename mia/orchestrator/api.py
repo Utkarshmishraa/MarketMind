@@ -444,6 +444,7 @@ def create_app(
     app.include_router(build_signal_router(config, ideas_service, idea_store))
     from orchestrator.desk_day import build_router as build_desk_day_router; app.include_router(build_desk_day_router(idea_store))   # 8 Oct user decisions: new-idea sound policy, ranked shortlist, NSE calendar
     from orchestrator.nifty_context_router import build_router as build_nifty_context_router; app.include_router(build_nifty_context_router(repo, idea_store, config))   # T-409 U1: NIFTY market-context card, read-only
+    from orchestrator.desk_watch_router import build_router as build_desk_watch_router; app.include_router(build_desk_watch_router(repo, idea_store, config, ideas_service))   # 9 Oct demo: stable NIFTY bias, rule's contract + checks, morning watchlist, read-only
     from orchestrator.personal_closed_router import build_router as build_personal_closed_router; app.include_router(build_personal_closed_router(getattr(config, "trade_tracker_url", None)))   # 8 Oct: full closed-leg records for the desk Review card, read-only
     from orchestrator.personal_summary_router import build_router as build_personal_summary_router; app.include_router(build_personal_summary_router(getattr(config, "trade_tracker_url", None)))   # review S6 (8 Oct): compact read-only personal-trades summary for AIAD's trade desk
     from orchestrator.personal_prices_router import build_router as build_personal_prices_router; app.include_router(build_personal_prices_router(getattr(config, "trade_tracker_url", None)))   # 8 Oct: live position prices (Kite stream) for the desk, read-only
@@ -594,7 +595,7 @@ def create_app(
     @app.get('/{name}.js', include_in_schema=False)
     async def operational_script(name: str):
         if name not in {'related-charts', 'trade-alarm', 'operations', 'dashboard', 'release-ui', 'ideas-view', 'scanner-panel', 'context-panel', 'picks-panel', 'plan-panel', 'observed-panel', 'outcomes-panel', 'alert-acks', 'alerts-fx', 'coach',
-                        'desk-live-prices', 'desk-poll', 'desk-format', 'desk-model', 'desk-v2', 'desk-review', 'desk-tour', 'desk-ai'}:   # T-389 shared poller + desk v2 (+ Review view, tour)
+                        'desk-live-prices', 'desk-poll', 'desk-format', 'desk-model', 'desk-v2', 'desk-review', 'desk-tour', 'desk-ai', 'desk-watch'}:   # T-389 shared poller + desk v2 (+ Review view, tour)
             raise HTTPException(404, 'Script unavailable')
         return FileResponse(_DASHBOARD_DIR / f'{name}.js', media_type='text/javascript')
 
@@ -711,6 +712,10 @@ def create_app(
     @app.get("/desk-v2.css", include_in_schema=False)
     async def desk_v2_css() -> FileResponse:   # T-389 desk v2 (behind ?desk=v2)
         return FileResponse(_DASHBOARD_DIR / "desk-v2.css", media_type="text/css")
+
+    @app.get("/desk-watch.css", include_in_schema=False)
+    async def desk_watch_css() -> FileResponse:   # 9 Oct demo: NIFTY bias + morning watchlist (presentation only)
+        return FileResponse(_DASHBOARD_DIR / "desk-watch.css", media_type="text/css")
 
     @app.get("/coach.css", include_in_schema=False)
     async def coach_css() -> FileResponse:   # T-340

@@ -22,6 +22,11 @@
     transient_hold_seconds: 1800, // non-critical server alerts keep their static highlight this long (CRITICAL / target hit: until acknowledged)
     flash: {period_ms: 800, flood_period_ms: 1600, max_seconds: 5, min_period_ms: 334},   // 334 ms = 2.99 flashes/s ceiling
     sound: {default_volume: 0.7, noncritical_min_gap_s: 8, noncritical_per_5min: 6, same_key_s: 300, coalesce_ms: 5000},
+    // 9 Oct 2026 (user: "a bit louder so a person in the next room can hear it"): default volume 100 %, louder voices into
+    // a master gain -> limiter (DynamicsCompressor) -> speakers, so overlapping voices never clip. The CRITICAL siren plays
+    // twice back to back. UNCALIBRATED levels (no measurement of a room); the volume slider and mute stay.
+    loud: {default_volume: 1.0, master_gain: 1.0, levels: {siren: 0.85, coins: 0.7, chime: 0.75, other: 0.5},
+      limiter: {threshold_db: -6, knee_db: 0, ratio: 20, attack_s: 0.003, release_s: 0.25}, critical_siren_times: 2, repeat_gap_s: 0.25},
     poll_seconds: {monitor: 15},
     events: {
       // 8 Oct 2026 (user): every desk event has a relevant sound. Three synthesised sound families (WebAudio, no files):
@@ -32,7 +37,8 @@
       //            | DAILY_LIMIT_HIT, DAILY_BUDGET_USED                                         |
       //   coins    | TARGET_HIT (TARGET_n_HIT, TARGET_REACHED), TRAIL_PROFIT (TRAIL_MOVED,       | time to book / exit as
       //            | STOP_TRAILED), PLAN_EXIT_NEAR, PLAN_EXIT_REACHED                           | planned
-      //   chime    | a NEW idea / ACTIVATED entry waiting for approval (stock and F&O)          | a decision is waiting
+      //   chime    | a NEW idea / ACTIVATED entry waiting for approval (stock and F&O); an       | a decision is waiting /
+      //            | APPROACHING notice (staged row nearing its level, user 9 Oct 2026)         | check this row now
       //   (others) | TARGET_APPROACHING rise, QUOTE_STALE consider; INFO events stay silent     |
       // Several sounds inside COALESCE_MS: a lower or equal priority one is skipped (siren > coins > chime); a higher one
       // still plays at once (a siren is never delayed). This limits noise, never an alert: every visual stays.
@@ -55,6 +61,9 @@
       TRAIL_PROFIT:       {severity: 'good',     sound: 'coins',    banner: false, hold: false, label: 'Trailing stop moved: profit protected (your plan)'},
       POSITION_ADDED:     {severity: 'info',     sound: null,       banner: false, hold: false, label: 'Position added (more quantity)'},
       USER_STOP_MOVED:    {severity: 'info',     sound: null,       banner: false, hold: false, label: 'You moved your stop'},
+      // 9 Oct 2026 (user): a staged row nearing its trigger (ideas.yaml entry_timing.approaching ON): row flash + one chime
+      // (never the siren: the siren is for money at risk on a held / approved trade). Not approvable, no banner.
+      APPROACHING:        {severity: 'good',     sound: 'chime',    banner: false, hold: false, label: 'Approaching its level: check this row (not an entry)'},
     },
     // server alert type -> effect event (types come from alerts.yaml tiers and early_exit.yaml)
     alert_types: {
@@ -205,7 +214,9 @@
     tick:     [[1320, 0, .05, 'square']],
     // 8 Oct 2026 (user): siren = rising/falling two-tone ~1.5 s (5th value: glide target Hz); coins = short bright clinks;
     // chime = two soft notes
-    siren:    [[620, 0, .36, 'sawtooth', 960], [960, .37, .36, 'sawtooth', 620], [620, .74, .36, 'sawtooth', 960], [960, 1.11, .36, 'sawtooth', 620]],
+    // 9 Oct 2026 (user): the siren is a bit longer (~2.2 s, six sweeps); a CRITICAL event plays it twice (loud.critical_siren_times)
+    siren:    [[620, 0, .36, 'sawtooth', 960], [960, .37, .36, 'sawtooth', 620], [620, .74, .36, 'sawtooth', 960], [960, 1.11, .36, 'sawtooth', 620],
+               [620, 1.48, .36, 'sawtooth', 960], [960, 1.85, .36, 'sawtooth', 620]],
     coins:    [[2093, 0, .07, 'triangle'], [2637, .09, .07, 'triangle'], [2349, .2, .07, 'triangle'], [3136, .3, .09, 'triangle'], [2637, .45, .12, 'triangle']],
     chime:    [[659, 0, .3, 'sine'], [880, .32, .45, 'sine']],
   };
@@ -228,6 +239,19 @@
       && /_IDEA$/.test(String(i.category || '')) && IDEA_ENTRY.test(String((i.payload && i.payload.event_type) || i.event_type || 'IDEA'))
       && !(i.risk_gate && i.risk_gate.verdict === 'BLOCK'))
       .map(i => String(i.event_id));
+    state.seen = state.seen || new Set();
+    const fresh = state.primed ? ids.filter(id => !state.seen.has(id)) : [];
+    ids.forEach(id => state.seen.add(id));
+    state.primed = true;
+    return fresh;
+  }
+  // 9 Oct 2026 (user): APPROACHING notices (monitor.queue.items, event_type APPROACHING; never approvable). Same priming
+  // rule as newIdeaIds (a reload never chimes); once per notice; TEST rows and lapsed / closed rows never count. Pure.
+  const APPROACH_DONE = /^(LAPSED|EXPIRED|REJECTED|DISMISSED|CLOSED|WITHDRAWN|VOID)/;
+  const approachType = i => String((i && i.payload && i.payload.event_type) || (i && i.event_type) || '').toUpperCase();
+  function approachingIds(items, state) {
+    const ids = (Array.isArray(items) ? items : []).filter(i => i && i.event_id && !i.test && approachType(i) === 'APPROACHING'
+      && !APPROACH_DONE.test(String(i.status || ''))).map(i => String(i.event_id));
     state.seen = state.seen || new Set();
     const fresh = state.primed ? ids.filter(id => !state.seen.has(id)) : [];
     ids.forEach(id => state.seen.add(id));
@@ -372,20 +396,57 @@
       stop() { stopped = true; if (!adopted) remove(prefix + self.id); owner = false; },
     };
   }
-  // WebAudio tone player shared by the desk and the Athena shell. ac: a running AudioContext; volume 0..1. Returns played.
-  function synth(ac, name, volume) {
+  // 9 Oct 2026: one output bus per AudioContext: master gain -> limiter (DynamicsCompressor, hard knee, ratio 20) -> speakers,
+  // so louder voices that overlap are held under full scale instead of clipping. No compressor (old browser): the master
+  // gain is lowered to 0.5 so the sum of two voices still stays under 1.
+  function outputBus(ac, cfg = CONFIG) {
+    if (ac.__mmBus) return ac.__mmBus;
+    const L = cfg.loud || DEFAULT_CONFIG.loud, master = ac.createGain();
+    let limiter = null;
+    if (typeof ac.createDynamicsCompressor === 'function') {
+      limiter = ac.createDynamicsCompressor();
+      const set = (p, v) => { if (limiter[p] && typeof limiter[p] === 'object') limiter[p].value = v; };
+      set('threshold', L.limiter.threshold_db); set('knee', L.limiter.knee_db); set('ratio', L.limiter.ratio);
+      set('attack', L.limiter.attack_s); set('release', L.limiter.release_s);
+      master.gain.value = L.master_gain; master.connect(limiter); limiter.connect(ac.destination);
+    } else { master.gain.value = Math.min(L.master_gain, 0.5); master.connect(ac.destination); }
+    ac.__mmBus = {master, limiter};
+    return ac.__mmBus;
+  }
+  // Seconds one play of a tone lasts (for back-to-back repeats). Pure.
+  const toneLength = name => Math.max(0, ...(TONES[name] || []).map(([, at, dur]) => at + dur));
+  // How many times an effect's sound plays back to back: the CRITICAL siren twice (loud.critical_siren_times), else once. Pure.
+  const soundTimes = (eff, cfg = CONFIG) => (eff && eff.sound === 'siren' && eff.severity === 'critical' ? Math.max(1, Number((cfg.loud || {}).critical_siren_times) || 1) : 1);
+  // WebAudio tone player shared by the desk and the Athena shell. ac: a running AudioContext; volume 0..1; times: back-to-back
+  // plays (CRITICAL siren 2). Every voice goes through outputBus (limiter). Returns played.
+  function synth(ac, name, volume, times = 1) {
     if (!ac || ac.state !== 'running' || !TONES[name]) return false;
-    const vol = Math.max(0, Math.min(1, Number(volume) || 0)) * 0.22, t0 = ac.currentTime + 0.01;
-    for (const [freq, at, dur, wave, glide] of TONES[name]) {
-      const osc = ac.createOscillator(), g = ac.createGain();
-      osc.type = wave; osc.frequency.value = freq; osc.connect(g); g.connect(ac.destination);
-      if (glide && osc.frequency.linearRampToValueAtTime) { osc.frequency.setValueAtTime(freq, t0 + at); osc.frequency.linearRampToValueAtTime(glide, t0 + at + dur); }   // siren sweep
-      g.gain.setValueAtTime(0, t0 + at); g.gain.linearRampToValueAtTime(vol, t0 + at + 0.015); g.gain.linearRampToValueAtTime(0, t0 + at + dur);
-      osc.start(t0 + at); osc.stop(t0 + at + dur + 0.03);
+    const L = CONFIG.loud || DEFAULT_CONFIG.loud, level = (L.levels && (L.levels[name] ?? L.levels.other)) || 0.5;
+    const vol = Math.max(0, Math.min(1, Number(volume) || 0)) * level, bus = outputBus(ac), t00 = ac.currentTime + 0.01;
+    const n = Math.max(1, Math.min(3, Math.floor(Number(times) || 1))), step = toneLength(name) + (Number(L.repeat_gap_s) || 0.25);
+    for (let k = 0; k < n; k++) {
+      const t0 = t00 + k * step;
+      for (const [freq, at, dur, wave, glide] of TONES[name]) {
+        const osc = ac.createOscillator(), g = ac.createGain();
+        osc.type = wave; osc.frequency.value = freq; osc.connect(g); g.connect(bus.master);
+        if (glide && osc.frequency.linearRampToValueAtTime) { osc.frequency.setValueAtTime(freq, t0 + at); osc.frequency.linearRampToValueAtTime(glide, t0 + at + dur); }   // siren sweep
+        g.gain.setValueAtTime(0, t0 + at); g.gain.linearRampToValueAtTime(vol, t0 + at + 0.015); g.gain.linearRampToValueAtTime(0, t0 + at + dur);
+        osc.start(t0 + at); osc.stop(t0 + at + dur + 0.03);
+      }
     }
     return true;
   }
-  const api = {CONFIG, DEFAULT_CONFIG, TONES, classify, plan, flashTiming, soundBudget, isLong, istDayOf, bannerTone, marketOpenFor,
+  // Sound test (9 Oct): the louder versions in order, spaced so they never overlap: the CRITICAL siren (twice), coins, chime.
+  function soundTestPlan(cfg = CONFIG) {
+    let at = 0;
+    return SOUND_TEST.map(n => {
+      const times = n === 'siren' ? Math.max(1, Number((cfg.loud || {}).critical_siren_times) || 1) : 1;
+      const row = {name: n, times, at_ms: Math.round(at * 1000)};
+      at += times * (toneLength(n) + 0.25) + 0.5;
+      return row;
+    });
+  }
+  const api = {approachingIds, outputBus, toneLength, soundTimes, soundTestPlan, CONFIG, DEFAULT_CONFIG, TONES, classify, plan, flashTiming, soundBudget, isLong, istDayOf, bannerTone, marketOpenFor,
     SOUND_PRIORITY, COALESCE_MS, SOUND_TEST, coalesce, newIdeaIds, chimeAllowed, istHHMM, ideaSubject, rankOf, newIdeaSound, ideaSoundNote,
     OWNER_PREFIX, OWNER_STALE_MS, OWNER_BEAT_MS, OWNER_GRACE_MS, DESK_STALE_MS, electSoundOwner, deskMayPlay, createSoundOwner, synth};
   if (typeof module === 'object' && module.exports) { module.exports = api; return; }
@@ -396,9 +457,14 @@
   const el = (tag, cls, text) => { const n = document.createElement(tag); if (cls) n.className = cls; if (text !== undefined) n.textContent = text; return n; };
   const load = (kind, key) => { try { return JSON.parse(root[kind].getItem(key) || 'null'); } catch { return null; } };
   const save = (kind, key, value) => { try { root[kind].setItem(key, JSON.stringify(value)); } catch { /* UI preference only */ } };
-  const prefs = {muted: false, volume: CONFIG.sound.default_volume, ...(load('localStorage', 'mia-fx-prefs') || {})};
+  // 9 Oct 2026: default volume 100 % (loud.default_volume). A saved volume equal to the OLD default (0.7, never moved by the
+  // user) is raised once to the new default; any volume the user chose is kept, mute is kept.
+  const LOUD_DEFAULT = Number((CONFIG.loud || {}).default_volume) || 1;
+  const savedPrefs = load('localStorage', 'mia-fx-prefs') || {};
+  const prefs = {muted: false, volume: LOUD_DEFAULT, ...savedPrefs};
+  if (savedPrefs.v !== 2 && Number(savedPrefs.volume) === Number(CONFIG.sound.default_volume)) prefs.volume = LOUD_DEFAULT;
   prefs.muted = prefs.muted === true;
-  prefs.volume = Number.isFinite(Number(prefs.volume)) ? Math.min(1, Math.max(0, Number(prefs.volume))) : CONFIG.sound.default_volume;
+  prefs.volume = Number.isFinite(Number(prefs.volume)) ? Math.min(1, Math.max(0, Number(prefs.volume))) : LOUD_DEFAULT;
   const fired = new Set(load('sessionStorage', 'mia-fx-fired') || []);
   const localAcks = new Set(load('sessionStorage', 'mia-fx-acked') || []);
   const persistFired = () => save('sessionStorage', 'mia-fx-fired', [...fired].slice(-500));
@@ -421,7 +487,7 @@
     if (audio.state !== 'running' && audio.resume) { try { const p = audio.resume(); if (p && p.catch) p.catch(() => {}); } catch { /* needs a gesture */ } }
     return audio;
   }
-  const play = (name, gain = 1) => synth(audio, name, prefs.volume * gain);
+  const play = (name, gain = 1, times = 1) => synth(audio, name, prefs.volume * gain, times);
 
   // T-394.3 sound ownership (browser). Framed by Athena: the parent shell sends {mm: 'sound-owner'} verdicts and this desk
   // adopts the parent tab's id for the own-origin election; it says hello (and its mute / volume, so the shell obeys the
@@ -458,7 +524,7 @@
   root.addEventListener('pagehide', () => owner.leave());
   owner.beat(); hello(false);
   let ownerBeatAt = Date.now(), helloAt = Date.now();
-  const budget = {}, coalesceState = {}, ideaState = {};
+  const budget = {}, coalesceState = {}, ideaState = {}, approachState = {};
   let dayPolicy = null;   // GET /desk/day-policy (new-idea sound policy, ranked shortlist, calendar); null until loaded
   // 8 Oct 2026 (user): a new idea waiting for approval chimes once (alert load control and mute obeyed; never repeats)
   // 8 Oct 2026 (user decision): only top-ranked new ideas, and none after new_idea_sound_until (newIdeaSound above).
@@ -480,7 +546,7 @@
     if (soundOwner() !== true) return false;   // T-394.3: exactly one tab or frame sounds
     if (!soundBudget(budget, Date.now(), eff.severity, eff.dedupe)) return false;
     if (!repeat && !coalesce(coalesceState, Date.now(), eff.sound, coalesceMs())) return false;
-    const ok = play(eff.sound);
+    const ok = play(eff.sound, 1, soundTimes(eff));   // 9 Oct: the CRITICAL siren plays twice back to back
     if (ok && eff.severity === 'critical') { const g = root.MIA_SOUND_GATE = root.MIA_SOUND_GATE || {last: 0, gap: null}; g.last = Date.now(); }
     return ok;
   }
@@ -514,9 +580,39 @@
       } else rec.eff = {...eff, sound: rec.eff.sound, repeat: rec.eff.repeat, isNew: rec.eff.isNew};
     }
     // a derived condition that no longer holds clears its own effect; a server alert clears on acknowledge or age
-    for (const [id, rec] of live) if (!seen.has(id) && rec.eff.source !== 'alert') live.delete(id);
+    for (const [id, rec] of live) {
+      if (rec.eff.source === 'approach') { if (Date.now() - rec.startedAt > CONFIG.transient_hold_seconds * 1000) live.delete(id); continue; }   // 9 Oct: the highlight fades
+      if (!seen.has(id) && rec.eff.source !== 'alert') live.delete(id);
+    }
     ideaChime();
+    approachFx();
     paint();
+  }
+  // 9 Oct 2026 (user): APPROACHING notices flash their row (desk v2 'appr:<idea_id>' rows, desk-watch rows and old-desk queue
+  // rows) and play ONE chime per batch: mute / volume 0, the opening quiet window, flood mode, the new-idea sound policy
+  // (14:45 IST rule, top-ranked / off), the non-critical rate cap and the coalescing window all apply. Never the siren.
+  function approachFx() {
+    // every queue list: an APPROACHING notice is never approvable, so the risk gate may list it under blocked / watch
+    const q = (monitor && monitor.queue) || {};
+    const items = ['items', 'blocked', 'watch', 'held'].flatMap(k => (Array.isArray(q[k]) ? q[k] : []));
+    const fresh = approachingIds(items, approachState);
+    if (!fresh.length) return false;
+    const byId = new Map(items.map(i => [String(i && i.event_id), i])), now = Date.now(), timing = flashTiming(CONFIG, flooding());
+    const quiet = inQuiet();
+    for (const id of fresh) {
+      const it = byId.get(id) || {}, p = it.payload || {}, sym = str(p.symbol || it.symbol);
+      const visual = quiet ? 'static' : reduced() ? 'static' : 'flash';   // the opening quiet window: highlight only
+      const eff = {id: `appr:${id}`, event: 'APPROACHING', severity: 'good', symbol: sym, source: 'approach', positionId: '', tradingsymbol: '',
+        ideaId: str(p.idea_id || it.idea_id), eventId: id, label: CONFIG.events.APPROACHING.label, text: `${sym}: ${CONFIG.events.APPROACHING.label}`,
+        banner: false, hold: false, visual, sound: null, repeat: null, period_ms: timing.period_ms, count: timing.count, dedupe: `${id}|APPROACHING`, why: [], isNew: true};
+      live.set(eff.id, {eff, startedAt: now, flashUntil: visual === 'flash' ? now + timing.count * timing.period_ms : 0, plays: 0, nextRepeat: 0});
+    }
+    const loud = fresh.filter(id => newIdeaSound(byId.get(id), dayPolicy, now).sound);
+    if (!loud.length || !chimeAllowed(context()) || !soundReady()) return false;
+    if (soundOwner() !== true) return false;   // T-394.3: exactly one tab or frame sounds
+    if (!soundBudget(budget, now, 'warn', 'APPROACHING')) return false;
+    if (!coalesce(coalesceState, now, 'chime', coalesceMs())) return false;
+    return play('chime');
   }
 
   // DOM decoration: classes on existing elements, applied idempotently (rows are never re-rendered or reordered; the row
@@ -527,6 +623,10 @@
     const out = [];
     if (eff.positionId) document.querySelectorAll(`tr.mon-row[data-key="${esc(eff.positionId)}"]`).forEach(n => out.push(n));
     if (eff.source === 'alert') document.querySelectorAll(`.alert-row[data-group-id="${esc(eff.id)}"]`).forEach(n => out.push(n));
+    if (eff.source === 'approach') {   // 9 Oct: the desk v2 watch row, the desk-watch list row and the old queue row of the notice
+      if (eff.ideaId) document.querySelectorAll(`.dv-row[data-key="appr:${esc(eff.ideaId)}"], .dw-row[data-idea="${esc(eff.ideaId)}"]`).forEach(n => out.push(n));
+      document.querySelectorAll(`.queue-row[data-key="${esc(eff.eventId)}"]`).forEach(n => out.push(n));
+    }
     return out;
   }
   function clearRow(n) {
@@ -632,7 +732,7 @@
   const chip = el('button', 'fx-enable', 'Enable sound'); chip.type = 'button'; chip.setAttribute('aria-label', 'Enable sound'); chip.title = 'Browsers need one click before a page may play sound';
   const mute = el('button', 'fx-mute'); mute.type = 'button';
   const vol = el('input', 'fx-volume'); vol.type = 'range'; vol.min = '0'; vol.max = '100'; vol.step = '5'; vol.setAttribute('aria-label', 'Alert volume');
-  const test = el('button', 'fx-test', 'Sound test'); test.type = 'button'; test.title = 'Plays the siren (stop), coins (target / book profit) and new-idea chime once at the current volume';
+  const test = el('button', 'fx-test', 'Sound test'); test.type = 'button'; test.title = 'Plays the loud versions at the current volume: the CRITICAL siren (twice, stop), coins (target / book profit) and the chime (new idea / approaching)';
   ctl.append(chip, mute, vol, test);
   function syncCtl() {
     chip.hidden = soundReady();
@@ -642,7 +742,7 @@
     if (document.activeElement !== vol) vol.value = String(Math.round(prefs.volume * 100));
     ctl.dataset.muted = String(prefs.muted);
   }
-  const savePrefs = () => save('localStorage', 'mia-fx-prefs', {muted: prefs.muted, volume: prefs.volume});
+  const savePrefs = () => save('localStorage', 'mia-fx-prefs', {muted: prefs.muted, volume: prefs.volume, v: 2});
   mute.addEventListener('click', () => { prefs.muted = !prefs.muted; savePrefs(); syncCtl(); });
   vol.addEventListener('input', () => { prefs.volume = Number(vol.value) / 100; savePrefs(); });
   async function enable() {
@@ -653,7 +753,8 @@
   chip.addEventListener('click', enable);
   test.addEventListener('click', async () => {
     await enable();
-    SOUND_TEST.forEach((n, i) => setTimeout(() => play(n), i * 2000));   // the test plays each once (not coalesced)
+    const at = soundTestPlan();   // 9 Oct: the louder versions, never overlapping (not coalesced)
+    SOUND_TEST.forEach((n, i) => setTimeout(() => play(n, 1, at[i].times), at[i].at_ms));
   });
   // the first gesture anywhere on the page unlocks audio (browser autoplay policy)
   const unlock = () => {

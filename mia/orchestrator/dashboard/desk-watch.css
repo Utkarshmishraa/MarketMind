@@ -1,0 +1,49 @@
+/* Desk watch (user 9 Oct 2026): the NIFTY bias chip in the desk header row and the morning watchlist panel. Loaded by
+   desk-watch.js. Presentation only. Fixed heights so polling never shifts the desk (CLS 0): the chip is one 24 px line in
+   the 26 px header row; the panel has one fixed height while shown and its rows scroll inside. */
+.dw-slot { position: relative; display: inline-flex; align-items: center; gap: 4px; flex: 0 1 auto; min-width: 0; max-width: 52%; height: 26px; }
+.dw-slot:empty { display: none; }
+.dw-chip { display: inline-flex; align-items: center; min-width: 0; max-width: 100%; height: 24px; padding: 0 9px; border-radius: 999px; cursor: pointer;
+  border: 1px solid var(--dv-line, #2b3340); background: var(--dv-s2, #1b212a); color: var(--dv-tx, #e7eaef); font-size: 12px; white-space: nowrap; overflow: hidden; }
+.dw-chiptext, .dw-chipchecks { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.dw-chiptext { font-weight: 600; flex: 0 1 auto; min-width: 0; }
+.dw-chipchecks { color: var(--dv-mu, #a9b2bf); flex: 0 1 auto; min-width: 0; margin-left: 5px; }
+.dw-chip[data-tone="up"] { border-color: #2f6b55; } .dw-chip[data-tone="up"] .dw-chiptext { color: var(--dv-up, #7fd8b4); }
+.dw-chip[data-tone="down"] { border-color: #7a3c36; } .dw-chip[data-tone="down"] .dw-chiptext { color: var(--dv-down, #ff9e8f); }
+.dw-chip[data-tone="warn"] .dw-chiptext { color: var(--dv-act, #f2b544); }
+.dw-chip[data-tone="mute"] .dw-chiptext { color: var(--dv-dim, #8f99a8); }
+.dw-why { flex: none; height: 22px; padding: 0 6px; border: 1px solid var(--dv-line, #2b3340); border-radius: 6px; background: transparent; color: var(--dv-mu, #a9b2bf); font-size: 11.5px; cursor: pointer; }
+.dw-pop { position: absolute; top: 28px; left: 0; z-index: 40; width: min(560px, 92vw); max-height: 70vh; overflow: auto; padding: 10px 12px;
+  background: var(--dv-s1, #151a21); border: 1px solid var(--dv-line, #2b3340); border-radius: 8px; box-shadow: 0 8px 24px rgba(0, 0, 0, .45); font-size: 12.5px; color: var(--dv-tx, #e7eaef); }
+.dw-pop[hidden] { display: none; }
+.dw-pop h4 { margin: 0 0 4px; font-size: 13px; } .dw-pop h5 { margin: 8px 0 2px; font-size: 12px; color: var(--dv-mu, #a9b2bf); }
+.dw-sub, .dw-label, .dw-whytext { margin: 3px 0; color: var(--dv-mu, #a9b2bf); font-size: 12px; }
+.dw-contract { margin-top: 6px; padding: 6px 8px; border: 1px solid var(--dv-line, #2b3340); border-radius: 6px; }
+.dw-contract.is-unverified { opacity: .62; border-style: dashed; }
+.dw-contract.is-unverified .dw-cline { color: var(--dv-dim, #8f99a8); }
+.dw-cline { margin: 0; font-weight: 600; } .dw-risk { margin: 3px 0; }
+.dw-kv { display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: 2px 10px; margin: 0; }
+.dw-kv dt { color: var(--dv-mu, #a9b2bf); white-space: nowrap; } .dw-kv dd { margin: 0; }
+.dw-kv dd[data-tone="up"] { color: var(--dv-up, #7fd8b4); } .dw-kv dd[data-tone="down"] { color: var(--dv-down, #ff9e8f); } .dw-kv dd[data-tone="mute"] { color: var(--dv-dim, #8f99a8); }
+/* panel: one fixed height while shown (rows scroll inside), 30 px when collapsed */
+.dw-panel { flex: none; height: 148px; margin: 4px 8px 0; background: var(--dv-s1, #151a21); border: 1px solid var(--dv-line, #2b3340); border-radius: 8px;
+  display: flex; flex-direction: column; overflow: hidden; font-size: 12.5px; }
+.dw-panel[hidden] { display: none; }
+.dw-panel.is-collapsed { height: 30px; }
+.dw-head { display: flex; align-items: center; gap: 8px; height: 28px; flex: none; padding: 0 8px; border-bottom: 1px solid var(--dv-line, #2b3340); white-space: nowrap; overflow: hidden; }
+.dw-collapse { border: 0; background: transparent; color: var(--dv-mu, #a9b2bf); cursor: pointer; width: 20px; }
+.dw-count { color: var(--dv-mu, #a9b2bf); } .dw-note { color: var(--dv-dim, #8f99a8); overflow: hidden; text-overflow: ellipsis; min-width: 0; }
+.dw-rows { flex: 1 1 auto; overflow-y: auto; min-height: 0; }
+.dw-empty { margin: 8px 10px; color: var(--dv-dim, #8f99a8); }
+.dw-row { height: 58px; box-sizing: border-box; padding: 4px 10px; border-top: 1px solid #1f252e; overflow: hidden; contain: layout paint; }
+.dw-row:first-child { border-top: 0; }
+.dw-row[data-tone="act"] { box-shadow: inset 3px 0 0 var(--dv-act, #f2b544); }
+.dw-row[data-tone="mute"] { opacity: .6; }
+.dw-rtop, .dw-rmid, .dw-instr { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.dw-rtop { display: flex; gap: 8px; align-items: baseline; } .dw-trig { color: var(--dv-mu, #a9b2bf); overflow: hidden; text-overflow: ellipsis; min-width: 0; }
+.dw-stage { font-size: 10.5px; font-weight: 700; letter-spacing: .04em; padding: 0 5px; border-radius: 4px; background: var(--dv-dec-bg, #142738); color: var(--dv-dec, #86c5ff); }
+.dw-rmid { display: flex; gap: 14px; color: var(--dv-mu, #a9b2bf); font-size: 12px; }
+.dw-instr { color: var(--dv-tx, #e7eaef); font-size: 12px; }
+body.desk-v2-phone .dw-slot { max-width: 100%; }
+body.desk-v2-phone .dw-panel:not(.is-collapsed) { height: 190px; }
+@media (prefers-reduced-motion: reduce) { .dw-row { transition: none; } }

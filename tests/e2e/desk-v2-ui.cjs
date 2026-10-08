@@ -55,6 +55,19 @@ const niftyContext = () => ({kind: 'NIFTY_MARKET_CONTEXT', as_of: iso(0.3), info
   insight: {available: true, source_label: 'Insight (computed from Kite data: not an independent source)', as_of: iso(0.5), stale: false, oi_support: {strike: 25000}, oi_resistance: {strike: 25300}, pcr: {value: 1.12, band: 'NEUTRAL'}, max_pain: {strike: 25100}},
   staged_nifty_ideas: [{idea_id: 'i-n1', status: 'ACTIVE', family: 'STAGED_BREAKOUT', side: 'BULLISH', contract: 'SIMULATED NIFTY OCT 25200 CE', carried: false, context: {agreement: 'AGREES', why: 'context bullish, idea bullish'}}],
   label_note: 'Context label only: it never approves, ranks, gates or sounds an idea (U1).', pre_break_notice: null});
+let watchTick = 0;
+const deskWatch = n => ({as_of: iso(0), information_only: true, entry_alerts: false,
+  bias: {state: 'OK', side: 'CALLS', text: 'NIFTY bias: calls side since 10:05', since_ist: '10:05', why: 'Context, not a signal: the staged ideas are the alert source',
+    constants: {confirm_bars: 3, band_atr: 1, bar_minutes: 5, status: 'UNCALIBRATED'}},
+  rule_contract: {available: true, label: 'Rule-based (UNPROVEN), not advice: the staged ideas engine still decides alerts; check the setup before acting',
+    text: "Rule's contract: SIMULATED NIFTY 13 OCT 25100 CE (weekly)", lot_size: 75, premium: {ltp: 118, age_seconds: 2 + (n % 4)},
+    truth: {verified: true, checks: [{name: 'CONTRACT_LISTED', status: 'PASS', detail: 'SIMULATED'}, {name: 'QUOTE_FRESH', status: 'PASS', detail: 'SIMULATED'}]},
+    risk: {available: true, lot_size: 75, risk_per_lot: 2100, stop: 90, r: 0.35},
+    insight: {label: 'Kite-derived (not independent)', items: [{name: 'PCR', status: 'DISAGREES', value: 'PCR 0.67 call-heavy', why: 'disagrees with calls side'}]}},
+  watchlist: {available: true, shown: true, title: 'Watchlist', window: {earliest: '09:45', latest_watch: '14:30', idea_expiry: '15:00'},
+    rows: Array.from({length: 1 + (n % 3)}, (_, i) => ({key: `wl:i-s${i}`, idea_id: `i-s${i}`, stage: 'PENDING', contract: `SIMULATED NIFTY OCT 25${i}00 CE`, symbol: 'NIFTY',
+      trigger_text: `BUY SIMULATED NIFTY OCT 25${i}00 CE above ₹120.00`, distance: {rupees: 3, pct: 2.5, reached: false}, price: {value: 117, age_seconds: 2 + (n % 4), basis: 'option premium (live quote)'},
+      window: {state: 'OPEN', earliest: '09:45', closes: '15:00'}, instruction: 'Check: price is 2.50% (₹3.00) from the trigger and the entry window is open until 15:00 (the idea expires 15:00).'}))}});
 // T-400 server sizing block (risk_budget.idea_sizing field names), SIMULATED figures
 const sizing = {fit: 'FITS', lots_that_fit: 1, lots_that_fit_by_risk: 4, lots_that_fit_by_cash: 43, lots_that_fit_by_capital: 1, binding: ['capital'],
   text: 'Lots that fit: 1 (by risk 4 · by cash 43 · by capital 1). Binding: capital.', loss_per_lot_at_stop: 1300, costs_per_lot: 62.7, slippage_per_lot: 70.2,
@@ -114,6 +127,9 @@ const server = http.createServer((req, res) => {
   if (p === '/api/orchestrator/picks') return json(res, {picks: [1, 2, 3, 4, 5].map(s => ({slot: s, symbol: `SIMSTK${s}`, side: 'BUY', status: 'WATCHING', trigger: {kind: '20D_HIGH', level: 100 + s}, levels: {entry: 101 + s, stop: 95, targets: [110]}, distance_pct: 0.4 * s}))});
   if (p === '/api/orchestrator/observed-signals') return json(res, {family_status: 'UNPROVEN', counts: {total: 2}, signals: [{signal_id: 'o1', symbol: 'NIFTY', side: 'CE', state: 'RUNNING', triggered_at: iso(40), entry: 25150, stop: 25100, targets: [25200]}]});
   if (p === '/api/orchestrator/premarket-plan') return json(res, {session: 'SIMULATED', as_of: iso(300), backdrop: {indices: {NIFTY: {spot: 25184.3}}, regime: {canonical: 'TREND_UP', confidence: 'MODERATE'}, india_vix: {value: 12.84}}, calendar: {fno_ban: []}, checklist: [], risk: {words: '1R = Rs 6,000 (SIMULATED)'}});
+  // 9 Oct 2026: GET /api/orchestrator/desk/watch (desk_watch_router.py shape), SIMULATED; the row count and ages change on
+  // every call so the CLS loop below proves the fixed-height panel never moves the desk
+  if (p === '/api/orchestrator/desk/watch') { watchTick += 1; return json(res, deskWatch(watchTick)); }
   if (p === '/__fixture/niftyctx') { niftyCtx = u.searchParams.get('mode') || 'ok'; return json(res, {niftyCtx}); }
   if (p === '/api/orchestrator/nifty-context') return niftyCtx === 'ok' ? json(res, niftyContext()) : json(res, {detail: 'Not Found'}, 404);
   if (p === '/__fixture/session') { sessionMode = u.searchParams.get('mode') || 'LIVE'; return json(res, {sessionMode}); }
@@ -289,6 +305,21 @@ const server = http.createServer((req, res) => {
       await page.evaluate(async () => { await fetch('/__fixture/niftyctx?mode=ok'); await window.MIA_DESK_POLL.refreshNow('/api/orchestrator/nifty-context'); });
       await page.waitForFunction(() => /Trend up/.test(document.querySelector('.dv-ctxtext')?.textContent || ''));
       assert.equal(requests.filter(r => r.startsWith('/api/orchestrator/nifty-context')).length >= 1, true);
+      // 9 Oct 2026: the stable NIFTY bias chip sits in the same one-line header row; the watchlist panel has a fixed height
+      await page.waitForFunction(() => /calls side since 10:05/.test(document.querySelector('.dw-chiptext')?.textContent || ''));
+      const dw0 = await page.evaluate(() => ({row: Math.round(document.querySelector('.dv-hdrrow').getBoundingClientRect().height),
+        chip: document.querySelector('.dw-chip').textContent, panel: document.querySelector('#dv-watchpanel').hidden ? null : Math.round(document.querySelector('#dv-watchpanel').getBoundingClientRect().height)}));
+      assert.ok(dw0.row <= 26, `${tag}: header row stays one line ${JSON.stringify(dw0)}`);
+      assert.match(dw0.chip, /Checks: 2\/2 pass · Market Insight: 1 disagrees/);
+      assert.ok([30, 148, 190].includes(dw0.panel), `${tag}: fixed watchlist height (collapsed on short screens) ${JSON.stringify(dw0)}`);
+      await page.locator('.dw-chip').click();
+      const pop = await page.locator('.dw-pop').textContent();
+      assert.match(pop, /UNPROVEN.*not advice/); assert.match(pop, /0\.35 R/); assert.match(pop, /Kite-derived \(not independent\)/);
+      await page.locator('.dw-chip').click();
+      assert.equal(await page.locator('.dw-pop').isHidden(), true);
+      if (dw0.panel === 30) await page.locator('.dw-collapse').click();   // open it once (a user action), then check the line
+      assert.match(await page.locator('#dv-watchpanel').textContent(), /Check: price is 2\.50%/);
+      if (dw0.panel === 30) await page.locator('.dw-collapse').click();
       // no chart instance and no candle request before the chart is opened (user 7 Oct)
       assert.deepEqual(requests.filter(r => /^\/api\/.*chart/.test(r) && !/catalogue/.test(r)), [], 'no candle request before the chart is opened');
       assert.equal(await page.evaluate(() => window.MIA_DESK_V2.stats.chartInstances), 0);
@@ -320,7 +351,7 @@ const server = http.createServer((req, res) => {
         const before = await page.locator('.dv-row').evaluateAll(ns => ns.map(n => n.dataset.key).join());
         await page.mouse.move(vp.width - 5, vp.height - 5);
         await page.evaluate(() => { window.__cls = 0; });
-        for (let i = 0; i < 20; i += 1) { await page.evaluate(() => window.MIA_DESK_POLL.refreshNow('/api/orchestrator/monitor?mode=live')); await sleep(60); }
+        for (let i = 0; i < 20; i += 1) { await page.evaluate(() => { window.MIA_DESK_POLL.refreshNow('/api/orchestrator/monitor?mode=live'); window.MIA_DESK_POLL.refreshNow('/api/orchestrator/desk/watch'); }); await sleep(60); }
         await sleep(300);
         const cls = await page.evaluate(() => window.__cls);
         assert.equal(await page.locator('.dv-row').evaluateAll(ns => ns.map(n => n.dataset.key).join()), before, 'rows keep their order across polls');

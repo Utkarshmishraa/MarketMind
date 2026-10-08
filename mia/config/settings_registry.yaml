@@ -680,12 +680,15 @@ settings:
       within_atr: 0.15
       hold_minutes: 3
     approaching:
-      enabled: false
+      enabled: true
       within_atr: 0.25
       volume_window_minutes: 5
       volume_ratio: 1.5
   label: Entry timing variants
-  meaning: Replay experiments (retest entry, approaching notice). Default off.
+  meaning: Replay experiments (retest entry, approaching notice). Retest is off. The APPROACHING notice is ON since 9 Oct
+    2026 (user decision for the live demo) - a staged row nearing its previous-day level flashes on the desk and plays the
+    chime once (coalesced; mute, the opening quiet window and the 14:45 new-idea rule obeyed; never the siren). It is a
+    notice only and never approvable.
   unit: block
   range: enabled flags
   risk_class: TRADING_RULE
@@ -3805,6 +3808,37 @@ settings:
   enforcement: ADVISORY
   decided_by: USER
   how_to_change: The value itself is set from the "Alerts/day" menu in the Orchestrator header; the bounds are changed by your developer or assistant.
+- id: alerts.desk_watch
+  group: alerts
+  source:
+    kind: yaml
+    file: mia/config/alerts.yaml
+    path: desk_watch
+  default:
+    nifty_bias:
+      confirm_bars: 3
+      band_atr: 1.0
+      bar_minutes: 5
+    rule_contract:
+      confirm_bars: 3
+    watchlist:
+      show_from: '08:00'
+      max_rows: 12
+  label: Desk NIFTY bias and morning watchlist
+  meaning: The desk header shows a stable NIFTY bias (calls side / puts side / no clear side) from the NIFTY context
+    direction; it changes only when the new side is read on confirm_bars closed 5-minute buckets and the close moved
+    band_atr x ATR(5m, 14) beyond where the shown side was set. The staged rule's contract for that side changes only when
+    the chooser names another strike on rule_contract.confirm_bars buckets. The watchlist lists today's staged rows from
+    show_from until ideas.yaml staged.idea_expiry with a plain "Check ..." line. Context, not a signal; nothing is gated.
+  unit: block
+  range: whole numbers >= 1; band_atr >= 0; show_from HH:MM IST
+  risk_class: DISPLAY
+  status: UNCALIBRATED
+  enforcement: ADVISORY
+  decided_by: USER
+  how_to_change: 'Changes are checked and logged: ask your developer or assistant to make the change.'
+  note: User request 9 Oct 2026 (live client demo). 3 bars = 15 min = ideas.yaml staged.watch_hold_minutes; 1.0 ATR(5m) =
+    one bar's average true range (Wilder). Both UNCALIBRATED; replay before trusting them.
 - id: alerts.new_idea_sound
   group: alerts
   source:
