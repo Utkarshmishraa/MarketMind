@@ -50,28 +50,21 @@ class OrdersResponse(BaseModel):
 
 
 class PortfolioRow(BaseModel):
-    id: str
-    instrument: str
-    rank: float
-    signal: str
-    confidence: float
-    risk: str
-    financialImpact: str
-
-
-class PortfolioSummary(BaseModel):
-    bias: str
-    tracked: int
-    buy: int
-    sell: int
-    hold: int
+    symbol: str
+    quantity: float | None = None
+    avgPrice: float | None = None
+    ltp: float | None = None
+    pnl: float | None = None
+    dataComplete: bool = False
 
 
 class PortfolioResponse(BaseModel):
-    summary: PortfolioSummary
-    signalDistribution: Dict[str, int]
+    """T-436: holdings from the last Kite sync (status OK / EMPTY / UNAVAILABLE with reason), never news."""
+    status: str
+    reason: str | None = None
+    source: str | None = None
     positions: List[PortfolioRow]
-    fetchedAt: str | None
+    fetchedAt: str | None = None
 
 
 class AuditStory(BaseModel):

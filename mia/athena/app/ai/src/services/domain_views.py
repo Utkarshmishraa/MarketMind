@@ -83,48 +83,40 @@ def get_orders_view() -> dict:
 
 
 def get_portfolio_view() -> dict:
-    payload = list_news(
-        region="IN",
-        large_only=True,
-        include_us_macro=True,
-        min_sources=2,
-        offset=0,
-        limit=80,
-        force=False,
-    )
-    items = payload.get("items", [])
-    ranked = sorted(items, key=lambda x: finite_or(x.get("rankScore"), 0), reverse=True)
-    top = ranked[:20]
-    dist = Counter((i.get("signal") or "HOLD") for i in ranked)
+    """T-436 (02 FT-15/FT-49): the portfolio view is your Kite holdings from the last sync, never news headlines.
+    No holdings snapshot (or an unreadable one) is UNAVAILABLE with the reason; no bias or signal is derived here."""
+    import json
+    from src.services import portfolio_service
 
-    bias_score = sum(1 if i.get("signal") == "BUY" else -1 if i.get("signal") == "SELL" else 0 for i in ranked)
-    bias = "Bullish" if bias_score >= 0 else "Defensive"
-
+    path = portfolio_service._snapshot_path(portfolio_service.PRIMARY_PORTFOLIO_ID)
+    if not path.exists():
+        return {"status": "UNAVAILABLE", "reason": "no holdings synced from Kite yet", "source": None,
+                "positions": [], "fetchedAt": None}
+    try:
+        payload = json.loads(path.read_text(encoding="utf-8"))
+    except Exception as exc:
+        return {"status": "UNAVAILABLE", "reason": f"holdings snapshot unreadable: {type(exc).__name__}",
+                "source": None, "positions": [], "fetchedAt": None}
+    holdings = payload.get("holdings", []) if isinstance(payload, dict) else payload
     rows = []
-    for item in top:
-        rows.append(
-            {
-                "id": item.get("id"),
-                "instrument": item.get("title", item.get("id", "")),
-                "rank": round(finite_or(item.get("rankScore"), 0), 1),
-                "signal": item.get("signal", "HOLD"),
-                "confidence": round(finite_or(item.get("confidence"), 0), 2),
-                "risk": "high" if item.get("signal") == "SELL" else "moderate",
-                "financialImpact": f"Signal={item.get('signal', 'HOLD')}, rank={round(finite_or(item.get('rankScore'), 0), 1)}",
-            }
-        )
-
+    for item in holdings if isinstance(holdings, list) else []:
+        if not isinstance(item, dict):
+            continue
+        rows.append({
+            "symbol": str(item.get("symbol") or item.get("tradingsymbol") or "UNKNOWN"),
+            "quantity": item.get("quantity"),
+            "avgPrice": item.get("avgPrice"),
+            "ltp": item.get("ltp"),
+            "pnl": item.get("pnl"),
+            "dataComplete": bool(item.get("dataComplete", False)),   # unknown completeness is not complete
+        })
+    meta = payload if isinstance(payload, dict) else {}
     return {
-        "summary": {
-            "bias": bias,
-            "tracked": len(ranked),
-            "buy": dist.get("BUY", 0),
-            "sell": dist.get("SELL", 0),
-            "hold": dist.get("HOLD", 0),
-        },
-        "signalDistribution": dict(dist),
+        "status": "OK" if rows else "EMPTY",
+        "reason": None if rows else "the holdings snapshot has no rows",
+        "source": str(meta.get("broker") or "snapshot"),
         "positions": rows,
-        "fetchedAt": payload.get("fetchedAt"),
+        "fetchedAt": meta.get("syncedAt"),
     }
 
 

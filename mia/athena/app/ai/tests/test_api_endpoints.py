@@ -336,20 +336,12 @@ def test_domain_endpoints_contracts(monkeypatch):
     monkeypatch.setattr(
         news_controller,
         "get_portfolio_view",
-        lambda: {
-            "summary": {"bias": "Bullish", "tracked": 1, "buy": 1, "sell": 0, "hold": 0},
-            "signalDistribution": {"BUY": 1},
-            "positions": [
-                {
-                    "id": "p1",
-                    "instrument": "Sample",
-                    "rank": 90.0,
-                    "signal": "BUY",
-                    "confidence": 0.82,
-                    "risk": "moderate",
-                    "financialImpact": "Signal=BUY",
-                }
-            ],
+        lambda: {   # T-436: holdings from the Kite snapshot, never news rows with a bias
+            "status": "OK",
+            "reason": None,
+            "source": "zerodha",
+            "positions": [{"symbol": "INFY", "quantity": 1, "avgPrice": 1500.0, "ltp": 1510.0, "pnl": 10.0,
+                           "dataComplete": True}],
             "fetchedAt": "2026-07-01T00:00:00+00:00",
         },
     )

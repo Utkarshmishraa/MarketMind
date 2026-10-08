@@ -24,18 +24,19 @@ history. MIA's **Development** page reads this file.
 **Board cleanup 9 Oct 2026:** DONE (user-accepted 8 Oct) and SUPERSEDED rows moved verbatim to `docs/board-archive/2026-10.md` under "9 Oct 2026 cleanup"; statuses re-checked against git; built rows marked IN REVIEW with their commits; Codex tickets T-425..T-430 added.
 
 <!-- status:start -->
-**Status at a glance** — generated 09 Oct 2026 03:40 IST (after `250429b`) by `python scripts/board_summary.py`; do not edit by hand.
+**Status at a glance** — generated 09 Oct 2026 03:55 IST (after `5fc2eb1`) by `python scripts/board_summary.py`; do not edit by hand.
 
 | Owner | IN PROGRESS | IN REVIEW | BLOCKED | TODO | DONE |
 |---|---|---|---|---|---|
 | Claude |  | 5 | 3 | 20 |  |
-| Codex |  |  |  | 76 |  |
+| Claude (taken from Codex 9 Oct) |  | 1 |  |  |  |
+| Codex |  |  |  | 75 |  |
 | User |  |  |  | 3 |  |
-| **All (107)** | **0** | **5** | **3** | **99** | **0** |
+| **All (107)** | **0** | **6** | **3** | **98** | **0** |
 
 **In Progress:** none
 
-**In Review:** T-431 (Claude), T-432 (Claude), T-433 (Claude), T-434 (Claude), T-435 (Claude)
+**In Review:** T-431 (Claude), T-432 (Claude), T-433 (Claude), T-434 (Claude), T-435 (Claude), T-436 (Claude (taken from Codex 9 Oct))
 
 **Blocked:** T-294 (Claude), T-298 (Claude), T-211 (Claude)
 <!-- status:end -->
@@ -88,7 +89,7 @@ Test command shorthands (copy exactly): **PYT** `wsl.exe -d Ubuntu-22.04 -- bash
 | T-433 | K4 part (in this build): a paper idea whose bar opens through the stop books STOP at the bar open, not at the stop price (ML Q-008, 11a F4-5; `orchestrator/ideas/lifecycle.py:143,259`); outcomes labelled accordingly. The equity live-quote check stays in T-501 | Claude | Claude review agent | IN REVIEW (9 Oct, 9d48fd7: stop_fill = worse of stop and bar open for equity, option and trailing stops; targets at target; test_stop_gap_fill.py) | Gap-through fixture books the exit at the open for equity and option steps; scoreboard tests updated |
 | T-434 | Loopback guards by hostname, not text prefix (in this build): `option_guide_router.py`, `risk_budget_router.py` (14-safety SSRF: `localhost.evil.com` passed) and the missing loopback check in `picks.py:740`, `market_context.py:348`, `card_risk.py:31` (ML R-010) | Claude | Claude review agent | IN REVIEW (9 Oct, 9d48fd7: all five sites plus personal_closed/personal_prices routers use orchestrator.loopback_url; tests in test_loopback_guard_parsing.py) | `http://localhost.evil.com`, `http://127.0.0.1.nip.io`, `http://user@127.0.0.1` fall back to the default in all five call sites; tests in `orchestrator/tests/test_loopback_url.py` |
 | T-435 | News feed in publication-time order and through the shared `connect_db()` (in this build): T-402 MF1 and should-fix; `mia/athena/app/ai/src/services/market_feed.py` sorts at :470 and :862 and `_connect_db` at :237 | Claude | Claude review agent | IN REVIEW (9 Oct, 18ba384: newest first, undated last; market_feed uses wealth_db.connect_db in all three places) | Newer story above an older multi-outlet one, undated last; `market_feed.py` contains no `sqlite3.connect` |
-| T-436 | Codex: `/portfolio` stops returning news headlines as "positions" with a bias (02 FT-15/FT-49; T-277 claimed it). Files: `mia/athena/app/ai/src/services/domain_views.py` (`get_portfolio_view`) + new `mia/athena/app/ai/tests/test_ft49_portfolio_view.py` | Codex | Claude | TODO (9 Oct, stakeholder status doc) | Returns holdings or `{status:'UNAVAILABLE', reason}`; `list_news` not called (mocked), no `bias` field; fails on today's file. Test: ATHPYT `tests/test_ft49_portfolio_view.py` |
+| T-436 | Codex: `/portfolio` stops returning news headlines as "positions" with a bias (02 FT-15/FT-49; T-277 claimed it). Files: `mia/athena/app/ai/src/services/domain_views.py` (`get_portfolio_view`) + new `mia/athena/app/ai/tests/test_ft49_portfolio_view.py` | Claude (taken from Codex 9 Oct) | Claude | IN REVIEW (9 Oct, this commit: holdings from the Kite snapshot or UNAVAILABLE/EMPTY with reason, no news, no bias; missing numbers null, unknown completeness false; specialist review APPROVED WITH NOTES, notes applied) | Returns holdings or `{status:'UNAVAILABLE', reason}`; `list_news` not called (mocked), no `bias` field; fails on today's file. Test: ATHPYT `tests/test_ft49_portfolio_view.py` |
 | T-437 | Codex: link routes check the mode before the body (02 FT-52; T-269 claimed it). Files: `mia/orchestrator/ideas/router.py` (`LinkEnter.position_id` optional, 422 raised in the handler after the mode check) + new `mia/orchestrator/tests/test_ft52_link_mode_first.py` | Codex | Claude | TODO (9 Oct) | `POST /links/X/enter?mode=replay` with `{}` gives 409; live mode `{}` still 422. Test: PYT `orchestrator/tests/test_ft52_link_mode_first.py` |
 | T-438 | Codex: polling hygiene (03 V12). Files: `mia/orchestrator/dashboard/release-ui.js` (60 s, skipped while `document.hidden`), `mia/orchestrator/dashboard/operations.js` (polls only while the Operations tab is visible) + new `mia/tests/test_v12_poll_visibility.js` | Codex | Claude | TODO (9 Oct) | With setInterval/document stubbed, no fetch while hidden or while Operations is closed. Test: NODE `mia/tests/test_v12_poll_visibility.js` |
 | T-439 | Codex: telemetry collector survives ClientDisconnect (03 V10) and `/api/runtime` reports RSS on Linux (03 V15 part). Files: `mia/orchestrator/operations.py`, `mia/market_observability/client.py` (`/proc/self/statm`) + new `mia/orchestrator/tests/test_v10_client_disconnect.py`, `mia/market_observability/tests/test_runtime_rss.py` | Codex | Claude | TODO (9 Oct) | Disconnect logs one line, no traceback; Linux rss_bytes is a positive int, Windows path unchanged. Test: PYT `orchestrator/tests/test_v10_client_disconnect.py market_observability/tests/test_runtime_rss.py` |
