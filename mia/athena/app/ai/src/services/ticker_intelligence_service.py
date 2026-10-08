@@ -1015,6 +1015,17 @@ def _dedup_alerts_by_company(items: list[dict]) -> list[dict]:
     return list(seen.values())
 
 
+def _gate_number(value) -> float | None:
+    """A finite number, or None when the input is missing / not numeric (the alert gate fails closed on None)."""
+    if value is None or isinstance(value, bool):
+        return None
+    try:
+        number = float(value)
+    except (TypeError, ValueError):
+        return None
+    return number if number == number and number not in (float("inf"), float("-inf")) else None
+
+
 def _evaluate_alert_gate(
     signal: str,
     confidence: float,
@@ -1026,9 +1037,24 @@ def _evaluate_alert_gate(
     runtime_params = get_runtime_params() if params is None else get_runtime_params() | params
     conf_floor = _adaptive_confidence_floor(upper, tech, params=params)
     volume_floor = _adaptive_volume_floor(upper, tech, params=params)
-    tech_trend = str((tech or {}).get("trend") or "").upper()
-    vol_ratio = float((tech.get("indicators") or {}).get("volumeRatio") or 1.0)
-    pct_change = float((tech.get("price") or {}).get("pctChange") or 0.0)
+    tech = tech or {}
+    tech_trend = str(tech.get("trend") or "").strip().upper()
+    # C6 / X-red2: the gate fails CLOSED. A missing volumeRatio / trend / pctChange / price used to default to a
+    # passing value (volumeRatio 1.0, empty trend = aligned, pctChange 0), so a BUY passed on no evidence.
+    raw_vol_ratio = _gate_number((tech.get("indicators") or {}).get("volumeRatio"))
+    raw_pct_change = _gate_number((tech.get("price") or {}).get("pctChange"))
+    raw_price = _gate_number((tech.get("price") or {}).get("current"))
+    missing_inputs = [
+        name for name, missing in (
+            ("volumeRatio", raw_vol_ratio is None),
+            ("trend", tech_trend in ("", "UNKNOWN", "NONE")),
+            ("pctChange", raw_pct_change is None),
+            ("price", raw_price is None or raw_price <= 0.0),
+        ) if missing
+    ]
+    vol_ratio = raw_vol_ratio if raw_vol_ratio is not None else 0.0
+    pct_change = raw_pct_change if raw_pct_change is not None else 0.0
+
 
     # Derive intraday range and liquidity for circuit-limit detection
     price_info = (tech or {}).get("price") or {}
@@ -1058,6 +1084,8 @@ def _evaluate_alert_gate(
 
     reasons: list[str] = []
     if upper in _ALERT_SIGNALS:
+        if missing_inputs:
+            reasons.append("inputs_missing")
         if confidence < conf_floor:
             reasons.append("confidence_below_threshold")
         if upper in {"BUY", "SELL", "BREAKOUT", "BREAKDOWN"} and adtv_cr < _MIN_ACTIONABLE_ADTV_CR:
@@ -1081,6 +1109,8 @@ def _evaluate_alert_gate(
     downgraded_signal = _partial_gate_watch_signal(
         upper, reasons, confidence, conf_floor, vol_ratio, volume_floor, trend_aligned, signal_changed, params=params
     )
+    if "inputs_missing" in reasons:
+        downgraded_signal = None           # fail closed: no alert of any kind (not even a WATCH) on missing inputs
 
     # Adverse day with good confidence: downgrade to BUY WATCH rather than reject.
     # A -2% to -5% daily drop is a warning flag, not a full block, when everything else checks out.

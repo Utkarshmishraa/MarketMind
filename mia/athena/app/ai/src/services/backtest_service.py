@@ -158,6 +158,11 @@ def _signal_on_bar(df: "pd.DataFrame", ind: dict, i: int, params: dict | None = 
     )
 
 
+def _pct_change(df: "pd.DataFrame", i: int) -> float | None:
+    prev = _safe(df["Close"], i - 1) if i > 0 else 0.0
+    return ((_safe(df["Close"], i) / prev) - 1) * 100 if prev > 0 else None
+
+
 def _tech_snapshot(df: "pd.DataFrame", ind: dict, i: int, signal: str, confidence: float) -> dict:
     price = _safe(df["Close"], i)
     return {
@@ -168,7 +173,8 @@ def _tech_snapshot(df: "pd.DataFrame", ind: dict, i: int, signal: str, confidenc
             "BEARISH" if price < _safe(ind["sma20"], i) < _safe(ind["sma50"], i) else
             "SIDEWAYS"
         ),
-        "price": {"current": price},
+        # C6: the alert gate fails closed without pctChange, so the replayed snapshot carries the day's move.
+        "price": {"current": price, "pctChange": _pct_change(df, i)},
         "indicators": {
             "atr": _safe(ind["atr14"], i),
             "volumeRatio": (_safe(df["Volume"], i) / (_safe(ind["vol_ma"], i) or 1.0)),

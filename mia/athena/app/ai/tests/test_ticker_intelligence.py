@@ -337,7 +337,7 @@ def test_run_ticker_scan_logs_rejection_reason(monkeypatch, tmp_path):
             "signal": "BREAKOUT",
             "confidence": 0.75,
             "trend": "BULLISH",
-            "price": {"current": 100},
+            "price": {"current": 100, "pctChange": 0},
             "indicators": {"atr": 1.0, "volumeRatio": 1.0},
         },
     )

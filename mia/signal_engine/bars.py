@@ -4,7 +4,9 @@ Rules (all from the design):
 * time base is the exchange timestamp (fallback: receive time, counted in ``no_exchange_ts``);
 * a 1m bar is CLOSED when a tick of a later minute arrives or ``flush(now)`` passes minute end + grace;
   ticks older than the closed watermark are dropped and counted (``late_ticks``), never merged (no repainting);
-* 1m volume = delta of the cumulative day volume (a decrease is a reset: the new cumulative value is the delta);
+* 1m volume = delta of the cumulative day volume. A decrease on the first tick of a NEW session day is a reset (the
+  new cumulative value is the delta); a decrease mid-session is a feed glitch (E-005): delta 0, the baseline is kept
+  (never lowered), counted in ``volume_resets``/``volume_glitches`` and logged, so no day-sized volume spike;
 * minutes without ticks produce no bar (Kite history omits them too);
 * higher timeframes are aggregated from CLOSED 1m bars only, anchored at 09:15 IST; 60m buckets are
   09:15, 10:15 ... 14:15 and, before 3 Aug 2026, a 15-minute 15:15 bucket (the same as Kite's ``60minute``); every
@@ -175,7 +177,9 @@ class BarBuilder:
         self.volume_resets = 0
         self._open: Optional[_Open] = None
         self._watermark: Optional[datetime] = None      # minute (IST) of the latest closed bar
+        self.volume_glitches = 0                         # mid-session decreases of the cumulative volume (E-005)
         self._last_cum: Optional[int] = None
+        self._last_cum_day: Optional[date] = None        # IST session date of the tick that set ``_last_cum``
         self.last_tick_ts: Optional[datetime] = None    # UTC, newest accepted tick time
 
     def _tick_time(self, t: Tick) -> datetime:
@@ -184,18 +188,30 @@ class BarBuilder:
         self.no_exchange_ts += 1
         return to_ist(t.ts_recv)
 
-    def _volume_delta(self, cum: Optional[int]) -> int:
+    def _volume_delta(self, cum: Optional[int], day: Optional[date] = None) -> int:
+        """Volume traded since the previous accepted tick; never larger than the cumulative jump."""
         if cum is None:
             return 0
         prev = self._last_cum
-        self._last_cum = cum
+        prev_day = self._last_cum_day
         if prev is None:
+            self._last_cum, self._last_cum_day = cum, day
             return 0                       # first tick seen: nothing is known about earlier volume
         if cum < prev:
             self.volume_resets += 1
-            if self.volume_resets == 1:
-                _emit("volume_reset", symbol=self.symbol, previous=prev, value=cum)
-            return cum                     # reset: baseline 0 (design 3.5)
+            if day is not None and prev_day is not None and day != prev_day:
+                # Genuine reset: first tick of a new session day (design 3.5: baseline 0).
+                self._last_cum, self._last_cum_day = cum, day
+                if self.volume_resets == 1:
+                    _emit("volume_reset", symbol=self.symbol, previous=prev, value=cum)
+                return cum
+            # E-005: mid-session decrease = feed glitch. Delta 0 and the baseline stays at ``prev`` (never lowered),
+            # so the next good tick's delta is measured against the real high-water mark, not a day-sized jump.
+            self.volume_glitches += 1
+            if self.volume_glitches == 1 or self.volume_glitches % 100 == 0:
+                _emit("volume_glitch", symbol=self.symbol, previous=prev, value=cum, count=self.volume_glitches)
+            return 0
+        self._last_cum, self._last_cum_day = cum, day
         return cum - prev
 
     def _close(self) -> Bar:
@@ -210,7 +226,7 @@ class BarBuilder:
         ts = self._tick_time(t)
         if not in_session(ts):
             self.out_of_session += 1
-            self._volume_delta(t.volume_cum)           # pre-open volume is the baseline of the 09:15 bar
+            self._volume_delta(t.volume_cum, ts.date())  # pre-open volume is the baseline of the 09:15 bar
             return []
         minute = minute_floor(ts)
         closed: List[Bar] = []
@@ -221,7 +237,7 @@ class BarBuilder:
             # tick's volume lands in the next bar's delta instead of being lost or read as a reset.
             self.late_ticks += 1
             return closed
-        delta = self._volume_delta(t.volume_cum)
+        delta = self._volume_delta(t.volume_cum, ts.date())
         o = self._open
         if o is None:
             self._open = _Open(minute, t.ltp, t.ltp, t.ltp, t.ltp, delta, 1)

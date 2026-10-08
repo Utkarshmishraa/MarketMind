@@ -84,7 +84,7 @@ def test_gate_uses_persisted_confidence_floor(monkeypatch, tmp_path):
         0.76,
         {
             "trend": "BULLISH",
-            "price": {"current": 100.0, "dayHigh": 101.0, "dayLow": 99.0},
+            "price": {"current": 100.0, "pctChange": 0.0, "dayHigh": 101.0, "dayLow": 99.0},
             "avgVolume20d": 2_000_000,
             "dataPoints": 60,
             "indicators": {"atr": 0.0, "volumeRatio": 1.0},

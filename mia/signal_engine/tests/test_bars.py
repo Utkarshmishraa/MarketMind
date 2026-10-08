@@ -51,15 +51,16 @@ def test_pre_open_volume_is_the_baseline_not_part_of_the_first_bar():
     assert bb.out_of_session == 1
 
 
-def test_volume_reset_uses_new_cumulative_as_delta():
+def test_mid_session_volume_drop_is_a_glitch_not_a_reset():
+    # E-005: a mid-session decrease is a feed glitch: delta 0, baseline kept (was: the new cumulative = the delta).
     bb = BarBuilder("X")
     out = []
     for t in [tk("X", at(9, 15, 5), 100, 9000), tk("X", at(9, 15, 30), 100, 9100),
-              tk("X", at(9, 16, 5), 100, 40),          # cumulative dropped -> reset
+              tk("X", at(9, 16, 5), 100, 40),          # cumulative dropped mid-session -> glitch
               tk("X", at(9, 16, 20), 100, 90), tk("X", at(9, 17, 0), 100, 100)]:
         out += bb.on_tick(t)
-    assert [b.v for b in out] == [100, 90]             # 40 + 50 ; reset delta = the new value
-    assert bb.volume_resets == 1
+    assert [b.v for b in out] == [100, 0]
+    assert bb.volume_resets == 3 and bb.volume_glitches == 3   # 40, 90, 100 all below the 9100 baseline
 
 
 def test_indices_have_zero_volume():

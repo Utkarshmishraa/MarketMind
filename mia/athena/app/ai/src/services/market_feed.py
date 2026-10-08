@@ -15,7 +15,8 @@ from email.utils import parsedate_to_datetime
 from typing import Callable
 
 from src.services.wealth_db import db_path as _shared_db_path
-from src.services.wealth_db import apply_preferred_sqlite_pragmas, DB_WRITE_LOCK as _DB_WRITE_LOCK
+from src.services.wealth_db import connect_db as _shared_connect_db
+from src.services.wealth_db import DB_WRITE_LOCK as _DB_WRITE_LOCK
 from src.services.market_config import (
     get_india_feed_queries,
     get_keyword_ticker_map,
@@ -234,14 +235,28 @@ def _db_path() -> str:
     return _shared_db_path()
 
 
-def _connect_db() -> sqlite3.Connection:
-    conn = sqlite3.connect(_db_path(), timeout=30)
+def _connect_db(timeout: float = 30) -> sqlite3.Connection:
+    """CLAUDE.md rule: SQLite only through the shared connect_db() (WAL + busy_timeout)."""
+    return _shared_connect_db(_db_path(), timeout=timeout)
+
+
+def _published_ts(item: dict) -> float | None:
+    pub = str(item.get("publishedAt") or "").strip()
+    if not pub:
+        return None
     try:
-        apply_preferred_sqlite_pragmas(conn)
-        conn.execute("PRAGMA busy_timeout=30000")
-    except sqlite3.OperationalError:
-        pass
-    return conn
+        dt = datetime.fromisoformat(pub.replace("Z", "+00:00"))
+    except ValueError:
+        return None
+    if dt.tzinfo is None:
+        dt = dt.replace(tzinfo=timezone.utc)
+    return dt.timestamp()
+
+
+def _newest_first_key(item: dict) -> tuple:
+    """Sort key (use with reverse=True): publishedAt newest first, undated items last; rankScore only breaks ties."""
+    ts = _published_ts(item)
+    return (ts is not None, ts if ts is not None else 0.0, finite_or(item.get("rankScore"), 0))
 
 
 _ensure_db_done = False
@@ -387,9 +402,8 @@ def _db_scanner_stats() -> dict:
     """Return counts from the ticker scanner tables (ticker_universe / ticker_alerts)."""
     try:
         # Short timeout: scanner stats are non-critical; don't block /ai/metrics.
-        conn = sqlite3.connect(_db_path(), timeout=3)
+        conn = _connect_db(timeout=3)
         try:
-            apply_preferred_sqlite_pragmas(conn)
             conn.execute("PRAGMA busy_timeout=3000")
             universe = conn.execute("SELECT COUNT(1) FROM ticker_universe WHERE active=1").fetchone()
             alerts = conn.execute("SELECT COUNT(1) FROM ticker_alerts").fetchone()
@@ -415,7 +429,7 @@ def _hydrate_state_from_db(limit: int = 500) -> bool:
         # 30s busy_timeout while a background refresh cycle is mid-write —
         # fail fast instead and let the caller fall back to the in-memory
         # (possibly empty) state while the background refresh completes.
-        conn = sqlite3.connect(_db_path(), timeout=3)
+        conn = _connect_db(timeout=3)
         try:
             try:
                 conn.execute("PRAGMA busy_timeout=3000")
@@ -467,7 +481,7 @@ def _hydrate_state_from_db(limit: int = 500) -> bool:
         if not items:
             return False
 
-        items.sort(key=lambda x: (x.get("rankScore", 0), x.get("publishedAt", "")), reverse=True)
+        items.sort(key=_newest_first_key, reverse=True)
         _state["items"] = items
         _state["items_by_id"] = {item.get("id"): item for item in items if item.get("id")}
         _state["persisted_rows"] = _db_total_records()
@@ -830,6 +844,7 @@ def _run_refresh_cycle() -> None:
                     if items and not _state['items']:
                         interim = [built for cluster in _build_clusters(raw_items)
                                    if (built := _build_item(cluster, min_sources=1))]
+                        interim.sort(key=_newest_first_key, reverse=True)
                         _state['items'] = interim
                         _state['items_by_id'] = {item['id']: item for item in interim}
                         _state['source_stats'] = list(stats)
@@ -859,7 +874,7 @@ def _run_refresh_cycle() -> None:
         if built:
             processed.append(built)
 
-    processed.sort(key=lambda x: (x.get("rankScore", 0), x.get("publishedAt", "")), reverse=True)
+    processed.sort(key=_newest_first_key, reverse=True)
 
     if not processed and _state.get("items"):
         errors.append(
