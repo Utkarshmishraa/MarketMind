@@ -375,9 +375,24 @@ def auto_link(store, positions: list[dict], now: datetime, cfg: dict) -> dict[st
         return _auto_link(store, positions, now, cfg)
 
 
+# 9 Oct 2026 (demo review): a WAITING link lapses when its idea closes / expires or at the session close, by the 60 s
+# sweep or the /monitor read, neither of which waits for the Tracker. A buy the user made WHILE the link was waiting
+# (3 s Tracker poll + 15 s desk poll later) is still the approved trade: it links to the lapsed link (LAPSED -> ENTERED,
+# recorded). Contract lapses (EXPIRED / INVALID contract) and a user's SKIP are never revived.
+_REVIVABLE_LAPSES = ("lapsed: idea ", "lapsed: end of session")
+
+
+def _revivable(link: dict, entered: datetime) -> bool:
+    lapsed_at = _parse(link.get("closed_at"))
+    return (link["state"] == "LAPSED" and lapsed_at is not None and entered <= lapsed_at
+            and str(link.get("state_reason") or "").startswith(_REVIVABLE_LAPSES))
+
+
 def _auto_link(store, positions: list[dict], now: datetime, cfg: dict) -> dict[str, list[str]]:
     linked = {link["position_id"] for link in store.links() if link.get("position_id")}
-    waiting = store.links(states=("WAITING_ENTRY",))
+    candidates = store.links(states=("WAITING_ENTRY",)) + store.links(
+        states=("LAPSED",), session=now.astimezone(IST).date().isoformat())
+    open_ideas = {link["idea_id"] for link in store.links(states=("WAITING_ENTRY", "ENTERED"))}
     pairs: dict[str, list[str]] = {}
     by_link: dict[str, list[str]] = {}
     for position in positions:
@@ -386,7 +401,9 @@ def _auto_link(store, positions: list[dict], now: datetime, cfg: dict) -> dict[s
         entered = _entry_time(position)
         if entered is None:
             continue
-        for link in waiting:
+        for link in candidates:
+            if link["state"] == "LAPSED" and (not _revivable(link, entered) or link["idea_id"] in open_ideas):
+                continue
             approved = _parse(link["approved_at"])
             if (link.get("tradingsymbol") != position.get("tradingsymbol")
                     or (link.get("exchange") or "NFO") != (position.get("exchange") or "NFO")
@@ -396,13 +413,18 @@ def _auto_link(store, positions: list[dict], now: datetime, cfg: dict) -> dict[s
                 continue
             pairs.setdefault(position["id"], []).append(link["link_id"])
             by_link.setdefault(link["link_id"], []).append(position["id"])
+    states = {link["link_id"]: link for link in candidates}
     ambiguous: dict[str, list[str]] = {}
     for position_id, link_ids in pairs.items():
         if len(link_ids) == 1 and len(by_link[link_ids[0]]) == 1:
+            link = states[link_ids[0]]
+            reason = "Kite position on the exact contract of the approved idea"
+            if link["state"] == "LAPSED":
+                reason += f" (opened before the link {link.get('state_reason') or 'lapsed'})"
             try:
-                store.transition_link(link_ids[0], "ENTERED", only_from=("WAITING_ENTRY",), basis="AUTO_SYMBOL",
+                store.transition_link(link_ids[0], "ENTERED", only_from=(link["state"],), basis="AUTO_SYMBOL",
                                       position_id=position_id, at=_iso(now), by="auto-link",
-                                      reason="Kite position on the exact contract of the approved idea")
+                                      reason=reason)
                 _log.info("link_auto_entered link_id=%s position_id=%s", link_ids[0], position_id)
             except (KeyError, ValueError):
                 continue
@@ -680,7 +702,18 @@ def _monitor_read(store, cfg: dict, now: datetime, rows, body: dict | None, pers
                                  if (i.get("contract") or {}).get("tradingsymbol") == position.get("tradingsymbol")
                                  and i["idea_id"] not in approved_ideas)
                 if matches:
-                    hint = {"idea_ids": matches, "note": "matches MIA idea (not approved)"}
+                    # 9 Oct (demo review): an idea the user approved whose link lapsed / was skipped is never called
+                    # "not approved"; the note says what happened to the approval instead.
+                    ended = [link for link in links if link["idea_id"] in matches
+                             and link["state"] in ("LAPSED", "SKIPPED", "CLOSED")]
+                    note = "matches MIA idea (not approved)"
+                    if ended:
+                        last = max(ended, key=lambda link: link.get("updated_at") or "")
+                        what = ("you skipped it" if last["state"] == "SKIPPED" else
+                                "its earlier trade is closed" if last["state"] == "CLOSED" else
+                                f"link {last.get('state_reason') or 'lapsed'} before this buy")
+                        note = f"matches an MIA idea you approved ({what}); not linked"
+                    hint = {"idea_ids": matches, "note": note}
             contract = _position_contract(position, rows, today)
             levels = position.get("levels") or {}
             events = position.get("events") or []
@@ -781,6 +814,15 @@ def _monitor_finish(store, cfg: dict, now: datetime, rows, loaded_at, segment: s
     watch = [i for i in pending if kinds[i["event_id"]] == "watch"]
     lifecycle = [i for i in pending if kinds[i["event_id"]] == "lifecycle"]
     pending = [i for i in pending if kinds[i["event_id"]] == "entry"]
+    # 9 Oct 2026 (demo review): a staged idea sends IDEA ("buy above X") and later ACTIVATED; both are entry rows. Once
+    # the user approved one, the other is the SAME idea: it is marked (display only; its status is unchanged and it
+    # lapses by the usual rule) so the desk never offers it as a second trade to approve.
+    open_links = {link["idea_id"]: link for link in store.links(states=("WAITING_ENTRY", "ENTERED"))}
+    for item in pending:
+        link = open_links.get((item.get("payload") or {}).get("idea_id"))
+        if link is not None and link["inbox_event_id"] != item["event_id"]:
+            item["already_approved"] = {"link_id": link["link_id"], "state": link["state"],
+                                        "approved_at": link["approved_at"], "inbox_event_id": link["inbox_event_id"]}
     newest = lambda i: (_event_time(i).timestamp() if _event_time(i) else 0.0, i["event_id"])  # noqa: E731
     blocked = sorted((i for i in pending if (i.get("risk_gate") or {}).get("verdict") == "BLOCK"), key=newest, reverse=True)
     items = sorted((i for i in pending if (i.get("risk_gate") or {}).get("verdict") != "BLOCK"), key=newest, reverse=True)

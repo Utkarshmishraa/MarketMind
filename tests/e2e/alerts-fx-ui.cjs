@@ -85,7 +85,7 @@ const SIREN = [620, 960, 620, 960], COINS = [2093, 2637, 2349, 3136, 2637];   //
     const page = await ctx.newPage(); wire(page);
     await page.addInitScript(AUDIO_STUB);
     await page.addInitScript(cfg => { window.MIA_FX_CONFIG = cfg; }, opts.config || {});
-    await page.goto(URL0, {waitUntil: 'domcontentloaded'});
+    await page.goto(URL0 + '?desk=v1', {waitUntil: 'domcontentloaded'});
     await page.waitForSelector('#fx-ctl'); await page.waitForSelector('tr.mon-row[data-key="p1"]');
     return page;
   };

@@ -75,7 +75,7 @@ const server = http.createServer((req, res) => {
       page.on('pageerror', e => errors.push(`${tag}: ${e}`));
       page.on('console', m => { if (m.type() === 'error' && !/Failed to load resource/.test(m.text())) errors.push(`${tag}: ${m.text()}`); });
       page.on('request', r => { if (new URL(r.url()).origin !== new URL(URL0).origin) external.push(r.url()); });
-      await page.goto(URL0, {waitUntil: 'domcontentloaded'});
+      await page.goto(URL0 + '?desk=v1', {waitUntil: 'domcontentloaded'});
       await page.waitForSelector('tr.mon-row');
       await page.waitForSelector('.queue-row');
       await sleep(600);

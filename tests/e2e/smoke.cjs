@@ -53,7 +53,7 @@ const monitor = (version, reverse = false) => ({
   page.on('response', r => { if (r.status() >= 500) failed.push(`${r.status()} ${r.request().method()} ${r.url()}`); });
 
   monitorBody = monitor('v1');
-  await page.goto(`${ORCH}/`, {waitUntil: 'domcontentloaded'});
+  await page.goto(`${ORCH}/?desk=v1`, {waitUntil: 'domcontentloaded'});
   await sleep(6000);
   check((await page.title()).length > 0, 'dashboard page loads');
   check(pageErrors.length === 0, `no uncaught page errors ${pageErrors.slice(0, 3).join(' | ')}`);

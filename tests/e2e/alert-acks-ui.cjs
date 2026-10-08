@@ -59,7 +59,7 @@ const SEED = () => {
       const page = await (await browser.newContext({viewport: vp})).newPage();
       page.on('pageerror', e => errors.push(String(e)));
       page.on('request', r => { if (new URL(r.url()).origin !== new URL(URL0).origin) external.push(r.url()); });
-      await page.goto(URL0, {waitUntil: 'domcontentloaded'});
+      await page.goto(URL0 + '?desk=v1', {waitUntil: 'domcontentloaded'});
       await page.waitForSelector('#session-mode');
       await page.waitForFunction(() => /PRE-OPEN · opens in 23m/.test(document.getElementById('session-mode').textContent));
       assert.equal(await page.getAttribute('#session-mode', 'data-mode'), 'PRE_OPEN');

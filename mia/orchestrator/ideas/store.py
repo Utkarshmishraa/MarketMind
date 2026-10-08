@@ -835,7 +835,8 @@ class IdeaStore:
                 " WHERE o.position_id=? AND o.link_id<>?))",
                 (to, reason[:300], None if clear_position else (basis or row["link_basis"]), keep,
                  at if to == "ENTERED" else (None if clear_position else row["entered_at"]),
-                 at if to in ("CLOSED", "SKIPPED", "LAPSED") else row["closed_at"], at, _json(history),
+                 at if to in ("CLOSED", "SKIPPED", "LAPSED") else (None if to == "ENTERED" else row["closed_at"]),
+                 at, _json(history),
                  link_id, row["state"], row["history_json"], position_id, position_id, link_id)).rowcount
             if moved != 1:
                 now = conn.execute("SELECT state FROM idea_position_links WHERE link_id=?", (link_id,)).fetchone()

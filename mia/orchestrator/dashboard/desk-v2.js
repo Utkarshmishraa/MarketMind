@@ -903,14 +903,24 @@
     } catch (e) { if (state) setText(state, `Snooze failed: ${e.message}`); }
     schedule();
   }
+  // 9 Oct (demo review): one decision request per item at a time. A double click used to send a second POST whose
+  // 409 "Already APPROVED" overwrote the ✓ with a ✗, so a recorded approval looked failed.
+  const deciding = new Set();
   async function decide(item, action, reason, state) {
     if (readOnly() || item.test) return;
+    const id = String(item.event_id);
+    if (deciding.has(id)) return;
+    deciding.add(id);
     setText(state, '…');
     try {
       const d = await post(`${API}/inbox/${encodeURIComponent(item.event_id)}/${action}?mode=live`, {note: '', override_reason: reason || ''});
       setText(state, `✓ ${d.status || action.toUpperCase()} · recorded only, nothing is ordered${d.link ? ' · now in Approved · waiting' : ''}`);
       setTimeout(() => POLL.refreshNow(URLS.monitor), 800);
-    } catch (e) { setText(state, `✗ ${e.message}`); }
+    } catch (e) {
+      const m = /^Already (APPROVED|REJECTED|LAPSED)\b/.exec(e.message || '');
+      setText(state, m ? `ℹ Already ${m[1]} (decided earlier; nothing changed) · nothing is ordered` : `✗ ${e.message}`);
+      if (m) setTimeout(() => POLL.refreshNow(URLS.monitor), 300);
+    } finally { deciding.delete(id); }
   }
   async function postLink(linkId, action, body, state) {
     if (readOnly()) return;

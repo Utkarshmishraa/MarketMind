@@ -310,6 +310,11 @@
     const test = Boolean(ctx.test || item.test);
     let chip, approval;
     if (test) { chip = {text: 'TEST', tone: 'test'}; approval = {mode: 'none', reason: 'TEST data: never approvable.'}; }
+    else if (item.already_approved) {   // 9 Oct (demo review): IDEA approved, then its ACTIVATED arrives = the same idea, not a second trade
+      const a = item.already_approved;
+      chip = {text: 'APPROVED', tone: 'info'};
+      approval = {mode: 'none', reason: `Same idea already approved by you at ${hhmm(a.approved_at)} (${a.state === 'ENTERED' ? 'linked to your Kite trade' : 'waiting for your entry in Approved, waiting'}). This row is its ${words(item.payload?.event_type || 'update').toLowerCase()} update, not a second trade: nothing to approve.`};
+    }
     else if (blockWhy || hardFail.length) { chip = {text: 'BLOCKED', tone: 'crit'}; approval = {mode: 'none', reason: `Cannot be approved: ${blockWhy || hardFail.map(words).join(', ').toLowerCase()}. No override.`}; }
     else if (kind === 'held') {   // trader review 8: a backtest-HELD idea is NEVER offered "Approve anyway"
       const hold = item.payload?.backtest_hold || {};
