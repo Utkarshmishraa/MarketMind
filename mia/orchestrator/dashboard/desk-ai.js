@@ -48,6 +48,20 @@
     return d.getUTCHours() * 60 + d.getUTCMinutes();
   }
   const afterClose = now => istMinutes(now) >= 15 * 60 + 30;
+  // 9 Oct 2026 (user, INOXWIND pick): watch-only rows (picks, observed signals, paper ideas, plan, index watch) have no MIA
+  // idea or decision for the explain route. The panel stays open on them and explains the row from its OWN figures
+  // (desk-format.js plainWatchRow: computed, never labelled AI), and a question typed below carries the row's figures.
+  const WATCH_KINDS = ['pick', 'observed', 'approaching', 'plan', 'watch'];
+  const KIND_NOUN = {pick: 'pick', observed: 'observed signal', approaching: 'paper idea', plan: 'plan', watch: 'index watch'};
+  function rowExplain(row, fmt) {
+    if (!row || !WATCH_KINDS.includes(row.kind) || !fmt || typeof fmt.plainWatchRow !== 'function') return null;
+    let p = null;
+    try { p = fmt.plainWatchRow(row); } catch { p = null; }
+    const why = (Array.isArray(row.src?.why) ? row.src.why : []).filter(w => typeof w === 'string' && w.trim()).slice(0, 3);
+    const noun = KIND_NOUN[row.kind] || 'row';
+    return {text: p ? p.sentence : '', why, noun, note: `AI explains ideas and decisions; ask about this ${noun} below.`,
+      focus: `${String(row.name || row.symbol || noun).slice(0, 60)} (${noun}): ${p ? p.sentence : ''}`.slice(0, 260)};
+  }
 
   /**
    * The queue / cache / availability core, without the DOM. env: fetchJson(url, init) -> Promise<body>, now(),
@@ -135,9 +149,11 @@
     }
     function opened(row) { const s = subjectOf(row); if (s) request(s, {front: true}); return s; }
 
-    async function ask(question, subject) {
-      const body = {question: String(question || '').trim().slice(0, 500), mode: subject?.mode || 'live'};
-      if (body.question.length < 3) return {status: 'unavailable', reason: 'type a question first (3 characters or more)'};
+    async function ask(question, subject, focus) {
+      const q = String(question || '').trim();
+      if (q.length < 3) return {status: 'unavailable', reason: 'type a question first (3 characters or more)'};
+      // a watch-only row has no id for the server: the question carries the row's own figures (evidence only)
+      const body = {question: (focus && !subject ? `About ${focus} Question: ${q}` : q).slice(0, 500), mode: subject?.mode || 'live'};
       if (subject?.idea_id) body.idea_id = subject.idea_id; else if (subject?.decision_id) body.decision_id = subject.decision_id;
       try {
         state.requests += 1;
@@ -222,6 +238,7 @@
 
     let current = null;          // subject of the open case file
     let currentRowKey = null;    // the desk row key of the open case file
+    let currentRow = null;       // the desk row itself (watch-only rows are explained from their own figures)
     const extras = [];           // ask / debrief answers for the open subject: {q, res}
     let extrasKey = null;
 
@@ -244,8 +261,16 @@
       const res = current ? core.result(current.key) : null;
       const down = core.unavailable();
       const nodes = [];
-      panel.classList.toggle('is-empty', !current);   // nothing to explain: one compact line, no reserved height
-      if (!current) nodes.push(el('span', 'dai-note', currentRowKey ? 'This row has no MIA idea or decision behind it: nothing for the AI to explain. You can still ask about today below.' : 'Open a row: the AI explains why it fired, what to check and the data quality. Or ask about today below.'));
+      const own = current ? null : rowExplain(currentRow, win.MIA_FMT);
+      panel.classList.toggle('is-empty', !current && !own);   // nothing to explain: one compact line, no reserved height
+      if (own) {
+        const b = el('div', 'dai-block dai-own'); b.dataset.testid = 'ai-own';
+        b.appendChild(el('div', 'dai-q', `This ${own.noun}, from its own figures (computed, not AI):`));
+        if (own.text) b.appendChild(el('div', null, own.text));
+        if (own.why.length) b.appendChild(el('div', 'dai-note', `Why it is listed: ${own.why.join('; ')}.`));
+        b.appendChild(el('div', 'dai-note', own.note));
+        nodes.push(b);
+      } else if (!current) nodes.push(el('span', 'dai-note', currentRowKey ? 'This row has no MIA idea or decision behind it: nothing for the AI to explain. You can still ask about today below.' : 'Open a row: the AI explains why it fired, what to check and the data quality. Or ask about today below.'));
       else if (down && (!res || res.status === 'queued')) nodes.push(block({status: 'unavailable', reason: `${down} (asked again automatically in about 2 minutes)`}));
       else nodes.push(block(res));
       extras.forEach(x => nodes.push(block(x.res, x.q)));
@@ -259,7 +284,7 @@
       const q = input.value.trim(); if (!q) return;
       const entry = {q: `You asked: ${q}`, res: {status: 'loading'}};
       extras.push(entry); extrasKey = current?.key || null; askBtn.disabled = true; render();
-      entry.res = await core.ask(q, current);
+      entry.res = await core.ask(q, current, current ? null : rowExplain(currentRow, win.MIA_FMT)?.focus);
       askBtn.disabled = false; input.value = ''; render();
     });
     debriefBtn.addEventListener('click', async () => {
@@ -286,6 +311,7 @@
       if (key === currentRowKey) return;   // same case file (a row that left the list keeps its explanation)
       const row = key && m && m.byKey ? m.byKey.get(key) : null;
       currentRowKey = key;
+      currentRow = row || null;
       current = row ? core.opened(row) : null;   // opening a case file asks once (cached per subject)
       if ((current && current.key) !== extrasKey) { extras.length = 0; extrasKey = current ? current.key : null; }
       render();
@@ -296,7 +322,7 @@
       const style = el('style'); style.id = 'desk-ai-css'; style.textContent = CSS; doc.head.appendChild(style);
       attach(caseCol);
       // the case file is rebuilt with replaceChildren: put the panel back in the same task (before paint, no shift)
-      new win.MutationObserver(() => attach(caseCol)).observe(caseCol, {childList: true});
+      new win.MutationObserver(() => { attach(caseCol); tick(); }).observe(caseCol, {childList: true});   // a new case file: explain it now, not on the next 2 s tick
       render(); tick();
       setInterval(tick, 2000);
       return true;
@@ -308,5 +334,5 @@
     wait();
   }
 
-  return {createCore, subjectOf, isAlertRow, guardHit, afterClose, boot, API};
+  return {createCore, subjectOf, rowExplain, isAlertRow, guardHit, afterClose, boot, API};
 });

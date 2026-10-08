@@ -199,7 +199,7 @@
   const toneOf = v => (!num(v) || v === 0 ? '' : v > 0 ? 'up' : 'down');
   const keyCard = (label, value, sub, tone) => ({label, value, sub: sub || '', tone: tone || ''});
   /** Price ladder, highest first; each rung says what it means for the whole position in ₹ from the entry (gross). */
-  function priceLadder(points, {entry, qty, side} = {}) {
+  function priceLadder(points, {entry, qty, side, paise} = {}) {
     const sign = side === 'SELL' ? -1 : 1;
     const q = num(qty) ? Math.abs(qty) : null;
     const rungs = points.filter(p => p && num(p.price));
@@ -207,7 +207,8 @@
     rungs.sort((a, b) => b.price - a.price);
     return rungs.map(p => {
       const rupees = p.kind !== 'entry' && num(entry) && q != null ? sign * (p.price - entry) * q : null;
-      return {...p, value: price(p.price), rupees: rupees == null ? '' : signedMoney(rupees), tone: toneOf(rupees)};
+      const fine = v => `${v > 0 ? '+' : v < 0 ? '−' : ''}₹${price(Math.abs(v))}`;   // per-share rungs keep the paise
+      return {...p, value: price(p.price), rupees: rupees == null ? '' : paise ? fine(rupees) : signedMoney(rupees), tone: toneOf(rupees)};
     });
   }
   /** An open position of yours (the desk row's /monitor record). leg = the risk-day leg (charges included) when present. */
@@ -313,6 +314,117 @@
       {key: 'stop0', label: 'Stop at entry', price: o.stop0, kind: 'stop', note: '−1 trade R here'}];
     return {sentence, cards, ladder: priceLadder(pts, {entry: o.entry, qty: o.qty, side: sell ? 'SELL' : 'BUY'})};
   }
+  // ── 9 Oct 2026 (user, INOXWIND pick case file): watch-only rows (picks, observed signals, paper ideas not yet
+  // triggered, today's plan, index watch) get the same plain layer: one sentence that says what WOULD happen and that
+  // there is nothing to approve, plain words for the trigger ("20D LOW" → "20-day low") and the distance to the trigger
+  // in ₹ and % from the last price (never in ATR). Facts only; nothing here approves, sizes or orders.
+  const TRIGGER_WORDS = Object.freeze({'20D_HIGH': '20-day high', '20D_LOW': '20-day low', PDH: "previous day's high", PDL: "previous day's low"});
+  const triggerWords = kind => TRIGGER_WORDS[String(kind || '').toUpperCase()] || '';
+  /**
+   * Levels of a watch-only row in words. o = {name, side, trigger, triggerKind, stop, targets, ltp, distancePct, score,
+   * scorePartial, status, triggeredPrice, option, lead, tail, unitWord}.
+   */
+  function plainWatchLevels(o = {}) {
+    const sell = String(o.side || '').toUpperCase() === 'SELL';
+    const trig = num(o.trigger) ? o.trigger : null;
+    const t = (o.targets || []).filter(num);
+    const name = o.name || 'this stock';
+    const what = o.option ? 'premium' : 'price';
+    const tw = triggerWords(o.triggerKind);
+    const move = sell ? 'falls below' : 'rises above';
+    const risk = num(trig) && num(o.stop) ? Math.abs(o.stop - trig) : null;
+    const stopSide = num(trig) && num(o.stop) ? (o.stop > trig ? 'above' : 'below') : '';
+    const tgtGap = num(trig) && t.length ? Math.abs(t[0] - trig) : null;
+    const unit = o.unitWord || (o.option ? 'unit' : 'share');
+    const status = String(o.status || '').toUpperCase();
+    const triggered = status === 'TRIGGERED';
+    const lead = o.lead || (triggered ? 'Triggered' : 'Watch only');
+    const levels = `${num(o.stop) ? `a stop at ${rs(o.stop)}${num(risk) ? ` (${rs(risk)} ${stopSide}, risk per ${unit})` : ''}` : `a stop ${UNK}`}${t.length ? ` and a first target at ${rs(t[0])}` : ''}`;
+    const tail = o.tail || (triggered ? 'Tracked on paper; nothing to approve.' : 'Nothing to approve now.');
+    const sentence = !num(trig) ? `${lead}: the trigger price of ${name} is ${UNK}. ${tail}`
+      : triggered
+        ? `${lead}${num(o.triggeredPrice) ? ` at ${rs(o.triggeredPrice)}` : ''}: ${name} ${sell ? 'fell below' : 'rose above'} ${rs(trig)}${tw ? ` (its ${tw})` : ''}; the rule's ${sell ? 'SELL' : 'BUY'} has ${levels}. ${tail}`
+        : `${lead}: if ${name} ${move} ${rs(trig)}${tw ? ` (its ${tw})` : ''}, the rule would ${sell ? 'SELL' : 'BUY'} with ${levels}. ${tail}`;
+    // distance now: from the last price when there is one, else the scan's % from the last close (₹ then UNKNOWN)
+    let dist;
+    if (num(o.ltp) && o.ltp > 0 && num(trig)) {
+      const gap = sell ? o.ltp - trig : trig - o.ltp;
+      dist = gap <= 0 ? keyCard('Distance now', 'crossed', `last price ${rs(o.ltp)} is past the trigger`, 'act')
+        : keyCard('Distance now', `₹${price(gap)} · ${(gap / o.ltp * 100).toFixed(2)}%`, `from the last price ${rs(o.ltp)}`);
+    } else if (num(o.distancePct)) dist = keyCard('Distance now', `${o.distancePct.toFixed(2)}%`, 'from the last close (no live price; ₹ UNKNOWN)');
+    else dist = keyCard('Distance now', UNK, 'no last price', 'act');
+    const cards = [
+      keyCard('Trigger ₹', num(trig) ? price(trig) : UNK, `${tw ? `${tw} · ` : ''}${sell ? 'sell below' : 'buy above'}`, num(trig) ? '' : 'act'),
+      keyCard('Stop ₹', num(o.stop) ? price(o.stop) : UNK, num(risk) ? `₹${price(risk)} ${stopSide} · risk per ${unit}` : 'risk per share unknown', num(o.stop) ? '' : 'act'),
+      keyCard('Target ₹', t.length ? price(t[0]) : '—', t.length ? `first target${num(tgtGap) ? ` · ₹${price(tgtGap)} ${sell ? 'below' : 'above'}` : ''}` : 'no target'),
+      dist,
+      ...(o.score !== undefined ? [keyCard('Score', num(o.score) ? o.score.toFixed(1) : UNK, num(o.score) ? (o.scorePartial ? 'PARTIAL: some parts unknown' : 'daily-scan score, 0-100') : 'not scored yet', num(o.score) && !o.scorePartial ? '' : 'act')] : []),
+    ];
+    const pts = [
+      ...t.slice(0, 2).map((v, i) => ({key: `t${i + 1}`, label: `Target ${i + 1}`, price: v, kind: 'target', note: 'if reached'})),
+      {key: 'entry', label: 'Trigger', price: trig, kind: 'entry', note: tw || 'entry'},
+      {key: 'stop', label: 'Stop', price: o.stop, kind: 'stop', note: 'exit if reached'},
+      ...(num(o.ltp) ? [{key: 'now', label: 'Now', price: o.ltp, kind: 'now', note: 'last price'}] : []),
+    ];
+    return {sentence, cards, ladder: priceLadder(pts, {entry: trig, qty: 1, side: sell ? 'SELL' : 'BUY', paise: true}), ladderUnit: `1 ${unit}`};
+  }
+  /** One of today's picks (GET /api/orchestrator/picks row). */
+  function plainPick(p) {
+    const s = p || {};
+    return plainWatchLevels({name: s.symbol, side: s.side, trigger: num(s.trigger?.level) ? s.trigger.level : s.levels?.entry, triggerKind: s.trigger?.kind,
+      stop: s.levels?.stop, targets: s.levels?.targets || [], ltp: s.ltp, distancePct: s.distance_pct, score: num(s.score) ? s.score : null,
+      scorePartial: Boolean(s.score_is_partial), status: s.status, triggeredPrice: s.triggered_price});
+  }
+  /** A desk watch row (pick / observed / approaching / plan / index watch) in plain words; null when nothing to say. */
+  function plainWatchRow(row) {
+    const r = row || {}, s = r.src || {};
+    if (r.kind === 'pick') return plainPick(s);
+    if (r.kind === 'observed') {
+      return plainWatchLevels({name: s.symbol || r.name, side: s.side === 'SELL' ? 'SELL' : 'BUY', trigger: s.entry, stop: s.stop, targets: s.targets || [], ltp: s.ltp,
+        option: Boolean(s.option_type), lead: 'Observed only', tail: 'Observe-only signal: nothing to approve.'});
+    }
+    if (r.kind === 'approaching') {
+      const c = s.contract || null;
+      return plainWatchLevels({name: r.name || s.symbol, side: s.side === 'SELL' ? 'SELL' : 'BUY', trigger: s.entry, stop: s.stop, targets: s.targets || [], ltp: s.ltp,
+        option: Boolean(c), lead: 'Paper idea, not triggered yet', tail: 'Not your trade; nothing to approve now.'});
+    }
+    if (r.kind === 'plan') {
+      const b = s.backdrop || {}, n = b.indices?.NIFTY || {}, vix = b.india_vix?.value;
+      const regime = words(b.regime?.canonical || '').toLowerCase();
+      const sentence = `Today's plan (information only): NIFTY ${num(n.spot) ? `is at ${rs(n.spot)}` : `price ${UNK}`}${num(n.pdh) && num(n.pdl) ? `, between yesterday's low ${rs(n.pdl)} and high ${rs(n.pdh)}` : ''}; market regime ${regime || UNK}; India VIX ${num(vix) ? price(vix) : UNK}. Nothing to approve now.`;
+      return {sentence, cards: [keyCard('NIFTY ₹', num(n.spot) ? price(n.spot) : UNK, num(n.gap_pct) ? `gap ${n.gap_pct.toFixed(2)}% at the open` : 'spot'),
+        keyCard("Yesterday's high ₹", num(n.pdh) ? price(n.pdh) : UNK, 'PDH'), keyCard("Yesterday's low ₹", num(n.pdl) ? price(n.pdl) : UNK, 'PDL'),
+        keyCard('India VIX', num(vix) ? price(vix) : UNK, 'expected volatility', num(vix) ? '' : 'act')]};
+    }
+    if (r.kind === 'watch') {
+      const p = s.payload || {}, sym = p.symbol || s.symbol || 'NIFTY';
+      const up = num(p.bullish_above), dn = num(p.bearish_below);
+      if (!up && !dn) return null;
+      const parts = [up ? `if ${sym} rises above ${rs(p.bullish_above)}, the call (CE) levels apply` : '', dn ? `if it falls below ${rs(p.bearish_below)}, the put (PE) levels apply` : ''].filter(Boolean);
+      return {sentence: `Index watch: ${parts.join('; ')}. Information only; nothing to approve now.`,
+        cards: [...(up ? [keyCard('Above ₹', price(p.bullish_above), 'call (CE) side')] : []), ...(dn ? [keyCard('Below ₹', price(p.bearish_below), 'put (PE) side')] : [])]};
+    }
+    return null;
+  }
+  // Steps that do not apply to a watch-only row collapse into ONE muted line instead of several N/A cards.
+  const STEP_WORDS = Object.freeze({alert: 'alert', idea: 'idea', evidence: 'evidence', risk: 'risk', decision: 'decision', trade: 'your trade', outcome: 'outcome'});
+  const KIND_WORDS = Object.freeze({pick: 'a watch-only pick', observed: 'an observe-only signal', approaching: 'a paper idea that has not triggered', plan: "today's plan", watch: 'an index watch'});
+  function naLine(steps, kind) {
+    const list = (steps || []).filter(Boolean);
+    if (!list.length) return '';
+    const w = list.map(s => STEP_WORDS[s.id] || String(s.title || s.id).toLowerCase());
+    const joined = w.length === 1 ? w[0] : `${w.slice(0, -1).join(', ')} and ${w[w.length - 1]}`;
+    const first = list[0].n, last = list[list.length - 1].n;
+    return `${num(first) ? `Step${first === last ? '' : 's'} ${first === last ? first : `${first}–${last}`} · ` : ''}${joined.charAt(0).toUpperCase()}${joined.slice(1)} ${w.length === 1 ? "doesn't" : "don't"} apply to ${KIND_WORDS[kind] || 'this row'}.`;
+  }
+  /** The side card's market-context line: never an empty header. state = loading | none | nopanel | nosymbol. */
+  function contextText(state, symbol) {
+    if (state === 'nosymbol' || !symbol) return 'Market context unavailable: this row has no underlying symbol to look up.';
+    if (state === 'nopanel') return 'Market context unavailable: the Insight context reader is not loaded on this page.';
+    if (state === 'loading') return `Reading the market context for ${symbol} from Insight…`;
+    return `Market context unavailable: Insight returned no context for ${symbol} (the Insight service is not answering, or it has no data for this symbol yet). Nothing is inferred.`;
+  }
+
   /** One line per word, beginner wording (shown under the key figures). */
   const PLAIN_TERMS = Object.freeze({
     R: '1 R = your planned risk per trade (risk budget). 0.5 R = half of it.',
@@ -322,7 +434,7 @@
     maeMfe: 'MAE = how far the trade went against you at its worst; MFE = how far it went your way at its best.',
   });
 
-  const MIA_FMT = Object.freeze({plainPosition, plainIdea, plainIdeaRisk, plainClosed, priceLadder, PLAIN_TERMS, testGate, TEST_TITLE, num, money, price, signedMoney, ist, hhmm, words, istDay, todayIst, stamp, tsOf, kiteName, kiteExpiry,
+  const MIA_FMT = Object.freeze({plainWatchLevels, plainPick, plainWatchRow, triggerWords, naLine, contextText, plainPosition, plainIdea, plainIdeaRisk, plainClosed, priceLadder, PLAIN_TERMS, testGate, TEST_TITLE, num, money, price, signedMoney, ist, hhmm, words, istDay, todayIst, stamp, tsOf, kiteName, kiteExpiry,
     LIFECYCLE_RE, queueKind, itemTimeIso, lotOf, initialStopText, paperStop, newestEntryFirst, levelsIssueText, gateVerdict, gateValue, BT_LAYER, btMonth, btStats,
     approveBlockReason, pctText, lotsText, ageText, leftText, kiteSymbolText, COPY_LABEL, COPY_MS, copyPlainText, AI_CHIP, aiChip});
   if (typeof module !== 'undefined' && module.exports) module.exports = MIA_FMT;

@@ -740,6 +740,7 @@
   }
   const laneNodeOf = key => { for (const L of laneEls.values()) { const e = L.nodes.get(key); if (e) return e; } return null; };
   let contextSpec = null;
+  const CONTEXT_WAIT_MS = 6000;   // Insight usually answers in < 1 s; after this the card says unavailable
   function renderCase(now, force) {
     const row = ui.selected ? (deskModel.byKey.get(ui.selected) || lastRows.get(ui.selected)) : null;
     const gone = row && !deskModel.byKey.has(row.key);
@@ -802,7 +803,20 @@
     }
     const body = el('div', 'dv-casebody');
     const flow = el('div', 'dv-flow');
-    steps.forEach(st => flow.appendChild(stepNode(st, row)));
+    // 9 Oct 2026 (user, INOXWIND pick): on a watch-only row the steps that do not apply collapse into ONE muted line
+    // (their notes stay in its tooltip) instead of a column of N/A cards. Other rows keep every step in place.
+    const watchOnly = ['pick', 'observed', 'plan', 'watch', 'approaching'].includes(row.kind);
+    for (let i = 0; i < steps.length; i += 1) {
+      const st = steps[i];
+      if (watchOnly && st.na) {
+        const run = [st];
+        while (i + 1 < steps.length && steps[i + 1].na) run.push(steps[++i]);
+        const line = el('p', 'dv-naline', F.naLine(run, row.kind)); line.dataset.testid = 'na-line';
+        line.dataset.steps = run.map(x => x.id).join(' ');
+        line.title = run.map(x => `${x.title}: ${x.notes.join(' ')}`).join('\n');
+        flow.appendChild(line);
+      } else flow.appendChild(stepNode(st, row));
+    }
     const side = el('div', 'dv-side');
     side.append(eventsCard(row), contextCard(row));
     body.append(flow, side);
@@ -836,6 +850,10 @@
         const lot = F.lotOf(it.c?.lot_size, r.liquidity?.lot_size, r.lot_size, r.idea?.lot_size);
         const p = F.plainIdea({entry: it.entry, stop: it.stop, targets: it.targets, lot, side: it.pay?.side === 'SELL' ? 'SELL' : 'BUY', option: Boolean(it.c)});
         return {sentence: p.sentence, cards: p.cards, ladder: p.ladder, ladderUnit: num(lot) ? '1 lot' : null};
+      }
+      if (['pick', 'observed', 'plan', 'watch', 'approaching'].includes(kind) && st.id === 'idea') {
+        const p = F.plainWatchRow(row);
+        return p ? {sentence: p.sentence, cards: p.cards, ladder: p.ladder || null, ladderUnit: p.ladderUnit || null} : null;
       }
       if (kind === 'idea' && st.id === 'risk' && r.sizing) {
         const p = F.plainIdeaRisk(r.sizing, data.budget?.one_r);
@@ -969,10 +987,23 @@
     const card = el('section', 'dv-card'); card.appendChild(el('h3', null, 'Market context (Insight)'));
     const c = row.kind === 'idea' ? M.levelsOfItem(row.src, row.idea).c : null;
     const symbol = c?.underlying || row.src.underlying || (row.kind === 'plan' || row.kind === 'watch' ? 'NIFTY' : row.kind === 'pick' ? row.symbol : null);
-    const block = symbol && window.MIA_CONTEXT?.evidence ? window.MIA_CONTEXT.evidence({symbol, side: c?.option_type, strike: Number(c?.strike), action: 'BUY'}) : null;
-    const none = el('p', 'dv-empty', symbol ? 'Market context unavailable right now (Insight); nothing is inferred.' : 'No market context for this row.');
-    card.appendChild(block || none);
-    if (block) setTimeout(() => { if (block.isConnected && !block.textContent.trim()) block.replaceWith(none); }, 2500);   // filled async; blank = unavailable
+    // 9 Oct 2026 (user: "Market context (Insight)" with nothing under it): the card always says something. context-panel
+    // keeps its block hidden until Insight answers, so the line below stays until the block is VISIBLE, and says
+    // "unavailable: reason" when no answer came within CONTEXT_WAIT_MS of the card being on screen.
+    const panel = window.MIA_CONTEXT?.evidence;
+    const msg = el('p', 'dv-empty', F.contextText(!symbol ? 'nosymbol' : !panel ? 'nopanel' : 'loading', symbol)); msg.dataset.testid = 'ctx-msg';
+    card.appendChild(msg);
+    const block = symbol && panel ? panel({symbol, side: c?.option_type, strike: Number(c?.strike), action: 'BUY'}) : null;
+    if (!block) { if (symbol && panel) setText(msg, F.contextText('none', symbol)); return card; }
+    card.appendChild(block);
+    const shown = () => { const v = block.querySelector('.ctx-block'); return Boolean(v && !v.hidden); };
+    const sync = () => { msg.hidden = shown(); };
+    new MutationObserver(sync).observe(block, {subtree: true, attributes: true, attributeFilter: ['hidden']});
+    const giveUp = () => setTimeout(() => { if (!shown()) setText(msg, F.contextText('none', symbol)); sync(); }, CONTEXT_WAIT_MS);
+    if (typeof IntersectionObserver === 'function') {
+      const io = new IntersectionObserver(es => { if (es.some(e => e.isIntersecting)) { io.disconnect(); giveUp(); } });
+      io.observe(card);
+    } else giveUp();
     return card;
   }
 

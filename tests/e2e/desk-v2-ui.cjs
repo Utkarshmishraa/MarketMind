@@ -433,6 +433,20 @@ const server = http.createServer((req, res) => {
           assert.equal(await approveCount(), 0, `${key}: no Approve`);
           assert.equal(await page.locator('.dv-case button', {hasText: /anyway/i}).count(), 0, `${key}: no Approve anyway`);
         }
+        // 9 Oct (user, INOXWIND pick): plain sentence + key cards, ONE muted line for the steps that do not apply,
+        // the market-context card never an empty header, the AI panel open with the pick's own figures
+        await page.locator('.dv-row[data-key="pick:1"]').click();
+        assert.match(await page.locator('.dv-step[data-step="idea"] .dv-lead').textContent(), /^Watch only: if SIMSTK1 rises above ₹101\.00 \(its 20-day high\), the rule would BUY with a stop at ₹95\.00 \(₹6\.00 below, risk per share\) and a first target at ₹110\.00\. Nothing to approve now\.$/);
+        assert.deepEqual(await page.locator('.dv-step[data-step="idea"] .dv-cards dt').allTextContents(), ['Trigger ₹', 'Stop ₹', 'Target ₹', 'Distance now', 'Score']);
+        assert.equal(await page.locator('.dv-step[data-state="na"]').count(), 0, 'no N/A cards on a pick');
+        assert.match(await page.locator('.dv-naline').textContent(), /^Steps 3–6 · Evidence, risk, decision and your trade don't apply to a watch-only pick\.$/);
+        await page.waitForSelector('#desk-ai [data-testid="ai-own"]', {timeout: 3000});
+        assert.equal(await page.locator('#desk-ai.is-empty').count(), 0, 'AI panel not collapsed on a pick');
+        assert.match(await page.locator('[data-testid="ai-own"]').textContent(), /computed, not AI.*Watch only: if SIMSTK1.*ask about this pick below/);
+        await page.waitForFunction(() => {   // either Insight's block is visible, or the card says "unavailable: reason"
+          const m = document.querySelector('.dv-side [data-testid="ctx-msg"]');
+          return Boolean(document.querySelector('.dv-side .ctx-block:not([hidden])')) || Boolean(m && !m.hidden && /^Market context unavailable: .+/.test(m.textContent));
+        }, null, {timeout: 9000});
         // typing in an input never fires a desk key
         await page.locator('.dv-row[data-key="q:25100"]').click();
         await page.evaluate(() => { const i = document.createElement('input'); i.id = 'probe'; document.querySelector('.dv-case').appendChild(i); });

@@ -372,3 +372,5 @@ body.desk-v2-phone .dv-ladhead { grid-template-columns: minmax(0, 1fr) 68px 84px
 .dv-kept { display: flex; flex-direction: column; gap: 1px; max-height: 180px; overflow-y: auto; }
 .dv-kept-head { font-weight: 600; }
 .dv-kept-row { font-variant-numeric: tabular-nums; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+/* 9 Oct 2026 (user, INOXWIND pick): the steps that do not apply to a watch-only row, as ONE muted line */
+.dv-naline { margin: 0; padding: 6px 10px; font-size: 12.5px; color: var(--dv-dim); border: 1px dashed var(--dv-line); border-radius: 8px; max-width: 72ch; }
