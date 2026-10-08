@@ -637,7 +637,7 @@ settings:
       resistance_buffer_atr: 0.35
       fallback_target_atr: 3.0
       max_sessions: 63
-    convert_on_flash_stop: true
+    convert_on_flash_stop: false
   label: Stock idea rules
   meaning: Approach, entry buffer, gap, breakout, pullback, flash and short-term trade parameters for stock ideas.
   unit: block

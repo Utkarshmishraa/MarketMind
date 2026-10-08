@@ -34,7 +34,8 @@ equity:
     resistance_buffer_atr: 0.35
     fallback_target_atr: 3.0
     max_sessions: 63
-  convert_on_flash_stop: true # convert (with the flash loss recorded) only if the daily trend is intact
+  convert_on_flash_stop: false # user 8 Oct 2026 (market expert panel Q3): a hit flash stop closes the idea and records the loss;
+                               # a positional follow-up becomes a separate new idea (to build). Was true.
 
 options:                      # option cards are labelled INTRADAY: exit the same session, no overnight carry (labels only)
   opening_range_minutes: 30

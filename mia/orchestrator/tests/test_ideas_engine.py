@@ -105,15 +105,20 @@ def equity_idea():
 
 def test_flash_stop_converts_with_loss_recorded_only_when_trend_and_book_allow():
     prev = ctx(close=342.75, ema20=329.5, ema50=310.1, ema200=251.7, ll20=301.1, hh50=350.95, hh252=350.95, atr=13.85)
+    # user 8 Oct 2026: the shipped config closes at the flash stop (convert_on_flash_stop false); conversion stays
+    # available behind the switch, tested here explicitly
+    closed = equity_idea()
+    assert step_equity(closed, bar(5, 330, 331, 324, 325, 1, day=date(2026, 9, 30), span=15), 15, prev, PARAMS)[0].type == "STOP_HIT"
+    on = dict(PARAMS, equity=dict(PARAMS["equity"], convert_on_flash_stop=True))
     idea = equity_idea()
-    event = step_equity(idea, bar(5, 330, 331, 324, 325, 1, day=date(2026, 9, 30), span=15), 15, prev, PARAMS)[0]
+    event = step_equity(idea, bar(5, 330, 331, 324, 325, 1, day=date(2026, 9, 30), span=15), 15, prev, on)[0]
     assert event.type == "CONVERTED" and idea.horizon == "SHORT_TERM"
     assert event.detail["new_target"] == 355.8 and event.detail["flash_leg_return_pct"] == -5.95
     assert idea.realised_legs[0]["return_pct"] == -5.95
     text = render(idea, event)   # 2026-10-07 desk review item 4: the converted card never invites holding as if intraday
     assert "whether to hold" not in text and "POSITIONAL" in text and "do not carry it overnight" in text
     blocked = equity_idea()
-    final = step_equity(blocked, bar(5, 330, 331, 324, 325, 1, day=date(2026, 9, 30), span=15), 15, prev, PARAMS,
+    final = step_equity(blocked, bar(5, 330, 331, 324, 325, 1, day=date(2026, 9, 30), span=15), 15, prev, on,
                         can_convert=False)[0]
     assert final.type == "STOP_HIT" and blocked.status == "CLOSED"
 
