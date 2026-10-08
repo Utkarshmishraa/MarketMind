@@ -1,4 +1,18 @@
-# Current state — 8 Oct 2026, ~02:20 IST (update this file at the end of every working session)
+# Current state — 9 Oct 2026, ~03:25 IST (update this file at the end of every working session)
+
+## HAND-OFF 9 Oct 2026 ~03:25 IST (supersedes the 01:20 block below)
+
+- **Live = 8899fbf** (main, full gate passed, deployed 03:11, demo-check 0 FAIL / 3 pre-open WARN).
+- **Being promoted at 03:25:** develop 3e50258 (pick clarity, desk tokens, 6 rehearsal fixes, audit fixes T-431 C1 /
+  T-432 C6 / T-435 news, DECISIONS.md, board T-431..T-506). If that gate failed, main stays 8899fbf (stable).
+- **Orchestrator audit fixes** (T-431 C2/C3, T-432 C7, T-433 gap-through-stop, T-434 loopback parsing) were being
+  finished by an agent in `mia/orchestrator/*` (candles, ideas/service, signal_router, pipeline, ideas/lifecycle, the
+  routers, picks, market_context, card_risk + 4 new tests). If they are still UNCOMMITTED: run
+  `cd mia && python -m pytest -q orchestrator/tests`, commit only green files by explicit path, push develop, then
+  `bash scripts/promote-main.sh` (outside 08:15-15:45). The 06:26 scheduled release also promotes develop.
+- Do not commit the T-370 archive moves (`archive/`, the `D` rows under `mia/athena/app/ai/`) until after the session.
+- Stakeholder status: `docs/reviews/2026-10/stakeholder-findings-status-2026-10-09.md`; Codex tickets T-436..T-485.
+
 
 ## HAND-OFF 9 Oct 2026 ~01:20 IST — live CLIENT DEMO today (read this first)
 
