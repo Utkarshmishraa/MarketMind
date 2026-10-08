@@ -50,7 +50,7 @@ describe('screens use the shared gate (no ad-hoc demo rendering)', () => {
   const read = rel => fs.readFileSync(path.join(HERE, '..', rel), 'utf8');
   it('Personal trades v2 withholds DEMO positions through demoPolicy', () => {
     const src = read('components/personal-v2/PersonalTradesV2.jsx');
-    expect(src).toMatch(/const posData = demoView\.show \? positions\.data : null;/);
+    expect(src).toMatch(/const posData = demoView\.show \? (positions\.data|merged) : null;/);   // merged = positions + live prices (8 Oct)
     expect(src).toMatch(/buildLanes\(\{positions: posData/);
     expect(src).not.toMatch(/buildLanes\(\{positions: positions\.data/);
   });
