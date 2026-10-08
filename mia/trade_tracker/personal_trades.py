@@ -378,6 +378,109 @@ def advisory_rules(p: dict, sizing: dict | None, limits: dict, *, entries_today:
     return out
 
 
+GIVE_BACK_BASIS = ("today's CLOSED legs only, in exit order (FIFO from fills), net of charges (costs.yaml, per executed "
+                   "order); the running total starts at 0 before the first exit; partial exits of open legs and open "
+                   "P&L are not included (open P&L is shown separately)")
+
+
+def peak_give_back(items: list[dict], one_r: float | None) -> dict:
+    """User decision 8 Oct 2026 (second risk opinion, docs/reviews/2026-10/risk-second-opinion-2026-10-08.md: a fact,
+    no threshold, D-006): the day's highest running realised net and how much of it has been given back since.
+    `items` are today's leg records with `status`, `realised` (gross FIFO), `costs` (charges of a closed leg) and
+    `closed_at`. Unknown realised or charges on any closed leg make every figure None with the reason (never a partial
+    figure presented as the day's)."""
+    out = {"peak_realised_net": None, "peak_realised_net_at": None, "realised_net_closed": None,
+           "given_back_from_peak": None, "given_back_from_peak_r": None, "given_back_pct_of_peak": None,
+           "give_back_one_r": one_r, "give_back_basis": GIVE_BACK_BASIS, "give_back_reason": None}
+    closed = [i for i in items if i.get("status") == "CLOSED"]
+    if any(_num(i.get("realised")) is None for i in closed):
+        out["give_back_reason"] = "a closed leg has no fills (realised unknown)"
+        return out
+    if any(_num(i.get("costs")) is None for i in closed):
+        out["give_back_reason"] = "charges unknown for a closed leg (costs.yaml unreadable or leg incomplete)"
+        return out
+    if any(_parse(i.get("closed_at")) is None for i in closed):
+        out["give_back_reason"] = "a closed leg has no close time"
+        return out
+    running, peak, peak_at = 0.0, 0.0, None
+    for leg in sorted(closed, key=lambda i: _parse(i["closed_at"])):
+        running += float(leg["realised"]) - float(leg["costs"])
+        if running > peak + 1e-9:
+            peak, peak_at = running, leg["closed_at"]
+    given = round(peak - running, 2)
+    out.update(peak_realised_net=round(peak, 2), peak_realised_net_at=_iso(_parse(peak_at)) if peak_at else None,
+               realised_net_closed=round(running, 2), given_back_from_peak=given,
+               given_back_from_peak_r=round(given / one_r, 2) if one_r else None,
+               given_back_pct_of_peak=round(given / peak * 100, 1) if peak > 0 else None)
+    if not one_r:
+        out["give_back_reason"] = "1R unknown (risk budget not read): R not shown"
+    return out
+
+
+def _ordinal(n: int) -> str:
+    suffix = "th" if 10 <= n % 100 <= 20 else {1: "st", 2: "nd", 3: "rd"}.get(n % 10, "th")
+    return f"{n}{suffix}"
+
+
+def _day_range(days: list[str]) -> str:
+    if not days:
+        return ""
+    a, b = date.fromisoformat(min(days)), date.fromisoformat(max(days))
+    if a == b:
+        return f"{a.day} {a:%b}"
+    if (a.year, a.month) == (b.year, b.month):
+        return f"{a.day}-{b.day} {b:%b}"
+    return f"{a.day} {a:%b} - {b.day} {b:%b}"
+
+
+ENTRIES_HISTORY_BASIS = ("your stored legs, per session day in entry order (first fill; carried-in legs are entries of "
+                         "the day they opened); closed legs only, net of charges (costs.yaml); legs without fills or "
+                         "charges are left out and counted")
+
+
+def entries_history(records_by_day: dict[str, list[dict]], limit: int) -> dict | None:
+    """Own-data fact for the advisory trade-count flag: the total net result of the entries numbered limit+1 and later
+    on each stored day. `records_by_day`: session day -> that day's entry records (carried-in duplicates excluded),
+    each with `opened_at`/`first_seen`, `status`, `realised` and `costs`. None when no closed leg past the limit has a
+    known net (the number is then omitted, never guessed)."""
+    total, legs, unknown, days = 0.0, 0, 0, []
+    for day, recs in records_by_day.items():
+        ordered = sorted(recs, key=lambda r: (_parse(r.get("opened_at")) or _parse(r.get("first_seen"))
+                                              or datetime.max.replace(tzinfo=timezone.utc)))
+        late = [r for r in ordered[limit:] if r.get("status") == "CLOSED"]
+        known = [r for r in late if _num(r.get("realised")) is not None and _num(r.get("costs")) is not None]
+        unknown += len(late) - len(known)
+        if known:
+            days.append(day)
+            legs += len(known)
+            total += sum(float(r["realised"]) - float(r["costs"]) for r in known)
+    if not legs:
+        return None
+    total = round(total, 2)
+    span = _day_range(days)
+    text = (f"trades {limit + 1}+ {'lost' if total < 0 else 'made'} {_fmt_rupees(abs(total), signed=False)} in total "
+            f"on {span}" + (f" ({unknown} leg{'s' if unknown != 1 else ''} with unknown P&L left out)" if unknown else ""))
+    return {"from_trade": limit + 1, "total_net": total, "legs": legs, "legs_unknown": unknown, "days": sorted(days),
+            "span": span, "text": text, "basis": ENTRIES_HISTORY_BASIS}
+
+
+def entries_advisory(entries_today: int | None, limit: int | None, history: dict | None,
+                     guardrails_enabled: bool) -> dict:
+    """ADVISORY trade-count flag (D-006; user 8 Oct 2026: from the 10th entry). Information only: never a block."""
+    out = {"limit": limit, "entries_today": entries_today, "reached": False, "text": None, "history": history,
+           "guardrails_enabled": guardrails_enabled, "source": "guardrails.yaml trades_per_day",
+           "basis": "entry = a leg opened today (first fill); legs carried in from an earlier day are not entries",
+           "label": None}
+    if not limit or entries_today is None:
+        return out
+    out["label"] = f"{entries_today} of {limit} entries today (advisory)"
+    if entries_today >= limit:
+        out["reached"] = True
+        out["text"] = (f"{_ordinal(entries_today)} entry today — your advisory limit is {limit}"
+                       + (f"; {history['text']}" if history else "") + ". Information only: nothing is blocked.")
+    return out
+
+
 def stop_for_risk(pos: dict) -> tuple[float | None, str | None]:
     """The stop that defines the money at risk on an OPEN leg: the farther from price of the MIA rule stop (with its
     trail) and the user's own current stop (conservative); (None, None) when neither exists."""
@@ -1378,7 +1481,39 @@ class PersonalTracker:
         out["last_loss_closed_at"] = _iso(last)
         out["minutes_since_last_loss"] = (round((datetime.now(timezone.utc) - last).total_seconds() / 60, 1)
                                           if last else None)
+        # user 8 Oct 2026 (second risk opinion): give-back from today's peak + the advisory trade-count flag, as facts
+        out.update(peak_give_back(items, self._one_r()))
+        if PersonalTracker._adv_limits is None:
+            PersonalTracker._adv_limits = advisory_limits()
+        adv = PersonalTracker._adv_limits
+        per_day = adv.get("trades_per_day")
+        history = self._entries_history(per_day, costs_cfg) if per_day else None
+        out["entries_advisory"] = entries_advisory(out.get("entries_today"), per_day, history,
+                                                   bool(adv.get("guardrails_enabled")))
         return out
+
+    _hist_cache: tuple | None = None
+
+    def _entries_history(self, limit: int, costs_cfg) -> dict | None:
+        """entries_history() over every stored session (read-only; cached until a stored leg changes)."""
+        try:
+            with self.repo.connect() as conn:
+                stamp = conn.execute("SELECT COUNT(*), MAX(updated_at) FROM personal_positions").fetchone()
+                key = (limit, tuple(stamp))
+                if self._hist_cache and self._hist_cache[0] == key:
+                    return self._hist_cache[1]
+                rows = conn.execute("SELECT payload FROM personal_positions").fetchall()
+        except Exception:   # noqa: BLE001 - an own-data hint; unknown means it is omitted
+            return None
+        by_day: dict[str, list[dict]] = {}
+        for pos in (json.loads(r["payload"]) for r in rows):
+            if pos.get("status") not in ("OPEN", "CLOSED") or pos.get("carried"):
+                continue
+            ch = fills_basis.leg_charges(pos, costs_cfg) if pos["status"] == "CLOSED" and costs_cfg is not None else None
+            by_day.setdefault(self._session_day(pos), []).append({**pos, "costs": ch.get("total") if ch else None})
+        result = entries_history(by_day, limit)
+        self._hist_cache = (key, result)
+        return result
 
     @staticmethod
     def _costs_cfg():

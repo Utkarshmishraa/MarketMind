@@ -45,7 +45,10 @@ function Strip({strip, budget, phone, demo, learn, onLearn, onTour, onSync, sync
     <div className={styles.k} data-testid="strip-risk" data-state={r.state}><span>Loss if every stop fills</span>
       <b className={styles.num} data-tone={r.state === 'unavailable' ? 'act' : undefined}>{r.state === 'ok' ? r.text : r.state === 'pc-only' ? 'PC only' : UNAVAILABLE}</b>
       <small>{r.state === 'ok' ? r.sub : r.state === 'pc-only' ? r.text : [r.reason || r.text.replace(`${UNAVAILABLE}: `, ''), r.floorText, r.noAlert].filter(Boolean).join(' · ')}</small></div>
-    {k('Trades today', fmtInt(strip.trades.value), strip.trades.sub)}
+    {(() => { const g = strip.discipline?.giveBack; return g ? <div className={styles.k} data-testid="strip-giveback" data-state={g.state} title={`Given back from today's peak: a fact, no threshold, nothing blocked (D-006). Basis: ${g.basis}.`}><span>Given back from peak</span>
+      <b className={styles.num}>{g.text}</b><small>{g.sub}</small></div> : null; })()}
+    {(() => { const e = strip.discipline?.entries; return <div className={styles.k} data-testid="strip-entries" data-reached={e?.reached ? 'true' : undefined} title={e ? `Counting basis: ${e.basis}.${e.source ? ` Advisory limit: ${e.source} (D-006: information only, nothing is blocked).` : ''}${e.history ? ` History: ${e.history}.` : ''}` : undefined}><span>Trades today</span>
+      <b className={styles.num} data-tone={e?.reached ? 'act' : undefined}>{fmtInt(strip.trades.value)}</b><small>{e ? e.sub : strip.trades.sub}</small></div>; })()}
     <span className={styles.grow} />
     <span className={styles.pill} data-tone={strip.stale ? 'act' : undefined}>{strip.lastSync ? `${strip.stale ? 'STALE · ' : ''}fills synced ${istHMS(strip.lastSync)} (${ageText(strip.age)})` : `Kite fills: ${positionsError ? UNAVAILABLE : 'not synced yet'}`}</span>
     <span className={styles.pill} data-testid="reconcile-state" title="No reconcile endpoint exists yet (backend ticket T-391.BE2)">Reconcile: {UNAVAILABLE}</span>
@@ -54,6 +57,7 @@ function Strip({strip, budget, phone, demo, learn, onLearn, onTour, onSync, sync
     <button type="button" className={styles.pill} onClick={onTour}>Tour</button>
     {phone ? <span className={styles.pill} data-tone="decide" data-testid="read-only">Read-only (LAN)</span> : null}
     {demo ? <span className={styles.demo}>DEMO DATA</span> : null}
+    {strip.discipline?.entries?.flag ? <p className={styles.budget} data-testid="entries-advisory" role="note">{strip.discipline.entries.flag}</p> : null}
     {budget ? <p className={styles.budget} data-testid="daily-budget" data-unavailable={/UNAVAILABLE/.test(budget) ? 'true' : undefined}>{budget}</p> : null}
     {syncMsg ? <p className={styles.budget} role="status">{syncMsg}</p> : null}
   </header>;

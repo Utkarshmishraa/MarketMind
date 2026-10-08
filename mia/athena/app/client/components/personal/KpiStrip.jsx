@@ -1,6 +1,7 @@
 'use client';
 
 import { DASH, chargesTitle, fmtInt, fmtRMultiple, fmtRate, fmtRupees, isNum, metricText, toneOf } from '@/lib/personal-trades';
+import { dayDiscipline } from '../personal-v2/model';
 import styles from './PersonalTrades.module.css';
 
 // 6 Oct: ONE compact KPI strip instead of the big Open/Closed/Realised cards. Today's money figures come from the
@@ -27,6 +28,8 @@ export default function KpiStrip({ day, analytics, periodLabel = 'period' }) {
   const dd = o?.max_drawdown;
   const ddText = metricText(dd, v => fmtRupees(v));
   const grossClosed = d?.closed_gross;
+  // user 8 Oct 2026 (second risk opinion): give-back from today's peak + entries vs the advisory limit; facts (D-006)
+  const disc = dayDiscipline(d);
   return <div className={styles.kpis} role="group" aria-label="Key figures">
     <Kpi label="Net today" testid="kpi-net" value={fmtRupees(d?.closed_net)} tone={toneOf(d?.closed_net)}
       note={d ? `${fmtInt(d.trades)} closed` : 'no data'}
@@ -38,7 +41,14 @@ export default function KpiStrip({ day, analytics, periodLabel = 'period' }) {
       title="Open legs at the last price, gross" />
     <Kpi label="Day (gross)" value={fmtRupees(d?.total)} tone={toneOf(d?.total)} note="realised + open"
       title="Realised (all legs, incl. partial exits) + open P&L, before charges" />
-    <Kpi label="Trades today" value={fmtInt(d?.entries_today)} note={d?.entries_limit ? `limit ${d.entries_limit} (info)` : 'entries'} />
+    <Kpi label="Given back from peak" testid="kpi-giveback" value={disc.giveBack.text} note={disc.giveBack.sub}
+      title={`Given back from today's peak: a fact, no threshold, nothing blocked (D-006). Basis: ${disc.giveBack.basis}.`} />
+    <Kpi label="Trades today" testid="kpi-entries" value={fmtInt(d?.entries_today)}
+      note={disc.entries.reached ? `${disc.entries.sub} · reached (advisory)` : disc.entries.sub}
+      title={[disc.entries.flag, `Counting basis: ${disc.entries.basis}.`,
+        disc.entries.source ? `Advisory limit: ${disc.entries.source}; information only, nothing is blocked (D-006).` : null,
+        disc.entries.history ? `History: ${disc.entries.history}.` : null].filter(Boolean).join(' ')} />
+    {disc.entries.flag ? <p className={styles.kpiPeriod} data-testid="kpi-entries-flag" role="note">{disc.entries.flag}</p> : null}
     <span className={styles.kpiSep} aria-hidden="true" />
     <span className={styles.kpiPeriod}>{periodLabel}:</span>
     <Kpi label="Win rate" testid="kpi-win" value={winText.value} note={winText.note}

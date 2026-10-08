@@ -233,8 +233,39 @@ export function stripFigures({day, riskDay, riskDayError, sync, asOf, phone, now
   out.charges = {value: day?.costs ?? null, sub: 'costs.yaml · per executed order'};
   out.open = {value: day?.unrealised ?? null, count: day?.open_legs ?? null, sub: 'gross'};
   out.trades = {value: day?.entries_today ?? null, sub: 'count only'};
+  out.discipline = dayDiscipline(day);
   out.risk = stopRisk({riskDay, riskDayError, phone});
   return out;
+}
+
+/**
+ * User decision 8 Oct 2026 (second risk opinion §3): two plain facts from the Tracker day block, no threshold, nothing
+ * blocked (D-006). giveBack: today's peak realised net (closed legs, exit order, net of charges) and how much of it has
+ * been given back since, in ₹ and R (acct). entries: entries today vs the advisory trades_per_day, with the flag text
+ * from the 10th entry. Missing inputs say so in words.
+ */
+export function dayDiscipline(day) {
+  const d = day || null;
+  const peak = num(d?.peak_realised_net), given = num(d?.given_back_from_peak);
+  const at = d?.peak_realised_net_at ? istHM(d.peak_realised_net_at) : null;
+  const basis = d?.give_back_basis || "today's closed legs, exit order, net of charges";
+  let giveBack;
+  if (peak === null || given === null) {
+    giveBack = {state: 'unavailable', value: null, text: UNAVAILABLE, sub: d?.give_back_reason || 'the Tracker day block has no give-back figures', basis};
+  } else {
+    const r = num(d.given_back_from_peak_r), pct = num(d.given_back_pct_of_peak);
+    giveBack = {state: 'ok', value: given, peak, at, r, pct,
+      text: `${fmtRupees(given, {signed: false})}${r !== null ? ` · ${fmtAcctR(r)}` : ''}`,
+      sub: `from peak ${fmtRupees(peak)}${at ? ` at ${at}` : ' (start of day)'}${pct !== null ? ` · ${IN(pct, 1)}% of the peak` : ''} · net, closed legs`,
+      basis};
+  }
+  const a = d?.entries_advisory || null;
+  const limit = num(a?.limit), entries = num(d?.entries_today);
+  const entriesFact = {value: entries, limit, reached: a?.reached === true, flag: a?.reached ? a.text : null,
+    sub: limit !== null ? `of ${limit} advisory · legs opened today` : 'legs opened today · no advisory limit read',
+    basis: a?.basis || 'entry = a leg opened today (first fill); carried legs are not entries', source: a?.source || null,
+    history: a?.history?.basis || null};
+  return {giveBack, entries: entriesFact};
 }
 
 /** "Loss if every stop fills" from risk-day: a number, or UNAVAILABLE naming the leg without a stop, with the known floor. */

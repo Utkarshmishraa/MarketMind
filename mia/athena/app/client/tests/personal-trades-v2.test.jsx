@@ -329,7 +329,7 @@ describe('the page: phone read-only, strip, lanes', () => {
     expect(t).toMatch(/no stop set on NIFTY 13th w OCT 25100 PE · at least ₹1,695\.00 from entry/);
     expect(t).toMatch(/Daily budget ADVISORY ₹18,000\.00: used UNAVAILABLE/);
     expect(t).toMatch(/Open P&L \+₹356\.75 3 open · gross · Kite 4 s/);
-    expect(t).toMatch(/Trades today 5 count only/);
+    expect(t).toMatch(/Trades today 5 legs opened today · no advisory limit read/);
     expect(t).toMatch(/Reconcile: UNAVAILABLE/);
     expect(t).toMatch(/Sync now/);
     expect(html).toMatch(/data-testid="set-stop"/);
