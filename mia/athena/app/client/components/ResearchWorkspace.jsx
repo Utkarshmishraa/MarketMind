@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { backendFetch, getBacktestRuns, runBacktest, syncKnowledge, getKnowledgeSyncStatus } from '@/lib/api-client';
 import { aiadKnowledgeUrl } from '@/lib/aiad';
+import { useOnThisPc } from '@/lib/lan-links';
 import styles from './ResearchWorkspace.module.css';
 import PageHeader from './ui/PageHeader';
 import { istStamp } from '@/lib/ist-format';
@@ -44,6 +45,8 @@ export default function ResearchWorkspace() {
   const [syncing, setSyncing] = useState(false);
   const [syncResponse, setSyncResponse] = useState(null);
   const [syncError, setSyncError] = useState('');
+  // AIAD (:3100) is reachable from this PC only; over home Wi-Fi the links are hidden (lib/lan-links.js).
+  const aiadHere = useOnThisPc();
 
   const loadHistory = useCallback(async () => {
     const request = ++historyRequest.current;
@@ -118,7 +121,7 @@ export default function ResearchWorkspace() {
 
   return <main className={styles.workspace}>
     <PageHeader title="Research lab" purpose="Test a strategy on past prices before trusting it. Check the result summary first; the detail tables are secondary." meta="Backtests here; evidence search and AI in AIAD"
-      actions={<a className={styles.primary} href={aiadKnowledgeUrl(symbol)} target="_blank" rel="noopener noreferrer">Evidence in AIAD ↗</a>} />
+      actions={aiadHere ? <a className={styles.primary} href={aiadKnowledgeUrl(symbol)} target="_blank" rel="noopener noreferrer">Evidence in AIAD ↗</a> : null} />
     <div className={styles.panes}>
       <section id="backtesting-pane" className={styles.pane} data-active aria-label="Backtesting">
         <header className={styles.paneHeading}><h2>Backtesting</h2><span>Historical simulation</span></header>
@@ -136,7 +139,7 @@ export default function ResearchWorkspace() {
                 <p className={styles.hint}>The strategy label names the saved run. The existing engine uses daily candles; configuration accepts horizon_days and signal_params.</p>
                 <label>Configuration (JSON)<textarea rows={3} value={configText} spellCheck={false} onChange={event => setConfigText(event.target.value)} /></label>
               </details>
-              <div className={styles.actions}><button className={styles.primary} type="submit">{running ? 'Running…' : 'Run backtest'}</button><a href={aiadKnowledgeUrl(symbol.trim())} target="_blank" rel="noopener noreferrer">Research this symbol in AIAD ↗</a></div>
+              <div className={styles.actions}><button className={styles.primary} type="submit">{running ? 'Running…' : 'Run backtest'}</button>{aiadHere && <a href={aiadKnowledgeUrl(symbol.trim())} target="_blank" rel="noopener noreferrer">Research this symbol in AIAD ↗</a>}</div>
             </fieldset>
             <p className={styles.hint}>Inspect sample coverage and costs before interpreting results. This run does not approve a trade.</p>
           </form>
@@ -171,7 +174,8 @@ export default function ResearchWorkspace() {
           <section className={styles.block}>
             <p className={styles.hint}>MIA publishes its news, market events, ticker snapshots, research documents and Orchestrator evidence to AIAD, which stores and searches them (with point-in-time cut-offs). Ask questions and browse evidence in AIAD.</p>
             <div className={styles.actions}>
-              <a className={styles.primary} href={aiadKnowledgeUrl(symbol)} target="_blank" rel="noopener noreferrer">Open AIAD Knowledge ↗</a>
+              {aiadHere ? <a className={styles.primary} href={aiadKnowledgeUrl(symbol)} target="_blank" rel="noopener noreferrer">Open AIAD Knowledge ↗</a>
+                : aiadHere === false && <span className={styles.hint}>AIAD Knowledge opens on the PC that runs MarketMind (not over home Wi-Fi).</span>}
               <button type="button" onClick={requestSync} disabled={syncing}>{syncing ? 'Publishing…' : 'Publish MIA data to AIAD now'}</button>
             </div>
             {syncError && <p role="alert" className={styles.error}>{syncError}</p>}
