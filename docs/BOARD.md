@@ -24,15 +24,15 @@ history. MIA's **Development** page reads this file.
 **Board cleanup 9 Oct 2026:** DONE (user-accepted 8 Oct) and SUPERSEDED rows moved verbatim to `docs/board-archive/2026-10.md` under "9 Oct 2026 cleanup"; statuses re-checked against git; built rows marked IN REVIEW with their commits; Codex tickets T-425..T-430 added.
 
 <!-- status:start -->
-**Status at a glance** — generated 09 Oct 2026 04:01 IST (after `b9acf3c`) by `python scripts/board_summary.py`; do not edit by hand.
+**Status at a glance** — generated 09 Oct 2026 05:28 IST (after `fb15cf7`) by `python scripts/board_summary.py`; do not edit by hand.
 
 | Owner | IN PROGRESS | IN REVIEW | BLOCKED | TODO | DONE |
 |---|---|---|---|---|---|
 | Claude |  | 5 | 3 | 20 |  |
 | Claude (taken from Codex 9 Oct) |  | 2 |  |  |  |
 | Codex |  |  |  | 74 |  |
-| User |  |  |  | 3 |  |
-| **All (107)** | **0** | **7** | **3** | **97** | **0** |
+| User |  |  |  | 4 |  |
+| **All (108)** | **0** | **7** | **3** | **98** | **0** |
 
 **In Progress:** none
 
@@ -160,6 +160,7 @@ Test command shorthands (copy exactly): **PYT** `wsl.exe -d Ubuntu-22.04 -- bash
 | T-504 | Claude: release tooling and trust: replay soak in the promote sequence, known-good and CalVer tags, version in the app header, release note per version (UD-3, UD-14, PMO DoD); trust page (facts / calculations / opinions, source tag on v2 numbers, daily "shown = Kite" check, UD-10); Learning / Experienced explanation levels from one reviewed content file (UD-11) | Claude | Claude review agent + trader reviewer | TODO (after 15 Oct; version scheme D-34) | Each part its own commit and acceptance |
 | T-505 | Claude (lead, board and process): mark the other decided D-rows with sources (D-01, D-02, D-06, D-09, D-10, D-12, D-20, D-21, D-25, D-26, D-27, D-28 per the status doc); IN REVIEW rows for 2048dfd, 021933b, fbead9b, c28a72b; record the unbuilt parts of T-261 / T-289 / T-290; split T-414 per page; drop fixed FT ids from T-292 and W5-1/W5-2 from T-367; fix T-373 acceptance text and the "no trading-value change" line; requirements table and dangling refs (R-061 / T-109); specialist-review rule in CLAUDE.md, Intake section and Review column, config-commit review check; hotfix-lane decision 15 Oct; replay realism (11a F4-5 rest, 11c F9-2, F9-8) folded into T-368 | Claude | User | TODO (after 15 Oct) | Board and docs agree with the code; board_summary --check clean |
 | T-506 | Claude: retire the second Insight copy (`mia-insight-reference`, `mia-insight-compare`; PMO item 32, T-145 dropped) and the vasun account's WSL copy (read-only logon-task check + documented export/unregister step the user runs; UD-1), both after the user decides (D-34) | Claude | User | TODO (after 15 Oct; D-34) | Units no longer installed; vasun check script reports clean |
+| T-507 | Live laptop outage 9 Oct 04:05-05:11: WSL powered off 41 s after Repair and stayed off (pages unreachable) because the Windows logon keep-alive task `MarketInteliAssist-WSL` is missing for the owner account (re-register as Utkarsh Mishra: Access is denied, the machine-wide name is probably still held by vasun's task). Interim: keep-alive started at 05:19 (WMI, survives until logoff/reboot). Fix: run `Move-MarketMind-Owner.cmd` as administrator after 15:45 (re-registers the task for the owner); Codex follow-up: Repair and Morning Check FAIL when the keep-alive task is missing for the owner, and Start-MarketMind registers it instead of the session-only fallback | User | Claude | TODO (9 Oct after 15:45) | `Get-ScheduledTask MarketInteliAssist-WSL` exists for the owner, and WSL stays up with every window closed (`wsl --list --running` after 5 min) |
 
 ## User decisions pending (D-01..D-29; question, options, recommendation and consequence of not deciding are in docs/reviews/PRODUCT-REVIEW-2026-10.md section 6)
 
