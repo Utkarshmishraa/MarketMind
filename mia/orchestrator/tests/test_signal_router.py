@@ -23,16 +23,20 @@ PUT = Contract("NIFTY26OCT24500PE", 112, "NIFTY", date(2026, 10, 13), 24500.0, "
 
 
 class FakeBan:
-    def __init__(self, symbols=()):
+    def __init__(self, symbols=(), loaded=True):
         self.symbols = set(symbols)
+        self.is_loaded = loaded
 
     def banned_symbols(self, day):
         return frozenset(self.symbols)
 
+    def loaded(self, day):
+        return self.is_loaded
+
 
 class FakeService:
-    def __init__(self, ban=()):
-        self.ban_list = FakeBan(ban)
+    def __init__(self, ban=(), ban_loaded=True):
+        self.ban_list = FakeBan(ban, ban_loaded)
 
     def params(self):
         return load_params()
@@ -68,7 +72,7 @@ def cfg_file(tmp_path):
 
 class Harness:
     def __init__(self, tmp_path, cfg_path, *, ban=(), premium=(120.0, None), contracts=None, clock=NOW, loopback=True,
-                 rate=60):
+                 rate=60, ban_loaded=True):
         self.live = IdeaStore(tmp_path / "o.sqlite3", "LIVE")
         self.live.initialize()
         self.premium_calls = 0
@@ -85,7 +89,8 @@ class Harness:
             return price, (when or at - timedelta(seconds=40))
 
         self.app = FastAPI()
-        self.app.include_router(build_router(None, FakeService(ban), self.live, now=lambda: clock, catalogue=catalogue,
+        self.service = FakeService(ban, ban_loaded)
+        self.app.include_router(build_router(None, self.service, self.live, now=lambda: clock, catalogue=catalogue,
                                              premium=premium_fn, settings_path=cfg_path,
                                              engine_url="http://engine.invalid", loopback_only=loopback,
                                              rate_per_minute=rate))
@@ -205,6 +210,40 @@ def test_blocked_signals_never_reach_the_inbox(tmp_path, cfg_file, no_gate_block
     assert h.inbox() == [] and h.live.ideas(limit=10) == []
     row = h.call("GET", "/api/orchestrator/signals").json()["signals"][0]
     assert row["status"] == "blocked" and row["reason"].startswith(reason)
+
+
+RELIANCE_CE = {"RELIANCE": [Contract("RELIANCE26OCT1300CE", 5, "RELIANCE", date(2026, 10, 27), 1300.0, "CE", 500)]}
+
+
+def test_unloaded_ban_list_blocks_a_stock_option_signal_and_retries_once_loaded(tmp_path, cfg_file, no_gate_block):
+    """Fail closed: today's ban list never loaded means the ban status is UNKNOWN, never "not banned" (the old code
+    accepted this RELIANCE signal into the inbox). Same wording as the approval gate; re-evaluated once loaded."""
+    h = Harness(tmp_path, cfg_file("submit"), contracts=RELIANCE_CE, ban_loaded=False)
+    stock = payload(symbol="RELIANCE", underlying_label=None)
+    body = h.post(stock).json()
+    assert body["status"] == "blocked", body
+    assert body["reason"] == ("BAN_LIST_UNKNOWN: F&O ban list for 2026-10-06 not loaded — ban status unknown "
+                              "(RELIANCE stock option)")
+    assert h.inbox() == [] and h.live.ideas(limit=10) == []
+    h.service.ban_list.is_loaded = True             # the list arrives (Retry NSE fetch / manual load)
+    again = h.post(stock).json()   # re-evaluated (transient block), now past the ban check to the contract lookup
+    assert again["reason"].startswith("NO_CONTRACT"), again   # the fixture's 1300 strike does not fit 24,557
+
+
+def test_unloaded_ban_list_never_blocks_an_index_signal(tmp_path, cfg_file, no_gate_block):
+    """Index derivatives have no market wide position limit (SEBI master circular ch. 5, 1.3.2.1 / 2.3.2.1)."""
+    h = Harness(tmp_path, cfg_file("submit"), ban_loaded=False)
+    assert h.post(payload()).json()["status"] == "accepted"
+
+
+def test_unreadable_ban_store_is_unknown_not_clear(tmp_path, cfg_file, no_gate_block):
+    h = Harness(tmp_path, cfg_file("submit"), contracts=RELIANCE_CE)
+
+    def broken(day):
+        raise OSError("database is locked")
+    h.service.ban_list.loaded = broken
+    body = h.post(payload(symbol="RELIANCE", underlying_label=None)).json()
+    assert body["status"] == "blocked" and body["reason"].startswith("BAN_LIST_UNKNOWN"), body
 
 
 def test_budget_blocks_the_fourth_idea(tmp_path, cfg_file, no_gate_block):

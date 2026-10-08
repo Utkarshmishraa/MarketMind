@@ -383,19 +383,26 @@ SCANNER = {"as_of": "x", "session_open": True, "stale": False, "context": [{"sym
 
 
 class Ban:
+    def __init__(self, symbols=("BAN",), loaded=True):
+        self.symbols, self.is_loaded = frozenset(symbols), loaded
+
     def banned_symbols(self, day):
-        return frozenset({"BAN"})
+        return self.symbols
+
+    def loaded(self, day):
+        return self.is_loaded
 
 
 class Svc:
-    ban_list = Ban()
+    def __init__(self, ban=None):
+        self.ban_list = ban if ban is not None else Ban()
 
 
-def make_service(tmp_path, fetch, when=at(10, 0), **kw):
+def make_service(tmp_path, fetch, when=at(10, 0), svc=None, **kw):
     live = IdeaStore(tmp_path / "o.sqlite3", "LIVE")
     live.initialize()
     live.save_scan(SCAN)
-    service = picks.PicksService(live, Svc(), fetch=fetch, now=lambda: when, **kw)
+    service = picks.PicksService(live, svc or Svc(), fetch=fetch, now=lambda: when, **kw)
     service.backtest_lookup = lambda *a, **k: {"status": "UNAVAILABLE", "reason": "none"}
     return service, live
 
@@ -435,6 +442,27 @@ def test_contract_shape_with_live_engine_enrichment_and_ban_exclusion(tmp_path):
     assert pick["backtest"]["status"] == "MISSING" and "NO_BACKTEST_EVIDENCE" in pick["blocked_by"]
     assert pick["rank"] == 1 or view["picks"][0]["rank"] == 1
     assert all(e["event"] and e["time"] for e in view["events"])
+
+
+def test_unloaded_ban_list_leaves_out_fno_stocks_with_the_gate_wording(tmp_path):
+    """Fail closed: with today's list never loaded, an F&O stock is not "not banned" (the old code listed it).
+    Non-F&O stocks are unaffected (the ban concerns stock derivatives only)."""
+    fno_scan = dict(SCAN, scan_id="s2", created_at="2026-10-05T13:00:00+00:00", buy=[scan_row("AAA"), scan_row("FNOX", fno=True)])
+    service, live = make_service(tmp_path, engine({}), svc=Svc(Ban(symbols=(), loaded=False)))
+    live.save_scan(fno_scan)
+    sources, excluded, _scan, notes = service._read_sources(make_cfg(), at(10, 0).date())
+    unknown = "F&O ban list for 2026-10-06 not loaded — ban status unknown"
+    assert excluded == {("FNOX", "BUY"): unknown}
+    assert ("AAA", "BUY") in sources and ("FNOX", "BUY") not in sources
+    assert any(n.startswith(unknown) for n in notes)
+
+
+def test_loaded_empty_ban_list_keeps_fno_stocks(tmp_path):
+    fno_scan = dict(SCAN, scan_id="s2", created_at="2026-10-05T13:00:00+00:00", buy=[scan_row("AAA"), scan_row("FNOX", fno=True)])
+    service, live = make_service(tmp_path, engine({}), svc=Svc(Ban(symbols=(), loaded=True)))
+    live.save_scan(fno_scan)
+    sources, excluded, _scan, _notes = service._read_sources(make_cfg(), at(10, 0).date())
+    assert excluded == {} and ("FNOX", "BUY") in sources
 
 
 def test_engine_unreachable_falls_back_to_the_daily_scan_with_a_note(tmp_path):

@@ -24,6 +24,7 @@ from urllib.parse import quote
 
 import yaml
 
+from orchestrator.ideas import ban_gate
 from orchestrator.ideas.series import IST
 
 _log = logging.getLogger(__name__)
@@ -759,15 +760,20 @@ class PicksService:
             notes.append("No daily scan stored yet: no candidates.")
             return sources, excluded, {}, notes
         notes.append(f"Candidates come from the daily scan of {scan.get('as_of')} (top setups per side, same source as /ideas/top).")
-        ban = getattr(self.ideas_service, "ban_list", None)
-        banned = ban.banned_symbols(today) if ban is not None else frozenset()
+        # F&O ban: stock derivatives only (ideas/ban_gate.py). A list not loaded for today is unknown: F&O stocks are
+        # left out with the approval gate's wording (fail closed), never treated as "not banned".
+        ban = ban_gate.status(getattr(self.ideas_service, "ban_list", None), today)
+        indices = ban_gate.index_underlyings()
+        if ban is not None and not ban["loaded"]:
+            notes.append(ban_gate.unknown_reason(ban["date"]) + ": F&O stocks are left out until it is loaded.")
         for side, rows in (("BUY", scan.get("buy") or []), ("SELL", scan.get("sell") or [])):
             for scan_row in rows:
                 symbol = scan_row.get("symbol")
                 if not symbol:
                     continue
-                if scan_row.get("fno") and symbol in banned:
-                    excluded[(symbol, side)] = "F&O ban list"
+                block = ban_gate.new_entry_block(ban, symbol, indices) if scan_row.get("fno") else None
+                if block:
+                    excluded[(symbol, side)] = "F&O ban list" if symbol.upper() in ban["symbols"] else block
                     continue
                 src = build_source(scan_row, side, scan_row.get("company"), self.live.daily_bars(symbol), cfg)
                 if src is None:

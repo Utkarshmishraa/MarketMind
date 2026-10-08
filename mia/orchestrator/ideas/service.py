@@ -19,7 +19,7 @@ from uuid import uuid4
 import httpx
 
 from orchestrator.candles import fetch_zerodha_batch_quotes, fetch_zerodha_candles
-from orchestrator.ideas import backtest_gate
+from orchestrator.ideas import backtest_gate, ban_gate
 from orchestrator.ideas.barcache import BarCache
 from orchestrator.ideas.equity import daily_contexts
 from orchestrator.ideas.evidence import compute_outcome, entry_event
@@ -330,6 +330,16 @@ class IdeasService:
     def _live(self, now: datetime) -> bool:
         return self.sessions.current_session(now).value in LIVE_SESSIONS
 
+    def _ban_today(self, today: date) -> dict | None:
+        """Today's F&O ban status (ideas/ban_gate.py: unloaded = unknown, never "not banned"); shown in state."""
+        ban = ban_gate.status(self.ban_list, today)
+        if ban is not None:
+            unknown = None if ban["loaded"] else ban_gate.unknown_reason(ban["date"])
+            if unknown and (self.state.get("ban_list") or {}).get("unknown") != unknown:
+                _log.warning("idea_ban_list_unknown date=%s: no new stock-option ideas until it is loaded", ban["date"])
+            self.state["ban_list"] = {"date": ban["date"], "loaded": ban["loaded"], "unknown": unknown}
+        return ban
+
     def _prev_context(self, symbol: str, today: date):
         key = (symbol, today)
         if key not in self._prev:
@@ -496,14 +506,15 @@ class IdeasService:
             intraday = self.cache.bars(tokens[symbol], "15m", start)
             sessions = sorted({b.session for b in intraday})[-15:]
             collected += simulate_equity(symbol, self.store.daily_bars(symbol), intraday, 15, sessions, params)
-        banned = self.ban_list.banned_symbols(today) if self.ban_list else frozenset()
+        ban = self._ban_today(today)
+        indices = ban_gate.index_underlyings()
         candidates = []
         for symbol in contracts:
             daily = self.store.daily_bars(symbol)
             if symbol not in tokens or not daily:
                 continue
-            if symbol in banned and symbol not in active_options:
-                continue  # F&O ban: skip new ideas; active positions already entered are monitored
+            if symbol not in active_options and ban_gate.new_entry_block(ban, symbol, indices):
+                continue  # F&O ban, or ban list not loaded (fail closed): no new stock-option ideas; active ones are monitored
             if symbol not in active_options and option_bias(daily_contexts(symbol, daily)[-1]) is None:
                 continue
             candidates.append((symbol, daily))
@@ -595,10 +606,13 @@ class IdeasService:
         today = now.astimezone(IST).date()
         session_start = datetime.combine(today, datetime.strptime("09:15", "%H:%M").time(), IST)
         members = scan.get("members") or {}
-        banned_staged = self.ban_list.banned_symbols(today) if self.ban_list else frozenset()
-        # NIFTY 50 (index) is never in the F&O ban list — only individual stocks are.
+        ban = self._ban_today(today)
+        indices = ban_gate.index_underlyings()
+        # NIFTY 50 (index) is never in the F&O ban list — only individual stocks are. A stock is left out when banned
+        # or when today's list is not loaded (ban status unknown: fail closed, ideas/ban_gate.py).
         targets = [("NIFTY 50", 256265, "NIFTY")] + [(s, tokens[s], s) for s in sorted(contracts)
-                                                       if s in tokens and s in members and s not in banned_staged]
+                                                       if s in tokens and s in members
+                                                       and not ban_gate.new_entry_block(ban, s, indices)]
         ideas_today = await asyncio.to_thread(self.store.ideas, None, 5000, today.isoformat(), False, 0, "none")
         armed = {("NIFTY 50" if i["symbol"] == "NIFTY" else i["symbol"]) for i in ideas_today
                  if i["status"] in ARMED_STATUSES}

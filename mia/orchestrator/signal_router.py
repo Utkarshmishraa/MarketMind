@@ -33,6 +33,7 @@ from fastapi import APIRouter, Body, Query, Request
 from fastapi.responses import FileResponse, JSONResponse
 from pydantic import BaseModel, Field, ValidationError, field_validator
 
+from orchestrator.ideas import ban_gate
 from orchestrator.ideas.lifecycle import open_idea, stable_id
 from orchestrator.ideas.options import choose_contract, premium_levels
 from orchestrator.ideas.series import IST
@@ -185,7 +186,8 @@ def build_reasons(signal: SignalIn, root: str) -> list[str]:
 
 
 # Blocks caused by a lookup that may succeed a minute later (M-006); every other block is a final verdict.
-TRANSIENT_BLOCKS = ("NO_PREMIUM", "NO_CONTRACT", "STALE_PREMIUM", "EVALUATION_ERROR")
+# BAN_LIST_UNKNOWN: the day's ban list may be loaded later (Retry NSE fetch / manual load).
+TRANSIENT_BLOCKS = ("NO_PREMIUM", "NO_CONTRACT", "STALE_PREMIUM", "EVALUATION_ERROR", "BAN_LIST_UNKNOWN")
 
 
 def build_router(config, service, live, *, now: Callable[[], datetime] | None = None,
@@ -287,9 +289,13 @@ def build_router(config, service, live, *, now: Callable[[], datetime] | None = 
             return "blocked", "WINDOW: signal is not from today's session", None
         if accepted_today(signal.session) >= cfg["max_ideas"]:
             return "blocked", f"BUDGET: {cfg['max_ideas']} engine ideas already accepted this session", None
-        ban = getattr(service, "ban_list", None)
-        if ban is not None and root not in INDEX_LABELS and root in ban.banned_symbols(at_now.astimezone(IST).date()):
-            return "blocked", f"BAN_LIST: {root} is in the F&O ban list", None
+        # F&O ban (stock derivatives only; indices have no MWPL, see ideas/ban_gate.py): fail closed when unknown.
+        ban = ban_gate.status(getattr(service, "ban_list", None), at_now.astimezone(IST).date())
+        if ban is not None and root not in INDEX_LABELS:
+            if root in ban["symbols"]:
+                return "blocked", f"BAN_LIST: {root} is in the F&O ban list", None
+            if not ban["loaded"]:
+                return "blocked", f"BAN_LIST_UNKNOWN: {ban_gate.unknown_reason(ban['date'])} ({root} stock option)", None
         params = service.params() if hasattr(service, "params") else {}
         _tokens, contracts = await get_catalogue()
         session_date = datetime.fromisoformat(signal.session).date()
