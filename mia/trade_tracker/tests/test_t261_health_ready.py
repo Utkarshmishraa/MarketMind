@@ -60,7 +60,7 @@ def test_ready_is_503_when_the_database_cannot_be_read(app, monkeypatch):
     assert status["status"] == "degraded"
 
 
-def test_db_check_goes_through_repository_connect(tmp_path):
+def test_db_check_reads_the_tracker_database(tmp_path):
     from trade_tracker.api import _db_check
     repo = TradeRepository(tmp_path / "t.sqlite3")
     assert _db_check(repo) == (True, None)
@@ -104,3 +104,23 @@ def test_a_crashing_loop_is_restarted_with_a_traceback(tmp_path, monkeypatch):
     assert failed and failed[0]["worker"] == "personal_sync" and failed[0]["level"] == "ERROR"
     assert "Traceback" in failed[0]["traceback"] and "database is locked" in failed[0]["traceback"]
 
+
+
+def test_db_check_never_waits_the_long_busy_timeout(tmp_path):
+    """A writer holding an exclusive lock must not make the health route hang (Repository.connect() would wait up to
+    30 s; the Orchestrator probes the Tracker status with a 1.5 s timeout)."""
+    import sqlite3
+    import time
+    from trade_tracker.api import _db_check
+    path = tmp_path / "locked.sqlite3"
+    holder = sqlite3.connect(path, isolation_level=None)
+    holder.execute("CREATE TABLE t (x)")
+    holder.execute("BEGIN EXCLUSIVE")
+    try:
+        started = time.monotonic()
+        ok, error = _db_check(TradeRepository(path))
+        assert time.monotonic() - started < 2.0
+        assert ok is False and "locked" in error
+    finally:
+        holder.execute("ROLLBACK")
+        holder.close()

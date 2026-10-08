@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import os
 import asyncio
+import sqlite3
 import httpx
 from contextlib import asynccontextmanager
 from datetime import datetime, timezone
@@ -23,11 +24,17 @@ _LOOP_SILENCE = {"deliver_events": 180.0, "monitor_quotes": 180.0}
 _PERSONAL_SILENCE_MIN = 300.0
 
 
-def _db_check(repo: TradeRepository) -> tuple[bool, str | None]:
-    """One read through TradeRepository.connect() (WAL + busy_timeout)."""
+def _db_check(repo: TradeRepository, timeout: float = 0.5) -> tuple[bool, str | None]:
+    """One read with a short busy timeout, the T-374 (M-008) liveness pattern of Orchestrator Repository.readable():
+    it never takes the write lock and never waits the 30 s busy_timeout of Repository.connect(), so a long writer
+    cannot make a health route hang (the Orchestrator probes the Tracker status with a 1.5 s timeout)."""
     try:
-        with repo.connect() as conn:
-            conn.execute("SELECT 1 FROM sqlite_master LIMIT 1").fetchone()
+        connection = sqlite3.connect(repo.database_path, timeout=timeout)
+        try:
+            connection.execute(f"PRAGMA busy_timeout = {int(timeout * 1000)}")
+            connection.execute("SELECT 1 FROM sqlite_master LIMIT 1").fetchone()
+        finally:
+            connection.close()
         return True, None
     except Exception as exc:   # sqlite3.Error / OSError: reported, never raised from a health route
         return False, f"{type(exc).__name__}: {exc}"[:200]
