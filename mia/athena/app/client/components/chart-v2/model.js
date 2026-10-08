@@ -62,6 +62,13 @@ export function railModel({ positions = [], ideas = [] } = {}) {
   }));
   const seen = new Set();
   const ideaRows = [];
+  // The Orchestrator sends `contract` as an object ({display_name, label, tradingsymbol, ...}); never print it raw.
+  const ideaContractText = idea => {
+    const c = idea.contract && typeof idea.contract === 'object' ? idea.contract : {};
+    const text = [idea.contract_display, c.display_name, c.label, idea.tradingsymbol, c.tradingsymbol,
+      typeof idea.contract === 'string' ? idea.contract : null].find(v => typeof v === 'string' && v.trim());
+    return text || 'option';
+  };
   for (const idea of Array.isArray(ideas) ? ideas : []) {
     if (TERMINAL_IDEA.has(String(idea?.status || '').toUpperCase())) continue;
     const symbol = String(idea?.underlying || idea?.symbol || '').toUpperCase().replace(/^NSE:/, '');
@@ -69,7 +76,7 @@ export function railModel({ positions = [], ideas = [] } = {}) {
     const key = `idea:${idea.id ?? symbol}`;
     if (seen.has(key)) continue;
     seen.add(key);
-    const contract = idea.kind === 'OPTION' ? (idea.contract_display || idea.tradingsymbol || idea.contract || 'option') : 'stock';
+    const contract = idea.kind === 'OPTION' ? ideaContractText(idea) : 'stock';
     ideaRows.push({ key, kind: 'idea', id: idea.id, symbol, label: symbol, sub: `${contract} · ${String(idea.status || '').toLowerCase()}`.trim() });
   }
   return [

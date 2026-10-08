@@ -351,3 +351,16 @@ describe('text alternative', () => {
     expect(chartAriaLabel('RELIANCE', '5minute', d.lines)).toMatch(/Levels: PDH 1,412\.5; PDL 1,390./);
   });
 });
+
+describe('chart-v2 rail: option idea contract label (live 8 Oct: "[object Object]")', () => {
+  it('uses the contract object display name, never prints the object', async () => {
+    const { railModel } = await import('../components/chart-v2/model.js');
+    const ideas = [{ id: 1, kind: 'OPTION', status: 'ACTIVE', underlying: 'BHARTIARTL',
+      contract: { display_name: 'BHARTIARTL OCT 1800 PE', tradingsymbol: 'BHARTIARTL26OCT1800PE' } },
+    { id: 2, kind: 'OPTION', status: 'PENDING', underlying: 'DIXON', contract: {} },
+    { id: 3, kind: 'EQUITY', status: 'ACTIVE', symbol: 'PGEL' }];
+    const rows = railModel({ ideas }).find(s => s.id === 'ideas').items;
+    expect(rows.map(r => r.sub)).toEqual(['BHARTIARTL OCT 1800 PE · active', 'option · pending', 'stock · active']);
+    expect(rows.some(r => r.sub.includes('[object'))).toBe(false);
+  });
+});
