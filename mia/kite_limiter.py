@@ -5,7 +5,12 @@ the signal engine, batch jobs). Documented limits (https://kite.trade/docs/conne
 historical candles 3 req/s, quote 1 req/s, orders 10 req/s, everything else 10 req/s; HTTP 429 on excess.
 This module spaces calls to a TARGET below each limit. The next-free slot of each family lives in a small file guarded by
 an exclusive lock (POSIX flock), so separate processes share it; without the lock facility it degrades to one budget per
-process. No network and no credentials here. Hooks: `await acquire(family)` for async clients, `acquire_sync(family)` for
+process.
+T-413 (8 Oct 2026): the state directory must be the SAME for every service. The temp directory is not: every unit has
+PrivateTmp=true, so each service had its own budget. Directory, first that is usable: MIA_KITE_LIMITER_DIR (set to
+/run/mia/kite-limiter in every MIA unit; created by /etc/tmpfiles.d/mia.conf), KITE_LIMITER_DIR (older name),
+/run/mia/kite-limiter when it exists and is writable (manual runs as the service user), else the temp directory
+(dev machines and tests). No network and no credentials here. Hooks: `await acquire(family)` for async clients, `acquire_sync(family)` for
 threads and scripts; `family_for_path(path)` maps a Kite URL path to its family.
 """
 from __future__ import annotations
@@ -41,8 +46,48 @@ def interval(family: str) -> float:
     return 1.0 / max(target, 0.01)
 
 
+SHARED_DIR = Path("/run/mia/kite-limiter")
+
+
+def _fallback_dir() -> Path:
+    return Path(tempfile.gettempdir()) / "marketmind-kite-limit"
+
+
+def state_dir() -> Path:
+    """The directory whose files hold each family's next-free slot (see the module note, T-413)."""
+    for name in ("MIA_KITE_LIMITER_DIR", "KITE_LIMITER_DIR"):
+        value = os.getenv(name, "").strip()
+        if value:
+            return Path(value)
+    if SHARED_DIR.is_dir() and os.access(SHARED_DIR, os.W_OK | os.X_OK):
+        return SHARED_DIR
+    return _fallback_dir()
+
+
 def _state_file(family: str) -> Path:
-    return Path(os.getenv("KITE_LIMITER_DIR") or Path(tempfile.gettempdir()) / "marketmind-kite-limit") / f"{family}.next"
+    return state_dir() / f"{family}.next"
+
+
+def _reserve_in(path: Path, step: float, now) -> float:
+    import fcntl
+    path.parent.mkdir(parents=True, exist_ok=True)
+    with open(path, "a+") as handle:
+        fcntl.flock(handle.fileno(), fcntl.LOCK_EX)
+        try:
+            handle.seek(0)
+            try:
+                nxt = float(handle.read().strip() or 0)
+            except ValueError:
+                nxt = 0.0
+            current = now()
+            slot = max(current, nxt)
+            handle.seek(0)
+            handle.truncate()
+            handle.write(repr(slot + step))
+            handle.flush()
+        finally:
+            fcntl.flock(handle.fileno(), fcntl.LOCK_UN)
+    return max(0.0, slot - current)
 
 
 def reserve(family: str, now=time.time) -> float:
@@ -50,25 +95,15 @@ def reserve(family: str, now=time.time) -> float:
     step = interval(family)
     path = _state_file(family)
     try:
-        import fcntl
-        path.parent.mkdir(parents=True, exist_ok=True)
-        with open(path, "a+") as handle:
-            fcntl.flock(handle.fileno(), fcntl.LOCK_EX)
-            try:
-                handle.seek(0)
-                try:
-                    nxt = float(handle.read().strip() or 0)
-                except ValueError:
-                    nxt = 0.0
-                current = now()
-                slot = max(current, nxt)
-                handle.seek(0)
-                handle.truncate()
-                handle.write(repr(slot + step))
-                handle.flush()
-            finally:
-                fcntl.flock(handle.fileno(), fcntl.LOCK_UN)
-        return max(0.0, slot - current)
+        try:
+            return _reserve_in(path, step, now)
+        except OSError:
+            # The configured directory is missing or not writable (e.g. tmpfiles not applied yet): the temp
+            # directory still shares the budget with every process that sees the same /tmp.
+            fallback = _fallback_dir() / path.name
+            if fallback == path:
+                raise
+            return _reserve_in(fallback, step, now)
     except (ImportError, OSError):
         with _local:
             current = now()

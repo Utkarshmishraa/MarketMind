@@ -322,6 +322,14 @@ WantedBy=mia.target
 UNIT
 chmod 0644 /etc/systemd/system/mia-insight-archive.service /etc/systemd/system/mia-insight-archive.timer
 install -m 0644 "$APP_DIR/deploy/systemd/mia.target" /etc/systemd/system/mia.target
+# T-413: one Kite rate budget shared by every service (/run/mia/kite-limiter, owner $MIA_USER, 0770). Units point
+# MIA_KITE_LIMITER_DIR there; PrivateTmp= gave each service its own /tmp budget. A problem here is a warning: the
+# limiter then falls back to the per-service temp directory (the old behaviour).
+install -d /etc/tmpfiles.d
+{ render "$APP_DIR/deploy/systemd/mia-tmpfiles.conf.in" > /etc/tmpfiles.d/mia.conf.tmp \
+    && mv /etc/tmpfiles.d/mia.conf.tmp /etc/tmpfiles.d/mia.conf && chmod 0644 /etc/tmpfiles.d/mia.conf \
+    && systemd-tmpfiles --create /etc/tmpfiles.d/mia.conf >>"$LOG" 2>&1; } \
+  || warn "Shared Kite rate-limit directory /run/mia/kite-limiter could not be created; each service keeps its own budget."
 systemctl daemon-reload
 systemctl enable mia.target "${UNITS[@]/%/.service}" mia-recorder.timer mia-insight-compare.timer mia-insight-archive.timer mia-batches.timer >>"$LOG" 2>&1
 # Enabling does not start a timer while mia.target is already active (it only fires at the next boot).

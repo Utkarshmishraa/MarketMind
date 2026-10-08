@@ -283,7 +283,9 @@ test('8 Oct: desk v2 shows the sound controls and the URGENT / entry-alarm banne
   const v2 = fs.readFileSync(path.join(dash, 'desk-v2.js'), 'utf8');
   assert.match(v2, /M\.adoptAlertControls\(document, \{controls: fxSlot, banners: fxBanners\}\)/);
   assert.match(v2, /soundBar\.append\([^;]*fxSlot\)/);
-  assert.match(v2, /root\.append\(strip, soundBar, fxBanners, banners/);
+  // T-409 / U1: the sound row now shares the header row with the NIFTY context line (sound controls still right under the strip)
+  assert.match(v2, /hdrRow\.append\(ctxLine, soundBar\)/);
+  assert.match(v2, /root\.append\(strip, hdrRow, ctxWhy, ctxPanel, fxBanners, banners/);
   assert.doesNotMatch(v2, /if \(fx\) settings\.appendChild\(fx\)/);   // the ? menu no longer swallows the sound controls
 });
 test('8 Oct (live, PETRONET CONVERTED): a lifecycle update says what changed, in kind-correct words, with the notification text', () => {

@@ -142,6 +142,15 @@ function directionClass(bias) {
   return 'text-amber';
 }
 
+// T-409 / U1 (user 8 Oct 2026): the NIFTY engine records CONTEXT, never an entry. Shown in words, never as a trade state.
+const CONTEXT_DECISION = 'CONTEXT';
+const CONTEXT_DECISION_TEXT = 'Context only — the NIFTY engine does not alert (user decision 8 Oct)';
+function decisionLabel(token) {
+  const t = String(token || 'NO_TRADE').toUpperCase();
+  if (t === CONTEXT_DECISION) return {text: 'CONTEXT ONLY', title: `${CONTEXT_DECISION_TEXT}. The staged NIFTY ideas are the alert source.`};
+  return {text: t.replace(/_/g, ' '), title: ''};
+}
+
 function decisionPillClass(token) {
   if (!token) return 'dec-no-trade';
   const t = token.toUpperCase();
@@ -316,8 +325,11 @@ function renderSetup(setup, decision) {
   }
   const state = setup.state || decision || 'NO_SETUP';
   const badge = document.getElementById('setup-state-badge');
-  badge.textContent = state.replace(/_/g, ' ');
-  badge.className = `state-badge ${stateClass(state)}`;
+  const contextOnly = String(decision || '').toUpperCase() === CONTEXT_DECISION;
+  // T-409 / U1: a CONTEXT cycle has no entry; its forecast state is context words, not WATCH / ARMED trade states
+  badge.textContent = contextOnly ? 'CONTEXT ONLY' : state.replace(/_/g, ' ');
+  badge.className = `state-badge ${contextOnly ? 'state-no-setup' : stateClass(state)}`;
+  badge.title = contextOnly ? `${CONTEXT_DECISION_TEXT}. Forecast state (context): ${String(state).replace(/_/g, ' ')}.` : '';
 
   const qEl = document.getElementById('setup-quality');
   if (setup.quality) {
@@ -340,7 +352,8 @@ function renderSetup(setup, decision) {
     warningsEl.appendChild(chip);
   });
 
-  document.getElementById('setup-note').textContent = '';
+  document.getElementById('setup-note').textContent = contextOnly
+    ? `${CONTEXT_DECISION_TEXT}. The levels are context; the staged NIFTY ideas are the alert source.` : '';
 }
 
 // ── Populate audit table ──────────────────────────────────────────────────────
@@ -360,13 +373,14 @@ function renderAudit(decisions) {
     const ts = d.created_at ? new Date(d.created_at).toLocaleTimeString('en-IN', { timeZone: 'Asia/Kolkata', hour12: false }) : '—';
     const tok = d.decision || 'NO_TRADE';
     const pillClass = decisionPillClass(tok);
+    const label = decisionLabel(tok);
     const conf = d.data_confidence || '—';
     const hasConflict = d.data_conflict;
     const reasons = (d.reasons || []).join(' · ').slice(0, 120);
     const ver = d.methodology_version || '—';
     tr.innerHTML = `
       <td>${ts}</td>
-      <td><span class="dec-pill ${pillClass}">${tok.replace(/_/g, ' ')}</span></td>
+      <td><span class="dec-pill ${pillClass}"${label.title ? ` title="${label.title}"` : ''}>${label.text}</span></td>
       <td class="${confClass(conf)}">${conf}</td>
       <td class="${hasConflict ? 'conflict-yes' : 'conflict-no'}">${hasConflict ? 'YES' : 'NO'}</td>
       <td class="reasons-cell">${reasons || '—'}</td>

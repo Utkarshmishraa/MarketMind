@@ -1381,6 +1381,19 @@ settings:
     lot_size: 120
     market_session: NSE_EQUITY
     enabled: false
+  - instrument_id: SENSEX
+    underlying: SENSEX
+    display_name: BSE SENSEX
+    exchange: BSE
+    segment: INDEX
+    zerodha_symbol: BSE:SENSEX
+    zerodha_token: 265
+    kite_option_exchange: BFO
+    kite_option_name: SENSEX
+    strike_step: 100
+    lot_size: 20
+    market_session: BSE_EQUITY_DERIVATIVES
+    enabled: false
   label: Instrument list
   meaning: Underlyings, lot sizes and strike steps (fallback values; live contracts carry their own lot size).
   unit: list

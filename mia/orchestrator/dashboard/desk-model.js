@@ -1274,10 +1274,118 @@
     return out;
   }
 
+  // ── T-409 / U1 (user 8 Oct 2026): the NIFTY market-context card (GET /api/orchestrator/nifty-context, read-only) ──
+  // Context, not a signal: the NIFTY engine does not alert; the staged NIFTY ideas are the alert source. The idea labels
+  // are AGREES / DISAGREES / UNAVAILABLE exactly as the server sends them (never turned into a verdict or an order here).
+  const NIFTY_CONTEXT_WHY = 'What this is: a read-only NIFTY market context from the last decision cycle on Kite data: direction, '
+    + 'key levels, Kite-derived option-chain levels and the data checks: context, not a signal. The NIFTY engine does not alert '
+    + '(user decision 8 Oct); the staged NIFTY ideas are the alert source. AGREES / DISAGREES is a context label only: it never '
+    + 'changes, gates or sounds an idea. Source: T-409 U1, docs/designs/T-409-nifty-engine-design.md.';
+  const CONTEXT_DECISION_TEXT = 'Context only — the NIFTY engine does not alert (user decision 8 Oct)';
+  const FORECAST_WORDS = {NO_SETUP: 'no setup', WATCH_CE: 'watching the upside (context)', WATCH_PE: 'watching the downside (context)',
+    ARMED_CE: 'near the upside level (context)', ARMED_PE: 'near the downside level (context)'};
+  const BIAS_WORDS = {BULLISH: 'Trend up', BEARISH: 'Trend down', NEUTRAL: 'No clear direction'};
+  function ageText(s) {
+    if (!num(s)) return 'age unknown';
+    const v = Math.max(0, s);
+    if (v < 60) return `${Math.round(v)} s`;
+    if (v < 3600) return `${Math.floor(v / 60)} min`;
+    if (v < 86400) { const h = Math.floor(v / 3600), m = Math.floor((v % 3600) / 60); return m ? `${h} h ${m} min` : `${h} h`; }
+    return `${Math.floor(v / 86400)} d`;
+  }
+  const strikeOf = v => (v && typeof v === 'object') ? (num(v.strike) ? v.strike : null) : (num(v) ? v : null);
+  const CHECK_TONE = {PASS: 'ok', FAIL: 'bad', UNAVAILABLE: 'mute', REPORT_ONLY: 'info'};
+  // payload: the endpoint body (undefined = not loaded yet); opts: {now, receivedAt, error}. Pure: returns the collapsed
+  // line and the expanded sections. Missing data is said in words; it never renders blank.
+  function niftyContextCard(payload, opts = {}) {
+    const now = num(opts.now) ? opts.now : null;
+    const why = NIFTY_CONTEXT_WHY;
+    if (opts.error) {
+      const msg = String(opts.error?.message || opts.error);
+      const missing = /HTTP 404/.test(msg);
+      return {state: 'unavailable', tone: 'warn', why, sections: [], notice: null, age: null,
+        line: `NIFTY context unavailable (${missing ? 'endpoint not on this server yet: HTTP 404' : msg})`,
+        detail: missing ? 'GET /api/orchestrator/nifty-context answered 404: this Orchestrator does not serve the context card yet. Nothing is inferred.'
+          : `GET /api/orchestrator/nifty-context failed (${msg}); retrying on the desk's poll. Nothing is inferred.`};
+    }
+    if (payload === undefined || payload === null) {
+      return {state: 'loading', tone: '', why, sections: [], notice: null, age: null, line: 'NIFTY context: loading…', detail: ''};
+    }
+    const p = payload && typeof payload === 'object' ? payload : {};
+    const none = p.available === false;
+    const elapsed = now !== null && num(opts.receivedAt) ? Math.max(0, (now - opts.receivedAt) / 1000) : 0;
+    const ageS = num(p.age_seconds) ? p.age_seconds + elapsed : null;
+    const stale = none || p.stale === true || ageS === null;
+    const age = {seconds: ageS, text: ageText(ageS), stale, asOf: p.as_of || null};
+    const s = p.summary || {};
+    const bias = BIAS_WORDS[s.bias] ? s.bias : null;
+    const direction = none ? 'no context recorded yet' : (s.text || (bias ? BIAS_WORDS[bias] : 'direction unknown'));
+    const integ = p.integrity || {};
+    const iStatus = integ.status || 'UNKNOWN';
+    const ideas = Array.isArray(p.staged_nifty_ideas) ? p.staged_nifty_ideas : [];
+    const counts = {AGREES: 0, DISAGREES: 0, UNAVAILABLE: 0};
+    ideas.forEach(i => { const a = i?.context?.agreement; counts[a in counts ? a : 'UNAVAILABLE'] += 1; });
+    const ideaPart = ideas.length
+      ? `staged NIFTY ideas: ${[['AGREES', 'agrees'], ['DISAGREES', 'disagrees'], ['UNAVAILABLE', 'unavailable']].filter(([k]) => counts[k]).map(([k, w]) => `${counts[k]} ${w}`).join(', ')}`
+      : 'no staged NIFTY idea open';
+    const notice = p.pre_break_notice && p.pre_break_notice.text ? {kind: p.pre_break_notice.kind || 'NOTICE', text: String(p.pre_break_notice.text)} : null;
+    const line = [`NIFTY context · ${direction}`, none ? null : `checks ${iStatus}`, ideaPart, notice ? 'exit-before-break notice' : null].filter(Boolean).join(' · ');
+    const sections = [];
+    // 1. direction in plain words (context words, never an entry state)
+    sections.push({id: 'direction', title: 'Direction (context, not a signal)', rows: none
+      ? [['State', `No NIFTY context recorded yet (${p.reason || 'NO_CONTEXT_YET'}): the decision cycle publishes one each run in market hours.`, 'mute']]
+      : [['Direction', direction], ['Bias', bias ? `${words(bias)}${num(s.strength) ? ` · strength ${s.strength}` : ''}` : 'unknown'],
+        ['Last close', num(s.close) ? price(s.close) : '—'],
+        ['Regime', s.regime ? `${words(s.regime)}${s.regime_confidence ? ` (${words(s.regime_confidence).toLowerCase()})` : ''}` : 'unknown'],
+        ['15-minute regime', s.regime_15m ? words(s.regime_15m) : 'unavailable'], ['60-minute trend', s.trend_60m ? words(s.trend_60m) : 'unavailable'],
+        ['Forecast state', s.forecast_state ? (FORECAST_WORDS[s.forecast_state] || words(s.forecast_state).toLowerCase()) : 'unknown'],
+        ['Breadth', s.breadth ? words(s.breadth) : 'unavailable']]});
+    // 2. key levels from Kite 5-minute index bars
+    const lv = p.levels || {}, pd = lv.previous_day, or = lv.opening_range;
+    sections.push({id: 'levels', title: 'Key levels · Kite 5-minute index bars', rows: none ? [['Levels', 'unavailable until the first context', 'mute']] : [
+      ['Previous day', pd ? `${pd.date || ''} H ${price(pd.high)} · L ${price(pd.low)} · C ${price(pd.close)}`.trim() : 'unavailable', pd ? '' : 'mute'],
+      ['Opening range', or ? `${num(or.minutes) ? `${or.minutes} min ` : ''}H ${price(or.high)} · L ${price(or.low)}${or.complete ? '' : ' (forming)'}` : 'not formed yet', or ? '' : 'mute'],
+      ['Day open', num(lv.day_open) ? price(lv.day_open) : '—'],
+      ['Nearest support / resistance', `${num(lv.nearest_support) ? price(lv.nearest_support) : '—'} / ${num(lv.nearest_resistance) ? price(lv.nearest_resistance) : '—'}`],
+      ['ATR (5 min)', num(lv.atr_5m) ? price(lv.atr_5m) : '—']], notes: pd && pd.basis ? [pd.basis] : []});
+    // 3. Insight OI levels: Kite-derived, never an independent source
+    const ins = p.insight || {};
+    const insLabel = ins.source_label || 'Insight (computed from Kite data: not an independent source)';
+    sections.push({id: 'insight', title: 'Option-chain levels · Kite-derived', rows: ins.available ? [
+      ['OI support wall', strikeOf(ins.oi_support) !== null ? price(strikeOf(ins.oi_support)) : '—'],
+      ['OI resistance wall', strikeOf(ins.oi_resistance) !== null ? price(strikeOf(ins.oi_resistance)) : '—'],
+      ['PCR', ins.pcr && num(ins.pcr.value) ? `${ins.pcr.value}${ins.pcr.band ? ` (${words(ins.pcr.band).toLowerCase()})` : ''}` : (num(ins.pcr) ? String(ins.pcr) : '—')],
+      ['Max pain', strikeOf(ins.max_pain) !== null ? price(strikeOf(ins.max_pain)) : '—'],
+      ['As of', `${ins.as_of ? hhmm(ins.as_of) : '—'}${ins.stale ? ' · STALE' : ''}${ins.expiry ? ` · expiry ${ins.expiry}` : ''}`, ins.stale ? 'warn' : '']]
+      : [['Option-chain levels', `UNAVAILABLE (${words(ins.reason || 'not supplied')})`, 'mute']], notes: [insLabel]});
+    // 4. integrity checks (single live source: Kite); report-only checks are marked and never block
+    const checks = Array.isArray(integ.checks) ? integ.checks : [];
+    sections.push({id: 'integrity', title: `Data checks · ${iStatus}${integ.phase ? ` · ${words(integ.phase).toLowerCase()}` : ''}`,
+      tone: iStatus === 'PASS' ? 'ok' : iStatus === 'FAIL' ? 'bad' : 'warn',
+      rows: checks.length ? checks.map(c => [`${words(c.name)}${c.mode === 'report' ? ' (report-only, never blocks)' : ''}`,
+        `${c.status === 'REPORT_ONLY' ? 'REPORTED' : c.status || 'UNKNOWN'}${c.detail ? `: ${c.detail}` : ''}`, CHECK_TONE[c.status] || 'mute'])
+        : [['Checks', none ? 'not run yet' : 'not supplied', 'mute']],
+      notes: [/^Single live source: Kite/.test(String(integ.source_line || '')) ? integ.source_line : 'Single live source: Kite', integ.limits || null].filter(Boolean)});
+    // 5. staged NIFTY ideas with the context label (labels only)
+    sections.push({id: 'ideas', title: 'Staged NIFTY ideas · context label', rows: ideas.length ? ideas.map(i => {
+      const a = ['AGREES', 'DISAGREES', 'UNAVAILABLE'].includes(i?.context?.agreement) ? i.context.agreement : 'UNAVAILABLE';
+      return [`${i.contract || i.idea_id || 'NIFTY idea'}${i.side ? ` · ${String(i.side).toLowerCase()}` : ''}${i.carried ? ' · carried' : ''}`,
+        `${a}${i?.context?.why ? `: ${i.context.why}` : ''}${i.status ? ` · ${words(i.status).toLowerCase()}` : ''}`, a === 'AGREES' ? 'ok' : a === 'DISAGREES' ? 'warn' : 'mute', a];
+    }) : [['Staged NIFTY ideas', 'none open now', 'mute']], notes: [p.label_note || 'Context label only.']});
+    // 6. findings of the last cycle (information only) and the data age
+    const notes = Array.isArray(p.notes) ? p.notes.filter(Boolean).map(words) : [];
+    sections.push({id: 'age', title: 'Data age', tone: stale ? 'warn' : '', rows: [
+      ['Context as of', p.as_of ? `${hhmm(p.as_of)} IST · ${age.text} old${stale ? ' · STALE' : ''}` : 'no context recorded yet', stale ? 'warn' : ''],
+      ...(notes.length ? [['Findings (information only)', notes.join(' · '), 'mute']] : [])]});
+    return {state: none ? 'none' : stale ? 'stale' : 'ok', tone: stale ? 'warn' : '', line, age, why, notice, sections, counts,
+      detail: none ? 'No NIFTY context recorded yet.' : ''};
+  }
+
   const api = Object.freeze({SETTINGS, LANES, FILTERS, groupAlerts, tierOfAlert, levelFacts, levelText, sizingFacts, premiumFacts, liquidityFacts,
     levelsOfItem, displayName, phaseOf, expiryFacts, buildDesk, defaultSelection, neighbour, stripFacts, disciplineFacts, caseSteps, whyLine, istClock,
     capFold, floodGroups, closedReview, productTag, heldSizing, legEvents, rulesFromItems, riskDayFacts, cardFactLines, GLOSSARY, STEP_LEARN, decisionNote, horizonOf, infoAlertLine, silencedLine, composeTitle, adoptAlertControls,
-    carryFacts, tradingDaysBetween, nextTradingDay, dailySummary, summaryGate, countingBasis, GAP_TEXT, PAPER_LABEL});
+    carryFacts, tradingDaysBetween, nextTradingDay, dailySummary, summaryGate, countingBasis, GAP_TEXT, PAPER_LABEL,
+    niftyContextCard, NIFTY_CONTEXT_WHY, CONTEXT_DECISION_TEXT, ageText});
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   if (root) root.MIA_DESK_MODEL = api;
 })(typeof window !== 'undefined' ? window : null);

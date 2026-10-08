@@ -43,6 +43,18 @@ const iso = minAgo => new Date(T0 - minAgo * 60000).toISOString();
 const posts = [], requests = [];
 let slowMonitor = false;
 let tick = 0, acks = new Map(), extra = false, capValue = null, flood = false, sessionMode = 'LIVE';
+// T-409 / U1: the NIFTY market-context card (shape of GET /api/orchestrator/nifty-context, nifty_context.assemble), SIMULATED
+let niftyCtx = 'ok';
+const niftyContext = () => ({kind: 'NIFTY_MARKET_CONTEXT', as_of: iso(0.3), information_only: true, entry_alerts: false,
+  source: {state: 'SINGLE_SOURCE', keys: ['ZERODHA'], label: 'Single live source: Kite'},
+  summary: {bias: 'BULLISH', strength: 2, text: 'Trend up, next resistance 25,250.00', close: 25184.3, regime: 'TREND_UP', regime_confidence: 'MODERATE', regime_15m: 'TREND_UP', trend_60m: 'ABOVE_EMA20', forecast_state: 'WATCH_CE', breadth: 'POSITIVE'},
+  levels: {previous_day: {date: '2026-10-07', high: 25230.5, low: 25010.25, close: 25120, basis: 'Kite 5-minute index bars (SIMULATED)'}, opening_range: {high: 25160, low: 25090, minutes: 15, complete: true}, day_open: 25110, nearest_support: 25100, nearest_resistance: 25250, atr_5m: 18.4},
+  integrity: {status: 'PASS', phase: 'CONTINUOUS', failed: [], unavailable: [], source_line: 'Single live source: Kite (Insight is computed from Kite and is not an independent source)',
+    checks: [{name: 'SPOT_FRESH', status: 'PASS', mode: 'blocking', detail: 'Kite NIFTY observation is 3 s old (limit 60 s)'}, {name: 'PARITY_FORWARD', status: 'REPORT_ONLY', mode: 'report', detail: 'band UNCALIBRATED: recorded, never blocks yet'}]},
+  notes: [], age_seconds: 18, stale: false,
+  insight: {available: true, source_label: 'Insight (computed from Kite data: not an independent source)', as_of: iso(0.5), stale: false, oi_support: {strike: 25000}, oi_resistance: {strike: 25300}, pcr: {value: 1.12, band: 'NEUTRAL'}, max_pain: {strike: 25100}},
+  staged_nifty_ideas: [{idea_id: 'i-n1', status: 'ACTIVE', family: 'STAGED_BREAKOUT', side: 'BULLISH', contract: 'SIMULATED NIFTY OCT 25200 CE', carried: false, context: {agreement: 'AGREES', why: 'context bullish, idea bullish'}}],
+  label_note: 'Context label only: it never approves, ranks, gates or sounds an idea (U1).', pre_break_notice: null});
 // T-400 server sizing block (risk_budget.idea_sizing field names), SIMULATED figures
 const sizing = {fit: 'FITS', lots_that_fit: 1, lots_that_fit_by_risk: 4, lots_that_fit_by_cash: 43, lots_that_fit_by_capital: 1, binding: ['capital'],
   text: 'Lots that fit: 1 (by risk 4 · by cash 43 · by capital 1). Binding: capital.', loss_per_lot_at_stop: 1300, costs_per_lot: 62.7, slippage_per_lot: 70.2,
@@ -102,6 +114,8 @@ const server = http.createServer((req, res) => {
   if (p === '/api/orchestrator/picks') return json(res, {picks: [1, 2, 3, 4, 5].map(s => ({slot: s, symbol: `SIMSTK${s}`, side: 'BUY', status: 'WATCHING', trigger: {kind: '20D_HIGH', level: 100 + s}, levels: {entry: 101 + s, stop: 95, targets: [110]}, distance_pct: 0.4 * s}))});
   if (p === '/api/orchestrator/observed-signals') return json(res, {family_status: 'UNPROVEN', counts: {total: 2}, signals: [{signal_id: 'o1', symbol: 'NIFTY', side: 'CE', state: 'RUNNING', triggered_at: iso(40), entry: 25150, stop: 25100, targets: [25200]}]});
   if (p === '/api/orchestrator/premarket-plan') return json(res, {session: 'SIMULATED', as_of: iso(300), backdrop: {indices: {NIFTY: {spot: 25184.3}}, regime: {canonical: 'TREND_UP', confidence: 'MODERATE'}, india_vix: {value: 12.84}}, calendar: {fno_ban: []}, checklist: [], risk: {words: '1R = Rs 6,000 (SIMULATED)'}});
+  if (p === '/__fixture/niftyctx') { niftyCtx = u.searchParams.get('mode') || 'ok'; return json(res, {niftyCtx}); }
+  if (p === '/api/orchestrator/nifty-context') return niftyCtx === 'ok' ? json(res, niftyContext()) : json(res, {detail: 'Not Found'}, 404);
   if (p === '/__fixture/session') { sessionMode = u.searchParams.get('mode') || 'LIVE'; return json(res, {sessionMode}); }
   if (p === '/api/orchestrator/session/mode') return json(res, sessionMode === 'CLOSED'
     ? {mode: 'CLOSED', label: 'Closed', session: 'CLOSED', calendar_verified: true, schedule}
@@ -227,6 +241,35 @@ const server = http.createServer((req, res) => {
         speaker: document.querySelectorAll('button.sound-btn').length, html: document.querySelector('.dv-soundbar')?.outerHTML.slice(0, 600)}));
       assert.equal(snd.ctl, 1, 'one sound control'); assert.equal(snd.speaker, 1, 'one entry-alarm speaker');
       if (!phone) { assert.ok(snd.inV2, 'sound control inside desk v2'); assert.deepEqual(snd.vis, [true, true, true], `${tag}: mute / volume / Sound test visible: ${snd.dbg}`); }   // dbg: positions + display of each control
+      // T-409 / U1: the NIFTY market-context card: one collapsed line in the header row, expandable, read-only
+      await page.waitForFunction(() => /Trend up/.test(document.querySelector('.dv-ctxtext')?.textContent || ''));
+      const ctx0 = await page.evaluate(() => { const l = document.querySelector('.dv-ctxline').getBoundingClientRect(), s = document.querySelector('.dv-strip').getBoundingClientRect();
+        return {text: document.querySelector('.dv-ctxtext').textContent, h: Math.round(l.height), below: l.top >= s.bottom - 1, panel: document.querySelector('.dv-ctxpanel').hidden, age: document.querySelector('.dv-ctxage').textContent}; });
+      assert.equal(ctx0.text, 'NIFTY context · Trend up, next resistance 25,250.00 · checks PASS · staged NIFTY ideas: 1 agrees', `${tag}: ${JSON.stringify(ctx0)}`);
+      assert.ok(ctx0.h <= 26 && ctx0.below && ctx0.panel, `${tag}: collapsed one line under the strip ${JSON.stringify(ctx0)}`);
+      assert.match(ctx0.age, /^18 s old$/);
+      await page.locator('.dv-ctxtoggle').click();
+      await page.waitForSelector('.dv-ctxpanel:not([hidden]) .dv-ctxsec');
+      const panelText = await page.locator('.dv-ctxpanel').textContent();
+      assert.match(panelText, /Kite-derived/); assert.match(panelText, /Single live source: Kite/); assert.match(panelText, /report-only, never blocks/);
+      assert.match(panelText, /H 25,230\.50 · L 25,010\.25 · C 25,120\.00/); assert.match(panelText, /AGREES/);
+      assert.doesNotMatch(panelText.replace(/never approves, ranks/, ''), /approv|\brank/i, 'labels only, never approve / rank wording');
+      assert.equal(await page.locator('.dv-ctxpanel button').count(), 0, 'the context card has no action button');
+      const ctxOv = await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
+      assert.ok(ctxOv <= 1, `${tag}: context panel overflow ${ctxOv}`);
+      await page.screenshot({path: path.join(SHOTS, `v2-${tag}-nifty-context.png`)});
+      await page.locator('.dv-ctxwhy').click();
+      assert.match(await page.locator('.dv-ctxwhytext').textContent(), /context, not a signal.*staged NIFTY ideas are the alert source/);
+      await page.locator('.dv-ctxwhy').click();
+      await page.locator('.dv-ctxtoggle').click();
+      assert.equal(await page.locator('.dv-ctxpanel').isHidden(), true, 'collapses again');
+      // endpoint missing (404): "context unavailable", never blank
+      await page.evaluate(async () => { await fetch('/__fixture/niftyctx?mode=404'); await window.MIA_DESK_POLL.refreshNow('/api/orchestrator/nifty-context'); });
+      await page.waitForFunction(() => /NIFTY context unavailable/.test(document.querySelector('.dv-ctxtext')?.textContent || ''));
+      assert.match(await page.locator('.dv-ctxtext').textContent(), /HTTP 404/);
+      await page.evaluate(async () => { await fetch('/__fixture/niftyctx?mode=ok'); await window.MIA_DESK_POLL.refreshNow('/api/orchestrator/nifty-context'); });
+      await page.waitForFunction(() => /Trend up/.test(document.querySelector('.dv-ctxtext')?.textContent || ''));
+      assert.equal(requests.filter(r => r.startsWith('/api/orchestrator/nifty-context')).length >= 1, true);
       // no chart instance and no candle request before the chart is opened (user 7 Oct)
       assert.deepEqual(requests.filter(r => /^\/api\/.*chart/.test(r) && !/catalogue/.test(r)), [], 'no candle request before the chart is opened');
       assert.equal(await page.evaluate(() => window.MIA_DESK_V2.stats.chartInstances), 0);

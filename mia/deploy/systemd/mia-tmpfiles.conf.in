@@ -1,0 +1,5 @@
+# T-413: runtime state shared by every MIA service. /run is not affected by PrivateTmp=, so all units see one
+# Kite rate budget (mia/kite_limiter.py, MIA_KITE_LIMITER_DIR). Rendered to /etc/tmpfiles.d/mia.conf by bootstrap-wsl.sh;
+# systemd-tmpfiles recreates it at every boot (/run is a tmpfs).
+d /run/mia 0750 @USER@ @USER@ -
+d /run/mia/kite-limiter 0770 @USER@ @USER@ -

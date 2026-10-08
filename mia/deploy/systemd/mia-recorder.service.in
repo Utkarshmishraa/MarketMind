@@ -12,6 +12,8 @@ Group=@USER@
 UMask=0027
 WorkingDirectory=@APP_DIR@
 Environment=PYTHONPATH=@APP_DIR@
+# T-413: one Kite rate budget for all services (PrivateTmp gives each unit its own /tmp); /etc/tmpfiles.d/mia.conf.
+Environment=MIA_KITE_LIMITER_DIR=/run/mia/kite-limiter
 Environment=PYTHONUNBUFFERED=1
 # Read-only towards trading: polls the Orchestrator inbox and writes replay_lab/data/live_sessions/<date>/.
 ExecStart=@APP_DIR@/.venv/bin/python -m replay_lab.tools.live_session_recorder --stop 15:35

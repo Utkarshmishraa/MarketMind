@@ -66,6 +66,26 @@ instruments:
     market_session: NSE_EQUITY
     enabled: false
 
+  # BSE SENSEX (8 Oct 2026, RULES-VERIFICATION R-80..R-86). Listed so the desk recognises SENSEX ideas as INDEX
+  # ideas (desk_day.index_underlyings). Deliberately NO option_root: chain.py and the contract-facts refresh read only
+  # the Kite NFO list, so an option_root here would make the facts worker fail every retry and add a BSE quote to the
+  # Insight index strip. Kite facts are recorded under kite_* keys that no code reads yet. enabled: false like the
+  # other non-NIFTY indices (nothing scans or alerts on this row).
+  # lot_size 20 is in force; BSE notice of 7 Oct 2026 makes it 25 for expiries from Jan 2027 (effective 30 Oct 2026).
+  - instrument_id: SENSEX
+    underlying: SENSEX
+    display_name: BSE SENSEX
+    exchange: BSE
+    segment: INDEX
+    zerodha_symbol: "BSE:SENSEX"
+    zerodha_token: 265
+    kite_option_exchange: BFO
+    kite_option_name: SENSEX
+    strike_step: 100
+    lot_size: 20
+    market_session: BSE_EQUITY_DERIVATIVES
+    enabled: false
+
 # NIFTY-50 sector map — symbol (bare, no NSE: prefix) → NSE sector label.
 # Source: NSE GICS-aligned sector classification. Review quarterly after index reconstitution.
 nifty50_sector_map:

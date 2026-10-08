@@ -50,9 +50,12 @@
     alertHistory: `${API}/alerts/history`,
     // 8 Oct 2026: the SAME source key alerts-fx.js polls (new-idea sound policy, ranked shortlist, NSE calendar for carried ideas)
     dayPolicy: `${API}/desk/day-policy`,
+    // T-409 / U1: the NIFTY market-context card (read-only)
+    niftyCtx: `${API}/nifty-context`,
   };
   const CADENCE = {monitor: 15000, picks: 10000, observed: 10000, plan: 60000, session: 30000, budget: 60000, ideas: 60000, config: 300000,
-    history: 60000, testMode: 60000, testQueue: 15000, forwarding: 60000, outcomes: 60000, alertHistory: 60000, riskDay: 30000, dayPolicy: 300000};
+    history: 60000, testMode: 60000, testQueue: 15000, forwarding: 60000, outcomes: 60000, alertHistory: 60000, riskDay: 30000, dayPolicy: 300000,
+    niftyCtx: 30000};
   const LOADERS = {alertHistory: async () => {
     const r = await fetch(`${API}/alerts/history?date=${encodeURIComponent(F.todayIst())}`, {cache: 'no-store', headers: {Accept: 'application/json'}});
     if (!r.ok) throw new Error(`HTTP ${r.status}`);
@@ -81,12 +84,14 @@
 
   // ── state ────────────────────────────────────────────────────────────────────────────────────────────────────────
   const data = {monitor: null, monitorError: null, picks: null, observed: null, plan: null, session: null, budget: null, ideas: null, riskDay: null,
-    limits: null, history: null, testMode: null, testQueue: null, forwarding: null, outcomes: null, alertHistory: null, dayPolicy: null};
+    limits: null, history: null, testMode: null, testQueue: null, forwarding: null, outcomes: null, alertHistory: null, dayPolicy: null,
+    niftyCtx: undefined, niftyCtxError: null, niftyCtxAt: null};
   // The last /monitor row of each position this page saw while it was open (memory only, never stored): the after-close
   // review reads its stop, link and early-exit evidence, which the closed-trade rows do not carry.
   const seen = new Map();
   const ui = {selected: null, filter: 'all', segment: 'ALL', test: false, hover: false, phoneTab: 'mine', doneOpen: false, showAll: false,
-    keysOn: false, gPending: false, caseSig: null, chart: null, lastMonitorVersion: null, firstRender: true, view: 'desk', capOpen: false};
+    keysOn: false, gPending: false, caseSig: null, chart: null, lastMonitorVersion: null, firstRender: true, view: 'desk', capOpen: false,
+    ctxOpen: false, ctxSig: null};
   const alertCap = () => { const v = window.MIA_ALERT_CAP?.value; return Number.isInteger(v) && v > 0 ? v : null; };
   const stats = {renders: 0, lastRenderMs: 0, maxRenderMs: 0, writes: 0, chartInstances: 0, candleRequests: 0, deferred: 0};
   const LOOPBACK = /^(localhost|127\.0\.0\.1|\[::1\]|::1)$/;
@@ -179,6 +184,26 @@
   const soundBar = el('div', 'dv-soundbar'); soundBar.setAttribute('aria-label', 'Alert sound');
   const fxSlot = el('span', 'dv-fxslot'); fxSlot.id = 'dv-fxslot';
   soundBar.append(el('span', 'dv-soundlabel', 'Alert sound'), fxSlot);
+  // T-409 / U1 (user 8 Oct 2026): the NIFTY market-context card, READ-ONLY. One collapsed line at the left of the same header
+  // row (fixed height, so it moves nothing); a click expands the details under it. Context, not a signal: the staged NIFTY
+  // ideas are the alert source. Data: GET /api/orchestrator/nifty-context through the shared poller (paused while hidden).
+  const hdrRow = el('div', 'dv-hdrrow');
+  const ctxLine = el('div', 'dv-ctxline'); ctxLine.setAttribute('aria-label', 'NIFTY market context (read-only)');
+  const ctxToggle = el('button', 'dv-ctxtoggle'); ctxToggle.type = 'button';
+  ctxToggle.setAttribute('aria-expanded', 'false'); ctxToggle.setAttribute('aria-controls', 'dv-ctxpanel');
+  ctxToggle.title = 'NIFTY market context: show the details (read-only; context, not a signal)';
+  const ctxCaret = el('span', 'dv-ctxcaret', '▸'), ctxText = el('span', 'dv-ctxtext', 'NIFTY context: loading…');
+  ctxToggle.append(ctxCaret, ctxText);
+  const ctxAge = el('span', 'dv-ctxage num', '');
+  const ctxWhyBtn = el('button', 'dv-ctxwhy', 'why?'); ctxWhyBtn.type = 'button';
+  ctxWhyBtn.setAttribute('aria-expanded', 'false'); ctxWhyBtn.title = 'What this card is and is not';
+  ctxLine.append(ctxToggle, ctxAge, ctxWhyBtn);
+  hdrRow.append(ctxLine, soundBar);
+  const ctxWhy = el('p', 'dv-ctxwhytext'); ctxWhy.hidden = true;
+  const ctxPanel = el('section', 'dv-ctxpanel'); ctxPanel.id = 'dv-ctxpanel'; ctxPanel.hidden = true;
+  ctxPanel.setAttribute('aria-label', 'NIFTY market context details');
+  ctxToggle.addEventListener('click', () => { ui.ctxOpen = !ui.ctxOpen; ui.ctxSig = null; render(true); });
+  ctxWhyBtn.addEventListener('click', () => { ctxWhy.hidden = !ctxWhy.hidden; setAttr(ctxWhyBtn, 'aria-expanded', String(!ctxWhy.hidden)); });
   // B banners (the URGENT banner of alerts-fx.js and the entry-alarm banner of trade-alarm.js sit first, in fxBanners)
   const fxBanners = el('div', 'dv-fxbanners'); fxBanners.id = 'dv-fxbanners';
   const banners = el('div', 'dv-banners'); banners.setAttribute('role', 'status');
@@ -239,7 +264,7 @@
   // ? popover
   const pop = el('div', 'dv-pop'); pop.hidden = true; pop.setAttribute('role', 'dialog'); pop.setAttribute('aria-label', 'Help and settings');
   const reviewHost = el('section', 'dv-review'); reviewHost.hidden = true; reviewHost.setAttribute('aria-label', 'Review');
-  root.append(strip, soundBar, fxBanners, banners, desk, reviewHost);
+  root.append(strip, hdrRow, ctxWhy, ctxPanel, fxBanners, banners, desk, reviewHost);
   document.body.append(root, overlay, pop);
   adoptFx(); setTimeout(adoptFx, 1500); window.addEventListener('load', adoptFx);
   function showView(v) {
@@ -287,11 +312,13 @@
     unsub[name] = POLL.subscribe(URLS[name], CADENCE[name], d => { onData(d); schedule(); }, err => {
       if (name === 'monitor') { data.monitorError = err?.message || 'unavailable'; schedule(); }
       if (name === 'riskDay') { data.riskDay = null; schedule(); }   // unknown is never the last good figure
-    }, LOADERS[name] ? {load: LOADERS[name]} : undefined);
+      if (name === 'niftyCtx') { data.niftyCtxError = err || new Error('unavailable'); schedule(); }   // "context unavailable", never blank
+    },LOADERS[name] ? {load: LOADERS[name]} : undefined);
   }
   const drop = name => { if (unsub[name]) { unsub[name](); delete unsub[name]; } };
   sub('monitor', d => { data.monitor = d; data.monitorError = null; refreshedAt = Date.now(); (d?.active || []).forEach(r => { if (r && r.key != null && !r.closing) seen.set(String(r.key), r); }); });
   sub('riskDay', d => { data.riskDay = d; });
+  sub('niftyCtx', d => { data.niftyCtx = d && typeof d === 'object' ? d : {}; data.niftyCtxError = null; data.niftyCtxAt = Date.now(); });
   sub('alertHistory', d => { data.alertHistory = Array.isArray(d?.items) ? d.items : []; });
   sub('dayPolicy', d => { data.dayPolicy = d && typeof d === 'object' ? d : data.dayPolicy; });
   window.addEventListener('mia-day-policy', () => schedule());
@@ -349,6 +376,7 @@
     const t1 = performance.now();
     renderStrip(now);
     renderBanners(now);
+    renderContext(now);
     const t2 = performance.now();
     renderList(phone, force);
     const t3 = performance.now();
@@ -420,6 +448,46 @@
     // alerts-fx owns the "(!)" flash while a CRITICAL event flashes in a hidden tab; then only its base title is updated
     const t = M.composeTitle(deskModel.criticalRows.length, window.MIA_ALERT_FX);
     if (t.write && document.title !== t.title) document.title = t.title;
+  }
+
+  // T-409 / U1: the NIFTY market-context line (always one fixed-height line) and its details (built only while expanded,
+  // and only when the content changed). Labels are shown as the server sends them; nothing here approves or sounds.
+  function renderContext(now) {
+    const card = M.niftyContextCard(data.niftyCtx, {now, receivedAt: data.niftyCtxAt, error: data.niftyCtxError});
+    ui.ctxCard = card;
+    setText(ctxText, card.line);
+    setAttr(ctxToggle, 'title', `${card.line}${card.detail ? ` · ${card.detail}` : ''} · click for the details (read-only; context, not a signal)`);
+    setAttr(ctxLine, 'data-state', card.state);
+    setAttr(ctxLine, 'data-tone', card.notice ? 'warn' : card.tone);
+    setText(ctxAge, card.age ? `${card.age.text} old${card.age.stale ? ' · STALE' : ''}` : '');
+    setAttr(ctxAge, 'data-tone', card.age && card.age.stale ? 'warn' : '');
+    setText(ctxWhy, card.why);
+    setText(ctxCaret, ui.ctxOpen ? '▾' : '▸');
+    setAttr(ctxToggle, 'aria-expanded', String(ui.ctxOpen));
+    hide(ctxPanel, !ui.ctxOpen);
+    if (!ui.ctxOpen) return;
+    const sig = JSON.stringify([card.state, card.detail, card.notice, card.sections]);
+    if (sig === ui.ctxSig) return;
+    ui.ctxSig = sig;
+    const parts = [];
+    if (card.notice) parts.push(el('p', 'dv-ctxnotice', card.notice.text));
+    if (card.detail) parts.push(el('p', 'dv-ctxdetail', card.detail));
+    const grid = el('div', 'dv-ctxgrid');
+    for (const s of card.sections) {
+      const box = el('div', 'dv-ctxsec'); box.dataset.section = s.id;
+      const h = el('h4', null, s.title); if (s.tone) h.dataset.tone = s.tone;
+      const dl = el('dl', 'dv-ctxkv');
+      for (const [k, v, tone, labelTag] of s.rows) {
+        const dd = el('dd'); if (tone) dd.dataset.tone = tone;
+        if (labelTag) { dd.append(tag(labelTag, labelTag === 'AGREES' ? 'info' : labelTag === 'DISAGREES' ? 'act' : 'mute'), document.createTextNode(` ${v.slice(labelTag.length).replace(/^:\s*/, '')}`)); }
+        else dd.textContent = v;
+        dl.append(el('dt', null, k), dd);
+      }
+      box.append(h, dl, ...(s.notes || []).map(n => el('p', 'dv-ctxnote', n)));
+      grid.appendChild(box);
+    }
+    parts.push(grid, el('p', 'dv-ctxnote', 'Read-only context from GET /api/orchestrator/nifty-context. Single live source: Kite. Nothing here places an order, raises an alert or changes an idea.'));
+    ctxPanel.replaceChildren(...parts);
   }
 
   // B banner slot: CRITICAL on a held trade (max 3, then "+N"), TEST data, data health. Show needs a click.
