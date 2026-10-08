@@ -5,8 +5,17 @@
 // rich-HTML flavour of a clipped, styled element. The fallback below writes the exact string through an off-screen
 // <textarea> + document.execCommand('copy') inside the same click (a user gesture), so the clipboard holds plain text.
 
+// Characters that paste as garbage or break a search box: zero-width, BOM, soft hyphen, bidi marks/embeddings/isolates.
+const INVISIBLE = /[­؜᠎​-‏‪-‮⁠-⁤⁦-⁩﻿]/g;
+const NBSP = /[   ]/g;
+
+/** The plain text that goes on the clipboard: invisible/formatting characters removed, NBSP as space, edges trimmed. */
+export function cleanCopyText(text) {
+  return String(text ?? '').replace(INVISIBLE, '').replace(NBSP, ' ').trim();
+}
+
 /**
- * Copy `text` to the clipboard as plain text.
+ * Copy `text` to the clipboard as plain text (cleaned by cleanCopyText first).
  * @param {string} text
  * @param {{win?: any, doc?: any}} [env] injectable window/document (tests)
  * @returns {Promise<'clipboard'|'execCommand'>} which path copied it; rejects when neither could.
@@ -14,7 +23,7 @@
 export async function copyPlainText(text, env = {}) {
   const win = env.win !== undefined ? env.win : (typeof window !== 'undefined' ? window : undefined);
   const doc = env.doc !== undefined ? env.doc : (typeof document !== 'undefined' ? document : undefined);
-  const value = String(text ?? '');
+  const value = cleanCopyText(text);
   if (!value) throw new Error('Nothing to copy');
   // Run the synchronous fallback FIRST on an insecure page: execCommand must run inside the click's user gesture, and
   // an awaited promise would leave it.

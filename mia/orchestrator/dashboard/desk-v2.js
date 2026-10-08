@@ -104,25 +104,32 @@
   const btn = (text, cls, onClick, title) => { const b = el('button', `dv-btn ${cls || ''}`.trim(), text); b.type = 'button'; if (title) b.title = title; if (onClick) b.addEventListener('click', onClick); return b; };
   const tag = (text, tone) => el('span', `dv-tag t-${tone || 'mute'}`, text);
   const istTime = iso => (iso && !Number.isNaN(Date.parse(iso))) ? new Date(iso).toLocaleTimeString('en-IN', {timeZone: 'Asia/Kolkata', hour12: false}) : '—';
-  // T-386: navigator.clipboard exists only on secure pages; the plain-HTTP LAN page (and the phone) use a hidden textarea.
+  // T-386 follow-up: one copy helper for both desks (desk-format.js copyPlainText: navigator.clipboard on a secure page,
+  // off-screen textarea + execCommand('copy') on the plain-HTTP LAN page) and the exact symbol (kiteSymbolText: no
+  // "NFO:" prefix, no hidden, formatting or non-breaking characters). When both paths fail the code is selected.
+  // Keyboard 'c' and the test hook: copy the exact symbol; done(label) gets 'Copied' or the manual-copy label.
   function copyText(text, done) {
-    const legacy = () => {
-      const area = document.createElement('textarea');
-      area.value = text; area.setAttribute('readonly', ''); area.style.cssText = 'position:fixed;top:0;left:0;width:1px;height:1px;opacity:0;';
-      document.body.appendChild(area); area.select();
-      let ok = false; try { ok = document.execCommand('copy'); } catch { ok = false; }
-      area.remove(); done(ok ? 'Copied' : 'Select + Ctrl+C');
-    };
-    try { if (navigator.clipboard?.writeText && window.isSecureContext) navigator.clipboard.writeText(text).then(() => done('Copied'), legacy); else legacy(); } catch { legacy(); }
+    const value = F.kiteSymbolText(text) || String(text ?? '');
+    F.copyPlainText(value, ok => done(ok ? F.COPY_LABEL.done : F.COPY_LABEL.failed));
   }
-  function symbolBits(symbol, exchange) {
+  function symbolBits(raw, exchange) {
+    const symbol = F.kiteSymbolText(raw);
     if (!symbol) return [];
     const code = el('code', null, symbol);
     code.className = 'dv-sym';
     code.title = `Kite tradingsymbol · exchange ${exchange || 'NFO'}`;
-    const b = btn('Copy', 'dv-btn-small', null, 'Copy the Kite symbol, then paste it into Kite search');
+    const b = btn(F.COPY_LABEL.idle, 'dv-btn-small', null, 'Copy the Kite symbol, then paste it into Kite search');
     b.setAttribute('aria-label', `Copy Kite symbol ${symbol}`);
-    b.addEventListener('click', ev => { ev.stopPropagation(); copyText(symbol, t => { b.textContent = t; setTimeout(() => { b.textContent = 'Copy'; }, 1500); }); });
+    let timer = null;
+    const settle = (text, ms) => { b.textContent = text; clearTimeout(timer); timer = setTimeout(() => { b.textContent = F.COPY_LABEL.idle; }, ms); };
+    b.addEventListener('click', ev => {
+      ev.stopPropagation();
+      F.copyPlainText(symbol, ok => {
+        if (ok) { settle(F.COPY_LABEL.done, F.COPY_MS.done); return; }
+        try { const r = document.createRange(); r.selectNodeContents(code); const s = window.getSelection(); s.removeAllRanges(); s.addRange(r); } catch { /* label says what to do */ }
+        settle(F.COPY_LABEL.failed, F.COPY_MS.failed);
+      });
+    });
     return [code, b];
   }
 

@@ -24,49 +24,39 @@
   };
   // T-389.3: the shared formatting helpers live in desk-format.js (loaded first), so the old and the new desk say the same.
   const {num, money, price, signedMoney, ist, hhmm, words, istDay, todayIst, stamp, tsOf, kiteName, kiteExpiry, queueKind, itemTimeIso,
-    lotOf, initialStopText, levelsIssueText, gateValue, BT_LAYER, btMonth, btStats, approveBlockReason, pctText, lotsText, ageText, leftText} = window.MIA_FMT;
+    lotOf, initialStopText, levelsIssueText, gateValue, BT_LAYER, btMonth, btStats, approveBlockReason, pctText, lotsText, ageText, leftText,
+    kiteSymbolText, COPY_LABEL, COPY_MS, copyPlainText} = window.MIA_FMT;
   // User 5 Oct: names as Zerodha Kite shows them, and the exact Kite tradingsymbol one click from the clipboard.
+  // T-386 follow-up: the symbol is normalised first (kiteSymbolText: no "NFO:" prefix, no hidden, formatting or
+  // non-breaking characters) and copied as plain text by the shared copyPlainText (desk-format.js): navigator.clipboard
+  // on a secure page, an off-screen textarea + execCommand('copy') on the plain-HTTP LAN page. Labels are plain ASCII.
   function kiteSymbolBits(c) {
-    const symbol = c?.tradingsymbol;
+    const symbol = kiteSymbolText(c?.tradingsymbol);
     if (!symbol) return [];
     const code = el('code', 'kite-symbol', symbol);
     code.title = `Kite tradingsymbol · exchange ${c.exchange || 'NFO'}`;
     code.style.cssText = 'font-family:Consolas,"Courier New",monospace;font-size:11px;opacity:.8;user-select:all;';
-    const button = el('button', 'kite-copy', 'Copy');
+    const button = el('button', 'kite-copy', COPY_LABEL.idle);
     button.type = 'button';
-    button.title = 'Copy the Kite symbol — paste into Kite search';
+    button.title = 'Copy the Kite symbol, then paste it into Kite search';
     button.setAttribute('aria-label', `Copy Kite symbol ${symbol}`);
     button.style.cssText = 'font-size:10.5px;padding:1px 7px;border-radius:6px;cursor:pointer;';
-    const settle = text => { button.textContent = text; setTimeout(() => { button.textContent = 'Copy'; }, 1500); };
-    const selectText = () => {
-      const range = document.createRange();
-      range.selectNodeContents(code);
-      const selection = window.getSelection();
-      selection.removeAllRanges();
-      selection.addRange(range);
-      settle('Select + Ctrl+C');
+    let timer = null;
+    const settle = (text, ms) => { button.textContent = text; clearTimeout(timer); timer = setTimeout(() => { button.textContent = COPY_LABEL.idle; }, ms); };
+    const selectText = () => {   // both copy paths failed: select the code so Ctrl+C copies it
+      try {
+        const range = document.createRange();
+        range.selectNodeContents(code);
+        const selection = window.getSelection();
+        selection.removeAllRanges();
+        selection.addRange(range);
+      } catch { /* the label still says what to do */ }
+      settle(COPY_LABEL.failed, COPY_MS.failed);
     };
     button.addEventListener('click', event => {
       event.preventDefault();  // inside <summary>: copy without toggling the card
       event.stopPropagation();
-      // T-386: navigator.clipboard exists only on secure pages (not on the plain-HTTP LAN page), so fall back to a hidden
-      // textarea + execCommand('copy') inside the same click; it puts the plain symbol on the clipboard.
-      const legacyCopy = () => {
-        const area = document.createElement('textarea');
-        area.value = symbol;
-        area.setAttribute('readonly', '');
-        area.style.cssText = 'position:fixed;top:0;left:0;width:1px;height:1px;opacity:0;';
-        document.body.appendChild(area);
-        area.select();
-        let ok = false;
-        try { ok = document.execCommand('copy'); } catch { ok = false; }
-        area.remove();
-        if (ok) settle('Copied'); else selectText();
-      };
-      try {
-        if (navigator.clipboard?.writeText && window.isSecureContext) navigator.clipboard.writeText(symbol).then(() => settle('Copied'), legacyCopy);
-        else legacyCopy();
-      } catch { legacyCopy(); }
+      copyPlainText(symbol, ok => (ok ? settle(COPY_LABEL.done, COPY_MS.done) : selectText()));
     });
     return [code, button];
   }

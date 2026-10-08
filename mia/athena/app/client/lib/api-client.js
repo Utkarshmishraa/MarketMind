@@ -494,7 +494,13 @@ export async function getTickerUniverse({ query = '', signal = '', exchange = ''
 
 export async function getTickerScanStatus() {
   const response = await tracedFetch('/api/tickers/scan/status', { cache: 'no-store' });
-  if (!response.ok) throw new Error('Failed to fetch ticker scan status');
+  if (!response.ok) {
+    // CURRENT_STATE 7 Oct ("Scan status unavailable" over LAN, cause unconfirmed): keep the reason the gate or the
+    // service gave (e.g. 401 "Login required" from the LAN login, 502 from the gateway) so the banner can show it.
+    let detail = '';
+    try { detail = (await response.json())?.detail || ''; } catch { /* not JSON */ }
+    throw new Error(`${typeof detail === 'string' && detail ? detail : 'Failed to fetch ticker scan status'} (HTTP ${response.status})`);
+  }
   return response.json();
 }
 

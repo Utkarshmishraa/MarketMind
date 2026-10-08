@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { createElement } from 'react';
-import { copyPlainText, execCommandCopy } from '../lib/clipboard.js';
+import { cleanCopyText, copyPlainText, execCommandCopy } from '../lib/clipboard.js';
 import { kiteDisplayName, kiteSymbol, parseTradingsymbol } from '../lib/personal-trades.js';
 import CopyKiteSymbol, { COPY_LABEL } from '../components/personal/CopyKiteSymbol.jsx';
 
@@ -82,6 +82,16 @@ describe('copyPlainText', () => {
     await expect(copyPlainText('NIFTY26OCTFUT', { win, doc })).resolves.toBe('execCommand');
     expect(copied).toEqual(['NIFTY26OCTFUT']);
   });
+  it('puts only plain text on the clipboard: zero-width, BOM, soft hyphen and bidi marks removed, NBSP as a space', async () => {
+    expect(cleanCopyText('‎NIFTY26OCT­25000CE‏⁩')).toBe('NIFTY26OCT25000CE');
+    expect(cleanCopyText(' https://x/y ')).toBe('https://x/y');
+    const { doc, copied } = fakeDocument();
+    await copyPlainText('﻿‎NIFTY26O1322550CE ', { win: { isSecureContext: false, navigator: {} }, doc });
+    expect(copied).toEqual(['NIFTY26O1322550CE']);
+    const writeText = vi.fn().mockResolvedValue(undefined);
+    await copyPlainText('NIFTY26OCTFUT​', { win: { isSecureContext: true, navigator: { clipboard: { writeText } } }, doc });
+    expect(writeText).toHaveBeenCalledWith('NIFTY26OCTFUT');
+  });
   it('rejects (so the caller can offer manual selection) when nothing could copy', async () => {
     const { doc } = fakeDocument({ execResult: false });
     await expect(copyPlainText('X', { win: { isSecureContext: false, navigator: {} }, doc })).rejects.toThrow();
@@ -99,9 +109,12 @@ describe('CopyKiteSymbol', () => {
     expect(out).toContain('aria-label="Copy Kite symbol NIFTY26O1322550CE"');
     expect(out).not.toContain('NFO:NIFTY');
     expect(out).not.toContain('\u200b');
+    // a bidi mark (e.g. pasted from a chat or a PDF) no longer hides the button or reaches the clipboard
+    expect(html({ symbol: '\u200eNIFTY26OCT25000CE\u200f' })).toContain('>NIFTY26OCT25000CE</code>');
   });
   it('button labels are plain ASCII words (nothing that can turn into mojibake)', () => {
     for (const label of Object.values(COPY_LABEL)) expect(label).toMatch(/^[\x20-\x7e]+$/);
+    expect(COPY_LABEL.manual).toBe('Copy failed - select and copy');   // says it failed and what to do
     expect(html({ symbol: 'NIFTY26OCTFUT', compact: true })).toContain('>Copy</button>');
   });
   it('renders nothing for a value that is not a symbol', () => {

@@ -1,7 +1,7 @@
 "use strict";
 // T-389.3: shared formatting helpers of the Orchestrator desk. Moved out of ideas-view.js WITHOUT behaviour change so the
 // current layout (ideas-view.js) and the new desk (desk-model.js / desk-v2.js, T-389) use the same words and numbers.
-// Pure functions only: no DOM, no fetch, no storage. Loaded before ideas-view.js (window.MIA_FMT); node tests require()
+// Pure functions only (one exception: copyPlainText, with an injectable window/document): no fetch, no storage. Loaded before ideas-view.js (window.MIA_FMT); node tests require()
 // it directly. Decision support only: nothing here sizes, approves or orders anything.
 (function (root) {
   // T-389 performance: the formatters are built once (Intl objects are costly to create). Same locales and options as
@@ -32,6 +32,62 @@
   const tsOf = iso => Date.parse(iso) || 0;
   // User 5 Oct: names as Zerodha Kite shows them.
   const kiteName = c => (c && (c.display_name || c.label)) || '';
+  // T-386 follow-up (CURRENT_STATE 7 Oct "the Kite symbol copy can still paste garbled text"): the clipboard gets
+  // exactly the plain Kite tradingsymbol. Same rules as Athena's lib/personal-trades.js kiteSymbol(): NFKC (full-width
+  // letters), invisible / formatting characters removed (zero-width, BOM, soft hyphen, bidi marks and isolates), edge
+  // and non-breaking spaces trimmed, upper case, an exchange prefix ("NFO:") dropped. Anything that is still not a
+  // symbol gives '' (never a guessed symbol).
+  const INVISIBLE = /[­؜᠎​-‏‪-‮⁠-⁤⁦-⁩﻿]/g;
+  const EDGE_SPACE = /^[\s   　]+|[\s   　]+$/g;
+  function kiteSymbolText(raw) {
+    if (raw == null) return '';
+    let text = String(raw);
+    try { text = text.normalize('NFKC'); } catch { /* old engine: keep as is */ }
+    text = text.replace(INVISIBLE, '').replace(EDGE_SPACE, '').toUpperCase();
+    if (/^[A-Z]{2,4}:/.test(text)) text = text.slice(text.indexOf(':') + 1);
+    return /^[A-Z0-9][A-Z0-9&._-]*$/.test(text) ? text : '';
+  }
+  const COPY_LABEL = Object.freeze({idle: 'Copy', done: 'Copied', failed: 'Copy failed - select and copy'});   // plain ASCII
+  const COPY_MS = Object.freeze({done: 1500, failed: 4000});   // how long the label stays before it says Copy again
+  /**
+   * Copy plain text; done(true) when it reached the clipboard, done(false) when the caller must offer manual selection.
+   * navigator.clipboard exists only on secure pages (HTTPS, localhost); the plain-HTTP LAN page uses an off-screen
+   * textarea + execCommand('copy') inside the same click (user gesture). The only DOM helper in this file: the window
+   * and document are injectable so node tests can drive it.
+   */
+  function copyPlainText(text, done, env = {}) {
+    const win = env.win !== undefined ? env.win : (typeof window !== 'undefined' ? window : undefined);
+    const doc = env.doc !== undefined ? env.doc : (typeof document !== 'undefined' ? document : undefined);
+    const value = String(text ?? '');
+    const finish = ok => { try { done(Boolean(ok)); } catch { /* label update only */ } };
+    if (!value) { finish(false); return; }
+    const legacy = () => {
+      if (!doc || typeof doc.createElement !== 'function' || typeof doc.execCommand !== 'function' || !doc.body) return false;
+      const area = doc.createElement('textarea');
+      area.value = value;
+      area.setAttribute('readonly', '');
+      area.setAttribute('aria-hidden', 'true');
+      // Off-screen but rendered (display:none would copy nothing); 16px so iOS does not zoom.
+      area.style.cssText = 'position:fixed;top:0;left:-9999px;width:1px;height:1px;padding:0;border:0;opacity:0;font-size:16px;';
+      const active = doc.activeElement;
+      doc.body.appendChild(area);
+      let ok = false;
+      try {
+        if (typeof area.focus === 'function') area.focus();
+        area.select();
+        if (typeof area.setSelectionRange === 'function') area.setSelectionRange(0, value.length);
+        ok = Boolean(doc.execCommand('copy'));
+      } catch { ok = false; }
+      finally {
+        doc.body.removeChild(area);
+        if (active && typeof active.focus === 'function') { try { active.focus(); } catch { /* ignore */ } }
+      }
+      return ok;
+    };
+    const api = win && win.isSecureContext && win.navigator && win.navigator.clipboard;
+    if (!api || typeof api.writeText !== 'function') { finish(legacy()); return; }
+    try { api.writeText(value).then(() => finish(true), () => finish(legacy())); } catch { finish(legacy()); }
+  }
   const kiteExpiry = iso => {
     const m = /^(\d{4})-(\d{2})-(\d{2})/.exec(String(iso || ''));
     if (!m) return null;
@@ -95,7 +151,7 @@
 
   const MIA_FMT = Object.freeze({num, money, price, signedMoney, ist, hhmm, words, istDay, todayIst, stamp, tsOf, kiteName, kiteExpiry,
     LIFECYCLE_RE, queueKind, itemTimeIso, lotOf, initialStopText, levelsIssueText, gateVerdict, gateValue, BT_LAYER, btMonth, btStats,
-    approveBlockReason, pctText, lotsText, ageText, leftText});
+    approveBlockReason, pctText, lotsText, ageText, leftText, kiteSymbolText, COPY_LABEL, COPY_MS, copyPlainText});
   if (typeof module !== 'undefined' && module.exports) module.exports = MIA_FMT;
   if (root) root.MIA_FMT = MIA_FMT;
 })(typeof window !== 'undefined' ? window : null);
