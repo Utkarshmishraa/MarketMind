@@ -10,6 +10,7 @@ WORK="$(mktemp -d)"; trap 'rm -rf "$WORK"' EXIT
 # fake curl: prints $FAKE_BODY then a newline and $FAKE_CODE (what `-w '\n%{http_code}'` would produce)
 cat > "$WORK/curl" <<'FAKE'
 #!/usr/bin/env bash
+case "$*" in *health/ready*) [ -n "${READY_CODE:-}" ] && { [ "$READY_CODE" = down ] && exit 7; printf '%s\n%s' "${READY_BODY:-}" "$READY_CODE"; exit 0; } ;; esac
 [ "${FAKE_CODE:-}" = down ] && exit 7
 printf '%s\n%s' "${FAKE_BODY:-}" "${FAKE_CODE:-200}"
 FAKE
@@ -21,6 +22,17 @@ eq "older build without ready -> 200" "$(FAKE_CODE=200 FAKE_BODY='{"platform": "
 eq "html page -> 200" "$(FAKE_CODE=200 FAKE_BODY='<html>ready: false</html>' probe http://x)" 200
 eq "HTTP 500 passes through" "$(FAKE_CODE=500 FAKE_BODY='{"ready": false}' probe http://x)" 500
 eq "no answer -> 000" "$(FAKE_CODE=down probe http://x)" 000
+
+# T-261: /health/ready decides; 503 = not ready (599); an older build without the route (404) -> old probe
+eq "ready 200 -> 200" "$(READY_CODE=200 READY_BODY='{"ready": true}' FAKE_CODE=500 probe_ready http://x/health/ready http://x/health)" 200
+eq "ready 503 (stale loop) -> 599" "$(READY_CODE=503 READY_BODY='{"ready": false, "failing_workers": ["deliver_outbox"]}' FAKE_CODE=200 FAKE_BODY='{"ready": true}' probe_ready http://x/health/ready http://x/health)" 599
+eq "ready 404 (old build) -> fallback 200" "$(READY_CODE=404 READY_BODY='{"detail":"Not Found"}' FAKE_CODE=200 FAKE_BODY='{"ready": true}' probe_ready http://x/health/ready http://x/health)" 200
+eq "ready 404 -> fallback says ready=false -> 599" "$(READY_CODE=404 FAKE_CODE=200 FAKE_BODY='{"ready": false}' probe_ready http://x/health/ready http://x/api/tracker/status)" 599
+eq "ready no answer -> 000 (no fallback)" "$(READY_CODE=down FAKE_CODE=200 probe_ready http://x/health/ready http://x/health)" 000
+eq "ready 500 passes through" "$(READY_CODE=500 FAKE_CODE=200 probe_ready http://x/health/ready http://x/health)" 500
+grep -q 'http://127.0.0.1:8001/health||http://127.0.0.1:8001/health/ready' "$SUITE_DIR/scripts/watchdog.sh" && ok "watchdog probes Orchestrator /health/ready" || bad "orchestrator ready url" no yes
+grep -q 'http://127.0.0.1:8002/api/tracker/status||http://127.0.0.1:8002/health/ready' "$SUITE_DIR/scripts/watchdog.sh" && ok "watchdog probes Tracker /health/ready" || bad "tracker ready url" no yes
+grep -q 'probe_ready "$ready" "$url"' "$SUITE_DIR/scripts/watchdog.sh" && ok "watchdog uses probe_ready when a readiness URL is set" || bad "probe_ready wired" no yes
 
 for u in mia-athena mia-orchestrator mia-tracker mia-client mia-insight-data; do is_required "$u" && ok "$u required" || bad "$u required" no yes; done
 for u in aiad-api aiad-web mia-insight mia-insight-reference mia-collector; do is_required "$u" && bad "$u advisory" required advisory || ok "$u advisory (never degrades the platform)"; done

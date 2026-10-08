@@ -139,6 +139,7 @@ def create_app(
         """Durable decision events wait in the approval inbox; nothing goes to the notifier unapproved."""
         import asyncio
         while True:
+            supervisor.beat("deliver_outbox")   # T-261 heartbeat: one per pass
             notification_ready.clear()
             for event in await asyncio.to_thread(repo.pending_deliveries):
                 if event.get("mode") == "SHADOW":
@@ -164,6 +165,7 @@ def create_app(
         import httpx
         async with httpx.AsyncClient(timeout=5) as client:
             while True:
+                supervisor.beat("forward_approved")   # T-261 heartbeat
                 # T-250 D5: nothing approved before the switch-on moment, or older than the max age, is ever sent.
                 enabled_now = forwarding_enabled()
                 cutoff = await asyncio.to_thread(forward_guard.cutoff, enabled_now)
@@ -194,6 +196,7 @@ def create_app(
         import httpx
         async with httpx.AsyncClient(timeout=3) as client:
             while True:
+                supervisor.beat("deliver_equity_handoffs")   # T-261 heartbeat
                 if config.trade_tracker_url:
                     for handoff in await asyncio.to_thread(idea_store.pending_equity_handoffs):
                         try:
@@ -217,7 +220,7 @@ def create_app(
             except monitor.MonitoringConfigError as exc:
                 _log.warning("inbox_lapse_sweep_skipped reason=%s", exc)
                 seconds = 60
-            await asyncio.sleep(seconds)
+            await supervisor.nap("lapse_sweeper", seconds)   # T-261: beats while it waits
             try:
                 rows = watch_market.snapshot()[0]
                 await asyncio.to_thread(monitor.sweep, idea_store, None, rows)
@@ -231,6 +234,7 @@ def create_app(
         import httpx
         async with httpx.AsyncClient(timeout=3) as client:
             while True:
+                supervisor.beat("deliver_handoffs")   # T-261 heartbeat
                 handoff_ready.clear()
                 if config.trade_tracker_url:
                     for setup in await asyncio.to_thread(repo.pending_tracker_handoffs):
@@ -261,19 +265,24 @@ def create_app(
         # T-250 ADR-2: supervised workers; a crash is logged with traceback, recorded, restarted with back-off and
         # shown in /health. Worker coroutines are unchanged.
         sv = supervisor
-        sv.spawn("deliver_outbox", deliver_outbox)
-        sv.spawn("deliver_handoffs", deliver_handoffs)
-        sv.spawn("deliver_equity_handoffs", deliver_equity_handoffs)
+        # T-261: every loop with a heartbeat declares max_silence = one slow pass + margin (passes are 2-5 s apart;
+        # the lapse sweeper beats while it waits, so its configured interval does not matter). A silent loop turns
+        # `stale` -> /health/ready 503. Loops run 24 h a day, so there is no warm-up or off-session exemption.
+        sv.spawn("deliver_outbox", deliver_outbox, max_silence=180)
+        sv.spawn("deliver_handoffs", deliver_handoffs, max_silence=180)
+        sv.spawn("deliver_equity_handoffs", deliver_equity_handoffs, max_silence=180)
         sv.spawn("operations_probe", operations.batch, required=False)
-        sv.spawn("forward_approved", forward_approved)
-        sv.spawn("lapse_sweeper", lapse_sweeper)
+        sv.spawn("forward_approved", forward_approved, max_silence=180)
+        sv.spawn("lapse_sweeper", lapse_sweeper, max_silence=300)
         # T-250 ADR-1: the NIFTY decision cycle runs here, not in a browser.
         sv.spawn("decision_scheduler", decision_scheduler.loop, max_silence=300)
         if os.getenv("IDEAS_WORKER_ENABLED", "true").lower() in {"1", "true", "yes"}:
             sv.spawn("ideas_worker", ideas_service.worker)
-            sv.spawn("picks_board", app.state.picks_service.worker, required=False)   # R-093 (same switch as the ideas worker)
+            sv.spawn("picks_board", lambda: app.state.picks_service.worker(sleep=lambda s: sv.nap("picks_board", s)),
+                     required=False, max_silence=600)   # R-093 (same switch as the ideas worker)
             from orchestrator.ideas import early_exit as early_exit_module   # M-002: early-exit warnings are evaluated here, not by a browser GET
-            sv.spawn("early_exit_worker", lambda: early_exit_module.worker(idea_store, getattr(config, "trade_tracker_url", None)), required=False)
+            sv.spawn("early_exit_worker", lambda: early_exit_module.worker(idea_store, getattr(config, "trade_tracker_url", None),
+                     sleep=lambda s: sv.nap("early_exit_worker", s)), required=False, max_silence=600)
         # T-189: Kite contract facts (lot, strike step, expiries) load now and refresh daily / after 08:35 IST.
         if os.getenv("CONTRACT_FACTS_WORKER_ENABLED", "true").lower() in {"1", "true", "yes"}:
             sv.spawn("contract_facts", lambda: contract_facts_worker(insight_contract_fetch(manager)), required=False)
@@ -405,7 +414,10 @@ def create_app(
     # T-250 ADR-1: one single-flight cycle runner shared by the server-side scheduler and POST /refresh.
     from orchestrator.decision_scheduler import CycleRunner, DecisionScheduler
     cycle_runner = CycleRunner(lambda trigger: run_decision_cycle(trigger))
-    decision_scheduler = DecisionScheduler(cycle_runner, beat=lambda: supervisor.beat("decision_scheduler"))
+    decision_scheduler = DecisionScheduler(
+        cycle_runner, beat=lambda: supervisor.beat("decision_scheduler"),
+        # T-260: an in-session gap longer than interval + tolerance is an Operations fault event (not a restart).
+        record_fault=lambda data: telemetry.emit("decision_scheduler_gap", level="WARNING", **data))
     app.state.supervisor, app.state.cycle_runner = supervisor, cycle_runner
     app.state.decision_scheduler = decision_scheduler
     app.include_router(build_ideas_router(config, ideas_service, idea_store))
@@ -699,6 +711,33 @@ def create_app(
 
     health_probe_cache: dict[str, Any] = {}   # T-374 (M-008): outbound probe results shared for a few seconds
 
+    @app.get("/health/live")
+    async def health_live() -> dict[str, Any]:
+        """T-261 liveness: the process is up and serving. Always 200 while it answers; no I/O."""
+        return {"status": "live", "service": "orchestrator", "as_of": datetime.now(timezone.utc).isoformat()}
+
+    @app.get("/health/ready")
+    async def health_ready():
+        """T-261 readiness: 200 only when every REQUIRED supervised worker is alive with a fresh heartbeat and the
+        database answers a read; otherwise 503 naming the failing loops. Loops run around the clock (they idle
+        outside the session but keep beating), so there is no warm-up or off-session exemption to apply here.
+        Decision-scheduler cadence gaps (T-260) are counted in the body but do not gate readiness."""
+        import asyncio as _asyncio
+        detail = supervisor.readiness()
+        try:
+            db_ok, db_error = await _asyncio.wait_for(_asyncio.to_thread(repo.readable), 2.0)
+        except (TimeoutError, _asyncio.TimeoutError):
+            db_ok, db_error = False, "database read did not answer within 2 s"
+        ready = detail["ready"] and db_ok
+        body = {"ready": ready, "service": "orchestrator", "failing_workers": [w["name"] for w in detail["failing"]],
+                "failing": detail["failing"], "required_workers": detail["required"],
+                "workers_without_heartbeat": detail["without_heartbeat"],
+                "database_readable": db_ok, "database_error": db_error,
+                "scheduler_gap_faults": decision_scheduler.gap_faults,
+                "last_scheduler_gap_fault": decision_scheduler.last_gap_fault,
+                "as_of": datetime.now(timezone.utc).isoformat()}
+        return JSONResponse(status_code=200 if ready else 503, content=body)
+
     @app.get("/health")
     async def health() -> dict[str, Any]:
         """Aggregated platform health — checks all configured services.
@@ -828,7 +867,8 @@ def create_app(
 
         return {
             "ready": ready,
-            "ready_detail": {"failed_workers": bad_workers, "database_writable": db_ok, "database_error": db_error},
+            "ready_detail": {"failed_workers": bad_workers, "database_writable": db_ok, "database_error": db_error,
+                             "scheduler_gap_faults": decision_scheduler.gap_faults},   # T-260: counted, not a gate
             "workers": supervisor.states(),
             "scheduler": decision_scheduler.status(),
             # T-360: today's exchange session schedule (UNVERIFIED -> no new alerts; reasons and sources shown).

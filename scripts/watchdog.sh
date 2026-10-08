@@ -40,8 +40,12 @@ incident() { # unit kind summary
     echo "- Unit state: $(systemctl is-active "$unit" 2>/dev/null) · restarts (systemd): $(systemctl show "$unit" -p NRestarts --value 2>/dev/null)"
     echo "- Watchdog restarts in the last hour: $(recent_restarts "$unit")"
     echo; echo '## Health endpoints'; echo '```'
-    for check in "${CHECKS[@]}"; do IFS='|' read -r u url hdr <<<"$check"; printf '%-18s %s\n' "$u" "$(http "$url" "$hdr" 5)"; done
+    for check in "${CHECKS[@]}"; do IFS='|' read -r u url hdr ready <<<"$check"; printf '%-18s %s%s\n' "$u" "$(http "$url" "$hdr" 5)" "${ready:+ ready=$(http "$ready" "$hdr" 5)}"; done
     curl -s -m 5 http://127.0.0.1:8001/health 2>/dev/null | redact; echo
+    # T-261: the readiness answers name the failing loops (failed / stale heartbeat) and the database state.
+    for ready_url in http://127.0.0.1:8001/health/ready http://127.0.0.1:8002/health/ready; do
+      echo "$ready_url:"; curl -s -m 5 "$ready_url" 2>/dev/null | redact; echo
+    done
     echo '```'; echo; echo '## Listening ports'; echo '```'
     ss -ltnH 2>/dev/null | awk '{print $4}' | grep -E ':(3000|3100|4173|8000|8001|8002|8003|8766|11434)$' | sort -u
     echo '```'; echo; echo '## Resources'; echo '```'
@@ -78,12 +82,12 @@ heal() { # unit reason
   log "HEALED $unit: restarted ($reason)"
 }
 
-# unit|health URL|optional header
+# unit|health URL|optional header|optional readiness URL (T-261: probed first; 404 on an older build -> health URL)
 token="$(aiad_token)"
 CHECKS=(
   "mia-athena|http://127.0.0.1:8000/health|"
-  "mia-orchestrator|http://127.0.0.1:8001/health|"
-  "mia-tracker|http://127.0.0.1:8002/api/tracker/status|"
+  "mia-orchestrator|http://127.0.0.1:8001/health||http://127.0.0.1:8001/health/ready"
+  "mia-tracker|http://127.0.0.1:8002/api/tracker/status||http://127.0.0.1:8002/health/ready"
   "mia-client|http://127.0.0.1:3000/dashboard|"
   "aiad-api|http://127.0.0.1:8766/v1/health|x-aiad-token: $token"
   "aiad-web|http://127.0.0.1:3100/|"
@@ -95,7 +99,7 @@ CHECKS=(
 
 summary=(); required_bad=()
 for check in "${CHECKS[@]}"; do
-  IFS='|' read -r unit url hdr <<<"$check"
+  IFS='|' read -r unit url hdr ready <<<"$check"
   systemctl cat "$unit.service" >/dev/null 2>&1 || continue          # not installed here
   [ "$(systemctl is-enabled "$unit" 2>/dev/null)" = enabled ] || continue         # deliberately off
   state="$(systemctl is-active "$unit" 2>/dev/null)"
@@ -111,11 +115,11 @@ for check in "${CHECKS[@]}"; do
     fi
     heal "$unit" "service is $state"; summary+=("$unit=$state"); is_required "$unit" && required_bad+=("$unit"); continue
   fi
-  code="$(probe "$url" "$hdr" 10)"
+  if [ -n "${ready:-}" ]; then code="$(probe_ready "$ready" "$url" "$hdr" 10)"; else code="$(probe "$url" "$hdr" 10)"; fi
   if [ "$code" = 200 ]; then rm -f "$STATE/$unit.fails"; summary+=("$unit=ok"); continue; fi
   is_required "$unit" && required_bad+=("$unit")
   fails=$(( $(cat "$STATE/$unit.fails" 2>/dev/null || echo 0) + 1 )); echo "$fails" > "$STATE/$unit.fails"
-  what="HTTP $code"; [ "$code" = 599 ] && what="NOT READY (health says ready=false: failed worker or unwritable database)"
+  what="HTTP $code"; [ "$code" = 599 ] && what="NOT READY (/health/ready 503 or ready=false: failed or stale worker, or database not answering)"
   summary+=("$unit=$([ "$code" = 599 ] && echo notready || echo "http$code")($fails/$FAIL_LIMIT)")
   if [ "$fails" -ge "$FAIL_LIMIT" ]; then
     if [ "$in_session" = 1 ]; then

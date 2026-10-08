@@ -23,6 +23,22 @@ probe() {
   if [ "$code" = 200 ] && [ "${body:0:1}" = "{" ] && printf '%s' "$body" | jq -e 'type=="object" and (.ready == false)' >/dev/null 2>&1; then echo 599; else echo "$code"; fi
 }
 
+# probe_ready READY_URL FALLBACK_URL [HEADER] [TIMEOUT] - T-261: the service's own /health/ready decides.
+# 200 -> 200; 503 (a required loop is failed/stale or the database does not answer) -> 599, the same "not ready" code
+# probe() gives for {"ready": false}; 404/405 (an older build without the route) -> the old probe of FALLBACK_URL;
+# anything else (000 no answer, 500 ...) passes through. Readiness does not depend on the market session (the loops
+# beat around the clock), so a warm-up hour never reads as "not ready"; the watchdog's in-session hold still applies.
+probe_ready() {
+  local code
+  code="$(probe "$1" "${3:-}" "${4:-10}")"
+  case "$code" in
+    200|599) echo "$code" ;;
+    503) echo 599 ;;
+    404|405) probe "$2" "${3:-}" "${4:-10}" ;;
+    *) echo "$code" ;;
+  esac
+}
+
 # backoff_wait_seconds RESTARTS_IN_LAST_HOUR SECONDS_SINCE_LAST_RESTART - seconds still to wait (0 = restart now).
 # RESTART_BACKOFF_SECONDS (ops.conf) lists the minimum gap before the 1st, 2nd, 3rd ... restart in the hour.
 backoff_wait_seconds() {

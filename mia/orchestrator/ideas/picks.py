@@ -926,8 +926,10 @@ class PicksService:
                                                   "instrument_token": reply[1].get("instrument_token")})
             entry_live["closed5"] = ((reply[1].get("tf") or {}).get("5m") or {}).get("close")
 
-    async def worker(self) -> None:
-        """Supervised loop: evaluate on the configured interval, only around the trading day (reads also evaluate)."""
+    async def worker(self, sleep=None) -> None:
+        """Supervised loop: evaluate on the configured interval, only around the trading day (reads also evaluate).
+        ``sleep`` (T-261) lets the supervisor beat while the loop waits; default ``asyncio.sleep``."""
+        sleep = sleep or asyncio.sleep
         while True:
             interval = 15.0
             try:
@@ -935,7 +937,7 @@ class PicksService:
                 interval = float((view.get("rules") or {}).get("evaluate_seconds") or 0) or self._interval()
             except Exception:   # supervisor logs and restarts on a raise; a bad cycle should not end the worker
                 _log.warning("picks_evaluate_failed", exc_info=True)
-            await asyncio.sleep(interval)
+            await sleep(interval)
 
     def _interval(self) -> float:
         try:

@@ -323,6 +323,7 @@ class PersonalTracker:
         self._ready = False
         self._last_manual: float | None = None
         self._quote_at: datetime | None = None
+        self.beat: Any = lambda: None   # T-261: the Tracker's supervisor heartbeat, called once per worker pass
 
     # ── storage (Tracker DB through TradeRepository.connect: WAL + busy_timeout) ──
     def initialize(self) -> None:
@@ -492,7 +493,8 @@ class PersonalTracker:
                 quote_at = _parse(body.get("as_of"))
                 self._quote_at = quote_at
                 summary = await self._apply(client, body, now, price_alerts, fills, quote_at)
-            self.state.update(last_sync_at=_iso(now), last_sync_status="OK", last_error=None, **summary)
+            self.state.update(last_sync_at=_iso(now), last_sync_status="OK", last_error=None,
+                              last_ok_sync_at=_iso(now), **summary)   # T-261: age of the last successful read
             await self.deliver_pending()
             return dict(self.state)
 
@@ -1095,6 +1097,7 @@ class PersonalTracker:
 
     async def worker(self) -> None:
         while True:
+            self.beat()
             try:
                 now = datetime.now(timezone.utc)
                 is_open, reason = market_open(now, self.cfg)

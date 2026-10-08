@@ -10,11 +10,36 @@ from typing import Any
 from uuid import uuid4
 
 from fastapi import FastAPI, HTTPException, Query
+from fastapi.responses import JSONResponse
 
 from trade_tracker.storage import TradeRepository
 from trade_tracker.lifecycle import TrackedSetup, PriceObservation
 
 _DEFAULT_DB = Path(__file__).resolve().parent / "data" / "tracker.sqlite3"
+# T-261: max heartbeat silence per supervised loop (seconds). The delivery and quote loops pass every 2 s; the personal
+# sync loop every PERSONAL_TRADES_POLL_SECONDS (10). Each limit is one slow pass (HTTP timeouts, busy DB) plus margin.
+# The loops run around the clock (they only skip work outside the session), so no warm-up exemption is needed.
+_LOOP_SILENCE = {"deliver_events": 180.0, "monitor_quotes": 180.0}
+_PERSONAL_SILENCE_MIN = 300.0
+
+
+def _db_check(repo: TradeRepository) -> tuple[bool, str | None]:
+    """One read through TradeRepository.connect() (WAL + busy_timeout)."""
+    try:
+        with repo.connect() as conn:
+            conn.execute("SELECT 1 FROM sqlite_master LIMIT 1").fetchone()
+        return True, None
+    except Exception as exc:   # sqlite3.Error / OSError: reported, never raised from a health route
+        return False, f"{type(exc).__name__}: {exc}"[:200]
+
+
+def _age_seconds(iso: str | None, now: datetime) -> float | None:
+    if not iso:
+        return None
+    try:
+        return round((now - datetime.fromisoformat(iso)).total_seconds(), 1)
+    except (TypeError, ValueError):
+        return None
 
 
 def create_app(repo: TradeRepository | None = None) -> FastAPI:
@@ -28,6 +53,7 @@ def create_app(repo: TradeRepository | None = None) -> FastAPI:
         from trade_tracker.outbox import deliver_pending
         async with httpx.AsyncClient(timeout=5) as client:
             while True:
+                supervisor.beat("deliver_events")   # T-261 heartbeat
                 if url:
                     try:
                         # T-222 (F-05-5): a rejected event is retried, then FAILED; it never blocks later events.
@@ -44,6 +70,7 @@ def create_app(repo: TradeRepository | None = None) -> FastAPI:
         base=os.getenv('ORCHESTRATOR_API_BASE_URL','http://127.0.0.1:8001').rstrip('/')
         async with httpx.AsyncClient(timeout=4) as client:
             while True:
+                supervisor.beat("monitor_quotes")   # T-261 heartbeat
                 try:
                     await poll_once(_repo,client,base,cache=cache)
                 except Exception as error:
@@ -58,19 +85,48 @@ def create_app(repo: TradeRepository | None = None) -> FastAPI:
 
     from trade_tracker.personal_trades import PersonalTracker, personal_router
     _personal = PersonalTracker(_repo)  # personal trades: the user's own positions, evidence only (PERSONAL)
+    # T-261 (ADR-2): the Tracker's loops run under the same supervisor as the Orchestrator's: a crash is logged with its
+    # traceback, recorded as an Operations incident (worker_failed) and restarted with back-off; heartbeats feed
+    # /health/ready. The Supervisor class has no Orchestrator imports (shared plumbing, same PYTHONPATH).
+    from market_observability.client import configure
+    from orchestrator.supervisor import Supervisor
+    telemetry = configure('TRACKER')
+    supervisor = Supervisor(record=lambda event, data: telemetry.emit(event, level='ERROR', **data))
+    _personal.beat = lambda: supervisor.beat("personal_sync")
+    personal_silence = max(_PERSONAL_SILENCE_MIN, 3 * max(_personal.cfg.poll_seconds, 5))
 
     @asynccontextmanager
     async def lifespan(_: FastAPI):
         _repo.initialize()
-        worker = asyncio.create_task(deliver_events())
-        monitor = asyncio.create_task(monitor_quotes())
-        personal = asyncio.create_task(_personal.worker())
-        yield
-        tasks = (personal, monitor, worker)
-        for task in tasks:
-            task.cancel()
-        # T-222 (F-05-9): await every worker, the personal one included, so none is destroyed while pending.
-        await asyncio.gather(*tasks, return_exceptions=True)
+        supervisor.spawn("deliver_events", deliver_events, max_silence=_LOOP_SILENCE["deliver_events"])
+        supervisor.spawn("monitor_quotes", monitor_quotes, max_silence=_LOOP_SILENCE["monitor_quotes"])
+        supervisor.spawn("personal_sync", _personal.worker, max_silence=personal_silence)
+        try:
+            yield
+        finally:
+            # T-222 (F-05-9): every worker, the personal one included, is awaited so none is destroyed while pending.
+            await supervisor.stop(timeout=2.0)
+
+    def readiness() -> dict[str, Any]:
+        """T-261: ready = database answers a read through Repository.connect() AND every supervised loop is alive with
+        a fresh heartbeat. The personal sync's last SUCCESSFUL read age is reported but does not gate readiness: a
+        failed read means Kite/Orchestrator is unavailable (for example before the morning login), which a Tracker
+        restart cannot fix, so gating on it would only cause restart loops."""
+        now = datetime.now(timezone.utc)
+        detail = supervisor.readiness()
+        db_ok, db_error = _db_check(_repo)
+        sync = _personal.state
+        return {"ready": bool(detail["ready"] and db_ok), "service": "trade-tracker",
+                "failing_workers": [w["name"] for w in detail["failing"]], "failing": detail["failing"],
+                "required_workers": detail["required"], "workers": supervisor.states(),
+                "database_reachable": db_ok, "database_error": db_error,
+                "personal_sync": {"enabled": _personal.cfg.enabled, "market": sync.get("market"),
+                                  "last_sync_at": sync.get("last_sync_at"),
+                                  "last_sync_status": sync.get("last_sync_status"),
+                                  "last_ok_sync_at": sync.get("last_ok_sync_at"),
+                                  "seconds_since_last_ok_sync": _age_seconds(sync.get("last_ok_sync_at"), now),
+                                  "last_error": sync.get("last_error")},
+                "as_of": now.isoformat()}
 
     app = FastAPI(
         title="Trade Tracker",
@@ -78,8 +134,9 @@ def create_app(repo: TradeRepository | None = None) -> FastAPI:
         description="Paper trade log and P&L for Market Inteli Assist.",
         lifespan=lifespan,
     )
-    from market_observability.client import configure, RequestTelemetry
-    app.add_middleware(RequestTelemetry, client=configure('TRACKER'))
+    from market_observability.client import RequestTelemetry
+    app.add_middleware(RequestTelemetry, client=telemetry)
+    app.state.supervisor = supervisor   # T-261: readiness/tests read the loop states
     from fastapi.middleware.cors import CORSMiddleware
     # T-166: the Session page posts manual-trade evidence from the browser; same allow-list as Orchestrator.
     app.add_middleware(CORSMiddleware, allow_origins=['http://127.0.0.1:3000', 'http://localhost:3000'],
@@ -146,9 +203,23 @@ def create_app(repo: TradeRepository | None = None) -> FastAPI:
         from trade_tracker.outbox import max_attempts
         return {**_repo.outbox_status(limit), "max_attempts": max_attempts()}
 
+    @app.get("/health/live")
+    async def health_live() -> dict[str, Any]:
+        """T-261 liveness: the process is up and serving (always 200 while it answers)."""
+        return {"status": "live", "service": "trade-tracker", "as_of": datetime.now(timezone.utc).isoformat()}
+
+    @app.get("/health/ready")
+    async def health_ready():
+        """T-261 readiness: 200 when ready, 503 naming the failing loops / database error otherwise."""
+        body = await asyncio.to_thread(readiness)
+        return JSONResponse(status_code=200 if body["ready"] else 503, content=body)
+
     @app.get("/api/tracker/status")
-    async def status() -> dict[str, str]:
-        return {"service": "trade-tracker", "status": "ok"}
+    async def status() -> dict[str, Any]:
+        """T-261: real state (was a constant "ok"). HTTP 200 for compatibility with existing callers; `status` is
+        "ok" only when ready, else "degraded", and `ready` is false (the watchdog's probe reads that flag)."""
+        body = await asyncio.to_thread(readiness)
+        return {**body, "status": "ok" if body["ready"] else "degraded"}
 
     @app.post("/api/tracker/trades")
     async def log_trade(body: dict[str, Any]) -> dict[str, Any]:

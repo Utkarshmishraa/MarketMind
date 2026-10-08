@@ -10,6 +10,8 @@ Environment (documented defaults):
   DECISION_SCHEDULER_PREOPEN_INTERVAL_SECONDS=60    09:00-09:14 IST
   DECISION_SCHEDULER_IDLE_POLL_SECONDS=15           how often it re-checks the calendar outside sessions
   REFRESH_MIN_INTERVAL_SECONDS=10                   manual "Refresh now" is answered from the last cycle inside this window
+  DECISION_SCHEDULER_GAP_TOLERANCE_SECONDS=5        T-260: a gap between two in-session cycle starts longer than
+                                                    interval + tolerance is recorded as a fault (never a restart)
 Outside market sessions (and on holidays / unverified calendar days) nothing runs and the reason is exposed.
 """
 from __future__ import annotations
@@ -87,8 +89,10 @@ class CycleRunner:
 class DecisionScheduler:
     def __init__(self, runner: CycleRunner, beat: Callable[[], None] | None = None,
                  sessions: MarketSessionEngine | None = None, clock: Callable[[], datetime] | None = None,
-                 sleep: Callable[[float], Awaitable[None]] | None = None):
+                 sleep: Callable[[float], Awaitable[None]] | None = None,
+                 record_fault: Callable[[dict[str, Any]], None] | None = None):
         self.runner, self.beat = runner, beat or (lambda: None)
+        self.record_fault = record_fault
         self.sessions = sessions or MarketSessionEngine()
         self.clock = clock or (lambda: datetime.now(timezone.utc))
         self.sleep = sleep or asyncio.sleep
@@ -96,6 +100,12 @@ class DecisionScheduler:
         self.interval = _env_float("DECISION_SCHEDULER_INTERVAL_SECONDS", 30.0)
         self.preopen_interval = _env_float("DECISION_SCHEDULER_PREOPEN_INTERVAL_SECONDS", 60.0)
         self.idle_poll = _env_float("DECISION_SCHEDULER_IDLE_POLL_SECONDS", 15.0)
+        self.gap_tolerance = _env_float("DECISION_SCHEDULER_GAP_TOLERANCE_SECONDS", 5.0)
+        # T-260: cadence faults. `_last_live_start` is the clock time of the previous cycle start inside a live
+        # session; it is cleared whenever the session is not live so the first cycle of a session never counts.
+        self._last_live_start: datetime | None = None
+        self.gap_faults = 0
+        self.last_gap_fault: dict[str, Any] | None = None
         self.next_run_at: str | None = None
         self.session: str | None = None
         self.idle_reason: str | None = None
@@ -111,7 +121,33 @@ class DecisionScheduler:
         return {"enabled": self.enabled, "interval_seconds": self.interval,
                 "preopen_interval_seconds": self.preopen_interval, "session": self.session,
                 "idle_reason": self.idle_reason, "running": self.runner.running,
-                "next_run_at": self.next_run_at, **self.runner.state}
+                "next_run_at": self.next_run_at, "gap_tolerance_seconds": self.gap_tolerance,
+                "gap_faults": self.gap_faults, "last_gap_fault": self.last_gap_fault, **self.runner.state}
+
+    def _check_gap(self, now: datetime, session: MarketSession, interval: float) -> None:
+        """T-260: record a fault when two consecutive in-session cycle starts are further apart than
+        interval + tolerance. Only live sessions count (pre-open has its own slower cadence; idle periods reset)."""
+        if session not in _LIVE:
+            self._last_live_start = None
+            return
+        previous, self._last_live_start = self._last_live_start, now
+        if previous is None:
+            return
+        gap = (now - previous).total_seconds()
+        if gap <= interval + self.gap_tolerance:
+            return
+        self.gap_faults += 1
+        fault = {"gap_seconds": round(gap, 1), "interval_seconds": interval, "tolerance_seconds": self.gap_tolerance,
+                 "previous_cycle_at": previous.isoformat(), "cycle_at": now.isoformat(), "session": session.value,
+                 "gap_faults": self.gap_faults}
+        self.last_gap_fault = fault
+        _log.warning("decision_scheduler_gap gap_seconds=%.1f interval=%s tolerance=%s", gap, interval,
+                     self.gap_tolerance)
+        if self.record_fault:
+            try:
+                self.record_fault(dict(fault))
+            except Exception:   # a fault sink must never stop the scheduler
+                _log.warning("decision_scheduler_gap sink failed", exc_info=True)
 
     async def loop(self) -> None:
         if not self.enabled:
@@ -128,9 +164,11 @@ class DecisionScheduler:
             if interval is None:
                 self.idle_reason = f"market session {session.value}: no cycles outside market hours"
                 self.next_run_at = None
+                self._last_live_start = None
                 await self.sleep(self.idle_poll)
                 continue
             self.idle_reason = None
+            self._check_gap(now, session, interval)
             started = time.monotonic()
             try:
                 await self.runner.run("scheduler")

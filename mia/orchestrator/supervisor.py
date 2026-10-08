@@ -90,6 +90,7 @@ class Supervisor:
               max_silence: float | None = None, restart_on_exit: bool = True) -> asyncio.Task:
         if name in self.workers and self.workers[name].task and not self.workers[name].task.done():
             raise ValueError(f"worker {name!r} is already running")
+        self._stopping = False   # a spawn after stop() starts a new lifecycle (an app served twice, tests)
         worker = Worker(name, factory, required, max_silence, restart_on_exit)
         worker.last_beat = time.monotonic()
         self.workers[name] = worker
@@ -101,6 +102,23 @@ class Supervisor:
         worker = self.workers.get(name)
         if worker:
             worker.last_beat = time.monotonic()
+
+    async def nap(self, name: str, seconds: float, chunk: float = 30.0) -> None:
+        """Sleep `seconds` while beating for `name` at least every `chunk` seconds (T-261).
+
+        A loop that calls this between passes proves it is alive while it waits, so its `max_silence` only has to
+        cover one pass of real work plus one chunk, whatever its configured interval. A pass that hangs stops the
+        beats and the worker turns `stale`."""
+        self.beat(name)
+        remaining = max(0.0, float(seconds))
+        while remaining > 0:
+            step = min(chunk, remaining)
+            await self._nap_sleep(step)
+            remaining -= step
+            self.beat(name)
+
+    async def _nap_sleep(self, seconds: float) -> None:
+        await asyncio.sleep(seconds)
 
     # -- the wrapper ------------------------------------------------------------------------------------------
     async def _run(self, worker: Worker) -> None:
@@ -174,6 +192,17 @@ class Supervisor:
                          "last_error": w.last_error, "last_error_at": w.last_error_at,
                          "seconds_since_heartbeat": silent, "max_silence": w.max_silence}
         return out
+
+    def readiness(self) -> dict[str, Any]:
+        """T-261 /health/ready body: ready only when every REQUIRED worker is alive with a fresh heartbeat.
+        `failing` names each required worker that is failed / stale, with its state and heartbeat age."""
+        states = self.states()
+        failing = [{"name": n, "state": s["state"], "seconds_since_heartbeat": s["seconds_since_heartbeat"],
+                    "max_silence": s["max_silence"], "restarts": s["restarts"], "last_error": s["last_error"]}
+                   for n, s in states.items() if s["required"] and s["state"] in (FAILED, STALE)]
+        return {"ready": not failing, "failing": failing,
+                "required": sorted(n for n, s in states.items() if s["required"]),
+                "without_heartbeat": sorted(n for n, s in states.items() if s["required"] and not s["max_silence"])}
 
     def ready(self) -> tuple[bool, list[str]]:
         """(ok, names of required workers that are failed / stale / not running)."""

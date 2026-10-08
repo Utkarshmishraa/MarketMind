@@ -17,7 +17,9 @@ EnvironmentFile=-/etc/mia/orchestrator.env
 Environment=PYTHONPATH=@APP_DIR@
 Environment=PYTHONUNBUFFERED=1
 ExecStart=@APP_DIR@/.venv/bin/uvicorn trade_tracker.api:create_app --factory --host 127.0.0.1 --port 8002
-Restart=on-failure
+# T-261: always restart an exited process (a clean exit of a server is still an outage); `systemctl stop` is not
+# restarted. StartLimitBurst/IntervalSec above stop a crash loop; the watchdog then reports it (needs-human).
+Restart=always
 RestartSec=5
 TimeoutStopSec=20
 StandardOutput=journal

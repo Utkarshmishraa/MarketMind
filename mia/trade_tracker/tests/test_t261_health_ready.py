@@ -1,0 +1,106 @@
+"""T-261: Tracker /health/live, /health/ready and a real /api/tracker/status (was a constant "ok")."""
+from __future__ import annotations
+
+import time
+
+import pytest
+from fastapi.testclient import TestClient
+
+from trade_tracker.api import create_app
+from trade_tracker.storage import TradeRepository
+
+
+@pytest.fixture
+def app(tmp_path, monkeypatch):
+    monkeypatch.setenv("APPROVAL_INBOX_URL", "")                         # no delivery attempts
+    monkeypatch.setenv("ORCHESTRATOR_API_BASE_URL", "http://127.0.0.1:9")  # nothing tracked, never called
+    monkeypatch.setenv("PERSONAL_TRADES_ENABLED", "false")
+    return create_app(TradeRepository(tmp_path / "tracker.sqlite3"))
+
+
+def test_live_ready_and_status_report_real_state(app):
+    with TestClient(app) as client:
+        live = client.get("/health/live")
+        ready = client.get("/health/ready")
+        status = client.get("/api/tracker/status").json()
+    assert live.status_code == 200 and live.json()["status"] == "live"
+    assert ready.status_code == 200, ready.json()
+    body = ready.json()
+    assert body["ready"] is True and body["database_reachable"] is True and body["failing_workers"] == []
+    assert set(body["required_workers"]) == {"deliver_events", "monitor_quotes", "personal_sync"}
+    assert all(w["max_silence"] for w in body["workers"].values())
+    assert "seconds_since_last_ok_sync" in body["personal_sync"]
+    assert status["status"] == "ok" and status["ready"] is True and status["service"] == "trade-tracker"
+    assert status["workers"]["personal_sync"]["state"] == "running"
+
+
+def test_a_stale_personal_sync_heartbeat_makes_ready_503_and_status_degraded(app):
+    with TestClient(app) as client:
+        supervisor = app.state.supervisor
+        real_beat = supervisor.beat
+        supervisor.beat = lambda name: None if name == "personal_sync" else real_beat(name)
+        supervisor.workers["personal_sync"].last_beat = time.monotonic() - 10_000
+        ready = client.get("/health/ready")
+        status = client.get("/api/tracker/status")
+        live = client.get("/health/live")
+    assert ready.status_code == 503 and ready.json()["failing_workers"] == ["personal_sync"]
+    assert ready.json()["failing"][0]["state"] == "stale"
+    # status keeps HTTP 200 for its callers but no longer says "ok"; `ready: false` is what the watchdog reads
+    assert status.status_code == 200 and status.json()["status"] == "degraded" and status.json()["ready"] is False
+    assert live.status_code == 200
+
+
+def test_ready_is_503_when_the_database_cannot_be_read(app, monkeypatch):
+    import trade_tracker.api as api_mod
+    monkeypatch.setattr(api_mod, "_db_check", lambda repo: (False, "OperationalError: unable to open database file"))
+    with TestClient(app) as client:
+        ready = client.get("/health/ready")
+        status = client.get("/api/tracker/status").json()
+    assert ready.status_code == 503 and ready.json()["database_reachable"] is False
+    assert status["status"] == "degraded"
+
+
+def test_db_check_goes_through_repository_connect(tmp_path):
+    from trade_tracker.api import _db_check
+    repo = TradeRepository(tmp_path / "t.sqlite3")
+    assert _db_check(repo) == (True, None)
+    blocked = TradeRepository(tmp_path / "missing-dir-is-a-file")
+    (tmp_path / "missing-dir-is-a-file").mkdir()       # a directory where the database file should be
+    ok, error = _db_check(blocked)
+    assert ok is False and error
+
+
+def test_a_crashing_loop_is_restarted_with_a_traceback(tmp_path, monkeypatch):
+    """Injected sqlite error in the personal sync loop: the supervisor restarts it and records the traceback."""
+    import sqlite3
+    import trade_tracker.personal_trades as personal
+    monkeypatch.setenv("APPROVAL_INBOX_URL", "")
+    monkeypatch.setenv("ORCHESTRATOR_API_BASE_URL", "http://127.0.0.1:9")
+    monkeypatch.setenv("WORKER_BACKOFF_INITIAL_SECONDS", "0.01")
+    runs = {"n": 0}
+
+    async def worker(self):
+        import asyncio
+        runs["n"] += 1
+        self.beat()
+        if runs["n"] == 1:
+            raise sqlite3.OperationalError("database is locked")
+        await asyncio.sleep(3600)
+    monkeypatch.setattr(personal.PersonalTracker, "worker", worker)
+    from market_observability.client import TelemetryClient
+    incidents = []
+    monkeypatch.setattr(TelemetryClient, "emit", lambda self, event, **data: incidents.append((event, data)))
+    app = create_app(TradeRepository(tmp_path / "tracker.sqlite3"))
+    with TestClient(app) as client:
+        supervisor = app.state.supervisor
+        deadline = time.time() + 5
+        while time.time() < deadline and runs["n"] < 2:
+            time.sleep(0.05)
+        state = supervisor.states()["personal_sync"]
+        ready = client.get("/health/ready")
+    assert runs["n"] >= 2 and state["restarts"] >= 1 and "OperationalError" in state["last_error"]
+    assert ready.status_code == 200
+    failed = [d for e, d in incidents if e == "worker_failed"]
+    assert failed and failed[0]["worker"] == "personal_sync" and failed[0]["level"] == "ERROR"
+    assert "Traceback" in failed[0]["traceback"] and "database is locked" in failed[0]["traceback"]
+
