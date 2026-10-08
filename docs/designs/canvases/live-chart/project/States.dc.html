@@ -1,7 +1,7 @@
 <!doctype html><html lang="en"><head><meta charset="utf-8"><title>Chart states</title><script src="./support.js"></script></head><body><x-dc><helmet><link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500&amp;family=IBM+Plex+Sans:wght@400;500;600;700&amp;display=swap"></link><style>
 body{margin:0;background:#0e1116;color:#e7eaef;font-family:"IBM Plex Sans",system-ui,sans-serif;font-size:13px;line-height:1.4}
 *{box-sizing:border-box}
-:root{--crit:#ff8a80;--crit-bg:#3b1c1e;--act:#f2b544;--act-bg:#33290f;--dec:#86c5ff;--dec-bg:#142738;--info:#9aa9bd;--ok:#7fd8b4;--mu:#a9b2bf;--dim:#8f99a8;--line:#2b3340}
+:root{--crit:#ff8a80;--crit-bg:#3b1c1e;--act:#f2b544;--act-bg:#33290f;--dec:#c9b3ff;--dec-bg:#241a3a;--info:#9aa9bd;--ok:#7fd8b4;--mu:#a9b2bf;--dim:#8f99a8;--line:#2b3340}
 .wrap{max-width:1440px;margin:0 auto;padding:18px 16px 24px}
 h1{font-size:19px;margin:0 0 4px}
 h2{font-size:14px;letter-spacing:.06em;color:var(--dim);text-transform:uppercase;margin:22px 0 10px}
@@ -16,14 +16,14 @@ h2{font-size:14px;letter-spacing:.06em;color:var(--dim);text-transform:uppercase
 .st span{display:block;font-size:12px;color:var(--mu)}
 .st.k-crit{border-color:#7a3236;background:#21181b}.st.k-crit b{color:var(--crit)}
 .st.k-act{border-color:#5f4a1e}.st.k-act b{color:var(--act)}
-.st.k-dec{border-color:#2d4f70}.st.k-dec b{color:var(--dec)}
+.st.k-dec{border-color:#8a74c9}.st.k-dec b{color:var(--dec)}
 .st.k-ok b{color:var(--ok)}
 .st.k-end{border-style:dashed}.st.k-end b{color:var(--dim)}
 .arr{align-self:center;color:#6b7686;font-family:"IBM Plex Mono",monospace}
 .tiles{display:grid;grid-template-columns:repeat(auto-fill,minmax(320px,1fr));gap:12px}
 .tile{background:#151a21;border:1px solid var(--line);border-radius:10px;overflow:hidden;display:flex;flex-direction:column}
 .th{padding:8px 12px;border-bottom:1px solid var(--line);display:flex;justify-content:space-between;align-items:center;gap:8px}
-.chip{font-size:10.5px;font-weight:700;letter-spacing:.05em;border-radius:4px;padding:1px 6px;white-space:nowrap}
+.chip{font-size:11px;font-weight:700;letter-spacing:.05em;border-radius:4px;padding:1px 6px;white-space:nowrap}
 .t-crit{color:var(--crit);background:var(--crit-bg)}.t-act{color:var(--act);background:var(--act-bg)}.t-dec{color:var(--dec);background:var(--dec-bg)}.t-info{color:var(--info);background:#1e2530}.t-ok{color:var(--ok);background:#13302a}.t-mute{color:var(--dim);background:#1b2028}
 .mock{padding:10px 12px;flex:1}
 .strip{font-family:"IBM Plex Mono",monospace;font-size:11.5px;color:var(--mu);border:1px solid var(--line);border-radius:6px;padding:5px 8px;margin-bottom:8px}
@@ -32,13 +32,13 @@ h2{font-size:14px;letter-spacing:.06em;color:var(--dim);text-transform:uppercase
 .msg.red{background:var(--crit-bg);border:1px solid #7a3236;color:#ffd9d5}
 .msg.grey{background:#1b212a;border:1px dashed #3a4352;color:var(--mu)}
 .msg.hatch{background:repeating-linear-gradient(135deg,#2d2611 0 10px,#241f0e 10px 20px);border:1px solid #6d5a1d;color:#f7e3a3}
-.msg.blue{background:var(--dec-bg);border:1px solid #2d4f70;color:#d6ebff}
+.msg.blue{background:var(--dec-bg);border:1px solid #8a74c9;color:#ece6ff}
 .rule{padding:8px 12px;border-top:1px solid var(--line);font-size:12px;color:var(--dim)}
 </style></helmet>
 <div class="wrap">
   <h1>Live chart: data states<span class="demo">DEMO DATA</span></h1>
-  <p class="sub">The one chart-first page. It shows closed candles plus the last price with its age, never an inferred intrabar candle, and marks the closing-auction freeze on index charts.</p>
-  <h2>Candle lifecycle</h2>
+  <p class="sub">The one chart-first page. It draws closed candles only, plus the last price with the age of the Kite quote. Index, F&O-stock and underlying views mark the 15:15-15:35 closing auction; option premiums trade to 15:40.</p>
+  <h2>Candle and last-price lifecycle</h2>
   <sc-for list="{{lanes}}" as="ln" hint-placeholder-count="3">
     <div class="lane"><h3>{{ln.title}}<span>{{ln.note}}</span></h3>
       <div class="path"><sc-for list="{{ln.items}}" as="s" hint-placeholder-count="5"><div class="{{s.cls}}"><b>{{s.code}}</b><span>{{s.ui}}</span></div><sc-if value="{{s.arrow}}" hint-placeholder-val="{{true}}"><span class="arr" aria-hidden="true">-&gt;</span></sc-if></sc-for></div>
@@ -51,7 +51,7 @@ h2{font-size:14px;letter-spacing:.06em;color:var(--dim);text-transform:uppercase
 </div>
 </x-dc><script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":1440,"height":1300}}'>class Component extends DCLogic {
   renderVals() {
-    var D = {"lanes": [["Candle", "Kite historical + last price", true, [["FORMING", "not drawn; last price line with age", "dec"], ["CLOSED", "drawn", "ok"], ["STALE", "last price line amber with \"as of\"", "act"], ["FROZEN", "index 15:15-15:35 shaded", "act"]]]], "tiles": [["No candles in the window", "EMPTY", "t-info", "NIFTY · 1D · holiday", "grey", "Says why (holiday or weekend, with the next session) instead of always suggesting a Kite reconnect.", ""], ["Kite not logged in", "NO DATA", "t-act", "Kite expired", "amber", "Then, and only then, \"Log in on the live PC (Settings)\".", ""], ["Oldest candle reached", "END", "t-mute", "Reached the oldest candles Kite has", "grey", "Scroll-back stops with that note.", ""], ["Timeframe not offered", "DISABLED", "t-mute", "1m for MAX", "grey", "Disabled with the reason: Kite intraday history limits.", "lib/chart-history.js."], ["Index after 15:15", "FROZEN", "t-act", "NIFTY 15:20", "amber", "The 15:15-15:35 zone is shaded \"index frozen (closing auction)\"; option charts keep trading to 15:40.", "RV-003."], ["Weekly candles", "BUILT", "t-info", "1W from daily candles", "blue", "Indicators show on 1D only; the note says so.", ""], ["Phone", "TOUCH", "t-info", "two fingers pan", "blue", "One finger scrolls the page; long-press crosshair; scroll-back by two-finger drag.", ""]]};
+    var D = {"lanes": [["Candle", "Kite historical candles; indicators use closed candles only (T-361)", true, [["FORMING", "not drawn; legend \"11:40-11:45 forming, not drawn\"", "dec"], ["CLOSED", "drawn; indicators include it", "ok"], ["AUCTION", "15:15+ on index / F&O stock / underlying: hollow amber, never \"closed\"", "act"], ["OFFICIAL CLOSE", "after 15:35: line apart from \"last continuous 15:15\"", "end"]]], ["Last price", "age from the Kite quote timestamp, counting up each second", true, [["LIVE", "\"as of 11:41:58 · 4 s ago\"", "ok"], ["STALE", "amber at 120 s (ideas.yaml quote_stale_seconds)", "act"], ["FROZEN", "15:15-15:35 on index / F&O stock / underlying: FROZEN, not STALE", "act"], ["CLOSED", "after the close, \"as of\" the official close", "end"]]], ["My trade lines", "from your Kite fills (Tracker basis FILLS_FIFO_V1), read-only", false, [["OPEN AVG", "with the fill count", "ok"], ["FIRST ENTRY", "the anchor, when it differs", "ok"], ["STOP AT ENTRY / STOP NOW", "both drawn when they differ", "act"], ["CARRIED", "\"carried · price derived\"", "end"]]]], "tiles": [["No candles in the window", "EMPTY", "t-info", "NIFTY 50 · 1D · holiday", "grey", "Says why (holiday or weekend, with the next session) instead of always suggesting a Kite reconnect.", ""], ["Kite not logged in", "NO DATA", "t-act", "Kite expired", "amber", "Then, and only then, \"Log in on the live PC (Settings)\".", ""], ["Oldest candle reached", "END", "t-mute", "Reached the oldest candles Kite has", "grey", "Scroll-back stops with that note.", ""], ["Timeframe not offered", "DISABLED", "t-mute", "MAX · 1m 5m 15m 1h", "grey", "aria-disabled with the reason as visible text under the toolbar: \"1m not offered for MAX: Kite limits intraday history per request; offered for 1D, 5D\". 3m, 10m and 30m exist in Kite but are not offered.", "lib/chart-history.js RANGE_TIMEFRAMES."], ["Index or F&O stock after 15:15", "FROZEN", "t-act", "RELIANCE 15:20", "amber", "The zone 15:15-now is shaded \"closing auction\"; 15:15+ candles are hollow amber, never \"closed\". The age pill reads FROZEN, not STALE.", "session_schedule.yaml CM_CAS (NSE/CMTR/74466)."], ["Option premium after 15:15", "UNDERLYING FROZEN", "t-act", "NIFTY 13 Oct 25200 CE · 15:20", "amber", "The premium stays live to 15:40; a bar says \"underlying frozen: trigger and invalidation not checkable 15:15-15:35\".", "session_schedule.yaml FO."], ["After 15:35", "OFFICIAL CLOSE", "t-info", "NIFTY 50 · 15:50", "blue", "Two lines: LAST CONTINUOUS 15:15 and OFFICIAL CLOSE 15:35. Tomorrow's PDC uses the official close.", "official_close_known_at 15:35."], ["Last price stale", "STALE", "t-act", "STALE · as of 11:42:05 · 2 min ago", "amber", "Amber from 120 s; the price line is labelled STALE.", "ideas.yaml quote_stale_seconds."], ["Carried position", "CARRIED", "t-mute", "MY OPEN AVG 96.40 (0 fills today + carried)", "grey", "A leg opened before today has no fill today: its price is derived and the line says \"carried · price derived\".", "fills_basis.py."], ["Index series", "NO VOLUME", "t-mute", "NIFTY 50 or an index option's underlying view", "grey", "No volume bars and VWAP UNAVAILABLE: an index has no traded volume.", "T-364."], ["Weekly candles", "BUILT", "t-info", "1W (built from daily)", "blue", "Indicators are drawn on 1D only; the note says so.", ""], ["Phone", "TOUCH", "t-info", "two fingers pan", "blue", "One finger scrolls the page; long-press crosshair; scroll-back by two-finger drag.", ""]]};
     return {
       lanes: D.lanes.map(function (l) { return { title: l[0], note: l[1], items: l[3].map(function (s, i) { return { code: s[0], ui: s[1], cls: 'st k-' + s[2], arrow: l[2] && i < l[3].length - 1 }; }) }; }),
       tiles: D.tiles.map(function (t) { return { title: t[0], chip: t[1], chipCls: 'chip ' + t[2], strip: t[3], msgCls: 'msg ' + t[4], msg: t[5], rule: t[6] }; })

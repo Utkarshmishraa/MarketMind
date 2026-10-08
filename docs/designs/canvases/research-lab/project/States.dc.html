@@ -1,7 +1,7 @@
 <!doctype html><html lang="en"><head><meta charset="utf-8"><title>Research states</title><script src="./support.js"></script></head><body><x-dc><helmet><link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500&amp;family=IBM+Plex+Sans:wght@400;500;600;700&amp;display=swap"></link><style>
 body{margin:0;background:#0e1116;color:#e7eaef;font-family:"IBM Plex Sans",system-ui,sans-serif;font-size:13px;line-height:1.4}
 *{box-sizing:border-box}
-:root{--crit:#ff8a80;--crit-bg:#3b1c1e;--act:#f2b544;--act-bg:#33290f;--dec:#86c5ff;--dec-bg:#142738;--info:#9aa9bd;--ok:#7fd8b4;--mu:#a9b2bf;--dim:#8f99a8;--line:#2b3340}
+:root{--crit:#ff8a80;--crit-bg:#3b1c1e;--act:#f2b544;--act-bg:#33290f;--dec:#c9b3ff;--dec-bg:#241a3a;--info:#9aa9bd;--ok:#7fd8b4;--mu:#a9b2bf;--dim:#8f99a8;--line:#2b3340}
 .wrap{max-width:1440px;margin:0 auto;padding:18px 16px 24px}
 h1{font-size:19px;margin:0 0 4px}
 h2{font-size:14px;letter-spacing:.06em;color:var(--dim);text-transform:uppercase;margin:22px 0 10px}
@@ -16,14 +16,14 @@ h2{font-size:14px;letter-spacing:.06em;color:var(--dim);text-transform:uppercase
 .st span{display:block;font-size:12px;color:var(--mu)}
 .st.k-crit{border-color:#7a3236;background:#21181b}.st.k-crit b{color:var(--crit)}
 .st.k-act{border-color:#5f4a1e}.st.k-act b{color:var(--act)}
-.st.k-dec{border-color:#2d4f70}.st.k-dec b{color:var(--dec)}
+.st.k-dec{border-color:#8a74c9}.st.k-dec b{color:var(--dec)}
 .st.k-ok b{color:var(--ok)}
 .st.k-end{border-style:dashed}.st.k-end b{color:var(--dim)}
 .arr{align-self:center;color:#6b7686;font-family:"IBM Plex Mono",monospace}
 .tiles{display:grid;grid-template-columns:repeat(auto-fill,minmax(320px,1fr));gap:12px}
 .tile{background:#151a21;border:1px solid var(--line);border-radius:10px;overflow:hidden;display:flex;flex-direction:column}
 .th{padding:8px 12px;border-bottom:1px solid var(--line);display:flex;justify-content:space-between;align-items:center;gap:8px}
-.chip{font-size:10.5px;font-weight:700;letter-spacing:.05em;border-radius:4px;padding:1px 6px;white-space:nowrap}
+.chip{font-size:11px;font-weight:700;letter-spacing:.05em;border-radius:4px;padding:1px 6px;white-space:nowrap}
 .t-crit{color:var(--crit);background:var(--crit-bg)}.t-act{color:var(--act);background:var(--act-bg)}.t-dec{color:var(--dec);background:var(--dec-bg)}.t-info{color:var(--info);background:#1e2530}.t-ok{color:var(--ok);background:#13302a}.t-mute{color:var(--dim);background:#1b2028}
 .mock{padding:10px 12px;flex:1}
 .strip{font-family:"IBM Plex Mono",monospace;font-size:11.5px;color:var(--mu);border:1px solid var(--line);border-radius:6px;padding:5px 8px;margin-bottom:8px}
@@ -32,13 +32,13 @@ h2{font-size:14px;letter-spacing:.06em;color:var(--dim);text-transform:uppercase
 .msg.red{background:var(--crit-bg);border:1px solid #7a3236;color:#ffd9d5}
 .msg.grey{background:#1b212a;border:1px dashed #3a4352;color:var(--mu)}
 .msg.hatch{background:repeating-linear-gradient(135deg,#2d2611 0 10px,#241f0e 10px 20px);border:1px solid #6d5a1d;color:#f7e3a3}
-.msg.blue{background:var(--dec-bg);border:1px solid #2d4f70;color:#d6ebff}
+.msg.blue{background:var(--dec-bg);border:1px solid #8a74c9;color:#ece6ff}
 .rule{padding:8px 12px;border-top:1px solid var(--line);font-size:12px;color:var(--dim)}
 </style></helmet>
 <div class="wrap">
   <h1>Research lab: result states<span class="demo">DEMO DATA</span></h1>
-  <p class="sub">A result is read sample first, costs second, shape third. Small samples show no headline number.</p>
-  <h2>Run lifecycle</h2>
+  <p class="sub">A result is read sample first, costs second, shape third, with development, walk-forward and the sealed holdout apart. Small samples show no headline number. The daily engine says plainly that it cannot show an edge.</p>
+  <h2>Run and validation lifecycle</h2>
   <sc-for list="{{lanes}}" as="ln" hint-placeholder-count="3">
     <div class="lane"><h3>{{ln.title}}<span>{{ln.note}}</span></h3>
       <div class="path"><sc-for list="{{ln.items}}" as="s" hint-placeholder-count="5"><div class="{{s.cls}}"><b>{{s.code}}</b><span>{{s.ui}}</span></div><sc-if value="{{s.arrow}}" hint-placeholder-val="{{true}}"><span class="arr" aria-hidden="true">-&gt;</span></sc-if></sc-for></div>
@@ -51,7 +51,7 @@ h2{font-size:14px;letter-spacing:.06em;color:var(--dim);text-transform:uppercase
 </div>
 </x-dc><script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":1440,"height":1300}}'>class Component extends DCLogic {
   renderVals() {
-    var D = {"lanes": [["Run", "POST /api/backtest/run", true, [["QUEUED", "form locked", "dec"], ["RUNNING", "progress", "dec"], ["DONE", "sample · net · shape", "ok"], ["FAILED", "reason; nothing inferred", "crit"]]], ["Verdict", "from the numbers, never a recommendation", false, [["NO EDGE SHOWN", "net <= 0 or interval spans zero", "act"], ["SAMPLE TOO SMALL", "n < 30", "end"], ["POSITIVE, UNVALIDATED", "interval above zero in development; needs out-of-sample", "dec"]]]], "tiles": [["Proxy error", "UNAVAILABLE", "t-crit", "backtest proxy HTTP 502", "red", "Retry; the saved runs list still loads.", ""], ["No runs yet", "EMPTY", "t-info", "Saved runs · 0", "grey", "No backtest runs returned yet.", ""], ["Costs missing", "UNKNOWN", "t-act", "costs not modelled", "amber", "No net figure is shown without costs.", "R-087."], ["Publish running", "PUBLISHING", "t-info", "accepted 12 / ...", "blue", "Polls every 2 s while visible, stops after 3 min.", ""], ["Phone", "READ-ONLY", "t-info", "Read-only", "blue", "Results visible; runs start on the PC.", ""]]};
+    var D = {"lanes": [["Daily run", "POST /api/backtest/run (synchronous, answers or times out at 45 s)", true, [["RUNNING", "form locked, \"running, up to 45 s\"", "dec"], ["DONE", "gross % per trade; NO EDGE CLAIM POSSIBLE", "ok"], ["TIMED OUT", "after 45 s; nothing saved", "act"], ["FAILED", "reason; nothing inferred", "crit"]]], ["Verdict", "from the numbers, never a recommendation", false, [["NO EDGE SHOWN", "net <= 0 or the interval low <= 0", "act"], ["SAMPLE TOO SMALL", "n < 30 (development)", "end"], ["POSITIVE, UNVALIDATED", "development interval above zero; walk-forward and holdout decide", "dec"], ["NO EDGE CLAIM POSSIBLE", "daily engine: gross, no costs, no split", "end"]]], ["Holdout (one-time)", "last 25% of sessions, after a 2-session embargo", true, [["SEALED", "never shown before certification", "end"], ["CERTIFIED", "on a date, n >= 10, ledger entry", "ok"], ["FAILED", "on a date, ledger entry; never re-run on the same config", "crit"]]]], "tiles": [["Proxy error", "UNAVAILABLE", "t-crit", "backtest proxy HTTP 502", "red", "Retry; the saved runs list still loads.", ""], ["No runs yet", "EMPTY", "t-info", "Saved runs · 0", "grey", "No backtest runs returned yet.", ""], ["Costs missing", "UNKNOWN", "t-act", "costs not modelled", "amber", "No net figure is shown without costs; the block name is shown when it exists.", "R-087."], ["Daily engine result", "NO EDGE CLAIM POSSIBLE", "t-mute", "RELIANCE · daily · gross %", "grey", "Gross % per trade, long only, no costs, no lots, no split: it describes, it cannot show an edge.", "backtest_service.py."], ["Data source", "ADJUSTED", "t-info", "yfinance auto_adjust", "blue", "When the Kite cache has no candles the daily engine uses yfinance adjusted prices; the result names the source.", "backtest_service.py _fetch_ohlcv."], ["Kite cache ending", "CACHE FREEZE", "t-act", "cache freezes around 4 Nov 2026", "amber", "Results after that date say the window ends at the last cached session.", "T-225."], ["Many gate cells", "GROUPED", "t-info", "family x regime · 50 per page", "blue", "The gate view opens grouped by family and regime, paginated; cells are never all rendered at once.", ""], ["Holdout sealed", "SEALED", "t-mute", "Holdout · 45 sessions", "grey", "No holdout figure before the one-time certification; the ledger records each use.", "validation.yaml backtest_gate."], ["Publish running", "PUBLISHING", "t-info", "accepted 12 / ...", "blue", "Polls every 2 s while visible, stops after 3 min.", ""], ["Phone", "READ-ONLY", "t-info", "Read-only", "blue", "Results open as a read-only detail; runs and publishing start on the PC (server refuses LAN writes).", "Ticket proposed (LAN POST denial)."]]};
     return {
       lanes: D.lanes.map(function (l) { return { title: l[0], note: l[1], items: l[3].map(function (s, i) { return { code: s[0], ui: s[1], cls: 'st k-' + s[2], arrow: l[2] && i < l[3].length - 1 }; }) }; }),
       tiles: D.tiles.map(function (t) { return { title: t[0], chip: t[1], chipCls: 'chip ' + t[2], strip: t[3], msgCls: 'msg ' + t[4], msg: t[5], rule: t[6] }; })

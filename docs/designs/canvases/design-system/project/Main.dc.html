@@ -1,11 +1,11 @@
 <!doctype html><html lang="en"><head><meta charset="utf-8"><title>Design tokens</title><script src="./support.js"></script></head><body><x-dc><helmet><link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500;600&amp;family=IBM+Plex+Sans:wght@400;500;600;700&amp;display=swap"></link><style>
 body{margin:0;background:var(--bg);color:var(--tx);font-family:"IBM Plex Sans",system-ui,sans-serif;font-size:14px;line-height:1.42}
 *{box-sizing:border-box}
-:root{--bg:#0e1116;--s1:#151a21;--s2:#1b212a;--s3:#232a35;--plot:#12161c;--line:#2b3340;--line2:#3a4352;--tx:#e7eaef;--mu:#a9b2bf;--dim:#8f99a8;--focus:#f6f0a0;--pri:#1f4f7a;--priL:#2f6da3;--onpri:#fff;--up:#79b8ff;--down:#f0883e;--crit:#ff8a80;--critBg:#3b1c1e;--critL:#7a3236;--act:#f2b544;--actBg:#33290f;--actL:#5f4a1e;--dec:#86c5ff;--decBg:#142738;--decL:#2d4f70;--info:#9aa9bd;--infoBg:#1e2530;--ok:#7fd8b4;--okBg:#13302a;--learn:#bfe9d8;--learnBg:#132620;--learnL:#23463b;--demo:#f2d16b;--onDemo:#1a1300;--tA:#2d2611;--tB:#241f0e;--tT:#f7e3a3}
-.light{--bg:#f6f7f9;--s1:#ffffff;--s2:#f0f2f5;--s3:#e6e9ee;--plot:#fbfcfd;--line:#d5dae1;--line2:#b8c0cb;--tx:#161b22;--mu:#4a5462;--dim:#5f6977;--focus:#1f5f99;--pri:#1f5f99;--priL:#174a78;--up:#1f5f99;--down:#b0520f;--crit:#b3261e;--critBg:#fde8e6;--critL:#e6a29c;--act:#8a5a00;--actBg:#fdf1d8;--actL:#e3c27a;--dec:#1f5f99;--decBg:#e3effa;--decL:#9cc3e6;--info:#4c5b70;--infoBg:#eef1f5;--ok:#1d6b4f;--okBg:#e0f3ea;--learn:#17543f;--learnBg:#e4f4ec;--learnL:#a8d8c2;--tA:#fbf0cc;--tB:#f6e7b4;--tT:#5c4300;background:var(--bg);color:var(--tx)}
+:root{--bg:#0e1116;--s1:#151a21;--s2:#1b212a;--s3:#232a35;--plot:#12161c;--line:#2b3340;--line2:#6e7887;--tx:#e7eaef;--mu:#a9b2bf;--dim:#8f99a8;--focus:#f6f0a0;--pri:#1f4f7a;--priL:#2f6da3;--onpri:#fff;--up:#79b8ff;--down:#f0883e;--crit:#ff8a80;--critBg:#3b1c1e;--critL:#7a3236;--act:#f2b544;--actBg:#33290f;--actL:#5f4a1e;--dec:#c9b3ff;--decBg:#241a3a;--decL:#8a74c9;--sel:#e7eaef;--dis:#8f99a8;--info:#9aa9bd;--infoBg:#1e2530;--ok:#7fd8b4;--okBg:#13302a;--learn:#bfe9d8;--learnBg:#132620;--learnL:#23463b;--demo:#f2d16b;--onDemo:#1a1300;--tA:#2d2611;--tB:#241f0e;--tT:#f7e3a3}
+.light{--bg:#f6f7f9;--s1:#ffffff;--s2:#f0f2f5;--s3:#e6e9ee;--plot:#fbfcfd;--line:#d5dae1;--line2:#7d8795;--tx:#161b22;--mu:#4a5462;--dim:#5f6977;--focus:#161b22;--pri:#1f5f99;--priL:#174a78;--up:#1f5f99;--down:#944308;--crit:#b3261e;--critBg:#fde8e6;--critL:#e6a29c;--act:#8a5a00;--actBg:#fdf1d8;--actL:#e3c27a;--dec:#5b34a3;--decBg:#ece6fa;--decL:#8a74c9;--sel:#161b22;--dis:#5f6977;--info:#4c5b70;--infoBg:#eef1f5;--ok:#1d6b4f;--okBg:#e0f3ea;--learn:#17543f;--learnBg:#e4f4ec;--learnL:#a8d8c2;--tA:#fbf0cc;--tB:#f6e7b4;--tT:#5c4300;background:var(--bg);color:var(--tx)}
 .num,.mono{font-family:"IBM Plex Mono",ui-monospace,monospace;font-variant-numeric:tabular-nums}
 button,a,input,select,textarea{font:inherit;color:inherit}
-button:focus-visible,a:focus-visible,input:focus-visible,select:focus-visible,[tabindex]:focus-visible{outline:2px solid var(--focus);outline-offset:2px}
+button:focus-visible,a:focus-visible,input:focus-visible,select:focus-visible,textarea:focus-visible,summary:focus-visible,[tabindex]:focus-visible{outline:2px solid var(--focus);outline-offset:2px}
 .sr{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap}
 .up{color:var(--up)}.down{color:var(--down)}.flat{color:var(--mu)}.c-crit{color:var(--crit)}.c-act{color:var(--act)}.c-ok{color:var(--ok)}.c-dec{color:var(--dec)}.c-mu{color:var(--mu)}.c-dim{color:var(--dim)}
 .page{max-width:1880px;margin:0 auto;padding:10px 16px 18px}
@@ -14,12 +14,14 @@ button:focus-visible,a:focus-visible,input:focus-visible,select:focus-visible,[t
 .pill{display:inline-flex;align-items:center;gap:6px;border:1px solid var(--line);border-radius:999px;padding:2px 10px;font-size:12px;color:var(--mu);background:var(--s2);white-space:nowrap}
 .pill .dot{width:7px;height:7px;border-radius:50%;background:var(--ok)}
 .pill .dot.stale{background:var(--act)}.pill .dot.bad{background:var(--crit)}
-.pill-btn{cursor:pointer}.pill-btn:hover{color:var(--tx);background:var(--s3)}
-.pill.demo{color:var(--onDemo);background:var(--demo);border-color:var(--demo);font-weight:700;letter-spacing:.04em}
+.pill-btn{cursor:pointer;min-height:32px;border-color:var(--line2);color:var(--tx)}.pill-btn:hover{color:var(--tx);background:var(--s3)}
+.pill.demo{color:var(--onDemo);background:var(--demo);border-color:var(--onDemo);font-weight:700;letter-spacing:.04em}
 .pill.ro{color:var(--dec);border-color:var(--decL)}
 .learnbtn[aria-pressed="true"]{background:var(--learnBg);border-color:var(--learnL);color:var(--learn)}
 .seg{display:inline-flex;border:1px solid var(--line);border-radius:6px;overflow:hidden;flex-wrap:wrap}
-.seg button{background:var(--s2);color:var(--mu);border:0;padding:5px 11px;cursor:pointer;font-size:12.5px;min-height:30px}
+.seg{border-color:var(--line2)}
+.seg button{background:var(--s2);color:var(--mu);border:0;padding:5px 11px;cursor:pointer;font-size:12.5px;min-height:32px}
+.seg button[aria-pressed="true"]::before,.chip[aria-pressed="true"]::before{content:"\2713\00a0";}
 .seg button[aria-pressed="true"]{background:var(--s3);color:var(--tx);font-weight:600}
 .btn{display:inline-flex;align-items:center;gap:6px;border:1px solid var(--line);background:var(--s2);color:var(--tx);border-radius:6px;padding:6px 12px;cursor:pointer;text-decoration:none;font-size:13px;min-height:32px}
 .btn:hover{background:var(--s3)}
@@ -27,9 +29,9 @@ button:focus-visible,a:focus-visible,input:focus-visible,select:focus-visible,[t
 .btn-pri{background:var(--pri);border-color:var(--priL);color:var(--onpri)}
 .btn-neg{background:transparent;border-color:var(--critL);color:var(--crit)}
 .btn-crit{background:var(--critBg);border-color:var(--critL);color:var(--crit)}
-.btn-off{opacity:.8;cursor:not-allowed;border-style:dashed;color:var(--mu)}
+.btn-off{cursor:not-allowed;border-style:dashed;border-color:var(--line2);color:var(--dis)}
 .btn-ghost{background:transparent}
-.tag{font-size:10.5px;letter-spacing:.05em;font-weight:700;border-radius:4px;padding:1px 6px;white-space:nowrap;display:inline-block}
+.tag{font-size:11px;letter-spacing:.05em;font-weight:700;border-radius:4px;padding:1px 6px;white-space:nowrap;display:inline-block}
 .t-crit{color:var(--crit);background:var(--critBg)}.t-act{color:var(--act);background:var(--actBg)}.t-dec{color:var(--dec);background:var(--decBg)}.t-info{color:var(--info);background:var(--infoBg)}.t-ok{color:var(--ok);background:var(--okBg)}.t-mute{color:var(--dim);background:var(--s2)}.t-demo{color:var(--onDemo);background:var(--demo)}
 .t-out{border:1px solid currentColor;background:transparent}
 .g{display:inline-block;width:10px;height:10px;flex:none}
@@ -40,7 +42,7 @@ button:focus-visible,a:focus-visible,input:focus-visible,select:focus-visible,[t
 .g-none{border:1px dashed var(--line2);border-radius:50%}
 .g-acked{border:2px solid var(--dim);border-radius:2px}
 .chips{display:flex;flex-wrap:wrap;gap:6px}
-.chip{border:1px solid var(--line);background:var(--s2);color:var(--mu);border-radius:999px;padding:3px 10px;font-size:12px;cursor:pointer;display:inline-flex;gap:6px;align-items:center}
+.chip{min-height:32px;border:1px solid var(--line2);background:var(--s2);color:var(--mu);border-radius:999px;padding:3px 10px;font-size:12px;cursor:pointer;display:inline-flex;gap:6px;align-items:center}
 .chip[aria-pressed="true"]{background:var(--s3);color:var(--tx);border-color:var(--line2);font-weight:600}
 .card{background:var(--s1);border:1px solid var(--line);border-radius:8px;padding:10px 12px;min-width:0}
 .card.inset{background:var(--s2)}
@@ -61,10 +63,11 @@ button:focus-visible,a:focus-visible,input:focus-visible,select:focus-visible,[t
 .tbl th{font-size:11px;color:var(--dim);font-weight:600;letter-spacing:.04em;border-top:0;background:var(--s2)}
 .tbl td.n,.tbl th.n{text-align:right;font-family:"IBM Plex Mono",monospace;font-variant-numeric:tabular-nums;white-space:nowrap}
 .tbl tr.sel td{background:var(--s3)}
+.tbl tr.sel td:first-child{box-shadow:inset 3px 0 0 var(--sel)}
 .wrapx{overflow-x:auto}
 .row{display:grid;grid-template-columns:14px minmax(0,1fr) auto;gap:8px;align-items:center;width:100%;text-align:left;background:transparent;border:0;border-top:1px solid var(--line);color:var(--tx);padding:7px 12px;cursor:pointer;min-height:52px}
 .row:hover{background:var(--s2)}
-.row.is-sel{background:var(--s3);box-shadow:inset 0 0 0 1px var(--decL)}
+.row.is-sel{background:var(--s3);box-shadow:inset 0 0 0 2px var(--sel)}
 .r-main{min-width:0;display:flex;flex-direction:column}
 .r-name{font-weight:600;font-size:13.5px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .r-sub{font-size:12px;color:var(--mu);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
@@ -84,7 +87,7 @@ button:focus-visible,a:focus-visible,input:focus-visible,select:focus-visible,[t
 .banner.info{background:var(--decBg);border-color:var(--decL);color:var(--dec)}
 .banner.test,.hatch{background:repeating-linear-gradient(135deg,var(--tA) 0 10px,var(--tB) 10px 20px);border-color:var(--actL);color:var(--tT)}
 .banner strong{letter-spacing:.04em}
-.why{background:transparent;border:1px solid var(--line2);color:var(--mu);border-radius:999px;font-size:11px;padding:0 8px;min-height:22px;cursor:pointer;flex:none;text-transform:none;letter-spacing:0;font-weight:400}
+.why{background:transparent;border:1px solid var(--line2);color:var(--mu);border-radius:999px;font-size:11.5px;padding:0 9px;min-height:24px;min-width:24px;cursor:pointer;flex:none;text-transform:none;letter-spacing:0;font-weight:400}
 .why:hover,.why[aria-expanded="true"]{color:var(--tx)}
 .whytext{margin:8px 0 0;font-size:12.5px;color:var(--tx);background:var(--decBg);border:1px solid var(--decL);border-radius:6px;padding:7px 10px}
 .learnline{margin:6px 0 0;font-size:12.5px;color:var(--learn);background:var(--learnBg);border:1px solid var(--learnL);border-radius:6px;padding:6px 10px}
@@ -120,6 +123,30 @@ kbd{font-family:"IBM Plex Mono",monospace;font-size:11px;border:1px solid var(--
 .plist{padding:6px 16px 16px;display:flex;flex-direction:column;gap:8px}
 .pcard{display:block;width:100%;text-align:left;background:var(--s1);border:1px solid var(--line);border-radius:10px;padding:10px 12px;min-height:44px;cursor:pointer;color:var(--tx)}
 .pfoot{margin-top:auto;padding:10px 16px;color:var(--dim);font-size:12px;border-top:1px solid var(--line)}
+input,select,textarea{border:1px solid var(--line2)}
+/* v1.1 additive (T-393 review 8 Oct): status vocabulary, state cues, targets. Nothing above changed meaning. */
+.t-neutral{color:var(--mu);background:transparent;border:1px solid var(--line2)}
+.t-adv{color:var(--mu);background:transparent;border:1px solid var(--line2)}
+.t-enf{color:var(--ok);background:var(--okBg)}
+.t-never{color:var(--crit);background:transparent;border:1px solid currentColor}
+.t-notenf{color:var(--act);background:var(--actBg)}
+.t-local{color:var(--ok);background:var(--okBg)}
+.t-cloud{color:var(--act);background:var(--actBg)}
+.t-hatch{color:var(--tT);background:repeating-linear-gradient(135deg,var(--tA) 0 6px,var(--tB) 6px 12px);border:1px solid var(--actL)}
+.phase{display:inline-flex;align-items:center;gap:6px;border:1px solid var(--line2);border-radius:999px;padding:2px 10px;font-size:12px;font-weight:600;letter-spacing:.03em;white-space:nowrap;min-height:24px}
+.phase.p-pre{color:var(--dec);background:var(--decBg);border-color:var(--decL)}.phase.p-open{color:var(--act);background:var(--actBg);border-color:var(--actL)}
+.phase.p-cont{color:var(--ok);background:var(--okBg);border-color:var(--ok)}.phase.p-auct{color:var(--act);background:var(--actBg);border-color:var(--act)}
+.phase.p-closed{color:var(--info);background:var(--infoBg)}.phase.p-unv{color:var(--crit);background:var(--critBg);border-color:var(--critL)}
+.offwhy{font-size:12px;color:var(--mu)}
+.zero{color:var(--mu)}
+.btn-off{border-color:var(--line2)}
+.chip[aria-pressed="true"],.seg button[aria-pressed="true"]{box-shadow:inset 0 -2px 0 var(--sel)}
+.tbl tr.sel td{box-shadow:inset 0 2px 0 var(--sel),inset 0 -2px 0 var(--sel)}
+.tbl tr.sel td:first-child{box-shadow:inset 3px 0 0 var(--sel),inset 0 2px 0 var(--sel),inset 0 -2px 0 var(--sel)}
+.skip{position:absolute;left:8px;top:-60px;z-index:60;background:var(--s1);color:var(--tx);border:2px solid var(--focus);border-radius:6px;padding:8px 12px;text-decoration:none}
+.skip:focus,.skip.shown{top:8px}
+.tgt44{min-height:44px;min-width:44px}
+@media (pointer:coarse){button,.btn,.chip,.pill-btn,.why,.seg button,a.btn,.nl,.skip{min-height:44px}}
 @media (max-width:1100px){.grid3{grid-template-columns:repeat(2,minmax(0,1fr))}}
 @media (max-width:780px){.split,.grid2,.grid3{grid-template-columns:minmax(0,1fr)}}
 
@@ -133,29 +160,38 @@ kbd{font-family:"IBM Plex Mono",monospace;font-size:11px;border:1px solid var(--
 .typerow code{font-family:"IBM Plex Mono",monospace;font-size:11.5px;color:var(--dim)}
 .spacebar{display:flex;align-items:flex-end;gap:10px;flex-wrap:wrap}
 .spacebar div{display:flex;flex-direction:column;align-items:center;gap:4px;font-size:11px;color:var(--dim)}
-.spacebar i{display:block;background:var(--dec)}
+.spacebar i{display:block;background:var(--info)}
 .radii{display:flex;gap:12px;flex-wrap:wrap}
 .radii div{width:70px;height:46px;border:2px solid var(--line2);display:flex;align-items:center;justify-content:center;font-size:11px;color:var(--mu)}
 .tierrow{display:grid;grid-template-columns:30px 120px minmax(0,1fr);gap:10px;align-items:center;border-top:1px solid var(--line);padding:7px 0;font-size:13px}
 h2.sec{font-size:12px;letter-spacing:.07em;color:var(--dim);text-transform:uppercase;margin:22px 0 10px;font-weight:600}
+.tgtrow{display:flex;flex-wrap:wrap;gap:12px;align-items:flex-end}
+.tgtrow div{display:flex;flex-direction:column;gap:4px;align-items:flex-start;font-size:11.5px;color:var(--dim)}
+.tgtbox{border:2px dashed var(--line2);display:flex;align-items:center;justify-content:center;font-size:11px;color:var(--mu)}
+.vocab{display:flex;flex-wrap:wrap;gap:8px;align-items:center}
+.vocab .tag{font-size:11px}
 </style></helmet>
 <div class="{{rootCls}}"><div class="page">
-  <header class="strip"><h1 class="pt">MarketMind design system · tokens</h1><span class="pill">v1.0.0 · docs/designs/design-system/tokens.json</span><div class="spacer"></div>
-    <div class="seg" role="group" aria-label="Theme"><button type="button" aria-pressed="{{darkP}}" onClick="{{setDark}}">Dark (default)</button><button type="button" aria-pressed="{{lightP}}" onClick="{{setLight}}">Light</button></div>
+  <header class="strip"><h1 class="pt">MarketMind design system · tokens</h1><span class="pill">v{{ver}} · docs/designs/design-system/tokens.json</span><div class="spacer"></div>
+    <div class="seg" role="group" aria-label="Theme"><button type="button" aria-pressed="{{darkP}}" onClick="{{setDark}}">Dark</button><button type="button" aria-pressed="{{lightP}}" onClick="{{setLight}}">Light</button></div>
     <div class="seg" role="group" aria-label="Density"><button type="button" aria-pressed="{{comfP}}" onClick="{{setComf}}">Comfort</button><button type="button" aria-pressed="{{compP}}" onClick="{{setComp}}">Compact</button></div>
     <span class="pill demo">DEMO</span></header>
-  <p class="note" style="font-size:13px;color:var(--mu)">One calm dark palette for long market hours, a complete light theme, IBM Plex Sans with IBM Plex Mono tabular numerals, a 4-point spacing scale and two densities that change size only, never content. Status is always a word or a shape first; colour confirms it.</p>
+  <p class="note" style="font-size:13px;color:var(--mu)">One calm dark palette for long market hours, a complete light theme, IBM Plex Sans with IBM Plex Mono tabular numerals, a 4-point spacing scale and two densities that change size only, never content. Status is always a word, sign or shape first; colour confirms it. In code the theme and density stay the existing <code>html[data-theme]</code> / <code>html[data-density]</code> attributes (AppShell.jsx DENSITY_KEY); the .light / .compact classes here are canvas-only.</p>
 
   <h2 class="sec">Colour: surfaces and text</h2>
   <div class="sw"><sc-for list="{{surf}}" as="c" hint-placeholder-count="8"><div><i style="{{c.style}}"></i><span>{{c.name}}</span><code>{{c.hex}}</code></div></sc-for></div>
   <h2 class="sec">Colour: semantic (each with its background)</h2>
   <div class="sw"><sc-for list="{{sem}}" as="c" hint-placeholder-count="8"><div><i style="{{c.style}}"></i><span style="{{c.txt}}">{{c.name}}</span><code>{{c.hex}}</code></div></sc-for></div>
-  <p class="note">Up and down are blue and orange, always with a sign or arrow: <span class="num up">▲ +0.42%</span> · <span class="num down">▼ -0.18%</span> · <span class="num up">+₹871</span> · <span class="num down">-₹693</span>. Red is kept for critical states, green for "rules kept / OK" only.</p>
+  <p class="note">Semantic colours are separated by <b>hue</b>, not by lightness: several pairs are close in lightness (dark: critical / down / action 1.1-1.4:1; up / decide 1.1:1), so a colour never carries meaning alone. Every state also has a word, a sign or a tier shape. Decide is violet (diamond), focus is its own colour (pale yellow in dark, near-black in light), primary is a button fill only. Up and down are blue and orange, always with a sign or arrow: <span class="num up">&#9650; +0.42%</span> · <span class="num down">&#9660; -0.18%</span> · <span class="num up">+₹871</span> · <span class="num down">-₹693</span> · zero has no sign and is muted: <span class="num zero">₹0.00</span>. Red is kept for critical states, green for "rules kept / OK" only.</p>
+
+  <h2 class="sec">Chart series (never reuse decide, action or stale colours)</h2>
+  <div class="sw"><sc-for list="{{chart}}" as="c" hint-placeholder-count="8"><div><i style="{{c.style}}"></i><span>{{c.name}}</span><code>{{c.hex}}</code></div></sc-for></div>
+  <p class="note">{{chartRule}} Entry, stop and target lines also differ by dash style: entry dotted, stop solid, target dashed.</p>
 
   <div class="grid2">
     <div><h2 class="sec">Type scale ({{densWord}})</h2>
       <sc-for list="{{types}}" as="t" hint-placeholder-count="8"><div class="typerow"><code>{{t.name}}</code><code>{{t.spec}}</code><span style="{{t.style}}">{{t.sample}}</span></div></sc-for>
-      <p class="note">Minimum 11 px. Numbers use Plex Mono with tabular numerals so columns align and digits do not jump when they update.</p></div>
+      <p class="note">Minimum 11 px (tags and captions included). Numbers use Plex Mono with tabular numerals so columns align and digits do not jump when they update. Comfort keeps today's 15 px body and 36 px controls.</p></div>
     <div><h2 class="sec">Spacing (4-point)</h2>
       <div class="spacebar"><sc-for list="{{space}}" as="s" hint-placeholder-count="8"><div><i style="{{s.style}}"></i>{{s.k}} · {{s.v}}</div></sc-for></div>
       <h2 class="sec">Radii</h2>
@@ -165,31 +201,41 @@ h2.sec{font-size:12px;letter-spacing:.07em;color:var(--dim);text-transform:upper
   </div>
 
   <div class="grid2">
+    <div><h2 class="sec">Hit areas (WCAG 2.2 2.5.8)</h2>
+      <div class="tgtrow"><div><span class="tgtbox" style="width:24px;height:24px">24</span>absolute floor</div><div><span class="tgtbox" style="width:32px;height:32px">32</span>desktop control</div><div><span class="tgtbox" style="width:44px;height:44px">44</span>phone / coarse pointer</div></div>
+      <p class="note">{{tgtRule}} "why?" and inline glossary buttons are 24 px; buttons, chips, segmented buttons and button-pills 32 px; every control 44 px under <code>(pointer:coarse)</code> and on the phone (see the Phone artboard).</p>
+      <h2 class="sec">State cues (each at least 3:1, plus ARIA)</h2>
+      <dl class="kv" style="grid-template-columns:repeat(auto-fill,minmax(280px,1fr))"><sc-for list="{{cues}}" as="c" hint-placeholder-count="4"><div><dt>{{c.k}}</dt><dd style="font-family:IBM Plex Sans,sans-serif;font-size:12.5px">{{c.v}}</dd></div></sc-for></dl>
+      <div class="chips" style="margin-top:8px"><button type="button" class="chip" aria-pressed="true">Pressed</button><button type="button" class="chip" aria-pressed="false">Not pressed</button><span class="btn btn-off" aria-disabled="true">Disabled</span><span class="offwhy">Disabled: reason in text, 4.5:1</span></div></div>
     <div><h2 class="sec">Alert tiers: shape first, colour second</h2>
       <div class="tierrow"><span class="g g-crit"></span><b>CRITICAL</b><span>held trade only · banner, sound (rate-limited), never grouped, capped or snoozed</span></div>
       <div class="tierrow"><span class="g g-act"></span><b>ACTION</b><span>held trade only · row chip, quiet dot, no sound</span></div>
       <div class="tierrow"><span class="g g-dec"></span><b>DECIDE</b><span>an idea waits for your decision · highlight once</span></div>
       <div class="tierrow"><span class="g g-info"></span><b>INFO</b><span>never interrupts</span></div>
       <div class="tierrow"><span class="g g-acked"></span><b>ACKED</b><span>seen; the state itself stays on the row</span></div></div>
+  </div>
+
+  <div class="grid2">
     <div><h2 class="sec">Density: {{densWord}}</h2>
       <dl class="kv"><sc-for list="{{dens}}" as="d" hint-placeholder-count="6"><div><dt>{{d.k}}</dt><dd>{{d.v}}</dd></div></sc-for></dl>
       <div class="card" style="margin-top:10px;padding:0"><div class="lanehead"><span>Row sample</span><span>{{rowH}}</span></div>
-        <button type="button" class="row"><span class="g g-act"></span><span class="r-main"><span class="r-name">NIFTY 13th w OCT 25200 CE</span><span class="r-sub">1 lot (65) · 11:12 · LTP 131.60 · 3 s</span></span><span class="r-side"><span class="r-metric up">+₹871</span><span class="tag t-act">EARLY EXIT</span></span></button></div>
-      <h2 class="sec">Breakpoints and motion</h2>
+        <button type="button" class="row"><span class="g g-act"></span><span class="r-main"><span class="r-name">NIFTY 13 OCT 25200 CE (weekly)</span><span class="r-sub">1 lot (65) · 11:12 · LTP 131.60 · 3 s</span></span><span class="r-side"><span class="r-metric up">+₹871</span><span class="tag t-act">EARLY EXIT</span></span></button></div></div>
+    <div><h2 class="sec">Breakpoints and motion</h2>
       <p class="note" style="font-size:12.5px;color:var(--mu)">Phone 390 · stack below 780 · case file one column below 1180 · laptop 1366 · desktop 1920. Motion: none decorative; a state flash at most 3/s for 5 s, then static; 120 ms fades for popovers and drawers; reduced motion = none.</p></div>
   </div>
-  <div class="foot"><span>Tokens: docs/designs/design-system/tokens.json · spec T-393</span><span>Contrast: every text/background pair at least 4.5:1 in both themes.</span></div>
+  <div class="foot"><span>Tokens: docs/designs/design-system/tokens.json v{{ver}} · spec T-393</span><span>Contrast (_tools/t393_contrast.py): every text pair at least 4.5:1 and every state cue at least 3:1, in both themes.</span></div>
 </div></div>
-</x-dc><script type="text/x-dc" data-dc-script data-props='{"$preview": {"width": 1440, "height": 1500}}'>class Component extends DCLogic {
+</x-dc><script type="text/x-dc" data-dc-script data-props='{"$preview": {"width": 1440, "height": 1900}}'>class Component extends DCLogic {
   constructor(props) { super(props); this.state = { light: false, compact: false }; }
   renderVals() {
-    var self = this, st = this.state, T = {"color": {"dark": {"bg": "#0e1116", "surface1": "#151a21", "surface2": "#1b212a", "surface3": "#232a35", "plot": "#12161c", "line": "#2b3340", "lineStrong": "#3a4352", "text": "#e7eaef", "textMuted": "#a9b2bf", "textDim": "#8f99a8", "focus": "#f6f0a0", "primary": "#1f4f7a", "primaryLine": "#2f6da3", "onPrimary": "#ffffff", "up": "#79b8ff", "down": "#f0883e", "critical": "#ff8a80", "criticalBg": "#3b1c1e", "criticalLine": "#7a3236", "action": "#f2b544", "actionBg": "#33290f", "actionLine": "#5f4a1e", "decide": "#86c5ff", "decideBg": "#142738", "decideLine": "#2d4f70", "info": "#9aa9bd", "infoBg": "#1e2530", "ok": "#7fd8b4", "okBg": "#13302a", "learn": "#bfe9d8", "learnBg": "#132620", "learnLine": "#23463b", "demo": "#f2d16b", "onDemo": "#1a1300", "testStripeA": "#2d2611", "testStripeB": "#241f0e", "testText": "#f7e3a3"}, "light": {"bg": "#f6f7f9", "surface1": "#ffffff", "surface2": "#f0f2f5", "surface3": "#e6e9ee", "plot": "#fbfcfd", "line": "#d5dae1", "lineStrong": "#b8c0cb", "text": "#161b22", "textMuted": "#4a5462", "textDim": "#5f6977", "focus": "#1f5f99", "primary": "#1f5f99", "primaryLine": "#174a78", "onPrimary": "#ffffff", "up": "#1f5f99", "down": "#b0520f", "critical": "#b3261e", "criticalBg": "#fde8e6", "criticalLine": "#e6a29c", "action": "#8a5a00", "actionBg": "#fdf1d8", "actionLine": "#e3c27a", "decide": "#1f5f99", "decideBg": "#e3effa", "decideLine": "#9cc3e6", "info": "#4c5b70", "infoBg": "#eef1f5", "ok": "#1d6b4f", "okBg": "#e0f3ea", "learn": "#17543f", "learnBg": "#e4f4ec", "learnLine": "#a8d8c2", "demo": "#f2d16b", "onDemo": "#1a1300", "testStripeA": "#fbf0cc", "testStripeB": "#f6e7b4", "testText": "#5c4300"}}, "type": {"comfort": {"caption": {"size": 11, "line": 14, "weight": 600, "tracking": "0.07em", "case": "upper"}, "small": {"size": 12, "line": 16, "weight": 400}, "body": {"size": 14, "line": 20, "weight": 400}, "bodyStrong": {"size": 14, "line": 20, "weight": 600}, "num": {"size": 13, "line": 18, "weight": 500, "family": "mono"}, "numLarge": {"size": 17, "line": 22, "weight": 600, "family": "mono"}, "title": {"size": 19, "line": 24, "weight": 700}, "display": {"size": 24, "line": 30, "weight": 700}}, "compact": {"caption": {"size": 10.5, "line": 13, "weight": 600, "tracking": "0.07em", "case": "upper"}, "small": {"size": 11.5, "line": 15, "weight": 400}, "body": {"size": 13, "line": 18, "weight": 400}, "bodyStrong": {"size": 13, "line": 18, "weight": 600}, "num": {"size": 12.5, "line": 16, "weight": 500, "family": "mono"}, "numLarge": {"size": 15, "line": 20, "weight": 600, "family": "mono"}, "title": {"size": 17, "line": 22, "weight": 700}, "display": {"size": 21, "line": 26, "weight": 700}}, "minimumSize": 11, "rule": "The number that matters first, then the unit, then the age."}, "density": {"comfort": {"rowHeight": 52, "tableRow": 36, "control": 32, "touchTarget": 44, "cardPad": 12, "gap": 12}, "compact": {"rowHeight": 40, "tableRow": 28, "control": 28, "touchTarget": 44, "cardPad": 8, "gap": 8}, "rule": "Density changes size and spacing only, never what is shown. Touch targets stay 44 px on phones in both."}, "space": {"0": 0, "1": 2, "2": 4, "3": 6, "4": 8, "5": 12, "6": 16, "7": 24, "8": 32, "gutter": 12, "phoneGutter": 16}, "radius": {"xs": 3, "sm": 4, "md": 6, "lg": 8, "xl": 10, "pill": 999}, "elevation": {"0": "none (flat surface, 1px border)", "1": "0 1px 0 rgba(0,0,0,0.25) (rows, cards)", "2": "0 6px 18px rgba(0,0,0,0.35) (popover, glossary card)", "3": "0 16px 48px rgba(0,0,0,0.55) (drawer, command palette)", "darkThemeRule": "Prefer a 1px border step over shadow; shadows only for floating layers."}};
-    var pal = st.light ? T.color.light : T.color.dark;
-    var surfKeys = ["bg", "surface1", "surface2", "surface3", "plot", "line", "lineStrong", "text", "textMuted", "textDim", "focus", "primary"], semKeys = [["critical", "criticalBg"], ["action", "actionBg"], ["decide", "decideBg"], ["info", "infoBg"], ["ok", "okBg"], ["learn", "learnBg"], ["up", null], ["down", null], ["demo", null]];
+    var self = this, st = this.state, T = {"version": "1.1.0", "color": {"dark": {"bg": "#0e1116", "surface1": "#151a21", "surface2": "#1b212a", "surface3": "#232a35", "plot": "#12161c", "line": "#2b3340", "lineStrong": "#6e7887", "text": "#e7eaef", "textMuted": "#a9b2bf", "textDim": "#8f99a8", "focus": "#f6f0a0", "primary": "#1f4f7a", "primaryLine": "#2f6da3", "onPrimary": "#ffffff", "up": "#79b8ff", "down": "#f0883e", "critical": "#ff8a80", "criticalBg": "#3b1c1e", "criticalLine": "#7a3236", "action": "#f2b544", "actionBg": "#33290f", "actionLine": "#5f4a1e", "decide": "#c9b3ff", "decideBg": "#241a3a", "decideLine": "#8a74c9", "info": "#9aa9bd", "infoBg": "#1e2530", "ok": "#7fd8b4", "okBg": "#13302a", "learn": "#bfe9d8", "learnBg": "#132620", "learnLine": "#23463b", "demo": "#f2d16b", "onDemo": "#1a1300", "testStripeA": "#2d2611", "testStripeB": "#241f0e", "testText": "#f7e3a3", "selected": "#e7eaef", "disabled": "#8f99a8"}, "light": {"bg": "#f6f7f9", "surface1": "#ffffff", "surface2": "#f0f2f5", "surface3": "#e6e9ee", "plot": "#fbfcfd", "line": "#d5dae1", "lineStrong": "#7d8795", "text": "#161b22", "textMuted": "#4a5462", "textDim": "#5f6977", "focus": "#161b22", "primary": "#1f5f99", "primaryLine": "#174a78", "onPrimary": "#ffffff", "up": "#1f5f99", "down": "#944308", "critical": "#b3261e", "criticalBg": "#fde8e6", "criticalLine": "#e6a29c", "action": "#8a5a00", "actionBg": "#fdf1d8", "actionLine": "#e3c27a", "decide": "#5b34a3", "decideBg": "#ece6fa", "decideLine": "#8a74c9", "info": "#4c5b70", "infoBg": "#eef1f5", "ok": "#1d6b4f", "okBg": "#e0f3ea", "learn": "#17543f", "learnBg": "#e4f4ec", "learnLine": "#a8d8c2", "demo": "#f2d16b", "onDemo": "#1a1300", "testStripeA": "#fbf0cc", "testStripeB": "#f6e7b4", "testText": "#5c4300", "selected": "#161b22", "disabled": "#5f6977"}, "chart": {"dark": {"candleUp": "#79b8ff", "candleDown": "#f0883e", "ema1": "#e7eaef", "ema2": "#b5bdc9", "entry": "#e7eaef", "stop": "#ff8a80", "target": "#7fd8b4", "grid": "#2b3340", "volume": "#6e7887", "frozenZone": "repeating stripes of #f2b544 at 12% alpha"}, "light": {"candleUp": "#1f5f99", "candleDown": "#944308", "ema1": "#161b22", "ema2": "#4a5462", "entry": "#161b22", "stop": "#b3261e", "target": "#1d6b4f", "grid": "#d5dae1", "volume": "#7d8795", "frozenZone": "repeating stripes of #8a5a00 at 12% alpha"}, "rule": "Series never reuse decide/action/stale colours; entry/stop/target lines differ by dash style as well as colour; volume bars at least 3:1 on the plot."}}, "type": {"comfort": {"caption": {"size": 11, "line": 14, "weight": 600, "tracking": "0.07em", "case": "upper"}, "small": {"size": 12, "line": 16, "weight": 400}, "body": {"size": 15, "line": 21, "weight": 400}, "bodyStrong": {"size": 14, "line": 20, "weight": 600}, "num": {"size": 13, "line": 18, "weight": 500, "family": "mono"}, "numLarge": {"size": 17, "line": 22, "weight": 600, "family": "mono"}, "title": {"size": 19, "line": 24, "weight": 700}, "display": {"size": 24, "line": 30, "weight": 700}}, "compact": {"caption": {"size": 11, "line": 13, "weight": 600, "tracking": "0.07em", "case": "upper"}, "small": {"size": 11.5, "line": 15, "weight": 400}, "body": {"size": 13, "line": 18, "weight": 400}, "bodyStrong": {"size": 13, "line": 18, "weight": 600}, "num": {"size": 12.5, "line": 16, "weight": 500, "family": "mono"}, "numLarge": {"size": 15, "line": 20, "weight": 600, "family": "mono"}, "title": {"size": 17, "line": 22, "weight": 700}, "display": {"size": 21, "line": 26, "weight": 700}}, "minimumSize": 11, "rule": "The number that matters first, then the unit, then the age."}, "density": {"comfort": {"rowHeight": 52, "tableRow": 36, "control": 36, "touchTarget": 44, "cardPad": 12, "gap": 12}, "compact": {"rowHeight": 40, "tableRow": 28, "control": 28, "touchTarget": 44, "cardPad": 8, "gap": 8}, "rule": "Density changes size and spacing only, never what is shown. Touch targets stay 44 px on phones in both."}, "space": {"0": 0, "1": 2, "2": 4, "3": 6, "4": 8, "5": 12, "6": 16, "7": 24, "8": 32, "gutter": 12, "phoneGutter": 16}, "radius": {"xs": 3, "sm": 4, "md": 6, "lg": 8, "xl": 10, "pill": 999}, "elevation": {"0": "none (flat surface, 1px border)", "1": "0 1px 0 rgba(0,0,0,0.25) (rows, cards)", "2": "0 6px 18px rgba(0,0,0,0.35) (popover, glossary card)", "3": "0 16px 48px rgba(0,0,0,0.55) (drawer, command palette)", "darkThemeRule": "Prefer a 1px border step over shadow; shadows only for floating layers."}, "targets": {"absoluteMin": 24, "desktopControl": 32, "coarsePointer": 44, "rule": "WCAG 2.2 2.5.8: nothing interactive below 24x24 px; desktop controls 32 px; (pointer:coarse) and phones 44 px."}, "stateCues": {"selected": "2 px inset ring in color.selected + aria-current", "pressed": "check glyph + aria-pressed (not fill alone)", "disabled": "dashed lineStrong border (3:1) + visible reason text (4.5:1) + aria-disabled", "focus": "2 px outline in color.focus with 2 px offset; never an inset ring on a primary button"}};
+    var pal = st.light ? T.color.light : T.color.dark, ch = st.light ? T.color.chart.light : T.color.chart.dark;
+    var surfKeys = ["bg", "surface1", "surface2", "surface3", "plot", "line", "lineStrong", "text", "textMuted", "textDim", "focus", "primary", "selected", "disabled"], semKeys = [["critical", "criticalBg"], ["action", "actionBg"], ["decide", "decideBg"], ["info", "infoBg"], ["ok", "okBg"], ["learn", "learnBg"], ["up", null], ["down", null], ["demo", null]];
     var ty = st.compact ? T.type.compact : T.type.comfort;
     var samples = { caption: 'MY TRADES · OPEN', small: '1 lot (65) · 11:12 · LTP 131.60 · 3 s', body: 'Review the position; this is not a stop.', bodyStrong: 'BANKNIFTY OCT 56500 PE', num: '205.50 x 30 · -₹693.00', numLarge: '+₹1,078.91', title: 'Case file title', display: 'Page display' };
     var dens = st.compact ? T.density.compact : T.density.comfort;
     return {
+      ver: T.version,
       rootCls: (st.light ? 'light' : '') + (st.compact ? ' compact' : ''),
       darkP: st.light ? 'false' : 'true', lightP: st.light ? 'true' : 'false', comfP: st.compact ? 'false' : 'true', compP: st.compact ? 'true' : 'false',
       setDark: function () { self.setState({ light: false }); }, setLight: function () { self.setState({ light: true }); },
@@ -197,11 +243,15 @@ h2.sec{font-size:12px;letter-spacing:.07em;color:var(--dim);text-transform:upper
       densWord: st.compact ? 'Compact' : 'Comfort',
       surf: surfKeys.map(function (k) { return { name: k, hex: pal[k], style: 'background:' + pal[k] }; }),
       sem: semKeys.map(function (p) { return { name: p[0] + (p[1] ? ' on ' + p[1] : ''), hex: pal[p[0]] + (p[1] ? ' / ' + pal[p[1]] : ''), style: 'background:' + (p[1] ? pal[p[1]] : pal[p[0]]) + ';border-bottom:4px solid ' + pal[p[0]], txt: 'color:' + pal[p[0]] }; }),
+      chart: Object.keys(ch).map(function (k) { var v = ch[k], hex = v.charAt(0) === '#'; return { name: k, hex: v, style: hex ? 'background:' + v : 'background:repeating-linear-gradient(135deg,' + pal.action + '33 0 6px,transparent 6px 12px)' }; }),
+      chartRule: T.color.chart.rule,
       types: Object.keys(ty).map(function (k) { var t = ty[k]; return { name: k, spec: t.size + '/' + t.line + ' ' + t.weight, sample: samples[k] || k,
         style: 'font-size:' + t.size + 'px;line-height:' + t.line + 'px;font-weight:' + t.weight + ';' + (t.family === 'mono' ? 'font-family:IBM Plex Mono,monospace;font-variant-numeric:tabular-nums;' : '') + (t.case === 'upper' ? 'letter-spacing:.07em;' : '') }; }),
       space: ['1', '2', '3', '4', '5', '6', '7', '8'].map(function (k) { return { k: k, v: T.space[k] + 'px', style: 'width:12px;height:' + Math.max(2, T.space[k] * 2) + 'px' }; }),
       radii: Object.keys(T.radius).map(function (k) { return { k: k, v: T.radius[k], style: 'border-radius:' + Math.min(T.radius[k], 23) + 'px' }; }),
       elev: ['0', '1', '2', '3'].map(function (k) { return { k: 'Level ' + k, v: T.elevation[k] }; }),
+      tgtRule: T.targets.rule,
+      cues: Object.keys(T.stateCues).map(function (k) { return { k: k, v: T.stateCues[k] }; }),
       dens: Object.keys(dens).map(function (k) { return { k: k, v: String(dens[k]) + 'px' }; }),
       rowH: (st.compact ? 40 : 52) + ' px'
     };

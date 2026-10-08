@@ -128,3 +128,30 @@ toggling panes: the chart height is fixed, and panes take space inside it.
 | T-398.5 | Ideas poll paused while hidden *Codex* | chart page | zero requests while hidden | vitest |
 | T-398.6 | Touch: two-finger pan, long-press crosshair | `lib/chart-interaction.js` | e2e at 390x844 | e2e |
 | T-398.7 | Indicator set per the user's answer to Q1 | chart page | matches the decision | vitest |
+
+## 12. Revision 2 (8 Oct 2026, after `docs/reviews/2026-10/ux-T-398-review.md`)
+
+The canvas (`_tools/chart_pages.py`) now follows the review and the shipped chart v2 wording (`components/chart-v2`):
+
+- **My trade lines come from fills** (`/api/tracker/personal/positions?status=all`, basis FILLS_FIFO_V1, plus the Kite
+  trade journal): MY OPEN AVG with the fill count, MY FIRST ENTRY, a marker per fill (side, quantity, Kite fill time,
+  exits too), MY STOP AT ENTRY and MY STOP NOW, "fills as of hh:mm", "carried · price derived". This replaces the §3
+  row "Tracker positions (`/monitor active[]` summary)". DEMO: the 25200 CE is now 2 lots from 2 fills (avg 118.20,
+  +₹1,742.00 gross = 13.40 x 130); the 56500 PE shows a leg closed today.
+- **Closing auction** on index, F&O-stock (CM_CAS) and underlying views: 15:15-now shaded, 15:15+ candles hollow,
+  FROZEN (not STALE), LAST CONTINUOUS 15:15 vs OFFICIAL CLOSE 15:35 after the close, PDC = official close, and in the
+  premium view "underlying frozen: trigger and invalidation not checkable".
+- **Timeframes** from `RANGE_TIMEFRAMES`, `aria-disabled` with the reason as visible text, "1W (built from daily)",
+  3m/10m/30m footnote.
+- **Forming vs closed**: indicators on closed candles only; legend "last closed 11:40 · 11:40-11:45 forming, not drawn";
+  age from the Kite quote timestamp, amber at 120 s (`ideas.yaml quote_stale_seconds`).
+- **Indicators**: no volume or VWAP on any index series (also an index option's underlying view); VWAP intraday only;
+  the full shipped set (EMA 9/20/50/200, VWAP, Bollinger, Volume, RSI/ATR/ADX panes, All off); Supertrend disabled
+  pending Q1.
+- **Text alternative**: focusable chart, arrow keys step one candle with an `aria-live` OHLCV readout, a "Levels and
+  last 20 candles" table, level prices in the aria label.
+- **Teaching** rebuilt for this page (EMA, VWAP, Supertrend, RSI, ATR, ADX, Bollinger, forming candle, closing auction,
+  official close, open average vs first entry, carried, 1W built from daily, last-price age).
+- Should-fixes taken: phone candles with trade lines and a quote-time age, expiry and "gross, before charges" in the
+  rail, "Stop at entry" wording, open average drawn in a distinct style from PDH/PDL, Fin NIFTY, meta line, visible
+  Refresh, cadence note (60 s intraday, hourly 1D/1W, refetch on return), Q2 default (most recent open trade).

@@ -2,12 +2,12 @@
 import json
 import os
 
-ROOT = os.path.dirname(os.path.abspath(__file__))
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))   # the canvases folder (same as ds_build.ROOT)
 
 TEMPLATE = r'''<!doctype html><html lang="en"><head><meta charset="utf-8"><title>__TITLE__</title><script src="./support.js"></script></head><body><x-dc><helmet><link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500&amp;family=IBM+Plex+Sans:wght@400;500;600;700&amp;display=swap"></link><style>
 body{margin:0;background:#0e1116;color:#e7eaef;font-family:"IBM Plex Sans",system-ui,sans-serif;font-size:13.5px;line-height:1.45}
 *{box-sizing:border-box}
-:root{--s1:#151a21;--s2:#1b212a;--s3:#232a35;--line:#2b3340;--mu:#a9b2bf;--dim:#8f99a8;--crit:#ff8a80;--act:#f2b544;--dec:#86c5ff;--ok:#7fd8b4}
+:root{--s1:#151a21;--s2:#1b212a;--s3:#232a35;--line:#2b3340;--mu:#a9b2bf;--dim:#8f99a8;--crit:#ff8a80;--act:#f2b544;--dec:#c9b3ff;--ok:#7fd8b4}
 button{font:inherit}
 button:focus-visible{outline:2px solid #f6f0a0;outline-offset:2px}
 .wrap{max-width:1440px;margin:0 auto;padding:18px 16px 26px}
@@ -22,9 +22,9 @@ h2{font-size:13px;letter-spacing:.07em;color:var(--dim);text-transform:uppercase
 .pat dl{margin:0;display:grid;gap:4px}
 .pat dt{font-size:11px;letter-spacing:.06em;color:var(--dim);text-transform:uppercase}
 .pat dd{margin:0 0 4px;color:#d5dde8;font-size:12.5px}
-.chip{font-size:10.5px;font-weight:700;letter-spacing:.05em;border-radius:4px;padding:1px 6px}
-.t-crit{color:var(--crit);background:#3b1c1e}.t-act{color:var(--act);background:#33290f}.t-dec{color:var(--dec);background:#142738}
-.why{background:transparent;border:1px solid #3a4352;color:var(--mu);border-radius:999px;font-size:11px;padding:0 8px;min-height:22px;margin-left:6px}
+.chip{font-size:11px;font-weight:700;letter-spacing:.05em;border-radius:4px;padding:1px 6px}
+.t-crit{color:var(--crit);background:#3b1c1e}.t-act{color:var(--act);background:#33290f}.t-dec{color:var(--dec);background:#241a3a}
+.why{background:transparent;border:1px solid #3a4352;color:var(--mu);border-radius:999px;font-size:11.5px;padding:0 9px;min-height:24px;min-width:24px;margin-left:6px}
 .whytext{margin:8px 0 0;font-size:12.5px;color:#d9e2ee;background:#17212c;border:1px solid #2c3e52;border-radius:6px;padding:7px 10px}
 .term{border-bottom:1px dotted #8fa3bf}
 .pop{margin-top:8px;background:#18202b;border:1px solid #34506c;border-radius:8px;padding:8px 10px;font-size:12.5px}
@@ -67,10 +67,10 @@ td.src{font-family:"IBM Plex Mono",monospace;font-size:11.5px;color:var(--mu)}
       <dl><dt>Where</dt><dd>A dotted underline on a term the first time it appears in a view; the full list is in the ? menu.</dd><dt>Rule</dt><dd>Two sentences plus "In MarketMind" and an example with the page's own numbers. Never a wall of text.</dd></dl></div>
     <div class="pat"><h3>3 · First-run tour</h3>
       <div class="mock"><div class="tourmark"><b>Tour 1 of {{tourCount}}</b> {{tour0}}</div></div>
-      <dl><dt>When</dt><dd>Offered once per page version, outside market hours; during the session it waits as a chip ("Take the tour after the close"). Replay from the ? menu.</dd><dt>Rule</dt><dd>Non-modal, 4-6 steps, Skip on every step, never starts by itself during the session (09:15 to the F&O close 15:40).</dd></dl></div>
+      <dl><dt>When</dt><dd>Offered once per page version, outside market hours; during the session it waits as a chip ("Take the tour after the close"). Replay from the ? menu.</dd><dt>Rule</dt><dd>Non-modal, 4-6 steps, Skip on every step, never starts by itself on a trading day from the 09:00 pre-open to the F&O close 15:40.</dd></dl></div>
     <div class="pat"><h3>4 · Learn mode</h3>
       <div class="mock"><span class="chip t-dec">Learn mode ON</span><p class="learnline">{{learn0}}</p></div>
-      <dl><dt>ON</dt><dd>Adds one explanation line per section, the "Look at" coach and the glossary chips.</dd><dt>OFF (compact)</dt><dd>Lines hidden; why-buttons and glossary stay on hover / focus. At 09:15 with Learn ON, a one-line offer to switch; never automatic, never a modal.</dd></dl></div>
+      <dl><dt>ON</dt><dd>Adds one explanation line per section, the "Look at" coach and the glossary chips.</dd><dt>OFF</dt><dd>Lines hidden; why-buttons and glossary stay on hover / focus. At 09:15 with Learn ON, a one-line offer to switch; never automatic, never a modal.</dd></dl></div>
     <div class="pat"><h3>5 · After the close: what happened, what to learn</h3>
       <div class="mock review"><sc-for list="{{review}}" as="r" hint-placeholder-count="5"><div><span>{{r.k}}</span><span class="{{r.cls}}">{{r.v}}</span></div></sc-for></div>
       <dl><dt>Rule</dt><dd>Only checks the product can measure from your own fills and rules. The "to learn" line names the broken rule; no generic tips, no advice.</dd></dl></div>
@@ -82,7 +82,7 @@ td.src{font-family:"IBM Plex Mono",monospace;font-size:11.5px;color:var(--mu)}
     <div class="pat"><h3>{{cmp.title}} <span class="chip t-dec">{{modeWord}}</span></h3>
       <div class="mock"><sc-for list="{{cmp.rows}}" as="r" hint-placeholder-count="3"><div class="review"><div><span>{{r.k}}</span><span>{{r.v}}</span></div></div></sc-for>
       <sc-if value="{{isOn}}" hint-placeholder-val="{{true}}"><p class="learnline">{{cmp.learn}}</p><p class="mu" style="margin:6px 0 0;font-size:12px">Look at: {{cmp.look}}</p></sc-if>
-      <sc-if value="{{isOff}}" hint-placeholder-val="{{false}}"><p class="mu" style="margin:6px 0 0;font-size:12px">Compact: explanation lines hidden. "why?" and the glossary still open on hover or focus.</p></sc-if></div></div>
+      <sc-if value="{{isOff}}" hint-placeholder-val="{{false}}"><p class="mu" style="margin:6px 0 0;font-size:12px">Learn OFF: explanation lines hidden. "why?" and the glossary still open on click or focus. (Density, Comfort or Compact, is a separate switch and never changes content.)</p></sc-if></div></div>
     <div class="pat"><h3>What never changes with Learn mode</h3>
       <dl><dt>Speed</dt><dd>No extra network call per click; content is one cached file. No popover opens by itself; nothing blocks a click.</dd>
       <dt>Layout</dt><dd>Learn lines are reserved under each section header, so turning Learn on or off never moves a row or a button.</dd>
@@ -110,7 +110,7 @@ td.src{font-family:"IBM Plex Mono",monospace;font-size:11.5px;color:var(--mu)}
       why: D.why, gl0: D.gl0, tourCount: String(D.tour.length), tour0: D.tour[0][1], learn0: D.cmp.learn,
       review: D.review.map(function (r) { return { k: r[0], v: r[1], cls: r[2] || '' }; }),
       cmp: { title: D.cmp.title, learn: D.cmp.learn, look: D.cmp.look, rows: D.cmp.rows.map(function (r) { return { k: r[0], v: r[1] }; }) },
-      isOn: this.state.on, isOff: !this.state.on, modeWord: this.state.on ? 'Learn ON' : 'Compact',
+      isOn: this.state.on, isOff: !this.state.on, modeWord: this.state.on ? 'Learn ON' : 'Learn OFF',
       onP: this.state.on ? 'true' : 'false', offP: this.state.on ? 'false' : 'true',
       setOn: function () { self.setState({ on: true }); }, setOff: function () { self.setState({ on: false }); },
       glossary: D.glossary.map(function (g) { return { term: g[0], plain: g[1], product: g[2], source: g[3] }; }),
@@ -121,12 +121,12 @@ td.src{font-family:"IBM Plex Mono",monospace;font-size:11.5px;color:var(--mu)}
 '''
 
 COMMON_GLOSSARY = [
-    ['Trade R and account R', 'Trade R = result divided by this trade\'s own planned risk. Account R = rupees divided by your 1R.', 'Outcomes use trade R (needs a stop at entry; never guessed). Sizing and open risk use account R: 1R = your risk percent of Kite start-of-day cash (T-400).', 'T-353; risk_budget.yaml'],
+    ['Trade R and account R', 'Trade R = result divided by this trade\'s own planned risk. Account R = rupees divided by your 1R.', 'Outcomes use trade R (needs a stop at entry; never guessed). Sizing and the daily budget use account R: 1R = your risk percent of the day\'s base, frozen for the day (T-400).', 'T-353; risk_budget.yaml'],
     ['Stop and trail', 'The stop is where the plan says the trade is wrong. A trail moves the stop towards profit after a target.', 'Only the rule stop and its trail. Never tightened to fit a budget; the budget changes the lot count.', 'R-083; ideas.yaml exits.trailing'],
     ['Approval vs acknowledge', 'Approve = your recorded decision on an idea. Acknowledge = "I have seen this alert".', 'Neither places an order. Acknowledging stops the sound and banner; the state stays.', 'T-283; alerts.yaml'],
     ['SHADOW mode', 'Signals are recorded and analysed; nothing is sent to Telegram, nothing is traded.', 'The default; cannot be changed from a page.', 'CLAUDE.md safe defaults; risk.yaml'],
     ['UNAVAILABLE / fail-closed', 'A check that could not run. Fail-closed means it counts as not passed.', 'Alert-quality gates never show PASS with an UNAVAILABLE check; approve needs a written reason, or is impossible if BLOCKED.', 'D-006; risk_gate.py'],
-    ['1R and the capital cap', '1R is the rupee risk of one standard trade, a percent of capital. The cap limits the premium in one trade.', '1R = your risk percent of Kite start-of-day cash, frozen for the day; daily budget = N x 1R counting realised loss and open risk (T-400). Information only (D-006).', 'risk_budget.yaml; D-006'],
+    ['1R and the capital cap', '1R is the rupee risk of one standard trade, a percent of capital. The cap limits the premium in one trade.', '1R = your risk percent of the day\'s base: the lower of Kite opening balance minus collateral (whether the opening balance includes collateral is UNVERIFIED) and your capital cap, frozen for the day. Daily budget used = realised net loss + loss if every stop fills, from entry, charges included; UNAVAILABLE while any open leg has no stop (T-400 review M1, M3, M8). Information only (D-006).', 'risk_budget.yaml; D-006'],
 ]
 
 PAGES = {

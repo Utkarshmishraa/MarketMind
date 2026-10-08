@@ -1,11 +1,11 @@
 <!doctype html><html lang="en"><head><meta charset="utf-8"><title>App shell</title><script src="./support.js"></script></head><body><x-dc><helmet><link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500;600&amp;family=IBM+Plex+Sans:wght@400;500;600;700&amp;display=swap"></link><style>
 body{margin:0;background:var(--bg);color:var(--tx);font-family:"IBM Plex Sans",system-ui,sans-serif;font-size:14px;line-height:1.42}
 *{box-sizing:border-box}
-:root{--bg:#0e1116;--s1:#151a21;--s2:#1b212a;--s3:#232a35;--plot:#12161c;--line:#2b3340;--line2:#3a4352;--tx:#e7eaef;--mu:#a9b2bf;--dim:#8f99a8;--focus:#f6f0a0;--pri:#1f4f7a;--priL:#2f6da3;--onpri:#fff;--up:#79b8ff;--down:#f0883e;--crit:#ff8a80;--critBg:#3b1c1e;--critL:#7a3236;--act:#f2b544;--actBg:#33290f;--actL:#5f4a1e;--dec:#86c5ff;--decBg:#142738;--decL:#2d4f70;--info:#9aa9bd;--infoBg:#1e2530;--ok:#7fd8b4;--okBg:#13302a;--learn:#bfe9d8;--learnBg:#132620;--learnL:#23463b;--demo:#f2d16b;--onDemo:#1a1300;--tA:#2d2611;--tB:#241f0e;--tT:#f7e3a3}
-.light{--bg:#f6f7f9;--s1:#ffffff;--s2:#f0f2f5;--s3:#e6e9ee;--plot:#fbfcfd;--line:#d5dae1;--line2:#b8c0cb;--tx:#161b22;--mu:#4a5462;--dim:#5f6977;--focus:#1f5f99;--pri:#1f5f99;--priL:#174a78;--up:#1f5f99;--down:#b0520f;--crit:#b3261e;--critBg:#fde8e6;--critL:#e6a29c;--act:#8a5a00;--actBg:#fdf1d8;--actL:#e3c27a;--dec:#1f5f99;--decBg:#e3effa;--decL:#9cc3e6;--info:#4c5b70;--infoBg:#eef1f5;--ok:#1d6b4f;--okBg:#e0f3ea;--learn:#17543f;--learnBg:#e4f4ec;--learnL:#a8d8c2;--tA:#fbf0cc;--tB:#f6e7b4;--tT:#5c4300;background:var(--bg);color:var(--tx)}
+:root{--bg:#0e1116;--s1:#151a21;--s2:#1b212a;--s3:#232a35;--plot:#12161c;--line:#2b3340;--line2:#6e7887;--tx:#e7eaef;--mu:#a9b2bf;--dim:#8f99a8;--focus:#f6f0a0;--pri:#1f4f7a;--priL:#2f6da3;--onpri:#fff;--up:#79b8ff;--down:#f0883e;--crit:#ff8a80;--critBg:#3b1c1e;--critL:#7a3236;--act:#f2b544;--actBg:#33290f;--actL:#5f4a1e;--dec:#c9b3ff;--decBg:#241a3a;--decL:#8a74c9;--sel:#e7eaef;--dis:#8f99a8;--info:#9aa9bd;--infoBg:#1e2530;--ok:#7fd8b4;--okBg:#13302a;--learn:#bfe9d8;--learnBg:#132620;--learnL:#23463b;--demo:#f2d16b;--onDemo:#1a1300;--tA:#2d2611;--tB:#241f0e;--tT:#f7e3a3}
+.light{--bg:#f6f7f9;--s1:#ffffff;--s2:#f0f2f5;--s3:#e6e9ee;--plot:#fbfcfd;--line:#d5dae1;--line2:#7d8795;--tx:#161b22;--mu:#4a5462;--dim:#5f6977;--focus:#161b22;--pri:#1f5f99;--priL:#174a78;--up:#1f5f99;--down:#944308;--crit:#b3261e;--critBg:#fde8e6;--critL:#e6a29c;--act:#8a5a00;--actBg:#fdf1d8;--actL:#e3c27a;--dec:#5b34a3;--decBg:#ece6fa;--decL:#8a74c9;--sel:#161b22;--dis:#5f6977;--info:#4c5b70;--infoBg:#eef1f5;--ok:#1d6b4f;--okBg:#e0f3ea;--learn:#17543f;--learnBg:#e4f4ec;--learnL:#a8d8c2;--tA:#fbf0cc;--tB:#f6e7b4;--tT:#5c4300;background:var(--bg);color:var(--tx)}
 .num,.mono{font-family:"IBM Plex Mono",ui-monospace,monospace;font-variant-numeric:tabular-nums}
 button,a,input,select,textarea{font:inherit;color:inherit}
-button:focus-visible,a:focus-visible,input:focus-visible,select:focus-visible,[tabindex]:focus-visible{outline:2px solid var(--focus);outline-offset:2px}
+button:focus-visible,a:focus-visible,input:focus-visible,select:focus-visible,textarea:focus-visible,summary:focus-visible,[tabindex]:focus-visible{outline:2px solid var(--focus);outline-offset:2px}
 .sr{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap}
 .up{color:var(--up)}.down{color:var(--down)}.flat{color:var(--mu)}.c-crit{color:var(--crit)}.c-act{color:var(--act)}.c-ok{color:var(--ok)}.c-dec{color:var(--dec)}.c-mu{color:var(--mu)}.c-dim{color:var(--dim)}
 .page{max-width:1880px;margin:0 auto;padding:10px 16px 18px}
@@ -14,12 +14,14 @@ button:focus-visible,a:focus-visible,input:focus-visible,select:focus-visible,[t
 .pill{display:inline-flex;align-items:center;gap:6px;border:1px solid var(--line);border-radius:999px;padding:2px 10px;font-size:12px;color:var(--mu);background:var(--s2);white-space:nowrap}
 .pill .dot{width:7px;height:7px;border-radius:50%;background:var(--ok)}
 .pill .dot.stale{background:var(--act)}.pill .dot.bad{background:var(--crit)}
-.pill-btn{cursor:pointer}.pill-btn:hover{color:var(--tx);background:var(--s3)}
-.pill.demo{color:var(--onDemo);background:var(--demo);border-color:var(--demo);font-weight:700;letter-spacing:.04em}
+.pill-btn{cursor:pointer;min-height:32px;border-color:var(--line2);color:var(--tx)}.pill-btn:hover{color:var(--tx);background:var(--s3)}
+.pill.demo{color:var(--onDemo);background:var(--demo);border-color:var(--onDemo);font-weight:700;letter-spacing:.04em}
 .pill.ro{color:var(--dec);border-color:var(--decL)}
 .learnbtn[aria-pressed="true"]{background:var(--learnBg);border-color:var(--learnL);color:var(--learn)}
 .seg{display:inline-flex;border:1px solid var(--line);border-radius:6px;overflow:hidden;flex-wrap:wrap}
-.seg button{background:var(--s2);color:var(--mu);border:0;padding:5px 11px;cursor:pointer;font-size:12.5px;min-height:30px}
+.seg{border-color:var(--line2)}
+.seg button{background:var(--s2);color:var(--mu);border:0;padding:5px 11px;cursor:pointer;font-size:12.5px;min-height:32px}
+.seg button[aria-pressed="true"]::before,.chip[aria-pressed="true"]::before{content:"\2713\00a0";}
 .seg button[aria-pressed="true"]{background:var(--s3);color:var(--tx);font-weight:600}
 .btn{display:inline-flex;align-items:center;gap:6px;border:1px solid var(--line);background:var(--s2);color:var(--tx);border-radius:6px;padding:6px 12px;cursor:pointer;text-decoration:none;font-size:13px;min-height:32px}
 .btn:hover{background:var(--s3)}
@@ -27,9 +29,9 @@ button:focus-visible,a:focus-visible,input:focus-visible,select:focus-visible,[t
 .btn-pri{background:var(--pri);border-color:var(--priL);color:var(--onpri)}
 .btn-neg{background:transparent;border-color:var(--critL);color:var(--crit)}
 .btn-crit{background:var(--critBg);border-color:var(--critL);color:var(--crit)}
-.btn-off{opacity:.8;cursor:not-allowed;border-style:dashed;color:var(--mu)}
+.btn-off{cursor:not-allowed;border-style:dashed;border-color:var(--line2);color:var(--dis)}
 .btn-ghost{background:transparent}
-.tag{font-size:10.5px;letter-spacing:.05em;font-weight:700;border-radius:4px;padding:1px 6px;white-space:nowrap;display:inline-block}
+.tag{font-size:11px;letter-spacing:.05em;font-weight:700;border-radius:4px;padding:1px 6px;white-space:nowrap;display:inline-block}
 .t-crit{color:var(--crit);background:var(--critBg)}.t-act{color:var(--act);background:var(--actBg)}.t-dec{color:var(--dec);background:var(--decBg)}.t-info{color:var(--info);background:var(--infoBg)}.t-ok{color:var(--ok);background:var(--okBg)}.t-mute{color:var(--dim);background:var(--s2)}.t-demo{color:var(--onDemo);background:var(--demo)}
 .t-out{border:1px solid currentColor;background:transparent}
 .g{display:inline-block;width:10px;height:10px;flex:none}
@@ -40,7 +42,7 @@ button:focus-visible,a:focus-visible,input:focus-visible,select:focus-visible,[t
 .g-none{border:1px dashed var(--line2);border-radius:50%}
 .g-acked{border:2px solid var(--dim);border-radius:2px}
 .chips{display:flex;flex-wrap:wrap;gap:6px}
-.chip{border:1px solid var(--line);background:var(--s2);color:var(--mu);border-radius:999px;padding:3px 10px;font-size:12px;cursor:pointer;display:inline-flex;gap:6px;align-items:center}
+.chip{min-height:32px;border:1px solid var(--line2);background:var(--s2);color:var(--mu);border-radius:999px;padding:3px 10px;font-size:12px;cursor:pointer;display:inline-flex;gap:6px;align-items:center}
 .chip[aria-pressed="true"]{background:var(--s3);color:var(--tx);border-color:var(--line2);font-weight:600}
 .card{background:var(--s1);border:1px solid var(--line);border-radius:8px;padding:10px 12px;min-width:0}
 .card.inset{background:var(--s2)}
@@ -61,10 +63,11 @@ button:focus-visible,a:focus-visible,input:focus-visible,select:focus-visible,[t
 .tbl th{font-size:11px;color:var(--dim);font-weight:600;letter-spacing:.04em;border-top:0;background:var(--s2)}
 .tbl td.n,.tbl th.n{text-align:right;font-family:"IBM Plex Mono",monospace;font-variant-numeric:tabular-nums;white-space:nowrap}
 .tbl tr.sel td{background:var(--s3)}
+.tbl tr.sel td:first-child{box-shadow:inset 3px 0 0 var(--sel)}
 .wrapx{overflow-x:auto}
 .row{display:grid;grid-template-columns:14px minmax(0,1fr) auto;gap:8px;align-items:center;width:100%;text-align:left;background:transparent;border:0;border-top:1px solid var(--line);color:var(--tx);padding:7px 12px;cursor:pointer;min-height:52px}
 .row:hover{background:var(--s2)}
-.row.is-sel{background:var(--s3);box-shadow:inset 0 0 0 1px var(--decL)}
+.row.is-sel{background:var(--s3);box-shadow:inset 0 0 0 2px var(--sel)}
 .r-main{min-width:0;display:flex;flex-direction:column}
 .r-name{font-weight:600;font-size:13.5px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .r-sub{font-size:12px;color:var(--mu);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
@@ -84,7 +87,7 @@ button:focus-visible,a:focus-visible,input:focus-visible,select:focus-visible,[t
 .banner.info{background:var(--decBg);border-color:var(--decL);color:var(--dec)}
 .banner.test,.hatch{background:repeating-linear-gradient(135deg,var(--tA) 0 10px,var(--tB) 10px 20px);border-color:var(--actL);color:var(--tT)}
 .banner strong{letter-spacing:.04em}
-.why{background:transparent;border:1px solid var(--line2);color:var(--mu);border-radius:999px;font-size:11px;padding:0 8px;min-height:22px;cursor:pointer;flex:none;text-transform:none;letter-spacing:0;font-weight:400}
+.why{background:transparent;border:1px solid var(--line2);color:var(--mu);border-radius:999px;font-size:11.5px;padding:0 9px;min-height:24px;min-width:24px;cursor:pointer;flex:none;text-transform:none;letter-spacing:0;font-weight:400}
 .why:hover,.why[aria-expanded="true"]{color:var(--tx)}
 .whytext{margin:8px 0 0;font-size:12.5px;color:var(--tx);background:var(--decBg);border:1px solid var(--decL);border-radius:6px;padding:7px 10px}
 .learnline{margin:6px 0 0;font-size:12.5px;color:var(--learn);background:var(--learnBg);border:1px solid var(--learnL);border-radius:6px;padding:6px 10px}
@@ -120,103 +123,161 @@ kbd{font-family:"IBM Plex Mono",monospace;font-size:11px;border:1px solid var(--
 .plist{padding:6px 16px 16px;display:flex;flex-direction:column;gap:8px}
 .pcard{display:block;width:100%;text-align:left;background:var(--s1);border:1px solid var(--line);border-radius:10px;padding:10px 12px;min-height:44px;cursor:pointer;color:var(--tx)}
 .pfoot{margin-top:auto;padding:10px 16px;color:var(--dim);font-size:12px;border-top:1px solid var(--line)}
+input,select,textarea{border:1px solid var(--line2)}
+/* v1.1 additive (T-393 review 8 Oct): status vocabulary, state cues, targets. Nothing above changed meaning. */
+.t-neutral{color:var(--mu);background:transparent;border:1px solid var(--line2)}
+.t-adv{color:var(--mu);background:transparent;border:1px solid var(--line2)}
+.t-enf{color:var(--ok);background:var(--okBg)}
+.t-never{color:var(--crit);background:transparent;border:1px solid currentColor}
+.t-notenf{color:var(--act);background:var(--actBg)}
+.t-local{color:var(--ok);background:var(--okBg)}
+.t-cloud{color:var(--act);background:var(--actBg)}
+.t-hatch{color:var(--tT);background:repeating-linear-gradient(135deg,var(--tA) 0 6px,var(--tB) 6px 12px);border:1px solid var(--actL)}
+.phase{display:inline-flex;align-items:center;gap:6px;border:1px solid var(--line2);border-radius:999px;padding:2px 10px;font-size:12px;font-weight:600;letter-spacing:.03em;white-space:nowrap;min-height:24px}
+.phase.p-pre{color:var(--dec);background:var(--decBg);border-color:var(--decL)}.phase.p-open{color:var(--act);background:var(--actBg);border-color:var(--actL)}
+.phase.p-cont{color:var(--ok);background:var(--okBg);border-color:var(--ok)}.phase.p-auct{color:var(--act);background:var(--actBg);border-color:var(--act)}
+.phase.p-closed{color:var(--info);background:var(--infoBg)}.phase.p-unv{color:var(--crit);background:var(--critBg);border-color:var(--critL)}
+.offwhy{font-size:12px;color:var(--mu)}
+.zero{color:var(--mu)}
+.btn-off{border-color:var(--line2)}
+.chip[aria-pressed="true"],.seg button[aria-pressed="true"]{box-shadow:inset 0 -2px 0 var(--sel)}
+.tbl tr.sel td{box-shadow:inset 0 2px 0 var(--sel),inset 0 -2px 0 var(--sel)}
+.tbl tr.sel td:first-child{box-shadow:inset 3px 0 0 var(--sel),inset 0 2px 0 var(--sel),inset 0 -2px 0 var(--sel)}
+.skip{position:absolute;left:8px;top:-60px;z-index:60;background:var(--s1);color:var(--tx);border:2px solid var(--focus);border-radius:6px;padding:8px 12px;text-decoration:none}
+.skip:focus,.skip.shown{top:8px}
+.tgt44{min-height:44px;min-width:44px}
+@media (pointer:coarse){button,.btn,.chip,.pill-btn,.why,.seg button,a.btn,.nl,.skip{min-height:44px}}
 @media (max-width:1100px){.grid3{grid-template-columns:repeat(2,minmax(0,1fr))}}
 @media (max-width:780px){.split,.grid2,.grid3{grid-template-columns:minmax(0,1fr)}}
 
 .hdr{position:sticky;top:0;z-index:10;background:var(--bg)}
-.nav{display:flex;align-items:center;gap:4px 10px;flex-wrap:wrap;background:var(--s1);border:1px solid var(--line);border-radius:8px 8px 0 0;padding:6px 10px}
+.nav{display:flex;align-items:center;gap:4px 10px;flex-wrap:wrap;background:var(--s1);border:1px solid var(--line);border-radius:8px 8px 0 0;padding:6px 10px;position:relative}
 .brand{font-weight:700;letter-spacing:.02em;margin-right:8px;display:flex;align-items:center;gap:8px}
 .brand i{display:inline-block;width:18px;height:18px;border-radius:4px;background:var(--pri)}
-.nl{background:transparent;border:0;color:var(--mu);padding:6px 10px;border-radius:6px;cursor:pointer;font-size:13.5px;min-height:32px;position:relative}
+.nl{background:transparent;border:1px solid transparent;color:var(--mu);padding:6px 10px;border-radius:6px;cursor:pointer;font-size:13.5px;min-height:32px;position:relative}
 .nl:hover{color:var(--tx);background:var(--s2)}
-.nl[aria-current="page"]{color:var(--tx);background:var(--s3);font-weight:600}
+.nl[aria-current="page"]{color:var(--tx);background:var(--s3);font-weight:600;box-shadow:inset 0 -2px 0 var(--sel)}
 .nl .badge{position:absolute;top:2px;right:2px}
-.grp{display:flex;gap:2px;padding-right:8px;margin-right:4px;border-right:1px solid var(--line)}
-.grp:last-of-type{border-right:0}
-.menu{position:absolute;top:44px;right:120px;z-index:30;background:var(--s1);border:1px solid var(--line2);border-radius:8px;padding:6px;min-width:260px;box-shadow:0 6px 18px rgba(0,0,0,.35)}
-.menu .lbl{font-size:11px;letter-spacing:.07em;color:var(--dim);text-transform:uppercase;padding:6px 8px 2px}
-.menu button{display:block;width:100%;text-align:left;background:transparent;border:0;color:var(--tx);padding:7px 10px;border-radius:6px;cursor:pointer;font-size:13.5px}
-.menu button:hover{background:var(--s2)}
-.menu small{color:var(--dim)}
-.sbar{display:flex;flex-wrap:wrap;align-items:center;gap:6px 10px;background:var(--s1);border:1px solid var(--line);border-top:0;border-radius:0 0 8px 8px;padding:6px 10px}
+.grp{display:flex;align-items:center;gap:2px;padding-right:8px;margin-right:4px;border-right:1px solid var(--line)}
+.grp .gl{font-size:11px;letter-spacing:.06em;color:var(--dim);text-transform:uppercase;margin-right:4px}
+.more{position:absolute;top:48px;left:760px;z-index:30;background:var(--s1);border:1px solid var(--line2);border-radius:8px;padding:8px 10px;min-width:300px;box-shadow:0 6px 18px rgba(0,0,0,.35)}
+.more h2{font-size:11px;letter-spacing:.07em;color:var(--dim);text-transform:uppercase;margin:6px 0 2px;font-weight:600}
+.more ul{list-style:none;margin:0;padding:0}
+.more a{display:flex;align-items:center;min-height:32px;padding:4px 8px;border-radius:6px;color:var(--tx);text-decoration:none;font-size:13.5px}
+.more a:hover{background:var(--s2)}
+.more small{color:var(--dim);margin-left:6px}
+.sbar{display:flex;flex-wrap:wrap;align-items:center;gap:6px 8px;background:var(--s1);border:1px solid var(--line);border-top:0;border-radius:0 0 8px 8px;padding:6px 10px}
 .pname{font-weight:700;font-size:15px;margin-right:6px}
-.body{margin-top:10px;min-height:380px}
+.clock{font-family:"IBM Plex Mono",monospace;font-variant-numeric:tabular-nums;font-size:13px}
+.ctl{display:inline-flex;align-items:center;gap:6px;border:1px solid var(--line2);border-radius:6px;background:var(--s3);color:var(--tx);padding:3px 11px;font-size:12.5px;min-height:32px;cursor:pointer;box-shadow:0 1px 0 rgba(0,0,0,.25)}
+.ctl[aria-pressed="true"]{background:var(--learnBg);border-color:var(--learnL);color:var(--learn)}
+.pill.p-act{color:var(--act);background:var(--actBg);border-color:var(--actL)}
+.pill.p-crit{color:var(--crit);background:var(--critBg);border-color:var(--critL)}
+.pill.p-ok{color:var(--ok);background:var(--okBg)}
+a.pill{text-decoration:none;min-height:24px}
+.preview{display:flex;flex-wrap:wrap;gap:6px 10px;align-items:center;margin-top:8px;border:1px dashed var(--line2);border-radius:8px;padding:6px 10px;font-size:12px;color:var(--dim)}
+.preview .seg button{font-size:12px}
+.body{margin-top:10px;min-height:300px}
 .ph{border:1px dashed var(--line2);border-radius:8px;padding:16px;color:var(--mu)}
 .ph h2{margin:0 0 6px;color:var(--tx);font-size:16px}
 .palette{position:fixed;top:12vh;left:50%;transform:translateX(-50%);width:min(620px,92vw);z-index:50;background:var(--s1);border:1px solid var(--line2);border-radius:10px;box-shadow:0 16px 48px rgba(0,0,0,.55);padding:10px}
 .palette .q{display:flex;gap:8px;align-items:center;border:1px solid var(--line2);border-radius:6px;padding:8px 10px;background:var(--s2)}
 .palette .q span{color:var(--dim)}
 .palette ul{list-style:none;margin:8px 0 0;padding:0;display:grid;gap:2px}
-.palette li button{display:grid;grid-template-columns:110px minmax(0,1fr) auto;gap:10px;width:100%;text-align:left;background:transparent;border:0;color:var(--tx);padding:7px 10px;border-radius:6px;cursor:pointer}
-.palette li button:hover,.palette li button[aria-selected="true"]{background:var(--s3)}
+.palette li button{display:grid;grid-template-columns:110px minmax(0,1fr) auto;gap:10px;width:100%;text-align:left;background:transparent;border:0;color:var(--tx);padding:7px 10px;border-radius:6px;cursor:pointer;min-height:32px}
+.palette li button:hover,.palette li button[aria-selected="true"]{background:var(--s3);box-shadow:inset 0 0 0 2px var(--sel)}
 .palette .kind{font-size:11px;letter-spacing:.06em;color:var(--dim);text-transform:uppercase}
 .scrim{position:fixed;inset:0;background:rgba(0,0,0,.45);z-index:45}
 </style></helmet>
 <div class="page" style="position:relative">
+  <a href="#shell-content" class="{{skipCls}}">Skip to content</a>
   <div class="hdr">
     <nav class="nav" aria-label="Primary">
       <span class="brand"><i aria-hidden="true"></i>MarketMind</span>
-      <sc-for list="{{groups}}" as="g" hint-placeholder-count="3"><div class="grp" role="group" aria-label="{{g.label}}"><sc-for list="{{g.items}}" as="it" hint-placeholder-count="3"><button type="button" class="nl" aria-current="{{it.cur}}" onClick="{{it.go}}">{{it.label}}<sc-if value="{{it.hasBadge}}" hint-placeholder-val="{{false}}"><span class="badge g g-crit" aria-label="critical alert"></span></sc-if></button></sc-for></div></sc-for>
-      <button type="button" class="nl" aria-haspopup="true" aria-expanded="{{moreP}}" onClick="{{toggleMore}}">More ▾</button>
+      <sc-for list="{{groups}}" as="g" hint-placeholder-count="2"><div class="grp" role="group" aria-label="{{g.label}}"><span class="gl" aria-hidden="true">{{g.label}}</span><sc-for list="{{g.items}}" as="it" hint-placeholder-count="3"><button type="button" class="nl" aria-current="{{it.cur}}" onClick="{{it.go}}">{{it.label}}<sc-if value="{{it.hasBadge}}" hint-placeholder-val="{{false}}"><span class="badge g g-crit" aria-label="critical alert"></span></sc-if></button></sc-for></div></sc-for>
+      <button type="button" class="nl" aria-expanded="{{moreP}}" aria-controls="shell-more" onClick="{{toggleMore}}">More &#9662;</button>
       <div class="spacer"></div>
-      <button type="button" class="pill pill-btn" onClick="{{openPalette}}" aria-keyshortcuts="Control+K">Go to or find… <kbd>Ctrl K</kbd></button>
-      <sc-if value="{{lan}}" hint-placeholder-val="{{false}}"><button type="button" class="nl">Log out</button></sc-if>
+      <button type="button" class="ctl" onClick="{{openPalette}}" aria-keyshortcuts="Control+K">Go to or find… <kbd>Ctrl K</kbd></button>
+      <sc-if value="{{remote}}" hint-placeholder-val="{{false}}"><button type="button" class="ctl">Log out</button></sc-if>
+      <sc-if value="{{moreOpen}}" hint-placeholder-val="{{false}}">
+        <div class="more" id="shell-more">
+          <sc-for list="{{more}}" as="sec" hint-placeholder-count="3"><h2>{{sec.label}}</h2><ul><sc-for list="{{sec.items}}" as="m" hint-placeholder-count="4"><li><a href="#" onClick="{{m.go}}">{{m.label}}<small>{{m.note}}</small></a></li></sc-for></ul></sc-for>
+          <p class="note">A disclosure (button + links), not a menu: Tab moves through the links, Esc closes and returns focus to More. * this PC only. MarketMind never places orders.</p>
+        </div>
+      </sc-if>
     </nav>
-    <sc-if value="{{moreOpen}}" hint-placeholder-val="{{false}}">
-      <div class="menu" role="menu" aria-label="More">
-        <sc-for list="{{more}}" as="m" hint-placeholder-count="6"><sc-if value="{{m.isLbl}}" hint-placeholder-val="{{false}}"><div class="lbl">{{m.label}}</div></sc-if><sc-if value="{{m.isItem}}" hint-placeholder-val="{{true}}"><button type="button" role="menuitem" onClick="{{m.go}}">{{m.label}} <small>{{m.note}}</small></button></sc-if></sc-for>
-        <div class="note" style="padding:6px 8px">Read-only · MarketMind never places orders</div>
-      </div>
-    </sc-if>
     <div class="sbar" role="region" aria-label="Status">
       <span class="pname">{{pageName}}</span>
-      <span class="pill">{{phase}}</span>
-      <span class="pill num">11:42:07 IST · Wed 7 Oct</span>
-      <span class="pill"><span class="dot"></span>Kite logged in · quotes 3 s</span>
-      <span class="pill">SHADOW · forwarding OFF · no orders</span>
-      <sc-if value="{{lan}}" hint-placeholder-val="{{false}}"><span class="pill ro">Read-only (LAN) · this device does not sound</span></sc-if>
+      <span class="{{phaseCls}}">{{phaseLine}}</span><sc-if value="{{hasCountdown}}" hint-placeholder-val="{{true}}"><span class="c-dim" style="font-size:12px">{{countdown}}</span></sc-if><button type="button" class="why" aria-expanded="false">why?</button>
+      <sc-if value="{{hasChecks}}" hint-placeholder-val="{{false}}"><a class="pill p-crit" href="#session" onClick="{{goSession}}">{{checks}} &#8594; Session and checks</a></sc-if>
+      <span class="clock">{{clock}} <span class="c-dim">IST · {{day}}</span></span>
+      <span class="{{kiteCls}}"><span class="{{kiteDot}}"></span>{{kite}}</span><button type="button" class="why" aria-expanded="false">why?</button>
+      <sc-if value="{{remoteData}}" hint-placeholder-val="{{false}}"><span class="pill p-act">Data: REMOTE Insight (Fyers-backed reference) · not Kite</span><button type="button" class="why" aria-expanded="false">why?</button></sc-if>
+      <span class="pill">SHADOW · forwarding OFF · no orders</span><button type="button" class="why" aria-expanded="false">why?</button>
+      <sc-if value="{{readOnly}}" hint-placeholder-val="{{false}}"><span class="pill ro">Read-only (LAN) · this device does not sound</span></sc-if>
       <div class="spacer"></div>
-      <button type="button" class="pill pill-btn learnbtn" aria-pressed="{{learnP}}" onClick="{{toggleLearn}}">Learn {{learnWord}}</button>
-      <button type="button" class="pill pill-btn">Tour</button>
-      <button type="button" class="pill pill-btn" aria-label="Refresh this page's data (read-only)">Refresh · 4 s ago</button>
+      <button type="button" class="ctl" aria-pressed="{{learnP}}" onClick="{{toggleLearn}}">Learn {{learnWord}}</button>
+      <button type="button" class="ctl" aria-expanded="false">Tour</button>
+      <button type="button" class="ctl" aria-label="Refresh this page's data (read-only)">Refresh · 4 s ago</button>
       <div class="seg" role="group" aria-label="Density"><button type="button" aria-pressed="{{comfP}}" onClick="{{setComf}}">Comfort</button><button type="button" aria-pressed="{{compP}}" onClick="{{setComp}}">Compact</button></div>
-      <button type="button" class="pill pill-btn" onClick="{{toggleLan}}">Preview: {{lanWord}}</button>
       <span class="pill demo">DEMO</span>
     </div>
     <sc-if value="{{showCrit}}" hint-placeholder-val="{{true}}">
-      <div class="banner crit" role="alert"><span class="g g-crit" aria-hidden="true"></span><strong>CRITICAL</strong><span class="grow">BANKNIFTY OCT 56500 PE · rule stop reached · LTP 182.40 (184.00) · your decision</span><button type="button" class="btn btn-crit" onClick="{{showOnDesk}}">Show on the desk</button><sc-if value="{{notLan}}" hint-placeholder-val="{{true}}"><button type="button" class="btn" onClick="{{ack}}">Acknowledge</button></sc-if></div>
+      <div class="banner crit" role="alert"><span class="g g-crit" aria-hidden="true"></span><strong>CRITICAL</strong><span class="grow">BANKNIFTY OCT 56500 PE · rule stop 184.00 reached · LTP 182.40 · 3 s · your decision</span><button type="button" class="btn btn-crit" onClick="{{showOnDesk}}">Show on the desk</button><sc-if value="{{canWrite}}" hint-placeholder-val="{{true}}"><button type="button" class="btn" onClick="{{ack}}">Acknowledge</button></sc-if></div>
     </sc-if>
   </div>
-  <main class="body"><div class="ph"><h2>{{pageName}}</h2><p>{{pageNote}}</p><p class="note">The page body is designed in its own canvas. The shell gives every page the same strip, banner slot, Learn, Tour, refresh and the one page name.</p></div></main>
+  <div class="preview" aria-label="Canvas preview controls (not part of the design)"><b>Preview</b>
+    <span>time</span><div class="seg" role="group" aria-label="Preview time"><sc-for list="{{times}}" as="t" hint-placeholder-count="11"><button type="button" aria-pressed="{{t.p}}" onClick="{{t.pick}}">{{t.l}}</button></sc-for></div>
+    <span>machine</span><div class="seg" role="group" aria-label="Preview machine"><button type="button" aria-pressed="{{liveP}}" onClick="{{setLive}}">live PC</button><button type="button" aria-pressed="{{devP}}" onClick="{{setDev}}">dev PC</button></div>
+    <span>session</span><div class="seg" role="group" aria-label="Preview session"><sc-for list="{{sessions}}" as="s" hint-placeholder-count="3"><button type="button" aria-pressed="{{s.p}}" onClick="{{s.pick}}">{{s.l}}</button></sc-for></div>
+    <span>data</span><div class="seg" role="group" aria-label="Preview data source"><button type="button" aria-pressed="{{kiteDataP}}" onClick="{{setKiteData}}">Kite</button><button type="button" aria-pressed="{{remoteDataP}}" onClick="{{setRemoteData}}">remote</button></div>
+    <button type="button" class="ctl" onClick="{{toggleSkip}}">Show skip link</button>
+  </div>
+  <main class="body" id="shell-content" tabindex="-1"><div class="ph"><h2>{{pageName}}</h2><p>{{pageNote}}</p><p class="note">The page body is designed in its own canvas. The shell gives every page the same strip, banner slot, Learn, Tour, refresh and the one page name (browser tab: "{{tabTitle}}").</p>
+    <p class="note">{{sessionNote}}</p>
+    <p class="note">Alerts and sound: one alerts source (the desk's T-389.1 bus), no second /monitor poll. The tab that owns sound keeps polling alerts while hidden (the trader works in the Kite tab), so a new STOP_HIT still beeps and the hidden-tab title still changes; every other tab pauses. The desk is served same-origin (or hands sound to the shell), so the shell and the desk never double-beep or both stay silent. The banner is announced once per new alert, not on every route change.</p></div></main>
   <sc-if value="{{palette}}" hint-placeholder-val="{{false}}">
     <div class="scrim" onClick="{{closePalette}}"></div>
     <div class="palette" role="dialog" aria-modal="true" aria-label="Go to or find">
       <div class="q"><span>Search pages, symbols, terms…</span><span class="num" style="margin-left:auto">{{palQuery}}</span></div>
       <div class="chips" style="margin-top:8px"><sc-for list="{{palTabs}}" as="t" hint-placeholder-count="3"><button type="button" class="chip" aria-pressed="{{t.p}}" onClick="{{t.pick}}">{{t.l}}</button></sc-for></div>
       <ul role="listbox"><sc-for list="{{palItems}}" as="p" hint-placeholder-count="5"><li><button type="button" role="option" aria-selected="{{p.sel}}" onClick="{{p.go}}"><span class="kind">{{p.kind}}</span><span>{{p.label}}</span><span class="c-dim" style="font-size:12px">{{p.hint}}</span></button></li></sc-for></ul>
-      <p class="note">Read-only: the palette navigates and finds; it never approves, acknowledges or changes a setting. Esc closes.</p>
+      <p class="note">Read-only: the palette navigates and finds; it never approves, acknowledges or changes a setting. Esc closes and returns focus to "Go to or find".</p>
     </div>
   </sc-if>
-  <div class="foot"><span>DEMO DATA · prototype of T-394</span><span>Decision support only.</span></div>
+  <div class="foot"><span>DEMO DATA · prototype of T-394</span><span>Decision support only.</span><span>Times: session_schedule.yaml era NSE-CAS-2026-08, risk.yaml, early_exit.yaml, broker_rules.yaml, market_calendar.json.</span></div>
 </div>
-</x-dc><script type="text/x-dc" data-dc-script data-props='{"$preview": {"width": 1440, "height": 900}}'>class Component extends DCLogic {
-  constructor(props) { super(props); this.state = { page: 'dashboard', more: false, palette: false, learn: true, compact: false, lan: false, acked: false, palTab: 'all' }; }
+</x-dc><script type="text/x-dc" data-dc-script data-props='{"$preview": {"width": 1440, "height": 1000}}'>class Component extends DCLogic {
+  constructor(props) { super(props); this.state = { page: 'dashboard', more: false, palette: false, learn: true, compact: false, sess: 'pc', acked: false, palTab: 'all', t: 'cont', dev: false, remoteData: false, skip: false }; }
   renderVals() {
-    var self = this, st = this.state, put = function (p) { self.setState(p); }, P = {"desk": ["Desk", "Orchestrator desk: one row per trade or idea, one case file (T-389)."], "trades": ["Personal trades", "Your trades from Kite fills, reviews and performance (T-391)."], "insight": ["Market insight", "Context first, then questions (T-392)."], "dashboard": ["Dashboard", "Market at a glance: indices, movers, heatmap band, research (T-395)."], "chart": ["Live chart", "The one chart-first page (T-398)."], "news": ["News", "Headlines with publication time and source (T-401)."], "portfolio": ["Portfolio", "Holdings, read-only from Kite (T-400)."], "research": ["Research lab", "Backtests with sample size and costs first (T-399)."], "session": ["Session and checks", "Pre-open checks, notes, controls that are safe to change (T-396)."], "settings": ["Settings", "Zerodha connection first, then rules and limits (T-397)."], "system": ["System", "System links, batch jobs, audit, ledger maintenance (T-402)."], "ux": ["UX designs", "Design review and approval, this PC only (T-402)."]};
+    var self = this, st = this.state, put = function (p) { self.setState(p); }, P = {"desk": ["Desk", "Orchestrator desk: one row per trade or idea, one case file (T-389)."], "trades": ["Personal trades", "Your trades from Kite fills, reviews and performance (T-391)."], "insight": ["Market insight", "Context first, then questions (T-392)."], "dashboard": ["Dashboard", "Market at a glance: indices, movers, heatmap band, research (T-395)."], "chart": ["Live chart", "The one chart-first page (T-398)."], "news": ["News", "Headlines with publication time and source (T-402)."], "portfolio": ["Portfolio", "Holdings, read-only from Kite (T-401)."], "research": ["Research lab", "Backtests with sample size and costs first (T-399)."], "session": ["Session and checks", "Pre-open checks (the one owner of readiness), notes, controls that are safe to change (T-396)."], "settings": ["Settings", "Zerodha connection first (Kite detail lives here, no second state pill), then rules and limits (T-397)."], "system": ["System links", "Service links, audit and ledger maintenance sections (T-403)."], "batches": ["Batch jobs", "Scheduled batches and their last runs (T-403)."], "insightOrig": ["Insight original", "The embedded original Insight UI, kept for side-by-side comparison (T-387)."], "dev": ["Development", "Developer tools, this PC only (T-403)."], "ux": ["UX designs", "Design review and approval, this PC only (T-403)."]}, TIMES = [["early", "07:10", "EARLY", "p-pre", "EARLY · yesterday's Kite token ended 06:00 · log in on the live PC · pre-open 09:00", "", "07:10:04", "Wed 7 Oct", "Kite expired (token ends 06:00) · log in on the live PC", "act", ""], ["pre", "09:05", "PRE-OPEN", "p-pre", "PRE-OPEN · F&O pre-open 09:00-09:08 · cash pre-open to 09:15 · opens 09:15", "opens in 9 min 56 s", "09:05:04", "Wed 7 Oct", "Kite logged in 08:52 · last quotes from Tue 15:40 (before the open)", "info", "Checks 6/7 · 1 FAIL"], ["opening", "09:20", "OPENING", "p-open", "OPENING (quiet) · no new entries until 09:30", "continuous session ends in 5 h 54 min", "09:20:31", "Wed 7 Oct", "Kite logged in 08:52 · oldest quote 2 s", "ok", "Checks 6/7 · 1 FAIL"], ["cont", "11:42", "CONTINUOUS", "p-cont", "CONTINUOUS · entries to 14:45 · auction 15:15 · F&O to 15:40", "continuous session ends in 3 h 32 min", "11:42:07", "Wed 7 Oct", "Kite logged in 08:52 · oldest quote 3 s", "ok", ""], ["late", "14:52", "CONTINUOUS", "p-cont", "CONTINUOUS · entries closed 14:45 · plan exit 15:15 · auction 15:15 · F&O to 15:40", "continuous session ends in 22 min", "14:52:40", "Wed 7 Oct", "Kite logged in 08:52 · oldest quote 4 s", "ok", ""], ["auction", "15:22", "AUCTION", "p-auct", "AUCTION 15:15-15:35 · cash and index frozen · options trade to 15:40 · Zerodha MIS ~15:26", "F&O closes in 17 min 45 s", "15:22:15", "Wed 7 Oct", "Kite logged in 08:52 · quotes frozen (auction)", "info", ""], ["expiry", "15:22 expiry", "AUCTION", "p-auct", "AUCTION 15:15-15:35 · cash and index frozen · options trade to 15:40 · expiring NIFTY weekly: expiry instant 15:30, settles on the official index close (known 15:35)", "F&O closes in 17 min 45 s", "15:22:15", "Tue 13 Oct", "Kite logged in 08:49 · quotes frozen (auction)", "info", ""], ["after", "15:37", "AFTER AUCTION", "p-auct", "AFTER AUCTION · index close known · F&O to 15:40", "F&O closes in 2 min 50 s", "15:37:10", "Wed 7 Oct", "Kite logged in 08:52 · oldest quote 2 s", "ok", ""], ["closed", "16:10", "CLOSED", "p-closed", "CLOSED · session of Wed 7 Oct over · next session Thu 8 Oct", "", "16:10:00", "Wed 7 Oct", "Kite logged in 08:52 · last quotes 30 min old (market closed)", "info", ""], ["holiday", "Holiday", "HOLIDAY", "p-closed", "HOLIDAY · next session Wed 21 Oct", "", "10:00:00", "Tue 20 Oct", "Kite logged in 07:30 · last quotes from Mon 19 Oct 15:40 (market closed)", "info", ""], ["unv", "Unverified", "UNVERIFIED", "p-unv", "UNVERIFIED · no new alerts · the exchange calendar (Orchestrator session mode) could not be read", "", "11:42:07", "Wed 7 Oct", "Kite logged in 08:52 · oldest quote 3 s", "ok", ""]], MORE = [["Review", [["portfolio", ""], ["research", ""]]], ["Set-up", [["session", "pre-open checks"], ["settings", "Zerodha first"]]], ["System", [["system", "audit, ledger"], ["batches", ""], ["insightOrig", "comparison"], ["dev", "*"], ["ux", "*"], ["aiad", "* separate app"]]]];
     var go = function (k) { return function () { put({ page: k, more: false, palette: false }); }; };
     var G = [['Trade', ['desk', 'trades']], ['Market', ['insight', 'dashboard', 'chart', 'news']]];
+    var remote = st.sess !== 'pc', readOnly = st.sess === 'lanHttp', canWrite = !readOnly;
+    var T = TIMES.filter(function (x) { return x[0] === st.t; })[0];
+    var kite = st.dev ? 'dev PC · never logs in to Kite' : T[8], ktone = st.dev ? 'info' : T[9];
     var groups = G.map(function (g) { return { label: g[0], items: g[1].map(function (k) { return { label: P[k][0], cur: st.page === k ? 'page' : 'false', go: go(k), hasBadge: k === 'desk' && !st.acked }; }) }; });
-    var more = [['l', 'Review'], ['portfolio', ''], ['research', ''], ['l', 'Set-up'], ['session', 'pre-open checks'], ['settings', 'Zerodha first'], ['l', 'System'], ['system', 'links, batches, audit, ledger']];
-    if (!st.lan) more = more.concat([['ux', 'this PC only'], ['aiad', 'separate app ↗ · this PC only']]);
-    var ITEMS = [['Page', 'Desk', 'g d', 'desk'], ['Page', 'Personal trades', 'g t', 'trades'], ['Page', 'Market insight', 'g i', 'insight'], ['Symbol', 'NIFTY 13th w OCT 25200 CE', 'open on the desk', 'desk'], ['Symbol', 'RELIANCE', 'open in Live chart', 'chart'], ['Term', 'Trade R and account R', 'glossary', ''], ['Term', 'PCR window', 'glossary', '']];
+    var more = MORE.map(function (s) { return { label: s[0], items: s[1].filter(function (m) { return !(remote && m[1].charAt(0) === '*'); }).map(function (m) {
+      return { label: m[0] === 'aiad' ? 'AIAD ↗' : P[m[0]][0], note: m[1], go: m[0] === 'aiad' ? function () { put({ more: false }); } : go(m[0]) }; }) }; });
+    var ITEMS = [['Page', 'Desk', 'g d', 'desk'], ['Page', 'Personal trades', 'g t', 'trades'], ['Page', 'Market insight', 'g i', 'insight'], ['Symbol', 'NIFTY 13 OCT 25200 CE (weekly)', 'open on the desk', 'desk'], ['Symbol', 'RELIANCE', 'open in Live chart', 'chart'], ['Term', 'Closing auction freeze', 'glossary', ''], ['Term', 'Trade R and account R', 'glossary', '']];
     var tabs = [['all', 'All'], ['Page', 'Pages'], ['Symbol', 'Symbols'], ['Term', 'Terms']];
     var items = ITEMS.filter(function (i) { return st.palTab === 'all' || i[0] === st.palTab; });
-    var phase = 'IN SESSION · entries to 14:45 · F&O to 15:40';
+    var SN = { pc: 'Session: this PC. Every control is rendered.', lanHttp: 'Session: home Wi-Fi over plain HTTP. The server\'s read-only flag is on, so write controls (Acknowledge, approvals, settings forms) are not rendered and Log out is shown. Kite login, Settings credential forms and /kite-callback are this-PC-only on every remote session.', lanHttps: 'Session: home Wi-Fi over HTTPS (or MIA_WEB_PHONE_WRITES=allow). The server lifts read-only, so controls render; the pill follows the server flag, never "is it LAN". Kite login, credential forms and /kite-callback stay this-PC-only even here.' };
+    var sessions = [['pc', 'this PC'], ['lanHttp', 'Wi-Fi HTTP (read-only)'], ['lanHttps', 'Wi-Fi HTTPS']];
+    var critN = !st.acked ? '(1) ' : '';
     return {
-      groups: groups, moreOpen: st.more, moreP: st.more ? 'true' : 'false', toggleMore: function () { put({ more: !st.more }); },
-      more: more.map(function (m) { var isL = m[0] === 'l'; return { isLbl: isL, isItem: !isL, label: isL ? m[1] : (m[0] === 'aiad' ? 'AI & Data (AIAD)' : P[m[0]][0]), note: isL ? '' : m[1], go: isL || m[0] === 'aiad' ? function () { put({ more: false }); } : go(m[0]) }; }),
-      pageName: P[st.page][0], pageNote: P[st.page][1], phase: phase,
-      lan: st.lan, notLan: !st.lan, lanWord: st.lan ? 'phone/LAN session' : 'this PC', toggleLan: function () { put({ lan: !st.lan, more: false }); },
+      skipCls: 'skip' + (st.skip ? ' shown' : ''), toggleSkip: function () { put({ skip: !st.skip }); },
+      groups: groups, moreOpen: st.more, moreP: st.more ? 'true' : 'false', toggleMore: function () { put({ more: !st.more }); }, more: more,
+      pageName: P[st.page][0], pageNote: P[st.page][1], tabTitle: critN + P[st.page][0] + ' · MarketMind',
+      phaseCls: 'phase ' + T[3], phaseLine: T[4], hasCountdown: !!T[5], countdown: T[5] ? '· ' + T[5] : '',
+      hasChecks: !!T[10], checks: T[10], goSession: go('session'), clock: T[6], day: T[7],
+      kite: kite, kiteCls: 'pill' + (ktone === 'act' ? ' p-act' : ktone === 'ok' ? ' p-ok' : ''), kiteDot: ktone === 'act' ? 'dot stale' : ktone === 'ok' ? 'dot' : 'g g-none',
+      remote: remote, readOnly: readOnly, canWrite: canWrite, sessionNote: SN[st.sess],
+      sessions: sessions.map(function (s) { return { l: s[1], p: st.sess === s[0] ? 'true' : 'false', pick: function () { put({ sess: s[0], more: false }); } }; }),
+      times: TIMES.map(function (x) { return { l: x[1], p: st.t === x[0] ? 'true' : 'false', pick: function () { put({ t: x[0] }); } }; }),
+      liveP: st.dev ? 'false' : 'true', devP: st.dev ? 'true' : 'false', setLive: function () { put({ dev: false }); }, setDev: function () { put({ dev: true }); },
+      remoteData: st.remoteData, kiteDataP: st.remoteData ? 'false' : 'true', remoteDataP: st.remoteData ? 'true' : 'false',
+      setKiteData: function () { put({ remoteData: false }); }, setRemoteData: function () { put({ remoteData: true }); },
       learnP: st.learn ? 'true' : 'false', learnWord: st.learn ? 'ON' : 'OFF', toggleLearn: function () { put({ learn: !st.learn }); },
       comfP: st.compact ? 'false' : 'true', compP: st.compact ? 'true' : 'false', setComf: function () { put({ compact: false }); }, setComp: function () { put({ compact: true }); },
       showCrit: !st.acked && st.page !== 'desk', showOnDesk: go('desk'), ack: function () { put({ acked: true }); },

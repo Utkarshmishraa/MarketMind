@@ -1,11 +1,11 @@
 <!doctype html><html lang="en"><head><meta charset="utf-8"><title>AIAD</title><script src="./support.js"></script></head><body><x-dc><helmet><link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500;600&amp;family=IBM+Plex+Sans:wght@400;500;600;700&amp;display=swap"></link><style>
 body{margin:0;background:var(--bg);color:var(--tx);font-family:"IBM Plex Sans",system-ui,sans-serif;font-size:14px;line-height:1.42}
 *{box-sizing:border-box}
-:root{--bg:#0e1116;--s1:#151a21;--s2:#1b212a;--s3:#232a35;--plot:#12161c;--line:#2b3340;--line2:#3a4352;--tx:#e7eaef;--mu:#a9b2bf;--dim:#8f99a8;--focus:#f6f0a0;--pri:#1f4f7a;--priL:#2f6da3;--onpri:#fff;--up:#79b8ff;--down:#f0883e;--crit:#ff8a80;--critBg:#3b1c1e;--critL:#7a3236;--act:#f2b544;--actBg:#33290f;--actL:#5f4a1e;--dec:#86c5ff;--decBg:#142738;--decL:#2d4f70;--info:#9aa9bd;--infoBg:#1e2530;--ok:#7fd8b4;--okBg:#13302a;--learn:#bfe9d8;--learnBg:#132620;--learnL:#23463b;--demo:#f2d16b;--onDemo:#1a1300;--tA:#2d2611;--tB:#241f0e;--tT:#f7e3a3}
-.light{--bg:#f6f7f9;--s1:#ffffff;--s2:#f0f2f5;--s3:#e6e9ee;--plot:#fbfcfd;--line:#d5dae1;--line2:#b8c0cb;--tx:#161b22;--mu:#4a5462;--dim:#5f6977;--focus:#1f5f99;--pri:#1f5f99;--priL:#174a78;--up:#1f5f99;--down:#b0520f;--crit:#b3261e;--critBg:#fde8e6;--critL:#e6a29c;--act:#8a5a00;--actBg:#fdf1d8;--actL:#e3c27a;--dec:#1f5f99;--decBg:#e3effa;--decL:#9cc3e6;--info:#4c5b70;--infoBg:#eef1f5;--ok:#1d6b4f;--okBg:#e0f3ea;--learn:#17543f;--learnBg:#e4f4ec;--learnL:#a8d8c2;--tA:#fbf0cc;--tB:#f6e7b4;--tT:#5c4300;background:var(--bg);color:var(--tx)}
+:root{--bg:#0e1116;--s1:#151a21;--s2:#1b212a;--s3:#232a35;--plot:#12161c;--line:#2b3340;--line2:#6e7887;--tx:#e7eaef;--mu:#a9b2bf;--dim:#8f99a8;--focus:#f6f0a0;--pri:#1f4f7a;--priL:#2f6da3;--onpri:#fff;--up:#79b8ff;--down:#f0883e;--crit:#ff8a80;--critBg:#3b1c1e;--critL:#7a3236;--act:#f2b544;--actBg:#33290f;--actL:#5f4a1e;--dec:#c9b3ff;--decBg:#241a3a;--decL:#8a74c9;--sel:#e7eaef;--dis:#8f99a8;--info:#9aa9bd;--infoBg:#1e2530;--ok:#7fd8b4;--okBg:#13302a;--learn:#bfe9d8;--learnBg:#132620;--learnL:#23463b;--demo:#f2d16b;--onDemo:#1a1300;--tA:#2d2611;--tB:#241f0e;--tT:#f7e3a3}
+.light{--bg:#f6f7f9;--s1:#ffffff;--s2:#f0f2f5;--s3:#e6e9ee;--plot:#fbfcfd;--line:#d5dae1;--line2:#7d8795;--tx:#161b22;--mu:#4a5462;--dim:#5f6977;--focus:#161b22;--pri:#1f5f99;--priL:#174a78;--up:#1f5f99;--down:#944308;--crit:#b3261e;--critBg:#fde8e6;--critL:#e6a29c;--act:#8a5a00;--actBg:#fdf1d8;--actL:#e3c27a;--dec:#5b34a3;--decBg:#ece6fa;--decL:#8a74c9;--sel:#161b22;--dis:#5f6977;--info:#4c5b70;--infoBg:#eef1f5;--ok:#1d6b4f;--okBg:#e0f3ea;--learn:#17543f;--learnBg:#e4f4ec;--learnL:#a8d8c2;--tA:#fbf0cc;--tB:#f6e7b4;--tT:#5c4300;background:var(--bg);color:var(--tx)}
 .num,.mono{font-family:"IBM Plex Mono",ui-monospace,monospace;font-variant-numeric:tabular-nums}
 button,a,input,select,textarea{font:inherit;color:inherit}
-button:focus-visible,a:focus-visible,input:focus-visible,select:focus-visible,[tabindex]:focus-visible{outline:2px solid var(--focus);outline-offset:2px}
+button:focus-visible,a:focus-visible,input:focus-visible,select:focus-visible,textarea:focus-visible,summary:focus-visible,[tabindex]:focus-visible{outline:2px solid var(--focus);outline-offset:2px}
 .sr{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap}
 .up{color:var(--up)}.down{color:var(--down)}.flat{color:var(--mu)}.c-crit{color:var(--crit)}.c-act{color:var(--act)}.c-ok{color:var(--ok)}.c-dec{color:var(--dec)}.c-mu{color:var(--mu)}.c-dim{color:var(--dim)}
 .page{max-width:1880px;margin:0 auto;padding:10px 16px 18px}
@@ -14,12 +14,14 @@ button:focus-visible,a:focus-visible,input:focus-visible,select:focus-visible,[t
 .pill{display:inline-flex;align-items:center;gap:6px;border:1px solid var(--line);border-radius:999px;padding:2px 10px;font-size:12px;color:var(--mu);background:var(--s2);white-space:nowrap}
 .pill .dot{width:7px;height:7px;border-radius:50%;background:var(--ok)}
 .pill .dot.stale{background:var(--act)}.pill .dot.bad{background:var(--crit)}
-.pill-btn{cursor:pointer}.pill-btn:hover{color:var(--tx);background:var(--s3)}
-.pill.demo{color:var(--onDemo);background:var(--demo);border-color:var(--demo);font-weight:700;letter-spacing:.04em}
+.pill-btn{cursor:pointer;min-height:32px;border-color:var(--line2);color:var(--tx)}.pill-btn:hover{color:var(--tx);background:var(--s3)}
+.pill.demo{color:var(--onDemo);background:var(--demo);border-color:var(--onDemo);font-weight:700;letter-spacing:.04em}
 .pill.ro{color:var(--dec);border-color:var(--decL)}
 .learnbtn[aria-pressed="true"]{background:var(--learnBg);border-color:var(--learnL);color:var(--learn)}
 .seg{display:inline-flex;border:1px solid var(--line);border-radius:6px;overflow:hidden;flex-wrap:wrap}
-.seg button{background:var(--s2);color:var(--mu);border:0;padding:5px 11px;cursor:pointer;font-size:12.5px;min-height:30px}
+.seg{border-color:var(--line2)}
+.seg button{background:var(--s2);color:var(--mu);border:0;padding:5px 11px;cursor:pointer;font-size:12.5px;min-height:32px}
+.seg button[aria-pressed="true"]::before,.chip[aria-pressed="true"]::before{content:"\2713\00a0";}
 .seg button[aria-pressed="true"]{background:var(--s3);color:var(--tx);font-weight:600}
 .btn{display:inline-flex;align-items:center;gap:6px;border:1px solid var(--line);background:var(--s2);color:var(--tx);border-radius:6px;padding:6px 12px;cursor:pointer;text-decoration:none;font-size:13px;min-height:32px}
 .btn:hover{background:var(--s3)}
@@ -27,9 +29,9 @@ button:focus-visible,a:focus-visible,input:focus-visible,select:focus-visible,[t
 .btn-pri{background:var(--pri);border-color:var(--priL);color:var(--onpri)}
 .btn-neg{background:transparent;border-color:var(--critL);color:var(--crit)}
 .btn-crit{background:var(--critBg);border-color:var(--critL);color:var(--crit)}
-.btn-off{opacity:.8;cursor:not-allowed;border-style:dashed;color:var(--mu)}
+.btn-off{cursor:not-allowed;border-style:dashed;border-color:var(--line2);color:var(--dis)}
 .btn-ghost{background:transparent}
-.tag{font-size:10.5px;letter-spacing:.05em;font-weight:700;border-radius:4px;padding:1px 6px;white-space:nowrap;display:inline-block}
+.tag{font-size:11px;letter-spacing:.05em;font-weight:700;border-radius:4px;padding:1px 6px;white-space:nowrap;display:inline-block}
 .t-crit{color:var(--crit);background:var(--critBg)}.t-act{color:var(--act);background:var(--actBg)}.t-dec{color:var(--dec);background:var(--decBg)}.t-info{color:var(--info);background:var(--infoBg)}.t-ok{color:var(--ok);background:var(--okBg)}.t-mute{color:var(--dim);background:var(--s2)}.t-demo{color:var(--onDemo);background:var(--demo)}
 .t-out{border:1px solid currentColor;background:transparent}
 .g{display:inline-block;width:10px;height:10px;flex:none}
@@ -40,7 +42,7 @@ button:focus-visible,a:focus-visible,input:focus-visible,select:focus-visible,[t
 .g-none{border:1px dashed var(--line2);border-radius:50%}
 .g-acked{border:2px solid var(--dim);border-radius:2px}
 .chips{display:flex;flex-wrap:wrap;gap:6px}
-.chip{border:1px solid var(--line);background:var(--s2);color:var(--mu);border-radius:999px;padding:3px 10px;font-size:12px;cursor:pointer;display:inline-flex;gap:6px;align-items:center}
+.chip{min-height:32px;border:1px solid var(--line2);background:var(--s2);color:var(--mu);border-radius:999px;padding:3px 10px;font-size:12px;cursor:pointer;display:inline-flex;gap:6px;align-items:center}
 .chip[aria-pressed="true"]{background:var(--s3);color:var(--tx);border-color:var(--line2);font-weight:600}
 .card{background:var(--s1);border:1px solid var(--line);border-radius:8px;padding:10px 12px;min-width:0}
 .card.inset{background:var(--s2)}
@@ -61,10 +63,11 @@ button:focus-visible,a:focus-visible,input:focus-visible,select:focus-visible,[t
 .tbl th{font-size:11px;color:var(--dim);font-weight:600;letter-spacing:.04em;border-top:0;background:var(--s2)}
 .tbl td.n,.tbl th.n{text-align:right;font-family:"IBM Plex Mono",monospace;font-variant-numeric:tabular-nums;white-space:nowrap}
 .tbl tr.sel td{background:var(--s3)}
+.tbl tr.sel td:first-child{box-shadow:inset 3px 0 0 var(--sel)}
 .wrapx{overflow-x:auto}
 .row{display:grid;grid-template-columns:14px minmax(0,1fr) auto;gap:8px;align-items:center;width:100%;text-align:left;background:transparent;border:0;border-top:1px solid var(--line);color:var(--tx);padding:7px 12px;cursor:pointer;min-height:52px}
 .row:hover{background:var(--s2)}
-.row.is-sel{background:var(--s3);box-shadow:inset 0 0 0 1px var(--decL)}
+.row.is-sel{background:var(--s3);box-shadow:inset 0 0 0 2px var(--sel)}
 .r-main{min-width:0;display:flex;flex-direction:column}
 .r-name{font-weight:600;font-size:13.5px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .r-sub{font-size:12px;color:var(--mu);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
@@ -84,7 +87,7 @@ button:focus-visible,a:focus-visible,input:focus-visible,select:focus-visible,[t
 .banner.info{background:var(--decBg);border-color:var(--decL);color:var(--dec)}
 .banner.test,.hatch{background:repeating-linear-gradient(135deg,var(--tA) 0 10px,var(--tB) 10px 20px);border-color:var(--actL);color:var(--tT)}
 .banner strong{letter-spacing:.04em}
-.why{background:transparent;border:1px solid var(--line2);color:var(--mu);border-radius:999px;font-size:11px;padding:0 8px;min-height:22px;cursor:pointer;flex:none;text-transform:none;letter-spacing:0;font-weight:400}
+.why{background:transparent;border:1px solid var(--line2);color:var(--mu);border-radius:999px;font-size:11.5px;padding:0 9px;min-height:24px;min-width:24px;cursor:pointer;flex:none;text-transform:none;letter-spacing:0;font-weight:400}
 .why:hover,.why[aria-expanded="true"]{color:var(--tx)}
 .whytext{margin:8px 0 0;font-size:12.5px;color:var(--tx);background:var(--decBg);border:1px solid var(--decL);border-radius:6px;padding:7px 10px}
 .learnline{margin:6px 0 0;font-size:12.5px;color:var(--learn);background:var(--learnBg);border:1px solid var(--learnL);border-radius:6px;padding:6px 10px}
@@ -120,66 +123,139 @@ kbd{font-family:"IBM Plex Mono",monospace;font-size:11px;border:1px solid var(--
 .plist{padding:6px 16px 16px;display:flex;flex-direction:column;gap:8px}
 .pcard{display:block;width:100%;text-align:left;background:var(--s1);border:1px solid var(--line);border-radius:10px;padding:10px 12px;min-height:44px;cursor:pointer;color:var(--tx)}
 .pfoot{margin-top:auto;padding:10px 16px;color:var(--dim);font-size:12px;border-top:1px solid var(--line)}
+input,select,textarea{border:1px solid var(--line2)}
+/* v1.1 additive (T-393 review 8 Oct): status vocabulary, state cues, targets. Nothing above changed meaning. */
+.t-neutral{color:var(--mu);background:transparent;border:1px solid var(--line2)}
+.t-adv{color:var(--mu);background:transparent;border:1px solid var(--line2)}
+.t-enf{color:var(--ok);background:var(--okBg)}
+.t-never{color:var(--crit);background:transparent;border:1px solid currentColor}
+.t-notenf{color:var(--act);background:var(--actBg)}
+.t-local{color:var(--ok);background:var(--okBg)}
+.t-cloud{color:var(--act);background:var(--actBg)}
+.t-hatch{color:var(--tT);background:repeating-linear-gradient(135deg,var(--tA) 0 6px,var(--tB) 6px 12px);border:1px solid var(--actL)}
+.phase{display:inline-flex;align-items:center;gap:6px;border:1px solid var(--line2);border-radius:999px;padding:2px 10px;font-size:12px;font-weight:600;letter-spacing:.03em;white-space:nowrap;min-height:24px}
+.phase.p-pre{color:var(--dec);background:var(--decBg);border-color:var(--decL)}.phase.p-open{color:var(--act);background:var(--actBg);border-color:var(--actL)}
+.phase.p-cont{color:var(--ok);background:var(--okBg);border-color:var(--ok)}.phase.p-auct{color:var(--act);background:var(--actBg);border-color:var(--act)}
+.phase.p-closed{color:var(--info);background:var(--infoBg)}.phase.p-unv{color:var(--crit);background:var(--critBg);border-color:var(--critL)}
+.offwhy{font-size:12px;color:var(--mu)}
+.zero{color:var(--mu)}
+.btn-off{border-color:var(--line2)}
+.chip[aria-pressed="true"],.seg button[aria-pressed="true"]{box-shadow:inset 0 -2px 0 var(--sel)}
+.tbl tr.sel td{box-shadow:inset 0 2px 0 var(--sel),inset 0 -2px 0 var(--sel)}
+.tbl tr.sel td:first-child{box-shadow:inset 3px 0 0 var(--sel),inset 0 2px 0 var(--sel),inset 0 -2px 0 var(--sel)}
+.skip{position:absolute;left:8px;top:-60px;z-index:60;background:var(--s1);color:var(--tx);border:2px solid var(--focus);border-radius:6px;padding:8px 12px;text-decoration:none}
+.skip:focus,.skip.shown{top:8px}
+.tgt44{min-height:44px;min-width:44px}
+@media (pointer:coarse){button,.btn,.chip,.pill-btn,.why,.seg button,a.btn,.nl,.skip{min-height:44px}}
 @media (max-width:1100px){.grid3{grid-template-columns:repeat(2,minmax(0,1fr))}}
 @media (max-width:780px){.split,.grid2,.grid3{grid-template-columns:minmax(0,1fr)}}
 
 .anav{background:var(--s1);border:1px solid var(--line);border-radius:8px;padding:6px;display:flex;flex-direction:column;gap:2px}
 .anav .lbl{font-size:11px;letter-spacing:.07em;color:var(--dim);text-transform:uppercase;padding:8px 8px 2px;font-weight:600}
-.anav button{text-align:left;background:transparent;border:0;color:var(--tx);padding:7px 10px;border-radius:6px;cursor:pointer;font-size:13.5px}
-.anav button[aria-current="true"]{background:var(--s3);font-weight:600}
+.anav button{text-align:left;background:transparent;border:0;color:var(--tx);padding:7px 10px;border-radius:6px;cursor:pointer;font-size:13.5px;min-height:32px}
+.anav button[aria-current="true"]{background:var(--s3);font-weight:600;box-shadow:inset 3px 0 0 var(--dec)}
 .msg{border:1px solid var(--line);border-radius:8px;padding:8px 10px;margin-top:8px;background:var(--s2)}
 .msg.me{background:var(--s1)}
-.msg .who{font-size:11.5px;color:var(--dim);display:flex;gap:8px;flex-wrap:wrap;align-items:center}
-.prov{font-size:10.5px;font-weight:700;letter-spacing:.04em;border-radius:4px;padding:1px 6px}
+.ahead{font-size:11.5px;color:var(--mu);display:flex;gap:4px 10px;flex-wrap:wrap;align-items:center;border-bottom:1px solid var(--line);padding-bottom:5px;margin-bottom:6px;font-family:"IBM Plex Mono",monospace}
+.prov{font-size:10.5px;font-weight:700;letter-spacing:.04em;border-radius:4px;padding:1px 6px;font-family:"IBM Plex Sans",sans-serif}
 .prov.local{color:var(--ok);background:var(--okBg)}.prov.cloud{color:var(--act);background:var(--actBg)}
+.statusline{font-size:12.5px;border:1px solid var(--line2);border-radius:6px;padding:6px 10px;margin-top:8px;background:var(--s1)}
+.composer{display:flex;gap:8px;margin-top:8px;align-items:center}
+.composer input{flex:1;background:var(--s2);border-radius:6px;padding:7px 9px;min-height:36px}
+details.ev summary{cursor:pointer;font-size:12px;color:var(--mu);margin-top:6px}
+details.ev pre{white-space:pre-wrap;font-size:11.5px;background:var(--s1);border:1px solid var(--line);border-radius:6px;padding:6px 8px;margin:4px 0 0}
 </style></helmet>
 <div class="page">
-  <header class="strip"><b>AIAD</b><span class="pill">local first · explains evidence, never decides</span><span class="pill"><span class="dot"></span>Ollama · qwen3:14b loaded · VRAM 11.2/16 GB</span><span class="pill">cloud CLIs: {{cloudText}}</span><div class="spacer"></div>
-    <button type="button" class="pill pill-btn" onClick="{{toggleCloud}}">Preview: {{cloudWord}}</button><span class="pill demo">DEMO DATA</span></header>
+  <header class="strip"><b>AIAD</b><span class="{{orderCls}}">order: {{orderText}}</span><span class="pill"><span class="dot"></span>machine RTX5070TI-PC · GPU RTX 5070 Ti · VRAM 11.2 of 16.0 GB (total read from the GPU)</span><span class="pill">{{resident}}</span>
+    <sc-if value="{{shadow}}" hint-placeholder-val="{{false}}"><span class="pill" style="color:var(--act)">local shadow running</span></sc-if><span class="pill">explains evidence, never decides</span><div class="spacer"></div><span class="pill demo">DEMO DATA</span></header>
+  <div class="chips" style="margin-top:6px"><span class="note" style="margin:0">Prototype only (the build shows the real state read-only, never a switch):</span><sc-for list="{{machines}}" as="m" hint-placeholder-count="3"><button type="button" class="chip" aria-pressed="{{m.p}}" onClick="{{m.pick}}">{{m.l}}</button></sc-for><button type="button" class="chip" aria-pressed="{{coldP}}" onClick="{{toggleCold}}">no model loaded</button><button type="button" class="chip" aria-pressed="{{shadowP}}" onClick="{{toggleShadow}}">shadow run active</button></div>
   <div class="split" style="margin-top:10px;grid-template-columns:minmax(200px,230px) minmax(0,1fr)">
-    <nav class="anav" aria-label="AIAD sections"><sc-for list="{{nav}}" as="n" hint-placeholder-count="10"><sc-if value="{{n.isLbl}}" hint-placeholder-val="{{false}}"><span class="lbl">{{n.l}}</span></sc-if><sc-if value="{{n.isItem}}" hint-placeholder-val="{{true}}"><button type="button" aria-current="{{n.cur}}" onClick="{{n.go}}">{{n.l}}</button></sc-if></sc-for></nav>
+    <nav class="anav" aria-label="AIAD sections"><sc-for list="{{nav}}" as="n" hint-placeholder-count="14"><sc-if value="{{n.isLbl}}" hint-placeholder-val="{{false}}"><span class="lbl">{{n.l}}</span></sc-if><sc-if value="{{n.isItem}}" hint-placeholder-val="{{true}}"><button type="button" aria-current="{{n.cur}}" onClick="{{n.go}}">{{n.l}}</button></sc-if></sc-for></nav>
     <div class="stack">
-      <sc-if value="{{isChat}}" hint-placeholder-val="{{true}}"><section class="card"><h3>Chat <span class="from">local model only · messages are not stored · nothing goes to a cloud provider</span></h3>
-        <div class="msg me"><div class="who">You · 11:40</div>What does a short build-up at the ATM call mean?</div>
-        <div class="msg"><div class="who">Answered by <span class="prov local">qwen3:14b · LOCAL</span> · 18 tok/s · 3.2 s</div>Price down with open interest up at that strike, compared with the previous session. It is consistent with new call writing; open interest cannot show who traded.</div>
-        <div class="chips" style="margin-top:8px"><input class="pill" style="flex:1;border-radius:6px;padding:7px 9px;background:var(--s2)" value="Ask the local model…"></input><button type="button" class="btn btn-pri">Send</button></div></section></sc-if>
+      <sc-if value="{{isChat}}" hint-placeholder-val="{{true}}"><section class="card"><h3>Chat <span class="from">local model only, whatever the order · messages are not stored · nothing goes to a cloud provider</span></h3>
+        <div role="log" aria-label="Conversation"><div class="msg me"><div class="ahead">You · 11:40</div>What does a short build-up at the ATM call mean?</div>
+        <div class="msg" aria-busy="{{busy}}"><div class="ahead"><span class="prov local">qwen3:14b · LOCAL</span><span>machine RTX5070TI-PC</span><span>{{chatAt}}</span><span>evidence: none (general question)</span></div>Price down with open interest up at that strike, compared with the previous session. It is consistent with new call writing; open interest cannot show who traded.{{streamTail}}</div></div>
+        <p class="sr" role="status">{{announce}}</p>
+        <sc-if value="{{streaming}}" hint-placeholder-val="{{false}}"><div class="statusline">Streaming… the reply is marked busy and is read out once when complete. <b>Esc</b> or Stop ends it; focus stays in the box.</div></sc-if>
+        <sc-if value="{{done}}" hint-placeholder-val="{{true}}"><div class="statusline">Announced once: "{{announce}}"</div></sc-if>
+        <div class="composer"><input placeholder="Ask the local model…" aria-label="Message"></input><sc-if value="{{streaming}}" hint-placeholder-val="{{false}}"><button type="button" class="btn btn-neg" onClick="{{stop}}">Stop (Esc)</button></sc-if><sc-if value="{{done}}" hint-placeholder-val="{{true}}"><button type="button" class="btn btn-pri" onClick="{{send}}">Send</button></sc-if></div></section></sc-if>
 
-      <sc-if value="{{isExplain}}" hint-placeholder-val="{{false}}"><section class="card"><h3>Explain an MIA decision <span class="from">evidence in, explanation out; MIA decides, AIAD never does</span></h3>
-        <dl class="kv"><div><dt>Decision</dt><dd>IDEA I-0436 · RELIANCE OCT 1420 CE</dd></div><div><dt>Gate</dt><dd>checks PASS · backtest HOLD (shadow)</dd></div><div><dt>Data quality</dt><dd>Kite 3 s · Insight 4 min (stale)</dd></div></dl>
+      <sc-if value="{{isExplain}}" hint-placeholder-val="{{false}}"><section class="card"><h3>Explain an MIA decision <span class="from">evidence in, explanation out; MIA decides, AIAD never does · stored in Requests for the retention window</span></h3>
+        <dl class="kv"><div><dt>Decision</dt><dd>IDEA I-0436 · RELIANCE OCT 1420 CE</dd></div><div><dt>Gate</dt><dd>checks PASS · backtest HOLD (shadow)</dd></div><div><dt>Data quality</dt><dd>STALE: Insight snapshot 4 min old (limit 2 min)</dd></div><div><dt>Evidence as of</dt><dd>11:36:12 IST (oldest item)</dd></div></dl>
         <button type="button" class="btn" style="margin-top:8px" onClick="{{explain}}">Explain this decision</button>
-        <sc-if value="{{explained}}" hint-placeholder-val="{{false}}"><div class="msg"><div class="who">Answered by <span class="{{provCls}}">{{provText}}</span> · attempts: {{attempts}}</div>The idea met a previous-day-high breakout rule with an acceptable spread. The backtest shows no edge (n 38, -₹21 per lot after costs). Insight context is 4 minutes old and stale. Nothing here is a recommendation.
-          <div class="note">Format checks passed (schema, citations present): this is not a factual verification. Missing information: IV percentile (needs 20 sessions).</div></div></sc-if></section></sc-if>
+        <sc-if value="{{askCloud}}" hint-placeholder-val="{{false}}"><div class="banner warn" role="alertdialog" aria-label="Send to cloud?"><strong>ASK BEFORE CLOUD</strong><span class="grow">qwen3:14b failed format checks (missing citation). Next in the order: claude-cli (cloud). Will send: 7 evidence items, 4.1 KB of MIA evidence; keys redacted by name; no credentials or account data.</span><button type="button" class="btn btn-pri" onClick="{{sendCloud}}">Send to claude-cli</button><button type="button" class="btn" onClick="{{keepLocal}}">Keep local only</button></div></sc-if>
+        <sc-if value="{{statusOn}}" hint-placeholder-val="{{false}}"><p class="statusline" role="status">{{statusText}}</p></sc-if>
+        <sc-if value="{{explained}}" hint-placeholder-val="{{false}}"><div class="msg"><div class="ahead"><span class="{{a.pc}}">{{a.model}} · {{a.where}}</span><span>machine {{a.machine}}</span><span>answered {{a.at}}</span><span>evidence as of {{a.ev}}</span><span>data quality {{a.dq}}</span><span>attempts {{a.path}}</span></div>The idea met a previous-day-high breakout rule with an acceptable spread. The backtest shows no edge (n 38, -₹21 per lot after costs). The Insight context is stale (4 min). Nothing here is a recommendation.
+          <div class="note">Format checks passed (schema, citations present): this is not a factual verification. Missing information: IV percentile (needs 20 sessions).</div><details class="ev"><summary>Evidence sent ({{a.evn}})</summary><pre>{{a.evtext}}</pre></details><div class="chips" style="margin-top:6px"><button type="button" class="btn">Copy (with this header)</button></div></div></sc-if></section></sc-if>
 
-      <sc-if value="{{isReq}}" hint-placeholder-val="{{false}}"><section class="card" style="padding:0"><div class="lanehead"><span>Requests · today</span><span>who answered each one</span></div>
-        <table class="tbl"><thead><tr><th>Time</th><th>Client</th><th>Capability</th><th>Answered by</th><th class="n">Seconds</th><th>Attempts</th><th>Status</th></tr></thead><tbody>
-          <tr><td class="n">11:41</td><td>MIA</td><td>market/explain</td><td><span class="prov local">qwen3:14b · local</span></td><td class="n">6.1</td><td>1</td><td><span class="tag t-ok">DONE</span></td></tr>
-          <tr><td class="n">10:12</td><td>MIA</td><td>market/ask</td><td><span class="prov cloud">claude-cli · cloud (opted in on this PC)</span></td><td class="n">14.8</td><td>qwen3:8b → claude-cli</td><td><span class="tag t-ok">DONE</span></td></tr>
-          <tr><td class="n">09:30</td><td>Athena</td><td>knowledge/search</td><td>retrieval only</td><td class="n">0.4</td><td>—</td><td><span class="tag t-ok">DONE</span></td></tr></tbody></table></section></sc-if>
+      <sc-if value="{{isDesk}}" hint-placeholder-val="{{false}}"><section class="card"><h3>Ask about the desk <span class="from">stored in Requests for the retention window</span></h3>
+        <div class="chips"><div class="seg" role="group" aria-label="Data source"><sc-for list="{{deskModes}}" as="m" hint-placeholder-count="2"><button type="button" aria-pressed="{{m.p}}" onClick="{{m.pick}}">{{m.l}}</button></sc-for></div><span class="pill">{{deskDate}}</span></div>
+        <sc-if value="{{replay}}" hint-placeholder-val="{{false}}"><div class="banner test"><strong>TEST · REPLAY</strong><span class="grow">Replayed session data, not live. Answers are labelled TEST.</span></div></sc-if>
+        <p class="note">Ideas and decisions from MIA (Kite age counts up between polls: 7 s), a question box, and every answer with the fixed header. Links from MIA keep working: ?tab=market&amp;idea=…, &amp;decision=…, ?mode=replay.</p></section></sc-if>
 
-      <sc-if value="{{isModels}}" hint-placeholder-val="{{false}}"><section class="card"><h3>Models and routing</h3><table class="tbl"><thead><tr><th>Model</th><th>Where</th><th>State</th><th>Evidence level</th></tr></thead><tbody>
-          <tr><td>qwen3:14b</td><td>local</td><td><span class="tag t-ok">loaded</span></td><td>42 validated runs in "explain" · 3 infra errors</td></tr><tr><td>qwen3:8b</td><td>local</td><td>on disk</td><td>18 runs in "ask"</td></tr><tr><td>claude-cli / codex-cli</td><td>cloud</td><td>{{cloudState}}</td><td>enabled only where AIAD_ANALYSIS_PROVIDERS opts in</td></tr></tbody></table>
-        <p class="note">"Evidence level" replaces "TRUSTED FOR CATEGORY": it counts validated runs; it is not a guarantee of correctness.</p></section></sc-if>
+      <sc-if value="{{isAn}}" hint-placeholder-val="{{false}}"><section class="card"><h3>Trade analytics <span class="tag t-mute">paper (SHADOW) trades</span></h3><dl class="kv"><div><dt>Closed paper trades</dt><dd>n 46</dd></div><div><dt>Expectancy</dt><dd>-0.08 R (interval -0.31 to +0.15)</dd></div><div><dt>Win rate</dt><dd>41% · n 46 · break-even 38%</dd></div><div><dt>Max drawdown</dt><dd>-4.2 R</dd></div></dl>
+        <p class="note">These are MIA's paper (SHADOW) trades, not your fills; your own results are in Personal trades → Performance. Expectancy in R, never points (points mix instruments).</p></section></sc-if>
 
-      <sc-if value="{{isOther}}" hint-placeholder-val="{{false}}"><section class="card"><h3>{{otherTitle}}</h3><p class="note" style="color:var(--mu);font-size:13px">{{otherText}}</p></section></sc-if>
+      <sc-if value="{{isKb}}" hint-placeholder-val="{{false}}"><section class="card"><h3>Knowledge search <span class="from">?tab=knowledge&amp;symbol= links from MIA keep working</span></h3><p class="note" style="color:var(--mu);font-size:13px">Question, symbol, source type and "as of" time; results show title, date and two cited excerpts with links. Retrieval relevance is how close the text is to the question, not factual confidence.</p></section></sc-if>
+
+      <sc-if value="{{isRepo}}" hint-placeholder-val="{{false}}"><section class="card"><h3>Repository proposals</h3><p class="note" style="color:var(--mu);font-size:13px;margin:0 0 8px">Propose a patch in an attached repository. Proposing writes nothing. Apply writes to the repository (it can include mia/config).</p><button type="button" class="btn btn-off" aria-disabled="true">Apply: disabled during the change freeze 08:30-15:45 IST</button></section></sc-if>
+
+      <sc-if value="{{isReq}}" hint-placeholder-val="{{false}}"><section class="card" style="padding:0"><div class="lanehead"><span>Requests · today</span><span>Explain and Ask are kept for the retention window; Chat is not stored</span></div>
+        <table class="tbl"><thead><tr><th>Time</th><th>Client</th><th>Capability</th><th>Answered by</th><th>Evidence as of</th><th>Data quality</th><th class="n">Seconds</th><th>Attempt path</th><th>Status</th></tr></thead><tbody>
+          <tr><td class="n">11:41</td><td>MIA</td><td>market/explain</td><td><span class="prov local">qwen3:14b · local</span></td><td class="n">11:36</td><td>STALE (Insight 4 min)</td><td class="n">6.1</td><td>qwen3:14b</td><td><span class="tag t-ok">DONE</span></td></tr>
+          <tr><td class="n">10:12</td><td>MIA</td><td>market/ask</td><td><span class="prov cloud">claude-cli · cloud</span></td><td class="n">10:11</td><td>OK</td><td class="n">14.8</td><td>qwen3:8b FORMAT_FAILED → asked → claude-cli</td><td><span class="tag t-ok">DONE</span></td></tr>
+          <tr><td class="n">09:30</td><td>Athena</td><td>knowledge/search</td><td>retrieval only</td><td class="n">09:30</td><td>—</td><td class="n">0.4</td><td>—</td><td><span class="tag t-ok">DONE</span></td></tr></tbody></table>
+        <div style="padding:8px 12px"><b style="font-size:13px">Detail · 10:12 market/ask</b>
+          <div class="ahead" style="margin-top:6px"><span class="prov cloud">claude-cli · CLOUD</span><span>machine RTX5070TI-PC</span><span>answered 10:12</span><span>evidence as of 10:11</span><span>data quality OK</span><span>attempts qwen3:8b (FORMAT_FAILED) → claude-cli</span></div>
+          <details class="ev" open><summary>Evidence sent (5 items, 3.2 KB; keys redacted by name)</summary><pre>idea I-0431 · gate verdicts · last 30 bars · option chain ATM ±2 · spread</pre></details></div></section></sc-if>
+
+      <sc-if value="{{isHist}}" hint-placeholder-val="{{false}}"><section class="card" style="padding:0"><div class="lanehead"><span>Run history</span><span>local runs only today; the Where column is added (proposed)</span></div><table class="tbl"><thead><tr><th>When</th><th>Model</th><th>Where</th><th>Category</th><th>Outcome</th><th class="n">Speed</th><th class="n">Tokens</th><th class="n">Time</th><th class="n">Peak VRAM</th><th>Reviewed</th></tr></thead><tbody>
+          <tr><td class="n">11:41</td><td>qwen3:14b</td><td><span class="prov local">LOCAL</span></td><td>explain</td><td>format checks passed</td><td class="n">18 tok/s</td><td class="n">612</td><td class="n">6.1 s</td><td class="n">10.9 GB</td><td>no</td></tr>
+          <tr><td class="n">10:12</td><td>qwen3:8b</td><td><span class="prov local">LOCAL</span></td><td>ask</td><td>FORMAT_FAILED</td><td class="n">31 tok/s</td><td class="n">402</td><td class="n">4.0 s</td><td class="n">6.8 GB</td><td>no</td></tr></tbody></table></section></sc-if>
+
+      <sc-if value="{{isModels}}" hint-placeholder-val="{{false}}"><section class="card"><h3>Models and routing <span class="from">read-only; routing lives in the backend</span></h3>
+        <dl class="kv"><div><dt>Provider order (this PC)</dt><dd>{{orderText}}</dd></div><div><dt>UI requests</dt><dd>ASK_BEFORE_CLOUD (default)</dd></div><div><dt>RAM</dt><dd>21.4 of 31.8 GB</dd></div><div><dt>CPU</dt><dd>model as reported by the machine · load 18%</dd></div><div><dt>Inference</dt><dd>Ollama on Windows (served to WSL): see the note in RTX5070TI_SETUP.md</dd></div></dl>
+        <table class="tbl" style="margin-top:8px"><thead><tr><th>Model</th><th>Where</th><th>State</th><th>Format-checked runs</th><th class="n">Pass</th><th class="n">Reviewed</th><th class="n">Infra errors</th></tr></thead><tbody>
+          <tr><td>qwen3:14b</td><td>local</td><td><span class="tag t-ok">kept loaded in session</span></td><td>42 in explain</td><td class="n">88%</td><td class="n">9</td><td class="n">3</td></tr><tr><td>qwen3:8b</td><td>local</td><td>on disk</td><td>18 in ask</td><td class="n">72%</td><td class="n">4</td><td class="n">0</td></tr><tr><td>claude-cli / codex-cli</td><td>cloud</td><td>{{cloudState}}</td><td>—</td><td class="n">—</td><td class="n">—</td><td class="n">—</td></tr></tbody></table>
+        <h3 style="margin-top:12px">Admission per context size <span class="from">needs vs free VRAM; refusals show the numbers</span></h3><table class="tbl"><thead><tr><th>Model</th><th class="n">4,096 ctx</th><th class="n">8,192 ctx</th><th class="n">16,384 ctx</th></tr></thead><tbody><tr><td>qwen3:14b</td><td class="n">fits · 9.6 GB</td><td class="n">fits · 10.4 GB</td><td class="n">refused · needs 12.1 GB, 4.8 free</td></tr><tr><td>qwen3:8b</td><td class="n">fits · 5.9 GB</td><td class="n">fits · 6.4 GB</td><td class="n">fits · 7.5 GB</td></tr></tbody></table>
+        <h3 style="margin-top:12px">Routing explorer (read-only)</h3><p class="note" style="margin:0">Pick a capability, privacy (default ASK_BEFORE_CLOUD) and context size; the page shows the route the backend would take. It changes nothing.</p>
+        <h3 style="margin-top:12px">Applications</h3><table class="tbl"><thead><tr><th>Application</th><th>State</th><th>Allowed capabilities</th><th>Last used</th><th class="n">Requests (7 days)</th></tr></thead><tbody><tr><td>MIA</td><td>active</td><td>market/explain, market/ask, knowledge/search</td><td>11:41</td><td class="n">212</td></tr></tbody></table>
+        <div class="banner warn"><strong>WARNING</strong><span class="grow">Disk for the evidence store: 41 days until full at the current rate.</span></div></section></sc-if>
+
+      <sc-if value="{{isStore}}" hint-placeholder-val="{{false}}"><section class="card"><h3>Storage and retention</h3><p class="note" style="color:var(--mu);font-size:13px">Stores, free disk, days until full; a retention change is previewed before it is applied. Polls pause while the tab is hidden (status 10 s, Requests 15 s, Admission 15 s, Storage 60 s).</p></section></sc-if>
     </div>
   </div>
-  <div class="foot"><span>DEMO DATA · prototype of T-404</span><span>AI never approves, sizes or executes a trade. Every answer names the model and where it ran.</span></div>
+  <div class="foot"><span>DEMO DATA · prototype of T-404 (revised after the 8 Oct review)</span><span>AI never approves, sizes or executes a trade. Every answer names the model, where it ran, its evidence time and data quality.</span></div>
 </div>
-</x-dc><script type="text/x-dc" data-dc-script data-props='{"$preview": {"width": 1440, "height": 1000}}'>class Component extends DCLogic {
-  constructor(props) { super(props); this.state = { sec: 'chat', cloud: false, explained: false }; }
+</x-dc><script type="text/x-dc" data-dc-script data-props='{"$preview": {"width": 1440, "height": 1250}}'>class Component extends DCLogic {
+  constructor(props) { super(props); this.state = { sec: 'explain', m: 'local', step: 0, cold: false, shadow: false, stream: false, replay: false }; }
   renderVals() {
     var self = this, st = this.state, put = function (p) { self.setState(p); };
-    var N = [['l', 'Ask'], ['chat', 'Chat (local)'], ['kb', 'Knowledge search'], ['l', 'Market (from MIA)'], ['explain', 'Explain a decision'], ['desk', 'Ask about the desk'], ['an', 'Trade analytics'], ['l', 'Work'], ['repo', 'Repository proposals'], ['l', 'Operations'], ['req', 'Requests'], ['hist', 'Run history'], ['models', 'Models and routing'], ['store', 'Storage and retention']];
-    var OTHER = { kb: ['Knowledge search', 'Question, symbol, source type and "as of" time; results show title, date and two cited excerpts with links. Retrieval relevance is not factual confidence.'], desk: ['Ask about the desk', 'Ideas and decisions from MIA with a question box; every answer names its model and where it ran.'], an: ['Trade analytics', 'Closed trades, expectancy with its interval and n, profit factor, drawdown; win rate only beside its n and the break-even rate (R-087). The full view is Personal trades → Performance.'], repo: ['Repository proposals', 'Propose a patch in an attached repository; apply needs a confirm step and writes to the repository. Proposing writes nothing.'], hist: ['Run history', 'Model, category, outcome, speed, tokens, time, peak VRAM, reviewed.'], store: ['Storage and retention', 'Stores, free disk, days until full; retention change previewed before applying.'] };
-    var o = OTHER[st.sec];
+    var ORD = { local: ['local', 'local only (cloud off on this PC)'], lc: ['local,claude,codex', 'local → claude → codex'], cf: ['claude,codex,local', 'CLOUD FIRST on this PC: claude → codex → local'] };
+    var cloudOn = st.m !== 'local', cloudFirst = st.m === 'cf';
+    var N = [['l', 'Ask'], ['chat', 'Chat (local)'], ['kb', 'Knowledge search'], ['l', 'Market (from MIA)'], ['explain', 'Explain a decision'], ['desk', 'Ask about the desk'], ['an', 'Trade analytics (paper)'], ['l', 'Work'], ['repo', 'Repository proposals'], ['l', 'Operations'], ['req', 'Requests'], ['hist', 'Run history'], ['models', 'Models and routing'], ['store', 'Storage and retention']];
+    // Explain flow: 0 idle -> local attempt; cloud on -> 1 format failed, ask; 2 sent; 3 kept local; local only -> 4 answered locally
+    var s = st.step, cloudAns = s === 2 || (cloudFirst && s === 4);
+    var a = cloudAns ? { pc: 'prov cloud', model: 'claude-cli', where: 'CLOUD', path: cloudFirst ? 'claude-cli' : 'qwen3:14b (FORMAT_FAILED) → asked → claude-cli' } : { pc: 'prov local', model: 'qwen3:14b', where: 'LOCAL', path: s === 3 ? 'qwen3:14b (FORMAT_FAILED, shown with that label) → kept local' : 'qwen3:14b' };
+    a.machine = 'RTX5070TI-PC'; a.at = '11:42'; a.ev = '11:36 (oldest item)'; a.dq = 'STALE: Insight 4 min'; a.evn = cloudAns ? '7 items, 4.1 KB, keys redacted by name' : '7 items (stayed on this PC)';
+    a.evtext = 'decision I-0436 · gate verdicts (6) · last 30 bars RELIANCE · option chain ATM ±2 · spread 0.33% · backtest n 38 · Insight context (4 min old)';
     return {
-      nav: N.map(function (n) { var isL = n[0] === 'l'; return { isLbl: isL, isItem: !isL, l: n[1], cur: st.sec === n[0] ? 'true' : 'false', go: function () { put({ sec: n[0], explained: false }); } }; }),
-      isChat: st.sec === 'chat', isExplain: st.sec === 'explain', isReq: st.sec === 'req', isModels: st.sec === 'models', isOther: Boolean(o),
-      otherTitle: o ? o[0] : '', otherText: o ? o[1] : '',
-      cloudText: st.cloud ? 'opted in on this PC (AIAD_ANALYSIS_PROVIDERS)' : 'off on this PC', cloudWord: st.cloud ? 'cloud opted in' : 'local only', toggleCloud: function () { put({ cloud: !st.cloud, explained: false }); },
-      cloudState: st.cloud ? 'available (opted in)' : 'off',
-      explain: function () { put({ explained: true }); }, explained: st.explained,
-      provCls: st.cloud ? 'prov cloud' : 'prov local', provText: st.cloud ? 'claude-cli · CLOUD (opted in on this PC)' : 'qwen3:14b · LOCAL', attempts: st.cloud ? 'qwen3:14b (timed out) → claude-cli' : 'qwen3:14b'
+      orderText: ORD[st.m][1], orderCls: 'pill' + (cloudFirst ? ' t-act' : ''),
+      resident: st.cold ? 'no model loaded · loading qwen3:14b · last cold load 14 s (measured)' : 'qwen3:14b kept loaded in session',
+      shadow: st.shadow, shadowP: st.shadow ? 'true' : 'false', toggleShadow: function () { put({ shadow: !st.shadow }); },
+      coldP: st.cold ? 'true' : 'false', toggleCold: function () { put({ cold: !st.cold }); },
+      machines: [['local', 'PC: local'], ['lc', 'PC: local,claude,codex'], ['cf', 'PC: claude,codex,local']].map(function (m) { return { l: m[1], p: st.m === m[0] ? 'true' : 'false', pick: function () { put({ m: m[0], step: 0 }); } }; }),
+      nav: N.map(function (n) { var isL = n[0] === 'l'; return { isLbl: isL, isItem: !isL, l: n[1], cur: st.sec === n[0] ? 'true' : 'false', go: function () { put({ sec: n[0], step: 0 }); } }; }),
+      isChat: st.sec === 'chat', isExplain: st.sec === 'explain', isReq: st.sec === 'req', isModels: st.sec === 'models', isDesk: st.sec === 'desk', isAn: st.sec === 'an', isKb: st.sec === 'kb', isRepo: st.sec === 'repo', isHist: st.sec === 'hist', isStore: st.sec === 'store',
+      cloudState: cloudOn ? 'available (opted in on this PC)' : 'off on this PC',
+      busy: st.stream ? 'true' : 'false', streaming: st.stream, done: !st.stream, streamTail: st.stream ? ' …' : '', chatAt: st.stream ? 'streaming' : 'answered 11:40 · 3.2 s',
+      announce: 'Answer complete · qwen3:14b · local · 3.2 s', send: function () { put({ stream: true }); }, stop: function () { put({ stream: false }); },
+      explain: function () { put({ step: cloudFirst ? 4 : cloudOn ? 1 : 4 }); }, askCloud: s === 1, explained: s >= 2,
+      sendCloud: function () { put({ step: 2 }); }, keepLocal: function () { put({ step: 3 }); },
+      statusOn: s >= 1, statusText: cloudFirst && s === 4 ? 'Order is cloud first on this PC: evidence sent to claude-cli (cloud) without a local attempt. Shown before the send in the build (ASK_BEFORE_CLOUD).' : s === 1 ? 'qwen3:14b failed format checks → asking before sending evidence to claude-cli (cloud)' : s === 2 ? 'qwen3:14b failed format checks → sent evidence to claude-cli (cloud)' : s === 3 ? 'Kept local: the qwen3:14b answer is shown with its format-check failure.' : 'Answered locally by qwen3:14b.',
+      a: a,
+      deskModes: [['live', 'Live'], ['replay', 'Replay (TEST)']].map(function (m) { return { l: m[1], p: (st.replay ? 'replay' : 'live') === m[0] ? 'true' : 'false', pick: function () { put({ replay: m[0] === 'replay' }); } }; }),
+      replay: st.replay, deskDate: st.replay ? 'session Fri 03 Oct 2026 (replay)' : 'session Thu 08 Oct 2026 · on a holiday: "latest session <date>"'
     };
   }
 }</script></body></html>

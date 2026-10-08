@@ -3,7 +3,8 @@ page() helper that wraps a body and a Component script into a complete .dc.html 
 import json
 import os
 
-ROOT = os.path.dirname(os.path.abspath(__file__))
+# Output root: docs/designs/canvases/<folder>/project (this file lives in canvases/_tools). Page scripts may override.
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 FONTS = 'https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500;600&amp;family=IBM+Plex+Sans:wght@400;500;600;700&amp;display=swap'
 
 BASE_CSS = r'''
@@ -22,14 +23,14 @@ button:focus-visible,a:focus-visible,input:focus-visible,select:focus-visible,te
 .pill{display:inline-flex;align-items:center;gap:6px;border:1px solid var(--line);border-radius:999px;padding:2px 10px;font-size:12px;color:var(--mu);background:var(--s2);white-space:nowrap}
 .pill .dot{width:7px;height:7px;border-radius:50%;background:var(--ok)}
 .pill .dot.stale{background:var(--act)}.pill .dot.bad{background:var(--crit)}
-.pill-btn{cursor:pointer;min-height:28px;border-color:var(--line2);color:var(--tx)}.pill-btn:hover{color:var(--tx);background:var(--s3)}
+.pill-btn{cursor:pointer;min-height:32px;border-color:var(--line2);color:var(--tx)}.pill-btn:hover{color:var(--tx);background:var(--s3)}
 .pill.demo{color:var(--onDemo);background:var(--demo);border-color:var(--onDemo);font-weight:700;letter-spacing:.04em}
 .pill.ro{color:var(--dec);border-color:var(--decL)}
 .learnbtn[aria-pressed="true"]{background:var(--learnBg);border-color:var(--learnL);color:var(--learn)}
 .seg{display:inline-flex;border:1px solid var(--line);border-radius:6px;overflow:hidden;flex-wrap:wrap}
 .seg{border-color:var(--line2)}
 .seg button{background:var(--s2);color:var(--mu);border:0;padding:5px 11px;cursor:pointer;font-size:12.5px;min-height:32px}
-.seg button[aria-pressed="true"]::before,.chip[aria-pressed="true"]::before{content:"¹3  ";}
+.seg button[aria-pressed="true"]::before,.chip[aria-pressed="true"]::before{content:"\2713\00a0";}
 .seg button[aria-pressed="true"]{background:var(--s3);color:var(--tx);font-weight:600}
 .btn{display:inline-flex;align-items:center;gap:6px;border:1px solid var(--line);background:var(--s2);color:var(--tx);border-radius:6px;padding:6px 12px;cursor:pointer;text-decoration:none;font-size:13px;min-height:32px}
 .btn:hover{background:var(--s3)}
@@ -50,7 +51,7 @@ button:focus-visible,a:focus-visible,input:focus-visible,select:focus-visible,te
 .g-none{border:1px dashed var(--line2);border-radius:50%}
 .g-acked{border:2px solid var(--dim);border-radius:2px}
 .chips{display:flex;flex-wrap:wrap;gap:6px}
-.chip{min-height:28px;border:1px solid var(--line2);background:var(--s2);color:var(--mu);border-radius:999px;padding:3px 10px;font-size:12px;cursor:pointer;display:inline-flex;gap:6px;align-items:center}
+.chip{min-height:32px;border:1px solid var(--line2);background:var(--s2);color:var(--mu);border-radius:999px;padding:3px 10px;font-size:12px;cursor:pointer;display:inline-flex;gap:6px;align-items:center}
 .chip[aria-pressed="true"]{background:var(--s3);color:var(--tx);border-color:var(--line2);font-weight:600}
 .card{background:var(--s1);border:1px solid var(--line);border-radius:8px;padding:10px 12px;min-width:0}
 .card.inset{background:var(--s2)}
@@ -132,7 +133,29 @@ kbd{font-family:"IBM Plex Mono",monospace;font-size:11px;border:1px solid var(--
 .pcard{display:block;width:100%;text-align:left;background:var(--s1);border:1px solid var(--line);border-radius:10px;padding:10px 12px;min-height:44px;cursor:pointer;color:var(--tx)}
 .pfoot{margin-top:auto;padding:10px 16px;color:var(--dim);font-size:12px;border-top:1px solid var(--line)}
 input,select,textarea{border:1px solid var(--line2)}
-@media (pointer:coarse){button,.btn,.chip,.pill-btn,.why,.seg button,a.btn{min-height:44px}}
+/* v1.1 additive (T-393 review 8 Oct): status vocabulary, state cues, targets. Nothing above changed meaning. */
+.t-neutral{color:var(--mu);background:transparent;border:1px solid var(--line2)}
+.t-adv{color:var(--mu);background:transparent;border:1px solid var(--line2)}
+.t-enf{color:var(--ok);background:var(--okBg)}
+.t-never{color:var(--crit);background:transparent;border:1px solid currentColor}
+.t-notenf{color:var(--act);background:var(--actBg)}
+.t-local{color:var(--ok);background:var(--okBg)}
+.t-cloud{color:var(--act);background:var(--actBg)}
+.t-hatch{color:var(--tT);background:repeating-linear-gradient(135deg,var(--tA) 0 6px,var(--tB) 6px 12px);border:1px solid var(--actL)}
+.phase{display:inline-flex;align-items:center;gap:6px;border:1px solid var(--line2);border-radius:999px;padding:2px 10px;font-size:12px;font-weight:600;letter-spacing:.03em;white-space:nowrap;min-height:24px}
+.phase.p-pre{color:var(--dec);background:var(--decBg);border-color:var(--decL)}.phase.p-open{color:var(--act);background:var(--actBg);border-color:var(--actL)}
+.phase.p-cont{color:var(--ok);background:var(--okBg);border-color:var(--ok)}.phase.p-auct{color:var(--act);background:var(--actBg);border-color:var(--act)}
+.phase.p-closed{color:var(--info);background:var(--infoBg)}.phase.p-unv{color:var(--crit);background:var(--critBg);border-color:var(--critL)}
+.offwhy{font-size:12px;color:var(--mu)}
+.zero{color:var(--mu)}
+.btn-off{border-color:var(--line2)}
+.chip[aria-pressed="true"],.seg button[aria-pressed="true"]{box-shadow:inset 0 -2px 0 var(--sel)}
+.tbl tr.sel td{box-shadow:inset 0 2px 0 var(--sel),inset 0 -2px 0 var(--sel)}
+.tbl tr.sel td:first-child{box-shadow:inset 3px 0 0 var(--sel),inset 0 2px 0 var(--sel),inset 0 -2px 0 var(--sel)}
+.skip{position:absolute;left:8px;top:-60px;z-index:60;background:var(--s1);color:var(--tx);border:2px solid var(--focus);border-radius:6px;padding:8px 12px;text-decoration:none}
+.skip:focus,.skip.shown{top:8px}
+.tgt44{min-height:44px;min-width:44px}
+@media (pointer:coarse){button,.btn,.chip,.pill-btn,.why,.seg button,a.btn,.nl,.skip{min-height:44px}}
 @media (max-width:1100px){.grid3{grid-template-columns:repeat(2,minmax(0,1fr))}}
 @media (max-width:780px){.split,.grid2,.grid3{grid-template-columns:minmax(0,1fr)}}
 '''
