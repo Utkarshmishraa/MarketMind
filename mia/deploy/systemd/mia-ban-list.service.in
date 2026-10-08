@@ -14,9 +14,11 @@ Environment=PYTHONPATH=@APP_DIR@
 Environment=PYTHONUNBUFFERED=1
 EnvironmentFile=-/etc/mia/orchestrator.env
 # --scheduled-retry: skips closed days and an already loaded list, and exits 0 when NSE is unreachable (batch health
-# raises the incident; the Batch page has the manual panel). One request per attempt, attempts spread over time.
+# raises the incident; the Session page shows each attempt and offers "Retry NSE fetch" and the paste fallback).
+# T-396: ONE request per timer slot (slot_attempts / slot_timeout_seconds in config/market_events.yaml), and the
+# attempt, OK or FAILED with its error, is recorded in the Orchestrator (POST /api/orchestrator/ban-list/attempts).
 ExecStart=@APP_DIR@/.venv/bin/python -m market_events.cli download --source nse_fo_ban --scheduled-retry
-# attempts x (timeout + gap) from config/market_events.yaml is about 4 minutes; this is only the upper bound.
+# One request with a 10 s timeout plus two local Orchestrator calls; this is only the upper bound.
 TimeoutStartSec=15min
 SyslogIdentifier=mia-ban-list
 NoNewPrivileges=true

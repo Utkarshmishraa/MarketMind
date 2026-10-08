@@ -24,6 +24,7 @@ export const READ_PATHS = Object.freeze({
   kite: '/broker/kite/status (Athena)',
   batchHealth: '/api/orchestrator/batch-health',
   banList: '/api/orchestrator/ban-list',
+  banState: '/api/orchestrator/ban-list/state',
   contractFacts: '/api/orchestrator/contract-facts',
   premarketPlan: '/api/orchestrator/premarket-plan',
   indices: '/api/market/indices',
@@ -50,6 +51,33 @@ async function getJson(url, ms = 8000) {
   } finally { clearTimeout(timer); }
 }
 const orch = path => getJson(`${orchestratorBaseUrl()}${path}`);
+
+/** T-396 "Retry NSE fetch": the one write this check makes. The Orchestrator does ONE request to NSE (10 s timeout) and
+ *  refuses a retry within a minute of the last attempt (429); the reply carries the attempt and the new state. */
+export const BAN_FETCH_PATH = '/api/orchestrator/ban-list/fetch';
+export async function retryBanFetch(post = fetch) {
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), 30_000);
+  try {
+    const response = await post(`${orchestratorBaseUrl()}${BAN_FETCH_PATH}`, {method: 'POST', cache: 'no-store', headers: {'Content-Type': 'application/json'}, body: '{}', signal: controller.signal});
+    const body = await response.json().catch(() => null);
+    if (!response.ok) throw new Error(`NSE fetch not run: ${typeof body?.detail === 'string' ? body.detail : `HTTP ${response.status}`}`);
+    return body;
+  } catch (error) {
+    throw new Error(error?.name === 'AbortError' ? 'NSE fetch: no answer from the Orchestrator in 30 s' : error?.message || 'NSE fetch failed');
+  } finally { clearTimeout(timer); }
+}
+/** The status line after a retry: what NSE answered, in the check's own words. */
+export function banFetchMessage(body) {
+  const a = body?.attempt;
+  if (!a) return 'NSE fetch: no attempt recorded';
+  if (a.status !== 'OK') return `NSE fetch FAILED: ${a.error || 'unknown error'} · paste is the fallback`;
+  const today = body?.state?.today;
+  const names = Number.isFinite(a.count) ? `${a.count} name${a.count === 1 ? '' : 's'}` : 'names UNAVAILABLE';
+  return a.file_trade_date && today && a.file_trade_date !== today
+    ? `NSE answered, but the file is for trade date ${nseDate(a.file_trade_date)}, not today (${nseDate(today)}) · check still FAILS`
+    : `NSE fo_secban.csv loaded · Securities in Ban For Trade Date ${nseDate(a.file_trade_date)} · ${names}`;
+}
 const NOTE_CATEGORIES = ['observation', 'rule / mistake', 'price', 'alert', 'ai', 'system', 'other'];
 const RULE_PREFIX = '[rule / mistake] ';
 
@@ -78,6 +106,7 @@ export default function SessionV2({config}) {
   const kite = usePoll(useCallback(() => getJson(`${athenaBaseUrl()}/broker/kite/status`), []), 60_000, !kiteRole);
   const health = usePoll(useCallback(() => getBatchHealth(), []), 60_000);
   const banList = usePoll(useCallback(() => orch('/api/orchestrator/ban-list'), []), 60_000);
+  const banState = usePoll(useCallback(() => orch(READ_PATHS.banState), []), 60_000);
   const facts = usePoll(useCallback(() => orch('/api/orchestrator/contract-facts'), []), 300_000);
   const plan = usePoll(useCallback(() => getJson(`${orchestratorBaseUrl()}/api/orchestrator/premarket-plan`, 12_000), []), 300_000);
   const indices = usePoll(useCallback(() => orch('/api/market/indices'), []), 60_000);
@@ -98,7 +127,8 @@ export default function SessionV2({config}) {
   const checks = buildChecks({
     config, routine, now,
     kite: kite.data, kiteError: kite.error, kiteAt: iso(kite.at),
-    health: health.data, healthError: health.error, banList: banList.data, banError: banList.error, banAt: iso(banList.at || health.at),
+    health: health.data, healthError: health.error, banList: banList.data, banError: banList.error,
+    banState: banState.data, banStateError: banState.error, banAt: iso(banState.at || banList.at || health.at),
     contractFacts: facts.data, contractFactsError: facts.error, plan: plan.data, planError: plan.error,
     indices: indices.data, indicesError: indices.error,
     risk: risk.data, riskError: risk.error, riskAt: iso(risk.at),
@@ -115,13 +145,17 @@ export default function SessionV2({config}) {
   }
   const handlers = phone ? {} : {
     readAll: () => act(async () => { for (const step of READ_STEPS) await confirmSessionStep(step, 'T-396: I read the checks'); await today.reload(); }, 'Recorded: you read the checks (nothing in the system changed)'),
-    retry: id => (id === 'ban'
-      ? act(async () => { await Promise.all([health.reload(), banList.reload()]); }, 'Ban list re-read (the NSE fetch itself runs in mia-ban-list.timer)')
-      : act(async () => { await today.reload(); }, 'Checks re-read')),
+    retry: async id => {
+      if (id !== 'ban') return act(async () => { await today.reload(); }, 'Checks re-read');
+      setMessage('Fetching NSE fo_secban.csv (one request, up to 10 s)…');
+      try { const body = await retryBanFetch(); setMessage(banFetchMessage(body)); }
+      catch (e) { setMessage(e instanceof Error ? e.message : 'NSE fetch failed'); }
+      await Promise.all([banState.reload(), health.reload(), banList.reload()]);
+    },
     pasteBan: async text => {
       const v = validateBanPaste(text, routine.date);
       if (!v.ok) return v;
-      try { const r = await loadFnoBanList(v.payload); await Promise.all([health.reload(), banList.reload()]); return {ok: true, message: `Loaded ${r?.set ?? v.payload.symbols.length} name(s) for ${nseDate(v.payload.as_of)} (source MANUAL)`}; }
+      try { const r = await loadFnoBanList(v.payload); await Promise.all([banState.reload(), health.reload(), banList.reload()]); return {ok: true, message: `Loaded ${r?.set ?? v.payload.symbols.length} name(s) for ${nseDate(v.payload.as_of)} (source MANUAL)`}; }
       catch (e) { return {ok: false, error: e instanceof Error ? e.message : 'The Orchestrator refused the list'}; }
     },
     saveNote: (category, symbol, text) => act(async () => { const b = noteBody(category, symbol, text); await addSessionNote(b.text, b.category); await notes.reload(); }, 'Note saved'),
@@ -173,7 +207,7 @@ function Check({c, learn, phone, handlers, today}) {
       <button type="button" className={styles.why} aria-expanded={why} onClick={() => setWhy(v => !v)}>why?</button>
       {action?.kind === 'link' ? <Link className={styles.btn} href={action.href}>{action.label}</Link> : null}
       {action?.kind === 'retry' && handlers.retry ? <button type="button" className={styles.btn} onClick={() => handlers.retry(c.id)}
-        title={c.id === 'ban' ? 'Re-reads the stored list and the last fetch. The NSE fetch itself runs in mia-ban-list.timer on the machine; no browser route starts it.' : 'Reads the checks again; changes nothing.'}>{action.label}</button> : null}
+        title={c.id === 'ban' ? 'Asks the Orchestrator to fetch NSE fo_secban.csv now: one request (10 s timeout), refused within a minute of the last try. The timer also tries at its slots.' : 'Reads the checks again; changes nothing.'}>{action.label}</button> : null}
       {action?.paste && !phone ? <button type="button" className={styles.btn} onClick={() => setPaste(v => !v)} aria-expanded={paste}>NSE unreachable? Paste</button> : null}
     </div>
   </li>;

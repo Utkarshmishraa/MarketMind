@@ -59,7 +59,8 @@ def test_unavailable_ban_source_warns_with_manual_route(tmp_path, caplog):
 
     with caplog.at_level(logging.INFO, logger="market_events"):
         results = events_cli.download(config(tmp_path), only=["nse_fo_ban"], http=http_for(down, tmp_path),
-                                      now=lambda: FETCHED)
+                                      now=lambda: FETCHED,   # T-396: the attempt record goes to a mock, never a real port
+                                      push_transport=httpx.MockTransport(lambda r: httpx.Response(200, json={})))
     assert results["nse_fo_ban"]["status"] == "UNAVAILABLE"
     [record] = [r for r in caplog.records if r.getMessage() == "market_events_source_unavailable"]
     assert record.levelno == logging.WARNING and record.athena_fields["severity"] == "WARNING"

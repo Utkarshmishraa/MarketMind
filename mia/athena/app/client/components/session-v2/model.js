@@ -105,18 +105,65 @@ export function validateBanPaste(text, todayIso) {
     return {ok: false, error: `Refused: the text is for trade date ${nseDate(parsed.headerDate)}, not today (${nseDate(todayIso)}).`};
   }
   const built = buildBanPayload({text, date: todayIso, noBans: parsed.symbols.length === 0});
-  return built.ok ? {ok: true, payload: built.payload, summary: built.summary} : {ok: false, error: built.error};
+  // T-396: the server refuses it too (require_today), so a page left open past midnight cannot load a stale list.
+  return built.ok ? {ok: true, payload: {...built.payload, header_trade_date: parsed.headerDate, require_today: true}, summary: built.summary}
+    : {ok: false, error: built.error};
 }
 
-/** 2. F&O ban list for today: batch-health (job + nse_fo_ban source) and the ban-list store (GET /api/orchestrator/ban-list). */
-export function banCheck({health, healthError = '', banList, banError = '', routine, facts = {}, readAt = null}) {
+const TRIGGER_LABEL = Object.freeze({TIMER: 'timer', BATCH: 'nightly job', RETRY: 'Retry NSE fetch'});
+const plural = (n, word) => `${n} ${word}${n === 1 ? '' : 's'}`;
+
+/** One recorded fetch attempt as a line: "08:05 timer: FAILED (ReadTimeout after 1 attempt(s))". */
+export function attemptLine(a) {
+  const file = a?.file_trade_date ? ` · file trade date ${nseDate(a.file_trade_date)}` : '';
+  const names = a?.status === 'OK' && Number.isFinite(a?.count) ? ` · ${plural(a.count, 'name')}` : '';
+  return `${time(a?.attempted_at) || '--:--'} ${TRIGGER_LABEL[a?.trigger] || a?.trigger || 'attempt'}: ${a?.status || 'UNKNOWN'}${a?.error ? ` (${a.error})` : ''}${file}${names}`;
+}
+
+/**
+ * 2. F&O ban list for today. Prefers the Orchestrator's ban-list state (GET /api/orchestrator/ban-list/state, T-396:
+ * source, the file's own trade date, fetched_at, names, every attempt with its error); falls back to batch-health and
+ * the ban-list store when that route is not there. FAILS CLOSED: only a list stored for today passes; a missing list
+ * is FAIL at any time of the trading day (the evening fetch already covers today, so a gap before 08:05 is real).
+ */
+export function banCheck({state = null, stateError = '', health, healthError = '', banList, banError = '', routine, facts = {}, readAt = null}) {
   const today = routine?.date;
   const slots = Array.isArray(facts.banTimer) ? facts.banTimer : [];
   const exempt = Array.isArray(facts.banExempt) && facts.banExempt.length ? facts.banExempt.join(', ') : `${UNAVAILABLE} (risk.yaml idea_gate.ban_exempt_underlyings)`;
-  const why = `mia-ban-list.timer fetches NSE fo_secban.csv${slots.length ? ` at ${slots.join(', ')}` : ''} (market_events.yaml nse_fo_ban). The file names its trade date; the evening list is for the next trading day. MWPL is also monitored intraday since 3 Nov 2025 (search-level, UNVERIFIED), so the morning list is "as of the file". Indices are exempt: ${exempt}.`;
+  const why = `mia-ban-list.timer fetches NSE fo_secban.csv${slots.length ? ` at ${slots.join(', ')}` : ''} (market_events.yaml nse_fo_ban), one request per slot. The file names its trade date; the evening list is for the next trading day. MWPL is also monitored intraday since 3 Nov 2025 (search-level, UNVERIFIED), so the morning list is "as of the file". Indices are exempt: ${exempt}.`;
   const consequence = 'stock-option ideas read UNAVAILABLE (the ban check fails closed and fo_ban is never overridable); indices are exempt';
-  const fix = 'Retry (re-reads the stored list), or "NSE unreachable? Paste" (refuses a wrong date); on the machine: docs/OPERATIONS.md ban-list section';
+  const fix = 'Retry NSE fetch (one request; refused within a minute of the last try), or "NSE unreachable? Paste" (refuses a list for any other date); on the machine: docs/OPERATIONS.md ban-list section';
   const base = {why, consequence, fix, readAt};
+  const nextSlot = slots.find(s => Number.isFinite(routine?.minutes) && hm(s) > routine.minutes);
+  const nextText = nextSlot ? ` · next automatic try ${nextSlot}${facts.banEveningCutoff && hm(nextSlot) >= hm(facts.banEveningCutoff) ? ' (that one is for the next trading day)' : ''}` : '';
+  const retry = {kind: 'retry', label: 'Retry NSE fetch', paste: true};
+  if (state && typeof state === 'object' && state.check) {
+    const attempts = Array.isArray(state.attempts) ? state.attempts : [];
+    if (state.check === 'N/A') return check('ban', 'F&O ban list for today', {...base, state: 'N/A', consequence: '', detail: state.reason || 'not a trading day'});
+    const list = state.list;
+    if (state.check === 'PASS' && list && list.as_of_date === today) {
+      const names = Array.isArray(list.names) ? list.names : [];
+      const count = Number.isFinite(list.count) ? list.count : names.length;
+      const fromNse = String(list.source || '').toUpperCase() === 'NSE';
+      const fileDate = list.file_trade_date ? ` · "Securities in Ban For Trade Date ${nseDate(list.file_trade_date)}"` : '';
+      const when = fromNse && list.fetched_at ? ` · fetched ${time(list.fetched_at)}` : list.loaded_at ? ` · loaded ${time(list.loaded_at)}` : '';
+      return check('ban', 'F&O ban list for today', {...base, state: 'PASS', consequence: '',
+        detail: `source ${fromNse ? 'NSE fo_secban.csv' : `${list.source || 'stored list'} (pasted)`}${fileDate}${when} · ${plural(count, 'name')}${names.length ? `: ${names.join(', ')}` : ''}`,
+        lines: [
+          ...(list.file_trade_date ? [] : ['file trade date: not recorded with this load (loaded before T-396 or without the header)']),
+          'published-by-NSE time: UNAVAILABLE (the file carries no publish time)',
+        ]});
+    }
+    const lines = attempts.length ? attempts.map(attemptLine) : ['no fetch attempt recorded since the previous evening'];
+    const wait = Number(state.retry?.wait_seconds) || 0;
+    if (wait > 0) lines.push(`Retry NSE fetch possible in ${wait} s (one request at a time keeps NSE from blocking this machine)`);
+    return check('ban', 'F&O ban list for today', {...base, state: 'FAIL',
+      detail: `not loaded for ${nseDate(today)}${state.reason ? ` · ${state.reason}` : ''}${nextText}`, lines, action: retry});
+  }
+  if (stateError && !health && !banList) {
+    return check('ban', 'F&O ban list for today', {...base, state: 'UNAVAILABLE',
+      detail: `ban list unreadable (${stateError}) · fails closed: stock-option ideas UNAVAILABLE`, action: {kind: 'retry', label: 'Retry'}});
+  }
   const loads = Array.isArray(banList?.loads) ? banList.loads : null;
   const todayLoad = loads?.find(l => l.as_of_date === today) || null;
   const source = (health?.sources || []).find(s => s.source === 'nse_fo_ban') || null;
@@ -124,8 +171,9 @@ export function banCheck({health, healthError = '', banList, banError = '', rout
   const ban = health?.ban_list || null;
   if (ban && ban.trading_day === false) return check('ban', 'F&O ban list for today', {...base, state: 'N/A', consequence: '', detail: 'not a trading day'});
   if (todayLoad || ban?.loaded === true) {
-    const symbols = String(todayLoad?.symbols || '').split(/[\s,]+/).filter(Boolean);
-    const names = todayLoad ? (symbols.length ? `${symbols.length} name${symbols.length === 1 ? '' : 's'}: ${symbols.join(', ')}` : '0 names') : 'names: see the ban list';
+    // the load ledger carries a COUNT, not the names (T-396 state carries the names)
+    const count = Number(todayLoad?.symbols);
+    const names = todayLoad && Number.isFinite(count) ? plural(count, 'name') : 'names: see the ban list';
     const fromNse = (todayLoad?.source || '').toUpperCase() === 'NSE';
     const header = source?.meta?.trade_date === today ? ` · "Securities in Ban For Trade Date ${nseDate(today)}"` : '';
     const fetched = fromNse && source?.last_success_at ? ` · fetched ${time(source.last_success_at)}` : todayLoad?.loaded_at ? ` · loaded ${time(todayLoad.loaded_at)}` : '';
@@ -144,13 +192,9 @@ export function banCheck({health, healthError = '', banList, banError = '', rout
   if (job && ['FAILED', 'TIMEOUT'].includes(job.status)) attempts.push(`nightly ${job.job} for ${job.session}: ${job.status} after ${job.attempts ?? '?'} attempt(s)${job.reason ? ` (${job.reason})` : ''}`);
   if (!attempts.length) attempts.push('no fetch attempt reported for today');
   attempts.push('earlier attempt times: not reported by batch-health (only the last attempt is stored)');
-  const firstSlot = hm(slots[0]);
-  const nextSlot = slots.find(s => Number.isFinite(routine?.minutes) && hm(s) > routine.minutes);
-  const nextText = nextSlot ? ` · next automatic try ${nextSlot}${facts.banEveningCutoff && hm(nextSlot) >= hm(facts.banEveningCutoff) ?' (that one is for the next trading day)' : ''}` : '';
-  const early = beforeMinute(routine, firstSlot);
-  return check('ban', 'F&O ban list for today', {...base, state: early ? 'UNKNOWN' : 'FAIL', consequence: early ? '' : consequence,
-    detail: early ? `not loaded yet for ${nseDate(today)} · the first morning fetch is at ${slots[0]}` : `not loaded for ${nseDate(today)}${nextText}`,
-    lines: attempts, action: {kind: 'retry', label: 'Retry', paste: !early}});
+  // T-396: fails closed at any hour of a trading day (no "UNKNOWN before 08:05"): the 17:30 fetch covers today.
+  return check('ban', 'F&O ban list for today', {...base, state: 'FAIL',
+    detail: `not loaded for ${nseDate(today)}${nextText}`, lines: attempts, action: retry});
 }
 
 /** "weekly" / "monthly" from Kite's own expiry list: the last listed expiry of a calendar month is the monthly. */
@@ -344,7 +388,7 @@ export function buildChecks(input) {
   if (routine.id === 'HOLIDAY' || routine.id === 'WEEKEND') return [cal];
   return [
     kiteCheck({status: input.kite, error: input.kiteError, readAt: input.kiteAt, machine: input.config?.machine, routine}),
-    banCheck({health: input.health, healthError: input.healthError, banList: input.banList, banError: input.banError, routine, facts: input.config?.facts, readAt: input.banAt}),
+    banCheck({state: input.banState, stateError: input.banStateError, health: input.health, healthError: input.healthError, banList: input.banList, banError: input.banError, routine, facts: input.config?.facts, readAt: input.banAt}),
     cal,
     dataCheck({...input, facts: input.contractFacts, factsError: input.contractFactsError, today: input.sessionToday}),
     cashCheck({risk: input.risk, riskError: input.riskError, routine, readAt: input.riskAt}),

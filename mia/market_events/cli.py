@@ -50,9 +50,29 @@ def push_ban_list(url: str, trade_date, symbols: list[str], transport: httpx.Bas
         response.raise_for_status()
 
 
+def attempts_url(push_url: str) -> str:
+    """T-396: the Orchestrator route that records each fetch attempt, next to the list route."""
+    return push_url.rstrip("/") + "/attempts"
+
+
+def report_ban_attempt(push_url: str, body: dict, transport: httpx.BaseTransport | None = None) -> bool:
+    """T-396: record this attempt (OK or FAILED with its error) in the Orchestrator so the Session page lists it.
+    Best effort: an Orchestrator that is down is already an incident of its own; the events store keeps the last try."""
+    try:
+        with httpx.Client(timeout=10, transport=transport) as client:
+            client.post(attempts_url(push_url), json=body).raise_for_status()
+        return True
+    except httpx.HTTPError as exc:
+        _event("market_events_ban_attempt_not_recorded", source="nse_fo_ban", error=type(exc).__name__)
+        return False
+
+
 def download(config: dict, *, only: list[str] | None = None, http: src.PoliteHttp | None = None,
              now: Callable[[], datetime] = lambda: datetime.now(timezone.utc), push: bool = True,
-             push_transport: httpx.BaseTransport | None = None, use_cache: bool = True) -> dict[str, dict]:
+             push_transport: httpx.BaseTransport | None = None, use_cache: bool = True,
+             ban_slot: bool = False, trigger: str = "BATCH") -> dict[str, dict]:
+    """`ban_slot`: a timer slot or a manual retry: ONE request for the ban file with `slot_timeout_seconds` (T-396,
+    polite), instead of the nightly batch's spaced attempts. `trigger` labels the recorded ban-list attempt."""
     store = EventStore(data_dir(config))
     cfg_sources = config.get("sources") or {}
     owns_http = http is None
@@ -85,12 +105,17 @@ def download(config: dict, *, only: list[str] | None = None, http: src.PoliteHtt
                     meta = {"universe": "FO" if universe else "UNFILTERED", "rows": len(src._rows(payload))}
                 elif name == "nse_fo_ban":
                     # T-216: static archive file, no handshake; own timeout and spaced attempts from config.
-                    body, fetched = http.get_static(url, attempts=int(cfg.get("attempts", 3)),
+                    if ban_slot:   # T-396: one request per timer slot / manual retry
+                        attempts, timeout = int(cfg.get("slot_attempts", 1)), float(cfg.get("slot_timeout_seconds", 10))
+                    else:
+                        attempts, timeout = int(cfg.get("attempts", 3)), float(cfg.get("timeout_seconds", 12))
+                    body, fetched = http.get_static(url, attempts=attempts,
                                                     retry_gap_seconds=float(cfg.get("retry_gap_seconds", 90)),
-                                                    timeout_seconds=float(cfg.get("timeout_seconds", 12)))
+                                                    timeout_seconds=timeout)
                     trade_date, symbols, events = src.parse_fo_ban(body.decode("utf-8", "replace"),
                                                                    fetched_at=fetched, source_url=url)
-                    meta = {"trade_date": trade_date.isoformat(), "symbols": symbols, "pushed": False}
+                    meta = {"trade_date": trade_date.isoformat(), "symbols": symbols, "pushed": False,
+                            "fetched_at": fetched.isoformat()}
                     push_url = os.getenv("MARKET_EVENTS_BAN_PUSH_URL", cfg.get("push_url") or "")
                     if push and push_url:
                         try:
@@ -150,6 +175,17 @@ def download(config: dict, *, only: list[str] | None = None, http: src.PoliteHtt
                 if name == "nse_fo_ban":
                     fields["action"] = _manual_ban_action(cfg)
                 _event("market_events_source_unavailable", **fields)
+            if name == "nse_fo_ban":
+                ban_push = os.getenv("MARKET_EVENTS_BAN_PUSH_URL", cfg.get("push_url") or "")
+                if push and ban_push and name in results:
+                    r = results[name]
+                    ok = r["status"] == "OK"
+                    report_ban_attempt(ban_push, {
+                        "attempted_at": attempted.isoformat(), "trigger": trigger, "status": "OK" if ok else "FAILED",
+                        "error": None if ok else r.get("reason") or r.get("error"), "source_url": url,
+                        "file_trade_date": r.get("trade_date") if ok else None,
+                        "symbols": r.get("symbols") if ok else None, "fetched_at": r.get("fetched_at") if ok else None,
+                    }, push_transport)
     finally:
         if owns_http:
             http.close()
@@ -223,7 +259,8 @@ def main(argv: list[str] | None = None) -> int:
             if skip:
                 print(f"nse_fo_ban: SKIPPED ({skip})")
                 return 0
-        results = download(config, only=args.source, push=not args.no_push, use_cache=not args.no_cache)
+        results = download(config, only=args.source, push=not args.no_push, use_cache=not args.no_cache,
+                           ban_slot=args.scheduled_retry, trigger="TIMER" if args.scheduled_retry else "BATCH")
     finally:
         telemetry.close()
     for name, result in results.items():

@@ -68,8 +68,11 @@ def test_all_attempts_fail_is_bounded_and_unavailable(tmp_path):
         calls.append(request)
         raise httpx.ReadTimeout("timed out", request=request)
 
-    results = cli.download(ban_config(tmp_path), only=["nse_fo_ban"], http=http(handler, sleeps), now=lambda: FETCHED)
+    recorded = []   # T-396: the failed attempt is recorded in the Orchestrator (mocked here, never a real port)
+    results = cli.download(ban_config(tmp_path), only=["nse_fo_ban"], http=http(handler, sleeps), now=lambda: FETCHED,
+                           push_transport=httpx.MockTransport(lambda r: recorded.append(r) or httpx.Response(200, json={})))
     assert results["nse_fo_ban"]["status"] == "UNAVAILABLE" and "ReadTimeout" in results["nse_fo_ban"]["error"]
+    assert [r.url.path for r in recorded] == ["/api/orchestrator/ban-list/attempts"]
     assert len(calls) == 3 and sleeps == [90, 90]                   # no storm of 6 requests in 2 minutes
 
 
@@ -78,6 +81,8 @@ def test_success_pushes_once_with_header_date(tmp_path):
     pushed = []
 
     def orchestrator(request):
+        if request.url.path.endswith("/attempts"):   # T-396: the attempt record is tested in test_ban_list_t396.py
+            return httpx.Response(200, json={"recorded": {}})
         pushed.append(json.loads(request.content))
         return httpx.Response(200, json={"set": 3})
 
@@ -93,6 +98,8 @@ def test_empty_ban_list_is_a_loaded_list(tmp_path):
     body = "Securities in Ban For Trade Date 06-OCT-2026:\n"
 
     def orchestrator(request):
+        if request.url.path.endswith("/attempts"):
+            return httpx.Response(200, json={"recorded": {}})
         pushed.append(json.loads(request.content))
         return httpx.Response(200, json={"set": 0})
 

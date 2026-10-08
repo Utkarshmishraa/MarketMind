@@ -59,6 +59,13 @@ sources:
     enabled: true
     # Static CSV on NSE archives; header line names the trade date ("Securities in Ban For Trade Date 05-OCT-2026:").
     url: "https://nsearchives.nseindia.com/content/fo/fo_secban.csv"
+    # T-396 verified 8 Oct 2026 ~11:10 IST with one GET from the dev PC (browser-like User-Agent): HTTP 200,
+    # Content-Type text/csv, first line "Securities in Ban For Trade Date 08-OCT-2026:" then "1,AMBUJACEM" style rows.
+    # Timer slots and "Retry NSE fetch" on the Session page make ONE request each with this timeout (polite);
+    # the nightly batch keeps `attempts` below. The Session page refuses a retry within `retry_min_gap_seconds`.
+    slot_attempts: 1
+    slot_timeout_seconds: 10
+    retry_min_gap_seconds: 60
     # T-216: NSE answers this machine only intermittently. Static file: no cookie handshake, one request per
     # attempt with its own timeout, attempts spread `retry_gap_seconds` apart (never back-to-back). The
     # mia-ban-list.timer (08:05, 08:40, 17:30 IST) retries on top of the nightly batch.

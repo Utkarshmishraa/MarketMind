@@ -5,12 +5,12 @@ import { describe, expect, it } from 'vitest';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { loadSessionConfig, machineRole, nestedValue, timerSlots } from '../components/session-v2/server-config.js';
 import {
-  banCheck, buildChecks, calendarCheck, cashCheck, controlRows, dataCheck, expiryKind, kiteCheck, NEVER_FROM_BROWSER, phoneRiskLine,
+  attemptLine, banCheck, buildChecks, calendarCheck, cashCheck, controlRows, dataCheck, expiryKind, kiteCheck, NEVER_FROM_BROWSER, phoneRiskLine,
   readiness, readMark, READ_STEPS, riskForPhone, riskRows, routineAt, sessionChecks, tradingDaysTo, validateBanPaste,
 } from '../components/session-v2/model.js';
 import { pickSessionMode, queryChoice, SESSION_KEY } from '../components/session-v2/switch.js';
 import { readLearn, writeLearn, LEARN_KEY } from '../components/session-v2/teaching.js';
-import { noteBody, noteView, READ_PATHS, SessionView } from '../components/session-v2/SessionV2.jsx';
+import { BAN_FETCH_PATH, banFetchMessage, noteBody, noteView, READ_PATHS, retryBanFetch, SessionView } from '../components/session-v2/SessionV2.jsx';
 import SessionSwitch from '../components/session-v2/SessionSwitch.jsx';
 
 // T-396 Session and checks. Config comes from MIA's REAL files (schedule, calendar, risk.yaml, broker_rules.yaml, the
@@ -153,16 +153,75 @@ describe('2. F&O ban list', () => {
     expect(c.state).toBe('PASS');
     expect(c.detail).toMatch(/source NSE fo_secban.csv · trade date 08-OCT-2026 · "Securities in Ban For Trade Date 08-OCT-2026" · fetched \d\d:\d\d · 0 names/);
   });
-  it('missing before the first morning fetch: UNKNOWN; after it: FAIL with attempts, Retry and the paste fallback', () => {
-    expect(banCheck({ health: HEALTH_MISSING, banList: { loads: [] }, routine: R('07:00:00'), facts }).state).toBe('UNKNOWN');
+  it('missing fails closed at any hour of a trading day (T-396: no UNKNOWN before 08:05), with attempts, Retry NSE fetch and paste', () => {
+    const early = banCheck({ health: HEALTH_MISSING, banList: { loads: [] }, routine: R('07:00:00'), facts });
+    expect(early.state).toBe('FAIL');
+    expect(early.detail).toMatch(/next automatic try 08:05/);
     const c = banCheck({ health: HEALTH_MISSING, banList: { loads: [] }, routine: R('08:50:00'), facts });
     expect(c.state).toBe('FAIL');
     expect(c.lines.join(' ')).toMatch(/last NSE attempt \d\d:\d\d: UNAVAILABLE \(ReadTimeout\)/);
     expect(c.lines.join(' ')).toMatch(/trade date 07-OCT-2026, not today/);
     expect(c.consequence).toMatch(/fails closed/);
     expect(c.consequence).toMatch(/indices are exempt/);
-    expect(c.action).toMatchObject({ kind: 'retry', paste: true });
+    expect(c.action).toMatchObject({ kind: 'retry', label: 'Retry NSE fetch', paste: true });
     expect(c.detail).toMatch(/next automatic try 17:30 \(that one is for the next trading day\)/);
+  });
+  it('the load ledger count is not shown as a name (it carries a count, not symbols)', () => {
+    const c = banCheck({ health: HEALTH_OK, banList: { loads: [{ as_of_date: D, source: 'NSE', symbols: 3, loaded_at: stamp('08:05:20') }] }, routine: R('08:52:00'), facts });
+    expect(c.detail).toMatch(/3 names$/);
+    expect(c.detail).not.toMatch(/name: 3/);
+  });
+});
+
+describe('2b. F&O ban list from the Orchestrator state (T-396)', () => {
+  const facts = config.facts;
+  const LIST = { as_of_date: D, source: 'NSE', count: 4, names: ['AMBUJACEM', 'BANDHANBNK', 'LICHSGFIN', 'SAIL'], file_trade_date: D,
+    fetched_at: stamp('08:05:12'), loaded_at: stamp('08:05:12'), source_url: 'https://nsearchives.nseindia.com/content/fo/fo_secban.csv' };
+  const FAILED = { attempted_at: stamp('08:05:10'), trigger: 'TIMER', status: 'FAILED', error: 'ReadTimeout after 1 attempt(s)', file_trade_date: null, count: null };
+  const STATE_FAIL = { today: D, trading_day: true, check: 'FAIL', reason: 'no F&O ban list stored for 2026-10-08', list: null,
+    attempts: [{ ...FAILED, attempted_at: stamp('08:40:05'), error: 'HTTP 403 after 1 attempt(s)' }, FAILED], retry: { wait_seconds: 0 } };
+  it('PASS names the source, the file\'s trade date, the fetch time, the count and the names', () => {
+    const c = banCheck({ state: { today: D, trading_day: true, check: 'PASS', list: LIST, attempts: [] }, routine: R('08:52:00'), facts });
+    expect(c.state).toBe('PASS');
+    expect(c.detail).toMatch(/^source NSE fo_secban.csv · "Securities in Ban For Trade Date 08-OCT-2026" · fetched \d\d:\d\d · 4 names: AMBUJACEM, BANDHANBNK, LICHSGFIN, SAIL$/);
+  });
+  it('a pasted list says so', () => {
+    const c = banCheck({ state: { today: D, check: 'PASS', list: { ...LIST, source: 'MANUAL', count: 0, names: [] }, attempts: [] }, routine: R('08:52:00'), facts });
+    expect(c.detail).toMatch(/^source MANUAL \(pasted\) · "Securities in Ban For Trade Date 08-OCT-2026" · loaded \d\d:\d\d · 0 names$/);
+  });
+  it('FAIL lists every attempt with its error and offers Retry NSE fetch and paste', () => {
+    const c = banCheck({ state: STATE_FAIL, routine: R('08:50:00'), facts });
+    expect(c.state).toBe('FAIL');
+    expect(c.lines).toEqual([expect.stringMatching(/^\d\d:\d\d timer: FAILED \(HTTP 403 after 1 attempt\(s\)\)$/), expect.stringMatching(/^\d\d:\d\d timer: FAILED \(ReadTimeout after 1 attempt\(s\)\)$/)]);
+    expect(c.action).toMatchObject({ kind: 'retry', label: 'Retry NSE fetch', paste: true });
+    expect(c.consequence).toMatch(/fails closed/);
+    const wait = banCheck({ state: { ...STATE_FAIL, retry: { wait_seconds: 42 } }, routine: R('08:50:00'), facts });
+    expect(wait.lines.join(' ')).toMatch(/possible in 42 s/);
+  });
+  it('fails closed: a PASS for another day, an empty attempt list, an unreadable state', () => {
+    expect(banCheck({ state: { today: '2026-10-07', check: 'PASS', list: { ...LIST, as_of_date: '2026-10-07' }, attempts: [] }, routine: R('08:52:00'), facts }).state).toBe('FAIL');
+    expect(banCheck({ state: { ...STATE_FAIL, attempts: [] }, routine: R('06:30:00'), facts }).lines).toEqual(['no fetch attempt recorded since the previous evening']);
+    expect(banCheck({ state: null, stateError: 'HTTP 500', health: null, banList: null, routine: R('09:00:00'), facts }).state).toBe('UNAVAILABLE');
+    expect(banCheck({ state: { today: D, check: 'N/A', reason: 'not a trading day (exchange calendar)' }, routine: R('09:00:00'), facts }).state).toBe('N/A');
+  });
+  it('attempt lines name the trigger, the file date and the count', () => {
+    expect(attemptLine({ attempted_at: stamp('17:30:05', '2026-10-07'), trigger: 'RETRY', status: 'OK', file_trade_date: '2026-10-07', count: 1 }))
+      .toMatch(/^\d\d:\d\d Retry NSE fetch: OK · file trade date 07-OCT-2026 · 1 name$/);
+  });
+  it('buildChecks passes the state to the ban check', () => {
+    const checks = buildChecks({ config, routine: R('08:52:00'), now: ist(D, '08:52:00'), banState: { today: D, check: 'PASS', list: LIST, attempts: [] } });
+    expect(checks.find(c => c.id === 'ban').state).toBe('PASS');
+  });
+  it('Retry NSE fetch posts once to the fetch route and reports what NSE answered', async () => {
+    const calls = [];
+    const ok = { attempt: { status: 'OK', file_trade_date: D, count: 4 }, state: { today: D } };
+    const body = await retryBanFetch(async (url, init) => { calls.push([url, init.method]); return { ok: true, json: async () => ok }; });
+    expect(calls).toEqual([[expect.stringMatching(/\/api\/orchestrator\/ban-list\/fetch$/), 'POST']]);
+    expect(BAN_FETCH_PATH).toBe('/api/orchestrator/ban-list/fetch');
+    expect(banFetchMessage(body)).toBe('NSE fo_secban.csv loaded · Securities in Ban For Trade Date 08-OCT-2026 · 4 names');
+    expect(banFetchMessage({ attempt: { status: 'FAILED', error: 'HTTP 403 after 1 attempt(s)' } })).toMatch(/FAILED: HTTP 403.*paste is the fallback/);
+    expect(banFetchMessage({ attempt: { status: 'OK', file_trade_date: '2026-10-07', count: 1 }, state: { today: D } })).toMatch(/not today \(08-OCT-2026\) · check still FAILS/);
+    await expect(retryBanFetch(async () => ({ ok: false, status: 429, json: async () => ({ detail: 'retry in 40 s' }) }))).rejects.toThrow(/NSE fetch not run: retry in 40 s/);
   });
   it('unreadable: UNAVAILABLE (fails closed); not a trading day: N/A', () => {
     expect(banCheck({ health: null, banList: null, healthError: 'HTTP 500', routine: R('09:00:00'), facts }).state).toBe('UNAVAILABLE');
@@ -177,6 +236,8 @@ describe('2. F&O ban list', () => {
     expect(nil).toMatchObject({ ok: true, payload: { symbols: [], as_of: D, source: 'MANUAL' } });
     const two = validateBanPaste('Securities in Ban For Trade Date 08-OCT-2026:\n1,SAIL\n2,RBLBANK', D);
     expect(two.payload.symbols).toEqual(['SAIL', 'RBLBANK']);
+    // T-396: the server is asked to refuse it too, so a page left open past midnight cannot load a stale list
+    expect(two.payload).toMatchObject({ as_of: D, header_trade_date: D, require_today: true, source: 'MANUAL' });
   });
 });
 
@@ -325,6 +386,7 @@ describe('the page', () => {
   });
   it('reads only existing GET routes', () => {
     expect(Object.keys(READ_PATHS)).toContain('banList');
+    expect(READ_PATHS.banState).toBe('/api/orchestrator/ban-list/state');
     expect(Object.values(READ_PATHS).join(' ')).not.toMatch(/margins/);
   });
 });

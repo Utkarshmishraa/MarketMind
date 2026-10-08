@@ -431,20 +431,31 @@ def create_app(
         Body: {"symbols": ["AAPL", "RELIANCE", ...], "as_of": "YYYY-MM-DD",
                "source": "NSE" | "MANUAL"}
         Symbols not in the list are automatically removed for that date.
+        T-396 optional: "header_trade_date" (the pasted file's own trade date; must equal as_of) and
+        "require_today": true (the Session page's paste fallback: refused unless as_of is today's IST date).
         """
         from datetime import date as _date
         try:
-            from orchestrator.ban_list import SOURCES as _BAN_SOURCES, normalise_symbols
+            from orchestrator.ban_list import SOURCES as _BAN_SOURCES, ist_today as _ban_today, normalise_symbols
             symbols = normalise_symbols(body.get('symbols', []))
             raw_date = body.get('as_of') or datetime.now(timezone(timedelta(hours=5, minutes=30))).date().isoformat()  # IST trading day (F-7)
             as_of = _date.fromisoformat(str(raw_date))
             source = str(body.get('source', 'MANUAL')).upper()[:32]
             if source not in _BAN_SOURCES:
                 raise ValueError(f'source must be one of {", ".join(_BAN_SOURCES)}')
+            header = _date.fromisoformat(str(body['header_trade_date'])) if body.get('header_trade_date') else None
+            if header is not None and header != as_of:
+                raise ValueError(f'the list names trade date {header.isoformat()}, not {as_of.isoformat()}')
+            if body.get('require_today') and as_of != _ban_today():
+                raise ValueError(f'refused: the list is for trade date {as_of.isoformat()}, not today ({_ban_today().isoformat()})')
         except (ValueError, TypeError) as exc:
             raise HTTPException(422, f'Invalid ban-list payload: {exc}') from exc
-        await asyncio.to_thread(ban_list_store.set_ban_list, symbols, as_of=as_of, source=source)   # T-374 (M-003)
+        await asyncio.to_thread(ban_list_store.set_ban_list, symbols, as_of=as_of, source=source,
+                                file_trade_date=header)   # T-374 (M-003)
         return {'set': len(symbols), 'as_of': as_of.isoformat(), 'source': source}
+
+    from orchestrator.ban_list_router import build_router as build_ban_list_router   # T-396 state + Retry NSE fetch
+    app.include_router(build_ban_list_router(ban_list_store))
 
     # T-216: after-close batch failures, UNAVAILABLE event sources and a missing F&O ban list, read-only.
     from orchestrator.batch_health import build_router as build_batch_health_router

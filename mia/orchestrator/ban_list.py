@@ -7,15 +7,23 @@ exposes a fast in-process check used by the idea-generation pipeline.
 The ban list is replaced as a whole each day via ``set_ban_list()``.
 ``is_banned()`` is synchronous and cheap — it reads the last-set in-memory
 snapshot so hot paths (intraday pass) incur no I/O.
+
+T-396: every NSE fetch attempt (timer slot, nightly batch, "Retry NSE fetch") is recorded with its error, and a
+loaded list keeps its source, the file's own "Securities in Ban For Trade Date" and when it was fetched, so the
+Session page can show what was read and why a check FAILs. ``ban_state()`` is that page's read model; it fails
+CLOSED: only a list stored for today passes, and an unreadable calendar is treated as a trading day.
 """
 from __future__ import annotations
 
+import json
 import re
 import sqlite3
 from contextlib import contextmanager
-from datetime import date, datetime, timedelta, timezone
+from datetime import date, datetime, time, timedelta, timezone
 from pathlib import Path
-from typing import Iterator
+from typing import Callable, Iterator
+
+from orchestrator.storage import Repository
 
 _DDL = """
 CREATE TABLE IF NOT EXISTS fno_ban_list (
@@ -33,12 +41,39 @@ CREATE TABLE IF NOT EXISTS fno_ban_list_loads (
     symbols     INTEGER NOT NULL,
     loaded_at   TEXT    NOT NULL
 );
+-- T-396: one row per NSE fetch attempt (also failures, with the error), newest read first.
+CREATE TABLE IF NOT EXISTS fno_ban_list_attempts (
+    id              INTEGER PRIMARY KEY AUTOINCREMENT,
+    attempted_at    TEXT    NOT NULL,
+    trigger         TEXT    NOT NULL,
+    status          TEXT    NOT NULL,
+    error           TEXT,
+    file_trade_date TEXT,
+    symbols_json    TEXT,
+    source_url      TEXT,
+    fetched_at      TEXT
+);
+CREATE INDEX IF NOT EXISTS fno_ban_list_attempts_at ON fno_ban_list_attempts (attempted_at);
 """
+# T-396: provenance of a loaded list, added to ledgers created before it existed.
+_LOAD_COLUMNS = {"file_trade_date": "TEXT", "fetched_at": "TEXT", "source_url": "TEXT"}
 
 
 SYMBOL_PATTERN = re.compile(r"[A-Z0-9&\-]{1,32}")
 MAX_SYMBOLS = 500
 SOURCES = ("NSE", "MANUAL")
+# TIMER = mia-ban-list.timer slot, BATCH = nightly market_events job, RETRY = "Retry NSE fetch" on the Session page.
+TRIGGERS = ("TIMER", "BATCH", "RETRY")
+ATTEMPT_STATUSES = ("OK", "FAILED")
+
+
+def _utc_iso(value: datetime | str) -> str:
+    """Aware UTC ISO text (stored that way so text comparison orders by time); naive values are read as UTC."""
+    if isinstance(value, str):
+        value = datetime.fromisoformat(value)
+    if value.tzinfo is None:
+        value = value.replace(tzinfo=timezone.utc)
+    return value.astimezone(timezone.utc).isoformat()
 
 
 def normalise_symbols(raw) -> list[str]:
@@ -74,37 +109,42 @@ class BanListStore:
 
     @contextmanager
     def _connect(self) -> Iterator[sqlite3.Connection]:
-        self._db.parent.mkdir(parents=True, exist_ok=True)
-        conn = sqlite3.connect(self._db, timeout=30)
-        conn.row_factory = sqlite3.Row
-        conn.execute("PRAGMA journal_mode = WAL")
-        conn.execute("PRAGMA busy_timeout = 30000")
-        try:
+        # Shared plumbing: WAL + busy_timeout come from Repository.connect() (CLAUDE.md), not a private connector.
+        with Repository(self._db).connect() as conn:
             yield conn
-            conn.commit()
-        except Exception:
-            conn.rollback()
-            raise
-        finally:
-            conn.close()
+
+    @staticmethod
+    def _schema(conn: sqlite3.Connection) -> None:
+        conn.executescript(_DDL)
+        have = {row[1] for row in conn.execute("PRAGMA table_info(fno_ban_list_loads)")}
+        for column, kind in _LOAD_COLUMNS.items():
+            if column not in have:
+                conn.execute(f"ALTER TABLE fno_ban_list_loads ADD COLUMN {column} {kind}")
 
     def initialize(self) -> None:
         with self._connect() as conn:
-            conn.executescript(_DDL)
+            self._schema(conn)
 
-    def set_ban_list(self, symbols: list[str], as_of: date, source: str = "MANUAL") -> None:
+    def set_ban_list(self, symbols: list[str], as_of: date, source: str = "MANUAL", *,
+                     file_trade_date: date | None = None, fetched_at: datetime | str | None = None,
+                     source_url: str | None = None) -> None:
         """Replace the ban list for *as_of* date.  Existing rows for that date
-        are deleted and new ones inserted atomically."""
+        are deleted and new ones inserted atomically. T-396: the file's own trade date, the fetch time and the
+        source URL are kept with the load when known."""
         added_at = datetime.now(timezone.utc).isoformat()
         date_str = as_of.isoformat()
         with self._connect() as conn:
+            self._schema(conn)
             conn.execute("DELETE FROM fno_ban_list WHERE as_of_date = ?", (date_str,))
             conn.executemany(
                 "INSERT INTO fno_ban_list (symbol, as_of_date, source, added_at) VALUES (?, ?, ?, ?)",
                 [(s.upper().strip(), date_str, source, added_at) for s in symbols if s.strip()],
             )
-            conn.execute("INSERT OR REPLACE INTO fno_ban_list_loads (as_of_date, source, symbols, loaded_at) "
-                         "VALUES (?, ?, ?, ?)", (date_str, source, len([s for s in symbols if s.strip()]), added_at))
+            conn.execute("INSERT OR REPLACE INTO fno_ban_list_loads (as_of_date, source, symbols, loaded_at, "
+                         "file_trade_date, fetched_at, source_url) VALUES (?, ?, ?, ?, ?, ?, ?)",
+                         (date_str, source, len([s for s in symbols if s.strip()]), added_at,
+                          file_trade_date.isoformat() if file_trade_date else None,
+                          _utc_iso(fetched_at) if fetched_at else None, (source_url or None)))
         # Invalidate cache so next call picks up the new list.
         self._cache = None
 
@@ -128,17 +168,76 @@ class BanListStore:
     def loaded(self, as_of: date) -> bool:
         """True when a ban list (possibly empty) was loaded for *as_of*; False means the status is unknown."""
         with self._connect() as conn:
-            conn.executescript(_DDL)
+            self._schema(conn)
             return conn.execute("SELECT 1 FROM fno_ban_list_loads WHERE as_of_date = ?",
                                 (as_of.isoformat(),)).fetchone() is not None
 
     def list_loads(self, limit: int = 30) -> list[dict]:
         """Recent load-ledger rows (also lists that ban nothing), newest date first."""
         with self._connect() as conn:
-            conn.executescript(_DDL)
-            rows = conn.execute("SELECT as_of_date, source, symbols, loaded_at FROM fno_ban_list_loads "
-                                "ORDER BY as_of_date DESC LIMIT ?", (limit,)).fetchall()
+            self._schema(conn)
+            rows = conn.execute("SELECT as_of_date, source, symbols, loaded_at, file_trade_date, fetched_at, source_url "
+                                "FROM fno_ban_list_loads ORDER BY as_of_date DESC LIMIT ?", (limit,)).fetchall()
         return [dict(r) for r in rows]
+
+    def load_for(self, as_of: date) -> dict | None:
+        """T-396: the stored list for *as_of* with its provenance and names (sorted), or None when none was loaded."""
+        with self._connect() as conn:
+            self._schema(conn)
+            row = conn.execute("SELECT as_of_date, source, symbols, loaded_at, file_trade_date, fetched_at, source_url "
+                               "FROM fno_ban_list_loads WHERE as_of_date = ?", (as_of.isoformat(),)).fetchone()
+            names = [r["symbol"] for r in conn.execute(
+                "SELECT symbol FROM fno_ban_list WHERE as_of_date = ? ORDER BY symbol", (as_of.isoformat(),))]
+        if row is None:
+            return None
+        load = dict(row)
+        load.update(count=load.pop("symbols"), names=names)
+        return load
+
+    def record_attempt(self, *, attempted_at: datetime | str, trigger: str, status: str, error: str | None = None,
+                       file_trade_date: date | str | None = None, symbols: list[str] | None = None,
+                       source_url: str | None = None, fetched_at: datetime | str | None = None) -> dict:
+        """T-396: record one NSE fetch attempt (OK or FAILED with its error). Returns the stored row."""
+        if trigger not in TRIGGERS:
+            raise ValueError(f"trigger must be one of {', '.join(TRIGGERS)}")
+        if status not in ATTEMPT_STATUSES:
+            raise ValueError(f"status must be one of {', '.join(ATTEMPT_STATUSES)}")
+        trade = date.fromisoformat(str(file_trade_date)).isoformat() if file_trade_date else None
+        names = normalise_symbols(symbols) if symbols is not None else None
+        row = (_utc_iso(attempted_at), trigger, status, (str(error)[:300] if error else None), trade,
+               json.dumps(names) if names is not None else None, (str(source_url)[:300] if source_url else None),
+               _utc_iso(fetched_at) if fetched_at else None)
+        with self._connect() as conn:
+            self._schema(conn)
+            cursor = conn.execute("INSERT INTO fno_ban_list_attempts (attempted_at, trigger, status, error, "
+                                  "file_trade_date, symbols_json, source_url, fetched_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)", row)
+            new_id = cursor.lastrowid
+        return self.attempts(limit=1, attempt_id=new_id)[0]
+
+    def attempts(self, since: datetime | None = None, limit: int = 20, attempt_id: int | None = None) -> list[dict]:
+        """Recorded attempts (newest first), optionally only those at or after *since*."""
+        where, args = [], []
+        if since is not None:
+            where.append("attempted_at >= ?"); args.append(_utc_iso(since))
+        if attempt_id is not None:
+            where.append("id = ?"); args.append(attempt_id)
+        sql = ("SELECT id, attempted_at, trigger, status, error, file_trade_date, symbols_json, source_url, fetched_at "
+               "FROM fno_ban_list_attempts" + (f" WHERE {' AND '.join(where)}" if where else "") +
+               " ORDER BY attempted_at DESC, id DESC LIMIT ?")
+        with self._connect() as conn:
+            self._schema(conn)
+            rows = conn.execute(sql, (*args, int(limit))).fetchall()
+        out = []
+        for r in rows:
+            item = dict(r)
+            names = json.loads(item.pop("symbols_json")) if item.get("symbols_json") else None
+            item.update(names=names, count=len(names) if names is not None else None)
+            out.append(item)
+        return out
+
+    def last_attempt_at(self) -> datetime | None:
+        rows = self.attempts(limit=1)
+        return datetime.fromisoformat(rows[0]["attempted_at"]) if rows else None
 
     def is_banned(self, symbol: str, as_of: date | None = None) -> bool:
         """Return True if *symbol* is in the F&O ban list for *as_of*."""
@@ -153,3 +252,73 @@ class BanListStore:
                 (limit,),
             ).fetchall()
         return [dict(r) for r in rows]
+
+
+# ── T-396: state for the Session page and the in-process "Retry NSE fetch" ──────────────────────────────────────────
+
+def attempts_window_start(today: date, evening_cutoff: str = "16:00") -> datetime:
+    """Attempts that concern *today's* list: from the previous day's evening cutoff (the evening file is for the next
+    trading day, market_events.yaml nse_fo_ban.evening_cutoff_ist) onwards."""
+    hour, minute = (int(part) for part in str(evening_cutoff or "16:00").split(":"))
+    return datetime.combine(today - timedelta(days=1), time(hour, minute), IST)
+
+
+def ban_state(store: BanListStore, *, today: date, trading_day: bool | None, calendar_note: str = "",
+              evening_cutoff: str = "16:00", source_url: str = "", retry_gap_seconds: float = 60,
+              now: datetime | None = None) -> dict:
+    """Read model for the Session page's ban-list check. FAILS CLOSED: PASS only when a list (possibly "no bans") is
+    stored for today; N/A only when the verified calendar says today is not a trading day; anything else is FAIL."""
+    now = now or datetime.now(timezone.utc)
+    load = store.load_for(today)
+    attempts = store.attempts(since=attempts_window_start(today, evening_cutoff))
+    last_any = store.last_attempt_at()
+    wait = 0
+    if last_any is not None:
+        wait = max(0, int(round(retry_gap_seconds - (now - last_any).total_seconds())))
+    latest_ok = next((a for a in attempts if a["status"] == "OK"), None)
+    if load is not None:
+        check, reason = "PASS", ""
+    elif trading_day is False:
+        check, reason = "N/A", "not a trading day (exchange calendar)"
+    else:
+        reason = f"no F&O ban list stored for {today.isoformat()}"
+        if trading_day is None:
+            reason += f" (calendar {calendar_note or 'unreadable'}: treated as a trading day)"
+        if latest_ok and latest_ok.get("file_trade_date") and latest_ok["file_trade_date"] != today.isoformat():
+            reason += f"; the last file fetched names trade date {latest_ok['file_trade_date']}, not today"
+        check = "FAIL"
+    return {"today": today.isoformat(), "trading_day": trading_day, "calendar_note": calendar_note,
+            "check": check, "reason": reason, "list": load, "attempts": attempts,
+            "source_url": source_url,
+            "retry": {"method": "POST", "path": "/api/orchestrator/ban-list/fetch", "min_gap_seconds": int(retry_gap_seconds),
+                      "wait_seconds": wait},
+            "observed_at": now.isoformat()}
+
+
+def fetch_now(store: BanListStore, events_config: dict, *, trigger: str = "RETRY", http=None,
+              now: Callable[[], datetime] | None = None) -> dict:
+    """One polite fetch of NSE fo_secban.csv in this process (the "Retry NSE fetch" button), through the same
+    download + parse code as the timer (market_events.cli: one request, slot timeout, events store updated), then the
+    list is stored here with its provenance and the attempt is recorded either way. Returns the attempt row."""
+    from market_events import cli as events_cli   # lazy: keeps the Orchestrator import light
+
+    clock = now or (lambda: datetime.now(timezone.utc))
+    attempted = clock()
+    cfg = (events_config.get("sources") or {}).get("nse_fo_ban") or {}
+    url = cfg.get("url") or ""
+    try:
+        results = events_cli.download(events_config, only=["nse_fo_ban"], http=http, now=lambda: attempted,
+                                      push=False, ban_slot=True, trigger=trigger)
+        result = results.get("nse_fo_ban") or {"status": "UNAVAILABLE", "reason": "nse_fo_ban is disabled in market_events.yaml"}
+    except Exception as exc:  # noqa: BLE001 - any failure is a FAILED attempt with its reason, never a silent pass
+        result = {"status": "UNAVAILABLE", "reason": f"{type(exc).__name__}: {str(exc)[:200]}"}
+    if result.get("status") == "OK":
+        trade_date = date.fromisoformat(result["trade_date"])
+        symbols = normalise_symbols(result.get("symbols") or [])
+        fetched_at = result.get("fetched_at") or attempted
+        store.set_ban_list(symbols, as_of=trade_date, source="NSE", file_trade_date=trade_date,
+                           fetched_at=fetched_at, source_url=url)
+        return store.record_attempt(attempted_at=attempted, trigger=trigger, status="OK", file_trade_date=trade_date,
+                                    symbols=symbols, source_url=url, fetched_at=fetched_at)
+    return store.record_attempt(attempted_at=attempted, trigger=trigger, status="FAILED",
+                                error=str(result.get("reason") or result.get("error") or "unknown error"), source_url=url)

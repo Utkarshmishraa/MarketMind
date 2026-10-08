@@ -149,6 +149,8 @@ def test_download_stores_pushes_ban_and_keeps_last_good_on_failure(tmp_path):
     pushed = []
 
     def orchestrator(request):
+        if request.url.path.endswith("/attempts"):   # T-396 attempt record (test_ban_list_t396.py)
+            return httpx.Response(200, json={"recorded": {}})
         pushed.append(json.loads(request.content))
         return httpx.Response(200, json={"set": 3})
 
