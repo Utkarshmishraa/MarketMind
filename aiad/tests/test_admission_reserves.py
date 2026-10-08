@@ -214,11 +214,11 @@ def test_warm_load_sends_the_same_num_thread_as_chat_requests(monkeypatch):
     monkeypatch.setenv("AIAD_NUM_THREAD", "6")
     calls = []
     warm_mod.warm("http://127.0.0.1:11434", transport=_ollama(calls))
-    assert calls[0]["options"] == {"num_thread": 6}
+    assert calls[0]["options"] == {"num_ctx": 8192, "num_thread": 6}
     calls.clear()
     warm_mod.warm("http://127.0.0.1:11434", unload=True, transport=_ollama(calls))
     assert "options" not in calls[0]
     monkeypatch.delenv("AIAD_NUM_THREAD")
     calls.clear()
     warm_mod.warm("http://127.0.0.1:11434", transport=_ollama(calls))
-    assert "options" not in calls[0]
+    assert calls[0]["options"] == {"num_ctx": 8192}

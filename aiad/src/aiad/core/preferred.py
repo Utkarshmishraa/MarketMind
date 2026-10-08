@@ -11,7 +11,7 @@ from __future__ import annotations
 import os
 
 from aiad.hardware.detector import HardwareSnapshot
-from aiad.hardware.planner import GIB, KV_BYTES_PER_TOKEN, OVERHEAD_BYTES, Reserves
+from aiad.hardware.planner import GIB, SESSION_CTX, Reserves, estimated_need
 from aiad.models.registry import ModelDefinition
 
 AUTO = "auto"
@@ -23,14 +23,14 @@ def instruct_qwens(models: list[ModelDefinition]) -> list[ModelDefinition]:
             and {"text", "coding"} <= set(m.declared_capabilities)]
 
 
-def auto_model(models: list[ModelDefinition], snap: HardwareSnapshot | None, num_ctx: int = 4096,
+def auto_model(models: list[ModelDefinition], snap: HardwareSnapshot | None, num_ctx: int = SESSION_CTX,
                reserves: Reserves | None = None) -> ModelDefinition | None:
     if snap is None:
         return None
     res = reserves or Reserves()
     budget = max((g.vram_total or 0) - res.vram_bytes for g in snap.gpus) if snap.gpus else 0
     fits = [m for m in instruct_qwens(models)
-            if m.size_bytes and m.size_bytes + num_ctx * KV_BYTES_PER_TOKEN + OVERHEAD_BYTES <= budget]
+            if m.size_bytes and (estimated_need(m, num_ctx) or 0) <= budget]
     # Largest that fits. Local aliases of the same weights (qwen3-fast:latest) differ by a few bytes, so sizes
     # are compared in quarter-GiB steps and the plain tag (qwen3:14b) wins among equals.
     return max(fits, key=lambda m: (round((m.size_bytes or 0) / (GIB / 4)), not m.id.endswith(":latest"),

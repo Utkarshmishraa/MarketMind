@@ -126,6 +126,16 @@ install -m 0644 "$SUITE_DIR/deploy/systemd/marketmind-watchdog.timer" "$SUITE_DI
   "$SUITE_DIR/deploy/systemd/aiad-warm.timer" "$SUITE_DIR/deploy/systemd/aiad-cool.timer" "$SUITE_DIR/deploy/systemd/marketmind-preopen-check.timer" /etc/systemd/system/
 install -d /etc/systemd/system/mia.target.d
 printf '[Unit]\nPartOf=marketmind.target\n' > /etc/systemd/system/mia.target.d/marketmind.conf
+# AI CPU guard (specialist decision 8 Oct, docs/reviews/2026-10/ai-resource-panel-2026-10-08.md): the AI units get a
+# low cgroup v2 CPU weight (20 vs the default 100 of the MIA units) and nice 10. Work-conserving: idle CPU is still
+# used, but under contention the trading services win. No hard CPUQuota (it throttles even when the CPU is idle).
+# aiad-api / aiad-web are restarted by the "start AIAD" step below, so writing the drop-in is enough here.
+AI_CPU_GUARD="$(printf '%s\n' '# Written by MarketMind install-suite.sh: AI yields CPU to the trading services (CPUWeight 20, nice 10).' \
+  '[Service]' 'CPUWeight=20' 'Nice=10')"
+for unit in aiad-api aiad-web; do
+  install -d -m 0755 "/etc/systemd/system/$unit.service.d"
+  printf '%s\n' "$AI_CPU_GUARD" > "/etc/systemd/system/$unit.service.d/zz-resources.conf"
+done
 # Executable bits come from git; never chmod inside the /opt clone (a mode change makes it "dirty").
 if [ "$RUN_DIR" = "$SUITE_DIR" ]; then chmod 0755 "$SUITE_DIR"/scripts/*.sh 2>/dev/null || true; fi
 ln -sfn "$RUN_DIR/scripts/marketmind.sh" /usr/local/bin/marketmind
@@ -173,6 +183,10 @@ fi
 # context, ~27 tok/s) and qwen3.5:9b (Q4_K_M, ~45 tok/s) the fast fallback. Larger candidates measured on the
 # laptop (qwen3.5:27b, mistral-small3.2:24b) spill 37-45 % to the CPU and generate 3-6 tok/s: too slow for the desk.
 MODELS="qwen3.5:9b"; [ "${VRAM_MB:-0}" -ge 10000 ] && MODELS="qwen3.5:9b qwen3.5:9b-q8_0"
+# Session rule (user, 8 Oct): no model pull, Ollama upgrade or benchmark 08:15-15:45 on a trading day, even when an
+# Update is forced through the hotfix lane (a pull saturates disk and network; an upgrade restarts the runtime).
+AI_FROZEN=0
+case "$(python3 "$SUITE_DIR/scripts/mm_policy.py" state 2>/dev/null)" in FROZEN:*) AI_FROZEN=1 ;; esac
 if ! command -v ollama >/dev/null 2>&1 && curl -fsS -m 3 http://127.0.0.1:11434/api/version >/dev/null 2>&1; then
   pass "Reusing the Ollama already running on this machine"
 else
@@ -204,13 +218,29 @@ else
       systemctl daemon-reload
       systemctl is-active --quiet ollama && systemctl restart ollama >>"$LOG" 2>&1
     fi
+    # Resources (specialist decision 8 Oct): one resident model, one request slot, the same 8192 context for
+    # callers that send none (the warm load and AIAD send 8192 explicitly), and the CPU guard above.
+    RDROPIN=/etc/systemd/system/ollama.service.d/zz-resources.conf
+    rwant="$(printf '%s\n' '# Written by MarketMind install-suite.sh: one model, one slot, 8192 context, AI yields CPU (CPUWeight 20, nice 10).' \
+      '[Service]' 'Environment="OLLAMA_MAX_LOADED_MODELS=1"' 'Environment="OLLAMA_NUM_PARALLEL=1"' \
+      'Environment="OLLAMA_CONTEXT_LENGTH=8192"' 'CPUWeight=20' 'Nice=10')"
+    if [ "$(cat "$RDROPIN" 2>/dev/null)" != "$rwant" ]; then   # restart only when the drop-in changes
+      install -d -m 0755 /etc/systemd/system/ollama.service.d
+      printf '%s\n' "$rwant" > "$RDROPIN"
+      systemctl daemon-reload
+      # Inside the trading-day freeze (hotfix lane) the restart waits; the values apply at the next restart.
+      if [ "$AI_FROZEN" -eq 0 ]; then systemctl is-active --quiet ollama && systemctl restart ollama >>"$LOG" 2>&1
+      else warn_ "Ollama resource settings written; they apply when Ollama restarts after the freeze (Update after 15:45)"; fi
+    fi
   fi
   systemctl enable --now ollama >>"$LOG" 2>&1 || true
   for _ in $(seq 1 30); do curl -fsS -m 2 http://127.0.0.1:11434/api/version >/dev/null 2>&1 && break; sleep 1; done
   curl -fsS -m 2 http://127.0.0.1:11434/api/version >/dev/null 2>&1 || fail "Ollama API did not start (journalctl -u ollama)"
   pass "Ollama $(ollama --version 2>/dev/null | awk '{print $NF}')"
 fi
-if [ "$SKIP_MODELS" -eq 0 ]; then
+if [ "$SKIP_MODELS" -eq 0 ] && [ "$AI_FROZEN" -eq 1 ]; then
+  warn_ "Model check/pull skipped: trading-day freeze 08:15-15:45 (the next Update after 15:45 pulls missing models)"
+elif [ "$SKIP_MODELS" -eq 0 ]; then
   have="$(curl -fsS -m 5 http://127.0.0.1:11434/api/tags | jq -r '.models[].name' 2>/dev/null)"
   for model in $MODELS; do
     if printf '%s\n' "$have" | grep -qx "$model"; then pass "Model $model present"
@@ -249,10 +279,12 @@ grep -q '^AIAD_KEEP_ALIVE=' "$ENVA" || setenv_a AIAD_KEEP_ALIVE 30m
 grep -q '^AIAD_MARKET_WINDOW_IST=' "$ENVA" || setenv_a AIAD_MARKET_WINDOW_IST 08:55-15:45
 grep -q '^AIAD_SESSION_KEEP_ALIVE=' "$ENVA" || setenv_a AIAD_SESSION_KEEP_ALIVE -1
 grep -q '^AIAD_ANALYSIS_PROVIDERS=' "$ENVA" || setenv_a AIAD_ANALYSIS_PROVIDERS local
-# CPU threads for the model layers that do not fit on the GPU (user, 8 Oct): half of the CPUs WSL sees, so MIA's
-# services keep the other half during the session. Ollama's default would take every core.
-NT=$(( $(nproc 2>/dev/null || echo 2) / 2 )); [ "$NT" -ge 1 ] || NT=1
-grep -q '^AIAD_NUM_THREAD=' "$ENVA" || setenv_a AIAD_NUM_THREAD "$NT"
+# CPU threads for llama.cpp (specialist decision 8 Oct): a fixed 6, not derived from nproc. The session model is
+# 100 % on the GPU, so more threads do not help (llama.cpp: more threads can be slower even fully offloaded); the
+# CPU guard is the systemd weight above. Every AIAD request and the warm load send this value, so the model loads
+# once. Written on every install. A machine that needs another value sets AIAD_NUM_THREAD_PINNED=1 in
+# /etc/aiad/aiad.env next to its own AIAD_NUM_THREAD, which is then kept.
+grep -q '^AIAD_NUM_THREAD_PINNED=1$' "$ENVA" || setenv_a AIAD_NUM_THREAD 6
 [ -n "$PROVIDERS" ] && setenv_a AIAD_ANALYSIS_PROVIDERS "$PROVIDERS"
 [ "$LOCAL_SHADOW" -eq 1 ] && setenv_a AIAD_LOCAL_SHADOW 1
 # Request detail kept this many days, then compacted to a summary (R-070: 30 by default, 90 on the RTX 2060 machine).

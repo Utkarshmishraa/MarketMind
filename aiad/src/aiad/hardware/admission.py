@@ -12,7 +12,15 @@ from typing import Any
 from aiad.core.router import PrivacyMode, Risk, TaskProfile, route
 from aiad.core.staging import THINK_CTX
 from aiad.hardware.detector import HardwareSnapshot
-from aiad.hardware.planner import GIB, KV_BYTES_PER_TOKEN, OVERHEAD_BYTES, Reserves, plan
+from aiad.hardware.planner import (
+    GIB,
+    KV_BYTES_PER_TOKEN,
+    OVERHEAD_BYTES,
+    SESSION_CTX,
+    Reserves,
+    estimated_need,
+    plan,
+)
 from aiad.intelligence import market, text
 from aiad.models.registry import ModelDefinition
 
@@ -29,8 +37,8 @@ def status(snap: HardwareSnapshot, models: list[ModelDefinition], conn: sqlite3.
             continue
         plans = []
         for ctx in CONTEXTS:
-            p = plan(snap, m, num_ctx=ctx, allow_reload=ctx > 4096)
-            need = (m.size_bytes + ctx * KV_BYTES_PER_TOKEN + OVERHEAD_BYTES) if m.size_bytes else None
+            p = plan(snap, m, num_ctx=ctx, allow_reload=ctx > SESSION_CTX)
+            need = estimated_need(m, ctx)
             plans.append({"num_ctx": ctx, "outcome": p.outcome, "strategy": p.strategy,
                           "estimated_need_bytes": need, "reasons": p.reasons})
         rows.append({"id": m.id, "parameter_size": m.parameter_size, "size_bytes": m.size_bytes,
@@ -56,6 +64,8 @@ def status(snap: HardwareSnapshot, models: list[ModelDefinition], conn: sqlite3.
         "loaded": [m.id for m in models if m.resident],
         "models": rows,
         "decisions": decisions,
-        "note": (f"Estimates: weights + ~{KV_BYTES_PER_TOKEN // 1024} KB per context token + {OVERHEAD_BYTES / GIB:.1f} GB "
+        "note": ("Estimates: weights + KV cache (measured per model, e.g. 32 KB per token for "
+                 f"qwen3.5:9b; ~{KV_BYTES_PER_TOKEN // 1024} KB when unknown) + "
+                 f"{OVERHEAD_BYTES / GIB:.1f} GB "
                  "overhead, against free VRAM/RAM after reserves. Rough by design; the runtime decides layer placement."),
     }

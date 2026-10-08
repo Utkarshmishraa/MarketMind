@@ -9,10 +9,10 @@ from __future__ import annotations
 from typing import Any
 
 from aiad.hardware.detector import HardwareSnapshot
-from aiad.hardware.planner import plan
+from aiad.hardware.planner import SESSION_CTX, plan
 from aiad.models.registry import ModelDefinition
 
-THINK_CTX = 8192
+THINK_CTX = SESSION_CTX  # same as every request (user, 8 Oct): no reload for a thinking retry
 THINK_MAX_TOKENS = 2500
 THINK_TIMEOUT = 900.0  # reasoning tokens are slow when the model is partly on the CPU
 

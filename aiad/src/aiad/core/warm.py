@@ -21,7 +21,7 @@ import httpx
 
 from aiad.core.local_run import pick_model
 from aiad.hardware.detector import snapshot
-from aiad.hardware.planner import plan
+from aiad.hardware.planner import SESSION_CTX, plan
 from aiad.models.registry import build_registry
 from aiad.providers.ollama_discovery import DEFAULT_ENDPOINT, discover
 from aiad.providers.ollama_provider import env_num_thread
@@ -69,7 +69,7 @@ def warm(endpoint: str = DEFAULT_ENDPOINT, unload: bool = False, model: str | No
         return {"status": "error", "detail": "no local instruct model installed (pull qwen3.5:9b or qwen3.5:9b-q8_0)"}
     admission: dict | None = None
     if not unload:
-        rp = plan(snap, chosen)
+        rp = plan(snap, chosen, num_ctx=SESSION_CTX)
         admission = {"outcome": rp.outcome, "strategy": rp.strategy, "reasons": rp.reasons}
     keep = 0 if unload else (os.environ.get("AIAD_SESSION_KEEP_ALIVE", "-1").strip() or "-1")
     try:
@@ -78,9 +78,12 @@ def warm(endpoint: str = DEFAULT_ENDPOINT, unload: bool = False, model: str | No
         pass
     # An empty generate request loads (or, with keep_alive 0, unloads) the model without producing text.
     body: dict = {"model": chosen.id, "keep_alive": keep}
-    threads = env_num_thread()
-    if threads is not None and not unload:   # same load option as every chat request, so they reuse this load
-        body["options"] = {"num_thread": threads}
+    if not unload:   # same load options as every chat request (context, threads), so they reuse this load
+        options: dict = {"num_ctx": SESSION_CTX}
+        threads = env_num_thread()
+        if threads is not None:
+            options["num_thread"] = threads
+        body["options"] = options
     with httpx.Client(base_url=endpoint, timeout=300, transport=transport) as client:
         response = client.post("/api/generate", json=body)
     extra: dict = {}

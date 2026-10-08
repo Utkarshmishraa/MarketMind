@@ -33,6 +33,15 @@ MIB = 1024**2
 # Crude KV-cache estimate per token (fp16, ~8B-class GQA model). Unknown architectures are
 # not measured here, so the plan carries uncertainty="high".
 KV_BYTES_PER_TOKEN = 160 * 1024
+# Measured per-model KV cache (f16), by tag prefix (AI resource panel F3, 8 Oct 2026). Qwen3.5-9B is a hybrid model:
+# only 8 of its 32 blocks are attention layers (full_attention_interval 4), 4 KV heads x 256 dim, so
+# 2 (K+V) x 8 x 4 x 256 x 2 bytes = 32 KiB per token, confirmed by Ollama's "KV self size = 128 MiB" at 4096 context on
+# the live laptop. The weight quantisation (q8_0 / Q4_K_M) does not change it. Unknown models keep the conservative
+# KV_BYTES_PER_TOKEN.
+KV_BYTES_BY_PREFIX: dict[str, int] = {"qwen3.5:9b": 2 * 8 * 4 * 256 * 2}
+# One context for every request, the thinking retry and the warm load (user, 8 Oct), so a thinking retry never
+# reloads the model; Ollama's default for callers that send none is set to the same value (OLLAMA_CONTEXT_LENGTH).
+SESSION_CTX = 8192
 OVERHEAD_BYTES = GIB // 2
 MIN_HYBRID_VRAM = GIB
 MAX_RAM_RESERVE = 6 * GIB
@@ -40,6 +49,22 @@ MIN_RAM_RESERVE = GIB
 DEFAULT_RAM_RESERVE_PERCENT = 25.0
 HOST_SIDE_NOTE = ("Ollama runs on the Windows host: the offload uses host RAM, so the WSL RAM reserve is not "
                   "applied (WSL free RAM is used as a conservative proxy)")
+
+
+def kv_bytes_per_token(model_id: str) -> int:
+    """KV-cache bytes per context token for this model: the measured value when known, else the crude default."""
+    name = model_id.lower()
+    for prefix in sorted(KV_BYTES_BY_PREFIX, key=len, reverse=True):
+        if name.startswith(prefix):
+            return KV_BYTES_BY_PREFIX[prefix]
+    return KV_BYTES_PER_TOKEN
+
+
+def estimated_need(model: ModelDefinition, num_ctx: int) -> int | None:
+    """Weights + KV cache for num_ctx + overhead; None when the model size is unknown."""
+    if not model.size_bytes:
+        return None
+    return model.size_bytes + num_ctx * kv_bytes_per_token(model.id) + OVERHEAD_BYTES
 
 
 def _env_number(name: str) -> float | None:
@@ -139,7 +164,7 @@ def plan(
 
     if not model.size_bytes:
         return _reject(model, "model size unknown; cannot estimate memory")
-    need = model.size_bytes + num_ctx * KV_BYTES_PER_TOKEN + OVERHEAD_BYTES
+    need = estimated_need(model, num_ctx) or 0
     host_side = snap.ollama_host == "windows_host"
     free_ram = snap.ram.available - res.ram_reserve_for(snap)
     reclaim = (model.resident_vram_bytes or 0) if reload else 0

@@ -36,7 +36,8 @@ def test_disk_guard_record_is_idempotent_per_day(tmp_path):
 def test_ideas_credential_retry_is_60_seconds_and_configurable():
     src = text("mia/orchestrator/ideas/service.py")
     assert re.search(r'CREDENTIAL_RETRY_S = float\(.*IDEAS_CREDENTIAL_RETRY_SECONDS.*or 60\)', src)
-    assert "await asyncio.sleep(CREDENTIAL_RETRY_S)" in src and "asyncio.sleep(300)" not in src
+    # T-261 (8 Oct): the wait goes through a heartbeat-aware helper (beats every 30 s while it waits)
+    assert re.search(r"await (asyncio\.sleep|wait)\(CREDENTIAL_RETRY_S\)", src) and "asyncio.sleep(300)" not in src
 
 
 def test_collector_idle_retry_is_wired_from_the_engine():

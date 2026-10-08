@@ -29,6 +29,9 @@ import mm_policy  # noqa: E402
 
 PASS, WARN, FAIL = "PASS", "WARN", "FAIL"
 ORCH, ATHENA, TRACKER = "http://127.0.0.1:8001", "http://127.0.0.1:8000", "http://127.0.0.1:8002"
+# Advisory reminder (AI resource panel D6, 8 Oct): never a check, never part of the verdict. Windows' power mode is not
+# readable reliably from WSL (powercfg shows the plan, not the Windows 11 power-mode slider), so it is only a reminder.
+POWER_REMINDER = "Reminder: Windows on AC power and 'Best performance' power mode during market hours (not checked)."
 VERIFY_DIR = Path(os.environ.get("MARKETMIND_VERIFY_DIR", "/var/log/marketmind/verify"))
 
 
@@ -307,7 +310,8 @@ def render(results: list[Result], verdict: str, role: str, conf_state: dict, com
     fails = [r.name for r in results if r.status == FAIL]
     warns = [r.name for r in results if r.status == WARN]
     lines += ["", f"  {len(fails)} blocking, {len(warns)} warning(s)." + (f" NO-GO because: {', '.join(fails)}." if fails else " Everything required is green."),
-              "  This check changed nothing. Any red: run the session on the deployed release, do not hot-fix (docs/PROCESS.md)."]
+              "  This check changed nothing. Any red: run the session on the deployed release, do not hot-fix (docs/PROCESS.md).",
+              f"  {POWER_REMINDER}"]
     return "\n".join(lines)
 
 

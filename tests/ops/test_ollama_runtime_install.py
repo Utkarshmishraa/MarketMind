@@ -55,7 +55,7 @@ def _run(tmp_path: Path, installed: str, release: dict | None, installer_ok: boo
     api = tmp_path / "latest.json"
     if release is not None:
         api.write_text(json.dumps(release), encoding="ascii")
-    env = {"PATH": "/usr/bin:/bin", "OLLAMA_BIN": fake.as_posix(),
+    env = {"PATH": "/usr/bin:/bin", "OLLAMA_BIN": fake.as_posix(), "OLLAMA_GUARD_NOW": "2026-10-10T12:00:00+05:30",
            "OLLAMA_RELEASES_API": f"file://{api.as_posix()}", "OLLAMA_INSTALL_URL": f"file://{installer.as_posix()}"}
     out = subprocess.run(["bash", UPGRADE.as_posix()], env=env, capture_output=True, text=True, timeout=60)
     return out.returncode, out.stdout, state.read_text(encoding="ascii").strip()
@@ -95,15 +95,15 @@ def test_failed_installer_keeps_the_old_version_and_says_so(tmp_path):
     assert rc == 1 and now == "0.40.0" and "FAIL" in out
 
 
-def test_installer_pulls_and_pins_the_benchmarked_models_and_halves_cpu_threads():
+def test_installer_pulls_and_pins_the_benchmarked_models():
     suite = text("scripts/install-suite.sh")
     assert 'MODELS="qwen3.5:9b"; [ "${VRAM_MB:-0}" -ge 10000 ] && MODELS="qwen3.5:9b qwen3.5:9b-q8_0"' in suite
     assert "qwen3:8b qwen3:14b" not in suite
     # pinned only when unset or still "auto": a tag the user chose is kept
     assert "grep -qE '^AIAD_PREFERRED_LOCAL_MODEL=(auto)?$'" in suite
     assert "setenv_a AIAD_PREFERRED_LOCAL_MODEL qwen3.5:9b-q8_0" in suite
-    assert "NT=$(( $(nproc 2>/dev/null || echo 2) / 2 ))" in suite
-    assert "grep -q '^AIAD_NUM_THREAD=' \"$ENVA\" || setenv_a AIAD_NUM_THREAD \"$NT\"" in suite
+    # specialist decision 8 Oct: a fixed 6 threads (no longer half of nproc), see test_ai_resource_guard.py
+    assert "$(nproc" not in suite[suite.index('STEP="AI machine settings"'):]
 
 
 @needs_shell

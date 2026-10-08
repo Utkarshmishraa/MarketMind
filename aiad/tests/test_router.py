@@ -171,7 +171,7 @@ def test_infrastructure_failures_do_not_trigger_paid_escalation(conn):
     d = route(TaskProfile(category="refactor", local_attempts=3, previous_failures=infra), [model()], snap(6), conn, cfg)
     assert d.action == "run_local"
     assert "context reduced" in d.reason and "retrieved context" in d.reason
-    assert d.plan.num_ctx in (None, 2048)
+    assert d.plan.num_ctx in (None, 4096)   # half of the 8192 session context (user, 8 Oct)
 
 
 def test_picks_highest_trust_then_resident_then_smaller(conn):

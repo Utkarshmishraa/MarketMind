@@ -17,7 +17,7 @@ from pydantic import BaseModel, Field
 from aiad.core.preferred import auto_model, configured_model_id
 from aiad.core.types import FailureType
 from aiad.hardware.detector import HardwareSnapshot
-from aiad.hardware.planner import ResourcePlan, plan
+from aiad.hardware.planner import SESSION_CTX, ResourcePlan, plan
 from aiad.models.registry import ModelDefinition
 from aiad.models.trust import TrustLevel, TrustPolicy, assess, model_key
 
@@ -43,7 +43,7 @@ class TaskProfile(BaseModel):
     privacy_mode: PrivacyMode = PrivacyMode.ASK_BEFORE_CLOUD
     local_attempts: int = 0
     previous_failures: list[FailureType] = Field(default_factory=list)
-    num_ctx: int = 4096
+    num_ctx: int = SESSION_CTX
 
 
 # Defaults are configuration, not architecture. Categories not listed need only "text".

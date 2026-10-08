@@ -7,12 +7,23 @@
 # The official installer (pinned to that version with OLLAMA_VERSION) replaces the binary and keeps the models
 # and /etc/systemd/system/ollama.service.d/ drop-ins.
 #
-# Exit: 0 up to date or upgraded, 3 skipped (offline / unknown version), 1 the upgrade failed.
+# Exit: 0 up to date or upgraded, 3 skipped (offline / unknown version / change freeze), 1 the upgrade failed.
 # Test hooks: OLLAMA_RELEASES_API, OLLAMA_INSTALL_URL (file:// works), OLLAMA_BIN.
 set -u
 API="${OLLAMA_RELEASES_API:-https://api.github.com/repos/ollama/ollama/releases/latest}"
 INSTALL_URL="${OLLAMA_INSTALL_URL:-https://ollama.com/install.sh}"
 BIN="${OLLAMA_BIN:-ollama}"
+
+# Session rule (user, 8 Oct): never inside the 08:15-15:45 trading-day freeze, also when run by hand or through a
+# forced (hotfix-lane) Update. The window comes from deploy/ops.conf via scripts/mm_policy.py.
+# Test hook: OLLAMA_GUARD_NOW (ISO time passed to mm_policy --now).
+POLICY="$(dirname "$(readlink -f "$0")")/mm_policy.py"
+if [ -f "$POLICY" ]; then
+  state="$(python3 "$POLICY" state ${OLLAMA_GUARD_NOW:+--now "$OLLAMA_GUARD_NOW"} 2>/dev/null)"
+  case "$state" in FROZEN:*)
+    echo "WARN: Ollama upgrade refused inside the trading-day change freeze; run Update after the freeze ends"; exit 3 ;;
+  esac
+fi
 
 version_of() { "$BIN" --version 2>/dev/null | grep -oE '[0-9]+\.[0-9]+\.[0-9]+' | tail -1; }
 
