@@ -246,6 +246,13 @@ async def fetch_zerodha_batch_quotes(
     return result
 
 
+class KiteHistoryError(RuntimeError):
+    """Kite historical-data request failed (HTTP error such as 429 / 5xx, transport error or malformed body).
+
+    Audit E-008: raised only on the ``strict=True`` path so a caller that caches bars can tell a failure from a
+    genuine "no new bars" (an empty candle list) and keep what it has instead of merging the failure as success."""
+
+
 async def fetch_zerodha_candles(
     client: httpx.AsyncClient,
     api_base: str,
@@ -255,8 +262,13 @@ async def fetch_zerodha_candles(
     interval: str,
     from_dt: datetime,   # UTC aware
     to_dt: datetime,     # UTC aware
+    *,
+    strict: bool = False,
 ) -> list[Candle]:
-    """Fetch and parse historical candles from the Kite Connect API."""
+    """Fetch and parse historical candles from the Kite Connect API.
+
+    A rejected token always raises PermissionError. Any other failure logs a warning and returns [] by default (chart
+    and pipeline callers treat that as "no data"); with ``strict=True`` it raises KiteHistoryError instead (E-008)."""
     zerodha_interval = _INTERVAL_MAP.get(interval, interval)
     interval_minutes = _INTERVAL_MINUTES.get(interval, 1)
 
@@ -286,10 +298,14 @@ async def fetch_zerodha_candles(
     except httpx.HTTPStatusError as exc:
         _log.warning("Kite candle fetch failed HTTP %s for token %s interval %s",
                      exc.response.status_code, instrument_token, interval)
+        if strict:
+            raise KiteHistoryError(f"HTTP {exc.response.status_code} for token {instrument_token} {interval}") from exc
         return []
     except (httpx.HTTPError, KeyError, ValueError) as exc:
         _log.warning("Kite candle fetch error for token %s interval %s: %s",
                      instrument_token, interval, exc)
+        if strict:
+            raise KiteHistoryError(f"{type(exc).__name__} for token {instrument_token} {interval}") from exc
         return []
 
     if not raw:

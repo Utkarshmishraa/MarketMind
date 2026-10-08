@@ -16,7 +16,9 @@ KEEP = ("id", "instrument_token", "tradingsymbol", "exchange", "ltp", "price_at"
 
 
 def _loopback(url: Any) -> bool:
-    return isinstance(url, str) and url.startswith(("http://127.0.0.1", "http://localhost"))
+    """Parsed scheme + exact loopback host (a prefix test let http://127.0.0.1.evil.example through)."""
+    from orchestrator.loopback_url import is_loopback_url
+    return isinstance(url, str) and is_loopback_url(url)
 
 
 def build_router(tracker_url: str | None, transport=None) -> APIRouter:

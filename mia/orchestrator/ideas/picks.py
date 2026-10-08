@@ -737,7 +737,8 @@ class PicksService:
 
     # -- engine access (loopback GET, same endpoints as signal_router's scanner / indicators proxies)
     def _base(self) -> str:
-        return (self.engine_url or os.environ.get(ENGINE_URL_ENV) or "http://127.0.0.1:8005").rstrip("/")
+        from orchestrator.loopback_url import require_loopback   # loopback engine only (SSRF guard, parsed host)
+        return require_loopback(self.engine_url or os.environ.get(ENGINE_URL_ENV), "http://127.0.0.1:8005", ENGINE_URL_ENV)
 
     async def _http_fetch(self, path: str):
         import httpx

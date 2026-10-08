@@ -63,6 +63,15 @@ def _nifty_token() -> int:
     return inst.zerodha_token if inst and inst.zerodha_token else 256265
 
 
+def higher_timeframe_closed(candle_manager: CandleManager) -> list:
+    """The 15m indicator input: every retained closed 15m bar (T-369 / audit C-001 leftover).
+
+    The 15m regime used ``latest_closed("15m", 300)``, which re-seeded its EMA200 on a sliding 300-bar window every bar
+    (the defect T-369 fixed for 5m). The whole buffer keeps the seed fixed at the oldest bar, so the EMA is continuous.
+    """
+    return candle_manager.closed_history("15m")
+
+
 async def run_analysis(
     *,
     http_client: httpx.AsyncClient,
@@ -245,7 +254,7 @@ async def run_analysis(
         )
         if candles_15m:
             candle_manager.update(candles_15m, "15m")
-            closed_15 = candle_manager.latest_closed("15m", 300)
+            closed_15 = higher_timeframe_closed(candle_manager)   # C-001 leftover: continuous EMA200
             if len(closed_15) >= 5:
                 tech_15 = compute_snapshot(closed_15, "NIFTY", session_candles=[c for c in closed_15 if c.open_time >= session_open_utc])
                 tech_15 = _without_index_vwap(tech_15) if tech_15 is not None else None

@@ -19,7 +19,7 @@ from uuid import uuid4
 
 import httpx
 
-from orchestrator.candles import fetch_zerodha_batch_quotes, fetch_zerodha_candles
+from orchestrator.candles import KiteHistoryError, fetch_zerodha_batch_quotes, fetch_zerodha_candles
 from orchestrator.ideas import backtest_gate, ban_gate
 from orchestrator.ideas.barcache import BarCache
 from orchestrator.ideas.equity import daily_contexts, find_setups
@@ -277,6 +277,7 @@ class IdeasService:
     async def catalogue(self) -> tuple[dict[str, int], dict[str, list[Contract]]]:
         rows = await self.watch_market.catalogue()
         tokens = {r["symbol"]: r["instrument_token"] for r in rows if r["exchange"] == "NSE" and r["segment"] == "NSE"}
+        self.token_names = {r["instrument_token"]: r["symbol"] for r in rows}   # E-008: warnings name the symbol
         contracts: dict[str, list[Contract]] = defaultdict(list)
         for r in rows:
             if r["exchange"] == "NFO":
@@ -285,19 +286,24 @@ class IdeasService:
                                                            r["option_type"], r["lot_size"]))
         return tokens, contracts
 
+    def _symbol_for(self, token: int) -> str:
+        return str((getattr(self, "token_names", None) or {}).get(token, "?"))
+
     async def _history(self, token: int, interval: str, start: datetime, end: datetime,
                        urgent: bool = True, deadline: float | None = None) -> list[Bar]:
         key, access = self.manager.zerodha_credentials()
         await self.limiter.wait(urgent, deadline)
         candles = await fetch_zerodha_candles(client=self.manager.client, api_base=self.settings.zerodha_api_base_url,
                                               api_key=key, access_token=access, instrument_token=token,
-                                              interval=interval, from_dt=start, to_dt=end)
+                                              interval=interval, from_dt=start, to_dt=end, strict=True)
         return to_bars(candles)
 
     async def _bars(self, token: int, interval: str, start: datetime, now: datetime, urgent: bool = True,
                     deadline: float | None = None) -> list[Bar]:
         """Closed bars from ``start`` to ``now``: from the cache, asking Kite only for bars that can have closed since
-        the last cached one (nothing at all when none can have). ADR-10: a pass no longer re-downloads a session."""
+        the last cached one (nothing at all when none can have). ADR-10: a pass no longer re-downloads a session.
+        E-008: a failed Kite request raises KiteHistoryError from ``_history`` BEFORE the merge, so the cache keeps its
+        bars (an empty "replace" merge would have wiped them) and the caller skips the symbol for this pass."""
         window = self.cache.fetch_window(token, interval, start, now)
         if window is not None:
             fresh = await self._history(token, interval, window[0], window[1], urgent, deadline)
@@ -325,6 +331,9 @@ class IdeasService:
                     return          # not reached within the budget: first in line next pass (least recently seen)
                 except PermissionError as exc:
                     fatal.append(exc)
+                except KiteHistoryError as exc:   # E-008: not "no new bars"; cache kept, symbol skipped this pass
+                    _log.warning("idea_history_failed symbol=%s token=%s interval=%s error=%s",
+                                 self._symbol_for(token), token, interval, exc)
                 except Exception as exc:   # one bad symbol never stops the pass
                     _log.warning("idea_history_failed token=%s interval=%s error=%s", token, interval,
                                  type(exc).__name__)
@@ -342,7 +351,11 @@ class IdeasService:
             if not last or last < target:
                 start_day = last + timedelta(days=1) if last else target - timedelta(days=450)
                 start = datetime.combine(start_day, datetime.strptime("09:15", "%H:%M").time(), IST)
-                bars = await self._history(tokens[symbol], "day", start, end)
+                try:
+                    bars = await self._history(tokens[symbol], "day", start, end)
+                except KiteHistoryError as exc:   # E-008: keep the stored daily bars; retried on the next scan
+                    _log.warning("idea_daily_history_failed symbol=%s error=%s", symbol, exc)
+                    bars = []
                 self.store.upsert_daily_bars(symbol, [b for b in bars if b.session <= target])
             self.state["done"] += 1
 

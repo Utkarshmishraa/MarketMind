@@ -345,7 +345,11 @@ class MarketContext:
         self._locks: dict[str, asyncio.Lock] = {}
 
     def _base(self, key: str, env: str, default: str) -> str:
-        return str(self.cfg.get(key) or os.environ.get(env) or default).rstrip("/")
+        url = str(self.cfg.get(key) or os.environ.get(env) or default).rstrip("/")
+        if self._factory is not None:      # tests inject a transport; real calls go to loopback services only
+            return url
+        from orchestrator.loopback_url import require_loopback
+        return require_loopback(url, default, env)
 
     def _client(self, timeout: float):
         return self._factory(timeout) if self._factory else httpx.AsyncClient(timeout=timeout)

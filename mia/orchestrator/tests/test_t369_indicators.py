@@ -179,3 +179,20 @@ def test_orchestrator_ideas_and_signal_engine_agree_on_ema_rsi_atr():
     same(SE.atr_wilder(highs, lows, closes, 14), ref_atr(rows))
     same(S.atr(bars, 14), ref_atr(rows))
     same(atr_series(cs, 14), ref_atr(rows))
+
+
+def test_15m_regime_input_is_the_continuous_history_not_a_300_bar_window():
+    """Audit C-001 leftover (C3): the 15m higher-timeframe EMA200 in pipeline.py re-seeded from latest_closed(300)."""
+    from orchestrator.pipeline import higher_timeframe_closed
+    rows = walk(2000, seed=11)
+    closes = [r[3] for r in rows]
+    full = ref_ema(closes, 200)
+    all_c = candles(rows, minutes=15)
+    manager, fed = CandleManager(), 0
+    for i in range(1000, 2000, 9):
+        manager.update(all_c[fed:i + 1], "15m")
+        fed = i + 1
+        closed = higher_timeframe_closed(manager)
+        assert len(closed) > 300
+        snap = compute_snapshot(closed, "NIFTY")
+        assert abs(snap.ema_200 - full[i]) < 0.05, (i, snap.ema_200, full[i])

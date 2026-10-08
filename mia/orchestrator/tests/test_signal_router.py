@@ -258,7 +258,7 @@ def test_unreadable_ban_store_is_unknown_not_clear(tmp_path, cfg_file, no_gate_b
 def test_budget_blocks_the_fourth_idea(tmp_path, cfg_file, no_gate_block):
     h = Harness(tmp_path, cfg_file("submit", max_ideas_per_session=1))
     assert h.post(payload()).json()["status"] == "accepted"
-    other = payload(signal_id="aaaaaaaaaaaaaaaa", side="PE")
+    other = payload(signal_id="aaaaaaaaaaaaaaaa", side="PE", invalidation=24620.0)   # PE: invalidation above the close (Q-005)
     body = h.post(other).json()
     assert body["status"] == "blocked" and body["reason"].startswith("BUDGET")
 

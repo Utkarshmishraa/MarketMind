@@ -29,7 +29,8 @@ async def indicators(symbol: str | None, timeout: float = 3.0) -> dict | None:
     if not symbol:
         return None
     base = (os.environ.get("SIGNAL_ENGINE_URL") or "http://127.0.0.1:8005").rstrip("/")
-    if not base.startswith(("http://127.0.0.1", "http://localhost")):
+    from orchestrator.loopback_url import is_loopback_url
+    if not is_loopback_url(base):      # parsed host, not a string prefix (http://127.0.0.1.evil.example)
         return None
     try:
         import httpx

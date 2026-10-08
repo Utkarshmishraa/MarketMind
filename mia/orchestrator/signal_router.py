@@ -178,6 +178,18 @@ def condition_lines(signal: SignalIn) -> list[str]:
     return lines
 
 
+def wrong_side_invalidation(signal: SignalIn) -> str | None:
+    """Audit Q-005: a CE (long underlying) signal's invalidation must sit BELOW the trigger close and a PE (short) one
+    ABOVE it. Otherwise ``premium_levels`` silently replaces the mapped stop with the min-risk floor (its ``min()``),
+    hiding a broken signal behind a plausible-looking stop. Returns the block reason, or None when the side is right."""
+    close, inv = signal.trigger_close, signal.invalidation
+    if signal.side == "CE" and inv >= close:
+        return f"WRONG_SIDE_INVALIDATION: CE invalidation {inv:g} is not below trigger close {close:g}"
+    if signal.side == "PE" and inv <= close:
+        return f"WRONG_SIDE_INVALIDATION: PE invalidation {inv:g} is not above trigger close {close:g}"
+    return None
+
+
 def build_reasons(signal: SignalIn, root: str) -> list[str]:
     side_word = "below" if signal.side == "CE" else "above"
     return ([UNPROVEN_LINE] + condition_lines(signal)
@@ -278,6 +290,9 @@ def build_router(config, service, live, *, now: Callable[[], datetime] | None = 
     async def evaluate(signal: SignalIn, cfg: dict, at_now: datetime):
         """-> (status, reason, idea_or_None). status is 'accepted' (an idea is ready to save) or 'blocked'."""
         root = root_for(signal.symbol, signal.underlying_label)
+        wrong = wrong_side_invalidation(signal)
+        if wrong:
+            return "blocked", wrong, None
         bar_close = signal.trigger_bar.ts_open.astimezone(IST) + timedelta(minutes=5)
         age = (at_now - bar_close).total_seconds() / 60
         if age > cfg["max_age_min"] or age < -1:

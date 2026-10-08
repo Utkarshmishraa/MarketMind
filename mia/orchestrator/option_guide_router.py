@@ -38,8 +38,9 @@ def build_router(insight_base_url: str | None = None, client_factory=None, cfg: 
         url = (insight_base_url or os.environ.get("INSIGHT_OPTION_BASE_URL") or "http://127.0.0.1:8004").rstrip("/")
         # loopback services only (committee 6 Oct, SSRF guard); a tests' fake host such as http://insight.invalid is allowed
         # only when a client_factory is injected
-        if client_factory is None and not url.startswith(("http://127.0.0.1", "http://localhost")):
-            return "http://127.0.0.1:8004"
+        if client_factory is None:
+            from orchestrator.loopback_url import require_loopback   # parsed host, not a string prefix (audit)
+            return require_loopback(url, "http://127.0.0.1:8004", "INSIGHT_OPTION_BASE_URL")
         return url
 
     @api.get("/api/orchestrator/option-guide")

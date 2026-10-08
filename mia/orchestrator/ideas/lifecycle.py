@@ -103,6 +103,13 @@ def ambiguous_rule(params: dict) -> str:
     return rule
 
 
+def stop_fill(stop: float, bar: Bar, buy: bool) -> float:
+    """Exit price of a stop hit in ``bar`` (audit Q-008, same policy as replay_lab/outcomes.py): the stop, unless the bar
+    OPENED beyond it (a gap through the stop), when the open is the first price available, the worse of the two. Targets
+    are not treated this way: a gap through a target still books the target (conservative)."""
+    return min(stop, bar.open) if buy else max(stop, bar.open)
+
+
 def step_equity(idea: Idea, bar: Bar, minutes: int, prev_ctx: DailyContext, params: dict,
                 can_convert: bool = True) -> list[IdeaEvent]:
     if idea.status != "ACTIVE":
@@ -126,16 +133,17 @@ def step_equity(idea: Idea, bar: Bar, minutes: int, prev_ctx: DailyContext, para
         return [idea.emit("TARGET_HIT", at, target, return_pct=idea.move_pct(target), horizon=idea.horizon)]
     if not stop_hit:
         return []
-    stop = idea.stop
+    stop = stop_fill(idea.stop, bar, buy)    # audit Q-008: a bar that opens through the stop fills at its open
     leg = {"horizon": idea.horizon, "entry": idea.leg_entry, "exit": stop, "return_pct": idea.move_pct(stop, idea.leg_entry)}
     if idea.horizon == "FLASH" and params["equity"]["convert_on_flash_stop"] and can_convert:
         levels = short_term_levels(idea.side, stop, prev_ctx, params)
+        idea_stop = idea.stop
         if levels:
             idea.realised_legs.append(leg)
             idea.horizon, idea.leg_entry, idea.sessions_held = "SHORT_TERM", stop, 0
             idea.targets, idea.stop = [levels[0]], levels[1]
             return [idea.emit("CONVERTED", at, stop, reason="FLASH_STOP_BREACHED", flash_leg_return_pct=leg["return_pct"],
-                              flash_stop=stop, new_target=levels[0], new_stop=levels[1],
+                              flash_stop=idea_stop, new_target=levels[0], new_stop=levels[1],
                               trend_level=round(prev_ctx.ll20 if buy else prev_ctx.hh20, 2),
                               ema50=round(prev_ctx.ema50, 2))]
     idea.status = "CLOSED"
@@ -256,7 +264,8 @@ def step_option(idea: Idea, bar: Bar, minutes: int, params: dict, underlying: Ba
         idea.status = "CLOSED"
         trailed = idea.targets_hit or idea.stop > state["initial_stop"]
         kind = "TRAILING_STOP_HIT" if trailed else "STOP_HIT"
-        return [idea.emit(kind, at, idea.stop, return_pct=idea.move_pct(idea.stop), targets_hit=idea.targets_hit)]
+        fill = stop_fill(idea.stop, bar, True)     # long premium; audit Q-008: a gap through the stop fills at the open
+        return [idea.emit(kind, at, fill, return_pct=idea.move_pct(fill), targets_hit=idea.targets_hit)]
     while idea.targets_hit < len(idea.targets) and bar.high >= idea.targets[idea.targets_hit]:
         level = idea.targets[idea.targets_hit]
         idea.targets_hit += 1
