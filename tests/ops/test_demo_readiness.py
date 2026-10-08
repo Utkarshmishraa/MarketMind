@@ -47,7 +47,7 @@ def live_day(session="ACTIVE") -> dict:
         f"{T}/api/tracker/personal/prices": (200, {"items": [{"tradingsymbol": "NIFTY26OCT22200PE", "age_seconds": 0.6,
                                                              "delayed": False}]}),
         f"{O}/api/orchestrator/personal/prices": (200, {"items": []}),
-        f"{S}/health": (200, {"watch": {"subscribed": 1, "cap": 50, "refused": 0}, "ws": {"state": "connected"}}),
+        f"{S}/health": (200, {"collector": {"watch": {"subscribed": 1, "cap": 50, "refused": 0}, "ws": {"state": "connected"}}}),
         f"{A}/broker/kite/status": (200, {"tokenValid": True}),
         f"{O}/api/orchestrator/ban-list/state": (200, {"today": "2026-10-09", "check": "PASS",
                                                        "list": {"count": 3, "source": "NSE"}}),
@@ -125,7 +125,7 @@ def test_old_build_in_session_fails(tmp_path):
     fails = "\n".join(lines(out, "FAIL"))
     for want in ("!= GitHub main bbbbbbb", "no 'available' field", "inbox?mode=replay HTTP 200 in session",
                  "/fno/analytics HTTP 200 in session", "monitor test/demo markers in session: snapshot.price_source=SIMULATED",
-                 "desk-ai.js direct HTTP 404", "prices: tracker HTTP 404", "no watch leases"):
+                 "desk-ai.js direct HTTP 404", "prices: tracker HTTP 404", "no live price stream yet"):
         assert want in fails, (want, out)
 
 

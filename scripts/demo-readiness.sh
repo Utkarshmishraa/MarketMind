@@ -189,8 +189,8 @@ if [ "$P_CODE" = 200 ]; then
 fi
 get "$SIG/health" 5
 if [ "$CODE" != 200 ]; then fail "signal engine /health HTTP $CODE"
-elif [ "$(jqb 'has("watch")')" != true ]; then fail "signal engine /health has no watch leases (live-prices build not deployed)"
-else pass "signal engine watch leases: $(jqb '"\(.watch.subscribed)/\(.watch.cap) refused \(.watch.refused)"') ws=$(jqb '.ws.state')"; fi
+elif [ "$(jqb '(.collector // {}) | has("watch")')" != true ]; then soft "signal engine has no live price stream yet (collector.watch: the Kite stream connects at the session start)"
+else pass "signal engine watch leases: $(jqb '.collector.watch | "\(.subscribed)/\(.cap) refused \(.refused)"') ws=$(jqb '.collector.ws.state')"; fi
 get "$ATH/broker/kite/status" 8
 if [ "$CODE" = 200 ] && [ "$(jqb '.tokenValid')" = true ]; then pass "Kite token valid"
 else fail "Kite token not valid (HTTP $CODE tokenValid=$(jqb '.tokenValid')): user logs in on the live machine"; fi
