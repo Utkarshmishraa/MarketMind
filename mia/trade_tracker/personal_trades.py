@@ -1461,7 +1461,7 @@ class PersonalTracker(LivePriceMixin):
         carried_today = {r["position_key"] for r in records if r.get("carried")}
         day = self._day(records, today)
         entries_today = _num(day.get("entries_today"))
-        items, superseded = [], []
+        items, superseded, open_now = [], [], []
         for pos in (json.loads(r["payload"]) for r in rows):
             if pos["status"] == "CLOSED" and _parse(pos["closed_at"]).astimezone(IST).date().isoformat() != today:
                 continue
@@ -1470,15 +1470,31 @@ class PersonalTracker(LivePriceMixin):
             if _superseded_carry_close(pos, today, carried_today):
                 superseded.append(pos["id"])
                 continue
+            if pos["status"] == "OPEN":
+                open_now.append(pos)
             if status != "all" and pos["status"] != status.upper():
                 continue
             if pos.get("carried_into") == today:
                 pos = {**pos, "carried": True}   # an earlier session's leg carried into today (T-405)
             items.append(self._view(pos, now=now, entries_today=entries_today))
+        self._open_figures(day, open_now)
         return {"as_of": _iso(now), "source": SOURCE, "items": items, "sync": dict(self.state), "filter": status,
                 "superseded": superseded,
                 "day": day, "quote": self.quote_state(now),
                 "label": "Your positions (personal trades) — MIA rule levels, decision support only, no orders placed"}
+
+    @staticmethod
+    def _open_figures(day: dict, open_now: list[dict]) -> None:
+        """Rehearsal 9 Oct: the day block's open count and open P&L are the OPEN legs this same read lists (the header
+        said "0 open, ₹0.00" while the list showed one open leg: an earlier session's OPEN record not yet marked as
+        carried into today). Open figures are a "now" fact, so they follow the listed rows; an unknown leg P&L makes
+        the total unknown (None), never 0. Realised / entries stay today's session records."""
+        un = [_num(p.get("unrealised")) for p in open_now]
+        unreal = None if any(u is None for u in un) else round(sum(un), 2)
+        day["open_legs"] = len(open_now)
+        day["unrealised"] = unreal
+        day["total"] = None if day.get("realised") is None or unreal is None else round(day["realised"] + unreal, 2)
+        day["open_basis"] = "the OPEN legs listed by this read (fills basis); unknown leg P&L = unknown total"
 
     def _day(self, records: list[dict], today: str) -> dict:
         """THE day summary (fills_basis.day_summary) over today's leg records; entries vs the configured limit is

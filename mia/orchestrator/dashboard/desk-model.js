@@ -909,7 +909,7 @@
       const oneR = num(budget.one_r) ? budget.one_r : null;
       const atStop = leg && num(leg.pnl_at_stop) ? `${signedMoney(leg.pnl_at_stop)} if the stop ${price(stop)} fills (from entry ${price(r.avg_price)}, charges and slippage included${oneR ? `; ${rText(leg.pnl_at_stop / oneR)}` : ''})`
         : num(gross) ? `${signedMoney(gross)} if the stop ${price(stop)} fills (from entry ${price(r.avg_price)}, gross: charges not included${leg?.reason ? `: ${leg.reason}` : ''}${oneR ? `; ${rText(gross / oneR)}` : ''})` : 'UNKNOWN: no stop set';
-      const tradeRNow = num(r.ltp) && num(r.avg_price) && num(r.stop) && (r.avg_price - r.stop) * sign > 0 ? (r.ltp - r.avg_price) * sign / ((r.avg_price - r.stop) * sign) : null;
+      const tradeRNow = num(r.r_multiple_now) ? r.r_multiple_now : null;   // the Tracker's risk_now.r_multiple_now: one trade R everywhere (9 Oct)
       steps.push({n: 4, id: 'risk', title: 'Risk and size', state: num(stop) ? 'done' : 'warn', chip: {text: num(stop) ? 'AT CURRENT STOP' : 'UNKNOWN', tone: num(stop) ? 'info' : 'act'},
         lines: [kv('P&L at current stop', atStop, num(stop) ? '' : 'act'), kv('Trade R now', num(tradeRNow) ? `${rText(tradeRNow).replace(' R', '')} (LTP ${price(r.ltp)})` : 'R unknown (no stop at entry)')],
         notes: [heldSizing(r, budget) || 'Entry sizing: not in this record (1R or the stop unknown).', ...disciplineFacts(row, src, now)], actions: []});

@@ -791,6 +791,10 @@ def _monitor_read(store, cfg: dict, now: datetime, rows, body: dict | None, pers
                 "stop": levels.get("stop"), "current_stop": levels.get("current_stop"),
                 "trailing_stop": levels.get("trailing_stop"), "targets": levels.get("targets") or [],
                 "levels_status": levels.get("status"), "verdict": position.get("verdict"),
+                # 9 Oct rehearsal: ONE trade R for an open leg, the Tracker's (risk_now.r_multiple_now, from its anchor
+                # entry and the stop recorded at entry); the desk never recomputes it from the average and rule stop.
+                "r_multiple_now": (position.get("risk_now") or {}).get("r_multiple_now"),
+                "r_multiple_basis": (position.get("risk_now") or {}).get("r_multiple_basis"),
                 "last_alert": ({"type": events[-1].get("type"), "at": events[-1].get("at")} if events else None),
                 "alerts": events,
                 "contract_state": contract["state"] if contract else None,

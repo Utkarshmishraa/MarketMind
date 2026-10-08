@@ -128,9 +128,28 @@ def test_a_stale_open_row_of_an_earlier_session_is_not_a_leg_of_today(setup):
         conn.execute("INSERT INTO personal_positions (id, position_key, status, opened_at, first_seen, closed_at,"
                      " updated_at, payload) VALUES (?,?,?,?,?,?,?,?)",
                      (stale["id"], stale["position_key"], "OPEN", old, old, None, old, json.dumps(stale)))
-    day = tracker.positions(t[2], "all")["day"]
-    assert day["trades"] == 1 and day["open_legs"] == 0 and day["realised"] == 1750.0
+    view = tracker.positions(t[2], "all")
+    day = view["day"]
+    assert day["trades"] == 1 and day["realised"] == 1750.0
     assert "used" not in day["budget"]["unavailable"] and day["budget"]["realised_net"] is not None
+    # rehearsal 9 Oct: the open count / open P&L follow the OPEN rows the same read lists ("0 open" next to a listed
+    # open leg was the contradiction); its unknown P&L makes the open total unknown, never 0. Realised is unaffected.
+    listed_open = [i for i in view["items"] if i["status"] == "OPEN"]
+    assert day["open_legs"] == len(listed_open) == 1
+    assert day["unrealised"] is None and day["total"] is None
+
+
+def test_day_open_figures_match_the_listed_open_rows_for_every_filter(setup):
+    """Rehearsal 9 Oct: header "Open P&L ₹0.00 · 0 open" while the list showed OPEN NOW 1 (an earlier session's OPEN
+    record not yet marked carried into today). The open figures equal the listed OPEN legs, whatever the filter."""
+    tracker, upstream, repo = setup
+    _yesterday(upstream, tracker, reentered=False)              # an OPEN leg recorded in yesterday's session
+    for status in ("open", "all", "closed"):
+        day = tracker.positions(NOW, status)["day"]
+        assert day["open_legs"] == 1, status
+        assert day["unrealised"] == 350.0, status               # (101 - 100) x 350 from yesterday's read, fills basis
+        assert day["entries_today"] == 0 and day["trades"] == 0, status
+    assert len(tracker.positions(NOW, "open")["items"]) == 1
 
 
 def test_an_earlier_open_record_without_kite_overnight_quantity_is_not_carried_in(setup):

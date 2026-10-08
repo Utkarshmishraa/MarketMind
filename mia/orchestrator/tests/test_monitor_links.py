@@ -141,6 +141,17 @@ def test_unapproved_match_is_only_a_hint(env):
     assert store.links() == []
 
 
+def test_trade_r_now_is_the_trackers_risk_now_passed_through(env):
+    """Rehearsal 9 Oct: one trade R for an open leg (the Tracker's risk_now.r_multiple_now); missing stays None."""
+    store, tracker = env
+    leg = position("p1", "X26OCT100CE", "10:20", ltp=9.0)
+    leg["risk_now"] = {"r_multiple_now": -0.15, "r_multiple_basis": "the trade's own risk from the stop recorded at entry"}
+    tracker.items = [leg, position("p2", "X26OCT200CE", "10:25")]
+    rows = {r["key"]: r for r in build(store, "10:30")["active"]}
+    assert rows["p1"]["r_multiple_now"] == -0.15 and "stop recorded at entry" in rows["p1"]["r_multiple_basis"]
+    assert rows["p2"]["r_multiple_now"] is None
+
+
 def test_closing_the_position_closes_the_link_and_the_row_leaves(env):
     store, tracker = env
     link = approve(store, make_idea("a", "X26OCT100CE", 1), "10:05")

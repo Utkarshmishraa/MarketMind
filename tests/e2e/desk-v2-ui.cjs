@@ -83,12 +83,12 @@ const qItem = (id, minAgo, over = {}) => ({event_id: id, status: 'PENDING_APPROV
   time_facts: {plan_exit_at: iso(-60), minutes_to_plan_exit: 60, fo_close_at: '15:40', dte_calendar: 14, unavailable: {theta: 'IV unavailable: Greeks not computed'}},
   exposure: {status: 'NONE', related: []}, ...over});
 const pos = (i, minAgo, over = {}) => ({key: `p${i}`, position_id: `p${i}`, name: `SIMULATED NIFTY 13th w OCT ${25000 + i * 50} CE`, tradingsymbol: `NIFTY26O13${25000 + i * 50}CE`, exchange: 'NFO', kind: 'OPTION', side: 'BUY',
-  underlying: 'NIFTY', quantity: 65, lots: 1, lot_size: 65, avg_price: 100, ltp: 110, pnl: 650, stop: 90, current_stop: 90, targets: [130], opened_at: iso(minAgo), instrument_token: 4000 + i,
+  underlying: 'NIFTY', quantity: 65, lots: 1, lot_size: 65, avg_price: 100, ltp: 110, pnl: 650, stop: 90, current_stop: 90, targets: [130], r_multiple_now: 1.0, opened_at: iso(minAgo), instrument_token: 4000 + i,
   quote_age_seconds: 3, quote_stale: false, verdict: {action: 'HOLD', headline: 'Hold (SIMULATED)'}, pnl_basis: 'FILLS_FIFO_V1', source: 'PERSONAL', alerts: [], ...over});
 function monitor() {
   const active = Array.from({length: 12}, (_, i) => pos(i, 200 - i * 10));
   if (extra) active.push(pos(20, 0));
-  active.forEach(r => { r.ltp = 110 + (tick % 5); r.pnl = (r.ltp - r.avg_price) * 65; r.quote_age_seconds = 2 + (tick % 4); });   // every poll changes figures
+  active.forEach(r => { r.ltp = 110 + (tick % 5); r.pnl = (r.ltp - r.avg_price) * 65; r.r_multiple_now = Math.round((r.ltp - r.avg_price) / 10 * 100) / 100; /* the Tracker's trade R (SIMULATED) */ r.quote_age_seconds = 2 + (tick % 4); });   // every poll changes figures
   return {version: `v${tick}`, as_of: iso(0), config: {poll_seconds: 15, quote_stale_seconds: 120, closed_linger_seconds: 0},
     active, waiting: [{key: 'w1', link_id: 'L1', idea_id: 'i-w1', tradingsymbol: 'NIFTY26OCT25300CE', approved_at: iso(20), lapse_at: iso(-30), idea: {name: 'SIMULATED NIFTY OCT 25300 CE', entry: 90, stop: 70, targets: [110]}}],
     queue: {items: [qItem('25100', 5), qItem('25150', 15, {liquidity: {verdict: 'OK', bid: 111, ask: 112, as_of: iso(0.05), lot_size: 65}})],

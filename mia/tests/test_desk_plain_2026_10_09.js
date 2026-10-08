@@ -41,7 +41,7 @@ test('closed trade without a side or charges: never guesses "bought"; UNKNOWN st
 });
 
 test('open position: sentence, the loss at the stop in ₹ and R (1R named), the ladder highest first', () => {
-  const pos = {side: 'BUY', quantity: 65, lots: 1, lot_size: 65, avg_price: 100, ltp: 112, pnl: 780, stop: 90, current_stop: 90, targets: [130, 150]};
+  const pos = {side: 'BUY', quantity: 65, lots: 1, lot_size: 65, avg_price: 100, ltp: 112, pnl: 780, stop: 90, current_stop: 90, targets: [130, 150], r_multiple_now: 1.2};
   const p = F.plainPosition(pos, {oneR: 6000});
   assert.equal(p.sentence, 'You bought 1 lot (65 qty) at ₹100.00 (average). It is now ₹112.00 — open profit ₹780 before charges (+1.20 trade R).');
   assert.equal(p.risk.text, 'If the price falls to the stop ₹90.00, you lose about ₹650 before charges = 0.11 R (1 R = your planned risk per trade, ₹6,000).');

@@ -219,8 +219,12 @@
     const stop0 = num(o.initial_stop) ? o.initial_stop : num(o.stop) && !o.stop_trailed ? o.stop : null;
     const t = Array.isArray(o.targets) ? o.targets.filter(num) : [];
     const sign = sell ? -1 : 1;
-    const riskPts = num(o.avg_price) && num(o.stop) ? (o.avg_price - o.stop) * sign : null;
-    const tradeR = num(o.ltp) && num(o.avg_price) && riskPts > 0 ? (o.ltp - o.avg_price) * sign / riskPts : null;
+    // 9 Oct rehearsal: ONE trade R, the Tracker's risk_now.r_multiple_now (passed through /monitor), never recomputed
+    // here from the average and the rule stop (the desk said −0.43 while Personal trades said −0.15 for the same leg).
+    const tradeR = num(o.r_multiple_now) ? o.r_multiple_now : null;
+    // the open P&L is the Tracker's fills figure; when it is UNKNOWN (fills disagree with Kite) the average is not a
+    // P&L basis either, so the ladder shows no rupees instead of a figure the P&L line calls UNKNOWN
+    const pnlKnown = num(o.pnl);
     const size = lotWords(o.quantity, o.lot_size, o.lots);
     const nowWords = !num(o.ltp) ? `The price now is ${UNK}.`
       : `${stale ? `The last price was ${rs(o.ltp)} (STALE${asOf ? ` as of ${asOf}` : ''})` : marketClosed ? `The last price at the close was ${rs(o.ltp)}` : `It is now ${rs(o.ltp)}`} — open ${pnlWords(o.pnl, 'before charges')}${num(tradeR) ? ` (${signR(tradeR)} trade R)` : ''}.`;
@@ -243,7 +247,7 @@
       keyCard('Stop ₹', num(stop) ? price(stop) : UNK, num(stop) ? (o.stop_trailed && num(o.initial_stop) ? `trailed · at entry ${price(o.initial_stop)}` : 'current stop') : 'no stop set', num(stop) ? '' : 'act'),
       keyCard('Target ₹', t.length ? price(t[0]) : '—', t.length ? `T1${t[1] != null ? ` · T2 ${price(t[1])}` : ''}` : 'no target'),
       keyCard('P&L now', num(o.pnl) ? signedMoney(o.pnl) : UNK, 'before charges', stale ? 'stale' : toneOf(o.pnl)),
-      keyCard('Trade R now', num(tradeR) ? signR(tradeR) : UNK, num(tradeR) ? 'from the stop at entry' : 'no stop at entry', num(tradeR) ? '' : 'act'),
+      keyCard('Trade R now', num(tradeR) ? signR(tradeR) : UNK, num(tradeR) ? 'from the stop at entry' : 'Tracker: no stop at entry', num(tradeR) ? '' : 'act'),
     ];
     const pts = [
       ...t.slice(0, 2).map((v, i) => ({key: `t${i + 1}`, label: `Target ${i + 1}`, price: v, kind: 'target', note: 'if reached'})),
@@ -252,7 +256,7 @@
       {key: 'stop', label: 'Stop', price: stop, kind: 'stop', note: o.stop_trailed ? 'trailed' : 'current'},
       ...(num(stop0) && stop0 !== stop ? [{key: 'stop0', label: 'Stop at entry', price: stop0, kind: 'stop', note: '−1 trade R here'}] : []),
     ];
-    return {sentence, risk, cards, ladder: priceLadder(pts, {entry: o.avg_price, qty: o.quantity, side: sell ? 'SELL' : 'BUY'})};
+    return {sentence, risk, cards, ladder: priceLadder(pts, {entry: o.avg_price, qty: pnlKnown ? o.quantity : null, side: sell ? 'SELL' : 'BUY'})};
   }
   /** An idea's levels (entry trigger, stop, targets) for a beginner; per-lot rupees when the lot size is known. */
   function plainIdea({entry, stop, targets, lot, side, option} = {}) {
