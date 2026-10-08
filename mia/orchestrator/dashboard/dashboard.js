@@ -43,6 +43,30 @@ function renderBankNifty(body) {
   // An unavailable provider answers 200 with status UNAVAILABLE and no rows: the dashes above stand, the reason goes in the tooltip.
   if (box) box.title = `BANK NIFTY · ${verdict.label || 'Kite via MIA Insight data'}${verdict.note ? ' · ' + verdict.note : ''}${row?.timestamp ? ' · as of ' + row.timestamp : ''}`;
 }
+// Rehearsal 9 Oct 2026: NIFTY showed "—" while BANKNIFTY showed a price. NIFTY came only from the pipeline candle or a
+// verified live observation (none at night / before the first run); BANKNIFTY from the Kite index quote. With neither,
+// NIFTY now uses the SAME Kite index quote (MIA Insight data), labelled as such; with that missing too it stays a dash
+// and the tooltip says "unavailable: <reason>". Never a guess.
+function renderNiftyFromIndices(body) {
+  const row = (body?.indices || []).find(r => r && r.symbol === 'NIFTY');
+  const price = document.getElementById('nifty-price'), change = document.getElementById('nifty-change');
+  if (!price || !change) return;
+  const real = v => typeof v === 'number' && Number.isFinite(v);
+  const verdict = body?.orchestrator || {};
+  if (!real(row?.last)) {
+    price.textContent = '—';
+    change.textContent = '';
+    change.className = 'price-change';
+    price.title = `NIFTY unavailable: no pipeline candle yet and no Kite index quote (${verdict.note || verdict.label || (body ? 'NIFTY not in the index read' : 'MIA Insight data not answering')})`;
+    return;
+  }
+  price.textContent = row.last.toLocaleString('en-IN', { maximumFractionDigits: 2 });
+  if (real(row.change)) {
+    change.textContent = `${row.change >= 0 ? '+' : '−'}${Math.abs(row.change).toFixed(2)}`;
+    change.className = `price-change ${row.change >= 0 ? 'up' : 'down'}`;
+  } else { change.textContent = ''; change.className = 'price-change'; }
+  price.title = `NIFTY · last price from Kite via MIA Insight data (no pipeline candle yet)${row.timestamp ? ' · as of ' + row.timestamp : ''}`;
+}
 setInterval(tickClock, 1000);
 tickClock();
 
@@ -464,6 +488,9 @@ async function fetchAll() {
     const priceEl = document.getElementById('nifty-price');
     priceEl.dataset.stale = quote ? 'false' : 'true';
     priceEl.title = quote ? 'Verified live quote' : 'No verified live quote — last candle close, not a current price';
+  if (!quote && status?.technical?.close == null) {
+    try { renderNiftyFromIndices(reads[4].status === 'fulfilled' ? reads[4].value : null); } catch { /* header convenience */ }
+  }
     renderRegime(latest?.regime);
     renderBreadth(signals?.breadth);
     renderDirection(latest?.direction);
