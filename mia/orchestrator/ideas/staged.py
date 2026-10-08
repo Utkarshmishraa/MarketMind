@@ -7,10 +7,14 @@ the recent premium high; the idea activates when the premium trades through it.
 """
 from __future__ import annotations
 
+import functools
 import math
 from dataclasses import dataclass, field
 from datetime import date, datetime, time, timedelta
+from pathlib import Path
 from typing import Callable
+
+import yaml
 
 import market_rates
 import market_schedule
@@ -22,6 +26,9 @@ from orchestrator.ideas.series import IST, Bar
 from orchestrator.ideas.simulate import contract_payload
 
 INDEX_ROOTS = {"NIFTY", "BANKNIFTY", "FINNIFTY", "MIDCPNIFTY"}
+# T-415: the configured index list (segment INDEX rows, enabled or not), e.g. SENSEX (T-409). INDEX_ROOTS stays as the
+# fallback when the file cannot be read.
+INSTRUMENTS_PATH = Path(__file__).resolve().parents[2] / "config" / "instruments.yaml"
 # T-364 (D-002): shown on index cards instead of a VWAP value; the VWAP condition is not applied to an index.
 INDEX_VWAP_NOTE = "VWAP: not available for the index (an index has no traded volume); VWAP condition not applied"
 
@@ -32,10 +39,28 @@ def staged_defaults() -> dict:
     return dict(load_params()["staged"])
 
 
-def is_index_symbol(symbol: str) -> bool:
-    """NIFTY / BANKNIFTY / FINNIFTY / MIDCPNIFTY (and the 'NIFTY 50' spot name): index instruments have no traded
-    volume (Kite index candles and ticks carry none), so no volume-based quantity is ever computed for them (D-002)."""
-    return symbol in INDEX_ROOTS or symbol.startswith("NIFTY")
+@functools.lru_cache(maxsize=8)
+def configured_index_roots(path: str | None = None) -> frozenset[str]:
+    """T-415: names of config/instruments.yaml rows with segment INDEX (underlying, option_root, instrument_id,
+    upper-cased; enabled or not; same rule as desk_day.index_underlyings). Cached. Missing or unreadable file: empty
+    set (callers fall back to INDEX_ROOTS), never raises."""
+    try:
+        raw = yaml.safe_load(Path(path or INSTRUMENTS_PATH).read_text(encoding="utf-8")) or {}
+        names: set[str] = set()
+        for row in (raw.get("instruments") or []) if isinstance(raw, dict) else []:
+            if isinstance(row, dict) and str(row.get("segment") or "").upper() == "INDEX":
+                names |= {str(row[k]).upper() for k in ("underlying", "option_root", "instrument_id") if row.get(k)}
+        return frozenset(names)
+    except (OSError, ValueError, TypeError, AttributeError, yaml.YAMLError):
+        return frozenset()
+
+
+def is_index_symbol(symbol: str, path: str | None = None) -> bool:
+    """NIFTY / BANKNIFTY / FINNIFTY / MIDCPNIFTY (and the 'NIFTY 50' spot name) plus every segment INDEX row of
+    config/instruments.yaml (T-415, e.g. SENSEX): index instruments have no traded volume (Kite index candles and
+    ticks carry none), so no volume-based quantity is ever computed for them (D-002)."""
+    return (symbol in INDEX_ROOTS or symbol.startswith("NIFTY")
+            or str(symbol).upper() in configured_index_roots(None if path is None else str(path)))
 
 
 def find_breakout_at(prev: DailyContext, bars: list[Bar], side: str, params: dict,
