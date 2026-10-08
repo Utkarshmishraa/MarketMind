@@ -8,9 +8,11 @@ an unreachable Tracker gives ``active: None`` with a reason, never an empty list
 """
 from __future__ import annotations
 
+import asyncio
 import hashlib
 import json
 import logging
+import threading
 from datetime import date, datetime, time, timedelta, timezone
 from typing import Any, Awaitable, Callable
 
@@ -23,6 +25,10 @@ from orchestrator.inbox import ALERT_ONLY, HELD_BACKTEST, LAPSED
 _log = logging.getLogger(__name__)   # routed to the central Operations collector by market_observability
 PENDING = "PENDING_APPROVAL"
 ACTIVATION_EVENTS = {"ACTIVATED", "NEW_IDEA"}
+# T-262: the bookkeeping writers (lapse sweep, link lapse, auto-link, link close) run in worker threads now (the /monitor
+# read, the early-exit worker and the 30 s lapse sweeper). One process-wide lock keeps them from interleaving, as they
+# never did while they all ran on the single event-loop thread (transition_link reads then writes without a state guard).
+_WRITES = threading.RLock()
 
 
 class MonitoringConfigError(ValueError):
@@ -234,6 +240,12 @@ def sweep(store, now: datetime | None = None, catalogue_rows=None, cfg: dict | N
     cfg = cfg or load_monitoring()
     now = now or clock()
     today = now.astimezone(IST).date()
+    with _WRITES:
+        return _sweep(store, now, today, catalogue_rows, cfg, before, by, prefix)
+
+
+def _sweep(store, now: datetime, today: date, catalogue_rows, cfg: dict, before: date | None, by: str,
+           prefix: str) -> list[tuple[str, str]]:
     items = store.inbox.select(statuses=[PENDING], categories=cfg["queue_categories"], limit=100000)
     if before is not None:
         items = [i for i in items if (_event_time(i) or now).astimezone(IST).date() < before]
@@ -316,6 +328,11 @@ def _entry_time(position: dict) -> datetime | None:
 def lapse_waiting(store, now: datetime, cfg: dict, catalogue_rows=None) -> list[str]:
     """WAITING_ENTRY links lapse at their lapse_at (session close), when the idea stops being actionable, or when the
     contract is no longer listed."""
+    with _WRITES:
+        return _lapse_waiting(store, now, cfg, catalogue_rows)
+
+
+def _lapse_waiting(store, now: datetime, cfg: dict, catalogue_rows) -> list[str]:
     out = []
     waiting = store.links(states=("WAITING_ENTRY",))
     if not waiting:
@@ -354,6 +371,11 @@ def auto_link(store, positions: list[dict], now: datetime, cfg: dict) -> dict[st
     one candidate on either side links nothing and is returned as {position_id: [link_ids]} for the chooser."""
     if not cfg["auto_link"]:
         return {}
+    with _WRITES:
+        return _auto_link(store, positions, now, cfg)
+
+
+def _auto_link(store, positions: list[dict], now: datetime, cfg: dict) -> dict[str, list[str]]:
     linked = {link["position_id"] for link in store.links() if link.get("position_id")}
     waiting = store.links(states=("WAITING_ENTRY",))
     pairs: dict[str, list[str]] = {}
@@ -391,6 +413,11 @@ def auto_link(store, positions: list[dict], now: datetime, cfg: dict) -> dict[st
 
 def close_links(store, positions_by_id: dict[str, dict], now: datetime) -> list[str]:
     """ENTERED links whose position is CLOSED (or no longer listed by a successful Tracker read) move to CLOSED."""
+    with _WRITES:
+        return _close_links(store, positions_by_id, now)
+
+
+def _close_links(store, positions_by_id: dict[str, dict], now: datetime) -> list[str]:
     out = []
     for link in store.links(states=("ENTERED",)):
         position = positions_by_id.get(link["position_id"])
@@ -540,14 +567,31 @@ async def build_monitor(store,tracker_url: str | None, catalogue: tuple, annotat
                         segment: str | None = None, now: datetime | None = None,
                         persist_early_exit: bool = False) -> dict:
     """GET /api/orchestrator/monitor body (§3). Runs the lapse sweep, link lapses, auto-link and link closing first.
-    ``persist_early_exit`` is True only for the server-side early-exit worker; the browser GET never writes warnings."""
+    ``persist_early_exit`` is True only for the server-side early-exit worker; the browser GET never writes warnings.
+
+    T-262: every synchronous part (config read, SQLite reads and writes, early-exit evaluation, the version hash) runs
+    in a worker thread, in the same order as before; only the Tracker read and ``annotate`` (both async) run on the
+    event loop. The loop is never held for the whole read, so /health and other requests answer while it runs."""
+    rows, loaded_at = catalogue if catalogue else (None, None)
+    cfg, now = await asyncio.to_thread(_monitor_prepare, store, now, rows)
+    body, tracker_reason = await tracker_positions(tracker_url, cfg["tracker_timeout_seconds"])
+    state = await asyncio.to_thread(_monitor_read, store, cfg, now, rows, body, persist_early_exit)
+    await annotate(state["pending"])
+    return await asyncio.to_thread(_monitor_finish, store, cfg, now, rows, loaded_at, segment, tracker_reason, state)
+
+
+def _monitor_prepare(store, now: datetime | None, rows) -> tuple[dict, datetime]:
+    """Config, clock, then the lapse sweep and link lapses (the bookkeeping this read has always run first)."""
     cfg = load_monitoring()
     now = now or clock()
-    today = now.astimezone(IST).date()
-    rows, loaded_at = catalogue if catalogue else (None, None)
     sweep(store, now, rows, cfg)
     lapse_waiting(store, now, cfg, rows)
-    body, tracker_reason = await tracker_positions(tracker_url, cfg["tracker_timeout_seconds"])
+    return cfg, now
+
+
+def _monitor_read(store, cfg: dict, now: datetime, rows, body: dict | None, persist_early_exit: bool) -> dict:
+    """Auto-link, link closing and the active / closed / waiting rows, then the pending queue rows to annotate."""
+    today = now.astimezone(IST).date()
     positions = list(body["items"]) if body else []
     by_id = {p["id"]: p for p in positions if p.get("id")}
     ambiguous: dict[str, list[str]] = {}
@@ -558,7 +602,9 @@ async def build_monitor(store,tracker_url: str | None, catalogue: tuple, annotat
     links = store.links()
     entered = {link["position_id"]: link for link in links if link["state"] == "ENTERED" and link.get("position_id")}
     waiting_links = [link for link in links if link["state"] == "WAITING_ENTRY"]
-    today_ideas = store.ideas(limit=5000, session=today.isoformat())
+    # T-262: compact events (every event and its type kept; only message texts and heavy detail keys left out). This
+    # read uses the idea's own fields, its contract and its event types only, so the body is unchanged.
+    today_ideas = store.ideas(limit=5000, session=today.isoformat(), events="compact")
     ideas = {i["idea_id"]: i for i in today_ideas}
     ideas.update(store.ideas_by_id({link["idea_id"] for link in links if link["idea_id"] not in ideas}))
     approved_ideas = {link["idea_id"] for link in links if link["state"] in ("WAITING_ENTRY", "ENTERED")}
@@ -662,7 +708,14 @@ async def build_monitor(store,tracker_url: str | None, catalogue: tuple, annotat
                         "ambiguous": len(same) > 1})
 
     pending = store.inbox.select(statuses=[PENDING], categories=cfg["queue_categories"], limit=100000)
-    await annotate(pending)
+    return {"active": active, "closed_today": closed_today, "waiting": waiting, "pending": pending}
+
+
+def _monitor_finish(store, cfg: dict, now: datetime, rows, loaded_at, segment: str | None, tracker_reason: str | None,
+                    state: dict) -> dict:
+    """Queue split, alerts feed, alert load control and the version hash, after the queue rows were annotated."""
+    today = now.astimezone(IST).date()
+    active, closed_today, waiting, pending = state["active"], state["closed_today"], state["waiting"], state["pending"]
     for item in pending:   # display: UNVERIFIED is shown as such, never as a valid contract
         contract = (item.get("payload") or {}).get("contract")
         at = _event_time(item)

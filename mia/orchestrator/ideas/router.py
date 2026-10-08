@@ -8,7 +8,9 @@ from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any
 
-from fastapi import APIRouter, Body, HTTPException, Query
+from fastapi import APIRouter, Body, Depends, HTTPException, Query, Request
+from fastapi.encoders import jsonable_encoder
+from fastapi.responses import JSONResponse, Response
 from pydantic import BaseModel, Field
 
 from orchestrator import test_mode
@@ -22,6 +24,10 @@ from orchestrator.option_charts import chart_projection
 
 REPLAY_DATA = Path(__file__).resolve().parents[2] / "replay_lab" / "data" / "universe"
 REPLAY_REPORTS = Path(__file__).resolve().parents[2] / "replay_lab" / "reports"
+# T-262: concurrent GET /monitor calls share one computation, and a finished body is reused for this long. A technical
+# cache window (no trading value): the dashboard polls every monitoring.poll_seconds (15 s), so 2 s only coalesces
+# bursts (several tabs and views polling together). Any write through this router ends the window at once.
+MONITOR_REUSE_SECONDS = 2.0
 DISCLAIMER = ("Decision support only — not investment advice. Ideas are rule-based observations and require "
               "approval before any notification is forwarded. No orders are placed.")
 
@@ -55,7 +61,27 @@ def _candles(bars: list[Bar], minutes: int, interval: str) -> list[Candle]:
 
 
 def build_router(config, service: IdeasService, live: IdeaStore) -> APIRouter:
-    router = APIRouter()
+    # T-262: /monitor single-flight state. A write request through this router (approve, reject, link enter / skip /
+    # unlink, events, levels, scans) starts a new generation before and after it runs, so a /monitor read that follows
+    # a write never joins or reuses a body computed before that write finished.
+    monitor_flights: dict[tuple, dict[str, Any]] = {}
+    monitor_writes = {"generation": 0, "active": 0}
+
+    async def track_writes(request: Request):
+        if request.method in ("GET", "HEAD", "OPTIONS") or request.url.path.startswith("/api/orchestrator/replay/"):
+            yield   # reads, and TEST-mode replays (their own store, never the live monitor), leave the window alone
+            return
+        monitor_writes["active"] += 1
+        monitor_writes["generation"] += 1
+        monitor_flights.clear()
+        try:
+            yield
+        finally:
+            monitor_writes["active"] -= 1
+            monitor_writes["generation"] += 1
+            monitor_flights.clear()
+
+    router = APIRouter(dependencies=[Depends(track_writes)])
     replay_tasks: dict[str, Any] = {"running": False, "last_error": None}
 
     def replay_store(require_active: bool = False) -> IdeaStore:
@@ -445,9 +471,11 @@ def build_router(config, service: IdeasService, live: IdeaStore) -> APIRouter:
         from orchestrator import guardrails
         from orchestrator.ideas import risk_gate
         try:
-            risk, version = risk_gate.load_config()
+            # T-262: config, store and gate work runs in a worker thread (same calls, same order) so the event loop
+            # stays free for /health and other requests while the queue is annotated.
+            risk, version = await asyncio.to_thread(risk_gate.load_config)
             gate = risk.get("idea_gate") if isinstance(risk.get("idea_gate"), dict) else {}
-            quote_cfg = risk_gate.approval_quote_config()
+            quote_cfg = await asyncio.to_thread(risk_gate.approval_quote_config)
             # I-004: time checks at the approval / read instant, on the same clock as the lapse check (monitor.clock)
             from orchestrator.ideas import monitor as _monitor
             now = _monitor.clock().astimezone(IST) if mode == "live" else None
@@ -465,17 +493,17 @@ def build_router(config, service: IdeasService, live: IdeaStore) -> APIRouter:
                     day = at.date() if at else None
                     if day is not None and day not in day_ideas:
                         try:
-                            day_ideas[day] = store.ideas(limit=5000, session=day.isoformat())
+                            day_ideas[day] = await asyncio.to_thread(store.ideas, limit=5000, session=day.isoformat())
                         except Exception:  # the stored idea is only a fallback for the card's own levels
                             day_ideas[day] = None
                     ideas_today = day_ideas.get(day) if day else None
                     idea = next((i for i in ideas_today or [] if i["idea_id"] == payload["idea_id"]), None)
-                    item["backtest"] = idea_backtest(item, idea)
+                    item["backtest"] = await asyncio.to_thread(idea_backtest, item, idea)
                     pending = item.get("status") == "PENDING_APPROVAL"
                     subject = risk_gate.subject_from_item(item, idea)
                     when = now if (now is not None and pending) else None
                     context = {"idea": idea, "config_version": version, "backtest": item["backtest"],
-                               "ban": ban_status(when.date() if when else day), "now": when,
+                               "ban": await asyncio.to_thread(ban_status, when.date() if when else day), "now": when,
                                "approval_quote": quote_cfg}
                     if mode == "live" and pending and _option_entry(item, gate):
                         # T-278/T-318 (R-092) + T-362 (Q-002): the live quote is fetched at approval AND compared with
@@ -491,7 +519,7 @@ def build_router(config, service: IdeasService, live: IdeaStore) -> APIRouter:
                         context["quote"] = ({"bid": q.get("bid"), "ask": q.get("ask"), "ltp": q.get("ltp"),
                                              "volume": q.get("volume_lots"), "oi": q.get("oi_lots"),
                                              "as_of": q.get("as_of")} if q.get("verdict") in ("OK", "THIN") else None)
-                    item["risk_gate"] = risk_gate.evaluate(subject, context, risk)
+                    item["risk_gate"] = await asyncio.to_thread(risk_gate.evaluate, subject, context, risk)
                     _attach_rr(item, subject, risk)
                     _flag_invalid_levels(item, subject, idea)
                     if pending and subject.get("event_type") in set(gate.get("entry_events") or []):
@@ -508,7 +536,7 @@ def build_router(config, service: IdeasService, live: IdeaStore) -> APIRouter:
                                                                           or "t1").lower(), spread=spread)
                             item["risk_day"] = sizing_budget[2]
                             await _attach_card_facts(item, subject, idea, sizing_budget, now)
-                        guard_cfg = guard_cfg or guardrails.load()
+                        guard_cfg = guard_cfg or await asyncio.to_thread(guardrails.load)
                         if guard_cfg.get("enabled") is True:   # D-006: ADVISORY only, never part of the verdict
                             positions, why = await personal_positions_today()
                             item["guardrails"] = guardrails.evaluate(guard_cfg, positions, now or datetime.now(IST), why)
@@ -849,19 +877,44 @@ def build_router(config, service: IdeasService, live: IdeaStore) -> APIRouter:
     async def monitor_view(mode: str = "live", segment: str | None = None):
         """Active trades (open personal positions, enriched when linked to an approved idea), approved ideas waiting
         for entry, the compact approval queue and the alerts feed, with a version hash for patch-only UIs."""
-        from orchestrator.ideas import monitor
         if mode != "live":
             raise HTTPException(422, "The monitor covers live positions only")
         if segment is not None and segment.upper() not in SEGMENTS:
             raise HTTPException(422, "segment must be STOCK or FNO")
 
+        # T-262: one computation per (mode, segment) at a time. Callers that arrive while it runs, or within
+        # MONITOR_REUSE_SECONDS after it finished (and with no write through this router since), get the same bytes.
+        seg = segment.upper() if segment else None
+        key = (mode, seg)
+        flight = monitor_flights.get(key)
+        if flight is not None and flight["generation"] == monitor_writes["generation"]:
+            task = flight["task"]
+            if not task.done():
+                return Response(content=await asyncio.shield(task), media_type="application/json")
+            if flight["done_at"] is not None and time.monotonic() - flight["done_at"] < MONITOR_REUSE_SECONDS:
+                return Response(content=task.result(), media_type="application/json")
+        flight = {"generation": monitor_writes["generation"], "done_at": None, "task": None}
+        flight["task"] = asyncio.ensure_future(monitor_body(seg, flight))
+        flight["task"].add_done_callback(lambda t: t.cancelled() or t.exception())   # never "exception not retrieved"
+        if monitor_writes["active"] == 0:   # a read that overlaps a write is never shared
+            monitor_flights[key] = flight
+        return Response(content=await asyncio.shield(flight["task"]), media_type="application/json")
+
+    async def monitor_body(seg: str | None, flight: dict) -> bytes:
+        """The /monitor body rendered exactly as FastAPI renders a returned dict (jsonable_encoder, then
+        JSONResponse), but in a worker thread: a 250 KB body is no longer encoded on the event loop."""
+        from orchestrator.ideas import monitor
+
         async def annotate(items: list[dict]) -> None:
             await annotate_gate(live, items, "live")
         try:
-            return await monitor.build_monitor(live, getattr(config, "trade_tracker_url", None), catalogue_snapshot(),
-                                               annotate, segment.upper() if segment else None)
+            result = await monitor.build_monitor(live, getattr(config, "trade_tracker_url", None), catalogue_snapshot(),
+                                                 annotate, seg)
         except monitor.MonitoringConfigError as exc:
             raise HTTPException(503, f"Monitoring config invalid: {exc}") from exc
+        body = await asyncio.to_thread(lambda: JSONResponse(jsonable_encoder(result)).body)
+        flight["done_at"] = time.monotonic()
+        return body
 
     def link_or_404(link_id: str) -> dict:
         link = live.link(link_id)
