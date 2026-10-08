@@ -18,7 +18,7 @@ from trade_tracker.lifecycle import TrackedSetup, PriceObservation
 
 _DEFAULT_DB = Path(__file__).resolve().parent / "data" / "tracker.sqlite3"
 # T-261: max heartbeat silence per supervised loop (seconds). The delivery and quote loops pass every 2 s; the personal
-# sync loop every PERSONAL_TRADES_POLL_SECONDS (10). Each limit is one slow pass (HTTP timeouts, busy DB) plus margin.
+# sync loop every PERSONAL_TRADES_POLL_SECONDS (3). Each limit is one slow pass (HTTP timeouts, busy DB) plus margin.
 # The loops run around the clock (they only skip work outside the session), so no warm-up exemption is needed.
 _LOOP_SILENCE = {"deliver_events": 180.0, "monitor_quotes": 180.0}
 _PERSONAL_SILENCE_MIN = 300.0

@@ -296,7 +296,27 @@ async function call(fetcher, url, init, service) {
 export async function getPersonalPositions(fetcher) {
   // Live view: OPEN positions only (closed legs are in the closed-trades table below, with their own P&L).
   const data = await call(fetcher, `${trackerBaseUrl()}/api/tracker/personal/positions?status=open`, undefined, 'Trade Tracker');
-  return { as_of: data.as_of || null, items: Array.isArray(data.items) ? data.items : [], day: data.day || null };
+  return { as_of: data.as_of || null, items: Array.isArray(data.items) ? data.items : [], day: data.day || null, sync: data.sync || null };
+}
+
+// Live 8 Oct 2026 ("UI shows my trades late"): the personal panels polled every 15-60 s on top of the Tracker's own
+// Kite read. While the session is open (Tracker sync.market OPEN) or any position is open, they re-read the Tracker
+// every 5 s (a local database read; the Tracker alone talks to Kite, through Athena); otherwise every 15 s. Callers
+// pause while the tab is hidden.
+export const PERSONAL_POLL_ACTIVE_MS = 5000;
+export const PERSONAL_POLL_IDLE_MS = 15000;
+export function personalPollMs(body) {
+  const open = (body?.items || []).some(p => p && String(p.status || 'OPEN').toUpperCase() === 'OPEN' && Number(p.quantity));
+  return open || body?.sync?.market === 'OPEN' ? PERSONAL_POLL_ACTIVE_MS : PERSONAL_POLL_IDLE_MS;
+}
+
+// The honest age of the figures: when the Tracker last read Kite successfully (sync.last_ok_sync_at), not when this
+// page asked the Tracker (as_of is the Tracker's answer time). null when the Tracker has not read Kite yet.
+export function kiteReadAge(sync, now = Date.now()) {
+  const at = sync?.last_ok_sync_at || (sync?.last_sync_status === 'OK' ? sync?.last_sync_at : null);
+  const t = at ? new Date(at).getTime() : NaN;
+  if (!Number.isFinite(t)) return null;
+  return { at, seconds: Math.max(0, Math.round((now - t) / 1000)), degraded: sync?.last_sync_status === 'DEGRADED' };
 }
 
 export async function getPersonalTrades({ from, to } = {}, fetcher) {

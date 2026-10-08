@@ -7,7 +7,7 @@
 import {useCallback, useEffect, useMemo, useState} from 'react';
 import {backendFetch} from '@/lib/api-client';
 import {isLoopbackHostname, orchestratorBaseUrl, trackerBaseUrl} from '@/lib/backend-transport';
-import {defaultRange, fmtInt, fmtRupees, getPersonalAnalytics, getPersonalTrades, isNum, syncPersonal} from '@/lib/personal-trades';
+import {defaultRange, fmtInt, fmtRupees, getPersonalAnalytics, getPersonalTrades, isNum, PERSONAL_POLL_ACTIVE_MS, personalPollMs, syncPersonal} from '@/lib/personal-trades';
 import {markRefreshed, useMiaRefresh} from '@/lib/mia-refresh';
 import {useNow, usePoll} from '../dashboard-v2/useDashV2';
 import CopyKiteSymbol from '../personal/CopyKiteSymbol';
@@ -163,7 +163,10 @@ export default function PersonalTradesV2({config}) {
   const [syncMsg, setSyncMsg] = useState('');
   const plan = readPlan({view, phone});
 
-  const positions = usePoll(useCallback(() => loadPositionsAll(), []), 15_000, viewer !== null);
+  // 5 s while the session or a position is open, else 15 s (personalPollMs); usePoll pauses while the tab is hidden
+  const [pollMs, setPollMs] = useState(PERSONAL_POLL_ACTIVE_MS);
+  const positions = usePoll(useCallback(() => loadPositionsAll(), []), pollMs, viewer !== null);
+  useEffect(() => { if (positions.data) setPollMs(personalPollMs(positions.data)); }, [positions.data]);
   const riskDay = usePoll(useCallback(() => loadRiskDay(), []), 60_000, viewer === 'pc' && plan.riskDay);
   const loadTrades = useCallback(async () => {
     if (range.from && range.to && range.from > range.to) { setTradesError('"From" must be on or before "To".'); return; }

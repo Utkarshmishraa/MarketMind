@@ -110,10 +110,10 @@ describe('fetchers', () => {
     const f = vi.fn(async () => json({ as_of: 'x', items: [{ id: 1 }] }));
     const r = await getPersonalPositions(f);
     expect(f.mock.calls[0][0]).toBe('/mia-backend/tracker/api/tracker/personal/positions?status=open');
-    expect(r).toEqual({ as_of: 'x', items: [{ id: 1 }], day: null });
+    expect(r).toEqual({ as_of: 'x', items: [{ id: 1 }], day: null, sync: null });
   });
   it('defaults missing items to an empty list', async () => {
-    expect(await getPersonalPositions(async () => json({}))).toEqual({ as_of: null, items: [], day: null });
+    expect(await getPersonalPositions(async () => json({}))).toEqual({ as_of: null, items: [], day: null, sync: null });
   });
   it('passes the date range for closed trades', async () => {
     const f = vi.fn(async () => json({ items: [] }));

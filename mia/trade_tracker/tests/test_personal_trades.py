@@ -647,3 +647,25 @@ def test_daily_limit_alert_can_be_switched_off(setup):
     run(sync(upstream, tracker, t[1]))
     assert not [e for e in upstream.inbox if e["event_type"] in ("DAILY_LIMIT_REACHED", "DAILY_BUDGET_USED",
                                                                   "DAILY_BUDGET_LOW")]
+
+
+def test_personal_poll_reads_kite_every_3_seconds_by_default(monkeypatch):
+    """Live 8 Oct 2026 ("UI shows my trades late"): the 10 s poll put fills on screen 0-10 s late (exits p50 5.8 s,
+    max 10.7 s) before any UI poll. 3 s = 0.33 Kite reads/s, far under the documented 10 req/s; floor 2 s."""
+    import asyncio
+    from trade_tracker import personal_trades as pt
+    monkeypatch.delenv("PERSONAL_TRADES_POLL_SECONDS", raising=False)
+    assert pt.PersonalConfig().poll_seconds == 3
+    monkeypatch.setenv("PERSONAL_TRADES_POLL_SECONDS", "0.1")
+    tracker = pt.PersonalTracker(repo=None, cfg=pt.PersonalConfig(enabled=False))
+    slept = []
+
+    async def fake_sleep(seconds):
+        slept.append(seconds)
+        raise asyncio.CancelledError
+    monkeypatch.setattr(pt.asyncio, "sleep", fake_sleep)
+    try:
+        asyncio.run(tracker.worker())
+    except asyncio.CancelledError:
+        pass
+    assert slept == [pt.POLL_FLOOR_SECONDS] and pt.POLL_FLOOR_SECONDS == 2.0

@@ -87,9 +87,12 @@ def _float_env(name: str, default: float) -> float:
 class PersonalConfig:
     """Every interval, window and threshold comes from the environment (defaults documented in PERSONAL_TRADES.md)."""
     enabled: bool = field(default_factory=lambda: _env("PERSONAL_TRADES_ENABLED", "true").lower() in {"1", "true", "yes"})
-    # T-374 (M-013): stop/target breach latency budget = poll (10 s) + quote age (Athena stamps the fetch, so about 0) +
-    # inbox/dashboard poll (15 s) = about 25 s worst case, was 60 + 180 + 15 s.
-    poll_seconds: float = field(default_factory=lambda: _float_env("PERSONAL_TRADES_POLL_SECONDS", 10))
+    # T-374 (M-013): stop/target breach latency budget = poll + quote age (Athena stamps the fetch, so about 0) +
+    # inbox/dashboard poll (15 s). Live 8 Oct 2026 ("UI shows my trades late"): a 10 s poll put a fill on screen 0-10 s
+    # late before any UI poll (p50 5.8 s, max 10.7 s for exits). 3 s = one Kite /portfolio/positions read per 3 s, 0.33
+    # req/s against the documented 10 req/s "other endpoints" limit (https://kite.trade/docs/connect/v3/exceptions/,
+    # read 8 Oct 2026), spaced by the shared kite_limiter. Floor POLL_FLOOR_SECONDS.
+    poll_seconds: float = field(default_factory=lambda: _float_env("PERSONAL_TRADES_POLL_SECONDS", 3))
     # Outside the session positions and levels still load (user, 5 Oct: a carried position must show before the
     # open); price alerts (stop/target/trail) only run in session hours, so a stale close never raises one.
     offhours_seconds: float = field(default_factory=lambda: _float_env("PERSONAL_TRADES_OFFHOURS_SECONDS", 900))
@@ -169,6 +172,7 @@ def _num(value) -> float | None:
 
 
 POSITION_FILTERS = ("all", "open", "closed")
+POLL_FLOOR_SECONDS = 2.0   # never read Kite positions faster than this, whatever the environment says
 
 
 def _superseded_carry_close(pos: dict, today: str, carried_today: set) -> bool:
@@ -1112,7 +1116,7 @@ class PersonalTracker:
                         await self.deliver_pending()
             except Exception as exc:
                 log.warning("personal_trades_worker_failed error=%s", type(exc).__name__)
-            await asyncio.sleep(max(self.cfg.poll_seconds, 5))
+            await asyncio.sleep(max(self.cfg.poll_seconds, POLL_FLOOR_SECONDS))
 
     # ── read models ──
     def positions(self, now: datetime | None = None, status: str = "open") -> dict:

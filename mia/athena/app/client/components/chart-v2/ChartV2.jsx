@@ -13,6 +13,7 @@ import {
 import { deriveChart } from './derive';
 import { chartAriaLabel, defaultSelection, historyQuery, inFreeze, isIntraday, railModel, readoutText, resolveView } from './model';
 import { createVisibilityPoller } from './poller';
+import { PERSONAL_POLL_ACTIVE_MS } from '@/lib/personal-trades';
 import { ChartV2View } from './ChartV2View';
 
 const PANES = ['rsi14', 'atr14', 'adx14'];
@@ -21,6 +22,9 @@ const VOLUME_COLOR = '#6b7a8f';   // >= 3:1 on the plot in both themes (review: 
 const FREEZE_FILL = 'rgba(242, 181, 68, 0.16)';
 const FROZEN_EDGE = '#f2b544';
 const IDEAS_POLL_MS = 120_000;
+// Live 8 Oct 2026 ("UI shows my trades late"): the rail read the Tracker every 60 s, so a new or closed trade took up to
+// a minute to show. The Tracker read is a local database read (the Tracker alone reads Kite, through Athena).
+export const POSITIONS_POLL_MS = PERSONAL_POLL_ACTIVE_MS;
 
 function loadPref(key, fallback) {
   try { return { ...fallback, ...JSON.parse(window.localStorage.getItem(key) || '{}') }; } catch { return fallback; }
@@ -88,7 +92,7 @@ export default function ChartV2({ config }) {
   useEffect(() => {
     const fallback = window.setTimeout(() => { if (!pickedDefault.current) { pickedDefault.current = true; setSelection(s => s || { kind: 'index', symbol: 'NIFTY' }); } }, 4000);
     const stop = createVisibilityPoller({
-      intervalMs: 60_000,
+      intervalMs: POSITIONS_POLL_MS,
       load: () => getJson(`${TRACKER}/api/tracker/personal/positions?status=all`).then(b => b?.items || []).catch(() => null).then(items => {
         if (items) setPositions(items);
         if (!pickedDefault.current) { pickedDefault.current = true; setSelection(s => s || defaultSelection(items || [])); }
@@ -101,12 +105,14 @@ export default function ChartV2({ config }) {
 
   const view = useMemo(() => resolveView(selection, positions, basis), [selection, positions, basis]);
   const tradeId = view.trade?.id || null;
+  // a new fill on the selected leg (quantity, status or fill count changed) re-reads the fills at once, not after 120 s
+  const tradeFills = view.trade ? `${view.trade.quantity}:${view.trade.status}:${(view.trade.fill_list || []).length}` : null;
 
   // Kite fills for the selected trade (trade journal: the fills the Tracker's legs are built from).
   useEffect(() => {
     if (!tradeId) { setJournal(null); return undefined; }
     return createVisibilityPoller({ intervalMs: 120_000, load: () => getJson(`${ATHENA}/broker/kite/trade-journal`).then(setJournal).catch(() => setJournal({ status: 'UNAVAILABLE', items: [] })) });
-  }, [ATHENA, tradeId]);
+  }, [ATHENA, tradeId, tradeFills]);
 
   // ── the one chart instance ─────────────────────────────────────────────────────────────────────────────────
   useEffect(() => {

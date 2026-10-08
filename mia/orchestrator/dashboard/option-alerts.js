@@ -139,9 +139,10 @@
     if(!panel)return;
     panel.frames.forEach(node => node.charts?.forEach(chart => chart.remove())); panel.details.remove(); panels.delete(id);
   }
-  // T-389.1: both 60 s polls below go through the shared desk poller (one timer each, paused while the tab is hidden).
+  // T-389.1: both polls below (personal 15 s, history 60 s) go through the shared desk poller (one timer each, paused while the tab is hidden).
   const DESK_POLL = window.MIA_DESK_POLL || null;
   const PERSONAL_URL = '/api/orchestrator/personal/positions', HISTORY_URL = '/api/orchestrator/history?limit=200';
+  const PERSONAL_POLL_MS = 15000;
   async function loadPersonal() {   // null = Tracker answered non-2xx: nothing changes
     const response = await fetch(PERSONAL_URL);
     return response.ok ? response.json() : null;
@@ -175,8 +176,9 @@
       });
     } catch { /* Tracker unreachable: personal charts simply not shown */ }
   }
-  if (DESK_POLL) DESK_POLL.subscribe(PERSONAL_URL, 60000, applyPersonal, () => { /* Tracker unreachable: personal charts simply not shown */ }, {load: loadPersonal});
-  else { syncPersonalCharts(); setInterval(syncPersonalCharts, 60000); }
+  // 8 Oct 2026 ("UI shows my trades late"): 15 s, was 60 s; the pass-through is a local Tracker database read.
+  if (DESK_POLL) DESK_POLL.subscribe(PERSONAL_URL, PERSONAL_POLL_MS, applyPersonal, () => { /* Tracker unreachable: personal charts simply not shown */ }, {load: loadPersonal});
+  else { syncPersonalCharts(); setInterval(syncPersonalCharts, PERSONAL_POLL_MS); }
   // Active trades "Charts" button (ideas-view.js): open and show this position's panel; nothing else is collapsed.
   window.addEventListener('focus-position-chart', async event => {
     const id = `personal-${event.detail?.position_id}`;

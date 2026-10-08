@@ -401,7 +401,7 @@ calls closer together than `PERSONAL_SYNC_MIN_SECONDS` get 429.
 | Variable | Service | Meaning |
 |---|---|---|
 | `PERSONAL_TRADES_ENABLED` [true] | Tracker | Turns the poller on or off |
-| `PERSONAL_TRADES_POLL_SECONDS` [60] | Tracker | Poll interval |
+| `PERSONAL_TRADES_POLL_SECONDS` [3] | Tracker | Poll interval |
 | `ATHENA_API_BASE_URL` [http://127.0.0.1:8000] | Tracker | Athena base URL (local only) |
 | `ORCHESTRATOR_API_BASE_URL` [http://127.0.0.1:8001] | Tracker | Orchestrator base URL (local only) |
 | `PERSONAL_TRADES_INBOX_PATH` [/api/orchestrator/inbox/personal-events] | Tracker | Inbox path; empty means no delivery |

@@ -286,6 +286,22 @@ def normalise_position(row: dict, instrument: dict | None) -> dict:
     return out
 
 
+_fills_signature: tuple | None = None
+
+
+def _note_fills_change(net: list) -> None:
+    """A changed quantity, day buy or day sell quantity on any contract means a new fill: the trade journal's fills
+    cache is shortened for a while (trade_journal.mark_changed) so the Tracker's next read carries that fill."""
+    global _fills_signature
+    signature = tuple(sorted((str(r.get("exchange")), str(r.get("tradingsymbol")), str(r.get("product")),
+                              _known(r.get("quantity")), _known(r.get("buy_quantity")), _known(r.get("sell_quantity")))
+                             for r in net if isinstance(r, dict)))
+    if signature != _fills_signature:
+        if _fills_signature is not None:
+            trade_journal.mark_changed()
+        _fills_signature = signature
+
+
 def positions(client: httpx.Client | None = None) -> dict:
     """Normalised net and day positions. Raises KiteUnconfigured / KiteSessionInvalid / KiteUnavailable."""
     headers = _headers()
@@ -296,6 +312,7 @@ def positions(client: httpx.Client | None = None) -> dict:
         net, day = data.get("net") or [], data.get("day") or []
         if not isinstance(net, list) or not isinstance(day, list):
             raise KiteUnavailable("Kite positions body has an unexpected shape")
+        _note_fills_change(net)
         catalogue: dict[int, dict] = {}
         for exchange in sorted({str(r.get("exchange")) for r in net + day} & DERIVATIVE_EXCHANGES):
             catalogue.update(instruments_for(client, exchange, headers))

@@ -1755,11 +1755,11 @@ settings:
     kind: env
     name: PERSONAL_TRADES_POLL_SECONDS
     service: tracker
-  default: '60'
+  default: '3'
   label: Personal poll interval
   meaning: Seconds between reads of your positions, only during the session.
   unit: seconds
-  range: 15-300
+  range: 2-300
   risk_class: OPERATIONS
   status: NOT_APPLICABLE
   enforcement: ENFORCED

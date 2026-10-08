@@ -10,12 +10,50 @@ from collections import defaultdict, deque
 from decimal import Decimal
 import httpx
 from src.services.wealth_db import connect_db, db_path
+import os
 from src.services import kite_auth_service
+
+try:  # T-374: shared per-key Kite budget ("other" family: 10 req/s documented); absent = no extra spacing
+    import kite_limiter as _kite_limiter
+    _kite_wait = _kite_limiter.acquire_sync
+except ImportError:  # pragma: no cover
+    def _kite_wait(family):
+        return None
 
 _lock = threading.Lock()
 _stop = threading.Event()
 _worker = None
 _snapshots = {}
+_changed_until = 0.0   # monotonic: while now < this, the snapshot cache is short (a position just changed)
+
+
+def _seconds(name, default):
+    try:
+        return max(0.0, float(os.getenv(name, str(default))))
+    except ValueError:
+        return default
+
+
+def _client():
+    return httpx.Client(timeout=8)
+
+
+def cache_seconds():
+    """How long a fills snapshot is reused. Normally TRADE_JOURNAL_CACHE_SECONDS (15). For
+    TRADE_JOURNAL_CHANGE_WINDOW_SECONDS (30) after Kite's positions changed (mark_changed) it is
+    TRADE_JOURNAL_CHANGE_CACHE_SECONDS (1), so the new fill reaches the Trade Tracker on its next poll, not up to 15 s
+    later (live 8 Oct 2026: 15 of 22 entries and 11 of 21 exits were first seen without their fill).
+    Kite Connect: "All other endpoints" 10 req/s per API key (https://kite.trade/docs/connect/v3/exceptions/, read
+    8 Oct 2026); /trades and /user/profile also go through the shared kite_limiter."""
+    if time.monotonic() < _changed_until:
+        return _seconds('TRADE_JOURNAL_CHANGE_CACHE_SECONDS', 1)
+    return _seconds('TRADE_JOURNAL_CACHE_SECONDS', 15)
+
+
+def mark_changed():
+    """Kite's positions changed (a fill happened): re-read fills promptly for the next window."""
+    global _changed_until
+    _changed_until = time.monotonic() + _seconds('TRADE_JOURNAL_CHANGE_WINDOW_SECONDS', 30)
 
 
 def connection():
@@ -62,14 +100,16 @@ def capture(client=None, session_date=None):
     if not key or not token: return {'status':'UNCONFIGURED','items':[],'pairs':[]}
     cache_key=hashlib.sha256(f'{key}:{token}:{session_date or datetime.now(ZoneInfo("Asia/Kolkata")).date().isoformat()}'.encode()).hexdigest()
     cached=_snapshots.get(cache_key) if client is None else None
-    if cached and time.monotonic()-cached[0]<15: return dict(cached[1])
-    owned = client is None; client=client or httpx.Client(timeout=8)
+    if cached and time.monotonic()-cached[0]<cache_seconds(): return dict(cached[1])
+    owned = client is None; client=client or _client()
     headers={'Authorization':f'token {key}:{token}','X-Kite-Version':'3'}
     try:
+        _kite_wait('other')
         profile=client.get('https://api.kite.trade/user/profile',headers=headers); profile.raise_for_status()
         user_id=profile.json().get('data',{}).get('user_id')
         if not user_id: raise ValueError('Missing account identity')
         account=hashlib.sha256(str(user_id).encode()).hexdigest()
+        _kite_wait('other')
         response=client.get('https://api.kite.trade/trades',headers=headers); response.raise_for_status()
         if response.json().get('status') != 'success': raise ValueError('Broker rejected read')
         now=datetime.now(timezone.utc); today=now.astimezone(ZoneInfo('Asia/Kolkata')).date().isoformat()

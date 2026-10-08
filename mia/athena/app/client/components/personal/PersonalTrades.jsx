@@ -1,10 +1,11 @@
 'use client';
 
 import Link from 'next/link';
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { backendFetch } from '@/lib/api-client';
 import {
-  DASH, PERSONAL_LABEL, dayBudgetLine, defaultRange, disciplineLine, fmtTime, getPersonalAnalytics, getPersonalPositions, getPersonalTrades, syncPersonal,
+  DASH, PERSONAL_LABEL, dayBudgetLine, defaultRange, disciplineLine, fmtTime, getPersonalAnalytics, getPersonalPositions, getPersonalTrades,
+  kiteReadAge, personalPollMs, syncPersonal,
 } from '@/lib/personal-trades';
 import { markRefreshed, useMiaRefresh } from '@/lib/mia-refresh';
 import PageHeader, {EmptyState} from '../ui/PageHeader';
@@ -16,7 +17,15 @@ import TradebookImport from './TradebookImport';
 import ManualTradeJournal from '../ManualTradeJournal';
 import styles from './PersonalTrades.module.css';
 
-const REFRESH_MS = 15000;
+// The open-positions poll: 5 s while the session or a position is open, 15 s otherwise (personalPollMs); none while
+// the tab is hidden, one read when it is shown again.
+export function openSetKey(body) {
+  // Closed trades and analytics are re-read when the open set or today's leg count changes (a fill opened, added to or
+  // closed a leg), not only on mount (live 8 Oct 2026: a closed leg left the open table and did not reach the closed
+  // table until the page was reloaded).
+  const ids = (body?.items || []).map(p => `${p?.id}:${p?.quantity}`).sort().join(',');
+  return `${ids}|${body?.day?.trades ?? ''}|${body?.day?.realised ?? ''}`;   // realised: a repaired leg's P&L arrived
+}
 const message = (e, fallback) => (e instanceof Error && e.message ? e.message : fallback);
 
 // T-400 design 9.2 day header: realised net, open risk and the daily budget used, all from the Tracker's day.budget
@@ -64,15 +73,28 @@ export default function PersonalTrades() {
   // Open positions are re-read quietly while the page is visible; the header's single refresh control ('mia-refresh')
   // re-reads everything on demand (6 Oct: no per-page refresh notice or button).
   useMiaRefresh(() => { Promise.all([loadPositions(), loadTrades(), loadAnalytics()]).then(() => markRefreshed()); });
+  const pollMs = personalPollMs(positions);
   useEffect(() => {
     loadPositions();
     const tick = () => { if (document.visibilityState === 'visible') loadPositions(); };
-    const timer = setInterval(tick, REFRESH_MS);
+    const timer = setInterval(tick, pollMs);
     document.addEventListener('visibilitychange', tick);
     return () => { clearInterval(timer); document.removeEventListener('visibilitychange', tick); };
-  }, [loadPositions]);
+  }, [loadPositions, pollMs]);
   useEffect(() => { loadTrades(); }, [loadTrades]);
   useEffect(() => { loadAnalytics(); }, [loadAnalytics]);
+  const setKey = positions ? openSetKey(positions) : null;
+  const lastSetKey = useRef(null);
+  useEffect(() => {
+    if (setKey === null) return;
+    if (lastSetKey.current !== null && lastSetKey.current !== setKey) { loadTrades(); loadAnalytics(); }
+    lastSetKey.current = setKey;
+  }, [setKey, loadTrades, loadAnalytics]);
+  const [nowMs, setNowMs] = useState(() => Date.now());
+  useEffect(() => {
+    const t = setInterval(() => { if (document.visibilityState === 'visible') setNowMs(Date.now()); }, 1000);
+    return () => clearInterval(t);
+  }, []);
 
   async function sync() {
     setSyncing(true); setSyncMsg('');
@@ -85,8 +107,9 @@ export default function PersonalTrades() {
   }
 
   const items = positions?.items || [];
+  const age = kiteReadAge(positions?.sync, nowMs);
   const meta = positions
-    ? `${items.length} open · Kite positions via Trade Tracker${positions.as_of ? ` · as of ${fmtTime(positions.as_of)} IST` : ''}`
+    ? `${items.length} open · Kite positions via Trade Tracker · ${age ? `Kite read ${fmtTime(age.at)} IST (${age.seconds} s ago)${age.degraded ? ' · last read failed' : ''}` : 'Kite not read yet'}`
     : 'Loading…';
   const setDate = key => event => setRange(r => ({ ...r, [key]: event.target.value }));
 

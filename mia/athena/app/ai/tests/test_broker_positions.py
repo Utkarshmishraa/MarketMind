@@ -187,3 +187,59 @@ def test_positions_carry_kite_display_names():
     assert weekly["display_name"] == "NIFTY 6th w OCT 22400 CE" and weekly["strike"] is None
     future = bp.normalise_position({"tradingsymbol": "TCS26OCTFUT", "exchange": "NFO", "quantity": 150}, None)
     assert future["display_name"] == "TCS OCT FUT"
+
+
+def test_a_position_change_shortens_the_trade_journal_cache(monkeypatch):
+    """Live 8 Oct 2026 ("UI shows my trades late"): the journal cached fills for 15 s whatever happened, so the Tracker
+    saw a new or closed position without its fill (15 of 22 entries, 11 of 21 exits). A changed quantity or day buy/sell
+    quantity in Kite's positions now makes the next journal read go to Kite."""
+    import copy
+    from datetime import datetime
+    from zoneinfo import ZoneInfo
+    monkeypatch.setattr(journal, "_changed_until", 0.0)
+    monkeypatch.setattr(journal, "_kite_wait", lambda family: None)
+    monkeypatch.setattr(bp, "_fills_signature", None)
+    monkeypatch.setenv("TRADE_JOURNAL_CHANGE_CACHE_SECONDS", "0")
+    journal._snapshots.clear()
+    fills, trades_calls = [], []
+    stamp = datetime.now(ZoneInfo("Asia/Kolkata")).isoformat()
+
+    def respond(request):
+        if request.url.path == "/trades":
+            trades_calls.append(1)
+            return httpx.Response(200, json={"status": "success", "data": list(fills)})
+        return httpx.Response(200, json={"status": "success", "data": {"user_id": "AB1234"}})
+    monkeypatch.setattr(journal, "_client", lambda: httpx.Client(transport=httpx.MockTransport(respond)))
+
+    assert journal.capture()["items"] == [] and len(trades_calls) == 1
+    with kite() as client:
+        bp.positions(client)                      # first read after start: a baseline, nothing marked
+    assert journal.capture()["items"] == [] and len(trades_calls) == 1   # cached (15 s)
+
+    fills.append({"trade_id": "t1", "order_id": "o1", "quantity": 500, "average_price": 31.5,
+                  "transaction_type": "BUY", "tradingsymbol": "RELIANCE26OCT1400CE", "exchange": "NFO",
+                  "product": "NRML", "fill_timestamp": stamp})
+    changed = copy.deepcopy(POSITIONS)
+    changed["net"][0]["quantity"] = 1000
+    changed["net"][0]["buy_quantity"] = 1000
+    monkeypatch.setitem(POSITIONS, "net", changed["net"])
+    with kite() as client:
+        bp.positions(client)                      # Kite shows a new fill
+    body = journal.capture()
+    assert len(trades_calls) == 2 and [f["trade_id"] for f in body["items"]] == ["t1"]
+
+    with kite() as client:
+        bp.positions(client)                      # unchanged: no new mark
+    monkeypatch.setattr(journal, "_changed_until", 0.0)
+    journal.capture()
+    assert len(trades_calls) == 2                 # back on the 15 s cache
+
+
+def test_trade_journal_cache_seconds_defaults(monkeypatch):
+    for name in ("TRADE_JOURNAL_CACHE_SECONDS", "TRADE_JOURNAL_CHANGE_CACHE_SECONDS", "TRADE_JOURNAL_CHANGE_WINDOW_SECONDS"):
+        monkeypatch.delenv(name, raising=False)
+    monkeypatch.setattr(journal, "_changed_until", 0.0)
+    assert journal.cache_seconds() == 15
+    journal.mark_changed()
+    assert journal.cache_seconds() == 1
+    monkeypatch.setattr(journal, "_changed_until", 0.0)
