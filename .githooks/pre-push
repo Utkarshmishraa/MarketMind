@@ -1,22 +1,42 @@
 #!/bin/sh
-# T-209: every commit pushed to develop or main must pass scripts/release-gate.sh (all test suites on the exact
-# commit). Installed per clone with: git config core.hooksPath .githooks
-# Never bypass with --no-verify (AGENTS.md). Commits that already passed are remembered in .git/release-gate-passed.
+# T-209: every commit pushed to develop or main must pass a gate on the exact commit. Installed per clone with:
+#   git config core.hooksPath .githooks
+# User, 8 Oct 2026 (development phase): `develop` gets the quick gate (scripts/dev-gate.sh: only the suites of the
+# areas the pushed commits touch); `main` — what the live machine deploys — keeps the FULL release gate
+# (scripts/release-gate.sh). A push to both runs the full gate. Never bypass with --no-verify (AGENTS.md).
+# Passed commits are remembered: .git/release-gate-passed (full) and .git/dev-gate-passed (quick).
 root=$(git rev-parse --show-toplevel)
-cache="$(git rev-parse --git-dir)/release-gate-passed"
+gitdir=$(git rev-parse --git-dir)
 status=0
-while read -r local_ref local_sha remote_ref remote_sha; do
+
+gate() {   # script, args...
+  script="$1"; shift
+  if [ -n "${WSL_DISTRO_NAME:-}" ] || ! command -v wsl.exe >/dev/null 2>&1; then
+    bash "$root/scripts/$script" "$@"
+  else
+    # git gives C:/... here; MSYS_NO_PATHCONV stops Git Bash rewriting /mnt/c/... before wsl.exe sees it.
+    wroot=$(MSYS_NO_PATHCONV=1 wsl.exe -d Ubuntu-22.04 wslpath -a "$root" | tr -d '\r')
+    MSYS_NO_PATHCONV=1 wsl.exe -d Ubuntu-22.04 -- bash "$wroot/scripts/$script" "$@"
+  fi
+}
+
+refs=$(cat)
+full=0
+echo "$refs" | grep -q " refs/heads/main " && full=1
+echo "$refs" | while read -r local_ref local_sha remote_ref remote_sha; do
   case "$remote_ref" in refs/heads/develop|refs/heads/main) ;; *) continue ;; esac
   case "$local_sha" in 0000000000000000000000000000000000000000) continue ;; esac
-  grep -qx "$local_sha" "$cache" 2>/dev/null && continue
-  echo "pre-push: release gate for $(git rev-parse --short "$local_sha") -> $remote_ref (about 2-3 minutes)"
-  if [ -n "${WSL_DISTRO_NAME:-}" ] || ! command -v wsl.exe >/dev/null 2>&1; then
-    bash "$root/scripts/release-gate.sh" "$local_sha"
+  if [ "$full" = 1 ]; then
+    grep -qx "$local_sha" "$gitdir/release-gate-passed" 2>/dev/null && continue
+    echo "pre-push: FULL release gate for $(git rev-parse --short "$local_sha") -> $remote_ref (main is deployed; ~10-15 min)"
+    if gate release-gate.sh "$local_sha"; then echo "$local_sha" >> "$gitdir/release-gate-passed"
+    else echo "pre-push: BLOCKED — the release gate failed for $local_sha"; exit 1; fi
   else
-    # git gives D:/Projects/... here; MSYS_NO_PATHCONV stops Git Bash rewriting /mnt/d/... before wsl.exe sees it.
-    wroot=$(MSYS_NO_PATHCONV=1 wsl.exe -d Ubuntu-22.04 wslpath -a "$root" | tr -d '\r')
-    MSYS_NO_PATHCONV=1 wsl.exe -d Ubuntu-22.04 -- bash "$wroot/scripts/release-gate.sh" "$local_sha"
+    grep -qx "$local_sha" "$gitdir/dev-gate-passed" 2>/dev/null && continue
+    grep -qx "$local_sha" "$gitdir/release-gate-passed" 2>/dev/null && continue
+    echo "pre-push: quick dev gate for $(git rev-parse --short "$local_sha") -> develop (changed areas only)"
+    if gate dev-gate.sh "$local_sha" "$remote_sha"; then echo "$local_sha" >> "$gitdir/dev-gate-passed"
+    else echo "pre-push: BLOCKED — the dev gate failed for $local_sha"; exit 1; fi
   fi
-  if [ $? -eq 0 ]; then echo "$local_sha" >> "$cache"; else echo "pre-push: BLOCKED — the release gate failed for $local_sha"; status=1; fi
-done
+done || status=1
 exit $status

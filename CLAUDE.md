@@ -52,11 +52,12 @@ New session? Read in this order: this file → `docs/CURRENT_STATE.md` → `docs
 1. Read the board and `git status`, then claim the ticket in `docs/BOARD.md`.
 2. Change code with tests that fail on the old behaviour, and run the affected suites. Commands are in
    `docs/AGENT_GUIDE.md`.
-3. Commit by explicit path. `git push origin product-review-2026-10:develop` runs the release gate
+3. Commit by explicit path. Pushing to `develop` runs the quick dev gate (changed areas only, user 8 Oct); pushing to
+   `main` runs the full release gate. `git push origin product-review-2026-10:develop` used to run the release gate
    (`.githooks/pre-push` → `scripts/release-gate.sh`); never use `--no-verify`. Once per clone, run
    `git config core.hooksPath .githooks`.
-4. When the gate passes, push `:main` and `:product-review-2026-10`. The user then clicks **Update MarketMind** on
-   the live machine.
+4. To release, push the same SHA to `:main` (full gate) and `:product-review-2026-10`. **Update MarketMind** deploys
+   GitHub's `main` only.
 
 Folder rules still apply inside `mia/` (`mia/AGENTS.md`, `mia/SKILL.md`, `mia/CLAUDE.md`) and `aiad/`
 (`aiad/AGENTS.md`). Where they name old folders, the `enable-notification` branch or `docs/PROJECT_TRACKER.md`,

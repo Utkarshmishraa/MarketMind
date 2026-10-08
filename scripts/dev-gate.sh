@@ -1,0 +1,76 @@
+#!/usr/bin/env bash
+# Quick gate for pushes to `develop` during development (user, 8 Oct 2026: "we are still in the development phase,
+# loosen up"). Runs only the suites of the areas the pushed commits touch, on a `git archive` export of the exact
+# commit (uncommitted files never count). The FULL gate (scripts/release-gate.sh) still runs for `main`, which is what
+# the live machine deploys, so nothing reaches the live machine without the full gate.
+#
+#   bash scripts/dev-gate.sh <commit> [<base commit>]     (base = what the remote develop had; default origin/develop)
+set -uo pipefail
+
+REPO="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+COMMIT="${1:-HEAD}"
+BASE="${2:-}"
+MIA_PY="${MIA_PY:-/opt/marketmind/mia/.venv/bin/python}"
+AIAD_PY="${AIAD_PY:-$( [ -x /var/tmp/aiad-test/bin/python ] && echo /var/tmp/aiad-test/bin/python || echo /opt/marketmind/aiad/.venv/bin/python)}"
+CLIENT_NM="${CLIENT_NM:-/opt/marketmind/mia/athena/app/client/node_modules}"
+AIAD_WEB_NM="${AIAD_WEB_NM:-/opt/marketmind/aiad/apps/web/node_modules}"
+G=(git -c safe.directory='*' -C "$REPO")
+
+sha="$("${G[@]}" rev-parse "$COMMIT")" || { echo "Unknown commit $COMMIT"; exit 2; }
+case "$BASE" in ""|0000000000000000000000000000000000000000) BASE="$("${G[@]}" rev-parse -q --verify origin/develop || true)";; esac
+if [ -n "$BASE" ] && "${G[@]}" merge-base --is-ancestor "$BASE" "$sha" 2>/dev/null; then
+  changed="$("${G[@]}" diff --name-only "$BASE" "$sha")"
+else
+  changed="$("${G[@]}" show --name-only --format= "$sha")"   # unknown base: the commit's own files
+fi
+
+WORK="$(mktemp -d /tmp/dev-gate.XXXXXX)"
+trap 'rm -rf "$WORK"' EXIT
+"${G[@]}" archive "$sha" | tar -x -C "$WORK" || { echo "git archive failed"; exit 2; }
+echo "Dev gate for ${sha:0:7}: $(printf '%s\n' "$changed" | grep -c .) changed file(s)"
+
+has() { printf '%s\n' "$changed" | grep -qE "$1"; }
+failed=()
+run() {   # name, directory, command...
+  local name="$1" dir="$2"; shift 2
+  local log="$WORK/${name////-}.log"
+  (cd "$dir" && PYTHONDONTWRITEBYTECODE=1 "$@") >"$log" 2>&1
+  local code=$?
+  if [ "$code" = 0 ]; then echo "[PASS] $name — $(grep -E '[0-9]+ passed|Tests +[0-9]|^# pass' "$log" | tail -1 | sed 's/\[[0-9;]*m//g')"
+  elif [ "$code" = 5 ]; then echo "[SKIP] $name — no tests collected"
+  else echo "[FAIL] $name"; tail -25 "$log"; failed+=("$name"); fi
+}
+link_modules() { mkdir -p "$2"; for entry in "$1"/* "$1"/.bin; do ln -s "$entry" "$2/$(basename "$entry")"; done; }
+ran=0
+
+# Orchestrator: its own code, shared MIA modules, configs (the settings registry reads them) and the replay lab.
+if has '^mia/(orchestrator/|config/|replay_lab/|kite_limiter\.py|market_observability/|[a-z_]+\.py$)'; then
+  run "orchestrator" "$WORK/mia" "$MIA_PY" -m pytest orchestrator/tests -q -p no:cacheprovider; ran=1; fi
+if has '^mia/(trade_tracker/|kite_limiter\.py|config/)'; then
+  run "trade_tracker" "$WORK/mia" "$MIA_PY" -m pytest trade_tracker/tests -q -p no:cacheprovider; ran=1; fi
+if has '^mia/signal_engine/'; then
+  run "signal_engine" "$WORK/mia" "$MIA_PY" -m pytest signal_engine/tests -q -p no:cacheprovider; ran=1; fi
+if has '^mia/insight_data/'; then
+  run "insight_data" "$WORK/mia" "$MIA_PY" -m pytest insight_data/tests -q -p no:cacheprovider; ran=1; fi
+if has '^mia/athena/app/ai/'; then
+  run "athena" "$WORK/mia/athena/app/ai" "$MIA_PY" -m pytest tests -q -p no:cacheprovider -k "not native_windows"; ran=1; fi
+if has '^mia/athena/app/client/' && [ -x "$CLIENT_NM/.bin/vitest" ]; then
+  link_modules "$CLIENT_NM" "$WORK/mia/athena/app/client/node_modules"
+  run "mia-client vitest" "$WORK/mia/athena/app/client" timeout 600 ./node_modules/.bin/vitest run; ran=1; fi
+if has '^mia/(orchestrator/dashboard/|tests/)'; then
+  bad=0; shopt -s nullglob
+  for f in "$WORK"/mia/orchestrator/dashboard/*.js; do node --check "$f" >/dev/null 2>&1 || { echo "[FAIL] node --check $(basename "$f")"; bad=1; }; done
+  [ "$bad" = 0 ] || failed+=("dashboard-js")
+  run "dashboard node tests" "$WORK/mia" node --test tests/; ran=1; fi
+if has '^aiad/'; then
+  PYTHONPATH="$WORK/aiad/src" run "aiad" "$WORK/aiad" "$AIAD_PY" -m pytest tests -q -p no:cacheprovider; ran=1
+  if has '^aiad/apps/web/' && [ -x "$AIAD_WEB_NM/.bin/tsc" ]; then
+    link_modules "$AIAD_WEB_NM" "$WORK/aiad/apps/web/node_modules"
+    run "aiad-web typecheck" "$WORK/aiad/apps/web" timeout 600 ./node_modules/.bin/tsc --noEmit; fi
+fi
+if has '^(scripts/|tests/ops/|deploy/|\.githooks/|mia/deploy/|mia/scripts/|bootstrap\.ps1|mia/bootstrap\.ps1)'; then
+  run "ops" "$WORK" "$MIA_PY" -m pytest tests/ops -q -p no:cacheprovider; ran=1; fi
+
+[ "$ran" = 0 ] && echo "[PASS] nothing to test (docs or other files only)"
+if [ ${#failed[@]} -eq 0 ]; then echo "DEV GATE PASSED for ${sha:0:7} — develop only; main still needs the full release gate."; exit 0; fi
+echo "DEV GATE FAILED for ${sha:0:7}: ${failed[*]} — do not push."; exit 1

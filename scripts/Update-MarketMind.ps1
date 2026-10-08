@@ -96,22 +96,20 @@ else {
   }
 }
 
-# Deploy only what GitHub has (8 Oct 2026: an Update deployed a local commit while its release gate was still running,
-# and the Morning Check went NO-GO). Commits here that are not on GitHub yet have not passed the gate: refuse.
-$ahead = [int](& git -C $root rev-list --count "origin/$branch..HEAD")
-if ($ahead -gt 0) {
-  Write-Host "  $ahead commit(s) in this folder are not on GitHub yet: their release gate has not passed or is still" -ForegroundColor Red
-  Write-Host '  running. Nothing was deployed. Wait a few minutes and run Update again.' -ForegroundColor Red
-  Done 1
-}
+# The live machine runs GitHub's `main` only (user, 8 Oct 2026): `develop` gets a quick gate during development, `main`
+# the full release gate. Whatever branch this folder is on, Update deploys the exact commit GitHub's main points at.
+$deploySha = (& git -C $root rev-parse --verify --quiet refs/remotes/origin/main 2>$null)
+if (-not $deploySha) { Write-Host '  GitHub main is unknown (fetch failed?). Nothing was deployed.' -ForegroundColor Red; Done 1 }
+$deploySha = $deploySha.Trim()
+$deployShort = $deploySha.Substring(0, 7)
 
 # T-202: generated files (aiad/build) and file-mode flips in /opt/marketmind must never block an update. This runs
 # from the checkout just pulled, so even a machine whose deployed update logic is older gets the fix.
 $wslRoot = (& wsl.exe -d $Distro wslpath -a ($root -replace '\\', '/')).Trim()   # wsl.exe drops backslashes
 & wsl.exe -d $Distro -u root -- bash "$wslRoot/scripts/preclean-deployed.sh"
 
-Step "Deploy inside WSL (marketmind update $branch)"
-& wsl.exe -d $Distro -u root -- marketmind update $branch @forceArgs
+Step "Deploy inside WSL (marketmind update main @ $deployShort)"
+& wsl.exe -d $Distro -u root -- marketmind update $deploySha @forceArgs
 $code = $LASTEXITCODE
 if ($code -ne 0) {
   Write-Host "  Update did not complete (exit $code). The end of the install log:" -ForegroundColor Red
