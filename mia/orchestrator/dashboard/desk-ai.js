@@ -173,10 +173,11 @@
 .dai-top { display: flex; align-items: center; gap: 8px; min-height: 24px; }
 .dai-top b { font-size: 11px; font-weight: 600; letter-spacing: .07em; color: var(--dv-dim, #8f99a8); text-transform: uppercase; }
 .dai-top .dai-sp { flex: 1; }
-.dai-out { height: 118px; overflow: auto; margin-top: 4px; line-height: 1.4; white-space: pre-wrap; overflow-wrap: anywhere; }
+/* rehearsal 9 Oct: about 8 lines of the answer show (was 118 px, about 3 lines); still a FIXED height, so no layout shift */
+.dai-out { height: 11.2em; overflow: auto; margin-top: 4px; line-height: 1.4; white-space: pre-wrap; overflow-wrap: anywhere; }
 .dai.is-min .dai-out, .dai.is-min .dai-ask { display: none; }
 .dv-side > .dai { border: 1px solid var(--dv-line, #2b3340); border-radius: 8px; margin-bottom: 10px; }
-.dai.is-empty .dai-out { height: auto; max-height: 118px; }
+.dai.is-empty .dai-out { height: auto; max-height: 11.2em; }
 .dai-note { color: var(--dv-dim, #8f99a8); font-size: 12px; }
 .dai-unavail { color: var(--dv-act, #f2b544); }
 .dai-ask { display: flex; gap: 6px; margin-top: 6px; }

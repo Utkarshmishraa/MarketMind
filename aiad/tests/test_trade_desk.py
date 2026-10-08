@@ -125,3 +125,29 @@ def test_a_desk_answer_with_a_trade_instruction_is_withheld_with_a_reason(tmp_pa
     assert r.withheld and r.withheld["phrase"] == "buy" and "MarketMind never gives trade advice" in r.withheld["reason"]
     assert "the instruction word 'buy'" in json.dumps(bodies[1])
     assert "Never tell the user to buy, sell, enter, exit, go long or go short" in json.dumps(bodies[0])
+
+
+def test_raw_field_names_become_plain_words_and_figures_stay():
+    """Rehearsal 9 Oct: the desk answer said 'no user trades in decisions_today' and named the key `focus`."""
+    out = trade_desk.plain_field_names(
+        "There are no user trades in decisions_today; the `focus` row is NIFTY 22200 CE at 93.6. "
+        "Focus on the stop 58.6; r_multiple_now is -0.15 and some_other_key is listed. He said \"hello\".")
+    assert "decisions_today" not in out and "`focus`" not in out and "r_multiple_now" not in out and "_" not in out
+    assert "today's decisions" in out and "the row you have open is NIFTY" in out and "trade R now is -0.15" in out
+    assert "Focus on the stop 58.6" in out and "some other key" in out and '"hello"' in out
+    assert "never write the evidence's field names" in trade_desk.SYSTEM
+
+
+def test_the_desk_runner_returns_the_answer_without_field_names(tmp_path):
+    from tests.test_agent import capture_handler
+    from tests.test_phase2 import ollama, snap
+
+    conn = connect(tmp_path / "f.sqlite3")
+    migrate(conn)
+    ev = trade_desk.gather([BLOCKED], [IDEA], {"idea": IDEA}, DAY)
+    r = run_intelligence(
+        IntelligenceRequest(domain="market", task="answer_question", context={"question": "What is open?", "evidence": ev}),
+        conn, transport=ollama(capture_handler(["The `focus` row is idea-1; decisions_today lists blocked-1."], [])),
+        snap=snap(12), providers=["local"])
+    assert r.status == "ok", r.warnings
+    assert r.result["text"] == "The row you have open is idea-1; today's decisions lists blocked-1."

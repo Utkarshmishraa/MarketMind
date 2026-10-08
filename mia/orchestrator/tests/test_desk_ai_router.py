@@ -152,3 +152,39 @@ def test_busy_explain_says_so_instead_of_queueing_on_the_server():
     busy, first = asyncio.run(run())
     assert busy["available"] is False and busy["reason"].startswith("busy")
     assert first["available"] is True
+
+
+def test_ask_and_explain_carry_the_users_own_trades_from_the_tracker_summary():
+    """Rehearsal 9 Oct: the ask answer said "no user trades" while one was open: the evidence had only MIA's
+    decisions. Now both routes carry the Trade Tracker summary (personal_summary_router) as personal_trades."""
+    summary = {"available": True, "day_totals": {"open_legs": 1}, "open_legs": [{"name": "NIFTY 22200 CE (SIMULATED)",
+                                                                              "r_multiple_now": -0.15}]}
+    c, calls = client(answer_text="One trade of yours is open.", personal=summary)
+    assert c.post("/api/orchestrator/desk/ai/ask", json={"question": "What should I check?"}).json()["available"]
+    assert calls[-1][2]["personal_trades"] == summary
+    assert "not the user's trades" in calls[-1][2]["note"]
+    c.get("/api/orchestrator/desk/ai/explain", params={"idea_id": "i-1"})
+    assert calls[-1][0] == "desk_explain" and calls[-1][2]["personal_trades"] == summary
+
+
+def test_a_failed_tracker_read_is_stated_not_hidden():
+    async def broken():
+        raise RuntimeError("down")
+    calls = []
+
+    async def answer_fn(question, evidence, purpose):
+        calls.append(evidence)
+        return {"answer": "The Trade Tracker could not be read.", "provider": {"label": "x"}}
+
+    app = FastAPI()
+    app.include_router(desk_ai_router.build_router(Repo(), Store(), None, answer_fn=answer_fn, personal_fn=broken))
+    assert TestClient(app).post("/api/orchestrator/desk/ai/ask", json={"question": "Any trades?"}).json()["available"]
+    assert calls[0]["personal_trades"] == {"available": False, "reason": "Trade Tracker read failed (RuntimeError)"}
+
+
+def test_answer_text_never_shows_raw_field_names():
+    c, _ = client(answer_text="There are no user trades in decisions_today. The `focus` row is i-1; "
+                              "no_trade_cycles_today is 1. Focus on the stop 80.")
+    r = c.post("/api/orchestrator/desk/ai/ask", json={"question": "What should I check?"}).json()
+    assert r["text"] == ("There are no user trades in today's decisions. The row you have open is i-1; "
+                         "no-trade cycles today is 1. Focus on the stop 80.")

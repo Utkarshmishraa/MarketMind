@@ -306,8 +306,49 @@ SYSTEM = (
     "ideas; personal_trades holds the user's own trades (read-only), and its budget, limits and rules_broken are "
     "advisory, never gates. If the evidence does not contain the answer, say exactly what is missing. Describe what "
     "the evidence shows as facts and conditions. Never tell the user to buy, sell, enter, exit, go long or go short, "
-    "never present a target or level as advice, never give advice and never predict prices. Keep it under 180 words."
+    "never present a target or level as advice, never give advice and never predict prices. Write in plain words: "
+    "never write the evidence's field names (no words joined by underscores such as decisions_today, and not the key "
+    "names focus or personal_trades); say 'today's decisions', 'the row you have open', 'your own trades'. Keep it "
+    "under 180 words."
 )
+
+# Rehearsal 9 Oct 2026: the desk answer echoed raw evidence keys ("decisions_today", "focus"). The prompt says not to;
+# this post-filter replaces any that slip through with plain words. Snake_case keys are replaced anywhere; the
+# single-word keys (focus, session, ...) only when written as a key (in backticks or quotes), never in prose.
+PLAIN_KEYS = {
+    "decisions_today": "today's decisions", "no_trade_cycles_today": "no-trade cycles today",
+    "no_trade_cycles": "no-trade cycles", "personal_trades": "your own trades", "your_trades": "your own trades",
+    "open_legs": "open trades", "closed_legs_latest": "latest closed trades", "day_totals": "today's totals",
+    "completed_trades": "completed trades", "entries_today": "entries today", "r_multiple_now": "trade R now",
+    "risk_at_stop_rupees": "loss at the stop (₹)", "risk_at_stop_r": "loss at the stop (R)",
+    "risk_today": "today's risk budget", "session_totals": "session totals", "ideas_by_status": "ideas by status",
+    "initial_stop": "stop at entry", "current_stop": "current stop", "initial_rule_stop": "rule stop at entry",
+    "average_entry": "average entry", "last_price": "last price", "data_mode": "data mode",
+    "price_basis": "price basis", "block_meanings": "block meanings", "how_to_read": "the reading notes",
+    "rules_broken_advisory": "advisory rules broken", "rules_broken": "rules broken", "closed_realised_net":
+    "realised after charges", "closed_realised_gross": "realised before charges", "daily_budget": "daily budget",
+}
+WORD_KEYS = {"focus": "the row you have open", "session": "the session", "evidence": "the evidence",
+             "ideas": "the ideas", "decisions": "the decisions"}
+_QUOTED_KEY = re.compile(r"(?:\bthe )?[`'\"]([A-Za-z][A-Za-z0-9_]*)[`'\"]( row\b)?", re.IGNORECASE)
+_SNAKE = re.compile(r"\b[a-z][a-z0-9]*(?:_[a-z0-9]+)+\b")
+
+
+def plain_field_names(answer: str) -> str:
+    """The answer with raw evidence field names turned into plain words (known keys by name; any other snake_case key
+    by its words). Figures are untouched, so grounding is unaffected."""
+    def quoted(m: re.Match) -> str:
+        key = m.group(1)
+        if key in PLAIN_KEYS or key in WORD_KEYS:
+            words = PLAIN_KEYS.get(key) or WORD_KEYS[key]
+            return words[:1].upper() + words[1:] if m.group(0)[:1].isupper() else words
+        return key.replace("_", " ") if "_" in key else m.group(0)   # a quoted ordinary word stays as written
+
+    def snake(m: re.Match) -> str:
+        key = m.group(0)
+        return PLAIN_KEYS.get(key, key.replace("_", " "))
+
+    return _SNAKE.sub(snake, _QUOTED_KEY.sub(quoted, answer or ""))
 
 
 def build_prompt(ctx: DeskContext) -> str:

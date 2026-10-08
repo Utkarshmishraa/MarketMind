@@ -242,6 +242,10 @@ const server = http.createServer((req, res) => {
       await frame.locator('#desk-ai input').fill('Which risk checks applied?');
       await frame.locator('#desk-ai button[type="submit"]').click();
       await frame.waitForFunction(() => /SIMULATED answer/.test(document.getElementById('desk-ai').textContent));
+      // rehearsal 9 Oct: the answer box shows about 8 lines (was ~3 at 118 px) and keeps a FIXED height (CLS 0)
+      const out = await frame.evaluate(() => { const o = document.querySelector('#desk-ai .dai-out'); const cs = getComputedStyle(o);
+        return {h: o.getBoundingClientRect().height, lh: parseFloat(cs.lineHeight) || parseFloat(cs.fontSize) * 1.4, fixed: o.style.height === '' && cs.height.endsWith('px')}; });
+      assert.ok(out.h >= 7.5 * out.lh && out.h <= 9 * out.lh && out.fixed, `AI answer box: ${JSON.stringify(out)}`);
       await page.screenshot({path: path.join(SHOTS, 'v2-framed-1366.png')});
       await fetchFixture('/__fixture/slowmon?on=0');
       await page.context().close();

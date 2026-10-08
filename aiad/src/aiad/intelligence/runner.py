@@ -349,7 +349,10 @@ def _run_desk(req: IntelligenceRequest, conn: sqlite3.Connection, **kw: Any) -> 
         first = exc.errors()[0]
         return _rejected(req, "context is not a valid question: " + ".".join(str(p) for p in first["loc"]) + ": " + first["msg"])
     text_ctx = text.TextContext(purpose="trade_desk", prompt=trade_desk.build_prompt(ctx)[:12000], max_tokens=700)
-    return _run_text(req, conn, ctx_override=text_ctx, extra_check=lambda answer: trade_desk.grounding_check(answer, ctx), **kw)
+    out = _run_text(req, conn, ctx_override=text_ctx, extra_check=lambda answer: trade_desk.grounding_check(answer, ctx), **kw)
+    if isinstance(out.result, dict) and isinstance(out.result.get("text"), str):   # rehearsal 9 Oct: no raw field names
+        out.result = {**out.result, "text": trade_desk.plain_field_names(out.result["text"])}
+    return out
 
 
 # ---- provider order: local Qwen and, where a machine allows it, the Claude/Codex command-line tools ----

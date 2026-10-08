@@ -59,6 +59,31 @@ _GUARD = [
 ]
 
 
+# Rehearsal 9 Oct 2026: the answer echoed evidence keys ("no user trades in decisions_today", "`focus`"). AIAD's desk
+# task is told not to and post-filters its answer (aiad trade_desk.plain_field_names); this is the same safety net on
+# the MIA side for every desk AI text (the decision explanation does not pass through AIAD's desk task). Snake_case
+# keys anywhere; a single-word key only when written as a key (backticks or quotes).
+PLAIN_KEYS = {"decisions_today": "today's decisions", "no_trade_cycles_today": "no-trade cycles today",
+              "no_trade_cycles": "no-trade cycles", "personal_trades": "your own trades",
+              "your_trades": "your own trades", "open_legs": "open trades", "day_totals": "today's totals",
+              "r_multiple_now": "trade R now", "ideas_by_status": "ideas by status", "initial_stop": "stop at entry",
+              "current_stop": "current stop", "closed_legs_latest": "latest closed trades"}
+WORD_KEYS = {"focus": "the row you have open", "session": "the session", "decisions": "the decisions"}
+_QUOTED_KEY = re.compile(r"(?:\bthe )?[`'\"]([A-Za-z][A-Za-z0-9_]*)[`'\"]( row\b)?", re.IGNORECASE)
+_SNAKE = re.compile(r"\b[a-z][a-z0-9]*(?:_[a-z0-9]+)+\b")
+
+
+def plain_words(text: str) -> str:
+    def quoted(m: re.Match) -> str:
+        key = m.group(1)
+        words = PLAIN_KEYS.get(key) or WORD_KEYS.get(key) or (key.replace("_", " ") if "_" in key else None)
+        if words is None:
+            return m.group(0)
+        return words[:1].upper() + words[1:] if m.group(0)[:1].isupper() else words
+    return _SNAKE.sub(lambda m: PLAIN_KEYS.get(m.group(0), m.group(0).replace("_", " ")),
+                      _QUOTED_KEY.sub(quoted, text or ""))
+
+
 def guard_hits(text: str) -> list[str]:
     return [f"{name}: {m.group(0).lower()}" for name, rx in _GUARD for m in rx.finditer(text or "")]
 
@@ -146,7 +171,7 @@ def build_router(repo, live_store, tracker_url: str | None = None, *,
         return p.get("label") if isinstance(p, dict) and p.get("label") else (out.get("model") or "AIAD")
 
     def finish(text: str, out: dict, extra: dict | None = None) -> dict:
-        text = (text or "").strip()
+        text = plain_words((text or "").strip())
         if not text:
             return unavailable("AIAD returned an empty answer")
         hits = guard_hits(text)
@@ -196,8 +221,10 @@ def build_router(repo, live_store, tracker_url: str | None = None, *,
             try:
                 if idea_id:
                     from orchestrator.explain import idea_evidence
-                    out = await _answer(EXPLAIN_IDEA_Q, idea_evidence(idea, {"mode": mode.upper(),
-                                        "note": "no computed review requested for this short explanation"}), "desk_explain")
+                    ev = idea_evidence(idea, {"mode": mode.upper(),
+                                              "note": "no computed review requested for this short explanation"})
+                    ev["personal_trades"] = await personal_safe()   # rehearsal 9 Oct: the user's own trades too
+                    out = await _answer(EXPLAIN_IDEA_Q, ev, "desk_explain")
                     body = finish(out.get("answer", ""), out, {"subject": {"idea_id": idea_id}})
                 else:
                     out = await _explain(decision)
@@ -226,10 +253,16 @@ def build_router(repo, live_store, tracker_url: str | None = None, *,
             focus = {"decision": compact_decision(d)}
         decisions = await asyncio.to_thread(repo.decisions_for_date, _today_ist())
         traded = [compact_decision(d) for d in decisions if d.get("decision") not in ("NO_TRADE", "CONTEXT")][:8]
+        # Rehearsal 9 Oct: the answer said "no user trades" while one was open. MIA's decisions are not the user's
+        # trades; the user's own trades come from the Trade Tracker summary (personal_summary_router), read-only.
+        personal = await personal_safe()
         evidence = fit({"note": "MIA Orchestrator evidence (SHADOW: MIA's ideas are not traded by the system). "
-                                "'focus' is the row the user has open on the desk.",
+                                "'focus' is the row the user has open on the desk. 'decisions_today' are MIA's own "
+                                "decisions, not the user's trades; the user's own trades (open and closed today) are "
+                                "in 'personal_trades' from the Trade Tracker. Answer in plain words, never field names.",
                         "focus": focus, "session": _today_ist(), "decisions_today": traded,
-                        "no_trade_cycles_today": sum(1 for d in decisions if d.get("decision") == "NO_TRADE")})
+                        "no_trade_cycles_today": sum(1 for d in decisions if d.get("decision") == "NO_TRADE"),
+                        "personal_trades": personal})
         try:
             await asyncio.wait_for(lock.acquire(), ASK_LOCK_WAIT_S)
         except asyncio.TimeoutError:
@@ -255,6 +288,12 @@ def build_router(repo, live_store, tracker_url: str | None = None, *,
             return {"available": False, "reason": reason}
         block, risk_reason = await _risk_block(raw)
         return summarise(raw, block, risk_reason)
+
+    async def personal_safe() -> dict:
+        try:
+            return await _personal()
+        except Exception as exc:   # noqa: BLE001 - the answer still runs; the gap is stated in the evidence
+            return {"available": False, "reason": f"Trade Tracker read failed ({type(exc).__name__})"}
 
     @router.get("/api/orchestrator/desk/ai/debrief")
     async def desk_ai_debrief(date: str | None = Query(default=None, pattern=r"^\d{4}-\d{2}-\d{2}$")):
