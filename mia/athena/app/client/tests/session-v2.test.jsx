@@ -153,10 +153,10 @@ describe('2. F&O ban list', () => {
     expect(c.state).toBe('PASS');
     expect(c.detail).toMatch(/source NSE fo_secban.csv · trade date 08-OCT-2026 · "Securities in Ban For Trade Date 08-OCT-2026" · fetched \d\d:\d\d · 0 names/);
   });
-  it('missing fails closed at any hour of a trading day (T-396: no UNKNOWN before 08:05), with attempts, Retry NSE fetch and paste', () => {
+  it('missing fails closed at any hour of a trading day (T-396: no UNKNOWN before the first fetch), with attempts, Retry NSE fetch and paste', () => {
     const early = banCheck({ health: HEALTH_MISSING, banList: { loads: [] }, routine: R('07:00:00'), facts });
     expect(early.state).toBe('FAIL');
-    expect(early.detail).toMatch(/next automatic try 08:05/);
+    expect(early.detail).toMatch(/next automatic try 07:30/);   // first morning slot of mia-ban-list.timer (T-411, 8 Oct)
     const c = banCheck({ health: HEALTH_MISSING, banList: { loads: [] }, routine: R('08:50:00'), facts });
     expect(c.state).toBe('FAIL');
     expect(c.lines.join(' ')).toMatch(/last NSE attempt \d\d:\d\d: UNAVAILABLE \(ReadTimeout\)/);
@@ -164,7 +164,9 @@ describe('2. F&O ban list', () => {
     expect(c.consequence).toMatch(/fails closed/);
     expect(c.consequence).toMatch(/indices are exempt/);
     expect(c.action).toMatchObject({ kind: 'retry', label: 'Retry NSE fetch', paste: true });
-    expect(c.detail).toMatch(/next automatic try 17:30 \(that one is for the next trading day\)/);
+    expect(c.detail).toMatch(/next automatic try 08:55/);   // the last morning slot (T-411 timer, 8 Oct)
+    const late = banCheck({ health: HEALTH_MISSING, banList: { loads: [] }, routine: R('09:10:00'), facts });
+    expect(late.detail).toMatch(/next automatic try 17:30 \(that one is for the next trading day\)/);
   });
   it('the load ledger count is not shown as a name (it carries a count, not symbols)', () => {
     const c = banCheck({ health: HEALTH_OK, banList: { loads: [{ as_of_date: D, source: 'NSE', symbols: 3, loaded_at: stamp('08:05:20') }] }, routine: R('08:52:00'), facts });

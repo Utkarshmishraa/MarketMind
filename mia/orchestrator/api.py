@@ -14,7 +14,7 @@ from fastapi.responses import FileResponse, JSONResponse
 from orchestrator.candles import CandleManager, fetch_zerodha_candles
 from orchestrator.instruments import contract_facts_worker, get_contract_facts, get_registry, insight_contract_fetch
 from orchestrator.config import Settings, load_settings
-from orchestrator.engine import DecisionEngine, providers_agree
+from orchestrator.engine import DecisionEngine, provider_source_state, providers_agree
 from orchestrator.forecast import ForecastEngine
 from orchestrator.levels import LevelTracker
 from orchestrator.pipeline import run_analysis
@@ -799,8 +799,9 @@ def create_app(
                                             else "healthy" if token_valid is True else "reachable")
 
         athena_base = config.athena_api_url if hasattr(config, "athena_api_url") else "http://127.0.0.1:8000"
-        from orchestrator.providers import insight_data_base as _insight_data_base
-        insight_data_base = _insight_data_base(config)   # T-409: the local data service, never the remote feed
+        from orchestrator.providers import INSIGHT_DATA_DEFAULT
+        # T-409: the configured data service, else the local one (:8004) - the probe now runs even when the URL is unset
+        insight_data_base = config.insight_option_base_url or INSIGHT_DATA_DEFAULT
         reference_base = config.insight_base_url
         tracker_base = config.tracker_url if hasattr(config, "tracker_url") else "http://127.0.0.1:8002"
 
@@ -1200,6 +1201,7 @@ def create_app(
         results = await manager.refresh()
 
         provider_agreement = providers_agree(results, config)
+        source_state = provider_source_state(results, config)   # T-409 / U2: single live source (Kite) is usable
 
         analysis = await run_analysis(
             http_client=manager.client,
@@ -1211,6 +1213,7 @@ def create_app(
             level_tracker=level_tracker,
             provider_agreement=provider_agreement,
             provider_manager=manager,
+            source_state=source_state,
         )
 
         decision = await asyncio.to_thread(engine.create_decision, results, analysis)   # sync SQLite: off the loop

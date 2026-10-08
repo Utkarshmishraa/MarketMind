@@ -13,4 +13,4 @@ def test_probes_are_created_only_on_a_cache_miss():
 
 
 def test_insight_data_probe_uses_the_local_data_service_base():
-    assert "insight_data_base = _insight_data_base(config)" in SRC
+    assert "insight_data_base = config.insight_option_base_url or INSIGHT_DATA_DEFAULT" in SRC
