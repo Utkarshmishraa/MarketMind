@@ -342,7 +342,8 @@ if [ -f "$ENVF" ] && grep -q '^AIAD_CLIENT_TOKEN=' "$ENVF"; then
   fi
   pass "MIA already registered with AIAD"
 elif [ -f "$ENVF" ]; then
-  "${AI[@]}" client list 2>/dev/null | grep -q '^mia  active' && "${AI[@]}" client revoke mia >>"$LOG" 2>&1
+  # revoke whatever `mia` token exists (a revoked one is replaced by `client add`, 8 Oct 2026)
+  "${AI[@]}" client list 2>/dev/null | grep -qE '^mia +active' && "${AI[@]}" client revoke mia >>"$LOG" 2>&1
   tok="$("${AI[@]}" client add mia 2>>"$LOG" | tail -1)"
   [ "${#tok}" -ge 20 ] || fail "could not create AIAD client token for MIA (see $LOG)"
   for f in "$ENVF" "$ATHF"; do

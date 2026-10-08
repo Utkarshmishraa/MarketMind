@@ -73,9 +73,19 @@ def create_client(
         raise ValueError(f"unknown or empty scopes: {sorted(unknown) or 'none given'}")
     tag_list = normalize_tags(tags)
     caps = normalize_capabilities(capabilities)
-    if conn.execute("SELECT 1 FROM api_clients WHERE name = ?", (name,)).fetchone():
+    existing = conn.execute("SELECT revoked_at FROM api_clients WHERE name = ?", (name,)).fetchone()
+    if existing and existing[0] is None:
         raise ValueError(f"a client named {name!r} already exists; revoke it first to replace it")
     token = TOKEN_PREFIX + secrets.token_urlsafe(32)
+    if existing:   # 8 Oct 2026: "revoke it first to replace it" was impossible (the revoked row kept the name)
+        with conn:
+            conn.execute(
+                "UPDATE api_clients SET token_hash = ?, scopes = ?, created_at = ?, revoked_at = NULL, last_used_at = NULL, "
+                "tags = ?, capabilities = ?, description = ? WHERE name = ?",
+                (_hash(token), ",".join(sorted(scopes)), _now(), ",".join(tag_list),
+                 ",".join(caps) if caps is not None else None, (description or "")[:200] or None, name),
+            )
+        return token
     with conn:
         conn.execute(
             "INSERT INTO api_clients (name, token_hash, scopes, created_at, tags, capabilities, description) "
