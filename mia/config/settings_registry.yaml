@@ -2415,7 +2415,7 @@ settings:
     kind: conf
     file: deploy/ops.conf
     key: FREEZE_START
-  default: 08:30
+  default: 08:15
   label: Change freeze starts
   meaning: No changes or restarts from this time on a trading day (IST).
   unit: IST HH:MM
@@ -2424,7 +2424,7 @@ settings:
   status: VALIDATED
   enforcement: ENFORCED
   decided_by: USER
-  how_to_change: Edit deploy/ops.conf outside the freeze window (08:30-15:45 on trading days); ask Claude, the change is logged.
+  how_to_change: Edit deploy/ops.conf outside the freeze window (08:15-15:45 on trading days); ask Claude, the change is logged.
   note: docs/PROCESS.md change freeze.
 - id: ops.freeze_end
   group: ops
@@ -2441,7 +2441,7 @@ settings:
   status: VALIDATED
   enforcement: ENFORCED
   decided_by: USER
-  how_to_change: Edit deploy/ops.conf outside the freeze window (08:30-15:45 on trading days); ask Claude, the change is logged.
+  how_to_change: Edit deploy/ops.conf outside the freeze window (08:15-15:45 on trading days); ask Claude, the change is logged.
 - id: ops.freeze_tz
   group: ops
   source:
@@ -2457,7 +2457,7 @@ settings:
   status: NOT_APPLICABLE
   enforcement: ENFORCED
   decided_by: ARCHITECT
-  how_to_change: Edit deploy/ops.conf outside the freeze window (08:30-15:45 on trading days); ask Claude, the change is logged.
+  how_to_change: Edit deploy/ops.conf outside the freeze window (08:15-15:45 on trading days); ask Claude, the change is logged.
 - id: ops.eve_warn
   group: ops
   source:
@@ -2474,7 +2474,24 @@ settings:
   enforcement: ADVISORY
   enforcement_evidence: Warning only.
   decided_by: ARCHITECT
-  how_to_change: Edit deploy/ops.conf outside the freeze window (08:30-15:45 on trading days); ask Claude, the change is logged.
+  how_to_change: Edit deploy/ops.conf outside the freeze window (08:15-15:45 on trading days); ask Claude, the change is logged.
+- id: ops.outside_freeze_warn
+  group: ops
+  source:
+    kind: conf
+    file: deploy/ops.conf
+    key: OUTSIDE_FREEZE_WARN
+  default: 'false'
+  label: Warning outside the freeze
+  meaning: 'true = the old soft warning before FREEZE_START on a trading day and from EVE_WARN_START on the evening before one; false = outside the freeze a release is simply allowed (user 8 Oct 2026: no restriction or warning at night or early morning).'
+  unit: true/false
+  range: true | false
+  risk_class: OPERATIONS
+  status: NOT_APPLICABLE
+  enforcement: ADVISORY
+  enforcement_evidence: Warning only; the freeze itself is FREEZE_START-FREEZE_END.
+  decided_by: USER
+  how_to_change: Edit deploy/ops.conf outside the freeze window (08:15-15:45 on trading days); ask Claude, the change is logged.
 - id: ops.disk_warn
   group: ops
   source:
@@ -2491,7 +2508,7 @@ settings:
   enforcement: ADVISORY
   enforcement_evidence: Warning threshold only.
   decided_by: ARCHITECT
-  how_to_change: Edit deploy/ops.conf outside the freeze window (08:30-15:45 on trading days); ask Claude, the change is logged.
+  how_to_change: Edit deploy/ops.conf outside the freeze window (08:15-15:45 on trading days); ask Claude, the change is logged.
 - id: ops.disk_fail
   group: ops
   source:
@@ -2507,7 +2524,7 @@ settings:
   status: NOT_APPLICABLE
   enforcement: ENFORCED
   decided_by: ARCHITECT
-  how_to_change: Edit deploy/ops.conf outside the freeze window (08:30-15:45 on trading days); ask Claude, the change is logged.
+  how_to_change: Edit deploy/ops.conf outside the freeze window (08:15-15:45 on trading days); ask Claude, the change is logged.
 - id: ops.disk_stores
   group: ops
   source:
@@ -2523,7 +2540,7 @@ settings:
   status: NOT_APPLICABLE
   enforcement: ENFORCED
   decided_by: ARCHITECT
-  how_to_change: Edit deploy/ops.conf outside the freeze window (08:30-15:45 on trading days); ask Claude, the change is logged.
+  how_to_change: Edit deploy/ops.conf outside the freeze window (08:15-15:45 on trading days); ask Claude, the change is logged.
 - id: ops.clock_warn
   group: ops
   source:
@@ -2540,7 +2557,7 @@ settings:
   enforcement: ADVISORY
   enforcement_evidence: Warning threshold only.
   decided_by: ARCHITECT
-  how_to_change: Edit deploy/ops.conf outside the freeze window (08:30-15:45 on trading days); ask Claude, the change is logged.
+  how_to_change: Edit deploy/ops.conf outside the freeze window (08:15-15:45 on trading days); ask Claude, the change is logged.
 - id: ops.clock_fail
   group: ops
   source:
@@ -2556,7 +2573,7 @@ settings:
   status: NOT_APPLICABLE
   enforcement: ENFORCED
   decided_by: ARCHITECT
-  how_to_change: Edit deploy/ops.conf outside the freeze window (08:30-15:45 on trading days); ask Claude, the change is logged.
+  how_to_change: Edit deploy/ops.conf outside the freeze window (08:15-15:45 on trading days); ask Claude, the change is logged.
 - id: ops.batch_max_age
   group: ops
   source:
@@ -2572,7 +2589,7 @@ settings:
   status: NOT_APPLICABLE
   enforcement: ENFORCED
   decided_by: ARCHITECT
-  how_to_change: Edit deploy/ops.conf outside the freeze window (08:30-15:45 on trading days); ask Claude, the change is logged.
+  how_to_change: Edit deploy/ops.conf outside the freeze window (08:15-15:45 on trading days); ask Claude, the change is logged.
 - id: ops.batch_live_window
   group: ops
   source:
@@ -2612,7 +2629,7 @@ settings:
   status: NOT_APPLICABLE
   enforcement: ENFORCED
   decided_by: ARCHITECT
-  how_to_change: Edit deploy/ops.conf outside the freeze window (08:30-15:45 on trading days); ask Claude, the change is logged.
+  how_to_change: Edit deploy/ops.conf outside the freeze window (08:15-15:45 on trading days); ask Claude, the change is logged.
 - id: ops.ready_fail_limit
   group: ops
   source:
@@ -2628,7 +2645,7 @@ settings:
   status: NOT_APPLICABLE
   enforcement: ENFORCED
   decided_by: ARCHITECT
-  how_to_change: Edit deploy/ops.conf outside the freeze window (08:30-15:45 on trading days); ask Claude, the change is logged.
+  how_to_change: Edit deploy/ops.conf outside the freeze window (08:15-15:45 on trading days); ask Claude, the change is logged.
 - id: ops.restart_budget
   group: ops
   source:
@@ -2644,7 +2661,7 @@ settings:
   status: NOT_APPLICABLE
   enforcement: ENFORCED
   decided_by: ARCHITECT
-  how_to_change: Edit deploy/ops.conf outside the freeze window (08:30-15:45 on trading days); ask Claude, the change is logged.
+  how_to_change: Edit deploy/ops.conf outside the freeze window (08:15-15:45 on trading days); ask Claude, the change is logged.
 - id: ops.restart_backoff
   group: ops
   source:
@@ -2660,7 +2677,7 @@ settings:
   status: NOT_APPLICABLE
   enforcement: ENFORCED
   decided_by: ARCHITECT
-  how_to_change: Edit deploy/ops.conf outside the freeze window (08:30-15:45 on trading days); ask Claude, the change is logged.
+  how_to_change: Edit deploy/ops.conf outside the freeze window (08:15-15:45 on trading days); ask Claude, the change is logged.
 - id: ops.win_watchdog_interval
   group: ops
   source:
@@ -2676,7 +2693,7 @@ settings:
   status: NOT_APPLICABLE
   enforcement: ENFORCED
   decided_by: ARCHITECT
-  how_to_change: Edit deploy/ops.conf outside the freeze window (08:30-15:45 on trading days); ask Claude, the change is logged.
+  how_to_change: Edit deploy/ops.conf outside the freeze window (08:15-15:45 on trading days); ask Claude, the change is logged.
 - id: ops.batch_jobs
   group: ops
   source:

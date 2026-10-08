@@ -59,8 +59,11 @@ def state_dir() -> Path:
         value = os.getenv(name, "").strip()
         if value:
             return Path(value)
-    if SHARED_DIR.is_dir() and os.access(SHARED_DIR, os.W_OK | os.X_OK):
-        return SHARED_DIR
+    try:   # a user outside the service group (a developer, the release gate) may not even see inside /run/mia
+        if SHARED_DIR.is_dir() and os.access(SHARED_DIR, os.W_OK | os.X_OK):
+            return SHARED_DIR
+    except OSError:
+        pass
     return _fallback_dir()
 
 

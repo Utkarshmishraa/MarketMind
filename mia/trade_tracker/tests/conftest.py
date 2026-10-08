@@ -1,0 +1,8 @@
+"""Tests never read the machine's real update flag (/var/lib/marketmind/maintenance): an update running on the same
+machine as the release gate would otherwise silence the WATCH_LOST alerts these tests expect (8 Oct 2026)."""
+import pytest
+
+
+@pytest.fixture(autouse=True)
+def _no_machine_maintenance_flag(monkeypatch, tmp_path):
+    monkeypatch.setenv("MARKETMIND_MAINTENANCE_FLAG", str(tmp_path / "no-maintenance-flag"))

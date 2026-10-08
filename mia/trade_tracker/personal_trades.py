@@ -213,6 +213,8 @@ def _superseded_carry_close(pos: dict, today: str, carried_today: set) -> bool:
     out of today's view and day budget so the same position is never counted twice or blocks the budget as unknown."""
     if pos.get("status") != "CLOSED" or pos.get("pnl_basis") != "UNKNOWN_NO_FILLS":
         return False
+    if pos.get("carried_into") == today:   # T-405: this record IS today's carried leg (closed in place), not a copy
+        return False
     if pos.get("position_key") not in carried_today:
         return False
     session = pos.get("session_date") or _parse(pos["first_seen"]).astimezone(IST).date().isoformat()
@@ -694,16 +696,57 @@ class PersonalTracker:
         pos["leg_pnl"] = (None if pos.get("realised") is None or pos.get("unrealised") is None
                           else round(pos["realised"] + pos["unrealised"], 2))
 
+    @staticmethod
+    def _session_day(pos: dict) -> str:
+        return pos.get("session_date") or _parse(pos["first_seen"]).astimezone(IST).date().isoformat()
+
+    @staticmethod
+    def _carried_on(pos: dict, today: str) -> bool:
+        """The leg is a carried leg of `today`: recorded as carried (opened before today's first read), or an earlier
+        session's record that Kite's overnight quantity showed was carried into today (T-405, `carried_into`)."""
+        return bool(pos.get("carried")) or pos.get("carried_into") == today
+
     def _records_today(self, conn, today: str) -> list[dict]:
+        """Today's leg records: the records of today's session, plus an earlier session's record carried into today
+        (marked `carried_into` = today from Kite's overnight quantity at the first read, T-405: one record per carried
+        leg). An earlier session's OPEN record that Kite did not show as carried (a stale row) is NOT a leg of today,
+        so it can never blank today's figures. SUPERSEDED records (audited repair T-407) are never counted."""
         floor = (datetime.fromisoformat(today) - timedelta(days=2)).date().isoformat()
-        rows = conn.execute("SELECT payload FROM personal_positions WHERE substr(first_seen,1,10) >= ?",
-                            (floor,)).fetchall()
+        rows = conn.execute("SELECT payload FROM personal_positions WHERE substr(first_seen,1,10) >= ? "
+                            "OR status='OPEN' OR substr(closed_at,1,10) >= ?", (floor, floor)).fetchall()
         out = []
         for payload in (json.loads(r["payload"]) for r in rows):
-            day = payload.get("session_date") or _parse(payload["first_seen"]).astimezone(IST).date().isoformat()
-            if day == today:
+            if payload.get("status") not in ("OPEN", "CLOSED"):
+                continue
+            day = self._session_day(payload)
+            if day == today or (day < today and payload.get("carried_into") == today):
                 out.append(payload)
         return out
+
+    def _mark_carried_in(self, stored: dict[str, dict], net: dict, now: datetime, today: str) -> None:
+        """T-405: an earlier session's OPEN record whose contract Kite shows with an overnight quantity on the same
+        side IS today's carried leg. Today's fills number the carried quantity as leg 1 (fills_basis.build_legs), so
+        the record takes leg number 1 here, silently (no alert), instead of being closed and reopened at the first
+        sync under a renumbered leg (false PERSONAL_CLOSED, duplicate record: 22550 CE and TATASTEEL, 8 Oct). The
+        earlier leg number, the session and the realised figure booked before today are kept in `carry_in`."""
+        for key, pos in stored.items():
+            if pos.get("carried_into") == today or self._session_day(pos) >= today:
+                continue
+            row = net.get(key) or {}
+            overnight = int(_num(row.get("overnight_quantity")) or 0)
+            if not overnight or (overnight > 0) != (pos.get("side") == "BUY"):
+                continue
+            prior = pos.get("carry_in") or {}
+            before = prior.get("realised_before", 0.0) if prior else 0.0
+            booked = _num(pos.get("realised"))
+            pos["carry_in"] = {
+                "day": today, "from_session": self._session_day(pos), "from_leg_no": pos.get("leg_no"),
+                "overnight_quantity": overnight, "basis": "KITE_OVERNIGHT_QUANTITY",
+                # realised by this leg in earlier sessions (partial exits); today's `realised` is today's part only
+                "realised_before": None if before is None or booked is None else round(before + booked, 2)}
+            pos.update(carried_into=today, leg_no=1)
+            with self.repo.connect() as conn:
+                self._save(conn, pos, now)
 
     def _backfill_closed(self, legs: dict[str, list[dict]], net: dict, now: datetime, today: str) -> None:
         """Completed legs of today that have no record yet (first run mid-day, a missed poll): stored silently
@@ -738,9 +781,11 @@ class PersonalTracker:
             if pos.get("pnl_basis") != "UNKNOWN_NO_FILLS" \
                     and pos.get("carry_basis") not in fills_basis.RETIRED_CARRY_BASES:
                 continue
+            # a record carried into today (T-405) is today's carried leg 1 although it was an entry of its own session
+            carried = bool(pos.get("carried")) or bool(pos.get("carried_into"))
             leg = next((l for l in (legs.get(pos.get("position_key")) or [])
                         if l["leg_no"] == pos["leg_no"] and l["status"] == "CLOSED" and l["side"] == pos.get("side")
-                        and bool(l["carried"]) == bool(pos.get("carried"))), None)
+                        and bool(l["carried"]) == carried), None)
             if leg is None:
                 continue
             previous = {"pnl_basis": pos.get("pnl_basis"), "carry_basis": pos.get("carry_basis"),
@@ -792,6 +837,7 @@ class PersonalTracker:
         legs = self._legs(body, fills, now)
         with self.repo.connect() as conn:
             stored = self._open_rows(conn)
+        self._mark_carried_in(stored, net, now, today)
         for key in [k for k in self._missing if k in current or k not in stored]:
             del self._missing[key]
         # Closed: stored OPEN positions missing from a successful read, whose side flipped, or whose leg ended
@@ -1297,11 +1343,15 @@ class PersonalTracker:
         for pos in (json.loads(r["payload"]) for r in rows):
             if pos["status"] == "CLOSED" and _parse(pos["closed_at"]).astimezone(IST).date().isoformat() != today:
                 continue
+            if pos["status"] not in ("OPEN", "CLOSED"):   # SUPERSEDED by the audited repair (T-407): kept, not shown
+                continue
             if _superseded_carry_close(pos, today, carried_today):
                 superseded.append(pos["id"])
                 continue
             if status != "all" and pos["status"] != status.upper():
                 continue
+            if pos.get("carried_into") == today:
+                pos = {**pos, "carried": True}   # an earlier session's leg carried into today (T-405)
             items.append(self._view(pos, now=now, entries_today=entries_today))
         return {"as_of": _iso(now), "source": SOURCE, "items": items, "sync": dict(self.state), "filter": status,
                 "superseded": superseded,
@@ -1317,7 +1367,9 @@ class PersonalTracker:
         items = []
         for r in records:
             ch = fills_basis.leg_charges(r, costs_cfg) if r.get("status") == "CLOSED" else None
-            items.append({**r, "costs": ch.get("total") if ch else None, "charges": ch})
+            # a leg carried into today is not an entry of today (T-405), whatever its own session recorded
+            items.append({**r, "carried": self._carried_on(r, today), "costs": ch.get("total") if ch else None,
+                          "charges": ch})
         out = fills_basis.day_summary(items, today, int(limit) if limit else None)
         out["budget"] = self._day_budget(records)
         losses = [_parse(r.get("closed_at")) for r in records if r.get("status") == "CLOSED"
@@ -1525,14 +1577,27 @@ class PersonalTracker:
         costs_for = None
         with self.repo.connect() as conn:
             rows = conn.execute("SELECT payload FROM personal_positions WHERE status='CLOSED'").fetchall()
-        items = []
-        for pos in (json.loads(r["payload"]) for r in rows):
+        records = [json.loads(r["payload"]) for r in rows]
+        # T-405 (legacy rows written before the fix and not yet repaired, T-407): an earlier session's record closed
+        # with no fills on the day a carried leg record of that day exists is the same position; listing both counted
+        # it twice. It is left out exactly as in the positions view (_superseded_carry_close).
+        carried_by_day: dict[str, set] = {}
+        for pos in records:
+            if pos.get("carried"):
+                carried_by_day.setdefault(self._session_day(pos), set()).add(pos.get("position_key"))
+        items, superseded = [], []
+        for pos in records:
             closed = _parse(pos["closed_at"]).astimezone(IST)
             if not start <= closed.date() <= end:
+                continue
+            day = closed.date().isoformat()
+            if _superseded_carry_close(pos, day, carried_by_day.get(day, set())):
+                superseded.append(pos["id"])
                 continue
             items.append(self._closed_view(pos, costs_cfg, costs_for))
         items.sort(key=lambda i: i["exit_at"])
         return {"from": start.isoformat(), "to": end.isoformat(), "source": SOURCE, "items": items,
+                "superseded": superseded,
                 "costs_config_version": (costs_cfg or {}).get("config_version"),
                 "limitations": ["Per-leg entry, exit and P&L come from the day's fills (FIFO, "
                                 f"{fills_basis.BASIS}); Kite's day-average price is never used.",
@@ -1549,6 +1614,11 @@ class PersonalTracker:
             pos.get("exit_price")
         quantity = abs(pos.get("closed_quantity") or pos.get("quantity") or 0) or None
         gross = pos.get("realised")   # the single fills-based figure; never recomputed from averages here
+        before = (pos.get("carry_in") or {}).get("realised_before", 0.0) if pos.get("carry_in") else 0.0
+        if before:   # T-405: a leg carried across days also realised part of it in an earlier session
+            gross = None if gross is None else round(gross + before, 2)
+        elif before is None:
+            gross = None
         lot = pos.get("lot_size")
         charges = fills_basis.leg_charges(pos, costs_cfg)
         costs = charges if charges.get("total") is not None else None
@@ -1618,7 +1688,7 @@ class PersonalTracker:
                 "opened_at_utc": pos.get("opened_at"), "lots": (quantity // int(lot)) if lot and quantity and not quantity % int(lot) else None,
                 "option_type": pos.get("option_type"), "expiry": pos.get("expiry"), "strike": pos.get("strike"),
                 "exchange": pos.get("exchange"), "max_quantity": pos.get("max_quantity"),
-                "carried": bool(pos.get("carried")),
+                "carried": bool(pos.get("carried")) or bool(pos.get("carried_into")),
                 "exit_source": src["source"], "exit_source_reason": src["reason"],
                 "exit_source_basis": src.get("basis"), "square_off_charge": rms,
                 **self._fills_view(pos)}

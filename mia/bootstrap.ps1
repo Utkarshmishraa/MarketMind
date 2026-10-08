@@ -92,7 +92,7 @@ if ((InWsl '[ "$(ps -p 1 -o comm=)" = systemd ]') -ne 0) { & wsl.exe --shutdown;
 if ((InWsl '[ "$(ps -p 1 -o comm=)" = systemd ]') -ne 0) { Fail 'systemd did not start inside WSL.' 'Run "wsl --update", then "wsl --shutdown", then re-run.' }
 Pass 'systemd running inside WSL'
 
-# ── 4. .wslconfig (created once; an existing file is never modified) ────────
+# ── 4. .wslconfig (created once; an existing file only gains autoMemoryReclaim, with a backup) ────────
 $wslConfig = Join-Path $env:USERPROFILE '.wslconfig'
 $ramGb = [math]::Floor((Get-CimInstance Win32_ComputerSystem).TotalPhysicalMemory / 1GB)
 if (-not (Test-Path $wslConfig)) {
@@ -101,13 +101,21 @@ if (-not (Test-Path $wslConfig)) {
   # vmIdleTimeout=-1 keeps the VM (and the services) alive with no terminal open.
   # networkingMode=mirrored: WSL and Windows share localhost both ways (browser -> WSL services, and
   # WSL services -> a Windows Ollama if one is installed).
-  "[wsl2]`nmemory=${memGb}GB`nprocessors=$cpu`nswap=4GB`nvmIdleTimeout=-1`nnetworkingMode=mirrored`n" | Set-Content -Path $wslConfig -Encoding ascii
+  "[wsl2]`nmemory=${memGb}GB`nprocessors=$cpu`nswap=4GB`nvmIdleTimeout=-1`nnetworkingMode=mirrored`n`n[experimental]`nautoMemoryReclaim=gradual`n" | Set-Content -Path $wslConfig -Encoding ascii
   Info "Created $wslConfig (memory ${memGb}GB of ${ramGb}GB, $cpu CPUs); restarting WSL..."
   & wsl.exe --shutdown; Start-Sleep 3
 } else {
   $cfg = Get-Content $wslConfig -Raw
   if ($cfg -match 'memory\s*=\s*(\d+)GB' -and [int]$Matches[1] -lt 8) { Warn "$wslConfig limits WSL to $($Matches[1])GB; 8GB+ recommended for qwen3:14b." }
   if ($cfg -notmatch 'vmIdleTimeout') { Warn "Add 'vmIdleTimeout=-1' under [wsl2] in $wslConfig so WSL never idles out." }
+  # User 8 Oct 2026: WSL kept the page cache of the AI model files (14 GB) and Windows had ~3.5 GB free. autoMemoryReclaim
+  # returns memory WSL no longer uses to Windows. Added once (a backup is kept); it takes effect at the next WSL restart.
+  if ($cfg -notmatch 'autoMemoryReclaim') {
+    Copy-Item $wslConfig "$wslConfig.bak-$(Get-Date -Format 'yyyyMMdd-HHmm')"
+    $add = if ($cfg -match '(?m)^\[experimental\]') { $cfg -replace '(?m)^\[experimental\]\s*$', "[experimental]`nautoMemoryReclaim=gradual" } else { $cfg.TrimEnd() + "`n`n[experimental]`nautoMemoryReclaim=gradual`n" }
+    Set-Content -Path $wslConfig -Value $add -Encoding ascii -NoNewline
+    Info "Added autoMemoryReclaim=gradual to $wslConfig (backup kept); it takes effect after the next WSL restart (wsl --shutdown, outside market hours)."
+  }
 }
 Pass '.wslconfig'
 
