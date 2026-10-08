@@ -235,8 +235,8 @@ const server = http.createServer((req, res) => {
       await frame.locator('.dv-row[data-key^="wait:"]').first().click();
       await frame.waitForSelector('#desk-ai .ai-chip', {timeout: 40000}).catch(async e => { throw new Error(`${e.message} · panel: ${await frame.evaluate(() => [document.getElementById('desk-ai')?.textContent, document.querySelector('#fx-banner')?.className, Boolean(document.querySelector('.alarm-active')), Date.now(), JSON.stringify(window.MIA_DESK_AI.core.state), window.MIA_DESK_AI.core.queue.length])}`); });
       const ai = await frame.evaluate(() => ({text: document.getElementById('desk-ai').textContent, chip: document.querySelector('#desk-ai .ai-chip').title,
-        inCase: Boolean(document.querySelector('.dv-case > #desk-ai')), buttons: [...document.querySelectorAll('#desk-ai button')].map(b => b.textContent)}));
-      assert.ok(ai.inCase && ai.chip === 'AI-written — please verify.' && /SIMULATED rule reason/.test(ai.text), `framed AI: ${JSON.stringify(ai)}`);
+        inCase: Boolean(document.querySelector('.dv-case #desk-ai')), inSide: Boolean(document.querySelector('.dv-case .dv-side > #desk-ai')), buttons: [...document.querySelectorAll('#desk-ai button')].map(b => b.textContent)}));
+      assert.ok(ai.inCase && ai.inSide && ai.chip === 'AI-written — please verify.' && /SIMULATED rule reason/.test(ai.text), `framed AI: ${JSON.stringify(ai)}`);
       assert.doesNotMatch(ai.buttons.join(' '), /approve|reject|size|order/i);
       assert.equal(requests.filter(r => r.startsWith('/api/orchestrator/desk/ai/explain?idea_id=i-w1')).length, 1, 'asked once for this idea');
       await frame.locator('#desk-ai input').fill('Which risk checks applied?');

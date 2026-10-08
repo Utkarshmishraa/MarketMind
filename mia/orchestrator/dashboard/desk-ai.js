@@ -159,6 +159,8 @@
 .dai-top .dai-sp { flex: 1; }
 .dai-out { height: 118px; overflow: auto; margin-top: 4px; line-height: 1.4; white-space: pre-wrap; overflow-wrap: anywhere; }
 .dai.is-min .dai-out, .dai.is-min .dai-ask { display: none; }
+.dv-side > .dai { border: 1px solid var(--dv-line, #2b3340); border-radius: 8px; margin-bottom: 10px; }
+.dai.is-empty .dai-out { height: auto; max-height: 118px; }
 .dai-note { color: var(--dv-dim, #8f99a8); font-size: 12px; }
 .dai-unavail { color: var(--dv-act, #f2b544); }
 .dai-ask { display: flex; gap: 6px; margin-top: 6px; }
@@ -242,6 +244,7 @@
       const res = current ? core.result(current.key) : null;
       const down = core.unavailable();
       const nodes = [];
+      panel.classList.toggle('is-empty', !current);   // nothing to explain: one compact line, no reserved height
       if (!current) nodes.push(el('span', 'dai-note', currentRowKey ? 'This row has no MIA idea or decision behind it: nothing for the AI to explain. You can still ask about today below.' : 'Open a row: the AI explains why it fired, what to check and the data quality. Or ask about today below.'));
       else if (down && (!res || res.status === 'queued')) nodes.push(block({status: 'unavailable', reason: `${down} (asked again automatically in about 2 minutes)`}));
       else nodes.push(block(res));
@@ -267,6 +270,9 @@
     });
 
     function attach(caseCol) {
+      // user 9 Oct: the assistant sits in the case file's side column, not between the header and the trade details
+      const side = caseCol.querySelector(':scope > .dv-casebody > .dv-side');
+      if (side) { if (panel.parentNode !== side || side.firstChild !== panel) side.prepend(panel); return; }
       if (panel.parentNode === caseCol) return;
       const head = caseCol.querySelector(':scope > .dv-casehead');
       if (head) head.after(panel); else caseCol.prepend(panel);
