@@ -60,3 +60,17 @@ describe('honest data age', () => {
     expect(strip.stale).toBe(true);
   });
 });
+
+describe('personal v2 strip: age only from a successful Kite read (review of 789f482)', () => {
+  it('shows no age when the Tracker has had no successful read since a restart', async () => {
+    const { stripFigures } = await import('../components/personal-v2/model.js');
+    const now = Date.parse('2026-10-08T09:00:10Z');
+    const failedOnly = stripFigures({ sync: { last_sync_at: '2026-10-08T09:00:05Z', last_ok_sync_at: null }, now });
+    expect(failedOnly.lastSync).toBe(null);
+    expect(failedOnly.age).toBe(null);
+    const ok = stripFigures({ sync: { last_sync_at: '2026-10-08T09:00:05Z', last_ok_sync_at: '2026-10-08T09:00:00Z' }, now });
+    expect(ok.age).toBe(10);
+    const older = stripFigures({ sync: { last_sync_at: '2026-10-08T09:00:05Z' }, now });
+    expect(older.age).toBe(5);
+  });
+});

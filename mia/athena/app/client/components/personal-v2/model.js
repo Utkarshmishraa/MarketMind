@@ -218,7 +218,9 @@ export function physicalSettlementNote(p = {}, config = {}) {
 /** The day's figures. PC: risk-day (T-400) for realised net and the loss if every stop fills; phone: the Tracker day. */
 export function stripFigures({day, riskDay, riskDayError, sync, asOf, phone, now = Date.now(), staleSeconds} = {}) {
   // the last SUCCESSFUL Kite read (a failed read also stamps last_sync_at, which would hide the real age)
-  const lastSync = sync?.last_ok_sync_at || sync?.last_sync_at || null;
+  // last_sync_at is only a fallback for an older Tracker that does not send last_ok_sync_at at all; when the key is
+  // present but null (no successful read since a restart) there is no age to show.
+  const lastSync = (sync && 'last_ok_sync_at' in sync) ? (sync.last_ok_sync_at || null) : (sync?.last_sync_at || null);
   const age = lastSync ? (now - Date.parse(lastSync)) / 1000 : null;
   const stale = isNum(age) && isNum(staleSeconds) && age > Number(staleSeconds);
   const out = {lastSync, age, stale, asOf};
