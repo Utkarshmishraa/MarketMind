@@ -47,6 +47,18 @@ def _model(result: dict[str, Any]) -> str | None:
     return models[-1] if models else None
 
 
+def provider(result: dict[str, Any]) -> dict[str, Any]:
+    """Who actually answered (review S8): the last model AIAD ran and where it ran (`local` = this machine's model,
+    `cloud` = a Claude/Codex CLI on a machine that opted in via AIAD_ANALYSIS_PROVIDERS). Never hard-coded."""
+    path = [p for p in result.get("model_path") or [] if isinstance(p, dict) and p.get("model_id")]
+    last = path[-1] if path else {}
+    location = last.get("location") if last.get("location") in ("local", "cloud") else "unknown"
+    model = last.get("model_id")
+    where = {"local": "local model", "cloud": "cloud CLI (opted in on this machine)"}.get(location, "location unknown")
+    return {"model": model, "location": location,
+            "label": f"{model or 'unknown model'} via AIAD ({where})"}
+
+
 async def generate(prompt: str, purpose: str, max_tokens: int = 600) -> tuple[str, str | None]:
     result = await _analyze({"request_id": f"orch-{purpose}-{uuid4().hex[:12]}", "domain": "text", "task": "generate",
                              "context": {"purpose": purpose, "prompt": prompt[:12000], "max_tokens": max_tokens},
@@ -58,7 +70,8 @@ async def explain_decision(decision: dict[str, Any]) -> dict[str, Any]:
     from orchestrator.aiad_validation import build_request
 
     result = await _analyze(build_request(decision), wait=110)
-    return {"analysis": result.get("result"), "model": _model(result), "data_quality": result.get("data_quality"),
+    return {"analysis": result.get("result"), "model": _model(result), "provider": provider(result),
+            "data_quality": result.get("data_quality"),
             "warnings": result.get("warnings") or [], "disclaimer": result.get("disclaimer")}
 
 
@@ -69,5 +82,6 @@ async def answer(question: str, evidence: dict[str, Any], purpose: str = "dashbo
                              "task": "answer_question", "context": {"question": question[:500], "evidence": evidence},
                              "constraints": {"priority": "normal"}}, wait=150)
     return {"answer": (result.get("result") or {}).get("text") or "", "model": _model(result),
+            "provider": provider(result),
             "checks": (result.get("validation") or {}).get("checks") or [], "warnings": result.get("warnings") or [],
             "seconds": (result.get("usage") or {}).get("seconds"), "disclaimer": result.get("disclaimer")}

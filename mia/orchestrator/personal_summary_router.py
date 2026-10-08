@@ -1,0 +1,135 @@
+"""GET /api/orchestrator/personal/summary: a compact, read-only summary of the user's own trades today for AIAD's
+trade desk (review S6, 8 Oct 2026).
+
+AIAD's desk said "nothing is traded" while the user had 33 personal trades. This route gives it a small, projected
+view of the day from the Trade Tracker (`/api/tracker/personal/positions?status=all`, the same body the risk-day and
+Review card read) plus today's 1R and the daily budget (risk_budget_router, the same numbers as
+`/api/orchestrator/risk-day`). Only named fields are copied: no fills, no order or trade ids, no instrument tokens, no
+account body and no credential ever leave this route. Everything is ADVISORY (D-006): personal limits never gate
+anything, and the system never places, changes or cancels an order. Unknown figures stay null with a reason.
+"""
+from __future__ import annotations
+
+import logging
+from collections import Counter
+from typing import Any, Awaitable, Callable
+
+from fastapi import APIRouter
+
+log = logging.getLogger(__name__)
+
+LABEL = ("ADVISORY, read-only: your own trades today from the Trade Tracker (fills basis). MarketMind never places, "
+         "changes or cancels an order; personal limits are advisory and never block anything (D-006).")
+OPEN_LEGS_MAX = 8
+CLOSED_SAMPLE_MAX = 6
+RISK_KEEP = ("one_r", "daily_limit_r", "daily_budget", "realised_net", "open_risk", "used", "remaining", "used_pct",
+             "enforcement", "blocking")
+
+
+def _num(value: Any) -> float | None:
+    return float(value) if isinstance(value, (int, float)) and not isinstance(value, bool) else None
+
+
+def _text(value: Any, limit: int = 140) -> str | None:
+    if value is None:
+        return None
+    s = str(value)
+    return s if len(s) <= limit else s[:limit] + "…"
+
+
+def _position(side: Any) -> str | None:
+    # Wording the AIAD answer guard accepts when echoed (it rejects the bare words buy / sell / short).
+    return {"BUY": "long (bought)", "SELL": "written (sold first)"}.get(str(side or "").upper())
+
+
+def _open_leg(item: dict) -> dict:
+    now = item.get("risk_now") if isinstance(item.get("risk_now"), dict) else {}
+    levels = item.get("levels") if isinstance(item.get("levels"), dict) else {}
+    verdict = item.get("verdict") if isinstance(item.get("verdict"), dict) else {}
+    broken = [r for r in verdict.get("rules_broken") or [] if isinstance(r, dict)]
+    return {"name": _text(item.get("name") or item.get("tradingsymbol"), 60), "kind": item.get("kind"),
+            "position": _position(item.get("side")), "quantity": _num(item.get("quantity")), "lots": item.get("lots"),
+            "average_entry": _num(item.get("avg_price")), "last_price": _num(item.get("ltp")),
+            "initial_rule_stop": _num(levels.get("stop")),
+            "current_stop": _num(now.get("stop")) if now.get("stop") is not None else _num(levels.get("current_stop")),
+            "r_multiple_now": _num(now.get("r_multiple_now")),
+            "risk_at_stop_rupees": _num(now.get("risk_at_stop")), "risk_at_stop_r": _num(now.get("risk_at_stop_r")),
+            "unrealised": _num(item.get("unrealised")), "carried": bool(item.get("carried")),
+            "rules_broken_advisory": [{"rule": _text(r.get("rule"), 40), "text": _text(r.get("text"))}
+                                      for r in broken[:4]]}
+
+
+def _closed_leg(item: dict) -> dict:
+    return {"name": _text(item.get("name") or item.get("tradingsymbol"), 60), "kind": item.get("kind"),
+            "position": _position(item.get("side")), "closed_at": item.get("closed_at"),
+            "realised_gross": _num(item.get("realised")), "exit_source": _text(item.get("exit_source"), 40)}
+
+
+def summarise(body: Any, risk: dict | None, risk_reason: str | None = None) -> dict:
+    """The compact summary from the Tracker's status=all body and the risk-day block. Pure; tested directly."""
+    if not isinstance(body, dict) or not isinstance(body.get("items"), list):
+        return {"available": False, "reason": "unexpected Trade Tracker response", "label": LABEL}
+    items = [i for i in body["items"] if isinstance(i, dict)]
+    closed = [i for i in items if str(i.get("status") or "").upper() == "CLOSED"]
+    opened = [i for i in items if str(i.get("status") or "").upper() == "OPEN"]
+    day = body.get("day") if isinstance(body.get("day"), dict) else {}
+    closed.sort(key=lambda i: str(i.get("closed_at") or ""), reverse=True)
+    out: dict[str, Any] = {
+        "available": True, "reason": None, "label": LABEL, "as_of": body.get("as_of"), "date": day.get("date"),
+        "day_totals": {
+            "completed_trades": day.get("trades", len(closed)), "open_legs": day.get("open_legs", len(opened)),
+            "entries_today": day.get("entries_today"), "entries_limit_advisory": day.get("entries_limit"),
+            "wins": day.get("wins"), "losses": day.get("losses"),
+            "closed_realised_gross": _num(day.get("closed_gross")), "closed_charges": _num(day.get("costs")),
+            "closed_realised_net": _num(day.get("closed_net")),
+            "realised_gross_incl_partial_exits": _num(day.get("realised")), "unrealised": _num(day.get("unrealised")),
+            "basis": "gross FIFO from Kite fills; charges from config/costs.yaml per executed order; net = gross - charges",
+        },
+        "exit_source_counts": dict(Counter(str(i.get("exit_source") or "UNKNOWN") for i in closed)),
+        "open_legs": [_open_leg(i) for i in opened[:OPEN_LEGS_MAX]],
+        "closed_legs_latest": [_closed_leg(i) for i in closed[:CLOSED_SAMPLE_MAX]],
+        "closed_legs_note": f"the latest {min(len(closed), CLOSED_SAMPLE_MAX)} of {len(closed)} closed legs; "
+                            "totals are in day_totals",
+        "r_basis": "R now = (last price - average entry) / |average entry - stop recorded at entry| of the leg itself",
+    }
+    if isinstance(risk, dict):
+        budget = {k: risk.get(k) for k in RISK_KEEP}
+        unavailable = risk.get("unavailable") if isinstance(risk.get("unavailable"), dict) else {}
+        budget["unavailable"] = {str(k)[:40]: _text(v) for k, v in list(unavailable.items())[:6]}
+        budget["note"] = "1R = Kite start-of-day cash x your risk percent; daily budget = daily_limit_r x 1R (ADVISORY)"
+        out["risk_today"] = budget
+    else:
+        out["risk_today"] = {"available": False, "reason": risk_reason or "risk budget unavailable",
+                             "enforcement": "ADVISORY"}
+    return out
+
+
+async def _risk_block(body: Any) -> tuple[dict | None, str | None]:
+    """Today's 1R and daily budget, computed exactly like GET /api/orchestrator/risk-day."""
+    try:
+        from orchestrator import risk_budget_router as rbr
+        _, budget = await rbr.current_budget()
+        legs, reason = rbr.legs_from_tracker(body)
+        return rbr.day_block(budget, legs, reason), None
+    except Exception as exc:  # noqa: BLE001 - unknown is shown as unknown
+        log.warning("personal_summary_risk_unavailable error=%s", type(exc).__name__)
+        return None, f"risk budget unavailable ({type(exc).__name__})"
+
+
+def build_router(tracker_url: str | None = None,
+                 fetch: Callable[[str | None], Awaitable[tuple[dict | None, str | None]]] | None = None,
+                 risk: Callable[[Any], Awaitable[tuple[dict | None, str | None]]] = _risk_block) -> APIRouter:
+    router = APIRouter()
+
+    @router.get("/api/orchestrator/personal/summary")
+    async def personal_summary():
+        from orchestrator.personal_closed_router import fetch_tracker
+        body, reason = await (fetch or fetch_tracker)(tracker_url)
+        if body is None:
+            log.warning("personal_summary_unavailable reason=%s", reason)
+            return {"available": False, "reason": reason, "label": LABEL, "mode": "READ_ONLY"}
+        block, risk_reason = await risk(body)
+        return {**summarise(body, block, risk_reason), "mode": "READ_ONLY",
+                "source": "Trade Tracker personal positions + Orchestrator risk-day (read-only)"}
+
+    return router

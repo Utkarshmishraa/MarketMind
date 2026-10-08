@@ -30,11 +30,34 @@ ALLOWED_GET = frozenset({
     "/api/orchestrator/ideas",
     "/api/orchestrator/paper-trades",
     "/api/orchestrator/status",
+    # review S6 (8 Oct 2026): a compact, projected, read-only summary of the user's own trades today (no fills,
+    # no order ids, no account body); never the raw /personal/positions rows.
+    "/api/orchestrator/personal/summary",
+    # 8 Oct 2026 (live-demo rule): is TEST / replay data available now (outside market hours only)? aiad/api/test_gate.py
+    "/api/orchestrator/test-mode",
 })
 _REVIEW_PATH = re.compile(r"^/api/orchestrator/ideas/[A-Za-z0-9_.:-]{1,120}/review$")
 MAX_RESPONSE_BYTES = 2 * 1024 * 1024
 PAGE = 200
 MAX_PAGES = 5
+
+
+PERSONAL_KEEP = ("available", "reason", "label", "as_of", "date", "day_totals", "exit_source_counts", "open_legs",
+                 "closed_legs_latest", "closed_legs_note", "r_basis", "risk_today", "mode")
+
+
+def ist_day(value: Any) -> str | None:
+    """The IST trading date of an ISO timestamp (MIA's decision created_at is UTC; review S9)."""
+    if not isinstance(value, str) or not value:
+        return None
+    from datetime import datetime, timedelta, timezone
+    try:
+        at = datetime.fromisoformat(value.replace("Z", "+00:00"))
+    except ValueError:
+        return value[:10] if re.match(r"\d{4}-\d{2}-\d{2}", value) else None
+    if at.tzinfo is None:
+        at = at.replace(tzinfo=timezone.utc)
+    return at.astimezone(timezone(timedelta(hours=5, minutes=30))).date().isoformat()
 
 
 class ConnectorError(Exception):
@@ -123,8 +146,8 @@ class MiaConnector:
     def latest_decision(self) -> dict[str, Any]:
         return self._decision(self._get("/api/orchestrator/decision"))
 
-    def decision_history(self, limit: int = 50) -> list[dict[str, Any]]:
-        data = self._get("/api/orchestrator/history", {"limit": max(1, min(limit, PAGE))})
+    def decision_history(self, limit: int = 50, offset: int = 0) -> list[dict[str, Any]]:
+        data = self._get("/api/orchestrator/history", {"limit": max(1, min(limit, PAGE)), "offset": max(0, offset)})
         items = data.get("items") if isinstance(data, dict) else None
         if not isinstance(items, list):
             raise ConnectorError("MIA history has an unexpected shape")
@@ -136,12 +159,44 @@ class MiaConnector:
                 continue  # one malformed record does not hide the rest
         return out
 
-    def ideas(self, mode: str = "live", limit: int = 200, session: str | None = None) -> list[dict[str, Any]]:
+    def session_decisions(self, day: str, max_pages: int = 10) -> tuple[list[dict[str, Any]], bool]:
+        """Every decision of one IST trading day (review S3: one page of 200 covered ~1.5 h of a session).
+        History is newest first; pages are read until a decision from before `day` appears. Returns
+        (decisions, complete); complete is False when the page cap stopped the read inside the session."""
+        out: list[dict[str, Any]] = []
+        for page in range(max_pages):
+            data = self._get("/api/orchestrator/history", {"limit": PAGE, "offset": page * PAGE})
+            items = data.get("items") if isinstance(data, dict) else None
+            if not isinstance(items, list):
+                raise ConnectorError("MIA history has an unexpected shape")
+            older = False
+            for item in items:
+                when = ist_day(item.get("created_at") if isinstance(item, dict) else None)
+                if when is None:
+                    continue
+                if when < day:
+                    older = True
+                    continue
+                if when != day:
+                    continue
+                try:
+                    out.append(self._decision(item))
+                except ConnectorError:
+                    continue
+            if older or len(items) < PAGE:
+                return out, True
+        return out, False
+
+    def ideas(self, mode: str = "live", limit: int = 200, session: str | None = None,
+              offset: int = 0) -> list[dict[str, Any]]:
         """MIA's alert ideas with their events, for comparison with reference alerts. Read-only.
-        `session` (YYYY-MM-DD, IST) asks for the ideas opened on that trading day."""
+        `session` (YYYY-MM-DD, IST) asks for the ideas opened on that trading day. `mode="test"` reads MIA's replay
+        store (MIA calls it `mode=replay`; `test` was sent before and MIA answered HTTP 422)."""
         if mode not in {"live", "test"}:
             raise ConnectorError("unsupported ideas mode")
-        params: dict[str, Any] = {"mode": mode, "limit": max(1, min(limit, PAGE))}
+        params: dict[str, Any] = {"mode": "replay" if mode == "test" else "live", "limit": max(1, min(limit, PAGE))}
+        if offset:
+            params["offset"] = max(0, offset)
         if session is not None:
             if not re.fullmatch(r"\d{4}-\d{2}-\d{2}", session):
                 raise ConnectorError("session must be YYYY-MM-DD")
@@ -160,6 +215,29 @@ class MiaConnector:
                 continue  # a record with credential-like content is dropped, not forwarded
             out.append(item)
         return out
+
+    def session_ideas(self, mode: str, session: str, max_pages: int = 5) -> tuple[list[dict[str, Any]], bool]:
+        """Every idea opened in one session (review S3: 189 ideas on 8 Oct), paged by 200. (ideas, complete)."""
+        out: list[dict[str, Any]] = []
+        for page in range(max_pages):
+            items = self.ideas(mode=mode, limit=PAGE, session=session, offset=page * PAGE)
+            out.extend(items)
+            if len(items) < PAGE:
+                return out, True
+        return out, False
+
+    def personal_summary(self) -> dict[str, Any]:
+        """The user's own trades today, as MIA's compact read-only summary (review S6). Only the projected fields
+        are kept here as well; a body with credential-like content is refused, never forwarded."""
+        data = self._get("/api/orchestrator/personal/summary")
+        if not isinstance(data, dict):
+            raise ConnectorError("MIA personal summary has an unexpected shape")
+        keep = {k: data.get(k) for k in PERSONAL_KEEP if k in data}
+        try:
+            check_context(keep)
+        except ContextRejected as exc:
+            raise ConnectorError("MIA personal summary was refused: " + str(exc)) from exc
+        return keep
 
     def raw_items(self, path: str, params: dict[str, Any] | None = None) -> list[dict[str, Any]]:
         """Evidence rows for knowledge intake (history, daily reports); credential-like rows dropped."""

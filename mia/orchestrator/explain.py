@@ -62,13 +62,72 @@ def compact_decision(d: dict[str, Any] | None) -> dict[str, Any] | None:
             "reasons": [r for r in (d.get("reasons") or []) if isinstance(r, str)][:6]}
 
 
+# Review S4 (8 Oct 2026): what an event's price means. STOP_TRAILED's price is the bar close that triggered the trail;
+# the new stop is detail.new_stop (206/206 live events differed), so it is sent as new_stop and the close as bar_close.
+PRICE_MEANING = {"NEW_IDEA": "entry level", "IDEA": "entry level", "ACTIVATED": "entry level",
+                 "WATCHLIST": "price when watch-listed", "APPROACHING": "price near the entry",
+                 "TARGET_HIT": "target level reached", "STOP_HIT": "exit price at the stop (bar close if the exit "
+                 "came from an invalidation)", "TRAILING_STOP_HIT": "exit price at the trailed stop",
+                 "TIME_EXIT": "bar close at the time exit", "EXPIRY_EXIT": "bar close at the expiry exit",
+                 "CONVERTED": "flash stop level", "IDEA_CANCELLED": "price when cancelled",
+                 "IDEA_EXPIRED": "price when expired"}
+
+
+def price_basis(idea: dict[str, Any]) -> str:
+    return ("option premium (Rs per unit of the contract), not the underlying's price"
+            if str(idea.get("kind") or "").upper() == "OPTION" else "stock price (Rs)")
+
+
+def initial_stop(idea: dict[str, Any]) -> Any:
+    """The stop in force at entry: the read-time annotation, else exit_state, else the first trail's previous stop,
+    else (never trailed) the current stop."""
+    if idea.get("initial_stop") is not None:
+        return idea["initial_stop"]
+    state = idea.get("exit_state") if isinstance(idea.get("exit_state"), dict) else {}
+    if state.get("initial_stop") is not None:
+        return state["initial_stop"]
+    for e in idea.get("events") or []:
+        if e.get("type") == "STOP_TRAILED" and (e.get("detail") or {}).get("previous_stop") is not None:
+            return e["detail"]["previous_stop"]
+    return idea.get("stop")
+
+
+def idea_event(e: dict[str, Any]) -> dict[str, Any]:
+    kind = str(e.get("type") or "")
+    detail = e.get("detail") if isinstance(e.get("detail"), dict) else {}
+    out: dict[str, Any] = {"type": kind, "at": e.get("at")}
+    if kind == "STOP_TRAILED":
+        out.update(new_stop=detail.get("new_stop"), previous_stop=detail.get("previous_stop"),
+                   bar_close=e.get("price"), price_meaning="bar_close is the candle close that moved the stop; "
+                   "the stop itself is new_stop")
+    else:
+        out.update(price=e.get("price"), price_meaning=PRICE_MEANING.get(
+            "TARGET_HIT" if kind.startswith("TARGET_") else kind, "price recorded with the event"))
+        if detail.get("new_stop") is not None:
+            out["new_stop"] = detail["new_stop"]
+    for key in ("return_pct", "flash_leg_return_pct", "targets_hit", "reason"):
+        if detail.get(key) is not None:
+            out[key] = detail[key]
+    return out
+
+
+def realised_legs(idea: dict[str, Any]) -> list[dict[str, Any]]:
+    return [{k: leg.get(k) for k in ("horizon", "entry", "exit", "return_pct")}
+            for leg in (idea.get("realised_legs") or [])[:6] if isinstance(leg, dict)]
+
+
 def idea_evidence(idea: dict[str, Any], review: dict[str, Any]) -> dict[str, Any]:
-    events = [{"type": e.get("type"), "at": e.get("at"), "price": e.get("price")} for e in (idea.get("events") or [])[-10:]]
     slim = {k: idea.get(k) for k in ("idea_id", "symbol", "kind", "segment", "family", "horizon", "side", "status",
-                                     "opened_session", "entry_at", "entry", "stop", "targets", "targets_hit", "score",
+                                     "opened_session", "entry_at", "entry", "targets", "targets_hit", "score",
                                      "reasons", "contract")}
-    slim["events"] = events
-    return fit({"note": "One MIA trade idea (SHADOW mode: nothing is traded) and its computed review.",
+    slim.update(price_basis=price_basis(idea), initial_stop=initial_stop(idea), current_stop=idea.get("stop"),
+                stop_note="initial_stop = the stop at entry (the idea's risk); current_stop = the stop now, after "
+                          "any trailing", realised_legs=realised_legs(idea),
+                events=[idea_event(e) for e in (idea.get("events") or [])[-10:]])
+    test = str(idea.get("mode") or review.get("mode") or "").upper() in ("TEST", "REPLAY")         or idea.get("provenance") == "REPLAYED_INTO_LIVE"
+    slim["data_mode"] = "REPLAY (historical test data, not live)" if test else "LIVE (shadow: not traded by MarketMind)"
+    return fit({"note": "One MIA trade idea and its computed review. MarketMind never places orders: its ideas are not "
+                        "traded by the system. The user's own trades are in the Trade Tracker, not in this evidence.",
                 "idea": slim, "review": review})
 
 
@@ -76,4 +135,5 @@ def dashboard_evidence(parts: dict[str, Any]) -> dict[str, Any]:
     parts = dict(parts)
     if isinstance(parts.get("latest_decision"), dict):
         parts["latest_decision"] = compact_decision(parts["latest_decision"])
-    return fit({"note": "What MIA's Orchestrator dashboard shows right now (SHADOW mode: nothing is traded).", **parts})
+    return fit({"note": "What MIA's Orchestrator dashboard shows right now. MIA's ideas and decisions are not "
+                "traded by the system (SHADOW); the user's own trades are in the Trade Tracker.", **parts})

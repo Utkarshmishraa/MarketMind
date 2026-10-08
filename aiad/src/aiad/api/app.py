@@ -21,6 +21,7 @@ from aiad.analytics.trades import analyze_trades
 from aiad.api.jobs import DEFAULT_DEADLINE_SECONDS, JobManager
 from aiad.api.proposals import ProposalStore
 from aiad.api.propose_stream import propose_events
+from aiad.api import test_gate
 from aiad.api.sse import stream_sync_events
 from aiad.api.work_stream import thread_events
 from aiad.context.repository import RepositoryIndex
@@ -31,7 +32,7 @@ from aiad.core.router import PrivacyMode, Risk, TaskProfile
 from aiad.core.router import route as decide
 from aiad.hardware.detector import snapshot
 from aiad.intelligence import market, request_log, trade_desk
-from aiad.intelligence.connectors.mia import ConnectorError, MiaConnector
+from aiad.intelligence.connectors.mia import ConnectorError, MiaConnector, ist_day
 from aiad.intelligence.contracts import IntelligenceRequest
 from aiad.intelligence.runner import run_intelligence
 from aiad.intelligence.safety import ContextRejected, check_context
@@ -791,52 +792,98 @@ def create_app(
         finally:
             conn.close()
 
-    def desk_material(session: str | None, mode: str) -> tuple[list[dict], list[dict], str]:
+    def desk_material(session: str | None, mode: str) -> tuple[list[dict], list[dict], str, dict]:
+        """Every decision and idea of one IST session (review S3: paged, not the last 200), plus completeness flags."""
         day = session or datetime.now(UTC).astimezone(reference_compare.IST).date().isoformat()
         connector = mia()
-        decisions = [d for d in connector.decision_history(200) if str(d.get("created_at", "")).startswith(day)] \
-            if mode == "live" else []
-        ideas = connector.ideas(mode="test" if mode == "replay" else "live", limit=200, session=day)
-        if mode == "live" and not decisions and not ideas:          # weekend/holiday: show the latest session
-            recent = connector.decision_history(200)
-            if recent:
-                day = str(recent[0].get("created_at", ""))[:10] or day
-                decisions = [d for d in recent if str(d.get("created_at", "")).startswith(day)]
-                ideas = connector.ideas(mode="live", limit=200, session=day)
-        return decisions, ideas, day
+        if mode == "replay":   # 8 Oct: replay / TEST ideas only outside market hours (MIA's /test-mode; fails closed)
+            gate = test_gate.status(connector)
+            if not gate["available"]:
+                raise HTTPException(status_code=409, detail=gate["reason"])
+        store = "test" if mode == "replay" else "live"
+        decisions, dec_complete = connector.session_decisions(day) if mode == "live" else ([], True)
+        ideas, ideas_complete = connector.session_ideas(store, day)
+        if mode == "live" and not decisions and not ideas:   # weekend/holiday: the latest session
+            recent = connector.decision_history(1)
+            last = ist_day(recent[0].get("created_at")) if recent else None
+            if last and last != day:
+                day = last
+                decisions, dec_complete = connector.session_decisions(day)
+                ideas, ideas_complete = connector.session_ideas("live", day)
+        return decisions, ideas, day, {"decisions_complete": dec_complete, "ideas_complete": ideas_complete}
+
+    def desk_personal(connector: MiaConnector, day: str, mode: str) -> dict:
+        """S6: the user's own trades today (MIA's compact, read-only summary). Today only; unknown says why."""
+        if mode != "live":
+            return {"available": False, "reason": "not included in replay mode"}
+        try:
+            summary = connector.personal_summary()
+        except ConnectorError as exc:
+            return {"available": False, "reason": f"Trade Tracker summary unavailable: {exc}"}
+        if summary.get("available") and summary.get("date") and summary.get("date") != day:
+            return {"available": False, "reason": f"the Trade Tracker summary covers {summary.get('date')} only, "
+                                                  f"not the session {day}"}
+        return summary
+
+    @app.get("/v1/market/test-mode", dependencies=[Depends(guard)])
+    def market_test_mode() -> dict:
+        """8 Oct: whether the Trade desk may offer Replay (TEST) now; closed during market hours or without MIA."""
+        try:
+            connector = MiaConnector(mia_url, transport=mia_transport)
+        except ConnectorError:
+            return test_gate.gate(None)
+        return test_gate.status(connector)
 
     @app.get("/v1/market/desk", dependencies=[Depends(guard)])
     def market_desk(session: str | None = None, mode: str = "live") -> dict:
         """T-178: the trades, ideas and decisions of one session, compacted for the Trade desk panel."""
         if mode not in ("live", "replay"):
             raise HTTPException(status_code=422, detail="mode must be live or replay")
-        decisions, ideas, day = pull(lambda: desk_material(session, mode))
-        evidence = trade_desk.gather(decisions, ideas, None, day)
-        return {"session": day, "mode": mode, "ideas": [trade_desk.compact_idea(i) for i in ideas][:100],
-                "decisions": [trade_desk.compact_decision(d) for d in decisions if d.get("decision") not in trade_desk.NOT_A_TRADE][:50],
-                "no_trade_summary": evidence["no_trade_summary"], "block_meanings": trade_desk.GLOSSARY}
+        decisions, ideas, day, meta = pull(lambda: desk_material(session, mode))
+        compact = [trade_desk.compact_decision(d) for d in decisions]
+        no_trade = [d for d in compact if d["decision"] == "NO_TRADE"]
+        return {"session": day, "mode": mode, **meta,
+                "data_mode": trade_desk.REPLAY_LABEL if mode == "replay" else trade_desk.LIVE_LABEL,
+                "ideas_total": len(ideas), "decisions_total": len(decisions),
+                # the panel's table still reads `stop` (= the current stop); the evidence names both stops
+                "ideas": [{**trade_desk.compact_idea(i), "stop": i.get("stop"), "notify": i.get("notify")}
+                          for i in ideas][:100],
+                "decisions": [d for d in compact if d["decision"] not in trade_desk.NOT_A_TRADE][:50],
+                "no_trade_summary": {"count": len(no_trade), "most_common_blocks": trade_desk.block_histogram(no_trade, top=10),
+                                     "latest": no_trade[:3]},
+                "block_meanings": trade_desk.GLOSSARY}
 
     @app.post("/v1/market/ask", dependencies=[Depends(guard)])
     async def market_ask(req: MarketAskRequest, request: Request) -> StreamingResponse:
         """T-178: answer a question about MIA's trades from MIA's own evidence with the local model (advisory)."""
+        if req.mode == "replay":   # 8 Oct: refuse before streaming; replay / TEST only outside market hours
+            gate = test_gate.status(mia())
+            if not gate["available"]:
+                raise HTTPException(status_code=409, detail=gate["reason"])
         cancel = threading.Event()
 
         def make_events():
             def work(emit, cancel_flag):
                 emit({"type": "stage", "stage": "fetching"})
                 connector = mia()
-                decisions, ideas, day = desk_material(req.session, req.mode)
+                decisions, ideas, day, meta = desk_material(req.session, req.mode)
                 focus = None
                 if req.idea_id:
                     focus = {"idea_review": connector.idea_review(req.idea_id)} if req.mode == "live" else \
                         {"idea": next((i for i in ideas if i.get("idea_id") == req.idea_id), None)}
                 elif req.decision_id:
-                    found = [d for d in connector.decision_history(200) if d.get("decision_id") == req.decision_id]
+                    found = [d for d in decisions if d.get("decision_id") == req.decision_id] or \
+                        [d for d in connector.decision_history(200) if d.get("decision_id") == req.decision_id]
                     focus = {"decision": trade_desk.compact_decision(found[0])} if found else None
-                evidence = trade_desk.gather(decisions, ideas, focus, day)
-                emit({"type": "evidence", "session": day, "ideas": len(evidence["ideas"]),
-                      "decisions": len(evidence["non_no_trade_decisions"]), "no_trade": evidence["no_trade_summary"]["count"],
-                      "focus": bool(focus)})
+                evidence = trade_desk.gather(decisions, ideas, focus, day, mode=req.mode,
+                                             personal=desk_personal(connector, day, req.mode), **meta)
+                sizes, totals = evidence["sample_sizes"], evidence["session_totals"]
+                emit({"type": "evidence", "session": day, "mode": req.mode, "data_mode": evidence["data_mode"],
+                      # whole-session counts; *_shown = how many items the model sees as a sample
+                      "ideas": totals["ideas_total"], "ideas_shown": sizes["ideas_shown"],
+                      "decisions": sizes["entry_decisions_total"], "decisions_shown": sizes["entry_decisions_shown"],
+                      "no_trade": evidence["no_trade_summary"]["count"], "truncated": sizes["truncated"],
+                      "personal": bool(evidence["personal_trades"].get("available")), "focus": bool(focus)})
                 emit({"type": "stage", "stage": "analyzing"})
                 result = run_ui_logged(
                     IntelligenceRequest(domain=trade_desk.DOMAIN, task=trade_desk.TASK_ANSWER,

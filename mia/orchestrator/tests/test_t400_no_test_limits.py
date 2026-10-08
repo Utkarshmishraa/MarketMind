@@ -101,6 +101,7 @@ NUMERIC_ALLOWED = {
     "mia/orchestrator/operations.py": "[:1500]",
     "mia/athena/app/client/components/personal/CopyKiteSymbol.jsx": "setTimeout",
     "mia/athena/app/client/components/shell-v2/ShellV2.jsx": "Date.now() - armed",   # g-shortcut chord window (ms)
+    "mia/athena/app/client/components/alerts-global/useGlobalAlerts.js": 'const first = setTimeout(() => { if (coo',   # a timer in ms (T-394.3), not a rupee limit
     "scripts/MarketMind-Ops.ps1": "Milliseconds",
     "scripts/ai-diagnose.sh": "BYTES",
     "scripts/crash_report_wsl.sh": "cut -c1-1500",
