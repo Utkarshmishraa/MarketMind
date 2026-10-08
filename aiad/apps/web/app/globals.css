@@ -76,6 +76,9 @@ h2 { margin: 0 0 10px; font-size: 1.05rem; }
 .badge.bad { color: var(--bad); background: var(--bad-bg); }
 .badge.info { color: var(--info); background: var(--info-bg); }
 .badge.muted { color: var(--muted); background: var(--muted-bg); }
+/* AI chip (lib/ai.tsx): info tone with an outline so it reads as a label, not a status; the word carries the meaning. */
+.badge.ai { color: var(--info); background: var(--info-bg); border: 1px solid currentColor; padding: 1px 7px; cursor: help; letter-spacing: 0.04em; }
+.badge.ai:focus-visible { outline: 2px solid var(--info); outline-offset: 2px; }
 
 .scroll { overflow-x: auto; }
 table { width: 100%; border-collapse: collapse; }

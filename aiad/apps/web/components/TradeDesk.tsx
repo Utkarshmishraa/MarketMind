@@ -6,6 +6,7 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import { errorMessage, readEvents } from "@/lib/stream";
+import { AiChip } from "@/lib/ai";
 import { Badge, getJSON } from "@/lib/ui";
 
 interface DeskIdea {
@@ -228,9 +229,7 @@ export default function TradeDesk() {
         <div className="result" aria-live="polite">
           <div className="result-head">
             <Badge tone={answer.status === "ok" ? "ok" : "bad"}>{answer.status === "ok" ? "checked" : answer.withheld ? "withheld" : answer.status}</Badge>
-            {answer.model_path.filter((m) => m.outcome === "pass").slice(-1).map((m) => (
-              <Badge key={m.model_id} tone="info">{m.model_id}{m.location && m.location !== "local" ? ` (${m.location})` : ""}</Badge>
-            ))}
+            {answer.result?.text && <AiChip />}
             <span className="muted small">{answer.usage.attempts} attempt(s) · {answer.usage.seconds}s</span>
           </div>
           {answer.withheld ? (

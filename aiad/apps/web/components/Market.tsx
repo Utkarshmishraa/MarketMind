@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { Analytics, DataQuality, Explanation, MarketStatus, TradeStats } from "@/lib/types";
 import { errorMessage, readEvents } from "@/lib/stream";
+import { AiChip } from "@/lib/ai";
 import { Badge, getJSON } from "@/lib/ui";
 import TradeDesk from "@/components/TradeDesk";
 
@@ -207,7 +208,7 @@ export default function Market() {
                 {explanation.status === "ok" ? "validated" : explanation.status}
               </Badge>
               <QualityBadge q={explanation.data_quality} />
-              {explanation.model_path[0] && <Badge tone="info">{explanation.model_path[0].model_id}</Badge>}
+              {explanation.result && <AiChip />}
               <span className="muted small">
                 {explanation.usage.attempts} attempt(s), {explanation.usage.completion_tokens} tokens, {explanation.usage.seconds}s
               </span>

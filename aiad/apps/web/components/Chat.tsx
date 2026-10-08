@@ -3,6 +3,7 @@
 import { useEffect, useRef, useState } from "react";
 import type { ModelInfo } from "@/lib/types";
 import { errorMessage, readEvents } from "@/lib/stream";
+import { AiChip } from "@/lib/ai";
 
 interface Turn {
   role: "user" | "assistant";
@@ -168,7 +169,7 @@ export default function Chat() {
         )}
         {turns.map((t, i) => (
           <div key={i} className={`bubble ${t.role}`}>
-            <div className="who">{t.role === "user" ? "You" : "Local model"}</div>
+            <div className="who">{t.role === "user" ? "You" : <>Local model {t.content && <AiChip />}</>}</div>
             <div className="text">
               {t.content || (t.role === "assistant" && !t.error && !t.stopped ? <span className="dots" aria-label="thinking" /> : null)}
               {t.stopped && <em className="muted"> (stopped)</em>}

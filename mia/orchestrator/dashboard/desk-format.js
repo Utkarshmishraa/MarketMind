@@ -49,6 +49,18 @@
   }
   const COPY_LABEL = Object.freeze({idle: 'Copy', done: 'Copied', failed: 'Copy failed - select and copy'});   // plain ASCII
   const COPY_MS = Object.freeze({done: 1500, failed: 4000});   // how long the label stays before it says Copy again
+  // User 8 Oct 2026: tag every block a language model wrote with a chip that says just "AI" and a short tooltip; computed
+  // values (rules, indicators, risk maths, the deterministic review) never carry it. The model name is not printed.
+  const AI_CHIP = Object.freeze({text: 'AI', title: 'AI-written — please verify.'});
+  const aiChip = doc => {   // doc injectable for node tests
+    const node = doc.createElement('span');
+    node.className = 'ai-chip';
+    node.textContent = AI_CHIP.text;
+    node.title = AI_CHIP.title;
+    node.tabIndex = 0;
+    node.setAttribute('aria-label', `AI: ${AI_CHIP.title}`);
+    return node;
+  };
   /**
    * Copy plain text; done(true) when it reached the clipboard, done(false) when the caller must offer manual selection.
    * navigator.clipboard exists only on secure pages (HTTPS, localhost); the plain-HTTP LAN page uses an off-screen
@@ -159,7 +171,7 @@
 
   const MIA_FMT = Object.freeze({num, money, price, signedMoney, ist, hhmm, words, istDay, todayIst, stamp, tsOf, kiteName, kiteExpiry,
     LIFECYCLE_RE, queueKind, itemTimeIso, lotOf, initialStopText, paperStop, newestEntryFirst, levelsIssueText, gateVerdict, gateValue, BT_LAYER, btMonth, btStats,
-    approveBlockReason, pctText, lotsText, ageText, leftText, kiteSymbolText, COPY_LABEL, COPY_MS, copyPlainText});
+    approveBlockReason, pctText, lotsText, ageText, leftText, kiteSymbolText, COPY_LABEL, COPY_MS, copyPlainText, AI_CHIP, aiChip});
   if (typeof module !== 'undefined' && module.exports) module.exports = MIA_FMT;
   if (root) root.MIA_FMT = MIA_FMT;
 })(typeof window !== 'undefined' ? window : null);

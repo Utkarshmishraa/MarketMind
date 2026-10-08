@@ -377,6 +377,9 @@ button:focus-visible,select:focus-visible,summary:focus-visible { outline:2px so
 .idea-review-out p { margin:3px 0; font-size:14px; }
 .idea-flags { margin:4px 0; padding-left:20px; font-size:13px; color:#ffd88a; }
 .idea-narrative { padding:8px 10px; border-left:3px solid var(--purple); background:#151226; font-size:14px; }
+/* AI chip (desk-format.js aiChip): the word "AI" in a calm outline; a label, not a status. Short tooltip, focusable. */
+.ai-chip { display:inline-block; padding:0 6px; margin-right:4px; border:1px solid currentColor; border-radius:999px; color:var(--blue); font-size:11px; font-weight:600; letter-spacing:.04em; line-height:16px; cursor:help; vertical-align:1px; }
+.ai-chip:focus-visible { outline:2px solid var(--blue); outline-offset:2px; }
 .idea-chart { margin:10px 0 0; }
 .idea-chart figcaption { font:600 13px Consolas,'Courier New',monospace; color:#cfe0ff; margin-bottom:4px; }
 .idea-chart-area { height:260px; }

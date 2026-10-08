@@ -25,7 +25,7 @@
   // T-389.3: the shared formatting helpers live in desk-format.js (loaded first), so the old and the new desk say the same.
   const {num, money, price, signedMoney, ist, hhmm, words, istDay, todayIst, stamp, tsOf, kiteName, kiteExpiry, queueKind, itemTimeIso,
     lotOf, initialStopText, paperStop, newestEntryFirst, levelsIssueText, gateValue, BT_LAYER, btMonth, btStats, approveBlockReason, pctText, lotsText, ageText, leftText,
-    kiteSymbolText, COPY_LABEL, COPY_MS, copyPlainText} = window.MIA_FMT;
+    kiteSymbolText, COPY_LABEL, COPY_MS, copyPlainText, aiChip} = window.MIA_FMT;
   // User 5 Oct: names as Zerodha Kite shows them, and the exact Kite tradingsymbol one click from the clipboard.
   // T-386 follow-up: the symbol is normalised first (kiteSymbolText: no "NFO:" prefix, no hidden, formatting or
   // non-breaking characters) and copied as plain text by the shared copyPlainText (desk-format.js): navigator.clipboard
@@ -853,7 +853,7 @@
         const flags = el('ul', 'idea-flags');
         (r.flags.length ? r.flags : ['No avoidable-failure flags from the deterministic checks.']).forEach(f => flags.appendChild(el('li', null, f)));
         reviewOut.appendChild(flags);
-        if (r.narrative) reviewOut.append(el('p', 'idea-narrative', r.narrative), el('small', null, r.narrative_model));
+        if (r.narrative) { const p = el('p', 'idea-narrative'); p.append(aiChip(document), ' ', r.narrative); reviewOut.appendChild(p); }   // AI text: chip, no model name
         if (r.narrative_error) reviewOut.appendChild(el('p', 'idea-narrative', r.narrative_error));
       } catch (error) { reviewOut.textContent = `Review unavailable: ${error.message}`; }
     }

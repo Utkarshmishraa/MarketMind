@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useState } from "react";
+import { AiChip } from "@/lib/ai";
 import { Badge, getJSON } from "@/lib/ui";
 
 interface Step { model_id: string; location?: string; outcome: string; failure_type?: string | null }
@@ -176,7 +177,7 @@ export default function Requests() {
           })()}
           <h3>Evidence sent</h3>
           <pre className="code">{JSON.stringify(open.context, null, 2)}</pre>
-          <h3>Answer</h3>
+          <h3>Answer {(open.result as { status?: string } | null | undefined)?.status === "ok" && <AiChip />}</h3>
           <pre className="code">{JSON.stringify(open.result, null, 2)}</pre>
         </section>
       )}

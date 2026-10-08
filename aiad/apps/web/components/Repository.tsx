@@ -2,6 +2,7 @@
 
 import { useEffect, useRef, useState } from "react";
 import { errorMessage, readEvents } from "@/lib/stream";
+import { AiChip } from "@/lib/ai";
 
 interface Project {
   project_id: string;
@@ -233,7 +234,7 @@ export default function Repository() {
         <div className="result">
           <div className="result-head">
             <span className={`badge ${result.passed ? "ok" : "bad"}`}>{result.passed ? "valid patch" : "no valid patch"}</span>
-            {result.route.model_id && <span className="badge info">{result.route.model_id}</span>}
+            {result.passed && <AiChip />}
             <span className="muted small">
               {result.attempts.length} attempt(s)
               {result.attempts.length > 0 && `: ${result.attempts.map((a) => a.outcome).join(", ")}`}
