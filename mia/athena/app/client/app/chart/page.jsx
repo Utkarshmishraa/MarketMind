@@ -7,6 +7,7 @@ import IconButton from '@/components/ui/IconButton';
 import { istTickFormatter } from '@/lib/chartIndicators';
 import { athenaBaseUrl, orchestratorBaseUrl } from '@/lib/backend-transport';
 import { istDateTimeLong } from '@/lib/ist-format';
+import ChartSwitch from '@/components/chart-v2/ChartSwitch';
 import { chartInteractionOptions, wireChartInteraction } from '@/lib/chart-interaction';
 import {
   RANGES, TIMEFRAMES, allowedTimeframes, timeframeForRange, serverInterval, aggregateWeeks, mergeCandles, needsOlder,
@@ -28,7 +29,13 @@ function loadPref(key, fallback) {
   try { return { ...fallback, ...JSON.parse(window.localStorage.getItem(key) || '{}') }; } catch { return fallback; }
 }
 
-export default function LiveChartPage() {
+// T-398: the current Live chart stays the default; ?chart=v2 (or the remembered choice, localStorage mia.chart) mounts
+// Live chart v2, ?chart=v1 returns here. The current page below is unchanged.
+export default function LiveChartPage({ searchParams }) {
+  return <ChartSwitch query={searchParams?.chart ?? null} renderV1={() => <LiveChartV1 />} />;
+}
+
+function LiveChartV1() {
   const containerRef = useRef(null);
   const chartRef = useRef(null);
   const seriesRef = useRef({});          // candle / volume / indicator series by id

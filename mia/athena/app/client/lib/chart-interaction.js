@@ -44,6 +44,49 @@ function panRange(chart, direction) {
   scale.setVisibleLogicalRange({ from: range.from + step, to: range.to + step });
 }
 
+// T-398 (additive): keyboard crosshair stepping. Returns the new candle index for an arrow / Home / End key, or null
+// when the key is not a stepping key. Clamped to [0, length - 1]; the first press lands on the newest candle.
+export function stepCrosshairIndex(current, key, length) {
+  if (!length) return null;
+  const last = length - 1;
+  const at = Number.isInteger(current) ? current : null;
+  if (key === 'ArrowLeft') return at === null ? last : Math.max(0, at - 1);
+  if (key === 'ArrowRight') return at === null ? last : Math.min(last, at + 1);
+  if (key === 'Home') return 0;
+  if (key === 'End') return last;
+  return null;
+}
+
+// T-398 (additive): two-finger horizontal pan on touch. One finger keeps scrolling the page (CHART_SCROLL keeps
+// horzTouchDrag off) and a long press shows the crosshair (the library's default touch tracking).
+export function wireTouchPan(chart, container) {
+  if (!chart || !container?.addEventListener) return () => {};
+  let lastX = null;
+  const mid = e => (e.touches[0].clientX + e.touches[1].clientX) / 2;
+  const onStart = e => { lastX = e.touches?.length === 2 ? mid(e) : null; };
+  const onMove = e => {
+    if (e.touches?.length !== 2 || lastX === null) return;
+    const x = mid(e);
+    const scale = chart.timeScale();
+    const range = scale.getVisibleLogicalRange();
+    const width = container.clientWidth || 1;
+    if (range) {
+      const bars = ((x - lastX) / width) * (range.to - range.from);
+      scale.setVisibleLogicalRange({ from: range.from - bars, to: range.to - bars });
+    }
+    lastX = x;
+  };
+  const onEnd = e => { if ((e.touches?.length || 0) < 2) lastX = null; };
+  container.addEventListener('touchstart', onStart, { passive: true });
+  container.addEventListener('touchmove', onMove, { passive: true });
+  container.addEventListener('touchend', onEnd, { passive: true });
+  return () => {
+    container.removeEventListener('touchstart', onStart);
+    container.removeEventListener('touchmove', onMove);
+    container.removeEventListener('touchend', onEnd);
+  };
+}
+
 // Returns a cleanup function. `doc` and `storage` are injectable for tests.
 export function wireChartInteraction(chart, container, { doc = globalThis.document, storage, setTimer = setTimeout, clearTimer = clearTimeout } = {}) {
   if (!chart || !container || !container.addEventListener || !doc) return () => {};

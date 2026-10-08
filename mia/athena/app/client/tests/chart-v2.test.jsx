@@ -1,0 +1,321 @@
+import { readFileSync } from 'node:fs';
+import { fileURLToPath } from 'node:url';
+import path from 'node:path';
+import { describe, expect, it, vi } from 'vitest';
+import { renderToStaticMarkup } from 'react-dom/server';
+import { parseYamlSubset } from '../components/dashboard-v2/schedule.js';
+import { sectionValue } from '../components/dashboard-v2/server-config.js';
+import { CHART_KEY, pickChartMode, queryChoice } from '../components/chart-v2/switch.js';
+import ChartSwitch from '../components/chart-v2/ChartSwitch.jsx';
+import { startIdeasPoll } from '../components/chart-v2/ChartV2.jsx';
+import { ChartV2View } from '../components/chart-v2/ChartV2View.jsx';
+import { deriveChart } from '../components/chart-v2/derive.js';
+import { computeIndicators, ema } from '../components/chart-v2/indicators.js';
+import {
+  ageState, chartAriaLabel, defaultSelection, emptyState, fillMarkers, fillsForTrade, inFreeze, isKiteReason, railModel, resolveView, timeframeButtons, tradeLines,
+} from '../components/chart-v2/model.js';
+import { stepCrosshairIndex } from '../lib/chart-interaction.js';
+import { INDICATORS_DEFAULT, LEVEL_GROUPS_DEFAULT } from '../lib/chart-history.js';
+
+// T-398 Live chart v2. Config is MIA's REAL files (session_schedule.yaml, market_calendar.json, ideas.yaml), so a
+// schedule change moves these tests with it. Every candle, position, fill and idea below is SIMULATED.
+const here = path.dirname(fileURLToPath(import.meta.url));
+const CONFIG = path.resolve(here, '../../../../config');
+const config = {
+  schedule: parseYamlSubset(readFileSync(path.join(CONFIG, 'session_schedule.yaml'), 'utf8')),
+  calendar: JSON.parse(readFileSync(path.join(CONFIG, 'market_calendar.json'), 'utf8')),
+  staleSeconds: sectionValue(readFileSync(path.join(CONFIG, 'ideas.yaml'), 'utf8'), 'monitoring', 'quote_stale_seconds'),
+  rules: {},
+};
+const text = html => html.replace(/<[^>]+>/g, ' ').replace(/&amp;/g, '&').replace(/&quot;/g, '"').replace(/&#x27;/g, "'").replace(/\s+/g, ' ');
+const D = '2026-10-08';   // Thursday, a trading day in the CAS era
+const sec = (hms, day = D) => Math.floor(Date.parse(`${day}T${hms}+05:30`) / 1000);
+const iso = (hms, day = D) => new Date(sec(hms, day) * 1000).toISOString();
+/** 5-minute candles from 09:15 up to (not including) `untilHms`, closes rising by 1 from `base`. */
+function candles5m(untilHms, { base = 100, volume = 1000, day = D } = {}) {
+  const out = [];
+  for (let t = sec('09:15:00', day), i = 0; t < sec(untilHms, day); t += 300, i += 1) {
+    const c = base + i;
+    out.push({ time: t, open: c - 0.5, high: c + 1, low: c - 1, close: c, volume });
+  }
+  return out;
+}
+const payloadOf = (cs, extra = {}) => ({ symbol: 'X', candles: cs, source: 'kite+cache', levels: {}, is_index: false, ...extra });
+const groupsOn = { ...LEVEL_GROUPS_DEFAULT, mine: true };
+
+// SIMULATED Tracker legs (the /api/tracker/personal/positions?status=all item shape) and Kite fills (trade journal).
+const OPT = {
+  id: 'P1', tradingsymbol: 'NIFTY26O1325200CE', display_name: 'NIFTY 13th w OCT 25200 CE', underlying: 'NIFTY', kind: 'OPTION', option_type: 'CE',
+  expiry: '2026-10-13', exchange: 'NFO', product: 'MIS', side: 'BUY', quantity: 130, status: 'OPEN', avg_price: 118.6, avg_basis: 'FILLS_FIFO_V1',
+  anchor_entry: 118.2, opened_at: iso('11:12:04'), opened_at_basis: 'FIRST_FILL', pnl: 1690, ltp: 131.6,
+  levels: { status: 'AVAILABLE', stop: 108, current_stop: 112, targets: [131.6, 140], underlying_invalidation: 25110 },
+};
+const CLOSED_EQ = { id: 'P0', tradingsymbol: 'RELIANCE', kind: 'EQUITY', exchange: 'NSE', product: 'MIS', side: 'BUY', quantity: 10, status: 'CLOSED',
+  opened_at: iso('09:40:00'), closed_at: iso('10:30:00'), realised: -120, entry_price: 1400, exit_price: 1388, anchor_entry: 1400, levels: {} };
+const JOURNAL = {
+  status: 'AVAILABLE', as_of: iso('11:44:30'), items: [
+    { trade_id: 't1', order_id: 'o1', symbol: 'NIFTY26O1325200CE', exchange: 'NFO', product: 'MIS', side: 'BUY', quantity: 40, price: 118.2, at: iso('11:12:04') },
+    { trade_id: 't2', order_id: 'o1', symbol: 'NIFTY26O1325200CE', exchange: 'NFO', product: 'MIS', side: 'BUY', quantity: 25, price: 118.25, at: iso('11:12:06') },
+    { trade_id: 't3', order_id: 'o2', symbol: 'NIFTY26O1325200CE', exchange: 'NFO', product: 'MIS', side: 'BUY', quantity: 130, price: 119.0, at: iso('11:31:40') },
+    { trade_id: 't4', order_id: 'o3', symbol: 'NIFTY26O1325200CE', exchange: 'NFO', product: 'MIS', side: 'SELL', quantity: 65, price: 125.4, at: iso('11:40:10') },
+    { trade_id: 'x1', order_id: 'o9', symbol: 'BANKNIFTY26O1356500PE', exchange: 'NFO', product: 'MIS', side: 'BUY', quantity: 30, price: 210, at: iso('10:00:00') },
+  ],
+};
+
+describe('the switch: the current chart stays the default', () => {
+  const store = () => { const m = new Map(); return { getItem: k => m.get(k) ?? null, setItem: (k, v) => m.set(k, v), m }; };
+  it('?chart=v2 turns it on and is remembered in mia.chart; ?chart=v1 turns it off', () => {
+    expect(queryChoice(['v2'])).toBe('v2');
+    expect(queryChoice('x')).toBeNull();
+    const s = store();
+    expect(pickChartMode(null, s)).toBe('v1');
+    expect(pickChartMode('v2', s)).toBe('v2');
+    expect(CHART_KEY).toBe('mia.chart');
+    expect(s.m.get('mia.chart')).toBe('v2');
+    expect(pickChartMode(null, s)).toBe('v2');
+    expect(pickChartMode('v1', s)).toBe('v1');
+    expect(pickChartMode(null, s)).toBe('v1');
+    const bad = { getItem: () => { throw new Error('denied'); }, setItem: () => { throw new Error('denied'); } };
+    expect(pickChartMode(null, bad)).toBe('v1');
+  });
+  it('renders nothing until the choice is known, the current page for v1 and the v2 layout for v2', () => {
+    const v1 = () => <div data-testid="chart-v1">current chart</div>;
+    expect(renderToStaticMarkup(<ChartSwitch query={null} renderV1={v1} />)).toBe('');
+    const off = renderToStaticMarkup(<ChartSwitch query="v1" renderV1={v1} />);
+    expect(off).toMatch(/data-testid="chart-v1"/);
+    expect(off).not.toMatch(/data-testid="chart-v2"/);
+    const on = renderToStaticMarkup(<ChartSwitch query="v2" renderV1={v1} config={config} />);
+    expect(on).toMatch(/data-testid="chart-v2"/);
+    expect(on).not.toMatch(/data-testid="chart-v1"/);
+    expect(text(on)).toMatch(/Research and monitoring only; not a buy or sell signal/);
+    expect(text(on)).not.toMatch(/buy signal|sell signal(?!\.)/i);
+  });
+});
+
+describe('the rail: my trades first, then ideas, then indices', () => {
+  const ideas = [{ id: 'I1', symbol: 'HDFCBANK', kind: 'EQUITY', status: 'PENDING' }, { id: 'I2', symbol: 'TCS', status: 'CANCELLED' }];
+  it('orders sections and keeps Fin NIFTY; open trades before closed; expiry and gross-before-charges on each trade', () => {
+    const secs = railModel({ positions: [CLOSED_EQ, OPT], ideas });
+    expect(secs.map(s => s.id)).toEqual(['trades', 'ideas', 'indices']);
+    expect(secs[0].items.map(i => i.id)).toEqual(['P1', 'P0']);
+    expect(secs[0].items[0].label).toBe('NIFTY 13th w OCT 25200 CE · exp Tue 13 Oct');
+    expect(secs[0].items[0].pnl).toBe('+₹1,690 gross, before charges');
+    expect(secs[0].items[1].pnl).toBe('−₹120 gross, before charges');
+    expect(secs[1].items.map(i => i.symbol)).toEqual(['HDFCBANK']);   // a cancelled idea is not listed
+    expect(secs[2].items.map(i => i.symbol)).toEqual(['NIFTY', 'BANKNIFTY', 'FINNIFTY']);
+  });
+  it('renders My trades above Ideas above Indices, and opens on the most recent open trade else NIFTY', () => {
+    const view = resolveView({ kind: 'trade', id: 'P1' }, [OPT], 'premium');
+    const d = deriveChart({ payload: payloadOf(candles5m('11:45:00')), timeframe: '5minute', nowSec: sec('11:47:00'), config, view, groupsOn });
+    const html = text(renderToStaticMarkup(<ChartV2View {...viewProps(d, view, { sections: railModel({ positions: [OPT], ideas }) })} />));
+    const a = html.indexOf('My trades'), b = html.indexOf('Ideas'), c = html.indexOf('Indices');
+    expect(a).toBeGreaterThan(-1);
+    expect(a).toBeLessThan(b);
+    expect(b).toBeLessThan(c);
+    expect(html).toMatch(/Fin NIFTY/);
+    expect(defaultSelection([CLOSED_EQ, OPT, { ...OPT, id: 'P2', opened_at: iso('10:00:00') }])).toEqual({ kind: 'trade', id: 'P1' });
+    expect(defaultSelection([CLOSED_EQ])).toEqual({ kind: 'index', symbol: 'NIFTY' });
+  });
+});
+
+function viewProps(d, view, extra = {}) {
+  const noop = () => {};
+  return { d, view, sections: railModel({}), selectedKey: '', range: '1D', timeframe: '5minute', basis: view.basis === 'underlying' ? 'underlying' : 'premium',
+    indOn: INDICATORS_DEFAULT, groupsOn, loading: false, note: '', readout: '', showTable: false, symbolIdeas: [], stockValue: '',
+    onSelect: noop, onStockChange: noop, onStockSubmit: noop, onBasis: noop, onRange: noop, onTimeframe: noop, onRefresh: noop,
+    onToggleTable: noop, onToggleInd: noop, onAllOff: noop, onToggleGroup: noop, chartSlot: <div />, ...extra };
+}
+
+describe('indicators: no volume and no VWAP on any index series; closed candles only', () => {
+  const cs = candles5m('11:45:00');
+  it('an index has no VWAP and no volume; a stock has session VWAP intraday and none on day candles', () => {
+    const idx = deriveChart({ payload: payloadOf(cs, { is_index: true }), timeframe: '5minute', nowSec: sec('11:47:00'), config, view: resolveView({ kind: 'index', symbol: 'NIFTY' }, []), groupsOn });
+    expect(idx.indicators.vwap).toBeNull();
+    expect(idx.indicators.vol_sma20).toBeNull();
+    expect(idx.rules.vwap.ok).toBe(false);
+    expect(idx.rules.vwap.reason).toMatch(/UNAVAILABLE for an index/);
+    expect(idx.rules.volume.ok).toBe(false);
+    const stock = deriveChart({ payload: payloadOf(cs), timeframe: '5minute', nowSec: sec('11:47:00'), config, view: resolveView({ kind: 'stock', symbol: 'RELIANCE' }, []), groupsOn });
+    expect(stock.indicators.vwap.at(-1)).toBeGreaterThan(0);
+    expect(stock.rules.volume.ok).toBe(true);
+    expect(computeIndicators(cs, { index: false, intraday: false }).vwap).toBeNull();
+  });
+  it('the underlying view of a NIFTY option is an index series too (the canvas drew volume there)', () => {
+    const v = resolveView({ kind: 'trade', id: 'P1' }, [OPT], 'underlying');
+    expect(v.chartSymbol).toBe('NIFTY');
+    expect(v.indexSeries).toBe(true);
+    const d = deriveChart({ payload: payloadOf(cs, { is_index: false }), timeframe: '5minute', nowSec: sec('11:47:00'), config, view: v, groupsOn });
+    expect(d.indicators.vwap).toBeNull();
+    expect(d.rules.volume.ok).toBe(false);
+  });
+  it('the forming candle is not drawn and no indicator uses it; the legend says so', () => {
+    const wild = [...cs.slice(0, -1), { ...cs.at(-1), close: 1e6, high: 1e6 }];   // 11:40 candle, forming at 11:43
+    const d = deriveChart({ payload: payloadOf(wild), timeframe: '5minute', nowSec: sec('11:43:00'), config, view: resolveView({ kind: 'stock', symbol: 'RELIANCE' }, []), groupsOn });
+    expect(d.forming.time).toBe(sec('11:40:00'));
+    expect(d.closed).toHaveLength(wild.length - 1);
+    expect(d.indicators.count).toBe(wild.length - 1);
+    const closes = wild.slice(0, -1).map(c => c.close);
+    expect(d.indicators.ema9.at(-1)).toBeCloseTo(ema(closes, 9).at(-1), 8);
+    expect(Math.max(...d.indicators.ema9.filter(v => v !== null))).toBeLessThan(1000);
+    expect(d.legend).toMatch(/last closed 11:40 · 11:40–11:45 forming, not drawn · 29 candles · 09:15–11:40 IST/);
+    const done = deriveChart({ payload: payloadOf(wild), timeframe: '5minute', nowSec: sec('11:46:00'), config, view: resolveView({ kind: 'stock', symbol: 'RELIANCE' }, []), groupsOn });
+    expect(done.forming).toBeNull();
+    expect(done.closed).toHaveLength(wild.length);
+  });
+});
+
+describe('the closing-auction freeze (schedule era NSE-CAS-2026-08)', () => {
+  const cs = candles5m('15:25:00');
+  it('shades 15:15 to now on a CAS stock and on an index; 15:15+ candles are frozen; FROZEN, not STALE', () => {
+    for (const view of [resolveView({ kind: 'stock', symbol: 'RELIANCE' }, []), resolveView({ kind: 'index', symbol: 'NIFTY' }, [])]) {
+      const now = sec('15:27:30');
+      const d = deriveChart({ payload: payloadOf(cs), timeframe: '5minute', nowSec: now, receivedSec: now - 400, config, view, groupsOn });
+      expect(d.zones).toHaveLength(1);
+      expect(d.zones[0]).toMatchObject({ start: sec('15:15:00'), end: now, endsAtNow: true, officialKnown: false, startText: '15:15', endText: '15:35' });
+      expect(d.closed.filter(c => inFreeze(c, d.zones)).map(c => c.time)).toEqual([sec('15:15:00'), sec('15:20:00')]);   // 15:25 has no candle yet
+      expect(d.age.tone).toBe('FROZEN');
+      const html = text(renderToStaticMarkup(<ChartV2View {...viewProps(d, view)} />));
+      expect(html).toMatch(/FROZEN 15:15–now \(closing auction/);
+    }
+  });
+  it('after 15:35 marks the official close apart from the last continuous price', () => {
+    const view = resolveView({ kind: 'stock', symbol: 'RELIANCE' }, []);
+    const d = deriveChart({ payload: payloadOf(candles5m('15:30:00')), timeframe: '5minute', nowSec: sec('15:41:00'), config, view, groupsOn });
+    expect(d.zones[0]).toMatchObject({ officialKnown: true, end: sec('15:35:00') });
+    const titles = d.lines.map(l => l.title);
+    expect(titles.some(t => t.startsWith('LAST CONTINUOUS 15:15'))).toBe(true);
+    expect(titles.some(t => t.startsWith('OFFICIAL CLOSE 15:35'))).toBe(true);
+    expect(text(renderToStaticMarkup(<ChartV2View {...viewProps(d, view)} />))).toMatch(/official close 15:35 · last continuous 15:15/);
+  });
+  it('option premium keeps trading (no zone) but says the underlying cannot be checked; no zone before the CAS era', () => {
+    const prem = deriveChart({ payload: payloadOf(cs), timeframe: '5minute', nowSec: sec('15:22:00'), config, view: resolveView({ kind: 'trade', id: 'P1' }, [OPT], 'premium'), groupsOn });
+    expect(prem.zones).toEqual([]);
+    expect(prem.underlyingNote).toBe('Underlying frozen: trigger/invalidation not checkable 15:15–15:35.');
+    const old = '2026-07-01';
+    const pre = deriveChart({ payload: payloadOf(candles5m('15:25:00', { day: old })), timeframe: '5minute', nowSec: sec('15:27:00', old), config, view: resolveView({ kind: 'stock', symbol: 'RELIANCE' }, []), groupsOn });
+    expect(pre.zones).toEqual([]);
+  });
+  it('the last-price age counts up and turns STALE at quote_stale_seconds (120 from ideas.yaml)', () => {
+    expect(config.staleSeconds).toBe(120);
+    expect(ageState(sec('11:00:00'), sec('11:01:59'), 120).tone).toBe('LIVE');
+    expect(ageState(sec('11:00:00'), sec('11:02:00'), 120)).toMatchObject({ tone: 'STALE', secs: 120 });
+    expect(ageState(sec('11:00:00'), sec('11:02:00'), 120, { frozen: true }).tone).toBe('FROZEN');
+  });
+});
+
+describe('timeframes: the code matrix, the disabled reason as visible text', () => {
+  it('uses RANGE_TIMEFRAMES and labels 1W as built from daily', () => {
+    const one = timeframeButtons('1D');
+    expect(one.filter(t => t.ok).map(t => t.id)).toEqual(['minute', '5minute', '15minute', '60minute']);
+    expect(one.find(t => t.id === 'week').label).toBe('1W (built from daily)');
+    expect(timeframeButtons('MAX').filter(t => t.ok).map(t => t.id)).toEqual(['day', 'week']);
+  });
+  it('renders aria-disabled buttons with a visible reason (not only a title)', () => {
+    const view = resolveView({ kind: 'index', symbol: 'NIFTY' }, []);
+    const d = deriveChart({ payload: payloadOf(candles5m('11:45:00'), { is_index: true }), timeframe: '5minute', nowSec: sec('11:47:00'), config, view, groupsOn });
+    const html = renderToStaticMarkup(<ChartV2View {...viewProps(d, view)} />);
+    expect(html).toMatch(/aria-disabled="true" aria-describedby="tf-why-day"/);
+    expect(html).not.toMatch(/<button[^>]*disabled=""/);
+    expect(text(html)).toMatch(/1D not offered for 1D: a 1D range is a single day candle; offered for 5D, 1M, 3M, 6M, 1Y, 5Y, MAX\./);
+    expect(text(html)).toMatch(/3m, 10m and 30m candles exist in Kite but are not offered here/);
+  });
+});
+
+describe('honest empty states', () => {
+  it('a holiday names the next session from market_calendar.json and never says reconnect', () => {
+    const view = resolveView({ kind: 'index', symbol: 'NIFTY' }, []);
+    const d = deriveChart({ payload: payloadOf([]), timeframe: '5minute', nowSec: sec('11:00:00', '2026-10-02'), config, view, groupsOn });
+    expect(d.empty.kind).toBe('holiday');
+    expect(d.empty.text).toBe('No candles: Fri 02 Oct is an NSE trading holiday. Next session Mon 05 Oct.');
+    expect(d.empty.text).not.toMatch(/reconnect/i);
+    const wk = deriveChart({ payload: payloadOf([]), timeframe: '5minute', nowSec: sec('11:00:00', '2026-10-10'), config, view, groupsOn });
+    expect(wk.empty.text).toMatch(/weekend.*Next session Mon 12 Oct/);
+  });
+  it('"Reconnect Zerodha" only when Kite is the reason', () => {
+    expect(emptyState({ error: 'Zerodha session expired. Reconnect Kite in Settings.' })).toMatchObject({ kind: 'kite', reconnect: true });
+    expect(emptyState({ error: 'Zerodha is not connected. Connect Kite in Settings to load candles.' }).text).toMatch(/Reconnect Zerodha in Settings/);
+    expect(isKiteReason("No Kite instrument token for 'NIFTY26O1325200CE'.")).toBe(false);
+    expect(emptyState({ error: 'Zerodha rate limit hit; try again in a moment.' }).reconnect).toBe(false);
+    expect(emptyState({ error: '', count: 0, phase: { id: 'SESSION' }, symbol: 'TCS' }).text).not.toMatch(/reconnect/i);
+  });
+});
+
+describe('the ideas poll: 120 s, paused while hidden, refetch on visibilitychange', () => {
+  it('makes zero requests while hidden and one on becoming visible', async () => {
+    const listeners = {};
+    const doc = { hidden: false, addEventListener: (n, f) => { listeners[n] = f; }, removeEventListener: vi.fn() };
+    let tick = null, cleared = 0;
+    const setTimer = (fn, ms) => { expect(ms).toBe(120_000); tick = fn; return 1; };
+    const clearTimer = () => { cleared += 1; tick = null; };
+    const fetcher = vi.fn(async () => ({ ideas: [{ id: 'I1' }] }));
+    const got = [];
+    const stop = startIdeasPoll(v => got.push(v), { doc, fetcher, base: '/o', setTimer, clearTimer });
+    expect(fetcher).toHaveBeenCalledTimes(1);
+    expect(fetcher.mock.calls[0][0]).toBe('/o/api/orchestrator/ideas?mode=live&limit=300');
+    tick();
+    expect(fetcher).toHaveBeenCalledTimes(2);
+    doc.hidden = true; listeners.visibilitychange();
+    expect(cleared).toBe(1);
+    expect(tick).toBeNull();
+    expect(fetcher).toHaveBeenCalledTimes(2);
+    doc.hidden = false; listeners.visibilitychange();
+    expect(fetcher).toHaveBeenCalledTimes(3);
+    expect(typeof tick).toBe('function');
+    stop();
+    await Promise.resolve();
+    expect(got[0]).toEqual([{ id: 'I1' }]);
+  });
+});
+
+describe('my trade lines from fills (FILLS_FIFO_V1), read-only', () => {
+  it('marks every fill (partial fills and the exit) with side, quantity and Kite time; labels open average and first entry', () => {
+    const fills = fillsForTrade(JOURNAL.items, OPT);
+    expect(fills.map(f => f.trade_id)).toEqual(['t1', 't2', 't3', 't4']);   // the other contract is left out
+    const cs = candles5m('11:50:00', { base: 115 });
+    const markers = fillMarkers(fills, cs, OPT);
+    expect(markers.map(m => m.text)).toEqual(['BUY 40 @ 118.20 11:12:04', 'BUY 25 @ 118.25 11:12:06', 'BUY 130 @ 119.00 11:31:40', 'exit SELL 65 @ 125.40 11:40:10']);
+    expect(markers[0]).toMatchObject({ time: sec('11:10:00'), position: 'atPriceMiddle', price: 118.2, shape: 'arrowUp' });
+    const { lines, notes } = tradeLines(OPT, fills);
+    const titles = lines.map(l => l.title);
+    expect(titles).toEqual(['MY OPEN AVG 118.60 (3 fills)', 'MY FIRST ENTRY 118.20', 'MY STOP AT ENTRY 108.00', 'MY STOP NOW 112.00', 'MY T1 131.60', 'MY T2 140.00']);
+    expect(notes).toEqual([]);
+    expect(lines.every(l => l.color !== '#f59e0b')).toBe(true);   // never the PDH/PDL amber
+  });
+  it('says what is missing instead of inventing it; carried legs say "carried · price derived"', () => {
+    const bare = { ...OPT, levels: { status: 'UNAVAILABLE' }, avg_price: null, opened_at_basis: 'CARRIED_FROM_EARLIER_SESSION' };
+    const { lines, notes } = tradeLines(bare, [], { journalOk: true });
+    expect(lines.map(l => l.title)).toEqual(['MY FIRST ENTRY 118.20 · carried · price derived']);
+    expect(notes).toContain('No stop recorded at entry in the Tracker data: not drawn.');
+    expect(notes.some(n => n.startsWith('Open average unknown'))).toBe(true);
+    const carried = tradeLines({ ...OPT, opened_at_basis: 'CARRIED_FROM_EARLIER_SESSION' }, [], { journalOk: false });
+    expect(carried.lines[0].title).toBe('MY OPEN AVG 118.60 (fill count unavailable) · carried · price derived');
+    const und = tradeLines(OPT, [], { basis: 'underlying' });
+    expect(und.lines.map(l => l.title)).toEqual(['MY INVALIDATION 25,110.00 (underlying points)']);
+  });
+  it('draws them through deriveChart with "fills as of hh:mm" and markers', () => {
+    const view = resolveView({ kind: 'trade', id: 'P1' }, [OPT], 'premium');
+    const d = deriveChart({ payload: payloadOf(candles5m('11:45:00', { base: 115 })), timeframe: '5minute', nowSec: sec('11:47:00'), config, view, journal: JOURNAL, groupsOn });
+    expect(d.fillsAsOf).toBe('fills as of 11:44');
+    expect(d.markers).toHaveLength(4);
+    expect(d.lines.filter(l => l.group === 'mine')).toHaveLength(6);
+    const off = deriveChart({ payload: payloadOf(candles5m('11:45:00')), timeframe: '5minute', nowSec: sec('11:47:00'), config, view, journal: JOURNAL, groupsOn: { ...groupsOn, mine: false } });
+    expect(off.lines.filter(l => l.group === 'mine')).toHaveLength(0);
+  });
+});
+
+describe('text alternative', () => {
+  it('arrow keys step one candle; the aria label carries level prices', () => {
+    expect(stepCrosshairIndex(null, 'ArrowLeft', 10)).toBe(9);
+    expect(stepCrosshairIndex(9, 'ArrowLeft', 10)).toBe(8);
+    expect(stepCrosshairIndex(9, 'ArrowRight', 10)).toBe(9);
+    expect(stepCrosshairIndex(3, 'Home', 10)).toBe(0);
+    expect(stepCrosshairIndex(3, 'x', 10)).toBeNull();
+    const view = resolveView({ kind: 'stock', symbol: 'RELIANCE' }, []);
+    const d = deriveChart({ payload: payloadOf(candles5m('11:45:00'), { levels: { pdh: 1412.5, pdl: 1390 } }), timeframe: '5minute', nowSec: sec('11:47:00'), config, view, groupsOn });
+    const html = renderToStaticMarkup(<ChartV2View {...viewProps(d, view, { showTable: true })} />);
+    expect(text(html)).toMatch(/Levels and last 20 candles/);
+    expect(text(html)).toMatch(/Last 20 closed candles/);
+    expect(text(html)).toMatch(/PDH 1,412\.5/);
+    expect(chartAriaLabel('RELIANCE', '5minute', d.lines)).toMatch(/Levels: PDH 1,412\.5; PDL 1,390./);
+  });
+});

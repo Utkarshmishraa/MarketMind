@@ -5,6 +5,8 @@ import { usePathname } from 'next/navigation';
 import {useCallback, useEffect, useRef, useState} from 'react';
 import CardGuide from './CardGuide';
 import HeaderStatus from './HeaderStatus';
+import ShellV2 from './shell-v2/ShellV2';
+import {useShellMode} from './shell-v2/switch';
 
 import { AIAD_URL } from '@/lib/aiad';
 
@@ -80,8 +82,9 @@ function NavLink({item, active, className, onNavigate}) {
   );
 }
 
-export default function AppShell({ children }) {
+export default function AppShell({ children, initialShell = null }) {
   const pathname = usePathname();
+  const shellMode = useShellMode(initialShell);   // T-394: ?shell=v2 (remembered as mia.shell); 'v1' until mounted
   const [local,setLocal]=useState(null);   // null until known: no Log out flash on this PC
   const [menuOpen, setMenuOpen] = useState(false);   // phone / narrow hamburger
   const [moreOpen, setMoreOpen] = useState(false);   // "More" dropdown on wide screens
@@ -123,6 +126,9 @@ export default function AppShell({ children }) {
     await fetch('/api/web-access/logout', { method: 'POST', cache: 'no-store' }).catch(() => null);
     window.location.replace('/login');
   };
+  if (shellMode === 'v2') {
+    return <ShellV2 pathname={pathname} local={local} density={density} onDensity={chooseDensity} onLogout={logout}>{children}</ShellV2>;
+  }
   const more = visible(MORE_ITEMS, local);
   const moreActive = more.some((item) => !item.external && pathname === item.href);
   const closeMenus = () => { setMenuOpen(false); setMoreOpen(false); };

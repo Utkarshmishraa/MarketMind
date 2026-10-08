@@ -1,0 +1,119 @@
+/* T-394 App shell v2. Colours from docs/designs/design-system/tokens.json v1.1 (T-393; dark default, light complete),
+   prefixed --sh- so they never leak into the pages. Targets: strip buttons >= 24 px, phone targets >= 44 px. */
+.root {
+  --sh-bg: #0e1116; --sh-s1: #151a21; --sh-s2: #1b212a; --sh-s3: #232a35; --sh-line: #2b3340; --sh-line2: #3a4352;
+  --sh-tx: #e7eaef; --sh-mu: #a9b2bf; --sh-dim: #8f99a8; --sh-focus: #f6f0a0; --sh-pri: #1f4f7a; --sh-priL: #2f6da3;
+  --sh-crit: #ff8a80; --sh-critBg: #3b1c1e; --sh-critL: #7a3236; --sh-act: #f2b544; --sh-actBg: #33290f; --sh-actL: #5f4a1e;
+  --sh-dec: #86c5ff; --sh-decBg: #142738; --sh-decL: #2d4f70; --sh-info: #9aa9bd; --sh-infoBg: #1e2530;
+  --sh-ok: #7fd8b4; --sh-okBg: #13302a; --sh-learn: #bfe9d8; --sh-learnBg: #132620; --sh-learnL: #23463b;
+}
+:global([data-theme='light']) .root {
+  --sh-bg: #f6f7f9; --sh-s1: #ffffff; --sh-s2: #f0f2f5; --sh-s3: #e6e9ee; --sh-line: #d5dae1; --sh-line2: #b8c0cb;
+  --sh-tx: #161b22; --sh-mu: #4a5462; --sh-dim: #5f6977; --sh-focus: #1f5f99; --sh-pri: #1f5f99; --sh-priL: #174a78;
+  --sh-crit: #b3261e; --sh-critBg: #fde8e6; --sh-critL: #e6a29c; --sh-act: #8a5a00; --sh-actBg: #fdf1d8; --sh-actL: #e3c27a;
+  --sh-dec: #1f5f99; --sh-decBg: #e3effa; --sh-decL: #9cc3e6; --sh-info: #4c5b70; --sh-infoBg: #eef1f5;
+  --sh-ok: #1d6b4f; --sh-okBg: #e0f3ea; --sh-learn: #17543f; --sh-learnBg: #e4f4ec; --sh-learnL: #a8d8c2;
+}
+
+.root a:focus-visible, .root button:focus-visible, .content:focus-visible { outline: 2px solid var(--sh-focus); outline-offset: 2px; }
+
+/* Skip link: the first focusable element; visible only when focused. */
+.skip { position: absolute; left: 8px; top: -60px; z-index: 200; padding: 10px 14px; border-radius: 6px; background: var(--sh-pri);
+  color: #fff; font-weight: 600; text-decoration: none; }
+.skip:focus { top: 8px; }
+
+.bar { position: relative; z-index: 60; flex-shrink: 0; background: var(--sh-s1); border-bottom: 1px solid var(--sh-line); color: var(--sh-tx); }
+.row { display: flex; align-items: center; gap: 10px; min-height: 48px; padding: 4px 16px; }
+.brand { flex-shrink: 0; font-size: 17px; font-weight: 700; letter-spacing: .2px; color: var(--sh-tx); text-decoration: none; margin-right: 6px; }
+.nav { display: flex; align-items: center; flex: 1 1 auto; min-width: 0; flex-wrap: wrap; row-gap: 2px; }
+.group { display: flex; align-items: center; gap: 2px; padding: 0 8px; }
+.group + .group, .more { border-left: 1px solid var(--sh-line); }
+.groupLabel { font-size: 11px; letter-spacing: .06em; text-transform: uppercase; color: var(--sh-dim); margin-right: 4px; }
+.link { display: inline-flex; align-items: center; gap: 4px; min-height: 34px; padding: 5px 9px; border: 1px solid transparent; border-radius: 6px;
+  background: transparent; color: var(--sh-mu); font: inherit; font-size: 13.5px; text-decoration: none; white-space: nowrap; cursor: pointer; }
+.link:hover { background: var(--sh-s2); color: var(--sh-tx); }
+.active, .active:hover { color: var(--sh-tx); background: var(--sh-s3); border-color: var(--sh-line2); box-shadow: inset 0 -2px 0 var(--sh-tx); font-weight: 650; }
+.more { position: relative; padding: 0 8px; }
+.morePanel { position: absolute; top: calc(100% + 6px); left: 0; z-index: 70; display: grid; grid-template-columns: repeat(3, minmax(170px, auto)); gap: 4px 16px;
+  padding: 10px 12px; background: var(--sh-s1); border: 1px solid var(--sh-line2); border-radius: 8px; box-shadow: 0 10px 30px rgba(0, 0, 0, .35); }
+.moreSection { min-width: 0; }
+.moreHead { margin: 0 0 4px; font-size: 11px; font-weight: 600; letter-spacing: .06em; text-transform: uppercase; color: var(--sh-dim); }
+.moreItems { list-style: none; margin: 0; padding: 0; display: grid; gap: 2px; }
+.moreLink { display: inline-flex; align-items: center; min-height: 32px; padding: 4px 8px; border-radius: 6px; color: var(--sh-tx); text-decoration: none; font-size: 13.5px; }
+.moreLink:hover { background: var(--sh-s2); }
+
+/* Status strip */
+.strip { display: flex; flex-direction: column; gap: 4px; padding: 6px 16px 7px; border-top: 1px solid var(--sh-line); background: var(--sh-s1); }
+.stripLine { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; min-width: 0; }
+.page { font-size: 14px; font-weight: 650; color: var(--sh-tx); margin-right: 4px; }
+.pill { display: inline-flex; align-items: center; min-height: 24px; padding: 2px 10px; border: 1px solid var(--sh-line2); border-radius: 999px;
+  font-size: 12px; color: var(--sh-mu); background: var(--sh-s2); white-space: nowrap; max-width: 100%; overflow-wrap: anywhere; }
+.pill[data-tone='ok'] { color: var(--sh-ok); background: var(--sh-okBg); }
+.pill[data-tone='action'] { color: var(--sh-act); background: var(--sh-actBg); border-color: var(--sh-actL); }
+.pill[data-tone='critical'] { color: var(--sh-crit); background: var(--sh-critBg); border-color: var(--sh-critL); font-weight: 600; }
+.pill[data-tone='decide'] { color: var(--sh-dec); background: var(--sh-decBg); border-color: var(--sh-decL); }
+.pill[data-tone='info'] { color: var(--sh-info); background: var(--sh-infoBg); }
+.why { min-height: 24px; min-width: 24px; padding: 0 8px; border: 1px dashed var(--sh-line2); border-radius: 999px; background: transparent;
+  color: var(--sh-mu); font: inherit; font-size: 11px; cursor: pointer; }
+.why:hover, .why[aria-expanded='true'] { color: var(--sh-tx); border-style: solid; }
+.clock { margin-left: auto; font-family: 'IBM Plex Mono', ui-monospace, monospace; font-variant-numeric: tabular-nums; font-size: 13px; color: var(--sh-tx); white-space: nowrap; }
+.dim { color: var(--sh-dim); font-weight: 400; }
+.grow { flex: 1 1 auto; }
+.controls { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+/* Controls look like buttons (solid border, raised fill), status pills do not (review should-fix). */
+.btn { display: inline-flex; align-items: center; gap: 5px; min-height: 28px; padding: 3px 11px; border: 1px solid var(--sh-line2); border-radius: 6px;
+  background: var(--sh-s3); color: var(--sh-tx); font: inherit; font-size: 12.5px; cursor: pointer; box-shadow: 0 1px 0 rgba(0, 0, 0, .25); }
+.btn:hover { border-color: var(--sh-priL); }
+.btn:disabled { opacity: .7; cursor: progress; }
+.btn[aria-pressed='true'] { background: var(--sh-learnBg); border-color: var(--sh-learnL); color: var(--sh-learn); }
+.seg { display: inline-flex; border: 1px solid var(--sh-line2); border-radius: 6px; overflow: hidden; }
+.seg button { min-height: 28px; padding: 3px 10px; border: 0; background: var(--sh-s2); color: var(--sh-mu); font: inherit; font-size: 12.5px; cursor: pointer; }
+.seg button[aria-pressed='true'] { background: var(--sh-s3); color: var(--sh-tx); font-weight: 600; }
+.whyText { margin: 2px 0 0; padding: 7px 10px; font-size: 12.5px; color: var(--sh-tx); background: var(--sh-decBg); border: 1px solid var(--sh-decL); border-radius: 6px; max-width: 1100px; }
+.learn, .tour { margin: 2px 0 0; padding: 7px 10px 7px 26px; font-size: 12.5px; border-radius: 6px; max-width: 1100px; display: grid; gap: 3px; }
+.learn { color: var(--sh-learn); background: var(--sh-learnBg); border: 1px solid var(--sh-learnL); }
+.tour { color: var(--sh-tx); background: var(--sh-decBg); border: 1px solid var(--sh-decL); }
+
+/* Page name rule (inside v2 only): the strip names the page, so a page's own visible h1 is kept for screen readers only. */
+.hideTitle :global(main h1) { position: absolute !important; width: 1px; height: 1px; margin: -1px; padding: 0; overflow: hidden;
+  clip: rect(0 0 0 0); white-space: nowrap; border: 0; }
+
+.help { position: fixed; right: 16px; top: 110px; z-index: 120; width: min(340px, calc(100vw - 32px)); padding: 12px 14px; display: grid; gap: 8px;
+  background: var(--sh-s1); color: var(--sh-tx); border: 1px solid var(--sh-line2); border-radius: 8px; box-shadow: 0 10px 30px rgba(0, 0, 0, .4); }
+.help dl { margin: 0; display: grid; gap: 4px; }
+.help dl div { display: flex; gap: 10px; }
+.help dt { min-width: 48px; }
+.help dd { margin: 0; color: var(--sh-mu); }
+.help kbd { font-family: 'IBM Plex Mono', ui-monospace, monospace; font-size: 12px; padding: 1px 5px; border: 1px solid var(--sh-line2); border-radius: 4px; }
+
+.phoneBar, .sheet { display: none; }
+
+/* Phone (T-394.7): below 780 px the bar becomes a bottom bar; the strip folds into two lines; no horizontal scroll. */
+@media (max-width: 779px) {
+  .nav { display: none; }
+  .row { min-height: 44px; padding: 2px 12px; }
+  .row .btn { min-height: 44px; margin-left: auto; }
+  .strip { padding: 6px 12px; }
+  .pill { white-space: normal; }
+  /* The strip folds into two lines: page name, phase and clock; then Kite, mode, read-only. "why?" and the controls
+     move into the More sheet (Learn, Refresh, density) so the strip stays short. */
+  .strip .why, .strip .controls, .strip .grow { display: none; }
+  /* Phone targets >= 44 px; !important because globals.css sets min-height 36px on every comfort-density button. */
+  .root .btn, .root .seg button, .root .sheetClose, .root .sheetLink, .root .phoneLink { min-height: 44px !important; min-width: 44px; }
+  .moreItems li { display: flex; align-items: center; gap: 6px; }
+  .moreItems li > a { flex: 1 1 auto; }
+  .sheetControls { display: flex; flex-wrap: wrap; gap: 8px; }
+  .content { padding-bottom: 76px !important; }
+  .phoneBar { display: grid; grid-template-columns: repeat(4, 1fr); position: fixed; left: 0; right: 0; bottom: 0; z-index: 90;
+    background: var(--sh-s1); border-top: 1px solid var(--sh-line2); padding-bottom: env(safe-area-inset-bottom); }
+  .phoneLink { display: flex; align-items: center; justify-content: center; min-height: 56px; border: 0; background: transparent; color: var(--sh-mu);
+    font: inherit; font-size: 14px; text-decoration: none; cursor: pointer; }
+  .phoneLink.active { color: var(--sh-tx); box-shadow: inset 0 3px 0 var(--sh-tx); background: var(--sh-s2); }
+  .sheet { display: grid; gap: 10px; position: fixed; left: 0; right: 0; bottom: 56px; z-index: 95; max-height: calc(100dvh - 120px); overflow-y: auto;
+    padding: 12px 16px 16px; background: var(--sh-s1); color: var(--sh-tx); border-top: 1px solid var(--sh-line2); border-radius: 12px 12px 0 0;
+    box-shadow: 0 -10px 30px rgba(0, 0, 0, .4); }
+  .sheetHead { display: flex; align-items: center; justify-content: space-between; }
+  .sheetClose, .sheetLink { display: flex; align-items: center; min-height: 44px; padding: 0 12px; border: 1px solid var(--sh-line); border-radius: 8px;
+    background: var(--sh-s2); color: var(--sh-tx); font: inherit; text-decoration: none; cursor: pointer; }
+  .moreItems { gap: 6px; }
+}

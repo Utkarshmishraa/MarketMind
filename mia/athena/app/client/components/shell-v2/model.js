@@ -1,0 +1,197 @@
+// T-394.2 status strip model (pure; unit-tested). Everything the strip prints comes from:
+//   - the Orchestrator's session mode (GET /api/orchestrator/session/mode, the exchange calendar) -- preferred;
+//   - mia/config read by this server (GET /api/shell/context: session_schedule.yaml, market_calendar.json, risk.yaml,
+//     ideas.yaml) -- to print the boundaries and to split phases the server reports as one (auction vs after-auction,
+//     early vs overnight);
+//   - the browser clock -- for the countdown and the IST clock only.
+// The review's must-fix 1 phase model: EARLY · PRE-OPEN · OPENING (quiet) · IN SESSION · [LAST HOUR] · AUCTION ·
+// AFTER AUCTION · CLOSED · HOLIDAY · UNVERIFIED. A failure reads UNVERIFIED, never "open".
+import {buildControls} from '@/lib/session-controls';
+import {providerLabel} from '@/lib/data-sources';
+import {ageSeconds, ageText} from '../dashboard-v2/model';
+import {dayLabel, hm, hmText, istNow, nearestSession, phaseAt} from '../dashboard-v2/schedule';
+import {KITE_TOKEN} from '../session-v2/model';
+
+export {KITE_TOKEN};
+
+export const SHELL_PHASES = Object.freeze(['EARLY', 'PREOPEN', 'OPENING', 'SESSION', 'LASTHOUR', 'AUCTION', 'POSTAUCTION',
+  'CLOSED', 'HOLIDAY', 'UNVERIFIED']);
+
+const TONE = {EARLY: 'decide', PREOPEN: 'decide', OPENING: 'action', SESSION: 'ok', LASTHOUR: 'action', AUCTION: 'action',
+  POSTAUCTION: 'action', CLOSED: 'info', HOLIDAY: 'info', UNVERIFIED: 'critical'};
+
+const KITE_EXPIRY_MIN = hm(KITE_TOKEN.expiresAt);
+
+function localPhase(config, now) {
+  if (!config || !config.schedule) return null;
+  try { return phaseAt({schedule: config.schedule, calendar: config.calendar, rules: config.rules || {}}, now); } catch { return null; }
+}
+
+function nextSession(config, iso) {
+  if (!config?.schedule || !config?.calendar || !iso) return null;
+  try { return nearestSession(config.schedule, config.calendar, iso, 1); } catch { return null; }
+}
+
+/** LAST HOUR only when config names where it starts (rules.lastHourStart "HH:MM"); otherwise it is not shown. */
+const lastHourStart = (config) => hm(config?.rules?.lastHourStart);
+
+/**
+ * The shell phase. `server` = the session-mode body (null when unreachable), `config` = /api/shell/context body (null
+ * when unreadable), `now` = epoch ms. Returns {id, label, tone, reason, times, date, next}.
+ */
+export function shellPhase({server, config, now}) {
+  const local = localPhase(config, now);
+  const t = local?.times || {};
+  const clock = istNow(now);
+  const date = clock?.date || null;
+  const minutes = clock?.minutes ?? null;
+  const out = (id, extra = {}) => ({id, tone: TONE[id], times: t, date, ...extra, label: phaseText(id, {...extra, t, date, minutes, config})});
+
+  if (!server || typeof server.mode !== 'string') {
+    return out('UNVERIFIED', {reason: 'the exchange calendar (Orchestrator session mode) could not be read'});
+  }
+  if (server.mode === 'UNKNOWN' || server.calendar_verified === false) {
+    return out('UNVERIFIED', {reason: server.label || 'the exchange calendar is not verified for today'});
+  }
+  if (server.mode === 'HOLIDAY') return out('HOLIDAY', {next: nextSession(config, date)});
+  if (server.trading_day === false) return out('CLOSED', {weekend: true, next: nextSession(config, date)});
+  // A trading day according to the server. If mia/config says holiday or weekend, the two calendars disagree: unverified.
+  if (local && (local.id === 'HOLIDAY' || local.id === 'WEEKEND')) {
+    return out('UNVERIFIED', {reason: `the Orchestrator calendar says trading day, mia/config says ${local.id.toLowerCase()}`});
+  }
+  const session = String(server.session || '');
+  if (session === 'PRE_MARKET') return out('PREOPEN');
+  if (session === 'OPENING') return out('OPENING');
+  if (session === 'ACTIVE' || session === 'LATE_SESSION' || session === 'CLOSING') {
+    const lh = lastHourStart(config);
+    return out(lh !== null && minutes !== null && minutes >= lh ? 'LASTHOUR' : 'SESSION');
+  }
+  if (session === 'CLOSING_AUCTION') return out(local?.id === 'POSTAUCTION' ? 'POSTAUCTION' : 'AUCTION');
+  if (session === 'POST_MARKET') return out('CLOSED', {afterClose: true, next: nextSession(config, date)});
+  // Before the open (server PRE_OPEN from its own pre-open hour, or CLOSED overnight).
+  const beforeOpen = server.mode === 'PRE_OPEN' || local?.id === 'EARLY' || local?.id === 'PREOPEN';
+  if (beforeOpen) {
+    if (minutes !== null && minutes >= KITE_EXPIRY_MIN) return out('EARLY');
+    return out('CLOSED', {overnight: true});
+  }
+  return out('CLOSED', {afterClose: local?.id === 'CLOSED', next: nextSession(config, date)});
+}
+
+function phaseText(id, {t = {}, date, minutes, next, weekend, overnight, afterClose, reason, config}) {
+  const at = (v) => hmText(v);
+  switch (id) {
+    case 'EARLY':
+      return `EARLY · Kite token expires ${KITE_TOKEN.expiresAt} · log in on the live PC after ${KITE_TOKEN.expiresAt}`
+        + (t.preopen ? ` · pre-open ${at(t.preopen[0])}` : '');
+    case 'PREOPEN':
+      return 'PRE-OPEN' + (t.foPreopen ? ` · F&O pre-open ${at(t.foPreopen[0])}–${at(t.foPreopen[1])}` : '')
+        + (t.open !== null && t.open !== undefined ? ` · opens ${at(t.open)}` : '');
+    case 'OPENING':
+      return 'OPENING (quiet)' + (t.openingEnd !== null && t.openingEnd !== undefined ? ` · no new entries until ${at(t.openingEnd)}` : '');
+    case 'SESSION':
+    case 'LASTHOUR': {
+      const head = id === 'LASTHOUR' ? `LAST HOUR from ${at(lastHourStart(config))}` : 'IN SESSION';
+      const parts = [head];
+      if (t.lastEntry !== null && t.lastEntry !== undefined) {
+        parts.push(minutes !== null && minutes >= t.lastEntry ? `entries closed ${at(t.lastEntry)}` : `entries to ${at(t.lastEntry)}`);
+      }
+      if (t.auction) parts.push(`auction ${at(t.auction[0])}`);
+      if (t.foCont) parts.push(`F&O to ${at(t.foCont[1])}`);
+      return parts.join(' · ');
+    }
+    case 'AUCTION':
+      return `AUCTION${t.auction ? ` ${at(t.auction[0])}–${at(t.auction[1])}` : ''} · cash and index frozen`
+        + (t.foCont ? ` · options trade to ${at(t.foCont[1])}` : ' · options still trade');
+    case 'POSTAUCTION':
+      return `AFTER AUCTION · index close known${t.foCont ? ` · F&O to ${at(t.foCont[1])}` : ''}`;
+    case 'HOLIDAY':
+      return `HOLIDAY · next session ${next ? dayLabel(next) : 'UNAVAILABLE (calendar)'}`;
+    case 'CLOSED':
+      if (overnight) return `CLOSED · session today ${dayLabel(date)}${t.preopen ? ` · pre-open ${at(t.preopen[0])}` : ''}`;
+      if (weekend) return `CLOSED · weekend · next session ${next ? dayLabel(next) : 'UNAVAILABLE (calendar)'}`;
+      return `CLOSED${afterClose ? ` · session of ${dayLabel(date)} over` : ''} · next session ${next ? dayLabel(next) : 'UNAVAILABLE (calendar)'}`;
+    default:
+      return `UNVERIFIED · no new alerts${reason ? ` · ${reason}` : ''}`;
+  }
+}
+
+/**
+ * Countdown to the server's next boundary: the server's opens_in/closes_in seconds less the time since it was read.
+ * The browser clock is used here only. null when the server gave no boundary.
+ */
+export function countdown(server, serverAt, now) {
+  if (!server || !Number.isFinite(serverAt)) return null;
+  const elapsed = Math.max(0, Math.floor((now - serverAt) / 1000));
+  const pick = (v) => (Number.isFinite(v) ? Math.max(0, v - elapsed) : null);
+  const opens = pick(server.opens_in_seconds);
+  if (opens !== null) return {kind: 'opens', seconds: opens, text: `opens in ${ageText(opens)}`};
+  const closes = pick(server.closes_in_seconds);
+  if (closes !== null) return {kind: 'closes', seconds: closes, text: `${server.session === 'CLOSING_AUCTION' ? 'F&O closes' : 'continuous session ends'} in ${ageText(closes)}`};
+  return null;
+}
+
+const AFTER = new Set(['CLOSED', 'HOLIDAY', 'EARLY', 'PREOPEN']);
+
+/** The oldest of a list of ISO stamps (the strip shows the oldest index quote: a newest one would hide a stale one). */
+export function oldestStamp(stamps) {
+  let best = null, bestT = Infinity;
+  for (const s of stamps || []) { const t = Date.parse(s); if (Number.isFinite(t) && t < bestT) { best = s; bestT = t; } }
+  return best;
+}
+
+/**
+ * The Kite pill. `kite` = {connected, hasCredentials, tokenExpired, tokenUnverified} (undefined while checking, null
+ * when unreadable); `machine` = 'live' | 'dev' | null; `stamps` = index quote timestamps.
+ */
+export function kiteView({kite, machine, phase, stamps, staleSeconds, now}) {
+  if (machine === 'dev') return {text: 'dev PC · never logs in to Kite', tone: 'info', kind: 'dev'};
+  if (kite === undefined) return {text: 'Kite …', tone: 'info', kind: 'checking'};
+  if (kite === null) return {text: 'Kite ? (status unreadable)', tone: 'action', kind: 'unknown'};
+  if (kite.connected) {
+    const oldest = oldestStamp(stamps);
+    const age = oldest ? ageSeconds(oldest, now) : null;
+    const pid = phase?.id;
+    if (age === null) return {text: 'Kite logged in · quote age UNAVAILABLE', tone: 'info', kind: 'ok'};
+    if (pid === 'AUCTION') return {text: 'Kite logged in · quotes frozen (auction)', tone: 'info', kind: 'frozen', age};
+    if (AFTER.has(pid)) {
+      const when = pid === 'EARLY' || pid === 'PREOPEN' ? 'before the open' : 'market closed';
+      return {text: `Kite logged in · last quotes ${ageText(age)} old (${when})`, tone: 'info', kind: 'closed', age};
+    }
+    const limit = Number.isFinite(staleSeconds) && staleSeconds > 0 ? staleSeconds : null;
+    if (limit === null) return {text: `Kite logged in · quotes ${ageText(age)} · stale limit UNAVAILABLE`, tone: 'action', kind: 'stale', age};
+    if (age > limit) return {text: `Kite logged in · quotes ${ageText(age)} · STALE (over ${limit} s)`, tone: 'action', kind: 'stale', age};
+    return {text: `Kite logged in · quotes ${ageText(age)}`, tone: 'ok', kind: 'ok', age};
+  }
+  if (kite.tokenUnverified) return {text: 'Kite unverified (Kite unreachable)', tone: 'action', kind: 'unverified'};
+  if (kite.tokenExpired) {
+    const live = phase && !['CLOSED', 'HOLIDAY', 'UNVERIFIED'].includes(phase.id);
+    return {text: `Kite expired (token ends ${KITE_TOKEN.expiresAt}) · log in on the live PC`, tone: live ? 'critical' : 'action', kind: 'expired'};
+  }
+  return {text: 'Kite not logged in · log in on the live PC', tone: 'action', kind: 'none'};
+}
+
+/** The data-source pill, only while some family's source is not Kite (review must-fix 2). null when all Kite / unknown. */
+export function dataSourcePill(selection) {
+  const names = [...new Set(Object.values(selection && typeof selection === 'object' ? selection : {}).filter(Boolean))];
+  if (!names.length || names.every((n) => n === 'KITE')) return null;
+  const remote = names.some((n) => providerLabel(n).tone === 'remote');
+  const label = names.map((n) => `${providerLabel(n).tone === 'remote' ? 'REMOTE ' : ''}${providerLabel(n).short}`).join(' + ');
+  const detail = Object.entries(selection).map(([family, name]) => `${family.replace(/_/g, ' ')}: ${providerLabel(name).long}`).join(' · ');
+  return {text: `Data: ${label}`, detail, tone: remote ? 'action' : 'info'};
+}
+
+/** The mode pill from the Orchestrator settings overview (read-only). "no orders" is a fixed fact of the system. */
+export function modeView(overview) {
+  if (!overview) return {text: 'mode not reported · no orders', tone: 'action', mode: null, forwarding: 'unknown'};
+  const rows = buildControls({overview});
+  const tm = rows.find((r) => r.id === 'trading-mode');
+  const fwd = rows.find((r) => r.id === 'forwarding');
+  const mode = tm && tm.value && tm.value !== 'not reported' ? String(tm.value).toUpperCase() : null;
+  const forwarding = fwd?.state || 'unknown';
+  const fwdText = forwarding === 'off' ? 'OFF' : forwarding === 'on' ? 'ON' : '?';
+  const safe = mode === 'SHADOW' && forwarding === 'off';
+  return {text: `${mode || 'mode ?'} · forwarding ${fwdText} · no orders`, tone: safe ? 'info' : 'action', mode, forwarding};
+}
+
+/** The browser tab title: "Page · MarketMind". */
+export const tabTitle = (pageName) => (pageName ? `${pageName} · MarketMind` : 'MarketMind');

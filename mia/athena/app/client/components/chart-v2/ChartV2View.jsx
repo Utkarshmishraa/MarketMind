@@ -1,0 +1,273 @@
+// T-398 Live chart v2: the presentational layer (no effects, no network), so the server renderer and the tests can
+// render every state. The chart canvas itself is passed in as `chartSlot` by ChartV2.
+import { useState } from 'react';
+import styles from './ChartV2.module.css';
+import { RANGES, LEVEL_GROUPS, INDICATORS } from '@/lib/chart-history';
+import { phaseLabel, phaseTone, hmText } from '@/components/dashboard-v2/schedule';
+import {
+  contractLabel, fmtPrice, fmtQty, istHM, istHMS, lastCandlesRows, readoutText, timeframeButtons, timeframeLabel, TIMEFRAME_FOOTNOTE, MINE_STYLES,
+} from './model';
+import { whyTexts } from './teaching';
+
+export const MINE_GROUP = { id: 'mine', label: 'My trade (fills, stops, targets)' };
+const LINE_STYLE_CSS = ['solid', 'dotted', 'dashed', 'dashed', 'dotted'];
+const PANE_IDS = ['rsi14', 'atr14', 'adx14'];
+const AGE_TONE = { LIVE: 'ok', STALE: 'action', FROZEN: 'action', CLOSED: 'info', UNAVAILABLE: 'critical' };
+
+export function Why({ text, label }) {
+  const [open, setOpen] = useState(false);
+  return (
+    <span className={styles.whyWrap}>
+      <button type="button" className={styles.why} aria-expanded={open} aria-label={`why? ${label}`} onClick={() => setOpen(o => !o)}>why?</button>
+      {open && <span className={styles.whyText} role="note">{text}</span>}
+    </span>
+  );
+}
+
+function Rail({ sections, selectedKey, onSelect, stockValue, onStockChange, onStockSubmit, stockRef }) {
+  return (
+    <nav className={styles.rail} aria-label="Symbols">
+      {sections.map(sec => (
+        <section key={sec.id} className={styles.railSection} data-rail={sec.id}>
+          <h2 className={styles.railHead}>{sec.title}</h2>
+          {sec.items.length === 0 && <p className={styles.dim}>{sec.empty}</p>}
+          <ul className={styles.railList}>
+            {sec.items.map(it => (
+              <li key={it.key}>
+                <button type="button" className={styles.railItem} aria-current={selectedKey === it.key ? 'true' : undefined} onClick={() => onSelect(it)}>
+                  <span className={styles.railLabel}>{it.label}</span>
+                  {it.sub && <small className={styles.dim}>{it.sub}</small>}
+                  {it.pnl && <small className={`${styles.num} ${styles.dim}`}>{it.pnl}</small>}
+                </button>
+              </li>
+            ))}
+          </ul>
+        </section>
+      ))}
+      <form className={styles.stockForm} onSubmit={onStockSubmit} role="search">
+        <label htmlFor="chart-v2-stock" className={styles.railHead}>Any stock <kbd>Ctrl K</kbd></label>
+        <div className={styles.row}>
+          <input id="chart-v2-stock" ref={stockRef} value={stockValue} maxLength={20} placeholder="e.g. RELIANCE" onChange={onStockChange} autoComplete="off" />
+          <button type="submit" className={styles.btn}>Go</button>
+        </div>
+      </form>
+    </nav>
+  );
+}
+
+function Seg({ label, children }) {
+  return <div className={styles.segWrap}><span className={styles.segLabel}>{label}</span><div className={styles.seg} role="group" aria-label={label}>{children}</div></div>;
+}
+
+function Toolbar({ view, basis, onBasis, range, onRange, timeframe, onTimeframe, loading, onRefresh }) {
+  const tfs = timeframeButtons(range);
+  const off = tfs.filter(t => !t.ok);
+  return (
+    <div className={styles.toolbar}>
+      <h1 className={styles.symbol}>{view.title}</h1>
+      {view.option && (
+        <Seg label="Price">
+          <button type="button" aria-pressed={basis === 'premium'} onClick={() => onBasis('premium')}>Premium</button>
+          <button type="button" aria-pressed={basis === 'underlying'} onClick={() => onBasis('underlying')}>Underlying</button>
+        </Seg>
+      )}
+      <Seg label="Range">
+        {RANGES.map(r => <button key={r.id} type="button" aria-pressed={range === r.id} onClick={() => onRange(r.id)}>{r.label}</button>)}
+      </Seg>
+      <Seg label="Timeframe">
+        {tfs.map(t => (
+          <button key={t.id} type="button" aria-pressed={timeframe === t.id} aria-disabled={t.ok ? undefined : 'true'}
+            aria-describedby={t.ok ? undefined : `tf-why-${t.id}`} data-off={t.ok ? undefined : 'true'}
+            onClick={() => { if (t.ok) onTimeframe(t.id); }}>{t.label}</button>
+        ))}
+      </Seg>
+      <button type="button" className={styles.btn} onClick={onRefresh} aria-busy={loading}>{loading ? 'Loading…' : 'Refresh'}</button>
+      <div className={styles.tfWhy}>
+        {off.map(t => <span key={t.id} id={`tf-why-${t.id}`} data-tf-reason={t.id}>{t.reason}</span>)}
+        <span>{TIMEFRAME_FOOTNOTE}</span>
+      </div>
+    </div>
+  );
+}
+
+function IndicatorsCard({ indOn, onToggle, onAllOff, rules, why }) {
+  const reasonFor = id => (id === 'volume' ? rules.volume : id === 'vwap' ? (rules.vwap.ok ? rules.other : rules.vwap) : rules.other);
+  const whyKey = id => (id.startsWith('ema') ? 'ema' : id);
+  const reasons = [...new Set(INDICATORS.map(i => reasonFor(i.id)).filter(r => !r.ok).map(r => r.reason))];
+  return (
+    <section className={styles.card} aria-labelledby="chart-v2-ind">
+      <h2 id="chart-v2-ind" className={styles.cardHead}>Indicators <span className={styles.dim}>closed candles only</span></h2>
+      <ul className={styles.toggles}>
+        {INDICATORS.map(i => {
+          const r = reasonFor(i.id);
+          return (
+            <li key={i.id}>
+              <button type="button" className={styles.chip} aria-pressed={!!indOn[i.id] && r.ok} aria-disabled={r.ok ? undefined : 'true'}
+                data-off={r.ok ? undefined : 'true'} data-ind={i.id} onClick={() => { if (r.ok) onToggle(i.id); }}>
+                <i className={styles.swatch} style={{ borderTopColor: i.color }} />{i.label}{r.ok ? '' : ' (unavailable)'}
+              </button>
+              {(i.id === 'ema9' || !i.id.startsWith('ema')) && <Why label={i.label} text={why[whyKey(i.id)]} />}
+            </li>
+          );
+        })}
+        <li><button type="button" className={styles.chip} onClick={onAllOff}>All off</button></li>
+      </ul>
+      {reasons.map(r => <p key={r} className={styles.reason} data-ind-reason>{r}</p>)}
+    </section>
+  );
+}
+
+function LevelsCard({ groupsOn, onToggle, lines, mineNotes, hasTrade, why }) {
+  const groups = [...LEVEL_GROUPS, MINE_GROUP];
+  return (
+    <section className={styles.card} aria-labelledby="chart-v2-lv">
+      <h2 id="chart-v2-lv" className={styles.cardHead}>Levels <span className={styles.dim}>read-only</span> <Why label="levels" text={why.levels} /></h2>
+      <ul className={styles.toggles}>
+        {groups.map(g => (
+          <li key={g.id}><button type="button" className={styles.chip} aria-pressed={!!groupsOn[g.id]} title={g.label}
+            onClick={() => onToggle(g.id)}>{g.label.split(' (')[0]}</button></li>
+        ))}
+      </ul>
+      <ul className={styles.levelList} aria-label="Levels drawn">
+        {lines.length === 0 && <li className={styles.dim}>No levels drawn. Switch a level group on.</li>}
+        {lines.map(l => (
+          <li key={l.id} data-group={l.group}>
+            <i className={styles.swatch} style={{ borderTopColor: l.color, borderTopStyle: LINE_STYLE_CSS[l.lineStyle] || 'solid', borderTopWidth: (l.lineWidth || 1) + 1 }} />
+            <span className={styles.num}>{l.title}</span>
+          </li>
+        ))}
+      </ul>
+      {hasTrade && groupsOn.mine && mineNotes.map(n => <p key={n} className={styles.reason} data-mine-note>{n}</p>)}
+      {hasTrade && <p className={styles.dim}>My trade lines are drawn {styleWord(MINE_STYLES.avg)} white and red/green, never amber like PDH/PDL. <Why label="open average and first entry" text={why.average} /></p>}
+    </section>
+  );
+}
+const styleWord = s => (s.lineStyle === 0 ? 'solid' : 'dashed');
+
+function OnSymbolCard({ view, fills, fillsAsOfText, symbolIdeas, lastPrice }) {
+  const t = view.trade;
+  return (
+    <section className={styles.card} aria-labelledby="chart-v2-on">
+      <h2 id="chart-v2-on" className={styles.cardHead}>On this symbol</h2>
+      {t ? (
+        <>
+          <p className={styles.strong}>{contractLabel(t)}</p>
+          <dl className={styles.kv}>
+            <div><dt>Position</dt><dd>{t.side} {fmtQty(t.quantity)} · {t.status === 'OPEN' ? 'open' : 'closed today'}</dd></div>
+            <div><dt>{t.status === 'OPEN' ? 'Open average' : 'Entry average'}</dt><dd>{fmtPrice(t.status === 'OPEN' ? t.avg_price : (t.entry_price ?? t.avg_price))}</dd></div>
+            <div><dt>First entry (anchor)</dt><dd>{fmtPrice(t.anchor_entry)}</dd></div>
+            {t.status === 'CLOSED' && <div><dt>Exit average</dt><dd>{fmtPrice(t.exit_price)}</dd></div>}
+            <div><dt>Stop at entry</dt><dd>{fmtPrice(t.levels_at_entry?.stop ?? (t.levels?.status === 'AVAILABLE' ? t.levels?.stop : null))}</dd></div>
+            <div><dt>Stop now</dt><dd>{fmtPrice(t.levels?.current_stop)}</dd></div>
+            <div><dt>P&amp;L</dt><dd>{t.status === 'OPEN' ? fmtPrice(t.pnl) : fmtPrice(t.realised)} <small>gross, before charges</small></dd></div>
+            <div><dt>Basis</dt><dd>{t.avg_basis || t.pnl_basis || 'UNKNOWN'}</dd></div>
+          </dl>
+          <h3 className={styles.h3}>Fills <small className={styles.dim}>{fillsAsOfText}</small></h3>
+          {fills.length === 0 ? <p className={styles.dim}>No fills of this leg in the trade journal.</p> : (
+            <ul className={styles.fillList}>
+              {fills.map(f => <li key={`${f.trade_id}-${f.sec}`} className={styles.num}>{istHMS(f.sec)} · {f.side === t.side ? '' : 'exit '}{f.side} {fmtQty(f.quantity)} @ {fmtPrice(f.price)}</li>)}
+            </ul>
+          )}
+          <p><a href="/personal-trades">Open in Personal trades</a></p>
+        </>
+      ) : <p className={styles.dim}>No trade of yours on this symbol today.</p>}
+      {symbolIdeas.length > 0 && (
+        <>
+          <h3 className={styles.h3}>Ideas</h3>
+          <ul className={styles.fillList}>
+            {symbolIdeas.map(i => <li key={i.id ?? i.symbol}>{i.kind === 'OPTION' ? 'Option idea' : 'Stock idea'} · {String(i.status || '').toLowerCase()}{i.underlying_invalidation != null ? ` · invalidation ${fmtPrice(i.underlying_invalidation)} (underlying)` : ''}</li>)}
+          </ul>
+          <p><a href="/orchestrator">Open the desk</a></p>
+        </>
+      )}
+      {lastPrice !== null && <p className={styles.dim}>Last print {fmtPrice(lastPrice)} ({view.basis === 'underlying' || view.basis === 'spot' ? 'spot' : view.basis}).</p>}
+    </section>
+  );
+}
+
+function CandleTable({ closed, lines, timeframe, indexSeries }) {
+  const rows = lastCandlesRows(closed, 20);
+  return (
+    <div className={styles.tables} data-testid="chart-v2-table">
+      <table className={styles.table}>
+        <caption>Levels drawn</caption>
+        <thead><tr><th scope="col">Level</th><th scope="col">Price</th></tr></thead>
+        <tbody>{lines.map(l => <tr key={l.id}><td>{l.title}</td><td className={styles.num}>{fmtPrice(l.price)}</td></tr>)}</tbody>
+      </table>
+      <table className={styles.table}>
+        <caption>Last {rows.length} closed candles ({timeframeLabel(timeframe)}), newest first</caption>
+        <thead><tr><th scope="col">Time</th><th scope="col">Open</th><th scope="col">High</th><th scope="col">Low</th><th scope="col">Close</th><th scope="col">Volume</th></tr></thead>
+        <tbody>{rows.map(c => (
+          <tr key={c.time}><td>{readoutText(c, timeframe, { index: indexSeries }).split(' · ')[0]}</td><td className={styles.num}>{fmtPrice(c.open)}</td><td className={styles.num}>{fmtPrice(c.high)}</td>
+            <td className={styles.num}>{fmtPrice(c.low)}</td><td className={styles.num}>{fmtPrice(c.close)}</td><td className={styles.num}>{indexSeries ? 'n/a (index)' : fmtQty(c.volume)}</td></tr>
+        ))}</tbody>
+      </table>
+    </div>
+  );
+}
+
+/**
+ * Props: d (deriveChart output), view, sections, selectedKey, range, timeframe, basis, indOn, groupsOn, loading, note,
+ * readout, showTable, symbolIdeas, chartSlot, ariaLabel and the handlers.
+ */
+export function ChartV2View(p) {
+  const { d, view } = p;
+  const why = whyTexts({ freezeStart: hmText(p.d.times?.indexFrozen?.[0] ?? p.d.times?.auction?.[0]), freezeEnd: hmText(p.d.times?.indexFrozen?.[1] ?? p.d.times?.auction?.[1]), foClose: hmText(p.d.times?.foCont?.[1]) });
+  const z = d.zones.at(-1);
+  const panes = PANE_IDS.filter(id => p.indOn[id] && d.rules.other.ok).length;
+  return (
+    <div className={styles.root} data-testid="chart-v2">
+      <div className={styles.strip}>
+        <strong>Live chart</strong>
+        <span className={styles.pill} data-tone={phaseTone(d.phase.id)}>{phaseLabel(d.phase)}</span>
+        <span className={styles.pill} data-tone={AGE_TONE[d.age.tone]} data-age={d.age.tone}>Last {d.lastPrice === null ? '—' : fmtPrice(d.lastPrice)} · {d.age.text}</span>
+        <span className={styles.pill} data-tone="decide">READ-ONLY</span>
+        <span className={styles.grow} />
+        <a className={styles.dim} href="?chart=v1" title="Return to the current chart page (remembered in this browser)">Back to the current chart</a>
+      </div>
+      <div className={styles.grid}>
+        <Rail sections={p.sections} selectedKey={p.selectedKey} onSelect={p.onSelect} stockValue={p.stockValue}
+          onStockChange={p.onStockChange} onStockSubmit={p.onStockSubmit} stockRef={p.stockRef} />
+        <section className={styles.main} aria-label="Chart">
+          <Toolbar view={view} basis={p.basis} onBasis={p.onBasis} range={p.range} onRange={p.onRange} timeframe={p.timeframe}
+            onTimeframe={p.onTimeframe} loading={p.loading} onRefresh={p.onRefresh} />
+          {d.empty && <div className={styles.banner} data-kind={d.empty.kind} role={d.empty.kind === 'kite' || d.empty.kind === 'error' ? 'alert' : 'status'}>
+            {d.empty.text}{d.empty.reconnect && <> <a href="/settings">Open Settings</a></>}
+          </div>}
+          {d.closedNote && <div className={styles.banner} data-kind="info" role="status">{d.closedNote}</div>}
+          {p.note && <div className={styles.banner} data-kind="info" role="status">{p.note}</div>}
+          {d.underlyingNote && <div className={styles.banner} data-kind="frozen" role="status">{d.underlyingNote} <Why label="frozen zone" text={why.frozen} /></div>}
+          <p className={styles.legend} data-testid="chart-v2-legend">
+            <span className={styles.num}>{view.chartSymbol} · {timeframeLabel(p.timeframe)} · {d.legend}</span> <Why label="forming candle" text={why.forming} />
+            {d.weekly && <> · <span>indicators on 1D only</span> <Why label="1W built from daily" text={why.weekly} /></>}
+          </p>
+          {z && (
+            <p className={styles.freeze} data-testid="chart-v2-freeze">
+              <span className={styles.hatch} aria-hidden="true" />
+              {z.endsAtNow ? `FROZEN ${z.startText}–now (closing auction${view.freezeKind === 'cas' ? ', CM_CAS stock' : ', index'}): candles from ${z.startText} are hatched, not closed prices`
+                : `official close ${z.endText} · last continuous ${z.startText} (candles ${z.startText}–${z.endText} hatched: closing auction${view.freezeKind === 'cas' ? ', CM_CAS stock' : ', index'})`}
+              {' '}<Why label="frozen zone" text={why.frozen} />
+            </p>
+          )}
+          <div className={styles.frame} data-panes={panes}>{p.chartSlot}</div>
+          <p className={styles.readout} aria-live="polite" data-testid="chart-v2-readout">{p.readout || 'Focus the chart (click or Tab) and use ← → to step one candle, Home/End for the first/last.'}</p>
+          <p className={styles.keys}>Wheel scrolls the page · Ctrl + wheel zooms · click to focus, Esc releases · drag right for older candles · touch: two fingers pan, long-press shows the crosshair</p>
+          <button type="button" className={styles.btn} aria-expanded={p.showTable} onClick={p.onToggleTable}>Levels and last 20 candles</button>
+          {p.showTable && <CandleTable closed={d.closed} lines={d.lines} timeframe={p.timeframe} indexSeries={d.indexSeries} />}
+        </section>
+        <aside className={styles.context} aria-label="Context">
+          <IndicatorsCard indOn={p.indOn} onToggle={p.onToggleInd} onAllOff={p.onAllOff} rules={d.rules} why={why} />
+          <LevelsCard groupsOn={p.groupsOn} onToggle={p.onToggleGroup} lines={d.lines} mineNotes={d.mineNotes} hasTrade={!!view.trade} why={why} />
+          <OnSymbolCard view={view} fills={d.fills} fillsAsOfText={d.fillsAsOf} symbolIdeas={p.symbolIdeas || []} lastPrice={d.lastPrice} />
+        </aside>
+      </div>
+      <p className={styles.disclaimer}>
+        Research and monitoring only; not a buy or sell signal. Candles come from Zerodha Kite through Athena; the forming
+        candle is not drawn and indicators use closed candles only. Levels, idea lines and your trade lines are read-only
+        display aids. Personal trades from the Trade Tracker (fills, FILLS_FIFO_V1); P&amp;L is gross, before charges.
+      </p>
+    </div>
+  );
+}
+
+export { istHM };

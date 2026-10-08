@@ -1,0 +1,314 @@
+import { describe, expect, it, vi } from 'vitest';
+import { readFileSync } from 'node:fs';
+import path from 'node:path';
+import { renderToStaticMarkup } from 'react-dom/server';
+
+vi.mock('next/navigation', () => ({ usePathname: () => '/dashboard', useRouter: () => ({ push: () => {} }) }));
+vi.mock('../components/CardGuide', () => ({ default: () => null }));
+
+import AppShell from '../components/AppShell.jsx';
+import ShellV2 from '../components/shell-v2/ShellV2.jsx';
+import Strip, { stripView } from '../components/shell-v2/Strip.jsx';
+import { SHELL_KEY, pickShellMode, shellQuery } from '../components/shell-v2/switch.js';
+import { allLinks, isTypingTarget, moreSections, pageNameV2, PHONE_BAR, SHORTCUTS } from '../components/shell-v2/nav.js';
+import { countdown, dataSourcePill, kiteView, modeView, shellPhase } from '../components/shell-v2/model.js';
+import { readOnlyFor } from '../components/shell-v2/read-only.js';
+import { createStatusPoller, kiteBooleans, SHELL_POLL_MS } from '../lib/use-shell-status.js';
+import { parseYamlSubset } from '../components/dashboard-v2/schedule.js';
+import { AIAD_URL } from '../lib/aiad.js';
+
+const CONFIG_DIR = path.resolve(__dirname, '../../../../config');
+const config = {
+  schedule: parseYamlSubset(readFileSync(path.join(CONFIG_DIR, 'session_schedule.yaml'), 'utf8')),
+  calendar: JSON.parse(readFileSync(path.join(CONFIG_DIR, 'market_calendar.json'), 'utf8')),
+  rules: { openingMinutes: 15, lastEntry: '14:45' },     // risk.yaml session_rules / entry (values asserted below)
+  staleSeconds: 120,                                      // ideas.yaml monitoring.quote_stale_seconds
+  machine: 'live',
+  facts: { misFo: '15:26' },
+};
+const ist = (date, hhmm) => Date.parse(`${date}T${hhmm}:00+05:30`);
+const server = (mode, session, extra = {}) => ({ mode, session, trading_day: true, calendar_verified: true, label: mode, ...extra });
+const store = () => { const m = new Map(); return { getItem: k => (m.has(k) ? m.get(k) : null), setItem: (k, v) => m.set(k, String(v)) }; };
+
+describe('shell v2 switch (?shell=v2, remembered as mia.shell, current shell default)', () => {
+  it('turns on with ?shell=v2, stays on, turns off with ?shell=v1; storage failures fall back safely', () => {
+    const s = store();
+    expect(SHELL_KEY).toBe('mia.shell');
+    expect(pickShellMode(null, s)).toBe('v1');
+    expect(pickShellMode('v2', s)).toBe('v2');
+    expect(pickShellMode(null, s)).toBe('v2');
+    expect(pickShellMode('v1', s)).toBe('v1');
+    expect(pickShellMode(null, s)).toBe('v1');
+    expect(pickShellMode(null, { getItem: () => { throw new Error('blocked'); } })).toBe('v1');
+    expect(shellQuery('?shell=v2&x=1')).toBe('v2');
+    expect(shellQuery('')).toBeNull();
+  });
+
+  it('with the switch off AppShell renders the current shell (no v2 markup)', () => {
+    const html = renderToStaticMarkup(<AppShell>content</AppShell>);
+    expect(html).toContain('<header class="topbar"');
+    expect(html).toContain('>Athena<');
+    expect(html).not.toContain('data-shell="v2"');
+    expect(html).not.toContain('Skip to content');
+  });
+
+  it('with the switch on AppShell renders the v2 shell: MarketMind, groups, strip, skip link first', () => {
+    const html = renderToStaticMarkup(<AppShell initialShell="v2">content</AppShell>);
+    expect(html).toContain('data-shell="v2"');
+    expect(html).toContain('>MarketMind<');
+    expect(html).not.toContain('class="topbar"');
+    expect(html).toContain('aria-label="Trade"');
+    expect(html).toContain('aria-label="Market"');
+    expect(html).toContain('data-testid="shell-strip"');
+    // "Skip to content" is the first focusable element
+    const firstFocusable = html.search(/<(a|button)\b/);
+    expect(html.slice(firstFocusable, firstFocusable + 120)).toContain('Skip to content');
+    // More is a disclosure, not a menu
+    expect(html).toMatch(/data-shell-more[^>]*aria-expanded="false"|aria-expanded="false"[^>]*data-shell-more/);
+    expect(html).not.toContain('role="menu"');
+    expect(html).not.toContain('aria-haspopup');
+  });
+});
+
+describe('shell v2 navigation: no page lost (review must-fix 4)', () => {
+  const source = readFileSync(path.resolve(__dirname, '../components/AppShell.jsx'), 'utf8');
+  const todayRoutes = [...source.matchAll(/href: '([^']+)'/g)].map(m => m[1]);
+
+  it('links every route the current shell links, plus AIAD', () => {
+    expect(todayRoutes.length).toBeGreaterThanOrEqual(15);
+    const hrefs = allLinks(true).map(i => i.href);
+    for (const route of todayRoutes) expect(hrefs).toContain(route);
+    expect(hrefs).toContain(AIAD_URL);
+  });
+
+  it('keeps Orchestrator as the label, puts the right pages in each group, hides this-PC-only items off this PC', () => {
+    const html = renderToStaticMarkup(<ShellV2 pathname="/dashboard" local={false}>x</ShellV2>);
+    for (const label of ['Orchestrator', 'Personal trades', 'Market insight', 'Dashboard', 'Live chart', 'News']) expect(html).toContain(`>${label}</a>`);
+    expect(moreSections(true).map(s => s.label)).toEqual(['Review', 'Set-up', 'System']);
+    expect(moreSections(true)[0].items.map(i => i.label)).toEqual(['Portfolio', 'Research lab']);
+    const offPc = moreSections(false).flatMap(s => s.items).map(i => i.label);
+    expect(offPc).not.toContain('Development');
+    expect(offPc).not.toContain('UX designs');
+    expect(offPc).toContain('Insight original (comparison)');
+    expect(moreSections(null).flatMap(s => s.items).some(i => i.localOnly)).toBe(false);
+  });
+
+  it('names pages once, including pages outside the bar; /fno /signals /analysis keep their names', () => {
+    expect(pageNameV2('/orchestrator')).toBe('Orchestrator');
+    expect(pageNameV2('/backtesting')).toBe('Research lab');
+    expect(pageNameV2('/fno')).toBe('F&O');
+    expect(pageNameV2('/signals')).toBe('Signals');
+    expect(pageNameV2('/analysis')).toBe('Analysis');
+    expect(pageNameV2('/')).toBe('Dashboard');
+  });
+
+  it('phone bottom bar is Desk · Trades · Insight + More; shortcuts g d/t/i/h/c/n; ignored while typing', () => {
+    expect(PHONE_BAR.map(i => i.label)).toEqual(['Desk', 'Trades', 'Insight']);
+    expect(PHONE_BAR[0].href).toBe('/orchestrator');
+    expect(SHORTCUTS).toEqual({ d: '/orchestrator', t: '/personal-trades', i: '/market-insight', h: '/dashboard', c: '/chart', n: '/news' });
+    expect(isTypingTarget({ tagName: 'INPUT' })).toBe(true);
+    expect(isTypingTarget({ tagName: 'textarea' })).toBe(true);
+    expect(isTypingTarget({ tagName: 'DIV', isContentEditable: true })).toBe(true);
+    expect(isTypingTarget({ tagName: 'BODY' })).toBe(false);
+    const html = renderToStaticMarkup(<ShellV2 pathname="/dashboard" local>x</ShellV2>);
+    expect(html).toContain('aria-label="Phone navigation"');
+    expect(html).toContain('data-shell-sheet');
+  });
+
+  it('page name rule only inside v2: in-page titles hidden except on the Kite callback page', () => {
+    expect(renderToStaticMarkup(<ShellV2 pathname="/dashboard">x</ShellV2>)).toContain('data-page-title="strip"');
+    expect(renderToStaticMarkup(<ShellV2 pathname="/kite-callback">x</ShellV2>)).toContain('data-page-title="page"');
+  });
+});
+
+describe('shell phase (review must-fix 1)', () => {
+  it('reads the config files it relies on', () => {
+    const risk = readFileSync(path.join(CONFIG_DIR, 'risk.yaml'), 'utf8');
+    expect(risk).toMatch(/opening_session_no_trade_minutes: 15\b/);
+    expect(risk).toMatch(/last_new_entry_time_ist: "14:45"/);
+  });
+
+  it('08:00 on a trading day is EARLY with the Kite 06:00 expiry', () => {
+    const p = shellPhase({ server: server('CLOSED', 'CLOSED'), config, now: ist('2026-10-08', '08:00') });
+    expect(p.id).toBe('EARLY');
+    expect(p.label).toContain('Kite token expires 06:00 · log in on the live PC after 06:00');
+    expect(shellPhase({ server: server('PRE_OPEN', 'CLOSED', { opens_in_seconds: 4500 }), config, now: ist('2026-10-08', '08:30') }).id).toBe('EARLY');
+    // before 06:00 it is still the closed night, not EARLY
+    expect(shellPhase({ server: server('CLOSED', 'CLOSED'), config, now: ist('2026-10-08', '05:30') }).id).toBe('CLOSED');
+  });
+
+  it('09:05 is PRE-OPEN with the F&O pre-open 09:00–09:08 from session_schedule.yaml', () => {
+    const p = shellPhase({ server: server('PRE_OPEN', 'PRE_MARKET'), config, now: ist('2026-10-08', '09:05') });
+    expect(p.id).toBe('PREOPEN');
+    expect(p.label).toBe('PRE-OPEN · F&O pre-open 09:00–09:08 · opens 09:15');
+  });
+
+  it('09:16 is OPENING (quiet) until 09:30', () => {
+    const p = shellPhase({ server: server('LIVE', 'OPENING'), config, now: ist('2026-10-08', '09:16') });
+    expect(p.id).toBe('OPENING');
+    expect(p.label).toBe('OPENING (quiet) · no new entries until 09:30');
+  });
+
+  it('11:00 is IN SESSION; LAST HOUR is not shown because no config names its start', () => {
+    const p = shellPhase({ server: server('LIVE', 'LATE_SESSION'), config, now: ist('2026-10-08', '14:50') });
+    expect(p.id).toBe('SESSION');
+    expect(p.label).toBe('IN SESSION · entries closed 14:45 · auction 15:15 · F&O to 15:40');
+    const withStart = { ...config, rules: { ...config.rules, lastHourStart: '14:15' } };
+    expect(shellPhase({ server: server('LIVE', 'ACTIVE'), config: withStart, now: ist('2026-10-08', '14:20') }).id).toBe('LASTHOUR');
+  });
+
+  it('15:20 is AUCTION (cash and index frozen, options to 15:40); 15:37 is AFTER AUCTION', () => {
+    const p = shellPhase({ server: server('CLOSING', 'CLOSING_AUCTION', { closes_in_seconds: 1200 }), config, now: ist('2026-10-08', '15:20') });
+    expect(p.id).toBe('AUCTION');
+    expect(p.label).toBe('AUCTION 15:15–15:35 · cash and index frozen · options trade to 15:40');
+    const after = shellPhase({ server: server('CLOSING', 'CLOSING_AUCTION'), config, now: ist('2026-10-08', '15:37') });
+    expect(after.id).toBe('POSTAUCTION');
+    expect(after.label).toBe('AFTER AUCTION · index close known · F&O to 15:40');
+  });
+
+  it('15:40 is CLOSED with the next session', () => {
+    const p = shellPhase({ server: server('CLOSED', 'POST_MARKET'), config, now: ist('2026-10-08', '15:40') });
+    expect(p.id).toBe('CLOSED');
+    expect(p.label).toContain('next session Fri 09 Oct');
+  });
+
+  it('a holiday (Tue 20 Oct) names the next session Wed 21 Oct; a weekend says weekend', () => {
+    const p = shellPhase({ server: { mode: 'HOLIDAY', session: 'HOLIDAY', trading_day: false, calendar_verified: true }, config, now: ist('2026-10-20', '10:00') });
+    expect(p.id).toBe('HOLIDAY');
+    expect(p.label).toBe('HOLIDAY · next session Wed 21 Oct');
+    const w = shellPhase({ server: { mode: 'CLOSED', session: 'CLOSED', trading_day: false, calendar_verified: true }, config, now: ist('2026-10-10', '10:00') });
+    expect(w.label).toBe('CLOSED · weekend · next session Mon 12 Oct');
+  });
+
+  it('a failure is UNVERIFIED, never open', () => {
+    for (const s of [null, undefined, { nope: 1 }]) {
+      const p = shellPhase({ server: s, config, now: ist('2026-10-08', '11:00') });
+      expect(p.id).toBe('UNVERIFIED');
+      expect(p.label).toMatch(/^UNVERIFIED · no new alerts/);
+    }
+    expect(shellPhase({ server: null, config: null, now: ist('2026-10-08', '11:00') }).id).toBe('UNVERIFIED');
+    expect(shellPhase({ server: server('UNKNOWN', 'UNKNOWN'), config, now: ist('2026-10-08', '11:00') }).id).toBe('UNVERIFIED');
+    expect(shellPhase({ server: server('LIVE', 'ACTIVE', { calendar_verified: false }), config, now: ist('2026-10-08', '11:00') }).id).toBe('UNVERIFIED');
+    // the server says trading day but mia/config says holiday: the calendars disagree
+    expect(shellPhase({ server: server('LIVE', 'ACTIVE'), config, now: ist('2026-10-20', '11:00') }).id).toBe('UNVERIFIED');
+  });
+
+  it('the countdown uses the server boundary less the time since it was read', () => {
+    const at = ist('2026-10-08', '15:20');
+    expect(countdown({ closes_in_seconds: 1200, session: 'CLOSING_AUCTION' }, at, at + 60000).text).toBe('F&O closes in 19 min 00 s');
+    expect(countdown({ opens_in_seconds: 30 }, at, at + 5000).text).toBe('opens in 25 s');
+    expect(countdown({}, at, at)).toBeNull();
+  });
+});
+
+describe('Kite, quote age, data source and mode (review must-fix 2)', () => {
+  const now = ist('2026-10-08', '15:20');
+  const old = new Date(now - 300_000).toISOString();
+  const fresh = new Date(now - 4_000).toISOString();
+  const kite = { connected: true, hasCredentials: true, tokenExpired: false, tokenUnverified: false };
+
+  it('during the auction a frozen quote reads "frozen (auction)", not STALE', () => {
+    const v = kiteView({ kite, machine: 'live', phase: { id: 'AUCTION' }, stamps: [fresh, old], staleSeconds: 120, now });
+    expect(v.text).toBe('Kite logged in · quotes frozen (auction)');
+    expect(v.text).not.toContain('STALE');
+  });
+
+  it('in session the OLDEST quote decides, and over the limit is STALE', () => {
+    expect(kiteView({ kite, machine: 'live', phase: { id: 'SESSION' }, stamps: [fresh, old], staleSeconds: 120, now }).text)
+      .toBe('Kite logged in · quotes 5 min 00 s · STALE (over 120 s)');
+    expect(kiteView({ kite, machine: 'live', phase: { id: 'SESSION' }, stamps: [fresh], staleSeconds: 120, now }).text).toBe('Kite logged in · quotes 4 s');
+  });
+
+  it('expired names the 06:00 token end; the dev PC is neutral; unreadable is not "connected"', () => {
+    expect(kiteView({ kite: { connected: false, hasCredentials: true, tokenExpired: true }, phase: { id: 'EARLY' }, now }).text)
+      .toBe('Kite expired (token ends 06:00) · log in on the live PC');
+    expect(kiteView({ kite, machine: 'dev', now })).toMatchObject({ text: 'dev PC · never logs in to Kite', tone: 'info' });
+    expect(kiteView({ kite: null, now }).text).toBe('Kite ? (status unreadable)');
+  });
+
+  it('keeps only the Kite booleans (no key hint)', () => {
+    expect(kiteBooleans({ connected: true, apiKeyHint: 'ab…12', hasCredentials: true })).toEqual({ connected: true, hasCredentials: true, tokenExpired: false, tokenUnverified: false });
+    expect(kiteBooleans({})).toBeNull();
+  });
+
+  it('a data-source pill appears only when a source is not Kite', () => {
+    expect(dataSourcePill({ indices: 'KITE', option_chain: 'KITE' })).toBeNull();
+    expect(dataSourcePill({ indices: 'INSIGHT_REMOTE' }).text).toContain('REMOTE');
+    expect(dataSourcePill(null)).toBeNull();
+  });
+
+  it('the mode pill reads the settings overview and always says no orders', () => {
+    const overview = { settings: [{ id: 'rules.trading_mode', display: 'SHADOW' }, { id: 'alerts.forwarding', value: 'false', display: 'false' }] };
+    expect(modeView(overview)).toMatchObject({ text: 'SHADOW · forwarding OFF · no orders', tone: 'info' });
+    expect(modeView(null).text).toBe('mode not reported · no orders');
+  });
+});
+
+describe('read-only from the server flag (review must-fix 5)', () => {
+  const headers = (h) => ({ get: (k) => h[k] ?? null });
+
+  it('mirrors the server rule: LAN gateway + phone writes not allowed + not https', () => {
+    expect(readOnlyFor(headers({ 'x-mia-lan-gateway': '1' }), { phoneReadOnly: true })).toEqual({ lan: true, readOnly: true });
+    expect(readOnlyFor(headers({ 'x-mia-lan-gateway': '1', 'x-forwarded-proto': 'https' }), { phoneReadOnly: true }).readOnly).toBe(false);
+    expect(readOnlyFor(headers({ 'x-mia-lan-gateway': '1' }), { phoneReadOnly: false }).readOnly).toBe(false);
+    expect(readOnlyFor(headers({}), { phoneReadOnly: true })).toEqual({ lan: false, readOnly: false });
+  });
+
+  it('the strip shows Read-only only when the server says so', () => {
+    const base = { session: server('LIVE', 'ACTIVE'), sessionAt: ist('2026-10-08', '11:00'), kite: undefined, overview: null };
+    const on = renderToStaticMarkup(<Strip pageName="Dashboard" status={{ ...base, context: { ...config, lan: true, readOnly: true } }} now={ist('2026-10-08', '11:00')} density="comfort" onDensity={() => {}} />);
+    expect(on).toContain('Read-only (LAN)');
+    const off = renderToStaticMarkup(<Strip pageName="Dashboard" status={{ ...base, context: { ...config, lan: true, readOnly: false } }} now={ist('2026-10-08', '11:00')} density="comfort" onDensity={() => {}} />);
+    expect(off).not.toContain('Read-only (LAN)');
+    expect(on).toContain('>Dashboard<');
+    expect(on).toContain('data-control="learn"');
+    expect(on).toContain('data-control="tour"');
+    expect(on).toContain('data-control="refresh"');
+    expect(on).toContain('aria-label="Display density"');
+  });
+
+  it('before the first read the phase says checking, not open and not UNVERIFIED', () => {
+    expect(stripView({ session: undefined }, ist('2026-10-08', '11:00')).loading).toBe(true);
+    expect(stripView({ session: null, context: config }, ist('2026-10-08', '11:00')).phase.id).toBe('UNVERIFIED');
+  });
+});
+
+describe('one shared poll every 15 s, paused while hidden', () => {
+  function fakeDoc() {
+    const listeners = new Map();
+    return {
+      hidden: false,
+      addEventListener: (t, fn) => listeners.set(t, fn),
+      removeEventListener: (t) => listeners.delete(t),
+      fire: (t) => listeners.get(t)?.(),
+      listeners,
+    };
+  }
+  function fakeTimers() {
+    const t = { fn: null, ms: null, cleared: false };
+    return { t, setInterval: (fn, ms) => { t.fn = fn; t.ms = ms; return 1; }, clearInterval: () => { t.cleared = true; } };
+  }
+
+  it('loads on start, polls while visible, skips while hidden, re-reads on becoming visible, stops cleanly', () => {
+    const calls = [];
+    const doc = fakeDoc();
+    const timers = fakeTimers();
+    const poller = createStatusPoller({ load: (why) => calls.push(why), doc, timers });
+    poller.start();
+    expect(SHELL_POLL_MS).toBe(15000);
+    expect(timers.t.ms).toBe(15000);
+    expect(calls).toEqual(['start']);
+    timers.t.fn();
+    expect(calls).toEqual(['start', 'poll']);
+    doc.hidden = true;
+    timers.t.fn(); timers.t.fn();
+    doc.fire('visibilitychange');
+    expect(calls).toEqual(['start', 'poll']);   // nothing while hidden
+    doc.hidden = false;
+    doc.fire('visibilitychange');
+    expect(calls).toEqual(['start', 'poll', 'visible']);
+    poller.stop();
+    expect(timers.t.cleared).toBe(true);
+    expect(doc.listeners.has('visibilitychange')).toBe(false);
+  });
+});

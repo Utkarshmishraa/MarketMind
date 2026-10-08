@@ -1,0 +1,295 @@
+'use client';
+// T-398 Live chart v2 (behind ?chart=v2): chart-first. Symbol rail (My trades, Ideas, Indices, any stock), toolbar
+// (symbol, Premium/Underlying, range, timeframe), one chart instance updated with setData (never recreated), context
+// panel (indicators, levels, on this symbol). Read-only: no order code, nothing here is a buy or sell signal.
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { athenaBaseUrl, orchestratorBaseUrl, trackerBaseUrl } from '@/lib/backend-transport';
+import { istTickFormatter } from '@/lib/chartIndicators';
+import { istDateTimeLong } from '@/lib/ist-format';
+import { chartInteractionOptions, wireChartInteraction, wireTouchPan, stepCrosshairIndex } from '@/lib/chart-interaction';
+import {
+  INDICATORS, INDICATORS_DEFAULT, LEVEL_GROUPS_DEFAULT, PAGE_DAYS, mergeCandles, needsOlder, serverInterval, timeframeForRange, seriesPoints,
+} from '@/lib/chart-history';
+import { deriveChart } from './derive';
+import { chartAriaLabel, defaultSelection, inFreeze, isIntraday, railModel, readoutText, resolveView } from './model';
+import { createVisibilityPoller } from './poller';
+import { ChartV2View } from './ChartV2View';
+
+const PANES = ['rsi14', 'atr14', 'adx14'];
+const OVERLAYS = ['ema9', 'ema20', 'ema50', 'ema200', 'vwap'];
+const VOLUME_COLOR = '#6b7a8f';   // >= 3:1 on the plot in both themes (review: #3a4352 was 1.82:1)
+const FREEZE_FILL = 'rgba(242, 181, 68, 0.16)';
+const FROZEN_EDGE = '#f2b544';
+const IDEAS_POLL_MS = 120_000;
+
+function loadPref(key, fallback) {
+  try { return { ...fallback, ...JSON.parse(window.localStorage.getItem(key) || '{}') }; } catch { return fallback; }
+}
+async function getJson(url, signal) {
+  const res = await fetch(url, { cache: 'no-store', signal });
+  const json = res.headers.get('content-type')?.includes('application/json');
+  const body = json ? await res.json() : null;
+  if (!res.ok) throw new Error(typeof body?.detail === 'string' ? body.detail : `HTTP ${res.status}`);
+  if (!json) throw new Error(`HTTP ${res.status}: not JSON`);
+  return body;
+}
+
+/** Ideas poll: 120 s, zero requests while the tab is hidden, a refetch when it is shown again. */
+export function startIdeasPoll(onIdeas, { doc, fetcher = getJson, base = orchestratorBaseUrl(), setTimer, clearTimer } = {}) {
+  return createVisibilityPoller({
+    intervalMs: IDEAS_POLL_MS, doc, setTimer, clearTimer,
+    load: () => fetcher(`${base}/api/orchestrator/ideas?mode=live&limit=300`)
+      .then(b => onIdeas(Array.isArray(b) ? b : (b?.ideas || b?.items || []))).catch(() => {}),
+  });
+}
+
+export default function ChartV2({ config }) {
+  const ATHENA = athenaBaseUrl(), TRACKER = trackerBaseUrl();
+  const containerRef = useRef(null), chartRef = useRef(null), seriesRef = useRef({}), linesRef = useRef([]), markersRef = useRef(null);
+  const stockRef = useRef(null), requestRef = useRef(null), cacheRef = useRef(new Map()), armedRef = useRef(false);
+  const olderRef = useRef({ loading: false, exhausted: false }), loadOlderRef = useRef(() => {}), fitKeyRef = useRef('');
+  const derivedRef = useRef(null), crossRef = useRef(null), visibleRef = useRef(null);
+  const [ready, setReady] = useState(false);
+  const [selection, setSelection] = useState(null);
+  const [basis, setBasis] = useState('premium');
+  const [range, setRange] = useState('1D');
+  const [timeframe, setTimeframe] = useState('5minute');
+  const [payload, setPayload] = useState(null);
+  const [receivedSec, setReceivedSec] = useState(null);
+  const [error, setError] = useState('');
+  const [note, setNote] = useState('');
+  const [loading, setLoading] = useState(false);
+  const [positions, setPositions] = useState([]);
+  const [journal, setJournal] = useState(null);
+  const [ideas, setIdeas] = useState([]);
+  const [indOn, setIndOn] = useState(INDICATORS_DEFAULT);
+  const [groupsOn, setGroupsOn] = useState({ ...LEVEL_GROUPS_DEFAULT, mine: true });
+  const [showTable, setShowTable] = useState(false);
+  const [readout, setReadout] = useState('');
+  const [stock, setStock] = useState('');
+  const [nowSec, setNowSec] = useState(() => Math.floor(Date.now() / 1000));
+
+  // display preferences only (separate keys from the current page's, so v1 is untouched)
+  const prefsLoaded = useRef(false);
+  useEffect(() => {
+    setIndOn(loadPref('mia.chart.v2.indicators', INDICATORS_DEFAULT));
+    setGroupsOn(loadPref('mia.chart.v2.levelGroups', { ...LEVEL_GROUPS_DEFAULT, mine: true }));
+    prefsLoaded.current = true;
+  }, []);
+  useEffect(() => {
+    if (!prefsLoaded.current) return;
+    try { window.localStorage.setItem('mia.chart.v2.indicators', JSON.stringify(indOn)); window.localStorage.setItem('mia.chart.v2.levelGroups', JSON.stringify(groupsOn)); } catch { /* preference only */ }
+  }, [indOn, groupsOn]);
+
+  useEffect(() => { const t = window.setInterval(() => setNowSec(Math.floor(Date.now() / 1000)), 1000); return () => window.clearInterval(t); }, []);
+
+  // Tracker positions (all of today's legs, FILLS_FIFO_V1); the first answer picks the default symbol (Q2).
+  const pickedDefault = useRef(false);
+  useEffect(() => {
+    const fallback = window.setTimeout(() => { if (!pickedDefault.current) { pickedDefault.current = true; setSelection(s => s || { kind: 'index', symbol: 'NIFTY' }); } }, 4000);
+    const stop = createVisibilityPoller({
+      intervalMs: 60_000,
+      load: () => getJson(`${TRACKER}/api/tracker/personal/positions?status=all`).then(b => b?.items || []).catch(() => null).then(items => {
+        if (items) setPositions(items);
+        if (!pickedDefault.current) { pickedDefault.current = true; setSelection(s => s || defaultSelection(items || [])); }
+      }),
+    });
+    return () => { stop(); window.clearTimeout(fallback); };
+  }, [TRACKER]);
+
+  useEffect(() => startIdeasPoll(setIdeas), []);
+
+  const view = useMemo(() => resolveView(selection, positions, basis), [selection, positions, basis]);
+  const tradeId = view.trade?.id || null;
+
+  // Kite fills for the selected trade (trade journal: the fills the Tracker's legs are built from).
+  useEffect(() => {
+    if (!tradeId) { setJournal(null); return undefined; }
+    return createVisibilityPoller({ intervalMs: 120_000, load: () => getJson(`${ATHENA}/broker/kite/trade-journal`).then(setJournal).catch(() => setJournal({ status: 'UNAVAILABLE', items: [] })) });
+  }, [ATHENA, tradeId]);
+
+  // ── the one chart instance ─────────────────────────────────────────────────────────────────────────────────
+  useEffect(() => {
+    let disposed = false, cleanup = null;
+    (async () => {
+      let mod;
+      try { mod = await import('lightweight-charts'); } catch { setError('Chart renderer (lightweight-charts) not available'); return; }
+      const el = containerRef.current;
+      if (disposed || !el) return;
+      const { createChart, CandlestickSeries, HistogramSeries, LineSeries, createSeriesMarkers } = mod;
+      const light = document.documentElement?.dataset?.theme === 'light';
+      const plot = light ? '#fbfcfd' : '#12161c', text = light ? '#4a5462' : '#a9b2bf', grid = light ? '#e6e9ee' : '#1b212a';
+      const up = light ? '#1f5f99' : '#79b8ff', down = light ? '#b0520f' : '#f0883e';
+      const chart = createChart(el, chartInteractionOptions({
+        layout: { background: { color: plot }, textColor: text, fontFamily: "'IBM Plex Mono', ui-monospace, monospace" },
+        grid: { vertLines: { color: grid }, horzLines: { color: grid } },
+        rightPriceScale: { borderColor: grid },
+        timeScale: { borderColor: grid, timeVisible: true, secondsVisible: false, tickMarkFormatter: istTickFormatter, rightOffset: 4 },
+        localization: { timeFormatter: t => istDateTimeLong(new Date(Number(t) * 1000), true) },
+        crosshair: { mode: 1 }, width: el.clientWidth, height: el.clientHeight,
+      }));
+      chartRef.current = chart;
+      const unwire = wireChartInteraction(chart, el);
+      const unTouch = wireTouchPan(chart, el);
+      const s = {};
+      s.candle = chart.addSeries(CandlestickSeries, { upColor: up, downColor: down, borderUpColor: up, borderDownColor: down, wickUpColor: up, wickDownColor: down }, 0);
+      s.freeze = chart.addSeries(HistogramSeries, { priceScaleId: 'freeze', color: FREEZE_FILL, lastValueVisible: false, priceLineVisible: false }, 0);
+      chart.priceScale('freeze').applyOptions({ visible: false, scaleMargins: { top: 0, bottom: 0 } });
+      s.volume = chart.addSeries(HistogramSeries, { priceFormat: { type: 'volume' }, priceScaleId: 'volume', lastValueVisible: false, priceLineVisible: false, color: VOLUME_COLOR }, 0);
+      chart.priceScale('volume').applyOptions({ scaleMargins: { top: 0.8, bottom: 0 } });
+      const line = (color, width = 1, pane = 0, extra = {}) => chart.addSeries(LineSeries, { color, lineWidth: width, priceLineVisible: false, lastValueVisible: false, crosshairMarkerVisible: false, ...extra }, pane);
+      OVERLAYS.forEach(id => { s[id] = line(INDICATORS.find(i => i.id === id).color, id === 'vwap' ? 2 : 1); });
+      ['bb_upper', 'bb_mid', 'bb_lower'].forEach(k => { s[k] = line('#8f99a8', 1, 0, k === 'bb_mid' ? { lineStyle: 2 } : {}); });
+      s.volavg = chart.addSeries(LineSeries, { color: '#f2b544', lineWidth: 1, priceScaleId: 'volume', priceLineVisible: false, lastValueVisible: false, crosshairMarkerVisible: false }, 0);
+      PANES.forEach((id, n) => { const ind = INDICATORS.find(i => i.id === id); s[id] = line(ind.color, 1, n + 1, { title: ind.label, lastValueVisible: true }); });
+      seriesRef.current = s;
+      markersRef.current = createSeriesMarkers ? createSeriesMarkers(s.candle, []) : null;
+      chart.timeScale().subscribeVisibleLogicalRangeChange(logical => {
+        const r = chart.timeScale().getVisibleRange();
+        visibleRef.current = r ? { from: Number(r.from), to: Number(r.to) } : null;
+        if (armedRef.current && needsOlder(logical, olderRef.current)) loadOlderRef.current();
+      });
+      const arm = () => { armedRef.current = true; };
+      const armDrag = e => { if (e.buttons) armedRef.current = true; };
+      // Keyboard text alternative: arrows step a crosshair one candle at a time with an aria-live OHLCV readout.
+      const onKey = e => {
+        const dd = derivedRef.current;
+        const closed = dd?.closed || [];
+        const idx = stepCrosshairIndex(crossRef.current, e.key, closed.length);
+        if (e.key === 'Escape') { crossRef.current = null; try { chart.clearCrosshairPosition(); } catch { /* old API */ } return; }
+        if (idx === null || e.shiftKey || e.ctrlKey || e.metaKey) return;
+        e.preventDefault(); e.stopPropagation();   // stepping, not panning (Shift + arrows still pan once focused)
+        crossRef.current = idx;
+        const c = closed[idx];
+        try { chart.setCrosshairPosition(c.close, c.time, s.candle); } catch { /* old API */ }
+        setReadout(readoutText(c, dd.timeframe, { index: dd.indexSeries }));
+      };
+      ['mousedown', 'wheel', 'touchstart'].forEach(n => el.addEventListener(n, arm, { passive: true }));
+      el.addEventListener('mousemove', armDrag);
+      el.addEventListener('keydown', onKey);
+      const ro = new ResizeObserver(() => chart.applyOptions({ width: el.clientWidth, height: el.clientHeight }));
+      ro.observe(el);
+      setReady(true);
+      cleanup = () => {
+        ['mousedown', 'wheel', 'touchstart'].forEach(n => el.removeEventListener(n, arm)); el.removeEventListener('mousemove', armDrag); el.removeEventListener('keydown', onKey);
+        ro.disconnect(); unwire(); unTouch(); chart.remove(); chartRef.current = null; seriesRef.current = {}; linesRef.current = []; markersRef.current = null;
+      };
+      if (disposed) cleanup();
+    })();
+    return () => { disposed = true; requestRef.current?.abort(); cleanup?.(); };
+  }, []);
+
+  // ── candles ────────────────────────────────────────────────────────────────────────────────────────────────
+  const symbol = view.chartSymbol;
+  const key = `${symbol}|${range}|${timeframe}`;
+  const fetchCandles = useCallback(async () => {
+    if (!symbol) return;
+    requestRef.current?.abort();
+    const controller = new AbortController();
+    requestRef.current = controller;
+    setLoading(true);
+    try {
+      const body = await getJson(`${ATHENA}/zerodha/candles/history?${new URLSearchParams({ symbol, interval: serverInterval(timeframe), range })}`, controller.signal);
+      if (controller.signal.aborted) return;
+      const got = Math.floor(Date.now() / 1000);
+      cacheRef.current.set(key, { payload: body, receivedSec: got });
+      setPayload(prev => (prev && prev.__key === key && prev.candles?.length > (body.candles?.length || 0)
+        ? { ...body, __key: key, candles: mergeCandles(prev.candles, body.candles) } : { ...body, __key: key }));   // keep scrolled-back history
+      setReceivedSec(got); setError('');
+      setNote(body.partial && body.error ? body.error : '');
+    } catch (e) {
+      if (!controller.signal.aborted) setError(e.message || 'request failed');
+    } finally {
+      if (!controller.signal.aborted) setLoading(false);
+    }
+  }, [ATHENA, symbol, range, timeframe, key]);
+
+  useEffect(() => {   // new symbol / range / timeframe: show the cached copy at once, then refetch; poll while visible
+    if (!ready || !selection) return undefined;
+    const cached = cacheRef.current.get(key);
+    setPayload(cached ? { ...cached.payload, __key: key } : null);
+    setReceivedSec(cached ? cached.receivedSec : null);
+    setError(''); setNote(''); setReadout(''); crossRef.current = null;
+    armedRef.current = false; olderRef.current = { loading: false, exhausted: false };
+    return createVisibilityPoller({ intervalMs: isIntraday(timeframe) ? 60_000 : 3_600_000, load: fetchCandles });
+  }, [ready, selection, key, timeframe, fetchCandles]);
+
+  const loadOlder = useCallback(async () => {
+    const cur = derivedRef.current?.raw;
+    if (olderRef.current.loading || olderRef.current.exhausted || !cur?.length) return;
+    olderRef.current = { ...olderRef.current, loading: true };
+    try {
+      const page = await getJson(`${ATHENA}/zerodha/candles/history?${new URLSearchParams({ symbol, interval: serverInterval(timeframe), range: 'MAX', before: String(cur[0].time), days: String(PAGE_DAYS[timeframe] || 30) })}`);
+      if (!page.candles?.length) { olderRef.current.exhausted = true; setNote('Reached the oldest candles Kite has for this symbol.'); return; }
+      setPayload(prev => (prev && prev.__key === key ? { ...prev, candles: mergeCandles(page.candles, prev.candles) } : prev));
+    } catch (e) { setNote(`Could not load older candles: ${e.message}`); } finally { olderRef.current.loading = false; }
+  }, [ATHENA, symbol, timeframe, key]);
+  loadOlderRef.current = loadOlder;
+
+  // ── derive and paint ───────────────────────────────────────────────────────────────────────────────────────
+  const d = useMemo(() => deriveChart({ payload: payload?.__key === key ? payload : null, timeframe, nowSec, receivedSec, config, view, journal, ideas, groupsOn, visible: visibleRef.current, error }),
+    [payload, key, timeframe, nowSec, receivedSec, config, view, journal, ideas, groupsOn, error]);
+  derivedRef.current = { ...d, timeframe, raw: payload?.__key === key ? payload.candles : [] };
+
+  // Painting depends on the data, not on the 1 s clock: a stable signature avoids re-setting data every second.
+  const paintSig = `${key}|${d.closed.length}|${d.closed.at(-1)?.time}|${d.closed.at(-1)?.close}|${d.zones.length}|${d.zones.at(-1)?.officialKnown}|${JSON.stringify(indOn)}|${d.lines.map(l => l.title).join('|')}|${d.markers.length}`;
+  useEffect(() => {
+    const s = seriesRef.current, chart = chartRef.current;
+    if (!s.candle || !chart) return;
+    const dd = d;
+    const frozenStyle = c => (inFreeze(c, dd.zones) ? { color: 'rgba(0,0,0,0)', borderColor: FROZEN_EDGE, wickColor: FROZEN_EDGE } : {});
+    s.candle.setData(dd.closed.map(c => ({ time: c.time, open: c.open, high: c.high, low: c.low, close: c.close, ...frozenStyle(c) })));
+    s.freeze.setData(dd.closed.filter(c => inFreeze(c, dd.zones)).map(c => ({ time: c.time, value: 1 })));
+    const ind = dd.indicators, other = dd.rules.other.ok;
+    const put = (id, values, show) => s[id]?.setData(show && values ? seriesPoints(dd.closed, values) : []);
+    ['ema9', 'ema20', 'ema50', 'ema200'].forEach(id => put(id, ind[id], indOn[id] && other));
+    put('vwap', ind.vwap, indOn.vwap && dd.rules.vwap.ok && other);
+    put('bb_upper', ind.bb_upper, indOn.bb && other); put('bb_mid', ind.bb_mid, indOn.bb && other); put('bb_lower', ind.bb_lower, indOn.bb && other);
+    const vol = indOn.volume && dd.rules.volume.ok;
+    put('volavg', ind.vol_sma20, vol && other);
+    s.volume.setData(vol ? dd.closed.filter(c => Number(c.volume) > 0).map(c => ({ time: c.time, value: Number(c.volume), color: VOLUME_COLOR })) : []);
+    PANES.forEach(id => put(id, ind[id], indOn[id] && other));
+    try {   // panes take space inside the fixed chart height (CLS 0)
+      const panes = chart.panes();
+      panes[0]?.setStretchFactor(PANES.some(id => indOn[id] && other) ? 3 : 1);
+      PANES.forEach((id, n) => panes[n + 1]?.setStretchFactor(indOn[id] && other ? 1 : 0.0001));
+    } catch { /* panes API absent */ }
+    linesRef.current.forEach(l => { try { s.candle.removePriceLine(l); } catch { /* gone */ } });
+    linesRef.current = dd.lines.map(l => s.candle.createPriceLine({ price: l.price, color: l.color, lineWidth: l.lineWidth, lineStyle: l.lineStyle, axisLabelVisible: true, title: l.title }));
+    markersRef.current?.setMarkers(dd.markers);
+    if (fitKeyRef.current !== key && dd.closed.length) { chart.timeScale().fitContent(); fitKeyRef.current = key; }
+  }, [paintSig]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  // Ctrl K finds a symbol.
+  useEffect(() => {
+    const onKey = e => { if ((e.ctrlKey || e.metaKey) && String(e.key).toLowerCase() === 'k') { e.preventDefault(); stockRef.current?.focus(); } };
+    document.addEventListener('keydown', onKey);
+    return () => document.removeEventListener('keydown', onKey);
+  }, []);
+
+  const sections = useMemo(() => railModel({ positions, ideas }), [positions, ideas]);
+  const selectedKey = selection ? (selection.kind === 'trade' ? `trade:${selection.id}` : selection.kind === 'idea' ? `idea:${selection.id}` : `index:${selection.symbol}`) : '';
+  const symbolIdeas = useMemo(() => ideas.filter(i => String(i?.underlying || i?.symbol || '').toUpperCase() === String(view.ideasSymbol || view.underlying || '').toUpperCase()), [ideas, view]);
+  const onSelect = it => {
+    if (it.kind === 'trade') setSelection({ kind: 'trade', id: it.id });
+    else if (it.kind === 'idea') setSelection({ kind: 'idea', id: it.id, symbol: it.symbol });
+    else setSelection({ kind: 'index', symbol: it.symbol });
+  };
+  const ariaLabel = chartAriaLabel(view.title, timeframe, d.lines);
+
+  return (
+    <ChartV2View
+      d={d} view={view} sections={sections} selectedKey={selectedKey} range={range} timeframe={timeframe} basis={basis}
+      indOn={indOn} groupsOn={groupsOn} loading={loading} note={note} readout={readout} showTable={showTable} symbolIdeas={symbolIdeas}
+      stockValue={stock} stockRef={stockRef} onStockChange={e => setStock(e.target.value)}
+      onStockSubmit={e => { e.preventDefault(); const sym = stock.trim().toUpperCase(); if (sym) setSelection({ kind: 'stock', symbol: sym }); }}
+      onSelect={onSelect} onBasis={setBasis} onRange={id => { setTimeframe(tf => timeframeForRange(id, tf)); setRange(id); }} onTimeframe={setTimeframe}
+      onRefresh={() => fetchCandles()} onToggleTable={() => setShowTable(v => !v)}
+      onToggleInd={id => setIndOn(prev => ({ ...prev, [id]: !prev[id] }))} onAllOff={() => setIndOn(Object.fromEntries(INDICATORS.map(i => [i.id, false])))}
+      onToggleGroup={id => setGroupsOn(prev => ({ ...prev, [id]: !prev[id] }))}
+      chartSlot={<div ref={containerRef} className="chartV2Canvas" role="group" aria-roledescription="chart" aria-label={ariaLabel} aria-busy={loading} style={{ width: '100%', height: '100%' }}>
+        {loading && !d.closed.length && <span style={{ position: 'absolute', left: 12, top: 12 }}>Loading candles…</span>}
+      </div>}
+    />
+  );
+}
