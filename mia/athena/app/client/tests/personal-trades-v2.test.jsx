@@ -10,6 +10,7 @@ import {
 import { pickPtMode, PT_KEY, queryChoice } from '../components/personal-v2/switch.js';
 import { LEARN_KEY, readLearn, writeLearn } from '../components/personal-v2/teaching.js';
 import TradeFile from '../components/personal-v2/TradeFile.jsx';
+import { closedSentence, keyCards, openSentence, priceLadder, riskSentence, ruleTally, termsFor } from '../components/personal-v2/plain.js';
 import PerformanceV2 from '../components/personal-v2/PerformanceV2.jsx';
 import PersonalTradesSwitch from '../components/personal-v2/PersonalTradesSwitch.jsx';
 import { loadPositionsAll, loadRiskDay, PersonalTradesView } from '../components/personal-v2/PersonalTradesV2.jsx';
@@ -392,5 +393,59 @@ describe('Kite fills table and exit source from the Tracker (T-391.BE1, T-391.BE
     expect(exitSourceOf(C1)).toBeNull();
     const html = text(renderToStaticMarkup(<TradeFile row={{ id: 'C1', kind: 'closed', p: { ...C1, exit_source: 'YOUR_ORDER' } }} ctx={ctxFor()} />));
     expect(html).toMatch(/Exit source Exit by your order \(Kite order placed by your account\)/);
+  });
+});
+
+// 9 Oct 2026 clarity pass (user: "numbers floating everywhere; an inexperienced trader should understand by looking"):
+// one plain sentence, labelled key figures and a price ladder on top; every step leads with one sentence and keeps its
+// bases, formulas, sources and UNAVAILABLE reasons closed under "Details" (still in the page, never dropped).
+describe('trade file reads in one look (plain sentence, key figures, Details closed)', () => {
+  const sumOf = html => text((/data-testid="trade-summary"[^>]*>([\s\S]*?)<\/section>/.exec(html) || [])[1] || '');
+  it('closed trade: one sentence with net after charges and trade R; six labelled key figures; the ladder', () => {
+    expect(closedSentence(C2)).toBe('You bought 1 lot (65 qty) of NIFTY 13th w OCT 25150 CE at ₹92.60 and sold at ₹71.80 — loss ₹1,410.87 after charges (−1.36 trade R).');
+    const html = renderToStaticMarkup(<TradeFile row={{ id: 'C2', kind: 'closed', p: C2 }} ctx={ctxFor()} />);
+    expect(sumOf(html)).toMatch(/^ You bought 1 lot \(65 qty\)/);
+    expect(keyCards(C2, { open: false }).map((c) => c.label)).toEqual(['Entry ₹', 'Exit ₹', 'Stop at entry ₹', 'Target ₹', 'P&L', 'Trade R']);
+    expect(keyCards(C2, { open: false }).find((c) => c.key === 'pnl')).toMatchObject({ value: '−₹1,410.87', sub: 'after ₹58.87 charges', tone: 'down' });
+    expect(priceLadder(C2, { open: false }).map((r) => r.label)).toEqual(['Target 2', 'Target 1', 'Entry', 'Stop at entry', 'Exit']);
+    expect(text(html)).toMatch(/You kept \d+ rules? and broke 1 \(exit at or before the stop\)/);
+    expect(html).not.toMatch(/<svg|<img|<canvas/);
+  });
+  it('without charges or a stop: UNKNOWN with its reason, never zero', () => {
+    const bare = { ...C1, net_pnl: null, r_net: null, r_gross: null, costs: null, stop: null };
+    expect(closedSentence(bare)).toBe('You bought 1 lot (65 qty) of NIFTY 13th w OCT 25050 PE at ₹80.75 and sold at ₹98.30 — profit ₹1,140.75 before charges (charges UNKNOWN; trade R UNKNOWN: no stop recorded at entry).');
+    expect(keyCards(bare, { open: false }).find((c) => c.key === 'stop')).toMatchObject({ value: 'UNKNOWN', unknown: true });
+  });
+  it('open trade: price now, open P&L before charges, and the loss at the stop in plain words', () => {
+    expect(openSentence(T2)).toBe('You bought 1 lot (65 qty) of NIFTY 13th w OCT 25200 CE at ₹118.20 (average). It is now ₹131.60 — open profit ₹871.00 before charges (+1.31 trade R).');
+    expect(riskSentence(T2).text).toBe('If the price falls to your stop ₹104.00, you lose about ₹980.40 including charges = 0.16 R (acct).');
+    expect(riskSentence(T3)).toMatchObject({ text: 'No stop is set, so the possible loss cannot be measured and no stop alert can fire.', unknown: true });
+    expect(openSentence(T2, { stale: true, lastSync: at('11:30:00') })).toMatch(/It was ₹131\.60 at 11:30 \(STALE\)/);
+    const html = renderToStaticMarkup(<TradeFile row={{ id: 'T2', kind: 'open', p: T2 }} ctx={ctxFor()} />);
+    expect(html).toMatch(/data-testid="risk-sentence"/);
+    expect(priceLadder(T2, { open: true }).map((r) => r.key)).toEqual(['now', 'entry', 'stop0', 'stop']);
+  });
+  it('every step leads with one sentence; the long material is inside a closed Details', () => {
+    const html = renderToStaticMarkup(<TradeFile row={{ id: 'T2', kind: 'open', p: T2 }} ctx={ctxFor()} />);
+    expect((html.match(/data-testid="step-lead"/g) || []).length).toBeGreaterThanOrEqual(4);
+    expect(html).not.toMatch(/<details[^>]* open/);   // closed by default
+    const details = html.match(/<details[\s\S]*?<\/details>/g) || [];
+    expect(details.length).toBeGreaterThanOrEqual(4);
+    expect(details.join(' ')).toMatch(/backend ticket T-391\.3/);   // the UNAVAILABLE reason is kept, under Details
+    expect(details.join(' ')).toMatch(/Kite fills table: UNAVAILABLE/);
+    // the NO STOP warning and the Set my stop form stay OUTSIDE Details (an action never hides)
+    const t3 = renderToStaticMarkup(<TradeFile row={{ id: 'T3', kind: 'open', p: T3 }} ctx={ctxFor()} />);
+    const outside = t3.replace(/<details[\s\S]*?<\/details>/g, '');
+    expect(outside).toMatch(/data-testid="set-stop"/);
+    expect(text(outside)).toMatch(/NO STOP: risk and trade R cannot be measured/);
+  });
+  it('words a beginner needs are explained in one line each; no advice wording', () => {
+    const all = [...termsFor(C2, { open: false }), ...termsFor(T2, { open: true, oneR: ONE_R })];
+    expect(all.map(([k]) => k)).toEqual(['Trade R', 'Stop at entry', 'Charges', 'MAE / MFE', 'Trade R', 'Stop at entry', 'R (acct)']);
+    expect(all.find(([k]) => k === 'R (acct)')[1]).toMatch(/₹6,000\.00 today/);
+    const words = [closedSentence(C2), openSentence(T2), riskSentence(T2).text, ...all.map(([, v]) => v)].join(' ');
+    expect(words).not.toMatch(/\b(approve|you should|recommend|place an order)\b/i);
+    expect(ruleTally([{ status: 'KEPT', label: 'A' }, { status: 'BROKEN', label: 'Exit at or before the stop' }, { status: 'UNAVAILABLE', label: 'C' }]))
+      .toBe('You kept 1 rule and broke 1 (exit at or before the stop); 1 could not be checked (UNAVAILABLE).');
   });
 });

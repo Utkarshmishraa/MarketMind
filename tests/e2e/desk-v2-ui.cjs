@@ -326,6 +326,26 @@ const server = http.createServer((req, res) => {
         assert.equal(await page.locator('.dv-row').evaluateAll(ns => ns.map(n => n.dataset.key).join()), before, 'rows keep their order across polls');
         assert.ok(cls < 0.001, `${tag}: CLS ${cls} across 20 polls`);
         measures[`${tag} CLS(20 polls)`] = cls;
+        // 9 Oct 2026 clarity pass: one plain sentence + key figures + price ladder first; the full lines closed under
+        // Details, whose open state survives the rebuild on each poll
+        const trade = page.locator('.dv-step[data-step="trade"]');
+        assert.match(await trade.locator('.dv-lead').textContent(), /^You bought 1 lot \(65 qty\) at ₹100\.00 \(average\)\. It is now ₹11\d\.00 — open profit ₹\d+ before charges \(\+[\d.]+ trade R\)\.$/);
+        assert.deepEqual(await trade.locator('.dv-cardk dt').allTextContents(), ['Entry ₹', 'Now ₹', 'Stop ₹', 'Target ₹', 'P&L now', 'Trade R now']);
+        assert.deepEqual(await trade.locator('.dv-ladder li').evaluateAll(ns => ns.map(n => n.dataset.kind)), ['target', 'now', 'entry', 'stop']);
+        assert.match(await page.locator('.dv-step[data-step="risk"] .dv-lead').textContent(), /^If the price falls to the stop ₹90\.00, you lose about ₹650 before charges = 0\.11 R \(1 R = your planned risk per trade, ₹6,000\)\.$/);
+        assert.equal(await trade.locator('details.dv-details').evaluate(d => d.open), false, 'Details start closed');
+        assert.equal(await trade.locator('.dv-kv').isVisible(), false, 'the full lines sit under Details');
+        assert.match(await trade.textContent(), /Fills.*LTP.*P&L.*Current stop.*Targets/s, 'every line is still in the step');
+        await trade.scrollIntoViewIfNeeded();
+        await page.screenshot({path: path.join(SHOTS, `v2-${tag}-position-steps.png`)});
+        await trade.locator('details.dv-details > summary').click();
+        await page.evaluate(() => window.MIA_DESK_POLL.refreshNow('/api/orchestrator/monitor?mode=live'));
+        await sleep(300);
+        assert.equal(await page.locator('.dv-step[data-step="trade"] details.dv-details').evaluate(d => d.open), true, 'an opened Details stays open across a poll');
+        await page.screenshot({path: path.join(SHOTS, `v2-${tag}-position-details-open.png`)});
+        await page.locator('.dv-step[data-step="trade"] details.dv-details > summary').click();
+        const leadW = await page.locator('.dv-step[data-step="risk"] .dv-lead').evaluate(n => n.getBoundingClientRect().width);
+        assert.ok(leadW <= 760, `${tag}: a plain sentence is at most ~72 characters wide (${leadW}px)`);
         // an unchanged poll writes nothing in the list except age labels (the second line of a row carries the quote age)
         const writes = await page.evaluate(async () => {
           let n = 0; const seen = []; const mo = new MutationObserver(l => { const real = l.filter(m => !(m.target.closest ? m.target.closest(".dv-rsub") : m.target.parentNode?.closest(".dv-rsub"))); n += real.length; real.slice(0, 3).forEach(m => seen.push(m.type + ":" + (m.target.className || m.target.parentNode?.className) + ":" + (m.attributeName || "") + ":" + String(m.target.textContent).slice(0, 30))); }); mo.observe(document.querySelector(".dv-list"), {subtree: true, childList: true, characterData: true, attributes: true});
@@ -450,6 +470,10 @@ const server = http.createServer((req, res) => {
         const outcome = await page.locator('.dv-step[data-step="outcome"]').textContent();
         assert.match(outcome, /Outcome and what to learn/); assert.match(outcome, /UNAVAILABLE/); assert.match(outcome, /From your own rules and fills, not advice\./);
         assert.match(outcome, /To learn/);
+        assert.match(await page.locator('.dv-step[data-step="outcome"] .dv-lead').textContent(), /could not be checked \(UNAVAILABLE\)|broken/);
+        assert.match(await page.locator('.dv-step[data-step="trade"] .dv-lead').textContent(), /^This trade went in at ₹120\.00 and out at ₹101\.50 — loss ₹1,200 before charges \(charges UNKNOWN; trade R UNKNOWN: the stop at entry is not in the closed-trade data\)\.$/);
+        assert.equal(await page.locator('.dv-step[data-step="outcome"] details.dv-details').evaluate(d => d.open), false);
+        await page.locator('.dv-step[data-step="trade"]').scrollIntoViewIfNeeded();
         await page.screenshot({path: path.join(SHOTS, `v2-${tag}-closed-review.png`)});
         // tour: never starts by itself in session (a strip chip waits); the ? menu replays it; non-modal, Skip ends it
         assert.equal(await page.locator('.dv-tour:not([hidden])').count(), 0, 'no tour during the session');

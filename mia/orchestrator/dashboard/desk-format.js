@@ -181,7 +181,148 @@
       reason: available ? '' : (status.disabled_reason || `TEST data is off: ${why}.`)};
   }
 
-  const MIA_FMT = Object.freeze({testGate, TEST_TITLE, num, money, price, signedMoney, ist, hhmm, words, istDay, todayIst, stamp, tsOf, kiteName, kiteExpiry,
+  // ── 9 Oct 2026 clarity pass (user: "numbers floating everywhere; the user is an inexperienced trader"). Pure helpers
+  // that turn figures the case file already shows into ONE plain sentence, a few labelled key figures and a price
+  // ladder. Nothing new is computed beyond simple differences of shown prices; unknown stays UNKNOWN, never zero.
+  // Wording: facts only, never "approve", "size" or "order" advice; R is 1R (your planned risk per trade), the trade's
+  // own multiple is always written "trade R".
+  const UNK = 'UNKNOWN';
+  const rs = v => (num(v) ? `₹${price(v)}` : `a price ${UNK}`);
+  const signR = v => `${v > 0 ? '+' : v < 0 ? '−' : ''}${Math.abs(v).toFixed(2)}`;
+  const lotWords = (qty, lot, lots) => {
+    const q = num(qty) ? Math.abs(qty) : null;
+    const l = num(lots) ? lots : q != null && num(lot) && lot > 0 && Number.isInteger(q / lot) ? q / lot : null;
+    if (l != null && q != null) return `${l} lot${l === 1 ? '' : 's'} (${NF_WHOLE.format(q)} qty)`;
+    return q != null ? `${NF_WHOLE.format(q)} qty` : '';
+  };
+  const pnlWords = (v, basis) => (!num(v) ? `profit or loss ${UNK}` : v === 0 ? `no profit or loss ${basis}` : `${v > 0 ? 'profit' : 'loss'} ${money(Math.abs(v))} ${basis}`);
+  const toneOf = v => (!num(v) || v === 0 ? '' : v > 0 ? 'up' : 'down');
+  const keyCard = (label, value, sub, tone) => ({label, value, sub: sub || '', tone: tone || ''});
+  /** Price ladder, highest first; each rung says what it means for the whole position in ₹ from the entry (gross). */
+  function priceLadder(points, {entry, qty, side} = {}) {
+    const sign = side === 'SELL' ? -1 : 1;
+    const q = num(qty) ? Math.abs(qty) : null;
+    const rungs = points.filter(p => p && num(p.price));
+    if (rungs.length < 3) return null;
+    rungs.sort((a, b) => b.price - a.price);
+    return rungs.map(p => {
+      const rupees = p.kind !== 'entry' && num(entry) && q != null ? sign * (p.price - entry) * q : null;
+      return {...p, value: price(p.price), rupees: rupees == null ? '' : signedMoney(rupees), tone: toneOf(rupees)};
+    });
+  }
+  /** An open position of yours (the desk row's /monitor record). leg = the risk-day leg (charges included) when present. */
+  function plainPosition(r, {oneR, leg, stale, asOf, marketClosed} = {}) {
+    const o = r || {};
+    const sell = String(o.side || '').toUpperCase() === 'SELL';
+    const stop = num(o.current_stop) ? o.current_stop : num(o.stop) ? o.stop : null;
+    const stop0 = num(o.initial_stop) ? o.initial_stop : num(o.stop) && !o.stop_trailed ? o.stop : null;
+    const t = Array.isArray(o.targets) ? o.targets.filter(num) : [];
+    const sign = sell ? -1 : 1;
+    const riskPts = num(o.avg_price) && num(o.stop) ? (o.avg_price - o.stop) * sign : null;
+    const tradeR = num(o.ltp) && num(o.avg_price) && riskPts > 0 ? (o.ltp - o.avg_price) * sign / riskPts : null;
+    const size = lotWords(o.quantity, o.lot_size, o.lots);
+    const nowWords = !num(o.ltp) ? `The price now is ${UNK}.`
+      : `${stale ? `The last price was ${rs(o.ltp)} (STALE${asOf ? ` as of ${asOf}` : ''})` : marketClosed ? `The last price at the close was ${rs(o.ltp)}` : `It is now ${rs(o.ltp)}`} — open ${pnlWords(o.pnl, 'before charges')}${num(tradeR) ? ` (${signR(tradeR)} trade R)` : ''}.`;
+    const sentence = `You ${sell ? 'sold' : 'bought'} ${size ? `${size} ` : ''}at ${rs(o.avg_price)} (average). ${nowWords}`;
+    const move = sell ? 'rises' : 'falls';
+    let risk;
+    if (!num(stop)) risk = {text: 'No stop is set, so the possible loss cannot be measured and no stop alert can fire.', unknown: true};
+    else {
+      const withCharges = leg && num(leg.pnl_at_stop);
+      const gross = num(o.avg_price) && num(o.quantity) ? sign * (stop - o.avg_price) * Math.abs(o.quantity) : null;
+      const v = withCharges ? leg.pnl_at_stop : gross;
+      const inR = num(v) && num(oneR) && oneR > 0 ? ` = ${(Math.abs(v) / oneR).toFixed(2)} R (1 R = your planned risk per trade, ${money(oneR)})` : '';
+      risk = !num(v) ? {text: `If the price ${move} to the stop ${rs(stop)}, the loss is ${UNK}.`, unknown: true}
+        : v >= 0 ? {text: `If the price ${move} to the stop ${rs(stop)}, you keep about ${money(v)} ${withCharges ? 'after charges' : 'before charges'}: the stop is past your entry.`, unknown: false}
+          : {text: `If the price ${move} to the stop ${rs(stop)}, you lose about ${money(Math.abs(v))} ${withCharges ? 'including charges' : 'before charges'}${inR}.`, unknown: false};
+    }
+    const cards = [
+      keyCard('Entry ₹', num(o.avg_price) ? price(o.avg_price) : UNK, 'your average price'),
+      keyCard('Now ₹', num(o.ltp) ? price(o.ltp) : UNK, stale ? `STALE${asOf ? ` · ${asOf}` : ''}` : marketClosed ? 'last price at the close' : 'Kite price', stale ? 'stale' : ''),
+      keyCard('Stop ₹', num(stop) ? price(stop) : UNK, num(stop) ? (o.stop_trailed && num(o.initial_stop) ? `trailed · at entry ${price(o.initial_stop)}` : 'current stop') : 'no stop set', num(stop) ? '' : 'act'),
+      keyCard('Target ₹', t.length ? price(t[0]) : '—', t.length ? `T1${t[1] != null ? ` · T2 ${price(t[1])}` : ''}` : 'no target'),
+      keyCard('P&L now', num(o.pnl) ? signedMoney(o.pnl) : UNK, 'before charges', stale ? 'stale' : toneOf(o.pnl)),
+      keyCard('Trade R now', num(tradeR) ? signR(tradeR) : UNK, num(tradeR) ? 'from the stop at entry' : 'no stop at entry', num(tradeR) ? '' : 'act'),
+    ];
+    const pts = [
+      ...t.slice(0, 2).map((v, i) => ({key: `t${i + 1}`, label: `Target ${i + 1}`, price: v, kind: 'target', note: 'if reached'})),
+      {key: 'now', label: 'Now', price: o.ltp, kind: 'now', note: stale ? 'STALE' : 'last price'},
+      {key: 'entry', label: 'Entry', price: o.avg_price, kind: 'entry', note: 'your average'},
+      {key: 'stop', label: 'Stop', price: stop, kind: 'stop', note: o.stop_trailed ? 'trailed' : 'current'},
+      ...(num(stop0) && stop0 !== stop ? [{key: 'stop0', label: 'Stop at entry', price: stop0, kind: 'stop', note: '−1 trade R here'}] : []),
+    ];
+    return {sentence, risk, cards, ladder: priceLadder(pts, {entry: o.avg_price, qty: o.quantity, side: sell ? 'SELL' : 'BUY'})};
+  }
+  /** An idea's levels (entry trigger, stop, targets) for a beginner; per-lot rupees when the lot size is known. */
+  function plainIdea({entry, stop, targets, lot, side, option} = {}) {
+    const sell = side === 'SELL';
+    const t = (targets || []).filter(num);
+    const what = option ? 'premium' : 'price';
+    const perLot = v => (num(v) && num(entry) && num(lot) ? (sell ? -1 : 1) * (v - entry) * lot : null);
+    const loss = perLot(stop);
+    const sentence = num(entry)
+      ? `The idea: enter only if the ${what} trades ${sell ? 'below' : 'above'} ${rs(entry)}. Stop ${rs(stop)}${t.length ? `, first target ${rs(t[0])}` : ''}.${num(loss) ? ` If the stop is hit, 1 lot loses about ${money(Math.abs(loss))} before charges.` : ''}`
+      : `The idea's entry price is ${UNK}.`;
+    const cards = [
+      keyCard('Entry ₹', num(entry) ? price(entry) : UNK, `only ${sell ? 'below' : 'above'} this`),
+      keyCard('Stop ₹', num(stop) ? price(stop) : UNK, num(loss) ? `${signedMoney(loss)} per lot` : 'per-lot loss unknown', num(stop) ? '' : 'act'),
+      keyCard('Target 1 ₹', t[0] != null ? price(t[0]) : '—', num(perLot(t[0])) ? `${signedMoney(perLot(t[0]))} per lot` : ''),
+      ...(t[1] != null ? [keyCard('Target 2 ₹', price(t[1]), num(perLot(t[1])) ? `${signedMoney(perLot(t[1]))} per lot` : '')] : []),
+    ];
+    const pts = [...t.slice(0, 2).map((v, i) => ({key: `t${i + 1}`, label: `Target ${i + 1}`, price: v, kind: 'target', note: 'if reached'})),
+      {key: 'entry', label: 'Entry', price: entry, kind: 'entry', note: 'trigger'}, {key: 'stop', label: 'Stop', price: stop, kind: 'stop', note: 'exit if reached'}];
+    return {sentence, cards, ladder: priceLadder(pts, {entry, qty: lot, side: sell ? 'SELL' : 'BUY'}), ladderUnit: 'per lot'};
+  }
+  /** An idea's risk for ONE lot from the server's sizing block (T-400), in words; advisory, never a size to take. */
+  function plainIdeaRisk(s, oneR) {
+    const z = s && typeof s === 'object' ? s : {};
+    const or = num(oneR) ? oneR : num(z.one_r_available) ? z.one_r_available : null;
+    const allIn = num(z.loss_per_lot_all_in) ? z.loss_per_lot_all_in : null;
+    const sentence = num(allIn)
+      ? `With 1 lot, if the stop is hit you lose about ${money(allIn)} including charges and slippage${num(z.loss_per_lot_all_in_r) ? ` = ${z.loss_per_lot_all_in_r.toFixed(2)} R` : ''}${num(or) ? ` (1 R = your planned risk per trade, ${money(or)})` : ''}.`
+      : num(z.loss_per_lot_at_stop) ? `With 1 lot, the loss to the stop is ${money(z.loss_per_lot_at_stop)} before charges; the all-in loss is ${UNK}.`
+        : `The loss for 1 lot is ${UNK} (details below).`;
+    const cards = [
+      keyCard('1 R', num(or) ? money(or) : UNK, 'your planned risk', num(or) ? '' : 'act'),
+      keyCard('Loss at stop', num(allIn) ? money(allIn) : UNK, '1 lot, all-in', num(allIn) ? '' : 'act'),
+      keyCard('Lots that fit', num(z.lots_that_fit) ? String(z.lots_that_fit) : UNK, 'advisory only', num(z.lots_that_fit) ? '' : 'act'),
+      keyCard('Worst case', num(z.worst_case_per_lot) ? money(z.worst_case_per_lot) : UNK, 'per lot, premium to zero', num(z.worst_case_per_lot) ? '' : 'act'),
+    ];
+    return {sentence, cards};
+  }
+  /** A closed trade of yours: what you did, the prices and the result. f = figures the review already shows. */
+  function plainClosed(f) {
+    const o = f || {};
+    const sell = String(o.side || '').toUpperCase() === 'SELL';
+    const size = lotWords(o.qty, o.lot, null);
+    const money2 = pnlWords(num(o.net) ? o.net : o.gross, num(o.net) ? 'after charges' : 'before charges');
+    const r = num(o.rNet) ? `${signR(o.rNet)} trade R` : num(o.tradeR) ? `${signR(o.tradeR)} trade R before charges` : `trade R ${UNK}: ${o.rUnknown || 'no stop recorded at entry'}`;
+    const did = !o.side ? `This trade went in at ${rs(o.entry)} and out at ${rs(o.exit)}`   // side not in the record: never guessed
+      : `You ${sell ? 'sold' : 'bought'} ${size ? `${size} of ` : ''}${o.name || 'this contract'} at ${rs(o.entry)} and ${sell ? 'bought back' : 'sold'} at ${rs(o.exit)}`;
+    const sentence = `${did} — ${money2} (${!num(o.net) && num(o.gross) ? `charges ${UNK}; ` : ''}${r}).`;
+    const t = (o.targets || []).filter(num);
+    const cards = [
+      keyCard('Entry ₹', num(o.entry) ? price(o.entry) : UNK, o.openedAt ? `${sell ? 'sold' : 'bought'} at ${hhmm(o.openedAt)}` : (sell ? 'sold' : 'bought')),
+      keyCard('Exit ₹', num(o.exit) ? price(o.exit) : UNK, o.closedAt ? `${sell ? 'bought back' : 'sold'} at ${hhmm(o.closedAt)}` : (sell ? 'bought back' : 'sold')),
+      keyCard('Stop at entry ₹', num(o.stop0) ? price(o.stop0) : UNK, num(o.stop0) ? '−1 trade R there' : 'none recorded', num(o.stop0) ? '' : 'act'),
+      keyCard('P&L', num(o.net) ? signedMoney(o.net) : num(o.gross) ? signedMoney(o.gross) : UNK, num(o.net) ? `after ${money(o.charges)} charges` : 'before charges', toneOf(num(o.net) ? o.net : o.gross)),
+      keyCard('Trade R', num(o.rNet) ? signR(o.rNet) : num(o.tradeR) ? signR(o.tradeR) : UNK, num(o.rNet) ? 'after charges' : num(o.tradeR) ? 'before charges' : 'no stop at entry', num(o.rNet) || num(o.tradeR) ? toneOf(num(o.rNet) ? o.rNet : o.tradeR) : 'act'),
+    ];
+    const pts = [...t.slice(0, 2).map((v, i) => ({key: `t${i + 1}`, label: `Target ${i + 1}`, price: v, kind: 'target', note: 'if reached'})),
+      {key: 'exit', label: 'Exit', price: o.exit, kind: 'now', note: 'you exited here'}, {key: 'entry', label: 'Entry', price: o.entry, kind: 'entry', note: 'you entered here'},
+      {key: 'stop0', label: 'Stop at entry', price: o.stop0, kind: 'stop', note: '−1 trade R here'}];
+    return {sentence, cards, ladder: priceLadder(pts, {entry: o.entry, qty: o.qty, side: sell ? 'SELL' : 'BUY'})};
+  }
+  /** One line per word, beginner wording (shown under the key figures). */
+  const PLAIN_TERMS = Object.freeze({
+    R: '1 R = your planned risk per trade (risk budget). 0.5 R = half of it.',
+    tradeR: '1 trade R = what this trade loses if its stop at entry is hit. +2 trade R = a profit twice that size.',
+    stopAtEntry: 'The stop when the trade was entered; trade R is measured from it even after the stop moves.',
+    charges: 'Brokerage, STT, exchange fees, stamp duty and GST. Net = gross − charges.',
+    maeMfe: 'MAE = how far the trade went against you at its worst; MFE = how far it went your way at its best.',
+  });
+
+  const MIA_FMT = Object.freeze({plainPosition, plainIdea, plainIdeaRisk, plainClosed, priceLadder, PLAIN_TERMS, testGate, TEST_TITLE, num, money, price, signedMoney, ist, hhmm, words, istDay, todayIst, stamp, tsOf, kiteName, kiteExpiry,
     LIFECYCLE_RE, queueKind, itemTimeIso, lotOf, initialStopText, paperStop, newestEntryFirst, levelsIssueText, gateVerdict, gateValue, BT_LAYER, btMonth, btStats,
     approveBlockReason, pctText, lotsText, ageText, leftText, kiteSymbolText, COPY_LABEL, COPY_MS, copyPlainText, AI_CHIP, aiChip});
   if (typeof module !== 'undefined' && module.exports) module.exports = MIA_FMT;

@@ -196,7 +196,11 @@
   const ctxWhyBtn = el('button', 'dv-ctxwhy', 'why?'); ctxWhyBtn.type = 'button';
   ctxWhyBtn.setAttribute('aria-expanded', 'false'); ctxWhyBtn.title = 'What this card is and is not';
   ctxLine.append(ctxToggle, ctxAge, ctxWhyBtn);
-  hdrRow.append(ctxLine, soundBar);
+  // 9 Oct 2026 (user): mount points for desk-watch.js (stable NIFTY bias chip in this fixed-height row; the morning
+  // watchlist panel under it). Empty until desk-watch.js fills them; v2 itself renders nothing there.
+  const watchSlot = el('span', 'dw-slot'); watchSlot.id = 'dv-watchslot';
+  const watchPanel = el('section', 'dw-panel'); watchPanel.id = 'dv-watchpanel'; watchPanel.hidden = true;
+  hdrRow.append(ctxLine, watchSlot, soundBar);
   const ctxWhy = el('p', 'dv-ctxwhytext'); ctxWhy.hidden = true;
   const ctxPanel = el('section', 'dv-ctxpanel'); ctxPanel.id = 'dv-ctxpanel'; ctxPanel.hidden = true;
   ctxPanel.setAttribute('aria-label', 'NIFTY market context details');
@@ -262,7 +266,7 @@
   // ? popover
   const pop = el('div', 'dv-pop'); pop.hidden = true; pop.setAttribute('role', 'dialog'); pop.setAttribute('aria-label', 'Help and settings');
   const reviewHost = el('section', 'dv-review'); reviewHost.hidden = true; reviewHost.setAttribute('aria-label', 'Review');
-  root.append(strip, hdrRow, ctxWhy, ctxPanel, fxBanners, banners, desk, reviewHost);
+  root.append(strip, hdrRow, ctxWhy, ctxPanel, watchPanel, fxBanners, banners, desk, reviewHost);
   document.body.append(root, overlay, pop);
   adoptFx(); setTimeout(adoptFx, 1500); window.addEventListener('load', adoptFx);
   function showView(v) {
@@ -793,18 +797,102 @@
     body.append(flow, side);
     caseCol.replaceChildren(head, body);
   }
+  // 9 Oct 2026 clarity pass (user: "numbers floating everywhere; an inexperienced trader should understand by looking"):
+  // the plain layer of a step: ONE sentence, a few labelled key figures, a price ladder and one-line word meanings, built
+  // by desk-format.js from figures the step already shows. The full lines and notes (bases, formulas, sources,
+  // UNAVAILABLE reasons) stay, closed under "Details". Rendering only: desk-model.js decides nothing here.
+  const openDetails = new Set();   // `${row key}|${step id}` of Details the user opened; survives the rebuild on each poll
+  function plainOf(st, row) {
+    try {
+      const kind = row.kind, r = row.src || {};
+      if (kind === 'position' && (st.id === 'trade' || st.id === 'risk')) {
+        const leg = ((data.riskDay || {}).legs || []).find(l => l && (l.name === r.name || l.name === r.tradingsymbol)) || null;
+        const asOf = row.asOf ? new Date(row.asOf).toLocaleTimeString('en-IN', {timeZone: 'Asia/Kolkata', hour12: false}) : '';
+        const p = F.plainPosition(r, {oneR: data.budget?.one_r, leg, stale: row.stale, asOf, marketClosed: row.marketClosed});
+        if (st.id === 'risk') return {sentence: p.risk.text, warn: p.risk.unknown};
+        return {sentence: p.sentence, cards: p.cards, ladder: p.ladder, terms: ['tradeR', 'R']};
+      }
+      if (kind === 'closed' && st.id === 'trade') {
+        return {sentence: F.plainClosed({name: row.name, side: r.side, qty: r.quantity, lot: r.lot_size, entry: r.avg_price, exit: r.exit_price, gross: r.pnl, net: r.net_pnl,
+          charges: r.charges, openedAt: r.opened_at, closedAt: r.closed_at, rUnknown: 'the stop at entry is not in the closed-trade data'}).sentence};
+      }
+      if (kind === 'closed' && st.id === 'outcome') {
+        const learn = st.lines.find(l => l.k === 'To learn');
+        return learn ? {sentence: learn.v, warn: learn.tone === 'act', terms: ['tradeR', 'charges', 'maeMfe']} : null;
+      }
+      if ((kind === 'idea' || kind === 'waiting') && st.id === 'idea') {
+        const it = kind === 'idea' ? M.levelsOfItem(r, row.idea) : {entry: r.idea?.entry, stop: r.idea?.stop, targets: r.idea?.targets || [], c: r.idea?.contract};
+        const lot = F.lotOf(it.c?.lot_size, r.liquidity?.lot_size, r.lot_size, r.idea?.lot_size);
+        const p = F.plainIdea({entry: it.entry, stop: it.stop, targets: it.targets, lot, side: it.pay?.side === 'SELL' ? 'SELL' : 'BUY', option: Boolean(it.c)});
+        return {sentence: p.sentence, cards: p.cards, ladder: p.ladder, ladderUnit: num(lot) ? '1 lot' : null};
+      }
+      if (kind === 'idea' && st.id === 'risk' && r.sizing) {
+        const p = F.plainIdeaRisk(r.sizing, data.budget?.one_r);
+        return {sentence: p.sentence, cards: p.cards, terms: ['R']};
+      }
+    } catch { /* the plain layer is presentation only: the step still shows every line */ }
+    return null;
+  }
+  function keyCards(cards) {
+    const dl = el('dl', 'dv-cards'); dl.setAttribute('aria-label', 'Key figures');
+    cards.forEach(c => {
+      const d = el('div', 'dv-cardk'); if (c.tone === 'act' || c.value === 'UNKNOWN') d.dataset.unknown = 'true';
+      const v = el('dd', 'num dv-cardv'); v.dataset.tone = c.tone || '';
+      if (c.tone === 'up' || c.tone === 'down') v.appendChild(el('span', 'dv-sr', c.tone === 'up' ? 'up ' : 'down '));
+      v.appendChild(document.createTextNode(c.value));
+      d.append(el('dt', null, c.label), v, el('dd', 'dv-cardsub', c.sub)); dl.appendChild(d);
+    });
+    return dl;
+  }
+  function ladderNode(rungs, unit) {
+    const box = el('div', 'dv-ladder'); box.setAttribute('aria-label', 'Price ladder, highest first');
+    const head = el('div', 'dv-ladhead'); head.append(el('span', null, 'Price ladder'), el('span', null, '₹ / unit'), el('span', null, unit ? `₹ for ${unit}` : 'Whole position'));
+    const ol = el('ol');
+    rungs.forEach(r => {
+      const li = el('li'); li.dataset.kind = r.kind;
+      const lab = el('span', 'dv-ladlbl'); lab.append(document.createTextNode(r.label), el('small', null, r.note || ''));
+      const rv = el('span', 'num', r.rupees); rv.dataset.tone = r.tone || '';
+      li.append(el('span', 'dv-rung'), lab, el('span', 'num', r.value), rv); ol.appendChild(li);
+    });
+    box.append(head, ol, el('p', 'dv-note', 'From the entry, before charges.'));
+    return box;
+  }
   function stepNode(st, row) {
     const n = el('section', 'dv-step'); n.dataset.state = st.state; n.dataset.step = st.id; n.tabIndex = -1;
     const h = el('div', 'dv-sthead'); h.append(el('span', 'dv-stn', String(st.n)), el('h3', null, st.title), tag(st.chip.text, st.chip.tone));
     n.appendChild(h);
+    const plain = st.na ? null : plainOf(st, row);
+    let host = n;
+    if (plain) {
+      const lead = el('p', 'dv-lead', plain.sentence); lead.dataset.testid = 'step-lead'; if (plain.warn) lead.dataset.tone = 'act';
+      n.appendChild(lead);
+      if (plain.cards || plain.ladder) {
+        const g = el('div', 'dv-sumgrid');
+        if (plain.cards) g.appendChild(keyCards(plain.cards));
+        if (plain.ladder) g.appendChild(ladderNode(plain.ladder, plain.ladderUnit));
+        n.appendChild(g);
+      }
+      if (plain.terms) {
+        const tl = el('dl', 'dv-terms'); tl.setAttribute('aria-label', 'What these words mean');
+        plain.terms.forEach(k => { const d = el('div'); d.append(el('dt', null, {R: 'R', tradeR: 'Trade R', stopAtEntry: 'Stop at entry', charges: 'Charges', maeMfe: 'MAE / MFE'}[k] || k), el('dd', null, F.PLAIN_TERMS[k])); tl.appendChild(d); });
+        n.appendChild(tl);
+      }
+      if (st.lines.length || st.notes.length) {
+        const det = el('details', 'dv-details'); const dkey = `${row.key}|${st.id}`;
+        det.open = openDetails.has(dkey);
+        det.addEventListener('toggle', () => { if (det.open) openDetails.add(dkey); else openDetails.delete(dkey); });
+        det.appendChild(el('summary', null, 'Details: every figure, its basis and source'));
+        n.appendChild(det); host = det;
+      }
+    }
     if (st.lines.length) {
       const dl = el('dl', 'dv-kv');
       st.lines.forEach(l => { const d = el('div'); const dd = el('dd', null, l.v); dd.dataset.tone = l.tone || ''; d.append(el('dt', null, l.k), dd); dl.appendChild(d); });
-      n.appendChild(dl);
+      host.appendChild(dl);
     }
-    st.notes.forEach(t => n.appendChild(el('p', 'dv-note', t)));
+    st.notes.forEach(t => host.appendChild(el('p', 'dv-note', t)));
     if (learnOn() && M.STEP_LEARN[st.id] && !st.na) n.appendChild(el('p', 'dv-learn', M.STEP_LEARN[st.id]));   // Teaching pattern 4 (Learn mode)
-    if (st.bar && num(st.bar.stop) && num(st.bar.ltp) && num(st.bar.t1) && st.bar.t1 !== st.bar.stop) {
+    if (!plain?.ladder && st.bar && num(st.bar.stop) && num(st.bar.ltp) && num(st.bar.t1) && st.bar.t1 !== st.bar.stop) {
       const span = st.bar.t1 - st.bar.stop, pct = v => `${Math.max(0, Math.min(100, (v - st.bar.stop) / span * 100))}%`;
       const bar = el('div', 'dv-bar'), track = el('div', 'dv-bartrack');
       if (num(st.bar.entry)) { const e = el('span', 'dv-barmark'); e.style.left = pct(st.bar.entry); e.title = `entry ${price(st.bar.entry)}`; track.appendChild(e); }

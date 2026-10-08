@@ -103,7 +103,9 @@ button.pill:hover { color: var(--tx); background: var(--s3); }
 .acts { margin-left: auto; display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
 .why { background: transparent; border: 1px solid var(--line2); color: var(--mu); border-radius: 999px; font-size: 11px; padding: 0 8px; min-height: 24px; cursor: pointer; }
 .whyText { margin: 10px 14px 0; font-size: 12.5px; background: var(--s2); border: 1px solid var(--decL); border-radius: 6px; padding: 7px 10px; }
-.body { display: grid; grid-template-columns: minmax(0, 1fr) minmax(260px, 32%); gap: 12px; padding: 12px; }
+/* 9 Oct 2026 (user: "on a full page the description area takes the whole width"): the steps column stops at 980 px and
+   every paragraph at ~70 characters, so a 1920 screen shows a readable column plus the events card, not a text wall. */
+.body { display: grid; grid-template-columns: minmax(0, 980px) minmax(260px, 380px); justify-content: start; gap: 16px; padding: 12px 16px; }
 .flow { display: flex; flex-direction: column; gap: 8px; min-width: 0; }
 .step { background: var(--s2); border: 1px solid var(--line); border-radius: 8px; padding: 10px 12px; }
 .step[data-state='na'] { background: transparent; border-style: dashed; }
@@ -124,6 +126,50 @@ button.pill:hover { color: var(--tx); background: var(--s3); }
 .table th, .table td { text-align: left; padding: 4px 6px; border-top: 1px solid var(--line); vertical-align: top; }
 .table th { font-size: 11px; color: var(--dim); font-weight: 600; border-top: 0; }
 .table .r, .r { text-align: right; font-family: 'IBM Plex Mono', monospace; font-variant-numeric: tabular-nums; }
+/* 9 Oct 2026 clarity pass (tokens v1.1): one plain sentence, key figures in labelled cards, a price ladder, the words
+   explained in one line each; bases, formulas, sources and UNAVAILABLE reasons sit closed under "Details". */
+.note, .warn, .crit, .learnLine, .learnBox, .lead, .whyText, .facts { max-width: 72ch; }
+.lead { margin: 8px 0 0; font-size: 14px; line-height: 20px; color: var(--tx); }
+.summary { background: var(--s2); border: 1px solid var(--line); border-radius: 8px; padding: 16px; display: flex; flex-direction: column; gap: 12px; }
+.sentence { margin: 0; font-size: 17px; line-height: 24px; font-weight: 600; max-width: 62ch; }
+.riskLine { margin: 0; font-size: 14px; line-height: 20px; color: var(--mu); max-width: 72ch; }
+.riskLine[data-unknown='true'] { color: var(--act); }
+.sumGrid { display: grid; grid-template-columns: minmax(0, 1fr); gap: 12px; align-items: start; }
+.cards { margin: 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(140px, 1fr)); gap: 8px; }
+.cardK { background: var(--s1); border: 1px solid var(--line); border-radius: 6px; padding: 8px 12px; display: grid; grid-template-rows: 14px 24px auto; gap: 2px; min-width: 0; }
+.cardK dt { font-size: 11px; line-height: 14px; font-weight: 600; letter-spacing: .05em; text-transform: uppercase; color: var(--dim); }
+.cardK dd { margin: 0; text-align: right; }
+.cardK dd.num { font-size: 17px; line-height: 24px; font-weight: 600; white-space: nowrap; }
+.cardK[data-unknown='true'] dd.num { font-size: 13px; color: var(--act); }
+.cardSub { font-size: 12px; line-height: 16px; color: var(--mu); overflow-wrap: anywhere; }
+.srOnly { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+.ladder { background: var(--s1); border: 1px solid var(--line); border-radius: 6px; padding: 8px 12px; min-width: 0; }
+.ladderHead { display: grid; grid-template-columns: minmax(0, 1fr) 84px 120px; gap: 8px; font-size: 11px; line-height: 14px; font-weight: 600; letter-spacing: .05em; text-transform: uppercase; color: var(--dim); padding-left: 20px; }
+.ladderHead span:not(:first-child) { text-align: right; }
+.ladder ol { list-style: none; margin: 4px 0 4px; padding: 0; }
+.ladder li { display: grid; grid-template-columns: 12px minmax(0, 1fr) 84px 120px; gap: 8px; align-items: center; min-height: 32px; position: relative; font-size: 13px; }
+.ladder li + li { border-top: 1px dashed var(--line); }
+.ladder li .num { text-align: right; white-space: nowrap; }
+.ladder li[data-kind='now'] { font-weight: 600; background: var(--s3); border-radius: 4px; }
+.rung { width: 10px; height: 10px; border: 2px solid var(--line2); border-radius: 50%; justify-self: center; }
+.ladder li[data-kind='now'] .rung { background: var(--sel); border-color: var(--sel); }
+.ladder li[data-kind='entry'] .rung { border-radius: 2px; }
+.ladder li[data-kind='stop'] .rung { border-radius: 0; transform: rotate(45deg); }
+.ladder li[data-kind='target'] .rung { border-style: dashed; }
+.rLabel { display: flex; flex-direction: column; min-width: 0; line-height: 16px; }
+.rLabel small { font-size: 11.5px; color: var(--dim); font-weight: 400; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.terms { margin: 0; display: grid; gap: 4px; font-size: 12px; line-height: 16px; color: var(--mu); max-width: 72ch; border-top: 1px solid var(--line); padding-top: 8px; }
+.terms div { display: grid; grid-template-columns: 104px minmax(0, 1fr); gap: 8px; }
+.terms dt { font-weight: 600; color: var(--tx); }
+.terms dd { margin: 0; }
+.details { margin: 8px 0 0; }
+.details > summary { cursor: pointer; font-size: 12px; color: var(--mu); min-height: 32px; display: inline-flex; align-items: center; gap: 6px; padding: 0 8px; border: 1px solid var(--line); border-radius: 6px; background: var(--s1); list-style: none; }
+.details > summary::-webkit-details-marker { display: none; }
+.details > summary::before { content: '▸'; font-size: 11px; }
+.details[open] > summary::before { content: '▾'; }
+.details > summary:hover { color: var(--tx); background: var(--s3); }
+.detailsBody { padding-top: 4px; }
+@media (min-width: 1500px) { .sumGrid { grid-template-columns: minmax(0, 1fr) minmax(300px, 400px); } }
 .side { display: flex; flex-direction: column; gap: 12px; min-width: 0; }
 .card { background: var(--s2); border: 1px solid var(--line); border-radius: 8px; padding: 10px 12px; }
 .card h3 { margin: 0 0 6px; font-size: 12px; letter-spacing: .07em; color: var(--dim); font-weight: 600; text-transform: uppercase; }
@@ -170,5 +216,12 @@ button.pill:hover { color: var(--tx); background: var(--s3); }
   .strip .pill, .chip, .views button, .seg button, .btn, .row { min-height: 44px; }
   .kv { grid-template-columns: repeat(auto-fill, minmax(140px, 1fr)); }
   .table { display: block; overflow-x: auto; }
+  .details > summary { min-height: 44px; }
+  .summary { padding: 12px; }
+  .sentence { font-size: 15px; line-height: 21px; }
+  .cards { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .ladderHead, .ladder li { grid-template-columns: 12px minmax(0, 1fr) 70px 96px; }
+  .ladderHead { grid-template-columns: minmax(0, 1fr) 70px 96px; }
+  .terms div { grid-template-columns: minmax(0, 1fr); gap: 0; }
 }
-@media (pointer: coarse) { .pill, .chip, .views button, .seg button, .btn, .why { min-height: 44px; } }
+@media (pointer: coarse) { .pill, .chip, .views button, .seg button, .btn, .why, .details > summary { min-height: 44px; } }

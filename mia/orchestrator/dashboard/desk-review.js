@@ -245,7 +245,7 @@
       : unchecked.length ? `Nothing broken among the ${kept.length} rule${kept.length === 1 ? '' : 's'} that could be checked; ${unchecked.length} could not be checked (UNAVAILABLE).` : 'Nothing broken.';
     kv('To learn', toLearn, broken.length ? 'act' : '');
     const badge = broken.length ? {text: 'RULES BROKEN', tone: 'act'} : unchecked.length ? {text: 'PARTLY CHECKED', tone: 'mute'} : {text: 'RULES KEPT', tone: 'info'};
-    return {name, tradingsymbol: c.tradingsymbol || null, lines, broken, kept, unchecked, toLearn, badge, slip, tradeR, rNet, net, charges, mae, mfe,
+    return {name, tradingsymbol: c.tradingsymbol || null, lines, broken, kept, unchecked, toLearn, badge, slip, tradeR, rNet, net, charges, mae, mfe, stop0: isNum(stop0) ? stop0 : null,
       note: 'From your own fills, the Tracker record and your rules; not advice.'};
   }
   if (typeof module !== 'undefined' && module.exports) { module.exports = {SECTIONS, MAP, contractName, closedTrackerReview}; return; }
@@ -463,11 +463,37 @@
       candles.set(id, {...next, at: Date.now(), busy: false});
       paint();
     }
-    const card = (key, name, sub, metric, rv, sym, selectKey, isOpen) => {
+    // 9 Oct 2026 clarity pass: one plain sentence and the key figures first; every line of the review (formulas,
+    // sources, UNAVAILABLE reasons, rule checks) stays under its own "Details", whose open state survives a repaint.
+    const openedDet = new Set();
+    const plainBlock = (key, plain, rv) => {
+      const frag = [];
+      if (!plain) return frag;
+      const lead = el('p', 'dv-lead', plain.sentence); lead.dataset.testid = 'review-lead'; frag.push(lead);
+      const g = el('div', 'dv-sumgrid'), cards = el('dl', 'dv-cards'); cards.setAttribute('aria-label', 'Key figures');
+      plain.cards.forEach(c => { const d = el('div', 'dv-cardk'); if (c.tone === 'act') d.dataset.unknown = 'true'; const v = el('dd', 'num dv-cardv', c.value); v.dataset.tone = c.tone || ''; d.append(el('dt', null, c.label), v, el('dd', 'dv-cardsub', c.sub)); cards.appendChild(d); });
+      g.appendChild(cards);
+      if (plain.ladder) {
+        const box = el('div', 'dv-ladder'), head = el('div', 'dv-ladhead'), ol = el('ol');
+        head.append(el('span', null, 'Price ladder'), el('span', null, '₹ / unit'), el('span', null, 'Whole position'));
+        plain.ladder.forEach(r => { const li = el('li'); li.dataset.kind = r.kind; const lab = el('span', 'dv-ladlbl'); lab.append(document.createTextNode(r.label), el('small', null, r.note || '')); const rv2 = el('span', 'num', r.rupees); rv2.dataset.tone = r.tone || ''; li.append(el('span', 'dv-rung'), lab, el('span', 'num', r.value), rv2); ol.appendChild(li); });
+        box.append(head, ol, el('p', 'dv-note', 'From the entry, before charges.')); g.appendChild(box);
+      }
+      frag.push(g);
+      const learn = el('p', 'dv-lead', `To learn: ${rv.toLearn}`); learn.dataset.tone = rv.broken.length ? 'act' : ''; frag.push(learn);
+      return frag;
+    };
+    const card = (key, name, sub, metric, rv, sym, selectKey, isOpen, plain) => {
       const det = el('details', 'dv-ritem'); det.open = isOpen;
       const sum = el('summary');
       sum.append(el('strong', null, name), el('span', 'num', sub), el('span', 'num', metric), tag(rv.badge.text, rv.badge.tone));
-      det.append(sum, kvList(rv.lines), el('p', 'dv-note', rv.note));
+      det.append(sum, ...plainBlock(key, plain, rv));
+      if (plain) {
+        const more = el('details', 'dv-details'); more.open = openedDet.has(key);
+        more.addEventListener('toggle', () => { if (more.open) openedDet.add(key); else openedDet.delete(key); });
+        more.append(el('summary', null, 'Details: formulas, sources and rule checks'), kvList(rv.lines), el('p', 'dv-note', rv.note));
+        det.appendChild(more);
+      } else det.append(kvList(rv.lines), el('p', 'dv-note', rv.note));
       const tools = el('div', 'dv-rtools');
       if (sym) { const cp = btn('Copy tradingsymbol', 'dv-btn-small', () => a.copyText(sym, label => { cp.textContent = label; setTimeout(() => { cp.textContent = 'Copy tradingsymbol'; }, 1500); }), `Copies ${sym} (the Kite tradingsymbol)`); tools.appendChild(cp); }
       if (selectKey) tools.appendChild(btn('Open on the desk', 'dv-btn-small', () => a.select(selectKey), 'Select this trade in Done today (its case file has the same review in step 7)'));
@@ -496,7 +522,9 @@
             candlesReason: cd ? (cd.busy && !cd.bars ? 'reading 1-minute candles…' : cd.reason) : 'reading 1-minute candles…', rules, seen: seenOf(it.rec.id), now});
           const rec = it.rec;
           return {it, rv, sig: [it.key, rv.lines], make: () => card(it.key, rv.name, `closed ${hmOf(rec.closed_at)} · ${px(rec.avg_price)} → ${px(rec.exit_price)}`,
-            isNum(rec.realised) ? sRupees(rec.realised) : '—', rv, rec.tradingsymbol, it.row ? it.row.key : null, !many || opened.has(it.key))};
+            isNum(rec.realised) ? sRupees(rec.realised) : '—', rv, rec.tradingsymbol, it.row ? it.row.key : null, !many || opened.has(it.key),
+            a.F.plainClosed ? a.F.plainClosed({name: rv.name, side: rec.side, qty: rec.quantity, lot: rec.lot_size, entry: rec.avg_price, exit: rec.exit_price, gross: rec.realised, net: rv.net, charges: rv.charges,
+              tradeR: rv.tradeR, rNet: rv.rNet, stop0: rv.stop0, targets: rec.levels?.targets, openedAt: rec.opened_at, closedAt: rec.closed_at}) : null)};
         }
         const rv = a.M.closedReview(it.row, src, {now});
         const lines = [{k: 'Tracker record', v: `UNAVAILABLE: ${closedErr || 'the Tracker did not return this leg'}; the checks below use the desk's own data only`, tone: 'act'}, ...rv.lines];
