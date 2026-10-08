@@ -46,6 +46,29 @@ def set_memory(memory):
     return previous
 
 
+# T-262: the Kite catalogue is tens of thousands of rows (NSE + NFO) and one GET /monitor checks every pending item,
+# waiting link and position (twice for pending items). A linear scan per contract held the GIL for seconds, which also
+# starved the event loop (/health 1-2 s while /monitor ran in worker threads). The (token, symbol) set of the last
+# catalogue list is built once and reused while the caller passes that same list object (WatchMarket keeps one list
+# per load; a reload is a new list; a length change also rebuilds). Same answers as the scan: a row counts when token
+# and symbol (or tradingsymbol) match. Any other iterable is indexed per call.
+_index: tuple[object, int, frozenset] | None = None
+
+
+def _listed(catalogue_rows: Iterable[dict] | None) -> frozenset:
+    global _index
+    if catalogue_rows is None:
+        return frozenset()
+    cached = _index
+    if cached is not None and cached[0] is catalogue_rows and cached[1] == len(catalogue_rows):
+        return cached[2]
+    keys = frozenset((_token(r.get("instrument_token")), r.get("symbol", r.get("tradingsymbol")))
+                     for r in catalogue_rows)
+    if isinstance(catalogue_rows, list):   # a list can be identified again; a generator is spent
+        _index = (catalogue_rows, len(catalogue_rows), keys)
+    return keys
+
+
 def contract_check(contract: dict | None, catalogue_rows: Iterable[dict] | None, today: date) -> dict | None:
     """{state, reason} for a contract dict (tradingsymbol, instrument_token, expiry); None when there is no
     contract (cash-equity idea), so callers do not invent a state for it."""
@@ -75,14 +98,13 @@ def _contract_check(contract: dict | None, catalogue_rows: Iterable[dict] | None
     expiry = _expiry(contract)
     if expiry is not None and expiry < today:
         return {"state": EXPIRED, "reason": f"contract expired on {expiry.isoformat()}"}
-    rows = list(catalogue_rows) if catalogue_rows is not None else []
-    if not rows:
+    listed = _listed(catalogue_rows)
+    if not listed:
         return {"state": UNVERIFIED, "reason": "Kite instrument list unavailable; contract not verified"}
     symbol, token = contract.get("tradingsymbol"), _token(contract.get("instrument_token"))
     if not symbol or token is None:
         return {"state": INVALID_CONTRACT, "reason": "contract has no tradingsymbol or instrument token"}
-    if not any(_token(r.get("instrument_token")) == token and r.get("symbol", r.get("tradingsymbol")) == symbol
-               for r in rows):
+    if (token, symbol) not in listed:
         return {"state": INVALID_CONTRACT,
                 "reason": f"{symbol} (token {token}) is not in today's Kite instrument list"}
     if expiry is None:

@@ -4,6 +4,7 @@ from __future__ import annotations
 import json
 import logging
 import sqlite3
+import time
 from contextlib import contextmanager
 from dataclasses import asdict, replace
 from datetime import date, datetime, timezone
@@ -603,15 +604,30 @@ class IdeaStore:
         with self.connect() as conn:
             conn.execute("INSERT OR REPLACE INTO contract_checks VALUES (?,?,?,?,?)", (*key, reason, now.isoformat()))
         seen[key] = now
+        self.__dict__.get("_contract_read", {}).pop(key, None)   # T-262: the next read sees this write
+
+    _CONTRACT_READ_TTL_S = 2.0   # T-262: one GET /monitor asks for the same contracts hundreds of times
 
     def last_valid_contract(self, symbol: str, token: int, session: date) -> dict | None:
+        """The kept VALID check of today, or None. T-262: while the catalogue is not loaded, every contract check of one
+        /monitor read lands here (600+ calls, a new SQLite connection each); answers are reused for 2 s per contract,
+        and a write by this store replaces its own entry at once."""
+        key, mark = (symbol, int(token), session.isoformat()), time.monotonic()
+        memo = self.__dict__.setdefault("_contract_read", {})
+        hit = memo.get(key)
+        if hit is not None and mark - hit[0] < self._CONTRACT_READ_TTL_S:
+            return dict(hit[1]) if hit[1] else None
         with self.connect() as conn:
             row = conn.execute("SELECT reason, checked_at FROM contract_checks WHERE tradingsymbol=? AND instrument_token=?"
-                               " AND session=?", (symbol, int(token), session.isoformat())).fetchone()
-        if row is None:
-            return None
-        at = datetime.fromisoformat(row["checked_at"])
-        return {"reason": row["reason"], "at": row["checked_at"], "at_hhmm": at.astimezone(IST).strftime("%H:%M")}
+                               " AND session=?", key).fetchone()
+        found = None
+        if row is not None:
+            at = datetime.fromisoformat(row["checked_at"])
+            found = {"reason": row["reason"], "at": row["checked_at"], "at_hhmm": at.astimezone(IST).strftime("%H:%M")}
+        if len(memo) > 5000:
+            memo.clear()
+        memo[key] = (mark, found)
+        return dict(found) if found else None
 
     def notify_summary(self, session: date) -> dict:
         """Today's entry ideas shown vs kept out of the inbox, by rule and segment (GET /monitor ``silenced``).
@@ -807,12 +823,27 @@ class IdeaStore:
             history.append({"at": at, "from": row["state"], "to": to, "basis": basis, "note": reason[:300], "by": by,
                             "position_id": position_id if position_id is not None else row["position_id"]})
             keep = None if clear_position else (position_id if position_id is not None else row["position_id"])
-            conn.execute("UPDATE idea_position_links SET state=?, state_reason=?, link_basis=?, position_id=?,"
-                         " entered_at=?, closed_at=?, updated_at=?, history_json=? WHERE link_id=?",
-                         (to, reason[:300], None if clear_position else (basis or row["link_basis"]), keep,
-                          at if to == "ENTERED" else (None if clear_position else row["entered_at"]),
-                          at if to in ("CLOSED", "SKIPPED", "LAPSED") else row["closed_at"], at, _json(history),
-                          link_id))
+            # T-412 (a): the SELECT above is not in a write transaction, so another writer (the user's skip / unlink on
+            # the event loop, auto-link or the lapse sweep in a worker thread, another process) can change this row in
+            # between. The UPDATE applies only if the row is still exactly what was read (same state and history), and
+            # the position is still unlinked elsewhere; otherwise nothing is written and the caller gets ValueError,
+            # so an auto-link can never overwrite the user's skip.
+            moved = conn.execute(
+                "UPDATE idea_position_links SET state=?, state_reason=?, link_basis=?, position_id=?,"
+                " entered_at=?, closed_at=?, updated_at=?, history_json=? WHERE link_id=? AND state=?"
+                " AND history_json IS ? AND (? IS NULL OR NOT EXISTS (SELECT 1 FROM idea_position_links o"
+                " WHERE o.position_id=? AND o.link_id<>?))",
+                (to, reason[:300], None if clear_position else (basis or row["link_basis"]), keep,
+                 at if to == "ENTERED" else (None if clear_position else row["entered_at"]),
+                 at if to in ("CLOSED", "SKIPPED", "LAPSED") else row["closed_at"], at, _json(history),
+                 link_id, row["state"], row["history_json"], position_id, position_id, link_id)).rowcount
+            if moved != 1:
+                now = conn.execute("SELECT state FROM idea_position_links WHERE link_id=?", (link_id,)).fetchone()
+                if now is None:
+                    raise KeyError(link_id)
+                if now["state"] == row["state"] and position_id is not None:
+                    raise ValueError("That position is already linked to another idea")
+                raise ValueError(f"Link is {now['state']} (changed while this request ran)")
             return self._link(conn.execute("SELECT * FROM idea_position_links WHERE link_id=?", (link_id,)).fetchone())
 
     @staticmethod

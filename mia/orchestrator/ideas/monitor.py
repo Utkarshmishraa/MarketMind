@@ -617,16 +617,20 @@ async def build_monitor(store,tracker_url: str | None, catalogue: tuple, annotat
     in a worker thread, in the same order as before; only the Tracker read and ``annotate`` (both async) run on the
     event loop. The loop is never held for the whole read, so /health and other requests answer while it runs."""
     rows, loaded_at = catalogue if catalogue else (None, None)
-    cfg, now = await asyncio.to_thread(_monitor_prepare, store, now, rows)
-    body, tracker_reason = await tracker_positions(tracker_url, cfg["tracker_timeout_seconds"])
+    # T-262: the Tracker read (0.2-0.4 s live) runs while the lapse sweep runs in its thread; the sweep never uses the
+    # positions, so the order of the bookkeeping is unchanged. The timeout comes from the same config, read first.
+    cfg = await asyncio.to_thread(load_monitoring)
+    (cfg, now), (body, tracker_reason) = await asyncio.gather(
+        asyncio.to_thread(_monitor_prepare, store, now, rows, cfg),
+        tracker_positions(tracker_url, cfg["tracker_timeout_seconds"]))
     state = await asyncio.to_thread(_monitor_read, store, cfg, now, rows, body, persist_early_exit)
     await annotate(state["pending"])
     return await asyncio.to_thread(_monitor_finish, store, cfg, now, rows, loaded_at, segment, tracker_reason, state)
 
 
-def _monitor_prepare(store, now: datetime | None, rows) -> tuple[dict, datetime]:
+def _monitor_prepare(store, now: datetime | None, rows, cfg: dict | None = None) -> tuple[dict, datetime]:
     """Config, clock, then the lapse sweep and link lapses (the bookkeeping this read has always run first)."""
-    cfg = load_monitoring()
+    cfg = cfg or load_monitoring()
     now = now or clock()
     sweep(store, now, rows, cfg)
     lapse_waiting(store, now, cfg, rows)

@@ -192,3 +192,45 @@ def test_a_failing_fault_sink_never_stops_the_scheduler():
     with pytest.raises(asyncio.CancelledError):
         asyncio.run(scheduler.loop())
     assert scheduler.gap_faults == 1
+
+
+# ---- T-261 (8 Oct live FAIL follow-up): readiness names the failed check -------------------------------------------
+
+def test_ready_names_each_check_and_the_failed_one(build_app, monkeypatch):
+    app, repo = build_app()
+    with TestClient(app) as client:
+        ok = client.get("/health/ready").json()
+        monkeypatch.setattr(repo, "readable", lambda timeout=0.5: (False, "OperationalError: database is locked"))
+        bad = client.get("/health/ready")
+    assert ok["checks"] == {"workers": True, "database": True, "config": True} and ok["failed_checks"] == []
+    assert bad.status_code == 503 and bad.json()["failed_checks"] == ["database"]
+
+
+def test_ready_is_503_when_the_config_is_not_usable(build_app, monkeypatch):
+    import orchestrator.api as api_mod
+    app, _ = build_app()
+    monkeypatch.setattr(api_mod, "_config_check", lambda settings: (False, "trading_mode 'LIVE' is not allowed"))
+    with TestClient(app) as client:
+        ready = client.get("/health/ready")
+        live = client.get("/health/live")
+    assert ready.status_code == 503 and ready.json()["failed_checks"] == ["config"]
+    assert "LIVE" in ready.json()["config_error"] and live.status_code == 200
+
+
+def test_config_check_rejects_missing_path_and_unknown_mode(tmp_path):
+    from orchestrator.api import _config_check
+    settings = make_settings(tmp_path / "o.sqlite3")
+    assert _config_check(settings) == (True, None)
+    assert _config_check(None)[0] is False
+    assert _config_check(replace(settings, database_path=""))[0] is False
+    assert _config_check(replace(settings, trading_mode="LIVE"))[0] is False
+
+
+def test_live_does_no_io(build_app, monkeypatch):
+    app, repo = build_app()
+    with TestClient(app) as client:
+        def boom(*a, **k):
+            raise AssertionError("/health/live must not touch the database")
+        monkeypatch.setattr(repo, "readable", boom)
+        monkeypatch.setattr(app.state.supervisor, "readiness", boom)
+        assert client.get("/health/live").status_code == 200

@@ -12,6 +12,7 @@ import json
 import time
 import logging
 from collections import defaultdict
+from collections.abc import Callable
 from dataclasses import dataclass, fields
 from datetime import date, datetime, timedelta, timezone
 from uuid import uuid4
@@ -880,33 +881,50 @@ class IdeasService:
             return False
         return True
 
-    async def worker(self) -> None:
+    async def worker(self, beat: Callable[[], None] | None = None) -> None:
         """Daily scan after the close (or when stale), the fast loop (staged option entries) and, as its own task, the
         slow loop (equity 15m / intraday option 5m families). T-267: each fast pass starts ``bar_settle_s`` after a
         1-minute bar close (it used to sleep a fixed 15 s after a pass of up to 75 s, so a bar closing just after a
-        pass started waited ~90 s for the next one); a pass that overran a close starts again at once."""
+        pass started waited ~90 s for the next one); a pass that overran a close starts again at once.
+
+        T-261: ``beat`` is the supervisor heartbeat. The fast loop beats before and after each pass and at least every
+        30 s while it waits, so a hung scan or pass stops the beats and /health/ready reports the worker stale. The slow
+        loop never beats (it must not mask a hung fast loop)."""
+        beat = beat or (lambda: None)
+
+        async def wait(seconds: float) -> None:
+            remaining = max(0.0, seconds)
+            beat()
+            while remaining > 0:
+                step = min(30.0, remaining)
+                await asyncio.sleep(step)
+                remaining -= step
+                beat()
+
         slow = asyncio.create_task(self._slow_loop())
         try:
             while True:
+                beat()
                 if not self._credentials_ready():
-                    await asyncio.sleep(CREDENTIAL_RETRY_S)
+                    await wait(CREDENTIAL_RETRY_S)
                     continue
                 try:
                     latest = self.store.latest_scan()
                     if not latest or latest.get("as_of") != self.last_completed_session(self.clock()).isoformat():
                         await self.scan()
+                        beat()
                     started = self.clock()
                     await self.fast_pass()
                     if self.state.get("state") != "FAILED":
                         self.state["error"] = None
                 except Exception as exc:
                     self.state.update(error=f"{type(exc).__name__}: {exc}"[:300])
-                    await asyncio.sleep(max(self.tuning.cycle_sleep_s, 30))
+                    await wait(max(self.tuning.cycle_sleep_s, 30))
                     continue
                 # the next pass starts on the first bar close after this one STARTED (+ settle): at once if this
                 # pass overran that close, so an overrun never costs a whole minute
                 due = next_bar_close(started, 1) + timedelta(seconds=self.tuning.bar_settle_s)
-                await asyncio.sleep(max(0.0, (due - self.clock()).total_seconds()))
+                await wait((due - self.clock()).total_seconds())
         finally:
             slow.cancel()
 

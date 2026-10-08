@@ -90,6 +90,22 @@ def _snapshot_json(snapshot: Any) -> dict[str, Any]:
     }
 
 
+_TRADING_MODES = ("SHADOW", "PAPER", "ALERT")
+
+
+def _config_check(settings: Any) -> tuple[bool, str | None]:
+    """T-261 /health/ready `config` check: the settings the service runs on are loaded and usable (a database path
+    and a known trading mode). In-memory only, no I/O, never raises."""
+    if settings is None:
+        return False, "settings not loaded"
+    if not str(getattr(settings, "database_path", "") or "").strip():
+        return False, "database_path is not set"
+    mode = getattr(settings, "trading_mode", None)
+    if mode not in _TRADING_MODES:
+        return False, f"trading_mode {mode!r} is not one of {', '.join(_TRADING_MODES)}"
+    return True, None
+
+
 def create_app(
     settings: Settings | None = None,
     repository: Repository | None = None,
@@ -277,7 +293,10 @@ def create_app(
         # T-250 ADR-1: the NIFTY decision cycle runs here, not in a browser.
         sv.spawn("decision_scheduler", decision_scheduler.loop, max_silence=300)
         if os.getenv("IDEAS_WORKER_ENABLED", "true").lower() in {"1", "true", "yes"}:
-            sv.spawn("ideas_worker", ideas_service.worker)
+            # T-261: the fast loop beats per pass and every 30 s while it waits; 900 s covers a stale-day scan (~235
+            # symbols at 2 requests/s) plus one fast pass, so only a hung loop turns stale.
+            sv.spawn("ideas_worker", lambda: ideas_service.worker(beat=lambda: sv.beat("ideas_worker")),
+                     max_silence=900)
             sv.spawn("picks_board", lambda: app.state.picks_service.worker(sleep=lambda s: sv.nap("picks_board", s)),
                      required=False, max_silence=600)   # R-093 (same switch as the ideas worker)
             from orchestrator.ideas import early_exit as early_exit_module   # M-002: early-exit warnings are evaluated here, not by a browser GET
@@ -731,8 +750,12 @@ def create_app(
             db_ok, db_error = await _asyncio.wait_for(_asyncio.to_thread(repo.readable), 2.0)
         except (TimeoutError, _asyncio.TimeoutError):
             db_ok, db_error = False, "database read did not answer within 2 s"
-        ready = detail["ready"] and db_ok
-        body = {"ready": ready, "service": "orchestrator", "failing_workers": [w["name"] for w in detail["failing"]],
+        config_ok, config_error = _config_check(config)
+        checks = {"workers": bool(detail["ready"]), "database": db_ok, "config": config_ok}
+        ready = all(checks.values())
+        body = {"ready": ready, "service": "orchestrator", "checks": checks,
+                "failed_checks": [name for name, ok in checks.items() if not ok], "config_error": config_error,
+                "failing_workers": [w["name"] for w in detail["failing"]],
                 "failing": detail["failing"], "required_workers": detail["required"],
                 "workers_without_heartbeat": detail["without_heartbeat"],
                 "database_readable": db_ok, "database_error": db_error,

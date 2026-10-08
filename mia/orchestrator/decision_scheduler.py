@@ -90,20 +90,25 @@ class DecisionScheduler:
     def __init__(self, runner: CycleRunner, beat: Callable[[], None] | None = None,
                  sessions: MarketSessionEngine | None = None, clock: Callable[[], datetime] | None = None,
                  sleep: Callable[[float], Awaitable[None]] | None = None,
-                 record_fault: Callable[[dict[str, Any]], None] | None = None):
+                 record_fault: Callable[[dict[str, Any]], None] | None = None,
+                 monotonic: Callable[[], float] | None = None):
         self.runner, self.beat = runner, beat or (lambda: None)
         self.record_fault = record_fault
         self.sessions = sessions or MarketSessionEngine()
         self.clock = clock or (lambda: datetime.now(timezone.utc))
+        # T-412 (b): the gap between two cycle starts is measured on a monotonic clock, so an NTP step or a WSL clock
+        # resync after host sleep never invents (or hides) a gap. The wall clock only stamps the fault's times. An
+        # injected (simulated) wall clock with no monotonic source of its own measures on that clock, as before.
+        self.monotonic = monotonic or (time.monotonic if clock is None else (lambda: self.clock().timestamp()))
         self.sleep = sleep or asyncio.sleep
         self.enabled = scheduler_enabled()
         self.interval = _env_float("DECISION_SCHEDULER_INTERVAL_SECONDS", 30.0)
         self.preopen_interval = _env_float("DECISION_SCHEDULER_PREOPEN_INTERVAL_SECONDS", 60.0)
         self.idle_poll = _env_float("DECISION_SCHEDULER_IDLE_POLL_SECONDS", 15.0)
         self.gap_tolerance = _env_float("DECISION_SCHEDULER_GAP_TOLERANCE_SECONDS", 5.0)
-        # T-260: cadence faults. `_last_live_start` is the clock time of the previous cycle start inside a live
-        # session; it is cleared whenever the session is not live so the first cycle of a session never counts.
-        self._last_live_start: datetime | None = None
+        # T-260: cadence faults. `_last_live_start` is (monotonic seconds, wall time) of the previous cycle start inside
+        # a live session; it is cleared whenever the session is not live so the first cycle of a session never counts.
+        self._last_live_start: tuple[float, datetime] | None = None
         self.gap_faults = 0
         self.last_gap_fault: dict[str, Any] | None = None
         self.next_run_at: str | None = None
@@ -130,10 +135,12 @@ class DecisionScheduler:
         if session not in _LIVE:
             self._last_live_start = None
             return
-        previous, self._last_live_start = self._last_live_start, now
-        if previous is None:
+        mark = self.monotonic()
+        last, self._last_live_start = self._last_live_start, (mark, now)
+        if last is None:
             return
-        gap = (now - previous).total_seconds()
+        previous_mark, previous = last
+        gap = mark - previous_mark
         if gap <= interval + self.gap_tolerance:
             return
         self.gap_faults += 1
