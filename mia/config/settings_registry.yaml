@@ -2865,6 +2865,22 @@ settings:
   enforcement: ENFORCED
   decided_by: ARCHITECT
   how_to_change: 'Changes are checked and logged: ask your developer or assistant to make the change.'
+- id: ops.bundle_mirror_keep_days
+  group: ops
+  source:
+    kind: yaml
+    file: mia/config/logging.yaml
+    path: archive.mirror_keep_days
+  default: 60
+  label: Bundle mirror kept (days)
+  meaning: Session bundle copies on the Windows side older than this are removed, only while the local bundle still verifies; local bundles are never deleted (T-265, 8 Oct 2026).
+  unit: days
+  range: 7-400
+  risk_class: OPERATIONS
+  status: NOT_APPLICABLE
+  enforcement: ENFORCED
+  decided_by: ARCHITECT
+  how_to_change: 'Changes are checked and logged: ask your developer or assistant to make the change.'
 - id: ops.log_level
   group: ops
   source:
