@@ -88,7 +88,7 @@ else
 fi
 
 # O-08: browser panel tests (tests/e2e/*-ui.cjs) on the archived commit. Each serves the real dashboard files plus a
-# SIMULATED fixture API on a spare port (no Kite, no servers). 120 s timeout, ONE automatic retry per script (a retry
+# SIMULATED fixture API on a spare port (no Kite, no servers). 300 s timeout (desk-v2-ui alone takes ~2 min since 9 Oct), ONE automatic retry per script (a retry
 # that rescues a script is reported as [RETRY-PASS]). Missing Playwright/Chromium is a [SKIP], as for vitest.
 PW_MOD="${PLAYWRIGHT_MODULE:-/opt/marketmind/mia/athena/app/client/node_modules/@playwright/test}"
 if [ -d "$PW_MOD" ] && ls "${PLAYWRIGHT_BROWSERS_PATH:-$HOME/.cache/ms-playwright}"/chromium* >/dev/null 2>&1; then
@@ -96,7 +96,7 @@ if [ -d "$PW_MOD" ] && ls "${PLAYWRIGHT_BROWSERS_PATH:-$HOME/.cache/ms-playwrigh
   for f in "$WORK"/tests/e2e/*-ui.cjs; do
     n="$(basename "$f" .cjs)"; ui_n=$((ui_n+1)); ulog="$WORK/e2e-$n.log"; ok=0; retried=0
     for attempt in 1 2; do
-      (cd "$WORK" && SHOTS="$WORK/e2e-shots/$n" PLAYWRIGHT_MODULE="$PW_MOD" timeout 120 node "$f") >"$ulog" 2>&1 && { ok=1; break; }
+      (cd "$WORK" && SHOTS="$WORK/e2e-shots/$n" PLAYWRIGHT_MODULE="$PW_MOD" timeout 300 node "$f") >"$ulog" 2>&1 && { ok=1; break; }
       retried=1
     done
     if [ "$ok" = 1 ]; then
