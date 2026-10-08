@@ -489,6 +489,54 @@ def test_carried_leg_closed_before_its_fill_is_repaired_from_fills_and_kite_pnl(
     assert "used" not in _day_budget(tracker)["unavailable"]
 
 
+def _phantom_from(record, today_close, **extra):
+    """Yesterday's record of a carried contract as the old first sync left it (T-405): closed today, no fills."""
+    yday = (today_close.astimezone(IST).date() - timedelta(days=1)).isoformat()
+    return {**record, "id": "phantom-" + record["id"], "leg_no": 2, "carried": False, "session_date": yday,
+            "first_seen": f"{yday}T09:00:00+00:00", "closed_at": today_close.isoformat(), "realised": None,
+            "pnl": None, "pnl_basis": "UNKNOWN_NO_FILLS", "carry_basis": None, **extra}
+
+
+def test_yesterdays_record_closed_by_mistake_is_superseded_by_todays_carried_leg(setup):
+    """Live 8 Oct 2026 (22550 CE): the first sync closed the 7 Oct record with no fills, and today's carried leg
+    holds the real figures. The mistaken record must not stay in today's list, where its unknown P&L kept the
+    Orchestrator's daily budget (and lots by risk) UNAVAILABLE all session."""
+    tracker, upstream, repo = setup
+    t = [NOW + timedelta(minutes=m) for m in (0, 1)]
+    scenario(upstream, [kite_row(350, 100.0, 95.0, overnight=350)], [])
+    run(sync(upstream, tracker, t[0]))
+    scenario(upstream, [kite_row(0, 0.0, 90.0, overnight=350, realised=0.0, pnl=-3500.0)],
+             [fill("SELL", 350, 90.0, t[1], "s")])
+    run(sync(upstream, tracker, t[1]))
+    carried = _stored(repo)[0]
+    assert carried["carried"] is True and carried["realised"] == -3500.0
+    phantom = _phantom_from(carried, t[0])
+    with repo.connect() as conn:
+        tracker._save(conn, phantom, t[1])
+    body = tracker.positions(NOW, "all")
+    assert [i["id"] for i in body["items"]] == [carried["id"]]
+    assert body["superseded"] == [phantom["id"]]
+    assert all(i["risk_inputs"].get("realised_gross") is not None for i in body["items"])
+    assert body["day"]["realised"] == -3500.0
+
+
+def test_an_unknown_close_without_a_carried_leg_today_still_blocks(setup):
+    """Fail closed: the same unknown record with no carried leg of that contract today is NOT hidden."""
+    tracker, upstream, repo = setup
+    t = [NOW + timedelta(minutes=m) for m in (0, 1)]
+    scenario(upstream, [kite_row(350, 100.0, 95.0, overnight=350)], [])
+    run(sync(upstream, tracker, t[0]))
+    scenario(upstream, [kite_row(0, 0.0, 90.0, overnight=350, realised=0.0, pnl=-3500.0)],
+             [fill("SELL", 350, 90.0, t[1], "s")])
+    run(sync(upstream, tracker, t[1]))
+    carried = _stored(repo)[0]
+    other = _phantom_from(carried, t[0], position_key="NFO|OTHER26OCT100CE|NRML")
+    with repo.connect() as conn:
+        tracker._save(conn, other, t[1])
+    body = tracker.positions(NOW, "all")
+    assert other["id"] in [i["id"] for i in body["items"]] and body["superseded"] == []
+
+
 def test_repair_needs_the_same_leg_and_otherwise_stays_unknown(setup):
     """No matching fills leg (journal still behind, or fills disagree with Kite): the leg stays unknown and the
     budget stays UNAVAILABLE (fail closed). Nothing is taken from Kite's per-contract figures for one leg."""

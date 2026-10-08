@@ -169,6 +169,18 @@ def _num(value) -> float | None:
 
 
 POSITION_FILTERS = ("all", "open", "closed")
+
+
+def _superseded_carry_close(pos: dict, today: str, carried_today: set) -> bool:
+    """An earlier session's record closed today with no fills while today's session holds a carried leg of the same
+    contract: the first sync of the day closed it by mistake (T-405) and the carried leg is the real one. It is left
+    out of today's view and day budget so the same position is never counted twice or blocks the budget as unknown."""
+    if pos.get("status") != "CLOSED" or pos.get("pnl_basis") != "UNKNOWN_NO_FILLS":
+        return False
+    if pos.get("position_key") not in carried_today:
+        return False
+    session = pos.get("session_date") or _parse(pos["first_seen"]).astimezone(IST).date().isoformat()
+    return session < today
 _MINUS = "−"
 
 
@@ -1113,14 +1125,19 @@ class PersonalTracker:
                                 "substr(closed_at,1,10) >= ? ORDER BY first_seen", (
                                     (now.astimezone(IST).date() - timedelta(days=1)).isoformat(),)).fetchall()
             records = self._records_today(conn, today)
-        items = []
+        carried_today = {r["position_key"] for r in records if r.get("carried")}
+        items, superseded = [], []
         for pos in (json.loads(r["payload"]) for r in rows):
             if pos["status"] == "CLOSED" and _parse(pos["closed_at"]).astimezone(IST).date().isoformat() != today:
+                continue
+            if _superseded_carry_close(pos, today, carried_today):
+                superseded.append(pos["id"])
                 continue
             if status != "all" and pos["status"] != status.upper():
                 continue
             items.append(self._view(pos))
         return {"as_of": _iso(now), "source": SOURCE, "items": items, "sync": dict(self.state), "filter": status,
+                "superseded": superseded,
                 "day": self._day(records, today),
                 "label": "Your positions (personal trades) — MIA rule levels, decision support only, no orders placed"}
 
