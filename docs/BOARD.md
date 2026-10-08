@@ -24,19 +24,19 @@ history. MIA's **Development** page reads this file.
 **Board cleanup 9 Oct 2026:** DONE (user-accepted 8 Oct) and SUPERSEDED rows moved verbatim to `docs/board-archive/2026-10.md` under "9 Oct 2026 cleanup"; statuses re-checked against git; built rows marked IN REVIEW with their commits; Codex tickets T-425..T-430 added.
 
 <!-- status:start -->
-**Status at a glance** — generated 09 Oct 2026 03:55 IST (after `5fc2eb1`) by `python scripts/board_summary.py`; do not edit by hand.
+**Status at a glance** — generated 09 Oct 2026 04:01 IST (after `b9acf3c`) by `python scripts/board_summary.py`; do not edit by hand.
 
 | Owner | IN PROGRESS | IN REVIEW | BLOCKED | TODO | DONE |
 |---|---|---|---|---|---|
 | Claude |  | 5 | 3 | 20 |  |
-| Claude (taken from Codex 9 Oct) |  | 1 |  |  |  |
-| Codex |  |  |  | 75 |  |
+| Claude (taken from Codex 9 Oct) |  | 2 |  |  |  |
+| Codex |  |  |  | 74 |  |
 | User |  |  |  | 3 |  |
-| **All (107)** | **0** | **6** | **3** | **98** | **0** |
+| **All (107)** | **0** | **7** | **3** | **97** | **0** |
 
 **In Progress:** none
 
-**In Review:** T-431 (Claude), T-432 (Claude), T-433 (Claude), T-434 (Claude), T-435 (Claude), T-436 (Claude (taken from Codex 9 Oct))
+**In Review:** T-431 (Claude), T-432 (Claude), T-433 (Claude), T-434 (Claude), T-435 (Claude), T-436 (Claude (taken from Codex 9 Oct)), T-441 (Claude (taken from Codex 9 Oct))
 
 **Blocked:** T-294 (Claude), T-298 (Claude), T-211 (Claude)
 <!-- status:end -->
@@ -94,7 +94,7 @@ Test command shorthands (copy exactly): **PYT** `wsl.exe -d Ubuntu-22.04 -- bash
 | T-438 | Codex: polling hygiene (03 V12). Files: `mia/orchestrator/dashboard/release-ui.js` (60 s, skipped while `document.hidden`), `mia/orchestrator/dashboard/operations.js` (polls only while the Operations tab is visible) + new `mia/tests/test_v12_poll_visibility.js` | Codex | Claude | TODO (9 Oct) | With setInterval/document stubbed, no fetch while hidden or while Operations is closed. Test: NODE `mia/tests/test_v12_poll_visibility.js` |
 | T-439 | Codex: telemetry collector survives ClientDisconnect (03 V10) and `/api/runtime` reports RSS on Linux (03 V15 part). Files: `mia/orchestrator/operations.py`, `mia/market_observability/client.py` (`/proc/self/statm`) + new `mia/orchestrator/tests/test_v10_client_disconnect.py`, `mia/market_observability/tests/test_runtime_rss.py` | Codex | Claude | TODO (9 Oct) | Disconnect logs one line, no traceback; Linux rss_bytes is a positive int, Windows path unchanged. Test: PYT `orchestrator/tests/test_v10_client_disconnect.py market_observability/tests/test_runtime_rss.py` |
 | T-440 | Codex: cross-page consistency check in `marketmind verify` (02 E-3; T-276 claimed it). Files: `scripts/verify.py` (pure `consistency_checks(monitor, tracker_open, kite_positions)`) + new `scripts/tests/test_verify_consistency.py` | Codex | Claude | TODO (9 Oct) | WARN when open counts / day result differ between monitor, tracker and Kite positions; PASS when equal. Test: ROOTPYT `scripts/tests/test_verify_consistency.py` |
-| T-441 | Codex: batch state hardening (01 F11, P1-9 rest) and schedule `signal_engine.outcomes` (audit L-MED; 7/8 Oct reports say its table does not exist). Files: `mia/batch_scheduler/runner.py`, `mia/config/batches.yaml` + new `mia/orchestrator/tests/test_batch_state_hardening.py` | Codex | Claude | TODO (9 Oct) | Corrupt state.json kept as `.corrupt-<ts>` with a WARNING event (never silently empty); per-job log per session; `recovery_sessions: 20`; job `signal_outcomes` after the close, not kite_heavy, planned by the dry run. Test: PYT `orchestrator/tests/test_batch_state_hardening.py orchestrator/tests/test_batch_scheduler.py` |
+| T-441 | Codex: batch state hardening (01 F11, P1-9 rest) and schedule `signal_engine.outcomes` (audit L-MED; 7/8 Oct reports say its table does not exist). Files: `mia/batch_scheduler/runner.py`, `mia/config/batches.yaml` + new `mia/orchestrator/tests/test_batch_state_hardening.py` | Claude (taken from Codex 9 Oct) | Claude | IN REVIEW (9 Oct, this commit: corrupt state.json kept as .corrupt-<ts> + WARNING batch_state_corrupt; job signal_outcomes 16:10 IST, not kite_heavy, planned by the dry run. Not built by design: recovery_sessions stays 5 (20 would re-run minute_history for 20 sessions after a lost state) and no per-job log file (logging only via market_observability; output stays in the journal). Review notes left for Codex: status() should load under the lock; confirm pyarrow on the live machine) | Corrupt state.json kept as `.corrupt-<ts>` with a WARNING event (never silently empty); per-job log per session; `recovery_sessions: 20`; job `signal_outcomes` after the close, not kite_heavy, planned by the dry run. Test: PYT `orchestrator/tests/test_batch_state_hardening.py orchestrator/tests/test_batch_scheduler.py` |
 | T-442 | Codex: read requests change nothing (01 §4.6, AIAD data review S9e). Files: `mia/orchestrator/ideas/router.py` (GET /inbox no lapse sweep; the supervised sweeper stays), `mia/orchestrator/api.py` (GET /decision returns `{"decision": null}` instead of creating one; grep callers first) + new `mia/orchestrator/tests/test_read_paths_no_write.py` | Codex | Claude | TODO (9 Oct) | Row counts identical before/after the GETs; node desk tests still pass. Test: PYT `orchestrator/tests/test_read_paths_no_write.py` |
 | T-443 | Codex: one IST session-date helper (01 F8, D12). Files: `mia/orchestrator/api.py:1581`, `mia/orchestrator/watch_market.py`, `mia/trade_tracker/storage.py` + new AST test `mia/orchestrator/tests/test_no_date_today.py` | Codex | Claude | TODO (9 Oct) | No `date.today()` in orchestrator / trade_tracker / insight_data; test fails on any new one. Test: PYT `orchestrator/tests/test_no_date_today.py` |
 | T-444 | Codex: morning go/no-go lines: clock offset (01 F8: `security_guards.clock_status()` exists but is unused), MIA to AIAD auth (data review S1c: "AIAD HTTP 401" named) and GPU split (`/api/ps` size_vram < size). All WARN, never FAIL (R-069: AI is advisory). Files: `scripts/go_no_go.py`, `tests/ops/test_policy_and_go_no_go.py` | Codex | Claude | TODO (9 Oct) | WARN over 2 s offset, UNAVAILABLE when unknown; named 401 line; "partly on CPU" line; tests fail on today's file. Test: ROOTPYT `tests/ops/test_policy_and_go_no_go.py` |

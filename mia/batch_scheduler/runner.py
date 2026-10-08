@@ -36,7 +36,8 @@ log = logging.getLogger("batch_scheduler")
 SUCCESS, FAILED, TIMEOUT, SKIPPED, DEFERRED = "SUCCESS", "FAILED", "TIMEOUT", "SKIPPED", "DEFERRED"
 # T-216: severity of telemetry events. ERROR records reach the Operations collector as incidents, WARNING as
 # warnings; everything else stays INFO.
-EVENT_LEVELS = {"batch_job_failed": logging.ERROR, "batch_calendar_unverified": logging.WARNING}
+EVENT_LEVELS = {"batch_job_failed": logging.ERROR, "batch_calendar_unverified": logging.WARNING,
+                "batch_state_corrupt": logging.WARNING}
 EXIT_OK, EXIT_FAILED, EXIT_CONFIG, EXIT_BUSY = 0, 1, 2, 75
 
 
@@ -92,10 +93,30 @@ class StateStore:
         self.path = Path(path)
 
     def load(self) -> dict:
+        # T-441 (01 F11): a missing file is a fresh start; an unreadable one is KEPT as `<name>.corrupt-<ts>` with a
+        # WARNING event, never silently replaced by an empty state (that would re-run every recovered session).
         try:
-            data = json.loads(self.path.read_text(encoding="utf-8"))
-        except (OSError, ValueError):
-            data = {}
+            text = self.path.read_text(encoding="utf-8")
+        except FileNotFoundError:
+            text = None
+        except OSError as exc:
+            text = None
+            _log_event("batch_state_corrupt", path=str(self.path), reason=f"unreadable: {type(exc).__name__}")
+        data: dict = {}
+        if text is not None:
+            try:
+                data = json.loads(text)
+                if not isinstance(data, dict):
+                    raise ValueError("state is not a JSON object")
+            except ValueError as exc:
+                kept = self.path.with_name(f"{self.path.name}.corrupt-{datetime.now(timezone.utc):%Y%m%dT%H%M%SZ}")
+                try:
+                    self.path.replace(kept)
+                except OSError:
+                    kept = None
+                _log_event("batch_state_corrupt", path=str(self.path), kept_as=str(kept) if kept else None,
+                           reason=f"invalid JSON: {exc}"[:200])
+                data = {}
         data.setdefault("version", 1)
         data.setdefault("jobs", {})
         return data
