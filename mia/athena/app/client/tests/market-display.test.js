@@ -1,5 +1,5 @@
 import {describe,it,expect} from 'vitest';
-import {researchTiming,mergeStories,researchRows} from '../lib/market-display';
+import {researchTiming,mergeStories,researchRows,researchCountText} from '../lib/market-display';
 describe('research presentation does not approve entries',()=>{
   const now=new Date('2026-10-02T06:00:00Z');
   it('never treats an old or untimed trigger as a buy-now',()=>{
@@ -14,6 +14,13 @@ describe('research presentation does not approve entries',()=>{
     expect(researchTiming({status:'APPROACHING'},'2026-10-02',now).label).toContain('NOT ENTERED');
     expect(researchTiming({status:'STOP_HIT'},'2026-10-02',now).label).toBe('EXIT / REVIEW');
     expect(researchTiming({status:'TARGET_1_HIT'},'2026-10-02',now).label).toBe('EXIT / REVIEW');
+  });
+  it('rail heading says "6 of 10" when rows are cut, so it matches the strip count (rehearsal 9 Oct)',()=>{
+    const ten={buy:Array.from({length:10},(_,i)=>({symbol:`S${i}`}))};
+    expect(researchRows(ten,'buy')).toHaveLength(6);
+    expect(researchCountText(ten,'buy')).toBe('6 of 10');
+    expect(researchCountText({buy:[{symbol:'ONE'}]},'buy')).toBe('1');
+    expect(researchCountText({},'sell','fno')).toBe('0');
   });
   it('does not create missing candidates to fill six slots',()=>expect(researchRows({buy:[{symbol:'ONE'}]},'buy')).toHaveLength(1));
   it('never relabels a fresh option watch or armed setup as an entry trigger',()=>{

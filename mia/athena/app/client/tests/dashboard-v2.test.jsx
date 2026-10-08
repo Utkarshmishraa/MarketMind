@@ -315,6 +315,10 @@ describe('the switch (?dash=v2, remembered, current dashboard default)', () => {
     const sw = readFileSync(path.resolve(here, '../components/dashboard-v2/DashSwitch.jsx'), 'utf8');
     expect(sw).toContain('<SignalHeatmapDashboard />');
   });
+  it('the "Try the new dashboard layout" link uses the readable accent colour, not the default dark blue (rehearsal 9 Oct)', () => {
+    const sw = readFileSync(path.resolve(here, '../components/dashboard-v2/DashSwitch.jsx'), 'utf8');
+    expect(sw).toMatch(/href="\?dash=v2" style=\{\{color: 'var\(--accent/);
+  });
 });
 
 describe('teaching and phone', () => {

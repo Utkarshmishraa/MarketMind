@@ -27,16 +27,21 @@ export function isOptionRow(item) {
   return item?.horizon === 'OPTION' || /^(INTRADAY|STAGED)/.test(String(item?.family || ''));
 }
 
+export const RESEARCH_SHOWN = 6;
+/** Every research row of a side in a segment (stocks / fno / all), before the rail's first-six cut. */
+export function researchAll(data, side, segment) {
+  if (segment === 'fno') return (data?.fno ? data.fno[side === 'buy' ? 'calls' : 'puts'] : (data?.[side] || []).filter(isOptionRow)) || [];
+  if (segment === 'stocks') return (data?.stocks ? data.stocks[side] : (data?.[side] || []).filter(item => !isOptionRow(item))) || [];
+  return data?.[side] || [];
+}
 export function researchRows(data, side, segment) {
-  if (segment === 'fno') {
-    const rows = data?.fno ? data.fno[side === 'buy' ? 'calls' : 'puts'] : (data?.[side] || []).filter(isOptionRow);
-    return (rows || []).slice(0, 6);
-  }
-  if (segment === 'stocks') {
-    const rows = data?.stocks ? data.stocks[side] : (data?.[side] || []).filter(item => !isOptionRow(item));
-    return (rows || []).slice(0, 6);
-  }
-  return (data?.[side] || []).slice(0, 6);
+  return researchAll(data, side, segment).slice(0, RESEARCH_SHOWN);
+}
+/** Rehearsal 9 Oct: the strip said "10 buy" while the rail heading said "6" (the first six of one segment). The rail
+ * heading now says "6 of 10" when rows are cut, so both counts read the same. */
+export function researchCountText(data, side, segment) {
+  const total = researchAll(data, side, segment).length, shown = Math.min(total, RESEARCH_SHOWN);
+  return total > shown ? `${shown} of ${total}` : String(total);
 }
 
 export function storyKey(item) {
