@@ -21,8 +21,8 @@ git checkout main        # or develop until the release PR is merged
 .\bootstrap.ps1 -AnalysisProviders "claude,codex,local" -LocalShadow -InstallCloudCli
 ```
 
-The installer sets up WSL + MIA + AIAD + Ollama, pulls `qwen3:8b` and `qwen3:14b` (12 GB GPU), sets
-`AIAD_PREFERRED_LOCAL_MODEL=auto` (AIAD then picks qwen3:14b, the largest model that fits the 12 GB GPU) and keeps the model loaded for the whole market session (08:55-15:45 IST, `AIAD_SESSION_KEEP_ALIVE=-1`; 30 minutes outside it), installs the two CLIs and creates the **MarketMind** desktop icon.
+The installer sets up WSL + MIA + AIAD + Ollama, pulls `qwen3.5:9b` and `qwen3.5:9b-q8_0` (12 GB GPU), sets
+`AIAD_PREFERRED_LOCAL_MODEL=qwen3.5:9b-q8_0` (fully on the 12 GB GPU; qwen3.5:9b is the fast fallback; 8 Oct benchmark) and `AIAD_NUM_THREAD` (half the WSL CPUs), upgrades Ollama to the latest stable release and keeps the model loaded for the whole market session (08:55-15:45 IST, `AIAD_SESSION_KEEP_ALIVE=-1`; 30 minutes outside it), installs the two CLIs and creates the **MarketMind** desktop icon.
 Plain `.\Launch-MarketMind.cmd` works too; it installs local-only (no cloud providers).
 
 ## 2. Log the CLIs in (once, as the service user)
@@ -53,7 +53,8 @@ Edit `/etc/aiad/aiad.env` (or re-run `bash scripts/install-suite.sh --analysis-p
 | `AIAD_ANALYSIS_PROVIDERS=local,claude,codex` | Local first; cloud only when local fails validation |
 | `AIAD_ANALYSIS_PROVIDERS=local` | Local only — the end state once `ai compare` is good enough |
 | `AIAD_LOCAL_SHADOW=1` | Local also answers every cloud-answered request (for the comparison) |
-| `AIAD_PREFERRED_LOCAL_MODEL=auto` | `auto`: largest installed instruct Qwen that fits the GPU fully (qwen3:14b on 12 GB, else qwen3:8b); a tag pins one. Used when it fits in free memory |
+| `AIAD_PREFERRED_LOCAL_MODEL=qwen3.5:9b-q8_0` | The session model on a 10 GB+ GPU (installer sets it when unset or `auto`). `auto`: largest installed instruct Qwen that fits the GPU fully; a tag pins one. Used when it fits in free memory |
+| `AIAD_NUM_THREAD=6` | CPU threads for model layers that do not fit on the GPU: half the CPUs WSL sees (`processors=` in `.wslconfig`), so MIA keeps CPU headroom |
 | `AIAD_MARKET_WINDOW_IST=08:55-15:45` + `AIAD_SESSION_KEEP_ALIVE=-1` | Weekdays inside this window the model stays on the GPU all session (timer `aiad-warm` loads it at 08:55, `aiad-cool` unloads it at 16:00) |
 | `AIAD_KEEP_ALIVE=30m` | Outside the market window: how long the model stays after a request (Ollama's default is 5 minutes) |
 

@@ -16,7 +16,8 @@ WorkingDirectory=@APP_DIR@/Project insight
 Environment=PORT=4173
 Environment=INSIGHT_DATA_URL=http://127.0.0.1:8004
 ExecStart=@NODE@ server.cjs
-Restart=on-failure
+# T-261 (ADR-2): long-running service; a clean exit is restarted too. StartLimit* above bound a crash loop.
+Restart=always
 RestartSec=10
 TimeoutStopSec=20
 StandardOutput=journal

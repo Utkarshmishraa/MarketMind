@@ -206,3 +206,19 @@ def test_projection_unchanged_off_wsl(tmp_path, monkeypatch):
     monkeypatch.setattr(disk, "is_wsl_virtual_disk", lambda path: False)
     fs = next(f for f in _report_with_traffic(tmp_path)["filesystems"] if "aiad-db" in f["stores"])
     assert "virtual_disk" not in fs and fs["days_until_full_at_request_rate"] > 0
+
+
+def test_warm_load_sends_the_same_num_thread_as_chat_requests(monkeypatch):
+    """A different num_thread would make Ollama reload the model on the first chat after the warm load."""
+    monkeypatch.setattr(warm_mod, "snapshot", lambda: wsl_snap(free_gb=4.5, vram_free_gb=5.2))
+    monkeypatch.setenv("AIAD_NUM_THREAD", "6")
+    calls = []
+    warm_mod.warm("http://127.0.0.1:11434", transport=_ollama(calls))
+    assert calls[0]["options"] == {"num_thread": 6}
+    calls.clear()
+    warm_mod.warm("http://127.0.0.1:11434", unload=True, transport=_ollama(calls))
+    assert "options" not in calls[0]
+    monkeypatch.delenv("AIAD_NUM_THREAD")
+    calls.clear()
+    warm_mod.warm("http://127.0.0.1:11434", transport=_ollama(calls))
+    assert "options" not in calls[0]

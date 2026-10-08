@@ -124,3 +124,31 @@ def test_db_check_never_waits_the_long_busy_timeout(tmp_path):
     finally:
         holder.execute("ROLLBACK")
         holder.close()
+
+
+def test_ready_names_each_check_and_the_failed_one(app, monkeypatch):
+    import trade_tracker.api as api_mod
+    with TestClient(app) as client:
+        ok = client.get("/health/ready").json()
+        monkeypatch.setattr(api_mod, "_config_check", lambda repo, personal: (False, "personal-sync settings not loaded"))
+        bad = client.get("/health/ready")
+        status = client.get("/api/tracker/status").json()
+    assert ok["checks"] == {"workers": True, "database": True, "config": True} and ok["failed_checks"] == []
+    assert bad.status_code == 503 and bad.json()["failed_checks"] == ["config"]
+    assert status["status"] == "degraded" and status["config_error"] == "personal-sync settings not loaded"
+
+
+def test_status_reports_db_and_last_positions_read(app):
+    with TestClient(app) as client:
+        body = client.get("/api/tracker/status").json()
+    assert body["database_reachable"] is True and body["database_error"] is None
+    sync = body["personal_sync"]
+    assert {"last_ok_sync_at", "seconds_since_last_ok_sync", "last_error", "last_sync_status"} <= set(sync)
+
+
+def test_config_check(tmp_path):
+    from types import SimpleNamespace
+    from trade_tracker.api import _config_check
+    repo = TradeRepository(tmp_path / "t.sqlite3")
+    assert _config_check(repo, SimpleNamespace(cfg=object())) == (True, None)
+    assert _config_check(repo, SimpleNamespace(cfg=None))[0] is False

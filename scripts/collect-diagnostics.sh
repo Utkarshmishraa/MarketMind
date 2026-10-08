@@ -31,7 +31,7 @@ run() { echo "\$ $*"; timeout 120 "$@" 2>&1 | redact | tail -n 80; }
     run systemctl status ollama --no-pager -n 0
     run ollama list
     echo "--- loading the analysis model with a short prompt (watch PROCESSOR: GPU vs CPU) ---"
-    model="$(ollama list 2>/dev/null | awk 'NR>1 && $1 ~ /qwen3:14b|qwen3:8b/ {print $1; exit}')"
+    model="$(ollama list 2>/dev/null | awk 'NR>1 && $1 ~ /qwen3.5:9b-q8_0|qwen3.5:9b|qwen3:14b|qwen3:8b/ {print $1; exit}')"
     if [ -n "$model" ]; then
       ( timeout 180 ollama run "$model" "reply with the single word ok" --verbose >/tmp/ollama-run.txt 2>&1 & )
       sleep 25; run ollama ps

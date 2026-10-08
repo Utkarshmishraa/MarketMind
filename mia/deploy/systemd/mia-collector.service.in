@@ -33,7 +33,8 @@ Environment=INSIGHT_DATA_CACHE=/var/lib/mia/insight-data
 # No device node except the pseudo devices (null, zero, random, tty): /dev/dxg (WSL GPU) and NVIDIA nodes are denied.
 DevicePolicy=closed
 ExecStart=@APP_DIR@/.venv/bin/python -m signal_engine
-Restart=on-failure
+# T-261 (ADR-2): long-running service; a clean exit is restarted too. StartLimit* above bound a crash loop.
+Restart=always
 RestartSec=10
 TimeoutStopSec=8
 # Engine budget < 400 MB RSS; the hard cap protects the 32 GB machine and the resident model.

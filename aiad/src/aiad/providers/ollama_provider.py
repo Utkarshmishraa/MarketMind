@@ -70,6 +70,18 @@ def _env_keep_alive() -> str | int | None:
         return raw
 
 
+def env_num_thread() -> int | None:
+    """AIAD_NUM_THREAD: CPU threads Ollama may use for the layers that do not fit on the GPU (user, 8 Oct: up to
+    half the CPU, so MIA keeps headroom). Unset, invalid or < 1 -> None (Ollama's default: every physical core).
+    It is a load option, so every AIAD request and the warm load send the same value (no reload between them)."""
+    raw = os.environ.get("AIAD_NUM_THREAD", "").strip()
+    try:
+        value = int(raw)
+    except ValueError:
+        return None
+    return value if value >= 1 else None
+
+
 def _build_body(
     model: str,
     messages: list[dict[str, str]],
@@ -95,6 +107,8 @@ def _build_body(
             options[key] = value
         else:
             raise ValueError(f"unsupported runtime option: {key}")
+    if "num_thread" not in options and (threads := env_num_thread()) is not None:
+        options["num_thread"] = threads
     body: dict[str, Any] = {
         "model": model, "messages": messages, "stream": stream, "think": think, "options": options,
     }

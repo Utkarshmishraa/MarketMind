@@ -123,7 +123,7 @@ else {
     else { Todo 'Ollama found no GPU: once nvidia-smi works in WSL, run Repair MarketMind again after 15:45 (it restarts Ollama itself).' }
   }
   elseif ($g.out) { Ok ($g.out -split "`n" | Select-Object -Last 1) }
-  if ($o.out -notmatch 'qwen3:14b' -and $driver) { Todo 'qwen3:14b is not installed: wsl -u root -- ollama pull qwen3:14b' }
+  if ($o.out -notmatch 'qwen3.5:9b-q8_0' -and $driver) { Todo 'qwen3.5:9b-q8_0 is not installed: wsl -u root -- ollama pull qwen3.5:9b-q8_0' }
 }
 if (-not $CheckOnly -and -not $marketHours) {
   $a = InWsl 'systemctl is-active aiad-api >/dev/null && systemctl restart aiad-api && echo restarted'

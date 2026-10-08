@@ -87,10 +87,15 @@ def _hhmm(text: str) -> tuple[int, int]:
     return int(h), int(m)
 
 
+def _session_count(history) -> int:
+    """Distinct IST session dates in a list of 1m bars (T-410: the warm-up depth actually loaded)."""
+    return len({b.ts_open.astimezone(IST).date() for b in history})
+
+
 class SymbolRuntime:
     __slots__ = ("symbol", "token", "kind", "builder", "stack", "ind5", "ind15", "ind60", "state", "pdc", "bars5",
                  "today", "vol_missing", "has_fut", "gap_pending", "last_close", "pending_idx", "fut_vol", "fut_builder",
-                 "vol_hist_ok", "warm", "scan", "pdc_from_tick", "dup_minutes")
+                 "vol_hist_ok", "warm", "scan", "pdc_from_tick", "dup_minutes", "hist_sessions")
 
     def __init__(self, symbol, token, kind, has_fut):
         self.symbol, self.token, self.kind, self.has_fut = symbol, token, kind, has_fut
@@ -107,6 +112,7 @@ class SymbolRuntime:
         self.scan = None                 # scanner.SymbolScan (set by Engine.start)
         self.pdc_from_tick = False
         self.dup_minutes = 0
+        self.hist_sessions = None        # T-410: prior sessions of 1m history the series were seeded from
 
 
 class _Series:
@@ -493,6 +499,7 @@ class Engine:
                 extra = await asyncio.to_thread(self._prev_extra, rt.symbol, history, day)
                 series = await asyncio.to_thread(self._build_series, rt.symbol, history, [], day, None, extra)
                 self._install(rt, series)
+                rt.hist_sessions = _session_count(history)
                 # T-360: stocks only (F&O stocks: CM_CAS). Index files carry frozen/official-close bars after the
                 # continuous close by exchange design, so they are not a contradiction signal.
                 if rt.kind == "STOCK" and seen:
@@ -512,6 +519,11 @@ class Engine:
             self.recovering = False
         emit("session_started", day=day.isoformat(), replayed_ticks=replayed)
         self.warmup["state"] = "done"
+        ready = self.signal_readiness()
+        if ready["symbols"] and ready["evaluable"] < ready["symbols"]:
+            # T-410: say it once per session instead of staying silently blind (such bars all end in WARMUP)
+            emit("signal_warmup_short", day=day.isoformat(), symbols=ready["symbols"], evaluable=ready["evaluable"],
+                 warm=ready["warm"], history_sessions=ready["history_sessions"], reason=ready["reason"])
 
     async def end_session(self, day: date) -> None:
         self.eod_done = day
@@ -590,6 +602,7 @@ class Engine:
                 extra = await asyncio.to_thread(self._prev_extra, sym, history, day)
                 series = await asyncio.to_thread(self._build_series, sym, history, [*rt.today, *rec.backfill], day, rt.pdc, extra)
                 self._install(rt, series)
+                rt.hist_sessions = _session_count(history)
                 rt.gap_pending = False
                 if self.collector is not None:
                     self.collector.clear_gap([sym])
@@ -768,6 +781,46 @@ class Engine:
             await asyncio.sleep(TICK_LOOP_S)
 
     # -- reporting ------------------------------------------------------------------------------------------------
+    def signal_readiness(self) -> dict:
+        """T-410: can the rules evaluate at all? ``state.step`` returns WARMUP (no transition, no signal, nothing stored)
+        for any bar whose 5m / 15m / 60m snapshot is not warm, so a short history makes the engine blind while /health
+        stays READY. This reports, per timeframe, how many symbols are warm on their latest CLOSED snapshot, the bars
+        each needs, and the prior sessions of history loaded vs needed. Display only: no threshold is changed here."""
+        tfs = (("5m", "ind5"), ("15m", "ind15"), ("60m", "ind60"))
+        warm = {tf: 0 for tf, _ in tfs}
+        need: dict = {tf: None for tf, _ in tfs}
+        evaluable = 0
+        sessions: list[int] = []
+        for rt in self.runtimes.values():
+            ok_all = True
+            for tf, attr in tfs:
+                series = getattr(rt, attr, None)
+                if series is None:
+                    ok_all = False
+                    continue
+                need[tf] = series.warm_bars
+                snap = series.snapshots(1)
+                if snap and snap[-1].warm:
+                    warm[tf] += 1
+                else:
+                    ok_all = False
+            evaluable += ok_all
+            if rt.hist_sessions is not None:
+                sessions.append(rt.hist_sessions)
+        n = len(self.runtimes)
+        hist = {"min": min(sessions) if sessions else None,
+                "median": statistics.median(sessions) if sessions else None,
+                "needed": self._sessions_needed()}
+        reason = None
+        if n and evaluable == 0:
+            cold = [f"{tf} needs {need[tf]} bars" for tf, _ in tfs if warm[tf] < n and need[tf] is not None]
+            reason = ("WARMUP: no symbol has every indicator warm"
+                      + (f" ({'; '.join(cold)})" if cold else "")
+                      + (f"; history holds {hist['min']} prior sessions, about {hist['needed']} needed" if sessions
+                         else "; no session warmed yet"))
+        return {"symbols": n, "evaluable": evaluable, "warm": warm, "bars_needed": need, "history_sessions": hist,
+                "signals_possible": evaluable > 0, "reason": reason}
+
     def signals_today(self) -> list[dict]:
         if self.state_store is None:
             return []
@@ -787,6 +840,7 @@ class Engine:
             gateway=getattr(self.gateway, "stats", None),
             scanner=self.scanner.stats() if self.scanner is not None else None, reconcile=self.reconcile_last)
         out["session_schedule"] = {**current_schedule().health(now), "data_check": self.schedule_check}  # T-360
+        out["signal_readiness"] = self.signal_readiness()                                          # T-410
         return out
 
     # -- scanner / per-stock indicators (R-088; display only) -------------------------------------------------------

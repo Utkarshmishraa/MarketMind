@@ -77,6 +77,92 @@ def project_fill(raw):
         'quantity':quantity, 'price':price, 'at':dt.astimezone(timezone.utc).isoformat()}
 
 
+# ── T-406: who placed each fill's order, joined from the order book (GET /orders, read-only) ────────────────────
+# Kite /trades rows carry no placed_by, tag or status, so each fill is joined to its order by order_id.
+# Sources (read 8 Oct 2026):
+#   https://kite.trade/docs/connect/v3/orders/ : placed_by "ID of the user that placed the order. This may differ
+#     from the user's ID for orders placed outside of Kite, for instance, by dealers at the brokerage"; tag
+#     (optional, max 20 chars), variety (regular, amo, co, iceberg, auction), status, status_message.
+#   https://kite.trade/forum/discussion/comment/42508/ (Zerodha, Mar 2023): RMS-placed orders "carry the RMS dealer
+#     IDs", e.g. MIS square-off orders and margin-shortfall square-offs.
+#   https://support.zerodha.com/category/account-opening/resident-individual/ri-charges/articles/auto-square-off :
+#     Zerodha squares off open MIS/CO positions (Rs 50 + GST); it does not say how the order is marked.
+# UNVERIFIED (never used to classify): the exact placed_by value of a square-off order (e.g. "ADMIN" or a specific
+# RMS id) and any tag / status_message wording; they are shown as evidence only.
+ORDER_YOUR = 'YOUR_ORDER'
+ORDER_BROKER_SQUARE_OFF = 'BROKER_SQUARE_OFF'
+ORDER_BROKER_PLACED = 'BROKER_PLACED'
+ORDER_UNKNOWN = 'UNKNOWN'
+_order_books = {}   # cache_key -> (monotonic, {order_id: derived evidence inputs}); never the raw body
+
+
+def _clean(value, limit=40):
+    """A short printable broker label (tag, variety, status message) or None."""
+    if value is None: return None
+    text = ''.join(ch for ch in str(value) if ch.isprintable()).strip()
+    return text[:limit] or None
+
+
+def masked_user(account):
+    """The account's user id as shown downstream: a token derived from the hashed account, never the raw id."""
+    return f'acct-{account[:12]}'
+
+
+def order_evidence(fill, order, user_id, account):
+    """Derived order evidence for one fill (pure). `order` is the fill's order-book row or None. placed_by equal to
+    the account's user id becomes the masked account token, so the raw id never leaves Athena; any other placed_by
+    (a broker dealer / RMS id per the sources above) is kept as the evidence of who placed the order."""
+    if order is None:
+        return {'order_source':ORDER_UNKNOWN,'order_source_basis':"the fill's order is not in today's Kite order book"}
+    out = {'order_tag':_clean(order.get('tag'),20),'order_variety':_clean(order.get('variety'),20),
+           'order_status':_clean(order.get('status'),20),'order_status_message':_clean(order.get('status_message'),120)}
+    placed_by = order.get('placed_by')
+    if not placed_by or not user_id:
+        return {**out,'order_source':ORDER_UNKNOWN,
+                'order_source_basis':'the Kite order book row has no placed_by' if not placed_by
+                else 'the account user id is not available'}
+    token = masked_user(account)
+    if str(placed_by) == str(user_id):
+        return {**out,'placed_by':token,'user_id':token,'order_source':ORDER_YOUR,
+                'order_source_basis':"placed_by equals the account's user id (Kite order book)"}
+    mis = str(fill.get('product','')).upper() == 'MIS'
+    return {**out,'placed_by':_clean(placed_by,20) or 'OTHER','user_id':token,
+            'order_source':ORDER_BROKER_SQUARE_OFF if mis else ORDER_BROKER_PLACED,
+            'order_source_basis':("placed_by differs from the account's user id on an MIS order: placed by Zerodha "
+                                  "RMS/dealers, which square off MIS positions (kite.trade orders docs; Kite forum, "
+                                  "Zerodha)") if mis else
+                                 "placed_by differs from the account's user id: placed outside the account's own login "
+                                 "(kite.trade orders docs)"}
+
+
+def order_book(client, headers, cache_key=None, need=()):
+    """{order_id: order row fields used by order_evidence} from Kite GET /orders (read-only), through the shared
+    limiter ('other' family) and cached for TRADE_JOURNAL_ORDERS_CACHE_SECONDS (5) per session key. A cached book
+    missing any order_id in `need` is re-read (a fill whose order arrived after the cache)."""
+    cached = _order_books.get(cache_key) if cache_key else None
+    if cached and time.monotonic()-cached[0] < _seconds('TRADE_JOURNAL_ORDERS_CACHE_SECONDS', 5) \
+            and all(str(oid) in cached[1] for oid in need):
+        return cached[1]
+    _kite_wait('other')
+    response = client.get('https://api.kite.trade/orders', headers=headers); response.raise_for_status()
+    body = response.json()
+    if body.get('status') != 'success' or not isinstance(body.get('data'), list): raise ValueError('Broker rejected read')
+    keep = ('placed_by','tag','variety','status','status_message')
+    book = {str(row['order_id']):{k:row.get(k) for k in keep} for row in body['data']
+            if isinstance(row, dict) and row.get('order_id')}
+    if cache_key:
+        _order_books.clear(); _order_books[cache_key] = (time.monotonic(), book)
+    return book
+
+
+def join_orders(fills, book, user_id, account):
+    """Each fill plus its derived order evidence (pure). book None = the order book could not be read."""
+    if book is None:
+        return [{**f,'order_source':ORDER_UNKNOWN,'order_source_basis':'the Kite order book could not be read'}
+                for f in fills]
+    return [{**f,**order_evidence(f, book.get(str(f['order_id'])), user_id, account)} for f in fills]
+
+
 def closed_pairs(fills):
     """FIFO same-day matched fills only; never invent overnight cost basis."""
     lots = defaultdict(deque); pairs=[]
@@ -116,13 +202,20 @@ def capture(client=None, session_date=None):
         selected=session_date or today
         if selected>today: raise ValueError('Future session unavailable')
         fills=[project_fill(raw) for raw in response.json()['data']]
+        if fills:   # T-406: join each fill to its order; an unreadable order book leaves the source UNKNOWN
+            try: book=order_book(client,headers,cache_key if owned else None,{f['order_id'] for f in fills})
+            except Exception: book=None
+            fills=join_orders(fills,book,user_id,account)
         with _lock:
             conn=connection()
             try:
                 with conn:
                     for fill in fills:
                         session=datetime.fromisoformat(fill['at']).astimezone(ZoneInfo('Asia/Kolkata')).date().isoformat()
-                        conn.execute('INSERT OR IGNORE INTO broker_fills VALUES (?,?,?,?)',(account,fill['trade_id'],session,json.dumps(fill)))
+                        # a row stored before its order evidence was readable gains it once (T-406); otherwise unchanged
+                        conn.execute('INSERT INTO broker_fills VALUES (?,?,?,?) ON CONFLICT(account,trade_id,session_date) '
+                                     'DO UPDATE SET payload=excluded.payload WHERE instr(broker_fills.payload,\'"placed_by"\')=0 '
+                                     'AND instr(excluded.payload,\'"placed_by"\')>0',(account,fill['trade_id'],session,json.dumps(fill)))
                 rows=conn.execute('SELECT payload FROM broker_fills WHERE account=? AND session_date=?',(account,selected)).fetchall()
                 notes=conn.execute('SELECT trade_id,payload FROM broker_trade_notes WHERE account=? AND session_date=?',(account,selected)).fetchall()
                 sessions=[row[0] for row in conn.execute('SELECT DISTINCT session_date FROM broker_fills WHERE account=? ORDER BY session_date DESC LIMIT 100',(account,))]

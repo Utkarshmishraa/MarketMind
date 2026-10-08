@@ -40,6 +40,17 @@ def _db_check(repo: TradeRepository, timeout: float = 0.5) -> tuple[bool, str | 
         return False, f"{type(exc).__name__}: {exc}"[:200]
 
 
+def _config_check(repo: TradeRepository, personal: Any) -> tuple[bool, str | None]:
+    """T-261 /health/ready `config` check: the database path and the personal-sync settings are loaded (in-memory only,
+    no I/O, never raises)."""
+    if not str(getattr(repo, "database_path", "") or "").strip():
+        return False, "database_path is not set"
+    cfg = getattr(personal, "cfg", None)
+    if cfg is None:
+        return False, "personal-sync settings not loaded"
+    return True, None
+
+
 def _age_seconds(iso: str | None, now: datetime) -> float | None:
     if not iso:
         return None
@@ -123,7 +134,10 @@ def create_app(repo: TradeRepository | None = None) -> FastAPI:
         detail = supervisor.readiness()
         db_ok, db_error = _db_check(_repo)
         sync = _personal.state
-        return {"ready": bool(detail["ready"] and db_ok), "service": "trade-tracker",
+        config_ok, config_error = _config_check(_repo, _personal)
+        checks = {"workers": bool(detail["ready"]), "database": db_ok, "config": config_ok}
+        return {"ready": all(checks.values()), "service": "trade-tracker", "checks": checks,
+                "failed_checks": [name for name, ok in checks.items() if not ok], "config_error": config_error,
                 "failing_workers": [w["name"] for w in detail["failing"]], "failing": detail["failing"],
                 "required_workers": detail["required"], "workers": supervisor.states(),
                 "database_reachable": db_ok, "database_error": db_error,

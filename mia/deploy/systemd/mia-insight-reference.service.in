@@ -15,7 +15,8 @@ UMask=0027
 WorkingDirectory=@APP_DIR@/insight-reference
 Environment=PORT=4174
 ExecStart=@NODE@ server.cjs
-Restart=on-failure
+# T-261 (ADR-2): long-running service; a clean exit is restarted too. StartLimit* above bound a crash loop.
+Restart=always
 RestartSec=10
 TimeoutStopSec=20
 StandardOutput=journal

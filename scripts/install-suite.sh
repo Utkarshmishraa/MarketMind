@@ -169,13 +169,41 @@ VRAM_MB="$(nvidia-smi --query-gpu=memory.total --format=csv,noheader,nounits 2>/
 if [ -z "$VRAM_MB" ]; then
   warn_ "No NVIDIA GPU visible inside WSL (nvidia-smi): local AI runs on CPU with qwen3:8b only. Run 'Repair MarketMind'."
 fi
-MODELS="qwen3:8b"; [ "${VRAM_MB:-0}" -ge 10000 ] && MODELS="qwen3:8b qwen3:14b"
+# Models (8 Oct, RTX 5070 Ti 12 GB): qwen3.5:9b-q8_0 is the session model (fully on the GPU, ~8.4 GiB at 4k
+# context, ~27 tok/s) and qwen3.5:9b (Q4_K_M, ~45 tok/s) the fast fallback. Larger candidates measured on the
+# laptop (qwen3.5:27b, mistral-small3.2:24b) spill 37-45 % to the CPU and generate 3-6 tok/s: too slow for the desk.
+MODELS="qwen3.5:9b"; [ "${VRAM_MB:-0}" -ge 10000 ] && MODELS="qwen3.5:9b qwen3.5:9b-q8_0"
 if ! command -v ollama >/dev/null 2>&1 && curl -fsS -m 3 http://127.0.0.1:11434/api/version >/dev/null 2>&1; then
   pass "Reusing the Ollama already running on this machine"
 else
   if ! command -v ollama >/dev/null 2>&1; then
     info "Installing Ollama (official installer)"
     curl -fsSL https://ollama.com/install.sh -o /tmp/ollama-install.sh && sh /tmp/ollama-install.sh >>"$LOG" 2>&1
+  else
+    # Already installed: move to the latest stable release when older (user, 8 Oct). Update itself never runs
+    # inside the trading-day freeze, so neither does this; offline it is skipped with a warning.
+    up="$(bash "$SUITE_DIR/scripts/ollama-upgrade.sh" 2>>"$LOG")"; rc=$?
+    printf '%s\n' "$up" >>"$LOG"
+    case "$rc" in
+      0) case "$up" in *UPGRADE:*) pass "$(printf '%s\n' "$up" | tail -1 | sed 's/^OK: //')" ;; esac ;;
+      3) warn_ "$(printf '%s\n' "$up" | tail -1 | sed 's/^WARN: //')" ;;
+      *) warn_ "Ollama upgrade failed, the installed version keeps running: $(printf '%s\n' "$up" | tail -1) (see $LOG)" ;;
+    esac
+  fi
+  # Model pulls (8 Oct, live laptop): WSL's DNS proxy (10.255.255.254, mirrored networking / DNS tunnelling) answers
+  # registry.ollama.ai with a truncated UDP reply and never answers the TCP retry. Ollama's built-in Go resolver
+  # then times out and /api/pull returns 500 ("lookup registry.ollama.ai ... i/o timeout"), while curl (glibc)
+  # works. netdns=cgo makes Ollama resolve through glibc like every other program here.
+  if [ -f /etc/systemd/system/ollama.service ] || [ -f /lib/systemd/system/ollama.service ]; then
+    DROPIN=/etc/systemd/system/ollama.service.d/marketmind.conf
+    want="$(printf '%s\n' '# Written by MarketMind install-suite.sh: resolve DNS through glibc (WSL DNS proxy has no TCP fallback).' \
+      '[Service]' 'Environment="GODEBUG=netdns=cgo"')"
+    if [ "$(cat "$DROPIN" 2>/dev/null)" != "$want" ]; then   # restart only when the drop-in changes
+      install -d -m 0755 /etc/systemd/system/ollama.service.d
+      printf '%s\n' "$want" > "$DROPIN"
+      systemctl daemon-reload
+      systemctl is-active --quiet ollama && systemctl restart ollama >>"$LOG" 2>&1
+    fi
   fi
   systemctl enable --now ollama >>"$LOG" 2>&1 || true
   for _ in $(seq 1 30); do curl -fsS -m 2 http://127.0.0.1:11434/api/version >/dev/null 2>&1 && break; sleep 1; done
@@ -188,8 +216,15 @@ if [ "$SKIP_MODELS" -eq 0 ]; then
     if printf '%s\n' "$have" | grep -qx "$model"; then pass "Model $model present"
     else
       info "Pulling $model (several GB, first run only)"
-      curl -fsS -m 3600 http://127.0.0.1:11434/api/pull -d "{\"model\":\"$model\",\"stream\":false}" >>"$LOG" 2>&1 \
-        && pass "Model $model pulled" || warn_ "could not pull $model; AI answers stay unavailable until it is present"
+      # No -f: on a 500 Ollama's JSON body carries the reason (DNS, disk, registry), which goes into the warning.
+      # 3 h: a 19 GB model at 2-5 MB/s outlasts one hour, and a client timeout cancels the pull.
+      out="$(curl -sS -m 10800 http://127.0.0.1:11434/api/pull -d "{\"model\":\"$model\",\"stream\":false}" 2>&1)"
+      printf '%s %s\n' "$model" "$out" >>"$LOG"
+      if printf '%s' "$out" | grep -q '"status":"success"'; then pass "Model $model pulled"
+      else
+        reason="$(printf '%s' "$out" | jq -r '.error // empty' 2>/dev/null)"; [ -n "$reason" ] || reason="$out"
+        warn_ "could not pull $model (${reason:0:160}); AI answers stay unavailable until it is present"
+      fi
     fi
   done
 fi
@@ -199,9 +234,14 @@ STEP="AI machine settings"
 install -d -m 0755 /etc/aiad
 ENVA=/etc/aiad/aiad.env; touch "$ENVA"; chown "root:$MIA_USER" "$ENVA"; chmod 0640 "$ENVA"   # F-7: not world-readable
 setenv_a() { grep -q "^$1=" "$ENVA" && sed -i "s|^$1=.*|$1=$2|" "$ENVA" || echo "$1=$2" >> "$ENVA"; }
-# auto: AIAD picks the largest installed instruct Qwen that fits this GPU fully (qwen3:14b on 12 GB, qwen3:8b
-# otherwise); set a tag here to pin one. Keep-alive holds the model on the GPU between requests (Ollama's own
-# default unloads it after 5 minutes, which looks like "model not on VRAM").
+# auto: AIAD picks the largest installed instruct Qwen that fits this GPU fully; a tag pins one. On a 10 GB+ GPU
+# the session model is pinned to qwen3.5:9b-q8_0 (user, 8 Oct) when the setting is unset or still "auto"; a tag
+# the user chose is kept. If it cannot run, the router falls back to another installed Qwen (qwen3.5:9b).
+# Keep-alive holds the model on the GPU between requests (Ollama's default unloads it after 5 minutes).
+if [ "${VRAM_MB:-0}" -ge 10000 ] && { ! grep -q '^AIAD_PREFERRED_LOCAL_MODEL=' "$ENVA" \
+     || grep -qE '^AIAD_PREFERRED_LOCAL_MODEL=(auto)?$' "$ENVA"; }; then
+  setenv_a AIAD_PREFERRED_LOCAL_MODEL qwen3.5:9b-q8_0
+fi
 grep -q '^AIAD_PREFERRED_LOCAL_MODEL=' "$ENVA" || setenv_a AIAD_PREFERRED_LOCAL_MODEL auto
 # Market session (user, 5 Oct): the model stays loaded 08:55-15:45 IST on weekdays (aiad-warm/aiad-cool timers and
 # AIAD_SESSION_KEEP_ALIVE=-1 on every request in that window); outside it AIAD_KEEP_ALIVE applies.
@@ -209,6 +249,10 @@ grep -q '^AIAD_KEEP_ALIVE=' "$ENVA" || setenv_a AIAD_KEEP_ALIVE 30m
 grep -q '^AIAD_MARKET_WINDOW_IST=' "$ENVA" || setenv_a AIAD_MARKET_WINDOW_IST 08:55-15:45
 grep -q '^AIAD_SESSION_KEEP_ALIVE=' "$ENVA" || setenv_a AIAD_SESSION_KEEP_ALIVE -1
 grep -q '^AIAD_ANALYSIS_PROVIDERS=' "$ENVA" || setenv_a AIAD_ANALYSIS_PROVIDERS local
+# CPU threads for the model layers that do not fit on the GPU (user, 8 Oct): half of the CPUs WSL sees, so MIA's
+# services keep the other half during the session. Ollama's default would take every core.
+NT=$(( $(nproc 2>/dev/null || echo 2) / 2 )); [ "$NT" -ge 1 ] || NT=1
+grep -q '^AIAD_NUM_THREAD=' "$ENVA" || setenv_a AIAD_NUM_THREAD "$NT"
 [ -n "$PROVIDERS" ] && setenv_a AIAD_ANALYSIS_PROVIDERS "$PROVIDERS"
 [ "$LOCAL_SHADOW" -eq 1 ] && setenv_a AIAD_LOCAL_SHADOW 1
 # Request detail kept this many days, then compacted to a summary (R-070: 30 by default, 90 on the RTX 2060 machine).
@@ -218,7 +262,7 @@ if [ "$CLOUD_CLI" -eq 1 ]; then
   /usr/bin/npm install -g --no-audit --no-fund @anthropic-ai/claude-code @openai/codex >>"$LOG" 2>&1 \
     || warn_ "CLI install failed; cloud providers stay unavailable (local Qwen still answers)"
 fi
-pass "AI settings: $(grep -E '^AIAD_(PREFERRED_LOCAL_MODEL|KEEP_ALIVE|ANALYSIS_PROVIDERS|LOCAL_SHADOW|REQUEST_DETAIL_DAYS)=' "$ENVA" | tr '\n' ' ')"
+pass "AI settings: $(grep -E '^AIAD_(PREFERRED_LOCAL_MODEL|KEEP_ALIVE|NUM_THREAD|ANALYSIS_PROVIDERS|LOCAL_SHADOW|REQUEST_DETAIL_DAYS)=' "$ENVA" | tr '\n' ' ')"
 
 STEP="runtime data permissions"
 # T-215: runtime data (databases + -wal/-shm, logs, replay data) owned by the service user, directories 0750,

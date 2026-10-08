@@ -15,7 +15,8 @@ WorkingDirectory=@APP_DIR@/athena/app/client
 Environment=NODE_ENV=production
 # Loopback only. The Windows port proxy (Enable-Phone-Access.cmd) forwards <LAN IP>:3000 here.
 ExecStart=@NODE@ scripts/lan-gateway.mjs
-Restart=on-failure
+# T-261 (ADR-2): long-running service; a clean exit is restarted too. StartLimit* above bound a crash loop.
+Restart=always
 RestartSec=5
 TimeoutStopSec=10
 StandardOutput=journal

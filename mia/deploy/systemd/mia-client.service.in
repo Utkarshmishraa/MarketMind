@@ -17,7 +17,8 @@ Environment=NODE_ENV=production
 Environment=NEXT_TELEMETRY_DISABLED=1
 # Production build only (scripts/app.sh build); never `next dev` on the always-on machine.
 ExecStart=@NODE@ node_modules/next/dist/bin/next start -H 127.0.0.1 -p 3000
-Restart=on-failure
+# T-261 (ADR-2): long-running service; a clean exit is restarted too. StartLimit* above bound a crash loop.
+Restart=always
 RestartSec=5
 TimeoutStopSec=20
 StandardOutput=journal

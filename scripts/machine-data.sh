@@ -27,6 +27,14 @@ case "$cmd" in
     echo "Building this machine's data from its own Kite login (Kite must be logged in today) ..."
     systemctl start --wait mia-batches.service; rc=$?
     journalctl -u mia-batches --since '-3h' --no-pager | grep -E 'job|SUCCEEDED|FAILED|SKIPPED|complete' | tail -25
+    # User 8 Oct 2026 (T-410): the nightly batch keeps only the last few sessions, which leaves the signal engine in
+    # WARMUP for weeks (its 15m EMA200 needs ~26 sessions of 1-minute history). Fetch ~30 trading sessions once
+    # (45 calendar days; merges with stored files, read-only Kite historical calls through the shared limiter).
+    days="${BOOTSTRAP_HISTORY_DAYS:-45}"
+    from=$(TZ=Asia/Kolkata date -d "-${days} days" +%F); to=$(TZ=Asia/Kolkata date -d "-1 day" +%F)
+    echo "Fetching 1-minute history $from .. $to (about 30 sessions) ..."
+    u=$(systemctl show mia-batches -p User --value); u=${u:-mia}
+    sudo -u "$u" bash -c "set -a; [ -r /etc/mia/orchestrator.env ] && . /etc/mia/orchestrator.env; set +a; cd /opt/mia && .venv/bin/python -m replay_lab.tools.fetch_minute_history --from $from --to $to"       || { echo "1-minute history fill FAILED (see above); the nightly batch keeps adding sessions."; rc=1; }
     "$0" status; exit $rc ;;
   export)
     out="${1:?usage: marketmind data export <file.tgz>}"

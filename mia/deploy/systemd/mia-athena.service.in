@@ -22,7 +22,8 @@ Environment=PYTHONUNBUFFERED=1
 # Single worker: background loops are singletons; uvicorn's multi-worker supervisor kills
 # workers whose event loop blocks for more than 5 s, which drops user requests.
 ExecStart=@APP_DIR@/.venv/bin/uvicorn src.app_factory:create_app --factory --host 127.0.0.1 --port 8000
-Restart=on-failure
+# T-261 (ADR-2): long-running service; a clean exit is restarted too. StartLimit* above bound a crash loop.
+Restart=always
 RestartSec=5
 TimeoutStopSec=20
 StandardOutput=journal

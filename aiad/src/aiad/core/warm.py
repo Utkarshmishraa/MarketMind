@@ -24,6 +24,7 @@ from aiad.hardware.detector import snapshot
 from aiad.hardware.planner import plan
 from aiad.models.registry import build_registry
 from aiad.providers.ollama_discovery import DEFAULT_ENDPOINT, discover
+from aiad.providers.ollama_provider import env_num_thread
 
 IST = timezone(timedelta(hours=5, minutes=30))
 
@@ -65,7 +66,7 @@ def warm(endpoint: str = DEFAULT_ENDPOINT, unload: bool = False, model: str | No
     snap = snapshot()
     chosen = pick_model(build_registry(disc), model, snap)
     if chosen is None:
-        return {"status": "error", "detail": "no local instruct model installed (pull qwen3:8b or qwen3:14b)"}
+        return {"status": "error", "detail": "no local instruct model installed (pull qwen3.5:9b or qwen3.5:9b-q8_0)"}
     admission: dict | None = None
     if not unload:
         rp = plan(snap, chosen)
@@ -76,8 +77,12 @@ def warm(endpoint: str = DEFAULT_ENDPOINT, unload: bool = False, model: str | No
     except ValueError:
         pass
     # An empty generate request loads (or, with keep_alive 0, unloads) the model without producing text.
+    body: dict = {"model": chosen.id, "keep_alive": keep}
+    threads = env_num_thread()
+    if threads is not None and not unload:   # same load option as every chat request, so they reuse this load
+        body["options"] = {"num_thread": threads}
     with httpx.Client(base_url=endpoint, timeout=300, transport=transport) as client:
-        response = client.post("/api/generate", json={"model": chosen.id, "keep_alive": keep})
+        response = client.post("/api/generate", json=body)
     extra: dict = {}
     if admission is not None:
         extra["admission"] = admission

@@ -82,3 +82,27 @@ def test_runtime_options_reject_unknown_keys():
     for key in ("model", "format", "stream", "system", "template", "raw"):
         with pytest.raises(ValueError):
             chat("m", [], runtime_options={key: "x"}, transport=httpx.MockTransport(ok_chat("x")))
+
+
+def _seen_options(monkeypatch, value, runtime_options=None):
+    if value is None:
+        monkeypatch.delenv("AIAD_NUM_THREAD", raising=False)
+    else:
+        monkeypatch.setenv("AIAD_NUM_THREAD", value)
+    seen = {}
+
+    def handler(request):
+        seen.update(json.loads(request.content))
+        return ok_chat("x")(request)
+
+    chat("m", [], runtime_options=runtime_options, transport=httpx.MockTransport(handler))
+    return seen["options"]
+
+
+def test_num_thread_from_env_caps_cpu_threads_for_offloaded_layers(monkeypatch):
+    """User 8 Oct: the off-GPU part may use up to half the CPU; AIAD_NUM_THREAD goes on every request."""
+    assert _seen_options(monkeypatch, "6")["num_thread"] == 6
+    assert "num_thread" not in _seen_options(monkeypatch, None)          # unset: Ollama's default
+    for bad in ("", "0", "-2", "half"):
+        assert "num_thread" not in _seen_options(monkeypatch, bad)
+    assert _seen_options(monkeypatch, "6", {"num_thread": 3})["num_thread"] == 3   # explicit option wins
