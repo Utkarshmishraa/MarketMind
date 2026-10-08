@@ -2,7 +2,8 @@
 // T-394 App shell v2 (behind ?shell=v2; docs/designs/T-394-app-shell.md, user-approved v1, with the trader/UX review's
 // must-fixes). Phase 1: navigation by job (T-394.1), one status strip with one shared status hook (T-394.2), the page
 // name rule inside v2 only, keyboard and targets (skip link, `g` shortcuts, ? help), and the phone bottom bar with a
-// More sheet (T-394.7). Not here yet: the global critical banner + sound lock (T-394.3), the palette (T-394.5), the LAN
+// More sheet (T-394.7). The global critical banner + sound ownership (T-394.3) is passed in as `banner` by AppShell (it is
+// mounted in shell v1 too). Not here yet: the palette (T-394.5), the LAN
 // link rewrite (T-394.6) and the route clean-up (T-394.8).
 import Link from 'next/link';
 import {useRouter} from 'next/navigation';
@@ -52,7 +53,7 @@ const HELP = [['g d', 'Orchestrator (desk)'], ['g t', 'Personal trades'], ['g i'
   ['g c', 'Live chart'], ['g n', 'News'], ['?', 'this help'], ['Esc', 'close']];
 
 export default function ShellV2({children, pathname, local = null, density = 'comfort', onDensity = () => {}, onLogout = () => {},
-  statusFetchers = null}) {
+  statusFetchers = null, banner = null}) {
   const router = useRouter();
   const status = useShellStatus(statusFetchers);
   const [now, setNow] = useState(null);
@@ -146,6 +147,7 @@ export default function ShellV2({children, pathname, local = null, density = 'co
         </header>
 
         <div className="app-content">
+          {banner}
           <div id="shell-content" tabIndex={-1} data-page-title={hideTitle ? 'strip' : 'page'} className={`content-wrap ${styles.content}${hideTitle ? ` ${styles.hideTitle}` : ''}`}>
             {children}
           </div>

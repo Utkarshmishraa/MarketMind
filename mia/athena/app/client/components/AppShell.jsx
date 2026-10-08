@@ -4,6 +4,7 @@ import Link from 'next/link';
 import { usePathname } from 'next/navigation';
 import {useCallback, useEffect, useRef, useState} from 'react';
 import CardGuide from './CardGuide';
+import GlobalAlerts from './alerts-global/GlobalAlerts';
 import HeaderStatus from './HeaderStatus';
 import ShellV2 from './shell-v2/ShellV2';
 import {useShellMode} from './shell-v2/switch';
@@ -127,7 +128,8 @@ export default function AppShell({ children, initialShell = null }) {
     window.location.replace('/login');
   };
   if (shellMode === 'v2') {
-    return <ShellV2 pathname={pathname} local={local} density={density} onDensity={chooseDensity} onLogout={logout}>{children}</ShellV2>;
+    return <ShellV2 pathname={pathname} local={local} density={density} onDensity={chooseDensity} onLogout={logout}
+      banner={<GlobalAlerts pathname={pathname} />}>{children}</ShellV2>;
   }
   const more = visible(MORE_ITEMS, local);
   const moreActive = more.some((item) => !item.external && pathname === item.href);
@@ -194,6 +196,8 @@ export default function AppShell({ children, initialShell = null }) {
       </header>
 
       <div className="app-content">
+        {/* T-394.3: the CRITICAL banner on every page (a safety feature: in v1 too; the header is unchanged). */}
+        <GlobalAlerts pathname={pathname} />
         <div className="content-wrap">{children}</div>
         <CardGuide pathname={pathname} />
       </div>

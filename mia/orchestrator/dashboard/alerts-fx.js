@@ -292,8 +292,102 @@
   }
   // Session modes in which the market is closed (header badge from alert-acks.js); unknown counts as open (fail visible).
   const marketOpenFor = mode => !['PRE_OPEN', 'CLOSED', 'HOLIDAY'].includes(String(mode || 'UNKNOWN'));
+
+  // ── T-394.3 sound ownership (docs/designs/T-394-app-shell.md §5; docs/reviews/2026-10/ux-T-394-review.md must-fix 3) ──
+  // Exactly ONE MarketMind tab or frame plays alert sounds: a desk tab if one is open, otherwise the most recently focused
+  // tab. Every participant (the Athena shell on any page, a stand-alone desk, the desk frame) writes one small record to
+  // localStorage on its own origin and runs the same election, so all of them agree without a leader. The desk framed by
+  // Athena from another origin (:8001) follows its parent's verdict (postMessage, deskMayPlay) AND the election among the
+  // desks of its own origin, so a stand-alone :8001 desk tab and the framed desk never both sound. Sound only: every
+  // banner, flash and title change stays in every tab. No storage (blocked): each tab owns itself (never silent by error).
+  const OWNER_PREFIX = 'mm-sound-peer:';
+  const OWNER_STALE_MS = 90000;   // longer than Chrome's 1-minute timer alignment for long-hidden tabs; a closed tab removes its record
+  const OWNER_BEAT_MS = 10000;
+  const OWNER_GRACE_MS = 3000;    // a framed desk waits this long for its parent's verdict, then decides alone (older Athena shell)
+  const DESK_STALE_MS = 90000;    // the shell treats its desk frame as gone after this long without a hello
+  // Pure: the winning record id, or null. Desk records first; then the most recent focus; then the smaller id (stable tie).
+  function electSoundOwner(peers, now, staleMs = OWNER_STALE_MS) {
+    const live = (Array.isArray(peers) ? peers : []).filter(p => p && p.id && Number.isFinite(Number(p.seen)) && now - Number(p.seen) <= staleMs);
+    if (!live.length) return null;
+    const pool = live.some(p => p.desk) ? live.filter(p => p.desk) : live;
+    pool.sort((a, b) => (Number(b.focusedAt) || 0) - (Number(a.focusedAt) || 0) || (String(a.id) < String(b.id) ? -1 : String(a.id) > String(b.id) ? 1 : 0));
+    return String(pool[0].id);
+  }
+  // Pure: may the desk play? Framed with a parent verdict: both the parent's and the own-origin election. Otherwise the election.
+  function deskMayPlay({embedded, parent, localOwner}) {
+    if (!embedded || !parent) return Boolean(localOwner);
+    return Boolean(parent.owner) && Boolean(localOwner);
+  }
+  // One participant. env = {storage, id, desk, focusedAt, now(), onChange(owner, winnerId), prefix, staleMs}. No timers inside:
+  // the caller calls beat() on its own tick and onStorage() from the window 'storage' event (both tested in node).
+  function createSoundOwner(env = {}) {
+    const prefix = env.prefix || OWNER_PREFIX, staleMs = env.staleMs || OWNER_STALE_MS, now = env.now || (() => Date.now());
+    const self = {id: str(env.id) || `t-${Math.random().toString(36).slice(2, 10)}`, desk: Boolean(env.desk), focusedAt: Number(env.focusedAt) || 0};
+    let owner = false, winner = null, stopped = false, adopted = false;
+    const store = () => env.storage || null;
+    const remove = key => { try { if (store()) store().removeItem(key); } catch { /* storage blocked */ } };
+    function read() {
+      const s = store(), out = [];
+      if (!s) return out;
+      try {
+        const keys = [];
+        for (let i = 0; i < s.length; i++) { const k = s.key(i); if (k && k.startsWith(prefix)) keys.push(k); }
+        for (const k of keys) {
+          let p = null;
+          try { p = JSON.parse(s.getItem(k)); } catch { p = null; }
+          if (!p || !p.id || now() - Number(p.seen) > staleMs * 4) { remove(k); continue; }   // a crashed tab's record is cleaned up
+          out.push(p);
+        }
+      } catch { /* storage blocked: this tab decides alone */ }
+      return out;
+    }
+    function elect() {
+      const t = now();
+      const peers = read().filter(p => String(p.id) !== self.id);
+      const w = stopped ? null : electSoundOwner([...peers, {...self, seen: t}], t, staleMs);
+      const was = owner, wasWinner = winner;
+      winner = w; owner = !stopped && w === self.id;
+      if ((owner !== was || winner !== wasWinner) && typeof env.onChange === 'function') { try { env.onChange(owner, winner); } catch { /* listener */ } }
+      return owner;
+    }
+    function beat() {
+      if (stopped) return false;
+      try { if (store()) store().setItem(prefix + self.id, JSON.stringify({...self, seen: now()})); } catch { /* storage blocked */ }
+      return elect();
+    }
+    return {
+      get id() { return self.id; },
+      beat, elect,
+      // patch: {desk, focusedAt, id}. A new id (a framed desk adopting its parent tab's id) replaces the old record.
+      update(patch = {}) {
+        if ('desk' in patch) self.desk = Boolean(patch.desk);
+        if ('focusedAt' in patch) self.focusedAt = Number(patch.focusedAt) || 0;
+        if (patch.id && String(patch.id) !== self.id) { if (!adopted) remove(prefix + self.id); self.id = String(patch.id); adopted = Boolean(patch.adopt); }
+        return beat();
+      },
+      onStorage(ev) { if (!ev || !ev.key || String(ev.key).startsWith(prefix)) elect(); },
+      isOwner: () => owner, winner: () => winner,
+      // An adopted id belongs to the parent tab (same origin): its record is the parent's to remove.
+      leave() { if (!adopted) remove(prefix + self.id); owner = false; },   // pagehide: the next beat() (a page restored from cache) re-joins
+      stop() { stopped = true; if (!adopted) remove(prefix + self.id); owner = false; },
+    };
+  }
+  // WebAudio tone player shared by the desk and the Athena shell. ac: a running AudioContext; volume 0..1. Returns played.
+  function synth(ac, name, volume) {
+    if (!ac || ac.state !== 'running' || !TONES[name]) return false;
+    const vol = Math.max(0, Math.min(1, Number(volume) || 0)) * 0.22, t0 = ac.currentTime + 0.01;
+    for (const [freq, at, dur, wave, glide] of TONES[name]) {
+      const osc = ac.createOscillator(), g = ac.createGain();
+      osc.type = wave; osc.frequency.value = freq; osc.connect(g); g.connect(ac.destination);
+      if (glide && osc.frequency.linearRampToValueAtTime) { osc.frequency.setValueAtTime(freq, t0 + at); osc.frequency.linearRampToValueAtTime(glide, t0 + at + dur); }   // siren sweep
+      g.gain.setValueAtTime(0, t0 + at); g.gain.linearRampToValueAtTime(vol, t0 + at + 0.015); g.gain.linearRampToValueAtTime(0, t0 + at + dur);
+      osc.start(t0 + at); osc.stop(t0 + at + dur + 0.03);
+    }
+    return true;
+  }
   const api = {CONFIG, DEFAULT_CONFIG, TONES, classify, plan, flashTiming, soundBudget, isLong, istDayOf, bannerTone, marketOpenFor,
-    SOUND_PRIORITY, COALESCE_MS, SOUND_TEST, coalesce, newIdeaIds, chimeAllowed, istHHMM, ideaSubject, rankOf, newIdeaSound, ideaSoundNote};
+    SOUND_PRIORITY, COALESCE_MS, SOUND_TEST, coalesce, newIdeaIds, chimeAllowed, istHHMM, ideaSubject, rankOf, newIdeaSound, ideaSoundNote,
+    OWNER_PREFIX, OWNER_STALE_MS, OWNER_BEAT_MS, OWNER_GRACE_MS, DESK_STALE_MS, electSoundOwner, deskMayPlay, createSoundOwner, synth};
   if (typeof module === 'object' && module.exports) { module.exports = api; return; }
   if (typeof document === 'undefined') return;
 
@@ -327,19 +421,43 @@
     if (audio.state !== 'running' && audio.resume) { try { const p = audio.resume(); if (p && p.catch) p.catch(() => {}); } catch { /* needs a gesture */ } }
     return audio;
   }
-  function play(name, gain = 1) {
-    const ac = audio;
-    if (!ac || ac.state !== 'running' || !TONES[name]) return false;
-    const vol = prefs.volume * gain * 0.22, t0 = ac.currentTime + 0.01;
-    for (const [freq, at, dur, wave, glide] of TONES[name]) {
-      const osc = ac.createOscillator(), g = ac.createGain();
-      osc.type = wave; osc.frequency.value = freq; osc.connect(g); g.connect(ac.destination);
-      if (glide && osc.frequency.linearRampToValueAtTime) { osc.frequency.setValueAtTime(freq, t0 + at); osc.frequency.linearRampToValueAtTime(glide, t0 + at + dur); }   // siren sweep
-      g.gain.setValueAtTime(0, t0 + at); g.gain.linearRampToValueAtTime(vol, t0 + at + 0.015); g.gain.linearRampToValueAtTime(0, t0 + at + dur);
-      osc.start(t0 + at); osc.stop(t0 + at + dur + 0.03);
-    }
-    return true;
+  const play = (name, gain = 1) => synth(audio, name, prefs.volume * gain);
+
+  // T-394.3 sound ownership (browser). Framed by Athena: the parent shell sends {mm: 'sound-owner'} verdicts and this desk
+  // adopts the parent tab's id for the own-origin election; it says hello (and its mute / volume, so the shell obeys the
+  // same setting) every few seconds. Not framed, or no verdict within OWNER_GRACE_MS: the own-origin election alone.
+  const embedded = (() => { try { return Boolean(root.parent && root.parent !== root); } catch { return true; } })();
+  const ownerStore = (() => { try { return root.localStorage || null; } catch { return null; } })();
+  let parentVerdict = null, parentWin = null, parentOrigin = '*';
+  const graceUntil = embedded ? Date.now() + OWNER_GRACE_MS : 0;
+  const owner = createSoundOwner({storage: ownerStore, desk: true, focusedAt: document.hasFocus && document.hasFocus() ? Date.now() : 0});
+  // true = this frame plays; false = another tab or frame plays; null = not decided yet (framed, waiting for the parent).
+  const soundOwner = () => (embedded && !parentVerdict && Date.now() < graceUntil ? null
+    : deskMayPlay({embedded, parent: parentVerdict, localOwner: owner.isOwner()}));
+  function hello(focused) {
+    if (!embedded) return;
+    // fired: the shell must not re-sound what this desk already handled when sound moves to another tab
+    try { root.parent.postMessage({mm: 'desk-hello', v: 1, focused: Boolean(focused), prefs: {muted: prefs.muted, volume: prefs.volume},
+      fired: [...fired].slice(-50)}, parentOrigin); } catch { /* parent gone */ }
   }
+  root.addEventListener('message', ev => {
+    const d = ev && ev.data;
+    if (!embedded || ev.source !== root.parent || !d || d.mm !== 'sound-owner' || typeof d.owner !== 'boolean') return;
+    parentWin = ev.source; parentOrigin = ev.origin && ev.origin !== 'null' ? ev.origin : '*';
+    parentVerdict = {owner: d.owner, at: Date.now()};
+    if (d.tabId) owner.update({id: String(d.tabId), adopt: true, focusedAt: Number(d.focusedAt) || 0});
+  });
+  const onFocus = () => {
+    if (embedded && parentWin) { hello(true); return; }   // the parent owns the tab's focus time
+    owner.update({focusedAt: Date.now()});
+    hello(true);
+  };
+  root.addEventListener('focus', onFocus);
+  document.addEventListener('visibilitychange', () => { if (!document.hidden) onFocus(); });
+  root.addEventListener('storage', ev => owner.onStorage(ev));
+  root.addEventListener('pagehide', () => owner.leave());
+  owner.beat(); hello(false);
+  let ownerBeatAt = Date.now(), helloAt = Date.now();
   const budget = {}, coalesceState = {}, ideaState = {};
   let dayPolicy = null;   // GET /desk/day-policy (new-idea sound policy, ranked shortlist, calendar); null until loaded
   // 8 Oct 2026 (user): a new idea waiting for approval chimes once (alert load control and mute obeyed; never repeats)
@@ -351,6 +469,7 @@
     const byId = new Map(items.map(i => [String(i && i.event_id), i])), now = Date.now();
     const loud = fresh.filter(id => newIdeaSound(byId.get(id), dayPolicy, now).sound);
     if (!loud.length || !chimeAllowed(context()) || !soundReady()) return false;
+    if (soundOwner() !== true) return false;   // T-394.3: another tab or frame plays (a pending chime is dropped: chimes never repeat)
     if (!soundBudget(budget, Date.now(), 'warn', null)) return false;
     if (!coalesce(coalesceState, Date.now(), 'chime', coalesceMs())) return false;
     return play('chime');
@@ -358,6 +477,7 @@
   const coalesceMs = () => (Number.isFinite(Number(CONFIG.sound.coalesce_ms)) ? Number(CONFIG.sound.coalesce_ms) : COALESCE_MS);
   function maybePlay(eff, repeat = false) {
     if (prefs.muted || prefs.volume <= 0 || !eff.sound || !soundReady()) return false;
+    if (soundOwner() !== true) return false;   // T-394.3: exactly one tab or frame sounds
     if (!soundBudget(budget, Date.now(), eff.severity, eff.dedupe)) return false;
     if (!repeat && !coalesce(coalesceState, Date.now(), eff.sound, coalesceMs())) return false;
     const ok = play(eff.sound);
@@ -389,6 +509,7 @@
         live.set(eff.id, rec);
         if (eff.isNew) { fired.add(eff.id); persistFired(); }
         if (eff.sound && !soundReady()) rec.waitAudio = true;   // blocked only by the browser: played once if the user enables sound while the event is still fresh
+        else if (eff.sound && soundOwner() === null) rec.waitOwner = true;   // T-394.3: framed, the parent's verdict is pending
         else if (eff.sound && maybePlay(eff)) { rec.plays = 1; if (eff.repeat) rec.nextRepeat = now + eff.repeat.every_s * 1000; }
       } else rec.eff = {...eff, sound: rec.eff.sound, repeat: rec.eff.repeat, isNew: rec.eff.isNew};
     }
@@ -564,8 +685,14 @@
   const poll = () => (DESK_POLL ? DESK_POLL.refreshNow(MONITOR_URL) : pollDirect());
   function tick() {
     const now = Date.now();
+    if (now - ownerBeatAt >= OWNER_BEAT_MS) { ownerBeatAt = now; owner.beat(); }
+    if (embedded && now - helloAt >= 5000) { helloAt = now; hello(false); }
     for (const rec of live.values()) {
       const e = rec.eff;
+      if (rec.waitOwner && soundOwner() !== null) {
+        rec.waitOwner = false;   // decided: this frame plays it once if it is the owner, otherwise the owner tab already did
+        if (soundOwner() === true && now - rec.startedAt <= CONFIG.fresh_seconds * 1000 && !isAcked(e.id) && maybePlay(e)) { rec.plays = 1; if (e.repeat) rec.nextRepeat = now + e.repeat.every_s * 1000; }
+      }
       if (rec.waitAudio && soundReady()) {
         rec.waitAudio = false;
         if (now - rec.startedAt <= CONFIG.fresh_seconds * 1000 && !isAcked(e.id) && maybePlay(e)) { rec.plays = 1; if (e.repeat) rec.nextRepeat = now + e.repeat.every_s * 1000; }
@@ -585,6 +712,8 @@
     dayPolicy: () => dayPolicy, ideaSoundNote: item => ideaSoundNote(item, dayPolicy, Date.now()), newIdeaSound, rankOf,
     // 8 Oct: desk v2 composes with the "(!)" title flash instead of overwriting it (desk-model.js composeTitle)
     titleFlashing: () => savedTitle !== null,
+    // T-394.3: true = this tab / frame plays alert sounds; false = another one does; null = waiting for the Athena shell
+    soundOwner, ownerId: () => owner.id,
     setBaseTitle: t => { if (savedTitle === null) return false; savedTitle = String(t); return true; },
   };
   root.addEventListener('mia-alert-acks', () => paint());
