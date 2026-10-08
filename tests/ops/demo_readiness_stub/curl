@@ -1,0 +1,20 @@
+#!/usr/bin/env bash
+# Test stub for scripts/demo-readiness.sh --dry-run: answers a GET from $DEMO_CHECK_FIXTURES.
+# Fixture file name = the URL with every non-alphanumeric character turned into '_'; first line = HTTP code, rest = body.
+# Unknown URL -> 404. Refuses anything that is not a plain GET (the check must stay read-only).
+url=""; wfmt=""
+while [ $# -gt 0 ]; do
+  case "$1" in
+    -X|--request|-d|--data*|-F|--form|-T|--upload-file) echo "stub curl: non-GET option $1 refused" >&2; exit 99 ;;
+    -w) wfmt="$2"; shift ;;
+    -m|-o|-H) shift ;;
+    http*) url="$1" ;;
+  esac
+  shift
+done
+[ -n "${DEMO_CHECK_FIXTURES:-}" ] && printf '%s\n' "$url" >> "$DEMO_CHECK_FIXTURES/.requests"
+f="$DEMO_CHECK_FIXTURES/$(printf '%s' "$url" | sed 's/[^A-Za-z0-9]/_/g')"
+if [ -f "$f" ]; then code="$(head -1 "$f")"; body="$(tail -n +2 "$f")"; else code=404; body='{"detail":"Not Found"}'; fi
+printf '%s' "$body"
+[ -n "$wfmt" ] && printf '\n%s' "$code"
+exit 0

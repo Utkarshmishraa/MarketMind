@@ -1,0 +1,10 @@
+#!/usr/bin/env bash
+# Test stub for scripts/demo-readiness.sh --dry-run: rev-parse -> $DEMO_CHECK_DEPLOYED, ls-remote -> $DEMO_CHECK_MAIN.
+for a in "$@"; do
+  case "$a" in
+    rev-parse) printf '%s\n' "${DEMO_CHECK_DEPLOYED:-}"; exit 0 ;;
+    ls-remote) [ -n "${DEMO_CHECK_MAIN:-}" ] && printf '%s\trefs/heads/main\n' "$DEMO_CHECK_MAIN"; exit 0 ;;
+    push|commit|reset|checkout|stash|fetch|pull) echo "stub git: $a refused" >&2; exit 99 ;;
+  esac
+done
+exit 0

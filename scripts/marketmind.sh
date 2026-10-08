@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # MarketMind operator command (installed as /usr/local/bin/marketmind inside WSL).
 #   marketmind drill coldstart [--restart]   (T-332: cold-start drill)
+#   marketmind demo-check [--no-ai]   (read-only demo readiness, 9 Oct 2026)
 #   marketmind status | health | incidents [N] | incident [file] | watch mia|aiad | start | stop | restart | update
 #   marketmind perms check|fix   (T-215: runtime data owned by the service user, nothing world-writable)
 #   marketmind session export [--date D] <file.tgz> | import <file.tgz> | list   (one session's evidence to another machine)
@@ -61,6 +62,7 @@ case "$cmd" in
             echo "Machine role: $(python3 "$SUITE_DIR/scripts/mm_policy.py" role 2>/dev/null || echo unknown)  ·  $(python3 "$SUITE_DIR/scripts/mm_policy.py" state 2>/dev/null || echo 'freeze state unknown')" ;;
   health)   health ;;
   go-no-go) exec bash "$SUITE_DIR/scripts/go-no-go.sh" "$@" ;;   # morning check, changes nothing
+  demo-check) exec bash "$SUITE_DIR/scripts/demo-readiness.sh" "$@" ;;   # 9 Oct demo readiness: GETs only, PASS/WARN/FAIL, exit 1 on FAIL
   settings) exec python3 "$SUITE_DIR/scripts/settings_overview.py" "$@" ;;   # R-091: every setting explained, read-only, works with services down
   drill)    need_root drill
             # T-332: `marketmind drill coldstart [--restart]` = is everything running after a launch, no browser (read-only without --restart)
@@ -179,5 +181,5 @@ case "$cmd" in
             sub="${1:-check}"; case "$sub" in check|compare) ;; *) echo "Usage: marketmind ai {check|compare}"; exit 2 ;; esac
             exec runuser -u mia -- env HOME=/var/lib/mia XDG_DATA_HOME=/var/lib/aiad \
               $(grep -hE '^[A-Z_]+=' /etc/aiad/aiad.env 2>/dev/null) /opt/aiad/.venv/bin/ai-router providers "$sub" ;;
-  *) echo "Usage: marketmind {status|health|verify|incidents [N]|incident [file]|watch mia|aiad|start|stop|restart|maintenance [on|off]|go-no-go|settings [--group g] [--changed] [--json]|drill [coldstart [--restart]]|overview|post-update|archive ensure|ban-list fetch|load|status|engine mode observe|submit|status|update [mia-ref] [--force-reason "why"]|perms check|fix|ai check|compare|attach [path]|detach <path>|data status|bootstrap|export|import|session export|import|list|report|bundle|bundles|verify|logs show|coverage}"; exit 2 ;;
+  *) echo "Usage: marketmind {status|health|verify|incidents [N]|incident [file]|watch mia|aiad|start|stop|restart|maintenance [on|off]|go-no-go|demo-check [--no-ai]|settings [--group g] [--changed] [--json]|drill [coldstart [--restart]]|overview|post-update|archive ensure|ban-list fetch|load|status|engine mode observe|submit|status|update [mia-ref] [--force-reason "why"]|perms check|fix|ai check|compare|attach [path]|detach <path>|data status|bootstrap|export|import|session export|import|list|report|bundle|bundles|verify|logs show|coverage}"; exit 2 ;;
 esac
