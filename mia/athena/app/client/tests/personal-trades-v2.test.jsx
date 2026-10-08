@@ -287,8 +287,12 @@ describe('charts open on demand only', () => {
     expect(urls.join(' ')).not.toMatch(/chart|candle|history/i);
   });
   afterEach(() => vi.unstubAllGlobals());
-  it('Performance shows tables and an "Open chart" button; the SVG appears only once opened', () => {
-    const closed = renderToStaticMarkup(<PerformanceV2 data={ANALYTICS} period="month" trades={[C1, C2]} oneR={ONE_R} holidays={config.calendar.holidays} ctx={ctxFor()} />);
+  it('Performance opens the equity and drawdown chart by default (user 8 Oct); R buckets stay on demand; closable', () => {
+    const first = renderToStaticMarkup(<PerformanceV2 data={ANALYTICS} period="month" trades={[C1, C2]} oneR={ONE_R} holidays={config.calendar.holidays} ctx={ctxFor()} />);
+    expect((first.match(/<svg/g) || []).length).toBe(1);
+    expect(text(first)).toMatch(/Equity and drawdown\s*Close chart/);
+    expect(text(first)).toMatch(/Trade R buckets \(net\)\s*Open chart/);
+    const closed = renderToStaticMarkup(<PerformanceV2 data={ANALYTICS} period="month" trades={[C1, C2]} oneR={ONE_R} holidays={config.calendar.holidays} ctx={ctxFor()} initialCharts={{ equity: false }} />);
     expect(closed).not.toMatch(/<svg/);
     expect(text(closed)).toMatch(/Open chart/);
     expect(closed).toMatch(/data-testid="equity-table"/);

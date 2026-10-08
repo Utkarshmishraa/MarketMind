@@ -107,6 +107,14 @@
   const lotOf = (...cands) => { for (const v of cands) { const n = Number(v); if (Number.isFinite(n) && n > 0) return n; } return null; };
   // T-335: the idea / position `stop` is the CURRENT stop; the stop at entry is `initial_stop`.
   const initialStopText = o => (o && o.stop_trailed && num(o.initial_stop) ? `Initial stop ${price(o.initial_stop)}` : '');
+  // 8 Oct 2026 (v1 paper ideas): the stop cell says whether it trailed and always shows the stop at entry beside it.
+  const paperStop = idea => {
+    const atEntry = num(idea?.initial_stop) ? idea.initial_stop : num(idea?.events?.[0]?.detail?.stop) ? idea.events[0].detail.stop : null;
+    const trailed = Boolean(idea?.stop_trailed) || (num(atEntry) && num(idea?.stop) && atEntry !== idea.stop);
+    return {label: trailed ? 'Current stop (trailed)' : 'Current stop', value: idea?.stop, sub: num(atEntry) ? `stop at entry ${price(atEntry)}` : 'stop at entry —'};
+  };
+  // newest trigger first (an immutable time), ties by id: the v1 paper-idea lists
+  const newestEntryFirst = (a, b) => (Date.parse(b.entry_at) || 0) - (Date.parse(a.entry_at) || 0) || String(a.idea_id).localeCompare(String(b.idea_id));
   const levelsIssueText = o => (o && o.levels_valid === false && o.levels_issue
     ? (o.levels_issue === 'LEVELS_NOT_PRICED' ? 'Levels not priced yet' : `Invalid levels: ${words(o.levels_issue).toLowerCase()}`) : '');
   // T-181 / T-198 / T-363 (S-013): the REAL risk-gate verdict. PASS only when every check ran; any unavailable check makes
@@ -150,7 +158,7 @@
   };
 
   const MIA_FMT = Object.freeze({num, money, price, signedMoney, ist, hhmm, words, istDay, todayIst, stamp, tsOf, kiteName, kiteExpiry,
-    LIFECYCLE_RE, queueKind, itemTimeIso, lotOf, initialStopText, levelsIssueText, gateVerdict, gateValue, BT_LAYER, btMonth, btStats,
+    LIFECYCLE_RE, queueKind, itemTimeIso, lotOf, initialStopText, paperStop, newestEntryFirst, levelsIssueText, gateVerdict, gateValue, BT_LAYER, btMonth, btStats,
     approveBlockReason, pctText, lotsText, ageText, leftText, kiteSymbolText, COPY_LABEL, COPY_MS, copyPlainText});
   if (typeof module !== 'undefined' && module.exports) module.exports = MIA_FMT;
   if (root) root.MIA_FMT = MIA_FMT;

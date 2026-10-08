@@ -563,6 +563,50 @@ def _alert_load(store, cfg: dict, alerts: list[dict], lifecycle: list[dict], now
             alert_budget.compute_stats(seen.values(), now, acfg))
 
 
+def _market_open(now: datetime, kind: str | None) -> bool | None:
+    """Whether the continuous session of this instrument's segment is open now (market_schedule); None when unknown."""
+    try:
+        import market_schedule
+        sched = market_schedule.load()
+        state = sched.status(now.astimezone(IST).date()).state
+        if state in ("HOLIDAY", "WEEKEND"):
+            return False
+        if state != "OPEN":   # UNVERIFIED day: unknown, never read as closed
+            return None
+        return sched.in_continuous(now, "FO" if kind == "OPTION" else "CM_CAS")
+    except Exception:  # noqa: BLE001 - unknown stays unknown (stale logic unchanged)
+        return None
+
+
+def _quote_state(position: dict, age, cfg: dict, now: datetime, cache: dict) -> dict:
+    """``quote_stale`` + ``quote_state`` (FRESH | STALE | MARKET_CLOSED) for one monitor row."""
+    old = age is None or age > cfg["quote_stale_seconds"]
+    tracker = str(((position.get("quote") or {}).get("state")) or "").upper()
+    if tracker == "MARKET_CLOSED":
+        closed = True
+    else:
+        kind = position.get("kind")
+        if kind not in cache:
+            cache[kind] = _market_open(now, kind)
+        closed = cache[kind] is False
+    if old and closed:
+        return {"quote_stale": False, "quote_state": "MARKET_CLOSED"}
+    return {"quote_stale": old, "quote_state": "STALE" if old else "FRESH"}
+
+
+def _silenced(store, today) -> dict | None:
+    """8 Oct 2026: today's entry ideas kept out of the inbox by the notification budget, with the rule (read-only;
+    the budget itself is ideas.yaml, the user's setting). None when unknown; never raises into the monitor read."""
+    summary = getattr(store, "notify_summary", None)
+    if summary is None:
+        return None
+    try:
+        return summary(today)
+    except Exception:  # noqa: BLE001 - visibility aid only
+        _log.warning("silenced_summary_failed", exc_info=True)
+        return None
+
+
 async def build_monitor(store,tracker_url: str | None, catalogue: tuple, annotate: Callable[[list], Awaitable[None]],
                         segment: str | None = None, now: datetime | None = None,
                         persist_early_exit: bool = False) -> dict:
@@ -614,6 +658,7 @@ def _monitor_read(store, cfg: dict, now: datetime, rows, body: dict | None, pers
     if body is not None:
         sync_at = _parse((body.get("sync") or {}).get("last_sync_at"))
         age = round((now - sync_at).total_seconds(), 1) if sync_at else None
+        open_by_kind: dict = {}
         linger = timedelta(seconds=cfg["closed_linger_seconds"])
         active = []
         for position in sorted(positions, key=_sort_key):
@@ -646,13 +691,17 @@ def _monitor_read(store, cfg: dict, now: datetime, rows, body: dict | None, pers
                 "kind": position.get("kind"), "side": position.get("side"), "underlying": position.get("underlying"),
                 "quantity": position.get("quantity"), "lots": position.get("lots"), "lot_size": position.get("lot_size"),
                 "avg_price": position.get("avg_price"), "ltp": position.get("ltp"), "quote_age_seconds": age,
-                "quote_stale": age is None or age > cfg["quote_stale_seconds"],
+                # 8 Oct 2026: outside the session an old quote is the last price at the close, not STALE (the Tracker's
+                # quote.state for personal legs when it says so; else the session schedule). Unknown session = as before.
+                **_quote_state(position, age, cfg, now, open_by_kind),
                 "pnl": position.get("pnl"), "pnl_pct": position.get("pnl_pct"),
                 # T-253: fills-basis figures passed through from the Tracker (never recomputed here)
                 "realised": position.get("realised"), "unrealised": position.get("unrealised"),
                 "leg_pnl": position.get("leg_pnl"), "pnl_basis": position.get("pnl_basis"),
                 "avg_basis": position.get("avg_basis"), "leg_no": position.get("leg_no"),
                 "anchor_entry": position.get("anchor_entry"), "sizing": position.get("sizing"),
+                # 8 Oct 2026: passed through (additive) so the desk can say NRML / carried overnight
+                "product": position.get("product"), "time_facts": position.get("time_facts"),
                 "display_name": position.get("display_name"),
                 "stop": levels.get("stop"), "current_stop": levels.get("current_stop"),
                 "trailing_stop": levels.get("trailing_stop"), "targets": levels.get("targets") or [],
@@ -759,6 +808,7 @@ def _monitor_finish(store, cfg: dict, now: datetime, rows, loaded_at, segment: s
         "queue": {"items": items, "blocked": blocked, "held": held, "watch": watch,
                   "counts": {"pending_by_segment": by_segment, "blocked": len(blocked), "held": len(held)}},
         "alerts": alerts, "alerts_policy": alerts_policy, "alert_stats": alert_stats, "closed_today": closed_today,
+        "silenced": _silenced(store, today),
         "catalogue": {"status": "LOADED" if rows else "UNAVAILABLE", "loaded_at": loaded_at},
         "counts": {"active": None if active is None else sum(1 for a in active if not a["closing"]),
                    "waiting": len(waiting), "queue": sum(by_segment.values()), "blocked": len(blocked),

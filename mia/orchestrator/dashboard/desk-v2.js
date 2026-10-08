@@ -171,8 +171,17 @@
   viewSeg.append(bDesk, bReview);
   const tourSlot = el('span', 'dv-tourslot');   // desk-tour.js: "Tour after the close" chip while the session runs
   strip.append(phaseEl, qNifty, qBank, qVix, pRO, pKite, pInsight, pMode, pDay, pRisk, pLoad, el('span', 'dv-grow'), viewSeg, liveSeg, refreshBtn, refreshed, tourSlot, helpBtn);
-  // B banners
+  // 8 Oct (live): sound controls (alerts-fx Enable sound / mute / volume / Sound test + the entry-alarm speaker) live in
+  // #app, which v2 hides; they are moved into a slim header row under the strip (same nodes, listeners intact, never
+  // duplicated; the strip itself stays one row). Its height is fixed from the first paint, so adopting moves nothing.
+  const soundBar = el('div', 'dv-soundbar'); soundBar.setAttribute('aria-label', 'Alert sound');
+  const fxSlot = el('span', 'dv-fxslot'); fxSlot.id = 'dv-fxslot';
+  soundBar.append(el('span', 'dv-soundlabel', 'Alert sound'), fxSlot);
+  // B banners (the URGENT banner of alerts-fx.js and the entry-alarm banner of trade-alarm.js sit first, in fxBanners)
+  const fxBanners = el('div', 'dv-fxbanners'); fxBanners.id = 'dv-fxbanners';
   const banners = el('div', 'dv-banners'); banners.setAttribute('role', 'status');
+  // the phone stays read-only and silent (pRO): nothing is moved there; its CRITICAL lines are the desk's own banners
+  const adoptFx = () => { if (isPhone()) { soundBar.hidden = true; return 0; } soundBar.hidden = false; return M.adoptAlertControls(document, {controls: fxSlot, banners: fxBanners}); };
   // C list
   const desk = el('main', 'dv-desk');
   const listCol = el('section', 'dv-listcol'); listCol.setAttribute('aria-label', 'Desk list');
@@ -212,11 +221,13 @@
   }
   // Flood mode (alert_stats.flood) and alerts that belong to no row: one line above the lanes; CRITICAL is never grouped.
   const alertLine = el('div', 'dv-alertline'); alertLine.hidden = true; alertLine.setAttribute('role', 'status');
+  // 8 Oct (live): ideas kept out of the inbox and INFO alerts are counted here, never invisible
+  const noticeLine = el('div', 'dv-noticeline'); noticeLine.hidden = true; noticeLine.setAttribute('role', 'status');
   const listFoot = el('div', 'dv-listfoot');
   listFoot.append(...['j', 'k'].map(k => el('kbd', null, k)), document.createTextNode(' move · '), el('kbd', null, 'Enter'), document.createTextNode(' open · '),
     el('kbd', null, 'a'), document.createTextNode(' ack · '), el('kbd', null, 's'), document.createTextNode(' snooze · '), el('kbd', null, 'c'), document.createTextNode(' copy · '),
     el('kbd', null, 'f'), document.createTextNode(' chart · '), el('kbd', null, 't'), document.createTextNode(' filter · '), el('kbd', null, '?'), document.createTextNode(' keys · Approve is click-only'));
-  listCol.append(listHead, tabs, alertLine, newPill, list, listFoot);
+  listCol.append(listHead, tabs, alertLine, noticeLine, newPill, list, listFoot);
   // D case file
   const caseCol = el('section', 'dv-case'); caseCol.setAttribute('aria-label', 'Case file'); caseCol.tabIndex = -1;
   desk.append(listCol, caseCol);
@@ -226,8 +237,9 @@
   // ? popover
   const pop = el('div', 'dv-pop'); pop.hidden = true; pop.setAttribute('role', 'dialog'); pop.setAttribute('aria-label', 'Help and settings');
   const reviewHost = el('section', 'dv-review'); reviewHost.hidden = true; reviewHost.setAttribute('aria-label', 'Review');
-  root.append(strip, banners, desk, reviewHost);
+  root.append(strip, soundBar, fxBanners, banners, desk, reviewHost);
   document.body.append(root, overlay, pop);
+  adoptFx(); setTimeout(adoptFx, 1500); window.addEventListener('load', adoptFx);
   function showView(v) {
     ui.view = v === 'review' ? 'review' : 'desk';
     desk.hidden = ui.view === 'review';
@@ -249,8 +261,9 @@
       ['c', 'copy the Kite symbol'], ['f', 'open the chart (reference only)'], ['t', 'cycle the tier filter'], ['g then 1-5', 'jump to a lane'], ['?', 'this sheet']]
       .forEach(([k, v]) => keys.append(el('kbd', null, k), el('span', null, v)));
     const settings = el('div');
-    const tools = document.querySelector('.topbar-tools'), fx = document.getElementById('fx-ctl');
-    if (fx) settings.appendChild(fx);
+    const tools = document.querySelector('.topbar-tools');
+    adoptFx();   // the sound controls stay in the strip (8 Oct); the rest of the old header tools move here
+    settings.appendChild(el('p', 'dv-note', 'Sound: Enable sound, mute, volume and Sound test are in the Alert sound row under the strip.'));
     if (tools) settings.appendChild(tools);
     pop.replaceChildren(el('h3', null, 'Keys (no key approves or rejects)'), keys, el('h3', null, 'Sound, alerts/day, density, Learn'), settings,
       el('h3', null, 'Learn mode'), btn(learnOn() ? 'Learn mode: ON (switch off)' : 'Learn mode: OFF (switch on)', 'dv-btn-small', () => { window.MIA_COACH?.setLearn?.(!learnOn()); ui.caseSig = null; render(true); buildPop(); }, 'Adds one explanation line per case-file step; never opens anything by itself'),
@@ -361,7 +374,7 @@
     setText(phaseEl.firstChild, ph.label + (ph.verified ? '' : ' · calendar NOT verified'));
     setText(clockEl, `${new Date(now).toLocaleTimeString('en-IN', {timeZone: 'Asia/Kolkata', hour12: false})} IST`);
     mirror(qNifty); mirror(qBank);
-    if (ph.indexFrozen) { setText(qNifty.children[2], 'frozen: closing auction'); setText(qBank.children[2], 'frozen'); }
+    if (ph.indexFrozen) { setText(qNifty.children[2], 'frozen'); setText(qBank.children[2], 'frozen'); }   // why: in the title
     const vix = data.plan?.backdrop?.india_vix?.value;
     setText(qVix.children[1], num(vix) ? price(vix) : '—');
     const sf = M.stripFacts(srcBundle(), now);
@@ -396,8 +409,11 @@
     setAttr(bDesk, 'aria-pressed', String(ui.view === 'desk')); setAttr(bReview, 'aria-pressed', String(ui.view === 'review'));
     setText(refreshed, refreshedAt ? `↻ ${new Date(refreshedAt).toLocaleTimeString('en-IN', {timeZone: 'Asia/Kolkata', hour12: false})}` : 'not refreshed yet');
     refreshBtn.title = `Refresh now · last refreshed ${refreshed.textContent.replace('↻ ', '')}`;
-    const crit = deskModel.criticalRows.length;
-    document.title = crit ? `(${crit}) Orchestrator desk` : 'Orchestrator desk';
+    adoptFx();
+    cls(fxBanners, 'is-ro', readOnly());   // phone / LAN: the moved banners show, their acknowledge buttons do not (read-only)
+    // alerts-fx owns the "(!)" flash while a CRITICAL event flashes in a hidden tab; then only its base title is updated
+    const t = M.composeTitle(deskModel.criticalRows.length, window.MIA_ALERT_FX);
+    if (t.write && document.title !== t.title) document.title = t.title;
   }
 
   // B banner slot: CRITICAL on a held trade (max 3, then "+N"), TEST data, data health. Show needs a click.
@@ -501,6 +517,29 @@
     stats.deferred = deferred;
     hide(newPill, !deferred); if (deferred) setText(newPill, `${deferred} new ▲`);
     renderAlertLine();
+    renderNoticeLine();
+  }
+  // 8 Oct (live): "F&O today: N alerted, M failed a gate (kept for review), D duplicates" with a why?, and the INFO alert count with a link to
+  // Review -> Alert history. Read-only: GET /monitor `silenced` and the alerts already polled.
+  let noticeWhy = false;
+  function renderNoticeLine() {
+    const lines = M.silencedLine(data.monitor?.silenced, ui.segment, data.monitor?.queue) || [], info = M.infoAlertLine(deskModel);
+    const sig = JSON.stringify([lines.map(l => l.text), info, noticeWhy]);
+    if (noticeLine.dataset.sig === sig) return;
+    noticeLine.dataset.sig = sig;
+    const kids = [];
+    lines.forEach(l => kids.push(el('div', 'dv-notice', l.text)));
+    if (lines.length) {
+      kids.push(btn(noticeWhy ? 'hide why' : 'why?', 'dv-btn-small', () => { noticeWhy = !noticeWhy; renderNoticeLine(); }, 'Why some ideas were not sent to you'));
+      if (noticeWhy) kids.push(el('p', 'dv-notice-why', lines[0].why));
+    }
+    if (info) {
+      const d = el('div', 'dv-notice', `${info} `);
+      d.appendChild(btn('Alert history', 'dv-btn-small', () => { showView('review'); window.MIA_DESK_REVIEW?.open?.('alerts'); }, 'Review → Alert history: every alert today'));
+      kids.push(d);
+    }
+    noticeLine.replaceChildren(...kids);
+    noticeLine.hidden = !kids.length;
   }
   // Flood mode: ACTION alerts grouped by type across the desk (a group click selects its first row; nothing moves by
   // itself). Alerts tied to no row (for example a daily-budget notice) are listed here too, so none is invisible.
@@ -620,7 +659,8 @@
     head.appendChild(el('span', 'dv-kind', `${{position: row.src.link ? 'My trade · linked to an MIA idea' : 'My trade · personal', waiting: 'Approved idea · waiting for your entry', idea: 'Idea to approve', pick: "Today's pick", observed: 'Observed signal', plan: "Today's plan", watch: 'Index watch', approaching: 'Paper idea (approaching)', closed: 'Closed today', decided: 'Decided today'}[row.kind] || row.kind}${gone ? ' · this row has left the list' : ''}`));
     const tags = el('span', 'dv-tags');
     const c = row.kind === 'idea' ? M.levelsOfItem(row.src, row.idea).c : row.kind === 'waiting' ? row.src.idea?.contract : null;
-    if (row.kind === 'position' || row.kind === 'idea' || row.kind === 'waiting') tags.appendChild(tag('INTRADAY', 'info'));
+    if (row.kind === 'position' && row.product) tags.appendChild(tag(row.product, row.product.startsWith('MIS') ? 'info' : 'act'));   // 8 Oct: NRML · carried overnight
+    else if (row.kind === 'position' || row.kind === 'idea' || row.kind === 'waiting') tags.appendChild(tag(row.kind === 'position' ? 'PRODUCT UNKNOWN' : 'INTRADAY', 'info'));
     if (row.kind === 'idea') tags.appendChild(tag('RULE-MATCH UNPROVEN', 'act'));
     if (row.kind === 'position' && row.src.source === 'PERSONAL') tags.appendChild(tag('PERSONAL', 'mute'));
     const exp = row.expiry || (c?.expiry ? M.expiryFacts(c.expiry, deskModel.phase, now) : null);
@@ -699,6 +739,10 @@
       }, act.title);
       return b;
     }
+    if (act.id === 'open-idea') return btn(act.label, 'dv-btn-small', () => {   // 8 Oct: a lifecycle update links to its idea
+      const hit = (deskModel?.rows || []).find(r => r.ideaId === act.ideaId && r.key !== row.key);
+      if (hit) select(hit.key, {scroll: true}); else { showView('review'); window.MIA_DESK_REVIEW?.open?.('paper'); }
+    }, 'Select the original idea (or open Review → Paper ideas)');
     if (act.id === 'took') return btn(act.label, 'dv-btn-pri dv-btn-small', () => chooser(row, box, state), 'Link this approved idea to the position you bought in Kite (bookkeeping; nothing is ordered)');
     if (act.id === 'skip') return btn(act.label, 'dv-btn-small', () => { if (window.confirm(`Skip ${row.name}? It leaves the waiting list (kept in history).`)) postLink(act.link, 'skip', {note: ''}, state); });
     return el('span');
@@ -716,7 +760,7 @@
     const card = el('section', 'dv-card'); card.appendChild(el('h3', null, "This row's events"));
     const items = [];
     row.alerts.forEach(g => items.push({at: g.latest.event_at, tier: isAcked(g) ? 'acked' : g.tier, text: `${words(g.latest.event_type).toLowerCase()}${g.count > 1 ? ` ×${g.count}` : ''}${num(g.latest.price) ? ` at ${price(g.latest.price)}` : ''}`}));
-    if (row.kind === 'position') (row.src.alerts || []).forEach(a => { if (!items.some(i => i.at === a.at)) items.push({at: a.at, tier: 'info', text: `${words(a.type).toLowerCase()}${num(a.price) ? ` at ${price(a.price)}` : ''}`}); });
+    if (row.kind === 'position') items.push(...M.legEvents(row.src).filter(e => !items.some(i => i.at === e.at)));
     if (row.idea?.events) row.idea.events.forEach(e => items.push({at: e.at, tier: 'info', text: `${words(e.type).toLowerCase()}${num(e.price) ? ` at ${price(e.price)}` : ''}`}));
     items.sort((a, b) => tsOf(b.at) - tsOf(a.at));
     if (!items.length) { card.appendChild(el('p', 'dv-empty', 'No events for this row yet.')); return card; }

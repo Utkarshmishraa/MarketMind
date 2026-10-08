@@ -2,6 +2,15 @@ import pytest
 
 
 @pytest.fixture(autouse=True)
+def no_kept_contract_checks():
+    """8 Oct 2026: a LIVE IdeaStore registers its kept-contract memory process-wide; it never leaks between tests."""
+    from orchestrator import contract_validity
+    contract_validity.set_memory(None)
+    yield
+    contract_validity.set_memory(None)
+
+
+@pytest.fixture(autouse=True)
 def no_machine_signal_mode_override(monkeypatch, tmp_path):
     """A real /etc/mia/signal_engine.override.yaml on the machine must never change test outcomes (signal_mode.py)."""
     monkeypatch.setenv("MIA_SIGNAL_ENGINE_OVERRIDE", str(tmp_path / "no-override.yaml"))

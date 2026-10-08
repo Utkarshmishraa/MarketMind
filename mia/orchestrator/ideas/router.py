@@ -812,7 +812,10 @@ def build_router(config, service: IdeasService, live: IdeaStore) -> APIRouter:
                   "limits_enforcement": "ADVISORY", "guardrails_enabled": on,
                   "min_risk_reward": (risk.get("entry") or {}).get("min_risk_reward"),
                   "rr_basis": (risk.get("entry") or {}).get("rr_basis") or "t1",
-                  "mode": risk.get("mode"), "idea_gate": risk.get("idea_gate"), "config_version": risk_version}
+                  "mode": risk.get("mode"), "idea_gate": risk.get("idea_gate"), "config_version": risk_version,
+                  # 8 Oct 2026: advisory facts on the desk (D-006, never a gate): trades/day and the last entry time
+                  "max_trades_per_day": guard.get("trades_per_day") if on else None,
+                  "last_entry_time": (risk.get("entry") or {}).get("last_new_entry_time_ist")}
         # T-225: the backtest gate block (mode shadow: the card shows each event's stored verdict; nothing re-decides it)
         gate = risk.get("backtest_gate") if isinstance(risk.get("backtest_gate"), dict) else None
         return {"config_version": params["config_version"], "algorithm_version": params["algorithm_version"],

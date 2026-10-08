@@ -159,6 +159,7 @@ def test_approaching_notice_precedes_the_watchlist_without_lookahead():
     assert alone[0].idea_id == ideas[0].idea_id and alone[0].events[0].event_id == approach.event_id
     budget = copy.deepcopy(PARAMS)
     budget["notifications"]["staged_approaching_per_session"] = 0
+    budget["notifications"]["fno_count_limits"] = True   # the old count limits (user 8 Oct: off in config)
     apply_staged_budget(alone, budget, {})
     assert alone[0].events[0].event_id in alone[0].silent_events
 
@@ -177,7 +178,8 @@ def test_trailing_notices_follow_the_idea_budget():
             ideas.append(idea)
     trailed = [i for i in ideas if any(e.type == "STOP_TRAILED" for e in i.events)]
     assert len(trailed) == 2
-    apply_staged_budget(ideas, PARAMS, {"A": "Auto", "B": "Banks"})
+    limited = {**PARAMS, "notifications": {**PARAMS["notifications"], "fno_count_limits": True}}   # the old limits
+    apply_staged_budget(ideas, limited, {"A": "Auto", "B": "Banks"})
     a, b = trailed
     a_trail = next(e for e in a.events if e.type == "STOP_TRAILED")
     b_trail = next(e for e in b.events if e.type == "STOP_TRAILED")

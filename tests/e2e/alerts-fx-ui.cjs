@@ -63,7 +63,8 @@ const AUDIO_STUB = () => {   // records every oscillator; starts 'suspended' and
   window.AudioContext = FakeCtx; window.webkitAudioContext = FakeCtx;
   addEventListener('pointerdown', () => { window.__gesture = true; }, true); addEventListener('keydown', () => { window.__gesture = true; }, true);
 };
-const FAST = {sound: {noncritical_min_gap_s: 1, same_key_s: 1}, events: {STOP_HIT: {repeat: {every_s: 1, times: 3}}}};
+const FAST = {sound: {noncritical_min_gap_s: 1, same_key_s: 1, coalesce_ms: 1000}, events: {STOP_HIT: {repeat: {every_s: 1, times: 3}}}};
+const SIREN = [620, 960, 620, 960], COINS = [2093, 2637, 2349, 3136, 2637];   // alerts-fx.js TONES (user 8 Oct 2026)
 (async () => {
   const {chromium} = require(PW);
   fs.mkdirSync(SHOTS, {recursive: true});
@@ -108,7 +109,7 @@ const FAST = {sound: {noncritical_min_gap_s: 1, same_key_s: 1}, events: {STOP_HI
     await page.locator('#fx-ctl .fx-enable').click();
     await sleep(1300);
     let tones = await osc(page);
-    assert.ok(tones.length >= 4 && tones[0].f === 880 && tones[0].type === 'sawtooth', 'stop siren played after enabling: ' + JSON.stringify(tones.slice(0, 2)));
+    assert.ok(tones.length >= 4 && tones[0].f === 620 && tones[0].type === 'sawtooth', 'stop siren played after enabling: ' + JSON.stringify(tones.slice(0, 2)));
     assert.equal(await page.locator('#fx-ctl .fx-enable').isVisible(), false);
     // repeat every 1 s (test config) up to 3 plays in total, then silence
     await sleep(3500);
@@ -140,22 +141,22 @@ const FAST = {sound: {noncritical_min_gap_s: 1, same_key_s: 1}, events: {STOP_HI
     assert.doesNotMatch(await rowCls(page, 'tr.mon-row[data-key="p1"]') || '', /fx-on/);
     assert.equal(await page.locator('#fx-banner').isHidden(), true);
     assert.ok(posts.some(p => p.key === 'a-stop'), 'server ack posted');
-    // 4 ── target hit: green, banner "T1 hit", double chime (higher, sine) ──
+    // 4 ── target hit: green, banner "T1 hit", coins (time to book, user 8 Oct) ──
     const before = (await osc(page)).length;
     S.alerts = [al('a-t1', 'TARGET_1_HIT')];
     await refresh(page);
     assert.match(await rowCls(page, 'tr.mon-row[data-key="p1"]'), /fx-good/);
     assert.match(await page.locator('#fx-banner').textContent(), /T1 reached: time for the exit you planned/);
     tones = (await osc(page)).slice(before);
-    assert.deepEqual(tones.map(t => Math.round(t.f)), [784, 1047, 784, 1047], 'double chime');
+    assert.deepEqual(tones.map(t => Math.round(t.f)), COINS, 'coins');
     await page.screenshot({path: path.join(SHOTS, 'c-target-hit.png')});
     await page.locator('#fx-banner .fx-ack-all').click(); await sleep(400);
     assert.equal(await page.locator('#fx-banner').isHidden(), true);
-    // 5 ── derived stop-approaching (amber, falling two-tone) and target-approaching (green, rising) from the live row ──
+    // 5 ── derived stop-approaching (amber, siren) and target-approaching (green, rising) from the live row ──
     await sleep(1200);
     let b = (await osc(page)).length; S.ltp = 83; await refresh(page);
     assert.match(await rowCls(page, 'tr.mon-row[data-key="p1"]'), /fx-warn/);
-    tones = (await osc(page)).slice(b); assert.deepEqual(tones.map(t => Math.round(t.f)), [660, 494]);
+    tones = (await osc(page)).slice(b); assert.deepEqual(tones.map(t => Math.round(t.f)), SIREN);
     await page.screenshot({path: path.join(SHOTS, 'd-stop-approaching.png')});
     await sleep(1200);
     b = (await osc(page)).length; S.ltp = 128; await refresh(page);
@@ -163,7 +164,8 @@ const FAST = {sound: {noncritical_min_gap_s: 1, same_key_s: 1}, events: {STOP_HI
     tones = (await osc(page)).slice(b); assert.deepEqual(tones.map(t => Math.round(t.f)), [523, 659, 784]);
     S.ltp = 110; await refresh(page);
     assert.doesNotMatch(await rowCls(page, 'tr.mon-row[data-key="p1"]') || '', /fx-on/, 'a derived effect clears when the condition clears');
-    // 6 ── picks get NO effect; a pending approval-queue idea gets a tint + marker (no sound) until it leaves PENDING_APPROVAL ──
+    // 6 ── picks get NO effect; a pending approval-queue idea gets a tint + marker until it leaves PENDING_APPROVAL, and (user
+    //      8 Oct 2026) ONE soft new-idea chime when it first appears ──
     await sleep(1200);
     b = (await osc(page)).length; S.picks = [['ITC', 'NEAR'], ['SBIN', 'TRIGGERED']]; await refresh(page); await sleep(500);
     assert.equal((await osc(page)).length, b, 'picks: no sound');
@@ -172,7 +174,10 @@ const FAST = {sound: {noncritical_min_gap_s: 1, same_key_s: 1}, events: {STOP_HI
     await page.locator('.queue-row[data-key="q1"]').waitFor({state: 'attached'});
     const dq = await page.evaluate(() => { const r = document.querySelector('.queue-row[data-key="q1"]'); return {cls: r.className, marker: getComputedStyle(r.querySelector('summary'), '::after').content, anim: getComputedStyle(r).animationDuration}; });
     assert.match(dq.cls, /fx-decide/); assert.match(dq.marker, /Needs your decision/); assert.equal(dq.anim, '3s', 'slow pulse only (3 s period)');
-    assert.equal((await osc(page)).length, b, 'queue highlight makes no sound');
+    assert.deepEqual((await osc(page)).slice(b).map(t => Math.round(t.f)), [659, 880], 'a new idea waiting for approval chimes once');
+    await refresh(page); await sleep(300);
+    assert.equal((await osc(page)).length, b + 2, 'the same idea never chimes twice');
+    b = (await osc(page)).length;
     await page.screenshot({path: path.join(SHOTS, 'e-needs-decision.png')});
     S.queue = [qItem('q1', 'NIFTY26OCT24500CE', 'APPROVED')]; await refresh(page);
     assert.doesNotMatch(await rowCls(page, '.queue-row[data-key="q1"]') || '', /fx-decide/, 'highlight clears when the item leaves pending');
@@ -229,7 +234,7 @@ const FAST = {sound: {noncritical_min_gap_s: 1, same_key_s: 1}, events: {STOP_HI
     assert.doesNotMatch(await rowCls(p4, 'tr.mon-row[data-key="p1"]'), /fx-flash/);
     assert.match(await rowCls(p4, 'tr.mon-row[data-key="p1"]'), /fx-good/, 'static highlight stays visible');
     S.alerts.push(al('q2', 'STOP_NEAR')); await refresh(p4);
-    assert.deepEqual((await osc(p4)).map(o => Math.round(o.f)), [660, 494], 'stop-related event is exempt from the quiet window');
+    assert.deepEqual((await osc(p4)).map(o => Math.round(o.f)), SIREN, 'stop-related event is exempt from the quiet window');
     await p4.context().close();
 
     // 11 ── reduced motion: never an animation, a strong static outline + banner; sound still works ──

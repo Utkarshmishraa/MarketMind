@@ -1603,12 +1603,13 @@ settings:
   default:
     equity_per_side_per_session: 5
     min_equity_score: 60
+    fno_count_limits: false
     options_per_session: 3
     staged_watchlists_per_session: 6
     staged_ideas_per_session: 4
     staged_approaching_per_session: 6
   label: Alert budget per session
-  meaning: How many stock ideas per side, option ideas, watchlists and approaching notices may enter the approval queue in a session; the rest are tracked but never shown.
+  meaning: How many stock ideas per side may enter the approval queue in a session. F&O ideas have no count limit while fno_count_limits is false (user 8 Oct 2026); every gate still decides, and a duplicate of an earlier alert (same underlying, option type and session) is still held back. The F&O counts apply only when fno_count_limits is true.
   unit: block
   range: counts
   risk_class: TRADING_RULE
@@ -1616,7 +1617,7 @@ settings:
   enforcement: ENFORCED
   decided_by: ARCHITECT
   how_to_change: 'Changes are checked and logged: ask your developer or assistant to make the change.'
-  note: Uncalibrated; the external app showed about 5 watchlists and 3-4 ideas a day.
+  note: 'Uncalibrated; the external app showed about 5 watchlists and 3-4 ideas a day. fno_count_limits false = user decision 8 Oct 2026 (no count limits for F&O; gates still decide).'
 - id: alerts.approval_lapse
   group: alerts
   source:

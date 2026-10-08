@@ -260,3 +260,20 @@ body.desk-v2-phone .dv-rnav { flex-direction: row; flex-wrap: wrap; margin-botto
 body.desk-v2-phone .dv-rnavbtn { width: auto; }
 body.desk-v2-phone .dv-rcols { grid-template-columns: minmax(0, 1fr); }
 body.desk-v2-phone .dv-strip .dv-refreshed { display: none; }
+
+/* 8 Oct (live): sound controls + URGENT / entry-alarm banners moved out of the hidden #app; silenced / info notice line */
+.dv-soundbar { display: flex; justify-content: flex-end; align-items: center; gap: 6px; min-height: 26px; height: 26px; margin: 2px 8px 0; font-size: 12px; overflow: hidden; }
+.dv-soundlabel { color: var(--dv-mu); font-size: 11.5px; }
+.dv-fxslot { display: inline-flex; align-items: center; gap: 4px; }
+.dv-fxslot .fx-ctl { display: inline-flex; align-items: center; gap: 4px; }
+.dv-fxbanners:empty { display: none; }
+.dv-fxbanners.is-ro .fx-ack, .dv-fxbanners.is-ro .fx-ack-all, .dv-fxbanners.is-ro .trade-alarm button { display: none; }
+.dv-fxslot .fx-volume { width: 70px; }
+.dv-soundbar[hidden] { display: none; }
+.dv-fxbanners { margin: 4px 8px 0; display: flex; flex-direction: column; gap: 4px; }
+.dv-noticeline { margin: 4px 8px 0; padding: 4px 8px; border: 1px solid #2c3a52; border-radius: 6px; font-size: 12px; color: #c9d6e8; display: flex; flex-wrap: wrap; gap: 4px 8px; align-items: center; }
+.dv-noticeline[hidden] { display: none; }
+.dv-notice-why { flex-basis: 100%; margin: 2px 0; color: #aab8cc; }
+pre.dv-note { white-space: pre-wrap; overflow-wrap: anywhere; }   /* 8 Oct: the notification text wraps, never clipped off-screen */
+/* 8 Oct: the Alert sound row has room, so volume and Sound test stay inline (alerts-fx.css folds them into a hover popover under 1500 px) */
+@media (min-width: 701px) { .dv-soundbar .fx-ctl .fx-volume, .dv-soundbar .fx-ctl .fx-test { display: inline-block; position: static; width: auto; padding: 2px 8px; } .dv-soundbar .fx-ctl .fx-volume { width: 70px; padding: 0; } }

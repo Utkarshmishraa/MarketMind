@@ -32,9 +32,44 @@ def _token(value) -> int | None:
         return None
 
 
+# 8 Oct 2026: the last SUCCESSFUL (VALID) check of a contract today, kept with its time, so an empty in-memory catalogue
+# after a restart reads "verified 11:23" instead of degrading to UNVERIFIED. Only VALID is kept (a kept result never
+# lapses anything); same IST session only; UNVERIFIED when no check succeeded today. The memory is registered by the
+# LIVE IdeaStore (SQLite through its own connect()); None = exactly the old behaviour.
+_memory = None
+
+
+def set_memory(memory):
+    """Register (or clear with None) the store that keeps the last VALID check; returns the previous one."""
+    global _memory
+    previous, _memory = _memory, memory
+    return previous
+
+
 def contract_check(contract: dict | None, catalogue_rows: Iterable[dict] | None, today: date) -> dict | None:
     """{state, reason} for a contract dict (tradingsymbol, instrument_token, expiry); None when there is no
     contract (cash-equity idea), so callers do not invent a state for it."""
+    result = _contract_check(contract, catalogue_rows, today)
+    memory = _memory
+    if memory is None or not result or not contract:
+        return result
+    symbol, token = contract.get("tradingsymbol"), _token(contract.get("instrument_token"))
+    if not symbol or token is None:
+        return result
+    try:
+        if result["state"] == VALID:
+            memory.remember_valid_contract(symbol, token, today, result["reason"])
+        elif result["state"] == UNVERIFIED:
+            kept = memory.last_valid_contract(symbol, token, today)
+            if kept:
+                return {"state": VALID, "reason": f"verified {kept['at_hhmm']} IST: {kept['reason']} (the instrument "
+                                                  "list is not loaded right now)", "verified_at": kept["at"], "kept": True}
+    except Exception:  # noqa: BLE001 - the memory is a display aid; the plain check stands
+        return result
+    return result
+
+
+def _contract_check(contract: dict | None, catalogue_rows: Iterable[dict] | None, today: date) -> dict | None:
     if not contract:
         return None
     expiry = _expiry(contract)

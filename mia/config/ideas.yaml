@@ -53,10 +53,11 @@ ranking:
 notifications:
   equity_per_side_per_session: 5
   min_equity_score: 60
-  options_per_session: 3
-  staged_watchlists_per_session: 6   # external app: ~5 watchlists / ~3-4 ideas per day
-  staged_ideas_per_session: 4
-  staged_approaching_per_session: 6  # APPROACHING notices (entry_timing.approaching, off by default)
+  fno_count_limits: false   # user 8 Oct 2026: no count limits for F&O; gates still decide
+  options_per_session: 3             # used only when fno_count_limits is true
+  staged_watchlists_per_session: 6   # used only when fno_count_limits is true (external app: ~5 watchlists / ~3-4 ideas per day)
+  staged_ideas_per_session: 4        # used only when fno_count_limits is true
+  staged_approaching_per_session: 6  # used only when fno_count_limits is true (APPROACHING notices, entry_timing.approaching, off by default)
 
 # Staged option alerts (WATCHLIST → "BUY … above ₹X" → ACTIVATED → targets/stop), orchestrator/ideas/staged.py.
 # Calibrated on 15 external reference events from 30 Sep / 1 Oct 2026 (replay_lab/staged_replay.py --calibrate;

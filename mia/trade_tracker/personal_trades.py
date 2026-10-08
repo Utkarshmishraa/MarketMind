@@ -171,6 +171,17 @@ def _num(value) -> float | None:
     return number if number == number and abs(number) != float("inf") else None
 
 
+def lots_of(quantity, lot_size, fallback=None):
+    """Lots = |quantity| / lot_size of THIS record (a closed leg's quantity is the leg's opened quantity). Athena's
+    `lots` is the live net quantity of the row last read, so a leg scaled out to 1 lot before its last exit kept
+    `lots: 1` with quantity 260 / lot 65 (live 8 Oct 2026). Not a whole number of lots, or unknown -> `fallback`."""
+    qty, lot = _num(quantity), _num(lot_size)
+    if not qty or not lot or lot <= 0:
+        return fallback
+    n = abs(qty) / lot
+    return int(n) if n == int(n) else fallback
+
+
 POSITION_FILTERS = ("all", "open", "closed")
 POLL_FLOOR_SECONDS = 2.0   # never read Kite positions faster than this, whatever the environment says
 
@@ -281,6 +292,66 @@ def sizing_for(p: dict) -> dict:
         out["flag"], out["text"] = "SKIP_SIZE", "skip: one lot is above 1R"
     elif qty > fit * lot:
         out["flag"], out["text"] = "OVER_BUDGET", f"over 1R: {fit} lots fit"
+    return out
+
+
+_CONFIG_DIR = Path(__file__).resolve().parents[1] / "config"
+
+
+def advisory_limits(config_dir: Path | None = None) -> dict:
+    """The personal-rule values the advisory list checks (read only; never a gate, D-006): risk.yaml
+    entry.last_new_entry_time_ist, early_exit.yaml time_stop.last_exit_ist (plan exit) and guardrails.yaml
+    trades_per_day (with its `enabled` flag; checked as information even when the guardrail cards are off). A file that
+    cannot be read leaves its value None, and its rule is simply not checked."""
+    import yaml
+    base = config_dir or _CONFIG_DIR
+
+    def read(name: str) -> dict:
+        try:
+            data = yaml.safe_load((base / name).read_text(encoding="utf-8"))
+            return data if isinstance(data, dict) else {}
+        except (OSError, ValueError, yaml.YAMLError):
+            return {}
+
+    def hhmm(value) -> str | None:
+        return value if isinstance(value, str) and len(value) == 5 and value[2] == ":" else None
+
+    risk, early, guard = read("risk.yaml"), read("early_exit.yaml"), read("guardrails.yaml")
+    per_day = guard.get("trades_per_day")
+    return {"last_entry": hhmm((risk.get("entry") or {}).get("last_new_entry_time_ist")),
+            "plan_exit": hhmm((early.get("time_stop") or {}).get("last_exit_ist")),
+            "trades_per_day": per_day if isinstance(per_day, int) and not isinstance(per_day, bool) else None,
+            "guardrails_enabled": guard.get("enabled") is True}
+
+
+def advisory_rules(p: dict, sizing: dict | None, limits: dict, *, entries_today: int | None,
+                   after_close: bool) -> list[dict]:
+    """Personal rules an OPEN leg broke (live 8 Oct: a 15:15 entry, one lot above 1R and 32 entries today showed
+    "WITHIN_RULES"). ADVISORY ONLY (D-006): never blocks, never changes HOLD / BOOK / EXIT; listed so the UI can show
+    them. Each item: {rule, text, source}."""
+    out = []
+    opened = _parse(p.get("opened_at")) if p.get("opened_at_basis") == "FIRST_FILL" else None
+    at = opened.astimezone(IST).strftime("%H:%M") if opened else None
+    if at and limits.get("last_entry") and at > limits["last_entry"]:
+        plan = limits.get("plan_exit")
+        tail = f", at or after the plan exit {plan}" if plan and at >= plan else ""
+        out.append({"rule": "late_entry", "text": f"entry {at} after the last entry time {limits['last_entry']}{tail}",
+                    "source": "risk.yaml entry.last_new_entry_time_ist"})
+    sz = sizing or {}
+    if sz.get("flag") in ("SKIP_SIZE", "OVER_BUDGET") and _num(sz.get("risk_at_stop")) and _num(sz.get("budget")):
+        r = sz["risk_at_stop"] / sz["budget"]
+        out.append({"rule": "above_1r", "text": f"risk at the stop {_fmt_rupees(sz['risk_at_stop'], signed=False)} = "
+                    f"{r:.2f} R (1R {_fmt_rupees(sz['budget'], signed=False)}); {sz.get('text')}",
+                    "source": "sizing (1R from the risk budget)"})
+    limit = limits.get("trades_per_day")
+    if limit and entries_today is not None and entries_today > limit:
+        out.append({"rule": "trades_today_over_limit", "text": f"{entries_today} entries today, limit {limit}"
+                    + ("" if limits.get("guardrails_enabled") else " (guardrail cards are off; shown as information)"),
+                    "source": "guardrails.yaml trades_per_day"})
+    if str(p.get("product") or "").upper() == "NRML" and (p.get("carried") or after_close):
+        out.append({"rule": "carried_overnight_nrml",
+                    "text": "NRML position held past the session close: overnight gap risk; MIA rules are intraday",
+                    "source": "D-001 (intraday only by default)"})
     return out
 
 
@@ -673,6 +744,7 @@ class PersonalTracker:
                    leg_pnl=leg["realised"], avg_price=leg["entry_avg"], entry_price=leg["entry_avg"],
                    closed_quantity=leg["opened_qty"], max_quantity=leg["max_quantity"], leg_no=leg["leg_no"],
                    quantity=sign * leg["opened_qty"], avg_basis=fills_basis.BASIS, pnl_basis=fills_basis.BASIS,
+                   lots=lots_of(leg["opened_qty"], pos.get("lot_size")),
                    leg_fills=leg["fills"], carry_basis=leg.get("carry_basis"),
                    # charges inputs (6 Oct): each executed order's value and the leg's buy/sell turnover
                    order_values=leg.get("order_values"), buy_value=leg.get("buy_value"),
@@ -898,7 +970,11 @@ class PersonalTracker:
         if pos.get("status") == "CLOSED":
             ch = fills_basis.leg_charges(pos, costs_cfg)
             return {"status": "CLOSED", "name": name, "side": pos.get("side"), "kind": pos.get("kind"),
-                    "realised_gross": _num(pos.get("realised")), "charges": ch.get("total")}
+                    "realised_gross": _num(pos.get("realised")), "charges": ch.get("total"),
+                    # additive (8 Oct): where the charges figure comes from, for the Review card's label
+                    "charges_basis": ch.get("orders_basis"), "charges_reason": ch.get("reason"),
+                    "charges_source": "MIA estimate: config/costs.yaml rates (zerodha.com/charges) on the leg's "
+                                      "order values; not the broker contract note"}
         stop, source = stop_for_risk(pos)
         paid = fills_basis.open_leg_charges(pos.get("kind"), pos.get("product"), pos.get("side"),
                                             _num(pos.get("entry_value_today")), pos.get("entry_order_values"),
@@ -992,6 +1068,7 @@ class PersonalTracker:
                            f"Plan exit {at} in {minutes} min on {name}.{tail}")
 
     _tf_cfg: dict | None = None
+    _adv_limits: dict | None = None   # advisory_limits() (config read once per process)
 
     def _time_facts(self, pos: dict, now: datetime) -> dict:
         try:
@@ -1133,6 +1210,8 @@ class PersonalTracker:
                                     (now.astimezone(IST).date() - timedelta(days=1)).isoformat(),)).fetchall()
             records = self._records_today(conn, today)
         carried_today = {r["position_key"] for r in records if r.get("carried")}
+        day = self._day(records, today)
+        entries_today = _num(day.get("entries_today"))
         items, superseded = [], []
         for pos in (json.loads(r["payload"]) for r in rows):
             if pos["status"] == "CLOSED" and _parse(pos["closed_at"]).astimezone(IST).date().isoformat() != today:
@@ -1142,10 +1221,10 @@ class PersonalTracker:
                 continue
             if status != "all" and pos["status"] != status.upper():
                 continue
-            items.append(self._view(pos))
+            items.append(self._view(pos, now=now, entries_today=entries_today))
         return {"as_of": _iso(now), "source": SOURCE, "items": items, "sync": dict(self.state), "filter": status,
                 "superseded": superseded,
-                "day": self._day(records, today),
+                "day": day, "quote": self.quote_state(now),
                 "label": "Your positions (personal trades) — MIA rule levels, decision support only, no orders placed"}
 
     def _day(self, records: list[dict], today: str) -> dict:
@@ -1181,7 +1260,26 @@ class PersonalTracker:
         """Charges of a closed leg (fills_basis.leg_charges: per executed order, no modelled slippage)."""
         return fills_basis.leg_charges(pos, costs_cfg).get("total")
 
-    def _view(self, pos: dict) -> dict:
+    def quote_state(self, now: datetime) -> dict:
+        """Age of the last price read, said honestly: outside the session (after the close, a weekend or holiday) an
+        old price is "market closed · last price at close", not STALE; STALE only while the session is open."""
+        open_, why = market_open(now, self.cfg)
+        q = self._quote_at
+        age = round((now - q).total_seconds(), 1) if q else None
+        closed = why in ("OUTSIDE_SESSION_HOURS", "MARKET_CLOSED_TODAY")
+        if not open_:
+            state = "MARKET_CLOSED" if closed else "SESSION_UNKNOWN"
+            label = ("market closed · last price at close" if closed else
+                     f"market session unknown ({why}) · last price read "
+                     f"{q.astimezone(IST).strftime('%H:%M') if q else '—'}")
+        elif age is None or age > self.cfg.quote_max_age_seconds:
+            state, label = "STALE", f"price older than {self.cfg.quote_max_age_seconds:g} s"
+        else:
+            state, label = "LIVE", "live"
+        return {"as_of": _iso(q), "age_seconds": age, "state": state, "label": label, "market": why,
+                "max_age_seconds": self.cfg.quote_max_age_seconds}
+
+    def _view(self, pos: dict, now: datetime | None = None, entries_today: float | None = None) -> dict:
         levels = pos.get("levels") or {}
         risk = levels.get("risk") or {}
         entry, ltp = pos.get("avg_price"), pos.get("ltp")
@@ -1193,7 +1291,8 @@ class PersonalTracker:
                 "instrument_token": pos.get("instrument_token"), "kind": pos.get("kind"),
                 "underlying": pos.get("underlying"), "expiry": pos.get("expiry"), "strike": pos.get("strike"),
                 "option_type": pos.get("option_type"), "product": pos.get("product"), "side": pos.get("side"),
-                "quantity": pos.get("quantity"), "lots": pos.get("lots"), "lot_size": pos.get("lot_size"),
+                "quantity": pos.get("quantity"), "lot_size": pos.get("lot_size"),
+                "lots": lots_of(pos.get("quantity"), pos.get("lot_size"), None if pos["status"] != "OPEN" else pos.get("lots")),
                 "leg_no": pos.get("leg_no"), "max_quantity": pos.get("max_quantity"),
                 "avg_price": entry, "avg_basis": pos.get("avg_basis"), "entry_price": pos.get("entry_price"),
                 "anchor_entry": pos.get("anchor_entry"), "ltp": ltp,
@@ -1227,6 +1326,18 @@ class PersonalTracker:
         # render it. Sizing (budget vs risk at the rule stop) is separate information, never a stop.
         view["verdict"] = verdict_for({**view, "levels": view["levels"]}) if is_open else None
         view["sizing"] = sizing_for({**view, "risk": {"one_r": self._one_r()}}) if is_open else None
+        if view["verdict"] is not None:
+            at = (now or datetime.now(timezone.utc)).astimezone(IST)
+            bounds = session_bounds(self.cfg, at.date())
+            if PersonalTracker._adv_limits is None:
+                PersonalTracker._adv_limits = advisory_limits()
+            broken = advisory_rules(pos, view["sizing"], PersonalTracker._adv_limits,
+                                    entries_today=int(entries_today) if entries_today is not None else None,
+                                    after_close=bounds is None or at.time() > bounds[1])
+            view["verdict"] = {**view["verdict"], "rules_broken": broken,
+                               "rules_basis": "ADVISORY personal rules (D-006): never block, never change the action"}
+            if broken and view["verdict"]["reason"] == "WITHIN_RULES":
+                view["verdict"]["reason"] = "RULES_BROKEN_ADVISORY"
         costs_cfg = self._costs()
         view["risk_inputs"] = self._risk_inputs(pos, costs_cfg)
         view["risk_now"] = self._risk_now(pos, view["risk_inputs"], costs_cfg) if is_open else None

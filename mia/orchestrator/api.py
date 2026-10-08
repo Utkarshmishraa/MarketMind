@@ -423,6 +423,7 @@ def create_app(
     app.include_router(build_ideas_router(config, ideas_service, idea_store))
     from orchestrator.signal_router import build_router as build_signal_router  # R-084 signal engine gateway
     app.include_router(build_signal_router(config, ideas_service, idea_store))
+    from orchestrator.personal_closed_router import build_router as build_personal_closed_router; app.include_router(build_personal_closed_router(getattr(config, "trade_tracker_url", None)))   # 8 Oct: full closed-leg records for the desk Review card, read-only
     from orchestrator.observed_signals_router import build_router as build_observed_router; app.include_router(build_observed_router(idea_store))   # T-333 (R-098) observed-signals live board, read-only
     from orchestrator.ideas.picks import PicksService; from orchestrator.picks_router import build_router as build_picks_router; app.state.picks_service = PicksService(idea_store, ideas_service); app.include_router(build_picks_router(app.state.picks_service))   # R-093 picks board
     from orchestrator.premarket_plan_router import build_router as build_premarket_plan_router; app.include_router(build_premarket_plan_router(repo, idea_store, app.state.picks_service, ban_list_store, manager, config))   # T-337 game plan, read-only

@@ -158,8 +158,8 @@ def test_shadow_budget_and_silencing_ignore_the_gate():
         out = scenario_ideas(1) + scenario_ideas(2)
         return out
     plain, explicit = build(), build()
-    apply_notification_budget(plain, {"notifications": {**PARAMS["notifications"], "options_per_session": 1}})
-    apply_notification_budget(explicit, {"notifications": {**PARAMS["notifications"], "options_per_session": 1}}, None)
+    apply_notification_budget(plain, {"notifications": {**PARAMS["notifications"], "options_per_session": 1, "fno_count_limits": True}})
+    apply_notification_budget(explicit, {"notifications": {**PARAMS["notifications"], "options_per_session": 1, "fno_count_limits": True}}, None)
     assert [i.notify for i in plain] == [i.notify for i in explicit] == [True, False, False, False]
     silence_duplicate_options(plain)
     silence_duplicate_options(explicit, set())
@@ -283,7 +283,7 @@ def test_enforce_budget_skips_held_ideas(tmp_path, gate_root, monkeypatch):
     bad = idea("STAGED_BREAKDOWN", "PE", idea_id="bad1")
     good = idea("INTRADAY_BREAKDOWN", "PE", idea_id="good1", symbol="X")
     good.entry_at = bad.entry_at + timedelta(minutes=5)
-    params = {"notifications": {**PARAMS["notifications"], "options_per_session": 1}}
+    params = {"notifications": {**PARAMS["notifications"], "options_per_session": 1, "fno_count_limits": True}}
     plain = [copy.deepcopy(bad), copy.deepcopy(good)]
     apply_notification_budget(plain, params)
     assert [i.notify for i in plain] == [True, False]
@@ -315,12 +315,13 @@ def staged(symbol: str) -> list:
 
 def test_staged_budget_gives_held_events_no_slot():
     sectors = {"A": "Auto", "B": "Auto", "C": "Banks"}
+    limited = {**PARAMS, "notifications": {**PARAMS["notifications"], "fno_count_limits": True}}   # the old limits
     plain = staged("A") + staged("B") + staged("C")
-    apply_staged_budget(plain, PARAMS, sectors)
+    apply_staged_budget(plain, limited, sectors)
     assert [i.symbol for i in plain if i.events[0].event_id not in i.silent_events] == ["A"]
     ideas = staged("A") + staged("B") + staged("C")
     held = {e.event_id for e in ideas[0].events}
-    apply_staged_budget(ideas, PARAMS, sectors, held)
+    apply_staged_budget(ideas, limited, sectors, held)
     assert not ideas[0].silent_events                                # held: not silenced, listed as HELD
     assert [i.symbol for i in ideas[1:] if i.events[0].event_id not in i.silent_events] == ["B"]
 

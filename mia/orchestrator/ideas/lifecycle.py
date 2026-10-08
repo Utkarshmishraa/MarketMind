@@ -61,6 +61,8 @@ class Idea:
     notify: bool = True
     silent_events: set[str] = field(default_factory=set)
     annotations: dict[str, str] = field(default_factory=dict)
+    # why an event was kept out of the inbox (policy.py): event_id -> {"reason", "cap"}; "*" = the whole idea (notify False)
+    silent_reasons: dict[str, dict] = field(default_factory=dict)
     exit_state: dict = field(default_factory=dict)  # option exit management: initial stop, peak, trailing notices
 
     def emit(self, type_: str, at: datetime, price: float, **detail) -> IdeaEvent:

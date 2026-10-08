@@ -173,6 +173,7 @@ def test_a_partial_pass_cannot_hand_out_a_notification_slot_twice(tmp_path, monk
         return idea
     params = service.params()
     params["notifications"]["staged_ideas_per_session"] = 1
+    params["notifications"]["fno_count_limits"] = True   # the old count limits (user 8 Oct: off in config)
     now = at("11:00").astimezone(UTC)
     first, second = staged("a1", "AAA", "10:06"), staged("b1", "BBB", "10:36")
     asyncio.run(service._commit([], [first], now, params, {}, None))

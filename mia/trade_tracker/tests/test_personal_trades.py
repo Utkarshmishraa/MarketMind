@@ -669,3 +669,66 @@ def test_personal_poll_reads_kite_every_3_seconds_by_default(monkeypatch):
     except asyncio.CancelledError:
         pass
     assert slept == [pt.POLL_FLOOR_SECONDS] and pt.POLL_FLOOR_SECONDS == 2.0
+
+
+def test_closed_leg_lots_are_its_quantity_over_the_lot_size_not_the_last_kite_row(setup):
+    """Live 8 Oct 2026: NIFTY 13 OCT 22550 PE leg 2 closed with quantity 260, lot 65 but `lots: 1` (Athena's lots of
+    the last row read, after scaling out to one lot). A closed leg's lots = its quantity / lot size (here 700 / 350)."""
+    tracker, upstream, repo = setup
+    t = [NOW + timedelta(minutes=m) for m in (0, 3, 6, 9)]
+    a, b = fill("BUY", 350, 51.0, t[0], "a"), fill("BUY", 350, 53.0, t[1], "b")
+    c, d = fill("SELL", 350, 58.0, t[2], "c"), fill("SELL", 350, 60.0, t[3], "d")
+    scenario(upstream, [kite_row(350, 51.0, 52.0)], [a])
+    run(sync(upstream, tracker, t[0]))
+    scenario(upstream, [kite_row(700, 52.0, 54.0)], [a, b])
+    run(sync(upstream, tracker, t[1]))
+    scenario(upstream, [kite_row(350, 52.0, 58.0)], [a, b, c])      # scaled out: Athena now says lots 1
+    run(sync(upstream, tracker, t[2]))
+    assert tracker.positions(NOW)["items"][0]["lots"] == 1             # open: the lots held now
+    scenario(upstream, [kite_row(0, 0.0, 60.0)], [a, b, c, d])
+    run(sync(upstream, tracker, t[3] + timedelta(seconds=5)))
+    closed = tracker.positions(NOW, "closed")["items"][0]
+    assert closed["quantity"] == 700 and closed["lot_size"] == 350 and closed["max_quantity"] == 700
+    assert closed["lots"] == 2
+    assert [r["lots"] for r in _stored(repo)] == [2]                   # stored record repaired too
+    # a stored record written by the old code (lots 1) is shown with the right count
+    with repo.connect() as conn:
+        row = conn.execute("SELECT id, payload FROM personal_positions").fetchone()
+        payload = json.loads(row["payload"]); payload["lots"] = 1
+        conn.execute("UPDATE personal_positions SET payload = ? WHERE id = ?", (json.dumps(payload), row["id"]))
+    assert tracker.positions(NOW, "closed")["items"][0]["lots"] == 2
+    inputs = tracker.positions(NOW, "closed")["items"][0]["risk_inputs"]
+    assert inputs["charges"] is not None and inputs["charges_basis"] == "FILLS_ORDER_IDS"
+    assert inputs["charges_source"].startswith("MIA estimate: config/costs.yaml")
+
+
+def test_verdict_lists_broken_advisory_rules_instead_of_within_rules_and_keeps_the_action(setup):
+    """Live 8 Oct 2026: NIFTY 22200 CE NRML bought 15:15 (after last entry 14:45, at the plan exit 15:15), one lot
+    above 1R, still open after the close, showed verdict HOLD / WITHIN_RULES. Advisory only (D-006): the action stays."""
+    tracker, upstream, _ = setup
+    upstream.budget = {"one_r": 3000.0, "daily_limit_r": 3, "equity": 150000.0}
+    entry = datetime(2026, 10, 5, 15, 15, tzinfo=IST)
+    scenario(upstream, [kite_row(700, 51.0, 52.0)], [fill("BUY", 700, 51.0, entry, "late")])
+    run(sync(upstream, tracker, entry + timedelta(minutes=1)))
+    after_close = datetime(2026, 10, 5, 16, 30, tzinfo=IST)
+    item = tracker.positions(after_close)["items"][0]
+    v = item["verdict"]
+    assert v["action"] == "HOLD" and v["reason"] == "RULES_BROKEN_ADVISORY"
+    assert [r["rule"] for r in v["rules_broken"]] == ["late_entry", "above_1r", "carried_overnight_nrml"]
+    assert v["rules_broken"][0]["text"] == "entry 15:15 after the last entry time 14:45, at or after the plan exit 15:15"
+    assert "= 2.10 R" in v["rules_broken"][1]["text"]                  # 700 x (51 - 42) = 6,300 / 3,000
+    assert v["rules_basis"].startswith("ADVISORY")
+    # the same price after the close is "market closed · last price at close", never STALE
+    quote = tracker.positions(after_close)["quote"]
+    assert quote["state"] == "MARKET_CLOSED" and quote["label"] == "market closed · last price at close"
+    assert tracker.positions(entry + timedelta(minutes=10))["quote"]["state"] == "STALE"   # in session, 9 min old
+
+
+def test_clean_entry_stays_within_rules_and_trade_count_rule_is_checked():
+    from trade_tracker.personal_trades import advisory_rules
+    limits = {"last_entry": "14:45", "plan_exit": "15:15", "trades_per_day": 5, "guardrails_enabled": False}
+    clean = {"opened_at": "2026-10-05T04:30:00+00:00", "opened_at_basis": "FIRST_FILL", "product": "MIS"}
+    assert advisory_rules(clean, {"flag": None}, limits, entries_today=5, after_close=False) == []
+    over = advisory_rules(clean, {"flag": None}, limits, entries_today=32, after_close=False)
+    assert [r["rule"] for r in over] == ["trades_today_over_limit"]
+    assert over[0]["text"] == "32 entries today, limit 5 (guardrail cards are off; shown as information)"

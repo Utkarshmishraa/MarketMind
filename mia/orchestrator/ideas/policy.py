@@ -10,6 +10,13 @@ from orchestrator.ideas.lifecycle import Idea
 
 
 STAGED_FAMILIES = {"STAGED_BREAKOUT", "STAGED_BREAKDOWN"}
+
+
+def fno_count_limits(params: dict) -> bool:
+    """User decision 8 Oct 2026 (config/ideas.yaml notifications.fno_count_limits: false): F&O ideas have NO count limit
+    (session cap, 15-minute window, one per sector, options per session); every gate still decides and duplicate
+    options are still de-duplicated. A missing key keeps the old limits (the rollback path)."""
+    return bool(params["notifications"].get("fno_count_limits", True))
 # Lifecycle updates of a notified idea (targets, STOP_TRAILED stop moves, exits) are never budgeted on their own:
 # they reach the inbox exactly when the idea's entry did, so a user is never told a stop for a trade they were not
 # told about, and never left without the stop move for one they were.
@@ -28,6 +35,7 @@ def apply_staged_budget(ideas: list[Idea], params: dict, sectors: dict[str, str]
     """
     from orchestrator.ideas.series import IST
     budget = params["notifications"]
+    limits = fno_count_limits(params)
     caps = {"WATCHLIST": budget["staged_watchlists_per_session"], "IDEA": budget["staged_ideas_per_session"]}
     if "staged_approaching_per_session" in budget:
         caps["APPROACHING"] = budget["staged_approaching_per_session"]
@@ -50,6 +58,8 @@ def apply_staged_budget(ideas: list[Idea], params: dict, sectors: dict[str, str]
         session = local.date()
         sector = (sectors or {}).get(idea.symbol, idea.symbol)
         window = (session, event.type, local.hour, local.minute // 15)
+        if not limits and idea.kind == "OPTION":
+            continue   # user 8 Oct 2026: no count limit for F&O; gates (save_ideas / monitor) still decide
         allowed = idea.symbol == "NIFTY" or (used[(session, event.type)] < caps[event.type] and window not in windows
                                              and (session, event.type, sector) not in sectors_used)
         if allowed:
@@ -57,9 +67,16 @@ def apply_staged_budget(ideas: list[Idea], params: dict, sectors: dict[str, str]
             windows.add(window)
             sectors_used.add((session, event.type, sector))
             continue
+        # why (read-only visibility, 8 Oct): the first rule that refused it; the decision itself is unchanged
+        reason = ("session_budget" if used[(session, event.type)] >= caps[event.type] else
+                  "window" if window in windows else "sector")
+        idea.silent_reasons[event.event_id] = {"reason": reason, "cap": caps[event.type]}
         idea.silent_events.add(event.event_id)
         if event.type == "IDEA":
-            idea.silent_events.update(e.event_id for e in idea.events if e.at >= event.at)
+            for later in idea.events:
+                if later.at >= event.at:
+                    idea.silent_events.add(later.event_id)
+                    idea.silent_reasons.setdefault(later.event_id, {"reason": "follows_silenced_idea", "cap": None})
 
 
 def silence_duplicate_options(ideas: list[Idea], held_ideas: set[str] | None = None) -> None:
@@ -73,12 +90,15 @@ def silence_duplicate_options(ideas: list[Idea], held_ideas: set[str] | None = N
         owner = (held_first if held_ideas and idea.idea_id in held_ideas else first).setdefault(key, idea)
         if owner is not idea and owner.family != idea.family:
             idea.silent_events.update(e.event_id for e in idea.events)
+            for e in idea.events:
+                idea.silent_reasons.setdefault(e.event_id, {"reason": "duplicate_option", "cap": None})
 
 
 def apply_notification_budget(ideas: list[Idea], params: dict, held_ideas: set[str] | None = None) -> None:
     """``held_ideas`` (T-225 enforce only): ideas the backtest gate holds take no slot; they are routed (as
     HELD_BACKTEST) when they qualify. None / empty = exactly as before."""
     budget = params["notifications"]
+    limits = fno_count_limits(params)
     sessions: dict = defaultdict(list)
     for idea in ideas:
         sessions[idea.opened_session].append(idea)
@@ -86,13 +106,19 @@ def apply_notification_budget(ideas: list[Idea], params: dict, held_ideas: set[s
         used: Counter = Counter()
         for idea in sorted(items, key=lambda i: (i.entry_at, -(i.score or 0), i.symbol)):
             if idea.kind == "OPTION":
-                key, cap, qualifies = "OPTION", budget["options_per_session"], True
+                key, cap, qualifies = "OPTION", (budget["options_per_session"] if limits else float("inf")), True
             else:
                 key, cap = idea.side, budget["equity_per_side_per_session"]
                 qualifies = (idea.score or 0) >= budget["min_equity_score"]
             if held_ideas and idea.idea_id in held_ideas:
                 idea.notify = qualifies
+                if not qualifies:
+                    idea.silent_reasons["*"] = {"reason": "min_score", "cap": None}
                 continue
             idea.notify = qualifies and used[key] < cap
             if idea.notify:
                 used[key] += 1
+                idea.silent_reasons.pop("*", None)
+            else:   # why (read-only visibility); the decision itself is unchanged
+                idea.silent_reasons["*"] = ({"reason": "session_budget", "cap": cap} if qualifies
+                                            else {"reason": "min_score", "cap": None})

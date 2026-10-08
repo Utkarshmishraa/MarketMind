@@ -70,6 +70,18 @@ CREATE TABLE IF NOT EXISTS idea_quarantine (
   idea_id TEXT PRIMARY KEY, provenance TEXT NOT NULL, reason TEXT NOT NULL, marked_at TEXT NOT NULL);
 CREATE TABLE IF NOT EXISTS provenance_migrations (name TEXT PRIMARY KEY, applied_at TEXT NOT NULL, rows INTEGER NOT NULL);
 """
+# 8 Oct 2026 (F&O notifications "missing"): one row per new ENTRY event a pass stored, saying whether it reached the
+# inbox and, if not, which notification rule kept it out (policy.py). Read-only visibility for the desk; it never
+# changes routing. Rows exist from the first pass after this table was added.
+_NOTIFY_LOG_SCHEMA = """
+CREATE TABLE IF NOT EXISTS idea_notify_log (
+  event_id TEXT PRIMARY KEY, idea_id TEXT NOT NULL, mode TEXT NOT NULL, session TEXT NOT NULL, type TEXT NOT NULL,
+  segment TEXT NOT NULL, family TEXT, at TEXT NOT NULL, shown INTEGER NOT NULL, reason TEXT, cap INTEGER);
+CREATE INDEX IF NOT EXISTS idea_notify_log_session ON idea_notify_log(mode, session);
+CREATE TABLE IF NOT EXISTS contract_checks (
+  tradingsymbol TEXT NOT NULL, instrument_token INTEGER NOT NULL, session TEXT NOT NULL, reason TEXT NOT NULL,
+  checked_at TEXT NOT NULL, PRIMARY KEY (tradingsymbol, instrument_token, session));
+"""
 # Event-detail keys dropped from non-first events in the compact list view (the full record stays one call away).
 _COMPACT_DROP = {"backtest_gate", "backtest_hold", "evidence", "reasons"}
 _log = logging.getLogger(__name__)   # routed to the central Operations collector by market_observability
@@ -106,7 +118,8 @@ def rekey_idea(idea: Idea, new_id: str) -> Idea:
         events.append(fresh)
     return replace(idea, idea_id=new_id, events=events,
                    silent_events={mapping.get(e, e) for e in idea.silent_events},
-                   annotations={mapping.get(k, k): v for k, v in idea.annotations.items()})
+                   annotations={mapping.get(k, k): v for k, v in idea.annotations.items()},
+                   silent_reasons={mapping.get(k, k): v for k, v in idea.silent_reasons.items()})
 
 
 def _json(value) -> str:
@@ -186,10 +199,14 @@ class IdeaStore:
                     conn.execute(f"ALTER TABLE idea_events ADD COLUMN {name} TEXT")
             conn.executescript(_EVIDENCE_SCHEMA)
             conn.executescript(_QUARANTINE_SCHEMA)
+            conn.executescript(_NOTIFY_LOG_SCHEMA)
             self._void_premature_expiries(conn)
             self._annotate_double_lifecycles(conn)
             if self.mode == "LIVE":
                 self._quarantine_replayed(conn)
+        if self.mode == "LIVE":   # 8 Oct 2026: keep the last VALID contract check (contract_validity.set_memory)
+            from orchestrator import contract_validity
+            contract_validity.set_memory(self)
         if self.mode == "LIVE":   # T-229 migration 2 (D4): the pre-today pending backlog lapses by the sweep's rule
             from orchestrator.ideas.monitor import MonitoringConfigError, migrate_backlog
             try:
@@ -521,6 +538,9 @@ class IdeaStore:
                              "bar_time": event.at.isoformat(), "detected_at": now,
                              "seconds": round((detected - event.at).total_seconds(), 1)})
                     if not idea.notify or event.event_id in idea.silent_events:
+                        why = idea.silent_reasons.get(event.event_id) or (
+                            idea.silent_reasons.get("*") if not idea.notify else None) or {"reason": "unknown"}
+                        self._log_notify(conn, idea, event, why)
                         continue
                     if event.type in ENTRY_TYPES and "stop" in event.detail and levels_issue(
                             idea.side, event.price, event.detail.get("stop"), event.detail.get("targets")):
@@ -528,7 +548,9 @@ class IdeaStore:
                         _log.warning("idea_levels_invalid idea_id=%s event=%s issue=%s", idea.idea_id, event.type,
                                      levels_issue(idea.side, event.price, event.detail.get("stop"),
                                                   event.detail.get("targets")))
+                        self._log_notify(conn, idea, event, {"reason": "levels_invalid"})
                         continue
+                    self._log_notify(conn, idea, event, None)
                     if not test and hold is None:
                         triggered.append((idea_payload(idea), event))
                     category = ("WATCHLIST" if event.type == "WATCHLIST" else
@@ -556,6 +578,65 @@ class IdeaStore:
                 aiad_validation.submit_idea(self, payload, event)
         return created
 
+    def _log_notify(self, conn: sqlite3.Connection, idea: Idea, event, why: dict | None) -> None:
+        """Record whether a new ENTRY event reached the inbox (``why`` None) or which rule kept it out. Evidence only."""
+        if event.type not in ENTRY_TYPES:
+            return
+        try:
+            conn.execute("INSERT OR IGNORE INTO idea_notify_log (event_id, idea_id, mode, session, type, segment, family,"
+                         " at, shown, reason, cap) VALUES (?,?,?,?,?,?,?,?,?,?,?)",
+                         (event.event_id, idea.idea_id, self.mode, event.at.astimezone(IST).date().isoformat(),
+                          event.type, "FNO" if idea.kind == "OPTION" else "STOCK", idea.family,
+                          event.at.astimezone(IST).isoformat(), 0 if why else 1,
+                          (why or {}).get("reason"), (why or {}).get("cap")))
+        except sqlite3.Error:   # visibility aid only: never blocks saving an idea or routing its alert
+            _log.warning("idea_notify_log_failed event_id=%s", event.event_id, exc_info=True)
+
+    _CONTRACT_WRITE_GAP_S = 300   # a VALID check is re-recorded at most every 5 minutes per contract
+
+    def remember_valid_contract(self, symbol: str, token: int, session: date, reason: str) -> None:
+        key, now = (symbol, int(token), session.isoformat()), datetime.now(timezone.utc)
+        seen = self.__dict__.setdefault("_contract_written", {})
+        if key in seen and (now - seen[key]).total_seconds() < self._CONTRACT_WRITE_GAP_S:
+            return
+        with self.connect() as conn:
+            conn.execute("INSERT OR REPLACE INTO contract_checks VALUES (?,?,?,?,?)", (*key, reason, now.isoformat()))
+        seen[key] = now
+
+    def last_valid_contract(self, symbol: str, token: int, session: date) -> dict | None:
+        with self.connect() as conn:
+            row = conn.execute("SELECT reason, checked_at FROM contract_checks WHERE tradingsymbol=? AND instrument_token=?"
+                               " AND session=?", (symbol, int(token), session.isoformat())).fetchone()
+        if row is None:
+            return None
+        at = datetime.fromisoformat(row["checked_at"])
+        return {"reason": row["reason"], "at": row["checked_at"], "at_hhmm": at.astimezone(IST).strftime("%H:%M")}
+
+    def notify_summary(self, session: date) -> dict:
+        """Today's entry ideas shown vs kept out of the inbox, by rule and segment (GET /monitor ``silenced``).
+        Read-only; counts start with the first pass after idea_notify_log existed."""
+        day = session.isoformat()
+        with self.connect() as conn:
+            rows = conn.execute("SELECT segment, shown, reason, cap, at FROM idea_notify_log WHERE mode=? AND session=?"
+                                " ORDER BY at", (self.mode, day)).fetchall()
+        out = {"session": day, "total": 0, "shown": 0, "by_reason": {}, "by_segment": {}}
+        for row in rows:
+            seg = out["by_segment"].setdefault(row["segment"], {"shown": 0, "silenced": 0, "by_reason": {},
+                                                               "budget_cap": None, "budget_full_at": None})
+            if row["shown"]:
+                out["shown"] += 1
+                seg["shown"] += 1
+                continue
+            reason = row["reason"] or "unknown"
+            out["total"] += 1
+            seg["silenced"] += 1
+            out["by_reason"][reason] = out["by_reason"].get(reason, 0) + 1
+            seg["by_reason"][reason] = seg["by_reason"].get(reason, 0) + 1
+            if reason == "session_budget":
+                seg["budget_cap"] = row["cap"] if row["cap"] is not None else seg["budget_cap"]
+                seg["budget_full_at"] = seg["budget_full_at"] or row["at"]   # first event refused for the budget
+        return out
+
     def _successor(self, conn: sqlite3.Connection, idea: Idea) -> tuple[Idea, dict | None]:
         """``idea`` re-keyed past every withdrawn id in its chain, with the stored state of the id it lands on."""
         prior = None
@@ -573,7 +654,7 @@ class IdeaStore:
         if row is None or row["status"] in IDEA_TERMINAL_STATUS:
             return False
         test = self.mode == "REPLAY"
-        stamp = at.isoformat()
+        stamp = at.astimezone(IST).isoformat()   # 8 Oct: IST (+05:30) like every other event, never UTC (history read 07:21 for 12:51)
         payload = json.loads(row["payload_json"])
         payload["status"] = WITHDRAWN
         conn.execute("UPDATE ideas SET status=?, updated_at=?, payload_json=? WHERE idea_id=?",

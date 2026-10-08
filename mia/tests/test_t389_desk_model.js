@@ -212,7 +212,7 @@ test('discipline facts are plain text from existing data only', () => {
   const desk = M.buildDesk(s, {now: NOW});
   const facts = M.disciplineFacts(desk.byKey.get('pos:25100'), s, NOW);
   assert.ok(facts.some(t => /stop moved to 100\.00/.test(t)));
-  assert.ok(facts.some(t => /trade 4 today/.test(t)));
+  assert.ok(facts.some(t => /4 entries today/.test(t)));   // 8 Oct wording: entries against the advisory limit
   assert.ok(facts.some(t => /last loss closed 7 min ago/.test(t)));
   const m = monitor(); m.active[0].tradingsymbol = 'NIFTY26O1325100PE';
   const s2 = src({monitor: m});
@@ -229,4 +229,133 @@ test('T-389.3: ideas-view.js uses the shared formatters (one implementation) and
   assert.equal(F.signedMoney(-693.4), '−₹693'); assert.equal(F.price(182.4), '182.40'); assert.equal(F.kiteExpiry('2026-10-13'), '13th Oct');
   assert.equal(F.queueKind({payload: {event_type: 'TARGET_1_HIT'}}), 'lifecycle'); assert.equal(F.queueKind({category: 'INDEX_PLAN', payload: {}}), 'watch');
   assert.equal(F.gateVerdict({verdict: 'PASS', checks: [{status: 'PASS'}, {status: 'UNAVAILABLE'}]}).text, 'UNAVAILABLE');
+});
+
+// ── 8 Oct 2026 (live: "F&O notifications were missing completely"; desk v2 less clear than v1). SIMULATED payloads ──
+test('8 Oct: INFO alerts are counted (never silent AND invisible) with a line for the desk', () => {
+  const info = (id, min, type) => ({event_id: id, event_at: iso(min), event_type: type, tier: 'info', category: 'OPTION_IDEA', symbol: 'NIFTY', tradingsymbol: 'X'});
+  const d = M.buildDesk(src({monitor: monitor({alerts: [...monitor().alerts, info('i1', 3, 'IDEA_WITHDRAWN'), info('i2', 30, 'IDEA_EXPIRED'), info('i3', 40, 'IDEA_EXPIRED')]})}), {now: NOW});
+  assert.equal(d.infoAlerts.events, 3);
+  assert.match(M.infoAlertLine(d), /^3 info alerts today \(no sound, no banner/);
+  assert.equal(M.infoAlertLine(M.buildDesk(src(), {now: NOW})), '');
+});
+test('8 Oct: the F&O line says alerted / failed a gate / duplicates (no count limit), with a why', () => {
+  const silenced = {session: '2026-10-13', total: 3, shown: 6, by_reason: {duplicate_option: 3}, by_segment: {
+    FNO: {shown: 6, silenced: 3, by_reason: {duplicate_option: 3}, budget_cap: null, budget_full_at: null}}};
+  const queue = {blocked: [{segment: 'FNO'}], held: [{segment: 'FNO'}, {segment: 'STOCK'}]};
+  const [line] = M.silencedLine(silenced, 'FNO', queue);
+  assert.equal(line.text, 'F&O today: 4 alerted, 2 failed a gate (kept for review), 3 duplicates');
+  assert.match(line.why, /no count limit/); assert.match(line.why, /only you can change it, in Settings/);
+  // the old limits switched back on: the line names the rule and when the cap was first reached (IST)
+  const limited = {by_segment: {FNO: {shown: 4, silenced: 140, by_reason: {session_budget: 120, window: 15, sector: 5}, budget_cap: 4, budget_full_at: '2026-10-13T10:15:00+05:30'}}};
+  const [old] = M.silencedLine(limited, 'ALL', {});
+  assert.match(old.text, /^F&O today: 4 alerted, 0 failed a gate \(kept for review\), 0 duplicates · 140 held back \(120 over the session count limit of 4 \(from 10:15\); 15 one per 15-min window; 5 one per sector\)$/);
+  assert.match(old.why, /count limits are ON/);
+  assert.equal(M.silencedLine(null), null);
+  assert.equal(M.silencedLine({by_segment: {}}, 'ALL'), null);
+});
+test('8 Oct: the desk title composes with the alerts-fx "(!)" flash instead of overwriting it', () => {
+  let base = null;
+  const flashing = {titleFlashing: () => true, setBaseTitle: t => { base = t; return true; }};
+  assert.deepEqual(M.composeTitle(2, flashing), {title: '(2) Orchestrator desk', write: false});
+  assert.equal(base, '(2) Orchestrator desk');   // restored by alerts-fx when the flash ends
+  assert.deepEqual(M.composeTitle(0, {titleFlashing: () => false, setBaseTitle: () => false}), {title: 'Orchestrator desk', write: true});
+  assert.deepEqual(M.composeTitle(1, undefined), {title: '(1) Orchestrator desk', write: true});
+  const fxSrc = fs.readFileSync(path.join(dash, 'alerts-fx.js'), 'utf8'), v2 = fs.readFileSync(path.join(dash, 'desk-v2.js'), 'utf8');
+  assert.match(fxSrc, /titleFlashing: \(\) => savedTitle !== null/);
+  assert.doesNotMatch(v2, /document\.title = crit \?/);   // the old unconditional overwrite is gone
+  assert.match(v2, /M\.composeTitle\(/);
+});
+test('8 Oct: desk v2 shows the sound controls and the URGENT / entry-alarm banners (moved, never duplicated)', () => {
+  const node = id => ({id, parentNode: null});
+  const host = name => ({name, appendChild(n) { if (n.parentNode && n.parentNode.kids) n.parentNode.kids.delete(n); n.parentNode = this; this.kids.add(n); }, kids: new Set()});
+  const app = host('app');
+  const nodes = {'fx-ctl': node('fx-ctl'), 'button.sound-btn': node('speaker'), 'fx-banner': node('fx-banner'), 'aside.trade-alarm': node('alarm')};
+  Object.values(nodes).forEach(n => app.appendChild(n));
+  const doc = {getElementById: id => nodes[id] || null, querySelector: q => nodes[q] || null};
+  const hosts = {controls: host('strip'), banners: host('banners')};
+  assert.equal(M.adoptAlertControls(doc, hosts), 4);
+  assert.deepEqual([...hosts.controls.kids].map(n => n.id), ['fx-ctl', 'speaker']);
+  assert.deepEqual([...hosts.banners.kids].map(n => n.id), ['fx-banner', 'alarm']);
+  assert.equal(app.kids.size, 0);                         // moved, not copied
+  assert.equal(M.adoptAlertControls(doc, hosts), 0);      // idempotent (runs on every render)
+  assert.equal(M.adoptAlertControls({getElementById: () => null, querySelector: () => null}, hosts), 0);   // alerts-fx not loaded yet
+  const v2 = fs.readFileSync(path.join(dash, 'desk-v2.js'), 'utf8');
+  assert.match(v2, /M\.adoptAlertControls\(document, \{controls: fxSlot, banners: fxBanners\}\)/);
+  assert.match(v2, /soundBar\.append\([^;]*fxSlot\)/);
+  assert.match(v2, /root\.append\(strip, soundBar, fxBanners, banners/);
+  assert.doesNotMatch(v2, /if \(fx\) settings\.appendChild\(fx\)/);   // the ? menu no longer swallows the sound controls
+});
+test('8 Oct (live, PETRONET CONVERTED): a lifecycle update says what changed, in kind-correct words, with the notification text', () => {
+  const message = 'Important update — PETRONET\nWe are converting this Flash Trade (SIMULATED fixture text) to Short Term (POSITIONAL 1-3 months).\nUpdated target ₹302.75\nUpdated stop loss ₹278.25';
+  const item = {event_id: 'fb0669b05b9c9be2', category: 'STOCK_IDEA', segment: 'STOCK', status: 'LAPSED', decision_note: 'lapsed: end of session', title: 'CONVERTED · PETRONET',
+    event_at: iso(30), decided_at: iso(5), message, symbol: 'PETRONET',
+    payload: {event_type: 'CONVERTED', kind: 'EQUITY', side: 'BUY', price: 288.8, contract: null, symbol: 'PETRONET', idea_id: 'idea-petronet',
+      detail: {reason: 'FLASH_STOP_BREACHED', flash_stop: 288.8, flash_leg_return_pct: -3.15, new_stop: 278.25, new_target: 302.75, ema50: 286.11, trend_level: 278.25}}};
+  const s = src({history: [item]});
+  const d = M.buildDesk(s, {now: NOW});
+  const row = d.byKey.get('hist:fb0669b05b9c9be2');
+  assert.ok(row, 'the update is a Done-today row');
+  const steps = M.caseSteps(row, s, {now: NOW});
+  assert.deepEqual(steps.map(x => x.n), [1, 2, 3, 4, 5, 6, 7]);
+  const st2 = steps[1], text = st2.lines.map(l => `${l.k}: ${l.v}`).join('\n');
+  assert.doesNotMatch(text, /premium|Entry condition/);                 // equity, and 288.80 is the breached flash stop, not an entry
+  assert.match(text, /Flash leg: flash stop 288\.80 breached · flash leg -3\.15 %/);
+  assert.match(text, /SL: 288\.80 → 278\.25 \(trend level\)/);
+  assert.match(text, /Target: → 302\.75/);
+  assert.match(text, /Reason: flash stop breached/);
+  assert.match(text, /Horizon: SHORT TERM \(POSITIONAL 1-3 months\)/);
+  assert.doesNotMatch(text, /INTRADAY/);
+  assert.equal(st2.message, message);                                   // the disclosure shows the stored text
+  assert.match(steps[2].notes[0], /^Update to an earlier idea: evidence and size are on the original idea/);
+  assert.match(steps[3].notes[0], /^Update to an earlier idea/);
+  assert.equal(steps[4].notes[0], 'lapsed: end of session');            // no "lapsed: lapsed:"
+  assert.equal(M.decisionNote({status: 'REJECTED', decision_note: 'too late'}), 'rejected: too late');
+  // with the idea resolvable, step 2 offers the link to it
+  const s2 = src({history: [item], ideas: [{idea_id: 'idea-petronet', symbol: 'PETRONET', horizon: 'FLASH', entry: 298.2, stop: 288.8}]});
+  const row2 = M.buildDesk(s2, {now: NOW}).byKey.get('hist:fb0669b05b9c9be2');
+  assert.deepEqual(M.caseSteps(row2, s2, {now: NOW})[1].actions.map(a => [a.id, a.ideaId]), [['open-idea', 'idea-petronet']]);
+  assert.match(fs.readFileSync(path.join(dash, 'desk-v2.js'), 'utf8'), /act\.id === 'open-idea'/);
+});
+test('8 Oct (live, NRML leg NIFTY26O1322200CE carried after the close): product, held size vs 1R, advisory facts, closed-market wording, leg events', () => {
+  const T = hm => `2026-10-13T${hm}:00+05:30`, now = Date.parse(T('16:44'));
+  const leg = pos('22200', 0, {key: 'p-22200', position_id: 'p-22200', name: 'NIFTY 13th w OCT 22200 CE', tradingsymbol: 'NIFTY26O1322200CE', product: 'NRML', side: 'BUY',
+    quantity: 65, lots: 1, lot_size: 65, avg_price: 167.55, ltp: 160.05, pnl: -487.5, stop: 17.08, current_stop: 17.08, targets: [200], opened_at: T('15:15'), leg_no: 2,
+    quote_age_seconds: 5400, quote_stale: true,
+    sizing: {budget: 6000, one_lot_risk: 9780, risk_at_stop: 9780, lots_that_fit: 0, flag: 'SKIP_SIZE', text: 'skip: one lot is above 1R'},
+    verdict: {action: 'HOLD', broken: [{code: 'late_entry', text: 'entered after the last entry time'}]},
+    alerts: [{type: 'PERSONAL_OPENED', at: T('15:15'), price: 167.55}, {type: 'PERSONAL_CLOSED', at: T('14:45'), price: 171.2}]});
+  const s = src({monitor: monitor({active: [leg], alerts: [], closed_today: {count: 31, day: {realised: 0, unrealised: -487.5, basis: 'FILLS_FIFO_V1', entries_today: 32}, items: []}}),
+    session: session({mode: 'CLOSED', label: 'Closed', closes_in_seconds: null}), limits: {max_trades_per_day: 5, last_entry_time: '14:45'}});
+  const d = M.buildDesk(s, {now});
+  const row = d.byKey.get('pos:p-22200');
+  assert.equal(row.product, 'NRML · carries overnight');                  // opened today, still open after the close
+  assert.equal(row.stale, false); assert.equal(row.marketClosed, true);
+  assert.match(row.sub, /LTP 160\.05 · market closed$/); assert.doesNotMatch(row.sub, /STALE/);
+  const steps = M.caseSteps(row, s, {now});
+  const risk = steps.find(x => x.id === 'risk').notes.join('\n');
+  assert.match(risk, /Entry size: 1 lot = 1\.63 R, above your 1R; lots that fit 0/);
+  assert.doesNotMatch(risk, /not shown on an open trade/);
+  assert.match(risk, /32 entries today \(from your fills\) · your advisory limit 5 \(over; advisory, nothing is blocked\)/);
+  assert.match(risk, /entered 15:15, after the last entry time 14:45 \(advisory\)/);
+  assert.match(risk, /NRML · carried overnight/);
+  assert.match(risk, /entered after the last entry time \(advisory rule\)/);
+  assert.doesNotMatch(risk, /advice/i);
+  const trade = steps.find(x => x.id === 'trade');
+  assert.ok(trade.notes.includes('Market closed · last price 160.05 at the close; alerts resume at the next open.'));
+  assert.doesNotMatch(trade.notes.join(' '), /alerts paused/);
+  const ev = M.legEvents(leg);
+  assert.deepEqual(ev.map(e => e.text), ['personal opened at 167.55 · leg 2', 'personal closed at 171.20 · earlier leg (leg 1)']);   // newest first, the leg named
+  assert.equal(M.productTag({product: 'MIS'}, now), 'MIS · INTRADAY');
+  assert.equal(M.productTag({}, now), null);
+  const v2 = fs.readFileSync(path.join(dash, 'desk-v2.js'), 'utf8');
+  assert.match(v2, /tag\(row\.product/); assert.match(v2, /M\.legEvents\(row\.src\)/);
+});
+test('8 Oct: v1 paper ideas: "Current stop (trailed)" with the stop at entry beside it, newest first', () => {
+  assert.deepEqual(F.paperStop({stop: 105, initial_stop: 80, stop_trailed: true}), {label: 'Current stop (trailed)', value: 105, sub: 'stop at entry 80.00'});
+  assert.deepEqual(F.paperStop({stop: 80, events: [{detail: {stop: 80}}]}), {label: 'Current stop', value: 80, sub: 'stop at entry 80.00'});
+  const ideas = [{idea_id: 'a', entry_at: '2026-10-13T09:50:00+05:30'}, {idea_id: 'b', entry_at: '2026-10-13T11:05:00+05:30'}, {idea_id: 'c', entry_at: '2026-10-13T10:20:00+05:30'}];
+  assert.deepEqual(ideas.slice().sort(F.newestEntryFirst).map(i => i.idea_id), ['b', 'c', 'a']);
+  const view = fs.readFileSync(path.join(dash, 'ideas-view.js'), 'utf8');
+  assert.match(view, /sort\(newestEntryFirst\)/); assert.match(view, /paperStop\(idea\)/); assert.doesNotMatch(view, /fixed order by trigger time/);
 });

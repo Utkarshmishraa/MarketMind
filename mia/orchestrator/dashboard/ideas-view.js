@@ -24,7 +24,7 @@
   };
   // T-389.3: the shared formatting helpers live in desk-format.js (loaded first), so the old and the new desk say the same.
   const {num, money, price, signedMoney, ist, hhmm, words, istDay, todayIst, stamp, tsOf, kiteName, kiteExpiry, queueKind, itemTimeIso,
-    lotOf, initialStopText, levelsIssueText, gateValue, BT_LAYER, btMonth, btStats, approveBlockReason, pctText, lotsText, ageText, leftText,
+    lotOf, initialStopText, paperStop, newestEntryFirst, levelsIssueText, gateValue, BT_LAYER, btMonth, btStats, approveBlockReason, pctText, lotsText, ageText, leftText,
     kiteSymbolText, COPY_LABEL, COPY_MS, copyPlainText} = window.MIA_FMT;
   // User 5 Oct: names as Zerodha Kite shows them, and the exact Kite tradingsymbol one click from the clipboard.
   // T-386 follow-up: the symbol is normalised first (kiteSymbolText: no "NFO:" prefix, no hidden, formatting or
@@ -763,6 +763,8 @@
     } else if (idea.contract_state === 'UNVERIFIED') {
       chips.appendChild(Object.assign(el('span', 'idea-chip is-unverified', 'contract not verified'),
         {title: idea.contract_reason || 'Instrument list unavailable (no Kite session)'}));
+    } else if (/^verified \d{2}:\d{2}/.test(String(idea.contract_reason || ''))) {   // 8 Oct: the last successful check, with its time
+      chips.appendChild(Object.assign(el('span', 'idea-chip', `contract ${String(idea.contract_reason).slice(0, 18).replace(/ IST.*/, '')}`), {title: idea.contract_reason}));
     }
     const ap = idea.approval || {};
     if (ap.link_state) chips.appendChild(el('span', 'idea-chip', `approved · ${words(ap.link_state).toLowerCase()}`));
@@ -776,11 +778,12 @@
     if (levelsIssueText(idea)) chips.appendChild(Object.assign(el('span', 'idea-chip is-invalid', levelsIssueText(idea)), {title: 'The levels stored for this idea are not coherent (stop below entry below Target 1 for a buy). It is never approvable.'}));
     chips.appendChild(el('span', 'idea-when', `Triggered ${ist(idea.entry_at)}`));
     const kpis = el('div', 'idea-kpis');
-    for (const [name, value] of [['Entry', money(idea.entry)], ['Current stop', money(idea.stop)],
+    const ps = paperStop(idea);   // 8 Oct 2026: "Current stop (trailed)" + the stop at entry beside it
+    for (const [name, value, sub] of [['Entry', money(idea.entry)], [ps.label, money(idea.stop), ps.sub],
       ['Targets', (idea.targets || []).map(money).join(' / ') || '—'], ['Rank points (uncalibrated, not a probability)', idea.score != null ? String(idea.score) : '—']]) {
       const cell = el('div', 'idea-kpi');
       cell.append(el('span', 'idea-kpi-label', name), el('span', 'idea-kpi-value', value));
-      if (name === 'Current stop' && initialStopText(idea)) cell.appendChild(el('span', 'idea-kpi-sub', initialStopText(idea)));
+      if (sub) cell.appendChild(el('span', 'idea-kpi-sub', sub));
       kpis.appendChild(cell);
     }
     summary.append(head, chips, kpis, el('div', 'idea-expand', 'Evidence, lifecycle & charts ›'));
@@ -960,8 +963,8 @@
     const source = lastIdeas.filter(i => ideaSegment(i) === segment && visible(i));
     const all = source.filter(triggered);
     const trig = trackedBox.checked ? all : all.filter(notified);
-    const byEntry = (a, b) => (Date.parse(a.entry_at) || 0) - (Date.parse(b.entry_at) || 0) || String(a.idea_id).localeCompare(String(b.idea_id));
-    return {source, all, live: trig.filter(i => i.status === 'ACTIVE').sort(byEntry), history: trig.filter(i => i.status !== 'ACTIVE').sort(byEntry)};
+    // 8 Oct 2026: newest first (immutable trigger time), as every other list on the desk
+    return {source, all, live: trig.filter(i => i.status === 'ACTIVE').sort(newestEntryFirst), history: trig.filter(i => i.status !== 'ACTIVE').sort(newestEntryFirst)};
   }
   function renderIdeas(reloadCharts) {
     const {source, all, live, history} = ideaLists();
@@ -969,7 +972,7 @@
     pendingSummary.textContent = pendingStrip.querySelector('h3')?.textContent || 'Watchlist & pending setups';
     setText(trackedLabel.lastChild, ` Untracked (${all.filter(i => !notified(i)).length})`);
     setText(ideasSummary, `MIA ideas (paper) · ${live.length} open · ${history.length} in history — MIA's recorded rule ideas, not your trades`);
-    setText(liveHead, `Triggered (paper) · ${live.length} · fixed order by trigger time`);
+    setText(liveHead, `Triggered (paper) · ${live.length} · newest first by trigger time`);
     setText(historyHead, `History (paper) · ${history.length} · closed, target, stop, expired or invalid contract`);
     setText(historyBtn, `History (${history.length})`);
     monitorNote.title = `Recorded ideas, not broker executions. ${segment === 'FNO' ? 'CE and PE are bought options.' : 'Stock sell ideas are separate from options; review existing holdings, not an instruction to open a short.'}`

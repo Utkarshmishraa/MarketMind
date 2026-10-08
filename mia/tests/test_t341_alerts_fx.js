@@ -14,17 +14,17 @@ const effects = (alerts, c = ctx(), more = {}) => fx.plan(fx.classify({now: NOW,
 const one = (alerts, c, more) => effects(alerts, c, more)[0];
 
 test('each event maps to its severity, tone and banner', () => {
-  const table = [['STOP_HIT', 'critical', 'stop', true, 'flash'], ['TRAILING_STOP_HIT', 'critical', 'stop', true, 'flash'], ['LIMIT_LOSS_EXIT', 'critical', 'stop', true, 'flash'],
-    ['STOP_NEAR', 'warn', 'twotone', false, 'flash'], ['EARLY_EXIT_WARNING', 'warn', 'consider', false, 'flash'],
-    ['TARGET_1_HIT', 'good', 'double', true, 'flash'], ['TARGET_2_HIT', 'good', 'double', true, 'flash'],
-    ['DAILY_LIMIT_REACHED', 'critical', 'stop', true, 'flash'], ['DAILY_LIMIT_NEAR', 'critical', 'twotone', true, 'flash']];
+  const table = [['STOP_HIT', 'critical', 'siren', true, 'flash'], ['TRAILING_STOP_HIT', 'critical', 'siren', true, 'flash'], ['LIMIT_LOSS_EXIT', 'critical', 'siren', true, 'flash'],
+    ['STOP_NEAR', 'warn', 'siren', false, 'flash'], ['EARLY_EXIT_WARNING', 'warn', 'siren', false, 'flash'],
+    ['TARGET_1_HIT', 'good', 'coins', true, 'flash'], ['TARGET_2_HIT', 'good', 'coins', true, 'flash'],
+    ['DAILY_LIMIT_REACHED', 'critical', 'siren', true, 'flash'], ['DAILY_LIMIT_NEAR', 'critical', 'siren', true, 'flash']];
   for (const [type, sev, sound, banner, visual] of table) {
     const e = one([alert(type, type.startsWith('DAILY') ? {position_id: null, category: 'RISK'} : {})]);
     assert.ok(e, type);
     assert.deepEqual([e.severity, e.sound, e.banner, e.visual], [sev, sound, banner, visual], type);
   }
   assert.deepEqual(fx.TONES.stop.map(t => t[3]), ['sawtooth', 'sawtooth', 'sawtooth', 'sawtooth']);
-  assert.notDeepEqual(fx.TONES.stop, fx.TONES.double);   // stop and target sound different
+  assert.notDeepEqual(fx.TONES.siren, fx.TONES.coins);   // stop and target sound different
   assert.equal(one([alert('STOP_HIT')]).repeat.every_s, 20);
   assert.equal(one([alert('STOP_HIT')]).repeat.times, 3);
   assert.equal(one([alert('TARGET_1_HIT')]).text, 'NIFTY 24500 CE: T1 reached: time for the exit you planned (take profit or trail)');
@@ -49,10 +49,10 @@ test('an acknowledged event has no effect at all', () => {
 test('stale events never flash or sound; old non-critical ones fade, CRITICAL stays until acknowledged', () => {
   // T-366 (Q-009): a late CRITICAL stop STILL alerts (sound + banner) and is labelled LATE with the delay
   const old = one([alert('STOP_HIT', {event_at: iso(3600)})]);
-  assert.deepEqual([old.visual, old.sound, old.banner], ['flash', 'stop', true]);
+  assert.deepEqual([old.visual, old.sound, old.banner], ['flash', 'siren', true]);
   assert.match(old.text, /LATE: the event is 60 min old/);
   const late11 = one([alert('STOP_HIT', {event_at: iso(660)})]);
-  assert.equal(late11.sound, 'stop'); assert.match(late11.text, /LATE: the event is 11 min old/);
+  assert.equal(late11.sound, 'siren'); assert.match(late11.text, /LATE: the event is 11 min old/);
   assert.doesNotMatch(one([alert('STOP_HIT', {event_at: iso(30)})]).text, /LATE/);
   assert.equal(one([alert('TARGET_1_HIT', {event_at: iso(3600)})]).sound, null);   // only critical events override the age gate
   assert.equal(one([alert('STOP_NEAR', {event_at: iso(7200)})]).visual, 'none');
@@ -74,14 +74,14 @@ test('flood mode: only CRITICAL makes sound, visuals stay but slow down', () => 
   const target = one([alert('TARGET_1_HIT')], c), stop = one([alert('STOP_HIT')], c);
   assert.equal(target.sound, null);
   assert.equal(target.visual, 'flash');
-  assert.equal(stop.sound, 'stop');
+  assert.equal(stop.sound, 'siren');
   const calm = fx.flashTiming(fx.CONFIG, false), slow = fx.flashTiming(fx.CONFIG, true);
   assert.ok(slow.period_ms > calm.period_ms);
   assert.equal(target.period_ms, slow.period_ms);
 });
 test('reduced motion: no flash, static outline + banner, sound unchanged', () => {
   const e = one([alert('STOP_HIT')], ctx({reduced: true}));
-  assert.deepEqual([e.visual, e.banner, e.sound], ['static', true, 'stop']);
+  assert.deepEqual([e.visual, e.banner, e.sound], ['static', true, 'siren']);
 });
 test('mute: visual stays, no sound; audio not unlocked yet: sound is requested but flagged', () => {
   const m = one([alert('STOP_HIT')], ctx({muted: true}));
@@ -118,7 +118,7 @@ test('derived: stop approaching and target approaching from a live row; stale or
   const short = {...row, side: 'SELL', avg_price: 100, ltp: 108.5, stop: 110, current_stop: 110, targets: [88]};
   assert.deepEqual(fx.classify({now: NOW, active: [short]}).map(e => e.event), ['STOP_APPROACHING']);
   const effs = fx.plan(fx.classify({now: NOW, active: [row]}), ctx());
-  assert.deepEqual([effs[0].sound, effs[0].severity], ['twotone', 'warn']);
+  assert.deepEqual([effs[0].sound, effs[0].severity], ['siren', 'warn']);
 });
 test('picks and ideas never make an effect (user 6 Oct: only trades the user has taken)', () => {
   const picks = {mode: 'observe', picks: [{symbol: 'ITC', status: 'NEAR'}, {symbol: 'SBIN', status: 'TRIGGERED'}]};
@@ -208,18 +208,19 @@ test('T-400.10: the new Tracker event types map to the alerts.yaml tiers (critic
   };
   const critical = tier('critical'), action = tier('action');
   const account = {position_id: 'DAY-2026-10-06', tradingsymbol: 'ACCOUNT', name: undefined};
-  for (const type of ['DAILY_BUDGET_USED', 'PLAN_EXIT_REACHED']) {
+  for (const [type, sound] of [['DAILY_BUDGET_USED', 'siren'], ['PLAN_EXIT_REACHED', 'coins']]) {
     assert.ok(critical.includes(type), type);
     const e = one([alert(type, type.startsWith('DAILY') ? account : {})]);
-    assert.deepEqual([e.severity, e.sound, e.banner, e.visual], ['critical', 'stop', true, 'flash'], type);
+    assert.deepEqual([e.severity, e.sound, e.banner, e.visual], ['critical', sound, true, 'flash'], type);
     assert.ok(one([alert(type, type.startsWith('DAILY') ? account : {})], ctx({quiet: true})).sound, `${type} sounds in the quiet window`);
   }
-  for (const type of ['DAILY_BUDGET_LOW', 'PLAN_EXIT_NEAR', 'WATCH_LOST']) {
+  // user 8 Oct 2026: plan exit near = coins (time to book), watch lost = siren; the daily-budget-low note stays silent
+  for (const [type, sound] of [['DAILY_BUDGET_LOW', null], ['PLAN_EXIT_NEAR', 'coins'], ['WATCH_LOST', 'siren']]) {
     assert.ok(action.includes(type), type);
     const e = one([alert(type, type === 'PLAN_EXIT_NEAR' ? {} : account)]);
     assert.ok(e, type);
     assert.equal(e.severity, 'warn', type);
-    assert.equal(e.sound, null, `${type}: ACTION tier makes no sound`);
+    assert.equal(e.sound, sound, type);
   }
   assert.equal(one([alert('WATCH_LOST', account)]).banner, true);   // money at risk with no watcher is visible
   for (const type of ['POSITION_ADDED', 'USER_STOP_MOVED']) {
@@ -229,4 +230,47 @@ test('T-400.10: the new Tracker event types map to the alerts.yaml tiers (critic
   }
   const labels = Object.values(fx.CONFIG.events).map(d => d.label).join(' ');
   assert.doesNotMatch(labels, /1,?500|2,?500/);
+});
+
+// ── user 8 Oct 2026: relevant sounds on the Orchestrator desk (siren / coins / new-idea chime), SIMULATED events ──────
+test('8 Oct: event -> sound mapping (siren for stop-side, coins for book-profit, chime for a new idea)', () => {
+  const sound = (type, extra) => one([alert(type, extra)]).sound;
+  for (const t of ['STOP_HIT', 'TRAILING_STOP_HIT', 'STOP_NEAR', 'EARLY_EXIT_WARNING']) assert.equal(sound(t), 'siren', t);
+  for (const t of ['TARGET_1_HIT', 'TARGET_REACHED', 'TRAIL_MOVED', 'STOP_TRAILED', 'PLAN_EXIT_NEAR', 'PLAN_EXIT_REACHED']) assert.equal(sound(t), 'coins', t);
+  for (const n of ['siren', 'coins', 'chime']) assert.ok(Array.isArray(fx.TONES[n]) && fx.TONES[n].length, n);
+  const sirenLen = Math.max(...fx.TONES.siren.map(([, at, dur]) => at + dur));
+  assert.ok(sirenLen >= 1.2 && sirenLen <= 1.8, `siren lasts about 1.5 s (${sirenLen})`);
+  assert.ok(fx.TONES.siren.every(t => Number.isFinite(t[4])), 'siren rises and falls (glide)');
+  const q = (id, over = {}) => ({event_id: id, status: 'PENDING_APPROVAL', category: 'OPTION_IDEA', payload: {event_type: 'IDEA'}, ...over});
+  const st = {};
+  assert.deepEqual(fx.newIdeaIds([q('a')], st), []);                       // the first payload only primes (a reload never chimes)
+  assert.deepEqual(fx.newIdeaIds([q('a'), q('b'), q('s', {category: 'STOCK_IDEA', payload: {event_type: 'ACTIVATED'}})], st), ['b', 's']);
+  assert.deepEqual(fx.newIdeaIds([q('a'), q('b'), q('s')], st), []);       // once per idea
+  assert.deepEqual(fx.newIdeaIds([q('x', {risk_gate: {verdict: 'BLOCK'}}), q('w', {category: 'WATCHLIST'}), q('t', {payload: {event_type: 'TARGET_1_HIT'}})], st), []);
+});
+test('8 Oct: coalescing plays the highest-priority sound once inside 5 s (siren > coins > chime), never delays a siren', () => {
+  const s = {};
+  assert.equal(fx.coalesce(s, 0, 'chime'), true);
+  assert.equal(fx.coalesce(s, 1000, 'chime'), false);   // same priority inside the window
+  assert.equal(fx.coalesce(s, 1500, 'coins'), true);    // higher: plays at once
+  assert.equal(fx.coalesce(s, 2000, 'chime'), false);
+  assert.equal(fx.coalesce(s, 2500, 'siren'), true);    // a siren is never held back
+  assert.equal(fx.coalesce(s, 3000, 'coins'), false);
+  assert.equal(fx.coalesce(s, 3000 + fx.COALESCE_MS, 'chime'), true);   // window over
+  assert.equal(fx.COALESCE_MS, 5000);
+  assert.ok(fx.SOUND_PRIORITY.siren > fx.SOUND_PRIORITY.coins && fx.SOUND_PRIORITY.coins > fx.SOUND_PRIORITY.chime);
+});
+test('8 Oct: mute is respected (no siren / coins effect sound, no chime); quiet window and flood keep the chime silent', () => {
+  assert.equal(one([alert('STOP_HIT')], ctx({muted: true})).sound, null);
+  assert.equal(one([alert('TARGET_1_HIT')], ctx({muted: true})).sound, null);
+  assert.equal(fx.chimeAllowed(ctx({muted: true})), false);
+  assert.equal(fx.chimeAllowed(ctx({quiet: true})), false);
+  assert.equal(fx.chimeAllowed(ctx({flood: true})), false);
+  assert.equal(fx.chimeAllowed(ctx()), true);
+});
+test('8 Oct: Sound test cycles all three sounds', () => {
+  assert.deepEqual(fx.SOUND_TEST, ['siren', 'coins', 'chime']);
+  const src = fs.readFileSync(path.join(dashboard, 'alerts-fx.js'), 'utf8');
+  assert.match(src, /SOUND_TEST\.forEach\(\(n, i\) => setTimeout\(\(\) => play\(n\)/);
+  assert.match(src, /siren[\s\S]*\|[\s\S]*coins[\s\S]*\|[\s\S]*chime/);   // the mapping table in the code comment
 });

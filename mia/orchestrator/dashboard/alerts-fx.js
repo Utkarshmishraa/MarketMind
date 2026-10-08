@@ -21,25 +21,38 @@
     max_event_age_seconds: 43200, // T-366 (X4a): an event older than this, or from an earlier IST day, never produces a banner or a sound
     transient_hold_seconds: 1800, // non-critical server alerts keep their static highlight this long (CRITICAL / target hit: until acknowledged)
     flash: {period_ms: 800, flood_period_ms: 1600, max_seconds: 5, min_period_ms: 334},   // 334 ms = 2.99 flashes/s ceiling
-    sound: {default_volume: 0.7, noncritical_min_gap_s: 8, noncritical_per_5min: 6, same_key_s: 300},
+    sound: {default_volume: 0.7, noncritical_min_gap_s: 8, noncritical_per_5min: 6, same_key_s: 300, coalesce_ms: 5000},
     poll_seconds: {monitor: 15},
     events: {
-      STOP_HIT:           {severity: 'critical', sound: 'stop',     repeat: {every_s: 20, times: 3}, banner: true,  hold: true,  stopRelated: true, label: 'Stop level reached: your plan says exit'},
-      STOP_APPROACHING:   {severity: 'warn',     sound: 'twotone',  banner: false, hold: false, stopRelated: true, label: 'Stop approaching'},
-      EARLY_EXIT_WARNING: {severity: 'warn',     sound: 'consider', banner: false, hold: true,  stopRelated: true, label: "Early-exit warning (uncalibrated; acting on every warning lost R in MIA's study)"},
+      // 8 Oct 2026 (user): every desk event has a relevant sound. Three synthesised sound families (WebAudio, no files):
+      //   sound    | events                                                                   | meaning
+      //   -------- | ------------------------------------------------------------------------ | -------------------------
+      //   siren    | STOP_HIT (incl. TRAILING_STOP_HIT, LIMIT_LOSS_EXIT), STOP_APPROACHING      | money at risk on a held
+      //            | (STOP_NEAR / derived), EARLY_EXIT_WARNING, WATCH_LOST, DAILY_LIMIT_NEAR,   | trade: look now
+      //            | DAILY_LIMIT_HIT, DAILY_BUDGET_USED                                         |
+      //   coins    | TARGET_HIT (TARGET_n_HIT, TARGET_REACHED), TRAIL_PROFIT (TRAIL_MOVED,       | time to book / exit as
+      //            | STOP_TRAILED), PLAN_EXIT_NEAR, PLAN_EXIT_REACHED                           | planned
+      //   chime    | a NEW idea / ACTIVATED entry waiting for approval (stock and F&O)          | a decision is waiting
+      //   (others) | TARGET_APPROACHING rise, QUOTE_STALE consider; INFO events stay silent     |
+      // Several sounds inside COALESCE_MS: a lower or equal priority one is skipped (siren > coins > chime); a higher one
+      // still plays at once (a siren is never delayed). This limits noise, never an alert: every visual stays.
+      STOP_HIT:           {severity: 'critical', sound: 'siren',    repeat: {every_s: 20, times: 3}, banner: true,  hold: true,  stopRelated: true, label: 'Stop level reached: your plan says exit'},
+      STOP_APPROACHING:   {severity: 'warn',     sound: 'siren',    banner: false, hold: false, stopRelated: true, label: 'Stop approaching'},
+      EARLY_EXIT_WARNING: {severity: 'warn',     sound: 'siren',    banner: false, hold: true,  stopRelated: true, label: "Early-exit warning (uncalibrated; acting on every warning lost R in MIA's study)"},
       TARGET_APPROACHING: {severity: 'good',     sound: 'rise',     banner: false, hold: false, label: 'Target approaching'},
-      TARGET_HIT:         {severity: 'good',     sound: 'double',   banner: true,  hold: true,  label: 'Target reached: time for the exit you planned (take profit or trail)'},
-      DAILY_LIMIT_NEAR:   {severity: 'critical', sound: 'twotone',  banner: true,  hold: true,  stopRelated: true, label: 'Daily loss limit near (MIA-tracked cards only; your own P&L today is not tracked here)'},
-      DAILY_LIMIT_HIT:    {severity: 'critical', sound: 'stop',     repeat: {every_s: 20, times: 3}, banner: true, hold: true, stopRelated: true, label: 'Daily loss limit reached (MIA-tracked cards only; your own P&L today is not tracked here)'},
+      TARGET_HIT:         {severity: 'good',     sound: 'coins',    banner: true,  hold: true,  label: 'Target reached: time for the exit you planned (take profit or trail)'},
+      DAILY_LIMIT_NEAR:   {severity: 'critical', sound: 'siren',    banner: true,  hold: true,  stopRelated: true, label: 'Daily loss limit near (MIA-tracked cards only; your own P&L today is not tracked here)'},
+      DAILY_LIMIT_HIT:    {severity: 'critical', sound: 'siren',    repeat: {every_s: 20, times: 3}, banner: true, hold: true, stopRelated: true, label: 'Daily loss limit reached (MIA-tracked cards only; your own P&L today is not tracked here)'},
       // T-366 (Q-009): a held position whose quote is stale is NOT being watched: say so instead of staying silent
       QUOTE_STALE:        {severity: 'warn',     sound: 'consider', banner: true,  hold: false, stopRelated: true, label: 'STALE PRICE: this position is not being watched'},
       // T-400.10 (alerts.yaml tiers): CRITICAL interrupts = budget used and plan exit reached; ACTION = visible, no sound;
       // INFO = no flash, no sound, no banner. The exit is the user's own plan, never an instruction; nothing is blocked.
-      DAILY_BUDGET_USED:  {severity: 'critical', sound: 'stop',     repeat: {every_s: 20, times: 3}, banner: true, hold: true, stopRelated: true, label: 'Daily loss budget used (realised net loss today, your tracked trades): information only, nothing is blocked'},
-      PLAN_EXIT_REACHED:  {severity: 'critical', sound: 'stop',     banner: true,  hold: true,  stopRelated: true, label: 'Plan exit time reached and the position is still open: your plan says exit'},
+      DAILY_BUDGET_USED:  {severity: 'critical', sound: 'siren',    repeat: {every_s: 20, times: 3}, banner: true, hold: true, stopRelated: true, label: 'Daily loss budget used (realised net loss today, your tracked trades): information only, nothing is blocked'},
+      PLAN_EXIT_REACHED:  {severity: 'critical', sound: 'coins',    banner: true,  hold: true,  stopRelated: true, label: 'Plan exit time reached and the position is still open: your plan says exit'},
       DAILY_BUDGET_LOW:   {severity: 'warn',     sound: null,       banner: false, hold: true,  stopRelated: true, label: 'Daily loss budget left is less than your 1R (information only)'},
-      PLAN_EXIT_NEAR:     {severity: 'warn',     sound: null,       banner: false, hold: false, stopRelated: true, label: 'Plan exit time near'},
-      WATCH_LOST:         {severity: 'warn',     sound: null,       banner: true,  hold: true,  stopRelated: true, label: 'NOT WATCHED: your open positions could not be read'},
+      PLAN_EXIT_NEAR:     {severity: 'warn',     sound: 'coins',     banner: false, hold: false, stopRelated: true, label: 'Plan exit time near'},
+      WATCH_LOST:         {severity: 'warn',     sound: 'siren',     banner: true,  hold: true,  stopRelated: true, label: 'NOT WATCHED: your open positions could not be read'},
+      TRAIL_PROFIT:       {severity: 'good',     sound: 'coins',    banner: false, hold: false, label: 'Trailing stop moved: profit protected (your plan)'},
       POSITION_ADDED:     {severity: 'info',     sound: null,       banner: false, hold: false, label: 'Position added (more quantity)'},
       USER_STOP_MOVED:    {severity: 'info',     sound: null,       banner: false, hold: false, label: 'You moved your stop'},
     },
@@ -49,7 +62,7 @@
       EARLY_EXIT_WARNING: 'EARLY_EXIT_WARNING', TARGET_1_HIT: 'TARGET_HIT', TARGET_2_HIT: 'TARGET_HIT', TARGET_3_HIT: 'TARGET_HIT',
       TARGET_HIT: 'TARGET_HIT', TARGET_REACHED: 'TARGET_HIT', DAILY_LIMIT_REACHED: 'DAILY_LIMIT_HIT', DAILY_LIMIT_NEAR: 'DAILY_LIMIT_NEAR',
       DAILY_BUDGET_USED: 'DAILY_BUDGET_USED', DAILY_BUDGET_LOW: 'DAILY_BUDGET_LOW', PLAN_EXIT_REACHED: 'PLAN_EXIT_REACHED', PLAN_EXIT_NEAR: 'PLAN_EXIT_NEAR',
-      WATCH_LOST: 'WATCH_LOST', POSITION_ADDED: 'POSITION_ADDED', USER_STOP_MOVED: 'USER_STOP_MOVED',
+      WATCH_LOST: 'WATCH_LOST', TRAIL_MOVED: 'TRAIL_PROFIT', STOP_TRAILED: 'TRAIL_PROFIT', POSITION_ADDED: 'POSITION_ADDED', USER_STOP_MOVED: 'USER_STOP_MOVED',
     },
   };
   // Per-alert-type wording for stop-related events that share the STOP_HIT effect. The exit is the user's own plan, never an instruction.
@@ -190,7 +203,39 @@
     rise:     [[523, 0, .12, 'sine'], [659, .14, .12, 'sine'], [784, .28, .22, 'sine']],                                           // soft rising chime
     double:   [[784, 0, .14, 'sine'], [1047, .17, .3, 'sine'], [784, .6, .14, 'sine'], [1047, .77, .35, 'sine']],                  // short celebratory double chime
     tick:     [[1320, 0, .05, 'square']],
+    // 8 Oct 2026 (user): siren = rising/falling two-tone ~1.5 s (5th value: glide target Hz); coins = short bright clinks;
+    // chime = two soft notes
+    siren:    [[620, 0, .36, 'sawtooth', 960], [960, .37, .36, 'sawtooth', 620], [620, .74, .36, 'sawtooth', 960], [960, 1.11, .36, 'sawtooth', 620]],
+    coins:    [[2093, 0, .07, 'triangle'], [2637, .09, .07, 'triangle'], [2349, .2, .07, 'triangle'], [3136, .3, .09, 'triangle'], [2637, .45, .12, 'triangle']],
+    chime:    [[659, 0, .3, 'sine'], [880, .32, .45, 'sine']],
   };
+  // Coalescing (see the table above). Pure: state is passed in.
+  const SOUND_PRIORITY = {siren: 3, coins: 2, chime: 1};
+  const COALESCE_MS = 5000;   // default of CONFIG.sound.coalesce_ms
+  const SOUND_TEST = ['siren', 'coins', 'chime'];
+  // The bounded repeats of one CRITICAL event (repeat.times) are not coalesced: they are that event's own sound.
+  function coalesce(state, now, sound, windowMs = COALESCE_MS) {
+    const prio = SOUND_PRIORITY[sound] || 0;
+    if (state.until && now < state.until && prio <= state.prio) return false;
+    state.until = now + windowMs; state.prio = prio;
+    return true;
+  }
+  // New ideas waiting for approval (monitor.queue.items: PENDING_APPROVAL entries; risk-gate BLOCKED and backtest HELD
+  // rows are listed separately and never chime). The first payload only primes `seen` (a reload never chimes). Pure.
+  const IDEA_ENTRY = /^(IDEA|NEW_IDEA|ACTIVATED)$/;
+  function newIdeaIds(items, state) {
+    const ids = (Array.isArray(items) ? items : []).filter(i => i && i.status === 'PENDING_APPROVAL' && i.event_id && !i.test
+      && /_IDEA$/.test(String(i.category || '')) && IDEA_ENTRY.test(String((i.payload && i.payload.event_type) || i.event_type || 'IDEA'))
+      && !(i.risk_gate && i.risk_gate.verdict === 'BLOCK'))
+      .map(i => String(i.event_id));
+    state.seen = state.seen || new Set();
+    const fresh = state.primed ? ids.filter(id => !state.seen.has(id)) : [];
+    ids.forEach(id => state.seen.add(id));
+    state.primed = true;
+    return fresh;
+  }
+  // Whether the new-idea chime may play: muted / volume 0, the opening quiet window and flood mode keep it silent. Pure.
+  const chimeAllowed = c => !(c.muted || c.quiet || c.flood);
   // Banner tone (2026-10-07 desk review item 3): CRITICAL is URGENT; any warn item (STALE PRICE: stop and target not watched)
   // is red DANGER, never a green NOTE; green only when every item is good news (target reached). Pure.
   function bannerTone(items) {
@@ -200,7 +245,8 @@
   }
   // Session modes in which the market is closed (header badge from alert-acks.js); unknown counts as open (fail visible).
   const marketOpenFor = mode => !['PRE_OPEN', 'CLOSED', 'HOLIDAY'].includes(String(mode || 'UNKNOWN'));
-  const api = {CONFIG, DEFAULT_CONFIG, TONES, classify, plan, flashTiming, soundBudget, isLong, istDayOf, bannerTone, marketOpenFor};
+  const api = {CONFIG, DEFAULT_CONFIG, TONES, classify, plan, flashTiming, soundBudget, isLong, istDayOf, bannerTone, marketOpenFor,
+    SOUND_PRIORITY, COALESCE_MS, SOUND_TEST, coalesce, newIdeaIds, chimeAllowed};
   if (typeof module === 'object' && module.exports) { module.exports = api; return; }
   if (typeof document === 'undefined') return;
 
@@ -238,18 +284,30 @@
     const ac = audio;
     if (!ac || ac.state !== 'running' || !TONES[name]) return false;
     const vol = prefs.volume * gain * 0.22, t0 = ac.currentTime + 0.01;
-    for (const [freq, at, dur, wave] of TONES[name]) {
+    for (const [freq, at, dur, wave, glide] of TONES[name]) {
       const osc = ac.createOscillator(), g = ac.createGain();
       osc.type = wave; osc.frequency.value = freq; osc.connect(g); g.connect(ac.destination);
+      if (glide && osc.frequency.linearRampToValueAtTime) { osc.frequency.setValueAtTime(freq, t0 + at); osc.frequency.linearRampToValueAtTime(glide, t0 + at + dur); }   // siren sweep
       g.gain.setValueAtTime(0, t0 + at); g.gain.linearRampToValueAtTime(vol, t0 + at + 0.015); g.gain.linearRampToValueAtTime(0, t0 + at + dur);
       osc.start(t0 + at); osc.stop(t0 + at + dur + 0.03);
     }
     return true;
   }
-  const budget = {};
-  function maybePlay(eff) {
+  const budget = {}, coalesceState = {}, ideaState = {};
+  // 8 Oct 2026 (user): a new idea waiting for approval chimes once (alert load control and mute obeyed; never repeats)
+  function ideaChime() {
+    const items = monitor && monitor.queue && Array.isArray(monitor.queue.items) ? monitor.queue.items : [];
+    const fresh = newIdeaIds(items, ideaState);
+    if (!fresh.length || !chimeAllowed(context()) || !soundReady()) return false;
+    if (!soundBudget(budget, Date.now(), 'warn', null)) return false;
+    if (!coalesce(coalesceState, Date.now(), 'chime', coalesceMs())) return false;
+    return play('chime');
+  }
+  const coalesceMs = () => (Number.isFinite(Number(CONFIG.sound.coalesce_ms)) ? Number(CONFIG.sound.coalesce_ms) : COALESCE_MS);
+  function maybePlay(eff, repeat = false) {
     if (prefs.muted || prefs.volume <= 0 || !eff.sound || !soundReady()) return false;
     if (!soundBudget(budget, Date.now(), eff.severity, eff.dedupe)) return false;
+    if (!repeat && !coalesce(coalesceState, Date.now(), eff.sound, coalesceMs())) return false;
     const ok = play(eff.sound);
     if (ok && eff.severity === 'critical') { const g = root.MIA_SOUND_GATE = root.MIA_SOUND_GATE || {last: 0, gap: null}; g.last = Date.now(); }
     return ok;
@@ -284,6 +342,7 @@
     }
     // a derived condition that no longer holds clears its own effect; a server alert clears on acknowledge or age
     for (const [id, rec] of live) if (!seen.has(id) && rec.eff.source !== 'alert') live.delete(id);
+    ideaChime();
     paint();
   }
 
@@ -400,7 +459,7 @@
   const chip = el('button', 'fx-enable', 'Enable sound'); chip.type = 'button'; chip.setAttribute('aria-label', 'Enable sound'); chip.title = 'Browsers need one click before a page may play sound';
   const mute = el('button', 'fx-mute'); mute.type = 'button';
   const vol = el('input', 'fx-volume'); vol.type = 'range'; vol.min = '0'; vol.max = '100'; vol.step = '5'; vol.setAttribute('aria-label', 'Alert volume');
-  const test = el('button', 'fx-test', 'Sound test'); test.type = 'button'; test.title = 'Plays the tick, target, warning and stop tones once at the current volume';
+  const test = el('button', 'fx-test', 'Sound test'); test.type = 'button'; test.title = 'Plays the siren (stop), coins (target / book profit) and new-idea chime once at the current volume';
   ctl.append(chip, mute, vol, test);
   function syncCtl() {
     chip.hidden = soundReady();
@@ -421,7 +480,7 @@
   chip.addEventListener('click', enable);
   test.addEventListener('click', async () => {
     await enable();
-    ['tick', 'rise', 'double', 'twotone', 'stop'].forEach((n, i) => setTimeout(() => play(n), i * 1500));
+    SOUND_TEST.forEach((n, i) => setTimeout(() => play(n), i * 2000));   // the test plays each once (not coalesced)
   });
   // the first gesture anywhere on the page unlocks audio (browser autoplay policy)
   const unlock = () => {
@@ -462,7 +521,7 @@
       if (e.repeat && rec.plays > 0 && rec.plays < e.repeat.times && rec.nextRepeat && now >= rec.nextRepeat && !isAcked(e.id)) {
         rec.nextRepeat = now + e.repeat.every_s * 1000;
         rec.plays += 1;   // a muted or blocked repeat is still spent: no surprise burst on unmute
-        maybePlay(e);
+        maybePlay(e, true);
       }
     }
     paint(); syncCtl();
@@ -470,6 +529,9 @@
   root.MIA_ALERT_FX = {
     prefs: () => ({...prefs}), active: () => [...live.values()].map(r => ({id: r.eff.id, event: r.eff.event, severity: r.eff.severity, plays: r.plays})),
     poll, ingest, ack, ackAll, enable, play, config: CONFIG,
+    // 8 Oct: desk v2 composes with the "(!)" title flash instead of overwriting it (desk-model.js composeTitle)
+    titleFlashing: () => savedTitle !== null,
+    setBaseTitle: t => { if (savedTitle === null) return false; savedTitle = String(t); return true; },
   };
   root.addEventListener('mia-alert-acks', () => paint());
   if (DESK_POLL) {

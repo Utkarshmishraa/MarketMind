@@ -278,17 +278,18 @@
   const baseRow = (o) => ({alerts: [], tier: null, chip: null, metric: '', metricTone: '', test: false, approvable: false, approval: {mode: 'none', reason: ''},
     dim: false, positionId: null, symbol: null, exchange: null, ideaId: null, token: null, segment: 'FNO', group: null, flags: [], ...o});
 
-  function positionRow(r, cfg, now) {
-    const stale = Boolean(r.quote_stale);
+  function positionRow(r, cfg, now, phase) {
+    const closed = Boolean((phase && phase.id === 'closed') || r.quote_state === 'MARKET_CLOSED');   // 8 Oct: after the close an old quote is the closing price, not STALE
+    const stale = Boolean(r.quote_stale) && !closed;
     const asOf = num(r.quote_age_seconds) ? new Date(now - r.quote_age_seconds * 1000).toISOString() : null;
     const carried = r.opened_at_basis === 'CARRIED_FROM_EARLIER_SESSION' || !r.opened_at;
     const stopNow = r.current_stop ?? r.stop;
     return baseRow({key: `pos:${r.key}`, lane: 'mine', kind: 'position', src: r, positionId: String(r.position_id || r.key), symbol: r.tradingsymbol,
       exchange: r.exchange || 'NFO', token: r.instrument_token, ideaId: r.link?.idea_id || null, segment: r.exchange === 'NSE' ? 'STOCK' : 'FNO',
       sortAt: tsOf(r.opened_at || r.first_seen), carried, group: carried ? 'carried' : null, name: r.name || r.tradingsymbol || '—',
-      sub: `${num(r.lots) ? `${r.lots} lot` : num(r.quantity) ? `${r.quantity} qty` : ''}${r.opened_at ? ` · opened ${hhmm(r.opened_at)}` : ' · carried'} · LTP ${price(r.ltp)}${stale ? ` · STALE as of ${asOf ? new Date(asOf).toLocaleTimeString('en-IN', {timeZone: 'Asia/Kolkata', hour12: false}) : '?'}` : num(r.quote_age_seconds) ? ` · ${F.ageText(r.quote_age_seconds)}` : ''}`,
+      sub: `${num(r.lots) ? `${r.lots} lot` : num(r.quantity) ? `${r.quantity} qty` : ''}${r.opened_at ? ` · opened ${hhmm(r.opened_at)}` : ' · carried'} · LTP ${price(r.ltp)}${closed ? ' · market closed' : stale ? ` · STALE as of ${asOf ? new Date(asOf).toLocaleTimeString('en-IN', {timeZone: 'Asia/Kolkata', hour12: false}) : '?'}` : num(r.quote_age_seconds) ? ` · ${F.ageText(r.quote_age_seconds)}` : ''}`,
       metric: signedMoney(r.pnl), metricTone: stale ? 'stale' : num(r.pnl) ? (r.pnl > 0 ? 'up' : r.pnl < 0 ? 'down' : '') : '',
-      stale, asOf, dim: Boolean(r.closing), closing: Boolean(r.closing), stopNow,
+      stale, marketClosed: closed, asOf, dim: Boolean(r.closing), closing: Boolean(r.closing), stopNow, product: productTag(r, now),
       noStop: !num(stopNow)});
   }
   function waitingRow(w) {
@@ -433,7 +434,7 @@
     const ctx = {now, phase, ideasById, limits: src.limits || {}, test: false};
     const rows = [];
     const trackerDown = m.active == null && Boolean(src.monitor);
-    (m.active || []).forEach(r => rows.push(positionRow(r, m.config || {}, now)));
+    (m.active || []).forEach(r => rows.push(positionRow(r, m.config || {}, now, phase)));
     (m.waiting || []).forEach(w => rows.push(waitingRow(w)));
     const q = o.test ? src.testQueue : m.queue;
     const tctx = {...ctx, test: Boolean(o.test)};
@@ -490,7 +491,11 @@
       windowMinutes: m.alert_stats?.window_minutes ?? m.alerts_policy?.window_minutes ?? null, current: m.alert_stats?.current_window ?? null,
       groups: floodGroups(rows, loose, isAcked)} : null;
     const looseOpen = loose.filter(g => !isAcked(g) && (g.tier === 'critical' || g.tier === 'action'));
-    return {lanes, rows, byKey: new Map(rows.map(r => [r.key, r])), counts, phase, loose, looseOpen, criticalRows, trackerDown, flood, now};
+    // 8 Oct (live): INFO alerts make no sound and no banner; v1 listed them in the feed, v2 had no trace of them. Counted here
+    // (on rows or not) so the desk can say how many there are and point to Review -> Alert history.
+    const infoGroups = groups.filter(g => g.tier === 'info');
+    const infoAlerts = {groups: infoGroups.length, events: infoGroups.reduce((n, g) => n + g.count, 0), loose: loose.filter(g => g.tier === 'info').length};
+    return {lanes, rows, byKey: new Map(rows.map(r => [r.key, r])), counts, phase, loose, looseOpen, criticalRows, trackerDown, flood, infoAlerts, now};
   }
   // R-101 (user 6 Oct) per-user daily cap, GET /api/orchestrator/ui-prefs/alert-cap: the first `cap` new ideas of today
   // (earliest first) stay rows; later ones fold into "+N more today (cap reached)" at the bottom of To approve. TEST rows
@@ -562,7 +567,17 @@
       }
       if (r.stop_trailed && num(r.initial_stop) && num(r.current_stop) && r.initial_stop !== r.current_stop) out.push(`stop ${price(r.initial_stop)} → ${price(r.current_stop)} (current stop)`);
     }
-    if (num(day.entries_today)) out.push(`trade ${day.entries_today}${row.kind === 'idea' ? ' so far' : ''} today (entries from your fills)`);
+    const maxTrades = num(src.limits?.max_trades_per_day) ? src.limits.max_trades_per_day : null;
+    if (num(day.entries_today)) out.push(`${day.entries_today} ${day.entries_today === 1 ? 'entry' : 'entries'}${row.kind === 'idea' ? ' so far' : ''} today (from your fills)${maxTrades ? ` · your advisory limit ${maxTrades}${day.entries_today > maxTrades ? ' (over; advisory, nothing is blocked)' : ''}` : ''}`);
+    if (row.kind === 'position') {
+      const r = row.src, last = src.limits?.last_entry_time;
+      if (r.opened_at && typeof last === 'string' && HHMM_RE.test(last) && hhmm(r.opened_at) > last) out.push(`entered ${hhmm(r.opened_at)}, after the last entry time ${last} (advisory)`);
+      if (/^(NRML|CNC)$/.test(String(r.product || '').toUpperCase()) && row.marketClosed) out.push(`${String(r.product).toUpperCase()} · carried overnight (not auto squared off)`);
+      for (const b of (Array.isArray(r.verdict?.broken) ? r.verdict.broken : [])) {   // Tracker advisory rules (D-006): facts, never advice, never blocking
+        const t = typeof b === 'string' ? words(b).toLowerCase() : (b && (b.text || b.label || words(b.code || b.rule || '').toLowerCase()));
+        if (t && !out.some(x => x.toLowerCase() === String(t).toLowerCase())) out.push(`${t} (advisory rule)`);
+      }
+    }
     const losses = (Array.isArray(m.closed_today?.items) ? m.closed_today.items : []).filter(c => num(c.pnl) && c.pnl < 0 && c.closed_at).sort((a, b) => tsOf(b.closed_at) - tsOf(a.closed_at));
     if (losses.length) out.push(`last loss closed ${Math.max(0, Math.round((now - tsOf(losses[0].closed_at)) / 60000))} min ago (${losses[0].name || losses[0].tradingsymbol || ''})`);
     if (row.kind === 'idea' || row.kind === 'waiting') {
@@ -584,6 +599,34 @@
     return out;
   }
 
+  // 8 Oct 2026: this row's Tracker events, newest first; an event before this leg opened belongs to an earlier leg and
+  // says so (e.g. the 14:45 "personal closed" of the leg before the 15:15 re-entry)
+  function legEvents(r) {
+    const opened = tsOf(r?.opened_at), leg = num(r?.leg_no) ? r.leg_no : null;
+    return (Array.isArray(r?.alerts) ? r.alerts : []).filter(a => a && a.at).map(a => {
+      const earlier = num(opened) && tsOf(a.at) < opened;
+      return {at: a.at, tier: 'info', text: `${words(a.type).toLowerCase()}${num(a.price) ? ` at ${price(a.price)}` : ''}${earlier ? ` · earlier leg${leg && leg > 1 ? ` (leg ${leg - 1})` : ''}` : leg ? ` · leg ${leg}` : ''}`};
+    }).sort((a, b) => tsOf(b.at) - tsOf(a.at));
+  }
+  // 8 Oct 2026: product chip for a held leg: NRML / CNC carried overnight vs MIS intraday; unknown stays unknown
+  function productTag(r, now) {
+    const prod = String(r?.product || '').toUpperCase() || (/^(NRML|CNC|MIS)\b/.exec(String(r?.time_facts?.mis_note || '')) || [])[1] || '';
+    const carried = r?.opened_at_basis === 'CARRIED_FROM_EARLIER_SESSION' || (r?.opened_at && F.istDay(r.opened_at) !== F.istDay(new Date(now).toISOString()));
+    if (prod === 'MIS') return 'MIS · INTRADAY';
+    if (prod === 'NRML' || prod === 'CNC') return `${prod}${carried ? ' · carried overnight' : ' · carries overnight'}`;
+    return null;
+  }
+  // The Tracker's sizing record of a held leg (personal_trades.sizing_for): one lot vs 1R and the lots that fit
+  function heldSizing(r, budget) {
+    const z = r?.sizing;
+    if (!z || typeof z !== 'object') return '';
+    const oneR = num(z.budget) ? z.budget : num(budget?.one_r) ? budget.one_r : null;
+    const lotR = num(z.one_lot_risk) && oneR ? z.one_lot_risk / oneR : null;
+    if (!num(z.lots_that_fit) && !num(lotR)) return z.reason ? `Entry size: UNAVAILABLE (${z.reason}).` : '';
+    const bits = [num(lotR) ? `1 lot = ${lotR.toFixed(2)} R${lotR > 1 ? ', above your 1R' : ''}` : null, num(z.lots_that_fit) ? `lots that fit ${z.lots_that_fit}` : null,
+      z.flag === 'OVER_BUDGET' ? 'you hold more than fit' : null].filter(Boolean);
+    return `Entry size: ${bits.join('; ')} (information only, D-006).`;
+  }
   // ── after the close: "what happened, what to learn" (Teaching pattern 5; Main.dc.html D1 / D3) ──────────────────────
   // Only checks the product can measure from the user's own fills and the rules the existing endpoints carry. A check
   // whose input is not in the data says UNAVAILABLE with the reason; nothing is guessed, nothing is advice, no generic tip.
@@ -733,12 +776,12 @@
       const reasons = (it?.d?.reasons || idea?.reasons || []).slice(0, 5);
       const ot = c?.option_type;
       steps.push({n: 2, id: 'idea', title: 'Idea', state: 'done', chip: {text: kind === 'position' ? 'AS APPROVED' : ot ? `BUY ${ot}` : 'IDEA', tone: 'info'},
-        lines: [kv('Entry condition', num(entry) ? `only if the premium trades above ${price(entry)} (stop-limit: trigger ${price(entry)}, limit a little above)` : '—'),
+        lines: [kv('Entry condition', num(entry) ? `only if the ${c ? 'premium' : 'price'} trades ${it?.pay?.side === 'SELL' ? 'below' : 'above'} ${price(entry)} (stop-limit: trigger ${price(entry)}, limit a little ${it?.pay?.side === 'SELL' ? 'below' : 'above'})` : '—'),
           ...facts.map(f => kv(f.label, levelText(f), f.label === 'SL' ? 'crit' : 'up')),
           ...(num(idea?.underlying_invalidation) ? [kv('Invalid if', `${idea.symbol || c?.underlying || 'underlying'} crosses ${price(idea.underlying_invalidation)} (points)${row.flags.includes('INDEX FROZEN') ? ' · UNAVAILABLE while the index is frozen' : ''}`)] : []),
-          kv('Horizon', 'INTRADAY')],
+          kv('Horizon', horizonOf(row.src, idea, c))],
         notes: [...reasons.map(r => `why: ${r}`), num(budget.one_r) ? `R is relative to ${money(budget.one_r)} (1R from the risk budget).` : 'R unknown: 1R is not available from the risk budget.'],
-        actions: [], message: row.src.message || null});
+        actions: [], message: messageOf(row.src, idea)});
     } else if (kind === 'position') steps.push(NA(2, 'idea', 'Idea', `Personal trade; no MIA idea linked${row.src.hint ? ` · ${row.src.hint.note || 'matches an MIA idea'} (not approved)` : ''}.`));
     else if (watchKind) steps.push({n: 2, id: 'idea', title: 'Idea', state: 'done', chip: {text: 'INFORMATION ONLY', tone: 'info'}, lines: watchLines(row), notes: ['Information only: nothing to approve.'], actions: []});
     else steps.push(NA(2, 'idea', 'Idea', 'No idea for this row.'));
@@ -814,7 +857,7 @@
       const tradeRNow = num(r.ltp) && num(r.avg_price) && num(r.stop) && (r.avg_price - r.stop) * sign > 0 ? (r.ltp - r.avg_price) * sign / ((r.avg_price - r.stop) * sign) : null;
       steps.push({n: 4, id: 'risk', title: 'Risk and size', state: num(stop) ? 'done' : 'warn', chip: {text: num(stop) ? 'AT CURRENT STOP' : 'UNKNOWN', tone: num(stop) ? 'info' : 'act'},
         lines: [kv('P&L at current stop', atStop, num(stop) ? '' : 'act'), kv('Trade R now', num(tradeRNow) ? `${rText(tradeRNow).replace(' R', '')} (LTP ${price(r.ltp)})` : 'R unknown (no stop at entry)')],
-        notes: ['Entry sizing is not shown on an open trade.', ...disciplineFacts(row, src, now)], actions: []});
+        notes: [heldSizing(r, budget) || 'Entry sizing: not in this record (1R or the stop unknown).', ...disciplineFacts(row, src, now)], actions: []});
     } else steps.push(NA(4, 'risk', 'Risk and size', 'Not applicable to this row.'));
     // 5 Decision
     if (kind === 'idea') {
@@ -827,7 +870,7 @@
     } else if (kind === 'waiting' || (kind === 'position' && row.src.link)) {
       const at = kind === 'waiting' ? row.src.approved_at : row.src.link?.entered_at;
       steps.push({n: 5, id: 'decision', title: 'Decision', state: 'done', chip: {text: 'APPROVED', tone: 'info'}, lines: [], notes: [`Approved by you${at ? ` (${stamp(at)})` : ''} · recorded only.`], actions: []});
-    } else if (kind === 'decided') steps.push({n: 5, id: 'decision', title: 'Decision', state: 'done', chip: {text: words(row.src.status), tone: 'mute'}, lines: [], notes: [`${words(row.src.status).toLowerCase()}${row.src.decision_note ? `: ${row.src.decision_note}` : ''}`], actions: []});
+    } else if (kind === 'decided') steps.push({n: 5, id: 'decision', title: 'Decision', state: 'done', chip: {text: words(row.src.status), tone: 'mute'}, lines: [], notes: [decisionNote(row.src)], actions: []});
     else if (watchKind) steps.push(NA(5, 'decision', 'Decision', 'No Approve / Reject: information only, observe-only.'));
     else steps.push(NA(5, 'decision', 'Decision', 'Nothing to approve.'));
     // 6 My trade
@@ -838,12 +881,12 @@
       const exits = row.alerts.filter(g => /TIME_EXIT|EXPIRY_EXIT/.test(String(g.latest.event_type)));
       steps.push({n: 6, id: 'trade', title: 'My trade', state: stale ? 'warn' : row.chip.tone === 'crit' ? 'now' : 'done', chip: {text: row.chip.text, tone: row.chip.tone},
         lines: [kv('Fills', `${r.side || ''} ${r.quantity ?? '—'}${num(r.lots) ? ` (${r.lots} lot × ${lotOf(r.lot_size) ?? '?'})` : ''} @ ${price(r.avg_price)}${r.opened_at ? ` · ${stamp(r.opened_at)}` : ' · carried'}`),
-          kv('LTP', `${price(r.ltp)}${stale ? ` · STALE as of ${asOfText}` : num(r.quote_age_seconds) ? ` · ${F.ageText(r.quote_age_seconds)} old` : ''}`, stale ? 'stale' : ''),
+          kv('LTP', `${price(r.ltp)}${row.marketClosed ? ' · market closed (last price at the close)' : stale ? ` · STALE as of ${asOfText}` : num(r.quote_age_seconds) ? ` · ${F.ageText(r.quote_age_seconds)} old` : ''}`, stale ? 'stale' : ''),
           kv('P&L', `${signedMoney(r.pnl)} (${r.pnl_basis === 'FILLS_FIFO_V1' ? 'fills, gross' : 'gross'})${stale ? ` · as of ${asOfText}` : ''}`, stale ? 'stale' : num(r.pnl) ? (r.pnl >= 0 ? 'up' : 'down') : ''),
           kv('Current stop', `${price(stop)}${r.stop_trailed && num(r.initial_stop) ? ` (initial ${price(r.initial_stop)}, trailed)` : ''}`),
           kv('Targets', t.map(price).join(' / ') || '—'),
           ...(exits.length ? [kv('Exit rule', `${words(exits[0].latest.event_type)} at ${stamp(exits[0].latest.event_at)} · your decision`, 'act')] : [])],
-        notes: [stale ? `Prices ${num(r.quote_age_seconds) ? Math.round(r.quote_age_seconds) : '?'} s old (limit ${src.monitor?.config?.quote_stale_seconds ?? '?'} s): stop/target alerts paused (the Tracker raises no price alert from a stale quote).` : '',
+        notes: [row.marketClosed ? `Market closed · last price ${price(r.ltp)} at the close; alerts resume at the next open.` : '', stale ? `Prices ${num(r.quote_age_seconds) ? Math.round(r.quote_age_seconds) : '?'} s old (limit ${src.monitor?.config?.quote_stale_seconds ?? '?'} s): stop/target alerts paused (the Tracker raises no price alert from a stale quote).` : '',
           Array.isArray(r.early_exit?.active) && r.early_exit.active.length ? `Early-exit warning: ${r.early_exit.active[0].reason}. Review the position; this is not a stop.` : '',
           r.link ? `Linked to MIA idea ${r.idea?.name || r.link.idea_id}.` : ''].filter(Boolean),
         actions: [], bar: {stop, entry: r.avg_price, ltp: r.ltp, t1: t[0]}});
@@ -863,7 +906,61 @@
     }
     else if (kind === 'pick' || kind === 'observed') steps.push({n: 7, id: 'outcome', title: 'Outcome', state: 'open', chip: {text: words(row.src.outcome || row.src.state || row.src.status || 'RUNNING'), tone: 'mute'}, lines: [], notes: ['Folded into the evening session outcomes.'], actions: []});
     else steps.push(NA(7, 'outcome', 'Outcome', 'Written at the close (Review → Session outcomes).'));
+    if ((kind === 'idea' || kind === 'decided') && LIFECYCLE_UPDATE.test(String(row.src?.payload?.event_type || ''))) lifecycleSteps(steps, row, src);
     return steps;
+  }
+  // ── 8 Oct 2026 (live, PETRONET CONVERTED): a lifecycle update of an earlier idea is not a new entry ───────────────────
+  const LIFECYCLE_UPDATE = /^(CONVERTED|TARGET(_\d+)?_HIT|STOP_TRAILED|STOP_HIT|TRAILING_STOP_HIT|IDEA_WITHDRAWN|IDEA_CANCELLED)$/;
+  const HORIZON_TEXT = {FLASH: 'FLASH (intraday)', SHORT_TERM: 'SHORT TERM (positional)', OPTION: 'INTRADAY', POSITIONAL: 'POSITIONAL'};
+  function horizonOf(item, idea, c) {
+    const msg = messageOf(item, idea) || '';
+    const m = /Short Term\s*\(([^)]+)\)/i.exec(msg);
+    if (m) return `SHORT TERM (${m[1].trim()})`;
+    const h = String(item?.payload?.detail?.horizon || item?.payload?.horizon || idea?.horizon || '').toUpperCase();
+    if (h) return HORIZON_TEXT[h] || words(h);
+    return c ? 'INTRADAY' : 'see the notification text';
+  }
+  // The stored notification text (inbox `message`; else the idea's), shown in the disclosure
+  function messageOf(item, idea) {
+    const t = [item?.message, item?.payload?.message, idea?.message].find(v => typeof v === 'string' && v.trim());
+    return t ? t.trim() : null;
+  }
+  // "lapsed: lapsed: end of session" -> "lapsed: end of session"
+  function decisionNote(item) {
+    const st = words(item?.status || '').toLowerCase();
+    let note = String(item?.decision_note || '').trim();
+    while (st && note.toLowerCase().startsWith(`${st}:`)) note = note.slice(st.length + 1).trim();
+    return note ? `${st}: ${note}` : st;
+  }
+  function lifecycleSteps(steps, row, src) {
+    const item = row.src, pay = item.payload || {}, d = pay.detail || {}, type = String(pay.event_type || '');
+    const ideaId = pay.idea_id || row.ideaId || null;
+    const idea = row.idea || (ideaId ? (src.ideas || []).find(i => i && i.idea_id === ideaId) : null) || null;
+    const c = pay.contract || idea?.contract || null, what = c ? 'premium' : 'price';
+    const lines = [kv('Update', `${words(type)} · ${stamp(itemTimeIso(item))}`)];
+    if (d.reason) lines.push(kv('Reason', words(d.reason).toLowerCase()));
+    const oldStop = d.old_stop ?? d.previous_stop ?? d.flash_stop ?? idea?.initial_stop ?? null;
+    const newStop = d.new_stop ?? (type === 'STOP_TRAILED' ? d.stop : null);
+    if (type === 'CONVERTED') {
+      if (num(d.flash_stop)) lines.push(kv('Flash leg', `flash stop ${price(d.flash_stop)} breached${num(d.flash_leg_return_pct) ? ` · flash leg ${d.flash_leg_return_pct > 0 ? '+' : ''}${d.flash_leg_return_pct.toFixed(2)} %` : ''}`, num(d.flash_leg_return_pct) && d.flash_leg_return_pct < 0 ? 'crit' : ''));
+      if (num(newStop)) lines.push(kv('SL', `${num(d.flash_stop) ? `${price(d.flash_stop)} → ` : ''}${price(newStop)}${num(d.trend_level) && d.trend_level === newStop ? ' (trend level)' : ''}`, 'crit'));
+      if (num(d.new_target)) lines.push(kv('Target', `→ ${price(d.new_target)}`, 'up'));
+      if (num(d.ema50)) lines.push(kv('EMA 50', price(d.ema50)));
+    } else if (/STOP_TRAILED/.test(type)) {
+      lines.push(kv('SL', `${num(oldStop) ? `${price(oldStop)} → ` : ''}${num(newStop) ? price(newStop) : '—'}`, 'crit'));
+    } else if (/TARGET/.test(type) || /STOP_HIT/.test(type)) {
+      if (num(pay.price)) lines.push(kv(/TARGET/.test(type) ? 'Reached at' : 'Stop reached at', `${price(pay.price)} (${what})`, /TARGET/.test(type) ? 'up' : 'crit'));
+      if (num(d.stop)) lines.push(kv('SL now', price(d.stop), 'crit'));
+    }
+    lines.push(kv('Horizon', horizonOf(item, idea, c)));
+    const original = idea ? {id: 'open-idea', label: 'Open the original idea', ideaId: idea.idea_id} : null;
+    const at = s => steps.findIndex(x => x.n === s);
+    steps[at(2)] = {n: 2, id: 'idea', title: 'Idea update', state: 'done', chip: {text: words(type).toUpperCase(), tone: 'info'}, lines,
+      notes: [`Update to an earlier ${c ? 'option' : 'stock'} idea${ideaId ? ` (${ideaId})` : ''}: not a new entry. Levels above are what changed; MarketMind places no orders.`],
+      actions: original ? [original] : [], message: messageOf(item, idea)};
+    const why = `Update to an earlier idea: evidence and size are on the original idea${idea ? '' : ideaId ? ' (not in today\'s ideas list)' : ''}.`;
+    steps[at(3)] = {...NA(3, 'evidence', 'Evidence', why), actions: original ? [original] : []};
+    steps[at(4)] = {...NA(4, 'risk', 'Risk and size', why), actions: []};
   }
   function watchLines(row) {
     const s = row.src;
@@ -944,9 +1041,76 @@
     return {text: s.decision_note || s.title || '', term: null, source: null};
   }
 
+  // ── 8 Oct 2026 (live: "F&O notifications were missing completely") ─────────────────────────────────────────────────
+  // One line for INFO alerts (never silent AND invisible): '' when there are none.
+  function infoAlertLine(desk) {
+    const n = desk && desk.infoAlerts ? desk.infoAlerts.events : 0;
+    return n ? `${n} info alert${n === 1 ? '' : 's'} today (no sound, no banner; information only)` : '';
+  }
+  // GET /monitor `silenced` (read-only): today's entry ideas that reached the inbox vs were held back, by rule. User
+  // decision 8 Oct 2026: F&O has no count limit (ideas.yaml notifications.fno_count_limits: false); every gate still
+  // decides, so the F&O line says how many were alerted, how many failed a gate (still listed for review: To approve ->
+  // Blocked / Held, from monitor.queue) and how many were duplicates of an earlier alert. Nothing here changes a setting.
+  const REASON_TEXT = {session_budget: 'over the session count limit', window: 'one per 15-min window', sector: 'one per sector', duplicate_option: 'duplicate of an earlier alert',
+    follows_silenced_idea: 'follows a held-back idea', min_score: 'score below the minimum', levels_invalid: 'levels did not check out', unknown: 'reason not recorded'};
+  const plural = (n, one, many) => `${n} ${n === 1 ? one : (many || `${one}s`)}`;
+  function silencedLine(silenced, segment, queue) {
+    if (!silenced || typeof silenced !== 'object' || !silenced.by_segment) return null;
+    const segs = segment && segment !== 'ALL' ? [segment] : ['FNO', 'STOCK'];
+    const out = [];
+    for (const seg of segs) {
+      const s = silenced.by_segment[seg];
+      if (!s || (!s.shown && !s.silenced)) continue;
+      const reasons = {...(s.by_reason || {})};
+      const dup = reasons.duplicate_option || 0; delete reasons.duplicate_option;
+      const inSeg = i => (i && (i.segment || 'FNO')) === seg;
+      const gateFailed = [...((queue && queue.blocked) || []), ...((queue && queue.held) || [])].filter(inSeg).length;
+      const others = Object.entries(reasons).sort((a, b) => b[1] - a[1]);
+      const otherText = others.map(([r, n]) => r === 'session_budget'
+        ? `${n} ${REASON_TEXT[r]}${num(s.budget_cap) ? ` of ${s.budget_cap}` : ''}${s.budget_full_at ? ` (from ${hhmm(s.budget_full_at)})` : ''}`
+        : `${n} ${REASON_TEXT[r] || words(r).toLowerCase()}`).join('; ');
+      const otherCount = others.reduce((n, [, c]) => n + c, 0);
+      const alerted = Math.max(0, (s.shown || 0) - gateFailed);
+      const text = seg === 'FNO'
+        ? `F&O today: ${alerted} alerted, ${gateFailed} failed a gate (kept for review), ${plural(dup, 'duplicate')}${otherCount ? ` · ${otherCount} held back (${otherText})` : ''}`
+        : `Stock ideas today: ${alerted} alerted, ${gateFailed} failed a gate (kept for review)${dup + otherCount ? ` · ${dup + otherCount} not sent (${[dup ? `${dup} ${REASON_TEXT.duplicate_option}` : '', otherText].filter(Boolean).join('; ')})` : ''}`;
+      const limitsOn = Boolean(reasons.session_budget || reasons.window || reasons.sector);
+      const why = seg === 'FNO'
+        ? (limitsOn ? 'F&O count limits are ON (session cap, one per 15-minute window, one per sector), so some ideas were held back. ' : 'F&O has no count limit (your decision, 8 Oct): every idea whose gates all pass is alerted. ')
+          + 'An idea that fails a gate (risk, ban list, backtest, data quality) is never dropped: it stays listed for review under To approve with its reason. '
+          + 'A duplicate is the same underlying and option type already alerted this session. Held-back ideas are still tracked (Review -> Paper ideas). '
+          + 'The count-limit switch (fno_count_limits in the alert budget) is your setting: only you can change it, in Settings. Counts start from when this record was added.'
+        : 'Stock ideas still have a per-session count per side and a minimum score (alert budget, your setting in Settings). Held-back ideas are still tracked (Review -> Paper ideas).';
+      out.push({segment: seg, alerted, gateFailed, duplicates: dup, heldBack: otherCount, text, why});
+    }
+    return out.length ? out : null;
+  }
+  // Tab title: alerts-fx owns the flashing "(!)" title while a CRITICAL event flashes in a hidden tab; the desk then only
+  // updates the base title alerts-fx restores afterwards (fx.setBaseTitle), instead of overwriting the flash.
+  function composeTitle(critCount, fx) {
+    const title = critCount ? `(${critCount}) Orchestrator desk` : 'Orchestrator desk';
+    let flashing = false;
+    try { flashing = Boolean(fx && typeof fx.titleFlashing === 'function' && fx.titleFlashing()); } catch { flashing = false; }
+    if (flashing && typeof fx.setBaseTitle === 'function') { fx.setBaseTitle(title); return {title, write: false}; }
+    return {title, write: true};
+  }
+  // Desk v2 hides #app, where alerts-fx.js (URGENT banner, Enable sound / mute / volume / Sound test) and trade-alarm.js
+  // (entry-alarm banner, speaker button) mount. Move those same nodes (listeners intact, nothing duplicated) into the v2
+  // hosts. `doc` needs getElementById / querySelector; returns how many nodes moved. v1 never calls this.
+  function adoptAlertControls(doc, hosts) {
+    if (!doc || !hosts) return 0;
+    let moved = 0;
+    const put = (node, host) => { if (node && host && node.parentNode !== host) { host.appendChild(node); moved += 1; } };
+    put(doc.getElementById('fx-ctl'), hosts.controls);
+    put(doc.querySelector('button.sound-btn'), hosts.controls);
+    put(doc.getElementById('fx-banner'), hosts.banners);
+    put(doc.querySelector('aside.trade-alarm'), hosts.banners);
+    return moved;
+  }
+
   const api = Object.freeze({SETTINGS, LANES, FILTERS, groupAlerts, tierOfAlert, levelFacts, levelText, sizingFacts, premiumFacts, liquidityFacts,
     levelsOfItem, displayName, phaseOf, expiryFacts, buildDesk, defaultSelection, neighbour, stripFacts, disciplineFacts, caseSteps, whyLine, istClock,
-    capFold, floodGroups, closedReview, rulesFromItems, riskDayFacts, cardFactLines, GLOSSARY, STEP_LEARN});
+    capFold, floodGroups, closedReview, productTag, heldSizing, legEvents, rulesFromItems, riskDayFacts, cardFactLines, GLOSSARY, STEP_LEARN, decisionNote, horizonOf, infoAlertLine, silencedLine, composeTitle, adoptAlertControls});
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   if (root) root.MIA_DESK_MODEL = api;
 })(typeof window !== 'undefined' ? window : null);

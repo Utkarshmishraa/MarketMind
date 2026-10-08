@@ -65,7 +65,8 @@ def test_budget_spreads_windows_and_sectors():
         for idea in scenario({"09:15": 4.0, "09:50": 5.0, "10:05": 4.6, "10:20": 5.6}):
             idea.symbol = symbol
             ideas.append(idea)
-    apply_staged_budget(ideas, PARAMS, {"A": "Auto", "B": "Auto", "C": "Banks"})
+    limited = {**PARAMS, "notifications": {**PARAMS["notifications"], "fno_count_limits": True}}   # the old limits
+    apply_staged_budget(ideas, limited, {"A": "Auto", "B": "Auto", "C": "Banks"})
     notified = [i.symbol for i in ideas if i.events[0].event_id not in i.silent_events]
     assert notified == ["A"]
 

@@ -2,7 +2,7 @@
 // T-391 Performance view: tables by default (KPIs with n and interval, equity by day, trade-R buckets, rule adherence,
 // what to fix, the trading calendar from market_calendar.json); each chart opens on request only (review must-fix 9).
 // Descriptive statistics of your own past trades, no advice.
-import {useState} from 'react';
+import {useEffect, useState} from 'react';
 import {DASH, fmtDateTime, fmtInt, fmtRate, fmtRupees, isNum, metricText} from '@/lib/personal-trades';
 import {EquityChart, PERIODS} from '../personal/Performance';
 import {acctR, equityByDay, fmtAcctR, fmtTradeR, monthsBetween, rBuckets, ruleAdherence, tradingMonth, unavailableText, UNAVAILABLE} from './model';
@@ -77,9 +77,21 @@ export function TradingCalendar({months, holidays, cells}) {
   </div>;
 }
 
+const EQUITY_PREF = 'mia.pt.v2.equityChart';
+
 export default function PerformanceV2({data, error, period, onPeriod, trades = [], tradesRange, oneR, ctx = {}, holidays, initialCharts = {}, noCharts = false}) {
-  const [charts, setCharts] = useState({equity: false, buckets: false, ...initialCharts});
-  const toggle = key => setCharts(c => ({...c, [key]: !c[key]}));
+  // User, 8 Oct: the equity and drawdown chart is kept open on Performance (it was behind "Open chart"); closing it is
+  // remembered on this browser only. The R-buckets chart stays on demand.
+  const [charts, setCharts] = useState({equity: true, buckets: false, ...initialCharts});
+  useEffect(() => {
+    if ('equity' in initialCharts) return;
+    try { if (window.localStorage.getItem(EQUITY_PREF) === 'closed') setCharts(c => ({...c, equity: false})); } catch { /* preference only */ }
+  }, []);   // eslint-disable-line react-hooks/exhaustive-deps
+  const toggle = key => setCharts(c => {
+    const next = {...c, [key]: !c[key]};
+    if (key === 'equity') { try { window.localStorage.setItem(EQUITY_PREF, next.equity ? 'open' : 'closed'); } catch { /* preference only */ } }
+    return next;
+  });
   const ov = data?.overview || {};
   const days = data ? equityByDay(data.equity, data.calendar, oneR) : [];
   const buckets = rBuckets(trades);
@@ -114,7 +126,7 @@ export default function PerformanceV2({data, error, period, onPeriod, trades = [
 
       <div className={styles.two}>
         <div>
-          <h3 className={styles.sub}>Equity by day {noCharts ? null : <button type="button" className={styles.btn} aria-expanded={charts.equity} onClick={() => toggle('equity')}>{charts.equity ? 'Close chart' : 'Open chart'}</button>}</h3>
+          <h3 className={styles.sub}>Equity and drawdown {noCharts ? null : <button type="button" className={styles.btn} aria-expanded={charts.equity} onClick={() => toggle('equity')}>{charts.equity ? 'Close chart' : 'Open chart'}</button>}</h3>
           {charts.equity && !noCharts ? <EquityChart points={data.equity} /> : null}
           {days.length ? <table className={styles.table} data-testid="equity-table">
             <thead><tr><th scope="col">Date</th><th scope="col" className={styles.r}>Net</th><th scope="col" className={styles.r}>Cumulative</th><th scope="col" className={styles.r}>Drawdown ₹</th><th scope="col" className={styles.r}>Drawdown R (acct)</th></tr></thead>

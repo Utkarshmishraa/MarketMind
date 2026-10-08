@@ -15,11 +15,34 @@ const PW = process.env.PLAYWRIGHT_MODULE || '/opt/marketmind/mia/athena/app/clie
 const SHOTS = process.env.SHOTS || path.join(require('node:os').tmpdir(), 'desk-v2-shots');
 const BUDGET = {renderMs: 4, domNodes: 3000};   // section 12: poll diff + patch <= 4 ms for 100 rows; DOM <= 3,000 nodes
 const sleep = ms => new Promise(r => setTimeout(r, ms));
-const T0 = Date.now();   // fixture times are fixed for the run, so immutable keys stay immutable
+let browser = null;
+// A context whose page clock is frozen (Date.now / new Date); timers keep running, so polling still works.
+async function frozenContext(opts, at = T0) {
+  const ctx = await browser.newContext(opts);
+  await ctx.clock.setFixedTime(new Date(at));
+  return ctx;
+}
+// The status strip with realistic header widths (SIMULATED index values as the header shows them): rows, clipped pills.
+async function stripFits(page) {
+  await page.evaluate(() => { const set = (id, t) => { const n = document.getElementById(id); if (n) n.textContent = t; };
+    set('nifty-price', '25,184.30'); set('nifty-change', '+103.20'); set('bn-price', '56,512.85'); set('bn-change', '−212.40'); set('pstatus-fyers', ''); const d = document.getElementById('dot-fyers'); if (d) d.className = 'dot dot-green'; window.MIA_DESK_V2.render(true); });
+  return page.evaluate(() => {
+    const s = document.querySelector('.dv-strip'), kids = [...s.children].filter(n => n.offsetParent !== null);
+    const tops = new Set(kids.map(n => Math.round(n.getBoundingClientRect().top + n.getBoundingClientRect().height / 2)));
+    const clipped = kids.filter(n => n.scrollWidth > n.clientWidth + 1 && n.classList.contains('dv-pill')).map(n => n.textContent);
+    return {rows: tops.size, height: Math.round(s.getBoundingClientRect().height), clipped, used: Math.round(kids.reduce((w, n) => w + n.getBoundingClientRect().width, 0)), widths: kids.map(n => [n.className, Math.round(n.getBoundingClientRect().width), n.scrollWidth])};
+  });
+}
+// 8 Oct 2026: the page clock is FROZEN (Playwright clock.setFixedTime) so the result never depends on the time of day the
+// run happens (the strip once wrapped only after 15:15 IST). T0 = today 11:30 IST, in session; the post-close and the
+// closing-auction cases below freeze the clock at their own times. Fixture times are relative to T0.
+const IST_DAY = new Date().toLocaleDateString('en-CA', {timeZone: 'Asia/Kolkata'});
+const istAt = hm => Date.parse(`${IST_DAY}T${hm}:00+05:30`);
+const T0 = istAt('11:30');   // fixture times are fixed for the run, so immutable keys stay immutable
 const iso = minAgo => new Date(T0 - minAgo * 60000).toISOString();
 const posts = [], requests = [];
 let slowMonitor = false;
-let tick = 0, acks = new Map(), extra = false, capValue = null, flood = false;
+let tick = 0, acks = new Map(), extra = false, capValue = null, flood = false, sessionMode = 'LIVE';
 // T-400 server sizing block (risk_budget.idea_sizing field names), SIMULATED figures
 const sizing = {fit: 'FITS', lots_that_fit: 1, lots_that_fit_by_risk: 4, lots_that_fit_by_cash: 43, lots_that_fit_by_capital: 1, binding: ['capital'],
   text: 'Lots that fit: 1 (by risk 4 · by cash 43 · by capital 1). Binding: capital.', loss_per_lot_at_stop: 1300, costs_per_lot: 62.7, slippage_per_lot: 70.2,
@@ -59,7 +82,7 @@ const history = () => ({items: Array.from({length: 80}, (_, i) => ({event_id: `h
   event_at: iso(1 + i * 0.01), decided_at: iso(0.5 + i * 0.005), payload: {event_type: 'NEW_IDEA', idea_id: `ih${i}`, contract: contract(`NIFTY26OCTH${i}CE`, 'CE')}}))});
 const schedule = {segments: {FO: {continuous: ['09:15', '15:40']}, INDEX: {continuous: ['09:15', '15:15']}}, verified: true, new_alerts_allowed: true};
 const candles = () => {
-  const out = []; let t = Math.floor(Date.now() / 1000 / 300) * 300 - 80 * 300, p = 100;
+  const out = []; let t = Math.floor(T0 / 1000 / 300) * 300 - 80 * 300, p = 100;
   for (let i = 0; i < 80; i += 1) { const o = p, c = p + Math.sin(i / 5); out.push({time: t, open: o, high: Math.max(o, c) + 0.5, low: Math.min(o, c) - 0.5, close: c}); p = c; t += 300; }
   return {candles: out, vwap: [], markers: []};
 };
@@ -79,7 +102,10 @@ const server = http.createServer((req, res) => {
   if (p === '/api/orchestrator/picks') return json(res, {picks: [1, 2, 3, 4, 5].map(s => ({slot: s, symbol: `SIMSTK${s}`, side: 'BUY', status: 'WATCHING', trigger: {kind: '20D_HIGH', level: 100 + s}, levels: {entry: 101 + s, stop: 95, targets: [110]}, distance_pct: 0.4 * s}))});
   if (p === '/api/orchestrator/observed-signals') return json(res, {family_status: 'UNPROVEN', counts: {total: 2}, signals: [{signal_id: 'o1', symbol: 'NIFTY', side: 'CE', state: 'RUNNING', triggered_at: iso(40), entry: 25150, stop: 25100, targets: [25200]}]});
   if (p === '/api/orchestrator/premarket-plan') return json(res, {session: 'SIMULATED', as_of: iso(300), backdrop: {indices: {NIFTY: {spot: 25184.3}}, regime: {canonical: 'TREND_UP', confidence: 'MODERATE'}, india_vix: {value: 12.84}}, calendar: {fno_ban: []}, checklist: [], risk: {words: '1R = Rs 6,000 (SIMULATED)'}});
-  if (p === '/api/orchestrator/session/mode') return json(res, {mode: 'LIVE', label: 'In session', session: 'ACTIVE', calendar_verified: true, closes_in_seconds: 3 * 3600, schedule});
+  if (p === '/__fixture/session') { sessionMode = u.searchParams.get('mode') || 'LIVE'; return json(res, {sessionMode}); }
+  if (p === '/api/orchestrator/session/mode') return json(res, sessionMode === 'CLOSED'
+    ? {mode: 'CLOSED', label: 'Closed', session: 'CLOSED', calendar_verified: true, schedule}
+    : {mode: 'LIVE', label: 'In session', session: 'ACTIVE', calendar_verified: true, closes_in_seconds: 3 * 3600, schedule});
   if (p === '/__fixture/cap') { capValue = u.searchParams.get('v') ? Number(u.searchParams.get('v')) : null; return json(res, {capValue}); }
   if (p === '/__fixture/flood') { flood = u.searchParams.get('on') === '1'; return json(res, {flood}); }
   // T-400 payloads (risk_budget.build_budget / daily_budget.compute field names), SIMULATED
@@ -123,12 +149,12 @@ const server = http.createServer((req, res) => {
   await new Promise(r => server.listen(0, '127.0.0.1', r));
   const BASE = `http://127.0.0.1:${server.address().port}/`;
   const fetchFixture = p => new Promise(r => http.get(BASE + p.replace(/^\//, ''), res => { res.resume(); res.on('end', r); }));
-  const browser = await chromium.launch({headless: true});
+  browser = await chromium.launch({headless: true});
   const errors = [], external = [], measures = {};
   try {
     // 1) the switch: the current layout stays the default and keeps working
     {
-      const page = await (await browser.newContext({viewport: {width: 1366, height: 768}, timezoneId: 'Asia/Kolkata'})).newPage();
+      const page = await (await frozenContext({viewport: {width: 1366, height: 768}, timezoneId: 'Asia/Kolkata'})).newPage();
       page.on('pageerror', e => errors.push(`default: ${e}`));
       await page.goto(BASE, {waitUntil: 'domcontentloaded'});
       await page.waitForSelector('tr.mon-row');
@@ -149,7 +175,7 @@ const server = http.createServer((req, res) => {
     // framed (the Athena page): ?desk=v2 inside a cross-site frame renders the desk (not blank) and fits the frame; before
     // the first /monitor answer the lanes say "Loading…", never "No open trades"
     {
-      const page = await (await browser.newContext({viewport: {width: 1366, height: 768}, timezoneId: 'Asia/Kolkata'})).newPage();
+      const page = await (await frozenContext({viewport: {width: 1366, height: 768}, timezoneId: 'Asia/Kolkata'})).newPage();
       page.on('pageerror', e => errors.push(`framed: ${e}`));
       await page.evaluate(() => 0).catch(() => {});
       await fetchFixture('/__fixture/slowmon?on=1');
@@ -171,7 +197,7 @@ const server = http.createServer((req, res) => {
     for (const vp of [{width: 1366, height: 768}, {width: 1920, height: 1080}, {width: 390, height: 844}]) {
       const tag = `${vp.width}x${vp.height}`, phone = vp.width <= 700;
       acks = new Map(); posts.length = 0;
-      const ctx = await browser.newContext({viewport: vp, timezoneId: 'Asia/Kolkata'});
+      const ctx = await frozenContext({viewport: vp, timezoneId: 'Asia/Kolkata'});
       const page = await ctx.newPage();
       page.on('pageerror', e => errors.push(`${tag}: ${e}`));
       page.on('console', m => { if (m.type() === 'error' && !/Failed to load resource/.test(m.text())) errors.push(`${tag}: ${m.text()}`); });
@@ -190,6 +216,13 @@ const server = http.createServer((req, res) => {
       const keys = await page.locator('.dv-row').evaluateAll(ns => ns.map(n => n.dataset.key));
       assert.equal(new Set(keys).size, keys.length, 'one row per subject');
       assert.equal(await page.locator('#app').isVisible(), false, 'the old layout is hidden in v2');
+      // 8 Oct 2026: the sound controls (alerts-fx + entry-alarm speaker) are visible in v2, once each; none on the phone
+      const snd = await page.evaluate(() => ({ctl: document.querySelectorAll('#fx-ctl').length, inV2: Boolean(document.querySelector('#desk-v2 .dv-soundbar #fx-ctl')),
+        vis: ['.fx-mute', '.fx-volume', '.fx-test'].map(q => { const n = document.querySelector('#desk-v2 .dv-soundbar ' + q); return n ? n.getBoundingClientRect().width > 0 : false; }),
+        dbg: ['.fx-enable', '.fx-mute', '.fx-volume', '.fx-test'].map(q => { const n = document.querySelector('#desk-v2 .dv-soundbar ' + q); if (!n) return q + ':none'; const r = n.getBoundingClientRect(), cs = getComputedStyle(n); return `${q}:${Math.round(r.x)},${Math.round(r.y)},${Math.round(r.width)} ${cs.display} ${cs.visibility} hidden=${n.hidden}`; }).join(' | ') + ` bar=${JSON.stringify(document.querySelector('.dv-soundbar').getBoundingClientRect())}`,
+        speaker: document.querySelectorAll('button.sound-btn').length, html: document.querySelector('.dv-soundbar')?.outerHTML.slice(0, 600)}));
+      assert.equal(snd.ctl, 1, 'one sound control'); assert.equal(snd.speaker, 1, 'one entry-alarm speaker');
+      if (!phone) { assert.ok(snd.inV2, 'sound control inside desk v2'); assert.deepEqual(snd.vis, [true, true, true], `${tag}: mute / volume / Sound test visible: ${snd.dbg}`); }   // dbg: positions + display of each control
       // no chart instance and no candle request before the chart is opened (user 7 Oct)
       assert.deepEqual(requests.filter(r => /^\/api\/.*chart/.test(r) && !/catalogue/.test(r)), [], 'no candle request before the chart is opened');
       assert.equal(await page.evaluate(() => window.MIA_DESK_V2.stats.chartInstances), 0);
@@ -324,15 +357,7 @@ const server = http.createServer((req, res) => {
         assert.match(await page.locator('.dv-strip').textContent(), /P&L −₹1,200 · open \+₹7,800 gross.*Net −₹1,261 · risk 0\.29 R · budget used 16\.6 %/);
         // T-389.4: the status strip fits on one row at 1920 (every child on the same line, nothing clipped)
         if (vp.width >= 1920) {
-          // realistic widths: index values as the header shows them in session (SIMULATED numbers)
-          await page.evaluate(() => { const set = (id, t) => { const n = document.getElementById(id); if (n) n.textContent = t; };
-            set('nifty-price', '25,184.30'); set('nifty-change', '+103.20'); set('bn-price', '56,512.85'); set('bn-change', '−212.40'); set('pstatus-fyers', ''); const d = document.getElementById('dot-fyers'); if (d) d.className = 'dot dot-green'; window.MIA_DESK_V2.render(true); });
-          const strip = await page.evaluate(() => {
-            const s = document.querySelector('.dv-strip'), kids = [...s.children].filter(n => n.offsetParent !== null);
-            const tops = new Set(kids.map(n => Math.round(n.getBoundingClientRect().top + n.getBoundingClientRect().height / 2)));
-            const clipped = kids.filter(n => n.scrollWidth > n.clientWidth + 1 && n.classList.contains('dv-pill')).map(n => n.textContent);
-            return {rows: tops.size, height: Math.round(s.getBoundingClientRect().height), clipped, used: Math.round(kids.reduce((w, n) => w + n.getBoundingClientRect().width, 0)), widths: kids.map(n => [n.className, Math.round(n.getBoundingClientRect().width), n.scrollWidth])};
-          });
+          const strip = await stripFits(page);
           measures[`${tag} strip`] = strip;
           assert.equal(strip.rows, 1, `strip wraps: ${JSON.stringify(strip)}`);
           assert.deepEqual(strip.clipped, [], 'no pill text is cut: ' + JSON.stringify(strip.widths));
@@ -452,12 +477,33 @@ const server = http.createServer((req, res) => {
       console.log(`[ok] ${tag}`);
       await ctx.close();
     }
+    // 8 Oct 2026: the status strip stays one row at 1920 in every phase, not only in session: closing auction (index frozen,
+    // 15:25 IST) and after the close (16:30 IST, session CLOSED). Fixed clocks, so this can never pass by the time of day.
+    for (const [hm, mode] of [['15:25', 'LIVE'], ['16:30', 'CLOSED']]) {
+      await fetchFixture(`/__fixture/session?mode=${mode}`);
+      const ctx = await frozenContext({viewport: {width: 1920, height: 1080}, timezoneId: 'Asia/Kolkata'}, istAt(hm));
+      const page = await ctx.newPage();
+      page.on('pageerror', e => errors.push(`${hm}: ${e}`));
+      await page.goto(BASE + '?desk=v2', {waitUntil: 'domcontentloaded'});
+      await page.waitForSelector('#desk-v2 .dv-row');
+      await sleep(1200);
+      const strip = await stripFits(page);
+      measures[`1920 strip at ${hm} ${mode}`] = strip;
+      assert.equal(strip.rows, 1, `strip wraps at ${hm} ${mode}: ${JSON.stringify(strip)}`);
+      assert.deepEqual(strip.clipped, [], `no pill text is cut at ${hm}: ` + JSON.stringify(strip.widths));
+      if (mode === 'LIVE') assert.match(await page.locator('.dv-strip').textContent(), /frozen/, 'closing auction: index shown as frozen');
+      else assert.match(await page.locator('.dv-phase').textContent(), /CLOSED/);
+      await page.screenshot({path: path.join(SHOTS, `v2-1920-strip-${hm.replace(':', '')}.png`)});
+      await ctx.close();
+      console.log(`[ok] strip one row at ${hm} ${mode}`);
+    }
+    await fetchFixture('/__fixture/session?mode=LIVE');
     // Optional: the same page against a THROWAWAY Orchestrator (temp DB, no Kite; see tests/e2e/run-smoke.sh for how one is
     // started). Every script is served through the real allow-list and every Review section opens on the real endpoints.
     if (process.env.ORCH_URL) {
       const real = process.env.ORCH_URL.replace(/\/$/, '');
       assert.doesNotMatch(real, /:8001$/, 'never the live Orchestrator');
-      const page = await (await browser.newContext({viewport: {width: 1366, height: 768}, timezoneId: 'Asia/Kolkata'})).newPage();
+      const page = await (await frozenContext({viewport: {width: 1366, height: 768}, timezoneId: 'Asia/Kolkata'})).newPage();
       page.on('pageerror', e => errors.push(`orch: ${e}`));
       const writes = [];
       page.on('request', r => { if (r.method() !== 'GET' && !/alerts\/history\/marks/.test(r.url())) writes.push(`${r.method()} ${r.url()}`); });
