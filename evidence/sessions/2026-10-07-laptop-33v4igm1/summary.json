@@ -1,0 +1,939 @@
+{
+ "alert_history": {
+  "available": true,
+  "by_state": {
+   "acked": 0,
+   "capped": 0,
+   "collapsed": 46,
+   "shown": 16,
+   "snoozed": 0
+  },
+  "by_tier": {
+   "action": 14,
+   "critical": 2,
+   "info": 47
+  },
+  "count": 63
+ },
+ "alert_load": {
+  "alert_rows": 63,
+  "amber_max": 10.0,
+  "available": true,
+  "by_hour": {
+   "09:00": {
+    "action": 0,
+    "critical": 2,
+    "info": 4
+   },
+   "10:00": {
+    "action": 3,
+    "critical": 0,
+    "info": 9
+   },
+   "11:00": {
+    "action": 0,
+    "critical": 0,
+    "info": 3
+   },
+   "12:00": {
+    "action": 1,
+    "critical": 0,
+    "info": 10
+   },
+   "13:00": {
+    "action": 5,
+    "critical": 0,
+    "info": 4
+   },
+   "14:00": {
+    "action": 3,
+    "critical": 0,
+    "info": 10
+   },
+   "15:00": {
+    "action": 2,
+    "critical": 0,
+    "info": 7
+   }
+  },
+  "by_tier": {
+   "action": 14,
+   "critical": 2,
+   "info": 47
+  },
+  "by_tier_and_event_type": [
+   {
+    "count": 3,
+    "event_type": "EARLY_EXIT_WARNING",
+    "tier": "action"
+   },
+   {
+    "count": 1,
+    "event_type": "STOP_NEAR",
+    "tier": "action"
+   },
+   {
+    "count": 3,
+    "event_type": "TARGET_1_HIT",
+    "tier": "action"
+   },
+   {
+    "count": 1,
+    "event_type": "TARGET_2_HIT",
+    "tier": "action"
+   },
+   {
+    "count": 6,
+    "event_type": "TRAIL_MOVED",
+    "tier": "action"
+   },
+   {
+    "count": 2,
+    "event_type": "STOP_HIT",
+    "tier": "critical"
+   },
+   {
+    "count": 1,
+    "event_type": "CONVERTED",
+    "tier": "info"
+   },
+   {
+    "count": 17,
+    "event_type": "PERSONAL_CLOSED",
+    "tier": "info"
+   },
+   {
+    "count": 17,
+    "event_type": "PERSONAL_OPENED",
+    "tier": "info"
+   },
+   {
+    "count": 2,
+    "event_type": "STOP_HIT",
+    "tier": "info"
+   },
+   {
+    "count": 2,
+    "event_type": "TARGET_1_HIT",
+    "tier": "info"
+   },
+   {
+    "count": 1,
+    "event_type": "TARGET_2_HIT",
+    "tier": "info"
+   },
+   {
+    "count": 5,
+    "event_type": "TARGET_HIT",
+    "tier": "info"
+   },
+   {
+    "count": 2,
+    "event_type": "TRAILING_STOP_HIT",
+    "tier": "info"
+   }
+  ],
+  "counted_tiers": [
+   "action",
+   "critical"
+  ],
+  "flood_minutes": 0,
+  "flood_threshold": 10.0,
+  "green_max": 3.0,
+  "groups_by_tier": {
+   "action": 14,
+   "critical": 2,
+   "info": 47
+  },
+  "opening_quiet_minutes": 15.0,
+  "peak_window_count": 4,
+  "peak_window_ends_at": "13:10",
+  "ten_minute_rule": "ISA-18.2 / EEMUA 191: about 1 new alarm per 10 minutes sustained, a burst of ~10 at most",
+  "window_minutes": 10.0
+ },
+ "backtest_gate": {
+  "available": true,
+  "by_verdict": {
+   "HOLD": 383
+  },
+  "by_verdict_code": {
+   "HOLD CONFIG_VERSION_MISMATCH": 11,
+   "HOLD DIRECTION_FILTER_DISAGREES": 3,
+   "HOLD DIRECTION_FILTER_UNAVAILABLE": 1,
+   "HOLD REGIME_INELIGIBLE": 16,
+   "HOLD UNPROVEN_FAMILY": 352
+  },
+  "events_with_verdict_today": 383,
+  "mode": {
+   "shadow": 383
+  }
+ },
+ "engine_outcomes": {
+  "available": false,
+  "reason": "engine database has no signal_outcomes table yet (run `python -m signal_engine.outcomes --date 2026-10-07`)"
+ },
+ "files": {
+  "batch_jobs": {
+   "backtest_certify": {
+    "attempts": 1,
+    "session": "2026-10-06",
+    "status": "SUCCESS"
+   },
+   "backtest_fetch": {
+    "attempts": 1,
+    "session": "2026-10-06",
+    "status": "SUCCESS"
+   },
+   "backtest_run": {
+    "attempts": 1,
+    "session": "2026-10-06",
+    "status": "SUCCESS"
+   },
+   "insight_archive": {
+    "attempts": 1,
+    "session": "2026-10-06",
+    "status": "SUCCESS"
+   },
+   "market_events": {
+    "attempts": 1,
+    "session": "2026-10-06",
+    "status": "SUCCESS"
+   },
+   "minute_history": {
+    "attempts": 1,
+    "session": "2026-10-06",
+    "status": "SUCCESS"
+   },
+   "replay_catalogue": {
+    "attempts": 1,
+    "session": "2026-10-07",
+    "status": "SUCCESS"
+   },
+   "replay_universe": {
+    "attempts": 1,
+    "session": "2026-10-06",
+    "status": "SUCCESS"
+   },
+   "scoreboard": {
+    "attempts": 1,
+    "session": "2026-10-06",
+    "status": "SUCCESS"
+   },
+   "session_options": {
+    "attempts": 1,
+    "session": "2026-10-06",
+    "status": "SUCCESS"
+   },
+   "vix_history": {
+    "attempts": 1,
+    "session": "2026-10-06",
+    "status": "SUCCESS"
+   }
+  },
+  "incident_files": [
+   {
+    "file": "20261007-030508-go-no-go-no-go.md",
+    "summary": ""
+   },
+   {
+    "file": "20261007-031703-go-no-go-no-go.md",
+    "summary": ""
+   },
+   {
+    "file": "20261007-031934-mia-orchestrator-degraded-insight_reference.md",
+    "summary": "Platform health reports degraded/unreachable: insight_reference"
+   },
+   {
+    "file": "20261007-050641-mia-orchestrator-degraded-insight.md",
+    "summary": "Platform health reports degraded/unreachable: insight"
+   },
+   {
+    "file": "20261007-060101-mia-orchestrator-degraded-platform,insight.md",
+    "summary": "Platform health reports degraded/unreachable: platform,insight"
+   },
+   {
+    "file": "20261007-070118-mia-orchestrator-degraded-platform,insight.md",
+    "summary": "Platform health reports degraded/unreachable: platform,insight"
+   },
+   {
+    "file": "20261007-080132-mia-orchestrator-degraded-platform,insight.md",
+    "summary": "Platform health reports degraded/unreachable: platform,insight"
+   },
+   {
+    "file": "20261007-115941-mia-orchestrator-degraded-insight_reference.md",
+    "summary": "Platform health reports degraded/unreachable: insight_reference"
+   },
+   {
+    "file": "20261007-145748-mia-orchestrator-degraded-insight_reference.md",
+    "summary": "Platform health reports degraded/unreachable: insight_reference"
+   }
+  ],
+  "insight_archive": {
+   "files": 4
+  },
+  "recorder": {
+   "by_type": {
+    "EVENT": 190,
+    "SESSION_END": 1,
+    "SESSION_START": 1
+   },
+   "rows": 192
+  },
+  "verify_reports": {
+   "by_result": {
+    "PASS": 7
+   },
+   "count": 7,
+   "last": {
+    "file": "20261007-155716.md",
+    "readiness_warnings": 0,
+    "result": "PASS"
+   },
+   "not_passed": []
+  }
+ },
+ "format": "marketmind-session-report/1",
+ "generated_at": "2026-10-08T08:00:18+05:30",
+ "ideas": {
+  "available": true,
+  "contract_expired_but_active": {
+   "count": 0,
+   "example_idea_ids": []
+  },
+  "ideas_opened_today": 179,
+  "ideas_total": 1009,
+  "outcome_without_entry_all_time": {
+   "count": 0,
+   "example_idea_ids": []
+  },
+  "premature_expiry": {
+   "activated_recorded_after_expired_all_time": 35,
+   "activated_recorded_after_expired_today": 0,
+   "both_events_all_time": 37,
+   "example_idea_ids": [
+    "04c903ec1ab6fc9a",
+    "05d5db6b8869b7e5",
+    "0f8d12b3048fc7f0"
+   ]
+  },
+  "status_of_today_ideas_by_kind": {
+   "EQUITY": {
+    "ACTIVE": 27,
+    "CLOSED": 4
+   },
+   "OPTION": {
+    "ACTIVE": 28,
+    "CANCELLED": 20,
+    "CLOSED": 63,
+    "EXPIRED": 30,
+    "WATCH_ONLY": 7
+   }
+  },
+  "today_by_family": {
+   "BREAKOUT": {
+    "activated": 0,
+    "entered": 15,
+    "expired": 0,
+    "new": 15,
+    "stop": 0,
+    "target": 6
+   },
+   "PULLBACK": {
+    "activated": 0,
+    "entered": 16,
+    "expired": 0,
+    "new": 16,
+    "stop": 0,
+    "target": 3
+   },
+   "STAGED_BREAKDOWN": {
+    "activated": 49,
+    "entered": 49,
+    "expired": 19,
+    "new": 79,
+    "stop": 26,
+    "target": 20
+   },
+   "STAGED_BREAKOUT": {
+    "activated": 42,
+    "entered": 42,
+    "expired": 11,
+    "new": 62,
+    "stop": 35,
+    "target": 19
+   }
+  },
+  "voided_events_all_time": {
+   "IDEA_EXPIRED": 35
+  }
+ },
+ "inbox": {
+  "approvals_today": [],
+  "available": true,
+  "by_category_status_all_time": {
+   "INDEX_PLAN": {
+    "APPROVED": 1,
+    "LAPSED": 2
+   },
+   "OPTION_IDEA": {
+    "LAPSED": 77,
+    "REJECTED": 8
+   },
+   "PERSONAL_TRADE": {
+    "ALERT_ONLY": 184,
+    "APPROVED": 1
+   },
+   "STOCK_IDEA": {
+    "LAPSED": 302
+   },
+   "WATCHLIST": {
+    "LAPSED": 13
+   }
+  },
+  "by_category_status_today": {
+   "INDEX_PLAN": {
+    "LAPSED": 1
+   },
+   "OPTION_IDEA": {
+    "LAPSED": 7,
+    "REJECTED": 8
+   },
+   "PERSONAL_TRADE": {
+    "ALERT_ONLY": 50
+   },
+   "STOCK_IDEA": {
+    "LAPSED": 19
+   },
+   "WATCHLIST": {
+    "LAPSED": 5
+   }
+  },
+  "gate_overrides_all_time": {},
+  "pending_older_than_today": {},
+  "personal_trade_events_all_time": {
+   "EARLY_EXIT_WARNING": 6,
+   "LIMIT_LOSS_EXIT": 9,
+   "LIMIT_STOP_ADVISED": 31,
+   "PERSONAL_CLOSED": 48,
+   "PERSONAL_OPENED": 50,
+   "STOP_HIT": 3,
+   "STOP_NEAR": 8,
+   "TARGET_1_HIT": 9,
+   "TARGET_2_HIT": 1,
+   "TRAIL_MOVED": 20
+  },
+  "personal_trade_events_today": {
+   "EARLY_EXIT_WARNING": 3,
+   "PERSONAL_CLOSED": 17,
+   "PERSONAL_OPENED": 17,
+   "STOP_HIT": 2,
+   "STOP_NEAR": 1,
+   "TARGET_1_HIT": 3,
+   "TARGET_2_HIT": 1,
+   "TRAIL_MOVED": 6
+  },
+  "risk_gate_verdicts_stored_today": {},
+  "total": 588
+ },
+ "journal": {
+  "available": true,
+  "distinct_errors": 5,
+  "errors": [
+   {
+    "count": 66,
+    "first_line": "mia-collector: {\"ts\": \"#-#-#T#:#:#+#:#\", \"level\": \"ERROR\", \"service\": \"SIGNAL_ENGINE\", \"logger\": \"kiteconnect.ticker\", \"message\": \"Connection error: # - connection was closed "
+   },
+   {
+    "count": 66,
+    "first_line": "mia-collector: {\"ts\": \"#-#-#T#:#:#+#:#\", \"level\": \"ERROR\", \"service\": \"SIGNAL_ENGINE\", \"logger\": \"kiteconnect.ticker\", \"message\": \"Connection closed: # - connection was closed"
+   },
+   {
+    "count": 25,
+    "first_line": "mia-tracker: {\"ts\": \"#-#-#T#:#:#+#:#\", \"level\": \"WARNING\", \"service\": \"TRACKER\", \"logger\": \"trade_tracker.personal_trades\", \"message\": \"personal_positions_unavailable error="
+   },
+   {
+    "count": 4,
+    "first_line": "mia-orchestrator: {\"ts\": \"#-#-#T#:#:#+#:#\", \"level\": \"WARNING\", \"service\": \"ORCHESTRATOR\", \"logger\": \"orchestrator.premarket_plan\", \"message\": \"premarket_plan_source_unavailable "
+   },
+   {
+    "count": 2,
+    "first_line": "mia-collector: {\"ts\": \"#-#-#T#:#:#+#:#\", \"level\": \"INFO\", \"service\": \"SIGNAL_ENGINE\", \"logger\": \"signal_engine.service\", \"message\": \"fut_history_failed\", \"event\": \"fut_history"
+   }
+  ],
+  "lines": 8999,
+  "starts_by_description": {
+   "AIAD API (:8766)": 12,
+   "AIAD Web (:3100)": 8,
+   "AIAD daily reference comparison, weekdays 16:30 IST": 1,
+   "AIAD evidence intake every 2 minutes": 1,
+   "AIAD local model ready for the market session, weekdays 08:55 IST": 1,
+   "AIAD local model unloaded after the close, weekdays 16:00 IST": 1,
+   "MIA Athena API (:8000)": 8,
+   "MIA Athena Client - Next.js production (:3000)": 15,
+   "MIA Insight data from Kite (:8004, read-only market data; T-143)": 8,
+   "MIA Orchestrator (:8001)": 8,
+   "MIA Project Insight (:4173, market data from Kite via mia-insight-data; T-143)": 8,
+   "MIA Project Insight ORIGINAL for comparison (:4174, remote Insight server; T-143)": 8,
+   "MIA Trade Tracker (:8002)": 8,
+   "MIA home Wi-Fi gateway (127.0.0.1:3001 -> web client :3000, login enforced by the client) - T-231": 6,
+   "MIA signal engine: Kite WebSocket collector, 44/200 EMA pullback rules, observe-only by default (:80": 8,
+   "MarketMind disk guard history sample, daily 19:30 IST (R-095)": 1,
+   "MarketMind nightly session bundle (after the after-close batches) and the next-morning completion ru": 1,
+   "MarketMind pre-open check at 08:35 IST on weekdays (R-095)": 1,
+   "Retry the NSE F&O ban list on trading mornings and the evening it is published (T-216)": 1,
+   "Run the MarketMind watchdog every minute": 1
+  },
+  "units": {
+   "aiad-api": {
+    "deactivated": 12
+   },
+   "aiad-cool": {
+    "deactivated": 2
+   },
+   "aiad-knowledge-intake": {
+    "deactivated": 405,
+    "exit_nonzero": 1,
+    "failed": 1
+   },
+   "aiad-reference-daily": {
+    "deactivated": 1
+   },
+   "aiad-warm": {
+    "deactivated": 2
+   },
+   "aiad-web": {
+    "deactivated": 8
+   },
+   "marketmind-ai-20261007-031934-mia-orchestrator": {
+    "deactivated": 1
+   },
+   "marketmind-ai-20261007-050641-mia-orchestrator": {
+    "deactivated": 1
+   },
+   "marketmind-ai-20261007-060101-mia-orchestrator": {
+    "deactivated": 1
+   },
+   "marketmind-ai-20261007-070118-mia-orchestrator": {
+    "deactivated": 1
+   },
+   "marketmind-ai-20261007-080032-mia-athena": {
+    "deactivated": 1
+   },
+   "marketmind-ai-20261007-080132-mia-orchestrator": {
+    "deactivated": 1
+   },
+   "marketmind-ai-20261007-115941-mia-orchestrator": {
+    "deactivated": 1
+   },
+   "marketmind-ai-20261007-145748-mia-orchestrator": {
+    "deactivated": 1
+   },
+   "marketmind-disk-guard": {
+    "deactivated": 1
+   },
+   "marketmind-preopen-check": {
+    "deactivated": 2
+   },
+   "marketmind-session-bundle": {
+    "deactivated": 2
+   },
+   "marketmind-watchdog": {
+    "deactivated": 813
+   },
+   "mia-athena": {
+    "deactivated": 8
+   },
+   "mia-ban-list": {
+    "deactivated": 7
+   },
+   "mia-batches": {
+    "deactivated": 2
+   },
+   "mia-client": {
+    "deactivated": 14,
+    "exit_nonzero": 1,
+    "failed": 1,
+    "sigkill": 10
+   },
+   "mia-collector": {
+    "deactivated": 8
+   },
+   "mia-insight": {
+    "deactivated": 8
+   },
+   "mia-insight-archive": {
+    "deactivated": 4
+   },
+   "mia-insight-compare": {
+    "deactivated": 9
+   },
+   "mia-insight-data": {
+    "deactivated": 8
+   },
+   "mia-insight-reference": {
+    "deactivated": 8
+   },
+   "mia-lan-gateway": {
+    "deactivated": 6
+   },
+   "mia-orchestrator": {
+    "deactivated": 8
+   },
+   "mia-recorder": {
+    "deactivated": 2
+   },
+   "mia-tracker": {
+    "deactivated": 8
+   }
+  }
+ },
+ "labels_missing": false,
+ "live": {
+  "at": "2026-10-08T08:00:19+05:30",
+  "backtest_fetch": {
+   "attempts": 1,
+   "finished_at": "2026-10-07T12:07:40.246475+00:00",
+   "reason": null,
+   "session": "2026-10-07",
+   "started_at": "2026-10-07T11:46:21.817948+00:00",
+   "status": "SUCCESS"
+  },
+  "data_status": {
+   "exit": 0,
+   "lines": [
+    "catalogue                     6 files  newest 2026-10-07",
+    "universe/day                740 files  newest 2026-10-07",
+    "universe/15minute           740 files  newest 2026-10-07",
+    "minute_history/minute       235 files  newest 2026-10-07",
+    "backtest                      6 files  newest 2026-10-07"
+   ]
+  },
+  "health": {
+   "exit": 0,
+   "lines": [
+    "[PASS] MIA Athena",
+    "[PASS] MIA Orchestrator",
+    "[PASS] MIA Tracker",
+    "[PASS] MIA Dashboard",
+    "[PASS] AIAD API (via web)",
+    "[PASS] AIAD Web",
+    "[PASS] Ollama (local AI)",
+    "[PASS] Insight data (Kite-built)",
+    "[PASS] Project Insight",
+    "[PASS] MIA Orchestrator ready (workers, database)",
+    "Optional mia-collector: ok",
+    "Deployed: 57c2b39 \u00b7 running: athena=57c2b39 orchestrator=57c2b39 tracker=57c2b39",
+    "Watchdog last check: 2026-10-08T08:00:18+05:30 mia-athena=ok mia-orchestrator=ok mia-tracker=ok mia-client=ok aiad-api=ok aiad-web=ok mia-insight=ok mia-insight-data=ok mia-insight-reference=ok mia-co"
+   ]
+  },
+  "perms_check": {
+   "exit": 0,
+   "problems": [],
+   "result": "perms: runtime data is owned by mia and not world-accessible"
+  },
+  "units": {
+   "mia-athena": {
+    "ActiveEnterTimestamp": "Thu 2026-10-08 05:42:43 IST",
+    "ActiveState": "active",
+    "NRestarts": "0"
+   },
+   "mia-client": {
+    "ActiveEnterTimestamp": "Thu 2026-10-08 05:42:43 IST",
+    "ActiveState": "active",
+    "NRestarts": "0"
+   },
+   "mia-insight-data": {
+    "ActiveEnterTimestamp": "Thu 2026-10-08 05:42:43 IST",
+    "ActiveState": "active",
+    "NRestarts": "0"
+   },
+   "mia-orchestrator": {
+    "ActiveEnterTimestamp": "Thu 2026-10-08 05:42:43 IST",
+    "ActiveState": "active",
+    "NRestarts": "0"
+   },
+   "mia-tracker": {
+    "ActiveEnterTimestamp": "Thu 2026-10-08 05:42:43 IST",
+    "ActiveState": "active",
+    "NRestarts": "0"
+   }
+  },
+  "verify": {
+   "exit": 0,
+   "failures": [],
+   "readiness_warnings": [
+    "[WARN] Kite logged in on this machine today \u2014 no valid token \u2192 MIA \u2192 Settings \u2192 Connect Zerodha (daily, after 06:00)",
+    "[WARN] signal engine (mia-collector :8005) \u2014 DEGRADED: KITE_SESSION_INVALID \u2192 double-click Status MarketMind for the engine state; a missing package is installed by Update MarketMind"
+   ],
+   "summary": "ALL CHECKS PASSED \u00b7 2 machine readiness warning(s) \u2014 report: /var/log/marketmind/verify/20261008-080019.md"
+  }
+ },
+ "manifest": {
+  "created_at": "2026-10-07T16:03:05+05:30",
+  "git_commit": "ea0fe20071abb452dff6fb22fe1942dea1be7e5e",
+  "hostname": "LAPTOP-33V4IGM1",
+  "journal": "8999 lines, 1 credential-like values redacted",
+  "missing": [
+   "db/notifications.sqlite3 (/opt/marketmind/mia/telegram_bot/data/notifications.sqlite3)"
+  ],
+  "session_date": "2026-10-07"
+ },
+ "operations": {
+  "available": true,
+  "backtest_fetch_events_today": [],
+  "batch_alerts_today": {
+   "market_events_source_unavailable": 8
+  },
+  "events_today_by_service": {
+   "ATHENA": 3441,
+   "BATCH_SCHEDULER": 3,
+   "CLIENT": 907,
+   "INSIGHT_ARCHIVE": 4,
+   "INSIGHT_DATA": 8077,
+   "MARKET_EVENTS": 8,
+   "NOTIFIER": 42,
+   "ORCHESTRATOR": 8673,
+   "SIGNAL_ENGINE": 1380,
+   "TRACKER": 2340
+  },
+  "incidents_today": [
+   {
+    "count": 132,
+    "event": "application_log",
+    "first": "07:06",
+    "last": "13:01",
+    "service": "SIGNAL_ENGINE"
+   },
+   {
+    "count": 2,
+    "event": "application_log",
+    "first": "08:04",
+    "last": "08:10",
+    "service": "ATHENA"
+   }
+  ],
+  "kite_token_events_today": {
+   "kite_session_invalid": 7
+  }
+ },
+ "personal": {
+  "available": true,
+  "events_all_time": {
+   "LIMIT_LOSS_EXIT": 9,
+   "LIMIT_STOP_ADVISED": 31,
+   "PERSONAL_CLOSED": 48,
+   "PERSONAL_OPENED": 50,
+   "STOP_HIT": 3,
+   "STOP_NEAR": 8,
+   "TARGET_1_HIT": 9,
+   "TARGET_2_HIT": 1,
+   "TRAIL_MOVED": 20
+  },
+  "events_today": {
+   "PERSONAL_CLOSED": 17,
+   "PERSONAL_OPENED": 17,
+   "STOP_HIT": 2,
+   "STOP_NEAR": 1,
+   "TARGET_1_HIT": 3,
+   "TARGET_2_HIT": 1,
+   "TRAIL_MOVED": 6
+  },
+  "positions_closed_today": 19,
+  "positions_open_at_export": 2,
+  "positions_opened_today": 19
+ },
+ "picks": {
+  "available": true,
+  "candidates": 24,
+  "cap_reached": 0,
+  "cap_reached_outcomes": {},
+  "closed_with_r": 0,
+  "expired": 23,
+  "invalid": 0,
+  "listed_picks": 1,
+  "mean_r_underlying": null,
+  "outcomes": {
+   "OPEN_AT_CLOSE": 1
+  },
+  "replacements": 0,
+  "rescores": 6,
+  "triggered": 1
+ },
+ "provenance": {
+  "available": true,
+  "by_stamp": {
+   "c040ca9 / 83b9d1053c2f": 1356
+  },
+  "replayed_into_live": 0,
+  "unstamped": 0
+ },
+ "scoreboard": {
+  "config_versions": {
+   "costs": "2dca8f5fa392",
+   "costs_as_of": "2026-10-06",
+   "ideas": "a189ffd0d20e",
+   "validation": "e0f3396956d3"
+  },
+  "entered_mia_trades": 91,
+  "entered_without_bars": 0,
+  "mia_data": true,
+  "note": null,
+  "ran": true,
+  "rows": [
+   {
+    "accuracy": 0.5,
+    "accuracy_decided": 0.5,
+    "ambiguous": 0,
+    "baseline": {
+     "break_even_after_costs": 0.6422,
+     "break_even_rate": 0.5928,
+     "ci_level": 0.95,
+     "excursion": {
+      "losers": {
+       "median_mae_r": 1.025,
+       "median_mfe_r": 0.152,
+       "n": 2
+      },
+      "winners": {
+       "median_mae_r": 0.217,
+       "median_mfe_r": 0.858,
+       "n": 2
+      }
+     },
+     "expectancy_rupees": {
+      "ci": [
+       -3724.375,
+       2424.0
+      ],
+      "mean": -650.1875,
+      "n": 4,
+      "note": "n too small (n=4, minimum 30): treat as noise",
+      "resampled": "trade"
+     },
+     "interval": [
+      0.15,
+      0.85
+     ],
+     "min_n": 30,
+     "n": 4,
+     "no_skill_empirical": null,
+     "no_skill_rate": 0.5928,
+     "rate": 0.5,
+     "reward_risk": 0.687,
+     "sufficient": false,
+     "text": "T1 rate: n too small (n=4, minimum 30); rate not shown"
+    },
+    "entered": 4,
+    "expectancy_rupees": -650.19,
+    "ideas": 4,
+    "labelled": 4,
+    "max_drawdown_rupees": 7448.75,
+    "net_rupees": -2600.75,
+    "noise": 2,
+    "system": "MIA notified",
+    "worst_trade_rupees": -3787.31
+   },
+   {
+    "accuracy": 0.495,
+    "accuracy_decided": 0.652,
+    "ambiguous": 0,
+    "baseline": {
+     "break_even_after_costs": 0.6318,
+     "break_even_rate": 0.5833,
+     "ci_level": 0.95,
+     "excursion": {
+      "losers": {
+       "median_mae_r": 1.03,
+       "median_mfe_r": 0.117,
+       "n": 24
+      },
+      "winners": {
+       "median_mae_r": 0.146,
+       "median_mfe_r": 0.806,
+       "n": 45
+      }
+     },
+     "expectancy_rupees": {
+      "ci": [
+       -673.5825,
+       462.2115
+      ],
+      "mean": -84.4904,
+      "n": 91,
+      "resampled": "trade"
+     },
+     "interval": [
+      0.3941,
+      0.5954
+     ],
+     "min_n": 30,
+     "n": 91,
+     "no_skill_empirical": null,
+     "no_skill_rate": 0.5833,
+     "rate": 0.4945,
+     "reward_risk": 0.714,
+     "sufficient": true,
+     "text": "T1 rate 49.5% (n=91, 39-60% interval) vs no-skill 58.3%, break-even after costs 63.2%"
+    },
+    "entered": 91,
+    "expectancy_rupees": -84.49,
+    "ideas": 148,
+    "labelled": 91,
+    "max_drawdown_rupees": 27734.5,
+    "net_rupees": -7688.63,
+    "noise": 34,
+    "system": "MIA all",
+    "worst_trade_rupees": -8090.87
+   },
+   {
+    "accuracy": null,
+    "accuracy_decided": null,
+    "ambiguous": 0,
+    "baseline": {
+     "break_even_after_costs": null,
+     "break_even_rate": null,
+     "ci_level": 0.95,
+     "excursion": {
+      "losers": {
+       "median_mae_r": null,
+       "median_mfe_r": null,
+       "n": 0
+      },
+      "winners": {
+       "median_mae_r": null,
+       "median_mfe_r": null,
+       "n": 0
+      }
+     },
+     "expectancy_rupees": {
+      "ci": null,
+      "mean": null,
+      "n": 0,
+      "note": "n too small (n=0, minimum 30): treat as noise"
+     },
+     "interval": null,
+     "min_n": 30,
+     "n": 0,
+     "no_skill_empirical": null,
+     "no_skill_rate": null,
+     "rate": null,
+     "reward_risk": null,
+     "sufficient": false,
+     "text": "T1 rate: not measurable (n=0)"
+    },
+    "entered": 0,
+    "expectancy_rupees": null,
+    "ideas": 0,
+    "labelled": 0,
+    "max_drawdown_rupees": 0.0,
+    "net_rupees": 0.0,
+    "noise": 0,
+    "system": "Reference",
+    "worst_trade_rupees": null
+   }
+  ],
+  "session": "2026-10-07"
+ },
+ "session_date": "2026-10-07",
+ "study": "LAPTOP-33V4IGM1-2026-10-07"
+}
