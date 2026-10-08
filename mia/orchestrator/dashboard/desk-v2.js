@@ -12,15 +12,13 @@
     try {
       const q = new URLSearchParams(location.search).get('desk');
       if (q === 'v2' || q === 'v1') { try { localStorage.setItem(SWITCH_KEY, q); } catch { /* preference only */ } return q === 'v2'; }
-      return localStorage.getItem(SWITCH_KEY) === 'v2';
-    } catch { return false; }
+      return true;   // 9 Oct 2026: desk v2 is the default (index.html decides first; this is the fallback)
+    } catch { return true; }
   })();
   const setSwitch = v => {
     try { localStorage.setItem(SWITCH_KEY, v); } catch { /* preference only */ }
     const u = new URL(location.href); u.searchParams.set('desk', v);
-    // 8 Oct: inside the Athena page (framed) desk v2 opens full-page in a new tab; the frame keeps the current layout.
-    if (window.self !== window.top && v === 'v2') { window.open(u.toString(), '_blank', 'noopener'); return; }
-    location.href = u.toString();
+    location.href = u.toString();   // 9 Oct: v2 is the default in the Athena frame too, so the switch stays in place
   };
   if (!wanted) {
     // the current layout stays the default; offer the new one as a small, explicit choice
@@ -29,7 +27,7 @@
       if (!host || document.getElementById('dv-try')) return;
       const b = document.createElement('button');
       b.id = 'dv-try'; b.type = 'button'; b.className = 'btn btn-small'; b.textContent = 'New desk layout';
-      b.title = 'Try the new desk (one row per trade or idea, one case file). The current layout stays the default; switch back from the ? menu.';
+      b.title = 'Back to the desk (the default since 9 Oct: one row per trade or idea, one case file).';
       b.addEventListener('click', () => setSwitch('v2'));
       host.appendChild(b);
     };
@@ -154,7 +152,7 @@
   const qNifty = quote('NIFTY', 'nifty-price', 'nifty-change'), qBank = quote('BANKNIFTY', 'bn-price', 'bn-change');
   const qVix = el('span', 'dv-q dv-wide'); qVix.append(el('b', null, 'VIX'), el('span', 'num', '—'));
   const pill = (cls) => { const p = el('span', `dv-pill ${cls || ''}`.trim()); p.append(el('span', 'dv-dot'), el('span')); return p; };
-  const pRO = el('span', 'dv-pill', 'Read-only here · act on the desk PC'), pKite = pill(), pInsight = pill('dv-wide'), pMode = el('span', 'dv-pill'), pDay = el('span', 'dv-pill'), pRisk = el('span', 'dv-pill'), pLoad = pill('dv-wide');
+  const pRO = el('span', 'dv-pill', 'Read-only here · act on the desk PC'), pKite = pill(), pInsight = pill('dv-wide'), pMode = el('span', 'dv-pill'), pDay = el('span', 'dv-pill'), pRisk = el('span', 'dv-pill'), pDisc = el('span', 'dv-pill'), pLoad = pill('dv-wide');
   pMode.title = 'Trading mode (status, not a button). Nothing is ordered.';
   const liveSeg = el('span', 'dv-seg'); liveSeg.setAttribute('role', 'group'); liveSeg.setAttribute('aria-label', 'Live or TEST data');
   const bLive = el('button', null, 'Live'), bTest = el('button', null, 'TEST data');
@@ -177,7 +175,7 @@
   bDesk.addEventListener('click', () => showView('desk')); bReview.addEventListener('click', () => showView('review'));
   viewSeg.append(bDesk, bReview);
   const tourSlot = el('span', 'dv-tourslot');   // desk-tour.js: "Tour after the close" chip while the session runs
-  strip.append(phaseEl, qNifty, qBank, qVix, pRO, pKite, pInsight, pMode, pDay, pRisk, pLoad, el('span', 'dv-grow'), viewSeg, liveSeg, refreshBtn, refreshed, tourSlot, helpBtn);
+  strip.append(phaseEl, qNifty, qBank, qVix, pRO, pKite, pInsight, pMode, pDay, pRisk, pDisc, pLoad, el('span', 'dv-grow'), viewSeg, liveSeg, refreshBtn, refreshed, tourSlot, helpBtn);
   // 8 Oct (live): sound controls (alerts-fx Enable sound / mute / volume / Sound test + the entry-alarm speaker) live in
   // #app, which v2 hides; they are moved into a slim header row under the strip (same nodes, listeners intact, never
   // duplicated; the strip itself stays one row). Its height is fixed from the first paint, so adopting moves nothing.
@@ -297,7 +295,7 @@
       el('h3', null, 'Tour'), btn('Take the tour (5 steps, non-modal)', 'dv-btn-small', () => { togglePop(false); window.MIA_DESK_TOUR?.start?.(); }, 'Replays the first-run tour. Skip ends it at any step; it never blocks a click.'),
       el('h3', null, 'Glossary'), glossary(),
       el('h3', null, 'Layout'), btn('Review', 'dv-btn-small', () => showView('review'), 'Session outcomes, closed-trade review, alert history + CSV, replay, TEST runs, paper ideas, scanner, markets, diagnostics, operations'),
-      btn('Old layout', '', () => setSwitch('v1'), 'Back to the current desk layout (remembered)'),
+      btn('Old layout', '', () => setSwitch('v1'), 'Open the old layout for this page load (?desk=v1); the desk is the default'),
       btn('Close', 'dv-btn-small', () => togglePop(false)));
   }
   function togglePop(force, term) {
@@ -331,12 +329,13 @@
   sub('ideas', d => { data.ideas = d?.items || []; });
   sub('config', d => { data.limits = d?.risk_limits || {}; });
   sub('history', d => { const today = F.todayIst(); data.history = (d?.items || []).filter(i => i.status !== 'PENDING_APPROVAL' && !['PERSONAL_TRADE', 'TRADE'].includes(i.category) && F.istDay(i.decided_at || F.itemTimeIso(i)) === today && F.queueKind(i) === 'entry'); });
-  sub('testMode', d => { data.testMode = d; if (!d?.enabled && ui.test) setTest(false); });
+  sub('testMode', d => { data.testMode = d; if (!F.testGate(d).available && ui.test) setTest(false); });   // 8 Oct: off in market hours
   sub('forwarding', d => { data.forwarding = typeof d?.forwarding_enabled === 'boolean' ? d.forwarding_enabled : null; });
   let refreshedAt = null;
   window.addEventListener('mia-alert-acks', () => schedule());
+  window.addEventListener('mia-live-prices', () => schedule());   // 8 Oct: live position prices (desk-live-prices.js)
   function setTest(on) {
-    ui.test = Boolean(on && data.testMode?.enabled);
+    ui.test = Boolean(on && F.testGate(data.testMode).available);   // 8 Oct: never during the live session
     if (ui.test) sub('testQueue', d => { data.testQueue = filterTestQueue(d); }); else { drop('testQueue'); data.testQueue = null; }
     if (ui.selected && /^q:/.test(ui.selected)) ui.selected = null;
     schedule();
@@ -435,10 +434,22 @@
     setText(pRisk, rd.strip);
     pRisk.title = `GET /api/orchestrator/risk-day: realised net after charges, open risk from each leg's average entry to its current stop with charges and slippage (review M1)${sf.oneR ? `; 1R = ${money(sf.oneR)}` : '; 1R unknown'}. ${rd.text}. Information only (D-006).`;
     pRisk.dataset.tone = rd.ok ? (num(rd.usedPct) && rd.usedPct >= 100 ? 'bad' : '') : 'warn';
+    // user 8 Oct 2026 (second risk opinion): give-back from today's peak + entries vs the advisory limit, plain facts
+    // from the Tracker day block (D-006: no threshold on the give-back, nothing blocked)
+    const disc = sf.discipline;
+    setText(pDisc, `${disc.giveBack.text} · ${disc.entries.text}`);
+    pDisc.title = `${disc.giveBack.title} ${disc.entries.title}`;
+    pDisc.dataset.tone = disc.entries.reached ? 'warn' : '';
+    pDisc.dataset.testid = 'day-discipline';
+    // shown only when it says something (profit given back, or the advisory entry count reached) so the strip stays
+    // one row; otherwise the same facts are in the day pill's tooltip
+    pDisc.hidden = !(disc.entries.reached || (disc.giveBack.ok && /[1-9]/.test(disc.giveBack.text)));
+    if (pDisc.hidden) pDay.title = `${pDay.title || ''} ${disc.giveBack.title} ${disc.entries.title}`.trim();
     const s = data.monitor?.alert_stats;
     pLoad.dataset.tone = s ? (s.level === 'green' ? 'ok' : s.level === 'amber' ? 'warn' : 'bad') : '';
     setText(pLoad.lastChild, s ? `Load ${String(s.level).toUpperCase()} ${s.current_window}/${s.window_minutes}m` : 'Load —');
     bTest.hidden = !data.testMode?.enabled;
+    { const g = F.testGate(data.testMode); bTest.disabled = !g.available; bTest.title = g.available ? F.TEST_TITLE : g.reason; }
     setAttr(bLive, 'aria-pressed', String(!ui.test)); setAttr(bTest, 'aria-pressed', String(ui.test));
     setAttr(bDesk, 'aria-pressed', String(ui.view === 'desk')); setAttr(bReview, 'aria-pressed', String(ui.view === 'review'));
     setText(refreshed, refreshedAt ? `↻ ${new Date(refreshedAt).toLocaleTimeString('en-IN', {timeZone: 'Asia/Kolkata', hour12: false})}` : 'not refreshed yet');

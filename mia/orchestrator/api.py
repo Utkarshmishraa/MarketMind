@@ -445,6 +445,9 @@ def create_app(
     from orchestrator.desk_day import build_router as build_desk_day_router; app.include_router(build_desk_day_router(idea_store))   # 8 Oct user decisions: new-idea sound policy, ranked shortlist, NSE calendar
     from orchestrator.nifty_context_router import build_router as build_nifty_context_router; app.include_router(build_nifty_context_router(repo, idea_store, config))   # T-409 U1: NIFTY market-context card, read-only
     from orchestrator.personal_closed_router import build_router as build_personal_closed_router; app.include_router(build_personal_closed_router(getattr(config, "trade_tracker_url", None)))   # 8 Oct: full closed-leg records for the desk Review card, read-only
+    from orchestrator.personal_summary_router import build_router as build_personal_summary_router; app.include_router(build_personal_summary_router(getattr(config, "trade_tracker_url", None)))   # review S6 (8 Oct): compact read-only personal-trades summary for AIAD's trade desk
+    from orchestrator.personal_prices_router import build_router as build_personal_prices_router; app.include_router(build_personal_prices_router(getattr(config, "trade_tracker_url", None)))   # 8 Oct: live position prices (Kite stream) for the desk, read-only
+    from orchestrator.desk_ai_router import build_router as build_desk_ai_router; app.include_router(build_desk_ai_router(repo, idea_store, getattr(config, "trade_tracker_url", None)))   # 9 Oct demo: desk AI assistant (AIAD explain / ask / debrief), advisory, read-only
     from orchestrator.observed_signals_router import build_router as build_observed_router; app.include_router(build_observed_router(idea_store))   # T-333 (R-098) observed-signals live board, read-only
     from orchestrator.ideas.picks import PicksService; from orchestrator.picks_router import build_router as build_picks_router; app.state.picks_service = PicksService(idea_store, ideas_service); app.include_router(build_picks_router(app.state.picks_service))   # R-093 picks board
     from orchestrator.premarket_plan_router import build_router as build_premarket_plan_router; app.include_router(build_premarket_plan_router(repo, idea_store, app.state.picks_service, ban_list_store, manager, config))   # T-337 game plan, read-only
@@ -591,7 +594,7 @@ def create_app(
     @app.get('/{name}.js', include_in_schema=False)
     async def operational_script(name: str):
         if name not in {'related-charts', 'trade-alarm', 'operations', 'dashboard', 'release-ui', 'ideas-view', 'scanner-panel', 'context-panel', 'picks-panel', 'plan-panel', 'observed-panel', 'outcomes-panel', 'alert-acks', 'alerts-fx', 'coach',
-                        'desk-poll', 'desk-format', 'desk-model', 'desk-v2', 'desk-review', 'desk-tour'}:   # T-389 shared poller + desk v2 (+ Review view, tour)
+                        'desk-live-prices', 'desk-poll', 'desk-format', 'desk-model', 'desk-v2', 'desk-review', 'desk-tour', 'desk-ai'}:   # T-389 shared poller + desk v2 (+ Review view, tour)
             raise HTTPException(404, 'Script unavailable')
         return FileResponse(_DASHBOARD_DIR / f'{name}.js', media_type='text/javascript')
 
@@ -1560,8 +1563,9 @@ def create_app(
             out = await explain_decision(found)
         except AiadUnavailable as exc:
             raise HTTPException(status_code=503, detail=f"AI explanation unavailable (AIAD): {exc}") from exc
-        return {"decision_id": decision_id, "model": out["model"], "provider": "AIAD",
-                "explanation": (out["analysis"] or {}).get("summary", ""), **out, "decision": found}
+        return {"decision_id": decision_id, "model": out["model"], **out,
+                "provider": out["provider"]["label"], "provider_detail": out["provider"],   # S8: from model_path
+                "explanation": (out["analysis"] or {}).get("summary", ""), "decision": found}
 
     @app.post("/api/orchestrator/batch/daily")
     async def daily_batch(

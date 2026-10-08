@@ -279,6 +279,7 @@
     dim: false, positionId: null, symbol: null, exchange: null, ideaId: null, token: null, segment: 'FNO', group: null, flags: [], ...o});
 
   function positionRow(r, cfg, now, phase) {
+    if (root.MIA_LIVE_PRICES) r = root.MIA_LIVE_PRICES.overlay(r, now);   // 8 Oct: live LTP from the Kite stream (desk-live-prices.js)
     const closed = Boolean((phase && phase.id === 'closed') || r.quote_state === 'MARKET_CLOSED');   // 8 Oct: after the close an old quote is the closing price, not STALE
     const stale = Boolean(r.quote_stale) && !closed;
     const asOf = num(r.quote_age_seconds) ? new Date(now - r.quote_age_seconds * 1000).toISOString() : null;
@@ -287,7 +288,7 @@
     return baseRow({key: `pos:${r.key}`, lane: 'mine', kind: 'position', src: r, positionId: String(r.position_id || r.key), symbol: r.tradingsymbol,
       exchange: r.exchange || 'NFO', token: r.instrument_token, ideaId: r.link?.idea_id || null, segment: r.exchange === 'NSE' ? 'STOCK' : 'FNO',
       sortAt: tsOf(r.opened_at || r.first_seen), carried, group: carried ? 'carried' : null, name: r.name || r.tradingsymbol || '—',
-      sub: `${num(r.lots) ? `${r.lots} lot` : num(r.quantity) ? `${r.quantity} qty` : ''}${r.opened_at ? ` · opened ${hhmm(r.opened_at)}` : ' · carried'} · LTP ${price(r.ltp)}${closed ? ' · market closed' : stale ? ` · STALE as of ${asOf ? new Date(asOf).toLocaleTimeString('en-IN', {timeZone: 'Asia/Kolkata', hour12: false}) : '?'}` : num(r.quote_age_seconds) ? ` · ${F.ageText(r.quote_age_seconds)}` : ''}`,
+      sub: `${num(r.lots) ? `${r.lots} lot` : num(r.quantity) ? `${r.quantity} qty` : ''}${r.opened_at ? ` · opened ${hhmm(r.opened_at)}` : ' · carried'} · LTP ${price(r.ltp)}${closed ? ' · market closed' : stale ? ` · STALE as of ${asOf ? new Date(asOf).toLocaleTimeString('en-IN', {timeZone: 'Asia/Kolkata', hour12: false}) : '?'}` : num(r.quote_age_seconds) ? ` · ${F.ageText(r.quote_age_seconds)}` : ''}${r.price_delayed ? ' · delayed (Kite snapshot)' : r.price_live ? ' · live' : ''}`,
       metric: signedMoney(r.pnl), metricTone: stale ? 'stale' : num(r.pnl) ? (r.pnl > 0 ? 'up' : r.pnl < 0 ? 'down' : '') : '',
       stale, marketClosed: closed, asOf, dim: Boolean(r.closing), closing: Boolean(r.closing), stopNow, product: productTag(r, now),
       noStop: !num(stopNow)});
@@ -555,7 +556,38 @@
     return {realised: num(day.realised) ? day.realised : null, unrealised: num(day.unrealised) ? day.unrealised : null,
       basis: day.basis || m.closed_today?.basis || null, riskDay: rd, oneR,
       kiteAge: ages.length ? Math.max(...ages) : null, anyStale: open.some(r => r.quote_stale), staleLimit: m.config?.quote_stale_seconds ?? null,
-      entriesToday: num(day.entries_today) ? day.entries_today : null, openCount: open.length};
+      entriesToday: num(day.entries_today) ? day.entries_today : null, openCount: open.length,
+      discipline: dayStripFacts(m.closed_today?.day || null)};
+  }
+
+  // ── day strip discipline facts (user 8 Oct 2026, second risk opinion §3; D-006: facts, no threshold, nothing blocked) ─
+  // day = the Tracker day block (GET /monitor closed_today.day). Give-back from today's peak realised net (closed legs,
+  // exit order, net of charges) and entries today vs the advisory guardrails.yaml trades_per_day, with the Tracker's flag
+  // text from the 10th entry. Unknown figures say so in words; nothing is recomputed here.
+  function dayStripFacts(day) {
+    const d = day && typeof day === 'object' ? day : null;
+    const peak = d && num(d.peak_realised_net) ? d.peak_realised_net : null, given = d && num(d.given_back_from_peak) ? d.given_back_from_peak : null;
+    const basis = (d && d.give_back_basis) || "today's closed legs, exit order, net of charges";
+    let giveBack;
+    if (peak === null || given === null) {
+      giveBack = {ok: false, text: 'Given back —', title: `Given back from today's peak UNAVAILABLE: ${(d && d.give_back_reason) || 'not in the Tracker day block'}.`};
+    } else {
+      const r = num(d.given_back_from_peak_r) ? d.given_back_from_peak_r : null, pct = num(d.given_back_pct_of_peak) ? d.given_back_pct_of_peak : null;
+      const at = d.peak_realised_net_at ? hhmm(d.peak_realised_net_at) : null;
+      giveBack = {ok: true, value: given, peak, r, pct, at,
+        text: `Back ${money(given)}`,   // short so the strip stays one row at 1920; R, % and the peak are in the title
+        title: `Given back from today's peak: ${money(given)}${r !== null ? ` = ${r.toFixed(2)} R at today's 1R` : ''}${pct !== null ? `, ${pct} % of the peak` : ''}. Peak realised net ${signedMoney(peak)}${at ? ` at ${at} IST` : ' (start of day)'}. Basis: ${basis}. A fact: no threshold, nothing is blocked (D-006).`};
+    }
+    const a = d && d.entries_advisory && typeof d.entries_advisory === 'object' ? d.entries_advisory : null;
+    const limit = a && num(a.limit) ? a.limit : null, entries = d && num(d.entries_today) ? d.entries_today : null;
+    const reached = !!(a && a.reached === true);
+    const entriesFact = {entries, limit, reached, flag: reached ? a.text || null : null,
+      text: entries === null ? 'Entries —' : `Entries ${entries}${limit !== null ? `/${limit}` : ''}${reached ? ' !' : ''}`,
+      title: [reached && a.text ? a.text : null,
+        `Counting basis: ${(a && a.basis) || 'entry = a leg opened today (first fill); carried legs are not entries'}.`,
+        limit !== null ? `Advisory limit ${limit} (${a.source || 'guardrails.yaml trades_per_day'}); information only, nothing is blocked (D-006).` : 'No advisory trades-per-day limit in the day block.',
+        a && a.history && a.history.basis ? `History basis: ${a.history.basis}.` : null].filter(Boolean).join(' ')};
+    return {giveBack, entries: entriesFact};
   }
 
   // ── discipline facts (trader review 9): plain, silent text; only what the payloads let us compute ──────────────────
@@ -1382,7 +1414,7 @@
   }
 
   const api = Object.freeze({SETTINGS, LANES, FILTERS, groupAlerts, tierOfAlert, levelFacts, levelText, sizingFacts, premiumFacts, liquidityFacts,
-    levelsOfItem, displayName, phaseOf, expiryFacts, buildDesk, defaultSelection, neighbour, stripFacts, disciplineFacts, caseSteps, whyLine, istClock,
+    levelsOfItem, displayName, phaseOf, expiryFacts, buildDesk, defaultSelection, neighbour, stripFacts, dayStripFacts, disciplineFacts, caseSteps, whyLine, istClock,
     capFold, floodGroups, closedReview, productTag, heldSizing, legEvents, rulesFromItems, riskDayFacts, cardFactLines, GLOSSARY, STEP_LEARN, decisionNote, horizonOf, infoAlertLine, silencedLine, composeTitle, adoptAlertControls,
     carryFacts, tradingDaysBetween, nextTradingDay, dailySummary, summaryGate, countingBasis, GAP_TEXT, PAPER_LABEL,
     niftyContextCard, NIFTY_CONTEXT_WHY, CONTEXT_DECISION_TEXT, ageText});

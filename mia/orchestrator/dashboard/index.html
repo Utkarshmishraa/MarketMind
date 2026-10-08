@@ -272,18 +272,18 @@
   <details id="outcomes-panel" class="mon-section oc-panel" hidden></details>
 </div><!-- /app -->
 <script>
-// T-389.16: the desk v2 switch, decided BEFORE the panel scripts load. Off by default (the current layout keeps working
-// unchanged); on with ?desk=v2 or the remembered choice (localStorage mia.desk, UI preference only); ?desk=v1 turns it off.
+// T-389.16: the desk v2 switch, decided BEFORE the panel scripts load. 9 Oct 2026 (user accepted desk v2 as DONE on 8 Oct):
+// desk v2 is the DEFAULT, standalone (:8001) and inside the Athena page (framed) alike. Only ?desk=v1 opens the old layout,
+// for that page load; a remembered choice never turns v2 off (an old "v1" left in localStorage once kept the frame on v1).
 // With v2 on, the old desk's panel roots are removed so their scripts return at once: no second poll of the same sources and
 // no chart until the user opens one (user 7 Oct). The Markets-tab auto-watch is not started either.
 (function () {
-  var on = false;
+  var on = true;
   try {
     var q = new URLSearchParams(location.search).get('desk');
-    if (q === 'v2' || q === 'v1') { try { localStorage.setItem('mia.desk', q); } catch (e) { /* preference only */ } on = q === 'v2'; }
-    // 8 Oct: inside the Athena page (framed) the remembered choice is ignored: desk v2 opens full-page from its button.
-    else on = window.self === window.top && localStorage.getItem('mia.desk') === 'v2';
-  } catch (e) { on = false; }
+    if (q === 'v2' || q === 'v1') { try { localStorage.setItem('mia.desk', q); } catch (e) { /* preference only */ } }
+    on = q !== 'v1';
+  } catch (e) { on = true; }
   window.MIA_DESK_V2_ON = on;
   if (!on) return;
   document.body.classList.add('desk-v2-on');
@@ -374,6 +374,7 @@ window.MIA_CHART = (function () {
 <script src="dashboard.js"></script>
 <script src="/chart-library.js"></script>
 <script src="/desk-poll.js"></script>
+<script src="/desk-live-prices.js"></script>   <!-- 8 Oct: live position prices from the Kite stream (1 s while a position is open) -->
 <script src="/trade-alarm.js"></script>
 <script src="/related-charts.js"></script>
 <script src="/option-alerts.js"></script>
@@ -392,11 +393,12 @@ window.MIA_CHART = (function () {
 <script src="/outcomes-panel.js"></script>
 <script src="/alert-acks.js"></script>
 <script src="/context-panel.js"></script>
-<!-- T-389 desk v2: inactive unless ?desk=v2 or the remembered "New desk layout" choice; the current layout stays the default -->
+<!-- T-389 desk v2: the default view since 9 Oct 2026; ?desk=v1 opens the old layout -->
 <script src="/desk-model.js"></script>
 <script src="/desk-v2.js"></script>
 <script src="/desk-review.js"></script>
 <script src="/desk-tour.js"></script>
+<script src="/desk-ai.js"></script>   <!-- 9 Oct: desk AI assistant (AIAD explain / ask / debrief), advisory, labelled AI -->
 <script>
 // 8 Oct (framed desk was blank): with v2 switched on, the old layout is hidden before the desk scripts run. If desk v2 did
 // not start (a script that did not load, e.g. a proxy without the new file names), say so instead of a blank page.

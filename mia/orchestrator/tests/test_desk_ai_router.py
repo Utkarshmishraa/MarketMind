@@ -1,0 +1,154 @@
+"""9 Oct 2026 demo: the desk AI assistant routes (orchestrator/desk_ai_router.py).
+
+SIMULATED ideas / decisions and a fake AIAD (answer_fn / explain_fn). No model, no Kite, no orders, nothing written.
+"""
+from __future__ import annotations
+
+import asyncio
+
+from fastapi import FastAPI
+from fastapi.testclient import TestClient
+
+from orchestrator import desk_ai_router
+from orchestrator.aiad_text import AiadUnavailable
+
+IDEA = {"idea_id": "i-1", "symbol": "SIMNIFTY", "kind": "OPTION", "side": "BUY", "status": "ACTIVE", "entry": 100,
+        "stop": 80, "targets": [130], "reasons": ["SIMULATED breakout"], "events": [{"type": "NEW_IDEA", "at": "2026-10-09T04:00:00+00:00", "price": 100}]}
+DECISION = {"decision_id": "d-1", "decision": "ALERT_CE", "instrument": "NIFTY", "created_at": "2026-10-09T04:00:00+00:00", "reasons": ["SIMULATED"]}
+
+
+class Store:
+    def __init__(self):
+        self.ideas_list = [IDEA]
+
+    def idea(self, idea_id, events="full"):
+        return dict(IDEA) if idea_id == "i-1" else None
+
+    def ideas(self, status=None, limit=200, session=None):
+        return self.ideas_list
+
+
+class Repo:
+    def decision(self, decision_id):
+        return dict(DECISION) if decision_id == "d-1" else None
+
+    def decisions_for_date(self, iso_date):
+        return [DECISION, {"decision_id": "d-2", "decision": "NO_TRADE"}]
+
+
+def client(answer_text="Why it fired: SIMULATED breakout at 100.", fail=None, calls=None, personal=None):
+    calls = calls if calls is not None else []
+
+    async def answer_fn(question, evidence, purpose):
+        calls.append((purpose, question, evidence))
+        if fail:
+            raise AiadUnavailable(fail)
+        return {"answer": answer_text, "provider": {"label": "qwen via AIAD (local model)"}, "checks": [{"name": "grounded", "ok": True}]}
+
+    async def explain_fn(decision):
+        calls.append(("explain_decision", decision["decision_id"], None))
+        if fail:
+            raise AiadUnavailable(fail)
+        return {"analysis": {"summary": "SIMULATED: CE setup armed.", "risk_flags": ["spread wide"], "missing_information": []},
+                "provider": {"label": "qwen via AIAD (local model)"}, "data_quality": {"label": "LIVE_FRESH"}}
+
+    async def personal_fn():
+        return personal or {"available": True, "closed_count": 2}
+
+    app = FastAPI()
+    app.include_router(desk_ai_router.build_router(Repo(), Store(), None, answer_fn=answer_fn, explain_fn=explain_fn,
+                                                   personal_fn=personal_fn))
+    return TestClient(app), calls
+
+
+def test_idea_explain_is_labelled_ai_and_cached():
+    c, calls = client()
+    r = c.get("/api/orchestrator/desk/ai/explain", params={"idea_id": "i-1"}).json()
+    assert r["available"] and r["ai"] and r["text"].startswith("Why it fired")
+    assert "please verify" in r["label"] and "never approves, sizes or executes" in r["label"]
+    assert r["provider"] == "qwen via AIAD (local model)"
+    assert calls[0][0] == "desk_explain" and "Data quality" in calls[0][1]
+    assert calls[0][2]["idea"]["idea_id"] == "i-1"
+    again = c.get("/api/orchestrator/desk/ai/explain", params={"idea_id": "i-1"}).json()
+    assert again["cached"] is True and len(calls) == 1
+
+
+def test_decision_explain_uses_explain_decision_and_computed_data_quality():
+    c, calls = client()
+    r = c.get("/api/orchestrator/desk/ai/explain", params={"decision_id": "d-1"}).json()
+    assert r["available"] and "Why it fired: SIMULATED: CE setup armed." in r["text"] and "What to check: spread wide" in r["text"]
+    assert r["data_quality"] == "LIVE_FRESH" and calls[0][0] == "explain_decision"
+
+
+def test_unavailable_returns_the_reason_and_is_not_cached():
+    calls = []
+    c, _ = client(fail="AIAD HTTP 401", calls=calls)
+    r = c.get("/api/orchestrator/desk/ai/explain", params={"idea_id": "i-1"}).json()
+    assert r == {"available": False, "reason": "AIAD HTTP 401", "label": desk_ai_router.LABEL}
+    c.get("/api/orchestrator/desk/ai/explain", params={"idea_id": "i-1"})
+    assert len(calls) == 2
+
+
+def test_missing_subject_and_unknown_ids():
+    c, _ = client()
+    assert c.get("/api/orchestrator/desk/ai/explain").status_code == 422
+    assert c.get("/api/orchestrator/desk/ai/explain", params={"idea_id": "nope"}).status_code == 404
+    assert c.get("/api/orchestrator/desk/ai/explain", params={"decision_id": "nope"}).status_code == 404
+
+
+def test_approve_and_sizing_wording_is_withheld():
+    for text in ("You could approve this idea.", "Position sizing: 3 lots.", "Take 2 lots here.", "Place an order now."):
+        c, _ = client(answer_text=text)
+        r = c.get("/api/orchestrator/desk/ai/explain", params={"idea_id": "i-1"}).json()
+        assert r["available"] is False and r["withheld"] is True and "text" not in r, text
+
+
+def test_ask_sends_focus_and_session_evidence():
+    c, calls = client(answer_text="The evidence shows the stop at 80.")
+    r = c.post("/api/orchestrator/desk/ai/ask", json={"question": "Which risk checks applied?", "idea_id": "i-1"}).json()
+    assert r["available"] and r["focus"] is True and r["question"] == "Which risk checks applied?"
+    purpose, question, evidence = calls[0]
+    assert purpose == "desk_ask" and evidence["focus"]["idea"]["idea_id"] == "i-1"
+    assert [d["decision_id"] for d in evidence["decisions_today"]] == ["d-1"] and evidence["no_trade_cycles_today"] == 1
+    assert c.post("/api/orchestrator/desk/ai/ask", json={"question": "x"}).status_code == 422
+
+
+def test_debrief_includes_personal_trades_and_safe_side_words():
+    c, calls = client(answer_text="Session: 1 idea, 1 alert. Your trades: 2 closed.")
+    r = c.get("/api/orchestrator/desk/ai/debrief").json()
+    assert r["available"] and r["session"]
+    evidence = calls[0][2]
+    assert evidence["your_trades"] == {"available": True, "closed_count": 2}
+    assert evidence["ideas"][0]["side"] == "long-side"   # never the bare word the AIAD guard rejects
+    assert evidence["ideas_by_status"] == {"ACTIVE": 1}
+
+
+def test_no_order_or_decision_write_paths():
+    src = desk_ai_router.__file__
+    text = open(src, encoding="utf-8").read()
+    for bad in ("place_order", "modify_order", "cancel_order", "/approve", "record_decision"):
+        assert bad not in text
+    routes = {(m, r.path) for r in desk_ai_router.build_router(Repo(), Store()).routes for m in r.methods}
+    assert routes == {("GET", "/api/orchestrator/desk/ai/explain"), ("POST", "/api/orchestrator/desk/ai/ask"),
+                      ("GET", "/api/orchestrator/desk/ai/debrief")}
+
+
+def test_busy_explain_says_so_instead_of_queueing_on_the_server():
+    gate = asyncio.Event()
+
+    async def slow(question, evidence, purpose):
+        await gate.wait()
+        return {"answer": "Why it fired: SIMULATED.", "provider": {"label": "x"}}
+
+    async def run():
+        router = desk_ai_router.build_router(Repo(), Store(), answer_fn=slow)
+        explain = next(r.endpoint for r in router.routes if r.path.endswith("/explain"))
+        first = asyncio.create_task(explain(idea_id="i-1", decision_id=None, mode="live"))
+        await asyncio.sleep(0.01)
+        busy = await explain(idea_id="i-1", decision_id=None, mode="live")
+        gate.set()
+        return busy, await first
+
+    busy, first = asyncio.run(run())
+    assert busy["available"] is False and busy["reason"].startswith("busy")
+    assert first["available"] is True

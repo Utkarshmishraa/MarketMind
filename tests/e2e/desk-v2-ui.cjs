@@ -130,6 +130,10 @@ const server = http.createServer((req, res) => {
   if (p === '/api/orchestrator/desk/day-policy') return json(res, {today: IST_DAY, new_idea_sound: {mode: 'top_ranked', until_ist: '14:45', summary_from_ist: '15:45', valid: true, reason: null},
     ranking: {available: true, top_n: 6, source: 'SIMULATED scan', buy: [{symbol: 'NIFTY', rank: 1}], sell: []}, calendar: {available: true, holidays: ['2026-10-20'], years: [2026], verified_on: '2026-10-02', sources: []},
     session: {trading_day: true}, note: 'SIMULATED fixture'});
+  // 9 Oct 2026: desk AI assistant routes (desk_ai_router.py shapes), SIMULATED text
+  if (p === '/api/orchestrator/desk/ai/explain') return json(res, {available: true, ai: true, provider: 'SIMULATED model via AIAD (local model)', label: 'AI-written - please verify.',
+    text: 'Why it fired: SIMULATED rule reason. What to check: the stop at 70. Data quality: SIMULATED fixture.'});
+  if (p === '/api/orchestrator/desk/ai/ask') return json(res, {available: true, ai: true, provider: 'SIMULATED model via AIAD (local model)', text: 'SIMULATED answer from the evidence.'});
   if (p === '/api/orchestrator/ui-prefs/alert-cap') return json(res, {value: capValue, choices: [1, 5, 10, 20]});
   if (p === '/api/orchestrator/alerts/history') return json(res, {count: 2, by_tier: {critical: 1, action: 1, info: 0}, items: [
     {event_id: 'al-crit', event_at: iso(1), tier: 'critical', event_type: 'STOP_HIT', tradingsymbol: 'NIFTY26O1325150CE', shown: true, summary: 'SIMULATED stop'},
@@ -170,23 +174,25 @@ const server = http.createServer((req, res) => {
   browser = await chromium.launch({headless: true});
   const errors = [], external = [], measures = {};
   try {
-    // 1) the switch: the current layout stays the default and keeps working
+    // 1) the switch (9 Oct 2026): desk v2 is the DEFAULT; ?desk=v1 still opens the old layout, for that page load only
     {
       const page = await (await frozenContext({viewport: {width: 1366, height: 768}, timezoneId: 'Asia/Kolkata'})).newPage();
       page.on('pageerror', e => errors.push(`default: ${e}`));
       await page.goto(BASE, {waitUntil: 'domcontentloaded'});
-      await page.waitForSelector('tr.mon-row');
-      assert.equal(await page.locator('#desk-v2').count(), 0, 'v2 is off by default');
-      assert.equal(await page.locator('#triggered-ideas').isVisible(), true);
-      await page.waitForSelector('#dv-try');
-      await page.screenshot({path: path.join(SHOTS, 'default-old-layout-1366.png')});
-      await Promise.all([page.waitForURL(/desk=v2/), page.locator('#dv-try').click()]);   // remembered choice
       await page.waitForSelector('#desk-v2 .dv-row', {timeout: 60000});
-      await page.goto(BASE, {waitUntil: 'domcontentloaded'});
-      await page.waitForSelector('#desk-v2 .dv-row');                           // still v2 without the query
+      assert.equal(await page.locator('#app').isVisible(), false, 'v2 is the default');
       await page.goto(BASE + '?desk=v1', {waitUntil: 'domcontentloaded'});
       await page.waitForSelector('tr.mon-row');
-      assert.equal(await page.locator('#desk-v2').count(), 0, '?desk=v1 returns to the current layout');
+      assert.equal(await page.locator('#desk-v2').count(), 0, '?desk=v1 opens the old layout');
+      assert.equal(await page.locator('#triggered-ideas').isVisible(), true);
+      await page.waitForSelector('#dv-try');
+      await page.screenshot({path: path.join(SHOTS, 'old-layout-v1-1366.png')});
+      await page.goto(BASE, {waitUntil: 'domcontentloaded'});
+      await page.waitForSelector('#desk-v2 .dv-row');                           // a remembered v1 never turns the default off
+      await page.goto(BASE + '?desk=v1', {waitUntil: 'domcontentloaded'});
+      await page.waitForSelector('#dv-try');
+      await Promise.all([page.waitForURL(/desk=v2/), page.locator('#dv-try').click()]);
+      await page.waitForSelector('#desk-v2 .dv-row', {timeout: 60000});
       await page.context().close();
       console.log('[ok] switch');
     }
@@ -198,7 +204,7 @@ const server = http.createServer((req, res) => {
       await page.evaluate(() => 0).catch(() => {});
       await fetchFixture('/__fixture/slowmon?on=1');
       const parent = BASE.replace('127.0.0.1', 'localhost');
-      await page.goto(`${parent}__frame?src=${encodeURIComponent(BASE + '?desk=v2')}`, {waitUntil: 'domcontentloaded'});
+      await page.goto(`${parent}__frame?src=${encodeURIComponent(BASE)}`, {waitUntil: 'domcontentloaded'});   // 9 Oct: no query, as the Athena page frames it
       const frame = await (await page.waitForSelector('#f')).contentFrame();
       await frame.waitForSelector('#desk-v2 .dv-lane');
       const early = await frame.locator('.dv-lane[data-lane="mine"] .dv-lane-empty').textContent();
@@ -207,6 +213,19 @@ const server = http.createServer((req, res) => {
       const box = await frame.evaluate(() => { const r = document.getElementById('desk-v2').getBoundingClientRect(); return {w: Math.round(r.width), h: Math.round(r.height), sw: document.documentElement.scrollWidth, ih: innerHeight, rows: document.querySelectorAll('.dv-row').length, framed: document.body.classList.contains('embedded-workspace')}; });
       measures['framed desk'] = box;
       assert.ok(box.framed && box.rows > 10 && box.h > 400 && box.h <= box.ih + 1 && box.sw <= 1201, `framed desk: ${JSON.stringify(box)}`);
+      // 9 Oct 2026: the AI assistant in the framed case file: opening a row with an MIA idea asks once; the answer carries the AI chip
+      // the frozen clock keeps the CRITICAL flash on forever; the assistant waits during it, so move past the flash first
+      await page.clock.setFixedTime(new Date(T0 + 120000));
+      await frame.locator('.dv-row[data-key^="wait:"]').first().click();
+      await frame.waitForSelector('#desk-ai .ai-chip', {timeout: 40000}).catch(async e => { throw new Error(`${e.message} · panel: ${await frame.evaluate(() => [document.getElementById('desk-ai')?.textContent, document.querySelector('#fx-banner')?.className, Boolean(document.querySelector('.alarm-active')), Date.now(), JSON.stringify(window.MIA_DESK_AI.core.state), window.MIA_DESK_AI.core.queue.length])}`); });
+      const ai = await frame.evaluate(() => ({text: document.getElementById('desk-ai').textContent, chip: document.querySelector('#desk-ai .ai-chip').title,
+        inCase: Boolean(document.querySelector('.dv-case > #desk-ai')), buttons: [...document.querySelectorAll('#desk-ai button')].map(b => b.textContent)}));
+      assert.ok(ai.inCase && ai.chip === 'AI-written — please verify.' && /SIMULATED rule reason/.test(ai.text), `framed AI: ${JSON.stringify(ai)}`);
+      assert.doesNotMatch(ai.buttons.join(' '), /approve|reject|size|order/i);
+      assert.equal(requests.filter(r => r.startsWith('/api/orchestrator/desk/ai/explain?idea_id=i-w1')).length, 1, 'asked once for this idea');
+      await frame.locator('#desk-ai input').fill('Which risk checks applied?');
+      await frame.locator('#desk-ai button[type="submit"]').click();
+      await frame.waitForFunction(() => /SIMULATED answer/.test(document.getElementById('desk-ai').textContent));
       await page.screenshot({path: path.join(SHOTS, 'v2-framed-1366.png')});
       await fetchFixture('/__fixture/slowmon?on=0');
       await page.context().close();
