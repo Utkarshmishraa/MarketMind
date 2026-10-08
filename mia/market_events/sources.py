@@ -32,6 +32,14 @@ def _expiry_hhmm(day: str) -> str:
 
 RETRY_STATUS = {401, 403, 429, 500, 502, 503, 504}
 
+# T-396 follow-up (8 Oct 2026, measured from the live machine's WSL): NSE's archive host (Akamai) never answers a
+# request whose User-Agent carries our "MarketMind-MIA/1.0 (personal research tool ...)" tokens. Over HTTP/1.1 it
+# accepts TCP+TLS and then sends nothing (httpx ReadTimeout); over HTTP/2 it resets the stream. The same request with
+# a plain browser User-Agent gets HTTP 200 in ~0.1 s over IPv4 and IPv6. Static archive files therefore send this
+# browser User-Agent (overridable with http.static_user_agent); the cookie-handshake JSON path is unchanged.
+STATIC_USER_AGENT = ("Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) "
+                     "Chrome/129.0.0.0 Safari/537.36")
+
 
 class SourceUnavailable(RuntimeError):
     """The source could not be fetched/parsed; the caller keeps the last good file."""
@@ -54,6 +62,8 @@ class PoliteHttp:
         self.backoff_base = float(http_config.get("backoff_base_seconds", 2))
         self.backoff_cap = float(http_config.get("backoff_cap_seconds", 20))
         self.max_total = float(http_config.get("max_total_seconds", 90))
+        self.static_headers = {"User-Agent": http_config.get("static_user_agent") or STATIC_USER_AGENT,
+                               "Accept": "text/csv,text/plain;q=0.9,*/*;q=0.8"}
         self._last: dict[str, float] = {}
         self._handshaken: set[str] = set()
         self.client = httpx.Client(
@@ -164,7 +174,7 @@ class PoliteHttp:
                 self.sleep(float(retry_gap_seconds))
             used = attempt + 1
             try:
-                response = self._request(url, timeout=float(timeout_seconds))
+                response = self._request(url, self.static_headers, timeout=float(timeout_seconds))
             except httpx.HTTPError as exc:
                 error = type(exc).__name__
                 continue

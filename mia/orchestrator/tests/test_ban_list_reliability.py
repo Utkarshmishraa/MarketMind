@@ -61,6 +61,30 @@ def test_timeout_leads_to_next_spaced_attempt_without_handshake():
     assert all(c.extensions["timeout"]["read"] == 12 for c in calls)  # its own timeout from config
 
 
+def test_static_fetch_sends_a_browser_user_agent_not_the_marketmind_tokens():
+    """8 Oct 2026, live machine WSL: NSE's archive host never answers a User-Agent carrying "MarketMind-MIA/1.0
+    (personal research tool ...)" (HTTP/1.1 ReadTimeout, HTTP/2 stream reset) and answers a browser UA in ~0.1 s.
+    The handler mimics that host; the configured identifying UA must not reach the static file."""
+    configured = "Mozilla/5.0 (X11; Linux x86_64) MarketMind-MIA/1.0 (personal research tool; low-volume scheduled fetch)"
+    seen = []
+
+    def handler(request):
+        seen.append(request.headers["user-agent"])
+        if "MarketMind" in request.headers["user-agent"]:
+            raise httpx.ReadTimeout("tarpit", request=request)
+        return httpx.Response(200, text=CSV)
+
+    client = src.PoliteHttp({"user_agent": configured, "min_interval_seconds": 0}, None, 0,
+                            transport=httpx.MockTransport(handler), now=lambda: FETCHED, sleep=lambda s: None)
+    body, _ = client.get_static(BAN_URL, attempts=1, timeout_seconds=10)
+    assert body.decode() == CSV and seen == [src.STATIC_USER_AGENT]
+    override = src.PoliteHttp({"user_agent": configured, "static_user_agent": "Mozilla/5.0 custom",
+                                "min_interval_seconds": 0}, None, 0, transport=httpx.MockTransport(handler),
+                               now=lambda: FETCHED, sleep=lambda s: None)
+    override.get_static(BAN_URL, attempts=1, timeout_seconds=10)
+    assert seen[-1] == "Mozilla/5.0 custom"
+
+
 def test_all_attempts_fail_is_bounded_and_unavailable(tmp_path):
     calls, sleeps = [], []
 
