@@ -77,7 +77,7 @@ const server = http.createServer((req, res) => {
   try {
     const page = await (await browser.newContext({viewport: {width: 1366, height: 768}})).newPage();
     wire(page);
-    await page.goto(URL0, {waitUntil: 'domcontentloaded'});
+    await page.goto(URL0 + '?desk=v1', {waitUntil: 'domcontentloaded'});
     await page.waitForSelector('#outcomes-panel .oc-item', {state: 'attached'});
     // bottom of the page, collapsed by default, headline visible while collapsed
     const place = await page.evaluate(() => { const p = document.getElementById('outcomes-panel'), app = document.getElementById('app');
@@ -144,7 +144,7 @@ const server = http.createServer((req, res) => {
     // phone
     const phone = await (await browser.newContext({viewport: {width: 390, height: 844}, isMobile: true, hasTouch: true})).newPage();
     wire(phone);
-    await phone.goto(URL0, {waitUntil: 'domcontentloaded'});
+    await phone.goto(URL0 + '?desk=v1', {waitUntil: 'domcontentloaded'});
     await phone.waitForSelector('#outcomes-panel .oc-item', {state: 'attached'});
     assert.equal(await phone.evaluate(() => document.getElementById('outcomes-panel').open), false, 'collapsed on the phone by default');
     await phone.locator('#outcomes-panel > summary').click();

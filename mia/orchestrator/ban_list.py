@@ -265,9 +265,13 @@ def attempts_window_start(today: date, evening_cutoff: str = "16:00") -> datetim
 
 def ban_state(store: BanListStore, *, today: date, trading_day: bool | None, calendar_note: str = "",
               evening_cutoff: str = "16:00", source_url: str = "", retry_gap_seconds: float = 60,
-              now: datetime | None = None) -> dict:
-    """Read model for the Session page's ban-list check. FAILS CLOSED: PASS only when a list (possibly "no bans") is
-    stored for today; N/A only when the verified calendar says today is not a trading day; anything else is FAIL."""
+              now: datetime | None = None, calendar: Callable[[date], tuple[bool | None, str]] | None = None) -> dict:
+    """Read model for the Session page's ban-list check. PASS when a list (possibly "no bans") is stored for today;
+    N/A only when the verified calendar says today is not a trading day. User 9 Oct 2026: when today's list is missing
+    the gates use the most recent previous trading day's list (ideas/ban_gate.py, within FALLBACK_TRADING_DAYS) and this
+    reads WARN with basis PREVIOUS_DAY and the label; only with no list from the last 3 trading days is it FAIL (fail
+    closed). *calendar* is the market calendar used to find the previous trading day (default: ban_gate.trading_day)."""
+    from orchestrator.ideas import ban_gate   # lazy: ban_gate imports the risk gate
     now = now or datetime.now(timezone.utc)
     load = store.load_for(today)
     attempts = store.attempts(since=attempts_window_start(today, evening_cutoff))
@@ -276,19 +280,32 @@ def ban_state(store: BanListStore, *, today: date, trading_day: bool | None, cal
     if last_any is not None:
         wait = max(0, int(round(retry_gap_seconds - (now - last_any).total_seconds())))
     latest_ok = next((a for a in attempts if a["status"] == "OK"), None)
+    fallback = None
+    if load is None and trading_day is not False:
+        try:
+            prev = ban_gate.fallback_day(store, today, calendar)
+        except Exception:  # noqa: BLE001 - unreadable: no fallback, fail closed
+            prev = None
+        if prev is not None:
+            fallback = {"as_of_date": prev.isoformat(), "label": ban_gate.previous_day_label(prev),
+                        "list": store.load_for(prev)}
     if load is not None:
         check, reason = "PASS", ""
     elif trading_day is False:
         check, reason = "N/A", "not a trading day (exchange calendar)"
+    elif fallback is not None:
+        check, reason = "WARN", fallback["label"]
     else:
         reason = f"no F&O ban list stored for {today.isoformat()}"
         if trading_day is None:
             reason += f" (calendar {calendar_note or 'unreadable'}: treated as a trading day)"
         if latest_ok and latest_ok.get("file_trade_date") and latest_ok["file_trade_date"] != today.isoformat():
             reason += f"; the last file fetched names trade date {latest_ok['file_trade_date']}, not today"
+        reason += f"; no list from the last {ban_gate.FALLBACK_TRADING_DAYS} trading days either (fails closed)"
         check = "FAIL"
     return {"today": today.isoformat(), "trading_day": trading_day, "calendar_note": calendar_note,
             "check": check, "reason": reason, "list": load, "attempts": attempts,
+            "basis": "TODAY" if load is not None else "PREVIOUS_DAY" if fallback else "NONE", "fallback": fallback,
             "source_url": source_url,
             "retry": {"method": "POST", "path": "/api/orchestrator/ban-list/fetch", "min_gap_seconds": int(retry_gap_seconds),
                       "wait_seconds": wait},

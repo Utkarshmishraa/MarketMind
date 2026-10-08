@@ -57,7 +57,8 @@ def _ban_route(events_config: dict) -> str | None:
 
 def build_snapshot(*, settings, state: dict, events_config: dict, source_status: list[dict],
                    ban_loaded: Callable[[date], bool], is_trading_day: Callable[[date], bool],
-                   today: date, observed_at: datetime, incidents: list[dict] | None = None) -> dict:
+                   today: date, observed_at: datetime, incidents: list[dict] | None = None,
+                   ban_fallback: Callable[[date], dict | None] | None = None) -> dict:
     from batch_scheduler.runner import advisory_jobs
     jobs = _jobs(settings, state)
     sources = _sources(events_config, source_status)
@@ -84,10 +85,24 @@ def build_snapshot(*, settings, state: dict, events_config: dict, source_status:
     route = _ban_route(events_config)
     trading = is_trading_day(today)
     loaded = ban_loaded(today) if trading else None
-    ban = {"session": today.isoformat(), "trading_day": trading, "loaded": loaded, "manual_load": None}
+    ban = {"session": today.isoformat(), "trading_day": trading, "loaded": loaded, "manual_load": None, "fallback": None}
     if trading and not loaded:
         ban["manual_load"] = {"method": "POST", "path": route,
                               "body": {"symbols": ["SYMBOL", "..."], "as_of": today.isoformat(), "source": "MANUAL"}}
+        # user 9 Oct 2026: today's list missing -> the gates use the previous trading day's list (ideas/ban_gate.py,
+        # last 3 trading days); that is a WARNING with its label, not an incident. Nothing usable stays an INCIDENT.
+        try:
+            ban["fallback"] = ban_fallback(today) if ban_fallback else None
+        except Exception:  # noqa: BLE001 - unreadable: no fallback (fail closed)
+            ban["fallback"] = None
+    if trading and not loaded and ban["fallback"]:
+        fb = ban["fallback"]
+        alerts.append({"severity": WARNING, "kind": "FO_BAN_LIST_PREVIOUS_DAY", "job": events_jobs[0] if events_jobs else None,
+                       "session": today.isoformat(), "at": observed_at.isoformat(), "attempts": None,
+                       "reason": fb["label"],
+                       "message": f"Today's ({today.isoformat()}) F&O ban list is not loaded yet: the gates use the "
+                                  f"{fb['label']}. The retry timer keeps trying; today's list replaces it as soon as it loads."})
+    elif trading and not loaded:
         alerts.append({"severity": INCIDENT, "kind": "FO_BAN_LIST_NOT_LOADED", "job": events_jobs[0] if events_jobs else None,
                        "session": today.isoformat(), "at": observed_at.isoformat(), "attempts": None,
                        "reason": "no F&O ban list stored for today",
@@ -114,6 +129,13 @@ def ban_list_loaded(ban_store, day: date) -> bool:
         return False
 
 
+def ban_fallback(ban_store, day: date) -> dict | None:
+    """User 9 Oct 2026: the previous trading day's list the gates use while today's is missing, or None."""
+    from orchestrator.ideas import ban_gate
+    prev = ban_gate.fallback_day(ban_store, day)
+    return {"as_of_date": prev.isoformat(), "label": ban_gate.previous_day_label(prev)} if prev else None
+
+
 def snapshot(ban_store, operations=None, *, now: datetime | None = None) -> dict:
     """Live snapshot from the deployed config and state files."""
     from batch_scheduler.jobs import IST, ExchangeCalendar, load_settings
@@ -131,7 +153,8 @@ def snapshot(ban_store, operations=None, *, now: datetime | None = None) -> dict
     return build_snapshot(settings=settings, state=StateStore(settings.state_file).load(),
                           events_config=events_config, source_status=EventStore(data_dir(events_config)).status(),
                           ban_loaded=lambda d: ban_list_loaded(ban_store, d), is_trading_day=calendar.is_trading_day,
-                          today=now.astimezone(IST).date(), observed_at=now, incidents=incidents)
+                          today=now.astimezone(IST).date(), observed_at=now, incidents=incidents,
+                          ban_fallback=lambda d: ban_fallback(ban_store, d))
 
 
 def build_router(ban_store, operations=None) -> APIRouter:

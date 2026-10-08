@@ -487,9 +487,13 @@ def _fo_ban(subject, context, config, gate):
         return _check("fo_ban", "UNAVAILABLE", symbol, None, "",
                       f"F&O ban list for {ban.get('date') if ban else 'this day'} not loaded — ban status unknown")
     banned = symbol in ban.get("symbols", set())
-    return _check("fo_ban", "FAIL" if banned else "PASS", symbol, None, "",
-                  f"{symbol} is in the F&O ban period (no new positions)" if banned
-                  else f"{symbol} not in the {ban.get('date')} ban list")
+    label = ban.get("label") if ban.get("basis") == "PREVIOUS_DAY" else None
+    out = _check("fo_ban", "FAIL" if banned else "PASS", symbol, None, "",
+                 (f"{symbol} is in the F&O ban period (no new positions)" + (f" — {label}" if label else "")) if banned
+                 else (f"{symbol} not in the {label}" if label else f"{symbol} not in the {ban.get('date')} ban list"))
+    if label:   # user 9 Oct 2026: today's list missing, the previous trading day's list was used (shown amber)
+        out.update(basis="PREVIOUS_DAY", basis_date=ban.get("basis_date"), basis_label=label)
+    return out
 
 
 CHECKS = {"risk_reward": _risk_reward, "fo_ban": _fo_ban, "last_entry_time": _last_entry_time,

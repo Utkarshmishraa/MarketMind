@@ -8,7 +8,7 @@ import {ageSeconds, ageText, eventsView, newestStamp, rupees, UNAVAILABLE} from 
 import {dayLabel, dayStatus, hm, hmText, istNow, nearestSession, phaseAt} from '../dashboard-v2/schedule';
 
 export {UNAVAILABLE};
-export const STATES = Object.freeze(['PASS', 'FAIL', 'UNKNOWN', 'UNAVAILABLE', 'N/A']);
+export const STATES = Object.freeze(['PASS', 'WARN', 'FAIL', 'UNKNOWN', 'UNAVAILABLE', 'N/A']);
 
 // Kite Connect: "The access token ... expires at 6 AM on the next day" (https://kite.trade/docs/connect/v3/user/, read
 // 8 Oct 2026). A broker fact, not an exchange timing, so it is not in session_schedule.yaml.
@@ -123,8 +123,10 @@ export function attemptLine(a) {
 /**
  * 2. F&O ban list for today. Prefers the Orchestrator's ban-list state (GET /api/orchestrator/ban-list/state, T-396:
  * source, the file's own trade date, fetched_at, names, every attempt with its error); falls back to batch-health and
- * the ban-list store when that route is not there. FAILS CLOSED: only a list stored for today passes; a missing list
- * is FAIL at any time of the trading day (the evening fetch already covers today, so a gap before 08:05 is real).
+ * the ban-list store when that route is not there. Only a list stored for today passes. User 9 Oct 2026: when
+ * today's is missing the gates use the previous trading day's list (basis PREVIOUS_DAY), shown as WARN (amber) with
+ * "previous day's ban list (DD Mon) — today's not loaded yet"; FAIL (closed) only with no list from the last 3 trading
+ * days, at any time of the trading day.
  */
 export function banCheck({state = null, stateError = '', health, healthError = '', banList, banError = '', routine, facts = {}, readAt = null}) {
   const today = routine?.date;
@@ -157,6 +159,15 @@ export function banCheck({state = null, stateError = '', health, healthError = '
     const lines = attempts.length ? attempts.map(attemptLine) : ['no fetch attempt recorded since the previous evening'];
     const wait = Number(state.retry?.wait_seconds) || 0;
     if (wait > 0) lines.push(`Retry NSE fetch possible in ${wait} s (one request at a time keeps NSE from blocking this machine)`);
+    if (state.check === 'WARN' && state.fallback) {
+      const fb = state.fallback.list || {};
+      const names = Array.isArray(fb.names) ? fb.names : [];
+      const count = Number.isFinite(fb.count) ? fb.count : names.length;
+      return check('ban', 'F&O ban list for today', {...base, state: 'WARN',
+        consequence: "stock-option ideas are checked against the previous trading day's list until today's loads; indices are exempt",
+        detail: `${state.fallback.label || state.reason}${fb.source ? ` · source ${String(fb.source).toUpperCase() === 'NSE' ? 'NSE fo_secban.csv' : `${fb.source} (pasted)`}` : ''} · ${plural(count, 'name')}${names.length ? `: ${names.join(', ')}` : ''}${nextText}`,
+        lines, action: retry});
+    }
     return check('ban', 'F&O ban list for today', {...base, state: 'FAIL',
       detail: `not loaded for ${nseDate(today)}${state.reason ? ` · ${state.reason}` : ''}${nextText}`, lines, action: retry});
   }
@@ -170,6 +181,12 @@ export function banCheck({state = null, stateError = '', health, healthError = '
   const job = (health?.jobs || []).find(j => j.module === 'market_events.cli') || null;
   const ban = health?.ban_list || null;
   if (ban && ban.trading_day === false) return check('ban', 'F&O ban list for today', {...base, state: 'N/A', consequence: '', detail: 'not a trading day'});
+  if (!todayLoad && ban?.loaded !== true && ban?.fallback?.label) {
+    // user 9 Oct 2026: today's missing, the gates use the previous trading day's list (batch-health says which)
+    return check('ban', 'F&O ban list for today', {...base, state: 'WARN',
+      consequence: "stock-option ideas are checked against the previous trading day's list until today's loads; indices are exempt",
+      detail: `${ban.fallback.label}${nextText}`, action: retry});
+  }
   if (todayLoad || ban?.loaded === true) {
     // the load ledger carries a COUNT, not the names (T-396 state carries the names)
     const count = Number(todayLoad?.symbols);
@@ -400,10 +417,13 @@ export function buildChecks(input) {
 export function readiness(checks, routine) {
   const counted = (checks || []).filter(c => c.state !== 'N/A');
   const pass = counted.filter(c => c.state === 'PASS').length;
+  // WARN (e.g. the previous day's ban list in use, user 9 Oct 2026) is usable, not a failure, and is named in the text
+  const warned = counted.filter(c => c.state === 'WARN');
   const failed = counted.filter(c => c.state === 'FAIL' || c.state === 'UNAVAILABLE');
   if (routine && !routine.live && routine.id !== 'CLOSED') return {state: 'NO CHECKS', text: routine.text, pass, total: counted.length, failed: []};
-  const state = failed.length ? 'FAIL' : pass === counted.length ? 'PASS' : 'WAITING';
-  const text = state === 'PASS' ? `PASS · ${pass}/${counted.length} checks pass`
+  const state = failed.length ? 'FAIL' : pass + warned.length === counted.length ? 'PASS' : 'WAITING';
+  const warnText = warned.length ? ` · WARN ${warned.map(c => c.title).join(', ')}` : '';
+  const text = state === 'PASS' ? `PASS · ${pass}/${counted.length} checks pass${warnText}`
     : state === 'FAIL' ? `FAIL · ${pass}/${counted.length} pass · ${failed.map(c => c.title).join(', ')}`
       : `${pass}/${counted.length} pass · ${counted.length - pass} waiting (UNKNOWN is not a failure)`;
   return {state, text, pass, total: counted.length, failed: failed.map(c => c.id)};

@@ -403,7 +403,10 @@ class IdeasService:
             unknown = None if ban["loaded"] else ban_gate.unknown_reason(ban["date"])
             if unknown and (self.state.get("ban_list") or {}).get("unknown") != unknown:
                 _log.warning("idea_ban_list_unknown date=%s: no new stock-option ideas until it is loaded", ban["date"])
+            # user 9 Oct 2026: today's missing -> the previous trading day's list, labelled (basis PREVIOUS_DAY)
             self.state["ban_list"] = {"date": ban["date"], "loaded": ban["loaded"], "unknown": unknown}
+            if ban.get("basis") == ban_gate.BASIS_PREVIOUS_DAY:
+                self.state["ban_list"].update(basis=ban["basis"], basis_date=ban["basis_date"], label=ban["label"])
         return ban
 
     def _prev_context(self, symbol: str, today: date):

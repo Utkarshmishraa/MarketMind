@@ -201,6 +201,7 @@ get "$ORCH/api/orchestrator/ban-list/state" 8; chk="$(jqb '.check')"
 case "$CODE:$chk" in
   200:PASS) pass "ban list loaded for $(jqb '.today') ($(jqb '.list.count') names, $(jqb '.list.source'))" ;;
   200:N/A)  info "ban list N/A: $(jqb '.reason')" ;;
+  200:WARN) warn "ban list: $(jqb '.reason') (user 9 Oct 2026: previous trading day's list used until today's loads)" ;;
   *)        fail "ban list HTTP $CODE check=$chk $(jqb '.reason // empty')" ;;
 esac
 get "$ORCH/api/orchestrator/nifty-context" 8

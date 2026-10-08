@@ -239,8 +239,35 @@ def leg_pnl(leg: dict, ltp: float | None) -> dict:
 CHARGE_PARTS = ("brokerage", "stt", "exchange", "sebi", "ipft", "stamp_duty", "gst", "dp")
 
 
-def _tariff(kind: str | None, product: str | None, cfg: dict) -> tuple[str, dict] | None:
-    """The costs.yaml block for a leg, normalised to one shape. None: segment not modelled (net stays unknown)."""
+def _bse_txn(kind: str | None, tradingsymbol: str | None, cfg: dict) -> float | None:
+    """T-295: BSE (BFO) exchange transaction charge in percent from costs.yaml bse_fo (BSE notice 20240927-37):
+    SENSEX/BANKEX options 0.0325 % of premium, SENSEX 50 and stock options 0.005 %, futures NIL. None: no bse_fo block."""
+    bse = cfg.get("bse_fo")
+    if not isinstance(bse, dict):
+        return None
+    if kind == "FUTURE":
+        return float(bse.get("futures_txn_pct", 0.0))
+    sym = str(tradingsymbol or "").upper()
+    if (sym.startswith("SENSEX") and not sym.startswith("SENSEX50")) or sym.startswith("BANKEX"):
+        return float(bse.get("sensex_bankex_options_txn_pct_of_premium", 0.0))
+    return float(bse.get("other_options_txn_pct_of_premium", 0.0))
+
+
+def _tariff(kind: str | None, product: str | None, cfg: dict, exchange: str | None = None,
+            tradingsymbol: str | None = None) -> tuple[str, dict] | None:
+    """The costs.yaml block for a leg, normalised to one shape. None: segment not modelled (net stays unknown).
+    A BFO leg (BSE F&O) takes the BSE transaction charge; every other part is the same statutory/broker rate."""
+    found = _nse_tariff(kind, product, cfg)
+    if found is None or str(exchange or "").upper() != "BFO" or kind not in ("OPTION", "FUTURE"):
+        return found
+    txn = _bse_txn(kind, tradingsymbol, cfg)
+    if txn is None:
+        return None             # a BFO leg without a BSE rate stays unknown rather than borrowing the NSE charge
+    segment, t = found
+    return ("BSE_FO_OPTIONS" if kind == "OPTION" else "BSE_FO_FUTURES"), {**t, "txn": txn}
+
+
+def _nse_tariff(kind: str | None, product: str | None, cfg: dict) -> tuple[str, dict] | None:
     if kind == "OPTION":
         gst = cfg.get("gst") or {}
         return "NSE_FO_OPTIONS", {
@@ -267,7 +294,8 @@ def _tariff(kind: str | None, product: str | None, cfg: dict) -> tuple[str, dict
 
 
 def charges(kind: str | None, product: str | None, buy_value: float | None, sell_value: float | None,
-            order_values: list[float] | None, cfg: dict | None, orders_basis: str = "FILLS_ORDER_IDS") -> dict:
+            order_values: list[float] | None, cfg: dict | None, orders_basis: str = "FILLS_ORDER_IDS",
+            exchange: str | None = None, tradingsymbol: str | None = None) -> dict:
     """Broker + statutory charges of ONE completed leg from config/costs.yaml (zerodha.com/charges), contract-note
     style: each part rounded to paise, total = sum of the rounded parts (so the hover breakdown adds up exactly).
 
@@ -278,7 +306,7 @@ def charges(kind: str | None, product: str | None, buy_value: float | None, sell
         return {"total": None, "reason": "costs config unavailable"}
     if buy_value is None or sell_value is None or not order_values:
         return {"total": None, "reason": "fills (order values) unknown for this leg"}
-    tariff = _tariff(kind, product, cfg)
+    tariff = _tariff(kind, product, cfg, exchange, tradingsymbol)
     if tariff is None:
         return {"total": None, "reason": f"costs.yaml has no tariff for {kind or 'this instrument'} {product or ''}".strip()}
     segment, t = tariff
@@ -315,7 +343,8 @@ def leg_charges(pos: dict, cfg: dict | None) -> dict:
         open_v, close_v = entry * qty, exit_ * qty
         buy, sell = (open_v, close_v) if pos.get("side") == "BUY" else (close_v, open_v)
         values, basis = [open_v, close_v], "ASSUMED_ONE_ORDER_PER_SIDE"
-    return charges(pos.get("kind"), pos.get("product"), buy, sell, values, cfg, basis)
+    return charges(pos.get("kind"), pos.get("product"), buy, sell, values, cfg, basis,
+                   exchange=pos.get("exchange"), tradingsymbol=pos.get("tradingsymbol"))
 
 
 def day_summary(items: list[dict], day: str, entries_limit: int | None = None) -> dict:
@@ -373,7 +402,7 @@ def parse_fill(raw: dict) -> dict | None:
 
 def open_leg_charges(kind: str | None, product: str | None, side: str | None, entry_value_today: float | None,
                      entry_orders: list[float] | None, exit_value: float | None, exit_orders: list[float] | None,
-                     cfg: dict | None) -> dict:
+                     cfg: dict | None, exchange: str | None = None, tradingsymbol: str | None = None) -> dict:
     """T-400 (review M1): actual charges already paid on an OPEN leg today, split into the entry orders and the
     partial-exit orders (contract-note rounding per part, no slippage). None where an input is unknown."""
     out = {"entry": None, "partial_exit": None, "reason": None}
@@ -388,12 +417,13 @@ def open_leg_charges(kind: str | None, product: str | None, side: str | None, en
         out["entry"] = 0.0      # carried from an earlier session and nothing added today: no entry charge today
     else:
         ch = charges(kind, product, entry_value_today if buy_side else 0.0, 0.0 if buy_side else entry_value_today,
-                     entry_orders, cfg)
+                     entry_orders, cfg, exchange=exchange, tradingsymbol=tradingsymbol)
         out["entry"], out["reason"] = ch.get("total"), ch.get("reason")
     if not exit_orders:
         out["partial_exit"] = 0.0
     elif exit_value is not None:
-        ch = charges(kind, product, 0.0 if buy_side else exit_value, exit_value if buy_side else 0.0, exit_orders, cfg)
+        ch = charges(kind, product, 0.0 if buy_side else exit_value, exit_value if buy_side else 0.0, exit_orders, cfg,
+                     exchange=exchange, tradingsymbol=tradingsymbol)
         out["partial_exit"] = ch.get("total")
         out["reason"] = out["reason"] or ch.get("reason")
     return out

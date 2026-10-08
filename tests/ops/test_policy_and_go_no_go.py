@@ -201,6 +201,19 @@ def test_ban_list_not_loaded_says_load_it(capsys):
     assert code == 0 and "LOAD IT" in out and "index ideas unaffected" in out   # WARN, never NO-GO (T-216 interim)
 
 
+def test_ban_list_previous_day_fallback_is_warn_and_none_in_three_days_is_no_go(capsys):
+    """User 9 Oct 2026: today's list missing -> the previous trading day's list is used (WARN, with its label);
+    no list from the last 3 trading days -> NO-GO (the gates fail closed for stock F&O)."""
+    label = "previous day's ban list (08 Oct) — today's not loaded yet"
+    fb = dict(GOOD_BATCH, ban_list={"trading_day": True, "loaded": False, "session": "2026-10-09",
+                                     "fallback": {"as_of_date": "2026-10-08", "label": label}})
+    code, out = verdict(FakeEnv({"batch-health": (200, fb)}), capsys)
+    assert code == 0 and label in out and "NO-GO" not in out
+    none = dict(GOOD_BATCH, ban_list={"trading_day": True, "loaded": False, "session": "2026-10-09", "fallback": None})
+    code, out = verdict(FakeEnv({"batch-health": (200, none)}), capsys)
+    assert code == 1 and "no list from the last 3 trading days" in out and "LOAD IT" in out
+
+
 def test_failed_nse_dependent_job_is_a_warning_not_no_go(capsys):
     batch = dict(GOOD_BATCH, jobs=[{"job": "market_events", "status": "FAILED", "last_success_session": "2026-10-01"}])
     code, out = verdict(FakeEnv({"batch-health": (200, batch)}), capsys)

@@ -206,6 +206,25 @@ describe('2b. F&O ban list from the Orchestrator state (T-396)', () => {
     expect(banCheck({ state: null, stateError: 'HTTP 500', health: null, banList: null, routine: R('09:00:00'), facts }).state).toBe('UNAVAILABLE');
     expect(banCheck({ state: { today: D, check: 'N/A', reason: 'not a trading day (exchange calendar)' }, routine: R('09:00:00'), facts }).state).toBe('N/A');
   });
+  it('previous day list in use (user 9 Oct 2026): WARN, amber, with the label; readiness is not a failure', () => {
+    const label = "previous day's ban list (07 Oct) — today's not loaded yet";
+    const state = { ...STATE_FAIL, check: 'WARN', reason: label, basis: 'PREVIOUS_DAY',
+      fallback: { as_of_date: '2026-10-07', label, list: { ...LIST, as_of_date: '2026-10-07', count: 1, names: ['SAIL'] } } };
+    const c = banCheck({ state, routine: R('08:50:00'), facts });
+    expect(c.state).toBe('WARN');
+    expect(c.detail).toMatch(/^previous day's ban list \(07 Oct\) — today's not loaded yet · source NSE fo_secban.csv · 1 name: SAIL/);
+    expect(c.consequence).toMatch(/previous trading day's list until today's loads/);
+    expect(c.action).toMatchObject({ kind: 'retry', label: 'Retry NSE fetch' });
+    expect(readiness([{ state: 'PASS', title: 'a' }, c], R('09:30:00'))).toMatchObject({ state: 'PASS' });
+    expect(readiness([{ state: 'PASS', title: 'a' }, c], R('09:30:00')).text).toMatch(/WARN F&O ban list for today/);
+    // batch-health fallback (no state route): same WARN with the label
+    const viaHealth = banCheck({ health: { ...HEALTH_MISSING, ban_list: { ...HEALTH_MISSING.ban_list, fallback: { as_of_date: '2026-10-07', label } } },
+      banList: { loads: [] }, routine: R('08:50:00'), facts });
+    expect(viaHealth.state).toBe('WARN');
+    expect(viaHealth.detail).toMatch(/^previous day's ban list \(07 Oct\)/);
+    // nothing usable: still FAIL (fails closed)
+    expect(banCheck({ state: { ...STATE_FAIL, fallback: null }, routine: R('08:50:00'), facts }).state).toBe('FAIL');
+  });
   it('attempt lines name the trigger, the file date and the count', () => {
     expect(attemptLine({ attempted_at: stamp('17:30:05', '2026-10-07'), trigger: 'RETRY', status: 'OK', file_trade_date: '2026-10-07', count: 1 }))
       .toMatch(/^\d\d:\d\d Retry NSE fetch: OK · file trade date 07-OCT-2026 · 1 name$/);

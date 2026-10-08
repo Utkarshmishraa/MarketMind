@@ -64,7 +64,7 @@ const AUDIO_STUB = () => {   // records every oscillator; starts 'suspended' and
   addEventListener('pointerdown', () => { window.__gesture = true; }, true); addEventListener('keydown', () => { window.__gesture = true; }, true);
 };
 const FAST = {sound: {noncritical_min_gap_s: 1, same_key_s: 1, coalesce_ms: 1000}, events: {STOP_HIT: {repeat: {every_s: 1, times: 3}}}};
-const SIREN = [620, 960, 620, 960], COINS = [2093, 2637, 2349, 3136, 2637];   // alerts-fx.js TONES (user 8 Oct 2026)
+const SIREN = [620, 960, 620, 960, 620, 960], COINS = [2093, 2637, 2349, 3136, 2637];   // alerts-fx.js TONES (user 8 Oct 2026)
 (async () => {
   const {chromium} = require(PW);
   fs.mkdirSync(SHOTS, {recursive: true});
@@ -114,12 +114,12 @@ const SIREN = [620, 960, 620, 960], COINS = [2093, 2637, 2349, 3136, 2637];   //
     // repeat every 1 s (test config) up to 3 plays in total, then silence
     await sleep(3500);
     tones = await osc(page);
-    assert.equal(tones.length, 12, 'three plays of a 4-note siren: ' + tones.length);
+    assert.equal(tones.length, 36, 'three plays of the 9 Oct louder 6-note siren played twice for critical: ' + tones.length);   // 9 Oct: longer siren (user: audible from the next room)
     await sleep(2000);
-    assert.equal((await osc(page)).length, 12, 'no 4th play');
+    assert.equal((await osc(page)).length, 36, 'no 4th play');
     // a repeat poll of the same event id: still one set of effects, no new sound
     await refresh(page);
-    assert.equal((await osc(page)).length, 12);
+    assert.equal((await osc(page)).length, 36);
     // flash is capped: after ~5 s the pulse stops and a STATIC highlight remains until acknowledged
     cls = await rowCls(page, 'tr.mon-row[data-key="p1"]');
     assert.match(cls, /fx-on fx-critical/);
@@ -186,7 +186,7 @@ const SIREN = [620, 960, 620, 960], COINS = [2093, 2637, 2349, 3136, 2637];   //
     await page.locator('#fx-ctl .fx-volume').fill('35');
     await sleep(200);
     const stored = await page.evaluate(() => JSON.parse(localStorage.getItem('mia-fx-prefs')));
-    assert.deepEqual(stored, {muted: true, volume: 0.35});
+    assert.deepEqual({muted: stored.muted, volume: stored.volume}, {muted: true, volume: 0.35});   // prefs also carry a version (9 Oct louder default migration)
     S.alerts = [al('a-m1', 'EARLY_EXIT_WARNING')];
     b = (await osc(page)).length; await refresh(page);
     assert.match(await rowCls(page, 'tr.mon-row[data-key="p1"]'), /fx-warn/);

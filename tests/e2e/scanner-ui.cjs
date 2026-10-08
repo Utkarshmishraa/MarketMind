@@ -70,7 +70,7 @@ const server = http.createServer((req, res) => {
     const page = await (await browser.newContext({viewport: {width: 1366, height: 768}})).newPage();
     wire(page);
     await page.addInitScript(() => { try { localStorage.setItem('scanner-open', '1'); } catch {} });   // T-338: collapsed by default now
-    await page.goto(URL0, {waitUntil: 'domcontentloaded'});
+    await page.goto(URL0 + '?desk=v1', {waitUntil: 'domcontentloaded'});
     await page.waitForSelector('.scan-rising .scan-row:not(.scan-headrow)');
     const snap = () => page.evaluate(() => [...document.querySelectorAll('.scan-rising .scan-row:not(.scan-headrow)')].map(n => { n.__id = n.__id || Math.random(); return [n.dataset.symbol, n.__id, n.querySelector('.c-chg').textContent]; }));
     assert.equal((await snap()).length, 15);
@@ -118,7 +118,7 @@ const server = http.createServer((req, res) => {
     // phone: one list at a time, no horizontal overflow
     const ph = await (await browser.newContext({viewport: {width: 390, height: 844}, isMobile: true, hasTouch: true})).newPage();
     wire(ph);
-    await ph.goto(URL0, {waitUntil: 'domcontentloaded'}); await sleep(1500);
+    await ph.goto(URL0 + '?desk=v1', {waitUntil: 'domcontentloaded'}); await sleep(1500);
     assert.equal(await ph.evaluate(() => document.querySelector('#scanner-panel').open), false, 'collapsed by default on a phone');
     await ph.evaluate(() => { document.querySelector('#scanner-panel').open = true; }); await sleep(600);
     const lay = await ph.evaluate(() => ({w: document.documentElement.scrollWidth, r: getComputedStyle(document.querySelector('.scan-rising')).display, f: getComputedStyle(document.querySelector('.scan-falling')).display}));

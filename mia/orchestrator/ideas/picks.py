@@ -773,6 +773,9 @@ class PicksService:
         indices = ban_gate.index_underlyings()
         if ban is not None and not ban["loaded"]:
             notes.append(ban_gate.unknown_reason(ban["date"]) + ": F&O stocks are left out until it is loaded.")
+        elif ban is not None and ban.get("basis") == ban_gate.BASIS_PREVIOUS_DAY:
+            # user 9 Oct 2026: today's list missing -> the previous trading day's list is used, and said so
+            notes.append(f"F&O ban: using the {ban['label']}.")
         for side, rows in (("BUY", scan.get("buy") or []), ("SELL", scan.get("sell") or [])):
             for scan_row in rows:
                 symbol = scan_row.get("symbol")

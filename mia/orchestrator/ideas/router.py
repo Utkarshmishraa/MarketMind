@@ -377,13 +377,10 @@ def build_router(config, service: IdeasService, live: IdeaStore) -> APIRouter:
     def ban_status(day: date | None) -> dict | None:
         """The exchange F&O ban list for the IST day the card is judged on (the approval day for a pending live
         card, else the event day); None when no ban store is configured."""
-        store = getattr(service, "ban_list", None)
-        if store is None or day is None:
-            return None
-        try:
-            return {"date": day.isoformat(), "loaded": store.loaded(day), "symbols": set(store.banned_symbols(day))}
-        except Exception:  # an unreadable store means unknown, never "not banned"
-            return {"date": day.isoformat(), "loaded": False, "symbols": set()}
+        # user 9 Oct 2026: today's list missing -> the previous trading day's list (labelled, basis PREVIOUS_DAY);
+        # nothing from the last 3 trading days -> unknown (fail closed). ideas/ban_gate.py status().
+        from orchestrator.ideas import ban_gate
+        return ban_gate.status(getattr(service, "ban_list", None), day)
 
     async def _sizing_budget(risk: dict):
         """(risk_budget config, computed budget, daily budget block) for the information-only sizing block (T-400:

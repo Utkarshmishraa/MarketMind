@@ -155,7 +155,7 @@ def risk_block(risk: dict | None, budget: dict | None, guard: dict | None = None
 
 # -- (c) calendar flags ----------------------------------------------------------------------------------------------------
 def calendar_block(today: date, events: list[dict], banned: list[str] | None, ban_note: str | None,
-                   holidays: set[str] | None) -> dict:
+                   holidays: set[str] | None, ban_label: str | None = None) -> dict:
     todays = [{"kind": e["kind"], "label": e["label"], "symbols": e["symbols"], "source": e.get("source", "")}
               for e in events if e.get("date") == today]
     adjacent = None
@@ -177,7 +177,9 @@ def calendar_block(today: date, events: list[dict], banned: list[str] | None, ba
             flags.append("Monday is an exchange holiday")
         adjacent = flags
     out = {"events_today": todays, "events_reason": "no entries for today in config/event_calendar.yaml (the file ships empty; nothing is invented)" if not todays else None,
-           "fno_ban": banned, "holiday_adjacent": adjacent}
+           "fno_ban": banned, "holiday_adjacent": adjacent,
+           # user 9 Oct 2026: set when today's list is missing and the previous trading day's list is used
+           "fno_ban_label": ban_label if banned is not None else None}
     out["reasons"] = {k: v for k, v in {"fno_ban": (ban_note or "F&O ban list not available") if banned is None else None, "holiday_adjacent": reason}.items() if v}
     return out
 
@@ -324,7 +326,8 @@ def build_plan(inp: dict, now: datetime | None = None) -> dict:
         "session_mode": (inp.get("mode") or {}).get("mode") if isinstance(inp.get("mode"), dict) else None,
         "backdrop": {"indices": backdrop, "regime": regime_block(inp.get("regime"), inp.get("regime_at")), "india_vix": vix_block(inp.get("indices"))},
         "risk": risk_block(risk, inp.get("budget")),
-        "calendar": calendar_block(today, inp.get("events") or [], banned, inp.get("ban_note"), inp.get("holidays")),
+        "calendar": calendar_block(today, inp.get("events") or [], banned, inp.get("ban_note"), inp.get("holidays"),
+                                   inp.get("ban_label")),
         "watch": watch_block(inp.get("picks"), scanner, banned),
         "yesterday": recap_block(inp.get("outcomes"), inp.get("outcomes_date")),
         "checklist": checklist_block(inp.get("kite_state"), inp.get("go_no_go"), scanner, inp.get("mode"), quiet_window(risk, inp.get("alerts"))),
@@ -366,7 +369,8 @@ class PremarketPlanService:
             reg = values.get("regime") or {}
             inp.update(regime=reg.get("snapshot"), regime_at=reg.get("captured_at"))
             ban = values.get("ban") or {}
-            inp.update(banned=ban.get("symbols"), ban_note=ban.get("note") or ("ban list not available" if not ban else None))
+            inp.update(banned=ban.get("symbols"), ban_note=ban.get("note") or ("ban list not available" if not ban else None),
+                       ban_label=ban.get("label"))
             out = values.get("outcomes") or {}
             inp.update(outcomes=out.get("body"), outcomes_date=out.get("date"))
             plan = build_plan(inp, self.clock())

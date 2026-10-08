@@ -77,9 +77,12 @@ def build_router(repo, idea_store, picks_service, ban_list, manager, config, mar
 
     async def ban():
         today = datetime.now(IST).date()
-        if not await asyncio.to_thread(ban_list.loaded, today):
+        # user 9 Oct 2026: today's list missing -> the previous trading day's list, labelled (ideas/ban_gate.py)
+        from orchestrator.ideas import ban_gate
+        status = await asyncio.to_thread(ban_gate.status, ban_list, today)
+        if not status or not status["loaded"]:
             return {"symbols": None, "note": "today's F&O ban list has not been loaded (status unknown, not 'no bans')"}
-        return {"symbols": sorted(await asyncio.to_thread(ban_list.banned_symbols, today))}
+        return {"symbols": sorted(status["symbols"]), "label": status.get("label")}
 
     async def outcomes():
         engine, day = MarketSessionEngine(), datetime.now(IST).date() - timedelta(days=1)

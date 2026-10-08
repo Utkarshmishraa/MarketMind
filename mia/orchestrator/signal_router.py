@@ -293,7 +293,7 @@ def build_router(config, service, live, *, now: Callable[[], datetime] | None = 
         ban = ban_gate.status(getattr(service, "ban_list", None), at_now.astimezone(IST).date())
         if ban is not None and str(root).upper() not in ban_gate.index_underlyings():
             if root in ban["symbols"]:
-                return "blocked", f"BAN_LIST: {root} is in the F&O ban list", None
+                return "blocked", f"BAN_LIST: {root} is in the F&O ban list" + (f" ({ban['label']})" if ban.get("label") else ""), None
             if not ban["loaded"]:
                 return "blocked", f"BAN_LIST_UNKNOWN: {ban_gate.unknown_reason(ban['date'])} ({root} stock option)", None
         params = service.params() if hasattr(service, "params") else {}

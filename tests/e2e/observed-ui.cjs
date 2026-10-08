@@ -78,7 +78,7 @@ const server = http.createServer((req, res) => {
         const orig = v.createChart; lib = {...v, createChart(...a) { const c = orig.apply(v, a); const add = c.addCandlestickSeries.bind(c);
           c.addCandlestickSeries = (...x) => { const sr = add(...x); const cp = sr.createPriceLine.bind(sr); sr.createPriceLine = o => { window.__lines.push(o); return cp(o); }; return sr; }; return c; }};}});
     });
-    await page.goto(URL0, {waitUntil: 'domcontentloaded'});
+    await page.goto(URL0 + '?desk=v1', {waitUntil: 'domcontentloaded'});
     await page.waitForSelector('#observed-panel .ob-count');
     await sleep(600);
     const place = await page.evaluate(() => {
@@ -172,14 +172,14 @@ const server = http.createServer((req, res) => {
     const pm = await (await browser.newContext({viewport: {width: 1366, height: 768}})).newPage();
     wire(pm);
     await ctl('mode=missing');
-    await pm.goto(URL0, {waitUntil: 'domcontentloaded'}); await pm.waitForSelector('#observed-panel .ob-statusline', {state: 'attached'}); await sleep(600);
+    await pm.goto(URL0 + '?desk=v1', {waitUntil: 'domcontentloaded'}); await pm.waitForSelector('#observed-panel .ob-statusline', {state: 'attached'}); await sleep(600);
     assert.match(await pm.locator('#observed-panel .ob-badge').textContent(), /NOT AVAILABLE/);
     assert.match(await pm.locator('#observed-panel .ob-statusline').textContent(), /not available in this build/);
     await ctl('mode=ok');
     // phone: collapsed by default, no horizontal overflow
     const ph = await (await browser.newContext({viewport: {width: 390, height: 844}, isMobile: true, hasTouch: true})).newPage();
     wire(ph);
-    await ph.goto(URL0, {waitUntil: 'domcontentloaded'}); await sleep(1500);
+    await ph.goto(URL0 + '?desk=v1', {waitUntil: 'domcontentloaded'}); await sleep(1500);
     assert.equal(await ph.evaluate(() => document.querySelector('#observed-panel').open), false, 'collapsed on a phone');
     await ph.evaluate(() => { document.querySelector('#observed-panel').open = true; }); await sleep(500);
     const lay = await ph.evaluate(() => { const r = document.querySelector('#observed-panel .ob-data').getBoundingClientRect();

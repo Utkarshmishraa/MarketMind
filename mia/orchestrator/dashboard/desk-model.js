@@ -832,6 +832,8 @@
       if (g && g.verdict !== 'N/A') {
         const v = gateVerdict(g);
         lines.push(kv('Quality checks', `${v.text} · ${v.ran} of ${v.total} evaluated${v.unavailable ? ` · ${v.unavailable} UNAVAILABLE (INCOMPLETE)` : ''} · edge NONE SHOWN`, v.cls === 'block' ? 'crit' : v.cls === 'pass' ? '' : 'act'));
+        // user 9 Oct 2026: a PASS against the previous trading day's ban list is shown too, amber, with its label
+        for (const c of (g.checks || []).filter(x => x.basis === 'PREVIOUS_DAY' && x.status === 'PASS')) lines.push(kv(c.label || words(c.name), `PASS · ${c.basis_label || "previous day's ban list"}`, 'act'));
         for (const c of (g.checks || []).filter(x => x.status === 'FAIL' || x.status === 'UNAVAILABLE')) lines.push(kv(c.label || words(c.name), `${c.status}${c.value != null ? ` · ${gateValue(c.value, c.unit)} vs limit ${gateValue(c.limit, c.unit)}` : ''} · ${c.reason || ''}`, c.status === 'FAIL' ? 'crit' : 'act'));
       } else lines.push(kv('Quality checks', 'not run for this item'));
       const bt = item.backtest;
@@ -1011,7 +1013,7 @@
       return [kv('NIFTY', `${price(n.spot)}${num(n.gap_pct) ? ` · gap ${n.gap_pct.toFixed(2)}%` : ''} · PDH ${price(n.pdh)} · PDL ${price(n.pdl)}`),
         kv('Regime', `${words(s.backdrop?.regime?.canonical || 'unknown')} (${words(s.backdrop?.regime?.confidence || '?').toLowerCase()})`),
         kv('India VIX', num(s.backdrop?.india_vix?.value) ? price(s.backdrop.india_vix.value) : `UNAVAILABLE${s.backdrop?.india_vix?.reasons?.value ? `: ${s.backdrop.india_vix.reasons.value}` : ''}`),
-        kv('F&O ban', s.calendar?.fno_ban == null ? `UNKNOWN: ${s.calendar?.reasons?.fno_ban || 'not loaded'}` : String((s.calendar.fno_ban || []).length ?? s.calendar.fno_ban)),
+        kv('F&O ban', s.calendar?.fno_ban == null ? `UNKNOWN: ${s.calendar?.reasons?.fno_ban || 'not loaded'}` : `${String((s.calendar.fno_ban || []).length ?? s.calendar.fno_ban)}${s.calendar?.fno_ban_label ? ` · ${s.calendar.fno_ban_label}` : ''}`, s.calendar?.fno_ban_label ? 'act' : ''),
         kv('Risk budget', s.risk?.words || '—'),
         ...(s.checklist || []).map(c => kv(c.label, `${c.state}${c.detail ? ` · ${c.detail}` : ''}`, c.state === 'BLOCK' ? 'act' : ''))];
     }

@@ -207,10 +207,18 @@ def run_checks(env: Env, conf: dict[str, str], root: Path = mm_policy.ROOT) -> l
             add("Today's F&O ban list", PASS, "not a trading day")
         elif ban.get("loaded") is True:
             add("Today's F&O ban list", PASS, f"loaded for {ban.get('session')}")
+        elif isinstance(ban.get("fallback"), dict):
+            # user 9 Oct 2026: "in case today's is missing, use the previous day's list" -> WARN, not NO-GO
+            label = ban["fallback"].get("label") or "previous day's ban list"
+            add("Today's F&O ban list", WARN, f"{label} - the gates use it",
+                "the retry timer keeps trying; or double-click Load F&O Ban List")
+        elif "fallback" in ban:
+            # user 9 Oct 2026: no list from the last 3 trading days -> NO-GO (the gates fail closed for stock F&O)
+            add("Today's F&O ban list", FAIL, "NOT LOADED and no list from the last 3 trading days - stock F&O ideas blocked",
+                "LOAD IT: double-click Load F&O Ban List (it tries NSE, otherwise you paste the list)")
         else:
-            # WARN, not NO-GO (lead decision 5 Oct): with the list missing the risk gate already fails closed for
-            # STOCK F&O ideas (indices are exempt), so index trading is unaffected. A permanent NO-GO while the NSE
-            # download is still stalling (T-216) would train the user to ignore the verdict.
+            # A build without the previous-day fallback (no "fallback" field): WARN as before (lead decision 5 Oct:
+            # the risk gate already fails closed for STOCK F&O ideas, indices are exempt).
             add("Today's F&O ban list", WARN, "NOT LOADED - stock F&O ideas stay blocked (index ideas unaffected)",
                 "LOAD IT: double-click Load F&O Ban List (it tries NSE, otherwise you paste the list)")
         local = now.astimezone(ist)

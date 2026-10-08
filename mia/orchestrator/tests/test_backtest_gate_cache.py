@@ -432,7 +432,7 @@ def test_no_order_calls_in_the_backtest_package():
 def test_costs_yaml_6_oct_changes_and_futures_block_is_data_only():
     """T-349: equity intraday NSE charge 0.00307, futures block added; nothing consumes `futures` yet."""
     costs = yaml.safe_load((CONFIG_DIR / "costs.yaml").read_text(encoding="utf-8"))
-    assert costs["as_of"] == "2026-10-06" and costs["equity_intraday"]["nse_txn_pct"] == 0.00307
+    assert costs["as_of"] == "2026-10-09" and costs["equity_intraday"]["nse_txn_pct"] == 0.00307
     assert costs["equity_delivery"]["nse_txn_pct"] == 0.00307 and costs["exchange"]["ipft_rupees_per_crore"] == 0.01
     assert costs["futures"] == {
         "brokerage": {"pct_per_order": 0.03, "cap_rupees_per_order": 20, "orders_per_round_trip": 2},

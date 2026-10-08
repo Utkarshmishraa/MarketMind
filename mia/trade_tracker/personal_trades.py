@@ -1186,7 +1186,8 @@ class PersonalTracker(LivePriceMixin):
         stop, source = stop_for_risk(pos)
         paid = fills_basis.open_leg_charges(pos.get("kind"), pos.get("product"), pos.get("side"),
                                             _num(pos.get("entry_value_today")), pos.get("entry_order_values"),
-                                            _num(pos.get("exit_value")), pos.get("exit_order_values"), costs_cfg)
+                                            _num(pos.get("exit_value")), pos.get("exit_order_values"), costs_cfg,
+                                            exchange=pos.get("exchange"), tradingsymbol=pos.get("tradingsymbol"))
         return {"status": "OPEN", "name": name, "side": pos.get("side"), "kind": pos.get("kind"),
                 "product": pos.get("product"), "realised_gross": _num(pos.get("realised")),
                 "entry_charges": paid["entry"], "partial_exit_charges": paid["partial_exit"],

@@ -85,7 +85,7 @@ const server = http.createServer((req, res) => {
         const orig = v.createChart; lib = {...v, createChart(...a) { const c = orig.apply(v, a); const add = c.addCandlestickSeries.bind(c);
           c.addCandlestickSeries = (...x) => { const sr = add(...x); const cp = sr.createPriceLine.bind(sr); sr.createPriceLine = o => { window.__lines.push(o); return cp(o); }; return sr; }; return c; }};}});
     });
-    await page.goto(URL0, {waitUntil: 'domcontentloaded'});
+    await page.goto(URL0 + '?desk=v1', {waitUntil: 'domcontentloaded'});
     await page.waitForSelector('#picks-panel .pk-data .kite-symbol');
     await sleep(500);
     // placement: directly after Active trades, before the approval queue
@@ -203,14 +203,14 @@ const server = http.createServer((req, res) => {
     const pm = await (await browser.newContext({viewport: {width: 1366, height: 768}})).newPage();
     wire(pm);
     await ctl('mode=missing');
-    await pm.goto(URL0, {waitUntil: 'domcontentloaded'}); await pm.waitForSelector('#picks-panel .pk-status-head'); await sleep(600);
+    await pm.goto(URL0 + '?desk=v1', {waitUntil: 'domcontentloaded'}); await pm.waitForSelector('#picks-panel .pk-status-head'); await sleep(600);
     assert.match(await pm.locator('#picks-panel .pk-status-head').textContent(), /not available in this build/);
     await pm.screenshot({path: path.join(SHOTS, 'd-desk-missing.png')});
     await ctl('mode=ok');
     // phone: collapsed by default, two-line cards, no horizontal overflow
     const ph = await (await browser.newContext({viewport: {width: 390, height: 844}, isMobile: true, hasTouch: true})).newPage();
     wire(ph);
-    await ph.goto(URL0, {waitUntil: 'domcontentloaded'}); await sleep(1500);
+    await ph.goto(URL0 + '?desk=v1', {waitUntil: 'domcontentloaded'}); await sleep(1500);
     assert.equal(await ph.evaluate(() => document.querySelector('#picks-panel').open), false, 'collapsed by default on a phone');
     assert.match(await ph.locator('#picks-panel .pk-count').textContent(), /1 \/ 5 triggered/);
     await ph.evaluate(() => { document.querySelector('#picks-panel').open = true; }); await sleep(500);

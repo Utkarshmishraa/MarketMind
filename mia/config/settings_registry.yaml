@@ -734,7 +734,7 @@ settings:
   enforcement: ENFORCED
   decided_by: ARCHITECT
   how_to_change: 'Changes are checked and logged: ask your developer or assistant to make the change.'
-  note: Union Budget 2026-27 rate.
+  note: Finance Act 2026 rate, eff. 1 Apr 2026 (NSE circular NSE/FATAX/73524, verified 9 Oct 2026, T-295).
 - id: rules.costs_exchange
   group: rules
   source:
@@ -910,14 +910,37 @@ settings:
     ipft_rupees_per_crore: 0.01
     gst_pct: 18
   label: Futures costs
-  meaning: Zerodha futures tariff read on 6 Oct 2026 (T-349). Data only for now, nothing reads this block yet.
+  meaning: Futures tariff (Zerodha brokerage; STT 0.05 % sell per Finance Act 2026; NSE Rs 183/crore incl. IPFT per
+    NSE/FA/73061; stamp 0.002 %), verified 9 Oct 2026 (T-295). Used for the charges of FUTURE legs in the trade tracker.
   unit: block
   range: percent / rupees
   risk_class: TRADING_RULE
-  status: UNVALIDATED
+  status: VALIDATED
   enforcement: ENFORCED
   decided_by: ARCHITECT
   how_to_change: 'Changes are checked and logged: ask your developer or assistant to make the change.'
+  note: Sources with URL and date in the header of costs.yaml.
+- id: rules.costs_bse_fo
+  group: rules
+  source:
+    kind: yaml
+    file: mia/config/costs.yaml
+    path: bse_fo
+  default:
+    sensex_bankex_options_txn_pct_of_premium: 0.0325
+    other_options_txn_pct_of_premium: 0.005
+    futures_txn_pct: 0.0
+  label: BSE F&O exchange charges
+  meaning: BSE transaction charge for BFO legs (SENSEX/BANKEX options Rs 3,250 per crore of premium, SENSEX 50 and
+    stock options Rs 500, futures NIL; BSE notice 20240927-37, verified 9 Oct 2026, T-295). Other charges as NSE.
+  unit: block
+  range: percent
+  risk_class: TRADING_RULE
+  status: VALIDATED
+  enforcement: ENFORCED
+  decided_by: ARCHITECT
+  how_to_change: 'Changes are checked and logged: ask your developer or assistant to make the change.'
+  note: BSE IPFT not confirmed from a BSE source; the Rs 0.01/crore of the option block is used.
 - id: rules.costs_equity_intraday
   group: rules
   source:

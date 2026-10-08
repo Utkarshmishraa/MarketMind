@@ -177,14 +177,14 @@ export default function SessionV2({config}) {
     message={message} handlers={handlers} />;
 }
 
-const TONE = {PASS: 'ok', FAIL: 'critical', UNAVAILABLE: 'critical', UNKNOWN: 'mute', 'N/A': 'action'};
+const TONE = {PASS: 'ok', WARN: 'action', FAIL: 'critical', UNAVAILABLE: 'critical', UNKNOWN: 'mute', 'N/A': 'action'};
 
 function Check({c, learn, phone, handlers, today}) {
   const [why, setWhy] = useState(false);
   const [paste, setPaste] = useState(false);
   const [text, setText] = useState('');
   const [result, setResult] = useState(null);
-  const bad = c.state === 'FAIL' || c.state === 'UNAVAILABLE';
+  const bad = c.state === 'FAIL' || c.state === 'UNAVAILABLE' || c.state === 'WARN';   // WARN: amber, still says why
   const action = c.action && !(phone && (c.action.pcOnly || c.action.kind === 'retry')) ? c.action : null;
   return <li className={styles.check} data-check={c.id} data-state={c.state}>
     <span className={styles.tag} data-tone={TONE[c.state]}>{c.state}</span>
@@ -192,7 +192,7 @@ function Check({c, learn, phone, handlers, today}) {
       <b>{c.title}</b>
       <small>{c.detail}</small>
       {c.lines.length ? <ul className={styles.lines}>{c.lines.map((l, i) => <li key={i}>{l}</li>)}</ul> : null}
-      {bad && c.consequence ? <small className={styles.cons}>Today: {c.consequence}</small> : null}
+      {bad && c.consequence ? <small className={c.state === 'WARN' ? styles.consWarn : styles.cons}>Today: {c.consequence}</small> : null}
       {bad && c.fix ? <small>Fix: {c.fix}</small> : null}
       {learn && LEARN[c.id] ? <p className={styles.learn} role="note"><b>Learn</b> {LEARN[c.id]}</p> : null}
       {why ? <p className={styles.whyText}>{c.why}</p> : null}

@@ -72,7 +72,7 @@ const server = http.createServer((req, res) => {
   try {
     const page = await (await browser.newContext({viewport: {width: 1366, height: 768}})).newPage();
     wire(page);
-    await page.goto(URL0, {waitUntil: 'domcontentloaded'});
+    await page.goto(URL0 + '?desk=v1', {waitUntil: 'domcontentloaded'});
     await page.waitForSelector('#plan-panel .pl-badge-good');
     await sleep(600);
     const place = await page.evaluate(() => { const p = document.getElementById('plan-panel'), n = p.nextElementSibling, r = p.getBoundingClientRect();
@@ -122,7 +122,7 @@ const server = http.createServer((req, res) => {
     await ctl('mode=full&session=PRE_OPEN');
     const ph = await (await browser.newContext({viewport: {width: 390, height: 844}, isMobile: true, hasTouch: true})).newPage();
     wire(ph);
-    await ph.goto(URL0, {waitUntil: 'domcontentloaded'}); await ph.waitForSelector('#plan-panel .pl-badge-good'); await sleep(600);
+    await ph.goto(URL0 + '?desk=v1', {waitUntil: 'domcontentloaded'}); await ph.waitForSelector('#plan-panel .pl-badge-good'); await sleep(600);
     assert.equal(await ph.evaluate(() => document.documentElement.scrollWidth), 390, 'no horizontal overflow on the phone');
     await ph.locator('#plan-panel').scrollIntoViewIfNeeded();
     await ph.screenshot({path: path.join(SHOTS, 'm-open.png')});

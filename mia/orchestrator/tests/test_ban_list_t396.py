@@ -102,7 +102,10 @@ def test_state_fails_closed(store):
                          file_trade_date="2026-10-07", symbols=["SAIL"])
     store.set_ban_list(["SAIL"], as_of=date(2026, 10, 7), source="NSE", file_trade_date=date(2026, 10, 7))
     stale = state(True)
-    assert stale["check"] == "FAIL" and "names trade date 2026-10-07, not today" in stale["reason"]
+    # user 9 Oct 2026: yesterday's list is not today's, but the gates use it as the previous trading day's list: WARN
+    assert stale["check"] == "WARN" and stale["basis"] == "PREVIOUS_DAY" and stale["list"] is None
+    assert stale["reason"] == "previous day's ban list (07 Oct) — today's not loaded yet"
+    assert stale["fallback"]["as_of_date"] == "2026-10-07" and stale["fallback"]["list"]["names"] == ["SAIL"]
     store.set_ban_list([], as_of=DAY, source="NSE", file_trade_date=DAY)   # "no securities in ban" is a real list
     ok = state(True)
     assert ok["check"] == "PASS" and ok["list"]["count"] == 0 and ok["list"]["names"] == []
@@ -203,7 +206,9 @@ def test_retry_of_yesterdays_file_stays_fail(store, tmp_path):
     client = app_for(store, tmp_path, lambda r: httpx.Response(200, text=CSV_YESTERDAY), lambda: AT_0805)
     body = client.post("/api/orchestrator/ban-list/fetch").json()
     assert body["attempt"]["status"] == "OK" and body["attempt"]["file_trade_date"] == "2026-10-07"
-    assert body["state"]["check"] == "FAIL" and "not today" in body["state"]["reason"]
+    # user 9 Oct 2026: yesterday's file is stored for its own date and used as the previous day's list (WARN), not today's
+    assert body["state"]["check"] == "WARN" and body["state"]["list"] is None
+    assert body["state"]["fallback"]["as_of_date"] == "2026-10-07"
 
 
 def test_attempt_route_accepts_only_job_triggers(store, tmp_path):

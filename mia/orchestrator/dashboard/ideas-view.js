@@ -1063,10 +1063,12 @@
     if (versions) head.appendChild(Object.assign(el('span', 'gate-config', versions), {title: 'Config versions this verdict was computed with (config/ideas.yaml, config/risk.yaml idea_gate)'}));
     box.appendChild(head);
     const advisory = new Set(riskLimits.idea_gate?.advisory_checks || []);
-    const shown = checks.filter(c => c.status === 'FAIL' || c.status === 'UNAVAILABLE');
+    // user 9 Oct 2026: a ban check passed against the previous trading day's list is listed too, amber, with its label
+    const shown = checks.filter(c => c.status === 'FAIL' || c.status === 'UNAVAILABLE' || c.basis === 'PREVIOUS_DAY');
     if (shown.length) {
       const ul = el('ul', 'gate-checks');
       shown.forEach(c => {
+        if (c.status === 'PASS' && c.basis === 'PREVIOUS_DAY') { ul.appendChild(el('li', 'is-previous-day', `! ${c.label}: ${c.reason}`)); return; }
         const li = el('li', c.non_blocking ? 'is-advisory' : c.status === 'FAIL' ? 'is-fail' : advisory.has(c.name) ? 'is-advisory' : 'is-unavailable',
           `${c.status === 'FAIL' ? '✗' : '?'} ${c.label}: ${c.value != null ? `${gateValue(c.value, c.unit)} vs limit ${gateValue(c.limit, c.unit)} · ` : ''}${c.reason}`);
         if (c.non_blocking) li.title = 'Advisory (risk.yaml idea_gate.non_blocking_checks): shown, never decides the verdict';

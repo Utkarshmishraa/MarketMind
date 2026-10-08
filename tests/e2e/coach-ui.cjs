@@ -115,7 +115,7 @@ function picks() {
       page.on('pageerror', e => errors.push(`${tag}: ${e}`));
       page.on('console', m => { if (m.type() === 'error' && !/Failed to load resource/.test(m.text())) errors.push(`${tag}: ${m.text()}`); });
       page.on('request', r => { if (new URL(r.url()).origin !== new URL(URL0).origin) external.push(r.url()); });
-      await page.goto(URL0, {waitUntil: 'domcontentloaded'});
+      await page.goto(URL0 + '?desk=v1', {waitUntil: 'domcontentloaded'});
       await page.waitForSelector('tr.mon-row'); await page.waitForSelector('.queue-row');
       assert.equal(await page.evaluate(() => window.MIA_COACH.ready()), true, 'content loaded');
       // Learn mode defaults ON for a new user and the toggle is in the header

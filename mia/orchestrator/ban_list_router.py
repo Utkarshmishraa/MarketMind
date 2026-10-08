@@ -1,8 +1,10 @@
 """T-396: F&O ban-list state for the Session page, the "Retry NSE fetch" button and the attempt ledger.
 
 GET  /api/orchestrator/ban-list/state     today's list (source, the file's trade date, fetched_at, count, names), the
-                                          attempts that concern it (each with its error) and the check: PASS / FAIL /
-                                          N/A. Fails CLOSED: no list for today on a (possibly) trading day is FAIL.
+                                          attempts that concern it (each with its error) and the check: PASS / WARN /
+                                          FAIL / N/A. WARN (user 9 Oct 2026): today's list missing, the previous
+                                          trading day's list is used (basis PREVIOUS_DAY + label). FAIL (closed): no
+                                          list from the last 3 trading days on a (possibly) trading day.
 POST /api/orchestrator/ban-list/fetch     one polite fetch of NSE fo_secban.csv now (one request, slot timeout),
                                           refused within `retry_min_gap_seconds` of the last attempt and while one runs.
 POST /api/orchestrator/ban-list/attempts  the timer / nightly job records its attempt (OK or FAILED with the error).
@@ -58,7 +60,8 @@ def build_router(store: ban_mod.BanListStore, *, events_config: Callable[[], dic
         return ban_mod.ban_state(store, today=day, trading_day=trading, calendar_note=note,
                                  evening_cutoff=str(ban_cfg.get("evening_cutoff_ist") or "16:00"),
                                  source_url=str(ban_cfg.get("url") or ""),
-                                 retry_gap_seconds=float(ban_cfg.get("retry_min_gap_seconds", 60)), now=now())
+                                 retry_gap_seconds=float(ban_cfg.get("retry_min_gap_seconds", 60)), now=now(),
+                                 calendar=calendar)
 
     @router.get("/api/orchestrator/ban-list/state")
     async def ban_list_state():
