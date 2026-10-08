@@ -165,7 +165,54 @@ def compact_idea(i: dict[str, Any]) -> dict[str, Any]:
     }
     if is_replay(i):
         out["data_mode"] = REPLAY_LABEL
+    lv = desk_levels(i)   # rehearsal 9 Oct: no "entry 0 / stop 0"; incoherent levels say so
+    if lv["state"] == "NO_LEVELS":
+        out.update(entry=None, initial_stop=None, current_stop=None, stop_trailed=False)
+    if lv["state"] != "OK":
+        out["levels_check"] = lv["note"]
     return out
+
+
+NO_PLAN_STATUSES = {"WATCH_ONLY", "WATCH", "APPROACHING", "PENDING"}
+
+
+def _price(value: Any) -> float | None:
+    """A positive finite price, else None (a stored 0 means "no level", never a price of zero)."""
+    if isinstance(value, bool) or not isinstance(value, (int, float)):
+        return None
+    v = float(value)
+    return v if v > 0 and v == v and v != float("inf") else None
+
+
+def desk_levels(i: dict[str, Any]) -> dict[str, Any]:
+    """Rehearsal 9 Oct 2026: what the Trade desk table may show as an idea's levels.
+
+    - A watch-only idea (or any idea without a priced entry / stop) has NO levels: entry and stop are None ("—"),
+      never 0 (WATCH_ONLY rows showed "0 / 0").
+    - The stop shown is the stop IN FORCE AT ENTRY (MIA's read-time ``initial_stop``); the stored ``stop`` is the
+      current stop, which after target 1 is moved to cost and later to a target (PAGEIND BUY "stop 870 > entry 757" was
+      the trailed stop, not the entry stop). The trailed stop is shown apart, labelled.
+    - Levels that are incoherent at entry (a long idea's stop not below its entry, or MIA's ``levels_valid: false``
+      for a priced idea) are flagged INCONSISTENT, never shown as a valid stop."""
+    entry, current = _price(i.get("entry")), _price(i.get("stop"))
+    first = _price(initial_stop(i))
+    status = str(i.get("status") or "").upper()
+    if entry is None or first is None:
+        why = ("watch-only: no entry or stop is planned yet" if status in NO_PLAN_STATUSES
+               else "no priced entry or stop in MIA's record")
+        return {"state": "NO_LEVELS", "entry": entry, "stop_at_entry": first, "current_stop": None,
+                "trailed": False, "note": why}
+    long = str(i.get("side") or "BUY").upper() != "SELL"
+    wrong_side = first >= entry if long else first <= entry
+    issue = i.get("levels_issue") if i.get("levels_valid") is False else None
+    if wrong_side or (issue and issue != "LEVELS_NOT_PRICED"):
+        return {"state": "INCONSISTENT", "entry": entry, "stop_at_entry": first, "current_stop": current,
+                "trailed": False, "note": "levels inconsistent: " + (issue or (
+                    "stop at entry not below the entry" if long else "stop at entry not above the entry"))}
+    trailed = current is not None and current != first
+    return {"state": "OK", "entry": entry, "stop_at_entry": first, "current_stop": current, "trailed": trailed,
+            "note": (f"stop trailed to {current:g} (moved after a target; the stop at entry was {first:g})"
+                     if trailed else None)}
 
 
 NOT_A_TRADE = ("NO_TRADE", "CONTEXT")

@@ -846,7 +846,9 @@ def create_app(
                 "data_mode": trade_desk.REPLAY_LABEL if mode == "replay" else trade_desk.LIVE_LABEL,
                 "ideas_total": len(ideas), "decisions_total": len(decisions),
                 # the panel's table still reads `stop` (= the current stop); the evidence names both stops
-                "ideas": [{**trade_desk.compact_idea(i), "stop": i.get("stop"), "notify": i.get("notify")}
+                # rehearsal 9 Oct: `levels` is what the table shows (no 0 levels; stop at entry + trailed stop; flags)
+                "ideas": [{**trade_desk.compact_idea(i), "stop": i.get("stop"), "notify": i.get("notify"),
+                           "levels": trade_desk.desk_levels(i)}
                           for i in ideas][:100],
                 "decisions": [d for d in compact if d["decision"] not in trade_desk.NOT_A_TRADE][:50],
                 "no_trade_summary": {"count": len(no_trade), "most_common_blocks": trade_desk.block_histogram(no_trade, top=10),

@@ -12,6 +12,12 @@ import { Badge, getJSON } from "@/lib/ui";
 interface DeskIdea {
   idea_id: string; symbol: string; kind?: string; family?: string; horizon?: string; side?: string; status?: string;
   entry_at?: string; entry?: number; stop?: number; targets?: number[]; score?: number; notify?: boolean;
+  levels?: DeskLevels;
+}
+/** Rehearsal 9 Oct: AIAD's desk_levels: no levels shows "—" (never 0); the stop is the one at entry; flags in words. */
+interface DeskLevels {
+  state: "OK" | "NO_LEVELS" | "INCONSISTENT"; entry: number | null; stop_at_entry: number | null;
+  current_stop: number | null; trailed: boolean; note: string | null;
 }
 interface DeskDecision {
   decision_id: string; time?: string; instrument?: string; decision?: string; direction?: string; blocks: string[];
@@ -45,7 +51,25 @@ const SUGGESTED = [
 function time(iso?: string): string {
   if (!iso) return "";
   const d = new Date(iso.replace(" ", "T"));
-  return Number.isNaN(d.getTime()) ? iso : d.toLocaleTimeString("en-IN", { timeZone: "Asia/Kolkata", hour: "2-digit", minute: "2-digit" });
+  return Number.isNaN(d.getTime()) ? iso : d.toLocaleTimeString("en-IN", { timeZone: "Asia/Kolkata", hour: "2-digit", minute: "2-digit", hour12: false });
+}
+
+const DASH = "—";
+/** A level cell: a positive price, else a dash (a stored 0 is "no level", never a price). */
+export function levelText(v?: number | null): string {
+  return typeof v === "number" && Number.isFinite(v) && v > 0 ? String(v) : DASH;
+}
+/** Kind · horizon without repeating a word ("OPTION · OPTION" read as a typo). */
+export function kindText(kind?: string, horizon?: string): string {
+  return [...new Set([kind, horizon].filter(Boolean))].join(" · ");
+}
+/** Entry / stop cells and the note under them, from AIAD's levels (older AIAD: the raw fields, zeros as a dash). */
+export function levelCells(i: DeskIdea): { entry: string; stop: string; note: string | null; bad: boolean } {
+  const lv = i.levels;
+  if (!lv) return { entry: levelText(i.entry), stop: levelText(i.stop), note: null, bad: false };
+  if (lv.state === "NO_LEVELS") return { entry: DASH, stop: DASH, note: lv.note ? `no levels: ${lv.note}` : "no levels", bad: false };
+  if (lv.state === "INCONSISTENT") return { entry: levelText(lv.entry), stop: levelText(lv.stop_at_entry), note: lv.note || "levels inconsistent", bad: true };
+  return { entry: levelText(lv.entry), stop: levelText(lv.stop_at_entry), note: lv.trailed ? `trailed to ${levelText(lv.current_stop)}` : null, bad: false };
 }
 
 export default function TradeDesk() {
@@ -183,16 +207,18 @@ export default function TradeDesk() {
           {desk.ideas.length > 0 && (
             <div className="scroll">
               <table>
-                <thead><tr><th>Time</th><th>Symbol</th><th>Kind</th><th>Side</th><th>Status</th><th>Entry</th><th>Stop</th><th>Targets</th><th></th></tr></thead>
+                <thead><tr><th>Time</th><th>Symbol</th><th>Kind</th><th>Side</th><th>Status</th><th>Entry</th><th title="The stop in force at entry; a stop moved after a target is shown under it">Stop at entry</th><th>Targets</th><th></th></tr></thead>
                 <tbody>
-                  {desk.ideas.map((i) => (
+                  {desk.ideas.map((i) => { const lv = levelCells(i); return (
                     <tr key={i.idea_id}>
-                      <td>{time(i.entry_at)}</td><td>{i.symbol}</td><td>{[i.kind, i.horizon].filter(Boolean).join(" · ")}</td>
-                      <td>{i.side}</td><td>{i.status}</td><td>{i.entry ?? ""}</td><td>{i.stop ?? ""}</td><td>{(i.targets ?? []).join(" / ")}</td>
+                      <td>{time(i.entry_at)}</td><td>{i.symbol}</td><td>{kindText(i.kind, i.horizon)}</td>
+                      <td>{i.side}</td><td>{i.status}</td><td>{lv.entry}</td>
+                      <td>{lv.bad ? <Badge tone="warn">{lv.stop}</Badge> : lv.stop}{lv.note ? <div className={lv.bad ? "small" : "small muted"}>{lv.note}</div> : null}</td>
+                      <td>{(i.targets ?? []).filter((t) => t > 0).join(" / ") || DASH}</td>
                       <td><button className="ghost" title="Ask the local model about this idea (advisory)"
                         onClick={() => { setFocus({ kind: "idea", id: i.idea_id, label: `${i.symbol} ${i.side ?? ""} idea` }); void ask("Explain this idea: why it was opened, what happened to it since, and what the evidence shows."); }}>Ask</button></td>
                     </tr>
-                  ))}
+                  ); })}
                 </tbody>
               </table>
             </div>

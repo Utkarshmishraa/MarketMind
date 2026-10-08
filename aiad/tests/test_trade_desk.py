@@ -151,3 +151,45 @@ def test_the_desk_runner_returns_the_answer_without_field_names(tmp_path):
         snap=snap(12), providers=["local"])
     assert r.status == "ok", r.warnings
     assert r.result["text"] == "The row you have open is idea-1; today's decisions lists blocked-1."
+
+
+# Rehearsal 9 Oct (shots 41/42): WATCH_ONLY rows showed entry/stop "0 / 0"; PAGEIND BUY showed stop 870 above entry 757
+# (the stop trailed after a target, shown as if it were the stop). SIMULATED rows shaped like MIA's annotated /ideas.
+WATCH = {"idea_id": "w-1", "symbol": "IEX", "kind": "OPTION", "side": "BUY", "status": "WATCH_ONLY", "entry": 0, "stop": 0,
+         "targets": [], "levels_valid": False, "levels_issue": "ENTRY_MISSING_OR_NOT_POSITIVE", "initial_stop": 0.0}
+TRAILED = {"idea_id": "t-1", "symbol": "PAGEIND", "kind": "OPTION", "side": "BUY", "status": "ACTIVE", "entry": 757.0,
+           "stop": 870.0, "targets": [870.0, 960.0], "levels_valid": True, "levels_issue": None, "initial_stop": 640.0,
+           "stop_trailed": True}
+BAD = {**TRAILED, "idea_id": "b-1", "symbol": "SIMBAD", "stop": 870.0, "initial_stop": 870.0, "stop_trailed": False,
+       "levels_valid": False, "levels_issue": "STOP_NOT_BELOW_ENTRY"}
+
+
+def test_desk_levels_no_zero_levels_stop_at_entry_and_inconsistent_flag():
+    w = trade_desk.desk_levels(WATCH)
+    assert w["state"] == "NO_LEVELS" and w["entry"] is None and w["stop_at_entry"] is None and "watch-only" in w["note"]
+    t = trade_desk.desk_levels(TRAILED)
+    assert t["state"] == "OK" and t["stop_at_entry"] == 640.0 and t["current_stop"] == 870.0 and t["trailed"] is True
+    assert "trailed to 870" in t["note"]
+    b = trade_desk.desk_levels(BAD)
+    assert b["state"] == "INCONSISTENT" and b["note"] == "levels inconsistent: STOP_NOT_BELOW_ENTRY"
+    # an older MIA without the annotation: the coherence check still runs on the stop in force at entry
+    raw = {k: v for k, v in BAD.items() if k not in ("levels_valid", "levels_issue", "initial_stop", "stop_trailed")}
+    assert trade_desk.desk_levels(raw)["state"] == "INCONSISTENT"
+    sell = {**raw, "side": "SELL", "entry": 757.0, "stop": 800.0, "targets": [700.0]}
+    assert trade_desk.desk_levels(sell)["state"] == "OK"
+
+
+def test_evidence_never_states_zero_levels_and_carries_the_level_flags():
+    w = trade_desk.compact_idea(WATCH)
+    assert w["entry"] is None and w["initial_stop"] is None and w["current_stop"] is None and "watch-only" in w["levels_check"]
+    assert "levels_check" not in trade_desk.compact_idea(TRAILED)
+    assert trade_desk.compact_idea(BAD)["levels_check"].startswith("levels inconsistent")
+
+
+def test_desk_rows_carry_the_levels_the_table_shows(client, monkeypatch):
+    c, _ = client
+    monkeypatch.setattr(api_app.MiaConnector, "session_ideas", lambda self, store, day: ([WATCH, TRAILED, BAD], True))
+    rows = {i["idea_id"]: i for i in c.get(f"/v1/market/desk?session={DAY}", headers=H).json()["ideas"]}
+    assert rows["w-1"]["levels"]["state"] == "NO_LEVELS"
+    assert rows["t-1"]["levels"]["stop_at_entry"] == 640.0 and rows["t-1"]["levels"]["trailed"]
+    assert rows["b-1"]["levels"]["state"] == "INCONSISTENT"
