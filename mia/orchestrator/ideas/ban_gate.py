@@ -34,6 +34,20 @@ def index_underlyings() -> frozenset[str]:
         return DEFAULT_INDEX_UNDERLYINGS
 
 
+def trading_day(day: date) -> tuple[bool | None, str]:
+    """Trading day from config/market_calendar.json (batch_scheduler's ExchangeCalendar). Returns (answer, note); an
+    unreadable or unverified calendar answers None, which every caller treats as a (possibly) trading day: fail
+    closed. Shared by the ban-list state check (ban_list_router) and today's picks."""
+    try:
+        from batch_scheduler.jobs import ExchangeCalendar, load_settings
+        calendar = ExchangeCalendar(load_settings().calendar_file)
+        if not calendar.verified(day):
+            return None, f"not verified for {day.year}"
+        return bool(calendar.is_trading_day(day)), ""
+    except Exception as exc:  # noqa: BLE001
+        return None, f"unreadable ({type(exc).__name__})"
+
+
 def unknown_reason(day: date | str | None) -> str:
     """The approval gate's wording for an unloaded list (risk_gate._fo_ban), so every surface says the same thing."""
     return f"F&O ban list for {day if day else 'this day'} not loaded — ban status unknown"

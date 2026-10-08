@@ -291,7 +291,7 @@ def build_router(config, service, live, *, now: Callable[[], datetime] | None = 
             return "blocked", f"BUDGET: {cfg['max_ideas']} engine ideas already accepted this session", None
         # F&O ban (stock derivatives only; indices have no MWPL, see ideas/ban_gate.py): fail closed when unknown.
         ban = ban_gate.status(getattr(service, "ban_list", None), at_now.astimezone(IST).date())
-        if ban is not None and root not in INDEX_LABELS:
+        if ban is not None and str(root).upper() not in ban_gate.index_underlyings():
             if root in ban["symbols"]:
                 return "blocked", f"BAN_LIST: {root} is in the F&O ban list", None
             if not ban["loaded"]:

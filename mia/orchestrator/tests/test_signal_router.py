@@ -236,6 +236,15 @@ def test_unloaded_ban_list_never_blocks_an_index_signal(tmp_path, cfg_file, no_g
     assert h.post(payload()).json()["status"] == "accepted"
 
 
+def test_unloaded_ban_list_never_blocks_any_configured_index(tmp_path, cfg_file, no_gate_block):
+    """The exemption is ban_gate's index list (risk.yaml ban_exempt_underlyings + defaults), not only NIFTY/BANKNIFTY:
+    FINNIFTY has no MWPL either (SEBI master circular ch. 5). The old code blocked it as BAN_LIST_UNKNOWN."""
+    h = Harness(tmp_path, cfg_file("submit"), ban_loaded=False)
+    body = h.post(payload(symbol="FINNIFTY", underlying_label=None)).json()
+    assert not body.get("reason", "").startswith("BAN_LIST"), body
+    assert body["reason"].startswith("NO_CONTRACT"), body          # past the ban check (no FINNIFTY contract fixture)
+
+
 def test_unreadable_ban_store_is_unknown_not_clear(tmp_path, cfg_file, no_gate_block):
     h = Harness(tmp_path, cfg_file("submit"), contracts=RELIANCE_CE)
 

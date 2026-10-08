@@ -465,6 +465,45 @@ def test_loaded_empty_ban_list_keeps_fno_stocks(tmp_path):
     assert excluded == {} and ("FNOX", "BUY") in sources
 
 
+def test_ban_gate_not_applicable_on_a_verified_non_trading_day(tmp_path, monkeypatch):
+    """Weekend / exchange holiday (verified calendar): NSE publishes no ban list and no new position can be taken, so
+    an F&O stock is not left out as "not loaded" (the old code dropped every F&O stock on such a day)."""
+    from orchestrator.ideas import ban_gate
+    monkeypatch.setattr(ban_gate, "trading_day", lambda day: (False, ""))
+    fno_scan = dict(SCAN, scan_id="s2", created_at="2026-10-05T13:00:00+00:00", buy=[scan_row("AAA"), scan_row("FNOX", fno=True)])
+    service, live = make_service(tmp_path, engine({}), svc=Svc(Ban(symbols=(), loaded=False)))
+    live.save_scan(fno_scan)
+    sources, excluded, _scan, notes = service._read_sources(make_cfg(), datetime(2026, 10, 10, 10, 0, tzinfo=IST).date())
+    assert excluded == {} and ("FNOX", "BUY") in sources
+    assert not any("not loaded" in n for n in notes) and any("not applicable" in n for n in notes)
+
+
+@pytest.mark.parametrize("answer", [(None, "not verified for 2026"), (None, "unreadable (OSError)"), (True, "")])
+def test_ban_gate_applies_when_the_calendar_is_unverified_unreadable_or_says_trading(tmp_path, monkeypatch, answer):
+    """Fail closed: an unverified or unreadable calendar counts as a trading day, so the unloaded list still leaves
+    the F&O stock out."""
+    from orchestrator.ideas import ban_gate
+    monkeypatch.setattr(ban_gate, "trading_day", lambda day: answer)
+    fno_scan = dict(SCAN, scan_id="s2", created_at="2026-10-05T13:00:00+00:00", buy=[scan_row("AAA"), scan_row("FNOX", fno=True)])
+    service, live = make_service(tmp_path, engine({}), svc=Svc(Ban(symbols=(), loaded=False)))
+    live.save_scan(fno_scan)
+    sources, excluded, _scan, _notes = service._read_sources(make_cfg(), datetime(2026, 10, 10, 10, 0, tzinfo=IST).date())
+    assert excluded == {("FNOX", "BUY"): "F&O ban list for 2026-10-10 not loaded — ban status unknown"}
+    assert ("FNOX", "BUY") not in sources
+
+
+def test_trading_day_uses_the_verified_market_calendar():
+    """ban_gate.trading_day is the ban-list router's calendar (one implementation): Saturday and the 2 Oct 2026
+    holiday are not trading days; a weekday session is."""
+    from orchestrator import ban_list_router
+    from orchestrator.ideas import ban_gate
+    assert ban_list_router._calendar() is ban_gate.trading_day
+    from datetime import date
+    assert ban_gate.trading_day(date(2026, 10, 10))[0] is False
+    assert ban_gate.trading_day(date(2026, 10, 2))[0] is False
+    assert ban_gate.trading_day(date(2026, 10, 6))[0] is True
+
+
 def test_engine_unreachable_falls_back_to_the_daily_scan_with_a_note(tmp_path):
     service, _ = make_service(tmp_path, engine({}))
     view = asyncio.run(service.evaluate(force=True))

@@ -762,7 +762,14 @@ class PicksService:
         notes.append(f"Candidates come from the daily scan of {scan.get('as_of')} (top setups per side, same source as /ideas/top).")
         # F&O ban: stock derivatives only (ideas/ban_gate.py). A list not loaded for today is unknown: F&O stocks are
         # left out with the approval gate's wording (fail closed), never treated as "not banned".
-        ban = ban_gate.status(getattr(self.ideas_service, "ban_list", None), today)
+        # On a day the VERIFIED calendar says is not a trading day no new position can be taken, and NSE publishes no
+        # list for it, so the gate is not applicable. An unreadable / unverified calendar (None) counts as a trading
+        # day: the gate applies (fail closed).
+        trading, _note = ban_gate.trading_day(today)
+        ban = ban_gate.status(getattr(self.ideas_service, "ban_list", None), today) if trading is not False else None
+        if trading is False:
+            notes.append(f"F&O ban list: not applicable on {today.isoformat()} (not a trading day per the verified "
+                         f"market calendar; no new position can be taken).")
         indices = ban_gate.index_underlyings()
         if ban is not None and not ban["loaded"]:
             notes.append(ban_gate.unknown_reason(ban["date"]) + ": F&O stocks are left out until it is loaded.")

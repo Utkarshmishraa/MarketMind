@@ -35,16 +35,8 @@ def _events_config() -> dict:
 def _calendar() -> Callable[[date], tuple[bool | None, str]]:
     """Trading day from config/market_calendar.json (batch_scheduler's ExchangeCalendar). Returns (answer, note);
     an unreadable or unverified calendar answers None so the check fails closed instead of reading N/A."""
-    def answer(day: date) -> tuple[bool | None, str]:
-        try:
-            from batch_scheduler.jobs import ExchangeCalendar, load_settings
-            calendar = ExchangeCalendar(load_settings().calendar_file)
-            if not calendar.verified(day):
-                return None, f"not verified for {day.year}"
-            return bool(calendar.is_trading_day(day)), ""
-        except Exception as exc:  # noqa: BLE001
-            return None, f"unreadable ({type(exc).__name__})"
-    return answer
+    from orchestrator.ideas import ban_gate
+    return ban_gate.trading_day
 
 
 def build_router(store: ban_mod.BanListStore, *, events_config: Callable[[], dict] = _events_config,

@@ -574,15 +574,36 @@ class PersonalTracker:
         pos["leg_pnl"] = (None if pos.get("realised") is None or pos.get("unrealised") is None
                           else round(pos["realised"] + pos["unrealised"], 2))
 
+    @staticmethod
+    def _session_day(pos: dict) -> str:
+        return pos.get("session_date") or _parse(pos["first_seen"]).astimezone(IST).date().isoformat()
+
+    @classmethod
+    def _carried_in(cls, pos: dict, today: str) -> bool:
+        """A record from an earlier session that was still open at the start of `today`: today it IS the day's
+        carried leg (fills_basis numbers the carried quantity as leg 1, carried), whatever leg number it had."""
+        return cls._session_day(pos) < today
+
+    @classmethod
+    def _leg_no_today(cls, pos: dict, today: str) -> int | None:
+        return 1 if cls._carried_in(pos, today) else pos.get("leg_no")
+
     def _records_today(self, conn, today: str) -> list[dict]:
+        """Today's leg records: the records of today's session, plus records of an earlier session still OPEN at the
+        start of today or closed today (a carried NRML leg). Those carried-in records are closed and repaired IN
+        PLACE (one record per carried leg); in this view they are flagged carried (not an entry of today)."""
         floor = (datetime.fromisoformat(today) - timedelta(days=2)).date().isoformat()
-        rows = conn.execute("SELECT payload FROM personal_positions WHERE substr(first_seen,1,10) >= ?",
-                            (floor,)).fetchall()
+        rows = conn.execute("SELECT payload FROM personal_positions WHERE substr(first_seen,1,10) >= ? "
+                            "OR status='OPEN' OR substr(closed_at,1,10) >= ?", (floor, floor)).fetchall()
         out = []
         for payload in (json.loads(r["payload"]) for r in rows):
-            day = payload.get("session_date") or _parse(payload["first_seen"]).astimezone(IST).date().isoformat()
+            day = self._session_day(payload)
             if day == today:
                 out.append(payload)
+            elif day < today and (payload.get("status") == "OPEN" or (
+                    payload.get("closed_at")
+                    and _parse(payload["closed_at"]).astimezone(IST).date().isoformat() >= today)):
+                out.append({**payload, "carried": True})
         return out
 
     def _backfill_closed(self, legs: dict[str, list[dict]], net: dict, now: datetime, today: str) -> None:
@@ -590,9 +611,9 @@ class PersonalTracker:
         with correct per-leg figures; no alert is raised for history."""
         with self.repo.connect() as conn:
             records = self._records_today(conn, today)
-        self._repair_closed(records, legs, now)
-        known = {(r["position_key"], r["leg_no"]) for r in records if r.get("leg_no")}
-        legacy = {r["position_key"] for r in records if not r.get("leg_no")}
+        self._repair_closed(records, legs, now, today)
+        known = {(r["position_key"], self._leg_no_today(r, today)) for r in records if self._leg_no_today(r, today)}
+        legacy = {r["position_key"] for r in records if not self._leg_no_today(r, today)}
         for key, key_legs in legs.items():
             if key in legacy or key not in net:
                 continue
@@ -603,7 +624,7 @@ class PersonalTracker:
                 with self.repo.connect() as conn:
                     self._save(conn, pos, now)
 
-    def _repair_closed(self, records: list[dict], legs: dict[str, list[dict]], now: datetime) -> None:
+    def _repair_closed(self, records: list[dict], legs: dict[str, list[dict]], now: datetime, today: str) -> None:
         """Today's CLOSED leg records whose figures were not computable from fills when they closed, recomputed once
         the fills agree with Kite (stored silently; no alert is raised again).
 
@@ -611,15 +632,17 @@ class PersonalTracker:
         polls positions every 10 s, so a leg that went flat was often seen flat BEFORE its exit fill was in the
         journal; it closed with realised unknown (UNKNOWN_NO_FILLS) and stayed unknown all day, which made the daily
         budget and lots-by-risk UNAVAILABLE. Also repaired: carried legs priced on the retired Kite-`realised` basis
-        (a false 0). Only a fills leg with the SAME leg number, side and carried flag is used; nothing is guessed."""
+        (a false 0). Only a fills leg with the SAME leg number, side and carried flag is used; nothing is guessed. A
+        record of an earlier session closed today is today's carried leg (leg 1, carried)."""
         for pos in records:
-            if pos.get("status") != "CLOSED" or not pos.get("leg_no"):
+            leg_no = self._leg_no_today(pos, today)
+            if pos.get("status") != "CLOSED" or not leg_no:
                 continue
             if pos.get("pnl_basis") != "UNKNOWN_NO_FILLS" \
                     and pos.get("carry_basis") not in fills_basis.RETIRED_CARRY_BASES:
                 continue
             leg = next((l for l in (legs.get(pos.get("position_key")) or [])
-                        if l["leg_no"] == pos["leg_no"] and l["status"] == "CLOSED" and l["side"] == pos.get("side")
+                        if l["leg_no"] == leg_no and l["status"] == "CLOSED" and l["side"] == pos.get("side")
                         and bool(l["carried"]) == bool(pos.get("carried"))), None)
             if leg is None:
                 continue
@@ -650,7 +673,8 @@ class PersonalTracker:
     @staticmethod
     def _close_fields(pos: dict, leg: dict, now: datetime) -> None:
         sign = 1 if pos["side"] == "BUY" else -1
-        pos.update(status="CLOSED", closed_at=leg["exit_at"] or _iso(now), exit_price=leg["exit_avg"],
+        pos.update(status="CLOSED", carried=bool(leg["carried"]), closed_at=leg["exit_at"] or _iso(now),
+                   exit_price=leg["exit_avg"],
                    exit_price_basis="FILLS_AVERAGE_EXIT", realised=leg["realised"], unrealised=0.0, pnl=0.0,
                    leg_pnl=leg["realised"], avg_price=leg["entry_avg"], entry_price=leg["entry_avg"],
                    closed_quantity=leg["opened_qty"], max_quantity=leg["max_quantity"], leg_no=leg["leg_no"],
@@ -679,10 +703,16 @@ class PersonalTracker:
             leg = None
             if key_legs:
                 last = key_legs[-1]
-                if alive and last["status"] == "OPEN" and pos.get("leg_no") in (None, last["leg_no"]):
+                # a record of an earlier session is today's carried leg (leg 1): its stored number is yesterday's
+                # (T-405), so it is matched by the carried leg, not closed and reopened at the first sync
+                carried_in = self._carried_in(pos, today)
+                leg_no = 1 if carried_in else pos.get("leg_no")
+                if alive and last["status"] == "OPEN" and leg_no in (None, last["leg_no"]) \
+                        and (not carried_in or last["carried"]):
                     continue
-                leg = next((l for l in key_legs if l["leg_no"] == pos.get("leg_no") and l["status"] == "CLOSED"), None)
-                if leg is None and pos.get("leg_no") is None:
+                leg = next((l for l in key_legs if l["leg_no"] == leg_no and l["status"] == "CLOSED"
+                            and (not carried_in or l["carried"])), None)
+                if leg is None and leg_no is None:
                     leg = next((l for l in reversed(key_legs) if l["status"] == "CLOSED"), None)
             elif alive:
                 continue
