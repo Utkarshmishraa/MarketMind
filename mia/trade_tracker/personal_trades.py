@@ -528,7 +528,9 @@ class PersonalTracker:
             overnight = row.get("overnight_quantity") or 0
             if not overnight:
                 continue
-            flat = None if row.get("quantity") else _num(row.get("realised"))
+            # flat contract: Kite's `pnl` is the whole-contract result; its `realised` is 0.0 on flat NFO rows
+            # (live, 8 Oct 2026), so it is never used here (fills_basis.carry_price)
+            flat = None if row.get("quantity") else _num(row.get("pnl"))
             price, basis = fills_basis.carry_price(overnight, _num(row.get("average_price")), by_key.get(key, []), flat)
             carries[key] = {"quantity": overnight, "price": price, "basis": basis}
         legs = fills_basis.build_legs(fills, carries)
@@ -554,7 +556,8 @@ class PersonalTracker:
                        leg_fills=leg["fills"], pnl_basis=fills_basis.BASIS,
                        entry_order_values=leg.get("entry_order_values"),
                        entry_value_today=leg.get("entry_value_today"),
-                       exit_order_values=leg.get("exit_order_values"), exit_value=leg.get("exit_value"))
+                       exit_order_values=leg.get("exit_order_values"), exit_value=leg.get("exit_value"),
+                       fill_list=leg.get("fill_list"))
             if pos.get("anchor_entry") is None:
                 pos["anchor_entry"] = leg["first_entry_price"]
         else:
@@ -563,7 +566,8 @@ class PersonalTracker:
             # re-entered contract (the 5 Oct fault), so no P&L is computed from it. Unknown stays unknown ("—");
             # the average is kept only as the stop/level anchor (review 5 Oct, trade analysis F2).
             pos.update(realised=None, pnl_basis="KITE_NET_AVERAGE_NO_FILLS", unrealised=None,
-                       entry_order_values=None, entry_value_today=None, exit_order_values=None, exit_value=None)
+                       entry_order_values=None, entry_value_today=None, exit_order_values=None, exit_value=None,
+                       fill_list=None)
             if pos.get("anchor_entry") is None:
                 pos["anchor_entry"] = avg
         pos["pnl"] = pos.get("unrealised")   # open P&L = (LTP - average) x quantity, the one formula
@@ -586,6 +590,7 @@ class PersonalTracker:
         with correct per-leg figures; no alert is raised for history."""
         with self.repo.connect() as conn:
             records = self._records_today(conn, today)
+        self._repair_closed(records, legs, now)
         known = {(r["position_key"], r["leg_no"]) for r in records if r.get("leg_no")}
         legacy = {r["position_key"] for r in records if not r.get("leg_no")}
         for key, key_legs in legs.items():
@@ -597,6 +602,36 @@ class PersonalTracker:
                 pos = self._leg_record(key, leg, net[key], now, today)
                 with self.repo.connect() as conn:
                     self._save(conn, pos, now)
+
+    def _repair_closed(self, records: list[dict], legs: dict[str, list[dict]], now: datetime) -> None:
+        """Today's CLOSED leg records whose figures were not computable from fills when they closed, recomputed once
+        the fills agree with Kite (stored silently; no alert is raised again).
+
+        Live 8 Oct 2026: Athena caches the trade journal for 15 s (services/trade_journal.capture) while the Tracker
+        polls positions every 10 s, so a leg that went flat was often seen flat BEFORE its exit fill was in the
+        journal; it closed with realised unknown (UNKNOWN_NO_FILLS) and stayed unknown all day, which made the daily
+        budget and lots-by-risk UNAVAILABLE. Also repaired: carried legs priced on the retired Kite-`realised` basis
+        (a false 0). Only a fills leg with the SAME leg number, side and carried flag is used; nothing is guessed."""
+        for pos in records:
+            if pos.get("status") != "CLOSED" or not pos.get("leg_no"):
+                continue
+            if pos.get("pnl_basis") != "UNKNOWN_NO_FILLS" \
+                    and pos.get("carry_basis") not in fills_basis.RETIRED_CARRY_BASES:
+                continue
+            leg = next((l for l in (legs.get(pos.get("position_key")) or [])
+                        if l["leg_no"] == pos["leg_no"] and l["status"] == "CLOSED" and l["side"] == pos.get("side")
+                        and bool(l["carried"]) == bool(pos.get("carried"))), None)
+            if leg is None:
+                continue
+            previous = {"pnl_basis": pos.get("pnl_basis"), "carry_basis": pos.get("carry_basis"),
+                        "realised": pos.get("realised"), "exit_price": pos.get("exit_price"),
+                        "exit_price_basis": pos.get("exit_price_basis"), "closed_at": pos.get("closed_at")}
+            self._close_fields(pos, leg, now)
+            pos["repaired"] = {"at": _iso(now), "from": previous,
+                               "reason": "fills arrived after the close was seen" if previous["pnl_basis"]
+                               == "UNKNOWN_NO_FILLS" else "carry price re-derived from Kite pnl (realised basis retired)"}
+            with self.repo.connect() as conn:
+                self._save(conn, pos, now)
 
     def _leg_record(self, key: str, leg: dict, row: dict, now: datetime, today: str) -> dict:
         carried = bool(leg["carried"])
@@ -623,7 +658,7 @@ class PersonalTracker:
                    leg_fills=leg["fills"], carry_basis=leg.get("carry_basis"),
                    # charges inputs (6 Oct): each executed order's value and the leg's buy/sell turnover
                    order_values=leg.get("order_values"), buy_value=leg.get("buy_value"),
-                   sell_value=leg.get("sell_value"))
+                   sell_value=leg.get("sell_value"), fill_list=leg.get("fill_list"))
         if pos.get("anchor_entry") is None:
             pos["anchor_entry"] = leg["first_entry_price"]
 
@@ -1007,7 +1042,8 @@ class PersonalTracker:
             exit_price = pos.get("ltp")
             basis = "LAST_POLLED_LTP" if exit_price is not None else None
             pos.update(status="CLOSED", closed_at=_iso(now), exit_price=exit_price, exit_price_basis=basis,
-                       realised=None, unrealised=0.0, pnl=None, leg_pnl=None, pnl_basis="UNKNOWN_NO_FILLS")
+                       realised=None, unrealised=0.0, pnl=None, leg_pnl=None, pnl_basis="UNKNOWN_NO_FILLS",
+                       fill_list=None)
         with self.repo.connect() as conn:
             self._save(conn, pos, now)
             self._emit(conn, pos, "PERSONAL_CLOSED", "", exit_price, now,
@@ -1171,7 +1207,35 @@ class PersonalTracker:
         view["risk_inputs"] = self._risk_inputs(pos, costs_cfg)
         view["risk_now"] = self._risk_now(pos, view["risk_inputs"], costs_cfg) if is_open else None
         view["time_facts"] = self._time_facts(pos, datetime.now(timezone.utc)) if is_open else None
+        view.update(self._fills_view(pos))
+        if not is_open:
+            src = fills_basis.exit_source(pos.get("fill_list"), pos.get("product"))
+            view.update(exit_source=src["source"], exit_source_reason=src["reason"],
+                        exit_source_basis=src.get("basis"))
         return view
+
+    @staticmethod
+    def _fills_view(pos: dict) -> dict:
+        """T-391.BE1: the leg's Kite fills (time, side, qty, price, trade id, order id, OPEN/CLOSE effect) and their
+        count, from the same fills the leg figures are built from. Older records have none: null + reason."""
+        rows = pos.get("fill_list")
+        if not isinstance(rows, list):
+            return {"fills": None, "fill_count": None, "fills_reason":
+                    "fills not stored for this leg (no fills read, or recorded before T-391.BE1)"}
+        return {"fills": [{k: f.get(k) for k in ("time", "side", "qty", "price", "trade_id", "order_id", "effect")}
+                          for f in rows], "fill_count": len(rows), "fills_reason": None,
+                "fills_basis": "KITE_FILLS_TRADE_JOURNAL"}
+
+    @staticmethod
+    def _square_off_charge_cfg() -> dict | None:
+        """zerodha.auto_square_off_charge from config/broker_rules.yaml (verified from Zerodha support, dated there)."""
+        try:
+            from orchestrator import option_guide
+            if PersonalTracker._tf_cfg is None:
+                PersonalTracker._tf_cfg = option_guide.load_config()
+            return ((PersonalTracker._tf_cfg.get("broker_rules") or {}).get("zerodha") or {}).get("auto_square_off_charge")
+        except Exception:  # noqa: BLE001 - unknown stays unknown
+            return None
 
     def _risk_now(self, pos: dict, inputs: dict, costs_cfg) -> dict:
         """Design 9.2 for an open leg: risk at the current stop (from the average entry, all charges and the exit
@@ -1274,6 +1338,14 @@ class PersonalTracker:
         costs = charges if charges.get("total") is not None else None
         net = round(gross - charges["total"], 2) if costs is not None and gross is not None else None
         net_reason = None if net is not None else charges.get("reason")
+        # T-391.BE3: exit source from order evidence only; a broker exit adds Zerodha's square-off charge to the net
+        src = fills_basis.exit_source(pos.get("fill_list"), pos.get("product"))
+        rms = fills_basis.square_off_charge(src, self._square_off_charge_cfg())
+        if rms is not None and net is not None:
+            if rms.get("total") is None:
+                net, net_reason = None, rms.get("reason")
+            else:
+                net = round(net - rms["total"], 2)
         at_entry = pos.get("levels_at_entry") or {}
         stop, stop_source = at_entry.get("stop"), "MIA_RULE" if at_entry.get("stop") is not None else None
         user_plan = pos.get("user_plan") or {}
@@ -1330,7 +1402,10 @@ class PersonalTracker:
                 "opened_at_utc": pos.get("opened_at"), "lots": (quantity // int(lot)) if lot and quantity and not quantity % int(lot) else None,
                 "option_type": pos.get("option_type"), "expiry": pos.get("expiry"), "strike": pos.get("strike"),
                 "exchange": pos.get("exchange"), "max_quantity": pos.get("max_quantity"),
-                "carried": bool(pos.get("carried"))}
+                "carried": bool(pos.get("carried")),
+                "exit_source": src["source"], "exit_source_reason": src["reason"],
+                "exit_source_basis": src.get("basis"), "square_off_charge": rms,
+                **self._fills_view(pos)}
 
 
 def personal_router(tracker: PersonalTracker) -> APIRouter:

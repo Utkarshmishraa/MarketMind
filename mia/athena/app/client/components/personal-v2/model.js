@@ -409,13 +409,47 @@ export function exitAfterStop(t = {}) {
   return m == null ? null : `exit ${m} min after the stop was reached (${istHM(hit.at)} → ${istHM(t.exit_at)})`;
 }
 
-/** A closed MIS leg that ended at or after the MIS square-off time may be the broker square-off (exit source not recorded). */
+/** T-391.BE1: the leg's Kite fills from the Tracker (`fills`, `fill_count`). Older payloads have no list: unavailable. */
+export function fillsTable(p = {}) {
+  if (!Array.isArray(p.fills)) {
+    return {available: false, rows: [], count: null,
+      text: unavailableText(p.fills_reason || 'the Tracker sends the leg totals, not each fill', 'T-391.BE1')};
+  }
+  const rows = p.fills.map((f, i) => ({key: `${f.trade_id ?? 'fill'}-${i}`, time: istHMS(f.time) || DASH, side: f.side || DASH,
+    qty: isNum(f.qty) ? fmtInt(f.qty) : DASH, price: fmtPrice(f.price), tradeId: f.trade_id ?? DASH, orderId: f.order_id ?? DASH,
+    effect: f.effect === 'OPEN' ? 'entry' : f.effect === 'CLOSE' ? 'exit' : DASH}));
+  const count = isNum(p.fill_count) ? Number(p.fill_count) : rows.length;
+  return {available: true, rows, count, text: `${fmtInt(count)} Kite fill${count === 1 ? '' : 's'} (from the Tracker's fills, the same fills as the leg figures)`};
+}
+
+/** T-391.BE3 exit source of a closed leg, from the Tracker's order evidence only (Kite placed_by), never the exit time. */
+export function exitSourceOf(t = {}) {
+  const s = t.exit_source;
+  if (!s) return null;   // older payload: the field is not sent
+  if (s === 'YOUR_ORDER') return {source: s, broker: false, text: 'Exit by your order (Kite order placed by your account)'};
+  if (s === 'BROKER_MIS_SQUARE_OFF' || s === 'BROKER_PLACED') {
+    const c = t.square_off_charge;
+    const charge = c && isNum(c.total)
+      ? `square-off charge ${fmtRupees(c.total, {signed: false})} (${fmtInt(c.orders)} order${c.orders === 1 ? '' : 's'} × ₹${c.rupees_per_order} + ${c.gst_pct}% GST, broker_rules.yaml) is in the net`
+      : `square-off charge ${UNKNOWN}${c?.reason ? ` (${c.reason})` : ''}`;
+    return {source: s, broker: true,
+      text: `${s === 'BROKER_MIS_SQUARE_OFF' ? 'Exit by broker MIS square-off' : 'Exit order placed by the broker'} (Kite order placed by someone other than your account) · ${charge}`};
+  }
+  return {source: UNKNOWN, broker: null, text: `Exit source ${UNKNOWN}${t.exit_source_reason ? `: ${t.exit_source_reason}` : ''}`};
+}
+
+/** A closed MIS leg that ended at or after the MIS square-off time may be the broker square-off. With the Tracker's
+ * exit source (T-391.BE3) the fact states it; without one (UNKNOWN or an older payload) it stays "possibly". */
 export function squareOffFact(t = {}, config = {}) {
+  const src = exitSourceOf(t);
+  if (src?.broker === true) return src.text;
+  if (src?.broker === false) return null;
   const mis = config?.facts?.misFo;
   if (String(t.product || '').toUpperCase() !== 'MIS' || !mis || !t.exit_at) return null;
   if (istHM(t.exit_at) < mis) return null;
   const f = config.facts;
-  return `Closed at ${istHM(t.exit_at)}, at or after the Zerodha MIS square-off ${mis}: possibly an exit by broker square-off (${unavailableText('exit source not recorded', 'T-391.BE3')}). Charges model may be incomplete${isNum(f.squareOffCharge) ? ` (RMS ₹${f.squareOffCharge} + ${f.squareOffGstPct ?? DASH}% GST per order is not in costs.yaml)` : ''}.`;
+  const why = src ? src.text : unavailableText('exit source not recorded', 'T-391.BE3');
+  return `Closed at ${istHM(t.exit_at)}, at or after the Zerodha MIS square-off ${mis}: possibly an exit by broker square-off (${why}). Charges model may be incomplete${isNum(f.squareOffCharge) ? ` (RMS ₹${f.squareOffCharge} + ${f.squareOffGstPct ?? DASH}% GST per order is not in costs.yaml)` : ''}.`;
 }
 
 // ── Performance ────────────────────────────────────────────────────────────────────────────────────────────────

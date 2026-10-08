@@ -71,9 +71,19 @@ def test_carry_price_solved_from_kite_figures():
     # net average 105 over carry 100 + day buy 100 @ 110  ->  carry price 100
     day = [{"side": "BUY", "quantity": 100, "price": 110.0}]
     assert fb.carry_price(100, 105.0, day) == (100.0, "DERIVED_FROM_KITE_NET_AVERAGE")
-    # flat: realised -1,000 after selling 100 @ 90 -> carry price 100
-    assert fb.carry_price(100, None, [{"side": "SELL", "quantity": 100, "price": 90.0}], -1000.0)[0] == 100.0
+    # flat: Kite pnl -1,000 after selling 100 @ 90 -> carry price 100, labelled with its basis
+    assert fb.carry_price(100, None, [{"side": "SELL", "quantity": 100, "price": 90.0}], -1000.0) == \
+        (100.0, "DERIVED_FROM_KITE_PNL")
     assert fb.carry_price(100, None, []) == (None, "CARRY_PRICE_UNKNOWN")
+
+
+def test_carry_price_matches_the_live_8_oct_kite_rows():
+    """Live 8 Oct 2026 (Kite net rows, flat): NIFTY 22550 CE carried long 65, sold 65 @ 131.35, pnl -1979.25 ->
+    161.8 (the 7 Oct buy fill); TATASTEEL 175 PE carried long 5500, sold 5500 @ 4.4, pnl +605 -> 4.29 (the 7 Oct
+    buy fills). Kite's realised was 0.0 on both rows, which gave the exit price and a false 0."""
+    assert fb.carry_price(65, 0.0, [{"side": "SELL", "quantity": 65, "price": 131.35}], -1979.25) == \
+        (161.8, "DERIVED_FROM_KITE_PNL")
+    assert fb.carry_price(5500, 0.0, [{"side": "SELL", "quantity": 5500, "price": 4.4}], 605.0)[0] == 4.29
 
 
 def test_day_summary_counts_completed_legs_and_keeps_unknown_unknown():

@@ -10,7 +10,7 @@ import {
 import CopyKiteSymbol from '../personal/CopyKiteSymbol';
 import SetStopForm from '../personal/SetStopForm';
 import {
-  acctR, closedReview, entryStopOf, eventsOf, exitAfterStop, fmtAcctR, fmtTradeR, istDay, istHM, partialExit,
+  acctR, closedReview, entryStopOf, eventsOf, exitAfterStop, exitSourceOf, fillsTable, fmtAcctR, fmtTradeR, istDay, istHM, partialExit,
   physicalSettlementNote, rowChip, ruleLevels, squareOffFact, stopMoves, stopReached, stopReachedText, stopSourceWord,
   timeState, unavailableText, UNAVAILABLE, UNKNOWN,
 } from './model';
@@ -67,6 +67,20 @@ function Facts({p, day}) {
   return <ul className={styles.facts} aria-label="Facts">{facts.map(f => <li key={f}>{f}</li>)}</ul>;
 }
 
+/** T-391.BE1 Kite fills table: each fill of the leg from the Tracker; the placeholder stays for older payloads. */
+function FillsTable({p}) {
+  const ft = fillsTable(p);
+  if (!ft.available) return <p className={styles.note} data-testid="fills-unavailable">Kite fills table: {ft.text}.</p>;
+  return <>
+    <p className={styles.dim} data-testid="fills-count">{ft.text}</p>
+    {ft.rows.length ? <table className={styles.table} data-testid="fills-table">
+      <thead><tr><th>Time</th><th>Side</th><th>Qty</th><th>Price</th><th>Entry / exit</th><th>Trade id</th><th>Order id</th></tr></thead>
+      <tbody>{ft.rows.map(r => <tr key={r.key}><td className={styles.num}>{r.time}</td><td>{r.side}</td><td className={styles.num}>{r.qty}</td>
+        <td className={styles.num}>{r.price}</td><td>{r.effect}</td><td className={styles.num}>{r.tradeId}</td><td className={styles.num}>{r.orderId}</td></tr>)}</tbody>
+    </table> : null}
+  </>;
+}
+
 function OpenTrade({p, ctx}) {
   const qty = isNum(p.quantity) ? Math.abs(Number(p.quantity)) : null;
   const lot = isNum(p.lot_size) ? Number(p.lot_size) : null;
@@ -97,7 +111,7 @@ function OpenTrade({p, ctx}) {
     {ts?.expiresToday ? <p className={styles.warn} data-testid="expires-today">EXPIRES TODAY{ts.expiryNote ? `: ${ts.expiryNote.replace(/^EXPIRES TODAY:\s*/, '')}` : ''}{physicalSettlementNote(p, ctx.config) ? ` · ${physicalSettlementNote(p, ctx.config)}` : ''}</p> : null}
     {verdict ? <p className={styles.note} title={`Tracker rule state ${verdict.reason || verdict.action}: from the MIA rule stop, trail and targets only (R-083)`}>MIA rule levels state: {verdict.headline} <span className={styles.dim}>(why: {String(verdict.reason || verdict.action).replace(/_/g, ' ').toLowerCase()}; decision support, not advice)</span></p> : null}
     <Facts p={p} day={ctx.day} />
-    <p className={styles.note}>Kite fills table: {unavailableText('the Tracker sends the leg totals, not each fill', 'T-391.BE1')}.</p>
+    <FillsTable p={p} />
   </>;
 }
 
@@ -109,9 +123,10 @@ function ClosedTrade({p}) {
       ['Qty', `${fmtInt(p.quantity)}${isNum(p.lots) ? ` (${fmtInt(p.lots)} lot${Number(p.lots) === 1 ? '' : 's'})` : ''}`],
       ['Hold', fmtHold(p.hold_minutes)],
       ['P&L (fills, gross)', fmtRupees(p.gross_pnl), tone(p.gross_pnl), p.pnl_basis || undefined],
+      exitSourceOf(p) ? ['Exit source', exitSourceOf(p).text, undefined, p.exit_source_basis || undefined] : null,
     ]} />
     {stopMoves(p).length ? <ul className={styles.facts}>{stopMoves(p).map(m => <li key={`${m.at}-${m.to}`}>Stop moved{m.from != null ? ` ${fmtPrice(m.from)} →` : ' to'} {fmtPrice(m.to)} at {istHM(m.at) || DASH} ({m.who}); trade R stays measured from the stop recorded at entry</li>)}</ul> : null}
-    <p className={styles.note}>Kite fills table: {unavailableText('the Tracker sends the leg totals, not each fill', 'T-391.BE1')}.</p>
+    <FillsTable p={p} />
   </>;
 }
 

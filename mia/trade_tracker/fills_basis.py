@@ -28,6 +28,10 @@ from datetime import datetime, timedelta, timezone
 
 IST = timezone(timedelta(hours=5, minutes=30))
 BASIS = "FILLS_FIFO_V1"
+CARRY_FROM_KITE_PNL = "DERIVED_FROM_KITE_PNL"
+# Retired 8 Oct 2026: solved from Kite's `realised`, which is 0.0 on flat NFO rows (false 0 P&L). Records with this
+# basis are recomputed by the Tracker's repair pass (personal_trades._backfill_closed).
+RETIRED_CARRY_BASES = ("DERIVED_FROM_KITE_REALISED",)
 
 
 def contract_key(row: dict) -> str:
@@ -46,21 +50,25 @@ def _num(value) -> float | None:
 
 
 def carry_price(overnight_qty: int | None, net_average: float | None, day_fills: list[dict],
-                flat_realised: float | None = None) -> tuple[float | None, str]:
+                flat_pnl: float | None = None) -> tuple[float | None, str]:
     """Price of the carried quantity. Kite's net `average_price` is (carry x carry price + day opening-side value)
     / (carry + day opening-side quantity); the day fills are known, so the carry price is solved from it.
-    With no day fills the net average IS the carry price. When the contract is flat Kite's net average is not
-    usable, but its `realised` is the whole-contract result, so the carry price is solved from the value balance
-    (`flat_realised`). Unsolvable -> (None, reason): the carried leg's figures stay unknown."""
+    With no day fills the net average IS the carry price. When the contract is flat Kite's net average is 0 and not
+    usable, but the flat net row's `pnl` ("Net returns on the position", https://kite.trade/docs/connect/v3/portfolio/
+    read 8 Oct 2026) is the whole-contract result, so the carry price is solved from the value balance (`flat_pnl`).
+    Kite's `realised` ("Realised intraday returns") is NOT used: on the live account (8 Oct 2026) it was 0.0 on every
+    flat NFO NRML row while `pnl` equalled the fills result (e.g. flat 22500 PE: pnl -461.5 = (160 - 167.1) x 65,
+    realised 0.0), so solving from it set the carry price to the exit price and showed a false 0 P&L.
+    Unsolvable -> (None, reason): the carried leg's figures stay unknown."""
     if not overnight_qty:
         return None, "NO_CARRY"
     carry = abs(overnight_qty)
     side = "BUY" if overnight_qty > 0 else "SELL"
-    if flat_realised is not None:
+    if flat_pnl is not None:
         buys = sum(f["quantity"] * f["price"] for f in day_fills if f["side"] == "BUY")
         sells = sum(f["quantity"] * f["price"] for f in day_fills if f["side"] == "SELL")
-        price = (sells - buys - flat_realised) / carry if side == "BUY" else (flat_realised - sells + buys) / carry
-        return (round(price, 4), "DERIVED_FROM_KITE_REALISED") if price > 0 else (None, "CARRY_PRICE_UNKNOWN")
+        price = (sells - buys - flat_pnl) / carry if side == "BUY" else (flat_pnl - sells + buys) / carry
+        return (round(price, 4), CARRY_FROM_KITE_PNL) if price > 0 else (None, "CARRY_PRICE_UNKNOWN")
     if net_average is None or net_average <= 0:
         return None, "CARRY_PRICE_UNKNOWN"
     opening = [f for f in day_fills if f["side"] == side]
@@ -77,7 +85,26 @@ def _new_leg(key: str, number: int, side: str) -> dict:
             "entry_at": None, "exit_at": None, "first_entry_price": None, "opened_qty": 0, "_open_value": 0.0,
             "closed_qty": 0, "_close_value": 0.0, "max_quantity": 0, "realised": 0.0, "fills": 0,
             "carry_basis": None, "_lots": deque(), "_unknown": False, "_orders": {}, "_orders_open": {},
-            "_orders_close": {}}
+            "_orders_close": {}, "_fill_list": []}
+
+
+# Order evidence a fill may carry (T-391.BE3). Kite's /trades response has none of these (Kite Connect v3 docs,
+# https://kite.trade/docs/connect/v3/orders/ read 8 Oct 2026: trades carry trade_id, order_id, exchange_order_id,
+# tradingsymbol, exchange, instrument_token, transaction_type, product, average_price, filled and the timestamps);
+# they are kept only when a caller joins them from the order book.
+_ORDER_EVIDENCE = ("placed_by", "user_id")
+
+
+def _fill_row(fill: dict, qty: int, effect: str) -> dict:
+    """One Kite fill (or the part of it that belongs to this leg, when a fill flips the position) for the leg's
+    fills table (T-391.BE1). `effect` OPEN adds to the leg, CLOSE reduces it."""
+    row = {"time": fill["at"], "side": fill["side"], "qty": qty, "price": float(fill["price"]),
+           "trade_id": None if fill.get("trade_id") is None else str(fill.get("trade_id")),
+           "order_id": fill.get("order_id"), "effect": effect}
+    for name in _ORDER_EVIDENCE:
+        if fill.get(name):
+            row[name] = str(fill[name])
+    return row
 
 
 def _order_key(fill: dict) -> str:
@@ -124,6 +151,7 @@ def build_legs(fills: list[dict], carries: dict[str, dict] | None = None) -> dic
                 leg["fills"] += 1
                 okey = _order_key(fill)
                 if side == leg["side"]:
+                    leg["_fill_list"].append(_fill_row(fill, remaining, "OPEN"))
                     leg["_orders"][okey] = (leg["_orders"].get(okey) or 0.0) + remaining * price
                     leg["_orders_open"][okey] = (leg["_orders_open"].get(okey) or 0.0) + remaining * price
                     leg["opened_qty"] += remaining
@@ -134,6 +162,7 @@ def build_legs(fills: list[dict], carries: dict[str, dict] | None = None) -> dic
                     remaining = 0
                     continue
                 sign = 1 if leg["side"] == "BUY" else -1
+                before = remaining
                 while remaining and leg["_lots"]:
                     lot = leg["_lots"][0]
                     matched = min(remaining, lot[0])
@@ -149,6 +178,7 @@ def build_legs(fills: list[dict], carries: dict[str, dict] | None = None) -> dic
                     leg["_orders_close"][okey] = (leg["_orders_close"].get(okey) or 0.0) + matched * price
                     if not lot[0]:
                         leg["_lots"].popleft()
+                leg["_fill_list"].append(_fill_row(fill, before - remaining, "CLOSE"))
                 leg["exit_at"] = fill["at"]
                 if not leg["_lots"]:
                     leg["status"] = "CLOSED"
@@ -163,6 +193,10 @@ def _finish(leg: dict) -> dict:
     close_value = leg.pop("_close_value")
     orders = leg.pop("_orders")
     opens, closes = leg.pop("_orders_open"), leg.pop("_orders_close")
+    # T-391.BE1: each Kite fill of this leg (oldest first), the same fills the figures above are built from. The
+    # carried quantity is not a fill of today and is not listed (`carried` says so).
+    leg["fill_list"] = leg.pop("_fill_list")
+    leg["fill_count"] = len(leg["fill_list"])
     # value of each executed order in this leg (brokerage is per order; a capped-% tariff needs each order's value)
     leg["order_values"] = None if any(v is None for v in orders.values()) else [round(v, 2) for v in orders.values()]
     # T-400 (review M1): the same split by side of the leg, for the daily budget of an OPEN leg (entry charges paid,
@@ -327,10 +361,14 @@ def parse_fill(raw: dict) -> dict | None:
         return None
     if quantity <= 0 or price <= 0 or side not in ("BUY", "SELL") or raw.get("exchange") is None:
         return None
-    return {"trade_id": str(raw.get("trade_id")), "order_id": str(raw["order_id"]) if raw.get("order_id") else None,
-            "symbol": raw.get("symbol"), "exchange": raw.get("exchange"),
-            "product": raw.get("product"), "side": side, "quantity": quantity, "price": price,
-            "at": at.astimezone(timezone.utc).isoformat()}
+    out = {"trade_id": str(raw.get("trade_id")), "order_id": str(raw["order_id"]) if raw.get("order_id") else None,
+           "symbol": raw.get("symbol"), "exchange": raw.get("exchange"),
+           "product": raw.get("product"), "side": side, "quantity": quantity, "price": price,
+           "at": at.astimezone(timezone.utc).isoformat()}
+    for name in _ORDER_EVIDENCE:   # only when the journal joined them from the order book (T-391.BE3)
+        if raw.get(name):
+            out[name] = str(raw[name])
+    return out
 
 
 def open_leg_charges(kind: str | None, product: str | None, side: str | None, entry_value_today: float | None,
@@ -359,3 +397,61 @@ def open_leg_charges(kind: str | None, product: str | None, side: str | None, en
         out["partial_exit"] = ch.get("total")
         out["reason"] = out["reason"] or ch.get("reason")
     return out
+
+
+# ── T-391.BE3: who placed the exit of a closed leg ─────────────────────────────────────────────────────────────
+# Zerodha squares off open MIS positions itself (F&O at 15:26, equity 15:12 CAS / 15:25 others) and charges Rs 50 +
+# 18 % GST per order it squares off; the RMS desk may also square off a position for margin, with the same charge.
+# Sources, read 8 Oct 2026 (the dated values live in config/broker_rules.yaml, never here):
+#   https://support.zerodha.com/category/trading-and-markets/trading-faqs/market-sessions/articles/intraday-auto-square-off-timings
+#   https://support.zerodha.com/category/account-opening/resident-individual/ri-charges/articles/auto-square-off
+# Neither page says how a square-off order is marked in the order book. The only documented field is the order's
+# `placed_by`: "ID of the user that placed the order. This may differ from the user's ID for orders placed outside
+# of Kite, for instance, by dealers at the brokerage" (https://kite.trade/docs/connect/v3/orders/, read 8 Oct 2026).
+# So the exit source is derived ONLY from placed_by against the account's own user id, never from the exit time.
+EXIT_YOUR_ORDER = "YOUR_ORDER"
+EXIT_BROKER_MIS_SQUARE_OFF = "BROKER_MIS_SQUARE_OFF"
+EXIT_BROKER_PLACED = "BROKER_PLACED"
+EXIT_UNKNOWN = "UNKNOWN"
+NO_ORDER_EVIDENCE = ("Kite fills (/trades) carry no placed_by, tag or status message and the Tracker stores no order "
+                     "book, so who placed the exit order is not recorded; the exit time alone is not evidence")
+
+
+def exit_source(fill_list: list[dict] | None, product: str | None) -> dict:
+    """Exit source of a CLOSED leg from its exit fills' order evidence. Every exit fill must carry `placed_by` and
+    the account's `user_id`; otherwise UNKNOWN with the reason. Any exit order placed by someone other than the
+    account holder is a broker exit: BROKER_MIS_SQUARE_OFF on an MIS leg, BROKER_PLACED otherwise."""
+    if fill_list is None:
+        return {"source": EXIT_UNKNOWN, "reason": "the leg's fills are not stored (recorded before T-391.BE1 or "
+                                                  "closed without fills)", "broker_orders": None}
+    exits = [f for f in fill_list if f.get("effect") == "CLOSE"]
+    if not exits:
+        return {"source": EXIT_UNKNOWN, "reason": "no exit fill for this leg", "broker_orders": None}
+    if any(not f.get("placed_by") or not f.get("user_id") for f in exits):
+        return {"source": EXIT_UNKNOWN, "reason": NO_ORDER_EVIDENCE, "broker_orders": None}
+    broker = sorted({str(f.get("order_id") or f"fill:{f.get('trade_id')}") for f in exits
+                     if f["placed_by"] != f["user_id"]})
+    if not broker:
+        return {"source": EXIT_YOUR_ORDER, "reason": None, "broker_orders": [],
+                "basis": "every exit order's placed_by is the account's user id (Kite order book)"}
+    mis = str(product or "").upper() == "MIS"
+    return {"source": EXIT_BROKER_MIS_SQUARE_OFF if mis else EXIT_BROKER_PLACED, "reason": None,
+            "broker_orders": broker,
+            "basis": f"{len(broker)} exit order(s) placed_by someone other than the account (Kite order book)"}
+
+
+def square_off_charge(source: dict, charge_cfg: dict | None) -> dict | None:
+    """Zerodha's square-off charge for a broker exit: rupees per order x broker exit orders, plus GST, from
+    config/broker_rules.yaml (zerodha.auto_square_off_charge). None when the exit is not a broker exit; total None
+    with a reason when the configured charge is unreadable."""
+    orders = source.get("broker_orders")
+    if source.get("source") not in (EXIT_BROKER_MIS_SQUARE_OFF, EXIT_BROKER_PLACED) or not orders:
+        return None
+    per, gst = _num((charge_cfg or {}).get("rupees_per_order")), _num((charge_cfg or {}).get("gst_pct"))
+    if per is None or gst is None:
+        return {"total": None, "orders": len(orders),
+                "reason": "broker_rules.yaml zerodha.auto_square_off_charge not readable"}
+    base = round(per * len(orders), 2)
+    tax = round(base * gst / 100.0, 2)
+    return {"total": round(base + tax, 2), "charge": base, "gst": tax, "orders": len(orders),
+            "rupees_per_order": per, "gst_pct": gst, "basis": "config/broker_rules.yaml (Zerodha support, 8 Oct 2026)"}

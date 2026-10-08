@@ -4,8 +4,8 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { loadPtConfig } from '../components/personal-v2/server-config.js';
 import {
-  BACKEND_TICKETS, buildLanes, budgetLine, closedReview, entryStopOf, fmtAcctR, fmtTradeR, levelMeasure, partialExit, READ_PATHS,
-  readPlan, rBuckets, ruleAdherence, rowChip, ruleLevels, stopReached, stopReachedText, stopRisk, stripFigures, timeState, tradingMonth,
+  BACKEND_TICKETS, buildLanes, budgetLine, closedReview, entryStopOf, exitSourceOf, fillsTable, fmtAcctR, fmtTradeR, levelMeasure, partialExit, READ_PATHS,
+  readPlan, rBuckets, ruleAdherence, rowChip, ruleLevels, squareOffFact, stopReached, stopReachedText, stopRisk, stripFigures, timeState, tradingMonth,
 } from '../components/personal-v2/model.js';
 import { pickPtMode, PT_KEY, queryChoice } from '../components/personal-v2/switch.js';
 import { LEARN_KEY, readLearn, writeLearn } from '../components/personal-v2/teaching.js';
@@ -349,5 +349,44 @@ describe('the page: phone read-only, strip, lanes', () => {
   });
   it('every backend gap is listed with a ticket', () => {
     expect(BACKEND_TICKETS.map(t => t.id)).toEqual(['T-391.3', 'T-391.BE1', 'T-391.BE2', 'T-391.BE3', 'T-391.BE4', 'T-391.BE5', 'T-391.BE6']);
+  });
+});
+
+// T-391.BE1 / BE3: the Tracker's per-fill list and exit source (SIMULATED payloads in the Tracker's shape).
+describe('Kite fills table and exit source from the Tracker (T-391.BE1, T-391.BE3)', () => {
+  const FILLS = [
+    { time: at('10:02:00'), side: 'BUY', qty: 65, price: 80.75, trade_id: 'T100', order_id: 'O1', effect: 'OPEN' },
+    { time: at('10:40:05'), side: 'SELL', qty: 65, price: 98.30, trade_id: 'T101', order_id: 'O2', effect: 'CLOSE' },
+  ];
+  const late = { ...C1, exit_at: at('15:27:00') };   // MIS, closed after the 15:26 F&O MIS square-off
+  it('a payload with fills renders the table; an older payload keeps the UNAVAILABLE placeholder', () => {
+    const ft = fillsTable({ fills: FILLS, fill_count: 2 });
+    expect(ft.available).toBe(true);
+    expect(ft.rows.map(r => [r.time, r.side, r.qty, r.price, r.tradeId, r.effect])).toEqual([
+      ['10:02:00', 'BUY', '65', '80.75', 'T100', 'entry'], ['10:40:05', 'SELL', '65', '98.30', 'T101', 'exit']]);
+    const html = renderToStaticMarkup(<TradeFile row={{ id: 'C1', kind: 'closed', p: { ...C1, fills: FILLS, fill_count: 2 } }} ctx={ctxFor()} />);
+    expect(html).toMatch(/data-testid="fills-table"/);
+    expect(text(html)).toMatch(/2 Kite fills/);
+    expect(text(html)).toMatch(/10:40:05 SELL 65 98\.30 exit T101 O2/);
+    expect(text(html)).not.toMatch(/the Tracker sends the leg totals, not each fill/);
+    const old = text(renderToStaticMarkup(<TradeFile row={{ id: 'C1', kind: 'closed', p: C1 }} ctx={ctxFor()} />));
+    expect(old).toMatch(/Kite fills table: UNAVAILABLE: the Tracker sends the leg totals, not each fill \(backend ticket T-391\.BE1\)/);
+    const openHtml = text(renderToStaticMarkup(<TradeFile row={{ id: 'T2', kind: 'open', p: { ...T2, fills: [FILLS[0]], fill_count: 1 } }} ctx={ctxFor()} />));
+    expect(openHtml).toMatch(/1 Kite fill \(/);
+    // a payload that says why there are no fills shows that reason
+    expect(fillsTable({ fills: null, fills_reason: 'fills not stored for this leg' }).text).toMatch(/UNAVAILABLE: fills not stored for this leg/);
+  });
+  it('exit source: broker square-off is stated with its charge; your order drops the "possibly"; UNKNOWN keeps it with the reason', () => {
+    const broker = { ...late, exit_source: 'BROKER_MIS_SQUARE_OFF', square_off_charge: { total: 59, orders: 1, rupees_per_order: 50, gst_pct: 18 } };
+    expect(squareOffFact(broker, config)).toBe('Exit by broker MIS square-off (Kite order placed by someone other than your account) · square-off charge ₹59.00 (1 order × ₹50 + 18% GST, broker_rules.yaml) is in the net');
+    expect(squareOffFact({ ...late, exit_source: 'YOUR_ORDER' }, config)).toBeNull();
+    const unknown = squareOffFact({ ...late, exit_source: 'UNKNOWN', exit_source_reason: 'Kite fills carry no placed_by' }, config);
+    expect(unknown).toMatch(/possibly an exit by broker square-off \(Exit source UNKNOWN: Kite fills carry no placed_by\)/);
+    expect(unknown).not.toMatch(/T-391\.BE3/);
+    // older payload (no exit_source): the placeholder stays
+    expect(squareOffFact(late, config)).toMatch(/UNAVAILABLE: exit source not recorded \(backend ticket T-391\.BE3\)/);
+    expect(exitSourceOf(C1)).toBeNull();
+    const html = text(renderToStaticMarkup(<TradeFile row={{ id: 'C1', kind: 'closed', p: { ...C1, exit_source: 'YOUR_ORDER' } }} ctx={ctxFor()} />));
+    expect(html).toMatch(/Exit source Exit by your order \(Kite order placed by your account\)/);
   });
 });

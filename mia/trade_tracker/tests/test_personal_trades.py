@@ -341,11 +341,11 @@ def test_positions_route_filters(setup):
 SYMBOL = "APLAPOLLO26OCT2140PE"
 
 
-def kite_row(qty, avg, ltp, overnight=0, realised=None):
+def kite_row(qty, avg, ltp, overnight=0, realised=None, pnl=999999.0):
     return {"tradingsymbol": SYMBOL, "exchange": "NFO", "instrument_token": 1, "product": "NRML", "quantity": qty,
             "overnight_quantity": overnight, "average_price": avg, "last_price": ltp, "kind": "OPTION",
             "underlying": "APLAPOLLO", "expiry": "2026-10-27", "strike": 2140.0, "option_type": "PE", "lot_size": 350,
-            "lots": qty // 350 if qty and qty % 350 == 0 else None, "pnl": 999999.0, "realised": realised,
+            "lots": qty // 350 if qty and qty % 350 == 0 else None, "pnl": pnl, "realised": realised,
             "buy_price": 777.0, "sell_price": 888.0}   # Kite's blended day averages: must never be used
 
 
@@ -412,17 +412,114 @@ def test_partial_exit_uses_fifo_and_keeps_levels_anchored_when_size_is_added(set
 
 def test_carried_position_uses_the_derived_carry_price_and_sign_is_right(setup):
     """Carried long 350 at 100 (Kite net average, no day fills); sold at 90 intraday -> a LOSS of 3,500, not a gain.
-    The contract is flat, so the carry price is solved from Kite's realised as well."""
-    tracker, upstream, _ = setup
+    The contract is flat, so the carry price is solved from Kite's `pnl`. Live Kite shape (8 Oct 2026): a flat NFO
+    NRML row has realised 0.0 and the result in pnl; solving from realised gave carry price 90 and a false 0."""
+    tracker, upstream, repo = setup
     t = NOW + timedelta(minutes=5)
     scenario(upstream, [kite_row(350, 100.0, 95.0, overnight=350)], [])
     run(sync(upstream, tracker, NOW))
     first = tracker.positions(NOW)["items"][0]
     assert first["opened_at_basis"] == "CARRIED_FROM_EARLIER_SESSION" and first["avg_price"] == 100.0
-    scenario(upstream, [kite_row(0, 0.0, 90.0, overnight=350, realised=-3500.0)], [fill("SELL", 350, 90.0, t, "s")])
+    scenario(upstream, [kite_row(0, 0.0, 90.0, overnight=350, realised=0.0, pnl=-3500.0)],
+             [fill("SELL", 350, 90.0, t, "s")])
     run(sync(upstream, tracker, t))
     closed = tracker.positions(NOW, "closed")["items"][0]
     assert closed["realised"] == -3500.0 and closed["pnl"] == -3500.0 and closed["entry_price"] == 100.0
+    assert [r["carry_basis"] for r in _stored(repo)] == ["DERIVED_FROM_KITE_PNL"]
+    assert tracker.positions(NOW)["day"]["realised"] == -3500.0
+
+
+def _stored(repo):
+    with repo.connect() as conn:
+        return [json.loads(r["payload"]) for r in conn.execute("SELECT payload FROM personal_positions")]
+
+
+def _day_budget(tracker):
+    return tracker.positions(NOW, "all")["day"]["budget"]
+
+
+def test_leg_seen_flat_before_its_exit_fill_is_repaired_when_the_fill_arrives(setup):
+    """Live 8 Oct 2026 (22600 PE, 22500 PE): Athena caches the trade journal for 15 s and the Tracker polls every
+    10 s, so Kite showed the contract flat while the exit fill was not yet in the journal. The leg closed with an
+    unknown P&L and stayed unknown all day, so the daily budget (and lots by risk) was UNAVAILABLE. Once the fill
+    arrives the leg is recomputed from fills, silently, with no second close alert."""
+    tracker, upstream, _ = setup
+    t = [NOW + timedelta(minutes=m) for m in (0, 5, 6)]
+    scenario(upstream, [kite_row(350, 50.0, 52.0)], [fill("BUY", 350, 50.0, t[0], "a")])
+    run(sync(upstream, tracker, t[0]))
+    # Kite: flat. Journal (stale cache): the exit fill is not there yet.
+    scenario(upstream, [kite_row(0, 0.0, 55.0, realised=0.0, pnl=1750.0)], [fill("BUY", 350, 50.0, t[0], "a")])
+    run(sync(upstream, tracker, t[1]))
+    closed = tracker.positions(NOW, "closed")["items"]
+    assert len(closed) == 1 and closed[0]["pnl"] is None and closed[0]["exit_price_basis"] == "LAST_POLLED_LTP"
+    assert "no fills" in _day_budget(tracker)["unavailable"]["used"]
+    # next poll: the journal has caught up
+    scenario(upstream, [kite_row(0, 0.0, 55.0, realised=0.0, pnl=1750.0)],
+             [fill("BUY", 350, 50.0, t[0], "a"), fill("SELL", 350, 55.0, t[1], "b")])
+    run(sync(upstream, tracker, t[2]))
+    closed = tracker.positions(NOW, "closed")["items"]
+    assert len(closed) == 1                                           # repaired in place, no duplicate leg record
+    assert closed[0]["realised"] == 1750.0 and closed[0]["exit_price"] == 55.0
+    assert closed[0]["exit_price_basis"] == "FILLS_AVERAGE_EXIT" and closed[0]["pnl_basis"] == "FILLS_FIFO_V1"
+    assert tracker.positions(NOW)["day"]["realised"] == 1750.0
+    budget = _day_budget(tracker)
+    assert "used" not in budget["unavailable"] and budget["realised_net"] is not None
+    assert types(tracker).count("PERSONAL_CLOSED") == 1
+
+
+def test_carried_leg_closed_before_its_fill_is_repaired_from_fills_and_kite_pnl(setup):
+    """Live 8 Oct 2026 (22550 CE): carried long, sold at the open; the close was seen 2 s after the fill, before the
+    journal had it. On repair the carry price comes from the flat row's Kite pnl (not realised, which is 0.0)."""
+    tracker, upstream, repo = setup
+    t = [NOW + timedelta(minutes=m) for m in (0, 1, 2)]
+    scenario(upstream, [kite_row(350, 100.0, 95.0, overnight=350)], [])
+    run(sync(upstream, tracker, t[0]))
+    scenario(upstream, [kite_row(0, 0.0, 90.0, overnight=350, realised=0.0, pnl=-3500.0)], [])
+    run(sync(upstream, tracker, t[1]))
+    assert tracker.positions(NOW, "closed")["items"][0]["pnl"] is None
+    scenario(upstream, [kite_row(0, 0.0, 90.0, overnight=350, realised=0.0, pnl=-3500.0)],
+             [fill("SELL", 350, 90.0, t[1], "s")])
+    run(sync(upstream, tracker, t[2]))
+    closed = tracker.positions(NOW, "closed")["items"]
+    assert len(closed) == 1 and closed[0]["realised"] == -3500.0
+    stored = _stored(repo)
+    assert len(stored) == 1 and stored[0]["carried"] is True and stored[0]["carry_basis"] == "DERIVED_FROM_KITE_PNL"
+    assert stored[0]["repaired"]["from"]["pnl_basis"] == "UNKNOWN_NO_FILLS"
+    assert tracker.positions(NOW)["day"]["realised"] == -3500.0
+    assert "used" not in _day_budget(tracker)["unavailable"]
+
+
+def test_repair_needs_the_same_leg_and_otherwise_stays_unknown(setup):
+    """No matching fills leg (journal still behind, or fills disagree with Kite): the leg stays unknown and the
+    budget stays UNAVAILABLE (fail closed). Nothing is taken from Kite's per-contract figures for one leg."""
+    tracker, upstream, _ = setup
+    t = [NOW + timedelta(minutes=m) for m in (0, 5, 6)]
+    scenario(upstream, [kite_row(350, 50.0, 52.0)], [fill("BUY", 350, 50.0, t[0], "a")])
+    run(sync(upstream, tracker, t[0]))
+    scenario(upstream, [kite_row(0, 0.0, 55.0, realised=0.0, pnl=1750.0)], [fill("BUY", 350, 50.0, t[0], "a")])
+    run(sync(upstream, tracker, t[1]))
+    run(sync(upstream, tracker, t[2]))                                # journal still behind
+    closed = tracker.positions(NOW, "closed")["items"]
+    assert len(closed) == 1 and closed[0]["pnl"] is None
+    assert "no fills" in _day_budget(tracker)["unavailable"]["used"]
+
+
+def test_carried_leg_on_the_retired_kite_realised_basis_is_recomputed(setup):
+    """A record stored by the old code (carry price solved from Kite realised 0.0 -> false 0 P&L) is recomputed."""
+    tracker, upstream, repo = setup
+    t = [NOW + timedelta(minutes=m) for m in (0, 1)]
+    scenario(upstream, [kite_row(0, 0.0, 90.0, overnight=350, realised=0.0, pnl=-3500.0)],
+             [fill("SELL", 350, 90.0, t[0], "s")])
+    run(sync(upstream, tracker, t[0]))
+    with repo.connect() as conn:                                      # rewrite as the old code stored it
+        row = conn.execute("SELECT id, payload FROM personal_positions").fetchone()
+        old = json.loads(row["payload"])
+        old.update(carry_basis="DERIVED_FROM_KITE_REALISED", realised=0.0, entry_price=90.0, avg_price=90.0)
+        conn.execute("UPDATE personal_positions SET payload=? WHERE id=?", (json.dumps(old), row["id"]))
+    assert tracker.positions(NOW)["day"]["realised"] == 0.0
+    run(sync(upstream, tracker, t[1]))
+    closed = tracker.positions(NOW, "closed")["items"]
+    assert len(closed) == 1 and closed[0]["realised"] == -3500.0 and closed[0]["entry_price"] == 100.0
     assert tracker.positions(NOW)["day"]["realised"] == -3500.0
 
 
