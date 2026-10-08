@@ -52,6 +52,11 @@ New session? Read in this order: this file → `docs/CURRENT_STATE.md` → `docs
   means IN REVIEW (R-086).
 
 ## Workflow
+**Ticket first (user, 9 Oct 2026, mandatory):** no agent works directly on a chat request. Every development request
+or command first becomes a ticket in `docs/BOARD.md` (what, files, acceptance, test command, owner), is reviewed by a
+specialist agent, and is then worked from the board by priority. The ticket row is updated at every step (IN PROGRESS
+when started, IN REVIEW with the commit SHA when built). Anything noticed along the way becomes a new ticket, not
+extra code: stay on the board, no unrequested development.
 1. Read the board and `git status`, then claim the ticket in `docs/BOARD.md`.
 2. Change code with tests that fail on the old behaviour, and run the affected suites. Commands are in
    `docs/AGENT_GUIDE.md`.

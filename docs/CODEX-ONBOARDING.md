@@ -1,5 +1,7 @@
 > **User decision 9 Oct 2026 (standing): Claude and Codex both have authority to push to `main`. Claude is away until 15 Oct. Codex owns the Codex tickets on docs/BOARD.md, may commit and push them to `develop` (syntax gate), and may release to `main` with `bash scripts/promote-main.sh` (full release gate + deploy; only outside 08:15-15:45 IST on trading days; never `--no-verify`). Run the affected test suites before every commit. Hotfixes in market hours: `docs/DEMO-DAY-RUNBOOK.md` + the hotfix lane in docs/PROCESS.md 5a. Claude reviews everything on 15 Oct.**
 
+> **Ticket first (user, 9 Oct 2026, mandatory):** never work directly on a chat request. Every request becomes a row in `docs/BOARD.md` first (what, files, acceptance, test, owner); work the board by priority; update your row at every step (IN PROGRESS when started, IN REVIEW + commit SHA when built). Anything else you notice becomes a new TODO row, not extra code.
+
 # Codex onboarding — MarketMind (written 8 Oct 2026 ~22:00 IST by Claude, lead)
 
 You run on the smallest model with tight limits. Read this file, then only your ticket row in `docs/BOARD.md`.
