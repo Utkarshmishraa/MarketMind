@@ -21,3 +21,10 @@ def test_dev_gate_tests_the_exported_commit_by_changed_area():
         assert area in DEV
     assert "nothing to test (docs or other files only)" in DEV
     assert "main still needs the full release gate" in DEV
+
+
+def test_promotion_rule_after_10_commits_or_a_major_feature():
+    promote = (ROOT / "scripts" / "promote-main.sh").read_text(encoding="utf-8")
+    assert "origin/main..origin/develop" in promote and 'refs/heads/main' in promote and "marketmind update" in promote
+    assert "ls-remote origin refs/heads/main" in promote          # deploy only what GitHub's main has
+    assert '-ge 10 ] && echo "pre-push: develop is' in HOOK

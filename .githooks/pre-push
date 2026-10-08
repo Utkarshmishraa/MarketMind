@@ -39,4 +39,12 @@ echo "$refs" | while read -r local_ref local_sha remote_ref remote_sha; do
     else echo "pre-push: BLOCKED — the dev gate failed for $local_sha"; exit 1; fi
   fi
 done || status=1
+# User, 8 Oct 2026: after a major feature or once develop is 10 commits ahead of main, promote develop to main
+# (full gate + deploy): bash scripts/promote-main.sh
+if [ "$status" = 0 ] && [ "$full" = 0 ]; then
+  git fetch -q origin 2>/dev/null
+  ahead=$(git rev-list --count origin/main..origin/develop 2>/dev/null || echo 0)
+  for sha in $(echo "$refs" | awk '$3=="refs/heads/develop"{print $2}'); do ahead=$(git rev-list --count origin/main.."$sha" 2>/dev/null || echo "$ahead"); done
+  [ "${ahead:-0}" -ge 10 ] && echo "pre-push: develop is $ahead commits ahead of main: promote now (bash scripts/promote-main.sh: full gate + deploy)."
+fi
 exit $status

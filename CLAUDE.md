@@ -57,7 +57,8 @@ New session? Read in this order: this file → `docs/CURRENT_STATE.md` → `docs
    (`.githooks/pre-push` → `scripts/release-gate.sh`); never use `--no-verify`. Once per clone, run
    `git config core.hooksPath .githooks`.
 4. To release, push the same SHA to `:main` (full gate) and `:product-review-2026-10`. **Update MarketMind** deploys
-   GitHub's `main` only.
+   GitHub's `main` only. Promote after every major feature and whenever develop is 10 commits ahead of main
+   (user, 8 Oct): `bash scripts/promote-main.sh` (full gate, push main, deploy).
 
 Folder rules still apply inside `mia/` (`mia/AGENTS.md`, `mia/SKILL.md`, `mia/CLAUDE.md`) and `aiad/`
 (`aiad/AGENTS.md`). Where they name old folders, the `enable-notification` branch or `docs/PROJECT_TRACKER.md`,
