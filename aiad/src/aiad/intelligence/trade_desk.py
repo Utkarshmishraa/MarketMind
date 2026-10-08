@@ -97,10 +97,14 @@ def compact_idea(i: dict[str, Any]) -> dict[str, Any]:
     }
 
 
+NOT_A_TRADE = ("NO_TRADE", "CONTEXT")
+
+
 def gather(decisions: list[dict], ideas: list[dict], focus: dict | None, session: str | None) -> dict[str, Any]:
     """Evidence for one question, newest first, trimmed to EVIDENCE_CHARS."""
     decisions = [compact_decision(d) for d in decisions]
-    traded = [d for d in decisions if d["decision"] != "NO_TRADE"]
+    # T-409 (8 Oct 2026): the NIFTY engine now records read-only CONTEXT cycles; they are neither trades nor blocks.
+    traded = [d for d in decisions if d["decision"] not in NOT_A_TRADE]
     no_trade = [d for d in decisions if d["decision"] == "NO_TRADE"]
     block_counts: dict[str, int] = {}
     for d in no_trade:

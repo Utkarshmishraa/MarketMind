@@ -325,6 +325,17 @@ STEP="register MIA with AIAD"
 # `mia`. The token goes straight into MIA's root-owned env files and is never printed. Re-run safe.
 ENVF=/etc/mia/orchestrator.env; ATHF=/etc/mia/athena.env
 AI=(sudo -u "$MIA_USER" env XDG_DATA_HOME="$DATA_HOME" "$AIAD_DIR/.venv/bin/ai-router")
+# 8 Oct 2026: a token present in the files but no longer known to AIAD (HTTP 401 since 05:08) silently disabled every
+# MIA -> AIAD call. Check it through Athena's own /ai/status (the token never leaves the env files) and re-issue it.
+aiad_rejected() {
+  local st i; for i in 1 2 3 4 5 6; do
+    st="$(curl -s -m 8 http://127.0.0.1:8000/ai/status 2>/dev/null)" && [ -n "$st" ] && break; sleep 5; done
+  printf '%s' "$st" | grep -q 'AIAD HTTP 401'
+}
+if [ -f "$ENVF" ] && grep -q '^AIAD_CLIENT_TOKEN=' "$ENVF" && aiad_rejected; then
+  warn_ "AIAD rejects MIA's client token (HTTP 401): issuing a new one"
+  sed -i '/^AIAD_CLIENT_TOKEN=/d' "$ENVF"
+fi
 if [ -f "$ENVF" ] && grep -q '^AIAD_CLIENT_TOKEN=' "$ENVF"; then
   if [ -f "$ATHF" ] && ! grep -q '^AIAD_CLIENT_TOKEN=' "$ATHF"; then
     grep -E '^AIAD_(URL|CLIENT_TOKEN)=' "$ENVF" >> "$ATHF"; systemctl try-restart mia-athena

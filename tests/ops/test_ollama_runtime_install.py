@@ -119,3 +119,13 @@ def test_preferred_model_setting_block(tmp_path, before, vram, after):
     script = f'ENVA="{env.as_posix()}"; VRAM_MB={vram}\n' + block
     subprocess.run(["bash", "-c", script], check=True, timeout=30)
     assert f"AIAD_PREFERRED_LOCAL_MODEL={after}" in env.read_text(encoding="ascii").splitlines()
+
+
+def test_mia_aiad_token_is_reissued_when_aiad_rejects_it():
+    """8 Oct 2026: the stored token was rejected (401) all day and nothing re-registered MIA."""
+    from pathlib import Path
+    sh = (Path(__file__).resolve().parents[2] / "scripts" / "install-suite.sh").read_text(encoding="utf-8")
+    block = sh[sh.index('STEP="register MIA with AIAD"'):]
+    assert "aiad_rejected" in block and "AIAD HTTP 401" in block and "/ai/status" in block
+    assert block.index("aiad_rejected") < block.index("client add mia")
+    assert "echo \"$tok\"" not in block and "$tok\" >&" not in block   # the token is never printed

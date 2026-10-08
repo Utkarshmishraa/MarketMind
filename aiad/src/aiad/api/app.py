@@ -813,7 +813,7 @@ def create_app(
         decisions, ideas, day = pull(lambda: desk_material(session, mode))
         evidence = trade_desk.gather(decisions, ideas, None, day)
         return {"session": day, "mode": mode, "ideas": [trade_desk.compact_idea(i) for i in ideas][:100],
-                "decisions": [trade_desk.compact_decision(d) for d in decisions if d.get("decision") != "NO_TRADE"][:50],
+                "decisions": [trade_desk.compact_decision(d) for d in decisions if d.get("decision") not in trade_desk.NOT_A_TRADE][:50],
                 "no_trade_summary": evidence["no_trade_summary"], "block_meanings": trade_desk.GLOSSARY}
 
     @app.post("/v1/market/ask", dependencies=[Depends(guard)])
