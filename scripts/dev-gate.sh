@@ -43,6 +43,24 @@ run() {   # name, directory, command...
 link_modules() { mkdir -p "$2"; for entry in "$1"/* "$1"/.bin; do ln -s "$entry" "$2/$(basename "$entry")"; done; }
 ran=0
 
+# User, 8 Oct 2026 ~23:55: "all checks should run when we deploy to main". By default develop only gets instant syntax
+# checks of the changed files; DEV_GATE_TESTS=1 runs the changed-area suites below as before.
+if [ "${DEV_GATE_TESTS:-0}" != 1 ]; then
+  bad=0
+  while IFS= read -r f; do
+    [ -f "$WORK/$f" ] || continue
+    case "$f" in
+      *.py) "$MIA_PY" -m py_compile "$WORK/$f" 2>/dev/null || { echo "[FAIL] python syntax: $f"; bad=1; } ;;
+      *.js|*.cjs|*.mjs) node --check "$WORK/$f" >/dev/null 2>&1 || { echo "[FAIL] js syntax: $f"; bad=1; } ;;
+      *.sh) bash -n "$WORK/$f" 2>/dev/null || { echo "[FAIL] shell syntax: $f"; bad=1; } ;;
+      *.yaml|*.yml) "$MIA_PY" -c "import sys,yaml; yaml.safe_load(open(sys.argv[1]))" "$WORK/$f" 2>/dev/null || { echo "[FAIL] yaml: $f"; bad=1; } ;;
+      *.json) "$MIA_PY" -c "import sys,json; json.load(open(sys.argv[1]))" "$WORK/$f" 2>/dev/null || { echo "[FAIL] json: $f"; bad=1; } ;;
+    esac
+  done <<< "$changed"
+  if [ "$bad" = 0 ]; then echo "DEV GATE PASSED for ${sha:0:7} (syntax only) — the full release gate runs when main is promoted."; exit 0; fi
+  echo "DEV GATE FAILED for ${sha:0:7}: syntax errors — do not push."; exit 1
+fi
+
 # Orchestrator: its own code, shared MIA modules, configs (the settings registry reads them) and the replay lab.
 if has '^mia/(orchestrator/|config/|replay_lab/|kite_limiter\.py|market_observability/|[a-z_]+\.py$)'; then
   run "orchestrator" "$WORK/mia" "$MIA_PY" -m pytest orchestrator/tests -q -p no:cacheprovider; ran=1; fi

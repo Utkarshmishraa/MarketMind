@@ -28,3 +28,8 @@ def test_promotion_rule_after_10_commits_or_a_major_feature():
     assert "origin/main..origin/develop" in promote and 'refs/heads/main' in promote and "marketmind update" in promote
     assert "ls-remote origin refs/heads/main" in promote          # deploy only what GitHub's main has
     assert '-ge 10 ] && echo "pre-push: develop is' in HOOK
+
+
+def test_develop_runs_syntax_checks_only_by_default():
+    assert 'DEV_GATE_TESTS:-0' in DEV and "syntax only" in DEV
+    assert DEV.index("syntax only") < DEV.index('run "orchestrator"')

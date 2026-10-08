@@ -52,7 +52,7 @@ New session? Read in this order: this file → `docs/CURRENT_STATE.md` → `docs
 1. Read the board and `git status`, then claim the ticket in `docs/BOARD.md`.
 2. Change code with tests that fail on the old behaviour, and run the affected suites. Commands are in
    `docs/AGENT_GUIDE.md`.
-3. Commit by explicit path. Pushing to `develop` runs the quick dev gate (changed areas only, user 8 Oct); pushing to
+3. Commit by explicit path. Pushing to `develop` runs only instant syntax checks (user 8 Oct); pushing to
    `main` runs the full release gate. `git push origin product-review-2026-10:develop` used to run the release gate
    (`.githooks/pre-push` → `scripts/release-gate.sh`); never use `--no-verify`. Once per clone, run
    `git config core.hooksPath .githooks`.
