@@ -58,7 +58,8 @@ ranking:
 # Daily notification budget (point-in-time, first-come within each session). Ideas outside the
 # budget are still tracked for evaluation but never enter the approval inbox. Uncalibrated.
 notifications:
-  equity_per_side_per_session: 5
+  equity_count_limits: false   # user 9 Oct 2026: no count cap for STOCK ideas; min_equity_score (60) and every gate still decide
+  equity_per_side_per_session: 5     # used only when equity_count_limits is true (rollback path)
   min_equity_score: 60
   fno_count_limits: false   # user 8 Oct 2026: no count limits for F&O; gates still decide
   options_per_session: 3             # used only when fno_count_limits is true
@@ -145,7 +146,8 @@ entry_timing:
 monitoring:
   approval_lapse:
     option_idea: idea_expiry          # untriggered option ideas lapse at staged.idea_expiry; or session_close / "HH:MM"
-    after_activation_minutes: 30      # an ACTIVATED / NEW_IDEA entry is actionable this long after its event
+    after_activation_minutes: 30      # an ACTIVATED / NEW_IDEA entry is actionable this long after it was DETECTED
+                                      # (reached the inbox), not after its bar time (user 9 Oct 2026)
     stock_idea_sessions: 1            # stock ideas lapse at the close of the Nth session they can be acted on
     index_plan: session_close
     watchlist: session_close

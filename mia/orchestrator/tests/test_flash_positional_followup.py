@@ -149,7 +149,8 @@ def test_followup_goes_through_gates_independently():
                       entry=100, entry_at=datetime(2026, 9, 30, 9, 30 + n, tzinfo=IST), stop=95, targets=[105],
                       reasons=["r"], opened_session=DAY, score=90.0)
             for n in range(PARAMS["notifications"]["equity_per_side_per_session"])]
-    apply_notification_budget(full + [follow], PARAMS)
+    limited = {**PARAMS, "notifications": {**PARAMS["notifications"], "equity_count_limits": True}}   # the old cap
+    apply_notification_budget(full + [follow], limited)
     assert follow.notify is False and follow.silent_reasons["*"]["reason"] == "session_budget"
     alone = positional_followup(stopped(ON)[0], STOP_BAR, 15, ctx(), ON)
     apply_notification_budget([alone], PARAMS)

@@ -156,6 +156,16 @@ def _event_time(item: dict) -> datetime | None:
     return _parse(item.get("event_at")) or _parse(item.get("received_at"))
 
 
+def _detected(bar: datetime, seen: Any) -> datetime:
+    """User decision 9 Oct 2026: the approval window after ACTIVATED / NEW_IDEA counts from DETECTION (when MIA saw
+    the event / it reached the inbox), not from the bar time, so a late detection never shortens the user's window.
+    The later of the two on the same IST day; a detection on a later day (backfill / replay) keeps the bar time."""
+    stamp = _parse(seen)
+    if stamp is not None and stamp > bar and stamp.astimezone(IST).date() == bar.astimezone(IST).date():
+        return stamp
+    return bar
+
+
 def cutoff_for(item: dict, idea: dict | None, cfg: dict) -> tuple[datetime | None, str]:
     """(when this pending item stops being actionable, the reason it lapses then)."""
     at = _event_time(item)
@@ -179,17 +189,20 @@ def cutoff_for(item: dict, idea: dict | None, cfg: dict) -> tuple[datetime | Non
     close = _at(day, cfg["session_close"])
     if category == "OPTION_IDEA":
         if event_type in ACTIVATION_EVENTS:
-            aged = at + cfg["after_activation"]
+            seen = _detected(at, item.get("received_at"))
+            aged = seen + cfg["after_activation"]
             minutes = int(cfg["after_activation"].total_seconds() // 60)
-            return (aged, f"age ({minutes} min after {event_type.lower().replace('_', ' ')})") if aged < close \
-                else (close, "end of session")
+            name = event_type.lower().replace('_', ' ')
+            why = (f"age ({minutes} min after {name})" if seen == at else
+                   f"age ({minutes} min after the {name} alert reached the inbox at {seen.astimezone(IST):%H:%M} IST)")
+            return (aged, why) if aged < close else (close, "end of session")
         if event_type in ("IDEA", "APPROACHING"):
             rule = lapse["option_idea"]
             cutoff = _at(day, _rule_time(rule, cfg))
             reason = (f"idea expired (entry did not trade by {cutoff:%H:%M} IST)" if rule == "idea_expiry"
                       else "end of session")
-            activated = next((_parse(e.get("at")) for e in (idea or {}).get("events") or []
-                              if e.get("type") in ACTIVATION_EVENTS), None)
+            activated = next((_detected(_parse(e.get("at")), e.get("detected_at")) for e in (idea or {}).get("events") or []
+                              if e.get("type") in ACTIVATION_EVENTS and _parse(e.get("at"))), None)
             if activated is not None and activated + cfg["after_activation"] < cutoff:
                 minutes = int(cfg["after_activation"].total_seconds() // 60)
                 return activated + cfg["after_activation"], f"age ({minutes} min after activation)"

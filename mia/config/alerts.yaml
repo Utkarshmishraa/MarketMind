@@ -44,7 +44,7 @@ opening_quiet:
   minutes: null
 
 queue:
-  visible_max: 7                    # approval queue shows the newest N entry ideas; "+k hidden - show all" for the rest
+  visible_max: 15                   # approval queue shows the newest N entry ideas; "+k hidden - show all" for the rest (user 9 Oct 2026: 7 -> 15)
   fold_per_symbol_direction: true   # one row per symbol + direction; older duplicates fold into the newest with a count
 
 load:

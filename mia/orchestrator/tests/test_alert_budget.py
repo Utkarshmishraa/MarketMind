@@ -35,7 +35,7 @@ def test_quiet_window_is_read_from_risk_yaml_not_duplicated():
 
 def test_defaults_match_the_documented_policy():
     assert (CFG["sound_min_gap_seconds"], CFG["queue_visible_max"], CFG["green_max"], CFG["amber_max"],
-            CFG["flood_threshold"], CFG["window_minutes"]) == (60, 7, 3, 10, 10, 10)
+            CFG["flood_threshold"], CFG["window_minutes"]) == (60, 15, 3, 10, 10, 10)   # visible 15: user 9 Oct 2026
     assert CFG["tab_title_counts"] == "critical" and CFG["count_tiers"] == {"critical", "action"}
 
 
@@ -163,7 +163,7 @@ def test_public_policy_carries_absolute_quiet_bounds():
     policy = ab.public_policy(CFG, at("09:20"))
     assert policy["quiet_from"].startswith("2026-10-05T09:15:00+05:30")
     assert policy["quiet_until"].startswith("2026-10-05T09:30:00+05:30")
-    assert policy["sound_min_gap_seconds"] == 60 and policy["queue_visible_max"] == 7
+    assert policy["sound_min_gap_seconds"] == 60 and policy["queue_visible_max"] == 15
 
 
 # ── load statistics and flood detection ──────────────────────────────────────────────────────────────────────────
@@ -225,7 +225,7 @@ def test_monitor_returns_policy_stats_and_tiers(env):
                        message="SIMULATED", symbol="X", event_at=at("11:33").isoformat(),
                        payload={"event_type": "STOP_HIT", "position_id": "p9"}, status="ALERT_ONLY")
     body = build(store, "11:40")
-    assert body["alerts_policy"]["enabled"] is True and body["alerts_policy"]["queue_visible_max"] == 7
+    assert body["alerts_policy"]["enabled"] is True and body["alerts_policy"]["queue_visible_max"] == 15
     tiers = {a["event_id"]: a["tier"] for a in body["alerts"]}
     assert tiers["own-stop"] == "critical"
     assert tiers["stop"] == "critical" and tiers["target"] == "info"                 # a position_id makes it held

@@ -1641,6 +1641,7 @@ settings:
     file: mia/config/ideas.yaml
     path: notifications
   default:
+    equity_count_limits: false
     equity_per_side_per_session: 5
     min_equity_score: 60
     fno_count_limits: false
@@ -1649,7 +1650,7 @@ settings:
     staged_ideas_per_session: 4
     staged_approaching_per_session: 6
   label: Alert budget per session
-  meaning: How many stock ideas per side may enter the approval queue in a session. F&O ideas have no count limit while fno_count_limits is false (user 8 Oct 2026); every gate still decides, and a duplicate of an earlier alert (same underlying, option type and session) is still held back. The F&O counts apply only when fno_count_limits is true.
+  meaning: How many stock ideas per side may enter the approval queue in a session. Stock ideas have no count limit while equity_count_limits is false (user 9 Oct 2026); the minimum score (60) and every gate still decide, and equity_per_side_per_session applies only when equity_count_limits is true. F&O ideas have no count limit while fno_count_limits is false (user 8 Oct 2026); every gate still decides, and a duplicate of an earlier alert (same underlying, option type and session) is still held back. The F&O counts apply only when fno_count_limits is true.
   unit: block
   range: counts
   risk_class: TRADING_RULE
@@ -1657,7 +1658,7 @@ settings:
   enforcement: ENFORCED
   decided_by: ARCHITECT
   how_to_change: 'Changes are checked and logged: ask your developer or assistant to make the change.'
-  note: 'Uncalibrated; the external app showed about 5 watchlists and 3-4 ideas a day. fno_count_limits false = user decision 8 Oct 2026 (no count limits for F&O; gates still decide).'
+  note: 'Uncalibrated; the external app showed about 5 watchlists and 3-4 ideas a day. fno_count_limits false = user decision 8 Oct 2026 (no count limits for F&O; gates still decide). equity_count_limits false = user decision 9 Oct 2026 (no count cap for stock ideas; min score 60 kept).'
 - id: alerts.approval_lapse
   group: alerts
   source:
@@ -1690,7 +1691,7 @@ settings:
     - INDEX_PLAN
     - WATCHLIST
   label: When unapproved items lapse
-  meaning: How long an approval-queue item stays actionable before it lapses (history kept).
+  meaning: How long an approval-queue item stays actionable before it lapses (history kept). An ACTIVATED / NEW_IDEA entry stays approvable for after_activation_minutes counted from when it was detected (reached the inbox), not from its bar time, so a late detection never shortens the window.
   unit: block
   range: see keys
   risk_class: TRADING_RULE
@@ -1698,7 +1699,7 @@ settings:
   enforcement: ENFORCED
   decided_by: ARCHITECT
   how_to_change: 'Changes are checked and logged: ask your developer or assistant to make the change.'
-  note: User decisions D1-D5, 5 Oct 2026 (T-229).
+  note: User decisions D1-D5, 5 Oct 2026 (T-229). Window counted from detection = user decision 9 Oct 2026.
 - id: alerts.position_link
   group: alerts
   source:
@@ -3771,7 +3772,7 @@ settings:
     file: mia/config/alerts.yaml
     path: queue
   default:
-    visible_max: 7
+    visible_max: 15
     fold_per_symbol_direction: true
   label: Approval queue size
   meaning: How many entry ideas the queue shows before the rest are folded; one row per symbol and direction.

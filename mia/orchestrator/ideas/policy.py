@@ -17,6 +17,13 @@ def fno_count_limits(params: dict) -> bool:
     (session cap, 15-minute window, one per sector, options per session); every gate still decides and duplicate
     options are still de-duplicated. A missing key keeps the old limits (the rollback path)."""
     return bool(params["notifications"].get("fno_count_limits", True))
+
+
+def equity_count_limits(params: dict) -> bool:
+    """User decision 9 Oct 2026 (config/ideas.yaml notifications.equity_count_limits: false): STOCK ideas have NO
+    per-side session count cap; min_equity_score and every gate still decide. A missing key keeps the old cap
+    (equity_per_side_per_session, the rollback path)."""
+    return bool(params["notifications"].get("equity_count_limits", True))
 # Lifecycle updates of a notified idea (targets, STOP_TRAILED stop moves, exits) are never budgeted on their own:
 # they reach the inbox exactly when the idea's entry did, so a user is never told a stop for a trade they were not
 # told about, and never left without the stop move for one they were.
@@ -125,6 +132,7 @@ def apply_notification_budget(ideas: list[Idea], params: dict, held_ideas: set[s
     HELD_BACKTEST) when they qualify. None / empty = exactly as before."""
     budget = params["notifications"]
     limits = fno_count_limits(params)
+    equity_limits = equity_count_limits(params)
     sessions: dict = defaultdict(list)
     for idea in ideas:
         sessions[idea.opened_session].append(idea)
@@ -134,7 +142,7 @@ def apply_notification_budget(ideas: list[Idea], params: dict, held_ideas: set[s
             if idea.kind == "OPTION":
                 key, cap, qualifies = "OPTION", (budget["options_per_session"] if limits else float("inf")), True
             else:
-                key, cap = idea.side, budget["equity_per_side_per_session"]
+                key, cap = idea.side, (budget["equity_per_side_per_session"] if equity_limits else float("inf"))
                 qualifies = (idea.score or 0) >= budget["min_equity_score"]
             if held_ideas and idea.idea_id in held_ideas:
                 idea.notify = qualifies
