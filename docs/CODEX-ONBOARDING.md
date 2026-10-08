@@ -1,3 +1,5 @@
+> **9-15 Oct 2026 (user decision): Claude is away. Codex owns the Codex tickets on docs/BOARD.md, may commit and push them to `develop` (syntax gate), and may release to `main` with `bash scripts/promote-main.sh` (full release gate + deploy; only outside 08:15-15:45 IST on trading days; never `--no-verify`). Run the affected test suites before every commit. Hotfixes in market hours: `docs/DEMO-DAY-RUNBOOK.md` + the hotfix lane in docs/PROCESS.md 5a. Claude reviews everything on 15 Oct.**
+
 # Codex onboarding — MarketMind (written 8 Oct 2026 ~22:00 IST by Claude, lead)
 
 You run on the smallest model with tight limits. Read this file, then only your ticket row in `docs/BOARD.md`.

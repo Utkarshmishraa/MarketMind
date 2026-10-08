@@ -17,6 +17,8 @@ New session? Read in this order: this file → `docs/CURRENT_STATE.md` → `docs
   - It is also pushed under its own name, because the live machine's checkout tracks that branch.
 - **Agents:** no worktrees and no branch switching unless the user asks. Parallel agents share the checkout with
   disjoint files and never `git stash`, `checkout` or `reset` another agent's work. Only the lead commits.
+  **9-15 Oct 2026 (user):** Claude is away; Codex may commit and push its own tickets to `develop` and release to
+  `main` with `bash scripts/promote-main.sh` (full gate + deploy) outside the 08:15-15:45 freeze. Claude reviews on 15 Oct.
 - **One board:** `docs/BOARD.md`, owners Claude, Codex and the user.
   - Only the lead edits it. Every commit that changes a ticket updates its row (status + commit) and runs
     `python scripts/board_summary.py` in the same commit.
