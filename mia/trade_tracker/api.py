@@ -119,6 +119,10 @@ def create_app(repo: TradeRepository | None = None) -> FastAPI:
         supervisor.spawn("deliver_events", deliver_events, max_silence=_LOOP_SILENCE["deliver_events"])
         supervisor.spawn("monitor_quotes", monitor_quotes, max_silence=_LOOP_SILENCE["monitor_quotes"])
         supervisor.spawn("personal_sync", _personal.worker, max_silence=personal_silence)
+        # 8 Oct 2026: live prices of the open positions from the Kite stream (signal engine :8005); not required for
+        # readiness (without it the REST snapshot stays the price, labelled delayed).
+        _personal.tick_beat = lambda: supervisor.beat("personal_ticks")
+        supervisor.spawn("personal_ticks", _personal.tick_worker, required=False, max_silence=_PERSONAL_SILENCE_MIN)
         try:
             yield
         finally:

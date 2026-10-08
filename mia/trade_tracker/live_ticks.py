@@ -1,0 +1,364 @@
+"""Live position prices (user, 8 Oct 2026: "position prices were not updating properly and lagging a lot").
+
+Before: the only price of an open position was `last_price` of Kite's REST `/portfolio/positions`, read every 3-10 s
+through Athena, stamped with Athena's fetch time (so `latency_seconds` read -0.2 s on every event of 8 Oct while Kite
+minute candles show targets crossed 1-47 minutes before the alert). Now:
+
+  Kite WebSocket (the signal engine's ONE connection, :8005) -> `/ticks/stream?tokens=` (SSE, loopback) -> TickFeed
+  -> PersonalTracker.on_ticks (stop / target / trail checked on the tick, coalesced) -> inbox at once -> UI
+  `/api/tracker/personal/prices` (1 s while a position is open and the tab is visible).
+
+The held contracts (NFO/BFO options and futures, carried legs included) are leased on the engine's connection; Kite
+allows 3000 instruments per connection and 3 connections per API key (https://kite.trade/docs/connect/v3/websocket/,
+read 8 Oct 2026), so no second connection and no extra REST call is made. When the stream is down or a contract has
+not ticked within the quote age limit, the REST snapshot stays the price and is labelled "delayed".
+Read-only: nothing here places, modifies or cancels an order; prices only, no account data.
+"""
+from __future__ import annotations
+
+import asyncio
+import json
+import logging
+import os
+import time
+from dataclasses import dataclass
+from datetime import datetime, timezone
+from typing import Any, Awaitable, Callable
+
+import httpx
+
+log = logging.getLogger(__name__)
+UTC = timezone.utc
+WS_SOURCE, REST_SOURCE = "KITE_WS_TICK", "KITE_REST_POSITIONS"
+
+
+def _env_float(name: str, default: float) -> float:
+    try:
+        return float(os.getenv(name, "") or default)
+    except ValueError:
+        return default
+
+
+def live_ticks_enabled() -> bool:
+    return os.getenv("PERSONAL_LIVE_TICKS", "true").strip().lower() in {"1", "true", "yes"}
+
+
+# The tick path re-checks a position at most this often (coalesced: the newest tick is always the one checked, none is
+# dropped). A load control, not a market number.
+TICK_EVAL_MIN_SECONDS = _env_float("PERSONAL_TICK_EVAL_MIN_SECONDS", 0.25)
+
+
+@dataclass(frozen=True)
+class LiveTick:
+    token: int
+    ltp: float
+    at: datetime            # Kite exchange timestamp of the tick (receive time when the packet had none)
+    recv: datetime          # when the engine received it
+    at_basis: str           # KITE_EXCHANGE_TIME | ENGINE_RECEIVE_TIME
+
+
+def _parse(value) -> datetime | None:
+    if not isinstance(value, str) or not value:
+        return None
+    try:
+        dt = datetime.fromisoformat(value)
+    except ValueError:
+        return None
+    return dt if dt.tzinfo else dt.replace(tzinfo=UTC)
+
+
+def parse_ticks(payload: dict) -> dict[int, LiveTick]:
+    out = {}
+    for key, row in (payload.get("ticks") or {}).items():
+        try:
+            token, ltp = int(key), float(row["ltp"])
+        except (KeyError, TypeError, ValueError):
+            continue
+        recv = _parse(row.get("recv_ts"))
+        exch = _parse(row.get("exchange_ts"))
+        if recv is None or ltp <= 0:
+            continue
+        out[token] = LiveTick(token, ltp, exch or recv, recv, "KITE_EXCHANGE_TIME" if exch else "ENGINE_RECEIVE_TIME")
+    return out
+
+
+class TickFeed:
+    """One SSE reader of the engine's watched ticks for a set of instrument tokens; reconnects when the set changes."""
+
+    def __init__(self, base: str, transport: httpx.AsyncBaseTransport | None = None, heartbeat_s: float = 2.0,
+                 retry_s: float = 2.0):
+        self.base, self.transport = base.rstrip("/"), transport
+        self.heartbeat_s, self.retry_s = heartbeat_s, retry_s
+        self.tokens: frozenset[int] = frozenset()
+        self.latest: dict[int, LiveTick] = {}
+        self.state: dict[str, Any] = {"stream": "idle", "ws": None, "connected": False, "since": None,
+                                      "error": None, "refused": []}
+        self._changed = asyncio.Event()
+        self._stopping = False
+
+    def set_tokens(self, tokens) -> bool:
+        new = frozenset(int(t) for t in tokens if t is not None)
+        if new == self.tokens:
+            return False
+        self.tokens = new
+        for t in [t for t in self.latest if t not in new]:
+            del self.latest[t]
+        self._changed.set()
+        return True
+
+    def connected(self) -> bool:
+        return bool(self.state.get("connected"))
+
+    def _mark(self, stream: str, ws: dict | None = None, error: str | None = None) -> None:
+        connected = stream == "open" and bool((ws or {}).get("connected"))
+        if connected != self.state.get("connected") or stream != self.state.get("stream"):
+            self.state["since"] = datetime.now(UTC).isoformat()
+        self.state.update(stream=stream, connected=connected, error=error,
+                          ws=(ws or {}).get("state") if ws is not None else self.state.get("ws"))
+
+    def apply(self, payload: dict) -> dict[int, LiveTick]:
+        """One SSE payload -> updated ticks (only the leased tokens)."""
+        self._mark("open", payload.get("ws") or {})
+        self.state["refused"] = list(payload.get("refused") or [])
+        fresh = {t: k for t, k in parse_ticks(payload).items() if t in self.tokens}
+        self.latest.update(fresh)
+        return fresh
+
+    async def _read(self, tokens: frozenset[int], on_ticks: Callable[[dict[int, LiveTick]], Awaitable[None]]) -> None:
+        url = f"{self.base}/ticks/stream"
+        params = {"tokens": ",".join(str(t) for t in sorted(tokens)), "heartbeat_s": self.heartbeat_s}
+        timeout = httpx.Timeout(connect=5.0, read=max(10.0, 4 * self.heartbeat_s), write=5.0, pool=5.0)
+        async with httpx.AsyncClient(timeout=timeout, transport=self.transport) as client:
+            async with client.stream("GET", url, params=params) as response:
+                if response.status_code != 200:
+                    raise RuntimeError(f"tick stream HTTP {response.status_code}")
+                async for line in response.aiter_lines():
+                    if not line.startswith("data:"):
+                        continue
+                    try:
+                        payload = json.loads(line[5:].strip())
+                    except ValueError:
+                        continue
+                    fresh = self.apply(payload)
+                    if fresh:
+                        await on_ticks(fresh)
+        raise RuntimeError("tick stream ended")
+
+    async def run(self, on_ticks: Callable[[dict[int, LiveTick]], Awaitable[None]]) -> None:
+        while not self._stopping:
+            tokens = self.tokens
+            self._changed.clear()
+            if not tokens:
+                self._mark("idle")
+                try:
+                    await asyncio.wait_for(self._changed.wait(), timeout=5.0)
+                except asyncio.TimeoutError:
+                    pass
+                continue
+            reader = asyncio.create_task(self._read(tokens, on_ticks))
+            changed = asyncio.create_task(self._changed.wait())
+            done, _ = await asyncio.wait({reader, changed}, return_when=asyncio.FIRST_COMPLETED)
+            for task in (reader, changed):
+                if task not in done:
+                    task.cancel()
+                    try:
+                        await task
+                    except (asyncio.CancelledError, Exception):   # noqa: BLE001 - a cancelled read is expected
+                        pass
+            if reader in done:
+                exc = reader.exception()
+                self._mark("down", error=type(exc).__name__ if exc else "ended")
+                log.warning("personal_tick_stream_down error=%s", type(exc).__name__ if exc else "ended")
+                await asyncio.sleep(self.retry_s)
+
+    def stop(self) -> None:
+        self._stopping = True
+        self._changed.set()
+
+
+class LivePriceMixin:
+    """The tick path of PersonalTracker. Every state change goes through the tracker's own lock and storage, so the
+    REST pass and the tick path never overwrite each other's position record."""
+
+    feed: TickFeed | None = None
+
+    # ── prices ──
+    def live_tick(self, token, now: datetime) -> LiveTick | None:
+        """A tick for `token` that is usable as the position's price: stream up and the tick within the quote age."""
+        feed = self.feed
+        if feed is None or token is None or not feed.connected():
+            return None
+        try:
+            tick = feed.latest.get(int(token))
+        except (TypeError, ValueError):
+            return None
+        if tick is None or abs((now - tick.at).total_seconds()) > self.cfg.quote_max_age_seconds:
+            return None
+        return tick
+
+    def _live_overlay(self, fresh: dict, now: datetime, rest_at: datetime | None) -> None:
+        """REST row -> its price source: a live tick when there is one, else the REST snapshot (labelled delayed)."""
+        tick = self.live_tick(fresh.get("instrument_token"), now)
+        if tick is not None:
+            fresh.update(ltp=tick.ltp, price_source=WS_SOURCE, price_at=tick.at.isoformat())
+        else:
+            fresh.update(price_source=REST_SOURCE, price_at=rest_at.isoformat() if rest_at else None)
+
+    def _price_time(self, pos: dict) -> tuple[datetime | None, str]:
+        if pos.get("price_source") == WS_SOURCE and pos.get("price_at"):
+            return _parse(pos["price_at"]), "KITE_TICK_TIME"
+        # The REST positions read has no quote time; this is Athena's fetch time (T-253), not the Kite tick time.
+        return self._quote_at, "ATHENA_FETCH_TIME"
+
+    @staticmethod
+    def _unrealised(pos: dict, ltp: float | None) -> float | None:
+        from trade_tracker import fills_basis
+        if pos.get("pnl_basis") != fills_basis.BASIS or pos.get("avg_price") is None or not pos.get("quantity"):
+            return None   # unknown stays unknown (no fills basis: no P&L, T-253)
+        return fills_basis.unrealised({"status": "OPEN", "side": pos.get("side"), "open_avg": pos["avg_price"],
+                                       "open_quantity": abs(pos["quantity"])}, ltp)
+
+    def _set_price(self, pos: dict, tick: LiveTick) -> None:
+        pos.update(ltp=tick.ltp, price_source=WS_SOURCE, price_at=tick.at.isoformat())
+        un = self._unrealised(pos, tick.ltp)
+        if un is not None:
+            pos["unrealised"] = pos["pnl"] = un
+            pos["leg_pnl"] = None if pos.get("realised") is None else round(pos["realised"] + un, 2)
+
+    # ── tick path ──
+    async def on_ticks(self, ticks: dict[int, LiveTick], now: datetime | None = None) -> int:
+        """Check stop / target / trail of every open position whose contract ticked. Returns positions checked."""
+        from trade_tracker.personal_trades import market_open
+        if not ticks:
+            return 0
+        now = now or datetime.now(UTC)
+        if not market_open(now, self.cfg)[0]:
+            return 0    # outside the session no price alert is raised (T-253); the price still shows via /prices
+        checked = 0
+        async with self._lock:
+            self.initialize()
+            with self.repo.connect() as conn:
+                stored = self._open_rows(conn)
+            due = [p for p in stored.values() if _int(p.get("instrument_token")) in ticks]
+            if not due:
+                return 0
+            async with self._client() as client:
+                for pos in due:
+                    tick = ticks[_int(pos["instrument_token"])]
+                    if not self._quote_ok(tick.at, now):
+                        continue
+                    self._set_price(pos, tick)
+                    await self._check(client, pos, now)
+                    checked += 1
+            if checked:
+                await self.deliver_pending()   # the alert leaves for the inbox now, not at the next REST pass
+        return checked
+
+    async def tick_worker(self) -> None:
+        """Run the feed and a coalescing evaluator; keep the leased tokens = open positions' contracts."""
+        beat = getattr(self, "tick_beat", None) or (lambda: None)
+        if not live_ticks_enabled() or not self.cfg.enabled:
+            while True:   # switched off: the REST snapshot stays the price (labelled delayed)
+                beat()
+                await asyncio.sleep(30)
+        if self.feed is None:
+            self.feed = TickFeed(self.cfg.signal_engine_base)
+        feed, dirty, wake = self.feed, {}, asyncio.Event()
+
+        async def collect(fresh: dict[int, LiveTick]) -> None:
+            dirty.update(fresh)
+            wake.set()
+
+        async def evaluate() -> None:
+            while True:
+                await wake.wait()
+                wake.clear()
+                batch = dict(dirty)
+                dirty.clear()
+                started = time.monotonic()
+                try:
+                    await self.on_ticks(batch)
+                except Exception as exc:   # noqa: BLE001 - the tick path must survive one bad pass
+                    log.warning("personal_tick_check_failed error=%s", type(exc).__name__)
+                await asyncio.sleep(max(0.0, TICK_EVAL_MIN_SECONDS - (time.monotonic() - started)))
+
+        async def follow_positions() -> None:
+            while True:
+                beat()
+                try:
+                    feed.set_tokens(await asyncio.to_thread(self.open_tokens))
+                except Exception as exc:   # noqa: BLE001
+                    log.warning("personal_tick_tokens_failed error=%s", type(exc).__name__)
+                await asyncio.sleep(1.0)
+
+        tasks = [asyncio.create_task(feed.run(collect)), asyncio.create_task(evaluate()),
+                 asyncio.create_task(follow_positions())]
+        try:
+            await asyncio.gather(*tasks)
+        finally:
+            feed.stop()
+            for t in tasks:
+                t.cancel()
+
+    def open_tokens(self) -> set[int]:
+        self.initialize()
+        with self.repo.connect() as conn:
+            stored = self._open_rows(conn)
+        return {t for t in (_int(p.get("instrument_token")) for p in stored.values()) if t is not None}
+
+    # ── read model: the 1 s UI price feed ──
+    def live_quote(self, now: datetime, base: dict) -> dict:
+        """Price-source fields added to quote_state: live (Kite stream) or delayed (REST snapshot)."""
+        feed = self.feed
+        stream = None if feed is None else {"connected": feed.connected(), "state": feed.state.get("stream"),
+                                             "ws": feed.state.get("ws"), "since": feed.state.get("since"),
+                                             "watched": len(feed.tokens), "refused": feed.state.get("refused")}
+        if base.get("state") not in ("LIVE", "STALE"):
+            return {"source": None, "stream": stream}
+        ticks = [self.live_tick(t, now) for t in (feed.tokens if feed else ())]
+        ticks = [t for t in ticks if t is not None]
+        if ticks:
+            newest = max(t.at for t in ticks)
+            return {"source": "KITE_WS", "stream": stream, "state": "LIVE", "label": "live · Kite stream",
+                    "as_of": newest.isoformat(), "age_seconds": round(max(0.0, (now - newest).total_seconds()), 1),
+                    "delayed": False}
+        why = ("live stream not running" if feed is None else "live stream down" if not feed.connected()
+               else "no live tick yet")
+        return {"source": "KITE_REST", "stream": stream, "delayed": True,
+                "label": f"delayed · Kite positions snapshot ({why})" if base.get("state") == "LIVE" else base.get("label")}
+
+    def live_prices(self, now: datetime | None = None) -> dict:
+        """Open positions' price, its source and age, P&L at that price, and the alert sequence (a new number means a
+        new alert: the desk refreshes its alert list at once). One small read; no Kite call."""
+        self.initialize()
+        now = now or datetime.now(UTC)
+        with self.repo.connect() as conn:
+            stored = self._open_rows(conn)
+            seq = conn.execute("SELECT MAX(rowid) FROM personal_events").fetchone()[0] or 0
+        items = []
+        for pos in stored.values():
+            tick = self.live_tick(pos.get("instrument_token"), now)
+            if tick is not None:
+                ltp, at, source = tick.ltp, tick.at, WS_SOURCE
+            else:
+                at = _parse(pos.get("price_at")) or self._quote_at
+                ltp, source = pos.get("ltp"), pos.get("price_source") or REST_SOURCE
+                if source == WS_SOURCE:
+                    source = "KITE_WS_TICK_LAST"   # the last tick the tracker kept; the stream has none fresher
+            un = self._unrealised(pos, ltp) if ltp is not None else None
+            items.append({"id": pos["id"], "instrument_token": pos.get("instrument_token"),
+                          "tradingsymbol": pos.get("tradingsymbol"), "exchange": pos.get("exchange"), "ltp": ltp,
+                          "price_at": at.isoformat() if at else None, "source": source,
+                          "age_seconds": round(max(0.0, (now - at).total_seconds()), 1) if at else None,
+                          "delayed": source != WS_SOURCE, "unrealised": un, "pnl": un,
+                          "leg_pnl": None if un is None or pos.get("realised") is None
+                          else round(pos["realised"] + un, 2)})
+        return {"as_of": now.isoformat(), "items": items, "alert_seq": seq, "quote": self.quote_state(now),
+                "label": "Live prices of your open positions — decision support only, no orders placed"}
+
+
+def _int(value) -> int | None:
+    try:
+        return int(value)
+    except (TypeError, ValueError):
+        return None

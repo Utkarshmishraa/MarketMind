@@ -985,7 +985,70 @@ def create_app(engine: "Engine | None", config_error: str | None = None):
             return JSONResponse(status_code=404, content={"error": "UNKNOWN_SYMBOL", "symbol": sym})
         return view
 
+    # -- price watch (8 Oct 2026, "position prices lag"): the Tracker's open-position contracts on the engine's ONE
+    # Kite WebSocket. A read leases the tokens (collector.WATCH_LEASE_S); ticks never enter spool, bars or signals.
+    # Loopback only (service.host); prices only, no account data, no Kite REST call.
+    def _tokens(raw: str | None):
+        parts = [p.strip() for p in (raw or "").split(",") if p.strip()]
+        if len(parts) > 200 or not all(p.isdigit() and len(p) <= 12 for p in parts):
+            return None
+        return sorted({int(p) for p in parts})
+
+    def _unavailable(reason: str) -> dict:
+        return {"ws": {"state": "unavailable", "connected": False, "reason": reason}, "ticks": {}}
+
+    @app.get("/ticks/latest")
+    async def ticks_latest(tokens: str = Query(default="")):
+        from fastapi.responses import JSONResponse
+        wanted = _tokens(tokens)
+        if wanted is None:
+            return JSONResponse(status_code=422, content={"error": "INVALID_TOKENS"})
+        c = getattr(engine, "collector", None) if engine is not None else None
+        if c is None:
+            return _unavailable("engine disabled" if engine is None or engine.disabled else "collector not started")
+        refused = c.want(wanted)
+        return {**c.watch_view(wanted), "refused": refused, "as_of": datetime.now(timezone.utc).isoformat()}
+
+    @app.get("/ticks/stream")
+    async def ticks_stream(tokens: str = Query(default=""), heartbeat_s: float = Query(default=5.0, ge=0.5, le=30),
+                           once: bool = Query(default=False)):
+        """Server-sent events: one `data:` line per batch of watched ticks (and a heartbeat with the socket state).
+        ``once=true`` sends the first event and ends (diagnostics, tests)."""
+        from fastapi.responses import JSONResponse, StreamingResponse
+        wanted = _tokens(tokens)
+        if wanted is None:
+            return JSONResponse(status_code=422, content={"error": "INVALID_TOKENS"})
+
+        async def events():
+            seq, sent = -1, {}
+            last_beat = 0.0
+            while True:
+                c = getattr(engine, "collector", None) if engine is not None else None
+                if c is None:
+                    yield f"data: {json.dumps(_unavailable('collector not started'))}\n\n"
+                    if once:
+                        return
+                    await asyncio.sleep(heartbeat_s)
+                    continue
+                refused = c.want(wanted)
+                seq = await c.wait_watch(seq, timeout=min(heartbeat_s, collector_lease_renew_s))
+                view = c.watch_view(wanted)
+                fresh = {k: v for k, v in view["ticks"].items() if sent.get(k) != v["recv_epoch"]}
+                beat = time.monotonic() - last_beat >= heartbeat_s
+                if fresh or beat:
+                    sent.update({k: v["recv_epoch"] for k, v in fresh.items()})
+                    last_beat = time.monotonic()
+                    yield f"data: {json.dumps({'ws': view['ws'], 'ticks': fresh, 'refused': refused, 'as_of': datetime.now(timezone.utc).isoformat()})}\n\n"
+                    if once:
+                        return
+
+        return StreamingResponse(events(), media_type="text/event-stream",
+                                 headers={"Cache-Control": "no-store", "X-Accel-Buffering": "no"})
+
     return app
+
+
+collector_lease_renew_s = 10.0     # a stream renews its lease at least this often (lease is 30 s)
 
 
 async def serve(cfg: "Config | None", config_error: str | None = None) -> None:

@@ -29,6 +29,7 @@ from fastapi import APIRouter, Body, HTTPException, Query
 
 import market_schedule
 from trade_tracker import fills_basis
+from trade_tracker.live_ticks import LivePriceMixin   # 8 Oct 2026: live position prices from the Kite stream
 
 IST = timezone(timedelta(hours=5, minutes=30))
 SOURCE = "PERSONAL"
@@ -515,7 +516,7 @@ def _parse(value: str | None) -> datetime | None:
     return datetime.fromisoformat(value.replace("Z", "+00:00")) if value else None
 
 
-class PersonalTracker:
+class PersonalTracker(LivePriceMixin):
     def __init__(self, repo, cfg: PersonalConfig | None = None, transport: httpx.AsyncBaseTransport | None = None):
         self.repo, self.cfg, self.transport = repo, cfg or PersonalConfig(), transport
         self.state: dict[str, Any] = {"last_sync_at": None, "last_sync_status": None, "last_error": None,
@@ -554,6 +555,7 @@ class PersonalTracker:
         """Insert once; an existing event_id means it was already raised (dedupe across polls and restarts)."""
         event_id = sha256(f"{pos['id']}|{type_}|{discriminator}".encode()).hexdigest()[:24]
         levels = pos.get("levels") or {}
+        quote_at, quote_basis = self._price_time(pos)   # a live tick's Kite time, else Athena's REST fetch time
         payload = {"event_id": event_id, "category": CATEGORY, "source": SOURCE, "mode": "PERSONAL",
                    "event_type": type_, "position_id": pos["id"], "tradingsymbol": pos["tradingsymbol"],
                    "exchange": pos["exchange"], "underlying": pos.get("underlying"), "kind": pos.get("kind"),
@@ -569,8 +571,9 @@ class PersonalTracker:
                    "event_timestamp": _iso(now),
                    # T-253: alert latency = quote time vs emitted time (the positions read carries one timestamp,
                    # Athena's fetch time of last_price; the Kite quote itself has none).
-                   "quote_at": _iso(self._quote_at), "emitted_at": _iso(now),
-                   "latency_seconds": round((now - self._quote_at).total_seconds(), 1) if self._quote_at else None,
+                   "quote_at": _iso(quote_at), "emitted_at": _iso(now), "quote_basis": quote_basis,
+                   "price_source": pos.get("price_source"),
+                   "latency_seconds": round((now - quote_at).total_seconds(), 1) if quote_at else None,
                    "leg_no": pos.get("leg_no"),
                    "levels": {k: levels.get(k) for k in ("stop", "targets", "underlying_invalidation", "method",
                                                          "label", "config_version")},
@@ -679,17 +682,32 @@ class PersonalTracker:
 
     # ── one poll ──
     async def sync_once(self, now: datetime | None = None, price_alerts: bool | None = None) -> dict:
+        self.initialize()
+        now = now or datetime.now(timezone.utc)
+        if self._started_at is None:
+            self._started_at = now   # T-408: the first poll of this process starts the warm-up
+        if price_alerts is None:
+            price_alerts = market_open(now, self.cfg)[0]
+        # Live prices (8 Oct 2026): the Kite positions read, the fills and the budget are fetched OUTSIDE the lock, so
+        # a stop/target check on a live tick never waits behind this REST round trip; only the state change is locked.
+        # A read that finishes after a newer one was applied is dropped (never applies an older snapshot last).
+        self._fetch_seq = seq = getattr(self, "_fetch_seq", 0) + 1
+        body = error = fills = None
+        async with self._client() as client:
+            try:
+                body = await self._fetch_positions(client)
+            except Exception as exc:  # noqa: BLE001 - handled under the lock below
+                error = exc
+            if error is None:
+                fills = await self._fetch_fills(client)
+                await self._refresh_budget(client, now)
         async with self._lock:
-            self.initialize()
-            now = now or datetime.now(timezone.utc)
-            if self._started_at is None:
-                self._started_at = now   # T-408: the first poll of this process starts the warm-up
-            if price_alerts is None:
-                price_alerts = market_open(now, self.cfg)[0]
+            if seq < getattr(self, "_applied_seq", 0):
+                return dict(self.state)
+            self._applied_seq = seq
             async with self._client() as client:
-                try:
-                    body = await self._fetch_positions(client)
-                except Exception as exc:  # fail-safe: nothing closes; only the WATCH_LOST fact below
+                if error is not None:  # fail-safe: nothing closes; only the WATCH_LOST fact below
+                    exc = error
                     self.state.update(last_sync_at=_iso(now), last_sync_status="DEGRADED", last_error=str(exc)[:300])
                     log.warning("personal_positions_unavailable error=%s", type(exc).__name__)
                     self._missing.clear()   # T-408: missing-position reads are counted afresh after a failed read
@@ -699,8 +717,6 @@ class PersonalTracker:
                     return dict(self.state)
                 self._had_ok, self._outage = True, None
                 self.state["watch_lost_suppressed"] = None
-                fills = await self._fetch_fills(client)
-                await self._refresh_budget(client, now)
                 quote_at = _parse(body.get("as_of"))
                 self._quote_at = quote_at
                 summary = await self._apply(client, body, now, price_alerts, fills, quote_at)
@@ -976,6 +992,7 @@ class PersonalTracker:
         for key, row in current.items():
             pos = stored.get(key)
             fresh = self._from_row(row)
+            self._live_overlay(fresh, now, quote_at)   # a live Kite tick, when there is one, is the price (8 Oct)
             key_legs = (legs or {}).get(key)
             leg = key_legs[-1] if key_legs and key_legs[-1]["status"] == "OPEN" else None
             if pos is None:
@@ -1544,8 +1561,9 @@ class PersonalTracker:
             state, label = "STALE", f"price older than {self.cfg.quote_max_age_seconds:g} s"
         else:
             state, label = "LIVE", "live"
-        return {"as_of": _iso(q), "age_seconds": age, "state": state, "label": label, "market": why,
+        base = {"as_of": _iso(q), "age_seconds": age, "state": state, "label": label, "market": why,
                 "max_age_seconds": self.cfg.quote_max_age_seconds}
+        return {**base, **self.live_quote(now, base)}   # 8 Oct: source KITE_WS (live) or KITE_REST (delayed)
 
     def _view(self, pos: dict, now: datetime | None = None, entries_today: float | None = None) -> dict:
         levels = pos.get("levels") or {}
@@ -1588,6 +1606,7 @@ class PersonalTracker:
                             "retired_label": "retired rule" if e["event_type"] in RETIRED_EVENT_TYPES else None}
                            for e in self.events_for(pos["id"])]}
         view["user_plan"] = pos.get("user_plan")
+        view["price_source"], view["price_at"] = pos.get("price_source"), pos.get("price_at")   # live tick vs REST
         view["first_seen"] = pos.get("first_seen")
         view["anchor_entry"] = pos.get("anchor_entry")
         # R-083: ONE verdict (HOLD / BOOK / EXIT) from the technical stop, trail and targets only; the clients
@@ -1838,6 +1857,12 @@ def personal_router(tracker: PersonalTracker) -> APIRouter:
         """``status=open`` (default, T-253: live views show open positions only) | closed | all, or
         ``open_only=true`` (= status=open). The ``day`` block is the single source of the day's numbers."""
         return await asyncio.to_thread(tracker.positions, None, "open" if open_only else status)
+
+    @router.get("/api/tracker/personal/prices")
+    async def personal_prices() -> dict[str, Any]:
+        """Open positions' live price (Kite stream) or the delayed REST snapshot, its age, P&L at that price and the
+        alert sequence. Small and cheap: the UI reads it every second while a position is open (8 Oct 2026)."""
+        return await asyncio.to_thread(tracker.live_prices)
 
     @router.get("/api/tracker/personal/day")
     async def personal_day() -> dict[str, Any]:

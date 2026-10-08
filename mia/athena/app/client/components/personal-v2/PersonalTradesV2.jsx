@@ -21,6 +21,7 @@ import {GLOSSARY, readLearn, TOUR, WHY, writeLearn} from './teaching';
 import TradeFile, {Tag} from './TradeFile';
 import PerformanceV2 from './PerformanceV2';
 import JournalView from './JournalView';
+import {hasOpenPosition, LIVE_PRICES_MS, livePriceLine, loadLivePrices, mergeLivePrices} from './live-prices';
 import styles from './PersonalTradesV2.module.css';
 
 const VIEWS = [['trades', 'Trades'], ['performance', 'Performance'], ['journal', 'Journal, import and reconcile']];
@@ -53,6 +54,7 @@ function Strip({strip, budget, phone, demo, learn, onLearn, onTour, onSync, sync
       <b className={styles.num} data-tone={e?.reached ? 'act' : undefined}>{fmtInt(strip.trades.value)}</b><small>{e ? e.sub : strip.trades.sub}</small></div>; })()}
     <span className={styles.grow} />
     <span className={styles.pill} data-tone={strip.stale ? 'act' : undefined}>{strip.lastSync ? `${strip.stale ? 'STALE · ' : ''}fills synced ${istHMS(strip.lastSync)} (${ageText(strip.age)})` : `Kite fills: ${positionsError ? UNAVAILABLE : 'not synced yet'}`}</span>
+    {strip.livePrices ? <span className={styles.pill} data-testid="live-prices" data-tone={strip.livePrices.delayed || strip.livePrices.stale ? 'act' : undefined}>{strip.livePrices.text}</span> : null}
     <span className={styles.pill} data-testid="reconcile-state" title="No reconcile endpoint exists yet (backend ticket T-391.BE2)">Reconcile: {UNAVAILABLE}</span>
     {!phone ? <button type="button" className={styles.pill} onClick={onSync} disabled={syncing}>{syncing ? 'Syncing…' : 'Sync now'}</button> : null}
     <button type="button" className={styles.pill} aria-pressed={learn} onClick={onLearn}>{learn ? '✓ ' : ''}Learn mode {learn ? 'on' : 'off'}</button>
@@ -173,6 +175,8 @@ export default function PersonalTradesV2({config}) {
   const [pollMs, setPollMs] = useState(PERSONAL_POLL_ACTIVE_MS);
   const positions = usePoll(useCallback(() => loadPositionsAll(), []), pollMs, viewer !== null);
   useEffect(() => { if (positions.data) setPollMs(personalPollMs(positions.data)); }, [positions.data]);
+  // 8 Oct: live prices (Kite stream tick, or the REST snapshot labelled delayed) every 1 s while a position is open
+  const live = usePoll(useCallback(() => loadLivePrices(backendFetch), []), LIVE_PRICES_MS, viewer !== null && hasOpenPosition(positions.data));
   const riskDay = usePoll(useCallback(() => loadRiskDay(), []), 60_000, viewer === 'pc' && plan.riskDay);
   const loadTrades = useCallback(async () => {
     if (range.from && range.to && range.from > range.to) { setTradesError('"From" must be on or before "To".'); return; }
@@ -208,13 +212,15 @@ export default function PersonalTradesV2({config}) {
   // 8 Oct (live-demo rule): a DEMO-flagged positions body is withheld in market hours (no status = withheld), labelled otherwise
   const {status: testStatus} = useTestMode();
   const demoView = demoPolicy(positions.data?.demo === true || String(positions.data?.mode || '').toUpperCase() === 'DEMO', testStatus);
-  const posData = demoView.show ? positions.data : null;
+  const merged = useMemo(() => mergeLivePrices(positions.data, live.data), [positions.data, live.data]);
+  const posData = demoView.show ? merged : null;
   // eslint-disable-next-line react-hooks/exhaustive-deps
   const lanes = useMemo(() => buildLanes({positions: posData, trades, now}), [posData, trades, today]);
   const oneR = isNum(riskDay.data?.one_r) ? Number(riskDay.data.one_r)
     : (posData?.items || []).map(p => p?.sizing?.budget).find(isNum) ?? null;
   const strip = stripFigures({day: posData?.day, riskDay: phone ? null : riskDay.data, riskDayError: riskDay.error, sync: posData?.sync,
     asOf: posData?.as_of, phone, now, staleSeconds: config?.staleSeconds});
+  strip.livePrices = demoView.show ? livePriceLine(live.data, now) : null;   // 8 Oct: live vs delayed, age counting up
   const ctx = {config, oneR, now, phone, day: posData?.day, learn, strip, onStopSaved: () => positions.reload()};
 
   // select the first row once data arrives (never steals an existing selection)

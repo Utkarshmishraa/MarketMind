@@ -27,6 +27,9 @@ log = logging.getLogger("signal_engine.collector")
 UTC = timezone.utc
 FUT_SUFFIX = "::FUT"                      # symbol of an index's volume-carrying future: "NIFTY 50::FUT"
 SESSION_INVALID = "KITE_SESSION_INVALID"
+KITE_INSTRUMENTS_PER_CONNECTION = 3000    # https://kite.trade/docs/connect/v3/websocket/ (read 8 Oct 2026)
+WATCH_MAX_ENV, WATCH_MAX_DEFAULT = "SIGNAL_ENGINE_WATCH_MAX", 50   # a load control: open positions are a handful
+WATCH_LEASE_S = 30.0                      # a watched token is dropped this long after its last reader renewed it
 _SECRET = re.compile(r"(?i)((?:access_token|api_key|enctoken|token)=)[^&\s'\"]+")
 
 
@@ -191,6 +194,9 @@ class KiteTickerAdapter:
         self._factory = ticker_factory
         self._kt = None
         self._on_state: Callable[[str, str], None] = lambda *_: None
+        # Price watch (live position prices): extra tokens on the SAME connection, re-subscribed on every connect.
+        self._extra: Set[int] = set()
+        self._connected = False
 
     def start(self, tokens, on_tick, on_state) -> None:
         self._on_state = on_state
@@ -210,11 +216,14 @@ class KiteTickerAdapter:
             on_tick(list(ticks))
 
         def on_connect(ws, _response):
-            ws.subscribe(tokens)
-            ws.set_mode(getattr(ws, "MODE_" + self._mode.upper(), self._mode), tokens)
+            every = tokens + sorted(t for t in self._extra if t not in set(tokens))
+            ws.subscribe(every)
+            ws.set_mode(getattr(ws, "MODE_" + self._mode.upper(), self._mode), every)
+            self._connected = True
             on_state("connected", "")
 
         def on_close(_ws, code, reason):
+            self._connected = False
             text = redact(reason)
             if "403" in text or "Forbidden" in text or "TokenException" in text:
                 on_state("session_invalid", f"{code} {text}")
@@ -246,7 +255,36 @@ class KiteTickerAdapter:
         else:
             kt.connect(threaded=True)
 
+    # -- price watch: add/remove tokens on the live connection (Kite: subscribe/unsubscribe at any time) ---------------
+    @staticmethod
+    def _call(fn, *args) -> None:
+        try:
+            from twisted.internet import reactor
+        except ImportError:                                  # fake ticker factories in tests
+            fn(*args)
+            return
+        if getattr(reactor, "running", False):               # the socket belongs to the reactor thread
+            reactor.callFromThread(fn, *args)
+        else:
+            fn(*args)
+
+    def subscribe(self, tokens) -> None:
+        new = [int(t) for t in tokens if int(t) not in self._extra]
+        self._extra.update(new)
+        kt = self._kt
+        if new and kt is not None and self._connected:
+            self._call(kt.subscribe, new)
+            self._call(kt.set_mode, getattr(kt, "MODE_" + self._mode.upper(), self._mode), new)
+
+    def unsubscribe(self, tokens) -> None:
+        gone = [int(t) for t in tokens if int(t) in self._extra]
+        self._extra.difference_update(gone)
+        kt = self._kt
+        if gone and kt is not None and self._connected and hasattr(kt, "unsubscribe"):
+            self._call(kt.unsubscribe, gone)
+
     def stop(self) -> None:
+        self._connected = False
         kt, self._kt = self._kt, None
         if kt is None:
             return
@@ -379,6 +417,18 @@ class Collector:
         self._stopping = False
         self._pending_state: List[Tuple[str, str]] = []
         self._last_emit: Dict[str, float] = {}
+        # Price watch (live position prices for the Tracker, 8 Oct 2026): instrument tokens leased by a local reader
+        # (token -> lease end, epoch) are added to the SAME connection; their ticks update `latest` only (never the
+        # spool, bars or signals). Kite: 3000 instruments per connection, 3 connections per API key
+        # (https://kite.trade/docs/connect/v3/websocket/, read 8 Oct 2026); the watch stays inside 3000 - universe.
+        self._watch_lease: Dict[int, float] = {}
+        self._watch_on: Set[int] = set()
+        self.watch_max = max(0, min(int(os.environ.get(WATCH_MAX_ENV) or WATCH_MAX_DEFAULT),
+                                    KITE_INSTRUMENTS_PER_CONNECTION - len(universe.subscribe_tokens())))
+        self.watch_refused = 0
+        self.latest: Dict[int, dict] = {}
+        self.watch_seq = 0
+        self._watch_event: Optional[asyncio.Event] = None
 
     # -- thread-side callbacks (ticker thread) -------------------------------------------------
     def _on_tick(self, raws: List[dict]) -> None:
@@ -482,6 +532,75 @@ class Collector:
             self._port_started = True
             self.port.start(self.universe.subscribe_tokens(), self._on_tick, self._on_state)
 
+    # -- price watch -------------------------------------------------------------------------------
+    def want(self, tokens, lease_s: float = WATCH_LEASE_S) -> List[int]:
+        """Lease `tokens` for `lease_s` seconds (renewed by every read). Returns the tokens refused by the cap."""
+        now, refused = self._clock(), []
+        for t in tokens:
+            t = int(t)
+            if t not in self._watch_lease and len(self._watch_lease) >= self.watch_max:
+                refused.append(t)
+                continue
+            self._watch_lease[t] = now + lease_s
+        if refused:
+            self.watch_refused += len(refused)
+            self._emit_limited("watch_cap", 60, refused=len(refused), cap=self.watch_max)
+        return refused
+
+    def _apply_watch(self) -> None:
+        now = self._clock()
+        for t in [t for t, end in self._watch_lease.items() if end < now]:
+            del self._watch_lease[t]
+        want = set(self._watch_lease)
+        add, drop = sorted(want - self._watch_on), sorted(self._watch_on - want)
+        if add and hasattr(self.port, "subscribe"):
+            self.port.subscribe(add)
+        if drop and hasattr(self.port, "unsubscribe"):
+            self.port.unsubscribe(drop)
+        for t in drop:
+            self.latest.pop(t, None)
+        self._watch_on = want
+
+    def watch_state(self) -> dict:
+        connected = self._state == "connected"
+        ref = self._last_tick_at
+        return {"state": self._state, "connected": connected, "reason": self._reason,
+                "last_tick_age_s": None if ref is None else round(self._clock() - ref, 3),
+                "watched": len(self._watch_on), "cap": self.watch_max, "seq": self.watch_seq}
+
+    def watch_view(self, tokens) -> dict:
+        now = self._clock()
+        out = {}
+        for t in tokens:
+            row = self.latest.get(int(t))
+            if row is not None:
+                out[str(int(t))] = {**row, "age_s": round(now - row["recv_epoch"], 3)}
+        return {"ws": self.watch_state(), "ticks": out}
+
+    async def wait_watch(self, after_seq: int, timeout: float) -> int:
+        """Wait until a watched tick arrives after `after_seq` (or `timeout`); returns the current sequence."""
+        if self.watch_seq > after_seq:
+            return self.watch_seq
+        if self._watch_event is None:
+            self._watch_event = asyncio.Event()
+        try:
+            await asyncio.wait_for(self._watch_event.wait(), timeout)
+        except asyncio.TimeoutError:
+            pass
+        return self.watch_seq
+
+    def _note_watch(self, d: dict, epoch: float) -> bool:
+        tok = d.get("instrument_token")
+        if tok not in self._watch_on:
+            return False
+        ltp = d.get("last_price")
+        if not isinstance(ltp, (int, float)) or isinstance(ltp, bool) or ltp <= 0 or ltp != ltp:
+            return True
+        ts = _utc(d.get("exchange_timestamp")) or _utc(d.get("last_trade_time"))
+        self.latest[int(tok)] = {"ltp": float(ltp), "exchange_ts": ts.isoformat() if ts else None,
+                                 "recv_ts": datetime.fromtimestamp(epoch, UTC).isoformat(), "recv_epoch": epoch}
+        return True
+
     # -- drain: spool first, then sink, then ack ---------------------------------------------------
     def _drain_once(self, sink: Callable[[Tick], None]) -> int:
         batches = []
@@ -493,18 +612,26 @@ class Collector:
                     break
             self._depth = 0
         ticks: List[Tick] = []
+        watched = False
         for epoch, raws in batches:
             recv = datetime.fromtimestamp(epoch, UTC)
             for d in raws:
+                watched = self._note_watch(d, epoch) or watched
                 sym = self._token_symbol.get(d.get("instrument_token"))
                 if sym is None:
-                    self.unknown_tokens += 1
+                    if d.get("instrument_token") not in self._watch_on:
+                        self.unknown_tokens += 1
                     continue
                 t = tick_from_kite(d, sym, recv)
                 if t is None:
                     self.bad_ticks += 1
                     continue
                 ticks.append(t)
+        if watched:
+            self.watch_seq += 1
+            ev, self._watch_event = self._watch_event, None
+            if ev is not None:
+                ev.set()
         if not ticks:
             return 0
         seq = self.spool.append_many(ticks)                      # durable BEFORE anything else sees them
@@ -522,6 +649,7 @@ class Collector:
             while not self._stopping:
                 self._apply_states()
                 self._supervise()
+                self._apply_watch()
                 self._drain_once(sink)
                 await self._sleep(self._poll)
         finally:
@@ -557,7 +685,8 @@ class Collector:
                             "gap_open": len(self._gaps.open_symbols)},
                 "queue": {"depth": self._depth, "dropped": self.dropped},
                 "gaps": len(self.gaps), "unknown_tokens": self.unknown_tokens, "bad_ticks": self.bad_ticks,
-                "ticks_in": self.ticks_in}
+                "ticks_in": self.ticks_in,
+                "watch": {"subscribed": len(self._watch_on), "cap": self.watch_max, "refused": self.watch_refused}}
 
     @property
     def gap_open_symbols(self) -> Set[str]:
