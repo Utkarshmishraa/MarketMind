@@ -1,0 +1,13 @@
+// User, 8 Oct 2026: /fno, /signals and /analysis had no page (404); they are removed and redirect to the Dashboard.
+import { describe, expect, it } from 'vitest';
+import fs from 'node:fs';
+import path from 'node:path';
+import nextConfig from '../next.config.js';
+
+describe('removed routes', () => {
+  it('have no app folder and redirect to the Dashboard (not permanent, so the choice can be undone)', async () => {
+    for (const r of ['fno', 'signals', 'analysis']) expect(fs.existsSync(path.join(__dirname, '..', 'app', r))).toBe(false);
+    const redirects = await nextConfig.redirects();
+    expect(redirects).toEqual(['/fno', '/signals', '/analysis'].map(source => ({ source, destination: '/dashboard', permanent: false })));
+  });
+});

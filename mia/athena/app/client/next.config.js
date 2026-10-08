@@ -26,6 +26,10 @@ const nextConfig = {
       { key: 'Content-Security-Policy', value: "frame-ancestors 'self'" },
     ] }];
   },
+  // User, 8 Oct: /fno, /signals and /analysis never had a page; old bookmarks land on the Dashboard.
+  async redirects() {
+    return ['/fno', '/signals', '/analysis'].map(source => ({ source, destination: '/dashboard', permanent: false }));
+  },
   async rewrites() {
     return [
       {source: '/mia-backend/athena/:path*', destination: `${ATHENA_INTERNAL_URL}/:path*`},

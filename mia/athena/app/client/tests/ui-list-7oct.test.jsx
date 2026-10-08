@@ -55,7 +55,7 @@ describe('1. one page name only', () => {
     expect(pageInPrimaryNav('/system')).toBe(false);   // under "More": the strip keeps the name
     expect(pageInPrimaryNav('/')).toBe(false);
     const html = renderToStaticMarkup(<HeaderStatus pageName={pageNameFor('/orchestrator')} inNav />);
-    expect(html).toMatch(/class="statusbar-page" data-in-nav="true"[^>]*>Orchestrator</);
+    expect(html).toMatch(/class="statusbar-page" data-in-nav="true"[^>]*>Desk</);
     expect(renderToStaticMarkup(<HeaderStatus pageName="System links" />)).not.toContain('data-in-nav');
   });
   it('globals.css hides that copy exactly where the top bar is visible (>= 1340 px)', () => {

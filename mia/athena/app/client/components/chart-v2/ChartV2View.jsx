@@ -2,7 +2,8 @@
 // render every state. The chart canvas itself is passed in as `chartSlot` by ChartV2.
 import { useState } from 'react';
 import styles from './ChartV2.module.css';
-import { RANGES, LEVEL_GROUPS, INDICATORS } from '@/lib/chart-history';
+import { RANGES, LEVEL_GROUPS } from '@/lib/chart-history';
+import { V2_INDICATORS as INDICATORS } from './catalogue';
 import { phaseLabel, phaseTone, hmText } from '@/components/dashboard-v2/schedule';
 import {
   contractLabel, fmtPrice, fmtQty, istHM, istHMS, lastCandlesRows, readoutText, timeframeButtons, timeframeLabel, TIMEFRAME_FOOTNOTE, MINE_STYLES,

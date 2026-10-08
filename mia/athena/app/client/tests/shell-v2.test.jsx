@@ -81,9 +81,9 @@ describe('shell v2 navigation: no page lost (review must-fix 4)', () => {
     expect(hrefs).toContain(AIAD_URL);
   });
 
-  it('keeps Orchestrator as the label, puts the right pages in each group, hides this-PC-only items off this PC', () => {
+  it('names the Orchestrator tab Desk (user 8 Oct), puts the right pages in each group, hides this-PC-only items off this PC', () => {
     const html = renderToStaticMarkup(<ShellV2 pathname="/dashboard" local={false}>x</ShellV2>);
-    for (const label of ['Orchestrator', 'Personal trades', 'Market insight', 'Dashboard', 'Live chart', 'News']) expect(html).toContain(`>${label}</a>`);
+    for (const label of ['Desk', 'Personal trades', 'Market insight', 'Dashboard', 'Live chart', 'News']) expect(html).toContain(`>${label}</a>`);
     expect(moreSections(true).map(s => s.label)).toEqual(['Review', 'Set-up', 'System']);
     expect(moreSections(true)[0].items.map(i => i.label)).toEqual(['Portfolio', 'Research lab']);
     const offPc = moreSections(false).flatMap(s => s.items).map(i => i.label);
@@ -93,12 +93,10 @@ describe('shell v2 navigation: no page lost (review must-fix 4)', () => {
     expect(moreSections(null).flatMap(s => s.items).some(i => i.localOnly)).toBe(false);
   });
 
-  it('names pages once, including pages outside the bar; /fno /signals /analysis keep their names', () => {
-    expect(pageNameV2('/orchestrator')).toBe('Orchestrator');
+  it('names pages once, including pages outside the bar; /fno /signals /analysis are gone (redirected)', () => {
+    expect(pageNameV2('/orchestrator')).toBe('Desk');
     expect(pageNameV2('/backtesting')).toBe('Research lab');
-    expect(pageNameV2('/fno')).toBe('F&O');
-    expect(pageNameV2('/signals')).toBe('Signals');
-    expect(pageNameV2('/analysis')).toBe('Analysis');
+    for (const gone of ['/fno', '/signals', '/analysis']) expect(pageNameV2(gone)).not.toMatch(/F&O|Signals|Analysis/);
     expect(pageNameV2('/')).toBe('Dashboard');
   });
 

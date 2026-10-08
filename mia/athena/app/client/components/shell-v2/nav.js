@@ -1,14 +1,14 @@
 // T-394.1 navigation by job (docs/designs/T-394-app-shell.md section 2, user-approved v1, with the trader/UX review's
 // must-fix 4 "no page lost"). Every route the current shell links (components/AppShell.jsx PRIMARY_GROUPS + MORE_ITEMS)
-// is linked here too; /fno, /signals and /analysis keep their routes and names (open user question 5).
-// "Orchestrator" keeps its label: the rename to "Desk" is open user question 1.
+// is linked here too. User, 8 Oct: the Orchestrator tab is named "Desk"; /fno, /signals and /analysis (no page) are
+// removed and redirect to the Dashboard (next.config.js).
 import {AIAD_URL} from '../../lib/aiad';
 
 export const BRAND = 'MarketMind';
 
 export const PRIMARY = [
   {id: 'trade', label: 'Trade', items: [
-    {href: '/orchestrator', label: 'Orchestrator', key: 'd'},
+    {href: '/orchestrator', label: 'Desk', key: 'd'},
     {href: '/personal-trades', label: 'Personal trades', key: 't'},
   ]},
   {id: 'market', label: 'Market', items: [
@@ -43,8 +43,8 @@ export const MORE = [
 
 // Pages reached outside the bar (links, redirects). Names only, so the strip can name them; routes are untouched.
 export const OTHER_PAGES = {
-  '/': 'Dashboard', '/audit': 'Audit', '/ledger-maintenance': 'Ledger maintenance', '/fno': 'F&O', '/signals': 'Signals',
-  '/analysis': 'Analysis', '/chat': 'Chat', '/kite-callback': 'Kite login',
+  '/': 'Dashboard', '/audit': 'Audit', '/ledger-maintenance': 'Ledger maintenance',
+  '/chat': 'Chat', '/kite-callback': 'Kite login',
 };
 
 // Phone bottom bar (T-394.7): Desk (the Orchestrator page) · Trades · Insight · More (a sheet with every More item).

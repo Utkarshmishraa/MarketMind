@@ -13,7 +13,7 @@ describe('top header navigation', () => {
   it('has no side rail and keeps every primary link in the header', () => {
     expect(html).not.toContain('class="sidebar"');
     expect(html).toContain('<header class="topbar"');
-    for (const label of ['Session control', 'Personal trades', 'Dashboard', 'Market insights', 'Orchestrator', 'News', 'Portfolio', 'Research lab', 'Live chart', 'Settings']) {
+    for (const label of ['Session control', 'Personal trades', 'Dashboard', 'Market insights', 'Desk', 'News', 'Portfolio', 'Research lab', 'Live chart', 'Settings']) {
       expect(html).toContain(`>${label}</a>`);
     }
     expect(html).toContain('Read-only');

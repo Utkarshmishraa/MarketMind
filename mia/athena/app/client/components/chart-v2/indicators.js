@@ -3,6 +3,9 @@
 // Bollinger 20, 2 population sd; RSI / ATR / ADX Wilder 14; session VWAP on the typical price, reset per IST date.
 // Arrays are aligned to the input candles; null = undefined (not drawn). Display only: nothing here is a signal.
 
+// Supertrend parameters: mia/config/indicators.yaml SUPERTREND (atr_period 7, multiplier 3.0), as the Orchestrator uses.
+export const SUPERTREND = { period: 7, multiplier: 3 };
+
 const IST_OFFSET = 5.5 * 3600;
 const istDate = t => new Date((t + IST_OFFSET) * 1000).toISOString().slice(0, 10);
 
@@ -106,6 +109,38 @@ export function adx(h, l, c, n = 14) {
 }
 
 /**
+ * Supertrend (ATR period n, multiplier m), the same definition as the Orchestrator's indicators.py supertrend_series
+ * (C-003): Wilder ATR; basic bands hl2 +/- m x ATR seeded at the first ATR candle; the upper band only narrows while
+ * the previous close stays at or under it, the lower band only rises while the previous close stays at or above it;
+ * the direction flips when a close crosses the previous final band; values exposed from candle 2n (ATR warmed up).
+ * Returns {value, dir} aligned to the candles (dir 1 = line under price, -1 = line over price, null = not drawn).
+ */
+export function supertrend(h, l, c, n = 7, m = 3) {
+  const len = c.length;
+  const value = c.map(() => null), dir = c.map(() => null);
+  const first = n - 1, valid = n * 2;
+  if (len <= valid) return { value, dir };
+  const a = atr(h, l, c, n);
+  if (a[first] === null) return { value, dir };
+  const fu = new Array(len).fill(0), fl = new Array(len).fill(0), d = new Array(len).fill(0);
+  const hl2 = i => (h[i] + l[i]) / 2;
+  fu[first] = hl2(first) + m * a[first];
+  fl[first] = hl2(first) - m * a[first];
+  d[first] = c[first] >= fl[first] ? 1 : -1;
+  for (let i = first + 1; i < len; i += 1) {
+    if (a[i] === null) { d[i] = d[i - 1]; fu[i] = fu[i - 1]; fl[i] = fl[i - 1]; continue; }
+    const bu = hl2(i) + m * a[i], bl = hl2(i) - m * a[i];
+    fu[i] = c[i - 1] <= fu[i - 1] ? Math.min(bu, fu[i - 1]) : bu;
+    fl[i] = c[i - 1] >= fl[i - 1] ? Math.max(bl, fl[i - 1]) : bl;
+    if (d[i - 1] === -1 && c[i] > fu[i - 1]) d[i] = 1;
+    else if (d[i - 1] === 1 && c[i] < fl[i - 1]) d[i] = -1;
+    else d[i] = d[i - 1];
+    if (i >= valid) { value[i] = d[i] === 1 ? fl[i] : fu[i]; dir[i] = d[i]; }
+  }
+  return { value, dir };
+}
+
+/**
  * Every indicator for the CLOSED candles passed in (the caller drops the forming candle first).
  * `index`: an index series has no traded volume, so VWAP and the volume average are null (T-364 / D-002).
  * `intraday`: VWAP exists only on intraday candles (it resets each IST session).
@@ -114,8 +149,10 @@ export function computeIndicators(closed, { index = false, intraday = true } = {
   const c = (closed || []).map(x => x.close), h = (closed || []).map(x => x.high), l = (closed || []).map(x => x.low);
   const v = (closed || []).map(x => Number(x.volume) || 0);
   const bb = bollinger(c, 20, 2);
+  const st = supertrend(h, l, c, SUPERTREND.period, SUPERTREND.multiplier);
   return {
     ema9: ema(c, 9), ema20: ema(c, 20), ema50: ema(c, 50), ema200: ema(c, 200),
+    supertrend: st.value, supertrend_dir: st.dir,
     bb_mid: bb.mid, bb_upper: bb.up, bb_lower: bb.lo,
     rsi14: rsi(c, 14), atr14: atr(h, l, c, 14), adx14: adx(h, l, c, 14),
     vol_sma20: index ? null : sma(v, 20),

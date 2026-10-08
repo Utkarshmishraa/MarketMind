@@ -8,16 +8,17 @@ import { istTickFormatter } from '@/lib/chartIndicators';
 import { istDateTimeLong } from '@/lib/ist-format';
 import { chartInteractionOptions, wireChartInteraction, wireTouchPan, stepCrosshairIndex } from '@/lib/chart-interaction';
 import {
-  INDICATORS, INDICATORS_DEFAULT, LEVEL_GROUPS_DEFAULT, PAGE_DAYS, mergeCandles, needsOlder, serverInterval, timeframeForRange, seriesPoints,
+  LEVEL_GROUPS_DEFAULT, PAGE_DAYS, mergeCandles, needsOlder, serverInterval, timeframeForRange, seriesPoints,
 } from '@/lib/chart-history';
 import { deriveChart } from './derive';
 import { chartAriaLabel, defaultSelection, historyQuery, inFreeze, isIntraday, railModel, readoutText, resolveView } from './model';
 import { createVisibilityPoller } from './poller';
 import { PERSONAL_POLL_ACTIVE_MS } from '@/lib/personal-trades';
 import { ChartV2View } from './ChartV2View';
+import { V2_INDICATORS as INDICATORS, V2_INDICATORS_DEFAULT as INDICATORS_DEFAULT, SUPERTREND_UP, SUPERTREND_DOWN } from './catalogue';
 
 const PANES = ['rsi14', 'atr14', 'adx14'];
-const OVERLAYS = ['ema9', 'ema20', 'ema50', 'ema200', 'vwap'];
+const OVERLAYS = ['ema9', 'ema20', 'ema50', 'ema200', 'supertrend', 'vwap'];
 const VOLUME_COLOR = '#6b7a8f';   // >= 3:1 on the plot in both themes (review: #3a4352 was 1.82:1)
 const FREEZE_FILL = 'rgba(242, 181, 68, 0.16)';
 const FROZEN_EDGE = '#f2b544';
@@ -144,7 +145,7 @@ export default function ChartV2({ config }) {
       s.volume = chart.addSeries(HistogramSeries, { priceFormat: { type: 'volume' }, priceScaleId: 'volume', lastValueVisible: false, priceLineVisible: false, color: VOLUME_COLOR }, 0);
       chart.priceScale('volume').applyOptions({ scaleMargins: { top: 0.8, bottom: 0 } });
       const line = (color, width = 1, pane = 0, extra = {}) => chart.addSeries(LineSeries, { color, lineWidth: width, priceLineVisible: false, lastValueVisible: false, crosshairMarkerVisible: false, ...extra }, pane);
-      OVERLAYS.forEach(id => { s[id] = line(INDICATORS.find(i => i.id === id).color, id === 'vwap' ? 2 : 1); });
+      OVERLAYS.forEach(id => { s[id] = line(INDICATORS.find(i => i.id === id).color, id === 'vwap' || id === 'supertrend' ? 2 : 1); });
       ['bb_upper', 'bb_mid', 'bb_lower'].forEach(k => { s[k] = line('#8f99a8', 1, 0, k === 'bb_mid' ? { lineStyle: 2 } : {}); });
       s.volavg = chart.addSeries(LineSeries, { color: '#f2b544', lineWidth: 1, priceScaleId: 'volume', priceLineVisible: false, lastValueVisible: false, crosshairMarkerVisible: false }, 0);
       PANES.forEach((id, n) => { const ind = INDICATORS.find(i => i.id === id); s[id] = line(ind.color, 1, n + 1, { title: ind.label, lastValueVisible: true }); });
@@ -251,6 +252,11 @@ export default function ChartV2({ config }) {
     const put = (id, values, show) => s[id]?.setData(show && values ? seriesPoints(dd.closed, values) : []);
     ['ema9', 'ema20', 'ema50', 'ema200'].forEach(id => put(id, ind[id], indOn[id] && other));
     put('vwap', ind.vwap, indOn.vwap && dd.rules.vwap.ok && other);
+    // Supertrend: one line coloured by side (under price = up colour, over price = down colour), never a signal.
+    s.supertrend?.setData(indOn.supertrend && other && ind.supertrend
+      ? dd.closed.flatMap((c, i) => (ind.supertrend[i] === null ? []
+        : [{ time: c.time, value: ind.supertrend[i], color: ind.supertrend_dir[i] === 1 ? SUPERTREND_UP : SUPERTREND_DOWN }]))
+      : []);
     put('bb_upper', ind.bb_upper, indOn.bb && other); put('bb_mid', ind.bb_mid, indOn.bb && other); put('bb_lower', ind.bb_lower, indOn.bb && other);
     const vol = indOn.volume && dd.rules.volume.ok;
     put('volavg', ind.vol_sma20, vol && other);

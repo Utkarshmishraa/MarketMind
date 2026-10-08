@@ -114,6 +114,13 @@ case "$cmd" in
               tmp="$(mktemp /tmp/marketmind-update.XXXXXX)"; cp "$(readlink -f "${BASH_SOURCE[0]}")" "$tmp"
               MARKETMIND_REEXEC=1 MARKETMIND_SUITE_DIR="$SUITE_DIR" exec bash "$tmp" update "$@"
             fi
+            # One update at a time (8 Oct 2026: two overlapping Update clicks restarted the services under the
+            # other run's verify, which then failed 11 checks). The lock is held until this update and its children end.
+            exec 9>/run/marketmind-update.lock
+            if ! flock -n 9; then
+              echo "Another MarketMind update is already running. Wait for it to finish (about 3-5 minutes), then check"
+              echo "Status MarketMind; run Update again only if that one failed."; exit 75
+            fi
             if [ ! -L /opt/mia ]; then
               echo "This machine still uses separate MIA/AIAD clones. Switch once (stops services ~2 min):"
               echo "  sudo bash $SUITE_DIR/scripts/migrate-to-monorepo.sh"; exit 1

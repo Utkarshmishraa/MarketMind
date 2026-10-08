@@ -1,0 +1,10 @@
+// T-398 (user 8 Oct 2026): the v2 chart keeps today's EMA set (9/20/50/200) and adds Supertrend (7,3). The shared
+// catalogue in lib/chart-history.js stays as it is for the v1 page, which has no Supertrend data.
+import { INDICATORS } from '@/lib/chart-history';
+
+const SUPERTREND_ROW = { id: 'supertrend', label: 'Supertrend 7,3', kind: 'overlay', color: '#22c55e', on: false };
+const at = INDICATORS.findIndex(i => i.id === 'vwap');
+export const V2_INDICATORS = [...INDICATORS.slice(0, at), SUPERTREND_ROW, ...INDICATORS.slice(at)];
+export const V2_INDICATORS_DEFAULT = Object.fromEntries(V2_INDICATORS.map(i => [i.id, i.on]));
+export const SUPERTREND_UP = '#22c55e';
+export const SUPERTREND_DOWN = '#ef4444';

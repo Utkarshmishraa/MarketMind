@@ -8,7 +8,8 @@ const NOT_SIGNAL = 'A line, not a signal.';
 export function whyTexts(t = {}) {
   const fs = t.freezeStart || '?', fe = t.freezeEnd || '?', fo = t.foClose || '?';
   return {
-    ema: `Exponential moving average of the closes: seeded with the simple average of the first n candles, then each close weighs 2/(n+1). Drawn on closed candles only. This page keeps today's set (EMA 9/20/50/200); which set to keep is an open question for you. ${NOT_SIGNAL}`,
+    ema: `Exponential moving average of the closes: seeded with the simple average of the first n candles, then each close weighs 2/(n+1). Drawn on closed candles only. This page uses EMA 9/20/50/200 (your choice, 8 Oct). ${NOT_SIGNAL}`,
+    supertrend: `Supertrend (ATR 7, multiplier 3, the same settings the Orchestrator uses): a band 3 average true ranges from the candle midpoint, (high + low) / 2. The band only tightens toward price and moves to the other side when a close crosses it. Green under price, red over price. Drawn on closed candles only. ${NOT_SIGNAL}`,
     vwap: `Volume-weighted average price: the typical price (high + low + close) / 3 weighted by traded volume, restarted every IST session, so it exists on intraday candles only. An index has no traded volume (Kite's index ticks carry none, T-364), so VWAP is UNAVAILABLE for NIFTY, Bank NIFTY and Fin NIFTY, also in an index option's underlying view. ${NOT_SIGNAL}`,
     bb: `Bollinger bands: the 20-candle simple average of the close, plus and minus 2 standard deviations (population) of those 20 closes. ${NOT_SIGNAL}`,
     volume: `Traded quantity per candle with its 20-candle average. Not shown for an index: an index has no trades (T-364). ${NOT_SIGNAL}`,

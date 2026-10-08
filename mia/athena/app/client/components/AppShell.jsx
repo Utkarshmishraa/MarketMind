@@ -20,7 +20,7 @@ const PRIMARY_GROUPS = [
     { href: '/personal-trades', label: 'Personal trades' },
     { href: '/dashboard', label: 'Dashboard' },
     { href: '/market-insight', label: 'Market insights' },
-    { href: '/orchestrator', label: 'Orchestrator' },
+    { href: '/orchestrator', label: 'Desk' },   // renamed from Orchestrator (user, 8 Oct)
     { href: '/news', label: 'News' },
     { href: '/portfolio', label: 'Portfolio' },
   ],
@@ -47,8 +47,8 @@ const MORE_ITEMS = [
 
 // Pages reached outside the bar (links, redirects); the status strip names the page once, so pages carry no visible title.
 const OTHER_PAGES = {
-  '/': 'Dashboard', '/audit': 'Audit', '/ledger-maintenance': 'Ledger maintenance', '/fno': 'F&O', '/signals': 'Signals',
-  '/analysis': 'Analysis', '/chat': 'Chat',
+  '/': 'Dashboard', '/audit': 'Audit', '/ledger-maintenance': 'Ledger maintenance',
+  '/chat': 'Chat',
 };
 
 /** The one page name shown in the header (layer 2). */
