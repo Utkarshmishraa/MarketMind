@@ -6,7 +6,7 @@
   is defined in one place. Nothing here changes a service; it only decides and records.
 #>
 $script:MmDefaults = @{
-  FREEZE_TZ = 'India Standard Time'; FREEZE_START = '08:30'; FREEZE_END = '15:45'; EVE_WARN_START = '20:00'
+  FREEZE_TZ = 'India Standard Time'; FREEZE_START = '08:30'; FREEZE_END = '15:45'; EVE_WARN_START = '20:00'; OUTSIDE_FREEZE_WARN = 'true'
   CALENDAR_FILE = 'mia/config/market_calendar.json'; LIVE_MACHINES_FILE = 'deploy/live-machines.txt'
   WIN_WATCHDOG_INTERVAL_MINUTES = '2'; WIN_WATCHDOG_START_WAIT_SECONDS = '150'
 }
@@ -44,7 +44,10 @@ function Get-MmFreeze([string]$Root, [datetime]$NowUtc = [DateTime]::MinValue) {
   $state = 'OPEN'; $msg = 'No freeze applies now.'
   if ($trading -and $t -ge $start -and $t -le $end) {
     $state = 'FROZEN'
-    $msg = "CHANGE FREEZE: $($conf.FREEZE_START)-$($conf.FREEZE_END) IST on a trading day (now $stamp). Deploys and repairs that restart services wait for the release window ($($conf.FREEZE_END)-$($conf.EVE_WARN_START)); a real incident needs -Force with a typed reason."
+    $msg = "CHANGE FREEZE: $($conf.FREEZE_START)-$($conf.FREEZE_END) IST on a trading day (now $stamp). Deploys and repairs that restart services wait until $($conf.FREEZE_END); a real incident needs -Force with a typed reason."
+  } elseif (@('false','0','no','off') -contains ([string]$conf.OUTSIDE_FREEZE_WARN).Trim().ToLower()) {
+    # user 8 Oct 2026: outside the freeze a release is simply allowed (no night / early-morning warning)
+    if ($trading) { $state = 'RELEASE'; $msg = "Release allowed (outside the $($conf.FREEZE_START)-$($conf.FREEZE_END) IST freeze)." }
   } elseif ($trading -and $t -lt $start) { $state = 'WARN'; $msg = "Trading day, before the open ($stamp): release now only as a rollback." }
   elseif ($t -ge $eve -and (Test-MmTradingDay $ist.Date.AddDays(1) $conf $Root)) { $state = 'WARN'; $msg = "After $($conf.EVE_WARN_START) on the evening before a trading day ($stamp): release only if the user can accept it in the next session." }
   elseif ($trading -and $t -gt $end -and $t -lt $eve) { $state = 'RELEASE'; $msg = "Release window ($($conf.FREEZE_END)-$($conf.EVE_WARN_START) IST)." }

@@ -26,6 +26,7 @@ from zoneinfo import ZoneInfo
 ROOT = Path(__file__).resolve().parents[1]
 DEFAULTS = {
     "FREEZE_TZ": "Asia/Kolkata", "FREEZE_START": "08:30", "FREEZE_END": "15:45", "EVE_WARN_START": "20:00",
+    "OUTSIDE_FREEZE_WARN": "true",
     "CALENDAR_FILE": "mia/config/market_calendar.json", "LIVE_MACHINES_FILE": "deploy/live-machines.txt",
     "DISK_WARN_GB": "20", "DISK_FAIL_GB": "10", "CLOCK_WARN_SECONDS": "10", "CLOCK_FAIL_SECONDS": "60",
     "CLOCK_REFERENCE_URL": "https://github.com", "BATCH_MAX_AGE_SESSIONS": "1",
@@ -112,11 +113,17 @@ def freeze_state(now: datetime, conf: dict[str, str] | None = None, root: Path =
     start, end, eve = hm(conf["FREEZE_START"]), hm(conf["FREEZE_END"]), hm(conf["EVE_WARN_START"])
     trading = is_trading_day(today, conf, root)
     stamp = local.strftime("%a %d %b %H:%M IST")
+    warn = str(conf.get("OUTSIDE_FREEZE_WARN", "true")).strip().lower() not in ("false", "0", "no", "off")
     if trading and start <= t <= end:
         return {"state": "FROZEN", "now": stamp, "trading_day": True,
                 "message": f"CHANGE FREEZE: {conf['FREEZE_START']}-{conf['FREEZE_END']} IST on a trading day "
-                           f"(now {stamp}). Deploys and restarts wait for the release window "
-                           f"({conf['FREEZE_END']}-{conf['EVE_WARN_START']}); a real incident needs --force with a reason."}
+                           f"(now {stamp}). Deploys and restarts wait until {conf['FREEZE_END']}; "
+                           f"a real incident needs --force with a reason."}
+    if not warn:   # user 8 Oct 2026: outside the freeze a release is simply allowed (no night / early-morning warning)
+        if trading:
+            return {"state": "RELEASE", "now": stamp, "trading_day": trading,
+                    "message": f"Release allowed (outside the {conf['FREEZE_START']}-{conf['FREEZE_END']} IST freeze)."}
+        return {"state": "OPEN", "now": stamp, "trading_day": trading, "message": "No freeze applies now."}
     if trading and t < start:
         return {"state": "WARN", "now": stamp, "trading_day": True,
                 "message": f"Trading day, before the open freeze ({stamp}): a release now cannot be accepted by the user "

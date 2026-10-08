@@ -35,7 +35,25 @@ def at(y, m, d, hh, mm):
     (at(2026, 10, 20, 11, 0), "OPEN"),        # Dussehra holiday (Tuesday)
     (at(2026, 10, 9, 21, 0), "OPEN"),         # Friday evening: Saturday is no trading day
 ])
-def test_freeze_state(when, state):
+def test_freeze_state_with_the_outside_freeze_warning(when, state):
+    """The earlier policy (OUTSIDE_FREEZE_WARN true, FREEZE_START 08:30), still supported for rollback."""
+    conf = {**mm_policy.load_conf(), "FREEZE_START": "08:30", "OUTSIDE_FREEZE_WARN": "true"}
+    assert mm_policy.freeze_state(when, conf)["state"] == state
+
+
+@pytest.mark.parametrize("when,state", [
+    (at(2026, 10, 6, 8, 15), "FROZEN"),       # user 8 Oct 2026: the freeze starts at 08:15
+    (at(2026, 10, 6, 8, 14), "RELEASE"),      # early morning: allowed, no warning
+    (at(2026, 10, 6, 7, 0), "RELEASE"),
+    (at(2026, 10, 6, 20, 30), "RELEASE"),     # night: allowed, no warning
+    (at(2026, 10, 6, 23, 59), "RELEASE"),
+    (at(2026, 10, 6, 15, 45), "FROZEN"),
+    (at(2026, 10, 10, 11, 0), "OPEN"),        # Saturday
+    (at(2026, 10, 20, 11, 0), "OPEN"),        # holiday
+])
+def test_freeze_state_repo_policy_no_night_restriction(when, state):
+    conf = mm_policy.load_conf()
+    assert conf["FREEZE_START"] == "08:15" and conf["OUTSIDE_FREEZE_WARN"] == "false"
     assert mm_policy.freeze_state(when)["state"] == state
 
 

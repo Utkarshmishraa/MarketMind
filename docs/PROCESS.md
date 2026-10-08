@@ -28,9 +28,8 @@ the freeze. If a rule here and a tool disagree, the tool is a bug: open a findin
 
 | Window (IST) on an NSE trading day | Rule |
 |---|---|
-| 08:30 - 15:45 | **Frozen.** No deploy, restart, repair or config change. `Update MarketMind`, `Repair MarketMind` and `marketmind update` **refuse**. |
-| 15:45 - 20:00 | **Release window.** The one release of the day happens here, after the evening study is published. |
-| 20:00 - 08:30 (evening before a trading day, and early morning) | Allowed with a **warning**: release only if the user can accept it in the next session. A rollback is always allowed. |
+| 08:15 - 15:45 | **Frozen.** No deploy, restart, repair or config change. `Update MarketMind`, `Repair MarketMind` and `marketmind update` **refuse**. |
+| 15:45 - 08:15 next morning | **Release allowed** (user 8 Oct 2026: no night or early-morning restriction or warning; `OUTSIDE_FREEZE_WARN=false` in `deploy/ops.conf`). |
 | Weekends, exchange holidays | Open. |
 
 - The window and the holiday calendar are configured once: `deploy/ops.conf` (`FREEZE_START`, `FREEZE_END`,
@@ -45,7 +44,7 @@ the freeze. If a rule here and a tool disagree, the tool is a bug: open a findin
   tag `known-good-<date>` only after the next session passes the morning go/no-go and ends without incident.
 - No release on the evening before a session the user cannot attend for acceptance.
 
-## 4. Morning go / no-go (08:30 - 09:00, the user, one screen)
+## 4. Morning go / no-go (08:15 - 09:00, the user, one screen)
 
 Double-click **Morning Check** (or `wsl -u root -- marketmind go-no-go`). It prints GO or NO-GO with reasons and
 changes nothing: deployed commit equals origin/main and every service runs it; services healthy **and ready**; Kite

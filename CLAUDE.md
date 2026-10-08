@@ -43,7 +43,7 @@ New session? Read in this order: this file → `docs/CURRENT_STATE.md` → `docs
 - **Gates.** Alert-quality gates fail CLOSED. Personal limits are advisory, never gates (D-006).
 - **No Kite on the dev machine.** The RTX 2060 dev machine never logs in to Kite. Kite allows one session per
   API key, so a login there would log the live machine out.
-- **Change freeze.** No changes 08:30–15:45 IST on trading days; the release window is 15:45–20:00
+- **Change freeze.** No changes 08:15–15:45 IST on trading days; releases are allowed any other time, night included (user, 8 Oct)
   (`docs/PROCESS.md`).
 - **DONE needs the user.** DONE on the board needs the user's acceptance on the live machine. Agent review alone
   means IN REVIEW (R-086).
