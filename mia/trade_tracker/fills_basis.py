@@ -253,6 +253,9 @@ def _bse_txn(kind: str | None, tradingsymbol: str | None, cfg: dict) -> float | 
     return float(bse.get("other_options_txn_pct_of_premium", 0.0))
 
 
+bse_txn_pct = _bse_txn   # public name: orchestrator daily_budget.option_txn_pct uses the same selection for planning
+
+
 def _tariff(kind: str | None, product: str | None, cfg: dict, exchange: str | None = None,
             tradingsymbol: str | None = None) -> tuple[str, dict] | None:
     """The costs.yaml block for a leg, normalised to one shape. None: segment not modelled (net stays unknown).

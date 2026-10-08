@@ -8,8 +8,9 @@ def test_development_page_reads_the_single_marketmind_board():
     from src.services.development_workspace import TRACKER
     rows = {row['id']: row for row in parse_tracker(TRACKER.read_text(encoding='utf-8'))}
     if TRACKER.name == 'BOARD.md':  # MarketMind layout: one board for MIA + AIAD
-        # T-083 moved from Codex to Claude B on 5 Oct (Codex unavailable); owners are a known set, not free text.
-        assert rows['T-083']['owner'] in {'Codex', 'Claude B', 'Claude'} and rows['T-083']['scope']
+        # the board holds live work only (done rows are archived, 9 Oct cleanup): it parses, every row has a scope, and
+        # owners are a known set, not free text
+        assert rows and all(r['scope'] for r in rows.values() if r['category'] == 'TASK')
         assert {row['owner'] for row in rows.values() if row['category'] == 'TASK'} <= {'Claude', 'Claude B', 'Codex', 'User'}
     else:
         assert rows
