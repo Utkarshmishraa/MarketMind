@@ -109,11 +109,18 @@ def _followup_head(idea: Idea, event: IdeaEvent) -> list[str]:
     flash_risk = abs(flash_entry - flash_stop)
     from_flash = abs(flash_entry - stop) / flash_entry * 100
     times = f", {abs(flash_entry - stop) / flash_risk:.1f}x the Flash plan's risk" if flash_risk else ""
-    return [f"New positional idea after the Flash idea stopped out (loss recorded {pct(d['flash_loss_pct'])}) — "
-            "Market Inteli Assist",
-            f"RULE-MATCH (unproven): new, separate {HORIZONS['SHORT_TERM']} idea. The Flash idea is closed at its stop "
-            f"{money(flash_stop)}; this is a new trade decision with its own entry, stop and target, its own checks "
-            "and your approval. If you still hold the Flash position, its plan stop has already been hit.",
+    if d.get("flash_exit") == "TIME_EXIT":   # user 9 Oct 2026: the time-limit case gets the same split
+        title = f"New positional idea after the Flash idea reached its time limit (result recorded {pct(d['flash_loss_pct'])})"
+        closed = (f"The Flash idea is closed at its time limit {money(d.get('flash_exit_price', event.price))}; this "
+                  "is a new trade decision with its own entry, stop and target, its own checks and your approval. If you still hold the Flash position, "
+                  "its plan has ended.")
+    else:
+        title = f"New positional idea after the Flash idea stopped out (loss recorded {pct(d['flash_loss_pct'])})"
+        closed = (f"The Flash idea is closed at its stop {money(flash_stop)}; this is a new trade decision with its own "
+                  "entry, stop and target, its own checks and your approval. If you still hold the Flash position, its "
+                  "plan stop has already been hit.")
+    return [f"{title} — Market Inteli Assist",
+            f"RULE-MATCH (unproven): new, separate {HORIZONS['SHORT_TERM']} idea. {closed}",
             f"Reward:risk from this entry {money(event.price)}: {reward / risk:.2f} (risk "
             f"{risk / event.price * 100:.2f}%). From the Flash entry {money(flash_entry)} this stop is "
             f"{from_flash:.2f}% away{times}."]

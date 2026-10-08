@@ -144,19 +144,40 @@ def step_equity(idea: Idea, bar: Bar, minutes: int, prev_ctx: DailyContext, para
 
 
 def positional_followup(flash: Idea, bar: Bar, minutes: int, prev_ctx: DailyContext, params: dict) -> Idea | None:
-    """A NEW Short Term idea after a Flash idea closed at its stop (config equity.positional_followup_on_flash_stop).
+    """A NEW Short Term idea after a Flash idea closed at its stop (config equity.positional_followup_on_flash_stop,
+    which covers both the stop case and the time-limit case, see ``positional_followup_at_time_limit``).
 
     Created only when the switch is on, the Flash idea's last event is STOP_HIT and the daily trend is intact at the
     new entry (``short_term_levels``, the condition the old conversion used). Its entry is the close of the bar in
     which the stop traded (the next price known after the stop, not the old stop price); its own stop and target come
     from ``short_term_levels``. The Flash idea and its recorded loss are untouched. The caller routes the new idea
     through the same gates, notification rules and approval flow as any new idea."""
+    if not flash.events or flash.events[-1].type != "STOP_HIT":
+        return None
+    return _followup(flash, bar.close, _bar_end(bar, minutes), bar.session, prev_ctx, params,
+                     f"closed at its stop {flash.events[-1].price:,.2f}")
+
+
+def positional_followup_at_time_limit(flash: Idea, ctx: DailyContext, at: datetime, params: dict) -> Idea | None:
+    """A NEW Short Term idea after a Flash idea closed at its session time limit (TIME_EXIT, reason FLASH_TIME_LIMIT).
+
+    Same switch and rules as ``positional_followup`` (user 9 Oct 2026: the time limit gets the stop-breach split). The
+    entry is the session close the Flash idea exited at; the trend check uses that session's daily context (the
+    condition the old in-place conversion used). The Flash idea and its recorded result are untouched."""
+    if not flash.events or flash.events[-1].type != "TIME_EXIT" or flash.events[-1].detail.get("reason") != "FLASH_TIME_LIMIT":
+        return None
+    return _followup(flash, ctx.close, at, ctx.session, ctx, params,
+                     f"closed at its {params['equity']['flash']['max_sessions']}-session time limit "
+                     f"{flash.events[-1].price:,.2f}")
+
+
+def _followup(flash: Idea, entry: float, entry_at: datetime, session: date, prev_ctx: DailyContext, params: dict,
+              closed_how: str) -> Idea | None:
     if not params["equity"].get("positional_followup_on_flash_stop", False):
         return None
-    if flash.horizon != "FLASH" or flash.status != "CLOSED" or not flash.events or flash.events[-1].type != "STOP_HIT":
+    if flash.horizon != "FLASH" or flash.status != "CLOSED":
         return None
-    stopped = flash.events[-1]
-    entry = bar.close
+    closed = flash.events[-1]
     levels = short_term_levels(flash.side, entry, prev_ctx, params)
     if levels is None:
         return None
@@ -167,29 +188,34 @@ def positional_followup(flash: Idea, bar: Bar, minutes: int, prev_ctx: DailyCont
     trend_level = round(prev_ctx.ll20 if buy else prev_ctx.hh20, 2)
     idea = open_idea(idea_id=stable_id("EQUITY", flash.symbol, flash.side, FOLLOWUP_FAMILY, flash.idea_id),
                      kind="EQUITY", symbol=flash.symbol, side=flash.side, family=FOLLOWUP_FAMILY,
-                     horizon="SHORT_TERM", entry=entry, entry_at=_bar_end(bar, minutes), stop=stop, targets=[target],
+                     horizon="SHORT_TERM", entry=entry, entry_at=entry_at, stop=stop, targets=[target],
                      reasons=[f"daily {'uptrend' if buy else 'downtrend'} intact: EMA20/EMA50/EMA200 stacked, price "
                               f"{'above' if buy else 'below'} EMA50 {prev_ctx.ema50:,.2f} and the 20-session swing "
                               f"{'low' if buy else 'high'} {trend_level:,.2f}",
-                              f"follows Flash idea {flash.idea_id}, closed at its stop {stopped.price:,.2f}"
-                              f" ({stopped.detail.get('return_pct', 0.0):+.2f}%)"],
-                     opened_session=bar.session, score=flash.score, follows_idea_id=flash.idea_id)
-    idea.events[0].detail.update(follows_idea_id=flash.idea_id, flash_entry=flash.entry, flash_stop=stopped.price,
-                                 flash_loss_pct=stopped.detail.get("return_pct"), trend_level=trend_level,
-                                 ema50=round(prev_ctx.ema50, 2))
+                              f"follows Flash idea {flash.idea_id}, {closed_how}"
+                              f" ({closed.detail.get('return_pct', 0.0):+.2f}%)"],
+                     opened_session=session, score=flash.score, follows_idea_id=flash.idea_id)
+    idea.events[0].detail.update(follows_idea_id=flash.idea_id, flash_entry=flash.entry, flash_stop=flash.stop,
+                                 flash_loss_pct=closed.detail.get("return_pct"), trend_level=trend_level,
+                                 ema50=round(prev_ctx.ema50, 2), flash_exit=closed.type,
+                                 flash_exit_price=closed.price)
     return idea
 
 
 def close_session_equity(idea: Idea, ctx: DailyContext, at: datetime, params: dict,
                          can_convert: bool = True) -> list[IdeaEvent]:
-    """Count held sessions; flash trades that reach their time limit convert (trend intact) or exit at the close."""
+    """Count held sessions; an idea at its time limit closes with TIME_EXIT at the session close (result recorded).
+
+    User 9 Oct 2026 (same split as the stop breach, 8 Oct): a Flash idea at its time limit closes (reason
+    FLASH_TIME_LIMIT); a positional follow-up is a separate new idea (``positional_followup_at_time_limit``). The old
+    in-place conversion runs only behind the legacy switch equity.convert_on_flash_stop (shipped false)."""
     if idea.status != "ACTIVE":
         return []
     idea.sessions_held += 1
     limit = params["equity"]["flash" if idea.horizon == "FLASH" else "short_term"]["max_sessions"]
     if idea.sessions_held < limit:
         return []
-    if idea.horizon == "FLASH" and can_convert:
+    if idea.horizon == "FLASH" and can_convert and params["equity"].get("convert_on_flash_stop", False):
         levels = short_term_levels(idea.side, ctx.close, ctx, params)
         if levels:
             leg = {"horizon": "FLASH", "entry": idea.leg_entry, "exit": ctx.close,
@@ -204,7 +230,8 @@ def close_session_equity(idea: Idea, ctx: DailyContext, at: datetime, params: di
     idea.status = "CLOSED"
     idea.realised_legs.append({"horizon": idea.horizon, "entry": idea.leg_entry, "exit": ctx.close,
                                "return_pct": idea.move_pct(ctx.close, idea.leg_entry)})
-    return [idea.emit("TIME_EXIT", at, ctx.close, return_pct=idea.move_pct(ctx.close), horizon=idea.horizon)]
+    reason = {"reason": "FLASH_TIME_LIMIT"} if idea.horizon == "FLASH" else {}
+    return [idea.emit("TIME_EXIT", at, ctx.close, return_pct=idea.move_pct(ctx.close), horizon=idea.horizon, **reason)]
 
 
 def step_option(idea: Idea, bar: Bar, minutes: int, params: dict, underlying: Bar | None = None) -> list[IdeaEvent]:

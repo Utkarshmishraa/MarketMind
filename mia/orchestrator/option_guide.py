@@ -174,13 +174,17 @@ def years_between(now: datetime, expiry: date) -> float:
     return max(0.0, (close - now.astimezone(IST)).total_seconds() / 86400.0 / DAYS_PER_YEAR)
 
 
-def round_trip_costs(buy: float, sell: float, qty: float, costs: dict) -> float | None:
+def round_trip_costs(buy: float, sell: float, qty: float, costs: dict, exchange: str | None = None,
+                     symbol: str | None = None) -> float | None:
     """Zerodha index/stock option charges for buying at ``buy`` and selling at ``sell`` (premium per unit), in rupees.
 
     Rates come from config/costs.yaml (brokerage per order, STT on the sell side, exchange, SEBI, IPFT, stamp on the
     buy side, GST on brokerage + exchange + SEBI + IPFT). A leg that is sold first uses the same arithmetic.
-    T-400 (review M3): an unreadable or incomplete costs table gives None, never 0."""
-    if not costs:
+    T-400 (review M3): an unreadable or incomplete costs table gives None, never 0. The exchange charge follows
+    daily_budget.option_txn_pct: the BSE (BFO) rate for SENSEX/BANKEX, None for an unknown exchange."""
+    from orchestrator.daily_budget import option_txn_pct
+    txn = option_txn_pct(costs, exchange, symbol)
+    if not costs or txn is None:
         return None
     try:
         buy_t, sell_t = max(buy, 0.0) * qty, max(sell, 0.0) * qty
@@ -188,7 +192,7 @@ def round_trip_costs(buy: float, sell: float, qty: float, costs: dict) -> float 
         brokerage = float(costs["brokerage"]["per_executed_order_rupees"]) * \
             float(costs["brokerage"]["orders_per_round_trip"])
         stt = float(costs["stt"]["sell_side_pct_of_premium"]) / 100.0 * sell_t
-        exchange = float(costs["exchange"]["nse_txn_pct_of_premium"]) / 100.0 * total_t
+        exchange = txn / 100.0 * total_t
         ipft = float(costs["exchange"]["ipft_rupees_per_crore"]) / 1e7 * total_t
         sebi = float(costs["sebi"]["turnover_fee_rupees_per_crore"]) / 1e7 * total_t
         stamp = float(costs["stamp_duty"]["buy_side_pct"]) / 100.0 * buy_t
@@ -320,7 +324,7 @@ def _leg_numbers(leg: dict, cfg: dict) -> dict:
 
 
 def _modelled(strike: float, side: str, leg: dict, spot: float, entry: float, stop: float, now: datetime,
-              expiry: date, exit_at: datetime, lot: float, cfg: dict) -> dict:
+              expiry: date, exit_at: datetime, lot: float, cfg: dict, symbol: str | None = None) -> dict:
     """Greeks and the rupee figures for ONE long contract at the technical stop. None when IV/quote is unusable."""
     empty = {"delta": None, "theta_day": None, "risk_per_lot_at_stop": None, "risk_delta_only": None,
              "risk_reprice": None, "exit_slippage_lot": None, "costs_lot": None, "theta_to_exit_rupees": None,
@@ -353,7 +357,7 @@ def _modelled(strike: float, side: str, leg: dict, spot: float, entry: float, st
     risk_reprice = max(0.0, ask - at_stop) * lot
     slip_floor = _num((cfg["costs"].get("slippage") or {}).get("min_rupees_per_unit_per_side"))
     slippage = None if slip_floor is None else max((leg["ask"] - leg["bid"]) / 2.0, slip_floor) * lot
-    costs = round_trip_costs(ask, max(at_stop, 0.0), lot, cfg["costs"])
+    costs = round_trip_costs(ask, max(at_stop, 0.0), lot, cfg["costs"], symbol=symbol)   # SENSEX/BANKEX: BSE rate
     base = max(risk_delta, risk_reprice)
     # T-400 (review M3): unknown costs or slippage leave the risk per lot unknown (no row can claim FITS)
     total = None if costs is None or slippage is None else base + costs + slippage
@@ -447,7 +451,7 @@ def build_guide(chain: dict, *, symbol: str, direction: str, entry: float | None
         leg = ((by_strike.get(strike) or {}).get(side)) or {}
         n = _leg_numbers(leg, cfg)
         spread_pct = (100.0 * (n["ask"] - n["bid"]) / n["mid"]) if n["two_sided"] and n["mid"] else None
-        m = _modelled(strike, side, n, spot, entry_level, stop, now, expiry, exit_at, lot, cfg)
+        m = _modelled(strike, side, n, spot, entry_level, stop, now, expiry, exit_at, lot, cfg, symbol=symbol)
         lots = _lots_fit(m["risk_per_lot_at_stop"], bud["effective"])
         flags = _flags(strike, dte_trading, m["delta"], {"spread_pct": spread_pct}, event_hits, rank, cfg)
         if lots == 0:
@@ -498,12 +502,13 @@ def build_guide(chain: dict, *, symbol: str, direction: str, entry: float | None
                             "The stop was not tightened; skipping is a valid outcome.")
     if hold_trading_days > 0:
         out["alternatives"] = _debit_spread(by_strike, side, atm, step, lot, spot, entry_level, stop, now, expiry, exit_at, bud, cfg,
-                                          dte_trading=dte_trading)
+                                          dte_trading=dte_trading, symbol=symbol)
     return out
 
 
 def _debit_spread(by_strike: dict, side: str, atm: float, step: float, lot: float, spot: float, entry: float, stop: float,
-                  now: datetime, expiry: date, exit_at: datetime, bud: dict, cfg: dict, dte_trading: int | None = None) -> list[dict]:
+                  now: datetime, expiry: date, exit_at: datetime, bud: dict, cfg: dict, dte_trading: int | None = None,
+                  symbol: str | None = None) -> list[dict]:
     """Vertical debit spread: long the ATM strike, short ``spread_width_steps`` steps further out. Multi-day only."""
     width_steps = int(cfg["plan"]["spread_width_steps"])
     short_strike = atm + width_steps * step if side == "CE" else atm - width_steps * step
@@ -526,8 +531,10 @@ def _debit_spread(by_strike: dict, side: str, atm: float, step: float, lot: floa
     value_at_stop = bs_price(stop, atm, years_exit, lv, rate, side) - bs_price(stop, short_strike, years_exit, sv, rate, side)
     risk_delta = abs(net_delta) * abs(entry - stop) * lot
     risk_reprice = max(0.0, debit - value_at_stop) * lot
-    c_long = round_trip_costs(long_leg["ask"], bs_price(stop, atm, years_exit, lv, rate, side), lot, cfg["costs"])
-    c_short = round_trip_costs(bs_price(stop, short_strike, years_exit, sv, rate, side), short_leg["bid"], lot, cfg["costs"])
+    c_long = round_trip_costs(long_leg["ask"], bs_price(stop, atm, years_exit, lv, rate, side), lot, cfg["costs"],
+                              symbol=symbol)
+    c_short = round_trip_costs(bs_price(stop, short_strike, years_exit, sv, rate, side), short_leg["bid"], lot,
+                               cfg["costs"], symbol=symbol)
     if c_long is None or c_short is None:   # T-400 (review M3): unknown costs, unknown risk
         return [{**base, "available": False, "reason": "COSTS_UNAVAILABLE"}]
     costs = c_long + c_short

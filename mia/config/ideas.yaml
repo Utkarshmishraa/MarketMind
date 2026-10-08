@@ -36,8 +36,11 @@ equity:
     max_sessions: 63
   convert_on_flash_stop: false # user 8 Oct 2026 (market expert panel Q3): a hit flash stop closes the idea and records the loss;
                                # a positional follow-up becomes a separate new idea (built 9 Oct, switch below). Was true.
-  positional_followup_on_flash_stop: false # built 9 Oct 2026 (panel Q3): after a flash STOP_HIT, if the daily trend is intact,
-                               # open a NEW Short Term idea (own id, entry at the stop bar's close, own stop/target,
+                               # Also gates the legacy in-place conversion at the flash time limit (user 9 Oct: the
+                               # time limit closes with TIME_EXIT, reason FLASH_TIME_LIMIT, result recorded).
+  positional_followup_on_flash_stop: false # built 9 Oct 2026 (panel Q3): after a flash STOP_HIT, or a flash TIME_EXIT at
+                               # its time limit (user 9 Oct), if the daily trend is intact, open a NEW Short Term idea
+                               # (own id, entry at the stop bar's close / the time-limit session close, own stop/target,
                                # follows_idea_id link, every gate and approval again). Off until the user enables it.
 
 options:                      # option cards are labelled INTRADAY: exit the same session, no overnight carry (labels only)

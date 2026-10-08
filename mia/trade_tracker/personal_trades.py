@@ -1189,6 +1189,7 @@ class PersonalTracker(LivePriceMixin):
                                             _num(pos.get("exit_value")), pos.get("exit_order_values"), costs_cfg,
                                             exchange=pos.get("exchange"), tradingsymbol=pos.get("tradingsymbol"))
         return {"status": "OPEN", "name": name, "side": pos.get("side"), "kind": pos.get("kind"),
+                "exchange": pos.get("exchange"), "tradingsymbol": pos.get("tradingsymbol"),
                 "product": pos.get("product"), "realised_gross": _num(pos.get("realised")),
                 "entry_charges": paid["entry"], "partial_exit_charges": paid["partial_exit"],
                 "avg_entry": _num(pos.get("avg_price")), "open_quantity": abs(pos.get("quantity") or 0) or None,

@@ -154,12 +154,18 @@ def build_budget(cfg: dict, capital: dict | None, capital_reason: str | None = N
 
 # -- modelled charges and slippage (option buying, costs.yaml; unrounded parts, total rounded to paise) -------------
 
-def round_trip_costs(entry: float, exit_price: float, quantity: int, costs: dict) -> float | None:
-    """Option-buying round-trip charges in rupees (brokerage, STT on sell, exchange, SEBI, stamp on buy, GST)."""
+def round_trip_costs(entry: float, exit_price: float, quantity: int, costs: dict, exchange: str | None = None,
+                     symbol: str | None = None) -> float | None:
+    """Option-buying round-trip charges in rupees (brokerage, STT on sell, exchange, SEBI, stamp on buy, GST).
+    The exchange charge follows daily_budget.option_txn_pct (BSE rate for BFO/SENSEX; unknown exchange -> None)."""
+    from orchestrator.daily_budget import option_txn_pct
+    txn = option_txn_pct(costs, exchange, symbol)
+    if txn is None:
+        return None
     try:
         buy, sell = entry * quantity, exit_price * quantity
         brokerage = costs["brokerage"]["per_executed_order_rupees"] * costs["brokerage"]["orders_per_round_trip"]
-        exch = (buy + sell) * costs["exchange"]["nse_txn_pct_of_premium"] / 100
+        exch = (buy + sell) * txn / 100
         ipft = (buy + sell) * costs["exchange"]["ipft_rupees_per_crore"] / 1e7
         sebi = (buy + sell) * costs["sebi"]["turnover_fee_rupees_per_crore"] / 1e7
         stt = sell * costs["stt"]["sell_side_pct_of_premium"] / 100
@@ -170,9 +176,10 @@ def round_trip_costs(entry: float, exit_price: float, quantity: int, costs: dict
         return None
 
 
-def buy_charges(entry: float, quantity: int, costs: dict) -> float | None:
+def buy_charges(entry: float, quantity: int, costs: dict, exchange: str | None = None,
+                symbol: str | None = None) -> float | None:
     from orchestrator.daily_budget import side_charges
-    return side_charges(entry, quantity, costs, "BUY")
+    return side_charges(entry, quantity, costs, "BUY", exchange, symbol)
 
 
 def slippage(entry: float, exit_price: float, quantity: int, costs: dict,
@@ -237,7 +244,8 @@ def idea_sizing(budget: dict, cfg: dict, *, entry: float | None, stop: float | N
                 kind: str = "OPTION", side: str = "BUY", t1_rate: float | None = None, n: int | None = None,
                 hit_rate_lb: float | None = None, costs: dict | None = None, daily: dict | None = None,
                 spread: float | None = None, rr_basis: str = "t1",
-                modelled_risk_per_lot: float | None = None) -> dict:
+                modelled_risk_per_lot: float | None = None, exchange: str | None = None,
+                symbol: str | None = None) -> dict:
     """Sizing block for one idea (design 5.1-5.5, review M3): lots that fit 1R available at the TECHNICAL stop, the
     cash and the capital cap; worst case; break-even after costs; Kelly (display only). Never moves the stop.
     ``daily`` = daily_budget.compute(...) (None: not computed -> 1R available UNAVAILABLE)."""
@@ -277,13 +285,14 @@ def idea_sizing(budget: dict, cfg: dict, *, entry: float | None, stop: float | N
     costs = costs if costs is not None else load_costs()
     all_in = None
     if kind == "OPTION":
-        c = round_trip_costs(entry, stop, lot, costs) if allow.get("include_costs", True) else 0.0
+        c = round_trip_costs(entry, stop, lot, costs, exchange, symbol) if allow.get("include_costs", True) else 0.0
         s = slippage(entry, stop, lot, costs, spread) if allow.get("include_slippage", True) else 0.0
         out["costs_per_lot"], out["slippage_per_lot"] = c, s
         out["slippage_basis"] = ("half the live spread per side" if _num(spread) is not None
                                  else "costs.yaml fallback 0.5 % per side (UNCALIBRATED)")
         if c is None:
-            unavailable["costs"] = "charges unknown (costs.yaml unreadable or incomplete)"
+            unavailable["costs"] = ("charges unknown (costs.yaml unreadable or incomplete, or no modelled rate for "
+                                    "the contract exchange)")
         if s is None:
             unavailable["slippage"] = "slippage allowance unknown (costs.yaml slippage block)"
         if c is not None and s is not None:
@@ -328,7 +337,7 @@ def idea_sizing(budget: dict, cfg: dict, *, entry: float | None, stop: float | N
     notional = entry * lot
     out["one_lot_notional"] = round(notional, 2)
     if option_buy:
-        bc = buy_charges(entry, lot, costs)
+        bc = buy_charges(entry, lot, costs, exchange, symbol)
         live = _num(budget.get("live_cash"))
         if bc is None:
             unavailable["cash"] = "buy charges unknown (costs.yaml)"
@@ -390,7 +399,7 @@ def idea_sizing(budget: dict, cfg: dict, *, entry: float | None, stop: float | N
     if kind == "OPTION" and all_in is not None and targets:
         tgt, label, note = basis_target(entry, targets, rr_basis)
         def win(t: float) -> float | None:
-            ct = round_trip_costs(entry, t, lot, costs) if allow.get("include_costs", True) else 0.0
+            ct = round_trip_costs(entry, t, lot, costs, exchange, symbol) if allow.get("include_costs", True) else 0.0
             st = slippage(entry, t, lot, costs, spread) if allow.get("include_slippage", True) else 0.0
             return None if ct is None or st is None else round(abs(t - entry) * lot - ct - st, 2)
         if label == "blended":
@@ -453,7 +462,10 @@ def item_sizing(budget: dict, cfg: dict, subject: dict, backtest: Any = None, da
         out = idea_sizing(budget, cfg, entry=_num(subject.get("entry")), stop=_num(subject.get("stop")),
                           lot_size=int(lot) if lot else None, kind=kind,
                           side=str(subject.get("side") or "BUY").upper(), t1_rate=t_rate, n=n,
-                          targets=targets, daily=daily, rr_basis=rr_basis, spread=spread)
+                          targets=targets, daily=daily, rr_basis=rr_basis, spread=spread,
+                          exchange=contract.get("exchange") if kind == "OPTION" else None,
+                          symbol=(contract.get("tradingsymbol") or contract.get("underlying")) if kind == "OPTION"
+                          else None)
     except Exception as exc:   # noqa: BLE001 - a display block must never break the inbox
         return {"label": LABEL, "enforced": False, "fit": "UNAVAILABLE", "lots_that_fit": None,
                 "notes": [f"sizing not computed ({type(exc).__name__})"], "information_only": True, "decides": DECIDES}

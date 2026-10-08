@@ -32,15 +32,46 @@ def _num(value: Any) -> float | None:
 
 
 # ── modelled charges for a not-yet-executed order (option buying tariff, costs.yaml) ────────────────────────────
-def side_charges(price: float, quantity: float, costs: dict | None, side: str) -> float | None:
+BSE_PREFIXES = ("SENSEX", "BANKEX")   # BSE-only index derivatives (SENSEX 50 included): exchange BFO
+
+
+def option_txn_pct(costs: dict | None, exchange: str | None = None, symbol: str | None = None) -> float | None:
+    """Exchange transaction charge (percent of premium) for an option order, chosen by exchange (T-295 follow-up).
+
+    BFO/BSE, or no exchange given and a SENSEX/BANKEX symbol (tradingsymbol or underlying): the costs.yaml bse_fo rate,
+    picked by the same helper as trade_tracker fills_basis. NFO/NSE, or no exchange and any other symbol: the NSE rate.
+    Any other exchange, a missing bse_fo block or a missing NSE rate: None (UNAVAILABLE, never the NSE rate)."""
+    if not costs:
+        return None
+    ex, sym = str(exchange or "").strip().upper(), str(symbol or "").strip().upper()
+    try:
+        if ex in ("BFO", "BSE") or (not ex and sym.startswith(BSE_PREFIXES)):
+            try:
+                from trade_tracker.fills_basis import bse_txn_pct
+            except ImportError:
+                return None
+            return bse_txn_pct("OPTION", sym, costs)
+        if ex in ("", "NFO", "NSE"):
+            return float(costs["exchange"]["nse_txn_pct_of_premium"])
+    except (KeyError, TypeError, ValueError):
+        return None
+    return None
+
+
+def side_charges(price: float, quantity: float, costs: dict | None, side: str, exchange: str | None = None,
+                 symbol: str | None = None) -> float | None:
     """Charges of ONE option order of ``quantity`` at ``price`` on ``side`` (BUY: stamp; SELL: STT), rupees rounded to
-    paise. None when costs.yaml is unreadable or a rate is missing (never 0)."""
+    paise. The exchange charge follows ``option_txn_pct`` (BSE rate for BFO/SENSEX). None when costs.yaml is
+    unreadable, a rate is missing or the exchange is unknown (never 0, never the NSE rate by default)."""
     if not costs or _num(price) is None or _num(quantity) is None or price < 0 or quantity <= 0:
+        return None
+    txn = option_txn_pct(costs, exchange, symbol)
+    if txn is None:
         return None
     try:
         value = price * quantity
         brokerage = float(costs["brokerage"]["per_executed_order_rupees"])
-        exch = value * float(costs["exchange"]["nse_txn_pct_of_premium"]) / 100
+        exch = value * txn / 100
         ipft = value * float(costs["exchange"]["ipft_rupees_per_crore"]) / 1e7
         sebi = value * float(costs["sebi"]["turnover_fee_rupees_per_crore"]) / 1e7
         stt = value * float(costs["stt"]["sell_side_pct_of_premium"]) / 100 if side == "SELL" else 0.0
@@ -89,7 +120,8 @@ def leg_at_stop(leg: dict, costs: dict | None) -> dict:
         out["reason"] = f"entry charges unknown on {name} (fills or costs.yaml unavailable)"
         return out
     exit_side = "SELL" if side == 1 else "BUY"
-    out["exit_charges"] = side_charges(stop, qty, costs, exit_side)
+    out["exit_charges"] = side_charges(stop, qty, costs, exit_side, leg.get("exchange"),
+                                       leg.get("tradingsymbol") or leg.get("name"))
     out["exit_slippage"] = fallback_slippage(stop, qty, costs)
     if out["exit_charges"] is None or out["exit_slippage"] is None:
         out["reason"] = f"exit charges or slippage at the stop unknown on {name} (costs.yaml)"

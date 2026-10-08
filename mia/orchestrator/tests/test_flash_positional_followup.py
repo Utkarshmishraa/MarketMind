@@ -7,7 +7,8 @@ from datetime import date, datetime, time, timedelta
 
 from orchestrator.ideas import backtest_gate, risk_gate
 from orchestrator.ideas.equity import DailyContext
-from orchestrator.ideas.lifecycle import FOLLOWUP_FAMILY, open_idea, positional_followup, step_equity
+from orchestrator.ideas.lifecycle import (FOLLOWUP_FAMILY, close_session_equity, open_idea, positional_followup,
+                                          positional_followup_at_time_limit, step_equity)
 from orchestrator.ideas.messages import render
 from orchestrator.ideas.params import load_params
 from orchestrator.ideas.policy import apply_notification_budget
@@ -185,3 +186,89 @@ def test_simulate_equity_wires_the_followup():
     assert flash_idea.events[-1].type == "STOP_HIT" and follow.follows_idea_id == flash_idea.idea_id
     assert follow.events[0].detail["evidence"]["entry"] == 325
     assert follow.status == "ACTIVE"     # 322 low in the next bar stays above its own 301.10 stop
+
+
+# User 9 Oct 2026: the flash time limit gets the same split as the stop breach -- the flash idea closes with TIME_EXIT
+# (result recorded); a positional follow-up is a separate new idea behind the same switch.
+LIMIT_AT = datetime(2026, 10, 7, 15, 35, tzinfo=IST)
+
+
+def at_limit(params, today=None):
+    idea = flash()
+    today = today or ctx(session=date(2026, 10, 7), close=345.0)
+    events = []
+    for _ in range(params["equity"]["flash"]["max_sessions"]):
+        events = close_session_equity(idea, today, LIMIT_AT, params) or events
+    return idea, events, today
+
+
+def test_time_limit_closes_flash_with_result_recorded_never_converts_by_default():
+    for params in (PARAMS, ON):   # the follow-up switch never changes the flash idea itself
+        idea, events, _ = at_limit(params)
+        assert [e.type for e in events] == ["TIME_EXIT"] and idea.status == "CLOSED" and idea.horizon == "FLASH"
+        assert events[0].detail["reason"] == "FLASH_TIME_LIMIT" and events[0].price == 345.0
+        assert events[0].detail["return_pct"] == -0.53 and idea.stop == 326.2 and idea.targets == [357.15]
+        assert idea.realised_legs == [{"horizon": "FLASH", "entry": 346.85, "exit": 345.0, "return_pct": -0.53}]
+        assert all(e.type != "CONVERTED" for e in idea.events)
+
+
+def test_time_limit_legacy_conversion_only_behind_the_legacy_switch():
+    legacy = dict(PARAMS, equity=dict(PARAMS["equity"], convert_on_flash_stop=True))
+    idea, events, _ = at_limit(legacy)
+    assert events[0].type == "CONVERTED" and events[0].detail["reason"] == "FLASH_TIME_LIMIT"
+
+
+def test_time_limit_followup_only_when_switch_on_and_trend_intact():
+    idea, _, today = at_limit(PARAMS)
+    assert positional_followup_at_time_limit(idea, today, LIMIT_AT, PARAMS) is None          # switch off (default)
+    broken = ctx(session=date(2026, 10, 7), close=345.0, **BROKEN)
+    idea, _, _ = at_limit(ON, today=broken)
+    assert positional_followup_at_time_limit(idea, broken, LIMIT_AT, ON) is None             # trend broken
+    stop_idea, _ = stopped(ON)                                                                 # wrong exit type
+    assert positional_followup_at_time_limit(stop_idea, today, LIMIT_AT, ON) is None
+    idea, _, today = at_limit(ON)
+    assert positional_followup(idea, STOP_BAR, 15, ctx(), ON) is None                         # stop path ignores it
+    follow = positional_followup_at_time_limit(idea, today, LIMIT_AT, ON)
+    assert follow.idea_id != idea.idea_id and follow.follows_idea_id == idea.idea_id
+    assert follow.horizon == "SHORT_TERM" and follow.family == FOLLOWUP_FAMILY and follow.status == "ACTIVE"
+    assert follow.entry == 345.0 and follow.entry_at == LIMIT_AT and follow.opened_session == date(2026, 10, 7)
+    assert follow.stop < follow.entry < follow.targets[0] and follow.realised_legs == []
+    d = follow.events[0].detail
+    assert d["flash_exit"] == "TIME_EXIT" and d["flash_exit_price"] == 345.0 and d["flash_stop"] == 326.2
+    text = render(follow, follow.events[0])
+    assert "after the Flash idea reached its time limit (result recorded -0.53%)" in text
+    assert "closed at its time limit ₹345" in text and "stopped out" not in text and "Updated" not in text
+
+
+def test_simulate_equity_time_limit_closes_and_wires_the_followup():
+    from orchestrator.ideas import simulate as sim
+    days = [date(2026, 9, 30) + timedelta(days=n) for n in range(PARAMS["equity"]["flash"]["max_sessions"])]
+    contexts = [ctx(session=date(2026, 9, 29))] + [ctx(session=d, close=345.0) for d in days]
+
+    class Hit:
+        entry, level, volume_pace = 346.85, None, None
+
+    class Setup:
+        side, family, reasons, score = "BUY", "PULLBACK", ("r",), 70.0
+
+    def trigger(setup, bars, params, minutes):
+        hit = Hit()
+        hit.bar = bars[0]
+        return hit
+
+    originals = (sim.find_setups, sim.find_trigger, sim.flash_levels, sim.session_close_at)
+    sim.find_setups = lambda p, params: [Setup()]
+    sim.find_trigger = trigger
+    sim.flash_levels = lambda side, entry, prev, params: (357.15, 326.2)
+    sim.session_close_at = lambda s: datetime.combine(s, time(15, 35), IST)
+    bars = [bar(1, 346, 347, 345, 346.85, day=d) for d in days]   # never touches stop or target
+    try:
+        off = sim.simulate_equity("M", [], bars, 15, days, PARAMS, contexts=contexts)
+        on = sim.simulate_equity("M", [], bars, 15, days, ON, contexts=contexts)
+    finally:
+        sim.find_setups, sim.find_trigger, sim.flash_levels, sim.session_close_at = originals
+    assert [(i.horizon, i.status) for i in off] == [("FLASH", "CLOSED")]
+    assert off[0].events[-1].type == "TIME_EXIT" and off[0].events[-1].detail["reason"] == "FLASH_TIME_LIMIT"
+    assert all(e.type != "CONVERTED" for e in off[0].events)
+    assert [(i.horizon, i.status) for i in on] == [("FLASH", "CLOSED"), ("SHORT_TERM", "ACTIVE")]
+    assert on[1].follows_idea_id == on[0].idea_id and on[1].events[0].detail["evidence"]["entry"] == 345.0

@@ -12,7 +12,7 @@ from datetime import date, datetime, time, timedelta
 from orchestrator.ideas.equity import daily_contexts, find_setups, find_trigger, flash_levels
 from orchestrator.ideas.evidence import entry_evidence
 from orchestrator.ideas.lifecycle import (Idea, close_session_equity, expiry_exit, open_idea, positional_followup,
-                                          stable_id, step_equity, step_option)
+                                          positional_followup_at_time_limit, stable_id, step_equity, step_option)
 from orchestrator.ideas.options import Contract, choose_contract, find_intraday_signal, premium_levels
 from orchestrator.ideas.series import IST, Bar
 
@@ -108,17 +108,28 @@ def simulate_equity(symbol: str, daily_bars: list[Bar], intraday_bars: list[Bar]
                 events = step_equity(idea, bar, bar_minutes, prev, params, can_convert=free)
                 if events and events[-1].type == "STOP_HIT" and free:
                     follow = positional_followup(idea, bar, bar_minutes, prev, params)
-                    if follow is not None and all(i.idea_id != follow.idea_id for i in ideas):
-                        follow.events[0].detail["evidence"] = entry_evidence(
-                            entry=follow.entry, stop=follow.stop, targets=list(follow.targets), lot_size=None,
-                            underlying_price=follow.entry)
-                        ideas.append(follow)
+                    if _add_followup(ideas, follow):
                         opened[follow.idea_id] = bars.index(bar) + 1
         if session in today_ctx:
-            for idea in ideas:
-                close_session_equity(idea, today_ctx[session], session_close_at(session), params,
-                                     can_convert=short_term_free(idea))
+            for idea in list(ideas):   # a time-limit follow-up opens at this close and is stepped from the next session
+                free = short_term_free(idea)
+                events = close_session_equity(idea, today_ctx[session], session_close_at(session), params,
+                                              can_convert=free)
+                if events and events[-1].type == "TIME_EXIT" and free:
+                    _add_followup(ideas, positional_followup_at_time_limit(
+                        idea, today_ctx[session], session_close_at(session), params))
     return ideas
+
+
+def _add_followup(ideas: list[Idea], follow: Idea | None) -> bool:
+    """Append a positional follow-up (with its entry evidence) unless it is absent or already present."""
+    if follow is None or any(i.idea_id == follow.idea_id for i in ideas):
+        return False
+    follow.events[0].detail["evidence"] = entry_evidence(entry=follow.entry, stop=follow.stop,
+                                                         targets=list(follow.targets), lot_size=None,
+                                                         underlying_price=follow.entry)
+    ideas.append(follow)
+    return True
 
 
 def contract_payload(contract: Contract) -> dict:
