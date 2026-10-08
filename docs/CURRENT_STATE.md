@@ -29,7 +29,7 @@
   page, gen_teaching.py); re-running a page script regenerates its canvas with the new base CSS.
 - **Rules from the user this session (all in memory):** knowledge comes from experts and primary sources, the
   user's feedback is information; every design gets an expert-trader review; charts only on demand except the
-  Live chart page; push gate-passing work to main as it lands (never 08:30-15:45).
+  Live chart page; push gate-passing work to main as it lands (never 08:15-15:45).
 
 ## Branch and builds
 - **Branch:** `product-review-2026-10`. `develop`, `main` and the branch are all at `5b3d17e` on GitHub, and the

@@ -53,7 +53,7 @@ py -3 scripts/board_summary.py
 1. Commit by path.
 2. `git push origin product-review-2026-10:develop`. The gate runs; pass is required.
 3. Push `product-review-2026-10:main` and `product-review-2026-10:product-review-2026-10`.
-4. The user clicks Update MarketMind on the live machine, outside 08:30–15:45 IST.
+4. The user clicks Update MarketMind on the live machine, outside 08:15–15:45 IST.
 
 Optional dev deploy: `git branch -f develop <commit>`, then `wsl -d Ubuntu-22.04 -u root -- marketmind update develop`
 (this deploys the LOCAL develop ref).

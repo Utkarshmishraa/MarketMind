@@ -1,3 +1,5 @@
+> **Superseded 8 Oct 2026 by `docs/CODEX-ONBOARDING.md`.** Codex never commits and never edits the board; only the lead does. Kept for history.
+
 # Codex handoff — small tickets (MarketMind `docs/BOARD.md`)
 
 Codex runs on its smallest model with tight limits, so each ticket here is small and self-contained.
