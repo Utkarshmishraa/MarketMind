@@ -88,13 +88,35 @@ def _new_idea(idea: Idea, event: IdeaEvent) -> list[str]:
         moved = d.get("moved_since_trigger") or 0.0
         where = (f"If you {verb.lower()}: {idea.symbol} near {money(event.price)} (close of the trigger bar; trigger "
                  f"level {money(d['trigger_level'])}, moved {moved:+,.2f} since the trigger; check the live price first)")
-    return [f"RULE-MATCH (unproven): {HORIZONS[horizon].split(' (')[0]} setup — Market Inteli Assist",
-            where,
+    head = [f"RULE-MATCH (unproven): {HORIZONS[horizon].split(' (')[0]} setup — Market Inteli Assist"]
+    if d.get("follows_idea_id"):   # user 8 Oct 2026 (panel Q3): a separate new decision, never an update of the Flash idea
+        head = _followup_head(idea, event)
+    return head + [where,
             f"⏱ Horizon: {HORIZONS[horizon]}",
             f"🎯 Target: {money(targets[0])} ({pct(idea.move_pct(targets[0]))})",
             f"🛑 Stop loss: {money(stop)} ({pct(idea.move_pct(stop))})",
             f"{'📈' if idea.side == 'BUY' else '📉'} Why: {why}",
             f"❌ Invalidation: price trades {'below' if idea.side == 'BUY' else 'above'} {money(stop)}"]
+
+
+def _followup_head(idea: Idea, event: IdeaEvent) -> list[str]:
+    """Title and risk lines of a positional follow-up (lifecycle.positional_followup): a new idea with its own entry,
+    stop and target. The risk from the Flash entry is shown for anyone still holding the earlier position."""
+    d = event.detail
+    stop, target = d["stop"], d["targets"][0]
+    risk, reward = abs(event.price - stop), abs(target - event.price)
+    flash_entry, flash_stop = d["flash_entry"], d["flash_stop"]
+    flash_risk = abs(flash_entry - flash_stop)
+    from_flash = abs(flash_entry - stop) / flash_entry * 100
+    times = f", {abs(flash_entry - stop) / flash_risk:.1f}x the Flash plan's risk" if flash_risk else ""
+    return [f"New positional idea after the Flash idea stopped out (loss recorded {pct(d['flash_loss_pct'])}) — "
+            "Market Inteli Assist",
+            f"RULE-MATCH (unproven): new, separate {HORIZONS['SHORT_TERM']} idea. The Flash idea is closed at its stop "
+            f"{money(flash_stop)}; this is a new trade decision with its own entry, stop and target, its own checks "
+            "and your approval. If you still hold the Flash position, its plan stop has already been hit.",
+            f"Reward:risk from this entry {money(event.price)}: {reward / risk:.2f} (risk "
+            f"{risk / event.price * 100:.2f}%). From the Flash entry {money(flash_entry)} this stop is "
+            f"{from_flash:.2f}% away{times}."]
 
 
 def _expiry_tag(idea: Idea) -> str:

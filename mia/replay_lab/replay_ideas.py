@@ -244,7 +244,7 @@ async def run(sessions: list[date], fetch_missing: bool = True, persist: bool = 
     if persist:
         store = IdeaStore(Path(gate["database"]), "REPLAY")
         store.initialize()
-        store.clear_replay({"BREAKOUT", "PULLBACK", "INTRADAY_BREAKOUT", "INTRADAY_BREAKDOWN"})
+        store.clear_replay({"BREAKOUT", "PULLBACK", "POSITIONAL_FOLLOWUP", "INTRADAY_BREAKOUT", "INTRADAY_BREAKDOWN"})
         created = store.save_ideas(ideas, label=gate["label"])
         report["inbox_items_created"] = len(created)
     REPORTS.mkdir(parents=True, exist_ok=True)

@@ -17,6 +17,11 @@ HORIZONS = {"FLASH": "Flash Trade (POSITIONAL 0-10 days, NOT intraday)",
 INTRADAY_EXIT_LINE = "🕒 Plan exit at the plan exit time. Carrying overnight is allowed, but the stop does not protect against an opening gap."
 # Used only when a caller's params lack the key: the conservative rule the user chose (T-053, 5 Oct 2026).
 STOP_FIRST = "stop_first"
+# user 8 Oct 2026 (market expert panel Q3, DECISION-LEDGER ~22:00): a hit flash stop closes the flash idea with its loss;
+# a positional follow-up is a SEPARATE new idea of this family (own id, entry, stop, target, gates and approval). The
+# family is deliberately not in config/strategies.yaml: the follow-on rule is untested (panel Quant), so the backtest
+# gate reports it UNMAPPED and holds it when it enforces.
+FOLLOWUP_FAMILY = "POSITIONAL_FOLLOWUP"
 TRAILING_MODES = {"off", "apply"}  # notify-only is deliberately unsupported: see config/ideas.yaml exits.trailing
 
 
@@ -64,6 +69,7 @@ class Idea:
     # why an event was kept out of the inbox (policy.py): event_id -> {"reason", "cap"}; "*" = the whole idea (notify False)
     silent_reasons: dict[str, dict] = field(default_factory=dict)
     exit_state: dict = field(default_factory=dict)  # option exit management: initial stop, peak, trailing notices
+    follows_idea_id: str | None = None  # a positional follow-up: the closed Flash idea it follows (a link, not a merge)
 
     def emit(self, type_: str, at: datetime, price: float, **detail) -> IdeaEvent:
         event = IdeaEvent(stable_id(self.idea_id, type_, len(self.events)), self.idea_id, type_, at, round(price, 2),
@@ -135,6 +141,43 @@ def step_equity(idea: Idea, bar: Bar, minutes: int, prev_ctx: DailyContext, para
     idea.status = "CLOSED"
     idea.realised_legs.append(leg)
     return [idea.emit("STOP_HIT", at, stop, return_pct=idea.move_pct(stop), horizon=idea.horizon)]
+
+
+def positional_followup(flash: Idea, bar: Bar, minutes: int, prev_ctx: DailyContext, params: dict) -> Idea | None:
+    """A NEW Short Term idea after a Flash idea closed at its stop (config equity.positional_followup_on_flash_stop).
+
+    Created only when the switch is on, the Flash idea's last event is STOP_HIT and the daily trend is intact at the
+    new entry (``short_term_levels``, the condition the old conversion used). Its entry is the close of the bar in
+    which the stop traded (the next price known after the stop, not the old stop price); its own stop and target come
+    from ``short_term_levels``. The Flash idea and its recorded loss are untouched. The caller routes the new idea
+    through the same gates, notification rules and approval flow as any new idea."""
+    if not params["equity"].get("positional_followup_on_flash_stop", False):
+        return None
+    if flash.horizon != "FLASH" or flash.status != "CLOSED" or not flash.events or flash.events[-1].type != "STOP_HIT":
+        return None
+    stopped = flash.events[-1]
+    entry = bar.close
+    levels = short_term_levels(flash.side, entry, prev_ctx, params)
+    if levels is None:
+        return None
+    target, stop = levels
+    buy = flash.side == "BUY"
+    if not (stop < entry < target if buy else target < entry < stop):
+        return None   # incoherent levels are never offered as a new idea
+    trend_level = round(prev_ctx.ll20 if buy else prev_ctx.hh20, 2)
+    idea = open_idea(idea_id=stable_id("EQUITY", flash.symbol, flash.side, FOLLOWUP_FAMILY, flash.idea_id),
+                     kind="EQUITY", symbol=flash.symbol, side=flash.side, family=FOLLOWUP_FAMILY,
+                     horizon="SHORT_TERM", entry=entry, entry_at=_bar_end(bar, minutes), stop=stop, targets=[target],
+                     reasons=[f"daily {'uptrend' if buy else 'downtrend'} intact: EMA20/EMA50/EMA200 stacked, price "
+                              f"{'above' if buy else 'below'} EMA50 {prev_ctx.ema50:,.2f} and the 20-session swing "
+                              f"{'low' if buy else 'high'} {trend_level:,.2f}",
+                              f"follows Flash idea {flash.idea_id}, closed at its stop {stopped.price:,.2f}"
+                              f" ({stopped.detail.get('return_pct', 0.0):+.2f}%)"],
+                     opened_session=bar.session, score=flash.score, follows_idea_id=flash.idea_id)
+    idea.events[0].detail.update(follows_idea_id=flash.idea_id, flash_entry=flash.entry, flash_stop=stopped.price,
+                                 flash_loss_pct=stopped.detail.get("return_pct"), trend_level=trend_level,
+                                 ema50=round(prev_ctx.ema50, 2))
+    return idea
 
 
 def close_session_equity(idea: Idea, ctx: DailyContext, at: datetime, params: dict,

@@ -11,8 +11,8 @@ from datetime import date, datetime, time, timedelta
 
 from orchestrator.ideas.equity import daily_contexts, find_setups, find_trigger, flash_levels
 from orchestrator.ideas.evidence import entry_evidence
-from orchestrator.ideas.lifecycle import (Idea, close_session_equity, expiry_exit, open_idea, stable_id,
-                                          step_equity, step_option)
+from orchestrator.ideas.lifecycle import (Idea, close_session_equity, expiry_exit, open_idea, positional_followup,
+                                          stable_id, step_equity, step_option)
 from orchestrator.ideas.options import Contract, choose_contract, find_intraday_signal, premium_levels
 from orchestrator.ideas.series import IST, Bar
 
@@ -100,11 +100,20 @@ def simulate_equity(symbol: str, daily_bars: list[Bar], intraday_bars: list[Bar]
                 idea.events[0].detail.update(trigger_level=result.level, moved_since_trigger=moved)
             ideas.append(idea)
             opened[idea.idea_id] = bars.index(result.bar) + 1
-        for idea in ideas:
+        for idea in ideas:   # a follow-up appended below is stepped from the bar after it opened
             for bar in bars[opened.get(idea.idea_id, 0):]:
                 if idea.status != "ACTIVE":
                     break
-                step_equity(idea, bar, bar_minutes, prev, params, can_convert=short_term_free(idea))
+                free = short_term_free(idea)
+                events = step_equity(idea, bar, bar_minutes, prev, params, can_convert=free)
+                if events and events[-1].type == "STOP_HIT" and free:
+                    follow = positional_followup(idea, bar, bar_minutes, prev, params)
+                    if follow is not None and all(i.idea_id != follow.idea_id for i in ideas):
+                        follow.events[0].detail["evidence"] = entry_evidence(
+                            entry=follow.entry, stop=follow.stop, targets=list(follow.targets), lot_size=None,
+                            underlying_price=follow.entry)
+                        ideas.append(follow)
+                        opened[follow.idea_id] = bars.index(bar) + 1
         if session in today_ctx:
             for idea in ideas:
                 close_session_equity(idea, today_ctx[session], session_close_at(session), params,

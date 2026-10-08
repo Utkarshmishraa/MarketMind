@@ -97,6 +97,7 @@ def review_idea(idea: dict, bars: list[Bar], bar_minutes: int) -> dict:
             "targets": targets, "initial_risk_pct": round(risk_pct, 2), "max_favourable_excursion_pct": mfe,
             "max_adverse_excursion_pct": mae, "minutes_in_trade": minutes,
             "converted": any(e["type"] == "CONVERTED" for e in idea["events"]),
+            "follows_idea_id": idea.get("follows_idea_id"),   # a positional follow-up is its own outcome (panel Q3)
             "realised_legs": idea.get("realised_legs", []), "bars_examined": len(during), "flags": flags,
             "method": "Deterministic from recorded bars and the idea's immutable events; no outcome is inferred."}
 
