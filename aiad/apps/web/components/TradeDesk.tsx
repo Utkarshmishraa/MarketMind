@@ -21,9 +21,12 @@ interface Desk {
   block_meanings: Record<string, string>;
 }
 interface Check { name: string; passed: boolean; detail?: string | null }
+/** Set when the output guard withheld every answer: plain reason, what was found, whose answer, the attempt path. */
+interface Withheld { reason: string; rule?: string; phrase?: string; provider?: string | null; attempts?: string[] }
 interface Answer {
   status: string; result?: { text?: string } | null; warnings: string[];
-  model_path: { model_id: string; location?: string; outcome: string }[];
+  model_path: { model_id: string; location?: string; outcome: string; failure_type?: string | null }[];
+  withheld?: Withheld | null;
   usage: { attempts: number; seconds: number; completion_tokens: number };
   validation: { passed: boolean; checks: Check[] }; disclaimer?: string; evidence_used?: unknown;
 }
@@ -224,13 +227,26 @@ export default function TradeDesk() {
       {answer && (
         <div className="result" aria-live="polite">
           <div className="result-head">
-            <Badge tone={answer.status === "ok" ? "ok" : "bad"}>{answer.status === "ok" ? "checked" : answer.status}</Badge>
+            <Badge tone={answer.status === "ok" ? "ok" : "bad"}>{answer.status === "ok" ? "checked" : answer.withheld ? "withheld" : answer.status}</Badge>
             {answer.model_path.filter((m) => m.outcome === "pass").slice(-1).map((m) => (
               <Badge key={m.model_id} tone="info">{m.model_id}{m.location && m.location !== "local" ? ` (${m.location})` : ""}</Badge>
             ))}
             <span className="muted small">{answer.usage.attempts} attempt(s) · {answer.usage.seconds}s</span>
           </div>
-          {answer.warnings.map((w) => <div key={w} className="notice warn small">{w}</div>)}
+          {answer.withheld ? (
+            <div className="notice bad" role="alert">
+              <p>{answer.withheld.reason}</p>
+              <p className="small">
+                Provider: {answer.withheld.provider ?? "unknown"}
+                {(answer.withheld.attempts ?? []).length > 0 && <> · attempts: {(answer.withheld.attempts ?? []).join(" → ")}</>}
+              </p>
+            </div>
+          ) : null}
+          {(answer.withheld ? answer.warnings.filter((w) => w !== answer.withheld?.reason) : answer.warnings).map((w) => (
+            answer.withheld
+              ? <div key={w} className="muted small">Technical detail: {w}</div>
+              : <div key={w} className="notice warn small">{w}</div>
+          ))}
           {answer.result?.text && <p style={{ whiteSpace: "pre-wrap" }}>{answer.result.text}</p>}
           <ul className="checks small">
             {answer.validation.checks.map((c) => (

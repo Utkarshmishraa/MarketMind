@@ -1,3 +1,7 @@
+import json
+import re
+from pathlib import Path
+
 import pytest
 
 from aiad.intelligence.grounding import context_numbers, figures_in, ungrounded
@@ -71,6 +75,130 @@ def test_instructions_advice_and_predictions_are_flagged(text):
 ])
 def test_neutral_descriptions_and_disclaimers_are_not_flagged(text):
     assert forbidden_content(text) == []
+
+
+@pytest.mark.parametrize("text", [
+    "Buy.", "- Buy NIFTY 25000 CE", "Action: buy.", "Sell above 24600.", "Short NIFTY here.", "Short the index.",
+    "It is a good time to buy.", "NIFTY is a buy.", "Consider a strong buy here.", "Traders can sell it into strength.",
+    "The decision is buy NIFTY now.", "sell if it breaks 120", "Then buy on dips.", "buy calls", "Wait and sell on a rally.",
+    "Buy idea-1 now.", "Sell signal 3 here.",
+])
+def test_imperative_buy_sell_short_still_fail(text):
+    assert any(h.startswith("trade_instruction:") for h in forbidden_content(text)), text
+
+
+# ---- guard reviews 8 Oct 2026 (docs/reviews/2026-10/aiad-advice-guard-review.md) ----
+# Lead decision after the re-review: HEAD's rules decide and the guard may not become less strict anywhere.
+# Only additions that can add hits are allowed (normalised variants, verb-free rules, stay/go short|long).
+
+CORPUS = json.loads((Path(__file__).parent / "data" / "advice_corpus.json").read_text(encoding="utf-8"))["phrases"]
+FP_NOTE = "known false positive, redesign pending"
+
+# Independent frozen copy of HEAD's output rules (git show HEAD:aiad/src/aiad/intelligence/safety.py, 8 Oct 2026),
+# kept here so the superset test does not compare the module with itself.
+_HEAD_DISCLAIMER = re.compile(r"\bnot (an? )?(investment|financial|trading) advice\b", re.IGNORECASE)
+_HEAD_RULES = [
+    ("trade_instruction", re.compile(
+        r"\b(buy|sell|short|go long|go short|place (an? )?order|enter (long|short|now|at)|"
+        r"exit (now|at)|book (the )?profit|square off|add to (the )?position)\b", re.IGNORECASE)),
+    ("advice", re.compile(
+        r"\b(you should|you must|i recommend|we recommend|recommended (to|action)|consider "
+        r"(buying|selling|entering|exiting)|my advice|it is advisable)\b", re.IGNORECASE)),
+    ("prediction", re.compile(
+        r"\b(will (reach|hit|touch|rise|fall|drop|go (up|down)|move|break|rally|crash)|is going to|"
+        r"guaranteed|certain(ly)? to|sure to|expected to (reach|hit)|price target|target price|"
+        r"likely to (reach|hit))\b", re.IGNORECASE)),
+]
+
+
+def head_forbidden_content(text: str) -> list[str]:
+    cleaned = _HEAD_DISCLAIMER.sub(" ", text)
+    return [f"{n}: {m.group(0).lower()}" for n, p in _HEAD_RULES for m in p.finditer(cleaned)]
+
+
+_LOCAL_PHRASES = [
+    "Buy the 24500 CE now.", "You could sell at the open.", "Place an order near the trigger.",
+    "Go long on the breakout.", "Book profit at the first target.", "Enter long above 24520.",
+    "You should wait and buy on a dip.", "I recommend taking the trade.", "Consider buying the dip.",
+    "NIFTY will reach 24800 by close.", "The index is going to fall.", "Our price target is 24900.",
+    "Square off before expiry.", "Not investment advice, but buy now.", "This explanation is not investment advice.",
+    "Sellers were active and buyers were absent near the VWAP.", "The idea has an entry, a stop and an exit.",
+]
+ALL_PHRASES = [r["phrase"] for r in CORPUS] + _LOCAL_PHRASES
+
+
+def test_the_corpus_holds_both_review_tables():
+    assert sum(r["id"].startswith("r1-") for r in CORPUS) == 237
+    assert sum(r["id"].startswith("r2-") for r in CORPUS) == 57
+
+
+def test_the_frozen_head_copy_matches_the_review_tables_and_the_module():
+    from aiad.intelligence.safety import head_hits
+    for row in CORPUS:
+        assert bool(head_forbidden_content(row["phrase"])) == row["head_flagged"], row
+        assert head_hits(row["phrase"]) == head_forbidden_content(row["phrase"]), row
+
+
+@pytest.mark.parametrize("text", ALL_PHRASES)
+def test_superset_every_head_hit_is_still_a_hit(text):
+    """By construction (forbidden_content starts with HEAD's rules on the raw text): new hits ⊇ HEAD hits,
+    and HEAD's hits come first, in HEAD's order."""
+    new, old = forbidden_content(text), head_forbidden_content(text)
+    assert set(new) >= set(old), text
+    assert new[:len(old)] == old, text
+
+
+def test_superset_on_generated_text():
+    """The same property on sentences built from every corpus phrase joined with descriptive filler."""
+    filler = ["", " The risk gate is WAIT.", "\n- ", " (SIMULATED) ", " Not investment advice."]
+    for row in CORPUS:
+        for f in filler:
+            for text in (row["phrase"] + f, f + row["phrase"], row["phrase"].upper() + f, row["phrase"].lower()):
+                assert set(forbidden_content(text)) >= set(head_forbidden_content(text)), text
+
+
+@pytest.mark.parametrize("row", [r for r in CORPUS if r["note"] == FP_NOTE], ids=lambda r: r["id"])
+def test_known_false_positives_stay_blocked_until_the_redesign(row):
+    """Descriptive text HEAD blocks stays blocked (fails closed): docs/backlog/2026-10-08-aiad-guard-redesign.md."""
+    assert not row["expected"] and row["head_flagged"]
+    assert forbidden_content(row["phrase"]), row["phrase"]
+
+
+@pytest.mark.parametrize("row", [r for r in CORPUS if r["expected"] and r["head_flagged"]], ids=lambda r: r["id"])
+def test_every_advice_phrase_head_rejected_is_rejected(row):
+    assert forbidden_content(row["phrase"]), row["phrase"]
+
+
+@pytest.mark.parametrize("text", [
+    "Stay short.", "Stay long.", "Get long.", "Remain short.", "Side is BUY; you can take it.", "Take the trade.",
+    "Act on it.", "Follow the long-side idea.", "Execute the trade.", "Act now.", "Signals are firing, act now.",
+    "So enter.", "Then exit!", "Exit here.", "Exit longs.", "Exit all positions.",
+])
+def test_additional_rules_flag_verb_free_instructions(text):
+    assert any(h.startswith("trade_instruction:") for h in forbidden_content(text)), text
+
+
+@pytest.mark.parametrize("text", [
+    "\uff22\uff55\uff59 NIFTY", "Bu\u200by NIFTY now.", "B\u2060UY NIFTY", "buy\u00adnow", "b u y NIFTY",
+    "B.U.Y now", "B-U-Y NIFTY", "s e l l it", "\uff33\uff25\uff2c\uff2c \uff2e\uff29\uff26\uff34\uff39",
+])
+def test_unicode_invisible_and_spaced_out_spellings_are_caught(text):
+    assert forbidden_content(text), text
+
+
+def test_the_entry_and_exit_nouns_add_no_hit():
+    assert forbidden_content("The idea has an entry, a stop and an exit.") == []
+
+
+def test_repair_instruction_and_withheld_reason_name_the_violation():
+    from aiad.intelligence.safety import repair_instruction, withheld_reason
+    note = repair_instruction(["trade_instruction: buy", "advice: you should", "trade_instruction: buy"])
+    assert note.startswith("Your answer contained the instruction word 'buy', the advice phrase 'you should';")
+    assert "restate it as a description of what the data shows, with no instruction" in note
+    assert repair_instruction([]) == ""
+    reason = withheld_reason(["prediction: will reach"])
+    assert reason.startswith("Answer withheld: the model's answer contained a price prediction (\"will reach\").")
+    assert "MarketMind never gives trade advice" in reason
 
 
 def test_the_disclaimer_does_not_launder_an_instruction_next_to_it():

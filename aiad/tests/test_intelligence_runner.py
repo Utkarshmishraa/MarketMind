@@ -148,3 +148,17 @@ def test_the_default_now_is_the_current_time(conn):
     t = ollama(capture_handler([json.dumps(GOOD)] * 3, []))
     r = run_intelligence(request(), conn, transport=t, snap=snap(12))  # real clock: the fixture is long stale
     assert r.data_quality["level"] == "STALE" and datetime.now(UTC) > NOW
+
+
+def test_a_market_explanation_with_advice_is_withheld_with_the_same_reason(conn):
+    """Review 8 Oct (should-fix 3): market/explain_decision uses the same guard and the same withheld reason."""
+    bad = deepcopy(GOOD)
+    bad["summary"] = "The software issued NO_TRADE. Don't sell."
+    r, bodies = run(conn, [bad, bad, bad, bad], providers=["local"])
+    assert r.status == "unavailable" and r.result is None
+    assert r.withheld and r.withheld["phrase"] == "sell"
+    assert r.withheld["reason"].startswith("Answer withheld: the model's answer contained a trade instruction (\"sell\").")
+    assert r.withheld["provider"] and "(local)" in r.withheld["provider"] and r.warnings[0] == r.withheld["reason"]
+    assert "the instruction word 'sell'" in bodies[1]["messages"][0]["content"]
+    assert "Return the complete corrected JSON object only." in bodies[1]["messages"][0]["content"]
+    assert "Don't sell" not in r.model_dump_json()

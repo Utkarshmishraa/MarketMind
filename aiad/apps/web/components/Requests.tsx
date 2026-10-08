@@ -165,6 +165,15 @@ export default function Requests() {
           {open.compacted && (
             <p className="notice warn small">This request is older than the detail window: its evidence and answer text were compacted; only the summary remains.</p>
           )}
+          {(() => {
+            const w = (open.result as { withheld?: { reason?: string; provider?: string | null; attempts?: string[] } } | null | undefined)?.withheld;
+            return w?.reason ? (
+              <p className="notice bad small">
+                {w.reason}{w.provider ? ` (provider: ${w.provider})` : ""}
+                {(w.attempts ?? []).length > 0 ? ` · attempts: ${(w.attempts ?? []).join(" → ")}` : ""}
+              </p>
+            ) : null;
+          })()}
           <h3>Evidence sent</h3>
           <pre className="code">{JSON.stringify(open.context, null, 2)}</pre>
           <h3>Answer</h3>

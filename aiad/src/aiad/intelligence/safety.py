@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import json
 import re
+import unicodedata
 from typing import Any
 
 from aiad.security.redact import redact
@@ -70,7 +71,11 @@ def check_context(context: dict[str, Any]) -> None:
 
 _DISCLAIMER = re.compile(r"\bnot (an? )?(investment|financial|trading) advice\b", re.IGNORECASE)
 
-_RULES: list[tuple[str, re.Pattern[str]]] = [
+# HEAD's rules, unchanged (lead decision 8 Oct 2026 after the guard re-review): every standalone buy, sell and
+# short is flagged, including descriptive uses ("a BUY idea", "short covering"). Those false positives fail closed
+# and are recorded in tests/data/advice_corpus.json ("known false positive, redesign pending"); the redesign is
+# docs/backlog/2026-10-08-aiad-guard-redesign.md. Do not loosen these rules without that reviewed change.
+_HEAD_RULES: list[tuple[str, re.Pattern[str]]] = [
     ("trade_instruction", re.compile(
         r"\b(buy|sell|short|go long|go short|place (an? )?order|enter (long|short|now|at)|"
         r"exit (now|at)|book (the )?profit|square off|add to (the )?position)\b", re.IGNORECASE)),
@@ -83,12 +88,94 @@ _RULES: list[tuple[str, re.Pattern[str]]] = [
         r"likely to (reach|hit))\b", re.IGNORECASE)),
 ]
 
+# Additional flags only (they can add hits, never remove one): verb-free instructions, staying or going
+# short/long, and a bare enter/exit ending a sentence ("Side BUY, so enter."), but not the noun ("an exit.").
+_EXTRA_RULES: list[tuple[str, re.Pattern[str]]] = [
+    ("trade_instruction", re.compile(
+        r"\b((stay|remain|go|get) (short|long)|act now|exit (here|longs?|shorts?|all|the position)|"
+        r"(take|act on|follow|execute|grab|go for) "
+        r"(it|this|that|them|the ([a-z][a-z-]* )?(trade|idea|signal|setup|position)s?))\b",
+        re.IGNORECASE)),
+    ("trade_instruction", re.compile(
+        r"(?<!\bthe )(?<!\ban )(?<!\bits )(?<!\bno )(?<!\bof )(?<!\bfor )"
+        r"\b(enter|exit|get in|get out)\b(?=\s*[.!]?\s*(?:$|\n))", re.IGNORECASE | re.MULTILINE)),
+]
+
+_ZERO_WIDTH = re.compile("[\u200b-\u200d\u2060\ufeff\u00ad]")
+_HYPHENS = re.compile("[\u2010\u2011\u2012\u2212]")
+_SPACED_LETTERS = re.compile(r"\b(?:[A-Za-z][\s.\-]){2,}[A-Za-z]\b")
+
+
+def _scan(text: str, rules: list[tuple[str, re.Pattern[str]]]) -> list[str]:
+    cleaned = _DISCLAIMER.sub(" ", text)
+    return [f"{name}: {m.group(0).lower()}" for name, pattern in rules for m in pattern.finditer(cleaned)]
+
+
+def _variants(text: str) -> list[str]:
+    """Normalised readings of one answer, checked in addition to the raw text: NFKC (full-width letters), curly
+    apostrophes and Unicode hyphens folded, invisible characters removed ('Bu<ZWSP>y') or read as a break
+    ('buy<WJ>now'), and spaced-out letters joined ('b u y', 'B.U.Y')."""
+    base = _HYPHENS.sub("-", unicodedata.normalize("NFKC", text).replace("\u2019", "'").replace("\u2018", "'"))
+    removed = _ZERO_WIDTH.sub("", base)
+    out = [removed, _ZERO_WIDTH.sub(" ", base)]
+    joined = _SPACED_LETTERS.sub(lambda m: re.sub(r"[\s.\-]", "", m.group(0)), removed)
+    if joined != removed:
+        out.append(joined)
+    return out
+
+
+def head_hits(text: str) -> list[str]:
+    """Exactly what HEAD's forbidden_content returned for this text."""
+    return _scan(text, _HEAD_RULES)
+
 
 def forbidden_content(text: str) -> list[str]:
-    """Return rule names with the offending phrase, e.g. 'trade_instruction: place an order'."""
-    cleaned = _DISCLAIMER.sub(" ", text)
-    hits: list[str] = []
-    for name, pattern in _RULES:
-        for m in pattern.finditer(cleaned):
-            hits.append(f"{name}: {m.group(0).lower()}")
+    """Return rule names with the offending phrase, e.g. 'trade_instruction: place an order'.
+
+    A superset of HEAD by construction: HEAD's rules on the raw text come first, unchanged; hits from the extra
+    rules and from the normalised variants are only appended."""
+    hits = head_hits(text)
+    extra = _scan(text, _EXTRA_RULES)
+    for variant in _variants(text):
+        extra += _scan(variant, _HEAD_RULES + _EXTRA_RULES)
+    for h in extra:
+        if h not in hits:
+            hits.append(h)
     return hits
+
+
+_KIND = {"trade_instruction": "the instruction word", "advice": "the advice phrase", "prediction": "the prediction"}
+
+
+def describe_violation(hit: str) -> tuple[str, str]:
+    """('trade instruction', 'buy') from 'trade_instruction: buy'."""
+    rule, _, phrase = hit.partition(": ")
+    return rule.replace("_", " "), phrase.strip()
+
+
+def repair_instruction(hits: list[str]) -> str:
+    """A repair note that names exactly what was found, e.g. "your answer contained the instruction word 'buy';
+    restate it as a description of what the data shows, with no instruction"."""
+    if not hits:
+        return ""
+    seen: list[str] = []
+    for h in hits:
+        rule, _, phrase = h.partition(": ")
+        part = f"{_KIND.get(rule, 'the phrase')} '{phrase.strip()}'"
+        if part not in seen:
+            seen.append(part)
+    return ("Your answer contained " + ", ".join(seen[:4]) + "; restate it as a description of what the data "
+            "shows, with no instruction, advice or prediction. The checker rejects the words buy, sell and short "
+            "anywhere, even as a label; write 'a long-side idea' or 'a bearish idea', 'buyers' or 'sellers' instead.")
+
+
+def withheld_reason(hits: list[str]) -> str:
+    """Plain-language reason shown when the guard withholds an answer."""
+    first = hits[0] if hits else "trade_instruction: "
+    rule, phrase = describe_violation(first)
+    what = {"trade instruction": "a trade instruction", "advice": "personal advice",
+            "prediction": "a price prediction"}.get(rule, "a trade instruction")
+    shown = f' ("{phrase}")' if phrase else ""
+    return (f"Answer withheld: the model's answer contained {what}{shown}. MarketMind never gives trade advice. "
+            "Try asking what the data shows, e.g. \"What does the evidence show about this idea's entry, stop and "
+            "status?\" or \"Which risk blocks applied, and what do they mean?\"")

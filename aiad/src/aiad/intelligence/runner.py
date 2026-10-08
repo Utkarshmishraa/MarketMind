@@ -27,7 +27,12 @@ from aiad.intelligence.contracts import (
     Validation,
     ValidationCheck,
 )
-from aiad.intelligence.safety import ContextRejected, check_context
+from aiad.intelligence.safety import (
+    ContextRejected,
+    check_context,
+    describe_violation,
+    withheld_reason,
+)
 from aiad.models.registry import build_registry
 from aiad.providers import cli_agents
 from aiad.providers.ollama_discovery import DEFAULT_ENDPOINT, discover
@@ -106,8 +111,15 @@ def _run_intelligence(
     before, after = _split(order)
     prompt = market.build_prompt(evidence)
 
+    guard: dict[str, Any] = {"hits": []}   # forbidden-content hits of the latest answer (any provider)
+
+    def give_up() -> IntelligenceResult:
+        _mark_withheld(base, guard["hits"])
+        return base
+
     def check_market(answer: str):
         outcome = market.validate(text.clean(answer), evidence, quality)
+        guard["hits"] = text.violations(outcome.checks)
         return (outcome.output if not outcome.errors else None), outcome.checks, outcome.errors
 
     def finish_market(output: dict, checks) -> IntelligenceResult:
@@ -125,7 +137,7 @@ def _run_intelligence(
         return finish_market(*won)
     if "local" not in order:
         base.warnings.append("analysis unavailable: no configured provider answered")
-        return base
+        return give_up()
 
     snap = snap or snapshot()
     models = build_registry(discover(endpoint, transport=transport))
@@ -138,7 +150,7 @@ def _run_intelligence(
     if decision.action != "run_local" or decision.model_id is None:
         base.warnings.append("local analysis unavailable: " + decision.reason)
         won = _cloud_chain(base, after, prompt + "\n\nReturn the JSON object only.", check_market)
-        return finish_market(*won) if won else base
+        return finish_market(*won) if won else give_up()
 
     think_ok = False
     if think_attempts > 0:
@@ -148,9 +160,10 @@ def _run_intelligence(
 
     last: dict[str, market.Outcome] = {}
 
-    def validate(text: str) -> list[str]:
-        outcome = market.validate(text, evidence, quality)
+    def validate(answer: str) -> list[str]:
+        outcome = market.validate(answer, evidence, quality)
         last["outcome"] = outcome
+        guard["hits"] = text.violations(outcome.checks)
         return outcome.errors
 
     def options(n: int) -> dict[str, Any]:
@@ -162,7 +175,8 @@ def _run_intelligence(
         max_attempts=max_attempts + (think_attempts if think_ok else 0), max_tokens=900,
         timeout=300.0, model=decision.model_id, json_mode=True, endpoint=endpoint,
         transport=transport, snap=snap,
-        repair_suffix="Return the complete corrected JSON object only.", **run_kw,
+        repair_builder=lambda errors: text.repair_prompt(
+            prompt, errors, guard["hits"], tail="Return the complete corrected JSON object only."), **run_kw,
     )
 
     usage = Usage(attempts=len(trial.attempts))
@@ -190,7 +204,7 @@ def _run_intelligence(
     reasons = trial.final_errors or (outcome.errors if outcome else [])
     base.warnings.append("analysis unavailable: " + "; ".join(reasons[:3]))
     won = _cloud_chain(base, after, prompt + "\n\nReturn the JSON object only.", check_market)
-    return finish_market(*won) if won else base
+    return finish_market(*won) if won else give_up()
 
 
 def _run_text(
@@ -221,8 +235,11 @@ def _run_text(
             first = exc.errors()[0]
             return _rejected(req, "context is not a valid text request: " + ".".join(str(p) for p in first["loc"]) + ": " + first["msg"])
 
+    guard: dict[str, Any] = {"hits": []}   # forbidden-content hits of the latest answer (any provider)
+
     def checked(answer: str):
         output, checks, errors = text.validate(answer, ctx)
+        guard["hits"] = text.violations(checks)
         if not errors and extra_check is not None and output is not None:
             check, more = extra_check(output.get("text", ""))
             checks = [*checks, check]
@@ -245,12 +262,16 @@ def _run_text(
         base.validation = Validation(passed=True, checks=checks)
         return base
 
+    def give_up() -> IntelligenceResult:
+        _mark_withheld(base, guard["hits"])
+        return base
+
     won = _cloud_chain(base, before, prompt, check_text)
     if won:
         return finish_text(*won)
     if "local" not in order:
         base.warnings.append("generation unavailable: no configured provider answered")
-        return base
+        return give_up()
     snap = snap or snapshot()
     models = build_registry(discover(endpoint, transport=transport))
     decision = decide_model(
@@ -262,7 +283,7 @@ def _run_text(
     if decision.action != "run_local" or decision.model_id is None:
         base.warnings.append("generation unavailable: " + decision.reason)
         won = _cloud_chain(base, after, prompt, check_text)
-        return finish_text(*won) if won else base
+        return finish_text(*won) if won else give_up()
 
     last: dict[str, Any] = {}
 
@@ -275,7 +296,7 @@ def _run_text(
         conn, prompt, validate, category=text.CATEGORY, validator_name="text-generate",
         max_attempts=max_attempts, max_tokens=ctx.max_tokens, timeout=180.0, model=decision.model_id,
         json_mode=ctx.format == "json", endpoint=endpoint, transport=transport, snap=snap,
-        repair_suffix="Return the complete corrected answer only.", **run_kw,
+        repair_builder=lambda errors: text.repair_prompt(prompt, errors, guard["hits"]), **run_kw,
     )
     usage = Usage(attempts=len(trial.attempts))
     for a in trial.attempts:
@@ -295,7 +316,26 @@ def _run_text(
     base.validation = Validation(passed=False, checks=last.get("checks", []))
     base.warnings.append("generation unavailable: " + "; ".join((trial.final_errors or [])[:3]))
     won = _cloud_chain(base, after, prompt, check_text)
-    return finish_text(*won) if won else base
+    return finish_text(*won) if won else give_up()
+
+
+def _mark_withheld(base: IntelligenceResult, hits: list[str]) -> None:
+    """The output guard rejected the last answer: say so in plain words, with the provider and the attempt path,
+    instead of a bare 'validation failure'. The answer itself is never returned."""
+    if not hits:
+        return
+    rule, phrase = describe_violation(hits[0])
+    failed = [m for m in base.model_path if m.failure_type == "VALIDATION_FAILURE"]
+    last = failed[-1] if failed else (base.model_path[-1] if base.model_path else None)
+    base.withheld = {
+        "reason": withheld_reason(hits),
+        "rule": rule,
+        "phrase": phrase,
+        "provider": f"{last.model_id} ({last.location})" if last else None,
+        "attempts": [f"{m.model_id} ({m.location}): {m.outcome}" + (f" — {m.failure_type}" if m.failure_type else "")
+                     for m in base.model_path],
+    }
+    base.warnings.insert(0, base.withheld["reason"])
 
 
 def _run_desk(req: IntelligenceRequest, conn: sqlite3.Connection, **kw: Any) -> IntelligenceResult:

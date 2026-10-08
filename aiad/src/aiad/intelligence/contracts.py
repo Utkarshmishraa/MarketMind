@@ -67,5 +67,8 @@ class IntelligenceResult(BaseModel):
     usage: Usage = Field(default_factory=Usage)
     # T-128: explicit label for market/explain_decision (see intelligence/assessment.py); None for other tasks.
     assessment: dict[str, Any] | None = None
+    # Set when the output guard withheld every answer (trade instruction, advice or prediction): a plain-language
+    # `reason`, the `rule` and `phrase` found, the `provider` whose answer was withheld and the `attempts` path.
+    withheld: dict[str, Any] | None = None
     advisory: Literal[True] = True
     disclaimer: str = DISCLAIMER

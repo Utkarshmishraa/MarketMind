@@ -32,7 +32,7 @@ def test_plain_text_answer_is_cleaned_and_validated(conn):
     r, bodies = run(conn, ["<think>hidden</think>Breadth was mixed; banks lagged."])
     assert r.status == "ok" and r.result == {"text": "Breadth was mixed; banks lagged."}
     assert r.validation.passed and r.usage.attempts == 1 and r.model_path[0].model_id
-    assert "Never give buy/sell" in json.dumps(bodies[0]) and bodies[0].get("format") != "json"
+    assert "Never address the reader with an instruction" in json.dumps(bodies[0]) and bodies[0].get("format") != "json"
 
 
 def test_json_format_is_enforced_and_repaired(conn):
@@ -53,3 +53,50 @@ def test_invalid_or_secret_context_is_rejected_before_any_model_call(conn):
                 req(prompt="use api_key=sk-THISISASECRETVALUE1234567890")):
         r, bodies = run(conn, ["fine"], request=bad)
         assert r.status == "rejected" and bodies == []
+
+
+def test_the_prompt_forbids_instruction_verbs_and_shows_a_compliant_example(conn):
+    _, bodies = run(conn, ["Breadth was mixed."])
+    sent = json.loads(json.dumps(bodies[0]))
+    blob = json.dumps(sent)
+    for word in ("buy, sell, enter, exit, go long, go short", "what the data shows", "targets or levels as advice"):
+        assert word in blob
+    assert "Idea-1 is a long-side idea" in blob     # one compliant example
+    assert "rejects the words buy, sell and short anywhere, even as a label" in blob
+    assert "Never put an instrument, strike, level or time after a side label" in blob
+
+
+def test_the_compliant_wording_the_prompt_and_repair_teach_passes_the_guard():
+    """The prompt must not teach wording the guard (HEAD's rules) rejects: that was the 8 Oct live failure."""
+    from aiad.intelligence.safety import forbidden_content
+    from aiad.intelligence.text import RULES
+    example = RULES.split('Example: write "')[1].split('"')[0]
+    assert forbidden_content(example) == [], example
+    for phrase in ("a long-side idea", "a bearish idea", "buyers", "sellers", "buying", "selling pressure"):
+        assert forbidden_content(f"Idea-1 is {phrase}.") == [], phrase
+
+
+def test_the_repair_attempt_names_the_exact_violation(conn):
+    r, bodies = run(conn, ["Buy NIFTY CE now.", "Idea-1 is a long-side idea; breadth was mixed."])
+    assert r.status == "ok" and r.usage.attempts == 2
+    repair = json.dumps(bodies[1])
+    assert "your answer contained the instruction word 'buy'" in repair.lower()
+    assert "restate it as a description of what the data shows, with no instruction" in repair
+
+
+def test_a_withheld_answer_carries_a_plain_reason_provider_and_attempt_path(conn):
+    r, _ = run(conn, ["Buy NIFTY CE now.", "Sell it at the open."])
+    assert r.status == "unavailable" and r.result is None
+    w = r.withheld
+    assert w is not None and w["rule"] == "trade instruction" and w["phrase"] == "sell"
+    assert w["reason"].startswith("Answer withheld: the model's answer contained a trade instruction (\"sell\").")
+    assert "MarketMind never gives trade advice" in w["reason"] and "Try asking what the data shows" in w["reason"]
+    assert w["provider"] and "(local)" in w["provider"]
+    assert len(w["attempts"]) == 2 and all("VALIDATION_FAILURE" in a for a in w["attempts"])
+    assert r.warnings[0] == w["reason"]
+    assert "Buy NIFTY" not in r.model_dump_json() and "Sell it" not in r.model_dump_json()  # never returned
+
+
+def test_an_answer_that_fails_for_another_reason_is_not_labelled_withheld(conn):
+    r, _ = run(conn, ["not json", "still not json"], request=req(format="json"))
+    assert r.status == "unavailable" and r.withheld is None

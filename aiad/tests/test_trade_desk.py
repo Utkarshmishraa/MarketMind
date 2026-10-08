@@ -106,3 +106,22 @@ def test_evidence_with_every_block_code_passes_the_credential_filter():
     from aiad.intelligence.safety import check_context
     every = {**BLOCKED, "risk": {"reasons": list(trade_desk.GLOSSARY)}}
     check_context({"question": "Why?", "evidence": trade_desk.gather([every], [IDEA], None, DAY)})
+
+
+def test_a_desk_answer_with_a_trade_instruction_is_withheld_with_a_reason(tmp_path):
+    """Live 8 Oct (request 447): qwen3:14b wrote 'buy' twice; the UI showed only 'validation failure'."""
+    from tests.test_agent import capture_handler
+    from tests.test_phase2 import ollama, snap
+
+    conn = connect(tmp_path / "w.sqlite3")
+    migrate(conn)
+    bodies: list = []
+    ev = trade_desk.gather([BLOCKED], [IDEA], None, DAY)
+    r = run_intelligence(
+        IntelligenceRequest(domain="market", task="answer_question", context={"question": "Should I take idea-1?", "evidence": ev}),
+        conn, transport=ollama(capture_handler(["Buy idea-1 now.", "Buy it at the open."], bodies)), snap=snap(12),
+        providers=["local"])
+    assert r.status == "unavailable" and r.result is None
+    assert r.withheld and r.withheld["phrase"] == "buy" and "MarketMind never gives trade advice" in r.withheld["reason"]
+    assert "the instruction word 'buy'" in json.dumps(bodies[1])
+    assert "Never tell the user to buy, sell, enter, exit, go long or go short" in json.dumps(bodies[0])

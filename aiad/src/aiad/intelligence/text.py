@@ -13,7 +13,7 @@ from typing import Any, Literal
 from pydantic import BaseModel, ConfigDict, Field
 
 from aiad.intelligence.contracts import ValidationCheck
-from aiad.intelligence.safety import forbidden_content
+from aiad.intelligence.safety import forbidden_content, repair_instruction
 
 DOMAIN = "text"
 TASK_GENERATE = "generate"
@@ -36,11 +36,44 @@ def build_prompt(ctx: TextContext) -> str:
     parts = [ctx.system.strip()] if ctx.system.strip() else []
     parts.append(ctx.prompt.strip())
     parts.append(
-        "Rules: describe and explain only. Never give buy/sell/entry/exit instructions, personal advice or "
-        "price predictions."
-        + (" Return one JSON value only, no prose." if ctx.format == "json" else " Answer in plain text.")
+        RULES + (" Return one JSON value only, no prose." if ctx.format == "json" else " Answer in plain text.")
     )
     return "\n\n".join(parts)
+
+
+# Shared by every text answer (text/generate and the trade desk). The output validator enforces the same rule in
+# code (safety.forbidden_content); saying it up front lets the first answer pass instead of burning a repair.
+RULES = (
+    "Rules: describe and explain only: state facts, conditions and what the data shows. Never address the reader "
+    "with an instruction: do not use buy, sell, enter, exit, go long, go short, short, book profit or square off "
+    "as instructions, do not present targets or levels as advice, do not give personal advice and do not predict "
+    "prices. The answer checker rejects the words buy, sell and short anywhere, even as a label or a quote: "
+    "describe an idea's side as \"a long-side idea\" or \"a bearish idea\" and use \"buyers\", \"sellers\", "
+    "\"buying\" or \"selling pressure\" for market activity. Never put an instrument, strike, level or time after "
+    "a side label (not \"Side: BUY NIFTY 24500 CE\"). Example: write \"Idea-1 is a long-side idea; price is above "
+    "its entry and below its first target\", not \"Buy now and hold for the target\"."
+)
+
+
+def repair_prompt(prompt: str, errors: list[str], hits: list[str],
+                  tail: str = "Return the complete corrected answer only.") -> str:
+    """The repair attempt: the original prompt, the validator errors and, when the output guard fired, a note
+    naming the exact word or phrase found (safety.repair_instruction)."""
+    note = repair_instruction(hits)
+    return (f"{prompt}\n\nYour previous answer failed validation with these errors:\n- " + "\n- ".join(errors[:12])
+            + "\n\n" + (note + " " if note else "") + tail)
+
+
+GUARD_CHECKS = ("no_trade_instructions", "no_instructions_or_predictions")
+
+
+def violations(checks: list[ValidationCheck]) -> list[str]:
+    """The forbidden-content hits a validator recorded, e.g. ['trade_instruction: buy'] (text/generate and the
+    trade desk: `no_trade_instructions`; market/explain_decision: `no_instructions_or_predictions`)."""
+    for c in checks:
+        if c.name in GUARD_CHECKS and not c.passed and c.detail:
+            return [h.strip() for h in c.detail.split(";") if h.strip()]
+    return []
 
 
 def clean(text: str) -> str:
