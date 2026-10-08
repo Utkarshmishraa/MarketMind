@@ -1,6 +1,32 @@
 # Current state — 8 Oct 2026, ~02:20 IST (update this file at the end of every working session)
 
-## Session of 7-8 Oct night (live laptop, Claude lead) — read this first
+## HAND-OFF 9 Oct 2026 ~01:20 IST — live CLIENT DEMO today (read this first)
+
+**Rules for today (user/board):** no dummy/demo/replay data on any screen while the market is live (TEST mode only
+before 09:15 / after 15:30, labelled); the Orchestrator desk (v2, now the default) must be shown in action and the AI
+assistant (AIAD, local qwen3.5:9b-q8_0) visibly helping. **Do not promote/deploy to main before 06:00 IST** (user).
+
+**State:** live = 327e35e (main). develop = all demo work (syntax-checked only): desk v2 default + desk AI assistant
+(explain/ask/debrief, AI chip), dummy-data gate (server-checked test mode per app), every-page critical banner + one
+sound owner, live position prices from the Kite stream with on-tick stop/target alerts, give-back + 10-entry advisory,
+AIAD whole-day evidence + personal summary, logs/bundle verify + Windows mirror, risk 2 % / cap 15 % (user).
+Agents still running at hand-off: approve->track end-to-end verification, UX clarity of the trade file / case file,
+NIFTY bias with hysteresis + rule's contract + Insight cross-check + truth checks + morning watchlist + approaching
+chime + louder sound, demo readiness script (scripts/demo-readiness.sh).
+
+**06:00 steps (lead):**
+1. Commit any finished agent work (check `git status`; never commit a file another agent is still editing).
+2. `bash scripts/promote-main.sh` — full release gate on develop's head (~15 min), push main, deploy. Fix any gate
+   failure on develop first; never `--no-verify`.
+3. Verify: `bash scripts/demo-readiness.sh` (or by hand: desk v2 at http://localhost:3000/orchestrator, AI status
+   available, no TEST/DEMO markers, live prices, ban list). Model loaded 100 % GPU (`ollama ps`).
+4. Freeze 08:15-15:45: only hotfixes via the hotfix lane (`marketmind update <sha> --force-reason "..."`).
+5. The user logs in to Kite after 06:00; rotates the Kite API secret after 15:45.
+
+**Push rules now:** develop = syntax-only gate (seconds); main = full gate; Update deploys GitHub main only; promote
+after a major feature or at 10 commits ahead (`scripts/promote-main.sh`).
+
+## Session of 7-8 Oct night (live laptop, Claude lead)
 - **Live machine = LAPTOP-33V4IGM1, owner account "Utkarsh Mishra"** (moved from vasun on 7 Oct, T-384; vasun is a
   guest). Kite API key/secret are stored; the daily Kite login is the user's (after 06:00).
 - **Deployed and on GitHub (develop = main = product-review-2026-10): `c5dabc7`** (8 Oct 04:43, gate passed, all
