@@ -29,6 +29,18 @@ from orchestrator.contracts import (
 from orchestrator.kite_messages import KITE_LOGIN_MESSAGE
 from orchestrator.storage import Repository, utc_iso
 
+# T-409: the option chain and Kite contract facts come only from MIA's Kite-built Insight data service on loopback.
+INSIGHT_DATA_DEFAULT = "http://127.0.0.1:8004"
+
+
+def insight_data_base(settings: Settings) -> str:
+    """Base URL for option evidence and contract facts: INSIGHT_OPTION_BASE_URL when it is a loopback URL, else the
+    local data service (:8004). Never INSIGHT_API_BASE_URL: that is the remote reference feed (index cross-check),
+    which serves no Kite contract facts and a differently shaped chain, so falling back to it left every NIFTY
+    decision with OPTION_PREMIUM/SPREAD/OI/VOLUME_UNAVAILABLE (T-409, 5-7 Oct: 'Provider returned HTTP 404')."""
+    from orchestrator.loopback_url import require_loopback
+    return require_loopback(settings.insight_option_base_url, INSIGHT_DATA_DEFAULT, "INSIGHT_OPTION_BASE_URL")
+
 
 class ProviderError(RuntimeError):
     def __init__(
@@ -377,9 +389,7 @@ class ProviderManager:
         """
         if not isinstance(symbol, str) or not re.fullmatch(r"[A-Z0-9][A-Z0-9&_-]{0,29}", symbol):
             raise ValueError("Option symbol is invalid")
-        base = self.settings.insight_option_base_url or self.settings.insight_base_url
-        if not base:
-            raise ProviderError("Insight base URL not configured", DataStatus.UNCONFIGURED)
+        base = insight_data_base(self.settings)   # T-409: never the remote reference feed
         path = self.settings.insight_option_path.replace("{symbol}", _url_quote(symbol, safe=""))
         if not path.startswith("/") or path.startswith("//"):
             raise ValueError("Insight API paths must be local absolute paths")

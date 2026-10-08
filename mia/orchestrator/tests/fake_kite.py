@@ -38,6 +38,9 @@ class FakeKite:
         self.sessions = sessions
         self.prices: dict[str, float] = {}      # last price per underlying for the quote screen (default 100.0)
         self.quote_requests = 0
+        self.clock = None                       # T-267: virtual wall clock (callable -> aware datetime) or None
+        self.publish_delay_s = 0.0              # T-267: a bar is served only this long after it closed
+        self.stamp_clock = _time.monotonic      # T-267: the virtual-clock test stamps requests in loop time
 
     @property
     def count(self) -> int:
@@ -110,13 +113,15 @@ class FakeKite:
     async def fetch(self, *, client=None, api_base=None, api_key=None, access_token=None, instrument_token: int,
                     interval: str, from_dt: datetime, to_dt: datetime):
         self.requests.append((instrument_token, interval, from_dt, to_dt))
-        self.stamps.append(_time.monotonic())
+        self.stamps.append(self.stamp_clock())
         self.in_flight += 1
         self.peak_in_flight = max(self.peak_in_flight, self.in_flight)
         try:
             await asyncio.sleep(self.latency)
             if instrument_token in self.fail_tokens:
                 raise RuntimeError("fake Kite failure")
+            if self.clock is not None:          # never a bar Kite has not published yet (closed + publish delay)
+                to_dt = min(to_dt, self.clock() - timedelta(seconds=self.publish_delay_s))
             rows = self.bars(instrument_token, interval, from_dt, to_dt)
         finally:
             self.in_flight -= 1

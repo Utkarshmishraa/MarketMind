@@ -7,7 +7,8 @@ decision: every event goes to the Orchestrator approval inbox as category PERSON
 stored in their own tables and are NOT part of `risk_day` (MIA's own risk-day state reads `tracked_setups` only).
 
 Fail-safe: a failed or partial position read never closes a position and never emits a price event; while positions
-are open it raises ONE WATCH_LOST fact per outage (T-400, review should-fix 12: money at risk with no watcher). Raw
+are open it raises ONE WATCH_LOST fact per confirmed outage (T-400, review should-fix 12: money at risk with no
+watcher; T-408: never for a planned update or the warm-up after a restart). Raw
 broker bodies are never stored or logged; only the normalised fields below are kept.
 """
 from __future__ import annotations
@@ -121,6 +122,26 @@ class PersonalConfig:
     levels_retry_seconds: float = field(default_factory=lambda: _float_env("PERSONAL_LEVELS_RETRY_SECONDS", 300))
     sync_min_seconds: float = field(default_factory=lambda: _float_env("PERSONAL_SYNC_MIN_SECONDS", 10))
     http_timeout: float = field(default_factory=lambda: _float_env("PERSONAL_TRADES_HTTP_TIMEOUT_SECONDS", 10))
+    # T-408 (live 8 Oct 2026: WATCH_LOST at 12:44:34, 12:58:10 and 12:58:31 IST, each a `marketmind update` restart):
+    # the update restarts Athena and the Tracker together, so the new Tracker's first poll (and the old one's last poll
+    # while systemd stopped Athena) got ConnectError and raised WATCH_LOST on the FIRST failed read. These are
+    # operational timings, not market numbers:
+    # - while the update's maintenance flag (scripts/marketmind.sh $MAINT) exists and is fresh, no WATCH_LOST;
+    # - no WATCH_LOST in the warm-up after the Tracker starts, until its first successful read (or the grace ends);
+    # - an outage must last `watch_lost_after_seconds` over at least `watch_lost_min_failures` failed reads.
+    # A real outage (Kite session invalid, Athena down) still raises ONE WATCH_LOST once these hold.
+    maintenance_flag: Path = field(default_factory=lambda: Path(_env("MARKETMIND_MAINTENANCE_FLAG",
+                                                                     "/var/lib/marketmind/maintenance")))
+    # A flag older than this is ignored (a forgotten manual `marketmind maintenance on` never silences alerts long).
+    maintenance_max_age_seconds: float = field(
+        default_factory=lambda: _float_env("PERSONAL_MAINTENANCE_MAX_AGE_SECONDS", 900))
+    watch_lost_startup_grace_seconds: float = field(
+        default_factory=lambda: _float_env("PERSONAL_WATCH_LOST_STARTUP_GRACE_SECONDS", 120))
+    watch_lost_after_seconds: float = field(default_factory=lambda: _float_env("PERSONAL_WATCH_LOST_AFTER_SECONDS", 30))
+    watch_lost_min_failures: float = field(default_factory=lambda: _float_env("PERSONAL_WATCH_LOST_MIN_FAILURES", 2))
+    # T-408: a stored OPEN position missing from a successful read is closed only when the fills confirm the close or
+    # this many consecutive successful reads (counted afresh after start and after any failed read) show it gone.
+    close_confirm_reads: float = field(default_factory=lambda: _float_env("PERSONAL_CLOSE_CONFIRM_READS", 2))
     # T-360: empty = from config/session_schedule.yaml for the day (CAS era 09:15-15:40: F&O trades to 15:40); an
     # explicit env value is an operator override.
     session_open: str = field(default_factory=lambda: _env("PERSONAL_SESSION_OPEN_IST", ""))
@@ -398,6 +419,12 @@ class PersonalTracker:
         self._ready = False
         self._last_manual: float | None = None
         self._quote_at: datetime | None = None
+        # T-408: warm-up, outage and missing-position state of THIS process (lost on restart by design: a restarted
+        # Tracker starts in warm-up and counts reads afresh).
+        self._started_at: datetime | None = None
+        self._had_ok = False
+        self._outage: dict[str, Any] | None = None
+        self._missing: dict[str, int] = {}
         self.beat: Any = lambda: None   # T-261: the Tracker's supervisor heartbeat, called once per worker pass
 
     # ── storage (Tracker DB through TradeRepository.connect: WAL + busy_timeout) ──
@@ -550,19 +577,23 @@ class PersonalTracker:
         async with self._lock:
             self.initialize()
             now = now or datetime.now(timezone.utc)
+            if self._started_at is None:
+                self._started_at = now   # T-408: the first poll of this process starts the warm-up
             if price_alerts is None:
                 price_alerts = market_open(now, self.cfg)[0]
             async with self._client() as client:
                 try:
                     body = await self._fetch_positions(client)
                 except Exception as exc:  # fail-safe: nothing closes; only the WATCH_LOST fact below
-                    first = self.state.get("last_sync_status") != "DEGRADED"
                     self.state.update(last_sync_at=_iso(now), last_sync_status="DEGRADED", last_error=str(exc)[:300])
                     log.warning("personal_positions_unavailable error=%s", type(exc).__name__)
-                    if first:
+                    self._missing.clear()   # T-408: missing-position reads are counted afresh after a failed read
+                    if self._watch_lost_due(now):
                         self._watch_lost(now, exc)
                     await self.deliver_pending()
                     return dict(self.state)
+                self._had_ok, self._outage = True, None
+                self.state["watch_lost_suppressed"] = None
                 fills = await self._fetch_fills(client)
                 await self._refresh_budget(client, now)
                 quote_at = _parse(body.get("as_of"))
@@ -761,6 +792,8 @@ class PersonalTracker:
         legs = self._legs(body, fills, now)
         with self.repo.connect() as conn:
             stored = self._open_rows(conn)
+        for key in [k for k in self._missing if k in current or k not in stored]:
+            del self._missing[key]
         # Closed: stored OPEN positions missing from a successful read, whose side flipped, or whose leg ended
         # (a re-entry in the same contract is a NEW leg: close the old one, open the next).
         for key, pos in stored.items():
@@ -776,6 +809,15 @@ class PersonalTracker:
                     leg = next((l for l in reversed(key_legs) if l["status"] == "CLOSED"), None)
             elif alive:
                 continue
+            if leg is None and row is None and key not in net:
+                # T-408: absent from the read altogether (Kite keeps a position closed today in `net` with quantity
+                # 0, so a flat row is a real close) and no fills leg confirms a close: an empty read right after a
+                # restart looks the same, so close only after N consecutive successful reads show it gone.
+                seen = self._missing.get(key, 0) + 1
+                if seen < max(1, int(self.cfg.close_confirm_reads)):
+                    self._missing[key] = seen
+                    continue
+            self._missing.pop(key, None)
             self._close(pos, leg, now)
             closed += 1
         if legs:
@@ -1086,6 +1128,45 @@ class PersonalTracker:
             return facts
         except Exception:  # noqa: BLE001 - unknown times never raise an alert
             return {}
+
+    def _maintenance(self, now: datetime) -> str | None:
+        """T-408: the planned-update flag written by `marketmind update/restart` ($MAINT in scripts/marketmind.sh),
+        when it exists and is fresh; None otherwise (missing, unreadable or older than the max age)."""
+        path = self.cfg.maintenance_flag
+        try:
+            age = now.timestamp() - path.stat().st_mtime
+            if age > self.cfg.maintenance_max_age_seconds:
+                return None
+            return path.read_text(encoding="utf-8", errors="replace").strip()[:80] or "maintenance"
+        except OSError:
+            return None
+
+    def _watch_lost_due(self, now: datetime) -> bool:
+        """T-408: count this failed read into the current outage and say whether WATCH_LOST is due now. Not during a
+        planned update, not in the warm-up before the first successful read, and only once the outage has lasted
+        `watch_lost_after_seconds` over `watch_lost_min_failures` reads; then once per outage."""
+        planned = self._maintenance(now)
+        if planned:
+            self._outage = None   # a planned restart is not an outage; one that outlasts the flag starts afresh
+            self.state["watch_lost_suppressed"] = f"planned maintenance ({planned})"
+            return False
+        outage = self._outage
+        if outage is None:
+            outage = self._outage = {"since": now, "failures": 0, "alerted": False}
+        outage["failures"] += 1
+        if outage["alerted"]:
+            return False
+        started = self._started_at or now
+        if not self._had_ok and (now - started).total_seconds() < self.cfg.watch_lost_startup_grace_seconds:
+            self.state["watch_lost_suppressed"] = "Tracker warming up (no successful positions read yet)"
+            return False
+        if outage["failures"] < max(1, int(self.cfg.watch_lost_min_failures)) \
+                or (now - outage["since"]).total_seconds() < self.cfg.watch_lost_after_seconds:
+            self.state["watch_lost_suppressed"] = "positions read failing; outage not yet confirmed"
+            return False
+        outage["alerted"] = True
+        self.state["watch_lost_suppressed"] = None
+        return True
 
     def _watch_lost(self, now: datetime, exc: Exception) -> None:
         """Review should-fix 12: the positions read failed (for example the Kite session is invalid) while positions

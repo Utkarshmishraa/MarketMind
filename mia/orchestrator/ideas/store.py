@@ -535,6 +535,7 @@ class IdeaStore:
                     if not test:
                         self.last_save["latencies"].append(
                             {"idea_id": idea.idea_id, "symbol": idea.symbol, "type": event.type,
+                             "family": idea.family, "kind": idea.kind,
                              "bar_time": event.at.isoformat(), "detected_at": now,
                              "seconds": round((detected - event.at).total_seconds(), 1)})
                     if not idea.notify or event.event_id in idea.silent_events:

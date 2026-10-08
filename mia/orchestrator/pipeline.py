@@ -271,7 +271,9 @@ async def run_analysis(
     option_expiry = None
     option_blocks: list[str] = []
     option_symbol = "NIFTY"
-    if provider_manager is not None and (settings.insight_option_base_url or settings.insight_base_url):
+    # T-409: the chain always comes from the loopback Insight data service (providers.insight_data_base); it no
+    # longer depends on, or falls back to, the remote reference feed INSIGHT_API_BASE_URL.
+    if provider_manager is not None:
         try:
             oi_payload = await provider_manager.fetch_insight_options(symbol=option_symbol)
             option_expiry = _iso_date(oi_payload.get('expiry')) if isinstance(oi_payload, dict) else None

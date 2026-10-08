@@ -16,7 +16,8 @@ cache_ttl_minutes: 120
 retention_days: 400
 
 http:
-  # Identify ourselves clearly; NSE blocks clients without a browser-like UA, so we send both.
+  # Used for non-NSE hosts only. NSE drops requests whose User-Agent names this tool (measured 8 Oct 2026), so
+  # market_events/sources.py sends a plain browser UA to NSE hosts (T-411).
   user_agent: "Mozilla/5.0 (X11; Linux x86_64) MarketMind-MIA/1.0 (personal research tool; low-volume scheduled fetch)"
   timeout_seconds: 20
   # Minimum gap between two requests to the same host (seconds).
@@ -68,7 +69,7 @@ sources:
     retry_min_gap_seconds: 60
     # T-216: NSE answers this machine only intermittently. Static file: no cookie handshake, one request per
     # attempt with its own timeout, attempts spread `retry_gap_seconds` apart (never back-to-back). The
-    # mia-ban-list.timer (08:05, 08:40, 17:30 IST) retries on top of the nightly batch.
+    # mia-ban-list.timer (07:30-08:55 morning slots, 17:30, 19:00, 21:30 IST; skips once loaded) retries on top of the nightly batch.
     timeout_seconds: 12
     attempts: 3
     retry_gap_seconds: 25

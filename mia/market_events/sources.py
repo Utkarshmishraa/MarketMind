@@ -36,9 +36,23 @@ RETRY_STATUS = {401, 403, 429, 500, 502, 503, 504}
 # request whose User-Agent carries our "MarketMind-MIA/1.0 (personal research tool ...)" tokens. Over HTTP/1.1 it
 # accepts TCP+TLS and then sends nothing (httpx ReadTimeout); over HTTP/2 it resets the stream. The same request with
 # a plain browser User-Agent gets HTTP 200 in ~0.1 s over IPv4 and IPv6. Static archive files therefore send this
-# browser User-Agent (overridable with http.static_user_agent); the cookie-handshake JSON path is unchanged.
+# browser User-Agent (overridable with http.static_user_agent); since T-411 the cookie-handshake JSON path too (below).
 STATIC_USER_AGENT = ("Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) "
                      "Chrome/129.0.0.0 Safari/537.36")
+# T-411 (measured 8 Oct 2026 ~17:31 IST from the live machine's WSL, one request each, 3 s apart, curl):
+#   https://www.nseindia.com/  identifying UA -> connection reset after TLS (0.10 s, no HTTP status);
+#                              browser UA     -> HTTP 403 but sets the cookies the API needs;
+#   https://www.nseindia.com/api/event-calendar?index=equities with those cookies:
+#                              identifying UA -> connection reset; browser UA -> HTTP 200, 60 KB JSON in 0.21 s;
+#   https://archives.nseindia.com/content/indices/ind_nifty50list.csv -> HTTP 200 with either UA.
+# So every request to an NSE host (www, archives, nsearchives) sends the browser UA; other hosts (RBI, Kite) keep the
+# identifying one. Volume stays as before: one request per host per `min_interval_seconds`, a few per day.
+NSE_DOMAIN = "nseindia.com"
+
+
+def is_nse_host(host: str) -> bool:
+    host = host.split(":", 1)[0].lower()
+    return host == NSE_DOMAIN or host.endswith("." + NSE_DOMAIN)
 
 
 class SourceUnavailable(RuntimeError):
@@ -90,10 +104,14 @@ class PoliteHttp:
         self._last[host] = self.monotonic()
 
     def _request(self, url: str, headers: dict | None = None, timeout: float | None = None) -> httpx.Response:
-        self._wait(urlsplit(url).netloc)
+        host = urlsplit(url).netloc
+        self._wait(host)
+        headers = dict(headers or {})
+        if is_nse_host(host):   # T-411: NSE's edge resets requests carrying the identifying UA
+            headers.setdefault("User-Agent", self.static_headers["User-Agent"])
         if timeout is None:
-            return self.client.get(url, headers=headers or {})
-        return self.client.get(url, headers=headers or {}, timeout=timeout)
+            return self.client.get(url, headers=headers)
+        return self.client.get(url, headers=headers, timeout=timeout)
 
     def _handshake(self, handshake_url: str | None, force: bool = False) -> None:
         """Cookie handshake: GET the site's home page (what a browser does first) so the API accepts us."""

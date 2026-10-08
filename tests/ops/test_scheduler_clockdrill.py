@@ -81,7 +81,7 @@ def timer_fires(timer: str, day: date) -> list[str]:
 TIMERS = {  # timer -> (trading-day firings, whether a weekend day fires anything)
     "mia-recorder.timer": ["08:50"],
     "marketmind-preopen-check.timer": ["08:35"],
-    "mia-ban-list.timer": ["08:05", "08:40", "17:30"],
+    "mia-ban-list.timer": ["07:30", "07:50", "08:05", "08:20", "08:40", "08:55", "17:30", "19:00", "21:30"],
     "mia-batches.timer": ["16:00", "16:20", "17:05", "20:00"],
     "aiad-warm.timer": ["08:55"],
     "aiad-cool.timer": ["16:00"],

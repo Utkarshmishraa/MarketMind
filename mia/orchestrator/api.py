@@ -799,18 +799,20 @@ def create_app(
                                             else "healthy" if token_valid is True else "reachable")
 
         athena_base = config.athena_api_url if hasattr(config, "athena_api_url") else "http://127.0.0.1:8000"
-        insight_data_base = config.insight_option_base_url
+        from orchestrator.providers import insight_data_base as _insight_data_base
+        insight_data_base = _insight_data_base(config)   # T-409: the local data service, never the remote feed
         reference_base = config.insight_base_url
         tracker_base = config.tracker_url if hasattr(config, "tracker_url") else "http://127.0.0.1:8002"
 
-        probes = [
-            _probe(f"{athena_base}/health", "athena"),
-            _probe(f"{tracker_base}/api/tracker/status", "tracker"),
-        ]
-        if insight_data_base:
-            probes.append(_probe_insight_data(insight_data_base))
-        if reference_base:
-            probes.append(_probe_reference(reference_base))
+        def _probes():
+            # built only when they will run: creating them on a cache hit left un-awaited coroutines (a RuntimeWarning
+            # on every cached /health call, 8 Oct)
+            out = [_probe(f"{athena_base}/health", "athena"), _probe(f"{tracker_base}/api/tracker/status", "tracker")]
+            if insight_data_base:
+                out.append(_probe_insight_data(insight_data_base))
+            if reference_base:
+                out.append(_probe_reference(reference_base))
+            return out
         # M-008: /health is polled by the dashboard, the launchers and the watchdog; the outbound probes (short timeouts)
         # are shared for HEALTH_PROBE_CACHE_SECONDS (default 10) so a poll costs no network work.
         try:
@@ -821,7 +823,7 @@ def create_app(
         if cached_probes and _time.monotonic() - cached_probes[0] < probe_ttl:
             results.update(cached_probes[1]); details.update(cached_probes[2]); insight_witness.update(cached_probes[3])
         else:
-            await _asyncio.gather(*probes, return_exceptions=True)
+            await _asyncio.gather(*_probes(), return_exceptions=True)
             health_probe_cache["probes"] = (_time.monotonic(), dict(results), dict(details), dict(insight_witness))
 
         try:

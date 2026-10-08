@@ -44,7 +44,15 @@ CREDENTIAL_RETRY_S = float(__import__("os").environ.get("IDEAS_CREDENTIAL_RETRY_
 _log = logging.getLogger(__name__)
 STAGED_SIDES = {"STAGED_BREAKOUT": "CE", "STAGED_BREAKDOWN": "PE"}   # staged family -> option side (T-361)
 ARMED_STATUSES = {"APPROACHING", "WATCH", "PENDING", "ACTIVE"}   # an idea that can still produce an event
+# T-267: a staged idea on the WATCHLIST that has no plan yet is stored as WATCH_ONLY (ideas/staged.py) and can still
+# post its IDEA until staged.idea_expiry; the fast loop treats it as entry-pending (it used to fall to the screen lane,
+# sorted by distance then name, so a budget-bound pass reached the P..S tail of watched contracts a minute or more late)
+ENTRY_PENDING_STATUSES = {"APPROACHING", "WATCH", "WATCH_ONLY", "PENDING"}
 IDEA_ENTRY_EVENTS = {"IDEA", "ACTIVATED", "NEW_IDEA"}
+
+
+class LimiterDeadline(Exception):
+    """A non-urgent history request was not granted before its pass deadline (not an error: retried next pass)."""
 
 
 class RateLimiter:
@@ -57,11 +65,16 @@ class RateLimiter:
         self.urgent = 0
         self.granted = 0
 
-    async def wait(self, urgent: bool = True) -> None:
+    async def wait(self, urgent: bool = True, deadline: float | None = None) -> None:
+        """``deadline`` (monotonic): a non-urgent caller still yielding when it passes gives up with
+        ``LimiterDeadline`` (T-267: a slow-pass request used to wait for the fast lane without bound, past its pass
+        budget, so the slow pass could run for many minutes and its 15-minute entries came hours late)."""
         if urgent:
             self.urgent += 1
         else:
             while self.urgent:
+                if deadline is not None and time.monotonic() > deadline:
+                    raise LimiterDeadline()
                 await asyncio.sleep(self.interval / 2)
         try:
             async with self.lock:
@@ -76,6 +89,41 @@ class RateLimiter:
             if urgent:
                 self.urgent -= 1
 
+    def hold(self):
+        """T-267: for the whole armed lane of a fast pass (including the simulation between its fetches), non-urgent
+        callers wait; without it the slow pass took every slot freed while the fast pass computed."""
+        limiter = self
+
+        class _Hold:
+            def __enter__(self):
+                limiter.urgent += 1
+
+            def __exit__(self, *exc):
+                limiter.urgent -= 1
+        return _Hold()
+
+
+def next_bar_close(now: datetime, minutes: int) -> datetime:
+    """The first bar close of a ``minutes`` bar strictly after ``now``. Kite intraday bars start at 09:15 IST, which
+    is a multiple of 1, 5 and 15 minutes after midnight IST, so the closes sit on those clock multiples."""
+    local = now.astimezone(IST)
+    midnight = local.replace(hour=0, minute=0, second=0, microsecond=0)
+    elapsed = (local - midnight).total_seconds()
+    step = 60 * max(1, int(minutes))
+    return midnight + timedelta(seconds=(int(elapsed // step) + 1) * step)
+
+
+def seconds_to_next_pass(now: datetime, minutes: int, settle_s: float) -> float:
+    """T-267: how long a loop that just finished waits so its next pass starts ``settle_s`` after a bar close. A pass
+    that ended inside the settle window of the close just gone waits only for the rest of it; a pass that overran a
+    close starts at once on the next close's settle point, never a fixed pause after the pass."""
+    upcoming = next_bar_close(now, minutes)
+    previous = upcoming - timedelta(minutes=max(1, int(minutes)))
+    target = previous + timedelta(seconds=settle_s)
+    if target <= now:
+        target = upcoming + timedelta(seconds=settle_s)
+    return max(0.0, (target - now).total_seconds())
+
 
 @dataclass(frozen=True)
 class PassTuning:
@@ -84,9 +132,14 @@ class PassTuning:
     concurrency: int = 4              # overlapping history requests (the limiter still spaces every one of them)
     fast_budget_s: float = 75.0       # a fast pass stops starting new symbols after this long
     slow_budget_s: float = 150.0
-    cycle_sleep_s: float = 15.0       # pause between fast passes
-    slow_interval_s: float = 300.0    # equity 15m / intraday option 5m families
-    latency_target_s: float = 90.0    # entry trigger recorded within this long after its bar closed
+    cycle_sleep_s: float = 15.0       # pause after a FAILED fast pass (at least 30 s); T-267: a normal pass now waits
+                                      # for the next 1-minute bar close + bar_settle_s instead of a fixed pause
+    slow_interval_s: float = 300.0    # slow loop cadence, rounded to whole minutes: it starts bar_settle_s after each
+                                      # bar close on that grid (300 s -> every 5-minute close, which includes the 15m)
+    bar_settle_s: float = 5.0         # T-267: seconds after a bar close before its pass starts. An engineering margin
+                                      # for Kite to publish the closed candle; NOT from a Kite document (unverified)
+    latency_target_s: float = 90.0    # entry trigger recorded within this long after its bar CLOSED (T-267: stored
+                                      # bar_time = event.at IS that close for every family, see _note_latency)
     hot_atr: float = 0.25             # a symbol this near (or beyond) the previous-day level gets 1-minute bars each pass
     cold_refresh_s: float = 900.0     # a cold symbol is still re-checked at least this often (safety net)
     quote_screen: bool = True         # one batch quote per fast pass decides which symbols are hot
@@ -106,10 +159,19 @@ class PassTuning:
                    slow_budget_s=number("IDEAS_SLOW_BUDGET_SECONDS", cls.slow_budget_s, 10),
                    cycle_sleep_s=number("IDEAS_CYCLE_SLEEP_SECONDS", cls.cycle_sleep_s, 1),
                    slow_interval_s=number("IDEAS_SLOW_INTERVAL_SECONDS", cls.slow_interval_s, 30),
+                   bar_settle_s=number("IDEAS_BAR_SETTLE_SECONDS", cls.bar_settle_s, 0),
                    latency_target_s=number("IDEAS_LATENCY_TARGET_SECONDS", cls.latency_target_s, 10),
                    hot_atr=number("IDEAS_HOT_ATR", cls.hot_atr, 0.1),
                    cold_refresh_s=number("IDEAS_COLD_REFRESH_SECONDS", cls.cold_refresh_s, 60),
                    quote_screen=str(env.get("IDEAS_QUOTE_SCREEN", "true")).lower() in {"1", "true", "yes"})
+
+
+def bar_minutes(family: str | None, kind: str | None) -> int:
+    """Length of the bar an entry event of this family is decided on: staged option families use 1-minute bars, the
+    intraday option families 5-minute and the equity families 15-minute bars (fast_pass / slow_pass)."""
+    if family in STAGED_FAMILIES:
+        return 1
+    return 5 if kind == "OPTION" else 15
 
 
 def idea_from_stored(data: dict) -> Idea:
@@ -222,20 +284,21 @@ class IdeasService:
         return tokens, contracts
 
     async def _history(self, token: int, interval: str, start: datetime, end: datetime,
-                       urgent: bool = True) -> list[Bar]:
+                       urgent: bool = True, deadline: float | None = None) -> list[Bar]:
         key, access = self.manager.zerodha_credentials()
-        await self.limiter.wait(urgent)
+        await self.limiter.wait(urgent, deadline)
         candles = await fetch_zerodha_candles(client=self.manager.client, api_base=self.settings.zerodha_api_base_url,
                                               api_key=key, access_token=access, instrument_token=token,
                                               interval=interval, from_dt=start, to_dt=end)
         return to_bars(candles)
 
-    async def _bars(self, token: int, interval: str, start: datetime, now: datetime, urgent: bool = True) -> list[Bar]:
+    async def _bars(self, token: int, interval: str, start: datetime, now: datetime, urgent: bool = True,
+                    deadline: float | None = None) -> list[Bar]:
         """Closed bars from ``start`` to ``now``: from the cache, asking Kite only for bars that can have closed since
         the last cached one (nothing at all when none can have). ADR-10: a pass no longer re-downloads a session."""
         window = self.cache.fetch_window(token, interval, start, now)
         if window is not None:
-            fresh = await self._history(token, interval, window[0], window[1], urgent)
+            fresh = await self._history(token, interval, window[0], window[1], urgent, deadline)
             self.cache.merge(token, interval, start, fresh, replace=window[0] == start)
         return self.cache.bars(token, interval, start)
 
@@ -254,8 +317,10 @@ class IdeasService:
                 if deadline is not None and time.monotonic() > deadline:
                     return
                 try:
-                    await self._bars(token, interval, start, now, urgent)
+                    await self._bars(token, interval, start, now, urgent, deadline)
                     done[index] = True
+                except LimiterDeadline:
+                    return          # not reached within the budget: first in line next pass (least recently seen)
                 except PermissionError as exc:
                     fatal.append(exc)
                 except Exception as exc:   # one bad symbol never stops the pass
@@ -410,13 +475,29 @@ class IdeasService:
         return created
 
     def _note_latency(self, report: dict, detected: datetime) -> None:
+        """Entry-event latency of the session (T-267 reference point, checked in code): ``seconds`` = detected_at -
+        bar_time, and bar_time (= event.at) is already the trigger bar's CLOSE for every family: staged
+        ``watch_at`` / ``posted_at`` / ``activated_at`` are ``bar.ts + 1 min`` (ideas/staged.py), equity / intraday
+        option ``entry_at`` is ``bar.ts + bar length`` (ideas/simulate.py), exits use ``_bar_end`` (lifecycle.py).
+        So ``p50_seconds`` / ``within_target_pct`` are FROM THE CLOSE, the point ``latency_target_s`` is defined from.
+        ``*_from_bar_start_seconds`` (+ the bar length) are recorded too, for comparison with readings that took
+        bar_time for a bar start."""
         today = detected.astimezone(IST).date()
         if self._latency_day != today:
             self._latencies, self._latency_day = [], today
-        self._latencies += [x for x in report.get("latencies", []) if x["type"] in IDEA_ENTRY_EVENTS]
+        for x in report.get("latencies", []):
+            if x["type"] in IDEA_ENTRY_EVENTS:
+                x.setdefault("bar_minutes", bar_minutes(x.get("family"), x.get("kind")))
+                x.setdefault("seconds_from_bar_start", round(x["seconds"] + 60 * x["bar_minutes"], 1))
+                self._latencies.append(x)
         seconds = [x["seconds"] for x in self._latencies]
+        from_start = [x["seconds_from_bar_start"] for x in self._latencies]
         target = self.tuning.latency_target_s
         view = self.state.setdefault("timeliness", {})
+        view.update(reference={"seconds": "detected_at - bar_time; bar_time is the trigger bar's CLOSE",
+                               "from_bar_start_seconds": "detected_at - the trigger bar's START (close - bar length)"},
+                    p50_from_bar_start_seconds=percentile(from_start, 0.5),
+                    p90_from_bar_start_seconds=percentile(from_start, 0.9))
         view.update(target_seconds=target, events=len(seconds), p50_seconds=percentile(seconds, 0.5),
                     p90_seconds=percentile(seconds, 0.9), max_seconds=max(seconds) if seconds else None,
                     within_target_pct=round(100 * sum(s <= target for s in seconds) / len(seconds), 1)
@@ -506,6 +587,10 @@ class IdeasService:
             intraday = self.cache.bars(tokens[symbol], "15m", start)
             sessions = sorted({b.session for b in intraday})[-15:]
             collected += simulate_equity(symbol, self.store.daily_bars(symbol), intraday, 15, sessions, params)
+        sectors = {s: m.get("industry", s) for s, m in (scan.get("members") or {}).items()}
+        # T-267: the equity entries are saved (and stamped) now, not after the intraday-option sweep below
+        created = await self._commit(collected, [], now, params, sectors, None)
+        collected = []
         ban = self._ban_today(today)
         indices = ban_gate.index_underlyings()
         candidates = []
@@ -545,8 +630,7 @@ class IdeasService:
                 if not any(self.cache.bars(token, "5m", five_start) for token in missing):
                     break   # nothing came back (failed or deadline): do not loop on the same gap
             collected += ideas
-        sectors = {s: m.get("industry", s) for s, m in (scan.get("members") or {}).items()}
-        created = await self._commit(collected, [], now, params, sectors, None)
+        created += await self._commit(collected, [], now, params, sectors, None)
         self.state["last_intraday_pass"] = now.isoformat()
         self.state.setdefault("timeliness", {}).update(
             last_slow_pass_seconds=round(time.monotonic() - began, 1), slow_symbols=len(watch) + len(candidates))
@@ -554,8 +638,15 @@ class IdeasService:
 
     async def fast_pass(self, now: datetime | None = None) -> int:
         """Staged option ideas (watchlist -> idea -> activation -> targets / stop) on today's closed 1-minute bars.
-        This is the entry-trigger path: armed ideas first, then symbols the quote screen shows near / beyond the
-        previous-day level, within ``fast_budget_s``; bars are incremental."""
+        This is the entry-trigger path. T-267: two lanes. The ARMED lane (NIFTY 50 and every underlying with a
+        staged idea at APPROACHING / WATCH / PENDING, then ACTIVE) runs first with the limiter held, and each of its
+        chunks (as in the screen lane) is saved as soon as it is simulated, so an entry is stamped (``detected_at``) when it is seen, not when
+        the whole pass ends. The SCREEN lane (other symbols the quote screen shows near / beyond the level, plus the
+        cold safety net) follows at normal priority and stops at the next bar close, so the next minute's armed lane
+        is never delayed. Within a lane the least recently checked symbol goes first, so no symbol is starved.
+        ``now`` given (tests, manual runs) freezes the clock for the whole pass; the worker passes none and every
+        chunk then decides on the bars closed by the clock at that chunk (closed bars only, never a forming one)."""
+        frozen = now is not None
         now = now or self.clock()
         if not self._live(now):
             return 0
@@ -566,9 +657,14 @@ class IdeasService:
         params = self.params()
         tokens, contracts = await self.catalogue()
         self._reset_day(now.astimezone(IST).date())
-        fresh = await self.staged_pass(now, tokens, contracts, scan)
         sectors = {s: m.get("industry", s) for s, m in (scan.get("members") or {}).items()}
-        created = await self._commit([], fresh, now, params, sectors, None)
+        created = 0
+
+        async def commit(fresh: list[Idea], at: datetime) -> None:
+            nonlocal created
+            created += await self._commit([], fresh, at, params, sectors, None)
+
+        await self.staged_pass(now, tokens, contracts, scan, commit=commit, clock=None if frozen else self.clock)
         self.state["last_intraday_pass"] = now.isoformat()
         self.state.setdefault("timeliness", {}).update(
             last_fast_pass_seconds=round(time.monotonic() - began, 1), requests_granted=self.limiter.granted,
@@ -598,10 +694,46 @@ class IdeasService:
             distances[symbol] = max(0.0, min(to_high, to_low))
         return distances
 
+    def _fast_lanes(self, targets: list[tuple[str, int, str]], ideas_today: list[dict],
+                    distance: dict[str, float | None], screened: bool,
+                    watch_open: bool = True) -> tuple[list, list]:
+        """(armed lane, screen lane) of (symbol, token, root), each in processing order. T-267: the old single order
+        (rank, distance, symbol) skipped the same alphabetical tail of armed symbols every time a pass ran out of
+        budget (8 Oct: P..S underlyings 300-484 s late); now the least recently checked symbol goes first."""
+        entry_pending = ENTRY_PENDING_STATUSES if watch_open else ENTRY_PENDING_STATUSES - {"WATCH_ONLY"}
+        armed: dict[str, int] = {}
+        for item in ideas_today:
+            if item["status"] not in ARMED_STATUSES | entry_pending:
+                continue
+            symbol = "NIFTY 50" if item["symbol"] == "NIFTY" else item["symbol"]
+            armed[symbol] = min(armed.get(symbol, 2), 1 if item["status"] in entry_pending else 2)
+        clock = time.monotonic()
+        stale = self.tuning.cold_refresh_s
+        lane_armed, lane_screen = [], []
+        for target in targets:
+            symbol = target[0]
+            near = distance.get(symbol)
+            seen = self._staged_seen.get(symbol, 0.0)
+            if symbol == "NIFTY 50" or symbol in armed:
+                lane_armed.append(((0 if symbol == "NIFTY 50" else armed[symbol], seen, symbol), target))
+                continue
+            close = near is not None and near <= self.tuning.hot_atr
+            if not screened or near is None or close \
+                    or clock - self._staged_seen.get(symbol, self._started_at) > stale:
+                lane_screen.append(((0 if close else 1, seen, near if near is not None else 99.0, symbol), target))
+        lane_armed.sort(key=lambda item: item[0])
+        lane_screen.sort(key=lambda item: item[0])
+        return [t for _, t in lane_armed], [t for _, t in lane_screen]
+
     async def staged_pass(self, now: datetime, tokens: dict[str, int], contracts: dict[str, list[Contract]],
-                          scan: dict) -> list:
+                          scan: dict, commit=None, clock=None) -> list:
         """Liquide-style staged alerts on today's closed 1-minute bars (same engine as replay_lab/staged_replay).
-        Returns the freshly simulated staged ideas; budgets are applied by ``_commit`` over the whole day."""
+        Returns the freshly simulated staged ideas; budgets are applied by ``_commit`` over the whole day.
+        ``commit`` (async, (ideas, at)): saves each chunk's ideas as soon as they are simulated and the pass then
+        returns []; without it the caller saves the returned ideas. ``clock`` (live passes): the
+        wall clock each chunk decides on; without it every chunk decides on ``now``."""
+        live = clock is not None
+        clock = clock or (lambda: now)
         params = self.params()
         today = now.astimezone(IST).date()
         session_start = datetime.combine(today, datetime.strptime("09:15", "%H:%M").time(), IST)
@@ -614,74 +746,90 @@ class IdeasService:
                                                        if s in tokens and s in members
                                                        and not ban_gate.new_entry_block(ban, s, indices)]
         ideas_today = await asyncio.to_thread(self.store.ideas, None, 5000, today.isoformat(), False, 0, "none")
-        armed = {("NIFTY 50" if i["symbol"] == "NIFTY" else i["symbol"]) for i in ideas_today
-                 if i["status"] in ARMED_STATUSES}
         distance = await self._hot_symbols(today, targets)
         screened = any(d is not None for d in distance.values())
-        clock = time.monotonic()
-        stale = self.tuning.cold_refresh_s
-        order = []
-        for target in targets:
-            symbol = target[0]
-            near = distance.get(symbol)
-            hot = (symbol == "NIFTY 50" or symbol in armed or not screened or near is None
-                   or near <= self.tuning.hot_atr or clock - self._staged_seen.get(symbol, self._started_at) > stale)
-            if hot:
-                rank = (0 if symbol == "NIFTY 50" else 1 if symbol in armed else 2,
-                        near if near is not None else 99.0, symbol)
-                order.append((rank, target))
-        order.sort(key=lambda item: item[0])
-        deadline = clock + self.tuning.fast_budget_s
-        ideas: list[Idea] = []
-        gone: list[str] = []
-        processed = skipped = 0
+        try:   # a WATCH_ONLY idea can post its IDEA only until staged.idea_expiry (config, read here, never changed)
+            cutoff = datetime.combine(today, datetime.strptime(params["staged"]["idea_expiry"], "%H:%M").time(), IST)
+        except (KeyError, TypeError, ValueError):
+            cutoff = None
+        lane_armed, lane_screen = self._fast_lanes(targets, ideas_today, distance, screened,
+                                                   watch_open=cutoff is None or now < cutoff)
+        began = time.monotonic()
+        deadline = began + self.tuning.fast_budget_s
+        counts = {"processed": 0, "skipped": 0}
         chunk = max(2, self.tuning.concurrency * 3)
-        for start in range(0, len(order), chunk):
-            if time.monotonic() > deadline:
-                skipped = len(order) - start
-                break
-            batch = [t for _, t in order[start:start + chunk]]
-            ready = await self._prefetch([(token, "1m", session_start) for _, token, _ in batch], now, True, deadline)
-            plans = []
-            for (symbol, token, root), ok in zip(batch, ready):
-                if not ok:
-                    skipped += 1
-                    continue
-                prev = self._prev_context(symbol, today)
-                bars = self.cache.bars(token, "1m", session_start)
-                if prev is None or not bars:
-                    continue
-                self._staged_seen[symbol] = time.monotonic()
-                picks = []
-                if symbol == "NIFTY 50":
-                    await self._post_index_plan(prev, bars, today, params, contracts.get(root, []))
-                for side in ("CE", "PE"):
-                    # T-361: the same causal, closed-bucket first stage as simulate_staged (never a forming bucket)
-                    setup, signal = first_stage(symbol, prev, bars, side, params["staged"], now)
-                    spot = setup.spot_at_watch if setup else signal[1] if signal else None
-                    if spot is None:
+
+        async def run_lane(lane: list, urgent: bool, lane_deadline: float, save_each_chunk: bool) -> list[Idea]:
+            lane_ideas: list[Idea] = []
+            for start in range(0, len(lane), chunk):
+                if time.monotonic() > lane_deadline:
+                    counts["skipped"] += len(lane) - start
+                    break
+                at = clock()       # T-267: this chunk decides on the bars closed by this time (live: the real clock)
+                batch = lane[start:start + chunk]
+                ready = await self._prefetch([(token, "1m", session_start) for _, token, _ in batch], at, urgent,
+                                             lane_deadline)
+                plans = []
+                for (symbol, token, root), ok in zip(batch, ready):
+                    if not ok:
+                        counts["skipped"] += 1
                         continue
-                    pick = choose_staged_contract(contracts.get(root, []), spot, side, today, prev.atr,
-                                                  params["staged"], symbol == "NIFTY 50")
-                    if pick:
-                        picks.append(pick)
-                plans.append((symbol, root, prev, bars, picks))
-            await self._prefetch([(p.instrument_token, "1m", session_start) for _, _, _, _, ps in plans for p in ps],
-                                 now, True, deadline)
-            for symbol, root, prev, bars, _ in plans:
-                ideas += simulate_staged(symbol, prev, bars, contracts.get(root, []),
-                                         lambda c: self.cache.bars(c.instrument_token, "1m", session_start),
-                                         params["staged"], now=now)
-                processed += 1
-                gone += self._vanished_triggers(symbol, root, prev, bars, params["staged"], now, ideas_today)
-        if gone:
-            withdrawn = await asyncio.to_thread(self.store.withdraw_ideas, gone, ABSENT_REASON, now)
-            view = self.state.setdefault("timeliness", {})
-            view["withdrawn_ideas"] = view.get("withdrawn_ideas", 0) + len(withdrawn)
+                    prev = self._prev_context(symbol, today)
+                    bars = self.cache.bars(token, "1m", session_start)
+                    if prev is None or not bars:
+                        continue
+                    self._staged_seen[symbol] = time.monotonic()
+                    picks = []
+                    if symbol == "NIFTY 50":
+                        await self._post_index_plan(prev, bars, today, params, contracts.get(root, []))
+                    for side in ("CE", "PE"):
+                        # T-361: the same causal, closed-bucket first stage as simulate_staged (never a forming bucket)
+                        setup, signal = first_stage(symbol, prev, bars, side, params["staged"], at)
+                        spot = setup.spot_at_watch if setup else signal[1] if signal else None
+                        if spot is None:
+                            continue
+                        pick = choose_staged_contract(contracts.get(root, []), spot, side, today, prev.atr,
+                                                      params["staged"], symbol == "NIFTY 50")
+                        if pick:
+                            picks.append(pick)
+                    plans.append((symbol, root, prev, bars, picks))
+                await self._prefetch([(p.instrument_token, "1m", session_start) for _, _, _, _, ps in plans
+                                      for p in ps], at, urgent, lane_deadline)
+                fresh: list[Idea] = []
+                gone: list[str] = []
+                for symbol, root, prev, bars, _ in plans:
+                    fresh += simulate_staged(symbol, prev, bars, contracts.get(root, []),
+                                             lambda c: self.cache.bars(c.instrument_token, "1m", session_start),
+                                             params["staged"], now=at)
+                    counts["processed"] += 1
+                    gone += self._vanished_triggers(symbol, root, prev, bars, params["staged"], at, ideas_today)
+                await self._withdraw(gone, at)
+                if save_each_chunk and commit is not None and fresh:
+                    await commit(fresh, at)
+                else:
+                    lane_ideas += fresh
+            return lane_ideas
+
+        with self.limiter.hold():
+            armed_ideas = await run_lane(lane_armed, True, deadline, True)
+        armed_seconds = time.monotonic() - began
+        screen_deadline = deadline
+        if live:   # the screen lane yields to the next minute's armed lane
+            screen_deadline = min(deadline, time.monotonic()
+                                  + seconds_to_next_pass(clock(), 1, self.tuning.bar_settle_s))
+        screen_ideas = await run_lane(lane_screen, False, screen_deadline, True)
         self.state.setdefault("timeliness", {}).update(
-            fast_universe=len(targets), fast_checked=processed, fast_skipped=skipped,
-            fast_hot=len(order), fast_screened=screened)
-        return ideas
+            fast_universe=len(targets), fast_checked=counts["processed"], fast_skipped=counts["skipped"],
+            fast_hot=len(lane_armed) + len(lane_screen), fast_screened=screened, fast_armed=len(lane_armed),
+            armed_lane_seconds=round(armed_seconds, 1))
+        return [] if commit is not None else armed_ideas + screen_ideas
+
+    async def _withdraw(self, gone: list[str], now: datetime) -> None:
+        if not gone:
+            return
+        withdrawn = await asyncio.to_thread(self.store.withdraw_ideas, gone, ABSENT_REASON, now)
+        view = self.state.setdefault("timeliness", {})
+        view["withdrawn_ideas"] = view.get("withdrawn_ideas", 0) + len(withdrawn)
 
     @staticmethod
     def _vanished_triggers(symbol: str, root: str, prev, bars: list[Bar], params: dict, now: datetime,
@@ -733,8 +881,10 @@ class IdeasService:
         return True
 
     async def worker(self) -> None:
-        """Daily scan after the close (or when stale), the fast loop (staged option entries, a short pause between
-        passes instead of 5 minutes) and, as its own task, the slow loop (equity 15m / intraday option 5m families)."""
+        """Daily scan after the close (or when stale), the fast loop (staged option entries) and, as its own task, the
+        slow loop (equity 15m / intraday option 5m families). T-267: each fast pass starts ``bar_settle_s`` after a
+        1-minute bar close (it used to sleep a fixed 15 s after a pass of up to 75 s, so a bar closing just after a
+        pass started waited ~90 s for the next one); a pass that overran a close starts again at once."""
         slow = asyncio.create_task(self._slow_loop())
         try:
             while True:
@@ -743,8 +893,9 @@ class IdeasService:
                     continue
                 try:
                     latest = self.store.latest_scan()
-                    if not latest or latest.get("as_of") != self.last_completed_session().isoformat():
+                    if not latest or latest.get("as_of") != self.last_completed_session(self.clock()).isoformat():
                         await self.scan()
+                    started = self.clock()
                     await self.fast_pass()
                     if self.state.get("state") != "FAILED":
                         self.state["error"] = None
@@ -752,7 +903,10 @@ class IdeasService:
                     self.state.update(error=f"{type(exc).__name__}: {exc}"[:300])
                     await asyncio.sleep(max(self.tuning.cycle_sleep_s, 30))
                     continue
-                await asyncio.sleep(self.tuning.cycle_sleep_s)
+                # the next pass starts on the first bar close after this one STARTED (+ settle): at once if this
+                # pass overran that close, so an overrun never costs a whole minute
+                due = next_bar_close(started, 1) + timedelta(seconds=self.tuning.bar_settle_s)
+                await asyncio.sleep(max(0.0, (due - self.clock()).total_seconds()))
         finally:
             slow.cancel()
 
@@ -763,7 +917,10 @@ class IdeasService:
                     await self.slow_pass()
                 except Exception as exc:
                     self.state.update(error=f"slow pass: {type(exc).__name__}: {exc}"[:300])
-            await asyncio.sleep(self.tuning.slow_interval_s)
+            # T-267: start on the bar-close grid (default every 5-minute close, which includes the 15-minute ones)
+            # instead of 300 s after the pass ended (a 150 s pass + 300 s pause = a 7.5-minute cycle, unaligned)
+            await asyncio.sleep(seconds_to_next_pass(self.clock(), max(1, round(self.tuning.slow_interval_s / 60)),
+                                                     self.tuning.bar_settle_s))
 
 
 

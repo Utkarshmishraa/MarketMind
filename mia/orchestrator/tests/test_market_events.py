@@ -65,10 +65,10 @@ class Nse:
 
     def __call__(self, request: httpx.Request) -> httpx.Response:
         self.calls.append(str(request.url))
-        # The static archive file gets a browser UA (NSE never answers the MarketMind tokens there); the
-        # cookie-handshake JSON path keeps the configured UA.
-        static = request.url.path.endswith("fo_secban.csv")
-        assert request.headers["user-agent"] == (src.STATIC_USER_AGENT if static else "test-agent")
+        # Every NSE host gets a browser UA (NSE's edge never answers the MarketMind tokens: the archive CSV since
+        # 0ad0325, the cookie-handshake JSON path since T-411); other hosts keep the configured UA.
+        nse = src.is_nse_host(request.url.host)
+        assert request.headers["user-agent"] == (src.STATIC_USER_AGENT if nse else "test-agent")
         if request.url.path == "/":
             return httpx.Response(200, text="<html>", headers={"set-cookie": "nsit=abc; Path=/"})
         if request.url.path.startswith("/api/"):

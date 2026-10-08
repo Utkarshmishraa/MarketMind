@@ -148,7 +148,7 @@ timer() { # timer [required hh:mm list (space separated, optional)]
   [ "$ok" = yes ] && pass "$t" "armed, next $next (schedule: $sched)" || fail "$t" "next $next does not match the unit schedule ($sched)"
 }
 timer mia-recorder.timer          # 08:50 Mon-Fri
-timer mia-ban-list.timer          # 08:05 08:40 17:30
+timer mia-ban-list.timer          # 07:30 07:50 08:05 08:20 08:40 08:55 17:30 19:00 21:30
 timer marketmind-preopen-check.timer   # 08:35
 timer marketmind-disk-guard.timer   # 19:30
 timer marketmind-session-bundle.timer  # nightly bundle 19:20 + 08:00 rerun
