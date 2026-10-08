@@ -91,8 +91,10 @@ def test_option_evidence_comes_from_loopback_data_service_not_the_remote_feed(tm
     assert evidence['premium'] == 135.35 and evidence['bid_ask_spread_pct'] is not None
     assert evidence['volume_lots'] == 47161335 / 65   # T-345: units -> lots
     assert not set(OPTION_CODES) & set(result['risk']['blocks'])
-    # The option plan is still not built (D-007 / T-370): these stay, by construction, until the user decides.
-    assert {'OPTION_STOP_UNAVAILABLE', 'OPTION_TARGET_UNAVAILABLE'} <= set(result['risk']['blocks'])
+    # U1 (user 8 Oct 2026): the pipeline is the market-context card and has no option plan by design; the plan codes
+    # are no longer reported as if a trade engine were failing.
+    assert not {'OPTION_STOP_UNAVAILABLE', 'OPTION_TARGET_UNAVAILABLE'} & set(result['risk']['blocks'])
+    assert result['risk']['entry_plan'].startswith('NONE_BY_DESIGN')
 
 
 def test_explicit_loopback_option_base_is_used_and_non_loopback_is_refused(tmp_path):

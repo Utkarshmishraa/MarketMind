@@ -3759,6 +3759,63 @@ settings:
   enforcement: ADVISORY
   decided_by: USER
   how_to_change: The value itself is set from the "Alerts/day" menu in the Orchestrator header; the bounds are changed by your developer or assistant.
+- id: alerts.new_idea_sound
+  group: alerts
+  source:
+    kind: yaml
+    file: mia/config/alerts.yaml
+    path: new_idea_sound
+  default: top_ranked
+  label: New-idea sound
+  meaning: Which new ideas waiting for approval play the chime. top_ranked = every index idea (underlying listed as segment
+    INDEX in instruments.yaml) plus stock ideas whose underlying and direction are in the day's top-N daily scan (ranked by
+    score, ideas.yaml ranking.top_n); all = every new idea; off = none.
+    A silent idea is still listed, with a note that it is not top-ranked. Exit and stop sounds always play.
+  unit: choice
+  range: top_ranked | all | off
+  risk_class: DISPLAY
+  status: NOT_APPLICABLE
+  enforcement: ADVISORY
+  decided_by: USER
+  how_to_change: 'Changes are checked and logged: ask your developer or assistant to make the change.'
+  note: User decision 8 Oct 2026 (market expert panel Q4, DECISION-LEDGER NOTE 8 Oct). Presentation only; no alert is dropped.
+    The rank itself is UNPROVEN (panel Q4 risk). Index ideas always count as top-ranked (user decision 8 Oct 2026).
+- id: alerts.new_idea_sound_until
+  group: alerts
+  source:
+    kind: yaml
+    file: mia/config/alerts.yaml
+    path: new_idea_sound_until
+  default: '14:45'
+  label: No new-idea sound after
+  meaning: From this IST time no new idea plays a sound (it is still listed, with "no sound after 14:45"). Exit and stop sounds
+    always play.
+  unit: time (IST)
+  range: HH:MM
+  risk_class: DISPLAY
+  status: NOT_APPLICABLE
+  enforcement: ADVISORY
+  decided_by: USER
+  how_to_change: 'Changes are checked and logged: ask your developer or assistant to make the change.'
+  note: User decision 8 Oct 2026 (market expert panel Q4); equals risk.yaml entry.last_new_entry_time_ist today (14:45).
+- id: alerts.daily_summary_from
+  group: alerts
+  source:
+    kind: yaml
+    file: mia/config/alerts.yaml
+    path: daily_summary_from
+  default: '15:45'
+  label: Daily summary available from
+  meaning: The read-only "Today's summary" in desk Review (alerts, gate failures, duplicates, paper outcomes by rank tier, your
+    trades and advisory rules broken) is shown from this IST time. Nothing is sent outside the app.
+  unit: time (IST)
+  range: HH:MM
+  risk_class: DISPLAY
+  status: NOT_APPLICABLE
+  enforcement: ADVISORY
+  decided_by: USER
+  how_to_change: 'Changes are checked and logged: ask your developer or assistant to make the change.'
+  note: User decision 8 Oct 2026 (market expert panel Q4).
 - id: rules.strategy_families
   group: rules
   source:

@@ -327,10 +327,13 @@
     if (exp?.today) flags.push('EXPIRES TODAY');
     if (ctx.phase.indexFrozen && /^(NIFTY|BANKNIFTY|FINNIFTY|MIDCPNIFTY)$/.test(String(lv.c?.underlying || item.payload?.symbol || ''))) flags.push('INDEX FROZEN');
     const lvl = [num(lv.entry) && `E ${price(lv.entry)}`, num(lv.stop) && `SL ${price(lv.stop)}`, num(lv.targets[0]) && `T1 ${price(lv.targets[0])}`].filter(Boolean).join(' · ');
-    return baseRow({key: `q:${item.event_id}`, lane: 'approve', kind: 'idea', queueKind: kind, src: item, idea, symbol: lv.c?.tradingsymbol || null,
+    // 8 Oct 2026 (user decision): why a new idea did or did not chime ("no sound: not top-ranked", "no sound after 14:45").
+    // ctx.soundNote = alerts-fx.js ideaSoundNote with the day policy (desk-v2 passes it); the idea is listed either way.
+    const soundNote = !test && kind === 'pending' && typeof ctx.soundNote === 'function' ? String(ctx.soundNote(item) || '') : '';
+    return baseRow({soundNote, key: `q:${item.event_id}`, lane: 'approve', kind: 'idea', queueKind: kind, src: item, idea, symbol: lv.c?.tradingsymbol || null,
       exchange: lv.c?.exchange || (lv.c ? 'NFO' : 'NSE'), ideaId: item.payload?.idea_id || null, token: lv.c?.instrument_token, segment: item.segment || (item.category === 'STOCK_IDEA' ? 'STOCK' : 'FNO'),
       sortAt: tsOf(itemTimeIso(item)), name: displayName(lv.c, item.payload?.symbol || item.symbol || item.title),
-      sub: `${stamp(itemTimeIso(item))} · ${lvl || 'levels —'}${lv.c ? ` · ${prem.text}` : ''}`, metric: num(lv.rr) ? `R:R ${lv.rr.toFixed(2)}` : '—',
+      sub: `${stamp(itemTimeIso(item))} · ${lvl || 'levels —'}${lv.c ? ` · ${prem.text}` : ''}${soundNote ? ` · ${soundNote}` : ''}`, metric: num(lv.rr) ? `R:R ${lv.rr.toFixed(2)}` : '—',
       chip, approval, approvable: approval.mode !== 'none', test, tier: approval.mode !== 'none' ? 'decide' : 'info', flags, premium: prem, expiry: exp});
   }
   function watchRows(src, ctx) {
@@ -431,7 +434,7 @@
     const m = src.monitor || {};
     const phase = phaseOf(src.session, m.alerts_policy, now);
     const ideasById = new Map((src.ideas || []).map(i => [i.idea_id, i]));
-    const ctx = {now, phase, ideasById, limits: src.limits || {}, test: false};
+    const ctx = {now, phase, ideasById, limits: src.limits || {}, test: false, soundNote: typeof src.soundNote === 'function' ? src.soundNote : null};
     const rows = [];
     const trackerDown = m.active == null && Boolean(src.monitor);
     (m.active || []).forEach(r => rows.push(positionRow(r, m.config || {}, now, phase)));
@@ -911,14 +914,16 @@
   }
   // ── 8 Oct 2026 (live, PETRONET CONVERTED): a lifecycle update of an earlier idea is not a new entry ───────────────────
   const LIFECYCLE_UPDATE = /^(CONVERTED|TARGET(_\d+)?_HIT|STOP_TRAILED|STOP_HIT|TRAILING_STOP_HIT|IDEA_WITHDRAWN|IDEA_CANCELLED)$/;
-  const HORIZON_TEXT = {FLASH: 'FLASH (intraday)', SHORT_TERM: 'SHORT TERM (positional)', OPTION: 'INTRADAY', POSITIONAL: 'POSITIONAL'};
+  // 8 Oct 2026 (user: overnight carry allowed for option ideas): an option idea is never labelled intraday-only
+  const CARRY_NEUTRAL = 'OPTION (may be carried; see the overnight risk)';
+  const HORIZON_TEXT = {FLASH: 'FLASH (intraday)', SHORT_TERM: 'SHORT TERM (positional)', OPTION: CARRY_NEUTRAL, POSITIONAL: 'POSITIONAL'};
   function horizonOf(item, idea, c) {
     const msg = messageOf(item, idea) || '';
     const m = /Short Term\s*\(([^)]+)\)/i.exec(msg);
     if (m) return `SHORT TERM (${m[1].trim()})`;
     const h = String(item?.payload?.detail?.horizon || item?.payload?.horizon || idea?.horizon || '').toUpperCase();
     if (h) return HORIZON_TEXT[h] || words(h);
-    return c ? 'INTRADAY' : 'see the notification text';
+    return c ? CARRY_NEUTRAL : 'see the notification text';
   }
   // The stored notification text (inbox `message`; else the idea's), shown in the disclosure
   function messageOf(item, idea) {
@@ -1108,9 +1113,171 @@
     return moved;
   }
 
+  // ── 8 Oct 2026 (user: overnight carry ALLOWED for option and paper ideas; DECISION-LEDGER NOTE 8 Oct) ───────────────────
+  // Carried option idea = an OPTION idea opened in an earlier IST session that is still open (entered, not closed). It shows:
+  // the overnight gap warning; a weekend / NSE-holiday warning when the next session is after one; and the trading days left
+  // to expiry (sessions after today up to and including the expiry day, the convention of orchestrator/option_guide.py
+  // trading_days_between), highlighted at 2 or fewer. Calendar = config/market_calendar.json, served by GET /desk/day-policy.
+  // A missing calendar or a year it does not cover says UNKNOWN, never a guess. Pure (the caller passes now).
+  const CARRY_ENDED = new Set(['CLOSED', 'EXPIRED', 'CANCELLED', 'WITHDRAWN', 'STOP_HIT', 'TARGET_HIT', 'TRAILING_STOP_HIT', 'TIME_EXIT', 'EXPIRY_EXIT', 'LAPSED', 'INVALID', 'NOT_LISTED']);
+  const CARRY_NOT_ENTERED = new Set(['PENDING', 'WATCH_ONLY', 'APPROACHING', 'WATCH', 'NOT_ENTERED']);
+  const GAP_TEXT = 'Carried overnight: the price can open beyond the stop (gap); the stop does not protect overnight.';
+  const ISO_DAY = /^\d{4}-\d{2}-\d{2}$/;
+  const dayAdd = (iso, n) => { const d = new Date(`${iso}T00:00:00Z`); d.setUTCDate(d.getUTCDate() + n); return d.toISOString().slice(0, 10); };
+  const weekdayOf = iso => new Date(`${iso}T00:00:00Z`).getUTCDay();
+  const dayLabel = iso => new Date(`${iso}T00:00:00Z`).toLocaleDateString('en-GB', {timeZone: 'UTC', weekday: 'short', day: 'numeric', month: 'short'});
+  const calendarOf = cal => (cal && cal.available !== false && Array.isArray(cal.holidays)
+    ? {holidays: new Set(cal.holidays), years: new Set((cal.years || []).map(Number))} : null);
+  const isTradingDay = (iso, c) => weekdayOf(iso) !== 0 && weekdayOf(iso) !== 6 && !c.holidays.has(iso);
+  function nextTradingDay(iso, c) {
+    let d = iso;
+    for (let i = 0; i < 20; i += 1) { d = dayAdd(d, 1); if (isTradingDay(d, c)) return d; }
+    return null;
+  }
+  function tradingDaysBetween(startIso, endIso, c) {   // sessions after start up to and including end
+    let n = 0, d = startIso;
+    for (let i = 0; i < 400 && d < endIso; i += 1) { d = dayAdd(d, 1); if (isTradingDay(d, c)) n += 1; }
+    return n;
+  }
+  function carryFacts(idea, calendar, now) {
+    if (!idea || idea.kind !== 'OPTION') return null;
+    const status = String(idea.status || '').toUpperCase();
+    if (CARRY_ENDED.has(status) || CARRY_NOT_ENTERED.has(status)) return null;
+    const today = istDay(new Date(now).toISOString());
+    const opened = ISO_DAY.test(String(idea.opened_session || '')) ? String(idea.opened_session) : istDay(idea.entry_at || idea.events?.[0]?.at || '');
+    if (!opened || !today || opened >= today) return null;
+    const c = calendarOf(calendar), notes = [GAP_TEXT];
+    const out = {carried: true, openedSession: opened, gap: GAP_TEXT, weekend: null, nextSession: null, dte: null, dteLow: false, dteText: null, notes};
+    if (!c) { out.weekend = 'Next session UNKNOWN: the NSE holiday calendar is not loaded'; notes.push(out.weekend); }
+    else {
+      const next = nextTradingDay(today, c);
+      const year = next ? Number(next.slice(0, 4)) : null;
+      if (!next || (c.years.size && !c.years.has(year))) { out.weekend = `Next session UNKNOWN: the NSE holiday calendar for ${year || 'the coming days'} is not loaded`; notes.push(out.weekend); }
+      else {
+        out.nextSession = next;
+        const between = [];
+        for (let d = dayAdd(today, 1); d < next; d = dayAdd(d, 1)) between.push(d);
+        const hols = between.filter(d => c.holidays.has(d)), weekend = between.some(d => weekdayOf(d) === 0 || weekdayOf(d) === 6);
+        if (between.length) {
+          const what = [weekend ? 'the weekend' : '', hols.length ? `the NSE holiday${hols.length > 1 ? 's' : ''} ${hols.map(dayLabel).join(', ')}` : ''].filter(Boolean).join(' and ');
+          out.weekend = `Next session ${dayLabel(next)}, after ${what} (${between.length} non-trading day${between.length > 1 ? 's' : ''}): more time decay and a bigger gap risk.`;
+          notes.push(out.weekend);
+        }
+      }
+    }
+    const expiry = String(idea.contract?.expiry || '').slice(0, 10);
+    if (!ISO_DAY.test(expiry)) out.dteText = 'Trading days to expiry UNKNOWN: no expiry on the contract';
+    else if (!c) out.dteText = `Trading days to expiry UNKNOWN: the NSE holiday calendar is not loaded (expiry ${expiry})`;
+    else if (expiry < today) out.dteText = `Contract expired on ${expiry}`;
+    else {
+      out.dte = tradingDaysBetween(today, expiry, c);
+      out.dteLow = out.dte <= 2;
+      out.dteText = out.dte === 0 ? `Expires today (${expiry})` : `${out.dte} trading day${out.dte === 1 ? '' : 's'} to expiry (${dayLabel(expiry)})`;
+    }
+    notes.push(out.dteText);
+    return out;
+  }
+
+  // ── 8 Oct 2026 (user decision, panel Q4): "Today's summary" from 15:45 IST, read-only ───────────────────────────────────
+  // Inputs (the payloads the desk already reads): src.monitor (silenced, queue.blocked / held, closed_today.day + items,
+  // active), src.outcomes (GET /session-outcomes: paper outcome per idea), src.closed (GET /personal/closed: the Tracker's
+  // closed legs), src.budget (one_r), src.limits (last_entry_time); policy = GET /desk/day-policy (summary time, ranked
+  // shortlist); rankOf(subject, ranking) = alerts-fx.js rankOf (passed in so this file stays standalone). Nothing is sent
+  // outside the app. Counting basis stated: a trade = a COMPLETED leg (FIFO from fills); an entry = a leg opened today.
+  const PAPER_LABEL = 'paper, UNPROVEN rules, gross; not your trades';
+  const OUTCOME_KEY = {T1_BEFORE_STOP: 't1', STOP_FIRST: 'stop', OPEN: 'open', EXPIRED: 'timeExit', NOT_ENTERED: 'notEntered'};
+  const istHm = ms => { try { return new Date(ms).toLocaleTimeString('en-GB', {timeZone: 'Asia/Kolkata', hour: '2-digit', minute: '2-digit', hour12: false}); } catch { return ''; } };
+  function summaryGate(policy, now) {
+    const from = policy?.new_idea_sound?.summary_from_ist || null;
+    if (!policy) return {available: false, from, text: "Today's summary UNAVAILABLE: the day policy (GET /desk/day-policy) is not loaded"};
+    if (!from) return {available: false, from, text: `Today's summary UNAVAILABLE: ${policy.new_idea_sound?.reason || 'daily_summary_from is not set in alerts.yaml'}`};
+    const t = istHm(now);
+    return t >= from ? {available: true, from, text: ''} : {available: false, from, text: `Today's summary is available after ${from} IST.`};
+  }
+  // "33 completed legs incl. 1 carried from an earlier day; 32 entries today" (item C). day = the Tracker day block.
+  function countingBasis(day, closedLegs, now) {
+    if (!day || typeof day !== 'object') return null;
+    const today = istDay(new Date(now).toISOString());
+    const legs = Array.isArray(closedLegs) ? closedLegs : [];
+    const carriedLegs = legs.filter(l => l && (l.opened_at_basis === 'CARRIED_FROM_EARLIER_SESSION' || !l.opened_at || istDay(l.opened_at) < today));
+    const trades = num(day.trades) ? day.trades : null, entries = num(day.entries_today) ? day.entries_today : null;
+    const carriedKnown = legs.length > 0 || trades === 0;
+    const parts = [trades === null ? 'completed legs —' : `${trades} completed leg${trades === 1 ? '' : 's'}${carriedKnown && carriedLegs.length ? ` incl. ${carriedLegs.length} carried from an earlier day` : ''}`,
+      entries === null ? 'entries today —' : `${entries} entr${entries === 1 ? 'y' : 'ies'} today`];
+    return {text: parts.join('; '), trades, entries, carried: carriedKnown ? carriedLegs.length : null,
+      carriedNames: carriedLegs.map(l => l.display_name || l.name || l.tradingsymbol).filter(Boolean),
+      winsBasis: 'wins and losses count completed legs (gross, before charges); a carried leg counts on the day it closes'};
+  }
+  function directionOf(row) {
+    const ts = String(row?.tradingsymbol || '').toUpperCase();
+    return /PE$/.test(ts) ? 'SELL' : /CE$/.test(ts) ? 'BUY' : String(row?.side || 'BUY').toUpperCase() === 'SELL' ? 'SELL' : 'BUY';
+  }
+  function dailySummary(src, policy, now, rankOf) {
+    const s = src || {}, m = s.monitor || {};
+    const gate = summaryGate(policy, now);
+    const out = {...gate, paperLabel: PAPER_LABEL, alerts: null, paper: null, mine: null, rules: null};
+    // 1. alerts: alerted / failed a gate (kept for review) / duplicates, per segment (the same counts as silencedLine)
+    const sil = m.silenced;
+    if (sil && sil.by_segment) {
+      const q = m.queue || {};
+      const segs = ['FNO', 'STOCK'].map(seg => {
+        const x = sil.by_segment[seg] || {shown: 0, silenced: 0, by_reason: {}};
+        const reasons = {...(x.by_reason || {})}; const dup = reasons.duplicate_option || 0; delete reasons.duplicate_option;
+        const gateFailed = [...(q.blocked || []), ...(q.held || [])].filter(i => (i && (i.segment || 'FNO')) === seg).length;
+        return {segment: seg, alerted: Math.max(0, (x.shown || 0) - gateFailed), gateFailed, duplicates: dup, heldBack: Object.values(reasons).reduce((a, b) => a + b, 0)};
+      });
+      out.alerts = {segments: segs, total: segs.reduce((a, r) => ({alerted: a.alerted + r.alerted, gateFailed: a.gateFailed + r.gateFailed, duplicates: a.duplicates + r.duplicates, heldBack: a.heldBack + r.heldBack}), {alerted: 0, gateFailed: 0, duplicates: 0, heldBack: 0}),
+        note: "Gate-failed ideas are kept for review and never sounded. Counts start from when the notification log was added (GET /monitor 'silenced')."};
+    } else out.alerts = {unavailable: 'alert counts UNAVAILABLE: GET /monitor has no notification summary'};
+    // 2. paper ideas per ranked tier (session outcomes, LIVE rows only)
+    const rows = (Array.isArray(s.outcomes?.items) ? s.outcomes.items : []).filter(r => r && r.provenance === 'LIVE');
+    const ranking = policy?.ranking || null, rankable = ranking && ranking.available === true && typeof rankOf === 'function';
+    const tier = (id, title) => ({id, title, ideas: 0, entered: 0, t1: 0, stop: 0, open: 0, timeExit: 0, notEntered: 0, gross: 0, grossKnown: 0, grossMissing: 0});
+    const tiers = rankable ? {top: tier('top', `Top-ranked (index ideas + top ${ranking.top_n} scan per side)`), rest: tier('rest', 'Rest')} : {all: tier('all', 'All ideas (rank UNAVAILABLE)')};
+    for (const r of rows) {
+      const t = rankable ? (rankOf({symbol: String(r.symbol || '').toUpperCase(), direction: directionOf(r)}, ranking).top ? tiers.top : tiers.rest) : tiers.all;
+      t.ideas += 1;
+      t[OUTCOME_KEY[r.outcome] || 'open'] += 1;
+      if (r.outcome !== 'NOT_ENTERED') t.entered += 1;
+      if (r.outcome !== 'NOT_ENTERED' && r.outcome !== 'OPEN') { if (num(r.gross_rupees_1_lot)) { t.gross += r.gross_rupees_1_lot; t.grossKnown += 1; } else t.grossMissing += 1; }
+    }
+    Object.values(tiers).forEach(t => { t.gross = t.grossKnown ? Math.round(t.gross * 100) / 100 : null; });
+    out.paper = {tiers: Object.values(tiers), label: PAPER_LABEL, unavailable: s.outcomes ? null : 'paper outcomes UNAVAILABLE: GET /session-outcomes not loaded',
+      rankNote: rankable ? `Rank = the day's ranked shortlist (${ranking.source}); the rank itself is UNPROVEN.` : `Rank UNAVAILABLE: ${ranking?.reason || 'the day policy is not loaded'}.`,
+      basis: 'Outcome = first of target 1 / stop after the entry alert; time exit = closed another way (time / expiry); gross rupees for 1 lot, before costs, settled ideas only.'};
+    // 3. your trades of the day (the Tracker day block; nothing recomputed)
+    const day = m.closed_today?.day || null;
+    const legs = Array.isArray(s.closed?.items) ? s.closed.items : (Array.isArray(m.closed_today?.items) ? m.closed_today.items : []);
+    if (day) {
+      const basis = countingBasis(day, legs, now);
+      out.mine = {entries: num(day.entries_today) ? day.entries_today : null, completed: num(day.trades) ? day.trades : null, openLegs: num(day.open_legs) ? day.open_legs : null,
+        wins: num(day.wins) ? day.wins : null, losses: num(day.losses) ? day.losses : null,
+        gross: num(day.closed_gross) ? day.closed_gross : null, charges: num(day.costs) ? day.costs : null, net: num(day.closed_net) ? day.closed_net : null,
+        basis, source: day.note || 'Trade Tracker day block (FIFO from fills)'};
+    } else out.mine = {unavailable: 'your trades UNAVAILABLE: the Tracker day block is not in GET /monitor'};
+    // 4. advisory rules broken (D-006: information, never a block)
+    const today = istDay(new Date(now).toISOString());
+    const lastEntry = HHMM_RE.test(String(s.limits?.last_entry_time || '')) ? String(s.limits.last_entry_time) : null;
+    const oneR = num(s.budget?.one_r) ? s.budget.one_r : null;
+    const firstFill = l => l && l.opened_at && l.opened_at_basis !== 'CARRIED_FROM_EARLIER_SESSION' && istDay(l.opened_at) === today;
+    const open = (Array.isArray(m.active) ? m.active : []).filter(r => r && !r.closing);
+    const todays = [...legs.filter(firstFill), ...open.filter(firstFill)];
+    const late = lastEntry ? todays.filter(l => hhmm(l.opened_at) > lastEntry) : null;
+    const closedRisk = legs.filter(firstFill).map(l => num(l.risk?.rupees_to_stop) ? l.risk.rupees_to_stop : null);
+    const above = oneR === null ? null : closedRisk.filter(v => v !== null && v > oneR).length + open.filter(r => r.sizing && /^(SKIP_SIZE|OVER_BUDGET)$/.test(String(r.sizing.flag || ''))).length;
+    const limit = num(day?.entries_limit) ? day.entries_limit : null, entries = num(day?.entries_today) ? day.entries_today : null;
+    out.rules = {
+      late: late === null ? {n: null, text: 'Late entries UNKNOWN: the last entry time is not in GET /ideas/config'} : {n: late.length, text: `${late.length} entr${late.length === 1 ? 'y' : 'ies'} after the last entry time ${lastEntry}`, names: late.map(l => l.display_name || l.name || l.tradingsymbol)},
+      above1R: above === null ? {n: null, text: 'Above 1R UNKNOWN: 1R is not known (GET /risk-budget)'} : {n: above, text: `${above} leg${above === 1 ? '' : 's'} with the risk at the stop above 1R (${money(oneR)})${closedRisk.some(v => v === null) ? `; ${closedRisk.filter(v => v === null).length} closed leg(s) without a recorded risk` : ''}`},
+      overLimit: limit === null || entries === null ? {n: null, text: 'Trades over the advisory limit: no advisory trades-per-day limit in the day block'} : {n: Math.max(0, entries - limit), text: `${Math.max(0, entries - limit)} entr${Math.max(0, entries - limit) === 1 ? 'y' : 'ies'} over the advisory limit of ${limit} per day (${entries} entries)`},
+      note: 'ADVISORY personal rules (D-006): information only, nothing was blocked.'};
+    return out;
+  }
+
   const api = Object.freeze({SETTINGS, LANES, FILTERS, groupAlerts, tierOfAlert, levelFacts, levelText, sizingFacts, premiumFacts, liquidityFacts,
     levelsOfItem, displayName, phaseOf, expiryFacts, buildDesk, defaultSelection, neighbour, stripFacts, disciplineFacts, caseSteps, whyLine, istClock,
-    capFold, floodGroups, closedReview, productTag, heldSizing, legEvents, rulesFromItems, riskDayFacts, cardFactLines, GLOSSARY, STEP_LEARN, decisionNote, horizonOf, infoAlertLine, silencedLine, composeTitle, adoptAlertControls});
+    capFold, floodGroups, closedReview, productTag, heldSizing, legEvents, rulesFromItems, riskDayFacts, cardFactLines, GLOSSARY, STEP_LEARN, decisionNote, horizonOf, infoAlertLine, silencedLine, composeTitle, adoptAlertControls,
+    carryFacts, tradingDaysBetween, nextTradingDay, dailySummary, summaryGate, countingBasis, GAP_TEXT, PAPER_LABEL});
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   if (root) root.MIA_DESK_MODEL = api;
 })(typeof window !== 'undefined' ? window : null);

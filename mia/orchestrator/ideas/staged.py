@@ -12,6 +12,8 @@ from dataclasses import dataclass, field
 from datetime import date, datetime, time, timedelta
 from typing import Callable
 
+import market_rates
+import market_schedule
 from orchestrator.ideas.equity import DailyContext
 from orchestrator.ideas.evidence import entry_evidence
 from orchestrator.ideas.lifecycle import Idea, IdeaEvent, stable_id, step_option
@@ -338,15 +340,26 @@ def find_approaching(prev: DailyContext, bars: list[Bar], side: str, rule: dict,
 
 def staged_levels(entry: float, spot: float, contract: Contract, at: datetime, atr: float,
                   params: dict) -> tuple[float, tuple[float, float, float], float, float] | None:
-    """Targets/stop = ATR-multiple underlying moves priced with the entry's implied volatility."""
-    years = (datetime.combine(contract.expiry, time(15, 30), IST) - at).total_seconds() / (365 * 86400)
-    vol = implied_vol(entry, spot, contract.strike, years, 0.065, contract.option_type)
+    """Targets/stop = ATR-multiple underlying moves priced with the entry's implied volatility.
+
+    T-409 (design section 3, B3): one pricing convention with premium_levels. The rate is the dated
+    config/market_rates.yaml value (``params["risk_free_rate"]`` overrides, e.g. a replay pinned to its own rate) and
+    the expiry instant comes from the session schedule (market_schedule.option_expiry_at, 15:30 today, XD-007), not the
+    old hard-coded 0.065 and time(15, 30). No schedule row for the expiry -> no levels (fail closed)."""
+    try:
+        expiry_at = market_schedule.option_expiry_at(contract.expiry)
+    except market_schedule.ScheduleError:
+        return None
+    rate = params.get("risk_free_rate")
+    rate = float(rate) if isinstance(rate, (int, float)) and not isinstance(rate, bool) else market_rates.risk_free_rate()
+    years = (expiry_at - at).total_seconds() / (365 * 86400)
+    vol = implied_vol(entry, spot, contract.strike, years, rate, contract.option_type)
     if vol is None:
         return None
     sign = 1 if contract.option_type == "CE" else -1
-    targets = tuple(nice_premium(bs_price(spot + sign * m * atr, contract.strike, years, vol, 0.065,
+    targets = tuple(nice_premium(bs_price(spot + sign * m * atr, contract.strike, years, vol, rate,
                                           contract.option_type)) for m in params["target_atr"])
-    stop_raw = bs_price(spot - sign * params["stop_atr"] * atr, contract.strike, years, vol, 0.065, contract.option_type)
+    stop_raw = bs_price(spot - sign * params["stop_atr"] * atr, contract.strike, years, vol, rate, contract.option_type)
     stop = nice_premium(min(stop_raw, entry * (1 - params["min_risk_pct"] / 100)))
     if not (stop < entry < targets[0] < targets[1] < targets[2]):
         return None

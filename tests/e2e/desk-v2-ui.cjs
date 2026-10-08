@@ -112,6 +112,10 @@ const server = http.createServer((req, res) => {
   if (p === '/api/orchestrator/risk-budget') return json(res, {one_r: 6000, risk_pct: 2, equity: 300000, equity_source: 'KITE_START_OF_DAY', equity_as_of: iso(150), live_cash: 285000,
     daily_limit_r: 3, daily_budget_rupees: 18000, max_capital_per_trade_rupees: 12000, max_capital_per_trade_pct: 4, confirmed: true, enforced: false, unavailable: {}});
   if (p === '/api/orchestrator/risk-day') return json(res, riskDay);
+  // 8 Oct 2026 (user decisions): the desk day policy (SIMULATED shortlist; the values mirror alerts.yaml)
+  if (p === '/api/orchestrator/desk/day-policy') return json(res, {today: IST_DAY, new_idea_sound: {mode: 'top_ranked', until_ist: '14:45', summary_from_ist: '15:45', valid: true, reason: null},
+    ranking: {available: true, top_n: 6, source: 'SIMULATED scan', buy: [{symbol: 'NIFTY', rank: 1}], sell: []}, calendar: {available: true, holidays: ['2026-10-20'], years: [2026], verified_on: '2026-10-02', sources: []},
+    session: {trading_day: true}, note: 'SIMULATED fixture'});
   if (p === '/api/orchestrator/ui-prefs/alert-cap') return json(res, {value: capValue, choices: [1, 5, 10, 20]});
   if (p === '/api/orchestrator/alerts/history') return json(res, {count: 2, by_tier: {critical: 1, action: 1, info: 0}, items: [
     {event_id: 'al-crit', event_at: iso(1), tier: 'critical', event_type: 'STOP_HIT', tradingsymbol: 'NIFTY26O1325150CE', shown: true, summary: 'SIMULATED stop'},
@@ -406,7 +410,7 @@ const server = http.createServer((req, res) => {
         await page.locator('.dv-viewseg button', {hasText: 'Review'}).click();
         await page.waitForSelector('.dv-review:not([hidden]) .dv-rnav');
         assert.equal(await page.locator('.dv-desk').isVisible(), false);
-        const sectionChecks = {outcomes: /T1 before stop.*SIMULATED/s, closed: /What happened|PARTLY CHECKED|RULES/, alerts: /stop hit.*SIMULATED stop/s, replay: /Load session from Kite/,
+        const sectionChecks = {summary: /available after 15:45/, outcomes: /T1 before stop.*SIMULATED/s, closed: /What happened|PARTLY CHECKED|RULES/, alerts: /stop hit.*SIMULATED stop/s, replay: /Load session from Kite/,
           test: /Run test replay.*Reference alerts reproduced/s, paper: /Triggered \(paper\)/, scanner: /SIMSTK1.*Breakout PDH/s, markets: /WATCH ONLY/, diagnostics: /READY.*SIMULATED condition|Signals today/s,
           operations: /Service performance|Session testing/, map: /Old layout.*Desk v2/s};
         for (const [id, re] of Object.entries(sectionChecks)) {
@@ -493,6 +497,15 @@ const server = http.createServer((req, res) => {
       assert.deepEqual(strip.clipped, [], `no pill text is cut at ${hm}: ` + JSON.stringify(strip.widths));
       if (mode === 'LIVE') assert.match(await page.locator('.dv-strip').textContent(), /frozen/, 'closing auction: index shown as frozen');
       else assert.match(await page.locator('.dv-phase').textContent(), /CLOSED/);
+      if (mode === 'CLOSED') {   // 8 Oct 2026 (user decision): Today's summary is shown after 15:45 IST
+        await page.locator('.dv-viewseg button', {hasText: 'Review'}).click();
+        await page.locator('.dv-rnav button[data-section="summary"]').click();
+        await page.waitForFunction(() => /Today's summary ·.*Alerts today.*Paper ideas by rank tier \(paper, UNPROVEN rules, gross; not your trades\).*Your trades today.*Advisory rules broken/s
+          .test(document.querySelector('.dv-rsec[data-section="summary"]')?.textContent || ''), null, {timeout: 8000})
+          .catch(async () => { throw new Error(`Review › summary at ${hm}: ${(await page.locator('.dv-rsec').textContent()).slice(0, 400)}`); });
+        await page.screenshot({path: path.join(SHOTS, 'v2-1920-review-summary-1630.png')});
+        await page.locator('.dv-viewseg button', {hasText: 'Desk'}).click();
+      }
       await page.screenshot({path: path.join(SHOTS, `v2-1920-strip-${hm.replace(':', '')}.png`)});
       await ctx.close();
       console.log(`[ok] strip one row at ${hm} ${mode}`);
@@ -513,7 +526,7 @@ const server = http.createServer((req, res) => {
       await page.screenshot({path: path.join(SHOTS, 'v2-orch-load.png')});
       measures['orch tour on load (outside the session it is offered once)'] = await page.locator('.dv-tour:not([hidden])').count();
       await page.locator('.dv-viewseg button', {hasText: 'Review'}).click({timeout: 5000});
-      for (const id of ['outcomes', 'closed', 'alerts', 'replay', 'test', 'paper', 'scanner', 'markets', 'diagnostics', 'operations', 'map']) {
+      for (const id of ['summary', 'outcomes', 'closed', 'alerts', 'replay', 'test', 'paper', 'scanner', 'markets', 'diagnostics', 'operations', 'map']) {
         await page.locator(`.dv-rnav button[data-section="${id}"]`).click();
         await sleep(700);
         measures[`orch Review ${id}`] = (await page.locator('.dv-rsec').textContent()).replace(/\s+/g, ' ').slice(0, 90);

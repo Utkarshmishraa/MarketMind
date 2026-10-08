@@ -274,3 +274,72 @@ test('8 Oct: Sound test cycles all three sounds', () => {
   assert.match(src, /SOUND_TEST\.forEach\(\(n, i\) => setTimeout\(\(\) => play\(n\)/);
   assert.match(src, /siren[\s\S]*\|[\s\S]*coins[\s\S]*\|[\s\S]*chime/);   // the mapping table in the code comment
 });
+
+// ── User decisions 8 Oct 2026 (market expert panel Q4): new-idea sound only for top-ranked ideas, none from 14:45 IST;
+// exit and stop sounds always play. SIMULATED policy and queue items; expected values written out by hand.
+const POLICY = {
+  new_idea_sound: {mode: 'top_ranked', until_ist: '14:45', summary_from_ist: '15:45', valid: true, reason: null},
+  ranking: {available: true, top_n: 6, index_underlyings: ['NIFTY', 'BANKNIFTY', 'FINNIFTY', 'MIDCPNIFTY'], buy: [{symbol: 'RELIANCE', rank: 1}, {symbol: 'TCS', rank: 4}], sell: [{symbol: 'INFY', rank: 2}]},
+};
+const at = hm => Date.parse(`2026-10-08T${hm}:00+05:30`);
+const qItem = (id, symbol, optionType, extra = {}) => ({event_id: id, status: 'PENDING_APPROVAL', category: 'FNO_IDEA', segment: 'FNO',
+  payload: {event_type: 'IDEA', idea_id: `I-${id}`, symbol, contract: {underlying: symbol, option_type: optionType, tradingsymbol: `${symbol}26OCT100${optionType}`}}, ...extra});
+
+test('8 Oct: a top-ranked new idea chimes before 14:45; a not-top-ranked one is silent with its note', () => {
+  const top = fx.newIdeaSound(qItem('A', 'RELIANCE', 'CE'), POLICY, at('11:00'));
+  assert.equal(top.sound, true); assert.equal(top.note, 'top-ranked #1');
+  const rest = fx.newIdeaSound(qItem('B', 'SBIN', 'CE'), POLICY, at('11:00'));
+  assert.equal(rest.sound, false); assert.equal(rest.note, "no sound: not in today's top-6 scan");
+  // the direction matters: INFY is ranked on the SELL side only, so an INFY CE (bullish) is not top-ranked; INFY PE is
+  assert.equal(fx.newIdeaSound(qItem('C', 'INFY', 'CE'), POLICY, at('11:00')).sound, false);
+  assert.equal(fx.newIdeaSound(qItem('D', 'INFY', 'PE'), POLICY, at('11:00')).note, 'top-ranked #2');
+  // a stock idea uses its side
+  assert.equal(fx.newIdeaSound({event_id: 'S', payload: {symbol: 'TCS', side: 'BUY'}}, POLICY, at('11:00')).sound, true);
+});
+
+test('8 Oct: no new-idea sound from 14:45 IST, even for a top-ranked idea; 14:44 still chimes', () => {
+  assert.equal(fx.newIdeaSound(qItem('A', 'RELIANCE', 'CE'), POLICY, at('14:44')).sound, true);
+  const late = fx.newIdeaSound(qItem('A', 'RELIANCE', 'CE'), POLICY, at('14:45'));
+  assert.equal(late.sound, false); assert.equal(late.note, 'no sound after 14:45');
+  assert.equal(fx.newIdeaSound(qItem('A', 'RELIANCE', 'CE'), POLICY, at('15:10')).note, 'no sound after 14:45');
+  // the cut-off is the configured value, not a constant in this file
+  const p2 = {...POLICY, new_idea_sound: {...POLICY.new_idea_sound, until_ist: '13:00'}};
+  assert.equal(fx.newIdeaSound(qItem('A', 'RELIANCE', 'CE'), p2, at('13:30')).note, 'no sound after 13:00');
+  const src = fs.readFileSync(path.join(dashboard, 'alerts-fx.js'), 'utf8');
+  assert.doesNotMatch(src, /['"`]14:45['"`]/);
+});
+
+test('8 Oct: modes all / off, rank unavailable, and a missing or invalid policy (earlier behaviour: may chime)', () => {
+  const all = {...POLICY, new_idea_sound: {...POLICY.new_idea_sound, mode: 'all'}};
+  assert.equal(fx.newIdeaSound(qItem('B', 'SBIN', 'CE'), all, at('11:00')).sound, true);
+  assert.equal(fx.newIdeaSound(qItem('B', 'SBIN', 'CE'), all, at('15:00')).sound, false);
+  const off = {...POLICY, new_idea_sound: {...POLICY.new_idea_sound, mode: 'off'}};
+  assert.equal(fx.newIdeaSound(qItem('A', 'RELIANCE', 'CE'), off, at('10:00')).note, 'no sound: new-idea sound is off');
+  const noRank = {...POLICY, ranking: {available: false, reason: 'no daily scan stored yet'}};
+  assert.equal(fx.newIdeaSound(qItem('A', 'RELIANCE', 'CE'), noRank, at('10:00')).note, 'no sound: rank unavailable (no daily scan stored yet)');
+  assert.equal(fx.newIdeaSound(qItem('B', 'SBIN', 'CE'), null, at('15:00')).sound, true);
+  assert.equal(fx.newIdeaSound(qItem('B', 'SBIN', 'CE'), {new_idea_sound: {valid: false, reason: 'bad'}}, at('15:00')).sound, true);
+  // the listed note is decided at the idea's own event time
+  assert.equal(fx.ideaSoundNote({...qItem('A', 'RELIANCE', 'CE'), event_at: '2026-10-08T14:30:00+05:30'}, POLICY, at('15:30')), 'top-ranked #1');
+});
+
+test('8 Oct: exit and stop sounds always play, also after 14:45 and for any rank (plan() is unchanged)', () => {
+  const late = Date.parse('2026-10-08T15:05:00+05:30');
+  const stop = fx.plan(fx.classify({now: late, alerts: [{event_id: 'X1', event_type: 'STOP_HIT', position_id: 'P1', category: 'PERSONAL_TRADE', event_at: new Date(late - 5000).toISOString()}], active: []}), ctx());
+  assert.equal(stop[0].sound, 'siren');
+  const tgt = fx.plan(fx.classify({now: late, alerts: [{event_id: 'X2', event_type: 'TARGET_1_HIT', position_id: 'P1', category: 'PERSONAL_TRADE', event_at: new Date(late - 5000).toISOString()}], active: []}), ctx());
+  assert.equal(tgt[0].sound, 'coins');
+  const src = fs.readFileSync(path.join(dashboard, 'alerts-fx.js'), 'utf8');
+  assert.match(src, /const loud = fresh\.filter\(id => newIdeaSound\(byId\.get\(id\), dayPolicy, now\)\.sound\)/);   // only the chime path reads the policy
+});
+
+test('8 Oct (user): index ideas always count as top-ranked, also with a missing scan; none after 14:45', () => {
+  const nifty = qItem('N', 'NIFTY', 'PE');
+  assert.deepEqual([fx.newIdeaSound(nifty, POLICY, at('10:00')).sound, fx.newIdeaSound(nifty, POLICY, at('10:00')).note], [true, 'index idea: always sounds']);
+  const noScan = {...POLICY, ranking: {available: false, reason: 'no daily scan stored yet', index_underlyings: ['NIFTY', 'BANKNIFTY']}};
+  assert.equal(fx.newIdeaSound(qItem('N2', 'BANKNIFTY', 'CE'), noScan, at('14:44')).sound, true);
+  assert.equal(fx.newIdeaSound(qItem('S2', 'SBIN', 'CE'), noScan, at('11:00')).sound, false);   // a stock idea needs the scan
+  assert.equal(fx.newIdeaSound(qItem('N3', 'NIFTY', 'CE'), POLICY, at('14:45')).note, 'no sound after 14:45');
+  // the index list is served from config (instruments.yaml), never a list inside this file
+  assert.doesNotMatch(fs.readFileSync(path.join(dashboard, 'alerts-fx.js'), 'utf8'), /['"]BANKNIFTY['"]/);
+});

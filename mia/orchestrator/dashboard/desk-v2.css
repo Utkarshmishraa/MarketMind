@@ -277,3 +277,7 @@ body.desk-v2-phone .dv-strip .dv-refreshed { display: none; }
 pre.dv-note { white-space: pre-wrap; overflow-wrap: anywhere; }   /* 8 Oct: the notification text wraps, never clipped off-screen */
 /* 8 Oct: the Alert sound row has room, so volume and Sound test stay inline (alerts-fx.css folds them into a hover popover under 1500 px) */
 @media (min-width: 701px) { .dv-soundbar .fx-ctl .fx-volume, .dv-soundbar .fx-ctl .fx-test { display: inline-block; position: static; width: auto; padding: 2px 8px; } .dv-soundbar .fx-ctl .fx-volume { width: 70px; padding: 0; } }
+
+/* 8 Oct 2026: carried option idea (overnight carry allowed): gap / weekend / trading days to expiry, highlighted at <= 2 days */
+.dv-carry { flex-basis: 100%; margin: 4px 0 0; padding: 4px 8px; border-left: 3px solid var(--dv-act, #b7791f); font-size: 12px; line-height: 1.4; }
+.dv-carry[data-low="true"] { border-left-color: var(--dv-crit, #c53030); font-weight: 600; }

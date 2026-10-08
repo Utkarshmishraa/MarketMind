@@ -48,9 +48,11 @@
     testQueue: `${API}/inbox?mode=replay&view=queue&limit=500`, forwarding: `${API}/inbox?mode=live&view=queue&limit=1`, outcomes: `${API}/session-outcomes`,
     // the SAME source key alert-acks.js polls (60 s): joining it costs no extra request; its loader adds today's IST date
     alertHistory: `${API}/alerts/history`,
+    // 8 Oct 2026: the SAME source key alerts-fx.js polls (new-idea sound policy, ranked shortlist, NSE calendar for carried ideas)
+    dayPolicy: `${API}/desk/day-policy`,
   };
   const CADENCE = {monitor: 15000, picks: 10000, observed: 10000, plan: 60000, session: 30000, budget: 60000, ideas: 60000, config: 300000,
-    history: 60000, testMode: 60000, testQueue: 15000, forwarding: 60000, outcomes: 60000, alertHistory: 60000, riskDay: 30000};
+    history: 60000, testMode: 60000, testQueue: 15000, forwarding: 60000, outcomes: 60000, alertHistory: 60000, riskDay: 30000, dayPolicy: 300000};
   const LOADERS = {alertHistory: async () => {
     const r = await fetch(`${API}/alerts/history?date=${encodeURIComponent(F.todayIst())}`, {cache: 'no-store', headers: {Accept: 'application/json'}});
     if (!r.ok) throw new Error(`HTTP ${r.status}`);
@@ -79,7 +81,7 @@
 
   // ── state ────────────────────────────────────────────────────────────────────────────────────────────────────────
   const data = {monitor: null, monitorError: null, picks: null, observed: null, plan: null, session: null, budget: null, ideas: null, riskDay: null,
-    limits: null, history: null, testMode: null, testQueue: null, forwarding: null, outcomes: null, alertHistory: null};
+    limits: null, history: null, testMode: null, testQueue: null, forwarding: null, outcomes: null, alertHistory: null, dayPolicy: null};
   // The last /monitor row of each position this page saw while it was open (memory only, never stored): the after-close
   // review reads its stop, link and early-exit evidence, which the closed-trade rows do not carry.
   const seen = new Map();
@@ -291,6 +293,8 @@
   sub('monitor', d => { data.monitor = d; data.monitorError = null; refreshedAt = Date.now(); (d?.active || []).forEach(r => { if (r && r.key != null && !r.closing) seen.set(String(r.key), r); }); });
   sub('riskDay', d => { data.riskDay = d; });
   sub('alertHistory', d => { data.alertHistory = Array.isArray(d?.items) ? d.items : []; });
+  sub('dayPolicy', d => { data.dayPolicy = d && typeof d === 'object' ? d : data.dayPolicy; });
+  window.addEventListener('mia-day-policy', () => schedule());
   window.addEventListener('mia-alert-cap', () => schedule());
   sub('picks', d => { data.picks = d; });
   sub('observed', d => { data.observed = d; });
@@ -323,7 +327,9 @@
   function srcBundle() {
     return {monitor: data.monitor, testQueue: data.testQueue, picks: data.picks, observed: data.observed, plan: data.plan, ideas: data.ideas,
       history: data.history, budget: data.budget, session: data.session, limits: data.limits || {}, outcomes: data.outcomes,
-      riskDay: data.riskDay, seen, alertHistory: data.alertHistory};
+      riskDay: data.riskDay, seen, alertHistory: data.alertHistory, dayPolicy: data.dayPolicy,
+      // 8 Oct 2026 (user decision): why a new idea did or did not chime (alerts-fx.js; '' before it loads)
+      soundNote: item => { try { return window.MIA_ALERT_FX?.ideaSoundNote?.(item) || ''; } catch { return ''; } }};
   }
   function render(force) {
     const t0 = performance.now();
@@ -394,7 +400,7 @@
     pMode.title = `Trading mode (status, not a button): ${mode}. Telegram forwarding ${data.forwarding === true ? 'ON' : data.forwarding === false ? 'OFF' : 'unknown'}. MarketMind places no orders; you place every order in Kite.`;
     pMode.dataset.tone = /DEMO|SIMULATED/.test(mode) ? 'warn' : '';
     setText(pDay, `P&L ${num(sf.realised) ? signedMoney(sf.realised) : '—'} · open ${num(sf.unrealised) ? signedMoney(sf.unrealised) : '—'} ${sf.basis ? 'gross' : '(basis unknown)'}`);
-    pDay.title = `${data.monitor?.closed_today?.basis || 'Day P&L from your Kite fills (gross; charges not included)'}${num(sf.entriesToday) ? ` · ${sf.entriesToday} trades today` : ''}`;
+    pDay.title = `${data.monitor?.closed_today?.basis || 'Day P&L from your Kite fills (gross; charges not included)'}${(() => { const cb = M.countingBasis(data.monitor?.closed_today?.day, data.monitor?.closed_today?.items, now); return cb ? ` · ${cb.text} (${cb.winsBasis})` : num(sf.entriesToday) ? ` · ${sf.entriesToday} entries today` : ''; })()}`;   // 8 Oct item C: basis stated
     // T-400 (design 9.1, review M1/M3): realised net · open risk · daily budget used, all from GET /risk-day; a missing
     // stop makes it UNAVAILABLE with the position named, never a number
     const rd = sf.riskDay;
@@ -649,7 +655,7 @@
       return;
     }
     const steps = M.caseSteps(row, srcBundle(), {now, isAcked, isSnoozed, readOnly: readOnly()});
-    const sig = JSON.stringify([row.key, gone, steps, row.alerts.map(g => [g.id, g.count, isAcked(g)]), row.name, row.flags, readOnly(), data.forwarding]);
+    const sig = JSON.stringify([row.key, gone, steps, row.alerts.map(g => [g.id, g.count, isAcked(g)]), row.name, row.flags, readOnly(), data.forwarding, Boolean(data.dayPolicy?.calendar), F.istDay(new Date(now).toISOString())]);
     if (!force && sig === ui.caseSig) return;
     if (typing && ui.caseSig && JSON.parse(ui.caseSig)[0] === row.key) return;   // never rebuild under a half-typed reason
     ui.caseSig = sig;
@@ -660,7 +666,9 @@
     const tags = el('span', 'dv-tags');
     const c = row.kind === 'idea' ? M.levelsOfItem(row.src, row.idea).c : row.kind === 'waiting' ? row.src.idea?.contract : null;
     if (row.kind === 'position' && row.product) tags.appendChild(tag(row.product, row.product.startsWith('MIS') ? 'info' : 'act'));   // 8 Oct: NRML · carried overnight
-    else if (row.kind === 'position' || row.kind === 'idea' || row.kind === 'waiting') tags.appendChild(tag(row.kind === 'position' ? 'PRODUCT UNKNOWN' : 'INTRADAY', 'info'));
+    // 8 Oct 2026 (user: overnight carry allowed): an option idea is never labelled intraday-only (carry is allowed)
+    else if (row.kind === 'position') tags.appendChild(tag('PRODUCT UNKNOWN', 'info'));
+    else if (row.kind === 'idea' || row.kind === 'waiting') tags.appendChild(tag(c ? 'MAY BE CARRIED · see the overnight risk' : 'INTRADAY', 'info'));
     if (row.kind === 'idea') tags.appendChild(tag('RULE-MATCH UNPROVEN', 'act'));
     if (row.kind === 'position' && row.src.source === 'PERSONAL') tags.appendChild(tag('PERSONAL', 'mute'));
     const exp = row.expiry || (c?.expiry ? M.expiryFacts(c.expiry, deskModel.phase, now) : null);
@@ -668,6 +676,16 @@
     (row.flags || []).forEach(f => tags.appendChild(tag(f, 'act')));
     if (row.test) tags.appendChild(tag('TEST', 'test'));
     head.appendChild(tags);
+    // 8 Oct 2026: a carried option idea (opened in an earlier session, still open): gap, weekend / holiday, trading days to expiry
+    const carryIdea = row.kind === 'approaching' ? row.src : (row.ideaId ? (data.ideas || []).find(i => i.idea_id === row.ideaId) : null);
+    const carry = carryIdea ? M.carryFacts(carryIdea, data.dayPolicy?.calendar || null, now) : null;
+    if (carry) {
+      tags.appendChild(tag('CARRIED OVERNIGHT', 'act'));
+      if (carry.dteText) tags.appendChild(tag(carry.dte === null ? 'DTE UNKNOWN' : `${carry.dte} trading day${carry.dte === 1 ? '' : 's'} to expiry`, carry.dteLow ? 'crit' : 'mute'));
+      const note = el('p', 'dv-carry', carry.notes.join(' '));
+      note.dataset.low = String(carry.dteLow);
+      head.appendChild(note);
+    }
     const acts = el('span', 'dv-acts');
     acts.append(...symbolBits(row.symbol, row.exchange));
     if (row.symbol && (row.kind === 'position' || row.kind === 'idea' || row.kind === 'waiting')) {

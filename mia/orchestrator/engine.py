@@ -74,6 +74,8 @@ def alert_release_blocks(settings: Settings, decision: dict[str, Any], analysis:
 _WATCH_STATES = frozenset({"WATCH_CE", "WATCH_PE", "WATCHING"})
 _ARMED_STATES = frozenset({"ARMED"})
 _ENTRY_STATES = frozenset({"ENTRY_TRIGGERED"})
+# T-409 / U1 (user 8 Oct 2026): the token of every usable NIFTY pipeline cycle. Not an entry, not a watch, no sound.
+CONTEXT_DECISION = "CONTEXT"
 _BLOCKED_STATES = frozenset({"CHASE_BLOCKED", "INVALIDATED", "EXPIRED", "CANCELLED"})
 
 
@@ -107,10 +109,8 @@ def independence_key(snapshot: CanonicalMarketSnapshot) -> str:
     return snapshot.metadata.source.value
 
 
-def providers_agree(results: list[dict[str, Any]], settings: Settings,
-                    now: datetime | None = None, instrument: str = "NIFTY") -> bool:
-    """Canonical point-in-time qualification used before analysis and final signals."""
-    now = now or datetime.now(timezone.utc)
+def _qualified_sources(results: list[dict[str, Any]], settings: Settings, now: datetime,
+                       instrument: str) -> dict[str, CanonicalMarketSnapshot]:
     qualified: dict[str, CanonicalMarketSnapshot] = {}
     for result in results:
         snapshot = result.get("snapshot")
@@ -124,11 +124,53 @@ def providers_agree(results: list[dict[str, Any]], settings: Settings,
         key = independence_key(snapshot)
         if key not in qualified or meta.observed_at > qualified[key].metadata.observed_at:
             qualified[key] = snapshot
-    if len(qualified) < 2:
-        return False
-    prices = [snapshot.price for snapshot in qualified.values()]
-    return all(abs(left-right) / ((left+right)/2) * 100 <= settings.max_price_disagreement_pct
-               for i, left in enumerate(prices) for right in prices[i+1:])
+    return qualified
+
+
+# T-409 / U2 (user 8 Oct 2026, 'use kite'): the source state replaces the "two independent sources must agree" rule.
+SOURCE_AGREE, SOURCE_DISAGREE, SOURCE_SINGLE, SOURCE_NONE = "AGREE", "DISAGREE", "SINGLE_SOURCE", "NONE"
+SOURCE_USABLE = frozenset({SOURCE_AGREE, SOURCE_SINGLE})
+
+
+def provider_source_state(results: list[dict[str, Any]], settings: Settings, now: datetime | None = None,
+                          instrument: str = "NIFTY") -> dict[str, Any]:
+    """AGREE: two or more independent fresh live keys within tolerance. DISAGREE: two or more beyond tolerance (still a
+    hard block). SINGLE_SOURCE: one independent key (Kite; Insight is Kite-built and keyed ZERODHA): not a block by
+    itself, integrity is checked instead (orchestrator/data_integrity.py). NONE: no fresh live source.
+    ``latest`` is the freshest observation of each key, fresh or not, for the SPOT_FRESH integrity check."""
+    now = now or datetime.now(timezone.utc)
+    qualified = _qualified_sources(results, settings, now, instrument)
+    latest: dict[str, dict[str, Any]] = {}
+    for result in results:
+        snapshot = result.get("snapshot")
+        if snapshot is None or snapshot.metadata.instrument != instrument:
+            continue
+        key = independence_key(snapshot)
+        stamp = snapshot.metadata.observed_at.astimezone(timezone.utc)
+        if key not in latest or stamp.isoformat() > latest[key]["observed_at"]:
+            latest[key] = {"observed_at": stamp.isoformat(), "price": snapshot.price}
+    keys = sorted(qualified)
+    if not keys:
+        state, label = SOURCE_NONE, "No fresh live price source"
+    elif len(keys) == 1:
+        state = SOURCE_SINGLE
+        label = ("Single live source: Kite (Insight is computed from Kite and is not an independent source)"
+                 if keys[0] == "ZERODHA" else f"Single live source: {keys[0]}")
+    else:
+        prices = [qualified[k].price for k in keys]
+        agree = all(abs(left-right) / ((left+right)/2) * 100 <= settings.max_price_disagreement_pct
+                    for i, left in enumerate(prices) for right in prices[i+1:])
+        state = SOURCE_AGREE if agree else SOURCE_DISAGREE
+        label = ("Independent live sources agree within tolerance" if agree
+                 else "Independent live sources disagree beyond tolerance")
+    return {"state": state, "keys": keys, "label": label, "latest": latest}
+
+
+def providers_agree(results: list[dict[str, Any]], settings: Settings,
+                    now: datetime | None = None, instrument: str = "NIFTY") -> bool:
+    """Canonical point-in-time qualification: True only when two independent fresh live sources agree. Kept for the
+    release ALERT gate and old callers; the NIFTY context path uses provider_source_state (T-409 / U2)."""
+    return provider_source_state(results, settings, now, instrument)["state"] == SOURCE_AGREE
 
 
 class DecisionEngine:
@@ -210,7 +252,8 @@ class DecisionEngine:
                         }
                     )
 
-        provider_agreement = providers_agree(refresh_results or [], self.settings, created_at)
+        source = provider_source_state(refresh_results or [], self.settings, created_at)
+        provider_agreement = source["state"] == SOURCE_AGREE
 
         # Derive decision from analysis pipeline if available
         analysis_ok = analysis and analysis.get("status") == "OK"
@@ -225,20 +268,23 @@ class DecisionEngine:
             data_confidence = direction.get("data_confidence", "LOW")
             risk_decision = risk.get("decision", "WAIT")
 
-            # Risk gate: nothing progresses past NO_TRADE if risk says BLOCKED
-            if (not provider_agreement or risk_decision == "BLOCKED"
-                    or (forecast_status in _ENTRY_STATES and risk_decision != "ALLOWED")):
-                decision_token = "NO_TRADE"
+            # T-409 / U1 (user 8 Oct 2026): the NIFTY pipeline is the market-context card. It never produces an entry
+            # (ALERT_*), a watch/armed alarm or a hand-off: a usable cycle is recorded as CONTEXT and its risk
+            # findings are informational. U5: any new NIFTY entry logic is built in the ideas engine and stays
+            # silent until the promotion rule passes; this path has no alert token to promote.
+            if source["state"] in SOURCE_USABLE:
+                decision_token = CONTEXT_DECISION
             else:
-                decision_token = _map_decision(forecast_status, direction_bias)
+                decision_token = "NO_TRADE"
 
             reasons = list(direction.get("reasons") or [])
-            if not provider_agreement:
-                reasons.append("Two independent fresh live sources must agree before issuing a signal.")
-            if forecast_status in _ENTRY_STATES and risk_decision != "ALLOWED":
-                reasons.append("Entry requires an ALLOWED risk evaluation.")
-            if risk_decision == "BLOCKED":
-                reasons += list(risk.get("blocks") or [])
+            if source["state"] == SOURCE_DISAGREE:
+                reasons.append("Independent live sources disagree beyond tolerance: no market context this cycle.")
+            elif source["state"] == SOURCE_NONE:
+                reasons.append("No fresh live price source: no market context this cycle.")
+            else:
+                reasons.append(source["label"] + ".")
+            reasons += list(risk.get("blocks") or [])
             reasons += list(risk.get("warnings") or [])
 
             setup_dict = {
@@ -255,14 +301,14 @@ class DecisionEngine:
         else:
             # No analysis yet — minimal safe defaults
             decision_token = "NO_TRADE"
-            data_confidence = "LOW" if len(independent) < 2 or price_conflicts else "PARTIAL"
+            data_confidence = "LOW" if not independent or price_conflicts else "PARTIAL"
             reasons = []
             setup_dict = None
 
-            if len(independent) < 2:
-                reasons.append(
-                    "At least two independent fresh live sources are required."
-                )
+            if not independent:   # T-409 / U2: one fresh live source (Kite) is enough; none is not
+                reasons.append("No fresh live price source.")
+            elif len(independent) == 1:
+                reasons.append(source["label"] + ".")
             if price_conflicts:
                 reasons.append(
                     "Independent providers exceed the price conflict threshold."
@@ -329,9 +375,13 @@ class DecisionEngine:
             "reasons": reasons,
             "setup": setup_dict,
             "risk": {
+                # T-409 / U1: a CONTEXT cycle's risk findings are informational (no entry exists to gate); the
+                # underlying evaluation is kept under "evaluation" for the record.
                 "status": (
-                    analysis["risk"]["decision"] if analysis_ok else "WAIT"
+                    "INFORMATIONAL" if decision_token == CONTEXT_DECISION
+                    else analysis["risk"]["decision"] if analysis_ok else "WAIT"
                 ),
+                "evaluation": analysis["risk"].get("decision") if analysis_ok else None,
                 "reasons": risk_block,
             },
             "regime": regime if analysis_ok else None,
@@ -344,7 +394,9 @@ class DecisionEngine:
         }
         decision["evidence_bundle_id"] = decision["decision_id"]
         decision["mode"] = self.settings.trading_mode
-        decision["trade_setup"] = (analysis or {}).get("trade_setup")
+        decision["trade_setup"] = None   # T-409 / U1: the NIFTY pipeline never hands off an entry plan
+        decision["source_state"] = {k: v for k, v in source.items() if k != "latest"}
+        decision["nifty_context"] = (analysis or {}).get("nifty_context") if analysis_ok else None
         from orchestrator.release import configuration_version
         decision['configuration_version'] = configuration_version(self.settings.config_dir)
         # T-365 (P-001 / P-002): the code commit and the full effective-config id behind this decision; the config
@@ -352,31 +404,10 @@ class DecisionEngine:
         from orchestrator import provenance
         provenance.record(self.repository.connect, self.settings.config_dir)
         decision.update({k: v for k, v in provenance.stamp(None, self.settings.config_dir).items() if k != 'data_source'})
-        if self.settings.trading_mode == 'ALERT' and decision['decision'] in {'ALERT_CE', 'ALERT_PE'}:
-            # T-220: an ALERT entry needs the FULL release gate set (release.release_status: strategy validation,
-            # fresh live provider agreement, complete risk-ALLOWED plan, frozen trigger candles, verified exchange
-            # calendar), evaluated on this decision, not only strategy validation.
-            failed = alert_release_blocks(self.settings, decision, analysis if analysis_ok else None,
-                                          provider_agreement, created_at)
-            if failed:
-                decision['decision'] = 'NO_TRADE'
-                decision['risk']['status'] = 'BLOCKED'
-                decision['risk']['reasons'] = [*(decision['risk']['reasons'] or []), *failed]
-                decision['reasons'].append('Live entry requires every release gate: a reviewed strategy validation '
-                                           'report matching this configuration, fresh independent provider agreement, '
-                                           'a complete risk-approved plan, frozen trigger candles and a verified '
-                                           'exchange calendar.')
         decision["forecast_id"] = (analysis.get("forecast") or {}).get("forecast_id") if analysis else None
-        if decision['decision'] in {'ALERT_CE', 'ALERT_PE'}:
-            from orchestrator.handoff import tracked_setup
-            try:
-                # SHADOW also needs a complete plan to describe a hypothetical entry.
-                tracked_setup({**decision, 'mode': 'PAPER' if decision['mode'] == 'SHADOW' else decision['mode']})
-            except ValueError:
-                decision['decision'] = 'NO_TRADE'
-                decision['risk']['status'] = 'BLOCKED'
-                decision['risk']['reasons'] = [*(decision['risk']['reasons'] or []), 'TRADE_PLAN_INCOMPLETE_OR_INVALID']
-                decision['reasons'].append('Entry requires an immutable valid contract, stop, targets and expiry.')
+        # T-409 / U1 + U5 guard: the release ALERT gate and the Tracker hand-off (tracked_setup) are no longer reachable
+        # from this engine; a CONTEXT/NO_TRADE token can never become an entry. test_t409_nifty_context.py asserts it.
+        assert decision["decision"] in {CONTEXT_DECISION, "NO_TRADE"}, decision["decision"]
         self.repository.save_decision(decision, evidence={
             "schema_version": "decision-evidence-v1",
             "configuration_version": decision["configuration_version"],
@@ -387,6 +418,7 @@ class DecisionEngine:
             "observations": decision["observations"],
             "analysis": analysis,
             "provider_agreement": provider_agreement,
+            "source_state": source,
             "conflicts": price_conflicts,
             "trading_mode": self.settings.trading_mode,
             "freshness_seconds": self.settings.freshness_seconds,

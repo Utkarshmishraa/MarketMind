@@ -359,3 +359,116 @@ test('8 Oct: v1 paper ideas: "Current stop (trailed)" with the stop at entry bes
   const view = fs.readFileSync(path.join(dash, 'ideas-view.js'), 'utf8');
   assert.match(view, /sort\(newestEntryFirst\)/); assert.match(view, /paperStop\(idea\)/); assert.doesNotMatch(view, /fixed order by trigger time/);
 });
+
+// ── 8 Oct 2026 user decisions: carried option ideas (overnight carry allowed), "Today's summary" from 15:45, counting basis.
+// SIMULATED fixtures; the NSE calendar is the committed config/market_calendar.json (20 Oct 2026 is a listed holiday).
+const CAL = (() => { const raw = JSON.parse(fs.readFileSync(path.join(__dirname, '../config/market_calendar.json'), 'utf8')); return {available: true, holidays: raw.holidays, years: [raw.year]}; })();
+const istAt = (day, hm) => Date.parse(`${day}T${hm}:00+05:30`);
+const carriedIdea = (opened, expiry, extra = {}) => ({idea_id: 'C1', kind: 'OPTION', status: 'ACTIVE', opened_session: opened, entry_at: `${opened}T10:05:00+05:30`,
+  contract: {tradingsymbol: 'NIFTY26OCT25000CE', expiry, option_type: 'CE', underlying: 'NIFTY'}, ...extra});
+
+test('8 Oct carry: Thursday -> Friday: gap warning, no weekend warning, 1 trading day to expiry (highlighted)', () => {
+  const c = M.carryFacts(carriedIdea('2026-10-07', '2026-10-09'), CAL, istAt('2026-10-08', '15:00'));   // Thu 8 Oct
+  assert.equal(c.gap, 'Carried overnight: the price can open beyond the stop (gap); the stop does not protect overnight.');
+  assert.equal(c.weekend, null); assert.equal(c.nextSession, '2026-10-09');
+  assert.equal(c.dte, 1); assert.equal(c.dteLow, true); assert.match(c.dteText, /^1 trading day to expiry/);
+});
+
+test('8 Oct carry: Friday -> Monday weekend warning; 5 trading days to expiry (not highlighted)', () => {
+  const c = M.carryFacts(carriedIdea('2026-10-08', '2026-10-16'), CAL, istAt('2026-10-09', '15:20'));   // Fri 9 Oct
+  assert.equal(c.nextSession, '2026-10-12');
+  assert.match(c.weekend, /^Next session Mon 12 Oct, after the weekend \(2 non-trading days\): more time decay and a bigger gap risk\.$/);
+  assert.equal(c.dte, 5); assert.equal(c.dteLow, false);
+});
+
+test('8 Oct carry: before the 20 Oct NSE holiday: holiday warning; expiry 22 Oct = 2 trading days (highlighted)', () => {
+  const c = M.carryFacts(carriedIdea('2026-10-16', '2026-10-22'), CAL, istAt('2026-10-19', '14:00'));   // Mon 19 Oct
+  assert.equal(c.nextSession, '2026-10-21');
+  assert.match(c.weekend, /after the NSE holiday Tue 20 Oct \(1 non-trading day\)/);
+  assert.equal(c.dte, 2); assert.equal(c.dteLow, true);
+});
+
+test('8 Oct carry: not carried when opened today, closed, not entered or a stock idea; unknown calendar is UNKNOWN', () => {
+  const now = istAt('2026-10-08', '15:00');
+  assert.equal(M.carryFacts(carriedIdea('2026-10-08', '2026-10-09'), CAL, now), null);
+  assert.equal(M.carryFacts(carriedIdea('2026-10-07', '2026-10-09', {status: 'CLOSED'}), CAL, now), null);
+  assert.equal(M.carryFacts(carriedIdea('2026-10-07', '2026-10-09', {status: 'PENDING'}), CAL, now), null);
+  assert.equal(M.carryFacts(carriedIdea('2026-10-07', '2026-10-09', {kind: 'EQUITY'}), CAL, now), null);
+  const u = M.carryFacts(carriedIdea('2026-10-07', '2026-10-09'), null, now);
+  assert.match(u.weekend, /UNKNOWN/); assert.match(u.dteText, /UNKNOWN/); assert.equal(u.dte, null);
+  const y = M.carryFacts(carriedIdea('2026-12-30', '2027-01-07'), CAL, istAt('2026-12-31', '15:00'));   // next session in 2027: not in the file
+  assert.match(y.weekend, /calendar for 2027 is not loaded/);
+});
+
+test('8 Oct: option ideas never say "INTRADAY: no overnight carry" in desk v2 / v1 code', () => {
+  const v2 = fs.readFileSync(path.join(dash, 'desk-v2.js'), 'utf8'), model = fs.readFileSync(path.join(dash, 'desk-model.js'), 'utf8');
+  assert.doesNotMatch(model, /OPTION: 'INTRADAY'/); assert.match(model, /may be carried; see the overnight risk/);
+  assert.match(v2, /MAY BE CARRIED · see the overnight risk/);
+  for (const f of ['desk-v2.js', 'desk-model.js', 'ideas-view.js', 'desk-review.js']) assert.doesNotMatch(fs.readFileSync(path.join(dash, f), 'utf8'), /no overnight carry/i);
+});
+
+const SUM_POLICY = {new_idea_sound: {mode: 'top_ranked', until_ist: '14:45', summary_from_ist: '15:45', valid: true},
+  ranking: {available: true, top_n: 6, source: 'daily scan', buy: [{symbol: 'RELIANCE', rank: 1}], sell: [{symbol: 'INFY', rank: 2}]}};
+const rankOfFx = require(path.join(dash, 'alerts-fx.js')).rankOf;
+function summaryFixture() {
+  const legs = [];
+  for (let i = 0; i < 32; i += 1) legs.push({id: `L${i}`, tradingsymbol: `X${i}`, opened_at: `2026-10-08T${String(9 + Math.floor(i / 6)).padStart(2, '0')}:${String(20 + (i % 6) * 5)}:00+05:30`, opened_at_basis: 'FIRST_FILL', risk: {rupees_to_stop: 500}});
+  legs[31].opened_at = '2026-10-08T14:50:00+05:30';                 // a late entry
+  legs[3].risk = {rupees_to_stop: 1500}; legs[4].risk = {rupees_to_stop: 1200};   // two legs above 1R (1003)
+  legs.push({id: 'LC', tradingsymbol: 'NIFTY26OCT25000PE', display_name: 'NIFTY 25000 PE', opened_at: null, opened_at_basis: 'CARRIED_FROM_EARLIER_SESSION', risk: {rupees_to_stop: null}});
+  return {
+    monitor: {
+      silenced: {by_segment: {FNO: {shown: 10, silenced: 2, by_reason: {duplicate_option: 2}}, STOCK: {shown: 3, silenced: 1, by_reason: {session_budget: 1}}}},
+      queue: {items: [], blocked: [{event_id: 'b1', segment: 'FNO'}], held: [{event_id: 'h1', segment: 'FNO'}, {event_id: 'h2', segment: 'STOCK'}]},
+      closed_today: {day: {trades: 33, entries_today: 32, entries_limit: 5, open_legs: 0, wins: 12, losses: 21, closed_gross: -1500.5, costs: 4800, closed_net: -6300.5, note: 'gross, FIFO from fills'}},
+      active: [],
+    },
+    outcomes: {items: [
+      {symbol: 'RELIANCE', tradingsymbol: 'RELIANCE26OCT1400CE', side: 'BUY', outcome: 'T1_BEFORE_STOP', provenance: 'LIVE', gross_rupees_1_lot: 500},
+      {symbol: 'INFY', tradingsymbol: 'INFY26OCT1500PE', side: 'BUY', outcome: 'OPEN', provenance: 'LIVE', gross_rupees_1_lot: null},
+      {symbol: 'INFY', tradingsymbol: 'INFY26OCT1500CE', side: 'BUY', outcome: 'STOP_FIRST', provenance: 'LIVE', gross_rupees_1_lot: -300},   // INFY ranked on SELL only
+      {symbol: 'SBIN', tradingsymbol: 'SBIN26OCT800CE', side: 'BUY', outcome: 'EXPIRED', provenance: 'LIVE', gross_rupees_1_lot: null},
+      {symbol: 'SBIN', tradingsymbol: 'SBIN26OCT800PE', side: 'BUY', outcome: 'NOT_ENTERED', provenance: 'LIVE'},
+      {symbol: 'RELIANCE', tradingsymbol: 'RELIANCE26OCT1400CE', side: 'BUY', outcome: 'STOP_FIRST', provenance: 'REPLAY', gross_rupees_1_lot: -999},
+    ]},
+    closed: {available: true, items: legs},
+    budget: {one_r: 1003},
+    limits: {last_entry_time: '14:45'},
+  };
+}
+
+test('8 Oct summary: before 15:45 it says when it becomes available; the time comes from the day policy', () => {
+  const s = M.dailySummary(summaryFixture(), SUM_POLICY, istAt('2026-10-08', '15:30'), rankOfFx);
+  assert.equal(s.available, false); assert.equal(s.text, "Today's summary is available after 15:45 IST.");
+  assert.match(M.dailySummary(summaryFixture(), null, istAt('2026-10-08', '16:00'), rankOfFx).text, /UNAVAILABLE/);
+});
+
+test('8 Oct summary: alerts / gate failures / duplicates, paper outcomes per rank tier, your day, advisory rules', () => {
+  const s = M.dailySummary(summaryFixture(), SUM_POLICY, istAt('2026-10-08', '15:45'), rankOfFx);
+  assert.equal(s.available, true);
+  assert.deepEqual(s.alerts.segments, [{segment: 'FNO', alerted: 8, gateFailed: 2, duplicates: 2, heldBack: 0}, {segment: 'STOCK', alerted: 2, gateFailed: 1, duplicates: 0, heldBack: 1}]);
+  assert.deepEqual(s.alerts.total, {alerted: 10, gateFailed: 3, duplicates: 2, heldBack: 1});
+  assert.equal(s.paper.label, 'paper, UNPROVEN rules, gross; not your trades');
+  const [top, rest] = s.paper.tiers;
+  assert.deepEqual([top.id, top.ideas, top.entered, top.t1, top.stop, top.open, top.timeExit, top.gross], ['top', 2, 2, 1, 0, 1, 0, 500]);
+  assert.deepEqual([rest.id, rest.ideas, rest.entered, rest.t1, rest.stop, rest.open, rest.timeExit, rest.notEntered, rest.gross, rest.grossMissing], ['rest', 3, 2, 0, 1, 0, 1, 1, -300, 1]);
+  assert.equal(s.mine.entries, 32); assert.equal(s.mine.completed, 33); assert.equal(s.mine.wins, 12); assert.equal(s.mine.losses, 21);
+  assert.equal(s.mine.gross, -1500.5); assert.equal(s.mine.charges, 4800); assert.equal(s.mine.net, -6300.5);
+  assert.equal(s.mine.basis.text, '33 completed legs incl. 1 carried from an earlier day; 32 entries today');
+  assert.deepEqual(s.mine.basis.carriedNames, ['NIFTY 25000 PE']);
+  assert.equal(s.rules.late.n, 1); assert.equal(s.rules.above1R.n, 2); assert.equal(s.rules.overLimit.n, 27);
+  assert.match(s.rules.overLimit.text, /27 entries over the advisory limit of 5 per day \(32 entries\)/);
+  assert.match(s.rules.note, /ADVISORY/);
+});
+
+test('8 Oct summary: rank unavailable puts every paper idea in one tier and says why', () => {
+  const s = M.dailySummary(summaryFixture(), {...SUM_POLICY, ranking: {available: false, reason: 'no daily scan stored yet'}}, istAt('2026-10-08', '16:00'), rankOfFx);
+  assert.equal(s.paper.tiers.length, 1); assert.equal(s.paper.tiers[0].ideas, 5);
+  assert.match(s.paper.rankNote, /Rank UNAVAILABLE: no daily scan stored yet/);
+});
+
+test('8 Oct counting basis (item C): completed legs vs entries, carried legs named', () => {
+  const b = M.countingBasis({trades: 1, entries_today: 0}, [{opened_at: '2026-10-07T10:00:00+05:30', tradingsymbol: 'Y'}], istAt('2026-10-08', '12:00'));
+  assert.equal(b.text, '1 completed leg incl. 1 carried from an earlier day; 0 entries today');
+  assert.equal(M.countingBasis(null, [], 0), null);
+});

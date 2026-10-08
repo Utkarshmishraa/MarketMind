@@ -160,7 +160,10 @@ class ForecastEngine:
         breadth_signal: str,
         provider_agreement: bool,
         now: datetime | None = None,
+        source_state: str | None = None,
     ) -> CanonicalForecast:
+        # T-409 / U2: with a source state, provider_agreement means "the live source is usable" (AGREE or
+        # SINGLE_SOURCE); the wording below never says "providers disagree" when there is only one source.
         if now is None:
             now = datetime.now(timezone.utc)
 
@@ -203,7 +206,7 @@ class ForecastEngine:
                 "close": close,
             }
             f.breadth_evidence = {"signal": breadth_signal}
-            f.provider_evidence = {"agreement": provider_agreement}
+            f.provider_evidence = {"agreement": provider_agreement, "source_state": source_state}
 
             direction = f.direction_candidate
             inval = f.invalidation_level
@@ -270,15 +273,19 @@ class ForecastEngine:
             f"{direction_strength} {direction} directional signal",
             f"Regime: {regime}",
         ]
-        if provider_agreement:
+        if source_state == "SINGLE_SOURCE":
+            reasons.append("Single live source: Kite")
+        elif provider_agreement:
             reasons.append("Providers in agreement")
         warnings: list[str] = []
         if data_confidence == "PARTIAL":
             warnings.append("Data confidence PARTIAL — some signals unavailable")
-        if not provider_agreement:
-            warnings.append("Provider disagreement present")
         conflicts: list[str] = []
-        if not provider_agreement:
+        if source_state == "NONE":
+            warnings.append("No fresh live price source")
+            conflicts.append("NO_FRESH_LIVE_SOURCE")
+        elif not provider_agreement:
+            warnings.append("Provider disagreement present")
             conflicts.append("PROVIDER_DISAGREEMENT")
 
         f = CanonicalForecast(
@@ -302,7 +309,7 @@ class ForecastEngine:
                                 "CLOSE_0.5PCT_FALLBACK (VWAP unavailable: index has no traded volume)"},
             breadth_evidence={"signal": breadth_signal},
             oi_evidence={},
-            provider_evidence={"agreement": provider_agreement},
+            provider_evidence={"agreement": provider_agreement, "source_state": source_state},
             support=support,
             resistance=resistance,
             reasons=reasons,

@@ -8,6 +8,8 @@ from typing import Any
 
 import httpx
 
+import market_rates
+
 from orchestrator.breadth import compute_breadth
 from orchestrator.candles import CandleManager, fetch_zerodha_batch_quotes, fetch_zerodha_candles
 from orchestrator.config import Settings, current_kite_credentials
@@ -22,6 +24,7 @@ from orchestrator.risk import RiskContext, RiskEngine
 from orchestrator.session import MarketSessionEngine
 from orchestrator.storage import Repository, utc_iso
 from orchestrator.replay import broader_context
+from orchestrator import data_integrity, nifty_context
 
 _log = logging.getLogger(__name__)
 
@@ -32,7 +35,14 @@ _log = logging.getLogger(__name__)
 # The ALERT hand-off chain downstream (engine.py ALERT branch, handoff.tracked_setup, storage tracker_handoffs,
 # api.deliver_handoffs, release ALERT gate, evidence_image entry plan) is therefore DISABLED BY CONSTRUCTION. This
 # flag names that state; nothing may set it True without implementing and testing an option plan first.
+# T-409 / U1 + U5 (user 8 Oct 2026): PERMANENT. This pipeline is the NIFTY market-context card: it publishes context
+# (analysis["nifty_context"]) and labels the staged NIFTY ideas; it never has an entry, an ALERT token, a watch/armed
+# alarm or a hand-off (engine.create_decision records CONTEXT). New NIFTY entry logic belongs to the ideas engine and
+# stays silent (UNPROVEN, shadow) until the U5 promotion rule passes (>= 200 replay trades over >= 60 sessions and
+# >= 20 live shadow sessions passing the design's 10 metrics). test_t409_nifty_context.py guards this.
 NIFTY_ALERT_PATH_ENABLED = False
+# U1: the pipeline never builds an option stop/target plan, by design; RiskEngine's plan codes are not findings here.
+NO_PLAN_BY_DESIGN = frozenset({"OPTION_STOP_UNAVAILABLE", "OPTION_TARGET_UNAVAILABLE"})
 
 
 # T-364 (D-002, audit A-001/C-002/H-005): the pipeline reads the NIFTY 50 INDEX token; an index has no traded volume
@@ -64,6 +74,7 @@ async def run_analysis(
     level_tracker: LevelTracker,
     provider_agreement: bool,
     provider_manager: Any | None = None,
+    source_state: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
     """Fetch 5m candles and run the full indicator→regime→direction→forecast→risk chain.
 
@@ -76,6 +87,12 @@ async def run_analysis(
         return _unavailable("Zerodha saved session unavailable or incomplete")
     if not api_key or not access_token:
         return _unavailable("Zerodha credentials not configured")
+
+    # T-409 / U2: with a source state (engine.provider_source_state), one live source (Kite) is usable; only a real
+    # disagreement between two independent sources, or no fresh source, is not. Without one (old callers) the bool
+    # provider_agreement keeps its old meaning.
+    state = (source_state or {}).get("state") if source_state else None
+    sources_usable = provider_agreement if state is None else state in ("AGREE", "SINGLE_SOURCE")
 
     now = datetime.now(timezone.utc)
     history_minutes = max(settings.candle_history_minutes, 14 * 24 * 60)
@@ -258,7 +275,7 @@ async def run_analysis(
         supertrend_direction=tech.supertrend_direction,
         rsi=tech.rsi,
         breadth_signal=breadth_signal,
-        provider_agreement=provider_agreement,
+        provider_agreement=sources_usable,
         higher_timeframe_regime=higher_tf_regime,
     )
 
@@ -271,6 +288,7 @@ async def run_analysis(
     option_expiry = None
     option_blocks: list[str] = []
     option_symbol = "NIFTY"
+    oi_payload = None
     # T-409: the chain always comes from the loopback Insight data service (providers.insight_data_base); it no
     # longer depends on, or falls back to, the remote reference feed INSIGHT_API_BASE_URL.
     if provider_manager is not None:
@@ -319,7 +337,8 @@ async def run_analysis(
         support=level_tracker.nearest_support(tech.close),
         resistance=level_tracker.nearest_resistance(tech.close),
         breadth_signal=breadth_signal,
-        provider_agreement=provider_agreement,
+        provider_agreement=sources_usable,
+        source_state=state,
     )
     await asyncio.to_thread(repo.save_forecast, forecast.to_dict())
 
@@ -345,7 +364,8 @@ async def run_analysis(
         regime_confidence=regime_ev.confidence,
         direction_strength=dir_ev.strength,
         data_confidence=dir_ev.data_confidence,
-        provider_agreement=provider_agreement,
+        provider_agreement=sources_usable,
+        source_state=state,
         bid_ask_spread_pct=option_spread_pct,
         option_volume=option_volume,
         option_oi=option_oi,
@@ -381,6 +401,32 @@ async def run_analysis(
             or (dir_ev.bias.value == "PE_BIAS" and hourly_trend == "ABOVE_EMA20")):
         context_blocks.append("HOURLY_CONTEXT_CONFLICT")
 
+    # T-409 / U2: single-source integrity checks for the context card's evidence (fail closed: a blocking FAIL is a
+    # named DATA_INTEGRITY_<CHECK> finding, never "providers disagree").
+    kite_latest = ((source_state or {}).get("latest") or {}).get("ZERODHA") or {}
+    integrity = data_integrity.run_checks(
+        now=now, spot_price=kite_latest.get("price", tech.close), spot_observed_at=kite_latest.get("observed_at"),
+        chain=oi_payload, atm_strike=(oi_payload or {}).get("atm_strike") if isinstance(oi_payload, dict) else None,
+        session_candles=session_candles, session_open=session_open_utc,
+        freshness_seconds=settings.freshness_seconds, rate=market_rates.risk_free_rate())
+    context_blocks += [f"DATA_INTEGRITY_{name}" for name in integrity["failed"]]
+
+    # U1: the plan codes are structural (no plan by design), not a failing trade engine.
+    kept = [(code, msg) for code, msg in zip(risk_result.blocks, risk_result.reasons) if code not in NO_PLAN_BY_DESIGN]
+    risk_blocks = [code for code, _ in kept] + context_blocks
+    risk_decision = "BLOCKED" if risk_blocks else ("WAIT" if risk_result.warnings else "ALLOWED")
+    support_level = level_tracker.nearest_support(tech.close)
+    resistance_level = level_tracker.nearest_resistance(tech.close)
+    context_payload = nifty_context.build_payload(
+        now=now,
+        summary_block=nifty_context.summary(
+            close=tech.close, direction={"bias": dir_ev.bias.value, "strength": dir_ev.strength},
+            regime=regime_dict, forecast=forecast.to_dict(), higher_timeframe_regime=higher_tf_regime,
+            hourly_trend=hourly_trend, support=support_level, resistance=resistance_level),
+        levels=nifty_context.key_levels(closed, now, session_open_utc, support=support_level,
+                                        resistance=resistance_level, atr=tech.atr),
+        integrity=integrity, source_state=source_state, risk_notes=risk_blocks)
+
     return {
         "status": "OK",
         "technical": tech_dict,
@@ -397,12 +443,18 @@ async def run_analysis(
         },
         "forecast": forecast.to_dict(),
         "risk": {
-            "decision": "BLOCKED" if context_blocks else risk_result.decision.value,
-            "blocks": list(risk_result.blocks) + context_blocks,
-            "reasons": list(risk_result.reasons),
+            # T-409 / U1: informational findings of the context card (no entry exists to gate).
+            "decision": risk_decision,
+            "blocks": risk_blocks,
+            "reasons": [msg for _, msg in kept],
             "warnings": list(risk_result.warnings),
+            "informational": True,
+            "entry_plan": "NONE_BY_DESIGN (U1: NIFTY market-context card)",
         },
         "provider_agreement": provider_agreement,
+        "source_state": {k: v for k, v in (source_state or {}).items() if k != "latest"} or None,
+        "data_integrity": integrity,
+        "nifty_context": context_payload,
         "insight_option_evidence": option_evidence,
         "higher_timeframe_regime": higher_tf_regime,
         "broader_context": context,

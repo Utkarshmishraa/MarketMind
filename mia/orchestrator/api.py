@@ -14,7 +14,7 @@ from fastapi.responses import FileResponse, JSONResponse
 from orchestrator.candles import CandleManager, fetch_zerodha_candles
 from orchestrator.instruments import contract_facts_worker, get_contract_facts, get_registry, insight_contract_fetch
 from orchestrator.config import Settings, load_settings
-from orchestrator.engine import DecisionEngine, providers_agree
+from orchestrator.engine import DecisionEngine, provider_source_state, providers_agree
 from orchestrator.forecast import ForecastEngine
 from orchestrator.levels import LevelTracker
 from orchestrator.pipeline import run_analysis
@@ -423,6 +423,8 @@ def create_app(
     app.include_router(build_ideas_router(config, ideas_service, idea_store))
     from orchestrator.signal_router import build_router as build_signal_router  # R-084 signal engine gateway
     app.include_router(build_signal_router(config, ideas_service, idea_store))
+    from orchestrator.desk_day import build_router as build_desk_day_router; app.include_router(build_desk_day_router(idea_store))   # 8 Oct user decisions: new-idea sound policy, ranked shortlist, NSE calendar
+    from orchestrator.nifty_context_router import build_router as build_nifty_context_router; app.include_router(build_nifty_context_router(repo, idea_store, config))   # T-409 U1: NIFTY market-context card, read-only
     from orchestrator.personal_closed_router import build_router as build_personal_closed_router; app.include_router(build_personal_closed_router(getattr(config, "trade_tracker_url", None)))   # 8 Oct: full closed-leg records for the desk Review card, read-only
     from orchestrator.observed_signals_router import build_router as build_observed_router; app.include_router(build_observed_router(idea_store))   # T-333 (R-098) observed-signals live board, read-only
     from orchestrator.ideas.picks import PicksService; from orchestrator.picks_router import build_router as build_picks_router; app.state.picks_service = PicksService(idea_store, ideas_service); app.include_router(build_picks_router(app.state.picks_service))   # R-093 picks board
@@ -1201,6 +1203,7 @@ def create_app(
         results = await manager.refresh()
 
         provider_agreement = providers_agree(results, config)
+        source_state = provider_source_state(results, config)   # T-409 / U2: single live source (Kite) is usable
 
         analysis = await run_analysis(
             http_client=manager.client,
@@ -1212,6 +1215,7 @@ def create_app(
             level_tracker=level_tracker,
             provider_agreement=provider_agreement,
             provider_manager=manager,
+            source_state=source_state,
         )
 
         decision = await asyncio.to_thread(engine.create_decision, results, analysis)   # sync SQLite: off the loop

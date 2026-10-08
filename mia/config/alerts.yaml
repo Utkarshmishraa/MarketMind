@@ -64,3 +64,14 @@ user_cap:
   min: 1
   max: 200
   choices: [5, 10, 20, 30, 50]      # offered in the header menu (plus "No cap")
+
+# User decisions 8 Oct 2026 (market expert panel docs/reviews/2026-10/market-expert-panel-2026-10-08.md Q4; DECISION-LEDGER
+# NOTE 8 Oct): F&O count limits stay off; the safeguards chosen are a sound preference and a daily summary. Presentation
+# only: no alert is dropped (a silent new idea is still listed, with "no sound: ..."), and exit / stop sounds always play.
+# Served by GET /api/orchestrator/desk/day-policy (orchestrator/desk_day.py); an invalid value makes that policy
+# UNAVAILABLE and the desk keeps sounding every new idea (a config error never silences anything).
+new_idea_sound: top_ranked          # top_ranked | all | off. top_ranked = every index idea (instruments.yaml segment INDEX)
+                                    # + stock ideas whose underlying + direction are in the day's top-N daily scan
+                                    # (ranked by score, cut to ideas.yaml ranking.top_n)
+new_idea_sound_until: "14:45"       # IST: no new-idea sound from this time (the risk gate's last new entry time is 14:45)
+daily_summary_from: "15:45"         # IST: the read-only "Today's summary" in desk Review is available from this time

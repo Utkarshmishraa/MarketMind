@@ -44,7 +44,7 @@ def test_watch_idea_activation_and_ladder():
     assert any(t.startswith("TARGET_1") for t, _, _ in kinds)
     text = render(idea, idea.events[1], test=True)
     assert "only if the premium trades above ₹5.10 (stop-limit: trigger ₹5.10, limit slightly above" in text and "Wait for ENTRY" in text   # T-363 wording; 2026-10-07 review item 2
-    assert "(limit)" not in text and "LIMIT order" not in text and "INTRADAY only" in text   # review items 2 and 4
+    assert "(limit)" not in text and "LIMIT order" not in text and "Carrying overnight is allowed" in text   # review items 2 and 4
     assert "RULE-MATCH (unproven)" in text and "Potential returns" not in text and "Education, not advice" in text
 
 

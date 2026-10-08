@@ -55,7 +55,10 @@ def test_canonical_provider_validation_and_entry_gate(tmp_path, case):
             "expiry":(now+timedelta(days=1)).isoformat(), "triggered_at":now.isoformat(),
             "entry":100, "stop":80, "target_1":120, "target_2":140,
             "underlying_invalidation":24900, "lot_size":1}})
-    assert decision["decision"] == ("ALERT_CE" if case == "agree" else "NO_TRADE")
+    # T-409 / U1 + U2 (user 8 Oct 2026): the NIFTY engine records CONTEXT, never an entry (ALERT_CE), whenever a fresh
+    # live source is usable (one Kite source included); only a real disagreement between two sources records NO_TRADE.
+    assert decision["decision"] == ("NO_TRADE" if case == "conflict" else "CONTEXT")
+    assert decision["trade_setup"] is None
 
 
 @pytest.mark.asyncio

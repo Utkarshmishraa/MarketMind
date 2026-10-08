@@ -141,13 +141,16 @@ def test_today_no_trade_risk_only_gains_named_reasons(monkeypatch):
     assert after.warnings == before.warnings
 
 
-def test_pipeline_index_decision_blocks_without_an_option_plan(tmp_path, monkeypatch):
+def test_pipeline_index_decision_has_no_option_plan_by_design(tmp_path, monkeypatch):
+    # T-409 / U1 (user 8 Oct 2026): the pipeline is the NIFTY market-context card; the missing plan is by design and
+    # no longer shows as OPTION_STOP_UNAVAILABLE / OPTION_TARGET_UNAVAILABLE (RiskEngine itself still raises them for
+    # any caller that supplies no plan: test_today_no_trade_risk_only_gains_named_reasons).
     from orchestrator.tests.test_contract_facts_refresh import _fresh_nifty_store, _pipeline_inputs
     result, _payload, _atm = _pipeline_inputs(tmp_path, _fresh_nifty_store(), monkeypatch)
     assert result["status"] == "OK"
     assert result["insight_option_evidence"]["status"] == "VALID"
-    assert result["risk"]["decision"] == "BLOCKED"
-    assert {"OPTION_STOP_UNAVAILABLE", "OPTION_TARGET_UNAVAILABLE"} <= set(result["risk"]["blocks"])
+    assert not {"OPTION_STOP_UNAVAILABLE", "OPTION_TARGET_UNAVAILABLE"} & set(result["risk"]["blocks"])
+    assert result["risk"]["informational"] is True and result["nifty_context"]["entry_alerts"] is False
 
 
 # ---- (2) ALERT guard uses the full release gate set -------------------------------------------------------
@@ -185,69 +188,25 @@ def _decide(tmp_path, mode, analysis=None, results=None):
         _entry_analysis(now) if analysis is None else analysis)
 
 
-@pytest.fixture
-def gates_pass(monkeypatch):
-    """Make the file/calendar-dependent release gates pass, so each test can fail exactly one gate."""
-    from orchestrator import release
-    monkeypatch.setattr(release, "strategy_validation",
-                        lambda config_dir=None: {"passed": True, "code": "STRATEGY_VALIDATED",
-                                                 "configuration_version": "test"})
-    monkeypatch.setattr(release.MarketSessionEngine, "calendar_verified", lambda self, d: True)
+# T-409 / U1 + U5 (user 8 Oct 2026): the NIFTY engine has no ALERT path any more. Even a complete, risk-ALLOWED
+# ENTRY_TRIGGERED analysis with a trade_setup records CONTEXT in every mode, and the release ALERT gate is never
+# consulted (the gate itself, release.release_status, keeps its own tests and still serves /release).
 
-
-def test_alert_passes_only_when_every_release_gate_passes(tmp_path, gates_pass):
-    decision = _decide(tmp_path, "ALERT")
-    assert decision["decision"] == "ALERT_CE", decision["risk"]
-
-
-def test_alert_without_strategy_report_still_blocks(tmp_path, monkeypatch):
-    from orchestrator import release
-    monkeypatch.setattr(release.MarketSessionEngine, "calendar_verified", lambda self, d: True)
-    decision = _decide(tmp_path, "ALERT")           # tmp config dir: no release_approval.json
-    assert decision["decision"] == "NO_TRADE"
-    assert "STRATEGY_VALIDATION_REPORT_MISSING" in decision["risk"]["reasons"]
-
-
-def test_alert_blocks_without_frozen_trigger_candles(tmp_path, gates_pass):
-    now = datetime.now(timezone.utc)
-    decision = _decide(tmp_path, "ALERT", analysis=_entry_analysis(now, candles=False))
-    assert decision["decision"] == "NO_TRADE"
-    assert decision["risk"]["status"] == "BLOCKED"
-    assert "RELEASE_GATE_FAILED_IMMUTABLE_TRIGGER_CANDLES" in decision["risk"]["reasons"]
-
-
-def test_alert_blocks_on_unverified_exchange_calendar(tmp_path, gates_pass, monkeypatch):
-    from orchestrator import release
-    monkeypatch.setattr(release.MarketSessionEngine, "calendar_verified", lambda self, d: False)
-    decision = _decide(tmp_path, "ALERT")
-    assert decision["decision"] == "NO_TRADE"
-    assert "RELEASE_GATE_FAILED_EXCHANGE_CALENDAR" in decision["risk"]["reasons"]
-
-
-def test_alert_blocks_when_release_gates_cannot_be_evaluated(tmp_path, gates_pass, monkeypatch):
-    from orchestrator import release
-
-    def boom(*args, **kwargs):
-        raise RuntimeError("simulated failure")
-    monkeypatch.setattr(release, "release_status", boom)
-    decision = _decide(tmp_path, "ALERT")
-    assert decision["decision"] == "NO_TRADE"
-    assert "RELEASE_GATES_UNAVAILABLE" in decision["risk"]["reasons"]
-
-
-def test_shadow_decision_is_not_changed_by_the_alert_guard(tmp_path, monkeypatch):
+@pytest.mark.parametrize("mode", ["ALERT", "PAPER", "SHADOW"])
+def test_entry_analysis_records_context_and_never_consults_the_alert_gate(tmp_path, monkeypatch, mode):
     from orchestrator import release
     called = []
     monkeypatch.setattr(release, "release_status", lambda *a, **k: called.append(1))
-    decision = _decide(tmp_path, "SHADOW")
-    assert decision["decision"] == "ALERT_CE" and decision["mode"] == "SHADOW"
-    assert called == []
+    decision = _decide(tmp_path, mode)
+    assert decision["decision"] == "CONTEXT" and decision["mode"] == mode
+    assert decision["trade_setup"] is None and called == []
 
 
-def test_shadow_no_trade_without_agreement_is_unchanged(tmp_path):
+def test_no_fresh_source_records_no_trade_with_a_plain_reason(tmp_path):
     decision = _decide(tmp_path, "SHADOW", results=[])
     assert decision["decision"] == "NO_TRADE"
-    assert "Two independent fresh live sources must agree before issuing a signal." in decision["reasons"]
+    assert "No fresh live price source: no market context this cycle." in decision["reasons"]
+    assert not any("Two independent" in r for r in decision["reasons"])
 
 
 # ---- (3) trading mode comes from ORCHESTRATOR_TRADING_MODE only ---------------------------------------------

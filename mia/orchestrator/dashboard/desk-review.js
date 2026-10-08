@@ -8,6 +8,7 @@
 // written with textContent only. Loaded after desk-v2.js; it does nothing unless desk v2 calls show().
 (function (root) {
   const SECTIONS = Object.freeze([
+    {id: 'summary', title: "Today's summary", blurb: 'From 15:45 IST: alerts, gate failures and duplicates, paper outcomes by rank tier, your trades and advisory rules broken. Read-only; nothing is sent outside the app.'},
     {id: 'outcomes', title: 'Session outcomes', blurb: 'Every idea MIA triggered on a session and how it ended (paper, 1 lot, after costs where known).'},
     {id: 'closed', title: 'Your closed trades', blurb: 'What happened and what to learn, from your own fills and rules. Not advice.'},
     {id: 'alerts', title: 'Alert history', blurb: 'Every alert today, including grouped, capped and snoozed ones. CSV for study.'},
@@ -310,6 +311,71 @@
     try { stopCurrent = BUILDERS[id](box, api) || null; } catch (e) { box.appendChild(el('p', 'dv-empty', `This section could not be built (${e.message}).`)); }
   }
 
+  // ── Today's summary (user decision 8 Oct 2026, market expert panel Q4): desk-model dailySummary over the payloads the desk
+  // already reads (GET /monitor, /session-outcomes, /personal/closed, /risk-budget, /ideas/config) and GET /desk/day-policy
+  // (summary time from alerts.yaml, the ranked shortlist). Before the configured time it says when it becomes available.
+  BUILDERS.summary = (box, a) => {
+    const status = el('p', 'dv-note'); status.setAttribute('role', 'status');
+    const body = el('div');
+    box.append(status, body);
+    let outcomes = null, closed = null, policy = window.MIA_ALERT_FX?.dayPolicy?.() || null, sig = '';
+    const fx = window.MIA_ALERT_FX || null;
+    const rankOf = (subject, ranking) => {   // alerts-fx.js rankOf when loaded; else the same rule inline (underlying + direction in the shortlist)
+      const ext = fx && typeof fx.rankOf === 'function' ? fx.rankOf : null;
+      if (ext) return ext(subject, ranking);
+      const list = subject.direction === 'SELL' ? ranking?.sell : ranking?.buy;
+      return {top: (ranking?.index_underlyings || []).map(x => String(x).toUpperCase()).includes(subject.symbol) || (list || []).some(r => String(r.symbol).toUpperCase() === subject.symbol)};
+    };
+    const n = v => (num(v) ? String(v) : '—');
+    function paint() {
+      const d = a.data();
+      const src = {monitor: d.monitor, outcomes, closed, budget: d.budget, limits: d.limits || {}};
+      const sm = a.M.dailySummary(src, policy, Date.now(), rankOf);
+      const s2 = JSON.stringify(sm);
+      if (s2 === sig) return;
+      sig = s2;
+      if (!sm.available) { status.textContent = sm.text; body.replaceChildren(); return; }
+      status.textContent = `Today's summary · ${a.F.todayIst()} · from ${sm.from} IST · read-only, nothing is sent outside the app (Telegram stays OFF).`;
+      const kids = [el('h3', 'dv-rh3', 'Alerts today')];
+      if (sm.alerts.unavailable) kids.push(el('p', 'dv-empty', sm.alerts.unavailable));
+      else {
+        kids.push(table(['Segment', 'Alerted', 'Failed a gate (kept for review)', 'Duplicates', 'Held back'],
+          [...sm.alerts.segments.map(r => [r.segment === 'FNO' ? 'F&O' : 'Stocks', r.alerted, r.gateFailed, r.duplicates, r.heldBack]),
+            ['Total', sm.alerts.total.alerted, sm.alerts.total.gateFailed, sm.alerts.total.duplicates, sm.alerts.total.heldBack]]));
+        kids.push(el('p', 'dv-note', sm.alerts.note));
+      }
+      kids.push(el('h3', 'dv-rh3', `Paper ideas by rank tier (${sm.paper.label})`));
+      if (sm.paper.unavailable) kids.push(el('p', 'dv-empty', sm.paper.unavailable));
+      else kids.push(table(['Tier', 'Ideas', 'Entered', 'T1 hit', 'Stop hit', 'Open', 'Time exit', 'Gross ₹ 1 lot'],
+        sm.paper.tiers.map(t => [t.title, t.ideas, t.entered, t.t1, t.stop, t.open, t.timeExit, t.gross === null ? '—' : `${sRupees(t.gross)}${t.grossMissing ? ` (${t.grossMissing} without a figure)` : ''}`])));
+      kids.push(el('p', 'dv-note', `${sm.paper.rankNote} ${sm.paper.basis}`));
+      kids.push(el('h3', 'dv-rh3', 'Your trades today (Trade Tracker, from your Kite fills)'));
+      if (sm.mine.unavailable) kids.push(el('p', 'dv-empty', sm.mine.unavailable));
+      else {
+        const mi = sm.mine;
+        kids.push(kvList([{k: 'Counting basis', v: mi.basis ? mi.basis.text : '—'},
+          {k: 'Entries today', v: n(mi.entries)}, {k: 'Completed legs', v: n(mi.completed)}, {k: 'Open legs', v: n(mi.openLegs)},
+          {k: 'Wins / losses', v: `${n(mi.wins)} / ${n(mi.losses)} (${mi.basis ? mi.basis.winsBasis : 'completed legs'})`},
+          {k: 'Carried legs closed today', v: mi.basis && mi.basis.carried !== null ? (mi.basis.carriedNames.length ? mi.basis.carriedNames.join(', ') : String(mi.basis.carried)) : 'UNKNOWN (no closed-leg records)'},
+          {k: 'Gross (completed legs)', v: sRupees(mi.gross)}, {k: 'Charges', v: num(mi.charges) ? `₹${mi.charges.toLocaleString('en-IN', {minimumFractionDigits: 2, maximumFractionDigits: 2})}` : '—'},
+          {k: 'Net (gross − charges)', v: sRupees(mi.net), tone: num(mi.net) ? (mi.net < 0 ? 'crit' : 'info') : ''}]));
+        kids.push(el('p', 'dv-note', mi.source));
+      }
+      kids.push(el('h3', 'dv-rh3', 'Advisory rules broken'));
+      kids.push(kvList([{k: 'Late entries', v: sm.rules.late.text}, {k: 'Above 1R', v: sm.rules.above1R.text}, {k: 'Over the trades-per-day limit', v: sm.rules.overLimit.text}]));
+      kids.push(el('p', 'dv-note', sm.rules.note));
+      body.replaceChildren(...kids);
+    }
+    const stops = [
+      a.POLL.subscribe(`${a.API}/session-outcomes`, 60000, d => { outcomes = d; paint(); }, () => { outcomes = null; paint(); }),
+      a.POLL.subscribe(`${a.API}/personal/closed`, 30000, d => { closed = d && d.available !== false ? d : null; paint(); }, () => { closed = null; paint(); }),
+      a.POLL.subscribe(`${a.API}/desk/day-policy`, 300000, d => { policy = d; paint(); }, () => paint()),
+    ];
+    paint();
+    const t = setInterval(() => { if (!document.hidden) paint(); }, 15000);   // the 15:45 switch and the desk's own polls
+    return () => { clearInterval(t); stops.forEach(f => f()); };
+  };
+
   // ── Session outcomes (outcomes-panel.js endpoint: GET /session-outcomes?date=) ────────────────────────────────────────
   const OUTCOME = {T1_BEFORE_STOP: ['T1 before stop', 'info'], STOP_FIRST: ['Stop first', 'crit'], EXPIRED: ['Expired', 'act'], OPEN: ['Open', 'mute'], NOT_ENTERED: ['Not entered', 'mute']};
   BUILDERS.outcomes = (box, a) => {
@@ -589,6 +655,14 @@
       const headers = ['Time', 'Instrument', 'Side', 'Status', 'Entry / Stop / T1', 'Family', st.segment === 'STOCK' ? 'Sector · cap' : 'Last event', ''];
       const kids = [el('p', 'dv-note', 'Recorded ideas, not broker executions and not your trades. UNPROVEN rule matches.'),
         el('h3', 'dv-rh3', `Triggered (paper) · ${live.length} open`), live.length ? table(headers, live.map(row)) : el('p', 'dv-empty', 'No open paper ideas in this segment.')];
+      // 8 Oct 2026 (user: overnight carry allowed): every carried option idea says the gap / weekend risk and trading days to expiry
+      const cal = a.data().dayPolicy?.calendar || window.MIA_ALERT_FX?.dayPolicy?.()?.calendar || null;
+      const carried = live.map(i => ({i, c: a.M.carryFacts ? a.M.carryFacts(i, cal, Date.now()) : null})).filter(x => x.c);
+      if (carried.length) {
+        const ul = el('ul', 'dv-carry-list');
+        carried.forEach(({i, c}) => { const li = el('li', 'dv-carry', `${nameOf(i)} (opened ${c.openedSession}): ${c.notes.join(' ')}`); li.dataset.low = String(c.dteLow); ul.appendChild(li); });
+        kids.push(el('h3', 'dv-rh3', `Carried overnight · ${carried.length}`), ul);
+      }
       if (st.history) kids.push(el('h3', 'dv-rh3', `History (paper) · ${hist.length}`), hist.length ? table(headers, hist.map(row)) : el('p', 'dv-empty', 'No paper ideas in history.'));
       kids.push(el('h3', 'dv-rh3', `Watchlist & pending (paper) · ${pend.length}`), pend.length ? table(headers, pend.map(row)) : el('p', 'dv-empty', 'Nothing pending on watch.'));
       const appr = ['buy', 'sell'].flatMap(k => (st.top?.stocks?.[k] || []).filter(r => r.status === 'APPROACHING'));
@@ -606,8 +680,10 @@
       stopIdeas = a.POLL.subscribe(`${a.API}/ideas?mode=live&limit=400&notified_only=${!st.untracked}`, 60000, d => { st.ideas = d?.items || []; st.err = null; paint(); }, e => { st.err = e?.message || 'network'; paint(); });
     }
     const stopTop = a.POLL.subscribe(`${a.API}/ideas/top?n=10`, 60000, d => { st.top = d; paint(); }, () => { st.top = null; });
+    const onPolicy = () => paint();   // the NSE calendar for carried ideas arrives with the day policy
+    window.addEventListener('mia-day-policy', onPolicy);
     resub();
-    return () => { if (stopIdeas) stopIdeas(); stopTop(); };
+    return () => { if (stopIdeas) stopIdeas(); stopTop(); window.removeEventListener('mia-day-policy', onPolicy); };
   };
 
   // ── Scanner (scanner-panel.js endpoints: /scanner, /indicators/{symbol}) ──────────────────────────────────────────────

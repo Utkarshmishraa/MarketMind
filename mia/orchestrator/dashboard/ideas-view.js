@@ -739,7 +739,9 @@
     }
     return `${idea.side === 'BUY' ? 'A trade below' : 'A trade above'} ${money(idea.stop)} (current stop). A flash trade converts to Short Term only while the daily trend holds; the flash loss is then recorded. POSITIONAL, not intraday: on an intraday-only desk exit by the session close.`;
   }
-  const cardSig = idea => JSON.stringify([idea.status, idea.stored_status, idea.contract_state, idea.contract_reason,
+  // 8 Oct 2026 (user: overnight carry allowed): carried option idea facts (desk-model.js carryFacts, calendar from GET /desk/day-policy)
+  const carryOf = idea => { try { return window.MIA_DESK_MODEL?.carryFacts?.(idea, window.MIA_ALERT_FX?.dayPolicy?.()?.calendar || null, Date.now()) || null; } catch { return null; } };
+  const cardSig = idea => JSON.stringify([(carryOf(idea) || {}).notes || null, idea.status, idea.stored_status, idea.contract_state, idea.contract_reason,
     (idea.events || []).length, idea.events?.at(-1)?.event_id, idea.stop, idea.initial_stop, idea.stop_trailed, idea.levels_valid, idea.levels_issue, idea.targets, idea.approval, notified(idea), idea.score]);
 
   function cardSummary(idea) {
@@ -776,6 +778,11 @@
       chips.appendChild(el('span', 'idea-target', `Recorded ${words(target.type)}`));
     }
     if (levelsIssueText(idea)) chips.appendChild(Object.assign(el('span', 'idea-chip is-invalid', levelsIssueText(idea)), {title: 'The levels stored for this idea are not coherent (stop below entry below Target 1 for a buy). It is never approvable.'}));
+    const carry = carryOf(idea);
+    if (carry) {
+      chips.appendChild(Object.assign(el('span', 'idea-chip is-carried', 'CARRIED OVERNIGHT'), {title: carry.notes.join(' ')}));
+      if (carry.dte !== null) chips.appendChild(Object.assign(el('span', `idea-chip${carry.dteLow ? ' is-invalid' : ''}`, `${carry.dte} trading day${carry.dte === 1 ? '' : 's'} to expiry`), {title: carry.dteText}));
+    }
     chips.appendChild(el('span', 'idea-when', `Triggered ${ist(idea.entry_at)}`));
     const kpis = el('div', 'idea-kpis');
     const ps = paperStop(idea);   // 8 Oct 2026: "Current stop (trailed)" + the stop at entry beside it
@@ -799,6 +806,8 @@
     const levels = el('p', 'idea-levels', `Entry ${money(idea.entry)} · ${stopText} · Target${(idea.targets || []).length > 1 ? 's' : ''} ${targets}`);
     const why = el('div', 'idea-commentary');
     if (NOT_LIVE.has(idea.status)) why.appendChild(el('p', 'approval-invalid', `Not live: ${idea.contract_reason || words(idea.status).toLowerCase()} (stored status ${idea.stored_status || '—'}).`));
+    const carry = carryOf(idea);
+    if (carry) { why.appendChild(el('h4', null, 'Carried overnight')); const ul = el('ul', 'idea-carry'); carry.notes.forEach(t => ul.appendChild(el('li', null, t))); why.appendChild(ul); }
     why.append(el('h4', null, 'Why it triggered'));
     const reasons = el('ul');
     (idea.events[0]?.detail?.reasons || idea.reasons || []).forEach(r => reasons.appendChild(el('li', null, r)));
@@ -1241,7 +1250,9 @@
   let queueLoaded = false;
   const foldCounts = new Map();   // newest event_id -> number of older same symbol + direction ideas folded into its row
   let queueShowAll = false;   // display only: "show all" lifts the fold and the cap (nothing is ever dropped)
-  const queueSig = (item, kind) => JSON.stringify([kind, foldCounts.get(item.event_id) || 0, item.status, item.title, item.contract_state, item.risk_gate?.verdict,
+  // 8 Oct 2026 (user decision): why a new idea did or did not chime (alerts-fx.js + GET /desk/day-policy); '' until loaded
+  const soundNoteOf = (item, kind) => { if (kind !== 'pending' || item.test) return ''; try { return window.MIA_ALERT_FX?.ideaSoundNote?.(item) || ''; } catch { return ''; } };
+  const queueSig = (item, kind) => JSON.stringify([soundNoteOf(item, kind), kind, foldCounts.get(item.event_id) || 0, item.status, item.title, item.contract_state, item.risk_gate?.verdict,
     (item.risk_gate?.reasons || []).join('|'), item.payload?.backtest_gate?.verdict, item.payload?.backtest_hold?.code,
     item.payload?.event_type, item.payload?.price, item.payload?.detail?.stop, item.payload?.detail?.targets,
     (item.blocked_by || []).join('|'), item.levels_issue, item.liquidity?.verdict, item.liquidity?.spread_pct, item.liquidity?.volume_lots, item.liquidity?.oi_lots,
@@ -1274,6 +1285,8 @@
     parts.push(el('span', `q-side${c?.option_type === 'PE' ? ' is-pe' : ''}`, sideText));
     if (c && lotOf(c.lot_size, item.liquidity?.lot_size)) parts.push(el('span', 'idea-chip idea-lot', `Lot ${lotOf(c.lot_size, item.liquidity?.lot_size)}`));
     if (pay.event_type) parts.push(el('span', 'idea-chip', words(pay.event_type)));
+    const sn = soundNoteOf(item, kind);
+    if (sn) parts.push(Object.assign(el('span', 'idea-chip q-sound', sn), {title: 'New-idea sound (your decision 8 Oct): only top-ranked ideas chime, none after the configured time; exit and stop sounds always play. The idea is listed either way.'}));
     const folded = foldCounts.get(item.event_id);
     if (folded) parts.push(Object.assign(el('span', 'alert-count', `×${folded + 1}`), {title: `${folded} earlier idea${folded === 1 ? '' : 's'} for the same symbol and direction folded into this row (newest shown). Use "show all" to list them.`}));
     const lv = [num(entryPrice) && `E ${price(entryPrice)}`, num(stop) && `SL ${price(stop)}`, num(targets[0]) && `T1 ${price(targets[0])}`].filter(Boolean).join(' · ');
@@ -1724,11 +1737,14 @@
     setText(entry.verdictChip, 'CLOSED', 'Closed · moves to Closed today shortly');
     entry.verdictChip.dataset.tone = 'closed';
   }
+  const countBasis = closed => { try { return closed?.day ? window.MIA_DESK_MODEL?.countingBasis?.(closed.day, closed.items, Date.now()) || null : null; } catch { return null; } };
   function renderClosed(closed) {
     const items = closed?.items;
     closedBox.hidden = !(closed && closed.count > 0);
     if (closedBox.hidden) return;
-    setText(closedSummary, `Closed today · ${closed.count}${num(closed.gross_pnl) ? ` · gross ${signedMoney(closed.gross_pnl)}` : ''}`, closed.basis || '');
+    // 8 Oct 2026 (item C): the counting basis is stated (completed legs incl. carried ones vs entries opened today)
+    const cb = countBasis(closed);
+    setText(closedSummary, `Closed today · ${cb ? cb.text : `${closed.count} completed legs`}${num(closed.gross_pnl) ? ` · gross ${signedMoney(closed.gross_pnl)}` : ''}`, [closed.basis || '', cb ? cb.winsBasis : ''].filter(Boolean).join('. '));
     if (!Array.isArray(items)) { closedList.replaceChildren(el('p', 'idea-empty', 'Closed positions are listed in Athena · Personal trades.')); return; }
     closedList.replaceChildren(...items.map(c => {
       const row = el('div', 'closed-row');
@@ -1801,8 +1817,8 @@
     if (expiries.length) activeTimer = setTimeout(() => { if (monitor) renderActive(monitor); }, Math.max(500, Math.min(...expiries) - Date.now() + 100));
     const open = data.counts?.active ?? rows.length;
     const net = rows.filter(r => !r.closing && num(r.pnl)).reduce((a, r) => a + r.pnl, 0);
-    setText(activeH.meta, `${open} open${rows.length ? ` · open P&L ${signedMoney(net)}` : ''}${closed && Number.isFinite(closed.count) ? ` · ${closed.count} closed today` : ''}`,
-      closed?.basis ? `Closed today: ${closed.basis}` : '');
+    setText(activeH.meta, `${open} open${rows.length ? ` · open P&L ${signedMoney(net)}` : ''}${closed && Number.isFinite(closed.count) ? ` · ${closed.count} completed leg${closed.count === 1 ? '' : 's'} closed today` : ''}`,
+      [closed?.basis ? `Closed today: ${closed.basis}` : '', countBasis(closed)?.text || ''].filter(Boolean).join(' · '));
     renderClosed(closed);
     if (!rows.length) {
       activeNote.hidden = false;
@@ -2086,6 +2102,8 @@
   // early-exit warning, stop): only new-idea style rows (no position, not a personal / tracked trade) count or collapse.
   function capEligible(g) { const a = (g && g.latest) || {}; return !(a.position_id || a.category === 'PERSONAL_TRADE' || a.category === 'TRADE'); }
   window.addEventListener('mia-alert-cap', () => { if (alertsLoaded) renderAlerts(lastAlertList); });
+  // 8 Oct 2026: the day policy (new-idea sound notes on queue rows, NSE calendar for carried ideas) arrived or changed
+  window.addEventListener('mia-day-policy', () => { try { renderIdeas(false); if (monitor) renderQueue(true); } catch { /* repainted on the next poll */ } });
   function renderAlerts(list) {
     lastAlertList = list;
     const groups = groupAlerts(list);

@@ -67,6 +67,10 @@ class RiskContext:
     option_target_1: float | None = None
     option_target_2: float | None = None   # T-349: optional; with rr_basis t2 a missing T2 falls back to T1
     option_target_3: float | None = None
+    # T-409 / U2: AGREE / DISAGREE / SINGLE_SOURCE / NONE (engine.provider_source_state). None = legacy callers, where
+    # provider_agreement False still means PROVIDER_DISAGREEMENT. With a source state, PROVIDER_DISAGREEMENT is raised
+    # only for a real disagreement between two independent sources; one source (Kite) is not a block by itself.
+    source_state: str | None = None
 
 
 @dataclass
@@ -210,9 +214,12 @@ class RiskEngine:
         if ctx.data_confidence == "LOW":
             issues.append("LOW_DATA_CONFIDENCE")
             human.append("Data confidence is LOW — insufficient signal quality for a trade")
-        if not ctx.provider_agreement:
+        if ctx.source_state == "DISAGREE" or (ctx.source_state is None and not ctx.provider_agreement):
             issues.append("PROVIDER_DISAGREEMENT")
             human.append("Independent price providers disagree beyond configured threshold")
+        elif ctx.source_state == "NONE":
+            issues.append("NO_FRESH_LIVE_SOURCE")
+            human.append("No fresh live price source")
         if ctx.direction_strength == "WEAK":
             issues.append("WEAK_DIRECTION_SIGNAL")
             human.append("Directional signal strength is WEAK — no edge identified")

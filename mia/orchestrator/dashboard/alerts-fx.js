@@ -236,6 +236,53 @@
   }
   // Whether the new-idea chime may play: muted / volume 0, the opening quiet window and flood mode keep it silent. Pure.
   const chimeAllowed = c => !(c.muted || c.quiet || c.flood);
+  // ── New-idea sound policy (user decisions 8 Oct 2026, market expert panel Q4; DECISION-LEDGER NOTE 8 Oct) ─────────────
+  // Only top-ranked new ideas chime, and none from new_idea_sound_until (14:45 IST) on. The values come from
+  // config/alerts.yaml through GET /api/orchestrator/desk/day-policy (orchestrator/desk_day.py), never from this file.
+  // A silent idea is still listed with its note; exit and stop sounds (plan() above) are never touched by this.
+  // Top-ranked = the idea's underlying + direction (CE / long = BUY, PE / short = SELL) is in the day's ranked shortlist
+  // (the daily scan ranked by score, cut to ideas.yaml ranking.top_n). Policy not loaded or invalid: the earlier behaviour
+  // (every new idea may chime), so a config or network error never silences anything. Pure.
+  const istHHMM = ms => { try { return new Date(ms).toLocaleTimeString('en-GB', {timeZone: 'Asia/Kolkata', hour: '2-digit', minute: '2-digit', hour12: false}); } catch { return ''; } };
+  function ideaSubject(item) {
+    const p = (item && item.payload) || {}, c = p.contract || item?.contract || {};
+    const ts = str(c.tradingsymbol || item?.tradingsymbol).toUpperCase();
+    const ot = str(c.option_type || p.option_type).toUpperCase() || (/(CE|PE)$/.test(ts) ? ts.slice(-2) : '');
+    const side = str(p.side || item?.side).toUpperCase();
+    return {symbol: str(c.underlying || p.underlying || p.symbol || item?.symbol).toUpperCase(),
+      direction: ot === 'CE' ? 'BUY' : ot === 'PE' ? 'SELL' : side === 'SELL' ? 'SELL' : 'BUY'};
+  }
+  // User decision 8 Oct 2026: an INDEX idea (underlying in ranking.index_underlyings = config/instruments.yaml segment INDEX)
+  // is always top-ranked, also when the day's scan is missing; a stock idea needs its underlying + direction in the scan's top-N.
+  function rankOf(subject, ranking) {
+    const idx = ranking && Array.isArray(ranking.index_underlyings) ? ranking.index_underlyings.map(s => str(s).toUpperCase()) : [];
+    if (subject && idx.includes(subject.symbol)) return {known: true, top: true, rank: null, index: true, reason: null};
+    if (!ranking || ranking.available !== true) return {known: false, top: false, rank: null, reason: (ranking && ranking.reason) || 'ranked shortlist not loaded'};
+    const list = subject.direction === 'SELL' ? ranking.sell : ranking.buy;
+    const hit = (Array.isArray(list) ? list : []).find(r => r && str(r.symbol).toUpperCase() === subject.symbol);
+    return {known: true, top: Boolean(hit), rank: hit ? hit.rank : null, reason: null};
+  }
+  function newIdeaSound(item, policy, atMs) {
+    const p = policy && policy.new_idea_sound;
+    if (!p || p.valid !== true) return {sound: true, note: '', rank: null, top: null, why: p ? `sound policy UNAVAILABLE: ${p.reason}` : 'sound policy not loaded'};
+    const rk = rankOf(ideaSubject(item), policy.ranking);
+    const base = {rank: rk.rank, top: rk.known ? rk.top : null, why: ''};
+    if (p.mode === 'off') return {...base, sound: false, note: 'no sound: new-idea sound is off'};
+    const t = istHHMM(atMs);
+    if (p.until_ist && t && t >= p.until_ist) return {...base, sound: false, note: `no sound after ${p.until_ist}`};
+    if (p.mode === 'all') return {...base, sound: true, note: ''};
+    if (!rk.known) return {...base, sound: false, note: `no sound: rank unavailable (${rk.reason})`};
+    if (rk.index) return {...base, sound: true, note: 'index idea: always sounds'};
+    const n = policy.ranking && policy.ranking.top_n;
+    return rk.top ? {...base, sound: true, note: `top-ranked #${rk.rank}`} : {...base, sound: false, note: `no sound: not in today's top-${n || 'N'} scan`};
+  }
+  // The note a listed idea carries (decided at the idea's own event time, so a 14:30 idea viewed at 15:00 says why it
+  // did or did not chime then). '' when there is nothing to say. Pure.
+  const ideaEventMs = item => { const t = Date.parse((item && (item.event_at || item.received_at)) || ''); return Number.isNaN(t) ? null : t; };
+  function ideaSoundNote(item, policy, nowMs) {
+    const at = ideaEventMs(item);
+    return newIdeaSound(item, policy, at === null ? nowMs : at).note;
+  }
   // Banner tone (2026-10-07 desk review item 3): CRITICAL is URGENT; any warn item (STALE PRICE: stop and target not watched)
   // is red DANGER, never a green NOTE; green only when every item is good news (target reached). Pure.
   function bannerTone(items) {
@@ -246,7 +293,7 @@
   // Session modes in which the market is closed (header badge from alert-acks.js); unknown counts as open (fail visible).
   const marketOpenFor = mode => !['PRE_OPEN', 'CLOSED', 'HOLIDAY'].includes(String(mode || 'UNKNOWN'));
   const api = {CONFIG, DEFAULT_CONFIG, TONES, classify, plan, flashTiming, soundBudget, isLong, istDayOf, bannerTone, marketOpenFor,
-    SOUND_PRIORITY, COALESCE_MS, SOUND_TEST, coalesce, newIdeaIds, chimeAllowed};
+    SOUND_PRIORITY, COALESCE_MS, SOUND_TEST, coalesce, newIdeaIds, chimeAllowed, istHHMM, ideaSubject, rankOf, newIdeaSound, ideaSoundNote};
   if (typeof module === 'object' && module.exports) { module.exports = api; return; }
   if (typeof document === 'undefined') return;
 
@@ -294,11 +341,16 @@
     return true;
   }
   const budget = {}, coalesceState = {}, ideaState = {};
+  let dayPolicy = null;   // GET /desk/day-policy (new-idea sound policy, ranked shortlist, calendar); null until loaded
   // 8 Oct 2026 (user): a new idea waiting for approval chimes once (alert load control and mute obeyed; never repeats)
+  // 8 Oct 2026 (user decision): only top-ranked new ideas, and none after new_idea_sound_until (newIdeaSound above).
   function ideaChime() {
     const items = monitor && monitor.queue && Array.isArray(monitor.queue.items) ? monitor.queue.items : [];
     const fresh = newIdeaIds(items, ideaState);
-    if (!fresh.length || !chimeAllowed(context()) || !soundReady()) return false;
+    if (!fresh.length) return false;
+    const byId = new Map(items.map(i => [String(i && i.event_id), i])), now = Date.now();
+    const loud = fresh.filter(id => newIdeaSound(byId.get(id), dayPolicy, now).sound);
+    if (!loud.length || !chimeAllowed(context()) || !soundReady()) return false;
     if (!soundBudget(budget, Date.now(), 'warn', null)) return false;
     if (!coalesce(coalesceState, Date.now(), 'chime', coalesceMs())) return false;
     return play('chime');
@@ -529,6 +581,8 @@
   root.MIA_ALERT_FX = {
     prefs: () => ({...prefs}), active: () => [...live.values()].map(r => ({id: r.eff.id, event: r.eff.event, severity: r.eff.severity, plays: r.plays})),
     poll, ingest, ack, ackAll, enable, play, config: CONFIG,
+    // 8 Oct 2026: the day policy (new-idea sound, ranked shortlist, calendar) and the note a listed idea carries
+    dayPolicy: () => dayPolicy, ideaSoundNote: item => ideaSoundNote(item, dayPolicy, Date.now()), newIdeaSound, rankOf,
     // 8 Oct: desk v2 composes with the "(!)" title flash instead of overwriting it (desk-model.js composeTitle)
     titleFlashing: () => savedTitle !== null,
     setBaseTitle: t => { if (savedTitle === null) return false; savedTitle = String(t); return true; },
@@ -540,6 +594,15 @@
   } else {
     setTimeout(pollDirect, 1500);
     setInterval(pollDirect, MONITOR_MS);
+  }
+  // 8 Oct 2026: the day policy (a slow source: the shortlist is the daily scan's). Error: keep the last payload; never loaded =
+  // the earlier behaviour (every new idea may chime). Other views read it through MIA_ALERT_FX.dayPolicy() or the same key.
+  const POLICY_URL = BASE + '/desk/day-policy';
+  const setPolicy = d => { dayPolicy = d && typeof d === 'object' ? d : dayPolicy; try { root.dispatchEvent(new CustomEvent('mia-day-policy')); } catch { /* old browser */ } };
+  if (DESK_POLL) DESK_POLL.subscribe(POLICY_URL, 300000, setPolicy, () => {}, {whileHidden: true});
+  else {
+    const pollPolicy = async () => { try { setPolicy(await getJson('/desk/day-policy')); } catch { /* keep the last payload */ } };
+    pollPolicy(); setInterval(pollPolicy, 300000);
   }
   setInterval(tick, 1000);
 })(typeof window !== 'undefined' ? window : globalThis);
