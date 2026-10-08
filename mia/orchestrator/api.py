@@ -14,7 +14,7 @@ from fastapi.responses import FileResponse, JSONResponse
 from orchestrator.candles import CandleManager, fetch_zerodha_candles
 from orchestrator.instruments import contract_facts_worker, get_contract_facts, get_registry, insight_contract_fetch
 from orchestrator.config import Settings, load_settings
-from orchestrator.engine import DecisionEngine, provider_source_state, providers_agree
+from orchestrator.engine import DecisionEngine, providers_agree
 from orchestrator.forecast import ForecastEngine
 from orchestrator.levels import LevelTracker
 from orchestrator.pipeline import run_analysis
@@ -1201,7 +1201,6 @@ def create_app(
         results = await manager.refresh()
 
         provider_agreement = providers_agree(results, config)
-        source_state = provider_source_state(results, config)   # T-409 / U2: single live source (Kite) is usable
 
         analysis = await run_analysis(
             http_client=manager.client,
@@ -1213,7 +1212,6 @@ def create_app(
             level_tracker=level_tracker,
             provider_agreement=provider_agreement,
             provider_manager=manager,
-            source_state=source_state,
         )
 
         decision = await asyncio.to_thread(engine.create_decision, results, analysis)   # sync SQLite: off the loop
