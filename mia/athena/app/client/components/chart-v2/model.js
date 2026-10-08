@@ -105,13 +105,28 @@ export function resolveView(selection, positions, basis = 'premium') {
       }
       const equity = trade.kind === 'EQUITY' || (!option && trade.kind !== 'FUTURE');
       return { chartSymbol: trade.tradingsymbol, title: contractLabel(trade), trade, option, basis: option ? 'premium' : 'contract',
-        indexSeries: false, freezeKind: equity ? 'cas' : null, ideasSymbol: equity ? trade.tradingsymbol : null, underlying };
+        indexSeries: false, freezeKind: equity ? 'cas' : null, ideasSymbol: equity ? trade.tradingsymbol : null, underlying,
+        exchange: String(trade.exchange || '').toUpperCase() || null };
     }
   }
   const symbol = String(sel.symbol || 'NIFTY').toUpperCase();
   const idx = isIndexSymbol(symbol);
   const label = INDICES.find(i => i.symbol === symbol)?.label || symbol;
   return { chartSymbol: symbol, title: label, trade: null, option: false, basis: 'spot', indexSeries: idx, freezeKind: idx ? 'index' : 'cas', ideasSymbol: symbol };
+}
+
+/**
+ * Query for GET {athena}/zerodha/candles/history. The premium/contract view of a Tracker leg sends the leg's exchange
+ * (NFO/BFO) so Athena resolves the contract's token from Kite's instrument dump by tradingsymbol; other exchanges
+ * (MCX, CDS) are not sent (Athena rejects them) and spot/underlying views send none.
+ */
+export const HISTORY_EXCHANGES = ['NSE', 'BSE', 'NFO', 'BFO'];
+export function historyQuery(view, { interval, range, before = null, days = null } = {}) {
+  const q = { symbol: view?.chartSymbol || '', interval, range };
+  if (before !== null && before !== undefined) q.before = String(before);
+  if (days !== null && days !== undefined) q.days = String(days);
+  if (HISTORY_EXCHANGES.includes(view?.exchange)) q.exchange = view.exchange;
+  return new URLSearchParams(q).toString();
 }
 
 // ── timeframes (review must-fix 3): the code's matrix, the reason as visible text ─────────────────────────────────

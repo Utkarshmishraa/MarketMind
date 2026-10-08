@@ -158,15 +158,17 @@ async def candle_history(
     range: str | None = Query(default="1D"),
     before: int | None = Query(default=None, ge=0),
     days: int | None = Query(default=None, ge=1, le=7305),
+    exchange: str | None = Query(default=None, pattern=r"^(NSE|BSE|NFO|BFO)$"),
 ) -> dict:
     """Live chart history: paged Kite candles with indicators and key levels.
 
     range: 1D 5D 1M 3M 6M 1Y 5Y MAX; before: epoch seconds, returns the window ending there (scroll-back).
+    exchange (optional): NFO/BFO for an option or future tradingsymbol (resolved from Kite's instrument dump).
     """
     from src.services import chart_history_service as svc
 
     try:
-        return await svc.chart_history(symbol, interval, range, before=before, days=days)
+        return await svc.chart_history(symbol, interval, range, before=before, days=days, exchange=exchange or "")
     except svc.KiteHistoryError as exc:
         raise HTTPException(status_code=exc.status, detail=str(exc)) from exc
 

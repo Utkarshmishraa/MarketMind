@@ -11,7 +11,7 @@ import {
   INDICATORS, INDICATORS_DEFAULT, LEVEL_GROUPS_DEFAULT, PAGE_DAYS, mergeCandles, needsOlder, serverInterval, timeframeForRange, seriesPoints,
 } from '@/lib/chart-history';
 import { deriveChart } from './derive';
-import { chartAriaLabel, defaultSelection, inFreeze, isIntraday, railModel, readoutText, resolveView } from './model';
+import { chartAriaLabel, defaultSelection, historyQuery, inFreeze, isIntraday, railModel, readoutText, resolveView } from './model';
 import { createVisibilityPoller } from './poller';
 import { ChartV2View } from './ChartV2View';
 
@@ -181,7 +181,8 @@ export default function ChartV2({ config }) {
 
   // ── candles ────────────────────────────────────────────────────────────────────────────────────────────────
   const symbol = view.chartSymbol;
-  const key = `${symbol}|${range}|${timeframe}`;
+  const exchange = view.exchange || '';
+  const key = `${symbol}|${exchange}|${range}|${timeframe}`;
   const fetchCandles = useCallback(async () => {
     if (!symbol) return;
     requestRef.current?.abort();
@@ -189,7 +190,7 @@ export default function ChartV2({ config }) {
     requestRef.current = controller;
     setLoading(true);
     try {
-      const body = await getJson(`${ATHENA}/zerodha/candles/history?${new URLSearchParams({ symbol, interval: serverInterval(timeframe), range })}`, controller.signal);
+      const body = await getJson(`${ATHENA}/zerodha/candles/history?${historyQuery({ chartSymbol: symbol, exchange }, { interval: serverInterval(timeframe), range })}`, controller.signal);
       if (controller.signal.aborted) return;
       const got = Math.floor(Date.now() / 1000);
       cacheRef.current.set(key, { payload: body, receivedSec: got });
@@ -202,7 +203,7 @@ export default function ChartV2({ config }) {
     } finally {
       if (!controller.signal.aborted) setLoading(false);
     }
-  }, [ATHENA, symbol, range, timeframe, key]);
+  }, [ATHENA, symbol, exchange, range, timeframe, key]);
 
   useEffect(() => {   // new symbol / range / timeframe: show the cached copy at once, then refetch; poll while visible
     if (!ready || !selection) return undefined;
@@ -219,11 +220,11 @@ export default function ChartV2({ config }) {
     if (olderRef.current.loading || olderRef.current.exhausted || !cur?.length) return;
     olderRef.current = { ...olderRef.current, loading: true };
     try {
-      const page = await getJson(`${ATHENA}/zerodha/candles/history?${new URLSearchParams({ symbol, interval: serverInterval(timeframe), range: 'MAX', before: String(cur[0].time), days: String(PAGE_DAYS[timeframe] || 30) })}`);
+      const page = await getJson(`${ATHENA}/zerodha/candles/history?${historyQuery({ chartSymbol: symbol, exchange }, { interval: serverInterval(timeframe), range: 'MAX', before: cur[0].time, days: PAGE_DAYS[timeframe] || 30 })}`);
       if (!page.candles?.length) { olderRef.current.exhausted = true; setNote('Reached the oldest candles Kite has for this symbol.'); return; }
       setPayload(prev => (prev && prev.__key === key ? { ...prev, candles: mergeCandles(page.candles, prev.candles) } : prev));
     } catch (e) { setNote(`Could not load older candles: ${e.message}`); } finally { olderRef.current.loading = false; }
-  }, [ATHENA, symbol, timeframe, key]);
+  }, [ATHENA, symbol, exchange, timeframe, key]);
   loadOlderRef.current = loadOlder;
 
   // ── derive and paint ───────────────────────────────────────────────────────────────────────────────────────

@@ -12,7 +12,7 @@ import { ChartV2View } from '../components/chart-v2/ChartV2View.jsx';
 import { deriveChart } from '../components/chart-v2/derive.js';
 import { computeIndicators, ema } from '../components/chart-v2/indicators.js';
 import {
-  ageState, chartAriaLabel, defaultSelection, emptyState, fillMarkers, fillsForTrade, inFreeze, isKiteReason, railModel, resolveView, timeframeButtons, tradeLines,
+  ageState, chartAriaLabel, defaultSelection, emptyState, fillMarkers, fillsForTrade, historyQuery, inFreeze, isKiteReason, railModel, resolveView, timeframeButtons, tradeLines,
 } from '../components/chart-v2/model.js';
 import { stepCrosshairIndex } from '../lib/chart-interaction.js';
 import { INDICATORS_DEFAULT, LEVEL_GROUPS_DEFAULT } from '../lib/chart-history.js';
@@ -237,6 +237,38 @@ describe('honest empty states', () => {
     expect(isKiteReason("No Kite instrument token for 'NIFTY26O1325200CE'.")).toBe(false);
     expect(emptyState({ error: 'Zerodha rate limit hit; try again in a moment.' }).reconnect).toBe(false);
     expect(emptyState({ error: '', count: 0, phase: { id: 'SESSION' }, symbol: 'TCS' }).text).not.toMatch(/reconnect/i);
+  });
+});
+
+describe("the Premium view asks Athena for the contract on its own exchange (NFO/BFO token from Kite's dump)", () => {
+  it("premium sends the leg's tradingsymbol and exchange; underlying, index and stock views send no exchange", () => {
+    const prem = new URLSearchParams(historyQuery(resolveView({ kind: 'trade', id: 'P1' }, [OPT], 'premium'), { interval: '5minute', range: '1D' }));
+    expect(Object.fromEntries(prem)).toEqual({ symbol: 'NIFTY26O1325200CE', interval: '5minute', range: '1D', exchange: 'NFO' });
+    const back = new URLSearchParams(historyQuery(resolveView({ kind: 'trade', id: 'P1' }, [OPT], 'premium'), { interval: 'day', range: 'MAX', before: 1700000000, days: 30 }));
+    expect(back.get('before')).toBe('1700000000');
+    expect(back.get('days')).toBe('30');
+    expect(back.get('exchange')).toBe('NFO');
+    const und = new URLSearchParams(historyQuery(resolveView({ kind: 'trade', id: 'P1' }, [OPT], 'underlying'), { interval: '5minute', range: '1D' }));
+    expect(und.get('symbol')).toBe('NIFTY');
+    expect(und.has('exchange')).toBe(false);
+    expect(new URLSearchParams(historyQuery(resolveView({ kind: 'index', symbol: 'NIFTY' }, []), { interval: '5minute', range: '1D' })).has('exchange')).toBe(false);
+    const bfo = { ...OPT, id: 'P3', tradingsymbol: 'SENSEX26O1582000PE', underlying: 'SENSEX', exchange: 'BFO' };
+    expect(new URLSearchParams(historyQuery(resolveView({ kind: 'trade', id: 'P3' }, [bfo]), { interval: '5minute', range: '1D' })).get('exchange')).toBe('BFO');
+    const mcx = { ...OPT, id: 'P4', exchange: 'MCX' };   // Athena rejects other exchanges: never sent
+    expect(new URLSearchParams(historyQuery(resolveView({ kind: 'trade', id: 'P4' }, [mcx]), { interval: '5minute', range: '1D' })).has('exchange')).toBe(false);
+  });
+  it("an unknown or expired contract shows Athena's honest reason, never Reconnect Zerodha", () => {
+    const view = resolveView({ kind: 'trade', id: 'P1' }, [{ ...OPT, tradingsymbol: 'NIFTY26SEP25000CE' }], 'premium');
+    const error = "No Kite instrument token for 'NIFTY26SEP25000CE': not in today's Kite NFO instrument list (expired or unknown contract; Kite serves history only for contracts that are still listed).";
+    const d = deriveChart({ payload: null, timeframe: '5minute', nowSec: sec('11:47:00'), config, view, groupsOn, error });
+    expect(d.empty).toMatchObject({ kind: 'error', reconnect: false });
+    expect(d.empty.text).toBe(`Chart unavailable: ${error}`);
+    const html = renderToStaticMarkup(<ChartV2View {...viewProps(d, view)} />);
+    expect(text(html)).toMatch(/Chart unavailable: No Kite instrument token for 'NIFTY26SEP25000CE'.*expired or unknown contract/);
+    expect(html).toMatch(/role="alert"/);
+    expect(text(html)).not.toMatch(/Reconnect Zerodha|Open Settings/);
+    const unread = "No Kite instrument token for 'NIFTY26O1325200CE': the Kite NFO instrument list could not be read.";
+    expect(emptyState({ error: unread })).toMatchObject({ kind: 'error', reconnect: false });
   });
 });
 

@@ -104,6 +104,98 @@ def resolve_token(symbol: str, exchange_hint: str = "") -> int | None:
         return None
 
 
+# ----------------------------------------------------------------------------- F&O contracts (8 Oct 2026)
+#
+# The Live chart v2 "Premium" view asks for an option/future by its Kite tradingsymbol (the Tracker leg's
+# ``tradingsymbol``, e.g. NIFTY26O1325200CE weekly, NIFTY26OCT25200CE monthly, NIFTY26OCTFUT) plus, when known, its
+# exchange (NFO / BFO). Equity resolution (holdings snapshot + NSE/BSE EQ cache) cannot see these, so the token comes
+# from Kite's per-exchange instrument dump, loaded through broker_positions.instruments_for (the same loader the
+# personal-positions read uses; cached in-process per IST day, so a chart request adds no Kite call once the dump
+# is loaded that day, and the first one of the day adds exactly one GET /instruments/{exchange}).
+#
+# Primary sources (Kite Connect v3, read 8 Oct 2026):
+#  - https://kite.trade/docs/connect/v3/market-quotes/#instruments : GET /instruments/:exchange is a CSV
+#    (instrument_token, tradingsymbol, name, expiry, strike, lot_size, instrument_type, segment, exchange), generated
+#    once a day; "Exchanges may reuse instrument tokens for different derivative instruments after each expiry", so
+#    the key is exchange + tradingsymbol. We therefore resolve by tradingsymbol from TODAY's dump on every lookup and
+#    never persist a derivative token (the candle cache is keyed by tradingsymbol, not token).
+#  - https://kite.trade/docs/connect/v3/historical/ : GET /instruments/historical/:instrument_token/:interval works
+#    for any listed instrument token, F&O included. Limits that matter here: the instrument master only lists ACTIVE
+#    contracts, so an expired contract has no token (history for it is not retrievable through the API; we say so
+#    and serve any cached candles); ``continuous=1`` is for NFO/MCX futures day candles only (not used here);
+#    ``oi=1`` adds a 7th column (open interest) - not requested, and parse_rows ignores extra columns.
+DERIVATIVE_EXCHANGES: tuple[str, ...] = ("NFO", "BFO")
+_BSE_ROOTS = ("SENSEX", "BANKEX", "SENSEX50")
+_deriv_index_lock = threading.Lock()
+_deriv_index: dict[str, tuple[Any, dict[str, int]]] = {}   # exchange -> (dump object it was built from, symbol->token)
+
+
+def looks_like_derivative(symbol: str) -> bool:
+    """A Kite option/future tradingsymbol (weekly 26O13…CE, monthly 26OCT…PE, 26OCTFUT)."""
+    from src.services.broker_positions import _FUTURE_RE, _OPTION_RE
+    s = symbol.strip().upper()
+    return bool(_OPTION_RE.match(s) or _FUTURE_RE.match(s))
+
+
+def _derivative_exchanges(symbol: str, exchange_hint: str) -> list[str]:
+    hint = exchange_hint.strip().upper()
+    if hint in DERIVATIVE_EXCHANGES:
+        return [hint]
+    s = symbol.strip().upper()
+    return ["BFO", "NFO"] if s.startswith(_BSE_ROOTS) else ["NFO", "BFO"]
+
+
+def _load_instruments(exchange: str, api_key: str, access_token: str) -> dict[int, dict]:
+    """Kite's instrument dump for one exchange via broker_positions.instruments_for (per-IST-day cache, shared Kite
+    limiter). {} when Kite could not be read. KiteSessionInvalid propagates."""
+    import httpx
+    from src.services import broker_positions as bp
+    headers = {"X-Kite-Version": "3", "Authorization": f"token {api_key}:{access_token}"}
+    with httpx.Client(timeout=bp._timeout()) as client:
+        return bp.instruments_for(client, exchange, headers)
+
+
+def _symbol_index(exchange: str, rows: dict[int, dict]) -> dict[str, int]:
+    """tradingsymbol -> token for one dump, rebuilt only when the dump object changes (next IST day)."""
+    with _deriv_index_lock:
+        hit = _deriv_index.get(exchange)
+        if hit is not None and hit[0] is rows:
+            return hit[1]
+    index = {str(r.get("tradingsymbol") or "").upper(): tok for tok, r in rows.items() if r.get("tradingsymbol")}
+    if rows:
+        with _deriv_index_lock:
+            _deriv_index[exchange] = (rows, index)
+    return index
+
+
+def resolve_derivative_token(symbol: str, exchange_hint: str, api_key: str, access_token: str, *,
+                             loader: Callable[[str, str, str], dict[int, dict]] | None = None) -> tuple[int | None, str]:
+    """(token, exchange) for an NFO/BFO contract by tradingsymbol; (None, reason) when it is not in today's dump.
+    Raises KiteHistoryError 503 when the Kite session is not valid."""
+    loader = loader or _load_instruments
+    s = symbol.strip().upper()
+    unreadable: list[str] = []
+    tried: list[str] = []
+    for exchange in _derivative_exchanges(s, exchange_hint):
+        try:
+            rows = loader(exchange, api_key, access_token)
+        except Exception as exc:
+            if type(exc).__name__ == "KiteSessionInvalid":
+                raise KiteHistoryError("Zerodha session expired. Reconnect Kite in Settings.", 503) from exc
+            rows = {}
+        if not rows:
+            unreadable.append(exchange)
+            continue
+        tried.append(exchange)
+        token = _symbol_index(exchange, rows).get(s)
+        if token:
+            return int(token), exchange
+    if tried:
+        return None, (f"not in today's Kite {'/'.join(tried)} instrument list (expired or unknown contract; Kite "
+                      "serves history only for contracts that are still listed)")
+    return None, f"the Kite {'/'.join(unreadable)} instrument list could not be read"
+
+
 def _credentials() -> tuple[str, str]:
     from src.services.kite_auth_service import _read_env
     return _read_env("ZERODHA_API_KEY"), _read_env("ZERODHA_ACCESS_TOKEN")
@@ -262,10 +354,13 @@ def missing_windows(cached: list[dict], interval: str, from_dt: datetime, to_dt:
 
 async def get_candles(symbol: str, interval: str, from_dt: datetime, to_dt: datetime, *, client_factory: Callable[[], Any] | None = None,
                       credentials: tuple[str, str] | None = None, limiter: RateLimiter | None = None,
-                      cache_base: Path | None = None, token: int | None = None) -> dict[str, Any]:
+                      cache_base: Path | None = None, token: int | None = None, exchange: str = "",
+                      instruments_loader: Callable[[str, str, str], dict[int, dict]] | None = None) -> dict[str, Any]:
     """Candles for [from, to]: cache first, Kite for the missing parts, cache updated. Never raises on a partial
-    failure once some data exists: the payload says ``partial`` and ``error`` instead so the chart still draws."""
+    failure once some data exists: the payload says ``partial`` and ``error`` instead so the chart still draws.
+    ``exchange`` (NSE/BSE/NFO/BFO, optional) steers the token lookup; F&O contracts resolve from Kite's dump."""
     symbol = symbol.strip().upper()
+    exchange = (exchange or "").strip().upper()
     if interval not in INTERVAL_MINUTES:
         raise KiteHistoryError("Unsupported interval", 422)
     cached = load_cache(symbol, interval, cache_base)
@@ -273,6 +368,7 @@ async def get_candles(symbol: str, interval: str, from_dt: datetime, to_dt: date
     fetched = 0
     error = ""
     source = "cache"
+    tok: int | None = None
     if windows:
         api_key, access_token = credentials if credentials is not None else _credentials()
         if not api_key or not access_token:
@@ -280,9 +376,18 @@ async def get_candles(symbol: str, interval: str, from_dt: datetime, to_dt: date
                 raise KiteHistoryError("Zerodha is not connected. Connect Kite in Settings to load candles.", 503)
             error = "Zerodha not connected; showing cached candles only."
         else:
-            tok = token or resolve_token(symbol)
+            tok, why = token, ""
+            if tok is None and symbol not in INDEX_TOKENS and (exchange in DERIVATIVE_EXCHANGES or looks_like_derivative(symbol)):
+                tok, why = await asyncio.to_thread(resolve_derivative_token, symbol, exchange, api_key, access_token,
+                                                   loader=instruments_loader)
+            elif tok is None:
+                tok = resolve_token(symbol, exchange_hint=exchange if exchange in ("NSE", "BSE") else "")
             if tok is None:
-                raise KiteHistoryError(f"No Kite instrument token for '{symbol}'.", 404)
+                message = f"No Kite instrument token for '{symbol}'" + (f": {why}." if why else ".")
+                if not cached:
+                    raise KiteHistoryError(message, 404)
+                error = f"{message} Showing cached candles only."   # e.g. an expired contract charted before
+        if tok is not None:   # only set when credentials exist
             try:
                 factory = client_factory or _default_client
                 client = factory()
@@ -453,9 +558,10 @@ def compute_levels(candles: list[dict], daily: list[dict], interval: str) -> dic
 # ----------------------------------------------------------------------------- endpoint payload
 
 async def chart_history(symbol: str, interval: str, range_key: str | None = None, *, before: int | None = None,
-                        days: int | None = None, now: datetime | None = None, **deps) -> dict[str, Any]:
+                        days: int | None = None, now: datetime | None = None, exchange: str = "", **deps) -> dict[str, Any]:
     """Payload for GET /zerodha/candles/history. ``range_key`` picks the window (1D..MAX); ``before`` (epoch s)
-    asks for candles ending there (scroll-back), ``days`` overrides the range length."""
+    asks for candles ending there (scroll-back), ``days`` overrides the range length; ``exchange`` (optional,
+    NSE/BSE/NFO/BFO) steers the instrument lookup (an option's premium chart sends NFO/BFO)."""
     now = now or datetime.now(timezone.utc)
     if interval not in INTERVAL_MINUTES:
         raise KiteHistoryError("Unsupported interval", 422)
@@ -466,7 +572,7 @@ async def chart_history(symbol: str, interval: str, range_key: str | None = None
     from_dt = to_dt - timedelta(days=span)
     if range_key == "1D" and not before:   # weekends/holidays: the last session, not an empty day
         from_dt = to_dt - timedelta(days=4)
-    data = await get_candles(symbol, interval, from_dt, to_dt, **deps)
+    data = await get_candles(symbol, interval, from_dt, to_dt, exchange=exchange, **deps)
     candles = data["candles"]
     if range_key == "1D" and not before and candles:
         last_session = _session(candles[-1])
@@ -474,7 +580,7 @@ async def chart_history(symbol: str, interval: str, range_key: str | None = None
     daily = candles if interval == "day" else None
     if interval != "day" and candles:
         try:   # 52-week / 20-day levels need day candles: cached day file, or one Kite request (cached afterwards)
-            daily = (await get_candles(symbol, "day", now - timedelta(days=400), now, **deps))["candles"]
+            daily = (await get_candles(symbol, "day", now - timedelta(days=400), now, exchange=exchange, **deps))["candles"]
         except KiteHistoryError:
             daily = None
     return {**data, "candles": candles, "range": range_key, "from": from_dt.isoformat(), "to": to_dt.isoformat(),

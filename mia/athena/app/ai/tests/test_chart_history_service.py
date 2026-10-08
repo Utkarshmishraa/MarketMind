@@ -313,3 +313,148 @@ def test_http_endpoint_wires_the_service(monkeypatch, tmp_path):
         fake.status = 403
         monkeypatch.setattr(svc, "CANDLE_DIR", tmp_path / "empty")
         assert client.get("/zerodha/candles/history", params={"symbol": "BANKNIFTY", "interval": "minute"}).status_code == 503
+
+
+# ----------------------------------------------------------------------------- F&O contracts (Premium view, 8 Oct 2026)
+# SIMULATED instrument dump rows (Kite /instruments/{exchange} shape after broker_positions.parse_instruments).
+
+NFO_DUMP = {
+    9001: {"tradingsymbol": "NIFTY26O1325200CE", "name": "NIFTY", "expiry": "2026-10-13", "strike": 25200.0,
+           "lot_size": 65, "instrument_type": "CE", "segment": "NFO-OPT"},
+    9002: {"tradingsymbol": "NIFTY26OCTFUT", "name": "NIFTY", "expiry": "2026-10-27", "strike": 0.0,
+           "lot_size": 65, "instrument_type": "FUT", "segment": "NFO-FUT"},
+}
+BFO_DUMP = {
+    8001: {"tradingsymbol": "SENSEX26O1582000PE", "name": "SENSEX", "expiry": "2026-10-15", "strike": 82000.0,
+           "lot_size": 20, "instrument_type": "PE", "segment": "BFO-OPT"},
+}
+
+
+class FakeDump:
+    def __init__(self, dumps=None, raise_exc=None):
+        self.dumps = {"NFO": NFO_DUMP, "BFO": BFO_DUMP} if dumps is None else dumps
+        self.calls: list[str] = []
+        self.raise_exc = raise_exc
+
+    def __call__(self, exchange, api_key, access_token):
+        self.calls.append(exchange)
+        assert (api_key, access_token) == CREDS
+        if self.raise_exc:
+            raise self.raise_exc
+        return self.dumps.get(exchange, {})
+
+
+def test_nfo_option_resolves_from_the_instrument_dump(tmp_path):
+    fake, dump = FakeKite(5), FakeDump()
+    now = datetime(2026, 10, 6, 10, tzinfo=timezone.utc)
+    out = _run(svc.get_candles("nifty26o1325200ce", "5minute", now - timedelta(days=1), now, **_deps(fake, tmp_path),
+                               exchange="NFO", instruments_loader=dump))
+    assert dump.calls == ["NFO"]
+    assert "/instruments/historical/9001/5minute" in fake.calls[0]["url"]
+    assert "oi" not in fake.calls[0]["params"] and "continuous" not in fake.calls[0]["params"]
+    assert out["candles"] and out["symbol"] == "NIFTY26O1325200CE" and not out["is_index"]
+    assert svc.cache_path("NIFTY26O1325200CE", "5minute", tmp_path).exists()   # cached by tradingsymbol, not token
+
+
+def test_future_and_option_resolve_without_an_exchange_hint(tmp_path):
+    now = datetime(2026, 10, 6, 10, tzinfo=timezone.utc)
+    fake, dump = FakeKite(5), FakeDump()
+    _run(svc.get_candles("NIFTY26OCTFUT", "5minute", now - timedelta(days=1), now, **_deps(fake, tmp_path), instruments_loader=dump))
+    assert dump.calls == ["NFO"] and "/historical/9002/" in fake.calls[0]["url"]
+    fake, dump = FakeKite(5), FakeDump()
+    _run(svc.get_candles("SENSEX26O1582000PE", "5minute", now - timedelta(days=1), now, **_deps(fake, tmp_path), instruments_loader=dump))
+    assert dump.calls == ["BFO"] and "/historical/8001/" in fake.calls[0]["url"]   # SENSEX contracts look in BFO first
+
+
+def test_unknown_or_expired_contract_is_an_honest_404_without_a_history_call(tmp_path):
+    now = datetime(2026, 10, 6, 10, tzinfo=timezone.utc)
+    fake, dump = FakeKite(5), FakeDump()
+    with pytest.raises(svc.KiteHistoryError) as exc:
+        _run(svc.get_candles("NIFTY26SEP25000CE", "5minute", now - timedelta(days=1), now, **_deps(fake, tmp_path),
+                             exchange="NFO", instruments_loader=dump))
+    assert exc.value.status == 404 and fake.calls == []
+    assert str(exc.value).startswith("No Kite instrument token for 'NIFTY26SEP25000CE'")
+    assert "expired or unknown contract" in str(exc.value) and "NFO" in str(exc.value)
+    with pytest.raises(svc.KiteHistoryError) as exc:   # dump unreadable: say so, never "expired"
+        _run(svc.get_candles("NIFTY26O1325200CE", "5minute", now - timedelta(days=1), now, **_deps(FakeKite(5), tmp_path),
+                             exchange="NFO", instruments_loader=FakeDump(dumps={})))
+    assert exc.value.status == 404 and "could not be read" in str(exc.value) and "expired" not in str(exc.value)
+
+
+def test_expired_contract_with_cached_candles_degrades_to_partial(tmp_path):
+    now = datetime(2026, 10, 6, 10, tzinfo=timezone.utc)
+    _run(svc.get_candles("NIFTY26O1325200CE", "5minute", now - timedelta(days=2), now - timedelta(days=1),
+                         **_deps(FakeKite(5), tmp_path), exchange="NFO", instruments_loader=FakeDump()))
+    fake = FakeKite(5)
+    out = _run(svc.get_candles("NIFTY26O1325200CE", "5minute", now - timedelta(days=2), now, **_deps(fake, tmp_path),
+                               exchange="NFO", instruments_loader=FakeDump(dumps={"NFO": {1: {"tradingsymbol": "OTHER"}}})))
+    assert fake.calls == [] and out["candles"] and out["partial"]
+    assert out["error"].startswith("No Kite instrument token") and out["error"].endswith("Showing cached candles only.")
+
+
+def test_kite_session_invalid_on_the_dump_is_503(tmp_path):
+    class KiteSessionInvalid(Exception):
+        pass
+    now = datetime(2026, 10, 6, 10, tzinfo=timezone.utc)
+    with pytest.raises(svc.KiteHistoryError) as exc:
+        _run(svc.get_candles("NIFTY26O1325200CE", "5minute", now - timedelta(days=1), now, **_deps(FakeKite(5), tmp_path),
+                             exchange="NFO", instruments_loader=FakeDump(raise_exc=KiteSessionInvalid("x"))))
+    assert exc.value.status == 503
+
+
+def test_equity_and_index_never_load_the_fo_dump(tmp_path, monkeypatch):
+    now = datetime(2026, 10, 6, 10, tzinfo=timezone.utc)
+    dump = FakeDump()
+    monkeypatch.setattr(svc, "resolve_token", lambda s, exchange_hint="": 4242 if s == "RELIANCE" else svc.INDEX_TOKENS.get(s))
+    fake = FakeKite(5)
+    _run(svc.get_candles("RELIANCE", "5minute", now - timedelta(days=1), now, **_deps(fake, tmp_path), instruments_loader=dump))
+    _run(svc.get_candles("NIFTY", "5minute", now - timedelta(days=1), now, **_deps(fake, tmp_path), instruments_loader=dump))
+    assert dump.calls == [] and "/historical/4242/" in fake.calls[0]["url"]
+    assert not svc.looks_like_derivative("RELIANCE") and not svc.looks_like_derivative("M&M")
+    assert svc.looks_like_derivative("NIFTY26O1325200CE") and svc.looks_like_derivative("BANKNIFTY26OCT56500PE")
+
+
+def test_default_loader_reuses_the_per_day_instrument_cache(monkeypatch):
+    """One GET /instruments/NFO per IST day for every chart request (broker_positions.instruments_for cache)."""
+    from src.services import broker_positions as bp
+    csv_text = ("instrument_token,exchange_token,tradingsymbol,name,last_price,expiry,strike,tick_size,lot_size,"
+                "instrument_type,segment,exchange\n"
+                "9001,35,NIFTY26O1325200CE,NIFTY,0,2026-10-13,25200,0.05,65,CE,NFO-OPT,NFO\n")
+    gets: list[str] = []
+
+    class Resp:
+        text = csv_text
+
+    def fake_get(client, path, headers):
+        gets.append(path)
+        assert headers["Authorization"] == "token test-key:test-token"
+        return Resp()
+
+    monkeypatch.setattr(bp, "_get", fake_get)
+    bp._instrument_cache.clear()
+    try:
+        for _ in range(3):
+            assert svc.resolve_derivative_token("NIFTY26O1325200CE", "NFO", *CREDS) == (9001, "NFO")
+        assert gets == ["/instruments/NFO"]
+    finally:
+        bp._instrument_cache.clear()
+
+
+def test_http_endpoint_accepts_an_fo_exchange(monkeypatch, tmp_path):
+    from fastapi import FastAPI
+    from fastapi.testclient import TestClient
+    from src.controllers.holdings_controller import router
+
+    fake, dump = FakeKite(5), FakeDump()
+    monkeypatch.setattr(svc, "_default_client", lambda: fake)
+    monkeypatch.setattr(svc, "_credentials", lambda: CREDS)
+    monkeypatch.setattr(svc, "_load_instruments", dump)
+    monkeypatch.setattr(svc, "CANDLE_DIR", tmp_path)
+    app = FastAPI(); app.include_router(router)
+    with TestClient(app) as client:
+        r = client.get("/zerodha/candles/history", params={"symbol": "NIFTY26O1325200CE", "interval": "5minute", "range": "5D", "exchange": "NFO"})
+        assert r.status_code == 200, r.text
+        assert r.json()["candles"] and "/historical/9001/" in fake.calls[0]["url"]
+        r = client.get("/zerodha/candles/history", params={"symbol": "NIFTY26SEP25000CE", "interval": "5minute", "exchange": "NFO"})
+        assert r.status_code == 404 and "expired or unknown contract" in r.json()["detail"]
+        assert client.get("/zerodha/candles/history", params={"symbol": "X", "exchange": "MCX"}).status_code == 422
