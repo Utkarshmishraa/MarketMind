@@ -169,7 +169,19 @@
     return mins > 0 ? `lapses ${hhmm(iso)} · ${mins >= 60 ? `${Math.floor(mins / 60)}h ${mins % 60}m` : `${mins} min`} left` : `lapses ${hhmm(iso)} · due now`;
   };
 
-  const MIA_FMT = Object.freeze({num, money, price, signedMoney, ist, hhmm, words, istDay, todayIst, stamp, tsOf, kiteName, kiteExpiry,
+  // 8 Oct (live-demo rule): ONE answer to "may this screen show TEST / replay data now?", from GET /api/orchestrator/test-mode
+  // (the server's session engine + holiday calendar). Missing status, or a live / unverified session: NOT available, and
+  // the reason is shown on the disabled TEST switch. Fails closed: no status means live data only.
+  const TEST_TITLE = 'REPLAY / TEST DATA: recorded sessions only, never forwarded, never approvable. Only outside market hours. Not remembered across reloads.';
+  function testGate(status) {
+    if (!status || typeof status !== 'object') return {available: false, enabled: false, reason: 'TEST data is off: the Orchestrator has not reported the test-mode status (live data only).', label: 'TEST / HISTORICAL REPLAY'};
+    const available = status.available === undefined ? status.active === true : status.available === true;
+    const why = String(status.reason || 'UNKNOWN').toLowerCase().replace(/_/g, ' ');
+    return {available, enabled: status.enabled === true, label: status.label || 'TEST / HISTORICAL REPLAY',
+      reason: available ? '' : (status.disabled_reason || `TEST data is off: ${why}.`)};
+  }
+
+  const MIA_FMT = Object.freeze({testGate, TEST_TITLE, num, money, price, signedMoney, ist, hhmm, words, istDay, todayIst, stamp, tsOf, kiteName, kiteExpiry,
     LIFECYCLE_RE, queueKind, itemTimeIso, lotOf, initialStopText, paperStop, newestEntryFirst, levelsIssueText, gateVerdict, gateValue, BT_LAYER, btMonth, btStats,
     approveBlockReason, pctText, lotsText, ageText, leftText, kiteSymbolText, COPY_LABEL, COPY_MS, copyPlainText, AI_CHIP, aiChip});
   if (typeof module !== 'undefined' && module.exports) module.exports = MIA_FMT;

@@ -87,7 +87,7 @@ def build_router(config, service: IdeasService, live: IdeaStore) -> APIRouter:
     def replay_store(require_active: bool = False) -> IdeaStore:
         gate = test_mode.status()
         if not gate["enabled"] or (require_active and not gate["active"]):
-            raise HTTPException(403, f"Test mode unavailable: {gate['reason']}")
+            raise HTTPException(403, f"Test mode unavailable: {gate['reason']}. {gate.get('disabled_reason') or ''}".strip())
         store = IdeaStore(Path(gate["database"]), "REPLAY")
         store.initialize()
         return store
@@ -134,8 +134,8 @@ def build_router(config, service: IdeasService, live: IdeaStore) -> APIRouter:
     def store_for(mode: str) -> IdeaStore:
         if mode == "live":
             return live
-        if mode == "replay":
-            return replay_store()
+        if mode == "replay":   # 8 Oct: replay/TEST rows are never served while the market session is live
+            return replay_store(require_active=True)
         raise HTTPException(422, "mode must be live or replay")
 
     @router.get("/api/orchestrator/test-mode")
@@ -277,7 +277,8 @@ def build_router(config, service: IdeasService, live: IdeaStore) -> APIRouter:
                 out = await answer("Explain this idea: why it was opened, what happened to it since, and what the "
                                    "computed review shows. Use plain words.", idea_evidence(idea, review), "idea_review")
                 review["narrative"] = out["answer"]
-                review["narrative_model"] = f"{out['model']} via AIAD (local; answers only from this idea's evidence)"
+                review["narrative_model"] = f"{out['provider']['label']}; answers only from this idea's evidence"   # S8
+                review["narrative_provider"] = out["provider"]
                 review["narrative_checks"] = out["checks"]
             except AiadUnavailable as exc:
                 review["narrative_error"] = f"AI explanation unavailable (AIAD): {exc}"
@@ -785,7 +786,7 @@ def build_router(config, service: IdeasService, live: IdeaStore) -> APIRouter:
 
     @router.get("/api/orchestrator/replay/ideas/report")
     async def replay_report():
-        replay_store()
+        replay_store(require_active=True)
         reports = sorted(REPLAY_REPORTS.glob("replay_*.json"), key=lambda p: p.stat().st_mtime)
         if not reports:
             raise HTTPException(404, "No replay report yet")

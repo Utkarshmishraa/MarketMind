@@ -2,7 +2,7 @@ from __future__ import annotations
 
 from datetime import datetime, timezone
 
-from fastapi import APIRouter, Query
+from fastapi import APIRouter, HTTPException, Query
 
 from src.dto.canonical_contracts import FreshnessStatus
 from src.dto.fno_dto import (
@@ -110,6 +110,10 @@ def _served_demo(symbol: str, expiry: str) -> FNOAnalyticsDTO:
     """The fixed example values above are a calculation fixture, not market data (T-176: they were served as
     LIVE). Over HTTP they are marked UNAVAILABLE and say so, so nothing can mistake them for a live reading —
     the risk gate then blocks on freshness. Real option analytics: the Insight data service (:8004, Kite)."""
+    from src.services.market_state_service import demo_data_allowed
+    allowed, why = demo_data_allowed()
+    if not allowed:   # 8 Oct: never example values during the session; live option analytics come from :8004
+        raise HTTPException(503, f"{why} Live option analytics: http://localhost:8004/api/oi/analytics/NIFTY")
     demo = _demo_analytics(symbol, expiry)
     return demo.model_copy(update={
         "freshness_status": FreshnessStatus.UNAVAILABLE,

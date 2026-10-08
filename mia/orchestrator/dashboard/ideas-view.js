@@ -2408,7 +2408,7 @@
     if (monitor) { renderQueue(); autoSelect(); markSelected(); dockRender(true); }
   }
   liveBtn.addEventListener('click', () => { if (mode !== 'live') setMode('live'); });
-  replayBtn.addEventListener('click', () => { if (mode !== 'replay') setMode('replay'); });
+  replayBtn.addEventListener('click', () => { if (mode !== 'replay' && window.MIA_FMT?.testGate?.(testMode).available) setMode('replay'); });   // 8 Oct: never in market hours
   replayBtn.textContent = 'Test data';
   replayBtn.title = 'REPLAY / TEST DATA: recorded sessions only, never forwarded. Your live positions and alerts stay visible. Not remembered across reloads.';
   liveBtn.textContent = 'Live';
@@ -2429,8 +2429,11 @@
   async function refresh() {
     try {
       testMode = await (await fetch('/api/orchestrator/test-mode')).json();
-      if (!testMode.enabled && mode === 'replay') { setMode('live'); return; }
+      const gate = window.MIA_FMT?.testGate?.(testMode) || {available: false, reason: 'TEST data is off.'};
+      if (!gate.available && mode === 'replay') { setMode('live'); return; }   // 8 Oct: TEST data never during the live session
       replayBtn.hidden = !testMode.enabled;
+      replayBtn.disabled = !gate.available;
+      replayBtn.title = gate.available ? window.MIA_FMT.TEST_TITLE : gate.reason;
       runBtn.hidden = mode !== 'replay' || !testMode.active;
       liveBtn.setAttribute('aria-pressed', String(mode === 'live'));
       replayBtn.setAttribute('aria-pressed', String(mode === 'replay'));

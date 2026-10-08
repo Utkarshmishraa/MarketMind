@@ -9,6 +9,8 @@ import {backendFetch} from '@/lib/api-client';
 import {isLoopbackHostname, orchestratorBaseUrl, trackerBaseUrl} from '@/lib/backend-transport';
 import {defaultRange, fmtInt, fmtRupees, getPersonalAnalytics, getPersonalTrades, isNum, PERSONAL_POLL_ACTIVE_MS, personalPollMs, syncPersonal} from '@/lib/personal-trades';
 import {markRefreshed, useMiaRefresh} from '@/lib/mia-refresh';
+import {demoPolicy} from '@/lib/test-mode';
+import {useTestMode} from '@/hooks/useTestMode';
 import {useNow, usePoll} from '../dashboard-v2/useDashV2';
 import CopyKiteSymbol from '../personal/CopyKiteSymbol';
 import {
@@ -203,13 +205,17 @@ export default function PersonalTradesV2({config}) {
   }, []);
 
   const today = istDay(now);
+  // 8 Oct (live-demo rule): a DEMO-flagged positions body is withheld in market hours (no status = withheld), labelled otherwise
+  const {status: testStatus} = useTestMode();
+  const demoView = demoPolicy(positions.data?.demo === true || String(positions.data?.mode || '').toUpperCase() === 'DEMO', testStatus);
+  const posData = demoView.show ? positions.data : null;
   // eslint-disable-next-line react-hooks/exhaustive-deps
-  const lanes = useMemo(() => buildLanes({positions: positions.data, trades, now}), [positions.data, trades, today]);
+  const lanes = useMemo(() => buildLanes({positions: posData, trades, now}), [posData, trades, today]);
   const oneR = isNum(riskDay.data?.one_r) ? Number(riskDay.data.one_r)
-    : (positions.data?.items || []).map(p => p?.sizing?.budget).find(isNum) ?? null;
-  const strip = stripFigures({day: positions.data?.day, riskDay: phone ? null : riskDay.data, riskDayError: riskDay.error, sync: positions.data?.sync,
-    asOf: positions.data?.as_of, phone, now, staleSeconds: config?.staleSeconds});
-  const ctx = {config, oneR, now, phone, day: positions.data?.day, learn, strip, onStopSaved: () => positions.reload()};
+    : (posData?.items || []).map(p => p?.sizing?.budget).find(isNum) ?? null;
+  const strip = stripFigures({day: posData?.day, riskDay: phone ? null : riskDay.data, riskDayError: riskDay.error, sync: posData?.sync,
+    asOf: posData?.as_of, phone, now, staleSeconds: config?.staleSeconds});
+  const ctx = {config, oneR, now, phone, day: posData?.day, learn, strip, onStopSaved: () => positions.reload()};
 
   // select the first row once data arrives (never steals an existing selection)
   useEffect(() => {
@@ -235,6 +241,6 @@ export default function PersonalTradesV2({config}) {
     ctx={ctx} viewed={viewed} onSync={sync} syncing={syncing} syncMsg={syncMsg}
     performance={{data: analytics, error: anaError, period, onPeriod: setPeriod, trades: trades?.items || [], tradesRange: range, oneR, holidays: config?.calendar?.holidays || null}}
     onImported={loadTrades}
-    errors={{positions: positions.error, trades: tradesError}}
-    demo={positions.data?.demo === true || String(positions.data?.mode || '').toUpperCase() === 'DEMO'} />;
+    errors={{positions: demoView.empty || positions.error, trades: tradesError}}
+    demo={Boolean(demoView.label)} />;
 }

@@ -295,9 +295,15 @@ describe('context band and questions', () => {
     expect(t).toContain('NOT APPLICABLE');
   });
 
-  it('labels demo / simulated sources', () => {
-    expect(T({ data: { indices: F.q({ ...F.INDICES, source: 'DEMO_REPLAY' }) } })).toContain('DEMO DATA');
+  it('labels demo / simulated sources outside market hours; withholds them while the market is live (8 Oct)', () => {
+    const demo = { indices: F.q({ ...F.INDICES, source: 'DEMO_REPLAY' }) };
+    expect(T({ data: demo, testStatus: { available: true, market_live: false } })).toContain('DEMO DATA');
+    const live = T({ data: demo, testStatus: { available: false, market_live: true, reason: 'MARKET_SESSION_LIVE' } });
+    expect(live).toContain('NO LIVE DATA');
+    expect(live).not.toContain('DEMO DATA');
+    expect(T({ data: demo })).toContain('NO LIVE DATA');   // no status: fails closed
     expect(T({})).not.toContain('DEMO DATA');
+    expect(T({})).not.toContain('NO LIVE DATA');
   });
 });
 

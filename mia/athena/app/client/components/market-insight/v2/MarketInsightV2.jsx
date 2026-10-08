@@ -24,6 +24,8 @@ import { insightApi, insightGet } from '../lib/api';
 import { usePoll } from '../usePoll';
 import { StaleAfterContext } from '../ui';
 import { DECISION_SUPPORT, PAIRS, PROVIDER_NOTE, pairOf } from '../lib/labels';
+import { demoPolicy } from '@/lib/test-mode';
+import { useTestMode } from '@/hooks/useTestMode';
 
 // T-392 Market insight v2: context band first, then five questions and a Reference corner, charts on demand, one shared
 // stale limit from config, and the teaching layer. Behind ?mi=v2 (MarketInsightSwitch) until the user accepts it.
@@ -102,6 +104,7 @@ export default function MarketInsightV2({ initial = {}, renderers = DEFAULT_REND
   const staleAfter = typeof config.data?.stale_after_seconds === 'number' ? config.data.stale_after_seconds : null;
   // A stable request for the option chart drawer (OptionChartTab re-applies its request whenever the object changes).
   const strikeKey = strike ? `${strike.strike}${strike.type}` : '';
+  const { status: testStatus } = useTestMode();   // 8 Oct: demo-flagged data only outside market hours
   const optionRequest = useMemo(() => chartRequest
     || (strike ? { symbol, strike: strike.strike, optionType: strike.type, at: 0 } : { symbol, strike: null, optionType: 'CE', at: 0 }),
   // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -109,13 +112,13 @@ export default function MarketInsightV2({ initial = {}, renderers = DEFAULT_REND
   return (
     <StaleAfterContext.Provider value={staleAfter}>
       <MarketInsightV2View {...{ symbol, symbols, pair, q, strike, drawer, chartRequest: optionRequest, ui, now, actions, renderers, staleAfter }}
-        data={{ config, session, indices, provider, oi, atm, smartMoney, chain, decision }} />
+        data={{ config, session, indices, provider, oi, atm, smartMoney, chain, decision }} testStatus={testStatus} />
     </StaleAfterContext.Provider>
   );
 }
 
 /** Pure render of the v2 page from the polled queries (the tests render this with fixtures). */
-export function MarketInsightV2View({ symbol, symbols, pair, q, strike, drawer, chartRequest = null, ui, now, actions, renderers = DEFAULT_RENDERERS, data, staleAfter = null }) {
+export function MarketInsightV2View({ symbol, symbols, pair, q, strike, drawer, chartRequest = null, ui, now, actions, renderers = DEFAULT_RENDERERS, data, staleAfter = null, testStatus = null }) {
   const sess = data.session?.data || null;
   const cfg = data.config?.data || null;
   const entry = atmEntry(data.atm?.data, symbol);
@@ -132,6 +135,8 @@ export function MarketInsightV2View({ symbol, symbols, pair, q, strike, drawer, 
   const walls = wallsSummary(oiData, { spot: oiData?.spot_price, nearWallPct: cfg?.near_wall_pct, frozen: frozen.frozen });
   const source = data.indices?.data?.source || oiData?.source || null;
   const demo = [source, oiData?.source, data.atm?.data?.source].some(isDemoSource);
+  // 8 Oct (live-demo rule): demo-flagged data is withheld in market hours (no status = withheld), labelled otherwise
+  const demoView = demoPolicy(demo, testStatus);
   const tourTarget = ui.tour ? TOUR[ui.tour - 1].target : null;
   const optionDated = oiData?.timestamp && today && istDate(oiData.timestamp) !== today ? istDate(oiData.timestamp) : null;
   const mainQuery = id => ({ q1: data.oi, q2: data.atm, q3: data.chain, q4: data.atm, q5: data.indices, ref: data.decision }[id]);
@@ -149,7 +154,7 @@ export function MarketInsightV2View({ symbol, symbols, pair, q, strike, drawer, 
         <Seg label="Context index" value={symbol} onChange={actions.setSymbol} options={symbols.map(x => [x, x])} />
         <Term id="kite" onOpen={actions.openTerm}>Kite-derived: not independent confirmation</Term>
         <span className={s.grow} />
-        {demo ? <Pill tone="demo">DEMO DATA</Pill> : null}
+        {demoView.label ? <Pill tone="demo">{demoView.label}</Pill> : null}
         <button type="button" className={s.btn} aria-pressed={ui.learn} onClick={actions.toggleLearn}>Learn {ui.learn ? 'ON' : 'OFF'}</button>
         <button type="button" className={s.btn} onClick={actions.startTour}>Tour</button>
       </div>
@@ -166,6 +171,7 @@ export function MarketInsightV2View({ symbol, symbols, pair, q, strike, drawer, 
       ) : null}
       {optionDated ? <div className={s.banner} data-tone="info"><strong>DATED</strong><span>Option data is from {shortDate(optionDated)} (previous session snapshot), not today.</span></div> : null}
 
+      {!demoView.show ? <div className={s.banner} data-tone="warn" role="status" data-testid="no-live-data"><strong>NO LIVE DATA</strong><span className={s.grow}>{demoView.empty}</span></div> : <>
       <ContextBand ctx={ctx} open={ui.bandWhy} onWhy={actions.setBandWhy} onTerm={actions.openTerm} tour={tourTarget === 'band'} />
 
       <div className={s.main}>
@@ -192,6 +198,7 @@ export function MarketInsightV2View({ symbol, symbols, pair, q, strike, drawer, 
           {() => drawerBody(id, ctx, chartRequest)}
         </ChartDrawer>
       ))}
+      </>}
       {ui.term ? <GlossaryCard id={ui.term} onClose={actions.closeTerm} /> : null}
     </main>
   );

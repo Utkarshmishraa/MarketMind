@@ -579,8 +579,10 @@
         {k: 'Sessions', v: (t?.replay?.default_sessions || []).join(', ') || '—'}]));
       const ro = a.readOnly();
       run.disabled = ro || !t?.enabled || !t?.active;
-      run.title = ro ? 'Read-only here: run it on the desk PC' : !t?.enabled ? 'Test mode is disabled on this machine' : !t?.active ? 'Test mode is not active (replay data not ready)' : run.title;
-      showBtn.disabled = !t?.enabled;
+      const gate = (typeof window !== 'undefined' && window.MIA_FMT?.testGate) ? window.MIA_FMT.testGate(t) : {available: Boolean(t?.active), reason: 'TEST data is off.'};
+      run.title = ro ? 'Read-only here: run it on the desk PC' : !t?.enabled ? 'Test mode is disabled on this machine' : !t?.active ? (gate.reason || 'Test mode is not active') : run.title;
+      showBtn.disabled = !gate.available;   // 8 Oct: TEST data never on the desk during the live session
+      if (!gate.available) showBtn.title = gate.reason;
     };
     const loadReport = async () => {
       try {

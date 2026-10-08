@@ -10,6 +10,12 @@ import yaml
 ROOT = Path(__file__).resolve().parents[1]
 SETTINGS_PATH = ROOT / "replay_lab" / "settings.yaml"
 _LIVE_SESSIONS = {"PRE_MARKET", "OPENING", "ACTIVE", "LATE_SESSION", "CLOSING", "CLOSING_AUCTION", "UNKNOWN"}
+_REASON_TEXT = {
+    "MARKET_SESSION_LIVE": "TEST data is off while the market session is live (pre-open to the F&O close, or an "
+                           "unverified session). It switches on again after the close.",
+    "DISABLED_IN_SETTINGS": "TEST mode is disabled in replay_lab/settings.yaml on this machine.",
+    "FORCED_OFF_BY_ENVIRONMENT": "TEST mode is forced off on this machine (MIA_TEST_MODE=0).",
+}
 
 
 def load_settings(path: Path = SETTINGS_PATH) -> dict:
@@ -35,7 +41,10 @@ def status(now: datetime | None = None, path: Path = SETTINGS_PATH, session_engi
     if replay.get("default_sessions") in (None, "auto", []):
         replay["default_sessions"] = last_sessions(now, session_engine, int(replay.get("sessions", 3)))
         replay["sessions_source"] = "auto: last completed NSE sessions (holiday calendar); candles from Kite historical"
-    return {"enabled": configured, "active": active, "reason": reason, "market_session": session,
+    # 8 Oct (live-demo rule): replay/TEST data is never served while the market is live, and the UI disables its TEST
+    # switch with this reason. `available` is the one flag every screen and endpoint checks (== active).
+    return {"enabled": configured, "active": active, "available": active, "market_live": market_live,
+            "disabled_reason": None if active else _REASON_TEXT.get(reason, reason), "reason": reason, "market_session": session,
             "label": config.get("label", "TEST / HISTORICAL REPLAY"),
             "database": str((path.parent / config.get("database", "data/replay.sqlite3")).resolve()),
             "settings_file": str(path), "replay": replay, "as_of": now.isoformat()}

@@ -172,6 +172,8 @@ def mia_with(requests: list):
             return httpx.Response(200, json={"idea": TRAILED, "review": "SIMULATED review"})
         if path == "/api/orchestrator/personal/summary":
             return httpx.Response(200, json=PERSONAL)
+        if path == "/api/orchestrator/test-mode":   # outside market hours: TEST available (dummy-data gate, 8 Oct)
+            return httpx.Response(200, json={"available": True, "market_live": False, "reason": None, "label": "TEST"})
         return httpx.Response(404)
     return handler
 

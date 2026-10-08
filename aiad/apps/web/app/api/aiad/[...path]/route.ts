@@ -13,7 +13,7 @@ export const dynamic = "force-dynamic";
 
 const GET_ALLOWED = new Set([
   "status", "evidence", "trust", "route", "hardware", "models", "health", "projects", "runs",
-  "market/status", "market/decisions", "market/analytics", "market/desk", "reference/status",
+  "market/status", "market/decisions", "market/analytics", "market/desk", "market/test-mode", "reference/status",
   "data/knowledge/search", "data/knowledge/documents", "data/knowledge/metrics", "data/requests",
   "data/storage", "admission", "clients",
 ]);

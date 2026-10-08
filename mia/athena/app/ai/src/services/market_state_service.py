@@ -132,3 +132,13 @@ def resolve_data_mode() -> dict[str, Any]:
     else:
         mode = "live"
     return {"mode": mode, "kiteConfigured": has_kite, **state}
+
+
+def demo_data_allowed(now: datetime | None = None) -> tuple[bool, str]:
+    """8 Oct 2026 (live-demo rule): fixed example / demo values may be served only OUTSIDE market hours (weekend,
+    holiday, before the open, after the F&O close). An open or unverified session refuses them (fails closed)."""
+    state = get_market_state(now)
+    if state["isOpen"] or state["session"] == "unverified":
+        return False, (f"No live data: demo / example values are off during market hours "
+                       f"(session {state['session']}: {state['reason']}).")
+    return True, f"outside market hours ({state['session']})"

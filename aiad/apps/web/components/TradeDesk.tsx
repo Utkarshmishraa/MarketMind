@@ -32,6 +32,9 @@ interface Answer {
   validation: { passed: boolean; checks: Check[] }; disclaimer?: string; evidence_used?: unknown;
 }
 type Focus = { kind: "idea" | "decision"; id: string; label: string } | null;
+/** 8 Oct 2026: AIAD's one test-mode state (GET /v1/market/test-mode, from MIA). Closed = live data only. */
+interface TestGate { available: boolean; reason: string; label: string; market_live?: boolean | null }
+const TEST_CLOSED: TestGate = { available: false, reason: "TEST data is off until MIA reports the market session.", label: "TEST / HISTORICAL REPLAY" };
 
 const SUGGESTED = [
   "Summarise today's session: which ideas opened, how they progressed and why most decisions were NO_TRADE.",
@@ -50,6 +53,7 @@ export default function TradeDesk() {
   const [deskErr, setDeskErr] = useState<string | null>(null);
   const [session, setSession] = useState("");
   const [mode, setMode] = useState<"live" | "replay">("live");
+  const [testGate, setTestGate] = useState<TestGate>(TEST_CLOSED);
   const [question, setQuestion] = useState("");
   const [focus, setFocus] = useState<Focus>(null);
   const [running, setRunning] = useState(false);
@@ -74,6 +78,16 @@ export default function TradeDesk() {
     const id = setInterval(() => { if (!document.hidden) void load(); }, 60000);   // trades land during the session
     return () => clearInterval(id);
   }, [load]);
+
+  useEffect(() => {   // 8 Oct: Replay (TEST) only outside market hours; during the session it is switched off and disabled
+    const check = async () => {
+      try { setTestGate(await getJSON<TestGate>("/api/aiad/market/test-mode")); } catch { setTestGate(TEST_CLOSED); }
+    };
+    void check();
+    const id = setInterval(() => { void check(); }, 60000);
+    return () => clearInterval(id);
+  }, []);
+  useEffect(() => { if (!testGate.available && mode === "replay") setMode("live"); }, [testGate, mode]);
 
   useEffect(() => {   // deep link from MIA: ?tab=market&idea=<id> or &decision=<id>
     const p = new URLSearchParams(window.location.search);
@@ -133,7 +147,9 @@ export default function TradeDesk() {
         <div className="row small">
           <select value={mode} onChange={(e) => setMode(e.target.value as "live" | "replay")} title="Live session ideas, or ideas from historical replay (labelled TEST)">
             <option value="live">Live</option>
-            <option value="replay">Replay (test)</option>
+            <option value="replay" disabled={!testGate.available} title={testGate.available ? "TEST / historical replay data, never live" : testGate.reason}>
+              {testGate.available ? "Replay (TEST)" : "Replay (TEST) — off during market hours"}
+            </option>
           </select>
           <input type="date" value={session} onChange={(e) => setSession(e.target.value)} title="Session date; empty = today (or the latest session on a holiday)" />
           <button className="ghost" onClick={() => void load()}>Refresh</button>
@@ -144,6 +160,12 @@ export default function TradeDesk() {
         evidence; every answer is checked (no trade instructions, every figure must be in the evidence). Advisory only — MIA decides
         and nothing here places or suggests a trade. Refreshes every minute.
       </p>
+      {mode === "replay" && (
+        <div className="notice warn" role="status"><strong>TEST DATA</strong> · {testGate.label}: ideas replayed from historical sessions, not live. Switch to Live to return.</div>
+      )}
+      {mode === "live" && !testGate.available && testGate.market_live && (
+        <p className="muted small" title={testGate.reason}>Live data only: Replay (TEST) is off while the market is live.</p>
+      )}
       {deskErr && <div className="notice warn">{deskErr}</div>}
 
       {desk && (
