@@ -6,9 +6,9 @@
 risk_budget:
   confirmed_by_user: true   # user decision 6 Oct 2026 (risk percent seen and confirmed)
   # ── your preferences (decided by you; shown as "your setting: X (recommended Y-Z, sources)"; never clamped) ──
-  risk_pct: 1.0                    # percent of the capital base risked per trade = 1R (your setting 8 Oct 2026 after the market expert panel; was 2.0 from 6 Oct, R-100)
+  risk_pct: 2.0                    # percent of the capital base risked per trade = 1R (your setting, re-confirmed 8 Oct 2026 ~23:15 after two expert reviews recommending 1 %: docs/reviews/2026-10/risk-second-opinion-2026-10-08.md)
   daily_limit_r: 3                 # daily loss budget = this many 1R (your setting); advisory, never blocks (D-006, R-100)
-  max_capital_per_trade_pct: 4     # premium deployed per trade, percent of the base (your decision 6 Oct 2026)
+  max_capital_per_trade_pct: 15    # premium deployed per trade, percent of the base (your decision 8 Oct 2026, second risk opinion: 4 % was below one NIFTY lot's premium every time; was 4)
   # ── recommended ranges (design section 8; source keys are the design's section 2 table) ──
   recommended:
     risk_pct:
