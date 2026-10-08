@@ -16,8 +16,8 @@ Requirements are recorded as R-xxx in `docs/BOARD.md`. This file collects the de
 ## Product and trading-logic decisions
 | ID | Decision |
 |---|---|
-| D-001 | Intraday only by default. No overnight or weekend carry; cards say INTRADAY, exit same session |
-| D-002 | Remove volume from index calculations (index VWAP is shown as unavailable); futures VWAP later |
+| D-001 | Carry allowed (user, 8 Oct 2026 17:45; replaces "intraday only"). Option cards show gap and weekend risk and a 15:15 notice; Equity Flash and Short Term ideas are POSITIONAL. Flash ideas that hit the stop close at the stop (`convert_on_flash_stop: false`, 9 Oct); the positional follow-up switch defaults to false |
+| D-002 | Remove volume from index calculations (index VWAP is shown as unavailable); NIFTY futures volume/VWAP later, only if needed (user, 8 Oct) |
 | D-003 | Follow the real exchange schedule, including future changes: one effective-dated schedule (`config/session_schedule.yaml`) |
 | D-005 | Regime layer has no decision value; keep only volatility context (OPEN for final removal) |
 | D-006 | Personal limits (1R per trade = your `risk_pct` x the capital base from Kite start-of-day cash; a daily budget of `daily_limit_r` x 1R; 5 trades; cooldown) are NOT gates. The fixed per-trade and daily rupee test amounts were removed completely (user, 8 Oct 2026; T-400). Alert gates keep only alert-quality checks and fail closed. Optional advisory guardrails are in `config/guardrails.yaml`, default off |
@@ -25,7 +25,7 @@ Requirements are recorded as R-xxx in `docs/BOARD.md`. This file collects the de
 | D-008 | No hard-coded win rates, half-Kelly sizing, or STRONG BUY/certainty wording |
 | D-009 | No conviction score. Show checkable facts and, later, measured hit rates with n and intervals |
 | D-010 | Personal analytics page from read-only Kite data |
-| R-100 (6 Oct) | Risk 2% per trade (display); capital cap 4% per trade; reference capital Rs 3 lakh; NIFTY options first, stocks on paper; no stop-the-day rule; weekly/monthly brakes display-only; event days annotated, not blocked; sound/flash only for taken trades; renew Kite after 4 Nov and keep the data layer provider-neutral |
+| R-100 (6 Oct) | Risk 2% per trade (display; user re-confirmed 2% on 8 Oct after a second expert opinion); capital cap 15% per trade (user, 8 Oct; was 4%); reference capital Rs 3 lakh; NIFTY options first, stocks on paper; no stop-the-day rule; weekly/monthly brakes display-only; event days annotated, not blocked; sound/flash only for taken trades; renew Kite after 4 Nov and keep the data layer provider-neutral |
 | 2 Oct | Every notification goes to the Orchestrator first and needs approval; dashboards show the top buy/sell, not the universe |
 | 5 Oct | Accuracy = T1 before stop, always with net rupees after costs; the most recent 25% of sessions is the holdout; an ambiguous bar counts as stop |
 | 7 Oct | Alerts-per-day cap never hides alerts about the user's own trades; buy-above cards say stop-limit |
