@@ -79,19 +79,45 @@ def apply_staged_budget(ideas: list[Idea], params: dict, sectors: dict[str, str]
                     idea.silent_reasons.setdefault(later.event_id, {"reason": "follows_silenced_idea", "cap": None})
 
 
+DUPLICATE_ENTRY_TYPES = ("IDEA", "NEW_IDEA", "ACTIVATED")   # = level_check.ENTRY_TYPES: the events that announce an entry
+
+
+def _first_notified_entry(idea: Idea):
+    """Time of the idea's first entry event that reaches the inbox (not budget-silenced), or None."""
+    if not idea.notify:
+        return None
+    return min((e.at for e in idea.events if e.type in DUPLICATE_ENTRY_TYPES and e.event_id not in idea.silent_events),
+               default=None)
+
+
 def silence_duplicate_options(ideas: list[Idea], held_ideas: set[str] | None = None) -> None:
-    """One notified option idea per underlying, option type and session: the earliest wins.
+    """One notified option entry per underlying, option type and session: the earliest notified ENTRY wins.
     ``held_ideas`` (T-225 enforce only): ideas the backtest gate holds compete only among themselves, so a held idea
-    never silences a later eligible one. None / empty = exactly as before."""
+    never silences a later eligible one. None / empty = exactly as before.
+
+    Alert-flow audit 9 Oct 2026: the owner is the idea whose first ENTRY (IDEA / NEW_IDEA / ACTIVATED) reached the
+    inbox first. An APPROACHING or WATCHLIST notice, an idea whose own entry was kept out of the inbox, or an idea with
+    no entry at all never owns the slot (the old rule took the first event of any type, so an APPROACHING notice that
+    never broke silenced a real entry of another family for the whole session). Only the duplicate's events at or after
+    the owner's entry are silenced: a notice it already showed earlier is never taken back."""
     first: dict = {}
     held_first: dict = {}
-    for idea in sorted((i for i in ideas if i.kind == "OPTION" and i.contract), key=lambda i: i.events[0].at):
+    options = [i for i in ideas if i.kind == "OPTION" and i.contract and i.events]
+    entries = {i.idea_id: _first_notified_entry(i) for i in options}
+    for idea in sorted((i for i in options if entries[i.idea_id] is not None), key=lambda i: entries[i.idea_id]):
         key = (idea.symbol, idea.contract["option_type"], idea.opened_session)
-        owner = (held_first if held_ideas and idea.idea_id in held_ideas else first).setdefault(key, idea)
-        if owner is not idea and owner.family != idea.family:
-            idea.silent_events.update(e.event_id for e in idea.events)
-            for e in idea.events:
-                idea.silent_reasons.setdefault(e.event_id, {"reason": "duplicate_option", "cap": None})
+        (held_first if held_ideas and idea.idea_id in held_ideas else first).setdefault(key, idea)
+    for idea in options:
+        key = (idea.symbol, idea.contract["option_type"], idea.opened_session)
+        owner = (held_first if held_ideas and idea.idea_id in held_ideas else first).get(key)
+        if owner is None or owner is idea or owner.family == idea.family:
+            continue
+        since = entries[owner.idea_id]
+        for e in idea.events:
+            if e.at >= since:
+                idea.silent_events.add(e.event_id)
+                idea.silent_reasons.setdefault(e.event_id, {"reason": "duplicate_option", "cap": None,
+                                                            "owner": owner.idea_id})
 
 
 def apply_notification_budget(ideas: list[Idea], params: dict, held_ideas: set[str] | None = None) -> None:

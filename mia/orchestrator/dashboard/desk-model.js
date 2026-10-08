@@ -299,6 +299,14 @@
       token: idea.instrument_token, sortAt: tsOf(w.approved_at), name: idea.name || w.tradingsymbol || w.idea_id,
       sub: `approved ${hhmm(w.approved_at)} · ${F.leftText(w.lapse_at)}`, metric: price(idea.entry), chip: {text: 'WAITING', tone: 'info'}, tier: 'info'});
   }
+  // audit 9 Oct: a notice event (risk.yaml idea_gate.not_approvable_events, APPROACHING) or a card the server says is a
+  // notice (approval.state REFUSED with that reason) is shown as a notice, never as DECIDE with an Approve button.
+  function noticeOnly(item, ctx) {
+    const ev = String(item.payload?.event_type || '').toUpperCase();
+    const list = ctx.limits?.idea_gate?.not_approvable_events;
+    if ((Array.isArray(list) ? list : ['APPROACHING']).map(e => String(e).toUpperCase()).includes(ev)) return true;
+    return item.approval?.state === 'REFUSED' && (item.approval.never || []).some(r => /is a notice/.test(String(r)));
+  }
   function ideaRow(item, kind, ctx) {
     const idea = ctx.ideasById.get(item.payload?.idea_id) || null;
     const lv = levelsOfItem(item, idea);
@@ -310,6 +318,11 @@
     const test = Boolean(ctx.test || item.test);
     let chip, approval;
     if (test) { chip = {text: 'TEST', tone: 'test'}; approval = {mode: 'none', reason: 'TEST data: never approvable.'}; }
+    else if (noticeOnly(item, ctx)) {   // audit 9 Oct: an APPROACHING notice is never approvable (risk.yaml not_approvable_events; server 409)
+      const ev = String(item.payload?.event_type || 'NOTICE');
+      chip = {text: ev === 'APPROACHING' ? 'APPROACHING' : 'NOTICE', tone: 'info'};
+      approval = {mode: 'none', reason: `${words(ev)} is a notice before the break, not an entry: nothing to approve. The entry alert (IDEA / ACTIVATED) follows only if the setup confirms.`};
+    }
     else if (item.already_approved) {   // 9 Oct (demo review): IDEA approved, then its ACTIVATED arrives = the same idea, not a second trade
       const a = item.already_approved;
       chip = {text: 'APPROVED', tone: 'info'};
@@ -1096,7 +1109,8 @@
   // decides, so the F&O line says how many were alerted, how many failed a gate (still listed for review: To approve ->
   // Blocked / Held, from monitor.queue) and how many were duplicates of an earlier alert. Nothing here changes a setting.
   const REASON_TEXT = {session_budget: 'over the session count limit', window: 'one per 15-min window', sector: 'one per sector', duplicate_option: 'duplicate of an earlier alert',
-    follows_silenced_idea: 'follows a held-back idea', min_score: 'score below the minimum', levels_invalid: 'levels did not check out', unknown: 'reason not recorded'};
+    follows_silenced_idea: 'follows a held-back idea', min_score: 'score below the minimum', levels_invalid: 'levels did not check out',
+    contract_expired: 'contract already expired', contract_invalid_contract: 'contract not in the Kite list of today', unknown: 'reason not recorded'};
   const plural = (n, one, many) => `${n} ${n === 1 ? one : (many || `${one}s`)}`;
   function silencedLine(silenced, segment, queue) {
     if (!silenced || typeof silenced !== 'object' || !silenced.by_segment) return null;
@@ -1128,6 +1142,16 @@
       out.push({segment: seg, alerted, gateFailed, duplicates: dup, heldBack: otherCount, text, why});
     }
     return out.length ? out : null;
+  }
+  // Alert-flow audit 9 Oct 2026: the entries kept out of the inbox today, one line each with the rule that kept them out
+  // (GET /monitor silenced.items, newest first, bounded by the server). Read-only; nothing here sends or approves.
+  function keptForReview(silenced, segment) {
+    const items = silenced && Array.isArray(silenced.items) ? silenced.items : [];
+    const rows = items.filter(i => i && (!segment || segment === 'ALL' || (i.segment || 'FNO') === segment)).map(i => ({
+      key: String(i.event_id || ''), at: i.at || null,
+      text: `${hhmm(i.at)} · ${words(String(i.type || 'IDEA'))} · ${i.label || i.symbol || i.idea_id || '—'} — ${REASON_TEXT[i.reason] || words(String(i.reason || 'unknown')).toLowerCase()}`}));
+    const more = num(silenced?.total) && silenced.total > items.length ? silenced.total - items.length : 0;
+    return {rows, more};
   }
   // Tab title: alerts-fx owns the flashing "(!)" title while a CRITICAL event flashes in a hidden tab; the desk then only
   // updates the base title alerts-fx restores afterwards (fx.setBaseTitle), instead of overwriting the flash.
@@ -1422,7 +1446,7 @@
 
   const api = Object.freeze({SETTINGS, LANES, FILTERS, groupAlerts, tierOfAlert, levelFacts, levelText, sizingFacts, premiumFacts, liquidityFacts,
     levelsOfItem, displayName, phaseOf, expiryFacts, buildDesk, defaultSelection, neighbour, stripFacts, dayStripFacts, disciplineFacts, caseSteps, whyLine, istClock,
-    capFold, floodGroups, closedReview, productTag, heldSizing, legEvents, rulesFromItems, riskDayFacts, cardFactLines, GLOSSARY, STEP_LEARN, decisionNote, horizonOf, infoAlertLine, silencedLine, composeTitle, adoptAlertControls,
+    capFold, floodGroups, closedReview, productTag, heldSizing, legEvents, rulesFromItems, riskDayFacts, cardFactLines, GLOSSARY, STEP_LEARN, decisionNote, horizonOf, infoAlertLine, silencedLine, keptForReview, composeTitle, adoptAlertControls,
     carryFacts, tradingDaysBetween, nextTradingDay, dailySummary, summaryGate, countingBasis, GAP_TEXT, PAPER_LABEL,
     niftyContextCard, NIFTY_CONTEXT_WHY, CONTEXT_DECISION_TEXT, ageText});
   if (typeof module !== 'undefined' && module.exports) module.exports = api;

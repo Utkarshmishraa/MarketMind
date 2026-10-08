@@ -561,6 +561,41 @@ def version_of(body: dict) -> str:
     return hashlib.sha256(raw.encode()).hexdigest()[:16]
 
 
+HELD_FEED_CATEGORIES = ("PERSONAL_TRADE", "TRADE")
+
+
+def _feed_rows(store, cfg: dict, rows: list[dict], today: date) -> list[dict]:
+    """The alerts feed rows, newest first. Alert-flow audit 9 Oct 2026: the feed used to be the newest
+    ``alerts_feed_size`` rows of everything, so with no F&O count limit the lifecycle notices of ideas nobody holds
+    (targets, trails, stops: hundreds a day) pushed a STOP_HIT on the user's own position off the desk within minutes.
+    Now the size applies separately to rows about held positions and to all other rows, and every CRITICAL alert of
+    today on a held position (alerts.yaml tiers.critical) is always kept. Presentation only; nothing is dropped from the
+    inbox or the alert history."""
+    size = cfg["alerts_feed_size"]
+    key = lambda i: (i.get("event_at") or i.get("received_at") or "", i["event_id"])  # noqa: E731
+    held = lambda i: i.get("category") in HELD_FEED_CATEGORIES or bool((i.get("payload") or {}).get("position_id"))  # noqa: E731
+    unique = {i["event_id"]: i for i in rows}
+    ordered = sorted(unique.values(), key=key, reverse=True)
+    keep = [i for i in ordered if held(i)][:size] + [i for i in ordered if not held(i)][:size]
+    try:
+        critical = set(alert_budget.load_config()["critical_events"])
+    except Exception:  # noqa: BLE001 - an invalid alerts.yaml must never break the read; keep the split feed only
+        critical = set()
+    if critical:
+        kept = {i["event_id"] for i in keep}
+        extra = store.inbox.select(statuses=[ALERT_ONLY, PENDING, "APPROVED", "REJECTED", LAPSED],
+                                   categories=list(HELD_FEED_CATEGORIES), oldest_first=False, limit=500)
+        for item in extra:
+            event = str((item.get("payload") or {}).get("event_type") or (item.get("payload") or {}).get("decision")
+                        or "").upper()
+            at = _event_time(item)
+            if item["event_id"] not in kept and event in critical and at and at.astimezone(IST).date() == today:
+                keep.append(item)
+                kept.add(item["event_id"])
+    keep.sort(key=key, reverse=True)
+    return keep
+
+
 def _alert_load(store, cfg: dict, alerts: list[dict], lifecycle: list[dict], now: datetime) -> tuple[dict, dict | None]:
     """R-090: stamp each feed alert with its tier and return the active load-control policy and today's statistics.
     Presentation only. An invalid config/alerts.yaml turns the control off (alerts stay untiered by the server so the
@@ -839,12 +874,12 @@ def _monitor_finish(store, cfg: dict, now: datetime, rows, loaded_at, segment: s
     for item in (i for i in pending if (i.get("risk_gate") or {}).get("verdict") != "BLOCK"):
         by_segment[item.get("segment") or "FNO"] = by_segment.get(item.get("segment") or "FNO", 0) + 1
 
-    alert_rows = store.inbox.select(statuses=[ALERT_ONLY], oldest_first=False, limit=cfg["alerts_feed_size"]) + \
+    alert_rows = store.inbox.select(statuses=[ALERT_ONLY], oldest_first=False, limit=cfg["alerts_feed_size"]) +         store.inbox.select(statuses=[ALERT_ONLY], categories=list(HELD_FEED_CATEGORIES), oldest_first=False,
+                           limit=cfg["alerts_feed_size"]) + \
         store.inbox.select(statuses=["PENDING_APPROVAL", "APPROVED", "REJECTED", LAPSED], categories=["TRADE"],
                            oldest_first=False, limit=cfg["alerts_feed_size"])
     alert_rows += [i for i in lifecycle if i.get("event_at") or i.get("received_at")]
-    alert_rows.sort(key=lambda i: (i.get("event_at") or i.get("received_at") or "", i["event_id"]), reverse=True)
-    alerts = [_alert(i) for i in alert_rows[:cfg["alerts_feed_size"]]]
+    alerts = [_alert(i) for i in _feed_rows(store, cfg, alert_rows, today)]
     alerts_policy, alert_stats = _alert_load(store, cfg, alerts, lifecycle, now)
 
     result = {

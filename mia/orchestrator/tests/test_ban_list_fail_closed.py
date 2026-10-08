@@ -97,3 +97,29 @@ def test_status_treats_an_unreadable_store_as_unknown():
 def test_index_exemption_survives_an_unreadable_risk_config(monkeypatch):
     monkeypatch.setattr(risk_gate, "load_config", lambda path=None: ({}, None))
     assert {"NIFTY", "BANKNIFTY", "NIFTY 50"} <= ban_gate.index_underlyings()
+
+
+
+def test_ban_unknown_mid_session_keeps_exits_of_active_staged_ideas_but_blocks_new_entries(tmp_path, monkeypatch):
+    """Alert-flow audit 9 Oct: the ban gate blocks NEW entries only. When the status turns unknown (or a stock enters
+    the list) while a staged idea on that stock is ACTIVE, the stock is still simulated so the held idea's stop /
+    target / exit events keep coming (the slow pass already exempted active option ideas); no new idea is stored."""
+    from orchestrator.ideas.lifecycle import Idea, stable_id
+    from orchestrator.tests.fake_kite import at_ist as at
+    from orchestrator.tests.test_monitor_links import contract
+    service, _, names = _service(tmp_path, monkeypatch, load=None)   # ban status unknown all along (fail closed)
+    held = names[0]
+    idea = Idea(idea_id=stable_id("STAGED", held, "CE", SESSION, 1), kind="OPTION", symbol=held, side="BUY",
+                family="STAGED_BREAKOUT", horizon="OPTION", entry=10.0, entry_at=at(SESSION, "10:00"), stop=8.0,
+                targets=[11.0, 12.0, 13.0], reasons=["SIMULATED"], opened_session=SESSION,
+                contract={**contract(f"{held}SIMCE", 990001), "expiry": "2026-12-31", "underlying": held},
+                status="ACTIVE")
+    idea.emit("IDEA", at(SESSION, "09:50"), 10.0, horizon="OPTION", stop=8.0, targets=[11.0, 12.0, 13.0],
+              reasons=["SIMULATED"], underlying_invalidation=None, score=None, condition="above", cycle=1)
+    idea.emit("ACTIVATED", at(SESSION, "10:00"), 10.0, stop=8.0, targets=[11.0, 12.0, 13.0])
+    service.store.save_ideas([idea])
+    before = {i["idea_id"] for i in service.store.ideas(None, 5000, SESSION.isoformat(), False, 0, "none")}
+    asyncio.run(service.fast_pass(at_ist(SESSION, "11:00").astimezone(UTC)))
+    assert service.state["timeliness"]["fast_universe"] == 2   # NIFTY 50 + the held stock (was NIFTY only)
+    after = service.store.ideas(None, 5000, SESSION.isoformat(), False, 0, "none")
+    assert not [i for i in after if i["idea_id"] not in before and i["symbol"] != "NIFTY"]   # no new stock entry

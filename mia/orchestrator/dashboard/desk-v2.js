@@ -547,6 +547,7 @@
   list.addEventListener('scroll', () => { if ([...laneEls.values()].some(l => l.virtual)) schedule(); }, {passive: true});
   function rowNode(row) {
     const n = el('button', 'dv-row'); n.type = 'button'; n.setAttribute('role', 'option'); n.dataset.key = row.key; n.tabIndex = -1;
+    if (row.kind === 'position' && row.positionId) n.dataset.pos = row.positionId;   // audit 9 Oct: alerts-fx flashes held-position rows
     const g = el('span', 'dv-g'), main = el('span', 'dv-rmain'), name = el('span', 'dv-rname'), subl = el('span', 'dv-rsub');
     const side = el('span', 'dv-rside'), metric = el('span', 'dv-rmetric'), chips = el('span', 'dv-tags');
     main.append(name, subl); side.append(metric, chips); n.append(g, main, side);
@@ -567,6 +568,8 @@
     setText(entry.metric, row.metric); setAttr(entry.metric, 'data-tone', row.metricTone || '');
     const chips = [...(row.flags || []).map(f => [f, f === 'CHASE' || /EXIT|EXPIRES/.test(f) ? 'act' : 'info']), ...(row.chip ? [[row.chip.text, row.chip.tone]] : []),
       ...(row.snoozed ? [['SNOOZED', 'mute']] : []), ...(row.capped ? [['CAPPED', 'mute']] : [])].slice(0, 2);
+    // audit 9 Oct: two flags (e.g. CHASE + EXPIRES TODAY) used to cut the row's own status chip (BLOCKED / HELD / DECIDE)
+    if (row.chip && !chips.some(([t]) => t === row.chip.text)) chips[chips.length - 1] = [row.chip.text, row.chip.tone];
     const chipSig = JSON.stringify(chips);
     if (entry.chipSig !== chipSig) { entry.chipSig = chipSig; entry.chips.replaceChildren(...chips.map(([t, tone]) => tag(t, tone))); }
     cls(entry.n, 'is-dim', row.dim);
@@ -613,7 +616,7 @@
   let noticeWhy = false;
   function renderNoticeLine() {
     const lines = M.silencedLine(data.monitor?.silenced, ui.segment, data.monitor?.queue) || [], info = M.infoAlertLine(deskModel);
-    const sig = JSON.stringify([lines.map(l => l.text), info, noticeWhy]);
+    const sig = JSON.stringify([lines.map(l => l.text), info, noticeWhy, (data.monitor?.silenced?.items || []).length]);
     if (noticeLine.dataset.sig === sig) return;
     noticeLine.dataset.sig = sig;
     const kids = [];
@@ -621,6 +624,14 @@
     if (lines.length) {
       kids.push(btn(noticeWhy ? 'hide why' : 'why?', 'dv-btn-small', () => { noticeWhy = !noticeWhy; renderNoticeLine(); }, 'Why some ideas were not sent to you'));
       if (noticeWhy) kids.push(el('p', 'dv-notice-why', lines[0].why));
+      // audit 9 Oct: every entry kept out of the inbox is listed with its rule ("kept for review"), not only counted
+      const kept = M.keptForReview(data.monitor?.silenced, ui.segment);
+      if (noticeWhy && kept.rows.length) {
+        const box = el('div', 'dv-notice-why dv-kept');
+        box.appendChild(el('div', 'dv-kept-head', `Kept for review (not sent to you): ${kept.rows.length}${kept.more ? ` newest of ${kept.rows.length + kept.more}` : ''}`));
+        kept.rows.forEach(r => box.appendChild(el('div', 'dv-kept-row', r.text)));
+        kids.push(box);
+      }
     }
     if (info) {
       const d = el('div', 'dv-notice', `${info} `);

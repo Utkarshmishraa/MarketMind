@@ -22,7 +22,7 @@ import httpx
 from orchestrator.candles import fetch_zerodha_batch_quotes, fetch_zerodha_candles
 from orchestrator.ideas import backtest_gate, ban_gate
 from orchestrator.ideas.barcache import BarCache
-from orchestrator.ideas.equity import daily_contexts
+from orchestrator.ideas.equity import daily_contexts, find_setups
 from orchestrator.ideas.evidence import compute_outcome, entry_event
 from orchestrator.ideas.lifecycle import Idea, IdeaEvent
 from orchestrator.ideas.options import Contract, option_bias
@@ -231,6 +231,7 @@ class IdeasService:
         self.members_cache: tuple[float, dict] | None = None
         self._prev: dict[tuple[str, date], object] = {}
         self._slow_seen: dict[str, float] = {}
+        self._equity_triggers: dict[str, list[tuple[str, float, float]]] = {}   # symbol -> (side, trigger, ATR), today
         self._staged_seen: dict[str, float] = {}
         self._started_at = time.monotonic()
         self.clock = lambda: datetime.now(timezone.utc)   # injectable for tests
@@ -389,6 +390,7 @@ class IdeasService:
             self.cache.clear()
             self._prev.clear()
             self._slow_seen.clear()
+            self._equity_triggers.clear()
             self._staged_seen.clear()
             self._started_at = time.monotonic()
             self.cache_day = today
@@ -580,8 +582,13 @@ class IdeasService:
         active = {i["symbol"] for i in active_ideas}
         active_options = {i["symbol"] for i in active_ideas if i["kind"] == "OPTION"}
         seen = self._slow_seen
-        by_age = lambda s: (0 if s in active else 1, seen.get(s, 0.0), s)  # noqa: E731
-        watch = sorted((set(scan.get("watchlist") or []) | active) & set(tokens), key=by_age)
+        watch_set = (set(scan.get("watchlist") or []) | active) & set(tokens)
+        # alert-flow audit 9 Oct 2026: symbols trading at / beyond a setup trigger go right after the active ones (live
+        # 8 Oct: equity NEW_IDEA p50 2 h after its bar close, max 5.7 h, because the least recently seen symbol went
+        # first in a budget-bound pass that the fast lane starves). Order only; every symbol is still visited.
+        triggered = await self._equity_triggered(today, sorted(watch_set - active), params)
+        by_age = lambda s: (0 if s in active else 1 if s in triggered else 2, seen.get(s, 0.0), s)  # noqa: E731
+        watch = sorted(watch_set, key=by_age)
         done = await self._prefetch([(tokens[s], "15m", start) for s in watch], now, False, deadline)
         collected: list[Idea] = []
         for symbol, ok in zip(watch, done):
@@ -675,6 +682,44 @@ class IdeasService:
             cache=self.cache.stats())
         return created
 
+    def _equity_setup_levels(self, symbol: str, today: date) -> list[tuple[str, float, float]]:
+        """(side, trigger, ATR) of the equity setups the previous session defined for ``symbol`` (find_setups, cached
+        for the day). Never raises: no data -> no setup."""
+        if symbol not in self._equity_triggers:
+            levels: list[tuple[str, float, float]] = []
+            try:
+                daily = self.store.daily_bars(symbol)
+                prior = [c for c in daily_contexts(symbol, daily) if c.session < today] if daily else []
+                if prior:
+                    levels = [(s.side, s.trigger, prior[-1].atr) for s in find_setups(prior[-1], self.params())
+                              if prior[-1].atr]
+            except Exception:  # noqa: BLE001 - ordering aid only
+                levels = []
+            self._equity_triggers[symbol] = levels
+        return self._equity_triggers[symbol]
+
+    async def _equity_triggered(self, today: date, symbols: list[str], params: dict) -> set[str]:
+        """Alert-flow audit 9 Oct 2026: watchlist symbols whose live price is at / beyond one of their setup triggers or
+        within ``hot_atr`` ATR of it (one batch quote per slow pass, at most 450 instruments per request; Kite allows
+        500). Presentation of the work order only: no level, trigger or threshold changes. An unavailable quote, or the
+        quote screen switched off (IDEAS_QUOTE_SCREEN), gives an empty set: the old order exactly."""
+        if not self.tuning.quote_screen or not symbols:
+            return set()
+        prices: dict[str, float] = {}
+        try:
+            key, access = self.manager.zerodha_credentials()
+            for start in range(0, len(symbols), 450):
+                rows = await fetch_zerodha_batch_quotes(self.manager.client, self.settings.zerodha_api_base_url, key,
+                                                        access, [f"NSE:{s}" for s in symbols[start:start + 450]])
+                prices.update({r["symbol"]: r["last_price"] for r in rows if r.get("last_price")})
+        except Exception as exc:  # noqa: BLE001 - ordering aid only
+            _log.warning("idea_equity_quote_screen_failed error=%s", type(exc).__name__)
+            return set()
+        priced = [s for s in symbols if s in prices]
+        # daily indicator work for a few hundred symbols (first pass of the day, then cached): off the event loop
+        levels = await asyncio.to_thread(lambda: {s: self._equity_setup_levels(s, today) for s in priced})
+        return equity_triggered(levels, prices, self.tuning.hot_atr)
+
     async def _hot_symbols(self, today: date, targets: list[tuple[str, int, str]]) -> dict[str, float | None]:
         """{symbol: distance in ATR to the nearest trigger level (0 = beyond it)}; None when unknown. One batch
         quote for the whole universe. An unavailable quote makes every symbol hot (the old behaviour, within budget)."""
@@ -744,12 +789,19 @@ class IdeasService:
         members = scan.get("members") or {}
         ban = self._ban_today(today)
         indices = ban_gate.index_underlyings()
+        ideas_today = await asyncio.to_thread(self.store.ideas, None, 5000, today.isoformat(), False, 0, "none")
         # NIFTY 50 (index) is never in the F&O ban list — only individual stocks are. A stock is left out when banned
         # or when today's list is not loaded (ban status unknown: fail closed, ideas/ban_gate.py).
+        # Alert-flow audit 9 Oct: the ban gate blocks NEW entries only. A stock with an ACTIVE staged idea of today is
+        # still simulated so its stop / target / exit events keep coming (the slow pass already exempts active option
+        # ideas); every idea of a blocked stock that is not already stored is dropped below, so no new entry is made.
+        ban_blocked = {s for s in contracts if ban_gate.new_entry_block(ban, s, indices)}
+        stored_today = {i["idea_id"] for i in ideas_today if i.get("status") != WITHDRAWN}
+        monitored = {("NIFTY 50" if i["symbol"] == "NIFTY" else i["symbol"]) for i in ideas_today
+                     if i.get("status") == "ACTIVE" and i.get("family") in STAGED_FAMILIES}
         targets = [("NIFTY 50", 256265, "NIFTY")] + [(s, tokens[s], s) for s in sorted(contracts)
                                                        if s in tokens and s in members
-                                                       and not ban_gate.new_entry_block(ban, s, indices)]
-        ideas_today = await asyncio.to_thread(self.store.ideas, None, 5000, today.isoformat(), False, 0, "none")
+                                                       and (s not in ban_blocked or s in monitored)]
         distance = await self._hot_symbols(today, targets)
         screened = any(d is not None for d in distance.values())
         try:   # a WATCH_ONLY idea can post its IDEA only until staged.idea_expiry (config, read here, never changed)
@@ -802,9 +854,12 @@ class IdeasService:
                 fresh: list[Idea] = []
                 gone: list[str] = []
                 for symbol, root, prev, bars, _ in plans:
-                    fresh += simulate_staged(symbol, prev, bars, contracts.get(root, []),
-                                             lambda c: self.cache.bars(c.instrument_token, "1m", session_start),
-                                             params["staged"], now=at)
+                    derived = simulate_staged(symbol, prev, bars, contracts.get(root, []),
+                                              lambda c: self.cache.bars(c.instrument_token, "1m", session_start),
+                                              params["staged"], now=at)
+                    if symbol in ban_blocked:   # exits of a stored idea only; never a new entry (see above)
+                        derived = [i for i in derived if i.idea_id in stored_today]
+                    fresh += derived
                     counts["processed"] += 1
                     gone += self._vanished_triggers(symbol, root, prev, bars, params["staged"], at, ideas_today)
                 await self._withdraw(gone, at)
@@ -943,6 +998,23 @@ class IdeasService:
             await asyncio.sleep(seconds_to_next_pass(self.clock(), max(1, round(self.tuning.slow_interval_s / 60)),
                                                      self.tuning.bar_settle_s))
 
+
+
+def equity_triggered(levels: dict[str, list[tuple[str, float, float]]], prices: dict[str, float],
+                     near_atr: float) -> set[str]:
+    """Symbols whose price is at / beyond a setup trigger (BUY: at or above, SELL: at or below) or within ``near_atr``
+    ATR short of it. Pure (alert-flow audit 9 Oct 2026, slow-pass work order)."""
+    out: set[str] = set()
+    for symbol, rows in levels.items():
+        price = prices.get(symbol)
+        if price is None:
+            continue
+        for side, trigger, atr in rows:
+            short = (trigger - price) if side == "BUY" else (price - trigger)
+            if short <= near_atr * atr:
+                out.add(symbol)
+                break
+    return out
 
 
 def idea_segment(idea: dict) -> str:

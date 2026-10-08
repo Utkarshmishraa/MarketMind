@@ -56,6 +56,9 @@ def test_no_new_idea_on_an_expired_or_invalid_contract(tmp_path, monkeypatch):
     created = store.save_ideas([expired, invalid, good])
     assert {i["idea_id"] for i in store.ideas()} == {"good"}
     assert [c["payload"]["idea_id"] for c in created] == ["good"]
+    # alert-flow audit 9 Oct: the refused entries are counted with their reason (GET /monitor silenced), not only logged
+    summary = store.notify_summary(TODAY)
+    assert summary["by_reason"].get("contract_expired") == 1 and summary["by_reason"].get("contract_invalid_contract") == 1
     # without a catalogue an unexpired contract is UNVERIFIED: the idea is kept (shown as not verified elsewhere)
     store.catalogue_source = lambda: (None, None)
     store.save_ideas([_idea("unverified", {**CONTRACT, "instrument_token": 1})])

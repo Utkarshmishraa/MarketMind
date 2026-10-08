@@ -169,3 +169,51 @@ def test_contract_check_keeps_the_last_valid_result_with_its_time(tmp_path):
     assert cv.contract_check(c, None, _date(2026, 10, 6))["state"] == "UNVERIFIED"   # another session: not carried over
     cv.set_memory(None)
     assert cv.contract_check(c, None, day)["state"] == "UNVERIFIED"   # no memory = the old behaviour exactly
+
+
+# ── alert-flow audit 9 Oct 2026: the duplicate-option owner is the first NOTIFIED ENTRY, never a notice ─────────────
+
+def _notice_only(idea_id: str, when: str, kind: str = "APPROACHING"):
+    from orchestrator.tests.test_monitor_links import at, contract
+    from orchestrator.ideas.lifecycle import Idea
+    idea = Idea(idea_id=idea_id, kind="OPTION", symbol="X", side="BUY", family="STAGED_BREAKOUT", horizon="OPTION",
+                entry=0.0, entry_at=at(when), stop=0.0, targets=[], reasons=["SIMULATED"], opened_session=DAY,
+                contract=contract("X26OCT100CE", 9401), status=kind)
+    idea.emit(kind, at(when), 100.0, level=101.0, spot=100.0)
+    return idea
+
+
+def test_an_approaching_notice_never_silences_a_real_entry_of_another_family():
+    from orchestrator.ideas.policy import silence_duplicate_options
+    notice = _notice_only("a-1", "09:40")                       # staged APPROACHING, the break never came
+    entry = make_idea("o-1", "X26OCT110CE", 9402, "10:00")
+    entry.family = "INTRADAY_BREAKOUT"
+    apply_staged_budget([notice, entry], PARAMS, {"X": "Auto"})
+    silence_duplicate_options([notice, entry])
+    assert not entry.silent_events                               # old rule: silenced as duplicate_option of the notice
+    assert not notice.silent_events                              # the notice itself is not taken back either
+
+
+def test_a_duplicate_keeps_the_notice_it_showed_before_the_owner_entry_and_loses_only_later_events():
+    from orchestrator.ideas.policy import silence_duplicate_options
+    from orchestrator.tests.test_monitor_links import at
+    staged = _notice_only("s-1", "09:45", "WATCHLIST")
+    staged.emit("IDEA", at("10:20"), 10.0, horizon="OPTION", stop=8.0, targets=[11.0, 12.0, 13.0], reasons=["SIMULATED"],
+                underlying_invalidation=None, score=None, condition="above", cycle=1)
+    other = make_idea("o-2", "X26OCT110CE", 9403, "10:00")
+    other.family = "INTRADAY_BREAKOUT"
+    silence_duplicate_options([staged, other])
+    watch, idea = staged.events
+    assert watch.event_id not in staged.silent_events           # shown at 09:45, before the owner's 10:00 entry
+    assert idea.event_id in staged.silent_events                 # the 10:20 entry duplicates the 10:00 one
+    assert staged.silent_reasons[idea.event_id]["owner"] == "o-2"
+    assert not other.silent_events
+
+
+def test_an_idea_whose_entry_was_kept_out_never_owns_the_duplicate_slot():
+    from orchestrator.ideas.policy import silence_duplicate_options
+    first, second = make_idea("k-1", "X26OCT100CE", 9404, "10:00"), make_idea("k-2", "X26OCT101CE", 9405, "10:30")
+    second.family = "OTHER"
+    first.silent_events.add(first.events[0].event_id)            # e.g. levels / budget kept it out of the inbox
+    silence_duplicate_options([first, second])
+    assert not second.silent_events

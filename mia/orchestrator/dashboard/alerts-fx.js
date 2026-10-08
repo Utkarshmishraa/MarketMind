@@ -446,7 +446,15 @@
       return row;
     });
   }
-  const api = {approachingIds, outputBus, toneLength, soundTimes, soundTestPlan, CONFIG, DEFAULT_CONFIG, TONES, classify, plan, flashTiming, soundBudget, isLong, istDayOf, bannerTone, marketOpenFor,
+  // Alert-flow audit 9 Oct 2026: a CRITICAL event whose first siren did not play (coalesced into another critical's siren
+  // inside the 5 s window, or blocked for any other reason) still gets its own bounded repeats. Before, its plays stayed 0,
+  // so its repeats never started and a second stop inside 5 s of the first was never heard on its own. Pure.
+  function armRepeats(rec, eff, played, now) {
+    if (played) rec.plays = 1;
+    if (eff.repeat && (played || eff.severity === 'critical')) { rec.plays = 1; rec.nextRepeat = now + eff.repeat.every_s * 1000; }
+    return rec;
+  }
+  const api = {approachingIds, armRepeats, outputBus, toneLength, soundTimes, soundTestPlan, CONFIG, DEFAULT_CONFIG, TONES, classify, plan, flashTiming, soundBudget, isLong, istDayOf, bannerTone, marketOpenFor,
     SOUND_PRIORITY, COALESCE_MS, SOUND_TEST, coalesce, newIdeaIds, chimeAllowed, istHHMM, ideaSubject, rankOf, newIdeaSound, ideaSoundNote,
     OWNER_PREFIX, OWNER_STALE_MS, OWNER_BEAT_MS, OWNER_GRACE_MS, DESK_STALE_MS, electSoundOwner, deskMayPlay, createSoundOwner, synth};
   if (typeof module === 'object' && module.exports) { module.exports = api; return; }
@@ -576,7 +584,7 @@
         if (eff.isNew) { fired.add(eff.id); persistFired(); }
         if (eff.sound && !soundReady()) rec.waitAudio = true;   // blocked only by the browser: played once if the user enables sound while the event is still fresh
         else if (eff.sound && soundOwner() === null) rec.waitOwner = true;   // T-394.3: framed, the parent's verdict is pending
-        else if (eff.sound && maybePlay(eff)) { rec.plays = 1; if (eff.repeat) rec.nextRepeat = now + eff.repeat.every_s * 1000; }
+        else if (eff.sound) armRepeats(rec, eff, maybePlay(eff), now);
       } else rec.eff = {...eff, sound: rec.eff.sound, repeat: rec.eff.repeat, isNew: rec.eff.isNew};
     }
     // a derived condition that no longer holds clears its own effect; a server alert clears on acknowledge or age
@@ -621,11 +629,11 @@
   const esc = s => (root.CSS && CSS.escape ? CSS.escape(s) : String(s).replace(/["\\]/g, '\\$&'));
   function rowsFor(eff) {
     const out = [];
-    if (eff.positionId) document.querySelectorAll(`tr.mon-row[data-key="${esc(eff.positionId)}"]`).forEach(n => out.push(n));
+    if (eff.positionId) document.querySelectorAll(`tr.mon-row[data-key="${esc(eff.positionId)}"], .dv-row[data-pos="${esc(eff.positionId)}"]`).forEach(n => out.push(n));   // audit 9 Oct: + desk v2 position rows
     if (eff.source === 'alert') document.querySelectorAll(`.alert-row[data-group-id="${esc(eff.id)}"]`).forEach(n => out.push(n));
     if (eff.source === 'approach') {   // 9 Oct: the desk v2 watch row, the desk-watch list row and the old queue row of the notice
       if (eff.ideaId) document.querySelectorAll(`.dv-row[data-key="appr:${esc(eff.ideaId)}"], .dw-row[data-idea="${esc(eff.ideaId)}"]`).forEach(n => out.push(n));
-      document.querySelectorAll(`.queue-row[data-key="${esc(eff.eventId)}"]`).forEach(n => out.push(n));
+      document.querySelectorAll(`.queue-row[data-key="${esc(eff.eventId)}"], .dv-row[data-key="q:${esc(eff.eventId)}"]`).forEach(n => out.push(n));
     }
     return out;
   }

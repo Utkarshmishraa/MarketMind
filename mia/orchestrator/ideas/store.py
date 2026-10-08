@@ -443,6 +443,7 @@ class IdeaStore:
         detected = detected_at or datetime.now(timezone.utc)
         now = detected.isoformat()
         self.last_save = {"latencies": [], "terminal": 0, "conflicts": [], "behind": 0, "new_events": 0}
+        self._contract_refused: list[tuple[Idea, str]] = []
         ideas = self._contract_screen(ideas)
         if screen is None:   # T-225 verdicts (read-only, before the write transaction) and, in enforce, the holds
             screen = self.backtest_screen(ideas)
@@ -463,6 +464,9 @@ class IdeaStore:
                 provenance.record_in(conn)   # the config behind config_id stays reconstructable from this database
             except Exception:  # noqa: BLE001 - evidence helper; never blocks saving
                 _log.warning("t365_config_registry_failed", exc_info=True)
+            for refused, state in self._contract_refused:   # alert-flow audit 9 Oct: a refused entry leaves a trace
+                for event in refused.events:                     # (GET /monitor silenced), not only a log line
+                    self._log_notify(conn, refused, event, {"reason": f"contract_{str(state).lower()}"})
             stored = self._stored_state(conn, [i.idea_id for i in ideas])
             for idea in ideas:
                 prior = stored.get(idea.idea_id)
@@ -652,7 +656,28 @@ class IdeaStore:
             if reason == "session_budget":
                 seg["budget_cap"] = row["cap"] if row["cap"] is not None else seg["budget_cap"]
                 seg["budget_full_at"] = seg["budget_full_at"] or row["at"]   # first event refused for the budget
+        # alert-flow audit 9 Oct 2026: the kept-out entries themselves (newest first, bounded), each with its rule, so the
+        # desk can list them for review instead of a bare count. Read-only.
+        out["items"] = []
+        with self.connect() as conn:
+            kept = conn.execute("SELECT n.event_id, n.idea_id, n.type, n.segment, n.family, n.at, n.reason, n.cap, i.symbol,"
+                                " i.payload_json FROM idea_notify_log n LEFT JOIN ideas i ON i.idea_id = n.idea_id"
+                                " WHERE n.mode=? AND n.session=? AND n.shown=0 ORDER BY n.at DESC, n.event_id"
+                                " LIMIT ?", (self.mode, day, self.KEPT_ITEMS_LIMIT)).fetchall()
+        for row in kept:
+            label = None
+            try:
+                label = ((json.loads(row["payload_json"]) if row["payload_json"] else {}).get("contract") or {}).get("label")
+            except (TypeError, ValueError):
+                label = None
+            out["items"].append({"event_id": row["event_id"], "idea_id": row["idea_id"], "type": row["type"],
+                                 "segment": row["segment"], "family": row["family"], "at": row["at"],
+                                 "reason": row["reason"] or "unknown", "cap": row["cap"], "symbol": row["symbol"],
+                                 "label": label or row["symbol"]})
+        out["items_limit"] = self.KEPT_ITEMS_LIMIT
         return out
+
+    KEPT_ITEMS_LIMIT = 50
 
     def _successor(self, conn: sqlite3.Connection, idea: Idea) -> tuple[Idea, dict | None]:
         """``idea`` re-keyed past every withdrawn id in its chain, with the stored state of the id it lands on."""
@@ -743,6 +768,7 @@ class IdeaStore:
             check = contract_check(idea.contract, day_rows, idea.opened_session)
             if check and (check["state"] in NOT_LIVE):
                 refused.add(idea.idea_id)
+                self.__dict__.setdefault("_contract_refused", []).append((idea, check["state"]))
                 _log.warning("idea_contract_invalid idea_id=%s contract=%s state=%s reason=%s", idea.idea_id,
                              idea.contract.get("tradingsymbol"), check["state"], check["reason"])
         return [i for i in ideas if i.idea_id not in refused]
