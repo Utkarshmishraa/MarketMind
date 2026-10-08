@@ -428,6 +428,13 @@ const server = http.createServer((req, res) => {
         assert.match(await page.locator('.dv-step[data-step="evidence"]').textContent(), /bid 101\.00 \/ ask 101\.50/);
         assert.match(await page.locator('.dv-casehead').textContent(), /exp 27th Oct/, 'monthly name carries the expiry date');
         await page.screenshot({path: path.join(SHOTS, `v2-${tag}-idea.png`)});
+        // tokens v1.1 light theme (html[data-theme=light], the v2 pages' switch): same layout, light surfaces
+        const darkBg = await page.evaluate(() => getComputedStyle(document.body).backgroundColor);
+        await page.evaluate(() => document.documentElement.setAttribute('data-theme', 'light'));
+        assert.equal(await page.evaluate(() => getComputedStyle(document.body).backgroundColor), 'rgb(246, 247, 249)', 'light bg token');
+        await page.screenshot({path: path.join(SHOTS, `v2-${tag}-idea-light.png`)});
+        await page.evaluate(() => document.documentElement.removeAttribute('data-theme'));
+        assert.equal(darkBg, 'rgb(14, 17, 22)', 'dark bg token');
         for (const key of ['q:25200', 'q:25250', 'watch:W1', 'pick:1', 'obs:o1', 'plan:today']) {
           await page.locator(`.dv-row[data-key="${key}"]`).click();
           assert.equal(await approveCount(), 0, `${key}: no Approve`);

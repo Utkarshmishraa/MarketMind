@@ -171,7 +171,7 @@
   const CSS = `
 .dai { flex: none; border-bottom: 1px solid var(--dv-line, #2b3340); background: var(--dv-s2, #1b212a); padding: 6px 12px; font-size: 13px; color: var(--dv-tx, #e7eaef); }
 .dai-top { display: flex; align-items: center; gap: 8px; min-height: 24px; }
-.dai-top b { font-size: 12px; letter-spacing: .04em; color: var(--dv-mu, #a9b2bf); text-transform: uppercase; }
+.dai-top b { font-size: 11px; font-weight: 600; letter-spacing: .07em; color: var(--dv-dim, #8f99a8); text-transform: uppercase; }
 .dai-top .dai-sp { flex: 1; }
 .dai-out { height: 118px; overflow: auto; margin-top: 4px; line-height: 1.4; white-space: pre-wrap; overflow-wrap: anywhere; }
 .dai.is-min .dai-out, .dai.is-min .dai-ask { display: none; }
@@ -185,7 +185,7 @@
 .dai button:disabled { opacity: .55; cursor: default; }
 .dai-block + .dai-block { margin-top: 6px; padding-top: 6px; border-top: 1px dashed var(--dv-line, #2b3340); }
 .dai-q { color: var(--dv-mu, #a9b2bf); font-style: italic; }
-.dai .ai-chip { color: #86c5ff; }
+.dai .ai-chip { color: var(--dv-info, #9aa9bd); }
 /* 9 Oct 2026 (user: the description area took the whole width on a full page): the answer and the question box stop at
    ~75 characters; the panel keeps its fixed height (no layout shift). */
 .dai-out, .dai-ask { max-width: 78ch; }
