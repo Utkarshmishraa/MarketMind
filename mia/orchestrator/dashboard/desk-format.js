@@ -438,9 +438,28 @@
     maeMfe: 'MAE = how far the trade went against you at its worst; MFE = how far it went your way at its best.',
   });
 
+  /** FT-07 + rehearsal 9 Oct: the TEST rows the desk shows. Today's replay rows when there are any; otherwise the LATEST
+   *  replay day in the queue, with its date, so TEST is never empty until "Run test replay" is pressed today (rows are
+   *  TEST data, never approvable either way). Lifecycle rows are dropped. Returns {items, watch, day, today}. */
+  function testQueueRows(d, todayStr) {
+    const today = todayStr || todayIst();
+    const byDay = new Map();
+    for (const i of d?.items || []) {
+      const k = queueKind(i);
+      if (k === 'lifecycle') continue;
+      const day = istDay(i.received_at || i.event_at);
+      if (!day) continue;
+      if (!byDay.has(day)) byDay.set(day, {items: [], watch: []});
+      byDay.get(day)[k === 'watch' ? 'watch' : 'items'].push({...i, test: true});
+    }
+    const day = byDay.has(today) ? today : [...byDay.keys()].sort().pop() || null;
+    const rows = day ? byDay.get(day) : {items: [], watch: []};
+    return {items: rows.items, watch: rows.watch, blocked: [], held: [], day, today: day === today};
+  }
+
   const MIA_FMT = Object.freeze({plainWatchLevels, plainPick, plainWatchRow, triggerWords, naLine, contextText, plainPosition, plainIdea, plainIdeaRisk, plainClosed, priceLadder, PLAIN_TERMS, testGate, TEST_TITLE, num, money, price, signedMoney, ist, hhmm, words, istDay, todayIst, stamp, tsOf, kiteName, kiteExpiry,
     LIFECYCLE_RE, queueKind, itemTimeIso, lotOf, initialStopText, paperStop, newestEntryFirst, levelsIssueText, gateVerdict, gateValue, BT_LAYER, btMonth, btStats,
-    approveBlockReason, pctText, lotsText, ageText, leftText, kiteSymbolText, COPY_LABEL, COPY_MS, copyPlainText, AI_CHIP, aiChip});
+    approveBlockReason, pctText, lotsText, ageText, leftText, kiteSymbolText, COPY_LABEL, COPY_MS, copyPlainText, AI_CHIP, aiChip, testQueueRows});
   if (typeof module !== 'undefined' && module.exports) module.exports = MIA_FMT;
   if (root) root.MIA_FMT = MIA_FMT;
 })(typeof window !== 'undefined' ? window : null);

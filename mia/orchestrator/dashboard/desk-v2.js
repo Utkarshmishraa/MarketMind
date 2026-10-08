@@ -315,6 +315,7 @@
       if (name === 'monitor') { data.monitorError = err?.message || 'unavailable'; schedule(); }
       if (name === 'riskDay') { data.riskDay = null; schedule(); }   // unknown is never the last good figure
       if (name === 'niftyCtx') { data.niftyCtxError = err || new Error('unavailable'); schedule(); }   // "context unavailable", never blank
+      if (name === 'testQueue' && !data.testQueue) { data.testQueueError = err?.message || 'unavailable'; schedule(); }   // not "loading" forever
     },LOADERS[name] ? {load: LOADERS[name]} : undefined);
   }
   const drop = name => { if (unsub[name]) { unsub[name](); delete unsub[name]; } };
@@ -340,15 +341,13 @@
   window.addEventListener('mia-live-prices', () => schedule());   // 8 Oct: live position prices (desk-live-prices.js)
   function setTest(on) {
     ui.test = Boolean(on && F.testGate(data.testMode).available);   // 8 Oct: never during the live session
-    if (ui.test) sub('testQueue', d => { data.testQueue = filterTestQueue(d); }); else { drop('testQueue'); data.testQueue = null; }
+    data.testQueueError = null;
+    if (ui.test) sub('testQueue', d => { data.testQueue = filterTestQueue(d); data.testQueueError = null; }); else { drop('testQueue'); data.testQueue = null; }
     if (ui.selected && /^q:/.test(ui.selected)) ui.selected = null;
     schedule();
   }
-  function filterTestQueue(d) {   // FT-07: replay rows of today only; earlier days are history, never approvable rows
-    const today = F.todayIst(), items = [], watch = [];
-    for (const i of d?.items || []) { const k = F.queueKind(i); if (k === 'lifecycle') continue; if (F.istDay(i.received_at || i.event_at) !== today) continue; (k === 'watch' ? watch : items).push({...i, test: true}); }
-    return {items, watch, blocked: [], held: []};
-  }
+  // FT-07: today's replay rows; with none today, the latest replay day with its date (rehearsal 9 Oct, desk-format.js)
+  function filterTestQueue(d) { return F.testQueueRows(d, F.todayIst()); }
 
   // ── render ───────────────────────────────────────────────────────────────────────────────────────────────────────
   let raf = 0;
@@ -371,7 +370,8 @@
     if (wide && liveSeg.parentNode !== listHead) listHead.appendChild(liveSeg);
     else if (!wide && liveSeg.parentNode !== strip) strip.insertBefore(liveSeg, refreshBtn);
     deskModel = M.buildDesk(srcBundle(), {now, filter: ui.filter, segment: ui.segment, test: ui.test, isAcked, isSnoozed, showAll: ui.showAll,
-      alertCap: alertCap(), capOpen: ui.capOpen, loading: !data.monitor && !data.monitorError});
+      alertCap: alertCap(), capOpen: ui.capOpen, loading: !data.monitor && !data.monitorError,
+      testLoading: Boolean(ui.test && !data.testQueue && !data.testQueueError), testError: ui.test ? data.testQueueError || null : null});
     if (!ui.selected || (!deskModel.byKey.has(ui.selected) && !lastRows.has(ui.selected))) {
       // the load-time choice waits for /monitor (or its failure), so a faster source never pre-empts the CRITICAL row
       if (!phone && (data.monitor || data.monitorError)) ui.selected = M.defaultSelection(deskModel);
@@ -592,6 +592,7 @@
       setAttr(L.lane, 'data-phone-hidden', phone && phoneLaneTab(lane.id) !== ui.phoneTab ? '1' : '0');
       let rows = lane.rows;
       if (lane.id === 'done' && !ui.doneOpen && rows.length > SETTINGS.DONE_COLLAPSED_AFTER) rows = rows.slice(0, SETTINGS.DONE_COLLAPSED_AFTER);
+      setText(L.head.firstChild, lane.title || '');   // TEST: the replay day shown (rehearsal 9 Oct)
       setText(L.hn, lane.hidden ? `${lane.rows.length} of ${lane.total}` : String(lane.total));
       hide(L.empty, lane.rows.length > 0);
       setText(L.empty, lane.hidden && !lane.rows.length ? `${lane.hidden} row(s) hidden by the filter.` : lane.empty);

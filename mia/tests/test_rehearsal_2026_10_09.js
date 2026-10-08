@@ -54,3 +54,40 @@ test('NIFTY header: the Kite index quote (as BANKNIFTY) when there is no pipelin
   fn(null);
   assert.match(nodes['nifty-price'].title, /unavailable: .*MIA Insight data not answering/);
 });
+
+// TEST view: "Nothing to approve" while the 4.5 MB replay queue loaded; 0 rows on a day without a replay run (FT-07
+// kept only today's rows). Now: "Loading test data…", and the latest replay day with its date when today has none.
+const M = require(path.join(__dirname, '../orchestrator/dashboard/desk-model.js'));
+const REPLAY = (id, at, type = 'NEW_IDEA') => ({event_id: id, status: 'PENDING_APPROVAL', category: 'OPTION_IDEA', title: id, event_at: at, received_at: at,
+  message: 'SIMULATED replay', payload: {symbol: 'SIMX', event_type: type, idea_id: `i-${id}`}, risk_gate: {verdict: 'N/A', checks: []}});
+
+test('TEST rows: today\'s replay rows; with none today, the latest replay day with its date', () => {
+  const q = {items: [REPLAY('a', '2026-10-07T05:00:00Z'), REPLAY('b', '2026-10-08T05:00:00Z'), REPLAY('c', '2026-10-08T06:00:00Z'), REPLAY('w', '2026-10-08T06:00:00Z', 'WATCH_CE')]};
+  const t = F.testQueueRows(q, '2026-10-09');
+  assert.equal(t.day, '2026-10-08');
+  assert.equal(t.today, false);
+  assert.ok(t.items.every(i => i.test && F.istDay(i.received_at) === '2026-10-08'));
+  assert.ok(t.items.length >= 2);
+  const today = F.testQueueRows({items: [...q.items, REPLAY('d', '2026-10-09T05:00:00Z')]}, '2026-10-09');
+  assert.equal(today.day, '2026-10-09');
+  assert.equal(today.today, true);
+  assert.deepEqual(today.items.map(i => i.event_id), ['d']);
+  assert.deepEqual(F.testQueueRows({items: []}, '2026-10-09'), {items: [], watch: [], blocked: [], held: [], day: null, today: false});
+});
+
+test('TEST lane: "Loading test data…" while the queue loads, the replay date in the title, never "Nothing to approve" then', () => {
+  const NOW = Date.parse('2026-10-09T14:00:00Z');
+  const base = {monitor: {version: 'v1', config: {}, active: [], waiting: [], queue: {items: [], blocked: [], held: [], watch: []}, alerts: [], closed_today: {count: 0, items: []}},
+    session: {mode: 'CLOSED', label: 'Closed', calendar_verified: true}, limits: {}};
+  const lane = (desk) => desk.lanes.find(l => l.id === 'approve');
+  const loading = lane(M.buildDesk({...base, testQueue: null}, {now: NOW, test: true, testLoading: true}));
+  assert.match(loading.empty, /^Loading test data…/);
+  const failed = lane(M.buildDesk({...base, testQueue: null}, {now: NOW, test: true, testError: 'HTTP 503'}));
+  assert.match(failed.empty, /^TEST data unavailable: HTTP 503/);
+  const tq = F.testQueueRows({items: [REPLAY('b', '2026-10-08T05:00:00Z')]}, '2026-10-09');
+  const shown = lane(M.buildDesk({...base, testQueue: tq}, {now: NOW, test: true}));
+  assert.match(shown.title, /TEST of Thu 8 Oct \(latest replay; none today\)$/);
+  const none = lane(M.buildDesk({...base, testQueue: F.testQueueRows({items: []}, '2026-10-09')}, {now: NOW, test: true}));
+  assert.match(none.empty, /no replay has been run yet/);
+  assert.equal(lane(M.buildDesk(base, {now: NOW})).title, 'To approve · one row per idea', 'live title unchanged');
+});

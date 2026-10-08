@@ -503,7 +503,17 @@
       if (def.id === 'approve' && capped.length && !visible.length) empty = 'Every idea today is past your daily cap: see the line below.';
       // before the first /monitor answer nothing is known: "Loading…", never "No open trades" (8 Oct, framed desk)
       if (o.loading && !src.monitor && def.id !== 'watching') empty = 'Loading… (waiting for the first Orchestrator answer; nothing is inferred)';
-      return {...def, rows: visible, total: all.length, hidden: all.length - shown.length, more, empty, capped: capped.length,
+      // rehearsal 9 Oct: TEST data is a 4.5 MB replay queue (15-20 s); the lane says so instead of "Nothing to approve"
+      let title = def.title;
+      if (def.id === 'approve' && o.test) {
+        if (o.testLoading) empty = 'Loading test data… (the recorded replay queue is large; about 15-20 s)';
+        else if (o.testError) empty = `TEST data unavailable: ${o.testError}. Nothing is inferred.`;
+        else if (src.testQueue && !src.testQueue.day) empty = 'No TEST rows: no replay has been run yet (Review → TEST runs).';
+        const tq = src.testQueue;
+        if (tq?.day && !tq.today) title = `${def.title} · TEST of ${dayLabel(tq.day)} (latest replay; none today)`;
+        else if (tq?.day) title = `${def.title} · TEST of today`;
+      }
+      return {...def, title, rows: visible, total: all.length, hidden: all.length - shown.length, more, empty, capped: capped.length,
         cappedEvents: capped.map(r => r.src?.event_id).filter(Boolean)};
     });
     const counts = {all: rows.length, critical: 0, action: 0, decide: 0, info: 0};
