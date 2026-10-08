@@ -37,14 +37,21 @@ retention:
   # Hot-store windows. Rows older than this are archived (compressed, checksummed, verified) and only then deleted.
   operations_events_days: 14
   operations_reports_days: 14
-  incident_files_days: 30
+  # Incident reports stay in /var/log/marketmind/incidents for 400 days (T-265, ADR-4), then go into the archive
+  # (verified tarball, kept indefinitely); a file is removed from the folder only after its tarball verifies.
+  incident_files_days: 400
   prune_interval_seconds: 3600
 
 archive:
   # <root>/<yyyy>/<mm>/ holds daily Operations files, incident archives and session bundles. Kept indefinitely.
   root: /var/lib/mia/archive
-  # Optional off-VM copy of every bundle (Windows drive as seen from WSL). Empty = no mirror.
-  mirror: /mnt/d/MarketMind-archive/sessions
+  # Off-VM copy of every bundle (T-265). auto = the Windows owner's %LOCALAPPDATA%\MarketMind\bundles seen through
+  # /mnt/c (the profile that has a MarketMind folder). A WSL path picks another place; empty = no mirror.
+  # The live machine has no D: in WSL (checked 8 Oct 2026), so the old /mnt/d default never received a copy.
+  mirror: auto
+  # Mirror COPIES older than this are removed, and only while the local bundle of that day still verifies.
+  # The source bundles under root are never deleted. About 65 MB per session (bundles of 7-8 Oct 2026): 60 days ~ 2.7 GB.
+  mirror_keep_days: 60
   # Low free space only warns (incident file + log); nothing is ever deleted to make room.
   min_free_gb: 20
   mirror_min_free_gb: 20

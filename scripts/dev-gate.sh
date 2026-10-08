@@ -48,6 +48,8 @@ if has '^mia/(orchestrator/|config/|replay_lab/|kite_limiter\.py|market_observab
   run "orchestrator" "$WORK/mia" "$MIA_PY" -m pytest orchestrator/tests -q -p no:cacheprovider; ran=1; fi
 if has '^mia/(trade_tracker/|kite_limiter\.py|config/)'; then
   run "trade_tracker" "$WORK/mia" "$MIA_PY" -m pytest trade_tracker/tests -q -p no:cacheprovider; ran=1; fi
+if has '^mia/(market_observability/|config/logging\.yaml)'; then
+  run "market_observability" "$WORK/mia" "$MIA_PY" -m pytest market_observability/tests -q -p no:cacheprovider; ran=1; fi
 if has '^mia/signal_engine/'; then
   run "signal_engine" "$WORK/mia" "$MIA_PY" -m pytest signal_engine/tests -q -p no:cacheprovider; ran=1; fi
 if has '^mia/insight_data/'; then

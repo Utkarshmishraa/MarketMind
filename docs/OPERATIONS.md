@@ -319,7 +319,7 @@ all values live in one file, `mia/config/logging.yaml` (override any value with 
 | journald | 500 MB / 30 days (a 361 MB storm day pushed a week out; real reach 3 days) | `SystemMaxUse=20480M`, `SystemKeepFree=10240M`, `MaxRetentionSec=120day`: 45 days x 360 MB (worst measured day) = 16.2 GB fits; normal days (17-50 MB) reach the 120 days |
 | Application log messages | discarded (only logger name and exception class were kept) | message and traceback in journald and in Operations (message 2,000 / traceback 6,000 characters, credentials redacted) |
 | Operations rows | deleted after 14 days, no copy | archived (compressed, checksummed, verified) then deleted after 14 days |
-| Incident reports | deleted after 30 days | archived then removed from the folder after 30 days |
+| Incident reports | deleted after 30 days | kept in the folder 400 days (T-265), then archived (verified) and only then removed from the folder |
 | Operations volume | 34,306 empty `athena.app` INFO rows/day (23 %), every successful request recorded | plain INFO records stay in journald only; fast successful GETs recorded for 25 % (`sampled` says so), errors, writes and slow requests always |
 | Session record | manual export, or 16:15 Windows task (before minute bars and the scoreboard) | bundle after the batches at 19:20 IST, rerun 08:00 next morning if incomplete; study report published at 19:45 |
 
@@ -333,8 +333,12 @@ waits up to 90 minutes for `market_events`, `insight_archive`, `minute_history` 
 `bundle-<day>/` with the session export (Orchestrator DB reduced to day-1..day+1 for the evidence/telemetry tables),
 `journal.jsonl.gz`, `ops_events.jsonl.gz`, `scoreboard/` and `manifest.json` (sha256 of every file, `complete`,
 reasons). A bundle with missing jobs is marked INCOMPLETE and replaced by the next run; a complete bundle is never
-replaced by an incomplete one. If `archive.mirror` (default `/mnt/d/MarketMind-archive/sessions`) is reachable, a
-verified copy is placed there; an unreachable mirror or low free space writes an incident file and never deletes.
+replaced by an incomplete one. Off-VM mirror (T-265): `archive.mirror: auto` puts a verified copy in the Windows
+owner's `%LOCALAPPDATA%\MarketMind\bundles` (through `/mnt/c`); every run also copies earlier bundles the mirror
+missed. Mirror copies older than `archive.mirror_keep_days` (60) are removed only while the local bundle verifies;
+the bundles in the archive are never deleted. An unreachable mirror or low free space writes an incident file and
+never deletes. `marketmind session verify [--date D]` re-checks every sha256 (local and mirror): exit 0 all good,
+1 a mismatch, 2 no bundle. Incident reports stay in the folder 400 days, then go into a verified archive tarball.
 
 **Commands (run inside WSL as root, or `wsl -u root -- marketmind ...`)**
 

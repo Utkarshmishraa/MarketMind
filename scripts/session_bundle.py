@@ -4,7 +4,9 @@
     marketmind session bundle [--date YYYY-MM-DD] [--no-wait] [--force]    (root; run by the systemd timer)
     marketmind session bundles                                              (list bundles)
     marketmind session bundle-status [--date D]                             (JSON: exists / complete / reasons)
-    marketmind session bundle-verify [--date D | --all]                     (re-check every sha256)
+    marketmind session verify [--date D]                                    (re-check every sha256, local + mirror;
+                                                                             exit 1 on a mismatch, 2 = no bundle)
+    marketmind session bundle-verify [--date D | --all]                     (same)
 
 Runs AFTER the after-close batches (waits up to bundle.wait_minutes for the jobs in config/logging.yaml
 `bundle.required_jobs` to finish for that session; the systemd timer fires at 19:20 IST and again at 08:00 the
@@ -22,7 +24,8 @@ next morning). Writes <archive.root>/<yyyy>/<mm>/bundle-<day>/ :
     manifest.json                 sha256 + size of every file, `complete`, `incomplete_reasons`, batch status
 
 Retention is indefinite. Low free space only WARNS (incident file + error log); nothing is ever deleted to make
-room. An optional mirror (archive.mirror, e.g. /mnt/d/MarketMind-archive/sessions) receives a verified copy.
+room. The off-VM mirror (archive.mirror; 'auto' = Windows %LOCALAPPDATA%/MarketMind/bundles through /mnt/c) receives
+a verified copy; mirror COPIES older than archive.mirror_keep_days are removed only while the local bundle verifies.
 A complete bundle is never replaced by an incomplete one; an incomplete bundle is replaced by the next run.
 
 Test overrides: SESSION_ARCHIVE_ROOT, SESSION_MIRROR, SESSION_LOG_DIR, SESSION_JOURNAL=0, BUNDLE_BATCHES_ACTIVE=0|1,
@@ -61,9 +64,34 @@ def archive_root() -> Path:
     return Path(os.getenv("SESSION_ARCHIVE_ROOT") or settings.get("archive", "root"))
 
 
+WINDOWS_SYSTEM_PROFILES = {"Default", "Default User", "Public", "All Users", "defaultuser0", "WDAGUtilityAccount"}
+NO_WINDOWS_PROFILE = Path("/nonexistent-windows-localappdata/MarketMind/bundles")
+
+
+def windows_localappdata() -> Path | None:
+    """The Windows %LOCALAPPDATA% of the MarketMind owner as seen from WSL (/mnt/c/Users/<user>/AppData/Local).
+    The profile that already has a MarketMind folder wins (the launcher creates it); otherwise the only real profile.
+    None when it cannot be told apart (several candidates, or C: not mounted). SESSION_WIN_USERS is a test seam."""
+    users = Path(os.getenv("SESSION_WIN_USERS", "/mnt/c/Users"))
+    try:
+        candidates = sorted(p / "AppData" / "Local" for p in users.iterdir()
+                            if p.name not in WINDOWS_SYSTEM_PROFILES and (p / "AppData" / "Local").is_dir())
+    except OSError:
+        return None
+    owned = [p for p in candidates if (p / "MarketMind").is_dir()]
+    pick = owned or candidates
+    return pick[0] if len(pick) == 1 else None
+
+
 def mirror_root() -> Path | None:
+    """Off-VM copy target. archive.mirror: '' = none; 'auto' = Windows %LOCALAPPDATA%/MarketMind/bundles; else a path."""
     value = os.getenv("SESSION_MIRROR", settings.get("archive", "mirror"))
-    return Path(value) if value else None
+    if not value:
+        return None
+    if value == "auto":
+        local = windows_localappdata()
+        return local / "MarketMind" / "bundles" if local else NO_WINDOWS_PROFILE
+    return Path(value)
 
 
 def bundle_dir(root: Path, day: str) -> Path:
@@ -279,6 +307,11 @@ def mirror(folder: Path, day: str, rep: Reporter) -> dict:
     anchor = target_root
     while not anchor.exists() and anchor != anchor.parent:
         anchor = anchor.parent
+    if target_root.parent.name == "MarketMind" and target_root.parent.parent.is_dir():
+        try:                                   # 'auto': %LOCALAPPDATA% exists, so MarketMind/bundles may be created
+            target_root.mkdir(parents=True, exist_ok=True)
+        except OSError:
+            pass
     if not target_root.parent.exists():
         msg = f"mirror {target_root} unavailable (is the Windows drive mounted in WSL?)"
         rep.warn(day, "mirror-unavailable", msg)
@@ -292,7 +325,7 @@ def mirror(folder: Path, day: str, rep: Reporter) -> dict:
     try:
         shutil.rmtree(tmp, ignore_errors=True)
         final.parent.mkdir(parents=True, exist_ok=True)
-        shutil.copytree(folder, tmp)
+        copy_plain(folder, tmp)
         bad = verify_folder(tmp)
         if bad:
             shutil.rmtree(tmp, ignore_errors=True)
@@ -308,6 +341,59 @@ def mirror(folder: Path, day: str, rep: Reporter) -> dict:
         rep.warn(day, "mirror-failed", msg)
         return {"status": "failed", "note": msg}
     return {"status": "verified", "path": str(final), "at": datetime.now(IST).isoformat(timespec="seconds")}
+
+
+def copy_plain(src: Path, dst: Path) -> None:
+    """Copy file contents only. /mnt/c (drvfs) refuses chmod/utime for root without the metadata mount option, which
+    makes shutil.copytree fail; the manifest's sha256 is what proves the copy."""
+    dst.mkdir(parents=True)
+    for p in sorted(src.rglob("*")):
+        target = dst / p.relative_to(src)
+        if p.is_dir():
+            target.mkdir(parents=True, exist_ok=True)
+        elif p.is_file() and not p.is_symlink():
+            target.parent.mkdir(parents=True, exist_ok=True)
+            shutil.copyfile(p, target)
+
+
+def mirror_pending(rep: Reporter, root: Path | None = None, today: date | None = None) -> dict:
+    """Off-VM mirror upkeep, done by every bundle run (also when the day's bundle was already complete):
+    1. copy each local bundle inside archive.mirror_keep_days that has no verified mirror copy (backfill after the
+       mirror was unreachable); 2. remove MIRROR copies older than mirror_keep_days, only while the local bundle of
+       that day exists and verifies. Source evidence under archive.root is never deleted (only its mirror-status note
+       is rewritten)."""
+    root = Path(root or archive_root())
+    target_root = mirror_root()
+    out = {"mirrored": [], "failed": [], "removed_mirror_copies": [], "kept_mirror_copies": []}
+    if target_root is None or not root.exists() or not (target_root.exists() or target_root.parent.exists()):
+        return out                             # unreachable: the bundle run already warned once
+    keep =int(settings.get("archive", "mirror_keep_days"))
+    cutoff = ((today or datetime.now(IST).date()) - timedelta(days=keep)).isoformat()
+    for b in list_bundles(root):
+        have_copy = (bundle_dir(target_root, b["day"]) / "manifest.json").is_file()
+        if b["day"] < cutoff or (b["mirror"] == "verified" and have_copy):
+            continue
+        folder = Path(b["path"])
+        if verify_folder(folder):              # a bundle that does not verify locally is never mirrored
+            continue
+        result = mirror(folder, b["day"], rep)
+        try:
+            (folder / "mirror-status.json").write_text(json.dumps(result, indent=1), encoding="utf-8")
+        except OSError:
+            pass
+        (out["mirrored"] if result.get("status") == "verified" else out["failed"]).append(b["day"])
+    if target_root.is_dir():
+        for copy in sorted(target_root.glob("*/*/bundle-*")):
+            m = re.fullmatch(r"bundle-(\d{4}-\d{2}-\d{2})", copy.name)
+            if not m or not copy.is_dir() or m.group(1) >= cutoff:
+                continue
+            source = bundle_dir(root, m.group(1))
+            if source.is_dir() and not verify_folder(source):
+                shutil.rmtree(copy, ignore_errors=True)
+                out["removed_mirror_copies"].append(m.group(1))
+            else:                              # the mirror may hold the only good copy: keep it
+                out["kept_mirror_copies"].append(m.group(1))
+    return out
 
 
 # ── run ──────────────────────────────────────────────────────────────────────
@@ -338,6 +424,9 @@ def run(args) -> int:
         old = read_manifest(final)
         if old and old.get("complete") and not args.force:
             print(f"bundle {day}: already complete at {final}; nothing to do (--force to rebuild)")
+            upkeep = mirror_pending(rep, root)
+            if upkeep["mirrored"] or upkeep["failed"]:
+                print(f"mirror: copied {upkeep['mirrored'] or 'none'}; failed {upkeep['failed'] or 'none'}")
             return 0
         cfg = st.discover(day)
         required = list(settings.get("bundle", "required_jobs"))
@@ -403,7 +492,8 @@ def run(args) -> int:
         mirror_status = mirror(final, day, rep)
         (final / "mirror-status.json").write_text(json.dumps(mirror_status, indent=1), encoding="utf-8")
         chown_tree(final, cfg["owner"])
-        total = sum(f["bytes"] for f in manifest["files"])
+        mirror_pending(rep, root)              # backfill bundles the mirror missed; trim old mirror copies
+        total =sum(f["bytes"] for f in manifest["files"])
         rep.info("session_bundle_written", session=day, complete=manifest["complete"], bytes=total,
                  mirror=mirror_status.get("status"), reasons=len(reasons))
         print(f"bundle {day}: {final} ({total / 1048576:.1f} MiB, {len(manifest['files'])} files, "
@@ -473,12 +563,18 @@ def verify(args) -> int:
         print("no bundle to verify")
         return 2
     rc = 0
+    target_root = mirror_root()
     for b in targets:
         bad = verify_folder(Path(b["path"]))
-        print(f"{b['day']}: {'OK' if not bad else 'FAILED'}")
+        copy = bundle_dir(target_root, b["day"]) if target_root else None
+        mirror_bad = verify_folder(copy) if copy is not None and copy.is_dir() else None
+        mirror_text = "no mirror copy" if mirror_bad is None else ("mirror OK" if not mirror_bad else "mirror FAILED")
+        print(f"{b['day']}: {'OK' if not bad else 'FAILED'} ({mirror_text})")
         for line in bad:
             print(f"   {line}")
-        rc = rc or (1 if bad else 0)
+        for line in mirror_bad or []:
+            print(f"   mirror: {line}")
+        rc = rc or (1 if bad or mirror_bad else 0)
     return rc
 
 
