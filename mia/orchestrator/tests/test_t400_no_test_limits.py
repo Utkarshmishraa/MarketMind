@@ -100,6 +100,7 @@ NUMERIC_ALLOWED = {
     "mia/orchestrator/candles.py": ("bars", "MAX_SIZE"),
     "mia/orchestrator/operations.py": "[:1500]",
     "mia/athena/app/client/components/personal/CopyKiteSymbol.jsx": "setTimeout",
+    "mia/athena/app/client/components/shell-v2/ShellV2.jsx": "Date.now() - armed",   # g-shortcut chord window (ms)
     "scripts/MarketMind-Ops.ps1": "Milliseconds",
     "scripts/ai-diagnose.sh": "BYTES",
     "scripts/crash_report_wsl.sh": "cut -c1-1500",
