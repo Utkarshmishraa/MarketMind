@@ -16,6 +16,7 @@ from __future__ import annotations
 
 import json
 import re
+from datetime import datetime, timedelta, timezone
 from typing import Any
 
 from pydantic import BaseModel, ConfigDict, Field
@@ -60,7 +61,51 @@ GLOSSARY = {
     "HIGHER_TIMEFRAME_UNAVAILABLE": "no higher-timeframe context",
     "HOURLY_CONTEXT_UNAVAILABLE": "no hourly context",
     "HOURLY_CONTEXT_CONFLICT": "the hourly trend points the other way",
+    # T-472 (data review S2b): the T-409 NIFTY context cycles are a decision value and a risk status, not blocks.
+    "CONTEXT": "a read-only NIFTY market-context cycle: information only, never an entry or a trade",
+    "INFORMATIONAL": "the risk status of a context cycle: information only, nothing was approved or blocked",
 }
+
+IST = timezone(timedelta(hours=5, minutes=30))
+
+
+def to_ist(value: Any) -> Any:
+    """T-472 (S9a): an aware ISO timestamp re-expressed in IST (+05:30), so decision and idea times share one zone.
+    Naive or unparseable values are returned unchanged (no guessed zone)."""
+    if not isinstance(value, str) or not value:
+        return value
+    try:
+        parsed = datetime.fromisoformat(value[:-1] + "+00:00" if value.endswith("Z") else value)
+    except ValueError:
+        return value
+    if parsed.tzinfo is None:
+        return value
+    return parsed.astimezone(IST).isoformat()
+
+
+def _pick(d: Any, keys: tuple[str, ...]) -> dict[str, Any] | None:
+    if not isinstance(d, dict):
+        return None
+    out = {k: d.get(k) for k in keys if d.get(k) is not None}
+    return out or None
+
+
+def compact_nifty_context(c: Any) -> dict[str, Any] | None:
+    """T-472 (S2b): the NIFTY context card of a decision, compacted (information only, never an entry). Only named
+    scalar fields are kept, so no free-form or key-like content reaches the evidence."""
+    if not isinstance(c, dict):
+        return None
+    summary = c.get("summary") if isinstance(c.get("summary"), dict) else {}
+    levels = c.get("levels") if isinstance(c.get("levels"), dict) else {}
+    integrity = c.get("integrity") if isinstance(c.get("integrity"), dict) else {}
+    source = c.get("source") if isinstance(c.get("source"), dict) else {}
+    out = {"as_of": to_ist(c.get("as_of")), "information_only": True,
+           **(_pick(summary, ("bias", "strength", "text", "close", "regime", "regime_15m", "trend_60m")) or {}),
+           "previous_day": _pick(levels.get("previous_day"), ("date", "high", "low", "close")),
+           "opening_range": _pick(levels.get("opening_range"), ("high", "low", "complete")),
+           "nearest_support": levels.get("nearest_support"), "nearest_resistance": levels.get("nearest_resistance"),
+           "integrity": integrity.get("status"), "source_state": source.get("state")}
+    return {k: _short(v) for k, v in out.items() if v is not None}
 
 
 class DeskContext(BaseModel):
@@ -83,7 +128,7 @@ def compact_decision(d: dict[str, Any]) -> dict[str, Any]:
     risk = d.get("risk") or {}
     blocks = risk.get("reasons") or risk.get("blocks") or []
     return {
-        "decision_id": d.get("decision_id"), "time": d.get("created_at"), "instrument": d.get("instrument"),
+        "decision_id": d.get("decision_id"), "time": to_ist(d.get("created_at")), "instrument": d.get("instrument"),
         "decision": d.get("decision"), "mode": d.get("mode"), "direction": d.get("direction"),
         "regime": (d.get("regime") or {}).get("regime") if isinstance(d.get("regime"), dict) else d.get("regime"),
         "data_confidence": d.get("data_confidence"), "independent_live_sources": d.get("independent_live_sources"),
@@ -91,6 +136,8 @@ def compact_decision(d: dict[str, Any]) -> dict[str, Any]:
         "blocks": [b for b in blocks if isinstance(b, str)][:12],
         "reasons": [r for r in (d.get("reasons") or []) if isinstance(r, str) and not r.isupper()][:4],
         "trade_setup": _short(d.get("trade_setup")) if d.get("trade_setup") else None,
+        **({"nifty_context": compact_nifty_context(d["nifty_context"])}
+           if isinstance(d.get("nifty_context"), dict) else {}),
     }
 
 
@@ -273,6 +320,11 @@ def _focus_id(focus: dict | None) -> Any:
     return None
 
 
+def _status_codes(decisions: list[dict[str, Any]]) -> list[str]:
+    seen = {d.get("decision") for d in decisions} | {d.get("risk_status") for d in decisions}
+    return [code for code in ("CONTEXT", "INFORMATIONAL") if code in seen]
+
+
 def gather(decisions: list[dict], ideas: list[dict], focus: dict | None, session: str | None, *,
            mode: str = "live", decisions_complete: bool = True, ideas_complete: bool = True,
            personal: dict | None = None) -> dict[str, Any]:
@@ -315,7 +367,9 @@ def gather(decisions: list[dict], ideas: list[dict], focus: dict | None, session
         "context_summary": {"count": len(context), "latest": context[:1]},
         "personal_trades": personal,
         # A list, not a dict keyed by code: codes like MARKET_SESSION_UNAVAILABLE would look like secret keys.
-        "block_meanings": [{"code": k, "meaning": GLOSSARY[k]} for k in all_blocks if k in GLOSSARY],
+        # T-472: the CONTEXT decision value and INFORMATIONAL risk status are explained when they occur.
+        "block_meanings": [{"code": k, "meaning": GLOSSARY[k]}
+                           for k in [*all_blocks, *_status_codes(decisions)] if k in GLOSSARY],
     }
 
     def size() -> int:

@@ -242,3 +242,67 @@ def test_desk_panel_keeps_its_stop_column_and_reports_totals(desk):
     assert body["ideas"][0]["stop"] == 16.5 and body["ideas"][0]["initial_stop"] == 13.1
     assert body["ideas_total"] == 1 and body["decisions_total"] == 1 and body["data_mode"].startswith("LIVE")
     assert body["no_trade_summary"]["most_common_blocks"]["OPTION_STOP_UNAVAILABLE"] == 1
+
+
+# --- T-472 (data review S2b, S9a): CONTEXT/INFORMATIONAL meanings, compact nifty_context, decision time in IST -----
+
+def _context_decision(n: int) -> dict:
+    d = _decision(n, "CONTEXT")
+    d["risk"] = {"status": "INFORMATIONAL", "reasons": []}
+    d["nifty_context"] = {
+        "kind": "NIFTY_CONTEXT", "as_of": f"{DAY}T04:00:00+00:00", "information_only": True, "entry_alerts": False,
+        "decision_basis": "SIMULATED " + "x" * 400,
+        "source": {"state": "LIVE", "keys": ["kite"], "label": "SIMULATED"},
+        "summary": {"bias": "BULLISH", "strength": 0.61, "text": "Trend up, next resistance 25,111.00",
+                    "close": 25012.5, "regime": "TRENDING", "regime_15m": "TRENDING", "trend_60m": "UP"},
+        "levels": {"previous_day": {"date": "2026-10-07", "high": 25050.0, "low": 24890.0, "close": 24990.0,
+                                    "basis": "SIMULATED"},
+                   "opening_range": {"high": 25030.0, "low": 24975.0, "minutes": 15, "complete": True},
+                   "day_open": 24995.0, "nearest_support": 24950.0, "nearest_resistance": 25111.0, "atr_5m": 18.0},
+        "integrity": {"status": "PASS", "checks": [{"name": "SIMULATED"}]},
+        "notes": ["SIMULATED note"]}
+    return d
+
+
+def test_glossary_explains_context_and_informational():
+    assert "CONTEXT" in trade_desk.GLOSSARY and "INFORMATIONAL" in trade_desk.GLOSSARY
+    ev = trade_desk.gather([_context_decision(1), _decision(2)], [], None, DAY)
+    codes = [m["code"] for m in ev["block_meanings"]]
+    assert "CONTEXT" in codes and "INFORMATIONAL" in codes
+    # not mentioned when no context cycle is in the evidence
+    plain = trade_desk.gather([_decision(2)], [], None, DAY)
+    assert {"CONTEXT", "INFORMATIONAL"}.isdisjoint(m["code"] for m in plain["block_meanings"])
+
+
+def test_compact_decision_carries_a_compact_nifty_context():
+    c = trade_desk.compact_decision(_context_decision(1))
+    ctx = c["nifty_context"]
+    assert ctx["bias"] == "BULLISH" and ctx["close"] == 25012.5 and ctx["information_only"] is True
+    assert ctx["previous_day"] == {"date": "2026-10-07", "high": 25050.0, "low": 24890.0, "close": 24990.0}
+    assert ctx["opening_range"] == {"high": 25030.0, "low": 24975.0, "complete": True}
+    assert ctx["nearest_resistance"] == 25111.0 and ctx["integrity"] == "PASS" and ctx["source_state"] == "LIVE"
+    assert ctx["as_of"] == f"{DAY}T09:30:00+05:30"
+    for dropped in ("decision_basis", "notes", "keys", "kind", "checks"):
+        assert dropped not in json.dumps(ctx)
+    assert len(json.dumps(ctx)) < 600
+    check_context(ctx)                                             # raises on a secret-like key or value
+    assert "nifty_context" not in trade_desk.compact_decision(_decision(2))
+    ev = trade_desk.gather([_context_decision(1)], [], None, DAY)
+    assert ev["context_summary"]["latest"][0]["nifty_context"]["bias"] == "BULLISH"
+
+
+@pytest.mark.parametrize("raw, ist", [
+    ("2026-10-08T09:44:38+00:00", "2026-10-08T15:14:38+05:30"),
+    ("2026-10-08T09:44:38.951388Z", "2026-10-08T15:14:38.951388+05:30"),
+    ("2026-10-07T19:30:00+00:00", "2026-10-08T01:00:00+05:30"),
+    ("2026-10-08T15:14:38+05:30", "2026-10-08T15:14:38+05:30"),
+    ("2026-10-08T09:44:38", "2026-10-08T09:44:38"),            # naive: left alone, no guessed zone
+    ("not a time", "not a time"), (None, None)])
+def test_compact_decision_time_is_ist(raw, ist):
+    assert trade_desk.compact_decision({**FIXTURE, "created_at": raw})["time"] == ist
+
+
+def test_session_decision_times_are_ist():
+    ev = trade_desk.gather([_decision(n) for n in range(4)], [], None, DAY)
+    assert ev["session_totals"]["first_decision_at"].endswith("+05:30")
+    assert ev["session_totals"]["first_decision_at"] == f"{DAY}T09:15:00+05:30"
