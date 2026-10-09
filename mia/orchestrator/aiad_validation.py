@@ -27,6 +27,7 @@ import httpx
 
 log = logging.getLogger(__name__)
 
+# Saved-decision labels eligible for AIAD validation; live ideas use the separate ACTIVATED path.
 ACTIONABLE = frozenset({"WATCH_CE", "WATCH_PE", "ARMED_CE", "ARMED_PE", "ALERT_CE", "ALERT_PE"})
 COOLDOWN_SECONDS = 900          # same instrument+decision+forecast is validated once per 15 minutes
 MAX_PENDING = 8                 # beyond this, record RESOURCE_EXHAUSTED instead of queueing (ideas can trigger together)
