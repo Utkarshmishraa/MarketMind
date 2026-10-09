@@ -69,6 +69,15 @@ def block(rows: list[dict]) -> str:
     return "\n".join(lines)
 
 
+WIP_LIMITS = {"IN PROGRESS": 2, "IN REVIEW": 5}   # T-481 (UD-8, PMO 3.3): a warning, never a failure
+
+
+def wip_warnings(rows: list[dict]) -> list[str]:
+    total = Counter(r["status"] for r in rows)
+    return [f"WARN  {s}: {total[s]} tickets (limit {limit}); finish or review before starting more"
+            for s, limit in WIP_LIMITS.items() if total[s] > limit]
+
+
 def render(text: str) -> str:
     new = block(tickets(text))
     if START in text:
@@ -83,6 +92,8 @@ def strip_stamp(text: str) -> str:
 def main() -> int:
     text = BOARD.read_text(encoding="utf-8")
     new = render(text)
+    for line in wip_warnings(tickets(text)):
+        print(line)
     if "--check" in sys.argv:
         stale = strip_stamp(new) != strip_stamp(text)
         if stale:

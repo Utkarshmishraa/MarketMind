@@ -262,3 +262,22 @@ def test_period_bounds_and_route(tracker):
     client = TestClient(app)
     assert client.get("/api/tracker/analytics", params={"period": "all"}).status_code == 200
     assert client.get("/api/tracker/analytics", params={"period": "year"}).status_code == 422
+
+
+def test_trade_number_of_day_and_after_loss_buckets():
+    # T-460: 17 trades on 1 Sep, 10 min apart from 09:30 (each held 5 min); trade 1 loses (exit 09:35).
+    rows = [_t(i + 1, 1, 9 + (30 + 10 * i) // 60, (30 + 10 * i) % 60, -100 if i == 0 else 50, hold=5) for i in range(17)]
+    bd = analytics.report(rows, date(2026, 9, 1), date(2026, 9, 30), "month")["breakdowns"]
+    by_no = {r["key"]: r for r in bd["trade_no_of_day"]}
+    assert [r["key"] for r in bd["trade_no_of_day"]] == ["1-5", "6-15", "16+"]
+    assert by_no["1-5"]["n"] == 5 and by_no["6-15"]["n"] == 10 and by_no["16+"]["n"] == 2
+    assert by_no["16+"]["win_rate"] is None and by_no["16+"]["low_sample"] is True     # small bucket: null, never 0
+    after = {r["key"]: r["n"] for r in bd["after_loss_30m"]}
+    assert after == {"no": 14, "yes": 3}      # trade 1 exits 09:35: trades 2-4 enter 5 / 15 / 25 min later
+
+
+def test_after_loss_needs_the_loss_to_have_exited_first_and_within_30_min():
+    rows = [_t(1, 2, 10, 0, -100, hold=5), _t(2, 2, 10, 40, 50, hold=5),     # 35 min after the losing exit: no
+            _t(3, 2, 11, 0, -80, hold=30), _t(4, 2, 11, 10, 20, hold=5)]     # loss still open at entry: no
+    after = {r["key"]: r["n"] for r in analytics.breakdowns(analytics.normalise(rows))["after_loss_30m"]}
+    assert after == {"no": 4}

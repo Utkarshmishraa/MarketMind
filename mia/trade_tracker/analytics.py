@@ -301,16 +301,49 @@ def _bucket_row(key: str, rows: list[dict]) -> dict:
             "expectancy": None if lowflag else _r2(statistics.fmean(priced)), "low_sample": lowflag}
 
 
+def _day_context(trades: list[dict]) -> list[dict]:
+    """T-460 (06 iii, expert panel Q2): each trade gets its number in the IST day (by entry time) and whether it was
+    entered within 30 minutes after a LOSING exit the same day. Unknown entry time stays unknown."""
+    def local(d):
+        return d.astimezone(IST) if d is not None and d.tzinfo else d
+    by_day: dict = defaultdict(list)
+    for t in trades:
+        if t["entry_at"] is not None:
+            by_day[local(t["entry_at"]).date()].append(t)
+    ctx = {}
+    for day_trades in by_day.values():
+        day_trades.sort(key=lambda t: (t["entry_at"], str(t["id"])))
+        for n, t in enumerate(day_trades, 1):
+            entry = t["entry_at"]
+            losses = [o for o in day_trades if o is not t and o["pnl"] is not None and o["pnl"] < 0
+                      and o["exit_at"] is not None and o["exit_at"] <= entry
+                      and (entry - o["exit_at"]).total_seconds() < 1800]
+            ctx[id(t)] = ("1-5" if n <= 5 else "6-15" if n <= 15 else "16+", "yes" if losses else "no")
+    return [{**t, "_trade_no": ctx.get(id(t), (None, None))[0], "_after_loss": ctx.get(id(t), (None, None))[1]}
+            for t in trades]
+
+
+# Context dimensions: the keys are filled by _day_context(), which breakdowns() runs before grouping.
+DIMENSIONS["trade_no_of_day"] = lambda t: t.get("_trade_no")
+DIMENSIONS["after_loss_30m"] = lambda t: t.get("_after_loss")
+
+
 def breakdowns(trades: list[dict]) -> dict:
     out = {}
+    trades = _day_context(trades)
     for name, fn in DIMENSIONS.items():
         groups: dict[str, list[dict]] = defaultdict(list)
         for t in trades:
             k = fn(t)
             groups[k if k is not None else "unknown"].append(t)
         rows = [_bucket_row(k, v) for k, v in groups.items()]
-        out[name] = sorted(rows, key=lambda r: r["key"]) if name in ("time_of_day", "lots", "dte_bucket") else \
-            sorted(rows, key=lambda r: (WEEKDAYS.index(r["key"]) if r["key"] in WEEKDAYS else 9, -r["n"], r["key"]))
+        if name in ("time_of_day", "lots", "dte_bucket", "after_loss_30m"):
+            out[name] = sorted(rows, key=lambda r: r["key"])
+        elif name == "trade_no_of_day":
+            out[name] = sorted(rows, key=lambda r: ["1-5", "6-15", "16+", "unknown"].index(r["key"]))
+        else:
+            out[name] = sorted(rows, key=lambda r: (WEEKDAYS.index(r["key"]) if r["key"] in WEEKDAYS else 9, -r["n"],
+                                                    r["key"]))
     return out
 
 
