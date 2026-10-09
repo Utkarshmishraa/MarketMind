@@ -24,14 +24,14 @@ history. MIA's **Development** page reads this file.
 **Board cleanup 9 Oct 2026:** DONE (user-accepted 8 Oct) and SUPERSEDED rows moved verbatim to `docs/board-archive/2026-10.md` under "9 Oct 2026 cleanup"; statuses re-checked against git; built rows marked IN REVIEW with their commits; Codex tickets T-425..T-430 added.
 
 <!-- status:start -->
-**Status at a glance** — generated 09 Oct 2026 12:41 IST (after `d59c524`) by `python scripts/board_summary.py`; do not edit by hand.
+**Status at a glance** — generated 09 Oct 2026 12:44 IST (after `b667273`) by `python scripts/board_summary.py`; do not edit by hand.
 
 | Owner | IN PROGRESS | IN REVIEW | BLOCKED | TODO | DONE |
 |---|---|---|---|---|---|
 | Claude | 4 | 65 | 3 | 32 |  |
-| Codex |  | 8 |  | 27 |  |
+| Codex |  | 8 |  | 29 |  |
 | User |  |  |  | 3 |  |
-| **All (142)** | **4** | **73** | **3** | **62** | **0** |
+| **All (144)** | **4** | **73** | **3** | **64** | **0** |
 
 **In Progress:** T-509 (Claude), T-511 (Claude), T-531 (Claude), T-541 (Claude)
 
@@ -194,6 +194,8 @@ Test command shorthands (copy exactly): **PYT** `wsl.exe -d Ubuntu-22.04 -- bash
 | T-540 | F&O view says why there is no index idea (T-538 decision D-A, user 9 Oct: NIFTY only): a line such as 'No index idea today: NIFTY inside yesterday's range (high 22,531 vs trigger 22,599; low 22,302 vs 22,187)' from the range-breakout rule's own levels | Claude | Claude review agent | TODO (9 Oct, after T-531) | Test: an inside day renders the line with both levels; a breakout day does not |
 | T-541 | Closed trades collapsible (user 9 Oct ~12:50): closed trades fold into one 'Closed today (n) · net ₹x' row, collapsed by default once any trade is open, expanded state remembered per browser; on the desk My trades lane (T-531), Personal trades v2 (T-532) and v1 (Codex T-535) | Claude | Claude UX review agent | IN PROGRESS (9 Oct, added to T-531/T-532 scope; v2 part built in 5e5e735, desk and v1 still open) | e2e: closed group collapsed by default with count + net, toggles open, state survives reload |
 | T-542 | Chart unavailable for a listed stock (user 9 Oct ~12:55: "No Kite instrument token for 'ANANDRATHI'"): the equity resolver only reads the holdings snapshot + local NSE/BSE EQ cache; fall back to today's Kite NSE/BSE instrument dump (same loader/primary source as the F&O contracts) | Claude | Claude review | IN REVIEW (9 Oct, HIGH: resolve_equity_token in chart_history_service.py; 2 tests, the dump fallback fails on the old code; athena 143 passed) | ANANDRATHI chart loads on the live machine |
+| T-543 | Possible levels bug (user trade review 9 Oct): CLOSED idea ANANDRATHI26OCT2100PE (bought put) had stop ₹77.75 ABOVE entry ₹66.10; a long option's stop must be below entry. Find every idea today with stop on the wrong side of entry (long CE/PE: stop < entry), trace the level builder (staged levels / premium mapping) and fix with a test | Codex | Claude review | TODO (9 Oct, read-only diagnosis first; fix after 15:45) | Report lists every wrong-side stop with idea id + method; a test fails on the old builder |
+| T-544 | Small fixes from T-532: CopyKiteSymbol text 11 px -> 13 px (T-509 floor); Tracker personal payload adds the underlying spot (LTP + as_of + source) for option legs so Personal trades v2 can show 'NIFTY spot' | Codex | Claude review | TODO (9 Oct) | vitest for the font; tracker test: option leg carries underlying_ltp with as_of |
 
 ## User decisions pending (D-01..D-29; question, options, recommendation and consequence of not deciding are in docs/reviews/PRODUCT-REVIEW-2026-10.md section 6)
 

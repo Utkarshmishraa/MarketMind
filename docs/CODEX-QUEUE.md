@@ -19,17 +19,20 @@ in the same commit, then take the next item here.
   - Desk v2 (T-525/T-529, Claude): `mia/orchestrator/dashboard/desk-*.js|css`, `mia/orchestrator/desk_watch*.py`,
     `tests/e2e/desk-v2-ui.cjs`
 
-## Now (in this order)
-1. **T-511 re-review, areas A and B** — if not finished: `docs/reviews/2026-10/rereview-2026-10-09/BRIEF.md`
-   (`ui-live-codex.md`, `functional-codex.md`). Findings only, with evidence and severity. Read-only on the live app:
-   never click Approve/Reject or anything that writes.
-2. Then work the "Next" list below, one ticket per commit, board row IN REVIEW + SHA + `python scripts/board_summary.py`.
-3. **T-529 audit fixes for Codex** (audit: `docs/reviews/2026-10/t529-live-ui-audit.md`, finding IDs in brackets), in order:
-   - **T-533** Dashboard v2 CSS [B1, B3, B5, B6, M4] — `components/dashboard-v2/*.module.css` (+ the fixed help button CSS)
-   - **T-534** Market insight v2 [M1, M2, M3] — `components/market-insight/v2/*`, OI unit formatter with a unit test
-   - **T-535** Personal trades v1 [P1, P2, P4] + /fno/analytics redirect [A1] — `app/personal-trades/*`, `next.config.*`
-   Not yours (Claude, in progress): desk v2 files (T-531) and `components/personal-v2/*` (T-532).
-   The audit screenshots folder is gitignored (personal P&L): never commit screenshots of live P&L.
+## Now (in this order) — updated 9 Oct 13:05 IST
+Done and pushed by Codex: T-533, T-534, T-535 (incl. T-541 v1). Claude ships them in the next hotfix after vitest passes in the gate.
+Commit rule (shared checkout): stage nothing you do not commit in the same command; commit with `git commit -m "..." -- <paths>`
+so other agents' staged files are never swept in.
+1. **T-543** (read-only diagnosis now, fix after 15:45): ideas with the stop on the wrong side of entry (ANANDRATHI26OCT2100PE:
+   stop 77.75 > entry 66.10 on a bought put). GET `/api/orchestrator/ideas?limit=500` from WSL, list every long CE/PE idea with
+   stop >= entry, trace the level builder in `mia/orchestrator/ideas/` (staged levels / premium mapping). Write
+   `docs/reviews/2026-10/t543-wrong-side-stops.md`; commit only the report now.
+2. **T-544**: `CopyKiteSymbol` font 11 px -> 13 px (find it under `mia/athena/app/client/components/`); Tracker personal payload
+   adds `underlying_ltp` / `underlying_as_of` / `underlying_source` for option legs (`mia/trade_tracker/personal_trades.py`, reuse the
+   existing price source; null + reason when unknown, never a guess). Tests: tracker pytest for the new fields; vitest for the font.
+3. **After 15:45 only:** T-429 / T-430 / T-485 read-only evidence checks (see their rows).
+Not yours today: desk files (T-531), `components/personal-v2/*` (T-532 done), T-536/T-537/T-539 (Claude), held T-370 files.
+Vitest: if it cannot start in your environment, say so in the board row; Claude runs it in the release gate.
 
 ## Next (after "RELEASE DONE", small tickets, in this order)
 1. **T-473 leftover** — the ACTIONABLE docstring in `mia/orchestrator/aiad_validation.py` (docs-only change in that file).
