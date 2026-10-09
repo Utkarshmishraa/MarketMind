@@ -29,6 +29,18 @@
     {id: 'watching', title: 'Watching · plan, picks, observed', empty: 'Nothing on watch.'},
     {id: 'done', title: 'Done today', empty: 'Nothing closed or decided today.'},
   ]);
+  // T-606 (user 9 Oct ~18:35: "closed trades and today's plan should also move to right, and the list place remains
+  // dedicated to Approval and Pending ideas"): which lanes sit in which column of the wide (three-column) desk. LEFT holds
+  // only the ideas to act on; RIGHT holds My trades (open + the closed-today fold) and Watching (Today's plan, picks,
+  // observed) under the alerts and above the watchlist cards; Done today (not named by the user, up to 200 rows) sits
+  // UNDER the watchlist cards (rightEnd), so it never pushes the cards down. Below 1200 px and on the phone the lanes stay
+  // in LANES order.
+  const COLUMNS = Object.freeze({left: Object.freeze(['approve', 'waiting']), right: Object.freeze(['mine', 'watching']), rightEnd: Object.freeze(['done'])});
+  const FOLDABLE_LANES = Object.freeze([...COLUMNS.right, ...COLUMNS.rightEnd]);
+  // The display order of the lanes, which is also the j / k order and the "g then 1-5" numbering: on the three-column desk
+  // the left lanes first (To approve, then Approved · waiting), then the right column top to bottom (My trades, Watching,
+  // Done today; the watchlist cards between them are cards, not rows); otherwise LANES order (stacked column and phone).
+  const laneOrder = threeCol => (threeCol ? [...COLUMNS.left, ...COLUMNS.right, ...COLUMNS.rightEnd] : LANES.map(l => l.id));
   const TIER_RANK = {critical: 4, action: 3, decide: 2, info: 1};
   const FILTERS = Object.freeze(['all', 'critical', 'action', 'decide', 'info']);
 
@@ -559,7 +571,8 @@
     const per = {};
     for (const id of TAB_IDS) {
       const p = o.per && typeof o.per === 'object' ? o.per[id] : null;
-      per[id] = {sel: p && typeof p.sel === 'string' ? p.sel : null, scroll: p && num(p.scroll) && p.scroll >= 0 ? p.scroll : 0};
+      per[id] = {sel: p && typeof p.sel === 'string' ? p.sel : null, scroll: p && num(p.scroll) && p.scroll >= 0 ? p.scroll : 0,
+        rscroll: p && num(p.rscroll) && p.rscroll >= 0 ? p.rscroll : 0};   // T-606: the right column's scroll (My trades moved there)
     }
     return {tab: TAB_IDS.includes(o.tab) ? o.tab : DEFAULT_TAB, per, mineAll: o.mineAll === true};
   }
@@ -727,9 +740,12 @@
     const shown = new Set(flat.map(r => r.key));   // T-603: a CRITICAL row on another tab is not selected here (its banner shows on every tab)
     return (desk.criticalRows.find(r => shown.has(r.key)) || flat.find(r => r.lane === 'mine' && !r.closing && r.kind !== 'closed') || (desk.phase.id === 'pre' && flat.find(r => r.kind === 'plan')) || flat[0] || null)?.key || null;
   }
-  // j / k across lanes in display order; never wraps.
-  function neighbour(desk, key, step) {
-    const flat = desk.lanes.flatMap(l => l.rows).filter(r => r.kind !== 'closedGroup').map(r => r.key);   // T-541: the fold row is a toggle, not a case
+  // j / k across lanes in display order; never wraps. `order` (T-606) is the lane-id display order (laneOrder()); without
+  // it the model's LANES order is used.
+  const lanesInOrder = (desk, order) => (Array.isArray(order) && order.length
+    ? order.map(id => desk.lanes.find(l => l.id === id)).filter(Boolean) : desk.lanes);
+  function neighbour(desk, key, step, order) {
+    const flat = lanesInOrder(desk, order).flatMap(l => l.rows).filter(r => r.kind !== 'closedGroup').map(r => r.key);   // T-541: the fold row is a toggle, not a case
     const i = flat.indexOf(key);
     if (i < 0) return flat[0] || null;
     return flat[Math.max(0, Math.min(flat.length - 1, i + step))];
@@ -1649,7 +1665,7 @@
       detail: none ? 'No NIFTY context recorded yet.' : ''};
   }
 
-  const api = Object.freeze({SETTINGS, LANES, FILTERS, groupAlerts, tierOfAlert, levelFacts, levelText, sizingFacts, premiumFacts, liquidityFacts,
+  const api = Object.freeze({SETTINGS, LANES, COLUMNS, FOLDABLE_LANES, laneOrder, lanesInOrder, FILTERS, groupAlerts, tierOfAlert, levelFacts, levelText, sizingFacts, premiumFacts, liquidityFacts,
     DESK_TABS, OTHER_TAB, ALL_TAB, TAB_IDS, DEFAULT_TAB, tabDef, tabOf, tabOfCard, unitOf, instrumentOf, cardInstrument, tabBadges, parseTabPrefs,
     levelsOfItem, displayName, phaseOf, expiryFacts, buildDesk, defaultSelection, neighbour, stripFacts, dayStripFacts, disciplineFacts, caseSteps, whyLine, istClock,
     capFold, floodGroups, closedReview, productTag, heldSizing, riskAtStopNow, legEvents, rulesFromItems, riskDayFacts, cardFactLines, GLOSSARY, STEP_LEARN, decisionNote, horizonOf, infoAlertLine, silencedLine, keptForReview, composeTitle, adoptAlertControls,

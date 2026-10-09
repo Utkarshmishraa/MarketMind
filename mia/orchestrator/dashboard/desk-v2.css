@@ -425,7 +425,7 @@ body.desk-v2-phone .dv-ladhead { grid-template-columns: minmax(0, 1fr) 68px 84px
 #desk-v2.dv-3col > .dv-right > .dv-rail { display: flex; flex-direction: column; gap: 6px; order: 1; }
 #desk-v2.dv-3col > .dv-right > .dv-rail > .dv-alertline, #desk-v2.dv-3col > .dv-right > .dv-rail > .dv-noticeline { margin: 0; flex: none; }
 #desk-v2.dv-3col > .dv-right > .dv-rail:not(:has(> :not([hidden]))) { display: none; }
-#desk-v2.dv-3col > .dv-right > .dw-panel { order: 2; margin: 0; }
+#desk-v2.dv-3col > .dv-right > .dw-panel { order: 3; margin: 0; }   /* T-606: under My trades / Today's plan (.dv-rlanes, order 2) */
 /* the header row in the narrower right column: the NIFTY context gets two fixed lines (never cut to a few letters), the bias
    chip + sound controls one; heights fixed from the first paint (CLS 0) */
 #desk-v2.dv-3col > .dv-right .dv-hdrrow { grid-template-rows: 42px 26px; height: 72px; min-height: 72px; }
@@ -491,3 +491,30 @@ body.embedded-workspace .dv-strip > :is(.dv-phase, .dv-kite, .dv-modepill, .dv-r
   text-transform: none; cursor: pointer; line-height: inherit; }
 .dv-mineall:hover { text-decoration: underline; }
 .dv-lanehead > .num { white-space: nowrap; flex: none; margin-left: 6px; }   /* T-603: "2 +4" stays on one line */
+/* T-606 (user 9 Oct ~18:35: "closed trades and today's plan should also move to right, and the list place remains dedicated
+   to Approval and Pending ideas"). Three-column desk only (below 1200 px .dv-rlanes is display:contents and empty, the
+   lanes stay in the list):
+     LEFT   .dv-list holds To approve and Approved · waiting only;
+     RIGHT  header row, banners, the alert lines, then .dv-rlanes (My trades + the closed fold, Watching with Today's
+            plan), then the watchlist cards, then .dv-rend (Done today); the right column scrolls as one (a banner never
+            moves the centre).
+   So that alerts never push My trades out of reach at 1366 x 768 and 1673 x 908, the banner stacks and the alert lines
+   are capped and scroll inside themselves (every banner stays reachable, nothing is dropped), and My trades / Today's
+   plan / Done today fold (.dv-lanefold, remembered on this browser). */
+.dv-rlanes { display: contents; }
+#desk-v2.dv-3col > .dv-right > .dv-rend { order: 4; }
+#desk-v2.dv-3col > .dv-right > .dv-rlanes:not(.dv-rend) { order: 2; }
+#desk-v2.dv-3col > .dv-right > .dv-rlanes { display: block; background: var(--dv-s1); border: 1px solid var(--dv-line); border-radius: 8px; padding: 0 0 4px; }
+#desk-v2.dv-3col > .dv-right > .dv-rlanes:empty { display: none; }
+#desk-v2.dv-3col > .dv-right > .dv-top > .dv-fxbanners { max-height: 26vh; overflow-y: auto; overscroll-behavior: contain; scrollbar-width: thin; }
+#desk-v2.dv-3col > .dv-right > .dv-top > .dv-banners { max-height: 20vh; overflow-y: auto; overscroll-behavior: contain; scrollbar-width: thin; }
+#desk-v2.dv-3col > .dv-right > .dv-rail { max-height: 15vh; overflow-y: auto; overscroll-behavior: contain; scrollbar-width: thin; }
+.dv-lanetitle { min-width: 0; }
+.dv-lanefold { flex: none; width: 20px; height: 18px; margin: 0 4px 0 -4px; padding: 0; border: 0; background: none; color: var(--dv-mu); font: inherit; font-size: 12px;
+  line-height: 18px; cursor: pointer; align-self: center; border-radius: 4px; }
+.dv-lanefold[hidden] { display: none; }
+.dv-lanefold:hover, .dv-lanefold:focus-visible { color: var(--dv-tx); background: var(--dv-s2); }
+#desk-v2.dv-3col .dv-rlanes .dv-lanehead { justify-content: flex-start; }
+#desk-v2.dv-3col .dv-rlanes .dv-lanehead > .num { margin-left: auto; }
+#desk-v2.dv-3col .dv-rlanes .dv-lanehead > .dv-mineall:not([hidden]) + .num { margin-left: 6px; }
+#desk-v2.dv-3col .dv-lane[data-folded="1"] > :not(.dv-lanehead) { display: none; }

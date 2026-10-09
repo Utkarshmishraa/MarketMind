@@ -287,7 +287,9 @@ test('8 Oct: desk v2 shows the sound controls and the URGENT / entry-alarm banne
   assert.match(v2, /hdrRow\.append\(ctxLine, (watchSlot, )?soundBar\)/);   // 9 Oct: the desk-watch mount sits between them
   assert.match(v2, /topBox\.append\(hdrRow, ctxWhy, ctxPanel, fxBanners, banners\)/);   // T-520: same order inside the top box
   // T-546: header row, banners, watchlist and alert rail sit in one right column (display:contents below 1200 px, same order)
-  assert.match(v2, /rightCol\.append\(topBox, watchPanel, rail\)/);
+  // T-606: top to bottom: context + banners, alert rail, My trades / Today's plan, watchlist, Done today (the rail and both
+  // lane boxes are empty below 1200 px, so the stacked order is still context + banners, then the watchlist)
+  assert.match(v2, /rightCol\.append\(topBox, rail, rightLanes, watchPanel, rightEnd\)/);
   assert.match(v2, /root\.append\(strip, rightCol, desk, reviewHost\)/);
   assert.doesNotMatch(v2, /if \(fx\) settings\.appendChild\(fx\)/);   // the ? menu no longer swallows the sound controls
 });

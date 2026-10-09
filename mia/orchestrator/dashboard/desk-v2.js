@@ -94,7 +94,11 @@
   // list scroll, remembered on this browser only (UI preference; the page renders the default tab without storage)
   const TAB_PREF = 'mia-dv-tabs';
   const tabPrefs = M.parseTabPrefs((() => { try { return localStorage.getItem(TAB_PREF); } catch { return null; } })());
-  const ui = {closedOpen: savedClosedOpen, selected: tabPrefs.per[tabPrefs.tab].sel, filter: 'all', segment: 'ALL', test: false,
+  // T-606: the right-column sections My trades, Today's plan (Watching) and Done today can be folded; the choice is
+  // remembered on this browser only ({lane id: true when folded}; the page renders every section open without storage)
+  const FOLD_PREF = 'mia-dv-folds';
+  const savedFolds = (() => { try { const v = JSON.parse(localStorage.getItem(FOLD_PREF) || '{}'); return v && typeof v === 'object' && !Array.isArray(v) ? v : {}; } catch { return {}; } })();
+  const ui = {closedOpen: savedClosedOpen, folds: Object.fromEntries(M.FOLDABLE_LANES.map(id => [id, savedFolds[id] === true])), selected: tabPrefs.per[tabPrefs.tab].sel, filter: 'all', segment: 'ALL', test: false,
     tab: tabPrefs.tab, tabState: tabPrefs.per, mineAll: tabPrefs.mineAll, scrollRestored: false, badgeSeen: null, hover: false, phoneTab: 'mine', doneOpen: false, showAll: false,
     keysOn: false, gPending: false, caseSig: null, chart: null, lastMonitorVersion: null, firstRender: true, view: 'desk', capOpen: false,
     ctxOpen: false, ctxSig: null};
@@ -260,10 +264,23 @@
   const newPill = el('button', 'dv-newpill'); newPill.type = 'button'; newPill.hidden = true;
   newPill.addEventListener('click', () => { ui.hover = false; render(true); });
   const list = el('div', 'dv-list'); list.id = 'dv-list'; list.tabIndex = 0; list.setAttribute('role', 'listbox'); list.setAttribute('aria-label', 'Trades and ideas');
+  // T-606: on the three-column desk the right column holds its own lanes box (My trades + the closed fold, Watching with
+  // Today's plan) between the alert lines and the watchlist cards, and Done today under the cards; layout() moves the lane
+  // nodes (listeners intact)
+  const rightLanes = el('section', 'dv-rlanes'); rightLanes.id = 'dv-rlanes'; rightLanes.setAttribute('role', 'listbox');
+  rightLanes.setAttribute('aria-label', "My trades and today's plan");
+  const rightEnd = el('section', 'dv-rlanes dv-rend'); rightEnd.id = 'dv-rend'; rightEnd.setAttribute('role', 'listbox');
+  rightEnd.setAttribute('aria-label', 'Done today');
   const laneEls = new Map();
   for (const def of M.LANES) {
     const lane = el('section', 'dv-lane'); lane.dataset.lane = def.id;
-    const head = el('div', 'dv-lanehead'); const ht = el('span', null, def.title), hn = el('span', 'num', '0'); head.append(ht, hn);
+    const head = el('div', 'dv-lanehead'); const ht = el('span', 'dv-lanetitle', def.title), hn = el('span', 'num', '0'); head.append(ht, hn);
+    let fold = null;
+    if (M.FOLDABLE_LANES.includes(def.id)) {   // T-606: a fold toggle (native button: click, Enter, Space), shown on the three-column desk only
+      fold = el('button', 'dv-lanefold', '▾'); fold.type = 'button'; fold.hidden = true;
+      fold.addEventListener('click', () => toggleFold(def.id));
+      head.insertBefore(fold, ht);
+    }
     if (def.id === 'mine') {   // T-603: My trades shows the tab's instruments; "all" shows every open trade on this tab too
       const t = el('button', 'dv-mineall'); t.type = 'button'; t.addEventListener('click', () => { ui.mineAll = !ui.mineAll; saveTabPrefs(); render(true); });
       head.insertBefore(t, hn);
@@ -273,8 +290,9 @@
     // R-101 daily cap line (To approve only): "+N more today (cap reached)"; a click shows the capped rows, nothing else moves
     const capLine = el('button', 'dv-capline'); capLine.type = 'button'; capLine.hidden = true;
     capLine.addEventListener('click', () => { ui.capOpen = !ui.capOpen; render(true); });
+    rows.id = `dv-lanerows-${def.id}`; if (fold) fold.setAttribute('aria-controls', rows.id);
     lane.append(head, empty, rows, more, capLine); list.appendChild(lane);
-    laneEls.set(def.id, {lane, head, hn, rows, empty, more, capLine, nodes: new Map(), virtual: false, data: []});
+    laneEls.set(def.id, {lane, head, ht, hn, fold, rows, empty, more, capLine, nodes: new Map(), virtual: false, data: []});
   }
   // Flood mode (alert_stats.flood) and alerts that belong to no row: one line above the lanes; CRITICAL is never grouped.
   const alertLine = el('div', 'dv-alertline'); alertLine.hidden = true; alertLine.setAttribute('role', 'status');
@@ -296,6 +314,8 @@
   const reviewHost = el('section', 'dv-review'); reviewHost.hidden = true; reviewHost.setAttribute('aria-label', 'Review');
   // T-546 (supersedes the T-520 regions): three columns at 1200 px and wider. LEFT = the lanes from just under the strip to
   // the bottom; CENTRE = the selected item's case file; RIGHT = header row, banners, alert lines (rail) and watchlist cards.
+  // T-606 (user 9 Oct ~18:35): LEFT keeps only To approve + Approved · waiting; My trades (with the closed fold), Watching
+  // (Today's plan, picks, observed) move to the RIGHT column, under the alert lines, above the watchlist; Done today under it.
   // CSS grid on #desk-v2.dv-3col (desk-v2.css); .dv-right, .dv-top and .dv-rail are display:contents otherwise, so narrower
   // screens and the phone keep the single-column order. Only the two alert lines move (same nodes, listeners intact).
   const topBox = el('div', 'dv-top');
@@ -305,7 +325,7 @@
   // and watchlist cards live in ONE right-hand column (.dv-right) at 1200 px and wider, so the case file starts at the top
   // of the centre column; below 1200 px .dv-right is display:contents and the stacked order is unchanged.
   const rightCol = el('div', 'dv-right'); rightCol.setAttribute('aria-label', 'Market context, alerts and watchlist');
-  rightCol.append(topBox, watchPanel, rail);
+  rightCol.append(topBox, rail, rightLanes, watchPanel, rightEnd);   // T-606: top to bottom (desk-v2.css keeps the same order)
   root.append(strip, rightCol, desk, reviewHost);
   document.body.append(root, overlay, pop);
   adoptFx(); setTimeout(adoptFx, 1500); window.addEventListener('load', adoptFx);
@@ -324,6 +344,33 @@
     cls(root, 'dv-3col', three);
     if (three && alertLine.parentNode !== rail) rail.append(alertLine, noticeLine);
     else if (!three && alertLine.parentNode !== listCol) { listCol.insertBefore(alertLine, newPill); listCol.insertBefore(noticeLine, newPill); }
+    placeLanes(three);
+  }
+  // T-606: three columns: the left list holds COLUMNS.left (To approve first), the right lanes box COLUMNS.right and the
+  // box under the watchlist COLUMNS.rightEnd; otherwise every lane is back in the list in LANES order. Nodes move only when
+  // their place changes (no work on a steady render).
+  function placeLanes(three) {
+    const want = three ? [[list, M.COLUMNS.left], [rightLanes, M.COLUMNS.right], [rightEnd, M.COLUMNS.rightEnd]] : [[list, M.LANES.map(l => l.id)]];
+    for (const [host, ids] of want) {
+      ids.forEach((id, i) => { const n = laneEls.get(id).lane; if (host.children[i] !== n) host.insertBefore(n, host.children[i] || null); });
+    }
+    for (const id of M.FOLDABLE_LANES) {
+      const L = laneEls.get(id), folded = Boolean(three && ui.folds[id]);
+      hide(L.fold, !three);
+      setAttr(L.lane, 'data-folded', folded ? '1' : '0');
+      setAttr(L.fold, 'aria-expanded', String(!folded));
+      setText(L.fold, folded ? '▸' : '▾');
+      setAttr(L.fold, 'aria-label', `${folded ? 'Expand' : 'Collapse'} ${M.LANES.find(l => l.id === id).title}`);
+      setAttr(L.fold, 'title', `${folded ? 'Show' : 'Hide'} this section (remembered on this browser)`);
+    }
+  }
+  const threeCol = () => root.classList.contains('dv-3col');
+  // T-606: the lane display order (left lanes, then the right column) for j / k and "g then 1-5" (desk-model.js laneOrder)
+  const navOrder = () => M.laneOrder(threeCol());
+  function toggleFold(id, open) {
+    ui.folds[id] = open === undefined ? !ui.folds[id] : !open;
+    try { localStorage.setItem(FOLD_PREF, JSON.stringify(ui.folds)); } catch { /* preference only */ }
+    render(true);
   }
   function glossary() {   // Teaching pattern 2: the full list lives here; each entry names its source
     const dl = el('dl', 'dv-gloss');
@@ -334,7 +381,7 @@
     const keys = el('div', 'dv-keys');
     [['j / ↓, k / ↑', 'next / previous row'], ['Enter', 'into the case file'], ['Esc', 'back to the list · clear the filter · close the chart'],
       ['a', 'acknowledge the selected row\'s alert'], ['Shift+A', 'acknowledge all ACTION alerts (never CRITICAL)'], ['s', 'snooze the selected ACTION alert 15 min (never CRITICAL)'],
-      ['c', 'copy the Kite symbol'], ['f', 'open the chart (reference only)'], ['t', 'cycle the tier filter'], ['[ / ]', 'previous / next desk tab'], ['g then 1-5', 'jump to a lane'], ['?', 'this sheet']]
+      ['c', 'copy the Kite symbol'], ['f', 'open the chart (reference only)'], ['t', 'cycle the tier filter'], ['[ / ]', 'previous / next desk tab'], ['g then 1-5', 'jump to a lane (left column first, then the right column)'], ['?', 'this sheet']]
       .forEach(([k, v]) => keys.append(el('kbd', null, k), el('span', null, v)));
     const settings = el('div');
     const tools = document.querySelector('.topbar-tools');
@@ -436,8 +483,9 @@
     renderCase(now, force);
     if (!ui.scrollRestored && data.monitor && deskModel.rows.length) {   // T-603: the remembered list scroll of this tab, once after the first rows
       ui.scrollRestored = true;
-      const want = ui.tabState[ui.tab]?.scroll || 0;
+      const want = ui.tabState[ui.tab]?.scroll || 0, rwant = ui.tabState[ui.tab]?.rscroll || 0;
       if (want) list.scrollTop = want;
+      if (rwant && threeCol()) rightCol.scrollTop = rwant;   // T-606
     }
     stats.parts = {model: t1 - t0, strip: t2 - t1, list: t3 - t2, case: performance.now() - t3};
     // session outcomes: after the close, or on demand while a closed trade is selected (its linked idea's excursion)
@@ -461,7 +509,7 @@
   function saveTabPrefs() {
     try { localStorage.setItem(TAB_PREF, JSON.stringify({tab: ui.tab, per: ui.tabState, mineAll: ui.mineAll})); } catch { /* preference only */ }
   }
-  function keepTabState() { ui.tabState[ui.tab] = {sel: ui.selected, scroll: Math.max(0, Math.round(list.scrollTop))}; }
+  function keepTabState() { ui.tabState[ui.tab] = {sel: ui.selected, scroll: Math.max(0, Math.round(list.scrollTop)), rscroll: threeCol() ? Math.max(0, Math.round(rightCol.scrollTop)) : (ui.tabState[ui.tab]?.rscroll || 0)}; }
   function switchTab(id, opts) {
     if (!M.TAB_IDS.includes(id)) return;
     const o = opts || {};
@@ -471,13 +519,15 @@
       ui.selected = o.select || ui.tabState[id]?.sel || null;
       ui.caseSig = null; contextSpec = null; ui.showAll = false; ui.capOpen = false;
       render(true);
-      if (!o.select) list.scrollTop = ui.tabState[id]?.scroll || 0;
+      if (!o.select) { list.scrollTop = ui.tabState[id]?.scroll || 0; if (threeCol()) rightCol.scrollTop = ui.tabState[id]?.rscroll || 0; }   // T-606: and the right column's
       try { window.dispatchEvent(new CustomEvent('mia-desk-tab', {detail: {tab: id}})); } catch { /* desk-watch also reads state.tab */ }
     }
     keepTabState(); saveTabPrefs();
   }
   let scrollSaveT = 0;
-  list.addEventListener('scroll', () => { clearTimeout(scrollSaveT); scrollSaveT = setTimeout(() => { if (ui.scrollRestored) { keepTabState(); saveTabPrefs(); } }, 250); }, {passive: true});
+  const saveScrollSoon = () => { clearTimeout(scrollSaveT); scrollSaveT = setTimeout(() => { if (ui.scrollRestored) { keepTabState(); saveTabPrefs(); } }, 250); };
+  list.addEventListener('scroll', saveScrollSoon, {passive: true});
+  rightCol.addEventListener('scroll', saveScrollSoon, {passive: true});   // T-606
 
   function mirror(q) {   // NIFTY / BANKNIFTY from the existing header (dashboard.js keeps polling it; no second poll)
     const [pid, cid] = q.dataset.src.split('|');
@@ -629,6 +679,12 @@
   list.addEventListener('mouseenter', () => { ui.hover = true; });
   list.addEventListener('mouseleave', () => { ui.hover = false; schedule(); });
   list.addEventListener('scroll', () => { if ([...laneEls.values()].some(l => l.virtual)) schedule(); }, {passive: true});
+  // T-606: the right-column lanes freeze under the pointer as the list does; the right column is their scroll container
+  for (const box of [rightLanes, rightEnd]) {
+    box.addEventListener('mouseenter', () => { ui.hover = true; });
+    box.addEventListener('mouseleave', () => { ui.hover = false; schedule(); });
+  }
+  rightCol.addEventListener('scroll', () => { if ([...laneEls.values()].some(l => l.virtual && rightCol.contains(l.lane))) schedule(); }, {passive: true});
   function rowNode(row) {
     const n = el('button', 'dv-row'); n.type = 'button'; n.setAttribute('role', 'option'); n.dataset.key = row.key; n.tabIndex = -1;
     if (row.kind === 'position' && row.positionId) n.dataset.pos = row.positionId;   // audit 9 Oct: alerts-fx flashes held-position rows
@@ -691,9 +747,12 @@
       setAttr(L.lane, 'data-phone-hidden', phone && phoneLaneTab(lane.id) !== ui.phoneTab ? '1' : '0');
       let rows = lane.rows;
       if (lane.id === 'done' && !ui.doneOpen && rows.length > SETTINGS.DONE_COLLAPSED_AFTER) rows = rows.slice(0, SETTINGS.DONE_COLLAPSED_AFTER);
-      setText(L.head.firstChild, lane.title || '');   // TEST: the replay day shown (rehearsal 9 Oct)
+      setText(L.ht, lane.title || '');   // TEST: the replay day shown (rehearsal 9 Oct)
+      // T-606: a folded right-column section still says how many of its rows carry an open CRITICAL / ACTION alert
+      const foldedAlerts = L.lane.dataset.folded === '1' ? lane.rows.filter(r => r.kind !== 'closedGroup' && (r.alerts || []).some(g => !isAcked(g) && (g.tier === 'critical' || g.tier === 'action'))).length : 0;
       setText(L.hn, (lane.hidden ? `${lane.rows.length} of ${lane.total}` : String(lane.total))
-        + (lane.segHidden ? (ui.tab && lane.segOther === 'other tabs' ? ` +${lane.segHidden}` : ` · +${lane.segHidden} in ${lane.segOther}`) : '') + (lane.historyCapped ? ' · newest 200 shown' : ''));   // T-459
+        + (lane.segHidden ? (ui.tab && lane.segOther === 'other tabs' ? ` +${lane.segHidden}` : ` · +${lane.segHidden} in ${lane.segOther}`) : '') + (lane.historyCapped ? ' · newest 200 shown' : '')   // T-459
+        + (foldedAlerts ? ` · ${foldedAlerts} alert${foldedAlerts === 1 ? '' : 's'}` : ''));
       setAttr(L.hn, 'title', lane.segHidden && lane.segOther === 'other tabs' ? `${lane.total} on this tab, +${lane.segHidden} more of this lane on other tabs (their tab badges count what needs you)` : '');   // T-603
       hide(L.empty, lane.closedGroup ? lane.total > 0 : lane.rows.length > 0);   // T-541: "No open trades." stays above the closed fold
       setText(L.empty, lane.hidden && !lane.rows.length ? `${lane.hidden} row(s) hidden by the filter.` : lane.empty);
@@ -830,7 +889,9 @@
     if (virtual) {
       const H = SETTINGS.ROW_HEIGHT_PX;
       L.rows.style.height = `${rows.length * H}px`;
-      const top = list.scrollTop - L.rows.offsetTop, view = list.clientHeight || 600;
+      // T-606: the lane's own scroll container (the left list, or the right column on the three-column desk)
+      const scroller = rightCol.contains(L.lane) && threeCol() ? rightCol : list;
+      const top = scroller.getBoundingClientRect().top - L.rows.getBoundingClientRect().top, view = scroller.clientHeight || 600;
       const from = Math.max(0, Math.floor(top / H) - 10), to = Math.min(rows.length, Math.ceil((top + view) / H) + 10);
       const windowKeys = new Set(rows.slice(from, to).map(r => r.key));
       L.nodes.forEach((entry, key) => { if (!windowKeys.has(key)) { entry.n.remove(); L.nodes.delete(key); } });
@@ -869,6 +930,9 @@
     // T-603: a banner Show / flood group / card can name a row of another tab: the desk moves to that tab first
     const target = deskModel && deskModel.byKey.get(key);
     if (target && !shownOnTab(key)) switchTab(target.tab, {select: key});
+    // T-606: a row inside a folded right-column section (banner Show, flood group, j / k) unfolds that section
+    const lane = target && target.lane;
+    if (lane && ui.folds[lane] && threeCol()) toggleFold(lane, true);
     const changed = ui.selected !== key;
     ui.selected = key;
     if (changed) { ui.caseSig = null; contextSpec = null; }
@@ -1524,14 +1588,15 @@
     if (ui.view === 'review') { if (k === '?') { togglePop(); ev.preventDefault(); } return; }   // desk keys act on the Desk only
     if (ui.gPending && /^[1-5]$/.test(k)) {
       ui.gPending = false;
-      const lane = deskModel.lanes[Number(k) - 1]; if (lane?.rows[0]) select(lane.rows[0].key, {scroll: true});
+      const lane = M.lanesInOrder(deskModel, navOrder())[Number(k) - 1];   // T-606: numbered in display order
+      const first = lane?.rows.find(r => r.kind !== 'closedGroup'); if (first) select(first.key, {scroll: true});
       ev.preventDefault(); return;
     }
     ui.gPending = false;
     const row = ui.selected ? deskModel.byKey.get(ui.selected) : null;
     const handled = () => ev.preventDefault();
-    if (k === 'j' || k === 'ArrowDown') { if (document.activeElement === list || !caseCol.contains(document.activeElement)) { select(M.neighbour(deskModel, ui.selected, 1), {scroll: true}); handled(); } }
-    else if (k === 'k' || k === 'ArrowUp') { if (document.activeElement === list || !caseCol.contains(document.activeElement)) { select(M.neighbour(deskModel, ui.selected, -1), {scroll: true}); handled(); } }
+    if (k === 'j' || k === 'ArrowDown') { if (document.activeElement === list || !caseCol.contains(document.activeElement)) { select(M.neighbour(deskModel, ui.selected, 1, navOrder()), {scroll: true}); handled(); } }
+    else if (k === 'k' || k === 'ArrowUp') { if (document.activeElement === list || !caseCol.contains(document.activeElement)) { select(M.neighbour(deskModel, ui.selected, -1, navOrder()), {scroll: true}); handled(); } }
     else if (k === 'Enter' && (document.activeElement === list || document.activeElement === document.body)) { caseCol.querySelector('.dv-step')?.focus(); handled(); }
     else if (k === 'a' && row) { const g = row.alerts.find(x => !isAcked(x) && (x.tier === 'critical' || x.tier === 'action')); if (g) doAck(g, row); handled(); }
     else if (k === 'A') { deskModel.rows.forEach(r => r.alerts.filter(g => g.tier === 'action' && !isAcked(g)).forEach(g => doAck(g, r))); handled(); }   // never CRITICAL
