@@ -509,7 +509,7 @@ const server = http.createServer((req, res) => {
             return {exp: g.getAttribute('aria-expanded'), name: g.querySelector('.dv-rname').textContent, closed: document.querySelectorAll('.dv-lane[data-lane="mine"] .dv-row[data-key^="closed:"]').length,
               done: document.querySelectorAll('.dv-lane[data-lane="done"] .dv-row[data-key^="closed:"]').length}; });
           const s0 = await state();
-          assert.deepEqual(s0, {exp: 'false', name: 'Closed today (1) · net −₹1,200', closed: 0, done: 0}, `T-541: folded by default while trades are open ${JSON.stringify(s0)}`);
+          assert.deepEqual(s0, {exp: 'false', name: 'Closed today (1) · gross −₹1,200', closed: 0, done: 0}, `T-541: folded by default while trades are open ${JSON.stringify(s0)}`);
           await grp.click();
           await page.waitForFunction(() => document.querySelector('.dv-closedgrp')?.getAttribute('aria-expanded') === 'true');
           assert.equal((await state()).closed, 1, 'T-541: a click shows the closed trade');

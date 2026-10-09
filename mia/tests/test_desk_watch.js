@@ -339,7 +339,7 @@ test('T-531 D6 lane rows carry a levels line: avg / SL / T1 for a trade, E / SL 
 });
 
 // ── T-541 (user 9 Oct: "close trades should be collapsable") ────────────────────────────────────────────────────────────
-test('T-541 closed trades fold into one "Closed today (n) · net ₹x" row in My trades: folded while a trade is open, open when none is', () => {
+test('T-541 closed trades fold into one "Closed today (n) · gross ₹x" row in My trades: folded while a trade is open, open when none is', () => {
   const now = Date.parse('2026-10-09T11:30:00+05:30');
   const closed = [{key: 'x1', name: 'SIM A', tradingsymbol: 'A', closed_at: '2026-10-09T10:40:00+05:30', avg_price: 120, exit_price: 101.5, pnl: -1200},
     {key: 'x2', name: 'SIM B', tradingsymbol: 'B', closed_at: '2026-10-09T11:00:00+05:30', avg_price: 100, exit_price: 104, pnl: 260}];
@@ -349,9 +349,10 @@ test('T-541 closed trades fold into one "Closed today (n) · net ₹x" row in My
   const a = mine([open]);
   assert.deepEqual(a.rows.map(r => r.key), ['pos:p1', 'grp:closed'], 'collapsed by default while a trade is open');
   const g = a.rows[1];
-  assert.equal(g.name, 'Closed today (2) · net −₹940');
+  assert.equal(g.name, 'Closed today (2) · gross −₹940', 'the rows sum gross fill P&L: the label says gross, never net');
+  assert.match(g.sub, /gross \(charges not included\)/);
   assert.equal(g.expanded, false);
-  assert.deepEqual(a.closedGroup, {count: 2, net: -940, expanded: false});
+  assert.deepEqual(a.closedGroup, {count: 2, net: -940, basis: 'gross', expanded: false});
   assert.equal(a.total, 1, 'the lane count is the open trades');
   const b = mine([]);
   assert.equal(b.closedGroup.expanded, true, 'expanded when nothing is open');
@@ -363,4 +364,19 @@ test('T-541 closed trades fold into one "Closed today (n) · net ₹x" row in My
   const v2 = fs.readFileSync(path.join(dashboard, 'desk-v2.js'), 'utf8');
   assert.match(v2, /setAttr\(entry\.n, 'aria-expanded', String\(Boolean\(row\.expanded\)\)\)/);
   assert.match(v2, /try \{ localStorage\.setItem\(CLOSED_PREF, ui\.closedOpen \? '1' : '0'\); \} catch/);
+});
+
+test('T-541 label basis: "net" only from the Tracker day block (closed_net, rows sum to closed_gross), charges on the second line', () => {
+  const now = Date.parse('2026-10-09T11:30:00+05:30');
+  const closed = [{key: 'x1', name: 'SIM A', tradingsymbol: 'A', closed_at: '2026-10-09T10:40:00+05:30', avg_price: 120, exit_price: 101.5, pnl: -1200},
+    {key: 'x2', name: 'SIM B', tradingsymbol: 'B', closed_at: '2026-10-09T11:00:00+05:30', avg_price: 100, exit_price: 104, pnl: 260}];
+  const q = {items: [], blocked: [], held: [], watch: []};
+  const mine = day => M.buildDesk({monitor: {active: [], queue: q, closed_today: {items: closed, day}}}, {now}).lanes.find(l => l.id === 'mine');
+  const g = mine({closed_gross: -940, closed_net: -1105.4, costs: 165.4}).rows.find(r => r.kind === 'closedGroup');
+  assert.equal(g.name, 'Closed today (2) · net −₹1,105');
+  assert.match(g.sub, /net after charges ₹165.4 \(gross −₹940/);
+  assert.equal(g.metric, '−₹1,105');
+  // a day block on another basis (its gross does not match the rows) or without closed_net: gross, named as such
+  assert.equal(mine({closed_gross: -2000, closed_net: -2200, costs: 200}).rows.find(r => r.kind === 'closedGroup').name, 'Closed today (2) · gross −₹940');
+  assert.equal(mine({closed_gross: -940}).rows.find(r => r.kind === 'closedGroup').name, 'Closed today (2) · gross −₹940');
 });

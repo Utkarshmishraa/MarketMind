@@ -507,19 +507,29 @@
       const cap = Number(m.alerts_policy?.queue_visible_max);
       if (def.id === 'approve' && m.alerts_policy?.enabled && cap > 0 && visible.length > cap && !o.showAll) { more = visible.length - cap; visible = visible.slice(0, cap); }
       if (capped.length) { capped.forEach(r => { r.capped = true; }); if (o.capOpen) visible = visible.concat(capped); }
-      // T-541: closed trades fold into one "Closed today (n) · net ₹x" row under the open ones. Collapsed by default while any
+      // T-541: closed trades fold into one "Closed today (n)" row under the open ones. Collapsed by default while any
       // trade is open, expanded when none is; o.closedOpen (the user's own choice, remembered per browser) wins when set.
+      // The figure names its basis: the rows' P&L is gross from fills (before charges). It reads "net" only when the Tracker
+      // day block gives closed_net AND every closed trade is shown AND the rows sum to the block's closed_gross (same basis);
+      // the charges then go on the second line. Otherwise it says "gross".
       let openCount = null, closedGroup = null;
       if (def.id === 'mine') {
         const closed = visible.filter(r => r.kind === 'closed'), openRows = visible.filter(r => r.kind !== 'closed');
         openCount = all.filter(r => r.kind !== 'closed').length;
         if (closed.length) {
           const expanded = typeof o.closedOpen === 'boolean' ? o.closedOpen : openCount === 0;
-          const pnl = closed.map(r => r.src?.pnl).filter(num), net = pnl.reduce((a, b) => a + b, 0);
-          closedGroup = {count: closed.length, net: pnl.length ? Math.round(net * 100) / 100 : null, expanded};
-          const g = baseRow({key: 'grp:closed', lane: 'mine', kind: 'closedGroup', expanded, name: `Closed today (${closed.length}) · net ${pnl.length ? signedMoney(closedGroup.net) : '—'}`,
-            sub: `${expanded ? 'Hide' : 'Show'} the closed trades · P&L summed from fills, gross (charges not included)`, chip: {text: expanded ? 'HIDE' : 'SHOW', tone: 'mute'},
-            metric: pnl.length ? signedMoney(closedGroup.net) : '—', metricTone: pnl.length ? (net > 0 ? 'up' : net < 0 ? 'down' : '') : ''});
+          const pnl = closed.map(r => r.src?.pnl).filter(num), gross = Math.round(pnl.reduce((a, b) => a + b, 0) * 100) / 100;
+          const dayB = m.closed_today?.day || null;
+          const useNet = Boolean(pnl.length === closed.length && dayB && num(dayB.closed_net) && num(dayB.closed_gross)
+            && closed.length === all.filter(r => r.kind === 'closed').length && Math.abs(dayB.closed_gross - gross) <= 1);
+          const value = !pnl.length ? null : useNet ? dayB.closed_net : gross, basis = useNet ? 'net' : 'gross';
+          const charges = useNet ? (num(dayB.costs) ? dayB.costs : Math.round((dayB.closed_gross - dayB.closed_net) * 100) / 100) : null;
+          closedGroup = {count: closed.length, net: value, basis, expanded};
+          const toggle = `${expanded ? 'Hide' : 'Show'} the closed trades`;
+          const g = baseRow({key: 'grp:closed', lane: 'mine', kind: 'closedGroup', expanded, name: `Closed today (${closed.length}) · ${basis} ${value !== null ? signedMoney(value) : '—'}`,
+            sub: useNet ? `${toggle} · net after charges ${money(charges)} (gross ${signedMoney(dayB.closed_gross)}; Trade Tracker day block, FIFO from fills)`
+              : `${toggle} · P&L summed from fills, gross (charges not included)`, chip: {text: expanded ? 'HIDE' : 'SHOW', tone: 'mute'},
+            metric: value !== null ? signedMoney(value) : '—', metricTone: value !== null ? (value > 0 ? 'up' : value < 0 ? 'down' : '') : ''});
           visible = [...openRows, g, ...(expanded ? closed : [])];
         }
       }
