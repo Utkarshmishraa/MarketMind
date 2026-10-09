@@ -1,33 +1,25 @@
 {
-  "ticket": "T-221",
+  "ticket": "T-516",
   "kind": "implementation",
-  "owner": "Claude",
+  "owner": "Codex",
   "phase": 6,
   "dependencies": [],
   "allowed_paths": [
-    "apps/web/",
     "docs/governance/CHANGE_RECORD.json",
-    "docs/handoffs/",
-    "docs/plugins/",
-    "docs/tickets/",
-    "pyproject.toml",
-    "scripts/check_workflow.py",
-    "scripts/run-daily-reference.ps1",
-    "scripts/start-aiad.ps1",
-    "scripts/stop-aiad.ps1",
-    "src/aiad/",
-    "tests/"
+    "src/aiad/intelligence/grounding.py",
+    "src/aiad/intelligence/trade_desk.py",
+    "tests/test_intelligence_market.py",
+    "tests/test_intelligence_safety.py",
+    "tests/test_t508_word_dates.py",
+    "tests/test_t516_stop_grounding.py"
   ],
   "validation_commands": [
-    "python -m pytest -q",
-    "python -m ruff check --isolated src tests scripts",
-    "python -m unittest discover -s tests/governance",
-    "python scripts/check_workflow.py --base origin/develop --ci",
-    "cd apps/web && npx tsc --noEmit",
+    "python -m pytest -q tests/test_intelligence_market.py tests/test_intelligence_safety.py tests/test_t508_word_dates.py tests/test_t516_stop_grounding.py",
+    "python -m ruff check --isolated src/aiad/intelligence/grounding.py src/aiad/intelligence/trade_desk.py tests/test_intelligence_market.py tests/test_intelligence_safety.py tests/test_t508_word_dates.py tests/test_t516_stop_grounding.py",
     "git diff --check"
   ],
-  "reviewer": "Claude review agent (peer-code-review, 5 Oct 2026)",
-  "review_status": "approved",
+  "reviewer": "Claude review agent (T-516 numeric-grounding review)",
+  "review_status": "pending",
   "skills": [],
-  "notes": "MarketMind monorepo (board docs/BOARD.md T-221, committee 5 Oct area 8): admission RAM reserve scales with machine RAM and knows when Ollama runs on the Windows host; ai-router warm reports the admission plan; check_workflow.py works from the aiad package folder inside the monorepo (protected governance path, hence this record); disk projection honest on WSL virtual disks; ai-diagnose sends error-line excerpts. Previous record: AI-MARKET-INTELLIGENCE-1. The develop-only branch rule of MarketMind conflicts with check_workflow's feature-branch requirement outside --ci; left as a policy decision."
+  "notes": "MarketMind parent board T-516, assigned directly by the user in this session. E-02..E-05: check attached digits, currency and units; avoid false date removal; check small integers in price contexts; recognize common date formats. Targeted pytest: 678 passed. Ruff was unavailable in the existing Python environments. No local AIAD request database was present at the default path, so stored-answer flips are limited to the re-review's reported row IDs; no live inference, account lookup, credentials, broker actions, or paid-provider calls."
 }

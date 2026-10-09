@@ -246,6 +246,27 @@ def test_each_invented_figure_is_reported_once():
     assert ungrounded(["24,650 then 24,650 again"], EVIDENCE) == ["24,650"]
 
 
+@pytest.mark.parametrize(("text", "figure"), [
+    ("buy the 24500CE now", "24500"),
+    ("target Rs900", "900"),
+    ("stop at 3R", "3"),
+    ("size 10k", "10"),
+    ("gain of 37pts", "37"),
+])
+def test_t516_checks_figures_attached_to_contract_units_and_currency(text, figure):
+    assert ungrounded([text], {"unrelated": 1}) == [figure]
+
+
+def test_t516_keeps_identifiers_and_parses_currency_and_thousands_suffixes():
+    assert ungrounded(["EMA20 and NIFTY25OCT with t1 confirmed"], {"unrelated": 1}) == []
+    assert ungrounded(["INR900"], {"price": 900}) == []
+    assert ungrounded(["size 10k"], {"size": 10_000}) == []
+
+
+def test_t516_rechecks_small_numbers_used_as_option_prices_or_levels():
+    assert ungrounded(["The stop is 4 and target 7"], {"entry": 5.1, "stop": 3.95, "target": 6.8}) == ["4", "7"]
+
+
 def test_numeric_or_structured_values_under_secret_like_keys_are_not_credentials():
     """T-155: `max_tokens` made every MIA text/generate request "contain credentials" (rejected, 0 attempts)."""
     from aiad.intelligence.safety import check_context

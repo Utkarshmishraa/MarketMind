@@ -491,8 +491,10 @@ def misattributed_stops(answer: str, evidence: Any) -> list[str]:
     for m in _STOP_WORD.finditer(answer):
         window = re.split(r"[;\n]|\.(?!\d)", answer[m.end(): m.end() + 40], maxsplit=1)[0]
         figs = [f for f in figures_in(window)
-                if not f.percent and not (f.decimals == 0 and abs(f.value) in TRIVIAL_INTEGERS)]
-        if figs and not _matches(figs[0], stops):
+                if not f.percent and not (f.decimals == 0 and abs(f.value) in TRIVIAL_INTEGERS
+                                          and not f.price_context)]
+        strict_small_price = figs and figs[0].decimals == 0 and abs(figs[0].value) in TRIVIAL_INTEGERS and figs[0].price_context
+        if figs and not _matches(figs[0], stops, strict=bool(strict_small_price)):
             bad.append(figs[0].raw)
     return list(dict.fromkeys(bad))
 
