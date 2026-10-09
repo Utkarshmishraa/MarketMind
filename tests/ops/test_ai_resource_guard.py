@@ -36,10 +36,49 @@ def test_ollama_dropin_has_one_model_one_slot_8k_and_the_cpu_guard():
 
 def test_aiad_units_get_the_same_cpu_guard():
     block = SUITE[SUITE.index('AI_CPU_GUARD="'):][:600]
-    assert "'CPUWeight=20' 'Nice=10'" in block and "for unit in aiad-api aiad-web; do" in block
+    assert "'CPUWeight=20' 'Nice=10'" in block and (
+        "for unit in aiad-api aiad-web aiad-knowledge-intake aiad-reference-daily; do" in block
+    )
     assert '"/etc/systemd/system/$unit.service.d/zz-resources.conf"' in block
     # written before the "start AIAD" step, which restarts both units anyway
     assert SUITE.index('AI_CPU_GUARD="') < SUITE.index('STEP="start AIAD"')
+
+
+def test_knowledge_intake_has_market_and_off_hours_timers():
+    market = (ROOT / "deploy/systemd/aiad-knowledge-intake.timer").read_text(encoding="utf-8")
+    off_hours = (ROOT / "deploy/systemd/aiad-knowledge-intake-offhours.timer").read_text(encoding="utf-8")
+    assert "OnCalendar=Mon..Fri *-*-* 08:45,47,49,51,53,55,57,59" in market
+    assert "OnCalendar=Mon..Fri *-*-* 09..14:01/2" in market
+    assert "OnCalendar=Mon..Fri *-*-* 15:01..45/2" in market
+    assert "OnCalendar=Mon..Fri *-*-* 00..07:00,30" in off_hours
+    assert "OnCalendar=Mon..Fri *-*-* 08:00,30" in off_hours
+    assert "OnCalendar=Mon..Fri *-*-* 16..23:00,30" in off_hours
+    assert "OnCalendar=Sat,Sun *-*-* *:00,30" in off_hours
+    assert "aiad-knowledge-intake-offhours.timer" in SUITE
+    assert "aiad-knowledge-intake-offhours.timer" in SUITE[SUITE.index('systemctl start marketmind-watchdog.timer'):]
+
+
+def test_recorder_and_aiad_timers_document_their_schedule_intent():
+    timers = [
+        ROOT / "mia/deploy/systemd/mia-recorder.timer",
+        ROOT / "deploy/systemd/aiad-reference-daily.timer",
+        ROOT / "deploy/systemd/aiad-warm.timer",
+    ]
+    for timer in timers:
+        assert "T-447:" in timer.read_text(encoding="utf-8")
+
+
+@pytest.mark.skipif(not shutil.which("systemd-analyze"), reason="needs systemd-analyze")
+def test_knowledge_intake_calendar_expressions_parse():
+    timers = ["aiad-knowledge-intake.timer", "aiad-knowledge-intake-offhours.timer"]
+    for timer_name in timers:
+        timer = ROOT / "deploy/systemd" / timer_name
+        for line in timer.read_text(encoding="utf-8").splitlines():
+            if line.startswith("OnCalendar="):
+                expression = line.split("=", 1)[1]
+                result = subprocess.run(["systemd-analyze", "calendar", expression],
+                                        capture_output=True, text=True, timeout=10)
+                assert result.returncode == 0, result.stderr
 
 
 def test_model_pulls_are_skipped_inside_the_freeze():

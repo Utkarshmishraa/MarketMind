@@ -142,7 +142,8 @@ for unit in aiad-api aiad-web aiad-knowledge-intake aiad-reference-daily aiad-wa
 render_root_timer "$SUITE_DIR/deploy/systemd/marketmind-watchdog.service" > /etc/systemd/system/marketmind-watchdog.service
 render_root_timer "$SUITE_DIR/deploy/systemd/marketmind-preopen-check.service" > /etc/systemd/system/marketmind-preopen-check.service   # R-095
 install -m 0644 "$SUITE_DIR/deploy/systemd/marketmind-watchdog.timer" "$SUITE_DIR/deploy/systemd/marketmind.target" \
-  "$SUITE_DIR/deploy/systemd/aiad-knowledge-intake.timer" "$SUITE_DIR/deploy/systemd/aiad-reference-daily.timer" \
+  "$SUITE_DIR/deploy/systemd/aiad-knowledge-intake.timer" "$SUITE_DIR/deploy/systemd/aiad-knowledge-intake-offhours.timer" \
+  "$SUITE_DIR/deploy/systemd/aiad-reference-daily.timer" \
   "$SUITE_DIR/deploy/systemd/aiad-warm.timer" "$SUITE_DIR/deploy/systemd/aiad-cool.timer" "$SUITE_DIR/deploy/systemd/marketmind-preopen-check.timer" /etc/systemd/system/
 install -d /etc/systemd/system/mia.target.d
 printf '[Unit]\nPartOf=marketmind.target\n' > /etc/systemd/system/mia.target.d/marketmind.conf
@@ -167,7 +168,7 @@ else printf 'T-594: retired Insight comparison units already absent
 # aiad-api / aiad-web are restarted by the "start AIAD" step below, so writing the drop-in is enough here.
 AI_CPU_GUARD="$(printf '%s\n' '# Written by MarketMind install-suite.sh: AI yields CPU to the trading services (CPUWeight 20, nice 10).' \
   '[Service]' 'CPUWeight=20' 'Nice=10')"
-for unit in aiad-api aiad-web; do
+for unit in aiad-api aiad-web aiad-knowledge-intake aiad-reference-daily; do
   install -d -m 0755 "/etc/systemd/system/$unit.service.d"
   printf '%s\n' "$AI_CPU_GUARD" > "/etc/systemd/system/$unit.service.d/zz-resources.conf"
 done
@@ -357,7 +358,7 @@ fi
 
 STEP="start AIAD"
 systemctl restart aiad-api aiad-web
-systemctl start marketmind-watchdog.timer aiad-knowledge-intake.timer aiad-reference-daily.timer aiad-warm.timer aiad-cool.timer marketmind-preopen-check.timer
+systemctl start marketmind-watchdog.timer aiad-knowledge-intake.timer aiad-knowledge-intake-offhours.timer aiad-reference-daily.timer aiad-warm.timer aiad-cool.timer marketmind-preopen-check.timer
 code=000
 for _ in $(seq 1 40); do
   token="$(cat "$DATA_HOME/AIAD/session_token" 2>/dev/null || true)"

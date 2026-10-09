@@ -3,6 +3,7 @@ Description=Start the MIA live-session recorder on weekdays at 08:50 IST
 PartOf=mia.target
 
 [Timer]
+# T-447: start the local recorder before the market opens; it does not start outside weekdays.
 OnCalendar=Mon..Fri 08:50 Asia/Kolkata
 Persistent=true
 

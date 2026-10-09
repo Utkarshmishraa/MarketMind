@@ -3,6 +3,7 @@ Description=AIAD local model ready for the market session, weekdays 08:55 IST
 PartOf=marketmind.target
 
 [Timer]
+# T-447: warm the local model shortly before the weekday market session begins.
 OnCalendar=Mon..Fri 08:55 Asia/Kolkata
 Persistent=true
 
