@@ -7,7 +7,7 @@ const development = fs.readFileSync(path.join(__dirname, '..', 'components', 'De
 
 describe('T-593 targeted 12 px font floor regressions', () => {
   it('keeps every Portfolio inline font size at or above 12 px (T-595 reworked the empty state)', () => {
-    expect(portfolio).not.toMatch(/fontSize:\s*(?:1[01]|[0-9])/);
+    expect(portfolio).not.toMatch(/fontSize:\s*(?:1[01]|[0-9])(?![0-9.])/);
     expect(portfolio).not.toMatch(/font-size:\s*(?:1[01]|[0-9])(?:\.\d+)?px/);
   });
 
