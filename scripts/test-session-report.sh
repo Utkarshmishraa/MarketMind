@@ -45,7 +45,7 @@ def schema(source: Path, marker: str) -> str:
 orch = S / "db" / "orchestrator.sqlite3"
 IdeaStore(orch, "LIVE").initialize()
 c = sqlite3.connect(orch)
-c.executescript(schema(MIA / "orchestrator" / "operations.py", "CREATE TABLE IF NOT EXISTS operational_events"))
+c.executescript(schema(MIA / "orchestrator" / "side_stores.py", "CREATE TABLE IF NOT EXISTS operational_events"))   # T-567 moved it; the orch db here is the pre-move bundle layout session_report still reads
 j = lambda v: json.dumps(v, sort_keys=True)
 def idea(i, family, kind, status, opened, expiry=None):
     payload = {"idea_id": i, "family": family, "contract": {"label": f"{i} CE", "expiry": expiry} if expiry else None}
