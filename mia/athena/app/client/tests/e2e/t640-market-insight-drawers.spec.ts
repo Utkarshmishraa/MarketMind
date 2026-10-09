@@ -41,11 +41,17 @@ for (const width of [1280, 1673]) {
     await page.goto('/market-insight?mi=v2');
     await expect(page.getByTestId('market-insight-screen')).toBeVisible({timeout: 30_000});
 
-    await page.locator('[aria-label="Questions"] [data-q="q3"]').click();
+    await page.locator('[aria-label="Questions"] [data-q="q2"]').focus();
+    await page.keyboard.press('ArrowRight');
+    await expect(page.locator('[aria-label="Questions"] [data-q="q3"]')).toHaveAttribute('aria-selected', 'true');
     const chain = page.locator('[data-drawer-launcher="chain"]');
-    await chain.getByRole('button').click();
+    await chain.getByRole('button').focus();
+    await page.keyboard.press('Enter');
     const chainDialog = page.locator('[data-drawer="chain"]');
     await expect(chainDialog).toBeVisible();
+    const closeChart = chainDialog.getByRole('button', {name: 'Close chart'});
+    await expect(closeChart).toBeFocused();
+    await expect(closeChart).toHaveCSS('outline-style', 'solid');
     await expect(chainDialog.getByText('Strike', {exact: true}).first()).toBeVisible();
     expect(await sideways(page, '[data-drawer="chain"]'), 'full option chain fits without an inner sideways scroller').toEqual([]);
     await expect(chainDialog).toHaveScreenshot(`chain-${width}.png`);
@@ -53,6 +59,8 @@ for (const width of [1280, 1673]) {
     expect(await sideways(page, '[data-drawer="chain"]'), 'selecting another chain metric still fits').toEqual([]);
     await chainDialog.getByRole('group', {name: 'Metric'}).getByRole('button', {name: 'Signals'}).click();
     await page.keyboard.press('Escape');
+    await expect(chainDialog).toBeHidden();
+    await expect(chain.getByRole('button')).toBeFocused();
 
     await page.locator('[aria-label="Questions"] [data-q="q4"]').click();
     await page.locator('[data-drawer-launcher="confluence"] button').click();

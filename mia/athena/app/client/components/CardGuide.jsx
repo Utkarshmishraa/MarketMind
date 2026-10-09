@@ -23,7 +23,9 @@ export default function CardGuide({pathname}){
     if(pathname==='/orchestrator')return;
     let timer;const original=new WeakMap();
     function collect(){
-      const nodes=[...document.querySelectorAll('.content-wrap article, .content-wrap section, .content-wrap [class*="card"], .content-wrap [class*="panel"], .content-wrap th, .content-wrap dt, .content-wrap label')];
+      // Form labels already name their controls. Mutating them after server render can race a streamed
+      // client boundary and produce a hydration warning, so keep card hints on data/readout elements only.
+      const nodes=[...document.querySelectorAll('.content-wrap article, .content-wrap section, .content-wrap [class*="card"], .content-wrap [class*="panel"], .content-wrap th, .content-wrap dt')];
       for(const node of nodes){
         if(node.closest('.workspace-modal') || node.querySelector('.metric-help') || node.closest('.metric-help') || node.querySelector('section,article'))continue;
         if(!original.has(node))original.set(node,node.getAttribute('title') || '');

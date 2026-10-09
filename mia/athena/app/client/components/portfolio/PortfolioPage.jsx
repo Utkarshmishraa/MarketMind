@@ -1148,7 +1148,7 @@ export default function PortfolioPage() {
           onClick={() => fileRef.current?.click()}
           style={{
             padding: '8px 16px', borderRadius: 8, border: 'none', cursor: 'pointer',
-            background: '#387ed1', color: '#fff', fontWeight: 700, fontSize: 12,
+            background: '#245f9e', color: '#fff', fontWeight: 700, fontSize: 12,
           }}
         >
           ↑ Upload CSV / Excel

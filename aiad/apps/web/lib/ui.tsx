@@ -24,7 +24,7 @@ export function Bar({ used, total, label }: { used: number | null; total: number
           {gb(used)} / {gb(total)}
         </span>
       </div>
-      <div className="track" role="progressbar" aria-valuenow={Math.round(pct)} aria-valuemin={0} aria-valuemax={100}>
+      <div className="track" role="progressbar" aria-label={`${label} usage`} aria-valuenow={Math.round(pct)} aria-valuemin={0} aria-valuemax={100}>
         <div className={`fill ${tone}`} style={{ width: `${pct}%` }} />
       </div>
     </div>

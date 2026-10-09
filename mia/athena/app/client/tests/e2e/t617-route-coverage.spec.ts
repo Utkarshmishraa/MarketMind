@@ -1,5 +1,6 @@
 import {mkdir} from 'node:fs/promises';
 import path from 'node:path';
+import AxeBuilder from '@axe-core/playwright';
 import {test, expect, type Page, type TestInfo} from './support/test';
 
 const ATHENA_BASE = process.env.PLAYWRIGHT_BASE_URL || 'http://127.0.0.1:3000';
@@ -136,6 +137,12 @@ async function inspect(page: Page, name: string, pathname: string, width: number
   }
   expect(metrics.escapingHidden, `${name}: hidden absolute elements escape their scroll box: ${JSON.stringify(metrics.escapingHidden)}`).toEqual([]);
   expect(metrics.below, `${name}: visible text below 12px`).toEqual([]);
+  if (width === 1366) {
+    const accessibility = await new AxeBuilder({page}).withTags(['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa']).analyze();
+    const serious = accessibility.violations.filter(issue => issue.impact === 'serious' || issue.impact === 'critical');
+    expect(serious.map(issue => ({id: issue.id, impact: issue.impact, help: issue.help, nodes: issue.nodes.map(node => ({target: node.target, failure: node.failureSummary}))})),
+      `${name}: axe-core serious/critical accessibility violations`).toEqual([]);
+  }
   await info.attach(`${name.replace(/[^a-z0-9]+/gi, '-')}-${width}x${height}`, {
     body: await page.screenshot(), contentType: 'image/png',
   });

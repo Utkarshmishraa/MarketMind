@@ -205,7 +205,7 @@ export default function Storage() {
                   </span>
                   <span>{fs.available ? `${size(fs.free)} free of ${size(fs.total)} (${fs.free_percent}%)` : fs.detail}</span>
                 </div>
-                <div className="track" role="progressbar" aria-valuenow={Math.round(usedPct)} aria-valuemin={0} aria-valuemax={100}>
+                <div className="track" role="progressbar" aria-label={`${fs.path} used space`} aria-valuenow={Math.round(usedPct)} aria-valuemin={0} aria-valuemax={100}>
                   <div className={`fill ${fs.warn ? "bad" : usedPct > 75 ? "warn" : "ok"}`} style={{ width: `${usedPct}%` }} />
                 </div>
                 {fs.virtual_disk && (
