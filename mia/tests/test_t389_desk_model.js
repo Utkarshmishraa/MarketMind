@@ -336,7 +336,7 @@ test('8 Oct (live, NRML leg NIFTY26O1322200CE carried after the close): product,
   assert.match(row.sub, /LTP 160\.05 · market closed$/); assert.doesNotMatch(row.sub, /STALE/);
   const steps = M.caseSteps(row, s, {now});
   const risk = steps.find(x => x.id === 'risk').notes.join('\n');
-  assert.match(risk, /Entry size: 1 lot = 1\.63 R, above your 1R; lots that fit 0/);
+  assert.match(risk, /Entry size: 1 lot = 1\.63 R at the entry stop, before charges, above your 1R; lots that fit 0/);
   assert.doesNotMatch(risk, /not shown on an open trade/);
   assert.match(risk, /32 entries today \(from your fills\) · your advisory limit 5 \(over; advisory, nothing is blocked\)/);
   assert.match(risk, /entered 15:15, after the last entry time 14:45 \(advisory\)/);

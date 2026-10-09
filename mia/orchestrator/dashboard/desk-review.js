@@ -329,7 +329,7 @@
     const n = v => (num(v) ? String(v) : '—');
     function paint() {
       const d = a.data();
-      const src = {monitor: d.monitor, outcomes, closed, budget: d.budget, limits: d.limits || {}};
+      const src = {monitor: d.monitor, outcomes, closed, budget: d.budget, limits: d.limits || {}, riskDay: d.riskDay};
       const sm = a.M.dailySummary(src, policy, Date.now(), rankOf);
       const s2 = JSON.stringify(sm);
       if (s2 === sig) return;

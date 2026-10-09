@@ -87,7 +87,7 @@ Config version: ${lv.config_version}` : ''}`}>ⓘ</span> : null}
 
     <dl className={styles.riskRow} data-ok={sizing?.flag ? 'false' : undefined}
       title={`Sizing information from the Trade Tracker: ${sizing?.budgetLabel || '1R (Kite start-of-day cash x your risk_pct)'} against the risk at the rule stop. It is never a stop or an exit instruction.`}>
-      <div><dt>Risk at rule stop</dt><dd>{fmtRupees(sizing?.riskAtStop, { signed: false })}</dd></div>
+      <div title="T-513 (D-03): the Tracker's sizing.risk_at_stop: all lots from the average entry to the stop recorded at ENTRY, before charges; an entry-size check. The risk at the CURRENT stop, charges included, is the 'Risk at stop' line above (risk_now)."><dt>Entry-size risk (entry stop, gross)</dt><dd>{fmtRupees(sizing?.riskAtStop, { signed: false })}</dd></div>
       <div><dt>Risk per trade</dt><dd data-testid="one-r">{oneRLine(sizing)}</dd></div>
       <div><dt>Size</dt><dd>{sizing?.text || (sizing && isNum(sizing.lotsThatFit) ? 'within 1R' : DASH)}</dd></div>
       <div><dt>Reward:risk T1</dt><dd>{isNum(risk.reward_risk_t1) ? Number(risk.reward_risk_t1).toFixed(2) : DASH}</dd></div>

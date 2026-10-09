@@ -11,6 +11,7 @@ export const POLL_PATHS = Object.freeze({
   monitor: '/api/orchestrator/monitor',
   acks: '/api/orchestrator/alerts/acks',
   riskBudget: '/api/orchestrator/risk-budget',
+  riskDay: '/api/orchestrator/risk-day',
   premarketPlan: '/api/orchestrator/premarket-plan',
   sessionToday: '/session/today (Athena)',
   indices: '/api/market/indices',
@@ -79,6 +80,12 @@ export function useAcks(keys) {
 
 export function useRiskBudget() {
   const load = useCallback(() => getJson(`${orchestratorBaseUrl()}${POLL_PATHS.riskBudget}`), []);
+  return usePoll(load, 60_000);
+}
+
+/** T-513 (D-02): the daily budget used, the same GET /risk-day the desk and Personal trades read. */
+export function useRiskDay() {
+  const load = useCallback(() => getJson(`${orchestratorBaseUrl()}${POLL_PATHS.riskDay}`), []);
   return usePoll(load, 60_000);
 }
 

@@ -227,33 +227,36 @@ export function legsWithoutStop(monitor) {
 
 /**
  * Daily budget used (review must-fix 5) = realised net loss + loss if every stop fills, measured from entry, charges
- * included. The SERVER computes it (T-400.4 daily_budget.compute, exposed on /api/orchestrator/risk-budget as
- * `daily`); this only reads it. Any gap reads UNAVAILABLE with the reason.
+ * included. T-513 (re-review D-02): the SERVER computes it on GET /api/orchestrator/risk-day (T-400.4
+ * daily_budget.compute: `used`, `daily_budget`, `used_pct`, `one_r`), the same body and fields the desk (desk-model.js
+ * riskDayFacts) and Personal trades (personal-v2 budgetLine) read, so all three pages show the same rupees and percent.
+ * /risk-budget never carried a `daily` block; it only supplies the limit and 1R when /risk-day is unreadable.
+ * Any gap reads UNAVAILABLE with the reason.
  */
-export function dailyBudgetView(riskBudget, monitor, {riskError = '', monitorError = ''} = {}) {
+export function dailyBudgetView(riskBudget, monitor, {riskError = '', monitorError = '', riskDay = null, riskDayError = ''} = {}) {
   const rb = riskBudget && typeof riskBudget === 'object' ? riskBudget : null;
-  const daily = rb && rb.daily && typeof rb.daily === 'object' ? rb.daily : null;
-  // daily_budget_rupees (T-400 body) or daily_limit_rupees (the T-323 body still served by older Orchestrators)
-  const limit = isNum(daily?.daily_budget) ? n(daily.daily_budget) : isNum(rb?.daily_budget_rupees) ? n(rb.daily_budget_rupees)
+  const rd = riskDay && typeof riskDay === 'object' ? riskDay : null;
+  // daily_budget (risk-day), else daily_budget_rupees (T-400 /risk-budget) or daily_limit_rupees (older T-323 body)
+  const limit = isNum(rd?.daily_budget) ? n(rd.daily_budget) : isNum(rb?.daily_budget_rupees) ? n(rb.daily_budget_rupees)
     : isNum(rb?.daily_limit_rupees) ? n(rb.daily_limit_rupees) : null;
-  const oneR = isNum(daily?.one_r) ? n(daily.one_r) : isNum(rb?.one_r) ? n(rb.one_r) : null;
-  const limitText = limit !== null ? rupees(limit) : `${UNAVAILABLE}${rb?.unavailable?.daily_budget_rupees ? ` (${rb.unavailable.daily_budget_rupees})` : ''}`;
+  const oneR = isNum(rd?.one_r) ? n(rd.one_r) : isNum(rb?.one_r) ? n(rb.one_r) : null;
+  const why = rd?.unavailable?.daily_budget || rb?.unavailable?.daily_budget_rupees;
+  const limitText = limit !== null ? rupees(limit) : `${UNAVAILABLE}${why ? ` (${why})` : ''}`;
   const noStop = monitor ? legsWithoutStop(monitor) : [];
-  const base = {limit, oneR, limitText, confirmed: rb?.confirmed, advisory: 'ADVISORY (D-006): nothing is blocked'};
-  if (!rb) return {...base, used: null, main: UNAVAILABLE, reason: riskError || 'risk budget unreadable (/api/orchestrator/risk-budget)'};
+  const base = {limit, oneR, limitText, confirmed: rb?.confirmed, advisory: 'ADVISORY (D-006): nothing is blocked', pct: null,
+    source: 'GET /api/orchestrator/risk-day'};
+  if (!rd) return {...base, used: null, main: UNAVAILABLE, reason: riskDayError ? `risk-day ${riskDayError}` : riskError || 'daily budget unreadable (/api/orchestrator/risk-day)'};
   if (noStop.length) {
     return {...base, used: null, main: UNAVAILABLE, reason: `${noStop.join(', ')} ${noStop.length === 1 ? 'has' : 'have'} no stop, so the loss if every stop fills is not known`};
   }
   if (!monitor && monitorError) return {...base, used: null, main: UNAVAILABLE, reason: `your positions are unreadable (${monitorError})`};
-  if (!daily) {
-    return {...base, used: null, main: UNAVAILABLE, reason: 'daily budget used is not provided by /api/orchestrator/risk-budget yet (T-400.4)'};
+  if (!isNum(rd.used)) {
+    return {...base, used: null, main: UNAVAILABLE, reason: rd.unavailable?.used || 'the server could not compute it'};
   }
-  if (!isNum(daily.used)) {
-    return {...base, used: null, main: UNAVAILABLE, reason: daily.unavailable?.used || 'the server could not compute it'};
-  }
-  const used = n(daily.used);
+  const used = n(rd.used);
+  const pct = isNum(rd.used_pct) ? n(rd.used_pct) : null;
   const r = oneR && oneR > 0 ? used / oneR : null;
-  return {...base, used, main: `${rupees(used)} of ${limitText}`,
+  return {...base, used, pct, main: `${pct !== null ? `${pct.toFixed(1)} % · ` : ''}${rupees(used)} of ${limitText}`,
     sub: `${r !== null ? `${r.toFixed(2)} account R · ` : ''}realised net loss + loss if every stop fills, from entry, charges included`,
     reason: ''};
 }

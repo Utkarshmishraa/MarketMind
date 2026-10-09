@@ -212,19 +212,37 @@ describe('data age (must-fix 6)', () => {
 });
 
 describe('UNAVAILABLE paths', () => {
-  it('daily budget: unreadable, not yet provided, a leg without a stop, then the server figure', () => {
+  it('daily budget: unreadable, a leg without a stop, then the server figure from GET /risk-day', () => {
     expect(dailyBudgetView(null, monitor, { riskError: 'HTTP 503' })).toMatchObject({ main: 'UNAVAILABLE', reason: 'HTTP 503' });
     const rb = { one_r: 6000, daily_budget_rupees: 18000, confirmed: true };
-    expect(dailyBudgetView(rb, monitor).reason).toBe('daily budget used is not provided by /api/orchestrator/risk-budget yet (T-400.4)');
+    // /risk-budget alone never carries the used figure: UNAVAILABLE names the endpoint that does
+    expect(dailyBudgetView(rb, monitor).reason).toBe('daily budget unreadable (/api/orchestrator/risk-day)');
+    expect(dailyBudgetView(rb, monitor, { riskDayError: 'timed out' }).reason).toBe('risk-day timed out');
+    const rd = { used: 1794, daily_budget: 18000, one_r: 6000, used_pct: 10.0, unavailable: {} };
     const noStop = { ...monitor, active: [...monitor.active, { display_name: 'RELIANCE OCT 1420 CE', stop: null, current_stop: null, closing: false }] };
-    const v = dailyBudgetView({ ...rb, daily: { used: 1794, daily_budget: 18000, one_r: 6000 } }, noStop);
+    const v = dailyBudgetView(rb, noStop, { riskDay: rd });
     expect(v.main).toBe('UNAVAILABLE');
     expect(v.reason).toBe('RELIANCE OCT 1420 CE has no stop, so the loss if every stop fills is not known');
-    expect(dailyBudgetView({ ...rb, daily: { used: null, unavailable: { used: 'charges unknown on X' } } }, monitor).reason).toBe('charges unknown on X');
-    const ok = dailyBudgetView({ ...rb, daily: { used: 1794, daily_budget: 18000, one_r: 6000 } }, monitor);
-    expect(ok.main).toBe('₹1,794.00 of ₹18,000.00');
+    expect(dailyBudgetView(rb, monitor, { riskDay: { used: null, unavailable: { used: 'charges unknown on X' } } }).reason).toBe('charges unknown on X');
+    const ok = dailyBudgetView(rb, monitor, { riskDay: rd });
+    expect(ok.main).toBe('10.0 % · ₹1,794.00 of ₹18,000.00');
     expect(ok.sub).toContain('0.30 account R');
     expect(JSON.stringify([v, ok])).not.toMatch(/UNKNOWN|acct/);
+  });
+  it('T-513 (D-02): the live 9 Oct figures: /risk-budget without `daily` + /risk-day 175.3 % show what the desk shows', () => {
+    // live 09:24 IST bodies (trimmed): /risk-budget has no `daily` key; /risk-day computes used / budget / used_pct
+    const rb = { one_r: 1628.69, daily_budget_rupees: 4886.07, daily_limit_r: 3.0, confirmed: true, unavailable: {} };
+    const rd = { daily_limit_r: 3.0, one_r: 1628.69, daily_budget: 4886.07, realised_net: 0.0, open_risk: 8563.48, used: 8563.48,
+      remaining: -3677.41, used_pct: 175.3, unavailable: {},
+      legs: [{ name: 'NIFTY 13th w OCT 22200 CE', pnl_at_stop: -8563.48, current_stop: 214.3 }] };
+    const live = { ...monitor, active: [{ display_name: 'NIFTY 13th w OCT 22200 CE', stop: 119, current_stop: 214.3, closing: false }] };
+    const v = dailyBudgetView(rb, live, { riskDay: rd });
+    expect(v.main).toBe('175.3 % · ₹8,563.48 of ₹4,886.07');
+    expect(v.pct).toBe(175.3);
+    expect(v.used).toBe(8563.48);
+    expect(v.sub).toContain('5.26 account R');
+    expect(v.source).toBe('GET /api/orchestrator/risk-day');
+    expect(POLL_PATHS.riskDay).toBe('/api/orchestrator/risk-day');   // the page polls the same endpoint as the desk
   });
   it('your day, readiness, breadth and events read UNAVAILABLE when their source is missing', () => {
     expect(yourDayView(null, 'timed out')).toEqual({ main: 'UNAVAILABLE', sub: 'timed out' });

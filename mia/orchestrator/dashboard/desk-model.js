@@ -686,6 +686,16 @@
     if (prod === 'NRML' || prod === 'CNC') return `${prod}${carried ? ' · carried overnight' : ' · carries overnight'}`;
     return null;
   }
+  // T-513 (re-review D-02/D-03): THE risk at the stop of an open leg, one field on every page = the Tracker's
+  // risk_now.risk_at_stop (current open quantity x average entry to the CURRENT stop, entry + exit charges and exit
+  // slippage). GET /risk-day serves the same figure per leg as -pnl_at_stop (daily_budget.compute, clipped at 0), which
+  // is what /monitor rows (no risk_now) are matched to. Not this: risk.rupees_to_stop (first fill, entry stop, not
+  // refreshed on adds) and sizing.risk_at_stop / one_lot_risk (entry stop, gross: an entry-size check).
+  function riskAtStopNow(r, riskDay) {
+    if (num(r?.risk_now?.risk_at_stop)) return Math.max(0, r.risk_now.risk_at_stop);
+    const leg = ((riskDay || {}).legs || []).find(l => l && r && (l.name === r.name || l.name === r.tradingsymbol || l.name === r.display_name)) || null;
+    return leg && num(leg.pnl_at_stop) ? Math.max(0, -leg.pnl_at_stop) : null;
+  }
   // The Tracker's sizing record of a held leg (personal_trades.sizing_for): one lot vs 1R and the lots that fit
   function heldSizing(r, budget) {
     const z = r?.sizing;
@@ -693,7 +703,7 @@
     const oneR = num(z.budget) ? z.budget : num(budget?.one_r) ? budget.one_r : null;
     const lotR = num(z.one_lot_risk) && oneR ? z.one_lot_risk / oneR : null;
     if (!num(z.lots_that_fit) && !num(lotR)) return z.reason ? `Entry size: UNAVAILABLE (${z.reason}).` : '';
-    const bits = [num(lotR) ? `1 lot = ${lotR.toFixed(2)} R${lotR > 1 ? ', above your 1R' : ''}` : null, num(z.lots_that_fit) ? `lots that fit ${z.lots_that_fit}` : null,
+    const bits = [num(lotR) ? `1 lot = ${lotR.toFixed(2)} R at the entry stop, before charges${lotR > 1 ? ', above your 1R' : ''}` : null, num(z.lots_that_fit) ? `lots that fit ${z.lots_that_fit}` : null,
       z.flag === 'OVER_BUDGET' ? 'you hold more than fit' : null].filter(Boolean);
     return `Entry size: ${bits.join('; ')} (information only, D-006).`;
   }
@@ -1343,12 +1353,15 @@
     const open = (Array.isArray(m.active) ? m.active : []).filter(r => r && !r.closing);
     const todays = [...legs.filter(firstFill), ...open.filter(firstFill)];
     const late = lastEntry ? todays.filter(l => hhmm(l.opened_at) > lastEntry) : null;
+    // T-513 (D-03): a closed leg has no risk_now; its only stored figure is the first fill's risk at the entry stop
+    // (risk.rupees_to_stop, not refreshed on adds), named as such. An open leg uses THE risk at the current stop.
     const closedRisk = legs.filter(firstFill).map(l => num(l.risk?.rupees_to_stop) ? l.risk.rupees_to_stop : null);
-    const above = oneR === null ? null : closedRisk.filter(v => v !== null && v > oneR).length + open.filter(r => r.sizing && /^(SKIP_SIZE|OVER_BUDGET)$/.test(String(r.sizing.flag || ''))).length;
+    const openRisk = open.map(r => riskAtStopNow(r, s.riskDay));
+    const above = oneR === null ? null : closedRisk.filter(v => v !== null && v > oneR).length + openRisk.filter(v => v !== null && v > oneR).length;
     const limit = num(day?.entries_limit) ? day.entries_limit : null, entries = num(day?.entries_today) ? day.entries_today : null;
     out.rules = {
       late: late === null ? {n: null, text: 'Late entries UNKNOWN: the last entry time is not in GET /ideas/config'} : {n: late.length, text: `${late.length} entr${late.length === 1 ? 'y' : 'ies'} after the last entry time ${lastEntry}`, names: late.map(l => l.display_name || l.name || l.tradingsymbol)},
-      above1R: above === null ? {n: null, text: 'Above 1R UNKNOWN: 1R is not known (GET /risk-budget)'} : {n: above, text: `${above} leg${above === 1 ? '' : 's'} with the risk at the stop above 1R (${money(oneR)})${closedRisk.some(v => v === null) ? `; ${closedRisk.filter(v => v === null).length} closed leg(s) without a recorded risk` : ''}`},
+      above1R: above === null ? {n: null, text: 'Above 1R UNKNOWN: 1R is not known (GET /risk-budget)'} : {n: above, text: `${above} leg${above === 1 ? '' : 's'} above 1R (${money(oneR)}): closed legs by the first fill's risk at the entry stop, open legs by the risk at the current stop incl. charges (GET /risk-day)${closedRisk.some(v => v === null) ? `; ${closedRisk.filter(v => v === null).length} closed leg(s) without a recorded risk` : ''}${openRisk.some(v => v === null) ? `; ${openRisk.filter(v => v === null).length} open leg(s) with the risk at the stop UNKNOWN` : ''}`},
       overLimit: limit === null || entries === null ? {n: null, text: 'Trades over the advisory limit: no advisory trades-per-day limit in the day block'} : {n: Math.max(0, entries - limit), text: `${Math.max(0, entries - limit)} entr${Math.max(0, entries - limit) === 1 ? 'y' : 'ies'} over the advisory limit of ${limit} per day (${entries} entries)`},
       note: 'ADVISORY personal rules (D-006): information only, nothing was blocked.'};
     return out;
@@ -1463,7 +1476,7 @@
 
   const api = Object.freeze({SETTINGS, LANES, FILTERS, groupAlerts, tierOfAlert, levelFacts, levelText, sizingFacts, premiumFacts, liquidityFacts,
     levelsOfItem, displayName, phaseOf, expiryFacts, buildDesk, defaultSelection, neighbour, stripFacts, dayStripFacts, disciplineFacts, caseSteps, whyLine, istClock,
-    capFold, floodGroups, closedReview, productTag, heldSizing, legEvents, rulesFromItems, riskDayFacts, cardFactLines, GLOSSARY, STEP_LEARN, decisionNote, horizonOf, infoAlertLine, silencedLine, keptForReview, composeTitle, adoptAlertControls,
+    capFold, floodGroups, closedReview, productTag, heldSizing, riskAtStopNow, legEvents, rulesFromItems, riskDayFacts, cardFactLines, GLOSSARY, STEP_LEARN, decisionNote, horizonOf, infoAlertLine, silencedLine, keptForReview, composeTitle, adoptAlertControls,
     carryFacts, tradingDaysBetween, nextTradingDay, dailySummary, summaryGate, countingBasis, GAP_TEXT, PAPER_LABEL,
     niftyContextCard, NIFTY_CONTEXT_WHY, CONTEXT_DECISION_TEXT, ageText});
   if (typeof module !== 'undefined' && module.exports) module.exports = api;

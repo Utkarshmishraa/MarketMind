@@ -12,7 +12,7 @@ import {
 } from './model';
 import {hmText, phaseAt, phaseLabel, phaseTone} from './schedule';
 import {readLearn, TOUR, WHY, writeLearn} from './teaching';
-import {useAcks, useMonitor, useNow, usePremarketPlan, useRiskBudget, useSessionToday} from './useDashV2';
+import {useAcks, useMonitor, useNow, usePremarketPlan, useRiskBudget, useRiskDay, useSessionToday} from './useDashV2';
 import {
   DeskCard, GlossaryPanel, HeatBand, IndicesCard, KpiLine, MoversCard, PreOpenCard, SectorsCard, TopBar, TourBar,
 } from './parts';
@@ -26,7 +26,7 @@ const readPref = (key, fallback) => { try { return window.localStorage.getItem(k
 const writePref = (key, value) => { try { window.localStorage.setItem(key, value); } catch { /* preference only */ } };
 
 /** Pure: everything the page shows, from the raw endpoint bodies, the config and the clock. */
-export function buildView({config, now, insight, universe, catalogue, monitor, acks, risk, plan, today, ui}) {
+export function buildView({config, now, insight, universe, catalogue, monitor, acks, risk, riskDay, plan, today, ui}) {
   const phase = phaseAt(config, now);
   const staleSeconds = config?.staleSeconds ?? null;
   const indexRows = (insight?.data?.indices || []).map(r => ({...r, provider: PROVIDER[r.symbol] || null}));
@@ -64,7 +64,8 @@ export function buildView({config, now, insight, universe, catalogue, monitor, a
   const best = sectors[0], worst = sectors.length > 1 ? sectors[sectors.length - 1] : null;
   const desk = deskSummary(monitor?.data, acks?.data, now, {monitorError: monitor?.error, acksError: acks?.error});
   const yourDay = yourDayView(monitor?.data, monitor?.error);
-  const budget = dailyBudgetView(risk?.data, monitor?.data, {riskError: risk?.error, monitorError: monitor?.error});
+  const budget = dailyBudgetView(risk?.data, monitor?.data, {riskError: risk?.error, monitorError: monitor?.error,
+    riskDay: riskDay?.data, riskDayError: riskDay?.error});
   const readiness = readinessLine(today?.data, today?.error);
   const closeLabel = closeWording(phase);
 
@@ -164,6 +165,7 @@ export default function DashboardV2({config}) {
   const universe = useIndexUniverse(selected);
   const monitor = useMonitor();
   const risk = useRiskBudget();
+  const riskDay = useRiskDay();
   const today = useSessionToday();
   const phaseId = phaseAt(config, now).id;
   const plan = usePremarketPlan(PRE_PHASES.has(phaseId));
@@ -177,7 +179,7 @@ export default function DashboardV2({config}) {
     toggleLearn: () => setLearn(on => { writeLearn(!on); return !on; }), why: setWhy, tour: setTour, glossary: setGlossary, phoneTab: setPhoneTab,
     research: v => (v ? openResearch(v) : setResearch('')),
   };
-  const view = buildView({config, now, insight, universe, catalogue, monitor, acks, risk, plan, today, ui});
+  const view = buildView({config, now, insight, universe, catalogue, monitor, acks, risk, riskDay, plan, today, ui});
   return <DashboardView view={view} ui={ui} set={set} universe={universe} now={now} />;
 }
 
