@@ -1,4 +1,3 @@
-import { withLocalApiToken } from '@/lib/server-api-token.js';
 import { NextResponse } from 'next/server';
 
 function aiServiceUrl(pathAndQuery) {
@@ -9,12 +8,12 @@ function aiServiceUrl(pathAndQuery) {
 export async function POST(request) {
   try {
     const body = await request.json();
-    const response = await fetch(aiServiceUrl('/finance/salary-credit'), withLocalApiToken({
+    const response = await fetch(aiServiceUrl('/finance/salary-credit'), {
       method: 'POST',
       headers: { 'content-type': 'application/json' },
       body: JSON.stringify(body),
       cache: 'no-store',
-    }));
+    });
     const data = await response.json();
     return NextResponse.json(data, { status: response.status });
   } catch {

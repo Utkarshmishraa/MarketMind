@@ -10,10 +10,6 @@ OUT="/tmp/marketmind-diagnostics-$(date +%Y%m%d-%H%M%S).txt"
 redact() { sed -E 's/((api[_-]?key|access[_-]?token|secret|password|authorization|bearer|token)["'\'' :=]+)[^"'\'' ,}]+/\1<redacted>/Ig'; }
 section() { echo; echo "===== $* ====="; }
 run() { echo "\$ $*"; timeout 120 "$@" 2>&1 | redact | tail -n 80; }
-if [ -r /etc/mia/orchestrator.env ]; then
-  MARKETMIND_API_TOKEN="$(sed -n 's/^MARKETMIND_API_TOKEN=//p' /etc/mia/orchestrator.env | tail -1)"
-  export MARKETMIND_API_TOKEN
-fi
 
 {
   section "machine"

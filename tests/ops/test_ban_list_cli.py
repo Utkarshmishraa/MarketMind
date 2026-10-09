@@ -88,26 +88,6 @@ def test_load_posts_to_the_loopback_orchestrator_with_source_manual(tmp_path, mo
     assert "F&O BAN LIST: LOADED" in capsys.readouterr().out
 
 
-def test_mutating_cli_request_uses_the_local_api_token(monkeypatch):
-    captured = {}
-
-    class Response:
-        status = 200
-        def __enter__(self): return self
-        def __exit__(self, *_): return False
-        def read(self): return b'{"ok":true}'
-
-    def fake_urlopen(request, timeout):
-        captured["headers"] = {key.lower(): value for key, value in request.header_items()}
-        return Response()
-
-    monkeypatch.setenv("MARKETMIND_API_TOKEN", "fixture-api-token")
-    monkeypatch.setattr(bl.urllib.request, "urlopen", fake_urlopen)
-    bl.http_json(bl.URL, {"symbols": ["SAIL"]})
-
-    assert captured["headers"]["x-marketmind-api-token"] == "fixture-api-token"
-
-
 def test_load_invalid_never_posts(tmp_path, monkeypatch, capsys):
     monkeypatch.setattr(bl, "http_json", lambda *a, **k: pytest.fail("must not post"))
     f = tmp_path / "ban.txt"

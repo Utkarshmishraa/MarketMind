@@ -14,8 +14,6 @@ Group=@USER@
 UMask=0027
 WorkingDirectory=@APP_DIR@
 EnvironmentFile=-/etc/mia/orchestrator.env
-# T-367: a missing API token environment must fail closed on mutating routes.
-Environment=MARKETMIND_API_TOKEN_REQUIRED=1
 Environment=PYTHONPATH=@APP_DIR@
 # T-413: one Kite rate budget for all services (PrivateTmp gives each unit its own /tmp); /etc/tmpfiles.d/mia.conf.
 Environment=MIA_KITE_LIMITER_DIR=/run/mia/kite-limiter

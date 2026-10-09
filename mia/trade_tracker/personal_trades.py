@@ -690,10 +690,7 @@ class PersonalTracker(LivePriceMixin):
         if trail_state:
             request["trail_state"] = trail_state
         try:
-            token = os.getenv("MARKETMIND_API_TOKEN", "").strip()
-            headers = {"X-MarketMind-API-Token": token} if token else {}
-            response = await client.post(self.cfg.orchestrator_base + "/api/orchestrator/levels", json=request,
-                                         headers=headers)
+            response = await client.post(self.cfg.orchestrator_base + "/api/orchestrator/levels", json=request)
             response.raise_for_status()
             body = response.json()
         except (httpx.HTTPError, ValueError) as exc:
@@ -1517,10 +1514,8 @@ class PersonalTracker(LivePriceMixin):
                 # event (another 4xx, or a reply that is not "accepted") marks it delivered=2 (rejected, kept in the
                 # table) and moves on, so one bad event never blocks later alerts (same rule as T-222's outbox).
                 try:
-                    token = os.getenv("MARKETMIND_API_TOKEN", "").strip()
-                    headers = {"X-MarketMind-API-Token": token} if token else {}
                     response = await client.post(self.cfg.orchestrator_base + self.cfg.inbox_path,
-                                                 json=json.loads(row["payload"]), headers=headers)
+                                                 json=json.loads(row["payload"]))
                 except httpx.HTTPError:
                     break
                 if response.status_code >= 500 or response.status_code in (408, 429):

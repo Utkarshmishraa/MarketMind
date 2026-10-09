@@ -56,11 +56,9 @@ function aiGet(path, timeoutMs = 45000, headers = {}) {
 }
 
 function aiPost(path, timeoutMs = 45000, headers = {}) {
-  const requestHeaders = { ...headers };
-  if (process.env.MARKETMIND_API_TOKEN) requestHeaders['x-marketmind-api-token'] = process.env.MARKETMIND_API_TOKEN;
   return new Promise((resolve, reject) => {
     const req = http.request(
-      { hostname: '127.0.0.1', port: AI_PORT(), path, method: 'POST', headers: requestHeaders },
+      { hostname: '127.0.0.1', port: AI_PORT(), path, method: 'POST', headers },
       (res) => {
         const parts = [];
         res.on('data', (chunk) => parts.push(chunk));

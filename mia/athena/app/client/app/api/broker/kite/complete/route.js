@@ -8,13 +8,13 @@ export async function POST(request) {
   if (lan) return lan;
   try {
     const body = await request.json();
-    const res = await fetch(`${AI()}/broker/kite/complete`, withLocalApiToken({
+    const res = await fetch(`${AI()}/broker/kite/complete`, {
       method: 'POST',
       headers: { 'content-type': 'application/json' },
       body: JSON.stringify(body || {}),
       cache: 'no-store',
       signal: AbortSignal.timeout(20000),
-    }));
+    });
     const data = await res.json().catch(() => ({}));
     return NextResponse.json(data, { status: res.ok ? 200 : res.status });
   } catch (e) {
@@ -22,4 +22,3 @@ export async function POST(request) {
   }
 }
 
-import { withLocalApiToken } from '@/lib/server-api-token.js';

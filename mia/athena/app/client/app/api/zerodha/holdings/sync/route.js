@@ -9,7 +9,7 @@ export async function POST(req) {
   const backendUrl = accountId
     ? `${AI_BASE}/zerodha/holdings/sync?account_id=${encodeURIComponent(accountId)}`
     : `${AI_BASE}/zerodha/holdings/sync`;
-  const res = await fetch(backendUrl, withLocalApiToken({ method: 'POST' }));
+  const res = await fetch(backendUrl, { method: 'POST' });
   const data = await res.json();
   return Response.json(data, { status: res.status });
 }
@@ -23,4 +23,3 @@ export async function GET() {
     return Response.json({ exists: false, synced: 0, symbols: [], syncedAt: null });
   }
 }
-import { withLocalApiToken } from '@/lib/server-api-token.js';

@@ -13,19 +13,19 @@ export async function POST(request, { params }) {
     if (contentType.includes('multipart/form-data')) {
       // Forward multipart form directly
       const formData = await request.formData();
-      backendRes = await fetch(`${AI()}/zerodha/portfolio/${encodeURIComponent(id)}/import-csv`, withLocalApiToken({
+      backendRes = await fetch(`${AI()}/zerodha/portfolio/${encodeURIComponent(id)}/import-csv`, {
         method: 'POST',
         body: formData,
         signal: AbortSignal.timeout(20000),
-      }));
+      });
     } else {
       const body = await request.json();
-      backendRes = await fetch(`${AI()}/zerodha/portfolio/${encodeURIComponent(id)}/import-csv`, withLocalApiToken({
+      backendRes = await fetch(`${AI()}/zerodha/portfolio/${encodeURIComponent(id)}/import-csv`, {
         method: 'POST',
         headers: { 'content-type': 'application/json' },
         body: JSON.stringify(body),
         signal: AbortSignal.timeout(20000),
-      }));
+      });
     }
 
     const data = await backendRes.json().catch(() => ({}));
@@ -34,4 +34,3 @@ export async function POST(request, { params }) {
     return NextResponse.json({ detail: err?.message || 'Import failed' }, { status: 500 });
   }
 }
-import { withLocalApiToken } from '@/lib/server-api-token.js';

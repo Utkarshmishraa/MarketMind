@@ -14,8 +14,6 @@ Group=@USER@
 UMask=0027
 WorkingDirectory=@APP_DIR@/athena/app/ai
 EnvironmentFile=-/etc/mia/athena.env
-# T-367: a missing API token environment must fail closed on mutating routes.
-Environment=MARKETMIND_API_TOKEN_REQUIRED=1
 # T-413: @APP_DIR@ (last, so Athena's own packages win) makes the shared kite_limiter importable in every module.
 Environment=PYTHONPATH=@APP_DIR@/athena:@APP_DIR@/athena/app/ai:@APP_DIR@
 # T-413: one Kite rate budget for all services (PrivateTmp gives each unit its own /tmp); /etc/tmpfiles.d/mia.conf.

@@ -8,8 +8,6 @@ function refuse(status, detail) {
   return NextResponse.json({ detail }, { status, headers: { 'Cache-Control': 'no-store' } });
 }
 
-const MUTATING = new Set(['POST', 'PUT', 'PATCH', 'DELETE']);
-
 // T-214: cross-site guard for this app's own /api/* route handlers (see lib/cross-site.js).
 // T-231: requests from the home Wi-Fi arrive only through the LAN gateway (lib/web-access.mjs) and need a login;
 // direct requests on 127.0.0.1:3000 (this PC) keep the behaviour they had before.
@@ -22,21 +20,12 @@ export async function middleware(request) {
     secFetchSite: request.headers.get('sec-fetch-site'),
     host: request.headers.get('host'),
   }, allowedOrigins());
-  const needsApiToken = pathname.startsWith('/api/') && MUTATING.has(request.method.toUpperCase());
-  const origin = (request.headers.get('origin') || '').trim();
-  if (needsApiToken && crossSite) return refuse(403, `Refused: ${crossSite}`);
-  if (needsApiToken && !origin) return refuse(403, 'Refused: a browser origin is required for API writes');
-  const apiToken = process.env.MARKETMIND_API_TOKEN || '';
-  if (needsApiToken && !apiToken) return refuse(503, 'Local API token is not configured');
 
   if (!isGatewayRequest(request.headers)) {
     const hostProblem = hostRefusal(request.headers.get('host'), { remote: false, config });   // opt-in (MIA_HOST_GUARD)
     if (hostProblem) return refuse(403, `Refused: ${hostProblem}`);
     if (pathname.startsWith('/api/') && crossSite) return refuse(403, `Refused: ${crossSite}`);
-    if (!needsApiToken) return NextResponse.next();
-    const headers = new Headers(request.headers);
-    headers.set('x-marketmind-api-token', apiToken);
-    return NextResponse.next({ request: { headers } });
+    return NextResponse.next();
   }
 
   const decision = await gateRemoteRequest({ pathname, method: request.method, headers: request.headers }, config, crossSite);
@@ -54,13 +43,6 @@ export async function middleware(request) {
   if (isProxiedPath(pathname)) {
     const headers = new Headers(request.headers);
     if (headers.get('origin')) headers.set('origin', LOOPBACK_ORIGIN);
-    if (needsApiToken) headers.set('x-marketmind-api-token', apiToken);
-    headers.delete(GATEWAY_HEADER);
-    return NextResponse.next({ request: { headers } });
-  }
-  if (needsApiToken) {
-    const headers = new Headers(request.headers);
-    headers.set('x-marketmind-api-token', apiToken);
     headers.delete(GATEWAY_HEADER);
     return NextResponse.next({ request: { headers } });
   }

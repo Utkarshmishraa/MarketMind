@@ -23,15 +23,14 @@ import { allowedOrigins, crossSiteRefusal } from '../lib/cross-site.js';
 import { createLoginLimiter, hashPasscode, passcodeProblem, verifyPasscode } from '../lib/passcode.mjs';
 import { createGateway, upstreamHeaders } from '../scripts/lan-gateway.mjs';
 import { athenaStreamBaseUrl, orchestratorDashboardUrl } from '../lib/backend-transport.js';
-import { withLocalApiToken } from '../lib/server-api-token.js';
 import routes from '../lib/orchestrator-routes.cjs';
 
 const SECRET = 'a'.repeat(64);
 const LAN = '192.168.1.20';
-const ENV_KEYS = ['MIA_WEB_ACCESS', 'MIA_WEB_ALLOWED_HOSTS', 'MIA_WEB_SESSION_SECRET', 'MIA_WEB_SESSION_HOURS', 'MIA_HOST_GUARD', 'MIA_WEB_PHONE_WRITES', 'MARKETMIND_API_TOKEN'];
+const ENV_KEYS = ['MIA_WEB_ACCESS', 'MIA_WEB_ALLOWED_HOSTS', 'MIA_WEB_SESSION_SECRET', 'MIA_WEB_SESSION_HOURS', 'MIA_HOST_GUARD', 'MIA_WEB_PHONE_WRITES'];
 const saved = Object.fromEntries(ENV_KEYS.map(k => [k, process.env[k]]));
 function setAccess(on = true) {
-  Object.assign(process.env, { MIA_WEB_ACCESS: on ? 'on' : 'off', MIA_WEB_ALLOWED_HOSTS: LAN, MIA_WEB_SESSION_SECRET: SECRET, MIA_WEB_SESSION_HOURS: '12', MARKETMIND_API_TOKEN: 'fixture-server-token' });
+  Object.assign(process.env, { MIA_WEB_ACCESS: on ? 'on' : 'off', MIA_WEB_ALLOWED_HOSTS: LAN, MIA_WEB_SESSION_SECRET: SECRET, MIA_WEB_SESSION_HOURS: '12' });
 }
 afterEach(() => { for (const k of ENV_KEYS) { if (saved[k] === undefined) delete process.env[k]; else process.env[k] = saved[k]; } });
 
@@ -58,26 +57,11 @@ describe('middleware: this PC (loopback) keeps today\'s behaviour', () => {
     const res = await middleware(req('/api/broker/kite/disconnect', { method: 'POST', origin: 'http://evil.example' }));
     expect(res.status).toBe(403);
   });
-  it('refuses local API writes without a browser origin or server token', async () => {
-    setAccess();
-    expect((await middleware(req('/api/broker/accounts', { method: 'POST' }))).status).toBe(403);
-    delete process.env.MARKETMIND_API_TOKEN;
-    expect((await middleware(req('/api/broker/accounts', { method: 'POST', origin: 'http://127.0.0.1:3000' }))).status).toBe(503);
-  });
   it('does not accept the LAN origin while access is off', () => {
     setAccess(false);
     expect(allowedOrigins().has(`http://${LAN}:3000`)).toBe(false);
     setAccess(true);
     expect(allowedOrigins().has(`http://${LAN}:3000`)).toBe(true);
-  });
-});
-
-describe('local API token forwarding', () => {
-  it('adds the capability to server-side upstream requests without changing client-visible routes', () => {
-    process.env.MARKETMIND_API_TOKEN = 'fixture-server-token';
-    const init = withLocalApiToken({ method: 'POST', headers: { 'content-type': 'application/json' } });
-    expect(init.headers.get('x-marketmind-api-token')).toBe('fixture-server-token');
-    expect(init.headers.get('content-type')).toBe('application/json');
   });
 });
 

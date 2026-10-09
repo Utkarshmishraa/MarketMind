@@ -15,7 +15,6 @@ from __future__ import annotations
 
 import argparse
 import json
-import os
 import re
 import subprocess
 import sys
@@ -105,11 +104,7 @@ def build_payload(text: str, as_of: date | None, now: datetime, none_flag: bool 
 
 def http_json(url: str, body: dict | None = None, timeout: float = 15):
     data = json.dumps(body).encode() if body is not None else None
-    headers = {"Content-Type": "application/json"} if data else {}
-    token = os.getenv("MARKETMIND_API_TOKEN", "").strip()
-    if data and token:
-        headers["X-MarketMind-API-Token"] = token
-    req = urllib.request.Request(url, data=data, headers=headers)
+    req = urllib.request.Request(url, data=data, headers={"Content-Type": "application/json"} if data else {})
     with urllib.request.urlopen(req, timeout=timeout) as r:
         return r.status, json.loads(r.read() or b"null")
 

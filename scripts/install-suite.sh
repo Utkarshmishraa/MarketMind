@@ -307,11 +307,6 @@ STEP="AI machine settings"
 install -d -m 0755 /etc/aiad
 ENVA=/etc/aiad/aiad.env; touch "$ENVA"; chown root:root "$ENVA"; chmod 0600 "$ENVA"   # F-7 + D-11: not group-readable (operator is in group mia)
 setenv_a() { grep -q "^$1=" "$ENVA" && sed -i "s|^$1=.*|$1=$2|" "$ENVA" || echo "$1=$2" >> "$ENVA"; }
-# T-367: the local API capability is generated once, stored only in root-owned env files and never logged or returned.
-MARKETMIND_TOKEN="$(sed -n 's/^MARKETMIND_API_TOKEN=//p' "$ENVA" | tail -1)"
-[ -n "$MARKETMIND_TOKEN" ] || MARKETMIND_TOKEN="$(python3 -c 'import secrets; print(secrets.token_urlsafe(32))')"
-setenv_a MARKETMIND_API_TOKEN "$MARKETMIND_TOKEN"
-setenv_a MARKETMIND_API_TOKEN_REQUIRED 1
 # auto: AIAD picks the largest installed instruct Qwen that fits this GPU fully; a tag pins one. On a 10 GB+ GPU
 # the session model is pinned to qwen3.5:9b-q8_0 (user, 8 Oct) when the setting is unset or still "auto"; a tag
 # the user chose is kept. If it cannot run, the router falls back to another installed Qwen (qwen3.5:9b).
@@ -379,12 +374,6 @@ STEP="register MIA with AIAD"
 # MIA (Orchestrator signal analysis, Athena text features and knowledge) calls AIAD as service client
 # `mia`. The token goes straight into MIA's root-owned env files and is never printed. Re-run safe.
 ENVF=/etc/mia/orchestrator.env; ATHF=/etc/mia/athena.env
-setenv_file() { grep -q "^$1=" "$2" && sed -i "s|^$1=.*|$1=$3|" "$2" || echo "$1=$3" >> "$2"; }
-for api_env in "$ENVF" "$ATHF"; do
-  [ -f "$api_env" ] || continue
-  setenv_file MARKETMIND_API_TOKEN "$api_env" "$MARKETMIND_TOKEN"
-  setenv_file MARKETMIND_API_TOKEN_REQUIRED "$api_env" 1
-done
 AI=(sudo -u "$MIA_USER" env XDG_DATA_HOME="$DATA_HOME" "$AIAD_DIR/.venv/bin/ai-router")
 # 8 Oct 2026: a token present in the files but no longer known to AIAD (HTTP 401 since 05:08) silently disabled every
 # MIA -> AIAD call. Check it through Athena's own /ai/status (the token never leaves the env files) and re-issue it.
@@ -417,4 +406,3 @@ elif [ -f "$ENVF" ]; then
 else
   echo "  MIA not installed yet ($ENVF missing): run this installer again after MIA's bootstrap"  >&3
 fi
-unset MARKETMIND_TOKEN

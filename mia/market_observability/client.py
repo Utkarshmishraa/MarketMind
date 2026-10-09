@@ -101,11 +101,7 @@ class TelemetryClient:
                     self.sink(pending)
                 else:
                     body = json.dumps(pending, allow_nan=False).encode()
-                    headers = {'Content-Type': 'application/json'}
-                    token = os.getenv('MARKETMIND_API_TOKEN', '').strip()
-                    if token:
-                        headers['X-MarketMind-API-Token'] = token
-                    with urlopen(Request(self.url, body, headers), timeout=2) as response:
+                    with urlopen(Request(self.url, body, {'Content-Type': 'application/json'}), timeout=2) as response:
                         response.read(512)
                 pending, attempts = None, 0
                 if self.closed and self.queue.empty():

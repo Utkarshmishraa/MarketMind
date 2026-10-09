@@ -69,9 +69,7 @@ def create_app(repo: TradeRepository | None = None) -> FastAPI:
         """Lifecycle events go to the Orchestrator approval inbox, never straight to Telegram."""
         url = os.getenv("APPROVAL_INBOX_URL", "http://127.0.0.1:8001/api/orchestrator/inbox/events").strip()
         from trade_tracker.outbox import deliver_pending
-        token = os.getenv("MARKETMIND_API_TOKEN", "").strip()
-        headers = {"X-MarketMind-API-Token": token} if token else {}
-        async with httpx.AsyncClient(timeout=5, headers=headers) as client:
+        async with httpx.AsyncClient(timeout=5) as client:
             while True:
                 supervisor.beat("deliver_events")   # T-261 heartbeat
                 if url:
