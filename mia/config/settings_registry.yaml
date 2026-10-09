@@ -2619,7 +2619,7 @@ settings:
     state_file: orchestrator/data/batch_scheduler/state.json
     calendar_file: config/market_calendar.json
     market_close_ist: CM_NONCAS.close
-    recovery_sessions: 5
+    recovery_sessions: 20
     retry_delay_seconds: 60
     state_retention_days: 120
     live_window_start_ist: '09:15'
@@ -2886,11 +2886,11 @@ settings:
     kind: yaml
     file: mia/config/batches.yaml
     path: settings.recovery_sessions
-  default: 5
+  default: 20
   label: Batch catch-up sessions
   meaning: How many past sessions a run may catch up on.
   unit: sessions
-  range: 1-10
+  range: 1-20
   risk_class: OPERATIONS
   status: NOT_APPLICABLE
   enforcement: ENFORCED

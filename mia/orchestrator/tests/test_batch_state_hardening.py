@@ -64,3 +64,20 @@ def test_read_only_status_does_not_move_a_corrupt_state(tmp_path):
     runner(s, Exec(), at(date(2026, 10, 5))).status()
     assert (tmp_path / "state.json").read_text(encoding="utf-8") == "{broken"
     assert not list(tmp_path.glob("state.json.corrupt-*"))
+
+
+def test_batch_recovery_window_keeps_twenty_sessions():
+    assert load_settings().recovery_sessions == 20
+
+
+def test_every_planned_job_session_has_one_result_log(tmp_path):
+    settings = settings_for(tmp_path, [job("a", catch_up="each"), job("b", catch_up="each")],
+                            recovery_sessions=20)
+    events = []
+    code, outcomes, planned = runner(settings, Exec(), at(date(2026, 10, 5)), events=events).run()
+    result_logs = [(fields["job"], fields["session"]) for event, fields in events
+                   if event == "batch_job_result"]
+
+    assert code == 0
+    assert len(result_logs) == len(set(result_logs)) == len(planned)
+    assert set(result_logs) == {(outcome.job, outcome.session) for outcome in outcomes}

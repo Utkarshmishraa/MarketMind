@@ -69,7 +69,7 @@ class Settings:
     state_file: Path
     calendar_file: Path
     market_close: time | None = None        # fixed HH:MM override; None = schedule anchor DEFAULT_CLOSE_SPEC (T-360)
-    recovery_sessions: int = 5
+    recovery_sessions: int = 20
     retry_delay_seconds: float = 60
     state_retention_days: int = 120
     live_window_start: time = time(9, 15)   # R-095: Kite-heavy jobs are deferred inside [start, end) on trading days
@@ -141,7 +141,7 @@ def parse_config(raw: dict) -> Settings:
                     calendar_file=resolve(settings.get("calendar_file") or "config/market_calendar.json"),
                     market_close=market_close, market_close_spec=market_close_spec,
                     live_window_end=live_end, live_window_end_spec=live_end_spec,
-                    recovery_sessions=max(1, int(settings.get("recovery_sessions", 5))),
+                    recovery_sessions=max(1, int(settings.get("recovery_sessions", 20))),
                     retry_delay_seconds=float(settings.get("retry_delay_seconds", 60)),
                     state_retention_days=int(settings.get("state_retention_days", 120)),
                     live_window_start=_hhmm(settings.get("live_window_start_ist", "09:15"), "live_window_start_ist"),

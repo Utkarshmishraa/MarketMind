@@ -15,7 +15,7 @@ settings:
   # eras so far), so the job times in the comments below stay as they were; a future exchange change moves them.
   market_close_ist: "CM_NONCAS.close"
   # How many past trading sessions a run may catch up on.
-  recovery_sessions: 5
+  recovery_sessions: 20
   # Seconds between retries of a failed job inside one run.
   retry_delay_seconds: 60
   # State entries older than this many days are pruned.
