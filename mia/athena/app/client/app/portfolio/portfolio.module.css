@@ -86,8 +86,9 @@
 .oneScreenSection .toolbar { flex: 0 0 auto; flex-wrap: nowrap; overflow-x: auto; margin: 0 0 6px; gap: 6px; }
 .oneScreenSection .toolbar > button { white-space: nowrap; }
 .portfolioContent { flex: 1 1 0; min-height: 0; display: grid; grid-template-columns: minmax(0, 1fr); grid-template-rows: minmax(180px, .9fr) minmax(0, 1.1fr); gap: 8px; overflow: hidden; }
-.portfolioContent:has(.emptyLine) { grid-template-rows: minmax(0, 1fr) auto; }
+.portfolioContent:has(.emptyLine) { grid-template-rows: minmax(0, 1fr) minmax(0, 1fr); }
 .importedPanel { min-width: 0; min-height: 0; overflow: auto; scrollbar-width: thin; }
+.importedPanel:has(.emptyLine) { display: flex; align-items: center; justify-content: center; }
 .oneScreenSection .holdingsTable { min-width: 720px; }
 .portfolioFooterNote { display: none; }
 .emptyLine { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding: 10px 12px; border: 1px dashed var(--border-strong); border-radius: 8px; color: var(--muted); font-size: 13px; }
