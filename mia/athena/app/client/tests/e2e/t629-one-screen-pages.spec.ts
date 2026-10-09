@@ -6,8 +6,16 @@ async function mockReadOnlyBackends(page: import('@playwright/test').Page) {
   await page.route('**/*', async route => {
     const request = route.request(), url = new URL(request.url());
     if (!['GET', 'HEAD', 'OPTIONS'].includes(request.method())) return route.abort();
-    if (url.origin === app.origin && (['/session', '/settings', '/ux-designs', '/system', '/development'].includes(url.pathname) || url.pathname.startsWith('/_next/') || url.pathname === '/favicon.ico')) {
+    if (url.origin === app.origin && (['/session', '/settings', '/ux-designs', '/system', '/development', '/news'].includes(url.pathname) || url.pathname.startsWith('/_next/') || url.pathname === '/favicon.ico')) {
       return route.continue();
+    }
+    if (url.pathname.endsWith('/news')) {
+      const items = Array.from({length: 18}, (_, index) => ({id: `fixture-news-${index + 1}`, title: `Market update ${index + 1}: NIFTY and rate context`,
+        description: 'Fixture headline summary with context for the page fit check.', url: `https://example.invalid/news/${index + 1}`,
+        source: `Fixture wire ${index + 1}`, publisher: `Publisher ${index + 1}`, region: 'India', publishedAt: '2026-10-08T06:11:00Z',
+        tickers: index === 0 ? ['NIFTY'] : [], indiaImpact: index < 2 ? [{channel: 'rates', interpretation: 'Context only; not a trade call.'}] : []}));
+      return route.fulfill({status: 200, contentType: 'application/json', body: JSON.stringify({items, total: 18,
+        page: {nextOffset: 18, hasMore: false}, fetchedAt: '2026-10-08T06:11:00Z', ingestion: {sourceCount: 3, refreshing: false}})});
     }
     if (url.pathname.endsWith('/system/links')) {
       const groups = ['Trading services', 'Market data', 'AI services', 'Operations'];
@@ -129,6 +137,29 @@ test('T-629 Development keeps board counts visible and long columns collapsed at
   await todo.evaluate(element => { element.scrollTop = 0; });
   await expect(page).toHaveScreenshot('development-board-one-screen-1366x768.png', {fullPage: false});
   await info.attach('development-board-1366x768', {body: await page.screenshot(), contentType: 'image/png'});
+});
+
+test('T-629 News keeps filters and the newest fixture story on one screen at 1366x768 @visual', async ({page}, info) => {
+  await page.setViewportSize({width: 1366, height: 768});
+  await page.clock.setFixedTime(new Date('2026-10-08T11:41:58+05:30'));
+  await mockReadOnlyBackends(page);
+  await page.goto('/news');
+  const root = page.getByRole('heading', {name: 'Market news'}).locator('xpath=ancestor::main[1]');
+  await expect(root).toBeVisible();
+  await expect(root.getByLabel('Publication window')).toBeVisible();
+  await expect(root.getByRole('region', {name: 'News feed'})).toBeVisible();
+  await expect(root.getByRole('link', {name: 'Market update 1: NIFTY and rate context', exact: true})).toBeVisible();
+  const bounds = await page.evaluate(() => {
+    const heading = Array.from(document.querySelectorAll('h1')).find(item => item.textContent?.includes('Market news'));
+    const root = heading?.closest('main') as HTMLElement;
+    return {documentHeight: document.documentElement.scrollHeight, bottom: root.getBoundingClientRect().bottom,
+      scrollHeight: root.scrollHeight, clientHeight: root.clientHeight};
+  });
+  expect(bounds.documentHeight, 'News has no page-level scroll').toBeLessThanOrEqual(769);
+  expect(bounds.bottom, 'News root fits below the shell').toBeLessThanOrEqual(769);
+  expect(bounds.scrollHeight, 'News root does not contain a hidden second page').toBeLessThanOrEqual(bounds.clientHeight + 2);
+  await expect(page).toHaveScreenshot('market-news-one-screen-1366x768.png', {fullPage: false});
+  await info.attach('market-news-1366x768', {body: await page.screenshot(), contentType: 'image/png'});
 });
 
 for (const [width, height] of [[1366, 768], [1536, 730], [1673, 908]] as const) {
