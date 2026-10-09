@@ -24,14 +24,14 @@ history. MIA's **Development** page reads this file.
 **Board cleanup 9 Oct 2026:** DONE (user-accepted 8 Oct) and SUPERSEDED rows moved verbatim to `docs/board-archive/2026-10.md` under "9 Oct 2026 cleanup"; statuses re-checked against git; built rows marked IN REVIEW with their commits; Codex tickets T-425..T-430 added.
 
 <!-- status:start -->
-**Status at a glance** — generated 09 Oct 2026 07:46 IST (after `b161569`) by `python scripts/board_summary.py`; do not edit by hand.
+**Status at a glance** — generated 09 Oct 2026 07:47 IST (after `5a29d88`) by `python scripts/board_summary.py`; do not edit by hand.
 
 | Owner | IN PROGRESS | IN REVIEW | BLOCKED | TODO | DONE |
 |---|---|---|---|---|---|
-| Claude | 1 | 39 | 3 | 20 |  |
+| Claude | 1 | 39 | 3 | 21 |  |
 | Codex |  |  |  | 43 |  |
 | User |  |  |  | 4 |  |
-| **All (110)** | **1** | **39** | **3** | **67** | **0** |
+| **All (111)** | **1** | **39** | **3** | **68** | **0** |
 
 **In Progress:** T-509 (Claude)
 
@@ -162,6 +162,7 @@ Test command shorthands (copy exactly): **PYT** `wsl.exe -d Ubuntu-22.04 -- bash
 | T-507 | Live laptop outage 9 Oct 04:05-05:11: WSL powered off 41 s after Repair and stayed off (pages unreachable) because the Windows logon keep-alive task `MarketInteliAssist-WSL` is missing for the owner account (re-register as Utkarsh Mishra: Access is denied, the machine-wide name is probably still held by vasun's task). Interim: keep-alive started at 05:19 (WMI, survives until logoff/reboot). Fix: run `Move-MarketMind-Owner.cmd` as administrator after 15:45 (re-registers the task for the owner); Codex follow-up: Repair and Morning Check FAIL when the keep-alive task is missing for the owner, and Start-MarketMind registers it instead of the session-only fallback | User | Claude | TODO (9 Oct after 15:45) | `Get-ScheduledTask MarketInteliAssist-WSL` exists for the owner, and WSL stays up with every window closed (`wsl --list --running` after 5 min) |
 | T-508 | AIAD answers fail "validation failure" (user 9 Oct 07:26: market/answer_question and text-generate, qwen3.5:9b-q8_0 at 49 tok/s, both runs FAIL), so the desk AI assistant says unavailable on demo day. Find which validator rejects the answers (AIAD intelligence validation / advice guard / grounding checks) and fix the cause, not the check | Claude | Claude review agent | IN REVIEW (9 Oct: cause = the grounding check counted the year of a date written in words ("9 Oct 2026") as an invented figure (AIAD request 583: "not in it: 2026"); grounding.py skips numbers glued to a month name, years 2020-2039 only, so a 4-digit strike like "DEC 2400 CE" is still checked; AIAD 1300 passed; review must-fix applied) | Desk Ask / Explain return an answer on the live machine; the validator still refuses advice and invented figures; tests for the failing case |
 | T-509 | UI text too small on every page (user 9 Oct: "screen has ample space but the font seems condensed and too small, the user has to stare to read it", http://localhost:3000/personal-trades and all pages). Raise the base type scale of the Athena client and the desk (min 13-14 px body, tables 13 px, captions 12 px), keep layouts from breaking at 1366 and on the phone | Claude | Claude review agent | IN PROGRESS (9 Oct, user report; hotfix lane approved by the user) | Body text >= 14 px, table text >= 13 px, no text under 12 px on the v1/v2 pages and the desk; desk strip still one row at 1920, no horizontal scroll at 1366/390; screenshots before/after |
+| T-510 | Personal trades v2 trade file uses the screen (user 9 Oct 07:45 screenshot: "half of the page is empty, the user has to scroll and read; even the centre card is half filled"): at 1366-1920 the key cards fill the card width in one row, the sentence spans the card, the numbered steps sit in two columns beside/below instead of one long column, the right column (events, charges) fills its height; no horizontal scroll at 1366 and 390 | Claude | Claude review agent | TODO (9 Oct, after T-509 fonts land; hotfix lane approved by the user) | Screenshots 1366/1920 before/after: no empty right half, first screen shows the sentence, key cards and the first steps without scrolling; personal-trades-v2 tests and e2e green |
 
 ## User decisions pending (D-01..D-29; question, options, recommendation and consequence of not deciding are in docs/reviews/PRODUCT-REVIEW-2026-10.md section 6)
 
