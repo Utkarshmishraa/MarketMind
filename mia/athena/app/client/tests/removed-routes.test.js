@@ -8,6 +8,7 @@ describe('removed routes', () => {
   it('have no app folder and redirect to the Dashboard (not permanent, so the choice can be undone)', async () => {
     for (const r of ['fno', 'signals', 'analysis']) expect(fs.existsSync(path.join(__dirname, '..', 'app', r))).toBe(false);
     const redirects = await nextConfig.redirects();
-    expect(redirects).toEqual(['/fno', '/signals', '/analysis'].map(source => ({ source, destination: '/dashboard', permanent: false })));
+    // T-535 (T-529 A1): sub-paths of /fno (e.g. /fno/analytics) redirect too instead of Next's 404 page.
+    expect(redirects).toEqual(['/fno', '/fno/:path*', '/signals', '/analysis'].map(source => ({ source, destination: '/dashboard', permanent: false })));
   });
 });
