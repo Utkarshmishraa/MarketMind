@@ -24,14 +24,14 @@ history. MIA's **Development** page reads this file.
 **Board cleanup 9 Oct 2026:** DONE (user-accepted 8 Oct) and SUPERSEDED rows moved verbatim to `docs/board-archive/2026-10.md` under "9 Oct 2026 cleanup"; statuses re-checked against git; built rows marked IN REVIEW with their commits; Codex tickets T-425..T-430 added.
 
 <!-- status:start -->
-**Status at a glance** — generated 09 Oct 2026 13:29 IST (after `195fe4f`) by `python scripts/board_summary.py`; do not edit by hand.
+**Status at a glance** — generated 09 Oct 2026 13:53 IST (after `9d448d9`) by `python scripts/board_summary.py`; do not edit by hand.
 
 | Owner | IN PROGRESS | IN REVIEW | BLOCKED | TODO | DONE |
 |---|---|---|---|---|---|
-| Claude | 3 | 69 | 3 | 29 |  |
+| Claude | 3 | 69 | 3 | 30 |  |
 | Codex |  | 10 |  | 30 |  |
 | User |  |  |  | 3 |  |
-| **All (147)** | **3** | **79** | **3** | **62** | **0** |
+| **All (148)** | **3** | **79** | **3** | **63** | **0** |
 
 **In Progress:** T-509 (Claude), T-511 (Claude), T-541 (Claude)
 
@@ -199,6 +199,7 @@ Test command shorthands (copy exactly): **PYT** `wsl.exe -d Ubuntu-22.04 -- bash
 | T-545 | Underlying chart 500 in the desk card modal (user 9 Oct ~13:05: 'Underlying chart UNAVAILABLE: Service returned HTTP 500'): ideas/router.py idea_chart did idea['targets'][0] (IndexError when no targets) and drew an OPTION idea's premium entry/stop on the underlying price axis; chart_levels() helper: underlying chart of an option idea shows only underlying levels, missing levels left out | Claude | Claude review | IN REVIEW (9 Oct, HIGH: 4 tests fail on the old code; orchestrator idea/chart/router subset 261 passed) | Card modal underlying chart loads for an option idea with and without targets |
 | T-546 | BLOCKER desk layout (user 9 Oct ~13:10): 'the entire section of idea details are getting hidden below half the screen... watchlist and myTrades and To approve section should be kept on left and right and clicking on any of those should load the data in the center and middle of screen'. Three columns: LEFT = To approve + My trades (+ closed fold), CENTRE = the selected item's case file / idea details starting at the top (decision bar visible without scrolling), RIGHT = Watchlist cards (+ alerts); a click on any row or card loads the centre | Claude | Claude UX review agent | IN REVIEW (9 Oct, 195fe4f: LEFT lanes, CENTRE case file from the top (header + why + Approve/Reject on screen, steps scroll inside, AI assistant under them), RIGHT header row + banners + alert lines + watch cards in one column; card click/Enter/Space loads the centre, T-525 modal only from the card's Charts button; stacked below 1200 px. e2e desk-v2-ui (T-546 block at 1366/1673/1920, T-520 region assertions replaced), node --test mia/tests 227 pass, other desk UI suites pass; shots docs/designs/screens/2026-10-09-t546/) | e2e at 1366/1673/1920: case file top and Approve/Reject visible on load and after a click in every column; no page scroll needed for step 1-5 headers at 1673 |
 | T-547 | Dashboard v2 'Your day' and 'Needs you' show 'UNAVAILABLE · timed out' at 12 s on first load at 1366 (T-529 B2) while the same data loads later; find the slow call in useDashV2.js, raise or stage the timeout, show 'loading…' instead of UNAVAILABLE until the first answer or a real error | Codex | Claude review | TODO (9 Oct) | vitest: slow first answer renders 'loading…' then values; a real error still shows UNAVAILABLE with the reason |
+| T-548 | Open stock-option positions priced 16-20 s old (demo check 13:45: AUROPHARMA26OCT1700CE 20.1 s, OIL26OCT440PE 16.1 s, KOTAKBANK26OCT450CE 5.1 s, ANANDRATHI26OCT2040PE 20 s at 13:21) while index legs are live: check whether the signal-engine Kite stream subscribes newly opened stock-option positions or the Tracker falls back to REST polling; keep held positions on the live stream | Claude | Claude review | TODO (9 Oct, after 15:45 unless it worsens) | Every open position's price_source is the live stream with age < 5 s during the session |
 
 ## User decisions pending (D-01..D-29; question, options, recommendation and consequence of not deciding are in docs/reviews/PRODUCT-REVIEW-2026-10.md section 6)
 
