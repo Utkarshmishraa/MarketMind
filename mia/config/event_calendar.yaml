@@ -16,4 +16,18 @@
 #     symbols: [EXAMPLE]
 #     source: "company announcement"
 schema_version: 1
-events: []
+# T-483 (9 Oct 2026): RBI MPC meetings from RBI press release "Meeting Schedule of the Monetary Policy Committee for
+# 2026-2027" (23 Mar 2026, RBI Act s.45ZI), read 9 Oct 2026. The policy statement is released on the last meeting day
+# (as on 7 Oct 2026), so that day is the event; each entry names the full meeting. Union Budget 2027: not added - the
+# Government has not announced the date yet (no primary source); add it from the Ministry of Finance / PIB notice.
+events:
+  - date: "2026-12-04"
+    kind: RBI_POLICY
+    label: "RBI MPC policy decision (meeting 2-4 Dec 2026)"
+    symbols: []
+    source: "https://www.rbi.org.in/scripts/BS_PressReleaseDisplay.aspx?prid=62422 (read 9 Oct 2026)"
+  - date: "2027-02-05"
+    kind: RBI_POLICY
+    label: "RBI MPC policy decision (meeting 3-5 Feb 2027)"
+    symbols: []
+    source: "https://www.rbi.org.in/scripts/BS_PressReleaseDisplay.aspx?prid=62422 (read 9 Oct 2026)"

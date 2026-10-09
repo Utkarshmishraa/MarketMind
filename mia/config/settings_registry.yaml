@@ -4683,9 +4683,19 @@ settings:
     kind: yaml
     file: mia/config/event_calendar.yaml
     path: events
-  default: []
+  default:
+  - date: '2026-12-04'
+    kind: RBI_POLICY
+    label: RBI MPC policy decision (meeting 2-4 Dec 2026)
+    symbols: []
+    source: https://www.rbi.org.in/scripts/BS_PressReleaseDisplay.aspx?prid=62422 (read 9 Oct 2026)
+  - date: '2027-02-05'
+    kind: RBI_POLICY
+    label: RBI MPC policy decision (meeting 3-5 Feb 2027)
+    symbols: []
+    source: https://www.rbi.org.in/scripts/BS_PressReleaseDisplay.aspx?prid=62422 (read 9 Oct 2026)
   label: 'Event calendar (RBI policy, Budget, results)'
-  meaning: Dated events the option guide flags as EVENT_IN_WINDOW. Ships empty; add entries only from a primary source. Annotates, never blocks.
+  meaning: Dated events the option guide flags as EVENT_IN_WINDOW. Entries only from a primary source (T-483, 9 Oct 2026, RBI MPC 2026-27 schedule). Annotates, never blocks.
   unit: list
   range: date, kind, label, symbols, source per entry
   risk_class: DISPLAY
