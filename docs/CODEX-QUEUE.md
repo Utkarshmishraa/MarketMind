@@ -1,0 +1,37 @@
+# Codex queue — what to pick up next (kept current by Claude, the lead)
+
+Read this file first at the start of every Codex task, then the ticket row in `docs/BOARD.md`.
+Rules: `docs/CODEX-ONBOARDING.md` (ticket first, one ticket per commit, tests that fail on the old code, never
+`--no-verify`, never commit during the 08:15-15:45 freeze without the lead's go-ahead, never edit a file the queue marks
+as "held"). When a ticket is built: set its row IN REVIEW with the commit SHA and run `python scripts/board_summary.py`
+in the same commit, then take the next item here.
+
+## Status — updated 9 Oct 2026 08:35 IST
+- A combined release (develop 13801fe) is in the release gate now. **Do not commit or push until the lead posts
+  "RELEASE DONE" below**; until then work read-only (the T-511 re-review).
+- LAN / phone access is PARKED by the user: skip any LAN/phone/Tailscale work.
+- Held files (do not edit): `mia/orchestrator/config.py`, `mia/orchestrator/engine.py`, `mia/orchestrator/dashboard/dashboard.js`
+  and the `archive/` moves — that is the uncommitted T-370 dead-code work, committed after today's session.
+
+## Now (during the session, read-only)
+1. **T-511 re-review, areas A and B** — `docs/reviews/2026-10/rereview-2026-10-09/BRIEF.md`: live UI click-through
+   (`ui-live-codex.md`) and functional acceptance (`functional-codex.md`). Findings only, with evidence and severity.
+
+## Next (after "RELEASE DONE", small tickets, in this order)
+1. **T-473 leftover** — the ACTIONABLE docstring in `mia/orchestrator/aiad_validation.py` (docs-only change in that file).
+2. **T-459 leftover** — the desk sound note says why a chime did not play (flood mode / rate cap / merged):
+   `mia/orchestrator/dashboard/alerts-fx.js` + `desk-v2.js`, test `mia/tests/test_hidden_counts.js`.
+3. **T-450 leftover** — `news_history` pruning switch (`NEWS_HISTORY_DAYS`, default 0 = keep) in
+   `mia/athena/app/ai/src/services/market_feed.py`, and the 5 MB `market_events` download cap in `mia/market_events/sources.py`.
+4. **T-463 follow-up** — `mia/athena/app/ai/src/services/zerodha_service.py` coerces a missing `dayChangePct` to 0
+   (`float(x or 0)`, lines ~105/151/166/197/239): keep it None and render "—" (only after T-370 is committed; that file
+   has held edits today).
+5. **T-416 / T-468** — tokens v1.1 colours for Dashboard v2, Market insight v2 and the remaining v2 modules (colours
+   only; fonts were raised in T-509, do not change sizes).
+6. **T-462** — news labels (keyword rule, publisher + "via feed", feed counts) in `mia/athena/app/client/app/news/page.jsx`.
+
+## After 15:45 only (read-only evidence)
+- **T-429 / T-430 / T-485** — the daily read-only evidence checks listed in their rows.
+
+## RELEASE DONE
+(the lead writes the deployed SHA and time here)
