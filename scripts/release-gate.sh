@@ -1,12 +1,25 @@
 #!/usr/bin/env bash
-# Release gate: run every test suite against an exact commit before it is pushed to develop/main.
+# T-642: the release gate on bounded parallel workers. Same suites, same "[PASS] name — summary" / "[FAIL] name" /
+# "[SKIP] name — reason" lines, same final "RELEASE GATE PASSED/FAILED for <sha>" line and the same exit codes
+# (0 pass, 1 a suite failed, 2 unknown commit or archive failure) as the serial scripts/release-gate.sh.
 #
-#   wsl -d Ubuntu-22.04 -- bash /mnt/d/Projects/MarketMind/scripts/release-gate.sh [commit]   (default HEAD)
+#   wsl -d Ubuntu-22.04 -- bash /mnt/c/DONOTDELETE/MarketMind/scripts/release-gate-parallel.sh [commit]   (default HEAD)
 #
-# The commit is exported to a temporary directory (git archive), so uncommitted files in the shared checkout
-# (other agents, Codex) never make a run pass or fail. Exit 0 only when every suite passes; push only then:
-#   git push origin develop && git push origin develop:main
-# After the push, `marketmind update` builds the web clients, runs `marketmind verify` and rolls back on failure.
+# env: GATE_JOBS (worker capacity, default 4; a next build, the client e2e and the mutation floor take 2 each),
+#      GATE_KEEP=1 (keep the temp tree and per-suite logs), plus everything the serial gate reads (MIA_PY, AIAD_PY,
+#      CLIENT_NM, AIAD_WEB_NM, PLAYWRIGHT_MODULE, PLAYWRIGHT_BROWSERS_PATH, MUTATION_FLOOR_SKIP, GATE_ALLOW_NO_BROWSER).
+#
+# How it differs from the serial gate (and why the verdicts stay the same):
+#  * Two exports of the commit: src/ for the Python, node, ops, smoke and desk suites, web/ for vitest, both next builds,
+#    the AIAD typecheck and the client e2e. The serial gate ran the Python suites before node_modules or .next existed;
+#    tree-walking tests (test_t360, test_t400, ADR-8 imports) would otherwise walk a .next that a build is rewriting.
+#  * Logs, screenshots and per-job TMPDIRs live outside both exports, so no test sees another suite's files.
+#  * Wall-clock-sensitive test files (TIMING below: they assert "took < 1 s" and failed under parallel load, e.g.
+#    test_t413_kite_limiter_shared) are left out of their suite's parallel run with --ignore and run afterwards, one pytest
+#    process per file (they leak state into each other without the rest of the suite), in a
+#    serial low-contention phase; the suite's one verdict line covers both runs, so the set of tests is unchanged.
+#  * Order inside a dependency chain is kept: AIAD next build -> AIAD typecheck; both next builds -> client e2e.
+#  * Results print as suites finish; the failed-suite list in the final line keeps the serial gate's order.
 set -uo pipefail
 
 REPO="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
@@ -14,40 +27,123 @@ COMMIT="${1:-HEAD}"
 MIA_PY="${MIA_PY:-/opt/marketmind/mia/.venv/bin/python}"
 # The deployed AIAD venv has no pytest; the dev venv does (pip install -e "aiad[dev]").
 AIAD_PY="${AIAD_PY:-$( [ -x /var/tmp/aiad-test/bin/python ] && echo /var/tmp/aiad-test/bin/python || echo /opt/marketmind/aiad/.venv/bin/python)}"
-WORK="$(mktemp -d /tmp/release-gate.XXXXXX)"
-trap 'rm -rf "$WORK"' EXIT
+GATE_JOBS="${GATE_JOBS:-4}"
+ROOT="$(mktemp -d /tmp/release-gate.XXXXXX)"
+WORK="$ROOT/src"; WEB="$ROOT/web"; LOGS="$ROOT/logs"; RES="$ROOT/res"; TMPS="$ROOT/tmp"
+mkdir -p "$WORK" "$WEB" "$LOGS" "$RES" "$TMPS"
+
+kill_tree() { local p; for p in $(ps -o pid= --ppid "$1" 2>/dev/null); do kill_tree "$p"; kill -TERM "$p" 2>/dev/null; done; }
+cleanup() { kill_tree $$; if [ "${GATE_KEEP:-0}" = 1 ]; then echo "GATE_KEEP=1: logs kept in $LOGS"; else rm -rf "$ROOT"; fi; }
+trap cleanup EXIT
+trap 'echo "Release gate interrupted"; exit 130' INT TERM
 
 sha="$(git -c safe.directory='*' -C "$REPO" rev-parse --short "$COMMIT")" || { echo "Unknown commit $COMMIT"; exit 2; }
 git -c safe.directory='*' -C "$REPO" archive "$COMMIT" | tar -x -C "$WORK" || { echo "git archive failed"; exit 2; }
-echo "Release gate for $sha in $WORK"
+git -c safe.directory='*' -C "$REPO" archive "$COMMIT" | tar -x -C "$WEB" || { echo "git archive failed"; exit 2; }
+echo "Release gate for $sha in $ROOT (parallel, GATE_JOBS=$GATE_JOBS)"
+T_START=$(date +%s)
+shopt -s nullglob
 
-failed=()
-run() {   # name, directory, command...
+# Test files that assert on wall-clock time (repo-relative). Kept out of the parallel phase, run serially at the end.
+TIMING=(
+  mia/orchestrator/tests/test_t413_kite_limiter_shared.py
+  mia/orchestrator/tests/test_shutdown.py
+  mia/orchestrator/tests/test_t262_monitor_load.py
+  mia/orchestrator/tests/test_t374_reliability.py
+  mia/orchestrator/tests/test_t412_t262_followup.py
+  mia/orchestrator/tests/test_t530_loop_stall.py
+  mia/orchestrator/tests/test_t566_inbox_diet.py
+  mia/orchestrator/tests/test_ws_a_http.py
+  mia/trade_tracker/tests/test_live_ticks.py
+  mia/trade_tracker/tests/test_t261_health_ready.py
+  mia/signal_engine/tests/test_scanner.py
+  mia/insight_data/tests/test_option_quote.py
+  mia/athena/app/ai/tests/test_v14_session_today_cache.py
+)
+
+# ---------------------------------------------------------------- suite helpers (run inside a job's subshell)
+# FAILED_FILE is set per job; a failed suite name is appended there (the serial gate's `failed+=(name)`).
+fail() { echo "$1" >>"$FAILED_FILE"; }
+summary() { grep -E '[0-9]+ passed|Tests +[0-9]' "$1" | tail -1 | sed 's/\[[0-9;]*m//g'; }
+logname() { echo "$LOGS/${1////-}.log"; }
+verdict() {   # name, exit code, log
+  if [ "$2" = 0 ]; then echo "[PASS] $1 — $(summary "$3")"
+  elif [ "$2" = 5 ]; then echo "[SKIP] $1 — no tests collected"
+  else echo "[FAIL] $1"; tail -25 "$3"; fail "$1"; fi
+}
+run() {   # name, directory, command...   (identical to the serial gate's run)
   local name="$1" dir="$2"; shift 2
-  local log="$WORK/${name////-}.log"
+  local log; log="$(logname "$name")"
   (cd "$dir" && PYTHONDONTWRITEBYTECODE=1 "$@") >"$log" 2>&1
-  local code=$?
-  if [ "$code" = 0 ]; then
-    echo "[PASS] $name — $(grep -E '[0-9]+ passed|Tests +[0-9]' "$log" | tail -1 | sed 's/\[[0-9;]*m//g')"
-  elif [ "$code" = 5 ]; then
-    echo "[SKIP] $name — no tests collected"
+  verdict "$name" "$?" "$log"
+}
+run_part() {  # name, part (p1|p2), directory, command...   (exit code to $RES, verdict later)
+  local name="$1" part="$2" dir="$3"; shift 3
+  local log; log="$(logname "$name").$part"
+  (cd "$dir" && PYTHONDONTWRITEBYTECODE=1 "$@") >"$log" 2>&1
+  echo $? >"$log.code"
+}
+run_timing() {   # name, directory, nprefix, prefix..., nfiles, files..., args...: one pytest process per timing file
+  # (9 Oct: test_shutdown and test_t374 leak state into test_t566 when they share a process without the rest of the suite)
+  local name="$1" dir="$2" np="$3"; shift 3
+  local prefix=("${@:1:$np}"); shift "$np"
+  local nf="$1"; shift; local files=("${@:1:$nf}"); shift "$nf"
+  local log; log="$(logname "$name").p2"; local f c code=5 tot_p
+  : >"$log"
+  for f in "${files[@]}"; do
+    (cd "$dir" && PYTHONDONTWRITEBYTECODE=1 "${prefix[@]}" -m pytest "$f" "$@") >"$log.one" 2>&1; c=$?
+    cat "$log.one" >>"$log"
+    if [ "$c" != 0 ] && [ "$c" != 5 ]; then code="$c"; cp "$log.one" "$log.failed"
+    elif [ "$c" = 0 ] && [ "$code" = 5 ]; then code=0; fi
+  done
+  # one summary line for the phase, in pytest's words, so the verdict line reads like a single run
+  tot_p="$(grep -hoE '[0-9]+ passed' "$log" | awk '{s+=$1} END {print s+0}')"
+  echo "${#files[@]} files, $tot_p passed (one process per file)" >>"$log"
+  [ -f "$log.failed" ] && cat "$log.failed" >>"$log"
+  echo "$code" >"$log.code"
+}
+timing_files() {   # dir, target -> the TIMING files under dir/target that exist in this commit (relative to dir)
+  local base="" f
+  [ "$1" = "$WORK" ] || base="${1#$WORK/}/"
+  for f in "${TIMING[@]}"; do case "$f" in "$base$2/"*) [ -f "$WORK/$f" ] && echo "${f#"$base"}";; esac; done
+}
+split_verdict() {   # name: combine p1 (parallel, timing files ignored) and p2 (serial timing files) into one line
+  local name="$1" log; log="$(logname "$1")"
+  local c1 c2=5 s
+  c1="$(cat "$log.p1.code")"; [ -f "$log.p2.code" ] && c2="$(cat "$log.p2.code")"
+  cat "$log.p1" "$log.p2" >"$log" 2>/dev/null
+  if [ "$c1" != 0 ] && [ "$c1" != 5 ]; then echo "[FAIL] $name"; tail -25 "$log.p1"; fail "$name"
+  elif [ "$c2" != 0 ] && [ "$c2" != 5 ]; then echo "[FAIL] $name"; tail -25 "$log.p2"; fail "$name"
+  elif [ "$c1" = 5 ] && [ "$c2" = 5 ]; then echo "[SKIP] $name — no tests collected"
   else
-    echo "[FAIL] $name"; tail -25 "$log"; failed+=("$name")
+    s="$( [ "$c1" = 0 ] && summary "$log.p1")"
+    [ "$c2" = 0 ] && s="${s:+$s + }timing-sensitive phase: $(summary "$log.p2")"
+    echo "[PASS] $name — $s"
   fi
 }
 
-run "orchestrator+replay" "$WORK/mia" "$MIA_PY" -m pytest orchestrator/tests -q -p no:cacheprovider
-run "import boundaries (ADR-8)" "$WORK/mia" "$MIA_PY" -m pytest orchestrator/tests/test_t290_t289_hardening.py -q -p no:cacheprovider -k "imports"
-[ -d "$WORK/mia/insight_data/tests" ] && run "insight_data" "$WORK/mia" "$MIA_PY" -m pytest insight_data/tests -q -p no:cacheprovider
-for d in trade_tracker/tests market_observability/tests signal_engine/tests tests; do
-  [ -d "$WORK/mia/$d" ] && run "mia-$d" "$WORK/mia" "$MIA_PY" -m pytest "$d" -q -p no:cacheprovider
-done
-run "athena" "$WORK/mia/athena/app/ai" "$MIA_PY" -m pytest tests -q -p no:cacheprovider -k "not native_windows"
-# PYTHONPATH makes the exported source win over an editable install that points at the working tree.
-PYTHONPATH="$WORK/aiad/src" run "aiad" "$WORK/aiad" "$AIAD_PY" -m pytest tests -q -p no:cacheprovider
+# ---------------------------------------------------------------- job table
+# job id weight "deps" label command...   Jobs start in table order (no overtaking) when their deps are done and the
+# weight fits in GATE_JOBS. A job's stdout (its verdict lines) is printed when it finishes.
+ORDER=(); declare -A JW=() JD=() JC=() JL=() JS=() JT0=() JT1=() PIDJ=() SPLIT=() SPLITCMD=()
+job() {
+  local id="$1"; ORDER+=("$id"); JW[$id]="$2"; JD[$id]="$3"; JL[$id]="$4"; shift 4
+  JC[$id]="$(printf '%q ' "$@")"; JS[$id]=pending
+}
+pysuite() {   # id label dir target nprefix prefix... args...   (a pytest suite, split when it holds TIMING files)
+  local id="$1" label="$2" dir="$3" target="$4" np="$5"; shift 5
+  local prefix=("${@:1:$np}"); shift "$np"
+  local args=("$@") tf=() ign=() f
+  while IFS= read -r f; do [ -n "$f" ] && tf+=("$f") && ign+=("--ignore=$f"); done < <(timing_files "$dir" "$target")
+  if [ "${#tf[@]}" = 0 ]; then
+    job "$id" 1 "" "$label" run "$label" "$dir" "${prefix[@]}" -m pytest "$target" "${args[@]}"
+  else
+    job "$id" 1 "" "$label" run_part "$label" p1 "$dir" "${prefix[@]}" -m pytest "$target" "${args[@]}" "${ign[@]}"
+    SPLIT[$id]=1; SPLITCMD[$id]="$(printf '%q ' run_timing "$label" "$dir" "$np" "${prefix[@]}" "${#tf[@]}" "${tf[@]}" "${args[@]}")"
+  fi
+}
 
-# Web clients (T-209): unit tests of the MIA client and a type check of the AIAD web app on the exported code,
-# using the deployed (Linux) node_modules. Missing tooling is reported as SKIP, never as PASS.
+# --- web clients (T-209, T-618), in web/: vitest, both production builds, AIAD typecheck, client e2e + visual
 CLIENT_NM="${CLIENT_NM:-/opt/marketmind/mia/athena/app/client/node_modules}"
 AIAD_WEB_NM="${AIAD_WEB_NM:-/opt/marketmind/aiad/apps/web/node_modules}"
 link_modules() {   # per-entry links: tools write caches (node_modules/.vite) into the work copy, not the deploy
@@ -55,90 +151,175 @@ link_modules() {   # per-entry links: tools write caches (node_modules/.vite) in
   # @types/@types self-links that broke `next build`); -n never follows an existing link, and existing entries are skipped.
   mkdir -p "$2"; for entry in "$1"/* "$1"/.bin; do [ -e "$2/$(basename "$entry")" ] || [ -L "$2/$(basename "$entry")" ] || ln -sn "$entry" "$2/$(basename "$entry")"; done
 }
-if [ -x "$CLIENT_NM/.bin/vitest" ]; then
-  link_modules "$CLIENT_NM" "$WORK/mia/athena/app/client/node_modules"
-  run "mia-client vitest" "$WORK/mia/athena/app/client" timeout 600 ./node_modules/.bin/vitest run
-  if [ -x "$AIAD_WEB_NM/.bin/next" ]; then
-    link_modules "$AIAD_WEB_NM" "$WORK/aiad/apps/web/node_modules"
-    run "aiad-web production build" "$WORK/aiad/apps/web" env NEXT_TELEMETRY_DISABLED=1 timeout 600 ./node_modules/.bin/next build --webpack
-  else echo "[FAIL] aiad-web production build — no next at $AIAD_WEB_NM"; failed+=("aiad-web-build"); fi
-  # 8 Oct 2026: a route file exporting a helper passed vitest but failed `next build` at deploy. The production build
-  # (type and route-export checks) runs here so a deploy can never be the first place it fails.
-  # T-618: built with dead backend ports (port 9): the rewrites are fixed at build time and the client e2e below serves
-  # this build, so no request from it can reach a live service on this machine.
-  [ -x "$CLIENT_NM/.bin/next" ] && run "mia-client production build" "$WORK/mia/athena/app/client" env NEXT_PUBLIC_AIAD_URL=http://127.0.0.1:3110 NEXT_TELEMETRY_DISABLED=1 AI_PORT=9 ORCHESTRATOR_PORT=9 TRACKER_PORT=9 timeout 900 ./node_modules/.bin/next build
-  # T-618: the client Playwright specs (tests/e2e/*.spec.ts) and the visual baselines, on that build: `next start` on a
-  # free port, every backend call mocked, PLAYWRIGHT_BASE_URL set; prints "[PASS|FAIL|SKIP] client e2e" and
-  # "... visual regression". Uses the commit's own runner, like every other suite here.
-  if [ -f "$WORK/scripts/client-e2e.sh" ]; then
-    ce_out="$WORK/client-e2e.out"
-    CLIENT_E2E_LOGDIR="$WORK/client-e2e-logs" bash "$WORK/scripts/client-e2e.sh" "$WORK/mia/athena/app/client" >"$ce_out" 2>&1
+aiad_build_fail() { echo "[FAIL] aiad-web production build — no next at $AIAD_WEB_NM"; fail "aiad-web-build"; }
+client_e2e() {   # the serial gate's client e2e block, verbatim except the paths
+  if [ -f "$WEB/scripts/client-e2e.sh" ]; then
+    local ce_out="$LOGS/client-e2e.out" ce_rc
+    CLIENT_E2E_LOGDIR="$LOGS/client-e2e-logs" bash "$WEB/scripts/client-e2e.sh" "$WEB/mia/athena/app/client" >"$ce_out" 2>&1
     ce_rc=$?
     cat "$ce_out"
-    [ "$ce_rc" = 0 ] || failed+=("client-e2e-runner")
-    grep -q '^\[FAIL\] client e2e' "$ce_out" && failed+=("client-e2e")
-    grep -q '^\[FAIL\] visual regression' "$ce_out" && failed+=("visual-regression")
-    if [ "$ce_rc" = 1 ] && ! grep -q '^\[FAIL\]' "$ce_out"; then echo "[FAIL] client e2e — runner exited 1 without a result"; failed+=("client-e2e"); fi
-  else echo "[FAIL] client e2e — scripts/client-e2e.sh missing from this commit"; failed+=("client-e2e"); fi
-else echo "[SKIP] mia-client vitest — no node_modules at $CLIENT_NM"; echo "[SKIP] client e2e — no node_modules at $CLIENT_NM"; fi
-if [ -x "$AIAD_WEB_NM/.bin/tsc" ]; then
-  link_modules "$AIAD_WEB_NM" "$WORK/aiad/apps/web/node_modules"
-  run "aiad-web typecheck" "$WORK/aiad/apps/web" timeout 600 ./node_modules/.bin/tsc --noEmit
-else echo "[SKIP] aiad-web typecheck — no node_modules at $AIAD_WEB_NM"; fi
-
-js_bad=0
-shopt -s nullglob   # no dashboard files means nothing to check, not a false FAIL
-for f in "$WORK"/mia/orchestrator/dashboard/*.js; do node --check "$f" >/dev/null 2>&1 || { echo "[FAIL] node --check $(basename "$f")"; js_bad=1; }; done
-[ "$js_bad" = 0 ] && echo "[PASS] dashboard JS syntax" || failed+=("dashboard-js")
-
-# T-255 (FT-45): the dashboard behaviour test was never executed by the gate. Run it with node's own runner.
-if [ -f "$WORK/mia/tests/test_orchestrator_chart_ui.js" ]; then
-  run "orchestrator dashboard (node --test)" "$WORK/mia" node --test tests/test_orchestrator_chart_ui.js tests/test_coach.js tests/test_t341_alerts_fx.js tests/test_t389_desk_model.js tests/test_desk_poll.js tests/test_t386_copy.js tests/test_desk_review_closed_tracker.js tests/test_t409_nifty_context_card.js tests/test_t394_sound_owner.js
+    [ "$ce_rc" = 0 ] || fail "client-e2e-runner"
+    grep -q '^\[FAIL\] client e2e' "$ce_out" && fail "client-e2e"
+    grep -q '^\[FAIL\] visual regression' "$ce_out" && fail "visual-regression"
+    if [ "$ce_rc" = 1 ] && ! grep -q '^\[FAIL\]' "$ce_out"; then echo "[FAIL] client e2e — runner exited 1 without a result"; fail "client-e2e"; fi
+  else echo "[FAIL] client e2e — scripts/client-e2e.sh missing from this commit"; fail "client-e2e"; fi
+}
+WEB_C="$WEB/mia/athena/app/client"; WEB_A="$WEB/aiad/apps/web"
+web_deps=""
+if [ -x "$CLIENT_NM/.bin/vitest" ]; then
+  link_modules "$CLIENT_NM" "$WEB_C/node_modules"
+  if [ -x "$CLIENT_NM/.bin/next" ]; then
+    job clientbuild 2 "" "mia-client production build" run "mia-client production build" "$WEB_C" env NEXT_PUBLIC_AIAD_URL=http://127.0.0.1:3110 NEXT_TELEMETRY_DISABLED=1 AI_PORT=9 ORCHESTRATOR_PORT=9 TRACKER_PORT=9 timeout 900 ./node_modules/.bin/next build
+    web_deps="clientbuild"
+  fi
+  if [ -x "$AIAD_WEB_NM/.bin/next" ]; then
+    link_modules "$AIAD_WEB_NM" "$WEB_A/node_modules"
+    job aiadbuild 2 "" "aiad-web production build" run "aiad-web production build" "$WEB_A" env NEXT_TELEMETRY_DISABLED=1 timeout 600 ./node_modules/.bin/next build --webpack
+  else job aiadbuild 0 "" "aiad-web production build" aiad_build_fail; fi
+  web_deps="$web_deps aiadbuild"
 fi
-# T-255: freeze policy, machine role, morning go/no-go, watchdog helpers (no live service is touched).
-if [ -d "$WORK/tests/ops" ]; then
-  run "ops policy + go/no-go" "$WORK" "$MIA_PY" -m pytest tests/ops -q -p no:cacheprovider
-  run "watchdog helpers" "$WORK" bash tests/ops/test_watchdog_lib.sh
-fi
-# T-255: browser smoke on the archived commit: Orchestrator + Tracker on spare ports with temp databases and
-# SIMULATED fixtures (no Kite). Missing Chromium FAILS the gate unless GATE_ALLOW_NO_BROWSER=1 (never a silent skip).
-if [ -f "$WORK/tests/e2e/run-smoke.sh" ]; then
-  run "browser smoke (Orchestrator dashboard)" "$WORK" env MIA_PY="$MIA_PY" bash tests/e2e/run-smoke.sh "$WORK/mia"
-else
-  echo "[FAIL] browser smoke — tests/e2e/run-smoke.sh missing from this commit"; failed+=("browser-smoke")
-fi
+WEB_ON=0; [ -x "$CLIENT_NM/.bin/vitest" ] && WEB_ON=1
 
-# O-08: browser panel tests (tests/e2e/*-ui.cjs) on the archived commit. Each serves the real dashboard files plus a
-# SIMULATED fixture API on a spare port (no Kite, no servers). 300 s timeout (desk-v2-ui alone takes ~2 min since 9 Oct), ONE automatic retry per script (a retry
-# that rescues a script is reported as [RETRY-PASS]). Missing Playwright/Chromium is a [SKIP], as for vitest.
-PW_MOD="${PLAYWRIGHT_MODULE:-/opt/marketmind/mia/athena/app/client/node_modules/@playwright/test}"
-if [ -d "$PW_MOD" ] && ls "${PLAYWRIGHT_BROWSERS_PATH:-$HOME/.cache/ms-playwright}"/chromium* >/dev/null 2>&1; then
-  ui_bad=0; ui_n=0
-  for f in "$WORK"/tests/e2e/*-ui.cjs; do
-    n="$(basename "$f" .cjs)"; ui_n=$((ui_n+1)); ulog="$WORK/e2e-$n.log"; ok=0; retried=0
-    for attempt in 1 2; do
-      (cd "$WORK" && SHOTS="$WORK/e2e-shots/$n" PLAYWRIGHT_MODULE="$PW_MOD" timeout 300 node "$f") >"$ulog" 2>&1 && { ok=1; break; }
-      retried=1
-    done
-    if [ "$ok" = 1 ]; then
-      [ "$retried" = 1 ] && echo "[RETRY-PASS] e2e $n passed only on the automatic retry"
-    else echo "[FAIL] e2e $n (after retry)"; tail -15 "$ulog"; ui_bad=1; fi
-  done
-  if [ "$ui_bad" = 0 ]; then echo "[PASS] browser panels (e2e) — $ui_n scripts"; else failed+=("browser-panels-e2e"); fi
-else echo "[SKIP] browser panels (e2e) — Playwright/Chromium not found ($PW_MOD)"; fi
-
-# O-07: shell tests that run unprivileged on temp trees (no root, no network, no machine changes).
-for t in test-session-export test-session-report test-runtime-perms test-signal-engine-installer; do
-  [ -f "$WORK/scripts/$t.sh" ] && run "$t" "$WORK" bash "scripts/$t.sh"
+# --- Python suites, in src/ (long ones first)
+pysuite orch "orchestrator+replay" "$WORK/mia" orchestrator/tests 1 "$MIA_PY" -q -p no:cacheprovider
+[ "$WEB_ON" = 1 ] && job cliente2e 2 "$web_deps" "client e2e + visual regression" client_e2e
+pysuite athena "athena" "$WORK/mia/athena/app/ai" tests 1 "$MIA_PY" -q -p no:cacheprovider -k "not native_windows"
+i=0
+for d in trade_tracker/tests market_observability/tests signal_engine/tests tests; do
+  i=$((i+1)); [ -d "$WORK/mia/$d" ] && pysuite "mia$i" "mia-$d" "$WORK/mia" "$d" 1 "$MIA_PY" -q -p no:cacheprovider
 done
+[ -d "$WORK/mia/insight_data/tests" ] && pysuite insight "insight_data" "$WORK/mia" insight_data/tests 1 "$MIA_PY" -q -p no:cacheprovider
+# PYTHONPATH makes the exported source win over an editable install that points at the working tree.
+pysuite aiad "aiad" "$WORK/aiad" tests 3 env PYTHONPATH="$WORK/aiad/src" "$AIAD_PY" -q -p no:cacheprovider
+pysuite adr8 "import boundaries (ADR-8)" "$WORK/mia" orchestrator/tests/test_t290_t289_hardening.py 1 "$MIA_PY" -q -p no:cacheprovider -k "imports"
+# T-375 (N-009): informational only, never adds to the failed list (MUTATION_FLOOR_SKIP=1 skips it).
+mutation_floor() { echo "[INFO] $(cd "$WORK" && timeout 900 "$MIA_PY" scripts/mutation_floor.py --mia "$WORK/mia" --python "$MIA_PY" --set semantic --floor 0.5 --workers 4 2>&1 | tail -1)"; }
+[ "${MUTATION_FLOOR_SKIP:-0}" = 1 ] || [ ! -f "$WORK/scripts/mutation_floor.py" ] || job mutation 2 "" "mutation floor (INFO)" mutation_floor
 
-# T-375 (N-009): can the tests fail? Informational only for now, never adds to `failed` (MUTATION_FLOOR_SKIP=1 skips it).
-[ "${MUTATION_FLOOR_SKIP:-0}" = 1 ] || [ ! -f "$WORK/scripts/mutation_floor.py" ] || echo "[INFO] $(cd "$WORK" && timeout 900 "$MIA_PY" scripts/mutation_floor.py --mia "$WORK/mia" --python "$MIA_PY" --set semantic --floor 0.5 --workers 4 2>&1 | tail -1)"
+# --- O-08: desk browser panels (tests/e2e/*-ui.cjs): one job per script (each serves on its own listen(0) port),
+# 300 s timeout and ONE automatic retry per script, aggregated into the serial gate's single line.
+PW_MOD="${PLAYWRIGHT_MODULE:-/opt/marketmind/mia/athena/app/client/node_modules/@playwright/test}"
+ui_one() {   # script name, path
+  local n="$1" f="$2" ulog="$LOGS/e2e-$1.log" ok=0 retried=0 attempt
+  for attempt in 1 2; do
+    (cd "$WORK" && SHOTS="$LOGS/e2e-shots/$n" PLAYWRIGHT_MODULE="$PW_MOD" timeout 300 node "$f") >"$ulog" 2>&1 && { ok=1; break; }
+    retried=1
+  done
+  if [ "$ok" = 1 ]; then
+    [ "$retried" = 1 ] && echo "[RETRY-PASS] e2e $n passed only on the automatic retry"
+    echo ok >"$RES/ui-$n.status"
+  else echo "[FAIL] e2e $n (after retry)"; tail -15 "$ulog"; echo bad >"$RES/ui-$n.status"; fi
+}
+ui_aggregate() {   # script count
+  local bad=0 s
+  for s in "$RES"/ui-*.status; do [ "$(cat "$s")" = ok ] || bad=1; done
+  if [ "$bad" = 0 ]; then echo "[PASS] browser panels (e2e) — $1 scripts"; else fail "browser-panels-e2e"; fi
+}
+ui_deps=""
+if [ -d "$PW_MOD" ] && ls "${PLAYWRIGHT_BROWSERS_PATH:-$HOME/.cache/ms-playwright}"/chromium* >/dev/null 2>&1; then
+  ui_n=0
+  # desk-v2-ui takes ~2 min: start it first
+  for f in "$WORK"/tests/e2e/desk-v2-ui.cjs "$WORK"/tests/e2e/*-ui.cjs; do
+    n="$(basename "$f" .cjs)"; [ -f "$f" ] || continue; [ -n "${JS[ui-$n]:-}" ] && continue
+    ui_n=$((ui_n+1)); job "ui-$n" 1 "" "e2e $n" ui_one "$n" "$f"; ui_deps="$ui_deps ui-$n"
+  done
+  UI_ON=1
+else UI_ON=0; fi
 
-# WEEKEND PROFILE (user, 9 Oct 2026 ~23:55: "loosen up the gate till this weekend so we can continue faster and do a deep
-# check on Sunday before Monday morning"). Until Mon 12 Oct 00:00 IST the slow/flaky UI suites are ADVISORY: they still run
-# and print, but do not block. Python suites, vitest, the builds, ops and the browser smoke still block. Expires by itself;
-# GATE_FULL=1 forces the full gate at any time. Sunday's deep check runs with GATE_FULL=1.
+# --- T-255: dashboard JS syntax, dashboard behaviour (node --test), ops policy + go/no-go, watchdog helpers
+dashboard_js() {
+  local js_bad=0 f
+  for f in "$WORK"/mia/orchestrator/dashboard/*.js; do node --check "$f" >/dev/null 2>&1 || { echo "[FAIL] node --check $(basename "$f")"; js_bad=1; }; done
+  [ "$js_bad" = 0 ] && echo "[PASS] dashboard JS syntax" || fail "dashboard-js"
+}
+job djs 1 "" "dashboard JS syntax" dashboard_js
+if [ -f "$WORK/mia/tests/test_orchestrator_chart_ui.js" ]; then
+  job nodetest 1 "" "orchestrator dashboard (node --test)" run "orchestrator dashboard (node --test)" "$WORK/mia" node --test tests/test_orchestrator_chart_ui.js tests/test_coach.js tests/test_t341_alerts_fx.js tests/test_t389_desk_model.js tests/test_desk_poll.js tests/test_t386_copy.js tests/test_desk_review_closed_tracker.js tests/test_t409_nifty_context_card.js tests/test_t394_sound_owner.js
+fi
+if [ -d "$WORK/tests/ops" ]; then
+  pysuite ops "ops policy + go/no-go" "$WORK" tests/ops 1 "$MIA_PY" -q -p no:cacheprovider
+  job watchdog 1 "" "watchdog helpers" run "watchdog helpers" "$WORK" bash tests/ops/test_watchdog_lib.sh
+fi
+# T-255: browser smoke: Orchestrator + Tracker on spare ports, temp databases, SIMULATED fixtures (no Kite).
+smoke_missing() { echo "[FAIL] browser smoke — tests/e2e/run-smoke.sh missing from this commit"; fail "browser-smoke"; }
+if [ -f "$WORK/tests/e2e/run-smoke.sh" ]; then
+  job smoke 1 "" "browser smoke (Orchestrator dashboard)" run "browser smoke (Orchestrator dashboard)" "$WORK" env MIA_PY="$MIA_PY" bash tests/e2e/run-smoke.sh "$WORK/mia"
+else job smoke 0 "" "browser smoke" smoke_missing; fi
+if [ "$UI_ON" = 1 ]; then job uiagg 0 "$ui_deps" "browser panels (e2e)" ui_aggregate "$ui_n"
+else job uiagg 0 "" "browser panels (e2e)" echo "[SKIP] browser panels (e2e) — Playwright/Chromium not found ($PW_MOD)"; fi
+# O-07: shell tests on temp trees (no root, no network, no machine changes).
+for t in test-session-export test-session-report test-runtime-perms test-signal-engine-installer; do
+  [ -f "$WORK/scripts/$t.sh" ] && job "$t" 1 "" "$t" run "$t" "$WORK" bash "scripts/$t.sh"
+done
+# vitest and the AIAD typecheck are shorter than the builds: they fill the slots after the long suites.
+if [ "$WEB_ON" = 1 ]; then
+  job vitest 1 "" "mia-client vitest" run "mia-client vitest" "$WEB_C" timeout 600 ./node_modules/.bin/vitest run
+else job vitest 0 "" "mia-client vitest" printf '%s\n' "[SKIP] mia-client vitest — no node_modules at $CLIENT_NM" "[SKIP] client e2e — no node_modules at $CLIENT_NM"; fi
+if [ -x "$AIAD_WEB_NM/.bin/tsc" ]; then
+  link_modules "$AIAD_WEB_NM" "$WEB_A/node_modules"
+  job aiadtsc 1 "$( [ "$WEB_ON" = 1 ] && echo aiadbuild)" "aiad-web typecheck" run "aiad-web typecheck" "$WEB_A" timeout 600 ./node_modules/.bin/tsc --noEmit
+else job aiadtsc 0 "" "aiad-web typecheck" echo "[SKIP] aiad-web typecheck — no node_modules at $AIAD_WEB_NM"; fi
+
+# The serial gate's order of the failed-suite list (the final line names failures in this order).
+FAIL_ORDER=(orch adr8 insight mia1 mia2 mia3 mia4 athena aiad vitest aiadbuild clientbuild cliente2e aiadtsc djs nodetest ops
+            watchdog smoke uiagg test-session-export test-session-report test-runtime-perms test-signal-engine-installer)
+
+# ---------------------------------------------------------------- scheduler
+used=0; running=0
+start_job() {
+  local id="$1"
+  mkdir -p "$TMPS/$id"; : >"$RES/$id.failed"
+  ( export TMPDIR="$TMPS/$id"; FAILED_FILE="$RES/$id.failed"; trap - EXIT INT TERM; eval "${JC[$id]}" ) >"$RES/$id.out" 2>&1 &
+  PIDJ[$!]="$id"; JS[$id]=running; JT0[$id]=$(date +%s); used=$((used + ${JW[$id]})); running=$((running + 1))
+}
+deps_done() { local d; for d in ${JD[$1]}; do [ "${JS[$d]:-done}" = done ] || return 1; done; return 0; }
+finish_job() {
+  local id="$1"
+  JS[$id]=done; JT1[$id]=$(date +%s); used=$((used - ${JW[$id]})); running=$((running - 1))
+  cat "$RES/$id.out"
+}
+while :; do
+  for id in "${ORDER[@]}"; do
+    [ "${JS[$id]}" = pending ] || continue
+    deps_done "$id" || continue
+    if [ $((used + ${JW[$id]})) -le "$GATE_JOBS" ] || [ "$used" = 0 ]; then start_job "$id"; else break; fi
+  done
+  [ "$running" = 0 ] && break
+  wait -n 2>/dev/null
+  for pid in "${!PIDJ[@]}"; do
+    kill -0 "$pid" 2>/dev/null && continue
+    wait "$pid" 2>/dev/null; id="${PIDJ[$pid]}"; unset "PIDJ[$pid]"; finish_job "$id"
+  done
+done
+T_PAR=$(date +%s)
+
+# ---------------------------------------------------------------- serial timing-sensitive phase
+declare -A TT=()
+for id in "${ORDER[@]}"; do
+  [ -n "${SPLIT[$id]:-}" ] || continue
+  t0=$(date +%s)
+  ( export TMPDIR="$TMPS/$id"; FAILED_FILE="$RES/$id.failed"; trap - EXIT INT TERM; eval "${SPLITCMD[$id]}"; split_verdict "${JL[$id]}" ) >"$RES/$id.out2" 2>&1
+  TT[$id]=$(( $(date +%s) - t0 ))
+  cat "$RES/$id.out2"
+done
+T_END=$(date +%s)
+
+# ---------------------------------------------------------------- wall times, verdict
+echo "Wall time per suite (s):"
+for id in "${ORDER[@]}"; do
+  [ "${JW[$id]}" = 0 ] && continue
+  printf '%6d  %s%s\n' $(( ${JT1[$id]} - ${JT0[$id]} + ${TT[$id]:-0} )) "${JL[$id]}" "${TT[$id]:+ (incl. ${TT[$id]} s timing-sensitive phase)}"
+done | sort -rn
+echo "Total wall time: $(( (T_END - T_START) / 60 ))m $(( (T_END - T_START) % 60 ))s (parallel phase $((T_PAR - T_START)) s, timing-sensitive phase $((T_END - T_PAR)) s, GATE_JOBS=$GATE_JOBS)"
+
+failed=()
+for id in "${FAIL_ORDER[@]}" "${ORDER[@]}"; do
+  [ -f "$RES/$id.failed" ] || continue
+  while IFS= read -r n; do [ -n "$n" ] && failed+=("$n"); done <"$RES/$id.failed"
+  rm -f "$RES/$id.failed"
+done
+# WEEKEND PROFILE (user, 9 Oct 2026, same as scripts/release-gate.sh 935f021): until Mon 12 Oct 00:00 IST the slow/flaky UI
+# suites are ADVISORY (they still run and print). Expires by itself; GATE_FULL=1 forces the full gate.
 if [ "${GATE_FULL:-0}" != 1 ] && [ "$(TZ=Asia/Kolkata date +%Y%m%d%H%M)" -lt 202610120000 ]; then
   advisory=(); kept=()
   for f in "${failed[@]}"; do

@@ -3,6 +3,8 @@ Description=AIAD evidence intake every 30 minutes outside the market session
 PartOf=marketmind.target
 
 [Timer]
+# T-654: no aiad-knowledge-intake-offhours.service exists; without Unit= the timer cannot start and the deploy rolls back.
+Unit=aiad-knowledge-intake.service
 # T-447: maintain low-frequency local evidence refresh without overlapping the market cadence.
 OnCalendar=Mon..Fri *-*-* 00..07:00,30 Asia/Kolkata
 OnCalendar=Mon..Fri *-*-* 08:00,30 Asia/Kolkata
