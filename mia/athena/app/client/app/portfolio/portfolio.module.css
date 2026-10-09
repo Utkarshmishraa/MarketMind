@@ -94,7 +94,7 @@
 .portfolioContent:has(.emptyLine) .donut { width: 140px; }
 .portfolioContent:has(.emptyLine) .allocationLegend { width: min(100%, 400px); }
 @media (min-height: 850px) {
-  .portfolioContent:has(.emptyLine) .donut { width: 200px; }
+  .portfolioContent:has(.emptyLine) .donut { width: 220px; }
 }
 .oneScreenSection .holdingsTable { min-width: 720px; }
 .portfolioFooterNote { display: none; }
