@@ -482,6 +482,35 @@ def build_router(config, service: IdeasService, live: IdeaStore) -> APIRouter:
             day_ideas: dict[date, list[dict] | None] = {}
             sizing_budget = None
             guard_cfg = None
+            if mode == "live":
+                # T-526 (re-land): exactly ONE batched Insight read per annotate call for every pending option card's
+                # contract (one Kite /quote call). The cards below read only that result: no per-card network call,
+                # and a contract it did not answer is NO_QUOTE (fail closed).
+                from orchestrator.ideas import liquidity
+                try:
+                    wanted = []
+                    for item in items:
+                        pay = item.get("payload") or {}
+                        if item.get("status") != "PENDING_APPROVAL" or not pay.get("idea_id") \
+                                or not _option_entry(item, gate):
+                            continue
+                        contract = pay.get("contract")
+                        if not isinstance(contract, dict):   # the card falls back to the stored idea's contract
+                            at = risk_gate.event_time(item.get("event_at"))
+                            day = at.date() if at else None
+                            if day is not None and day not in day_ideas:
+                                try:
+                                    day_ideas[day] = await asyncio.to_thread(store.ideas, limit=5000,
+                                                                             session=day.isoformat())
+                                except Exception:   # noqa: BLE001 - the loop below records it the same way
+                                    day_ideas[day] = None
+                            idea = next((i for i in day_ideas.get(day) or [] if i["idea_id"] == pay["idea_id"]), None)
+                            contract = (idea or {}).get("contract")
+                        if isinstance(contract, dict):
+                            wanted.append(contract.get("tradingsymbol"))
+                    await liquidity.prefetch_contract_quotes(wanted)
+                except Exception:   # noqa: BLE001 - the cards then read no quote: NO_QUOTE, fail closed
+                    logging.getLogger(__name__).warning("idea_quote_prefetch_failed")
             for item in items:
                 payload = item.get("payload") or {}
                 if not payload.get("idea_id"):

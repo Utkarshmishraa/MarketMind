@@ -18,6 +18,10 @@ from insight_data.options import IST, analytics, atm_strike, option_side
 CONFIG_DIR = Path(__file__).resolve().parent.parent / "config"
 STRIKES_EACH_SIDE = 20
 VIX = "NSE:INDIA VIX"
+MAX_OPTION_QUOTES = 100   # T-526: contracts per option-quotes call (one Kite /quote call)
+_TRADINGSYMBOL = re.compile(r"^[A-Z0-9][A-Z0-9&_-]{1,39}$")
+OPTION_QUOTE_WAIT = 2.0   # T-526: longest a request waits for the Kite fetch (below the orchestrator's 3 s timeout)
+OPTION_QUOTE_TTL = 10.0   # T-526: option quote cache (incl. missing contracts): outlives one orchestrator read cycle
 
 
 def _instrument_config() -> tuple[dict[str, dict], list[str]]:
@@ -129,6 +133,8 @@ class InsightData:
         self._locks: dict[str, asyncio.Lock] = {}
         self._prev_oi: dict[tuple[str, str], int | None] = {}   # (session_date, token) -> previous session's closing OI
         self._prev_oi_tasks: dict[str, asyncio.Task] = {}
+        self._optquote_task: asyncio.Task | None = None       # T-526: the one Kite option-quote fetch in flight
+        self._optquote_failed: tuple[float, KiteError] | None = None
 
     async def _cached(self, key: str, build):
         hit = self._cache.get(key)
@@ -303,6 +309,126 @@ class InsightData:
                 self._prev_oi[(session_day, token)] = int(candles[-1][6]) if candles and len(candles[-1]) > 6 else None
             except KiteError:
                 return  # retried on the next chain request
+
+    # ── option quotes for single contracts (T-526) ─────────────────────────
+    async def option_quote(self, tradingsymbol: str) -> dict:
+        """One NFO option contract quoted from Kite, cached for the chain TTL (a batch of one: see option_quotes).
+        Unknown or non-option symbols are INVALID (400); nothing is invented for a contract Kite does not list."""
+        result = await self.option_quotes([tradingsymbol])
+        if result["invalid"]:
+            raise KiteError(result["invalid"][0]["reason"], "INVALID")
+        if result["missing"]:
+            raise KiteError(f"No Kite quote for NFO:{result['missing'][0]}", "MISSING")
+        if result["pending"]:
+            raise KiteError(f"Kite quote for NFO:{result['pending'][0]} is still being fetched; retry shortly", "PENDING")
+        return next(iter(result["quotes"].values()))
+
+    async def _option_index(self) -> dict[str, dict]:
+        """tradingsymbol -> NFO-OPT CE/PE instrument row, rebuilt only when the cached instrument list changes."""
+        rows = await self.kite.instruments("NFO")
+        if getattr(self, "_opt_index_src", None) is not rows:
+            self._opt_index = {r["tradingsymbol"]: r for r in rows if r.get("segment") == "NFO-OPT"
+                               and r.get("instrument_type") in ("CE", "PE") and r.get("tradingsymbol")}
+            self._opt_index_src = rows
+        return self._opt_index
+
+    async def option_quotes(self, tradingsymbols: list[str], wait: float | None = None) -> dict:
+        """Up to MAX_OPTION_QUOTES NFO option contracts with ONE Kite /quote call for every symbol not already cached
+        (T-526 batching: the shared quote budget is 1/s). Each symbol is validated against the Kite NFO instrument
+        list; an unknown, non-option or expired symbol is listed in `invalid` and never sent to Kite. Every body is
+        cached per symbol for OPTION_QUOTE_TTL, and so is a contract Kite returned nothing for (listed in `missing`),
+        so neither is re-requested on every read. The leg uses the SAME field names as an option-chain leg.
+
+        Load bound (T-526 re-land): at most one Kite fetch runs at a time (a background task). A call never queues
+        behind it: it waits at most ``wait`` seconds (OPTION_QUOTE_WAIT) and then answers with what is cached, listing
+        the rest in `pending`; the fetch still completes and fills the cache for the next read. A failed fetch is
+        remembered for the TTL, so a broken Kite costs one call per TTL, not one per request."""
+        wanted = list(dict.fromkeys(str(s or "").strip().upper() for s in tradingsymbols))
+        if len(wanted) > MAX_OPTION_QUOTES:
+            raise KiteError(f"At most {MAX_OPTION_QUOTES} contracts per option-quotes call", "INVALID")
+        invalid, valid = [], {}
+        index = await self._option_index()
+        today = datetime.now(IST).date()
+        for symbol in wanted:
+            inst = index.get(symbol) if _TRADINGSYMBOL.match(symbol) else None
+            if inst is None:
+                invalid.append({"tradingsymbol": symbol,
+                                "reason": f"{symbol or '(empty)'} is not an option contract in the Kite NFO instrument list"})
+            elif date.fromisoformat(inst["expiry"]) < today:
+                invalid.append({"tradingsymbol": symbol, "reason": f"{symbol} expired on {inst['expiry']}"})
+            else:
+                valid[symbol] = inst
+        deadline = time.monotonic() + (OPTION_QUOTE_WAIT if wait is None else max(0.0, wait))
+        while True:
+            misses = [s for s in valid if self._fresh_quote(s) is None]
+            if not misses:
+                break
+            task, mine = self._optquote_task, False
+            if task is None or task.done() or task.get_loop() is not asyncio.get_running_loop():
+                failed = self._optquote_failed
+                if failed and time.monotonic() - failed[0] < self._optquote_ttl():
+                    raise failed[1]
+                task = self._optquote_task = asyncio.ensure_future(self._fetch_option_quotes(misses, valid))
+                task.add_done_callback(lambda t: t.cancelled() or t.exception())   # never an unretrieved exception
+                mine = True
+            remaining = deadline - time.monotonic()
+            if remaining <= 0:
+                break
+            done, _ = await asyncio.wait({task}, timeout=remaining)   # bounded: never queues behind a slow fetch
+            if not done:
+                break
+            if mine:
+                if task.exception() is not None:
+                    raise task.exception()
+                break
+        quotes, missing, pending = {}, [], []
+        for s in valid:
+            body = self._fresh_quote(s)
+            if body:
+                quotes[s] = body
+            elif body is None:
+                pending.append(s)
+            else:
+                missing.append(s)
+        stamps = [kite_time(b.get("timestamp")) for b in quotes.values()]
+        return {"source": self._source(stamps) if quotes else None, "provider": "KITE", "quotes": quotes,
+                "invalid": invalid, "missing": missing, "pending": pending}
+
+    async def _fetch_option_quotes(self, symbols: list[str], insts: dict[str, dict]) -> None:
+        """ONE Kite /quote call; every symbol is cached, a contract Kite has no quote for as {} (missing)."""
+        try:
+            raw = await self.kite.quote([f"NFO:{s}" for s in symbols])
+        except KiteError as exc:
+            self._optquote_failed = (time.monotonic(), exc)
+            raise
+        except Exception as exc:
+            self._optquote_failed = (time.monotonic(), KiteError(f"Kite option quote failed ({type(exc).__name__})"))
+            raise self._optquote_failed[1] from exc
+        self._optquote_failed = None
+        now = time.monotonic()
+        for s in symbols:
+            q = dict(raw.get(f"NFO:{s}") or {})
+            self._cache[f"optquote:{s}"] = (now, self._option_quote_body(s, insts[s], q) if q else {})
+
+    def _optquote_ttl(self) -> float:
+        return max(self.ttl, OPTION_QUOTE_TTL)
+
+    def _fresh_quote(self, symbol: str):
+        """The cached body, {} for a contract Kite has no quote for, None when not cached (or expired)."""
+        hit = self._cache.get(f"optquote:{symbol}")
+        return hit[1] if hit and time.monotonic() - hit[0] < self._optquote_ttl() else None
+
+    def _option_quote_body(self, symbol: str, inst: dict, q: dict) -> dict:
+        expiry = date.fromisoformat(inst["expiry"])
+        stamp = kite_time(q.get("timestamp") or q.get("last_trade_time"))
+        q["_tradingsymbol"] = symbol
+        strike = float(inst["strike"])
+        leg = option_side(q, strike=strike, expiry=expiry, spot=None, now=stamp or datetime.now(IST),
+                          call=inst["instrument_type"] == "CE")
+        return {"source": self._source([stamp]), "provider": "KITE", "timestamp": stamp.isoformat() if stamp else None,
+                "tradingsymbol": symbol, "underlying": inst.get("name"), "strike": strike,
+                "option_type": inst["instrument_type"], "expiry": expiry.isoformat(),
+                "lot_size": int(inst["lot_size"]) if inst.get("lot_size") else None, "leg": leg}
 
     # ── OI analytics / active strikes / candles ────────────────────────────
     async def oi_analytics(self, symbol: str) -> dict:

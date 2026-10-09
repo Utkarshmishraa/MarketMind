@@ -7,6 +7,13 @@ credentials and uses no order endpoint. To keep inbox reads cheap, one chain rea
 ``IDEAS_QUOTE_TTL_SECONDS`` and concurrent callers share a single in-flight request per chain (every contract of an
 underlying/expiry is one chain).
 
+T-526: Insight builds chains for the configured indices only, so a stock underlying (or a contract outside the index
+chain window) is quoted per contract and fed to build_quote as a one-row chain: the same live-source, age, spread,
+volume and OI checks apply. Load rules (re-land after the first deploy overloaded Insight): each inbox/monitor read
+sends exactly ONE ``/api/market/option-quotes?ts=...`` request for all its pending cards (prefetch_contract_quotes,
+one Kite /quote call on Insight's side), shared by concurrent readers, timeout <= 3 s, 30 s backoff after a failure,
+answers cached for the TTL. The per-card path (fetch_contract_quote) only reads that cache: a miss is NO_QUOTE.
+
 Units: Insight volume and open interest are UNITS (shares); the risk.yaml thresholds are in LOTS (contracts). The
 quote block therefore carries volume_lots / oi_lots = units / lot size, and the raw units alongside.
 
@@ -16,6 +23,7 @@ router with a stated reason; the card still shows everything. Thresholds are the
 from __future__ import annotations
 
 import asyncio
+import contextvars
 import logging
 import math
 import os
@@ -27,9 +35,14 @@ import httpx
 
 _log = logging.getLogger(__name__)
 CACHE: dict[str, tuple[float, dict | None]] = {}
-_INFLIGHT: dict[str, asyncio.Task] = {}
+_INFLIGHT: dict[str, asyncio.Future] = {}
+_QSTATE: dict = {"flight": None, "backoff_until": 0.0, "backoff_reason": None, "pending": {}}   # T-526 batch state
+MAX_BATCH = 100                  # contracts per Insight option-quotes request (one request per read cycle)
+# T-526: the answers of THIS read's prefetch, so a card annotated after the TTL expired (a slow read) still sees them
+_READ: contextvars.ContextVar[dict | None] = contextvars.ContextVar("idea_quote_read", default=None)
 _LIVE = {"KITE_LIVE", "NSE_LIVE", "FYERS_LIVE"}
 _SYMBOL = re.compile(r"^[A-Z0-9][A-Z0-9&_-]{0,29}$")
+_TRADINGSYMBOL = re.compile(r"^[A-Z0-9][A-Z0-9&_-]{1,39}$")
 OK, THIN, NO_QUOTE = "OK", "THIN", "NO_QUOTE"
 
 
@@ -66,32 +79,159 @@ def _expiry_iso(contract: dict) -> str | None:
     return None
 
 
-async def fetch_chain(symbol: str, expiry: str | None, client_factory=None) -> dict | None:
-    """The Insight chain (loopback), cached for the TTL, one in-flight request per (symbol, expiry). None on any
-    trouble (also cached for the TTL, so a recovered Insight is seen within one TTL)."""
-    key = f"{_base()}|{symbol}|{expiry or ''}"
+async def _shared(key: str, load) -> object:
+    """TTL cache + one in-flight request per key (the chain and the single-contract quote share this pattern)."""
     hit = CACHE.get(key)
     if hit and time.monotonic() - hit[0] < _ttl():
         return hit[1]
     task = _INFLIGHT.get(key)
     if task is None:
-        async def load() -> dict | None:
-            url = f"{_base()}/api/market/option-chain/{symbol}" + (f"?expiry={expiry}" if expiry else "")
-            try:
-                factory = client_factory or (lambda timeout: httpx.AsyncClient(timeout=timeout))
-                async with factory(_env_float("IDEAS_QUOTE_TIMEOUT_SECONDS", 3.0)) as client:
-                    response = await client.get(url)
-                    chain = response.json() if response.status_code == 200 else None
-            except Exception as exc:   # noqa: BLE001 - upstream trouble is NO_QUOTE, never an error
-                _log.warning("idea_quote_chain_failed symbol=%s error=%s", symbol, type(exc).__name__)
-                CACHE[key] = (time.monotonic(), None)
-                return None
-            chain = chain if isinstance(chain, dict) and chain.get("symbol") in (None, symbol) else None
-            CACHE[key] = (time.monotonic(), chain)   # a failure is cached too: Insight down costs one timeout per TTL
-            return chain
         task = _INFLIGHT[key] = asyncio.ensure_future(load())
         task.add_done_callback(lambda _t, k=key: _INFLIGHT.pop(k, None))
     return await asyncio.shield(task)
+
+
+async def fetch_chain(symbol: str, expiry: str | None, client_factory=None) -> dict | None:
+    """The Insight chain (loopback), cached for the TTL, one in-flight request per (symbol, expiry). None on any
+    trouble (also cached for the TTL, so a recovered Insight is seen within one TTL)."""
+    key = f"{_base()}|{symbol}|{expiry or ''}"
+
+    async def load() -> dict | None:
+        url = f"{_base()}/api/market/option-chain/{symbol}" + (f"?expiry={expiry}" if expiry else "")
+        try:
+            factory = client_factory or (lambda timeout: httpx.AsyncClient(timeout=timeout))
+            async with factory(_env_float("IDEAS_QUOTE_TIMEOUT_SECONDS", 3.0)) as client:
+                response = await client.get(url)
+                chain = response.json() if response.status_code == 200 else None
+        except Exception as exc:   # noqa: BLE001 - upstream trouble is NO_QUOTE, never an error
+            _log.warning("idea_quote_chain_failed symbol=%s error=%s", symbol, type(exc).__name__)
+            CACHE[key] = (time.monotonic(), None)
+            return None
+        chain = chain if isinstance(chain, dict) and chain.get("symbol") in (None, symbol) else None
+        CACHE[key] = (time.monotonic(), chain)   # a failure is cached too: Insight down costs one timeout per TTL
+        return chain
+    return await _shared(key, load)
+
+
+def reset_quote_state() -> None:
+    """Forget the in-flight batch, backoff and pending notes (tests; the TTL CACHE is cleared separately)."""
+    _QSTATE.clear()
+    _QSTATE.update({"flight": None, "backoff_until": 0.0, "backoff_reason": None, "pending": {}})
+
+
+def _quote_key(tradingsymbol: str) -> str:
+    return f"{_base()}|quote|{tradingsymbol}"
+
+
+def _fresh_quote(tradingsymbol: str):
+    hit = CACHE.get(_quote_key(tradingsymbol))
+    return hit[1] if hit and time.monotonic() - hit[0] < _ttl() else None
+
+
+async def fetch_contract_quote(tradingsymbol: str, client_factory=None) -> tuple[dict | None, str | None]:
+    """T-526: the single-contract quote for one card, read ONLY from what prefetch_contract_quotes stored for this read
+    cycle. Never a network call (the per-card path of the first deploy queued ~50 requests on Insight). A miss is
+    (None, reason): NO_QUOTE, fail closed. ``client_factory`` is accepted for call compatibility and ignored."""
+    hit = (_READ.get() or {}).get(tradingsymbol) or _fresh_quote(tradingsymbol)
+    if hit is not None:
+        return hit
+    note = (_QSTATE.get("pending") or {}).get(tradingsymbol)
+    if note and time.monotonic() - note[0] < _ttl():
+        return None, note[1]
+    left = (_QSTATE.get("backoff_until") or 0.0) - time.monotonic()
+    if left > 0:
+        return None, f"Insight option-quotes paused for {left:.0f}s after a failed read ({_QSTATE.get('backoff_reason')})"
+    return None, "no live quote was fetched for this contract in this read"
+
+
+async def prefetch_contract_quotes(tradingsymbols, client_factory=None) -> dict:
+    """ONE ``/api/market/option-quotes?ts=A,B,...`` request for every contract of this read cycle not already in the
+    TTL cache (at most MAX_BATCH; Insight serves it with one Kite /quote call). Load rules (T-526 re-land):
+    concurrent readers share one in-flight request (single flight); a failed or timed-out request starts a backoff
+    (IDEAS_QUOTE_BACKOFF_SECONDS, default 30 s) during which no request is sent; the client timeout is at most 3 s.
+    Never raises. Returns this read's answers and keeps them for the calling task (context variable), so the cards
+    read them with fetch_contract_quote even if the TTL runs out while the queue is annotated."""
+    symbols = list(dict.fromkeys(s.upper() for s in tradingsymbols or [] if isinstance(s, str)
+                                 and _TRADINGSYMBOL.match(s.upper())))
+    snapshot = await _prefetch(symbols, client_factory) if symbols else {}
+    _READ.set(snapshot)
+    return snapshot
+
+
+async def _prefetch(symbols: list[str], client_factory) -> dict:
+    loop = asyncio.get_running_loop()
+    got: dict[str, tuple[dict | None, str | None]] = {}
+    for _ in range(2):   # at most: share a running flight, then one flight of our own for what it did not cover
+        for s in symbols:
+            if s not in got and (hit := _fresh_quote(s)) is not None:
+                got[s] = hit
+        misses = [s for s in symbols if s not in got]
+        if not misses or time.monotonic() < (_QSTATE.get("backoff_until") or 0.0):
+            break
+        flight, mine = _QSTATE.get("flight"), False
+        if flight is None or flight.done() or flight.get_loop() is not loop:
+            flight = _QSTATE["flight"] = loop.create_task(_load_batch(misses[:MAX_BATCH], client_factory))
+            mine = True
+        try:
+            answers = await asyncio.shield(flight)
+        except Exception:   # noqa: BLE001 - _load_batch never raises; a cancelled reader just stops waiting
+            break
+        got.update((s, answers[s]) for s in misses if s in answers)
+        if mine:
+            break
+    return got
+
+
+async def _load_batch(symbols: list[str], client_factory) -> dict:
+    """The one HTTP request; stores every answer in the TTL cache (quotes, invalid and Kite-missing contracts alike)
+    and returns them ({} after a failure; pending contracts are not answers)."""
+    timeout = min(_env_float("IDEAS_QUOTE_TIMEOUT_SECONDS", 3.0), 3.0)
+
+    def fail(reason: str) -> None:
+        backoff = _env_float("IDEAS_QUOTE_BACKOFF_SECONDS", 30.0)
+        _QSTATE["backoff_until"], _QSTATE["backoff_reason"] = time.monotonic() + backoff, reason
+        _log.warning("idea_quote_batch_failed symbols=%d error=%s backoff_s=%.0f", len(symbols), reason, backoff)
+    try:
+        factory = client_factory or (lambda t: httpx.AsyncClient(timeout=t))
+        async with factory(timeout) as client:
+            response = await client.get(f"{_base()}/api/market/option-quotes?ts={','.join(symbols)}")
+            try:
+                body = response.json()
+            except Exception:   # noqa: BLE001 - a non-JSON body is just an unusable answer
+                body = None
+    except Exception as exc:   # noqa: BLE001 - upstream trouble is NO_QUOTE, never an error
+        fail(f"Insight not reachable ({type(exc).__name__})")
+        return {}
+    if response.status_code != 200 or not isinstance(body, dict):
+        detail = body.get("detail") if isinstance(body, dict) else None
+        fail(f"HTTP {response.status_code}" + (f" ({detail})" if detail else ""))
+        return {}
+    _QSTATE["backoff_until"], _QSTATE["backoff_reason"] = 0.0, None
+    quotes = body.get("quotes") if isinstance(body.get("quotes"), dict) else {}
+    invalid = {i.get("tradingsymbol"): i.get("reason") for i in body.get("invalid") or [] if isinstance(i, dict)}
+    pending = {s for s in body.get("pending") or [] if isinstance(s, str)}
+    now, answers = time.monotonic(), {}
+    for s in symbols:
+        quote = quotes.get(s)
+        if isinstance(quote, dict) and quote.get("tradingsymbol") == s and isinstance(quote.get("leg"), dict):
+            answers[s] = (quote, None)
+        elif s in invalid:
+            answers[s] = (None, str(invalid[s] or "not an option contract Kite lists"))
+        elif s in pending:   # Insight is still fetching it from Kite: not cached, asked again on the next read
+            _QSTATE.setdefault("pending", {})[s] = (now, "Insight is still fetching this quote from Kite (next read)")
+        else:
+            answers[s] = (None, "Kite returned no quote for this contract")
+    for s, answer in answers.items():
+        CACHE[_quote_key(s)] = (now, answer)
+        _QSTATE.setdefault("pending", {}).pop(s, None)
+    return answers
+
+
+def chain_from_contract_quote(quote: dict, underlying: str) -> dict:
+    """A one-row chain from a single-contract quote, so build_quote runs every check unchanged on real numbers."""
+    side = str(quote.get("option_type") or "").upper()
+    return {"source": quote.get("source"), "timestamp": quote.get("timestamp"), "symbol": underlying,
+            "lot_size": quote.get("lot_size"), "strikes": [{"strikePrice": quote.get("strike"), side: quote["leg"]}]}
 
 
 def _row_for(chain: dict, contract: dict) -> dict | None:
@@ -177,7 +317,19 @@ async def option_quote(symbol: str | None, contract: dict | None, limits: dict, 
         symbol = (symbol or (contract or {}).get("underlying") or "").upper()
         if not _SYMBOL.match(symbol):
             return build_quote(None, contract, limits)
-        chain = await fetch_chain(symbol, _expiry_iso(contract or {}), client_factory)
+        contract = contract or {}
+        chain = await fetch_chain(symbol, _expiry_iso(contract), client_factory)
+        tradingsymbol = str(contract.get("tradingsymbol") or "").upper()
+        if tradingsymbol and _TRADINGSYMBOL.match(tradingsymbol) and \
+                (not isinstance(chain, dict) or _row_for(chain, contract) is None):
+            # T-526: no chain for this underlying (Insight builds index chains only) or the contract is outside it:
+            # quote the one contract instead. Every build_quote check still applies to the real numbers.
+            quote, reason = await fetch_contract_quote(tradingsymbol)   # cache only: prefetched by the read
+            if quote is None:
+                out = build_quote(None, contract, limits)
+                out["reasons"] = [f"Insight has no quote for {tradingsymbol}: {reason}"]
+                return out
+            chain = chain_from_contract_quote(quote, symbol)
         return build_quote(chain, contract, limits)
     except Exception as exc:   # noqa: BLE001
         _log.warning("idea_quote_failed error=%s", type(exc).__name__)
