@@ -18,8 +18,6 @@ from insight_data.options import IST, analytics, atm_strike, option_side
 CONFIG_DIR = Path(__file__).resolve().parent.parent / "config"
 STRIKES_EACH_SIDE = 20
 VIX = "NSE:INDIA VIX"
-MAX_OPTION_QUOTES = 100   # T-526: contracts per option-quotes call (one Kite /quote call)
-_TRADINGSYMBOL = re.compile(r"^[A-Z0-9][A-Z0-9&_-]{1,39}$")
 
 
 def _instrument_config() -> tuple[dict[str, dict], list[str]]:
@@ -305,84 +303,6 @@ class InsightData:
                 self._prev_oi[(session_day, token)] = int(candles[-1][6]) if candles and len(candles[-1]) > 6 else None
             except KiteError:
                 return  # retried on the next chain request
-
-    # ── option quotes for single contracts (T-526) ─────────────────────────
-    async def option_quote(self, tradingsymbol: str) -> dict:
-        """One NFO option contract quoted from Kite, cached for the chain TTL (a batch of one: see option_quotes).
-        Unknown or non-option symbols are INVALID (400); nothing is invented for a contract Kite does not list."""
-        result = await self.option_quotes([tradingsymbol])
-        if result["invalid"]:
-            raise KiteError(result["invalid"][0]["reason"], "INVALID")
-        if result["missing"]:
-            raise KiteError(f"No Kite quote for NFO:{result['missing'][0]}", "MISSING")
-        return next(iter(result["quotes"].values()))
-
-    async def _option_index(self) -> dict[str, dict]:
-        """tradingsymbol -> NFO-OPT CE/PE instrument row, rebuilt only when the cached instrument list changes."""
-        rows = await self.kite.instruments("NFO")
-        if getattr(self, "_opt_index_src", None) is not rows:
-            self._opt_index = {r["tradingsymbol"]: r for r in rows if r.get("segment") == "NFO-OPT"
-                               and r.get("instrument_type") in ("CE", "PE") and r.get("tradingsymbol")}
-            self._opt_index_src = rows
-        return self._opt_index
-
-    async def option_quotes(self, tradingsymbols: list[str]) -> dict:
-        """Up to MAX_OPTION_QUOTES NFO option contracts with ONE Kite /quote call for every symbol not already cached
-        (T-526 batching: the shared quote budget is 1/s). Each symbol is validated against the Kite NFO instrument
-        list; an unknown, non-option or expired symbol is listed in `invalid` and never sent to Kite. Every body is
-        cached per symbol for the chain TTL, so a later single or batch read reuses it. The leg uses the SAME field
-        names as an option-chain leg (option_side)."""
-        wanted = list(dict.fromkeys(str(s or "").strip().upper() for s in tradingsymbols))
-        if len(wanted) > MAX_OPTION_QUOTES:
-            raise KiteError(f"At most {MAX_OPTION_QUOTES} contracts per option-quotes call", "INVALID")
-        invalid, valid = [], {}
-        index = await self._option_index()
-        today = datetime.now(IST).date()
-        for symbol in wanted:
-            inst = index.get(symbol) if _TRADINGSYMBOL.match(symbol) else None
-            if inst is None:
-                invalid.append({"tradingsymbol": symbol,
-                                "reason": f"{symbol or '(empty)'} is not an option contract in the Kite NFO instrument list"})
-            elif date.fromisoformat(inst["expiry"]) < today:
-                invalid.append({"tradingsymbol": symbol, "reason": f"{symbol} expired on {inst['expiry']}"})
-            else:
-                valid[symbol] = inst
-        quotes = {s: self._fresh(f"optquote:{s}") for s in valid}
-        misses = [s for s, body in quotes.items() if body is None]
-        if misses:
-            async with self._locks.setdefault("optquote", asyncio.Lock()):   # overlapping batches: one Kite call each
-                for s in misses:
-                    quotes[s] = self._fresh(f"optquote:{s}")
-                misses = [s for s in misses if quotes[s] is None]
-                if misses:
-                    raw = await self.kite.quote([f"NFO:{s}" for s in misses])
-                    for s in misses:
-                        q = dict(raw.get(f"NFO:{s}") or {})
-                        if q:
-                            body = self._option_quote_body(s, valid[s], q)
-                            self._cache[f"optquote:{s}"] = (time.monotonic(), body)
-                            quotes[s] = body
-        missing = [s for s, body in quotes.items() if body is None]
-        quotes = {s: body for s, body in quotes.items() if body is not None}
-        stamps = [kite_time(b.get("timestamp")) for b in quotes.values()]
-        return {"source": self._source(stamps) if quotes else None, "provider": "KITE", "quotes": quotes,
-                "invalid": invalid, "missing": missing}
-
-    def _fresh(self, key: str):
-        hit = self._cache.get(key)
-        return hit[1] if hit and time.monotonic() - hit[0] < self.ttl else None
-
-    def _option_quote_body(self, symbol: str, inst: dict, q: dict) -> dict:
-        expiry = date.fromisoformat(inst["expiry"])
-        stamp = kite_time(q.get("timestamp") or q.get("last_trade_time"))
-        q["_tradingsymbol"] = symbol
-        strike = float(inst["strike"])
-        leg = option_side(q, strike=strike, expiry=expiry, spot=None, now=stamp or datetime.now(IST),
-                          call=inst["instrument_type"] == "CE")
-        return {"source": self._source([stamp]), "provider": "KITE", "timestamp": stamp.isoformat() if stamp else None,
-                "tradingsymbol": symbol, "underlying": inst.get("name"), "strike": strike,
-                "option_type": inst["instrument_type"], "expiry": expiry.isoformat(),
-                "lot_size": int(inst["lot_size"]) if inst.get("lot_size") else None, "leg": leg}
 
     # ── OI analytics / active strikes / candles ────────────────────────────
     async def oi_analytics(self, symbol: str) -> dict:

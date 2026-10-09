@@ -115,9 +115,7 @@ def test_insight_failure_is_no_quote_and_is_cached_for_the_ttl():
     factory = lambda timeout: FakeClient(calls, None, fail=True)
     q = asyncio.run(liquidity.option_quote("X", CONTRACT, LIMITS, factory))
     asyncio.run(liquidity.option_quote("X", CONTRACT, LIMITS, factory))
-    # one chain read + one single-contract read (T-526), both cached for the TTL
-    assert q["verdict"] == "NO_QUOTE" and len(calls) == 2
-    assert q["reasons"] == ["Insight has no quote for X26OCT100CE: Insight not reachable (RuntimeError)"]
+    assert q["verdict"] == "NO_QUOTE" and len(calls) == 1
 
 
 def test_expiry_is_taken_from_the_contract_display_date():
@@ -141,11 +139,7 @@ def test_approve_is_blocked_without_a_liquid_quote_and_the_card_shows_it(tmp_pat
 
     async def fake_chain(symbol, expiry, client_factory=None):
         return state["chain"]
-
-    async def no_contract_quote(tradingsymbol, client_factory=None):
-        return None, "SIMULATED: no single-contract quote"
     monkeypatch.setattr(liquidity, "fetch_chain", fake_chain)
-    monkeypatch.setattr(liquidity, "fetch_contract_quote", no_contract_quote)
     with TestClient(create_app(settings)) as client:
         item = client.get("/api/orchestrator/inbox").json()["items"][0]
         assert item["liquidity"]["verdict"] == "NO_QUOTE" and item["blocked_by"] == ["LIQUIDITY_NO_QUOTE"]
@@ -161,126 +155,3 @@ def test_approve_is_blocked_without_a_liquid_quote_and_the_card_shows_it(tmp_pat
         good = client.get("/api/orchestrator/inbox").json()["items"][0]
         assert good["liquidity"]["verdict"] == "OK" and "blocked_by" not in good
         assert good["liquidity"]["volume_lots"] == 200
-
-
-# ── T-526: stock underlyings have no Insight chain; the one contract is quoted instead ──────────────────────────
-STOCK = {"label": "RELIANCE 27 OCT 1400 CE", "tradingsymbol": "RELIANCE26OCT1400CE", "option_type": "CE",
-         "strike": 1400.0, "lot_size": 500, "expiry": "2026-10-27"}
-
-
-def stock_quote(ts, bid=21.4, ask=21.6, ltp=21.5, volume=3_400_000, oi=1_250_000, source="KITE_LIVE"):
-    """SIMULATED: the shape of Insight's GET /api/market/option-quote/{tradingsymbol} (insight_data chain.option_quote)."""
-    return {"source": source, "provider": "KITE", "timestamp": ts, "tradingsymbol": "RELIANCE26OCT1400CE",
-            "underlying": "RELIANCE", "strike": 1400.0, "option_type": "CE", "expiry": "2026-10-27", "lot_size": 500,
-            "leg": {"strikePrice": 1400.0, "tradingsymbol": "RELIANCE26OCT1400CE", "bidprice": bid, "askPrice": ask,
-                    "lastPrice": ltp, "totalTradedVolume": volume, "openInterest": oi}}
-
-
-class RoutedClient(FakeClient):
-    """The chain route answers 400 'Unknown symbol' for a stock (as Insight does today); the batched option-quotes route
-    answers every symbol it has a quote for and lists the rest as invalid (as insight_data option_quotes does)."""
-    def __init__(self, calls, quote, chain_body=None, quotes=None, status=200):
-        super().__init__(calls, None)
-        self.quote, self.chain_body, self.status = quote, chain_body, status
-        self.quotes = quotes if quotes is not None else ({quote["tradingsymbol"]: quote} if quote else {})
-
-    async def get(self, url):
-        self.calls.append(url)
-        if "/option-chain/" in url:
-            if self.chain_body is not None:
-                return type("R", (), {"status_code": 200, "json": lambda s: self.chain_body})()
-            return type("R", (), {"status_code": 400, "json": lambda s: {"detail": "Unknown symbol RELIANCE"}})()
-        if self.status != 200:
-            return type("R", (), {"status_code": self.status, "json": lambda s: {"detail": "Kite is not logged in"}})()
-        wanted = url.split("?ts=", 1)[1].split(",")
-        body = {"source": "KITE_LIVE", "provider": "KITE",
-                "quotes": {t: self.quotes[t] for t in wanted if t in self.quotes},
-                "invalid": [{"tradingsymbol": t, "reason": f"{t} is not an option contract in the Kite NFO instrument list"}
-                            for t in wanted if t not in self.quotes], "missing": []}
-        return type("R", (), {"status_code": 200, "json": lambda s: body})()
-
-
-def test_stock_option_is_judged_on_the_single_contract_quote():
-    fresh = datetime.now(timezone.utc).isoformat()
-    calls = []
-    q = asyncio.run(liquidity.option_quote("RELIANCE", STOCK, LIMITS, lambda t: RoutedClient(calls, stock_quote(fresh))))
-    assert calls == ["http://127.0.0.1:8004/api/market/option-chain/RELIANCE?expiry=2026-10-27",
-                     "http://127.0.0.1:8004/api/market/option-quotes?ts=RELIANCE26OCT1400CE"]
-    # 3,400,000 / 500 = 6,800 lots; 1,250,000 / 500 = 2,500 lots; spread 0.2 / 21.5 = 0.93 %
-    assert q["verdict"] == "OK" and q["source"] == "KITE_LIVE" and q["as_of"] == fresh
-    assert (q["bid"], q["ask"], q["ltp"], q["volume_lots"], q["oi_lots"], q["spread_pct"]) == \
-        (21.4, 21.6, 21.5, 6800, 2500, 0.93)
-    again = asyncio.run(liquidity.option_quote("RELIANCE", STOCK, LIMITS,
-                                               lambda t: RoutedClient(calls, stock_quote(fresh, volume=20_000))))
-    assert again["verdict"] == "OK" and len(calls) == 2              # TTL cache: no second read
-    liquidity.CACHE.clear()
-    thin = asyncio.run(liquidity.option_quote("RELIANCE", STOCK, LIMITS,
-                                              lambda t: RoutedClient([], stock_quote(fresh, volume=20_000))))
-    assert thin["verdict"] == "THIN" and thin["volume_lots"] == 40
-
-
-def test_stock_quote_still_gets_every_check():
-    q = asyncio.run(liquidity.option_quote("RELIANCE", STOCK, LIMITS,
-                                           lambda t: RoutedClient([], stock_quote("2026-10-06T04:00:00+00:00"))))
-    assert q["verdict"] == "NO_QUOTE" and "stale" in q["reasons"][0]
-    liquidity.CACHE.clear()
-    closed = asyncio.run(liquidity.option_quote("RELIANCE", STOCK, LIMITS, lambda t: RoutedClient(
-        [], stock_quote(datetime.now(timezone.utc).isoformat(), source="KITE_CLOSED"))))
-    assert closed["verdict"] == "NO_QUOTE" and "not a live feed" in closed["reasons"][0]
-
-
-def test_no_single_contract_quote_is_no_quote_with_the_precise_reason():
-    q = asyncio.run(liquidity.option_quote("RELIANCE", STOCK, LIMITS, lambda t: RoutedClient([], None)))
-    assert q["verdict"] == "NO_QUOTE"
-    assert q["reasons"] == ["Insight has no quote for RELIANCE26OCT1400CE: RELIANCE26OCT1400CE is not an option "
-                            "contract in the Kite NFO instrument list"]
-    liquidity.CACHE.clear()
-    down = asyncio.run(liquidity.option_quote("RELIANCE", STOCK, LIMITS, lambda t: RoutedClient([], None, status=503)))
-    assert down["reasons"] == ["Insight has no quote for RELIANCE26OCT1400CE: HTTP 503 (Kite is not logged in)"]
-
-
-def test_forty_concurrent_contract_reads_are_one_batched_request():
-    fresh = datetime.now(timezone.utc).isoformat()
-    symbols = [f"STOCK{i}26OCT100CE" for i in range(40)]
-    quotes = {t: {**stock_quote(fresh), "tradingsymbol": t} for t in symbols}
-    calls = []
-    factory = lambda timeout: RoutedClient(calls, None, quotes=quotes)
-
-    async def run():
-        return await asyncio.gather(*(liquidity.fetch_contract_quote(t, factory) for t in symbols + symbols[:5]))
-    results = asyncio.run(run())
-    assert len(calls) == 1 and calls[0].count(",") == 39             # one request, each symbol once
-    assert all(body["tradingsymbol"] == t and reason is None for (body, reason), t in zip(results, symbols + symbols[:5]))
-    asyncio.run(run())
-    assert len(calls) == 1                                           # every symbol now served from the TTL cache
-
-
-def test_prefetch_warms_every_card_in_one_request_then_cards_read_the_cache():
-    fresh = datetime.now(timezone.utc).isoformat()
-    calls = []
-    factory = lambda timeout: RoutedClient(calls, stock_quote(fresh))
-    asyncio.run(liquidity.prefetch_contract_quotes(["RELIANCE26OCT1400CE", "BOGUS26OCT1CE", None, "bad symbol"], factory))
-    assert calls == ["http://127.0.0.1:8004/api/market/option-quotes?ts=RELIANCE26OCT1400CE,BOGUS26OCT1CE"]
-    q = asyncio.run(liquidity.option_quote("RELIANCE", STOCK, LIMITS, factory))
-    assert q["verdict"] == "OK" and [c for c in calls if "option-quotes" in c] == calls[:1]
-
-
-def test_stock_quote_passes_quote_vs_levels_inside_the_card_levels():
-    from orchestrator.ideas import risk_gate
-    fresh = datetime.now(timezone.utc)
-    q = asyncio.run(liquidity.option_quote("RELIANCE", STOCK, LIMITS,
-                                           lambda t: RoutedClient([], stock_quote(fresh.isoformat()))))
-    context = {"quote_required": True, "now": fresh, "approval_quote": {"max_entry_drift_percent": 10},
-               "quote": {"bid": q["bid"], "ask": q["ask"], "ltp": q["ltp"], "volume": q["volume_lots"],
-                         "oi": q["oi_lots"], "as_of": q["as_of"]}}
-    subject = {"event_type": "IDEA", "entry": 21.0, "stop": 17.0, "targets": [24.0, 27.0]}
-    check = risk_gate._quote_vs_levels(subject, context, {}, {})
-    assert check["status"] == "PASS", check
-    assert risk_gate._quote_vs_levels(subject, {**context, "quote": None}, {}, {})["status"] == "UNAVAILABLE"
-
-
-def test_index_contract_in_the_chain_does_not_read_the_single_quote():
-    calls = []
-    body = chain(ts=datetime.now(timezone.utc).isoformat())
-    q = asyncio.run(liquidity.option_quote("X", CONTRACT, LIMITS, lambda t: RoutedClient(calls, None, chain_body=body)))
-    assert q["verdict"] == "OK" and len(calls) == 1 and "/option-chain/X" in calls[0]

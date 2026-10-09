@@ -127,21 +127,6 @@ def create_app(data: InsightData | None = None, store: SnapshotStore | None = No
         chain = await sources.option_chain(symbol, expiry)
         return {k: v for k, v in chain.items() if not k.startswith("_")}
 
-    @app.get("/api/market/option-quote/{tradingsymbol}")
-    async def option_quote(tradingsymbol: str):
-        """T-526: one NFO option contract quoted from Kite (read-only /quote), leg fields as in the option chain.
-        400 for a symbol that is not an unexpired NFO option."""
-        return await data.option_quote(tradingsymbol)
-
-    @app.get("/api/market/option-quotes")
-    async def option_quotes(ts: str = Query(default="", max_length=4096)):
-        """T-526 batching: ?ts=A,B,C (at most 100) in ONE Kite /quote call; per-symbol bodies as the single route.
-        Unknown, non-option or expired symbols are listed in `invalid` and never sent to Kite."""
-        symbols = [s for s in (part.strip() for part in ts.split(",")) if s]
-        if not symbols:
-            raise KiteError("ts is required: comma-separated NFO option tradingsymbols", "INVALID")
-        return await data.option_quotes(symbols)
-
     @app.get("/api/instruments/{symbol}")
     async def instrument_facts(symbol: str):
         """Lot size, strike step, tick size and expiries from Kite (R-068 source of truth)."""
