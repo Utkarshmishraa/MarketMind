@@ -14,6 +14,7 @@ set -uo pipefail
 
 C="${1:?usage: client-e2e.sh <client-dir> [playwright args]}"; shift
 C="$(cd "$C" && pwd)" || exit 2
+AIAD_DIR="$(cd "$C/../../../../aiad/apps/web" && pwd)" || exit 2
 EXTRA=("$@")
 LOGDIR="${CLIENT_E2E_LOGDIR:-$(mktemp -d /tmp/client-e2e.XXXXXX)}"   # not test-results/: Playwright empties it
 mkdir -p "$LOGDIR"
@@ -22,6 +23,8 @@ skip() { echo "[SKIP] client e2e — $1"; echo "[SKIP] visual regression — $1"
 [ -x "$C/node_modules/.bin/next" ] || skip "no next in $C/node_modules"
 [ -x "$C/node_modules/.bin/playwright" ] && [ -d "$C/node_modules/@playwright/test" ] || skip "no @playwright/test in $C/node_modules"
 [ -f "$C/.next/BUILD_ID" ] || skip "no production build in $C/.next (the build step failed or did not run)"
+[ -x "$AIAD_DIR/node_modules/.bin/next" ] || skip "no next in $AIAD_DIR/node_modules"
+[ -f "$AIAD_DIR/.next/BUILD_ID" ] || skip "no AIAD web production build in $AIAD_DIR/.next"
 # Same Chromium detection as the gate's -ui.cjs suites, plus the dev user's cache when run as root (precheck).
 if [ -z "${PLAYWRIGHT_BROWSERS_PATH:-}" ]; then
   for d in "$HOME/.cache/ms-playwright" /home/utkarsh/.cache/ms-playwright; do
@@ -31,12 +34,22 @@ fi
 ls "${PLAYWRIGHT_BROWSERS_PATH:-/nonexistent}"/chromium* >/dev/null 2>&1 || skip "Chromium not found (PLAYWRIGHT_BROWSERS_PATH or ~/.cache/ms-playwright)"
 
 PORT="$(node -e "const s=require('net').createServer();s.listen(0,'127.0.0.1',()=>{console.log(s.address().port);s.close()})")" || skip "no free port"
+AIAD_PORT=3110
+node -e "const s=require('net').createServer();s.once('error',()=>process.exit(1));s.listen($AIAD_PORT,'127.0.0.1',()=>s.close())" || skip "AIAD test port $AIAD_PORT is already in use"
 export PLAYWRIGHT_BASE_URL="http://127.0.0.1:$PORT"
+export AIAD_WEB_BASE_URL="http://127.0.0.1:$AIAD_PORT"
 SERVER_LOG="$LOGDIR/next-start.log"
 (cd "$C" && exec setsid env NEXT_TELEMETRY_DISABLED=1 AI_PORT=9 ORCHESTRATOR_PORT=9 TRACKER_PORT=9 \
   ./node_modules/.bin/next start -p "$PORT" -H 127.0.0.1) >"$SERVER_LOG" 2>&1 &
 SERVER_PID=$!
-stop_server() { kill -TERM -- "-$SERVER_PID" 2>/dev/null || kill -TERM "$SERVER_PID" 2>/dev/null; wait "$SERVER_PID" 2>/dev/null; }
+AIAD_LOG="$LOGDIR/aiad-next-start.log"
+(cd "$AIAD_DIR" && exec setsid env NEXT_TELEMETRY_DISABLED=1 ./node_modules/.bin/next start -p "$AIAD_PORT" -H 127.0.0.1) >"$AIAD_LOG" 2>&1 &
+AIAD_PID=$!
+stop_server() {
+  kill -TERM -- "-$SERVER_PID" 2>/dev/null || kill -TERM "$SERVER_PID" 2>/dev/null
+  kill -TERM -- "-$AIAD_PID" 2>/dev/null || kill -TERM "$AIAD_PID" 2>/dev/null
+  wait "$SERVER_PID" 2>/dev/null; wait "$AIAD_PID" 2>/dev/null
+}
 trap stop_server EXIT
 
 ready=0
@@ -48,6 +61,16 @@ done
 if [ "$ready" != 1 ]; then
   echo "[FAIL] client e2e — next start did not serve $PLAYWRIGHT_BASE_URL"; tail -15 "$SERVER_LOG"
   echo "[FAIL] visual regression — no server"; exit 1
+fi
+aiad_ready=0
+for _ in $(seq 1 120); do
+  if node -e "fetch(process.env.AIAD_WEB_BASE_URL).then(r=>process.exit(r.status<500?0:1),()=>process.exit(1))" 2>/dev/null; then aiad_ready=1; break; fi
+  kill -0 "$AIAD_PID" 2>/dev/null || break
+  sleep 0.5
+done
+if [ "$aiad_ready" != 1 ]; then
+  echo "[FAIL] client e2e — AIAD web did not serve $AIAD_WEB_BASE_URL"; tail -15 "$AIAD_LOG"
+  echo "[FAIL] visual regression — no AIAD fixture server"; exit 1
 fi
 
 UPDATE="--update-snapshots=none"   # the gate never writes a baseline

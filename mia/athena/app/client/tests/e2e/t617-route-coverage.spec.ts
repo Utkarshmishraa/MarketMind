@@ -1,0 +1,143 @@
+import {mkdir} from 'node:fs/promises';
+import path from 'node:path';
+import {test, expect, type Page, type TestInfo} from './support/test';
+
+const ATHENA_BASE = process.env.PLAYWRIGHT_BASE_URL || 'http://127.0.0.1:3000';
+const AIAD_BASE = process.env.AIAD_WEB_BASE_URL || 'http://127.0.0.1:3101';
+const VIEWPORTS = [[1366, 768], [1673, 908]] as const;
+const ATHENA_ROUTES = [
+  '/', '/dashboard', '/personal-trades', '/market-insight', '/chart', '/news', '/portfolio', '/session',
+  '/settings', '/system', '/batches', '/development', '/ux-designs', '/insight', '/chat', '/audit',
+  '/backtesting', '/ledger-maintenance', '/login', '/kite-callback', '/orchestrator',
+] as const;
+const AIAD_VIEWS = [
+  ['Overview', 'overview', 'Overview', ''], ['Chat', 'chat', 'Chat', ''], ['History', 'history', 'History', ''],
+  ['Knowledge', 'knowledge', 'Knowledge', ''], ['Market', 'market', 'Market', ''],
+  ['Registry', 'overview', 'Overview', 'Applications'], ['Repository', 'repo', 'Repository', ''],
+  ['Requests', 'requests', 'Requests', ''], ['Storage', 'overview', 'Overview', 'Storage and retention'],
+  ['Admission', 'overview', 'Overview', 'Model admission'],
+] as const;
+
+test.use({baseURL: ATHENA_BASE, serviceWorkers: 'block'});
+
+function json(body: unknown, status = 200) {
+  return {status, contentType: 'application/json', body: JSON.stringify(body)};
+}
+
+function fixture(pathname: string): unknown {
+  if (pathname.endsWith('/api/aiad/status')) return {
+    healthy: true, ollama: {status: 'ok', version: 'fixture', error: null}, models: [], warnings: [],
+    hardware: {environment: 'SIMULATED', cpu: {model: 'fixture', physical_cores: 8, logical_cores: 16, utilization_percent: 3},
+      ram: {used: 1, total: 8, available: 7}, gpus: [], inference_location: 'local', missing: []},
+  };
+  if (pathname.endsWith('/api/aiad/trust')) return {assessments: []};
+  if (pathname.endsWith('/api/aiad/admission')) return {
+    gpus: [], ram: {total: 8_000_000_000, available: 7_000_000_000}, cpu_percent: 3,
+    reserves: {ram_bytes: 1_000_000, vram_bytes: 0, max_cpu_percent: 90, applied_ram_bytes: 1_000_000, source: 'fixture'},
+    loaded: [], models: [], decisions: {}, note: 'SIMULATED fixture',
+  };
+  if (pathname.endsWith('/api/aiad/clients')) return {clients: [], capabilities: [], note: 'SIMULATED fixture'};
+  if (pathname.endsWith('/api/aiad/models')) return {models: []};
+  if (pathname.endsWith('/api/aiad/runs')) return {runs: [], categories: []};
+  if (pathname.endsWith('/api/aiad/data/storage')) return {
+    data_dir: 'SIMULATED', stores: [], filesystems: [], thresholds: {free_gb: 1, free_percent: 10},
+    request_log_bytes_per_day: 0, warnings: [], retention: {value: 30, source: 'default', env_default: 30,
+      changed_at: null, range: [1, 365]}, mia: {evidence_retention: 'SIMULATED', detail: 'fixture'},
+  };
+  if (pathname.endsWith('/api/aiad/data/requests')) return {
+    items: [], facets: {clients: {}, statuses: {}, kinds: {}}, retention: {value: 30, source: 'default', env_default: 30},
+  };
+  if (pathname.endsWith('/api/aiad/data/knowledge/metrics')) return {documents: {count: 0, chunks: 0}};
+  if (pathname.endsWith('/api/aiad/data/knowledge/search')) return {query: 'fixture', count: 0, results: []};
+  if (pathname.endsWith('/api/aiad/market/status')) return {reachable: true, mia_url: 'SIMULATED', decision: null};
+  if (pathname.endsWith('/api/aiad/market/analytics')) return {
+    overall: {n_closed: 0, wins: 0, losses: 0, win_rate: null, win_rate_ci95: null, expectancy_points: null,
+      avg_win_points: null, avg_loss_points: null, profit_factor: null, max_drawdown_points: null,
+      longest_losing_streak: 0, total_points: null, avg_r: null, r_trades: 0,
+      reliability: {label: 'insufficient', note: 'SIMULATED fixture'}},
+    breakdowns: {}, excluded: {}, warnings: [], records_pulled: 0, records_unreadable: 0, note: 'SIMULATED fixture',
+  };
+  if (pathname.endsWith('/api/aiad/projects')) return {items: []};
+  if (pathname.includes('/api/')) return {};
+  return {ok: true, mode: 'SIMULATED'};
+}
+
+async function mockBackends(page: Page, base: string) {
+  const origin = new URL(base).origin;
+  const appOrigins = new Set([origin, new URL(AIAD_BASE).origin]);
+  await page.route('**/*', async route => {
+    const request = route.request(), url = new URL(request.url());
+    const backend = !appOrigins.has(url.origin) || url.pathname.startsWith('/api/') || url.pathname.startsWith('/mia-backend/');
+    if (!backend) return route.continue();
+    if (!['GET', 'HEAD', 'OPTIONS'].includes(request.method())) return route.fulfill(json({ok: true, mode: 'SIMULATED'}));
+    return route.fulfill(json(fixture(url.pathname)));
+  });
+}
+
+async function inspect(page: Page, name: string, pathname: string, width: number, height: number, info: TestInfo, assertRoute?: () => Promise<void>) {
+  const errors: string[] = [], failures: string[] = [], badResponses: string[] = [];
+  page.on('pageerror', error => errors.push(`${error.name}: ${error.message.slice(0, 160)}`));
+  page.on('console', message => { if (message.type() === 'error') errors.push(`console:${message.text().slice(0, 120)}`); });
+  page.on('requestfailed', request => {
+    // Next cancels speculative route prefetches when another navigation wins; those are not failed page dependencies.
+    if (request.failure()?.errorText !== 'net::ERR_ABORTED') failures.push(`${request.method()} ${new URL(request.url()).pathname}`);
+  });
+  page.on('response', response => {
+    if (response.status() >= 400) badResponses.push(`${response.status()} ${new URL(response.url()).pathname}`);
+  });
+  await page.setViewportSize({width, height});
+  await page.clock.setFixedTime(new Date('2026-10-08T11:41:58+05:30'));
+  const response = await page.goto(pathname, {waitUntil: 'domcontentloaded'});
+  expect(response?.status(), `${name} document response`).toBeLessThan(400);
+  await expect(page.locator('body')).toBeVisible();
+  if (assertRoute) await assertRoute();
+  await page.waitForLoadState('networkidle');
+  const metrics = await page.evaluate(() => {
+    const text = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
+    const below = [] as {text: string; px: number; tag: string; className: string}[];
+    for (let node = text.nextNode(); node; node = text.nextNode()) {
+      if (!node.textContent?.trim()) continue;
+      const parent = node.parentElement;
+      if (!parent || parent.getClientRects().length === 0) continue;
+      const style = getComputedStyle(parent);
+      if (style.visibility === 'hidden' || style.display === 'none') continue;
+      const px = Number.parseFloat(style.fontSize);
+      if (px < 12) below.push({text: node.textContent.trim().slice(0, 36), px, tag: parent.tagName, className: String(parent.className)});
+    }
+    return {width: document.documentElement.scrollWidth, height: document.documentElement.scrollHeight,
+      viewportWidth: innerWidth, viewportHeight: innerHeight, below};
+  });
+  const dir = path.join(process.env.T617_SCREENSHOT_DIR || 'test-results/t617', `${name.replace(/[^a-z0-9]+/gi, '-')}-${width}x${height}`);
+  await mkdir(path.dirname(dir), {recursive: true});
+  await page.screenshot({path: `${dir}.png`, fullPage: true});
+  expect(errors, `${name}: browser exceptions`).toEqual([]);
+  expect(failures, `${name}: failed requests`).toEqual([]);
+  expect(badResponses, `${name}: unsuccessful responses`).toEqual([]);
+  expect(metrics.width, `${name}: horizontal overflow`).toBeLessThanOrEqual(width + 1);
+  expect(metrics.below, `${name}: visible text below 12px`).toEqual([]);
+  await info.attach(`${name.replace(/[^a-z0-9]+/gi, '-')}-${width}x${height}`, {
+    body: await page.screenshot(), contentType: 'image/png',
+  });
+}
+
+for (const route of ATHENA_ROUTES) {
+  for (const [width, height] of VIEWPORTS) {
+    test(`Athena route ${route} at ${width}x${height}`, async ({page}, info) => {
+      await mockBackends(page, ATHENA_BASE);
+      await inspect(page, route, route, width, height, info);
+    });
+  }
+}
+
+for (const [name, tab, selectedTab, heading] of AIAD_VIEWS) {
+  for (const [width, height] of VIEWPORTS) {
+    test(`AIAD ${name} at ${width}x${height}`, async ({page}, info) => {
+      await mockBackends(page, AIAD_BASE);
+      const pathname = `/?tab=${tab}`;
+      await inspect(page, `AIAD-${name}`, `${AIAD_BASE}${pathname}`, width, height, info, async () => {
+        await expect(page.getByRole('tab', {name: selectedTab, exact: true})).toHaveAttribute('aria-selected', 'true');
+        if (heading) await expect(page.getByRole('heading', {name: heading, exact: true})).toBeVisible();
+      });
+    });
+  }
+}

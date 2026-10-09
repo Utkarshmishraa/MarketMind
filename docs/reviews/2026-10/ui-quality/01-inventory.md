@@ -1,34 +1,34 @@
 # Route and control coverage inventory (T-616 / T-617)
 
-Status: working inventory, 9 Oct 2026. Browser coverage is still being built in T-617; a listed existing test covers only the
-named behavior, not every control on that route. Browser runs use deterministic fixtures and a fixed clock. No live portfolio
-or market data is used.
+Status: T-617 route sweep, 9 Oct 2026. Each existing test covers only the named behavior, not every control on that route.
+The new mocked browser sweep ran all Athena routes and AIAD views at both sizes; Athena home has a recorded 11.25 px font
+finding (T-624). Screenshots are fixture-only under the ignored `test-results/t617/` folder.
 
 ## Athena client routes
 
 | Route | Primary surface / important checks | Existing automated coverage | T-617 route sweep |
 |---|---|---|---|
-| `/` | Home shell, clock, health and navigation | `home-hydration.spec.ts`; `app-shell-nav.test.jsx` | pending |
-| `/dashboard` | Market state, alerts, current ideas, service health | `t552-dashboard-single-screen.spec.ts`; `dashboard-index-selection.spec.ts`; `dashboard-redesign.spec.ts` | pending |
-| `/personal-trades` | Positions, trade list, summary and import | `t607-personal-trades-fit.spec.ts`; `personal-trades-v2-layout.spec.ts`; Personal Trades vitest files | pending |
-| `/market-insight` | Insight cards, source and age, chart and selectors | `t595-market-insight-single-screen.spec.ts`; `t608-market-insight-layout.spec.ts`; Market Insight vitest files | pending |
-| `/chart` | Live chart, timeframe and instrument controls | `t610-live-chart-layout.spec.ts`; chart interaction/history vitest files | pending |
-| `/news` | Feed labels, ordering and pagination | `news-labels.spec.ts`; `new-pages.spec.ts` | pending |
-| `/portfolio` | Kite holdings, allocation, imported holdings and summary | `t595-portfolio-single-screen.spec.ts`; `t595-portfolio-layout.test.jsx` | pending |
-| `/session` | Session status, freshness and read-only checks | `session-v2.test.jsx` | pending |
-| `/settings` | Readable settings, values, sources and validation | `settings-v2.test.jsx` | pending |
-| `/system` | Service and data-source states | no route-level Playwright test found | pending |
-| `/batches` | Batch list, progress and failure detail | `batch-health.test.js` | pending |
-| `/development` | Version, branch/gate details, responsive columns | `t600-development-columns-scroll.test.js` | pending |
-| `/ux-designs` | Design index, filters and proposal detail | `ux-designs.test.jsx` | pending |
-| `/insight` | Original Insight surface and unavailable states | `module-insights.test.js` | pending |
-| `/chat` | AIAD handoff and provider/availability states | `new-pages.spec.ts` checks the legacy link redirect; `ai-chip.test.jsx` | pending |
-| `/audit` | Audit evidence and status | no route-level Playwright test found | pending |
-| `/backtesting` | Parameters, run results and provenance | `new-pages.spec.ts`; `t427-backtest-symbol-empty.test.jsx` | pending |
-| `/ledger-maintenance` | Reconciliation and ledger maintenance controls | no route-level Playwright test found | pending |
-| `/login` | Kite login state and callback link | no route-level Playwright test found | pending |
-| `/kite-callback` | Callback success/failure and no credential display | no route-level Playwright test found | pending |
-| `/orchestrator` | Embedded Orchestrator surface and unavailable fallback | `orchestrator-page.test.jsx`; `orchestrator-frame-fallback.test.jsx` | pending |
+| `/` | Home shell, clock, health and navigation | `home-hydration.spec.ts`; `app-shell-nav.test.jsx` | 2 sizes tested; two visible `0` labels at 11.25 px (T-624) |
+| `/dashboard` | Market state, alerts, current ideas, service health | `t552-dashboard-single-screen.spec.ts`; `dashboard-index-selection.spec.ts`; `dashboard-redesign.spec.ts` | PASS at both sizes |
+| `/personal-trades` | Positions, trade list, summary and import | `t607-personal-trades-fit.spec.ts`; `personal-trades-v2-layout.spec.ts`; Personal Trades vitest files | PASS at both sizes |
+| `/market-insight` | Insight cards, source and age, chart and selectors | `t595-market-insight-single-screen.spec.ts`; `t608-market-insight-layout.spec.ts`; Market Insight vitest files | PASS at both sizes |
+| `/chart` | Live chart, timeframe and instrument controls | `t610-live-chart-layout.spec.ts`; chart interaction/history vitest files | PASS at both sizes |
+| `/news` | Feed labels, ordering and pagination | `news-labels.spec.ts`; `new-pages.spec.ts` | PASS at both sizes |
+| `/portfolio` | Kite holdings, allocation, imported holdings and summary | `t595-portfolio-single-screen.spec.ts`; `t595-portfolio-layout.test.jsx` | PASS at both sizes |
+| `/session` | Session status, freshness and read-only checks | `session-v2.test.jsx` | PASS at both sizes |
+| `/settings` | Readable settings, values, sources and validation | `settings-v2.test.jsx` | PASS at both sizes |
+| `/system` | Service and data-source states | no route-level Playwright test found | PASS at both sizes |
+| `/batches` | Batch list, progress and failure detail | `batch-health.test.js` | PASS at both sizes |
+| `/development` | Version, branch/gate details, responsive columns | `t600-development-columns-scroll.test.js` | PASS at both sizes |
+| `/ux-designs` | Design index, filters and proposal detail | `ux-designs.test.jsx` | PASS at both sizes |
+| `/insight` | Original Insight surface and unavailable states | `module-insights.test.js` | PASS at both sizes |
+| `/chat` | AIAD handoff and provider/availability states | `new-pages.spec.ts` checks the legacy link redirect; `ai-chip.test.jsx` | PASS at both sizes; redirected to isolated AIAD build |
+| `/audit` | Audit evidence and status | no route-level Playwright test found | PASS at both sizes |
+| `/backtesting` | Parameters, run results and provenance | `new-pages.spec.ts`; `t427-backtest-symbol-empty.test.jsx` | PASS at both sizes |
+| `/ledger-maintenance` | Reconciliation and ledger maintenance controls | no route-level Playwright test found | PASS at both sizes |
+| `/login` | Kite login state and callback link | no route-level Playwright test found | PASS at both sizes |
+| `/kite-callback` | Callback success/failure and no credential display | no route-level Playwright test found | PASS at both sizes |
+| `/orchestrator` | Embedded Orchestrator surface and unavailable fallback | `orchestrator-page.test.jsx`; `orchestrator-frame-fallback.test.jsx` | PASS at both sizes |
 
 ## AIAD web views
 
@@ -37,16 +37,16 @@ independent URLs. T-617 must select every tab and verify those three Overview se
 
 | View | Browser route / interaction | Existing automated coverage | T-617 route sweep |
 |---|---|---|---|
-| Overview | `/?tab=overview`; status, model, hardware, Registry, Storage, Admission | no browser suite found | pending |
-| Chat | `/?tab=chat`; model selection and response states | no browser suite found | pending |
-| History | `/?tab=history`; filter and request detail | no browser suite found | pending |
-| Knowledge | `/?tab=knowledge`; search and result evidence | no browser suite found | pending |
-| Market | `/?tab=market`; market explanation and availability | no browser suite found | pending |
-| Registry | `/?tab=overview`; Registry section within Overview | no browser suite found | pending |
-| Repository | `/?tab=repo`; indexed sources and local status | no browser suite found | pending |
-| Requests | `/?tab=requests`; request status and detail | no browser suite found | pending |
-| Storage | `/?tab=overview`; Storage and retention section within Overview | no browser suite found | pending |
-| Admission | `/?tab=overview`; model admission section within Overview | no browser suite found | pending |
+| Overview | `/?tab=overview`; status, model, hardware, Registry, Storage, Admission | no browser suite found | PASS at both sizes |
+| Chat | `/?tab=chat`; model selection and response states | no browser suite found | PASS at both sizes |
+| History | `/?tab=history`; filter and request detail | no browser suite found | PASS at both sizes |
+| Knowledge | `/?tab=knowledge`; search and result evidence | no browser suite found | PASS at both sizes |
+| Market | `/?tab=market`; market explanation and availability | no browser suite found | PASS at both sizes |
+| Registry | `/?tab=overview`; Registry section within Overview | no browser suite found | PASS at both sizes |
+| Repository | `/?tab=repo`; indexed sources and local status | no browser suite found | PASS at both sizes |
+| Requests | `/?tab=requests`; request status and detail | no browser suite found | PASS at both sizes |
+| Storage | `/?tab=overview`; Storage and retention section within Overview | no browser suite found | PASS at both sizes |
+| Admission | `/?tab=overview`; model admission section within Overview | no browser suite found | PASS at both sizes |
 
 ## Coverage limits
 

@@ -13,11 +13,16 @@ fail=0
 if [ "$WHAT" = client ] || [ "$WHAT" = all ]; then
   NM=/opt/marketmind/mia/athena/app/client/node_modules
   C="$W/mia/athena/app/client"
+  AIAD_NM=/opt/marketmind/aiad/apps/web/node_modules
+  A="$W/aiad/apps/web"
   mkdir -p "$C/node_modules"
   for e in "$NM"/* "$NM"/.bin; do b="$(basename "$e")"; [ -e "$C/node_modules/$b" ] || [ -L "$C/node_modules/$b" ] || ln -sn "$e" "$C/node_modules/$b"; done
+  mkdir -p "$A/node_modules"
+  for e in "$AIAD_NM"/* "$AIAD_NM"/.bin; do b="$(basename "$e")"; [ -e "$A/node_modules/$b" ] || [ -L "$A/node_modules/$b" ] || ln -sn "$e" "$A/node_modules/$b"; done
   (cd "$C" && timeout 600 ./node_modules/.bin/vitest run) || { echo "PRECHECK FAIL: vitest"; fail=1; }
   # Same as the release gate: dead backend ports in the build, then client e2e + visual regression on it (T-618).
-  (cd "$C" && NEXT_TELEMETRY_DISABLED=1 AI_PORT=9 ORCHESTRATOR_PORT=9 TRACKER_PORT=9 timeout 600 ./node_modules/.bin/next build >/tmp/precheck-build.log 2>&1) || { echo "PRECHECK FAIL: next build (see /tmp/precheck-build.log)"; grep -iE "error|failed" /tmp/precheck-build.log | head -10; fail=1; }
+  (cd "$A" && NEXT_TELEMETRY_DISABLED=1 timeout 600 ./node_modules/.bin/next build --webpack >/tmp/precheck-aiad-build.log 2>&1) || { echo "PRECHECK FAIL: AIAD web build (see /tmp/precheck-aiad-build.log)"; grep -iE "error|failed" /tmp/precheck-aiad-build.log | head -10; fail=1; }
+  (cd "$C" && NEXT_PUBLIC_AIAD_URL=http://127.0.0.1:3110 NEXT_TELEMETRY_DISABLED=1 AI_PORT=9 ORCHESTRATOR_PORT=9 TRACKER_PORT=9 timeout 600 ./node_modules/.bin/next build >/tmp/precheck-build.log 2>&1) || { echo "PRECHECK FAIL: next build (see /tmp/precheck-build.log)"; grep -iE "error|failed" /tmp/precheck-build.log | head -10; fail=1; }
   CLIENT_E2E_LOGDIR="$W/client-e2e-logs" bash "$W/scripts/client-e2e.sh" "$C" | tee "$W/client-e2e.out"
   grep -q '^\[PASS\] client e2e' "$W/client-e2e.out" || { echo "PRECHECK FAIL: client e2e"; fail=1; }
   grep -q '^\[PASS\] visual regression' "$W/client-e2e.out" || { echo "PRECHECK FAIL: visual regression"; fail=1; }

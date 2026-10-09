@@ -58,11 +58,15 @@ link_modules() {   # per-entry links: tools write caches (node_modules/.vite) in
 if [ -x "$CLIENT_NM/.bin/vitest" ]; then
   link_modules "$CLIENT_NM" "$WORK/mia/athena/app/client/node_modules"
   run "mia-client vitest" "$WORK/mia/athena/app/client" timeout 600 ./node_modules/.bin/vitest run
+  if [ -x "$AIAD_WEB_NM/.bin/next" ]; then
+    link_modules "$AIAD_WEB_NM" "$WORK/aiad/apps/web/node_modules"
+    run "aiad-web production build" "$WORK/aiad/apps/web" env NEXT_TELEMETRY_DISABLED=1 timeout 600 ./node_modules/.bin/next build --webpack
+  else echo "[FAIL] aiad-web production build — no next at $AIAD_WEB_NM"; failed+=("aiad-web-build"); fi
   # 8 Oct 2026: a route file exporting a helper passed vitest but failed `next build` at deploy. The production build
   # (type and route-export checks) runs here so a deploy can never be the first place it fails.
   # T-618: built with dead backend ports (port 9): the rewrites are fixed at build time and the client e2e below serves
   # this build, so no request from it can reach a live service on this machine.
-  [ -x "$CLIENT_NM/.bin/next" ] && run "mia-client production build" "$WORK/mia/athena/app/client" env NEXT_TELEMETRY_DISABLED=1 AI_PORT=9 ORCHESTRATOR_PORT=9 TRACKER_PORT=9 timeout 900 ./node_modules/.bin/next build
+  [ -x "$CLIENT_NM/.bin/next" ] && run "mia-client production build" "$WORK/mia/athena/app/client" env NEXT_PUBLIC_AIAD_URL=http://127.0.0.1:3110 NEXT_TELEMETRY_DISABLED=1 AI_PORT=9 ORCHESTRATOR_PORT=9 TRACKER_PORT=9 timeout 900 ./node_modules/.bin/next build
   # T-618: the client Playwright specs (tests/e2e/*.spec.ts) and the visual baselines, on that build: `next start` on a
   # free port, every backend call mocked, PLAYWRIGHT_BASE_URL set; prints "[PASS|FAIL|SKIP] client e2e" and
   # "... visual regression". Uses the commit's own runner, like every other suite here.
@@ -71,6 +75,7 @@ if [ -x "$CLIENT_NM/.bin/vitest" ]; then
     CLIENT_E2E_LOGDIR="$WORK/client-e2e-logs" bash "$WORK/scripts/client-e2e.sh" "$WORK/mia/athena/app/client" >"$ce_out" 2>&1
     ce_rc=$?
     cat "$ce_out"
+    [ "$ce_rc" = 0 ] || failed+=("client-e2e-runner")
     grep -q '^\[FAIL\] client e2e' "$ce_out" && failed+=("client-e2e")
     grep -q '^\[FAIL\] visual regression' "$ce_out" && failed+=("visual-regression")
     if [ "$ce_rc" = 1 ] && ! grep -q '^\[FAIL\]' "$ce_out"; then echo "[FAIL] client e2e — runner exited 1 without a result"; failed+=("client-e2e"); fi

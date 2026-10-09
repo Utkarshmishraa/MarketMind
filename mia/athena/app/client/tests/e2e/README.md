@@ -1,11 +1,13 @@
 # Client end-to-end and visual regression tests (T-618)
 
 Every `*.spec.ts` here runs in the release gate (`scripts/release-gate.sh`, step "client e2e" and "visual
-regression") and in `scripts/precheck.sh client`, through `scripts/client-e2e.sh`: the production build is served
-with `next start` on a free port, with dead backend ports, and `PLAYWRIGHT_BASE_URL` points the specs at it.
+regression") and in `scripts/precheck.sh client`, through `scripts/client-e2e.sh`: the Athena production build is served
+on a free port with dead backend ports, and the AIAD web build is served on isolated loopback port 3110. Both servers
+are stopped on exit; `PLAYWRIGHT_BASE_URL` and `AIAD_WEB_BASE_URL` point the specs at those builds.
 
-- **One base URL.** Specs use relative `page.goto('/dashboard')` paths; `playwright.config.ts` reads
+- **Test app URLs.** Athena specs use relative `page.goto('/dashboard')` paths; `playwright.config.ts` reads
   `PLAYWRIGHT_BASE_URL` (default `http://127.0.0.1:3000`, a dev server it starts). `support/env.ts` exports it.
+  T-617's AIAD view checks use `AIAD_WEB_BASE_URL`; the test runner sets this to its isolated AIAD server.
 - **No live data.** Import `test` from `./support/test`: it answers every unmocked backend request with a 503, so a
   spec cannot read live market data or live personal P&L. Mock what the page needs with `page.route`, and fix the clock
   with `page.clock.setFixedTime`.
@@ -19,6 +21,11 @@ with `next start` on a free port, with dead backend ports, and `PLAYWRIGHT_BASE_
   never deleted, retried or weakened to go green. Removing the `fixme` is part of the repair ticket.
 
 ## Visual baselines
+
+`t617-route-coverage.spec.ts` sweeps all 21 Athena routes plus AIAD's seven tabs and the Registry, Storage and Admission
+sections at 1366x768 and 1673x908. It blocks service workers, fixes the clock, mocks backend responses, checks browser
+errors, failed requests, HTTP errors, horizontal overflow and visible text below 12 px, and writes fixture screenshots
+under the gitignored `test-results/t617/` directory. It does not fix findings; each confirmed defect gets a BOARD row.
 
 Tests tagged `@visual` compare the viewport with a PNG in `__screenshots__/<spec>/<name>-linux.png` (Dashboard v2,
 Market insight v2, Personal trades v2, Live chart, Portfolio at 1366x768 and 1673x908). They contain fixture data

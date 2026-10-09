@@ -24,14 +24,14 @@ history. MIA's **Development** page reads this file.
 **Board cleanup 9 Oct 2026:** DONE (user-accepted 8 Oct) and SUPERSEDED rows moved verbatim to `docs/board-archive/2026-10.md` under "9 Oct 2026 cleanup"; statuses re-checked against git; built rows marked IN REVIEW with their commits; Codex tickets T-425..T-430 added.
 
 <!-- status:start -->
-**Status at a glance** — generated 09 Oct 2026 21:07 IST (after `cdde794`) by `python scripts/board_summary.py`; do not edit by hand.
+**Status at a glance** — generated 09 Oct 2026 21:16 IST (after `d87f204`) by `python scripts/board_summary.py`; do not edit by hand.
 
 | Owner | IN PROGRESS | IN REVIEW | BLOCKED | TODO | DONE |
 |---|---|---|---|---|---|
-| Claude | 4 | 27 | 3 | 47 | 64 |
+| Claude | 4 | 27 | 3 | 48 | 64 |
 | Codex | 1 | 38 |  | 23 | 13 |
 | User |  | 1 |  | 2 |  |
-| **All (223)** | **5** | **66** | **3** | **72** | **77** |
+| **All (224)** | **5** | **66** | **3** | **73** | **77** |
 
 **In Progress:** T-286 (Codex), T-511 (Claude), T-611 (Claude), T-612 (Claude), T-616 (Claude)
 
@@ -276,6 +276,7 @@ Test command shorthands (copy exactly): **PYT** `wsl.exe -d Ubuntu-22.04 -- bash
 | T-622 | P2 desk sound controls overflow at every size ('Alert sound' over the bias why-chip, 'Sound test' cut) and desk text below the 12 px floor (11 px; 10.83 px at 1673) (docs/reviews/2026-10/ui-quality/00-baseline.md D-07, D-11) | Claude | Claude review | TODO (P2, fold into the T-611/T-612 desk rebuild) | FUNCTIONAL: no overlap at 1366/1536/1673, no text < 12 px in the desk; UX: controls readable |
 | T-623 | precheck.sh false failure: tests/ops/test_study_fresh_export.py needs Windows powershell.exe to open a script, which cannot read the precheck's WSL /tmp copy (docs/reviews/2026-10/ui-quality/00-baseline.md G9); make precheck copy to a Windows-reachable temp dir for ops (or mark that test Windows-path-only with a clear skip reason, matching the gate) | Claude | Claude review | TODO (P2) | precheck.sh ops passes on a clean HEAD where the gate passes |
 | T-619 | Repair or retire the client e2e tests T-618 quarantined with test.fixme (root causes in each spec): (1) dashboard-index-selection, dashboard-redesign and the first market-desk-readability test were written for the v1 dashboard before ?dash=v2 became the default and before v1 read indices from the Orchestrator, and passed only while unmocked calls reached real backends; (2) new-pages: the dashboard, news and backtesting tests expect pre-redesign headings ('NIFTY 50 heatmap', the news card heading, 'Recent run'); (3) global-alert-sound: the critical banner renders the alert text twice (screen-reader live region + visible line), so getByText is ambiguous (strict mode) before the beep count; (4) t608 Market insight at 1366x768 and 1280x720 on Linux Chromium: the q4 table wrapper scrolls sideways by 8 px (883>875) with the fallback fonts (Segoe UI / IBM Plex Mono are not installed in WSL), a layout with no slack (decide: fix the layout or ship the fonts to the gate) | Claude | Claude review agent | TODO (9 Oct, from T-618) | Each quarantined test either passes in scripts/client-e2e.sh with its fixme removed or is deleted with the reason in the commit; no fixme left without a ticket |
+| T-624 | P2 Athena home route font-floor finding (T-617 mocked route sweep): at both 1366x768 and 1673x908, two visible `0` labels render in unclassed `<small>` elements at 11.25 px; root cause not yet confirmed. Diagnose and correct the shared style at its source, then keep the T-617 font-floor probe as regression coverage | Claude | Codex review | TODO (9 Oct, route sweep evidence in `test-results/t617/`, gitignored) | FUNCTIONAL: all visible home text is at least 12 px; UX: the two count labels remain clear at both supported sizes |
 
 ## User decisions pending (D-01..D-29; question, options, recommendation and consequence of not deciding are in docs/reviews/PRODUCT-REVIEW-2026-10.md section 6)
 
