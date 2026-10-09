@@ -56,7 +56,7 @@ export default function ResearchRail({ideas, hover, onScan, scanning}) {
       <div className={styles.setups}>
         {[['buy', segment === 'fno' ? 'Calls · bullish' : 'Buy research', buy], ['sell', segment === 'fno' ? 'Puts · bearish' : 'Sell research', sell]].map(([side, title, rows]) => (
           <div key={side}>
-            <h3 data-side={side}>{title} <small title="Shown of all rows in this segment (the strip above counts stocks and options together)">{researchCountText(data, side, segment)}</small></h3>
+            <h3 data-side={side}>{title} <small className={styles.setupCount} title="Shown of all rows in this segment (the strip above counts stocks and options together)">{researchCountText(data, side, segment)}</small></h3>
             {rows.length ? <ol>{rows.map(item => <Row key={`${item.symbol}-${item.status}`} item={item} side={side} asOf={data?.as_of} hover={hover} />)}</ol>
               : <EmptyState kind={ideas.error && !data ? 'disconnected' : 'nodata'} title={ideas.error && !data ? 'Research is offline' : data?.state?.state === 'RUNNING' ? 'Scanning' : 'No setups right now'}>{empty}</EmptyState>}
           </div>
