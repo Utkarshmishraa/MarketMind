@@ -17,11 +17,15 @@ async function getJson(url, ms = 8000, init) {
   } finally { clearTimeout(timer); }
 }
 
+export function startPolling(load, ms) {
+  const timer = setInterval(() => { if (typeof document === 'undefined' || !document.hidden) load(); }, ms);
+  return () => clearInterval(timer);
+}
+
 function usePolling(load, ms) {
   useEffect(() => {
     load();
-    const timer = setInterval(() => { if (!document.hidden) load(); }, ms);
-    return () => clearInterval(timer);
+    return startPolling(load, ms);
   }, [load, ms]);
 }
 
@@ -153,8 +157,8 @@ export function useIndexUniverse(providerSymbol, interval = 60_000) {
       } finally { busy = false; }
     }
     load();
-    const timer = setInterval(() => { if (!document.hidden) load(); }, interval);
-    return () => { active = false; clearInterval(timer); };
+    const stopPolling = startPolling(load, interval);
+    return () => { active = false; stopPolling(); };
   }, [providerSymbol, interval]);
   return state;
 }

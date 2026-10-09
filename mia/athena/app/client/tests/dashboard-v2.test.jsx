@@ -1,7 +1,7 @@
 import { readFileSync, readdirSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import path from 'node:path';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { parseYamlSubset, phaseAt, phaseLabel, dayStatus } from '../components/dashboard-v2/schedule.js';
 import {
@@ -16,7 +16,7 @@ import { buildView, DashboardView } from '../components/dashboard-v2/DashboardV2
 import DashSwitch from '../components/dashboard-v2/DashSwitch.jsx';
 import { DrawerBody, liveChartHref } from '../components/dashboard-v2/ResearchDrawer.jsx';
 import LiveValue, {nextTick} from '../components/dashboard-v2/LiveValue.jsx';
-import {dashboardPollIntervals} from '../components/dashboard/useDashboardData.js';
+import {dashboardPollIntervals, startPolling} from '../components/dashboard/useDashboardData.js';
 import {HeatBand, MarketLine} from '../components/dashboard-v2/parts.jsx';
 
 // T-395 Dashboard v2. Config fixtures are MIA's REAL config files (schedule, calendar, risk.yaml, ideas.yaml), so a
@@ -73,9 +73,25 @@ describe('Dashboard live feel', () => {
     const markup = renderToStaticMarkup(<LiveValue value={101} direction="down">101.00</LiveValue>);
     expect(markup).toContain('data-dir="down"');
   });
-  it('refreshes dashboard indices and company quotes faster only during market hours', () => {
-    expect(dashboardPollIntervals('SESSION')).toEqual({indices: 5000, companies: 15000});
-    expect(dashboardPollIntervals('CLOSED')).toEqual({indices: 60000, companies: 60000});
+  it('runs index and heatmap polling at their session cadence, and slows both after close', () => {
+    vi.useFakeTimers();
+    try {
+      const indices = vi.fn(), heatmap = vi.fn();
+      const session = dashboardPollIntervals('SESSION');
+      const stopIndex = startPolling(indices, session.indices), stopHeatmap = startPolling(heatmap, session.companies);
+      vi.advanceTimersByTime(15_000);
+      expect(indices).toHaveBeenCalledTimes(3);
+      expect(heatmap).toHaveBeenCalledTimes(1);
+      stopIndex(); stopHeatmap();
+
+      const closedIndex = vi.fn(), closedHeatmap = vi.fn();
+      const closed = dashboardPollIntervals('CLOSED');
+      const stopClosedIndex = startPolling(closedIndex, closed.indices), stopClosedHeatmap = startPolling(closedHeatmap, closed.companies);
+      vi.advanceTimersByTime(60_000);
+      expect(closedIndex).toHaveBeenCalledTimes(1);
+      expect(closedHeatmap).toHaveBeenCalledTimes(1);
+      stopClosedIndex(); stopClosedHeatmap();
+    } finally { vi.useRealTimers(); }
   });
   it('keeps the final panel shape while the first index and company responses load', () => {
     const market = renderToStaticMarkup(<MarketLine rows={[]} loading kpis={[]} breadth={{}} phase={{}} fresh={{text: ''}} frozen=""
