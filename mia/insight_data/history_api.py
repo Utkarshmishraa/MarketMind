@@ -51,7 +51,10 @@ def _load(store, symbol: str, day: str | None, strikes=None):
     heads = [h for h in store.chain_headers(symbol, [day]) if h["spot"] and h["expiry"]]
     if not heads:
         return day, [], {}, None, days
-    expiry = heads[-1]["expiry"]
+    latest_at = max(h["at"] for h in heads)
+    # The recorder keeps two expiries per minute. Use the nearest expiry at the
+    # last captured minute for default history so analytics never mix weeklies.
+    expiry = min(h["expiry"] for h in heads if h["at"] == latest_at)
     heads = [h for h in heads if h["expiry"] == expiry]
     return day, heads, store.chain_rows(symbol, days=[day], expiry=expiry, strikes=strikes), expiry, days
 

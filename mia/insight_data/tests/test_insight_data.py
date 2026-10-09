@@ -149,6 +149,76 @@ def test_recorder_stores_one_snapshot_per_minute_only_in_session(monkeypatch, tm
         assert conn.execute("PRAGMA journal_mode").fetchone()[0] == "wal"
 
 
+def test_t599_recorder_stores_two_nearest_expiries_without_mixing_history(monkeypatch, tmp_path):
+    """The extra weekly chain must be queryable while default analytics remain on the front expiry."""
+    from insight_data import snapshots
+    from insight_data.history_api import _load
+
+    class TwoExpiryKite(FakeKite):
+        async def instruments(self, exchange="NFO"):
+            return [
+                {"name": "NIFTY", "instrument_type": side, "segment": "NFO-OPT", "expiry": expiry,
+                 "strike": str(strike), "tradingsymbol": f"NIFTY{expiry}{strike}{side}",
+                 "instrument_token": f"{expiry}{strike}{side}", "lot_size": "65"}
+                for expiry in ("2026-10-06", "2026-10-13")
+                for strike in (22400, 22450)
+                for side in ("CE", "PE")
+            ]
+
+    monkeypatch.setattr(chain_mod, "datetime", type("D", (datetime,), {"now": staticmethod(lambda tz=None: NOW)}))
+    monkeypatch.setattr(snapshots, "SYMBOLS", ("NIFTY",))
+    store = snapshots.SnapshotStore(tmp_path / "snapshots.db")
+    recorder = snapshots.Recorder(InsightData(TwoExpiryKite(), ttl=0), store)
+
+    async def indices():
+        return {"source": "KITE_LIVE", "indices": [{"symbol": "NIFTY", "last": 22421.95}]}
+
+    recorder.data.indices = indices
+    assert asyncio.run(recorder.record_once(NOW)) == 2
+    assert asyncio.run(recorder.record_once(NOW.replace(second=40))) == 0
+    with store.connect() as conn:
+        rows = conn.execute("SELECT symbol, expiry FROM chain_snapshots ORDER BY expiry").fetchall()
+        assert rows == [("NIFTY", "2026-10-06"), ("NIFTY", "2026-10-13")]
+        assert conn.execute("SELECT COUNT(*) FROM chain_rows").fetchone()[0] == 8
+        assert conn.execute("PRAGMA foreign_key_check").fetchall() == []
+    day, heads, by_id, expiry, _ = _load(store, "NIFTY", "2026-10-05")
+    assert day == "2026-10-05" and expiry == "2026-10-06"
+    assert len(heads) == 1 and len(by_id) == 1
+
+
+def test_t599_migrates_existing_snapshot_key_without_losing_rows(tmp_path):
+    import sqlite3
+    from insight_data.snapshots import SnapshotStore
+
+    path = tmp_path / "existing.db"
+    with sqlite3.connect(path) as conn:
+        conn.executescript("""
+            PRAGMA foreign_keys=ON;
+            CREATE TABLE chain_snapshots (
+                id INTEGER PRIMARY KEY AUTOINCREMENT, captured_at TEXT NOT NULL, quote_time TEXT,
+                symbol TEXT NOT NULL, expiry TEXT NOT NULL, source TEXT NOT NULL, spot REAL, atm REAL,
+                pcr REAL, pcr_atm_5 REAL, max_pain REAL, total_ce_oi INTEGER, total_pe_oi INTEGER,
+                UNIQUE(symbol, captured_at));
+            CREATE TABLE chain_rows (
+                snapshot_id INTEGER NOT NULL REFERENCES chain_snapshots(id) ON DELETE CASCADE,
+                strike REAL NOT NULL, side TEXT NOT NULL, ltp REAL, bid REAL, ask REAL, oi INTEGER,
+                oi_change INTEGER, volume REAL, iv REAL, PRIMARY KEY(snapshot_id, strike, side));
+            CREATE INDEX chain_snapshots_day ON chain_snapshots(symbol, captured_at);
+            INSERT INTO chain_snapshots (captured_at, symbol, expiry, source) VALUES
+                ('2026-10-05T11:00:00+05:30', 'NIFTY', '2026-10-06', 'KITE_LIVE');
+            INSERT INTO chain_rows (snapshot_id, strike, side, ltp) VALUES (1, 22400, 'CE', 100);
+        """)
+
+    store = SnapshotStore(path)
+    with store.connect() as conn:
+        conn.execute("INSERT INTO chain_snapshots (captured_at, symbol, expiry, source) VALUES (?, ?, ?, ?)",
+                     ("2026-10-05T11:00:00+05:30", "NIFTY", "2026-10-13", "KITE_LIVE"))
+        assert conn.execute("SELECT id, expiry FROM chain_snapshots ORDER BY id").fetchall() == [
+            (1, "2026-10-06"), (2, "2026-10-13")]
+        assert conn.execute("SELECT ltp FROM chain_rows WHERE snapshot_id=1").fetchone()[0] == 100
+        assert conn.execute("PRAGMA foreign_key_check").fetchall() == []
+
+
 def test_snapshot_status_route(tmp_path):
     from fastapi.testclient import TestClient
 

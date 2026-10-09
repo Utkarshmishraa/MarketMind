@@ -29,7 +29,7 @@ CREATE TABLE IF NOT EXISTS chain_snapshots (
     symbol TEXT NOT NULL, expiry TEXT NOT NULL, source TEXT NOT NULL,
     spot REAL, atm REAL, pcr REAL, pcr_atm_5 REAL, max_pain REAL,
     total_ce_oi INTEGER, total_pe_oi INTEGER,
-    UNIQUE(symbol, captured_at)
+    UNIQUE(symbol, captured_at, expiry)
 );
 CREATE TABLE IF NOT EXISTS chain_rows (
     snapshot_id INTEGER NOT NULL REFERENCES chain_snapshots(id) ON DELETE CASCADE,
@@ -61,9 +61,68 @@ class SnapshotStore:
         conn = sqlite3.connect(self.path, timeout=30)
         conn.execute("PRAGMA journal_mode=WAL")          # project SQLite rule: WAL + busy_timeout
         conn.execute("PRAGMA busy_timeout=30000")
-        conn.execute("PRAGMA foreign_keys=ON")
+        # Existing installations use UNIQUE(symbol, captured_at). Turn FK checks
+        # off only for the short table rebuild below; re-enable them before the
+        # connection is returned to any caller.
+        conn.execute("PRAGMA foreign_keys=OFF")
         conn.executescript(SCHEMA)
+        self._migrate_expiry_key(conn)
+        conn.execute("PRAGMA foreign_keys=ON")
         return conn
+
+    @staticmethod
+    def _migrate_expiry_key(conn: sqlite3.Connection) -> None:
+        """Upgrade the old one-expiry-per-minute key while preserving snapshot IDs and child rows."""
+        unique_keys = []
+        for _, name, unique, *_ in conn.execute("PRAGMA index_list(chain_snapshots)"):
+            if unique:
+                unique_keys.append(tuple(row[2] for row in conn.execute(f'PRAGMA index_info("{name}")')))
+        if ("symbol", "captured_at", "expiry") in unique_keys:
+            return
+        if ("symbol", "captured_at") not in unique_keys:
+            raise sqlite3.DatabaseError("unrecognized chain_snapshots uniqueness key")
+
+        conn.executescript("""
+            BEGIN IMMEDIATE;
+            DROP INDEX IF EXISTS chain_snapshots_day;
+            ALTER TABLE chain_rows RENAME TO chain_rows_old_key;
+            ALTER TABLE chain_snapshots RENAME TO chain_snapshots_old_key;
+            CREATE TABLE chain_snapshots (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                captured_at TEXT NOT NULL,
+                quote_time TEXT,
+                symbol TEXT NOT NULL,
+                expiry TEXT NOT NULL,
+                source TEXT NOT NULL,
+                spot REAL,
+                atm REAL,
+                pcr REAL,
+                pcr_atm_5 REAL,
+                max_pain REAL,
+                total_ce_oi INTEGER,
+                total_pe_oi INTEGER,
+                UNIQUE(symbol, captured_at, expiry)
+            );
+            INSERT INTO chain_snapshots SELECT * FROM chain_snapshots_old_key;
+            CREATE TABLE chain_rows (
+                snapshot_id INTEGER NOT NULL REFERENCES chain_snapshots(id) ON DELETE CASCADE,
+                strike REAL NOT NULL,
+                side TEXT NOT NULL,
+                ltp REAL,
+                bid REAL,
+                ask REAL,
+                oi INTEGER,
+                oi_change INTEGER,
+                volume REAL,
+                iv REAL,
+                PRIMARY KEY(snapshot_id, strike, side)
+            );
+            INSERT INTO chain_rows SELECT * FROM chain_rows_old_key;
+            DROP TABLE chain_rows_old_key;
+            DROP TABLE chain_snapshots_old_key;
+            CREATE INDEX chain_snapshots_day ON chain_snapshots(symbol, captured_at);
+            COMMIT;
+        """)
 
     def save_chain(self, minute: datetime, chain: dict) -> bool:
         with self.connect() as conn:
@@ -258,7 +317,15 @@ class Recorder:
         for symbol in SYMBOLS:
             try:
                 chain = await self.data.option_chain(symbol)
-                saved += await asyncio.to_thread(self.store.save_chain, minute, chain)
+                chains = [chain]
+                expiries = sorted({str(expiry) for expiry in chain.get("expiry_list", []) if expiry})
+                if chain.get("expiry") and len(expiries) > 1:
+                    second = await self.data.option_chain(symbol, expiries[1])
+                    if second.get("expiry") != expiries[1]:
+                        raise ValueError(f"{symbol} returned an unexpected second expiry")
+                    chains.append(second)
+                for item in chains:
+                    saved += await asyncio.to_thread(self.store.save_chain, minute, item)
             except (KiteError, KeyError, sqlite3.Error) as exc:
                 self.last_error = f"{symbol}: {type(exc).__name__}: {exc}"[:200]
                 log.warning("snapshot %s failed: %s", symbol, self.last_error)
