@@ -20,6 +20,9 @@ New session? Read in this order: this file → `docs/CURRENT_STATE.md` → `docs
   **User, 9 Oct 2026: Claude and Codex both have authority** to commit and push their own tickets to `develop` and to
   release to `main` with `bash scripts/promote-main.sh` (full gate + deploy) outside the 08:15-15:45 freeze (hotfix lane
   inside it). Never `--no-verify`. Claude reviews Codex's work when back (15 Oct).
+- **Lanes (user, 9 Oct 2026):** Codex owns all Next.js UI (`mia/athena/app/client`) and the AIAD web app plus their UI tests and
+  visual baselines (precheck + Claude review before release). Claude owns the services, security, data correctness, the release
+  gate and deploys, and desk v2 (:8001) until its rebuild and desk login are done.
 - **One board:** `docs/BOARD.md`, owners Claude, Codex and the user.
   - Only the lead edits it. Every commit that changes a ticket updates its row (status + commit) and runs
     `python scripts/board_summary.py` in the same commit.

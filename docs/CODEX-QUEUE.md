@@ -19,6 +19,11 @@ in the same commit, then take the next item here.
   - Desk v2 (T-525/T-529, Claude): `mia/orchestrator/dashboard/desk-*.js|css`, `mia/orchestrator/desk_watch*.py`,
     `tests/e2e/desk-v2-ui.cjs`
 
+## LANES (user 9 Oct ~22:00): Codex owns ALL Next.js UI (mia/athena/app/client: every page, shell, components) + AIAD web (aiad/apps/web)
++ the UI test suites and visual baselines; every batch passes precheck.sh and Claude reviews it before release. Claude owns the services
+(Orchestrator, Athena API, Tracker, signal engine, insight_data, security, data correctness), the release gate/deploys, and the
+desk v2 (:8001) until the rebuild (T-611/T-612) and the desk login (T-367) are done; then desk UI tickets move to Codex.
+
 ## MANDATORY (user 9 Oct): every UI change ships a Playwright e2e on mocked data (fails on the old code); layout changes add/update a
 visual baseline (fixture data, reason stated); defects close only with the root cause in the row + a regression test the gate runs.
 See CLAUDE.md 'UI testing and root-cause closure'. Also: verify in a REAL browser (click, wait for refreshes); a bug that
