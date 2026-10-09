@@ -1,5 +1,7 @@
 """Central operational records and bounded service probes, independent of signals."""
 import asyncio
+import atexit
+import collections
 import json
 import logging
 import math
@@ -13,7 +15,7 @@ import httpx
 from fastapi import APIRouter, HTTPException, Query, Request, Response
 from starlette.requests import ClientDisconnect
 
-from market_observability.archive import archive_operations
+from market_observability.archive import archive_operations, archive_table_days
 from market_observability.client import sanitize
 from market_observability.redact import redact_text
 from market_observability.settings import get as get_setting
@@ -49,23 +51,128 @@ class KiteTransitions:
         return {'from': previous, 'to': state, 'host': self.host}
 
 
+class TelemetryWriter:
+    """T-567: bounded in-memory queue of telemetry rows, written in batches by one background thread.
+
+    put() never blocks and never touches SQLite: a full queue drops the row and counts it (a rate-limited
+    `telemetry_queue_overflow` WARNING reports the count). The thread flushes every `flush_seconds`, or as soon as
+    `flush_rows` rows wait, in ONE transaction (executemany) on the observability database. flush() runs the same
+    write synchronously (readers, shutdown, tests). A failed write puts the rows back at the head (bounded by
+    queue_max; the excess is dropped and counted) and the next flush retries."""
+
+    WARN_EVERY_S = 60.0
+
+    def __init__(self, store, flush_seconds=None, flush_rows=None, queue_max=None):
+        self.store = store
+        self.flush_seconds = float(get_setting('telemetry_writer', 'flush_seconds') if flush_seconds is None else flush_seconds)
+        self.flush_rows = max(1, int(get_setting('telemetry_writer', 'flush_rows') if flush_rows is None else flush_rows))
+        self.queue_max = max(1, int(get_setting('telemetry_writer', 'queue_max') if queue_max is None else queue_max))
+        self._rows = collections.deque()
+        self._cond = threading.Condition()
+        self._flush_lock = threading.Lock()
+        self._thread = None
+        self._closed = False
+        self.dropped = self.commits = self.written = self.write_errors = 0
+        self._unreported_drops, self._last_warn = 0, -self.WARN_EVERY_S
+
+    def put(self, row) -> bool:
+        with self._cond:
+            if len(self._rows) >= self.queue_max:
+                self.dropped += 1
+                self._unreported_drops += 1
+                return False
+            self._rows.append(row)
+            if len(self._rows) >= self.flush_rows:
+                self._cond.notify()
+            if self._thread is None and not self._closed:
+                self._thread = threading.Thread(target=self._run, name='operations-telemetry-writer', daemon=True)
+                self._thread.start()
+                # Service stop: the TelemetryClient drains into put() on close; this flushes the rest at exit
+                # (registered after the connection pool's close_all, so it runs before it).
+                atexit.register(self.close)
+        return True
+
+    def pending(self) -> int:
+        with self._cond:
+            return len(self._rows)
+
+    def stats(self) -> dict:
+        return {'queued': self.pending(), 'queue_max': self.queue_max, 'dropped': self.dropped,
+                'commits': self.commits, 'written': self.written, 'write_errors': self.write_errors}
+
+    def flush(self) -> int:
+        with self._flush_lock:
+            with self._cond:
+                batch = list(self._rows)
+                self._rows.clear()
+            if batch:
+                try:
+                    with self.store.connect() as conn:
+                        conn.executemany('INSERT OR IGNORE INTO operational_events VALUES (?,?,?,?,?)', batch)
+                    self.commits += 1
+                    self.written += len(batch)
+                except Exception as exc:   # file busy / disk full: keep what fits and retry on the next flush
+                    self.write_errors += 1
+                    with self._cond:
+                        room = max(0, self.queue_max - len(self._rows))
+                        keep = batch[:room]
+                        lost = len(batch) - len(keep)
+                        self._rows.extendleft(reversed(keep))
+                        self.dropped += lost
+                        self._unreported_drops += lost
+                    _log.warning('telemetry_write_failed: %s: %s (%d rows kept for retry, %d dropped)',
+                                 type(exc).__name__, exc, len(keep), lost)
+                    batch = []
+            self._report_drops()
+            return len(batch)
+
+    def _report_drops(self):
+        if not self._unreported_drops or time.monotonic() - self._last_warn < self.WARN_EVERY_S:
+            return
+        count, self._unreported_drops, self._last_warn = self._unreported_drops, 0, time.monotonic()
+        _log.warning('telemetry_queue_overflow: %d telemetry events dropped (queue_max %d)', count, self.queue_max,
+                     extra={'athena_event': 'telemetry_queue_overflow', 'athena_fields': {
+                         'dropped': count, 'dropped_total': self.dropped, 'queue_max': self.queue_max}})
+
+    def _run(self):
+        while True:
+            with self._cond:
+                self._cond.wait_for(lambda: self._closed or len(self._rows) >= self.flush_rows,
+                                    timeout=self.flush_seconds)
+                closed = self._closed
+            try:
+                self.flush()
+            except Exception:   # the writer thread never dies; flush() already logged
+                pass
+            if closed:
+                return
+
+    def close(self, timeout=3.0):
+        with self._cond:
+            self._closed = True
+            self._cond.notify_all()
+            thread = self._thread
+        if thread is not None:
+            thread.join(timeout=timeout)
+        self.flush()
+
+
 class Operations:
-    def __init__(self, repository, urls, deferred=()):
+    def __init__(self, repository, urls, deferred=(), store=None, writer=None):
         # F7-10: `deferred` services are deliberately not deployed (e.g. the Notifier while forwarding is deferred);
         # an unreachable one is reported as NOT_DEPLOYED, not as a failure.
         self.repo, self.urls, self.deferred = repository, urls, frozenset(deferred)
         self.probe_lock = asyncio.Lock()
-        self._write_lock = threading.Lock()
         self.previous_cpu = {}
-        with self.repo.connect() as conn:
-            conn.executescript('''
-            CREATE TABLE IF NOT EXISTS operational_events (
-                event_id TEXT PRIMARY KEY, timestamp TEXT NOT NULL,
-                service TEXT NOT NULL, event TEXT NOT NULL, payload TEXT NOT NULL);
-            CREATE INDEX IF NOT EXISTS operational_timestamp ON operational_events(timestamp);
-            CREATE TABLE IF NOT EXISTS operational_reports (
-                captured_at TEXT PRIMARY KEY, payload TEXT NOT NULL);
-            ''')
+        # T-567: operational_events / operational_reports live in <stem>-observability.sqlite3, never in the trading
+        # database, and telemetry rows are written in batches (TelemetryWriter).
+        from orchestrator.side_stores import observability_store
+        self.store = store or observability_store(self.repo.database_path)
+        self.store.initialize()
+        self.writer = writer or TelemetryWriter(self.store)
+        self.evidence = getattr(self.repo, 'evidence', None)
+        self.migration = None          # None = not finished (or not started); dict = the migration report
+        self._migration_thread = None
 
     def accept(self, event):
         if event.get('service') not in SERVICES:
@@ -83,17 +190,43 @@ class Operations:
         for key, limit in (('message', 'message_max_chars'), ('traceback', 'traceback_max_chars')):
             if isinstance(raw.get(key), str) and isinstance(clean.get('data'), dict):
                 clean['data'][key] = redact_text(raw[key], int(get_setting('logging', limit)))
-        with self._write_lock:
-            with self.repo.connect() as conn:
-                conn.execute('INSERT OR IGNORE INTO operational_events VALUES (?,?,?,?,?)',
-                    (clean['event_id'], clean['timestamp'], clean['service'], clean['event'], json.dumps(clean, allow_nan=False)))
+        # T-567: queued, never written on the caller's thread (a full queue drops and counts; see TelemetryWriter).
+        self.writer.put((clean['event_id'], clean['timestamp'], clean['service'], clean['event'],
+                         json.dumps(clean, allow_nan=False)))
+
+    def close(self):
+        """Flush queued telemetry (service shutdown)."""
+        self.writer.close()
+
+    # ── T-567: one-time move of legacy rows out of the trading database ─────────
+    def start_legacy_migration(self):
+        """Run side_stores.migrate_legacy in a daemon thread (off the event loop). Pruning waits until it finished."""
+        from orchestrator import side_stores
+        if self._migration_thread is not None:
+            return self._migration_thread
+
+        def run():
+            try:
+                if self.evidence is None:
+                    self.migration = {'complete': False, 'errors': ['no evidence store'], 'tables': {}}
+                    return
+                self.migration = side_stores.migrate_legacy(
+                    self.repo.connect, {side_stores.OBSERVABILITY: self.store, side_stores.EVIDENCE: self.evidence})
+            except Exception as exc:   # e.g. a locked file: nothing is lost, the next start continues
+                _log.warning('side_store_migration_failed: %s: %s (rows are kept; the next start continues)',
+                             type(exc).__name__, exc)
+                self.migration = {'complete': False, 'errors': [f'{type(exc).__name__}: {exc}'], 'tables': {}}
+        self._migration_thread = threading.Thread(target=run, name='side-store-migration', daemon=True)
+        self._migration_thread.start()
+        return self._migration_thread
 
     def events(self, names=None, limit=100):
         """Newest records first; `names` limits to those event names (e.g. batch incidents that would
         otherwise be buried under request records)."""
         names = [str(n) for n in (names or [])][:20]
         where = f" WHERE event IN ({','.join('?' * len(names))})" if names else ''
-        with self.repo.connect() as conn:
+        self.writer.flush()   # T-567: accepted rows are readable at once (writes the observability file only)
+        with self.store.connect() as conn:
             return [json.loads(row['payload']) for row in conn.execute(
                 f'SELECT payload FROM operational_events{where} ORDER BY timestamp DESC LIMIT ?',
                 (*names, max(1, min(int(limit), 100))))]
@@ -108,7 +241,8 @@ class Operations:
         cached = getattr(self, '_summary_cache', None)
         if cached and time.monotonic() - cached[0] < ttl:
             return cached[1]
-        with self.repo.connect() as conn:
+        self.writer.flush()
+        with self.store.connect() as conn:
             rows = conn.execute("SELECT service, json_extract(payload,'$.data.duration_ms') AS duration_ms,"
                 " json_extract(payload,'$.data.status') AS status FROM operational_events"
                 " WHERE event='http_request' AND timestamp >= strftime('%Y-%m-%dT%H:%M:%S','now','-1 hour')"
@@ -126,6 +260,7 @@ class Operations:
                 'p50_ms': percentile(durations, .50), 'p95_ms': percentile(durations, .95), 'p99_ms': percentile(durations, .99)}
         result = {'window': 'last hour, at most 10000 events', 'request_metrics': metrics,
                 'latest_batch': json.loads(latest['payload']) if latest else None,
+                'telemetry_writer': self.writer.stats(),
                 'methodology': 'Observed application HTTP durations and separate reachability probes; neither measures strategy accuracy.'}
         self._summary_cache = (time.monotonic(), result)
         return result
@@ -162,7 +297,7 @@ class Operations:
                       'interval_seconds': 60, 'probe_is_not_broker_auth_or_data_health': True}
             # 8 Oct: the write runs off the event loop; a writer holding the lock must never freeze /health or the API.
             def _store():
-                with self.repo.connect() as conn:
+                with self.store.connect() as conn:
                     conn.execute('INSERT INTO operational_reports VALUES (?,?)', (report['captured_at'], json.dumps(report)))
             await asyncio.to_thread(_store)
             # T-251 (R-077): never a bare DELETE: rows older than the hot window are archived first (see prune()).
@@ -174,6 +309,8 @@ class Operations:
         interval = float(get_setting('retention', 'prune_interval_seconds'))
         if time.monotonic() - getattr(self, '_last_prune', -interval - 1) < interval:
             return None
+        if self._migration_thread is not None and self.migration is None:
+            return None     # T-567: the one-time migration is still moving rows; prune after it finished
         self._last_prune = time.monotonic()
         return self.prune()
 
@@ -181,23 +318,42 @@ class Operations:
         """Archive-before-prune: events/reports older than the windows in config/logging.yaml are exported to
         compressed, checksummed daily files under archive.root, verified, and only then deleted. If the archive
         cannot be written nothing is deleted and a WARNING (Operations incident) is logged."""
+        root = Path(get_setting('archive', 'root'))
         try:
-            result = archive_operations(self.repo, Path(get_setting('archive', 'root')),
+            result = archive_operations(self.store, root,
                                         int(get_setting('retention', 'operations_events_days')),
                                         int(get_setting('retention', 'operations_reports_days')), now)
         except Exception as exc:   # archive root not writable, disk full, ...: keep everything
             _log.warning('operations_prune_skipped: archive unavailable (%s: %s); no rows were deleted',
                          type(exc).__name__, exc)
             return {'errors': [f'{type(exc).__name__}: {exc}']}
+        # T-567: decision evidence retention follows the same archive-before-prune rule (verified daily files, kept
+        # indefinitely under archive.root); only this path may delete evidence (side_stores.evidence_prune_connect).
+        result['evidence'] = {'archived_rows': 0, 'pruned_rows': 0, 'errors': []}
+        if self.evidence is not None:
+            from orchestrator.side_stores import evidence_prune_connect
+            try:
+                result['evidence'] = archive_table_days(
+                    self.evidence.connect, 'decision_evidence', 'created_at', 'decision_id',
+                    int(get_setting('retention', 'decision_evidence_days')), root, 'decision-evidence', now,
+                    delete_connect=lambda: evidence_prune_connect(self.evidence))
+            except Exception as exc:
+                result['evidence'] = {'archived_rows': 0, 'pruned_rows': 0, 'errors': [f'{type(exc).__name__}: {exc}']}
+            result['errors'] = result['errors'] + result['evidence']['errors']
         if result['errors']:
             _log.warning('operations_prune_errors: %s', '; '.join(result['errors'])[:1500])
-        if result['events']['pruned_rows'] or result['reports']['pruned_rows']:
+        if result['events']['pruned_rows'] or result['reports']['pruned_rows'] or result['evidence']['pruned_rows']:
             _log.info('operations_pruned', extra={'athena_event': 'operations_pruned', 'athena_fields': {
                 'events_archived': result['events']['archived_rows'], 'events_pruned': result['events']['pruned_rows'],
-                'reports_pruned': result['reports']['pruned_rows']}})
+                'reports_pruned': result['reports']['pruned_rows'],
+                'evidence_archived': result['evidence']['archived_rows'],
+                'evidence_pruned': result['evidence']['pruned_rows']}})
         return result
 
     async def batch(self):
+        # T-567: the supervised operations worker starts the one-time legacy move at service start (own daemon
+        # thread, idempotent; pruning waits until it finished).
+        self.start_legacy_migration()
         while True:
             try:
                 await self.probe()

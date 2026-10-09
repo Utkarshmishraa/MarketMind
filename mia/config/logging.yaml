@@ -35,8 +35,17 @@ journald:
 
 retention:
   # Hot-store windows. Rows older than this are archived (compressed, checksummed, verified) and only then deleted.
+  # T-567: these tables live in orchestrator-observability.sqlite3 (not the trading database). 14 days (to calibrate):
+  # two trading weeks of request/incident history for the Operations views; at the measured ~105,000 rows / 53 MB a
+  # day (B-performance 9 Oct 2026) that is ~0.75 GB in that file; older days stay in the archive files.
   operations_events_days: 14
   operations_reports_days: 14
+  # T-567: decision evidence (orchestrator-evidence.sqlite3) older than this is archived (verified daily
+  # decision-evidence-<day>.jsonl.gz under archive.root, kept indefinitely) and only then removed from the hot file.
+  # 30 days (to calibrate): covers one monthly expiry cycle, so the evidence behind any alert whose contract can still
+  # be live is served from the hot file (alert chart, AIAD validation, go/no-go read the latest); at the measured
+  # ~80 MB/day (112 KB x ~700 decisions) the hot file stays near 2.4 GB.
+  decision_evidence_days: 30
   # Incident reports stay in /var/log/marketmind/incidents for 400 days (T-265, ADR-4), then go into the archive
   # (verified tarball, kept indefinitely); a file is removed from the folder only after its tarball verifies.
   incident_files_days: 400
@@ -44,6 +53,18 @@ retention:
   # "verify-<day>.tar.gz" under the archive root after 400 days, kept indefinitely; `marketmind logs archive-verify`.
   verify_reports_days: 400
   prune_interval_seconds: 3600
+
+telemetry_writer:
+  # T-567: Operations telemetry is queued in memory and written in batches to orchestrator-observability.sqlite3
+  # (one transaction per flush instead of one commit per row). Values to calibrate:
+  # flush_seconds 5: a flush every 5 s caps the writer at 17,280 commits/day (was ~105,000) and a 5 s delay is
+  # invisible in the Operations views (1-hour windows, 60 s probes).
+  flush_seconds: 5
+  # flush_rows 500: a burst is written early, so the queue stays small.
+  flush_rows: 500
+  # queue_max 20000: ~400 s of a 50 events/s burst while the file is busy (a few tens of MB at most). Beyond this new
+  # events are dropped and counted (telemetry_queue_overflow warning); a request is never blocked by telemetry.
+  queue_max: 20000
 
 archive:
   # <root>/<yyyy>/<mm>/ holds daily Operations files, incident archives and session bundles. Kept indefinitely.

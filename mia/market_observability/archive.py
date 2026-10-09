@@ -81,10 +81,11 @@ def _read_keys(path: Path, key: str) -> set[str] | None:
 
 
 def archive_table_days(connect, table: str, ts_col: str, key_col: str, keep_days: int, root: Path, prefix: str,
-                       now: datetime | None = None) -> dict:
+                       now: datetime | None = None, delete_connect=None) -> dict:
     """Archive then delete every complete UTC day older than `keep_days` of `table`.
 
-    `connect` returns a context-managed sqlite3 connection (Repository.connect). Rows are deleted by key and only
+    `connect` returns a context-managed sqlite3 connection (Repository.connect); `delete_connect` (default: connect)
+    is used for the DELETE only (T-567: the evidence store lifts its no-delete trigger there). Rows are deleted by key and only
     for keys proven present in a verified file. Returns {'days': {...}, 'archived_rows': n, 'pruned_rows': n,
     'errors': [...]}; on any error for a day that day is left untouched and the others continue."""
     now = now or datetime.now(timezone.utc)
@@ -98,7 +99,7 @@ def archive_table_days(connect, table: str, ts_col: str, key_col: str, keep_days
             out['errors'].append(f'{table}: unparseable day {day!r}; rows kept')
             continue
         try:
-            result = _archive_one_day(connect, table, ts_col, key_col, day, Path(root), prefix)
+            result = _archive_one_day(connect, table, ts_col, key_col, day, Path(root), prefix, delete_connect or connect)
         except Exception as exc:   # never prune after a failure; report and carry on with the other days
             out['errors'].append(f'{table} {day}: {type(exc).__name__}: {exc}')
             continue
@@ -108,7 +109,7 @@ def archive_table_days(connect, table: str, ts_col: str, key_col: str, keep_days
     return out
 
 
-def _archive_one_day(connect, table, ts_col, key_col, day, root, prefix) -> dict:
+def _archive_one_day(connect, table, ts_col, key_col, day, root, prefix, delete_connect=None) -> dict:
     nxt = (date.fromisoformat(day) + timedelta(days=1)).isoformat()
     folder = month_dir(root, day)
     folder.mkdir(parents=True, exist_ok=True)
@@ -140,7 +141,7 @@ def _archive_one_day(connect, table, ts_col, key_col, day, root, prefix) -> dict
         written = final
     deletable = [str(r[key_col]) for r in rows]
     pruned = 0
-    with connect() as conn:
+    with (delete_connect or connect)() as conn:
         for i in range(0, len(deletable), 500):
             chunk = deletable[i:i + 500]
             cur = conn.execute(f'DELETE FROM {table} WHERE {key_col} IN ({",".join("?" * len(chunk))})', chunk)
@@ -204,7 +205,8 @@ def archive_files(folder: Path, pattern: str, keep_days: int, root: Path, prefix
 
 
 def archive_operations(repository, root: Path, events_days: int, reports_days: int, now: datetime | None = None) -> dict:
-    """Archive-before-prune for the Operations collector tables of an orchestrator Repository."""
+    """Archive-before-prune for the Operations collector tables. `repository` is anything with connect(): since T-567
+    the Orchestrator passes its observability store (orchestrator-observability.sqlite3), not the trading database."""
     ev = archive_table_days(repository.connect, 'operational_events', 'timestamp', 'event_id', events_days, root,
                             'ops-events', now)
     rp = archive_table_days(repository.connect, 'operational_reports', 'captured_at', 'captured_at', reports_days,

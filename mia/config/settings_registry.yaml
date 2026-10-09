@@ -2993,6 +2993,43 @@ settings:
   enforcement: ENFORCED
   decided_by: ARCHITECT
   how_to_change: 'Changes are checked and logged: ask your developer or assistant to make the change.'
+- id: ops.retention_decision_evidence
+  group: ops
+  source:
+    kind: yaml
+    file: mia/config/logging.yaml
+    path: retention.decision_evidence_days
+  default: 30
+  label: Decision evidence hot store
+  meaning: 'Days decision evidence stays in orchestrator-evidence.sqlite3. Older days are archived first (verified, compressed, kept indefinitely under the archive location) and only then removed from the hot file (T-567).'
+  unit: days
+  range: 14-120
+  risk_class: OPERATIONS
+  status: UNCALIBRATED
+  enforcement: ENFORCED
+  enforcement_evidence: 'orchestrator/operations.py Operations.prune (hourly, off the event loop).'
+  decided_by: ARCHITECT
+  how_to_change: 'Changes are checked and logged: ask your developer or assistant to make the change.'
+- id: ops.telemetry_writer
+  group: ops
+  source:
+    kind: yaml
+    file: mia/config/logging.yaml
+    path: telemetry_writer
+  default:
+    flush_seconds: 5
+    flush_rows: 500
+    queue_max: 20000
+  label: Operations telemetry batching
+  meaning: 'Telemetry is queued in memory and written to orchestrator-observability.sqlite3 every flush_seconds or every flush_rows rows, in one transaction. When queue_max rows are waiting, new events are dropped and counted (telemetry_queue_overflow warning); requests are never blocked (T-567).'
+  unit: seconds / rows
+  range: 'flush 1-30 s; rows 100-5000; queue 1000-100000'
+  risk_class: OPERATIONS
+  status: UNCALIBRATED
+  enforcement: ENFORCED
+  enforcement_evidence: 'orchestrator/operations.py TelemetryWriter.'
+  decided_by: ARCHITECT
+  how_to_change: 'Changes are checked and logged: ask your developer or assistant to make the change.'
 - id: ops.archive_root
   group: ops
   source:

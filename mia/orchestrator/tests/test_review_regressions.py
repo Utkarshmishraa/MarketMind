@@ -92,11 +92,12 @@ def test_analysis_cannot_override_missing_provider_evidence(tmp_path):
     assert result["decision"] == "NO_TRADE"
     frozen = repo.decision_evidence(result["decision_id"])
     assert frozen["analysis"]["forecast"]["status"] == "ENTRY_TRIGGERED"
-    with repo.connect() as conn:
+    # T-567: evidence lives in its own file, still immutable there.
+    with repo.evidence.connect() as conn:
         with pytest.raises(sqlite3.IntegrityError, match="immutable"):
             conn.execute("UPDATE decision_evidence SET payload_json = '{}' WHERE decision_id = ?",
                          (result["decision_id"],))
-    with repo.connect() as conn:
+    with repo.evidence.connect() as conn:
         with pytest.raises(sqlite3.IntegrityError, match="immutable"):
             conn.execute("DELETE FROM decision_evidence WHERE decision_id = ?", (result["decision_id"],))
 

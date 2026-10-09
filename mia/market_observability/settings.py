@@ -17,7 +17,8 @@ DEFAULTS: dict[str, dict] = {
                  'rate_limit_interval_sec': 30, 'rate_limit_burst': 50000,
                  'units': ['mia-*', 'aiad-*', 'marketmind-*', 'ollama']},
     'retention': {'operations_events_days': 14, 'operations_reports_days': 14, 'incident_files_days': 400,
-                  'prune_interval_seconds': 3600},
+                  'prune_interval_seconds': 3600, 'decision_evidence_days': 30},
+    'telemetry_writer': {'flush_seconds': 5, 'flush_rows': 500, 'queue_max': 20000},   # T-567
     'archive': {'root': '/var/lib/mia/archive', 'mirror': 'auto', 'min_free_gb': 20, 'mirror_min_free_gb': 20,
                 'mirror_keep_days': 60},
     'bundle': {'required_jobs': ['market_events', 'insight_archive', 'minute_history', 'scoreboard'],

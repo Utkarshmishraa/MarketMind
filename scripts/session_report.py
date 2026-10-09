@@ -1375,6 +1375,8 @@ def build(study: Path, live: bool, scoreboard: bool) -> dict:
     date.fromisoformat(day)
     orch = ro(study / "db" / "orchestrator.sqlite3")
     tracker = ro(study / "db" / "tracker.sqlite3")
+    # T-567: bundles made after the move carry the telemetry in their own file; older bundles have it in orch.
+    ops = ro(study / "db" / "orchestrator-observability.sqlite3")
     try:
         scrub = Scrubber(personal_terms(orch, tracker))
         ideas, gate, families = ideas_section(orch, day)
@@ -1386,7 +1388,7 @@ def build(study: Path, live: bool, scoreboard: bool) -> dict:
             "inbox": inbox_section(orch, day, families), "ideas": ideas, "backtest_gate": gate,
             "personal": personal_section(tracker, day), "alert_load": alert_load_section(orch, day),
             "alert_history": alert_history_section(orch, day),
-            "operations": operations_section(orch, day),
+            "operations": operations_section(ops if "operational_events" in tables(ops) else orch, day),
             "provenance": provenance_section(orch, day),
             "picks": picks_section(orch, day),
             "engine_outcomes": engine_outcomes_section(study, day, live),
@@ -1394,7 +1396,7 @@ def build(study: Path, live: bool, scoreboard: bool) -> dict:
             "files": files_section(study, day, scrub),
         }
     finally:
-        for c in (orch, tracker):
+        for c in (orch, tracker, ops):
             if c is not None:
                 c.close()
     summary["scoreboard"] = scoreboard_section(study, day) if scoreboard else {"ran": False, "reason": "--no-scoreboard"}

@@ -197,7 +197,7 @@ def journal_range() -> dict:
 
 def operations_range() -> dict:
     cfg = st.discover(datetime.now(st.IST).date().isoformat())
-    src = cfg["databases"]["orchestrator.sqlite3"]
+    src = st.ops_db(cfg)   # T-567: orchestrator-observability.sqlite3 (older installs: the trading database)
     if not Path(src).is_file():
         return {"available": False, "note": f"{src} not found"}
     conn = sqlite3.connect("file:" + urllib.parse.quote(str(src)) + "?mode=ro", uri=True, timeout=30)
@@ -341,7 +341,7 @@ def archive_incidents(args) -> int:
 def archive_ops(args) -> int:
     from market_observability.archive import archive_operations
     cfg = st.discover(datetime.now(st.IST).date().isoformat())
-    src = Path(cfg["databases"]["orchestrator.sqlite3"])
+    src = st.ops_db(cfg)   # T-567: orchestrator-observability.sqlite3 (older installs: the trading database)
 
     class Repo:                                    # same pragmas as Repository.connect (WAL, busy_timeout 30 s)
         def connect(self):

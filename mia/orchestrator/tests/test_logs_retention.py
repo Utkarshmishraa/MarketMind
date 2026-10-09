@@ -126,11 +126,17 @@ def test_request_sampling_keeps_errors_writes_and_slow_requests(monkeypatch):
 
 
 # ── archive-before-prune ─────────────────────────────────────────────────────
+def _store(repo):
+    """T-567: the Operations tables live in the observability file next to the trading database."""
+    from orchestrator.side_stores import observability_store
+    return observability_store(repo.database_path)
+
+
 def _ops_repo(tmp_path, days_old=(20, 18, 1)):
     repo = Repository(tmp_path / 'ops.db')
     Operations(repo, {})
     now = datetime.now(timezone.utc)
-    with repo.connect() as conn:
+    with _store(repo).connect() as conn:
         for age in days_old:
             for n in range(3):
                 ts = (now - timedelta(days=age)).replace(hour=3 + n).isoformat()
@@ -142,14 +148,14 @@ def _ops_repo(tmp_path, days_old=(20, 18, 1)):
 
 
 def _count(repo, table='operational_events'):
-    with repo.connect() as conn:
+    with _store(repo).connect() as conn:
         return conn.execute(f'SELECT COUNT(*) FROM {table}').fetchone()[0]
 
 
 def test_old_rows_are_archived_verified_then_pruned_and_recent_rows_kept(tmp_path):
     repo = _ops_repo(tmp_path)
     root = tmp_path / 'archive'
-    result = arch.archive_operations(repo, root, 14, 14)
+    result = arch.archive_operations(_store(repo), root, 14, 14)
     assert result['errors'] == [] and result['events']['pruned_rows'] == 6 and result['reports']['pruned_rows'] == 2
     assert _count(repo) == 3 and _count(repo, 'operational_reports') == 1
     files = sorted(root.glob('*/*/ops-events-*.jsonl.gz'))
@@ -162,14 +168,14 @@ def test_old_rows_are_archived_verified_then_pruned_and_recent_rows_kept(tmp_pat
 def test_prune_is_idempotent_and_late_arrivals_get_a_second_file(tmp_path):
     repo = _ops_repo(tmp_path)
     root = tmp_path / 'archive'
-    arch.archive_operations(repo, root, 14, 14)
-    again = arch.archive_operations(repo, root, 14, 14)
+    arch.archive_operations(_store(repo), root, 14, 14)
+    again = arch.archive_operations(_store(repo), root, 14, 14)
     assert again['events']['archived_rows'] == 0 and again['events']['pruned_rows'] == 0
     old_day = (datetime.now(timezone.utc) - timedelta(days=20)).date().isoformat()
-    with repo.connect() as conn:
+    with _store(repo).connect() as conn:
         conn.execute('INSERT INTO operational_events VALUES (?,?,?,?,?)',
                      ('late-1', old_day + 'T22:00:00+00:00', 'CLIENT', 'late', '{}'))
-    late = arch.archive_operations(repo, root, 14, 14)
+    late = arch.archive_operations(_store(repo), root, 14, 14)
     assert late['events']['archived_rows'] == 1 and late['events']['pruned_rows'] == 1
     assert len(list(root.glob(f'*/*/ops-events-{old_day}*.jsonl.gz'))) == 2
 
@@ -178,7 +184,7 @@ def test_nothing_is_pruned_when_the_archive_cannot_be_written(tmp_path, monkeypa
     repo = _ops_repo(tmp_path)
     blocker = tmp_path / 'not-a-folder'
     blocker.write_text('x')
-    result = arch.archive_operations(repo, blocker / 'sub', 14, 14)
+    result = arch.archive_operations(_store(repo), blocker / 'sub', 14, 14)
     assert result['errors'] and _count(repo) == 9
     monkeypatch.setenv('MIA_ARCHIVE_ROOT', str(blocker / 'sub'))
     settings.reload()
@@ -190,7 +196,7 @@ def test_nothing_is_pruned_when_the_archive_cannot_be_written(tmp_path, monkeypa
 def test_nothing_is_pruned_when_verification_fails(tmp_path, monkeypatch):
     repo = _ops_repo(tmp_path)
     monkeypatch.setattr(arch, '_read_keys', lambda *a, **k: None)      # the written file "does not verify"
-    result = arch.archive_operations(repo, tmp_path / 'archive', 14, 14)
+    result = arch.archive_operations(_store(repo), tmp_path / 'archive', 14, 14)
     assert result['errors'] and _count(repo) == 9
     assert not list((tmp_path / 'archive').glob('*/*/ops-events-*.jsonl.gz'))
 
@@ -321,6 +327,31 @@ def test_bundle_is_complete_checksummed_slimmed_and_mirrored(machine):
     assert live.execute('SELECT COUNT(*) FROM decision_evidence').fetchone()[0] == 8          # live DB untouched
     mirrored = sb.bundle_dir(tmp / 'mirror' / 'sessions', DAY)
     assert sb.verify_folder(mirrored) == [] and json.loads((folder / 'mirror-status.json').read_text())['status'] == 'verified'
+
+
+def test_bundle_reads_the_t567_side_files_after_the_migration(machine):
+    """T-567: after the one-time move the day's telemetry comes from orchestrator-observability.sqlite3 and the
+    evidence file travels (slimmed to day-1..day+1) in the bundle; the live side files stay untouched."""
+    from orchestrator import side_stores
+    sb, tmp, app, _ = machine
+    trading = app / 'orchestrator' / 'data' / 'orchestrator.sqlite3'
+    assert side_stores.main(['migrate', '--db', str(trading)]) == 0
+    assert 'operational_events' not in {r[0] for r in sqlite3.connect(trading).execute(
+        "SELECT name FROM sqlite_master WHERE type='table'")}
+    assert _run(sb) == 0
+    folder = sb.bundle_dir(tmp / 'arch', DAY)
+    manifest = sb.read_manifest(folder)
+    assert manifest['complete'] and manifest['operations_events']['rows'] == 3
+    assert len([json.loads(l) for l in gzip.open(folder / 'ops_events.jsonl.gz', 'rt')]) == 3
+    with tarfile.open(next(folder.glob('*.tgz'))) as tar:
+        member = next(m for m in tar.getmembers() if m.name.endswith('db/orchestrator-evidence.sqlite3'))
+        copy = tmp / 'evidence-copy.sqlite3'
+        copy.write_bytes(tar.extractfile(member).read())
+        inner = json.loads(tar.extractfile(next(m for m in tar.getmembers() if m.name.endswith('manifest.json'))).read())
+    assert sqlite3.connect(copy).execute('SELECT COUNT(*) FROM decision_evidence').fetchone()[0] == 3
+    assert inner['databases']['db/orchestrator-evidence.sqlite3']['slim']['decision_evidence']['total'] == 8
+    live = sqlite3.connect(side_stores.side_path(trading, 'evidence'))
+    assert live.execute('SELECT COUNT(*) FROM decision_evidence').fetchone()[0] == 8
 
 
 def test_bundle_journal_is_json_lines_with_credentials_redacted(machine, monkeypatch):

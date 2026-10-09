@@ -93,6 +93,21 @@ def _assignments(path: Path, keys: tuple[str, ...], prefix: str = "") -> dict[st
     return out
 
 
+def side_db(trading_db: Path, kind: str) -> Path:
+    """T-567: `<stem>-<kind>.sqlite3` next to the trading database (same rule as mia/orchestrator/side_stores.py):
+    kind 'observability' holds operational_events / operational_reports, kind 'evidence' holds decision_evidence."""
+    p = Path(trading_db)
+    return p.with_name(f"{p.stem}-{kind}.sqlite3")
+
+
+def ops_db(cfg: dict) -> Path:
+    """Where the Operations telemetry is: the observability file once it exists, else (older installs, or before the
+    first T-567 start) the trading database."""
+    trading = Path(cfg["databases"]["orchestrator.sqlite3"])
+    side = side_db(trading, "observability")
+    return side if side.is_file() else trading
+
+
 def discover(day: str) -> dict:
     etc = Path(os.getenv("SESSION_ETC_DIR", "/etc/mia"))
     conf = _assignments(etc / "mia.conf", ("APP_DIR", "MIA_USER"))
@@ -122,13 +137,17 @@ def discover(day: str) -> dict:
     engine_root = rel(env.get("MIA_SIGNAL_DATA_DIR"), app / "replay_lab" / "data" / "market_minds")
     logs = Path(os.getenv("SESSION_LOG_DIR", "/var/log/marketmind"))
     stamp = day.replace("-", "")
+    orch_db = rel(env.get("ORCHESTRATOR_DB_PATH"), app / "orchestrator" / "data" / "orchestrator.sqlite3")
+    # T-567: telemetry and decision evidence moved to their own files; bundled when present (older installs: absent).
+    side = {f"orchestrator-{k}.sqlite3": side_db(orch_db, k) for k in ("observability", "evidence")}
     return {
         "app_dir": app, "owner": os.getenv("SESSION_OWNER") or conf.get("MIA_USER") or "mia",
         "databases": {
-            "orchestrator.sqlite3": rel(env.get("ORCHESTRATOR_DB_PATH"), app / "orchestrator" / "data" / "orchestrator.sqlite3"),
+            "orchestrator.sqlite3": orch_db,
             "tracker.sqlite3": rel(env.get("TRACKER_DB_PATH"), app / "trade_tracker" / "data" / "tracker.sqlite3"),
             "notifications.sqlite3": rel(env.get("NOTIFICATION_DB_PATH"), app / "telegram_bot" / "data" / "notifications.sqlite3"),
             "engine.sqlite3": engine_root / "state" / "engine.sqlite3",
+            **{name: path for name, path in side.items() if path.is_file()},
         },
         "files": {
             "batch_scheduler/state.json": rel(env.get("BATCH_SCHEDULER_STATE") or state,
@@ -205,6 +224,8 @@ def stage_tree(src: Path, dst: Path, refused: list[str]) -> None:
 
 SLIM_TABLES = (("decision_evidence", "created_at"), ("operational_events", "timestamp"),
                ("operational_reports", "captured_at"))
+# T-567: the big tables live in the side files now; older installs still have them in orchestrator.sqlite3.
+SLIM_DATABASES = ("orchestrator.sqlite3", "orchestrator-observability.sqlite3", "orchestrator-evidence.sqlite3")
 
 
 def slim_copy(db: Path, day: str) -> dict:
@@ -321,7 +342,7 @@ def export(args) -> None:
                 missing.append(f"db/{name} ({src})"); continue
             (stage / "db").mkdir(exist_ok=True)
             databases[f"db/{name}"] = backup_db(src, stage / "db" / name)
-            if getattr(args, "slim", False) and name == "orchestrator.sqlite3":
+            if getattr(args, "slim", False) and name in SLIM_DATABASES:
                 databases[f"db/{name}"]["slim"] = slim_copy(stage / "db" / name, day)
             sources[f"db/{name}"] = str(src)
             print(f"  db   {name:28s} {src}  ({sum(databases[f'db/{name}']['tables'].values())} rows)")

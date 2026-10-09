@@ -336,7 +336,7 @@ all values live in one file, `mia/config/logging.yaml` (override any value with 
 | Layer | What it holds | Kept |
 |---|---|---|
 | journald | one JSON line per application log record (time, level, service, logger, message, exception type and traceback, request id; credentials redacted) plus systemd/uvicorn lines of `mia-*`, `aiad-*`, `marketmind-*`, `ollama` (covers `mia-collector`) | at least 45 days even at the worst measured volume; up to 120 days |
-| Operations collector (Orchestrator DB) | an index of events (requests, batch events, application warnings with message and traceback) | 14 days hot, then archived |
+| Operations collector (`orchestrator-observability.sqlite3`, T-567) | an index of events (requests, batch events, application warnings with message and traceback) | 14 days hot, then archived |
 | Archive `/var/lib/mia/archive/<yyyy>/<mm>/` | `ops-events-<day>.jsonl.gz`, `ops-reports-<day>…`, `incidents-<day>.tar.gz` (each with a `.sha256`) and `bundle-<day>/` | indefinitely; low disk only warns |
 
 **Numbers, before and after**
@@ -376,6 +376,46 @@ never deletes. `marketmind session verify [--date D]` re-checks every sha256 (lo
   `session bundle-status`, `session bundle-verify --all`.
 - `marketmind logs journald-conf [--install]` shows or applies the journald limits (done by every install/update;
   file `/etc/systemd/journald.conf.d/zz-marketmind.conf`, named to sort after the older `mia.conf`).
+
+**Telemetry and decision evidence have their own files (T-567).** Next to `orchestrator.sqlite3` (trading data only):
+
+| File | Holds | Hot window (`mia/config/logging.yaml`, to calibrate) |
+|---|---|---|
+| `orchestrator-observability.sqlite3` | `operational_events`, `operational_reports` | `retention.operations_events_days` 14 |
+| `orchestrator-evidence.sqlite3` | `decision_evidence` (append-only; UPDATE/DELETE blocked except by retention) | `retention.decision_evidence_days` 30 |
+
+Older days of both are archived first (`ops-events-<day>`, `decision-evidence-<day>.jsonl.gz` + `.sha256`, kept
+indefinitely) and only then deleted, hourly, by the Orchestrator (off the event loop). Telemetry is queued in memory and
+written every 5 s or 500 rows in one transaction (`telemetry_writer`); a full queue (20,000) drops new events and logs
+`telemetry_queue_overflow` with the count - a request is never blocked. `GET /api/operations/summary` shows the
+writer's `queued / dropped / commits / written`.
+
+*First start after the update:* the Orchestrator moves the old rows out of `orchestrator.sqlite3` in a background
+thread (small chunks: copy, re-read and compare, then delete exactly those rows; an emptied old table is dropped). It
+is idempotent and safe to stop at any time; the next start continues. Log line `side_store_migration` (complete,
+rows moved per table, seconds); a row that does not match is kept and reported as a WARNING. Pruning waits until it is
+done. At the 9 Oct size (~340 MB evidence, ~290 MB telemetry) expect a few minutes of extra disk I/O: deploy outside
+market hours. Manual / install run (same code, idempotent; `U` = `MIA_USER` from `/etc/mia/mia.conf`):
+`cd /opt/mia && sudo -u "$U" env PYTHONPATH=/opt/mia .venv/bin/python -m orchestrator.side_stores migrate --db orchestrator/data/orchestrator.sqlite3`
+
+*Shrinking `orchestrator.sqlite3` (offline only, never while services run).* After the move the file keeps its size
+(free pages are reused by new trading rows). To give the space back, once, outside market hours:
+
+```bash
+U=$(. /etc/mia/mia.conf; echo "$MIA_USER")
+sudo systemctl stop mia.target                   # nothing may hold the database open (check: no mia-* unit active)
+cd /opt/mia/orchestrator/data && df -h .         # VACUUM needs free space about the size of the file
+sudo -u "$U" cp -p orchestrator.sqlite3 orchestrator.sqlite3.pre-vacuum   # backup; delete after a good restart
+sudo -u "$U" /opt/mia/.venv/bin/python - <<'EOF'
+import sqlite3
+c = sqlite3.connect("orchestrator.sqlite3", isolation_level=None)
+left = c.execute("SELECT name FROM sqlite_master WHERE name IN ('operational_events','operational_reports','decision_evidence')").fetchall()
+assert not left, f"migration not finished: {left} (start the Orchestrator once, wait for side_store_migration complete)"
+c.execute("PRAGMA wal_checkpoint(TRUNCATE)"); c.execute("VACUUM")
+print(c.execute("PRAGMA integrity_check").fetchone()[0])   # expect: ok
+EOF
+sudo systemctl start mia.target                  # or Start MarketMind
+```
 
 **Windows disk.** WSL cannot see the Windows drive's real free space. The mirror check in `marketmind logs coverage`
 reports the free space at the mirror path (`/mnt/d/...`); the launcher/Update scripts and `marketmind verify` should

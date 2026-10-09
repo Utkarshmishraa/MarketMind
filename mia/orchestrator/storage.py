@@ -9,6 +9,7 @@ from pathlib import Path
 from typing import Any
 
 from market_observability.sqlite_pool import pooled_connection
+from orchestrator.side_stores import evidence_store
 from orchestrator.contracts import CanonicalMarketSnapshot, DataStatus, Source
 
 
@@ -27,6 +28,8 @@ READ_BUSY_MS = 500   # T-374: short busy_timeout for read paths (the 30 s defaul
 class Repository:
     def __init__(self, database_path: Path) -> None:
         self.database_path = database_path
+        # T-567: append-only decision evidence (~80 MB/day) is kept out of the trading database's write lock.
+        self.evidence = evidence_store(database_path)
 
     @contextmanager
     def connect(self, busy_ms: int = 30000) -> Iterator[sqlite3.Connection]:
@@ -37,6 +40,7 @@ class Repository:
             yield connection
 
     def initialize(self) -> None:
+        self.evidence.initialize()
         with self.connect() as connection:
             connection.executescript(
                 """
@@ -86,17 +90,7 @@ class Repository:
                 );
                 CREATE INDEX IF NOT EXISTS idx_decisions_created
                     ON decisions(created_at DESC);
-                CREATE TABLE IF NOT EXISTS decision_evidence (
-                    decision_id TEXT PRIMARY KEY REFERENCES decisions(id),
-                    created_at TEXT NOT NULL,
-                    payload_json TEXT NOT NULL
-                );
-                CREATE TRIGGER IF NOT EXISTS decision_evidence_no_update
-                    BEFORE UPDATE ON decision_evidence
-                    BEGIN SELECT RAISE(ABORT, 'Decision evidence is immutable'); END;
-                CREATE TRIGGER IF NOT EXISTS decision_evidence_no_delete
-                    BEFORE DELETE ON decision_evidence
-                    BEGIN SELECT RAISE(ABORT, 'Decision evidence is immutable'); END;
+                -- T-567: decision_evidence lives in <stem>-evidence.sqlite3 (orchestrator/side_stores.py).
                 CREATE TABLE IF NOT EXISTS paper_trades (
                     id TEXT PRIMARY KEY,
                     created_at TEXT NOT NULL,
@@ -307,13 +301,6 @@ class Repository:
                     _json(decision),
                 ),
             )
-            # Decisions are research records. Paginate reads; never silently prune
-            # the evidence needed by daily reports, replay, and future datasets.
-            if evidence is not None:
-                connection.execute(
-                    "INSERT INTO decision_evidence (decision_id, created_at, payload_json) VALUES (?, ?, ?)",
-                    (decision["decision_id"], decision["created_at"], _json(evidence)),
-                )
             if (decision.get("mode") in {"PAPER", "ALERT"}
                     and decision.get("forecast_id")
                     and decision["decision"] in {"WATCH_CE", "WATCH_PE"}):
@@ -330,6 +317,17 @@ class Repository:
                     raise ValueError('Trade ID cannot replace immutable handoff')
                 connection.execute('INSERT OR IGNORE INTO tracker_handoffs(trade_id,payload_json) VALUES (?,?)',
                     (approved_setup.trade_id, _json(payload)))
+            # Decisions are research records. Paginate reads; evidence is never deleted silently: retention archives
+            # it (verified, compressed) before pruning (T-567, Operations.prune). T-567: the evidence goes to its own
+            # file. It is written LAST, inside the open trading transaction: if it fails, the decision rolls back
+            # too (an entry handoff never exists without its evidence); only a failed final trading commit can leave
+            # an orphan evidence row, which harms nothing.
+            if evidence is not None:
+                with self.evidence.connect() as ev:
+                    ev.execute(
+                        "INSERT INTO decision_evidence (decision_id, created_at, payload_json) VALUES (?, ?, ?)",
+                        (decision["decision_id"], decision["created_at"], _json(evidence)),
+                    )
 
     def pending_tracker_handoffs(self):
         with self.connect() as conn:
@@ -360,10 +358,17 @@ class Repository:
             conn.execute("UPDATE delivery_outbox SET accepted=1 WHERE event_id=?", (event_id,))
 
     def decision_evidence(self, decision_id: str) -> dict[str, Any] | None:
-        with self.connect() as connection:
+        with self.evidence.connect() as connection:
             row = connection.execute(
                 "SELECT payload_json FROM decision_evidence WHERE decision_id = ?", (decision_id,)
             ).fetchone()
+        if row is None:
+            # T-567: until the one-time migration has moved it, older evidence may still be in the trading database.
+            with self.connect() as connection:
+                if connection.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='decision_evidence'").fetchone():
+                    row = connection.execute(
+                        "SELECT payload_json FROM decision_evidence WHERE decision_id = ?", (decision_id,)
+                    ).fetchone()
         return json.loads(row["payload_json"]) if row else None
 
     def latest_decision(self) -> dict[str, Any] | None:

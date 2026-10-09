@@ -205,7 +205,7 @@ def write_journal(day: str, cfg: dict, dst: Path) -> dict:
 
 
 def write_ops_events(day: str, cfg: dict, dst: Path) -> dict:
-    src = cfg["databases"]["orchestrator.sqlite3"]
+    src = st.ops_db(cfg)   # T-567: orchestrator-observability.sqlite3 (older installs: the trading database)
     if not Path(src).is_file():
         return {"status": "missing", "rows": 0, "note": f"{src} not found"}
     lo, hi = day_bounds_utc(day)
