@@ -203,7 +203,7 @@ Tests: `cd mia && $PY orchestrator/tests/test_t400_sizing.py orchestrator/tests/
 
 ## T-400.6 Stop distance against volatility (Claude)
 
-Why: design §5.7. A stop inside the normal bar range is likely to be hit by noise (Kaminski and Lo, source R-8). Shown as
+Why: design §5.7. A stop inside the normal bar range is likely to be hit by noise (Kaminski and Lo (2014) [L14]). Shown as
 a fact, with an advisory label when it is too tight or too wide.
 
 Files: new `mia/orchestrator/stop_check.py` (pure), `mia/orchestrator/ideas/router.py` (attach `stop_check` to entry

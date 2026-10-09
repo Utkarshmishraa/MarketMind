@@ -336,7 +336,7 @@ Rules for every class:
 | P1 Risk above budget | `n × loss_per_lot_all_in > one_r_available` (n = planned lots, default 1) | "1 lot risks ₹1,692.90 (1.13 R) to the technical stop. Your 1R available is ₹1,500. 0 lots fit. Skip it, or pick a contract whose technical stop fits. The stop is never tightened." | ADVISORY |
 | P2 Lots that fit | always | "Lots that fit: 1 (by risk 1 · by cash 36 · by your capital cap 1). Binding: risk and capital." | FACT |
 | P3 Cash short | `lots_by_cash < 1` | "Kite cash ₹5,000.00 is less than ₹7,827.11 for 1 lot (premium + buy charges)." | ADVISORY |
-| P4 Daily room | always; ADVISORY when `loss_per_lot_all_in > remaining` | "Daily budget left ₹4,876.07 of ₹9,000.00 (realised net −₹2,399.65 · open risk ₹1,724.28)." | FACT / ADVISORY |
+| P4 Daily room | always; ADVISORY when `loss_per_lot_all_in > remaining` | "Daily budget left ₹4,946.46 of ₹9,000.00 (realised net −₹2,399.65 · open risk ₹1,653.89)." | FACT / ADVISORY |
 | P5 Stop against volatility | §5.7 | "Stop 60 pts = 1.58 ATR(15m) = 0.26 daily ATR: OK." / "Stop 25 pts = 0.66 ATR(15m): TOO TIGHT, inside one average 15-minute bar." / "Stop 260 pts = 1.13 daily ATR: TOO WIDE for an intraday trade; the time exit will usually decide the loss." | FACT / ADVISORY |
 | P6 Costs and break-even | always | "Round trip at the stop: charges ₹62.70 + slippage ₹70.20 = 0.09 of the trade's risk (0.04 R). Break-even hit rate after costs 48.6 % (44.4 % before costs)." | FACT |
 | P7 Worst case | option buying | "Most you can lose on 1 lot: ₹7,827.11 = 2.61 R (premium to zero after a gap or an IV fall)." | FACT |
@@ -386,9 +386,9 @@ The settings page and the Morning Check show each row as "your setting: X (recom
 ```
 4 RISK AND SIZE                                                        ADVISORY · information only (D-006)
 1R            ₹3,000.00 = your setting 1 % (recommended 0.5-1 %) of Kite start-of-day cash ₹3,00,000.00 (09:02)
-Daily budget  ₹9,000.00 (3 R) · used ₹4,123.93 (realised net ₹2,399.65 + open risk ₹1,724.28) · left ₹4,876.07
+Daily budget  ₹9,000.00 (3 R) · used ₹4,053.54 (realised net ₹2,399.65 + open risk ₹1,653.89) · left ₹4,946.46
 1 lot         risk to stop ₹1,560.00 + charges ₹62.70 + slippage ₹70.20 = ₹1,692.90 (0.56 R)
-              if NIFTY reaches 24,940 by 15:15: ₹<modelled> (MODELLED) · sized on the larger
+              if NIFTY reaches 24,940 by 15:15: loss from entry ₹1,653.89 (MODELLED) · sized on the larger
 Lots that fit 1  (by risk 1 · by cash 36 · by your capital cap 1) · binding: risk and capital
 Worst case    ₹7,827.11 per lot (2.61 R) if the premium goes to zero
 Break-even    48.6 % after costs (44.4 % before) at R:R 1.25 to T1
@@ -403,11 +403,11 @@ Related       you hold BANKNIFTY 27 OCT 56500 PE (opposite direction) · ρ <com
   "Risk used ₹693/₹2,500" pill.
 
 ### 9.2 Personal trades page (per open position)
-- "Risk at stop 96.00: ₹1,724.28 = 0.57 R (incl. exit charges and slippage)".
+- "Remaining loss from LTP 121.50 to stop 96.00: ₹1,724.28 = 0.57 R (incl. exit charges and slippage)".
 - "Now R-multiple +0.06 (LTP 121.50)".
 - "Plan exit 15:15 · 70 min".
 - "Net if closed now (fills): ₹x after ₹y charges".
-- The day header: "Realised net −₹2,399.65 · open risk ₹1,724.28 · daily budget ₹9,000.00, used 45.8 %".
+- The day header: "Realised net −₹2,399.65 · open risk ₹1,653.89 · daily budget ₹9,000.00, used 45.0 %".
 - Closed rows: R_gross, R_net, exit slip in ₹ and R.
 - When the stop is missing: "UNKNOWN: no stop set".
 
@@ -519,12 +519,13 @@ Rollback: revert the release. Guardrails stay `enabled: false`, so no limit come
 - Closed trade A: bought 1 lot at 110.00, sold at 74.00. Gross (74 − 110) × 65 = −2,340.00. Charges from fills = 59.65
   (brokerage 40.00, STT 7.21, NSE 4.25, SEBI 0.01, stamp 0.21, GST 7.97). Net = **−₹2,399.65**.
 - Open trade B: entry 120.00, stop 96.00, LTP 121.50, 1 lot.
-  - Gross to the stop (121.50 − 96) × 65 = 1,657.50.
+  - Gross loss from entry to stop (120 − 96) × 65 = 1,560.00.
+  - Entry charges = **₹27.11**.
   - Exit charges at 96 (sell 6,240) = 20 + 2.2171 + 0.0062 + 9.36 + 18 % × 22.2233 = 35.58.
   - Exit slippage 0.48 × 65 = 31.20.
-  - Open risk = **₹1,724.28**.
-- Used = 2,399.65 + 1,724.28 = **₹4,123.93**. Remaining = 9,000 − 4,123.93 = **₹4,876.07**.
-  `one_r_available` = min(3,000, 4,876.07) = **₹3,000.00**.
+  - Open risk = 1,560.00 + 27.11 + 35.58 + 31.20 = **₹1,653.89**.
+- Used = 2,399.65 + 1,653.89 = **₹4,053.54**. Remaining = 9,000 − 4,053.54 = **₹4,946.46**.
+  `one_r_available` = min(3,000, 4,946.46) = **₹3,000.00**.
 
 **Example 4: stop against volatility** (T-400.6)
 - d 25, ATR(15m) 38: 25 / 38 = 0.66 < 1 → **TOO_TIGHT**.
