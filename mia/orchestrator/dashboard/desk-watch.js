@@ -96,7 +96,11 @@
     const fl = lv.unit === 'points' ? pts : money;
     const live = u ? fin(u.value) : fin(p.value);
     const split = (txt, name) => (txt ? [name, txt.slice(name.length)] : null);   // name part may ellipsize, the value part never
-    return {und, undTone: u && fin(u.value) ? '' : 'mute', prem, premTone: pr && fin(pr.value) ? '' : 'mute', undParts: split(und, uName), premParts: split(prem, pName.replace(/ premium$/, '')),
+    // T-619 (narrow right column): with no live price the card shows the short state; the full text with its reason is the
+    // value's title (und / prem keep it), as the levels column does with its short reasons
+    const undShow = !u ? null : fin(u.value) ? und : `${uName}: no live price`;
+    const premShow = !pr ? null : fin(pr.value) ? prem : `${pName}: no quote yet`;
+    return {und, undTone: u && fin(u.value) ? '' : 'mute', prem, premTone: pr && fin(pr.value) ? '' : 'mute', undParts: split(undShow, uName), premParts: split(premShow, pName.replace(/ premium$/, '')),
       current: und || prem || `UNAVAILABLE${p.reason ? ` (${p.reason})` : ''}`, currentTone: live ? '' : 'mute',
       stop: fin(lv.stop) ? fl(lv.stop) : '—', t1: fin(lv.target1) ? fl(lv.target1) : '—', levelUnit: lvUnit,
       stopLabel: `SL ${lvUnit === 'index' ? 'index' : lvUnit === 'price' ? 'price' : 'prem'}`, t1Label: `T1 ${lvUnit === 'index' ? 'index' : lvUnit === 'price' ? 'price' : 'prem'}`, equity,
@@ -329,7 +333,8 @@
       const v = r.values;
       const top = el('div', 'dw-rtop');
       const name = el('b', null, r.title); name.title = r.title;
-      const charts = el('button', 'dw-charts', 'Charts'); charts.type = 'button';
+      const charts = el('button', 'dw-charts'); charts.type = 'button';
+      charts.append(el('span', 'dw-chartsg', '▦'), el('span', 'dw-chartslbl', ' Charts'));   // T-619: the narrow right column shows the glyph only (label in title / aria-label)
       charts.title = 'Open both charts (underlying + contract) over the desk; reference only, Esc closes';
       charts.setAttribute('aria-label', `Charts: ${r.title}`);
       charts.addEventListener('click', ev => { ev.stopPropagation(); openCard(r, true); });
@@ -347,7 +352,8 @@
         prices.append(c);
       }
       const trig = el('div', 'dw-trigrow'); trig.dataset.v = 'Trigger'; trig.title = r.trigger;
-      trig.append(el('i', null, v.trig.basis ? `Trigger (${v.trig.basis})` : 'Trigger'), el('span', 'dw-trigv num', v.trig.text));
+      const tl = el('i', null, 'Trigger'); if (v.trig.basis) tl.append(el('span', 'dw-trigbasis', ` (${v.trig.basis})`));   // T-619: the basis hides in the narrow right column (the value names its unit)
+      trig.append(tl, el('span', 'dw-trigv num', v.trig.text));
       const check = el('div', 'dw-check', r.check); check.title = r.instruction;
       const left = el('div', 'dw-left');
       left.append(top, prices, trig, check);

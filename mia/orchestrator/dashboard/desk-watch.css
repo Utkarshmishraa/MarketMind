@@ -170,3 +170,27 @@ body.desk-v2-phone .dw-lv i { flex: none; } body.desk-v2-phone .dw-lvv { margin-
 #desk-v2.dv-3col .dw-tracklbl { display: none; }
 #desk-v2.dv-3col .dw-card .dw-rtop { gap: 6px; }
 #desk-v2.dv-3col .dw-card .dw-rtop b { min-width: 24px; }
+/* T-619 / T-611.3: in the narrower right column (clamp 340-450 px; a dvright size container set by desk-v2.css) the card
+   keeps its 120 px rhythm with a narrower levels column, so the trigger, Charts and Track are never clipped */
+@container dvright (max-width: 460px) {
+  #desk-v2.dv-3col .dw-card { grid-template-columns: minmax(0, 1fr) 145px; column-gap: 4px; }
+  #desk-v2.dv-3col .dw-levels { padding-left: 4px; }
+  #desk-v2.dv-3col .dw-lv { gap: 2px; }
+  #desk-v2.dv-3col .dw-lv i { flex: 0 0 26px; font-size: 12px; }
+  #desk-v2.dv-3col .dw-trigrow { gap: 4px; }
+  #desk-v2.dv-3col .dw-trigrow i { font-size: 12px; }
+  #desk-v2.dv-3col .dw-trigbasis { display: none; }
+  #desk-v2.dv-3col .dw-lvhead { letter-spacing: 0; text-transform: none; }
+  #desk-v2.dv-3col .dw-card .dw-rtop { gap: 4px; }
+  #desk-v2.dv-3col .dw-card .dw-stage { letter-spacing: 0; padding-left: 4px; padding-right: 4px; }
+  #desk-v2.dv-3col .dw-card .dw-charts { padding: 0 5px; }
+  #desk-v2.dv-3col .dw-chartslbl { display: none; }
+  #desk-v2.dv-3col .dw-card .dw-rtop b { min-width: 12px; }
+  #desk-v2.dv-3col .dw-card .dw-stage { padding-left: 3px; padding-right: 3px; }
+  #desk-v2.dv-3col .dw-rows { padding: 4px; }
+  #desk-v2.dv-3col .dw-row { padding: 5px 4px; height: 138px; }
+  #desk-v2.dv-3col .dw-rows { grid-auto-rows: 138px; }
+  #desk-v2.dv-3col .dw-card { height: 126px; }
+  #desk-v2.dv-3col .dw-left { grid-template-rows: repeat(4, 18px) 54px; }
+  #desk-v2.dv-3col .dw-check { height: 54px; }   /* the Check sentence gets three lines in the narrow column (never cut) */
+}

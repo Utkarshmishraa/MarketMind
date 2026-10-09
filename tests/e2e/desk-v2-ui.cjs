@@ -941,7 +941,7 @@ const server = http.createServer((req, res) => {
       assert.ok(all.every(v => /^NIFTY \(index\)/.test(v[0]) && /^Stop/.test(v[2]) && /^T1/.test(v[3]) && /^Levels · (premium ₹|index pts)$/.test(v[4])), `T-525: every card shows the labelled underlying, Stop and T1 with the unit ${JSON.stringify(vals)}`);
       assert.equal(vals['wl:i-s1'][1], 'SIMULATED NIFTY OCT 25100 CE premium ₹53.10 · 4 s', 'T-525: the contract premium is its own labelled price');
       assert.match(vals['wl:i-s1'][0], /^NIFTY \(index\) 25,150\.5 pts/, 'T-525: the underlying is labelled (index)');
-      assert.equal(vals['wl:i-s2'][1], 'SIMULATED NIFTY OCT 25200 CE premium: no live quote yet', 'T-525: no premium quote: says so, never the underlying');
+      assert.equal(vals['wl:i-s2'][1], 'SIMULATED NIFTY OCT 25200 CE premium: no quote yet', 'T-525: no premium quote: says so, never the underlying (T-619: short on the card, the full reason in its title)');
       assert.match(vals['wl:i-s2'][0], /no live price/);
       assert.equal(vals['plan:CE'][1], null, 'T-525: no contract, no premium line');
       assert.equal(vals['plan:CE'][3], 'T125,270 pts', 'T-525: the index plan target is in points');
@@ -1080,7 +1080,25 @@ const server = http.createServer((req, res) => {
         chip: document.querySelector('.dw-chip').textContent, panel: document.querySelector('#dv-watchpanel').hidden ? null : Math.round(document.querySelector('#dv-watchpanel').getBoundingClientRect().height)}));
       // T-531 D7: on the desk the header row is two fixed 26 px lines (context; bias chip + sound), one line on the phone
       // T-546: in the three-column right column the context line is two lines, so the row is a fixed 72 px (42 + 4 + 26)
-      assert.ok(dw0.row <= (phone ? 26 : vp.width >= 1200 ? 72 : 56), `${tag}: header row height fixed ${JSON.stringify(dw0)}`);
+      // T-619 / T-622: in the narrower right column (clamp 340-450 px) the row is three fixed lines (102 px): context, bias chip,
+      // sound controls; no control overlaps another and none is cut or sticks out of the column
+      assert.ok(dw0.row <= (phone ? 26 : vp.width >= 1200 ? 102 : 56), `${tag}: header row height fixed ${JSON.stringify(dw0)}`);
+      if (!phone) {
+        const ov = await page.evaluate(() => {
+          const right = (document.querySelector('#desk-v2.dv-3col > .dv-right') || document.getElementById('desk-v2')).getBoundingClientRect();
+          const kids = [...document.querySelectorAll('.dv-hdrrow .dv-ctxline, .dv-hdrrow .dw-chip, .dv-hdrrow .dw-why, .dv-hdrrow .dv-soundlabel, .dv-hdrrow #fx-ctl > *, .dv-hdrrow .sound-btn')]
+            .filter(n => n.offsetParent !== null && getComputedStyle(n).display !== 'none').map(n => ({n: n.className || n.tagName, r: n.getBoundingClientRect(), cut: n.scrollWidth > n.clientWidth + 1 && getComputedStyle(n).overflow === 'hidden'}));
+          const hit = [];
+          for (let i = 0; i < kids.length; i += 1) for (let j = i + 1; j < kids.length; j += 1) {
+            const a = kids[i].r, b = kids[j].r;
+            if (a.width && b.width && a.left < b.right - 1 && b.left < a.right - 1 && a.top < b.bottom - 1 && b.top < a.bottom - 1 && !kids[i].n.includes('fx-ctl') && !kids[j].n.includes('fx-ctl')) hit.push(`${kids[i].n} x ${kids[j].n}`);
+          }
+          const out = kids.filter(k => k.r.width && (k.r.right > right.right + 1 || k.r.left < right.left - 1)).map(k => k.n);
+          const sb = document.querySelector('.dv-soundbar'), sbCut = sb && !sb.hidden ? sb.scrollWidth > sb.clientWidth + 1 : false;
+          return {hit, out, sbCut};
+        });
+        assert.deepEqual(ov, {hit: [], out: [], sbCut: false}, `${tag}: T-622 header row controls never overlap or overflow ${JSON.stringify(ov)}`);
+      }
       assert.match(dw0.chip, /Checks: 2\/2 pass · Market Insight: 1 disagrees/);
       if (phone || vp.width <= 1180) assert.ok([30, 148, 190].includes(dw0.panel), `${tag}: fixed watchlist height (collapsed on short screens) ${JSON.stringify(dw0)}`);
       else assert.ok(dw0.panel === 30 || await page.evaluate(() => { const r = document.querySelector('#dv-watchpanel .dw-rows'); return r.scrollHeight <= r.clientHeight + 1; }), `${tag}: T-520 card grid, no inner scroll ${JSON.stringify(dw0)}`);

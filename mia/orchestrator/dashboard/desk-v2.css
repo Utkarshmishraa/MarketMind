@@ -410,7 +410,7 @@ body.desk-v2-phone .dv-ladhead { grid-template-columns: minmax(0, 1fr) 68px 84px
             watchlist cards in one column; one scroll for the whole column, so a banner never moves the centre (CLS 0).
    Below 1200 px .dv-right / .dv-top / .dv-rail are display:contents and the stacked single-column order is unchanged. */
 .dv-right, .dv-top, .dv-rail { display: contents; }
-#desk-v2.dv-3col { display: grid; --dv-listw: clamp(320px, 28vw, 440px); --dv-rightw: 450px; grid-template-columns: var(--dv-listw) minmax(0, 1fr) var(--dv-rightw);
+#desk-v2.dv-3col { display: grid; --dv-listw: clamp(320px, 28vw, 440px); --dv-rightw: clamp(340px, 26vw, 450px); grid-template-columns: var(--dv-listw) minmax(0, 1fr) var(--dv-rightw);
   grid-template-rows: auto minmax(0, 1fr); column-gap: 10px; row-gap: 8px; }
 #desk-v2.dv-3col > .dv-strip { grid-column: 1 / -1; grid-row: 1; }
 #desk-v2.dv-3col > .dv-desk { display: contents; }
@@ -437,8 +437,12 @@ body.desk-v2-phone .dv-ladhead { grid-template-columns: minmax(0, 1fr) 68px 84px
    beside them only where the centre is wide enough (1800 px and wider) */
 #desk-v2.dv-3col .dv-casebody { grid-template-columns: minmax(0, 1fr); }
 /* Give the idea list similar room to Personal Trades' 30% list while capping it to protect the case-file column. */
-@media (min-width: 1500px) { #desk-v2.dv-3col { --dv-rightw: 440px; } }
-@media (min-width: 1800px) { #desk-v2.dv-3col { --dv-rightw: 460px; } #desk-v2.dv-3col .dv-casebody { grid-template-columns: minmax(0, 1fr) 300px; } }
+/* T-619 (RECURRING, T-527 scroll test red since 9b460d1): widening the list to clamp(320px, 28vw, 440px) took ~62 px from the
+   centre at 1366 with nothing given back; the case header then wrapped to ~280 px and the case body's scroll window (391 px)
+   became shorter than the side stack under the steps (393 px), so at the bottom of the case file no step was in view.
+   Root-cause fix (also T-611.3, user Q6 9 Oct ~20:05): the right column is clamp(340px, 26vw, 450px) at every width
+   (355 px at 1366, 435 px at 1673), which gives the centre its ~580 px back. */
+@media (min-width: 1800px) { #desk-v2.dv-3col .dv-casebody { grid-template-columns: minmax(0, 1fr) 300px; } }
 /* T-520 (user 9 Oct): pinned decision bar under the case header; mirrors step 5 (same buttons clicked, one submission) */
 .dv-decbar { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 8px; padding: 6px 14px; border-bottom: 1px solid var(--dv-line); background: var(--dv-dec-bg); flex: none; }
 .dv-decbar-label { font-size: 13px; color: var(--dv-dec); font-weight: 600; margin-right: 4px; }
@@ -519,3 +523,12 @@ body.embedded-workspace .dv-strip > :is(.dv-phase, .dv-kite, .dv-modepill, .dv-r
 #desk-v2.dv-3col .dv-rlanes .dv-lanehead > .num { margin-left: auto; }
 #desk-v2.dv-3col .dv-rlanes .dv-lanehead > .dv-mineall:not([hidden]) + .num { margin-left: 6px; }
 #desk-v2.dv-3col .dv-lane[data-folded="1"] > :not(.dv-lanehead) { display: none; }
+/* T-619 / T-611.3: the narrower right column is a size container; up to 460 px its header row is three fixed lines (CLS 0):
+   NIFTY context, bias chip, sound controls (the "Alert sound" label is the row's aria-label), so nothing overlaps */
+#desk-v2.dv-3col > .dv-right { container-type: inline-size; container-name: dvright; }
+@container dvright (max-width: 460px) {
+  #desk-v2.dv-3col > .dv-right .dv-hdrrow { grid-template-columns: minmax(0, 1fr); grid-template-rows: 42px 26px 26px; height: 102px; min-height: 102px; }
+  #desk-v2.dv-3col > .dv-right .dv-hdrrow .dw-slot { grid-column: 1; grid-row: 2; max-width: 100%; }
+  #desk-v2.dv-3col > .dv-right .dv-hdrrow .dv-soundbar { grid-column: 1; grid-row: 3; justify-content: flex-start; justify-self: start; max-width: 100%; }
+  #desk-v2.dv-3col > .dv-right .dv-soundlabel { display: none; }
+}
