@@ -305,9 +305,19 @@ export async function getPersonalPositions(fetcher) {
 // pause while the tab is hidden.
 export const PERSONAL_POLL_ACTIVE_MS = 5000;
 export const PERSONAL_POLL_IDLE_MS = 15000;
+export const PERSONAL_TRADES_SESSION_POLL_MS = 30_000;
 export function personalPollMs(body) {
   const open = (body?.items || []).some(p => p && String(p.status || 'OPEN').toUpperCase() === 'OPEN' && Number(p.quantity));
   return open || body?.sync?.market === 'OPEN' ? PERSONAL_POLL_ACTIVE_MS : PERSONAL_POLL_IDLE_MS;
+}
+
+/** Poll only the closed-trade history while the exchange session is open; visibility changes refresh immediately. */
+export function startClosedTradesPolling(load, sessionOpen, visibility = typeof document === 'undefined' ? null : document) {
+  if (!sessionOpen || !visibility) return () => {};
+  const tick = () => { if (!visibility.hidden) load(); };
+  const timer = setInterval(tick, PERSONAL_TRADES_SESSION_POLL_MS);
+  visibility.addEventListener('visibilitychange', tick);
+  return () => { clearInterval(timer); visibility.removeEventListener('visibilitychange', tick); };
 }
 
 // The honest age of the figures: when the Tracker last read Kite successfully (sync.last_ok_sync_at), not when this

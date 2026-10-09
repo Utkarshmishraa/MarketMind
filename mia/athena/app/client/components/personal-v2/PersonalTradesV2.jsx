@@ -7,7 +7,7 @@
 import {useCallback, useEffect, useMemo, useRef, useState} from 'react';
 import {backendFetch} from '@/lib/api-client';
 import {isLoopbackHostname, orchestratorBaseUrl, trackerBaseUrl} from '@/lib/backend-transport';
-import {defaultRange, fmtInt, fmtRupees, getPersonalAnalytics, getPersonalTrades, isNum, PERSONAL_POLL_ACTIVE_MS, personalPollMs, syncPersonal} from '@/lib/personal-trades';
+import {defaultRange, fmtInt, fmtRupees, getPersonalAnalytics, getPersonalTrades, isNum, PERSONAL_POLL_ACTIVE_MS, personalPollMs, startClosedTradesPolling, syncPersonal} from '@/lib/personal-trades';
 import {markRefreshed, useMiaRefresh} from '@/lib/mia-refresh';
 import {demoPolicy} from '@/lib/test-mode';
 import {istDateWeekday} from '@/lib/ist-format';
@@ -300,6 +300,8 @@ export default function PersonalTradesV2({config}) {
     catch (e) { setAnaError(e?.message || 'unavailable'); }
   }, [period]);
   useEffect(() => { loadTrades(); }, [loadTrades]);
+  useEffect(() => startClosedTradesPolling(loadTrades, positions.data?.sync?.market === 'OPEN'),
+    [loadTrades, positions.data?.sync?.market]);
   useEffect(() => { if (plan.analytics) loadAnalytics(); }, [plan.analytics, loadAnalytics]);
   useMiaRefresh(() => {
     Promise.all([positions.reload(), loadTrades(), plan.riskDay && viewer === 'pc' ? riskDay.reload() : null, plan.analytics ? loadAnalytics() : null]).then(() => markRefreshed());

@@ -4,8 +4,8 @@
 import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import path from 'node:path';
-import { describe, expect, it } from 'vitest';
-import { PERSONAL_POLL_ACTIVE_MS, PERSONAL_POLL_IDLE_MS, kiteReadAge, personalPollMs } from '../lib/personal-trades';
+import { describe, expect, it, vi } from 'vitest';
+import { PERSONAL_POLL_ACTIVE_MS, PERSONAL_POLL_IDLE_MS, PERSONAL_TRADES_SESSION_POLL_MS, kiteReadAge, personalPollMs, startClosedTradesPolling } from '../lib/personal-trades';
 import { openSetKey } from '../components/personal/PersonalTrades.jsx';
 import { POSITIONS_POLL_MS } from '../components/chart-v2/ChartV2.jsx';
 import { stripFigures } from '../components/personal-v2/model.js';
@@ -25,10 +25,41 @@ describe('personal poll cadence', () => {
   it('the Live chart rail reads the Tracker every 5 s (was 60 s)', () => {
     expect(POSITIONS_POLL_MS).toBe(5000);
   });
+  it('polls closed trades every 30 s only in session, pauses hidden tabs and refreshes on return', () => {
+    vi.useFakeTimers();
+    try {
+      let onVisibility;
+      const visibility = {hidden: false, addEventListener: vi.fn((name, fn) => { if (name === 'visibilitychange') onVisibility = fn; }),
+        removeEventListener: vi.fn()};
+      const load = vi.fn();
+      const stop = startClosedTradesPolling(load, true, visibility);
+      expect(PERSONAL_TRADES_SESSION_POLL_MS).toBe(30_000);
+      vi.advanceTimersByTime(29_999);
+      expect(load).not.toHaveBeenCalled();
+      vi.advanceTimersByTime(1);
+      expect(load).toHaveBeenCalledTimes(1);
+      visibility.hidden = true;
+      vi.advanceTimersByTime(30_000);
+      expect(load).toHaveBeenCalledTimes(1);
+      visibility.hidden = false;
+      onVisibility();
+      expect(load).toHaveBeenCalledTimes(2);
+      stop();
+      vi.advanceTimersByTime(30_000);
+      expect(load).toHaveBeenCalledTimes(2);
+
+      const closedLoad = vi.fn();
+      const stopClosed = startClosedTradesPolling(closedLoad, false, visibility);
+      vi.advanceTimersByTime(60_000);
+      expect(closedLoad).not.toHaveBeenCalled();
+      stopClosed();
+    } finally { vi.useRealTimers(); }
+  });
   it('v1 and v2 use the shared cadence (the desk charts: orchestrator/tests/test_personal_latency_desk.py)', () => {
     expect(src('components/personal/PersonalTrades.jsx')).not.toMatch(/REFRESH_MS = 15000/);
     expect(src('components/personal/PersonalTrades.jsx')).toMatch(/setInterval\(tick, pollMs\)/);
     expect(src('components/personal-v2/PersonalTradesV2.jsx')).toMatch(/usePoll\([^\n]*loadPositionsAll\(\)[^\n]*, pollMs,/);
+    expect(src('components/personal-v2/PersonalTradesV2.jsx')).toMatch(/startClosedTradesPolling\(loadTrades, positions\.data\?\.sync\?\.market === 'OPEN'\)/);
   });
 });
 

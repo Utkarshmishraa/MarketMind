@@ -48,7 +48,7 @@ const POSITIONS = {
 };
 const TRADES = {items: [closed(0, today), ...Array.from({length: 9}, (_, i) => closed(i + 1, daysAgo(i + 1)))], totals: null};
 
-async function mockBackends(page: Page, positions = POSITIONS) {
+async function mockBackends(page: Page, positions = POSITIONS, trades: typeof TRADES | (() => typeof TRADES) = TRADES) {
   const json = (body: unknown) => ({contentType: 'application/json', body: JSON.stringify(body)});
   // refuse everything not mocked below (registered first, so the specific routes win)
   await page.route('**/*', async route => {
@@ -58,7 +58,7 @@ async function mockBackends(page: Page, positions = POSITIONS) {
     return route.fulfill({status: 503, ...json({detail: 'e2e fixture: not mocked'})});
   });
   await page.route('**/mia-backend/tracker/api/tracker/personal/positions*', route => route.fulfill(json(positions)));
-  await page.route('**/mia-backend/tracker/api/tracker/personal/trades*', route => route.fulfill(json(TRADES)));
+  await page.route('**/mia-backend/tracker/api/tracker/personal/trades*', route => route.fulfill(json(typeof trades === 'function' ? trades() : trades)));
   await page.route('**/mia-backend/tracker/api/tracker/personal/prices*', route => route.fulfill(json({items: [], quote: {state: 'LIVE', label: 'live (simulated)'}})));
   await page.route('**/mia-backend/orchestrator/api/orchestrator/risk-day*', route => route.fulfill(json({enforcement: 'ADVISORY', blocking: false, one_r: 6000, daily_limit_r: 3, daily_budget: 18000, realised_net: 2930.5, open_risk: 1357.2, used: null, used_pct: null, legs: []})));
 }
@@ -72,6 +72,25 @@ test('T-636 Personal trades post-close freshness is muted and names the 15:30 cl
   await mockBackends(page, closedPositions);
   await page.goto('/personal-trades?pt=v2');
   await expect(page.getByText('closed · last 15:30 · fills synced 15:39:56', {exact: true})).toBeVisible({timeout: 30_000});
+});
+
+test('T-637 a closed trade appears without reload after the in-session 30 s poll', async ({page}) => {
+  const sessionNow = new Date(`${today}T10:05:00+05:30`);
+  let tradeRequests = 0;
+  const emptyTrades = {items: [], totals: null};
+  const newClosedTrade = {items: [closed(0, today)], totals: null};
+  await page.setViewportSize({width: 1366, height: 768});
+  await page.clock.install({time: sessionNow});
+  await mockBackends(page, POSITIONS, () => (++tradeRequests === 1 ? emptyTrades : newClosedTrade));
+  await page.goto('/personal-trades?pt=v2');
+  const closedToggle = page.getByTestId('closed-toggle');
+  await expect(closedToggle).toContainText('Closed (0)', {timeout: 30_000});
+  await expect.poll(() => tradeRequests).toBe(1);
+  if (await closedToggle.getAttribute('aria-expanded') === 'false') await closedToggle.click();
+  await page.clock.fastForward(30_000);
+  await expect.poll(() => tradeRequests).toBeGreaterThanOrEqual(2);
+  await expect(closedToggle).toContainText('Closed (1)');
+  await expect(page.locator('[data-testid="closed-group"]')).toContainText('FEDERALBNK OCT 200 CE');
 });
 
 // T-621: long but valid money/R strings must remain readable across the widths in the UI quality baseline.
