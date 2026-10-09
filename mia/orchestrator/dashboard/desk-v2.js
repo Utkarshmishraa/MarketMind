@@ -593,7 +593,8 @@
       let rows = lane.rows;
       if (lane.id === 'done' && !ui.doneOpen && rows.length > SETTINGS.DONE_COLLAPSED_AFTER) rows = rows.slice(0, SETTINGS.DONE_COLLAPSED_AFTER);
       setText(L.head.firstChild, lane.title || '');   // TEST: the replay day shown (rehearsal 9 Oct)
-      setText(L.hn, lane.hidden ? `${lane.rows.length} of ${lane.total}` : String(lane.total));
+      setText(L.hn, (lane.hidden ? `${lane.rows.length} of ${lane.total}` : String(lane.total))
+        + (lane.segHidden ? ` · +${lane.segHidden} in ${lane.segOther}` : '') + (lane.historyCapped ? ' · newest 200 shown' : ''));   // T-459
       hide(L.empty, lane.rows.length > 0);
       setText(L.empty, lane.hidden && !lane.rows.length ? `${lane.hidden} row(s) hidden by the filter.` : lane.empty);
       setAttr(L.empty, 'data-tone', lane.id === 'mine' && deskModel.trackerDown ? 'bad' : '');

@@ -487,6 +487,9 @@
     }
     const lanes = LANES.map(def => {
       const all = orderLane(def.id, rows.filter(r => r.lane === def.id && inSegment(r, o.segment)));
+      // T-459 (alert-flow D10): rows the segment chip hides are counted, never silently dropped
+      const segHidden = o.segment && o.segment !== 'ALL' ? rows.filter(r => r.lane === def.id && !inSegment(r, o.segment)).length : 0;
+      const segOther = o.segment === 'FNO' ? 'Stocks' : o.segment === 'STOCK' ? 'F&O' : null;
       const shown = all.filter(r => passesFilter(r, o.filter));
       let more = 0, visible = shown, capped = [];
       if (def.id === 'approve' && !o.test) {   // R-101 daily cap: today's new ideas past the cap fold into one line
@@ -513,7 +516,11 @@
         if (tq?.day && !tq.today) title = `${def.title} · TEST of ${dayLabel(tq.day)} (latest replay; none today)`;
         else if (tq?.day) title = `${def.title} · TEST of today`;
       }
+      // T-459 (alert-flow D11): the Done lane reads the newest 200 inbox rows; say so when that limit is reached
+      const histRows = Array.isArray(src.history) ? src.history : (Array.isArray(src.history?.items) ? src.history.items : []);
+      const historyCapped = def.id === 'done' && histRows.length >= 200;
       return {...def, title, rows: visible, total: all.length, hidden: all.length - shown.length, more, empty, capped: capped.length,
+        segHidden, segOther, historyCapped,
         cappedEvents: capped.map(r => r.src?.event_id).filter(Boolean)};
     });
     const counts = {all: rows.length, critical: 0, action: 0, decide: 0, info: 0};
