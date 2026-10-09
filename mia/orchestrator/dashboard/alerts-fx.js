@@ -102,12 +102,13 @@
   function classify(input, cfg = CONFIG) {
     const out = [], now = input.now, alerts = input.alerts || [], active = input.active || [], day = input.day || istDayOf(now);
     const byPos = new Map(active.map(r => [str(r.position_id || r.key), r]));
+    const byIdea = new Map(active.filter(r => r.link && r.link.idea_id).map(r => [str(r.link.idea_id), r]));
     for (const a of alerts) {
       const type = str(a.event_type).toUpperCase(), ev = cfg.alert_types[type];
       if (!ev || !a.event_id) continue;
-      const held = Boolean(a.position_id) || a.category === 'PERSONAL_TRADE' || a.category === 'TRADE' || /^DAILY_(LIMIT|BUDGET)/.test(ev) || ev === 'WATCH_LOST';
+      const row = byPos.get(str(a.position_id)) || byIdea.get(str(a.idea_id));
+      const held = Boolean(a.position_id) || Boolean(row) || a.category === 'PERSONAL_TRADE' || a.category === 'TRADE' || /^DAILY_(LIMIT|BUDGET)/.test(ev) || ev === 'WATCH_LOST';
       if (!held || /EXPIRED/.test(type)) continue;
-      const row = byPos.get(str(a.position_id));
       const at = Date.parse(a.event_at);
       const ageS = Number.isFinite(at) ? Math.max(0, (now - at) / 1000) : Infinity;
       // T-366 (X4a): an event from an earlier session day, or older than the configured cap, never reaches the effects layer
@@ -115,9 +116,10 @@
       if (Number.isFinite(at) && ((day && istDayOf(at) !== day) || ageS > cfg.max_event_age_seconds)) continue;
       const level = levelOf(type);
       const late = Number.isFinite(at) && ageS > cfg.late_seconds;
+      const positionId = str(a.position_id || (row && (row.position_id || row.key)));
       out.push({id: str(a.event_id), event: ev, source: 'alert', symbol: str((row && row.name) || a.name || a.tradingsymbol || a.symbol || a.title),
-        positionId: str(a.position_id), tradingsymbol: str(a.tradingsymbol || (row && row.tradingsymbol)), ageS, level,
-        dedupe: `${a.position_id || a.tradingsymbol || a.symbol}|${ev}`, detail: ev === 'TARGET_HIT' && level ? `T${level} reached: time for the exit you planned (take profit or trail)` : '', label: TYPE_LABELS[type] || '',
+        positionId, tradingsymbol: str(a.tradingsymbol || (row && row.tradingsymbol)), ageS, level,
+        dedupe: `${positionId || a.tradingsymbol || a.symbol}|${ev}`, detail: ev === 'TARGET_HIT' && level ? `T${level} reached: time for the exit you planned (take profit or trail)` : '', label: TYPE_LABELS[type] || '',
         late, lateText: late ? `LATE: the event is ${minutesText(ageS)} old` : ''});
     }
     const ap = cfg.approach;

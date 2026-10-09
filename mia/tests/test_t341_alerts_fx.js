@@ -179,6 +179,16 @@ test('T-366: events from an earlier IST day or older than the cap never reach th
   assert.equal(fx.classify({now: monday, alerts: [sameDay], active: []}, capped).length, 0);
   assert.equal(fx.classify({now: monday, alerts: [sameDay], active: []}).length, 1);
 });
+test('T-366: an idea lifecycle stop sounds only when its idea is linked to an active position', () => {
+  const ideaStop = {event_id: 'IDEA-STOP', event_type: 'STOP_HIT', category: 'OPTION_IDEA', idea_id: 'idea-1',
+    event_at: iso(5), tradingsymbol: 'NIFTY26OCT24500CE'};
+  const active = [{position_id: 'P77', key: 'P77', name: 'NIFTY 24500 CE', tradingsymbol: 'NIFTY26OCT24500CE',
+    link: {idea_id: 'idea-1'}}];
+  assert.equal(fx.classify({now: NOW, alerts: [ideaStop], active: []}).length, 0);
+  const effects = fx.plan(fx.classify({now: NOW, alerts: [ideaStop], active}), ctx());
+  assert.equal(effects.length, 1);
+  assert.deepEqual([effects[0].positionId, effects[0].sound, effects[0].banner], ['P77', 'siren', true]);
+});
 test('T-366: volume 0 is silence and the control says Muted (X4c)', () => {
   const src = fs.readFileSync(path.join(dashboard, 'alerts-fx.js'), 'utf8');
   assert.match(src, /silent = prefs\.muted \|\| prefs\.volume <= 0/);

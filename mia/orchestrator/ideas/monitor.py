@@ -554,7 +554,8 @@ def _alert(item: dict) -> dict:
             "event_at": item.get("event_at") or item.get("received_at"), "title": item.get("title"),
             "symbol": item.get("symbol"), "segment": item.get("segment"),
             "event_type": payload.get("event_type") or payload.get("decision"),
-            "position_id": payload.get("position_id"), "tradingsymbol": payload.get("tradingsymbol")
+            "position_id": payload.get("position_id"), "idea_id": payload.get("idea_id"),
+            "tradingsymbol": payload.get("tradingsymbol")
             or (payload.get("contract") or {}).get("tradingsymbol"),
             # T-254 (FT-20): the Kite display name, so the feed never shows a truncated raw tradingsymbol
             "name": payload.get("display_name") or (payload.get("contract") or {}).get("display_name")}

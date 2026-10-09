@@ -152,6 +152,12 @@ def test_trade_r_now_is_the_trackers_risk_now_passed_through(env):
     assert rows["p2"]["r_multiple_now"] is None
 
 
+def test_alert_projection_preserves_idea_id_for_linked_position_effects():
+    alert = monitor._alert({"event_id": "stop-1", "category": "OPTION_IDEA", "status": "ALERT_ONLY",
+                            "payload": {"event_type": "STOP_HIT", "idea_id": "idea-1"}})
+    assert alert["idea_id"] == "idea-1"
+
+
 def test_closing_the_position_closes_the_link_and_the_row_leaves(env):
     store, tracker = env
     link = approve(store, make_idea("a", "X26OCT100CE", 1), "10:05")
