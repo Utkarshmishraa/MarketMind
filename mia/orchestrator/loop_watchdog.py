@@ -11,6 +11,12 @@ loop itself was blocked. Two cheap observers make the next stall visible:
 
 Logging goes through the standard logger, which market_observability routes to the Operations collector.
 Observers only: they never restart, cancel or change anything.
+
+T-563: on 9 Oct 15:00-15:31 the culprit was lost. Both sinks cut from the END: ``sanitize()`` keeps the first 500 chars
+of every string field (``operational_events``) and the journal keeps the first ``message_max_chars`` (2000) of the
+message. The full stack is outermost-first, so only click/uvicorn/middleware frames survived. The innermost
+``INNER_FRAMES`` frames are now logged FIRST, newest first, in compact ``file:line func`` form: in ``culprit`` (the
+innermost Orchestrator frame), in ``inner_stack_1..n`` (each under the 500-char cut) and at the head of the message.
 """
 from __future__ import annotations
 
@@ -26,6 +32,9 @@ _log = logging.getLogger(__name__)
 
 THRESHOLD_SECONDS = 2.0
 INTERVAL_SECONDS = 0.5
+INNER_FRAMES = 25
+FIELD_LIMIT = 480   # market_observability.client.sanitize() keeps the first 500 chars of a string field
+OTHER_FRAMES = 12
 
 
 def _emit(message: str, level: int, fields: dict) -> None:
@@ -60,6 +69,46 @@ def _interesting(frame) -> bool:
     return False
 
 
+def _short(frame_summary) -> str:
+    parts = frame_summary.filename.replace("\\", "/").rsplit("/", 2)
+    return f"{'/'.join(parts[-2:])}:{frame_summary.lineno} {frame_summary.name}"
+
+
+def inner_frames(frame, limit: int = INNER_FRAMES) -> list[str]:
+    """The innermost ``limit`` frames of ``frame``'s stack, NEWEST FIRST, as compact ``dir/file.py:line func``."""
+    if frame is None:
+        return []
+    return [_short(f) for f in reversed(traceback.extract_stack(frame, limit=limit))]
+
+
+def pack(frames: list[str], limit: int = FIELD_LIMIT) -> list[str]:
+    """Join frames with ' < ' into chunks of at most ``limit`` chars (a frame longer than that is cut alone)."""
+    chunks: list[str] = []
+    current = ""
+    for item in frames:
+        item = item[:limit]
+        candidate = f"{current} < {item}" if current else item
+        if len(candidate) > limit:
+            chunks.append(current)
+            current = item
+        else:
+            current = candidate
+    if current:
+        chunks.append(current)
+    return chunks
+
+
+def _culprit(frame) -> str:
+    """The innermost Orchestrator frame (the blocking call site; the generic ``storage.Repository.connect`` plumbing
+    is skipped), else the innermost frame."""
+    summaries = traceback.extract_stack(frame) if frame is not None else []
+    for summary in reversed(summaries):
+        path = summary.filename.replace("\\", "/")
+        if "/orchestrator/" in path and not path.endswith(("/loop_watchdog.py", "/orchestrator/storage.py")):
+            return _short(summary)
+    return _short(summaries[-1]) if summaries else "unavailable"
+
+
 class StallSentinel:
     """Daemon thread: when the loop's last tick is older than ``threshold`` s, log the loop thread's stack once."""
 
@@ -88,17 +137,25 @@ class StallSentinel:
             return None
         frames = sys._current_frames()
         frame = frames.get(self.loop_thread_id)
+        inner = inner_frames(frame)
         stack = "".join(traceback.format_stack(frame))[-4000:] if frame is not None else "unavailable"
         # The other threads too: when the loop waits on a SQLite lock, the holder is usually a worker thread.
+        # Innermost first and under the 500-char cut, so the holder's call site survives the sinks too.
         names = {t.ident: t.name for t in threading.enumerate()}
-        others = {str(names.get(ident, ident)): "".join(traceback.format_stack(f, limit=8))[-2000:]
+        others = {str(names.get(ident, ident)): " < ".join(inner_frames(f, OTHER_FRAMES))[:FIELD_LIMIT]
                   for ident, f in frames.items()
                   if ident not in (self.loop_thread_id, threading.get_ident()) and _interesting(f)}
-        record = {"event_loop_lag_ms": int(silent * 1000), "threshold_ms": int(self.threshold * 1000), "stack": stack,
-                  "other_threads": others}
+        record = {"event_loop_lag_ms": int(silent * 1000), "threshold_ms": int(self.threshold * 1000),
+                  "culprit": _culprit(frame)[:FIELD_LIMIT]}
+        for n, chunk in enumerate(pack(inner), 1):
+            record[f"inner_stack_{n}"] = chunk
+        record.update({"stack": stack, "other_threads": others})
         self._reported = True
-        _log.error("event_loop_blocked event_loop_lag_ms=%d (loop thread stack below)\n%s%s", record["event_loop_lag_ms"],
-                   stack, "".join(f"\n-- thread {n}:\n{st}" for n, st in others.items()),
+        # The journal keeps the HEAD of the message: culprit and innermost frames first, the full stack after.
+        _log.error("event_loop_blocked event_loop_lag_ms=%d culprit=%s\ninner (newest first): %s\n"
+                   "-- other threads (newest first):%s\n-- full loop stack (outermost first):\n%s",
+                   record["event_loop_lag_ms"], record["culprit"], " < ".join(inner),
+                   "".join(f"\n{n}: {st}" for n, st in others.items()), stack,
                    extra={"athena_event": "event_loop_blocked", "athena_fields": record})
         return record
 
