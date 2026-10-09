@@ -40,7 +40,7 @@ const MONITOR = {as_of: AT, counts: {queue: 3, active: 1, waiting: 2},
   active: [{display_name: 'NIFTY 25200 CE (fixture)', stop: 80, current_stop: 85, closing: false}],
   closed_today: {day: {trades: 2, closed_net: -331.96, unrealised: 356.75, open_legs: 1}}};
 
-async function mockBackends(page: Page) {
+export async function mockBackends(page: Page) {
   const json = (body: unknown, status = 200) => ({status, contentType: 'application/json', body: JSON.stringify(body)});
   await page.route('**/*', async route => {   // refuse everything not mocked below (registered first, so specific routes win)
     const u = new URL(route.request().url());
@@ -66,6 +66,21 @@ async function mockBackends(page: Page) {
     {name: 'Zerodha session', status: 'PASS'}, {name: 'Services', status: 'PASS'}, {name: 'Market data', status: 'PASS'},
     {name: 'Orchestrator', status: 'PASS'}, {name: 'Tracker sync', status: 'PASS'}, {name: 'Alerts', status: 'WARN'}]})));
 }
+
+test('dashboard v2 changes the heatmap index using the mocked Kite catalogue', async ({page}) => {
+  await page.setViewportSize({width: 1366, height: 768});
+  await page.clock.setFixedTime(new Date(AT));
+  await mockBackends(page);
+  await page.goto('/dashboard?dash=v2');
+
+  const heatmap = page.getByTestId('heatmap');
+  await expect(heatmap.getByRole('button', {name: /^HDFCBANK/})).toBeVisible();
+  const index = page.getByLabel('Heatmap index');
+  await index.selectOption({label: 'NIFTY BANK'});
+  await expect(page.getByRole('region', {name: 'NIFTY BANK companies, price move only'})).toBeVisible();
+  await expect(heatmap.getByRole('button', {name: /^HDFCBANK/})).toBeVisible();
+  await expect(page.locator('main[data-phase]')).toBeVisible();
+});
 
 /** Largest axis-aligned rectangle inside the dashboard with no content (text, controls, visuals), in px². */
 async function layoutFacts(page: Page) {
