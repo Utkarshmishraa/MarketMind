@@ -34,7 +34,8 @@ Your unpushed commits (c3479a7, f0ba8d3, 19d3592, 251aff2) are fine to push AFTE
    Then `precheck.sh client` -> PASSED -> push everything. ~30 min
 2. **T-625** Portfolio whitespace (quarantined): fix the root cause so the Portfolio single-screen spec passes without
    quarantine; FUNCTIONAL + UX acceptance lines in the row. ~1.5 h
-3. **T-626** the three dashboard specs that still target the OLD dashboard: point them at v2 or remove duplicates of t552;
+3. **T-627 + T-626** repair or retire the 12 client e2e tests T-618 quarantined with test.fixme (root cause in each spec;
+   T-627 row), including the three dashboard specs that still target the OLD dashboard: point them at v2 or remove duplicates of t552;
    a v2 layout break must fail a spec. ~1 h
 4. **T-621** clipped/overlapping money values (Personal trades summary band, Dashboard at 1280): reproduce with Playwright at
    1280/1366/1536/1673 on fixture data, fix the shared cause (fixed-height cards, group G3 in
