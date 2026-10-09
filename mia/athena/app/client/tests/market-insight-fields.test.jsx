@@ -205,7 +205,8 @@ describe('field checklist, v2 layout: every field is reachable at its new locati
   for (const [screen, rows] of Object.entries(CHECKLIST)) {
     const loc = LOCATIONS[screen];
     it(`${screen} -> ${loc.where}: ${rows.length} fields`, () => {
-      const t = loc.q === 'all' ? ALL_Q.map(q => renderV2({ q })).join(' ') : renderV2(loc);
+    // T-640 keeps the complete matrix on the standalone chain screen; its v2 drawer uses the selectable compact view.
+    const t = screen === 'chain' ? SCREENS.chain() : loc.q === 'all' ? ALL_Q.map(q => renderV2({ q })).join(' ') : renderV2(loc);
       const native = screen === 'shell' ? rows.map(([orig, label]) => [orig, `from ${label}`]) : rows;
       const missing = native.filter(([, label]) => !t.includes(label)).map(([orig, label]) => `${orig} -> "${label}"`);
       expect(missing).toEqual([]);

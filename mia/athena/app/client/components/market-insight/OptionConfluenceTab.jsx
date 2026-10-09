@@ -61,8 +61,43 @@ function LegCells({ leg }) {
   );
 }
 
-export function ConfluenceTable({ data, filter, onOpenChart }) {
+function CompactConfluenceTable({ rows, data, onOpenChart }) {
+  const [columns, setColumns] = useState('KEY');
+  const side = columns === 'CALLS' ? 'CALLS' : columns === 'PUTS' ? 'PUTS' : 'KEY';
+  return (
+    <div className={`${s.column} ${s.compactConfluence}`}>
+      <BtnGroup label="Confluence columns" value={columns} onChange={setColumns}
+        options={[['KEY', 'Key'], ['CALLS', 'Calls'], ['PUTS', 'Puts']]} />
+      <div className={`${s.tableWrap} ${s.compactWrap}`}>
+        <table className={`${s.table} ${s.compactTable}`}>
+          <thead><tr><th className={s.sticky}>Strike</th>
+            {side !== 'PUTS' && <th>Call · OI / Δ / LTP</th>}
+            {side === 'KEY' && <th>Corridor · ΔDiff / PCR</th>}
+            {side !== 'CALLS' && <th>Put · OI / Δ / LTP</th>}
+            {side !== 'CALLS' && <th>Score / bias</th>}
+            {side === 'CALLS' && <th>Flow / score</th>}
+          </tr></thead>
+          <tbody>{rows.length ? rows.map(r => (
+            <tr key={r.strike} className={r.step_tag === 'ATM' ? s.atmRow : undefined}>
+              <td className={s.sticky}><strong>{fmtStrike(r.strike)}</strong> <Pill>{r.step_tag}</Pill>
+                <div className={s.tiny}>{isNum(r.distance_pts) ? `${r.distance_pts > 0 ? '+' : ''}${r.distance_pts}` : DASH} pts</div></td>
+              {side !== 'PUTS' && <td><strong>{r.ce?.oi_formatted || DASH}</strong> · {r.ce?.oi_chg_formatted || DASH}<br />₹{fixed(r.ce?.ltp, 1)} <span className={s.tiny}>{r.ce?.volume_formatted || DASH} vol</span></td>}
+              {side === 'KEY' && <td>{r.oi_diff_formatted || DASH}<br /><span className={s.tiny}>PCR {fixed(r.pcr, 2)}</span></td>}
+              {side !== 'CALLS' && <td><strong>{r.pe?.oi_formatted || DASH}</strong> · {r.pe?.oi_chg_formatted || DASH}<br />₹{fixed(r.pe?.ltp, 1)} <span className={s.tiny}>{r.pe?.volume_formatted || DASH} vol</span></td>}
+              {side !== 'CALLS' && <td><strong>{fixed(r.confluence?.score, 1)}</strong><br /><Pill tone={biasTone(r.confluence?.final_bias)}>{enumLabel(r.confluence?.final_bias)}</Pill></td>}
+              {side === 'CALLS' && <td>{r.ce?.buildup || DASH}<br />Score {fixed(r.confluence?.score, 1)} · {enumLabel(r.confluence?.final_bias)}</td>}
+            </tr>
+          )) : <tr><td colSpan={5} className="center">No strikes matched the active filter.</td></tr>}</tbody>
+        </table>
+      </div>
+      <p className={s.caveat}>Compact columns keep strike anchors visible. Select Calls or Puts to focus contract detail; the original full table remains available on the dedicated analysis page.</p>
+    </div>
+  );
+}
+
+export function ConfluenceTable({ data, filter, onOpenChart, compact = false }) {
   const rows = filterConfluence(data?.strikes, filter);
+  if (compact) return <CompactConfluenceTable rows={rows} data={data} onOpenChart={onOpenChart} />;
   return (
     <div className={s.tableWrap}>
       <table className={s.table}>
@@ -109,7 +144,7 @@ export function ConfluenceTable({ data, filter, onOpenChart }) {
   );
 }
 
-export function ConfluenceView({ symbol, setSymbol, range, setRange, filter, setFilter, data, error, loading, session, now, onOpenChart }) {
+export function ConfluenceView({ symbol, setSymbol, range, setRange, filter, setFilter, data, error, loading, session, now, onOpenChart, compact = false }) {
   return (
     <div className={s.column}>
       <Panel title="Option confluence analysis (ATM ± 2)" actions={<Pill tone={data?.source === 'KITE_LIVE' ? 'live' : 'neutral'}>{data?.source || 'no data'}</Pill>}>
@@ -126,16 +161,16 @@ export function ConfluenceView({ symbol, setSymbol, range, setRange, filter, set
       </Panel>
       {!data ? <Empty>Waiting for confluence data for {symbol}…</Empty> : <>
         <Panel><ConfluenceSummary data={data} /></Panel>
-        <Panel><ConfluenceTable data={data} filter={filter} onOpenChart={onOpenChart} /></Panel>
+        <Panel><ConfluenceTable data={data} filter={filter} onOpenChart={onOpenChart} compact={compact} /></Panel>
       </>}
     </div>
   );
 }
 
-export default function OptionConfluenceTab({ session, now, onOpenChart, initialSymbol = 'NIFTY' }) {
+export default function OptionConfluenceTab({ session, now, onOpenChart, initialSymbol = 'NIFTY', compact = false }) {
   const [symbol, setSymbol] = useState(initialSymbol);
   const [range, setRange] = useState(2);
   const [filter, setFilter] = useState('ALL');
   const q = usePoll(() => insightApi.confluence(symbol, range), `${symbol}|${range}`, 5000);
-  return <ConfluenceView {...{ symbol, setSymbol, range, setRange, filter, setFilter, session, now, onOpenChart }} {...q} />;
+  return <ConfluenceView {...{ symbol, setSymbol, range, setRange, filter, setFilter, session, now, onOpenChart, compact }} {...q} />;
 }

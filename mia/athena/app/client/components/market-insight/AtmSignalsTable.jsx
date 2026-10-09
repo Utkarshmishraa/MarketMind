@@ -80,11 +80,11 @@ export function CorridorSummary({ entry }) {
   );
 }
 
-export function MatrixTable({ entry, mode, onOpenChart }) {
+export function MatrixTable({ entry, mode, onOpenChart, compact = false }) {
   const rows = filterMatrix(entry?.strikes_matrix, mode);
   return (
-    <div className={s.tableWrap}>
-      <table className={s.table}>
+    <div className={`${s.tableWrap} ${compact ? s.compactWrap : ''}`}>
+      <table className={`${s.table} ${compact ? s.compactTable : ''}`}>
         <thead><tr>
           <th className="left">Strike / tag</th><th className="left">Call (CE) contract &amp; OI</th><th className="center">OI difference &amp; PCR</th>
           <th className="left">Put (PE) contract &amp; OI</th><th className="left">Action signal (rule match)</th><th title={SCORE_NOTE}>Score (uncalibrated)</th><th>5m chart</th>
@@ -149,7 +149,7 @@ export function TopPicksTable({ entries, onOpenChart }) {
   );
 }
 
-export default function AtmSignalsTable({ data, error, loading, session, now, onOpenChart, initialSymbol = 'NIFTY' }) {
+export default function AtmSignalsTable({ data, error, loading, session, now, onOpenChart, initialSymbol = 'NIFTY', compact = false }) {
   const [mode, setMode] = useState('MATRIX');
   const [symbol, setSymbol] = useState(initialSymbol);
   const entries = Array.isArray(data?.data) ? data.data : [];
@@ -170,7 +170,7 @@ export default function AtmSignalsTable({ data, error, loading, session, now, on
           : <>
             {entry?.status === 'INSUFFICIENT_DATA' ? <p className={s.watch}>{entry.symbol}: INSUFFICIENT DATA — {entry.reason}</p> : null}
             <CorridorSummary entry={entry} />
-            <MatrixTable entry={entry} mode={mode} onOpenChart={onOpenChart} />
+            <MatrixTable entry={entry} mode={mode} onOpenChart={onOpenChart} compact={compact} />
           </>}
     </Panel>
   );

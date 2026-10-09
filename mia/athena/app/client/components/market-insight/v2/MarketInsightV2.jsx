@@ -42,8 +42,8 @@ export const DEFAULT_RENDERERS = {
   pvo: ({ symbol, session, now }) => <PriceVsOiTab key={symbol} initialSymbol={symbol} session={session} now={now} />,
   optionChart: ({ request, atm, session, now, onOpenChart }) => <OptionChartTab request={request} atm={atm} session={session} now={now} onOpenChart={onOpenChart} />,
   indexChart: ({ symbol, session, now }) => <IndexChartTab initialSymbol={symbol} session={session} now={now} />,
-  confluence: ({ symbol, session, now, onOpenChart }) => <OptionConfluenceTab key={symbol} initialSymbol={symbol} session={session} now={now} onOpenChart={onOpenChart} />,
-  tracker: ({ atm, session, now, onOpenChart }) => <TradeTrackerTab atm={atm} session={session} now={now} onOpenChart={onOpenChart} />,
+  confluence: ({ symbol, session, now, onOpenChart, compact = false }) => <OptionConfluenceTab key={symbol} initialSymbol={symbol} session={session} now={now} onOpenChart={onOpenChart} compact={compact} />,
+  tracker: ({ atm, session, now, onOpenChart, compact = false }) => <TradeTrackerTab atm={atm} session={session} now={now} onOpenChart={onOpenChart} compact={compact} />,
 };
 
 const LEARN_KEY = 'marketmind.mi.v2.learn';
@@ -240,7 +240,7 @@ export function drawerBody(id, ctx, chartRequest) {
     return renderers.optionChart({ request, atm: data.atm, session, now, onOpenChart: actions.openChart });
   }
   if (id === 'indexChart') return renderers.indexChart({ symbol, session, now });
-  if (id === 'chain') return <ChainView symbols={symbols} active={symbol} setActive={actions.setSymbol} chain={data.chain || {}} atm={data.atm} session={session} now={now} />;
-  if (id === 'confluence') return renderers.confluence({ symbol, session, now, onOpenChart: actions.openChart });
+  if (id === 'chain') return <ChainView symbols={symbols} active={symbol} setActive={actions.setSymbol} chain={data.chain || {}} atm={data.atm} session={session} now={now} compact />;
+  if (id === 'confluence') return renderers.confluence({ symbol, session, now, onOpenChart: actions.openChart, compact: true });
   return null;
 }

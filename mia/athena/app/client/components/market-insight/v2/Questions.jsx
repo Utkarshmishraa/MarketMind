@@ -387,7 +387,7 @@ export function RefView({ ctx }) {
       <details className={s.details}>
         <summary>Smart trade bot (paper trading) · not applicable <span className={s.from}>from {OLD_TAB['trade-tracker']}</span></summary>
         <p className={s.caveat}>The original Insight paper bot&apos;s statistics and journal (with MAE and MFE), read-only. MarketMind never trades.</p>
-        {ctx.renderers.tracker({ atm: data.atm, session: ctx.session, now: ctx.now, onOpenChart: ctx.actions.openChart })}
+        {ctx.renderers.tracker({ atm: data.atm, session: ctx.session, now: ctx.now, onOpenChart: ctx.actions.openChart, compact: true })}
       </details>
     </>
   );

@@ -16,7 +16,7 @@ import { DECISION_SUPPORT } from './lib/labels';
 export const JOURNAL_COLUMNS = ['Symbol', 'Role', 'Strategy name', 'Time (in/out)', 'Entry ₹', 'Exit ₹', 'Score', 'Peak (MFE)',
   'Max DD (MAE)', 'Gross P&L', 'Brokerage', 'Net P&L', 'Exit reason'];
 
-export function TrackerView({ dash, history, atm, session, now, onOpenChart }) {
+export function TrackerView({ dash, history, atm, session, now, onOpenChart, compact = false }) {
   const d = dash.data?.data || {};
   const s0 = d.summary || {};
   const na = dash.data?.status === 'NOT_APPLICABLE';
@@ -48,7 +48,7 @@ export function TrackerView({ dash, history, atm, session, now, onOpenChart }) {
           <Stat label="Afternoon (13:30 - 15:35)" value={val(s0.by_session?.AFTERNOON?.net_pnl)} />
         </div>
       </Panel>
-      <AtmSignalsTable {...atm} session={session} now={now} onOpenChart={onOpenChart} />
+      <AtmSignalsTable {...atm} session={session} now={now} onOpenChart={onOpenChart} compact={compact} />
       <Panel title="Active live positions">
         <Empty>{na ? 'Not applicable: no paper positions exist in MIA Insight.' : 'No active positions reported.'}</Empty>
       </Panel>
@@ -56,7 +56,14 @@ export function TrackerView({ dash, history, atm, session, now, onOpenChart }) {
         <Empty>{na ? 'Not applicable: no learning loop runs in MIA Insight (buyer / seller minimum score, daily loss breaker, ADX floor, OTT channel).' : DASH}</Empty>
       </Panel>
       <Panel title="Completed trades journal">
-        <div className={s.tableWrap}>
+        {compact ? <div className={s.trackerCards}>
+          {trades.length ? trades.map((t, i) => <article className={s.trackerTrade} key={t.id || i}>
+            <strong>{t.symbol || DASH} · {t.role || DASH}</strong>
+            <span>{t.strategy_type || DASH} · {String(t.entry_time || '').slice(11, 16) || DASH} → {String(t.exit_time || '').slice(11, 16) || DASH}</span>
+            <span>Entry {rupees(t.entry_net_price, 1)} · Exit {rupees(t.exit_net_price, 1)} · Net {rupees(t.realized_pnl_inr)}</span>
+            <span>{t.exit_reason || DASH}</span>
+          </article>) : <Empty>{history.data?.reason || (na ? 'Not applicable.' : 'No closed trades recorded.')}</Empty>}
+        </div> : <div className={s.tableWrap}>
           <table className={s.table}>
             <thead><tr>{JOURNAL_COLUMNS.map(c => <th key={c} className="left">{c}</th>)}</tr></thead>
             <tbody>
@@ -71,14 +78,14 @@ export function TrackerView({ dash, history, atm, session, now, onOpenChart }) {
                 : <tr><td colSpan={JOURNAL_COLUMNS.length} className="center">{history.data?.reason || (na ? 'Not applicable.' : 'No closed trades recorded.')}</td></tr>}
             </tbody>
           </table>
-        </div>
+        </div>}
       </Panel>
     </div>
   );
 }
 
-export default function TradeTrackerTab({ atm, session, now, onOpenChart }) {
+export default function TradeTrackerTab({ atm, session, now, onOpenChart, compact = false }) {
   const dash = usePoll(() => insightApi.trackerDashboard(), 'tracker', 30000);
   const history = usePoll(() => insightApi.trackerHistory(), 'tracker-history', 60000);
-  return <TrackerView {...{ dash, history, atm, session, now, onOpenChart }} />;
+  return <TrackerView {...{ dash, history, atm, session, now, onOpenChart, compact }} />;
 }

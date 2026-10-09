@@ -60,9 +60,9 @@ function metricCell(metric, leg, sig, inCorridor, deep) {
   return <><SignalTag sig={sig} inCorridor={inCorridor} /> <BuildupPill value={leg?.buildup} full={false} /></>;
 }
 
-export function ChainView({ symbols, active, setActive, chain, atm, session, now }) {
+export function ChainView({ symbols, active, setActive, chain, atm, session, now, compact = false }) {
   const [range, setRange] = useState(10);
-  const [view, setView] = useState('TABLE');
+  const [view, setView] = useState(compact ? 'COMPACT' : 'TABLE');
   const [side, setSide] = useState('BOTH');
   const [metric, setMetric] = useState('SIGNALS');
   const c = chain.data || {};
@@ -80,7 +80,7 @@ export function ChainView({ symbols, active, setActive, chain, atm, session, now
     <Panel title="Option chain matrix" actions={<span className={s.headerGroup}>
       <BtnGroup label="Chain symbol" value={active} onChange={setActive} options={symbols.map(x => [x, x])} />
       <BtnGroup label="Chain range" value={range} onChange={setRange} options={[[2, 'ATM ± 2', 'Focus on the ATM ± 2 signals'], [10, '±10'], [15, '±15'], ['ALL', 'All']]} />
-      <BtnGroup label="Chain view" value={view} onChange={setView} options={[['TABLE', 'Table'], ['COMPACT', 'Centred (compact)']]} />
+      {!compact && <BtnGroup label="Chain view" value={view} onChange={setView} options={[['TABLE', 'Table'], ['COMPACT', 'Centred (compact)']]} />}
     </span>}>
       <div className={s.headerGroup}>
         <span>SPOT: <strong>{price(spot, 1)}</strong></span>
