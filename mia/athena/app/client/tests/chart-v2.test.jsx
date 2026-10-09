@@ -306,8 +306,10 @@ describe('my trade lines from fills (FILLS_FIFO_V1), read-only', () => {
     expect(fills.map(f => f.trade_id)).toEqual(['t1', 't2', 't3', 't4']);   // the other contract is left out
     const cs = candles5m('11:50:00', { base: 115 });
     const markers = fillMarkers(fills, cs, OPT);
-    expect(markers.map(m => m.text)).toEqual(['BUY 40 @ 118.20 11:12:04', 'BUY 25 @ 118.25 11:12:06', 'BUY 130 @ 119.00 11:31:40', 'exit SELL 65 @ 125.40 11:40:10']);
-    expect(markers[0]).toMatchObject({ time: sec('11:10:00'), position: 'atPriceMiddle', price: 118.2, shape: 'arrowUp' });
+    // T-521: the two 11:12 partial fills share the 11:10 candle, so they are ONE marker (their texts used to overprint)
+    expect(markers.map(m => m.text)).toEqual(['BUY 65 @ avg 118.22 (2 fills) 11:12:04–11:12:06', 'BUY 130 @ 119.00 11:31:40', 'exit SELL 65 @ 125.40 11:40:10']);
+    expect(markers[0]).toMatchObject({ time: sec('11:10:00'), position: 'atPriceMiddle', shape: 'arrowUp' });
+    expect(markers[0].price).toBeCloseTo((40 * 118.2 + 25 * 118.25) / 65, 6);
     const { lines, notes } = tradeLines(OPT, fills);
     const titles = lines.map(l => l.title);
     expect(titles).toEqual(['MY OPEN AVG 118.60 (3 fills)', 'MY FIRST ENTRY 118.20', 'MY STOP AT ENTRY 108.00', 'MY STOP NOW 112.00', 'MY T1 131.60', 'MY T2 140.00']);
@@ -329,7 +331,7 @@ describe('my trade lines from fills (FILLS_FIFO_V1), read-only', () => {
     const view = resolveView({ kind: 'trade', id: 'P1' }, [OPT], 'premium');
     const d = deriveChart({ payload: payloadOf(candles5m('11:45:00', { base: 115 })), timeframe: '5minute', nowSec: sec('11:47:00'), config, view, journal: JOURNAL, groupsOn });
     expect(d.fillsAsOf).toBe('fills as of 11:44');
-    expect(d.markers).toHaveLength(4);
+    expect(d.markers).toHaveLength(3);   // T-521: the two 11:12 partial fills share one candle, one marker
     expect(d.lines.filter(l => l.group === 'mine')).toHaveLength(6);
     const off = deriveChart({ payload: payloadOf(candles5m('11:45:00')), timeframe: '5minute', nowSec: sec('11:47:00'), config, view, journal: JOURNAL, groupsOn: { ...groupsOn, mine: false } });
     expect(off.lines.filter(l => l.group === 'mine')).toHaveLength(0);
@@ -350,6 +352,18 @@ describe('text alternative', () => {
     expect(text(html)).toMatch(/Last 20 closed candles/);
     expect(text(html)).toMatch(/PDH 1,412\.5/);
     expect(chartAriaLabel('RELIANCE', '5minute', d.lines)).toMatch(/Levels: PDH 1,412\.5; PDL 1,390./);
+  });
+  it('T-521: the toolbar has a "Show" group (Levels, My trades, Indicators, Labels) and the level list follows it', () => {
+    const view = resolveView({ kind: 'stock', symbol: 'RELIANCE' }, []);
+    const d = deriveChart({ payload: payloadOf(candles5m('11:45:00'), { levels: { pdh: 1412.5, pdl: 1390 } }), timeframe: '5minute', nowSec: sec('11:47:00'), config, view, groupsOn });
+    const on = renderToStaticMarkup(<ChartV2View {...viewProps(d, view, { show: { levels: true, mine: true, indicators: true, labels: true }, shownLines: d.lines, onToggleShow: () => {} })} />);
+    expect(on).toMatch(/aria-label="Show"/);
+    for (const id of ['levels', 'mine', 'indicators', 'labels']) expect(on).toMatch(new RegExp(`data-show="${id}"[^>]*aria-pressed="true"`));
+    expect(text(on)).toMatch(/PDH 1,412\.5/);
+    const off = renderToStaticMarkup(<ChartV2View {...viewProps(d, view, { show: { levels: false, mine: true, indicators: false, labels: true }, shownLines: [], onToggleShow: () => {} })} />);
+    expect(off).toMatch(/data-show="levels"[^>]*aria-pressed="false"/);
+    expect(off).toMatch(/data-panes="0"/);
+    expect(text(off)).not.toMatch(/PDH 1,412\.5/);
   });
 });
 

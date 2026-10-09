@@ -1,0 +1,146 @@
+// T-521 Live chart readability (user 9 Oct 2026): "Show:" toggles and no doubled chart text.
+import { readFileSync } from 'node:fs';
+import { fileURLToPath } from 'node:url';
+import path from 'node:path';
+import { describe, expect, it } from 'vitest';
+import {
+  SHOW_DEFAULT, SHOW_GROUPS, SHOW_KEY, drawnLines, drawnMarkers, effectiveIndicators, loadShow, paintPriceLines, priceLineOptions, saveShow,
+} from '../components/chart-v2/display.js';
+import { fillMarkers } from '../components/chart-v2/model.js';
+
+const here = path.dirname(fileURLToPath(import.meta.url));
+const LINES = [
+  { id: 'pdh', group: 'prev', title: 'PDH 400', price: 400, color: '#f2b544', lineWidth: 1, lineStyle: 2 },
+  { id: 'orh', group: 'or', title: 'ORH 259.8', price: 259.8, color: '#5bc0eb', lineWidth: 1, lineStyle: 2 },
+  { id: 'idea', group: 'ideas', title: 'IDEA ENTRY 250', price: 250, color: '#9b8cff', lineWidth: 1, lineStyle: 0 },
+  { id: 'mine:avg', group: 'mine', title: 'MY OPEN AVG 250.95', price: 250.95, color: '#ffffff', lineWidth: 2, lineStyle: 0 },
+  { id: 'mine:t1', group: 'mine', title: 'MY T1 205.00', price: 205, color: '#3fb950', lineWidth: 1, lineStyle: 2 },
+];
+const MARKERS = [{ time: 1, position: 'atPriceMiddle', price: 247.35, shape: 'arrowUp', color: '#79b8ff', text: 'BUY 65 @ 247.35 09:17:34' }];
+
+/** A stand-in for a lightweight-charts series that counts price lines created, removed and still on the chart. */
+function mockSeries() {
+  const live = new Set();
+  let created = 0, removed = 0, n = 0;
+  return {
+    createPriceLine(opts) { const h = { id: ++n, opts }; live.add(h); created += 1; return h; },
+    removePriceLine(h) { if (!live.delete(h)) throw new Error('not on this series'); removed += 1; },
+    get created() { return created; }, get removed() { return removed; }, get live() { return [...live]; },
+  };
+}
+
+describe('T-521 "Show:" toggles', () => {
+  it('offers Levels, My trades, Indicators and Labels, all on by default', () => {
+    expect(SHOW_GROUPS.map(g => g.label)).toEqual(['Levels', 'My trades', 'Indicators', 'Labels']);
+    expect(SHOW_DEFAULT).toEqual({ levels: true, mine: true, indicators: true, labels: true });
+  });
+  it('Levels off removes every non-trade line and keeps my trade lines; My trades off does the reverse', () => {
+    expect(drawnLines(LINES, SHOW_DEFAULT).map(l => l.id)).toEqual(LINES.map(l => l.id));
+    expect(drawnLines(LINES, { ...SHOW_DEFAULT, levels: false }).map(l => l.id)).toEqual(['mine:avg', 'mine:t1']);
+    expect(drawnLines(LINES, { ...SHOW_DEFAULT, mine: false }).map(l => l.id)).toEqual(['pdh', 'orh', 'idea']);
+    expect(drawnLines(LINES, { ...SHOW_DEFAULT, levels: false, mine: false })).toEqual([]);
+  });
+  it('My trades off removes the fill markers; Labels off keeps the arrows without text', () => {
+    expect(drawnMarkers(MARKERS, SHOW_DEFAULT)).toEqual(MARKERS);
+    expect(drawnMarkers(MARKERS, { ...SHOW_DEFAULT, mine: false })).toEqual([]);
+    const bare = drawnMarkers(MARKERS, { ...SHOW_DEFAULT, labels: false });
+    expect(bare).toHaveLength(1);
+    expect(bare[0]).toMatchObject({ shape: 'arrowUp', price: 247.35, text: '' });
+    expect(MARKERS[0].text).not.toBe('');   // the input is not mutated
+  });
+  it('Indicators off paints every indicator off without forgetting the per-indicator choices', () => {
+    const indOn = { ema9: true, ema20: false, vwap: true, supertrend: true, rsi14: true, volume: true };
+    expect(effectiveIndicators(indOn, SHOW_DEFAULT)).toBe(indOn);
+    const off = effectiveIndicators(indOn, { ...SHOW_DEFAULT, indicators: false });
+    expect(Object.values(off).every(v => v === false)).toBe(true);
+    expect(Object.keys(off)).toEqual(Object.keys(indOn));
+    expect(indOn.ema9).toBe(true);
+  });
+  it('Labels off draws the price line without its text (the axis price box stays)', () => {
+    expect(priceLineOptions(LINES[0], SHOW_DEFAULT)).toMatchObject({ price: 400, title: 'PDH 400', axisLabelVisible: true });
+    expect(priceLineOptions(LINES[0], { ...SHOW_DEFAULT, labels: false })).toMatchObject({ price: 400, title: '', axisLabelVisible: true });
+  });
+  it('remembers the choice per browser and survives a broken or blocked storage', () => {
+    const store = new Map();
+    const storage = { getItem: k => store.get(k) ?? null, setItem: (k, v) => store.set(k, v) };
+    expect(loadShow(storage)).toEqual(SHOW_DEFAULT);
+    saveShow({ ...SHOW_DEFAULT, levels: false, labels: false }, storage);
+    expect(JSON.parse(store.get(SHOW_KEY))).toEqual({ levels: false, mine: true, indicators: true, labels: false });
+    expect(loadShow(storage)).toEqual({ levels: false, mine: true, indicators: true, labels: false });
+    store.set(SHOW_KEY, '{not json');
+    expect(loadShow(storage)).toEqual(SHOW_DEFAULT);
+    store.set(SHOW_KEY, JSON.stringify({ levels: 'no', mine: false }));
+    expect(loadShow(storage)).toEqual({ ...SHOW_DEFAULT, mine: false });
+    const blocked = { getItem: () => { throw new Error('SecurityError'); }, setItem: () => { throw new Error('SecurityError'); } };
+    expect(loadShow(blocked)).toEqual(SHOW_DEFAULT);
+    expect(() => saveShow(SHOW_DEFAULT, blocked)).not.toThrow();
+  });
+});
+
+describe('T-521 price lines do not accumulate or double across repaints', () => {
+  it('each repaint removes the previous lines before creating new ones: one line per level, every time', () => {
+    const s = mockSeries();
+    let handles = [];
+    for (let poll = 1; poll <= 5; poll += 1) {
+      handles = paintPriceLines(s, handles, LINES, SHOW_DEFAULT);
+      expect(s.live).toHaveLength(LINES.length);
+      expect(s.created).toBe(LINES.length * poll);
+      expect(s.removed).toBe(LINES.length * (poll - 1));
+    }
+    const titles = s.live.map(h => h.opts.title);
+    expect(new Set(titles).size).toBe(titles.length);   // no title drawn twice
+  });
+  it('toggling a group off and on again removes and restores exactly its lines, without refetching', () => {
+    const s = mockSeries();
+    let handles = paintPriceLines(s, [], LINES, SHOW_DEFAULT);
+    handles = paintPriceLines(s, handles, LINES, { ...SHOW_DEFAULT, levels: false });
+    expect(s.live.map(h => h.opts.title)).toEqual(['MY OPEN AVG 250.95', 'MY T1 205.00']);
+    handles = paintPriceLines(s, handles, LINES, { ...SHOW_DEFAULT, levels: false, mine: false });
+    expect(s.live).toEqual([]);
+    handles = paintPriceLines(s, handles, LINES, { ...SHOW_DEFAULT, labels: false });
+    expect(s.live).toHaveLength(LINES.length);
+    expect(s.live.every(h => h.opts.title === '')).toBe(true);
+    expect(handles).toHaveLength(LINES.length);
+  });
+  it('a handle the chart already dropped does not stop the repaint', () => {
+    const s = mockSeries();
+    const stale = [{ id: 'gone' }];
+    expect(() => paintPriceLines(s, stale, LINES, SHOW_DEFAULT)).not.toThrow();
+    expect(s.live).toHaveLength(LINES.length);
+  });
+  it('the live chart creates its price lines only through paintPriceLines and markers only through drawnMarkers', () => {
+    const src = readFileSync(path.join(here, '../components/chart-v2/ChartV2.jsx'), 'utf8');
+    expect(src.match(/createPriceLine/g) || []).toHaveLength(0);
+    expect(src).toMatch(/linesRef\.current = paintPriceLines\(s\.candle, linesRef\.current, dd\.lines, show\)/);
+    expect(src).toMatch(/setMarkers\(drawnMarkers\(dd\.markers, show\)\)/);
+  });
+});
+
+describe('T-521 fill markers: one per candle and side (the doubled text on the live chart)', () => {
+  const T0 = 1_760_000_000 - (1_760_000_000 % 300);
+  const candles = [0, 1, 2, 3].map(i => ({ time: T0 + i * 300, open: 1, high: 1, low: 1, close: 1 }));
+  const trade = { side: 'BUY' };
+  it('two buys and two sells inside the same candles give one buy and one sell marker, with total quantity and average', () => {
+    const fills = [
+      { side: 'BUY', quantity: 65, price: 247.35, sec: T0 + 10 },
+      { side: 'BUY', quantity: 65, price: 247.35, sec: T0 + 40 },
+      { side: 'SELL', quantity: 65, price: 217.15, sec: T0 + 610 },
+      { side: 'SELL', quantity: 100, price: 217.15, sec: T0 + 610 },
+    ];
+    const m = fillMarkers(fills, candles, trade);
+    expect(m).toHaveLength(2);
+    expect(m[0]).toMatchObject({ time: T0, shape: 'arrowUp', price: 247.35 });
+    expect(m[0].text).toMatch(/^BUY 130 @ avg 247\.35 \(2 fills\) \d\d:\d\d:\d\d–\d\d:\d\d:\d\d$/);
+    expect(m[1]).toMatchObject({ time: T0 + 600, shape: 'arrowDown', price: 217.15 });
+    expect(m[1].text).toMatch(/^exit SELL 165 @ avg 217\.15 \(2 fills\) \d\d:\d\d:\d\d$/);   // same second: one time
+    const texts = m.map(x => `${x.time}|${x.text}`);
+    expect(new Set(texts).size).toBe(texts.length);
+  });
+  it('fills in different candles stay separate markers', () => {
+    const fills = [{ side: 'BUY', quantity: 40, price: 100, sec: T0 + 5 }, { side: 'BUY', quantity: 25, price: 101, sec: T0 + 305 }];
+    const m = fillMarkers(fills, candles, trade);
+    expect(m.map(x => x.time)).toEqual([T0, T0 + 300]);
+    expect(m[0].text).toMatch(/^BUY 40 @ 100(\.00)? /);
+    expect(m[0].text).not.toMatch(/avg|fills/);
+  });
+});

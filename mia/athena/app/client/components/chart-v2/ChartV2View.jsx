@@ -9,6 +9,7 @@ import {
   contractLabel, fmtPrice, fmtQty, istHM, istHMS, lastCandlesRows, readoutText, timeframeButtons, timeframeLabel, TIMEFRAME_FOOTNOTE, MINE_STYLES,
 } from './model';
 import { whyTexts } from './teaching';
+import { SHOW_DEFAULT, SHOW_GROUPS } from './display';
 
 export const MINE_GROUP = { id: 'mine', label: 'My trade (fills, stops, targets)' };
 const LINE_STYLE_CSS = ['solid', 'dotted', 'dashed', 'dashed', 'dotted'];
@@ -60,7 +61,7 @@ function Seg({ label, children }) {
   return <div className={styles.segWrap}><span className={styles.segLabel}>{label}</span><div className={styles.seg} role="group" aria-label={label}>{children}</div></div>;
 }
 
-function Toolbar({ view, basis, onBasis, range, onRange, timeframe, onTimeframe, loading, onRefresh }) {
+function Toolbar({ view, basis, onBasis, range, onRange, timeframe, onTimeframe, loading, onRefresh, show = SHOW_DEFAULT, onToggleShow }) {
   const tfs = timeframeButtons(range);
   const off = tfs.filter(t => !t.ok);
   return (
@@ -82,6 +83,11 @@ function Toolbar({ view, basis, onBasis, range, onRange, timeframe, onTimeframe,
             onClick={() => { if (t.ok) onTimeframe(t.id); }}>{t.label}</button>
         ))}
       </Seg>
+      {onToggleShow && (
+        <Seg label="Show">
+          {SHOW_GROUPS.map(g => <button key={g.id} type="button" data-show={g.id} title={g.title} aria-pressed={!!show[g.id]} onClick={() => onToggleShow(g.id)}>{g.label}</button>)}
+        </Seg>
+      )}
       <button type="button" className={styles.btn} onClick={onRefresh} aria-busy={loading}>{loading ? 'Loading…' : 'Refresh'}</button>
       <div className={styles.tfWhy}>
         {off.map(t => <span key={t.id} id={`tf-why-${t.id}`} data-tf-reason={t.id}>{t.reason}</span>)}
@@ -215,7 +221,9 @@ export function ChartV2View(p) {
   const { d, view } = p;
   const why = whyTexts({ freezeStart: hmText(p.d.times?.indexFrozen?.[0] ?? p.d.times?.auction?.[0]), freezeEnd: hmText(p.d.times?.indexFrozen?.[1] ?? p.d.times?.auction?.[1]), foClose: hmText(p.d.times?.foCont?.[1]) });
   const z = d.zones.at(-1);
-  const panes = PANE_IDS.filter(id => p.indOn[id] && d.rules.other.ok).length;
+  const show = p.show || SHOW_DEFAULT;
+  const shownLines = p.shownLines || d.lines;   // T-521: the lists name only the lines the "Show:" toggles leave on the chart
+  const panes = show.indicators ? PANE_IDS.filter(id => p.indOn[id] && d.rules.other.ok).length : 0;
   return (
     <div className={styles.root} data-testid="chart-v2">
       <div className={styles.strip}>
@@ -231,7 +239,7 @@ export function ChartV2View(p) {
           onStockChange={p.onStockChange} onStockSubmit={p.onStockSubmit} stockRef={p.stockRef} />
         <section className={styles.main} aria-label="Chart">
           <Toolbar view={view} basis={p.basis} onBasis={p.onBasis} range={p.range} onRange={p.onRange} timeframe={p.timeframe}
-            onTimeframe={p.onTimeframe} loading={p.loading} onRefresh={p.onRefresh} />
+            onTimeframe={p.onTimeframe} loading={p.loading} onRefresh={p.onRefresh} show={show} onToggleShow={p.onToggleShow} />
           {d.empty && <div className={styles.banner} data-kind={d.empty.kind} role={d.empty.kind === 'kite' || d.empty.kind === 'error' ? 'alert' : 'status'}>
             {d.empty.text}{d.empty.reconnect && <> <a href="/settings">Open Settings</a></>}
           </div>}
@@ -254,11 +262,11 @@ export function ChartV2View(p) {
           <p className={styles.readout} aria-live="polite" data-testid="chart-v2-readout">{p.readout || 'Focus the chart (click or Tab) and use ← → to step one candle, Home/End for the first/last.'}</p>
           <p className={styles.keys}>Wheel scrolls the page · Ctrl + wheel zooms · click to focus, Esc releases · drag right for older candles · touch: two fingers pan, long-press shows the crosshair</p>
           <button type="button" className={styles.btn} aria-expanded={p.showTable} onClick={p.onToggleTable}>Levels and last 20 candles</button>
-          {p.showTable && <CandleTable closed={d.closed} lines={d.lines} timeframe={p.timeframe} indexSeries={d.indexSeries} />}
+          {p.showTable && <CandleTable closed={d.closed} lines={shownLines} timeframe={p.timeframe} indexSeries={d.indexSeries} />}
         </section>
         <aside className={styles.context} aria-label="Context">
           <IndicatorsCard indOn={p.indOn} onToggle={p.onToggleInd} onAllOff={p.onAllOff} rules={d.rules} why={why} />
-          <LevelsCard groupsOn={p.groupsOn} onToggle={p.onToggleGroup} lines={d.lines} mineNotes={d.mineNotes} hasTrade={!!view.trade} why={why} />
+          <LevelsCard groupsOn={p.groupsOn} onToggle={p.onToggleGroup} lines={shownLines} mineNotes={d.mineNotes} hasTrade={!!view.trade} why={why} />
           <OnSymbolCard view={view} fills={d.fills} fillsAsOfText={d.fillsAsOf} symbolIdeas={p.symbolIdeas || []} lastPrice={d.lastPrice} />
         </aside>
       </div>

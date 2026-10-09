@@ -15,6 +15,7 @@ import { chartAriaLabel, defaultSelection, historyQuery, inFreeze, isIntraday, r
 import { createVisibilityPoller } from './poller';
 import { PERSONAL_POLL_ACTIVE_MS } from '@/lib/personal-trades';
 import { ChartV2View } from './ChartV2View';
+import { SHOW_DEFAULT, drawnLines, drawnMarkers, effectiveIndicators, loadShow, paintPriceLines, saveShow } from './display';
 import { V2_INDICATORS as INDICATORS, V2_INDICATORS_DEFAULT as INDICATORS_DEFAULT, SUPERTREND_UP, SUPERTREND_DOWN } from './catalogue';
 
 const PANES = ['rsi14', 'atr14', 'adx14'];
@@ -69,6 +70,7 @@ export default function ChartV2({ config }) {
   const [ideas, setIdeas] = useState([]);
   const [indOn, setIndOn] = useState(INDICATORS_DEFAULT);
   const [groupsOn, setGroupsOn] = useState({ ...LEVEL_GROUPS_DEFAULT, mine: true });
+  const [show, setShow] = useState(SHOW_DEFAULT);   // T-521 "Show:" toggles (display preference only)
   const [showTable, setShowTable] = useState(false);
   const [readout, setReadout] = useState('');
   const [stock, setStock] = useState('');
@@ -79,12 +81,14 @@ export default function ChartV2({ config }) {
   useEffect(() => {
     setIndOn(loadPref('mia.chart.v2.indicators', INDICATORS_DEFAULT));
     setGroupsOn(loadPref('mia.chart.v2.levelGroups', { ...LEVEL_GROUPS_DEFAULT, mine: true }));
+    setShow(loadShow());
     prefsLoaded.current = true;
   }, []);
   useEffect(() => {
     if (!prefsLoaded.current) return;
     try { window.localStorage.setItem('mia.chart.v2.indicators', JSON.stringify(indOn)); window.localStorage.setItem('mia.chart.v2.levelGroups', JSON.stringify(groupsOn)); } catch { /* preference only */ }
-  }, [indOn, groupsOn]);
+    saveShow(show);
+  }, [indOn, groupsOn, show]);
 
   useEffect(() => { const t = window.setInterval(() => setNowSec(Math.floor(Date.now() / 1000)), 1000); return () => window.clearInterval(t); }, []);
 
@@ -240,36 +244,36 @@ export default function ChartV2({ config }) {
   derivedRef.current = { ...d, timeframe, raw: payload?.__key === key ? payload.candles : [] };
 
   // Painting depends on the data, not on the 1 s clock: a stable signature avoids re-setting data every second.
-  const paintSig = `${key}|${d.closed.length}|${d.closed.at(-1)?.time}|${d.closed.at(-1)?.close}|${d.zones.length}|${d.zones.at(-1)?.officialKnown}|${JSON.stringify(indOn)}|${d.lines.map(l => l.title).join('|')}|${d.markers.length}`;
+  const paintSig = `${key}|${d.closed.length}|${d.closed.at(-1)?.time}|${d.closed.at(-1)?.close}|${d.zones.length}|${d.zones.at(-1)?.officialKnown}|${JSON.stringify(indOn)}|${JSON.stringify(show)}|${d.lines.map(l => `${l.title}@${l.price}`).join('|')}|${d.markers.map(m => m.text).join('|')}`;
   useEffect(() => {
     const s = seriesRef.current, chart = chartRef.current;
     if (!s.candle || !chart) return;
     const dd = d;
+    const on = effectiveIndicators(indOn, show);   // T-521 "Show: Indicators" off hides every indicator series
     const frozenStyle = c => (inFreeze(c, dd.zones) ? { color: 'rgba(0,0,0,0)', borderColor: FROZEN_EDGE, wickColor: FROZEN_EDGE } : {});
     s.candle.setData(dd.closed.map(c => ({ time: c.time, open: c.open, high: c.high, low: c.low, close: c.close, ...frozenStyle(c) })));
     s.freeze.setData(dd.closed.filter(c => inFreeze(c, dd.zones)).map(c => ({ time: c.time, value: 1 })));
     const ind = dd.indicators, other = dd.rules.other.ok;
-    const put = (id, values, show) => s[id]?.setData(show && values ? seriesPoints(dd.closed, values) : []);
-    ['ema9', 'ema20', 'ema50', 'ema200'].forEach(id => put(id, ind[id], indOn[id] && other));
-    put('vwap', ind.vwap, indOn.vwap && dd.rules.vwap.ok && other);
+    const put = (id, values, visible) => s[id]?.setData(visible && values ? seriesPoints(dd.closed, values) : []);
+    ['ema9', 'ema20', 'ema50', 'ema200'].forEach(id => put(id, ind[id], on[id] && other));
+    put('vwap', ind.vwap, on.vwap && dd.rules.vwap.ok && other);
     // Supertrend: one line coloured by side (under price = up colour, over price = down colour), never a signal.
-    s.supertrend?.setData(indOn.supertrend && other && ind.supertrend
+    s.supertrend?.setData(on.supertrend && other && ind.supertrend
       ? dd.closed.flatMap((c, i) => (ind.supertrend[i] === null ? []
         : [{ time: c.time, value: ind.supertrend[i], color: ind.supertrend_dir[i] === 1 ? SUPERTREND_UP : SUPERTREND_DOWN }]))
       : []);
-    put('bb_upper', ind.bb_upper, indOn.bb && other); put('bb_mid', ind.bb_mid, indOn.bb && other); put('bb_lower', ind.bb_lower, indOn.bb && other);
-    const vol = indOn.volume && dd.rules.volume.ok;
+    put('bb_upper', ind.bb_upper, on.bb && other); put('bb_mid', ind.bb_mid, on.bb && other); put('bb_lower', ind.bb_lower, on.bb && other);
+    const vol = on.volume && dd.rules.volume.ok;
     put('volavg', ind.vol_sma20, vol && other);
     s.volume.setData(vol ? dd.closed.filter(c => Number(c.volume) > 0).map(c => ({ time: c.time, value: Number(c.volume), color: VOLUME_COLOR })) : []);
-    PANES.forEach(id => put(id, ind[id], indOn[id] && other));
+    PANES.forEach(id => put(id, ind[id], on[id] && other));
     try {   // panes take space inside the fixed chart height (CLS 0)
       const panes = chart.panes();
-      panes[0]?.setStretchFactor(PANES.some(id => indOn[id] && other) ? 3 : 1);
-      PANES.forEach((id, n) => panes[n + 1]?.setStretchFactor(indOn[id] && other ? 1 : 0.0001));
+      panes[0]?.setStretchFactor(PANES.some(id => on[id] && other) ? 3 : 1);
+      PANES.forEach((id, n) => panes[n + 1]?.setStretchFactor(on[id] && other ? 1 : 0.0001));
     } catch { /* panes API absent */ }
-    linesRef.current.forEach(l => { try { s.candle.removePriceLine(l); } catch { /* gone */ } });
-    linesRef.current = dd.lines.map(l => s.candle.createPriceLine({ price: l.price, color: l.color, lineWidth: l.lineWidth, lineStyle: l.lineStyle, axisLabelVisible: true, title: l.title }));
-    markersRef.current?.setMarkers(dd.markers);
+    linesRef.current = paintPriceLines(s.candle, linesRef.current, dd.lines, show);
+    markersRef.current?.setMarkers(drawnMarkers(dd.markers, show));
     if (fitKeyRef.current !== key && dd.closed.length) { chart.timeScale().fitContent(); fitKeyRef.current = key; }
   }, [paintSig]); // eslint-disable-line react-hooks/exhaustive-deps
 
@@ -288,12 +292,13 @@ export default function ChartV2({ config }) {
     else if (it.kind === 'idea') setSelection({ kind: 'idea', id: it.id, symbol: it.symbol });
     else setSelection({ kind: 'index', symbol: it.symbol });
   };
-  const ariaLabel = chartAriaLabel(view.title, timeframe, d.lines);
+  const shownLines = drawnLines(d.lines, show);
+  const ariaLabel = chartAriaLabel(view.title, timeframe, shownLines);
 
   return (
     <ChartV2View
       d={d} view={view} sections={sections} selectedKey={selectedKey} range={range} timeframe={timeframe} basis={basis}
-      indOn={indOn} groupsOn={groupsOn} loading={loading} note={note} readout={readout} showTable={showTable} symbolIdeas={symbolIdeas}
+      indOn={indOn} groupsOn={groupsOn} show={show} shownLines={shownLines} onToggleShow={id => setShow(prev => ({ ...prev, [id]: !prev[id] }))} loading={loading} note={note} readout={readout} showTable={showTable} symbolIdeas={symbolIdeas}
       stockValue={stock} stockRef={stockRef} onStockChange={e => setStock(e.target.value)}
       onStockSubmit={e => { e.preventDefault(); const sym = stock.trim().toUpperCase(); if (sym) setSelection({ kind: 'stock', symbol: sym }); }}
       onSelect={onSelect} onBasis={setBasis} onRange={id => { setTimeframe(tf => timeframeForRange(id, tf)); setRange(id); }} onTimeframe={setTimeframe}

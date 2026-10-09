@@ -287,14 +287,29 @@ export function fillsForTrade(journalItems, trade) {
 export function fillMarkers(fills, candles, trade, { priced = true } = {}) {
   const list = candles || [];
   if (!list.length) return [];
-  const out = [];
+  // T-521: several fills of one side inside one candle used to give one marker each at (almost) the same point, so
+  // their texts were drawn on top of each other and read as doubled text. They are now one marker per candle and side:
+  // total quantity, quantity-weighted average price, fill count and first-last fill time.
+  const groups = new Map();
   for (const f of fills || []) {
     let bar = null;
     for (const c of list) { if (c.time <= f.sec) bar = c; else break; }
     if (!bar) continue;
-    const opening = trade ? f.side === trade.side : true;
-    const text = `${opening ? '' : 'exit '}${f.side} ${fmtQty(f.quantity)} @ ${fmtPrice(f.price)} ${istHMS(f.sec)}`;
-    const buy = f.side === 'BUY';
+    const k = `${bar.time}|${f.side}`;
+    const g = groups.get(k) || { bar, side: f.side, qty: 0, value: 0, n: 0, first: f.sec, last: f.sec };
+    const q = Number(f.quantity) || 0;
+    g.qty += q; g.value += q * Number(f.price); g.n += 1;
+    g.first = Math.min(g.first, f.sec); g.last = Math.max(g.last, f.sec);
+    g.price = g.qty > 0 ? g.value / g.qty : Number(f.price);
+    groups.set(k, g);
+  }
+  const out = [];
+  for (const { bar, side, qty, n, first, last, price } of groups.values()) {
+    const opening = trade ? side === trade.side : true;
+    const when = n > 1 && last !== first ? `${istHMS(first)}–${istHMS(last)}` : istHMS(first);
+    const text = `${opening ? '' : 'exit '}${side} ${fmtQty(qty)} @ ${n > 1 ? 'avg ' : ''}${fmtPrice(price)}${n > 1 ? ` (${n} fills)` : ''} ${when}`;
+    const buy = side === 'BUY';
+    const f = { price };
     out.push(priced
       ? { time: bar.time, position: 'atPriceMiddle', price: Number(f.price), shape: buy ? 'arrowUp' : 'arrowDown', color: buy ? '#79b8ff' : '#f0883e', text }
       : { time: bar.time, position: buy ? 'belowBar' : 'aboveBar', shape: buy ? 'arrowUp' : 'arrowDown', color: buy ? '#79b8ff' : '#f0883e', text: `${text} (premium)` });
