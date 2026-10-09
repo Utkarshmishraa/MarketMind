@@ -43,11 +43,11 @@ test('lane membership: one row per subject in five fixed lanes', () => {
   const desk = M.buildDesk(src(), {now: NOW});
   assert.deepEqual(desk.lanes.map(l => l.id), ['mine', 'waiting', 'approve', 'watching', 'done']);
   const k = laneKeys(desk);
-  assert.deepEqual(k.mine, ['pos:25200', 'pos:25100']);              // newest entry first
+  assert.deepEqual(k.mine, ['pos:25200', 'pos:25100', 'grp:closed']);   // newest entry first; T-541: closed trades folded under one row
   assert.deepEqual(k.waiting, ['wait:w1']);
   assert.deepEqual(k.approve, ['q:A', 'q:C', 'q:H', 'q:B']);          // by idea time, newest first; BLOCKED / HELD are rows too
   assert.deepEqual(k.watching, ['plan:today', 'watch:W1', 'pick:1', 'pick:2', 'obs:o1']);   // fixed sub-group order, picks by slot
-  assert.deepEqual(k.done, ['closed:x1|' + iso(7)]);
+  assert.deepEqual(k.done, []);                                       // T-541: closed trades moved to My trades (folded while a trade is open)
   assert.equal(new Set(desk.rows.map(r => r.key)).size, desk.rows.length, 'one row per subject');
   // alerts are on their rows, not a separate list
   assert.equal(desk.byKey.get('pos:25100').chip.text, 'STOP REACHED');

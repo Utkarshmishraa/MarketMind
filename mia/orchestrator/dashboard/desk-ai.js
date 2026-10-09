@@ -241,7 +241,8 @@
     top.append(title, status, el('span', 'dai-sp'), debriefBtn, minBtn);
     const out = el('div', 'dai-out'); out.setAttribute('aria-live', 'polite');
     const form = el('form', 'dai-ask');
-    const input = el('input'); input.type = 'text'; input.maxLength = 500; input.placeholder = 'Ask the AI about this row or today (e.g. which risk checks applied?)';
+    const input = el('input'); input.type = 'text'; input.maxLength = 500; input.placeholder = 'Ask about this row or today';   // T-531 D12: fits the input at 1366 (was cut mid-word)
+    input.title = 'Ask the AI about this row or today (e.g. which risk checks applied?)';
     input.setAttribute('aria-label', 'Ask the AI');
     const askBtn = el('button', null, 'Ask'); askBtn.type = 'submit';
     form.append(input, askBtn);

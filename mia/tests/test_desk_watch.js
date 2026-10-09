@@ -255,3 +255,112 @@ test('T-525 wiring: card click / Enter / Space open the case + the modal; Track 
   assert.match(v2, /chart UNAVAILABLE: \$\{e\.message\}/);
   assert.doesNotMatch(src + v2, /place_order|modify_order|cancel_order/);
 });
+
+// ── T-531 (user 9 Oct: "cards should be aligned ... all the required details on one side and targets on the other") ─────
+const LEVEL_KEYS = ['stop', 'target1', 'target2', 'target3', 'invalidation'];
+test('T-531 every card has a right column with Stop, T1, T2, T3 and Invalid., each with its unit or "—" + a reason', () => {
+  const full = dw.rowView(card(1, {side: 'CE', underlying: {symbol: 'NIFTY', kind: 'index', value: 25184.3, age_seconds: 1},
+    levels: {stop: 96.5, target1: 150, target2: 171, target3: 199.5, unit: 'premium', reason: null, invalidation: 25080, invalidation_unit: 'index', reasons: {}}})).values.levels;
+  assert.equal(full.head, 'Levels · premium ₹');
+  assert.deepEqual(full.rows.map(r => r.k), LEVEL_KEYS);
+  assert.deepEqual(full.rows.map(r => [r.label, r.value]), [['Stop', '₹96.50'], ['T1', '₹150.00'], ['T2', '₹171.00'], ['T3', '₹199.50'], ['Invalid.', '▼ 25,080 pts']]);
+  assert.match(full.rows[4].title, /NIFTY trades below 25,080 pts/);
+  // a watch-stage idea (no premium levels yet) on an older answer: five rows anyway, each "—" with a reason
+  const none = dw.rowView(card(2, {stage: 'WATCHLIST', levels: {stop: null, target1: null, unit: 'premium', reason: 'set when the engine posts the entry'}})).values.levels;
+  assert.deepEqual(none.rows.map(r => r.k), LEVEL_KEYS);
+  assert.ok(none.rows.every(r => r.value === '—' && r.reason), JSON.stringify(none.rows));
+  assert.deepEqual(none.rows.slice(0, 4).map(r => r.reason), ['set at entry', 'set at entry', 'set at entry', 'set at entry']);
+  assert.match(none.rows[0].title, /not set: set when the engine posts the entry/);
+  // two targets only: T3 says the rule has 2; a PE breaks upward; a stock invalidation is in ₹
+  const two = dw.rowView(card(3, {symbol: 'MAZDOCK', side: 'PE', underlying: {symbol: 'MAZDOCK', kind: 'stock', value: 1995.6, age_seconds: 0},
+    levels: {stop: 40, target1: 60, target2: 70, target3: null, unit: 'premium', invalidation: 2010, invalidation_unit: 'stock', reasons: {target3: 'the rule sets 2 targets'}}})).values.levels;
+  assert.deepEqual([two.rows[3].value, two.rows[3].reason, two.rows[4].value], ['—', 'rule has 2', '▲ ₹2,010.00']);
+  // the index plan: points, no stop / invalidation in the plan
+  const plan = dw.rowView(card(4, {key: 'plan:CE', stage: 'PLAN', contract: null, premium: null, levels: {stop: null, target1: 25270, target2: 25310, target3: 25400, unit: 'points',
+    reason: 'the index plan sets no stop', invalidation: null, invalidation_unit: 'index', reasons: {stop: 'the index plan sets no stop', invalidation: 'the index plan sets no invalidation level'}}})).values.levels;
+  assert.equal(plan.head, 'Levels · index pts');
+  assert.deepEqual(plan.rows.map(r => r.value), ['—', '25,270 pts', '25,310 pts', '25,400 pts', '—']);
+  assert.deepEqual([plan.rows[0].reason, plan.rows[4].reason], ['not in plan', 'not in plan']);
+});
+
+test('T-531 D3 trigger and Check: short labelled values built from the row (never a cut server sentence)', () => {
+  assert.deepEqual(dw.rowView(card(1)).values.trig, {text: 'above ₹120.00', basis: 'premium'});
+  const ap = dw.rowView(card(2, {stage: 'APPROACHING', trigger: 25200, trigger_text: "NIFTY above ₹25,200.00 (previous-day high); then the engine posts 'BUY … above ₹X' after a premium pullback",
+    underlying: {symbol: 'NIFTY', kind: 'index', value: 25150, age_seconds: 1}}));
+  assert.deepEqual(ap.values.trig, {text: 'above 25,200 pts', basis: 'index'});
+  assert.equal(dw.rowView(card(3)).check, 'Check: 2.50% (₹3.00) to the trigger · window to 15:00.');
+  assert.equal(dw.rowView(card(3, {distance: {rupees: -1, pct: -0.4, reached: true}, instruction: 'x (price 200 s old: stale, check it in Kite)'})).check,
+    'Check now: 0.40% beyond the trigger · window to 15:00. Quote stale.');
+  assert.equal(dw.rowView(card(3, {window: {state: 'CLOSED', closes: '14:30'}})).check, 'No check needed: the entry window closed at 14:30.');
+  assert.equal(dw.rowView(card(3, {price: {value: null}})).check, 'Live price UNAVAILABLE: check it in Kite · window to 15:00.');
+  // the longest card Check stays within two lines of the narrowest card's left column (about 38 characters a line)
+  for (const c of [card(1), card(2, {stage: 'WATCHLIST'}), card(3, {distance: {rupees: -1234.5, pct: -12.34, reached: true}, window: {state: 'BEFORE', earliest: '09:45'}, instruction: 'stale'})]) {
+    assert.ok(dw.rowView(c).check.length <= 76, dw.rowView(c).check);
+  }
+  assert.equal(dw.chipChecksText('Checks: 2 failed (QUOTE_FRESH, CONTRACT_LISTED) · Market Insight: 1 agrees'), 'Checks: 2 failed · Market Insight: 1 agrees');
+});
+
+test('T-531 card markup: details left, the levels column right with all five slots; no ellipsis on the trigger / Check', () => {
+  const src = fs.readFileSync(path.join(dashboard, 'desk-watch.js'), 'utf8');
+  assert.match(src, /el\('div', 'dw-levels num'\)/);
+  assert.match(src, /\{stop: 'Stop', target1: 'Target 1', target2: 'Target 2', target3: 'Target 3', invalidation: 'Invalidation'\}\[c\.k\]/);
+  assert.match(src, /body\.append\(left, right\)/, 'left = details, right = levels');
+  assert.match(src, /el\('div', 'dw-check', r\.check\)/);
+  assert.doesNotMatch(src, /el\('span', 'dw-trig', r\.trigger\)/, 'the run-on trigger sentence is no longer on the card');
+  const css = fs.readFileSync(path.join(dashboard, 'desk-watch.css'), 'utf8').replace(/\/\*[\s\S]*?\*\//g, '');
+  const rules = [...css.matchAll(/([^{}]+)\{([^}]*)\}/g)].map(m => [m[1].trim(), m[2]]);
+  const hits = rules.filter(([sel, body]) => /dw-(trig|check|instr|trigrow|trigv)\b/.test(sel) && /text-overflow\s*:\s*ellipsis|line-clamp/.test(body));
+  assert.deepEqual(hits, [], 'no ellipsis / line-clamp on the trigger or Check text');
+  assert.match(css, /grid-auto-rows: 120px/, 'every card in a grid row has the same height');
+  assert.match(css, /\.dw-card \{ display: grid; grid-template-columns: minmax\(0, 1fr\) 158px;/);
+});
+
+test('T-531 D4 the watchlist starts expanded on every desk screen (only the phone starts collapsed); D12 short AI placeholder', () => {
+  const src = fs.readFileSync(path.join(dashboard, 'desk-watch.js'), 'utf8');
+  assert.match(src, /collapsed = savedCollapsed === null \? phoneScreen\(\) : savedCollapsed/);
+  assert.doesNotMatch(src, /innerHeight \|\| 0\) < 900/, 'a 768 px tall screen no longer collapses it');
+  assert.match(fs.readFileSync(path.join(dashboard, 'desk-ai.js'), 'utf8'), /input\.placeholder = 'Ask about this row or today'/);
+});
+
+test('T-531 D6 lane rows carry a levels line: avg / SL / T1 for a trade, E / SL / T1 for an idea; three-line rows', () => {
+  assert.equal(M.SETTINGS.ROW_HEIGHT_PX, 64);
+  const now = Date.parse('2026-10-09T11:30:00+05:30');
+  const q = {items: [], blocked: [], held: [], watch: []};
+  const d = M.buildDesk({monitor: {active: [{key: 'p1', position_id: 'p1', name: 'SIM NIFTY 25000 CE', tradingsymbol: 'NIFTY26O1325000CE', exchange: 'NFO', lots: 1, quantity: 65, avg_price: 150.4,
+    ltp: 152.6, pnl: 143, stop: 98, current_stop: 98, targets: [191, 230], opened_at: '2026-10-09T10:00:00+05:30', quote_age_seconds: 3},
+    {key: 'p2', position_id: 'p2', name: 'SIM NO STOP', tradingsymbol: 'X', avg_price: 10, ltp: 11, targets: [], opened_at: '2026-10-09T10:00:00+05:30'}],
+    waiting: [{key: 'w1', link_id: 'L1', idea_id: 'i-w1', tradingsymbol: 'Y', approved_at: '2026-10-09T11:10:00+05:30', lapse_at: '2026-10-09T12:00:00+05:30', idea: {name: 'SIM W', entry: 90, stop: 70, targets: [110]}}],
+    queue: q}}, {now});
+  assert.equal(d.byKey.get('pos:p1').lvl, 'avg 150.40 · SL 98.00 · T1 191.00');
+  assert.equal(d.byKey.get('pos:p2').lvl, 'avg 10.00 · NO STOP · T1 —');
+  assert.equal(d.byKey.get('wait:w1').lvl, 'E 90.00 · SL 70.00 · T1 110.00');
+  const v2 = fs.readFileSync(path.join(dashboard, 'desk-v2.js'), 'utf8');
+  assert.match(v2, /setText\(entry\.lvl, row\.lvl \|\| ''\)/);
+});
+
+// ── T-541 (user 9 Oct: "close trades should be collapsable") ────────────────────────────────────────────────────────────
+test('T-541 closed trades fold into one "Closed today (n) · net ₹x" row in My trades: folded while a trade is open, open when none is', () => {
+  const now = Date.parse('2026-10-09T11:30:00+05:30');
+  const closed = [{key: 'x1', name: 'SIM A', tradingsymbol: 'A', closed_at: '2026-10-09T10:40:00+05:30', avg_price: 120, exit_price: 101.5, pnl: -1200},
+    {key: 'x2', name: 'SIM B', tradingsymbol: 'B', closed_at: '2026-10-09T11:00:00+05:30', avg_price: 100, exit_price: 104, pnl: 260}];
+  const q = {items: [], blocked: [], held: [], watch: []};
+  const open = {key: 'p1', position_id: 'p1', name: 'SIM OPEN', tradingsymbol: 'O', avg_price: 10, ltp: 11, stop: 9, targets: [12], opened_at: '2026-10-09T10:00:00+05:30'};
+  const mine = (active, o) => M.buildDesk({monitor: {active, queue: q, closed_today: {items: closed}}}, {now, ...o}).lanes.find(l => l.id === 'mine');
+  const a = mine([open]);
+  assert.deepEqual(a.rows.map(r => r.key), ['pos:p1', 'grp:closed'], 'collapsed by default while a trade is open');
+  const g = a.rows[1];
+  assert.equal(g.name, 'Closed today (2) · net −₹940');
+  assert.equal(g.expanded, false);
+  assert.deepEqual(a.closedGroup, {count: 2, net: -940, expanded: false});
+  assert.equal(a.total, 1, 'the lane count is the open trades');
+  const b = mine([]);
+  assert.equal(b.closedGroup.expanded, true, 'expanded when nothing is open');
+  assert.equal(b.rows.filter(r => r.kind === 'closed').length, 2);
+  assert.equal(mine([open], {closedOpen: true}).rows.length, 4, "the user's remembered choice wins");
+  assert.equal(mine([], {closedOpen: false}).rows.length, 1);
+  const d = M.buildDesk({monitor: {active: [open], queue: q, closed_today: {items: closed}}}, {now});
+  assert.notEqual(M.neighbour(d, 'pos:p1', 1), 'grp:closed', 'j / k never selects the fold row');
+  const v2 = fs.readFileSync(path.join(dashboard, 'desk-v2.js'), 'utf8');
+  assert.match(v2, /setAttr\(entry\.n, 'aria-expanded', String\(Boolean\(row\.expanded\)\)\)/);
+  assert.match(v2, /try \{ localStorage\.setItem\(CLOSED_PREF, ui\.closedOpen \? '1' : '0'\); \} catch/);
+});

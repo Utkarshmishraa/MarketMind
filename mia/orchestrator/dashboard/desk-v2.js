@@ -87,7 +87,10 @@
   // The last /monitor row of each position this page saw while it was open (memory only, never stored): the after-close
   // review reads its stop, link and early-exit evidence, which the closed-trade rows do not carry.
   const seen = new Map();
-  const ui = {selected: null, filter: 'all', segment: 'ALL', test: false, hover: false, phoneTab: 'mine', doneOpen: false, showAll: false,
+  // T-541: the user's own fold choice for "Closed today" (this browser only; null = the default: folded while a trade is open)
+  const CLOSED_PREF = 'mia-dv-closed-open';
+  const savedClosedOpen = (() => { try { const v = localStorage.getItem(CLOSED_PREF); return v === null ? null : v === '1'; } catch { return null; } })();
+  const ui = {closedOpen: savedClosedOpen, selected: null, filter: 'all', segment: 'ALL', test: false, hover: false, phoneTab: 'mine', doneOpen: false, showAll: false,
     keysOn: false, gPending: false, caseSig: null, chart: null, lastMonitorVersion: null, firstRender: true, view: 'desk', capOpen: false,
     ctxOpen: false, ctxSig: null};
   const alertCap = () => { const v = window.MIA_ALERT_CAP?.value; return Number.isInteger(v) && v > 0 ? v : null; };
@@ -154,6 +157,11 @@
   const pill = (cls) => { const p = el('span', `dv-pill ${cls || ''}`.trim()); p.append(el('span', 'dv-dot'), el('span')); return p; };
   const pRO = el('span', 'dv-pill', 'Read-only here · act on the desk PC'), pKite = pill(), pInsight = pill('dv-wide'), pMode = el('span', 'dv-pill'), pDay = el('span', 'dv-pill'), pRisk = el('span', 'dv-pill'), pDisc = el('span', 'dv-pill'), pLoad = pill('dv-wide');
   pMode.title = 'Trading mode (status, not a button). Nothing is ordered.';
+  // T-531 D5: the Athena frame's shell header already shows the session phase + clock, Kite and SHADOW and the refresh time;
+  // inside a frame (body.embedded-workspace) the desk hides its copies of those (desk-v2.css), so its strip is shorter
+  pKite.classList.add('dv-kite'); pMode.classList.add('dv-modepill');
+  // T-531 D8: the risk/budget pill is capped at 1600+ (its full text is in the title), so the strip stays one row at 1920
+  pRisk.classList.add('dv-budget');
   const liveSeg = el('span', 'dv-seg'); liveSeg.setAttribute('role', 'group'); liveSeg.setAttribute('aria-label', 'Live or TEST data');
   const bLive = el('button', null, 'Live'), bTest = el('button', null, 'TEST data');
   bLive.type = bTest.type = 'button';
@@ -385,7 +393,7 @@
     if (wide && liveSeg.parentNode !== listHead) listHead.appendChild(liveSeg);
     else if (!wide && liveSeg.parentNode !== strip) strip.insertBefore(liveSeg, refreshBtn);
     deskModel = M.buildDesk(srcBundle(), {now, filter: ui.filter, segment: ui.segment, test: ui.test, isAcked, isSnoozed, showAll: ui.showAll,
-      alertCap: alertCap(), capOpen: ui.capOpen, loading: !data.monitor && !data.monitorError,
+      alertCap: alertCap(), capOpen: ui.capOpen, closedOpen: ui.closedOpen, loading: !data.monitor && !data.monitorError,
       testLoading: Boolean(ui.test && !data.testQueue && !data.testQueueError), testError: ui.test ? data.testQueueError || null : null});
     if (!ui.selected || (!deskModel.byKey.has(ui.selected) && !lastRows.has(ui.selected) && !extraRows.has(ui.selected))) {
       // the load-time choice waits for /monitor (or its failure), so a faster source never pre-empts the CRITICAL row
@@ -454,7 +462,7 @@
     // stop makes it UNAVAILABLE with the position named, never a number
     const rd = sf.riskDay;
     setText(pRisk, rd.strip);
-    pRisk.title = `GET /api/orchestrator/risk-day: realised net after charges, open risk from each leg's average entry to its current stop with charges and slippage (review M1)${sf.oneR ? `; 1R = ${money(sf.oneR)}` : '; 1R unknown'}. ${rd.text}. Information only (D-006).`;
+    pRisk.title = `${rd.strip}. GET /api/orchestrator/risk-day: realised net after charges, open risk from each leg's average entry to its current stop with charges and slippage (review M1)${sf.oneR ? `; 1R = ${money(sf.oneR)}` : '; 1R unknown'}. ${rd.text}. Information only (D-006).`;
     pRisk.dataset.tone = rd.ok ? (num(rd.usedPct) && rd.usedPct >= 100 ? 'bad' : '') : 'warn';
     // user 8 Oct 2026 (second risk opinion): give-back from today's peak + entries vs the advisory limit, plain facts
     // from the Tracker day block (D-006: no threshold on the give-back, nothing blocked)
@@ -559,7 +567,7 @@
     want.forEach((n, i) => { if (banners.children[i] !== n) banners.insertBefore(n, banners.children[i] || null); });
   }
 
-  // C list: lanes, fixed 52 px rows patched in place, hover freeze with an "N new" pill, virtualisation above 60 rows
+  // C list: lanes, fixed 64 px rows (T-531: name, sub, levels) patched in place, hover freeze with an "N new" pill, virtualisation above 60 rows
   list.addEventListener('mouseenter', () => { ui.hover = true; });
   list.addEventListener('mouseleave', () => { ui.hover = false; schedule(); });
   list.addEventListener('scroll', () => { if ([...laneEls.values()].some(l => l.virtual)) schedule(); }, {passive: true});
@@ -567,14 +575,28 @@
     const n = el('button', 'dv-row'); n.type = 'button'; n.setAttribute('role', 'option'); n.dataset.key = row.key; n.tabIndex = -1;
     if (row.kind === 'position' && row.positionId) n.dataset.pos = row.positionId;   // audit 9 Oct: alerts-fx flashes held-position rows
     const g = el('span', 'dv-g'), main = el('span', 'dv-rmain'), name = el('span', 'dv-rname'), subl = el('span', 'dv-rsub');
+    const lvl = el('span', 'dv-rlvl');   // T-531 D6: avg / stop / target (positions), entry / stop / T1 (ideas)
     const side = el('span', 'dv-rside'), metric = el('span', 'dv-rmetric'), chips = el('span', 'dv-tags');
-    main.append(name, subl); side.append(metric, chips); n.append(g, main, side);
+    main.append(name, subl); side.append(metric, chips); n.append(g, main, side, lvl);
+    if (row.kind === 'closedGroup') {   // T-541: a toggle (native button: click, Enter and Space), never a case file
+      n.setAttribute('role', 'button'); n.tabIndex = 0; n.classList.add('dv-closedgrp');
+      n.addEventListener('click', () => toggleClosed());
+      return {n, g, name, subl, lvl, metric, chips, sig: null};
+    }
     n.addEventListener('click', () => select(row.key, {focus: false}));
     n.addEventListener('dblclick', () => select(row.key, {focus: true}));
-    return {n, g, name, subl, metric, chips, sig: null};
+    return {n, g, name, subl, lvl, metric, chips, sig: null};
+  }
+  function toggleClosed() {
+    const g = deskModel && deskModel.lanes.find(l => l.id === 'mine')?.closedGroup;
+    ui.closedOpen = !(g ? g.expanded : ui.closedOpen);
+    try { localStorage.setItem(CLOSED_PREF, ui.closedOpen ? '1' : '0'); } catch { /* preference only */ }
+    render(true);
+    const e = laneNodeOf('grp:closed'); if (e) e.n.focus({preventScroll: true});
   }
   function paintRow(entry, row) {
-    const sig = JSON.stringify([row.name, row.sub, row.metric, row.metricTone, row.chip, row.tier, row.flags, row.dim, row.test, row.snoozed, row.capped, ui.selected === row.key]);
+    if (row.kind === 'closedGroup') setAttr(entry.n, 'aria-expanded', String(Boolean(row.expanded)));
+    const sig = JSON.stringify([row.name, row.sub, row.lvl, row.metric, row.metricTone, row.chip, row.tier, row.flags, row.dim, row.test, row.snoozed, row.capped, ui.selected === row.key]);
     if (entry.sig === sig) return;
     entry.sig = sig;
     const glyph = row.tier === 'acked' ? 'acked' : row.tier || 'none';
@@ -582,7 +604,8 @@
     setAttr(entry.g, 'class', `dv-g g-${glyph}`);
     setAttr(entry.g, 'title', row.tier === 'acked' ? 'alert acknowledged' : row.tier ? `${row.tier} tier` : 'no alert');
     setText(entry.name, row.name); setAttr(entry.name, 'title', row.name);
-    setText(entry.subl, row.sub);
+    setText(entry.subl, row.sub); setAttr(entry.subl, 'title', row.sub);
+    setText(entry.lvl, row.lvl || ''); setAttr(entry.lvl, 'title', row.lvl || '');
     setText(entry.metric, row.metric); setAttr(entry.metric, 'data-tone', row.metricTone || '');
     const chips = [...(row.flags || []).map(f => [f, f === 'CHASE' || /EXIT|EXPIRES/.test(f) ? 'act' : 'info']), ...(row.chip ? [[row.chip.text, row.chip.tone]] : []),
       ...(row.snoozed ? [['SNOOZED', 'mute']] : []), ...(row.capped ? [['CAPPED', 'mute']] : [])].slice(0, 2);
@@ -613,7 +636,7 @@
       setText(L.head.firstChild, lane.title || '');   // TEST: the replay day shown (rehearsal 9 Oct)
       setText(L.hn, (lane.hidden ? `${lane.rows.length} of ${lane.total}` : String(lane.total))
         + (lane.segHidden ? ` · +${lane.segHidden} in ${lane.segOther}` : '') + (lane.historyCapped ? ' · newest 200 shown' : ''));   // T-459
-      hide(L.empty, lane.rows.length > 0);
+      hide(L.empty, lane.closedGroup ? lane.total > 0 : lane.rows.length > 0);   // T-541: "No open trades." stays above the closed fold
       setText(L.empty, lane.hidden && !lane.rows.length ? `${lane.hidden} row(s) hidden by the filter.` : lane.empty);
       setAttr(L.empty, 'data-tone', lane.id === 'mine' && deskModel.trackerDown ? 'bad' : '');
       const moreText = lane.id === 'done' && lane.rows.length > SETTINGS.DONE_COLLAPSED_AFTER ? (ui.doneOpen ? 'Show fewer' : `Show all ${lane.rows.length}`)

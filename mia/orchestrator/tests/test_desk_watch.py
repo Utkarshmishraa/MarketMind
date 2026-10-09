@@ -264,13 +264,38 @@ def test_rows_carry_stop_and_target1_or_none_with_reason():
     # T-525 (user 9 Oct): cards show Current / Stop / Target 1; a watch-stage idea has no premium levels yet (stop 0, [])
     now = datetime(2026, 10, 9, 10, 30, tzinfo=IST)
     pend = dw.watch_rows([idea("PENDING", stop=96.5, targets=[150.0, 171.0])], {}, now, STAGED_W, 12, 120)[0]
-    assert pend["levels"] == {"stop": 96.5, "target1": 150.0, "unit": "premium", "reason": None}
+    assert {k: pend["levels"][k] for k in ("stop", "target1", "unit", "reason")} == {"stop": 96.5, "target1": 150.0, "unit": "premium", "reason": None}
     watch = dw.watch_rows([idea("APPROACHING", stop=0.0, targets=[])], {}, now, STAGED_W, 12, 120)[0]
     assert watch["levels"]["stop"] is None and watch["levels"]["target1"] is None and watch["levels"]["reason"]
     plan = {"bullish_above": 25230.5, "bearish_below": 25010.25, "upside": [25270, 25310], "downside": [24970, 24930]}
     rows = {r["key"]: r for r in dw.watch_rows([], {}, now, STAGED_W, 12, 120, plan=plan, nifty_spot={"value": 25100.0})}
     assert rows["plan:CE"]["levels"]["target1"] == 25270 and rows["plan:PE"]["levels"]["target1"] == 24970
     assert rows["plan:CE"]["levels"]["unit"] == "points" and rows["plan:CE"]["levels"]["stop"] is None
+
+
+def test_rows_carry_t2_t3_and_invalidation_or_none_with_reason():
+    # T-531 (user 9 Oct: "targets on the other side"): Stop, T1, T2, T3 and the underlying invalidation on every card
+    now = datetime(2026, 10, 9, 10, 30, tzinfo=IST)
+    pend = dw.watch_rows([idea("PENDING", stop=96.5, targets=[150.0, 171.0], underlying_invalidation=25080.0)], {}, now, STAGED_W, 12, 120)[0]
+    lv = pend["levels"]
+    assert (lv["target1"], lv["target2"], lv["target3"]) == (150.0, 171.0, None)
+    assert lv["reasons"]["target3"] == "the rule sets 2 targets"
+    assert lv["invalidation"] == 25080.0 and lv["invalidation_unit"] == "index"
+    assert "invalidation" not in lv["reasons"] and "stop" not in lv["reasons"]
+    three = dw.watch_rows([idea("PENDING", stop=96.5, targets=[150.0, 171.0, 199.5])], {}, now, STAGED_W, 12, 120)[0]["levels"]
+    assert three["target3"] == 199.5 and three["invalidation"] is None
+    assert three["reasons"]["invalidation"] == "no underlying invalidation on this idea yet"
+    stock = dw.watch_rows([idea("APPROACHING", symbol="MAZDOCK", stop=0.0, targets=[], underlying_invalidation=2010.0)], {}, now, STAGED_W, 12, 120)[0]["levels"]
+    assert stock["invalidation"] == 2010.0 and stock["invalidation_unit"] == "stock"
+    assert stock["target2"] is None and stock["reasons"]["target2"] == "set when the engine posts the entry"
+    assert stock["reasons"]["stop"] == "set when the engine posts the entry"
+    plan = {"bullish_above": 25230.5, "bearish_below": 25010.25, "upside": [25270, 25310, 25400], "downside": [24970, 24930, 24840]}
+    rows = {r["key"]: r for r in dw.watch_rows([], {}, now, STAGED_W, 12, 120, plan=plan, nifty_spot={"value": 25100.0})}
+    ce, pe = rows["plan:CE"]["levels"], rows["plan:PE"]["levels"]
+    assert (ce["target1"], ce["target2"], ce["target3"]) == (25270, 25310, 25400)
+    assert (pe["target1"], pe["target2"], pe["target3"]) == (24970, 24930, 24840)
+    assert ce["invalidation"] is None and ce["reasons"]["invalidation"] == "the index plan sets no invalidation level"
+    assert ce["reasons"]["stop"] == "the index plan sets no stop"
 
 
 def test_card_carries_underlying_and_premium_separately():

@@ -63,7 +63,7 @@
     const near = fin(d.pct) && !d.reached && d.pct <= 0.5 && w.state !== 'CLOSED';
     return {key: str(r.key), idea: str(r.idea_id), stage: STAGE[r.stage] || str(r.stage), title: `${str(r.contract) || str(r.symbol)}`, symbol: str(r.symbol),
       trigger: str(r.trigger_text), dist, price, win, instruction: str(r.instruction), tone: w.state === 'CLOSED' ? 'mute' : near || d.reached ? 'act' : '',
-      values: valuesView(r), raw: r};
+      check: cardCheck(r), values: valuesView(r), raw: r};
   }
   // T-525 (user 9 Oct): Current / Stop / Target 1 on every card. Index prices are points, option premiums and stocks are ₹.
   // A level the server does not have yet is '—' with its reason (never a made-up number).
@@ -95,7 +95,63 @@
       current: und || prem || `UNAVAILABLE${p.reason ? ` (${p.reason})` : ''}`, currentTone: live ? '' : 'mute',
       stop: fin(lv.stop) ? fl(lv.stop) : '—', t1: fin(lv.target1) ? fl(lv.target1) : '—', levelUnit: lvUnit,
       stopLabel: `SL ${lvUnit === 'index' ? 'index' : 'prem'}`, t1Label: `T1 ${lvUnit === 'index' ? 'index' : 'prem'}`,
-      note: (!fin(lv.stop) || !fin(lv.target1)) ? str(lv.reason) || (r && r.levels ? '' : 'levels not in this answer') : ''};
+      note: (!fin(lv.stop) || !fin(lv.target1)) ? str(lv.reason) || (r && r.levels ? '' : 'levels not in this answer') : '',
+      levels: levelsView(r, kind), trig: trigView(r, kind)};
+  }
+  // T-531 (user 9 Oct: "all the required details on one side and targets on the other"): the card's right column, always
+  // five rows in this order: Stop, T1, T2, T3 (premium ₹ or index points, named in the column head) and the underlying
+  // invalidation (index points or stock ₹, with the side it breaks on). A level the server does not have is "—" with a
+  // short reason on the card and the full reason in the title; never a made-up number.
+  const SHORT_REASON = [[/engine posts the entry/i, 'set at entry'], [/plan sets no|plan has no/i, 'not in plan'], [/rule sets (\d+) target/i, m => `rule has ${m[1]}`],
+    [/no underlying invalidation/i, 'not set yet'], [/not in this answer/i, 'not sent']];
+  function shortReason(reason) {
+    const s = str(reason);
+    for (const [re, out] of SHORT_REASON) { const m = re.exec(s); if (m) return typeof out === 'function' ? out(m) : out; }
+    return 'not set';
+  }
+  function levelsView(r, kind) {
+    const lv = (r && r.levels) || {}, why = lv.reasons || {};
+    const index = lv.unit === 'points';
+    const fl = index ? pts : money;
+    const missing = k => why[k] || lv.reason || (r && r.levels ? 'not set yet' : 'levels not in this answer');
+    const cell = (k, label, value, tone, unitWord) => fin(value)
+      ? {k, label, value: fl(value), tone, reason: '', title: `${label} (${unitWord}): ${fl(value)}`}
+      : {k, label, value: '—', tone: 'mute', reason: shortReason(missing(k)), title: `${label} (${unitWord}): not set: ${missing(k)}`};
+    const unitWord = index ? 'index level' : 'option premium';
+    const rows = [cell('stop', 'Stop', lv.stop, 'stop', unitWord), cell('target1', 'T1', lv.target1, 'target', unitWord),
+      cell('target2', 'T2', lv.target2, 'target', unitWord), cell('target3', 'T3', lv.target3, 'target', unitWord)];
+    const invKind = lv.invalidation_unit || kind || 'index';
+    const fi = invKind === 'index' ? pts : money;
+    const sym = str(r && r.symbol) || 'the underlying';
+    const breakWord = r && r.side === 'PE' ? 'above' : 'below';
+    if (fin(lv.invalidation)) rows.push({k: 'invalidation', label: 'Invalid.', value: `${breakWord === 'above' ? '▲' : '▼'} ${fi(lv.invalidation)}`, tone: 'inv', reason: '',
+      title: `Invalidation (${sym} ${invKind} level): the idea is wrong if ${sym} trades ${breakWord} ${fi(lv.invalidation)}`});
+    else rows.push({k: 'invalidation', label: 'Invalid.', value: '—', tone: 'mute', reason: shortReason(missing('invalidation')), title: `Invalidation (${sym} ${invKind} level): not set: ${missing('invalidation')}`});
+    return {head: index ? 'Levels · index pts' : 'Levels · premium ₹', unit: index ? 'index' : 'premium', rows};
+  }
+  // T-531 D3: the trigger as one short labelled value ("above ₹120.00") instead of the run-on server sentence (the full
+  // sentence stays in the card title, the modal and the case file). A premium trigger is ₹, an underlying one index pts / ₹.
+  function trigView(r, kind) {
+    const t = r && r.trigger;
+    const m = /\b(above|below)\b/i.exec(str(r && r.trigger_text));
+    const word = m ? m[1].toLowerCase() : '';
+    if (!fin(t)) return {text: str(r && r.trigger_text) ? 'see the case file' : '—', basis: ''};
+    const premium = r.stage === 'PENDING';
+    const f = premium ? money : kind === 'index' ? pts : money;
+    return {text: `${word ? `${word} ` : ''}${f(t)}`, basis: premium ? 'premium' : kind === 'index' ? 'index' : 'stock'};
+  }
+  // T-531 D3: the card's Check line, short enough for two lines on the narrowest card (no ellipsis). Built from the row's
+  // own fields, so it never cuts a server sentence; the full server sentence stays in the title, the modal and the case.
+  function cardCheck(r) {
+    const d = (r && r.distance) || {}, w = (r && r.window) || {}, p = (r && r.price) || {};
+    const what = r && r.stage === 'PENDING' ? 'trigger' : 'level';
+    const stale = /stale/i.test(str(r && r.instruction)) ? ' Quote stale.' : '';
+    const win = w.state === 'BEFORE' ? ` · window opens ${w.earliest}` : w.state === 'OPEN' ? ` · window to ${w.closes}` : '';
+    if (w.state === 'CLOSED') return `No check needed: the entry window closed at ${w.closes}.`;
+    if (!fin(p.value)) return `Live price UNAVAILABLE: check it in Kite${win}.`;
+    if (!fin(d.pct)) return `Distance unavailable: check it in Kite${win}.${stale}`;
+    if (d.reached) return `Check now: ${Math.abs(d.pct).toFixed(2)}% beyond the ${what}${win}.${stale}`;
+    return `Check: ${d.pct.toFixed(2)}% (${money(d.rupees)}) to the ${what}${win}.${stale}`;
   }
   // T-525: stable card order. Tracked cards first, then the order each card first appeared (this browser session), then
   // symbol / key. Never by distance or price, so a card moves only when a card appears or leaves.
@@ -144,7 +200,9 @@
     const cv = contractView(p.rule_contract);
     return {bias: biasView(p.bias), contract: cv, checks: checksLine(cv), watch: watchView(p.watchlist)};
   }
-  const api = {view, biasView, contractView, insightView, checksLine, rowView, watchView, valuesView, orderRows, deskKeyFor, caseRow};
+  // T-531 D7: the chip shows the checks without the failed names (they stay in the title and the details popover)
+  const chipChecksText = s => str(s).replace(/ failed \([^)]*\)/, ' failed');
+  const api = {view, biasView, contractView, insightView, checksLine, rowView, watchView, valuesView, levelsView, trigView, cardCheck, chipChecksText, orderRows, deskKeyFor, caseRow};
   if (typeof module === 'object' && module.exports) { module.exports = api; return; }
   if (typeof document === 'undefined') return;
 
@@ -152,12 +210,13 @@
   const URL_WATCH = '/api/orchestrator/desk/watch', POLL_MS = 15000;
   const el = (tag, cls, text) => { const n = document.createElement(tag); if (cls) n.className = cls; if (text !== undefined) n.textContent = text; return n; };
   const css = document.createElement('link'); css.rel = 'stylesheet'; css.href = '/desk-watch.css'; document.head.appendChild(css);
-  // The panel starts collapsed (one 30 px line) on short screens, the phone and the Athena frame, so the desk list keeps its
-  // room; the user's own choice is remembered on this device (UI preference only).
+  // T-531 D4 (audit 9 Oct: at 1366x768 the 12 approaching ideas were hidden behind a collapsed line): the panel starts
+  // expanded on every desk screen, the Athena frame included; only the phone starts collapsed. The user's own choice is
+  // remembered on this device (UI preference only).
   const PREF = 'mia-dw-collapsed';
   const savedCollapsed = (() => { try { const v = root.localStorage.getItem(PREF); return v === null ? null : v === '1'; } catch { return null; } })();
-  const shortScreen = () => (root.innerHeight || 0) < 900 || document.body.classList.contains('desk-v2-phone') || document.body.classList.contains('embedded-workspace');
-  let slot = null, panel = null, payload = null, error = null, sig = '', openPop = false, collapsed = savedCollapsed === null ? shortScreen() : savedCollapsed;
+  const phoneScreen = () => document.body.classList.contains('desk-v2-phone');
+  let slot = null, panel = null, payload = null, error = null, sig = '', openPop = false, collapsed = savedCollapsed === null ? phoneScreen() : savedCollapsed;
   // T-525: "Track" = a UI watch preference on this browser only (pinned first + highlighted). Nothing is ordered or approved.
   const TRACK = 'mia-dw-tracked';
   const tracked = new Set((() => { try { const v = JSON.parse(root.localStorage.getItem(TRACK) || '[]'); return Array.isArray(v) ? v.map(String) : []; } catch { return []; } })());
@@ -244,26 +303,42 @@
       const tr = el('button', 'dw-track', isT ? '★ Tracked' : '☆ Track'); tr.type = 'button'; tr.setAttribute('aria-pressed', String(isT));
       tr.title = isT ? 'Stop tracking (this browser only)' : 'Track: pin to the top and highlight (this browser only; nothing is ordered or approved)';
       tr.addEventListener('click', ev => { ev.stopPropagation(); if (tracked.has(r.key)) tracked.delete(r.key); else tracked.add(r.key); saveTracked(); sig = ''; paint(); });
-      const top = el('div', 'dw-rtop');
-      top.append(el('span', 'dw-stage', r.stage), el('b', null, r.title), tr, el('span', 'dw-trig', r.trigger));
+      // T-531 (user 9 Oct): two columns with aligned 18 px rows. LEFT = contract + Track, the labelled underlying, the
+      // labelled premium, the trigger, the Check line (two lines, wraps, never "…"). RIGHT = the levels column: its unit in
+      // the head, then Stop, T1, T2, T3, Invalid. (always five rows, "—" + a short reason when not set).
       const v = r.values;
-      // T-525: line 1 = the two labelled prices (underlying + the contract's own premium); line 2 = SL / T1 with their unit + distance
+      const top = el('div', 'dw-rtop');
+      const name = el('b', null, r.title); name.title = r.title;
+      top.append(el('span', 'dw-stage', r.stage), name, tr);
       const prices = el('div', 'dw-vals dw-prices num');
       for (const [k, val, tone] of [['Underlying', v.und, v.undTone], ['Premium', v.prem, v.premTone]]) {
-        if (!val) continue;
+        if (!val) {   // keep the row (alignment): the index plan names no contract
+          if (k === 'Premium') { const c = el('span', 'dw-val dw-none', 'Premium: no contract on this card'); c.dataset.tone = 'mute'; prices.append(c); }
+          continue;
+        }
         const parts = k === 'Underlying' ? v.undParts : v.premParts;
         const c = el('span', 'dw-val'); c.dataset.v = k; if (tone) c.dataset.tone = tone; c.title = val;
         if (parts) c.append(el('span', 'dw-pname', parts[0]), el('span', 'dw-pval', parts[1])); else c.textContent = val;
         prices.append(c);
       }
-      const vals = el('div', 'dw-vals num');
-      for (const [k, short, val, tone] of [['Stop', v.stopLabel, v.stop, 'stop'], ['Target 1', v.t1Label, v.t1, 't1']]) {
-        const c = el('span', 'dw-val'); c.dataset.v = k; c.dataset.tone = tone; c.title = `${k} (${v.levelUnit}): ${val}${v.note && val === '—' ? ` (${v.note})` : ''}`; c.append(el('i', null, short), el('span', null, val)); vals.append(c);
+      const trig = el('div', 'dw-trigrow'); trig.dataset.v = 'Trigger'; trig.title = r.trigger;
+      trig.append(el('i', null, v.trig.basis ? `Trigger (${v.trig.basis})` : 'Trigger'), el('span', 'dw-trigv num', v.trig.text));
+      const check = el('div', 'dw-check', r.check); check.title = r.instruction;
+      const left = el('div', 'dw-left');
+      left.append(top, prices, trig, check);
+      const lv = v.levels;
+      const right = el('div', 'dw-levels num'); right.setAttribute('role', 'group'); right.setAttribute('aria-label', lv.head);
+      right.append(el('div', 'dw-lvhead', lv.head));
+      for (const c of lv.rows) {
+        const n = el('div', 'dw-lv'); n.dataset.v = {stop: 'Stop', target1: 'Target 1', target2: 'Target 2', target3: 'Target 3', invalidation: 'Invalidation'}[c.k]; n.dataset.tone = c.tone; n.title = c.title;
+        n.append(el('i', null, c.label), el('span', 'dw-lvv', c.value));
+        if (c.reason) n.append(el('small', 'dw-lvwhy', c.reason));
+        right.append(n);
       }
-      const dist = el('span', 'dw-val dw-dist', r.dist); dist.dataset.v = 'Distance'; dist.title = `${r.dist} · ${r.win}`; vals.append(dist);
-      hit.append(top, prices, vals, el('div', 'dw-instr', r.instruction));
+      const body = el('div', 'dw-card'); body.append(left, right);
+      hit.append(body);
       row.append(hit);
-      row.title = [r.stage, r.title, r.trigger, [v.und, v.prem].filter(Boolean).join(' · '), `Stop ${v.stop} · Target 1 ${v.t1} (${v.levelUnit})${v.note ? ` (${v.note})` : ''}`, [r.dist, r.win].filter(Boolean).join(" · "), r.instruction, "Click to open the case file"].filter(Boolean).join(' | ');   // T-520: full text on hover (cards clip)
+      row.title = [r.stage, r.title, r.trigger, [v.und, v.prem].filter(Boolean).join(' · '), lv.rows.map(c => c.title).join(' · '), [r.dist, r.win].filter(Boolean).join(" · "), r.instruction, "Click to open the case file"].filter(Boolean).join(' | ');   // T-520: full text on hover
       list.append(row);
     }
     panel.append(list);
@@ -292,7 +367,7 @@
     if (s === sig) return;
     sig = s;
     chipText.textContent = v.bias.text;
-    chipChecks.textContent = v.checks ? `· ${v.checks}` : '';
+    chipChecks.textContent = v.checks ? `· ${chipChecksText(v.checks)}` : '';
     chip.dataset.tone = v.bias.tone;
     chip.title = `${v.bias.text}${v.contract ? ` · ${v.contract.line}` : ''}${v.checks ? ` · ${v.checks}` : ''} · click for the rule's contract and checks (context, not a signal)`;
     chip.setAttribute('aria-expanded', String(openPop));

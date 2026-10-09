@@ -130,7 +130,7 @@ test('after the close: rules kept / broken from fills and rules; missing inputs 
   const s = src({monitor: monitor({active: [], closed_today: {items: [closed]}, alerts: [{event_id: 'x', event_type: 'STOP_HIT', tier: 'critical', tradingsymbol: 'NIFTY26O1325100CE', event_at: iso(103)}]}), seen, ideas,
     outcomes: {items: [{idea_id: 'i-1', mae_r: -1.4, mfe_r: 0.3}]}});
   const desk = M.buildDesk(s, {now: NOW});
-  const row = desk.lanes.find(l => l.id === 'done').rows[0];
+  const row = desk.rows.find(r => r.kind === 'closed');   // T-541: closed trades live in My trades (folded), not Done
   assert.equal(row.chip.text, 'RULES BROKEN');
   const rv = M.closedReview(row, s, {now: NOW});
   assert.deepEqual(rv.broken, ['chase limit', 'stop']);

@@ -12,7 +12,7 @@
 
   // ── settings: each provisional answer is ONE constant (the user can change them later) ────────────────────────────
   const SETTINGS = Object.freeze({
-    ROW_HEIGHT_PX: 52,                 // fixed two-line rows (layout shift 0)
+    ROW_HEIGHT_PX: 64,                 // fixed three-line rows: name, sub, levels (T-531 D6; layout shift 0)
     VIRTUALISE_ABOVE: 60,              // a lane above this many rows renders a window only (spec section 12)
     DONE_COLLAPSED_AFTER: 3,           // Done today shows 3 rows until expanded
     LAST_WINDOW_MINUTES: 30,           // "last 30 min" phase, counted back from the session close the schedule API gives
@@ -275,7 +275,9 @@
     }
     return loose;
   }
-  const baseRow = (o) => ({alerts: [], tier: null, chip: null, metric: '', metricTone: '', test: false, approvable: false, approval: {mode: 'none', reason: ''},
+  // T-531 D6 (audit 9 Oct: "My trades" rows showed no average, stop or target): one levels line per row, never cut
+  const levelsLine = parts => parts.filter(Boolean).join(' · ');
+  const baseRow = (o) => ({lvl: '', alerts: [], tier: null, chip: null, metric: '', metricTone: '', test: false, approvable: false, approval: {mode: 'none', reason: ''},
     dim: false, positionId: null, symbol: null, exchange: null, ideaId: null, token: null, segment: 'FNO', group: null, flags: [], ...o});
 
   function positionRow(r, cfg, now, phase) {
@@ -289,6 +291,7 @@
       exchange: r.exchange || 'NFO', token: r.instrument_token, ideaId: r.link?.idea_id || null, segment: r.exchange === 'NSE' ? 'STOCK' : 'FNO',
       sortAt: tsOf(r.opened_at || r.first_seen), carried, group: carried ? 'carried' : null, name: r.name || r.tradingsymbol || '—',
       sub: `${num(r.lots) ? `${r.lots} lot` : num(r.quantity) ? `${r.quantity} qty` : ''}${r.opened_at ? ` · opened ${hhmm(r.opened_at)}` : ' · carried'} · LTP ${price(r.ltp)}${closed ? ' · market closed' : stale ? ` · STALE as of ${asOf ? new Date(asOf).toLocaleTimeString('en-IN', {timeZone: 'Asia/Kolkata', hour12: false}) : '?'}` : num(r.quote_age_seconds) ? ` · ${F.ageText(r.quote_age_seconds)}` : ''}${r.price_delayed ? ' · delayed (Kite snapshot)' : r.price_live ? ' · live' : ''}`,
+      lvl: levelsLine([`avg ${price(r.avg_price)}`, num(stopNow) ? `SL ${price(stopNow)}` : 'NO STOP', `T1 ${num((r.targets || [])[0]) ? price(r.targets[0]) : '—'}`]),
       metric: signedMoney(r.pnl), metricTone: stale ? 'stale' : num(r.pnl) ? (r.pnl > 0 ? 'up' : r.pnl < 0 ? 'down' : '') : '',
       stale, marketClosed: closed, asOf, dim: Boolean(r.closing), closing: Boolean(r.closing), stopNow, product: productTag(r, now),
       noStop: !num(stopNow)});
@@ -297,7 +300,8 @@
     const idea = w.idea || {};
     return baseRow({key: `wait:${w.key}`, lane: 'waiting', kind: 'waiting', src: w, symbol: w.tradingsymbol, exchange: 'NFO', ideaId: w.idea_id,
       token: idea.instrument_token, sortAt: tsOf(w.approved_at), name: idea.name || w.tradingsymbol || w.idea_id,
-      sub: `approved ${hhmm(w.approved_at)} · ${F.leftText(w.lapse_at)}`, metric: price(idea.entry), chip: {text: 'WAITING', tone: 'info'}, tier: 'info'});
+      sub: `approved ${hhmm(w.approved_at)} · ${F.leftText(w.lapse_at)}`, metric: price(idea.entry), chip: {text: 'WAITING', tone: 'info'}, tier: 'info',
+      lvl: levelsLine([num(idea.entry) && `E ${price(idea.entry)}`, num(idea.stop) && `SL ${price(idea.stop)}`, num((idea.targets || [])[0]) && `T1 ${price(idea.targets[0])}`]) || 'levels —'});
   }
   // audit 9 Oct: a notice event (risk.yaml idea_gate.not_approvable_events, APPROACHING) or a card the server says is a
   // notice (approval.state REFUSED with that reason) is shown as a notice, never as DECIDE with an Approve button.
@@ -355,7 +359,7 @@
     return baseRow({soundNote, key: `q:${item.event_id}`, lane: notice ? 'watching' : 'approve', group: notice ? 'approaching' : undefined, kind: 'idea', queueKind: kind, src: item, idea, symbol: lv.c?.tradingsymbol || null,
       exchange: lv.c?.exchange || (lv.c ? 'NFO' : 'NSE'), ideaId: item.payload?.idea_id || null, token: lv.c?.instrument_token, segment: item.segment || (item.category === 'STOCK_IDEA' ? 'STOCK' : 'FNO'),
       sortAt: tsOf(itemTimeIso(item)), name: displayName(lv.c, item.payload?.symbol || item.symbol || item.title),
-      sub: `${stamp(itemTimeIso(item))} · ${lvl || 'levels —'}${lv.c ? ` · ${prem.text}` : ''}${soundNote ? ` · ${soundNote}` : ''}`, metric: num(lv.rr) ? `R:R ${lv.rr.toFixed(2)}` : '—',
+      sub: `${stamp(itemTimeIso(item))}${lv.c ? ` · ${prem.text}` : ''}${soundNote ? ` · ${soundNote}` : ''}`, lvl: lvl || 'levels —', metric: num(lv.rr) ? `R:R ${lv.rr.toFixed(2)}` : '—',
       chip, approval, approvable: approval.mode !== 'none', test, tier: approval.mode !== 'none' ? 'decide' : 'info', flags, premium: prem, expiry: exp});
   }
   function watchRows(src, ctx) {
@@ -397,7 +401,8 @@
   function doneRows(src) {
     const out = [];
     for (const c of (Array.isArray(src.monitor?.closed_today?.items) ? src.monitor.closed_today.items : [])) {
-      out.push(baseRow({key: `closed:${c.key || c.position_id || c.tradingsymbol}|${c.closed_at}`, lane: 'done', kind: 'closed', src: c, symbol: c.tradingsymbol,
+      // T-541 (user 9 Oct: "close trades should be collapsable"): closed trades sit in My trades, folded under one row
+      out.push(baseRow({key: `closed:${c.key || c.position_id || c.tradingsymbol}|${c.closed_at}`, lane: 'mine', kind: 'closed', src: c, symbol: c.tradingsymbol,
         sortAt: tsOf(c.closed_at), name: c.name || c.tradingsymbol || '—', sub: `closed ${hhmm(c.closed_at)} · ${price(c.avg_price)} → ${price(c.exit_price)}`,
         metric: signedMoney(c.pnl), metricTone: num(c.pnl) ? (c.pnl > 0 ? 'up' : c.pnl < 0 ? 'down' : '') : '', chip: {text: 'CLOSED', tone: 'mute'}, tier: 'info', dim: true}));
     }
@@ -502,6 +507,22 @@
       const cap = Number(m.alerts_policy?.queue_visible_max);
       if (def.id === 'approve' && m.alerts_policy?.enabled && cap > 0 && visible.length > cap && !o.showAll) { more = visible.length - cap; visible = visible.slice(0, cap); }
       if (capped.length) { capped.forEach(r => { r.capped = true; }); if (o.capOpen) visible = visible.concat(capped); }
+      // T-541: closed trades fold into one "Closed today (n) · net ₹x" row under the open ones. Collapsed by default while any
+      // trade is open, expanded when none is; o.closedOpen (the user's own choice, remembered per browser) wins when set.
+      let openCount = null, closedGroup = null;
+      if (def.id === 'mine') {
+        const closed = visible.filter(r => r.kind === 'closed'), openRows = visible.filter(r => r.kind !== 'closed');
+        openCount = all.filter(r => r.kind !== 'closed').length;
+        if (closed.length) {
+          const expanded = typeof o.closedOpen === 'boolean' ? o.closedOpen : openCount === 0;
+          const pnl = closed.map(r => r.src?.pnl).filter(num), net = pnl.reduce((a, b) => a + b, 0);
+          closedGroup = {count: closed.length, net: pnl.length ? Math.round(net * 100) / 100 : null, expanded};
+          const g = baseRow({key: 'grp:closed', lane: 'mine', kind: 'closedGroup', expanded, name: `Closed today (${closed.length}) · net ${pnl.length ? signedMoney(closedGroup.net) : '—'}`,
+            sub: `${expanded ? 'Hide' : 'Show'} the closed trades · P&L summed from fills, gross (charges not included)`, chip: {text: expanded ? 'HIDE' : 'SHOW', tone: 'mute'},
+            metric: pnl.length ? signedMoney(closedGroup.net) : '—', metricTone: pnl.length ? (net > 0 ? 'up' : net < 0 ? 'down' : '') : ''});
+          visible = [...openRows, g, ...(expanded ? closed : [])];
+        }
+      }
       let empty = def.empty;
       if (def.id === 'mine' && trackerDown) empty = `Positions UNKNOWN: Trade Tracker unavailable (${m.active_reason || 'no reason given'}). Never read this as "no positions".`;
       if (def.id === 'approve' && phase.id === 'pre') empty = 'Ideas start after the opening window.';
@@ -522,7 +543,8 @@
       // T-459 (alert-flow D11): the Done lane reads the newest 200 inbox rows; say so when that limit is reached
       const histRows = Array.isArray(src.history) ? src.history : (Array.isArray(src.history?.items) ? src.history.items : []);
       const historyCapped = def.id === 'done' && histRows.length >= 200;
-      return {...def, title, rows: visible, total: all.length, hidden: all.length - shown.length, more, empty, capped: capped.length,
+      if (def.id === 'mine' && closedGroup && !openCount) empty = 'No open trades.';
+      return {...def, title, rows: visible, total: openCount ?? all.length, hidden: all.length - shown.length, more, empty, capped: capped.length, closedGroup,
         segHidden, segOther, historyCapped,
         cappedEvents: capped.map(r => r.src?.event_id).filter(Boolean)};
     });
@@ -569,12 +591,12 @@
   }
   // On load: first unacknowledged CRITICAL row, else the first open trade, else (pre-open) Today's plan, else the first row.
   function defaultSelection(desk) {
-    const flat = desk.lanes.flatMap(l => l.rows);
-    return (desk.criticalRows[0] || flat.find(r => r.lane === 'mine' && !r.closing) || (desk.phase.id === 'pre' && flat.find(r => r.kind === 'plan')) || flat[0] || null)?.key || null;
+    const flat = desk.lanes.flatMap(l => l.rows).filter(r => r.kind !== 'closedGroup');
+    return (desk.criticalRows[0] || flat.find(r => r.lane === 'mine' && !r.closing && r.kind !== 'closed') || (desk.phase.id === 'pre' && flat.find(r => r.kind === 'plan')) || flat[0] || null)?.key || null;
   }
   // j / k across lanes in display order; never wraps.
   function neighbour(desk, key, step) {
-    const flat = desk.lanes.flatMap(l => l.rows).map(r => r.key);
+    const flat = desk.lanes.flatMap(l => l.rows).filter(r => r.kind !== 'closedGroup').map(r => r.key);   // T-541: the fold row is a toggle, not a case
     const i = flat.indexOf(key);
     if (i < 0) return flat[0] || null;
     return flat[Math.max(0, Math.min(flat.length - 1, i + step))];

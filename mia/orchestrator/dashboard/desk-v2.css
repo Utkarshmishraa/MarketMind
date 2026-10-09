@@ -13,7 +13,7 @@ body.desk-v2-on {
   --dv-dec: #c9b3ff; --dv-dec-bg: #241a3a; --dv-dec-l: #8a74c9; --dv-info: #9aa9bd; --dv-info-bg: #1e2530; --dv-ok: #7fd8b4; --dv-ok-bg: #13302a;
   --dv-learn: #bfe9d8; --dv-learn-bg: #132620; --dv-learn-l: #23463b; --dv-demo: #f2d16b; --dv-test-bg: #2d2611; --dv-test-bg2: #241f0e;
   --dv-font: 'IBM Plex Sans', system-ui, "Segoe UI", Roboto, sans-serif; --dv-mono: 'IBM Plex Mono', Consolas, "Cascadia Mono", ui-monospace, monospace;
-  --dv-row: 52px;
+  --dv-row: 64px;   /* T-531 D6: three lines (name, sub, levels); desk-model ROW_HEIGHT_PX matches */
   background: var(--dv-bg); color: var(--dv-tx); margin: 0; overflow-x: hidden;
 }
 html[data-theme="light"] body.desk-v2-on {
@@ -99,6 +99,11 @@ body.desk-v2-on #app, body.desk-v2-on .lm-tour, body.desk-v2-on .coach-toggle.is
 .dv-rmain { min-width: 0; display: flex; flex-direction: column; }
 .dv-rname { font-weight: 600; font-size: 14.5px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .dv-rsub { font-size: 13px; color: var(--dv-mu); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+/* T-531 D6: the levels line runs under the name AND the side column (full row width), so it is never cut */
+.dv-row { row-gap: 0; align-content: center; }
+.dv-row > .dv-g, .dv-row > .dv-rmain, .dv-row > .dv-rside { grid-row: 1; }
+.dv-rlvl { grid-column: 2 / -1; grid-row: 2; font-variant-numeric: tabular-nums; font-size: 13px; line-height: 18px; color: var(--dv-tx); white-space: nowrap; overflow: hidden; }
+.dv-rlvl:empty { display: none; }
 .dv-rside { display: flex; flex-direction: column; align-items: flex-end; gap: 2px; min-width: 64px; }
 .dv-rmetric { font-family: var(--dv-mono); font-variant-numeric: tabular-nums; font-size: 14px; font-weight: 600; white-space: nowrap; }
 .dv-rmetric[data-tone="up"] { color: var(--dv-up); } .dv-rmetric[data-tone="down"] { color: var(--dv-down); } .dv-rmetric[data-tone="stale"] { color: var(--dv-dim); text-decoration: line-through dotted; }
@@ -422,3 +427,27 @@ body.desk-v2-phone .dv-ladhead { grid-template-columns: minmax(0, 1fr) 68px 84px
 .dv-decbar { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 8px; padding: 6px 14px; border-bottom: 1px solid var(--dv-line); background: var(--dv-dec-bg); flex: none; }
 .dv-decbar-label { font-size: 13px; color: var(--dv-dec); font-weight: 600; margin-right: 4px; }
 .dv-decbar .dv-state { font-size: 13px; color: var(--dv-tx); }
+/* T-531 D7: on the desk (701 px and wider) the header row is two fixed 26 px lines (heights fixed from the first paint:
+   CLS 0): line 1 the NIFTY context, line 2 the bias chip + the sound controls, so neither chip is cut (1366 cut both to a
+   few letters; even 1920 cut the bias chip once its checks summary was shown). */
+@media (min-width: 701px) {
+  .dv-hdrrow { display: grid; grid-template-columns: minmax(0, 1fr) auto; grid-template-rows: 26px 26px; row-gap: 4px; height: 56px; min-height: 56px; align-items: center; }
+  .dv-hdrrow .dv-ctxline { grid-column: 1 / -1; grid-row: 1; }
+  .dv-hdrrow .dw-slot { grid-column: 1; grid-row: 2; max-width: 100%; justify-self: start; }
+  .dv-hdrrow .dv-soundbar { grid-column: 2; grid-row: 2; }
+}
+/* T-531 D5: inside a frame (the Athena page) the shell header already shows the phase + clock, Kite, SHADOW and the
+   refresh time; the desk hides its own copies, so its strip is shorter and the desk keeps the height */
+body.embedded-workspace .dv-strip > :is(.dv-phase, .dv-kite, .dv-modepill, .dv-refreshed, .dv-tourslot) { display: none; }
+/* T-531 D8: at 1600+ the risk/budget pill is capped (a long "UNAVAILABLE: no stop set on <position>" no longer pushes Tour
+   and ? to a second row); the whole text is in its title and in the case file's daily-budget line */
+@media (min-width: 1600px) { .dv-strip .dv-budget { max-width: 300px; overflow: hidden; text-overflow: ellipsis; display: inline-block; line-height: 22px; } }
+/* T-541 (user 9 Oct: "close trades should be collapsable"): the "Closed today (n) · net ₹x" fold row in My trades */
+.dv-row.dv-closedgrp { background: var(--dv-s2); }
+.dv-row.dv-closedgrp .dv-g { border: 1px solid var(--dv-line2); border-radius: 2px; }
+.dv-row.dv-closedgrp[aria-expanded="true"] .dv-rname::before { content: '▾ '; } .dv-row.dv-closedgrp[aria-expanded="false"] .dv-rname::before { content: '▸ '; }
+/* T-531 D10 (audit: "the document is 965 px tall in a 768 px viewport, so the page itself scrolls under a layout meant to
+   be fixed"): the screen-reader text (.dv-sr, position: absolute) inside the case file's key-figure cards had no positioned
+   ancestor, so it was laid out against the page at its place deep in the scrolled case body and stretched the document.
+   The scrolling regions are now its positioning boxes: it stays inside their own scroll. */
+.dv-casebody, .dv-rpane { position: relative; }

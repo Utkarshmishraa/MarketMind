@@ -490,6 +490,32 @@ def _event_detail(idea: dict, kinds: tuple[str, ...]) -> dict:
     return {}
 
 
+def row_kind(symbol) -> str:
+    return "index" if str(symbol or "").upper() in INDEX_SYMBOLS else "stock"
+
+
+def _levels(stop, targets: list, unit: str, reason: str | None, invalidation, inv_kind: str,
+            stop_reason: str | None = None, invalidation_reason: str | None = None, targets_reason: str | None = None) -> dict:
+    """T-531 (user 9 Oct): the card's right column: Stop, T1, T2, T3 (in ``unit``: premium Rs or index points) and the
+    underlying invalidation (index points or stock Rs). A level the idea does not carry is None with its reason in
+    ``reasons`` (never a made-up number)."""
+    tgt = [t for t in targets if _real(t)]
+    out = {"stop": stop, "target1": tgt[0] if tgt else None, "target2": tgt[1] if len(tgt) > 1 else None,
+           "target3": tgt[2] if len(tgt) > 2 else None, "unit": unit, "reason": reason,
+           "invalidation": invalidation if _real(invalidation) and invalidation > 0 else None, "invalidation_unit": inv_kind}
+    missing = targets_reason or reason or "set when the engine posts the entry"
+    reasons = {}
+    if out["stop"] is None:
+        reasons["stop"] = stop_reason or missing
+    for key in ("target1", "target2", "target3"):
+        if out[key] is None:
+            reasons[key] = missing if not tgt else f"the rule sets {len(tgt)} target{'s' if len(tgt) > 1 else ''}"
+    if out["invalidation"] is None:
+        reasons["invalidation"] = invalidation_reason or "no underlying invalidation on this idea yet"
+    out["reasons"] = reasons
+    return out
+
+
 def watch_rows(ideas: Iterable[dict], prices: dict[str, dict], now: datetime, staged: dict, max_rows: int,
                stale_seconds: float, plan: dict | None = None, nifty_spot: dict | None = None) -> list[dict]:
     """Rows of today's staged watch stages (+ the 09:30 NIFTY index plan), nearest trigger first."""
@@ -522,9 +548,9 @@ def watch_rows(ideas: Iterable[dict], prices: dict[str, dict], now: datetime, st
         # T-525 (user 9 Oct): the card shows Stop / Target 1 next to the live price. A WATCHLIST / APPROACHING idea has no
         # premium levels yet (stop 0, no targets until the engine posts the entry): None, never a made-up number.
         targets = [t for t in (idea.get("targets") or []) if _real(t) and t > 0]
-        row["levels"] = {"stop": idea.get("stop") if _real(idea.get("stop")) and idea.get("stop") > 0 else None,
-                         "target1": targets[0] if targets else None, "unit": "premium",
-                         "reason": None if targets else "set when the engine posts the entry"}
+        row["levels"] = _levels(idea.get("stop") if _real(idea.get("stop")) and idea.get("stop") > 0 else None, targets, "premium",
+                                None if targets else "set when the engine posts the entry",
+                                idea.get("underlying_invalidation"), row_kind(idea.get("symbol")))
         # T-525 (user 9 Oct 11:20): two labelled prices on every card: the underlying (stock / index) and the contract's
         # own premium. `price` above stays the distance basis; the premium is never filled from the underlying.
         und = prices.get(f"und:{idea.get('symbol')}") or {}
@@ -555,8 +581,10 @@ def watch_rows(ideas: Iterable[dict], prices: dict[str, dict], now: datetime, st
             row["premium"] = None if not watch.get("label") else {"label": watch.get("label"), "value": None, "age_seconds": None,
                                                                   "reason": "no live quote yet (the plan names the contract only)"}
             ups = plan.get("upside" if direction == 1 else "downside") or []
-            row["levels"] = {"stop": None, "target1": ups[0] if ups and _real(ups[0]) else None, "unit": "points",
-                             "reason": "the index plan sets no stop"}
+            row["levels"] = _levels(None, [u for u in ups if _real(u)], "points", "the index plan sets no stop", None, "index",
+                                    stop_reason="the index plan sets no stop",
+                                    invalidation_reason="the index plan sets no invalidation level",
+                                    targets_reason="the index plan has no target here")
             row["instruction"] = instruction(row, stale_seconds)
             rows.append(row)
     rows.sort(key=lambda r: (r["window"]["state"] == "CLOSED", abs(r["distance"]["pct"])

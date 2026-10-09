@@ -41,7 +41,7 @@ const istAt = hm => Date.parse(`${IST_DAY}T${hm}:00+05:30`);
 const T0 = istAt('11:30');   // fixture times are fixed for the run, so immutable keys stay immutable
 const iso = minAgo => new Date(T0 - minAgo * 60000).toISOString();
 const posts = [], requests = [];
-let slowMonitor = false;
+let slowMonitor = false, riskDayMode = 'ok';
 let tick = 0, acks = new Map(), extra = false, capValue = null, flood = false, sessionMode = 'LIVE';
 // T-409 / U1: the NIFTY market-context card (shape of GET /api/orchestrator/nifty-context, nifty_context.assemble), SIMULATED
 let niftyCtx = 'ok';
@@ -74,15 +74,17 @@ function watchRow(i, n) {
   const base = {key: `wl:i-s${i}`, idea_id: `i-s${i}`, stage: 'PENDING', contract: `SIMULATED NIFTY OCT 25${i}00 CE`, symbol: 'NIFTY', trigger: 120,
     trigger_text: `BUY SIMULATED NIFTY OCT 25${i}00 CE above ₹120.00`, distance: {rupees: 3, pct: watchRows ? ((i * 7 + n * 3) % 5) + 0.5 : 2.5, reached: false}, price: {value: 117, age_seconds: 2 + (n % 4), basis: 'option premium (live quote)'},
     window: {state: 'OPEN', earliest: '09:45', closes: '15:00'}, instruction: 'Check: price is 2.50% (₹3.00) from the trigger and the entry window is open until 15:00 (the idea expires 15:00).',
-    levels: {stop: 96.5, target1: 150, unit: 'premium', reason: null},
+    levels: {stop: 96.5, target1: 150, target2: 171, target3: 199.5, unit: 'premium', reason: null, invalidation: 25080, invalidation_unit: 'index', reasons: {}}, side: 'CE',
     underlying: {symbol: 'NIFTY', kind: 'index', value: 25184.3, age_seconds: 1, reason: null}, premium: {label: `SIMULATED NIFTY OCT 25${i}00 CE`, value: 117, age_seconds: 2 + (n % 4), reason: null}};
   if (!watchRows) return base;
   if (i === 0) return {...base, key: 'wl:i-25100', idea_id: 'i-25100', contract: 'SIMULATED NIFTY OCT 25100 CE'};
   if (i === 1) return {...base, stage: 'APPROACHING', trigger: 25200, trigger_text: 'NIFTY above ₹25,200.00 (previous-day high)', price: {value: 25150.5, age_seconds: 3, basis: 'underlying (live)'}, underlying: {symbol: 'NIFTY', kind: 'index', value: 25150.5, age_seconds: 3, reason: null},
-    premium: {label: 'SIMULATED NIFTY OCT 25100 CE', value: 53.1, age_seconds: 4, reason: null}, levels: {stop: null, target1: null, unit: 'premium', reason: 'set when the engine posts the entry'}};
+    premium: {label: 'SIMULATED NIFTY OCT 25100 CE', value: 53.1, age_seconds: 4, reason: null}, levels: {stop: null, target1: null, target2: null, target3: null, unit: 'premium', reason: 'set when the engine posts the entry', invalidation: 25120, invalidation_unit: 'index',
+      reasons: {stop: 'set when the engine posts the entry', target1: 'set when the engine posts the entry', target2: 'set when the engine posts the entry', target3: 'set when the engine posts the entry'}}};
   if (i === 2) return {...base, stage: 'WATCHLIST', trigger: 25300, trigger_text: 'NIFTY above ₹25,300.00 (previous-day high)', price: {value: null, reason: 'no live quote'}, underlying: {symbol: 'NIFTY', kind: 'index', value: null, age_seconds: null, reason: 'no live quote'},
     premium: {label: 'SIMULATED NIFTY OCT 25200 CE', value: null, age_seconds: null, reason: null}, levels: {stop: null, target1: null, unit: 'premium', reason: 'set when the engine posts the entry'}};
-  if (i === 3) return {...base, key: 'plan:CE', idea_id: null, stage: 'PLAN', contract: null, trigger: 25230.5, trigger_text: 'NIFTY above ₹25,230.50 (09:30 index plan)', price: {value: 25184.3, age_seconds: 1, basis: 'NIFTY spot'}, premium: null, levels: {stop: null, target1: 25270, unit: 'points', reason: 'the index plan sets no stop'}};
+  if (i === 3) return {...base, key: 'plan:CE', idea_id: null, stage: 'PLAN', contract: null, trigger: 25230.5, trigger_text: 'NIFTY above ₹25,230.50 (09:30 index plan)', price: {value: 25184.3, age_seconds: 1, basis: 'NIFTY spot'}, premium: null, levels: {stop: null, target1: 25270, target2: 25310, target3: 25400, unit: 'points', reason: 'the index plan sets no stop', invalidation: null, invalidation_unit: 'index',
+      reasons: {stop: 'the index plan sets no stop', invalidation: 'the index plan sets no invalidation level'}}};
   return base;
 }
 // T-400 server sizing block (risk_budget.idea_sizing field names), SIMULATED figures
@@ -159,7 +161,10 @@ const server = http.createServer((req, res) => {
   // T-400 payloads (risk_budget.build_budget / daily_budget.compute field names), SIMULATED
   if (p === '/api/orchestrator/risk-budget') return json(res, {one_r: 6000, risk_pct: 2, equity: 300000, equity_source: 'KITE_START_OF_DAY', equity_as_of: iso(150), live_cash: 285000,
     daily_limit_r: 3, daily_budget_rupees: 18000, max_capital_per_trade_rupees: 12000, max_capital_per_trade_pct: 4, confirmed: true, enforced: false, unavailable: {}});
-  if (p === '/api/orchestrator/risk-day') return json(res, riskDay);
+  // T-531 D8: the long UNAVAILABLE budget pill (risk_day.unavailable.used names the position), SIMULATED
+  if (p === '/__fixture/riskday') { riskDayMode = u.searchParams.get('mode') || 'ok'; return json(res, {riskDayMode}); }
+  if (p === '/api/orchestrator/risk-day') return json(res, riskDayMode === 'unavailable' ? {...riskDay, used: null, used_pct: null, remaining: null, open_risk: null,
+    unavailable: {used: 'no stop set on SIMULATED NIFTY 13th w OCT 25150 CE, so its open risk cannot be priced'}} : riskDay);
   // 8 Oct 2026 (user decisions): the desk day policy (SIMULATED shortlist; the values mirror alerts.yaml)
   if (p === '/api/orchestrator/desk/day-policy') return json(res, {today: IST_DAY, new_idea_sound: {mode: 'top_ranked', until_ist: '14:45', summary_from_ist: '15:45', valid: true, reason: null},
     ranking: {available: true, top_n: 6, source: 'SIMULATED scan', buy: [{symbol: 'NIFTY', rank: 1}], sell: []}, calendar: {available: true, holidays: ['2026-10-20'], years: [2026], verified_on: '2026-10-02', sources: []},
@@ -247,6 +252,15 @@ const server = http.createServer((req, res) => {
       const box = await frame.evaluate(() => { const r = document.getElementById('desk-v2').getBoundingClientRect(); return {w: Math.round(r.width), h: Math.round(r.height), sw: document.documentElement.scrollWidth, ih: innerHeight, rows: document.querySelectorAll('.dv-row').length, framed: document.body.classList.contains('embedded-workspace')}; });
       measures['framed desk'] = box;
       assert.ok(box.framed && box.rows > 10 && box.h > 400 && box.h <= box.ih + 1 && box.sw <= 1201, `framed desk: ${JSON.stringify(box)}`);
+      // T-531 D5: in the frame the shell already shows phase/clock, Kite, SHADOW and the refresh time: the desk hides its copies
+      // (the Desk / Review, Live / TEST, refresh and ? controls stay). At the 1200 px test frame the remaining pills still take
+      // two rows; the duplicates are gone and the strip never takes three.
+      const fstrip = await frame.evaluate(() => { const kids = [...document.querySelector('.dv-strip').children].filter(n => n.offsetParent !== null);
+        return {rows: new Set(kids.map(n => Math.round(n.getBoundingClientRect().top + n.getBoundingClientRect().height / 2))).size,
+          dup: ['.dv-phase', '.dv-kite', '.dv-modepill', '.dv-refreshed', '.dv-tourslot'].filter(q => document.querySelector(`.dv-strip > ${q}`)?.offsetParent),
+          keep: ['.dv-viewseg', '.dv-help'].filter(q => document.querySelector(`.dv-strip ${q}`)?.offsetParent).length}; });
+      measures['framed strip'] = fstrip;
+      assert.ok(fstrip.rows <= 2 && !fstrip.dup.length && fstrip.keep === 2, `T-531 D5 framed strip: ${JSON.stringify(fstrip)}`);
       // 9 Oct 2026: the AI assistant in the framed case file: opening a row with an MIA idea asks once; the answer carries the AI chip
       // the frozen clock keeps the CRITICAL flash on forever; the assistant waits during it, so move past the flash first
       await page.clock.setFixedTime(new Date(T0 + 120000));
@@ -264,6 +278,8 @@ const server = http.createServer((req, res) => {
       const out = await frame.evaluate(() => { const o = document.querySelector('#desk-ai .dai-out'); const cs = getComputedStyle(o);
         return {h: o.getBoundingClientRect().height, lh: parseFloat(cs.lineHeight) || parseFloat(cs.fontSize) * 1.4, fixed: o.style.height === '' && cs.height.endsWith('px')}; });
       assert.ok(out.h >= 7.5 * out.lh && out.h <= 9 * out.lh && out.fixed, `AI answer box: ${JSON.stringify(out)}`);
+      // T-531: selecting rows never scrolls the desk box itself (only the page may, in this 640 px frame)
+      assert.equal(await frame.evaluate(() => document.getElementById('desk-v2').scrollTop), 0, 'framed: the desk box never scrolls');
       await page.screenshot({path: path.join(SHOTS, 'v2-framed-1366.png')});
       await fetchFixture('/__fixture/slowmon?on=0');
       await page.context().close();
@@ -306,7 +322,11 @@ const server = http.createServer((req, res) => {
           assert.ok(g.list.t <= 140 && g.list.t >= g.strip.b, `${tag}: ideas list starts just under the strip ${JSON.stringify(g.list)} strip ${JSON.stringify(g.strip)}`);
           assert.ok(g.list.b >= g.ih - 16 && g.list.b <= g.ih, `${tag}: ideas list runs to the bottom, page does not grow ${JSON.stringify(g.list)}`);
           assert.ok(g.watch.l >= g.list.r, `${tag}: watchlist right of the ideas list`);
-          if (vp.width >= 1600) assert.ok(g.innerScroll <= 1 && g.cardsVisible, `${tag}: every watch card fully visible, no inner scroll (${g.innerScroll})`);
+          // T-531: the two-column cards (details left, five levels right) are taller and wider than the T-520 cards, so all 7
+          // show without an inner scroll at 1920x1080; at 1673x908 (2 cards a row) two card rows show and the other two scroll
+          // inside the panel, which keeps Approve on screen; it never hides a card or scrolls the page
+          if (vp.width >= 1900) assert.ok(g.innerScroll <= 1 && g.cardsVisible, `${tag}: every watch card fully visible, no inner scroll (${g.innerScroll})`);
+          else if (vp.width >= 1600) assert.ok(g.innerScroll <= 260, `${tag}: at most two card rows scroll inside (${g.innerScroll})`);
           assert.ok(g.linesInRail, `${tag}: alert lines sit in the right rail`);
           assert.ok(g.rail.l >= g.watch.r && g.rail.l >= g.flow.r, `${tag}: alerts right of the watchlist and the case file steps ${JSON.stringify({rail: g.rail, flow: g.flow})}`);
           assert.ok(Math.abs(g.rail.l - g.side.l) <= 2 && g.rail.r - g.side.r >= 0 && g.rail.r - g.side.r <= 12, `${tag}: rail aligned over the case side column ${JSON.stringify({rail: g.rail, side: g.side})}`);
@@ -374,6 +394,131 @@ const server = http.createServer((req, res) => {
       await ctx.close();
       console.log('[ok] T-527 case file scroll kept');
     }
+    {   // T-531 (user 9 Oct: "cards should be aligned and must look good with all the required details on one side and targets on
+      // the other"; audit docs/reviews/2026-10/t529-live-ui-audit.md D2-D8, D10). 1366x768 and 1920x1080, 7 SIMULATED cards,
+      // NO saved panel preference (D4: expanded by default at 1366).
+      await fetchFixture('/__fixture/watchrows?n=7');
+      for (const vp of [{width: 1366, height: 768}, {width: 1920, height: 1080}]) {
+        const tag = `T-531 ${vp.width}x${vp.height}`;
+        const ctx = await frozenContext({viewport: vp, timezoneId: 'Asia/Kolkata'});
+        const page = await ctx.newPage();
+        page.on('pageerror', e => errors.push(`${tag}: ${e}`));
+        await page.addInitScript(() => {
+          try { localStorage.removeItem('mia-dw-collapsed'); } catch { /* preference only */ }
+          window.__cls3 = 0;
+          try { new PerformanceObserver(l => { for (const e of l.getEntries()) if (!e.hadRecentInput) window.__cls3 += e.value; }).observe({type: 'layout-shift'}); } catch { /* no API */ }
+        });
+        await page.goto(BASE + '?desk=v2', {waitUntil: 'domcontentloaded'});
+        await page.waitForSelector('#desk-v2 .dv-row');
+        await page.waitForFunction(() => document.querySelectorAll('#dv-watchpanel .dw-row').length === 7, null, {timeout: 20000})
+          .catch(async e => { throw new Error(`${tag}: D4 the watchlist is not expanded by default: ${e.message} · ${await page.evaluate(() => document.querySelector('#dv-watchpanel')?.className)}`); });
+        await sleep(800);
+        const m = await page.evaluate(() => {
+          const panel = document.querySelector('#dv-watchpanel');
+          const cards = [...panel.querySelectorAll('.dw-row')].map(n => {
+            const r = n.getBoundingClientRect(), left = n.querySelector('.dw-left'), right = n.querySelector('.dw-levels');
+            const lr = left && left.getBoundingClientRect(), rr = right && right.getBoundingClientRect();
+            const cut = [...n.querySelectorAll('.dw-pval, .dw-trigv, .dw-lvv, .dw-lvwhy, .dw-lvhead, .dw-lv i, .dw-trigrow i, .dw-stage, .dw-track')].filter(x => x.scrollWidth > x.clientWidth + 1 || x.getBoundingClientRect().right > r.right + 0.5).map(x => `${x.className}:${x.textContent}`);
+            const chk = n.querySelector('.dw-check'), trig = n.querySelector('.dw-trigrow');
+            return {key: n.dataset.key, top: Math.round(r.top), h: Math.round(r.height), slots: right ? [...right.querySelectorAll('.dw-lv')].map(x => x.dataset.v) : [],
+              rightOfLeft: Boolean(lr && rr && rr.left >= lr.right - 0.5 && Math.abs(rr.top - lr.top) <= 1), cut,
+              checkFits: chk ? chk.scrollHeight <= chk.clientHeight + 1 && chk.scrollWidth <= chk.clientWidth + 1 : false,
+              ellipsis: [chk, trig].map(x => x && getComputedStyle(x).textOverflow).filter(t => t === 'ellipsis').length,
+              rows: right ? [...right.children].map(x => Math.round(x.getBoundingClientRect().top - rr.top)) : [],
+              lrows: left ? [...left.querySelectorAll(':scope > .dw-rtop, .dw-val, .dw-trigrow, .dw-check')].map(x => Math.round(x.getBoundingClientRect().top - lr.top)) : []};
+          });
+          const chip = document.querySelector('.dw-chiptext'), ctxt = document.querySelector('.dv-ctxtext');
+          return {collapsed: panel.classList.contains('is-collapsed'), cards, ov: document.documentElement.scrollWidth - innerWidth,
+            docH: document.documentElement.scrollHeight, ih: innerHeight,
+            tall: [...document.querySelectorAll('body *')].filter(n => { const cs = getComputedStyle(n); return cs.position === 'absolute' && n.getBoundingClientRect().bottom > innerHeight + 1; }).slice(0, 8).map(n => `${n.tagName}.${String(n.className).slice(0, 30)}#${n.id}:${Math.round(n.getBoundingClientRect().bottom)}:${n.parentElement.className}`),
+            chipCut: chip.scrollWidth > chip.clientWidth + 1, ctxCut: ctxt.scrollWidth > ctxt.clientWidth + 1, ctx: ctxt.textContent, chip: chip.textContent,
+            caseH: Math.round(document.querySelector('.dv-case').getBoundingClientRect().height), caseBottom: Math.round(document.querySelector('.dv-case').getBoundingClientRect().bottom)};
+        });
+        console.log(`[${tag}] ${JSON.stringify({collapsed: m.collapsed, docH: m.docH, caseH: m.caseH, heights: [...new Set(m.cards.map(c => c.h))], rowsR: m.cards[0]?.rows, rowsL: m.cards[0]?.lrows})}`);
+        assert.equal(m.collapsed, false, `${tag}: D4 watchlist expanded by default`);
+        assert.ok(m.ov <= 1, `${tag}: no horizontal page scroll (${m.ov}px)`);
+        const byTop = new Map();
+        for (const c of m.cards) byTop.set(c.top, [...(byTop.get(c.top) || []), c.h]);
+        for (const [top, hs] of byTop) assert.ok(new Set(hs).size === 1, `${tag}: every card in the row at y=${top} has the same height ${hs}`);
+        assert.ok(new Set(m.cards.map(c => c.h)).size === 1, `${tag}: one card height ${m.cards.map(c => c.h)}`);
+        for (const c of m.cards) {
+          assert.deepEqual(c.slots, ['Stop', 'Target 1', 'Target 2', 'Target 3', 'Invalidation'], `${tag}: ${c.key} right column has every level slot`);
+          assert.ok(c.rightOfLeft, `${tag}: ${c.key} levels column sits to the right of the details`);
+          assert.deepEqual(c.cut, [], `${tag}: ${c.key} nothing clipped horizontally`);
+          assert.ok(c.checkFits, `${tag}: ${c.key} the Check line fits its two lines`);
+          assert.equal(c.ellipsis, 0, `${tag}: ${c.key} no ellipsis on the trigger / Check`);
+          assert.deepEqual(c.rows, [0, 18, 36, 54, 72, 90], `${tag}: ${c.key} levels on the 18 px rhythm`);
+          assert.deepEqual(c.lrows, [0, 18, 36, 54, 72], `${tag}: ${c.key} details on the same rhythm (left rows face the levels)`);
+        }
+        const txt = await page.locator('#dv-watchpanel .dw-row[data-key="wl:i-s1"] .dw-levels').textContent();
+        assert.match(txt, /Stop—set at entry.*Invalid\.▼ 25,120 pts/, `${tag}: an APPROACHING card says why its premium levels are not set yet ${txt}`);
+        assert.match(await page.locator('#dv-watchpanel .dw-row[data-key="plan:CE"] .dw-levels').textContent(), /T325,400 pts.*Invalid\.—not in plan/);
+        assert.ok(!m.chipCut && !m.ctxCut, `${tag}: D7 the context and bias chips are not cut ${JSON.stringify({ctx: m.ctx, chip: m.chip})}`);
+        assert.ok(m.docH <= m.ih + 1, `${tag}: D10 the page itself never scrolls (document ${m.docH} > ${m.ih}) ${JSON.stringify(m.tall)}`);
+        assert.ok(m.caseBottom <= m.ih + 1, `${tag}: D10 the case file ends inside the viewport (${m.caseBottom})`);
+        await page.screenshot({path: path.join(SHOTS, `t531-desk-${vp.width}.png`)});
+        await page.locator('#dv-watchpanel .dw-row').first().screenshot({path: path.join(SHOTS, `t531-card-${vp.width}.png`)});
+        // CLS 0 across polls (distances, ages and the server order change on every poll)
+        await page.mouse.move(vp.width - 5, vp.height - 5);
+        await page.evaluate(() => { window.__cls3 = 0; });
+        for (let i = 0; i < 10; i += 1) { await page.evaluate(() => { window.MIA_DESK_POLL.refreshNow('/api/orchestrator/monitor?mode=live'); window.MIA_DESK_POLL.refreshNow('/api/orchestrator/desk/watch'); }); await sleep(60); }
+        await sleep(300);
+        const cls3 = await page.evaluate(() => window.__cls3);
+        assert.ok(cls3 < 0.001, `${tag}: CLS ${cls3} across polls`);
+        measures[`${tag} CLS`] = cls3;
+        if (vp.width === 1366) {   // T-541 (user 9 Oct: "close trades should be collapsable"): one fold row, toggled by click / Enter / Space, remembered
+          const grp = page.locator('.dv-lane[data-lane="mine"] .dv-closedgrp');
+          const state = () => page.evaluate(() => { const g = document.querySelector('.dv-lane[data-lane="mine"] .dv-closedgrp');
+            return {exp: g.getAttribute('aria-expanded'), name: g.querySelector('.dv-rname').textContent, closed: document.querySelectorAll('.dv-lane[data-lane="mine"] .dv-row[data-key^="closed:"]').length,
+              done: document.querySelectorAll('.dv-lane[data-lane="done"] .dv-row[data-key^="closed:"]').length}; });
+          const s0 = await state();
+          assert.deepEqual(s0, {exp: 'false', name: 'Closed today (1) · net −₹1,200', closed: 0, done: 0}, `T-541: folded by default while trades are open ${JSON.stringify(s0)}`);
+          await grp.click();
+          await page.waitForFunction(() => document.querySelector('.dv-closedgrp')?.getAttribute('aria-expanded') === 'true');
+          assert.equal((await state()).closed, 1, 'T-541: a click shows the closed trade');
+          assert.equal(await page.evaluate(() => window.MIA_DESK_V2.state.selected?.startsWith('grp:')), false, 'T-541: the fold row opens no case file');
+          await page.mouse.move(vp.width - 5, vp.height - 5);   // off the list: a pointer over it freezes new rows (hover freeze)
+          await page.reload({waitUntil: 'domcontentloaded'});
+          await page.waitForSelector('.dv-lane[data-lane="mine"] .dv-closedgrp', {timeout: 30000}).catch(async e => { throw new Error(`${e.message} errors=${JSON.stringify(errors)} mine=${await page.evaluate(() => [Boolean(document.getElementById('desk-v2')), document.querySelector('.dv-lane[data-lane="mine"]')?.textContent?.slice(0, 300), location.href, document.querySelectorAll('.dv-row').length])}`); });
+          assert.deepEqual([(await state()).exp, (await state()).closed], ['true', 1], 'T-541: the expanded state survives a reload');
+          await grp.focus(); await page.keyboard.press('Enter');
+          await page.waitForFunction(() => document.querySelector('.dv-closedgrp')?.getAttribute('aria-expanded') === 'false');
+          await grp.focus(); await page.keyboard.press(' ');
+          await page.waitForFunction(() => document.querySelector('.dv-closedgrp')?.getAttribute('aria-expanded') === 'true');
+          await grp.click();
+          await page.waitForFunction(() => document.querySelector('.dv-closedgrp')?.getAttribute('aria-expanded') === 'false');
+          await page.mouse.move(vp.width - 5, vp.height - 5);
+          await page.reload({waitUntil: 'domcontentloaded'});
+          await page.waitForSelector('.dv-lane[data-lane="mine"] .dv-closedgrp');
+          assert.equal((await state()).exp, 'false', 'T-541: folded again after a reload');
+          await grp.scrollIntoViewIfNeeded();
+          await page.locator('.dv-listcol').screenshot({path: path.join(SHOTS, 't541-closed-folded-1366.png')});
+          await grp.click();
+          await page.waitForFunction(() => document.querySelector('.dv-closedgrp')?.getAttribute('aria-expanded') === 'true');
+          await page.locator('.dv-lane[data-lane="mine"] .dv-row[data-key^="closed:"]').scrollIntoViewIfNeeded();
+          await page.locator('.dv-listcol').screenshot({path: path.join(SHOTS, 't541-closed-expanded-1366.png')});
+          await grp.click();
+          await page.waitForFunction(() => document.querySelector('.dv-closedgrp')?.getAttribute('aria-expanded') === 'false');
+          assert.deepEqual(await page.evaluate(() => [document.getElementById('desk-v2').scrollTop, document.scrollingElement.scrollTop]), [0, 0], 'T-531 D10: rows scrolled into view never scroll the desk or the page');
+        }
+        if (vp.width === 1920) {   // D8: a long "budget used UNAVAILABLE: no stop set on <position>" pill keeps the strip on one row
+          await fetchFixture('/__fixture/riskday?mode=unavailable');
+          await page.evaluate(() => window.MIA_DESK_POLL.refreshNow('/api/orchestrator/risk-day'));
+          await page.waitForFunction(() => /budget used UNAVAILABLE/.test(document.querySelector('.dv-strip').textContent));
+          const strip = await stripFits(page);
+          const budget = await page.evaluate(() => { const n = document.querySelector('.dv-strip .dv-budget'); return {title: n.title, text: n.textContent}; });
+          measures[`${tag} strip, budget UNAVAILABLE`] = strip;
+          assert.equal(strip.rows, 1, `${tag}: D8 strip stays one row with the long budget pill ${JSON.stringify(strip)}`);
+          assert.ok(strip.clipped.every(t => /budget used UNAVAILABLE/.test(t)), `${tag}: only the capped budget pill may shorten ${JSON.stringify(strip.clipped)}`);
+          assert.ok(budget.title.startsWith(budget.text), `${tag}: the capped pill's full text is in its title ${JSON.stringify(budget)}`);
+          await page.screenshot({path: path.join(SHOTS, 't531-strip-1920-budget-unavailable.png'), clip: {x: 0, y: 0, width: 1920, height: 60}});
+          await fetchFixture('/__fixture/riskday?mode=ok');
+        }
+        await ctx.close();
+      }
+      await fetchFixture('/__fixture/watchrows?n=0');
+      console.log('[ok] T-531 two-column watch cards, D3-D8, D10');
+    }
     {   // T-525 (user 9 Oct 10:30 / 11:00): a card opens its case file AND a modal with both charts; stable order; Current / Stop / T1; Track
       await fetchFixture('/__fixture/watchrows?n=7');
       const vp = {width: 1673, height: 908};
@@ -391,15 +536,18 @@ const server = http.createServer((req, res) => {
         await sleep(150);
         assert.equal(await order(), first, `T-525: card order stable across polls (poll ${i + 1})`);
       }
-      const vals = await page.evaluate(() => Object.fromEntries([...document.querySelectorAll('#dv-watchpanel .dw-row')].map(n => [n.dataset.key, ['Underlying', 'Premium', 'Stop', 'Target 1'].map(k => n.querySelector(`.dw-val[data-v="${k}"]`)?.textContent ?? null)])));
+      // T-531: Stop / T1 now sit in the card's right column (.dw-levels), its unit in the column head
+      const vals = await page.evaluate(() => Object.fromEntries([...document.querySelectorAll('#dv-watchpanel .dw-row')].map(n => [n.dataset.key, [...['Underlying', 'Premium'].map(k => n.querySelector(`.dw-val[data-v="${k}"]`)?.textContent ?? null),
+        ...['Stop', 'Target 1'].map(k => n.querySelector(`.dw-levels .dw-lv[data-v="${k}"]`)?.textContent ?? null), n.querySelector('.dw-lvhead')?.textContent ?? null]])));
       const all = Object.values(vals);
-      assert.ok(all.every(v => /^NIFTY \(index\)/.test(v[0]) && /^SL (prem|index)/.test(v[2]) && /^T1 (prem|index)/.test(v[3])), `T-525: every card shows the labelled underlying, SL and T1 ${JSON.stringify(vals)}`);
+      assert.ok(all.every(v => /^NIFTY \(index\)/.test(v[0]) && /^Stop/.test(v[2]) && /^T1/.test(v[3]) && /^Levels · (premium ₹|index pts)$/.test(v[4])), `T-525: every card shows the labelled underlying, Stop and T1 with the unit ${JSON.stringify(vals)}`);
       assert.equal(vals['wl:i-s1'][1], 'SIMULATED NIFTY OCT 25100 CE premium ₹53.10 · 4 s', 'T-525: the contract premium is its own labelled price');
       assert.match(vals['wl:i-s1'][0], /^NIFTY \(index\) 25,150\.5 pts/, 'T-525: the underlying is labelled (index)');
       assert.equal(vals['wl:i-s2'][1], 'SIMULATED NIFTY OCT 25200 CE premium: no live quote yet', 'T-525: no premium quote: says so, never the underlying');
       assert.match(vals['wl:i-s2'][0], /no live price/);
       assert.equal(vals['plan:CE'][1], null, 'T-525: no contract, no premium line');
-      assert.equal(vals['plan:CE'][3], 'T1 index25,270 pts', 'T-525: the index plan target is in points');
+      assert.equal(vals['plan:CE'][3], 'T125,270 pts', 'T-525: the index plan target is in points');
+      assert.equal(vals['plan:CE'][4], 'Levels · index pts', 'T-531: the plan card names index points in the column head');
       assert.ok(all.every(v => !v[1] || !/25,1\d\d\.\d/.test(v[1])), 'T-525: a premium line never carries the index value');
       await page.screenshot({path: path.join(SHOTS, 'desk-cards-1673.png')});
       const card = key => page.locator(`#dv-watchpanel .dw-row[data-key="${key}"] .dw-hit`);
@@ -516,7 +664,8 @@ const server = http.createServer((req, res) => {
       await page.waitForFunction(() => /calls side since 10:05/.test(document.querySelector('.dw-chiptext')?.textContent || ''));
       const dw0 = await page.evaluate(() => ({row: Math.round(document.querySelector('.dv-hdrrow').getBoundingClientRect().height),
         chip: document.querySelector('.dw-chip').textContent, panel: document.querySelector('#dv-watchpanel').hidden ? null : Math.round(document.querySelector('#dv-watchpanel').getBoundingClientRect().height)}));
-      assert.ok(dw0.row <= 26, `${tag}: header row stays one line ${JSON.stringify(dw0)}`);
+      // T-531 D7: on the desk the header row is two fixed 26 px lines (context; bias chip + sound), one line on the phone
+      assert.ok(dw0.row <= (!phone ? 56 : 26), `${tag}: header row height fixed ${JSON.stringify(dw0)}`);
       assert.match(dw0.chip, /Checks: 2\/2 pass · Market Insight: 1 disagrees/);
       if (phone || vp.width <= 1180) assert.ok([30, 148, 190].includes(dw0.panel), `${tag}: fixed watchlist height (collapsed on short screens) ${JSON.stringify(dw0)}`);
       else assert.ok(dw0.panel === 30 || await page.evaluate(() => { const r = document.querySelector('#dv-watchpanel .dw-rows'); return r.scrollHeight <= r.clientHeight + 1; }), `${tag}: T-520 card grid, no inner scroll ${JSON.stringify(dw0)}`);
@@ -526,7 +675,7 @@ const server = http.createServer((req, res) => {
       await page.locator('.dw-chip').click();
       assert.equal(await page.locator('.dw-pop').isHidden(), true);
       if (dw0.panel === 30) await page.locator('.dw-collapse').click();   // open it once (a user action), then check the line
-      assert.match(await page.locator('#dv-watchpanel').textContent(), /Check: price is 2\.50%/);
+      assert.match(await page.locator('#dv-watchpanel').textContent(), /Check: 2\.50% \(₹3\.00\) to the trigger/);   // T-531: the card's short Check line
       if (dw0.panel === 30) await page.locator('.dw-collapse').click();
       // no chart instance and no candle request before the chart is opened (user 7 Oct)
       assert.deepEqual(requests.filter(r => /^\/api\/.*chart/.test(r) && !/catalogue/.test(r)), [], 'no candle request before the chart is opened');
@@ -536,7 +685,12 @@ const server = http.createServer((req, res) => {
       assert.ok(overflow <= 1, `${tag}: horizontal overflow ${overflow}px`);
       if (!phone) {
         const heights = await page.locator('.dv-lane[data-lane="mine"] .dv-row').evaluateAll(ns => ns.map(n => Math.round(n.getBoundingClientRect().height)));
-        assert.ok(heights.every(h => h === 52), `${tag}: fixed 52 px rows ${heights}`);
+        assert.ok(heights.every(h => h === 64), `${tag}: fixed 64 px rows (T-531: name, sub, levels) ${heights}`);
+        // T-531 D6: every "My trades" row shows avg / SL / T1 in full (not cut)
+        const lv = await page.locator('.dv-lane[data-lane="mine"] .dv-row:not(.dv-closedgrp) .dv-rlvl').evaluateAll(ns => ns.map(n => [n.textContent, n.scrollWidth <= n.clientWidth + 1]));
+        assert.ok(lv.length && lv.every(([t, fits]) => /^avg \d+\.\d\d · SL \d+\.\d\d · T1 \d+\.\d\d$/.test(t) && fits), `${tag}: T-531 D6 levels line ${JSON.stringify(lv.slice(0, 3))}`);
+        const idl = await page.locator('.dv-lane[data-lane="approve"] .dv-row .dv-rlvl').evaluateAll(ns => ns.map(n => [n.textContent, n.scrollWidth <= n.clientWidth + 1]));
+        assert.ok(idl.length && idl.every(([t, fits]) => /^E \d/.test(t) && /SL \d/.test(t) && /T1 \d/.test(t) && fits), `${tag}: T-531 D6 idea levels line ${JSON.stringify(idl.slice(0, 3))}`);
         // critical banner, selected on load; Show needs a click
         assert.match(await page.locator('.dv-banner.is-crit').first().textContent(), /CRITICAL.*stop hit/i);
         assert.equal(await page.evaluate(() => window.MIA_DESK_V2.state.selected), 'pos:p3', 'first unacknowledged CRITICAL row is selected on load');
