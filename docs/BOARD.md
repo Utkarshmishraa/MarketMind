@@ -24,16 +24,16 @@ history. MIA's **Development** page reads this file.
 **Board cleanup 9 Oct 2026:** DONE (user-accepted 8 Oct) and SUPERSEDED rows moved verbatim to `docs/board-archive/2026-10.md` under "9 Oct 2026 cleanup"; statuses re-checked against git; built rows marked IN REVIEW with their commits; Codex tickets T-425..T-430 added.
 
 <!-- status:start -->
-**Status at a glance** — generated 09 Oct 2026 17:35 IST (after `78bd319`) by `python scripts/board_summary.py`; do not edit by hand.
+**Status at a glance** — generated 09 Oct 2026 17:36 IST (after `31b69fd`) by `python scripts/board_summary.py`; do not edit by hand.
 
 | Owner | IN PROGRESS | IN REVIEW | BLOCKED | TODO | DONE |
 |---|---|---|---|---|---|
-| Claude | 1 | 17 | 3 | 48 | 64 |
+| Claude | 2 | 17 | 3 | 48 | 64 |
 | Codex |  | 27 |  | 26 | 13 |
 | User |  | 1 |  | 2 |  |
-| **All (202)** | **1** | **45** | **3** | **76** | **77** |
+| **All (203)** | **2** | **45** | **3** | **76** | **77** |
 
-**In Progress:** T-511 (Claude)
+**In Progress:** T-511 (Claude), T-603 (Claude)
 
 **In Review:** T-429 (Codex), T-485 (Codex), T-504 (Codex), T-507 (User), T-508 (Claude), T-516 (Codex), T-517 (Codex), T-520 (Claude), T-521 (Claude), T-526 (Claude), T-533 (Codex), T-547 (Claude), T-548 (Claude), T-551 (Claude), T-552 (Claude), T-556 (Codex), T-558 (Claude), T-559 (Codex), T-560 (Claude), T-562 (Codex), T-563 (Claude), T-564 (Claude), T-565 (Claude), T-566 (Claude), T-569 (Codex), T-571 (Codex), T-572 (Codex), T-573 (Codex), T-574 (Codex), T-575 (Codex), T-576 (Codex), T-577 (Codex), T-578 (Codex), T-579 (Codex), T-580 (Codex), T-581 (Codex), T-582 (Codex), T-583 (Codex), T-584 (Codex), T-591 (Claude), T-593 (Codex), T-594 (Codex), T-595 (Codex), T-597 (Claude), T-600 (Claude)
 
@@ -254,6 +254,7 @@ Test command shorthands (copy exactly): **PYT** `wsl.exe -d Ubuntu-22.04 -- bash
 | T-600 | Development board cut at the bottom with a shared scroll bar (user 9 Oct ~18:10): all 7 columns (~38,700 px) sat in one 484 px scroll box; on screens >= 1200 px each column now scrolls on its own inside the full-height board with a sticky heading (DevelopmentBoard.module.css) | Claude | Claude review | IN REVIEW (9 Oct: previewed on the live page at 1673x908, every column 330-810 px with its own scroll, page height = viewport; vitest t600) | On the live machine each column scrolls independently and nothing is cut |
 | T-601 | Backtest engine bug (found by T-597): replay_lab/backtest/engine.py gives every weekly in a month the same modelled contract name (modelled_contracts) and looks contracts up by name, so ideas on a later weekly are scored on the nearer one; the stored modelled index backtest and the audit's DTE split are affected | Claude | Claude quant review | TODO (HIGH: re-run the index backtest after the fix) | Test: two weeklies in one month get distinct modelled names and are priced on their own expiry; index backtest re-run |
 | T-602 | /monitor still 0.53 MB vs the 0.4 MB target after T-566: the desk loads per-card evidence (gate checks with reasons, sizing, time facts, message) on demand from GET /api/orchestrator/inbox/{event_id} when a card is opened, the list keeps a summary | Claude | Claude review | TODO (MED, after T-566 is live) | /monitor body < 0.4 MB on the 9 Oct data; case file shows the same evidence after the detail call |
+| T-603 | Desk split into Options and Equity tabs (user decided 9 Oct ~18:40: 'options buying ideas and equity buying ideas are getting mixed up'): desk header tabs 'Options' (default: index + stock options) and 'Equity' (cash stock ideas), each with its own To-approve / Watching lanes, watchlist cards and case file in the T-546 3-column layout; count badge per tab (new/pending) so nothing is missed; alerts and My trades visible on both (My trades filtered to the tab's instrument with an 'all' toggle); tab remembered per browser; units stay honest (premium vs price); the existing F&O/Stocks chips are replaced by the tabs | Claude | Claude UX review agent | IN PROGRESS (9 Oct ~18:40) | e2e at 1366/1673: Options tab lists only option ideas, Equity only cash ideas, badges count each tab, switching keeps scroll/selection per tab, alerts on both; node + desk tests green |
 
 ## User decisions pending (D-01..D-29; question, options, recommendation and consequence of not deciding are in docs/reviews/PRODUCT-REVIEW-2026-10.md section 6)
 
