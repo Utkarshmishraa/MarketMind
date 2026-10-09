@@ -49,9 +49,18 @@ from orchestrator.ideas.lifecycle import Idea, step_option
 from orchestrator.ideas.options import Contract, bs_price, implied_vol
 from orchestrator.ideas.series import IST, Bar
 
-SESSION_OPEN, SESSION_CLOSE = time(9, 15), time(15, 30)
 SESSION_EXIT = time(15, 15)          # config/early_exit.yaml last_exit_ist (repo value)
-SESSION_MINUTES = 375                # 09:15-15:30
+
+
+@functools.lru_cache(maxsize=None)
+def fo_session(day: date) -> tuple[time, time, int]:
+    """(open, close, minutes) of the F&O session on ``day`` from config/session_schedule.yaml (T-360: no hard-coded close)."""
+    import market_schedule
+    sched = market_schedule.load()
+    o, c = sched.open_time(day, "FO"), sched.close_time(day, "FO")
+    if o is None or c is None:
+        raise market_schedule.ScheduleError(f"no F&O session window for {day}")
+    return o, c, int((datetime.combine(day, c) - datetime.combine(day, o)).total_seconds() // 60)
 VARSITY_RRR = 1.3                    # https://zerodha.com/varsity/chapter/dow-theory-part-2/ (RRR >= 1.3, checklist)
 DECAY_SHARE = 0.5                    # to calibrate: targets priced at activation + this share of the time left to exit
 CUTOFF_RISK = "14:45"                # config/risk.yaml last_new_entry_time_ist (repo value)
@@ -295,7 +304,8 @@ def variant_levels(c: Candidate, spec: dict, params: dict) -> tuple[float, list[
     if pricing == "idea":            # the engine's IDEA-time ladder (sqrt scaling is defined at activation only)
         stop, targets = c.stop, list(c.targets)
     else:
-        scale = math.sqrt(minutes_left(c.activated_at, SESSION_CLOSE) / SESSION_MINUTES) if spec.get("sqrt") else 1.0
+        _o, _close, _mins = fo_session(c.activated_at.date())
+        scale = math.sqrt(minutes_left(c.activated_at, _close) / _mins) if spec.get("sqrt") else 1.0
         decay = DECAY_SHARE * minutes_left(c.activated_at, SESSION_EXIT) if pricing == "activation_decay" else 0.0
         got = levels_at(c.entry, c.spot_activation, c.contract, c.activated_at, c.atr, params, min(scale, 1.0), decay)
         if got is None:
@@ -410,7 +420,8 @@ def underlying_levels(c: Candidate, spec: dict, params: dict) -> tuple[float, fl
         base, scale, stop = c.u_invalidation + sign * params["stop_atr"] * atr, 1.0, c.u_invalidation
     else:
         base = entry
-        scale = min(math.sqrt(minutes_left(c.activated_at, SESSION_CLOSE) / SESSION_MINUTES), 1.0) if spec.get("sqrt") else 1.0
+        _o, _close, _mins = fo_session(c.activated_at.date())
+        scale = min(math.sqrt(minutes_left(c.activated_at, _close) / _mins), 1.0) if spec.get("sqrt") else 1.0
         stop = entry - sign * params["stop_atr"] * atr
     targets = [base + sign * m * scale * atr for m in params["target_atr"]]
     if sign < 0:                     # mirror: x' = 2E - x
