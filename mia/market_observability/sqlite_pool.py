@@ -1,0 +1,224 @@
+"""T-565: one long-lived SQLite connection per database per thread (shared by Repository.connect helpers).
+
+Why: every helper call used to open and close its own connection. When the last connection to a WAL database
+closes, SQLite checkpoints the WAL into the main file and deletes it (https://sqlite.org/wal.html), so each short
+call paid WAL creation + checkpoint + delete, and each commit paid a full fsync under synchronous=FULL.
+
+What this does:
+- Each thread keeps one open connection per database file (thread-local; a connection is only ever used by the
+  thread that opened it). The WAL then lives as long as the process, and per-call setup cost goes away.
+- PRAGMA journal_mode=WAL, synchronous=NORMAL (user decision 9 Oct 2026; in WAL mode NORMAL cannot corrupt the
+  database on power loss, the last committed transactions may roll back: https://sqlite.org/pragma.html#pragma_synchronous),
+  journal_size_limit and the caller's foreign_keys choice are set ONCE when the connection opens.
+- busy_timeout is applied on every checkout (callers pass different values: READ_BUSY_MS vs the 30 s writer default).
+- Every checkout ends its transaction: commit on success, rollback on any exception (BaseException included, so a
+  cancelled task never leaves a lock held on a pooled connection).
+- A nested checkout of the same database in the same thread gets a fresh short-lived connection (the old
+  behaviour), so an inner block can never commit or roll back the outer block's transaction.
+- A file that was deleted or replaced (different inode) is reopened; a connection that errored is discarded.
+- Each thread keeps at most MAX_PER_THREAD databases open (LRU), so test runs with many temp DBs do not leak fds.
+- close_all() closes every pooled connection; it runs at interpreter exit (atexit) and is safe to call any time.
+"""
+from __future__ import annotations
+
+import atexit
+import os
+import sqlite3
+import threading
+import weakref
+from collections import OrderedDict
+from collections.abc import Iterator
+from contextlib import contextmanager
+from pathlib import Path
+
+MAX_PER_THREAD = 8
+JOURNAL_SIZE_LIMIT = 64 * 1024 * 1024   # truncate the WAL back to <= 64 MiB after a checkpoint (it is not deleted now)
+
+
+class _Entry:
+    __slots__ = ("conn", "ident", "pid", "busy_ms", "foreign_keys", "depth")
+
+    def __init__(self, conn: sqlite3.Connection, ident: tuple[int, int] | None, busy_ms: int, foreign_keys: bool) -> None:
+        self.conn, self.ident, self.pid, self.busy_ms = conn, ident, os.getpid(), busy_ms
+        self.foreign_keys, self.depth = foreign_keys, 0
+
+
+class _Holder:
+    """Per-thread pool, held only by the thread-local (the registry is weak): when a thread ends, its holder and its
+    connections are freed (sqlite3 closes a connection on deallocation)."""
+
+    def __init__(self) -> None:
+        self.lock = threading.Lock()
+        self.entries: "OrderedDict[str, _Entry]" = OrderedDict()
+
+
+_local = threading.local()
+_registry: "weakref.WeakSet[_Holder]" = weakref.WeakSet()
+_registry_lock = threading.Lock()
+
+
+def _holder() -> _Holder:
+    holder = getattr(_local, "holder", None)
+    if holder is None:
+        holder = _local.holder = _Holder()
+        with _registry_lock:
+            _registry.add(holder)
+    return holder
+
+
+def _ident(path: str) -> tuple[int, int] | None:
+    try:
+        st = os.stat(path)
+    except OSError:
+        return None
+    return (st.st_dev, st.st_ino)
+
+
+def _close(conn: sqlite3.Connection) -> None:
+    try:
+        conn.close()
+    except Exception:
+        pass
+
+
+def _open(path: str, busy_ms: int, foreign_keys: bool) -> sqlite3.Connection:
+    # check_same_thread=False only so close_all() (atexit) can close it from the main thread; the pool itself never
+    # hands a connection to any thread other than the one that opened it.
+    conn = sqlite3.connect(path, timeout=min(10, busy_ms / 1000), check_same_thread=False)
+    try:
+        conn.execute(f"PRAGMA busy_timeout = {int(busy_ms)}")
+        conn.execute("PRAGMA journal_mode = WAL")
+        conn.execute("PRAGMA synchronous = NORMAL")
+        conn.execute(f"PRAGMA foreign_keys = {'ON' if foreign_keys else 'OFF'}")
+        conn.execute(f"PRAGMA journal_size_limit = {JOURNAL_SIZE_LIMIT}")
+    except Exception:
+        _close(conn)
+        raise
+    return conn
+
+
+def _finish(conn: sqlite3.Connection, ok: bool) -> None:
+    if ok:
+        conn.commit()
+    elif conn.in_transaction:
+        conn.rollback()
+
+
+@contextmanager
+def pooled_connection(database_path: "str | Path", busy_ms: int = 30000,
+                      foreign_keys: bool = True) -> Iterator[sqlite3.Connection]:
+    """Yield this thread's connection to `database_path` (sqlite3.Row rows); commit on success, roll back on error."""
+    path = os.path.abspath(os.fspath(database_path))
+    Path(path).parent.mkdir(parents=True, exist_ok=True)
+    holder = _holder()
+    with holder.lock:
+        entry = holder.entries.get(path)
+        if entry is not None and (entry.pid != os.getpid() or entry.ident != _ident(path)):
+            holder.entries.pop(path, None)      # forked child, or the file was deleted / replaced underneath us
+            if entry.pid == os.getpid():
+                _close(entry.conn)
+            entry = None
+        nested = entry is not None and entry.depth > 0
+    if nested:
+        # inner block on the same thread: a separate short-lived connection, exactly as before T-565
+        conn = _open(path, busy_ms, foreign_keys)
+        conn.row_factory = sqlite3.Row
+        try:
+            ok = False
+            yield conn
+            ok = True
+        finally:
+            try:
+                _finish(conn, ok)
+            finally:
+                _close(conn)
+        return
+
+    if entry is None:
+        conn = _open(path, busy_ms, foreign_keys)
+        entry = _Entry(conn, _ident(path), busy_ms, foreign_keys)
+        with holder.lock:
+            holder.entries[path] = entry
+            while len(holder.entries) > MAX_PER_THREAD:
+                _, old = holder.entries.popitem(last=False)
+                if old.depth == 0:
+                    _close(old.conn)
+    with holder.lock:
+        holder.entries.move_to_end(path)
+    conn = entry.conn
+    discard = False
+    try:
+        if entry.busy_ms != busy_ms:
+            conn.execute(f"PRAGMA busy_timeout = {int(busy_ms)}")
+            entry.busy_ms = busy_ms
+        if entry.foreign_keys != foreign_keys:   # no transaction is open here, so the pragma takes effect
+            conn.execute(f"PRAGMA foreign_keys = {'ON' if foreign_keys else 'OFF'}")
+            entry.foreign_keys = foreign_keys
+        conn.row_factory = sqlite3.Row
+    except sqlite3.ProgrammingError:
+        # closed underneath us (close_all from another thread, or a caller called close()): reopen once
+        with holder.lock:
+            holder.entries.pop(path, None)
+        with pooled_connection(path, busy_ms, foreign_keys) as fresh:
+            yield fresh
+        return
+    entry.depth += 1
+    ok = False
+    try:
+        yield conn
+        ok = True
+    except BaseException:
+        discard = True
+        raise
+    finally:
+        entry.depth -= 1
+        try:
+            _finish(conn, ok)
+        except BaseException:
+            discard = True
+            if ok:
+                raise
+        finally:
+            if discard:
+                with holder.lock:
+                    if holder.entries.get(path) is entry:
+                        holder.entries.pop(path, None)
+                _close(conn)
+
+
+def close_thread() -> None:
+    """Close the calling thread's pooled connections."""
+    holder = getattr(_local, "holder", None)
+    if holder is None:
+        return
+    with holder.lock:
+        entries = list(holder.entries.values())
+        holder.entries.clear()
+    for entry in entries:
+        _close(entry.conn)
+
+
+def close_all() -> int:
+    """Close every pooled connection in every thread (shutdown). Returns how many were closed."""
+    with _registry_lock:
+        holders = list(_registry)
+    closed = 0
+    for holder in holders:
+        with holder.lock:
+            entries = list(holder.entries.values())
+            holder.entries.clear()
+        for entry in entries:
+            if entry.pid == os.getpid():
+                _close(entry.conn)
+                closed += 1
+    return closed
+
+
+def open_count() -> int:
+    """Pooled connections currently open in this process (all threads)."""
+    with _registry_lock:
+        holders = list(_registry)
+    return sum(len(h.entries) for h in holders if any(e.pid == os.getpid() for e in h.entries.values()))
+
+
+atexit.register(close_all)

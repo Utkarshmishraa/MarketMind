@@ -8,6 +8,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
 
+from market_observability.sqlite_pool import pooled_connection
 from orchestrator.contracts import CanonicalMarketSnapshot, DataStatus, Source
 
 
@@ -30,20 +31,10 @@ class Repository:
     @contextmanager
     def connect(self, busy_ms: int = 30000) -> Iterator[sqlite3.Connection]:
         # T-374 (M-003): read paths on a request/loop thread pass a short busy_ms (BUSY = retry on the next tick).
-        self.database_path.parent.mkdir(parents=True, exist_ok=True)
-        connection = sqlite3.connect(self.database_path, timeout=min(10, busy_ms / 1000))
-        connection.execute(f"PRAGMA busy_timeout = {int(busy_ms)}")
-        connection.row_factory = sqlite3.Row
-        connection.execute("PRAGMA foreign_keys = ON")
-        connection.execute("PRAGMA journal_mode = WAL")
-        try:
+        # T-565: one long-lived connection per database per thread (WAL kept alive, synchronous=NORMAL); commit on
+        # success, rollback on error, exactly as before. See market_observability/sqlite_pool.py.
+        with pooled_connection(self.database_path, busy_ms=busy_ms, foreign_keys=True) as connection:
             yield connection
-            connection.commit()
-        except Exception:
-            connection.rollback()
-            raise
-        finally:
-            connection.close()
 
     def initialize(self) -> None:
         with self.connect() as connection:

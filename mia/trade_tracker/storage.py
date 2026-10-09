@@ -8,6 +8,8 @@ from datetime import date, datetime, timezone
 from pathlib import Path
 from typing import Any
 
+from market_observability.sqlite_pool import pooled_connection
+
 
 def _utc_iso(dt: datetime | None = None) -> str:
     t = dt or datetime.now(timezone.utc)
@@ -29,19 +31,10 @@ class TradeRepository:
 
     @contextmanager
     def connect(self) -> Iterator[sqlite3.Connection]:
-        self.database_path.parent.mkdir(parents=True, exist_ok=True)
-        conn = sqlite3.connect(self.database_path, timeout=10)
-        conn.execute("PRAGMA busy_timeout = 30000")
-        conn.row_factory = sqlite3.Row
-        conn.execute("PRAGMA journal_mode = WAL")
-        try:
+        # T-565: one long-lived connection per database per thread (WAL kept alive, synchronous=NORMAL); commit on
+        # success, rollback on error, as before. foreign_keys stays OFF here as it always was for the tracker.
+        with pooled_connection(self.database_path, busy_ms=30000, foreign_keys=False) as conn:
             yield conn
-            conn.commit()
-        except Exception:
-            conn.rollback()
-            raise
-        finally:
-            conn.close()
 
     def initialize(self) -> None:
         with self.connect() as conn:

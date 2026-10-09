@@ -92,6 +92,29 @@ afterwards** — the previous version is redeployed and checked again; the FAIL 
 
 Do not update during market hours unless something is already broken.
 
+### Restore a SQLite backup (T-565)
+
+Before T-565 (pooled connections + `synchronous=NORMAL`) every live database was copied with the SQLite online
+backup API while the services ran: `/var/lib/marketmind/db-backups/2026-10-09-t565/`. File names are the source path
+with `/` replaced by `__` (e.g. `opt__marketmind__mia__orchestrator__data__orchestrator.sqlite3`). `MANIFEST.json`
+lists source, size, sha256, `quick_check` and row counts per table; `pairs.json` maps each copy to its source.
+Restoring throws away everything written after the backup, so do it only outside 08:15-15:45 and only when needed.
+
+1. Stop the services that write the file (orchestrator.sqlite3: `mia-orchestrator`; tracker.sqlite3: `mia-tracker`;
+   snapshots.db: `mia-insight-data`; news.db: `mia-athena`):
+   `wsl -u root -- systemctl stop mia-orchestrator`
+2. Check the copy: `wsl -u root -- sha256sum /var/lib/marketmind/db-backups/2026-10-09-t565/<copy>` must match the
+   manifest.
+3. Keep the current file, then put the copy in place with its owner and mode (the `-wal`/`-shm` files belong to the
+   old file and must go with it):
+   ```
+   wsl -u root -- bash -c 'D=/opt/marketmind/mia/orchestrator/data; B=/var/lib/marketmind/db-backups/2026-10-09-t565
+     mkdir -p $D/replaced && mv $D/orchestrator.sqlite3* $D/replaced/
+     cp -p $B/opt__marketmind__mia__orchestrator__data__orchestrator.sqlite3 $D/orchestrator.sqlite3'
+   ```
+4. `wsl -u root -- systemctl start mia-orchestrator`, then `wsl -- marketmind health`.
+5. Delete `$D/replaced/` only once the restored service has run a full session without problems.
+
 ## 5. Safety rules (never change these yourself)
 
 - Mode stays **SHADOW** (`/api/orchestrator/status`); Telegram forwarding stays **OFF** (`/api/orchestrator/inbox`).
