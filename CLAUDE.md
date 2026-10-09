@@ -57,6 +57,14 @@ or command first becomes a ticket in `docs/BOARD.md` (what, files, acceptance, t
 specialist agent, and is then worked from the board by priority. The ticket row is updated at every step (IN PROGRESS
 when started, IN REVIEW with the commit SHA when built). Anything noticed along the way becomes a new ticket, not
 extra code: stay on the board, no unrequested development.
+**UI testing and root-cause closure (user, 9 Oct 2026, mandatory for Claude and Codex):** every UI change ships with a
+Playwright end-to-end test on mocked data with a fixed clock (pattern: `mia/athena/app/client/tests/e2e/t552-*.spec.ts`;
+desk: `tests/e2e/*-ui.cjs`) that fails on the old behaviour; layout changes also add or update a visual-regression baseline
+(fixture data only, never live P&L; a baseline update needs a stated reason and the lead's review, never to hide a diff).
+A defect closes only with its root cause written in the board row and a regression test that the release gate runs; no
+sleeps, silent catches, weakened assertions or snapshot refreshes as fixes. Before every push run
+`scripts/precheck.sh <client|python|ops|all>` in WSL; push only on PRECHECK PASSED. Mission detail:
+`docs/missions/2026-10-ui-quality-mission.md`.
 1. Read the board and `git status`, then claim the ticket in `docs/BOARD.md`.
 2. Change code with tests that fail on the old behaviour, and run the affected suites. Commands are in
    `docs/AGENT_GUIDE.md`.

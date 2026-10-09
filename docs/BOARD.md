@@ -24,16 +24,16 @@ history. MIA's **Development** page reads this file.
 **Board cleanup 9 Oct 2026:** DONE (user-accepted 8 Oct) and SUPERSEDED rows moved verbatim to `docs/board-archive/2026-10.md` under "9 Oct 2026 cleanup"; statuses re-checked against git; built rows marked IN REVIEW with their commits; Codex tickets T-425..T-430 added.
 
 <!-- status:start -->
-**Status at a glance** — generated 09 Oct 2026 20:38 IST (after `11fb9f4`) by `python scripts/board_summary.py`; do not edit by hand.
+**Status at a glance** — generated 09 Oct 2026 20:39 IST (after `ea5871c`) by `python scripts/board_summary.py`; do not edit by hand.
 
 | Owner | IN PROGRESS | IN REVIEW | BLOCKED | TODO | DONE |
 |---|---|---|---|---|---|
-| Claude | 5 | 25 | 3 | 43 | 64 |
+| Claude | 6 | 25 | 3 | 43 | 64 |
 | Codex | 1 | 36 |  | 24 | 13 |
 | User |  | 1 |  | 2 |  |
-| **All (217)** | **6** | **62** | **3** | **69** | **77** |
+| **All (218)** | **7** | **62** | **3** | **69** | **77** |
 
-**In Progress:** T-286 (Codex), T-511 (Claude), T-611 (Claude), T-612 (Claude), T-613 (Claude), T-616 (Claude)
+**In Progress:** T-286 (Codex), T-511 (Claude), T-611 (Claude), T-612 (Claude), T-613 (Claude), T-616 (Claude), T-618 (Claude)
 
 **In Review:** T-366 (Codex), T-367 (Codex), T-429 (Codex), T-441 (Codex), T-447 (Codex), T-449 (Codex), T-459 (Codex), T-485 (Codex), T-504 (Codex), T-507 (User), T-508 (Claude), T-516 (Codex), T-517 (Codex), T-520 (Claude), T-521 (Claude), T-526 (Claude), T-533 (Codex), T-547 (Claude), T-548 (Claude), T-551 (Claude), T-552 (Claude), T-553 (Codex), T-556 (Codex), T-557 (Claude), T-558 (Claude), T-559 (Codex), T-560 (Claude), T-562 (Codex), T-563 (Claude), T-564 (Claude), T-565 (Claude), T-566 (Claude), T-569 (Codex), T-571 (Codex), T-572 (Codex), T-573 (Codex), T-574 (Codex), T-575 (Codex), T-576 (Codex), T-577 (Codex), T-578 (Codex), T-579 (Codex), T-580 (Codex), T-581 (Codex), T-582 (Codex), T-583 (Codex), T-584 (Codex), T-591 (Claude), T-593 (Codex), T-594 (Codex), T-595 (Codex), T-596 (Claude), T-597 (Claude), T-598 (Codex), T-600 (Claude), T-603 (Claude), T-606 (Claude), T-607 (Claude), T-608 (Claude), T-609 (Claude), T-610 (Claude), T-614 (Codex)
 
@@ -269,6 +269,7 @@ Test command shorthands (copy exactly): **PYT** `wsl.exe -d Ubuntu-22.04 -- bash
 | T-615 | Portfolio single-screen tests fail after T-607 (tests/e2e/t595-portfolio-single-screen.spec.ts cannot find the holdings chart): check on the old code first, then fix the page or the test | Codex | Claude review | TODO ([CODEX-OK]) | t595 Portfolio spec passes with the one-row header |
 | T-616 | UI quality mission (user 9 Oct ~19:45, generic brief tailored to MarketMind: docs/missions/2026-10-ui-quality-mission.md): baseline -> inventory + coverage matrix -> issue register grouped by root cause -> root-cause fixes with regression tests -> independent verification -> release readiness; Claude leads (desk, shell, root causes, perf), Codex builds the route-coverage Playwright suite and a11y/small fixes | Claude | Claude review + independent reviewer agents | IN PROGRESS (9 Oct ~19:45, Phase 1 baseline started) | Deliverables 00-08 in docs/reviews/2026-10/ui-quality/; every P0/P1 has a gate-run regression test |
 | T-617 | T-616 part for Codex: route-coverage Playwright suite on MOCKED data (pattern: tests/e2e/t552-dashboard-single-screen.spec.ts, fixed clock, all backend calls mocked): every Athena client route at 1366x768 and 1673x908 loads with no console error, no failed request, no horizontal scroll, no text < 12 px; captures a screenshot per route into a gitignored folder; plus AIAD web routes (Overview, Chat, History, Knowledge, Market, Registry, Repository, Requests, Storage, Admission) the same way; fill the AIAD + small-page rows of docs/reviews/2026-10/ui-quality/01-inventory.md | Codex | Claude review | TODO ([CODEX-OK], after T-614/T-615) | Suite runs green in precheck client; failures found become BOARD rows (not fixed silently) |
+| T-618 | Make UI tests and visual regression part of the release gate (user 9 Oct ~19:55: 'make Playwright e2e, visual regression and root-cause defect closure mandatory'): today the client Playwright specs (t552, t595, t607, t608, t610, personal-trades layout) are NOT run by scripts/release-gate.sh, only the desk *-ui.cjs; add a gate step that serves the built client (next start on a throwaway port with mocked backends) and runs every tests/e2e/*.spec.ts with ONE base-URL variable (replace the per-spec *_BASE_URL vars); add Playwright toHaveScreenshot visual baselines for the main pages on fixture data with documented tolerances; precheck.sh client runs the same; CLAUDE.md + CODEX-QUEUE rules updated (done in this commit) | Claude | Claude review agent | IN PROGRESS (9 Oct ~19:55) | Release gate log shows '[PASS] client e2e (N specs)' and '[PASS] visual regression'; a deliberately broken layout fails the gate; precheck client runs them too |
 
 ## User decisions pending (D-01..D-29; question, options, recommendation and consequence of not deciding are in docs/reviews/PRODUCT-REVIEW-2026-10.md section 6)
 
