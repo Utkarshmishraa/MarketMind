@@ -58,7 +58,10 @@ def create_app(data: InsightData | None = None, store: SnapshotStore | None = No
                                                       "http://127.0.0.1:3000", "http://localhost:3000"],
                        allow_methods=["GET", "POST"], allow_headers=["Content-Type"])
     from market_observability.client import configure, RequestTelemetry
-    app.add_middleware(RequestTelemetry, client=configure("INSIGHT_DATA"))
+    telemetry = configure("INSIGHT_DATA")
+    app.add_middleware(RequestTelemetry, client=telemetry)
+    # T-446: a session minute without a snapshot is recorded as snapshot_minute_missed {minute}
+    recorder.on_event = lambda event, **fields: telemetry.emit(event, level="WARNING", **fields)
     from market_observability.web_guard import install_cross_site_guard
     install_cross_site_guard(app)
     from market_observability.version import install_version_route
@@ -145,6 +148,7 @@ def create_app(data: InsightData | None = None, store: SnapshotStore | None = No
         day = date or datetime.now(IST).date().isoformat()
         return {**await asyncio.to_thread(store.summary, day), "recording": record,
                 "last_minute": recorder.last_minute, "last_error": recorder.last_error,
+                "missed_minutes": [m for m in recorder.missed if m.startswith(day)],
                 "session": market_session()["session_state"]}
 
     @app.get("/api/option-chart/active-strikes/{symbol}")

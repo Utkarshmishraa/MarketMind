@@ -210,6 +210,10 @@ class SnapshotStore:
                 "symbols": {s: {"snapshots": n, "first": a, "last": b} for s, n, a, b in rows}}
 
 
+MISSED_KEEP = 400      # T-446: at most one session of missed minutes kept for the status route
+MISSED_GAP_MAX = 30    # a longer gap (service down) records its first 30 minutes, then the restart says the rest
+
+
 class Recorder:
     """Background loop: one snapshot per symbol per minute while the session is OPEN; failures are logged
     and skipped (the API and live decisions are never affected)."""
@@ -218,13 +222,39 @@ class Recorder:
         self.data, self.store = data, store
         self.last_error: str | None = None
         self.last_minute: str | None = None
+        # T-446 (01 F2): a session minute without a snapshot is an operational event, not a silent gap.
+        # on_event(event, **data) is wired to the service's telemetry; missed holds today's missed minutes.
+        self.on_event = None
+        self.missed: list[str] = []
+
+    def _missed(self, minute: datetime, reason: str) -> None:
+        stamp = minute.isoformat()
+        if self.missed and self.missed[0][:10] != stamp[:10]:
+            self.missed = []
+        if stamp in self.missed:
+            return
+        self.missed = (self.missed + [stamp])[-MISSED_KEEP:]
+        if self.on_event is not None:
+            try:
+                self.on_event("snapshot_minute_missed", minute=stamp, reason=reason)
+            except Exception:  # noqa: BLE001 — telemetry must never stop the recorder
+                log.exception("snapshot_minute_missed could not be recorded")
 
     async def record_once(self, now: datetime | None = None) -> int:
         now = (now or datetime.now(IST)).astimezone(IST)
         if not market_session(now)["is_market_open"]:
             return 0
         minute = now.replace(second=0, microsecond=0)
-        saved = 0
+        if self.last_minute:
+            try:
+                previous = datetime.fromisoformat(self.last_minute)
+            except ValueError:
+                previous = None
+            if previous is not None and previous.date() == minute.date():
+                gap = int((minute - previous).total_seconds() // 60)
+                for step in range(1, min(gap, MISSED_GAP_MAX + 1)):
+                    self._missed(previous + timedelta(minutes=step), "no recorder pass in this minute")
+        saved, failed = 0, 0
         for symbol in SYMBOLS:
             try:
                 chain = await self.data.option_chain(symbol)
@@ -232,6 +262,9 @@ class Recorder:
             except (KiteError, KeyError, sqlite3.Error) as exc:
                 self.last_error = f"{symbol}: {type(exc).__name__}: {exc}"[:200]
                 log.warning("snapshot %s failed: %s", symbol, self.last_error)
+                failed += 1
+        if SYMBOLS and failed == len(SYMBOLS):
+            self._missed(minute, "every option chain failed")
         try:
             await asyncio.to_thread(self.store.save_indices, minute, await self.data.indices())
         except (KiteError, KeyError, sqlite3.Error) as exc:

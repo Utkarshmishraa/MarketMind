@@ -171,6 +171,17 @@ class Inbox:
                       status, segment_of(category, payload), note, forward))
         return self._row(conn.execute("SELECT * FROM notification_inbox WHERE event_id=?", (event_id,)).fetchone())
 
+    def conflict_record(self, event_id: str, payload: dict) -> dict:
+        """T-446 (01 F10, D10): an outbox event whose event_id already exists with different content is recorded as
+        ``outbox_conflict`` with both payload hashes (sha256 of the canonical JSON), not dropped silently."""
+        import hashlib
+
+        with self.connect() as conn:
+            row = conn.execute("SELECT payload_json FROM notification_inbox WHERE event_id=?", (event_id,)).fetchone()
+        digest = lambda text: hashlib.sha256(text.encode("utf-8")).hexdigest()  # noqa: E731
+        return {"event_id": event_id, "incoming_payload_hash": digest(_json(payload)),
+                "existing_payload_hash": digest(row["payload_json"]) if row else None}
+
     def get(self, event_id: str) -> dict | None:
         with self.connect() as conn:
             row = conn.execute("SELECT * FROM notification_inbox WHERE event_id=?", (event_id,)).fetchone()

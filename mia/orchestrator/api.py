@@ -133,6 +133,8 @@ def create_app(
         'NOTIFIER': f"{config.notification_service_url or 'http://127.0.0.1:8003'}/api/runtime",
     }, deferred={'NOTIFIER'} if os.getenv('NOTIFICATION_FORWARDING_ENABLED', 'false').strip().lower() not in {'1', 'true', 'yes'} else ())
     telemetry = configure('ORCHESTRATOR', operations.accept)
+    from orchestrator.operations import KiteTransitions
+    kite_transitions = KiteTransitions()
     from orchestrator.config_snapshot import ConfigSnapshot
     config_snapshot = ConfigSnapshot(repo.connect, telemetry.emit)  # T-289 ADR-11: read-only
     # T-250 ADR-2: every background worker runs under one supervisor; incidents become Operations events.
@@ -169,6 +171,9 @@ def create_app(
                         event_at=event.get("event_timestamp")))
                 except ValueError:
                     _log.warning("Outbox event %s conflicts with an existing inbox item", event["event_id"])
+                    # T-446: recorded with both payload hashes instead of dropped silently
+                    conflict = await asyncio.to_thread(idea_store.inbox.conflict_record, event["event_id"], event)
+                    telemetry.emit("outbox_conflict", level="WARNING", **conflict)
                 await asyncio.to_thread(repo.accept_delivery, event["event_id"])
             try:
                 await asyncio.wait_for(notification_ready.wait(), timeout=2)
@@ -881,6 +886,9 @@ def create_app(
                 kite = {**kite, "state": "connected" if witness == "VALID" else "expired",
                         "detail": f"{insight_witness.get('detail') or witness} (checked by the Insight data service)"}
         zerodha = kite["state"]
+        transition = kite_transitions.observe(zerodha)   # T-446: one event per Kite transition
+        if transition:
+            telemetry.emit("kite_state_changed", level="WARNING", **transition)
         last_dec = await _bounded(repo.latest_decision, None)
         last_update = last_dec.get("created_at") if last_dec else None
 

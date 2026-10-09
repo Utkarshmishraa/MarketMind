@@ -29,6 +29,26 @@ BATCH_MAX_BYTES, BATCH_MAX_EVENTS = 262144, 100
 BATCH_ALERT_EVENTS = ('batch_job_failed', 'market_events_source_unavailable', 'market_events_ban_push_failed')
 
 
+class KiteTransitions:
+    """T-446 (01 F1): one ``kite_state_changed {from, to, host}`` event per Kite session state transition, never one
+    per health read. The first state seen after a start is the baseline (no event)."""
+
+    def __init__(self, host: str | None = None):
+        import socket
+        self.host = host or socket.gethostname()
+        self.state: str | None = None
+        self._lock = threading.Lock()
+
+    def observe(self, state: str | None) -> dict | None:
+        if not state:
+            return None
+        with self._lock:
+            previous, self.state = self.state, state
+        if previous is None or previous == state:
+            return None
+        return {'from': previous, 'to': state, 'host': self.host}
+
+
 class Operations:
     def __init__(self, repository, urls, deferred=()):
         # F7-10: `deferred` services are deliberately not deployed (e.g. the Notifier while forwarding is deferred);
