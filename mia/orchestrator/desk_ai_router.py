@@ -19,6 +19,7 @@ unavailable the route answers ``available: false`` with the reason (never a blan
 from __future__ import annotations
 
 import asyncio
+import json
 import logging
 import re
 import time
@@ -67,7 +68,10 @@ PLAIN_KEYS = {"decisions_today": "today's decisions", "no_trade_cycles_today": "
               "no_trade_cycles": "no-trade cycles", "personal_trades": "your own trades",
               "your_trades": "your own trades", "open_legs": "open trades", "day_totals": "today's totals",
               "r_multiple_now": "trade R now", "ideas_by_status": "ideas by status", "initial_stop": "stop at entry",
-              "current_stop": "current stop", "closed_legs_latest": "latest closed trades"}
+              "current_stop": "current stop", "closed_legs_latest": "latest closed trades",
+              "day_ideas": "today's ideas", "ideas_list": "the idea list", "ideas_total": "ideas in total",
+              "alert_events_by_type": "alerts by type", "data_mode": "data mode", "risk_today": "today's budget",
+              "used_basis": "how used is counted", "is_today": "today", "ideas_listed_note": "listed ideas note"}
 WORD_KEYS = {"focus": "the row you have open", "session": "the session", "decisions": "the decisions"}
 _QUOTED_KEY = re.compile(r"(?:\bthe )?[`'\"]([A-Za-z][A-Za-z0-9_]*)[`'\"]( row\b)?", re.IGNORECASE)
 _SNAKE = re.compile(r"\b[a-z][a-z0-9]*(?:_[a-z0-9]+)+\b")
@@ -105,14 +109,99 @@ def _today_ist() -> str:
     return datetime.now(IST).date().isoformat()
 
 
-def _slim_idea(i: dict[str, Any]) -> dict[str, Any]:
-    events = i.get("events") or []
-    return {"idea_id": i.get("idea_id"), "symbol": i.get("symbol"), "kind": i.get("kind"),
+# T-613 (user 9 Oct ~19:30): asked "how was my trading day", the AI said "historical test data" and "no MIA ideas"
+# while 127 ideas were live: the ask evidence carried only the Orchestrator decisions table (empty in a normal day:
+# MIA's ideas live in the idea store) and no data-mode label at all, so the small model guessed. Both routes now carry
+# the day's ideas as a compact list (symbol, setup, status, outcome so far) within the evidence budget, the alert
+# counts, and an explicit data mode: REPLAY only when the desk really reads the TEST store.
+LIVE_LABEL = "LIVE (MIA shadow mode: MarketMind does not trade its ideas)"   # same wording as AIAD trade_desk
+REPLAY_LABEL = "REPLAY (historical test data, not live)"
+DAY_IDEAS_MAX = 200
+EVIDENCE_MAX_CHARS = 8600    # explain.MAX_CHARS (9000) less a margin; AIAD trims the whole prompt at 12000
+_OUTCOME_EVENTS = {"STOP_HIT": "stopped out", "TRAILING_STOP_HIT": "trailing stop hit", "TIME_EXIT": "time exit",
+                   "EXPIRY_EXIT": "expiry exit", "IDEA_EXPIRED": "expired before entry", "IDEA_CANCELLED": "cancelled"}
+_TEST_WORDS = re.compile(r"\b(test data|test session|replay(ed)?|historical (test )?data|simulated data|demo data)\b",
+                         re.IGNORECASE)
+
+
+def idea_outcome(i: dict[str, Any]) -> str:
+    """Outcome so far, from the idea's own events (no figure is invented): targets reached, then how it ended."""
+    types = [str(e.get("type") or "").upper() for e in (i.get("events") or []) if isinstance(e, dict)]
+    targets = sorted({t for t in types if re.fullmatch(r"TARGET(_\d)?_HIT", t)})
+    parts = [("T" + t.split("_")[1] if t.count("_") == 2 else "target") + " reached" for t in targets]
+    end = next((_OUTCOME_EVENTS[t] for t in reversed(types) if t in _OUTCOME_EVENTS), None)
+    if end:
+        parts.append(end)
+    elif "ACTIVATED" in types:
+        parts.append("entered, still open")
+    else:
+        parts.append("not entered")
+    return ", then ".join(parts)
+
+
+def _row(i: dict[str, Any]) -> dict[str, Any]:
+    return {"id": i.get("idea_id"), "symbol": i.get("symbol"), "setup": i.get("family") or i.get("setup"),
+            "kind": i.get("kind"),
             # words the AIAD answer guard accepts when echoed (it rejects bare buy / sell / short, even as labels)
-            "side": {"BUY": "long-side", "SELL": "bearish-side"}.get(str(i.get("side") or "").upper(), i.get("side")),
-            "status": i.get("status"), "entry": i.get("entry"), "stop": i.get("stop"),
-            "targets": (i.get("targets") or [])[:2], "events": [e.get("type") for e in events[-4:]],
-            "opened_at": (events[0].get("at") if events else None) or i.get("entry_at")}
+            "side": {"BUY": "long-side", "SELL": "bearish-side"}.get(str(i.get("side") or "").upper()),
+            "status": i.get("status"), "outcome": idea_outcome(i)}
+
+
+def _entered(i: dict[str, Any]) -> bool:
+    return any(isinstance(e, dict) and e.get("type") == "ACTIVATED" for e in i.get("events") or [])
+
+
+def day_ideas(ideas: list[dict[str, Any]]) -> dict[str, Any]:
+    """The day's ideas for the AI: counts over ALL ideas, a compact list (entered ideas first, then newest)."""
+    status: dict[str, int] = {}
+    alerts: dict[str, int] = {}
+    for i in ideas:
+        status[str(i.get("status"))] = status.get(str(i.get("status")), 0) + 1
+        for e in i.get("events") or []:
+            if isinstance(e, dict) and e.get("type"):
+                alerts[str(e["type"])] = alerts.get(str(e["type"]), 0) + 1
+    ordered = [i for i in ideas if _entered(i)] + [i for i in ideas if not _entered(i)]
+    return {"ideas_total": len(ideas), "ideas_by_status": status, "alert_events_by_type": alerts,
+            "ideas_list": [_row(i) for i in ordered]}
+
+
+def fit_ideas(evidence: dict[str, Any], limit: int = EVIDENCE_MAX_CHARS) -> dict[str, Any]:
+    """Trim the compact idea list (never the counts) until the evidence fits; say how many are listed."""
+    block = evidence.get("day_ideas")
+    if not isinstance(block, dict) or not isinstance(block.get("ideas_list"), list):
+        return evidence
+    rows, total = block["ideas_list"], block.get("ideas_total", len(block["ideas_list"]))
+
+    def size(n: int) -> int:
+        block["ideas_list"] = rows[:n]
+        block["ideas_listed_note"] = (f"{n} of {total} ideas listed (entered ideas first); whole-day counts are in "
+                                      "ideas_total, ideas_by_status and alert_events_by_type")
+        return len(json.dumps(evidence, default=str, separators=(",", ":")))
+    lo, hi = 0, len(rows)
+    while lo < hi:                       # the largest n that fits
+        mid = (lo + hi + 1) // 2
+        lo, hi = (mid, hi) if size(mid) <= limit else (lo, mid - 1)
+    size(lo)
+    return evidence
+
+
+IDEAS_NOTE = ("MIA's ideas of the day are in 'day_ideas': whole-day counts plus a compact list with the outcome so far. "
+              "No index decisions does not mean no ideas.")
+
+
+def with_day_ideas(evidence: dict[str, Any], ideas: list[dict[str, Any]]) -> dict[str, Any]:
+    """explain.fit (which cuts every list to 15 items) on the rest, then the day's ideas trimmed to the budget."""
+    from orchestrator.explain import fit
+    out = fit(evidence)
+    out["day_ideas"] = day_ideas(ideas)
+    return fit_ideas(out)
+
+
+def drop_test_wording(text: str) -> tuple[str, bool]:
+    """Live data is never called test / replay data: such a sentence is removed (T-613)."""
+    sentences = re.split(r"(?<=[.!?])\s+", text or "")
+    kept = [x for x in sentences if not _TEST_WORDS.search(x)]
+    return " ".join(kept).strip(), len(kept) != len(sentences)
 
 
 def build_router(repo, live_store, tracker_url: str | None = None, *,
@@ -151,6 +240,12 @@ def build_router(repo, live_store, tracker_url: str | None = None, *,
         store.initialize()
         return store
 
+    def load_day_ideas(store, day: str) -> list[dict]:
+        try:
+            return store.ideas(None, DAY_IDEAS_MAX, day, events="compact")
+        except TypeError:   # a store without the compact event view
+            return store.ideas(None, DAY_IDEAS_MAX, day)
+
     def cached(key: tuple) -> dict | None:
         hit = cache.get(key)
         if hit and clock() - hit[0] < CACHE_SECONDS:
@@ -170,8 +265,11 @@ def build_router(repo, live_store, tracker_url: str | None = None, *,
         p = out.get("provider")
         return p.get("label") if isinstance(p, dict) and p.get("label") else (out.get("model") or "AIAD")
 
-    def finish(text: str, out: dict, extra: dict | None = None) -> dict:
+    def finish(text: str, out: dict, extra: dict | None = None, live: bool = False) -> dict:
         text = plain_words((text or "").strip())
+        removed = False
+        if live:
+            text, removed = drop_test_wording(text)
         if not text:
             return unavailable("AIAD returned an empty answer")
         hits = guard_hits(text)
@@ -179,7 +277,9 @@ def build_router(repo, live_store, tracker_url: str | None = None, *,
             log.warning("desk_ai_withheld hits=%s", hits[:3])
             return {**withheld(hits), "label": LABEL}
         return {"available": True, "text": text, "provider": provider_label(out), "label": LABEL, "ai": True,
-                "checks": out.get("checks") or [], "warnings": (out.get("warnings") or [])[:4],
+                "checks": out.get("checks") or [],
+                "warnings": ((["removed a sentence that called live data test data"] if removed else [])
+                             + (out.get("warnings") or []))[:4],
                 "generated_at": datetime.now(timezone.utc).isoformat(timespec="seconds"), **(extra or {})}
 
     def decision_text(out: dict) -> tuple[str, dict]:
@@ -239,7 +339,7 @@ def build_router(repo, live_store, tracker_url: str | None = None, *,
     @router.post("/api/orchestrator/desk/ai/ask")
     async def desk_ai_ask(body: AskBody):
         from orchestrator.aiad_text import AiadUnavailable
-        from orchestrator.explain import compact_decision, fit, idea_evidence
+        from orchestrator.explain import compact_decision, idea_evidence
         focus: dict[str, Any] | None = None
         if body.idea_id:
             idea = await asyncio.to_thread(store_for(body.mode).idea, body.idea_id)
@@ -251,18 +351,23 @@ def build_router(repo, live_store, tracker_url: str | None = None, *,
             if d is None:
                 raise HTTPException(404, "Decision not found")
             focus = {"decision": compact_decision(d)}
-        decisions = await asyncio.to_thread(repo.decisions_for_date, _today_ist())
+        today = _today_ist()
+        decisions = await asyncio.to_thread(repo.decisions_for_date, today)
         traded = [compact_decision(d) for d in decisions if d.get("decision") not in ("NO_TRADE", "CONTEXT")][:8]
+        ideas = await asyncio.to_thread(load_day_ideas, store_for(body.mode), today)
         # Rehearsal 9 Oct: the answer said "no user trades" while one was open. MIA's decisions are not the user's
         # trades; the user's own trades come from the Trade Tracker summary (personal_summary_router), read-only.
         personal = await personal_safe()
-        evidence = fit({"note": "MIA Orchestrator evidence (SHADOW: MIA's ideas are not traded by the system). "
-                                "'focus' is the row the user has open on the desk. 'decisions_today' are MIA's own "
-                                "decisions, not the user's trades; the user's own trades (open and closed today) are "
-                                "in 'personal_trades' from the Trade Tracker. Answer in plain words, never field names.",
-                        "focus": focus, "session": _today_ist(), "decisions_today": traded,
-                        "no_trade_cycles_today": sum(1 for d in decisions if d.get("decision") == "NO_TRADE"),
-                        "personal_trades": personal})
+        live = body.mode == "live"
+        evidence = with_day_ideas({
+            "note": "MIA evidence (SHADOW: MIA's ideas are not traded by the system). 'decisions_today' are MIA's "
+                    "index decisions, not the user's trades; the user's own trades are in 'personal_trades'.",
+            "focus_note": "'focus' is the row the user has open on the desk (none when that row has no MIA idea or "
+                          "decision). Answer in plain words, never field names.",
+            "ideas_note": IDEAS_NOTE, "data_mode": LIVE_LABEL if live else REPLAY_LABEL, "session": today,
+            "is_today": True, "focus": focus, "decisions_today": traded,
+            "no_trade_cycles_today": sum(1 for d in decisions if d.get("decision") == "NO_TRADE"),
+            "personal_trades": personal}, ideas)
         try:
             await asyncio.wait_for(lock.acquire(), ASK_LOCK_WAIT_S)
         except asyncio.TimeoutError:
@@ -273,7 +378,7 @@ def build_router(repo, live_store, tracker_url: str | None = None, *,
             return unavailable(str(exc))
         finally:
             lock.release()
-        return finish(out.get("answer", ""), out, {"question": body.question, "focus": bool(focus)})
+        return finish(out.get("answer", ""), out, {"question": body.question, "focus": bool(focus)}, live=live)
 
     async def _personal(day: str | None = None) -> dict:
         if personal_fn is not None:
@@ -284,13 +389,13 @@ def build_router(repo, live_store, tracker_url: str | None = None, *,
             return summarise_past_day(raw, day) if raw is not None else {"available": False, "date": day, "reason": reason}
         try:
             from orchestrator.personal_closed_router import fetch_tracker
-            from orchestrator.personal_summary_router import _risk_block, summarise
+            from orchestrator.personal_summary_router import _risk_block, summarise, tracker_has_budget
         except ImportError as exc:   # the summary route is optional; the debrief says what is missing
             return {"available": False, "reason": f"personal summary unavailable ({type(exc).__name__})"}
         raw, reason = await fetch_tracker(tracker_url)
         if raw is None:
             return {"available": False, "reason": reason}
-        block, risk_reason = await _risk_block(raw)
+        block, risk_reason = (None, None) if tracker_has_budget(raw) else await _risk_block(raw)
         return summarise(raw, block, risk_reason)
 
     async def personal_safe(day: str | None = None) -> dict:
@@ -302,28 +407,25 @@ def build_router(repo, live_store, tracker_url: str | None = None, *,
     @router.get("/api/orchestrator/desk/ai/debrief")
     async def desk_ai_debrief(date: str | None = Query(default=None, pattern=r"^\d{4}-\d{2}-\d{2}$")):
         from orchestrator.aiad_text import AiadUnavailable
-        from orchestrator.explain import compact_decision, fit
+        from orchestrator.explain import compact_decision
         day = date or _today_ist()
         key = ("debrief", day)
         hit = cached(key)
         if hit and clock() - cache[key][0] < 600:
             return hit
-        ideas = await asyncio.to_thread(live_store.ideas, None, 60, day)
+        ideas = await asyncio.to_thread(load_day_ideas, live_store, day)
         decisions = await asyncio.to_thread(repo.decisions_for_date, day)
         traded = [compact_decision(d) for d in decisions if d.get("decision") not in ("NO_TRADE", "CONTEXT")][:10]
-        status_counts: dict[str, int] = {}
-        for i in ideas:
-            status_counts[str(i.get("status"))] = status_counts.get(str(i.get("status")), 0) + 1
         try:
             personal = await _personal(day)
         except Exception as exc:   # noqa: BLE001 - the debrief still runs; the gap is stated in the evidence
             personal = {"available": False, "date": day, "reason": f"Trade Tracker read failed ({type(exc).__name__})"}
-        evidence = fit({"note": "One session of MIA (SHADOW: MIA's ideas are not traded by the system) plus the "
-                                "user's own trades from the Trade Tracker (advisory, read-only).",
-                        "session": day, "ideas_by_status": status_counts, "ideas": [_slim_idea(i) for i in ideas[:15]],
-                        "decisions": traded,
-                        "no_trade_cycles": sum(1 for d in decisions if d.get("decision") == "NO_TRADE"),
-                        "your_trades": personal})
+        evidence = with_day_ideas({
+            "note": "One session of MIA (SHADOW: MIA's ideas are not traded by the system) plus the user's own trades "
+                    "from the Trade Tracker (advisory, read-only).",
+            "ideas_note": IDEAS_NOTE, "data_mode": LIVE_LABEL, "session": day, "is_today": day == _today_ist(),
+            "decisions": traded, "no_trade_cycles": sum(1 for d in decisions if d.get("decision") == "NO_TRADE"),
+            "your_trades": personal}, ideas)
         if lock.locked():
             return unavailable("busy with another AI request; try again in a moment")
         async with lock:
@@ -331,7 +433,7 @@ def build_router(repo, live_store, tracker_url: str | None = None, *,
                 out = await _answer(DEBRIEF_Q, evidence, "desk_debrief")
             except AiadUnavailable as exc:
                 return unavailable(str(exc))
-        body = finish(out.get("answer", ""), out, {"session": day})
+        body = finish(out.get("answer", ""), out, {"session": day}, live=True)
         if body.get("available"):
             remember(key, body)
         return body

@@ -5,6 +5,7 @@ SIMULATED ideas / decisions and a fake AIAD (answer_fn / explain_fn). No model, 
 from __future__ import annotations
 
 import asyncio
+import json
 
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
@@ -24,7 +25,8 @@ class Store:
     def idea(self, idea_id, events="full"):
         return dict(IDEA) if idea_id == "i-1" else None
 
-    def ideas(self, status=None, limit=200, session=None):
+    def ideas(self, status=None, limit=200, session=None, events="full"):
+        self.last_call = {"limit": limit, "session": session, "events": events}
         return self.ideas_list
 
 
@@ -119,8 +121,8 @@ def test_debrief_includes_personal_trades_and_safe_side_words():
     assert r["available"] and r["session"]
     evidence = calls[0][2]
     assert evidence["your_trades"] == {"available": True, "closed_count": 2}
-    assert evidence["ideas"][0]["side"] == "long-side"   # never the bare word the AIAD guard rejects
-    assert evidence["ideas_by_status"] == {"ACTIVE": 1}
+    assert evidence["day_ideas"]["ideas_by_status"] == {"ACTIVE": 1}
+    assert "BUY" not in json.dumps(evidence["day_ideas"])   # never the bare word the AIAD guard rejects
 
 
 def test_past_date_debrief_reads_the_trackers_matching_date():
@@ -209,3 +211,101 @@ def test_answer_text_never_shows_raw_field_names():
     r = c.post("/api/orchestrator/desk/ai/ask", json={"question": "What should I check?"}).json()
     assert r["text"] == ("There are no user trades in today's decisions. The row you have open is i-1; "
                          "no-trade cycles today is 1. Focus on the stop 80.")
+
+
+# T-613 (user 9 Oct ~19:30): "how was my trading day" -> "historical test data", "no MIA ideas" while 127 ideas fired.
+def _ev(kind, at):
+    return {"type": kind, "at": at}
+
+
+DAY = [  # SIMULATED fixture day: three ideas, one target-then-trail exit, one stopped, one not entered
+    {"idea_id": "sim-a1", "symbol": "SIMHDFC", "family": "STAGED_BREAKOUT", "kind": "OPTION", "side": "BUY",
+     "status": "CLOSED", "events": [_ev("IDEA", "t1"), _ev("ACTIVATED", "t2"), _ev("TARGET_1_HIT", "t3"),
+                                    _ev("TRAILING_STOP_HIT", "t4")]},
+    {"idea_id": "sim-b2", "symbol": "SIMINFY", "family": "EMA_PULLBACK", "kind": "EQUITY", "side": "SELL",
+     "status": "CLOSED", "events": [_ev("IDEA", "t1"), _ev("ACTIVATED", "t2"), _ev("STOP_HIT", "t3")]},
+    {"idea_id": "sim-c3", "symbol": "SIMTCS", "family": "STAGED_BREAKOUT", "kind": "OPTION", "side": "BUY",
+     "status": "APPROACHING", "events": [_ev("WATCHLIST", "t1"), _ev("APPROACHING", "t2")]},
+]
+
+
+def _fixture_app(answer_text="Session: three ideas.", personal=None):
+    calls, store = [], Store()
+    store.ideas_list = DAY
+
+    async def answer_fn(question, evidence, purpose):
+        calls.append((purpose, evidence))
+        return {"answer": answer_text, "provider": {"label": "x"}}
+
+    async def personal_fn(day=None):
+        return personal or {"available": True}
+
+    app = FastAPI()
+    app.include_router(desk_ai_router.build_router(Repo(), store, None, answer_fn=answer_fn, personal_fn=personal_fn,
+                                                   replay_store_fn=lambda: store))
+    return TestClient(app), calls, store
+
+
+def test_debrief_evidence_lists_the_days_ideas_with_outcomes_and_alert_counts():
+    c, calls, store = _fixture_app()
+    assert c.get("/api/orchestrator/desk/ai/debrief").json()["available"]
+    block = calls[0][1]["day_ideas"]
+    assert block["ideas_total"] == 3 and block["ideas_by_status"] == {"CLOSED": 2, "APPROACHING": 1}
+    rows = {r["id"]: r for r in block["ideas_list"]}
+    assert set(rows) == {"sim-a1", "sim-b2", "sim-c3"}
+    assert rows["sim-a1"] == {"id": "sim-a1", "symbol": "SIMHDFC", "setup": "STAGED_BREAKOUT", "kind": "OPTION",
+                              "side": "long-side", "status": "CLOSED", "outcome": "T1 reached, then trailing stop hit"}
+    assert rows["sim-b2"]["side"] == "bearish-side"
+    assert rows["sim-b2"]["outcome"] == "stopped out" and rows["sim-c3"]["outcome"] == "not entered"
+    assert block["alert_events_by_type"]["ACTIVATED"] == 2 and block["alert_events_by_type"]["TARGET_1_HIT"] == 1
+    assert store.last_call["limit"] >= 200 and store.last_call["events"] == "compact"   # not the old 60 cap
+
+
+def test_ask_about_the_day_carries_the_days_ideas_not_only_the_decisions_table():
+    c, calls, _ = _fixture_app()
+    assert c.post("/api/orchestrator/desk/ai/ask", json={"question": "how was my trading day today"}).json()["available"]
+    evidence = calls[0][1]
+    assert [r["id"] for r in evidence["day_ideas"]["ideas_list"]][:2] == ["sim-a1", "sim-b2"]   # entered first
+    assert evidence["is_today"] is True
+
+
+def test_live_mode_never_carries_a_test_data_label():
+    c, calls, _ = _fixture_app(answer_text="The data shows this session is historical test data from today. "
+                                           "Three ideas fired.")
+    debrief = c.get("/api/orchestrator/desk/ai/debrief").json()
+    ask = c.post("/api/orchestrator/desk/ai/ask", json={"question": "how was my day"}).json()
+    for (_, evidence), answer in zip(calls, (debrief, ask)):
+        text = json.dumps(evidence).lower()
+        assert evidence["data_mode"].startswith("LIVE")
+        assert "test data" not in text and "replay" not in text and "historical" not in text
+        assert answer["text"] == "Three ideas fired." and "test data" in answer["warnings"][0]
+    replay = c.post("/api/orchestrator/desk/ai/ask", json={"question": "how was my day", "mode": "replay"}).json()
+    assert calls[-1][1]["data_mode"].startswith("REPLAY") and "historical test data" in replay["text"]
+
+
+def test_evidence_stays_within_the_size_limit_with_a_full_day():
+    many = [{**DAY[i % 3], "idea_id": f"sim-{i:03d}"} for i in range(150)]
+    c, calls, store = _fixture_app()
+    store.ideas_list = many
+    c.get("/api/orchestrator/desk/ai/debrief")
+    evidence = calls[0][1]
+    assert len(json.dumps(evidence, separators=(",", ":"))) <= desk_ai_router.EVIDENCE_MAX_CHARS
+    block = evidence["day_ideas"]
+    assert block["ideas_total"] == 150 and 20 <= len(block["ideas_list"]) < 150
+    assert f"{len(block['ideas_list'])} of 150 ideas listed" in block["ideas_listed_note"]
+
+
+def test_debrief_budget_is_the_trackers_day_budget():
+    from orchestrator.personal_summary_router import summarise
+    tracker_budget = {"one_r": 1628.69, "daily_limit_r": 3.0, "daily_budget": 4886.07, "realised_net": 19493.0,
+                      "open_risk": 0.0, "used": 0.0, "remaining": 4886.07, "used_pct": 0.0, "enforcement": "ADVISORY"}
+    body = {"day": {"date": "2026-10-09", "trades": 13, "wins": 7, "losses": 6, "closed_net": 19493.0,
+                    "budget": tracker_budget}, "items": []}
+    other = {**tracker_budget, "realised_net": -900.0, "used": 900.0, "remaining": 3986.07, "used_pct": 18.4}
+    personal = summarise(body, other)    # the Orchestrator risk-day block differs: the Tracker's figure wins
+    c, calls, _ = _fixture_app(personal=personal)
+    c.get("/api/orchestrator/desk/ai/debrief")
+    risk = calls[0][1]["your_trades"]["risk_today"]
+    for key in ("daily_budget", "realised_net", "used", "remaining", "used_pct"):
+        assert risk[key] == tracker_budget[key]
+    assert "today's basis" in risk["source"] and "profit is not a loss" in risk["used_basis"]

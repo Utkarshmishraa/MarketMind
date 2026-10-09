@@ -88,3 +88,14 @@ def test_route_is_read_only_and_says_unknown_honestly():
     assert no_risk["risk_today"] == {"available": False, "reason": "risk budget unavailable (RuntimeError)",
                                      "enforcement": "ADVISORY"}
     assert summarise({"items": None}, RISK)["available"] is False
+
+
+def test_t613_budget_is_the_trackers_day_budget_and_the_route_skips_the_risk_day_read():
+    budget = {**RISK, "realised_net": 19493.0, "used": 0.0, "remaining": 3007.77, "used_pct": 0.0}
+    body = {**BODY, "day": {**BODY["day"], "budget": budget}}
+    s = summarise(body, RISK)
+    assert (s["risk_today"]["used"], s["risk_today"]["remaining"], s["risk_today"]["realised_net"]) == (0.0, 3007.77, 19493.0)
+    assert "today's basis" in s["risk_today"]["source"]
+    assert "Orchestrator risk-day" in summarise(BODY, RISK)["risk_today"]["source"]   # fallback when missing
+    d = _client(body, risk=(None, "must not be read")).get("/api/orchestrator/personal/summary").json()
+    assert d["risk_today"]["used"] == 0.0 and "must not be read" not in json.dumps(d)

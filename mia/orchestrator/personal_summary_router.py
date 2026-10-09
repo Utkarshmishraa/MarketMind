@@ -24,6 +24,8 @@ OPEN_LEGS_MAX = 8
 CLOSED_SAMPLE_MAX = 6
 RISK_KEEP = ("one_r", "daily_limit_r", "daily_budget", "realised_net", "open_risk", "used", "remaining", "used_pct",
              "enforcement", "blocking")
+USED_BASIS = ("used = open risk to the stops minus today's realised net P&L after charges, never below 0: profit is "
+              "not a loss, so a day in net profit with no open trades uses 0 of the budget")
 
 
 def _num(value: Any) -> float | None:
@@ -65,8 +67,13 @@ def _closed_leg(item: dict) -> dict:
             "realised_gross": _num(item.get("realised")), "exit_source": _text(item.get("exit_source"), 40)}
 
 
+def tracker_has_budget(body: Any) -> bool:
+    return isinstance(body, dict) and isinstance(body.get("day"), dict) and isinstance(body["day"].get("budget"), dict)
+
+
 def summarise(body: Any, risk: dict | None, risk_reason: str | None = None) -> dict:
-    """The compact summary from the Tracker's status=all body and the risk-day block. Pure; tested directly."""
+    """The compact summary from the Tracker's status=all body; the budget is the Tracker's day.budget (T-613), the
+    risk-day block only when the Tracker has none. Pure; tested directly."""
     if not isinstance(body, dict) or not isinstance(body.get("items"), list):
         return {"available": False, "reason": "unexpected Trade Tracker response", "label": LABEL}
     items = [i for i in body["items"] if isinstance(i, dict)]
@@ -92,11 +99,18 @@ def summarise(body: Any, risk: dict | None, risk_reason: str | None = None) -> d
                             "totals are in day_totals",
         "r_basis": "R now = (last price - average entry) / |average entry - stop recorded at entry| of the leg itself",
     }
-    if isinstance(risk, dict):
-        budget = {k: risk.get(k) for k in RISK_KEEP}
-        unavailable = risk.get("unavailable") if isinstance(risk.get("unavailable"), dict) else {}
+    # T-613: the Tracker's own day.budget (TODAY's basis since T-539: a carried lot from the previous close) is THE
+    # figure the Tracker shows; the Orchestrator risk-day block is only the fallback when the Tracker has none.
+    tracker_budget = day.get("budget") if isinstance(day.get("budget"), dict) else None
+    source = tracker_budget if tracker_budget is not None else risk
+    if isinstance(source, dict):
+        budget = {k: source.get(k) for k in RISK_KEEP}
+        unavailable = source.get("unavailable") if isinstance(source.get("unavailable"), dict) else {}
         budget["unavailable"] = {str(k)[:40]: _text(v) for k, v in list(unavailable.items())[:6]}
         budget["note"] = "1R = Kite start-of-day cash x your risk percent; daily budget = daily_limit_r x 1R (ADVISORY)"
+        budget["used_basis"] = USED_BASIS
+        budget["source"] = ("Trade Tracker day budget (today's basis)" if tracker_budget is not None
+                            else "Orchestrator risk-day (Tracker day budget missing)")
         out["risk_today"] = budget
     else:
         out["risk_today"] = {"available": False, "reason": risk_reason or "risk budget unavailable",
@@ -168,7 +182,7 @@ def build_router(tracker_url: str | None = None,
         if body is None:
             log.warning("personal_summary_unavailable reason=%s", reason)
             return {"available": False, "reason": reason, "label": LABEL, "mode": "READ_ONLY"}
-        block, risk_reason = await risk(body)
+        block, risk_reason = (None, None) if tracker_has_budget(body) else await risk(body)
         return {**summarise(body, block, risk_reason), "mode": "READ_ONLY",
                 "source": "Trade Tracker personal positions + Orchestrator risk-day (read-only)"}
 
