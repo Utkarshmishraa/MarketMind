@@ -2,7 +2,7 @@ import { readFileSync } from 'node:fs';
 import { dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import assert from 'node:assert/strict';
-import test from 'node:test';
+import { test } from 'vitest';   // vitest collects this folder (node:test found no suite here)
 
 const here = dirname(fileURLToPath(import.meta.url));
 const client = readFileSync(resolve(here, '../../../../orchestrator/dashboard/desk-ai.js'), 'utf8');

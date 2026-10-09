@@ -1463,7 +1463,7 @@ export default function PortfolioPage() {
                   Show per-stock analyst data ▸
                 </summary>
                 <div style={{ overflowX: 'auto', marginTop: 10 }}>
-                  <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: 11 }}>
+                  <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: 12 }}>
                     <thead>
                       <tr style={{ borderBottom: '1px solid var(--border)' }}>
                         {['Stock', 'Beta', 'PE', showRupees ? 'Target ₹' : 'Target', 'Forecast', 'Drawdown', 'Analyst', 'Weight'].map(h => (
