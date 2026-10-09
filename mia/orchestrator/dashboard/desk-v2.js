@@ -274,14 +274,19 @@
   // ? popover
   const pop = el('div', 'dv-pop'); pop.hidden = true; pop.setAttribute('role', 'dialog'); pop.setAttribute('aria-label', 'Help and settings');
   const reviewHost = el('section', 'dv-review'); reviewHost.hidden = true; reviewHost.setAttribute('aria-label', 'Review');
-  // T-520 (user 9 Oct, live 1673x908): three regions above 1180 px. LEFT = the ideas list from just under the strip to the
-  // bottom; CENTRE = the morning watchlist cards over the case file; RIGHT = the alert summary lines (rail) over the case
-  // file's side column. CSS grid on #desk-v2.dv-3col (desk-v2.css); .dv-top and .dv-rail are display:contents otherwise,
-  // so 1180 px and the phone keep the single-column order. Only the two alert lines move (same nodes, listeners intact).
+  // T-546 (supersedes the T-520 regions): three columns at 1200 px and wider. LEFT = the lanes from just under the strip to
+  // the bottom; CENTRE = the selected item's case file; RIGHT = header row, banners, alert lines (rail) and watchlist cards.
+  // CSS grid on #desk-v2.dv-3col (desk-v2.css); .dv-right, .dv-top and .dv-rail are display:contents otherwise, so narrower
+  // screens and the phone keep the single-column order. Only the two alert lines move (same nodes, listeners intact).
   const topBox = el('div', 'dv-top');
   topBox.append(hdrRow, ctxWhy, ctxPanel, fxBanners, banners);
   const rail = el('aside', 'dv-rail'); rail.setAttribute('aria-label', 'Alerts today');
-  root.append(strip, topBox, watchPanel, rail, desk, reviewHost);
+  // T-546 (BLOCKER, user 9 Oct ~13:10: idea details "hidden below half the screen"): the header row, banners, alert lines
+  // and watchlist cards live in ONE right-hand column (.dv-right) at 1200 px and wider, so the case file starts at the top
+  // of the centre column; below 1200 px .dv-right is display:contents and the stacked order is unchanged.
+  const rightCol = el('div', 'dv-right'); rightCol.setAttribute('aria-label', 'Market context, alerts and watchlist');
+  rightCol.append(topBox, watchPanel, rail);
+  root.append(strip, rightCol, desk, reviewHost);
   document.body.append(root, overlay, pop);
   adoptFx(); setTimeout(adoptFx, 1500); window.addEventListener('load', adoptFx);
   function showView(v) {
@@ -294,8 +299,8 @@
     else { window.MIA_DESK_REVIEW?.hide?.(); render(true); }
     if (!pop.hidden) togglePop(false);
   }
-  function layout(phone) {   // T-520: three regions only on the wide desk view; the alert lines follow the layout
-    const three = !phone && ui.view !== 'review' && window.innerWidth > 1180;
+  function layout(phone) {   // T-520 / T-546: three columns only on the wide desk view (>= 1200 px); the alert lines follow the layout
+    const three = !phone && ui.view !== 'review' && window.innerWidth >= 1200;
     cls(root, 'dv-3col', three);
     if (three && alertLine.parentNode !== rail) rail.append(alertLine, noticeLine);
     else if (!three && alertLine.parentNode !== listCol) { listCol.insertBefore(alertLine, newPill); listCol.insertBefore(noticeLine, newPill); }
@@ -865,7 +870,12 @@
     const side = el('div', 'dv-side');
     side.append(eventsCard(row), contextCard(row));
     body.append(flow, side);
-    const kept = keepCaseView(row.key);
+    // T-546: in the three-column centre the side cards sit UNDER the steps, so the AI assistant panel (desk-ai.js attaches it
+    // to .dv-side on its own tick) is carried into the new side column before the T-527 scroll restore; otherwise the
+    // restore runs against a shorter body and the scroll offset is clamped
+    const kept = keepCaseView(row.key);   // captures the offsets first: moving the panel out of the old body would clamp them
+    const aiPanel = caseCol.querySelector(':scope > .dv-casebody > .dv-side > .dai');
+    if (aiPanel) side.prepend(aiPanel);
     caseCol.replaceChildren(...[head, decisionBar(flow), body].filter(Boolean));
     kept();
   }

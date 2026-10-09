@@ -153,3 +153,17 @@ body.desk-v2-phone .dw-lvhead { grid-column: 1 / -1; }
 body.desk-v2-phone .dw-lv { flex-direction: column; align-items: flex-start; height: auto; gap: 0; white-space: normal; }
 body.desk-v2-phone .dw-lv i { flex: none; } body.desk-v2-phone .dw-lvv { margin-left: 0; }
 .dw-chiptext { flex: none; }   /* the bias itself is never cut; only the checks summary may shorten (full text in the title) */
+/* T-546 (BLOCKER, user 9 Oct): the watchlist moved to the desk's RIGHT column (.dv-right, which scrolls as one), so the
+   cards stack in ONE column there with no inner scroll and no max-height; the T-531 card itself (details left, levels
+   right, fixed 120 px) is unchanged. A card click opens its case file in the centre; the T-525 modal (both charts) opens
+   only from the card's own "Charts" button. */
+#desk-v2.dv-3col .dw-rows { grid-template-columns: minmax(0, 1fr); max-height: none; overflow: visible; }
+.dw-charts { flex: none; height: 18px; padding: 0 6px; border: 1px solid var(--dv-line, #2b3340); border-radius: 9px; background: transparent;
+  color: var(--dv-mu, #a9b2bf); font-size: 12px; line-height: 16px; cursor: pointer; white-space: nowrap; }
+.dw-charts:hover { color: var(--dv-tx, #e7eaef); border-color: var(--dv-line2, #6e7887); }
+.dw-card .dw-rtop .dw-charts { flex: none; }
+/* in the right column the Track toggle shows its star only (full label in its title / aria-label), so the stage, the
+   contract name, Charts and Track fit one 18 px line without clipping a button */
+#desk-v2.dv-3col .dw-tracklbl { display: none; }
+#desk-v2.dv-3col .dw-card .dw-rtop { gap: 6px; }
+#desk-v2.dv-3col .dw-card .dw-rtop b { min-width: 24px; }

@@ -216,7 +216,7 @@ body.desk-v2-phone .dv-pill, body.desk-v2-phone .dv-q { white-space: normal; max
 
 /* wide screens: the side column gets more room; 1366: list 320 */
 @media (min-width: 1600px) { .dv-desk { grid-template-columns: 380px minmax(0, 1fr); } .dv-casebody { grid-template-columns: minmax(0, 1fr) minmax(320px, 36%); } }
-@media (max-width: 1180px) { .dv-casebody { grid-template-columns: minmax(0, 1fr); } }
+@media (max-width: 1199px) { .dv-casebody { grid-template-columns: minmax(0, 1fr); } }
 
 /* teaching (Teaching.dc.html): why-sentence, glossary, Learn-mode lines */
 .dv-whytext { width: 100%; margin: 0; font-size: 13.5px; color: var(--dv-tx); background: var(--dv-s2); border: 1px solid var(--dv-dec-l); border-radius: 6px; padding: 6px 10px; }
@@ -399,30 +399,45 @@ body.desk-v2-phone .dv-ladhead { grid-template-columns: minmax(0, 1fr) 68px 84px
 /* 9 Oct 2026 (user, INOXWIND pick): the steps that do not apply to a watch-only row, as ONE muted line */
 .dv-naline { margin: 0; padding: 6px 10px; font-size: 13.5px; color: var(--dv-dim); border: 1px dashed var(--dv-line); border-radius: 8px; max-width: 72ch; }
 
-/* T-520 (user 9 Oct 2026, live 1673x908): three regions above 1180 px (desk view only; desk-v2.js sets .dv-3col).
-   LEFT = ideas list from just under the strip to the bottom (own scroll); CENTRE = morning watchlist cards, then the case
-   file; RIGHT = the alert summary lines (rail) above the case file's side column (AI assistant, events, market context),
-   aligned to the same width. .dv-top / .dv-rail are display:contents otherwise, so 1180 px and the phone keep today's
-   single-column order. The rail has a fixed minimum height and contain:size, so a changing alert line never moves the
-   case file (CLS 0); it scrolls inside. */
-.dv-top, .dv-rail { display: contents; }
-#desk-v2.dv-3col { display: grid; --dv-listw: 320px; --dv-railw: 290px; grid-template-columns: var(--dv-listw) minmax(0, 1fr) var(--dv-railw);
-  grid-template-rows: auto auto auto minmax(0, 1fr); column-gap: 10px; row-gap: 8px; }
+/* T-546 (BLOCKER, user 9 Oct ~13:10: "the entire section of idea details are getting hidden below half the screen ...
+   watchlist and myTrades and To approve section should be kept on left and right and clicking on any of those should load
+   the data in the center and middle of screen"). Supersedes the T-520 regions (watchlist + alerts above the case file).
+   Three columns at 1200 px and wider (desk view only; desk-v2.js sets .dv-3col), no page scroll:
+     LEFT   the lanes (To approve, My trades + the closed fold, Watching), own scroll;
+     CENTRE the selected item's case file from just under the strip: header, "Why am I seeing this" and the decision bar
+            fixed at its top, steps 1-7 scrolling inside (.dv-casebody); the AI assistant + events + context under them;
+     RIGHT  .dv-right: header row (NIFTY context, bias chip, sound), URGENT / critical banners, the alert lines, then the
+            watchlist cards in one column; one scroll for the whole column, so a banner never moves the centre (CLS 0).
+   Below 1200 px .dv-right / .dv-top / .dv-rail are display:contents and the stacked single-column order is unchanged. */
+.dv-right, .dv-top, .dv-rail { display: contents; }
+#desk-v2.dv-3col { display: grid; --dv-listw: 270px; --dv-rightw: 450px; grid-template-columns: var(--dv-listw) minmax(0, 1fr) var(--dv-rightw);
+  grid-template-rows: auto minmax(0, 1fr); column-gap: 10px; row-gap: 8px; }
 #desk-v2.dv-3col > .dv-strip { grid-column: 1 / -1; grid-row: 1; }
-#desk-v2.dv-3col > .dv-top { display: flex; flex-direction: column; gap: 8px; grid-column: 2 / 4; grid-row: 2; min-width: 0; }
-#desk-v2.dv-3col > .dv-top > .dv-hdrrow, #desk-v2.dv-3col > .dv-top > .dv-ctxpanel, #desk-v2.dv-3col > .dv-top > .dv-fxbanners { margin-left: 0; margin-right: 0; }
-#desk-v2.dv-3col > .dw-panel { grid-column: 2; grid-row: 3; margin: 0; align-self: start; min-width: 0; }
-#desk-v2.dv-3col > .dv-rail { display: flex; flex-direction: column; gap: 6px; grid-column: 3; grid-row: 3; min-width: 0; min-height: 132px; contain: size; overflow: auto; overscroll-behavior: contain; }
-#desk-v2.dv-3col > .dv-rail > .dv-alertline, #desk-v2.dv-3col > .dv-rail > .dv-noticeline { margin: 0; flex: none; }
-/* no alert line today: the rail folds away and the watchlist takes its width (changes only when a line appears/clears) */
-#desk-v2.dv-3col > .dv-rail:not(:has(> :not([hidden]))) { display: none; }
-#desk-v2.dv-3col:not(:has(> .dv-rail > :not([hidden]))) > .dw-panel { grid-column: 2 / 4; }
 #desk-v2.dv-3col > .dv-desk { display: contents; }
-#desk-v2.dv-3col .dv-listcol { grid-column: 1; grid-row: 2 / 5; contain: size; }   /* spans the rows without sizing them */
-#desk-v2.dv-3col .dv-case { contain: size; }
-#desk-v2.dv-3col .dv-case { grid-column: 2 / 4; grid-row: 4; }
-#desk-v2.dv-3col .dv-casebody { grid-template-columns: minmax(0, 1fr) calc(var(--dv-railw) - 11px); }   /* side column under the rail */
-@media (min-width: 1600px) { #desk-v2.dv-3col { --dv-listw: 380px; --dv-railw: 340px; } }
+#desk-v2.dv-3col .dv-listcol { grid-column: 1; grid-row: 2; contain: size; }
+#desk-v2.dv-3col .dv-case { grid-column: 2; grid-row: 2; contain: size; }
+#desk-v2.dv-3col > .dv-right { display: flex; flex-direction: column; gap: 8px; grid-column: 3; grid-row: 2; min-width: 0; min-height: 0; contain: size;
+  overflow-y: auto; overflow-x: hidden; overscroll-behavior: contain; scrollbar-width: thin; }
+#desk-v2.dv-3col > .dv-right > * { flex: none; min-width: 0; }
+#desk-v2.dv-3col > .dv-right > .dv-top { display: flex; flex-direction: column; gap: 6px; order: 0; }
+#desk-v2.dv-3col > .dv-right > .dv-top > .dv-hdrrow, #desk-v2.dv-3col > .dv-right > .dv-top > .dv-ctxpanel, #desk-v2.dv-3col > .dv-right > .dv-top > .dv-fxbanners,
+#desk-v2.dv-3col > .dv-right > .dv-top > .dv-ctxwhytext { margin-left: 0; margin-right: 0; }
+#desk-v2.dv-3col > .dv-right > .dv-rail { display: flex; flex-direction: column; gap: 6px; order: 1; }
+#desk-v2.dv-3col > .dv-right > .dv-rail > .dv-alertline, #desk-v2.dv-3col > .dv-right > .dv-rail > .dv-noticeline { margin: 0; flex: none; }
+#desk-v2.dv-3col > .dv-right > .dv-rail:not(:has(> :not([hidden]))) { display: none; }
+#desk-v2.dv-3col > .dv-right > .dw-panel { order: 2; margin: 0; }
+/* the header row in the narrower right column: the NIFTY context gets two fixed lines (never cut to a few letters), the bias
+   chip + sound controls one; heights fixed from the first paint (CLS 0) */
+#desk-v2.dv-3col > .dv-right .dv-hdrrow { grid-template-rows: 42px 26px; height: 72px; min-height: 72px; }
+#desk-v2.dv-3col > .dv-right .dv-ctxline { height: 42px; align-items: center; }
+#desk-v2.dv-3col > .dv-right .dv-ctxtoggle { height: 42px; align-items: center; }
+#desk-v2.dv-3col > .dv-right .dv-ctxtext { white-space: normal; line-height: 18px; max-height: 36px; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow-wrap: anywhere; }
+#desk-v2.dv-3col > .dv-right .dv-ctxage { min-width: 0; }
+/* the centre is the reading column: steps in one column; the side cards (AI assistant, events, context) under them, and
+   beside them only where the centre is wide enough (1800 px and wider) */
+#desk-v2.dv-3col .dv-casebody { grid-template-columns: minmax(0, 1fr); }
+@media (min-width: 1500px) { #desk-v2.dv-3col { --dv-listw: 330px; --dv-rightw: 440px; } }
+@media (min-width: 1800px) { #desk-v2.dv-3col { --dv-listw: 360px; --dv-rightw: 460px; } #desk-v2.dv-3col .dv-casebody { grid-template-columns: minmax(0, 1fr) 300px; } }
 /* T-520 (user 9 Oct): pinned decision bar under the case header; mirrors step 5 (same buttons clicked, one submission) */
 .dv-decbar { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 8px; padding: 6px 14px; border-bottom: 1px solid var(--dv-line); background: var(--dv-dec-bg); flex: none; }
 .dv-decbar-label { font-size: 13px; color: var(--dv-dec); font-weight: 600; margin-right: 4px; }

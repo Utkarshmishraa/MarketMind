@@ -225,7 +225,9 @@
   let selCard = null, selDeskKey = null;   // the card last opened and the desk key it opened
   const desk = () => root.MIA_DESK_V2 || null;
   // Card click = select its desk row (or a case built from the card when there is none). Never a no-op.
-  function openCard(r) {
+  // T-546 (BLOCKER, user 9 Oct): the case file in the centre column replaces the card modal on a card click / Enter / Space;
+  // the T-525 modal (both charts) opens only from the card's own "Charts" button (withCharts).
+  function openCard(r, withCharts) {
     const D = desk();
     if (!D || !D.select) return;
     const model = D.model && D.model();
@@ -233,8 +235,8 @@
     if (key) { selDeskKey = key; D.api && D.api.select ? D.api.select(key, {scroll: true}) : D.select(key, {scroll: true}); }
     else { const row = caseRow(r.raw); selDeskKey = row.key; if (D.putRow) D.putRow(row); D.api && D.api.select ? D.api.select(row.key, {scroll: false}) : D.select(row.key, {scroll: false}); }
     selCard = r.key; sig = ''; paint();
-    // T-525 (user 9 Oct 11:00): and the card modal (both charts + values + decision bar when approvable) over the desk
-    if (D.openCardModal) D.openCardModal({card: r.raw, view: r, deskKey: selDeskKey});
+    // T-525 (user 9 Oct 11:00): the card modal (both charts + values + decision bar when approvable), on the Charts button only
+    if (withCharts && D.openCardModal) D.openCardModal({card: r.raw, view: r, deskKey: selDeskKey});
   }
   const chip = el('button', 'dw-chip'); chip.type = 'button'; chip.setAttribute('aria-expanded', 'false'); chip.setAttribute('aria-haspopup', 'dialog');
   const chipText = el('span', 'dw-chiptext', 'NIFTY bias: loading…'), chipChecks = el('span', 'dw-chipchecks');
@@ -296,11 +298,13 @@
       const isT = tracked.has(r.key);
       if (isT) row.dataset.tracked = '1';
       if (selCard === r.key && deskSel && deskSel === selDeskKey) row.dataset.selected = '1';
-      // T-525: the card opens its case file (click, Enter or Space); the Track toggle inside does not
+      // T-525 / T-546: the card opens its case file in the centre (click, Enter or Space); Track and Charts inside do not
       const hit = el('div', 'dw-hit'); hit.tabIndex = 0; hit.setAttribute('role', 'button'); hit.setAttribute('aria-label', `Open the case file: ${r.stage} ${r.title}`);
       hit.addEventListener('click', () => openCard(r));
       hit.addEventListener('keydown', ev => { if (ev.key === 'Enter' || ev.key === ' ') { ev.preventDefault(); openCard(r); } });
-      const tr = el('button', 'dw-track', isT ? '★ Tracked' : '☆ Track'); tr.type = 'button'; tr.setAttribute('aria-pressed', String(isT));
+      const tr = el('button', 'dw-track'); tr.type = 'button'; tr.setAttribute('aria-pressed', String(isT));
+      tr.append(el('span', 'dw-trackg', isT ? '★' : '☆'), el('span', 'dw-tracklbl', isT ? ' Tracked' : ' Track'));   // T-546: the label hides in the narrow right column
+      tr.setAttribute('aria-label', isT ? `Tracked: ${r.title}` : `Track: ${r.title}`);
       tr.title = isT ? 'Stop tracking (this browser only)' : 'Track: pin to the top and highlight (this browser only; nothing is ordered or approved)';
       tr.addEventListener('click', ev => { ev.stopPropagation(); if (tracked.has(r.key)) tracked.delete(r.key); else tracked.add(r.key); saveTracked(); sig = ''; paint(); });
       // T-531 (user 9 Oct): two columns with aligned 18 px rows. LEFT = contract + Track, the labelled underlying, the
@@ -309,7 +313,12 @@
       const v = r.values;
       const top = el('div', 'dw-rtop');
       const name = el('b', null, r.title); name.title = r.title;
-      top.append(el('span', 'dw-stage', r.stage), name, tr);
+      const charts = el('button', 'dw-charts', 'Charts'); charts.type = 'button';
+      charts.title = 'Open both charts (underlying + contract) over the desk; reference only, Esc closes';
+      charts.setAttribute('aria-label', `Charts: ${r.title}`);
+      charts.addEventListener('click', ev => { ev.stopPropagation(); openCard(r, true); });
+      charts.addEventListener('keydown', ev => { if (ev.key === 'Enter' || ev.key === ' ') ev.stopPropagation(); });   // the card's own Enter / Space must not also fire
+      top.append(el('span', 'dw-stage', r.stage), name, charts, tr);
       const prices = el('div', 'dw-vals dw-prices num');
       for (const [k, val, tone] of [['Underlying', v.und, v.undTone], ['Premium', v.prem, v.premTone]]) {
         if (!val) {   // keep the row (alignment): the index plan names no contract
@@ -338,7 +347,7 @@
       const body = el('div', 'dw-card'); body.append(left, right);
       hit.append(body);
       row.append(hit);
-      row.title = [r.stage, r.title, r.trigger, [v.und, v.prem].filter(Boolean).join(' · '), lv.rows.map(c => c.title).join(' · '), [r.dist, r.win].filter(Boolean).join(" · "), r.instruction, "Click to open the case file"].filter(Boolean).join(' | ');   // T-520: full text on hover
+      row.title = [r.stage, r.title, r.trigger, [v.und, v.prem].filter(Boolean).join(' · '), lv.rows.map(c => c.title).join(' · '), [r.dist, r.win].filter(Boolean).join(" · "), r.instruction, "Click to open the case file in the centre; Charts opens both charts"].filter(Boolean).join(' | ');   // T-520: full text on hover
       list.append(row);
     }
     panel.append(list);

@@ -286,7 +286,9 @@ test('8 Oct: desk v2 shows the sound controls and the URGENT / entry-alarm banne
   // T-409 / U1: the sound row now shares the header row with the NIFTY context line (sound controls still right under the strip)
   assert.match(v2, /hdrRow\.append\(ctxLine, (watchSlot, )?soundBar\)/);   // 9 Oct: the desk-watch mount sits between them
   assert.match(v2, /topBox\.append\(hdrRow, ctxWhy, ctxPanel, fxBanners, banners\)/);   // T-520: same order inside the top box
-  assert.match(v2, /root\.append\(strip, topBox, watchPanel, rail, desk, reviewHost\)/);
+  // T-546: header row, banners, watchlist and alert rail sit in one right column (display:contents below 1200 px, same order)
+  assert.match(v2, /rightCol\.append\(topBox, watchPanel, rail\)/);
+  assert.match(v2, /root\.append\(strip, rightCol, desk, reviewHost\)/);
   assert.doesNotMatch(v2, /if \(fx\) settings\.appendChild\(fx\)/);   // the ? menu no longer swallows the sound controls
 });
 test('8 Oct (live, PETRONET CONVERTED): a lifecycle update says what changed, in kind-correct words, with the notification text', () => {
