@@ -480,3 +480,74 @@ test('8 Oct counting basis (item C): completed legs vs entries, carried legs nam
   assert.equal(b.text, '1 completed leg incl. 1 carried from an earlier day; 0 entries today');
   assert.equal(M.countingBasis(null, [], 0), null);
 });
+
+// ── T-652 (user 10 Oct ~00:40: "buy sell options are coming together"): the engine posts a bearish option idea as a PE with
+// payload side SELL, meaning BUY PE (T-049: every engine option idea is a long option). The desk labels it 'BUY PE · bearish',
+// its entry is "premium above", the stop is a loss and the targets a profit, exactly as a CE. Only a stock short (or an
+// explicitly short-marked option) is SELL. SIMULATED fixtures.
+const peItem = (id, over = {}) => qItem(id, 3, {payload: {...qItem(id, 3).payload, side: 'SELL', idea_id: `i-${id}`,
+  contract: contract(`NIFTY26O13${id}PE`, 'PE', {display_name: 'NIFTY 13th w OCT 25200 PE', expiry: '2026-10-13'})}, ...over});
+const stockSell = id => ({event_id: id, status: 'PENDING_APPROVAL', category: 'STOCK_IDEA', segment: 'STOCK', title: 'INFY', event_at: iso(4), message: 'SIMULATED',
+  payload: {symbol: 'INFY', event_type: 'NEW_IDEA', side: 'SELL', kind: 'EQUITY', price: 1500, idea_id: `i-${id}`, detail: {stop: 1520, targets: [1460]}},
+  risk_gate: {verdict: 'PASS', checks: []}});
+const t652Src = items => src({monitor: monitor({queue: {items, blocked: [], held: [], watch: []}})});
+
+test('T-652 side words: option ideas are BUY CE · bullish / BUY PE · bearish; a stock SELL stays SELL; short marker only', () => {
+  assert.equal(F.sideLabel({side: 'SELL', option: true, optionType: 'PE'}), 'BUY PE · bearish');
+  assert.equal(F.sideLabel({side: 'BUY', option: true, optionType: 'CE'}), 'BUY CE · bullish');
+  assert.equal(F.sideLabel({side: 'SELL', optionType: 'PE'}), 'BUY PE · bearish', 'an option type alone makes it an option');
+  assert.equal(F.sideLabel({side: 'SELL', option: false}), 'SELL · stock idea');
+  assert.equal(F.sideLabel({side: 'BUY', option: false}), 'BUY · stock');
+  assert.equal(F.sideLabel({side: 'SELL', option: true, optionType: 'PE', short: true}), 'SELL PE · option selling');
+  assert.equal(F.tradeSide({side: 'SELL', option: true}), 'BUY');
+  assert.equal(F.tradeSide({side: 'SELL', option: false}), 'SELL');
+  assert.equal(F.tradeSide({side: 'BUY', option: true, short: true}), 'SELL');
+});
+
+test('T-652 PE idea with payload side SELL: lane row, case chip, entry "above", stop a loss and targets a profit', () => {
+  const s = t652Src([peItem('P'), qItem('A', 5)]);
+  const desk = M.buildDesk(s, {now: NOW});
+  const pe = desk.byKey.get('q:P'), ce = desk.byKey.get('q:A');
+  assert.match(pe.sub, /^BUY PE · bearish · /);
+  assert.match(ce.sub, /^BUY CE · bullish · /);
+  assert.doesNotMatch(pe.sub, /SELL/);
+  assert.match(desk.byKey.get('wait:w1').sub, /^BUY CE · bullish · approved /, 'a waiting row with only a Kite tradingsymbol is an option too');
+  const idea = M.caseSteps(pe, s, {now: NOW}).find(st => st.id === 'idea');
+  assert.equal(idea.chip.text, 'BUY PE · bearish');
+  assert.equal(idea.lines.find(l => l.k === 'Side').v, 'BUY PE · bearish');
+  assert.match(idea.lines.find(l => l.k === 'Entry condition').v, /^only if the premium trades above 100\.00 \(stop-limit: trigger 100\.00, limit a little above\)$/);
+  assert.match(idea.lines.find(l => l.k === 'SL').v, /−₹1,300\/lot/);      // (80 − 100) × 65: a loss
+  assert.match(idea.lines.find(l => l.k === 'T1').v, /\+₹1,950\/lot/);     // (130 − 100) × 65: a profit
+  assert.equal(idea.headline.find(h => h.k === 'Entry').v, 'premium above 100.00');
+  assert.ok(!JSON.stringify([idea.chip, idea.lines, idea.headline]).includes('SELL'), 'no SELL anywhere in the idea box of a long put');
+  const ceIdea = M.caseSteps(ce, s, {now: NOW}).find(st => st.id === 'idea');
+  assert.equal(ceIdea.chip.text, 'BUY CE · bullish');
+  // the plain layer of the case file (desk-v2.js plainFor): same side as the model
+  const sd = M.ideaSideOf(pe.src, pe.idea);
+  assert.deepEqual([sd.side, sd.label], ['BUY', 'BUY PE · bearish']);
+  const p = F.plainIdea({entry: 100, stop: 80, targets: [130], lot: 65, side: sd.side, option: true});
+  assert.match(p.sentence, /premium trades above ₹100\.00/);
+  assert.equal(p.cards.find(c => c.label === 'Target 1 ₹').sub, '+₹1,950 per lot');
+  assert.equal(p.ladder.find(r => r.label === 'Target 1').tone, 'up');
+  // plainIdea itself never reads a payload SELL on an option as selling
+  assert.match(F.plainIdea({entry: 100, stop: 80, targets: [130], lot: 65, side: 'SELL', option: true}).sentence, /trades above/);
+});
+
+test('T-652 a stock SELL idea is still a short: SELL label, entry below, profit when the price falls to the target', () => {
+  const s = t652Src([stockSell('S')]);
+  const row = M.buildDesk(s, {now: NOW}).byKey.get('q:S');
+  assert.match(row.sub, /^SELL · stock idea · /);
+  const idea = M.caseSteps(row, s, {now: NOW}).find(st => st.id === 'idea');
+  assert.equal(idea.chip.text, 'SELL · stock idea');
+  assert.match(idea.lines.find(l => l.k === 'Entry condition').v, /^only if the price trades below 1,500\.00/);
+  assert.equal(idea.headline.find(h => h.k === 'Entry').v, 'price below 1,500.00');
+  assert.match(idea.lines.find(l => l.k === 'T1').v, /^T1 1,460\.00 \(\+40\.00/);   // (1500 − 1460): a profit for a short
+});
+
+test('T-652 a paper option idea (approaching) with side SELL reads as a long option; a short-marked option stays SELL', () => {
+  const p = F.plainWatchRow({kind: 'approaching', name: 'NIFTY 25200 PE', src: {side: 'SELL', entry: 100, stop: 80, targets: [130], contract: {option_type: 'PE'}}});
+  assert.match(p.sentence, /rises above ₹100\.00.*would BUY/);
+  assert.doesNotMatch(p.sentence, /SELL/);
+  const short = M.ideaSideOf({category: 'OPTION_SELL_IDEA', payload: {side: 'SELL', contract: {option_type: 'CE'}}}, null);
+  assert.deepEqual([short.side, short.label], ['SELL', 'SELL CE · option selling']);
+});

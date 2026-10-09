@@ -332,7 +332,7 @@
     const idea = w.idea || {};
     return baseRow({key: `wait:${w.key}`, lane: 'waiting', kind: 'waiting', src: w, symbol: w.tradingsymbol, exchange: 'NFO', ideaId: w.idea_id,
       token: idea.instrument_token, sortAt: tsOf(w.approved_at), name: idea.name || w.tradingsymbol || w.idea_id,
-      sub: `approved ${hhmm(w.approved_at)} · ${F.leftText(w.lapse_at)}`, metric: price(idea.entry), chip: {text: 'WAITING', tone: 'info'}, tier: 'info',
+      sub: `${ideaSideOf(w, idea).label} · approved ${hhmm(w.approved_at)} · ${F.leftText(w.lapse_at)}`, metric: price(idea.entry), chip: {text: 'WAITING', tone: 'info'}, tier: 'info',
       lvl: levelsLine([num(idea.entry) && `E ${price(idea.entry)}`, num(idea.stop) && `SL ${price(idea.stop)}`, num((idea.targets || [])[0]) && `T1 ${price(idea.targets[0])}`]) || 'levels —'});
   }
   // audit 9 Oct: a notice event (risk.yaml idea_gate.not_approvable_events, APPROACHING) or a card the server says is a
@@ -391,7 +391,7 @@
     return baseRow({soundNote, key: `q:${item.event_id}`, lane: notice ? 'watching' : 'approve', group: notice ? 'approaching' : undefined, kind: 'idea', queueKind: kind, src: item, idea, symbol: lv.c?.tradingsymbol || null,
       exchange: lv.c?.exchange || (lv.c ? 'NFO' : 'NSE'), ideaId: item.payload?.idea_id || null, token: lv.c?.instrument_token, segment: item.segment || (item.category === 'STOCK_IDEA' ? 'STOCK' : 'FNO'),
       sortAt: tsOf(itemTimeIso(item)), name: displayName(lv.c, item.payload?.symbol || item.symbol || item.title),
-      sub: `${stamp(itemTimeIso(item))}${lv.c ? ` · ${prem.text}` : ''}${soundNote ? ` · ${soundNote}` : ''}`, lvl: lvl || 'levels —', metric: num(lv.rr) ? `R:R ${lv.rr.toFixed(2)}` : '—',
+      sub: `${ideaSideOf(item, idea).label} · ${stamp(itemTimeIso(item))}${lv.c ? ` · ${prem.text}` : ''}${soundNote ? ` · ${soundNote}` : ''}`, lvl: lvl || 'levels —', metric: num(lv.rr) ? `R:R ${lv.rr.toFixed(2)}` : '—',
       chip, approval, approvable: approval.mode !== 'none', test, tier: approval.mode !== 'none' ? 'decide' : 'info', flags, premium: prem, expiry: exp});
   }
   function watchRows(src, ctx) {
@@ -620,6 +620,19 @@
     const p = (item && item.payload) || item || {};
     return Boolean(item && (item.category === 'OPTION_SELL_IDEA' || String(p.kind || '').toUpperCase() === 'OPTION_SELL' || String(p.position || '').toUpperCase() === 'SHORT'));
   };
+  // T-652 (user 10 Oct: bearish option ideas showed "SELL"): the traded side and the side label of an idea or an approved
+  // waiting idea (desk-format.js tradeSide / sideLabel). An option idea is a long option (BUY CE · bullish / BUY PE ·
+  // bearish) whatever its payload side says, unless it carries an explicit short marker (sellMarked); a stock idea keeps
+  // its own side (SELL = a cash short). Used for the entry direction, the P&L sign of the levels and the labels.
+  function ideaSideOf(item, idea, extraShort) {
+    const p = (item && item.payload) || {}, c = p.contract || item?.contract || idea?.contract || null;
+    const k = String(p.kind || idea?.kind || '').toUpperCase(), cat = String(item?.category || '');
+    const ts = String(c?.tradingsymbol || item?.tradingsymbol || idea?.tradingsymbol || '').toUpperCase();
+    const symType = OPTION_SYM.test(ts) ? ts.slice(-2) : '';   // a waiting row may carry only the Kite tradingsymbol
+    const option = Boolean(c) || Boolean(symType) || k === 'OPTION' || k === 'OPTION_SELL' || cat === 'OPTION_IDEA' || cat === 'OPTION_SELL_IDEA';
+    const spec = {side: p.side ?? item?.side ?? idea?.side, option, optionType: c?.option_type || symType, short: sellMarked(item) || Boolean(extraShort)};
+    return {side: F.tradeSide(spec), label: F.sideLabel(spec), option};
+  }
   function cardInstrument(card) {   // a desk/watch watchlist card (desk_watch.py row)
     const c = card || {};
     if (c.segment === 'STOCK' || String(c.instrument_kind || '').toUpperCase() === 'EQUITY') return {kind: 'EQUITY', short: false};
@@ -1169,17 +1182,22 @@
       const entry = it ? it.entry : idea.entry, stop = it ? it.stop : idea.stop, targets = it ? it.targets : idea.targets || [];
       const c = it ? it.c : idea.contract;
       const lot = lotOf(c?.lot_size, row.src.liquidity?.lot_size, row.src.lot_size);
-      const facts = levelFacts({entry, stop, targets, lotSize: lot, oneR: budget.one_r, side: it?.pay?.side === 'SELL' ? 'SELL' : 'BUY'});
+      // T-652: an option idea is a long option (entry above, loss below the entry, profit at the targets) even when the
+      // engine's payload side says SELL (= a bearish long PE); only a stock short or a short-marked option is SELL
+      const sd = ideaSideOf(row.src, {...idea, contract: c}, kind === 'position' && num(row.src.quantity) && row.src.quantity < 0);
+      const side = sd.side, below = side === 'SELL';
+      const facts = levelFacts({entry, stop, targets, lotSize: lot, oneR: budget.one_r, side});
       const reasons = (it?.d?.reasons || idea?.reasons || []).slice(0, 5);
-      const ot = c?.option_type;
-      steps.push({n: 2, id: 'idea', title: 'Idea', state: 'done', chip: {text: kind === 'position' ? 'AS APPROVED' : ot ? `BUY ${ot}` : 'IDEA', tone: 'info'},
-        lines: [kv('Entry condition', num(entry) ? `only if the ${c ? 'premium' : 'price'} trades ${it?.pay?.side === 'SELL' ? 'below' : 'above'} ${price(entry)} (stop-limit: trigger ${price(entry)}, limit a little ${it?.pay?.side === 'SELL' ? 'below' : 'above'})` : '—'),
+      const knownSide = sd.option || (it?.pay?.side ?? idea?.side) != null;
+      steps.push({n: 2, id: 'idea', title: 'Idea', state: 'done', chip: {text: kind === 'position' ? 'AS APPROVED' : knownSide ? sd.label : 'IDEA', tone: 'info'},
+        lines: [kv('Side', sd.label),
+          kv('Entry condition', num(entry) ? `only if the ${c ? 'premium' : 'price'} trades ${below ? 'below' : 'above'} ${price(entry)} (stop-limit: trigger ${price(entry)}, limit a little ${below ? 'below' : 'above'})` : '—'),
           ...facts.map(f => kv(f.label, levelText(f), f.label === 'SL' ? 'crit' : 'up')),
           ...(num(idea?.underlying_invalidation) ? [kv('Invalid if', `${idea.symbol || c?.underlying || 'underlying'} crosses ${price(idea.underlying_invalidation)} (points)${row.flags.includes('INDEX FROZEN') ? ' · UNAVAILABLE while the index is frozen' : ''}`)] : []),
           kv('Horizon', horizonOf(row.src, idea, c))],
         notes: [...reasons.map(r => `why: ${r}`), num(budget.one_r) ? `R is relative to ${money(budget.one_r)} (1R from the risk budget).` : 'R unknown: 1R is not available from the risk budget.'],
         actions: [], message: messageOf(row.src, idea),
-        headline: ideaHeadline({entry, stop, targets, facts, unit: c ? 'premium' : 'price', side: it?.pay?.side === 'SELL' ? 'SELL' : 'BUY', horizon: horizonOf(row.src, idea, c)}),
+        headline: ideaHeadline({entry, stop, targets, facts, unit: c ? 'premium' : 'price', side, horizon: horizonOf(row.src, idea, c)}),
         ladder: {unit: c ? 'premium' : 'price', entry: num(entry) ? entry : null, stop: num(stop) ? stop : null, targets: (targets || []).filter(num).slice(0, 3),
           ltp: null, ltpLabel: null}});
     } else if (kind === 'position') steps.push(NA(2, 'idea', 'Idea', `Personal trade; no MIA idea linked${row.src.hint ? ` · ${row.src.hint.note || 'matches an MIA idea'} (not approved)` : ''}.`, 'personal trade, no MIA idea'));
@@ -1693,6 +1711,8 @@
       carriedNames: carriedLegs.map(l => l.display_name || l.name || l.tradingsymbol).filter(Boolean),
       winsBasis: 'wins and losses count completed legs (gross, before charges); a carried leg counts on the day it closes'};
   }
+  // ranking direction (which list of the daily scan to look in), not a trade side: a PE is bearish = the scan's "sell"
+  // (bearish) list even though the trade is BUY PE (T-652); never shown as text
   function directionOf(row) {
     const ts = String(row?.tradingsymbol || '').toUpperCase();
     return /PE$/.test(ts) ? 'SELL' : /CE$/.test(ts) ? 'BUY' : String(row?.side || 'BUY').toUpperCase() === 'SELL' ? 'SELL' : 'BUY';
@@ -1869,7 +1889,7 @@
       detail: none ? 'No NIFTY context recorded yet.' : ''};
   }
 
-  const api = Object.freeze({SETTINGS, LANES, COLUMNS, FOLDABLE_LANES, FOLDED_BY_DEFAULT, STAGES, ideaStage, stageCounts, endedCounts, laneOrder, lanesInOrder, FILTERS, groupAlerts, tierOfAlert, levelFacts, levelText, sizingFacts, premiumFacts, liquidityFacts,
+  const api = Object.freeze({SETTINGS, LANES, COLUMNS, FOLDABLE_LANES, FOLDED_BY_DEFAULT, STAGES, ideaStage, stageCounts, endedCounts, laneOrder, lanesInOrder, FILTERS, groupAlerts, tierOfAlert, levelFacts, levelText, ideaSideOf, sizingFacts, premiumFacts, liquidityFacts,
     DESK_TABS, OTHER_TAB, ALL_TAB, TAB_IDS, DEFAULT_TAB, tabDef, tabOf, tabOfCard, unitOf, instrumentOf, cardInstrument, tabBadges, parseTabPrefs,
     levelsOfItem, displayName, phaseOf, expiryFacts, buildDesk, defaultSelection, neighbour, stripFacts, dayStripFacts, disciplineFacts, caseSteps, whyLine, istClock,
     capFold, floodGroups, closedReview, productTag, heldSizing, riskAtStopNow, legEvents, rulesFromItems, riskDayFacts, cardFactLines, GLOSSARY, STEP_LEARN, decisionNote, horizonOf, infoAlertLine, silencedLine, keptForReview, composeTitle, adoptAlertControls,

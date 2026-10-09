@@ -995,9 +995,17 @@
     const l1 = el('div', 'dv-chl1'), l2 = el('div', 'dv-chl2');
     if (isPhone()) l1.appendChild(btn('‹ Back', 'dv-btn-small', () => { document.body.classList.remove('dv-case-open'); }));
     l1.appendChild(el('h2', null, row.name));
-    l1.appendChild(el('span', 'dv-kind', `${row.kindLabel || {position: row.src.link ? 'Active · from an MIA idea' : 'Active · personal position', ended: 'Ended today · read-only', waiting: 'Approved idea · waiting for your entry', idea: 'Idea to approve', pick: "Today's pick", observed: 'Observed signal', plan: "Today's plan", watch: 'Index watch', approaching: 'Paper idea (approaching)', closed: 'Closed today', decided: 'Decided today'}[row.kind] || row.kind}${gone ? ' · this row has left the list' : ''}`));
     const tags = el('span', 'dv-tags');
     const c = row.kind === 'idea' ? M.levelsOfItem(row.src, row.idea).c : row.kind === 'waiting' ? row.src.idea?.contract : null;
+    // T-652: an idea's kind names its traded side first ("BUY PE · bearish idea"), never SELL for a long put; inside the kind
+    // text, not as one more tag, so line 1 of the header keeps its width at 1366 (T-611 header height)
+    const sd = row.kind === 'idea' || row.kind === 'waiting' ? M.ideaSideOf(row.src, row.kind === 'idea' ? {...(row.idea || {}), contract: c} : row.src.idea) : null;
+    if (sd) {
+      const kind = el('span', 'dv-kind'), st = el('strong', 'dv-sidetag', sd.label); st.dataset.side = sd.side;
+      kind.append(st, document.createTextNode(row.kind === 'idea' ? ' idea' : ' · approved, waiting for your entry'));
+      if (gone) kind.appendChild(document.createTextNode(' · this row has left the list'));
+      l1.appendChild(kind);
+    } else l1.appendChild(el('span', 'dv-kind', `${row.kindLabel || {position: row.src.link ? 'Active · from an MIA idea' : 'Active · personal position', ended: 'Ended today · read-only', waiting: 'Approved idea · waiting for your entry', idea: 'Idea to approve', pick: "Today's pick", observed: 'Observed signal', plan: "Today's plan", watch: 'Index watch', approaching: 'Paper idea (approaching)', closed: 'Closed today', decided: 'Decided today'}[row.kind] || row.kind}${gone ? ' · this row has left the list' : ''}`));
     if (row.kind === 'position' && row.product) tags.appendChild(tag(row.product, row.product.startsWith('MIS') ? 'info' : 'act'));   // 8 Oct: NRML · carried overnight
     // 8 Oct 2026 (user: overnight carry allowed): an option idea is never labelled intraday-only (carry is allowed)
     else if (row.kind === 'position') tags.appendChild(tag('PRODUCT UNKNOWN', 'info'));
@@ -1286,7 +1294,9 @@
       if ((kind === 'idea' || kind === 'waiting') && st.id === 'idea') {
         const it = kind === 'idea' ? M.levelsOfItem(r, row.idea) : {entry: r.idea?.entry, stop: r.idea?.stop, targets: r.idea?.targets || [], c: r.idea?.contract};
         const lot = F.lotOf(it.c?.lot_size, r.liquidity?.lot_size, r.lot_size, r.idea?.lot_size);
-        const p = F.plainIdea({entry: it.entry, stop: it.stop, targets: it.targets, lot, side: it.pay?.side === 'SELL' ? 'SELL' : 'BUY', option: Boolean(it.c)});
+        // T-652: the traded side (an option idea is BUY CE / BUY PE; a payload side SELL on it is a bearish long PE)
+        const sd = M.ideaSideOf(r, kind === 'idea' ? {...(row.idea || {}), contract: it.c} : r.idea);
+        const p = F.plainIdea({entry: it.entry, stop: it.stop, targets: it.targets, lot, side: sd.side, option: sd.option});
         return {sentence: p.sentence, cards: p.cards, ladder: p.ladder, ladderUnit: num(lot) ? '1 lot' : null};
       }
       if (['pick', 'observed', 'plan', 'watch', 'approaching'].includes(kind) && st.id === 'idea') {

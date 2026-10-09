@@ -262,9 +262,28 @@
     if (noPnl && ladder) ladder.forEach(r => { if (r.kind === 'now') { r.rupees = ''; r.tone = ''; } });
     return {sentence, risk, cards, ladder};
   }
+  // T-652 (user 10 Oct: "buy sell options are coming together"): the side an idea is TRADED on. Every option idea the
+  // engine posts is a long option (T-049: buy CE = bullish, buy PE = bearish; orchestrator/ideas/service.py); its payload
+  // side "SELL" means a bearish long PE, never option writing. An option is SELL only on an explicit short marker
+  // (short = true: a short option position, quantity < 0, or an option-selling idea); a stock idea keeps its own side
+  // (SELL = a cash short). Used for the entry direction, the P&L sign and every side label on the desk.
+  const OPTION_TYPE = ot => (/^(CE|PE)$/.test(String(ot || '').toUpperCase()) ? String(ot).toUpperCase() : '');
+  function tradeSide({side, option, optionType, short} = {}) {
+    if (option || OPTION_TYPE(optionType)) return short ? 'SELL' : 'BUY';
+    return String(side || '').toUpperCase() === 'SELL' ? 'SELL' : 'BUY';
+  }
+  /** The side label of an idea (cards, lanes, case header, AI text); same words as ideas-view.js cardSummary. */
+  function sideLabel({side, option, optionType, short} = {}) {
+    const ot = OPTION_TYPE(optionType);
+    if (option || ot) {
+      if (short) return ot ? `SELL ${ot} · option selling` : 'SELL option · option selling';
+      return ot ? `BUY ${ot} · ${ot === 'PE' ? 'bearish' : 'bullish'}` : 'BUY option · type unavailable';
+    }
+    return tradeSide({side}) === 'SELL' ? 'SELL · stock idea' : 'BUY · stock';
+  }
   /** An idea's levels (entry trigger, stop, targets) for a beginner; per-lot rupees when the lot size is known. */
-  function plainIdea({entry, stop, targets, lot, side, option} = {}) {
-    const sell = side === 'SELL';
+  function plainIdea({entry, stop, targets, lot, side, option, short} = {}) {
+    const sell = tradeSide({side, option, short}) === 'SELL';
     const t = (targets || []).filter(num);
     const what = option ? 'premium' : 'price';
     const perLot = v => (num(v) && num(entry) && num(lot) ? (sell ? -1 : 1) * (v - entry) * lot : null);
@@ -333,7 +352,7 @@
    * scorePartial, status, triggeredPrice, option, lead, tail, unitWord}.
    */
   function plainWatchLevels(o = {}) {
-    const sell = String(o.side || '').toUpperCase() === 'SELL';
+    const sell = tradeSide({side: o.side, option: o.option, short: o.short}) === 'SELL';   // T-652: an option paper idea is a long option
     const trig = num(o.trigger) ? o.trigger : null;
     const t = (o.targets || []).filter(num);
     const name = o.name || 'this stock';
@@ -461,7 +480,7 @@
     return {items: rows.items, watch: rows.watch, blocked: [], held: [], day, today: day === today};
   }
 
-  const MIA_FMT = Object.freeze({plainWatchLevels, plainPick, plainWatchRow, triggerWords, naLine, contextText, plainPosition, plainIdea, plainIdeaRisk, plainClosed, priceLadder, PLAIN_TERMS, testGate, TEST_TITLE, num, money, price, signedMoney, ist, hhmm, words, istDay, todayIst, stamp, tsOf, kiteName, kiteExpiry,
+  const MIA_FMT = Object.freeze({tradeSide, sideLabel, plainWatchLevels, plainPick, plainWatchRow, triggerWords, naLine, contextText, plainPosition, plainIdea, plainIdeaRisk, plainClosed, priceLadder, PLAIN_TERMS, testGate, TEST_TITLE, num, money, price, signedMoney, ist, hhmm, words, istDay, todayIst, stamp, tsOf, kiteName, kiteExpiry,
     LIFECYCLE_RE, queueKind, itemTimeIso, lotOf, initialStopText, paperStop, newestEntryFirst, levelsIssueText, gateVerdict, gateValue, BT_LAYER, btMonth, btStats,
     approveBlockReason, pctText, lotsText, ageText, leftText, kiteSymbolText, COPY_LABEL, COPY_MS, copyPlainText, AI_CHIP, aiChip, testQueueRows});
   if (typeof module !== 'undefined' && module.exports) module.exports = MIA_FMT;

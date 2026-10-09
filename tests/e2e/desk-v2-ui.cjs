@@ -49,6 +49,9 @@ let t603 = false, t603More = false;
 // T-612: /__fixture/t612?on=1 adds an idea-linked open position (pLINK), a CRITICAL stop alert on the closed 24900 PE leg and a
 // paper idea (not approved, lapsed, then T1 on paper) in GET /ideas. SIMULATED.
 let t612 = false;
+// T-652: /__fixture/t652?on=1 adds a bearish option idea as the engine posts it: a PE contract with payload side SELL (= BUY PE,
+// T-049: every engine option idea is a long option). SIMULATED.
+let t652 = false;
 const paperIdea = () => ({idea_id: 'i-paper', status: 'CLOSED', symbol: 'NIFTY', kind: 'OPTION', segment: 'FNO', entry: 100, stop: 80, targets: [130], contract: contract('NIFTY26OCTPAPERCE', 'CE', {display_name: 'NIFTY OCT 25050 CE'}),
   events: [{type: 'NEW_IDEA', at: iso(45)}, {type: 'TARGET_1_HIT', at: iso(5)}], approval: {inbox_status: 'LAPSED', approved: false, link_state: null}});
 const stockIdea = (id, minAgo, side) => ({event_id: id, status: 'PENDING_APPROVAL', category: 'STOCK_IDEA', segment: 'STOCK', title: `SIMULATED ${id}`, event_at: iso(minAgo), message: `SIMULATED stock idea ${id}`,
@@ -130,7 +133,8 @@ function monitor() {
   return {version: `v${tick}`, as_of: iso(0), config: {poll_seconds: 15, quote_stale_seconds: 120, closed_linger_seconds: 0},
     active, waiting: [{key: 'w1', link_id: 'L1', idea_id: 'i-w1', tradingsymbol: 'NIFTY26OCT25300CE', approved_at: iso(20), lapse_at: iso(-30), idea: {name: 'SIMULATED NIFTY OCT 25300 CE', entry: 90, stop: 70, targets: [110]}}],
     queue: {items: [qItem('25100', 5), qItem('25150', 15, {liquidity: {verdict: 'OK', bid: 111, ask: 112, as_of: iso(0.05), lot_size: 65}}),
-      ...(t603 ? [stockIdea('S1', 6, 'BUY'), stockIdea('S2', 8, 'SELL')] : []), ...(t603 && t603More ? [stockIdea('S3', 0.5, 'BUY')] : [])],
+      ...(t603 ? [stockIdea('S1', 6, 'BUY'), stockIdea('S2', 8, 'SELL')] : []), ...(t603 && t603More ? [stockIdea('S3', 0.5, 'BUY')] : []),
+      ...(t652 ? [qItem('PE652', 3, {payload: {...qItem('PE652', 3).payload, side: 'SELL', contract: contract('NIFTY26OCT25000PE', 'PE', {strike: 25000, display_name: 'NIFTY OCT 25000 PE'})}})] : [])],
       blocked: [qItem('25200', 10, {blocked_by: ['LIQUIDITY_THIN'], liquidity: {verdict: 'THIN', bid: 99, ask: 104, reasons: ['spread 5% above the 2.5% limit'], lot_size: 65}})],
       held: [qItem('25250', 12, {payload: {...qItem('25250', 12).payload, backtest_hold: {code: 'NEG_EXPECTANCY', reason: 'SIMULATED negative expectancy'}}})],
       watch: [{event_id: 'W1', category: 'INDEX_PLAN', status: 'PENDING_APPROVAL', event_at: iso(200), payload: {symbol: 'NIFTY', event_type: 'WATCHLIST', bullish_above: 25300, bearish_below: 25000}}],
@@ -164,6 +168,7 @@ const server = http.createServer((req, res) => {
   if (p === '/__fixture/slowmon') { slowMonitor = u.searchParams.get('on') === '1'; return json(res, {slowMonitor}); }
   if (p === '/__fixture/t603') { t603 = u.searchParams.get('on') === '1'; t603More = u.searchParams.get('more') === '1'; return json(res, {t603, t603More}); }
   if (p === '/__fixture/t612') { t612 = u.searchParams.get('on') === '1'; return json(res, {t612}); }
+  if (p === '/__fixture/t652') { t652 = u.searchParams.get('on') === '1'; return json(res, {t652}); }
   if (p === '/__fixture/acks') { acks.clear(); return json(res, {acks: 0}); }
   if (p === '/__fixture/extra') { extra = u.searchParams.get('on') === '1'; return json(res, {extra}); }
   if (p === '/api/orchestrator/monitor') { tick += 1; if (slowMonitor) return setTimeout(() => json(res, monitor()), 2500); return json(res, monitor()); }
@@ -865,6 +870,37 @@ const server = http.createServer((req, res) => {
       await fetchFixture('/__fixture/watchrows?n=0');
       await fetchFixture('/__fixture/flood?on=0');
       console.log('[ok] T-612 desk = ideas and alerts at every stage (stage strip, Active, Ended today, no closed trades, no P&L) + the CRITICAL safety test');
+    }
+    {   // T-652 (user 10 Oct ~00:40, "buy sell options are coming together"): a bearish option idea posted with payload side SELL
+      // is a long put. Its lane row, case header and idea box say "BUY PE · bearish", never SELL; the entry is "premium above"
+      // and Target 1 is a profit per lot, as for a CE (old code: "premium below", SL +₹1,300, T1 −₹1,950). 1366x768, SIMULATED.
+      await fetchFixture('/__fixture/t652?on=1');
+      const ctx = await frozenContext({viewport: {width: 1366, height: 768}, timezoneId: 'Asia/Kolkata'});
+      const page = await ctx.newPage();
+      page.on('pageerror', e => errors.push(`T-652: ${e}`));
+      await page.goto(BASE + '?desk=v2', {waitUntil: 'domcontentloaded'});
+      const row = page.locator('.dv-row[data-key="q:PE652"]');
+      await row.waitFor();
+      const sub = await row.locator('.dv-rsub').textContent();
+      assert.match(sub, /^BUY PE · bearish · /, `T-652: the lane row names the long put (${sub})`);
+      assert.doesNotMatch(await row.textContent(), /SELL/, 'T-652: no SELL on the long-put row');
+      assert.match(await page.locator('.dv-row[data-key="q:25100"] .dv-rsub').textContent(), /^BUY CE · bullish · /, 'T-652: a CE idea reads BUY CE · bullish');
+      assert.match(await page.locator('.dv-row[data-key="wait:w1"] .dv-rsub').textContent(), /^BUY CE · bullish · approved /, 'T-652: the approved, waiting option idea names its side');
+      await row.click();
+      await page.waitForSelector('.dv-case .dv-box[data-step="idea"]');
+      assert.equal(await page.locator('.dv-casehead .dv-sidetag').textContent(), 'BUY PE · bearish', 'T-652: the case header names the side');
+      assert.doesNotMatch(await page.locator('.dv-casehead').textContent(), /SELL/, 'T-652: no SELL in the case header');
+      await page.locator('.dv-box[data-step="idea"] .dv-boxhead').click();
+      await page.waitForSelector('.dv-boxdetail:not([hidden]) .dv-step[data-step="idea"]');
+      const ideaText = (await page.locator('.dv-box[data-step="idea"]').textContent()) + (await page.locator('.dv-boxdetail:not([hidden]) .dv-step[data-step="idea"]').textContent());
+      assert.match(ideaText, /BUY PE · bearish/, 'T-652: the idea box chip says BUY PE · bearish');
+      assert.match(ideaText, /premium above 100\.00|premium trades above 100\.00/, 'T-652: the entry is premium ABOVE');
+      assert.match(ideaText, /\+₹1,950/, 'T-652: Target 1 is a profit per lot ((130 − 100) × 65)');
+      assert.doesNotMatch(ideaText, /SELL|premium below|premium trades below/, `T-652: no SELL and no "below" entry in the long-put idea box (${ideaText.slice(0, 300)})`);
+      if (process.env.SHOTS) await page.screenshot({path: path.join(SHOTS, 't652-long-put-1366.png')});
+      await ctx.close();
+      await fetchFixture('/__fixture/t652?on=0');
+      console.log('[ok] T-652 a bearish option idea reads BUY PE · bearish (row, case header, idea box), entry above, targets a profit');
     }
     {   // T-527 (user 9 Oct 11:25): the case file keeps its scroll position across polls and forced re-renders (1366x768)
       const ctx = await frozenContext({viewport: {width: 1366, height: 768}, timezoneId: 'Asia/Kolkata'});
