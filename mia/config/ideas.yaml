@@ -51,7 +51,7 @@ options:                      # D-001: carry is allowed; cards show overnight/we
   min_risk_pct: 17.5          # premium stop is at least this far below entry (noise floor)
   targets_r: [1.0, 1.5, 2.33]
   risk_free_rate: 0.052       # = config/market_rates.yaml (RBI 91-day T-bill cut-off 5.2089 %, 9 Sep 2026)
-  exit_days_before_expiry: 2
+  exit_days_before_expiry: 7   # calendar-day safety cutoff; exits conservatively before the E-4 session window
 
 ranking:
   top_n: 6                   # display shortlist only; notification budgets below are unchanged
@@ -82,7 +82,8 @@ staged:
   tick: 0.05
   strike_rule: first_otm        # indices: nearest 100-strike in the money side (e.g. 22700 CE at 22,757)
   strike_atr: 0.6
-  min_days_to_expiry: 6         # stock options: CALENDAR days (unchanged; the E-4 rule is T-598)
+  min_days_to_expiry: 6         # retained for saved runs; stock chooser now enforces the session floor below
+  stock_min_sessions_to_expiry: 5 # stock options: no new idea inside E-4; count NSE sessions (T-598)
   # T-597 (decision D-22, user 9 Oct 2026): index options need at least this many NSE TRADING SESSIONS to expiry
   # (entry day not counted, expiry day counted, weekends + config/market_calendar.json holidays excluded;
   # market_schedule.trading_sessions_to_expiry). 3 = horizon_sessions + 1 (expert panel

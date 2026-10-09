@@ -558,6 +558,7 @@ settings:
     strike_rule: first_otm
     strike_atr: 0.6
     min_days_to_expiry: 6
+    stock_min_sessions_to_expiry: 5
     index_min_sessions_to_expiry: 3
     index_targets:
     - NIFTY
@@ -576,7 +577,7 @@ settings:
     - 0.48
     - 0.9
   label: Staged option alert levels
-  meaning: 'How staged option ideas are timed and levelled: watch hold, pullback, ATR targets and stop, minimum risk, expiry window, and which indices the rule scans (index_targets: NIFTY, BANKNIFTY since T-591, 9 Oct 2026). Expiry window: stock options min_days_to_expiry in calendar days; index options index_min_sessions_to_expiry in NSE trading sessions (entry day not counted, expiry day counted; T-597, decision D-22, 9 Oct 2026).'
+  meaning: 'How staged option ideas are timed and levelled: watch hold, pullback, ATR targets and stop, minimum risk, expiry window, and which indices the rule scans. Expiry window: stock options stock_min_sessions_to_expiry (5 NSE trading sessions, E-5; no new ideas inside E-4, T-598); index options index_min_sessions_to_expiry in NSE trading sessions (T-597). Stock option idea reasons include a physical-settlement carry notice citing NSE Clearing circular 109/2018.'
   unit: block
   range: see keys
   risk_class: TRADING_RULE
@@ -601,7 +602,7 @@ settings:
     - 1.5
     - 2.33
     risk_free_rate: 0.052
-    exit_days_before_expiry: 2
+    exit_days_before_expiry: 7
   label: Intraday option idea levels
   meaning: Opening-range minutes, volume ratio, minimum risk, targets in R and expiry exit for intraday option ideas.
   unit: block

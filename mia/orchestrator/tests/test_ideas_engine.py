@@ -7,6 +7,7 @@ from orchestrator.ideas.equity import DailyContext, EquitySetup, find_trigger
 from orchestrator.ideas.lifecycle import open_idea, step_equity, step_option
 from orchestrator.ideas.messages import TEST_LABEL, render
 from orchestrator.ideas.options import Contract, choose_contract, find_intraday_signal, premium_levels, round_premium
+from orchestrator.ideas.staged import STOCK_OPTION_CARRY_NOTICE, _approaching_only, expiry_eligible
 from orchestrator.ideas.params import load_params
 from orchestrator.ideas.series import IST, Bar
 from orchestrator.inbox import Inbox
@@ -42,6 +43,28 @@ def test_contract_choice_is_first_out_of_the_money_on_nearest_eligible_expiry():
     pe = choose_contract(chain, 2159.9, "PE", date(2026, 10, 1), PARAMS)
     ce = choose_contract(chain, 2159.9, "CE", date(2026, 10, 1), PARAMS)
     assert (pe.strike, pe.expiry, ce.strike) == (2140.0, date(2026, 10, 27), 2160.0)
+
+
+def test_stock_staged_contracts_use_e5_trading_session_floor():
+    # NSE holiday on 20 Oct makes the E-4 expiry seven calendar days away while only four sessions remain.
+    # This distinguishes the required exchange-session rule from the old six-calendar-day approximation.
+    e5 = Contract("X26OCT100CE", 1, "X", date(2026, 10, 26), 100.0, "CE", 1)
+    e4 = Contract("X26OCT100CE", 2, "X", date(2026, 10, 23), 100.0, "CE", 1)
+    entry_day = date(2026, 10, 16)
+    eligible, minimum = expiry_eligible([e5, e4], "CE", entry_day, PARAMS["staged"], False)
+
+    assert minimum == 5
+    assert [contract.expiry for contract in eligible] == [date(2026, 10, 26)]
+    assert PARAMS["options"]["exit_days_before_expiry"] == 7
+
+
+def test_stock_option_approaching_notice_explains_physical_settlement_carry_risk():
+    contract = Contract("X26OCT102CE", 1, "X", date(2026, 10, 26), 102.0, "CE", 1)
+    approach = (datetime(2026, 10, 16, 10, 0, tzinfo=IST), 101.0, 0.2, 1.4)
+    ideas = _approaching_only("X", "CE", ctx(), date(2026, 10, 16), approach, [contract], PARAMS["staged"], False)
+
+    assert len(ideas) == 1
+    assert STOCK_OPTION_CARRY_NOTICE in ideas[0].reasons
 
 
 def test_intraday_signal_uses_only_bars_up_to_the_trigger():

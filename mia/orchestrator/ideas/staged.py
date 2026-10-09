@@ -31,6 +31,10 @@ INDEX_ROOTS = {"NIFTY", "BANKNIFTY", "FINNIFTY", "MIDCPNIFTY"}
 INSTRUMENTS_PATH = Path(__file__).resolve().parents[2] / "config" / "instruments.yaml"
 # T-364 (D-002): shown on index cards instead of a VWAP value; the VWAP condition is not applied to an index.
 INDEX_VWAP_NOTE = "VWAP: not available for the index (an index has no traded volume); VWAP condition not applied"
+STOCK_OPTION_CARRY_NOTICE = (
+    "Stock options are physically settled. Avoid carrying through E-4: NSE Clearing circular 109/2018 starts "
+    "delivery margins four trading days before expiry."
+)
 
 
 def staged_defaults() -> dict:
@@ -187,12 +191,18 @@ def expiry_eligible(contracts: list[Contract], side: str, session: date, params:
     Index (T-597, D-22): at least ``index_min_sessions(params)`` trading sessions to expiry, counted by
     ``market_schedule.trading_sessions_to_expiry`` (entry day not counted, expiry day counted, weekends and NSE
     holidays excluded): with 3, a Friday entry on a Tuesday weekly (Mon + Tue = 2) moves to the next weekly.
-    Stock options: unchanged for now, ``min_days_to_expiry`` CALENDAR days (the E-4 rule is T-598)."""
-    if not index:
-        minimum = params["min_days_to_expiry"]
-        return [c for c in contracts if c.option_type == side and (c.expiry - session).days >= minimum], minimum
-    minimum = index_min_sessions(params)
+    Stock options (T-598): at least five trading sessions to expiry, so no new ideas inside E-4. NSE Clearing circular
+    109/2018 (4 Sep 2018, https://nsearchives.nseindia.com/content/circulars/CMPT38807.pdf) starts delivery margins on
+    potential ITM long options four trading days before expiry. The archive URL was attempted on 9 Oct 2026 but was
+    inaccessible from this environment; the circular text was corroborated by the indexed NSE Clearing reproduction.
+    """
     holidays = market_schedule.load().holidays
+    if not index:
+        minimum = int(params.get("stock_min_sessions_to_expiry", 5))
+        left = {expiry: market_schedule.trading_sessions_to_expiry(session, expiry, holidays=holidays)
+                for expiry in {c.expiry for c in contracts if c.option_type == side and c.expiry >= session}}
+        return [c for c in contracts if c.option_type == side and left.get(c.expiry, -1) >= minimum], minimum
+    minimum = index_min_sessions(params)
     left: dict[date, int] = {}
     for expiry in {c.expiry for c in contracts if c.option_type == side and c.expiry >= session}:
         left[expiry] = market_schedule.trading_sessions_to_expiry(session, expiry, holidays=holidays)
@@ -466,6 +476,8 @@ def simulate_staged(symbol: str, prev: DailyContext, bars: list[Bar], contracts:
         contract = choose_staged_contract(contracts, setup.spot_at_watch, side, setup.session, prev.atr, params, index)
         if contract is None:
             continue
+        if not index and STOCK_OPTION_CARRY_NOTICE not in setup.reasons:
+            setup.reasons.append(STOCK_OPTION_CARRY_NOTICE)
         setup.contract = contract
         premium = option_bars(contract)
         watch_premium = spot_at(premium, setup.watch_at)
@@ -573,7 +585,8 @@ def _approaching_only(root: str, side: str, prev: DailyContext, session: date, a
         return []
     idea = Idea(idea_id=stable_id("STAGED", root, side, session, 1), kind="OPTION", symbol=root, side="BUY",
                 family="STAGED_BREAKOUT" if side == "CE" else "STAGED_BREAKDOWN", horizon="OPTION", entry=0.0,
-                entry_at=approach[0], stop=0.0, targets=[], reasons=[], opened_session=session,
+                entry_at=approach[0], stop=0.0, targets=[],
+                reasons=[] if index else [STOCK_OPTION_CARRY_NOTICE], opened_session=session,
                 contract=contract_payload(contract), underlying_invalidation=None, status="APPROACHING")
     _emit_approaching(idea, prev, side, approach)
     return [idea]
