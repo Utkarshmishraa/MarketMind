@@ -2,7 +2,9 @@
 
 import { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { getMarketNews } from '@/lib/api-client';
-import {mergeStories, storyKey} from '@/lib/market-display';
+import {
+  feedResponseText, indiaImpactLabel, mergeStories, newsAttribution, reportedOutletsText, storyKey, tickerMatchText,
+} from '@/lib/market-display';
 import { useQueryClient } from '@tanstack/react-query';
 
 import styles from '@/components/MarketDeskLayout.module.css';
@@ -135,7 +137,7 @@ export default function NewsPage() {
           {feedRefreshing
             ? 'Checking configured news sources…'
             : fetchedAt
-              ? `Feed updated ${formatPublishedAt(fetchedAt)} · ${ingestion?.sourceCount || 0} sources responded`
+              ? `Feed updated ${formatPublishedAt(fetchedAt)} · ${feedResponseText(ingestion)}`
               : 'Waiting for the first source response'}
         </span>
       </div>
@@ -155,7 +157,7 @@ export default function NewsPage() {
           <h2>No stories were returned by the configured sources</h2>
           <p>
             {ingestion?.sourceCount
-              ? `${ingestion.sourceCount} sources responded, but none returned a recent story.`
+              ? `${feedResponseText(ingestion)}, but no recent stories were returned.`
               : 'No configured news sources responded. Check the AI service logs, then try refreshing.'}
           </p>
           {Array.isArray(ingestion?.errors) && ingestion.errors.length > 0 && (
@@ -200,12 +202,18 @@ export default function NewsPage() {
 
 const StoryCard = memo(function StoryCard({item, pinned=false}) {
   const url = safeExternalUrl(item.url);
+  const attribution = newsAttribution(item);
   return <article className={styles.story}>
-    <div className={styles.meta}><strong title={item.source || 'Market source'}>{item.source || 'Market source'}</strong><span>{item.region || 'Global'}</span>{pinned && <span>Pinned</span>}</div>
+    <div className={styles.meta}><strong title={attribution}>{attribution}</strong><span>{item.region || 'Global'}</span>{pinned && <span>Pinned</span>}</div>
     <h2 title={item.title}>{url ? <a href={url} target="_blank" rel="noopener noreferrer">{item.title || 'Untitled story'}</a> : item.title || 'Untitled story'}</h2>
     <time title="Publication time, not time fetched. Older context is not a live update." dateTime={item.publishedAt || undefined}>{formatPublishedAt(item.publishedAt)}</time>
-    <details><summary>Summary & India context</summary><p className={styles.sourceAttribution}>Sources: {item.source || 'Attribution unavailable'}</p><p>{item.description || 'No summary was provided by the source.'}</p>
-      {item.indiaImpact?.map((context,index) => <p key={`${context.channel}-${index}`}><strong>Possible India effect:</strong> {context.interpretation}</p>)}
+    <p className={styles.sourceAttribution}>{reportedOutletsText(item)}</p>
+    {Array.isArray(item.tickers) && item.tickers.length > 0 && <p className={styles.sourceAttribution} aria-label="Ticker name matches">
+        {item.tickers.map(tickerMatchText).join(' · ')}
+    </p>}
+    <details><summary>Summary & India context</summary>
+      <p>{item.description || 'No summary was provided by the source.'}</p>
+      {item.indiaImpact?.map((context,index) => <p key={`${context.channel}-${index}`}><strong>{indiaImpactLabel(context)}</strong> {context.interpretation}</p>)}
       {url && <a href={url} target="_blank" rel="noopener noreferrer">Read original source</a>}
     </details>
   </article>;
