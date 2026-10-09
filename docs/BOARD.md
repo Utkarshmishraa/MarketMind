@@ -24,14 +24,14 @@ history. MIA's **Development** page reads this file.
 **Board cleanup 9 Oct 2026:** DONE (user-accepted 8 Oct) and SUPERSEDED rows moved verbatim to `docs/board-archive/2026-10.md` under "9 Oct 2026 cleanup"; statuses re-checked against git; built rows marked IN REVIEW with their commits; Codex tickets T-425..T-430 added.
 
 <!-- status:start -->
-**Status at a glance** — generated 09 Oct 2026 15:59 IST (after `9d6ca4c`) by `python scripts/board_summary.py`; do not edit by hand.
+**Status at a glance** — generated 09 Oct 2026 16:00 IST (after `d29e879`) by `python scripts/board_summary.py`; do not edit by hand.
 
 | Owner | IN PROGRESS | IN REVIEW | BLOCKED | TODO | DONE |
 |---|---|---|---|---|---|
-| Claude | 3 | 77 | 3 | 32 |  |
-| Codex |  | 16 |  | 28 |  |
+| Claude | 3 | 77 | 3 | 39 |  |
+| Codex |  | 16 |  | 29 |  |
 | User |  | 1 |  | 2 |  |
-| **All (162)** | **3** | **94** | **3** | **62** | **0** |
+| **All (170)** | **3** | **94** | **3** | **70** | **0** |
 
 **In Progress:** T-511 (Claude), T-551 (Claude), T-552 (Claude)
 
@@ -214,6 +214,14 @@ Test command shorthands (copy exactly): **PYT** `wsl.exe -d Ubuntu-22.04 -- bash
 | T-560 | Observe-mode signals record outcomes (T-551 A): all 20 observed signal-engine signals today ended without an outcome; record T1/stop/close outcomes from bars like ideas do, so hit rates accumulate before any rule goes live | Claude | Claude review | TODO (HIGH) | Test: an observed signal gets an outcome row at the close; desk Review shows observed hit rate with n |
 | T-561 | Research: NIFTY opening-range breakout for inside-day trends, SHADOW only (T-551 A: Crabel 1990, Zarattini & Aziz 2023, Zarattini/Aziz/Barbon 2024; an independent index replication found ~0 after costs): spec from the sources, every parameter calibrated by backtest, held-out evaluation net of costs, user decides before any live use | Claude | Claude quant review | TODO (research) | Backtest report with n, expectancy net of costs, held-out period; shadow alerts only |
 | T-562 | Correct docs/reviews/2026-10/t538-fno-diagnosis.md figures per docs/reviews/2026-10/postsession-2026-10-09/A-signals-and-ideas.md: 9 Oct session high 22,580.75 at 14:18 (not 22,531), previous-day low 22,179.90, and the index plan's bearish level is the opening-range low | Codex | Claude review | TODO (docs) | Doc updated with a correction note dated 9 Oct |
+| T-563 | Loop watchdog loses the culprit (T-551 B): both log sinks cut the stack from the end, keeping only the outermost frames; log the innermost 25 frames first in a field the sinks do not cut (orchestrator/loop_watchdog.py) | Claude | Claude review | TODO (HIGH, with T-564) | Test: a blocked loop's log line contains the blocking function name within the kept length |
+| T-564 | Orchestrator froze again 15:00-15:31 (59 x 30 s, after the T-530 fix): remaining synchronous SQLite calls on the event loop (ideas/service.py _prev_context/_hot_symbols -> store.daily_bars, latest_scan/daily_bars in the passes, card_risk.daily_series, levels, equity handoff, inbox link/decide routes, universe.snapshot); move them off the loop, reads with the 500 ms busy wait; evidence docs/reviews/2026-10/postsession-2026-10-09/B-performance.md | Claude | Claude review | TODO (P0 before Mon open) | Test per path: a held write lock does not stall the loop (fails on the old code); no event_loop_blocked in a replayed session |
+| T-565 | One long-lived SQLite connection per database so the WAL survives between calls (no -wal file between calls today); synchronous=NORMAL is a USER DECISION (faster commits, last writes can be lost on power loss) | Claude | Claude review | TODO (needs user decision for synchronous) | Benchmark: commit latency before/after; WAL file persists |
+| T-566 | Inbox/monitor diet (T-551 B): /monitor p50 5.8 s p95 40.7 s, /inbox p50 4.3 s p95 35.8 s, 1.6 MB average; annotate_gate runs per row serially (3 s signal-engine call + sync daily_bars) and recomputes backtest blocks for ~190 lapsed rows (74% of the bytes). Annotate pending rows only, backtest summary in lists, light 'decided today' view, drop the 523 KB context blob from history | Claude | Claude review | TODO (P0 before Mon open) | /inbox and /monitor p50 < 0.5 s, body < 0.4 MB on the 9 Oct data; desk tests green |
+| T-567 | Telemetry and decision evidence out of the trading database (T-551 B): ~105,000 HTTP-request rows/day, each its own connection + full fsync, into orchestrator.sqlite3 (714 MB, +74 MB/day, evidence table +80 MB/day, no retention); move to their own DB files, batch inserts, add retention | Claude | Claude review | TODO (HIGH) | Trading DB writes/min drop by >90%; retention job + test; DB size trend shown |
+| T-568 | Equity idea detection latency p50 459 s / p90 1,055 s vs the 90 s target (T-523): the slow pass needs 339 s for 678 symbols at 2 history requests/s but runs every 150 s; fast lane for the hot list; the Kite historical rate limit must be confirmed from Kite docs (D-004) | Claude | Claude review | TODO (HIGH) | Replayed session: p50 detection < 90 s for the hot list |
+| T-569 | Context cards wait 3 s and show 'unavailable' (market-context, nifty-context, premarket-plan, desk/watch): Insight data answers 4.7-6.5 s p50 vs a 3 s timeout; cache Insight answers and serve the last good value with its age | Codex | Claude review | TODO | Test: a slow Insight call returns the cached value with age instead of unavailable |
+| T-570 | Desk polling load (T-551 B): ~51 req/min idle, ~107 with an open position (5.5-12 MB/min); the case file rebuilds every second while a position is open because live P&L is in its signature; first paint waits on /monitor. Cached first paint, P&L patched in place, slower polls for static parts | Claude | Claude review | TODO (HIGH, after T-566) | Desk requests/min and bytes/min halved; no full case rebuild on a P&L-only change (e2e) |
 
 ## User decisions pending (D-01..D-29; question, options, recommendation and consequence of not deciding are in docs/reviews/PRODUCT-REVIEW-2026-10.md section 6)
 
