@@ -24,16 +24,16 @@ history. MIA's **Development** page reads this file.
 **Board cleanup 9 Oct 2026:** DONE (user-accepted 8 Oct) and SUPERSEDED rows moved verbatim to `docs/board-archive/2026-10.md` under "9 Oct 2026 cleanup"; statuses re-checked against git; built rows marked IN REVIEW with their commits; Codex tickets T-425..T-430 added.
 
 <!-- status:start -->
-**Status at a glance** — generated 09 Oct 2026 10:11 IST (after `8af273a`) by `python scripts/board_summary.py`; do not edit by hand.
+**Status at a glance** — generated 09 Oct 2026 10:51 IST (after `8fc8803`) by `python scripts/board_summary.py`; do not edit by hand.
 
 | Owner | IN PROGRESS | IN REVIEW | BLOCKED | TODO | DONE |
 |---|---|---|---|---|---|
-| Claude | 2 | 58 | 3 | 27 |  |
+| Claude | 4 | 58 | 3 | 27 |  |
 | Codex |  | 1 |  | 31 |  |
 | User |  |  |  | 3 |  |
-| **All (125)** | **2** | **59** | **3** | **61** | **0** |
+| **All (127)** | **4** | **59** | **3** | **61** | **0** |
 
-**In Progress:** T-509 (Claude), T-511 (Claude)
+**In Progress:** T-509 (Claude), T-511 (Claude), T-525 (Claude), T-526 (Claude)
 
 **In Review:** T-416 (Codex), T-417 (Claude), T-418 (Claude), T-425 (Claude), T-427 (Claude), T-428 (Claude), T-431 (Claude), T-432 (Claude), T-433 (Claude), T-434 (Claude), T-435 (Claude), T-436 (Claude), T-437 (Claude), T-438 (Claude), T-439 (Claude), T-440 (Claude), T-441 (Claude), T-443 (Claude), T-444 (Claude), T-445 (Claude), T-446 (Claude), T-448 (Claude), T-449 (Claude), T-451 (Claude), T-453 (Claude), T-454 (Claude), T-455 (Claude), T-456 (Claude), T-457 (Claude), T-458 (Claude), T-459 (Claude), T-460 (Claude), T-461 (Claude), T-463 (Claude), T-464 (Claude), T-465 (Claude), T-466 (Claude), T-467 (Claude), T-469 (Claude), T-470 (Claude), T-471 (Claude), T-472 (Claude), T-473 (Claude), T-476 (Claude), T-477 (Claude), T-478 (Claude), T-480 (Claude), T-481 (Claude), T-482 (Claude), T-483 (Claude), T-484 (Claude), T-508 (Claude), T-512 (Claude), T-513 (Claude), T-515 (Claude), T-519 (Claude), T-520 (Claude), T-521 (Claude), T-228 (Claude)
 
@@ -177,6 +177,8 @@ Test command shorthands (copy exactly): **PYT** `wsl.exe -d Ubuntu-22.04 -- bash
 | T-522 | Home page hydration warning (live check 9 Oct 09:40): React errors #418/#425 on / (shell v2 default) - server and client render different text (likely the clock or a time string); render that text after mount | Codex | Claude | TODO (9 Oct) | No #418/#425 page errors on / in a headless load; test |
 | T-523 | Stock idea alert latency (live 9 Oct 09:44): equity NEW_IDEA VIPIND on the 09:15-09:30 15m bar was detected at 09:37:38 (458.6 s after the bar close, target 90 s; within_target 0 %); the slow pass takes 156 s over 678 symbols. Measure through the session (warm-up vs steady state), then put equity triggers on the fast lane or arm likely symbols (as the option fast lane does) | Claude | Claude review agent | TODO (9 Oct; re-measure at 11:00 and 14:00) | p90 equity alert latency from bar close <= 90 s in steady state; timeliness panel shows it per kind |
 | T-524 | Desk v2 3-column layout edge case (T-520 review): on a short screen with several stacked URGENT/CRITICAL banners and the watchlist open, the case file row can shrink to almost 0 (decision bar out of view). Cap the banner stack / watchlist by viewport height or move the decision bar into the left column's selected row, without growing the page at 1366x768 (e2e rule) | Claude | Claude review agent | TODO (9 Oct) | e2e: 1366x768 with 3 banners + watchlist open, the Approve button stays visible and the page does not grow |
+| T-525 | Desk watchlist cards are dead ends (user 9 Oct 10:30): clicking a card shows nothing; no way to track an item; cards reshuffle on every poll; cards lack current price, stop and target values. Fix: a card click opens that item's case file (same as a row: Why am I seeing this, levels, steps, decision bar when approvable, Track/Watch); stable card order (by symbol or first-seen, never by changing distance); each card shows Current / Stop / Target 1 values; keep the APPROACHING/IDEA/PLAN/WATCHLIST chip | Claude | Claude review agent | IN PROGRESS (9 Oct; hotfix lane approved) | e2e: clicking each card kind opens its case file; order identical across 5 polls; card shows current, SL, T1 |
+| T-526 | Every option idea blocked LIQUIDITY_NO_QUOTE (live 9 Oct 10:30): bid_ask_spread / option_volume / option_oi / quote_vs_levels all UNAVAILABLE for stock option contracts (UNOMINDA, SUPREMEIND, LICI, JSWENERGY, COFORGE...), so no option idea is approvable (quote_vs_levels non-overridable). Find why the live option quote is missing (Insight :8004 quote path / signal-engine watch / Kite quote) and restore it | Claude | Claude review agent | IN PROGRESS (9 Oct, HIGH) | Live option ideas carry a quote with age; gate checks PASS/FAIL on real numbers |
 
 ## User decisions pending (D-01..D-29; question, options, recommendation and consequence of not deciding are in docs/reviews/PRODUCT-REVIEW-2026-10.md section 6)
 
