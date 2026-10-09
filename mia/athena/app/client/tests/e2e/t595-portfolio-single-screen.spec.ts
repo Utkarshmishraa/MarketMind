@@ -6,6 +6,7 @@ test.use({channel: process.platform === 'win32' ? 'msedge' : undefined});
 
 async function mockPortfolio(page: Page) {
   const json = (body: unknown, status = 200) => ({status, contentType: 'application/json', body: JSON.stringify(body)});
+  const calls = {status: 0, holdings: 0};
   await page.addInitScript(() => localStorage.removeItem('athena_portfolio_holdings'));
   await page.route('**/*', async route => {
     const url = new URL(route.request().url());
@@ -15,11 +16,15 @@ async function mockPortfolio(page: Page) {
     return route.fulfill(json({detail: 'T-595 fixture: endpoint not mocked'}, 503));
   });
   // T-618: lib/backend-transport.js sends /api/broker/* and /api/zerodha/* to /mia-backend/athena/*; these match both.
-  await page.route('**/broker/kite/status', route => route.fulfill(json({connected: true})));
-  await page.route('**/zerodha/holdings?*', route => route.fulfill(json([
-    {symbol: 'RELIANCE', quantity: 2, avgPrice: 100, ltp: 125, pnl: 50, dayChangePct: 1.25},
-    {symbol: 'INFY', quantity: 1, avgPrice: 200, ltp: 180, pnl: -20, dayChangePct: -0.5},
-  ])));
+  await page.route('**/broker/kite/status', route => { calls.status++; return route.fulfill(json({connected: true})); });
+  await page.route('**/zerodha/holdings?*', route => {
+    calls.holdings++;
+    return route.fulfill(json([
+      {symbol: 'RELIANCE', quantity: 2, avgPrice: 100, ltp: 125, pnl: 50, dayChangePct: 1.25},
+      {symbol: 'INFY', quantity: 1, avgPrice: 200, ltp: 180, pnl: -20, dayChangePct: -0.5},
+    ]));
+  });
+  return calls;
 }
 
 async function emptyAreaRatio(page: Page) {
@@ -59,11 +64,20 @@ async function emptyAreaRatio(page: Page) {
 }
 
 for (const [width, height] of [[1366, 768], [1673, 908]] as const) {
+  test(`T-615 Portfolio requests reach the mocked Kite endpoints at ${width}x${height}`, async ({page}) => {
+    await page.setViewportSize({width, height});
+    await page.clock.setFixedTime(new Date('2026-10-08T11:41:58+05:30'));
+    const calls = await mockPortfolio(page);
+    await page.goto('/portfolio');
+    await expect(page.getByTestId('kite-holding-tiles')).toBeVisible({timeout: 30_000});
+    await expect(page.getByRole('img', {name: /Allocation of 2 Kite holdings/})).toBeVisible();
+    expect(calls.status, 'Kite status uses the fixture route').toBeGreaterThan(0);
+    expect(calls.holdings, 'holdings use the fixture route after backend transport').toBeGreaterThan(0);
+  });
+
   test(`Portfolio at ${width}x${height}: Kite visuals and empty import state fit one screen`, async ({page}, info) => {
-    // T-618 quarantine (9 Oct), repair ticket T-615: the spec mocked /api/broker/kite/status and /api/zerodha/holdings, which the browser never calls (the client
-    // sends them to /mia-backend/athena/*), so the Kite tiles never rendered. With the mocks fixed (T-618) the page renders
-    // and FAILS the wasted-space check (largest empty rectangle 22% at 1366x768, 29% at 1673x908; limit 10%): a product defect.
-    test.fixme(true, 'T-618 quarantine: Portfolio leaves a 22-29% empty region under the two Kite tiles (repair ticket T-615)');
+    // T-625 quarantine: the corrected fixture renders both Kite tiles, but leaves a 22-29% empty region below them.
+    test.fixme(true, 'T-625: Portfolio leaves a 22-29% empty region under the two Kite tiles');
     await page.setViewportSize({width, height});
     await page.clock.setFixedTime(new Date('2026-10-08T11:41:58+05:30'));
     await mockPortfolio(page);
