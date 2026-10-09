@@ -55,7 +55,7 @@ const niftyContext = () => ({kind: 'NIFTY_MARKET_CONTEXT', as_of: iso(0.3), info
   insight: {available: true, source_label: 'Insight (computed from Kite data: not an independent source)', as_of: iso(0.5), stale: false, oi_support: {strike: 25000}, oi_resistance: {strike: 25300}, pcr: {value: 1.12, band: 'NEUTRAL'}, max_pain: {strike: 25100}},
   staged_nifty_ideas: [{idea_id: 'i-n1', status: 'ACTIVE', family: 'STAGED_BREAKOUT', side: 'BULLISH', contract: 'SIMULATED NIFTY OCT 25200 CE', carried: false, context: {agreement: 'AGREES', why: 'context bullish, idea bullish'}}],
   label_note: 'Context label only: it never approves, ranks, gates or sounds an idea (U1).', pre_break_notice: null});
-let watchTick = 0;
+let watchTick = 0, watchRows = 0;   // T-520: /__fixture/watchrows?n=7 pins the row count (0 = 1-3 rotating)
 const deskWatch = n => ({as_of: iso(0), information_only: true, entry_alerts: false,
   bias: {state: 'OK', side: 'CALLS', text: 'NIFTY bias: calls side since 10:05', since_ist: '10:05', why: 'Context, not a signal: the staged ideas are the alert source',
     constants: {confirm_bars: 3, band_atr: 1, bar_minutes: 5, status: 'UNCALIBRATED'}},
@@ -65,7 +65,7 @@ const deskWatch = n => ({as_of: iso(0), information_only: true, entry_alerts: fa
     risk: {available: true, lot_size: 75, risk_per_lot: 2100, stop: 90, r: 0.35},
     insight: {label: 'Kite-derived (not independent)', items: [{name: 'PCR', status: 'DISAGREES', value: 'PCR 0.67 call-heavy', why: 'disagrees with calls side'}]}},
   watchlist: {available: true, shown: true, title: 'Watchlist', window: {earliest: '09:45', latest_watch: '14:30', idea_expiry: '15:00'},
-    rows: Array.from({length: 1 + (n % 3)}, (_, i) => ({key: `wl:i-s${i}`, idea_id: `i-s${i}`, stage: 'PENDING', contract: `SIMULATED NIFTY OCT 25${i}00 CE`, symbol: 'NIFTY',
+    rows: Array.from({length: watchRows || 1 + (n % 3)}, (_, i) => ({key: `wl:i-s${i}`, idea_id: `i-s${i}`, stage: 'PENDING', contract: `SIMULATED NIFTY OCT 25${i}00 CE`, symbol: 'NIFTY',
       trigger_text: `BUY SIMULATED NIFTY OCT 25${i}00 CE above ₹120.00`, distance: {rupees: 3, pct: 2.5, reached: false}, price: {value: 117, age_seconds: 2 + (n % 4), basis: 'option premium (live quote)'},
       window: {state: 'OPEN', earliest: '09:45', closes: '15:00'}, instruction: 'Check: price is 2.50% (₹3.00) from the trigger and the entry window is open until 15:00 (the idea expires 15:00).'}))}});
 // T-400 server sizing block (risk_budget.idea_sizing field names), SIMULATED figures
@@ -130,6 +130,7 @@ const server = http.createServer((req, res) => {
   // 9 Oct 2026: GET /api/orchestrator/desk/watch (desk_watch_router.py shape), SIMULATED; the row count and ages change on
   // every call so the CLS loop below proves the fixed-height panel never moves the desk
   if (p === '/api/orchestrator/desk/watch') { watchTick += 1; return json(res, deskWatch(watchTick)); }
+  if (p === '/__fixture/watchrows') { watchRows = Number(u.searchParams.get('n')) || 0; return json(res, {watchRows}); }
   if (p === '/__fixture/niftyctx') { niftyCtx = u.searchParams.get('mode') || 'ok'; return json(res, {niftyCtx}); }
   if (p === '/api/orchestrator/nifty-context') return niftyCtx === 'ok' ? json(res, niftyContext()) : json(res, {detail: 'Not Found'}, 404);
   if (p === '/__fixture/session') { sessionMode = u.searchParams.get('mode') || 'LIVE'; return json(res, {sessionMode}); }
@@ -251,6 +252,85 @@ const server = http.createServer((req, res) => {
       await page.context().close();
       console.log('[ok] framed');
     }
+    {   // T-520 (user 9 Oct, live 1673x908): three regions. Ideas list LEFT from just under the strip; watchlist cards CENTRE
+      // over the case file, every card fully visible without inner scrolling; alert lines RIGHT of the case file's steps;
+      // 1180 px and the phone keep one column with no horizontal scroll.
+      await fetchFixture('/__fixture/watchrows?n=7');
+      for (const vp of [{width: 1366, height: 768}, {width: 1673, height: 908}, {width: 1920, height: 1080}, {width: 1180, height: 900}, {width: 390, height: 844}]) {
+        const tag = `${vp.width}x${vp.height}`;
+        const ctx = await frozenContext({viewport: vp, timezoneId: 'Asia/Kolkata'});
+        const page = await ctx.newPage();
+        page.on('pageerror', e => errors.push(`layout ${tag}: ${e}`));
+        await page.addInitScript(() => { try { localStorage.setItem('mia-dw-collapsed', '0'); } catch { /* preference only */ } });
+        await page.goto(BASE + '?desk=v2', {waitUntil: 'domcontentloaded'});
+        await page.waitForSelector('#desk-v2 .dv-row');
+        await page.waitForFunction(() => document.querySelectorAll('#dv-watchpanel .dw-row').length === 7);
+        await fetchFixture('/__fixture/flood?on=1');   // an alert line exists, so the right rail is shown
+        await page.evaluate(() => window.MIA_DESK_POLL.refreshNow('/api/orchestrator/monitor?mode=live'));
+        await page.waitForSelector('.dv-alertline:not([hidden])');
+        await sleep(600);
+        const g = await page.evaluate(() => {
+          const R = s => { const n = document.querySelector(s); if (!n) return null; const r = n.getBoundingClientRect(); return {l: Math.round(r.left), t: Math.round(r.top), r: Math.round(r.right), b: Math.round(r.bottom), w: Math.round(r.width), h: Math.round(r.height)}; };
+          const rows = document.querySelector('#dv-watchpanel .dw-rows'), panel = document.querySelector('#dv-watchpanel').getBoundingClientRect();
+          const cards = [...document.querySelectorAll('#dv-watchpanel .dw-row')].map(n => n.getBoundingClientRect());
+          const parentIs = c => ['.dv-alertline', '.dv-noticeline'].every(s => document.querySelector(s)?.parentNode?.classList.contains(c));
+          return {three: document.getElementById('desk-v2').classList.contains('dv-3col'), list: R('.dv-listcol'), strip: R('.dv-strip'), watch: R('#dv-watchpanel'), rail: R('.dv-rail'),
+            flow: R('.dv-case .dv-flow'), side: R('.dv-case .dv-side'), ih: innerHeight, ov: document.documentElement.scrollWidth - innerWidth,
+            innerScroll: rows ? rows.scrollHeight - rows.clientHeight : null,
+            cardsVisible: cards.every(c => c.top >= panel.top - 1 && c.bottom <= panel.bottom + 1 && c.bottom <= innerHeight && c.right <= innerWidth),
+            cardCols: new Set(cards.map(c => Math.round(c.left))).size, cardH: cards.length ? Math.round(cards[0].height) : 0,
+            linesInRail: parentIs('dv-rail'), linesInList: parentIs('dv-listcol'),
+            listBelowWatch: document.querySelector('.dv-listcol').getBoundingClientRect().top >= panel.bottom - 1};
+        });
+        console.log(`[layout ${tag}] ${JSON.stringify({three: g.three, list: g.list, watch: g.watch, rail: g.rail, flow: g.flow, side: g.side, cardCols: g.cardCols, cardH: g.cardH, innerScroll: g.innerScroll})}`);
+        assert.ok(g.ov <= 1, `${tag}: no horizontal scroll (${g.ov}px)`);
+        if (vp.width > 1180) {
+          assert.equal(g.three, true, `${tag}: three regions`);
+          assert.ok(g.list.t <= 140 && g.list.t >= g.strip.b, `${tag}: ideas list starts just under the strip ${JSON.stringify(g.list)} strip ${JSON.stringify(g.strip)}`);
+          assert.ok(g.list.b >= g.ih - 16 && g.list.b <= g.ih, `${tag}: ideas list runs to the bottom, page does not grow ${JSON.stringify(g.list)}`);
+          assert.ok(g.watch.l >= g.list.r, `${tag}: watchlist right of the ideas list`);
+          if (vp.width >= 1600) assert.ok(g.innerScroll <= 1 && g.cardsVisible, `${tag}: every watch card fully visible, no inner scroll (${g.innerScroll})`);
+          assert.ok(g.linesInRail, `${tag}: alert lines sit in the right rail`);
+          assert.ok(g.rail.l >= g.watch.r && g.rail.l >= g.flow.r, `${tag}: alerts right of the watchlist and the case file steps ${JSON.stringify({rail: g.rail, flow: g.flow})}`);
+          assert.ok(Math.abs(g.rail.l - g.side.l) <= 2 && g.rail.r - g.side.r >= 0 && g.rail.r - g.side.r <= 12, `${tag}: rail aligned over the case side column ${JSON.stringify({rail: g.rail, side: g.side})}`);
+          if (vp.width === 1920) assert.equal((await stripFits(page)).rows, 1, '1920: strip one row');
+          // T-520 (user: "not getting any button to approve"): the pinned decision bar shows Approve without scrolling,
+          // and "To approve" holds no APPROACHING notice row
+          assert.equal(await page.locator('.dv-lane[data-lane="approve"] .dv-row', {hasText: /APPROACHING/}).count(), 0, `${tag}: no APPROACHING row in To approve`);
+          await page.locator('.dv-row[data-key="q:25100"]').click();
+          const ap = page.locator('.dv-decbar button', {hasText: /^Approve$/});
+          assert.equal(await ap.count(), 1, `${tag}: one Approve in the decision bar`);
+          const apBox = await ap.boundingBox();
+          if (vp.width >= 1600) assert.ok(apBox && apBox.y >= 0 && apBox.y + apBox.height <= vp.height && await ap.isVisible(), `${tag}: Approve visible without scrolling ${JSON.stringify(apBox)}`);
+          assert.equal(await page.locator('.dv-step[data-step="decision"] button', {hasText: /^Approve$/}).count(), 1, `${tag}: step 5 keeps its Approve`);
+          if (vp.width === 1673) await page.screenshot({path: path.join(SHOTS, 'desk-layout-1673-idea.png')});
+          // CLS 0 across polls in the three-region layout (ages, P&L and alert lines change on every poll)
+          await page.mouse.move(vp.width - 5, vp.height - 5);
+          await page.evaluate(() => { window.__cls2 = 0; try { new PerformanceObserver(l => { for (const e of l.getEntries()) if (!e.hadRecentInput) window.__cls2 += e.value; }).observe({type: 'layout-shift'}); } catch { /* no API */ } });
+          for (let i = 0; i < 10; i += 1) { await page.evaluate(() => { window.MIA_DESK_POLL.refreshNow('/api/orchestrator/monitor?mode=live'); window.MIA_DESK_POLL.refreshNow('/api/orchestrator/desk/watch'); }); await sleep(60); }
+          await sleep(300);
+          const cls2 = await page.evaluate(() => window.__cls2);
+          assert.ok(cls2 < 0.001, `${tag}: CLS ${cls2} across polls (three regions)`);
+        } else {
+          assert.equal(g.three, false, `${tag}: one column`);
+          assert.ok(g.linesInList, `${tag}: alert lines stay in the list column`);
+          assert.ok(g.listBelowWatch, `${tag}: watchlist above the lanes (the single-column order)`);
+        }
+        if (vp.width !== 1180) await page.screenshot({path: path.join(SHOTS, `desk-layout-${vp.width}.png`), fullPage: vp.width <= 700});
+        if (vp.width === 1673) {   // no alert line: the rail folds away and the watchlist takes its width
+          await fetchFixture('/__fixture/flood?on=0');
+          await page.evaluate(() => window.MIA_DESK_POLL.refreshNow('/api/orchestrator/monitor?mode=live'));
+          await page.waitForSelector('.dv-alertline', {state: 'hidden'});
+          await page.waitForFunction(() => document.querySelector('.dv-noticeline').hidden ? document.querySelector('.dv-rail').getBoundingClientRect().width === 0 : true);
+          const wide = await page.evaluate(() => [Math.round(document.querySelector('#dv-watchpanel').getBoundingClientRect().right), Math.round(document.querySelector('.dv-case').getBoundingClientRect().right), document.querySelector('.dv-noticeline').hidden]);
+          if (wide[2]) assert.ok(Math.abs(wide[0] - wide[1]) <= 1, `1673: watchlist spans to the case file's right edge when the rail is empty ${wide}`);
+        }
+        await fetchFixture('/__fixture/flood?on=0');
+        await ctx.close();
+      }
+      await fetchFixture('/__fixture/watchrows?n=0');
+      console.log('[ok] T-520 three-region layout');
+    }
     for (const vp of [{width: 1366, height: 768}, {width: 1920, height: 1080}, {width: 390, height: 844}]) {
       const tag = `${vp.width}x${vp.height}`, phone = vp.width <= 700;
       acks = new Map(); posts.length = 0;
@@ -315,7 +395,8 @@ const server = http.createServer((req, res) => {
         chip: document.querySelector('.dw-chip').textContent, panel: document.querySelector('#dv-watchpanel').hidden ? null : Math.round(document.querySelector('#dv-watchpanel').getBoundingClientRect().height)}));
       assert.ok(dw0.row <= 26, `${tag}: header row stays one line ${JSON.stringify(dw0)}`);
       assert.match(dw0.chip, /Checks: 2\/2 pass · Market Insight: 1 disagrees/);
-      assert.ok([30, 148, 190].includes(dw0.panel), `${tag}: fixed watchlist height (collapsed on short screens) ${JSON.stringify(dw0)}`);
+      if (phone || vp.width <= 1180) assert.ok([30, 148, 190].includes(dw0.panel), `${tag}: fixed watchlist height (collapsed on short screens) ${JSON.stringify(dw0)}`);
+      else assert.ok(dw0.panel === 30 || await page.evaluate(() => { const r = document.querySelector('#dv-watchpanel .dw-rows'); return r.scrollHeight <= r.clientHeight + 1; }), `${tag}: T-520 card grid, no inner scroll ${JSON.stringify(dw0)}`);
       await page.locator('.dw-chip').click();
       const pop = await page.locator('.dw-pop').textContent();
       assert.match(pop, /UNPROVEN.*not advice/); assert.match(pop, /0\.35 R/); assert.match(pop, /Kite-derived \(not independent\)/);
@@ -454,6 +535,7 @@ const server = http.createServer((req, res) => {
         await page.waitForSelector('#desk-ai [data-testid="ai-own"]', {timeout: 3000});
         assert.equal(await page.locator('#desk-ai.is-empty').count(), 0, 'AI panel not collapsed on a pick');
         assert.match(await page.locator('[data-testid="ai-own"]').textContent(), /computed, not AI.*Watch only: if SIMSTK1.*ask about this pick below/);
+        await page.locator('.dv-side [data-testid="ctx-msg"]').scrollIntoViewIfNeeded();   // T-520: the card waits until it is on screen (1366x768 + banners: below the fold)
         await page.waitForFunction(() => {   // either Insight's block is visible, or the card says "unavailable: reason"
           const m = document.querySelector('.dv-side [data-testid="ctx-msg"]');
           return Boolean(document.querySelector('.dv-side .ctx-block:not([hidden])')) || Boolean(m && !m.hidden && /^Market context unavailable: .+/.test(m.textContent));

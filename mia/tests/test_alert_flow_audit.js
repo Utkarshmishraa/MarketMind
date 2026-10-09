@@ -28,6 +28,8 @@ test('an APPROACHING notice is shown as a notice, never as DECIDE with an Approv
   assert.equal(row.approvable, false);
   assert.equal(row.approval.mode, 'none');
   assert.notEqual(row.tier, 'decide');
+  assert.equal(row.lane, 'watching', 'T-520: a notice leaves To approve for Watching (still listed)');
+  assert.equal(desk.lanes.find(l => l.id === 'approve').rows.length, 0, 'T-520: To approve holds only decidable ideas');
 });
 
 test('the notice rule follows the server even without the limits list, and a real entry is still DECIDE', () => {

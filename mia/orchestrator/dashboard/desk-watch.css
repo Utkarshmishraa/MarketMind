@@ -47,3 +47,21 @@
 body.desk-v2-phone .dw-slot { max-width: 100%; }
 body.desk-v2-phone .dw-panel:not(.is-collapsed) { height: 190px; }
 @media (prefers-reduced-motion: reduce) { .dw-row { transition: none; } }
+/* T-520 (user 9 Oct): on the wide desk (#desk-v2.dv-3col) the watchlist is a card grid in the centre column, one card per
+   row, no inner scroll: every row shows. Cards have one fixed height, and desk-watch.js keeps the panel's height at its
+   high-water mark while shown, so polls never move the case file (CLS 0). <= 1180 px keeps the fixed panel above. */
+#desk-v2.dv-3col .dw-panel:not(.is-collapsed) { height: auto; }
+#desk-v2.dv-3col .dw-rows { overflow: visible; flex: none; display: grid; grid-template-columns: repeat(auto-fill, minmax(280px, 1fr)); gap: 6px; padding: 6px; }
+#desk-v2.dv-3col .dw-empty { grid-column: 1 / -1; margin: 2px 4px; }
+#desk-v2.dv-3col .dw-row { height: 102px; padding: 5px 8px; border: 1px solid var(--dv-line, #2b3340); border-radius: 6px; background: var(--dv-s2, #1b212a); line-height: 18px; min-width: 0; }
+#desk-v2.dv-3col .dw-row:first-child { border-top: 1px solid var(--dv-line, #2b3340); }
+#desk-v2.dv-3col .dw-row[data-tone="act"] { box-shadow: inset 3px 0 0 var(--dv-act, #f2b544); }
+#desk-v2.dv-3col .dw-rtop { display: grid; grid-template-columns: auto minmax(0, 1fr); grid-template-rows: 18px 18px; gap: 0 8px; align-items: center; height: 36px; line-height: 18px; }
+#desk-v2.dv-3col .dw-rtop > * { line-height: 18px; max-height: 18px; overflow: hidden; }
+#desk-v2.dv-3col .dw-stage { line-height: 16px; justify-self: start; }
+#desk-v2.dv-3col .dw-rtop b { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; }
+#desk-v2.dv-3col .dw-trig { grid-column: 1 / -1; white-space: nowrap; }   /* line 1 (the trigger) under chip + contract */
+#desk-v2.dv-3col .dw-instr { white-space: normal; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; line-clamp: 2; height: 36px; }
+/* the grid shows every row up to 46 % of the viewport (all 7 live rows at 1673x908) and leaves the case file room on short
+   screens (1366x768: 3 card rows, the 4th scrolls); beyond that it scrolls inside, never hides */
+#desk-v2.dv-3col .dw-rows { max-height: clamp(110px, 100vh - 480px, 46vh); overflow-y: auto; }

@@ -393,3 +393,32 @@ body.desk-v2-phone .dv-ladhead { grid-template-columns: minmax(0, 1fr) 68px 84px
 .dv-kept-row { font-variant-numeric: tabular-nums; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 /* 9 Oct 2026 (user, INOXWIND pick): the steps that do not apply to a watch-only row, as ONE muted line */
 .dv-naline { margin: 0; padding: 6px 10px; font-size: 13.5px; color: var(--dv-dim); border: 1px dashed var(--dv-line); border-radius: 8px; max-width: 72ch; }
+
+/* T-520 (user 9 Oct 2026, live 1673x908): three regions above 1180 px (desk view only; desk-v2.js sets .dv-3col).
+   LEFT = ideas list from just under the strip to the bottom (own scroll); CENTRE = morning watchlist cards, then the case
+   file; RIGHT = the alert summary lines (rail) above the case file's side column (AI assistant, events, market context),
+   aligned to the same width. .dv-top / .dv-rail are display:contents otherwise, so 1180 px and the phone keep today's
+   single-column order. The rail has a fixed minimum height and contain:size, so a changing alert line never moves the
+   case file (CLS 0); it scrolls inside. */
+.dv-top, .dv-rail { display: contents; }
+#desk-v2.dv-3col { display: grid; --dv-listw: 320px; --dv-railw: 290px; grid-template-columns: var(--dv-listw) minmax(0, 1fr) var(--dv-railw);
+  grid-template-rows: auto auto auto minmax(0, 1fr); column-gap: 10px; row-gap: 8px; }
+#desk-v2.dv-3col > .dv-strip { grid-column: 1 / -1; grid-row: 1; }
+#desk-v2.dv-3col > .dv-top { display: flex; flex-direction: column; gap: 8px; grid-column: 2 / 4; grid-row: 2; min-width: 0; }
+#desk-v2.dv-3col > .dv-top > .dv-hdrrow, #desk-v2.dv-3col > .dv-top > .dv-ctxpanel, #desk-v2.dv-3col > .dv-top > .dv-fxbanners { margin-left: 0; margin-right: 0; }
+#desk-v2.dv-3col > .dw-panel { grid-column: 2; grid-row: 3; margin: 0; align-self: start; min-width: 0; }
+#desk-v2.dv-3col > .dv-rail { display: flex; flex-direction: column; gap: 6px; grid-column: 3; grid-row: 3; min-width: 0; min-height: 132px; contain: size; overflow: auto; overscroll-behavior: contain; }
+#desk-v2.dv-3col > .dv-rail > .dv-alertline, #desk-v2.dv-3col > .dv-rail > .dv-noticeline { margin: 0; flex: none; }
+/* no alert line today: the rail folds away and the watchlist takes its width (changes only when a line appears/clears) */
+#desk-v2.dv-3col > .dv-rail:not(:has(> :not([hidden]))) { display: none; }
+#desk-v2.dv-3col:not(:has(> .dv-rail > :not([hidden]))) > .dw-panel { grid-column: 2 / 4; }
+#desk-v2.dv-3col > .dv-desk { display: contents; }
+#desk-v2.dv-3col .dv-listcol { grid-column: 1; grid-row: 2 / 5; contain: size; }   /* spans the rows without sizing them */
+#desk-v2.dv-3col .dv-case { contain: size; }
+#desk-v2.dv-3col .dv-case { grid-column: 2 / 4; grid-row: 4; }
+#desk-v2.dv-3col .dv-casebody { grid-template-columns: minmax(0, 1fr) calc(var(--dv-railw) - 11px); }   /* side column under the rail */
+@media (min-width: 1600px) { #desk-v2.dv-3col { --dv-listw: 380px; --dv-railw: 340px; } }
+/* T-520 (user 9 Oct): pinned decision bar under the case header; mirrors step 5 (same buttons clicked, one submission) */
+.dv-decbar { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 8px; padding: 6px 14px; border-bottom: 1px solid var(--dv-line); background: var(--dv-dec-bg); flex: none; }
+.dv-decbar-label { font-size: 13px; color: var(--dv-dec); font-weight: 600; margin-right: 4px; }
+.dv-decbar .dv-state { font-size: 13px; color: var(--dv-tx); }

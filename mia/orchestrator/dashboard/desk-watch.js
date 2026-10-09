@@ -139,7 +139,7 @@
     head.append(toggle, el('strong', null, w.title), el('span', 'dw-count num', `${w.rows.length}`), el('span', 'dw-note', w.note));
     panel.append(head);
     panel.classList.toggle('is-collapsed', collapsed);
-    if (collapsed) return;
+    if (collapsed) { holdHeight(); return; }
     const list = el('div', 'dw-rows'); list.setAttribute('role', 'list');
     if (!w.rows.length) list.append(el('p', 'dw-empty', w.empty || 'No staged watchlist rows yet today.'));
     for (const r of w.rows) {
@@ -148,10 +148,23 @@
       top.append(el('span', 'dw-stage', r.stage), el('b', null, r.title), el('span', 'dw-trig', r.trigger));
       const mid = el('div', 'dw-rmid num'); mid.append(el('span', null, r.dist), el('span', null, r.price), el('span', null, r.win));
       row.append(top, mid, el('div', 'dw-instr', r.instruction));
+      row.title = [r.stage, r.title, r.trigger, [r.dist, r.price, r.win].filter(Boolean).join(' · '), r.instruction].filter(Boolean).join(' | ');   // T-520: full text on hover (cards clip)
       list.append(row);
     }
     panel.append(list);
+    holdHeight();
   }
+  // T-520: on the wide desk (#desk-v2.dv-3col) the card grid shows every row; its height only grows while shown (high-water
+  // mark), so a poll that drops a row never pulls the case file up and down (CLS 0). Reset on collapse and on resize.
+  let highWater = 0;
+  function holdHeight() {
+    const wide = panel && panel.parentNode && panel.parentNode.classList && panel.parentNode.classList.contains('dv-3col');
+    if (!wide || collapsed || panel.hidden) { highWater = 0; if (panel && panel.style.minHeight) panel.style.minHeight = ''; return; }
+    panel.style.minHeight = '';
+    highWater = Math.max(highWater, Math.ceil(panel.getBoundingClientRect().height));
+    panel.style.minHeight = `${highWater}px`;
+  }
+  if (root.addEventListener) root.addEventListener('resize', () => { clearTimeout(holdHeight.t); holdHeight.t = setTimeout(() => { highWater = 0; sig = ''; paint(); }, 250); });
   function paint() {
     if (!mount()) return;
     const v = error && !payload ? {bias: {text: `NIFTY bias unavailable (${error})`, tone: 'mute', state: 'ERROR', why: 'GET /api/orchestrator/desk/watch failed; nothing is inferred.', sub: ''}, contract: null, checks: '', watch: {shown: false, rows: []}}

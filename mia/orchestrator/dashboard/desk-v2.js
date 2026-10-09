@@ -266,17 +266,31 @@
   // ? popover
   const pop = el('div', 'dv-pop'); pop.hidden = true; pop.setAttribute('role', 'dialog'); pop.setAttribute('aria-label', 'Help and settings');
   const reviewHost = el('section', 'dv-review'); reviewHost.hidden = true; reviewHost.setAttribute('aria-label', 'Review');
-  root.append(strip, hdrRow, ctxWhy, ctxPanel, watchPanel, fxBanners, banners, desk, reviewHost);
+  // T-520 (user 9 Oct, live 1673x908): three regions above 1180 px. LEFT = the ideas list from just under the strip to the
+  // bottom; CENTRE = the morning watchlist cards over the case file; RIGHT = the alert summary lines (rail) over the case
+  // file's side column. CSS grid on #desk-v2.dv-3col (desk-v2.css); .dv-top and .dv-rail are display:contents otherwise,
+  // so 1180 px and the phone keep the single-column order. Only the two alert lines move (same nodes, listeners intact).
+  const topBox = el('div', 'dv-top');
+  topBox.append(hdrRow, ctxWhy, ctxPanel, fxBanners, banners);
+  const rail = el('aside', 'dv-rail'); rail.setAttribute('aria-label', 'Alerts today');
+  root.append(strip, topBox, watchPanel, rail, desk, reviewHost);
   document.body.append(root, overlay, pop);
   adoptFx(); setTimeout(adoptFx, 1500); window.addEventListener('load', adoptFx);
   function showView(v) {
     ui.view = v === 'review' ? 'review' : 'desk';
     desk.hidden = ui.view === 'review';
+    layout(isPhone());
     reviewHost.hidden = ui.view !== 'review';
     setAttr(bDesk, 'aria-pressed', String(ui.view === 'desk')); setAttr(bReview, 'aria-pressed', String(ui.view === 'review'));
     if (ui.view === 'review') { document.body.classList.remove('dv-case-open'); window.MIA_DESK_REVIEW?.show?.(reviewHost, deskApi); }
     else { window.MIA_DESK_REVIEW?.hide?.(); render(true); }
     if (!pop.hidden) togglePop(false);
+  }
+  function layout(phone) {   // T-520: three regions only on the wide desk view; the alert lines follow the layout
+    const three = !phone && ui.view !== 'review' && window.innerWidth > 1180;
+    cls(root, 'dv-3col', three);
+    if (three && alertLine.parentNode !== rail) rail.append(alertLine, noticeLine);
+    else if (!three && alertLine.parentNode !== listCol) { listCol.insertBefore(alertLine, newPill); listCol.insertBefore(noticeLine, newPill); }
   }
   function glossary() {   // Teaching pattern 2: the full list lives here; each entry names its source
     const dl = el('dl', 'dv-gloss');
@@ -365,6 +379,7 @@
     const now = Date.now();
     const phone = isPhone();
     cls(document.body, 'desk-v2-phone', phone);
+    layout(phone);
     // T-389.4: on wide screens Live | TEST data sits in the list header so the strip stays one row; elsewhere in the strip
     const wide = !phone && window.innerWidth >= 1600;
     if (wide && liveSeg.parentNode !== listHead) listHead.appendChild(liveSeg);
@@ -822,7 +837,31 @@
     const side = el('div', 'dv-side');
     side.append(eventsCard(row), contextCard(row));
     body.append(flow, side);
-    caseCol.replaceChildren(head, body);
+    caseCol.replaceChildren(...[head, decisionBar(flow), body].filter(Boolean));
+  }
+  // T-520 (user 9 Oct, live: "not getting any button to approve"): step 5's Approve / Reject sat below steps 1-4, off screen
+  // at 1673x908. A pinned bar under the case header mirrors them. Each bar button CLICKS the step-5 button itself, so the
+  // handler, the disabled and override rules, the confirmation and decide()'s in-flight guard are the same: one submission.
+  function decisionBar(flow) {
+    const acts = flow.querySelector('.dv-step[data-step="decision"] .dv-stacts');
+    const srcs = acts ? [...acts.querySelectorAll(':scope > button')] : [];
+    if (!srcs.length) return null;
+    const bar = el('div', 'dv-decbar'); bar.setAttribute('role', 'group'); bar.setAttribute('aria-label', 'Your decision (recorded only; nothing is ordered)');
+    bar.appendChild(el('span', 'dv-decbar-label', 'Your decision · recorded only, nothing is ordered'));
+    for (const s of srcs) {
+      const b = btn(s.textContent, s.className.split(/\s+/).filter(c => c && c !== 'dv-btn').join(' '), () => {
+        if (s.disabled) return;
+        s.click();
+        const inp = acts.querySelector('input');   // the override reason box opens in step 5: bring it into view
+        if (inp) { inp.scrollIntoView({block: 'nearest'}); inp.focus(); }
+      }, s.title);
+      b.disabled = s.disabled; b.dataset.mirror = 'decision';
+      bar.appendChild(b);
+    }
+    const st = acts.querySelector('.dv-state'), out = el('span', 'dv-state');
+    if (st) { out.textContent = st.textContent; new MutationObserver(() => { out.textContent = st.textContent; }).observe(st, {childList: true, characterData: true, subtree: true}); }
+    bar.appendChild(out);
+    return bar;
   }
   // 9 Oct 2026 clarity pass (user: "numbers floating everywhere; an inexperienced trader should understand by looking"):
   // the plain layer of a step: ONE sentence, a few labelled key figures, a price ladder and one-line word meanings, built

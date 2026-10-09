@@ -349,7 +349,10 @@
     // 8 Oct 2026 (user decision): why a new idea did or did not chime ("no sound: not top-ranked", "no sound after 14:45").
     // ctx.soundNote = alerts-fx.js ideaSoundNote with the day policy (desk-v2 passes it); the idea is listed either way.
     const soundNote = !test && kind === 'pending' && typeof ctx.soundNote === 'function' ? String(ctx.soundNote(item) || '') : '';
-    return baseRow({soundNote, key: `q:${item.event_id}`, lane: 'approve', kind: 'idea', queueKind: kind, src: item, idea, symbol: lv.c?.tradingsymbol || null,
+    // T-520 (user 9 Oct, live): a notice (APPROACHING) is never approvable, so it leaves "To approve" for "Watching"
+    // (group 'approaching'): still listed, never hidden (alert-flow audit), and its alerts still attach to it.
+    const notice = !test && approval.mode === 'none' && /^(APPROACHING|NOTICE)$/.test(chip.text);
+    return baseRow({soundNote, key: `q:${item.event_id}`, lane: notice ? 'watching' : 'approve', group: notice ? 'approaching' : undefined, kind: 'idea', queueKind: kind, src: item, idea, symbol: lv.c?.tradingsymbol || null,
       exchange: lv.c?.exchange || (lv.c ? 'NFO' : 'NSE'), ideaId: item.payload?.idea_id || null, token: lv.c?.instrument_token, segment: item.segment || (item.category === 'STOCK_IDEA' ? 'STOCK' : 'FNO'),
       sortAt: tsOf(itemTimeIso(item)), name: displayName(lv.c, item.payload?.symbol || item.symbol || item.title),
       sub: `${stamp(itemTimeIso(item))} · ${lvl || 'levels —'}${lv.c ? ` · ${prem.text}` : ''}${soundNote ? ` · ${soundNote}` : ''}`, metric: num(lv.rr) ? `R:R ${lv.rr.toFixed(2)}` : '—',
