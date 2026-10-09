@@ -51,7 +51,9 @@ PYTHONPATH="$WORK/aiad/src" run "aiad" "$WORK/aiad" "$AIAD_PY" -m pytest tests -
 CLIENT_NM="${CLIENT_NM:-/opt/marketmind/mia/athena/app/client/node_modules}"
 AIAD_WEB_NM="${AIAD_WEB_NM:-/opt/marketmind/aiad/apps/web/node_modules}"
 link_modules() {   # per-entry links: tools write caches (node_modules/.vite) into the work copy, not the deploy
-  mkdir -p "$2"; for entry in "$1"/* "$1"/.bin; do ln -s "$entry" "$2/$(basename "$entry")"; done
+  # 9 Oct 2026: `ln -s` onto an existing directory link writes INSIDE the deploy's node_modules (it left
+  # @types/@types self-links that broke `next build`); -n never follows an existing link, and existing entries are skipped.
+  mkdir -p "$2"; for entry in "$1"/* "$1"/.bin; do [ -e "$2/$(basename "$entry")" ] || [ -L "$2/$(basename "$entry")" ] || ln -sn "$entry" "$2/$(basename "$entry")"; done
 }
 if [ -x "$CLIENT_NM/.bin/vitest" ]; then
   link_modules "$CLIENT_NM" "$WORK/mia/athena/app/client/node_modules"
