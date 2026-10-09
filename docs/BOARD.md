@@ -24,16 +24,16 @@ history. MIA's **Development** page reads this file.
 **Board cleanup 9 Oct 2026:** DONE (user-accepted 8 Oct) and SUPERSEDED rows moved verbatim to `docs/board-archive/2026-10.md` under "9 Oct 2026 cleanup"; statuses re-checked against git; built rows marked IN REVIEW with their commits; Codex tickets T-425..T-430 added.
 
 <!-- status:start -->
-**Status at a glance** — generated 09 Oct 2026 12:13 IST (after `d2661c0`) by `python scripts/board_summary.py`; do not edit by hand.
+**Status at a glance** — generated 09 Oct 2026 12:17 IST (after `b4f7206`) by `python scripts/board_summary.py`; do not edit by hand.
 
 | Owner | IN PROGRESS | IN REVIEW | BLOCKED | TODO | DONE |
 |---|---|---|---|---|---|
-| Claude | 4 | 62 | 3 | 30 |  |
+| Claude | 5 | 62 | 3 | 30 |  |
 | Codex |  | 4 |  | 31 |  |
 | User |  |  |  | 3 |  |
-| **All (137)** | **4** | **66** | **3** | **64** | **0** |
+| **All (138)** | **5** | **66** | **3** | **64** | **0** |
 
-**In Progress:** T-509 (Claude), T-511 (Claude), T-531 (Claude), T-532 (Claude)
+**In Progress:** T-509 (Claude), T-511 (Claude), T-531 (Claude), T-532 (Claude), T-538 (Claude)
 
 **In Review:** T-416 (Codex), T-417 (Claude), T-418 (Claude), T-425 (Claude), T-427 (Claude), T-428 (Claude), T-431 (Claude), T-432 (Claude), T-433 (Claude), T-434 (Claude), T-435 (Claude), T-436 (Claude), T-437 (Claude), T-438 (Claude), T-439 (Claude), T-440 (Claude), T-441 (Claude), T-443 (Claude), T-444 (Claude), T-445 (Claude), T-446 (Claude), T-448 (Claude), T-449 (Claude), T-450 (Codex), T-451 (Claude), T-453 (Claude), T-454 (Claude), T-455 (Claude), T-456 (Claude), T-457 (Claude), T-458 (Claude), T-459 (Claude), T-460 (Claude), T-461 (Claude), T-463 (Claude), T-464 (Claude), T-465 (Claude), T-466 (Claude), T-467 (Claude), T-468 (Codex), T-469 (Claude), T-470 (Claude), T-471 (Claude), T-472 (Claude), T-473 (Claude), T-476 (Claude), T-477 (Claude), T-478 (Claude), T-480 (Claude), T-481 (Claude), T-482 (Claude), T-483 (Claude), T-484 (Claude), T-508 (Claude), T-512 (Claude), T-513 (Claude), T-515 (Claude), T-519 (Claude), T-520 (Claude), T-521 (Claude), T-522 (Codex), T-525 (Claude), T-526 (Claude), T-527 (Claude), T-529 (Claude), T-228 (Claude)
 
@@ -189,6 +189,7 @@ Test command shorthands (copy exactly): **PYT** `wsl.exe -d Ubuntu-22.04 -- bash
 | T-535 | Personal trades v1 + routes from the T-529 audit: P1 KPI tiles equal height, no orphan tile, P2 T2 / Verdict columns separated, P4 new-layout link styled; A1 /fno/analytics redirects like /fno (no Next 404 page) | Codex | Claude review | TODO (9 Oct, CSS + next.config redirect) | vitest; headless GET /fno/analytics -> redirect |
 | T-536 | Open P&L disagrees on one screen (T-529 V4): Personal trades v2 header 'Open P&L +₹578.50' vs the trade file 'open profit ₹143.00' for the only open trade; find the basis difference (realised legs, fills vs avg, stale price) and show one number with its basis | Claude | Claude review agent | TODO (9 Oct, HIGH, correctness) | Test: header open P&L == sum of open trade files for the same snapshot |
 | T-537 | Portfolio header contradicts every other page (T-529 F1/F2): 'UNVERIFIED', quote age UNAVAILABLE, 'mode not reported' while others show in session / live / SHADOW; Kite holdings (1) reported but the table is empty | Claude | Claude review agent | TODO (9 Oct, HIGH, logic after 15:45) | Portfolio status reads the same sources as the shell; Kite holding row shown |
+| T-538 | No index F&O recommendations today + NIFTY 'OI-change premium flow' INSUFFICIENT DATA (user/client 9 Oct ~12:15): live inbox has 62 stock-option ideas pending and 0 NIFTY/BANKNIFTY ideas; the flow panel says '1 of 9 components unavailable: buildup_flow (no fresh build-up)' at 12:11 with KITE_LIVE data (window from 09:15), net premium flow '—'. Diagnose: (a) why no index ideas fired (setups, guardrails, NIFTY context, ban gate exemption, engine mode), (b) whether buildup materiality (median full-session change on both axes, insight_data/signals.py materiality_for) filters every ATM+-n contract mid-session so the flow is never computed. Fix only with primary-source backing (D-004) | Claude | Claude quant review agent | IN PROGRESS (9 Oct, HIGH: diagnosis first) | Evidence: per-setup reasons why no index idea fired today; flow test with mid-session changes classifies build-up (fails on the old code if the threshold is the cause) |
 
 ## User decisions pending (D-01..D-29; question, options, recommendation and consequence of not deciding are in docs/reviews/PRODUCT-REVIEW-2026-10.md section 6)
 
