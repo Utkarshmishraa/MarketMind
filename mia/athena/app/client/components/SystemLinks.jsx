@@ -25,21 +25,23 @@ export default function SystemLinks() {
 
   const groups = [...new Set((items || []).map(i => i.group))];
   const up = (items || []).filter(i => i.status === 'UP').length;
-  return <main className={styles.page}>
+  return <main className={styles.page} data-system-links>
     <PageHeader title="System" purpose="Which MIA services are reachable. A red or amber row means that service needs attention." meta={items ? `${up}/${items.length} reachable` : 'Checking…'}
       actions={<IconButton icon="refresh" label="Check again" busy={busy} onClick={load} />} />
     {error && <p role="alert" className={styles.error}>{error}</p>}
-    {groups.map(group => <section key={group} className={styles.group} aria-label={group}>
-      <h2>{group}</h2>
-      <div className={styles.grid}>
-        {items.filter(i => i.group === group).map(i => <a key={i.name} className={styles.card} href={i.url} target="_blank" rel="noopener noreferrer"
-          title={`${i.url}${i.http ? ` · HTTP ${i.http}` : ''}${i.ms != null ? ` · ${i.ms} ms` : ''}`}>
-          <span className={`${styles.dot} ${TONE[i.status] || styles.down}`} aria-label={i.status} />
-          <span className={styles.name}>{i.name} ↗</span>
-          <span className={styles.status}>{i.status}{i.ms != null ? ` · ${i.ms} ms` : ''}</span>
-          <span className={styles.desc}>{i.description}</span>
-        </a>)}
-      </div>
-    </section>)}
+    <div className={styles.groups}>
+      {groups.map(group => <section key={group} className={styles.group} aria-label={group}>
+        <h2>{group}</h2>
+        <div className={styles.grid}>
+          {items.filter(i => i.group === group).map(i => <a key={i.name} className={styles.card} href={i.url} target="_blank" rel="noopener noreferrer"
+            title={`${i.url}${i.http ? ` · HTTP ${i.http}` : ''}${i.ms != null ? ` · ${i.ms} ms` : ''}`}>
+            <span className={`${styles.dot} ${TONE[i.status] || styles.down}`} aria-label={i.status} />
+            <span className={styles.name}>{i.name} ↗</span>
+            <span className={styles.status}>{i.status}{i.ms != null ? ` · ${i.ms} ms` : ''}</span>
+            <span className={styles.desc}>{i.description}</span>
+          </a>)}
+        </div>
+      </section>)}
+    </div>
   </main>;
 }

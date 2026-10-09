@@ -70,9 +70,10 @@ data-source meaning into one status control. The chart, question rail, and conte
 T-629 refreshes the Session fixture screenshot because the page now uses the available shell height for its readiness
 summary and primary panels; the read-only Controls table is collapsed until requested. Settings keeps its section rail
 and key Kite status visible while selected content scrolls in its own panel. UX designs collapses its instructions and
-contains the card list in one viewport. The mocked, fixed-time test checks Session at 1366×768, 1536×730, and 1673×908;
-Settings and UX designs at 1366×768.
+contains the card list in one viewport. System arranges all 21 mocked health links in a compact two-by-two group grid.
+The mocked, fixed-time test checks Session at 1366×768, 1536×730, and 1673×908; Settings, UX designs, and System at 1366×768.
 
 - `session-v2-one-screen-1366x768-linux.png` — Session readiness and both primary panels fit within one shell viewport.
 - `settings-v2-one-screen-1366x768-linux.png` — the section rail, Kite status, and active connection details fit within one shell viewport.
 - `ux-designs-one-screen-1366x768-linux.png` — the page header, review instructions summary, and fixture design cards fit within one shell viewport.
+- `system-links-one-screen-1366x768-linux.png` — all four health groups and 21 fixture services fit within one shell viewport.

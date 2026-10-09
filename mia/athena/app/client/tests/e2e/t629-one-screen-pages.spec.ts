@@ -6,8 +6,15 @@ async function mockReadOnlyBackends(page: import('@playwright/test').Page) {
   await page.route('**/*', async route => {
     const request = route.request(), url = new URL(request.url());
     if (!['GET', 'HEAD', 'OPTIONS'].includes(request.method())) return route.abort();
-    if (url.origin === app.origin && (['/session', '/settings', '/ux-designs'].includes(url.pathname) || url.pathname.startsWith('/_next/') || url.pathname === '/favicon.ico')) {
+    if (url.origin === app.origin && (['/session', '/settings', '/ux-designs', '/system'].includes(url.pathname) || url.pathname.startsWith('/_next/') || url.pathname === '/favicon.ico')) {
       return route.continue();
+    }
+    if (url.pathname.endsWith('/system/links')) {
+      const groups = ['Trading services', 'Market data', 'AI services', 'Operations'];
+      const items = Array.from({length: 21}, (_, index) => ({name: `Service ${String(index + 1).padStart(2, '0')}`,
+        group: groups[Math.floor(index / 6)], status: index % 4 === 0 ? 'DEGRADED' : 'UP', ms: 18 + index,
+        description: `Fixture health detail for service ${index + 1}.`, url: 'http://127.0.0.1:8000/health'}));
+      return route.fulfill({status: 200, contentType: 'application/json', body: JSON.stringify({items})});
     }
     if (url.origin === app.origin && url.pathname === '/api/ux-designs') {
       return route.fulfill({status: 200, contentType: 'application/json', body: JSON.stringify({designs: [
@@ -62,6 +69,30 @@ test('T-629 UX designs keeps the review status visible on one screen at 1366x768
   expect(bounds.scrollHeight, 'UX designs root does not contain a hidden second page').toBeLessThanOrEqual(bounds.clientHeight + 2);
   await expect(page).toHaveScreenshot('ux-designs-one-screen-1366x768.png', {fullPage: false});
   await info.attach('ux-designs-1366x768', {body: await page.screenshot(), contentType: 'image/png'});
+});
+
+test('T-629 System keeps service health visible on one screen at 1366x768 @visual', async ({page}, info) => {
+  await page.setViewportSize({width: 1366, height: 768});
+  await page.clock.setFixedTime(new Date('2026-10-08T11:41:58+05:30'));
+  await mockReadOnlyBackends(page);
+  await page.goto('/system');
+  const root = page.getByRole('heading', {name: 'System'}).locator('xpath=ancestor::main[1]');
+  await expect(root).toBeVisible();
+  await expect(root.getByRole('heading', {name: 'System'})).toBeVisible();
+  await expect(root.getByText('15/21 reachable')).toBeVisible();
+  await expect(root.getByRole('link', {name: /Service 21/})).toBeVisible();
+  const bounds = await page.evaluate(() => {
+    const title = Array.from(document.querySelectorAll('h1')).find(item => item.textContent?.trim() === 'System');
+    const root = title?.closest('main') as HTMLElement;
+    const box = root.getBoundingClientRect();
+    return {documentHeight: document.documentElement.scrollHeight, bottom: box.bottom,
+      scrollHeight: root.scrollHeight, clientHeight: root.clientHeight};
+  });
+  expect(bounds.documentHeight, 'System has no page-level scroll').toBeLessThanOrEqual(769);
+  expect(bounds.bottom, 'System root fits below the shell').toBeLessThanOrEqual(769);
+  expect(bounds.scrollHeight, 'System root does not contain a hidden second page').toBeLessThanOrEqual(bounds.clientHeight + 2);
+  await expect(page).toHaveScreenshot('system-links-one-screen-1366x768.png', {fullPage: false});
+  await info.attach('system-links-1366x768', {body: await page.screenshot(), contentType: 'image/png'});
 });
 
 for (const [width, height] of [[1366, 768], [1536, 730], [1673, 908]] as const) {

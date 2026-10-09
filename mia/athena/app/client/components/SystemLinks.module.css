@@ -1,7 +1,9 @@
-.page { display: grid; align-content: start; gap: 14px; padding: 16px; max-width: 1200px; }
+.page { display: grid; grid-template-rows: auto minmax(0, 1fr); align-content: stretch; gap: 8px; padding: 8px 10px; max-width: none; height: 100%; min-height: 0; overflow: hidden; }
+.groups { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); grid-template-rows: repeat(2, minmax(0, 1fr)); gap: 8px 12px; min-height: 0; overflow: hidden; }
+.group { min-width: 0; min-height: 0; }
 .error { color: var(--danger); margin: 0; }
 .group h2 { margin: 0 0 8px; font-size: 14px; text-transform: uppercase; letter-spacing: .06em; color: var(--muted); }
-.grid { display: grid; gap: 8px; grid-template-columns: repeat(auto-fill, minmax(240px, 1fr)); }
+.grid { display: grid; gap: 6px; grid-template-columns: repeat(2, minmax(0, 1fr)); }
 .card { display: grid; grid-template-columns: auto 1fr auto; gap: 2px 8px; align-items: center; padding: 10px 12px;
   border: 1px solid var(--border); border-radius: 10px; background: var(--surface); color: var(--text); text-decoration: none; min-width: 0; }
 .card:hover, .card:focus-visible { border-color: var(--accent); }
@@ -14,18 +16,17 @@
 .desc { grid-column: 2 / 4; font-size: 13px; color: var(--muted); }
 
 /* T-339: denser link cards (more of the 21 services visible without scrolling) */
-.page { gap: 8px; padding: 8px 10px; }
 .group h2 { margin-bottom: 4px; font-size: 12px; }
 .grid { gap: 6px; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); }
 .card { padding: 6px 10px; gap: 0 8px; }
 .name { font-size: 14px; }
 
-/* 6 Oct: header navigation + 4/3/2/1 grid + Comfort density */
-.page { max-width: none; }
-.grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-@media (max-width: 759px) { .grid { grid-template-columns: minmax(0, 1fr); } }
-@media (min-width: 1100px) { .grid { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
-@media (min-width: 1500px) { .grid { grid-template-columns: repeat(4, minmax(0, 1fr)); } }
+/* T-629: keep all service groups in the shell viewport. */
+@media (max-width: 759px) {
+  .page { height: auto; min-height: 100%; overflow: visible; grid-template-rows: auto auto; }
+  .groups { grid-template-columns: minmax(0, 1fr); grid-template-rows: none; overflow: visible; }
+  .grid { grid-template-columns: minmax(0, 1fr); }
+}
 :global(html[data-density='comfort']) .page { gap: 16px; padding: 4px 0; }
 :global(html[data-density='comfort']) .group h2 { font-size: 14px; margin-bottom: 8px; }
 :global(html[data-density='comfort']) .grid { gap: 10px; }
