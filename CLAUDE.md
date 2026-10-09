@@ -63,7 +63,12 @@ desk: `tests/e2e/*-ui.cjs`) that fails on the old behaviour; layout changes also
 (fixture data only, never live P&L; a baseline update needs a stated reason and the lead's review, never to hide a diff).
 A defect closes only with its root cause written in the board row and a regression test that the release gate runs; no
 sleeps, silent catches, weakened assertions or snapshot refreshes as fixes. Before every push run
-`scripts/precheck.sh <client|python|ops|all>` in WSL; push only on PRECHECK PASSED. Mission detail:
+`scripts/precheck.sh <client|python|ops|all>` in WSL; push only on PRECHECK PASSED.
+(1) Verification means real browser interaction (clicks, keys, live or mocked data, the user's screen sizes), never a
+code read alone. (2) A defect that comes back is tagged RECURRING on the board and gets a separate investigation of shared
+state, component architecture, data flow and deploy history before any fix; no second local patch. (3) Every UI ticket
+has two acceptance checks: FUNCTIONAL (works, correct data) and UX (a trader finds the signal fast and can tell fresh
+from stale); both must pass. Mission detail:
 `docs/missions/2026-10-ui-quality-mission.md`.
 1. Read the board and `git status`, then claim the ticket in `docs/BOARD.md`.
 2. Change code with tests that fail on the old behaviour, and run the affected suites. Commands are in

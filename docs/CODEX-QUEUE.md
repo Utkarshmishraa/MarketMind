@@ -21,7 +21,9 @@ in the same commit, then take the next item here.
 
 ## MANDATORY (user 9 Oct): every UI change ships a Playwright e2e on mocked data (fails on the old code); layout changes add/update a
 visual baseline (fixture data, reason stated); defects close only with the root cause in the row + a regression test the gate runs.
-See CLAUDE.md 'UI testing and root-cause closure'.
+See CLAUDE.md 'UI testing and root-cause closure'. Also: verify in a REAL browser (click, wait for refreshes); a bug that
+comes back is tagged RECURRING and investigated (shared state / data flow / which commit re-introduced it) before any fix;
+every UI row has a FUNCTIONAL and a UX acceptance line.
 
 ## Now (in this order) — updated 9 Oct 19:40 IST. Market closed; Claude ships to main after each full gate.
 Reviewed tonight: T-598 T-441 T-447 T-449 T-553 T-459 (all IN REVIEW). T-367 in progress (yours, continue after the items below).

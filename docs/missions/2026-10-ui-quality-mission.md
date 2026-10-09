@@ -71,6 +71,18 @@ fonts >= 12 px, nothing important behind nested scrollers.
 | Accessibility + responsive (keyboard, focus, contrast, 1280-1920 widths) | Codex for fixes, Claude agent for the audit |
 | Independent reviewer | A fresh Claude agent per batch (never the author) |
 
+## 7b. Three working rules (user, 9 Oct 2026 ~20:00)
+1. **Actual browser interaction is required.** A reviewer or verifier must load the page in a real browser (Playwright or the
+   in-app browser) at the user's sizes, click the buttons, use the keys, wait through a few refreshes and watch for flicker,
+   missing data and broken charts. "The code looks correct" is never verification.
+2. **Recurring bugs are their own category.** A defect that reappears is tagged `RECURRING` in its BOARD row (with the earlier
+   ticket IDs). Before any fix, an investigation covers shared state, component architecture, data flow (API shape changes,
+   payload diets like T-566), and deployment history (which commit re-introduced it; e.g. T-595 brought back an 11 px font that
+   T-593 had fixed). The fix targets that cause; another local patch is rejected in review.
+3. **UX verification is separate from functional verification.** Every UI ticket's acceptance has two lines: FUNCTIONAL
+   (it works, the data is right) and UX (an intraday trader can find the meaningful signal within seconds, and can tell fresh
+   from stale / live from delayed / real from simulated). A trading-UX reviewer signs the UX line; both must pass.
+
 ## 8. Definition of done (ours)
 A defect closes only when: repro understood; root cause written in the row; regression test in a suite the release gate runs; browser
 behaviour verified by someone other than the author; related flows re-tested; evidence + changed files in the row; and the user
