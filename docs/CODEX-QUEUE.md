@@ -30,7 +30,7 @@ See CLAUDE.md 'UI testing and root-cause closure'. Also: verify in a REAL browse
 comes back is tagged RECURRING and investigated (shared state / data flow / which commit re-introduced it) before any fix;
 every UI row has a FUNCTIONAL and a UX acceptance line.
 
-## Now (in this order) — updated 9 Oct 22:45 IST (PC crashed at 22:06 and rebooted; everything came back)
+## Now (in this order) — updated 9 Oct 23:35 IST (PC crashed at 22:06 and rebooted; everything came back)
 Reviewed and accepted for release: T-624, T-625, T-626, T-627, T-599, T-601. Good work.
 Rule added: do not load big local AI models or run GPU-heavy jobs (a 27B test may have caused the crash).
 1. **T-621** clipped/overlapping money values (Personal trades summary band, Dashboard at 1280), shared cause (G3 fixed-height
@@ -41,6 +41,13 @@ Rule added: do not load big local AI models or run GPU-heavy jobs (a 27B test ma
 4. **T-629** one screen per page for /session, /settings, /ux-designs, /system, /development, /news (one page per commit). ~4 h
 5. **T-630** shell version tag shows the release version, not 'development'. ~45 min
 6. **T-631** Personal trades range chip uses the app's unambiguous date format. ~30 min
+7. **T-639** Personal trades shows the underlying spot (T-544 data is in the payload now). ~1 h
+8. **T-641** Live chart: compact one-row toolbar + status strip so the chart gains height on laptop screens. ~1 h
+9. **T-640** Market insight drawers and Reference sections without sideways scroll. ~2 h
+10. **T-635** Dashboard v2 refresh: indices 5 s / heatmap 15 s in session, 60 s closed. ~1 h
+11. **T-636** post-close 'closed · last 15:30' muted instead of amber STALE on Next.js pages. ~1 h
+12. **T-637** Personal trades closed list polls every 30 s in session. ~45 min
+13. **T-638** Personal trades key cards 3x2, glossary only with Learn on, '9 Sep' dates. ~45 min
 Spec for every item: the board row (FUNCTIONAL + UX lines) and docs/reviews/2026-10/ui-quality/00-baseline.md. Rules: mocked
 Playwright per UI change that fails on the old code, precheck.sh client before every push, LF only, one ticket per commit, commit
 by path, board row IN REVIEW + SHA + board_summary, develop only. NOT yours: desk (:8001) files, services, gate scripts, T-367.
