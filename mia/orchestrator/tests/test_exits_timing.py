@@ -9,7 +9,7 @@ from orchestrator.ideas.lifecycle import step_equity, step_option
 from orchestrator.ideas.messages import render
 from orchestrator.ideas.params import load_params
 from orchestrator.ideas.policy import apply_staged_budget
-from orchestrator.ideas.staged import simulate_staged, staged_defaults
+from orchestrator.ideas.staged import find_approaching, simulate_staged, staged_defaults
 from orchestrator.tests.test_ideas_engine import PARAMS, bar, ctx, equity_idea, option_idea
 from orchestrator.tests.test_staged_alerts import CONTRACTS, PREV, minute_bars
 
@@ -162,6 +162,19 @@ def test_approaching_notice_precedes_the_watchlist_without_lookahead():
     budget["notifications"]["fno_count_limits"] = True   # the old count limits (user 8 Oct: off in config)
     apply_staged_budget(alone, budget, {})
     assert alone[0].events[0].event_id in alone[0].silent_events
+
+
+def test_approaching_index_skips_volume_but_stock_keeps_volume_filter():
+    zero_volume_index = [replace(b, volume=0) for b in minute_bars({"09:15": 99.8}, end="09:29")]
+    low_volume_stock = [replace(b, volume=1) for b in minute_bars({"09:15": 99.8}, end="09:29")]
+    rule = {"volume_window_minutes": 5, "within_atr": 0.25, "volume_ratio": 2.0}
+    params = {"latest_watch": "15:00"}
+
+    index_notice = find_approaching(PREV, zero_volume_index, "CE", rule, params, "NIFTY 50")
+    stock_notice = find_approaching(PREV, low_volume_stock, "CE", rule, params, "MAZDOCK")
+
+    assert index_notice is not None and index_notice[2] <= 0.25 and index_notice[3] is None
+    assert stock_notice is None
 
 
 def test_trailing_notices_follow_the_idea_budget():

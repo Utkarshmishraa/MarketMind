@@ -337,7 +337,7 @@ def find_retest(setup: StagedSetup, bars: list[Bar], premium: list[Bar], atr: fl
 
 
 def find_approaching(prev: DailyContext, bars: list[Bar], side: str, rule: dict,
-                     params: dict) -> tuple[datetime, float, float, float] | None:
+                     params: dict, symbol: str = "") -> tuple[datetime, float, float, float | None] | None:
     """APPROACHING notice (T-185 variant): at a volume-window close, the underlying is still short of the
     previous-day level but within `within_atr` × ATR of it, and that window's volume is at least `volume_ratio` ×
     the session's earlier windows. Returns (time, spot, distance in ATR, volume ratio). The daily scan's
@@ -345,6 +345,7 @@ def find_approaching(prev: DailyContext, bars: list[Bar], side: str, rule: dict,
     if prev.atr is None or prev.atr <= 0:   # T-369: ATR None = fewer than 14 daily sessions
         return None
     ce = side == "CE"
+    index = is_index_symbol(symbol) if symbol else False
     level = prev.high if ce else prev.low
     latest = time.fromisoformat(params["latest_watch"])
     window = rule["volume_window_minutes"]
@@ -358,8 +359,10 @@ def find_approaching(prev: DailyContext, bars: list[Bar], side: str, rule: dict,
         recent = sum(b.volume for b in bars[i + 1 - window:i + 1])
         earlier = bars[:i + 1 - window]
         average = sum(b.volume for b in earlier) / (len(earlier) / window)
-        if distance <= rule["within_atr"] and average and recent >= rule["volume_ratio"] * average:
-            return end, bar.close, round(distance, 2), round(recent / average, 2)
+        volume_ok = index or (average and recent >= rule["volume_ratio"] * average)
+        if distance <= rule["within_atr"] and volume_ok:
+            ratio = round(recent / average, 2) if average else None
+            return end, bar.close, round(distance, 2), ratio
     return None
 
 
@@ -420,7 +423,7 @@ def simulate_staged(symbol: str, prev: DailyContext, bars: list[Bar], contracts:
     spot_by_minute = {b.ts: b for b in bars}
     for side in ("CE", "PE"):
         setup, at_signal = first_stage(symbol, prev, bars, side, params)
-        approach = find_approaching(prev, bars, side, approaching, params) if approaching.get("enabled") else None
+        approach = find_approaching(prev, bars, side, approaching, params, symbol) if approaching.get("enabled") else None
         first_at = setup.watch_at if setup else at_signal[0] if at_signal else None
         if approach is not None and first_at is not None and approach[0] >= first_at:
             approach = None
