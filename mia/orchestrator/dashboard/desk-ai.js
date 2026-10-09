@@ -3,7 +3,8 @@
 //  1. Auto explain: when the user opens a case file, or a new idea / alert row appears, the desk asks AIAD once for a
 //     short "why it fired, what to check, data quality" (GET /api/orchestrator/desk/ai/explain). One request at a time,
 //     cached per row subject, held back while a CRITICAL banner / entry alarm is on screen, and paused while AIAD is
-//     unavailable ("AI assistant unavailable: <reason>", never a blank).
+//     unavailable ("AI assistant unavailable: <reason>", never a blank). One answer that fails the evidence check marks
+//     only that row ("AI answer withheld ..."), is not retried and does not pause the other rows (T-515).
 //  2. Ask the AI: a question about the open row (focus) and today's session (POST /api/orchestrator/desk/ai/ask).
 //  3. Debrief my day: after the close, one click (GET /api/orchestrator/desk/ai/debrief).
 // Every AI block carries the "AI" chip (desk-format.js aiChip: "AI-written — please verify."). The AI never approves,
@@ -28,6 +29,19 @@
     /\b(place (an? |the )?order|execute (it|this|the trade))\b/i,
   ];
   const guardHit = text => GUARD.some(rx => rx.test(String(text || '')));
+  // T-515 (re-review E-01): AIAD answered, but THIS answer failed its evidence check (e.g. "generation unavailable: use
+  // only figures from the evidence; these are not in it: 2026"). That is not "AIAD down": with greedy decoding the same
+  // evidence fails the same way, so the row is marked once (never retried automatically, never the raw validator text)
+  // and the queue moves on to the other rows at once. Infrastructure wording after the same prefix (no provider answered,
+  // no model fits, unreachable, timeout) stays "unavailable" with the 2-minute pause.
+  const WITHHELD_VALIDATION = 'AI answer withheld (it did not pass the evidence check); the facts above are computed, not AI.';
+  const INFRA = /no configured provider|provider .*not enabled|LOCAL_ONLY|no (local )?model|not fit|vram|memory|gpu|unreachable|not reachable|timeout|timed out|still working|offline|connection|ollama|discover|busy|not configured|HTTP \d/i;
+  function answerFailedCheck(body) {
+    if (body.validation && typeof body.validation === 'object' && body.validation.passed === false) return true;
+    const texts = [body.reason, body.detail, ...(Array.isArray(body.warnings) ? body.warnings : [])]
+      .filter(t => typeof t === 'string' && t.trim());
+    return texts.some(t => /^\s*generation unavailable:/i.test(t)) && !texts.some(t => INFRA.test(t));
+  }
 
   // The AI subject of a desk row: an MIA idea (by id) or an Orchestrator decision; null = nothing to explain.
   function subjectOf(row) {
@@ -69,7 +83,7 @@
    */
   function createCore(env) {
     const now = env.now || (() => Date.now());
-    const results = new Map();   // subject key -> {status: 'queued'|'loading'|'ok'|'unavailable'|'withheld', text, reason, provider, at}
+    const results = new Map();   // subject key -> {status: 'queued'|'loading'|'ok'|'unavailable'|'withheld', text, reason, provider, at}; 'withheld' is final for the subject (T-515)
     const queue = [];            // subjects, highest priority first
     const seenRows = new Set();
     let primedAt = null, busy = false, timer = null;
@@ -79,6 +93,7 @@
 
     function normalise(body) {
       if (!body || typeof body !== 'object') return {status: 'unavailable', reason: 'empty response'};
+      if (!body.available && answerFailedCheck(body)) return {status: 'withheld', validation: true, reason: WITHHELD_VALIDATION};
       if (body.available && typeof body.text === 'string' && body.text.trim()) {
         if (guardHit(body.text)) return {status: 'withheld', reason: 'AI text withheld: it mentioned approving, sizing or placing a trade. You decide; the AI only explains.'};
         return {status: 'ok', text: body.text.trim(), provider: body.provider || 'AIAD', dataQuality: body.data_quality || null, cached: Boolean(body.cached), at: now()};
@@ -335,5 +350,5 @@
     wait();
   }
 
-  return {createCore, subjectOf, rowExplain, isAlertRow, guardHit, afterClose, boot, API};
+  return {createCore, subjectOf, rowExplain, isAlertRow, guardHit, answerFailedCheck, afterClose, boot, API, WITHHELD_VALIDATION};
 });

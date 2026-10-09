@@ -89,6 +89,46 @@ test('AIAD unavailable: the reason is kept (never blank), nothing is cached, one
   assert.equal(h.calls.length, 2, 'one probe after the pause');
 });
 
+test('T-515: an answer that failed the evidence check marks only that row; other rows are asked at once', async () => {
+  const failed = {available: false, label: 'x', reason: 'generation unavailable: use only figures from the evidence; these are not in it: 2026'};
+  const h = harness(url => (/idea_id=i-1&/.test(url) ? failed : ok));
+  h.core.opened(ideaRow('1'));
+  h.core.opened(ideaRow('2'));
+  await h.flush(); await h.flush();
+  const r1 = h.core.result('idea:live:i-1');
+  assert.equal(r1.status, 'withheld');
+  assert.equal(r1.reason, 'AI answer withheld (it did not pass the evidence check); the facts above are computed, not AI.');
+  assert.doesNotMatch(r1.reason, /generation unavailable|not in it|2026/, 'never the raw validator text');
+  assert.equal(h.core.unavailable(), null, 'not "AIAD down": no global pause');
+  assert.equal(h.core.result('idea:live:i-2').status, 'ok', 'the next row is explained immediately');
+  assert.equal(h.calls.length, 2);
+  assert.ok(!h.timers.some(t => t.ms === 120000), 'no 2-minute retry timer');
+  h.core.opened(ideaRow('1'));             // reopening the same row: not asked again for the same evidence
+  h.core.opened(ideaRow('3'));
+  await h.flush(); await h.flush();
+  assert.equal(h.calls.filter(c => /idea_id=i-1&/.test(c.url)).length, 1);
+  assert.equal(h.core.result('idea:live:i-3').status, 'ok');
+});
+
+test('T-515: validation shapes (validation.passed false, warnings) are withheld; infrastructure reasons stay unavailable', () => {
+  assert.equal(AI.answerFailedCheck({available: false, validation: {passed: false, checks: []}}), true);
+  assert.equal(AI.answerFailedCheck({available: false, warnings: ['generation unavailable: trade_instruction: buy']}), true);
+  for (const reason of ['generation unavailable: no configured provider answered', 'AIAD HTTP 503', 'AIAD unreachable: ConnectError',
+    'AIAD still working (timeout); try again shortly', 'busy with another AI request; it will be asked again shortly',
+    'generation unavailable: no local model fits the free VRAM', 'AIAD status failed']) {
+    assert.equal(AI.answerFailedCheck({available: false, reason}), false, reason);
+  }
+});
+
+test('T-515: Ask and Debrief show the plain withheld line, not the validator text', async () => {
+  const h = harness({available: false, reason: 'generation unavailable: use only figures from the evidence; these are not in it: 2026'});
+  const r = await h.core.ask('What happened at 2026 levels?', AI.subjectOf(ideaRow('7')));
+  assert.equal(r.status, 'withheld');
+  assert.equal(r.reason, AI.WITHHELD_VALIDATION);
+  assert.equal((await h.core.debrief()).status, 'withheld');
+  assert.equal(h.core.unavailable(), null);
+});
+
 test('fetch failure and HTTP errors become "unavailable: reason"', async () => {
   const h = harness(async () => { throw new Error('Orchestrator not reachable'); });
   h.core.opened(ideaRow('1'));
