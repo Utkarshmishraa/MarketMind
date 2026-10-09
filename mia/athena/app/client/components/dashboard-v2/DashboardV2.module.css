@@ -160,6 +160,7 @@ p.loading { font-size: 13.5px; margin: 0; padding: 6px 10px; border: 1px dashed 
 
 /* bars: sectors (diverging around 0) and movers (one scale for both sides) */
 .sectorBars, .barList { list-style: none; margin: 0; padding: 0; display: grid; grid-auto-rows: minmax(24px, 1fr); align-content: stretch; }
+.sectorBars { grid-auto-rows: minmax(32px, auto); align-content: start; }
 .sectorBars li { display: grid; grid-template-columns: minmax(0, 1.6fr) minmax(30px, 1fr) 66px 18px; line-height: 1.15; align-items: center; gap: 6px; font-size: 13px; min-width: 0; border-top: 1px solid var(--line); }
 .sectorBars li:first-child { border-top: 0; }
 .sectorBars small { font-size: 12px; color: var(--dim); text-align: right; }
@@ -175,7 +176,7 @@ p.loading { font-size: 13.5px; margin: 0; padding: 6px 10px; border: 1px dashed 
 .movers > div { display: flex; flex-direction: column; flex: 1 1 auto; }
 .movers[data-stale] { opacity: .7; }
 .barList { flex: 1; }
-.barList li { display: grid; grid-template-columns: 104px minmax(20px, 1fr) 72px; align-items: center; gap: 6px; font-size: 13.5px; border-top: 1px solid var(--line); min-width: 0; }
+.barList li { display: grid; grid-template-columns: minmax(0, 1fr) minmax(20px, 2fr) minmax(48px, max-content); align-items: center; gap: 6px; font-size: 13.5px; border-top: 1px solid var(--line); min-width: 0; }
 .barList li:first-child { border-top: 0; }
 .barList li > button { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-weight: 600; }
 .barList li > .num { text-align: right; white-space: nowrap; }
@@ -187,7 +188,7 @@ p.loading { font-size: 13.5px; margin: 0; padding: 6px 10px; border: 1px dashed 
 .h3Note { margin-left: auto; text-transform: none; letter-spacing: 0; font-weight: 400; color: var(--mu); }
 .stat { background: var(--s2); border: 1px solid var(--line); border-radius: 6px; padding: 4px 8px; min-width: 0; }
 .stat small { display: block; font-size: 12px; color: var(--dim); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.stat b { display: block; font-size: 16px; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.stat b { display: block; font-size: 14px; font-weight: 600; white-space: normal; overflow-wrap: anywhere; }
 .budget { margin-top: 8px; }
 .meter { position: relative; display: block; height: 10px; border-radius: 5px; background: var(--s3); overflow: hidden; margin: 4px 0; }
 .meter i { position: absolute; left: 0; top: 0; bottom: 0; background: var(--act); }
