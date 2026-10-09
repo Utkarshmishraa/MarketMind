@@ -65,9 +65,26 @@ const deskWatch = n => ({as_of: iso(0), information_only: true, entry_alerts: fa
     risk: {available: true, lot_size: 75, risk_per_lot: 2100, stop: 90, r: 0.35},
     insight: {label: 'Kite-derived (not independent)', items: [{name: 'PCR', status: 'DISAGREES', value: 'PCR 0.67 call-heavy', why: 'disagrees with calls side'}]}},
   watchlist: {available: true, shown: true, title: 'Watchlist', window: {earliest: '09:45', latest_watch: '14:30', idea_expiry: '15:00'},
-    rows: Array.from({length: watchRows || 1 + (n % 3)}, (_, i) => ({key: `wl:i-s${i}`, idea_id: `i-s${i}`, stage: 'PENDING', contract: `SIMULATED NIFTY OCT 25${i}00 CE`, symbol: 'NIFTY',
-      trigger_text: `BUY SIMULATED NIFTY OCT 25${i}00 CE above ₹120.00`, distance: {rupees: 3, pct: 2.5, reached: false}, price: {value: 117, age_seconds: 2 + (n % 4), basis: 'option premium (live quote)'},
-      window: {state: 'OPEN', earliest: '09:45', closes: '15:00'}, instruction: 'Check: price is 2.50% (₹3.00) from the trigger and the entry window is open until 15:00 (the idea expires 15:00).'}))}});
+    rows: Array.from({length: watchRows || 1 + (n % 3)}, (_, i) => watchRow(i, n))
+      // T-525: the server sorts by distance, which changes every poll; the desk must keep its own stable order
+      .sort((a, b) => a.distance.pct - b.distance.pct)}});
+// T-525 (7-row fixture): every card kind. Row 0 is the idea q:25100 (approvable), 1 an APPROACHING idea with no desk row,
+// 2 a WATCHLIST idea, 3 the 09:30 index plan (no idea id), the rest PENDING ideas. Distances change on every poll.
+function watchRow(i, n) {
+  const base = {key: `wl:i-s${i}`, idea_id: `i-s${i}`, stage: 'PENDING', contract: `SIMULATED NIFTY OCT 25${i}00 CE`, symbol: 'NIFTY', trigger: 120,
+    trigger_text: `BUY SIMULATED NIFTY OCT 25${i}00 CE above ₹120.00`, distance: {rupees: 3, pct: watchRows ? ((i * 7 + n * 3) % 5) + 0.5 : 2.5, reached: false}, price: {value: 117, age_seconds: 2 + (n % 4), basis: 'option premium (live quote)'},
+    window: {state: 'OPEN', earliest: '09:45', closes: '15:00'}, instruction: 'Check: price is 2.50% (₹3.00) from the trigger and the entry window is open until 15:00 (the idea expires 15:00).',
+    levels: {stop: 96.5, target1: 150, unit: 'premium', reason: null},
+    underlying: {symbol: 'NIFTY', kind: 'index', value: 25184.3, age_seconds: 1, reason: null}, premium: {label: `SIMULATED NIFTY OCT 25${i}00 CE`, value: 117, age_seconds: 2 + (n % 4), reason: null}};
+  if (!watchRows) return base;
+  if (i === 0) return {...base, key: 'wl:i-25100', idea_id: 'i-25100', contract: 'SIMULATED NIFTY OCT 25100 CE'};
+  if (i === 1) return {...base, stage: 'APPROACHING', trigger: 25200, trigger_text: 'NIFTY above ₹25,200.00 (previous-day high)', price: {value: 25150.5, age_seconds: 3, basis: 'underlying (live)'}, underlying: {symbol: 'NIFTY', kind: 'index', value: 25150.5, age_seconds: 3, reason: null},
+    premium: {label: 'SIMULATED NIFTY OCT 25100 CE', value: 53.1, age_seconds: 4, reason: null}, levels: {stop: null, target1: null, unit: 'premium', reason: 'set when the engine posts the entry'}};
+  if (i === 2) return {...base, stage: 'WATCHLIST', trigger: 25300, trigger_text: 'NIFTY above ₹25,300.00 (previous-day high)', price: {value: null, reason: 'no live quote'}, underlying: {symbol: 'NIFTY', kind: 'index', value: null, age_seconds: null, reason: 'no live quote'},
+    premium: {label: 'SIMULATED NIFTY OCT 25200 CE', value: null, age_seconds: null, reason: null}, levels: {stop: null, target1: null, unit: 'premium', reason: 'set when the engine posts the entry'}};
+  if (i === 3) return {...base, key: 'plan:CE', idea_id: null, stage: 'PLAN', contract: null, trigger: 25230.5, trigger_text: 'NIFTY above ₹25,230.50 (09:30 index plan)', price: {value: 25184.3, age_seconds: 1, basis: 'NIFTY spot'}, premium: null, levels: {stop: null, target1: 25270, unit: 'points', reason: 'the index plan sets no stop'}};
+  return base;
+}
 // T-400 server sizing block (risk_budget.idea_sizing field names), SIMULATED figures
 const sizing = {fit: 'FITS', lots_that_fit: 1, lots_that_fit_by_risk: 4, lots_that_fit_by_cash: 43, lots_that_fit_by_capital: 1, binding: ['capital'],
   text: 'Lots that fit: 1 (by risk 4 · by cash 43 · by capital 1). Binding: capital.', loss_per_lot_at_stop: 1300, costs_per_lot: 62.7, slippage_per_lot: 70.2,
@@ -356,6 +373,86 @@ const server = http.createServer((req, res) => {
       assert.ok(await page.evaluate(s => document.querySelector(s).scrollTop, scroller) <= 2, 'T-527: another row opens at the top');
       await ctx.close();
       console.log('[ok] T-527 case file scroll kept');
+    }
+    {   // T-525 (user 9 Oct 10:30 / 11:00): a card opens its case file AND a modal with both charts; stable order; Current / Stop / T1; Track
+      await fetchFixture('/__fixture/watchrows?n=7');
+      const vp = {width: 1673, height: 908};
+      const ctx = await frozenContext({viewport: vp, timezoneId: 'Asia/Kolkata'});
+      const page = await ctx.newPage();
+      page.on('pageerror', e => errors.push(`cards: ${e}`));
+      await page.addInitScript(() => { try { localStorage.setItem('mia-dw-collapsed', '0'); } catch { /* preference only */ } });
+      await page.goto(BASE + '?desk=v2', {waitUntil: 'domcontentloaded'});
+      await page.waitForSelector('#desk-v2 .dv-row');
+      await page.waitForFunction(() => document.querySelectorAll('#dv-watchpanel .dw-row').length === 7);
+      const order = () => page.evaluate(() => [...document.querySelectorAll('#dv-watchpanel .dw-row')].map(n => n.dataset.key).join(','));
+      const first = await order();
+      for (let i = 0; i < 5; i += 1) {
+        await page.evaluate(() => window.MIA_DESK_POLL.refreshNow('/api/orchestrator/desk/watch'));
+        await sleep(150);
+        assert.equal(await order(), first, `T-525: card order stable across polls (poll ${i + 1})`);
+      }
+      const vals = await page.evaluate(() => Object.fromEntries([...document.querySelectorAll('#dv-watchpanel .dw-row')].map(n => [n.dataset.key, ['Underlying', 'Premium', 'Stop', 'Target 1'].map(k => n.querySelector(`.dw-val[data-v="${k}"]`)?.textContent ?? null)])));
+      const all = Object.values(vals);
+      assert.ok(all.every(v => /^NIFTY \(index\)/.test(v[0]) && /^SL (prem|index)/.test(v[2]) && /^T1 (prem|index)/.test(v[3])), `T-525: every card shows the labelled underlying, SL and T1 ${JSON.stringify(vals)}`);
+      assert.equal(vals['wl:i-s1'][1], 'SIMULATED NIFTY OCT 25100 CE premium ₹53.10 · 4 s', 'T-525: the contract premium is its own labelled price');
+      assert.match(vals['wl:i-s1'][0], /^NIFTY \(index\) 25,150\.5 pts/, 'T-525: the underlying is labelled (index)');
+      assert.equal(vals['wl:i-s2'][1], 'SIMULATED NIFTY OCT 25200 CE premium: no live quote yet', 'T-525: no premium quote: says so, never the underlying');
+      assert.match(vals['wl:i-s2'][0], /no live price/);
+      assert.equal(vals['plan:CE'][1], null, 'T-525: no contract, no premium line');
+      assert.equal(vals['plan:CE'][3], 'T1 index25,270 pts', 'T-525: the index plan target is in points');
+      assert.ok(all.every(v => !v[1] || !/25,1\d\d\.\d/.test(v[1])), 'T-525: a premium line never carries the index value');
+      await page.screenshot({path: path.join(SHOTS, 'desk-cards-1673.png')});
+      const card = key => page.locator(`#dv-watchpanel .dw-row[data-key="${key}"] .dw-hit`);
+      const modal = page.locator('.dw-modal:not([hidden])');
+      for (const [key, deskKey, title, contract] of [['wl:i-25100', 'q:25100', /25100/, true], ['wl:i-s1', 'dw:wl:i-s1', /^SIMULATED NIFTY OCT 25100 CE$/, true],
+        ['wl:i-s2', 'dw:wl:i-s2', /^SIMULATED NIFTY OCT 25200 CE$/, true], ['plan:CE', 'watch:W1', /levels$/, false], ['wl:i-s4', 'dw:wl:i-s4', /^SIMULATED NIFTY OCT 25400 CE$/, true]]) {
+        await card(key).click();
+        await modal.waitFor();
+        assert.equal(await page.evaluate(() => window.MIA_DESK_V2.state.selected), deskKey, `T-525: card ${key} selects ${deskKey}`);
+        const h2 = await page.locator('.dv-case .dv-casehead h2').textContent();
+        assert.match(h2, title, `T-525: card ${key} opens its case file (${h2})`);
+        assert.match(await page.locator('.dv-case').textContent(), /Why am I seeing this/, `T-525: ${key} case has "Why am I seeing this"`);
+        assert.equal(await modal.locator('.dw-chart').count(), 2, `T-525: ${key} modal has two chart slots`);
+        await page.waitForFunction(() => [...document.querySelectorAll('.dw-modal .dw-chart')].every(n => n.dataset.state !== 'loading'), null, {timeout: 10000});
+        const st = await page.evaluate(() => [...document.querySelectorAll('.dw-modal .dw-chart')].map(n => [n.dataset.state, n.querySelector('.dw-cstatus').textContent, n.querySelector('canvas') ? 1 : 0]));
+        assert.ok(st.every(([state, text, canvas]) => (state === 'ok' && canvas) || (state === 'unavailable' && /UNAVAILABLE|No contract/.test(text))), `T-525: ${key} each chart is drawn or says why not ${JSON.stringify(st)}`);
+        if (!contract) assert.match(st[1][1], /No contract on this card/, 'T-525: plan card says no contract');
+        assert.match(await modal.locator('.dw-mvals').textContent(), /\((index|stock)\).*Stop \((premium|index)\).*Target 1 \((premium|index)\)/, `T-525: ${key} modal header labels each value`);
+        if (deskKey === 'q:25100') {
+          assert.equal(await modal.locator('.dw-mdecbar button', {hasText: /^Approve$/}).count(), 1, 'T-525: approvable card: the modal shows the decision bar');
+          await page.screenshot({path: path.join(SHOTS, 'desk-cards-modal-idea.png')});
+        } else assert.equal(await modal.locator('.dw-mdecbar').count(), 0, `T-525: ${key} not approvable: no decision bar`);
+        if (key === 'wl:i-s1') await page.screenshot({path: path.join(SHOTS, 'desk-cards-modal-approaching.png')});
+        if (key === 'plan:CE') await page.screenshot({path: path.join(SHOTS, 'desk-cards-modal-plan.png')});
+        for (let t = 0; t < 6; t += 1) await page.keyboard.press('Tab');
+        assert.ok(await page.evaluate(() => document.querySelector('.dw-modal').contains(document.activeElement)), `T-525: ${key} focus stays inside the modal`);
+        await page.keyboard.press('Escape');
+        await page.waitForSelector('.dw-modal', {state: 'hidden'});
+        assert.equal(await page.evaluate(() => document.activeElement?.closest('.dw-row')?.dataset.key), key, `T-525: focus returns to card ${key}`);
+      }
+      await page.screenshot({path: path.join(SHOTS, 'desk-cards-case.png')});
+      // Enter / Space on a focused card open it; the backdrop closes it
+      await card('wl:i-s5').focus(); await page.keyboard.press('Enter'); await modal.waitFor();
+      assert.equal(await page.evaluate(() => window.MIA_DESK_V2.state.selected), 'dw:wl:i-s5');
+      await page.mouse.click(5, vp.height - 5); await page.waitForSelector('.dw-modal', {state: 'hidden'});
+      await card('wl:i-s6').focus(); await page.keyboard.press(' '); await modal.waitFor();
+      await page.keyboard.press('Escape'); await page.waitForSelector('.dw-modal', {state: 'hidden'});
+      // Track pins a card first (this browser only) and survives a reload; nothing is written to the server
+      const posts = []; page.on('request', r => { if (r.method() !== 'GET') posts.push(r.url()); });
+      const lastKey = first.split(',').at(-1);
+      await page.locator(`#dv-watchpanel .dw-row[data-key="${lastKey}"] .dw-track`).click();
+      await page.waitForFunction(k => document.querySelector('#dv-watchpanel .dw-row')?.dataset.key === k, lastKey);
+      assert.equal(await page.locator('#dv-watchpanel .dw-row[data-tracked="1"]').count(), 1);
+      assert.equal(await page.locator('.dw-modal:not([hidden])').count(), 0, 'T-525: Track does not open the card');
+      await page.reload({waitUntil: 'domcontentloaded'});
+      await page.waitForFunction(() => document.querySelectorAll('#dv-watchpanel .dw-row').length === 7);
+      assert.equal(await page.evaluate(() => document.querySelector('#dv-watchpanel .dw-row').dataset.key), lastKey, 'T-525: tracked card stays first after a reload');
+      await page.screenshot({path: path.join(SHOTS, 'desk-cards-tracked.png')});
+      console.log(`[T-525] non-GET requests during Track: ${JSON.stringify(posts)}`);
+      assert.ok(!posts.some(u => /approve|reject|order|decision/i.test(u)), 'T-525: Track sends no decision or order');
+      await ctx.close();
+      await fetchFixture('/__fixture/watchrows?n=0');
+      console.log('[ok] T-525 watchlist cards');
     }
     for (const vp of [{width: 1366, height: 768}, {width: 1920, height: 1080}, {width: 390, height: 844}]) {
       const tag = `${vp.width}x${vp.height}`, phone = vp.width <= 700;

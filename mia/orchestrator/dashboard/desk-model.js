@@ -1051,6 +1051,14 @@
   }
   function watchLines(row) {
     const s = row.src;
+    // T-525 (user 9 Oct): a watchlist card with no desk row opens a case built from the card itself (desk-watch.js caseRow)
+    if (s && s.watch_card && s.view) {
+      const v = s.view, x = v.values || {};
+      const u = x.levelUnit || 'premium';
+      return [kv('Trigger', v.trigger || '—'), ...(x.und ? [kv('Underlying', x.und, x.undTone === 'mute' ? 'act' : '')] : []), ...(x.prem ? [kv('Premium', x.prem, x.premTone === 'mute' ? 'act' : '')] : []),
+        kv(`Stop (${u})`, `${x.stop || '—'}${x.note && x.stop === '—' ? ` (${x.note})` : ''}`, 'crit'), kv(`Target 1 (${u})`, `${x.t1 || '—'}${x.note && x.t1 === '—' ? ` (${x.note})` : ''}`, 'up'),
+        kv('Distance', v.dist || '—'), kv('Entry window', v.win || '—'), kv('Check', v.instruction || '—')];
+    }
     if (row.kind === 'plan') {
       const n = s.backdrop?.indices?.NIFTY || {};
       return [kv('NIFTY', `${price(n.spot)}${num(n.gap_pct) ? ` · gap ${n.gap_pct.toFixed(2)}%` : ''} · PDH ${price(n.pdh)} · PDL ${price(n.pdl)}`),
@@ -1112,6 +1120,11 @@
     outcome: 'Written from your own rules and fills after the close; it is not advice.',
   };
   function whyLine(row) {
+    if (row.src && row.src.watch_card && row.src.view) {   // T-525: a watchlist card's own case file
+      const v = row.src.view;
+      return {text: `On today's staged watchlist (${v.stage}): ${v.trigger}. ${v.instruction} Information only: an idea becomes approvable only when the engine posts it to To approve.`.replace(/\.\./g, '.'),
+        source: 'ideas.yaml staged · GET /api/orchestrator/desk/watch', term: 'Rule match (unproven)'};
+    }
     const c = row.chip && WHY_BY_CHIP[row.chip.text];
     if (c) return {text: c[0], source: c[1], term: c[2]};
     return whyFromReason(row);
@@ -1125,6 +1138,9 @@
     if (row.kind === 'pick') return {text: (s.why || [])[0] || 'Daily-scan pick.', term: 'Rule match (unproven)', source: 'picks rules'};
     if (row.kind === 'observed') return {text: 'Observed by the signal engine; observe-only, never approvable.', term: 'Rule match (unproven)', source: 'signal engine (observe mode)'};
     if (row.kind === 'plan') return {text: (s.notes || [])[0] || "Today's plan from the pre-market data.", term: '1R and the capital cap', source: 'premarket plan'};
+    // T-525 (user 9 Oct: "clicking a card should load Why am I seeing this"): index watch and paper-idea rows say why too
+    if (row.kind === 'watch') { const p = s.payload || {}; return {text: `${p.symbol || s.symbol || 'NIFTY'} index levels from today's staged plan${num(p.bullish_above) ? `: above ${price(p.bullish_above)} the call (CE) levels apply` : ''}${num(p.bearish_below) ? `; below ${price(p.bearish_below)} the put (PE) levels apply` : ''}. Information only; nothing to approve.`, term: null, source: 'ideas.yaml staged (index plan)'}; }
+    if (row.kind === 'approaching') return {text: `Paper idea in the ${words(s.status || 'watch').toLowerCase()} stage: the price is near its level. The engine posts the entry only on its own rule; information only, not your trade.`, term: 'Rule match (unproven)', source: 'ideas.yaml staged'};
     return {text: s.decision_note || s.title || '', term: null, source: null};
   }
 

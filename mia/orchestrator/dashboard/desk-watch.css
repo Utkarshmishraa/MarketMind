@@ -65,3 +65,50 @@ body.desk-v2-phone .dw-panel:not(.is-collapsed) { height: 190px; }
 /* the grid shows every row up to 46 % of the viewport (all 7 live rows at 1673x908) and leaves the case file room on short
    screens (1366x768: 3 card rows, the 4th scrolls); beyond that it scrolls inside, never hides */
 #desk-v2.dv-3col .dw-rows { max-height: clamp(110px, 100vh - 480px, 46vh); overflow-y: auto; }
+/* T-525 (user 9 Oct): a card opens its case file + the card modal (click, Enter, Space); a Track toggle pins it first;
+   Current / Stop / Target 1 in one compact row. Fixed heights, so a poll never moves the desk (CLS 0). */
+.dw-hit { display: block; height: 100%; cursor: pointer; outline: none; border-radius: 5px; }
+.dw-hit:focus-visible { box-shadow: 0 0 0 2px var(--dv-up, #79b8ff); }
+.dw-row:hover { border-color: var(--dv-line2, #3a4556); }
+.dw-row[data-selected="1"] { outline: 2px solid var(--dv-dec, #c9b3ff); outline-offset: -2px; }
+.dw-row[data-tracked="1"] { background: var(--dv-dec-bg, #241a3a); }
+.dw-track { flex: none; height: 18px; padding: 0 6px; margin-left: auto; border: 1px solid var(--dv-line, #2b3340); border-radius: 9px; background: transparent;
+  color: var(--dv-mu, #a9b2bf); font-size: 12px; line-height: 16px; cursor: pointer; white-space: nowrap; }
+.dw-track[aria-pressed="true"] { color: var(--dv-act, #f2b544); border-color: var(--dv-act, #f2b544); }
+.dw-vals { display: flex; gap: 10px; height: 18px; line-height: 18px; white-space: nowrap; overflow: hidden; font-size: 13px; }
+.dw-val { min-width: 0; flex: 0 1 auto; overflow: hidden; text-overflow: ellipsis; }
+.dw-val[data-v="Stop"], .dw-val[data-v="Target 1"] { flex: 0 0 auto; } .dw-dist { color: var(--dv-mu, #a9b2bf); }
+.dw-prices .dw-val { flex: 0 1 auto; } .dw-prices .dw-val[data-v="Premium"] { color: var(--dv-tx, #e7eaef); font-weight: 600; }
+.dw-prices .dw-val[data-tone="mute"] { color: var(--dv-dim, #8f99a8); font-weight: 400; }
+.dw-val i { font-style: normal; color: var(--dv-dim, #8f99a8); margin-right: 4px; font-size: 12px; }
+.dw-val[data-tone="mute"] span { color: var(--dv-dim, #8f99a8); }
+.dw-val[data-tone="stop"] span { color: var(--dv-down, #f0883e); }
+.dw-val[data-tone="t1"] span { color: var(--dv-up, #79b8ff); }
+.dw-row { height: 80px; }
+#desk-v2.dv-3col .dw-row { height: 122px; }
+#desk-v2.dv-3col .dw-rtop { grid-template-columns: auto minmax(0, 1fr) auto; }
+#desk-v2.dv-3col .dw-track { margin-left: 0; }
+/* the card modal: two charts side by side, stacked on narrow screens */
+.dw-modal { position: fixed; inset: 0; z-index: 60; background: rgba(5, 7, 10, .72); display: flex; align-items: center; justify-content: center; padding: 16px; }
+.dw-modal[hidden] { display: none; }
+.dw-mbox { width: min(1280px, 100%); max-height: calc(100vh - 32px); overflow: auto; box-sizing: border-box; padding: 12px 14px; display: flex; flex-direction: column; gap: 6px;
+  background: var(--dv-s1, #151a21); border: 1px solid var(--dv-line, #2b3340); border-radius: 10px; color: var(--dv-tx, #e7eaef); font-size: 14px; outline: none; }
+.dw-mhead { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.dw-mhead h2 { margin: 0; font-size: 16px; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.dw-mcheck { margin: 0; font-weight: 600; } .dw-mtrig, .dw-mnote, .dw-mfoot { margin: 0; color: var(--dv-mu, #a9b2bf); font-size: 13px; }
+.dw-mvals { height: auto; font-size: 15px; gap: 18px; flex-wrap: wrap; white-space: normal; }
+.dw-mcharts { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+.dw-chart { min-width: 0; border: 1px solid var(--dv-line, #2b3340); border-radius: 8px; padding: 8px; display: flex; flex-direction: column; gap: 4px; }
+.dw-chart h3 { margin: 0; font-size: 14px; }
+.dw-carea { height: 340px; min-width: 0; }
+.dw-chart[data-state="unavailable"] .dw-carea { display: none; }
+.dw-chart[data-state="unavailable"] .dw-cstatus { min-height: 60px; padding: 8px; border: 1px dashed var(--dv-line, #2b3340); border-radius: 6px; color: var(--dv-act, #f2b544); }
+.dw-cstatus { margin: 0; color: var(--dv-mu, #a9b2bf); font-size: 12.5px; }
+@media (max-width: 900px) { .dw-mcharts { grid-template-columns: 1fr; } .dw-carea { height: 240px; } }
+/* T-525 (user 11:20, MAZDOCK): the underlying and the contract premium each get their own full line on the card, so neither
+   label is cut; the Check line is one line on the wide grid (full text in the tooltip and the modal). Card height unchanged. */
+.dw-prices { display: block; height: auto; }
+.dw-prices .dw-val { display: block; height: 18px; line-height: 18px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.dw-row { height: 98px; }
+#desk-v2.dv-3col .dw-instr { -webkit-line-clamp: 1; line-clamp: 1; height: 18px; }
+.dw-prices .dw-val { display: flex; } .dw-pname { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; } .dw-pval { flex: none; white-space: pre; }

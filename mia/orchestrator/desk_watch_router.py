@@ -248,14 +248,17 @@ def build_router(repo, idea_store, settings, ideas_service=None, market_context_
         prices: dict[str, dict] = {}
         for idea in live[: cfg["max_rows"]]:
             c = idea.get("contract") or {}
-            if idea.get("status") == "PENDING" and c.get("tradingsymbol"):
+            # T-525 (user 9 Oct 11:20: "pricing of contracts are coming wrong"): every card with a contract gets the
+            # contract's own premium quote AND the underlying price, so the card never shows the underlying number as if
+            # it were the contract's price.
+            if c.get("tradingsymbol") and f"opt:{c['tradingsymbol']}" not in prices:
                 q = await quote(c, str(idea.get("symbol") or "NIFTY").upper())
                 at = dw._parse(q.get("as_of"))
                 prices[f"opt:{c['tradingsymbol']}"] = (
                     {"value": q.get("ltp"), "as_of": q.get("as_of"), "age_seconds": (now - at).total_seconds() if at else None,
                      "source": q.get("source")} if dw._real(q.get("ltp")) else
                     {"value": None, "reason": "; ".join(q.get("reasons") or ["no live quote"])})
-            elif idea.get("symbol"):
+            if idea.get("symbol"):
                 sym = str(idea["symbol"]).upper()
                 key = f"und:{idea['symbol']}"
                 if key in prices:

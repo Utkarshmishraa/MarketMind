@@ -260,6 +260,37 @@ def test_closed_window_and_plan_rows_and_order():
     assert all(r["stage"] != "ACTIVE" for r in rows)
 
 
+def test_rows_carry_stop_and_target1_or_none_with_reason():
+    # T-525 (user 9 Oct): cards show Current / Stop / Target 1; a watch-stage idea has no premium levels yet (stop 0, [])
+    now = datetime(2026, 10, 9, 10, 30, tzinfo=IST)
+    pend = dw.watch_rows([idea("PENDING", stop=96.5, targets=[150.0, 171.0])], {}, now, STAGED_W, 12, 120)[0]
+    assert pend["levels"] == {"stop": 96.5, "target1": 150.0, "unit": "premium", "reason": None}
+    watch = dw.watch_rows([idea("APPROACHING", stop=0.0, targets=[])], {}, now, STAGED_W, 12, 120)[0]
+    assert watch["levels"]["stop"] is None and watch["levels"]["target1"] is None and watch["levels"]["reason"]
+    plan = {"bullish_above": 25230.5, "bearish_below": 25010.25, "upside": [25270, 25310], "downside": [24970, 24930]}
+    rows = {r["key"]: r for r in dw.watch_rows([], {}, now, STAGED_W, 12, 120, plan=plan, nifty_spot={"value": 25100.0})}
+    assert rows["plan:CE"]["levels"]["target1"] == 25270 and rows["plan:PE"]["levels"]["target1"] == 24970
+    assert rows["plan:CE"]["levels"]["unit"] == "points" and rows["plan:CE"]["levels"]["stop"] is None
+
+
+def test_card_carries_underlying_and_premium_separately():
+    # T-525 (user 9 Oct 11:20, MAZDOCK 1980 PE at ~Rs 53 shown with the stock's Rs 1,995.60): two labelled prices
+    now = datetime(2026, 10, 9, 11, 20, tzinfo=IST)
+    mz = idea("APPROACHING", symbol="MAZDOCK", family="STAGED_BREAKDOWN",
+              contract={"tradingsymbol": "MAZDOCK25OCT1980PE", "label": "MAZDOCK OCT 1980 PE", "option_type": "PE"},
+              events=[{"type": "APPROACHING", "detail": {"level": 1990.0}}])
+    if "STAGED_BREAKDOWN" not in dw.STAGED_FAMILIES:
+        mz["family"] = "STAGED_BREAKOUT"
+    r = dw.watch_rows([mz], {"und:MAZDOCK": {"value": 1995.6, "age_seconds": 0}, "opt:MAZDOCK25OCT1980PE": {"value": 53.1, "age_seconds": 4}},
+                      now, STAGED_W, 12, 120)[0]
+    assert r["price"]["value"] == 1995.6 and r["price"]["basis"] == "underlying (live)"
+    assert r["underlying"] == {"symbol": "MAZDOCK", "kind": "stock", "value": 1995.6, "age_seconds": 0, "reason": None}
+    assert r["premium"]["value"] == 53.1 and r["premium"]["label"] == "MAZDOCK OCT 1980 PE"
+    none = dw.watch_rows([mz], {"und:MAZDOCK": {"value": 1995.6, "age_seconds": 0}}, now, STAGED_W, 12, 120)[0]
+    assert none["premium"]["value"] is None and none["premium"]["reason"]          # never the underlying's number
+    assert dw.watch_rows([idea("PENDING")], {}, now, STAGED_W, 12, 120)[0]["underlying"]["kind"] == "index"
+
+
 def test_rows_ignore_non_staged_and_closed_ideas():
     now = datetime(2026, 10, 9, 10, 0, tzinfo=IST)
     rows = dw.watch_rows([idea("ACTIVE"), idea("PENDING", family="BREAKOUT_15M"), idea("EXPIRED")], {}, now, STAGED_W, 12, 120)

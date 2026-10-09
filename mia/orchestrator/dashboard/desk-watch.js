@@ -61,8 +61,77 @@
     const w = r.window || {};
     const win = w.state === 'BEFORE' ? `window opens ${w.earliest}` : w.state === 'OPEN' ? `window open until ${w.closes}` : `window closed ${w.closes}`;
     const near = fin(d.pct) && !d.reached && d.pct <= 0.5 && w.state !== 'CLOSED';
-    return {key: str(r.key), idea: str(r.idea_id), stage: STAGE[r.stage] || str(r.stage), title: `${str(r.contract) || str(r.symbol)}`,
-      trigger: str(r.trigger_text), dist, price, win, instruction: str(r.instruction), tone: w.state === 'CLOSED' ? 'mute' : near || d.reached ? 'act' : ''};
+    return {key: str(r.key), idea: str(r.idea_id), stage: STAGE[r.stage] || str(r.stage), title: `${str(r.contract) || str(r.symbol)}`, symbol: str(r.symbol),
+      trigger: str(r.trigger_text), dist, price, win, instruction: str(r.instruction), tone: w.state === 'CLOSED' ? 'mute' : near || d.reached ? 'act' : '',
+      values: valuesView(r), raw: r};
+  }
+  // T-525 (user 9 Oct): Current / Stop / Target 1 on every card. Index prices are points, option premiums and stocks are ₹.
+  // A level the server does not have yet is '—' with its reason (never a made-up number).
+  const INDEX = /^(NIFTY|BANKNIFTY|FINNIFTY|MIDCPNIFTY|SENSEX|BANKEX)$/;
+  const pts = v => (fin(v) ? `${v.toLocaleString('en-IN', {maximumFractionDigits: 2})} pts` : '—');
+  // T-525 (user 9 Oct 11:20, MAZDOCK 1980 PE shown with the stock's ₹1,995.60): every price says which instrument it is
+  // for. The underlying is "SYMBOL (stock|index)", the contract's premium is "<contract> premium", and the premium is NEVER
+  // filled from the underlying (no quote = "premium: no live quote yet"). Stop / Target 1 say premium, index or stock.
+  const shortContract = (label, sym) => { const l = str(label); return sym && l.toUpperCase().startsWith(`${sym.toUpperCase()} `) ? l.slice(sym.length + 1) : l; };
+  function valuesView(r) {
+    const p = (r && r.price) || {}, lv = (r && r.levels) || {}, sym = str(r && r.symbol);
+    const basis = str(p.basis);
+    const kind = r && r.underlying && r.underlying.kind ? r.underlying.kind : INDEX.test(sym) || (r && r.stage === 'PLAN') ? 'index' : 'stock';
+    const fu = kind === 'index' ? pts : money;
+    // underlying: the server's own block, or (older answer) the distance price when its basis is the underlying / spot
+    const u = r && r.underlying ? r.underlying : /underlying|spot/i.test(basis) ? {value: p.value, age_seconds: p.age_seconds, reason: p.reason} : null;
+    const uName = `${str(u && u.symbol) || sym || 'Underlying'} (${kind})`;
+    const und = !u ? null : fin(u.value) ? `${uName} ${fu(u.value)} · ${ageText(u.age_seconds)}` : `${uName}: no live price${u.reason ? ` (${u.reason})` : ''}`;
+    // premium: the server's block, or (older answer) the distance price only when its basis IS the option premium
+    const contract = str(r && r.contract);
+    const pr = r && r.premium !== undefined ? r.premium : /premium/i.test(basis) ? {label: contract, value: p.value, age_seconds: p.age_seconds, reason: p.reason} : (contract ? {label: contract, value: null, reason: 'no live quote yet'} : null);
+    const pName = pr ? `${shortContract(pr.label || contract, sym) || 'contract'} premium` : '';
+    const prem = !pr ? null : fin(pr.value) ? `${pName} ${money(pr.value)} · ${ageText(pr.age_seconds)}` : `${pName}: no live quote yet${pr.reason && pr.reason !== 'no live quote yet' ? ` (${pr.reason})` : ''}`;
+    const lvUnit = lv.unit === 'points' ? 'index' : 'premium';
+    const fl = lv.unit === 'points' ? pts : money;
+    const live = u ? fin(u.value) : fin(p.value);
+    const split = (txt, name) => (txt ? [name, txt.slice(name.length)] : null);   // name part may ellipsize, the value part never
+    return {und, undTone: u && fin(u.value) ? '' : 'mute', prem, premTone: pr && fin(pr.value) ? '' : 'mute', undParts: split(und, uName), premParts: split(prem, pName.replace(/ premium$/, '')),
+      current: und || prem || `UNAVAILABLE${p.reason ? ` (${p.reason})` : ''}`, currentTone: live ? '' : 'mute',
+      stop: fin(lv.stop) ? fl(lv.stop) : '—', t1: fin(lv.target1) ? fl(lv.target1) : '—', levelUnit: lvUnit,
+      stopLabel: `SL ${lvUnit === 'index' ? 'index' : 'prem'}`, t1Label: `T1 ${lvUnit === 'index' ? 'index' : 'prem'}`,
+      note: (!fin(lv.stop) || !fin(lv.target1)) ? str(lv.reason) || (r && r.levels ? '' : 'levels not in this answer') : ''};
+  }
+  // T-525: stable card order. Tracked cards first, then the order each card first appeared (this browser session), then
+  // symbol / key. Never by distance or price, so a card moves only when a card appears or leaves.
+  function orderRows(rows, st, tracked) {
+    const seen = st.seen || (st.seen = new Map());
+    st.tick = (st.tick || 0) + 1;
+    for (const r of rows) if (!seen.has(r.key)) seen.set(r.key, st.tick);
+    const t = k => (tracked && tracked.has(k) ? 0 : 1);
+    const cmp = (a, b) => (a < b ? -1 : a > b ? 1 : 0);
+    return rows.slice().sort((a, b) => t(a.key) - t(b.key) || seen.get(a.key) - seen.get(b.key) || cmp(a.symbol || a.title, b.symbol || b.title) || cmp(a.title, b.title) || cmp(a.key, b.key));
+  }
+  // T-525: the desk row a card opens (same case file as clicking that row in the lists). Idea cards: the approvable idea
+  // first (so the decision bar shows), then your trade, the waiting approval, the paper idea, any other row of that idea.
+  // Plan cards: the index-watch row. Cards without an idea (pick / observed): the watching row of the same symbol.
+  // null = no desk row: the caller opens caseRow(card) instead (never a no-op).
+  function deskKeyFor(card, rows) {
+    if (!card) return null;
+    const live = (Array.isArray(rows) ? rows : []).filter(r => r && r.lane !== 'done' && !r.test);
+    const id = card.idea_id;
+    if (id) {
+      const mine = live.filter(r => r.ideaId === id || r.key === `appr:${id}`);
+      const hit = mine.find(r => r.approvable) || mine.find(r => r.kind === 'position') || mine.find(r => r.kind === 'waiting') || mine.find(r => r.key === `appr:${id}`) || mine[0];
+      return hit ? hit.key : null;
+    }
+    if (card.stage === 'PLAN') { const w = live.find(r => r.kind === 'watch'); return w ? w.key : null; }
+    if (card.symbol) { const s = live.find(r => ['pick', 'observed', 'approaching'].includes(r.kind) && r.symbol === card.symbol); return s ? s.key : null; }
+    return null;
+  }
+  // T-525: a desk row model built from the card itself (desk-model.js watchLines / whyLine read src.watch_card + src.view).
+  function caseRow(card) {
+    const v = rowView(card);
+    return {key: `dw:${v.key}`, lane: 'watching', kind: 'watch', kindLabel: v.stage === 'PLAN' ? 'Index plan · watchlist card' : 'Watchlist card · information only',
+      src: {watch_card: card, view: {stage: v.stage, trigger: v.trigger, dist: v.dist, win: v.win, instruction: v.instruction, values: v.values}},
+      alerts: [], tier: 'info', chip: {text: v.stage || 'WATCH', tone: 'info'}, metric: '', metricTone: '', test: false, approvable: false,
+      approval: {mode: 'none', reason: 'A watchlist card is information only.'}, dim: false, positionId: null, symbol: v.symbol || null, exchange: null,
+      ideaId: null, token: null, segment: 'FNO', group: 'watchcard', flags: [], name: v.title || v.symbol || 'Watchlist card', sub: v.trigger, fromWatch: true};
   }
   function watchView(wl) {
     if (!wl || typeof wl !== 'object' || !wl.available || !wl.shown) return {shown: false, rows: [], title: '', empty: '', note: ''};
@@ -75,7 +144,7 @@
     const cv = contractView(p.rule_contract);
     return {bias: biasView(p.bias), contract: cv, checks: checksLine(cv), watch: watchView(p.watchlist)};
   }
-  const api = {view, biasView, contractView, insightView, checksLine, rowView, watchView};
+  const api = {view, biasView, contractView, insightView, checksLine, rowView, watchView, valuesView, orderRows, deskKeyFor, caseRow};
   if (typeof module === 'object' && module.exports) { module.exports = api; return; }
   if (typeof document === 'undefined') return;
 
@@ -89,6 +158,25 @@
   const savedCollapsed = (() => { try { const v = root.localStorage.getItem(PREF); return v === null ? null : v === '1'; } catch { return null; } })();
   const shortScreen = () => (root.innerHeight || 0) < 900 || document.body.classList.contains('desk-v2-phone') || document.body.classList.contains('embedded-workspace');
   let slot = null, panel = null, payload = null, error = null, sig = '', openPop = false, collapsed = savedCollapsed === null ? shortScreen() : savedCollapsed;
+  // T-525: "Track" = a UI watch preference on this browser only (pinned first + highlighted). Nothing is ordered or approved.
+  const TRACK = 'mia-dw-tracked';
+  const tracked = new Set((() => { try { const v = JSON.parse(root.localStorage.getItem(TRACK) || '[]'); return Array.isArray(v) ? v.map(String) : []; } catch { return []; } })());
+  const saveTracked = () => { try { root.localStorage.setItem(TRACK, JSON.stringify([...tracked])); } catch { /* preference only */ } };
+  const orderState = {seen: new Map(), tick: 0};
+  let selCard = null, selDeskKey = null;   // the card last opened and the desk key it opened
+  const desk = () => root.MIA_DESK_V2 || null;
+  // Card click = select its desk row (or a case built from the card when there is none). Never a no-op.
+  function openCard(r) {
+    const D = desk();
+    if (!D || !D.select) return;
+    const model = D.model && D.model();
+    const key = deskKeyFor(r.raw, model ? model.rows : []);
+    if (key) { selDeskKey = key; D.api && D.api.select ? D.api.select(key, {scroll: true}) : D.select(key, {scroll: true}); }
+    else { const row = caseRow(r.raw); selDeskKey = row.key; if (D.putRow) D.putRow(row); D.api && D.api.select ? D.api.select(row.key, {scroll: false}) : D.select(row.key, {scroll: false}); }
+    selCard = r.key; sig = ''; paint();
+    // T-525 (user 9 Oct 11:00): and the card modal (both charts + values + decision bar when approvable) over the desk
+    if (D.openCardModal) D.openCardModal({card: r.raw, view: r, deskKey: selDeskKey});
+  }
   const chip = el('button', 'dw-chip'); chip.type = 'button'; chip.setAttribute('aria-expanded', 'false'); chip.setAttribute('aria-haspopup', 'dialog');
   const chipText = el('span', 'dw-chiptext', 'NIFTY bias: loading…'), chipChecks = el('span', 'dw-chipchecks');
   chip.append(chipText, chipChecks);
@@ -97,6 +185,7 @@
   chip.addEventListener('click', () => { openPop = !openPop; sig = ''; paint(); });
   whyBtn.addEventListener('click', () => { openPop = true; sig = ''; paint(); const w = pop.querySelector('.dw-whytext'); if (w) w.scrollIntoView({block: 'nearest'}); });
   document.addEventListener('keydown', ev => { if (ev.key === 'Escape' && openPop) { openPop = false; paint(); } });
+  document.addEventListener('click', () => setTimeout(() => paint(), 0));   // the selected-card mark follows a row click in the lists (paint is sig-gated)
 
   function mount() {
     slot = document.getElementById('dv-watchslot'); panel = document.getElementById('dv-watchpanel');
@@ -142,13 +231,39 @@
     if (collapsed) { holdHeight(); return; }
     const list = el('div', 'dw-rows'); list.setAttribute('role', 'list');
     if (!w.rows.length) list.append(el('p', 'dw-empty', w.empty || 'No staged watchlist rows yet today.'));
+    const D = desk(), deskSel = D && D.state ? D.state.selected : null;
     for (const r of w.rows) {
       const row = el('div', 'dw-row'); row.setAttribute('role', 'listitem'); row.dataset.key = r.key; if (r.idea) row.dataset.idea = r.idea; if (r.tone) row.dataset.tone = r.tone;
+      const isT = tracked.has(r.key);
+      if (isT) row.dataset.tracked = '1';
+      if (selCard === r.key && deskSel && deskSel === selDeskKey) row.dataset.selected = '1';
+      // T-525: the card opens its case file (click, Enter or Space); the Track toggle inside does not
+      const hit = el('div', 'dw-hit'); hit.tabIndex = 0; hit.setAttribute('role', 'button'); hit.setAttribute('aria-label', `Open the case file: ${r.stage} ${r.title}`);
+      hit.addEventListener('click', () => openCard(r));
+      hit.addEventListener('keydown', ev => { if (ev.key === 'Enter' || ev.key === ' ') { ev.preventDefault(); openCard(r); } });
+      const tr = el('button', 'dw-track', isT ? '★ Tracked' : '☆ Track'); tr.type = 'button'; tr.setAttribute('aria-pressed', String(isT));
+      tr.title = isT ? 'Stop tracking (this browser only)' : 'Track: pin to the top and highlight (this browser only; nothing is ordered or approved)';
+      tr.addEventListener('click', ev => { ev.stopPropagation(); if (tracked.has(r.key)) tracked.delete(r.key); else tracked.add(r.key); saveTracked(); sig = ''; paint(); });
       const top = el('div', 'dw-rtop');
-      top.append(el('span', 'dw-stage', r.stage), el('b', null, r.title), el('span', 'dw-trig', r.trigger));
-      const mid = el('div', 'dw-rmid num'); mid.append(el('span', null, r.dist), el('span', null, r.price), el('span', null, r.win));
-      row.append(top, mid, el('div', 'dw-instr', r.instruction));
-      row.title = [r.stage, r.title, r.trigger, [r.dist, r.price, r.win].filter(Boolean).join(' · '), r.instruction].filter(Boolean).join(' | ');   // T-520: full text on hover (cards clip)
+      top.append(el('span', 'dw-stage', r.stage), el('b', null, r.title), tr, el('span', 'dw-trig', r.trigger));
+      const v = r.values;
+      // T-525: line 1 = the two labelled prices (underlying + the contract's own premium); line 2 = SL / T1 with their unit + distance
+      const prices = el('div', 'dw-vals dw-prices num');
+      for (const [k, val, tone] of [['Underlying', v.und, v.undTone], ['Premium', v.prem, v.premTone]]) {
+        if (!val) continue;
+        const parts = k === 'Underlying' ? v.undParts : v.premParts;
+        const c = el('span', 'dw-val'); c.dataset.v = k; if (tone) c.dataset.tone = tone; c.title = val;
+        if (parts) c.append(el('span', 'dw-pname', parts[0]), el('span', 'dw-pval', parts[1])); else c.textContent = val;
+        prices.append(c);
+      }
+      const vals = el('div', 'dw-vals num');
+      for (const [k, short, val, tone] of [['Stop', v.stopLabel, v.stop, 'stop'], ['Target 1', v.t1Label, v.t1, 't1']]) {
+        const c = el('span', 'dw-val'); c.dataset.v = k; c.dataset.tone = tone; c.title = `${k} (${v.levelUnit}): ${val}${v.note && val === '—' ? ` (${v.note})` : ''}`; c.append(el('i', null, short), el('span', null, val)); vals.append(c);
+      }
+      const dist = el('span', 'dw-val dw-dist', r.dist); dist.dataset.v = 'Distance'; dist.title = `${r.dist} · ${r.win}`; vals.append(dist);
+      hit.append(top, prices, vals, el('div', 'dw-instr', r.instruction));
+      row.append(hit);
+      row.title = [r.stage, r.title, r.trigger, [v.und, v.prem].filter(Boolean).join(' · '), `Stop ${v.stop} · Target 1 ${v.t1} (${v.levelUnit})${v.note ? ` (${v.note})` : ''}`, [r.dist, r.win].filter(Boolean).join(" · "), r.instruction, "Click to open the case file"].filter(Boolean).join(' | ');   // T-520: full text on hover (cards clip)
       list.append(row);
     }
     panel.append(list);
@@ -169,7 +284,11 @@
     if (!mount()) return;
     const v = error && !payload ? {bias: {text: `NIFTY bias unavailable (${error})`, tone: 'mute', state: 'ERROR', why: 'GET /api/orchestrator/desk/watch failed; nothing is inferred.', sub: ''}, contract: null, checks: '', watch: {shown: false, rows: []}}
       : view(payload);
-    const s = JSON.stringify([v, openPop, collapsed]);
+    if (v.watch && v.watch.rows) v.watch.rows = orderRows(v.watch.rows, orderState, tracked);
+    const D = desk();
+    if (D && D.putRow && v.watch && v.watch.rows) for (const r of v.watch.rows) D.putRow(caseRow(r.raw));   // card-built case files stay current
+    const s = JSON.stringify([v, openPop, collapsed, [...tracked], selCard, D && D.state ? D.state.selected === selDeskKey : false]);
+    if (D && D.updateCardModal && v.watch && v.watch.rows) for (const r of v.watch.rows) D.updateCardModal({card: r.raw, view: r});
     if (s === sig) return;
     sig = s;
     chipText.textContent = v.bias.text;

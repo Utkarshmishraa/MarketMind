@@ -60,6 +60,9 @@ STAGED_FAMILIES = frozenset({"STAGED_BREAKOUT", "STAGED_BREAKDOWN"})
 WATCH_STATUSES = ("APPROACHING", "WATCH", "WATCH_ONLY", "PENDING")
 
 
+INDEX_SYMBOLS = frozenset({"NIFTY", "BANKNIFTY", "FINNIFTY", "MIDCPNIFTY", "SENSEX", "BANKEX"})
+
+
 def _real(v: Any) -> bool:
     return isinstance(v, (int, float)) and not isinstance(v, bool) and math.isfinite(v)
 
@@ -516,6 +519,22 @@ def watch_rows(ideas: Iterable[dict], prices: dict[str, dict], now: datetime, st
                "stage": stage, "trigger": trigger, "trigger_text": trig_text, "price": {**price, "basis": basis},
                "distance": distance(price.get("value"), trigger, direction),
                "window": window_state(now, staged, stage), "carried": False}
+        # T-525 (user 9 Oct): the card shows Stop / Target 1 next to the live price. A WATCHLIST / APPROACHING idea has no
+        # premium levels yet (stop 0, no targets until the engine posts the entry): None, never a made-up number.
+        targets = [t for t in (idea.get("targets") or []) if _real(t) and t > 0]
+        row["levels"] = {"stop": idea.get("stop") if _real(idea.get("stop")) and idea.get("stop") > 0 else None,
+                         "target1": targets[0] if targets else None, "unit": "premium",
+                         "reason": None if targets else "set when the engine posts the entry"}
+        # T-525 (user 9 Oct 11:20): two labelled prices on every card: the underlying (stock / index) and the contract's
+        # own premium. `price` above stays the distance basis; the premium is never filled from the underlying.
+        und = prices.get(f"und:{idea.get('symbol')}") or {}
+        row["underlying"] = {"symbol": idea.get("symbol"), "kind": "index" if str(idea.get("symbol") or "").upper() in INDEX_SYMBOLS else "stock",
+                             "value": und.get("value") if _real(und.get("value")) else None, "age_seconds": und.get("age_seconds"),
+                             "reason": None if _real(und.get("value")) else (und.get("reason") or "no live price")}
+        prem = prices.get(f"opt:{contract.get('tradingsymbol')}") or {} if contract.get("tradingsymbol") else None
+        row["premium"] = None if prem is None else {
+            "label": contract.get("label") or contract.get("tradingsymbol"), "value": prem.get("value") if _real(prem.get("value")) else None,
+            "age_seconds": prem.get("age_seconds"), "reason": None if _real(prem.get("value")) else (prem.get("reason") or "no live quote yet")}
         row["instruction"] = instruction(row, stale_seconds)
         rows.append(row)
     if isinstance(plan, dict) and _real(plan.get("bullish_above")):
@@ -531,6 +550,13 @@ def watch_rows(ideas: Iterable[dict], prices: dict[str, dict], now: datetime, st
                                    + (f" · watch {watch.get('label')}" if watch.get("label") else ""),
                    "price": {**spot, "basis": "NIFTY spot"}, "distance": distance(spot.get("value"), level, direction),
                    "window": window_state(now, staged, "PLAN"), "carried": False}
+            row["underlying"] = {"symbol": "NIFTY", "kind": "index", "value": spot.get("value") if _real(spot.get("value")) else None,
+                                 "age_seconds": spot.get("age_seconds"), "reason": None if _real(spot.get("value")) else (spot.get("reason") or "NIFTY spot unavailable")}
+            row["premium"] = None if not watch.get("label") else {"label": watch.get("label"), "value": None, "age_seconds": None,
+                                                                  "reason": "no live quote yet (the plan names the contract only)"}
+            ups = plan.get("upside" if direction == 1 else "downside") or []
+            row["levels"] = {"stop": None, "target1": ups[0] if ups and _real(ups[0]) else None, "unit": "points",
+                             "reason": "the index plan sets no stop"}
             row["instruction"] = instruction(row, stale_seconds)
             rows.append(row)
     rows.sort(key=lambda r: (r["window"]["state"] == "CLOSED", abs(r["distance"]["pct"])
