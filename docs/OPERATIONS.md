@@ -952,4 +952,4 @@ It never prompts, never reads or changes the passcode, never asks for administra
   (the first two of `ideas.yaml options.targets_r: [1.0, 1.5, 2.33]`), with no premium and no costs (shadow evidence).
 - Paper ideas and picks show their own T1-T3 from `ideas.yaml` / `picks.yaml`; the two are not the same measurement.
 - Expected alert load: the alert budget in `alerts.yaml` (tiers, dedupe 300 s) was measured at most 5 interrupting alerts an
-  hour on 8 Oct; new-idea sounds are top-ranked only (indices + scan top 6) until 14:45; exits always sound.
+  hour on 8 Oct (T-273, verified live; board and stakeholder status doc); new-idea sounds are top-ranked only (indices + scan top 6) until 14:45; exits always sound.
