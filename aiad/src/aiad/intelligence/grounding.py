@@ -17,6 +17,14 @@ _ISO = re.compile(r"\b\d{4}-\d{2}-\d{2}(?:[T ][\d:.]+(?:Z|[+-]\d{2}:?\d{2})?)?\b
 _CLOCK = re.compile(r"\b\d{1,2}:\d{2}(?::\d{2})?\b")
 _UUID = re.compile(r"\b[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}\b")
 _TOKEN_WITH_DIGITS = re.compile(r"\b[A-Za-z_]+\d+[A-Za-z_\d]*\b")  # e.g. EMA20, NIFTY25OCT, t1
+# T-508 (9 Oct 2026, live): a date written in words ("9 Oct 2026", "Oct 9, 2026", "13th Oct", "October 2026") is a
+# calendar reference, not a market figure; only numbers glued to a month name are removed, a bare "2026" still counts.
+_MONTH = r"(?:Jan(?:uary)?|Feb(?:ruary)?|Mar(?:ch)?|Apr(?:il)?|May|June?|July?|Aug(?:ust)?|Sep(?:t(?:ember)?)?|Oct(?:ober)?|Nov(?:ember)?|Dec(?:ember)?)"
+_WORD_DATE = re.compile(   # years limited to 2020-2039, so "DEC 2400 CE" (a strike) is still checked
+    rf"\b\d{{1,2}}(?:st|nd|rd|th)?\s+{_MONTH}\b(?:,?\s+20[23]\d\b)?"      # 9 Oct, 13th Oct 2026
+    rf"|\b{_MONTH}\s+\d{{1,2}}(?:st|nd|rd|th)?\b(?:,\s*20[23]\d\b)?"     # Oct 9, Oct 9, 2026
+    rf"|\b{_MONTH}\s+20[23]\d\b",                                       # October 2026
+    re.IGNORECASE)
 _NUMBER = re.compile(r"(?<![\w.])[-+]?(?:\d{1,3}(?:,\d{3})+|\d+)(?:\.\d+)?(?![\w])")
 
 
@@ -31,6 +39,7 @@ def figures_in(text: str) -> list[Figure]:
     """Numbers stated in free text, after removing dates, clock times, ids and word-attached digits."""
     cleaned = _UUID.sub(" ", text)
     cleaned = _ISO.sub(" ", cleaned)
+    cleaned = _WORD_DATE.sub(" ", cleaned)
     cleaned = _CLOCK.sub(" ", cleaned)
     cleaned = _TOKEN_WITH_DIGITS.sub(" ", cleaned)
     out: list[Figure] = []
