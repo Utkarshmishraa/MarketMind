@@ -135,6 +135,18 @@ done
 # T-375 (N-009): can the tests fail? Informational only for now, never adds to `failed` (MUTATION_FLOOR_SKIP=1 skips it).
 [ "${MUTATION_FLOOR_SKIP:-0}" = 1 ] || [ ! -f "$WORK/scripts/mutation_floor.py" ] || echo "[INFO] $(cd "$WORK" && timeout 900 "$MIA_PY" scripts/mutation_floor.py --mia "$WORK/mia" --python "$MIA_PY" --set semantic --floor 0.5 --workers 4 2>&1 | tail -1)"
 
+# WEEKEND PROFILE (user, 9 Oct 2026 ~23:55: "loosen up the gate till this weekend so we can continue faster and do a deep
+# check on Sunday before Monday morning"). Until Mon 12 Oct 00:00 IST the slow/flaky UI suites are ADVISORY: they still run
+# and print, but do not block. Python suites, vitest, the builds, ops and the browser smoke still block. Expires by itself;
+# GATE_FULL=1 forces the full gate at any time. Sunday's deep check runs with GATE_FULL=1.
+if [ "${GATE_FULL:-0}" != 1 ] && [ "$(TZ=Asia/Kolkata date +%Y%m%d%H%M)" -lt 202610120000 ]; then
+  advisory=(); kept=()
+  for f in "${failed[@]}"; do
+    case "$f" in client-e2e|client-e2e-runner|visual-regression|browser-panels-e2e|aiad) advisory+=("$f") ;; *) kept+=("$f") ;; esac
+  done
+  [ "${#advisory[@]}" -gt 0 ] && echo "[WEEKEND-ADVISORY] not blocking until Mon 12 Oct 00:00 IST: ${advisory[*]} (deep check Sunday with GATE_FULL=1)"
+  failed=("${kept[@]}")
+fi
 if [ "${#failed[@]}" -eq 0 ]; then
   echo "RELEASE GATE PASSED for $sha — safe to push develop and main."
   exit 0
