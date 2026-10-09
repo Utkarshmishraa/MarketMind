@@ -305,7 +305,8 @@ def test_inbox_items_carry_the_backtest(tmp_path, monkeypatch):
     store.initialize()
     store.save_ideas([option_idea()])                 # symbol X, family F, PE contract
     with TestClient(create_app(settings)) as client:
-        item = client.get("/api/orchestrator/inbox").json()["items"][0]
+        # T-566: the row is LAPSED (old event), so the list carries the light shape; view=full has the block
+        item = client.get("/api/orchestrator/inbox", params={"view": "full"}).json()["items"][0]
         assert item["backtest"]["status"] == "OK" and item["backtest"]["primary"] == "MODELLED|5minute"
         assert item["backtest"]["layers"]["MODELLED|5minute"]["symbol"]["development"]["n"] == 6
         checks = {c["name"]: c for c in item["risk_gate"]["checks"]}
@@ -318,6 +319,6 @@ def test_inbox_items_carry_the_backtest(tmp_path, monkeypatch):
             raise RuntimeError("boom")
         monkeypatch.setattr(lookup, "_load", broken)
         lookup.reset_cache()
-        response = client.get("/api/orchestrator/inbox")
+        response = client.get("/api/orchestrator/inbox", params={"view": "full"})
         assert response.status_code == 200 and response.json()["items"][0]["backtest"]["status"] == "UNAVAILABLE"
     lookup.reset_cache()

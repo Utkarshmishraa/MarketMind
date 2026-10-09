@@ -273,7 +273,9 @@ def test_new_entry_event_carries_a_frozen_verdict(tmp_path, gate_root):
     assert store.inbox.get(created[0]["event_id"])["payload"]["backtest_gate"] == stored
     settings = make_settings(tmp_path / "live.sqlite3", insight=False)
     with TestClient(create_app(settings)) as client:
-        item = client.get("/api/orchestrator/inbox").json()["items"][0]
+        # T-566: lists carry the compact record (verdict kept); view=full returns the stored one unchanged
+        assert client.get("/api/orchestrator/inbox").json()["items"][0]["payload"]["backtest_gate"]["verdict"] == "ELIGIBLE"
+        item = client.get("/api/orchestrator/inbox", params={"view": "full"}).json()["items"][0]
         assert item["payload"]["backtest_gate"] == stored
         config = client.get("/api/orchestrator/ideas/config").json()
         assert config["backtest_gate"]["mode"] == "shadow" and config["backtest_gate"]["min_trades"] == GATE["min_trades"]

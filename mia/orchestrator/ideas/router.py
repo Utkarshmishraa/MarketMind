@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import asyncio
 import json
+import re
 import time
 from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
@@ -30,6 +31,137 @@ REPLAY_REPORTS = Path(__file__).resolve().parents[2] / "replay_lab" / "reports"
 MONITOR_REUSE_SECONDS = 2.0
 DISCLAIMER = ("Decision support only — not investment advice. Ideas are rule-based observations and require "
               "approval before any notification is forwarded. No orders are placed.")
+
+# T-566 (9 Oct session: /monitor p50 5.8 s, /inbox p50 4.3 s, 1.6 MB bodies). Only rows the desk can act on get the
+# full gate / liquidity / backtest annotation; a lapsed or decided row gets a light shape (its stored fields, the
+# rule limits stamped by the gate, no backtest). Lists carry a backtest summary; the full block is on
+# GET /api/orchestrator/inbox/{event_id} and on /inbox?view=full. Technical cache windows only (no trading value):
+# a light row's annotation depends on nothing but the row and risk.yaml; card facts and the sizing block are
+# information only (D-006) and already read 30 s-cached Tracker positions.
+FULL_STATUSES = frozenset({"PENDING_APPROVAL", HELD_BACKTEST})
+ANNOTATE_CONCURRENCY = 8
+LIGHT_CACHE_SECONDS = 300.0
+FACTS_CACHE_SECONDS = 15.0
+LIGHT_RULE_CHECKS = ("opening_window", "last_entry_time", "premium_chase")   # desk-model rulesFromItems reads these
+_STATS_KEYS = ("n", "t1_rate", "expectancy_rupees", "total_rupees", "worst_trade_rupees", "worst_day_rupees",
+               "max_drawdown_rupees", "avg_time_to_t1_minutes", "from", "to", "sessions")
+_BACKTEST_GATE_KEYS = ("schema", "verdict", "code", "reason", "mode", "routing", "layer", "thresholds", "session",
+                       "event_type", "n", "expectancy", "ci_level", "ci_low", "ci_high", "stressed_expectancy", "max_dd",
+                       "t1_rate")
+
+
+def _stats(block, keys=_STATS_KEYS) -> dict | None:
+    return {k: block[k] for k in keys if k in block} if isinstance(block, dict) else None
+
+
+def backtest_summary(block) -> Any:
+    """T-566: the list form of an idea's backtest block (9.3 KB -> under 1 KB). It keeps the top-level fields and the
+    shown layer only (`primary`, else the first): its symbol development figures and the universe development n /
+    T1 rate / expectancy, which is what the desk case file and the coach read. `summary` names n, expectancy and the
+    evidence class of that layer. The other layers, holdout figures and per-stat baselines are on the detail read
+    (GET /api/orchestrator/inbox/{event_id}, /inbox?view=full)."""
+    if not isinstance(block, dict) or block.get("view") == "summary":
+        return block
+    layers = block.get("layers") if isinstance(block.get("layers"), dict) else {}
+    out = {k: v for k, v in block.items() if k != "layers"}
+    key = block.get("primary") or next(iter(layers), None)
+    shown = layers.get(key) if key else None
+    out["layers"] = {}
+    if isinstance(shown, dict):
+        out["layers"][key] = {"layer": shown.get("layer"), "interval": shown.get("interval"),
+                              "symbol": {"development": _stats((shown.get("symbol") or {}).get("development"))},
+                              "universe": {"development": _stats((shown.get("universe") or {}).get("development"),
+                                                                 ("n", "t1_rate", "expectancy_rupees",
+                                                                  "worst_trade_rupees"))}}
+    dev = ((shown or {}).get("symbol") or {}).get("development") if isinstance(shown, dict) else None
+    dev = dev if isinstance(dev, dict) else {}
+    n, exp = dev.get("n") or 0, dev.get("expectancy_rupees")
+    min_n = (dev.get("baseline") or {}).get("min_n") if isinstance(dev.get("baseline"), dict) else None
+    klass = ("NONE" if not n else "NEGATIVE" if isinstance(exp, (int, float)) and exp < 0
+             else "INSUFFICIENT" if not isinstance(exp, (int, float)) or (min_n and n < min_n) else "NOT_NEGATIVE")
+    out["summary"] = {"layer": key, "n": n, "expectancy_rupees": exp, "min_n": min_n, "class": klass,
+                      "layers_total": len(layers)}
+    out["view"] = "summary"
+    return out
+
+
+def light_payload(payload) -> Any:
+    """T-566: a list row's payload with its stored backtest-gate record compacted to what the cards show (verdict,
+    code, reason, mode, routing, layer, thresholds and the headline figures); the full record (reasons list, regime,
+    cache keys) stays in the store and on the detail read. Every other payload field is unchanged."""
+    if (not isinstance(payload, dict) or not isinstance(payload.get("backtest_gate"), dict)
+            or payload["backtest_gate"].get("view") == "compact"):
+        return payload
+    gate = payload["backtest_gate"]
+    return {**payload, "backtest_gate": {**{k: gate[k] for k in _BACKTEST_GATE_KEYS if k in gate}, "view": "compact"}}
+
+
+def _list_check(check):
+    """A gate check in a list: a PASS / N/A check without a basis label drops its reason text (the desk shows the
+    reasons of FAIL / UNAVAILABLE checks and the label of a previous-day PASS); the detail read has every reason."""
+    if (not isinstance(check, dict) or check.get("status") in ("FAIL", "UNAVAILABLE") or check.get("basis")
+            or "reason" not in check):
+        return check
+    return {k: v for k, v in check.items() if k != "reason"}
+
+
+# The desk's own row kind (desk-format.js queueKind + LIFECYCLE_RE, kept in step): the desk history lane lists decided
+# rows of kind "entry" outside the PERSONAL_TRADE / TRADE categories, and its case file shows their notification text.
+_DESK_LIFECYCLE_RE = re.compile(r"(TARGET(?:_\d+)?_HIT|STOP_HIT|TRAILING|TRAIL_|EXPIRED|INVALID|STOP_MOVED|STOP_TRAIL)")
+
+
+def desk_lists_message(item: dict) -> bool:
+    """T-566: True when a decided row is one the desk lists with its message (see _DESK_LIFECYCLE_RE)."""
+    if item.get("category") in ("PERSONAL_TRADE", "TRADE"):
+        return False
+    event_type = str((item.get("payload") or {}).get("event_type") or "")
+    if item.get("category") in ("INDEX_PLAN", "WATCHLIST") or event_type == "WATCHLIST":
+        return False
+    return not _DESK_LIFECYCLE_RE.search(event_type)
+
+
+def list_row(item: dict, actionable: bool = True, keep_message: bool = True) -> dict:
+    """T-566: the list form of an annotated row (in place). The backtest block becomes its summary, the stored
+    backtest-gate record its compact form and PASS checks lose their reason text. A row that is not actionable also
+    leaves out its status-change log (`history`) and, when `keep_message` is False (a notice the desk never lists),
+    its notification text; both are on GET /api/orchestrator/inbox/{event_id}."""
+    if isinstance(item.get("backtest"), dict):
+        item["backtest"] = backtest_summary(item["backtest"])
+    item["payload"] = light_payload(item.get("payload"))
+    gate = item.get("risk_gate")
+    if isinstance(gate, dict) and isinstance(gate.get("checks"), list):
+        item["risk_gate"] = {**gate, "checks": [_list_check(c) for c in gate["checks"]]}
+    if not actionable:
+        item.pop("history", None)
+        if not keep_message:
+            item.pop("message", None)
+        pay = item.get("payload")
+        if isinstance(pay, dict) and isinstance(pay.get("backtest_gate"), dict):   # no card shows it on a decided row
+            record = pay["backtest_gate"]
+            kept = {k: record[k] for k in ("verdict", "code", "mode", "routing") if k in record}
+            item["payload"] = {**pay, "backtest_gate": {**kept, "view": "compact"}}
+    return item
+
+
+class _TTLCache:
+    """A small time-bounded memo (technical, per process). Expired entries are dropped when the cache grows."""
+
+    def __init__(self, seconds: float, max_entries: int = 4000) -> None:
+        self.seconds, self.max_entries, self.data = seconds, max_entries, {}
+
+    def get(self, key):
+        hit = self.data.get(key)
+        if hit is None or time.monotonic() - hit[0] > self.seconds:
+            return None
+        return hit[1]
+
+    def put(self, key, value) -> None:
+        now = time.monotonic()
+        if len(self.data) >= self.max_entries:
+            self.data = {k: v for k, v in self.data.items() if now - v[0] <= self.seconds}
+            if len(self.data) >= self.max_entries:
+                self.data.clear()
+        self.data[key] = (now, value)
 
 
 class Decision(BaseModel):
@@ -352,8 +484,10 @@ def build_router(config, service: IdeasService, live: IdeaStore) -> APIRouter:
     @router.get("/api/orchestrator/inbox")
     async def inbox(mode: str = "live", status: str | None = None, category: str | None = None,
                     segment: str | None = None, limit: int = Query(default=100, ge=1, le=500),
-                    view: str | None = Query(default=None, pattern="^(queue|all)$"),
+                    view: str | None = Query(default=None, pattern="^(queue|all|full)$"),
                     include_quarantined: bool = False):   # T-365: REPLAYED_INTO_LIVE rows hidden by default
+        # T-566: rows the desk can act on (PENDING_APPROVAL, HELD) carry the full annotation with a backtest summary;
+        # lapsed / decided rows the light shape. view=full: every row fully annotated with the full backtest block.
         store = store_for(mode)
         if segment is not None and segment.upper() not in SEGMENTS:
             raise HTTPException(422, "segment must be STOCK or FNO")
@@ -370,12 +504,31 @@ def build_router(config, service: IdeasService, live: IdeaStore) -> APIRouter:
         else:
             items = await asyncio.to_thread(store.inbox.items, status, category, limit,
                                             segment.upper() if segment else None, include_quarantined)
-        await annotate_gate(store, items, mode)   # T-250: its store reads still run inline (WS-C: ideas store/gate)
+        full = view == "full"
+        await annotate_gate(store, items, mode, full=(lambda _item: True) if full else None)
+        if not full:
+            for item in items:
+                actionable = item.get("status") in FULL_STATUSES
+                list_row(item, actionable=actionable, keep_message=actionable or desk_lists_message(item))
         counts, pending = await asyncio.to_thread(lambda: (store.inbox.counts(include_quarantined),
                                                                   store.inbox.pending_by_segment()))
         return {"mode": mode.upper(), "test": mode == "replay", "items": items,
                 "counts": counts, "pending_by_segment": pending,
                 "forwarding_enabled": forwarding_enabled() and mode == "live",
+                "view": "full" if full else "list",
+                "label": test_mode.status()["label"] if mode == "replay" else None}
+
+    @router.get("/api/orchestrator/inbox/{event_id}")
+    async def inbox_item(event_id: str, mode: str = "live"):
+        """T-566: one inbox row with the full annotation (gate, liquidity, sizing, card facts, the full backtest
+        block), whatever its status. Read-only; the lists carry the light / summary shapes."""
+        store = store_for(mode)
+        item = await asyncio.to_thread(store.inbox.get, event_id)
+        if item is None:
+            raise HTTPException(404, "Inbox item not found")
+        items = [dict(item)]
+        await annotate_gate(store, items, mode, full=lambda _item: True, use_cache=False)
+        return {"mode": mode.upper(), "test": mode == "replay", "item": items[0], "view": "full",
                 "label": test_mode.status()["label"] if mode == "replay" else None}
 
     guard_cache: dict[str, Any] = {"at": None, "body": None, "reason": None}
@@ -390,16 +543,24 @@ def build_router(config, service: IdeasService, live: IdeaStore) -> APIRouter:
         now = time.monotonic()
         if guard_cache["at"] is not None and now - guard_cache["at"] < 30:
             return guard_cache["body"], guard_cache["reason"]
-        try:
-            async with httpx.AsyncClient(timeout=5) as client:
-                response = await client.get(f"{url.rstrip('/')}/api/tracker/personal/positions", params={"status": "all"})
-            response.raise_for_status()
-            body = response.json()
-            body, reason = (body, None) if isinstance(body, dict) else (None, "unexpected Trade Tracker response")
-        except Exception as exc:  # noqa: BLE001 - advisory: unknown is shown as unknown
-            body, reason = None, f"Trade Tracker unreachable ({type(exc).__name__})"
-        guard_cache.update(at=now, body=body, reason=reason)
-        return body, reason
+
+        async def fetch() -> tuple[dict | None, str | None]:
+            try:
+                async with httpx.AsyncClient(timeout=5) as client:
+                    response = await client.get(f"{url.rstrip('/')}/api/tracker/personal/positions",
+                                                params={"status": "all"})
+                response.raise_for_status()
+                body = response.json()
+                body, reason = (body, None) if isinstance(body, dict) else (None, "unexpected Trade Tracker response")
+            except Exception as exc:  # noqa: BLE001 - advisory: unknown is shown as unknown
+                body, reason = None, f"Trade Tracker unreachable ({type(exc).__name__})"
+            guard_cache.update(at=now, body=body, reason=reason)
+            return body, reason
+        # T-566: rows are annotated concurrently, so the first reads of a window share one Tracker request
+        task = guard_cache.get("task")
+        if task is None or task.done() or task.get_loop() is not asyncio.get_running_loop():
+            task = guard_cache["task"] = asyncio.ensure_future(fetch())
+        return await asyncio.shield(task)
 
     def ban_status(day: date | None) -> dict | None:
         """The exchange F&O ban list for the IST day the card is judged on (the approval day for a pending live
@@ -487,26 +648,65 @@ def build_router(config, service: IdeasService, live: IdeaStore) -> APIRouter:
                 "min_override_chars": int(gate.get("min_override_chars") or 10),
                 "why": never or override}
 
-    async def annotate_gate(store: IdeaStore, items: list[dict], mode: str) -> None:
+    light_cache = _TTLCache(LIGHT_CACHE_SECONDS)
+    facts_cache = _TTLCache(FACTS_CACHE_SECONDS)
+    sizing_cache = _TTLCache(FACTS_CACHE_SECONDS, max_entries=4)
+
+    def _light_annotate(items: list[dict], risk: dict, version: str | None, gate: dict, mode: str,
+                        use_cache: bool) -> None:
+        """T-566: the light shape of rows the desk cannot act on (lapsed, decided, alert-only, lifecycle notices), in
+        ONE worker-thread call for all of them. No backtest lookup, no ban read, no quote. The risk gate's rule limits
+        (opening window, last entry time, chase limit) stay stamped on `risk_gate.checks` because the desk's closed-
+        trade review reads them from today's rows; the verdict is N/A (never re-evaluated here) and approval REFUSED.
+        Cached by row version (event, status, decision time) and risk.yaml version: nothing else enters it."""
+        from orchestrator.ideas import risk_gate
+        for item in items:
+            key = (mode, item.get("event_id"), item.get("status"), item.get("decided_at"), version)
+            fields = light_cache.get(key) if use_cache else None
+            if fields is None:
+                fields = {}
+                checks: list[dict] = []
+                try:
+                    subject = risk_gate.subject_from_item(item, None)
+                    verdict = risk_gate.evaluate(subject, {"idea": None, "config_version": version, "backtest": None,
+                                                           "ban": None, "now": None}, risk)
+                    checks = [{k: c[k] for k in ("name", "status", "limit") if k in c}
+                              for c in verdict.get("checks") or [] if c.get("name") in LIGHT_RULE_CHECKS]
+                    _attach_rr(fields, subject, risk)
+                except Exception:  # noqa: BLE001 - a light row is information only; it never becomes approvable
+                    checks = []
+                why = f"{item.get('status') or 'UNKNOWN'}: not actionable"
+                fields["risk_gate"] = {"verdict": "N/A", "view": "light", "checks": checks, "reasons": [why]}
+                fields["approval"] = {"state": "REFUSED", "never": [why], "why": [why]}
+                if use_cache:
+                    light_cache.put(key, fields)
+            item.update(fields)
+
+    async def annotate_gate(store: IdeaStore, items: list[dict], mode: str, full=None, use_cache: bool = True) -> None:
         """T-181/T-362: add item["risk_gate"] (PASS / BLOCK / UNAVAILABLE / N/A) and item["approval"] (what approving
         needs, with the reasons) to idea items. Never hides one; a failure here marks the card UNAVAILABLE with
         blocked_by GATE_ERROR (approval then needs an override, and an option card needs its live quote), so an
-        exception can never make a card approvable without checks (Q-011, X-R-001)."""
+        exception can never make a card approvable without checks (Q-011, X-R-001).
+
+        T-566: `full(item)` says which rows get the full annotation (default: PENDING_APPROVAL and HELD rows); the
+        others get the light shape (_light_annotate). Full rows are annotated concurrently (at most
+        ANNOTATE_CONCURRENCY at a time), each with the same calls in the same order as before; per call the ban list
+        is read once per day, the sizing block and the guardrails config once. The T-526 single batched quote read
+        per call is unchanged and no per-row network call is added. `use_cache=False` (approve, detail) reads every
+        input fresh."""
         import logging
         from orchestrator import guardrails
         from orchestrator.ideas import risk_gate
+        is_full = full or (lambda item: item.get("status") in FULL_STATUSES)
         try:
-            # T-262: config, store and gate work runs in a worker thread (same calls, same order) so the event loop
-            # stays free for /health and other requests while the queue is annotated.
-            risk, version = await asyncio.to_thread(risk_gate.load_config)
+            # T-262: config work runs in a worker thread so the event loop stays free while the queue is annotated.
+            (risk, version), quote_cfg = await asyncio.to_thread(lambda: (risk_gate.load_config(),
+                                                                          risk_gate.approval_quote_config()))
             gate = risk.get("idea_gate") if isinstance(risk.get("idea_gate"), dict) else {}
-            quote_cfg = await asyncio.to_thread(risk_gate.approval_quote_config)
             # I-004: time checks at the approval / read instant, on the same clock as the lapse check (monitor.clock)
             from orchestrator.ideas import monitor as _monitor
             now = _monitor.clock().astimezone(IST) if mode == "live" else None
             day_ideas: dict[date, list[dict] | None] = {}
-            sizing_budget = None
-            guard_cfg = None
             if mode == "live":
                 # T-526 (re-land): exactly ONE batched Insight read per annotate call for every pending option card's
                 # contract (one Kite /quote call). The cards below read only that result: no per-card network call,
@@ -517,7 +717,7 @@ def build_router(config, service: IdeasService, live: IdeaStore) -> APIRouter:
                     for item in items:
                         pay = item.get("payload") or {}
                         if item.get("status") != "PENDING_APPROVAL" or not pay.get("idea_id") \
-                                or not _option_entry(item, gate):
+                                or not _option_entry(item, gate) or not is_full(item):
                             continue
                         contract = pay.get("contract")
                         if not isinstance(contract, dict):   # the card falls back to the stored idea's contract
@@ -536,29 +736,64 @@ def build_router(config, service: IdeasService, live: IdeaStore) -> APIRouter:
                     await liquidity.prefetch_contract_quotes(wanted)
                 except Exception:   # noqa: BLE001 - the cards then read no quote: NO_QUOTE, fail closed
                     logging.getLogger(__name__).warning("idea_quote_prefetch_failed")
+            heavy, light = [], []
             for item in items:
-                payload = item.get("payload") or {}
-                if not payload.get("idea_id"):
+                if not (item.get("payload") or {}).get("idea_id"):
                     item["risk_gate"] = {"verdict": "N/A", "checks": [], "reasons": ["not an idea event"],
                                          "config_source": {"file": "config/risk.yaml", "version": version}}
                     continue
+                (heavy if is_full(item) else light).append(item)
+            # every day the full rows need, read in one worker-thread call before they run concurrently
+            days = set()
+            for item in heavy:
+                try:
+                    at = risk_gate.event_time(item.get("event_at"))
+                except Exception:  # noqa: BLE001 - that row records the failure itself
+                    at = None
+                if at is not None and at.date() not in day_ideas:
+                    days.add(at.date())
+            if days:
+                def load_days(wanted=sorted(days)) -> dict:
+                    out: dict = {}
+                    for d in wanted:
+                        try:
+                            out[d] = store.ideas(limit=5000, session=d.isoformat())
+                        except Exception:  # noqa: BLE001 - the stored idea is only a fallback for the card's levels
+                            out[d] = None
+                    return out
+                day_ideas.update(await asyncio.to_thread(load_days))
+
+            shared: dict[Any, asyncio.Future] = {}
+
+            def once(key, factory):
+                """One computation per annotate call for what every card shares (ban list per day, sizing, guardrails)."""
+                if key not in shared:
+                    shared[key] = asyncio.ensure_future(factory())
+                return asyncio.shield(shared[key])
+
+            async def sizing() -> Any:
+                cached = sizing_cache.get("sizing") if use_cache else None
+                if cached is None:
+                    cached = (await _sizing_budget(risk),)
+                    if use_cache and cached[0] is not None:
+                        sizing_cache.put("sizing", cached)
+                return cached[0]
+
+            async def annotate_one(item: dict) -> None:
+                payload = item.get("payload") or {}
                 try:
                     at = risk_gate.event_time(item.get("event_at"))
                     day = at.date() if at else None
-                    if day is not None and day not in day_ideas:
-                        try:
-                            day_ideas[day] = await asyncio.to_thread(store.ideas, limit=5000, session=day.isoformat())
-                        except Exception:  # the stored idea is only a fallback for the card's own levels
-                            day_ideas[day] = None
                     ideas_today = day_ideas.get(day) if day else None
                     idea = next((i for i in ideas_today or [] if i["idea_id"] == payload["idea_id"]), None)
-                    item["backtest"] = await asyncio.to_thread(idea_backtest, item, idea)
+                    item["backtest"] = await asyncio.to_thread(idea_backtest, item, idea)   # its own 60 s stats cache
                     pending = item.get("status") == "PENDING_APPROVAL"
                     subject = risk_gate.subject_from_item(item, idea)
                     when = now if (now is not None and pending) else None
+                    ban_day = when.date() if when else day
                     context = {"idea": idea, "config_version": version, "backtest": item["backtest"],
-                               "ban": await asyncio.to_thread(ban_status, when.date() if when else day), "now": when,
-                               "approval_quote": quote_cfg}
+                               "ban": await once(("ban", ban_day), lambda: asyncio.to_thread(ban_status, ban_day)),
+                               "now": when, "approval_quote": quote_cfg}
                     if mode == "live" and pending and _option_entry(item, gate):
                         # T-278/T-318 (R-092) + T-362 (Q-002): the live quote is fetched at approval AND compared with
                         # the card (quote_vs_levels, premium_chase, spread/volume/OI checks in the gate).
@@ -577,7 +812,7 @@ def build_router(config, service: IdeasService, live: IdeaStore) -> APIRouter:
                     _attach_rr(item, subject, risk)
                     _flag_invalid_levels(item, subject, idea)
                     if pending and subject.get("event_type") in set(gate.get("entry_events") or []):
-                        sizing_budget = sizing_budget or await _sizing_budget(risk)   # T-323: display only, never decides
+                        sizing_budget = await once("sizing", sizing)   # T-323: display only, never decides
                         if sizing_budget:
                             from orchestrator import risk_budget as _rb
                             q = item.get("liquidity") if isinstance(item.get("liquidity"), dict) else {}
@@ -589,8 +824,8 @@ def build_router(config, service: IdeasService, live: IdeaStore) -> APIRouter:
                                                              rr_basis=str((risk.get("entry") or {}).get("rr_basis")
                                                                           or "t1").lower(), spread=spread)
                             item["risk_day"] = sizing_budget[2]
-                            await _attach_card_facts(item, subject, idea, sizing_budget, now)
-                        guard_cfg = guard_cfg or await asyncio.to_thread(guardrails.load)
+                            await _attach_card_facts(item, subject, idea, sizing_budget, now, use_cache)
+                        guard_cfg = await once("guardrails", lambda: asyncio.to_thread(guardrails.load))
                         if guard_cfg.get("enabled") is True:   # D-006: ADVISORY only, never part of the verdict
                             positions, why = await personal_positions_today()
                             item["guardrails"] = guardrails.evaluate(guard_cfg, positions, now or datetime.now(IST), why)
@@ -602,6 +837,21 @@ def build_router(config, service: IdeasService, live: IdeaStore) -> APIRouter:
                     item.setdefault("backtest", {"status": "UNAVAILABLE", "layers": {}, "primary": None,
                                                  "reason": "backtest lookup skipped (inbox annotation failed)"})
                 item["approval"] = approval_decision(item, gate, mode, version is not None)
+
+            bound = asyncio.Semaphore(ANNOTATE_CONCURRENCY)
+
+            async def bounded(item: dict) -> None:
+                async with bound:
+                    await annotate_one(item)
+
+            jobs = [bounded(item) for item in heavy]
+            if light:
+                jobs.append(asyncio.to_thread(_light_annotate, light, risk, version, gate, mode, use_cache))
+            if jobs:
+                results = await asyncio.gather(*jobs, return_exceptions=True)
+                failed = next((r for r in results if isinstance(r, BaseException)), None)
+                if failed is not None:
+                    raise failed
         except Exception as exc:
             logging.getLogger(__name__).warning("idea_risk_gate_failed error=%s", type(exc).__name__)
             for item in items:
@@ -614,8 +864,11 @@ def build_router(config, service: IdeasService, live: IdeaStore) -> APIRouter:
 
     og_cache: dict[str, Any] = {"cfg": None}
 
-    async def _attach_card_facts(item: dict, subject: dict, idea: dict | None, sizing_budget: tuple, now) -> None:
-        """T-400.6-8: stop against volatility, option time facts and related positions (information only)."""
+    async def _attach_card_facts(item: dict, subject: dict, idea: dict | None, sizing_budget: tuple, now,
+                                 use_cache: bool = False) -> None:
+        """T-400.6-8: stop against volatility, option time facts and related positions (information only).
+        T-566: one card's facts are reused for FACTS_CACHE_SECONDS while its sizing and your open legs are unchanged
+        (the signal-engine read waits up to 3 s per card)."""
         from orchestrator import option_guide
         from orchestrator.ideas import card_risk
         try:
@@ -623,10 +876,22 @@ def build_router(config, service: IdeasService, live: IdeaStore) -> APIRouter:
             body, why = await personal_positions_today()
             open_items = None if body is None else [p for p in body.get("items") or []
                                                      if isinstance(p, dict) and p.get("status") == "OPEN"]
+            key = None
+            if use_cache:
+                key = (item.get("event_id"), item.get("status"),
+                       json.dumps(item.get("sizing"), sort_keys=True, default=str),
+                       json.dumps([[p.get("id"), p.get("quantity"), p.get("underlying")] for p in open_items or []],
+                                  default=str), why)
+                hit = facts_cache.get(key)
+                if hit is not None:
+                    item.update(hit)
+                    return
             facts = await card_risk.card_facts(service, subject=subject, idea=idea, budget=sizing_budget[1],
                                                cfg=sizing_budget[0], og_cfg=og_cache["cfg"], day=sizing_budget[2],
                                                positions=open_items, positions_reason=why,
                                                sizing=item.get("sizing"), now=now or datetime.now(IST))
+            if key is not None:
+                facts_cache.put(key, facts)
             item.update(facts)
         except Exception:  # noqa: BLE001 - display only
             pass
@@ -719,7 +984,7 @@ def build_router(config, service: IdeasService, live: IdeaStore) -> APIRouter:
         annotated = None
         if item is not None:
             annotated = [dict(item)]
-            await annotate_gate(store, annotated, mode)
+            await annotate_gate(store, annotated, mode, full=lambda _item: True, use_cache=False)   # T-566: fresh
             decision = approval_decision(annotated[0], gate, mode, risk_version is not None)
             if decision["never"]:
                 raise HTTPException(409, "Not approvable: " + "; ".join(decision["never"]) + ".")
@@ -964,7 +1229,17 @@ def build_router(config, service: IdeasService, live: IdeaStore) -> APIRouter:
         from orchestrator.ideas import monitor
 
         async def annotate(items: list[dict]) -> None:
-            await annotate_gate(live, items, "live")
+            # T-566: the queue's ENTRY rows (the ones the desk approves or shows evidence for) get the full annotation
+            # with a backtest summary. A watch row (index plan, watchlist: information, never approvable; the desk
+            # reads its payload levels only) and a lifecycle notice (it only feeds the alerts feed, in its compact
+            # form) get the light shape.
+            cfg = await asyncio.to_thread(monitor.load_monitoring)
+
+            def entry(i: dict) -> bool:
+                return i.get("status") in FULL_STATUSES and monitor.queue_kind(i, cfg) == "entry"
+            await annotate_gate(live, items, "live", full=entry)
+            for item in items:
+                list_row(item, actionable=entry(item))
         try:
             result = await monitor.build_monitor(live, getattr(config, "trade_tracker_url", None), catalogue_snapshot(),
                                                  annotate, seg)

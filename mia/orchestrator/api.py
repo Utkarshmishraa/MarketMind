@@ -1505,12 +1505,35 @@ def create_app(
     async def history(
         limit: int = Query(default=50, ge=1, le=200),
         offset: int = Query(default=0, ge=0),
+        view: str | None = Query(default=None, pattern="^full$"),
     ) -> dict[str, Any]:
+        # T-566: list rows carry the NIFTY context card compacted (2.6 KB -> under 1 KB per row; 523 KB of a 200-row
+        # read on 9 Oct). view=full returns the stored decisions unchanged.
+        def read() -> list[dict[str, Any]]:
+            rows = repo.decision_history(limit, offset)
+            return rows if view == "full" else [_list_decision(d) for d in rows]
         return {
-            "items": await asyncio.to_thread(repo.decision_history, limit, offset),
+            "items": await asyncio.to_thread(read),
             "limit": limit,
             "offset": offset,
+            "view": view or "list",
         }
+
+    def _list_decision(decision: Any) -> Any:
+        """T-566: a decision row for a list read. Its nifty_context keeps the card's summary, levels, notes, time and
+        kind, the integrity status and the source state (every field a list reader uses: AIAD trade desk
+        compact_nifty_context, option alerts, dashboard audit); the per-check integrity detail is left out."""
+        ctx = decision.get("nifty_context") if isinstance(decision, dict) else None
+        if not isinstance(ctx, dict):
+            return decision
+        integrity = ctx.get("integrity") if isinstance(ctx.get("integrity"), dict) else {}
+        source = ctx.get("source") if isinstance(ctx.get("source"), dict) else {}
+        compact = {k: ctx[k] for k in ("as_of", "kind", "information_only", "entry_alerts", "notes", "summary", "levels")
+                   if k in ctx}
+        compact["integrity"] = {k: integrity[k] for k in ("status", "evidence_usable", "phase") if k in integrity}
+        compact["source"] = {k: source[k] for k in ("state", "keys") if k in source}
+        compact["view"] = "compact"
+        return {**decision, "nifty_context": compact}
 
     @app.get("/api/orchestrator/history/latest")
     async def history_latest(after: str | None = Query(default=None, max_length=80),

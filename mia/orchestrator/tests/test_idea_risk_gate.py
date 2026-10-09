@@ -206,7 +206,8 @@ def test_inbox_items_carry_the_verdict_and_config_exposes_the_limits(tmp_path: P
     store.initialize()
     store.save_ideas([option_idea()])   # entry 51, stop 42, T1 60 (1.0R), T2 about 1.56R, lot 350 (Rs 3,150 at risk)
     with TestClient(create_app(settings)) as client:
-        items = client.get("/api/orchestrator/inbox").json()["items"]
+        # T-566: the row is LAPSED (1 Oct event), so the list carries its light shape; view=full has the verdict
+        items = client.get("/api/orchestrator/inbox", params={"view": "full"}).json()["items"]
         gate = items[0]["risk_gate"]
         assert gate["verdict"] in ("BLOCK", "UNAVAILABLE", "PASS")
         assert items[0]["approval"]["state"] in ("OK", "OVERRIDE", "REFUSED")
@@ -222,7 +223,7 @@ def test_inbox_items_carry_the_verdict_and_config_exposes_the_limits(tmp_path: P
         def broken(*_):
             raise RuntimeError("boom")
         monkeypatch.setattr(risk_gate, "evaluate", broken)
-        response = client.get("/api/orchestrator/inbox")
+        response = client.get("/api/orchestrator/inbox", params={"view": "full"})   # T-566: full annotation
         assert response.status_code == 200
         assert response.json()["items"][0]["risk_gate"]["verdict"] == "UNAVAILABLE"
 
@@ -287,7 +288,8 @@ def test_inbox_card_carries_the_gate_basis_and_per_target_rr(tmp_path: Path):
     store.initialize()
     store.save_ideas([option_idea()])
     with TestClient(create_app(settings)) as client:
-        item = client.get("/api/orchestrator/inbox").json()["items"][0]
+        # T-566: a lapsed row in the list is light; view=full (and GET /inbox/{event_id}) carry every gate check
+        item = client.get("/api/orchestrator/inbox", params={"view": "full"}).json()["items"][0]
         assert item["rr_basis"] == "t2" and item["reward_risk"] == item["rr_t2"] == by_name(item["risk_gate"])["risk_reward"]["value"]
         assert item["rr_t1"] == 1.0 and item["rr_used"] == "T2"
         assert client.get("/api/orchestrator/ideas/config").json()["risk_limits"]["rr_basis"] == "t2"
