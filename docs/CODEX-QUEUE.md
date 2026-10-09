@@ -28,7 +28,7 @@ every UI row has a FUNCTIONAL and a UX acceptance line.
 ## Now (in this order) — updated 9 Oct 21:10 IST
 Reviewed: T-614 (Claude fixed 4 aiad tests that still read the deleted TradeDesk.tsx: d790331 — run the aiad suite next time),
 T-615, T-617. T-367 was BLOCKED by the independent security review and REVERTED (e03a3c3): read docs/reviews/2026-10/t367-security-review.md;
-do NOT re-land it until Claude picks the desk design. Your uncommitted T-367 edits in app_factory.py and the two unit templates
+the user chose a DESK LOGIN (passcode like T-231) for desk writes; Claude owns the rework (desk + auth), not Codex. Your uncommitted T-367 edits in app_factory.py and the two unit templates
 are still in the working tree: do not commit them.
 Your unpushed commits (c3479a7, f0ba8d3, 19d3592, 251aff2) are fine to push AFTER item 1 makes precheck pass.
 1. **T-624** (your sweep found it): the two visible "0" labels on the Athena home page render at 11.25 px; raise them to the

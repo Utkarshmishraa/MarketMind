@@ -66,3 +66,7 @@ Requirements are recorded as R-xxx in `docs/BOARD.md`. This file collects the de
 
 ## 9 Oct 2026: SQLite synchronous=NORMAL (T-565, user decision)
 User approved `synchronous=NORMAL` with WAL for the MarketMind SQLite databases (faster commits; the last few seconds of writes can be lost on a power cut), on the condition that a full backup is taken first. Backup: `/var/lib/marketmind/db-backups/2026-10-09-t565/` (20 databases, MANIFEST.json with sha256 and row counts); restore steps in docs/OPERATIONS.md section 4. Implemented in `mia/market_observability/sqlite_pool.py` (b96a2cf).
+
+
+## 9 Oct 2026: desk writes need a desk login (T-367, user decision)
+The local API token protects mutating routes. Machine-to-machine routes require the token; the desk's own writes (approve/reject, acknowledge, AI ask) require a desk login: a passcode like the LAN passcode (T-231), writes bound to that session. Chosen by the user over the same-origin-cookie option after the independent security review (docs/reviews/2026-10/t367-security-review.md) blocked the first build.
