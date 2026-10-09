@@ -47,3 +47,9 @@ A failing comparison writes `expected`, `actual` and `diff` PNGs to `test-result
 
 Never refresh a baseline to make a red gate green, never raise the tolerance to hide a diff, and never update
 baselines for a page your change did not touch (CLAUDE.md, UI testing and root-cause closure).
+
+T-625 refreshed only the two Portfolio fixture screenshots after fixing the empty-state grid: Kite holdings and the
+import empty state now share the screen, and allocation is placed closer to the holding tiles.
+
+- `portfolio-1366x768-linux.png` — the empty import state moves beside Kite; the allocation chart sits below the tiles.
+- `portfolio-1673x908-linux.png` — same two-panel layout; the taller view enlarges and places the allocation chart beside its legend.
