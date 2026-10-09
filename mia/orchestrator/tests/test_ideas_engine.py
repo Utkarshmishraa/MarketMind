@@ -212,3 +212,22 @@ def test_horizon_labels_say_intraday_or_positional():   # 2026-10-07 desk review
     assert "carried overnight" in HORIZONS["OPTION"] and "no overnight carry" not in HORIZONS["OPTION"]
     assert all("POSITIONAL" in HORIZONS[k] and "NOT intraday" in HORIZONS[k] for k in ("FLASH", "SHORT_TERM"))
     assert "expiry week" not in HORIZONS["OPTION"]
+
+
+def test_ft53_no_new_stock_trigger_after_the_15_00_bar():
+    """FT-53 (user decision 9 Oct 2026): a break on a bar closing after 15:00 IST waits for the next session."""
+    from datetime import datetime, timedelta
+    from orchestrator.ideas import equity
+    from orchestrator.ideas.series import IST, Bar
+    import yaml
+    from pathlib import Path
+    params = yaml.safe_load((Path(__file__).resolve().parents[2] / "config" / "ideas.yaml").read_text(encoding="utf-8"))
+    assert params["equity"]["last_trigger_ist"] == "15:00"
+    ctx = type("C", (), {"atr": 10.0, "volume_ratio": 2.0, "avg_volume20": None})()
+    setup = type("S", (), {"side": "BUY", "trigger": 100.0, "family": "PULLBACK", "context": ctx})()
+    day = datetime(2026, 10, 9, 9, 15, tzinfo=IST)
+    quiet = [Bar(day + timedelta(minutes=15 * i), 95, 96, 94, 95, 1000) for i in range(24)]   # 09:15 .. 14:45 opens
+    late = Bar(datetime(2026, 10, 9, 15, 15, tzinfo=IST), 99, 103, 99, 102, 1000)              # closes 15:30
+    assert equity.find_trigger(setup, quiet + [late], params, 15) is None
+    early = Bar(datetime(2026, 10, 9, 14, 45, tzinfo=IST), 99, 103, 99, 102, 1000)             # closes 15:00: allowed
+    assert equity.find_trigger(setup, quiet[:22] + [early], params, 15) is not None

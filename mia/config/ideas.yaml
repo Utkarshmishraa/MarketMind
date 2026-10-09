@@ -15,6 +15,7 @@ equity:
   approach_atr: 1.0           # APPROACHING when price is within this many ATR of the trigger
   entry_buffer_pct: 0.1       # trigger fires this far beyond the level
   max_gap_atr: 0.5            # skip entries that open further than this beyond the trigger
+  last_trigger_ist: "15:00"   # FT-53 (user, 9 Oct 2026): no new stock trigger on a bar closing after 15:00 IST
   breakout:
     lookback_sessions: 20
     rsi_min: 55

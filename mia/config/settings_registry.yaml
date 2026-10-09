@@ -618,6 +618,7 @@ settings:
     approach_atr: 1.0
     entry_buffer_pct: 0.1
     max_gap_atr: 0.5
+    last_trigger_ist: '15:00'
     breakout:
       lookback_sessions: 20
       rsi_min: 55

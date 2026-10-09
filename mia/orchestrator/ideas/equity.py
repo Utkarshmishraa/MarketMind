@@ -3,9 +3,9 @@ from __future__ import annotations
 
 from collections import deque
 from dataclasses import dataclass, field
-from datetime import date
+from datetime import date, time as dtime, timedelta
 
-from orchestrator.ideas.series import Bar, atr, ema, macd_histogram, rsi
+from orchestrator.ideas.series import IST, Bar, atr, ema, macd_histogram, rsi
 
 
 @dataclass(frozen=True)
@@ -195,8 +195,14 @@ def find_trigger(setup: EquitySetup, session_bars: list[Bar], params: dict,
     needed = 1.0
     if setup.family == "BREAKOUT" and (setup.context.volume_ratio or 0) < eq["breakout"]["min_volume_ratio"]:
         needed = eq["breakout"]["min_volume_ratio"]
+    # FT-53 (user decision 9 Oct 2026): no new stock trigger after the bar that closes at `last_trigger_ist` (15:00);
+    # a later break waits for the next session instead of appearing at 15:30 when it cannot be acted on.
+    cutoff = eq.get("last_trigger_ist")
+    cutoff_t = dtime.fromisoformat(str(cutoff)) if cutoff else None
     cumulative, seen_beyond = 0.0, False
     for index, bar in enumerate(session_bars):
+        if cutoff_t is not None and (bar.ts + timedelta(minutes=bar_minutes)).astimezone(IST).time() > cutoff_t:
+            break
         cumulative += bar.volume
         touched = bar.high >= level if buy else bar.low <= level
         if not (touched or seen_beyond):
