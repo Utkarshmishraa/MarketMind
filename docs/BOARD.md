@@ -24,16 +24,16 @@ history. MIA's **Development** page reads this file.
 **Board cleanup 9 Oct 2026:** DONE (user-accepted 8 Oct) and SUPERSEDED rows moved verbatim to `docs/board-archive/2026-10.md` under "9 Oct 2026 cleanup"; statuses re-checked against git; built rows marked IN REVIEW with their commits; Codex tickets T-425..T-430 added.
 
 <!-- status:start -->
-**Status at a glance** — generated 09 Oct 2026 20:32 IST (after `463cd12`) by `python scripts/board_summary.py`; do not edit by hand.
+**Status at a glance** — generated 09 Oct 2026 20:33 IST (after `7a3b693`) by `python scripts/board_summary.py`; do not edit by hand.
 
 | Owner | IN PROGRESS | IN REVIEW | BLOCKED | TODO | DONE |
 |---|---|---|---|---|---|
 | Claude | 4 | 25 | 3 | 45 | 64 |
-| Codex |  | 35 |  | 23 | 13 |
+| Codex | 1 | 35 |  | 22 | 13 |
 | User |  | 1 |  | 2 |  |
-| **All (215)** | **4** | **61** | **3** | **70** | **77** |
+| **All (215)** | **5** | **61** | **3** | **69** | **77** |
 
-**In Progress:** T-511 (Claude), T-611 (Claude), T-612 (Claude), T-613 (Claude)
+**In Progress:** T-286 (Codex), T-511 (Claude), T-611 (Claude), T-612 (Claude), T-613 (Claude)
 
 **In Review:** T-366 (Codex), T-367 (Codex), T-429 (Codex), T-441 (Codex), T-447 (Codex), T-449 (Codex), T-459 (Codex), T-485 (Codex), T-504 (Codex), T-507 (User), T-508 (Claude), T-516 (Codex), T-517 (Codex), T-520 (Claude), T-521 (Claude), T-526 (Claude), T-533 (Codex), T-547 (Claude), T-548 (Claude), T-551 (Claude), T-552 (Claude), T-553 (Codex), T-556 (Codex), T-557 (Claude), T-558 (Claude), T-559 (Codex), T-560 (Claude), T-562 (Codex), T-563 (Claude), T-564 (Claude), T-565 (Claude), T-566 (Claude), T-569 (Codex), T-571 (Codex), T-572 (Codex), T-573 (Codex), T-574 (Codex), T-575 (Codex), T-576 (Codex), T-577 (Codex), T-578 (Codex), T-579 (Codex), T-580 (Codex), T-581 (Codex), T-582 (Codex), T-583 (Codex), T-584 (Codex), T-591 (Claude), T-593 (Codex), T-594 (Codex), T-595 (Codex), T-596 (Claude), T-597 (Claude), T-598 (Codex), T-600 (Claude), T-603 (Claude), T-606 (Claude), T-607 (Claude), T-608 (Claude), T-609 (Claude), T-610 (Claude)
 
@@ -46,7 +46,7 @@ One ticket per workstream-level finding group; defect ids FT-xx are from 02-func
 
 | ID | Task | Owner | Reviewer | Status | Scope / acceptance |
 |---|---|---|---|---|---|
-| T-286 | ADR-5 runtime state and secrets out of the checkout (/var/lib/mia, kite.env 600) with migration and rollback (accepted direction, P1-1) | Codex | Claude review agent | TODO (next step: migration + rollback script for /var/lib/mia and kite.env 600, outside the freeze only; Claude after 15 Oct) — reassigned to Codex 9 Oct (user); Claude REVIEWS it first thing on return (15 Oct) | git status --ignored lists no database or token; re-clone loses nothing |
+| T-286 | ADR-5 runtime state and secrets out of the checkout (/var/lib/mia, kite.env 600) with migration and rollback (accepted direction, P1-1) | Codex | Claude review agent | IN PROGRESS (Codex 9 Oct: implementing reversible state and Kite-file migration to `/var/lib/mia`, with tests on temporary paths only; live services remain untouched) — reassigned to Codex 9 Oct (user); Claude REVIEWS it first thing on return (15 Oct) | git status --ignored lists no database or token; re-clone loses nothing |
 | T-287 | ADR-6 single Kite market-data client: phase 1 callers move to :8004 with one token bucket (P1-7); phase 2 WebSocket ticker bars (P2-5) | Codex | Claude review agent | TODO (interim fix: one shared Kite limiter T-413 075985b; next step: phase 1 callers move to :8004; Claude after 15 Oct) — reassigned to Codex 9 Oct (user); Claude REVIEWS it first thing on return (15 Oct) | Only insight_data and Athena auth call api.kite.trade |
 | T-292 | Small defect batch: FT-24 FT-29 FT-31..FT-35 FT-38..FT-42 FT-47 FT-50 FT-53 and parameter validation; some may be covered by WS-E/WS-F, the review verifies each | Codex | Claude review agent | TODO (9 Oct Claude: verified already fixed: FT-24 (session_controller _recorder_check), FT-33 (domain_views _human_bytes), FT-38 (Operations shows INSIGHT UP 200), FT-40 (eventLabel on the v1 card), FT-50 (message points to the Load F&O ban list panel); FT-31 fixed in T-465; FT-39 left (internal FYERS provider name, shared contract: after the session); FT-42 fixed (old desk T1 rate needs n >= 20); FT-53 decided by the user 9 Oct ~08:00 and built: ideas.yaml equity.last_trigger_ist 15:00, a break on a bar closing later waits for the next session. Codex BIG (9-15 Oct): fix the listed FT defects one commit each (FT ids in docs/reviews/2026-10/02-functional-acceptance*.md), each with a failing test first; skip any that needs a trading-rule decision and note it; Claude reviews 15 Oct) | Each id closed with evidence or re-filed |
 | T-294 | Rule-change candidates for validation (trading domain changes 3 5 6 8 9 13 14 15; trade analysis W1-W5): underlying-first signal test, one exit policy, candidate level designs, DTE, ablation, trailing; evidence for D-18 D-19 D-22 | Claude | Claude review agent | BLOCKED (data: 20 labelled sessions via T-211; then user decision D-18 D-19 D-22) | Replay table per candidate against its own no-skill baseline |
