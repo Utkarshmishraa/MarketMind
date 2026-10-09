@@ -215,6 +215,16 @@ def configure(service, sink=None):
     return client
 
 
+def linux_rss_bytes(statm: str = '/proc/self/statm') -> int | None:
+    """Resident set size of this process from /proc/self/statm (second field, in pages); None when unreadable."""
+    try:
+        with open(statm, encoding='ascii') as handle:
+            pages = int(handle.read().split()[1])
+        return pages * os.sysconf('SC_PAGE_SIZE') if pages > 0 else None
+    except (OSError, ValueError, IndexError, AttributeError):
+        return None
+
+
 class RequestTelemetry:
     """ASGI middleware records full response duration without buffering streams."""
     def __init__(self, app, client):
@@ -238,6 +248,8 @@ class RequestTelemetry:
                 psapi.GetProcessMemoryInfo.argtypes = [wintypes.HANDLE, ctypes.POINTER(MemoryCounters), wintypes.DWORD]
                 if psapi.GetProcessMemoryInfo(kernel.GetCurrentProcess(), ctypes.byref(counters), counters.cb):
                     memory = counters.WorkingSetSize
+            else:
+                memory = linux_rss_bytes()   # T-439 (03 V15): resident memory on the live (Linux) services
             response = JSONResponse({'service': self.client.service, 'pid': os.getpid(),
                 'cpu_seconds': time.process_time(), 'working_set_bytes': memory,
                 'telemetry_queue_depth': self.client.queue.qsize(), 'telemetry_dropped': self.client.dropped,

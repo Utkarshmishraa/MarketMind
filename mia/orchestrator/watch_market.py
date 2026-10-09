@@ -6,9 +6,11 @@ import math
 import time
 from datetime import date
 
+from market_contracts.session_date import ist_today
+
 
 def parse_instruments(text, today=None):
-    today = today or date.today()
+    today = today or ist_today()   # T-443
     rows = []
     for raw in csv.DictReader(io.StringIO(text)):
         try:

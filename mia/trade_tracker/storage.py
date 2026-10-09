@@ -416,7 +416,8 @@ class TradeRepository:
 
     def daily_performance(self, trade_date: str | None = None) -> dict[str, Any]:
         """Calculate P&L for a given date (ISO date string) or today."""
-        d = trade_date or date.today().isoformat()
+        from market_contracts.session_date import ist_today
+        d = trade_date or ist_today().isoformat()   # T-443: the IST session date
         with self.connect() as conn:
             rows = conn.execute(
                 "SELECT state, direction, pnl_points, entry_price, exit_price "

@@ -1,6 +1,6 @@
 """Read-only option-chart projections tied to immutable alert evidence."""
 import math
-from datetime import datetime
+from datetime import datetime, timezone
 from zoneinfo import ZoneInfo
 from orchestrator.indicators import ema_series, rsi_series, supertrend_series
 
@@ -62,7 +62,7 @@ def chart_projection(candles, contract, timeframe):
         "warnings":["VWAP unavailable where option volume is zero.",
                     "Session VWAP is unavailable on daily candles; intraday data is required.",
                     "Underlying breakdown levels belong on the NIFTY chart, not the premium price axis."],
-        "as_of":datetime.now().astimezone().isoformat()}
+        "as_of":datetime.now(timezone.utc).astimezone().isoformat()}   # same instant + local offset as before
 
 
 def sample_option_chart(option_type, timeframe):

@@ -1578,7 +1578,8 @@ def create_app(
     ) -> dict[str, Any]:
         """Run post-market daily summary batch for the given date."""
         from datetime import date as _date
-        iso_date = date or _date.today().isoformat()
+        from market_contracts.session_date import ist_today
+        iso_date = date or ist_today().isoformat()   # T-443: the IST session date, not the host's
         try:                       # FT-34: a malformed date used to return an empty "ok" summary
             _date.fromisoformat(iso_date)
         except ValueError as exc:

@@ -10,7 +10,8 @@ from datetime import datetime, timezone
 from pathlib import Path
 
 import httpx
-from fastapi import APIRouter, HTTPException, Query, Request
+from fastapi import APIRouter, HTTPException, Query, Request, Response
+from starlette.requests import ClientDisconnect
 
 from market_observability.archive import archive_operations
 from market_observability.client import sanitize
@@ -194,7 +195,13 @@ class Operations:
             # A single object is still accepted (services and older clients).
             if int(request.headers.get('content-length', '0')) > BATCH_MAX_BYTES:
                 raise HTTPException(413, 'Telemetry record too large')
-            body = await request.body()
+            try:
+                body = await request.body()
+            except ClientDisconnect:
+                # T-439 (03 V10): the sender went away mid-body (page closed, service restart). One line, no
+                # traceback, nothing recorded; 499 is what the access log shows (the client never reads it).
+                _log.info('telemetry_client_disconnected', extra={'athena_event': 'telemetry_client_disconnected'})
+                return Response(status_code=499)
             if len(body) > BATCH_MAX_BYTES:
                 raise HTTPException(413, 'Telemetry record too large')
             try:
