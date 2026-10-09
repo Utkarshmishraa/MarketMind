@@ -263,6 +263,14 @@ status strip stays on one row; the chart now measures 543 px at 1536×730, 491 p
 no vertical or horizontal overflow. The 1366×768 and 1673×908 visual fixtures were updated because the control row
 moved above the grid, giving the chart more height.
 
+### 2g. Market insight drawers and Reference (T-640)
+
+The option chain's 13-column table and confluence's 23-column table overflowed their drawer panels; the Reference seller
+matrix and paper-trade journal repeated the same problem. T-640 (`15c0a48`) keeps the chain in its compact metric/side
+selection, adds Key/Calls/Puts choices for confluence with the strike column sticky, and wraps the Reference matrix and
+journal into panel-width layouts. Fixture Playwright checks every selectable state at 1280 and 1673 px, refuses sideways
+scrolling, and compares four screenshots. The baselines changed because the table columns and journal card layout changed.
+
 ---
 
 ## 3. Information quality on cards (entry, stop, targets, "why", evidence)
