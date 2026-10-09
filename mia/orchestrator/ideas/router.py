@@ -482,6 +482,17 @@ def build_router(config, service: IdeasService, live: IdeaStore) -> APIRouter:
             day_ideas: dict[date, list[dict] | None] = {}
             sizing_budget = None
             guard_cfg = None
+            if mode == "live":
+                # T-526: cards are annotated one by one below; warm every pending option card's single-contract quote in
+                # one batched Insight read first (one Kite /quote call), so a long queue never costs one call per card.
+                from orchestrator.ideas import liquidity
+                try:
+                    await liquidity.prefetch_contract_quotes([
+                        ((item.get("payload") or {}).get("contract") or {}).get("tradingsymbol") for item in items
+                        if item.get("status") == "PENDING_APPROVAL" and _option_entry(item, gate)
+                        and isinstance((item.get("payload") or {}).get("contract"), dict)])
+                except Exception:   # noqa: BLE001 - only a cache warm-up; each card still reads its own quote
+                    logging.getLogger(__name__).warning("idea_quote_prefetch_failed")
             for item in items:
                 payload = item.get("payload") or {}
                 if not payload.get("idea_id"):

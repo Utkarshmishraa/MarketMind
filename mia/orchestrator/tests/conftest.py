@@ -38,6 +38,10 @@ def liquid_quote_unless_testing_liquidity(request, monkeypatch):
         return {"verdict": "OK", "reasons": [], "source": "TEST", "spread_pct": 1.0, "volume_lots": 1000, "oi_lots": 5000}
     monkeypatch.setattr(liquidity, "option_quote", liquid)
 
+    async def no_prefetch(tradingsymbols, client_factory=None):   # T-526: no real Insight read from other tests
+        return None
+    monkeypatch.setattr(liquidity, "prefetch_contract_quotes", no_prefetch)
+
 
 @pytest.fixture(autouse=True)
 def fresh_liquidity_state():
@@ -49,9 +53,11 @@ def fresh_liquidity_state():
     from orchestrator.ideas import liquidity
     liquidity.CACHE.clear()
     liquidity._INFLIGHT.clear()
+    liquidity._BATCH.clear()
     yield
     liquidity.CACHE.clear()
     liquidity._INFLIGHT.clear()
+    liquidity._BATCH.clear()
 
 
 @pytest.fixture(autouse=True)

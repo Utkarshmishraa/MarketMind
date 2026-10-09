@@ -69,3 +69,46 @@ def test_quote_after_hours_is_labelled_closed(monkeypatch, tmp_path):
     client = TestClient(create_app(data=InsightData(StockKite(), ttl=0), store=SnapshotStore(tmp_path / "s.db"),
                                    record=False))
     assert client.get("/api/market/option-quote/RELIANCE26OCT1400CE").json()["source"] == "KITE_CLOSED"
+
+
+class ManyKite(StockKite):
+    """SIMULATED Kite: 40 stock option contracts plus the RELIANCE ones."""
+    async def instruments(self, exchange="NFO"):
+        return await super().instruments(exchange) + [
+            {"name": f"STOCK{i}", "instrument_type": "PE", "segment": "NFO-OPT", "expiry": "2026-10-27", "strike": "100",
+             "tradingsymbol": f"STOCK{i}26OCT100PE", "instrument_token": str(100 + i), "lot_size": "1000"}
+            for i in range(40)]
+
+    async def quote(self, names):
+        self.quotes.append(list(names))
+        return {n: {"last_price": 5.0, "oi": 10, "volume": 20, "timestamp": "2026-10-05 10:59:58",
+                    "depth": {"buy": [{"price": 4.9, "quantity": 1}], "sell": [{"price": 5.1, "quantity": 1}]}}
+                for n in names}
+
+
+def test_batch_route_is_one_kite_call_and_invalid_symbols_never_reach_kite(monkeypatch, tmp_path):
+    monkeypatch.setattr(chain_mod, "datetime", type("D", (datetime,), {"now": staticmethod(lambda tz=None: NOW)}))
+    kite = ManyKite()
+    client = TestClient(create_app(data=InsightData(kite, ttl=3.0), store=SnapshotStore(tmp_path / "s.db"), record=False))
+    stocks = [f"STOCK{i}26OCT100PE" for i in range(40)]
+    body = client.get("/api/market/option-quotes", params={"ts": ",".join(stocks + ["NOPE26OCT1CE", "RELIANCE26OCTFUT"])}).json()
+    assert len(kite.quotes) == 1 and sorted(kite.quotes[0]) == sorted(f"NFO:{s}" for s in stocks)
+    assert sorted(body["quotes"]) == sorted(stocks) and body["source"] == "KITE_LIVE" and body["provider"] == "KITE"
+    assert [i["tradingsymbol"] for i in body["invalid"]] == ["NOPE26OCT1CE", "RELIANCE26OCTFUT"]
+    one = body["quotes"]["STOCK726OCT100PE"]
+    assert (one["lot_size"], one["option_type"], one["leg"]["bidprice"], one["leg"]["askPrice"]) == (1000, "PE", 4.9, 5.1)
+    # cached per symbol: the single route and an overlapping batch reuse it; only the new symbol goes to Kite
+    assert client.get("/api/market/option-quote/STOCK726OCT100PE").json() == one and len(kite.quotes) == 1
+    client.get("/api/market/option-quotes", params={"ts": "STOCK126OCT100PE,RELIANCE26OCT1400CE"})
+    assert kite.quotes[1:] == [["NFO:RELIANCE26OCT1400CE"]]
+
+
+def test_batch_route_limits(monkeypatch, tmp_path):
+    monkeypatch.setattr(chain_mod, "datetime", type("D", (datetime,), {"now": staticmethod(lambda tz=None: NOW)}))
+    kite = ManyKite()
+    client = TestClient(create_app(data=InsightData(kite, ttl=0), store=SnapshotStore(tmp_path / "s.db"), record=False))
+    assert client.get("/api/market/option-quotes", params={"ts": ""}).status_code == 400
+    too_many = ",".join(f"X{i}26OCT100CE" for i in range(101))
+    assert client.get("/api/market/option-quotes", params={"ts": too_many}).status_code == 400
+    only_bad = client.get("/api/market/option-quotes", params={"ts": "NOPE26OCT1CE"}).json()
+    assert only_bad["quotes"] == {} and only_bad["source"] is None and kite.quotes == []
