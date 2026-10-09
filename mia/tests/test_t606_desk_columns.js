@@ -75,3 +75,8 @@ test('source: desk-v2.js places the lanes by column, folds the right sections wi
   assert.match(css, /#desk-v2\.dv-3col > \.dv-right > \.dv-rend \{ order: 4; \}/);
   assert.match(css, /#desk-v2\.dv-3col \.dv-lane\[data-folded="1"\] > :not\(\.dv-lanehead\) \{ display: none; \}/);
 });
+
+test('source: the wide desk idea list follows the Personal Trades list width at laptop sizes', () => {
+  assert.match(css, /#desk-v2\.dv-3col\s*\{[^}]*--dv-listw:\s*clamp\(320px,\s*28vw,\s*440px\)/s,
+    'the list scales with the viewport and stays capped to preserve the case file');
+});

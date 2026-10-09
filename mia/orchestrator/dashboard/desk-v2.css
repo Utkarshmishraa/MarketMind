@@ -410,7 +410,7 @@ body.desk-v2-phone .dv-ladhead { grid-template-columns: minmax(0, 1fr) 68px 84px
             watchlist cards in one column; one scroll for the whole column, so a banner never moves the centre (CLS 0).
    Below 1200 px .dv-right / .dv-top / .dv-rail are display:contents and the stacked single-column order is unchanged. */
 .dv-right, .dv-top, .dv-rail { display: contents; }
-#desk-v2.dv-3col { display: grid; --dv-listw: 270px; --dv-rightw: 450px; grid-template-columns: var(--dv-listw) minmax(0, 1fr) var(--dv-rightw);
+#desk-v2.dv-3col { display: grid; --dv-listw: clamp(320px, 28vw, 440px); --dv-rightw: 450px; grid-template-columns: var(--dv-listw) minmax(0, 1fr) var(--dv-rightw);
   grid-template-rows: auto minmax(0, 1fr); column-gap: 10px; row-gap: 8px; }
 #desk-v2.dv-3col > .dv-strip { grid-column: 1 / -1; grid-row: 1; }
 #desk-v2.dv-3col > .dv-desk { display: contents; }
@@ -436,8 +436,9 @@ body.desk-v2-phone .dv-ladhead { grid-template-columns: minmax(0, 1fr) 68px 84px
 /* the centre is the reading column: steps in one column; the side cards (AI assistant, events, context) under them, and
    beside them only where the centre is wide enough (1800 px and wider) */
 #desk-v2.dv-3col .dv-casebody { grid-template-columns: minmax(0, 1fr); }
-@media (min-width: 1500px) { #desk-v2.dv-3col { --dv-listw: 330px; --dv-rightw: 440px; } }
-@media (min-width: 1800px) { #desk-v2.dv-3col { --dv-listw: 360px; --dv-rightw: 460px; } #desk-v2.dv-3col .dv-casebody { grid-template-columns: minmax(0, 1fr) 300px; } }
+/* Give the idea list similar room to Personal Trades' 30% list while capping it to protect the case-file column. */
+@media (min-width: 1500px) { #desk-v2.dv-3col { --dv-rightw: 440px; } }
+@media (min-width: 1800px) { #desk-v2.dv-3col { --dv-rightw: 460px; } #desk-v2.dv-3col .dv-casebody { grid-template-columns: minmax(0, 1fr) 300px; } }
 /* T-520 (user 9 Oct): pinned decision bar under the case header; mirrors step 5 (same buttons clicked, one submission) */
 .dv-decbar { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 8px; padding: 6px 14px; border-bottom: 1px solid var(--dv-line); background: var(--dv-dec-bg); flex: none; }
 .dv-decbar-label { font-size: 13px; color: var(--dv-dec); font-weight: 600; margin-right: 4px; }

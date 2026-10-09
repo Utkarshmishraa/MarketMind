@@ -644,6 +644,9 @@ const server = http.createServer((req, res) => {
           const tops = [w.rail, w.mine, w.watching, w.panel, w.done].filter(Boolean).map(r => r.t);
           assert.ok(w.rail && tops.every((v, i) => !i || v > tops[i - 1]), `${tag} ${t}: right column order ${JSON.stringify({rail: w.rail, mine: w.mine, watching: w.watching, panel: w.panel, done: w.done})}`);
           assert.ok(w.list.r <= w.kase.l && w.kase.r <= w.right.l && [w.list, w.kase, w.right].every(r => r.t >= w.strip.b && r.t <= w.strip.b + 12), `${tag} ${t}: three columns intact`);
+          const expectedListWidth = Math.min(440, Math.max(320, vp.width * 0.28));
+          assert.ok(w.list.r - w.list.l >= expectedListWidth - 2,
+            `${tag} ${t}: left idea list gets Personal Trades-like width (${expectedListWidth}px); got ${w.list.r - w.list.l}px`);
           // badges still count what needs you on each tab (To approve + open alerts)
           const want = await page.evaluate(() => Object.fromEntries(Object.entries(window.MIA_DESK_V2.model().tabs).map(([k, v]) => [k, String(v.count)])));
           const got = await page.evaluate(() => Object.fromEntries([...document.querySelectorAll('.dv-dtab')].map(n => [n.dataset.tab, n.querySelector('.dv-dbadge').textContent])));
