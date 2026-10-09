@@ -19,18 +19,25 @@ in the same commit, then take the next item here.
   - Desk v2 (T-525/T-529, Claude): `mia/orchestrator/dashboard/desk-*.js|css`, `mia/orchestrator/desk_watch*.py`,
     `tests/e2e/desk-v2-ui.cjs`
 
-## Now (in this order) — updated 9 Oct 15:45 IST (market closed; commits to develop are open, Claude ships)
-Latest live: 9d448d9 (see RELEASE DONE). Commit rule: `git commit -m "..." -- <paths>` (new files: `git add -N` first); never leave files staged.
-Your tickets keep each one small; if a test runner cannot start, say so in the row (Claude runs the full gate).
-1. **T-536** Open P&L disagrees on one screen (Personal trades v2 header vs trade file) — see the row; files `components/personal-v2/*`.
-2. **T-537** Portfolio header status + Kite holding row — `components/portfolio/*`.
-3. **T-547** Dashboard v2 'loading…' instead of timeout UNAVAILABLE — ONLY `components/dashboard-v2/useDashV2.js` (+ its test);
-   Claude is re-laying out the rest of Dashboard v2 (T-552) tonight, so do not edit DashboardV2.jsx / *.module.css.
-4. **T-550** Quiet contracts: 'last exchange update N s ago · stream live' vs 'delayed' next to a position price
-   (Personal trades v2 trade file + list card; the Tracker row has price_source / price_at; stream state from the payload) + vitest.
-5. **T-429 / T-430 / T-485** read-only evidence checks for 9 Oct (see their rows), results into the rows.
-New [CODEX-OK] tickets from the post-session review (T-551) will be added here tonight.
-Not yours: desk files, `mia/orchestrator/*`, `mia/trade_tracker/*` (T-539 in progress), `mia/insight_data/*`, held T-370 files.
+## Now (in this order) — updated 9 Oct 16:10 IST (market closed; Claude ships to main after each gate)
+Reviewed and accepted: T-536, T-537, T-550, T-429/T-430/T-485 evidence. T-547 moved to Claude (dashboard rebuild owns those files).
+Commit rule: `git commit -m "..." -- <paths>` (new files: `git add -N` first); never leave files staged.
+1. **T-556 P0 (before the Monday 12 Oct open): signal engine stale previous close.** `mia/signal_engine/service.py` ~line 646:
+   the first tick's `prev_close` wins (`rt.pdc_from_tick`), but on 9 Oct the first ticks came at 08:46 IST, before Kite rolled
+   the close, so 203/215 symbols got 7 Oct's close (NIFTY 22,603 instead of 22,232). Fix: only accept `t.prev_close` from a tick
+   whose exchange/recv time is at or after 09:15 IST (keep the stored session close `rt.scan.levels['close']` before that);
+   when `check_pdc` reports a mismatch, log it at WARNING (it is INFO today) with stored vs tick values. Tests in
+   `mia/signal_engine/tests/`: a 08:46 tick with a different close leaves the stored close; a 09:15+ tick within the warn
+   limit is accepted; a mismatch logs WARNING. Must fail on the old code. Run `signal_engine/tests` in the WSL venv
+   (`cd /mnt/c/DONOTDELETE/MarketMind/mia && /opt/marketmind/mia/.venv/bin/python -m pytest -q -p no:cacheprovider signal_engine/tests`).
+   Evidence: `docs/reviews/2026-10/postsession-2026-10-09/A-signals-and-ideas.md` (finding 1).
+2. **T-559 approaching alert for indices:** `mia/orchestrator/ideas/staged.py` `find_approaching` (~line 339) needs bar volume;
+   index bars have none, so NIFTY (within 0.25 ATR of its trigger for 64 min on 9 Oct) never got APPROACHING. For index
+   symbols (NIFTY, BANKNIFTY, FINNIFTY, SENSEX, MIDCPNIFTY) skip the volume condition; stocks unchanged. Tests in
+   `mia/orchestrator/tests/` (find the existing approaching tests: grep find_approaching). Orchestrator tests in the WSL venv.
+3. **T-562 docs:** correct `docs/reviews/2026-10/t538-fno-diagnosis.md` per review A (session high 22,580.75 at 14:18;
+   previous-day low 22,179.90; the index plan's bearish level is the opening-range low), with a dated correction note.
+Not yours: desk files, `components/dashboard-v2/*` (T-552/T-547), `mia/trade_tracker/*`, `ideas/router.py`, held T-370 files.
 
 ## Next (after "RELEASE DONE", small tickets, in this order)
 1. **T-473 leftover** — the ACTIONABLE docstring in `mia/orchestrator/aiad_validation.py` (docs-only change in that file).
@@ -50,6 +57,7 @@ Not yours: desk files, `mia/orchestrator/*`, `mia/trade_tracker/*` (T-539 in pro
 - **T-429 / T-430 / T-485** — the daily read-only evidence checks listed in their rows.
 
 ## RELEASE DONE
+- **a3a54c3 to main 16:0x IST 9 Oct** (full gate passed; deploy after the freeze): T-539 carried-leg day P&L + loss budget on today's basis, T-540, T-541, T-524. Next push: keep-alive T-507/T-549, T-555, Codex T-536/T-537/T-550.
 - **9d448d9 deployed 13:45 IST 9 Oct** (hotfix lane, guard OK, 0 loop stalls): T-546 desk 3 columns, T-530 stall fix + watchdog, T-531, T-532+T-541, T-545, T-538, T-542, T-544, Codex T-533/T-534/T-535 (b3771f2 deployed 13:21 was auto-rolled back by the guard during a T-530 stall).
 - **41af2e2 deployed 12:40 IST 9 Oct** (hotfix lane, full gate, guard OK: 0 quote failures): T-526 load-safe stock option quotes + Codex T-450, T-416, T-468, T-459 (gate test updated for chimeSuppressionReason), T-522. Next hotfix in the gate: T-532, T-538, T-542, Codex T-533/T-534/T-535.
 - **a68a0bb deployed 09:52 IST 9 Oct** (hotfix: T-512 R from average entry, T-513 one risk-at-stop, T-515 desk AI refusal, D-35 ban list fails closed, T-519). Develop commits stay open; the lead ships.
