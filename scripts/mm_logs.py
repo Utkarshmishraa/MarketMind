@@ -37,7 +37,8 @@ import session_transfer as st  # noqa: E402
 from market_observability import settings  # noqa: E402
 from market_observability.archive import archive_files, month_dir, verify_file  # noqa: E402
 
-DROPIN = "zz-marketmind.conf"   # sorts after the older mia.conf, so these values win
+DROPIN = "zz-marketmind.conf"
+LEGACY_DROPIN = "mia.conf"       # replaced by the config-generated drop-in below
 
 
 # ── journald drop-in ─────────────────────────────────────────────────────────
@@ -71,9 +72,15 @@ def journald_conf(args) -> int:
     folder.mkdir(parents=True, exist_ok=True)
     target = folder / DROPIN
     if target.is_file() and target.read_text(encoding="utf-8") == text:
+        legacy = folder / LEGACY_DROPIN
+        if legacy.is_file():
+            legacy.unlink()
         print(f"journald drop-in unchanged: {target}")
         return 0
     target.write_text(text, encoding="utf-8")
+    legacy = folder / LEGACY_DROPIN
+    if legacy.is_file():
+        legacy.unlink()
     print(f"wrote {target}")
     if os.getenv("MM_NO_RESTART") != "1" and shutil.which("systemctl"):
         subprocess.run(["systemctl", "restart", "systemd-journald"], check=False)

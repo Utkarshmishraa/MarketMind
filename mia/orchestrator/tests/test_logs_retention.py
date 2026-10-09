@@ -233,10 +233,14 @@ def test_journald_dropin_holds_45_days_of_the_measured_peak(tmp_path, monkeypatc
     assert values['Storage'] == 'persistent' and values['MaxRetentionSec'] == '120day'
     monkeypatch.setenv('MM_JOURNALD_DIR', str(tmp_path / 'j'))
     monkeypatch.setenv('MM_NO_RESTART', '1')
+    legacy = tmp_path / 'j' / mm_logs.LEGACY_DROPIN
+    legacy.parent.mkdir(parents=True)
+    legacy.write_text('[Journal]\nSystemMaxUse=500M\nMaxRetentionSec=30day\n')
     mm_logs.journald_conf(argparse.Namespace(install=True))
     target = tmp_path / 'j' / mm_logs.DROPIN
     assert target.read_text().startswith('# Generated') and 'SystemMaxUse=20480M' in target.read_text()
-    assert mm_logs.DROPIN > 'mia.conf'          # sorts after the old drop-in, so it wins
+    assert not legacy.exists()                   # remove the conflicting 500M/30d drop-in
+    assert sorted(p.name for p in target.parent.glob('*.conf')) == [mm_logs.DROPIN]
     monkeypatch.setenv('MIA_JOURNALD_SYSTEM_MAX_USE_MB', '4096')
     settings.reload()
     with pytest.raises(SystemExit):              # 4 GB cannot hold 45 days of 360 MB: refused, not written
