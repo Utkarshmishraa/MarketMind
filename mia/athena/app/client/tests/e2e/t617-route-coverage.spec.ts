@@ -130,9 +130,9 @@ async function inspect(page: Page, name: string, pathname: string, width: number
   expect(errors, `${name}: browser exceptions`).toEqual([]);
   expect(failures, `${name}: failed requests`).toEqual([]);
   expect(badResponses, `${name}: unsuccessful responses`).toEqual([]);
-  expect(metrics.width, `${name}: horizontal overflow`).toBeLessThanOrEqual(width + 1);
-  expect(metrics.height, `${name}: no page-level phantom scroll`).toBeLessThanOrEqual(height + 1);
-  expect(metrics.escapingHidden, `${name}: hidden absolute elements stay inside their scroll box`).toEqual([]);
+  expect(metrics.width, `${name}: horizontal overflow (${metrics.width}px > ${width + 1}px)`).toBeLessThanOrEqual(width + 1);
+  expect(metrics.height, `${name}: no page-level phantom scroll (${metrics.height}px > ${height + 1}px)`).toBeLessThanOrEqual(height + 1);
+  expect(metrics.escapingHidden, `${name}: hidden absolute elements escape their scroll box: ${JSON.stringify(metrics.escapingHidden)}`).toEqual([]);
   expect(metrics.below, `${name}: visible text below 12px`).toEqual([]);
   await info.attach(`${name.replace(/[^a-z0-9]+/gi, '-')}-${width}x${height}`, {
     body: await page.screenshot(), contentType: 'image/png',
