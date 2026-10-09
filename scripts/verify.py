@@ -60,6 +60,62 @@ def journal_errors(unit: str, since: str) -> str:
     return "\n".join(keep[-12:])
 
 
+def _num(value) -> float | None:
+    try:
+        return None if value is None or isinstance(value, bool) else float(value)
+    except (TypeError, ValueError):
+        return None
+
+
+def consistency_checks(monitor: dict | None, tracker_open: dict | list | None, kite_positions: dict | list | None,
+                       tolerance: float = 1.0) -> list[tuple[bool, str, str]]:
+    """T-440 (02 E-3): cross-page consistency. Pure: takes the three bodies already fetched and returns
+    ``(ok, check, detail)`` rows, ok=False meaning WARN (never a FAIL). A source that is ``None`` (not answering,
+    Kite not logged in) is left out; a check needs at least two sources.
+
+    - monitor: GET :8001/api/orchestrator/monitor (``active`` list; optional ``day.total``)
+    - tracker_open: GET :8002/api/tracker/personal/positions?status=open (``items`` + ``day.open_legs/total``) or a list
+    - kite_positions: GET :8000/broker/kite/positions (``open`` rows with ``quantity``; ``net`` rows' ``pnl``) or a list
+    """
+    counts: dict[str, int] = {}
+    results: dict[str, float] = {}
+    if isinstance(monitor, dict):
+        if isinstance(monitor.get("active"), list):
+            counts["monitor"] = len(monitor["active"])
+        day = monitor.get("day") if isinstance(monitor.get("day"), dict) else {}
+        if _num(day.get("total")) is not None:
+            results["monitor"] = _num(day["total"])
+    if isinstance(tracker_open, list):
+        counts["tracker"] = len([r for r in tracker_open if str(r.get("status", "OPEN")).upper() == "OPEN"])
+    elif isinstance(tracker_open, dict):
+        day = tracker_open.get("day") if isinstance(tracker_open.get("day"), dict) else {}
+        if isinstance(day.get("open_legs"), int):
+            counts["tracker"] = day["open_legs"]
+        elif isinstance(tracker_open.get("items"), list):
+            counts["tracker"] = len([r for r in tracker_open["items"] if str(r.get("status", "OPEN")).upper() == "OPEN"])
+        if _num(day.get("total")) is not None:
+            results["tracker"] = _num(day["total"])
+    if isinstance(kite_positions, list):
+        counts["kite"] = len([r for r in kite_positions if _num(r.get("quantity"))])
+    elif isinstance(kite_positions, dict):
+        rows = kite_positions.get("open") if isinstance(kite_positions.get("open"), list) else kite_positions.get("net")
+        if isinstance(rows, list):
+            counts["kite"] = len([r for r in rows if _num(r.get("quantity"))])
+        net = kite_positions.get("net")
+        if isinstance(net, list) and net and all(_num(r.get("pnl")) is not None for r in net):
+            results["kite"] = round(sum(_num(r["pnl"]) for r in net), 2)
+
+    rows_out: list[tuple[bool, str, str]] = []
+    if len(counts) >= 2:
+        detail = ", ".join(f"{k} {v}" for k, v in counts.items())
+        rows_out.append((len(set(counts.values())) == 1, "open positions agree (monitor / tracker / Kite)", detail))
+    if len(results) >= 2:
+        detail = ", ".join(f"{k} {v:.2f}" for k, v in results.items())
+        rows_out.append((max(results.values()) - min(results.values()) <= tolerance,
+                         "day result agrees (monitor / tracker / Kite)", detail))
+    return rows_out
+
+
 def main() -> int:
     started = datetime.now(IST)
     since = (started - timedelta(minutes=10)).strftime("%Y-%m-%d %H:%M:%S")
@@ -196,6 +252,18 @@ def main() -> int:
     except ValueError:
         kite_ok = False
     warn(kite_ok, "Kite logged in on this machine today", "no valid token", "MIA → Settings → Connect Zerodha (daily, after 06:00)")
+    # T-440: the same open positions and day result on every page (monitor, tracker, Kite). WARN only.
+    def body_or_none(url: str):
+        c, _, b = get(url, 15)
+        try:
+            return json.loads(b) if c == 200 else None
+        except ValueError:
+            return None
+    for ok, check, detail in consistency_checks(
+            body_or_none("http://127.0.0.1:8001/api/orchestrator/monitor"),
+            body_or_none("http://127.0.0.1:8002/api/tracker/personal/positions?status=open"),
+            body_or_none("http://127.0.0.1:8000/broker/kite/positions") if kite_ok else None):
+        warn(ok, check, detail, "open Orchestrator → Monitor and Personal trades; a sync or a manual leg may be missing")
     code, _, body = get("http://127.0.0.1:8001/api/orchestrator/contract-facts", 10)
     try:
         state = json.loads(body)["symbols"]["NIFTY"]["state"] if code == 200 else f"HTTP {code}"
