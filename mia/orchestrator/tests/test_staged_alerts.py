@@ -59,6 +59,14 @@ def test_no_watch_without_a_held_break():
     assert simulate_staged("X", PREV, spot, CONTRACTS, lambda c: [], staged_defaults()) == []
 
 
+def test_watchlist_event_keeps_unknown_option_price_null():
+    spot = minute_bars({"09:15": 99.0, "09:41": 100.6})
+    ideas = simulate_staged("X", PREV, spot, CONTRACTS, lambda c: [], staged_defaults())
+
+    watchlist = next(event for event in ideas[0].events if event.type == "WATCHLIST")
+    assert watchlist.price is None
+
+
 def test_budget_spreads_windows_and_sectors():
     ideas = []
     for symbol in ("A", "B", "C"):

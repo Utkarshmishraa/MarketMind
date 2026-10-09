@@ -455,7 +455,7 @@ def simulate_staged(symbol: str, prev: DailyContext, bars: list[Bar], contracts:
             if cycle == 1 and approach is not None:
                 _emit_approaching(idea, prev, side, approach)
             if cycle == 1 and watched:
-                idea.emit("WATCHLIST", setup.watch_at, watch_premium or 0.0, level=setup.level,
+                idea.emit("WATCHLIST", setup.watch_at, watch_premium, level=setup.level,
                           spot=setup.spot_at_watch, reasons=list(setup.reasons))
             ideas.append(idea)
             on_retest = bool(retest.get("enabled")) and (watched or cycle > 1)
