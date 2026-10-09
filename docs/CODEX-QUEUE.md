@@ -25,28 +25,25 @@ See CLAUDE.md 'UI testing and root-cause closure'. Also: verify in a REAL browse
 comes back is tagged RECURRING and investigated (shared state / data flow / which commit re-introduced it) before any fix;
 every UI row has a FUNCTIONAL and a UX acceptance line.
 
-## Now (in this order) — updated 9 Oct 19:40 IST. Market closed; Claude ships to main after each full gate.
-Reviewed tonight: T-598 T-441 T-447 T-449 T-553 T-459 (all IN REVIEW). T-367 in progress (yours, continue after the items below).
-Before every push: commit, then `wsl.exe -d Ubuntu-22.04 -u root -- bash /mnt/c/DONOTDELETE/MarketMind/scripts/precheck.sh <client|python|ops|all>`;
-push only on "PRECHECK PASSED". LF line endings only. One ticket per commit, a test that fails on the old code, commit by path,
-board row IN REVIEW + SHA + `python scripts/board_summary.py`, develop only.
-1. **T-614** remove the AIAD 'Trade desk' tab (user decided): `aiad/apps/web` page/nav entry + its now-unused component
-   (`components/TradeDesk.tsx`) and tests; KEEP the AIAD API routes the MIA desk AI calls (grep the MIA side: mia/orchestrator
-   aiad_text.py / desk-ai.js for the endpoints it uses). Checks: aiad-web typecheck + aiad tests (`precheck.sh all` covers the
-   release gate's aiad run? if not: `cd aiad && /opt/aiad/.venv/bin/python -m pytest -q` in WSL, and the web typecheck as the gate does). ~1 h
-2. **T-615** Portfolio single-screen e2e (`tests/e2e/t595-portfolio-single-screen.spec.ts`) cannot find the holdings chart since the
-   one-row header (T-607, 854dcb8): run it on 854dcb8~1 first (does it pass there?), then fix the page or the test. ~1 h
-3. **T-599** chain recorder also stores the SECOND nearest expiry per index (`mia/insight_data/` recorder; snapshots.db rows for the
-   2 nearest expiries) + test. ~1.5 h
-4. **T-601** backtest engine bug: `mia/replay_lab/backtest/engine.py` `modelled_contracts` gives every weekly in a month the same
-   name and looks contracts up by name (later weeklies priced on the nearer one). Give each weekly its own modelled identity priced
-   on its own expiry + a test with two weeklies in one month. Do not re-run the long backtests; say in the row a re-run is needed. ~2 h
-5. **T-617** (UI quality mission T-616, read `docs/missions/2026-10-ui-quality-mission.md` first): route-coverage Playwright
-   suite on mocked data for every Athena client route + the AIAD web routes (spec in the row). Failures you find become NEW board
-   rows with repro + severity; do not fix them silently inside T-617. ~4 h
-6. **T-367** continue (local API token for mutating routes; design note first; Claude reviews before deploy).
-NOT yours (other agents now): desk files (T-611/T-612/T-613), `mia/orchestrator/ideas/*`, components/personal-v2, market-insight,
-chart-v2, shell-v2/AppShell (T-607 just landed), held T-370 files.
+## Now (in this order) — updated 9 Oct 21:10 IST
+Reviewed: T-614 (Claude fixed 4 aiad tests that still read the deleted TradeDesk.tsx: d790331 — run the aiad suite next time),
+T-615, T-617. T-367 waits for Claude's security review (do not deploy-relevant changes to it meanwhile).
+Your unpushed commits (c3479a7, f0ba8d3, 19d3592, 251aff2) are fine to push AFTER item 1 makes precheck pass.
+1. **T-624** (your sweep found it): the two visible "0" labels on the Athena home page render at 11.25 px; raise them to the
+   12 px floor at the source (find the component + CSS), no other size changes; your T-617 sweep is the regression test.
+   Then `precheck.sh client` -> PASSED -> push everything. ~30 min
+2. **T-625** Portfolio whitespace (quarantined): fix the root cause so the Portfolio single-screen spec passes without
+   quarantine; FUNCTIONAL + UX acceptance lines in the row. ~1.5 h
+3. **T-626** the three dashboard specs that still target the OLD dashboard: point them at v2 or remove duplicates of t552;
+   a v2 layout break must fail a spec. ~1 h
+4. **T-621** clipped/overlapping money values (Personal trades summary band, Dashboard at 1280): reproduce with Playwright at
+   1280/1366/1536/1673 on fixture data, fix the shared cause (fixed-height cards, group G3 in
+   docs/reviews/2026-10/ui-quality/00-baseline.md), regression spec. ~2 h
+5. **T-599** then **T-601** if not done yet (chain recorder 2nd expiry; backtest weekly-contract bug).
+Rules (mandatory, CLAUDE.md): real-browser verification; RECURRING tag + root-cause investigation for anything that came back;
+FUNCTIONAL + UX acceptance lines; Playwright spec per UI change; precheck before push; LF only; commit by path.
+NOT yours: desk files (T-611/T-612/T-619 in progress), scripts/release-gate.sh + scripts/precheck.sh + playwright.config.ts
+(T-618 in progress), `mia/orchestrator/*`, held T-370 files.
 
 ## Next (after "RELEASE DONE", small tickets, in this order)
 1. **T-473 leftover** — the ACTIONABLE docstring in `mia/orchestrator/aiad_validation.py` (docs-only change in that file).
