@@ -22,7 +22,8 @@ INSTRUMENTS = ("instrument_token,exchange_token,tradingsymbol,name,last_price,ex
 POSITIONS = {"net": [
     {"tradingsymbol": "RELIANCE26OCT1400CE", "exchange": "NFO", "instrument_token": 12345, "product": "NRML",
      "quantity": 500, "overnight_quantity": 0, "average_price": 31.5, "last_price": 34.0, "pnl": 1250,
-     "unrealised": 1250, "realised": 0, "buy_quantity": 500, "sell_quantity": 0, "buy_price": 31.5, "sell_price": 0},
+     "unrealised": 1250, "realised": 0, "buy_quantity": 500, "sell_quantity": 0, "buy_price": 31.5, "sell_price": 0,
+     "close_price": 30.25},
     {"tradingsymbol": "INFY", "exchange": "NSE", "instrument_token": 408065, "product": "CNC", "quantity": 10,
      "average_price": 0, "last_price": 1500.0, "pnl": None, "unrealised": None, "realised": 0},
     {"tradingsymbol": "SBIN", "exchange": "NSE", "instrument_token": 779521, "product": "MIS", "quantity": 0,
@@ -64,9 +65,11 @@ def test_positions_normalised_with_derived_contract_fields_and_get_only():
     assert option["kind"] == "OPTION" and option["underlying"] == "RELIANCE" and option["option_type"] == "CE"
     assert option["strike"] == 1400 and option["expiry"] == "2026-10-27" and option["lot_size"] == 500
     assert option["lots"] == 1 and option["side"] == "BUY"
+    assert option["close_price"] == 30.25                    # T-539: previous session close passed through
     equity = body["open"][1]
     assert equity["kind"] == "EQUITY" and equity["lot_size"] == 1
     assert equity["average_price"] is None and equity["pnl"] is None and equity["unrealised"] is None  # T-154
+    assert equity["close_price"] is None                     # absent, never 0 or a guess
     assert len(body["open"]) == 2 and len(body["net"]) == 3  # quantity 0 = closed today, kept in net only
 
 

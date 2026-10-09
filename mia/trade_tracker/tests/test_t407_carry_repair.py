@@ -92,7 +92,9 @@ def test_plan_keeps_one_record_with_fills_figures_and_supersedes_the_duplicate(t
     assert [(i["id"], i["gross_pnl"]) for i in after["items"]] == [("keep", -3500.0)]
     view = tracker.positions(NOW + timedelta(minutes=6), "all")
     assert [i["id"] for i in view["items"]] == ["keep"] and view["day"]["trades"] == 1
-    assert view["day"]["realised"] == -3500.0 and view["day"]["entries_today"] == 0
+    assert view["day"]["realised_since_entry"] == -3500.0 and view["day"]["entries_today"] == 0
+    # T-539: the audited repair kept no previous close, so today's figure is unknown with its reason, never a guess
+    assert view["day"]["realised"] is None and "before the day basis was kept" in view["day"]["pnl_day_reason"]
 
 
 def test_apply_is_idempotent_and_a_second_plan_is_empty(tmp_path):

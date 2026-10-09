@@ -236,6 +236,48 @@ def leg_pnl(leg: dict, ltp: float | None) -> dict:
             "total": None if realised is None or un is None else round(realised + un, 2), "basis": BASIS}
 
 
+# T-539: today's P&L of a leg (Kite's day / M2M view) next to the since-entry figure above. Kite Connect v3,
+# https://kite.trade/docs/connect/v3/portfolio/ (read 9 Oct 2026): m2m = "Mark to market returns (computed based on the
+# last close and the last traded price)", close_price = "Closing price of the instrument from the last trading day",
+# overnight_quantity = "Quantity held previously and carried forward over night". So for today a carried quantity is
+# valued at the previous session's close, not at its entry price (docs/reviews/2026-10/t539-day-pnl-basis.md).
+PNL_SINCE_ENTRY_BASIS = "SINCE_ENTRY_FILLS_FIFO_V1"
+PNL_TODAY_CARRY_BASIS = "TODAY_CARRY_AT_PREV_CLOSE_FILLS_FIFO_V1"
+PNL_TODAY_OPENED_BASIS = "TODAY_OPENED_TODAY_FILLS_FIFO_V1"
+PREV_CLOSE_SOURCE = "KITE_POSITIONS_CLOSE_PRICE"
+
+
+def today_figures(side: str | None, status: str | None, realised: float | None, unrealised: float | None,
+                  carried: bool, carry_day: dict | None) -> dict:
+    """Today's realised / unrealised / total of one leg. A leg opened today: identical to the since-entry figures.
+    A carried leg: the carried quantity is marked from the previous close instead of its entry (carry) price, i.e.
+    pnl_today = today's sells - (carried qty x prev close + today's buys) + open qty x LTP (BUY side; mirrored for
+    SELL). Since FIFO closes the carried lot first, the adjustment sign x (carry price - prev close) applies to the
+    carried quantity closed today (realised) and to the carried quantity still open (unrealised).
+    `carry_day` = {"quantity", "carry_price", "prev_close", "closed_quantity", "reason"}. Unknown input -> None + reason,
+    never a guess."""
+    def out(r, u, basis, reason=None):
+        total = None if r is None or u is None else round(r + u, 2)
+        return {"realised_today": r, "unrealised_today": u, "pnl_today": total, "pnl_today_basis": basis,
+                "pnl_today_reason": reason if total is None else None}
+    unreal = 0.0 if status == "CLOSED" else unrealised
+    if not carried:
+        return out(realised, unreal, PNL_TODAY_OPENED_BASIS, "since-entry figure unknown")
+    cd = carry_day or {}
+    price, close = _num(cd.get("carry_price")), _num(cd.get("prev_close"))
+    qty = abs(int(_num(cd.get("quantity")) or 0))
+    reason = ("carried leg recorded before the day basis was kept (T-539)" if not carry_day
+              else cd.get("reason") or "previous session close unknown (Kite close_price missing)" if close is None
+              else "carry price unknown" if price is None or not qty
+              else "since-entry figure unknown" if realised is None or unreal is None else None)
+    if reason:
+        return out(None, None, PNL_TODAY_CARRY_BASIS, reason)
+    closed = qty if status == "CLOSED" else min(qty, abs(int(_num(cd.get("closed_quantity")) or 0)))
+    per_unit = (1 if side == "BUY" else -1) * (price - close)
+    return out(round(realised + per_unit * closed, 2), round(unreal + per_unit * (qty - closed), 2),
+               PNL_TODAY_CARRY_BASIS)
+
+
 CHARGE_PARTS = ("brokerage", "stt", "exchange", "sebi", "ipft", "stamp_duty", "gst", "dp")
 
 

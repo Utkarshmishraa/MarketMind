@@ -356,8 +356,9 @@ def test_positions_route_filters(setup):
 SYMBOL = "APLAPOLLO26OCT2140PE"
 
 
-def kite_row(qty, avg, ltp, overnight=0, realised=None, pnl=999999.0):
-    return {"tradingsymbol": SYMBOL, "exchange": "NFO", "instrument_token": 1, "product": "NRML", "quantity": qty,
+def kite_row(qty, avg, ltp, overnight=0, realised=None, pnl=999999.0, close=None):
+    return {"close_price": close,   # T-539: Kite's previous session close (marks a carried quantity for today)
+            "tradingsymbol": SYMBOL, "exchange": "NFO", "instrument_token": 1, "product": "NRML", "quantity": qty,
             "overnight_quantity": overnight, "average_price": avg, "last_price": ltp, "kind": "OPTION",
             "underlying": "APLAPOLLO", "expiry": "2026-10-27", "strike": 2140.0, "option_type": "PE", "lot_size": 350,
             "lots": qty // 350 if qty and qty % 350 == 0 else None, "pnl": pnl, "realised": realised,
@@ -431,11 +432,11 @@ def test_carried_position_uses_the_derived_carry_price_and_sign_is_right(setup):
     NRML row has realised 0.0 and the result in pnl; solving from realised gave carry price 90 and a false 0."""
     tracker, upstream, repo = setup
     t = NOW + timedelta(minutes=5)
-    scenario(upstream, [kite_row(350, 100.0, 95.0, overnight=350)], [])
+    scenario(upstream, [kite_row(350, 100.0, 95.0, overnight=350, close=100.0)], [])
     run(sync(upstream, tracker, NOW))
     first = tracker.positions(NOW)["items"][0]
     assert first["opened_at_basis"] == "CARRIED_FROM_EARLIER_SESSION" and first["avg_price"] == 100.0
-    scenario(upstream, [kite_row(0, 0.0, 90.0, overnight=350, realised=0.0, pnl=-3500.0)],
+    scenario(upstream, [kite_row(0, 0.0, 90.0, overnight=350, realised=0.0, pnl=-3500.0, close=100.0)],
              [fill("SELL", 350, 90.0, t, "s")])
     run(sync(upstream, tracker, t))
     closed = tracker.positions(NOW, "closed")["items"][0]
@@ -487,12 +488,12 @@ def test_carried_leg_closed_before_its_fill_is_repaired_from_fills_and_kite_pnl(
     journal had it. On repair the carry price comes from the flat row's Kite pnl (not realised, which is 0.0)."""
     tracker, upstream, repo = setup
     t = [NOW + timedelta(minutes=m) for m in (0, 1, 2)]
-    scenario(upstream, [kite_row(350, 100.0, 95.0, overnight=350)], [])
+    scenario(upstream, [kite_row(350, 100.0, 95.0, overnight=350, close=100.0)], [])
     run(sync(upstream, tracker, t[0]))
-    scenario(upstream, [kite_row(0, 0.0, 90.0, overnight=350, realised=0.0, pnl=-3500.0)], [])
+    scenario(upstream, [kite_row(0, 0.0, 90.0, overnight=350, realised=0.0, pnl=-3500.0, close=100.0)], [])
     run(sync(upstream, tracker, t[1]))
     assert tracker.positions(NOW, "closed")["items"][0]["pnl"] is None
-    scenario(upstream, [kite_row(0, 0.0, 90.0, overnight=350, realised=0.0, pnl=-3500.0)],
+    scenario(upstream, [kite_row(0, 0.0, 90.0, overnight=350, realised=0.0, pnl=-3500.0, close=100.0)],
              [fill("SELL", 350, 90.0, t[1], "s")])
     run(sync(upstream, tracker, t[2]))
     closed = tracker.positions(NOW, "closed")["items"]
@@ -518,9 +519,9 @@ def test_yesterdays_record_closed_by_mistake_is_superseded_by_todays_carried_leg
     Orchestrator's daily budget (and lots by risk) UNAVAILABLE all session."""
     tracker, upstream, repo = setup
     t = [NOW + timedelta(minutes=m) for m in (0, 1)]
-    scenario(upstream, [kite_row(350, 100.0, 95.0, overnight=350)], [])
+    scenario(upstream, [kite_row(350, 100.0, 95.0, overnight=350, close=100.0)], [])
     run(sync(upstream, tracker, t[0]))
-    scenario(upstream, [kite_row(0, 0.0, 90.0, overnight=350, realised=0.0, pnl=-3500.0)],
+    scenario(upstream, [kite_row(0, 0.0, 90.0, overnight=350, realised=0.0, pnl=-3500.0, close=100.0)],
              [fill("SELL", 350, 90.0, t[1], "s")])
     run(sync(upstream, tracker, t[1]))
     carried = _stored(repo)[0]
@@ -539,9 +540,9 @@ def test_an_unknown_close_without_a_carried_leg_today_still_blocks(setup):
     """Fail closed: the same unknown record with no carried leg of that contract today is NOT hidden."""
     tracker, upstream, repo = setup
     t = [NOW + timedelta(minutes=m) for m in (0, 1)]
-    scenario(upstream, [kite_row(350, 100.0, 95.0, overnight=350)], [])
+    scenario(upstream, [kite_row(350, 100.0, 95.0, overnight=350, close=100.0)], [])
     run(sync(upstream, tracker, t[0]))
-    scenario(upstream, [kite_row(0, 0.0, 90.0, overnight=350, realised=0.0, pnl=-3500.0)],
+    scenario(upstream, [kite_row(0, 0.0, 90.0, overnight=350, realised=0.0, pnl=-3500.0, close=100.0)],
              [fill("SELL", 350, 90.0, t[1], "s")])
     run(sync(upstream, tracker, t[1]))
     carried = _stored(repo)[0]
@@ -571,7 +572,7 @@ def test_carried_leg_on_the_retired_kite_realised_basis_is_recomputed(setup):
     """A record stored by the old code (carry price solved from Kite realised 0.0 -> false 0 P&L) is recomputed."""
     tracker, upstream, repo = setup
     t = [NOW + timedelta(minutes=m) for m in (0, 1)]
-    scenario(upstream, [kite_row(0, 0.0, 90.0, overnight=350, realised=0.0, pnl=-3500.0)],
+    scenario(upstream, [kite_row(0, 0.0, 90.0, overnight=350, realised=0.0, pnl=-3500.0, close=100.0)],
              [fill("SELL", 350, 90.0, t[0], "s")])
     run(sync(upstream, tracker, t[0]))
     with repo.connect() as conn:                                      # rewrite as the old code stored it

@@ -790,7 +790,9 @@ class PersonalTracker(LivePriceMixin):
             # (live, 8 Oct 2026), so it is never used here (fills_basis.carry_price)
             flat = None if row.get("quantity") else _num(row.get("pnl"))
             price, basis = fills_basis.carry_price(overnight, _num(row.get("average_price")), by_key.get(key, []), flat)
-            carries[key] = {"quantity": overnight, "price": price, "basis": basis}
+            # T-539: Kite's close_price (previous session close) marks the carried quantity for TODAY's P&L
+            carries[key] = {"quantity": overnight, "price": price, "basis": basis,
+                            "prev_close": _num(row.get("close_price"))}
         legs = fills_basis.build_legs(fills, carries)
         for key in list(legs):
             row = net.get(key)
@@ -800,12 +802,39 @@ class PersonalTracker(LivePriceMixin):
                 held = last["open_quantity"] * (1 if last["side"] == "BUY" else -1)
             if row is None or (row.get("quantity") or 0) != held:
                 del legs[key]   # fills and Kite disagree: no fills-based figures for this contract
+                continue
+            carry = carries.get(key)
+            if carry and legs[key] and legs[key][0]["carried"]:
+                legs[key][0].update(carry_quantity=abs(int(carry["quantity"])), carry_price=carry["price"],
+                                    carry_prev_close=carry["prev_close"])
         return legs
 
-    def _overlay_leg(self, pos: dict, leg: dict | None, ltp: float | None) -> None:
+    @staticmethod
+    def _set_carry_day(pos: dict, leg: dict | None, now: datetime) -> None:
+        """T-539: what today's P&L of a carried leg needs (fills_basis.today_figures): carried quantity, its carry
+        (entry) price, the previous session close and how much of the carried quantity is closed (FIFO: first). The
+        close is kept from the first read of the session that had one and not re-read mid-day. No leg / not carried:
+        nothing is set (a leg opened today has today = since entry)."""
+        if not leg or not leg.get("carried"):
+            return
+        today = now.astimezone(IST).date().isoformat()
+        old = pos.get("carry_day") or {}
+        close = _num(leg.get("carry_prev_close"))
+        if old.get("day") == today and _num(old.get("prev_close")) is not None:
+            close = _num(old["prev_close"])
+        qty = int(leg.get("carry_quantity") or 0)
+        pos["carry_day"] = {"day": today, "quantity": qty, "carry_price": _num(leg.get("carry_price")),
+                            "prev_close": close,
+                            "prev_close_source": fills_basis.PREV_CLOSE_SOURCE if close is not None else None,
+                            "closed_quantity": min(qty, int(leg.get("closed_qty") or 0)),
+                            "reason": None if close is not None else "Kite close_price missing for this contract"}
+
+    def _overlay_leg(self, pos: dict, leg: dict | None, ltp: float | None, now: datetime | None = None) -> None:
         """Set the per-leg figures from the single fills computation (or leave Kite's, flagged, when no leg)."""
         sign = 1 if pos.get("side") == "BUY" else -1
         qty = abs(pos.get("quantity") or 0)
+        if leg is not None and now is not None:
+            self._set_carry_day(pos, leg, now)
         if leg is not None:
             pnl = fills_basis.leg_pnl(leg, ltp)
             pos.update(leg_no=leg["leg_no"], avg_price=leg["open_avg"], avg_basis=fills_basis.BASIS,
@@ -914,15 +943,23 @@ class PersonalTracker(LivePriceMixin):
         for pos in records:
             if pos.get("status") != "CLOSED" or not pos.get("leg_no"):
                 continue
-            if pos.get("pnl_basis") != "UNKNOWN_NO_FILLS" \
-                    and pos.get("carry_basis") not in fills_basis.RETIRED_CARRY_BASES:
-                continue
             # a record carried into today (T-405) is today's carried leg 1 although it was an entry of its own session
             carried = bool(pos.get("carried")) or bool(pos.get("carried_into"))
+            # T-539: a carried leg closed before the day basis was kept gets only its carry_day (today's P&L input)
+            day_only = carried and "carry_day" not in pos
+            if pos.get("pnl_basis") != "UNKNOWN_NO_FILLS" \
+                    and pos.get("carry_basis") not in fills_basis.RETIRED_CARRY_BASES and not day_only:
+                continue
             leg = next((l for l in (legs.get(pos.get("position_key")) or [])
                         if l["leg_no"] == pos["leg_no"] and l["status"] == "CLOSED" and l["side"] == pos.get("side")
                         and bool(l["carried"]) == carried), None)
             if leg is None:
+                continue
+            if pos.get("pnl_basis") != "UNKNOWN_NO_FILLS" \
+                    and pos.get("carry_basis") not in fills_basis.RETIRED_CARRY_BASES:
+                self._set_carry_day(pos, leg, now)
+                with self.repo.connect() as conn:
+                    self._save(conn, pos, now)
                 continue
             previous = {"pnl_basis": pos.get("pnl_basis"), "carry_basis": pos.get("carry_basis"),
                         "realised": pos.get("realised"), "exit_price": pos.get("exit_price"),
@@ -961,6 +998,7 @@ class PersonalTracker(LivePriceMixin):
                    # charges inputs (6 Oct): each executed order's value and the leg's buy/sell turnover
                    order_values=leg.get("order_values"), buy_value=leg.get("buy_value"),
                    sell_value=leg.get("sell_value"), fill_list=leg.get("fill_list"))
+        PersonalTracker._set_carry_day(pos, leg, now)
         if pos.get("anchor_entry") is None:
             pos["anchor_entry"] = leg["first_entry_price"]
 
@@ -1022,7 +1060,7 @@ class PersonalTracker(LivePriceMixin):
                        "levels": None, "levels_at_entry": None, "levels_requested_at": None, "events_seen": [],
                        "targets_hit": 0, "peak": None, "trail_state": None, "current_stop": None,
                        "anchor_entry": None, **fresh}
-                self._overlay_leg(pos, leg, fresh["ltp"])
+                self._overlay_leg(pos, leg, fresh["ltp"], now)
                 with self.repo.connect() as conn:
                     self._save(conn, pos, now)
                     self._emit(conn, pos, "PERSONAL_OPENED", "", pos["ltp"], now,
@@ -1034,7 +1072,7 @@ class PersonalTracker(LivePriceMixin):
                 # leg's first entry (T-253, trade-analysis F5): no re-request, no moved stop or target.
                 old_qty, old_avg = abs(pos.get("quantity") or 0), _num(pos.get("avg_price"))
                 pos.update(fresh)
-                self._overlay_leg(pos, leg, fresh["ltp"])
+                self._overlay_leg(pos, leg, fresh["ltp"], now)
                 self._position_added(pos, old_qty, old_avg, now)
             await self._ensure_levels(client, pos, now)
             if pos.get("kind") == "OPTION":
@@ -1498,23 +1536,37 @@ class PersonalTracker(LivePriceMixin):
             if pos.get("carried_into") == today:
                 pos = {**pos, "carried": True}   # an earlier session's leg carried into today (T-405)
             items.append(self._view(pos, now=now, entries_today=entries_today))
-        self._open_figures(day, open_now)
+        self._open_figures(day, open_now, today)
         return {"as_of": _iso(now), "source": SOURCE, "items": items, "sync": dict(self.state), "filter": status,
                 "superseded": superseded,
                 "day": day, "quote": self.quote_state(now),
                 "label": "Your positions (personal trades) — MIA rule levels, decision support only, no orders placed"}
 
-    @staticmethod
-    def _open_figures(day: dict, open_now: list[dict]) -> None:
+    @classmethod
+    def _today(cls, pos: dict, today: str | None) -> dict:
+        """T-539: today's figures of one leg record (fills_basis.today_figures); carried = carried into `today`."""
+        carried = cls._carried_on(pos, today) if today else bool(pos.get("carried"))
+        return fills_basis.today_figures(pos.get("side"), pos.get("status"), _num(pos.get("realised")),
+                                         _num(pos.get("unrealised")), carried, pos.get("carry_day"))
+
+    @classmethod
+    def _open_figures(cls, day: dict, open_now: list[dict], today: str | None = None) -> None:
         """Rehearsal 9 Oct: the day block's open count and open P&L are the OPEN legs this same read lists (the header
         said "0 open, ₹0.00" while the list showed one open leg: an earlier session's OPEN record not yet marked as
         carried into today). Open figures are a "now" fact, so they follow the listed rows; an unknown leg P&L makes
-        the total unknown (None), never 0. Realised / entries stay today's session records."""
-        un = [_num(p.get("unrealised")) for p in open_now]
+        the total unknown (None), never 0. Realised / entries stay today's session records.
+        T-539: `unrealised` / `total` are TODAY's (a carried quantity marked from the previous close, Kite's day view);
+        the since-entry open figure stays in `unrealised_since_entry` / `total_since_entry`."""
+        un = [cls._today(p, today)["unrealised_today"] for p in open_now]
         unreal = None if any(u is None for u in un) else round(sum(un), 2)
+        un_entry = [_num(p.get("unrealised")) for p in open_now]
+        unreal_entry = None if any(u is None for u in un_entry) else round(sum(un_entry), 2)
         day["open_legs"] = len(open_now)
         day["unrealised"] = unreal
         day["total"] = None if day.get("realised") is None or unreal is None else round(day["realised"] + unreal, 2)
+        day["unrealised_since_entry"] = unreal_entry
+        entry_r = day.get("realised_since_entry")
+        day["total_since_entry"] = None if entry_r is None or unreal_entry is None else round(entry_r + unreal_entry, 2)
         day["open_basis"] = "the OPEN legs listed by this read (fills basis); unknown leg P&L = unknown total"
 
     def _day(self, records: list[dict], today: str) -> dict:
@@ -1523,13 +1575,22 @@ class PersonalTracker(LivePriceMixin):
         limit = next((v for v in (_num(((r.get("levels") or {}).get("risk") or {}).get("max_trades_per_day"))
                                   for r in records) if v), None)
         costs_cfg = self._costs_cfg()
-        items = []
+        items, since_entry = [], []
         for r in records:
             ch = fills_basis.leg_charges(r, costs_cfg) if r.get("status") == "CLOSED" else None
             # a leg carried into today is not an entry of today (T-405), whatever its own session recorded
+            # T-539: day figures are TODAY's (carried quantity marked from the previous close, Kite's day view)
+            tf = self._today(r, today)
+            since_entry.append(_num(r.get("realised")))
             items.append({**r, "carried": self._carried_on(r, today), "costs": ch.get("total") if ch else None,
-                          "charges": ch})
+                          "charges": ch, "realised": tf["realised_today"], "unrealised": tf["unrealised_today"],
+                          "pnl_today_reason": tf["pnl_today_reason"]})
         out = fills_basis.day_summary(items, today, int(limit) if limit else None)
+        out["realised_since_entry"] = None if any(v is None for v in since_entry) else round(sum(since_entry), 2)
+        reasons = sorted({i["pnl_today_reason"] for i in items if i.get("pnl_today_reason")})
+        out.update(pnl_day_basis="TODAY: legs opened today since entry; carried quantity from the previous session "
+                                 "close (Kite close_price), as Kite's day / M2M view",
+                   pnl_day_reason="; ".join(reasons) or None)
         out["budget"] = self._day_budget(records)
         losses = [_parse(r.get("closed_at")) for r in records if r.get("status") == "CLOSED"
                   and _num(r.get("realised")) is not None and r["realised"] < 0 and r.get("closed_at")]
@@ -1675,11 +1736,32 @@ class PersonalTracker(LivePriceMixin):
         view["risk_now"] = self._risk_now(pos, view["risk_inputs"], costs_cfg) if is_open else None
         view["time_facts"] = self._time_facts(pos, datetime.now(timezone.utc)) if is_open else None
         view.update(self._fills_view(pos))
+        view.update(self._pnl_bases(pos))
         if not is_open:
             src = fills_basis.exit_source(pos.get("fill_list"), pos.get("product"))
             view.update(exit_source=src["source"], exit_source_reason=src["reason"],
                         exit_source_basis=src.get("basis"))
         return view
+
+    @classmethod
+    def _pnl_bases(cls, pos: dict) -> dict:
+        """T-539: the leg's two P&L figures, each with its basis. `pnl_since_entry` = realised + unrealised on the
+        FIFO fills basis from the leg's entry (the existing pnl / realised / leg_pnl fields, unchanged); `pnl_today` =
+        today's P&L with a carried quantity marked from the previous session close (Kite's day / M2M view). The
+        carried quantity was bought in an earlier session, so its fill is not in today's fill list (Kite /trades is
+        today only); `carry` names its quantity, carry price and the previous close instead."""
+        r = _num(pos.get("realised"))
+        u = 0.0 if pos.get("status") == "CLOSED" else _num(pos.get("unrealised"))
+        since = None if r is None or u is None else round(r + u, 2)
+        today = cls._today(pos, None)
+        cd = pos.get("carry_day") or None
+        return {"carried": bool(pos.get("carried")),
+                "pnl_since_entry": since, "pnl_since_entry_basis": fills_basis.PNL_SINCE_ENTRY_BASIS,
+                "pnl_today": today["pnl_today"], "pnl_today_basis": today["pnl_today_basis"],
+                "pnl_today_reason": today["pnl_today_reason"], "realised_today": today["realised_today"],
+                "unrealised_today": today["unrealised_today"],
+                "carry": None if not cd else {k: cd.get(k) for k in ("quantity", "carry_price", "prev_close",
+                                                                     "prev_close_source", "closed_quantity", "day")}}
 
     @staticmethod
     def _fills_view(pos: dict) -> dict:
@@ -1897,6 +1979,11 @@ class PersonalTracker(LivePriceMixin):
                 "carried": bool(pos.get("carried")) or bool(pos.get("carried_into")),
                 "exit_source": src["source"], "exit_source_reason": src["reason"],
                 "exit_source_basis": src.get("basis"), "square_off_charge": rms,
+                # T-539: the leg's P&L on its exit day with a carried quantity marked from the previous close
+                **{k: v for k, v in fills_basis.today_figures(
+                    pos.get("side"), "CLOSED", _num(pos.get("realised")), 0.0,
+                    bool(pos.get("carried")) or bool(pos.get("carried_into")), pos.get("carry_day")).items()
+                   if k in ("pnl_today", "pnl_today_basis", "pnl_today_reason")},
                 **self._fills_view(pos)}
 
 

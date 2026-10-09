@@ -1,0 +1,127 @@
+"""T-539: today's P&L of a leg carried overnight (Kite's day / M2M view) next to the since-entry figure.
+
+Live 9 Oct 2026 (NIFTY26O1322200CE): one lot (65) bought 8 Oct at 167.55 was carried; today's fills were buy 585 /
+sell 650. The Tracker counted the since-entry result (carry at 167.55) in TODAY's realised. Kite values the carried
+quantity from the previous session's close for the day (m2m "computed based on the last close and the last traded
+price", close_price "Closing price of the instrument from the last trading day", https://kite.trade/docs/connect/v3/
+portfolio/ read 9 Oct 2026; docs/reviews/2026-10/t539-day-pnl-basis.md).
+
+    pnl_today = today's sells - (carried qty x prev close + today's buys) + open qty x LTP
+
+The old code had no pnl_today and its day `realised` was the since-entry figure, so these tests fail on it."""
+from datetime import timedelta
+
+from trade_tracker import fills_basis
+from trade_tracker.tests.test_personal_trades import (NOW, _stored, fill, kite_row, run, scenario, setup,  # noqa: F401
+                                                      sync)
+
+
+def test_carried_leg_closed_today_pnl_today_marks_the_carry_from_the_previous_close(setup):
+    """Carried long 350 (bought earlier at 100), previous close 98; today buy 350 @ 96, sell 700 @ 105.
+    Since entry (FIFO, unchanged): 73,500 - (350 x 100 + 33,600) = 4,900.
+    Today: 73,500 - (350 x 98 + 33,600) = 5,600, and the day total uses it."""
+    tracker, upstream, repo = setup
+    t = [NOW + timedelta(minutes=m) for m in (0, 5, 10, 11)]
+    scenario(upstream, [kite_row(350, 100.0, 97.0, overnight=350, close=98.0)], [])
+    run(sync(upstream, tracker, t[0], price_alerts=False))
+    buys = [fill("BUY", 350, 96.0, t[1], "b1")]
+    scenario(upstream, [kite_row(700, 98.0, 97.0, overnight=350, close=98.0)], buys)
+    run(sync(upstream, tracker, t[1], price_alerts=False))
+    flat = kite_row(0, 0.0, 105.0, overnight=350, realised=0.0, pnl=4900.0, close=98.0)
+    scenario(upstream, [flat], buys + [fill("SELL", 700, 105.0, t[2], "s1")])
+    run(sync(upstream, tracker, t[2], price_alerts=False))
+    run(sync(upstream, tracker, t[3], price_alerts=False))
+
+    sells, today_buys, carried, prev_close = 700 * 105.0, 350 * 96.0, 350, 98.0
+    expected_today = round(sells - (carried * prev_close + today_buys), 2)
+    assert expected_today == 5600.0
+
+    body = tracker.positions(t[3], "all")
+    # the day total uses today's figure (old code: 4,900, the since-entry result)
+    assert body["day"]["realised"] == expected_today and body["day"]["total"] == expected_today
+    [leg] = body["items"]
+    assert leg["status"] == "CLOSED" and leg["carried"] is True
+    # the leg's own entry average over carry + today's buy: (350 x 100 + 350 x 96) / 700 = 98
+    # since entry: unchanged FIFO basis, existing field names keep their meaning
+    assert leg["realised"] == leg["pnl"] == leg["leg_pnl"] == leg["pnl_since_entry"] == 4900.0
+    assert leg["entry_price"] == 98.0 and leg["pnl_since_entry_basis"] == fills_basis.PNL_SINCE_ENTRY_BASIS
+    # today: the carried quantity from the previous close
+    assert leg["pnl_today"] == expected_today and leg["pnl_today_basis"] == fills_basis.PNL_TODAY_CARRY_BASIS
+    assert leg["pnl_today_reason"] is None
+    assert leg["carry"]["prev_close"] == 98.0 and leg["carry"]["carry_price"] == 100.0
+    assert leg["carry"]["quantity"] == 350 and leg["carry"]["prev_close_source"] == "KITE_POSITIONS_CLOSE_PRICE"
+    # the carried lot's buy is not a fill of today (Kite /trades is today only): not in the fill list, named in carry
+    assert [(f["side"], f["qty"]) for f in leg["fills"]] == [("BUY", 350), ("SELL", 700)]
+
+    day = body["day"]
+    assert day["realised"] == expected_today and day["total"] == expected_today
+    assert day["closed_gross"] == expected_today
+    assert day["realised_since_entry"] == 4900.0 and day["total_since_entry"] == 4900.0
+    assert day["pnl_day_reason"] is None
+
+    closed = tracker.closed_trades(NOW.date(), NOW.date())["items"]
+    assert closed[0]["gross_pnl"] == 4900.0 and closed[0]["pnl_today"] == expected_today
+
+
+def test_open_carried_leg_splits_today_into_realised_and_open_parts(setup):
+    """Carried long 350 at 100, previous close 98; today buy 350 @ 96, sell 350 @ 105 (FIFO closes the carried lot),
+    LTP 95. Since entry: realised (105 - 100) x 350 = 1,750, open (95 - 96) x 350 = -350.
+    Today: realised (105 - 98) x 350 = 2,450, open -350; total 2,100 = 36,750 - (34,300 + 33,600) + 350 x 95."""
+    tracker, upstream, repo = setup
+    t = [NOW + timedelta(minutes=m) for m in (0, 5, 10)]
+    fills = [fill("BUY", 350, 96.0, t[1], "b1"), fill("SELL", 350, 105.0, t[1] + timedelta(minutes=1), "s1")]
+    scenario(upstream, [kite_row(350, 96.0, 95.0, overnight=350, close=98.0)], [])
+    run(sync(upstream, tracker, t[0], price_alerts=False))
+    # Kite's net average over carry + today's buy: (350 x 100 + 350 x 96) / 700 = 98
+    scenario(upstream, [kite_row(350, 98.0, 95.0, overnight=350, close=98.0)], fills)
+    run(sync(upstream, tracker, t[2], price_alerts=False))
+    [leg] = tracker.positions(t[2], "all")["items"]
+    assert leg["status"] == "OPEN" and leg["realised"] == 1750.0 and leg["unrealised"] == -350.0
+    assert leg["pnl_since_entry"] == 1400.0
+    assert leg["realised_today"] == 2450.0 and leg["unrealised_today"] == -350.0 and leg["pnl_today"] == 2100.0
+    assert leg["pnl_today"] == round(350 * 105.0 - (350 * 98.0 + 350 * 96.0) + 350 * 95.0, 2)
+    day = tracker.positions(t[2], "all")["day"]
+    assert day["realised"] == 2450.0 and day["unrealised"] == -350.0 and day["total"] == 2100.0
+    assert day["realised_since_entry"] == 1750.0 and day["total_since_entry"] == 1400.0
+
+
+def test_unknown_previous_close_makes_today_null_with_a_reason_never_a_guess(setup):
+    tracker, upstream, repo = setup
+    t = [NOW + timedelta(minutes=m) for m in (0, 5, 6)]
+    scenario(upstream, [kite_row(350, 100.0, 95.0, overnight=350)], [])          # no close_price from Kite
+    run(sync(upstream, tracker, t[0], price_alerts=False))
+    flat = kite_row(0, 0.0, 90.0, overnight=350, realised=0.0, pnl=-3500.0)
+    scenario(upstream, [flat], [fill("SELL", 350, 90.0, t[1], "s")])
+    run(sync(upstream, tracker, t[1], price_alerts=False))
+    body = tracker.positions(t[2], "all")
+    [leg] = body["items"]
+    assert leg["pnl_since_entry"] == -3500.0                                      # since entry still known
+    assert leg["pnl_today"] is None and "close_price missing" in leg["pnl_today_reason"]
+    assert body["day"]["realised"] is None and body["day"]["total"] is None
+    assert body["day"]["realised_since_entry"] == -3500.0 and "close_price" in body["day"]["pnl_day_reason"]
+
+
+def test_leg_opened_today_has_today_equal_to_since_entry(setup):
+    tracker, upstream, repo = setup
+    t = [NOW + timedelta(minutes=m) for m in (0, 5, 6)]
+    scenario(upstream, [kite_row(0, 0.0, 55.0, pnl=1750.0, close=48.0)],
+             [fill("BUY", 350, 50.0, t[0], "a"), fill("SELL", 350, 55.0, t[1], "b")])
+    run(sync(upstream, tracker, t[1], price_alerts=False))
+    [leg] = tracker.positions(t[2], "all")["items"]
+    assert leg["pnl_today"] == leg["pnl_since_entry"] == 1750.0                   # the close never applies
+    assert leg["pnl_today_basis"] == fills_basis.PNL_TODAY_OPENED_BASIS and leg["carry"] is None
+    assert tracker.positions(t[2], "all")["day"]["realised"] == 1750.0
+
+
+def test_today_figures_on_the_9_oct_shape():
+    """NIFTY26O1322200CE, 9 Oct: 65 carried at 167.55 (8 Oct fill), today buys 585 for 146,045.25 and sells 650 for
+    183,371.50; since entry 26,435.50. With an ILLUSTRATIVE previous close of 180 (the real 8 Oct close comes from Kite
+    at run time): today = 183,371.50 - (65 x 180 + 146,045.25) = 25,626.25."""
+    since = round(183371.5 - (65 * 167.55 + 146045.25), 2)
+    assert since == 26435.5
+    out = fills_basis.today_figures("BUY", "CLOSED", since, 0.0, True,
+                                    {"quantity": 65, "carry_price": 167.55, "prev_close": 180.0, "closed_quantity": 65})
+    assert out["pnl_today"] == round(183371.5 - (65 * 180.0 + 146045.25), 2) == 25626.25
+    short = fills_basis.today_figures("SELL", "CLOSED", 1000.0, 0.0, True,
+                                      {"quantity": 50, "carry_price": 20.0, "prev_close": 18.0, "closed_quantity": 50})
+    assert short["pnl_today"] == 900.0          # short carried at 20, marked 18 today: today's gain is 100 smaller

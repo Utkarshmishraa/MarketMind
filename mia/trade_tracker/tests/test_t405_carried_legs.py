@@ -39,7 +39,7 @@ def test_carried_leg_is_one_record_never_closed_and_reopened(setup, reentered, f
     opened_before = _events(upstream, "PERSONAL_OPENED")
 
     t = [NOW + timedelta(minutes=m) for m in (0, 5, 6, 7)]
-    scenario(upstream, [kite_row(350, 100.0, 95.0, overnight=350)], [])          # D: carried, no fills yet
+    scenario(upstream, [kite_row(350, 100.0, 95.0, overnight=350, close=100.0)], [])          # D: carried, no fills yet
     run(sync(upstream, tracker, t[0], price_alerts=False))
     assert _events(upstream, "PERSONAL_CLOSED") == 0                             # T-405: no false close
     assert _events(upstream, "PERSONAL_OPENED") == opened_before                 # ... and no reopen
@@ -51,7 +51,7 @@ def test_carried_leg_is_one_record_never_closed_and_reopened(setup, reentered, f
     assert view["day"]["open_legs"] == 1 and view["day"]["entries_today"] == 0  # carried, not an entry of today
     assert len(view["items"]) == 1
 
-    flat = kite_row(0, 0.0, 90.0, overnight=350, realised=0.0, pnl=-3500.0)
+    flat = kite_row(0, 0.0, 90.0, overnight=350, realised=0.0, pnl=-3500.0, close=100.0)
     scenario(upstream, [flat], [] if fill_late else [fill("SELL", 350, 90.0, t[1], "s")])
     run(sync(upstream, tracker, t[1], price_alerts=False))
     if fill_late:
@@ -95,11 +95,11 @@ def test_deploy_over_the_legacy_morning_state_counts_the_carried_leg_once(setup)
     _yesterday(upstream, tracker, reentered=True)
     t = [NOW + timedelta(minutes=m) for m in (0, 1, 5, 6)]
     legacy = _old_code_false_close(repo, t[0])
-    scenario(upstream, [kite_row(350, 100.0, 95.0, overnight=350)], [])
+    scenario(upstream, [kite_row(350, 100.0, 95.0, overnight=350, close=100.0)], [])
     run(sync(upstream, tracker, t[1], price_alerts=False))      # no OPEN stored: a carried record of D is opened
     day = tracker.positions(t[1], "all")["day"]
     assert day["open_legs"] == 1 and day["trades"] == 0 and "used" not in day["budget"]["unavailable"]
-    flat = kite_row(0, 0.0, 90.0, overnight=350, realised=0.0, pnl=-3500.0)
+    flat = kite_row(0, 0.0, 90.0, overnight=350, realised=0.0, pnl=-3500.0, close=100.0)
     scenario(upstream, [flat], [fill("SELL", 350, 90.0, t[2], "s")])
     run(sync(upstream, tracker, t[2], price_alerts=False))
     run(sync(upstream, tracker, t[3], price_alerts=False))

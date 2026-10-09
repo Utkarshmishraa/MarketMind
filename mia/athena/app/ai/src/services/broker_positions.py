@@ -271,7 +271,12 @@ def normalise_position(row: dict, instrument: dict | None) -> dict:
            "average_price": _known(row.get("average_price")), "buy_price": _known(row.get("buy_price")),
            "sell_price": _known(row.get("sell_price")), "last_price": _known(row.get("last_price")),
            "pnl": _known(row.get("pnl")), "unrealised": _known(row.get("unrealised")),
-           "realised": _known(row.get("realised")), "multiplier": _known(row.get("multiplier"))}
+           "realised": _known(row.get("realised")), "multiplier": _known(row.get("multiplier")),
+           # T-539: "Closing price of the instrument from the last trading day" (kite.trade/docs/connect/v3/portfolio,
+           # read 9 Oct 2026): the Tracker marks a carried quantity from it for today's P&L (Kite's m2m basis)
+           "close_price": _known(row.get("close_price"))}
+    if out["close_price"] == 0:   # 0 is Kite's "unknown", never a real close
+        out["close_price"] = None
     if out["average_price"] == 0 and quantity:  # Kite sends 0 when the basis is unknown; never a real price
         out["average_price"] = None
     if out["last_price"] == 0:
