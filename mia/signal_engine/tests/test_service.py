@@ -13,7 +13,7 @@ pytest.importorskip("numba")
 
 from signal_engine import capabilities, config as C, service
 from signal_engine.tests.fake_ticker import FakeTicker, kite_tick
-from signal_engine.types import Bar, Condition, Signal
+from signal_engine.types import Bar, Condition, Signal, Tick
 
 IST = timezone(timedelta(hours=5, minutes=30))
 CAL = {"year": 2026, "sources": ["x"], "holidays": ["2026-10-02"], "special_sessions_pending_times": []}
@@ -183,6 +183,34 @@ def test_no_emission_while_gap_open_or_stale_or_disk_low(tmp_path):
         return results
 
     assert asyncio.run(run()) == {"fresh": True, "stale": False, "disk": False, "skew": False}
+
+
+def test_preopen_tick_does_not_latch_previous_close_but_open_tick_does(tmp_path, caplog):
+    clock = [at(10, 0, 5)]
+    eng, _, _ = make_engine(tmp_path, clock)
+    asyncio.run(eng.start())
+    rt = eng.runtimes["AAA"]
+    rt.pdc = 99.5
+    rt.pdc_from_tick = False
+    rt.scan.levels["close"] = 99.5
+    eng.warmup["state"] = "done"
+    rt.warm = True
+
+    def tick(ts, prev_close):
+        return Tick(token=11, symbol="AAA", ts_exchange=ts.astimezone(timezone.utc),
+                    ts_recv=ts.astimezone(timezone.utc), ltp=100.0, volume_cum=None, ltq=None,
+                    prev_close=prev_close)
+
+    with caplog.at_level("WARNING", logger="signal_engine.service"):
+        eng.on_tick(tick(at(8, 46), 95.0))
+        assert rt.pdc == 99.5
+        assert rt.pdc_from_tick is False
+
+        eng.on_tick(tick(at(9, 15), 99.0))
+        assert rt.pdc == 99.0
+        assert rt.pdc_from_tick is True
+        assert any("pdc_mismatch" in record.message for record in caplog.records)
+    asyncio.run(eng.shutdown())
 
 
 def test_trading_day_calendar_fails_closed():

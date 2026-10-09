@@ -643,12 +643,19 @@ class Engine:
         rt = self.runtimes.get(t.symbol)
         if rt is None or not rt.warm:
             return
-        if not rt.pdc_from_tick and t.prev_close and t.prev_close > 0:
-            # design 3.5: the tick's previous close wins; a deviation from the stored close above the warn limit is logged
+        tick_time = t.ts_exchange or t.ts_recv
+        tick_before_open = tick_time.astimezone(IST).time() < datetime.strptime("09:15", "%H:%M").time()
+        if not tick_before_open and not rt.pdc_from_tick and t.prev_close and t.prev_close > 0:
+            # The pre-open Kite snapshot can carry a stale close; only latch a tick close from the continuous session.
             rt.pdc_from_tick = True
             stored = rt.scan.levels.get("close") if rt.scan is not None else None
             rt.pdc, _mismatch = self._mods["bars"].check_pdc(t.prev_close, stored, self.cfg.rules.pdc.mismatch_warn_pct)
-        elif rt.pdc is None and t.prev_close:
+            if _mismatch is not None:
+                log.warning("pdc_mismatch", extra={"athena_event": "pdc_mismatch", "athena_fields": {
+                    "symbol": t.symbol, "tick_pdc": t.prev_close, "stored_close": stored,
+                    "mismatch_pct": _mismatch,
+                }})
+        elif not tick_before_open and rt.pdc is None and t.prev_close:
             rt.pdc = t.prev_close
         if rt.scan is not None:
             rt.scan.pdc = rt.pdc
