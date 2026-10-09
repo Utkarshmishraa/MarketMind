@@ -12,6 +12,15 @@ export function aiadBaseFor(hostHeader = '', explicit = process.env.NEXT_PUBLIC_
   return `http://${host}:3100`;
 }
 
+// T-465 (T-404 MF5): AIAD listens on 127.0.0.1 only, so from a phone or another PC `<lan-host>:3100` never answers.
+// True when the visitor reached MIA on this PC's loopback, or an explicit NEXT_PUBLIC_AIAD_URL says where AIAD is.
+export function aiadReachableFrom(hostHeader = '', explicit = process.env.NEXT_PUBLIC_AIAD_URL || '') {
+  if (explicit) return true;
+  const host = String(hostHeader || '').trim().replace(/:\d+$/, '').replace(/^\[|\]$/g, '').toLowerCase();
+  return ['localhost', '127.0.0.1', '::1'].includes(host);
+}
+export const AIAD_PC_ONLY = 'AIAD (the AI assistant and evidence search) runs on the desk PC only. Open it there.';
+
 export function aiadKnowledgeUrl(symbol = '', base = AIAD_URL) {
   const clean = /^[A-Za-z0-9 .&_-]{1,40}$/.test(symbol || '') ? symbol.trim().toUpperCase() : '';
   return `${base}/?tab=knowledge${clean ? `&symbol=${encodeURIComponent(clean)}` : ''}`;
