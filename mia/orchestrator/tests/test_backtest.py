@@ -155,6 +155,25 @@ def test_expiry_calendar_moves_to_tuesday_in_september_2025():
     assert date(2026, 10, 20) not in weekly
 
 
+def test_t601_same_month_weeklies_have_distinct_names_and_expiry_pricing():
+    model = CONFIG["engine"]["modelled"]
+    session = date(2026, 10, 5)
+    weeklies = [expiry for expiry in engine.modelled_expiries("NIFTY", session, model)
+                if expiry.year == 2026 and expiry.month == 10][:2]
+    assert weeklies == [date(2026, 10, 6), date(2026, 10, 13)]
+
+    contracts = engine.modelled_contracts("NIFTY", session, 25000, 50, 25, model)
+    pair = [contract for contract in contracts if contract.expiry in weeklies and contract.strike == 25000
+            and contract.option_type == "CE"]
+    assert len(pair) == 2
+    assert len({contract.tradingsymbol for contract in pair}) == 2
+
+    bar = Bar(ist(2026, 10, 5, 10, 0), 25000, 25010, 24990, 25000, 1)
+    premiums = {contract.expiry: engine.premium_bars([bar], contract, 0.3, 0.065, 5)[0].close
+                for contract in pair}
+    assert premiums[weeklies[0]] < premiums[weeklies[1]]
+
+
 def test_premium_bars_follow_the_underlying_extremes():
     bar = Bar(ist(2026, 10, 1, 10, 0), 100, 103, 98, 101, 5)
     ce = Contract("X~MODEL", 1, "X", date(2026, 10, 27), 102, "CE", 50)

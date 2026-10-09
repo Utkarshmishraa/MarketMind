@@ -49,7 +49,6 @@ def run_arm(job: tuple) -> list[dict]:
     from replay_lab.backtest import data_root, load_config
     from replay_lab.backtest import engine as bt
     from replay_lab.backtest.data import Cache, nse_symbol
-    _unique_modelled_names(bt)
     config = load_config()
     cache = Cache(Path(data_root(config)), config)
     ctx = bt.Context(config, cache, _arm_params(floor))
@@ -82,27 +81,6 @@ def run_arm(job: tuple) -> list[dict]:
         t["underlying"] = _underlying_label(t, minute, step, sessions, atr, prior, staged, ctx, bt)
         out.append(t)
     return out
-
-
-def _unique_modelled_names(bt) -> None:
-    """Found by T-597: ``engine.modelled_contracts`` names a contract ``{root}{expiry:%y%b}{strike}{side}~MODEL``, so
-    every weekly of one month shares a name. The engine then finds the contract by name (first match = the NEAREST
-    expiry) and memoises premiums by name, so a floor that picks a later weekly of the same month is labelled on the
-    nearer one. This study (only) adds the expiry day to the name, in this worker process; the engine fix is a
-    separate ticket."""
-    if getattr(bt.modelled_contracts, "_t597", False):
-        return
-    original = bt.modelled_contracts
-
-    def named(*args, **kwargs):
-        from dataclasses import replace
-        out = []
-        for c in original(*args, **kwargs):
-            root, _, rest = c.tradingsymbol.partition("~")
-            out.append(replace(c, tradingsymbol=f"{root}-{c.expiry:%d}~{rest}"))
-        return out
-    named._t597 = True
-    bt.modelled_contracts = named
 
 
 def _sessions(day: date, expiry: date) -> int:

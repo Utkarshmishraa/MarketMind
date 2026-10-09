@@ -170,7 +170,9 @@ def modelled_contracts(underlying: str, session: date, spot: float, step: float,
             if strike <= 0:
                 continue
             for side in ("CE", "PE"):
-                name = f"{underlying}{expiry:%y%b}{strike:g}{side}".upper()
+                # Include the expiry day: month-only symbols collapse weekly
+                # contracts together, sending later-week pricing to the front week.
+                name = f"{underlying}{expiry:%y%b%d}{strike:g}{side}".upper()
                 out.append(Contract(f"{name}~MODEL", -abs(hash((name, session))) % (10 ** 9) or 1, underlying,
                                     expiry, strike, side, lot))
     return out
