@@ -2,7 +2,7 @@
 
 Contract facts come from the Kite NFO instrument list (R-068), never from NIFTY's: a BANKNIFTY idea carries the
 BANKNIFTY contract's own lot size and expiry. The index rules apply as for NIFTY: ban-list exemption (D-35) and
-``staged.index_min_days_to_expiry`` (not the stock minimum). Expiry schedule (monthly only, last Tuesday) verified in
+``staged.index_min_sessions_to_expiry`` (not the stock minimum). Expiry schedule (monthly only, last Tuesday) verified in
 docs/reviews/2026-10/postsession-2026-10-09/T-591-banknifty.md.
 """
 from __future__ import annotations
@@ -56,7 +56,7 @@ def _contract_rows(root: str, slot: int, expiries: list[tuple[date, int]]) -> li
 
 def _service_with_banknifty(tmp_path, monkeypatch, *, breakout: bool = True, ban_loaded: bool | None = None):
     service, kite, names = build_service(tmp_path, symbols=3, watch=1, scale=100.0, monkeypatch=monkeypatch)
-    # SESSION is 6 Oct 2026. BANKNIFTY: a 7 Oct series (1 day: below the index minimum of 2), a 9 Oct series (3 days:
+    # SESSION is 6 Oct 2026. BANKNIFTY: a 7 Oct series (1 session, below the index floor 3), a 9 Oct series (3 sessions:
     # allowed for an index, refused by the stock minimum of 6) and the 27 Oct monthly; lot 30 from the catalogue.
     # NIFTY: a 13 Oct weekly with lot 65, so a BANKNIFTY idea that borrowed NIFTY's facts would show 65 / 13 Oct.
     service.watch_market.rows += _contract_rows("BANKNIFTY", FAKE_INDEX, [(date(2026, 10, 7), 30), (date(2026, 10, 9), 30),
@@ -96,7 +96,7 @@ def test_banknifty_idea_uses_its_own_lot_size_and_the_index_expiry_minimum(tmp_p
     for idea in bank:
         contract = idea["contract"]
         assert contract["underlying"] == "BANKNIFTY" and contract["lot_size"] == 30
-        # index minimum (2 days), not the stock minimum (6): the 9 Oct series, never the 1-day 7 Oct one
+        # index minimum (3 sessions), not the stock minimum (6 days): the 9 Oct series, never the 7 Oct one
         assert contract["expiry"] == "2026-10-09", contract
         assert contract["strike"] % 100 == 0                                 # the index strike rule
 

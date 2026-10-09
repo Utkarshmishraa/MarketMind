@@ -160,9 +160,8 @@ def index_levels(symbol: str, prev: DailyContext, opening: list[Bar], params: di
         if pick:
             watch[side] = contract_payload(pick)
             continue
-        minimum = params["index_min_days_to_expiry"]
-        eligible = [c for c in contracts if c.option_type == side and (c.expiry - session).days >= minimum]
-        reasons[side] = (f"no {side} contract with at least {minimum} days to expiry in the catalogue"
+        eligible, minimum = expiry_eligible(contracts, side, session, params, True)
+        reasons[side] = (f"no {side} contract with at least {minimum} trading sessions to expiry in the catalogue"
                          if not eligible else
                          f"no 100-point {side} strike {'at or below' if side == 'CE' else 'at or above'} "
                          f"{level:,.0f} on the {min(c.expiry for c in eligible):%d %b} expiry")
@@ -173,10 +172,36 @@ def index_levels(symbol: str, prev: DailyContext, opening: list[Bar], params: di
     return plan
 
 
+def index_min_sessions(params: dict) -> int:
+    """T-597 (decision D-22, user 9 Oct 2026): the index-option expiry floor in NSE TRADING SESSIONS, from
+    ``staged.index_min_sessions_to_expiry`` (config/ideas.yaml, default 3). A run overrides it by passing its own
+    params dict (replay / backtest: ``replay_lab.tools.dte_floor_study --floors 2 3 5``). Applies to every index
+    target (NIFTY weekly, BANKNIFTY monthly)."""
+    return int(params["index_min_sessions_to_expiry"])
+
+
+def expiry_eligible(contracts: list[Contract], side: str, session: date, params: dict,
+                    index: bool) -> tuple[list[Contract], int]:
+    """Contracts of ``side`` far enough from expiry, and the minimum applied.
+
+    Index (T-597, D-22): at least ``index_min_sessions(params)`` trading sessions to expiry, counted by
+    ``market_schedule.trading_sessions_to_expiry`` (entry day not counted, expiry day counted, weekends and NSE
+    holidays excluded): with 3, a Friday entry on a Tuesday weekly (Mon + Tue = 2) moves to the next weekly.
+    Stock options: unchanged for now, ``min_days_to_expiry`` CALENDAR days (the E-4 rule is T-598)."""
+    if not index:
+        minimum = params["min_days_to_expiry"]
+        return [c for c in contracts if c.option_type == side and (c.expiry - session).days >= minimum], minimum
+    minimum = index_min_sessions(params)
+    holidays = market_schedule.load().holidays
+    left: dict[date, int] = {}
+    for expiry in {c.expiry for c in contracts if c.option_type == side and c.expiry >= session}:
+        left[expiry] = market_schedule.trading_sessions_to_expiry(session, expiry, holidays=holidays)
+    return [c for c in contracts if c.option_type == side and left.get(c.expiry, -1) >= minimum], minimum
+
+
 def choose_staged_contract(contracts: list[Contract], spot: float, side: str, session: date, atr: float,
                            params: dict, index: bool) -> Contract | None:
-    minimum = params["index_min_days_to_expiry"] if index else params["min_days_to_expiry"]
-    eligible = [c for c in contracts if c.option_type == side and (c.expiry - session).days >= minimum]
+    eligible, _ = expiry_eligible(contracts, side, session, params, index)
     if not eligible:
         return None
     expiry = min(c.expiry for c in eligible)

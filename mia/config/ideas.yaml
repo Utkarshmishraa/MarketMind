@@ -82,8 +82,14 @@ staged:
   tick: 0.05
   strike_rule: first_otm        # indices: nearest 100-strike in the money side (e.g. 22700 CE at 22,757)
   strike_atr: 0.6
-  min_days_to_expiry: 6
-  index_min_days_to_expiry: 2
+  min_days_to_expiry: 6         # stock options: CALENDAR days (unchanged; the E-4 rule is T-598)
+  # T-597 (decision D-22, user 9 Oct 2026): index options need at least this many NSE TRADING SESSIONS to expiry
+  # (entry day not counted, expiry day counted, weekends + config/market_calendar.json holidays excluded;
+  # market_schedule.trading_sessions_to_expiry). 3 = horizon_sessions + 1 (expert panel
+  # docs/reviews/2026-10/postsession-2026-10-09/expert-D19-D22.md): a Friday entry on a Tuesday weekly takes the
+  # next weekly. Replaces index_min_days_to_expiry: 2 (calendar days, which rolled only on Mon/Tue). Status: to
+  # calibrate (paired replay T-597-dte-floor.md).
+  index_min_sessions_to_expiry: 3
   # T-591 (user 9 Oct 2026): index underlyings the staged rule scans (option roots; spot token from instruments.yaml
   # INDEX rows; lot size / strikes / expiries from the Kite NFO list). BANKNIFTY has monthly expiries only (SEBI
   # circular SEBI/HO/MRD/TPD-1/P/CIR/2024/132, NSE/FAOP/64506; last Tuesday, NSE/FAOP/68747), so the same

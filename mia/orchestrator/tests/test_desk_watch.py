@@ -104,7 +104,7 @@ def nifty_chain(expiries=(date(2026, 10, 13), date(2026, 10, 20), date(2026, 10,
     return out
 
 
-STAGED = {"index_min_days_to_expiry": 2, "min_days_to_expiry": 6, "strike_rule": "first_otm", "strike_atr": 0.6}
+STAGED = {"index_min_sessions_to_expiry": 2, "min_days_to_expiry": 6, "strike_rule": "first_otm", "strike_atr": 0.6}
 
 
 def test_rule_contract_uses_the_staged_chooser_and_holds_through_a_strike_wiggle():

@@ -203,13 +203,13 @@ def build_router(repo, idea_store, settings, ideas_service=None, market_context_
         chosen = dw.contract_with_hysteresis(readings, since, pick, cfg["contract_confirm_bars"])
         if chosen is None:
             return {**base, "reason": f"the staged chooser named no {opt} contract (no 100-point strike / expiry with "
-                                      f">= {staged.get('index_min_days_to_expiry')} days)"}
+                                      f">= {staged.get('index_min_sessions_to_expiry')} trading sessions)"}
         payload = contract_payload(chosen)
         kind = dw.expiry_kind(chosen.expiry, (c.expiry for c in contracts))
         listed = contract_check(payload, rows, today)
         q = await quote(payload)
         truth = dw.truth_checks(contract=payload, listed=listed, today=today,
-                                min_days=int(staged.get("index_min_days_to_expiry", 2)), quote=q,
+                                min_days=int(staged["index_min_sessions_to_expiry"]), quote=q,  # T-597 (sessions <= days)
                                 quote_stale_seconds=quote_stale, spot_age_seconds=spot_age,
                                 spot_limit_seconds=fresh_s, now=now)
         out = {**base, "available": True, "contract": payload, "expiry_kind": kind,
@@ -220,7 +220,7 @@ def build_router(repo, idea_store, settings, ideas_service=None, market_context_
                            "verified": truth["verified"]},
                "spot": {"value": spot_val, "age_seconds": spot_age, "source": spot_src},
                "rule": f"staged.strike_rule {staged.get('strike_rule')} (index: nearest 100-strike on the in-the-money "
-                       f"side), index_min_days_to_expiry {staged.get('index_min_days_to_expiry')}"}
+                       f"side), index_min_sessions_to_expiry {staged.get('index_min_sessions_to_expiry')} trading sessions"}
         stop = None
         if truth["verified"] and atr:
             try:

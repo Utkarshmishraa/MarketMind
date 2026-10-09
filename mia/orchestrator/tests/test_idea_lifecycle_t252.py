@@ -314,6 +314,6 @@ def test_index_plan_names_contracts_or_says_why():
     assert plan["contracts"]["CE"]["strike"] == 22700.0 and "PE" not in plan["contracts"]
     assert "no PE contract" in plan["contract_reasons"]["PE"] and "CE" not in plan["contract_reasons"]
     near = [Contract(f"N{k}PE", k, "NIFTY", DAY + timedelta(days=1), float(k), "PE", 75) for k in (22500, 22700)]
-    assert "days to expiry" in index_levels("NIFTY", prev, opening, params, near, DAY)["contract_reasons"]["PE"]
+    assert "trading sessions to expiry" in index_levels("NIFTY", prev, opening, params, near, DAY)["contract_reasons"]["PE"]
 
 

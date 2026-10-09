@@ -558,7 +558,7 @@ settings:
     strike_rule: first_otm
     strike_atr: 0.6
     min_days_to_expiry: 6
-    index_min_days_to_expiry: 2
+    index_min_sessions_to_expiry: 3
     index_targets:
     - NIFTY
     - BANKNIFTY
@@ -576,7 +576,7 @@ settings:
     - 0.48
     - 0.9
   label: Staged option alert levels
-  meaning: 'How staged option ideas are timed and levelled: watch hold, pullback, ATR targets and stop, minimum risk, expiry window, and which indices the rule scans (index_targets: NIFTY, BANKNIFTY since T-591, 9 Oct 2026).'
+  meaning: 'How staged option ideas are timed and levelled: watch hold, pullback, ATR targets and stop, minimum risk, expiry window, and which indices the rule scans (index_targets: NIFTY, BANKNIFTY since T-591, 9 Oct 2026). Expiry window: stock options min_days_to_expiry in calendar days; index options index_min_sessions_to_expiry in NSE trading sessions (entry day not counted, expiry day counted; T-597, decision D-22, 9 Oct 2026).'
   unit: block
   range: see keys
   risk_class: TRADING_RULE

@@ -13,7 +13,7 @@ What this is and is not
   needs the bars only. A reading whose data-integrity status is not PASS breaks a confirmation run (fail closed: an
   unverified bar never confirms a flip). Constants in config/alerts.yaml ``desk_watch`` (UNCALIBRATED).
 * The rule's contract: ``orchestrator.ideas.staged.choose_staged_contract`` (the staged engine's own chooser: index =
-  nearest 100-strike on the in-the-money side, ``index_min_days_to_expiry``) on the Kite instrument list the
+  nearest 100-strike on the in-the-money side, ``index_min_sessions_to_expiry``) on the Kite instrument list the
   Orchestrator already holds (WatchMarket.snapshot, no Kite call), with the same hysteresis: the strike changes only
   when the bias changes or the chooser names another strike on ``rule_contract.confirm_bars`` consecutive buckets.
   Levels / risk: ``staged_levels`` (the engine's own pricing). Rule-based (UNPROVEN), not advice.

@@ -8,7 +8,7 @@ reads them from the Kite NFO instrument list (R-068) through ``IdeasService.cata
 NIFTY keeps its historical names (spot "NIFTY 50", daily bars stored as "NIFTY_50"), so nothing already stored moves.
 Any other index uses its option root everywhere (spot symbol, daily-bar key, idea symbol): ``staged.simulate_staged``
 then names the idea after the root, ``staged.is_index_symbol`` treats it as an index (no volume, index strike rule,
-``index_min_days_to_expiry``) and the backtest-gate / card-risk daily lookups find its bars under the idea's symbol.
+``index_min_sessions_to_expiry``) and the backtest-gate / card-risk daily lookups find its bars under the idea's symbol.
 
 A configured root without a NSE INDEX row or token is left out (fail closed, logged by the caller); a missing
 ``index_targets`` key keeps the old behaviour exactly (NIFTY only).

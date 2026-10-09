@@ -462,6 +462,32 @@ def option_expiry_at(expiry: date, schedule: Schedule | None = None) -> datetime
     return datetime.combine(expiry, t, IST)
 
 
+def trading_sessions_to_expiry(day: date, expiry: date, schedule: Schedule | None = None,
+                               holidays: dict | None = None) -> int:
+    """T-597 (decision D-22): NSE trading sessions from ``day`` to ``expiry``.
+
+    Convention (expert panel, docs/reviews/2026-10/postsession-2026-10-09/expert-D19-D22.md §0): the entry day is
+    NOT counted and the expiry day IS counted, i.e. the number of trading days d with ``day < d <= expiry``. For a
+    Tuesday weekly: Wed = 4, Thu = 3, Fri = 2, Mon = 1, Tue (expiry day) = 0. An expiry on or before ``day`` is 0.
+    Same convention as ``orchestrator.option_guide.trading_days_between`` and the stock E-n notation (E-4 = 4 sessions
+    before expiry day = 4 here), so T-598's ">= 5 sessions" rule can use this helper too.
+
+    A trading day is a weekday not in the exchange holiday list (``holidays``: year -> ISO dates, default
+    config/market_calendar.json through ``load()``). A day in a year WITHOUT a verified holiday list is only judged
+    by its weekday: the same documented approximation as ``replay_lab.backtest.engine.previous_trading_day``. The
+    live service never reaches that case on a new alert, because an unverified day stops new alerts (``status``)."""
+    if expiry <= day:
+        return 0
+    if holidays is None:
+        holidays = (schedule or load()).holidays
+    count, cursor = 0, day
+    while cursor < expiry:
+        cursor += timedelta(days=1)
+        if cursor.weekday() < 5 and cursor.isoformat() not in (holidays.get(cursor.year) or ()):
+            count += 1
+    return count
+
+
 def _read_calendar(path: Path) -> tuple[dict, frozenset, tuple[str, ...], list[str]]:
     errors: list[str] = []
     try:
