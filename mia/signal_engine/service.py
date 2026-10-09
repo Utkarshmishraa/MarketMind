@@ -122,6 +122,8 @@ class _Series:
 class Engine:
     """All engine state. ``port`` / ``fetch`` / ``now`` / ``history_dir`` are injectable so tests need no Kite."""
 
+    bar_hook = None    # T-643: user_rules.attach sets it only when user_rules.enabled; None = feature off, no effect
+
     def __init__(self, cfg: Config, *, mia_root: Path | None = None, port=None, credentials: Callable | None = None,
                  now: Callable[[], datetime] | None = None, fetch=None, gateway=None, history_dir: Path | None = None,
                  calendar: dict | None = None, insight_cache: Path | None = None, auto_backfill: bool = True,
@@ -703,6 +705,8 @@ class Engine:
             rt.ind60.push(b)
         for b in closed.get("5m", []):
             self._on_5m(rt, b)
+        if self.bar_hook is not None:      # T-643 user rules (SHADOW rows only); skipped while the feature is off
+            self.bar_hook(self, rt, closed)
 
     def _volume_known(self, rt: SymbolRuntime, bar5: Bar) -> bool:
         if rt.kind == "INDEX" and not rt.has_fut:
@@ -1066,7 +1070,10 @@ async def serve(cfg: "Config | None", config_error: str | None = None) -> None:
         engine.run_background()
     host = cfg.service.host if cfg else "127.0.0.1"
     port = cfg.service.port if cfg else 8005
-    server = uvicorn.Server(uvicorn.Config(create_app(engine, config_error), host=host, port=port, log_level="warning",
+    app = create_app(engine, config_error)
+    from .user_rules import attach as attach_user_rules
+    attach_user_rules(engine, app)     # T-643: off by default (config/user_rules.yaml); off = endpoint only
+    server = uvicorn.Server(uvicorn.Config(app, host=host, port=port, log_level="warning",
                                            access_log=False, timeout_graceful_shutdown=3))
     loop = asyncio.get_running_loop()
     for sig in (os_signal.SIGTERM, os_signal.SIGINT):
