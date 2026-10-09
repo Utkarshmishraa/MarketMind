@@ -7,6 +7,7 @@ user's open legs from the Trade Tracker. Every unknown is UNAVAILABLE with a rea
 """
 from __future__ import annotations
 
+import asyncio
 import logging
 import os
 from datetime import date, datetime
@@ -80,7 +81,8 @@ async def card_facts(service, *, subject: dict, idea: dict | None, budget: dict,
     out: dict[str, Any] = {}
     try:
         ind = await indicators(underlying)
-        atr_daily, closes = daily_series(service, underlying)
+        # T-564: the stored daily-bar read (SQLite) runs in a worker thread, never on the event loop
+        atr_daily, closes = await asyncio.to_thread(daily_series, service, underlying)
         tf = stop_check.setup_timeframe({**idea, **{k: v for k, v in subject.items() if k == "setup_timeframe"}}, cfg)
         invalidation = _num(idea.get("underlying_invalidation"))
         if invalidation is not None:
@@ -115,7 +117,7 @@ async def card_facts(service, *, subject: dict, idea: dict | None, budget: dict,
         for p in positions or []:
             u = str(p.get("underlying") or "").upper()
             if u and u not in series:
-                _, s = daily_series(service, u)
+                _, s = await asyncio.to_thread(daily_series, service, u)
                 if s:
                     series[u] = s
         risk_by_name = {leg.get("name"): -leg["pnl_at_stop"] if _num(leg.get("pnl_at_stop")) is not None and

@@ -13,6 +13,7 @@ timer must fire on time. On the old code the loop stops for the whole hold. Ever
 from __future__ import annotations
 
 import asyncio
+import json
 import sqlite3
 import threading
 import time
@@ -133,3 +134,83 @@ def test_daily_refresh_store_calls_never_freeze_the_loop(tmp_path, monkeypatch):
     gap, last = asyncio.run(max_loop_gap(work, service.store.database_path))
     assert gap < MAX_GAP_SECONDS, f"event loop stalled {gap:.1f} s in refresh_daily"
     assert last is not None
+
+
+# ------------------------------------------------------------------------------- card facts, levels, universe
+def _store_with_daily(tmp_path, symbols=("NIFTY_50",), sessions=120):
+    from orchestrator.ideas.series import IST, Bar
+    from orchestrator.ideas.store import IdeaStore
+    store = IdeaStore(tmp_path / "ideas.sqlite3", "LIVE")
+    store.initialize()
+    first = datetime(2026, 4, 1, 9, 15, tzinfo=IST)
+    bars = [Bar(first + timedelta(days=i), 100 + i, 103 + i, 98 + i, 101 + i, 1e5) for i in range(sessions)]
+    for symbol in symbols:
+        store.upsert_daily_bars(symbol, bars)
+    return store
+
+
+def test_card_facts_daily_series_never_freezes_the_loop(tmp_path, monkeypatch):
+    """Every pending entry card on /monitor and /inbox: card_risk.daily_series -> store.daily_bars."""
+    from orchestrator.ideas import card_risk
+
+    async def no_engine(symbol, timeout=3.0):
+        return None
+    monkeypatch.setattr(card_risk, "indicators", no_engine)
+    store = _store_with_daily(tmp_path, ("NIFTY_50", "RELIANCE"))
+    service = SimpleNamespace(store=store)
+
+    async def work():
+        return await card_risk.card_facts(
+            service, subject={"kind": "OPTION", "contract": {"underlying": "NIFTY"}, "entry": 100.0, "stop": 80.0},
+            idea={}, budget={"one_r": 1000}, cfg={"exposure": {"correlation_sessions": 20}}, og_cfg=None, day=None,
+            positions=[{"underlying": "RELIANCE"}], positions_reason=None, sizing=None,
+            now=datetime(2026, 10, 9, 5, 0, tzinfo=UTC))
+
+    gap, facts = asyncio.run(max_loop_gap(work, store.database_path))
+    assert gap < MAX_GAP_SECONDS, f"event loop stalled {gap:.1f} s in card_risk.daily_series"
+    assert "stop_check" in facts
+
+
+def test_levels_gather_store_calls_never_freeze_the_loop(tmp_path):
+    """POST /levels: levels.gather -> last_daily_session / upsert_daily_bars / daily_bars."""
+    from orchestrator.ideas import levels as lv
+    from orchestrator.ideas.series import IST, Bar
+    store = _store_with_daily(tmp_path, ("APLAPOLLO",))
+    opened = datetime(2026, 10, 1, 10, 50, tzinfo=IST)
+
+    class Market:
+        async def catalogue(self):
+            return [{"symbol": "APLAPOLLO", "exchange": "NSE", "segment": "NSE", "instrument_token": 7,
+                     "provider_symbol": "NSE:APLAPOLLO", "underlying": "APLAPOLLO"}]
+
+    async def history(token, interval, start, end):
+        if interval == "day":   # the refresh: two more sessions, written with upsert_daily_bars
+            return [Bar(datetime(2026, 9, 29, 9, 15, tzinfo=IST), 1, 2, 1, 2, 1),
+                    Bar(datetime(2026, 9, 30, 9, 15, tzinfo=IST), 1, 2, 1, 2, 1)]
+        return [Bar(opened - timedelta(minutes=1), 1, 1, 1, 2159.9, 1)]
+
+    service = SimpleNamespace(watch_market=Market(), store=store, _history=history,
+                              last_completed_session=lambda now: date(2026, 9, 30))
+    req = {"kind": "OPTION", "underlying": "APLAPOLLO", "tradingsymbol": "APLAPOLLO26OCT2140PE", "side": "BUY",
+           "entry": 51.0, "strike": 2140, "option_type": "PE", "expiry": "2026-10-27", "lot_size": 350,
+           "opened_at": opened.isoformat()}
+    gap, (ctx, spot, source, notes) = asyncio.run(max_loop_gap(lambda: lv.gather(service, req, opened), store.database_path))
+    assert gap < MAX_GAP_SECONDS, f"event loop stalled {gap:.1f} s in levels.gather"
+    assert ctx is not None and spot == 2159.9 and notes == []
+    assert store.last_daily_session("APLAPOLLO") == date(2026, 9, 30)
+
+
+def test_universe_snapshot_never_freezes_the_loop(tmp_path):
+    """api.py: index_universe.snapshot() read its cached membership synchronously inside an async def."""
+    from orchestrator.storage import Repository
+    from orchestrator.universe import IndexUniverse
+    repo = Repository(tmp_path / "o.sqlite3")
+    repo.initialize()
+    universe = IndexUniverse(client=None, repo=repo)   # a FRESH cached row: no network call
+    row = {"members": [], "version": "v1", "fetched_at": datetime.now(UTC).isoformat(), "source": "test",
+           "quality": "FRESH", "live_alert_eligible": True, "historical_effective_date": None}
+    with repo.connect() as conn:
+        conn.execute("INSERT INTO index_membership_snapshots VALUES (?,?,?)", ("v1", row["fetched_at"], json.dumps(row)))
+    gap, snap = asyncio.run(max_loop_gap(universe.snapshot, repo.database_path))
+    assert gap < MAX_GAP_SECONDS, f"event loop stalled {gap:.1f} s in IndexUniverse.snapshot"
+    assert snap["quality"] == "FRESH" and snap["version"] == "v1"

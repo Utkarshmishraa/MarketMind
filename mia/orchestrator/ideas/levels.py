@@ -8,6 +8,7 @@ sizes, places or routes an order.
 """
 from __future__ import annotations
 
+import asyncio
 import logging
 from datetime import date, datetime, time, timedelta, timezone
 from typing import Any
@@ -252,13 +253,15 @@ async def gather(service, req: dict, now: datetime | None = None) -> tuple[Daily
     ctx = None
     try:
         target = service.last_completed_session(now)
-        last = service.store.last_daily_session(key)
+        # T-564: every store call (SQLite) in a worker thread, never on the event loop
+        last = await asyncio.to_thread(service.store.last_daily_session, key)
         if not last or last < target:
             start_day = last + timedelta(days=1) if last else target - timedelta(days=450)
             bars = await service._history(token, "day", datetime.combine(start_day, time(9, 15), IST),
                                           session_close_at(target))      # T-360: schedule-driven
-            service.store.upsert_daily_bars(key, [b for b in bars if b.session <= target])
-        prior = [c for c in daily_contexts(symbol, service.store.daily_bars(key)) if c.session < entry_day]
+            await asyncio.to_thread(service.store.upsert_daily_bars, key, [b for b in bars if b.session <= target])
+        daily = await asyncio.to_thread(service.store.daily_bars, key)
+        prior = [c for c in daily_contexts(symbol, daily) if c.session < entry_day]
         ctx = prior[-1] if prior else None
     except Exception as exc:
         notes.append(f"daily bars unavailable ({type(exc).__name__})")

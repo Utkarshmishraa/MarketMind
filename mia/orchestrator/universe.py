@@ -34,11 +34,21 @@ class IndexUniverse:
             conn.execute('CREATE TABLE IF NOT EXISTS index_membership_snapshots '
                 '(version TEXT NOT NULL, fetched_at TEXT PRIMARY KEY, payload TEXT NOT NULL)')
 
+    def _cached(self):
+        # in a worker thread (snapshot): BUSY is not treated as "no cache", which would turn STALE into UNAVAILABLE
+        with self.repo.connect() as conn:
+            row = conn.execute('SELECT payload FROM index_membership_snapshots ORDER BY fetched_at DESC LIMIT 1').fetchone()
+        return json.loads(row['payload']) if row else None
+
+    def _save(self, result):
+        with self.repo.connect() as conn:
+            conn.execute('INSERT INTO index_membership_snapshots VALUES (?,?,?)',
+                (result['version'], result['fetched_at'], json.dumps(result)))
+
     async def snapshot(self):
         async with self.lock:
-            with self.repo.connect() as conn:
-                row = conn.execute('SELECT payload FROM index_membership_snapshots ORDER BY fetched_at DESC LIMIT 1').fetchone()
-            cached = json.loads(row['payload']) if row else None
+            # T-564: SQLite off the event loop (9 Oct: a synchronous read here could freeze the loop for 30 s)
+            cached = await asyncio.to_thread(self._cached)
             now = datetime.now(timezone.utc)
             if cached and (now - datetime.fromisoformat(cached['fetched_at'])).total_seconds() < 86400:
                 return {**cached, 'quality': 'FRESH'}
@@ -55,7 +65,5 @@ class IndexUniverse:
             result = {'members': members, 'version': version, 'fetched_at': now.isoformat(),
                 'source': SOURCE, 'quality': 'FRESH', 'live_alert_eligible': True,
                 'historical_effective_date': None}
-            with self.repo.connect() as conn:
-                conn.execute('INSERT INTO index_membership_snapshots VALUES (?,?,?)',
-                    (version, result['fetched_at'], json.dumps(result)))
+            await asyncio.to_thread(self._save, result)
             return result
