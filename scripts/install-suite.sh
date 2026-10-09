@@ -196,7 +196,9 @@ else
   else
     # Already installed: move to the latest stable release when older (user, 8 Oct). Update itself never runs
     # inside the trading-day freeze, so neither does this; offline it is skipped with a warning.
-    up="$(bash "$SUITE_DIR/scripts/ollama-upgrade.sh" 2>>"$LOG")"; rc=$?
+    # 9 Oct 2026: capture the exit code without tripping `set -E` + the ERR trap (exit 3 = freeze/offline skip is a
+    # warning, not a failure; a bare `; rc=$?` made every hotfix-lane deploy inside the freeze fail and roll back).
+    rc=0; up="$(bash "$SUITE_DIR/scripts/ollama-upgrade.sh" 2>>"$LOG")" || rc=$?
     printf '%s\n' "$up" >>"$LOG"
     case "$rc" in
       0) case "$up" in *UPGRADE:*) pass "$(printf '%s\n' "$up" | tail -1 | sed 's/^OK: //')" ;; esac ;;
