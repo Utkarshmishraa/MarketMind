@@ -254,6 +254,15 @@ Screens: `portfolio-1366.png`, `portfolio-1673.png`.
 - Proposal: draw the Kite holdings, read-only and labelled "from Kite", as tiles (value, day %, P&L bar) above the
   imported list. Add an allocation donut on the right. The empty state shrinks to one line with the Upload button.
 
+### 2f. Live chart v2 (T-610 / T-641)
+
+T-610 moved explanation text below the chart but left a multi-row toolbar inside the center column. At 1536×730 the
+mocked chart measured 385 px high. T-641 places the controls in one compact full-width row above the grid while the
+status strip stays on one row; the chart now measures 543 px at 1536×730, 491 px at 1280×720, 721 px at 1673×908 and
+893 px at 1920×1080. The controls retain their labels and disabled reasons, and the canvas and surrounding pages have
+no vertical or horizontal overflow. The 1366×768 and 1673×908 visual fixtures were updated because the control row
+moved above the grid, giving the chart more height.
+
 ---
 
 ## 3. Information quality on cards (entry, stop, targets, "why", evidence)
