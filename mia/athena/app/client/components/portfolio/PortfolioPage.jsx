@@ -624,6 +624,42 @@ export function HoldingsTable({ rows: sorted, showRupees = false, sortBy, sortDi
   );
 }
 
+const holdingValue = value => value !== null && value !== undefined && value !== '' && Number.isFinite(Number(value)) ? Number(value) : null;
+const holdingNumber = value => holdingValue(value) == null ? '—' : fmt(holdingValue(value), 0);
+const holdingRupees = value => holdingValue(value) == null ? '—' : `₹${fmt(holdingValue(value))}`;
+
+/** Kite's read-only holding snapshot; kept separate from the user's locally imported holdings list. */
+export function KiteHoldingsTable({rows = [], showRupees = false}) {
+  if (!Array.isArray(rows) || rows.length === 0) return null;
+  return (
+    <div style={{ margin: '0 0 16px', border: '1px solid var(--border)', borderRadius: 10, overflow: 'hidden' }}>
+      <div style={{ padding: '10px 12px', color: 'var(--text)', fontSize: 12, fontWeight: 700, background: 'var(--surface-soft)' }}>
+        Kite holdings · from Kite
+      </div>
+      <div style={{ overflowX: 'auto' }}>
+        <table aria-label="Kite holdings from Kite" style={{ width: '100%', borderCollapse: 'collapse', fontSize: 12 }}>
+          <thead><tr>
+            <th scope="col" style={{ textAlign: 'left', padding: 9 }}>INSTRUMENT</th>
+            <th scope="col" style={{ textAlign: 'right', padding: 9 }}>QTY</th>
+            {showRupees && <th scope="col" style={{ textAlign: 'right', padding: 9 }}>AVG COST</th>}
+            {showRupees && <th scope="col" style={{ textAlign: 'right', padding: 9 }}>LTP</th>}
+            {showRupees && <th scope="col" style={{ textAlign: 'right', padding: 9 }}>P&amp;L</th>}
+            <th scope="col" style={{ textAlign: 'right', padding: 9 }}>DAY CHG%</th>
+          </tr></thead>
+          <tbody>{rows.map((row, i) => <tr key={`${row.symbol || row.tradingsymbol || 'holding'}-${i}`}>
+            <td style={{ textAlign: 'left', padding: 9 }}>{row.symbol || row.tradingsymbol || 'UNKNOWN'}</td>
+            <td style={{ textAlign: 'right', padding: 9 }}>{holdingNumber(row.quantity)}</td>
+            {showRupees && <td style={{ textAlign: 'right', padding: 9 }}>{holdingRupees(row.avgPrice)}</td>}
+            {showRupees && <td style={{ textAlign: 'right', padding: 9 }}>{holdingRupees(row.ltp)}</td>}
+            {showRupees && <td style={{ textAlign: 'right', padding: 9 }}>{holdingValue(row.pnl) == null ? '—' : `${Number(row.pnl) >= 0 ? '+' : ''}${holdingRupees(row.pnl)}`}</td>}
+            <td style={{ textAlign: 'right', padding: 9 }}>{holdingValue(row.dayChangePct) == null ? '—' : `${Number(row.dayChangePct) >= 0 ? '+' : ''}${fmt(row.dayChangePct)}%`}</td>
+          </tr>)}</tbody>
+        </table>
+      </div>
+    </div>
+  );
+}
+
 const EMPTY_ROW = { instrument: '', qty: '', avgCost: '', ltp: '', dayChg: '' };
 
 function AddRowForm({ onAdd }) {
@@ -710,6 +746,7 @@ export default function PortfolioPage() {
   const [liveSyncMsg, setLiveSyncMsg] = useState('');
   const [liveSyncMsgType, setLiveSyncMsgType] = useState('info'); // 'success' | 'info' | 'warn'
   const [broker, setBroker] = useState(null); // T-256: true Kite state, shown above the table
+  const [kiteRows, setKiteRows] = useState([]);
   // null until mounted, then true only on this PC: rupee values stay hidden until the browser is known to be local.
   const showRupees = useOnThisPc() === true;
   const cur = rupeeFormatter(showRupees);
@@ -748,7 +785,11 @@ export default function PortfolioPage() {
   useEffect(() => {
     let active = true;
     Promise.all([getKiteConnection(), getKiteHoldingsResult()])
-      .then(([kite, result]) => { if (active) setBroker(brokerHoldingsState(kite, result)); });
+      .then(([kite, result]) => {
+        if (!active) return;
+        setBroker(brokerHoldingsState(kite, result));
+        setKiteRows(result?.ok && Array.isArray(result.rows) ? result.rows : []);
+      });
     return () => { active = false; };
   }, []);
 
@@ -1122,6 +1163,8 @@ export default function PortfolioPage() {
           <strong>{broker.title}.</strong> {broker.detail}
         </div>
       )}
+
+      <KiteHoldingsTable rows={kiteRows} showRupees={showRupees} />
 
       {csvErr && (
         <div style={{

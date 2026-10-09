@@ -11,7 +11,7 @@ vi.mock('@/lib/api-client', () => ({
   getKiteHoldingsResult: async () => ({}), subscribeLivePricesStream: () => ({ close() {} }),
 }));
 vi.mock('next/dynamic', () => ({ default: () => () => null }));
-const { HoldingsSummary, HoldingsTable, LAN_RUPEE_NOTE, rupeeFormatter } = await import('../components/portfolio/PortfolioPage.jsx');
+const { HoldingsSummary, HoldingsTable, KiteHoldingsTable, LAN_RUPEE_NOTE, rupeeFormatter } = await import('../components/portfolio/PortfolioPage.jsx');
 
 const ROWS = [
   { id: 'a', instrument: 'SIMA', qty: 12, avgCost: 1500, ltp: 1650, invested: 18000, curVal: 19800, pnl: 1800, netChg: 10, dayChg: 1.25 },
@@ -64,5 +64,26 @@ describe('D-31 portfolio over the LAN', () => {
     expect(src).toContain('const showRupees = useOnThisPc() === true;');
     expect(src).toContain('holdingRow={showRupees ? analysisTarget.row : null}');
     expect(src).toContain('showRupees={showRupees}');
+  });
+});
+
+describe('T-537 Kite holdings', () => {
+  const KITE_ROWS = [{symbol: 'RELIANCE', quantity: 1, avgPrice: 1200, ltp: 1250, pnl: 50, dayChangePct: 0.8, exchange: 'NSE'}];
+
+  it('shows a Kite holding row separately from imported rows and labels its source', () => {
+    const html = renderToStaticMarkup(<KiteHoldingsTable rows={KITE_ROWS} showRupees />);
+    expect(html).toContain('Kite holdings · from Kite');
+    expect(html).toContain('RELIANCE');
+    expect(html).toContain('>1<');
+    expect(html).toContain('₹1200.00');
+    expect(html).toContain('₹1250.00');
+    expect(html).toContain('+₹50.00');
+  });
+
+  it('keeps Kite rupee amounts hidden over the LAN', () => {
+    const html = renderToStaticMarkup(<KiteHoldingsTable rows={KITE_ROWS} showRupees={false} />);
+    expect(html).not.toContain('₹');
+    expect(html).toContain('RELIANCE');
+    expect(html).toContain('>1<');
   });
 });
