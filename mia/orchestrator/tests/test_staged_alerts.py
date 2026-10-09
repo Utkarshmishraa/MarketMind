@@ -4,7 +4,7 @@ from orchestrator.ideas.messages import render
 from orchestrator.ideas.options import Contract
 from orchestrator.ideas.policy import apply_staged_budget
 from orchestrator.ideas.series import IST, Bar
-from orchestrator.ideas.staged import index_levels, simulate_staged, staged_defaults
+from orchestrator.ideas.staged import index_levels, nice_premium, simulate_staged, staged_defaults
 from orchestrator.tests.test_ideas_engine import PARAMS, ctx
 
 DAY = date(2026, 9, 30)
@@ -65,6 +65,16 @@ def test_watchlist_event_keeps_unknown_option_price_null():
 
     watchlist = next(event for event in ideas[0].events if event.type == "WATCHLIST")
     assert watchlist.price is None
+
+
+def test_nice_premium_rounds_stop_down_beyond_the_minimum_risk_floor():
+    entry = 49.99
+    stop_floor = entry * (1 - 0.12)
+
+    stop = nice_premium(stop_floor, round_down=True)
+
+    assert stop <= stop_floor
+    assert (entry - stop) / entry >= 0.12
 
 
 def test_budget_spreads_windows_and_sectors():

@@ -110,10 +110,11 @@ def find_breakout_at(prev: DailyContext, bars: list[Bar], side: str, params: dic
     return None
 
 
-def nice_premium(value: float) -> float:
+def nice_premium(value: float, *, round_down: bool = False) -> float:
     """Round like published premiums: 0.05 below 10, 0.5 to 50, 1 to 200, 5 above."""
     step = 0.05 if value < 10 else 0.5 if value < 50 else 1.0 if value < 200 else 5.0
-    return round(math.floor(value / step + 0.5) * step, 2)
+    units = math.floor(value / step + (1e-9 if round_down else 0.5))
+    return round(units * step, 2)
 
 
 def entry_round(value: float, tick: float) -> float:
@@ -388,7 +389,7 @@ def staged_levels(entry: float, spot: float, contract: Contract, at: datetime, a
     targets = tuple(nice_premium(bs_price(spot + sign * m * atr, contract.strike, years, vol, rate,
                                           contract.option_type)) for m in params["target_atr"])
     stop_raw = bs_price(spot - sign * params["stop_atr"] * atr, contract.strike, years, vol, rate, contract.option_type)
-    stop = nice_premium(min(stop_raw, entry * (1 - params["min_risk_pct"] / 100)))
+    stop = nice_premium(min(stop_raw, entry * (1 - params["min_risk_pct"] / 100)), round_down=True)
     if not (stop < entry < targets[0] < targets[1] < targets[2]):
         return None
     return stop, targets, round(vol, 4), round(spot - sign * params["stop_atr"] * atr, 2)
