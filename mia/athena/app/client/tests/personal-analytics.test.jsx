@@ -10,6 +10,13 @@ const text = html => html.replace(/<[^>]+>/g, ' ').replace(/&amp;/g, '&').replac
 const CHARGES = { total: 107.11, brokerage: 60, stt: 23.06, exchange: 10.82, sebi: 0.03, ipft: 0, stamp_duty: 0.45, gst: 12.75, dp: 0, orders: 3, orders_basis: 'FILLS_ORDER_IDS' };
 const DAY = { trades: 2, open_legs: 1, entries_today: 3, entries_limit: 2, closed_gross: -450, costs: 161.76, closed_net: -611.76,
   charges_breakdown: { brokerage: 100, stt: 27.56, exchange: 13.22, sebi: 0.04, ipft: 0, stamp_duty: 0.56, gst: 20.38, dp: 0 }, unrealised: 120, total: -330 };
+const TODAY = Date.parse('2026-10-07T11:45:00+05:30');
+const DAY_TRADES = [
+  {status: 'CLOSED', exit_at: '2026-10-07T10:00:00+05:30', gross_since_entry: -400, charges_since_entry: 100, net_since_entry: -500,
+    pnl_today: -400, pnl_today_basis: 'FIFO fills', charges_today: 100, charges_today_basis: 'broker charges incl. square-off', net_today: -500, net_today_basis: 'gross − charges'},
+  {status: 'CLOSED', exit_at: '2026-10-07T10:30:00+05:30', gross_since_entry: -50, charges_since_entry: 61.76, net_since_entry: -111.76,
+    pnl_today: -50, pnl_today_basis: 'FIFO fills', charges_today: 61.76, charges_today_basis: 'broker charges incl. square-off', net_today: -111.76, net_today_basis: 'gross − charges'},
+];
 const LOW = { value: null, n: 4, reason: 'LOW_SAMPLE', min_n: 20 };
 const ANALYTICS = {
   period: { from: '2026-10-01', to: '2026-10-07' }, coverage: { trades: 4, sessions: 2, r_unknown: 4 },
@@ -27,7 +34,7 @@ const ANALYTICS = {
 
 describe('compact KPI strip', () => {
   it('shows today net = gross − charges with a breakdown on hover, and n / insufficient-data states', () => {
-    const html = renderToStaticMarkup(<KpiStrip day={DAY} analytics={ANALYTICS} periodLabel="week" />);
+    const html = renderToStaticMarkup(<KpiStrip day={DAY} positions={[]} trades={DAY_TRADES} now={TODAY} analytics={ANALYTICS} periodLabel="week" />);
     const t = text(html);
     expect(t).toContain('Net today −₹611.76');
     expect(t).toContain('Gross today −₹450.00');
@@ -70,7 +77,7 @@ describe('outcome and charges wording', () => {
   });
   it('closed table shows charges and No stop set', () => {
     const row = { id: 'x', tradingsymbol: 'NIFTY26O0725000CE', entry_at: '2026-10-06T04:00:00Z', exit_at: '2026-10-06T04:20:00Z', entry_price: 100.5, exit_price: 102.5,
-      quantity: 150, gross_pnl: 300, costs: CHARGES, net_pnl: 192.89, outcome: 'NO_STOP_RECORDED', no_stop_reason: 'levels unavailable' };
+      quantity: 150, gross_pnl: 300, gross_since_entry: 300, gross_since_entry_basis: 'FIFO fills', costs: CHARGES, charges_since_entry: 107.11, charges_since_entry_basis: 'broker charges incl. square-off', net_pnl: 192.89, net_since_entry: 192.89, net_since_entry_basis: 'gross − charges', outcome: 'NO_STOP_RECORDED', no_stop_reason: 'levels unavailable' };
     const html = renderToStaticMarkup(<ClosedTradesTable items={[row]} />);
     expect(html).toContain('data-testid="no-stop"');
     expect(text(html)).toContain('₹107.11');

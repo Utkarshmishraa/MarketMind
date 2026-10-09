@@ -7,7 +7,8 @@ import { DayBudget } from '../components/personal/PersonalTrades.jsx';
 import { lastAlertAt, levelSummary, sizingChip } from '../lib/personal-trades';
 
 // SIMULATED fixture (not live data): 3 open + 2 closed personal positions in the Tracker's response shape.
-const open = (id, extra = {}) => ({
+const open = (id, extra = {}) => {
+  const row = {
   id, tradingsymbol: `NIFTY26O0622${id}00CE`, display_name: `NIFTY 6th w OCT 22${id}00 CE`, underlying: 'NIFTY', option_type: 'CE',
   exchange: 'NFO', product: 'NRML', quantity: 130, lots: 2, lot_size: 65, strike: 22000 + id * 100, expiry: '2026-10-06',
   avg_price: 124.38, ltp: 107.55, pnl: -2187.25, pnl_pct: -13.53, status: 'open',
@@ -24,18 +25,20 @@ const open = (id, extra = {}) => ({
   events: [{ at: '2026-10-05T09:49:00Z', type: 'STOP_NEAR', price: 98.55, message: 'near the stop' },
     { at: '2026-10-05T09:31:00Z', type: 'LIMIT_STOP_ADVISED', price: 111.7, message: 'old rule' }],
   ...extra,
-});
+  };
+  return {...row, status: 'OPEN', gross_since_entry: row.gross_since_entry ?? row.pnl, gross_since_entry_basis: 'Kite mark × quantity'};
+};
 const OPEN = [open(1), open(2, { pnl: 530, pnl_pct: 4.2, sizing: { budget: 3000, lots_that_fit: 2, flag: null, text: null }, verdict: { action: 'BOOK', tone: 'warn', headline: 'Book partial at T1' } }),
   open(3, { avg_price: null, ltp: null, pnl: null, pnl_pct: null, levels: null, verdict: null, sizing: null, events: [],
     risk_now: { stop: null, risk_at_stop: null, risk_at_stop_r: null, r_multiple_now: null, reason: 'no stop', text: 'UNKNOWN: no stop set' },
     time_facts: null })];
 const CLOSED = [
   { id: 'c1', tradingsymbol: 'NIFTY26O0622000PE', kind: 'OPTION', underlying: 'NIFTY', entry_at: '2026-10-05T04:10:00Z', exit_at: '2026-10-05T04:40:00Z',
-    entry_price: 100, exit_price: 120, quantity: 65, gross_pnl: 1300, net_pnl: 1250, r_multiple: 1.2, r_gross: 2, r_net: 1.92, r_basis: 'the stop recorded at entry',
+    entry_price: 100, exit_price: 120, quantity: 65, gross_pnl: 1300, net_pnl: 1250, gross_since_entry: 1300, gross_since_entry_basis: 'FIFO fills', charges_since_entry: 50, charges_since_entry_basis: 'broker charges incl. square-off', net_since_entry: 1250, net_since_entry_basis: 'gross − charges', r_multiple: 1.2, r_gross: 2, r_net: 1.92, r_basis: 'the stop recorded at entry',
     hold_minutes: 30, outcome: 'TARGET', levels_at_entry: { stop: 90, targets: [120] },
     exit_slip: { points: 1.5, rupees: 97.5, stop: 90, of_trade_risk: 0.15, r: 0.03, text: 'Exit 88.5 was 1.50 beyond the stop 90: ₹97.50 (0.03 R)' }, user_stop_moves: [] },
   { id: 'c2', tradingsymbol: 'NIFTY26O0622100CE', entry_at: '2026-10-05T05:10:00Z', exit_at: null, entry_price: 90, exit_price: 70, quantity: 65,
-    gross_pnl: -1300, net_pnl: null, r_multiple: null, hold_minutes: null, outcome: null },
+    gross_pnl: -1300, net_pnl: null, gross_since_entry: -1300, gross_since_entry_basis: 'FIFO fills', charges_since_entry: null, charges_since_entry_reason: 'closed leg not priced', net_since_entry: null, net_since_entry_reason: 'charges unavailable', r_multiple: null, hold_minutes: null, outcome: null },
 ];
 const text = html => html.replace(/<[^>]+>/g, ' ').replace(/&amp;/g, '&').replace(/&#x27;/g, "'").replace(/\s+/g, ' ');
 const render = (props = {}) => renderToStaticMarkup(<OpenPositionsTable items={OPEN} onSync={() => {}} syncing={false} {...props} />);

@@ -30,7 +30,9 @@ const item = (symbol, pct, sector) => ({ symbol, sector, currentPrice: 100, dayC
 const universe = { name: 'NIFTY 50', status: 'OK', error: '', items: [item('BEL', 2.05, 'Capital Goods'), item('LT', 1.65, 'Capital Goods'), item('INFY', -1.12, 'IT'), item('TCS', -0.74, 'IT')] };
 const monitorData = { as_of: TS, counts: { queue: 3, active: 1, waiting: 2 }, queue: { items: [] },
   alerts: [{ event_id: 'a1', tier: 'critical', name: 'BANKNIFTY 56500 PE' }], active: [{ display_name: 'NIFTY 25200 CE', stop: 80, current_stop: 85 }],
-  closed_today: { day: { trades: 2, closed_net: -331.96, unrealised: 356.75, open_legs: 1 } } };
+  closed_today: { day: { trades: 2, closed_net: -331.96, unrealised: 356.75, open_legs: 1 }, items: [
+    {net_today: -400, net_today_basis: 'gross − charges'}, {net_today: 68.04, net_today_basis: 'gross − charges'},
+  ] } };
 const ui = { selected: 'NSE:NIFTY 50', heatMode: 'sector', moversBasis: 'prev', moversSide: 'up', learn: false, why: '', tour: 0, glossary: false, phoneTab: 'idx', research: '' };
 const noop = () => {};
 const set = Object.fromEntries(['selected', 'heatMode', 'moversBasis', 'moversSide', 'toggleLearn', 'why', 'tour', 'glossary', 'phoneTab', 'research'].map(k => [k, noop]));

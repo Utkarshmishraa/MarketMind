@@ -1,6 +1,6 @@
 'use client';
 
-import { DASH, aggregatePnlContract, fmtInt, fmtRMultiple, fmtRate, fmtRupees, isNum, metricText, toneOf } from '@/lib/personal-trades';
+import { DASH, aggregatePnlContract, chargesTitle, fmtInt, fmtRMultiple, fmtRate, fmtRupees, isNum, metricText, toneOf } from '@/lib/personal-trades';
 import { dayDiscipline } from '../personal-v2/model';
 import styles from './PersonalTrades.module.css';
 
@@ -40,6 +40,7 @@ export default function KpiStrip({ day, positions = [], trades = [], now = Date.
   const grossClosed = dayGross.value ?? (closed.length === 0 && d?.trades === 0 ? 0 : null);
   const charges = dayCharges.value ?? (closed.length === 0 && d?.trades === 0 ? 0 : null);
   const net = dayNet.value ?? (closed.length === 0 && d?.trades === 0 ? 0 : null);
+  const chargesBreakdown = d?.charges_breakdown ? {...d.charges_breakdown, total: charges} : (isNum(charges) ? {total: charges} : null);
   const contractTitle = field => {
     const value = field === 'net_today' ? dayNet : field === 'charges_today' ? dayCharges : dayGross;
     return value.value == null ? value.reason : value.basis || undefined;
@@ -53,10 +54,11 @@ export default function KpiStrip({ day, positions = [], trades = [], now = Date.
       <h3 className={styles.kpiGroupTitle}>Today</h3>
       <div className={styles.kpis}>
     <Kpi label="Net today" testid="kpi-net" value={fmtRupees(net)} tone={toneOf(net)}
-      note={closed.length ? `${fmtInt(closed.length)} closed Tracker legs` : 'no closed Tracker legs'} title={contractTitle('net_today')} />
+      note={d ? `${fmtInt(d.trades)} completed legs (incl. carried)` : 'no data'} title={contractTitle('net_today')} />
     <Kpi label="Gross today" testid="kpi-gross" value={fmtRupees(grossClosed)} tone={toneOf(grossClosed)} note="Tracker pnl_today contract"
       title={contractTitle('pnl_today')} />
-    <Kpi label="Charges" testid="kpi-charges" value={fmtRupees(charges, { signed: false })} note="Tracker charges_today contract" title={contractTitle('charges_today')} />
+    <Kpi label="Charges" testid="kpi-charges" value={fmtRupees(charges, { signed: false })} note="Tracker charges_today contract"
+      title={[contractTitle('charges_today'), chargesTitle(chargesBreakdown)].filter(Boolean).join('\n')} />
     <Kpi label="Open P&L" value={fmtRupees(openGross.value)} tone={toneOf(openGross.value)} note="open · gross since entry"
       title={openGross.value == null ? openGross.reason : openGross.basis || undefined} />
     <Kpi label="Day (gross)" value={fmtRupees(dayGross.value)} tone={toneOf(dayGross.value)} note="Tracker pnl_today contract"
