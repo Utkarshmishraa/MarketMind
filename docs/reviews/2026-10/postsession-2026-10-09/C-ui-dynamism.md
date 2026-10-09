@@ -43,7 +43,8 @@ cadences, not from watching prices move. The live machine is on the T-546 three-
      dynamic", even on pages that refresh every 5 s (Market insight).
 3. **Dashboard v2 index levels and the heatmap refresh every 60 s** (`useInsightIndices`, `useIndexUniverse`). The two
    headline tiles (NIFTY 50, India VIX) and the whole heatmap are a minute old by design, while the shell header beside
-   them counts seconds. That reads as "frozen".
+   them counts seconds. That reads as "frozen". T-635 pins the existing intended cadence: 5 s for indices and 15 s for
+   the heatmap while in session; 60 s each while closed.
 4. **The desk page carries the old dashboard underneath.**
    - The hidden `#app` holds 11,004 DOM nodes out of 12,139; desk v2 itself is 1,073. Its section-12 budget is 3,000.
    - The hidden v1 code still polls (`dashboard.js` `fetchAll` every 30 s: status, history, signals, market/nifty,
@@ -79,7 +80,7 @@ cadences, not from watching prices move. The live machine is on the T-546 three-
 |---|---|---|---|---|---|
 | **Desk v2** (:8001 `/dashboard?desk=v2`) | Shared poller `desk-poll.js` (pauses hidden tabs, backoff). Cadences in `desk-v2.js:54`: monitor 15 s, picks 10 s, observed 10 s, riskDay 30 s, niftyCtx 30 s, ideas / history / alerts 60 s, config and dayPolicy 300 s. Watch cards: `desk/watch` every 15 s (`desk-watch.js:219`); that endpoint took 3.0 s just now. Open-position prices: 1 s while a position is open, else 15 s (`desk-live-prices.js:12`). A new Tracker `alert_seq` triggers an immediate monitor refresh. SSE: only `trade-alarm.js` (decision events). | Strip clock and `↻ hh:mm:ss` tick every 1 s. Position quote age counts up (good). NIFTY context "47 min old · STALE" and "Insight STALE" after the close: honest, but they read as faults post-close. First paint: lanes left "Loading..." after 1.6 s here; T-529 saw more than 12 s in session. | Position LTP and P&L yes (1 s). Watch-card underlying and premium only every 15 s. Lane rows only every 15 s. | New `decide` rows: 3 px left bar for 2 s (`desk-v2.css:98`). Critical: dot pulse ×6. New rows never land under the pointer (good). Watch cards: stable order (T-525). | None on numbers. No P&L colour transition, no tick arrow. |
 | **Desk in Athena frame** (:3000 `/orchestrator`) | The same desk in an iframe, plus the shell's polls (session/mode, indices, monitor, data-sources). | Shell "refreshed 24 s ago" and the desk's own clock: two clocks. | Same as the desk. | Same. | Same. |
-| **Dashboard v2** (`?dash=v2`) | `usePoll` (pauses hidden tabs): monitor 60 s, acks 60 s, riskBudget 60 s, riskDay 60 s, plan 300 s, session 300 s. Indices and the heatmap universe: **60 s** (`components/dashboard/useDashboardData.js:62,149`). | Ages count up with a 1 s `useNow` (the `phoneAge` text mutated 244 times a minute). "as of 15:44:27" stamps on each card. | **No.** Index levels change once a minute. | "Needs you 0 critical · 0 to decide" changes once a minute. | None. The heatmap tiles recolour silently. |
+| **Dashboard v2** (`?dash=v2`) | `usePoll` (pauses hidden tabs): monitor 60 s, acks 60 s, riskBudget 60 s, riskDay 60 s, plan 300 s, session 300 s. Indices: **5 s** and heatmap universe: **15 s** during OPENING/SESSION/AUCTION; both **60 s** otherwise (`components/dashboard/useDashboardData.js`). | Ages count up with a 1 s `useNow` (the `phoneAge` text mutated 244 times a minute). "as of 15:44:27" stamps on each card. | **Yes**, index levels refresh every 5 s in session. | "Needs you 0 critical · 0 to decide" changes with its 60 s poll. | None. The heatmap tiles recolour silently. |
 | **Personal trades v2** (`?pt=v2`) | Positions 5 s in session or with a position open, else 15 s. Live prices 1 s while a position is open (`live-prices.js`). Risk-day 60 s. **The closed-trades list loads once** (on mount and on manual refresh only). | "STALE · fills synced 15:39:58 (6 min)" amber after the close. Live line "live / delayed, N s" counts up. The T-550 "last exchange update N s ago · stream live" wording is in review. | Open LTP and P&L yes (1 s). | A trade closed during the session appears in "Closed" only after a reload or the shell refresh. | None. |
 | **Market insight v2** (`?mi=v2`) | `usePoll` 5 s for indices, OI analytics, ATM signals and smart money; chain / decision 5 s when open; session 15 s; provider 30 s. About 72 calls (1.8 MB) a minute. | "Market closed · 7 min" on each tile; band age refreshes every 10 s. | Spot yes (5 s), in session. | n/a | None. Numbers swap in place, so a 5 s refresh is invisible. |
 | **Portfolio** | Kite WS subscription for imported rows when the market is open (`PortfolioPage.jsx:956`), plus a 60 s REST refresh. | "Data is stored locally..." | Only for imported rows (none here). | n/a | None. |
@@ -270,6 +271,13 @@ matrix and paper-trade journal repeated the same problem. T-640 (`15c0a48`) keep
 selection, adds Key/Calls/Puts choices for confluence with the strike column sticky, and wraps the Reference matrix and
 journal into panel-width layouts. Fixture Playwright checks every selectable state at 1280 and 1673 px, refuses sideways
 scrolling, and compares four screenshots. The baselines changed because the table columns and journal card layout changed.
+
+### 2h. Dashboard v2 market cadence (T-635)
+
+The interval config was already correct, but the existing test only asserted the returned values. T-635 (`3ac662d`)
+extracts the scheduler shared by both quote hooks and uses fake timers to prove three index refreshes and one heatmap
+refresh per 15 seconds in session, then one each per 60 seconds after close. This is interaction timing only; no page
+geometry changed and the visual baseline stays as recorded.
 
 ---
 
