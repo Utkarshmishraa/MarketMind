@@ -16,7 +16,8 @@ def test_disk_guard_timer_pair_is_daily_1930_ist_persistent_and_installed():
     assert re.search(r"^OnCalendar=\*-\*-\* 19:30 Asia/Kolkata\s*$", timer, re.M)
     assert re.search(r"^Persistent=true\s*$", timer, re.M)
     assert "disk_guard.py record" in svc and "@SUITE_DIR@" in svc and "SuccessExitStatus=1 2" in svc
-    assert "User=" not in svc                                       # root: the history file lives in /var/lib/marketmind
+    # root: the history file lives in /var/lib/marketmind. T-517 made it explicit (User=root); no User= line is also root.
+    assert [l for l in svc.splitlines() if l.startswith("User=")] in ([], ["User=root"])
     suite = text("scripts/install-suite.sh")
     assert "marketmind-disk-guard.service" in suite and "marketmind-disk-guard.timer" in suite
     assert "marketmind-disk-guard.timer" in text("scripts/post-update.sh")
