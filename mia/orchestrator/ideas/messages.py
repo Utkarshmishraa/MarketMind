@@ -24,6 +24,16 @@ def money(value: float) -> str:
     return f"₹{value:,.0f}" if float(value).is_integer() else f"₹{value:,.2f}"
 
 
+INDEX_UNDERLYINGS = {"NIFTY", "BANKNIFTY", "FINNIFTY", "MIDCPNIFTY", "SENSEX", "BANKEX"}
+
+
+def level(symbol: str, value: float) -> str:
+    """T-456 (desk review 7 Oct #6): an index level is in points (no rupee sign); a stock price stays in rupees."""
+    if str(symbol).upper() in INDEX_UNDERLYINGS:
+        return f"{value:,.0f}" if float(value).is_integer() else f"{value:,.2f}"
+    return money(value)
+
+
 def pct(value: float) -> str:
     return f"{value:+.2f}%"
 
@@ -79,7 +89,7 @@ def _new_idea(idea: Idea, event: IdeaEvent) -> list[str]:
                   f" · {c['option_type']} · lot {c['lot_size']}",
                   f"{'📉' if c['option_type'] == 'PE' else '📈'} Why: {why}",
                   f"❌ Invalidation: {idea.symbol} {'above' if c['option_type'] == 'PE' else 'below'}"
-                  f" {money(d['underlying_invalidation'])}"]
+                  f" {level(idea.symbol, d['underlying_invalidation'])}"]
         return lines
     verb = "BUY" if idea.side == "BUY" else "SELL"
     where = (f"If you {verb.lower()}: {idea.symbol} trigger level {money(event.price)} (check the live price first; "
@@ -137,15 +147,15 @@ def _staged(idea: Idea, event: IdeaEvent) -> list[str] | None:
     d, c = event.detail, idea.contract
     if event.type == "APPROACHING":
         where = "previous-day high" if c["option_type"] == "CE" else "previous-day low"
-        return [f"👀 {idea.symbol} approaching its {where} {money(d['level'])}",
-                f"Spot {money(d['spot'])} is {d['distance_atr']:.2f} ATR away on rising volume ({d['volume_ratio']:.1f}x).",
+        return [f"👀 {idea.symbol} approaching its {where} {level(idea.symbol, d['level'])}",
+                f"Spot {level(idea.symbol, d['spot'])} is {d['distance_atr']:.2f} ATR away on rising volume ({d['volume_ratio']:.1f}x).",
                 f"Contract to watch: {c['label']} (lot {c['lot_size']}). No entry yet — a watchlist or entry alert "
                 "follows only if the listed conditions are met (a rule match, not a validation)."]
     if event.type == "WATCHLIST":
         where = "above previous-day high" if c["option_type"] == "CE" else "below previous-day low"
         return [f"👀 {idea.symbol} {c['strike_display']} {c['option_type']} - {_expiry_tag(idea)}",
                 "WATCH (rule match, not a validation)",
-                f"{idea.symbol} holding {where} {money(d['level'])} (spot {money(d['spot'])}). Entry alert follows only "
+                f"{idea.symbol} holding {where} {level(idea.symbol, d['level'])} (spot {level(idea.symbol, d['spot'])}). Entry alert follows only "
                 "if the listed conditions are met (rule match, not a validation)."]
     if event.type == "IDEA":
         targets = d["targets"]
@@ -222,8 +232,10 @@ def render(idea: Idea, event: IdeaEvent, test: bool = False) -> str:
         number = event.type.split("_")[1]
         moved = "cost" if number == "1" else f"Target {int(number) - 1}"
         lines = [f"🎯 Target {number} hit — {label}",
-                 f"Book partial profit at the current price {money(event.price)} ({pct(d['return_pct'])}).",
-                 f"Plan rule: book a partial lot and move the stop to {money(d['new_stop'])} ({moved}). Your decision."]
+                 f"Price now {money(event.price)} ({pct(d['return_pct'])}).",
+                 # T-456 (05 C5): one lot cannot be split, so the rule never says "book a partial lot"
+                 f"Plan rule: move the stop to {money(d['new_stop'])} ({moved}); with one lot, exit or hold, with more "
+                 "lots you may book part. Your decision."]
     elif event.type.startswith("TARGET_"):
         number = event.type.split("_")[1]
         lines = [f"🏁 Target {number} hit — {label}",

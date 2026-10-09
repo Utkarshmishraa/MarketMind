@@ -36,3 +36,9 @@ def test_the_return_line_shows_both_sides_never_the_best_case_alone():
 
 def test_footer_states_the_evidence_status():
     assert "UNPROVEN" in FOOTER and "sign after costs" in FOOTER and "SEBI FY25: 91%" in FOOTER and "Education, not advice" in FOOTER
+
+
+def test_t456_index_levels_in_points_stock_prices_in_rupees():
+    from orchestrator.ideas.messages import level
+    assert level("NIFTY", 22700) == "22,700" and level("BANKNIFTY", 51234.5) == "51,234.50"
+    assert level("RELIANCE", 2900) == "₹2,900"

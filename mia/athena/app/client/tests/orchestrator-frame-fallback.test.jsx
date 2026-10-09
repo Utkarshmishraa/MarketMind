@@ -1,0 +1,28 @@
+// T-469 (T-389 should-fix): the embedded Orchestrator is never a blank frame; a failed probe names when it went away.
+import { describe, expect, it } from 'vitest';
+import fs from 'node:fs';
+import path from 'node:path';
+import { ORCH_HEALTH_PATH, probeOrchestrator, unreachableText } from '../lib/orchestrator-frame.js';
+
+describe('Orchestrator frame fallback', () => {
+  it('names the first failure time in IST and says positions are UNKNOWN', () => {
+    expect(unreachableText(new Date('2026-10-09T04:02:00Z'))).toBe('Orchestrator unreachable since 09:32 IST · positions UNKNOWN');
+  });
+
+  it('probe: 2xx is up; an HTTP error, a network error or a timeout is down (never throws)', async () => {
+    const seen = [];
+    expect(await probeOrchestrator(async (u) => { seen.push(u); return { ok: true }; })).toBe(true);
+    expect(await probeOrchestrator(async () => ({ ok: false, status: 502 }))).toBe(false);
+    expect(await probeOrchestrator(async () => { throw new TypeError('fetch failed'); })).toBe(false);
+    expect(seen).toEqual([ORCH_HEALTH_PATH]);
+  });
+
+  it('the page swaps the frame for the notice and keeps the standalone link', () => {
+    const src = fs.readFileSync(path.join(__dirname, '..', 'app', 'orchestrator', 'page.jsx'), 'utf8');
+    expect(src).toMatch(/downSince \? \(/);
+    expect(src).toMatch(/role="alert"/);
+    expect(src).toMatch(/Open Orchestrator standalone/);
+    expect(src).toMatch(/setInterval\(probe, PROBE_MS\)/);
+    expect(src).toMatch(/fails >= 2 \? firstFail : null/);   // one slow probe never swaps the live frame
+  });
+});

@@ -168,6 +168,8 @@ def view_bars(store_root: Path, symbol: str, upto: Optional[date] = None, max_se
         if max_sessions:
             where.append(f"date IN (SELECT DISTINCT date FROM bars_1m WHERE {' AND '.join(where)} "
                          f"ORDER BY date DESC LIMIT {int(max_sessions)})")
+            # Invariant: the subquery repeats the earlier WHERE clauses (the f-string is built before the append), so
+            # the statement holds exactly twice the earlier placeholders: outer clauses + the same ones inside IN (...).
             args = args + args
         rows = con.execute("SELECT ts_open, o, h, l, c, v, source, n_ticks FROM bars_1m WHERE " + " AND ".join(where)
                            + " ORDER BY ts_open", args).fetchall()

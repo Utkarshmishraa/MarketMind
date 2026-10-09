@@ -1132,8 +1132,8 @@ settings:
       period: 20
       std_dev: 2.0
     role: EXIT_CONTEXT
-    bullish_interpretation: price near lower band with RSI oversold - potential long
-    bearish_interpretation: price near upper band with RSI overbought - potential short
+    bullish_interpretation: price near lower band with RSI oversold (context only; not a buy signal)
+    bearish_interpretation: price near upper band with RSI overbought (context only; not a sell signal)
     neutral_interpretation: price in middle band
   label: Indicator set
   meaning: Which indicators are enabled, their timeframe, parameters and role.
@@ -2750,6 +2750,18 @@ settings:
     catch_up: latest
     timeout_seconds: 600
     max_retries: 2
+  - name: signal_outcomes
+    module: signal_engine.outcomes
+    args:
+    - --date
+    - '{session}'
+    schedule:
+      after_close_minutes: 40
+    trading_days_only: true
+    catch_up: each
+    timeout_seconds: 900
+    max_retries: 1
+    kite_heavy: false
   - name: minute_history
     module: replay_lab.tools.fetch_minute_history
     args:

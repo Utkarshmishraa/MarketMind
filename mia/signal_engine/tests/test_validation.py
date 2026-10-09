@@ -140,3 +140,9 @@ def test_report_states_negative_expectancy_plainly():
     assert "NEGATIVE" in text and "after-cost expectancy is negative" in text and "UNPROVEN" in text
     assert "MODELLED" in text and "Holm p" in text and "UNAVAILABLE" in text and "Wilson" in text
     assert "REJECTED (edge)" not in text and "\r" not in text
+
+
+def test_t457_main_runs_and_refuses_when_no_symbol_is_selected(tmp_path):
+    (tmp_path / "AAA.json").write_text("{}", encoding="utf-8")   # a readable data dir with one unrelated symbol
+    with pytest.raises(SystemExit, match="no symbol files selected"):
+        v.main(["--data-dir", str(tmp_path), "--symbols", "ZZZ", "--out", str(tmp_path / "out.md")])

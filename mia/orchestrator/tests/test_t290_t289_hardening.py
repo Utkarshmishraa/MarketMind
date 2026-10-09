@@ -56,7 +56,10 @@ def test_clock_parsing_and_status():
 
 class _Ctx:
     def __init__(self, path):
-        self.c = sqlite3.connect(path)
+        # T-457 (14-safety): the same pragmas as connect_db() / Repository.connect() (WAL + busy_timeout)
+        self.c = sqlite3.connect(path, timeout=30)
+        self.c.execute("PRAGMA journal_mode=WAL")
+        self.c.execute("PRAGMA busy_timeout=30000")
 
     def __enter__(self):
         return self.c
@@ -125,3 +128,9 @@ def test_athena_never_imports_orchestrator():
     bad = sorted({f"{p.relative_to(MIA)}: {m}" for p, m in _imports(MIA / "athena" / "app" / "ai")
                   if m in {"orchestrator", "trade_tracker", "aiad"} and p.relative_to(MIA).as_posix() not in known})
     assert not bad, bad
+
+
+def test_t457_ctx_uses_wal_and_busy_timeout(tmp_path):
+    with _Ctx(tmp_path / "x.sqlite3") as c:
+        assert c.execute("PRAGMA journal_mode").fetchone()[0].lower() == "wal"
+        assert c.execute("PRAGMA busy_timeout").fetchone()[0] == 30000
