@@ -24,7 +24,7 @@ history. MIA's **Development** page reads this file.
 **Board cleanup 9 Oct 2026:** DONE (user-accepted 8 Oct) and SUPERSEDED rows moved verbatim to `docs/board-archive/2026-10.md` under "9 Oct 2026 cleanup"; statuses re-checked against git; built rows marked IN REVIEW with their commits; Codex tickets T-425..T-430 added.
 
 <!-- status:start -->
-**Status at a glance** — generated 09 Oct 2026 08:05 IST (after `429ae0a`) by `python scripts/board_summary.py`; do not edit by hand.
+**Status at a glance** — generated 09 Oct 2026 08:09 IST (after `8315cfc`) by `python scripts/board_summary.py`; do not edit by hand.
 
 | Owner | IN PROGRESS | IN REVIEW | BLOCKED | TODO | DONE |
 |---|---|---|---|---|---|
@@ -200,7 +200,7 @@ Not tickets: they are not counted in the status block. Already decided and not r
 | D-28 | Market Minds engine gateway: observe (record and show signals, nothing enters the approval inbox) or submit (signals become UNPROVEN ideas in the inbox). Recommend observe for the first live session, then submit after acceptance | User | DECIDED (CLAUDE.md safe default: signal engine observe-only; nothing enters the approval inbox) | before the first live session |
 | D-29 | Legal and terms checks (trading domain section 12, T-298): personal-use boundary, Liquide terms, Kite API terms, order automation. Recommend a short professional consult | User | DECIDED (user 8 Oct ~22:05, DECISION-LEDGER: the user arranges a professional review; personal decision support only until then; T-298 stays BLOCKED until the written answer) | before any sharing |
 | D-30 | Make the accepted Athena v2 pages (shell, dashboard, personal trades, session, settings, chart, market insight) the default in their seven `switch.js` files, keeping `?x=v1` as the escape hatch (04-ui-ux A-3..A-15 are fixed only for v2). Recommend yes after one session; then a Codex ticket | User | DECIDED (user 9 Oct 2026 ~08:00: v2 pages default now, before the demo; b1891cd, ?x=v1 escape hatch) | next release |
-| D-31 | Portfolio over the LAN before HTTPS: P&L % and quantity only, or rupee values allowed (T-401 MF4); feeds T-503 | User | DECIDED (user 9 Oct 2026 ~08:02: phone/LAN portfolio shows % and quantity only until HTTPS; no rupee values) | before T-503 |
+| D-31 | Portfolio over the LAN before HTTPS: P&L % and quantity only, or rupee values allowed (T-401 MF4); feeds T-503 | User | DECIDED (user 9 Oct 2026 ~08:02: phone/LAN portfolio shows % and quantity only until HTTPS; no rupee values) - built 8315cfc (useOnThisPc gate, note on the LAN, 775 vitest) | before T-503 |
 | D-32 | Personal guardrails: turn `guardrails.enabled` on for the cooldown note, and confirm that the daily budget 3R at 2 % risk is 6 % of base (risk second opinion; both advisory per D-006) | User | DECIDED (user 9 Oct 2026 ~08:00: keep 3R daily budget, guardrails.enabled true for the cooldown and trades-per-day notes; advisory only) | next release |
 | D-33 | AI options: keep greedy decoding (panel D5, recommended), browser on the integrated GPU (D6), AI value proposals (saved debrief, code-computed personal rule checks, usefulness scorecard), optional evening Qwen3.5-35B-A3B experiment | User | PENDING | after D-12 |
 | D-34 | Housekeeping decisions: version scheme (CalVer) for T-504, Docker (declined for now), retire the second Insight copy and its compare timer, retire vasun's WSL copy (T-506), keep the hotfix lane after 15 Oct | User | PENDING | 15 Oct |

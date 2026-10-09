@@ -95,7 +95,7 @@ CHECKS=(
   "mia-insight-data|http://127.0.0.1:8004/health|"
   "mia-insight-reference|http://127.0.0.1:4174/|"
   "mia-collector|http://127.0.0.1:8005/health|"     # OPTIONAL signal collector: healed/reported only if installed and enabled
-  "mia-lan-gateway|http://127.0.0.1:3001/dashboard|" # OPTIONAL home Wi-Fi gateway (T-231/T-445): only if installed and enabled
+  "mia-lan-gateway|http://127.0.0.1:3001/login|" # OPTIONAL home Wi-Fi gateway (T-231/T-445): only if installed and enabled
 )
 
 summary=(); required_bad=()
