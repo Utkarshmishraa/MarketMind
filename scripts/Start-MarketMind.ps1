@@ -125,7 +125,7 @@ try {
   try {
     $ErrorActionPreference = 'Continue'
     # Live machine + NSE trading day + inside the window only; otherwise one "nothing to do" line. Starts existing idempotent units.
-    $hook = 'd=$(dirname "$(readlink -f /usr/local/bin/marketmind)"); python3 "$d/launch_tasks.py" launch'
+    $hook = 'python3 /usr/local/lib/marketmind/scripts/launch_tasks.py launch'   # T-653: root-owned snapshot (install-suite), not readlink of the wrapper
     $b64 = [Convert]::ToBase64String([Text.Encoding]::UTF8.GetBytes($hook))
     & wsl.exe -d $Distro -u root -- bash -c "echo $b64 | base64 -d | bash" 2>&1 | ForEach-Object { Write-Host "    $_" }
     # Read-only morning check (exit 0 GO, 1 NO-GO, 2 not the live machine); the check logs its own result.

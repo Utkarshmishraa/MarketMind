@@ -174,6 +174,9 @@ for unit in aiad-api aiad-web aiad-knowledge-intake aiad-reference-daily; do
 done
 # Executable bits come from git; never chmod inside the /opt clone (a mode change makes it "dirty").
 if [ "$RUN_DIR" = "$SUITE_DIR" ]; then chmod 0755 "$SUITE_DIR"/scripts/*.sh 2>/dev/null || true; fi
+# T-653: an old install left /usr/local/bin/marketmind as a symlink into the checkout; `cat >` followed it and
+# overwrote scripts/marketmind.sh with this self-exec wrapper (every update then looped). Remove the path first.
+rm -f /usr/local/bin/marketmind
 cat > /usr/local/bin/marketmind <<'MARKETMIND'
 #!/usr/bin/env bash
 exec env MARKETMIND_SUITE_DIR=/opt/marketmind bash /opt/marketmind/scripts/marketmind.sh "$@"
