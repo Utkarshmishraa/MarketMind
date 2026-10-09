@@ -22,10 +22,10 @@ in the same commit, then take the next item here.
 ## Now (in this order) — updated 9 Oct 19:20 IST. Market closed; Claude ships to main after each full gate.
 Done and reviewed tonight: T-556 T-559 T-562 T-569 T-571..T-584 T-593 T-594 T-595 T-516 T-517 T-504p1 (Claude fixed some gate
 breaks in your tests/CSS: read commits 8e85049, 95f3aad, 9c7075a, c6cbae8 to see why).
-**Before every push, run BOTH (elevated WSL works, as you found):**
-- client: `wsl.exe -d Ubuntu-22.04 -u root -- bash -c "W=/tmp/cx; rm -rf $W; mkdir -p $W; cd /mnt/c/DONOTDELETE/MarketMind && git archive HEAD | tar -x -C $W; NM=/opt/marketmind/mia/athena/app/client/node_modules; C=$W/mia/athena/app/client; mkdir -p $C/node_modules; for e in $NM/* $NM/.bin; do [ -e $C/node_modules/\$(basename $e) ] || ln -sn $e $C/node_modules/\$(basename $e); done; cd $C && ./node_modules/.bin/vitest run && ./node_modules/.bin/next build"`
-  (never `ln -s` into an existing node_modules: it writes inside the live install)
-- python: the pytest command above for every suite you touched, plus `python -m pytest -q tests/ops` when you touch deploy/scripts.
+**Before every push run the pre-check (elevated WSL works, as you found):**
+`wsl.exe -d Ubuntu-22.04 -u root -- bash /mnt/c/DONOTDELETE/MarketMind/scripts/precheck.sh client` (UI work), `... python` (Python
+work), `... ops` (deploy/scripts work), or `... all`. It tests a clean copy of HEAD exactly like the release gate (commit first,
+then pre-check, then push). Push only on "PRECHECK PASSED". Never `ln -s` into the live node_modules yourself.
 Rules unchanged (one ticket per commit, test fails on the old code, commit by path, board row + board_summary, develop only).
 1. **T-553** you ARE allowed these two files: `mia/orchestrator/dashboard/desk-review.js` (+ node test) and
    `mia/orchestrator/risk_budget_router.py` (+ pytest). Spec in the row. ~1 h
