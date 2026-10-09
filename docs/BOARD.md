@@ -24,14 +24,14 @@ history. MIA's **Development** page reads this file.
 **Board cleanup 9 Oct 2026:** DONE (user-accepted 8 Oct) and SUPERSEDED rows moved verbatim to `docs/board-archive/2026-10.md` under "9 Oct 2026 cleanup"; statuses re-checked against git; built rows marked IN REVIEW with their commits; Codex tickets T-425..T-430 added.
 
 <!-- status:start -->
-**Status at a glance** — generated 09 Oct 2026 11:56 IST (after `956b64c`) by `python scripts/board_summary.py`; do not edit by hand.
+**Status at a glance** — generated 09 Oct 2026 11:56 IST (after `5613247`) by `python scripts/board_summary.py`; do not edit by hand.
 
 | Owner | IN PROGRESS | IN REVIEW | BLOCKED | TODO | DONE |
 |---|---|---|---|---|---|
-| Claude | 4 | 60 | 3 | 27 |  |
+| Claude | 4 | 60 | 3 | 28 |  |
 | Codex |  | 1 |  | 31 |  |
 | User |  |  |  | 3 |  |
-| **All (129)** | **4** | **61** | **3** | **61** | **0** |
+| **All (130)** | **4** | **61** | **3** | **62** | **0** |
 
 **In Progress:** T-509 (Claude), T-511 (Claude), T-526 (Claude), T-529 (Claude)
 
