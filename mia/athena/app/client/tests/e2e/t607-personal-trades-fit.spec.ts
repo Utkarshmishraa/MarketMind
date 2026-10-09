@@ -239,6 +239,8 @@ for (const [width, height] of VISUAL_SIZES) {
     await expect(page.locator('[data-testid="trade-row"][aria-current="true"]')).toContainText('71500 PE', {timeout: 60_000});
     await expect(page.locator('[data-chip="mode"]')).toContainText('SHADOW', {timeout: 30_000});
     await expect(page.getByTestId('trade-file')).toContainText('stream live');
+    // The mocked Tracker figures update just after mount; let the 400 ms value-change cue finish before pixel comparison.
+    await page.waitForTimeout(450);
     await expectScreen(page, `personal-trades-v2-${width}x${height}`);
   });
 }
