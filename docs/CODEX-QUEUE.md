@@ -47,6 +47,11 @@ Then, in order:
 15. **T-581** promote writes `/opt/marketmind/.deployed`. ~30 min
 16. **T-582** CLAUDE.md / docs/PROCESS.md match dev-gate.sh. ~15 min
 17. **T-583** read-only font-floor re-measure with the T-511 harness. ~30 min
+18. **T-584** live feel on the Next.js pages, one page per commit: Market insight v2 first, then Personal trades v2
+    (`components/market-insight/v2/*`, then `components/personal-v2/*` once T-532 follow-ups are done; NOT dashboard-v2 until
+    T-552 lands): tick flash on the changed number only (max once a second per cell), age counters ('closed · 15:30' after the
+    close), skeletons at final size instead of 'Loading…'. Spec: `docs/reviews/2026-10/postsession-2026-10-09/C-ui-dynamism.md`
+    items A-C. ~1.5 h
 NOT yours (other agents are editing): `mia/orchestrator/ideas/service.py|store.py|monitor.py|router.py|lifecycle.py`,
 `mia/orchestrator/loop_watchdog.py`, `components/dashboard-v2/*`, `components/personal-v2/*`, desk layout files
 (desk-v2.js, desk-model.js, desk-watch.*), `mia/trade_tracker/*`, held T-370 files (config.py, engine.py, dashboard.js).
