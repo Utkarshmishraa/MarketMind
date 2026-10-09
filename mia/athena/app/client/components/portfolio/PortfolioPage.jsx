@@ -1218,7 +1218,7 @@ export default function PortfolioPage() {
           <div style={{ fontSize: 12, lineHeight: 1.7, maxWidth: 480, margin: '0 auto' }}>
             This table lists only holdings you import or add here (kept in this browser); the Kite status is shown above.<br />Upload a CSV export from your broker or add stocks manually.<br />
             Supported columns:{' '}
-            <code style={{ background: 'rgba(255,255,255,0.07)', padding: '1px 5px', borderRadius: 4, fontSize: 11 }}>
+            <code style={{ background: 'rgba(255,255,255,0.07)', padding: '1px 5px', borderRadius: 4, fontSize: 12 }}>
               CSV or Excel (.xlsx) — Zerodha, Groww, Upstox, Paytm, Smallcase supported.
               Columns: Instrument, Qty., Avg. cost, LTP, Invested, Cur. val, P&amp;L, Net chg., Day chg.
             </code>

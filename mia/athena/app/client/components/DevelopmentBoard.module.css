@@ -29,6 +29,7 @@
 .ticket { width:100%; display:flex; flex-direction:column; align-items:flex-start; gap:7px; text-align:left; margin-bottom:8px; line-height:1.4; overflow-wrap:anywhere; }
 .ticket:last-child { margin-bottom:0; }
 .ticket strong { font-size:13px; font-weight:600; }
+.ticket small { font-size:12px; }
 .ticketMeta { font-size:12px; color:var(--muted); }
 .ticketStatus { font-size:12px; color:var(--muted); white-space:normal; text-align:left; }
 .empty { color:var(--muted); font-size:13px; line-height:1.6; }
