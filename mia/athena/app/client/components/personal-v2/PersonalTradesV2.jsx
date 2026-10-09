@@ -14,7 +14,7 @@ import {useTestMode} from '@/hooks/useTestMode';
 import {useNow, usePoll} from '../dashboard-v2/useDashV2';
 import CopyKiteSymbol from '../personal/CopyKiteSymbol';
 import {
-  ageText, allRows, budgetLine, buildLanes, closedSummary, defaultRow, FILTERS, readClosedOpen, writeClosedOpen, istDay, istHMS, matchesFilter, readPlan, rowView, stripFigures,
+  ageText, allRows, bandLine, budgetLine, buildLanes, closedSummary, defaultRow, FILTERS, readBandOpen, readClosedOpen, writeBandOpen, writeClosedOpen, istDay, istHMS, matchesFilter, readPlan, rowView, stripFigures,
   unavailableText, UNAVAILABLE,
 } from './model';
 import {GLOSSARY, readLearn, TOUR, WHY, writeLearn} from './teaching';
@@ -24,7 +24,8 @@ import JournalView from './JournalView';
 import {hasOpenPosition, LIVE_PRICES_MS, livePriceLine, loadLivePrices, mergeLivePrices} from './live-prices';
 import styles from './PersonalTradesV2.module.css';
 
-const VIEWS = [['trades', 'Trades'], ['performance', 'Performance'], ['journal', 'Journal, import and reconcile']];
+// T-607: [key, label, short label for the one-row toolbar below 1600 px (the full label stays the button's name)]
+const VIEWS = [['trades', 'Trades'], ['performance', 'Performance'], ['journal', 'Journal, import and reconcile', 'Journal']];
 const tone = v => (!isNum(v) || Number(v) === 0 ? undefined : Number(v) > 0 ? 'up' : 'down');
 const shortDay = d => (/^\d{4}-\d{2}-\d{2}$/.test(String(d || '')) ? `${d.slice(8, 10)}/${d.slice(5, 7)}` : '—');
 
@@ -70,14 +71,34 @@ export const loadRiskDay = () => getJson(`${orchestratorBaseUrl()}/api/orchestra
 
 // T-532 (T-529 V1/V6): the strip is one row of KPI cells (label, value, one-line basis with the full text in its title);
 // the status pills and buttons sit right-aligned on the view row below, so the band has no gaps and no second chip line.
-function Strip({strip, budget, syncMsg, now}) {
+// T-607: the page buttons stay on that row (with the views and the filter chips); the status pills head the trade list.
+// T-607 (user 9 Oct): one compact row (label over value + basis), the notes in a column at its end; the toggle folds it to
+// one summary line that keeps every warning word (bandLine), and the choice is remembered (readBandOpen / writeBandOpen).
+function BandToggle({open, onToggle}) {
+  return <button type="button" className={styles.bandToggle} aria-expanded={open} aria-controls="pt-band" onClick={onToggle} data-testid="band-toggle"
+    title={open ? 'Fold the day figures into one line' : 'Show the day figures'} aria-label={open ? 'Fold the day figures' : 'Show the day figures'}>
+    <span aria-hidden="true">{open ? '▾' : '▸'}</span></button>;
+}
+
+function Strip({strip, budget, syncMsg, now, open = true, onToggle}) {
   const afterClose = istHMS(now) >= '15:30:00';
   const k = (label, value, sub, t, testid, extra = {}) => <div className={styles.k} data-testid={testid} {...extra}><span>{label}</span><LiveNumber className={styles.num} tone={t} value={value} /><small title={sub}>{sub}</small></div>;
   const r = strip.risk;
   const g = strip.discipline?.giveBack, e = strip.discipline?.entries;
   const riskSub = r.state === 'ok' ? r.sub : r.state === 'pc-only' ? r.text : [r.reason || r.text.replace(`${UNAVAILABLE}: `, ''), r.floorText, r.noAlert].filter(Boolean).join(' · ');
-  return <header className={styles.strip} aria-label="Today" data-stale={strip.stale && !afterClose ? 'true' : undefined}>
-    <div className={styles.kpiRow}>
+  if (!open) {
+    const line = bandLine(strip, {budget, afterClose});
+    return <header className={`${styles.strip} ${styles.band}`} aria-label="Today" data-band="folded" data-stale={strip.stale && !afterClose ? 'true' : undefined}>
+      <BandToggle open={false} onToggle={onToggle} />
+      <p className={styles.bandLine} id="pt-band" data-testid="band-summary" title={line.title}>
+        {line.parts.map((p, i) => <span key={p.key}>{i ? <span className={styles.dim} aria-hidden="true"> · </span> : null}{p.label} <b className={styles.num} data-tone={p.tone}>{p.value}</b></span>)}
+      </p>
+      {syncMsg ? <p className={styles.budget} role="status">{syncMsg}</p> : null}
+    </header>;
+  }
+  return <header className={`${styles.strip} ${styles.band}`} aria-label="Today" data-stale={strip.stale && !afterClose ? 'true' : undefined}>
+    {onToggle ? <BandToggle open onToggle={onToggle} /> : null}
+    <div className={styles.kpiRow} id="pt-band">
       {k(strip.realised.label, fmtRupees(strip.realised.value), strip.realised.sub, tone(strip.realised.value), 'strip-realised')}
       {k('Gross today', fmtRupees(strip.gross.value), strip.gross.sub, tone(strip.gross.value))}
       {k('Charges today', `${fmtRupees(strip.charges.value, {signed: false})}${strip.charges.rText ? ` ${strip.charges.rText}` : ''}`, strip.charges.sub)}
@@ -89,25 +110,36 @@ function Strip({strip, budget, syncMsg, now}) {
       <div className={styles.k} data-testid="strip-entries" data-reached={e?.reached ? 'true' : undefined} title={e ? `Counting basis: ${e.basis}.${e.source ? ` Advisory limit: ${e.source} (D-006: information only, nothing is blocked).` : ''}${e.history ? ` History: ${e.history}.` : ''}` : undefined}><span>Trades today</span>
         <LiveNumber className={styles.num} tone={e?.reached ? 'act' : undefined} value={fmtInt(strip.trades.value)} /><small title={e ? e.sub : strip.trades.sub}>{e ? e.sub : strip.trades.sub}</small></div>
     </div>
-    {strip.discipline?.entries?.flag ? <p className={styles.budget} data-testid="entries-advisory" role="note" title={strip.discipline.entries.flag}>{strip.discipline.entries.flag}</p> : null}
-    {budget ? <p className={styles.budget} data-testid="daily-budget" data-unavailable={/UNAVAILABLE/.test(budget) ? 'true' : undefined} title={budget}>{budget}</p> : null}
-    {syncMsg ? <p className={styles.budget} role="status">{syncMsg}</p> : null}
+    {strip.discipline?.entries?.flag || budget || syncMsg ? <div className={styles.notes}>
+      {strip.discipline?.entries?.flag ? <p className={styles.budget} data-testid="entries-advisory" role="note" title={strip.discipline.entries.flag}>{strip.discipline.entries.flag}</p> : null}
+      {budget ? <p className={styles.budget} data-testid="daily-budget" data-unavailable={/UNAVAILABLE/.test(budget) ? 'true' : undefined} title={budget}>{budget}</p> : null}
+      {syncMsg ? <p className={styles.budget} role="status">{syncMsg}</p> : null}
+    </div> : null}
   </header>;
 }
 
-/** The status pills and page buttons, right-aligned on the view row (T-529 V6). */
-function StatusActs({strip, phone, demo, learn, onLearn, onTour, onSync, syncing, positionsError, now}) {
+/**
+ * The status pills (fills sync, live prices, reconcile, read-only, DEMO). T-607: they head the trade list (they describe
+ * the rows under them) as one line of small pills that wraps instead of widening the page; each keeps its full text.
+ */
+function StatusPills({strip, phone, demo, positionsError, now}) {
   const afterClose = istHMS(now) >= '15:30:00';
   const syncLabel = strip.lastSync ? `${afterClose ? 'closed · 15:30 · ' : strip.stale ? 'STALE · ' : ''}fills synced ${istHMS(strip.lastSync)}${afterClose ? '' : ` (${ageText(strip.age)})`}` : `Kite fills: ${positionsError ? UNAVAILABLE : 'not synced yet'}`;
-  return <div className={styles.statusActs} role="group" aria-label="Status and page controls">
-    <span className={styles.pill} data-tone={strip.stale && !afterClose ? 'act' : undefined}>{syncLabel}</span>
-    {strip.livePrices ? <span className={styles.pill} data-testid="live-prices" data-tone={strip.livePrices.delayed || strip.livePrices.stale ? 'act' : undefined}>{afterClose ? 'closed · 15:30' : strip.livePrices.text}</span> : null}
+  return <div className={styles.statusActs} role="group" aria-label="Status" data-testid="pt-status">
+    <span className={styles.pill} data-tone={strip.stale && !afterClose ? 'act' : undefined} title={syncLabel}>{syncLabel}</span>
+    {strip.livePrices ? <span className={styles.pill} data-testid="live-prices" data-tone={strip.livePrices.delayed || strip.livePrices.stale ? 'act' : undefined} title={afterClose ? 'closed · 15:30' : strip.livePrices.text}>{afterClose ? 'closed · 15:30' : strip.livePrices.text}</span> : null}
     <span className={styles.pill} data-testid="reconcile-state" title="No reconcile endpoint exists yet (backend ticket T-391.BE2)">Reconcile: {UNAVAILABLE}</span>
-    {!phone ? <button type="button" className={styles.pill} onClick={onSync} disabled={syncing}>{syncing ? 'Syncing…' : 'Sync now'}</button> : null}
-    <button type="button" className={styles.pill} aria-pressed={learn} onClick={onLearn}>{learn ? '✓ ' : ''}Learn mode {learn ? 'on' : 'off'}</button>
-    <button type="button" className={styles.pill} onClick={onTour}>Tour</button>
     {phone ? <span className={styles.pill} data-tone="decide" data-testid="read-only">Read-only (LAN)</span> : null}
     {demo ? <span className={styles.demo}>DEMO DATA</span> : null}
+  </div>;
+}
+
+/** The page buttons at the end of the toolbar row (T-529 V6; T-607 one row with the views and filters). */
+function PageActs({phone, learn, onLearn, onTour, onSync, syncing}) {
+  return <div className={styles.pageActs} role="group" aria-label="Page controls">
+    {!phone ? <button type="button" className={styles.pill} onClick={onSync} disabled={syncing}>{syncing ? 'Syncing…' : 'Sync now'}</button> : null}
+    <button type="button" className={styles.pill} aria-pressed={learn} onClick={onLearn} aria-label={`Learn mode ${learn ? 'on' : 'off'}`} title={`Learn mode ${learn ? 'on' : 'off'}: plain-words notes on this page`}>{learn ? '✓ ' : ''}Learn {learn ? 'on' : 'off'}</button>
+    <button type="button" className={styles.pill} onClick={onTour}>Tour</button>
   </div>;
 }
 
@@ -154,6 +186,10 @@ export function PersonalTradesView(props) {
   useEffect(() => setClosedPref(readClosedOpen()), []);
   const closedOpen = closedPref ?? !(lanes.open.length || lanes.carried.length);
   const toggleClosed = () => { const next = !closedOpen; setClosedPref(next); writeClosedOpen(next); };
+  // T-607: the summary band is open by default; folding it is remembered in this browser
+  const [bandOpen, setBandOpen] = useState(true);
+  useEffect(() => setBandOpen(readBandOpen()), []);
+  const toggleBand = () => { const next = !bandOpen; setBandOpen(next); writeBandOpen(next); };
   const closedSum = closedSummary([...pick(lanes.closedToday), ...pick(lanes.earlier)]);
   // T-532: in the Trades view the footer ends the trade list, so the list and the file are the only scrollers
   const foot = <footer className={styles.foot}>
@@ -162,36 +198,41 @@ export function PersonalTradesView(props) {
     {selected ? <span>Kite symbol <CopyKiteSymbol symbol={selected.p.tradingsymbol} exchange={selected.p.exchange} compact /></span> : null}
   </footer>;
   return <main className={styles.root} data-phone={phone ? 'true' : 'false'} data-view={view} data-testid="pt-v2">
-    {loading ? <LoadingStrip /> : <Strip strip={strip} budget={budget} syncMsg={syncMsg} now={now} />}
+    {loading ? <LoadingStrip /> : <Strip strip={strip} budget={budget} syncMsg={syncMsg} now={now} open={bandOpen} onToggle={toggleBand} />}
     {tourStep != null ? <div className={styles.tour} role="dialog" aria-label="Page tour"><b>Tour {tourStep + 1} of {TOUR.length}: {TOUR[tourStep][0]}</b><span className={styles.grow}>{TOUR[tourStep][1]}</span>
       <button type="button" className={styles.btn} onClick={onTourNext}>{tourStep + 1 < TOUR.length ? 'Next' : 'Done'}</button><button type="button" className={styles.btn} onClick={onTourSkip}>Skip</button></div> : null}
+    {/* T-607: one toolbar row: the views, then (Trades view) the filter chips and the range, then the page buttons */}
     <nav className={styles.views} aria-label="View">
-      {VIEWS.map(([k, label]) => <button key={k} type="button" aria-pressed={view === k} onClick={() => onView?.(k)}>{view === k ? '✓ ' : ''}{label}</button>)}
+      <div className={styles.viewSeg} role="group" aria-label="Views">
+        {VIEWS.map(([k, label, short]) => <button key={k} type="button" aria-pressed={view === k} onClick={() => onView?.(k)} title={label} aria-label={short ? label : undefined}>{view === k ? '✓ ' : ''}{short ? <><span className={styles.viewFull}>{label}</span><span className={styles.viewShort} aria-hidden="true">{short}</span></> : label}</button>)}
+      </div>
+      {view === 'trades' ? <div className={styles.chips} role="group" aria-label="Filter">
+        {FILTERS.map(([k, label]) => <button key={k} type="button" className={styles.chip} aria-pressed={filter === k} onClick={() => onFilter?.(k)}>{filter === k ? '✓ ' : ''}{label} {counts[k]}</button>)}
+        {/* T-532 (T-529 V1): the date range sits behind one chip; it only changes the "Earlier" lane */}
+        <details className={styles.rangeBox} data-testid="range">
+          <summary className={styles.chip} title="Earlier trades in this range">Range {shortDay(range?.from)} – {shortDay(range?.to)}</summary>
+          <div className={styles.range}>
+            <label>From<input type="date" value={range?.from || ''} max={range?.to || undefined} onChange={e => onRange?.({...range, from: e.target.value})} /></label>
+            <label>To<input type="date" value={range?.to || ''} min={range?.from || undefined} onChange={e => onRange?.({...range, to: e.target.value})} /></label>
+            <span className={styles.dim}>Earlier trades in this range</span>
+          </div>
+        </details>
+      </div> : null}
       <span className={styles.grow} />
-      <StatusActs strip={strip} phone={phone} demo={demo} learn={learn} onLearn={onLearn} onTour={onTour} onSync={onSync} syncing={syncing} positionsError={errors.positions} now={now} />
+      <PageActs phone={phone} learn={learn} onLearn={onLearn} onTour={onTour} onSync={onSync} syncing={syncing} />
       {learn ? <button type="button" className={styles.btn} onClick={() => setGlossary(g => !g)} aria-expanded={glossary}>Glossary</button> : null}
       <a className={styles.link} href="?pt=v1" title="Back to the current Personal trades page (remembered in this browser)">Current page</a>
     </nav>
+    {view === 'trades' ? null : <StatusPills strip={strip} phone={phone} demo={demo} positionsError={errors.positions} now={now} />}
     {glossary ? <Glossary onClose={() => setGlossary(false)} /> : null}
     {errors.positions ? <p className={styles.crit} role="alert">Trade Tracker positions: {UNAVAILABLE} ({errors.positions}). Showing the last rows read, if any.</p> : null}
-    {view === 'trades' ? <div className={styles.grid}>
+    {view === 'trades' ? <div className={styles.grid} data-testid="pt-grid">
       <section className={styles.listCol} aria-label="Your trades">
         <div className={styles.listHead}>
-          <div className={styles.chips} role="group" aria-label="Filter">
-            {FILTERS.map(([k, label]) => <button key={k} type="button" className={styles.chip} aria-pressed={filter === k} onClick={() => onFilter?.(k)}>{filter === k ? '✓ ' : ''}{label} {counts[k]}</button>)}
-            {/* T-532 (T-529 V1): the date range sits behind one chip; it only changes the "Earlier" lane */}
-            <details className={styles.rangeBox} data-testid="range">
-              <summary className={styles.chip} title="Earlier trades in this range">Range {shortDay(range?.from)} – {shortDay(range?.to)}</summary>
-              <div className={styles.range}>
-                <label>From<input type="date" value={range?.from || ''} max={range?.to || undefined} onChange={e => onRange?.({...range, from: e.target.value})} /></label>
-                <label>To<input type="date" value={range?.to || ''} min={range?.from || undefined} onChange={e => onRange?.({...range, to: e.target.value})} /></label>
-                <span className={styles.dim}>Earlier trades in this range</span>
-              </div>
-            </details>
-          </div>
+          <StatusPills strip={strip} phone={phone} demo={demo} positionsError={errors.positions} now={now} />
           {errors.trades ? <p className={styles.crit} role="alert">Closed trades: {UNAVAILABLE} ({errors.trades})</p> : null}
         </div>
-        <div className={styles.list}>
+        <div className={styles.list} data-testid="pt-list">
           {lanes.carried.length ? <Lane title="Open · carried" rows={pick(lanes.carried)} ctx={ctx} selectedId={selectedId} onSelect={onSelect} viewed={viewed} /> : null}
           {loading ? <div className={styles.laneSkeleton} aria-label="Loading positions" data-testid="personal-list-skeleton">{Array.from({length: 3}, (_, i) => <i key={i} />)}</div> : <Lane title="Open now" rows={pick(lanes.open)} ctx={ctx} selectedId={selectedId} onSelect={onSelect} viewed={viewed} />}
           {!loading && !lanes.open.length && !lanes.carried.length && !errors.positions ? <p className={styles.empty}>No open positions. Nothing open right now, or Kite is not logged in on the live machine.</p> : null}

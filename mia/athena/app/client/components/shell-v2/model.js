@@ -144,30 +144,30 @@ export function oldestStamp(stamps) {
  * when unreadable); `machine` = 'live' | 'dev' | null; `stamps` = index quote timestamps.
  */
 export function kiteView({kite, machine, phase, stamps, staleSeconds, now}) {
-  if (machine === 'dev') return {text: 'dev PC · never logs in to Kite', tone: 'info', kind: 'dev'};
-  if (kite === undefined) return {text: 'Kite …', tone: 'info', kind: 'checking'};
-  if (kite === null) return {text: 'Kite ? (status unreadable)', tone: 'action', kind: 'unknown'};
+  if (machine === 'dev') return {text: 'dev PC · never logs in to Kite', short: 'dev PC · no Kite', tone: 'info', kind: 'dev'};
+  if (kite === undefined) return {text: 'Kite …', short: 'Kite …', tone: 'info', kind: 'checking'};
+  if (kite === null) return {text: 'Kite ? (status unreadable)', short: 'Kite ?', tone: 'action', kind: 'unknown'};
   if (kite.connected) {
     const oldest = oldestStamp(stamps);
     const age = oldest ? ageSeconds(oldest, now) : null;
     const pid = phase?.id;
-    if (age === null) return {text: 'Kite logged in · quote age UNAVAILABLE', tone: 'info', kind: 'ok'};
-    if (pid === 'AUCTION') return {text: 'Kite logged in · quotes frozen (auction)', tone: 'info', kind: 'frozen', age};
+    if (age === null) return {text: 'Kite logged in · quote age UNAVAILABLE', short: 'Kite · age UNAVAILABLE', tone: 'info', kind: 'ok'};
+    if (pid === 'AUCTION') return {text: 'Kite logged in · quotes frozen (auction)', short: 'Kite · frozen', tone: 'info', kind: 'frozen', age};
     if (AFTER.has(pid)) {
       const when = pid === 'EARLY' || pid === 'PREOPEN' ? 'before the open' : 'market closed';
-      return {text: `Kite logged in · last quotes ${ageText(age)} old (${when})`, tone: 'info', kind: 'closed', age};
+      return {text: `Kite logged in · last quotes ${ageText(age)} old (${when})`, short: `Kite · ${ageText(age)} old`, tone: 'info', kind: 'closed', age};
     }
     const limit = Number.isFinite(staleSeconds) && staleSeconds > 0 ? staleSeconds : null;
-    if (limit === null) return {text: `Kite logged in · quotes ${ageText(age)} · stale limit UNAVAILABLE`, tone: 'action', kind: 'stale', age};
-    if (age > limit) return {text: `Kite logged in · quotes ${ageText(age)} · STALE (over ${limit} s)`, tone: 'action', kind: 'stale', age};
-    return {text: `Kite logged in · quotes ${ageText(age)}`, tone: 'ok', kind: 'ok', age};
+    if (limit === null) return {text: `Kite logged in · quotes ${ageText(age)} · stale limit UNAVAILABLE`, short: `Kite · ${ageText(age)} · limit ?`, tone: 'action', kind: 'stale', age};
+    if (age > limit) return {text: `Kite logged in · quotes ${ageText(age)} · STALE (over ${limit} s)`, short: `Kite STALE ${ageText(age)}`, tone: 'action', kind: 'stale', age};
+    return {text: `Kite logged in · quotes ${ageText(age)}`, short: `Kite · ${ageText(age)}`, tone: 'ok', kind: 'ok', age};
   }
-  if (kite.tokenUnverified) return {text: 'Kite unverified (Kite unreachable)', tone: 'action', kind: 'unverified'};
+  if (kite.tokenUnverified) return {text: 'Kite unverified (Kite unreachable)', short: 'Kite unverified', tone: 'action', kind: 'unverified'};
   if (kite.tokenExpired) {
     const live = phase && !['CLOSED', 'HOLIDAY', 'UNVERIFIED'].includes(phase.id);
-    return {text: `Kite expired (token ends ${KITE_TOKEN.expiresAt}) · log in on the live PC`, tone: live ? 'critical' : 'action', kind: 'expired'};
+    return {text: `Kite expired (token ends ${KITE_TOKEN.expiresAt}) · log in on the live PC`, short: 'Kite EXPIRED', tone: live ? 'critical' : 'action', kind: 'expired'};
   }
-  return {text: 'Kite not logged in · log in on the live PC', tone: 'action', kind: 'none'};
+  return {text: 'Kite not logged in · log in on the live PC', short: 'Kite not logged in', tone: 'action', kind: 'none'};
 }
 
 /** The data-source pill, only while some family's source is not Kite (review must-fix 2). null when all Kite / unknown. */
@@ -177,12 +177,12 @@ export function dataSourcePill(selection) {
   const remote = names.some((n) => providerLabel(n).tone === 'remote');
   const label = names.map((n) => `${providerLabel(n).tone === 'remote' ? 'REMOTE ' : ''}${providerLabel(n).short}`).join(' + ');
   const detail = Object.entries(selection).map(([family, name]) => `${family.replace(/_/g, ' ')}: ${providerLabel(name).long}`).join(' · ');
-  return {text: `Data: ${label}`, detail, tone: remote ? 'action' : 'info'};
+  return {text: `Data: ${label}`, short: remote ? 'Data: REMOTE' : 'Data: not Kite', detail, tone: remote ? 'action' : 'info'};
 }
 
 /** The mode pill from the Orchestrator settings overview (read-only). "no orders" is a fixed fact of the system. */
 export function modeView(overview) {
-  if (!overview) return {text: 'mode not reported · no orders', tone: 'action', mode: null, forwarding: 'unknown'};
+  if (!overview) return {text: 'mode not reported · no orders', short: 'mode ?', tone: 'action', mode: null, forwarding: 'unknown'};
   const rows = buildControls({overview});
   const tm = rows.find((r) => r.id === 'trading-mode');
   const fwd = rows.find((r) => r.id === 'forwarding');
@@ -190,8 +190,13 @@ export function modeView(overview) {
   const forwarding = fwd?.state || 'unknown';
   const fwdText = forwarding === 'off' ? 'OFF' : forwarding === 'on' ? 'ON' : '?';
   const safe = mode === 'SHADOW' && forwarding === 'off';
-  return {text: `${mode || 'mode ?'} · forwarding ${fwdText} · no orders`, tone: safe ? 'info' : 'action', mode, forwarding};
+  // T-607: the one-row header shows the short form; forwarding is named whenever it is not the safe OFF
+  const short = safe ? mode : `${mode || 'mode ?'} · fwd ${fwdText}`;
+  return {text: `${mode || 'mode ?'} · forwarding ${fwdText} · no orders`, short, tone: safe ? 'info' : 'action', mode, forwarding};
 }
+
+/** T-607: the phase pill's short form for the one-row header (the head of the label, e.g. "IN SESSION", "UNVERIFIED"). */
+export const phaseShort = (phase) => String(phase?.label || '').split(' · ')[0];
 
 /** The browser tab title: "Page · MarketMind". */
 export const tabTitle = (pageName) => (pageName ? `${pageName} · MarketMind` : 'MarketMind');

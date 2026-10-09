@@ -358,6 +358,37 @@ export function readClosedOpen() {
 export function writeClosedOpen(v) {
   try { window.localStorage.setItem(CLOSED_OPEN_KEY, v ? 'true' : 'false'); } catch { /* storage blocked: the choice lasts this visit */ }
 }
+/**
+ * T-607 (user 9 Oct: the page is cut at the bottom on the 125%-scaled laptop): the summary band folds to one line. Open
+ * by default; the user's choice is remembered in this browser (a UI preference only; storage may be blocked).
+ */
+export const BAND_OPEN_KEY = 'mia.personalTradesV2.bandOpen';
+export function readBandOpen(storage) {
+  try { const v = (storage ?? window.localStorage).getItem(BAND_OPEN_KEY); return v === 'false' ? false : true; } catch { return true; }
+}
+export function writeBandOpen(v, storage) {
+  try { (storage ?? window.localStorage).setItem(BAND_OPEN_KEY, v ? 'true' : 'false'); } catch { /* storage blocked: the choice lasts this visit */ }
+}
+/**
+ * The folded band's one line: the four figures a trader checks first, each with its word. Every warning the open band
+ * shows stays here as a word (STALE fills, loss-at-stops UNAVAILABLE, the advisory entries flag, an unknown daily
+ * budget), so folding never hides one. Returns {parts: [{key, label, value, tone?}], warn: boolean, title}.
+ */
+export function bandLine(strip, {budget = null, afterClose = false} = {}) {
+  if (!strip) return {parts: [], warn: false, title: ''};
+  const r = strip.risk || {};
+  const stale = Boolean(strip.stale) && !afterClose;
+  const tone = v => (!isNum(v) || Number(v) === 0 ? undefined : Number(v) > 0 ? 'up' : 'down');
+  const parts = [
+    {key: 'realised', label: strip.realised?.label || 'Realised today', value: fmtRupees(strip.realised?.value), tone: tone(strip.realised?.value)},
+    {key: 'open', label: 'Open P&L', value: `${fmtRupees(strip.open?.value)}${stale ? ' · fills STALE' : ''}`, tone: stale ? 'act' : tone(strip.open?.value)},
+    {key: 'risk', label: 'Loss if every stop fills', value: r.state === 'ok' ? r.text : r.state === 'pc-only' ? 'PC only' : UNAVAILABLE, tone: r.state === 'unavailable' ? 'act' : undefined},
+    {key: 'trades', label: 'Trades today', value: `${fmtInt(strip.trades?.value)}${strip.discipline?.entries?.reached ? ' · advisory limit reached' : ''}`, tone: strip.discipline?.entries?.reached ? 'act' : undefined},
+  ];
+  if (budget && /UNAVAILABLE/.test(budget)) parts.push({key: 'budget', label: 'Daily budget', value: UNAVAILABLE, tone: 'act'});
+  const warn = parts.some(p => p.tone === 'act');
+  return {parts, warn, title: parts.map(p => `${p.label} ${p.value}`).join(' · ')};
+}
 /** The row selected before the user picks one: the first open trade (carried first, as listed), else the first row. */
 export const defaultRow = lanes => [...lanes.carried, ...lanes.open][0] || allRows(lanes)[0] || null;
 

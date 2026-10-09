@@ -269,7 +269,7 @@ export default function TradeFile({row, ctx}) {
   return <section className={styles.file} aria-label="Trade file" data-testid="trade-file">
     <div className={styles.fileHead}>
       <div>
-        <h2>{name}</h2>
+        <h2 title={name}>{name}</h2>
         <div className={styles.kind}>
           {open ? (p.carried ? 'Open · carried from an earlier session' : 'Open now') : istDay(p.exit_at) === istDay(ctx.now) ? 'Closed today' : `Closed ${istDay(p.exit_at) || DASH}`}
           {product ? <> · <Tag tier="info">{product}</Tag></> : <> · product {UNKNOWN}</>}
@@ -285,7 +285,7 @@ export default function TradeFile({row, ctx}) {
       </div>
     </div>
     {why ? <p className={styles.whyText} role="note">{WHY[chip.why] || ''}</p> : null}
-    <div className={styles.body}>
+    <div className={styles.body} data-testid="trade-file-body">
       <Summary p={p} ctx={ctx} open={open} />
       <div className={styles.flow}>
         <Step n={1} title="The alert that led to it" state="na" tag={['N/A', 'info']} learn={learn.alert} lead="No MIA alert is linked to this trade: you took it yourself.">

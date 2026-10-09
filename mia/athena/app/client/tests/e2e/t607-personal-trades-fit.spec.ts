@@ -1,0 +1,230 @@
+import {test, expect, type Page} from '@playwright/test';
+
+// T-607 (user 9 Oct ~18:45, live: "width/height cut at the bottom and a horizontal scroll visible"). Personal trades v2 at
+// the live laptop's 125%-scaled viewport (1536x730), 1366x768, 1673x908 and 1280x720: the trade list and the trade file
+// each get >= 60% of the viewport height, the document is never wider than the viewport, the page does not scroll, and
+// the shared shell header is ONE row from 1280 px (on every page). SIMULATED payloads only: every backend request is
+// answered here (a catch-all refuses anything unmocked), so no live market data and no live personal P&L is read or
+// captured. The clock is fixed to a trading-day session time. Run against a server built from this checkout, e.g.
+//   NEXT_DIST_DIR=.next-dev npx next dev -p 3217   then   PT_V2_BASE_URL=http://127.0.0.1:3217 npx playwright test t607
+// T607_SHOTS=<dir> (and T607_TAG=before|after) also writes the screenshots.
+test.use({channel: process.platform === 'win32' ? 'msedge' : undefined, baseURL: process.env.PT_V2_BASE_URL || undefined});
+
+const AT = '2026-10-08T11:41:58+05:30';   // Thursday 8 Oct 2026, mid-session
+const NOW = new Date(AT);
+const istDay = (d: Date) => new Date(d.getTime() + 330 * 60_000).toISOString().slice(0, 10);
+const today = istDay(NOW);
+const at = (hms: string, day = today) => new Date(`${day}T${hms}+05:30`).toISOString();
+const daysAgo = (n: number) => istDay(new Date(NOW.getTime() - n * 86_400_000));
+
+// A long contract name on purpose (the live overflow suspect), plus a no-levels leg and ten closed trades.
+const OPEN_LEVELS = {
+  id: 'O1', status: 'OPEN', tradingsymbol: 'SENSEX2610871500PE', display_name: 'SENSEX 8th w OCT 71500 PE (fixture, long contract name)', underlying: 'SENSEX', option_type: 'PE',
+  kind: 'OPTION', exchange: 'BFO', product: 'NRML', side: 'BUY', quantity: 40, lots: 2, lot_size: 20, max_quantity: 40, avg_price: 150.4,
+  ltp: 152.6, pnl: 88, unrealised: 88, realised: 0, pnl_pct: 1.46, opened_at: at('09:51:00'), price_source: 'KITE_WS_TICK_LAST', price_at: at('11:41:50'),
+  levels: {status: 'AVAILABLE', stop: 138.2, targets: [162.5, 171.0, 184.25], underlying_invalidation: 81710, method: 'atr', config_version: 'levels-v3'},
+  risk_now: {stop: 138.2, stop_source: 'MIA_RULE', risk_at_stop: 488, risk_at_stop_r: 0.08, r_multiple_now: 0.18},
+  risk_inputs: {status: 'OPEN', entry_charges: 20.5, partial_exit_charges: 0, current_stop: 138.2, stop_source: 'MIA_RULE'},
+  sizing: {budget: 6000, budget_label: '1R (simulated)', lots_that_fit: 2},
+  events: [{type: 'POSITION_OPENED', at: at('09:51:00'), price: 150.4}],
+};
+const OPEN_NO_LEVELS = {
+  ...OPEN_LEVELS, id: 'O2', tradingsymbol: 'BANKNIFTY26OCT56500CE', display_name: 'BANKNIFTY OCT 56500 CE', underlying: 'BANKNIFTY', option_type: 'CE', exchange: 'NFO',
+  lot_size: 30, quantity: 30, max_quantity: 30, lots: 1, avg_price: 210, ltp: 204.5, pnl: -165, unrealised: -165, opened_at: at('10:20:00'),
+  levels: {status: 'UNAVAILABLE', stop: null, targets: [], reasons: ['Orchestrator levels unreachable (simulated)']},
+  risk_now: {stop: 196, stop_source: 'USER', risk_at_stop: 512, risk_at_stop_r: 0.09, r_multiple_now: -0.39},
+  user_plan: {stop: 196, initial_stop: 196, initial_set_at: at('10:21:00'), set_at: at('10:21:00'), source: 'USER', moves: []},
+  events: [],
+};
+const closed = (i: number, day: string) => ({
+  id: `C${i}`, tradingsymbol: `FEDERALBNK26OCT${200 + i}CE`, display_name: `FEDERALBNK OCT ${200 + i} CE`, underlying: 'FEDERALBNK', option_type: 'CE', kind: 'OPTION',
+  exchange: 'NFO', product: 'MIS', side: 'BUY', entry_at: at('10:02:00', day), exit_at: at('10:40:00', day), entry_price: 4.5 + i / 10, exit_price: 5.1 + i / 10,
+  quantity: 5000, lots: 1, lot_size: 5000, gross_pnl: 3000, net_pnl: 2930.5, r_gross: 1.2, r_net: 1.17, r_multiple: 1.2,
+  costs: {brokerage: 40, stt: 18, exchange: 6, sebi: 0.01, stamp_duty: 0.2, gst: 5.29, total: 69.5, orders: 2},
+  stop: 4.0, stop_source: 'MIA_RULE', outcome: 'T1_BEFORE_STOP', events: ['TARGET_1_HIT'], hold_minutes: 38,
+  levels_at_entry: {stop: 4.0, targets: [5.1 + i / 10, 5.6 + i / 10], method: 'atr', config_version: 'levels-v3'},
+});
+const POSITIONS = {
+  as_of: NOW.toISOString(), items: [OPEN_LEVELS, OPEN_NO_LEVELS],
+  day: {realised: 2930.5, closed_gross: 3000, costs: 69.5, unrealised: -77, open_legs: 2, entries_today: 3},
+  sync: {last_ok_sync_at: NOW.toISOString(), last_sync_status: 'OK', market: 'OPEN'}, quote: {stream: {connected: true}},
+};
+const TRADES = {items: [closed(0, today), ...Array.from({length: 9}, (_, i) => closed(i + 1, daysAgo(i + 1)))], totals: null};
+
+type Status = 'calm' | 'warnings';
+async function mockBackends(page: Page, status: Status = 'calm') {
+  const json = (body: unknown, code = 200) => ({status: code, contentType: 'application/json', body: JSON.stringify(body)});
+  const base = new URL(process.env.PT_V2_BASE_URL || 'http://127.0.0.1:3000');
+  await page.route('**/*', async route => {   // refuse everything not mocked below (registered first, so specific routes win)
+    const u = new URL(route.request().url());
+    if (u.origin === base.origin && !u.pathname.startsWith('/mia-backend/') && (!u.pathname.startsWith('/api/') || u.pathname === '/api/shell/context')) return route.continue();
+    return route.fulfill(json({detail: 'e2e fixture: not mocked'}, 503));
+  });
+  const warn = status === 'warnings';
+  await page.route('**/mia-backend/tracker/api/tracker/personal/positions*', route => route.fulfill(json(POSITIONS)));
+  await page.route('**/mia-backend/tracker/api/tracker/personal/trades*', route => route.fulfill(json(TRADES)));
+  await page.route('**/mia-backend/tracker/api/tracker/personal/prices*', route => route.fulfill(json({items: [], quote: {state: 'LIVE', label: 'live (simulated)'}})));
+  await page.route('**/mia-backend/orchestrator/api/orchestrator/risk-day*', route => route.fulfill(json({enforcement: 'ADVISORY', blocking: false, one_r: 6000, daily_limit_r: 3, daily_budget: 18000, realised_net: 2930.5, open_risk: 1000, used: null, used_pct: null, legs: []})));
+  // shell status: a calm session, or every warning at once (unverified calendar, Kite expired, a remote data source)
+  await page.route('**/mia-backend/orchestrator/api/orchestrator/session/mode*', route => route.fulfill(warn
+    ? json({detail: 'down'}, 503)
+    : json({mode: 'LIVE', session: 'ACTIVE', trading_day: true, calendar_verified: true, label: 'LIVE', closes_in_seconds: 13_000})));
+  await page.route('**/broker/kite/status*', route => route.fulfill(json(warn ? {connected: false, hasCredentials: true, tokenExpired: true} : {connected: true, hasCredentials: true})));
+  await page.route('**/mia-backend/orchestrator/api/market/indices*', route => route.fulfill(json({indices: [{symbol: 'NIFTY', timestamp: new Date(NOW.getTime() - 3000).toISOString()}]})));
+  await page.route('**/data-sources*', route => route.fulfill(json({selection: warn ? {indices: 'INSIGHT_REMOTE'} : {market_data: 'KITE'}})));
+  await page.route('**/mia-backend/orchestrator/api/orchestrator/settings-overview*', route => route.fulfill(json({settings: [
+    {id: 'rules.trading_mode', value: 'SHADOW', display: 'SHADOW'}, {id: 'alerts.forwarding', value: false, display: 'OFF'}]})));
+}
+
+async function open(page: Page, width: number, height: number, path = '/personal-trades?pt=v2', status: Status = 'calm') {
+  await page.setViewportSize({width, height});
+  await page.clock.setFixedTime(NOW);
+  await mockBackends(page, status);
+  await page.goto(path);
+  await page.addStyleTag({content: 'nextjs-portal { display: none !important; }'});   // dev-only error overlay
+}
+
+/** Heights of the shell header, the list and trade-file scrollers, and every overflow fact, measured in the page. */
+async function facts(page: Page) {
+  return page.evaluate(() => {
+    const h = (sel: string) => { const el = document.querySelector(sel); return el ? el.getBoundingClientRect().height : 0; };
+    const doc = document.documentElement;
+    // the widest element sticking out past the viewport, for the failure message
+    let widest = '';
+    let right = innerWidth;
+    for (const el of document.querySelectorAll('body *')) {
+      const r = el.getBoundingClientRect();
+      if (r.width && r.right > right + 1 && getComputedStyle(el).position !== 'fixed') { right = r.right; widest = `${el.tagName}.${String((el as HTMLElement).className).slice(0, 50)} → ${Math.round(r.right)}`; }
+    }
+    const content = document.getElementById('shell-content');
+    return {
+      vh: innerHeight, vw: innerWidth, scrollWidth: doc.scrollWidth,
+      header: h('[data-shell="v2"] > header'),
+      list: h('[data-testid="pt-list"]'), body: h('[data-testid="trade-file-body"]'), grid: h('[data-testid="pt-grid"]'),
+      docScroll: doc.scrollHeight > innerHeight + 1,
+      contentScroll: content ? content.scrollHeight > content.clientHeight + 1 : false,
+      widest,
+    };
+  });
+}
+
+const SIZES = [[1536, 730], [1366, 768], [1673, 908], [1280, 720]] as const;
+
+for (const [width, height] of SIZES) {
+  test(`T-607 personal trades at ${width}x${height}: list and trade file >= 60% high, no page scroll, one-row header`, async ({page}, info) => {
+    await open(page, width, height);
+    await expect(page.getByTestId('trade-file')).toBeVisible({timeout: 60_000});
+    await expect(page.locator('[data-testid="trade-row"][aria-current="true"]')).toContainText('71500 PE');
+    await expect(page.locator('[data-chip="mode"]')).toContainText('SHADOW', {timeout: 30_000});
+    await page.mouse.move(0, 0);
+    await page.waitForTimeout(400);
+    const shot = await page.screenshot();
+    await info.attach(`t607-${width}x${height}`, {body: shot, contentType: 'image/png'});
+    if (process.env.T607_SHOTS) {
+      const fs = await import('node:fs');
+      fs.mkdirSync(process.env.T607_SHOTS, {recursive: true});
+      fs.writeFileSync(`${process.env.T607_SHOTS}/${process.env.T607_TAG || 'after'}-personal-trades-${width}x${height}.png`, shot);
+    }
+    const f = await facts(page);
+    expect(f.scrollWidth, `document never wider than the viewport (${f.widest})`).toBe(f.vw);
+    expect(f.docScroll, 'no page-level vertical scroll').toBe(false);
+    expect(f.contentScroll, 'the shell content area does not scroll').toBe(false);
+    expect(f.header, 'shell header is one row from 1280 px').toBeLessThanOrEqual(64);
+    expect(f.list / f.vh, `trade list ${Math.round(f.list)} px of ${f.vh}`).toBeGreaterThanOrEqual(0.6);
+    expect(f.body / f.vh, `trade file ${Math.round(f.body)} px of ${f.vh}`).toBeGreaterThanOrEqual(0.6);
+    // honest status stays visible in the one-row header: phase, Kite, mode (SHADOW), the clock
+    for (const chip of ['phase', 'kite', 'mode', 'clock']) await expect(page.locator(`[data-chip="${chip}"]`)).toBeInViewport({ratio: 1});
+    // nothing in the header or the toolbar is clipped at the right edge
+    await expect(page.locator('[data-control="refresh"]')).toBeInViewport({ratio: 1});
+    await expect(page.getByRole('group', {name: 'Display density'})).toBeInViewport({ratio: 1});
+    await expect(page.getByRole('link', {name: 'Current page'})).toBeInViewport({ratio: 1});
+    await expect(page.getByTestId('range')).toBeInViewport({ratio: 1});
+    // T-550: the price freshness label is still shown in the trade file
+    await expect(page.getByTestId('trade-file')).toContainText('stream live');
+  });
+}
+
+test('T-607 no horizontal scroll at any width from 1280 to 1920', async ({page}) => {
+  await open(page, 1280, 720);
+  await expect(page.getByTestId('trade-file')).toBeVisible({timeout: 60_000});
+  await expect(page.locator('[data-chip="mode"]')).toContainText('SHADOW', {timeout: 30_000});
+  for (let width = 1280; width <= 1920; width += 32) {
+    await page.setViewportSize({width, height: 760});
+    await page.waitForTimeout(60);
+    const f = await facts(page);
+    expect(f.scrollWidth, `width ${width}: ${f.widest}`).toBe(f.vw);
+    expect(f.header, `width ${width}: header one row`).toBeLessThanOrEqual(64);
+  }
+});
+
+test('T-607 every warning stays visible in the one-row header at 1280', async ({page}) => {
+  await open(page, 1280, 720, '/personal-trades?pt=v2', 'warnings');
+  await expect(page.locator('[data-chip="kite"]')).toContainText(/expired/i, {timeout: 60_000});
+  await expect(page.locator('[data-chip="phase"]')).toContainText('UNVERIFIED');
+  await expect(page.locator('[data-chip="data"]')).toContainText('REMOTE');
+  for (const width of [1280, 1360, 1440, 1536, 1600]) {
+    await page.setViewportSize({width, height: 720});
+    await page.waitForTimeout(80);
+    for (const chip of ['phase', 'kite', 'data', 'mode', 'clock']) await expect(page.locator(`[data-chip="${chip}"]`), `${chip} at ${width}`).toBeInViewport({ratio: 1});
+    await expect(page.getByRole('group', {name: 'Display density'}), `density at ${width}`).toBeInViewport({ratio: 1});
+    expect((await facts(page)).header, `header one row at ${width}`).toBeLessThanOrEqual(64);
+  }
+  await page.setViewportSize({width: 1280, height: 720});
+  const f = await facts(page);
+  expect(f.header).toBeLessThanOrEqual(64);
+  expect(f.scrollWidth).toBe(f.vw);
+  // the full text is one click away ("why?") and in the tooltip
+  await expect(page.locator('[data-chip="kite"]')).toHaveAttribute('title', /log in on the live PC/);
+  await page.getByRole('button', {name: 'Why: Kite and quote age'}).click();
+  await expect(page.locator('#shell-why')).toContainText('log in on the live PC');
+});
+
+for (const path of ['/dashboard?dash=v2', '/portfolio', '/news']) {
+  test(`T-607 the shell header is one row at 1280 on ${path}`, async ({page}) => {
+    await open(page, 1280, 720, path);
+    await expect(page.locator('[data-chip="mode"]')).toContainText('SHADOW', {timeout: 60_000});
+    const f = await facts(page);
+    expect(f.header).toBeLessThanOrEqual(64);
+    expect(f.scrollWidth, f.widest).toBe(f.vw);
+  });
+}
+
+test('T-607 the summary band collapses to one line and remembers it', async ({page}) => {
+  await open(page, 1366, 768);
+  const toggle = page.getByTestId('band-toggle');
+  await expect(toggle).toHaveAttribute('aria-expanded', 'true', {timeout: 60_000});
+  await expect(page.getByTestId('strip-realised')).toBeVisible();
+  await toggle.click();
+  await expect(toggle).toHaveAttribute('aria-expanded', 'false');
+  await expect(page.getByTestId('band-summary')).toContainText('Realised today');
+  await expect(page.getByTestId('strip-realised')).toHaveCount(0);
+  await page.reload();
+  await expect(page.getByTestId('band-toggle')).toHaveAttribute('aria-expanded', 'false', {timeout: 60_000});
+});
+
+
+// T-607 scope (user 9 Oct): no group labels, no "More" menu while the pages fit, the logo is the single link to the
+// Dashboard (the version tag is a plain label), and no two header items lead to the same page.
+test('T-607 the header is one flat bar: logo is the only Dashboard link, no duplicates, More only when needed', async ({page}) => {
+  await open(page, 1920, 1080);
+  await expect(page.locator('[data-chip="mode"]')).toContainText('SHADOW', {timeout: 60_000});
+  const header = page.locator('[data-shell="v2"] > header');
+  await expect(header.getByText(/^(Trade|Market)$/)).toHaveCount(0);
+  const hrefs = await header.locator('a[href]').evaluateAll(as => as.map(a => (a as HTMLAnchorElement).getAttribute('href')));
+  expect(hrefs.filter(h => h === '/dashboard' || h === '/'), 'one link to the Dashboard').toEqual(['/dashboard']);
+  expect(new Set(hrefs).size, `no duplicate header links: ${hrefs.join(' ')}`).toBe(hrefs.length);
+  await expect(page.getByRole('link', {name: 'MarketMind: Dashboard'})).toBeVisible();
+  await expect(page.getByTestId('marketmind-version')).not.toHaveAttribute('href', /./);
+  // every page is on the bar at 1920 (no overflow list), including the former More items on this PC
+  await expect(page.locator('[data-shell-more]')).toHaveCount(0);
+  for (const name of ['Portfolio', 'Research lab', 'Session and checks', 'Settings', 'System links', 'Batch jobs', 'Insight original (comparison)']) {
+    await expect(header.getByRole('link', {name, exact: true})).toBeVisible();
+  }
+  // narrower: the bar stays one row and the pages that do not fit are one click away in "More (n)"
+  await page.setViewportSize({width: 1280, height: 720});
+  const more = page.locator('[data-shell-more]');
+  await expect(more).toBeVisible();
+  await more.click();
+  await expect(page.locator('#shell-more')).toContainText('Batch jobs');
+  expect((await facts(page)).header).toBeLessThanOrEqual(64);
+});

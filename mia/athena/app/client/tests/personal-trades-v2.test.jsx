@@ -4,7 +4,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { loadPtConfig } from '../components/personal-v2/server-config.js';
 import {
-  BACKEND_TICKETS, buildLanes, budgetLine, CLOSED_OPEN_KEY, closedSummary, defaultRow, openRowLevels, readClosedOpen, writeClosedOpen, closedReview, entryStopOf, exitSourceOf, fillsTable, fmtAcctR, fmtTradeR, levelMeasure, partialExit, READ_PATHS,
+  BACKEND_TICKETS, BAND_OPEN_KEY, bandLine, buildLanes, budgetLine, CLOSED_OPEN_KEY, readBandOpen, writeBandOpen, closedSummary, defaultRow, openRowLevels, readClosedOpen, writeClosedOpen, closedReview, entryStopOf, exitSourceOf, fillsTable, fmtAcctR, fmtTradeR, levelMeasure, partialExit, READ_PATHS,
   readPlan, rBuckets, ruleAdherence, rowChip, ruleLevels, squareOffFact, stopReached, stopReachedText, stopRisk, stripFigures, timeState, tradingMonth,
 } from '../components/personal-v2/model.js';
 import { pickPtMode, PT_KEY, queryChoice } from '../components/personal-v2/switch.js';
@@ -544,9 +544,10 @@ describe('T-532 ladder slots, list levels column, premium vs underlying', () => 
     expect((html.match(/data-testid="trade-row"/g) || []).length).toBe(2);   // closed trades folded (T-541)
     const row = (/data-testid="trade-row" data-levels="true"[\s\S]*?<\/button>/.exec(html) || [])[0];
     expect(text(row)).toMatch(/NIFTY 13th w OCT 25200 CE BUY · 1 lot · Premium 131\.60 · last exchange update 10 s ago · stream live .*Avg 118\.20 Stop 104\.00 T1 — R \+1\.31/);
-    // the date range sits behind one chip; the status pills share the view row
+    // the date range sits behind one chip; T-607: the page buttons share the toolbar row, the status pills head the list
     expect(text(html)).toMatch(/Range 08\/09 – 08\/10/);
-    expect(html).toMatch(/aria-label="Status and page controls"/);
+    expect(html).toMatch(/aria-label="Page controls"/);
+    expect(html).toMatch(/aria-label="Status" data-testid="pt-status"/);
   });
   it('default selection: the first open trade, else the first row', () => {
     const lanes = buildLanes({ positions: { items: [T2] }, trades: { items: [C1, C2] }, now: NOW });
@@ -594,5 +595,54 @@ describe('T-541 closed trades fold into one group', () => {
     expect(readClosedOpen()).toBe(null);
     expect(() => writeClosedOpen(false)).not.toThrow();
     vi.unstubAllGlobals();
+  });
+});
+
+// T-607 (user 9 Oct: the page is cut at the bottom on the 125%-scaled laptop): the summary band is one compact row that folds
+// to one summary line; the fold is remembered in this browser and never hides a warning word.
+describe('T-607 collapsible summary band', () => {
+  const store = () => { const m = new Map(); return { getItem: k => (m.has(k) ? m.get(k) : null), setItem: (k, v) => m.set(k, String(v)) }; };
+  it('is open by default, remembers a fold, and survives blocked storage', () => {
+    const s = store();
+    expect(readBandOpen(s)).toBe(true);
+    writeBandOpen(false, s);
+    expect(s.getItem(BAND_OPEN_KEY)).toBe('false');
+    expect(readBandOpen(s)).toBe(false);
+    writeBandOpen(true, s);
+    expect(readBandOpen(s)).toBe(true);
+    const blocked = { getItem: () => { throw new Error('blocked'); }, setItem: () => { throw new Error('blocked'); } };
+    expect(readBandOpen(blocked)).toBe(true);
+    expect(() => writeBandOpen(false, blocked)).not.toThrow();
+  });
+  it('the folded line keeps the four figures and every warning word', () => {
+    const strip = stripFigures({ day: DAY, positions: [T2, T3], riskDay: RISK_DAY_NO_STOP, sync: { last_sync_at: at('11:40:00') }, phone: false, now: NOW, staleSeconds: 30 });
+    const line = bandLine(strip, { budget: budgetLine(RISK_DAY_NO_STOP) });
+    expect(line.parts.map(p => p.label)).toEqual(['Realised today', 'Open P&L', 'Loss if every stop fills', 'Trades today', 'Daily budget']);
+    expect(line.parts.find(p => p.key === 'risk').value).toBe('UNAVAILABLE');
+    expect(line.parts.find(p => p.key === 'open').value).toMatch(/fills STALE$/);
+    expect(line.parts.find(p => p.key === 'budget').value).toBe('UNAVAILABLE');
+    expect(line.warn).toBe(true);
+    expect(line.title).toMatch(/^Realised today −₹211\.25 · Open P&L /);
+    // after the close a sync age is not stale, and a known budget adds no part
+    const calm = bandLine(strip, { budget: null, afterClose: true });
+    expect(calm.parts.find(p => p.key === 'open').value).not.toMatch(/STALE/);
+    expect(calm.parts.some(p => p.key === 'budget')).toBe(false);
+    expect(bandLine(null).parts).toEqual([]);
+  });
+  it('the page renders the band open with its fold toggle, one toolbar (views + filters + page buttons) and the status over the list', () => {
+    const positions = { as_of: at('11:44:58'), sync: { last_sync_at: at('11:44:56') }, day: DAY, items: [T2, T3] };
+    const lanes = buildLanes({ positions, trades: { items: [C1, C2] }, now: NOW });
+    const strip = stripFigures({ day: DAY, positions: positions.items, riskDay: RISK_DAY_NO_STOP, sync: positions.sync, phone: false, now: NOW, staleSeconds: 30 });
+    const html = renderToStaticMarkup(<PersonalTradesView lanes={lanes} range={{ from: '2026-09-08', to: D }} selectedId="T3" view="trades" viewed={new Set()} errors={{}}
+      strip={strip} budget={budgetLine(RISK_DAY_NO_STOP)} phone={false} ctx={ctxFor({ strip })} />);
+    expect(html).toMatch(/<button[^>]*aria-expanded="true"[^>]*data-testid="band-toggle"/);
+    expect(html).toContain('aria-label="Fold the day figures"');
+    const toolbar = html.slice(html.indexOf('aria-label="View"'), html.indexOf('</nav>', html.indexOf('aria-label="View"')));
+    expect(toolbar).toContain('aria-label="Filter"');
+    expect(toolbar).toContain('Sync now');
+    expect(toolbar).toContain('aria-label="Journal, import and reconcile"');
+    const list = html.slice(html.indexOf('aria-label="Your trades"'));
+    expect(list.indexOf('data-testid="pt-status"')).toBeLessThan(list.indexOf('data-testid="pt-list"'));
+    expect(html).toContain('data-testid="trade-file-body"');
   });
 });

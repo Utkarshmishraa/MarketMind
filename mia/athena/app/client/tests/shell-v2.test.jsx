@@ -7,11 +7,11 @@ vi.mock('next/navigation', () => ({ usePathname: () => '/dashboard', useRouter: 
 vi.mock('../components/CardGuide', () => ({ default: () => null }));
 
 import AppShell from '../components/AppShell.jsx';
-import ShellV2 from '../components/shell-v2/ShellV2.jsx';
+import ShellV2, { fitCount } from '../components/shell-v2/ShellV2.jsx';
 import Strip, { stripView } from '../components/shell-v2/Strip.jsx';
 import { SHELL_KEY, pickShellMode, shellQuery } from '../components/shell-v2/switch.js';
-import { allLinks, isTypingTarget, moreSections, pageNameV2, PHONE_BAR, SHORTCUTS } from '../components/shell-v2/nav.js';
-import { countdown, dataSourcePill, kiteView, modeView, shellPhase } from '../components/shell-v2/model.js';
+import { allLinks, HOME, isTypingTarget, namedInNav, NAV, navItems, pageNameV2, PHONE_BAR, SHORTCUTS } from '../components/shell-v2/nav.js';
+import { countdown, dataSourcePill, kiteView, modeView, phaseShort, shellPhase } from '../components/shell-v2/model.js';
 import { readOnlyFor } from '../components/shell-v2/read-only.js';
 import { createStatusPoller, kiteBooleans, SHELL_POLL_MS } from '../lib/use-shell-status.js';
 import { parseYamlSubset } from '../components/dashboard-v2/schedule.js';
@@ -60,21 +60,24 @@ describe('shell v2 switch (?shell=v1/v2, remembered as mia.shell; v2 is the defa
     expect(html).not.toContain('Skip to content');
   });
 
-  it('with the switch on AppShell renders the v2 shell: MarketMind, groups, strip, skip link first', () => {
+  it('with the switch on AppShell renders the v2 shell: MarketMind, one flat bar, strip, skip link first', () => {
     const html = renderToStaticMarkup(<AppShell initialShell="v2">content</AppShell>);
     expect(html).toContain('data-shell="v2"');
     expect(html).toContain('>MarketMind<');
     expect(html).toContain('data-testid="marketmind-version"');
     expect(html).toContain('aria-label="Version development"');
     expect(html).not.toContain('class="topbar"');
-    expect(html).toContain('aria-label="Trade"');
-    expect(html).toContain('aria-label="Market"');
+    // T-607 (user 9 Oct): no group labels (TRADE / MARKET) and no group wrappers
+    expect(html).not.toContain('aria-label="Trade"');
+    expect(html).not.toContain('aria-label="Market"');
+    expect(html).not.toMatch(/>(TRADE|MARKET|Trade|Market)</);
     expect(html).toContain('data-testid="shell-strip"');
     // "Skip to content" is the first focusable element
     const firstFocusable = html.search(/<(a|button)\b/);
     expect(html.slice(firstFocusable, firstFocusable + 120)).toContain('Skip to content');
-    // More is a disclosure, not a menu
-    expect(html).toMatch(/data-shell-more[^>]*aria-expanded="false"|aria-expanded="false"[^>]*data-shell-more/);
+    // T-607: every page is on the bar (the overflow "More (n)" appears only when the measured bar is too narrow, and it is
+    // a disclosure, not a menu); the server render has no overflow
+    expect(html).not.toContain('data-shell-more');
     expect(html).not.toContain('role="menu"');
     expect(html).not.toContain('aria-haspopup');
   });
@@ -91,20 +94,50 @@ describe('shell v2 navigation: no page lost (review must-fix 4)', () => {
     expect(hrefs).toContain(AIAD_URL);
   });
 
-  it('names the Orchestrator tab Desk (user 8 Oct), puts the right pages in each group, hides this-PC-only items off this PC', () => {
-    const html = renderToStaticMarkup(<ShellV2 pathname="/dashboard" local={false}>x</ShellV2>);
-    for (const label of ['Desk', 'Personal trades', 'Market insight', 'Dashboard', 'Live chart', 'News']) expect(html).toContain(`>${label}</a>`);
-    expect(moreSections(true).map(s => s.label)).toEqual(['Review', 'Set-up', 'System']);
-    expect(moreSections(true)[0].items.map(i => i.label)).toEqual(['Portfolio', 'Research lab']);
-    const offPc = moreSections(false).flatMap(s => s.items).map(i => i.label);
+  it('names the Orchestrator tab Desk (user 8 Oct), puts every page on one flat bar (T-607), hides this-PC-only items off this PC', () => {
+    const html = renderToStaticMarkup(<ShellV2 pathname="/news" local={false}>x</ShellV2>);
+    // short labels on the bar, the full name as the link's name
+    for (const [label, short] of [['Personal trades', 'Trades'], ['Market insight', 'Insight'], ['Live chart', 'Chart'], ['Research lab', 'Research'], ['Batch jobs', 'Batches']]) {
+      expect(html).toContain(`aria-label="${label}"`);
+      expect(html).toContain(`>${short}</a>`);
+    }
+    for (const label of ['Desk', 'News', 'Portfolio', 'Settings']) expect(html).toContain(`>${label}</a>`);
+    expect(NAV.map(i => i.label)).toEqual(['Desk', 'Personal trades', 'Market insight', 'Live chart', 'News', 'Portfolio', 'Research lab',
+      'Session and checks', 'Settings', 'System links', 'Batch jobs', 'Insight original (comparison)', 'Development', 'UX designs', 'AI & Data (AIAD) ↗']);
+    const offPc = navItems(false).map(i => i.label);
     expect(offPc).not.toContain('Development');
     expect(offPc).not.toContain('UX designs');
+    expect(offPc).not.toContain('AI & Data (AIAD) ↗');
     expect(offPc).toContain('Insight original (comparison)');
-    expect(moreSections(null).flatMap(s => s.items).some(i => i.localOnly)).toBe(false);
+    expect(navItems(null).some(i => i.localOnly)).toBe(false);
+    expect(NAV.find(i => i.external).href).toBe(AIAD_URL);
+  });
+
+  it('T-607: the logo is the single link to the Dashboard, the version tag is a plain label, no two header links share a page', () => {
+    const html = renderToStaticMarkup(<ShellV2 pathname="/dashboard" local>x</ShellV2>);
+    const header = html.slice(html.indexOf('<header'), html.indexOf('</header>'));
+    const hrefs = [...header.matchAll(/<a [^>]*href="([^"]+)"/g)].map(m => m[1]);
+    expect(hrefs.filter(h => h === '/dashboard' || h === '/')).toEqual(['/dashboard']);
+    expect(new Set(hrefs).size).toBe(hrefs.length);
+    expect(header).toMatch(/<a [^>]*aria-label="MarketMind: Dashboard"[^>]*aria-current="page"|<a [^>]*aria-current="page"[^>]*aria-label="MarketMind: Dashboard"/);
+    expect(header).toMatch(/<span [^>]*data-testid="marketmind-version"/);
+    expect(HOME.href).toBe('/dashboard');
+    expect(NAV.some(i => i.href === '/dashboard' || i.href === '/')).toBe(false);
+    // the strip still names the Dashboard (no bar item names it), and names a bar page only below 1280 px
+    expect(namedInNav('/dashboard')).toBe(false);
+    expect(namedInNav('/portfolio')).toBe(true);
+  });
+
+  it('T-607: the bar keeps as many pages as fit and moves the rest into "More (n)"', () => {
+    expect(fitCount([50, 60, 70], 200, 2, 40)).toBe(3);          // 184 px fits: no overflow
+    expect(fitCount([50, 60, 70], 150, 2, 40)).toBe(1);          // the overflow button is reserved first
+    expect(fitCount([50, 60, 70], 0, 2, 40)).toBe(3);            // not measured yet (server render): everything
+    expect(fitCount([100, 100], 60, 0, 50)).toBe(0);
   });
 
   it('names pages once, including pages outside the bar; /fno /signals /analysis are gone (redirected)', () => {
     expect(pageNameV2('/orchestrator')).toBe('Desk');
+    expect(pageNameV2('/dashboard')).toBe('Dashboard');
     expect(pageNameV2('/backtesting')).toBe('Research lab');
     for (const gone of ['/fno', '/signals', '/analysis']) expect(pageNameV2(gone)).not.toMatch(/F&O|Signals|Analysis/);
     expect(pageNameV2('/')).toBe('Dashboard');
@@ -121,6 +154,23 @@ describe('shell v2 navigation: no page lost (review must-fix 4)', () => {
     const html = renderToStaticMarkup(<ShellV2 pathname="/dashboard" local>x</ShellV2>);
     expect(html).toContain('aria-label="Phone navigation"');
     expect(html).toContain('data-shell-sheet');
+    expect(SHORTCUTS.h).toBe('/dashboard');
+  });
+
+  it('T-607: pills have a short form for the one-row header that keeps every warning word', () => {
+    const now = Date.parse('2026-10-08T11:00:00+05:30');
+    expect(kiteView({ kite: { connected: false, hasCredentials: true, tokenExpired: true }, phase: { id: 'SESSION' }, now }).short).toBe('Kite EXPIRED');
+    expect(kiteView({ kite: null, now }).short).toBe('Kite ?');
+    expect(kiteView({ kite: { connected: true }, machine: 'live', phase: { id: 'SESSION' }, stamps: ['2026-10-08T05:20:00Z'], staleSeconds: 120, now }).short).toMatch(/^Kite STALE /);
+    expect(dataSourcePill({ indices: 'INSIGHT_REMOTE' }).short).toBe('Data: REMOTE');
+    expect(phaseShort({ label: 'UNVERIFIED · no new alerts · the exchange calendar could not be read' })).toBe('UNVERIFIED');
+    expect(modeView(null).short).toBe('mode ?');
+    const html = renderToStaticMarkup(<Strip pageName="News" pageInNav status={{ session: null, kite: { connected: false, tokenExpired: true, hasCredentials: true }, overview: null, context: config }}
+      now={now} density="comfort" onDensity={() => {}} />);
+    expect(html).toContain('title="Kite expired');                      // full text in the tooltip
+    expect(html).toContain('>Kite EXPIRED<');                            // short form
+    expect(html).toContain('Kite expired (token ends');                  // full text kept for screen readers
+    expect(html).toContain('aria-label="Why: Kite and quote age"');
   });
 
   it('page name rule only inside v2: in-page titles hidden except on the Kite callback page', () => {

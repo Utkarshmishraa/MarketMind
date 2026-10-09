@@ -7,7 +7,7 @@
 // link rewrite (T-394.6) and the route clean-up (T-394.8).
 import Link from 'next/link';
 import {useRouter} from 'next/navigation';
-import {createContext, useCallback, useContext, useEffect, useRef, useState} from 'react';
+import {createContext, useCallback, useContext, useEffect, useLayoutEffect, useRef, useState} from 'react';
 import {requestRefresh, MIA_REFRESHED_EVENT} from '@/lib/mia-refresh';
 import {MARKETMIND_VERSION} from '@/lib/version';
 import {useShellStatus} from '@/lib/use-shell-status';
@@ -15,7 +15,7 @@ import CardGuide from '../CardGuide';
 import styles from './ShellV2.module.css';
 import Strip from './Strip';
 import {tabTitle} from './model';
-import {BRAND, PHONE_BAR, PRIMARY, SHORTCUTS, isActive, isTypingTarget, moreSections, pageNameV2} from './nav';
+import {BRAND, HOME, PHONE_BAR, SHORTCUTS, isActive, isTypingTarget, navItems, namedInNav, pageNameV2} from './nav';
 import {readLearn, writeLearn} from './teaching';
 
 /** Pages inside the v2 shell can ask whether the strip already names them (the page name rule). */
@@ -25,29 +25,60 @@ export const useShellV2 = () => useContext(ShellV2Context);
 // Pages whose own heading is the content (a stand-alone status page), so their h1 stays visible.
 const KEEP_TITLE = new Set(['/kite-callback']);
 
-function NavItem({item, pathname, className, onNavigate}) {
+// T-607: the bar shows the short label (every page fits on more screens); the full name stays the link's name and tooltip
+const navText = (item) => item.short || item.label;
+
+function NavItem({item, pathname, className, onNavigate, short = true}) {
+  const named = short && item.short ? {'aria-label': item.label, title: item.label} : {};
+  const text = short ? navText(item) : item.label;
   if (item.external) {
-    return <a href={item.href} className={className} target="_blank" rel="noopener noreferrer" onClick={onNavigate}>{item.label}</a>;
+    return <a href={item.href} className={className} target="_blank" rel="noopener noreferrer" onClick={onNavigate} {...named}>{text}</a>;
   }
   const active = isActive(pathname, item.href);
   return (
-    <Link href={item.href} prefetch={true} aria-current={active ? 'page' : undefined} onClick={onNavigate}
-      className={active ? `${className} ${styles.active}` : className}>{item.label}</Link>
+    <Link href={item.href} prefetch={true} aria-current={active ? 'page' : undefined} onClick={onNavigate} {...named}
+      className={active ? `${className} ${styles.active}` : className}>{text}</Link>
   );
 }
 
-function MoreList({sections, pathname, onNavigate, linkClass}) {
-  return sections.map((section) => (
-    <div key={section.id} className={styles.moreSection}>
-      <h2 className={styles.moreHead}>{section.label}{section.id === 'system' ? <span className={styles.dim}> · * this PC only</span> : null}</h2>
-      <ul className={styles.moreItems}>
-        {section.items.map((item) => (
-          <li key={item.href}><NavItem item={item} pathname={pathname} className={linkClass} onNavigate={onNavigate} />
-            {item.localOnly ? <span className={styles.dim} aria-label="this PC only"> *</span> : null}</li>
-        ))}
-      </ul>
-    </div>
-  ));
+/**
+ * T-607: how many bar items fit in `avail` px (pure, unit-tested). `widths` are the items' widths in order; when not all
+ * fit, the overflow button (`moreWidth`) is reserved and the items after the last one that fits move into its list.
+ */
+export function fitCount(widths, avail, gap = 0, moreWidth = 0) {
+  const total = widths.reduce((a, w) => a + w, 0) + gap * Math.max(0, widths.length - 1);
+  if (!(avail > 0) || total <= avail) return widths.length;
+  let used = moreWidth, n = 0;
+  for (const w of widths) {
+    if (used + (n ? gap : 0) + w > avail) break;
+    used += (n ? gap : 0) + w; n += 1;
+  }
+  return n;
+}
+
+const useIsoLayoutEffect = typeof window === 'undefined' ? useEffect : useLayoutEffect;
+
+/**
+ * The bar's fit: measures a hidden copy of every item (same classes, so short labels and density count) against the
+ * nav's width, on every resize. Everything is on the bar when it fits; otherwise the last items go into the overflow list.
+ */
+function useBarFit(navRef, measureRef, count) {
+  const [fit, setFit] = useState(count);
+  useIsoLayoutEffect(() => {
+    const nav = navRef.current, measure = measureRef.current;
+    if (!nav || !measure || typeof ResizeObserver === 'undefined') return undefined;
+    const run = () => {
+      const kids = [...measure.children];
+      const more = kids.pop();
+      const gap = parseFloat(getComputedStyle(measure).columnGap) || 0;
+      setFit(fitCount(kids.map((k) => k.getBoundingClientRect().width), nav.clientWidth - (parseFloat(getComputedStyle(nav).paddingLeft) || 0), gap, (more?.getBoundingClientRect().width || 0) + gap));
+    };
+    run();
+    const ro = new ResizeObserver(run);
+    ro.observe(nav); ro.observe(measure);
+    return () => ro.disconnect();
+  }, [navRef, measureRef, count]);
+  return Math.min(fit, count);
 }
 
 const HELP = [['g d', 'Orchestrator (desk)'], ['g t', 'Personal trades'], ['g i', 'Market insight'], ['g h', 'Dashboard'],
@@ -58,15 +89,22 @@ export default function ShellV2({children, pathname, local = null, density = 'co
   const router = useRouter();
   const status = useShellStatus(statusFetchers);
   const [now, setNow] = useState(null);
-  const [moreOpen, setMoreOpen] = useState(false);
+  const [moreOpen, setMoreOpen] = useState(false);   // the overflow list (only when the bar is too narrow for every item)
   const [sheetOpen, setSheetOpen] = useState(false);
   const [help, setHelp] = useState(false);
   const [learn, setLearn] = useState(false);
   const [refreshedAt, setRefreshedAt] = useState(null);
   const moreRef = useRef(null);
+  const navRef = useRef(null);
+  const measureRef = useRef(null);
   const pageName = pageNameV2(pathname);
-  const sections = moreSections(local);
-  const moreActive = sections.some((s) => s.items.some((i) => !i.external && isActive(pathname, i.href)));
+  const items = navItems(local);
+  const fit = useBarFit(navRef, measureRef, items.length);
+  const shown = items.slice(0, fit), hidden = items.slice(fit);
+  const moreActive = hidden.some((i) => !i.external && isActive(pathname, i.href));
+  const homeActive = isActive(pathname, HOME.href) || pathname === '/';
+  // the phone sheet lists every page the bottom bar does not, the Dashboard first
+  const sheetItems = [HOME, ...items.filter((i) => !PHONE_BAR.some((b) => b.href === i.href))];
 
   useEffect(() => {
     setNow(Date.now()); setRefreshedAt(Date.now()); setLearn(readLearn());
@@ -122,30 +160,34 @@ export default function ShellV2({children, pathname, local = null, density = 'co
         <a href="#shell-content" className={styles.skip}>Skip to content</a>
         <header className={styles.bar}>
           <div className={styles.row}>
-            <Link className={styles.brand} href="/dashboard" aria-label={`${BRAND}: dashboard`}>
-              <span>{BRAND}</span><span className={styles.version} aria-label={`Version ${MARKETMIND_VERSION}`} data-testid="marketmind-version">{MARKETMIND_VERSION}</span>
-            </Link>
-            <nav className={styles.nav} aria-label="Primary">
-              {PRIMARY.map((group) => (
-                <div key={group.id} className={styles.group} role="group" aria-label={group.label}>
-                  <span className={styles.groupLabel} aria-hidden="true">{group.label}</span>
-                  {group.items.map((item) => <NavItem key={item.href} item={item} pathname={pathname} className={styles.link} />)}
-                </div>
-              ))}
-              <div className={styles.more} ref={moreRef}>
-                <button type="button" className={`${styles.link} ${styles.moreButton}${moreActive ? ` ${styles.active}` : ''}`} data-shell-more
-                  aria-expanded={moreOpen} aria-controls="shell-more" onClick={() => setMoreOpen((x) => !x)}>
-                  More <span aria-hidden="true">▾</span></button>
-                {moreOpen ? (
-                  <div id="shell-more" className={styles.morePanel}>
-                    <MoreList sections={sections} pathname={pathname} onNavigate={close} linkClass={styles.moreLink} />
-                  </div>
-                ) : null}
+            {/* T-607: the logo is the single link to the Dashboard; the version tag is a plain label */}
+            <Link className={homeActive ? `${styles.brand} ${styles.brandActive}` : styles.brand} href={HOME.href} prefetch={true}
+              aria-label={`${BRAND}: ${HOME.label}`} title={`${HOME.label} (${BRAND} home · version ${MARKETMIND_VERSION})`} aria-current={homeActive ? 'page' : undefined}>{BRAND}</Link>
+            <span className={styles.version} aria-label={`Version ${MARKETMIND_VERSION}`} title={`Version ${MARKETMIND_VERSION}`} data-testid="marketmind-version">{MARKETMIND_VERSION}</span>
+            <nav className={styles.nav} aria-label="Primary" ref={navRef}>
+              <div className={styles.navList}>
+                {shown.map((item) => <NavItem key={item.href} item={item} pathname={pathname} className={styles.link} />)}
               </div>
+              <div className={styles.navMeasure} ref={measureRef} aria-hidden="true">
+                {items.map((item) => <span key={item.href} className={styles.link}>{navText(item)}</span>)}
+                <span className={styles.link}>More (99) ▾</span>
+              </div>
+              {hidden.length ? (
+                <div className={styles.more} ref={moreRef}>
+                  <button type="button" className={`${styles.link}${moreActive ? ` ${styles.active}` : ''}`} data-shell-more
+                    aria-expanded={moreOpen} aria-controls="shell-more" aria-label={`More pages (${hidden.length})`} onClick={() => setMoreOpen((x) => !x)}>
+                    More ({hidden.length}) <span aria-hidden="true">▾</span></button>
+                  {moreOpen ? (
+                    <ul id="shell-more" className={styles.morePanel}>
+                      {hidden.map((item) => <li key={item.href}><NavItem item={item} pathname={pathname} className={styles.moreLink} onNavigate={close} short={false} /></li>)}
+                    </ul>
+                  ) : null}
+                </div>
+              ) : null}
             </nav>
             {local === false ? <button type="button" className={styles.btn} onClick={onLogout}>Log out</button> : null}
           </div>
-          <Strip pageName={pageName} status={status} now={now} learn={learn} onLearn={toggleLearn} density={density}
+          <Strip pageName={pageName} pageInNav={namedInNav(pathname, local === true) && !moreActive} status={status} now={now} learn={learn} onLearn={toggleLearn} density={density}
             onDensity={onDensity} onRefresh={() => requestRefresh('shell')} refreshedAt={refreshedAt} />
         </header>
 
@@ -171,7 +213,9 @@ export default function ShellV2({children, pathname, local = null, density = 'co
               <strong>More</strong>
               <button type="button" className={styles.sheetClose} onClick={() => setSheetOpen(false)}>Close</button>
             </div>
-            <MoreList sections={sections} pathname={pathname} onNavigate={close} linkClass={styles.sheetLink} />
+            <ul className={styles.moreItems}>
+              {sheetItems.map((item) => <li key={item.href}><NavItem item={item} pathname={pathname} className={styles.sheetLink} onNavigate={close} short={false} /></li>)}
+            </ul>
             <div className={styles.sheetControls} role="group" aria-label="Display and learning">
               <button type="button" className={styles.btn} aria-pressed={learn} onClick={toggleLearn}>Learn {learn ? 'ON' : 'OFF'}</button>
               <button type="button" className={styles.btn} onClick={() => requestRefresh('shell')}>Refresh (read-only)</button>
