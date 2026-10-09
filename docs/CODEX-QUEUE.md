@@ -30,28 +30,20 @@ See CLAUDE.md 'UI testing and root-cause closure'. Also: verify in a REAL browse
 comes back is tagged RECURRING and investigated (shared state / data flow / which commit re-introduced it) before any fix;
 every UI row has a FUNCTIONAL and a UX acceptance line.
 
-## Now (in this order) — updated 9 Oct 21:10 IST
-Reviewed: T-614 (Claude fixed 4 aiad tests that still read the deleted TradeDesk.tsx: d790331 — run the aiad suite next time),
-T-615, T-617. T-367 was BLOCKED by the independent security review and REVERTED (e03a3c3): read docs/reviews/2026-10/t367-security-review.md;
-the user chose a DESK LOGIN (passcode like T-231) for desk writes; Claude owns the rework (desk + auth), not Codex. Your uncommitted T-367 edits in app_factory.py and the two unit templates
-are still in the working tree: do not commit them.
-Your unpushed commits (c3479a7, f0ba8d3, 19d3592, 251aff2) are fine to push AFTER item 1 makes precheck pass.
-1. **T-624** (your sweep found it): the two visible "0" labels on the Athena home page render at 11.25 px; raise them to the
-   12 px floor at the source (find the component + CSS), no other size changes; your T-617 sweep is the regression test.
-   Then `precheck.sh client` -> PASSED -> push everything. ~30 min
-2. **T-625** Portfolio whitespace (quarantined): fix the root cause so the Portfolio single-screen spec passes without
-   quarantine; FUNCTIONAL + UX acceptance lines in the row. ~1.5 h
-3. **T-627 + T-626** repair or retire the 12 client e2e tests T-618 quarantined with test.fixme (root cause in each spec;
-   T-627 row), including the three dashboard specs that still target the OLD dashboard: point them at v2 or remove duplicates of t552;
-   a v2 layout break must fail a spec. ~1 h
-4. **T-621** clipped/overlapping money values (Personal trades summary band, Dashboard at 1280): reproduce with Playwright at
-   1280/1366/1536/1673 on fixture data, fix the shared cause (fixed-height cards, group G3 in
-   docs/reviews/2026-10/ui-quality/00-baseline.md), regression spec. ~2 h
-5. **T-599** then **T-601** if not done yet (chain recorder 2nd expiry; backtest weekly-contract bug).
-Rules (mandatory, CLAUDE.md): real-browser verification; RECURRING tag + root-cause investigation for anything that came back;
-FUNCTIONAL + UX acceptance lines; Playwright spec per UI change; precheck before push; LF only; commit by path.
-NOT yours: desk files (T-611/T-612/T-619 in progress), scripts/release-gate.sh + scripts/precheck.sh + playwright.config.ts
-(T-618 in progress), `mia/orchestrator/*`, held T-370 files.
+## Now (in this order) — updated 9 Oct 22:45 IST (PC crashed at 22:06 and rebooted; everything came back)
+Reviewed and accepted for release: T-624, T-625, T-626, T-627, T-599, T-601. Good work.
+Rule added: do not load big local AI models or run GPU-heavy jobs (a 27B test may have caused the crash).
+1. **T-621** clipped/overlapping money values (Personal trades summary band, Dashboard at 1280), shared cause (G3 fixed-height
+   cards). ~2 h
+2. **T-632** sweep every client route for hidden/absolutely placed elements escaping their scroll boxes (G2; the T-607 pattern),
+   fix the shared cause once, add a route-wide Playwright check. ~2 h
+3. **T-628** Market insight: one Kite status chip (today 'KITE_CLOSED' and 'KITE ACTIVE' side by side). ~1 h
+4. **T-629** one screen per page for /session, /settings, /ux-designs, /system, /development, /news (one page per commit). ~4 h
+5. **T-630** shell version tag shows the release version, not 'development'. ~45 min
+6. **T-631** Personal trades range chip uses the app's unambiguous date format. ~30 min
+Spec for every item: the board row (FUNCTIONAL + UX lines) and docs/reviews/2026-10/ui-quality/00-baseline.md. Rules: mocked
+Playwright per UI change that fails on the old code, precheck.sh client before every push, LF only, one ticket per commit, commit
+by path, board row IN REVIEW + SHA + board_summary, develop only. NOT yours: desk (:8001) files, services, gate scripts, T-367.
 
 ## Next (after "RELEASE DONE", small tickets, in this order)
 1. **T-473 leftover** — the ACTIONABLE docstring in `mia/orchestrator/aiad_validation.py` (docs-only change in that file).
