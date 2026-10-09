@@ -94,6 +94,7 @@
 .portfolioContent:has(.emptyLine) .donut { width: 140px; }
 .portfolioContent:has(.emptyLine) .allocationLegend { width: min(100%, 400px); }
 @media (min-height: 850px) {
+  .portfolioContent:has(.emptyLine) .kiteVisual { grid-template-rows: auto auto minmax(0, .35fr) minmax(0, .65fr); }
   .portfolioContent:has(.emptyLine) .allocation { grid-template-columns: 220px minmax(0, 400px); grid-template-rows: minmax(0, 1fr); justify-content: center; }
   .portfolioContent:has(.emptyLine) .donut { width: 220px; }
 }
